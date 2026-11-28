@@ -3,7 +3,8 @@
  * frame (4:3 or wide; F9 in a fight) and smooth or stepped animation (F5).
  * AUDIO: fight sounds and menu sounds, 0..10 each. AI PILOTS: the
  * computer pilots' brain (ORIGINAL or ACR UTILITY (HARD)) and the original
- * brain's style (each opponent's own disc, Phantasma or Master of Arena);
+ * brain's style (each opponent's own disc, Phantasma or Master of Arena)
+ * and AC TEST's opponent (Gen 1 or the Gen 2 test AC, Gen 2 project);
  * docs/AI.md. Changes apply at once;
  * main.c reads the values and puts them into effect (settings_ui.apply). */
 #ifndef SETTINGS_H
@@ -22,6 +23,7 @@ typedef struct game_settings {
     int menu_volume;   /* 0..10 */
     int ai_utility;    /* 0 the original arena AI, 1 the ACR utility brain everywhere */
     int ai_style;      /* ACR_GEN1_STYLE_*: 0 own disc, 1 Phantasma, 2 Master of Arena */
+    int gen2_test;     /* [Gen 2] AC TEST's opponent: 0 its Gen 1 AC, 1 the Armored Core 2 test AC */
 } game_settings;
 
 #define SETTINGS_PAGE_AI 2

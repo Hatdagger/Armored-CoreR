@@ -510,7 +510,10 @@ static void draw_aimed(int who, const demo_model *m, acr_pose *pose, Uint64 now,
  * Core 2 test AC. --gen2 or F10 / BACK+L3 in AC TEST. */
 static gen2_ac *g_gen2;
 static const char *g_import_dir;   /* (set below) */
-static int g_gen2_on;
+static int g_gen2_on;   /* F10 / --gen2: flips the SETTINGS > AI PILOTS > TEST OPPONENT choice */
+static int g_rogue_fight;   /* (defined below) */
+/* The Gen 2 test AC is AC TEST's opponent only (not the Arena, Rogue Arena or missions). */
+#define GEN2_ON() ((g_gen2_on ^ (g_settings.gen2_test != 0)) && !g_rogue_fight)
 /* Gen 2 movement (acr_gen2_link.h): while the Gen 2 test AC is on, the
  * opponent moves by Armored Core 2's rules, 60 frames a second, whatever
  * the step rate; Gen 1 still runs its hits, AP and AI. */
@@ -526,7 +529,7 @@ static void gen2_link_ready(void) {
 }
 
 static void draw_ac(int who, const acr_gen1_ac *ac, float x, float y, float z, float yaw, float crouch) {
-    if (who == 1 && g_gen2_on && (g_gen2 = gen2_ac_load(g_import_dir)) != NULL) {
+    if (who == 1 && GEN2_ON() && (g_gen2 = gen2_ac_load(g_import_dir)) != NULL) {
         gen2_ac_follow(g_gen2, g_gen2_link_live ? &g_gen2_link.ac : NULL);
         gen2_ac_draw(g_gen2, x, y, z, yaw, ACR_GEN1_MODEL_SCALE, 0, &g_light);
         return;
@@ -2344,9 +2347,9 @@ int main(int argc, char **argv) {
                 g_gen2_on = !g_gen2_on;   /* Gen 2 opponent look (draw_ac) */
                 if (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) back_combo = 1;
             }
-            if (g_gen2_on && e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && e.key.scancode == SDL_SCANCODE_F12)
+            if (GEN2_ON() && e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && e.key.scancode == SDL_SCANCODE_F12)
                 g_gen2_ob = 1;   /* Gen 2 opponent: overboost (Gen 1 pilots have no button for it) */
-            if (g_gen2_on && e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && e.key.scancode == SDL_SCANCODE_F11)
+            if (GEN2_ON() && e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && e.key.scancode == SDL_SCANCODE_F11)
                 gen2_ac_cycle_clip(g_gen2);   /* Gen 2: step through the AC2 motions (keyboard only: pad combos are full) */
             int cycle_ai = 0, toggle_autopilot = 0;
             if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && e.key.scancode == SDL_SCANCODE_F4) cycle_ai = 1;
@@ -3958,7 +3961,7 @@ int main(int argc, char **argv) {
                 /* Gen 2 opponent: its pilot's controls go to the AC2 body, and
                  * the Gen 1 rules get none (nothing to move or drain). */
                 acr_gen2_input gen2_in;
-                g_gen2_link_live = g_gen2_on && !g_net && battle.f[1].ap > 0 && acr_gen1_battle_fighters(&battle) > 1;
+                g_gen2_link_live = GEN2_ON() && !g_net && battle.f[1].ap > 0 && acr_gen1_battle_fighters(&battle) > 1;
                 if (g_gen2_link_live) {
                     gen2_link_ready();
                     gen2_in = acr_gen2_link_input(&in2[1], g_gen2_ob);
@@ -4657,17 +4660,17 @@ int main(int argc, char **argv) {
             TEXT(20, 88, "BACK+A (H): HUMAN PLUS  (T): STEP RATE");
             TEXT(20, 100, "BACK+LB (F2): TWO PLAYERS  BACK+R3 (F3): LANDING PAUSE GUESS/ANIMATION");
             TEXT(20, 112, "BACK+UP (F4): OPPONENT STILL / AI PRESETS  BACK+DOWN (F6): AI VS AI (WATCH)");
-            TEXT(20, 148, !g_gen2_on ? "BACK+L3 (F10): OPPONENT AS GEN 2 (ARMORED CORE 2) TEST AC"
+            TEXT(20, 148, !GEN2_ON() ? "BACK+L3 (F10) OR SETTINGS > AI PILOTS > TEST OPPONENT: GEN 2 TEST AC"
                           : g_gen2 ? "BACK+L3 (F10): GEN 2 TEST AC ON (AC2 MOVEMENT; HITS AND AP STILL GEN 1)"
                                    : "BACK+L3 (F10): NO GEN 2 TEST AC MODEL (RE-IMPORT AN ARMORED CORE 2 DISC)");
-            if (g_gen2_on && g_gen2_link_live) {
+            if (GEN2_ON() && g_gen2_link_live) {
                 char line[96];
                 const acr_gen2_ac *ga = &g_gen2_link.ac;
                 SDL_snprintf(line, sizeof line, "GEN 2 MOVEMENT (AC2): STATE %d  %.1f KM/H  EN %d/%d  (F12): OVERBOOST",
                              ga->state, (double)acr_gen2_link_kmh(&g_gen2_link), (int)ga->energy, (int)g_gen2_link.stats.boost_max);
                 TEXT(20, 172, line);
             }
-            if (g_gen2_on && g_gen2) {
+            if (GEN2_ON() && g_gen2) {
                 char line[96];
                 SDL_snprintf(line, sizeof line, "(F11): GEN 2 MOTION %s %s", gen2_ac_forced(g_gen2) ? "LOCKED" : "AUTO",
                              gen2_ac_clip_name(g_gen2));

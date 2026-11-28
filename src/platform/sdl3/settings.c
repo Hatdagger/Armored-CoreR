@@ -24,7 +24,7 @@ void settings_window_size(int index, int *w, int *h) {
 }
 
 void settings_defaults(void) {
-    const game_settings d = { 0, 1, 0, 1, 7, 7, 0, 0 };
+    const game_settings d = { 0, 1, 0, 1, 7, 7, 0, 0, 0 };
     g_settings = d;
 }
 
@@ -67,6 +67,7 @@ void settings_load(void) {
     s->menu_volume = file_value(t, "menu_volume", s->menu_volume, 0, 10);
     s->ai_utility = file_value(t, "ai_utility", s->ai_utility, 0, 1);
     s->ai_style = file_value(t, "ai_style", s->ai_style, 0, 2);
+    s->gen2_test = file_value(t, "gen2_test_opponent", s->gen2_test, 0, 1);
     SDL_free(t);
 }
 
@@ -84,9 +85,10 @@ int settings_save(void) {
         "fight_volume     = %d   # 0..10\n"
         "menu_volume      = %d   # 0..10\n"
         "ai_utility       = %d   # 0 original arena AI, 1 ACR utility brain (hard) everywhere\n"
-        "ai_style         = %d   # original AI: 0 each opponent's own disc, 1 Phantasma, 2 Master of Arena\n",
+        "ai_style         = %d   # original AI: 0 each opponent's own disc, 1 Phantasma, 2 Master of Arena\n"
+        "gen2_test_opponent = %d # AC TEST opponent: 0 Gen 1, 1 Armored Core 2 test AC (Gen 2)\n",
         g_settings.fullscreen, g_settings.window, w, h, g_settings.hud_wide, g_settings.smooth_anim,
-        g_settings.fx_volume, g_settings.menu_volume, g_settings.ai_utility, g_settings.ai_style);
+        g_settings.fx_volume, g_settings.menu_volume, g_settings.ai_utility, g_settings.ai_style, g_settings.gen2_test);
     return n > 0 && n < (int)sizeof text && SDL_SaveFile(path, text, (size_t)n);
 }
 
@@ -94,7 +96,7 @@ int settings_save(void) {
 
 enum { V_FULLSCREEN, V_WINDOW, V_HUD, V_ANIM, V_COUNT };
 enum { A_FIGHT, A_MENU, A_COUNT };
-enum { I_BRAIN, I_STYLE, I_COUNT };
+enum { I_BRAIN, I_STYLE, I_GEN2, I_COUNT };
 
 static int rows(const settings_ui *ui) {
     return (ui->page == SETTINGS_PAGE_AI ? I_COUNT : ui->page ? A_COUNT : V_COUNT) + 2;   /* + STANDARD, BACK */
@@ -123,7 +125,8 @@ static void change(settings_ui *ui, int dir) {
         }
     } else if (ui->page == SETTINGS_PAGE_AI) {
         if (ui->cur == I_BRAIN) s->ai_utility = !s->ai_utility;
-        else s->ai_style = (s->ai_style + dir + 3) % 3;
+        else if (ui->cur == I_STYLE) s->ai_style = (s->ai_style + dir + 3) % 3;
+        else s->gen2_test = !s->gen2_test;
     } else {
         int *v = ui->cur == A_FIGHT ? &s->fx_volume : &s->menu_volume;
         *v = SDL_clamp(*v + dir, 0, 10);
@@ -145,9 +148,9 @@ int settings_input(settings_ui *ui, garage_action a) {
     }
     if (a != GA_OK) return 0;
     if (ui->cur == values) {   /* STANDARD: this page's defaults */
-        const game_settings d = { 0, 1, 0, 1, 7, 7, 0, 0 };
+        const game_settings d = { 0, 1, 0, 1, 7, 7, 0, 0, 0 };
         if (ui->page == SETTINGS_PAGE_AI) {
-            g_settings.ai_utility = d.ai_utility; g_settings.ai_style = d.ai_style;
+            g_settings.ai_utility = d.ai_utility; g_settings.ai_style = d.ai_style; g_settings.gen2_test = d.gen2_test;
         } else if (ui->page == 0) {
             g_settings.fullscreen = d.fullscreen; g_settings.window = d.window;
             g_settings.hud_wide = d.hud_wide; g_settings.smooth_anim = d.smooth_anim;
@@ -181,7 +184,7 @@ void settings_draw(settings_ui *ui, float hud_w, int elapsed_ms) {
     acr_hud_rect(lx, 40, w, 50 + n * 22.0f, 70, 90, 100, 255, 0);
     static const char *const k_video[V_COUNT] = { "DISPLAY", "WINDOW SIZE", "FIGHT HUD", "ANIMATION" };
     static const char *const k_audio[A_COUNT] = { "FIGHT SOUNDS", "MENU SOUNDS" };
-    static const char *const k_ai[I_COUNT] = { "AI BRAIN", "AI STYLE" };
+    static const char *const k_ai[I_COUNT] = { "AI BRAIN", "AI STYLE", "TEST OPPONENT" };
     char line[64];
     for (int r = 0; r < n; ++r) {
         const float y = 56 + r * 22.0f;
@@ -194,7 +197,8 @@ void settings_draw(settings_ui *ui, float hud_w, int elapsed_ms) {
         const char *value = line;
         if (ui->page == SETTINGS_PAGE_AI) {
             if (r == I_BRAIN) SDL_snprintf(line, sizeof line, "< %s >", acr_gen1_ai_brain_name(g_settings.ai_utility ? ACR_GEN1_BRAIN_UTILITY : ACR_GEN1_BRAIN_ORIGINAL));
-            else SDL_snprintf(line, sizeof line, "< %s >", acr_gen1_ai_style_name(g_settings.ai_style));
+            else if (r == I_STYLE) SDL_snprintf(line, sizeof line, "< %s >", acr_gen1_ai_style_name(g_settings.ai_style));
+            else SDL_snprintf(line, sizeof line, "< %s >", g_settings.gen2_test ? "GEN 2 TEST AC" : "GEN 1");
             acr_hud_text(lx + 160, y, line, sel ? 255 : 220, sel ? 220 : 230, sel ? 120 : 235);
             continue;
         }
@@ -222,7 +226,10 @@ void settings_draw(settings_ui *ui, float hud_w, int elapsed_ms) {
     acr_hud_text(lx + 16, fy, "LEFT / RIGHT: CHANGE   ESC / B: BACK (SAVED)", DIM);
     if (ui->page == SETTINGS_PAGE_AI) {
         /* what the choice means, in two short lines */
-        if (g_settings.ai_utility)
+        if (ui->cur == I_GEN2)
+            acr_hud_text(lx + 16, fy + 16, g_settings.gen2_test ? "AC TEST: ARMORED CORE 2 TEST AC, AC2 MOVEMENT."
+                                                                 : "AC TEST: THE USUAL GEN 1 OPPONENT.", DIM);
+        else if (g_settings.ai_utility)
             acr_hud_text(lx + 16, fy + 16, "UTILITY: THIS PROJECT'S OWN BRAIN, MUCH HARDER.", DIM);
         else
             acr_hud_text(lx + 16, fy + 16, acr_gen1_ai_style_note(g_settings.ai_style), DIM);
