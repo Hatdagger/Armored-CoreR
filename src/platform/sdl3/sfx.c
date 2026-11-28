@@ -638,7 +638,10 @@ static void update_one(const acr_gen1_battle *b, const sfx_listen *l, uint64_t n
          * 0x8007F5C8), not on the press. */
         const int swing_frame = swinging ? SDL_min((f->swing - 1) * 22 / 1000 + 1, 250) : 0;
         const int sound_frame = 1 + (f->air_swing ? ACR_GEN1_AIR_SLASH_SOUND_TICK : ACR_GEN1_BLADE_SOUND_TICK);
-        const int boost_held = alive && ac->boost_was_down && !ac->drained && ac->energy > 0;
+        /* The booster sounds while it is held, and while a two-legged ground
+         * boost carries on after it is let go. */
+        const int boost_held = alive && ((ac->boost_was_down && !ac->drained && ac->energy > 0) ||
+                                         (ac->gb >= ACR_GEN1_GB_FWD && ac->gb <= ACR_GEN1_GB_BACK_R));
         /* The swing's lunge on frames 3-11 runs the boost routine too
          * (0x8007EBD0 calls 0x8007E698), so it sounds like a boost. */
         const int lunge = alive && swinging && swing_frame >= 4 && swing_frame <= 12;

@@ -525,8 +525,9 @@ void acr_gen1_ai_think(acr_gen1_ai *ai, const acr_gen1_ai_view *v, int step_ms,
             if (ai->boost_ms <= 0 || v->drained || v->energy < floor) ai->boost = 0;
             else if (ai->hop || v->speed > 0 || v->state != ACR_GEN1_GROUND) in->boost = 1;
             if (in->boost && !ai->hop && !in->move && !in->strafe) in->strafe = ai->strafe;
-            /* A jump: the booster alone rises; steer once off the ground. */
-            if (in->boost && ai->hop && v->state == ACR_GEN1_GROUND) in->move = in->strafe = 0;
+            /* A jump: the booster alone rises (two legs don't jump with a
+             * direction or a turn held); steer once off the ground. */
+            if (in->boost && ai->hop && v->state == ACR_GEN1_GROUND) { in->move = in->strafe = 0; in->turn = 0; }
         }
     }
 

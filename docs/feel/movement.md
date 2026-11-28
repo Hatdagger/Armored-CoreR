@@ -1,5 +1,7 @@
 # Feel pass: movement (2026-11-27)
 
+> **Superseded 2026-11-28 by [two-legs.md](two-legs.md)**: the audit below compared measurements and concluded the movement already matched. Running the game's own code showed it did not.
+
 Goal: movement that feels like the original Master of Arena. Done unattended
 (no questions asked, no play-test); every decision is written down here.
 Branch `feel/movement`. Rollback point: `rollback/pre-feel-pass` (see

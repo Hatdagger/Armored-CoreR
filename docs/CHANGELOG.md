@@ -2,6 +2,28 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-11-28: two-legged movement as the game runs it
+
+**Why.** The Gen 2 chat checked its movement against the game's code in an emulator; the owner asked what was still
+open on the Gen 1 side. Running Master of Arena's own two-legged movement code showed the earlier "already matches"
+audit was wrong in timing and missing several rules.
+
+**Old behaviour.** Pad read every tick. Turning stopped at once everywhere. Booster + direction from a stand jumped.
+A ground boost ended in a guessed slide. Take-off and landing lengths were approximations.
+
+**New behaviour.** `docs/feel/two-legs.md` has the full list. In short: the pad is read when a step ends; turning
+while moving winds down; the ground boost starts only from a walk, carries on 6 ticks after the booster is let go,
+then slides, and a re-press hops; only the booster alone jumps; take-off, air steering and landings follow the
+game tick for tick. Two-legged ACs on the original pad only; four legs, caterpillars and modern controls keep
+their old ground rules.
+
+**Checked.** Game code in an emulator against the sim: 1,968 scripted runs over 48 animation sets and about
+391,000 random ticks with no difference; plus a disc-free golden test in the suite (`gen1_moves`).
+
+**Replays / online.** `ACR_REPLAY_RULES` 12 -> 13: older replays are refused, both players need this build.
+
+**Way back.** Branch `rollback/pre-two-legs` is main before this (commit `8eec34c`). Revert pull request #90's
+merge commit with `git revert -m 1 <merge>`.
 ## 2026-11-28: no fight frames between menus; menu A doesn't boost
 
 **Why.** Owner: picking items in the hub sometimes flashed the last stage / test arena for a few frames and

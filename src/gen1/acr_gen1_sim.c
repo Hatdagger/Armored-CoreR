@@ -13,6 +13,17 @@ int32_t acr_gen1_sin(uint16_t a) {
 }
 int32_t acr_gen1_cos(uint16_t a) { return acr_gen1_sin((uint16_t)(a + 1024)); }
 
+/* v >> n rounding down, as the console's arithmetic shift does. */
+static int32_t shift_down(int32_t v, int n) {
+    return v >= 0 ? v >> n : -((-v + (1 << n) - 1) >> n);
+}
+
+/* A value kept in 16 bits, as the game's velocity fields are. */
+static int32_t wrap16(int32_t v) {
+    v &= 0xFFFF;
+    return v >= 0x8000 ? v - 0x10000 : v;
+}
+
 static uint32_t isqrt64(uint64_t v) {
     uint64_t r = 0, bit = (uint64_t)1 << 62;
     while (bit > v) bit >>= 2;
@@ -79,57 +90,389 @@ float acr_gen1_tick_fraction(const acr_gen1_ac *ac) {
     return (float)ac->show_num / (float)ac->show_den;
 }
 
+static int walk_loop_anim(uint8_t a) {
+    return a == ACR_GEN1_ANIM_WALK || a == ACR_GEN1_ANIM_FWD_L || a == ACR_GEN1_ANIM_FWD_R ||
+           a == ACR_GEN1_ANIM_STRAFE_L || a == ACR_GEN1_ANIM_STRAFE_R || a == ACR_GEN1_ANIM_BACK ||
+           a == ACR_GEN1_ANIM_BACK_L || a == ACR_GEN1_ANIM_BACK_R;
+}
+
+/* The start animations that hand over to each other at the same frame:
+ * the three forward ones, and the three backward ones. */
+static int start_family(uint8_t a) {
+    if (a == ACR_GEN1_ANIM_WALK_START || a == ACR_GEN1_ANIM_FWD_L_START || a == ACR_GEN1_ANIM_FWD_R_START) return 1;
+    if (a == ACR_GEN1_ANIM_BACK_START || a == ACR_GEN1_ANIM_BACK_L_START || a == ACR_GEN1_ANIM_BACK_R_START) return 2;
+    return 0;
+}
+
 /* Walking, strafing, walking back: the legs' animation moves the AC, one
- * animation frame a tick. */
-static void walk(acr_gen1_ac *ac, const acr_gen1_ac_def *def, acr_gen1_input in,
-                 int32_t *mx, int32_t *mz) {
-    uint8_t start = ACR_GEN1_ANIM_IDLE, loop = ACR_GEN1_ANIM_IDLE;
-    if (in.move > 0)        { start = ACR_GEN1_ANIM_WALK_START;     loop = ACR_GEN1_ANIM_WALK; }
-    else if (in.move < 0)   { start = ACR_GEN1_ANIM_BACK_START;     loop = ACR_GEN1_ANIM_BACK; }
-    else if (in.strafe < 0) { start = ACR_GEN1_ANIM_STRAFE_L_START; loop = ACR_GEN1_ANIM_STRAFE_L; }
-    else if (in.strafe > 0) { start = ACR_GEN1_ANIM_STRAFE_R_START; loop = ACR_GEN1_ANIM_STRAFE_R; }
-    /* Diagonals: the set's own diagonal walk (the game has eight walking
-     * directions); a set without it walks the straight track turned 45. */
-    int diag_track = 0;
-    if (in.move && in.strafe) {
-        uint8_t ds, dl;
-        if (in.move > 0) { ds = in.strafe < 0 ? ACR_GEN1_ANIM_FWD_L_START : ACR_GEN1_ANIM_FWD_R_START; }
-        else             { ds = in.strafe < 0 ? ACR_GEN1_ANIM_BACK_L_START : ACR_GEN1_ANIM_BACK_R_START; }
-        dl = (uint8_t)(ds + 1);
-        if (def->anim[dl] && def->anim[dl]->count) { start = ds; loop = dl; diag_track = 1; }
-    }
-    if (ac->anim != start && ac->anim != loop)
-        set_anim(ac, def->anim[start] ? start : loop);
-    const acr_gen1_root_track *t = def->anim[ac->anim];
-    if (!t || ac->anim == ACR_GEN1_ANIM_IDLE) return;
-    if (ac->span_left == 0) {
-        if (ac->anim_frame >= t->length) {
-            if (ac->anim == start && def->anim[loop]) { set_anim(ac, loop); t = def->anim[loop]; }
-            else ac->anim_frame = 0;
+ * animation frame a tick (walk_step). The pad is read when a step ends (a
+ * root-motion span; the game's state picker 0x8008389C runs then, at the
+ * end of the tick, and so does walk_pick), so a step under way is always
+ * finished: letting go stops the walk at the step's end, a new direction
+ * starts there too, and from a stand the first step begins the tick after
+ * the press. Changing direction (picker tables 0x80051578 ...; all eight
+ * checked in the emulated game):
+ * - from any walking loop: straight into the new direction's loop at the
+ *   same frame, so the gait carries on (0x80054B30 keeps the frame);
+ * - between the forward starts (forward, forward-left, forward-right),
+ *   and between the backward ones: the new start at the same frame;
+ * - otherwise the new direction's start from its first frame. */
+/* Standing still is a step too: two ticks that move nothing (stand handler
+ * 0x8007DD60 with AC +0x70 = 2), so a standing AC answers the pad every
+ * other tick. */
+static void idle_span(acr_gen1_ac *ac) {
+    for (int a = 0; a < 3; ++a) acr_gen1_stepper_init(&ac->step[a], ACR_GEN1_GB_TICKS, 0);
+    ac->span_left = ACR_GEN1_GB_TICKS;
+}
+
+static void walk_pick(acr_gen1_ac *ac, const acr_gen1_ac_def *def, acr_gen1_input in, int skip_start, int legged) {
+    {
+        /* An animation that has played its last frame is back at its first
+         * (0x80054CD8). */
+        const acr_gen1_root_track *cur = def->anim[ac->anim];
+        int ended = 0;
+        if (ac->anim != ACR_GEN1_ANIM_IDLE && cur && ac->anim_frame >= cur->length) { ac->anim_frame = 0; ended = 1; }
+        uint8_t start = ACR_GEN1_ANIM_IDLE, loop = ACR_GEN1_ANIM_IDLE;
+        if (in.move > 0)        { start = ACR_GEN1_ANIM_WALK_START;     loop = ACR_GEN1_ANIM_WALK; }
+        else if (in.move < 0)   { start = ACR_GEN1_ANIM_BACK_START;     loop = ACR_GEN1_ANIM_BACK; }
+        else if (in.strafe < 0) { start = ACR_GEN1_ANIM_STRAFE_L_START; loop = ACR_GEN1_ANIM_STRAFE_L; }
+        else if (in.strafe > 0) { start = ACR_GEN1_ANIM_STRAFE_R_START; loop = ACR_GEN1_ANIM_STRAFE_R; }
+        /* Diagonals: the set's own diagonal walk (the game has eight walking
+         * directions); a set without it walks the straight track turned 45. */
+        int diag_track = 0;
+        if (in.move && in.strafe) {
+            uint8_t ds, dl;
+            if (in.move > 0) { ds = in.strafe < 0 ? ACR_GEN1_ANIM_FWD_L_START : ACR_GEN1_ANIM_FWD_R_START; }
+            else             { ds = in.strafe < 0 ? ACR_GEN1_ANIM_BACK_L_START : ACR_GEN1_ANIM_BACK_R_START; }
+            dl = (uint8_t)(ds + 1);
+            if (def->anim[dl] && def->anim[dl]->count) { start = ds; loop = dl; diag_track = 1; }
         }
+        if (loop == ACR_GEN1_ANIM_IDLE) {               /* no direction: stand, or turn on the spot */
+            if (walking(ac)) set_anim(ac, ACR_GEN1_ANIM_IDLE);
+            idle_span(ac);
+            if (legged && in.turn) {
+                /* Two legs: turning on the spot is a state of its own
+                 * (9 / 10, picker 0x800844A4): entered here, its turn
+                 * speed starts from nothing, and it checks the pad every
+                 * tick. */
+                const uint8_t way = in.turn < 0 ? 1 : 2;
+                if (ac->turn_spot != way) { ac->turn_rate = 0; ac->turn_spot = way; }
+                else ac->span_left = 1;         /* already turning: the next check is next tick */
+            } else {
+                ac->turn_spot = 0;
+            }
+            return;
+        }
+        /* Two legs: a walk begun from a stand or a turn on the spot starts
+         * with no turn speed (0x8007AA04 clears it when the AC was not
+         * already walking), so the turn builds up again. */
+        if (legged && ac->anim == ACR_GEN1_ANIM_IDLE) ac->turn_rate = 0;
+        ac->turn_spot = 0;
+        if (ac->anim == start && ended && def->anim[loop]) {
+            set_anim(ac, loop);                         /* the start has played out */
+        } else if (ac->anim != start && ac->anim != loop) {
+            if (walk_loop_anim(ac->anim) && def->anim[loop]) {
+                ac->anim = loop;                        /* the gait carries on */
+            } else if (start_family(ac->anim) && start_family(ac->anim) == start_family(start) && def->anim[start]) {
+                ac->anim = start;
+            } else {
+                /* Out of a soft landing the game goes straight into the loop
+                 * (0x80084890: animations 2, 4, 6 ...), without the start. */
+                set_anim(ac, def->anim[start] && !skip_start ? start : loop);
+            }
+        }
+        const acr_gen1_root_track *t = def->anim[ac->anim];
+        if (!t || ac->anim == ACR_GEN1_ANIM_IDLE) return;
+        if (ac->anim_frame >= t->length) ac->anim_frame = 0;
         int32_t d[3];
         unsigned frames;
-        if (!acr_gen1_root_span(t, ac->anim_frame, d, &frames)) { ac->anim_frame = t->length; return; }
+        if (!acr_gen1_root_span_at(t, ac->anim_frame, d, &frames)) { ac->anim_frame = t->length; return; }
         /* Walking diagonally (forward or back with a strafe): the walk
          * track turned 45 degrees toward the strafe side, only for a set
          * without its own diagonal track. */
         int turn = 0;
         if (in.move && in.strafe && !diag_track) turn = (in.move > 0 ? in.strafe : -in.strafe) * 512;
-        int32_t wx, wz;
-        to_world((uint16_t)((ac->yaw + turn) & 4095), d[0], d[2], &wx, &wz);
-        acr_gen1_stepper_init(&ac->step[0], (int)frames, div_round(wx, 4));
-        acr_gen1_stepper_init(&ac->step[1], (int)frames, div_round(d[1], 4));
-        acr_gen1_stepper_init(&ac->step[2], (int)frames, div_round(wz, 4));
+        /* The span turned to the facing as the game does it (0x80054970:
+         * a rotation matrix about y, the GTE's multiply with its >> 12,
+         * then >> 2 from track units to world units, both rounding down;
+         * so a walk toward -x or -z gains a unit on some spans). */
+        const uint16_t a = (uint16_t)((ac->yaw + turn) & 4095);
+        const int32_t sn = acr_gen1_sin(a), cs = acr_gen1_cos(a);
+        const int32_t wx = shift_down(-cs * d[0] - sn * d[2], 12);
+        const int32_t wz = shift_down(sn * d[0] - cs * d[2], 12);
+        acr_gen1_stepper_init(&ac->step[0], (int)frames, shift_down(wx, 2));
+        acr_gen1_stepper_init(&ac->step[1], (int)frames, shift_down(d[1], 2));
+        acr_gen1_stepper_init(&ac->step[2], (int)frames, shift_down(wz, 2));
         ac->span_left = (uint16_t)frames;
     }
+}
+
+/* One tick of the step under way. Returns 1 when no step is left: this
+ * one has ended, or there was none (standing, or a walk with no track). */
+static int walk_step(acr_gen1_ac *ac, int32_t *mx, int32_t *mz) {
+    if (!ac->span_left) return 1;
     *mx += acr_gen1_stepper_next(&ac->step[0]) * 64;
     (void)acr_gen1_stepper_next(&ac->step[1]);
     *mz += acr_gen1_stepper_next(&ac->step[2]) * 64;
     ac->anim_frame++;
     ac->span_left--;
+    return !ac->span_left;
 }
 
-/* Jump: still frames before lift-off and the take-off speed, from the jump
+/* --- Two-legged ground boost (see ACR_GEN1_GB_* in the header). --- */
+
+/* The boost's line against the facing (handler 0x8007F7BC, table
+ * 0x8005116C): our facing grows to the right, the game's to the left. */
+static const int16_t k_gb_angle[ACR_GEN1_GB_SLIDE] = { 0, 0, -0x200, 0x200, -0x400, 0x400, 0x800, -0x600, 0x600 };
+
+/* The stick's direction, diagonals first (pad decider 0x8008522C). */
+static uint8_t gb_from_stick(acr_gen1_input in) {
+    if (in.move > 0) return in.strafe < 0 ? ACR_GEN1_GB_FWD_L : in.strafe > 0 ? ACR_GEN1_GB_FWD_R : ACR_GEN1_GB_FWD;
+    if (in.move < 0) return in.strafe < 0 ? ACR_GEN1_GB_BACK_L : in.strafe > 0 ? ACR_GEN1_GB_BACK_R : ACR_GEN1_GB_BACK;
+    if (in.strafe) return in.strafe < 0 ? ACR_GEN1_GB_LEFT : ACR_GEN1_GB_RIGHT;
+    return ACR_GEN1_GB_NONE;
+}
+
+/* The boost a walking animation turns into (picker table 0x80051320). */
+static uint8_t gb_from_anim(uint8_t anim) {
+    switch (anim) {
+    case ACR_GEN1_ANIM_WALK_START: case ACR_GEN1_ANIM_WALK: return ACR_GEN1_GB_FWD;
+    case ACR_GEN1_ANIM_FWD_L_START: case ACR_GEN1_ANIM_FWD_L: return ACR_GEN1_GB_FWD_L;
+    case ACR_GEN1_ANIM_FWD_R_START: case ACR_GEN1_ANIM_FWD_R: return ACR_GEN1_GB_FWD_R;
+    case ACR_GEN1_ANIM_STRAFE_L_START: case ACR_GEN1_ANIM_STRAFE_L: return ACR_GEN1_GB_LEFT;
+    case ACR_GEN1_ANIM_STRAFE_R_START: case ACR_GEN1_ANIM_STRAFE_R: return ACR_GEN1_GB_RIGHT;
+    case ACR_GEN1_ANIM_BACK_START: case ACR_GEN1_ANIM_BACK: return ACR_GEN1_GB_BACK;
+    case ACR_GEN1_ANIM_BACK_L_START: case ACR_GEN1_ANIM_BACK_L: return ACR_GEN1_GB_BACK_L;
+    case ACR_GEN1_ANIM_BACK_R_START: case ACR_GEN1_ANIM_BACK_R: return ACR_GEN1_GB_BACK_R;
+    default: return ACR_GEN1_GB_NONE;
+    }
+}
+
+/* Loads the move from the speed (installer 0x8007B60C with 0x80054124):
+ * whole units a tick; as many ticks (up to ACR_GEN1_GB_TICKS) as fit in the
+ * per-axis limit, and an axis over the limit is cut to it. */
+static void gb_load(acr_gen1_ac *ac, const acr_gen1_motion *m) {
+    int32_t sx = shift_down(ac->vx, 6), sz = shift_down(ac->vz, 6);
+    const int32_t lim = m->axis_step_max ? (int32_t)m->axis_step_max : 0x7FFF;
+    const int32_t tx = sx ? lim / (sx < 0 ? -sx : sx) : 0xFFFF;
+    const int32_t tz = sz ? lim / (sz < 0 ? -sz : sz) : 0xFFFF;
+    int32_t n = tx < tz ? tx : tz;
+    if (n == 0) {
+        if (!tx) sx = sx > 0 ? lim : -lim;
+        if (!tz) sz = sz > 0 ? lim : -lim;
+        n = 1;
+    } else if (n > ACR_GEN1_GB_TICKS) {
+        n = ACR_GEN1_GB_TICKS;
+    }
+    ac->gb_mx = (int16_t)sx;
+    ac->gb_mz = (int16_t)sz;
+    ac->gb_left = (uint8_t)n;
+}
+
+/* The same in the air, with the height (air installer 0x8007B8B0; up and
+ * down the limit is three quarters of the AC's height, 159). */
+#define ACR_GEN1_AIR_STEP_Y 159
+
+/* World units from the AC's feet down to the floor under it, or -1. */
+static int32_t floor_gap(const acr_gen1_ac *ac, const acr_gen1_ac_def *def) {
+    const int32_t feet = ac->y >= 0 ? ac->y / 64 : -((-ac->y + 63) / 64);
+    const acr_gen1_stage *st = def->stage;
+    int32_t f;
+    if (!st) return feet <= 0 ? -feet : -1;
+    if (st->areas) {
+        const int32_t now[3] = { ac->x >= 0 ? ac->x / 64 : -((-ac->x + 63) / 64), feet,
+                                 ac->z >= 0 ? ac->z / 64 : -((-ac->z + 63) / 64) };
+        if (!acr_gen1_stage_floor_probe(st, now, ACR_GEN1_STAGE_PROBE_HALF, ACR_GEN1_STAGE_BOX_HEIGHT,
+                                        ACR_GEN1_STAGE_AC_MASK, &f))
+            return -1;
+        return f >= feet ? f - feet : -1;
+    }
+    if (!acr_gen1_stage_floor(st, ac->x / 64, ac->z / 64, feet - ACR_GEN1_STEP_UP, &f)) return -1;
+    return f >= feet ? f - feet : -1;
+}
+
+/* The air installer calls the landing at a load whose move the floor cut
+ * to less than three quarters of a tick's fall (the fall speed >> 7 plus
+ * >> 8), with the floor within 50 of the feet (0x8007B9F4-0x8007BA58). */
+static int landing_called(int32_t gap, int32_t vy) {
+    const int32_t fall = vy < 0 ? -vy : vy;
+    return gap < (fall >> 7) + (fall >> 8) && gap <= ACR_GEN1_STAGE_GROUNDED;
+}
+
+static void air_load(acr_gen1_ac *ac, const acr_gen1_ac_def *def) {
+    const acr_gen1_motion *m = &def->motion;
+    int32_t s[3] = { shift_down(ac->vx, 6), shift_down(ac->vy, 6), shift_down(ac->vz, 6) };
+    const int32_t side = m->axis_step_max ? (int32_t)m->axis_step_max : 0x7FFF;
+    const int32_t lim[3] = { side, m->axis_step_max ? ACR_GEN1_AIR_STEP_Y : 0x7FFF, side };
+    int32_t t[3], n = 0xFFFF;
+    for (int a = 0; a < 3; ++a) {
+        t[a] = s[a] ? lim[a] / (s[a] < 0 ? -s[a] : s[a]) : 0xFFFF;
+        if (t[a] < n) n = t[a];
+    }
+    if (n == 0) {
+        for (int a = 0; a < 3; ++a) if (!t[a]) s[a] = s[a] > 0 ? lim[a] : -lim[a];
+        n = 1;
+    } else if (n > ACR_GEN1_GB_TICKS) {
+        n = ACR_GEN1_GB_TICKS;
+    }
+    ac->gb_mx = (int16_t)s[0];
+    ac->gb_my = (int16_t)s[1];
+    ac->gb_mz = (int16_t)s[2];
+    ac->gb_left = (uint8_t)n;
+    ac->gb_cut = 0;
+    ac->gb_vy = ac->vy;
+    /* A two-tick move that would go through the floor is cut to reach it
+     * and spread over its two ticks (the stage test 0x80078F3C on the whole
+     * loaded move, then the stepper: the odd unit in the first tick). The
+     * landing is called at this load if the floor is close enough
+     * (landing_called), otherwise when the AC is down. */
+    if (n == 2 && s[1] > 0) {
+        const int32_t gap = floor_gap(ac, def);
+        if (gap >= 0 && gap < 2 * s[1]) {
+            ac->gb_my = (int16_t)((gap + 1) / 2);
+            ac->gb_my2 = (int16_t)(gap / 2);
+            ac->gb_cut = (uint8_t)(landing_called(gap, ac->vy) ? 1 : 2);
+        }
+    }
+}
+
+/* A walk turns into a boost (picker 0x80083BE8, state setter 0x8007FFF0):
+ * the speed starts at the pace the walk had, in whole units a tick. */
+static void gb_start(acr_gen1_ac *ac, const acr_gen1_motion *m, uint8_t dir, int32_t vx, int32_t vz) {
+    ac->gb = ac->gb_want = dir;
+    ac->gb_count = ACR_GEN1_GB_NO_DIR_TICKS;
+    ac->vx = vx;
+    ac->vz = vz;
+    ac->coast = 0;
+    gb_load(ac, m);
+    set_anim(ac, ACR_GEN1_ANIM_IDLE);
+}
+
+/* What the pad asks of a boosting AC (pad decider 0x800851E8), once a tick.
+ * `held`: the booster is down and not locked out. */
+static void gb_decide(acr_gen1_ac *ac, acr_gen1_input in, int held) {
+    if (ac->gb_count >= 0) {
+        if (!held) {
+            ac->gb_count = -ACR_GEN1_GB_RELEASE_TICKS;
+        } else if (gb_from_stick(in)) {
+            ac->gb_want = gb_from_stick(in);
+            ac->gb_count = ACR_GEN1_GB_NO_DIR_TICKS;
+        } else if (ac->gb_count == 0) {
+            ac->gb_held = 1;
+            ac->gb_want = ACR_GEN1_GB_SLIDE;
+        } else {
+            --ac->gb_count;
+        }
+    } else if (held) {                 /* let go and pressed again: the hop */
+        ac->gb_want = ACR_GEN1_GB_HOP;
+        ac->gb_count = 0;
+    } else if (ac->gb_count == -1) {
+        ac->gb_want = ACR_GEN1_GB_SLIDE;
+    } else {
+        ++ac->gb_count;
+    }
+}
+
+/* The boost handler's push or brake (0x8007F968 / 0x8007FAC8). */
+static void gb_thrust(acr_gen1_ac *ac, const acr_gen1_motion *m) {
+    if (ac->gb == ACR_GEN1_GB_SLIDE) {
+        const int32_t len = (int32_t)acr_gen1_sqrt0((uint32_t)(ac->vx * ac->vx + ac->vz * ac->vz));
+        const int32_t left = len - (int32_t)m->boost_accel;
+        if (left <= 0) { ac->vx = 0; ac->vz = 0; return; }
+        ac->vx = wrap16(ac->vx * left / len);
+        ac->vz = wrap16(ac->vz * left / len);
+        return;
+    }
+    const uint16_t a = (uint16_t)((ac->yaw + k_gb_angle[ac->gb]) & 4095);
+    ac->vx = wrap16(ac->vx + shift_down(acr_gen1_sin(a) * (int32_t)m->boost_accel, 12));
+    ac->vz = wrap16(ac->vz + shift_down(acr_gen1_cos(a) * (int32_t)m->boost_accel, 12));
+    const int32_t len = (int32_t)acr_gen1_sqrt0((uint32_t)(ac->vx * ac->vx + ac->vz * ac->vz));
+    if ((int32_t)m->boost_max < len) {
+        ac->vx = wrap16(ac->vx * (int32_t)m->boost_max / len);
+        ac->vz = wrap16(ac->vz * (int32_t)m->boost_max / len);
+    }
+}
+
+/* The state check (picker 0x8008389C) for a boosting AC: the hop, the
+ * stop, or the next move. */
+static int gb_pick(acr_gen1_ac *ac, const acr_gen1_motion *m) {
+    if (ac->gb_want == ACR_GEN1_GB_HOP) {            /* in the air from the next tick */
+        ac->vy = -((int32_t)m->rise_max / 4);       /* decider 0x80085388 */
+        ac->gb = ACR_GEN1_GB_NONE;
+        ac->gb_held = 0;
+        ac->gb_left = 0;                            /* the air loads its own move */
+        ac->air_dir = ACR_GEN1_GB_FWD;              /* 0x8007FFD0: state 0x41 until the first check */
+        return 1;
+    }
+    if (ac->gb_want == ACR_GEN1_GB_SLIDE) {
+        const int32_t ax = ac->vx < 0 ? -ac->vx : ac->vx, az = ac->vz < 0 ? -ac->vz : ac->vz;
+        if (ax < ACR_GEN1_GB_STOP && az < ACR_GEN1_GB_STOP) {     /* standing again */
+            ac->gb = ACR_GEN1_GB_NONE;
+            ac->vx = 0;
+            ac->vz = 0;
+            ac->gb_mx = ac->gb_mz = 0;
+            idle_span(ac);
+            return 0;
+        }
+    }
+    ac->gb = ac->gb_want;
+    gb_load(ac, m);
+    return 0;
+}
+
+/* The jump's take-off (animation 22) carries the AC by its root motion,
+ * a frame a tick, to its last frame; only then is the AC in free flight,
+ * at the speed of the animation's last span (picker 0x800838E4: the
+ * steppers' steps x 64 on all three axes). The default AC: 7 still frames,
+ * 2 rising 50 each, then 3,200 up. Some sets shuffle along the ground
+ * first or leave with a little sideways speed. `timer` counts the frames
+ * played; the AC is in the air (acr_gen1_ac.liftoff) from the first span
+ * that rises. Returns 1 on the last frame; the caller then sets the
+ * flight speed (takeoff_speed) once the tick's move is made. */
+static const acr_gen1_root_key k_jump_keys[] = { { 7, 0, 0, 0 }, { 9, 0, -400, 0 } };
+static const acr_gen1_root_track k_jump_default = { 9, 2, k_jump_keys, 0, 0 };
+
+static int takeoff_tick(acr_gen1_ac *ac, const acr_gen1_ac_def *def, int modern, int32_t *mx, int32_t *mz) {
+    const acr_gen1_root_track *t = def->anim[ACR_GEN1_ANIM_JUMP];
+    if (!t || !t->count || !t->length) t = &k_jump_default;
+    if (ac->span_left == 0) {
+        int32_t d[3] = { 0, 0, 0 };
+        unsigned frames = 1;
+        if (!acr_gen1_root_span(t, ac->timer, d, &frames)) {      /* past the last key: stays put */
+            d[0] = d[1] = d[2] = 0;
+            frames = (unsigned)(t->length > ac->timer ? t->length - ac->timer : 1);
+        }
+        if (modern) d[1] = d[1] * ACR_GEN1_MODERN_JUMP_PCT / 100;
+        const int32_t sn = acr_gen1_sin(ac->pyaw), cs = acr_gen1_cos(ac->pyaw);   /* as walking: the facing before this tick */
+        acr_gen1_stepper_init(&ac->step[0], (int)frames, shift_down(shift_down(-cs * d[0] - sn * d[2], 12), 2));
+        acr_gen1_stepper_init(&ac->step[1], (int)frames, shift_down(d[1], 2));
+        acr_gen1_stepper_init(&ac->step[2], (int)frames, shift_down(shift_down(sn * d[0] - cs * d[2], 12), 2));
+        ac->span_left = (uint16_t)frames;
+        if (shift_down(d[1], 2) < 0) { ac->state = ACR_GEN1_AIR; ac->liftoff = 1; }
+    }
+    *mx += acr_gen1_stepper_next(&ac->step[0]) * 64;
+    const int32_t sy = acr_gen1_stepper_next(&ac->step[1]) * 64;
+    *mz += acr_gen1_stepper_next(&ac->step[2]) * 64;
+    ac->vy = ac->state == ACR_GEN1_AIR ? sy : 0;       /* the tick's move adds vy to the height */
+    ac->span_left--;
+    ac->timer++;
+    return ac->timer >= t->length;
+}
+
+static void takeoff_speed(acr_gen1_ac *ac) {
+    ac->vx = (int32_t)ac->step[0].step * 64;
+    ac->vy = (int32_t)ac->step[1].step * 64;
+    ac->vz = (int32_t)ac->step[2].step * 64;
+    ac->state = ACR_GEN1_AIR;
+    ac->liftoff = 0;
+    ac->timer = 0;
+    ac->span_left = 0;
+    ac->gb_left = 0;
+    ac->air_dir = ACR_GEN1_GB_NONE;             /* state 0x40: no push until the first check */
+}
+
+/* The old take-off numbers, for the hop of four legs and modern controls:
+ * still frames before lift-off and the take-off speed, from the jump
  * animation's first upward key (default AC: 7 ticks, 3,200). */
 static void takeoff(const acr_gen1_ac_def *def, uint16_t *crouch, int32_t *vy) {
     *crouch = 7;
@@ -197,15 +540,47 @@ static void stage_move(acr_gen1_ac *ac, const acr_gen1_ac_def *def, int32_t *flo
  * ACR_GEN1_LAND_HARD_VY. Either way the AC stops dead: the landing states
  * skip the movement handlers, so nothing slides. y is already at the
  * floor. */
-static void touch_down(acr_gen1_ac *ac, const acr_gen1_ac_def *def) {
-    ac->vy_at_touchdown = ac->vy;
+static void touch_down(acr_gen1_ac *ac, const acr_gen1_ac_def *def, int32_t dropped) {
+    /* The landing is called at a state check (air_load's note). Where it
+     * was called at the load whose move brought the AC down, the landing
+     * animation starts as it arrives, and the fall speed that picks soft
+     * or hard is that load's. Otherwise it is called on arrival: one more
+     * move is loaded from the sideways speed left, and for its one or two
+     * ticks the AC still drifts and turns before the animation starts. */
+    int called;
+    if (ac->gb_cut) called = ac->gb_cut == 1;                       /* a two-tick move */
+    else called = landing_called(dropped, ac->gb_vy);               /* one tick's move */
+    int32_t fall = ac->vy;
+    ac->land_drift = 0;
+    if (called && ac->gb_vy > 0 && ac->gb_vy < fall) fall = ac->gb_vy;
+    if (!called) {
+        const int32_t lim = def->motion.axis_step_max ? (int32_t)def->motion.axis_step_max : 0x7FFF;
+        int32_t sx = shift_down(ac->vx, 6), sz = shift_down(ac->vz, 6);
+        const int32_t sy = shift_down(ac->vy < 0 ? -ac->vy : ac->vy, 6);
+        const int32_t tx = sx ? lim / (sx < 0 ? -sx : sx) : 0xFFFF, tz = sz ? lim / (sz < 0 ? -sz : sz) : 0xFFFF;
+        const int32_t ty = sy && def->motion.axis_step_max ? ACR_GEN1_AIR_STEP_Y / sy : 0xFFFF;   /* the fall counts too, though the floor takes it */
+        int32_t n = tx < tz ? tx : tz;
+        if (ty < n) n = ty;
+        if (n == 0) {
+            if (!tx) sx = sx > 0 ? lim : -lim;
+            if (!tz) sz = sz > 0 ? lim : -lim;
+            n = 1;
+        } else if (n > ACR_GEN1_GB_TICKS) {
+            n = ACR_GEN1_GB_TICKS;
+        }
+        ac->gb_mx = (int16_t)sx;
+        ac->gb_mz = (int16_t)sz;
+        ac->land_drift = (uint8_t)n;
+    }
+    ac->gb_cut = 0;
+    ac->vy_at_touchdown = fall;
     ac->vy = 0;
     ac->vx = 0;
     ac->vz = 0;
     ac->coast = 0;
+    ac->gb = ACR_GEN1_GB_NONE;
     ac->state = ACR_GEN1_LANDING;
     set_anim(ac, ACR_GEN1_ANIM_IDLE);
-    const int32_t fall = ac->vy_at_touchdown;
     uint32_t ticks;
     if (def->landing_guess) {                /* test: the old stand-in curve */
         ticks = 0;
@@ -216,9 +591,14 @@ static void touch_down(acr_gen1_ac *ac, const acr_gen1_ac_def *def) {
         ac->landing_soft = fall < ACR_GEN1_LAND_HARD_VY;
         const acr_gen1_root_track *t = def->anim[ac->landing_soft ? ACR_GEN1_ANIM_LAND_SOFT : ACR_GEN1_ANIM_LAND];
         ticks = t && t->length ? t->length : ac->landing_soft ? ACR_GEN1_LAND_SOFT_TICKS : ACR_GEN1_LAND_HARD_TICKS;
+        /* It ends at the first of its state checks (every other tick) to
+         * find the animation on its last frame or past it (0x80054C88), so
+         * an odd length ends a tick early: 9 frames last 8 ticks. */
+        ticks &= ~1u;
+        if (!ticks) ticks = ACR_GEN1_GB_TICKS;
     }
-    ac->timer = (uint16_t)ticks;
-    ac->landing_pause = (uint16_t)ticks;
+    ac->landing_pause = (uint16_t)ticks;        /* the animation; the timer adds the wait before it */
+    ac->timer = (uint16_t)(ticks + (def->landing_guess ? 0 : ac->land_drift));
     if (!ac->timer) ac->state = ACR_GEN1_GROUND;
 }
 
@@ -237,10 +617,10 @@ static int32_t whole(int32_t v) { return v >= 0 ? v / 64 : -((-v + 63) / 64); }
  * - on the ground: once the floor under the AC (0x8007C964) is 50 or more
  *   below the feet and the AC could drop 50, it falls from 256 a tick
  *   (0x80083978), its sideways speed gone unless it was ground boosting. */
-static void game_stage_tick(acr_gen1_ac *ac, const acr_gen1_ac_def *def, int32_t mx, int32_t mz, int boosting) {
+static void game_stage_tick(acr_gen1_ac *ac, const acr_gen1_ac_def *def, int32_t mx, int32_t air_my, int32_t mz, int boosting) {
     const acr_gen1_stage *st = def->stage;
     const int air = ac->state == ACR_GEN1_AIR;
-    const int32_t my = air ? ac->vy : 0;
+    const int32_t my = air ? air_my : 0;
     const int32_t pos[3] = { whole(ac->x), whole(ac->y), whole(ac->z) };
     int32_t step[3] = { whole(ac->x + mx) - pos[0], whole(ac->y + my) - pos[1], whole(ac->z + mz) - pos[2] };
     if (!air) {
@@ -254,7 +634,7 @@ static void game_stage_tick(acr_gen1_ac *ac, const acr_gen1_ac_def *def, int32_t
     if (!acr_gen1_stage_move(st, pos, step, ACR_GEN1_STAGE_BOX_HALF, ACR_GEN1_STAGE_BOX_HEIGHT, ACR_GEN1_STAGE_AC_MASK)) {
         ac->x += mx;
         ac->z += mz;
-        if (air) ac->y += ac->vy;
+        if (air) ac->y += my;
         else ac->y += step[1] * 64;
     } else {
         ac->x = (pos[0] + step[0]) * 64 + (ac->x - pos[0] * 64);
@@ -269,7 +649,7 @@ static void game_stage_tick(acr_gen1_ac *ac, const acr_gen1_ac_def *def, int32_t
             if (fall >= 0 && step[1] < want[1]) {          /* stopped by a floor */
                 ac->vy = fall;
                 ac->y = (pos[1] + step[1]) * 64;
-                touch_down(ac, def);
+                touch_down(ac, def, step[1]);
                 return;
             }
         }
@@ -333,6 +713,7 @@ void acr_gen1_ac_spawn(acr_gen1_ac *ac, const acr_gen1_ac_def *def, int32_t x, i
     ac->yaw = ac->pyaw = ac->syaw = yaw;
     ac->energy = def->stats.energy_capacity;
     ac->state = ACR_GEN1_GROUND;
+    idle_span(ac);                              /* standing: its first state check in two ticks */
     ac->show_num = ac->show_den = 1;
     /* The first step runs a tick. */
     if (def->step_rate && def->gen1_rate && def->gen1_rate < def->step_rate)
@@ -342,21 +723,60 @@ void acr_gen1_ac_spawn(acr_gen1_ac *ac, const acr_gen1_ac_def *def, int32_t x, i
 void acr_gen1_ac_tick(acr_gen1_ac *ac, const acr_gen1_ac_def *def, acr_gen1_input in) {
     const acr_gen1_motion *m = &def->motion;
     const acr_gen1_stats *s = &def->stats;
+    const acr_gen1_input pad = in;              /* as pressed: `in.turn` may become a turn state's own */
     ac->px = ac->x; ac->py = ac->y; ac->pz = ac->z;
     ac->pyaw = ac->yaw;
 
-    /* A soft landing ends as soon as the pad asks for a walk, strafe or
-     * turn (0x80084834 starts that animation the same tick). */
+    /* A soft landing ends when the pad asks for a walk, strafe or turn
+     * at one of its state checks (0x80084834), which come every other tick
+     * (the landing animation is loaded two ticks at a time, AC +0x70); the
+     * AC moves from the tick after the check, a walk straight in its loop. */
+    int soft_cancel = 0;
     if (ac->state == ACR_GEN1_LANDING && ac->landing_soft && (in.move || in.strafe || in.turn)) {
-        ac->state = ACR_GEN1_GROUND;
-        ac->timer = 0;
-        ac->landing_soft = 0;
+        const int played = (int)ac->landing_pause - (int)ac->timer + 1;   /* of the animation, with this tick */
+        if (played > 0 && played % ACR_GEN1_GB_TICKS == 0) {
+            ac->state = ACR_GEN1_GROUND;
+            ac->timer = 0;
+            ac->landing_soft = 0;
+            soft_cancel = 1;
+        }
     }
+
+    /* Two legs on the original pad follow the game's own walk, turn and
+     * boost rules; four legs, caterpillars (the game's second handler
+     * family, 0x80085D40) and modern controls keep theirs. */
+    const int legged = !def->drive_walk && !def->no_jump && !def->no_boost_hop && !in.modern;
+    /* Two legs standing still turn only once in the turn-on-the-spot state
+     * (walk_pick), which a standing AC reaches at its next state check. */
+    const int standing = ac->state == ACR_GEN1_GROUND && !ac->gb && ac->anim == ACR_GEN1_ANIM_IDLE &&
+                         !ac->vx && !ac->vz && !in.crouch && !in.swing && !in.stun;
+    if (ac->turn_spot && !(legged && standing)) ac->turn_spot = 0;
+    /* Turning on the spot (handlers 0x8007E2AC / 0x8007E3B0): the state
+     * turns its own way every tick. Its state check comes first on the
+     * ticks that have one (not the tick after it was entered): there the
+     * pad has to ask for the same turn still, with no direction; the other
+     * way hands over to the other turn state within the tick, from no turn
+     * speed; anything else ends the turn before this tick's. */
+    int8_t spot_way = 0;
+    int spot_reversed = 0;
+    if (ac->turn_spot) {
+        const int8_t way = ac->turn_spot == 1 ? -1 : 1;
+        if (ac->span_left > 1 || (in.turn == way && !in.move && !in.strafe)) {
+            spot_way = way;
+        } else if (in.turn == -way && !in.move && !in.strafe) {
+            ac->turn_spot = (uint8_t)(in.turn < 0 ? 1 : 2);
+            ac->turn_rate = 0;
+            spot_way = in.turn;
+            spot_reversed = 1;
+        }
+    }
+    const int turn_ok = (ac->state != ACR_GEN1_LANDING || ac->land_drift) && !(legged && standing && !spot_way);
+    if (spot_way) in.turn = spot_way;           /* the state's turn, whatever the pad says this tick */
 
     /* Turning: speeds up each tick to the top rate, stops at once on
      * release (VS 0x8007E1DC). Crouched in the cannon stance it uses the
      * weapon's crouch rates. */
-    if (in.turn && ac->state != ACR_GEN1_LANDING) {
+    if (in.turn && turn_ok) {
         const int crouched = in.crouch && m->crouch_turn_max;
         const int32_t ta = crouched ? m->crouch_turn_accel : m->turn_accel;
         const int32_t tm = crouched ? m->crouch_turn_max : m->turn_max;
@@ -364,10 +784,28 @@ void acr_gen1_ac_tick(acr_gen1_ac *ac, const acr_gen1_ac_def *def, acr_gen1_inpu
         if (r > tm) r = tm;
         if (r < -tm) r = -tm;
         ac->turn_rate = (int16_t)r;
+    } else if (legged && turn_ok && !standing && !in.crouch && !in.swing && !in.stun) {
+        /* Two legs on the move (walking, boosting, sliding, the take-off,
+         * the air): the turn winds down by its acceleration a tick instead
+         * of stopping (turn helper 0x8007DCD0). Only the turn on the spot
+         * stops at once. */
+        const int32_t ta = m->turn_accel ? m->turn_accel : 1;
+        if (ac->turn_rate > ta) ac->turn_rate = (int16_t)(ac->turn_rate - ta);
+        else if (ac->turn_rate < -ta) ac->turn_rate = (int16_t)(ac->turn_rate + ta);
+        else ac->turn_rate = 0;
     } else {
         ac->turn_rate = 0;
     }
     ac->yaw = (uint16_t)((ac->yaw + ac->turn_rate) & 4095);
+
+    /* Two-legged ground boost: only on the ground, and the "still held"
+     * mark goes as soon as the booster is up (pad decider 0x800851AC). */
+    if (ac->gb && ac->state != ACR_GEN1_GROUND) ac->gb = ACR_GEN1_GB_NONE;
+    if (!in.boost) ac->gb_held = 0;
+    if (ac->liftoff && ac->state != ACR_GEN1_AIR) ac->liftoff = 0;
+    int hop_now = 0, takeoff_done = 0, taking_off = 0, root_move = 0;
+    /* Let go and pressed again between two ticks: this tick counts as let go. */
+    const int boost_blip = in.boost && ac->boost_was_down && (ac->boost_released || in.boost_tapped);
 
     /* The game reads the pad once a tick: a press is fresh when the button
      * was up at the last tick or was let go of since. */
@@ -385,6 +823,7 @@ void acr_gen1_ac_tick(acr_gen1_ac *ac, const acr_gen1_ac_def *def, acr_gen1_inpu
     ac->boost_was_down = in.boost;
     ac->boost_released = 0;
     int32_t drain = 0, mx = 0, mz = 0, dx = 0, dz = 0;
+    int air_lag = 0;            /* the air's move is the loaded one, not this tick's speed */
     const int dir = stick_dir(ac->yaw, in, &dx, &dz);
 
     /* Modern controls: the quick boost (see ACR_GEN1_QUICK_TICKS). */
@@ -427,10 +866,16 @@ void acr_gen1_ac_tick(acr_gen1_ac *ac, const acr_gen1_ac_def *def, acr_gen1_inpu
     }
 
     if (in.stun && ac->state == ACR_GEN1_GROUND && !in.swing) {
+        ac->gb = ACR_GEN1_GB_NONE;
         ac->vy = 0;
         mx = ac->vx;
         mz = ac->vz;
         goto moved;
+    }
+    if (in.swing && ac->liftoff) {              /* a swing takes over from the take-off */
+        ac->liftoff = 0;
+        ac->timer = 0;
+        ac->span_left = 0;
     }
     if (in.swing && in.swing_air && ac->state == ACR_GEN1_AIR) {
         /* Air slash: mode 0xC0, so boost held drains as a normal rise
@@ -448,6 +893,7 @@ void acr_gen1_ac_tick(acr_gen1_ac *ac, const acr_gen1_ac_def *def, acr_gen1_inpu
          * included, is the battle's (lunge_move); here the AC's velocity is
          * dropped. */
         ac->vx = ac->vy = ac->vz = 0;    /* off a ledge mid-swing: no gravity until it ends (0x8007E764) */
+        ac->gb = ACR_GEN1_GB_NONE;
         mx = mz = 0;
         goto moved;
     }
@@ -455,11 +901,28 @@ void acr_gen1_ac_tick(acr_gen1_ac *ac, const acr_gen1_ac_def *def, acr_gen1_inpu
     switch (ac->state) {
     case ACR_GEN1_GROUND: {
         if (in.crouch) {
+            ac->gb = ACR_GEN1_GB_NONE;
             crouch_slide(&ac->vx);
             crouch_slide(&ac->vz);
             if (walking(ac)) set_anim(ac, ACR_GEN1_ANIM_IDLE);
             mx = ac->vx;
             mz = ac->vz;
+            break;
+        }
+        /* Two legs, boosting or sliding: the pad decider, the handler's push
+         * or brake, the move loaded at the last state check, then the check
+         * itself when that move is used up. The booster held costs a ground
+         * boost throughout, the slide included (energy routine 0x80082EB8:
+         * the button and movement class 0xB0); after a hop it is the rise. */
+        if (legged && ac->gb) {
+            const int held = in.boost && !boost_blip && !ac->drained;
+            gb_decide(ac, in, held);
+            gb_thrust(ac, m);
+            mx = (int32_t)ac->gb_mx * 64;
+            mz = (int32_t)ac->gb_mz * 64;
+            if (ac->gb_left) --ac->gb_left;
+            if (!ac->gb_left) hop_now = gb_pick(ac, m);
+            if (held) drain = hop_now ? 1 : ac->gb ? 2 : 0;
             break;
         }
         /* Already moving (walking, or sliding after a boost): a direction
@@ -492,7 +955,7 @@ void acr_gen1_ac_tick(acr_gen1_ac *ac, const acr_gen1_ac_def *def, acr_gen1_inpu
             mz = ac->vz;
             break;
         }
-        if (can_jump && fresh_press && (ac->vx || ac->vz) && !def->no_boost_hop && !(def->drive_walk && dir && !in.modern)) {
+        if (!legged && can_jump && fresh_press && (ac->vx || ac->vz) && !def->no_boost_hop && !(def->drive_walk && dir && !in.modern)) {
             int32_t vy;
             uint16_t crouch;
             takeoff(def, &crouch, &vy);
@@ -549,50 +1012,100 @@ void acr_gen1_ac_tick(acr_gen1_ac *ac, const acr_gen1_ac_def *def, acr_gen1_inpu
             ac->coast = ACR_GEN1_BOOST_COAST_TICKS;
             drain = 3;                          /* marker: cruise (a ground boost at CRUISE_PCT) */
             set_anim(ac, ACR_GEN1_ANIM_IDLE);
-        } else if (ground_boost && dir && moving) {
+        } else if (!legged && ground_boost && dir && moving) {
             ac->vx += dx * (int32_t)m->boost_accel / 4096;
             ac->vz += dz * (int32_t)m->boost_accel / 4096;
             limit_length(&ac->vx, &ac->vz, m->boost_max);
             ac->coast = ACR_GEN1_BOOST_COAST_TICKS;   /* measured: 2-3 ticks at full speed */
             drain = 2;                          /* marker: ground boost (half cost) */
             set_anim(ac, ACR_GEN1_ANIM_IDLE);
-        } else if (can_jump && ac->vx == 0 && ac->vz == 0) {
-            takeoff(def, &ac->timer, &ac->vy);
-            if (in.modern) ac->vy = ac->vy * ACR_GEN1_MODERN_JUMP_PCT / 100;
-            ac->state = ACR_GEN1_CROUCH;
+        } else if (!legged && can_jump && ac->vx == 0 && ac->vz == 0) {
+            ac->state = ACR_GEN1_CROUCH;      /* the take-off animation, from the next tick */
+            ac->timer = 0;
             set_anim(ac, ACR_GEN1_ANIM_JUMP);
+            taking_off = 1;
         } else if (ac->vx || ac->vz) {
             /* Slide: keep full speed a moment, then slow by the boost
              * acceleration a tick. */
             if (ac->coast) --ac->coast;
             else slow_down(&ac->vx, &ac->vz, m->boost_accel);
         } else {
-            walk(ac, def, in, &mx, &mz);
+            /* The step under way; when it ends (or none is), the state
+             * check. Two legs: the booster held then turns the walk into a
+             * boost the way the AC was walking, at that step's pace
+             * (picker 0x80083B94: the button, not locked out, not "still
+             * held", and a walking animation playing, whatever the stick
+             * says); it costs a ground boost from this tick. Otherwise the
+             * booster alone jumps, or the pad picks the next step. */
+            root_move = 1;
+            if (walk_step(ac, &mx, &mz)) {
+                const uint8_t way = gb_from_anim(ac->anim);
+                if (legged && way && in.boost && !ac->drained && !ac->gb_held && m->boost_accel) {
+                    if (def->anim[ac->anim]) gb_start(ac, m, way, (int32_t)ac->step[0].step * 64, (int32_t)ac->step[2].step * 64);
+                    else gb_start(ac, m, way, 0, 0);    /* no walk track: boost from a stand */
+                    drain = 2;
+                } else if (legged && in.boost && !dir && !pad.turn && !ac->gb_held && !ac->soft_stand) {
+                    /* Two legs jump on the booster alone (pad decider
+                     * 0x80085514-0x80085644): with a direction they walk
+                     * and then boost, turning on the spot ignores it, and
+                     * so does a booster still held from a boost that ran
+                     * out of direction. The take-off animation plays from
+                     * the next tick. */
+                    ac->state = ACR_GEN1_CROUCH;
+                    ac->timer = 0;
+                    ac->turn_rate = 0;
+                    set_anim(ac, ACR_GEN1_ANIM_JUMP);
+                    taking_off = 1;
+                } else {
+                    walk_pick(ac, def, pad, soft_cancel, legged);
+                    if (spot_reversed && ac->turn_spot) ac->span_left = ACR_GEN1_GB_TICKS;   /* a state just entered */
+                }
+                ac->soft_stand = 0;             /* one state check after the landing */
+            }
         }
-        mx += ac->vx;
-        mz += ac->vz;
+        if (!ac->gb) {                  /* a boost that just began moves from the next tick */
+            mx += ac->vx;
+            mz += ac->vz;
+        }
         break;
     }
     case ACR_GEN1_CROUCH:
-        if (ac->timer) --ac->timer;
-        if (!ac->timer) ac->state = ACR_GEN1_AIR;
+        takeoff_done = takeoff_tick(ac, def, in.modern, &mx, &mz);
+        taking_off = 1;
+        root_move = 1;
         break;
     case ACR_GEN1_AIR:
+        if (ac->liftoff) {                      /* the take-off's rising frames still carry it */
+            takeoff_done = takeoff_tick(ac, def, in.modern, &mx, &mz);
+            taking_off = 1;
+            root_move = 1;
+            break;
+        }
         if (ac->quick_ticks) {                  /* quick boost: keeps its line, no rise */
             ac->vy += gravity;
             if (ac->vy > fall_max) ac->vy = fall_max;
             mx = ac->vx;
             mz = ac->vz;
+            ac->gb_left = 0;
             break;
         }
-        if (can_rise) {
+        /* The move this tick is the one loaded at the last state check
+         * (air installer 0x8007B8B0), a tick or two behind the speed. */
+        if (!ac->gb_left) air_load(ac, def);
+        air_lag = 1;
+        {
             const int32_t pct = in.modern ? ACR_GEN1_MODERN_RISE_PCT : 100;
-            ac->vy -= (int32_t)m->rise_accel * pct / 100;
+            if (can_rise) {
+                ac->vy -= (int32_t)m->rise_accel * pct / 100;
+                drain = 1;                      /* marker: rising / air boost */
+            } else {
+                ac->vy += gravity;
+                if (ac->vy > fall_max) ac->vy = fall_max;
+            }
+            /* Never faster up than the rise's top speed, rising or not
+             * (0x8007FCB4): a take-off kick above it is cut on the first
+             * tick in the air, so a weak booster also means a low jump. */
             if (ac->vy < -(int32_t)m->rise_max * pct / 100) ac->vy = -(int32_t)m->rise_max * pct / 100;
-            drain = 1;                          /* marker: rising / air boost */
-        } else {
-            ac->vy += gravity;
-            if (ac->vy > fall_max) ac->vy = fall_max;
         }
         /* Steering in the air (VS air handler 0x8007FBAC, direction states
          * 0x41-0x48 from the pad, 0x80085400): any direction held, booster
@@ -600,24 +1113,50 @@ void acr_gen1_ac_tick(acr_gen1_ac *ac, const acr_gen1_ac_def *def, acr_gen1_inpu
          * speed is then cut to the air top speed. The booster only decides
          * rising or falling. With no direction (or only turning) the speed
          * is first cut to the air top speed, then slows by a quarter of the
-         * air acceleration (0x80014790). */
-        if (dir) {
-            ac->vx += dx * (int32_t)m->air_accel / 4096;
-            ac->vz += dz * (int32_t)m->air_accel / 4096;
-            limit_length(&ac->vx, &ac->vz, m->air_max);
+         * air acceleration (0x80014790). The arithmetic is the game's: the
+         * push rounds down, lengths come from its square root, and after a
+         * cut the length counts as the top speed. The direction is the
+         * AC's air state, which follows the stick at each state check (a
+         * tick or two late), not the stick itself. */
+        if (ac->air_dir) {
+            const uint16_t a = (uint16_t)((ac->yaw + k_gb_angle[ac->air_dir]) & 4095);
+            ac->vx = wrap16(ac->vx + shift_down(acr_gen1_sin(a) * (int32_t)m->air_accel, 12));
+            ac->vz = wrap16(ac->vz + shift_down(acr_gen1_cos(a) * (int32_t)m->air_accel, 12));
+            const int32_t len = (int32_t)acr_gen1_sqrt0((uint32_t)(ac->vx * ac->vx + ac->vz * ac->vz));
+            if ((int32_t)m->air_max < len) {
+                ac->vx = wrap16(ac->vx * (int32_t)m->air_max / len);
+                ac->vz = wrap16(ac->vz * (int32_t)m->air_max / len);
+            }
         } else {
-            limit_length(&ac->vx, &ac->vz, m->air_max);
-            slow_down(&ac->vx, &ac->vz, m->air_accel / 4);
+            int32_t len = (int32_t)acr_gen1_sqrt0((uint32_t)(ac->vx * ac->vx + ac->vz * ac->vz));
+            if ((int32_t)m->air_max < len) {
+                ac->vx = wrap16(ac->vx * (int32_t)m->air_max / len);
+                ac->vz = wrap16(ac->vz * (int32_t)m->air_max / len);
+                len = (int32_t)m->air_max;
+            }
+            const int32_t left = len - (int32_t)(m->air_accel >> 2);
+            if (left <= 0) { ac->vx = 0; ac->vz = 0; }
+            else { ac->vx = wrap16(ac->vx * left / len); ac->vz = wrap16(ac->vz * left / len); }
         }
-        mx = ac->vx;
-        mz = ac->vz;
+        mx = (int32_t)ac->gb_mx * 64;
+        mz = (int32_t)ac->gb_mz * 64;
         break;
     case ACR_GEN1_LANDING:
         if (ac->timer) --ac->timer;
-        if (!ac->timer) { ac->state = ACR_GEN1_GROUND; ac->landing_soft = 0; }
+        if (!ac->timer) {
+            ac->state = ACR_GEN1_GROUND;
+            ac->soft_stand = ac->landing_soft && !def->landing_guess;
+            ac->landing_soft = 0;
+            idle_span(ac);
+        }
         slow_down(&ac->vx, &ac->vz, m->boost_accel);   /* only the stand-in keeps speed */
         mx = ac->vx;
         mz = ac->vz;
+        if (ac->land_drift) {                   /* the move loaded on arrival (touch_down) */
+            mx += (int32_t)ac->gb_mx * 64;
+            mz += (int32_t)ac->gb_mz * 64;
+            --ac->land_drift;
+        }
         break;
     }
     /* SP-MODERN: the boost toggle left on always drains, never refills:
@@ -627,11 +1166,13 @@ void acr_gen1_ac_tick(acr_gen1_ac *ac, const acr_gen1_ac_def *def, acr_gen1_inpu
         drain = ac->state == ACR_GEN1_AIR ? 6 : 5;   /* marker: the toggle's drain, not moving on it */
 
 moved:
-    /* Every move is cut to 75 a tick on each axis (three quarters of the
-     * AC's width, AC object +0x28; VS 0x80054124, which all the movement
-     * handlers load their step through). The air boost measured 54 a tick,
-     * so the air uses the same three-quarter limit, not the half one. */
-    if (m->axis_step_max) {
+    /* A move made from a speed is cut to 75 a tick on each axis (three
+     * quarters of the AC's width, AC object +0x28; VS 0x80054124, which the
+     * speed-driven handlers load their step through). The air boost
+     * measured 54 a tick, so the air uses the same three-quarter limit, not
+     * the half one. An animation's own steps (walking, the take-off) are
+     * not cut: some light-leg sets take 99 in one frame of their walk. */
+    if (m->axis_step_max && !root_move) {
         const int32_t lim = (int32_t)m->axis_step_max * 64;
         if (mx > lim) mx = lim;
         if (mx < -lim) mx = -lim;
@@ -642,8 +1183,19 @@ moved:
      * crouch and into the air, as the game's animation player does; the
      * drawing plays it from this and turns to the air poses when it ends. */
     if (ac->anim == ACR_GEN1_ANIM_JUMP && ac->anim_frame < UINT16_MAX) ++ac->anim_frame;
+    const int32_t my = air_lag ? (int32_t)ac->gb_my * 64 : ac->vy;
+    const int was_air = ac->state == ACR_GEN1_AIR;
+    /* A two-tick move cut at the floor plays both its ticks before the AC
+     * lands, even where the first already has it down (it still drifts and
+     * turns through the second). */
+    const int cut_first = air_lag && ac->gb_cut && ac->gb_left > 1;
+    const int cut_last = air_lag && ac->gb_cut && ac->gb_left == 1;
     if (def->stage && def->stage->areas) {
-        game_stage_tick(ac, def, mx, mz, drain == 2 || drain == 3);
+        game_stage_tick(ac, def, mx, my, mz, drain == 2 || drain == 3 || ac->gb);
+        if (cut_last && ac->state == ACR_GEN1_AIR) {
+            const int32_t gap = floor_gap(ac, def);
+            if (gap >= 0 && gap <= 1) { ac->y += gap * 64; touch_down(ac, def, 0); }
+        }
     } else {
         ac->x += mx;
         ac->z += mz;
@@ -653,7 +1205,7 @@ moved:
         int have_floor = 1;
         if (def->stage) stage_move(ac, def, &floor_y, &have_floor);
         if (ac->state == ACR_GEN1_AIR) {
-            ac->y += ac->vy;
+            ac->y += my;
             if (def->stage && ac->vy < 0) {          /* rising into a ceiling */
                 int32_t c;
                 const int32_t head = ac->y / 64 - ACR_GEN1_HIT_HEIGHT_SIM;
@@ -665,14 +1217,34 @@ moved:
             }
             if (have_floor && ac->y >= floor_y && ac->vy >= 0) {          /* touch down */
                 ac->y = floor_y;
-                touch_down(ac, def);
+                if (!cut_first) touch_down(ac, def, (floor_y - ac->py) / 64);
             }
         }
     }
+    /* Still in the air: when the loaded move is used up, the next one is
+     * loaded from the speed as it now is. Anything else that reached the
+     * air this tick loads its first move on its first tick there. */
+    if (air_lag && was_air && ac->state == ACR_GEN1_AIR) {
+        if (ac->gb_left) --ac->gb_left;
+        if (!ac->gb_left) {                     /* the state check */
+            ac->air_dir = gb_from_stick(in);
+            air_load(ac, def);
+        } else if (ac->gb_cut) {
+            ac->gb_my = ac->gb_my2;             /* the second half of a move cut at the floor */
+        }
+    } else if (ac->state == ACR_GEN1_AIR && !was_air && !hop_now && !takeoff_done) {
+        ac->gb_left = 0;                        /* off a ledge, a lift-off: no push yet */
+        ac->air_dir = ACR_GEN1_GB_NONE;
+    }
+    /* The take-off animation is over: free flight from the next tick. A
+     * boost hop likewise leaves the ground now, its move made. */
+    if (takeoff_done && (ac->state == ACR_GEN1_CROUCH || (ac->state == ACR_GEN1_AIR && ac->liftoff))) takeoff_speed(ac);
+    if (hop_now && ac->state == ACR_GEN1_GROUND) ac->state = ACR_GEN1_AIR;
     /* Energy (VS engine 0x80082D90): boosting drains, otherwise the
      * generator refills it.
      * - The moving refill is for an AC moving on the ground (walking,
-     *   boosting or sliding); standing, turning on the spot and the air
+     *   boosting or sliding, and the jump's take-off: movement classes
+     *   0x10 and 0xB0); standing, turning on the spot and the air
      *   (not boosting) get the standing refill.
      * - Below the red zone both draining and refilling run at a quarter.
      * - A ground boost costs half.
@@ -682,7 +1254,7 @@ moved:
      *   (with no quarter below the red zone) and the lock lifts only when
      *   it is completely full. */
     const int on_ground = ac->state == ACR_GEN1_GROUND || ac->state == ACR_GEN1_LANDING;
-    const int moving_refill = on_ground && (walking(ac) || ac->vx || ac->vz);
+    const int moving_refill = taking_off || (on_ground && (walking(ac) || ac->vx || ac->vz || ac->gb));
     int32_t cost = s->rise_drain;
     int32_t refill = moving_refill ? s->refill_moving : s->refill_standing;
     if (drain == 4) return;                     /* quick boost burst: paid at the press */

@@ -1,0 +1,346 @@
+# A made-up animation set for the golden movement check (tests/data/gen1_moves/README.md).
+# Nothing here is from the game: the numbers are invented, only the file layout is the
+# importer's (motion/model-NN.toml). Walks (1-19) move, the jump (22) rises, the rest stand.
+model = 99
+
+[[anim]]
+index  = 0
+length = 15
+header = [300, 850]
+keys   = [[15, 0, 0, 0]]
+
+[[anim]]
+index  = 1
+length = 8
+header = [300, 850]
+keys   = [[3, 41, 0, 164], [5, -62, 0, 278], [8, -163, 0, 282]]
+
+[[anim]]
+index  = 2
+length = 8
+header = [300, 850]
+keys   = [[3, -44, 0, -258], [5, 75, 0, -224], [8, 126, 0, -71]]
+
+[[anim]]
+index  = 3
+length = 8
+header = [300, 850]
+keys   = [[3, 92, 0, 185], [5, -13, 0, 374], [8, -113, 0, 185]]
+
+[[anim]]
+index  = 4
+length = 8
+header = [300, 850]
+keys   = [[3, 8, 0, -112], [5, -7, 0, -102], [8, -21, 0, 49]]
+
+[[anim]]
+index  = 5
+length = 8
+header = [300, 850]
+keys   = [[3, 40, 0, 79], [5, 99, 0, 67], [8, 47, 0, -102]]
+
+[[anim]]
+index  = 6
+length = 8
+header = [300, 850]
+keys   = [[3, -90, 0, 257], [5, 7, 0, 443], [8, -72, 0, 637]]
+
+[[anim]]
+index  = 7
+length = 8
+header = [300, 850]
+keys   = [[3, 44, 0, 242], [5, 47, 0, 528], [8, 142, 0, 298]]
+
+[[anim]]
+index  = 8
+length = 8
+header = [300, 850]
+keys   = [[3, 6, 0, -253], [5, 66, 0, -176], [8, 154, 0, -425]]
+
+[[anim]]
+index  = 9
+length = 8
+header = [300, 850]
+keys   = [[3, -7, 0, -296], [5, -16, 0, -520], [8, -46, 0, -221]]
+
+[[anim]]
+index  = 10
+length = 8
+header = [300, 850]
+keys   = [[3, 67, 0, 154], [5, 132, 0, 57], [8, 114, 0, 213]]
+
+[[anim]]
+index  = 11
+length = 8
+header = [300, 850]
+keys   = [[3, -114, 0, -212], [5, -126, 0, -169], [8, -83, 0, -163]]
+
+[[anim]]
+index  = 12
+length = 8
+header = [300, 850]
+keys   = [[3, -32, 0, 142], [5, -82, 0, -150], [8, -14, 0, -436]]
+
+[[anim]]
+index  = 13
+length = 8
+header = [300, 850]
+keys   = [[3, 12, 0, -74], [5, 60, 0, -13], [8, 3, 0, 230]]
+
+[[anim]]
+index  = 14
+length = 8
+header = [300, 850]
+keys   = [[3, 63, 0, 62], [5, 2, 0, 180], [8, -87, 0, 212]]
+
+[[anim]]
+index  = 15
+length = 8
+header = [300, 850]
+keys   = [[3, -59, 0, -260], [5, -133, 0, -155], [8, -14, 0, -393]]
+
+[[anim]]
+index  = 16
+length = 8
+header = [300, 850]
+keys   = [[3, -53, 0, -252], [5, -102, 0, -357], [8, -54, 0, -279]]
+
+[[anim]]
+index  = 17
+length = 8
+header = [300, 850]
+keys   = [[3, -110, 0, -75], [5, -87, 0, -139], [8, 22, 0, -312]]
+
+[[anim]]
+index  = 18
+length = 8
+header = [300, 850]
+keys   = [[3, 21, 0, 202], [5, -59, 0, 480], [8, -151, 0, 249]]
+
+[[anim]]
+index  = 19
+length = 8
+header = [300, 850]
+keys   = [[3, -7, 0, 249], [5, 110, 0, 458], [8, 91, 0, 499]]
+
+[[anim]]
+index  = 20
+length = 12
+header = [300, 850]
+keys   = [[12, 0, 0, 0]]
+
+[[anim]]
+index  = 21
+length = 7
+header = [300, 850]
+keys   = [[7, 0, 0, 0]]
+
+[[anim]]
+index  = 22
+length = 8
+header = [300, 850]
+keys   = [[6, 0, 0, -27], [7, 0, -217, -16], [8, 0, -453, 12]]
+
+[[anim]]
+index  = 23
+length = 13
+header = [300, 850]
+keys   = [[13, 0, 0, 0]]
+
+[[anim]]
+index  = 24
+length = 7
+header = [300, 850]
+keys   = [[7, 0, 0, 0]]
+
+[[anim]]
+index  = 25
+length = 7
+header = [300, 850]
+keys   = [[7, 0, 0, 0]]
+
+[[anim]]
+index  = 26
+length = 9
+header = [300, 850]
+keys   = [[9, 0, 0, 0]]
+
+[[anim]]
+index  = 27
+length = 11
+header = [300, 850]
+keys   = [[11, 0, 0, 0]]
+
+[[anim]]
+index  = 28
+length = 9
+header = [300, 850]
+keys   = [[9, 0, 0, 0]]
+
+[[anim]]
+index  = 29
+length = 3
+header = [300, 850]
+keys   = [[3, 0, 0, 0]]
+
+[[anim]]
+index  = 30
+length = 7
+header = [300, 850]
+keys   = [[7, 0, 0, 0]]
+
+[[anim]]
+index  = 31
+length = 6
+header = [300, 850]
+keys   = [[6, 0, 0, 0]]
+
+[[anim]]
+index  = 32
+length = 12
+header = [300, 850]
+keys   = [[12, 0, 0, 0]]
+
+[[anim]]
+index  = 33
+length = 11
+header = [300, 850]
+keys   = [[11, 0, 0, 0]]
+
+[[anim]]
+index  = 34
+length = 10
+header = [300, 850]
+keys   = [[10, 0, 0, 0]]
+
+[[anim]]
+index  = 35
+length = 13
+header = [300, 850]
+keys   = [[13, 0, 0, 0]]
+
+[[anim]]
+index  = 36
+length = 15
+header = [300, 850]
+keys   = [[15, 0, 0, 0]]
+
+[[anim]]
+index  = 37
+length = 5
+header = [300, 850]
+keys   = [[5, 0, 0, 0]]
+
+[[anim]]
+index  = 38
+length = 15
+header = [300, 850]
+keys   = [[15, 0, 0, 0]]
+
+[[anim]]
+index  = 39
+length = 13
+header = [300, 850]
+keys   = [[13, 0, 0, 0]]
+
+[[anim]]
+index  = 40
+length = 12
+header = [300, 850]
+keys   = [[12, 0, 0, 0]]
+
+[[anim]]
+index  = 41
+length = 11
+header = [300, 850]
+keys   = [[11, 0, 0, 0]]
+
+[[anim]]
+index  = 42
+length = 7
+header = [300, 850]
+keys   = [[7, 0, 0, 0]]
+
+[[anim]]
+index  = 43
+length = 10
+header = [300, 850]
+keys   = [[10, 0, 0, 0]]
+
+[[anim]]
+index  = 44
+length = 4
+header = [300, 850]
+keys   = [[4, 0, 0, 0]]
+
+[[anim]]
+index  = 45
+length = 7
+header = [300, 850]
+keys   = [[7, 0, 0, 0]]
+
+[[anim]]
+index  = 46
+length = 5
+header = [300, 850]
+keys   = [[5, 0, 0, 0]]
+
+[[anim]]
+index  = 47
+length = 16
+header = [300, 850]
+keys   = [[16, 0, 0, 0]]
+
+[[anim]]
+index  = 48
+length = 8
+header = [300, 850]
+keys   = [[8, 0, 0, 0]]
+
+[[anim]]
+index  = 49
+length = 7
+header = [300, 850]
+keys   = [[7, 0, 0, 0]]
+
+[[anim]]
+index  = 50
+length = 8
+header = [300, 850]
+keys   = [[8, 0, 0, 0]]
+
+[[anim]]
+index  = 51
+length = 10
+header = [300, 850]
+keys   = [[10, 0, 0, 0]]
+
+[[anim]]
+index  = 52
+length = 10
+header = [300, 850]
+keys   = [[10, 0, 0, 0]]
+
+[[anim]]
+index  = 53
+length = 11
+header = [300, 850]
+keys   = [[11, 0, 0, 0]]
+
+[[anim]]
+index  = 54
+length = 16
+header = [300, 850]
+keys   = [[16, 0, 0, 0]]
+
+[[anim]]
+index  = 55
+length = 5
+header = [300, 850]
+keys   = [[5, 0, 0, 0]]
+
+[[anim]]
+index  = 56
+length = 8
+header = [300, 850]
+keys   = [[8, 0, 0, 0]]

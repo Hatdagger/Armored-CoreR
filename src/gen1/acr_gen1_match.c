@@ -124,6 +124,9 @@ uint32_t acr_gen1_match_hash(const acr_gen1_match *m) {
         H(a->yaw); H(a->turn_rate); H(a->pitch_fine); H(a->pitch); H(a->coast); H(a->energy);
         H(a->drained); H(a->boost_was_down); H(a->boost_released); H(a->state); H(a->timer);
         H(a->vy_at_touchdown); H(a->landing_pause); H(a->landing_soft); H(a->anim); H(a->anim_frame); H(a->span_left);
+        H(a->gb); H(a->gb_want); H(a->gb_count); H(a->gb_held); H(a->gb_left); H(a->gb_mx); H(a->gb_my); H(a->gb_mz);
+        H(a->gb_my2); H(a->gb_cut); H(a->gb_vy); H(a->land_drift); H(a->air_dir); H(a->turn_spot); H(a->liftoff);
+        H(a->soft_stand);
         H(a->phase);
         for (int s = 0; s < 3; ++s) {
             const acr_gen1_stepper *st = &a->step[s];

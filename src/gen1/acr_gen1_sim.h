@@ -145,6 +145,39 @@ typedef struct acr_gen1_input {
 #define ACR_GEN1_SWING_CAP  0x1E00
 #define ACR_GEN1_SWING_SLOW 0x500
 
+/* Two-legged ground boost, as the game runs it (VS engine: pad decider
+ * 0x80085180, state picker 0x8008389C, handler 0x8007F7BC; checked against
+ * that code run in an emulator, docs/feel/two-legs.md):
+ * - it starts from a walk: with the booster held when a walk step ends
+ *   (a root-motion key), the AC boosts the way it was walking, starting at
+ *   that step's pace. From a stand a direction and the booster walk first
+ *   (the walk start's first step), then boost; they never jump;
+ * - while the booster is held the stick steers it (eight directions).
+ *   With the stick let go it keeps its line for GB_NO_DIR_TICKS, then
+ *   slides, and the held booster does nothing more (no jump) until it is
+ *   let go; a direction pressed during that slide boosts again;
+ * - letting go of the booster: the boost carries on for GB_RELEASE_TICKS,
+ *   the stick ignored, then slides. Pressing it again before the AC has
+ *   stopped hops into the air at a quarter of the rise's top speed;
+ * - the slide slows by the boost acceleration a tick and ends below
+ *   GB_STOP on both axes;
+ * - the move itself is loaded from the speed when the state is checked:
+ *   every tick, or every other tick when two ticks of it fit in the
+ *   per-axis limit, so the position runs a tick or two behind the speed,
+ *   as in the game. The air moves the same way (air installer 0x8007B8B0).
+ * acr_gen1_ac.gb holds the state. */
+enum {
+    ACR_GEN1_GB_NONE = 0,
+    ACR_GEN1_GB_FWD, ACR_GEN1_GB_FWD_L, ACR_GEN1_GB_FWD_R, ACR_GEN1_GB_LEFT, ACR_GEN1_GB_RIGHT,
+    ACR_GEN1_GB_BACK, ACR_GEN1_GB_BACK_L, ACR_GEN1_GB_BACK_R,   /* the game's states 0x30-0x37 */
+    ACR_GEN1_GB_SLIDE,                                          /* 0x38 */
+    ACR_GEN1_GB_HOP                                             /* wanted only: 0x40 from a boost */
+};
+#define ACR_GEN1_GB_NO_DIR_TICKS   5    /* player block +0x0A set to 5 (0x80085258) */
+#define ACR_GEN1_GB_RELEASE_TICKS  6    /* ... and to -6 (0x80085350) */
+#define ACR_GEN1_GB_STOP           21   /* |vx| and |vz| under 0x15 (0x80084DA0) */
+#define ACR_GEN1_GB_TICKS          2    /* AC +0x70: ticks one loaded move may cover */
+
 typedef struct acr_gen1_ac_def {
     acr_gen1_stats  stats;
     acr_gen1_motion motion;
@@ -198,7 +231,31 @@ typedef struct acr_gen1_ac {
     int16_t  turn_rate;        /* facing units per tick */
     int32_t  pitch_fine;       /* view tilt in 1/256 facing units, + = up (moves every step) */
     int16_t  pitch;            /* view tilt in facing units (pitch_fine >> 8) */
-    uint16_t coast;            /* ticks left at full speed after a ground boost ends */
+    uint16_t coast;            /* ticks left at full speed after a ground boost ends
+                                  (four legs, caterpillars, modern controls) */
+    /* Two-legged ground boost (see ACR_GEN1_GB_*). */
+    uint8_t  gb;               /* ACR_GEN1_GB_NONE, a direction, or SLIDE */
+    uint8_t  gb_want;          /* what the pad asks for at the next state check */
+    int8_t   gb_count;         /* the game's counter (player block +0x0A): 5..0 no direction,
+                                  -6..-1 booster let go */
+    uint8_t  gb_held;          /* the booster is still held from a boost that ended with no
+                                  direction (player block +0x18 bit 1): no jump until let go */
+    uint8_t  gb_left;          /* ticks until the next state check */
+    /* The loaded move, world units a tick: a ground boost's, and in the
+     * air (every AC; there gb_left counts it too, 0 = nothing loaded). */
+    int16_t  gb_mx, gb_my, gb_mz;
+    int16_t  gb_my2;           /* the air: the second tick's drop when a two-tick move was
+                                  cut at the floor (gb_cut) */
+    uint8_t  gb_cut;           /* 1: cut, and the landing called at that load; 2: cut only */
+    int32_t  gb_vy;            /* the air: the fall speed when the move was loaded */
+    uint8_t  land_drift;       /* landing: ticks before its animation starts, the move loaded
+                                  on arrival still playing and the AC still turning */
+    uint8_t  air_dir;          /* in the air: the way the AC is pushing (an ACR_GEN1_GB_*
+                                  direction or NONE), taken from the stick at each state check */
+    uint8_t  turn_spot;        /* two legs: turning on the spot (the game's states 9 / 10):
+                                  1 left, 2 right */
+    uint8_t  liftoff;          /* in the air, the jump's take-off animation still carrying
+                                  the AC (its last, rising frames): no steering, no gravity */
     int32_t  energy;
     uint8_t  drained;          /* ran out: no boosting until the bar is full again */
     uint8_t  boost_was_down;   /* booster button at the latest tick, to see a fresh press */
@@ -209,10 +266,13 @@ typedef struct acr_gen1_ac {
     uint8_t  quick_chain;      /* quick boosts in the current chain */
     uint8_t  quick_gap;        /* ticks since the chain's last burst ended */
     uint8_t  state;
-    uint16_t timer;
+    uint16_t timer;            /* landing: ticks left; take-off (CROUCH, liftoff): frames played */
     int32_t  vy_at_touchdown;  /* fall speed at the latest touchdown */
     uint16_t landing_pause;    /* ticks the latest landing lasts if not cut short (0: none) */
     uint8_t  landing_soft;     /* the landing is the soft one (state 0x60): a direction ends it */
+    uint8_t  soft_stand;       /* standing after a soft landing that played out: until the next
+                                  state check the booster alone does not jump (the state byte
+                                  is still 0x60 there, pad decider 0x80085610) */
     uint8_t  anim;
     uint16_t anim_frame;
     uint16_t span_left;
@@ -257,5 +317,6 @@ void acr_gen1_ac_set_yaw(acr_gen1_ac *ac, uint16_t yaw);
 /* sin(a) * 4096 for a = 0..4095 (a full turn), from a fixed table. */
 int32_t acr_gen1_sin(uint16_t a);
 int32_t acr_gen1_cos(uint16_t a);
+
 
 #endif
