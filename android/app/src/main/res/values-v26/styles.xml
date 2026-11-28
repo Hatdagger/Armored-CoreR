@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Android 8+ draws a (green on many devices) focus highlight around
+         the focused view when a controller or keyboard is used; SDL's game
+         surface takes focus, so it showed as a border around the game. -->
+    <style name="AcrTheme" parent="@android:style/Theme.NoTitleBar.Fullscreen">
+        <item name="android:defaultFocusHighlightEnabled">false</item>
+    </style>
+</resources>

@@ -92,3 +92,12 @@ Building it yourself: install the Android SDK and NDK, clone SDL
 - Only arm64 devices (all current tablets and phones).
 - Not tried on a device by us: the cloud can't run Android. Reports from
   the tablet decide what gets fixed next.
+
+## Focus border
+
+Android 8+ draws a focus highlight (green on many devices) around the
+focused view when a controller or keyboard is used, which showed as a border
+around the game. The app's theme `AcrTheme` (`res/values-v26/styles.xml`)
+turns it off with `android:defaultFocusHighlightEnabled=false`. To revert,
+point the manifest's `android:theme` back to
+`@android:style/Theme.NoTitleBar.Fullscreen` and delete the two `styles.xml`.

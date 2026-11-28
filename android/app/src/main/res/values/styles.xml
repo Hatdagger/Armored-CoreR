@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The game's theme: fullscreen, no title bar (values-v26 adds the
+         focus-highlight fix for Android 8+). -->
+    <style name="AcrTheme" parent="@android:style/Theme.NoTitleBar.Fullscreen" />
+</resources>
