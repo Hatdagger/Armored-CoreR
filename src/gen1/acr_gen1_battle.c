@@ -368,7 +368,11 @@ int acr_gen1_aim(const acr_gen1_battle *b, int i, int16_t aim[3]) {
 
 static acr_gen1_shot *free_shot(acr_gen1_battle *b) {
     for (int k = 0; k < ACR_GEN1_MAX_SHOTS; ++k)
-        if (!b->shot[k].active) { memset(&b->shot[k], 0, sizeof b->shot[k]); return &b->shot[k]; }
+        if (!b->shot[k].active) {
+            memset(&b->shot[k], 0, sizeof b->shot[k]);
+            b->shot[k].serial = ++b->shot_serial;
+            return &b->shot[k];
+        }
     return NULL;
 }
 
@@ -913,6 +917,7 @@ static void missile_tick(acr_gen1_battle *b, int k) {
             acr_gen1_shot *n = free_shot(b);
             if (!n) break;
             *n = parent;
+            n->serial = ++b->shot_serial;
             n->active = 1;
             n->split = 0;
             n->age = 0;

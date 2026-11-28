@@ -2,6 +2,24 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-11-28: point-blank shot sounds, chips on every hit
+
+**Why.** Owner: up close, shots made no sound; ordinary gun hits never threw damage chips.
+
+**Old behaviour.** Sounds and effects noticed a shot only if it was still flying when a frame was drawn. Up
+close a round can fire and hit between two frames, so it had no fire sound, no muzzle flash and no hit flash.
+Chips came only from weapons with a disc debris word (and blade waves / the line test), so most guns had none.
+
+**New behaviour.** Every shot gets a serial (`acr_gen1_shot.serial`, from `battle.shot_serial`); `sfx.c` and
+`fx.c` catch a shot that came and went unseen and play its fire sound (at the shooter), its blast, muzzle
+flash and hit. Hits without a debris word now throw 3-8 small chips, count and size by the weapon's attack
+(~1,000+ = full size). Presentation only: the fight itself is unchanged.
+
+**Revert.** Drop `small_chips()` and its call in `shot_ended` (fx.c) for the chips; drop the serial checks in
+`fx_update` / `update_one` (sfx.c) and the two fields for the point-blank catch.
+
+**Files.** `src/gen1/acr_gen1_battle.{c,h}`, `src/platform/sdl3/fx.c`, `src/platform/sdl3/sfx.c`.
+
 ## 2026-11-28: splash damage
 
 **Why.** ACG1PLUS read the blast rule off the Phantasma disc (`docs/research/mapping/weapon-effects.md` 2c,

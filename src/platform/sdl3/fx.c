@@ -235,7 +235,9 @@ static struct {
     float dir[3];              /* the way it flies */
     float glow_ms;             /* B shots: time since the last trailing glow */
     uint8_t wave;              /* a blade wave (20 chips on a hit) */
+    uint32_t serial;           /* the shot's serial when last seen */
 } g_seen[ACR_GEN1_MAX_SHOTS];
+static int g_seen_primed;      /* serials learnt since fx_reset */
 
 /* Debris chips (PP 0x80083BE0 -> spawner 0x80083874; ACG1PLUS
  * mapping/weapon-effects.md 7): a hit cuts `count` small triangles off
@@ -322,6 +324,7 @@ void fx_reset(void) {
     memset(g_trail, 0, sizeof g_trail);
     memset(g_rig_ok, 0, sizeof g_rig_ok);
     memset(g_seen, 0, sizeof g_seen);
+    g_seen_primed = 0;
     memset(g_ghost, 0, sizeof g_ghost);
     memset(g_unit_down, 0, sizeof g_unit_down);
     g_ap_ok = 0;
@@ -447,7 +450,7 @@ static void blade_sparks(const float p[3]) {
     }
 }
 
-static void chips(int target, const float p[3], uint32_t word) {
+static void chips_sized(int target, const float p[3], uint32_t word, float scale) {
     const int count = (int)((word >> 18) & 31);
     const float life = (float)((word >> 10) & 255), spread = (float)(word & 1023);
     for (int n = 0; n < count; ++n) {
@@ -463,7 +466,7 @@ static void chips(int target, const float p[3], uint32_t word) {
         g_chip[i].v[0] = (rnd() - 0.5f) * 50.0f / FX_TICK_MS;
         g_chip[i].v[2] = (rnd() - 0.5f) * 50.0f / FX_TICK_MS;
         g_chip[i].v[1] = (15.0f + rnd() * 20.0f) / FX_TICK_MS;
-        const float size = 12.0f + rnd() * 18.0f;
+        const float size = (12.0f + rnd() * 18.0f) * scale;
         for (int v = 0; v < 3; ++v) {
             const float a = (float)v * 2.094f + (rnd() - 0.5f) * 1.2f, r = size * (0.4f + rnd() * 0.6f);
             g_chip[i].tri[v][0] = cosf(a) * r; g_chip[i].tri[v][1] = sinf(a) * r; g_chip[i].tri[v][2] = (rnd() - 0.5f) * size * 0.3f;
@@ -480,6 +483,26 @@ static void chips(int target, const float p[3], uint32_t word) {
         const uint8_t *c = pn ? g_chip_rgb[target][(int)(rnd() * pn) % pn] : grey;
         memcpy(g_chip[i].rgb, c, 3);
     }
+}
+
+static void chips(int target, const float p[3], uint32_t word) { chips_sized(target, p, word, 1.0f); }
+
+/* Hits whose weapon has no debris word on the disc (most guns) still knock
+ * chips off: fewer and smaller the lighter the round, by the weapon's
+ * attack (ACR addition, not from the disc: user, 2026-11-28). A rifle's
+ * ~300 gives 3-4 chips at about half size; 1,000+ the full 8 at full size. */
+static void small_chips(const acr_gen1_battle *b, int k, int target, const float p[3]) {
+    const int owner = g_seen[k].owner;
+    int atk = 0;
+    if (owner < ACR_GEN1_MAX_FIGHTERS) {
+        const acr_gen1_fighter *o = &b->f[owner];
+        if (b->shot[k].weapon < o->weapons) atk = o->weapon[b->shot[k].weapon].attack;
+    } else atk = b->shot[k].attack;
+    float t = atk > 0 ? (float)atk / 1000.0f : 0.3f;
+    if (t < 0.15f) t = 0.15f;
+    if (t > 1.0f) t = 1.0f;
+    const int n = 2 + (int)(t * 6.0f + 0.5f);
+    chips_sized(target, p, (uint32_t)n << 18 | 14u << 10 | 30u, 0.35f + 0.65f * t);
 }
 
 static int disc_hit(int k, const float p[3]) {
@@ -672,6 +695,7 @@ static void shot_ended(const acr_gen1_battle *b, int k) {
             model_blast(k, q);
             if (g_seen[k].wave) chips(t, q, 0x00505014u);          /* waves: 20 chips (0x800858EC) */
             else if (g_seen[k].fl && g_seen[k].fl->debris) chips(t, q, g_seen[k].fl->debris);
+            else small_chips(b, k, t, q);                          /* every other hit: a few small ones */
             if (disc_hit(k, q)) return;
             if (g_seen[k].missile || (g_seen[k].look && g_seen[k].look->look == LOOK_ROCKET)) explosion(q, 1.0f, 0);
             else hit_ac(q, g_seen[k].energy);
@@ -724,14 +748,20 @@ void fx_update(const acr_gen1_battle *b, uint64_t now_ns) {
 
     for (int k = 0; k < ACR_GEN1_MAX_SHOTS; ++k) {
         const acr_gen1_shot *s = &b->shot[k];
+        const int fresh = s->serial != g_seen[k].serial;
         const int restarted = g_seen[k].on && s->active &&
-            (s->missile != g_seen[k].missile || s->travelled < g_seen[k].travelled ||
+            (fresh || s->missile != g_seen[k].missile || s->travelled < g_seen[k].travelled ||
              (s->missile && s->age < g_seen[k].age));
-        if (g_seen[k].on && (!s->active || restarted)) {
+        if (g_seen[k].on && (!s->active || restarted || fresh)) {
             shot_ended(b, k);
             g_seen[k].on = 0;
         }
-        if (!s->active) continue;
+        if (!g_seen_primed) g_seen[k].serial = s->serial;    /* first look: learn, don't replay */
+        /* Point blank: fired and ended between two frames. Set it up as
+         * if seen where it stopped, flash its muzzle, and end it now, so
+         * the hit still flashes and chips. */
+        const int unseen = !s->active && g_seen_primed && fresh && s->serial;
+        if (!s->active && !unseen) continue;
         float p[3];
         shot_pos(s, p);
         const acr_gen1_fighter *o = &b->f[s->owner < ACR_GEN1_MAX_FIGHTERS ? s->owner : 0];
@@ -739,6 +769,7 @@ void fx_update(const acr_gen1_battle *b, uint64_t now_ns) {
         float st[3] = { (float)s->vx / 64.0f, -(float)s->vy / 64.0f, (float)s->vz / 64.0f };
         if (!g_seen[k].on) {
             g_seen[k].on = 1;
+            g_seen[k].serial = s->serial;
             g_seen[k].missile = s->missile;
             g_seen[k].energy = (uint8_t)(w && w->energy);
             g_seen[k].owner = s->owner;
@@ -755,6 +786,17 @@ void fx_update(const acr_gen1_battle *b, uint64_t now_ns) {
             for (int i = 0; i < 3; ++i) m[i] = p[i] - st[i] * back;
             muzzle(m, g_seen[k].energy, s->missile);
             memcpy(g_seen[k].trail, p, sizeof g_seen[k].trail);
+            if (unseen) {
+                g_seen[k].travelled = s->travelled;
+                g_seen[k].age = s->age;
+                memcpy(g_seen[k].p, p, sizeof g_seen[k].p);
+                memcpy(g_seen[k].step, st, sizeof g_seen[k].step);
+                const float l = sqrtf(st[0] * st[0] + st[1] * st[1] + st[2] * st[2]);
+                if (l > 1e-4f) for (int i = 0; i < 3; ++i) g_seen[k].dir[i] = st[i] / l;
+                shot_ended(b, k);
+                g_seen[k].on = 0;
+                continue;
+            }
         }
         g_seen[k].travelled = s->travelled;
         g_seen[k].age = s->age;
@@ -786,6 +828,7 @@ void fx_update(const acr_gen1_battle *b, uint64_t now_ns) {
             }
         }
     }
+    g_seen_primed = 1;
     for (int i = 0; i < FX_GHOSTS; ++i)
         if (g_ghost[i].on && (g_ghost[i].len -= g_ghost[i].shrink * dt) <= 0) g_ghost[i].on = 0;
 

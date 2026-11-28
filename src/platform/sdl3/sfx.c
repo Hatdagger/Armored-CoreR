@@ -470,7 +470,7 @@ static int leg_kind(const acr_gen1_fighter *f) {
     return f->def->drive_walk ? LEG_FOUR : LEG_TWO;
 }
 
-typedef struct { uint8_t on, blast; int32_t travelled; uint16_t age; float p[3]; } seen_shot;
+typedef struct { uint8_t on, blast; int32_t travelled; uint16_t age; float p[3]; uint32_t serial; } seen_shot;
 typedef struct {
     int32_t ap;
     uint8_t boosting, state, locked, locks, tones, swinging, swing_frame;
@@ -488,6 +488,7 @@ static struct listener {
     int was_ok;
     uint64_t last_ns;
     float ear[3], ear_yaw;
+    int primed;              /* shot serials learnt since the last reset */
 } g_L[2];
 #define g_seen (g_L[g_side].seen)
 #define g_was (g_L[g_side].was)
@@ -582,16 +583,24 @@ static void update_one(const acr_gen1_battle *b, const sfx_listen *l, uint64_t n
     ac_pos(b, me, g_ear);
     g_ear_yaw = (float)b->f[me].ac.syaw * (6.2831853f / 4096.0f);
 
-    /* Shots: a new one fires, a rocket or missile ending is a blast. */
+    /* Shots: a new one fires, a rocket or missile ending is a blast. Each
+     * shot carries a serial, so one that fired and ended between two
+     * updates (point blank: the round is in the target within a frame)
+     * still sounds, fire and blast both, where it stopped. The first update
+     * after a reset only learns the slots, so old shots don't replay. */
+    const int primed = g_L[g_side].primed;
+    g_L[g_side].primed = 1;
     for (int k = 0; k < ACR_GEN1_MAX_SHOTS; ++k) {
         const acr_gen1_shot *s = &b->shot[k];
+        const int fresh = s->serial != g_seen[k].serial;
         const int restarted = g_seen[k].on && s->active &&
-            (s->travelled < g_seen[k].travelled || (s->missile && s->age < g_seen[k].age));
-        if (g_seen[k].on && (!s->active || restarted)) {
+            (fresh || s->travelled < g_seen[k].travelled || (s->missile && s->age < g_seen[k].age));
+        if (g_seen[k].on && (!s->active || restarted || fresh)) {
             if (g_seen[k].blast) play_at_ex(S_BIG_EXPLOSION, g_seen[k].p, 70, 0, weight_of(S_BIG_EXPLOSION), 1);
             g_seen[k].on = 0;
         }
-        if (!s->active) continue;
+        if (!primed) { g_seen[k].serial = s->serial; if (!s->active) continue; }
+        if (!s->active && !(fresh && s->serial)) continue;
         const float p[3] = { (float)s->x / 64.0f, -(float)s->y / 64.0f, (float)s->z / 64.0f };
         if (!g_seen[k].on) {
             const int owner = s->owner < ACR_GEN1_MAX_FIGHTERS ? s->owner : 0;
@@ -599,6 +608,14 @@ static void update_one(const acr_gen1_battle *b, const sfx_listen *l, uint64_t n
             const int energy = s->weapon < o->weapons && o->weapon[s->weapon].energy;
             int blast = 0;
             const int n = fire_sound(owner, s->weapon, owner < ACR_GEN1_MAX_FIGHTERS && s->weapon < ACR_GEN1_MAX_WEAPONS ? b->f[owner].weapon[s->weapon].name : NULL, energy, s->missile, &blast);
+            g_seen[k].serial = s->serial;
+            if (!s->active) {                       /* came and went unseen */
+                float m[3] = { p[0], p[1], p[2] };
+                if (s->owner < ACR_GEN1_MAX_FIGHTERS) ac_pos(b, owner, m);
+                play_at(n, m, 110);
+                if (blast) play_at_ex(S_BIG_EXPLOSION, p, 70, 0, weight_of(S_BIG_EXPLOSION), 1);
+                continue;
+            }
             g_seen[k].on = 1;
             g_seen[k].blast = (uint8_t)blast;
             play_at(n, p, 110);
