@@ -59,6 +59,17 @@ int acr_gen1_pose_shown_legs(const acr_gen1_ac *ac, acr_gen1_input in, int swing
     if (ac->state == ACR_GEN1_LANDING) return ac->landing_soft ? ACR_GEN1_ANIM_LAND_SOFT : ACR_GEN1_ANIM_LAND;
     if (in.crouch) return ac->anim;
     if (drive_walk && walk_loop(ac->anim) && !in.boost && !in.cruise) return ac->anim;
+    /* Two legs boosting (the game's states 0x30-0x37): the pose of the way
+     * the boost is going, also while it carries on after the booster is let
+     * go; the slide (0x38) and other legs fall through to the brake pose. */
+    if (ac->gb >= ACR_GEN1_GB_FWD && ac->gb <= ACR_GEN1_GB_BACK_R) {
+        static const uint8_t k_gb_pose[8] = { 48, 52, 53, 50, 51, 49, 54, 55 };
+        return k_gb_pose[ac->gb - ACR_GEN1_GB_FWD];
+    }
+    if (ac->gb == ACR_GEN1_GB_SLIDE) {
+        if (ac->vx || ac->vz) return k_boost[opposite(travel(ac))];
+        return ac->anim;
+    }
     if (ac->vx || ac->vz) {
         const int d = stick(in);
         /* Boosting (or the modern boost toggle) with a direction: that way's pose. */

@@ -121,6 +121,18 @@ static void baseline_step(baseline *p, const acr_gen1_battle *b, acr_gen1_input 
     if (p->n < 16) ++p->n;
     const int lag = p->n > 9 ? 9 : p->n - 1;            /* 0.15 s */
     int32_t aim = p->hist[(p->at - lag) & 15] + (brnd(p, 91) - 45);
+    /* A turn made while moving winds down by itself once let go (by the turn
+     * acceleration a tick), so a player lets go early. The baseline allows
+     * for half of what the turn still covers: with that it fires and hits
+     * about as often as it did before the wind-down was in the movement
+     * (rank 20: 918 shots, 600 hits; before 810 and 597), so the ladder
+     * below still measures the opponents and not the baseline's aim. */
+    {
+        const int32_t ta = v.turn_accel ? v.turn_accel : 1;
+        const int32_t r = v.turn_rate, ar = r < 0 ? -r : r;
+        const int32_t coast = ar * (ar / ta + 1) / 4;
+        aim -= r < 0 ? -coast : coast;
+    }
     if (aim > 24) in->turn = 1;
     else if (aim < -24) in->turn = -1;
     const int32_t tilt = v.elevation - v.pitch;

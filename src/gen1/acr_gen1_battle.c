@@ -1605,7 +1605,7 @@ static acr_gen1_input kneel_input(acr_gen1_battle *b, acr_gen1_fighter *f, acr_g
     if (!wants) { f->kneeling = 0; return in; }
     const int moving = in.move || in.strafe || in.boost;
     const int firing = a.fire && (!w->ammo || f->ammo[f->current]);
-    if (!f->kneeling && a.fire && !in.boost && f->ac.state == ACR_GEN1_GROUND) {
+    if (!f->kneeling && a.fire && !in.boost && !f->ac.gb && f->ac.state == ACR_GEN1_GROUND) {   /* not in a ground boost or its slide (class 0xB0) */
         f->kneeling = 1;
         f->kneel_ms = 0;
     } else if (f->kneeling && f->kneel_ms >= kneel_need_ms(f) && moving && !firing && !f->cooldown) {

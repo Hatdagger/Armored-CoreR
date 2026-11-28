@@ -1,5 +1,17 @@
 # Gen 1 movement, measured
 
+> **2026-11-28: read `docs/feel/two-legs.md` first.** The two-legged rules were
+> since checked by running the game's own movement code in an emulator. Where
+> this page disagrees, that page is right. Known wrong here: turning "stops at
+> once" (only on the spot; while moving it winds down); "the booster from a
+> stand jumps, direction or not" (only the booster alone jumps; with a
+> direction the AC walks a step and boosts); the jump kick and the landing
+> lengths; and from "Still to measure": the ticks after letting go of a ground
+> boost (a 6-tick carry-on, a rule), the boost hop, diagonal walking, turning
+> while landing and during take-off, and the rounding of a turned step are
+> all settled there. Still open: four legs / caterpillars, knock-back
+> handlers, ledges.
+
 Measured in the recomp of Master of Arena (USA), VS Mode, Lunar Base stage, both
 players on the **default starting AC**, player 2 idle. Every value is per
 **logic step** (see [gen1-timing.md](gen1-timing.md)). Positions use the

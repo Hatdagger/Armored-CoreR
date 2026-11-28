@@ -217,6 +217,16 @@ static int load_tracks(const char *import_dir, int model, demo_ac *out) {
         if (index >= 0 && index < ACR_GEN1_ANIM_COUNT && keys) {
             acr_gen1_root_track *tr = &out->tracks[index];
             tr->length = (uint16_t)get_int(b, e, "length", 0);
+            /* header = [sideways, up]: the most one span may move when it is
+             * entered between two keys (acr_gen1_root_span_at). */
+            const char *hdr = find_key(b, e, "header");
+            tr->limit_xz = tr->limit_y = 0;
+            if (hdr && *hdr == '[') {
+                char *q = (char *)hdr + 1;
+                tr->limit_xz = (uint16_t)strtol(q, &q, 10);
+                while (*q == ',' || *q == ' ') ++q;
+                tr->limit_y = (uint16_t)strtol(q, &q, 10);
+            }
             tr->keys = &out->keys[used];
             tr->count = 0;
             const char *p = keys + 1;   /* past the outer '[' */

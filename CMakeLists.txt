@@ -108,6 +108,16 @@ add_test(NAME gen1_anim COMMAND test_gen1_anim)
 add_executable(test_gen1_sim tests/test_gen1_sim.c)
 target_link_libraries(test_gen1_sim PRIVATE acr_gen1)
 add_test(NAME gen1_sim COMMAND test_gen1_sim)
+
+# Prints the Gen 1 sim's moves for a pad script, in the columns of the
+# emulated game's trace (tools/gen1/emu_move.py; docs/feel/two-legs.md).
+add_executable(acr_gen1_trace tools/gen1/acr_gen1_trace.c)
+target_link_libraries(acr_gen1_trace PRIVATE acr_gen1)
+# The sim against what Master of Arena's own movement code does with a
+# made-up animation set (tests/data/gen1_moves/README.md): no disc needed.
+add_test(NAME gen1_moves COMMAND acr_gen1_trace --check
+         ${CMAKE_CURRENT_SOURCE_DIR}/tests/data/gen1_moves/made-up-set.toml
+         ${CMAKE_CURRENT_SOURCE_DIR}/tests/data/gen1_moves/golden.txt)
 add_executable(test_gen1_pose tests/test_gen1_pose.c)
 target_link_libraries(test_gen1_pose PRIVATE acr_gen1)
 add_test(NAME gen1_pose COMMAND test_gen1_pose)

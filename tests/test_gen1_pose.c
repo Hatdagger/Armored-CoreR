@@ -37,7 +37,7 @@ static int slide_pose(uint16_t yaw, int fwd, int right) {
  * through the crouch and into the air, then the rising pose takes over. */
 static void jump_sequence(void) {
     static const acr_gen1_root_key k_jump[] = { { 7, 0, 0, 0 }, { 9, 0, -400, 0 } };
-    static acr_gen1_root_track jump = { 9, 2, k_jump };
+    static acr_gen1_root_track jump = { 9, 2, k_jump, 0, 0 };
     acr_gen1_ac_def d;
     memset(&d, 0, sizeof d);
     d.stats.energy_capacity = 28000; d.stats.rise_drain = 400; d.stats.refill_standing = 200;
@@ -53,12 +53,13 @@ static void jump_sequence(void) {
         const acr_gen1_input i = in(0, 0, 0, t < 20);
         acr_gen1_ac_step(&a, &d, i);
         const int s = acr_gen1_pose_shown(&a, i, 0, jump.length);
-        if (s == ACR_GEN1_ANIM_JUMP) EXPECT(a.anim_frame == (unsigned)t + 1);   /* a frame a tick */
+        if (s == ACR_GEN1_ANIM_JUMP) EXPECT(a.anim_frame == (unsigned)t);   /* a frame a tick, from the stand check (tick 1) */
         if (s != last && n < 8) order[n++] = s;
         last = s;
         ++seen[s];
     }
-    EXPECT(n == 3 && order[0] == ACR_GEN1_ANIM_JUMP && order[1] == ACR_GEN1_SHOW_RISE && order[2] == ACR_GEN1_SHOW_AIR);
+    /* One tick still standing (the booster is read at the stand check). */
+    EXPECT(n == 4 && order[0] == ACR_GEN1_ANIM_IDLE && order[1] == ACR_GEN1_ANIM_JUMP && order[2] == ACR_GEN1_SHOW_RISE && order[3] == ACR_GEN1_SHOW_AIR);
     EXPECT(seen[ACR_GEN1_ANIM_JUMP] == 9);
 }
 

@@ -22,7 +22,7 @@ static acr_gen1_ac_def make_def(void) {
     d.stats.thrust = 32; d.stats.thrust_80 = 25; d.stats.thrust_120 = 38;
     d.stats.turn_accel = 22; d.stats.turn_speed = 41; d.stats.friction = 43;
     acr_gen1_motion_from_stats(&d.stats, &d.motion);
-    static acr_gen1_root_track walk = { 4, 2, k_walk }, jump = { 9, 2, k_jump };
+    static acr_gen1_root_track walk = { 4, 2, k_walk, 0, 0 }, jump = { 9, 2, k_jump, 0, 0 };
     d.anim[ACR_GEN1_ANIM_WALK] = &walk;
     d.anim[ACR_GEN1_ANIM_JUMP] = &jump;
     d.landing_steps = 20;
@@ -62,48 +62,99 @@ int main(void) {
     const acr_gen1_ac_def d = make_def();
     acr_gen1_ac ac;
 
-    /* Walking forward at facing 0 moves +z by the track / 4: 31, 31, 37, 38. */
+    /* Walking forward at facing 0 moves +z by the track / 4. The pad is read
+     * when a step ends, and a standing AC's "step" is 2 ticks: nothing for 2
+     * ticks, then 62 and 75 over 2 ticks each. (The game rounds the turned
+     * span down before the / 4, so which tick gets the odd unit depends on
+     * the direction.) */
     acr_gen1_ac_spawn(&ac, &d, 0, 0, 0);
-    int32_t last = ac.z, got[4];
-    for (int i = 0; i < 4; ++i) { acr_gen1_ac_step(&ac, &d, k_fwd); got[i] = (ac.z - last) / 64; last = ac.z; }
-    EXPECT(got[0] + got[1] == 62 && got[2] + got[3] == 75);
+    int32_t last = ac.z, got[6];
+    for (int i = 0; i < 6; ++i) { acr_gen1_ac_step(&ac, &d, k_fwd); got[i] = (ac.z - last) / 64; last = ac.z; }
+    EXPECT(got[0] == 0 && got[1] == 0);
+    EXPECT(got[2] + got[3] == 62 && got[4] + got[5] == 75);
     EXPECT(ac.sz == ac.z);                       /* a tick every step: shown = the game's */
+    /* Let go mid-step: the step is finished first. */
+    acr_gen1_ac_spawn(&ac, &d, 0, 0, 0);
+    for (int i = 0; i < 3; ++i) acr_gen1_ac_step(&ac, &d, k_fwd);
+    last = ac.z;
+    acr_gen1_ac_step(&ac, &d, k_none);
+    EXPECT(ac.z - last == 31 * 64);
+    last = ac.z;
+    acr_gen1_ac_step(&ac, &d, k_none);
+    EXPECT(ac.z == last);
 
     /* Walking forward and right at facing 0 moves along the diagonal. */
     acr_gen1_ac_spawn(&ac, &d, 0, 0, 0);
     const acr_gen1_input diag = { 1, 0, 1, 0, 0, 0, 0 };
-    for (int i = 0; i < 4; ++i) acr_gen1_ac_step(&ac, &d, diag);
+    for (int i = 0; i < 6; ++i) acr_gen1_ac_step(&ac, &d, diag);
     EXPECT(ac.x > 0 && ac.z > 0 && ac.x - ac.z < 4 * 64 && ac.z - ac.x < 4 * 64);
 
-    /* Turning: +6 a tick up to 38. */
+    /* Turning on the spot is a state of its own, entered at a stand check
+     * (2 ticks) from rate 0: +6 a tick up to 38; let go, it stops at once. */
     acr_gen1_ac_spawn(&ac, &d, 0, 0, 0);
     const acr_gen1_input turn = { 0, 1, 0, 0, 0, 0, 0 };
+    for (int i = 0; i < 2; ++i) acr_gen1_ac_step(&ac, &d, turn);
+    EXPECT(ac.yaw == 0 && ac.turn_rate == 0);
     for (int i = 0; i < 10; ++i) acr_gen1_ac_step(&ac, &d, turn);
     EXPECT(ac.turn_rate == 38);
     EXPECT(ac.yaw == 6 + 12 + 18 + 24 + 30 + 36 + 38 * 4);
     acr_gen1_ac_step(&ac, &d, k_none);
-    EXPECT(ac.turn_rate == 0);
-
-    /* From a stand, a direction and the booster jump (the game boosts along
-     * the ground only once the AC is already moving). */
+    EXPECT(ac.turn_rate == 0 && ac.yaw == 6 + 12 + 18 + 24 + 30 + 36 + 38 * 4);
+    /* Turning while walking winds down instead (by the turn acceleration). */
     acr_gen1_ac_spawn(&ac, &d, 0, 0, 0);
-    acr_gen1_ac_step(&ac, &d, k_boost);
-    EXPECT(ac.state == ACR_GEN1_CROUCH && ac.vz == 0);
-
-    /* Walking first, the same press boosts: limited to 75 a tick on an axis. */
-    acr_gen1_ac_spawn(&ac, &d, 0, 0, 0);
+    const acr_gen1_input walk_turn = { 1, 1, 0, 0, 0, 0, 0 };
+    for (int i = 0; i < 12; ++i) acr_gen1_ac_step(&ac, &d, walk_turn);
+    EXPECT(ac.turn_rate == 38);
     acr_gen1_ac_step(&ac, &d, k_fwd);
-    EXPECT(ac.energy == 28000);
-    for (int i = 0; i < 20; ++i) { last = ac.z; acr_gen1_ac_step(&ac, &d, k_boost); }
-    EXPECT(ac.state == ACR_GEN1_GROUND && ac.z - last == 75 * 64);
-    EXPECT(ac.energy == 28000 - 20 * 200);
+    EXPECT(ac.turn_rate == 32);
 
-    /* Rise: the press, 7 still ticks, lift-off at 3,200, then rise acceleration. */
+    /* From a stand, a direction and the booster walk first and boost along
+     * the ground when that first step ends, at the step's own pace (31 a
+     * tick); they never jump (the jump is the booster alone). Then up to
+     * 75 a tick on an axis, at half the rise cost a tick. */
     acr_gen1_ac_spawn(&ac, &d, 0, 0, 0);
-    for (int i = 0; i < 9; ++i) acr_gen1_ac_step(&ac, &d, k_up);
+    for (int i = 0; i < 3; ++i) { acr_gen1_ac_step(&ac, &d, k_boost); EXPECT(ac.state == ACR_GEN1_GROUND && !ac.gb); }
+    EXPECT(ac.energy == 28000);
+    acr_gen1_ac_step(&ac, &d, k_boost);
+    EXPECT(ac.state == ACR_GEN1_GROUND && ac.gb == ACR_GEN1_GB_FWD && ac.vz == 31 * 64);
+    for (int i = 0; i < 26; ++i) { last = ac.z; acr_gen1_ac_step(&ac, &d, k_boost); EXPECT(ac.state == ACR_GEN1_GROUND); }
+    EXPECT(ac.z - last == 75 * 64);
+    EXPECT(ac.energy == 28000 - 27 * 200);
+    /* Booster let go: the boost carries on for 6 ticks (free), then slides
+     * to a stop, braking by the boost acceleration a tick. */
+    {
+        const int32_t e0 = ac.energy;
+        for (int i = 0; i < ACR_GEN1_GB_RELEASE_TICKS; ++i) { acr_gen1_ac_step(&ac, &d, k_fwd); EXPECT(ac.gb == ACR_GEN1_GB_FWD); }
+        EXPECT(ac.energy > e0);
+        acr_gen1_ac_step(&ac, &d, k_fwd);
+        EXPECT(ac.gb == ACR_GEN1_GB_SLIDE);
+        const int32_t v0 = ac.vz;
+        acr_gen1_ac_step(&ac, &d, k_fwd);
+        EXPECT(v0 - ac.vz > (int32_t)d.motion.boost_accel - 16 && v0 - ac.vz < (int32_t)d.motion.boost_accel + 16);
+        for (int i = 0; i < 20; ++i) acr_gen1_ac_step(&ac, &d, k_none);
+        EXPECT(!ac.gb && ac.vz == 0 && ac.state == ACR_GEN1_GROUND);
+    }
+    /* A direction let go with the booster held: 5 more ticks, then the slide,
+     * and no jump until the booster has been let go. */
+    acr_gen1_ac_spawn(&ac, &d, 0, 0, 0);
+    for (int i = 0; i < 14; ++i) acr_gen1_ac_step(&ac, &d, k_boost);
+    for (int i = 0; i < ACR_GEN1_GB_NO_DIR_TICKS; ++i) { acr_gen1_ac_step(&ac, &d, k_up); EXPECT(ac.gb == ACR_GEN1_GB_FWD); }
+    acr_gen1_ac_step(&ac, &d, k_up);
+    EXPECT(ac.gb == ACR_GEN1_GB_SLIDE);
+    for (int i = 0; i < 30; ++i) { acr_gen1_ac_step(&ac, &d, k_up); EXPECT(ac.state == ACR_GEN1_GROUND); }
+
+    /* Rise: the booster alone at a stand check starts the take-off
+     * animation: 7 still frames, 2 rising at 50 a tick (off the ground, the
+     * pad not read), then the flight at that last pace (3,200) and the rise
+     * acceleration from the tick after. */
+    acr_gen1_ac_spawn(&ac, &d, 0, 0, 0);
+    int steps = 0;
+    while ((ac.state != ACR_GEN1_AIR || ac.liftoff) && steps < 40) { acr_gen1_ac_step(&ac, &d, k_up); ++steps; }
+    EXPECT(steps == 11 && ac.vy == -3200 && ac.y == -2 * 50 * 64);
+    acr_gen1_ac_step(&ac, &d, k_up);
     EXPECT(ac.state == ACR_GEN1_AIR && ac.vy == -3200 - 64);
     /* Let go: falls back and lands, then waits. */
-    int steps = 0;
+    steps = 0;
     while (ac.state == ACR_GEN1_AIR && steps < 200) { acr_gen1_ac_step(&ac, &d, k_none); ++steps; }
     EXPECT(ac.state == ACR_GEN1_LANDING && ac.y == 0);
     for (int i = 0; i < 20; ++i) acr_gen1_ac_step(&ac, &d, k_none);
@@ -121,30 +172,46 @@ int main(void) {
         dl.anim[ACR_GEN1_ANIM_LAND] = &hard;
         dl.anim[ACR_GEN1_ANIM_LAND_SOFT] = &soft;
         const acr_gen1_input k_turn = { .turn = 1 };
-        /* Hard: 13 ticks, a direction doesn't cut it, sideways speed gone. */
+        /* Hard: 13 frames played as 12 ticks (a landing is stepped 2 ticks
+         * at a time), a direction doesn't cut it, sideways speed gone. The
+         * fall speed that counts is the one the last move was loaded with. */
         acr_gen1_ac_spawn(&ac, &dl, 0, 0, 0);
         ac.state = ACR_GEN1_AIR; ac.y = -64; ac.vy = 6000; ac.vx = 3000;
         acr_gen1_ac_step(&ac, &dl, k_none);
-        EXPECT(ac.state == ACR_GEN1_LANDING && ac.vy_at_touchdown == 6256 && !ac.landing_soft);
-        EXPECT(ac.landing_pause == 13 && ac.vx == 0 && ac.vz == 0);
+        EXPECT(ac.state == ACR_GEN1_LANDING && ac.vy_at_touchdown == 6000 && !ac.landing_soft);
+        EXPECT(ac.landing_pause == 12 && ac.vx == 0 && ac.vz == 0);
         int n = 0;
         while (ac.state == ACR_GEN1_LANDING && n < 100) { acr_gen1_ac_step(&ac, &dl, k_fwd); ++n; }
-        EXPECT(n == 13);
-        /* Just under the line: soft, 6 ticks with no input... */
+        EXPECT(n == 12);
+        /* Just under the line: soft, 6 ticks with no input (a slow fall's
+         * last move covers 2 ticks, and both are played before it lands)... */
         acr_gen1_ac_spawn(&ac, &dl, 0, 0, 0);
-        ac.state = ACR_GEN1_AIR; ac.y = -64; ac.vy = ACR_GEN1_LAND_HARD_VY - 1 - 256;
-        acr_gen1_ac_step(&ac, &dl, k_none);
-        EXPECT(ac.state == ACR_GEN1_LANDING && ac.landing_soft && ac.landing_pause == 6);
+        ac.state = ACR_GEN1_AIR; ac.y = -64; ac.vy = ACR_GEN1_LAND_HARD_VY - 1;
+        n = 0;
+        while (ac.state == ACR_GEN1_AIR && n < 100) { acr_gen1_ac_step(&ac, &dl, k_none); ++n; }
+        EXPECT(n == 2 && ac.state == ACR_GEN1_LANDING && ac.landing_soft && ac.landing_pause == 6);
         n = 0;
         while (ac.state == ACR_GEN1_LANDING && n < 100) { acr_gen1_ac_step(&ac, &dl, k_none); ++n; }
         EXPECT(n == 6);
-        /* ...and over at once with a turn. */
+        /* ...on the line: hard. */
+        acr_gen1_ac_spawn(&ac, &dl, 0, 0, 0);
+        ac.state = ACR_GEN1_AIR; ac.y = -64; ac.vy = ACR_GEN1_LAND_HARD_VY;
+        n = 0;
+        while (ac.state == ACR_GEN1_AIR && n < 100) { acr_gen1_ac_step(&ac, &dl, k_none); ++n; }
+        EXPECT(ac.state == ACR_GEN1_LANDING && !ac.landing_soft);
+        /* A soft landing is cut short by a turn, but only at its 2-tick
+         * checks; the turn on the spot then starts from a stand. */
         acr_gen1_ac_spawn(&ac, &dl, 0, 0, 0);
         ac.state = ACR_GEN1_AIR; ac.y = -64; ac.vy = 1000;
-        acr_gen1_ac_step(&ac, &dl, k_none);
+        n = 0;
+        while (ac.state == ACR_GEN1_AIR && n < 100) { acr_gen1_ac_step(&ac, &dl, k_none); ++n; }
         EXPECT(ac.landing_soft);
         acr_gen1_ac_step(&ac, &dl, k_turn);
-        EXPECT(ac.state == ACR_GEN1_GROUND && ac.turn_rate != 0);
+        EXPECT(ac.state == ACR_GEN1_LANDING);
+        acr_gen1_ac_step(&ac, &dl, k_turn);
+        EXPECT(ac.state == ACR_GEN1_GROUND && ac.turn_rate == 0);
+        for (int i = 0; i < 3; ++i) acr_gen1_ac_step(&ac, &dl, k_turn);
+        EXPECT(ac.turn_rate != 0);
         /* No animation in the set: the default AC's lengths. */
         acr_gen1_ac_def dn = make_def();
         acr_gen1_ac_spawn(&ac, &dn, 0, 0, 0);
@@ -159,38 +226,42 @@ int main(void) {
         EXPECT(ac.landing_pause == 20);
         acr_gen1_ac_spawn(&ac, &dl, 0, 0, 0);
         ac.state = ACR_GEN1_AIR; ac.y = -64; ac.vy = 1000;
-        acr_gen1_ac_step(&ac, &dl, k_none);
+        n = 0;
+        while (ac.state == ACR_GEN1_AIR && n < 100) { acr_gen1_ac_step(&ac, &dl, k_none); ++n; }
         EXPECT(ac.landing_pause == 0 && ac.state == ACR_GEN1_GROUND);
     }
 
     /* Heavy bipeds' weapon-arm jump (a known MoA quirk, from the disc's
      * animation sets): LN-3001 / -3001C / -SSVR / -S3 / LNKS-1B46J with
-     * normal arms (set 8) take off at -249 over 2 frames (1,984 a tick);
-     * with weapon arms (set 32) at -249 in 1 frame (3,968): twice the kick. */
+     * normal arms (set 8) rise 249 over the last 2 frames (31 a tick:
+     * 1,984); with weapon arms (set 32) 250 in the last frame alone (62.5,
+     * rounded down as the game does: 4,032) and a little forward speed:
+     * twice the kick. The flight starts at the last span's pace. */
     {
         static const acr_gen1_root_key k_n[] = { { 8, 0, 0, 0 }, { 10, 0, -249, 0 } };
         static const acr_gen1_root_key k_w[] = { { 7, 0, 0, -33 }, { 8, 0, -249, -16 }, { 9, 0, -499, 1 } };
-        static acr_gen1_root_track jn = { 10, 2, k_n }, jw = { 9, 3, k_w };
+        static acr_gen1_root_track jn = { 10, 2, k_n, 0, 0 }, jw = { 9, 3, k_w, 0, 0 };
         int32_t kick[2];
         for (int w = 0; w < 2; ++w) {
             acr_gen1_ac_def dj = make_def();
             dj.anim[ACR_GEN1_ANIM_JUMP] = w ? &jw : &jn;
             acr_gen1_ac_spawn(&ac, &dj, 0, 0, 0);
             int n = 0;
-            while (ac.state != ACR_GEN1_AIR && n < 40) { acr_gen1_ac_step(&ac, &dj, k_up); ++n; }
+            while ((ac.state != ACR_GEN1_AIR || ac.liftoff) && n < 40) { acr_gen1_ac_step(&ac, &dj, k_up); ++n; }
             kick[w] = ac.vy;
         }
-        EXPECT(kick[0] == -1984 && kick[1] == -3968);
+        EXPECT(kick[0] == -1984 && kick[1] == -4032);
     }
 
-    /* Boost hop: boost forward, let go one tick, press again -> airborne at speed. */
+    /* Boost hop: boost forward, let go one tick (the boost carries on by
+     * itself for 6 ticks), press again -> airborne at speed, rising at a
+     * quarter of the top rise speed. */
     acr_gen1_ac_spawn(&ac, &d, 0, 0, 0);
+    for (int i = 0; i < 14; ++i) acr_gen1_ac_step(&ac, &d, k_boost);
     acr_gen1_ac_step(&ac, &d, k_fwd);
-    for (int i = 0; i < 12; ++i) acr_gen1_ac_step(&ac, &d, k_boost);
-    acr_gen1_ac_step(&ac, &d, k_fwd);
-    EXPECT(ac.state == ACR_GEN1_GROUND && ac.vz > 0);
+    EXPECT(ac.state == ACR_GEN1_GROUND && ac.gb == ACR_GEN1_GB_FWD && ac.vz > 0);
     acr_gen1_ac_step(&ac, &d, k_boost);
-    EXPECT(ac.state == ACR_GEN1_AIR && ac.vy < 0 && ac.vz > 0);
+    EXPECT(ac.state == ACR_GEN1_AIR && ac.vy == -(int32_t)(d.motion.rise_max / 4) && ac.vz > 0);
 
     /* In the air too, a move is cut to 75 a tick on an axis (an AC whose
      * air top speed is over 75 a tick: strong booster, light AC). */
@@ -208,18 +279,26 @@ int main(void) {
      * pushes by the air acceleration while falling; the speed is cut to the
      * air top speed; with no direction it is cut, then slows by a quarter. */
     {
+        /* The air handler steers by the direction read at the last state
+         * check (every 2 ticks at this pace), so a new direction waits. */
         acr_gen1_ac_spawn(&ac, &d, 0, 0, 0);
         ac.state = ACR_GEN1_AIR; ac.y = -100000 * 64;
         acr_gen1_ac_step(&ac, &d, k_fwd);
-        EXPECT(ac.state == ACR_GEN1_AIR && ac.vz == (int32_t)d.motion.air_accel && ac.vy == ACR_GEN1_GRAVITY);
-        for (int i = 0; i < 30; ++i) acr_gen1_ac_step(&ac, &d, k_fwd);
+        EXPECT(ac.state == ACR_GEN1_AIR && ac.vz == 0 && ac.vy == ACR_GEN1_GRAVITY);
+        acr_gen1_ac_step(&ac, &d, k_fwd);
+        acr_gen1_ac_step(&ac, &d, k_fwd);
+        EXPECT(ac.vz == (int32_t)d.motion.air_accel);
+        for (int i = 0; i < 31; ++i) acr_gen1_ac_step(&ac, &d, k_fwd);
         EXPECT(ac.vz == (int32_t)d.motion.air_max);
+        /* The cut goes through the game's own square root table: within a
+         * few units of the top speed, not exactly on it. */
         ac.vz = 9000;
         acr_gen1_ac_step(&ac, &d, k_fwd);
-        EXPECT(ac.vz == (int32_t)d.motion.air_max);
+        EXPECT(ac.vz >= (int32_t)d.motion.air_max - 8 && ac.vz <= (int32_t)d.motion.air_max + 8);
         ac.vz = 9000;
-        acr_gen1_ac_step(&ac, &d, k_none);
-        EXPECT(ac.vz == (int32_t)d.motion.air_max - (int32_t)d.motion.air_accel / 4);
+        for (int i = 0; i < 3; ++i) acr_gen1_ac_step(&ac, &d, k_none);
+        EXPECT(ac.vz < (int32_t)d.motion.air_max - (int32_t)d.motion.air_accel / 4 + 8);
+        EXPECT(ac.vz > (int32_t)d.motion.air_max - 3 * (int32_t)d.motion.air_accel / 4 - 8);
     }
 
     /* Energy: a quarter of the cost below the red zone; running dry locks the
@@ -239,9 +318,9 @@ int main(void) {
     acr_gen1_ac_step(&ac, &d, k_none);
     EXPECT(ac.energy == 100);                    /* standing refill 200, halved */
     ac.energy = 27950;
-    acr_gen1_ac_step(&ac, &d, k_up);             /* still locked: no rise, but the legs still jump; goes over */
-    EXPECT(ac.state == ACR_GEN1_CROUCH && ac.drained && ac.energy == 28050);
-    acr_gen1_ac_step(&ac, &d, k_none);           /* full: back to the capacity, unlocked */
+    acr_gen1_ac_step(&ac, &d, k_up);             /* still locked: no rise, but the legs still jump; the take-off refills as a walk does */
+    EXPECT(ac.state == ACR_GEN1_CROUCH && ac.energy == 28000);
+    acr_gen1_ac_step(&ac, &d, k_none);           /* full: unlocked */
     EXPECT(ac.drained == 0 && ac.energy == 28000);
 
     /* The refill goes over the capacity for a tick, then comes back. */
@@ -260,14 +339,19 @@ int main(void) {
     acr_gen1_ac_spawn(&ac, &d, 0, 0, 0);
     ac.energy = 10000;
     acr_gen1_ac_step(&ac, &d, k_fwd);
-    EXPECT(ac.energy == 10100);
+    EXPECT(ac.energy == 10200);                  /* still standing: the pad is read at the stand check */
+    for (int i = 0; i < 3; ++i) acr_gen1_ac_step(&ac, &d, k_fwd);
+    EXPECT(ac.energy == 10500);
 
-    /* A tap shorter than a step (released and pressed again between steps). */
+    /* A tap shorter than a step (released and pressed again between steps)
+     * is a tick let go, then the press: the hop comes on the next tick. */
     acr_gen1_ac_spawn(&ac, &d, 0, 0, 0);
-    acr_gen1_ac_step(&ac, &d, k_fwd);
-    for (int i = 0; i < 12; ++i) acr_gen1_ac_step(&ac, &d, k_boost);
+    for (int i = 0; i < 14; ++i) acr_gen1_ac_step(&ac, &d, k_boost);
     const acr_gen1_input tap = { 1, 0, 0, 1, 1, 0, 0 };
+    int32_t e_tap = ac.energy;
     acr_gen1_ac_step(&ac, &d, tap);
+    EXPECT(ac.state == ACR_GEN1_GROUND && ac.gb == ACR_GEN1_GB_FWD && ac.energy > e_tap);   /* let go: free */
+    acr_gen1_ac_step(&ac, &d, k_boost);
     EXPECT(ac.state == ACR_GEN1_AIR);
 
     /* Crouched in the cannon stance: no walking, the crouch turn rates, and
@@ -516,7 +600,8 @@ int main(void) {
                 acr_gen1_ac o, n;
                 acr_gen1_ac_spawn(&o, &d, 0, 0, 0);
                 acr_gen1_ac_spawn(&n, &d, 0, 0, 0);
-                while (o.state != ACR_GEN1_AIR) { acr_gen1_ac_step(&o, &d, k_boost); acr_gen1_ac_step(&n, &d, rise); }
+                /* Both off the ground and past the take-off animation (the pad isn't read during it). */
+                for (int g = 0; g < 40 && (o.state != ACR_GEN1_AIR || o.liftoff); ++g) { acr_gen1_ac_step(&o, &d, k_up); acr_gen1_ac_step(&n, &d, rise); }
                 EXPECT(n.state == ACR_GEN1_AIR);
                 const int32_t eo = o.energy, en = n.energy;
                 for (int k = 0; k < 10; ++k) { acr_gen1_ac_step(&o, &d, k_boost); acr_gen1_ac_step(&n, &d, rise); }
