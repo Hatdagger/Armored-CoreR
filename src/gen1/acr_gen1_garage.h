@@ -61,6 +61,12 @@ typedef struct acr_gen1_hangar {
     uint8_t  stock[ACR_GEN1_CAT_COUNT][ACR_GEN1_PART_MAX];   /* sold to the shop, can be bought back */
 } acr_gen1_hangar;
 
+/* Copies of one part the shop lets the player own, as in the original
+ * game: 1 of everything, except back units, 2 (one per shoulder), and
+ * two-slot back units (ACR_GEN1_FIT_TWO_SLOT), 1. Prizes and old saves
+ * holding more are left alone; the shop just won't sell another. */
+unsigned acr_gen1_own_cap(const acr_gen1_catalog *c, acr_gen1_category cat, unsigned index);
+
 /* New game: owns one of each starting part (options too) with them fitted,
  * and one SP-MODERN (not fitted). */
 void acr_gen1_hangar_new(acr_gen1_hangar *h, const uint8_t start[ACR_GEN1_SLOT_COUNT],
@@ -88,7 +94,7 @@ typedef enum acr_gen1_result {
     ACR_GEN1_NOT_IN_SHOP,      /* no such part, or not sold */
     ACR_GEN1_NO_CREDITS,
     ACR_GEN1_IN_DEBT,          /* balance below zero: no buying or selling */
-    ACR_GEN1_STOCK_FULL,       /* ACR_GEN1_OWN_MAX copies already */
+    ACR_GEN1_STOCK_FULL,       /* acr_gen1_own_cap() copies already */
     ACR_GEN1_NONE_SPARE,       /* every copy is fitted (or none owned) */
     ACR_GEN1_ALREADY_FITTED,
     ACR_GEN1_REQUIRED,         /* head, core, arms, legs, generator and FCS can't be left empty */
