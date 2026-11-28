@@ -146,8 +146,10 @@ static void muzzle_at(const acr_gen1_battle *b, int i, int32_t m[3]) {
 /* ---- fighters, teams, targets ---- */
 
 int acr_gen1_battle_fighters(const acr_gen1_battle *b) {
+    /* count 1: a mission map flown alone (the player against the map's
+     * units; since 2026-11-27), 0: the old two-AC fight. */
     const int n = b->count ? b->count : 2;
-    return n > ACR_GEN1_MAX_FIGHTERS ? ACR_GEN1_MAX_FIGHTERS : n < 2 ? 2 : n;
+    return n > ACR_GEN1_MAX_FIGHTERS ? ACR_GEN1_MAX_FIGHTERS : n;
 }
 
 int acr_gen1_battle_team(const acr_gen1_battle *b, int i) { return b->count ? (b->f[i].team & 1) : i; }
@@ -164,6 +166,12 @@ static int team_of(const acr_gen1_battle *b, int t) {
 static int enemies(const acr_gen1_battle *b, int i, int j) {
     return i != j && team_of(b, i) != team_of(b, j);
 }
+
+/* An AC's hit cylinder (AC +0x28 / +0x2A, ACG1PLUS mapping/blade.md 6 and
+ * pa-archives.md 4): two legs 100 across x 225 tall, four legs and
+ * caterpillars 112 x 150. Shots, blade lunges and bodies all use it. */
+static int32_t ac_radius(const acr_gen1_fighter *f) { return f->legs == ACR_GEN1_LEGS_TWO ? 100 : 112; }
+static int32_t ac_height(const acr_gen1_fighter *f) { return f->legs == ACR_GEN1_LEGS_TWO ? 225 : 150; }
 
 /* A target as the sights see it: feet and the tick before (1/64 units), how
  * far up its middle is (1/64), alive. */
@@ -360,7 +368,11 @@ int acr_gen1_aim(const acr_gen1_battle *b, int i, int16_t aim[3]) {
 
 static acr_gen1_shot *free_shot(acr_gen1_battle *b) {
     for (int k = 0; k < ACR_GEN1_MAX_SHOTS; ++k)
-        if (!b->shot[k].active) { memset(&b->shot[k], 0, sizeof b->shot[k]); return &b->shot[k]; }
+        if (!b->shot[k].active) {
+            memset(&b->shot[k], 0, sizeof b->shot[k]);
+            b->shot[k].serial = ++b->shot_serial;
+            return &b->shot[k];
+        }
     return NULL;
 }
 
@@ -391,6 +403,45 @@ int32_t acr_gen1_unit_damage(uint16_t attack, int energy, int8_t n) {
 }
 
 static void unit_hit_turn(acr_gen1_unit *u);
+
+int32_t acr_gen1_burn_quarters(int32_t hit_damage) {
+    return hit_damage > 0 ? hit_damage * 4 >> 4 : 0;
+}
+
+int32_t acr_gen1_gen2_heat_gain(uint16_t gen2_heat) {
+    return (int32_t)gen2_heat * 624 / 10;               /* x 0.24 x 2.6, in hundredths */
+}
+
+static void damage_by(acr_gen1_battle *b, int target, int attacker, uint16_t attack, int energy);
+
+/* A shot or blade hit with its fire effects: Gen 1 burn, [Gen 2] heat. */
+static void weapon_hit(acr_gen1_battle *b, int target, int attacker, const acr_gen1_weapon *w,
+                       uint16_t attack, int energy) {
+    acr_gen1_fighter *t = is_unit(target) || b->over ? NULL : &b->f[target];
+    const int32_t before = t ? t->ap : 0;
+    damage_by(b, target, attacker, attack, energy);
+    if (!t || !w || t->ap <= 0) return;
+    int ignite = w->burn;
+    if (w->gen2_heat) {
+        t->heat += acr_gen1_gen2_heat_gain(w->gen2_heat);
+        if (t->heat > ACR_GEN1_HEAT_LIMIT) { t->heat = 0; ignite = 1; }
+    }
+    if (ignite) {
+        t->burn_steps = ACR_GEN1_BURN_STEPS;
+        t->burn_q = acr_gen1_burn_quarters(before - t->ap);
+    }
+}
+
+/* One step of burning and cooling. */
+static void fire_tick(acr_gen1_battle *b, acr_gen1_fighter *f) {
+    if (f->heat) f->heat = f->heat > ACR_GEN1_HEAT_COOL_STEP ? f->heat - ACR_GEN1_HEAT_COOL_STEP : 0;
+    if (!f->burn_steps || b->over || f->ap <= 0) return;
+    --f->burn_steps;
+    f->burn_carry += f->burn_q;
+    f->ap -= f->burn_carry >> 2;
+    f->burn_carry &= 3;
+    if (f->ap < 0) f->ap = 0;
+}
 
 static void damage_by(acr_gen1_battle *b, int target, int attacker, uint16_t attack, int energy) {
     if (b->over) return;                                /* the round is decided: hits no longer count */
@@ -457,6 +508,44 @@ static void stagger_hit(acr_gen1_battle *b, int target, uint8_t impact, int64_t 
 
 /* Blade lunge distance per Gen 1 tick from ACR_GEN1_BLADE_LUNGE_MS (measured: 516 in all). */
 const int16_t acr_gen1_blade_lunge[ACR_GEN1_BLADE_STEPS] = { 125, 125, 125, 50, 44, 24, 23 };
+/* With forward held the push (facing x 4,096, 64 a tick) is kept for five
+ * ticks instead of bleeding out (PP 0x80014DC0 skipped; ACG1PLUS
+ * mapping/blade.md 4b: about 695 in all): lunge_table. */
+
+/* The lunge for this AC's legs (ACG1PLUS mapping/blade.md 4b): the root
+ * motion of its swing animation (56) up to frame 7 replaces the measured
+ * table's first three ticks (default legs 125 x 3 = 375; light legs 390
+ * with a hop, reverse joints 187, four legs / caterpillars 281), spread
+ * over the frames as the track has it; the push after it (table 3 on) is
+ * the same for every body. Frames before 4 (the light legs' hop) land on
+ * the first tick. Without the track: the measured table. */
+static int32_t root_fwd(const acr_gen1_root_track *t, unsigned frame) {
+    int32_t prev_f = 0, prev_z = 0;
+    for (unsigned k = 0; k < t->count; ++k) {
+        const acr_gen1_root_key *key = &t->keys[k];
+        if (key->frame >= frame) {
+            const int32_t span = (int32_t)key->frame - prev_f;
+            const int32_t z = span > 0 ? prev_z + (key->z - prev_z) * ((int32_t)frame - prev_f) / span : key->z;
+            return -z / 4;                        /* 1/4 units, -z forward */
+        }
+        prev_f = key->frame; prev_z = key->z;
+    }
+    return -prev_z / 4;
+}
+static void lunge_table(const acr_gen1_fighter *f, int fwd, int16_t out[ACR_GEN1_BLADE_STEPS + 1]) {
+    static const int16_t k_fwd[ACR_GEN1_BLADE_STEPS + 1] = { 125, 125, 125, 64, 64, 64, 64, 64 };
+    for (int k = 0; k <= ACR_GEN1_BLADE_STEPS; ++k)
+        out[k] = fwd ? k_fwd[k] : k < ACR_GEN1_BLADE_STEPS ? acr_gen1_blade_lunge[k] : 0;
+    const acr_gen1_root_track *t = f->def ? f->def->anim[ACR_GEN1_SHOW_SWING] : NULL;
+    if (!t || !t->count || !t->keys) return;
+    const int32_t total = root_fwd(t, 7);
+    if (total <= 0 || total > 1000) return;       /* not a forward lunge: keep the table */
+    int32_t a = root_fwd(t, 4), b5 = root_fwd(t, 5), b6 = root_fwd(t, 6);
+    out[0] = (int16_t)a + (int16_t)(b5 - a);      /* frames 0-5: the hop and frame 4 */
+    out[1] = (int16_t)(b6 - b5);
+    out[2] = (int16_t)(total - b6);
+    if (out[0] < 0) out[0] = 0;
+}
 
 /* Target offset seen from facing `yaw`: how far ahead and to the side. */
 static void offset(uint16_t yaw, int64_t dx, int64_t dz, int64_t *ahead, int64_t *side) {
@@ -474,14 +563,20 @@ static int kneel_need_ms(const acr_gen1_fighter *f);
 static void lunge_move(acr_gen1_battle *b, int i, int from, int to) {
     acr_gen1_fighter *f = &b->f[i];
     acr_gen1_ac *me = &f->ac;
-    const int lunge_end = ACR_GEN1_BLADE_LUNGE_MS + tick_ms(ACR_GEN1_BLADE_STEPS);
+    const int fwd = f->used.swing_fwd;           /* forward held keeps the push */
+    const int steps = fwd ? ACR_GEN1_BLADE_STEPS + 1 : ACR_GEN1_BLADE_STEPS;
+    int16_t table[ACR_GEN1_BLADE_STEPS + 1];
+    lunge_table(f, fwd, table);
+    const int lunge_end = ACR_GEN1_BLADE_LUNGE_MS + tick_ms(steps);
     if (f->lunge_done || to <= ACR_GEN1_BLADE_LUNGE_MS || from >= lunge_end) return;
-    if (!f->lunge_x && !f->lunge_z) fwd_vec(me->yaw, &f->lunge_x, &f->lunge_z);
+    /* Along the facing as it is now: the swing keeps turning toward its
+     * target (root motion and the push follow the facing). */
+    fwd_vec(me->yaw, &f->lunge_x, &f->lunge_z);
     int64_t d = 0;
     for (int ms = from < ACR_GEN1_BLADE_LUNGE_MS ? ACR_GEN1_BLADE_LUNGE_MS : from; ms < to; ++ms) {
         const int k = (ms - ACR_GEN1_BLADE_LUNGE_MS) * 22 / 1000;
-        if (k >= ACR_GEN1_BLADE_STEPS) break;
-        d += acr_gen1_blade_lunge[k];
+        if (k >= steps) break;
+        d += table[k];
     }
     d = d * 64 * 22 / 1000;                                         /* 1/64 units */
     const int n = acr_gen1_battle_fighters(b);
@@ -490,8 +585,8 @@ static void lunge_move(acr_gen1_battle *b, int i, int from, int to) {
         const acr_gen1_ac *it = &b->f[j].ac;
         int64_t ahead, side;
         offset(me->yaw, (it->x - me->x) / 64, (it->z - me->z) / 64, &ahead, &side);
-        const int64_t gap = ahead - 2 * ACR_GEN1_HIT_RADIUS;
-        if ((side < 0 ? -side : side) < 2 * ACR_GEN1_HIT_RADIUS && ahead > 0 && d / 64 >= gap) {
+        const int64_t rr = ac_radius(f) + ac_radius(&b->f[j]), gap = ahead - rr;
+        if ((side < 0 ? -side : side) < rr && ahead > 0 && d / 64 >= gap) {
             d = gap > 0 ? gap * 64 : 0;
             f->lunge_done = 1;
         }
@@ -501,14 +596,14 @@ static void lunge_move(acr_gen1_battle *b, int i, int from, int to) {
         if (!un->active || un->down) continue;
         int64_t ahead, side;
         offset(me->yaw, (un->x - me->x) / 64, (un->z - me->z) / 64, &ahead, &side);
-        const int64_t reach = (int64_t)un->half + ACR_GEN1_HIT_RADIUS, gap = ahead - reach;
+        const int64_t reach = (int64_t)un->half + ac_radius(f), gap = ahead - reach;
         if ((side < 0 ? -side : side) < reach && ahead > 0 && d / 64 >= gap) {
             d = gap > 0 ? gap * 64 : 0;
             f->lunge_done = 1;
         }
     }
-    /* On top of the AC's own velocity, which the swing handler keeps or
-     * slows (in.swing): an air slash carries on. */
+    /* The AC's own velocity is dropped for a ground swing (sim, in.swing):
+     * this is all of its movement. */
     acr_gen1_ac_shift(me, (int32_t)(f->lunge_x * d / 4096), (int32_t)(f->lunge_z * d / 4096));
 }
 
@@ -565,6 +660,10 @@ static void blade_wave(acr_gen1_battle *b, int i, int blade) {
     const int type = wave_type(w);
     if (type < 0 || !f->wave_armed) return;
     if (type != 4 && (!f->human_plus || !f->boost_held)) return;
+    /* Human PLUS waves come from ground slashes only (PP's air slash has no
+     * wave call: ACG1PLUS mapping/blade.md 5; user, 2026-11-28). The wave
+     * still arms with boost held from before the swing, as in MoA. */
+    if (type != 4 && f->air_swing) return;
     f->wave_armed = 0;
     const uint16_t yaw = f->ac.yaw;
     switch (type) {
@@ -608,7 +707,8 @@ static void air_slash_tick(acr_gen1_battle *b, int i) {
         acr_gen1_ac_set_yaw(me, (uint16_t)(turn_toward(me->yaw, angle_of(dx / 64, dz / 64), rate) & 4095));
         /* Aim short of the point by both hit radii x 1.25. */
         const int64_t len = isqrt64((uint64_t)(dx * dx + dz * dz));
-        const int64_t off = (int64_t)2 * ACR_GEN1_HIT_RADIUS * 64 * 5 / 4;
+        const int64_t off = (int64_t)(ac_radius(f) + (is_unit(f->swing_target) ? b->unit[f->swing_target - ACR_GEN1_MAX_FIGHTERS].half
+                                                                             : ac_radius(&b->f[f->swing_target]))) * 64 * 5 / 4;
         int64_t gx = dx, gz = dz;
         if (len) { gx = dx - dx * off / len; gz = dz - dz * off / len; }
         const int64_t top = m->air_max;
@@ -648,15 +748,28 @@ static void blade_step(acr_gen1_battle *b, int i, int blade, int pressed) {
         f->lunge_done = 0;
         f->lunge_x = f->lunge_z = 0;
         f->air_swing = (uint8_t)(me->state == ACR_GEN1_AIR);   /* +0x46 = 0xC0: state 0x21 */
-        /* 0x80078230: an AC up to 3,000 ahead within +-45 degrees (enemies
-         * only; the nearest). */
+        /* The press wipes every gun and missile lock, on both discs (PP
+         * 0x80077E28, MoA 0x8008332C; ACG1PLUS mapping/blade.md 3). */
+        drop_locks(f);
+        /* 0x80078230: an AC up to 3,000 ahead within +-45 degrees sideways
+         * and +-45 up or down around the view tilt, from the AC's middle
+         * (PP 0x80070524; enemies only; the nearest). */
         f->swing_target = -1;
         int64_t best = INT64_MAX;
+        tview me_v;
+        view_of(b, i, &me_v);
         for (int j = 0; j < ACR_GEN1_UNIT(b->units); ++j) {      /* ACs, then the units */
             if (j >= n && j < ACR_GEN1_MAX_FIGHTERS) continue;
             if (!enemies(b, i, j)) continue;
             int64_t ahead, side, dist;
             if (!blade_gap(b, me, j, &ahead, &side, &dist)) continue;
+            tview tv;
+            if (ahead > 0 && view_of(b, j, &tv)) {               /* up / down: within 45 of the view tilt */
+                const int64_t dy = ((int64_t)tv.y - tv.up - ((int64_t)me->y - me_v.up)) / 64;   /* + = below */
+                const int32_t climb = (int32_t)wrap(angle_of(-dy, ahead));
+                const int32_t off = climb - view_pitch(f);
+                if ((off < 0 ? -off : off) > ACR_GEN1_BLADE_SEEK_ANGLE) continue;
+            }
             if (ahead > 0 && dist <= ACR_GEN1_BLADE_SEEK && (side < 0 ? -side : side) <= ahead && dist < best) {
                 best = dist;
                 f->swing_target = (int8_t)j;
@@ -665,10 +778,11 @@ static void blade_step(acr_gen1_battle *b, int i, int blade, int pressed) {
     }
     if (!f->swing) return;
     const int t0 = f->swing - 1, t1 = t0 + step_ms;                 /* this step's ms window */
-    /* Turn toward the target at the AC's top turn rate until the lunge. */
+    /* Turn toward the target at the AC's top turn rate on every tick of the
+     * swing, through the hit window and the wind-down (PP 0x80076A54:
+     * no tick limit; ACG1PLUS mapping/blade.md 4a). */
     tview sv;
-    if (!f->air_swing && f->swing_target >= 0 && view_of(b, f->swing_target, &sv) && sv.alive &&
-        t1 <= tick_ms(ACR_GEN1_BLADE_STEER_TICKS)) {
+    if (!f->air_swing && f->swing_target >= 0 && view_of(b, f->swing_target, &sv) && sv.alive) {
         const int64_t dx = (sv.x - me->x) / 64, dz = (sv.z - me->z) / 64;
         int32_t rate = (int32_t)((int64_t)f->def->motion.turn_max * rate_n(b) / rate_d(b));
         if (f->modern) rate = (int32_t)(rate * (int32_t)MT(b, steer_pct, STEER_PCT) / 100);
@@ -712,6 +826,13 @@ static void blade_step(acr_gen1_battle *b, int i, int blade, int pressed) {
             stagger_hit(b, j, w->impact, kx, kz);
             acr_gen1_ac_shift(it, kx * ACR_GEN1_BLADE_KNOCK * 64 / 4096, kz * ACR_GEN1_BLADE_KNOCK * 64 / 4096);
         }
+        {   /* A breakable area within the blade's reach ahead (map 0's generator). */
+            int32_t fx, fz;
+            fwd_vec(me->yaw, &fx, &fz);
+            const int32_t hp[3] = { (int32_t)(-(me->x / 64 + (int64_t)fx * r / 2 / 4096)), me->y / 64 - 100,
+                                    (int32_t)(me->z / 64 + (int64_t)fz * r / 2 / 4096) };
+            if (acr_gen1_gimmicks_hit(&b->gim, hp, r / 2, attack)) { ++f->swing_hits; f->lunge_done = 1; }
+        }
         for (int u = 0; u < b->units; ++u) {         /* units in the arc: hit, not knocked back */
             const int t = ACR_GEN1_UNIT(u);
             int64_t ahead, side, dist;
@@ -733,8 +854,9 @@ static void blade_step(acr_gen1_battle *b, int i, int blade, int pressed) {
         f->swing = 0;
         f->air_swing = 0;
         /* Master of Arena drops every lock when the swing ends and the
-         * busy bit clears (VS 0x8007EFDC -> 0x80080084); Project Phantasma
-         * keeps them (ACG1PLUS feel-diff.md 4.1 row 7). */
+         * busy bit clears (VS 0x8007EFDC -> 0x80080084), as well as at the
+         * press; Phantasma's air slash does too (its ground swing's end is
+         * still open: ACG1PLUS mapping/blade.md 9, test 44). */
         drop_locks(f);
         if (f->modern)         /* standing still after the swing: short on a hit, long on a miss */
             f->recover_ms = (uint16_t)(f->swing_hits ? MT(b, recover_hit_ms, RECOVER_HIT_MS)
@@ -834,6 +956,7 @@ static void missile_tick(acr_gen1_battle *b, int k) {
             acr_gen1_shot *n = free_shot(b);
             if (!n) break;
             *n = parent;
+            n->serial = ++b->shot_serial;
             n->active = 1;
             n->split = 0;
             n->age = 0;
@@ -1217,13 +1340,29 @@ static void fighter_step(acr_gen1_battle *b, int i, acr_gen1_actions a, int tick
     int16_t aim_pitch = 0;
     const int32_t cone = f->modern ? (int32_t)MT(b, spread, SPREAD) + f->bloom : 0;
     if (cone) dir_of(ax, ay, az, &aim_yaw, &aim_pitch);
+    /* Pellets: each its own shot with its own spread (spawners 0x8008AC30
+     * and 0x8008DEC0 loop; WG-XW11's second leaves from the other side). */
+    const int np = w->pellets > 1 ? w->pellets : 1;
+    const int two_sides = np == 2 && n == 1;
     for (int s = 0; s < n; ++s) {
         if (w->ammo && !f->ammo[f->current]) break;
         if (cone) {
             const int32_t oy = rnd(b) % (2 * cone + 1) - cone, op = (rnd(b) % (cone + 1)) - cone / 2;
             vec_of((uint16_t)((aim_yaw + oy) & 4095), (int16_t)(aim_pitch + op), &ax, &ay, &az);
         }
-        spawn_shot(b, i, f->current, n == 1 ? 0 : (s * 2 - (n - 1)) * 20, ax, ay, az);
+        for (int p = 0; p < np; ++p) {
+            if (p && w->pellet_ammo && w->ammo && !f->ammo[f->current]) break;
+            int32_t dx = ax, dy = ay, dz = az;
+            if (w->spread) {        /* (rnd & mask) - mask / 2 on each axis, not renormalised */
+                const int32_t m = w->spread, h = m >> 1;
+                dx += (int32_t)(rnd(b) & (uint32_t)m) - h;
+                dy += (int32_t)(rnd(b) & (uint32_t)m) - h;
+                dz += (int32_t)(rnd(b) & (uint32_t)m) - h;
+            }
+            const int32_t side = two_sides ? (p ? 20 : -20) : n == 1 ? 0 : (s * 2 - (n - 1)) * 20;
+            spawn_shot(b, i, f->current, side, dx, dy, dz);
+            if (p && w->pellet_ammo && w->ammo) --f->ammo[f->current];
+        }
         if (w->ammo) --f->ammo[f->current];
     }
     /* Cannon kick (VS 0x80081E80, once a trigger): the AC's motion loses
@@ -1256,7 +1395,7 @@ static void fighter_step(acr_gen1_battle *b, int i, acr_gen1_actions a, int tick
 /* Does the segment p0 -> p1 pass through the AC's cylinder (feet at fy)?
  * World units; y + is down. */
 static int segment_hits_ac(int64_t x0, int64_t y0, int64_t z0, int64_t x1, int64_t y1, int64_t z1,
-                           int64_t fx, int64_t fy, int64_t fz) {
+                           int64_t fx, int64_t fy, int64_t fz, int64_t radius, int64_t height) {
     const int64_t dx = x1 - x0, dz = z1 - z0, dy = y1 - y0;
     const int64_t len2 = dx * dx + dz * dz;
     int64_t t = 1024;
@@ -1266,8 +1405,8 @@ static int segment_hits_ac(int64_t x0, int64_t y0, int64_t z0, int64_t x1, int64
         if (t > 1024) t = 1024;
     }
     const int64_t px = x0 + dx * t / 1024 - fx, pz = z0 + dz * t / 1024 - fz, py = y0 + dy * t / 1024;
-    if (px * px + pz * pz > (int64_t)ACR_GEN1_HIT_RADIUS * ACR_GEN1_HIT_RADIUS) return 0;
-    return py <= fy && py >= fy - ACR_GEN1_HIT_HEIGHT;
+    if (px * px + pz * pz > radius * radius) return 0;
+    return py <= fy && py >= fy - height;
 }
 
 /* The same for a unit's box: `half` either side of (fx, fz) on the world
@@ -1290,6 +1429,73 @@ static int segment_hits_box(int64_t x0, int64_t y0, int64_t z0, int64_t x1, int6
 
 static void units_step(acr_gen1_battle *b, int ticks);
 static void bodies_step(acr_gen1_battle *b);
+
+/* ---- splash damage (see acr_gen1_blast) ---- */
+
+/* Explosion records 0 and 5 (PP 0x8008AA50 +2 / +4 / +6 / +8, byte 1):
+ * start scale, growth, its change a tick, falloff, life. */
+static const struct { int16_t start, growth, change, falloff; uint8_t life; } k_blast[2] = {
+    { 100, 512, -26, 9000, 15 },     /* #0 */
+    { 100, 400, -40, 4600, 10 },     /* #5 */
+};
+
+static void spawn_blast(acr_gen1_battle *b, int owner, const acr_gen1_weapon *w, int32_t x, int32_t y, int32_t z) {
+    if (!w || !w->blast_on) return;
+    acr_gen1_blast *bl = NULL;
+    for (int k = 0; k < ACR_GEN1_MAX_BLASTS; ++k) if (!b->blast[k].active) { bl = &b->blast[k]; break; }
+    if (!bl) return;
+    const int r = w->blast == 5 ? 1 : 0;
+    memset(bl, 0, sizeof *bl);
+    bl->active = 1;
+    bl->owner = (uint8_t)owner;
+    bl->x = x; bl->y = y; bl->z = z;
+    bl->scale = k_blast[r].start;
+    bl->growth = k_blast[r].growth;
+    bl->change = k_blast[r].change;
+    bl->falloff = k_blast[r].falloff;
+    bl->life = k_blast[r].life;
+    bl->energy = w->energy;
+    /* Model shots feed attack / 8 and impact / 4 (PP 0x80085600); timed
+     * shells their own record whole (0x80080130). */
+    bl->attack = w->timed ? w->attack : (uint16_t)(w->attack >> 3);
+    bl->impact = w->timed ? w->impact : (uint8_t)(w->impact >> 2);
+}
+
+/* One Gen 1 tick of every blast: grow, then hit what the shell passed. */
+static void blasts_tick(acr_gen1_battle *b) {
+    const int n = acr_gen1_battle_fighters(b);
+    for (int k = 0; k < ACR_GEN1_MAX_BLASTS; ++k) {
+        acr_gen1_blast *bl = &b->blast[k];
+        if (!bl->active) continue;
+        if (!bl->life) { bl->active = 0; continue; }
+        --bl->life;
+        bl->scale += bl->growth;
+        bl->growth += bl->change;
+        const int64_t r_in = bl->prev / 4, r_out = bl->scale / 4;
+        bl->prev = bl->scale;
+        const int64_t cx = bl->x / 64, cy = bl->y / 64, cz = bl->z / 64, R = bl->falloff / 4;
+        for (int t = 0; t < ACR_GEN1_UNIT(b->units); ++t) {
+            if (t >= n && t < ACR_GEN1_MAX_FIGHTERS) continue;
+            tview v;
+            if (!view_of(b, t, &v) || !v.alive) continue;
+            const int unit = is_unit(t);
+            if (unit ? (bl->umask >> (t - ACR_GEN1_MAX_FIGHTERS)) & 1 : (bl->fmask >> t) & 1) continue;
+            int64_t up = v.up / 64;
+            if (!unit) up = ac_height(&b->f[t]) / 2;
+            const int64_t dx = v.x / 64 - cx, dy = v.y / 64 - up - cy, dz = v.z / 64 - cz;
+            const int64_t d = isqrt64((uint64_t)(dx * dx + dy * dy + dz * dz));
+            if (d < r_in || d >= r_out) continue;
+            if (unit) bl->umask |= 1ull << (t - ACR_GEN1_MAX_FIGHTERS);
+            else bl->fmask |= (uint8_t)(1u << t);
+            int64_t f = R > 0 ? 4096 - (d / 2) * 4096 / R : 4096;
+            if (f < 0) f = 0;
+            const uint16_t attack = (uint16_t)(bl->attack * f / 4096);
+            const uint8_t impact = (uint8_t)(bl->impact * f / 4096);
+            if (attack) damage_by(b, t, bl->owner, attack, bl->energy);
+            if (!unit && impact) stagger_hit(b, t, impact, dx * 64, dz * 64);
+        }
+    }
+}
 static void ac_bodies_step(acr_gen1_battle *b, int64_t was[][2]);
 
 static void shots_step(acr_gen1_battle *b, int ticks) {
@@ -1322,7 +1528,8 @@ static void shots_step(acr_gen1_battle *b, int ticks) {
         for (int j = 0; j < n; ++j) {
             if (j == s->owner || b->f[j].ap <= 0) continue;
             const acr_gen1_ac *t = &b->f[j].ac;
-            if (!segment_hits_ac(x0 / 64, y0 / 64, z0 / 64, s->x / 64, s->y / 64, s->z / 64, t->x / 64, t->y / 64, t->z / 64))
+            if (!segment_hits_ac(x0 / 64, y0 / 64, z0 / 64, s->x / 64, s->y / 64, s->z / 64, t->x / 64, t->y / 64, t->z / 64,
+                                 ac_radius(&b->f[j]), ac_height(&b->f[j])))
                 continue;
             const int64_t tt = slen2 ? ((int64_t)(t->x / 64 - x0 / 64) * sdx + (int64_t)(t->z / 64 - z0 / 64) * sdz) * 1024 / slen2 : 0;
             if (target < 0 || tt < target_t) { target = j; target_t = tt; }
@@ -1351,21 +1558,41 @@ static void shots_step(acr_gen1_battle *b, int ticks) {
         const uint16_t attack = w ? w->attack : s->attack;
         const int energy = w ? w->energy : s->wave_energy;
         const uint8_t impact = w ? w->impact : s->wave_impact;
+        const int was_active = s->active;
         if (hits_ac && hits_wall) {
             /* How far along the way the AC's middle is, against the wall. */
             if (target_t <= wall_t) {
-                damage_by(b, target, s->owner, attack, energy);
+                weapon_hit(b, target, s->owner, w, attack, energy);
                 stagger_hit(b, target, impact, s->vx, s->vz);
             }
             s->active = 0;
         } else if (hits_ac) {
-            damage_by(b, target, s->owner, attack, energy);
+            weapon_hit(b, target, s->owner, w, attack, energy);
             stagger_hit(b, target, impact, s->vx, s->vz);
             s->active = 0;
         } else if (hits_wall) {
+            /* A breakable area (map 0's generator) takes the hit where the
+             * shot meets the wall (game axes: x mirrored). */
+            const int64_t ex = x0 / 64 + (int64_t)(s->x / 64 - x0 / 64) * wall_t / 1024,
+                          ey = y0 / 64 + (int64_t)(s->y / 64 - y0 / 64) * wall_t / 1024,
+                          ez = z0 / 64 + (int64_t)(s->z / 64 - z0 / 64) * wall_t / 1024;
+            const int32_t hp[3] = { (int32_t)-ex, (int32_t)ey, (int32_t)ez };
+            acr_gen1_gimmicks_hit(&b->gim, hp, 100, attack);
             s->active = 0;                              /* into the arena */
         } else if ((!s->missile && s->travelled > (w ? w->range : s->wave ? s->wave_range : ACR_GEN1_UNIT_RANGE)) || (!b->stage && s->y > 0)) {
-            s->active = 0;                              /* out of range or into the floor */
+            /* Into the floor: a blast; out of range: only a timed shell's
+             * fuse ends in one (a model shot that meets nothing just goes). */
+            if (w && (s->y > 0 || w->timed)) spawn_blast(b, s->owner, w, s->x, s->y > 0 ? 0 : s->y, s->z);
+            s->active = 0;
+        }
+        if (was_active && !s->active && w && (hits_ac || hits_wall)) {
+            int32_t ex = s->x, ey = s->y, ez = s->z;
+            if (hits_wall && !(hits_ac && target_t <= wall_t)) {     /* where it met the wall */
+                ex = x0 + (int32_t)((int64_t)(s->x - x0) * wall_t / 1024);
+                ey = y0 + (int32_t)((int64_t)(s->y - y0) * wall_t / 1024);
+                ez = z0 + (int32_t)((int64_t)(s->z - z0) * wall_t / 1024);
+            }
+            spawn_blast(b, s->owner, w, ex, ey, ez);
         }
     }
 }
@@ -1556,6 +1783,7 @@ void acr_gen1_battle_step(acr_gen1_battle *b, const acr_gen1_input in[], const a
             use.swing = (uint8_t)(k > 250 ? 251 : k + 1);
             use.swing_fwd = (uint8_t)(use.move > 0);
             use.swing_air = f->air_swing;
+            use.swing_boost = (uint8_t)(f->air_swing && in[i].boost);
             if (f->air_swing && f->ac.state == ACR_GEN1_AIR)
                 for (int t = 0; t < ticks; ++t) air_slash_tick(b, i);
             use.move = use.strafe = use.boost = use.boost_tapped = 0;
@@ -1567,8 +1795,10 @@ void acr_gen1_battle_step(acr_gen1_battle *b, const acr_gen1_input in[], const a
         }
         f->used = use;
         acr_gen1_ac_advance(&f->ac, f->def, use, ticks, num, den);
-        for (int t = 0; t < ticks; ++t)        /* the push is in the velocity (stagger_hit) */
+        for (int t = 0; t < ticks; ++t) {      /* the push is in the velocity (stagger_hit) */
             if (f->stagger) --f->stagger;
+            fire_tick(b, f);
+        }
     }
     acr_gen1_battle_retarget_acts(b, act);
     for (int i = 0; i < n; ++i) fighter_step(b, i, act[i], ticks);
@@ -1576,6 +1806,7 @@ void acr_gen1_battle_step(acr_gen1_battle *b, const acr_gen1_input in[], const a
     bodies_step(b);
     ac_bodies_step(b, was);
     shots_step(b, ticks);
+    for (int t = 0; t < ticks; ++t) blasts_tick(b);
 }
 
 int acr_gen1_battle_out_of_area(const acr_gen1_battle *b, int i) {
@@ -1942,10 +2173,95 @@ static void unit_tick(acr_gen1_battle *b, int ui) {
     unit_gun_tick(b, ui, t);
 }
 
+/* The doors (acr_gen1_gimmick.h): the game's per-area tick, near the
+ * player (fighter 0: game x is the engine's mirrored; feet y down). */
+#define GIMMICK_BLADE_REACH 300   /* stand-in: the blade's reach isn't read for doors */
+static void gimmicks_tick(acr_gen1_battle *b) {
+    acr_gen1_gimmicks *g = &b->gim;
+    if (g->doors <= 0 && g->breakables <= 0 && g->lifts <= 0 && g->ships <= 0) return;
+    int32_t move[ACR_GEN1_MAX_DOORS][3];
+    const int32_t p[3] = { -b->f[0].ac.x / 64, b->f[0].ac.y / 64, b->f[0].ac.z / 64 };
+    /* The blade (A / blade button) against a door: the game's 0x8100 from
+     * the player, the way most doors that don't open on their own are
+     * opened (map 1's hatch, area 57). Reach: GIMMICK_BLADE_REACH. */
+    const int swinging = b->f[0].swing != 0 && b->f[0].ap > 0;
+    if (swinging && !g->swinging)
+        acr_gen1_gimmicks_blade(g, p, ACR_GEN1_STAGE_BOX_HALF, ACR_GEN1_STAGE_BOX_HEIGHT, GIMMICK_BLADE_REACH, NULL);
+    g->swinging = (uint8_t)swinging;
+    acr_gen1_gimmicks_tick(g, p, ACR_GEN1_STAGE_BOX_HALF, ACR_GEN1_STAGE_BOX_HEIGHT, move, NULL);
+    if (b->moving)
+        for (int i = 0; i < g->doors; ++i) acr_gen1_stage_place_area(b->moving, g->door[i].area, g->door[i].offset);
+    if (b->moving)
+        for (int i = 0; i < g->breakables; ++i) acr_gen1_stage_place_area(b->moving, g->breakable[i].area, g->breakable[i].offset);
+    if (g->ships > 0) {
+        /* Ships (map 1): units standing on one when the fight starts ride
+         * it (stand-in for the game's link: records 10-15 are on them);
+         * fighters on its deck are carried too. */
+        if (!g->riders_set) {
+            g->riders_set = 1;
+            for (int u = 0; u < b->units && u < ACR_GEN1_MAX_UNITS; ++u) {
+                const int32_t up[3] = { -b->unit[u].x / 64, b->unit[u].y / 64, b->unit[u].z / 64 };
+                for (int i = 0; i < g->ships; ++i)
+                    if (acr_gen1_ship_over(&g->ship[i], up, 0)) { g->rider[u] = (int8_t)(i + 1); break; }
+            }
+        }
+        int32_t smove[ACR_GEN1_MAX_SHIPS][3];
+        uint8_t on[ACR_GEN1_MAX_FIGHTERS][ACR_GEN1_MAX_SHIPS];
+        const int n = acr_gen1_battle_fighters(b);
+        for (int k = 0; k < n && k < ACR_GEN1_MAX_FIGHTERS; ++k) {
+            const int32_t fp[3] = { -b->f[k].ac.x / 64, b->f[k].ac.y / 64, b->f[k].ac.z / 64 };
+            for (int i = 0; i < g->ships; ++i) {
+                const acr_gen1_ship *sh = &g->ship[i];
+                const int32_t cy = sh->centre[1] + sh->offset[1];
+                on[k][i] = (uint8_t)(acr_gen1_ship_over(sh, fp, 0) && fp[1] >= cy - sh->size[1] - 64 && fp[1] <= cy + 64);
+            }
+        }
+        acr_gen1_ships_tick(g, smove);
+        for (int i = 0; i < g->ships; ++i) {
+            if (b->moving) acr_gen1_stage_place_area(b->moving, g->ship[i].area, g->ship[i].offset);
+            for (int k = 0; k < n && k < ACR_GEN1_MAX_FIGHTERS; ++k)
+                if (on[k][i] && b->f[k].ap > 0) {
+                    b->f[k].ac.x -= smove[i][0] * 64;
+                    b->f[k].ac.y += smove[i][1] * 64;
+                    b->f[k].ac.z += smove[i][2] * 64;
+                }
+            for (int u = 0; u < b->units && u < ACR_GEN1_MAX_UNITS; ++u)
+                if (g->rider[u] == i + 1) {
+                    b->unit[u].x -= smove[i][0] * 64;
+                    b->unit[u].y += smove[i][1] * 64;
+                    b->unit[u].z += smove[i][2] * 64;
+                }
+        }
+    }
+    if (g->lifts > 0) {
+        /* Lifts: who stands on one is carried with it (the game's move
+         * 0x800785E8 takes what rides on the area along; ours: a fighter's
+         * feet on its top, tested before the step). */
+        int32_t lmove[ACR_GEN1_MAX_LIFTS][3];
+        uint8_t on[ACR_GEN1_MAX_FIGHTERS][ACR_GEN1_MAX_LIFTS];
+        const int n = acr_gen1_battle_fighters(b);
+        for (int k = 0; k < n && k < ACR_GEN1_MAX_FIGHTERS; ++k) {
+            const int32_t fp[3] = { -b->f[k].ac.x / 64, b->f[k].ac.y / 64, b->f[k].ac.z / 64 };
+            for (int i = 0; i < g->lifts; ++i) on[k][i] = (uint8_t)acr_gen1_lift_under(&g->lift[i], fp, ACR_GEN1_STAGE_BOX_HALF);
+        }
+        acr_gen1_lifts_tick(g, p, ACR_GEN1_STAGE_BOX_HALF, ACR_GEN1_STAGE_BOX_HEIGHT, lmove);
+        for (int i = 0; i < g->lifts; ++i) {
+            if (b->moving) acr_gen1_stage_place_area(b->moving, g->lift[i].area, g->lift[i].offset);
+            for (int k = 0; k < n && k < ACR_GEN1_MAX_FIGHTERS; ++k)
+                if (on[k][i] && b->f[k].ap > 0) {
+                    b->f[k].ac.x -= lmove[i][0] * 64;   /* game x is the engine's mirrored */
+                    b->f[k].ac.y += lmove[i][1] * 64;
+                    b->f[k].ac.z += lmove[i][2] * 64;
+                }
+        }
+    }
+}
+
 static void units_step(acr_gen1_battle *b, int ticks) {
     for (int k = 0; k < ticks; ++k) {
         for (int u = 0; u < b->units; ++u)
             if (b->unit[u].active) unit_tick(b, u);
+        gimmicks_tick(b);
         acr_gen1_mission_tick(b);
     }
 }
@@ -1958,13 +2274,13 @@ static void units_step(acr_gen1_battle *b, int ticks) {
  * evenly. Ours: the game's own AC body test is still to be read. */
 static void ac_bodies_step(acr_gen1_battle *b, int64_t was[][2]) {
     const int n = acr_gen1_battle_fighters(b);
-    const int64_t R = 2 * ACR_GEN1_HIT_RADIUS;          /* centre to centre, world units */
     for (int i = 0; i < n && i < ACR_GEN1_MAX_FIGHTERS; ++i)
         for (int j = i + 1; j < n && j < ACR_GEN1_MAX_FIGHTERS; ++j) {
             acr_gen1_ac *a = &b->f[i].ac, *c = &b->f[j].ac;
             if (!b->f[i].def || !b->f[j].def) continue;
-            /* y is down: each spans [y - 212, y] */
-            if (a->y / 64 - ACR_GEN1_HIT_HEIGHT >= c->y / 64 || c->y / 64 - ACR_GEN1_HIT_HEIGHT >= a->y / 64) continue;
+            const int64_t R = ac_radius(&b->f[i]) + ac_radius(&b->f[j]);   /* centre to centre, world units */
+            /* y is down: each spans [y - height, y] */
+            if (a->y / 64 - ac_height(&b->f[i]) >= c->y / 64 || c->y / 64 - ac_height(&b->f[j]) >= a->y / 64) continue;
             /* j as seen from i, before and after the step (world units) */
             const int64_t sx = (was[j][0] - was[i][0]) / 64, sz = (was[j][1] - was[i][1]) / 64;
             const int64_t ex = (c->x - a->x) / 64, ez = (c->z - a->z) / 64;
@@ -2020,10 +2336,10 @@ static void bodies_step(acr_gen1_battle *b) {
             acr_gen1_ac *ac = &b->f[i].ac;
             if (!b->f[i].def) continue;
             /* y is down: the AC spans [y - 212, y], the unit [uy - height, uy] */
-            if (ac->y / 64 - ACR_GEN1_HIT_HEIGHT >= un->y / 64 || un->y / 64 - un->height >= ac->y / 64) continue;
+            if (ac->y / 64 - ac_height(&b->f[i]) >= un->y / 64 || un->y / 64 - un->height >= ac->y / 64) continue;
             int64_t ahead, side;
             offset(un->yaw, (ac->x - un->x) / 64, (ac->z - un->z) / 64, &ahead, &side);
-            const int64_t h = un->half, r = ACR_GEN1_HIT_RADIUS;
+            const int64_t h = un->half, r = ac_radius(&b->f[i]);
             const int64_t ca = ahead < -h ? -h : ahead > h ? h : ahead;   /* nearest point of the square */
             const int64_t cs = side < -h ? -h : side > h ? h : side;
             int64_t pa = 0, ps = 0;                                      /* push, square's frame */

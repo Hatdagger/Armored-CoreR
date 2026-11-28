@@ -17,6 +17,7 @@
 
 #include "acr_gen1_sim.h"
 #include "acr_gen1_mission.h"
+#include "acr_gen1_gimmick.h"
 
 enum { ACR_GEN1_GUN, ACR_GEN1_MISSILE, ACR_GEN1_BLADE };
 enum { ACR_GEN1_MOUNT_HAND, ACR_GEN1_MOUNT_BACK, ACR_GEN1_MOUNT_ARMS };
@@ -55,6 +56,12 @@ typedef struct acr_gen1_weapon {
     uint16_t kick_table;    /* cannons: the cannon table's +2 for the model (0x80091310) */
     /* Guns */
     uint8_t  shots;         /* per trigger: 1, 2 or 4 (detail +2 bits 0-1) */
+    uint8_t  pellets;       /* shots per spawn (0 = 1): B table +14 (WG-HG235 / HG1 3, slug guns 7),
+                             * WA-Finger 5 (A id 8), WG-XW11 2 (D id 66, the other side) */
+    uint8_t  pellet_ammo;   /* 1: every pellet costs a round (WA-Finger: 5 a trigger); 0: one a spawn */
+    uint16_t spread;        /* shot table spread mask: each axis of the 4096-long direction gets
+                             * (rnd & mask) - mask / 2 (spawners 0x8008AC30, 0x8008DEC0, 0x8008D8CC).
+                             * MGs 127, hand guns 383, slugs 255, pulse 63 */
     uint8_t  straight;      /* sight bit 2 (rockets, dispensers): no aiming, straight ahead */
     uint8_t  hold;          /* post-shot hold in ticks: the firing animation, 7 + detail +4
                              * (255: none). VS 0x80054DE4: the layer-2 frame count runs to the
@@ -83,7 +90,31 @@ typedef struct acr_gen1_weapon {
     acr_gen1_flight flight, split;   /* split: the four a kind-3 missile breaks into */
     /* Blade */
     uint16_t charge_drain;  /* energy a swing takes (blade +0x2C) */
+    /* Fire (see ACR_GEN1_BURN_* below) */
+    uint8_t  burn;          /* detail +0x12 bit 0x80 (WG-FGI-00): a hit sets the target burning */
+    uint16_t gen2_heat;     /* [Gen 2] AC2 ammo heat (0 = a Gen 1 weapon): heats a Gen 1 AC */
+    /* Splash (model shots, timed shells): the explosion model the shot ends
+     * in (C +0x17: 0 big, 5 medium; 255 or 0 with blast_on clear: none)
+     * and whether it is a timed shell (full attack, bursts at its fuse). */
+    uint8_t  blast_on, blast, timed;
 } acr_gen1_weapon;
+
+/* Burn, Gen 1's rule (VS 0x8007D038; weapon-map.md section 5, bit 0x80):
+ * a hit sets 100 steps of burning at damage x 4 >> 4 AP quarters a step
+ * (no defence), 6.25 x the hit's damage in all. A new hit restarts it. */
+#define ACR_GEN1_BURN_STEPS 100
+int32_t acr_gen1_burn_quarters(int32_t hit_damage);
+
+/* [Gen 2] heat on a Gen 1 AC (docs/research/gen2-archive.md "Heat across
+ * generations"). Gen 1 ACs have no radiators, so they get a standard Gen 2
+ * gauge: a hit adds AC2 heat x 0.24 x 2.6 (VS) temperature, it cools 0.36 a
+ * frame (= 0.98 a Gen 1 step), and past 600 the AC overheats: the gauge drops
+ * to 0 and Gen 1's burn starts from that hit's damage. Temperatures here are
+ * in hundredths. First guess, to tune (inferred cooling from energy defence,
+ * spare generator output, core / legs comes later). */
+#define ACR_GEN1_HEAT_LIMIT      60000
+#define ACR_GEN1_HEAT_COOL_STEP  98
+int32_t acr_gen1_gen2_heat_gain(uint16_t gen2_heat);
 
 /* Legs, for the cannon stance rule: two legs (humanoid, reverse joint) must
  * crouch to fire a cannon, four legs only fire them on the ground,
@@ -216,6 +247,11 @@ typedef struct acr_gen1_fighter {
      * away, and the push still to come (1/64 units a tick, halving). */
     uint8_t  stagger;
     int32_t  knock_x, knock_z;
+    /* Burn (ACR_GEN1_BURN_*): steps left, AP quarters a step, quarters
+     * carried; [Gen 2] heat gauge in hundredths (ACR_GEN1_HEAT_*). */
+    uint8_t  burn_steps;
+    int32_t  burn_q, burn_carry;
+    int32_t  heat;
     /* Presentation (the sim never reads them): each stunning hit adds one
      * to hit_seq and sets hit_side (acr_gen1_hit_side: 0 front, 1 back,
      * 2 left, 3 right) and hit_air (taken in the air), so the drawing can
@@ -225,6 +261,9 @@ typedef struct acr_gen1_fighter {
 
 typedef struct acr_gen1_shot {
     uint8_t  active, owner, weapon;            /* owner: a fighter, or ACR_GEN1_UNIT(u) */
+    uint32_t serial;                           /* new for every shot fired (b->shot_serial): lets
+                                                * sounds and effects catch a shot that fired and
+                                                * ended between two frames (point-blank hits) */
     uint16_t attack;                           /* a unit's shot: its attack (solid) */
     int32_t  x, y, z;                          /* 1/64 world units */
     int32_t  vx, vy, vz;                       /* guns: 1/64 units a step; missiles: 1/64 units a tick */
@@ -242,6 +281,24 @@ typedef struct acr_gen1_shot {
     uint8_t  wave, wave_energy, wave_impact;
     int32_t  wave_speed, wave_range;
 } acr_gen1_shot;
+
+/* Splash damage (PP explosion update 0x80081E60 -> splash 0x8007FEC8;
+ * ACG1PLUS docs/research/mapping/weapon-effects.md 2c). The blast is a
+ * shell that grows each Gen 1 tick (scale += growth, growth += change);
+ * an AC or unit whose middle the shell passes (last tick's scale / 4 <=
+ * distance < this tick's scale / 4) takes one hit, at most one a blast,
+ * shooter included (user, 2026-11-28). Damage and impact x (1 - (d / 2) /
+ * (falloff / 4)): model shots attack / 8, impact / 4; timed shells their
+ * full record. Big (#0): 15 ticks to 1,262; medium (#5): 10 ticks to 575. */
+#define ACR_GEN1_MAX_BLASTS 16
+typedef struct acr_gen1_blast {
+    uint8_t  active, owner, life, energy, impact;
+    uint16_t attack;
+    int32_t  x, y, z;                          /* 1/64 world units */
+    int32_t  scale, growth, change, prev, falloff;
+    uint8_t  fmask;                            /* fighters already hit */
+    uint64_t umask;                            /* units already hit */
+} acr_gen1_blast;
 
 /* ---- Modern controls (the SP-MODERN option) ----
  * Twin sticks give free movement; the price is paid in aim, so a skilled
@@ -368,11 +425,13 @@ typedef struct acr_gen1_unit {
 
 typedef struct acr_gen1_battle {
     acr_gen1_fighter f[ACR_GEN1_MAX_FIGHTERS];
-    uint8_t count;                             /* fighters in the fight, 2..4 (0 = the old 2, see above) */
+    uint8_t count;                             /* fighters in the fight, 1..4 (0 = the old 2, see above; 1 = a mission map flown alone) */
     uint8_t units;                             /* mission units in unit[] (0 = none) */
     acr_gen1_unit unit[ACR_GEN1_MAX_UNITS];
     uint8_t targeted;                          /* targets picked at least once (set by retarget) */
     acr_gen1_shot shot[ACR_GEN1_MAX_SHOTS];
+    uint32_t shot_serial;                      /* last serial handed to a shot */
+    acr_gen1_blast blast[ACR_GEN1_MAX_BLASTS];
     uint16_t step_ms;                          /* length of a step, for times in ms */
     /* Shots fly at the original's speed per second whatever the step rate:
      * per step they move speed x gen1_rate / step_rate (0 / 0 = Gen 1). */
@@ -382,6 +441,12 @@ typedef struct acr_gen1_battle {
     const acr_gen1_stage *stage;               /* the arena (NULL = open floor): stops shots */
     acr_gen1_modern_tuning modern;             /* 0 fields = the defaults below */
     acr_gen1_mission mission;                  /* the mission map's script (0 = none: the plain rule) */
+    /* Moving map parts (doors), ticked with the mission (0 doors = none).
+     * `moving` (the same stage as `stage`, writable; NULL = don't move its
+     * collision) is put where the doors are each tick; the platform moves
+     * what it draws the same way (both catch up after a rollback). */
+    acr_gen1_gimmicks gim;
+    acr_gen1_stage *moving;
     /* The round is decided (user, 2026-11-26): the fight goes on with the
      * pilots' controls let go (the caller sends empty ones), ACs fall where
      * they are, shots and missiles still fly, but nothing does damage any
@@ -402,10 +467,12 @@ typedef struct acr_gen1_actions {
  * the lock box keep the game's world numbers and the models are scaled down. */
 #define ACR_GEN1_MODEL_SCALE 0.25f
 
-/* An AC's hit cylinder (AC object +0x72 / +0x74): radius 75, 212 tall,
- * standing on its feet. */
-#define ACR_GEN1_HIT_RADIUS 75
-#define ACR_GEN1_HIT_HEIGHT 212
+/* An AC's hit cylinder (AC object +0x28 / +0x2A; ACG1PLUS mapping/blade.md
+ * 6), standing on its feet: two legs 100 x 225 (these), four legs and
+ * caterpillars 112 x 150 (the battle's ac_radius / ac_height). Was 75 x 212
+ * before 2026-11-28. */
+#define ACR_GEN1_HIT_RADIUS 100   /* two legs; per legs: ac_radius / ac_height in the battle */
+#define ACR_GEN1_HIT_HEIGHT 225
 
 /* FCS lock boxes are angles (4096 a turn) either side of the facing and
  * above / below the view tilt, measured from the weapon (VS sight sweep
@@ -429,11 +496,14 @@ typedef struct acr_gen1_actions {
 #define ACR_GEN1_SIGHT_DEPTH 16384
 #define ACR_GEN1_SIGHT_CORNER 512
 
-/* Blade swing (VS 0x80083224 / 0x8007EB48, plus measurements). A press
- * needs energy above the charge drain and takes it. The swing looks for an
- * AC up to SEEK ahead within +-45 degrees and turns toward it at the AC's
- * top turn rate until the lunge, then lunges along its facing (measured
- * profile, acr_gen1_blade_lunge). The game tests the blade line twice a tick
+/* Blade swing (VS 0x80083224 / 0x8007EB48, plus measurements; checked
+ * against Phantasma in ACG1PLUS docs/research/mapping/blade.md, 2026-11-28).
+ * A press needs energy above the charge drain and takes it, and wipes every
+ * lock. The swing looks for an AC up to SEEK ahead within +-45 degrees
+ * sideways and up / down, and turns toward it at the AC's top turn rate on
+ * every tick of the swing. A ground swing drops the AC's own velocity
+ * (boosting into it stops dead) and lunges along its facing (measured
+ * profile, acr_gen1_blade_lunge; forward held keeps the push for ~695). The game tests the blade line twice a tick
  * over ticks 7-11 with no "already hit" guard, so a close target can be hit
  * twice (492 on the default AC, 246 each). Here the arc crosses the front
  * twice, HIT_TICK and HIT_TICK + 1 lunge ticks in: the first crossing hits
@@ -443,7 +513,6 @@ typedef struct acr_gen1_actions {
  * stop the lunge at contact (two hit radii). */
 #define ACR_GEN1_BLADE_SEEK       3000
 #define ACR_GEN1_BLADE_SEEK_ANGLE 512     /* 45 degrees */
-#define ACR_GEN1_BLADE_STEER_TICKS 7
 #define ACR_GEN1_BLADE_LUNGE_MS   330
 #define ACR_GEN1_BLADE_STEPS      7
 #define ACR_GEN1_BLADE_HIT_TICK   2

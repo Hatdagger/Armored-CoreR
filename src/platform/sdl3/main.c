@@ -12,7 +12,7 @@
  * file in the user's data folder (ACR_SAVE=path picks another file).
  *
  *   armored-corer [import folder | disc.cue] [--legs N] [--booster N]
- *                 [--core N] [--arms N] [--gen N] [--back N] (Master of Arena
+ *                 [--core N] [--arms N] [--gen N] [--back N] [--hand N] (Master of Arena
  *                 indices: these skip the garage and go straight to the test)
  *                 [--test]     straight to the test with the starting AC
  *                 [--credits N] credits for a new save (default 0, as the game)
@@ -304,6 +304,15 @@ static void refresh_model(int who, const char *dir, const int parts[SLOT_COUNT],
                                           : who >= 2 ? k_colours_ai : who ? k_colours_p2 : NULL, &g_model[who]);
     memcpy(g_model_parts[who], parts, sizeof g_model_parts[who]);
     g_model_set[who] = set;
+    {   /* the debris chips come off in the AC's paint (0..63 a channel) */
+        const uint8_t (*c)[3] = hangar_paint ? (const uint8_t (*)[3])g_hangar.paint[0]
+                              : g_paint_on[who] ? (const uint8_t (*)[3])g_paint[who]
+                              : who >= 2 ? k_colours_ai : who ? k_colours_p2 : NULL;
+        uint8_t rgb[4][3];
+        for (int i = 0; c && i < 4; ++i)
+            for (int k = 0; k < 3; ++k) rgb[i][k] = (uint8_t)(c[i][k] > 63 ? 255 : c[i][k] * 4);
+        fx_set_chip_colours(who, (const uint8_t (*)[3])rgb, c ? 4 : 0);
+    }
 }
 
 /* Which animation to show and how far into it. The sim runs the walking
@@ -662,6 +671,7 @@ static int next_part(const char *dir, int parts[SLOT_COUNT], int slot, demo_ac *
 #define MODE_SPLIT      16   /* MULTIPLAYER > SPLIT SCREEN */
 #define MODE_SAVES      17   /* SYSTEM > SAVE / LOAD: the save list (and player 2's save pick) */
 static int g_ai_mode = 0;
+static int g_was_fight;                  /* the last frame drawn was the fight (menu A latch) */
 static acr_gen1_ai_profile g_rogue_prof;
 static int g_plus2 = 0;                  /* the opponent's Human PLUS level (Rogue Arena) */
 static int g_plus_ai[2];                 /* Rogue Arena co-op: fighters 2 and 3's Human PLUS levels */
@@ -717,6 +727,7 @@ static int parse_args(int argc, char **argv, const char **dir, int parts[SLOT_CO
         else if (!strcmp(argv[i], "--arms")) slot = SLOT_ARMS;
         else if (!strcmp(argv[i], "--gen")) slot = SLOT_GEN;
         else if (!strcmp(argv[i], "--back")) slot = SLOT_BACK_L;
+        else if (!strcmp(argv[i], "--hand")) slot = SLOT_HAND;   /* testing: the reference shots in docs/feel */
         if (!strcmp(argv[i], "--tick") && i + 1 < argc) { g_tick_rate = atoi(argv[++i]); continue; }
         if (!strcmp(argv[i], "--credits") && i + 1 < argc) { g_new_credits = atol(argv[++i]); continue; }
         if (!strcmp(argv[i], "--test")) { g_direct_test = 1; continue; }
@@ -1579,6 +1590,7 @@ int main(int argc, char **argv) {
     /* SETTINGS > VIDEO picks the window's size and fullscreen; ACR_WINDOW=WxH
      * wins over it (screenshots at other shapes). */
     settings_load();
+    acr_gen1_ai_set_options(g_settings.ai_utility ? ACR_GEN1_BRAIN_UTILITY : ACR_GEN1_BRAIN_ORIGINAL, g_settings.ai_style);
     int win_w = 1280, win_h = 720;
     settings_window_size(g_settings.window, &win_w, &win_h);
     if (!g_hud_frame_arg) g_hud_frame = g_settings.hud_wide ? BATTLE_HUD_FRAME_WIDE : BATTLE_HUD_FRAME_43;
@@ -1882,6 +1894,9 @@ int main(int argc, char **argv) {
             f_->ammo[w_] = d_->weapon[w_].ammo;                                       \
         }                                                                             \
         f_->current = 0;                                                              \
+        if (i_ == 0 && SDL_getenv("ACR_WEAPON") &&    /* testing: start on weapon N */  \
+            SDL_atoi(SDL_getenv("ACR_WEAPON")) < f_->weapons)                           \
+            f_->current = (uint8_t)SDL_atoi(SDL_getenv("ACR_WEAPON"));                  \
         f_->legs = (uint8_t)(pp[i_][SLOT_LEGS] >= 27 ? ACR_GEN1_LEGS_TRACKS            \
                    : pp[i_][SLOT_LEGS] >= 21 ? ACR_GEN1_LEGS_FOUR : ACR_GEN1_LEGS_TWO); \
         f_->human_plus = (uint8_t)(i_ == 0 ? human_plus : lvl_ > 0); f_->kneeling = 0; \
@@ -1904,12 +1919,13 @@ int main(int argc, char **argv) {
         }                                                                                 \
         /* Mission maps: their units join the fight (team 1, with the target AC; \
          * map 12's friendly units team 0, with the player). */                 \
-        demo_units_join(&g_units, g_import_dir, g_stage_on && !g_rogue_fight ? g_stage_id : -1, &battle,  \
+        demo_units_join(&g_units, g_import_dir, g_stage_on && (!g_rogue_fight || (g_rogue_fight == 3 && missions_solo())) \
+                        ? g_stage_id : -1, &battle,                                       \
                         g_stage_on ? &g_stage.collision : NULL);                          \
         /* Armored-CoreR missions: the variant's rule, and P4 Alternate layout's          \
          * starts and drones (acr_gen1_missions.h). */                                    \
         g_mission_units.objects = 0;                                                      \
-        if (g_rogue_fight == 3) {                                                         \
+        if (g_rogue_fight == 3 && !missions_solo()) {                                     \
             acr_gen1_mission_start_own(&battle, missions_rule());                         \
             /* Testing aid: ACR_MISSION_FOE_HURT=1 starts the opponent below half  \
              * its AP (P4 Altered: the challenger comes at once). */              \
@@ -1999,6 +2015,12 @@ int main(int argc, char **argv) {
         missions_command mcmd = MC_NONE;
         partner_result pgr = PG_NONE;   /* split screen: the partner step's answer this frame */
         static partner_gate pgate;
+        {   /* Testing aid: ACR_MISSION=MOA-05 (or P4) flies that mission straight away. */
+            static int launch_tried;
+            const char *lm_ = launch_tried ? NULL : SDL_getenv("ACR_MISSION");
+            launch_tried = 1;
+            if (lm_ && missions_launch(lm_)) { mode = MODE_MISSIONS; mcmd = MC_SORTIE; }
+        }
         split_menu_command scmd = SM_NONE;
         save_list_command lcmd = SL_NONE;
         garage_action net_action = GA_NONE;   /* the network screens' input this frame */
@@ -2663,6 +2685,7 @@ int main(int argc, char **argv) {
                     if (missions_fight_over(res1_, coop_ && g_split_left[0] ? g_split_quit_ap[0] : battle.f[0].ap, battle.f[0].ap_max,
                                             acr_gen1_mission_ammo_cost(&battle.f[0]), bonus_))
                         hangar_save();
+                    if (!g_split_coop) battle.count = 0;   /* a solo MoA mission flew with count 1 */
                 } else if (was_arena_) { if (arena_fight_over(res1_)) hangar_save(); }
                 if ((was_arena_ || was_mission_) && g_split_coop) {   /* split screen co-op: back to two fighters */
                     battle.count = 0;
@@ -2847,6 +2870,10 @@ int main(int argc, char **argv) {
                 set_rate(&clock, def, g_tick_rate);
                 set_rate(&clock, def2, g_tick_rate);
                 if (g_split_coop) SPLIT_COOP_JOIN(mf);
+                /* A Master of Arena mission (2026-11-27): the player alone on
+                 * the map (count 1), against its units, by its script. */
+                const int solo_ = missions_solo();
+                if (solo_ && !g_split_coop) { battle.count = 1; battle.f[0].team = 0; }
                 SETUP_FIGHTERS();
                 if (g_split_coop) {
                     battle.mission.foe = 2;
@@ -2862,6 +2889,14 @@ int main(int argc, char **argv) {
                     if (SDL_getenv("ACR_MISSION_FOE_HURT")) { battle.f[1].ap = battle.f[1].ap_max; battle.f[2].ap = battle.f[2].ap_max * 49 / 100; }
                     acr_gen1_battle_retarget(&battle);
                     SPLIT_COOP_AI();
+                }
+                if (solo_) {
+                    /* No opponent AC: fighter 1 (split co-op: the opponent's
+                     * fighter 2) is put out of the fight, far under the map. */
+                    const int gone_ = g_split_coop ? 2 : 1;
+                    battle.f[gone_].ap = 0;
+                    battle.f[gone_].ac.y = battle.f[gone_].ac.py = battle.f[gone_].ac.sy = 200000 * 64;
+                    acr_gen1_battle_retarget(&battle);
                 }
                 prevs[0] = *P; prevs[1] = *T;
                 g_radio_until = 0;
@@ -3024,6 +3059,7 @@ int main(int argc, char **argv) {
                         SDL_SetWindowSize(window, ww, wh);
                     }
                 }
+                acr_gen1_ai_set_options(g_settings.ai_utility ? ACR_GEN1_BRAIN_UTILITY : ACR_GEN1_BRAIN_ORIGINAL, g_settings.ai_style);
                 g_hud_frame = g_settings.hud_wide ? BATTLE_HUD_FRAME_WIDE : BATTLE_HUD_FRAME_43;
                 g_smooth_anim = g_settings.smooth_anim;
                 sfx_set_volume((float)g_settings.fx_volume / 10.0f, (float)g_settings.menu_volume / 10.0f);
@@ -3352,7 +3388,10 @@ int main(int argc, char **argv) {
             }
             if (gcmd == GC_MISSIONS) { missions_open(); mode = MODE_MISSIONS; }
             if (gcmd == GC_CONTROLS) { controls_open(&cui); mode = MODE_CONTROLS; }
-            if (gcmd == GC_VIDEO || gcmd == GC_AUDIO) { settings_open(&sui, gcmd == GC_AUDIO); mode = MODE_SETTINGS; }
+            if (gcmd == GC_VIDEO || gcmd == GC_AUDIO || gcmd == GC_AI) {
+                settings_open(&sui, gcmd == GC_AI ? SETTINGS_PAGE_AI : gcmd == GC_AUDIO);
+                mode = MODE_SETTINGS;
+            }
             if (gcmd == GC_UPDATES && update_supported()) { update_open(&uui); mode = MODE_UPDATE; }
             if (gcmd == GC_REIMPORT) { disc_pick_open(window); g_reimport_picking = 1; }
             if (gcmd == GC_QUIT) running = 0;
@@ -3682,6 +3721,13 @@ int main(int argc, char **argv) {
             garage_draw(&gui, &gdata, acr_render_hud(0, 0, pw, ph), elapsed);
             goto present;
         }
+        /* A screen above (the garage's hub, the net screens) can switch to a
+         * menu whose drawing came earlier in this loop. Without this the
+         * frame fell through to the fight: the last stage or the test arena
+         * showed for a frame, the fight stepped with the menu's A held and
+         * the AC boosted (sound and all). Go round again; the new screen
+         * draws next frame. */
+        if (mode != MODE_FIGHT) { g_was_fight = 0; continue; }
         /* Who uses what: one player gets the keyboard and the first controller;
          * with two players, player 2 takes the second controller (or the only
          * one, leaving player 1 the keyboard). */
@@ -3730,6 +3776,18 @@ int main(int argc, char **argv) {
             act[1].fire = (uint8_t)(ctl[1] && !back_held && (mod[1] ? SDL_GetGamepadAxis(ctl[1], SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) > 8000
                                                                     : controls_held(ctl[1], CT_FIRE)));
 
+        /* Coming in from a menu, the A that picked the fight may still be
+         * down: boost and fire wait until each is let go once. */
+        {
+            static int latch[2];
+            if (!g_was_fight) latch[0] = latch[1] = 1;
+            g_was_fight = 1;
+            for (int k = 0; k < 2; ++k) {
+                if (!latch[k]) continue;
+                if (!in2[k].boost && !act[k].fire) latch[k] = 0;
+                else in2[k].boost = act[k].fire = 0;
+            }
+        }
         /* A quick release of the booster between two steps still counts. */
         static int boost_released[2];
         for (int k = 0; k < 2; ++k) {
@@ -3865,7 +3923,8 @@ int main(int argc, char **argv) {
             }
             /* The computer pilot presses its buttons like a pad, each step. */
             for (int k = 0; k < 2; ++k) {
-                const int by_ai = g_ai_mode && ((k == 1 && !two_players) || (k == 0 && g_autopilot));
+                const int by_ai = g_ai_mode && ((k == 1 && !two_players) || (k == 0 && g_autopilot)) &&
+                                  k < acr_gen1_battle_fighters(&battle);   /* a solo mission has no fighter 1 */
                 if (!by_ai) continue;
                 acr_gen1_ai_step(&g_ai[k], &battle, k, g_stage_on ? g_stage.half : ARENA, &in2[k], &act[k]);
                 g_in[k] = in2[k];
@@ -3881,6 +3940,17 @@ int main(int argc, char **argv) {
             }
             /* The arena's floors and walls (the defs are reloaded on part changes). */
             def->stage = def2->stage = battle.stage = g_stage_on ? &g_stage.collision : NULL;
+            /* The mission map's doors: read into the battle when it starts (a
+             * new battle has none), so rollback snapshots carry them. */
+            battle.moving = g_stage_on ? &g_stage.collision : NULL;
+            if (g_stage_on && battle.gim.stage != g_stage.id + 1) {
+                acr_gen1_gimmicks_parse(g_stage.gimmicks ? g_stage.gimmicks : "", &battle.gim);
+                battle.gim.stage = (int16_t)(g_stage.id + 1);
+                for (int i_ = 0; i_ < g_stage.collision.moveds; ++i_) {   /* all shut again */
+                    const int32_t z_[3] = { 0, 0, 0 };
+                    acr_gen1_stage_place_area(&g_stage.collision, g_stage.collision.moved[i_].area, z_);
+                }
+            }
             battle.over = (uint8_t)round_over;    /* decided: hits after this don't count */
             {   /* the game ticks this step runs (as acr_gen1_battle_step counts them) */
                 const int wticks = battle.step_rate && battle.gen1_rate
@@ -3900,6 +3970,39 @@ int main(int argc, char **argv) {
                 if (g_gen2_link_live)
                     acr_gen2_link_step(&g_gen2_link, &battle.f[1].ac, &gen2_in, g_tick_rate > 0 ? g_tick_rate : 22,
                                        battle.stage, g_stage_on ? g_stage.half : ARENA);
+                /* Effects watch every step, not only every frame: a fast shot
+                 * (WG-RF/E, 2,700 a tick) can be born and hit between two
+                 * frames. Presentation only. (Online, rollback steps the
+                 * fight; there the effects still look once a frame.) */
+                fx_update(&battle, SDL_GetTicksNS());
+                {   /* testing aid: say when a breakable breaks and which doors it reached */
+                    static int16_t broken_seen_[ACR_GEN1_MAX_BREAKABLES];
+                    for (int i_ = 0; i_ < battle.gim.breakables; ++i_) {
+                        const acr_gen1_breakable *k_ = &battle.gim.breakable[i_];
+                        if (k_->hp <= 0 && broken_seen_[i_] != battle.gim.stage) {
+                            broken_seen_[i_] = battle.gim.stage;
+                            const int d_ = acr_gen1_door_find(&battle.gim, k_->target);
+                            SDL_Log("stage %d: area %d broken; message %d to area %d (door %s, state %d)", battle.gim.stage - 1,
+                                    k_->game_area, k_->message, k_->target, d_ >= 0 ? "found" : "missing",
+                                    d_ >= 0 ? battle.gim.door[d_].state : -1);
+                        }
+                    }
+                }
+                if (g_stage_on && battle.gim.stage == g_stage.id + 1) {
+                    for (int i_ = 0; i_ < battle.gim.doors; ++i_)
+                        demo_stage_place_area(&g_stage, battle.gim.door[i_].area, battle.gim.door[i_].offset);
+                    for (int i_ = 0; i_ < battle.gim.breakables; ++i_)
+                        demo_stage_place_area(&g_stage, battle.gim.breakable[i_].area, battle.gim.breakable[i_].offset);
+                    for (int i_ = 0; i_ < battle.gim.lifts; ++i_)
+                        demo_stage_place_area(&g_stage, battle.gim.lift[i_].area, battle.gim.lift[i_].offset);
+                    for (int i_ = 0; i_ < battle.gim.ships; ++i_)
+                        demo_stage_place_area(&g_stage, battle.gim.ship[i_].area, battle.gim.ship[i_].offset);
+                    if (battle.gim.doors == 0 && battle.gim.breakables == 0 && battle.gim.lifts == 0 && battle.gim.ships == 0)
+                        for (int i_ = 0; i_ < g_stage.drawn_moveds; ++i_) {
+                            const int32_t z_[3] = { 0, 0, 0 };
+                            demo_stage_place_area(&g_stage, g_stage.drawn_moved[i_].area, z_);
+                        }
+                }
                 const int ear_ = g_net ? net_info.local : 0;
                 for (int t_ = 0; t_ < wticks; ++t_)
                     for (int k_ = 0; k_ < acr_gen1_battle_fighters(&battle) && k_ < ACR_GEN1_MAX_FIGHTERS; ++k_) {
@@ -4022,7 +4125,10 @@ int main(int argc, char **argv) {
         {   /* weapon effects: once a frame, watching the fight from outside */
             static int fx_tried;
             if (!fx_tried) { fx_tried = 1; fx_load(g_import_dir); }
-            for (int k = 0; k < nf; ++k) fx_set_weapons(k, (const char (*)[24])ac_data[k].weapon_type, ac_data[k].weapons);
+            for (int k = 0; k < nf; ++k) {
+                fx_set_weapons(k, (const char (*)[24])ac_data[k].weapon_type, ac_data[k].weapons);
+                fx_set_looks(k, ac_data[k].look, ac_data[k].weapons);
+            }
             fx_update(&battle, SDL_GetTicksNS());
         }
         {   /* fight sounds: the same, heard from your own AC (player 1 on a shared screen) */
@@ -4161,15 +4267,39 @@ int main(int argc, char **argv) {
                     for (int c = 0; c < 3; ++c) cam_look[view][c] += (look[c] - cam_look[view][c]) * kl;
                 }
                 if (g_stage_on) {
-                    /* The eased eye's box (60 every way) pushed out again
-                     * (0x80088070), then above the floor under it. */
-                    cam_push_out(&g_stage.collision, cam_eye[view], 60, 60);
-                    /* Above the floor under the eye (the fight's y is down). */
-                    int32_t fy;
-                    if (acr_gen1_stage_floor(&g_stage.collision, (int32_t)cam_eye[view][0], (int32_t)cam_eye[view][2],
-                                             (int32_t)-cam_eye[view][1] - 400, &fy) &&
-                        cam_eye[view][1] < (float)-fy + 100.0f)
+                    const acr_gen1_stage *cs = &g_stage.collision;
+                    const float follow[3] = { px, py + pivot, pz };
+                    /* The eased eye can cut a corner through a roof or wall
+                     * (it trails the clipped spot): pulled in toward the AC
+                     * again, then its box (60 every way) pushed out
+                     * (0x80088070). */
+                    {
+                        const int32_t a[3] = { (int32_t)follow[0], (int32_t)-follow[1], (int32_t)follow[2] },
+                                      b[3] = { (int32_t)cam_eye[view][0], (int32_t)-cam_eye[view][1],
+                                               (int32_t)cam_eye[view][2] };
+                        int32_t t;
+                        if (acr_gen1_stage_segment(cs, a, b, &t)) {
+                            const float f = (float)(t > 40 ? t - 40 : 0) / 1024.0f;
+                            for (int c = 0; c < 3; ++c)
+                                cam_eye[view][c] = follow[c] + (cam_eye[view][c] - follow[c]) * f;
+                        }
+                    }
+                    cam_push_out(cs, cam_eye[view], 60, 60);
+                    /* Between the floor and the ceiling over the eye (the
+                     * fight's y is down). Both are looked for from the AC's
+                     * height, not the eye's: from the eye, a roof less than
+                     * 400 over it was taken for the floor and the camera was
+                     * lifted through it. */
+                    const int32_t ex = (int32_t)cam_eye[view][0], ez = (int32_t)cam_eye[view][2],
+                                  fol = (int32_t)-follow[1];
+                    int32_t fy, cy;
+                    const int has_floor = acr_gen1_stage_floor(cs, ex, ez, fol, &fy);
+                    const int has_ceil = acr_gen1_stage_ceiling(cs, ex, ez, fol, &cy);
+                    if (has_floor && cam_eye[view][1] < (float)-fy + 100.0f)
                         cam_eye[view][1] = (float)-fy + 100.0f;
+                    if (has_ceil && cam_eye[view][1] > (float)-cy - 60.0f &&
+                        (!has_floor || cy + 60 < fy - 100))
+                        cam_eye[view][1] = (float)-cy - 60.0f;
                 } else if (cam_eye[view][1] < 100.0f) cam_eye[view][1] = 100.0f;
                 for (int c = 0; c < 3; ++c) { eye[c] = cam_eye[view][c]; look[c] = cam_look[view][c]; sky_eye[c] = eye[c]; }
             }
@@ -4188,7 +4318,7 @@ int main(int argc, char **argv) {
         if (g_stage_on) demo_stage_draw(&g_stage, 0);
         if (g_stage_on && g_rogue_fight == 3 && g_mission_units.objects && battle.units)   /* a mission's borrowed units */
             demo_units_draw(&g_mission_units, &battle, (float)SDL_GetTicksNS() / (float)ACR_GEN1_TICK_NS, &g_light);
-        if (g_stage_on && g_stage_id >= 0 && g_stage_id < 20 && !g_rogue_fight) {   /* menu fights: no mission units */
+        if (g_stage_on && acr_gen1_mission_map_ok(g_stage_id) && (!g_rogue_fight || (g_rogue_fight == 3 && missions_solo()))) {   /* menu fights: no mission units, but MoA missions have theirs */
             if (g_units.map != g_stage_id) {
                 demo_units_free(&g_units);
                 demo_units_load(g_import_dir, g_stage_id, &g_units);
@@ -4646,6 +4776,7 @@ int main(int argc, char **argv) {
         }
         #undef TEXT
     present:;
+        if (mode != MODE_FIGHT) g_was_fight = 0;
         const char *shot = SDL_getenv("ACR_SHOT");
         int spw = 0, sph = 0;
         SDL_GetWindowSizeInPixels(window, &spw, &sph);
@@ -4657,11 +4788,18 @@ int main(int argc, char **argv) {
                 for (int y = 0; y < sph; ++y)      /* GL rows run bottom up */
                     memcpy((uint8_t *)img->pixels + (size_t)y * (size_t)img->pitch,
                            buf + (size_t)(sph - 1 - y) * (size_t)spw * 4, (size_t)spw * 4);
-                SDL_SaveBMP(img, shot);
+                /* ACR_SHOT_SEQ=N with a %d in ACR_SHOT: N frames in a row
+                 * (the reference shots in docs/feel/projectiles.md). */
+                static int seq_i;
+                const int seq_n = SDL_getenv("ACR_SHOT_SEQ") ? SDL_atoi(SDL_getenv("ACR_SHOT_SEQ")) : 0;
+                char seq_path[1024];
+                if (seq_n > 0) SDL_snprintf(seq_path, sizeof seq_path, shot, seq_i);
+                SDL_SaveBMP(img, seq_n > 0 ? seq_path : shot);
+                if (seq_n > 0 && ++seq_i < seq_n) running = 2;
             }
             free(buf);
             if (img) SDL_DestroySurface(img);
-            running = 0;
+            if (running == 2) running = 1; else running = 0;
         }
         SDL_GL_SwapWindow(window);
         {   /* Testing aid: ACR_FPS=30 caps the frame rate (two copies on one

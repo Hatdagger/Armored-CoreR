@@ -34,10 +34,11 @@ add_library(acr_gen1 STATIC
     src/gen1/acr_gen1_pose.c
     src/gen1/acr_gen1_battle.c
     src/gen1/acr_gen1_mission.c
+    src/gen1/acr_gen1_gimmick.c
     src/gen1/acr_gen1_missions.c
     src/gen1/acr_gen1_garage.c
     src/gen1/acr_gen1_perf.c
-    src/gen1/acr_gen1_ai.c
+    src/gen1/acr_gen1_ai.c src/gen1/acr_gen1_ai_orig.c
     src/gen1/acr_gen1_stage.c
     src/gen1/acr_gen1_rogue.c
     src/gen1/acr_gen1_coop.c
@@ -164,6 +165,9 @@ add_test(NAME gen1_garage COMMAND test_gen1_garage)
 add_executable(test_gen1_ai tests/test_gen1_ai.c)
 target_link_libraries(test_gen1_ai PRIVATE acr_gen1)
 add_test(NAME gen1_ai COMMAND test_gen1_ai)
+add_executable(test_gen1_ai_orig tests/test_gen1_ai_orig.c)
+target_link_libraries(test_gen1_ai_orig PRIVATE acr_gen1)
+add_test(NAME gen1_ai_orig COMMAND test_gen1_ai_orig ${CMAKE_CURRENT_BINARY_DIR}/ai-ladder-results.txt)
 add_executable(test_gen1_rogue tests/test_gen1_rogue.c)
 target_link_libraries(test_gen1_rogue PRIVATE acr_gen1)
 add_test(NAME gen1_rogue COMMAND test_gen1_rogue)
@@ -176,6 +180,9 @@ add_test(NAME gen1_arena COMMAND test_gen1_arena)
 add_executable(test_gen1_missions tests/test_gen1_missions.c)
 target_link_libraries(test_gen1_missions PRIVATE acr_gen1)
 add_test(NAME gen1_missions COMMAND test_gen1_missions)
+add_executable(test_gen1_gimmick tests/test_gen1_gimmick.c)
+target_link_libraries(test_gen1_gimmick PRIVATE acr_gen1)
+add_test(NAME gen1_gimmick COMMAND test_gen1_gimmick)
 add_executable(test_rollback tests/test_rollback.c)
 target_link_libraries(test_rollback PRIVATE acr_net)
 add_test(NAME rollback COMMAND test_rollback)
@@ -268,6 +275,9 @@ if(ACR_BUILD_GAME)
     endif()
     target_include_directories(acr_render_gl PUBLIC src/render)
     target_link_libraries(armored-corer PRIVATE acr_core acr_gen1 acr_gen2_link acr_import_lib acr_model acr_light acr_render_gl acr_net acr_upnp_io ${ACR_SDL_TARGET})
+    # CI passes the Actions run number so the PC updater knows its build.
+    set(ACR_BUILD_NUMBER 0 CACHE STRING "Build number (CI run number; 0 = local build)")
+    target_compile_definitions(armored-corer PRIVATE ACR_BUILD_NUMBER=${ACR_BUILD_NUMBER})
     if(WIN32)
         target_link_libraries(armored-corer PRIVATE ws2_32)
     endif()

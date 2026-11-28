@@ -347,6 +347,139 @@ yet: which object draws the sky in the game, and whether it moves with
 the camera (a sphere of 1,024 world units around the arena's middle would
 sit inside the dome, so it must).
 
+## Doors and other moving areas (read 2026-11-27)
+
+**The area loader** (mission engine FDAT 207, `0x80077A9C`-`0x80077CFC`)
+copies the 512 records into 64-byte slots, then walks chunk 8's **tail**
+(after byte 26,624) record by record, skipping records whose +0x06 or model
+(+0x1E) is -1. Each record takes (+0x26 + +0x0E) u16 area numbers (its link
+list; RAM +0x28 points at it) and then (byte +0x30) u16 words of **gimmick
+data** (RAM +0x38). On map 0 this uses 20,222 of the tail's 20,224 bytes.
+Byte +0x31 (RAM +0x3D), if not 255, picks a set-up function from the map
+code's table at FDAT 5s+0 +96 (loaded at `0x800A0DD0`); it is called with
+the area once the map is loaded.
+
+**Area numbers.** The game numbers records 0-511 as on the disc. acr-import
+leaves out records with an all-zero box, so its numbers (the OBJ files'
+`o areaN`) differ on 13 of the 20 maps; gimmicks.txt carries both.
+
+**The door** (map 0: set-up `0x800A2600`; the same code, moved, is handler
+0 on maps 0, 1, 2, 5, 6, 7, 9, 10, 14, 16, 18, 19; found by its `li a0, 26`,
+the controller's size, before `jal 0x80077D28`). The controller (area
++0x2C): +0 tick `0x800A2498`, +4 message handler `0x800A1FD4`, +8/+10/+12
+this tick's step (`0x80077D8C` adds it to the area's centre and both
+boxes), +16 state, +17 ticks moved, +18 ticks a move takes
+(distance / speed), +19 data +4 / speed, +22 the larger of the second box's
+x and z sizes, +24 its y size, +26..+33 a stepper (`0x800135DC`: the
+distance spread over the ticks as two step sizes), +34 where it sits shut.
+
+Gimmick data (12 bytes): u16 speed, u16 distance, u16 (0 on all doors),
+then bytes +6 radio line while locked (0 = not locked), +7 axis (0-3: a
+quarter turn added to the area's own, the step is (0, 0, s) turned by it
+(`0x80013C18`); 4 up; more down), +8 / +9 open / close sounds
+(`0x80052D88` / `0x80052F78`), +10 stays open, +11 opens when the player is
+near.
+
+States (jump table `0x800A0F70`): 0 shut; 1 opening (then 3); 3 open,
+waiting (shuts, state 2, once the player isn't near); 2 shutting (opens
+again if the player comes back; at 0 ticks: state 0, put back exactly where
+it was, link [0]'s flag 0x100 set again); 4 opening for good (then 6); 10
+shutting (message 0x8202). `0x800A1F84` sets a state on the door and on
+link list [1..] (its other pieces); state 4 also clears data +6 (unlocks).
+Messages: 0x8100 (the player runs into it, sender type & 7 == 2): a locked
+door plays its radio line, otherwise it opens (not for +11 doors, not in
+state 4 or over); 0x8200 open; 0x8201 unlock and open for good; 0x8202
+shut. +11 doors open from the tick when the player is near
+(`0x800A2130`: `0x80012BAC`, the player within +22 + its own radius across
+and between the door's height and its own). Link [0] is the area behind
+the door: its flag 0x100 is cleared while the door is open (likely
+drawing; the engine draws everything).
+
+Map 0: 16 door pieces. 13 rise 750 at 8 a tick (93 ticks) when the player
+comes near, area 290's ending the mission (the game's win: its gimmick
+starting to open); 153 / 154 are a pair that slide apart 500 each, locked
+with radio line 159 until **the generator** (area 285) is destroyed; 155
+/ 156 never move (speed 0, line 161).
+
+**Generators** (read 2026-11-27): map 0's set-up `0x800A2A14` (no
+controller, `li a0, 0` before 0x80077D28) gives area 285 the handler
+`0x800A2804`: message 0x8000 (a hit; the damage at its +2) comes off data
++0 (3,000); at 0 the area breaks (`0x800A2708`, effects) and
+`0x80090934(+6, +7, +8, +10)` sends (kind 1, message 2) to game area 153:
+message n is 0x8200 + n - 1, so 2 = unlock and open for good (153 and its
+partner 154). Map 2 has two of the same kind: 69 (2,000) opens door 141
+and 70 (2,000) opens door 72 with message 1 (0x8200, open; that skips the
+lock). acr-import writes them as `breakable` lines (kind 1 only; many
+other areas use the same handler with no message: the sub's hull, map 4's
+blocks..., left out). The engine (`acr_gen1_gimmicks_hit`): shots that
+meet the stage within 100 of the box and blade swings within reach ahead
+hit it; broken, its area is put 30,000 below (stand-in for its removal).
+
+Message 0x8100's sender is the player (object type & 7 == 2) touching
+the area; in play that is the blade: map 1's hatch (area 57, on the
+ship's deck, 630 sideways, stays open, not +11) opens when bladed. The
+engine sends it on the tick a swing starts to every door within the body
++ 300 (stand-in reach) across and above / below
+(`acr_gen1_gimmicks_blade`), besides the walk-into test.
+
+Map 18 (`0x800A28B8`): objects +528 and +572 (records 4, 5) both state 3
+(down) -> radio 114; once the radio is done (`0x80058480`), message
+0x8201 to nodes 92 and 93 (`0x801CFAB0` + 5,888 / 5,952) through their
+handlers (node +44, +4). Cutscenes send messages with `1009 1 area cmd`
+(map 0: 290 cmd 1; map 18: 68 cmd 1, then 2).
+
+**Switches and lifts** (read 2026-11-27). Map 18's switch 68, map 16's
+24 and map 9's container 169 are door pieces (the 26-byte kind): 68 and
+169 stay open; 169 is locked (line 159). The scripts test the controller's
++16 state: map 18 (`0x800A27F4`) makes records 4 / 5 once 68's is not 0;
+map 16 (`0x800A3C1C`) makes record 30 once 24's is not 0. **The 12-byte
+kind is a lift** (map 18 set-up `0x800A21B0`, tick `0x800A1F44`,
+messages `0x800A1E54`): state (+16) from data +7 is the way it goes
+(0 toward data +2, 1 toward +4: y), speed data +0 x 32 at most,
+accelerating by data +0; 0x8100 (the player touching it) or 0x8200 flips
+it (`0x800A1DB4`, sound data +10); stopped by something for 66 ticks it
+flips back. Data +12..+18 can also move it in x / z with y. Map 18's core
+(96, y -2,250 to 0) wins the map on state 1, its lift 58 (-7,875 to
+-2,250) has a call button (99, h2: 0x8100 flips the area in its link
+[0]). Map 9's 142 and map 16's 32 are lifts too. In the engine: map 18's
+68, map 16's 24 and map 9's 169 drive the missions (`moa_tick`); lifts
+run too (2026-11-27): acr-import writes `lift` and `button` lines in
+gimmicks.txt (maps 1, 5, 7, 9, 16, 18, 19; call buttons on 7, 16, 18),
+`acr_gen1_lifts_tick` runs the tick and the flip as above, and a fighter
+standing on a lift's top is carried with it. Stand-ins: the player's
+0x8100 is sent when the body first touches the lift's or button's box (and
+by the blade); nothing blocks a lift, so the 66-tick flip-back never
+happens; no sounds. Map 18 is won on the core's (96) state 1. Older
+imports re-export their stages on start (the gimmicks.txt header has no
+`# ship` line).
+
+**Map 1's submarine and ships** (read 2026-11-27). The hull pieces 54-56
+(30,000 each, handler `0x800A51B8`: like the generator's, but kind 0, no
+message) are watched by the script (`0x800A6160`, the table 56 / 55 / 54 at
+`0x800AC0B8`): a piece's data +0 at 0xFFFF starts 41 ticks of explosions;
+56 done -> cutscene 769 and failed (`0x800A6764`). acr-import now writes
+kind-0 breakables too (with the box's real top / bottom y), so map 2's,
+4's, 7's and 12's other breakable blocks break as well. The ships (59, 64:
+set-up `0x800A4F34`, tick `0x800A499C`, the 28-byte kind; map 6's 151 too)
+move per axis: speed += data +6.. up to data +0.. (abs), turning the
+speed-up round once the centre passes the record's +0 / +8 box; written
+as `ship` lines. Units over a ship at the start ride it (records 10-15;
+stand-in for the game's link).
+
+Other set-up kinds, not read: a 12-byte controller (data with 18,246 /
+20,082 at +8: maps 1, 5, 7, 9, 16, 18, 19; map 18's switch 68 and core 96,
+map 9's container), a 28-byte one (maps 1, 6) and ones without a
+controller (maps 1-4, 6, 7, 11, 12, 16, 18).
+
+**In the engine:** acr-import writes `stages/<NN>/gimmicks.txt` (mission
+maps; not Phantasma's yet); `src/gen1/acr_gen1_gimmick.c` runs the door
+rules each tick inside the battle (`acr_gen1_battle.gim`, so rollback
+snapshots carry them); the stage's collision and drawing are put where the
+doors are (`acr_gen1_stage_place_area`, `demo_stage_place_area`). Map 0 is
+won when door 290 opens. Tests: `tests/test_gen1_gimmick.c`. Not done: the
+radio lines and sounds, the other kinds. Map 18's 92 / 93 are unlocked
+by the mission (`moa_tick`) 66 ticks after both ACs are down.
+
 ## Points (chunk 13)
 
 256 records of 40 bytes: `s16 x, y, z`, `s16` (-1 from record 3 on),
@@ -772,8 +905,8 @@ made or not.
   but itself". So, as read, the friendlies may aim at the player and at
   each other; whether their shots hurt them (the shot side, in the EXE)
   is not read. **To check in the game.**
-- Maps 1, 3, 4, 5, 7-11, 14, 16-19: not read yet (timers in 14 "Hercules
-  in 3 minutes"; 3, 12, 14 fail).
+- Maps 1, 3, 4, 5, 7-11, 14, 16-19: read 2026-11-27, see "Mission scripts,
+  all maps" below.
 
 **In the engine**: maps 2, 12, 13 and 15 run these rules (records 11-14
 of map 13 wait hidden); radio and cutscenes are left out. Units the engine
@@ -787,6 +920,94 @@ failed ending is a result of its own (`ACR_GEN1_MISSION_FAILED`, the
 battle's 2), shown as "MISSION FAILED"; radio 59's length is a stand-in
 (66 ticks, about 3 s). AC TEST: `ACR_FRIENDS_DOWN=1` starts with the
 friendly units destroyed (`ACR_UNITS_DOWN=1` now only the enemy ones).
+
+## Mission scripts, all maps (read 2026-11-27)
+
+Slot 0 of every remaining map, read with `tools/research/recomp/mips_dis.py`
+on FDAT `5s+0` (loaded at `0x800A0DD0`). Every map's slot 0 has the same
+frame: nothing while the ending runs (`0x800A0DBC & 0x381`) or the player's
+AP (`0x801E73B0`, object 0 +360) is 0; `0x8009105C` each tick; radio through
+`0x80058B1C(0, 0, line)`; the ending through `0x80052490(128)` (accomplished)
+or `(256)` (failed), 100 ticks before the report.
+
+**"Not made at the start" is a record flag.** Record +16 (raw word 8) bit
+`0x40` marks exactly the records the scripts later make with `0x8007ECEC`
+or a cutscene's `1003 n`, on all 20 maps (map 4's AC, map 5's tanks and
+AC, map 6's tank AC and big MT, map 13's drones, map 17's waves, map 18's
+two ACs...). Map 5 clears the bit itself (`andi 0xFFBF` on entry +20) when
+it makes its tanks. The engine reads it from objects.toml's `raw`
+(`acr_gen1_mission_wait_flags`).
+
+**Places the scripts test.** The player object's position is
+`0x801E7250` (object 0 +8, s16 x, y, z in game units). Two kinds of test:
+- *A point's box*: chunk 10's 32-byte points are copied to 52-byte
+  entries (`0x80078DE8`: raw +0..15 to +0..15, raw +16..31 to +34..49), and
+  a map's set-up builds a box from entry +0 (x, y, z) plus the six signed
+  bytes at raw +16..+21 x 256 (min x, y, z, then max). Map 8: point 3
+  (radio) and point 4 (the exit); map 10: point 0 (the research team) and 1
+  (radio).
+- *An area*: object +0x30 is the number of the area record (chunk 8) the
+  object stands in (map 7: area 39; map 1: areas 54-56, the ship).
+- *An area's gimmick*: a stage node (area record, 64 bytes from
+  `0x801CFAB0`) has a controller at +0x2C whose byte +16 is a state; doors,
+  switches, lifts. The map's own code drives them (map 0's `0x800A1F84`).
+  Not read: what sets the state (a touch, a shot). Used by maps 0 (area
+  290), 9 (169), 16 (24), 18 (68 and 96).
+
+**The mission clock** (`0x80090FD8(ticks, 256, 139)`): map 3 6,600 ticks
+(5:00), map 14 3,960 (3:00); `0x800A0DC4` (mission +20) between 1 and a few
+means it ran out.
+
+| Map | Win (game) | Fail (game) | Steps and late arrivals |
+| --- | --- | --- | --- |
+| 0 Eliminate Fugitive | area 290's gimmick (state 1) -> cutscenes, record 5 (an AC) appears in the ending | - | stand-in: the Armored Car (4) down wins |
+| 1 Defend Submarine | records 10-12 down -> 660 ticks (radio 26 at 560, 27 at 0) -> radio done and the player on the ship (area 54-56, deck within 10) | the player below the sea (y > 256); the sub's area 56 destroyed (its hull is breakable) | records 13-15 wait (made by code not read) |
+| 3 Destroy Cannon | record 5 down -> 220 ticks (fade; record 7 made, cutscene 2) | the 5:00 clock out -> 18 ticks of fade | cutscene 1 makes record 4 (with 5, stand-in); its start is a counter (`0x800AB868`) reaching 4: taken as 4 of the 8 drones down |
+| 4 | record 4 (the AC) down -> radio 9 -> 20 ticks | - | records 5-9 down -> 20 ticks, radio 94, then record 4 (cutscene 1) |
+| 5 | record 5 (the AC) down -> 30 ticks | - | left (records 4-63 with a handler, not destroyed, made or not) < 10 -> 20 ticks -> records 15-22 (list `0x800AA2B0`); < 2 -> 159 ticks -> cutscene 0 makes record 5 |
+| 7 | record 5 (box vehicle) down | - | the player in area 39 -> record 12 (helicopter); record 4 (quad AC) down = event flag 27 |
+| 8 | the player in point 4's box, after record 4 (the AC) down + 20 ticks | - | point 3's box plays radio 41-43 |
+| 9 Recover material | (not in slot 0) | - | record 4 down -> flag 14 and area 169's animation starts (the container opens); stand-in: then within 1,000 of it + 200 ticks |
+| 10 Locate team | the player in point 0's box -> 50 ticks of held controls, cutscene 2 | - | record 5 down = event flag 15 (bonus) |
+| 11 Goldy | records 4 and 5 down | - | both made at the start |
+| 14 Hercules | record 4 down | the 3:00 clock out -> radio 62, then failed | - |
+| 16 | record 30 (the AC) down -> 300 ticks (radio 69, 70) | - | area 24's gimmick makes record 30; records 4-11 wait too (made by code not read). Stand-in: all down -> 4-11, all down -> 30 |
+| 17 Defend gates | record 10's AP 0 | - | pairs (list `0x800A8748`): 4-5, then 6-7, then 8-9, then record 10 |
+| 18 Factory core | area 96's gimmick -> 64-tick fade | - | area 68's gimmick -> records 4, 5 (ACs); both down -> radio 114, the doors (areas 92 / 93) open |
+| 19 Final | record 4 down | - | record 4 made at the start |
+
+Cutscenes that make records (chunk 5, `1003 n`): 0: c0 4, c1 4 5; 1: c0
+10-12; 3: c1 4, c2 7; 4: c1 4; 5: c0 5; 6: c2 4, c3 6; 7: c0 12; 10: c0 4;
+14: c0 / c1 4; 15: c0 4-10; 17: c0 10. (`tools` for this: the inline
+scripts in the 2026-11-27 session, to fold into moa_missions.py.)
+
+**In the engine** (`src/gen1/acr_gen1_mission.c`, `moa_tick`): every
+row of the table, stand-ins as marked, radio and cutscenes left out
+("once the radio is done" = 66 ticks). Tests: `tests/test_gen1_units.c`
+(maps 1, 3, 4, 7, 8, 10, 11, 14, 16, 17, 18 and a one-fighter battle).
+
+## Project Phantasma's mission maps (read 2026-11-27)
+
+Phantasma's FDAT `5m+4` (m = 0-16) is the same map file as MoA's without
+the first chunk (MoA's 80-byte chunk 0): with an empty chunk 0 put in front
+every chunk lines up (10 = 16,384, 11 = 14,336, 13 = 10,240 bytes as in
+MoA). Textures are its RTIM m. acr-import writes them as stages 50-66 and
+their objects / units (units numbered after MoA's 43: U43 on). The mission
+table (MIS.T entry 0) is MoA's layout with 64 slots: names +256, rewards
++2560, engine numbers +2816, a byte +2880, page records +2944; 17 missions
+(0-16); "{4" is a narrow space. The 0x40 record flag looks the same (maps
+50-66 have 0-13 such records). Their scripts (FDAT `5m+0`, Phantasma's
+module base `0x80097A38`) are not read: the engine's stand-in is "all
+down -> the waiting records join -> all down wins".
+
+## Armored Core (AC1) missions (surveyed 2026-11-27)
+
+AC1's MIS.T entry 0 has the same 64-slot table: 50 slots, 0 a dummy and
+16, 29, 39 "Omitted", so 46 missions with names, rewards (0 for some), chapter
+windows and page records in the same places. Its FDAT (206 entries) is
+**not** five entries a mission: sizes don't follow the MoA pattern, so
+which map and code a mission uses has to be found in AC1's mission engine
+first. Not imported.
 
 ## Mission units (read 2026-11-22)
 
