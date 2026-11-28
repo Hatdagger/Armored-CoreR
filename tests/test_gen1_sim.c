@@ -482,6 +482,56 @@ int main(void) {
         acr_gen1_ac_step(&t3, &c, mup);
         EXPECT(t3.state == ACR_GEN1_AIR && t3.vy == -(int32_t)c.motion.rise_accel * ACR_GEN1_MODERN_RISE_PCT / 100);
     }
+    {   /* Four legs on the original pad (ACG1PLUS mapping/quad-caterpillar.md):
+         * the booster while driving is the jump (crouch, drive speed gone), not
+         * a ground boost; held through a landing it jumps again; the crouch
+         * refills at the standing rate. */
+        acr_gen1_ac_def q = make_def();
+        q.drive_walk = 1;
+        q.anim[ACR_GEN1_ANIM_WALK] = NULL;
+        acr_gen1_ac t;
+        acr_gen1_ac_spawn(&t, &q, 0, 0, 0);
+        for (int k = 0; k < 20; ++k) acr_gen1_ac_step(&t, &q, k_fwd);
+        EXPECT(t.vz > 0);
+        acr_gen1_ac_step(&t, &q, k_boost);
+        EXPECT(t.state == ACR_GEN1_CROUCH && t.vz == 0 && !t.gb);
+        int air = 0, rejump = 0;
+        for (int k = 0; k < 400 && !rejump; ++k) {
+            acr_gen1_ac_step(&t, &q, k_up);
+            if (t.state == ACR_GEN1_AIR) air = 1;
+            else if (air && t.state == ACR_GEN1_CROUCH) rejump = 1;
+        }
+        EXPECT(air && rejump);                         /* the bunny hop */
+        /* Locked booster: a quad still hops. */
+        acr_gen1_ac_spawn(&t, &q, 0, 0, 0);
+        t.drained = 1;
+        t.energy = 0;
+        acr_gen1_ac_step(&t, &q, k_up);
+        EXPECT(t.state == ACR_GEN1_CROUCH);
+    }
+    {   /* Soft landing on four legs / caterpillars: no recovery, speed kept;
+         * caterpillars never hard-land; quads still do over 4,480. */
+        acr_gen1_ac_def c = make_def();
+        c.drive_walk = c.no_jump = c.no_boost_hop = 1;
+        acr_gen1_ac t;
+        acr_gen1_ac_spawn(&t, &c, 0, 0, 0);
+        t.state = ACR_GEN1_AIR;
+        t.y = -64 * 50;
+        t.vy = 9000;
+        t.vz = 1000;
+        const uint8_t n = t.drive_lands;
+        for (int k = 0; k < 10 && t.state == ACR_GEN1_AIR; ++k) acr_gen1_ac_step(&t, &c, k_fwd);
+        EXPECT(t.state == ACR_GEN1_GROUND && t.vz > 0 && t.drive_lands == (uint8_t)(n + 1));
+        acr_gen1_ac_def q = make_def();
+        q.drive_walk = 1;
+        acr_gen1_ac h;
+        acr_gen1_ac_spawn(&h, &q, 0, 0, 0);
+        h.state = ACR_GEN1_AIR;
+        h.y = -64 * 50;
+        h.vy = 9000;
+        for (int k = 0; k < 10 && h.state == ACR_GEN1_AIR; ++k) acr_gen1_ac_step(&h, &q, k_none);
+        EXPECT(h.state == ACR_GEN1_LANDING && !h.landing_soft);
+    }
     {   /* SP-MODERN on four legs (drive_walk): walking is unchanged; the
          * toggle keeps the same top speed (they walk at the ground boost's)
          * and drains; cross while walking jumps instead of stopping. */

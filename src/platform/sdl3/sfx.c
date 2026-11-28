@@ -479,6 +479,7 @@ typedef struct {
     float drive;             /* the drive sound's speed (AC +0x116): toward the ground speed */
     float hard_land_ms;      /* > 0: the hard landing's thud is due at this clock */
     uint8_t anim;            /* the sim's animation and frame last update (footsteps) */
+    uint8_t drive_lands;     /* four legs / caterpillars: the sim's soft-landing count */
     uint16_t anim_frame;
 } was_fighter;
 /* What a listener saw last update (per side with split audio). */
@@ -663,6 +664,9 @@ static void update_one(const acr_gen1_battle *b, const sfx_listen *l, uint64_t n
             /* Landing: soft (state 0x60, 0x80084834) plays sound 14 (#13)
              * at 60 on touching down; hard (0x61, 0x80084C20) plays sound 5
              * (#12, a deep thud) at 80 on frame 2 of the kneel. */
+            /* Four legs / caterpillars land soft without the landing state
+             * (no recovery): the same sound 14 at 60. */
+            if (ac->drive_lands != g_was[k].drive_lands) play_at(S_LANDING, p, 60);
             if (ac->state == ACR_GEN1_LANDING && g_was[k].state != ACR_GEN1_LANDING) {
                 if (ac->landing_soft) play_at(S_LANDING, p, 60);
                 else g_was[k].hard_land_ms = g_clock_ms + 2.0f * TICK_MS;
@@ -756,6 +760,7 @@ static void update_one(const acr_gen1_battle *b, const sfx_listen *l, uint64_t n
         g_was[k].ap = f->ap;
         g_was[k].boosting = (uint8_t)boosting;
         g_was[k].state = ac->state;
+        g_was[k].drive_lands = ac->drive_lands;
         g_was[k].locked = f->locked;
         g_was[k].locks = f->locks;
         g_was[k].tones = f->tones;

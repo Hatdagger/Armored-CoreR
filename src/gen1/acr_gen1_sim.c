@@ -575,6 +575,26 @@ static void touch_down(acr_gen1_ac *ac, const acr_gen1_ac_def *def, int32_t drop
     ac->gb_cut = 0;
     ac->vy_at_touchdown = fall;
     ac->vy = 0;
+    /* Four legs and caterpillars (ACG1PLUS mapping/quad-caterpillar.md 6):
+     * the quad / cat pad decider turns every caterpillar landing into the
+     * soft one (0x8007E8D4), and their soft landing (0x8007E328) has no
+     * recovery: steering in the air lands straight into the matching drive
+     * direction, rising or falling straight lands standing, speed kept
+     * either way (the drive / stand rules take it from the next tick).
+     * Quads still hard-land over 4,480 (same as two legs: stop, kneel). */
+    if (def->drive_walk && !def->landing_guess && (def->no_jump || fall < ACR_GEN1_LAND_HARD_VY)) {
+        ac->land_drift = 0;
+        ac->coast = 0;
+        ac->gb = ACR_GEN1_GB_NONE;
+        ac->landing_soft = 0;
+        ac->landing_pause = 0;
+        ac->timer = 0;
+        ac->state = ACR_GEN1_GROUND;
+        ac->drive_lands++;
+        set_anim(ac, ACR_GEN1_ANIM_IDLE);
+        idle_span(ac);
+        return;
+    }
     ac->vx = 0;
     ac->vz = 0;
     ac->coast = 0;
@@ -907,6 +927,24 @@ void acr_gen1_ac_tick(acr_gen1_ac *ac, const acr_gen1_ac_def *def, acr_gen1_inpu
             if (walking(ac)) set_anim(ac, ACR_GEN1_ANIM_IDLE);
             mx = ac->vx;
             mz = ac->vz;
+            break;
+        }
+        /* Four legs on the original pad (ACG1PLUS mapping/quad-caterpillar.md
+         * 4a / 5): the booster held on the ground is always the jump, moving
+         * or not, energy or not; there is no ground boost. A 7-step crouch
+         * (the set's animation 22, root motion only, so the drive speed goes)
+         * then the throw from its last step, cut to the rise top on the
+         * first air tick. Nothing guards a held re-jump: holding the booster
+         * through a landing jumps again at once (the bunny hop). Caterpillars
+         * rise instead (below). */
+        if (def->drive_walk && !def->no_jump && !in.modern && in.boost) {
+            ac->vx = ac->vz = 0;
+            ac->coast = 0;
+            ac->state = ACR_GEN1_CROUCH;
+            ac->timer = 0;
+            ac->span_left = 0;
+            set_anim(ac, ACR_GEN1_ANIM_JUMP);
+            taking_off = 1;
             break;
         }
         /* Two legs, boosting or sliding: the pad decider, the handler's push
@@ -1254,7 +1292,10 @@ moved:
      *   (with no quarter below the red zone) and the lock lifts only when
      *   it is completely full. */
     const int on_ground = ac->state == ACR_GEN1_GROUND || ac->state == ACR_GEN1_LANDING;
-    const int moving_refill = taking_off || (on_ground && (walking(ac) || ac->vx || ac->vz || ac->gb));
+    /* Four legs / caterpillars (0x8007A98C): only driving (class 0xB0 with
+     * speed) gets the moving rate; the quad's jump crouch (class 0x10) and
+     * turning on the spot get the standing one. */
+    const int moving_refill = (taking_off && !def->drive_walk) || (on_ground && (walking(ac) || ac->vx || ac->vz || ac->gb));
     int32_t cost = s->rise_drain;
     int32_t refill = moving_refill ? s->refill_moving : s->refill_standing;
     if (drain == 4) return;                     /* quick boost burst: paid at the press */

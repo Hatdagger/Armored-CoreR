@@ -2,6 +2,23 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-11-28: four legs and caterpillars from the ACG1PLUS mapping
+
+**Why.** ACG1PLUS mapped quad / caterpillar movement in PP and diffed it against MoA (identical). Owner asked to
+bring it over.
+
+**Old behaviour.** Quads ground-boosted with the booster + a direction while driving, hopped instantly (no crouch)
+when moving, needed a fresh press to jump, and every quad / cat landing went through the landing state (speed
+zeroed, recovery animation). The quad's jump crouch refilled at the moving rate.
+
+**New behaviour.** Original pad only: quads always crouch-jump on the booster (no ground boost; held = bunny hop);
+quad / cat soft landings keep their speed with no recovery; cats never hard-land; the crouch refills at the standing
+rate. Details and follow-ups: `docs/research/gen1-quad-caterpillar.md`.
+
+**To revert.** Revert the PR; the only new state field is `acr_gen1_ac.drive_lands` (sound only).
+
+**Checked.** All 35 test suites; new tests in `tests/test_gen1_sim.c`. Not play-tested yet.
+
 ## 2026-11-28: two-legged movement as the game runs it
 
 **Why.** The Gen 2 chat checked its movement against the game's code in an emulator; the owner asked what was still
