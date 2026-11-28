@@ -162,6 +162,40 @@ int demo_model_load_paint(const char *import_dir, int set, const int parts[SLOT_
     return m->ok;
 }
 
+int demo_core_single_booster(const char *name) {
+    return name && (!SDL_strncasecmp(name, "XCL", 3) || !SDL_strncasecmp(name, "XXL", 3));
+}
+
+int demo_model_part_box(const demo_model *m, const acr_pose *pose, unsigned kinds, int side, float scale,
+                        float mn[3], float mx[3]);
+
+/* Where the drawn booster sits across the back, posed at `pose`. */
+static int booster_centre(const demo_model *m, const acr_pose *pose, float *x) {
+    float mn[3], mx[3];
+    if (!demo_model_part_box(m, pose, 1u << ACR_PART_BOOSTER, 0, 1.0f, mn, mx)) return 0;
+    *x = (mn[0] + mx[0]) * 0.5f;
+    return 1;
+}
+
+void demo_model_single_booster(demo_model *m) {
+    demo_part_model *p = &m->part[ACR_PART_BOOSTER];
+    if (!m->ok || !p->present || p->pieces < 2) return;
+    for (int k = 1; k < p->pieces; ++k) p->marker[k] = 1;   /* the other pod: not drawn */
+    /* Measured, not worked out from the skeleton: piece 0's place in the
+     * standing pose, then again nudged 1 unit, gives how far a shift moves
+     * it; solve for the core's middle. */
+    acr_pose pose;
+    acr_pose_play(&m->skel, &m->anims, 0, 0, &pose);
+    float c0, c1, core_mn[3], core_mx[3];
+    p->shift_x[0] = 0;
+    if (!booster_centre(m, &pose, &c0)) return;
+    p->shift_x[0] = 1;
+    if (!booster_centre(m, &pose, &c1) || fabsf(c1 - c0) < 1e-3f) { p->shift_x[0] = 0; return; }
+    const float target = demo_model_part_box(m, &pose, 1u << ACR_PART_CORE, 0, 1.0f, core_mn, core_mx)
+                       ? (core_mn[0] + core_mx[0]) * 0.5f : 0.0f;
+    p->shift_x[0] = (target - c0) / (c1 - c0);
+}
+
 /* ---- drawing ---- */
 
 #define MAX_MODEL_TRIS 8192
@@ -211,6 +245,7 @@ int demo_model_bounds(const demo_model *m, int anim, unsigned tick, float mn[3],
             d[1] = -(float)(node->pos[1] + jt[1]);
             d[2] = -(float)(node->pos[2] + jt[2]);
         }
+        d[0] += p->shift_x[node->draw_piece];
         for (int v = 0; v < mesh->tri_count * 3; ++v) {
             const float px = mesh->v[v].p[0] + d[0], py = mesh->v[v].p[1] + d[1], pz = mesh->v[v].p[2] + d[2];
             const float o[3] = { -(M[0] * px + M[1] * py + M[2] * pz + M[3]), M[4] * px + M[5] * py + M[6] * pz + M[7],
@@ -244,6 +279,7 @@ int demo_model_part_tip(const demo_model *m, const acr_pose *pose, unsigned kind
             d[1] = -(float)(node->pos[1] + jt[1]);
             d[2] = -(float)(node->pos[2] + jt[2]);
         }
+        d[0] += p->shift_x[node->draw_piece];
         for (int v = 0; v < mesh->tri_count * 3; ++v) {
             const float vx = mesh->v[v].p[0] + d[0], vy = mesh->v[v].p[1] + d[1], vz = mesh->v[v].p[2] + d[2];
             const float lz = (M[8] * vx + M[9] * vy + M[10] * vz + M[11]) * scale;
@@ -279,6 +315,7 @@ static int each_vertex(const demo_model *m, const acr_pose *pose, unsigned kinds
             d[1] = -(float)(node->pos[1] + jt[1]);
             d[2] = -(float)(node->pos[2] + jt[2]);
         }
+        d[0] += p->shift_x[node->draw_piece];
         for (int v = 0; v < mesh->tri_count * 3; ++v) {
             const float vx = mesh->v[v].p[0] + d[0], vy = mesh->v[v].p[1] + d[1], vz = mesh->v[v].p[2] + d[2];
             const float q[3] = { -(M[0] * vx + M[1] * vy + M[2] * vz + M[3]) * scale,
@@ -462,6 +499,7 @@ void demo_model_draw_pose(const demo_model *m, const acr_pose *pose, float x, fl
             d[1] = -(float)(node->pos[1] + jt[1]);
             d[2] = -(float)(node->pos[2] + jt[2]);
         }
+        d[0] += p->shift_x[node->draw_piece];
         for (int t = 0; t < mesh->tri_count && n < MAX_MODEL_TRIS; ++t) {
             const acr_material *mt = &p->mtl.m[mesh->material[t]];
             int group = ACR_PART_KINDS;

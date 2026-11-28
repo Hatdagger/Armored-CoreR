@@ -287,6 +287,12 @@ static uint8_t g_model_hangar_paint[4][4][3];
 static int g_model_hangar_painted;
 static int g_hangar_fighter;   /* which fighter flies the garage's AC (online: your own player) */
 
+static char g_part_names[ACR_GEN1_CAT_COUNT][ACR_GEN1_PART_MAX][24];   /* tentative; set at start, below */
+/* XCL / XXL cores: one centred booster (demo_model_single_booster). */
+static int core_single_booster(const int parts[SLOT_COUNT]) {
+    const int c = parts[SLOT_CORE];
+    return c >= 0 && c < ACR_GEN1_PART_MAX && demo_core_single_booster(g_part_names[ACR_GEN1_CAT_CORE][c]);
+}
 static void refresh_model(int who, const char *dir, const int parts[SLOT_COUNT], int set) {
     const int hangar_paint = who == g_hangar_fighter && !g_paint_on[who] && !g_part_args;
     if (g_model_set[who] == set && !memcmp(g_model_parts[who], parts, sizeof g_model_parts[who]) &&
@@ -302,6 +308,7 @@ static void refresh_model(int who, const char *dir, const int parts[SLOT_COUNT],
     if (hangar_paint) demo_model_load_paint(dir, set, parts, (const uint8_t (*)[4][3])g_hangar.paint, &g_model[who]);
     else demo_model_load(dir, set, parts, g_paint_on[who] ? (const uint8_t (*)[3])g_paint[who]
                                           : who >= 2 ? k_colours_ai : who ? k_colours_p2 : NULL, &g_model[who]);
+    if (core_single_booster(parts)) demo_model_single_booster(&g_model[who]);
     memcpy(g_model_parts[who], parts, sizeof g_model_parts[who]);
     g_model_set[who] = set;
     {   /* the debris chips come off in the AC's paint (0..63 a channel) */
@@ -1404,7 +1411,8 @@ static void rogue_draw_ac(const int parts[SLOT_COUNT], const uint8_t colours[4][
         memcpy(g_portrait[k].parts, parts, sizeof g_portrait[k].parts);
         memcpy(g_portrait[k].colours, colours, sizeof g_portrait[k].colours);
         const int set = demo_pick_model(g_import_dir, parts);
-        if (set >= 0) demo_model_load(g_import_dir, set, parts, colours, &g_portrait[k].m);
+        if (set >= 0 && demo_model_load(g_import_dir, set, parts, colours, &g_portrait[k].m) && core_single_booster(parts))
+            demo_model_single_booster(&g_portrait[k].m);
         g_portrait[k].boxed = demo_model_bounds(&g_portrait[k].m, 0, 0, g_portrait[k].mn, g_portrait[k].mx);
     }
     g_portrait[k].age = ++g_portrait_age;

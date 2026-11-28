@@ -27,6 +27,8 @@ typedef struct demo_part_model {
      * meant to be seen. Kept for demo_model_part_tip, never drawn. */
     int marker[DEMO_MAX_PIECES];
     uint32_t texture;                 /* this part's own texture.png, 0 = none */
+    /* Extra model-space x added to a piece as drawn (demo_model_single_booster). */
+    float shift_x[DEMO_MAX_PIECES];
 } demo_part_model;
 
 typedef struct demo_model {
@@ -48,6 +50,12 @@ int  demo_model_load(const char *import_dir, int set, const int parts[SLOT_COUNT
 int  demo_model_load_paint(const char *import_dir, int set, const int parts[SLOT_COUNT],
                            const uint8_t paint[4][4][3], demo_model *m);
 void demo_model_free(demo_model *m);
+/* Cores with one centred booster (XCL, XXL: user, 2026-11-28): the
+ * skeleton still has both booster mounts, so draw only booster piece 0 and
+ * move it to the middle of the back. The flames follow (one nozzle). */
+void demo_model_single_booster(demo_model *m);
+/* 1 for a core name (as the parts list has it) that takes one booster. */
+int  demo_core_single_booster(const char *core_name);
 
 /* Draws the AC standing at (x, y, z) (engine world, y up) facing `yaw`
  * (radians, forward = (sin, cos)), posed by animation `anim` at `tick`,
