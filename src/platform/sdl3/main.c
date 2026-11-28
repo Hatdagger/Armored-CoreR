@@ -3473,7 +3473,7 @@ int main(int argc, char **argv) {
             static Uint64 net_last_ms;
             const int elapsed = net_last_ms ? (int)(now_ms - net_last_ms) : 0;
             net_last_ms = now_ms;
-            if (net_action == GA_NONE && mode == 2) net_action = pad_direction(pads[0], now_ms);
+            if (net_action == GA_NONE && (mode == 2 || mode == 5)) net_action = pad_direction(pads[0], now_ms);   /* menu + briefing editor */
             if (net_action == GA_NONE) net_action = script_action();
             if (mode == 2) {
                 if (!finder) finder = net_finder_open(dir);

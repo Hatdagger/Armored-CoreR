@@ -86,7 +86,7 @@ static void test_new_and_shop(void) {
     /* In debt: buying needs the credits; weapons still sell, even fitted
      * (the slot is emptied), as in the game's shop. */
     h.credits = -1;
-    EXPECT(acr_gen1_shop_buy(&h, &g_cat, ACR_GEN1_CAT_FCS, 0) == ACR_GEN1_NO_CREDITS);
+    EXPECT(acr_gen1_shop_buy(&h, &g_cat, ACR_GEN1_CAT_CORE, 1) == ACR_GEN1_NO_CREDITS);
     EXPECT(acr_gen1_shop_sell(&h, &g_cat, ACR_GEN1_CAT_BLADE, 0) == ACR_GEN1_OK);
     EXPECT(h.fitted[ACR_GEN1_SLOT_BLADE] == ACR_GEN1_NO_PART);
     /* Out of debt a fitted frame part sells too, leaving the slot empty. */
@@ -94,10 +94,18 @@ static void test_new_and_shop(void) {
     EXPECT(acr_gen1_shop_sell(&h, &g_cat, ACR_GEN1_CAT_LEGS, 3) == ACR_GEN1_OK);
     EXPECT(h.fitted[ACR_GEN1_SLOT_LEGS] == ACR_GEN1_NO_PART);
     EXPECT(acr_gen1_garage_check(&h, &g_cat, NULL) & ACR_GEN1_FAIL_MISSING_PART);
-    /* Stock limit. */
+    /* Ownership caps (original game): 1 of a part, 2 of a back unit,
+     * 1 of a two-slot back unit. */
     h.credits = 1000000;
-    h.owned[ACR_GEN1_CAT_FCS][0] = ACR_GEN1_OWN_MAX;
+    EXPECT(h.owned[ACR_GEN1_CAT_FCS][0] == 1);
     EXPECT(acr_gen1_shop_buy(&h, &g_cat, ACR_GEN1_CAT_FCS, 0) == ACR_GEN1_STOCK_FULL);
+    EXPECT(acr_gen1_own_cap(&g_cat, ACR_GEN1_CAT_CORE, 1) == 1);
+    EXPECT(acr_gen1_own_cap(&g_cat, ACR_GEN1_CAT_BACK, 0) == 2);
+    EXPECT(acr_gen1_own_cap(&g_cat, ACR_GEN1_CAT_BACK, 52) == 1);
+    EXPECT(acr_gen1_shop_buy(&h, &g_cat, ACR_GEN1_CAT_BACK, 0) == ACR_GEN1_OK);
+    EXPECT(acr_gen1_shop_buy(&h, &g_cat, ACR_GEN1_CAT_BACK, 0) == ACR_GEN1_STOCK_FULL);
+    EXPECT(acr_gen1_shop_buy(&h, &g_cat, ACR_GEN1_CAT_BACK, 52) == ACR_GEN1_OK);
+    EXPECT(acr_gen1_shop_buy(&h, &g_cat, ACR_GEN1_CAT_BACK, 52) == ACR_GEN1_STOCK_FULL);
 }
 
 static void test_fit(void) {

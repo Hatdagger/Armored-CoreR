@@ -84,13 +84,19 @@ static const acr_gen1_catalog_part *find(const acr_gen1_catalog *c, acr_gen1_cat
     return &c->part[cat][index];
 }
 
+unsigned acr_gen1_own_cap(const acr_gen1_catalog *c, acr_gen1_category cat, unsigned index) {
+    if (cat != ACR_GEN1_CAT_BACK) return 1;
+    const acr_gen1_catalog_part *p = find(c, cat, index);
+    return p && (p->flags & ACR_GEN1_FIT_TWO_SLOT) ? 1 : 2;
+}
+
 acr_gen1_result acr_gen1_shop_buy(acr_gen1_hangar *h, const acr_gen1_catalog *c,
                                   acr_gen1_category cat, unsigned index) {
     /* The game's shop (0x800A01B4) only checks credits against the price,
      * so nothing can be bought while in debt ("Not enough credits."). */
     const acr_gen1_catalog_part *p = find(c, cat, index);
     if (!p || !(p->for_sale || h->stock[cat][index])) return ACR_GEN1_NOT_IN_SHOP;
-    if (h->owned[cat][index] >= ACR_GEN1_OWN_MAX) return ACR_GEN1_STOCK_FULL;
+    if (h->owned[cat][index] >= acr_gen1_own_cap(c, cat, index)) return ACR_GEN1_STOCK_FULL;
     if ((int64_t)h->credits < (int64_t)p->price) return ACR_GEN1_NO_CREDITS;
     h->credits -= (int32_t)p->price;
     ++h->owned[cat][index];
