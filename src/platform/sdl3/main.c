@@ -670,7 +670,7 @@ static int next_part(const char *dir, int parts[SLOT_COUNT], int slot, demo_ac *
 #define MODE_ARENA      12
 #define MODE_MISSIONS   13
 #define MODE_SETTINGS   14
-#define MODE_UPDATE     15   /* SETTINGS > UPDATES (Android) */
+#define MODE_UPDATE     15   /* SETTINGS > UPDATES (Android, Windows, Linux) */
 #define MODE_SPLIT      16   /* MULTIPLAYER > SPLIT SCREEN */
 #define MODE_SAVES      17   /* SYSTEM > SAVE / LOAD: the save list (and player 2's save pick) */
 static int g_ai_mode = 0;
