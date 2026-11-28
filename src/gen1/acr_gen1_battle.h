@@ -236,6 +236,9 @@ typedef struct acr_gen1_fighter {
 
 typedef struct acr_gen1_shot {
     uint8_t  active, owner, weapon;            /* owner: a fighter, or ACR_GEN1_UNIT(u) */
+    uint32_t serial;                           /* new for every shot fired (b->shot_serial): lets
+                                                * sounds and effects catch a shot that fired and
+                                                * ended between two frames (point-blank hits) */
     uint16_t attack;                           /* a unit's shot: its attack (solid) */
     int32_t  x, y, z;                          /* 1/64 world units */
     int32_t  vx, vy, vz;                       /* guns: 1/64 units a step; missiles: 1/64 units a tick */
@@ -402,6 +405,7 @@ typedef struct acr_gen1_battle {
     acr_gen1_unit unit[ACR_GEN1_MAX_UNITS];
     uint8_t targeted;                          /* targets picked at least once (set by retarget) */
     acr_gen1_shot shot[ACR_GEN1_MAX_SHOTS];
+    uint32_t shot_serial;                      /* last serial handed to a shot */
     acr_gen1_blast blast[ACR_GEN1_MAX_BLASTS];
     uint16_t step_ms;                          /* length of a step, for times in ms */
     /* Shots fly at the original's speed per second whatever the step rate:
