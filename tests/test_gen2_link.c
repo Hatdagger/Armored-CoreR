@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include "acr_gen2_link.h"
+#include "acr_gen2_body.h"
 
 static int failures;
 #define EXPECT(c) do { if (!(c)) { printf("FAIL %s:%d %s\n", __FILE__, __LINE__, #c); ++failures; } } while (0)
@@ -87,6 +88,25 @@ int main(void)
     g1.x = 64 * 5000; g1.z = 0; g1.y = 0;
     run(&l, &g1, none, 60, 1);
     EXPECT(labs((long)(g1.x - 64 * 5000)) < 64);
+
+    /* [Gen 2] The test AC's body: AP 745 + 2870 + 1702 + 3828; defence
+     * 1677 shell / 1738 energy -> factors 33 / 32; stability 64 x 1.674 x
+     * 0.932 x 0.970; radiator RBG-CM6 with HOY-B999. */
+    {
+        acr_gen2_armour a = acr_gen2_test_armour;
+        acr_gen2_body b;
+        acr_gen2_body_compute(&a, &b);
+        EXPECT(b.ap == 9145);
+        EXPECT(b.shell_factor == 33 && b.energy_factor == 32);
+        EXPECT(b.stability >= 95 && b.stability <= 97);
+        EXPECT(b.heat_limit == 580.0f);
+        EXPECT(b.cool > 0.29f && b.cool < 0.30f && b.cool_over > 0.88f && b.cool_over < 0.89f);
+        acr_gen1_fighter f;
+        memset(&f, 0, sizeof f);
+        acr_gen2_body_fit(&f, &b);
+        EXPECT(f.gen2 && f.ap == 9145 && f.ap_max == 9145 && f.gen2_damage_pct == 360);
+        EXPECT(f.gen2_temp_limit == 5800000 && f.gen2_cool > 2900 && f.gen2_cool < 3000 && f.gen2_cool_over > 8800 && f.gen2_cool_over < 8900);
+    }
 
     if (failures) { printf("%d failure(s)\n", failures); return 1; }
     printf("gen2 link: ok\n");

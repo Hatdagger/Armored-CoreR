@@ -257,7 +257,24 @@ typedef struct acr_gen1_fighter {
      * 2 left, 3 right) and hit_air (taken in the air), so the drawing can
      * start the flinch animation (37-40, air 41-44). */
     uint8_t  hit_seq, hit_side, hit_air;
+    /* [Gen 2] An Armored Core 2 body in the fight (acr_gen2_body_fit sets
+     * these; gen2 = 0: a Gen 1 AC, none of them used). Hits on it take AC2's
+     * rules (docs/research/gen2-archive.md "What a hit does"): damage x
+     * gen2_damage_pct / 100 (360: AC2's VS rate), stagger frames = impact x
+     * 40.96 / gen2_stability (at most 60), AC2 temperature cooled by its own
+     * radiator, and above the core's limit an overheat of -2 AP a frame until
+     * it has cooled to 0. Temperatures and cooling in 1/10000ths; the battle
+     * runs ACR_GEN2_FRAMES_X1000 / 1000 AC2 frames a step. */
+    uint8_t  gen2, gen2_overheat, gen2_stability;
+    uint16_t gen2_damage_pct;
+    int32_t  gen2_temp, gen2_temp_limit, gen2_cool, gen2_cool_over;
+    int32_t  gen2_frame_acc;                   /* thousandths of a frame owed */
 } acr_gen1_fighter;
+
+/* [Gen 2] AC2 frames in one Gen 1 step, x 1000 (60 / 22.003). */
+#define ACR_GEN2_FRAMES_X1000 2727
+#define ACR_GEN2_STAGGER_MAX  60   /* frames (0x1404F8) */
+#define ACR_GEN2_OVERHEAT_AP  2    /* AP a frame (overheat_damage) */
 
 typedef struct acr_gen1_shot {
     uint8_t  active, owner, weapon;            /* owner: a fighter, or ACR_GEN1_UNIT(u) */

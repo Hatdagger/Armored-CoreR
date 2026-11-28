@@ -422,7 +422,13 @@ static void weapon_hit(acr_gen1_battle *b, int target, int attacker, const acr_g
     damage_by(b, target, attacker, attack, energy);
     if (!t || !w || t->ap <= 0) return;
     int ignite = w->burn;
-    if (w->gen2_heat) {
+    if (t->gen2) {                                      /* [Gen 2] AC2 heat: x 0.24 more while overheated */
+        if (w->gen2_heat) {
+            const int32_t add = acr_gen1_gen2_heat_gain(w->gen2_heat) * 100;   /* 1/10000ths */
+            t->gen2_temp += t->gen2_overheat ? add * 24 / 100 : add;
+            if (!t->gen2_overheat && t->gen2_temp > t->gen2_temp_limit) t->gen2_overheat = 1;
+        }
+    } else if (w->gen2_heat) {
         t->heat += acr_gen1_gen2_heat_gain(w->gen2_heat);
         if (t->heat > ACR_GEN1_HEAT_LIMIT) { t->heat = 0; ignite = 1; }
     }
@@ -433,7 +439,21 @@ static void weapon_hit(acr_gen1_battle *b, int target, int attacker, const acr_g
 }
 
 /* One step of burning and cooling. */
+/* [Gen 2] This step's AC2 frames of cooling and overheating (0x139F20). */
+static void gen2_heat_tick(acr_gen1_battle *b, acr_gen1_fighter *f) {
+    f->gen2_frame_acc += ACR_GEN2_FRAMES_X1000;
+    for (; f->gen2_frame_acc >= 1000; f->gen2_frame_acc -= 1000) {
+        f->gen2_temp -= f->gen2_overheat ? f->gen2_cool_over : f->gen2_cool;
+        if (f->gen2_temp <= 0) { f->gen2_temp = 0; f->gen2_overheat = 0; }
+        if (f->gen2_overheat && !b->over && f->ap > 0) {
+            f->ap -= ACR_GEN2_OVERHEAT_AP;
+            if (f->ap < 0) f->ap = 0;
+        }
+    }
+}
+
 static void fire_tick(acr_gen1_battle *b, acr_gen1_fighter *f) {
+    if (f->gen2) gen2_heat_tick(b, f);
     if (f->heat) f->heat = f->heat > ACR_GEN1_HEAT_COOL_STEP ? f->heat - ACR_GEN1_HEAT_COOL_STEP : 0;
     if (!f->burn_steps || b->over || f->ap <= 0) return;
     --f->burn_steps;
@@ -455,7 +475,9 @@ static void damage_by(acr_gen1_battle *b, int target, int attacker, uint16_t att
     } else {
         acr_gen1_fighter *t = &b->f[target];
         if (t->ap <= 0) return;
-        t->ap -= acr_gen1_hit_ap(attack, energy ? t->energy_factor : t->shell_factor);
+        int32_t d = acr_gen1_hit_ap(attack, energy ? t->energy_factor : t->shell_factor);
+        if (t->gen2) d = d * t->gen2_damage_pct / 100;  /* [Gen 2] AC2's rate (0x13FD00) */
+        t->ap -= d;
         if (t->ap < 0) t->ap = 0;
     }
     if (!is_unit(attacker) && enemies(b, attacker, target))
@@ -468,14 +490,19 @@ static void stagger_hit(acr_gen1_battle *b, int target, uint8_t impact, int64_t 
     if (b->over || !impact || is_unit(target)) return;
     acr_gen1_fighter *t = &b->f[target];
     if (t->ap <= 0 || !t->def) return;
-    const int level = acr_gen1_knockback_level(impact, t->def->stats.stability);
+    int level;
+    if (t->gen2) {                                      /* [Gen 2] frames = impact x 0.64 x 64 / stability */
+        int32_t frames = t->gen2_stability ? (int32_t)impact * 4096 / (100 * t->gen2_stability) : 0;
+        if (frames > ACR_GEN2_STAGGER_MAX) frames = ACR_GEN2_STAGGER_MAX;
+        level = (frames * 1000 + ACR_GEN2_FRAMES_X1000 / 2) / ACR_GEN2_FRAMES_X1000;   /* in Gen 1 steps */
+    } else level = acr_gen1_knockback_level(impact, t->def->stats.stability);
     if (!level) return;
     t->hold_left = 0;                                   /* the firing animation is cut short */
     /* Crouched (state 34): pushed in the stance (0x8007B454), no stun.
      * Otherwise the hit state replaces the AC's own (a swing ends) and
      * restarts the stun at this hit's level, running or not (0x8007BC1C). */
     if (!t->kneeling) {
-        t->stagger = (uint8_t)(ACR_GEN1_STAGGER_BASE + ACR_GEN1_STAGGER_PER_LEVEL * level);
+        t->stagger = (uint8_t)(t->gen2 ? level : ACR_GEN1_STAGGER_BASE + ACR_GEN1_STAGGER_PER_LEVEL * level);
         if (t->swing) { t->swing = 0; t->wave_armed = 0; t->air_swing = 0; }
         t->hit_side = (uint8_t)acr_gen1_hit_side(t->ac.yaw, dx, dz);
         t->hit_air = t->ac.state == ACR_GEN1_AIR;

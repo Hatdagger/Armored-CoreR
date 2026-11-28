@@ -52,6 +52,7 @@
 #include "demo_units.h"
 #include "gen2_ac.h"
 #include "acr_gen2_link.h"
+#include "acr_gen2_body.h"
 #include "../../model/acr_aim.h"
 #include "garage.h"
 #include "rogue.h"
@@ -533,6 +534,16 @@ static void gen2_link_ready(void) {
     if (g_gen2 || (g_gen2 = gen2_ac_load(g_import_dir)) != NULL) gen2_ac_gait(g_gen2, &gait);
     acr_gen2_link_init(&g_gen2_link, &acr_gen2_tuning_ac2, &acr_gen2_test_build, &gait);
     g_gen2_link_ok = 1;
+}
+
+/* [Gen 2] The test AC's own AP, defence, stability and heat (acr_gen2_body.h). */
+static void gen2_fit_body(acr_gen1_fighter *f) {
+    gen2_link_ready();
+    acr_gen2_armour a = acr_gen2_test_armour;
+    a.total_weight = g_gen2_link.stats.weight;
+    acr_gen2_body body;
+    acr_gen2_body_compute(&a, &body);
+    acr_gen2_body_fit(f, &body);
 }
 
 static void draw_ac(int who, const acr_gen1_ac *ac, float x, float y, float z, float yaw, float crouch) {
@@ -1918,6 +1929,7 @@ int main(int argc, char **argv) {
                                !(i_ == 1 && g_ai_mode && !g_net && !two_players) && modern_of(i_)); \
         d_->def.cruise_pct = (uint8_t)(f_->legs == ACR_GEN1_LEGS_TWO ? ACR_GEN1_CRUISE_PCT \
                                        : ACR_GEN1_CRUISE_HEAVY_PCT);                    \
+        if (i_ == 1 && GEN2_ON() && !g_net) gen2_fit_body(f_);   /* [Gen 2] its own AP and hits */ \
     } while (0)
     #define SETUP_FIGHTERS() do {                                                         \
         for (int i_ = 0; i_ < acr_gen1_battle_fighters(&battle); ++i_) SETUP_FIGHTER(i_); \
@@ -4688,7 +4700,7 @@ int main(int argc, char **argv) {
             TEXT(20, 100, "BACK+LB (F2): TWO PLAYERS  BACK+R3 (F3): LANDING PAUSE GUESS/ANIMATION");
             TEXT(20, 112, "BACK+UP (F4): OPPONENT STILL / AI PRESETS  BACK+DOWN (F6): AI VS AI (WATCH)");
             TEXT(20, 148, !GEN2_ON() ? "BACK+L3 (F10) OR SETTINGS > AI PILOTS > TEST OPPONENT: GEN 2 TEST AC"
-                          : g_gen2 ? "BACK+L3 (F10): GEN 2 TEST AC ON (AC2 MOVEMENT; HITS AND AP STILL GEN 1)"
+                          : g_gen2 ? "BACK+L3 (F10): GEN 2 TEST AC ON (AC2 MOVEMENT, AP, HITS AND HEAT)"
                                    : "BACK+L3 (F10): NO GEN 2 TEST AC MODEL (RE-IMPORT AN ARMORED CORE 2 DISC)");
             if (GEN2_ON() && g_gen2_link_live) {
                 char line[96];
