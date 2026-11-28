@@ -2,6 +2,20 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-11-28: timed shells hit once (WC-IR24 / WC-GN230)
+
+**Why.** Owner: WC-IR24 was killing ACs in 2 shots.
+
+**Old behaviour.** A timed shell touching an AC dealt its full attack as a direct hit, then its burst's blast dealt
+the full attack again (about double damage).
+
+**New behaviour.** No contact damage or contact flinch for timed shells; the burst's blast carries the whole hit
+(ACG1PLUS mapping/weapon-effects.md §3). Whether the blast uses the full attack is still marked unproven there.
+
+**To revert.** Revert the PR (the `contact` check in `shots_step`, `src/gen1/acr_gen1_battle.c`).
+
+**Checked.** All test suites; new test in `tests/test_gen1_battle.c` fails on the old code. Not play-tested.
+
 ## 2026-11-28: four legs and caterpillars from the ACG1PLUS mapping
 
 **Why.** ACG1PLUS mapped quad / caterpillar movement in PP and diffed it against MoA (identical). Owner asked to

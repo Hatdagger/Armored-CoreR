@@ -1559,16 +1559,23 @@ static void shots_step(acr_gen1_battle *b, int ticks) {
         const int energy = w ? w->energy : s->wave_energy;
         const uint8_t impact = w ? w->impact : s->wave_impact;
         const int was_active = s->active;
+        /* Timed shells (WC-GN230, WC-IR24) do no contact damage: touching an
+         * AC turns them into their burst, and the burst's blast carries the
+         * whole hit (ACG1PLUS mapping/weapon-effects.md 3). Hitting the AC as
+         * well counted the shell twice. */
+        const int contact = !(w && w->timed);
         if (hits_ac && hits_wall) {
             /* How far along the way the AC's middle is, against the wall. */
-            if (target_t <= wall_t) {
+            if (target_t <= wall_t && contact) {
                 weapon_hit(b, target, s->owner, w, attack, energy);
                 stagger_hit(b, target, impact, s->vx, s->vz);
             }
             s->active = 0;
         } else if (hits_ac) {
-            weapon_hit(b, target, s->owner, w, attack, energy);
-            stagger_hit(b, target, impact, s->vx, s->vz);
+            if (contact) {
+                weapon_hit(b, target, s->owner, w, attack, energy);
+                stagger_hit(b, target, impact, s->vx, s->vz);
+            }
             s->active = 0;
         } else if (hits_wall) {
             /* A breakable area (map 0's generator) takes the hit where the
