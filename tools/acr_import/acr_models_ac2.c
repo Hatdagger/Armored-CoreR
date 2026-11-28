@@ -283,9 +283,10 @@ static int cmp_ctx_lt(const ac2_src *a, uint32_t x, uint32_t y) {
     return a->start[x] != a->start[y] ? a->start[x] < a->start[y] : x < y;
 }
 
-/* AC2DATA.BIN's table points 16 sectors (32 KB) early: real start = table
- * offset + 16, checked per file against its header where it has one
- * (tools/gen2/split_bin.py does the same). A file runs to the next one's start. */
+/* AC2DATA.BIN's table is off by a few sectors for some files (16 for many):
+ * each file with a header is checked against it, the rest take the shift most
+ * headed files have (tools/gen2/split_bin.py does the same). A file runs to
+ * the next one's start. */
 static int src_open_disc(ac2_src *a, acr_disc *disc, char *err, size_t err_size) {
     find_ctx f = { "AC2DATA.BIN", 0, 0, 0 };
     acr_iso_walk(disc, find_visit, &f);
@@ -301,25 +302,42 @@ static int src_open_disc(ac2_src *a, acr_disc *disc, char *err, size_t err_size)
         for (int i = 0; i < 512; ++i) table[s * 512 + i] = le32(sec + 4 * i);
     }
     const uint32_t table_end = table[0] + table[1];
-    uint32_t last = 0;
-    static const int shifts[] = { 16, 0, 32, -16 };
+    static const int shifts[] = { 16, 0, 32, -16, -32, 48, 64 };
+    enum { NSHIFT = sizeof shifts / sizeof shifts[0] };
     static uint32_t order[AC2_MAX_IDS];
-    uint32_t n = 0;
+    static int8_t found[AC2_MAX_IDS];      /* index into shifts[], -1: no header to check */
+    int votes[NSHIFT] = { 0 };
+    uint32_t n = 0, last = 0;
+    /* Pass 1: each file with a header says where it really starts. */
     for (uint32_t id = 1; id < AC2_MAX_IDS; ++id) {
         const uint32_t off = table[2 * id], size = table[2 * id + 1];
+        found[id] = -1;
         if (!size || off < table_end || off + size > a->sectors || off < last) continue;
         last = off;
-        int shift = 16;
-        for (size_t k = 0; k < sizeof shifts / sizeof shifts[0]; ++k) {
+        for (int k = 0; k < NSHIFT; ++k) {
             int form2 = 0;
             if ((int64_t)off + shifts[k] < 0 || !acr_disc_read_user(disc, a->lba + off + (uint32_t)(int32_t)shifts[k], sec, &form2)) continue;
-            const int r = looks_like(id, sec);
-            if (r < 0) break;        /* no header to check: the common rule */
-            if (r) { shift = shifts[k]; break; }
+            int r = looks_like(id, sec);
+            if (id >= 421 && id <= 492) {   /* motion sets: the bank 0x8000 in starts with its count, 77 */
+                r = 0;
+                if (acr_disc_read_user(disc, a->lba + off + (uint32_t)(int32_t)shifts[k] + 16, sec, &form2))
+                    r = le32(sec) == 77;
+            }
+            if (r < 0) break;        /* no header to check */
+            if (r) { found[id] = (int8_t)k; ++votes[k]; break; }
         }
-        a->start[id] = off + (uint32_t)shift;
         a->len[id] = size;
         order[n++] = id;
+    }
+    /* Files without a header (motion sets B 421-492, sounds ...) take the shift
+     * most headed files have, as tools/gen2/split_bin.py does ("global shift"; 0 on
+     * the USA disc). Taking 16 for them read the motion banks 32 KB late: the test
+     * AC came out with no animations. */
+    int best = 0;
+    for (int k = 1; k < NSHIFT; ++k) if (votes[k] > votes[best]) best = k;
+    for (uint32_t i = 0; i < n; ++i) {
+        const uint32_t id = order[i];
+        a->start[id] = table[2 * id] + (uint32_t)(int32_t)shifts[found[id] >= 0 ? found[id] : best];
     }
     /* insertion sort by start (almost sorted already) */
     for (uint32_t i = 1; i < n; ++i) {
