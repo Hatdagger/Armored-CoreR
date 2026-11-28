@@ -270,6 +270,8 @@ typedef struct acr_gen1_ac {
     int32_t  vy_at_touchdown;  /* fall speed at the latest touchdown */
     uint16_t landing_pause;    /* ticks the latest landing lasts if not cut short (0: none) */
     uint8_t  landing_soft;     /* the landing is the soft one (state 0x60): a direction ends it */
+    uint8_t  drive_lands;      /* four legs / caterpillars: soft landings so far (wraps). They
+                                  never enter LANDING (no recovery), so the sound watches this */
     uint8_t  soft_stand;       /* standing after a soft landing that played out: until the next
                                   state check the booster alone does not jump (the state byte
                                   is still 0x60 there, pad decider 0x80085610) */
