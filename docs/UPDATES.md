@@ -19,6 +19,18 @@ Every platform updates itself from main via a GitHub release; no sign-in needed.
   game to exit, copies the staged files over the install folder and starts the game again.
 - Saves, settings and the disc import live in the pref folder and are never touched.
 - The install folder must be writable. Don't put the game in Program Files.
+- **Steam Deck**: uses the Linux build. SteamOS ships `curl` and `tar`. Keep the
+  game somewhere in your home folder (e.g. `~/Games/armored-corer`), not on a
+  read-only path. If it was added to Steam as a non-Steam game, the restart
+  relaunches it outside Steam; quit and start it from Steam again if you want
+  Steam Input / the overlay back.
+
+## Menu entry
+
+UPDATES is listed under SYSTEM > SETTINGS and in the hub's settings column on
+every platform (`garage.c`, `k_page_settings` / `k_col_items`). Until build
+fix/pc-update-menu it was still inside `#ifdef SDL_PLATFORM_ANDROID`, so PC
+builds had the updater code but no way to open it.
 
 ## Reverting
 

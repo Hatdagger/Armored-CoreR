@@ -82,11 +82,7 @@ static int item_available(int id) {
 }
 
 static const int k_col_items[X_COLS][X_ROWS_MAX + 1] = {   /* -1 ends a column */
-#ifdef SDL_PLATFORM_ANDROID
     { M_CONTROLS, M_AUDIO, M_VIDEO, M_AI, M_UPDATES, M_REIMPORT, M_QUIT, -1 },
-#else
-    { M_CONTROLS, M_AUDIO, M_VIDEO, M_AI, M_REIMPORT, M_QUIT, -1 },
-#endif
     { M_SAVE, M_LOAD, M_NEWGAME, -1 },
     { M_SPLIT, M_LAN, M_ONLINE, -1 },
     { M_AR_PP, M_AR_MOA, M_AR_MOA_SUB, M_AR_EX, M_ROGUE, -1 },
@@ -107,12 +103,9 @@ static const int k_page_main[] = { M_GARAGE, M_SHOP, M_ARENA, M_MISSIONS, M_NETW
 static const int k_page_garage[] = { M_ASSEMBLY, M_OPTIONS, M_PERFORMANCE, M_COLOR, M_TEST, M_BACK };
 static const int k_page_system[] = { M_SAVE, M_LOAD, M_NEWGAME, M_SETTINGS, M_QUIT, M_BACK };
 /* RE-IMPORT DISC: import a disc again over the old import (saves kept).
- * UPDATES only in the Android app (update.h); the PC gets new builds from GitHub. */
-#ifdef SDL_PLATFORM_ANDROID
+ * UPDATES on every platform with an updater (update.h): Android reads
+ * android-latest, Windows / Linux (Steam Deck) read desktop-latest. */
 static const int k_page_settings[] = { M_CONTROLS, M_VIDEO, M_AUDIO, M_AI, M_UPDATES, M_REIMPORT, M_BACK };
-#else
-static const int k_page_settings[] = { M_CONTROLS, M_VIDEO, M_AUDIO, M_AI, M_REIMPORT, M_BACK };
-#endif
 static const int k_page_rogue[] = { M_ASSEMBLY, M_EXIT_RUN };
 static const char *const k_page_title[GARAGE_PAGES] = { "MAIN MENU", "GARAGE", "SYSTEM", "SETTINGS" };
 static const int k_page_parent[GARAGE_PAGES] = { GARAGE_PAGE_MAIN, GARAGE_PAGE_MAIN, GARAGE_PAGE_MAIN, GARAGE_PAGE_SYSTEM };
