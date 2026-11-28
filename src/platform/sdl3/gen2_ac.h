@@ -45,5 +45,7 @@ void gen2_ac_follow(gen2_ac *g, const struct acr_gen2_ac *ac);
  * 1.5 for a start). 0 if the import has no walk clips (*out unchanged). */
 struct acr_gen2_gait;
 int  gen2_ac_gait(const gen2_ac *g, struct acr_gen2_gait *out);
+/* One line for the on-screen readout: clip, its time, clips loaded, who picks. */
+void gen2_ac_status(const gen2_ac *g, char *out, int size);
 
 #endif

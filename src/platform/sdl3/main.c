@@ -4656,6 +4656,22 @@ int main(int argc, char **argv) {
                                 draw ? 240 : won ? 120 : 255, draw ? 240 : won ? 230 : 80, draw ? 240 : won ? 255 : 60);
             }
         }
+        if (GEN2_ON() && !two_players && !g_net) {
+            /* [Gen 2] readout (no keyboard needed, e.g. handhelds): the opponent's
+             * AC2 motion and state, and the frame rate. */
+            static Uint64 fps_t0;
+            static int fps_frames, fps_shown;
+            const Uint64 fps_now = SDL_GetTicksNS();
+            ++fps_frames;
+            if (!fps_t0) fps_t0 = fps_now;
+            if (fps_now - fps_t0 >= 1000000000ull) { fps_shown = fps_frames; fps_frames = 0; fps_t0 = fps_now; }
+            char st[96], ln[160];
+            gen2_ac_status(g_gen2, st, sizeof st);
+            SDL_snprintf(ln, sizeof ln, "GEN2 %s  ST %d  %.0f KM/H  FPS %d", st, g_gen2_link_live ? g_gen2_link.ac.state : -1,
+                         g_gen2_link_live ? (double)acr_gen2_link_kmh(&g_gen2_link) : 0.0, fps_shown);
+            acr_hud_rect(12, g_vh - 22, g_vw - 24, 12, 0, 0, 0, 160, 1);
+            TEXT(16, g_vh - 20, ln);
+        }
         if (show_help && !two_players) {
             acr_hud_rect(12, 22, g_vw - 24, 128, 0, 0, 0, 160, 1);
             TEXT(20, 28, "MOVE: STICK/DPAD UP-DOWN  TURN: LEFT-RIGHT");

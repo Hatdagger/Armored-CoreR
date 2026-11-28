@@ -384,3 +384,11 @@ int gen2_ac_gait(const gen2_ac *g, acr_gen2_gait *out) {
     *out = t;
     return 1;
 }
+
+void gen2_ac_status(const gen2_ac *g, char *out, int size) {
+    if (!g) { SDL_snprintf(out, (size_t)size, "GEN 2 MODEL: NOT LOADED"); return; }
+    const gen2_clip *C = g->cur >= 0 && g->cur < g->nclip ? &g->clip[g->cur] : NULL;
+    SDL_snprintf(out, (size_t)size, "CLIP %s %.2f/%.2f  CLIPS %d  %s", C ? C->name : "NONE", (double)g->time,
+                 C ? (double)C->length : 0.0, g->nclip, g->forced ? "LOCKED" : g->driven ? "BY STATE" : "AUTO");
+    for (char *q = out; *q; ++q) if (*q >= 'a' && *q <= 'z') *q = (char)(*q - 32);
+}
