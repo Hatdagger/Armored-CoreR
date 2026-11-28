@@ -3459,6 +3459,9 @@ int main(int argc, char **argv) {
             }
             if (gcmd == GC_TEST) {   /* AC TEST: the test arena, the target built like you */
                 mode = 1;
+                /* [Gen 2] TEST OPPONENT: GEN 2 TEST AC, AI: the computer pilot flies it
+                 * (else AC TEST's target stands still until BACK+UP / F4). */
+                if (g_settings.gen2_test == 2 && !g_ai_mode) g_ai_mode = ACR_GEN1_AI_BALANCED;
                 memcpy(parts2, parts, sizeof parts2);
                 demo_load(dir, parts2, &ac_data[1], err, sizeof err);
                 set_rate(&clock, def, g_tick_rate);
