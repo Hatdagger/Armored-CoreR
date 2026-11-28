@@ -12,7 +12,7 @@ values, the disc addresses and every call that was made without the user.
 
 | Area | PR | Doc | What changed |
 | --- | --- | --- | --- |
-| Two-legged movement, from the game's code (2026-11-28) | see changelog | [two-legs.md](two-legs.md) | The whole two-legged state machine run in an emulator and matched tick for tick: pad read at step ends, turn wind-down, ground boost only from a walk with a 6-tick carry-on and hop, jump on the booster alone, take-off by its animation, landing timing. Supersedes the movement audit below. Rollback: branch `rollback/pre-two-legs`. |
+| Two-legged movement, from the game's code (2026-11-28) | #90 | [two-legs.md](two-legs.md) | The whole two-legged state machine run in an emulator and matched tick for tick: pad read at step ends, turn wind-down, ground boost only from a walk with a 6-tick carry-on and hop, jump on the booster alone, take-off by its animation, landing timing. Supersedes the movement audit below. Rollback: branch `rollback/pre-two-legs`. |
 | Movement | #34 | [movement.md](movement.md) | An audit found it already matched MoA. One fix: diagonal walking uses the set's own diagonal tracks (13-17 % faster than straight walking, as in the game). |
 | Boost, jump, landing, energy | #35 | [boost-energy.md](boost-energy.md) | Landings split into soft (< 4,481 fall speed, 8 ticks, any move cancels it) and hard (kneel, 16 ticks, can't be cancelled). Touchdown now stops the AC dead. |
 | Lock-on and FCS | #39 | [lockon.md](lockon.md) | Shots fly to the weapon's own range, not the FCS's. The lock range is a cylinder, not a sphere. Asymmetric FCS boxes are no longer turned 90°. |

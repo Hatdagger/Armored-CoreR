@@ -17,8 +17,8 @@ emulator comparison below is clean.
 
 - **Branch `rollback/pre-two-legs`** is main as it was before this change
   (commit `8eec34c`).
-- To undo on main: revert the merge commit of the pull request "Gen 1:
-  two-legged movement as the game runs it" (`git revert -m 1 <merge>`), or
+- To undo on main: revert the merge commit of pull request #90 ("Gen 1:
+  two-legged movement as the game runs it") with `git revert -m 1 <merge>`, or
   reset main to `rollback/pre-two-legs`.
 - Replays and online play: `ACR_REPLAY_RULES` went 12 -> 13. Replays saved
   before this are refused (not played wrongly); both players need the same

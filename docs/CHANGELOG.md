@@ -22,7 +22,7 @@ their old ground rules.
 
 **Replays / online.** `ACR_REPLAY_RULES` 12 -> 13: older replays are refused, both players need this build.
 
-**Way back.** Branch `rollback/pre-two-legs` is main before this (commit `8eec34c`). Revert the pull request's
+**Way back.** Branch `rollback/pre-two-legs` is main before this (commit `8eec34c`). Revert pull request #90's
 merge commit with `git revert -m 1 <merge>`.
 ## 2026-11-28: no fight frames between menus; menu A doesn't boost
 
