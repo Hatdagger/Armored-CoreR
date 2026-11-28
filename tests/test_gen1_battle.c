@@ -989,6 +989,23 @@ int main(void) {
         if (!(sb.f[0].ap < 8384)) printf("  self splash: shooter ap %d\n", sb.f[0].ap);
     }
 
+    /* Timed shells (WC-GN230 / WC-IR24): touching an AC is only the burst;
+     * the blast's attack counts once (no contact hit on top). */
+    {
+        static acr_gen1_battle tb;
+        acr_gen1_actions fire[2] = { { 1, 0, 0, 0 }, { 0 } }, na3[2] = { { 0 }, { 0 } };
+        const acr_gen1_input none3[2] = { { 0 }, { 0 } };
+        setup(&tb, 1500);
+        tb.f[0].weapons = 1; tb.f[0].weapon[0] = rifle(); tb.f[0].ammo[0] = 1;
+        tb.f[0].weapon[0].attack = 3025; tb.f[0].weapon[0].timed = 1;
+        tb.f[0].weapon[0].blast_on = 1; tb.f[0].weapon[0].blast = 0;
+        for (int k = 0; k < 6; ++k) acr_gen1_battle_step(&tb, none3, fire);
+        for (int k = 0; k < 60; ++k) acr_gen1_battle_step(&tb, none3, na3);
+        const int32_t took = 8384 - tb.f[1].ap, once = acr_gen1_hit_ap(3025, 27);
+        EXPECT(took > 0 && took <= once + 1);
+        if (!(took > 0 && took <= once + 1)) printf("  timed shell: took %d, one hit %d\n", took, once);
+    }
+
     /* Blade waves (VS 0x8007EB48): LS-2001 sends one only with Human PLUS
      * and boost held; LS-1000W always sends one and has no melee hit; the
      * swing drops every lock when it ends. */
