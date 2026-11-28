@@ -2,6 +2,23 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-11-28: no fight frames between menus; menu A doesn't boost
+
+**Why.** Owner: picking items in the hub sometimes flashed the last stage / test arena for a few frames and
+the AC boosted (A is both menu OK and boost).
+
+**Old behaviour.** The main loop draws the menus in a fixed order. When the hangar hub (drawn late) switched
+to a screen drawn earlier (Arena, Missions, Rogue, Settings, Controls, Saves, ...), that frame fell through
+into the fight: the old battle stepped with A held and was drawn and heard.
+
+**New behaviour.** Just before the fight section, any mode that isn't the fight goes round the loop again
+(`if (mode != MODE_FIGHT) continue;`). On the first fight frame after a menu, boost and fire for each player
+are ignored until released once, so the A that started the fight doesn't boost.
+
+**Revert.** Remove that `continue` line and the `latch` block / `g_was_fight` in `main.c`.
+
+**Files.** `src/platform/sdl3/main.c`.
+
 ## 2026-11-28: point-blank shot sounds, chips on every hit
 
 **Why.** Owner: up close, shots made no sound; ordinary gun hits never threw damage chips.

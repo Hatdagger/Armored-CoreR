@@ -645,6 +645,7 @@ static int next_part(const char *dir, int parts[SLOT_COUNT], int slot, demo_ac *
 #define MODE_SPLIT      16   /* MULTIPLAYER > SPLIT SCREEN */
 #define MODE_SAVES      17   /* SYSTEM > SAVE / LOAD: the save list (and player 2's save pick) */
 static int g_ai_mode = 0;
+static int g_was_fight;                  /* the last frame drawn was the fight (menu A latch) */
 static acr_gen1_ai_profile g_rogue_prof;
 static int g_plus2 = 0;                  /* the opponent's Human PLUS level (Rogue Arena) */
 static int g_plus_ai[2];                 /* Rogue Arena co-op: fighters 2 and 3's Human PLUS levels */
@@ -3684,6 +3685,13 @@ int main(int argc, char **argv) {
             garage_draw(&gui, &gdata, acr_render_hud(0, 0, pw, ph), elapsed);
             goto present;
         }
+        /* A screen above (the garage's hub, the net screens) can switch to a
+         * menu whose drawing came earlier in this loop. Without this the
+         * frame fell through to the fight: the last stage or the test arena
+         * showed for a frame, the fight stepped with the menu's A held and
+         * the AC boosted (sound and all). Go round again; the new screen
+         * draws next frame. */
+        if (mode != MODE_FIGHT) { g_was_fight = 0; continue; }
         /* Who uses what: one player gets the keyboard and the first controller;
          * with two players, player 2 takes the second controller (or the only
          * one, leaving player 1 the keyboard). */
@@ -3732,6 +3740,18 @@ int main(int argc, char **argv) {
             act[1].fire = (uint8_t)(ctl[1] && !back_held && (mod[1] ? SDL_GetGamepadAxis(ctl[1], SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) > 8000
                                                                     : controls_held(ctl[1], CT_FIRE)));
 
+        /* Coming in from a menu, the A that picked the fight may still be
+         * down: boost and fire wait until each is let go once. */
+        {
+            static int latch[2];
+            if (!g_was_fight) latch[0] = latch[1] = 1;
+            g_was_fight = 1;
+            for (int k = 0; k < 2; ++k) {
+                if (!latch[k]) continue;
+                if (!in2[k].boost && !act[k].fire) latch[k] = 0;
+                else in2[k].boost = act[k].fire = 0;
+            }
+        }
         /* A quick release of the booster between two steps still counts. */
         static int boost_released[2];
         for (int k = 0; k < 2; ++k) {
@@ -4689,6 +4709,7 @@ int main(int argc, char **argv) {
         }
         #undef TEXT
     present:;
+        if (mode != MODE_FIGHT) g_was_fight = 0;
         const char *shot = SDL_getenv("ACR_SHOT");
         int spw = 0, sph = 0;
         SDL_GetWindowSizeInPixels(window, &spw, &sph);
