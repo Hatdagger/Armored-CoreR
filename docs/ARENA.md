@@ -201,3 +201,17 @@ the PS1's short draw distance), so it stays off.
 
 - Missions calling `acr_gen1_arena_set_absent` when an arena pilot dies.
 - The player's emblem on the VS screen once EDIT EMBLEM exists.
+
+## All arenas open (2026-11-29)
+
+**Why:** until progression is added, the user wants every arena playable. The MoA arenas (MoA ARENA, the
+leg arenas, the Ex Arenas) were all locked behind earlier ladders.
+
+**What changed (`src/platform/sdl3/arena.c` only):** `all_open()` is on by default. Every arena row in
+the list and the hub is OPEN, and on any ladder you can challenge any rank above you (not only the next
+one, and MoA ARENA without first topping the sub arena). Still enforced: the leg arenas need their legs,
+the AC must be complete, and below you is rematches only. The rules in `src/gen1/acr_gen1_arena.c`, the
+ranks, wins and saves are unchanged.
+
+**To revert:** run with `ACR_ARENA_LOCKS=1` for the game's locks, or revert the merge commit.
+(`ACR_ARENA_UNLOCK=1` still works and opens everything either way.)
