@@ -35,6 +35,7 @@
 #define ACR_GEN1_ROGUE_ARENAS    9     /* runs draw from Master of Arena's arenas 0-8 only */
 #define ACR_GEN1_ROGUE_SAVED_MAX 24    /* parts saved for later */
 #define ACR_GEN1_ROGUE_NAME      20
+#define ACR_GEN1_ROGUE_ABOUT     200   /* an Arena opponent's profile text */
 
 /* ---- what the platform supplies ---- */
 
@@ -52,6 +53,7 @@ typedef struct acr_gen1_rogue_foe {
     /* The Arena (acr_gen1_arena.h); Rogue Arena doesn't use them. */
     uint32_t prize_money;      /* credits for a win */
     uint8_t  prize_part;       /* the game's prize id (0-22), 255 none */
+    char     about[ACR_GEN1_ROGUE_ABOUT];   /* profile text ("about" in its file), "" none */
 } acr_gen1_rogue_foe;
 
 /* What the prize rules need to know about a part beyond the catalogue. */

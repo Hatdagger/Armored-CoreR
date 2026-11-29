@@ -711,6 +711,7 @@ static void roster_file(roster_walk *w, const char *path) {
         }
         get_string(t, e, "pilot", f->pilot, sizeof f->pilot);
         get_string(t, e, "ac", f->ac, sizeof f->ac);
+        get_string(t, e, "about", f->about, sizeof f->about);   /* the profile text (Arena) */
         /* The AI editor's rows, as acr-import read them from its record. */
         acr_gen1_ai_profile *p = &f->ai;
         acr_gen1_ai_preset(p, ACR_GEN1_AI_BALANCED);
