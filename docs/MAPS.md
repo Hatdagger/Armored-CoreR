@@ -213,6 +213,8 @@ against the ACs.
 **To revert:** set MAP SIDE to OLD MIRROR, or revert the merge commit. Tests `gen1_units`, `gen1_stage`
 and `gen1_gimmick` run in the old mode (their fixtures are in old x); `gen1_stage` also checks the fix on.
 
+**Confirmed in play (2026-11-29):** MoA mission 1, Eliminate Fugitive, now matches the disc (the user found their way through it from memory on the first try).
+
 **Still to check in play:** arenas now flip too. Night City and other asymmetrical stages should now match
 the discs. Mission scripts with hand-set places (MoA maps 1, 7-10, 18 boxes) are converted through
 `ACR_GX`, so they should still trigger in the same spots.
