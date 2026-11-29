@@ -376,9 +376,11 @@ static acr_gen1_shot *free_shot(acr_gen1_battle *b) {
     return NULL;
 }
 
-static void spawn_shot(acr_gen1_battle *b, int i, int wi, int32_t side, int32_t dirx, int32_t diry, int32_t dirz) {
+static int32_t timed_fuse(acr_gen1_battle *b, int i, const acr_gen1_weapon *w);
+
+static acr_gen1_shot *spawn_shot(acr_gen1_battle *b, int i, int wi, int32_t side, int32_t dirx, int32_t diry, int32_t dirz) {
     acr_gen1_shot *s = free_shot(b);
-    if (!s) return;
+    if (!s) return NULL;
     int32_t sp = per_step(b, b->f[i].weapon[wi].speed);
     if (b->f[i].modern && b->f[i].weapon[wi].straight)        /* modern rockets: slower */
         sp = (int32_t)((int64_t)sp * MT(b, rocket_speed_pct, ROCKET_SPEED_PCT) / 100);
@@ -393,6 +395,8 @@ static void spawn_shot(acr_gen1_battle *b, int i, int wi, int32_t side, int32_t 
     s->vx = (int32_t)((int64_t)dirx * sp / 4096);
     s->vy = (int32_t)((int64_t)diry * sp / 4096);
     s->vz = (int32_t)((int64_t)dirz * sp / 4096);
+    s->fuse = 0;
+    return s;
 }
 
 /* 0x8007AEA4: a unit's loss from a hit. Energy: attack x (8 - n) / 8 + 1
@@ -1323,7 +1327,10 @@ static void fighter_step(acr_gen1_battle *b, int i, acr_gen1_actions a, int tick
     if (!acr_gen1_stance_ok(f)) return;
     if (f->swing || f->recover_ms || f->stagger) return;
     int32_t ax, ay, az;
-    if (f->locked && !w->straight) {
+    /* Timed shells fly along the barrel whatever the lock (the lead point
+     * only sets their fuse; heavy-back-cannons.md 2.7). */
+    const int32_t fuse = w->timed ? timed_fuse(b, i, w) : 0;
+    if (f->locked && !w->straight && !w->timed) {
         vec_of(f->lead_yaw, f->lead_pitch, &ax, &ay, &az);   /* VS 0x80081150: the lock's aim */
     } else {
         /* Along the facing, tilted with the view (+y is down). Modern: along
@@ -1360,7 +1367,8 @@ static void fighter_step(acr_gen1_battle *b, int i, acr_gen1_actions a, int tick
                 dz += (int32_t)(rnd(b) & (uint32_t)m) - h;
             }
             const int32_t side = two_sides ? (p ? 20 : -20) : n == 1 ? 0 : (s * 2 - (n - 1)) * 20;
-            spawn_shot(b, i, f->current, side, dx, dy, dz);
+            acr_gen1_shot *sh = spawn_shot(b, i, f->current, side, dx, dy, dz);
+            if (sh) sh->fuse = fuse;
             if (p && w->pellet_ammo && w->ammo) --f->ammo[f->current];
         }
         if (w->ammo) --f->ammo[f->current];
@@ -1586,7 +1594,8 @@ static void shots_step(acr_gen1_battle *b, int ticks) {
             const int32_t hp[3] = { (int32_t)-ex, (int32_t)ey, (int32_t)ez };
             acr_gen1_gimmicks_hit(&b->gim, hp, 100, attack);
             s->active = 0;                              /* into the arena */
-        } else if ((!s->missile && s->travelled > (w ? w->range : s->wave ? s->wave_range : ACR_GEN1_UNIT_RANGE)) || (!b->stage && s->y > 0)) {
+        } else if ((!s->missile && s->travelled > (w ? w->range : s->wave ? s->wave_range : ACR_GEN1_UNIT_RANGE)) ||
+                   (w && w->timed && s->fuse && s->travelled >= s->fuse) || (!b->stage && s->y > 0)) {
             /* Into the floor: a blast; out of range: only a timed shell's
              * fuse ends in one (a model shot that meets nothing just goes). */
             if (w && (s->y > 0 || w->timed)) spawn_blast(b, s->owner, w, s->x, s->y > 0 ? 0 : s->y, s->z);
@@ -1602,6 +1611,32 @@ static void shots_step(acr_gen1_battle *b, int ticks) {
             spawn_blast(b, s->owner, w, ex, ey, ez);
         }
     }
+}
+
+/* A timed shell's fuse (ACG1PLUS mapping/heavy-back-cannons.md 2.7): with a
+ * lock, the whole ticks the shell takes to reach where the target will be
+ * (lead solve 0x80015C18, 8 rounds of t = distance / speed from the
+ * muzzle); the shell itself is not aimed there. Returned as the distance
+ * the shell flies first (at least one tick's); 0 = no lock: the range. */
+static int32_t timed_fuse(acr_gen1_battle *b, int i, const acr_gen1_weapon *w) {
+    const acr_gen1_fighter *f = &b->f[i];
+    if (!f->locked || w->speed <= 0) return 0;
+    tview t;
+    if (!view_of(b, acr_gen1_battle_target_any(b, i), &t) || !t.alive) return 0;
+    int32_t m[3];
+    muzzle_at(b, i, m);
+    const int64_t px = t.x / 64, py = (t.y - t.up) / 64, pz = t.z / 64;
+    const int64_t vx = (t.x - t.px) / 64, vy = (t.y - t.py) / 64, vz = (t.z - t.pz) / 64;
+    const int64_t mx = m[0] / 64, my = m[1] / 64, mz = m[2] / 64, sp = w->speed;
+    int64_t ax = px, ay = py, az = pz, k = 0;
+    for (int r = 0; r < 8; ++r) {
+        const int64_t d = isqrt64((uint64_t)((ax - mx) * (ax - mx) + (ay - my) * (ay - my) + (az - mz) * (az - mz)));
+        k = d / sp;                                     /* whole ticks, rounded down */
+        ax = px + vx * k; ay = py + vy * k; az = pz + vz * k;
+    }
+    if (k < 1) k = 1;
+    const int64_t fuse = k * sp;
+    return fuse < w->range ? (int32_t)fuse : 0;
 }
 
 int acr_gen1_stance_ok(const acr_gen1_fighter *f) {

@@ -2,6 +2,20 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-11-28: timed shells fly straight and burst on a fuse (WC-GN230 / WC-IR24)
+
+**Why.** ACG1PLUS mapped the two heavy back cannons (`docs/research/gen1-heavy-back-cannons.md`).
+
+**Old behaviour.** Locked, the shell was aimed at the lead point and only burst on contact or at full range.
+
+**New behaviour.** The shell always flies along the barrel; locked, it bursts after the whole ticks it takes to
+reach the lead point (so a near miss still catches the target in the blast). Replay rules 13 → 14 (also covers
+today's quad / caterpillar and timed-shell changes); older replays are refused.
+
+**To revert.** Revert the PR (`timed_fuse` and `fuse` in `src/gen1/acr_gen1_battle.c` / `.h`, replay rules).
+
+**Checked.** All test suites. No dedicated fuse test yet. Not play-tested.
+
 ## 2026-11-28: timed shells hit once (WC-IR24 / WC-GN230)
 
 **Why.** Owner: WC-IR24 was killing ACs in 2 shots.
