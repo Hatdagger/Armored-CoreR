@@ -33,10 +33,12 @@ static const uint16_t k_weight[S_COUNT] = {
 };
 static int weight_of(int n) { return n > 0 && n < S_COUNT && k_weight[n] ? k_weight[n] : 1000; }
 
-#define RATE 22050
+#define RATE 22050      /* the game's own sample rate (the fight bank, the made screen sounds) */
+#define MIX_RATE 48000  /* the mix (2026-11-28: was 22,050 with nearest-sample reads, which sounded gritty) */
+#define DECLICK 96      /* frames a cut-off click fades out over (2 ms), so a restart doesn't pop */
 #define VOICES 48      /* the game has 22 for the fight (twice with split audio); the rest are for the menus' own sounds */
 
-typedef struct sample { float *pcm; int frames, loop_start; } sample;
+typedef struct sample { float *pcm; int frames, loop_start; double step; } sample;   /* step: its rate / MIX_RATE */
 static sample g_s[S_COUNT];
 
 static sample g_ui[SFX_UI_COUNT];      /* menu and screen sounds */
@@ -49,6 +51,7 @@ typedef struct voice {
     int weight;           /* priority (k_weight) */
     int n;                /* fight bank sample, 0 for menu sounds */
     int side;             /* split audio: the listener it was started for (0 / 1) */
+    int fade;             /* > 0: fading out over this many more frames, then stopped (DECLICK) */
 } voice;
 static voice g_v[VOICES];
 static SDL_AudioStream *g_stream;
@@ -93,10 +96,17 @@ static void SDLCALL feed(void *user, SDL_AudioStream *stream, int additional, in
                     p = (int)v->pos;
                     if (p < v->s->loop_start || p >= v->s->frames) { v->pos = v->s->loop_start; p = v->s->loop_start; }
                 }
-                const float x = v->s->pcm[p];
+                /* linear interpolation between this sample and the next (the loop's start at its end) */
+                const int q = p + 1 < v->s->frames ? p + 1 : (v->s->loop_start >= 0 && v->key ? v->s->loop_start : -1);
+                const float a = v->s->pcm[p], b = q >= 0 ? v->s->pcm[q] : 0.0f, fr = (float)(v->pos - (double)p);
+                float x = a + (b - a) * fr;
+                if (v->fade > 0) {
+                    x *= (float)v->fade / DECLICK;
+                    if (--v->fade == 0) { v->s = NULL; break; }
+                }
                 buf[2 * f] += x * v->l;
                 buf[2 * f + 1] += x * v->r;
-                v->pos += v->rate > 0 ? v->rate : 1.0;
+                v->pos += (v->rate > 0 ? v->rate : 1.0) * v->s->step;
             }
         }
         for (int f = 0; f < 2 * frames; ++f) buf[f] = SDL_clamp(buf[f], -1.0f, 1.0f);
@@ -122,6 +132,7 @@ static int load_wav(int n, const char *dir) {
     g_s[n].pcm = pcm;
     g_s[n].frames = frames;
     g_s[n].loop_start = -1;
+    g_s[n].step = (double)(spec.freq > 0 ? spec.freq : RATE) / MIX_RATE;
     return 1;
 }
 
@@ -142,6 +153,7 @@ static int load_named(const char *dir, const char *name, sample *out) {
     out->pcm = pcm;
     out->frames = frames;
     out->loop_start = -1;
+    out->step = (double)(spec.freq > 0 ? spec.freq : RATE) / MIX_RATE;   /* menu clicks: their own rate (2026-11-28 import) */
     return 1;
 }
 
@@ -183,10 +195,12 @@ int sfx_open(const char *import_dir) {
     /* Android: a roomier buffer, so the mixer never runs dry (crackles). */
     SDL_SetHint(SDL_HINT_AUDIO_DEVICE_SAMPLE_FRAMES, "1024");
 #endif
-    /* The mix is 22,050 Hz (the game's); the device stays at its own rate
-     * (48,000 on most phones) and SDL converts. Asking the device for
-     * 22,050 itself gave a crunchy, underrunning path on Android. */
-    const SDL_AudioSpec spec = { SDL_AUDIO_F32, 2, RATE };
+    /* The mix is 48,000 Hz, each sample read at its own rate with
+     * interpolation; the device stays at its own rate and SDL converts
+     * if it differs. (Before 2026-11-28 the mix was 22,050 Hz; asking the
+     * device itself for 22,050 gave a crunchy, underrunning path on
+     * Android, so the device is still left at its own rate.) */
+    const SDL_AudioSpec spec = { SDL_AUDIO_F32, 2, MIX_RATE };
     const SDL_AudioDeviceID dev = SDL_OpenAudioDevice(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, NULL);
     if (!dev) return 0;
     g_stream = SDL_CreateAudioStream(&spec, NULL);
@@ -216,7 +230,7 @@ int sfx_p2_output(uint32_t device) {
     if (g_dev2) SDL_CloseAudioDevice(g_dev2);
     g_stream2 = NULL; g_dev2 = 0;
     if (!device) return 1;
-    const SDL_AudioSpec spec = { SDL_AUDIO_F32, 2, RATE };
+    const SDL_AudioSpec spec = { SDL_AUDIO_F32, 2, MIX_RATE };
     const SDL_AudioDeviceID dev = SDL_OpenAudioDevice((SDL_AudioDeviceID)device, NULL);
     SDL_AudioStream *st = dev ? SDL_CreateAudioStream(&spec, NULL) : NULL;
     if (!st || !SDL_SetAudioStreamGetCallback(st, feed2, (void *)1) || !SDL_BindAudioStream(dev, st)) {
@@ -299,7 +313,7 @@ static void play_ex(int n, float vol, float pan, int sixteenths, int weight) {
     const int pick = pick_voice(n, weight);
     if (pick >= 0) {
         voice *v = &g_v[pick];
-        v->s = &g_s[n]; v->pos = 0; v->key = 0; v->n = n; v->weight = weight;
+        v->s = &g_s[n]; v->pos = 0; v->key = 0; v->n = n; v->weight = weight; v->fade = 0;
         v->rate = pitch_rate(sixteenths);
         set_levels(v, vol, pan);
     }
@@ -318,7 +332,15 @@ void sfx_set_ui(int id, float *pcm, int frames) {
     g_ui[id].pcm = pcm;
     g_ui[id].frames = pcm ? frames : 0;
     g_ui[id].loop_start = -1;
+    g_ui[id].step = (double)RATE / MIX_RATE;   /* the made screen sounds are 22,050 Hz */
     if (g_stream) SDL_UnlockAudioStream(g_stream);
+}
+
+const float *sfx_ui_pcm(int id, int *frames, int *rate) {
+    if (id < 0 || id >= SFX_UI_COUNT || !g_ui[id].pcm) return NULL;
+    *frames = g_ui[id].frames;
+    *rate = (int)(g_ui[id].step * MIX_RATE + 0.5);
+    return g_ui[id].pcm;
 }
 
 const float *sfx_sample(int n, int *frames) {
@@ -339,15 +361,18 @@ void sfx_ui(int id) {
     const float vol = g_menu;
     SDL_LockAudioStream(g_stream);
     int pick = -1;
-    for (int i = 0; i < VOICES && pick < 0; ++i) if (g_v[i].s == &g_ui[id] && id <= SFX_UI_EQUIP) pick = i;   /* a click restarts */
+    /* a click restarts: the one still sounding fades out over 2 ms (a hard cut pops) */
+    for (int i = 0; i < VOICES; ++i)
+        if (g_v[i].s == &g_ui[id] && id <= SFX_UI_EQUIP && !g_v[i].fade) g_v[i].fade = DECLICK;
     for (int i = 0; i < VOICES && pick < 0; ++i) if (!g_v[i].s) pick = i;
+    for (int i = 0; i < VOICES && pick < 0; ++i) if (g_v[i].s == &g_ui[id]) pick = i;   /* none free: reuse it */
     if (pick < 0) {
         double far = -1;
         for (int i = 0; i < VOICES; ++i) if (!g_v[i].key && g_v[i].pos > far) { far = g_v[i].pos; pick = i; }
     }
     if (pick >= 0) {
         voice *v = &g_v[pick];
-        v->s = &g_ui[id]; v->pos = 0; v->key = 0; v->n = 0; v->weight = 1000; v->rate = 1.0; v->side = -1;
+        v->s = &g_ui[id]; v->pos = 0; v->key = 0; v->n = 0; v->weight = 1000; v->rate = 1.0; v->side = -1; v->fade = 0;
         v->l = v->r = vol;
     }
     SDL_UnlockAudioStream(g_stream);
@@ -377,7 +402,7 @@ static void hold_ex(int key, int n, int on, float vol, float pan, int sixteenths
             const int pick = pick_voice(0, weight_of(n));
             if (pick >= 0) {
                 v = &g_v[pick];
-                v->s = &g_s[n]; v->pos = 0; v->key = key; v->n = n; v->weight = weight_of(n);
+                v->s = &g_s[n]; v->pos = 0; v->key = key; v->n = n; v->weight = weight_of(n); v->fade = 0;
                 if (g_log) SDL_Log("sfx #%02d loop on", n);
             }
         }
