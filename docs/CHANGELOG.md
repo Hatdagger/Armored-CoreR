@@ -2,6 +2,24 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-11-29: MISSIONS: folders by game
+
+**Why.** Owner: group the missions in folders by the game they are from: Armored Core, Project Phantasma, Master of
+Arena, Armored Core (R).
+
+**Old behaviour.** MISSIONS opened one list of every mission (P4, MoA's 20, Phantasma's 17).
+
+**New behaviour.** MISSIONS opens a folder screen (`MS_FOLDERS` in `missions.c`): ARMORED CORE, PROJECT
+PHANTASMA, MASTER OF ARENA, ARMORED CORE [R], each with its mission count. A folder opens its own list (the header
+shows the folder's name); B goes back to the folders, B again leaves. A folder with no missions (ARMORED CORE for
+now, and any disc not imported) is crossed out and A does nothing. Folder by id: `MOA-` Master of Arena, `PP-`
+Phantasma, `AC-` Armored Core (none yet), Armored-CoreR's own (P4 and later) the [R] folder. `ACR_MISSION=` still
+flies a mission directly.
+
+**To revert.** Revert this PR's merge commit.
+
+**Checked.** Builds; all 35 test suites. Not play-tested.
+
 ## 2026-11-29: Android: quitting the game removes it from recents and ends the app
 
 **Why.** Owner: on the Retroid Pocket 5 the game can't be swiped away in recents, and quitting from the game's menu

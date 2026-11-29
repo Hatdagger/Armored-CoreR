@@ -17,7 +17,13 @@
 #define GOOD UI_GOOD
 #define BAD UI_BAD
 
-enum { MS_LIST, MS_BRIEF, MS_ASK, MS_REPORT };
+enum { MS_LIST, MS_BRIEF, MS_ASK, MS_REPORT, MS_FOLDERS };
+
+/* The list's folders, one per game the missions come from (2026-11-29). */
+enum { MF_AC1, MF_PP, MF_MOA, MF_ACR, MF_COUNT };
+static const char *const k_folder_name[MF_COUNT] = {
+    "ARMORED CORE", "PROJECT PHANTASMA", "MASTER OF ARENA", "ARMORED CORE [R]",
+};
 
 #define LIST_ROWS 14
 #define TEXT_SIZE 12.0f
@@ -46,7 +52,32 @@ static struct {
     uint16_t foe_options;                   /* fighter 1's option bits (the challenger's after it comes) */
     char message[96];
     int message_ms, err, snd;
+    int folder, fcur;                       /* the open folder; the folder screen's cursor */
+    int vis[ACR_GEN1_MISSIONS_MAX], nvis;   /* the open folder's rows (list indices), in order */
+    int pos;                                /* the cursor within vis (M.cur = vis[pos]) */
 } M;
+
+/* Which folder a mission belongs to, by its id. */
+static int folder_of(const acr_gen1_mission_info *m) {
+    if (m->own) return MF_ACR;
+    if (!SDL_strncmp(m->id, "PP-", 3)) return MF_PP;
+    if (!SDL_strncmp(m->id, "MOA-", 4)) return MF_MOA;
+    if (!SDL_strncmp(m->id, "AC-", 3)) return MF_AC1;
+    return MF_ACR;
+}
+static int folder_count(int f) {
+    int n = 0;
+    for (int i = 0; i < M.list.count; ++i) n += folder_of(&M.list.m[i]) == f;
+    return n;
+}
+static void open_folder(int f) {
+    M.folder = f;
+    M.nvis = 0;
+    for (int i = 0; i < M.list.count; ++i)
+        if (folder_of(&M.list.m[i]) == f) M.vis[M.nvis++] = i;
+    M.pos = M.top = 0;
+    M.cur = M.nvis ? M.vis[0] : 0;
+}
 
 static acr_gen1_mission_record g_record;
 acr_gen1_mission_record *missions_record(void) { return &g_record; }
@@ -166,7 +197,7 @@ static void as_rolled(int row, acr_gen1_mission_info *out) {
 
 void missions_open(void) {
     roll_variants();
-    M.screen = MS_LIST;
+    M.screen = MS_FOLDERS;
     M.cur = M.top = 0;
     M.message[0] = 0;
     M.message_ms = 0;
@@ -235,7 +266,10 @@ int missions_launch(const char *id) {
     missions_open();
     for (int i = 0; i < M.list.count; ++i)
         if (!SDL_strcasecmp(M.list.m[i].id, id)) {
+            open_folder(folder_of(&M.list.m[i]));
+            for (int k = 0; k < M.nvis; ++k) if (M.vis[k] == i) M.pos = k;
             M.cur = i;
+            M.screen = MS_LIST;
             scroll_to_cursor();
             if (prepare_sortie()) { SDL_Log("missions: %s launched directly (ACR_MISSION)", id); return 1; }
             break;
@@ -286,8 +320,8 @@ static int step(int cur, int n, garage_action a) {
 }
 
 static void scroll_to_cursor(void) {
-    if (M.cur < M.top) M.top = M.cur;
-    if (M.cur >= M.top + LIST_ROWS) M.top = M.cur - LIST_ROWS + 1;
+    if (M.pos < M.top) M.top = M.pos;
+    if (M.pos >= M.top + LIST_ROWS) M.top = M.pos - LIST_ROWS + 1;
 }
 
 static int brief_pages(void) { return 1 + M.shown.pages; }   /* the mail header, then the text */
@@ -295,9 +329,24 @@ static int brief_pages(void) { return 1 + M.shown.pages; }   /* the mail header,
 static missions_command input(garage_action a) {
     acr_gen1_mission_info *m = &M.list.m[M.cur];
     switch (M.screen) {
-    case MS_LIST:
-        if (a == GA_UP || a == GA_DOWN) { M.cur = step(M.cur, M.list.count, a); scroll_to_cursor(); return MC_NONE; }
+    case MS_FOLDERS:
+        if (a == GA_UP || a == GA_DOWN) { M.fcur = step(M.fcur, MF_COUNT, a); return MC_NONE; }
         if (a == GA_CANCEL) return MC_LEAVE;
+        if (a == GA_OK) {
+            if (!folder_count(M.fcur)) { M.snd = -3; return MC_NONE; }   /* crossed out: nothing */
+            open_folder(M.fcur);
+            M.screen = MS_LIST;
+        }
+        return MC_NONE;
+    case MS_LIST:
+        if (a == GA_UP || a == GA_DOWN) {
+            M.pos = step(M.pos, M.nvis, a);
+            M.cur = M.nvis ? M.vis[M.pos] : 0;
+            scroll_to_cursor();
+            return MC_NONE;
+        }
+        if (a == GA_CANCEL) { M.screen = MS_FOLDERS; return MC_NONE; }
+        if (!M.nvis) return MC_NONE;
         /* Triangle / Tab reads a briefing that can't be flown yet. */
         if (a == GA_INFO || (a == GA_OK && m->playable)) {
             as_rolled(M.cur, &M.shown);
@@ -345,7 +394,7 @@ static missions_command input(garage_action a) {
 
 missions_command missions_input(garage_action a) {
     if (a == GA_NONE) return MC_NONE;
-    const int screen = M.screen, cur = M.cur, page = M.page, ask = M.ask;
+    const int screen = M.screen, cur = M.cur, page = M.page, ask = M.ask, fcur = M.fcur;
     M.err = 0;
     M.snd = -1;
     const missions_command c = input(a);
@@ -354,7 +403,7 @@ missions_command missions_input(garage_action a) {
         if (M.err) k = SFX_UI_BACK;
         else if (a == GA_OK) k = SFX_UI_OK;
         else if (a == GA_CANCEL) k = SFX_UI_BACK;
-        else if (M.screen != screen || M.cur != cur || M.page != page || M.ask != ask) k = SFX_UI_CURSOR;
+        else if (M.screen != screen || M.cur != cur || M.page != page || M.ask != ask || M.fcur != fcur) k = SFX_UI_CURSOR;
     }
     if (k >= 0) sfx_ui(k);
     return c;
@@ -412,16 +461,37 @@ static const char *status_of(const acr_gen1_mission_info *m, uint8_t c[3]) {
     return t;
 }
 
-static void draw_list(float hud_w) {
+static void draw_folders(float hud_w) {
     header(hud_w, "MISSIONS");
+    const float x = 40, w = SDL_max(560.0f, SDL_min(hud_w - 80.0f, 760.0f));
+    panel(x - 16, 48, w + 32, 34 + 22.0f * MF_COUNT);
+    acr_hud_text(x, 56, "FOLDER", DIM);
+    text_right(x + w, 56, "MISSIONS", DIM);
+    for (int f = 0; f < MF_COUNT; ++f) {
+        const float y = 78 + 22.0f * (float)f;
+        const int n = folder_count(f), sel = f == M.fcur;
+        if (sel) row_bar(x, y, w + 12);
+        const uint8_t r = n ? (sel ? 255 : 220) : 120, g = n ? (sel ? 220 : 230) : 135, b = n ? (sel ? 120 : 235) : 145;
+        acr_hud_text(x, y, k_folder_name[f], r, g, b);
+        if (!n)   /* not available yet: crossed out */
+            acr_hud_rect(x - 2, y + 3, 8.0f * (float)SDL_strlen(k_folder_name[f]) + 4, 1.5f, r, g, b, 255, 1);
+        char c[16];
+        SDL_snprintf(c, sizeof c, "%d", n);
+        text_right(x + w, y, n ? c : "-", r, g, b);
+    }
+    hints("UP/DOWN: CHOOSE   A: OPEN   B: BACK");
+}
+
+static void draw_list(float hud_w) {
+    header(hud_w, k_folder_name[M.folder]);
     const float x = 40, w = SDL_max(560.0f, SDL_min(hud_w - 80.0f, 760.0f));
     panel(x - 16, 48, w + 32, 34 + 22.0f * LIST_ROWS);
     acr_hud_text(x, 56, "MISSION", DIM);
     acr_hud_text(x + 236, 56, "REQUESTER", DIM);
     text_right(x + w - 136, 56, "REWARD", DIM);
     text_right(x + w, 56, "STATUS", DIM);
-    for (int i = 0; i < LIST_ROWS && M.top + i < M.list.count; ++i) {
-        const int row = M.top + i;
+    for (int i = 0; i < LIST_ROWS && M.top + i < M.nvis; ++i) {
+        const int row = M.vis[M.top + i];
         acr_gen1_mission_info shown_;
         as_rolled(row, &shown_);
         const acr_gen1_mission_info *m = &shown_;
@@ -446,9 +516,9 @@ static void draw_list(float hud_w) {
         const char *st = status_of(m, k);
         text_right(x + w, y, st, k[0], k[1], k[2]);
     }
-    if (M.list.count > LIST_ROWS) {
+    if (M.nvis > LIST_ROWS) {
         char line[32];
-        SDL_snprintf(line, sizeof line, "%d-%d / %d", M.top + 1, SDL_min(M.top + LIST_ROWS, M.list.count), M.list.count);
+        SDL_snprintf(line, sizeof line, "%d-%d / %d", M.top + 1, SDL_min(M.top + LIST_ROWS, M.nvis), M.nvis);
         text_right(x + w - 136 - 120, 56, line, DIM);
     }
     /* MISSION REPORT, as the game's SYSTEM screen gives it: Failure % is
@@ -612,6 +682,7 @@ static void draw_report(float hud_w, int elapsed_ms) {
 
 void missions_draw(float hud_w, int elapsed_ms) {
     switch (M.screen) {
+    case MS_FOLDERS: draw_folders(hud_w); break;
     case MS_LIST: draw_list(hud_w); break;
     case MS_BRIEF: case MS_ASK: draw_brief(hud_w); break;
     case MS_REPORT: draw_report(hud_w, elapsed_ms); break;
