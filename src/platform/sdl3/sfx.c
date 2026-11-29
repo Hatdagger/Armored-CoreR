@@ -75,6 +75,18 @@ static uint64_t g_fight_ns;
 
 /* ---- the mixer (the audio thread; the stream's lock guards g_v) ---- */
 
+/* The mix's ceiling (2026-11-29). Several loud sounds at once add up past
+ * full scale; cutting the tops off flat (the old hard clamp) is the harsh
+ * "recorded too loud" sound. Up to LIMIT_KNEE nothing changes; above it the
+ * signal is bent smoothly toward full scale and never reaches it. */
+#define LIMIT_KNEE 0.75f
+static float soft_limit(float x) {
+    const float a = fabsf(x);
+    if (a <= LIMIT_KNEE) return x;
+    const float y = LIMIT_KNEE + (1.0f - LIMIT_KNEE) * tanhf((a - LIMIT_KNEE) / (1.0f - LIMIT_KNEE));
+    return x < 0.0f ? -y : y;
+}
+
 static void SDLCALL feed(void *user, SDL_AudioStream *stream, int additional, int total) {
     (void)total;
     const int out = user != NULL;   /* 1: player 2's own output */
@@ -109,7 +121,7 @@ static void SDLCALL feed(void *user, SDL_AudioStream *stream, int additional, in
                 v->pos += (v->rate > 0 ? v->rate : 1.0) * v->s->step;
             }
         }
-        for (int f = 0; f < 2 * frames; ++f) buf[f] = SDL_clamp(buf[f], -1.0f, 1.0f);
+        for (int f = 0; f < 2 * frames; ++f) buf[f] = soft_limit(buf[f]);
         SDL_PutAudioStreamData(stream, buf, (int)(sizeof(float) * 2 * (size_t)frames));
         additional -= 8 * frames;
     }
@@ -190,19 +202,38 @@ int sfx_open(const char *import_dir) {
     for (int k = 0; k < 4; ++k) any |= load_named(import_dir, k_menu[k], &g_ui[k]);
     if (!any) return 0;
     load_loops(import_dir);
-    if (!SDL_WasInit(SDL_INIT_AUDIO) && !SDL_InitSubSystem(SDL_INIT_AUDIO)) return 0;
 #ifdef SDL_PLATFORM_ANDROID
-    /* Android: a roomier buffer, so the mixer never runs dry (crackles). */
+    /* Android: a roomier buffer (1,024 frames, about 21 ms), so the mixer
+     * never runs dry. Running dry is heard as a rasp over every sound, worst
+     * in the menus, where the device idles and wakes the mixer late. SDL
+     * only honours this on Android from release 3.2.14 (before that it was
+     * ignored and the mixer was fed in the device's own tiny bursts). */
     SDL_SetHint(SDL_HINT_AUDIO_DEVICE_SAMPLE_FRAMES, "1024");
 #endif
+    if (!SDL_WasInit(SDL_INIT_AUDIO) && !SDL_InitSubSystem(SDL_INIT_AUDIO)) return 0;
     /* The mix is 48,000 Hz, each sample read at its own rate with
      * interpolation; the device stays at its own rate and SDL converts
      * if it differs. (Before 2026-11-28 the mix was 22,050 Hz; asking the
      * device itself for 22,050 gave a crunchy, underrunning path on
      * Android, so the device is still left at its own rate.) */
     const SDL_AudioSpec spec = { SDL_AUDIO_F32, 2, MIX_RATE };
+#ifdef SDL_PLATFORM_ANDROID
+    /* Android has no device format of its own to report: left to itself SDL
+     * opens it at 16-bit 44,100 Hz, so the 48,000 Hz mix was converted down
+     * by SDL and back up by Android. Ask for the mix's own format instead
+     * (48,000 Hz is what current devices run at). */
+    const SDL_AudioDeviceID dev = SDL_OpenAudioDevice(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec);
+#else
     const SDL_AudioDeviceID dev = SDL_OpenAudioDevice(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, NULL);
+#endif
     if (!dev) return 0;
+    {
+        SDL_AudioSpec got;
+        int got_frames = 0;
+        if (SDL_GetAudioDeviceFormat(dev, &got, &got_frames))
+            SDL_Log("sfx: sound output %d Hz, %s, %d channels, %d frames a buffer", got.freq,
+                    SDL_GetAudioFormatName(got.format), got.channels, got_frames);
+    }
     g_stream = SDL_CreateAudioStream(&spec, NULL);
     if (!g_stream) { SDL_CloseAudioDevice(dev); return 0; }
     if (!SDL_SetAudioStreamGetCallback(g_stream, feed, NULL) || !SDL_BindAudioStream(dev, g_stream)) {

@@ -152,7 +152,7 @@ jobs:
 
       - name: Get SDL (the release CMakeLists.txt uses) and its Gradle wrapper
         run: |
-          git clone --depth 1 --branch release-3.2.10 https://github.com/libsdl-org/SDL.git "$RUNNER_TEMP/SDL"
+          git clone --depth 1 --branch release-3.2.30 https://github.com/libsdl-org/SDL.git "$RUNNER_TEMP/SDL"
           cp -r "$RUNNER_TEMP/SDL/android-project/gradle" "$RUNNER_TEMP/SDL/android-project/gradlew" android/
           chmod +x android/gradlew
 

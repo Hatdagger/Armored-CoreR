@@ -2,6 +2,44 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-11-29: Android sound: a real 21 ms buffer (SDL 3.2.30), device opened at the mix's format, soft ceiling
+
+**Why.** Owner: the sound quality "really sucks", worst in the menus, on the Retroid Pocket 5: like a recording
+whose source was too loud.
+
+**Found.**
+- The samples are clean: exported from the disc again and measured, the four menu clicks peak at 0.54-0.71 of
+  full scale with no clipped samples, and at the menu volume (0.7) one click cannot reach the mixer's ceiling.
+  So the menus' distortion is not in the sounds or the mix; it is in how Android is fed.
+- `sfx.c` asked Android for a 1,024-frame buffer ("so the mixer never runs dry"), but SDL 3.2.10's Android
+  (AAudio) code never read that hint: the stream was opened in low-latency mode at whatever burst size the
+  device picked, with three bursts of slack. A late wake-up of the mixer thread is then a hole of silence, and
+  many small holes a second are heard as a rasp over the sound. Menus are worst because the device idles there.
+  SDL fixed this in 3.2.14 ("AAudio: Implemented sample frames hint").
+- With no format asked for, SDL opened the Android device at 16-bit 44,100 Hz: the 48,000 Hz mix was converted
+  down by SDL, then up again by Android.
+- In fights several loud sounds add up past full scale and the mixer cut the tops off flat (hard clipping).
+
+**New behaviour.**
+- SDL `release-3.2.10` -> `release-3.2.30` (`CMakeLists.txt`, the android job in `build.yml`, `build.gradle`'s
+  message, `docs/ANDROID.md`). Same 3.2 line, bug fixes only; PC builds use it too.
+- `sfx.c` (Android only): the buffer hint is set before the audio starts and is now honoured (1,024 frames,
+  about 21 ms; sounds are that much later than before, well under a frame and a half). The device is asked
+  for the mix's own format (float, stereo, 48,000 Hz).
+- `sfx.c` (everywhere): the hard clamp is `soft_limit()`: unchanged up to 0.75 of full scale, bent smoothly
+  above (`LIMIT_KNEE`). Menu clicks never reach it.
+- The log says what was opened: `sfx: sound output 48000 Hz, F32LE, 2 channels, 1024 frames a buffer`.
+
+**To revert.** Revert this PR's merge commit. SDL only: put `release-3.2.10` back in the four files. Ceiling
+only: `soft_limit(buf[f])` back to `SDL_clamp(buf[f], -1.0f, 1.0f)` in `feed`. Device format only: pass `NULL`
+again to `SDL_OpenAudioDevice` in `sfx_open`.
+
+**If it still rasps on Android.** Next thing to try: `SDL_SetHint(SDL_HINT_ANDROID_LOW_LATENCY_AUDIO, "0")`
+beside the buffer hint (Android's ordinary, larger-buffered output), or a bigger buffer ("2048").
+
+**Checked.** PC build with SDL 3.2.30 and all 35 test suites; sample levels measured from a Master of Arena
+import. Not heard on Android: the cause was found by reading SDL's Android code, not on a device.
+
 ## 2026-11-28: PAINT: no right panel, a large preview that zooms on the part being coloured
 
 **Why.** Owner: remove the menu on the right of the paint screen; make the preview much larger and zoomed in; zoom

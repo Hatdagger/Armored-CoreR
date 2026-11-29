@@ -83,7 +83,7 @@ confirm on Android's own install screen. The import and the saves are kept.
   `.github/workflows/build.yml` builds it with GitHub's Android SDK and NDK.
 
 Building it yourself: install the Android SDK and NDK, clone SDL
-`release-3.2.10`, copy its `android-project/gradle` and `gradlew` into
+`release-3.2.30`, copy its `android-project/gradle` and `gradlew` into
 `android/`, then `cd android && ./gradlew assembleRelease -PsdlDir=PATH_TO_SDL`.
 
 ## Not yet
