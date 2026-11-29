@@ -2,6 +2,19 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-11-29: Arena profile: shorter text box, bigger AC picture
+
+**Why.** Owner: the text box was too tall, Human PLUS not needed, the AC picture should be bigger / closer.
+
+**Old behaviour.** Text box 200 high (8 lines) from y 222; picture box 164 high, 42% of the width; "HUMAN+" in
+the rank box; profile camera framed the AC at 1.10 x its height, eye back by its width / 2.
+
+**New behaviour.** Text box 116 high (4 lines) from y 308, emblem 84. Picture box 250 high, half the width; the
+PILOT / AC box grows to match. No Human PLUS mark. Camera framing 1.02 x the height, eye back by width / 4
+(`arena_draw_profile_ac` in `main.c`), so the AC fills the box.
+
+**To revert.** Revert this PR's merge commit.
+
 ## 2026-11-29: Arena list + profile: sized for a 4:3 CRT at 240p
 
 **Why.** Owner: text too small, rows too small, prize box not needed; everything must read on a 4:3 CRT at 240p.

@@ -1481,8 +1481,9 @@ static void rogue_draw_ac(const int parts[SLOT_COUNT], const uint8_t colours[4][
     float proj[16], viewm[16], eye[3], fwd[3] = { 0, 0, 1 }, up[3] = { 0, 1, 0 };
     if (g_portrait_profile && !lying) {
         /* the whole AC from about core height, looking up a little (~7 deg) */
-        const float shown = tall * 1.10f, cy = (mn[1] + mx[1]) * 0.5f;
-        const float dist = shown * 0.5f / SDL_tanf(fov * 0.5f) + wide * 0.5f;
+        /* tight: the AC fills the box (owner, 2026-11-29) */
+        const float shown = tall * 1.02f, cy = (mn[1] + mx[1]) * 0.5f;
+        const float dist = shown * 0.5f / SDL_tanf(fov * 0.5f) + wide * 0.25f;
         const float drop = dist * 0.12f;
         eye[0] = 0; eye[1] = cy - drop; eye[2] = -dist;
         fwd[1] = drop / dist;
