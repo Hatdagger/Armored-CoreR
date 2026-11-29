@@ -11,6 +11,9 @@ option(ACR_BUILD_GAME "Build the SDL3 window shell (downloads SDL3)" ON)
 if(ANDROID)
     set(ACR_RENDER_GLES ON CACHE BOOL "" FORCE)
 endif()
+# Release gate: Gen 2 content (the AC2 test AC, AC2 hand weapons such as the
+# rifle) stays out of the game unless this is ON. Gen 2 testing: -DACR_GEN2=ON.
+option(ACR_GEN2 "Include Gen 2 (Armored Core 2) test content: test AC, AC2 weapons" OFF)
 option(ACR_RENDER_GLES "Draw with OpenGL ES (Android) instead of OpenGL 2.1" OFF)
 
 if(MSVC)
@@ -288,6 +291,9 @@ if(ACR_BUILD_GAME)
     # CI passes the Actions run number so the PC updater knows its build.
     set(ACR_BUILD_NUMBER 0 CACHE STRING "Build number (CI run number; 0 = local build)")
     target_compile_definitions(armored-corer PRIVATE ACR_BUILD_NUMBER=${ACR_BUILD_NUMBER})
+    if(ACR_GEN2)
+        target_compile_definitions(armored-corer PRIVATE ACR_GEN2=1)
+    endif()
     if(WIN32)
         target_link_libraries(armored-corer PRIVATE ws2_32)
     endif()
