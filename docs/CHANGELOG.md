@@ -2,6 +2,20 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-11-29: Arena list + profile: sized for a 4:3 CRT at 240p
+
+**Why.** Owner: text too small, rows too small, prize box not needed; everything must read on a 4:3 CRT at 240p.
+
+**Old behaviour.** 8-unit text (4 TV lines at 240p), 14 list rows of 24, a prize / part / status box on the profile.
+
+**New behaviour.** Smallest text 16 (the font's own 8 lines at 240p), names and rank 24 (`TXT_S` / `TXT_L` in
+`arena.c`). List: 7 rows of 48 a page, names cut at 16 characters. Profile: RANK box (Human PLUS as "HUMAN+" on
+its right), PILOT / AC box (labels 16 over names 24), AC picture, and the emblem (96) + profile text (16, 22 apart,
+up to 8 lines) box. Prize, part and the challenge / rematch line are gone from the screen; what A does is in the
+footer. The footer and header are the shared UI ones, unchanged here.
+
+**To revert.** Revert this PR's merge commit.
+
 ## 2026-11-29: Arena: ranking list + pilot profile screens; profile pose fixed
 
 **Why.** Owner: the previous profile pose broke the arms off (pieces floating beside the AC); and the Arena menu
