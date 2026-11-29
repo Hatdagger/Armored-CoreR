@@ -2,6 +2,27 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-11-28: details window (Y); A fits again; shop in the two-box layout; loading card back to the hub
+
+**Why.** Owner: highlighting a part shouldn't fit it (A fits, with the confirm sound); Y should bring up a details
+page like the original shop's, with the part's shop text; the shop should follow ASSEMBLY's layout but keep the
+tabs; a loading card both ways between the hub and gameplay.
+
+**Old behaviour (#107/#108).** ASSEMBLY left / right fitted the part at once; Y showed specs in the AC box.
+Shop: list | details | model panes; Y switched BUY / SELL. The loading card only came before a fight.
+
+**New behaviour.**
+- ASSEMBLY: left / right only look; A fits (equip sound; refusal = back sound and the reason).
+- Y / Triangle (ASSEMBLY parts and options, SHOP): the details window over the CRT: NAME, TYPE, PRICE and
+  every number in two columns (ASSEMBLY: against the fitted part, better bright / worse orange), the shop's
+  text under them. Navigation keeps working under it (it follows the cursor); Y or B closes it.
+- Shop: BUY / SELL tabs on L1 / R1, folder tabs on left / right; part list with prices on the left; the part
+  turning on the right with PRICE (or SELLS FOR) and CREDITS under it; shop text across the bottom.
+- Coming back from a fight shows the card too (RAVEN NET // DEBRIEF, RETURNING...). It only covers the first
+  frames; nothing is held. ui_transition_start's argument is now 0 fade / 1 into a fight / 2 out of one.
+
+**Revert.** `git revert` this PR's merge commit.
+
 ## 2026-11-28: ASSEMBLY in the original garage's layout and navigation; option parts on their own tab
 
 **Why.** Owner, from a Project Phantasma garage recording: keep our CRT look but use the original's layout and

@@ -4820,7 +4820,8 @@ int main(int argc, char **argv) {
             const Uint64 tnow = SDL_GetTicks();
             const int screen_ = mode * 100 + (mode == 0 ? gui.screen : 0);   /* the garage's own pages too */
             if (screen_ != shown_mode) {
-                if (shown_mode != -1) ui_transition_start(mode == MODE_FIGHT, tnow);
+                if (shown_mode != -1)   /* the card both ways between the hub and a fight */
+                    ui_transition_start(mode == MODE_FIGHT ? 1 : shown_mode / 100 == MODE_FIGHT ? 2 : 0, tnow);
                 shown_mode = screen_;
             }
             int tpw = 0, tph = 0;

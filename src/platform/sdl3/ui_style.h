@@ -42,7 +42,9 @@ void ui_select(float x, float y, float w, float h);
 
 /* ---- screen changes ---- */
 /* Say the screen changed (call when the game's screen differs from the
- * last frame's); `to_fight` shows the loading card first. */
+ * last frame's); `to_fight` 1 shows the loading card before a fight (and
+ * holds the fight clock under it), 2 the card on the way back to the hub
+ * (it only covers the first frames; nothing is held), 0 a short fade. */
 void ui_transition_start(int to_fight, uint64_t now_ms);
 /* While the loading card is fully up: the fight should not run yet. */
 int ui_transition_holding(uint64_t now_ms);

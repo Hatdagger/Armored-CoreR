@@ -69,14 +69,14 @@ static int g_fight, g_on, g_frames;
 
 void ui_transition_start(int to_fight, uint64_t now_ms) {
     g_start_ms = now_ms;
-    g_fight = to_fight;
+    g_fight = to_fight;   /* 0 a menu fade, 1 into a fight, 2 out of one (back to the hub) */
     g_on = 1;
     g_frames = 0;
 
 }
 
 int ui_transition_holding(uint64_t now_ms) {
-    return g_on && g_fight && (now_ms - g_start_ms < HOLD_MS || g_frames < HOLD_FRAMES);
+    return g_on && g_fight == 1 && (now_ms - g_start_ms < HOLD_MS || g_frames < HOLD_FRAMES);
 }
 
 void ui_transition_draw(float hud_w, uint64_t now_ms) {
@@ -101,9 +101,11 @@ void ui_transition_draw(float hud_w, uint64_t now_ms) {
     acr_hud_rect(cx, cy, cw, ch, 0x16, 0x18, 0x1c, a, 1);
     acr_hud_rect(cx, cy, cw, ch, 0x8d, 0x9a, 0xa3, a, 0);
     acr_hud_rect(cx, cy, 4, ch, 0xd8, 0x32, 0x2a, a, 1);
-    acr_hud_text_size(cx + 18, cy + 12, "RAVEN NET // SORTIE", 7.5f, 0xc9, 0xc2, 0xb2, a);
+    const int back = g_fight == 2;
+    acr_hud_text_size(cx + 18, cy + 12, back ? "RAVEN NET // DEBRIEF" : "RAVEN NET // SORTIE", 7.5f, 0xc9, 0xc2, 0xb2, a);
     static const char *const k_dots[] = { "PREPARING AC", "PREPARING AC.", "PREPARING AC..", "PREPARING AC..." };
-    acr_hud_text_size(cx + 18, cy + 28, k_dots[(t / 180) % 4], 12, 0xf1, 0xe6, 0xc8, a);
+    static const char *const k_back[] = { "RETURNING", "RETURNING.", "RETURNING..", "RETURNING..." };
+    acr_hud_text_size(cx + 18, cy + 28, (back ? k_back : k_dots)[(t / 180) % 4], 12, 0xf1, 0xe6, 0xc8, a);
     const float p = t < HOLD_MS ? (float)t / HOLD_MS : 1.0f;   /* fills over the hold */
     acr_hud_rect(cx + 18, cy + 54, cw - 36, 6, 0x3b, 0x39, 0x36, a, 1);
     acr_hud_rect(cx + 18, cy + 54, (cw - 36) * p, 6, 0xd8, 0x32, 0x2a, a, 1);
