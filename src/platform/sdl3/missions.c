@@ -594,7 +594,8 @@ static void draw_brief(float hud_w) {
             acr_hud_text(x, y, line, DIM);
         }
         else {
-            acr_hud_text(x, y, "FROM YOUR MASTER OF ARENA DISC.", DIM);
+            acr_hud_text(x, y, SDL_strncmp(m->id, "PP-", 3) == 0 ? "FROM YOUR PROJECT PHANTASMA DISC."
+                                                         : "FROM YOUR MASTER OF ARENA DISC.", DIM);
             if (!m->pages) acr_hud_text(x, y + 16, "THE DISC HAS NO BRIEFING FOR THIS MISSION.", DIM);
         }
     } else {

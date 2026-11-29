@@ -311,3 +311,22 @@ Project Phantasma's maps are stages 50-66 (`ACR_STAGE=50` opens one in AC
 TEST). AC1's missions use the same briefing table but a different file
 layout; not imported yet (docs/research/gen1-stages.md, "Armored Core (AC1)
 missions").
+
+## Phantasma play-test reports (2026-11-29)
+
+Fixed: a Phantasma briefing said "FROM YOUR MASTER OF ARENA DISC". It now says "FROM YOUR PROJECT
+PHANTASMA DISC" (`src/platform/sdl3/missions.c`). To undo it, put the old single line back.
+
+Still open. All 17 PP missions still use the "clear everything" stand-in, because their scripts aren't read yet:
+- **PP-00 Infiltrate Amber Base:** the mission doesn't play through. The 4 generators around the entrance
+  should be destructible, and destroying them should turn off the blue shield gate. The drop ship that
+  brings the AC never leaves. The intro movie of the drop ship coming in doesn't play (cutscenes aren't in
+  yet). The roof cannons fire like a machine gun. ACG1PLUS `stage-enemies.md` lists mission 0's family E
+  "long-range cannon" (placement type 4, ×5, attack 100) as 1 shot every 6 ticks, so a fast rate may be
+  right for that type. The heavy-shot units could be type 1 (×2, AP 6,000, attack 4,000, impact 60).
+  Match these in play.
+- **PP-01 Search and Destroy:** the spawn points are wrong. Parts of the terrain float in the sky, and there
+  are black holes in the floor (stage geometry import for map 51). The heavy MT spawns stuck between objects
+  and never moves or chases the player. The tanks work as intended.
+- Next: read PP mission modules (FDAT 5×n+k) for the door/shield trigger, the drop-ship exit and the spawn
+  points, the same way MoA's were read. ACG1PLUS has only the enemy table for these, not the scripts.
