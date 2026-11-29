@@ -330,3 +330,9 @@ Still open. All 17 PP missions still use the "clear everything" stand-in, becaus
   and never moves or chases the player. The tanks work as intended.
 - Next: read PP mission modules (FDAT 5×n+k) for the door/shield trigger, the drop-ship exit and the spawn
   points, the same way MoA's were read. ACG1PLUS has only the enemy table for these, not the scripts.
+- **PP-02 Rescue the Allies:** the convoy should drive through the stage, but it stands still (no route
+  follower for PP units yet; MoA map 1's ships use one). The map feels flipped on an axis. That may be the
+  same import fault as PP-01's floating terrain, so check the PP stage/placement axis convention first,
+  since it could fix several maps at once. Enemy ACs don't boost, fly or chase. PP mission ACs run a
+  per-mission scripted brain (ACG1PLUS `stage-enemies.md` §6, family J, bytecode not decoded), and
+  that brain isn't ported.
