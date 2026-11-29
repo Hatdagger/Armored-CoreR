@@ -394,7 +394,7 @@ static garage_command choose(garage_ui *ui, garage_data *d, int id, int *err) {
             ui->paint_step = 0;
             ui->paint_menu = 1;
             return GC_NONE;
-        case M_SHOP: ui->screen = 2; ui->confirm = 0; ui->shop = ui->shop_top = 0; return GC_NONE;
+        case M_SHOP: ui->screen = 2; ui->confirm = 0; ui->specs_open = 0; ui->shop = ui->shop_top = 0; return GC_NONE;
         case M_ROGUE: return GC_ROGUE;
         case M_ARENA: ui->arena_row = -1; return GC_ARENA;   /* the whole list */
         /* the hub's arena entries open their own arena (arena_open_at): Phantasma, MoA SUB-ARENA, MoA ladders, then the Ex Arenas list */
@@ -483,9 +483,9 @@ static garage_command assembly_fit(garage_ui *ui, garage_data *d, int quiet_if_f
 
 /* GARAGE > ASSEMBLY, the original garage's navigation (user, 2026-11-28,
  * from a Project Phantasma recording): two tabs, L1 / R1 switch them.
- * PARTS: up / down change the slot (the box's arrows), left / right change
- * the part and put it on the AC straight away, as the original; A fits
- * again if a part was refused; Y shows the part's specs in the AC box.
+ * PARTS: up / down change the slot (the box's arrows), left / right look
+ * through the parts you own; A fits the one shown (with the equip sound);
+ * Y opens the details window (numbers and the shop's text).
  * OPTIONS: the option parts as a check list, up / down choose, A fits or
  * takes off. */
 static garage_command assembly_input(garage_ui *ui, garage_data *d, garage_action a) {
@@ -493,7 +493,9 @@ static garage_command assembly_input(garage_ui *ui, garage_data *d, garage_actio
         ui->asm_tab = !ui->asm_tab; ui->specs_open = 0; sfx_ui(SFX_UI_CURSOR);
         return GC_NONE;
     }
+    if (a == GA_CANCEL && ui->specs_open) { ui->specs_open = 0; sfx_ui(SFX_UI_BACK); return GC_NONE; }
     if (a == GA_CANCEL) { ui->screen = 0; ui->specs_open = 0; ui->asm_tab = 0; sfx_ui(SFX_UI_BACK); return GC_NONE; }
+    if (a == GA_INFO) { ui->specs_open = !ui->specs_open; sfx_ui(ui->specs_open ? SFX_UI_OK : SFX_UI_BACK); return GC_NONE; }
     if (ui->asm_tab) {   /* OPTIONS */
         int l[ACR_GEN1_OPTION_MAX];
         const int n = option_list(d, l);
@@ -522,7 +524,6 @@ static garage_command assembly_input(garage_ui *ui, garage_data *d, garage_actio
         sfx_ui(SFX_UI_CURSOR);
         return GC_NONE;
     }
-    if (a == GA_INFO) { ui->specs_open = !ui->specs_open; sfx_ui(ui->specs_open ? SFX_UI_OK : SFX_UI_BACK); return GC_NONE; }
     int list[LIST_MAX];
     const int n = assembly_list(ui, d, list);
     if ((a == GA_LEFT || a == GA_RIGHT) && n > 1) {
@@ -530,11 +531,12 @@ static garage_command assembly_input(garage_ui *ui, garage_data *d, garage_actio
         ui->asm_dir = a == GA_LEFT ? -1 : 1;
         ui->asm_dir_ms = 0;
         sfx_ui(SFX_UI_CURSOR);
-        return assembly_fit(ui, d, 1);
+        return GC_NONE;   /* looking is not fitting (user, 2026-11-28): A fits */
     }
     if (a == GA_OK) {
         const garage_command c = assembly_fit(ui, d, 0);
         if (c == GC_CHANGED) { sfx_ui(SFX_UI_EQUIP); if (!ui->message_ms) say(ui, "EQUIPPED."); }
+        else if (!ui->message_ms) sfx_ui(SFX_UI_BACK);
         return c;
     }
     return GC_NONE;
@@ -604,6 +606,8 @@ garage_command garage_input(garage_ui *ui, garage_data *d, garage_action a) {
         move_cursor(&ui->shop, &ui->shop_top, shop_list(ui, d, slist), 0);
         return GC_CHANGED;
     }
+    if (a == GA_INFO) { ui->specs_open = !ui->specs_open; sfx_ui(ui->specs_open ? SFX_UI_OK : SFX_UI_BACK); return GC_NONE; }
+    if (a == GA_CANCEL && ui->specs_open) { ui->specs_open = 0; sfx_ui(SFX_UI_BACK); return GC_NONE; }
     if (a == GA_UP) { move_cursor(&ui->shop, &ui->shop_top, n, -1); sfx_ui(SFX_UI_CURSOR); }
     if (a == GA_DOWN) { move_cursor(&ui->shop, &ui->shop_top, n, 1); sfx_ui(SFX_UI_CURSOR); }
     if ((a == GA_LEFT || a == GA_RIGHT) && !ui->shop_sell) {   /* SELL has no folders */
@@ -611,11 +615,11 @@ garage_command garage_input(garage_ui *ui, garage_data *d, garage_action a) {
         ui->shop_cat = (ui->shop_cat + (a == GA_LEFT ? ACR_GEN1_CAT_COUNT - 1 : 1)) % ACR_GEN1_CAT_COUNT;
         ui->shop = ui->shop_top = 0;
     }
-    if (a == GA_PREV_TAB || a == GA_NEXT_TAB || a == GA_INFO) {
+    if (a == GA_PREV_TAB || a == GA_NEXT_TAB) {   /* L1 / R1: BUY and SELL tabs */
         ui->shop_sell = !ui->shop_sell; ui->shop = ui->shop_top = 0; sfx_ui(SFX_UI_CURSOR);
     }
     if (a == GA_CANCEL) { ui->screen = 0; sfx_ui(SFX_UI_BACK); }
-    if (a == GA_OK && n > 0) { ui->confirm = 1; sfx_ui(SFX_UI_OK); }
+    if (a == GA_OK && n > 0) { ui->confirm = 1; ui->specs_open = 0; sfx_ui(SFX_UI_OK); }
     return GC_NONE;
 }
 
@@ -805,7 +809,7 @@ static void cand_box(const garage_ui *ui, float hud_w, float *x, float *y, float
 int garage_option_model(const garage_ui *ui, const garage_data *d, float hud_w,
                         float *x, float *y, float *w, float *h) {
     const int tab = ui->screen == 1 && ui->asm_tab;   /* ASSEMBLY's OPTIONS tab */
-    if (ui->screen != 4 && !(tab && pop_booted(ui))) return -1;
+    if (ui->screen != 4 && !(tab && pop_booted(ui) && !ui->specs_open)) return -1;
     int l[ACR_GEN1_OPTION_MAX];
     const int n = option_list(d, l);
     if (n == 0 || ui->opt >= n) return -1;
@@ -1203,35 +1207,6 @@ static void pop_desc(const garage_data *d, int cat, int index, const pop_geo *g,
     }
     pwrapped(p->lx, p->desc, g->cw - 2 * POP_PAD, all, 10, 3, POP_G);
 }
-/* Spec rows (label, number) from y down to `bottom`; against `fitted`
- * (not -1): better in bright green, worse in orange. */
-static void pop_specs(const garage_data *d, int cat, int index, int fitted, float x, float w, float y, float bottom) {
-    if (index < 0 || index == ACR_GEN1_NO_PART) return;
-    char v_text[24];
-    const float rh = 14;
-    SDL_snprintf(v_text, sizeof v_text, "%u", (unsigned)d->cat->part[cat][index].price);
-    ptext(x, y, "PRICE", 9, POP_GD);
-    ptext_right(x + w, y, v_text, 9, POP_G);
-    y += rh;
-    if (!d->specs || !d->specs->present[cat][index]) return;
-    for (size_t r = 0; r < SDL_arraysize(k_spec_rows) && y + rh <= bottom; ++r) {
-        const int32_t v = d->specs->v[cat][index][k_spec_rows[r].key];
-        if (v == DEMO_SPEC_NONE) continue;
-        uint8_t cr = 0x7d, cg = 0xff, cb = 0x7d;
-        if (fitted >= 0 && fitted != ACR_GEN1_NO_PART && fitted != index && d->specs->present[cat][fitted]) {
-            const int32_t f = d->specs->v[cat][fitted][k_spec_rows[r].key];
-            if (f != DEMO_SPEC_NONE && f != v && k_spec_rows[r].better) {
-                if ((v > f) == (k_spec_rows[r].better > 0)) { cr = 0xe8; cg = 0xff; cb = 0xe8; }
-                else { cr = 0xff; cg = 0x8a; cb = 0x60; }
-            }
-        }
-        SDL_snprintf(v_text, sizeof v_text, "%ld", (long)v);
-        ptext(x, y, k_spec_rows[r].label, 9, POP_GD);
-        ptext_right(x + w, y, v_text, 9, cr, cg, cb);
-        y += rh;
-    }
-}
-
 /* The window behind the 3D models: dims the hangar, the bezel and the
  * dark tube (opening while it boots). */
 static void pop_back(const garage_ui *ui, float hud_w) {
@@ -1311,13 +1286,13 @@ static void asm_geo_get(float hud_w, asm_geo *a) {
     a->my1 = a->bottom - 64;
 }
 
+static void shop_geo_get(float hud_w, asm_geo *a);
+static void details_window(const garage_data *d, int cat, int index, int fitted, float hud_w);
 static void cand_box(const garage_ui *ui, float hud_w, float *x, float *y, float *w, float *h) {
     if (ui->screen == 2) {
-        pop_geo g;
-        pop_panes p;
-        pop_geo_get(hud_w, &g);
-        pop_panes_get(&g, 1, &p);
-        *x = p.rx + 6; *y = p.top + 24; *w = p.rw - 12; *h = p.bottom - p.top - 30;
+        asm_geo s;
+        shop_geo_get(hud_w, &s);
+        *x = s.rx + 6; *y = s.top + 22; *w = s.rw - 12; *h = s.my1 - s.top - 26;
         return;
     }
     asm_geo a;
@@ -1332,12 +1307,12 @@ int garage_candidate_model(const garage_ui *ui, const garage_data *d, float hud_
     if (ui->screen == 2) {
         static int slist[SHOP_MAX];
         const int n = shop_list(ui, d, slist);
-        if (n == 0 || ui->confirm) return 0;
+        if (n == 0 || ui->confirm || ui->specs_open) return 0;
         const int e = slist[ui->shop < n ? ui->shop : n - 1];
         *kind = k_cat_folder[SHOP_CAT(e)];
         *index = SHOP_PART(e);
     } else {
-        if (ui->asm_tab) return 0;   /* OPTIONS: garage_option_model */
+        if (ui->asm_tab || ui->specs_open) return 0;   /* OPTIONS: garage_option_model; the details window covers it */
         int list[LIST_MAX];
         const int n = assembly_list(ui, d, list);
         if (n == 0 || ui->list >= n || list[ui->list] == ACR_GEN1_NO_PART || list[ui->list] < 0) return 0;
@@ -1450,10 +1425,6 @@ static void assembly_parts_tab(garage_ui *ui, const garage_data *d, const asm_ge
     /* the AC box: the AC (main.c), or the part's specs (Y); the totals under it */
     pane(a->rx, a->top, a->rw, a->bottom - a->top);
     const float tx = a->rx + 10, tw = a->rw - 20;
-    if (ui->specs_open) {
-        ptext(tx, a->top + 8, "PART SPECS", 11, POP_GB);
-        pop_specs(d, cat, index, -1, tx, tw, a->top + 28, a->bottom - 84);
-    }
     acr_hud_line(a->rx + 6, a->bottom - 80, a->rx + a->rw - 6, a->bottom - 80, POP_EDGE, 255);
     acr_gen1_fit_numbers fn;
     const unsigned fail = acr_gen1_garage_check(d->hangar, d->cat, &fn);
@@ -1529,8 +1500,9 @@ static void assembly_draw(garage_ui *ui, const garage_data *d, float hud_w, int 
     pop_geo_get(hud_w, &g);
     asm_geo_get(hud_w, &a);
     coam_line(ui, d, right, sizeof right);
-    const char *hint = ui->asm_tab ? "UP/DOWN CHOOSE  A FIT / TAKE OFF  L1/R1 PARTS  B BACK"
-                                   : "UP/DOWN SLOT  L/R PART  Y SPECS  L1/R1 OPTIONS  B BACK";
+    const char *hint = ui->specs_open ? "MOVE: FOLLOWS THE CURSOR  Y / B CLOSE"
+                       : ui->asm_tab ? "UP/DOWN  A FIT / TAKE OFF  Y DETAILS  L1/R1 PARTS  B BACK"
+                                     : "UP/DOWN SLOT  L/R PART  A EQUIP  Y DETAILS  L1/R1  B BACK";
     if (pop_booted(ui)) {
         float tx = g.cx + POP_PAD;
         tx += tab(tx, g.cy + 10, "PARTS", 12, 26, !ui->asm_tab) + 10;
@@ -1545,32 +1517,115 @@ static void assembly_draw(garage_ui *ui, const garage_data *d, float hud_w, int 
             int l[ACR_GEN1_OPTION_MAX];
             const int n = option_list(d, l);
             if (n) pop_desc(d, ACR_GEN1_CAT_OPTION, l[ui->opt], &g, &p);
+            if (n && ui->specs_open) details_window(d, ACR_GEN1_CAT_OPTION, l[ui->opt], -1, hud_w);
             else acr_hud_line(g.cx + POP_PAD, p.bottom + 4, g.cx + g.cw - POP_PAD, p.bottom + 4, POP_EDGE, 255);
         } else {
             assembly_parts_tab(ui, d, &a, elapsed_ms);
             int list[LIST_MAX];
             const int n = assembly_list(ui, d, list);
-            pop_desc(d, row_cat(ui->slot), n ? list[ui->list] : ACR_GEN1_NO_PART, &g, &p);
+            const int idx = n ? list[ui->list] : ACR_GEN1_NO_PART, s = k_rows[ui->slot];
+            pop_desc(d, row_cat(ui->slot), idx, &g, &p);
+            if (ui->specs_open) details_window(d, row_cat(ui->slot), idx, s >= 0 ? (int)d->hangar->fitted[s] : -1, hud_w);
         }
     }
     pop_front(ui, hud_w, ui->rogue ? "ROGUE GARAGE > ASSEMBLY" : "RAVEN NET // GARAGE > ASSEMBLY", right, hint, elapsed_ms);
 }
 
+/* The details window (Y / Triangle), as the original shop's: NAME, TYPE,
+ * PRICE and every number the part has, in two columns, with the shop's
+ * description under them. In ASSEMBLY the numbers are set against the
+ * part fitted in the slot (better bright, worse orange). Up / down / left /
+ * right keep working under it, so it follows the cursor; Y or B closes it. */
+static void details_window(const garage_data *d, int cat, int index, int fitted, float hud_w) {
+    pop_geo g;
+    pop_geo_get(hud_w, &g);
+    const float x = g.cx + 18, y = g.cy + 16, w = g.cw - 36, h = g.ch - 32;
+    acr_hud_rect(x, y, w, h, 0x02, 0x0e, 0x04, 250, 1);
+    acr_hud_rect(x, y, w, h, POP_GB, 255, 0);
+    acr_hud_rect(x + 2, y + 2, w - 4, h - 4, POP_G, 255, 0);
+    char v[40];
+    const float c0 = x + 16, colw = (w - 48) * 0.5f, c1 = c0 + colw + 16;
+    if (index < 0 || index == ACR_GEN1_NO_PART) {
+        ptext(c0, y + 16, "NOTHING FITTED IN THIS SLOT.", 11, POP_G);
+        return;
+    }
+    ptext(c0, y + 12, "NAME", 10, POP_GD);
+    ptext(c0 + 64, y + 11, part_name(d, cat, index), 13, POP_GB);
+    ptext(c0, y + 30, "TYPE", 10, POP_GD);
+    ptext(c0 + 64, y + 30, k_cat_name[cat], 10, POP_G);
+    acr_hud_line(x + 10, y + 46, x + w - 10, y + 46, POP_EDGE, 255);
+    /* the numbers: PRICE first, then the spec rows, down the left column then the right */
+    const float top = y + 54, rh = 15, desc_y = y + h - 60;
+    const int per_col = (int)((desc_y - 8 - top) / rh);
+    int k = 0;
+    SDL_snprintf(v, sizeof v, "%u", (unsigned)d->cat->part[cat][index].price);
+    stat_row(c0, colw, top, "PRICE", v, 0);
+    ++k;
+    const int has = d->specs && d->specs->present[cat][index];
+    for (size_t r = 0; has && r < SDL_arraysize(k_spec_rows) && k < 2 * per_col; ++r) {
+        const int32_t val = d->specs->v[cat][index][k_spec_rows[r].key];
+        if (val == DEMO_SPEC_NONE) continue;
+        const float cx = k < per_col ? c0 : c1, cy = top + (float)(k % per_col) * rh;
+        uint8_t cr = 0x7d, cg = 0xff, cb = 0x7d;
+        if (fitted >= 0 && fitted != ACR_GEN1_NO_PART && fitted != index && d->specs->present[cat][fitted]) {
+            const int32_t f = d->specs->v[cat][fitted][k_spec_rows[r].key];
+            if (f != DEMO_SPEC_NONE && f != val && k_spec_rows[r].better) {
+                if ((val > f) == (k_spec_rows[r].better > 0)) { cr = 0xe8; cg = 0xff; cb = 0xe8; }
+                else { cr = 0xff; cg = 0x8a; cb = 0x60; }
+            }
+        }
+        SDL_snprintf(v, sizeof v, "%ld", (long)val);
+        ptext(cx, cy, k_spec_rows[r].label, 10, POP_GD);
+        ptext_right(cx + colw, cy, v, 10, cr, cg, cb);
+        ++k;
+    }
+    acr_hud_line(x + 10, desc_y - 6, x + w - 10, desc_y - 6, POP_EDGE, 255);
+    if (d->specs && index < ACR_GEN1_PART_MAX && d->specs->present[cat][index]) {
+        char all[3 * 76 + 4] = "";
+        for (int t = 0; t < d->specs->text_n[cat][index]; ++t) {
+            if (t) SDL_strlcat(all, " ", sizeof all);
+            SDL_strlcat(all, d->specs->text[cat][index][t], sizeof all);
+        }
+        pwrapped(c0, desc_y, w - 32, all, 10, 3, POP_GB);
+    }
+    ptext_right(x + w - 12, y + 12, "Y / B CLOSE", 9, POP_GD);
+}
+
+/* The shop, laid out as the original's (user, 2026-11-28) with the tabs
+ * kept: BUY / SELL tabs (L1 / R1) and the folder tabs (left / right) on
+ * top, the part list with prices on the left, the part turning on the
+ * right with its price and your credits under it, the shop's text across
+ * the bottom. Y opens the details window. */
+static void shop_geo_get(float hud_w, asm_geo *a) {
+    pop_geo g;
+    pop_geo_get(hud_w, &g);
+    a->top = g.cy + 70;
+    a->bottom = g.cy + g.ch - 62;
+    const float inner = g.cw - 2 * POP_PAD - POP_GAP;
+    a->lx = g.cx + POP_PAD;
+    a->lw = floorf(inner * 0.54f);
+    a->rx = a->lx + a->lw + POP_GAP;
+    a->rw = g.cx + g.cw - POP_PAD - a->rx;
+    a->my0 = a->top;
+    a->my1 = a->bottom - 52;
+}
+
 static void shop_draw(garage_ui *ui, const garage_data *d, float hud_w, int elapsed_ms) {
     char line[96], right[48];
     pop_geo g;
-    pop_panes p;
+    asm_geo a;
     pop_geo_get(hud_w, &g);
-    pop_panes_get(&g, 1, &p);
+    shop_geo_get(hud_w, &a);
     coam_line(ui, d, right, sizeof right);
     const char *hint = ui->confirm ? "A YES  B NO"
-                       : ui->shop_sell ? "UP/DOWN PART  A SELL  Y BUY  B BACK"
-                                       : "UP/DOWN PART  L/R FOLDER  A BUY  Y SELL  B BACK";
+                       : ui->specs_open ? "UP/DOWN PART  Y / B CLOSE"
+                       : ui->shop_sell ? "UP/DOWN PART  A SELL  Y DETAILS  L1/R1 BUY  B BACK"
+                                       : "UP/DOWN  L/R FOLDER  A BUY  Y DETAILS  L1/R1 SELL  B BACK";
     if (pop_booted(ui)) {
         float tx = g.cx + POP_PAD;
         tx += tab(tx, g.cy + 10, "BUY", 12, 26, !ui->shop_sell) + 10;
-        tab(tx, g.cy + 10, "SELL", 12, 26, ui->shop_sell);
-        /* folders: BUY by part type; SELL is one list */
+        tx += tab(tx, g.cy + 10, "SELL", 12, 26, ui->shop_sell) + 10;
+        ptext(tx, g.cy + 18, "L1/R1", 9, POP_GD);
         tx = g.cx + POP_PAD;
         if (ui->shop_sell) tab(tx, g.cy + 44, "ALL OWNED PARTS", 9, 20, 1);
         else
@@ -1580,46 +1635,40 @@ static void shop_draw(garage_ui *ui, const garage_data *d, float hud_w, int elap
         static int slist[SHOP_MAX];
         const int n = shop_list(ui, d, slist);
         if (ui->shop >= n) ui->shop = n ? n - 1 : 0;
-        pane(p.lx, p.top, p.lw, p.bottom - p.top);
-        const float rh = (p.bottom - p.top - 8) / SHOP_ROWS;
+        pane(a.lx, a.top, a.lw, a.bottom - a.top);
+        const float rh = (a.bottom - a.top - 8) / SHOP_ROWS;
         for (int i = ui->shop_top; i < n && i < ui->shop_top + SHOP_ROWS; ++i) {
-            const float y = p.top + 4 + (float)(i - ui->shop_top) * rh;
+            const float y = a.top + 4 + (float)(i - ui->shop_top) * rh;
             const int cat = SHOP_CAT(slist[i]), part = SHOP_PART(slist[i]);
             const uint32_t price = d->cat->part[cat][part].price;
             const int sel = i == ui->shop;
-            if (sel) row_focus(p.lx + 3, y, p.lw - 6, rh - 1);
-            ptext(p.lx + 8, y + (rh - 10) * 0.5f, part_name(d, cat, part), 10, sel ? 0xff : 0x7d, 0xff, sel ? 0xff : 0x7d);
+            if (sel) row_focus(a.lx + 3, y, a.lw - 6, rh - 1);
+            ptext(a.lx + 8, y + (rh - 11) * 0.5f, part_name(d, cat, part), 11, sel ? 0xff : 0x7d, 0xff, sel ? 0xff : 0x7d);
             SDL_snprintf(line, sizeof line, "%u",
                          ui->shop_sell ? (unsigned)((uint64_t)price * d->cat->sell_percent / 100) : (unsigned)price);
-            ptext_right(p.lx + p.lw - 8, y + (rh - 10) * 0.5f, line, 10, sel ? 0xff : 0x7d, 0xff, sel ? 0xff : 0x7d);
+            ptext_right(a.lx + a.lw - 8, y + (rh - 11) * 0.5f, line, 11, sel ? 0xff : 0x7d, 0xff, sel ? 0xff : 0x7d);
         }
         if (n > SHOP_ROWS) {
-            SDL_snprintf(line, sizeof line, "%d-%d/%d", ui->shop_top + 1, SDL_min(ui->shop_top + SHOP_ROWS, n), n);
-            ptext_right(p.lx + p.lw, p.top - 11, line, 9, POP_GD);
+            if (ui->shop_top > 0) arrow(a.lx + a.lw - 12, a.top - 6, 8, 0, 0);
+            if (ui->shop_top + SHOP_ROWS < n) arrow(a.lx + a.lw - 12, a.bottom + 6, 8, 1, 0);
         }
-        if (n == 0) ptext(p.lx + 8, p.top + 8, ui->shop_sell ? "NOTHING TO SELL" : "NO STOCK IN THIS FOLDER", 10, POP_GD);
+        if (n == 0) ptext(a.lx + 8, a.top + 8, ui->shop_sell ? "NOTHING TO SELL" : "NO STOCK IN THIS FOLDER", 10, POP_GD);
 
-        pane(p.mx, p.top, p.mw, p.bottom - p.top);
-        pane(p.rx, p.top, p.rw, p.bottom - p.top);
-        ptext(p.rx + 8, p.top + 7, "3D PREVIEW", 9, POP_GD);
+        /* the part (main.c turns it in cand_box), its price and the credits */
+        pane(a.rx, a.top, a.rw, a.bottom - a.top);
+        acr_hud_line(a.rx + 6, a.my1, a.rx + a.rw - 6, a.my1, POP_EDGE, 255);
+        const float sx = a.rx + 10, sw = a.rw - 20;
         if (n) {
             const int cat = SHOP_CAT(slist[ui->shop]), part = SHOP_PART(slist[ui->shop]);
-            const float sx = p.mx + 8, sw = p.mw - 16;
-            ptext(sx, p.top + 7, part_name(d, cat, part), 11, POP_GB);
-            ptext(sx, p.top + 23, k_cat_name[cat], 9, POP_GD);
-            float y = p.top + 42;
-            if (ui->shop_sell) {
-                const uint32_t pr = d->cat->part[cat][part].price;
-                SDL_snprintf(line, sizeof line, "%u", (unsigned)((uint64_t)pr * d->cat->sell_percent / 100));
-                ptext(sx, y, "SELLS FOR", 9, POP_GD);
-                ptext_right(sx + sw, y, line, 9, POP_GB);
-                y += 14;
-            }
-            pop_specs(d, cat, part, -1, sx, sw, y, p.bottom - 4);
+            const uint32_t pr = d->cat->part[cat][part].price;
+            ptext(sx, a.top + 7, k_cat_name[cat], 9, POP_GD);
+            SDL_snprintf(line, sizeof line, "%u", ui->shop_sell ? (unsigned)((uint64_t)pr * d->cat->sell_percent / 100) : (unsigned)pr);
+            stat_row(sx, sw, a.my1 + 9, ui->shop_sell ? "SELLS FOR" : "PRICE", line, 0);
+            pop_panes p;
+            pop_panes_get(&g, 1, &p);
             pop_desc(d, cat, part, &g, &p);
-
+            if (ui->specs_open) details_window(d, cat, part, -1, hud_w);
             if (ui->confirm) {
-                const uint32_t pr = d->cat->part[cat][part].price;
                 const uint32_t price = ui->shop_sell ? (uint32_t)((uint64_t)pr * d->cat->sell_percent / 100) : pr;
                 SDL_snprintf(line, sizeof line, "%s %s FOR %u COAM?", ui->shop_sell ? "SELL" : "BUY",
                              part_name(d, cat, part), (unsigned)price);
@@ -1630,7 +1679,9 @@ static void shop_draw(garage_ui *ui, const garage_data *d, float hud_w, int elap
                 ptext(x + 20, y0 + 14, line, 11, POP_GB);
                 ptext(x + w * 0.5f - ptext_w("A: YES   B: NO", 10) * 0.5f, y0 + 38, "A: YES   B: NO", 10, POP_G);
             }
-        } else acr_hud_line(g.cx + POP_PAD, p.bottom + 4, g.cx + g.cw - POP_PAD, p.bottom + 4, POP_EDGE, 255);
+        }
+        SDL_snprintf(line, sizeof line, "%ld", (long)d->hangar->credits);
+        stat_row(sx, sw, a.my1 + 25, ui->rogue ? "BALANCE" : "CREDITS", line, d->hangar->credits < 0);
     }
     pop_front(ui, hud_w, "RAVEN NET // PARTS SHOP", right, hint, elapsed_ms);
 }
