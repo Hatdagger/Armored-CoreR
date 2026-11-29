@@ -69,6 +69,9 @@ void settings_load(void) {
     s->ai_utility = file_value(t, "ai_utility", s->ai_utility, 0, 1);
     s->ai_style = file_value(t, "ai_style", s->ai_style, 0, 2);
     s->gen2_test = file_value(t, "gen2_test_opponent", s->gen2_test, 0, 2);
+#if !ACR_GEN2
+    s->gen2_test = 0;   /* release gate: Gen 2 test AC hidden */
+#endif
     SDL_free(t);
 }
 
@@ -97,7 +100,12 @@ int settings_save(void) {
 
 enum { V_FULLSCREEN, V_WINDOW, V_HUD, V_ANIM, V_COUNT };
 enum { A_FIGHT, A_MENU, A_COUNT };
-enum { I_BRAIN, I_STYLE, I_GEN2, I_COUNT };
+#ifndef ACR_GEN2
+#define ACR_GEN2 0
+#endif
+/* TEST OPPONENT (Gen 2 test AC) only with the ACR_GEN2 build option. */
+enum { I_BRAIN, I_STYLE, I_GEN2, I_ALL };
+#define I_COUNT (ACR_GEN2 ? I_ALL : I_GEN2)
 
 static int rows(const settings_ui *ui) {
     return (ui->page == SETTINGS_PAGE_AI ? I_COUNT : ui->page ? A_COUNT : V_COUNT) + 2;   /* + STANDARD, BACK */
@@ -184,7 +192,7 @@ void settings_draw(settings_ui *ui, float hud_w, int elapsed_ms) {
     ui_panel(lx, 40, w, 50 + n * 22.0f);
     static const char *const k_video[V_COUNT] = { "DISPLAY", "WINDOW SIZE", "FIGHT HUD", "ANIMATION" };
     static const char *const k_audio[A_COUNT] = { "FIGHT SOUNDS", "MENU SOUNDS" };
-    static const char *const k_ai[I_COUNT] = { "AI BRAIN", "AI STYLE", "TEST OPPONENT" };
+    static const char *const k_ai[I_ALL] = { "AI BRAIN", "AI STYLE", "TEST OPPONENT" };
     char line[64];
     for (int r = 0; r < n; ++r) {
         const float y = 56 + r * 22.0f;

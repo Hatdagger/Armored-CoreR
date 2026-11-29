@@ -522,7 +522,10 @@ static const char *g_import_dir;   /* (set below) */
 static int g_gen2_on;   /* F10 / --gen2: flips the SETTINGS > AI PILOTS > TEST OPPONENT choice */
 static int g_rogue_fight;   /* (defined below) */
 /* The Gen 2 test AC is AC TEST's opponent only (not the Arena, Rogue Arena or missions). */
-#define GEN2_ON() ((g_gen2_on ^ (g_settings.gen2_test != 0)) && !g_rogue_fight)
+#ifndef ACR_GEN2
+#define ACR_GEN2 0   /* release gate (CMake ACR_GEN2): Gen 2 test content hidden */
+#endif
+#define GEN2_ON() (ACR_GEN2 && (g_gen2_on ^ (g_settings.gen2_test != 0)) && !g_rogue_fight)
 /* Gen 2 movement (acr_gen2_link.h): while the Gen 2 test AC is on, the
  * opponent moves by Armored Core 2's rules, 60 frames a second, whatever
  * the step rate; Gen 1 still runs its hits, AP and AI. */
@@ -3557,7 +3560,7 @@ int main(int argc, char **argv) {
                 mode = 1;
                 /* [Gen 2] TEST OPPONENT: GEN 2 TEST AC, AI: the computer pilot flies it
                  * (else AC TEST's target stands still until BACK+UP / F4). */
-                if (g_settings.gen2_test == 2 && !g_ai_mode) g_ai_mode = ACR_GEN1_AI_BALANCED;
+                if (ACR_GEN2 && g_settings.gen2_test == 2 && !g_ai_mode) g_ai_mode = ACR_GEN1_AI_BALANCED;
                 memcpy(parts2, parts, sizeof parts2);
                 demo_load(dir, parts2, &ac_data[1], err, sizeof err);
                 set_rate(&clock, def, g_tick_rate);
@@ -4782,7 +4785,7 @@ int main(int argc, char **argv) {
             TEXT(20, 88, "BACK+A (H): HUMAN PLUS  (T): STEP RATE");
             TEXT(20, 100, "BACK+LB (F2): TWO PLAYERS  BACK+R3 (F3): LANDING PAUSE GUESS/ANIMATION");
             TEXT(20, 112, "BACK+UP (F4): OPPONENT STILL / AI PRESETS  BACK+DOWN (F6): AI VS AI (WATCH)");
-            TEXT(20, 148, !GEN2_ON() ? "BACK+L3 (F10) OR SETTINGS > AI PILOTS > TEST OPPONENT: GEN 2 TEST AC"
+            if (ACR_GEN2) TEXT(20, 148, !GEN2_ON() ? "BACK+L3 (F10) OR SETTINGS > AI PILOTS > TEST OPPONENT: GEN 2 TEST AC"
                           : g_gen2 ? "BACK+L3 (F10): GEN 2 TEST AC ON (AC2 MOVEMENT; HITS AND AP STILL GEN 1)"
                                    : "BACK+L3 (F10): NO GEN 2 TEST AC MODEL (RE-IMPORT AN ARMORED CORE 2 DISC)");
             if (GEN2_ON() && g_gen2_link_live) {
