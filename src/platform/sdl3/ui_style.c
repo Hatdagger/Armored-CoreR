@@ -58,8 +58,9 @@ void ui_select(float x, float y, float w, float h) {
 /* ---- screen changes ---- */
 
 #define FADE_MS 220      /* menus: from black */
-#define HOLD_MS 700      /* the loading card, fully up (the ACs build behind it) */
-#define CARD_OUT_MS 300  /* the card fading off the fight */
+#define HOLD_MS 700          /* the debrief card back to the hub, fully up */
+#define SORTIE_HOLD_MS 4000  /* the loading card into a fight, fully up (3-5 s; the ACs build behind it) */
+#define CARD_OUT_MS 300      /* the card fading off the screen */
 #define HOLD_FRAMES 8    /* and at least this many frames drawn under it: the
                           * first frames can be slow (models, textures), and
                           * the time alone could run out on them */
@@ -75,8 +76,11 @@ void ui_transition_start(int to_fight, uint64_t now_ms) {
 
 }
 
+/* how long the card stays fully up: the sortie card into a fight, the debrief back */
+static uint64_t card_hold(void) { return g_fight == 1 ? SORTIE_HOLD_MS : HOLD_MS; }
+
 int ui_transition_holding(uint64_t now_ms) {
-    return g_on && g_fight == 1 && (now_ms - g_start_ms < HOLD_MS || g_frames < HOLD_FRAMES);
+    return g_on && g_fight == 1 && (now_ms - g_start_ms < SORTIE_HOLD_MS || g_frames < HOLD_FRAMES);
 }
 
 void ui_transition_draw(float hud_w, uint64_t now_ms) {
@@ -87,12 +91,13 @@ void ui_transition_draw(float hud_w, uint64_t now_ms) {
         acr_hud_rect(0, 0, hud_w, 480, 0, 0, 0, (uint8_t)(255 - 255 * t / FADE_MS), 1);
         return;
     }
+    const uint64_t hold = card_hold();
     if (g_frames < HOLD_FRAMES) {   /* still holding: the fade starts from the last held frame */
         ++g_frames;
-        if (t > HOLD_MS) { g_start_ms = now_ms - HOLD_MS; t = HOLD_MS; }
+        if (t > hold) { g_start_ms = now_ms - hold; t = hold; }
     }
-    if (t >= HOLD_MS + CARD_OUT_MS) { g_on = 0; return; }
-    const uint8_t a = t <= HOLD_MS ? 255 : (uint8_t)(255 - 255 * (t - HOLD_MS) / CARD_OUT_MS);
+    if (t >= hold + CARD_OUT_MS) { g_on = 0; return; }
+    const uint8_t a = t <= hold ? 255 : (uint8_t)(255 - 255 * (t - hold) / CARD_OUT_MS);
     acr_hud_rect(0, 0, hud_w, 480, 0x14, 0x15, 0x18, a, 1);
     const uint8_t t0[4] = { 160, 175, 190, (uint8_t)(36 * a / 255) }, t1[4] = { 40, 50, 60, (uint8_t)(128 * a / 255) };
     hs_quad(0, 0, hud_w, 480, t0, t1);
@@ -106,7 +111,7 @@ void ui_transition_draw(float hud_w, uint64_t now_ms) {
     static const char *const k_dots[] = { "PREPARING AC", "PREPARING AC.", "PREPARING AC..", "PREPARING AC..." };
     static const char *const k_back[] = { "RETURNING", "RETURNING.", "RETURNING..", "RETURNING..." };
     acr_hud_text_size(cx + 18, cy + 28, (back ? k_back : k_dots)[(t / 180) % 4], 12, 0xf1, 0xe6, 0xc8, a);
-    const float p = t < HOLD_MS ? (float)t / HOLD_MS : 1.0f;   /* fills over the hold */
+    const float p = t < hold ? (float)t / (float)hold : 1.0f;   /* fills over the hold */
     acr_hud_rect(cx + 18, cy + 54, cw - 36, 6, 0x3b, 0x39, 0x36, a, 1);
     acr_hud_rect(cx + 18, cy + 54, (cw - 36) * p, 6, 0xd8, 0x32, 0x2a, a, 1);
 }

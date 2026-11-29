@@ -1540,7 +1540,7 @@ static void details_window(const garage_data *d, int cat, int index, int fitted,
     pop_geo g;
     pop_geo_get(hud_w, &g);
     const float x = g.cx + 18, y = g.cy + 16, w = g.cw - 36, h = g.ch - 32;
-    acr_hud_rect(x, y, w, h, 0x02, 0x0e, 0x04, 250, 1);
+    acr_hud_rect(x, y, w, h, 0x02, 0x0e, 0x04, 205, 1);   /* a little see-through over the hangar */
     acr_hud_rect(x, y, w, h, POP_GB, 255, 0);
     acr_hud_rect(x + 2, y + 2, w - 4, h - 4, POP_G, 255, 0);
     char v[40];
