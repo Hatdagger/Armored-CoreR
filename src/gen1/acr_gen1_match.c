@@ -156,7 +156,7 @@ uint32_t acr_gen1_match_hash(const acr_gen1_match *m) {
         if (!s->active) continue;
         H(k); H(s->owner); H(s->weapon); H(s->missile); H(s->flags);
         H(s->x); H(s->y); H(s->z); H(s->vx); H(s->vy); H(s->vz);
-        H(s->travelled); H(s->yaw); H(s->pitch); H(s->age); H(s->ignition); H(s->split); H(s->target);
+        H(s->travelled); H(s->fuse); H(s->yaw); H(s->pitch); H(s->age); H(s->ignition); H(s->split); H(s->target);
         H(s->attack);
     }
     H(b->units);

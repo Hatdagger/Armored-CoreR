@@ -268,6 +268,8 @@ typedef struct acr_gen1_shot {
     int32_t  x, y, z;                          /* 1/64 world units */
     int32_t  vx, vy, vz;                       /* guns: 1/64 units a step; missiles: 1/64 units a tick */
     int32_t  travelled;                        /* world units */
+    int32_t  fuse;                             /* timed shells: bursts at this distance (world units;
+                                                * 0 = at the weapon's range) */
     /* Missiles */
     uint8_t  missile, flags;                   /* bit 0 has been in the cone, bit 1 gave up */
     uint16_t yaw;                              /* heading, 4096 a turn */
