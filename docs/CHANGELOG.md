@@ -2,6 +2,27 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-11-28: PAINT: no right panel, a large preview that zooms on the part being coloured
+
+**Why.** Owner: remove the menu on the right of the paint screen; make the preview much larger and zoomed in; zoom
+in on the part whose colour is being changed.
+
+**Old behaviour.** GARAGE > PAINT had the AC STATUS totals panel on the right and the AC small in the middle box,
+framed like the other garage pages.
+
+**New behaviour.**
+- No right-hand panel on PAINT; the preview box runs from the left panel to the screen's right edge
+  (`garage_view_rect_ui`, screen 5).
+- The AC is framed large (about 92 % of the box). In EDIT COLOR on HEAD, CORE, ARMS or LEGS the camera eases in
+  on that part (`garage_paint_focus`; framing bands of the AC's height in `draw_garage_ac`, main.c, since the
+  models have no per-part boxes). GENERAL, DEFAULT and the menus show the whole AC.
+
+**To revert.** Revert this PR's merge commit. Zoom only: make `garage_paint_focus` return -1. Panel only: drop the
+`ui->screen != 5` test on the right `panel(...)` in `garage_draw` and the screen-5 case in `garage_view_rect_ui`
+(and put back `totals(d, rx + 10, 46)` after `paint_page`).
+
+**Checked.** Builds; screenshots under software GL of the paint page and of each part's zoom. Not play-tested.
+
 ## 2026-11-28: menu sounds: 48 kHz interpolated mix, no restart pops, a light finish on the clicks
 
 **Why.** Owner: the menu sounds are lacking in quality.

@@ -1333,8 +1333,18 @@ int garage_view_rect_ui(const garage_ui *ui, float hud_w, float *x, float *y, fl
         *x = a.rx + 2; *y = a.top + 2; *w = a.rw - 4; *h = a.bottom - a.top - 84;
         return ui->screen == 1 && pop_booted(ui) && !ui->asm_tab && !ui->specs_open ? 0 : 2;
     }
+    if (ui->screen == 5) {   /* PAINT: the preview runs to the right edge (no AC STATUS panel) */
+        *x = PANEL_W + 24; *y = 34; *w = hud_w - PANEL_W - 36; *h = 400;
+        return 0;
+    }
     garage_view_rect(hud_w, x, y, w, h);
     return 0;
+}
+
+int garage_paint_focus(const garage_ui *ui) {
+    if (ui->screen != 5 || ui->paint_step != 2) return -1;
+    const int part = k_paint_part_id[ui->paint_part_cur];
+    return part == ACR_GEN1_PAINT_GENERAL ? -1 : part;
 }
 
 int garage_over_hangar(const garage_ui *ui) { return pop_screen(ui); }
@@ -1701,7 +1711,7 @@ void garage_draw(garage_ui *ui, const garage_data *d, float hud_w, int elapsed_m
               ui->screen == 0 ? (ui->rogue ? NULL : k_page_title[ui->page]) : k_title[ui->screen], line);
 
     panel(lx, 38, PANEL_W, 396);
-    panel(rx, 38, PANEL_W, 396);
+    if (ui->screen != 5) panel(rx, 38, PANEL_W, 396);   /* PAINT: none, the preview runs to the edge */
     int list[LIST_MAX];
 
     if (ui->screen == 0) {
@@ -1763,8 +1773,7 @@ void garage_draw(garage_ui *ui, const garage_data *d, float hud_w, int elapsed_m
         options_page(ui, d, lx, rx);
         totals(d, rx + 10, 46);
     } else if (ui->screen == 5) {
-        paint_page(ui, d, lx);
-        totals(d, rx + 10, 46);
+        paint_page(ui, d, lx);   /* no right-hand panel: the preview takes that room (owner, 2026-11-28) */
     }
 
     if (ui->message_ms > 0) ui->message_ms -= elapsed_ms;
