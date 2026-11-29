@@ -48,6 +48,9 @@ void ui_select(float x, float y, float w, float h);
 void ui_transition_start(int to_fight, uint64_t now_ms);
 /* While the loading card is fully up: the fight should not run yet. */
 int ui_transition_holding(uint64_t now_ms);
+/* While a loading card (into a fight or back to the hub) is still on screen,
+ * until it has faded off: the menus behind it take no input. */
+int ui_transition_input_blocked(uint64_t now_ms);
 /* Draw it over the frame (after everything else). */
 void ui_transition_draw(float hud_w, uint64_t now_ms);
 

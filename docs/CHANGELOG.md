@@ -2,6 +2,22 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-11-29: no menu input under the loading card back to the hub
+
+**Why.** Owner: while loading back to the hub, inputs were already active before the loading screen finished.
+
+**Old behaviour.** The RAVEN NET // DEBRIEF card (`ui_style.c`, kind 2) only drew over the hub; it held nothing,
+so presses went straight to the menu hidden behind it.
+
+**New behaviour.** `ui_transition_input_blocked()`: true while either loading card (into a fight or back to the
+hub) is on screen, until it has fully faded off. Outside fights, `main.c` drops key, button, mouse, touch and text
+presses while it is true, and `pad_direction_at` ignores a held d-pad / stick and needs a fresh press after.
+Fights are unchanged (their clock is already held under the sortie card).
+
+**To revert.** Revert this PR's merge commit, or make `ui_transition_input_blocked` return 0.
+
+**Checked.** Builds; all 35 test suites. Not play-tested.
+
 ## 2026-11-29: Android sound: a real 21 ms buffer (SDL 3.2.30), device opened at the mix's format, soft ceiling
 
 **Why.** Owner: the sound quality "really sucks", worst in the menus, on the Retroid Pocket 5: like a recording
