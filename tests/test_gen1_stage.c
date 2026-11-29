@@ -125,6 +125,9 @@ static void gpoly(char *out, size_t n, const int32_t (*v)[3], const int idx[4], 
 }
 
 int main(void) {
+    /* These fixtures are in the old engine x (= -(game x)); the world mirror
+     * fix (acr_gen1_stage.h) is checked on its own below / in test_gen1_stage. */
+    acr_gen1_world_mirror = 0;
     /* The made-up stage (y down): a floor at 0 from -5000 to 5000; a step
      * 60 high from x 1000 to 2000; a wall at x = 3000; a ceiling 1,500 up
      * over x < -2000. */
@@ -289,6 +292,18 @@ int main(void) {
                                       ACR_GEN1_STAGE_AC_MASK));
             printf("game rules: a step of -30 at x -880 becomes %d, %d, %d\n", step[0], step[1], step[2]);
             EXPECT(pos[0] + step[0] >= -900 && pos[0] + step[0] <= -897 && step[1] == 0 && step[2] == 0);
+        }
+        /* World mirror fix on: the engine's x is the game's, so the same
+         * wall now stops the step on the other side of x (2026-11-29). */
+        {
+            acr_gen1_world_mirror = 1;
+            const int32_t pos[3] = { 880, 0, 0 };
+            int32_t step[3] = { 30, 0, 0 };
+            EXPECT(acr_gen1_stage_try(&g, pos, step, ACR_GEN1_STAGE_BOX_HALF, ACR_GEN1_STAGE_BOX_HEIGHT,
+                                      ACR_GEN1_STAGE_AC_MASK));
+            printf("mirror fix: a step of 30 at x 880 becomes %d, %d, %d\n", step[0], step[1], step[2]);
+            EXPECT(pos[0] + step[0] >= 897 && pos[0] + step[0] <= 900 && step[1] == 0 && step[2] == 0);
+            acr_gen1_world_mirror = 0;
         }
         /* The floor probe finds the floor under the feet. */
         {

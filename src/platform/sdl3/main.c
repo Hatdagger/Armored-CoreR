@@ -1684,6 +1684,7 @@ int main(int argc, char **argv) {
     settings_window_size(g_settings.window, &win_w, &win_h);
     if (!g_hud_frame_arg) g_hud_frame = g_settings.hud_wide ? BATTLE_HUD_FRAME_WIDE : BATTLE_HUD_FRAME_43;
     g_smooth_anim = g_settings.smooth_anim;
+    demo_stage_mirror = g_settings.world_mirror;
     const int window_env = SDL_getenv("ACR_WINDOW") != NULL;
     if (window_env && SDL_sscanf(SDL_getenv("ACR_WINDOW"), "%dx%d", &win_w, &win_h) != 2) { win_w = 1280; win_h = 720; }
     SDL_Window *window = SDL_CreateWindow("Armored-CoreR test build", win_w, win_h, wflags);
@@ -3160,6 +3161,7 @@ int main(int argc, char **argv) {
                 acr_gen1_ai_set_options(g_settings.ai_utility ? ACR_GEN1_BRAIN_UTILITY : ACR_GEN1_BRAIN_ORIGINAL, g_settings.ai_style);
                 g_hud_frame = g_settings.hud_wide ? BATTLE_HUD_FRAME_WIDE : BATTLE_HUD_FRAME_43;
                 g_smooth_anim = g_settings.smooth_anim;
+                demo_stage_mirror = g_settings.world_mirror;
                 sfx_set_volume((float)g_settings.fx_volume / 10.0f, (float)g_settings.menu_volume / 10.0f);
                 if (sui.page == 1) sfx_ui(SFX_UI_CURSOR);   /* hear the new menu volume */
             }

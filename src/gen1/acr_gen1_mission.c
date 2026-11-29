@@ -38,6 +38,7 @@
 #include <string.h>
 
 #include "acr_gen1_battle.h"
+#include "acr_gen1_stage.h"
 
 #define MAP6_TANK        4
 #define MAP6_SPARE       5
@@ -46,7 +47,7 @@
 /* Cutscene 3's object track for the big MT: from tick `at`, from point
  * `from` (or where it is, -1) to point `to` over `ticks`, playing `anim`. */
 typedef struct map6_key { uint16_t at, ticks; int8_t from, to; uint8_t anim; } map6_key;
-static const int16_t k_map6_point[4][3] = {      /* points 10-13, engine x (= -game x), y down, z */
+static const int16_t k_map6_point[4][3] = {      /* points 10-13, old engine x (= -game x; ACR_FX), y down, z */
     { -300, 500, 11000 }, { -300, 500, 8000 }, { -300, -1200, 6500 }, { -300, -500, 3500 } };
 static const map6_key k_map6_climb[] = {
     { 50, 60, 10, 11, 26 }, { 110, 34, -1, 12, 29 }, { 144, 126, 13, 13, 27 } };
@@ -138,7 +139,7 @@ static void join(acr_gen1_unit *u) {
 }
 
 static void map6_put(acr_gen1_unit *u, const int16_t *p) {
-    u->x = p[0] * 64; u->y = p[1] * 64; u->z = p[2] * 64;
+    u->x = ACR_FX(p[0]) * 64; u->y = p[1] * 64; u->z = p[2] * 64;
 }
 
 /* Tick t of cutscene 3 for the big MT (see the top of the file). */
@@ -147,7 +148,7 @@ static void map6_climb(acr_gen1_mission *m, acr_gen1_unit *u, unsigned t) {
     if (t >= MAP6_CLIMB_TICKS) {
         map6_put(u, k_map6_point[3]);
         u->px = u->x; u->py = u->y; u->pz = u->z;
-        u->yaw = MAP6_CLIMB_YAW;
+        u->yaw = ACR_FYAW(MAP6_CLIMB_YAW);
         u->anim = 0;
         join(u);
         return;
@@ -161,14 +162,15 @@ static void map6_climb(acr_gen1_mission *m, acr_gen1_unit *u, unsigned t) {
                 map6_put(u, k_map6_point[key->from - 10]);
                 u->px = u->x; u->py = u->y; u->pz = u->z;
             }
-            if (key->to == 13) u->yaw = MAP6_CLIMB_YAW;
+            if (key->to == 13) u->yaw = ACR_FYAW(MAP6_CLIMB_YAW);
             u->anim = key->anim;
             u->anim_frame = 0;
             m->from[0] = u->x; m->from[1] = u->y; m->from[2] = u->z;
         }
         const int16_t *to = k_map6_point[key->to - 10];
         const int32_t left = (int32_t)key->ticks - (int32_t)n - 1;   /* reached on the key's last tick */
-        u->x = to[0] * 64 + (int32_t)((int64_t)(m->from[0] - to[0] * 64) * left / key->ticks);
+        const int32_t tx = ACR_FX(to[0]) * 64;
+        u->x = tx + (int32_t)((int64_t)(m->from[0] - tx) * left / key->ticks);
         u->y = to[1] * 64 + (int32_t)((int64_t)(m->from[1] - to[1] * 64) * left / key->ticks);
         u->z = to[2] * 64 + (int32_t)((int64_t)(m->from[2] - to[2] * 64) * left / key->ticks);
         ++u->anim_frame;
@@ -344,7 +346,7 @@ static int player_in(const acr_gen1_battle *b, const game_box *g, int grow) {
     for (int i = 0; i < n; ++i) {
         const acr_gen1_fighter *f = &b->f[i];
         if (acr_gen1_battle_team(b, i) != 0 || f->ap <= 0) continue;
-        const int32_t x = -f->ac.x / 64, y = f->ac.y / 64, z = f->ac.z / 64;
+        const int32_t x = ACR_GX(f->ac.x / 64), y = f->ac.y / 64, z = f->ac.z / 64;
         if (x > g->x0 - grow && x < g->x1 + grow && y > g->y0 - grow && y < g->y1 + grow &&
             z > g->z0 - grow && z < g->z1 + grow) return 1;
     }
@@ -356,7 +358,7 @@ static int player_near(const acr_gen1_battle *b, const int16_t *p, int32_t r) {
     for (int i = 0; i < n; ++i) {
         const acr_gen1_fighter *f = &b->f[i];
         if (acr_gen1_battle_team(b, i) != 0 || f->ap <= 0) continue;
-        const int64_t dx = -f->ac.x / 64 - p[0], dy = f->ac.y / 64 - p[1], dz = f->ac.z / 64 - p[2];
+        const int64_t dx = ACR_GX(f->ac.x / 64) - p[0], dy = f->ac.y / 64 - p[1], dz = f->ac.z / 64 - p[2];
         if (dx * dx + dy * dy + dz * dz < (int64_t)r * r) return 1;
     }
     return 0;
