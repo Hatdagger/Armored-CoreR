@@ -1426,6 +1426,31 @@ static struct {
 static unsigned g_portrait_age;
 static int g_screen_pw, g_screen_ph;
 
+/* Arena profile pictures (owner, 2026-11-29): Master of Arena's pre-rendered
+ * pilot portraits stand the AC still, arms bent a little so the guns point
+ * forward and down instead of at the floor, seen from a low camera with a
+ * long lens. g_portrait_profile = 1 while arena_draw_profile_ac draws.
+ * The bend, in 4096ths of a turn on each arm chain's x (-x = forward, as the
+ * hand-weapon aim table's rest -1024 = arm straight out): */
+#define PROFILE_SHOULDER_X (-150)   /* first arms piece: about 13 deg forward */
+#define PROFILE_ELBOW_X    (-420)   /* third arms piece (the elbow): about 37 deg more */
+static int g_portrait_profile;
+
+/* Bends each arm chain (arms pieces whose parent chain has no arms piece
+ * above them = the shoulder) for the profile pose. */
+static void profile_pose(const acr_skeleton *sk, acr_pose *pose) {
+    int depth[ACR_SKEL_MAX_NODES];
+    for (int i = 0; i < sk->count && i < ACR_SKEL_MAX_NODES; ++i) {
+        const int p = sk->node[i].parent;
+        const int up = p >= 0 && p < i ? depth[p] : 0;   /* arms pieces above this node */
+        const int arm = sk->node[i].draw_kind == ACR_PART_ARMS;
+        depth[i] = up + arm;
+        if (!arm) continue;
+        if (depth[i] == 1) pose->rot[i][0] = (int16_t)(pose->rot[i][0] + PROFILE_SHOULDER_X);
+        else if (depth[i] == 3) pose->rot[i][0] = (int16_t)(pose->rot[i][0] + PROFILE_ELBOW_X);
+    }
+}
+
 static void rogue_draw_ac(const int parts[SLOT_COUNT], const uint8_t colours[4][3], float x, float y, float w, float h,
                           float frac, float yaw, int lying, float shade) {
     int k = -1, oldest = 0;
@@ -1454,9 +1479,16 @@ static void rogue_draw_ac(const int parts[SLOT_COUNT], const uint8_t colours[4][
     if (pw < 4 || ph < 4) return;
     const float *mn = g_portrait[k].mn, *mx = g_portrait[k].mx;
     const float tall = mx[1] - mn[1], wide = mx[0] - mn[0] > mx[2] - mn[2] ? mx[0] - mn[0] : mx[2] - mn[2];
-    const float fov = 30.0f * 3.14159265f / 180.0f, aspect = (float)pw / (float)ph;
+    const float fov = (g_portrait_profile ? 22.0f : 30.0f) * 3.14159265f / 180.0f, aspect = (float)pw / (float)ph;
     float proj[16], viewm[16], eye[3], fwd[3] = { 0, 0, 1 }, up[3] = { 0, 1, 0 };
-    if (!lying) {
+    if (g_portrait_profile && !lying) {
+        /* the whole AC from about core height, looking up a little (~7 deg) */
+        const float shown = tall * 1.10f, cy = (mn[1] + mx[1]) * 0.5f;
+        const float dist = shown * 0.5f / SDL_tanf(fov * 0.5f) + wide * 0.5f;
+        const float drop = dist * 0.12f;
+        eye[0] = 0; eye[1] = cy - drop; eye[2] = -dist;
+        fwd[1] = drop / dist;
+    } else if (!lying) {
         /* the top `frac` of it, a little room over the head */
         const float shown = tall * frac * 1.04f, cy = mx[1] + tall * 0.03f - shown * 0.5f;
         const float dist = shown * 0.5f / SDL_tanf(fov * 0.5f) + wide * 0.5f;
@@ -1479,8 +1511,23 @@ static void rogue_draw_ac(const int parts[SLOT_COUNT], const uint8_t colours[4][
             l.light[i].r = (uint8_t)(l.light[i].r * shade); l.light[i].g = (uint8_t)(l.light[i].g * shade); l.light[i].b = (uint8_t)(l.light[i].b * shade);
         }
     }
-    demo_model_draw(&g_portrait[k].m, 0, 0, 0, 0, 0, 3.14159265f + yaw, 1.0f, &l);
+    if (g_portrait_profile) {
+        acr_pose pose;
+        acr_pose_play(&g_portrait[k].m.skel, &g_portrait[k].m.anims, 0, 0, &pose);
+        profile_pose(&g_portrait[k].m.skel, &pose);
+        demo_model_draw_pose(&g_portrait[k].m, &pose, 0, 0, 0, 3.14159265f + yaw, 1.0f, &l);
+    } else {
+        demo_model_draw(&g_portrait[k].m, 0, 0, 0, 0, 0, 3.14159265f + yaw, 1.0f, &l);
+    }
     acr_render_hud(0, 0, g_screen_pw, g_screen_ph);
+}
+
+/* The Arena's profile picture: rogue_draw_ac in the profile pose and camera. */
+static void arena_draw_profile_ac(const int parts[SLOT_COUNT], const uint8_t colours[4][3], float x, float y, float w,
+                                  float h, float frac, float yaw, int lying, float shade) {
+    g_portrait_profile = 1;
+    rogue_draw_ac(parts, colours, x, y, w, h, frac, yaw, lying, shade);
+    g_portrait_profile = 0;
 }
 
 static int is_disc(const char *path) {
@@ -1821,6 +1868,7 @@ int main(int argc, char **argv) {
     rogue_set_ac_drawer(rogue_draw_ac);
     arena_init(dir, &g_hangar, &g_catalog, g_part_names);
     arena_set_ac_drawer(rogue_draw_ac);
+    arena_set_profile_drawer(arena_draw_profile_ac);
     missions_init(dir, &g_hangar, &g_catalog);
     controls_load();
     controls_ui cui;

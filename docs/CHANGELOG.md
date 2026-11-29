@@ -2,6 +2,26 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-11-29: Arena: profile pose and a fixed view per AC
+
+**Why.** Owner: Master of Arena's pre-rendered pilot pictures stand the AC still with the arms bent a little, so the
+guns point forward and down rather than straight at the floor. Ours spun the AC with its arms hanging straight down.
+Each AC should also get its own view (front or back three-quarters, either side) instead of all turning.
+
+**Old behaviour.** The ladder's right-hand panel turned the AC under the cursor (`A.spin`) in animation 0, frame 0
+(arms straight down, guns at the ground), camera level with its middle, 30 deg lens.
+
+**New behaviour.** `arena_draw_profile_ac` (`main.c`) draws it still: animation 0 frame 0, then each arm chain bent
+on x: the first arms piece (shoulder) `PROFILE_SHOULDER_X` = -150 (~13 deg forward), the third (elbow)
+`PROFILE_ELBOW_X` = -420 (~37 deg more), so the gun ends up roughly 40 deg below horizontal. Camera a little below
+the middle looking up ~7 deg, 22 deg lens, whole AC in frame. The view comes from `profile_yaw` (`arena.c`), a hash
+of the AC's parts picking one of: front 3/4 either side, back 3/4 either side, near side-on either side. The same
+AC always gets the same view. The other portraits (Rogue Arena, VS screen) are unchanged. The angles are a first
+guess to tune by eye against the originals; the bend assumes -x = forward on the arm joints (the hand-weapon aim
+table's rest x -1024 = arm straight out) - if the arms bend backwards, flip the signs.
+
+**To revert.** Revert this PR's merge commit (or set `arena_set_profile_drawer(NULL)` to get the turning AC back).
+
 ## 2026-11-29: MISSIONS: folders by game
 
 **Why.** Owner: group the missions in folders by the game they are from: Armored Core, Project Phantasma, Master of
