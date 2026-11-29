@@ -438,3 +438,45 @@ int rogue_sound_build(void) {
     done = 1;
     return ok;
 }
+
+/* ---- the menu bank's clicks (2026-11-28, owner: "lacking in quality") ----
+ * The disc's clicks are short 22 kHz PS1 ADPCM samples played dry: thin,
+ * with ADPCM hiss on top. They get the same finish as the VS sounds, much
+ * lighter so they stay clicks: no drive, a small room with a short tail,
+ * the hiss above ~9.5 kHz rolled off, a soft start, and the peak put back
+ * where the disc had it (the menu volume setting still applies). */
+void menu_sound_polish(void) {
+    static int done;
+    if (done) return;
+    done = 1;
+    const char *raw = getenv("ACR_MENU_SFX_RAW");
+    if (raw && raw[0] == '1') return;
+    static const struct moa_sfx_room k_click_room = { 0.16f, 0.45f, 5200.0f, 0.0f, 9500.0f };
+    static const float k_tail[4] = { 0.18f, 0.12f, 0.22f, 0.30f };   /* back, cursor, OK, equip */
+    for (int id = SFX_UI_BACK; id <= SFX_UI_EQUIP; ++id) {
+        int n = 0, hz = 0;
+        const float *src = sfx_ui_pcm(id, &n, &hz);
+        if (!src || n < 2 || hz <= 0) continue;
+        /* to the finish's 22,050 Hz (equip is 17,501 on the disc) */
+        const double step = (double)hz / MOA_SFX_RATE;
+        const int m = (int)((double)n / step);
+        float *x = (float *)calloc((size_t)m + 1u, sizeof *x);
+        if (!x) continue;
+        float peak = 0.0f, mean = 0.0f;
+        for (int i = 0; i < n; ++i) { if (fabsf(src[i]) > peak) peak = fabsf(src[i]); mean += src[i]; }
+        mean /= (float)n;
+        for (int i = 0; i < m; ++i) {
+            const double p = (double)i * step;
+            const int k = (int)p;
+            const float f = (float)(p - k), a = src[k < n ? k : n - 1], b = src[k + 1 < n ? k + 1 : n - 1];
+            x[i] = a + (b - a) * f - mean;   /* no DC offset */
+        }
+        for (int i = 0; i < 24 && i < m; ++i) x[i] *= (float)i / 24.0f;   /* soft start: no pop */
+        int out_n = 0;
+        float *y = moa_sfx_finish(x, m, k_tail[id - SFX_UI_BACK], &k_click_room, &out_n);
+        free(x);
+        if (!y) continue;
+        level(y, out_n, peak);
+        sfx_set_ui(id, y, out_n);
+    }
+}

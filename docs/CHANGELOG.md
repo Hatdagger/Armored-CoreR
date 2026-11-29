@@ -2,6 +2,30 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-11-28: menu sounds: 48 kHz interpolated mix, no restart pops, a light finish on the clicks
+
+**Why.** Owner: the menu sounds are lacking in quality.
+
+**Found.** The disc's clicks are short 22 kHz PS1 ADPCM (back, cursor, OK at 22,050 Hz; equip 17,501 Hz), played
+dry. The mixer ran at 22,050 Hz reading the nearest sample (no interpolation), and a click pressed again while
+still sounding was cut off hard (a pop on fast cursor moves).
+
+**New behaviour.**
+- `sfx.c`: the mix runs at 48,000 Hz; every sample is read at its own rate (`sample.step`) with linear
+  interpolation. A menu click that restarts fades the old one out over 2 ms (`DECLICK`) instead of cutting it.
+  Fight sounds play at the same pitch and timing as before.
+- `rogue_sound.c` `menu_sound_polish()` (called after `sfx_open` in `main.c`): the four menu clicks get the
+  Rogue Arena VS sounds' finish, much lighter: DC offset removed, a soft start, the ADPCM hiss rolled off above
+  9.5 kHz, a small room with a short tail (0.12-0.30 s), the disc's own peak level kept. No drive.
+- `ACR_MENU_SFX_RAW=1` keeps the clicks exactly as on the disc (A/B testing). No re-import needed.
+
+**To revert.** Revert this PR's merge commit. Finish only: set `ACR_MENU_SFX_RAW=1`, or drop the two
+`menu_sound_polish()` calls in `main.c`. Mixer only: `MIX_RATE` back to 22050 in `sfx.c` (and remove the
+interpolation in `feed`).
+
+**Checked.** Builds; all 35 test suites. Before / after WAVs rendered from a Master of Arena import (peaks
+unchanged). Not play-tested; not heard on Android.
+
 ## 2026-11-28: sortie card holds 4 s; details window a little see-through
 
 **Why.** Owner: the loading card should sit 3-5 seconds before a fight; the Y details window should be a little

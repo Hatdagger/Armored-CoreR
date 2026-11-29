@@ -69,6 +69,8 @@ void sfx_ui(int id);
 void sfx_ui_stop(int id);
 /* Gives slot `id` a sound (22050 Hz mono float; sfx keeps the buffer). */
 void sfx_set_ui(int id, float *pcm, int frames);
+/* A menu or screen sound as loaded: its PCM, length and sample rate (NULL if none). */
+const float *sfx_ui_pcm(int id, int *frames, int *rate);
 /* A fight bank sample (sfx/NN.wav) as loaded, or NULL. */
 const float *sfx_sample(int n, int *frames);
 

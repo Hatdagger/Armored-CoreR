@@ -64,6 +64,7 @@
 #include "battle_warn.h"
 #include "fx.h"
 #include "sfx.h"
+#include "rogue_sound.h"
 
 /* HUD framing: the PS1's 4:3 layout in the middle (default) or spread to a
  * wide screen's edges (F9 / --hud-wide). */
@@ -1784,6 +1785,7 @@ int main(int argc, char **argv) {
     g_options[0] = g_options[1] = g_part_args ? 0 : g_hangar.options;
     acr_import_refresh(dir);          /* older imports: the menu sounds, the emblems, the mission units */
     sfx_open(dir);                    /* the menus' clicks too */
+    menu_sound_polish();              /* the clicks' finish (rogue_sound.c) */
     sfx_set_volume((float)g_settings.fx_volume / 10.0f, (float)g_settings.menu_volume / 10.0f);
     rogue_init(dir, &g_catalog, g_part_names);
     rogue_set_ac_drawer(rogue_draw_ac);
@@ -4155,7 +4157,7 @@ int main(int argc, char **argv) {
         }
         {   /* fight sounds: the same, heard from your own AC (player 1 on a shared screen) */
             static int sfx_tried;
-            if (!sfx_tried) { sfx_tried = 1; sfx_open(g_import_dir); }
+            if (!sfx_tried) { sfx_tried = 1; sfx_open(g_import_dir); menu_sound_polish(); }
             const int ear = g_net ? net_info.local : split_only >= 0 ? split_only : 0;
             for (int k = 0; k < nf; ++k) sfx_set_weapons(k, (const char (*)[24])ac_data[k].weapon_type, ac_data[k].weapons);
             sfx_listen sl;
