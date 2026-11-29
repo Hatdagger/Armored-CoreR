@@ -864,43 +864,42 @@ static void draw_profile(float hud_w, int elapsed_ms) {
     const acr_gen1_rogue_foe *f = foe_at(rank);
     const int mine = rank == me && A.h;
     const float W = hud_w - 32 < 608 ? hud_w - 32 : 608, x0 = hud_w * 0.5f - W * 0.5f;
-    const float lw = W * 0.58f, px = x0 + lw + 8, pw = W - lw - 8;
+    const float lw = W * 0.50f, px = x0 + lw + 8, pw = W - lw - 8;
     /* RANK (+ Human PLUS on the right) */
     panel(x0, 50, lw, 52);
     txt(x0 + 12, 50 + 18, "RANK", TXT_S, DIM);
     if (unranked) txt(x0 + 88, 50 + 14, "-", TXT_L, WHITE);
     else { SDL_snprintf(line, sizeof line, "%d", rank); txt(x0 + 88, 50 + 14, line, TXT_L, WHITE); }
-    if (!mine && f && f->ai.rebel) txt_right(x0 + lw - 12, 50 + 18, "HUMAN+", TXT_S, BAD);
     /* PILOT / AC */
-    panel(x0, 110, lw, 104);
+    panel(x0, 110, lw, 190);
     {
         const char *pil = mine ? (A.h->pilot_name[0] ? A.h->pilot_name : "YOU") : (f ? f->pilot : "?");
         const char *acn = mine ? A.h->ac_name : (f ? f->ac : "?");
         const int fit = (int)((lw - 24) / TXT_L);
-        txt(x0 + 12, 110 + 10, "PILOT", TXT_S, DIM);
+        txt(x0 + 12, 110 + 30, "PILOT", TXT_S, DIM);
         SDL_snprintf(line, sizeof line, "%.*s", fit, pil);
-        txt(x0 + 12, 110 + 28, line, TXT_L, HILITE);
-        txt(x0 + 12, 110 + 56, "AC", TXT_S, DIM);
+        txt(x0 + 12, 110 + 52, line, TXT_L, HILITE);
+        txt(x0 + 12, 110 + 106, "AC", TXT_S, DIM);
         SDL_snprintf(line, sizeof line, "%.*s", fit, acn);
-        txt(x0 + 12, 110 + 74, line, TXT_L, WHITE);
+        txt(x0 + 12, 110 + 128, line, TXT_L, WHITE);
     }
     /* the AC */
-    panel(px, 50, pw, 164);
+    panel(px, 50, pw, 250);
     if (mine || f) {
         int parts[SLOT_COUNT];
         for (int s = 0; s < SLOT_COUNT; ++s) parts[s] = mine ? A.h->fitted[s] : f->parts[s];
-        draw_ac_picture(parts, mine ? (const uint8_t (*)[3])A.h->colours : f->colours, px + 4, 54, pw - 8, 156);
+        draw_ac_picture(parts, mine ? (const uint8_t (*)[3])A.h->colours : f->colours, px + 4, 54, pw - 8, 242);
     }
     /* emblem + profile text */
-    const float by = 222, bh = 200;
+    const float by = 308, bh = 116;   /* 4 lines (owner: shorter, 2026-11-29) */
     panel(x0, by, W, bh);
     const uint32_t em = mine ? 0 : vs_emblem(A.import_dir, A.arena, acr_gen1_arena_holder(&A.s, A.arena, rank));
-    const float es = 96, tx = em ? x0 + es + 28 : x0 + 16;
+    const float es = 84, tx = em ? x0 + es + 28 : x0 + 16;
     if (em) acr_hud_sprite(em, 64, 64, 0, 0, 64, 64, x0 + 14, by + 16, es, es, 255, 255, 255, 255, ACR_HUD_ALPHA);
     const char *about = mine ? "" : (f ? f->about : "");
     const int cols = (int)((x0 + W - 12 - tx) / TXT_S);
-    if (about && about[0]) draw_wrapped(tx, by + 16, cols, 8, TXT_S, 22, about);
-    else draw_wrapped(tx, by + 16, cols, 8, TXT_S, 22, mine ? "YOU." : "NO PROFILE TEXT. RE-IMPORT YOUR DISC.");
+    if (about && about[0]) draw_wrapped(tx, by + 16, cols, 4, TXT_S, 22, about);
+    else draw_wrapped(tx, by + 16, cols, 4, TXT_S, 22, mine ? "YOU." : "NO PROFILE TEXT. RE-IMPORT YOUR DISC.");
     message(hud_w, elapsed_ms);
     /* what A does, in the footer */
     const char *hint = "UP/DOWN: PILOT   B: LIST";
