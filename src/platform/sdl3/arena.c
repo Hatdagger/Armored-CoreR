@@ -270,8 +270,27 @@ static unsigned build_fail(void) {
     return acr_gen1_garage_check(A.h, A.cat, &n);
 }
 
+/* Every arena and rank open until progression is added (user, 2026-11-29).
+ * ACR_ARENA_LOCKS=1 brings the game's locks back; the old ACR_ARENA_UNLOCK
+ * still opens everything. The rules themselves (acr_gen1_arena.c) are
+ * unchanged, so ranks, wins and saves work as before. */
+static int all_open(void) {
+    if (SDL_getenv("ACR_ARENA_UNLOCK")) return 1;
+    const char *l = SDL_getenv("ACR_ARENA_LOCKS");
+    return !(l && *l && *l != '0');
+}
+
 static acr_gen1_arena_why why_at(int rank) {
-    return acr_gen1_arena_can_challenge(&A.s, A.arena, rank, legs_kind(), build_fail());
+    const int legs = legs_kind();
+    const unsigned fail = build_fail();
+    const acr_gen1_arena_why why = acr_gen1_arena_can_challenge(&A.s, A.arena, rank, legs, fail);
+    if (!all_open()) return why;
+    /* With everything open: any rank above you, not just the next one; the
+     * leg arenas still need their legs and the AC must still be complete. */
+    if (why != ACR_GEN1_ARENA_LOCKED && why != ACR_GEN1_ARENA_SUB_FIRST && why != ACR_GEN1_ARENA_NEXT_ONLY) return why;
+    if (A.arena >= 1 && A.arena <= 4 && legs != A.arena) return ACR_GEN1_ARENA_WRONG_LEGS;
+    if (fail) return ACR_GEN1_ARENA_INCOMPLETE;
+    return ACR_GEN1_ARENA_OK;
 }
 
 /* Whether the ladder rules let this opponent be fought (the next rank up, a
@@ -508,6 +527,7 @@ static int moa_ranked_open(void) {
 }
 static acr_gen1_arena_why row_open(int row) {
     const acr_gen1_arena_why why = acr_gen1_arena_open(&A.s, row_arena(row));
+    if (why == ACR_GEN1_ARENA_LOCKED && all_open()) return ACR_GEN1_ARENA_OK;
     if (why == ACR_GEN1_ARENA_OK && row == ROW_MOA && !moa_ranked_open()) return ACR_GEN1_ARENA_LOCKED;
     return why;
 }
@@ -519,7 +539,7 @@ static int enter_row(int row) {
     const int ar = row_arena(row);
     if (ar == ACR_GEN1_ARENA_PP && !A.s.a[ar].places) return -1;
     const acr_gen1_arena_why why = row_open(row);
-    if (why != ACR_GEN1_ARENA_OK && !SDL_getenv("ACR_ARENA_UNLOCK")) { say(acr_gen1_arena_why_text(why)); return 0; }
+    if (why != ACR_GEN1_ARENA_OK) { say(acr_gen1_arena_why_text(why)); return 0; }
     if (!A.s.a[ar].places) { say(acr_gen1_arena_why_text(ACR_GEN1_ARENA_NO_DATA)); return 0; }
     A.arena = ar;
     A.page = row_page(row);
@@ -532,7 +552,6 @@ static int enter_row(int row) {
  * crosses out the rest): 0-2 its ladder, 3 any Ex Arena. */
 int arena_hub_available(int row) {
     if (!A.ok) return 0;
-    if (SDL_getenv("ACR_ARENA_UNLOCK")) return 1;
     if (row >= ROW_EX) {
         for (int r = ROW_EX; r < PR_ARENAS; ++r)
             if (row_open(r) == ACR_GEN1_ARENA_OK && A.s.a[row_arena(r)].places) return 1;
