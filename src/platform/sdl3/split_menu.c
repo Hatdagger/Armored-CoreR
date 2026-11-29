@@ -1,4 +1,5 @@
 #include "split_menu.h"
+#include "ui_style.h"
 
 #include <SDL3/SDL.h>
 #include <string.h>
@@ -6,11 +7,11 @@
 #include "net_menu.h"
 #include "../../render/acr_render.h"
 
-#define WHITE 220, 230, 235
-#define DIM 120, 135, 145
-#define HILITE 255, 220, 120
-#define BAD 255, 90, 70
-#define GOOD 120, 220, 150
+#define WHITE UI_WHITE
+#define DIM UI_DIM
+#define HILITE UI_HILITE
+#define BAD UI_BAD
+#define GOOD UI_GOOD
 #define TOP_W 460
 
 static const int k_stage[SPLIT_MENU_STAGES] = { 27, 39, 0 };
@@ -99,7 +100,7 @@ split_menu_command split_menu_input(split_menu *m, int who, garage_action a) {
 
 static void row_text(float x, float y, float w, int sel, const char *text) {
     if (sel) {
-        acr_hud_rect(x - 6, y - 3, w - 12, 14, 60, 70, 40, 255, 1);
+        ui_select(x - 6, y - 3, w - 12, 14);
         acr_hud_text(x, y, text, HILITE);
     } else acr_hud_text(x, y, text, WHITE);
 }
@@ -107,21 +108,21 @@ static void row_text(float x, float y, float w, int sel, const char *text) {
 void split_menu_draw(split_menu *m, float hud_w, int elapsed_ms) {
     char line[128];
     const float tx = hud_w / 2 - TOP_W / 2;
-    acr_hud_text(tx, 12, "MULTIPLAYER  >  SPLIT SCREEN", HILITE);
+    ui_back(hud_w);
+    ui_header(hud_w, "VERSUS", "SPLIT SCREEN", NULL);
     /* The shared box: either player changes it (their cursor on it shows). */
     if (m->screen_pick > m->screens) m->screen_pick = 0;
     if (m->sound_pick >= sound_count(m)) m->sound_pick = SPLIT_SOUND_SIDES;
     const float box_h = m->screens ? 86 : 68;
-    acr_hud_rect(tx, 30, TOP_W, box_h, 10, 14, 20, 210, 1);
-    acr_hud_rect(tx, 30, TOP_W, box_h, 70, 90, 100, 255, 0);
+    ui_panel(tx, 40, TOP_W, box_h);
 #define ON(r_) ((m->joined[0] && m->row[0] == (r_)) || (m->joined[1] && m->row[1] == (r_)))
     const int on_mode = ON(ROW_MODE), on_stage = ON(ROW_STAGE);
     SDL_snprintf(line, sizeof line, "MODE    < %s >", m->coop ? "CO-OP  (TOGETHER, AGAINST THE GAME)" : "VERSUS  (YOU AGAINST EACH OTHER)");
-    row_text(tx + 12, 40, TOP_W, on_mode, line);
+    row_text(tx + 12, 50, TOP_W, on_mode, line);
     if (m->coop) SDL_snprintf(line, sizeof line, "PLAY    < %s >", k_where[m->where]);
     else SDL_snprintf(line, sizeof line, "STAGE   < %s >", net_menu_stage_name(split_menu_stage(m)));
-    row_text(tx + 12, 58, TOP_W, on_stage, line);
-    float sy = 76;
+    row_text(tx + 12, 68, TOP_W, on_stage, line);
+    float sy = 86;
     if (m->screens) {
         if (m->screen_pick) SDL_snprintf(line, sizeof line, "SCREEN  < PLAYER 2 ON %s >", m->screen_name[m->screen_pick - 1]);
         else SDL_strlcpy(line, "SCREEN  < ONE SCREEN, SPLIT IN TWO >", sizeof line);
@@ -135,13 +136,12 @@ void split_menu_draw(split_menu *m, float hud_w, int elapsed_ms) {
 #undef ON
 
     /* The two halves. */
-    const float gap = 12, pw = (hud_w - 3 * gap) / 2, py = 30 + box_h + 12, ph = 200;
+    const float gap = 12, pw = (hud_w - 3 * gap) / 2, py = 40 + box_h + 12, ph = 200;
     for (int p = 0; p < 2; ++p) {
         const float px = gap + p * (pw + gap), x = px + 12;
         const int in = m->joined[p];
-        acr_hud_rect(px, py, pw, ph, 10, 14, 20, 210, 1);
+        ui_panel(px, py, pw, ph);
         if (in && m->ready[p]) acr_hud_rect(px, py, pw, ph, 120, 220, 150, 255, 0);
-        else acr_hud_rect(px, py, pw, ph, 70, 90, 100, 255, 0);
         float y = py + 10;
         acr_hud_text(x, y, p == 0 ? "PLAYER 1" : "PLAYER 2", HILITE);
         if (p == 1 && !m->p2_controls) acr_hud_text(x + 80, y, "NO CONTROLLER", BAD);
@@ -167,7 +167,8 @@ void split_menu_draw(split_menu *m, float hud_w, int elapsed_ms) {
     const float by = py + ph + 10;
     acr_hud_text(gap, by, m->coop ? "CO-OP: PLAYER 2 STARTS BEHIND PLAYER 1. BOTH EARN THE PRIZES."
                                   : "VERSUS: ALONE, YOU FIGHT THE COMPUTER.", DIM);
-    if (m->message_ms > 0) { m->message_ms -= elapsed_ms; acr_hud_text(gap, by + 16, m->message, HILITE); }
-    acr_hud_text(gap, by + 32, "EACH PLAYER: UP/DOWN MOVE   A: SELECT   LEFT/RIGHT: CHANGE   B: EXIT", DIM);
-    acr_hud_text(gap, by + 46, "IN A FIGHT: ESC OR BACK+START TWICE QUITS (VERSUS: YOU LOSE; CO-OP: THE OTHER PLAYS ON).", DIM);
+    if (m->message_ms > 0) m->message_ms -= elapsed_ms;
+    ui_footer(hud_w, "EACH PLAYER: UP/DOWN MOVE   A SELECT   LEFT/RIGHT CHANGE   B EXIT",
+              m->message_ms > 0 ? m->message : NULL);
+    acr_hud_text(gap, by + 16, "IN A FIGHT: ESC OR BACK+START TWICE QUITS (VERSUS: YOU LOSE; CO-OP: THE OTHER PLAYS ON).", DIM);
 }

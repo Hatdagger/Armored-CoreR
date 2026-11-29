@@ -1,4 +1,5 @@
 #include "update.h"
+#include "ui_style.h"
 
 #include <SDL3/SDL.h>
 
@@ -6,9 +7,9 @@
 
 #include "../../render/acr_render.h"
 
-#define WHITE 220, 230, 235
-#define DIM 120, 135, 145
-#define HILITE 255, 220, 120
+#define WHITE UI_WHITE
+#define DIM UI_DIM
+#define HILITE UI_HILITE
 #define WARN 255, 120, 100
 
 #ifdef SDL_PLATFORM_ANDROID
@@ -353,17 +354,16 @@ int update_input(update_ui *ui, garage_action a) {
 }
 
 void update_draw(update_ui *ui, float hud_w) {
-    (void)hud_w;
-    const float lx = 24, w = 460;
+    const float w = 460, lx = hud_w * 0.5f - w * 0.5f;
     const int state = get_int("state"), remote = get_int("remoteBuild");
     char here[64], line[96], msg[160], remote_text[64];
     local_name(here, sizeof here);
     get_string("remoteText", remote_text, sizeof remote_text);
     get_string("message", msg, sizeof msg);
 
-    acr_hud_text(lx, 16, "SETTINGS: UPDATES", HILITE);
-    acr_hud_rect(lx, 40, w, 210, 10, 14, 20, 210, 1);
-    acr_hud_rect(lx, 40, w, 210, 70, 90, 100, 255, 0);
+    ui_back(hud_w);
+    ui_header(hud_w, "SYSTEM", "UPDATES", NULL);
+    ui_panel(lx, 40, w, 210);
 
     SDL_snprintf(line, sizeof line, "THIS BUILD    %s", here);
     acr_hud_text(lx + 16, 56, line, WHITE);
@@ -397,7 +397,7 @@ void update_draw(update_ui *ui, float hud_w) {
     if (state == UPDATE_DOWNLOADING) {
         const int p = SDL_clamp(get_int("progress"), 0, 100);
         acr_hud_rect(lx + 16, 114, 300, 8, 50, 60, 70, 255, 1);
-        acr_hud_rect(lx + 16, 114, 3.0f * p, 8, 255, 220, 120, 255, 1);
+        acr_hud_rect(lx + 16, 114, 3.0f * p, 8, 0xd8, 0x32, 0x2a, 255, 1);
     }
     if (msg[0]) {
         /* long messages over two lines */
@@ -413,7 +413,7 @@ void update_draw(update_ui *ui, float hud_w) {
     for (int r = 0; r < R_COUNT; ++r) {
         const float y = 158 + r * 22.0f;
         const int sel = r == ui->cur;
-        if (sel) acr_hud_rect(lx + 8, y - 4, w - 16, 16, 60, 70, 40, 255, 1);
+        if (sel) ui_select(lx + 8, y - 4, w - 16, 16);
         const char *label = r == R_CHECK ? "CHECK FOR UPDATES" : r == R_BACK ? "BACK" : line;
         if (r == R_INSTALL) {
             if (state == UPDATE_CONFIRM && !ANDROID_UI) SDL_strlcpy(line, "RESTART AND UPDATE", sizeof line);
@@ -422,9 +422,9 @@ void update_draw(update_ui *ui, float hud_w) {
         }
         const int dim = r == R_INSTALL && !installable;
         if (dim) acr_hud_text(lx + 16, y, label, DIM);
-        else acr_hud_text(lx + 16, y, label, sel ? 255 : 220, sel ? 220 : 230, sel ? 120 : 235);
+        else acr_hud_text(lx + 16, y, label, sel ? 0xff : 0xe4, sel ? 0xec : 0xe0, sel ? 0xc8 : 0xd4);
     }
-    acr_hud_text(lx + 16, 262, ANDROID_UI ? "A: CHOOSE   B: BACK   ANDROID ASKS BEFORE INSTALLING."
-                                          : "A: CHOOSE   B: BACK   THE GAME RESTARTS TO UPDATE.", DIM);
+    acr_hud_text(lx + 16, 262, ANDROID_UI ? "ANDROID ASKS BEFORE INSTALLING." : "THE GAME RESTARTS TO UPDATE.", DIM);
     acr_hud_text(lx + 16, 278, "THE IMPORT AND YOUR SAVES ARE KEPT.", DIM);
+    ui_footer(hud_w, "UP/DOWN CHOOSE   A SELECT   B BACK", NULL);
 }

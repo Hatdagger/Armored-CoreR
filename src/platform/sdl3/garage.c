@@ -1,4 +1,5 @@
 #include "garage.h"
+#include "ui_style.h"
 #include "arena.h"
 
 #include <SDL3/SDL.h>
@@ -561,15 +562,14 @@ void garage_view_rect(float hud_w, float *x, float *y, float *w, float *h) {
     *h = 400;
 }
 
-#define WHITE 220, 230, 235
-#define DIM 120, 135, 145
-#define HILITE 255, 220, 120
-#define BAD 255, 90, 70
-#define GOOD 120, 220, 150
+#define WHITE UI_WHITE
+#define DIM UI_DIM
+#define HILITE UI_HILITE
+#define BAD UI_BAD
+#define GOOD UI_GOOD
 
 static void panel(float x, float y, float w, float h) {
-    acr_hud_rect(x, y, w, h, 10, 14, 20, 200, 1);
-    acr_hud_rect(x, y, w, h, 70, 90, 100, 255, 0);
+    ui_panel(x, y, w, h);
 }
 
 /* Text wrapped to `cols` characters a line at spaces; returns the y after it. */
@@ -696,7 +696,7 @@ static void options_page(const garage_ui *ui, const garage_data *d, float lx, fl
     for (int i = ui->opt_top; i < n && i < ui->opt_top + OPT_ROWS; ++i) {
         const float y = 72 + (float)(i - ui->opt_top) * 24;
         const int fitted = (d->hangar->options >> l[i]) & 1u, sel = i == ui->opt;
-        if (sel) acr_hud_rect(lx + 4, y - 5, PANEL_W - 8, 18, 60, 70, 40, 255, 1);
+        if (sel) ui_select(lx + 4, y - 5, PANEL_W - 8, 18);
         SDL_snprintf(line, sizeof line, "%c %s", fitted ? '*' : ' ', part_name(d, ACR_GEN1_CAT_OPTION, l[i]));
         if (sel) acr_hud_text(lx + 14, y, line, HILITE);
         else if (fitted) acr_hud_text(lx + 14, y, line, GOOD);
@@ -755,7 +755,7 @@ static void paint_page(const garage_ui *ui, const garage_data *d, float lx) {
         for (int i = 0; i < PM_COUNT; ++i) {
             const float y = 72 + i * 22.0f;
             const int sel = i == ui->paint_menu;
-            if (sel) acr_hud_rect(lx + 4, y - 3, PANEL_W - 8, 14, 60, 70, 40, 255, 1);
+            if (sel) ui_select(lx + 4, y - 3, PANEL_W - 8, 14);
             if (i == PM_PATTERN) acr_hud_text(lx + 14, y, k_paint_menu[i], DIM);
             else if (sel) acr_hud_text(lx + 14, y, k_paint_menu[i], HILITE);
             else acr_hud_text(lx + 14, y, k_paint_menu[i], WHITE);
@@ -767,7 +767,7 @@ static void paint_page(const garage_ui *ui, const garage_data *d, float lx) {
         for (int i = 0; i < PAINT_PARTS; ++i) {
             const float y = 86 + i * 22.0f;
             const int sel = i == ui->paint_part_cur;
-            if (sel) acr_hud_rect(lx + 4, y - 3, PANEL_W - 8, 14, 60, 70, 40, 255, 1);
+            if (sel) ui_select(lx + 4, y - 3, PANEL_W - 8, 14);
             if (sel) acr_hud_text(lx + 14, y, k_paint_part[i], HILITE); else acr_hud_text(lx + 14, y, k_paint_part[i], WHITE);
             if (i < PAINT_PARTS - 1) {   /* the part's four colours */
                 const int part = k_paint_part_id[i] == ACR_GEN1_PAINT_GENERAL ? ACR_GEN1_PAINT_CORE : k_paint_part_id[i];
@@ -793,7 +793,7 @@ static void paint_page(const garage_ui *ui, const garage_data *d, float lx) {
         const float y = 146 + k * 24.0f;
         const int sel = k == ui->paint_channel;
         const int v = paint[shown][ui->paint_colour][k];
-        if (sel) acr_hud_rect(lx + 4, y - 5, PANEL_W - 8, 18, 60, 70, 40, 255, 1);
+        if (sel) ui_select(lx + 4, y - 5, PANEL_W - 8, 18);
         if (sel) acr_hud_text(lx + 12, y, k_rgb[k], HILITE); else acr_hud_text(lx + 12, y, k_rgb[k], WHITE);
         acr_hud_rect(lx + 30, y, 2.5f * ACR_GEN1_PAINT_MAX, 8, 30, 36, 42, 255, 1);
         acr_hud_rect(lx + 30, y, 2.5f * (float)v, 8, k_bar[k][0], k_bar[k][1], k_bar[k][2], 255, 1);
@@ -1046,7 +1046,7 @@ int garage_view_rect_ui(const garage_ui *ui, float hud_w, float *x, float *y, fl
 void garage_draw_back(const garage_ui *ui, const garage_data *d, float hud_w) {
     (void)d;
     if (hangar_menu(ui)) return;   /* the room is 3D (hangar3d.c) */
-    if (ui->screen != 1) return;
+    if (ui->screen != 1) { ui_back(hud_w); return; }   /* the other pages: the same glass (ui_style.c) */
     float lx, mx, mw, rx;
     as_cols(hud_w, &lx, &mx, &mw, &rx);
     acr_hud_rect(0, 0, hud_w, 480, 0x1e, 0x1f, 0x23, 255, 1);
@@ -1285,14 +1285,14 @@ void garage_draw(garage_ui *ui, const garage_data *d, float hud_w, int elapsed_m
     if (ui->screen == 1) { assemble_draw(ui, d, hud_w, elapsed_ms); return; }
     char line[96];
     const float lx = 16, rx = hud_w - PANEL_W - 16;
-    static const char *const k_title[] = { "GARAGE", "ASSEMBLY", "SHOP", "PERFORMANCE", "OPTIONAL PARTS", "CHANGE COLOR" };
-    acr_hud_text(lx, 12, ui->screen == 0 && !ui->rogue ? k_page_title[ui->page] : k_title[ui->screen], HILITE);
-    if (ui->rogue) SDL_snprintf(line, sizeof line, "BALANCE %6ld P", (long)d->hangar->credits);
-    else SDL_snprintf(line, sizeof line, "CREDITS %10ld", (long)d->hangar->credits);
-    if (d->hangar->credits < 0) acr_hud_text(rx + 60, 12, line, BAD); else acr_hud_text(rx + 60, 12, line, WHITE);
+    static const char *const k_title[] = { "GARAGE", "ASSEMBLE", "PARTS SHOP", "PERFORMANCE", "OPTIONAL PARTS", "PAINT" };
+    if (ui->rogue) SDL_snprintf(line, sizeof line, "AC: %s   BALANCE %ld P", d->hangar->ac_name, (long)d->hangar->credits);
+    else SDL_snprintf(line, sizeof line, "AC: %s   COAM %ld", d->hangar->ac_name, (long)d->hangar->credits);
+    ui_header(hud_w, ui->rogue ? "ROGUE GARAGE" : "GARAGE",
+              ui->screen == 0 ? (ui->rogue ? NULL : k_page_title[ui->page]) : k_title[ui->screen], line);
 
-    panel(lx, 34, PANEL_W, 400);
-    panel(rx, 34, PANEL_W, 400);
+    panel(lx, 38, PANEL_W, 396);
+    panel(rx, 38, PANEL_W, 396);
     int list[LIST_MAX];
 
     if (ui->screen == 0) {
@@ -1303,7 +1303,7 @@ void garage_draw(garage_ui *ui, const garage_data *d, float hud_w, int elapsed_m
             const char *name = k_menu[ids[i]];
             const int ready = menu_ready(ids[i]);
             if (i == cur) {
-                acr_hud_rect(lx + 4, 48 + i * 22 - 3, PANEL_W - 8, 14, 60, 70, 40, 255, 1);
+                ui_select(lx + 4, 48 + i * 22 - 3, PANEL_W - 8, 14);
                 if (ready) acr_hud_text(lx + 12, 48 + i * 22, name, HILITE); else acr_hud_text(lx + 12, 48 + i * 22, name, DIM);
             } else if (ready) acr_hud_text(lx + 12, 48 + i * 22, name, WHITE);
             else acr_hud_text(lx + 12, 48 + i * 22, name, DIM);
@@ -1318,7 +1318,7 @@ void garage_draw(garage_ui *ui, const garage_data *d, float hud_w, int elapsed_m
             acr_hud_text(lx + 10, y, k_row_name[r], DIM);
             if (s >= 0) {
                 acr_hud_text(lx + 20, y + 11, part_name(d, acr_gen1_slot_category((acr_gen1_slot)s), shown_fitted(d, s)),
-                             sel ? 255 : 220, sel ? 220 : 230, sel ? 120 : 235);
+                             sel ? 0xff : 0xe4, sel ? 0xec : 0xe0, sel ? 0xc8 : 0xd4);
             } else {
                 int count = 0;
                 for (int b = 0; b < ACR_GEN1_OPTION_MAX; ++b) count += (d->hangar->options >> b) & 1;
@@ -1339,8 +1339,8 @@ void garage_draw(garage_ui *ui, const garage_data *d, float hud_w, int elapsed_m
                 const int fitted = s < 0 ? (list[i] < ACR_GEN1_OPTION_MAX && ((d->hangar->options >> list[i]) & 1))
                                          : list[i] == d->hangar->fitted[s];
                 SDL_snprintf(line, sizeof line, "%c %s", fitted ? '*' : ' ', part_name(d, cat, list[i]));
-                if (i == ui->list) acr_hud_rect(px + 4, y - 2, 222, 12, 60, 70, 40, 255, 1);
-                acr_hud_text(px + 8, y, line, i == ui->list ? 255 : 220, i == ui->list ? 220 : 230, i == ui->list ? 120 : 235);
+                if (i == ui->list) ui_select(px + 4, y - 2, 222, 12);
+                acr_hud_text(px + 8, y, line, i == ui->list ? 0xff : 0xe4, i == ui->list ? 0xec : 0xe0, i == ui->list ? 0xc8 : 0xd4);
             }
             if (n == 0) acr_hud_text(px + 8, 56, "NO PARTS OWNED", DIM);
             totals(d, rx + 10, 46);
@@ -1365,10 +1365,10 @@ void garage_draw(garage_ui *ui, const garage_data *d, float hud_w, int elapsed_m
         for (int i = ui->shop_top; i < n && i < ui->shop_top + LIST_ROWS; ++i) {
             const float y = 76 + (i - ui->shop_top) * 18;
             const acr_gen1_catalog_part *p = &d->cat->part[cat][list[i]];
-            if (i == ui->shop) acr_hud_rect(lx + 4, y - 3, PANEL_W - 8, 16, 60, 70, 40, 255, 1);
+            if (i == ui->shop) ui_select(lx + 4, y - 3, PANEL_W - 8, 16);
             SDL_snprintf(line, sizeof line, "%-13.13s %7u %2u", part_name(d, cat, list[i]), (unsigned)p->price,
                          d->hangar->owned[cat][list[i]]);
-            acr_hud_text(lx + 8, y, line, i == ui->shop ? 255 : 220, i == ui->shop ? 220 : 230, i == ui->shop ? 120 : 235);
+            acr_hud_text(lx + 8, y, line, i == ui->shop ? 0xff : 0xe4, i == ui->shop ? 0xec : 0xe0, i == ui->shop ? 0xc8 : 0xd4);
         }
         if (n == 0) acr_hud_text(lx + 10, 76, ui->shop_sell ? "NOTHING TO SELL" : "SHOP EMPTY: SELL TO STOCK IT", DIM);
         totals(d, rx + 10, 46);
@@ -1379,23 +1379,19 @@ void garage_draw(garage_ui *ui, const garage_data *d, float hud_w, int elapsed_m
             SDL_snprintf(line, sizeof line, "%s %s FOR %u CREDITS?", ui->shop_sell ? "SELL" : "BUY",
                          part_name(d, cat, list[ui->shop]), (unsigned)price);
             const float w = (float)SDL_strlen(line) * 8 + 24;
-            panel(hud_w / 2 - w / 2, 200, w, 44);
+            ui_popup(hud_w / 2 - w / 2, 200, w, 44);
             acr_hud_text(hud_w / 2 - w / 2 + 12, 210, line, HILITE);
             acr_hud_text(hud_w / 2 - 60, 226, "A: YES   B: NO", WHITE);
         }
     }
 
-    if (ui->message_ms > 0) {
-        ui->message_ms -= elapsed_ms;
-        acr_hud_text(lx, 442, ui->message, HILITE);
-    }
+    if (ui->message_ms > 0) ui->message_ms -= elapsed_ms;
     static const char *const k_hints[] = {
-        "A: SELECT   B: BACK",
-        "A: EQUIP   B: BACK   LEFT/RIGHT: PAGE",
-        "A: BUY/SELL   B: BACK   LEFT/RIGHT: CATEGORY   LB/RB: BUY OR SELL",
-        "A/B: BACK",
-        "A: EQUIP / UNEQUIP   B: BACK",
-        "A: SELECT   B: BACK" };
-    const int hint = ui->screen;
-    acr_hud_text(lx, 460, k_hints[hint], DIM);
+        "UP/DOWN CHOOSE   A SELECT   B BACK",
+        "A EQUIP   B BACK   LEFT/RIGHT PAGE",
+        "UP/DOWN PART   LEFT/RIGHT CATEGORY   LB/RB BUY OR SELL   A BUY/SELL   B BACK",
+        "A/B BACK",
+        "UP/DOWN CHOOSE   A FIT / REMOVE   B BACK",
+        "UP/DOWN CHOOSE   A SELECT   B BACK" };
+    ui_footer(hud_w, k_hints[ui->screen], ui->message_ms > 0 ? ui->message : NULL);
 }
