@@ -65,10 +65,12 @@ typedef struct garage_ui {
     float xmb_pos, xmb_rpos;
     int xmb_hold_ms;
     int arena_row;              /* GC_ARENA: -1 the whole list, else the hub entry (arena_open_at) */
-    int specs_open;             /* ASSEMBLY: the middle pane shows AC STATUS instead of the part (Y / Triangle) */
+    int specs_open;             /* ASSEMBLY: the AC box shows the part's specs instead (Y / Triangle) */
     int slot_run;               /* ASSEMBLY: the slot cursor without wrapping (slot = slot_run mod rows) */
     float slot_pos;             /* ASSEMBLY: where the slot list's slide is (eased towards slot_run) */
     int anim_ms;                /* a running clock for the menus' animations */
+    int asm_tab;                /* ASSEMBLY: 0 PARTS, 1 OPTIONS (L1 / R1) */
+    int asm_dir, asm_dir_ms;    /* ASSEMBLY: the last left / right press, for the arrow flash */
     int pop_screen, pop_ms;     /* the CRT pop-ups (ASSEMBLY, SHOP): which one is open, ms since it opened (boot-up) */
 } garage_ui;
 

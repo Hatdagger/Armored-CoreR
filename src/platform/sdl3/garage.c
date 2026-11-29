@@ -253,6 +253,8 @@ static void assembly_open_slot(garage_ui *ui, const garage_data *d) {
 
 static void assembly_open(garage_ui *ui, const garage_data *d) {
     ui->screen = 1;
+    ui->asm_tab = 0;
+    if (k_rows[ui->slot] < 0) ui->slot = 0;   /* OPTIONAL is its own tab now */
     ui->slot_run = ui->slot;
     ui->slot_pos = (float)ui->slot;
     ui->list_open = 0;
@@ -263,6 +265,7 @@ void garage_open_assembly(garage_ui *ui, const garage_data *d) { assembly_open(u
 
 /* OPTIONAL PARTS: the options owned, in option-bit order (as the game lists them). */
 #define OPT_ROWS 5
+#define OPT_LIST_ROWS 10   /* ASSEMBLY's OPTIONS tab */
 static int option_list(const garage_data *d, int out[ACR_GEN1_OPTION_MAX]) {
     int n = 0;
     for (int b = 0; b < ACR_GEN1_OPTION_MAX; ++b)
@@ -455,8 +458,89 @@ static garage_command xmb_input(garage_ui *ui, garage_data *d, garage_action a) 
     return c;
 }
 
-garage_command garage_input(garage_ui *ui, garage_data *d, garage_action a) {
+/* Fits the part the ASSEMBLY cursor is on; the garage's messages. */
+static garage_command assembly_fit(garage_ui *ui, garage_data *d, int quiet_if_fitted) {
     int list[LIST_MAX];
+    const int n = assembly_list(ui, d, list);
+    if (n == 0) return GC_NONE;
+    if (ui->list >= n) ui->list = n - 1;
+    const int s = k_rows[ui->slot], index = list[ui->list];
+    if (index == (int)d->hangar->fitted[s]) {
+        if (!quiet_if_fitted) { say(ui, "ALREADY EQUIPPED."); sfx_ui(SFX_UI_BACK); }
+        return GC_NONE;
+    }
+    uint32_t removed = 0;
+    const acr_gen1_result r = acr_gen1_garage_fit(d->hangar, d->cat, (acr_gen1_slot)s, (unsigned)index, &removed);
+    if (r != ACR_GEN1_OK) { say(ui, result_text(r)); sfx_ui(SFX_UI_BACK); return GC_NONE; }
+    if (removed) {
+        char text[96] = "UNEQUIPPED:";
+        for (int k = 0; k < ACR_GEN1_SLOT_COUNT; ++k)
+            if (removed & (1u << k)) { SDL_strlcat(text, " ", sizeof text); SDL_strlcat(text, slot_short(k), sizeof text); }
+        say(ui, text);
+    }
+    return GC_CHANGED;
+}
+
+/* GARAGE > ASSEMBLY, the original garage's navigation (user, 2026-11-28,
+ * from a Project Phantasma recording): two tabs, L1 / R1 switch them.
+ * PARTS: up / down change the slot (the box's arrows), left / right change
+ * the part and put it on the AC straight away, as the original; A fits
+ * again if a part was refused; Y shows the part's specs in the AC box.
+ * OPTIONS: the option parts as a check list, up / down choose, A fits or
+ * takes off. */
+static garage_command assembly_input(garage_ui *ui, garage_data *d, garage_action a) {
+    if (a == GA_PREV_TAB || a == GA_NEXT_TAB) {
+        ui->asm_tab = !ui->asm_tab; ui->specs_open = 0; sfx_ui(SFX_UI_CURSOR);
+        return GC_NONE;
+    }
+    if (a == GA_CANCEL) { ui->screen = 0; ui->specs_open = 0; ui->asm_tab = 0; sfx_ui(SFX_UI_BACK); return GC_NONE; }
+    if (ui->asm_tab) {   /* OPTIONS */
+        int l[ACR_GEN1_OPTION_MAX];
+        const int n = option_list(d, l);
+        if (n == 0) return GC_NONE;
+        if (a == GA_UP || a == GA_DOWN) {
+            ui->opt = (ui->opt + (a == GA_UP ? n - 1 : 1)) % n;
+            if (ui->opt < ui->opt_top) ui->opt_top = ui->opt;
+            if (ui->opt >= ui->opt_top + OPT_LIST_ROWS) ui->opt_top = ui->opt - OPT_LIST_ROWS + 1;
+            sfx_ui(SFX_UI_CURSOR);
+            return GC_NONE;
+        }
+        if (ui->opt >= n) ui->opt = n - 1;
+        if (a == GA_OK) {
+            const garage_command c = toggle_option(ui, d, l[ui->opt]);
+            sfx_ui(c == GC_CHANGED ? SFX_UI_EQUIP : SFX_UI_BACK);
+            return c;
+        }
+        return GC_NONE;
+    }
+    if (a == GA_UP || a == GA_DOWN) {   /* the slot; the optional row lives on the OPTIONS tab */
+        do {
+            ui->slot_run += a == GA_UP ? -1 : 1;
+            ui->slot = ((ui->slot_run % ROWS) + ROWS) % ROWS;
+        } while (k_rows[ui->slot] < 0);
+        assembly_open_slot(ui, d);
+        sfx_ui(SFX_UI_CURSOR);
+        return GC_NONE;
+    }
+    if (a == GA_INFO) { ui->specs_open = !ui->specs_open; sfx_ui(ui->specs_open ? SFX_UI_OK : SFX_UI_BACK); return GC_NONE; }
+    int list[LIST_MAX];
+    const int n = assembly_list(ui, d, list);
+    if ((a == GA_LEFT || a == GA_RIGHT) && n > 1) {
+        ui->list = (ui->list + (a == GA_LEFT ? n - 1 : 1)) % n;
+        ui->asm_dir = a == GA_LEFT ? -1 : 1;
+        ui->asm_dir_ms = 0;
+        sfx_ui(SFX_UI_CURSOR);
+        return assembly_fit(ui, d, 1);
+    }
+    if (a == GA_OK) {
+        const garage_command c = assembly_fit(ui, d, 0);
+        if (c == GC_CHANGED) { sfx_ui(SFX_UI_EQUIP); if (!ui->message_ms) say(ui, "EQUIPPED."); }
+        return c;
+    }
+    return GC_NONE;
+}
+
+garage_command garage_input(garage_ui *ui, garage_data *d, garage_action a) {
     if (a == GA_NONE) return GC_NONE;
     if (hangar_menu(ui)) return xmb_input(ui, d, a);
     if (ui->screen == 0) {   /* a Rogue Arena run's garage menu */
@@ -499,44 +583,7 @@ garage_command garage_input(garage_ui *ui, garage_data *d, garage_action a) {
         return GC_NONE;
     }
 
-    if (ui->screen == 1) {   /* ASSEMBLE */
-        const int n = assembly_list(ui, d, list);
-        if (a == GA_UP || a == GA_DOWN) {
-            ui->slot_run += a == GA_UP ? -1 : 1;   /* wraps: past ARM WEAPON R comes HEAD again */
-            ui->slot = ((ui->slot_run % ROWS) + ROWS) % ROWS;
-            assembly_open_slot(ui, d);
-            sfx_ui(SFX_UI_CURSOR);
-            return GC_NONE;
-        }
-        if ((a == GA_LEFT || a == GA_RIGHT) && n > 1) {   /* look through the parts you own: not fitted yet */
-            ui->list = (ui->list + (a == GA_LEFT ? n - 1 : 1)) % n;
-            sfx_ui(SFX_UI_CURSOR);
-            return GC_NONE;
-        }
-        if (a == GA_INFO) { ui->specs_open = !ui->specs_open; sfx_ui(ui->specs_open ? SFX_UI_OK : SFX_UI_BACK); return GC_NONE; }
-        if (a == GA_CANCEL) { ui->screen = 0; ui->specs_open = 0; sfx_ui(SFX_UI_BACK); return GC_NONE; }
-        if (a != GA_OK || n == 0) return GC_NONE;
-        if (ui->list >= n) ui->list = n - 1;
-        /* A fits the part (the user, 2026-11-27: looking at it is not enough) */
-        const int s = k_rows[ui->slot], index = list[ui->list];
-        if (s < 0) {
-            const garage_command c = toggle_option(ui, d, index);
-            sfx_ui(c == GC_CHANGED ? SFX_UI_EQUIP : SFX_UI_BACK);
-            return c;
-        }
-        if (index == (int)d->hangar->fitted[s]) { say(ui, "ALREADY EQUIPPED."); sfx_ui(SFX_UI_BACK); return GC_NONE; }
-        uint32_t removed = 0;
-        const acr_gen1_result r = acr_gen1_garage_fit(d->hangar, d->cat, (acr_gen1_slot)s, (unsigned)index, &removed);
-        if (r != ACR_GEN1_OK) { say(ui, result_text(r)); sfx_ui(SFX_UI_BACK); return GC_NONE; }
-        if (removed) {
-            char text[96] = "UNEQUIPPED:";
-            for (int k = 0; k < ACR_GEN1_SLOT_COUNT; ++k)
-                if (removed & (1u << k)) { SDL_strlcat(text, " ", sizeof text); SDL_strlcat(text, slot_short(k), sizeof text); }
-            say(ui, text);
-        } else say(ui, "EQUIPPED.");
-        sfx_ui(SFX_UI_EQUIP);
-        return GC_CHANGED;
-    }
+    if (ui->screen == 1) return assembly_input(ui, d, a);
 
     /* shop */
     static int slist[SHOP_MAX];
@@ -753,13 +800,17 @@ static void options_page(const garage_ui *ui, const garage_data *d, float lx, fl
     (void)rx;
 }
 
+static int pop_booted(const garage_ui *ui);
+static void cand_box(const garage_ui *ui, float hud_w, float *x, float *y, float *w, float *h);
 int garage_option_model(const garage_ui *ui, const garage_data *d, float hud_w,
                         float *x, float *y, float *w, float *h) {
-    if (ui->screen != 4) return -1;
+    const int tab = ui->screen == 1 && ui->asm_tab;   /* ASSEMBLY's OPTIONS tab */
+    if (ui->screen != 4 && !(tab && pop_booted(ui))) return -1;
     int l[ACR_GEN1_OPTION_MAX];
     const int n = option_list(d, l);
     if (n == 0 || ui->opt >= n) return -1;
-    garage_view_rect(hud_w, x, y, w, h);
+    if (tab) cand_box(ui, hud_w, x, y, w, h);
+    else garage_view_rect(hud_w, x, y, w, h);
     return l[ui->opt];
 }
 
@@ -1236,27 +1287,43 @@ static void pop_clock(garage_ui *ui, int elapsed_ms) {
     g_pop_alpha = t <= 0 ? 0 : t >= span ? 255 : (uint8_t)(255 * t / span);
 }
 
-/* ASSEMBLY's slot names, short enough for one row each. */
-static const char *const k_row_short[ROWS] = {
-    "HEAD", "CORE", "ARMS", "LEGS", "GEN", "FCS", "OPTION", "BOOSTER", "BACK L", "BACK R", "ARM L", "ARM R"
-};
 /* The shop's folders, as short tabs (in k_shop_cats order). */
 static const char *const k_folder_short[ACR_GEN1_CAT_COUNT] = {
     "HEAD", "CORE", "ARMS", "LEGS", "GEN", "FCS", "OPT", "BOOST", "BACK", "ARM L", "ARM R"
 };
 
-/* The model boxes: the part turning in the middle pane (ASSEMBLY) or the
- * right pane (SHOP); the AC in ASSEMBLY's right pane. */
-static void cand_box(const garage_ui *ui, float hud_w, float *x, float *y, float *w, float *h) {
+/* ASSEMBLY's boxes (the original garage's layout): the slot box on the
+ * left (slot name bar, the part turning between the four arrows, its
+ * numbers and name under it) and the AC box on the right (the AC, the
+ * build's totals under it). */
+typedef struct { float top, bottom, lx, lw, rx, rw, my0, my1; } asm_geo;
+static void asm_geo_get(float hud_w, asm_geo *a) {
     pop_geo g;
-    pop_panes p;
     pop_geo_get(hud_w, &g);
-    pop_panes_get(&g, ui->screen == 2, &p);
+    a->top = g.cy + 44;
+    a->bottom = g.cy + g.ch - 62;
+    const float inner = g.cw - 2 * POP_PAD - POP_GAP;
+    a->lx = g.cx + POP_PAD;
+    a->lw = floorf(inner * 0.46f);
+    a->rx = a->lx + a->lw + POP_GAP;
+    a->rw = g.cx + g.cw - POP_PAD - a->rx;
+    a->my0 = a->top + 32;           /* the slot box's model area */
+    a->my1 = a->bottom - 64;
+}
+
+static void cand_box(const garage_ui *ui, float hud_w, float *x, float *y, float *w, float *h) {
     if (ui->screen == 2) {
+        pop_geo g;
+        pop_panes p;
+        pop_geo_get(hud_w, &g);
+        pop_panes_get(&g, 1, &p);
         *x = p.rx + 6; *y = p.top + 24; *w = p.rw - 12; *h = p.bottom - p.top - 30;
-    } else {
-        *x = p.mx + 6; *y = p.top + 40; *w = p.mw - 12; *h = 96;
+        return;
     }
+    asm_geo a;
+    asm_geo_get(hud_w, &a);
+    if (ui->asm_tab) { *x = a.rx + 6; *y = a.top + 8; *w = a.rw - 12; *h = a.bottom - a.top - 70; return; }
+    *x = a.lx + 28; *y = a.my0 + 18; *w = a.lw - 56; *h = a.my1 - a.my0 - 36;
 }
 
 int garage_candidate_model(const garage_ui *ui, const garage_data *d, float hud_w, const char **kind, int *index,
@@ -1270,7 +1337,7 @@ int garage_candidate_model(const garage_ui *ui, const garage_data *d, float hud_
         *kind = k_cat_folder[SHOP_CAT(e)];
         *index = SHOP_PART(e);
     } else {
-        if (ui->specs_open) return 0;   /* the middle pane shows AC STATUS */
+        if (ui->asm_tab) return 0;   /* OPTIONS: garage_option_model */
         int list[LIST_MAX];
         const int n = assembly_list(ui, d, list);
         if (n == 0 || ui->list >= n || list[ui->list] == ACR_GEN1_NO_PART || list[ui->list] < 0) return 0;
@@ -1282,16 +1349,14 @@ int garage_candidate_model(const garage_ui *ui, const garage_data *d, float hud_
 }
 
 /* 1: the hangar room behind (hangar menu); 0: the garage AC in the box;
- * 2: no AC (the shop, a pop-up still booting). */
+ * 2: no AC (the shop, ASSEMBLY's OPTIONS tab or specs, a pop-up booting). */
 int garage_view_rect_ui(const garage_ui *ui, float hud_w, float *x, float *y, float *w, float *h) {
     if (hangar_menu(ui)) { hangar_ac_rect(hud_w, x, y, w, h); return 1; }
     if (pop_screen(ui)) {
-        pop_geo g;
-        pop_panes p;
-        pop_geo_get(hud_w, &g);
-        pop_panes_get(&g, ui->screen == 2, &p);
-        *x = p.rx + 2; *y = p.top + 22; *w = p.rw - 4; *h = p.bottom - p.top - 24;
-        return ui->screen == 1 && pop_booted(ui) ? 0 : 2;
+        asm_geo a;
+        asm_geo_get(hud_w, &a);
+        *x = a.rx + 2; *y = a.top + 2; *w = a.rw - 4; *h = a.bottom - a.top - 84;
+        return ui->screen == 1 && pop_booted(ui) && !ui->asm_tab && !ui->specs_open ? 0 : 2;
     }
     garage_view_rect(hud_w, x, y, w, h);
     return 0;
@@ -1306,122 +1371,187 @@ void garage_draw_back(const garage_ui *ui, const garage_data *d, float hud_w) {
     ui_back(hud_w);   /* the other pages: the same glass (ui_style.c) */
 }
 
-/* ASSEMBLY's AC STATUS (Y): the build as it is now, as the original garage shows it. */
-static void ac_status(const garage_data *d, float x, float w, float y) {
-    acr_gen1_fit_numbers fn;
-    const unsigned fail = acr_gen1_garage_check(d->hangar, d->cat, &fn);
-    acr_gen1_fit_build fb;
-    acr_gen1_garage_build(d->hangar, d->cat, &fb);
-    const acr_gen1_build *p = &fb.parts;
-    const long ap = (p->head.present ? p->head.stat_2c : 0) + (p->core.present ? p->core.stat_2c : 0) +
-                    (p->arms.present ? p->arms.stat_2c : 0) + (p->legs.present ? p->legs.stat_2c : 0);
-    struct { const char *label; char value[32]; int bad; } rows[5];
-    int n = 0;
-    rows[n].label = "AP"; SDL_snprintf(rows[n].value, 32, "%ld", ap); rows[n++].bad = 0;
-    rows[n].label = "WEIGHT"; SDL_snprintf(rows[n].value, 32, "%u/%u", (unsigned)fn.carried_weight, p->legs.carry_limit);
-    rows[n++].bad = (fail & ACR_GEN1_FAIL_WEIGHT) != 0;
-    rows[n].label = "ARM LOAD"; SDL_snprintf(rows[n].value, 32, "%u/%u", (unsigned)fn.arm_load, p->core.carry_limit);
-    rows[n++].bad = (fail & ACR_GEN1_FAIL_ARM_LOAD) != 0;
-    rows[n].label = "EN. SPARE"; SDL_snprintf(rows[n].value, 32, "%ld", (long)fn.energy_surplus);
-    rows[n++].bad = (fail & ACR_GEN1_FAIL_ENERGY) != 0;
-    rows[n].label = "OPTIONS"; SDL_snprintf(rows[n].value, 32, "%u/%u", (unsigned)fn.option_slots_used, fb.core_option_slots);
-    rows[n++].bad = (fail & ACR_GEN1_FAIL_OPTION_SLOTS) != 0;
-    for (int i = 0; i < n; ++i) {
-        ptext(x, y, rows[i].label, 9, POP_GD);
-        if (rows[i].bad) ptext_right(x + w, y, rows[i].value, 9, POP_WORSE);
-        else ptext_right(x + w, y, rows[i].value, 9, POP_G);
-        y += 15;
-    }
-    y += 4;
-    char over[48];
-    if (!fail) { ptext(x, y, "READY FOR SORTIE", 10, POP_GB); return; }
-    if (fail & ACR_GEN1_FAIL_WEIGHT) {
-        SDL_snprintf(over, sizeof over, "OVERWEIGHT +%ld", (long)fn.carried_weight - (long)p->legs.carry_limit);
-        ptext(x, y, over, 9, POP_WORSE); y += 13;
-    }
-    if (fail & ACR_GEN1_FAIL_ARM_LOAD) {
-        SDL_snprintf(over, sizeof over, "ARMS OVER +%ld", (long)fn.arm_load - (long)p->core.carry_limit);
-        ptext(x, y, over, 9, POP_WORSE); y += 13;
-    }
-    if (fail & ACR_GEN1_FAIL_ENERGY) {
-        SDL_snprintf(over, sizeof over, "ENERGY SHORT %ld", (long)fn.energy_surplus);
-        ptext(x, y, over, 9, POP_WORSE); y += 13;
-    }
-    if (fail & ACR_GEN1_FAIL_MISSING_PART) { ptext(x, y, "PARTS MISSING", 9, POP_WORSE); y += 13; }
-    if (fail & ACR_GEN1_FAIL_NO_BOOSTER) { ptext(x, y, "NO BOOSTER", 9, POP_WORSE); y += 13; }
-    if (fail & ACR_GEN1_FAIL_OPTION_SLOTS) ptext(x, y, "OPTION SLOTS FULL", 9, POP_WORSE);
-}
-
 static void coam_line(const garage_ui *ui, const garage_data *d, char *line, size_t size) {
     if (ui->rogue) SDL_snprintf(line, size, "BALANCE %ld P", (long)d->hangar->credits);
     else SDL_snprintf(line, size, "COAM %ld", (long)d->hangar->credits);
 }
 
+/* A filled triangle arrow: dir 0 up, 1 down, 2 left, 3 right. */
+static void arrow(float cx, float cy, float r, int dir, int lit) {
+    const uint8_t cr = lit ? 0xe8 : 0x4c, cg = lit ? 0xff : 0xc8, cb = lit ? 0xe8 : 0x56;
+    for (float k = 0; k <= r; k += 0.5f) {
+        const float half = k * 0.9f;
+        switch (dir) {
+        case 0: acr_hud_line(cx - half, cy - r * 0.5f + k, cx + half, cy - r * 0.5f + k, cr, cg, cb, g_pop_alpha); break;
+        case 1: acr_hud_line(cx - half, cy + r * 0.5f - k, cx + half, cy + r * 0.5f - k, cr, cg, cb, g_pop_alpha); break;
+        case 2: acr_hud_line(cx - r * 0.5f + k, cy - half, cx - r * 0.5f + k, cy + half, cr, cg, cb, g_pop_alpha); break;
+        default: acr_hud_line(cx + r * 0.5f - k, cy - half, cx + r * 0.5f - k, cy + half, cr, cg, cb, g_pop_alpha); break;
+        }
+    }
+}
+
+/* A label and its number on one line, across `w`. */
+static void stat_row(float x, float w, float y, const char *label, const char *value, int bad) {
+    ptext(x, y, label, 10, POP_GD);
+    if (bad) ptext_right(x + w, y, value, 10, POP_WORSE);
+    else ptext_right(x + w, y, value, 10, POP_G);
+}
+
+static void assembly_parts_tab(garage_ui *ui, const garage_data *d, const asm_geo *a, int elapsed_ms) {
+    char line[96], v[32];
+    int list[LIST_MAX];
+    const int n = assembly_list(ui, d, list);
+    if (ui->list >= n) ui->list = n ? n - 1 : 0;
+    const int cat = row_cat(ui->slot), s = k_rows[ui->slot];
+    const int index = n ? list[ui->list] : ACR_GEN1_NO_PART;
+
+    /* the slot box: the slot's name as the lit bar, the four arrows */
+    pane(a->lx, a->top, a->lw, a->bottom - a->top);
+    const float bx = a->lx + 3, bw = a->lw - 6;
+    acr_hud_rect(bx, a->top + 3, bw, 24, POP_G, 255, 1);
+    acr_hud_rect(bx, a->top + 3, bw, 24, POP_GB, 255, 0);
+    acr_hud_text_size(bx + bw * 0.5f - ptext_w(k_row_name[ui->slot], 13) * 0.5f, a->top + 9, k_row_name[ui->slot], 13,
+                      0x04, 0x1a, 0x07, g_pop_alpha);
+    ui->asm_dir_ms += elapsed_ms;
+    const int flash = ui->asm_dir_ms < 160;
+    const float mcx = a->lx + a->lw * 0.5f, mcy = (a->my0 + a->my1) * 0.5f;
+    arrow(mcx, a->my0 + 8, 12, 0, 0);
+    arrow(mcx, a->my1 - 8, 12, 1, 0);
+    if (n > 1) {
+        arrow(a->lx + 14, mcy, 14, 2, flash && ui->asm_dir < 0);
+        arrow(a->lx + a->lw - 14, mcy, 14, 3, flash && ui->asm_dir > 0);
+    }
+    if (n == 0) ptext(mcx - ptext_w("NO PARTS OWNED", 10) * 0.5f, mcy - 5, "NO PARTS OWNED", 10, POP_GD);
+    else if (index == ACR_GEN1_NO_PART) ptext(mcx - ptext_w("NO EQUIP", 11) * 0.5f, mcy - 5, "NO EQUIP", 11, POP_G);
+    acr_hud_line(a->lx + 6, a->my1 + 2, a->lx + a->lw - 6, a->my1 + 2, POP_EDGE, 255);
+
+    /* the part's numbers and name */
+    const float sx = a->lx + 10, sw = a->lw - 20;
+    float y = a->my1 + 9;
+    if (n && index != ACR_GEN1_NO_PART && index >= 0) {
+        const acr_gen1_catalog_part *p = &d->cat->part[cat][index];
+        if (cat == ACR_GEN1_CAT_GENERATOR) {
+            SDL_snprintf(v, sizeof v, "%u", p->stats.energy_drain);
+            stat_row(sx, sw, y, "OUTPUT", v, 0);
+        } else {
+            SDL_snprintf(v, sizeof v, "%u", p->stats.energy_drain);
+            stat_row(sx, sw, y, "EN. DRAIN", v, 0);
+        }
+        SDL_snprintf(v, sizeof v, "%u", p->stats.weight);
+        stat_row(sx, sw, y + 15, "WEIGHT", v, 0);
+    }
+    y += 32;
+    ptext(sx, y, "NAME", 10, POP_GD);
+    ptext(sx + 52, y, n ? part_name(d, cat, index) : "-", 11, POP_GB);
+    SDL_snprintf(line, sizeof line, "%d/%d", n ? ui->list + 1 : 0, n);
+    ptext_right(sx + sw, y + 1, line, 9, POP_GD);
+    if (n && s >= 0 && index != (int)d->hangar->fitted[s]) ptext(sx, a->top + 32, "NOT FITTED - A", 9, POP_AMBER);
+
+    /* the AC box: the AC (main.c), or the part's specs (Y); the totals under it */
+    pane(a->rx, a->top, a->rw, a->bottom - a->top);
+    const float tx = a->rx + 10, tw = a->rw - 20;
+    if (ui->specs_open) {
+        ptext(tx, a->top + 8, "PART SPECS", 11, POP_GB);
+        pop_specs(d, cat, index, -1, tx, tw, a->top + 28, a->bottom - 84);
+    }
+    acr_hud_line(a->rx + 6, a->bottom - 80, a->rx + a->rw - 6, a->bottom - 80, POP_EDGE, 255);
+    acr_gen1_fit_numbers fn;
+    const unsigned fail = acr_gen1_garage_check(d->hangar, d->cat, &fn);
+    acr_gen1_fit_build fb;
+    acr_gen1_garage_build(d->hangar, d->cat, &fb);
+    const acr_gen1_build *b = &fb.parts;
+    const long ap = (b->head.present ? b->head.stat_2c : 0) + (b->core.present ? b->core.stat_2c : 0) +
+                    (b->arms.present ? b->arms.stat_2c : 0) + (b->legs.present ? b->legs.stat_2c : 0);
+    float ty = a->bottom - 73;
+    SDL_snprintf(v, sizeof v, "%ld", (long)fn.energy_surplus);
+    stat_row(tx, tw, ty, "EN. SPARE", v, (fail & ACR_GEN1_FAIL_ENERGY) != 0);
+    SDL_snprintf(v, sizeof v, "%u / %u", (unsigned)fn.carried_weight, b->legs.carry_limit);
+    stat_row(tx, tw, ty + 14, "LEGS LOAD", v, (fail & ACR_GEN1_FAIL_WEIGHT) != 0);
+    SDL_snprintf(v, sizeof v, "%u / %u", (unsigned)fn.arm_load, b->core.carry_limit);
+    stat_row(tx, tw, ty + 28, "ARM LOAD", v, (fail & ACR_GEN1_FAIL_ARM_LOAD) != 0);
+    SDL_snprintf(v, sizeof v, "%ld", ap);
+    stat_row(tx, tw, ty + 42, "AP", v, 0);
+    if (!fail) ptext(tx, ty + 57, "READY FOR SORTIE", 10, POP_GB);
+    else if (fail & ACR_GEN1_FAIL_MISSING_PART) ptext(tx, ty + 57, "PARTS MISSING", 10, POP_WORSE);
+    else if (fail & ACR_GEN1_FAIL_NO_BOOSTER) ptext(tx, ty + 57, "NO BOOSTER", 10, POP_WORSE);
+    else if (fail & ACR_GEN1_FAIL_OPTION_SLOTS) ptext(tx, ty + 57, "OPTION SLOTS FULL", 10, POP_WORSE);
+    else ptext(tx, ty + 57, "CAN'T SORTIE", 10, POP_WORSE);
+}
+
+static void assembly_options_tab(garage_ui *ui, const garage_data *d, const asm_geo *a) {
+    char line[64];
+    int l[ACR_GEN1_OPTION_MAX];
+    const int n = option_list(d, l);
+    if (ui->opt >= n) ui->opt = n ? n - 1 : 0;
+    pane(a->lx, a->top, a->lw, a->bottom - a->top);
+    const float rh = (a->bottom - a->top - 8) / OPT_LIST_ROWS;
+    for (int i = ui->opt_top; i < n && i < ui->opt_top + OPT_LIST_ROWS; ++i) {
+        const float y = a->top + 4 + (float)(i - ui->opt_top) * rh;
+        const int sel = i == ui->opt, on = (d->hangar->options >> l[i]) & 1;
+        if (sel) row_focus(a->lx + 3, y, a->lw - 6, rh - 2);
+        /* the original's check box: filled when fitted */
+        const float bs = 12, by = y + (rh - 2 - bs) * 0.5f;
+        if (on) acr_hud_rect(a->lx + 10, by, bs, bs, POP_G, g_pop_alpha, 1);
+        acr_hud_rect(a->lx + 10, by, bs, bs, POP_GB, g_pop_alpha, 0);
+        ptext(a->lx + 32, y + (rh - 2 - 11) * 0.5f, part_name(d, ACR_GEN1_CAT_OPTION, l[i]), 11,
+              sel || on ? 0xd8 : 0x4c, sel || on ? 0xff : 0xc8, sel || on ? 0xd8 : 0x56);
+    }
+    if (n == 0) ptext(a->lx + 10, a->top + 10, "NO OPTION PARTS OWNED", 10, POP_GD);
+    if (n > OPT_LIST_ROWS) {
+        if (ui->opt_top > 0) arrow(a->lx + a->lw - 14, a->top + 10, 8, 0, 0);
+        if (ui->opt_top + OPT_LIST_ROWS < n) arrow(a->lx + a->lw - 14, a->bottom - 10, 8, 1, 0);
+    }
+    /* the model (main.c) and what it takes */
+    pane(a->rx, a->top, a->rw, a->bottom - a->top);
+    acr_hud_line(a->rx + 6, a->bottom - 58, a->rx + a->rw - 6, a->bottom - 58, POP_EDGE, 255);
+    acr_gen1_fit_numbers fn;
+    const unsigned fail = acr_gen1_garage_check(d->hangar, d->cat, &fn);
+    acr_gen1_fit_build fb;
+    acr_gen1_garage_build(d->hangar, d->cat, &fb);
+    const float tx = a->rx + 10, tw = a->rw - 20, ty = a->bottom - 50;
+    if (n) {
+        const int bit = l[ui->opt];
+        if (bit == (int)ACR_GEN1_OPTION_MODERN_BIT) ptext(tx, ty, "MODERN CONTROLS: ALL SLOTS", 10, POP_G);
+        else {
+            SDL_snprintf(line, sizeof line, "%u", d->cat->part[ACR_GEN1_CAT_OPTION][bit].slots);
+            stat_row(tx, tw, ty, "SLOTS REQUIRED", line, 0);
+        }
+    }
+    SDL_snprintf(line, sizeof line, "%u / %u", (unsigned)fn.option_slots_used, fb.core_option_slots);
+    stat_row(tx, tw, ty + 15, "SLOTS USED", line, (fail & ACR_GEN1_FAIL_OPTION_SLOTS) != 0);
+    ptext(tx, ty + 32, "A: FIT / TAKE OFF", 9, POP_GD);
+}
+
 static void assembly_draw(garage_ui *ui, const garage_data *d, float hud_w, int elapsed_ms) {
     char line[96], right[48];
     pop_geo g;
-    pop_panes p;
+    asm_geo a;
     pop_geo_get(hud_w, &g);
-    pop_panes_get(&g, 0, &p);
+    asm_geo_get(hud_w, &a);
     coam_line(ui, d, right, sizeof right);
-    const char *hint = "UP/DOWN SLOT  LEFT/RIGHT PART  A EQUIP  Y AC STATUS  B BACK";
+    const char *hint = ui->asm_tab ? "UP/DOWN CHOOSE  A FIT / TAKE OFF  L1/R1 PARTS  B BACK"
+                                   : "UP/DOWN SLOT  L/R PART  Y SPECS  L1/R1 OPTIONS  B BACK";
     if (pop_booted(ui)) {
-        /* header row */
         float tx = g.cx + POP_PAD;
-        tx += tab(tx, g.cy + 10, "ASSEMBLY", 12, 26, 1) + 10;
+        tx += tab(tx, g.cy + 10, "PARTS", 12, 26, !ui->asm_tab) + 10;
+        tx += tab(tx, g.cy + 10, "OPTIONS", 12, 26, ui->asm_tab) + 10;
+        ptext(tx, g.cy + 18, "L1/R1", 9, POP_GD);
         SDL_snprintf(line, sizeof line, "AC: %s", d->hangar->ac_name);
         ptext_right(g.cx + g.cw - POP_PAD, g.cy + 17, line, 10, POP_G);
-
-        /* the slot list: one row a slot */
-        pane(p.lx, p.top, p.lw, p.bottom - p.top);
-        const float rh = (p.bottom - p.top - 8) / ROWS;
-        for (int r = 0; r < ROWS; ++r) {
-            const float y = p.top + 4 + r * rh;
-            const int sel = r == ui->slot, s = k_rows[r];
-            if (sel) row_focus(p.lx + 3, y, p.lw - 6, rh - 1);
-            ptext(p.lx + 8, y + (rh - 9) * 0.5f, k_row_short[r], 9, sel ? 0xff : 0x4c, sel ? 0xff : 0xc8, sel ? 0xff : 0x56);
-            if (s >= 0) SDL_strlcpy(line, part_name(d, acr_gen1_slot_category((acr_gen1_slot)s), shown_fitted(d, s)), sizeof line);
-            else {
-                int count = 0;
-                for (int b = 0; b < ACR_GEN1_OPTION_MAX; ++b) count += (d->hangar->options >> b) & 1;
-                SDL_snprintf(line, sizeof line, "%d FITTED", count);
-            }
-            ptext_right(p.lx + p.lw - 8, y + (rh - 10) * 0.5f, line, 10, sel ? 0xff : 0x7d, 0xff, sel ? 0xff : 0x7d);
-        }
-
-        /* middle: the part being looked at, or AC STATUS (Y) */
-        int list[LIST_MAX];
-        const int n = assembly_list(ui, d, list);
-        if (ui->list >= n) ui->list = n ? n - 1 : 0;
-        const int cat = row_cat(ui->slot), s = k_rows[ui->slot];
-        const int index = n ? list[ui->list] : ACR_GEN1_NO_PART;
-        pane(p.mx, p.top, p.mw, p.bottom - p.top);
-        const float sx = p.mx + 8, sw = p.mw - 16;
-        if (ui->specs_open) {
-            ptext(sx, p.top + 8, "AC STATUS", 11, POP_GB);
-            ac_status(d, sx, sw, p.top + 30);
+        pop_panes p;   /* only for the description line's place */
+        pop_panes_get(&g, 0, &p);
+        if (ui->asm_tab) {
+            assembly_options_tab(ui, d, &a);
+            int l[ACR_GEN1_OPTION_MAX];
+            const int n = option_list(d, l);
+            if (n) pop_desc(d, ACR_GEN1_CAT_OPTION, l[ui->opt], &g, &p);
+            else acr_hud_line(g.cx + POP_PAD, p.bottom + 4, g.cx + g.cw - POP_PAD, p.bottom + 4, POP_EDGE, 255);
         } else {
-            ptext(sx, p.top + 7, n ? part_name(d, cat, index) : "NO PARTS OWNED", 11, POP_GB);
-            SDL_snprintf(line, sizeof line, "%d/%d", n ? ui->list + 1 : 0, n);
-            ptext(sx, p.top + 23, k_row_name[ui->slot], 9, POP_GD);
-            ptext_right(sx + sw, p.top + 23, line, 9, POP_GD);
-            float y = p.top + 140;
-            if (n) {
-                const int is_fitted = s < 0 ? (index >= 0 && index < ACR_GEN1_OPTION_MAX && ((d->hangar->options >> index) & 1))
-                                            : index == (int)d->hangar->fitted[s];
-                if (is_fitted) ptext(sx, y, "* EQUIPPED", 10, POP_GB);
-                else ptext(sx, y, "A: EQUIP", 10, POP_AMBER);
-                y += 16;
-            }
-            pop_specs(d, cat, index, s >= 0 ? (int)d->hangar->fitted[s] : -1, sx, sw, y, p.bottom - 4);
+            assembly_parts_tab(ui, d, &a, elapsed_ms);
+            int list[LIST_MAX];
+            const int n = assembly_list(ui, d, list);
+            pop_desc(d, row_cat(ui->slot), n ? list[ui->list] : ACR_GEN1_NO_PART, &g, &p);
         }
-
-        /* right: the AC (main.c draws it in garage_view_rect_ui's box) */
-        pane(p.rx, p.top, p.rw, p.bottom - p.top);
-        SDL_snprintf(line, sizeof line, "AC PREVIEW // %s", k_row_short[ui->slot]);
-        ptext(p.rx + 8, p.top + 7, line, 9, POP_GD);
-
-        pop_desc(d, cat, index, &g, &p);
     }
     pop_front(ui, hud_w, ui->rogue ? "ROGUE GARAGE > ASSEMBLY" : "RAVEN NET // GARAGE > ASSEMBLY", right, hint, elapsed_ms);
 }
