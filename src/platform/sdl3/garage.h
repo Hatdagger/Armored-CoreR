@@ -99,6 +99,9 @@ void garage_draw_back(const garage_ui *ui, const garage_data *d, float hud_w);
 void garage_view_rect(float hud_w, float *x, float *y, float *w, float *h);
 /* Where this screen's AC goes (HUD units); 1 = the hangar main menu (the
  * AC stands on its gantry, seen from the front). */
+/* PAINT > EDIT COLOR on one part: that part (ACR_GEN1_PAINT_HEAD..LEGS) for the preview to
+ * zoom on; -1 otherwise (the whole AC). */
+int  garage_paint_focus(const garage_ui *ui);
 int  garage_view_rect_ui(const garage_ui *ui, float hud_w, float *x, float *y, float *w, float *h);
 /* The screen is a CRT pop-up (ASSEMBLY, PARTS SHOP): draw the hangar room
  * first, then garage_draw_back dims it and puts the window over it. */

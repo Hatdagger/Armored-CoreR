@@ -1359,6 +1359,34 @@ static void draw_garage_ac(const garage_ui *ui, int pw, int ph, float hud_w, uns
         eye[1] = mn[1] + height * 0.62f;
         eye[2] = -dist;
         fwd[1] = -0.12f;
+    } else if (ui->screen == 5) {
+        /* PAINT (owner, 2026-11-28): the AC large in the wide box, closer still on the
+         * part being coloured. The parts are framed by bands of the AC's height (the
+         * models have no per-part boxes): head the top, core the chest, arms the
+         * shoulders down to the hands (wider), legs the bottom half. Eased. */
+        float mn[3] = { -400, 0, -400 }, mx[3] = { 400, 1600, 400 };
+        if (g_model[0].ok) demo_model_bounds(&g_model[0], 0, 0, mn, mx);
+        const float height = mx[1] - mn[1] > 100 ? mx[1] - mn[1] : 1600, width = mx[0] - mn[0] > 100 ? mx[0] - mn[0] : 800;
+        static const float k_band[4][3] = {   /* centre, height span (fractions of the AC's height), width span (of its width) */
+            [ACR_GEN1_PAINT_HEAD] = { 0.88f, 0.30f, 0.45f }, [ACR_GEN1_PAINT_CORE] = { 0.74f, 0.40f, 0.70f },
+            [ACR_GEN1_PAINT_ARMS] = { 0.62f, 0.55f, 1.05f }, [ACR_GEN1_PAINT_LEGS] = { 0.28f, 0.62f, 0.95f } };
+        const int focus = garage_paint_focus(ui);
+        const float tc = focus >= 0 && focus < 4 ? k_band[focus][0] : 0.52f;
+        const float th = focus >= 0 && focus < 4 ? k_band[focus][1] : 1.04f;
+        const float tw = focus >= 0 && focus < 4 ? k_band[focus][2] : 1.10f;
+        static float cc = 0.52f, ch = 1.04f, cw = 1.10f;
+        static uint64_t last_ms;
+        const uint64_t now_ms = SDL_GetTicks();
+        float k = last_ms ? (float)(now_ms - last_ms) / 140.0f : 1.0f;
+        if (k > 1.0f) k = 1.0f;
+        last_ms = now_ms;
+        cc += (tc - cc) * k; ch += (th - ch) * k; cw += (tw - cw) * k;
+        const float tanh_ = tanf(20.0f * 3.14159265f / 180.0f), aspect = (float)w / (float)h;
+        const float need_h = height * ch, need_w = width * cw / aspect;   /* fill ~92% of the box */
+        const float span = need_h > need_w ? need_h : need_w;
+        eye[1] = mn[1] + height * cc;
+        eye[2] = -(span / (2.0f * tanh_ * 0.92f) + width * 0.5f);
+        fwd[1] = 0.0f;
     }
     acr_mat_look(viewm, eye, fwd, up);
     for (int k = 0; k < 4; ++k) viewm[4 * k] = -viewm[4 * k];
