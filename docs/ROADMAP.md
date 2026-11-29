@@ -449,6 +449,5 @@ Notes and what is next (textures, animation, Gen 2 size, Gen 2 stats):
 
 Later: list every part whose numbers differ between Project Phantasma and Master of Arena (ACG1PLUS
 `feel-diff.md` has the list; e.g. the five generators' output, WC-IR24's weight, caterpillar defence), and let the
-player choose which game's spec to use, globally or per part. Current defaults: Phantasma for the five generators,
-Master of Arena for everything else (WC-IR24 included).
+player choose which game's spec to use, globally or per part. Current default: Master of Arena for every part (owner, 2026-11-28), generators included.
 

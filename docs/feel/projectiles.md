@@ -110,7 +110,7 @@ Checked against feel-diff.md 1.2 and 5 and `docs/research/gen1-movement.md`.
 | Red zone | generator +0x2E; below it cost and refill / 4 | the same | matched |
 | Booster lock | cost > energy left: energy 0, lock; refill / 2 (no / 4) until full; lock clears only at full; refill adds before the cap | the same, except a cost **equal** to what is left locks at once (one tick early) | left: ours can't boost at 0 energy, so the game's "spend to 0, lock next tick" would never lock here (tried and reverted) |
 | Ground boost cost | half the rise cost | the same | matched |
-| **Generator output** | PP and MoA differ on five shared parts (feel-diff 5): GPS-VVA / GPS-V6 4,728 (MoA 6,000), GRD-RX5 5,300 (6,560), GRD-RX6 6,000 (6,800), GRD-RX7 6,810 (7,440) | MoA's (the import is from the MoA disc) | **fixed**: the loader puts PP's back for these five. Starting AC: refill 129 standing / 46 moving (was 210 / 127). MoA-only generators (GBG-10000, GBG-XR, GBX-TL, GBX-XL) keep MoA's |
+| **Generator output** | PP and MoA differ on five shared parts (feel-diff 5): GPS-VVA / GPS-V6 4,728 (MoA 6,000), GRD-RX5 5,300 (6,560), GRD-RX6 6,000 (6,800), GRD-RX7 6,810 (7,440) | MoA's (the import is from the MoA disc) | **MoA's, by choice** (owner, 2026-11-28: MoA is the spec base for every part). PP's were used from the projectiles pass until then (starting AC refill 129 / 46; MoA's is 210 / 127) |
 
 Other parts that MoA changed and PP also has (legs carry limits, FCS lock boxes,
 some defences and weapon attacks; feel-diff 5) still carry MoA's numbers. They
@@ -187,7 +187,7 @@ find it with `git log --oneline -- <file>`).
 | acr-import: shot looks, atlas, dispenser speeds | `tools/acr_import/acr_parts_moa.c`, `acr_hud_moa.c` | part files gain the shot-look fields; `fx/sprites.txt` is new; dispenser `shot_speed` 100 / 70 / 30,752 -> 70 / 70 / 120 (needs a re-import) |
 | Shots: pellets and spread | `src/gen1/acr_gen1_battle.{c,h}`, `src/platform/sdl3/demo_data.c` (pellets block), `tests/test_gen1_battle.c` | 1 shot a trigger, no spread -> table pellets (3 / 5 / 7 / 2) and spread masks; new fields `pellets`, `pellet_ammo`, `spread` |
 | Draw shots and hits as the disc does | `src/platform/sdl3/fx.{c,h}`, `demo_data.{c,h}` (looks), `main.c` (`fx_set_looks`) | by-type looks -> the disc's per-weapon look and impact flash (old looks stay for older imports and C / E shots) |
-| Energy: shared generators keep PP's output | `src/platform/sdl3/demo_data.c` (`pp_generator_output`) | GPS-VVA / V6 6,000 -> 4,728; GRD-RX5 6,560 -> 5,300; RX6 6,800 -> 6,000; RX7 7,440 -> 6,810 |
+| Energy: shared generators (reverted 2026-11-28: back to MoA's output) | `src/platform/sdl3/demo_data.c` (`pp_generator_output`, removed) | GPS-VVA / V6 6,000 -> 4,728; GRD-RX5 6,560 -> 5,300; RX6 6,800 -> 6,000; RX7 7,440 -> 6,810 |
 | Testing aids | `src/platform/sdl3/main.c` | new `--hand N`, `ACR_WEAPON`, `ACR_SHOT_SEQ` |
 | Effects watch every local step | `src/platform/sdl3/main.c` | `fx_update` once a frame -> also after each offline step |
 | Replay / netplay rules 9 | `src/net/acr_replay.h`, `tests/test_replay.c` | 8 -> 9 (rules-8 replays are refused) |

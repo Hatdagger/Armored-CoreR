@@ -2,6 +2,20 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-11-28: Master of Arena specs for every part (generators too)
+
+**Why.** Owner: use MoA as the spec base for now.
+
+**Old behaviour.** GPS-VVA, GPS-V6, GRD-RX5, GRD-RX6 and GRD-RX7 were put back to Phantasma's lower output
+(starting AC refill 129 standing / 46 moving).
+
+**New behaviour.** They keep MoA's output from the import (6,000 / 6,000 / 6,560 / 6,800 / 7,440; starting AC refill
+210 / 127): energy refills noticeably faster. Every part now uses MoA's numbers.
+
+**To revert.** Revert the PR (restores `pp_generator_output` in `src/platform/sdl3/demo_data.c`).
+
+**Checked.** All test suites. Not play-tested.
+
 ## 2026-11-28: timed shells fly straight and burst on a fuse (WC-GN230 / WC-IR24)
 
 **Why.** ACG1PLUS mapped the two heavy back cannons (`docs/research/gen1-heavy-back-cannons.md`).

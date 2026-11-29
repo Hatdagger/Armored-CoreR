@@ -173,7 +173,6 @@ Changed:
   burst at the **fuse** = whole ticks to the lead point × speed (min 1 tick), else at range.
 
 Decided (owner, 2026-11-28): **WC-IR24 uses Master of Arena's spec** (weight 1,006). ACR's parts come from the
-MoA disc, so this is already the case; only the five generators in `pp_generator_output` (demo_data.c) are
-switched to Phantasma's numbers.
+MoA disc, so this is already the case. MoA is now the spec base for every part, generators included.
 
 Not done: GN230 fresh-press only / IR24 hold-to-fire (marked `?`); the ±20 contact box (ACR still uses the AC's hit cylinder for contact; contact only bursts now).
