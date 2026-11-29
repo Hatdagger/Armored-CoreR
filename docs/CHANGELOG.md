@@ -2,6 +2,26 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-11-28: sortie card holds 4 s; details window a little see-through
+
+**Why.** Owner: the loading card should sit 3-5 seconds before a fight; the Y details window should be a little
+transparent.
+
+**Old behaviour.** The RAVEN NET // SORTIE card held 0.7 s (`HOLD_MS`) before a fight. The details window was
+drawn at alpha 250.
+
+**New behaviour.**
+- The sortie card into a fight holds 4 s (`SORTIE_HOLD_MS`, 4000 ms), the bar fills over the same 4 s, then fades
+  off over 0.3 s. Offline the fight clock still waits while it is fully up. The debrief card back to the hub keeps
+  0.7 s, so the hub isn't blocked after a fight.
+- The details window (ASSEMBLY and SHOP, Y / Triangle) fills at alpha 205 instead of 250, so the hangar shows
+  through a little. Its text and borders are unchanged.
+
+**To revert.** Revert this PR's merge commit. Sortie hold alone: set `SORTIE_HOLD_MS` in `ui_style.c` back to 700.
+Transparency alone: set the details window's fill alpha in `details_window` (`garage.c`) back to 250.
+
+**Checked.** Builds (armored-corer target). Not play-tested.
+
 ## 2026-11-28: details window (Y); A fits again; shop in the two-box layout; loading card back to the hub
 
 **Why.** Owner: highlighting a part shouldn't fit it (A fits, with the confirm sound); Y should bring up a details
