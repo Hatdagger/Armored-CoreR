@@ -2,6 +2,32 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-11-29: Arena: ranking list + pilot profile screens; profile pose fixed
+
+**Why.** Owner: the previous profile pose broke the arms off (pieces floating beside the AC); and the Arena menu
+should work like Master of Arena's: a ranking list first, then each pilot's profile with a big text box.
+
+**Old behaviour.** One screen: the ladder on the left, the AC under the cursor on the right. The profile pose
+(previous entry) turned the drawn arm pieces (`profile_pose` in `main.c`, by arms-piece depth); those pieces hang
+off joints of their own, so each swung round its own pivot and came loose.
+
+**New behaviour.**
+- **Pose:** `profile_pose` now bends the gun arm with the game's aim table 0 (the hand-weapon arm's real joints,
+  the same code as in battle, `acr_aim_apply`), aimed `PROFILE_AIM_DOWN` = 450 (~40 deg below level; + = down).
+  Sets without table 0 keep the idle pose. The off arm hangs as in the idle, like the originals.
+- **List (`AS_LADDER`):** full width, columns RANK / PILOT / CHALLENGE, one bar per row (14 a page), CLG in yellow
+  on the ones you can challenge now, you in green. Up/Down pilot, Left/Right a page, A opens the profile, B back.
+- **Profile (`AS_PROFILE`, new):** RANK box, PILOT / AC box (letters spaced), prize / part / Human PLUS / what A
+  does below them, the AC picture on the right, and a wide box at the bottom with the emblem and the pilot's
+  profile text. Up/Down steps through pilots, A challenges (the stage window as before; B from it returns here),
+  B back to the list.
+- **Profile text:** acr-import now writes `about = "..."` into each opponent's file, from MENU_TIM "description 1"
+  (Phantasma entries 232-281; MoA each arena block's first N entries; ACG1PLUS `content-data.md` section 4).
+  Line breaks become spaces; the screen wraps it again. Loaded into `acr_gen1_rogue_foe.about` (200 chars).
+  **Re-import your disc** to get the text; without it the box says so.
+
+**To revert.** Revert this PR's merge commit. The new `about` key is ignored by older builds.
+
 ## 2026-11-29: Arena: profile pose and a fixed view per AC
 
 **Why.** Owner: Master of Arena's pre-rendered pilot pictures stand the AC still with the arms bent a little, so the

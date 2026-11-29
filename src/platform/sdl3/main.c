@@ -1430,28 +1430,23 @@ static unsigned g_portrait_age;
 static int g_screen_pw, g_screen_ph;
 
 /* Arena profile pictures (owner, 2026-11-29): Master of Arena's pre-rendered
- * pilot portraits stand the AC still, arms bent a little so the guns point
- * forward and down instead of at the floor, seen from a low camera with a
- * long lens. g_portrait_profile = 1 while arena_draw_profile_ac draws.
- * The bend, in 4096ths of a turn on each arm chain's x (-x = forward, as the
- * hand-weapon aim table's rest -1024 = arm straight out): */
-#define PROFILE_SHOULDER_X (-150)   /* first arms piece: about 13 deg forward */
-#define PROFILE_ELBOW_X    (-420)   /* third arms piece (the elbow): about 37 deg more */
+ * pilot portraits stand the AC still with the gun arm angled forward and
+ * down instead of at the floor, seen from a low camera with a long lens.
+ * g_portrait_profile = 1 while arena_draw_profile_ac draws.
+ * The gun arm is bent by the game's own aim table 0 (the hand-weapon arm's
+ * real joints, as in battle), aimed PROFILE_AIM_DOWN below level (4096ths
+ * of a turn, + = down; docs/research/gen1-models.md "Aiming"). An earlier
+ * try turned the drawn arm pieces themselves, which hang off joints of
+ * their own, so the pieces came loose (owner's screenshots, 2026-11-29). */
+#define PROFILE_AIM_DOWN 450   /* about 40 deg below level */
 static int g_portrait_profile;
 
-/* Bends each arm chain (arms pieces whose parent chain has no arms piece
- * above them = the shoulder) for the profile pose. */
-static void profile_pose(const acr_skeleton *sk, acr_pose *pose) {
-    int depth[ACR_SKEL_MAX_NODES];
-    for (int i = 0; i < sk->count && i < ACR_SKEL_MAX_NODES; ++i) {
-        const int p = sk->node[i].parent;
-        const int up = p >= 0 && p < i ? depth[p] : 0;   /* arms pieces above this node */
-        const int arm = sk->node[i].draw_kind == ACR_PART_ARMS;
-        depth[i] = up + arm;
-        if (!arm) continue;
-        if (depth[i] == 1) pose->rot[i][0] = (int16_t)(pose->rot[i][0] + PROFILE_SHOULDER_X);
-        else if (depth[i] == 3) pose->rot[i][0] = (int16_t)(pose->rot[i][0] + PROFILE_ELBOW_X);
-    }
+static void profile_pose(const demo_model *m, acr_pose *pose) {
+    if (m->anims.aim[0].count == 0) return;   /* no hand-weapon arm table: leave the idle pose */
+    acr_aim_state st;
+    acr_aim_reset(&st);
+    const int16_t aim[3] = { PROFILE_AIM_DOWN, 0, 0 };
+    acr_aim_apply(&st, &m->skel, &m->anims, 0, aim, 0.0f, pose);
 }
 
 static void rogue_draw_ac(const int parts[SLOT_COUNT], const uint8_t colours[4][3], float x, float y, float w, float h,
@@ -1517,7 +1512,7 @@ static void rogue_draw_ac(const int parts[SLOT_COUNT], const uint8_t colours[4][
     if (g_portrait_profile) {
         acr_pose pose;
         acr_pose_play(&g_portrait[k].m.skel, &g_portrait[k].m.anims, 0, 0, &pose);
-        profile_pose(&g_portrait[k].m.skel, &pose);
+        profile_pose(&g_portrait[k].m, &pose);
         demo_model_draw_pose(&g_portrait[k].m, &pose, 0, 0, 0, 3.14159265f + yaw, 1.0f, &l);
     } else {
         demo_model_draw(&g_portrait[k].m, 0, 0, 0, 0, 0, 3.14159265f + yaw, 1.0f, &l);

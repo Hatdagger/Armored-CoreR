@@ -16,7 +16,9 @@
 #define GOOD UI_GOOD
 #define BAD UI_BAD
 
-enum { AS_PICK, AS_LADDER, AS_ASK, AS_VS, AS_RESULT };
+/* AS_LADDER = the ranking list (rank, pilot, CHALLENGE); A opens AS_PROFILE,
+ * the pilot's profile (Master of Arena's layout), where A challenges. */
+enum { AS_PICK, AS_LADDER, AS_ASK, AS_VS, AS_RESULT, AS_PROFILE };
 
 /* The stages offered (the four that matter for the current build, user
  * 2026-11-19; as Rogue Arena). Green Silo is the default. */
@@ -25,7 +27,7 @@ static const struct { int id; const char *name; } k_stage[] = {
 };
 #define NSTAGE ((int)(sizeof k_stage / sizeof k_stage[0]))
 
-#define LADDER_ROWS 16
+#define LADDER_ROWS 14
 
 static struct {
     int ok;
@@ -70,7 +72,7 @@ static float profile_yaw(const int parts[SLOT_COUNT]) {
 }
 
 /* The profile picture, or the old turning one if no profile drawer is set. */
-static void draw_profile(const int parts[SLOT_COUNT], const uint8_t colours[4][3], float x, float y, float w, float h) {
+static void draw_ac_picture(const int parts[SLOT_COUNT], const uint8_t colours[4][3], float x, float y, float w, float h) {
     if (g_draw_profile) g_draw_profile(parts, colours, x, y, w, h, 1.0f, profile_yaw(parts), 0, 1.0f);
     else if (g_draw_ac) g_draw_ac(parts, colours, x, y, w, h, 1.0f, A.spin, 0, 1.0f);
 }
@@ -577,6 +579,15 @@ static arena_command input(garage_action a) {
             A.screen = AS_PICK; A.cur = arena_row(A.arena, A.page); return AC_NONE;
         }
         if (a != GA_OK) return AC_NONE;
+        A.screen = AS_PROFILE;   /* any row: its pilot's profile */
+        return AC_NONE;
+    }
+    case AS_PROFILE: {   /* Up / Down: the next pilot; A: challenge; B: the list */
+        int first, count;
+        page_range(&first, &count);
+        if (a == GA_UP || a == GA_DOWN) { A.lcur = step(A.lcur, count, a); scroll_to_cursor(); return AC_NONE; }
+        if (a == GA_CANCEL) { A.screen = AS_LADDER; return AC_NONE; }
+        if (a != GA_OK) { A.snd = -3; return AC_NONE; }
         const int rank = cursor_rank();
         const acr_gen1_arena_why why = why_at(rank);
         if (!fightable(rank)) { A.snd = -3; return AC_NONE; }   /* not available yet: nothing happens */
@@ -588,7 +599,7 @@ static arena_command input(garage_action a) {
     }
     case AS_ASK:   /* the challenge window: Left / Right pick the stage, A fights, B backs out */
         if (a == GA_LEFT || a == GA_RIGHT) { cycle_stage(a == GA_LEFT ? -1 : 1); return AC_NONE; }
-        if (a == GA_CANCEL) { A.screen = AS_LADDER; return AC_NONE; }
+        if (a == GA_CANCEL) { A.screen = AS_PROFILE; return AC_NONE; }
         if (a != GA_OK) { A.snd = -3; return AC_NONE; }
         {   /* the game checks the opponent is there after YES (FDAT 206 0x800BF43C) */
             const int rank = cursor_rank(), absent = acr_gen1_arena_absent_at(&A.s, A.arena, rank);
@@ -749,111 +760,178 @@ static void draw_pick(float hud_w) {
 }
 
 
+static void ladder_title(char *title, size_t size) {
+    if (A.arena == ACR_GEN1_ARENA_PP || A.arena == ACR_GEN1_ARENA_MOA)
+        SDL_snprintf(title, size, "%s", section_title(A.arena, A.page));
+    else SDL_snprintf(title, size, "EX ARENA  -  %s", acr_gen1_arena_name(A.arena));
+}
+
+/* The name shown for a rank: yours, or the opponent's pilot (its AC if no pilot). */
+static void rank_pilot(int rank, char *out, size_t size) {
+    const acr_gen1_rogue_foe *f = foe_at(rank);
+    if (rank == acr_gen1_arena_rank(&A.s, A.arena) && A.h)
+        SDL_snprintf(out, size, "%.20s", A.h->pilot_name[0] ? A.h->pilot_name : "YOU");
+    else SDL_snprintf(out, size, "%.20s", f ? (f->pilot[0] ? f->pilot : f->ac) : "?");
+}
+
+/* The ranking list (Master of Arena's): RANK  PILOT  CHALLENGE, one bar a
+ * row; CLG on the ones you can challenge now, in yellow; you in green. */
 static void draw_ladder(float hud_w, int elapsed_ms) {
     char title[64];
     const int me = acr_gen1_arena_rank(&A.s, A.arena);
-    if (A.arena == ACR_GEN1_ARENA_PP || A.arena == ACR_GEN1_ARENA_MOA)
-        SDL_snprintf(title, sizeof title, "%s", section_title(A.arena, A.page));
-    else SDL_snprintf(title, sizeof title, "EX ARENA  -  %s", acr_gen1_arena_name(A.arena));
+    ladder_title(title, sizeof title);
     header(hud_w, title);
     int first, count;
     page_range(&first, &count);
-    const float lx = 36, lw = 380;
-    panel(lx - 16, 48, lw + 28, 26 + 22.0f * LADDER_ROWS);
+    const float lw = 480, lx = hud_w * 0.5f - lw * 0.5f, rowh = 24;
     /* MoA SUB-ARENA is unranked: no rank numbers. */
     const int unranked = A.arena == ACR_GEN1_ARENA_MOA && A.page == 1;
-    if (!unranked) acr_hud_text(lx, 56, "RANK", DIM);
-    acr_hud_text(lx + 52, 56, "PILOT", DIM);
+    if (!unranked) acr_hud_text(lx + 8, 54, "RANK", DIM);
+    acr_hud_text(lx + 64, 54, "PILOT", DIM);
+    text_right(lx + lw - 8, 54, "CHALLENGE", DIM);
     for (int i = 0; i < LADDER_ROWS && A.ltop + i < count; ++i) {
         const int rank = first + A.ltop + i;
-        const float y = 76 + 22.0f * (float)i;
+        const float y = 70 + rowh * (float)i;
         const int sel = A.ltop + i == A.lcur;
-        if (sel) row_bar(lx, y, lw + 12);
+        panel(lx, y, lw, rowh - 4);
+        if (sel) row_bar(lx + 6, y + 6, lw - 12);
         char line[64];
         if (!unranked) {
             SDL_snprintf(line, sizeof line, "%2d", rank);
-            acr_hud_text(lx + 4, y, line, WHITE);
+            acr_hud_text(lx + 16, y + 6, line, WHITE);
         }
-        const acr_gen1_rogue_foe *f = foe_at(rank);
-        if (f) {   /* its emblem, small */
-            const uint32_t em = vs_emblem(A.import_dir, A.arena, f->rank);
-            if (em) acr_hud_sprite(em, 64, 64, 0, 0, 64, 64, lx + 28, y - 4, 18, 18, 255, 255, 255, 255, ACR_HUD_ALPHA);
-        }
-        if (rank == me && A.h) SDL_snprintf(line, sizeof line, "%.20s", A.h->pilot_name[0] ? A.h->pilot_name : "YOU");
-        else SDL_snprintf(line, sizeof line, "%.20s", f ? (f->pilot[0] ? f->pilot : f->ac) : "?");
-        /* Just names: yellow = can be fought now, white = not yet; you in green. */
-        if (rank == me) acr_hud_text(lx + 52, y, line, GOOD);
-        else if (fightable(rank)) acr_hud_text(lx + 52, y, line, HILITE);
-        else acr_hud_text(lx + 52, y, line, WHITE);
+        rank_pilot(rank, line, sizeof line);
+        const int can = rank != me && fightable(rank) && why_at(rank) == ACR_GEN1_ARENA_OK;
+        if (rank == me) acr_hud_text(lx + 64, y + 6, line, GOOD);
+        else acr_hud_text(lx + 64, y + 6, line, can ? HILITE : WHITE);
+        if (can) text_right(lx + lw - 16, y + 6, "CLG", HILITE);
     }
     if (count > LADDER_ROWS) {   /* scroll marks */
-        if (A.ltop > 0) acr_hud_text(lx + lw / 2, 64, "^", DIM);
-        if (A.ltop + LADDER_ROWS < count) acr_hud_text(lx + lw / 2, 76 + 22.0f * LADDER_ROWS - 6, "v", DIM);
+        if (A.ltop > 0) acr_hud_text(lx + lw + 8, 74, "^", HILITE);
+        if (A.ltop + LADDER_ROWS < count) acr_hud_text(lx + lw + 8, 70 + rowh * (LADDER_ROWS - 1) + 6, "v", HILITE);
     }
-    /* The opponent under the cursor. */
-    const float px = lx + lw + 28, pw = hud_w - px - 20;
-    const int rank = first + A.lcur;
-    const acr_gen1_rogue_foe *f = foe_at(rank);
-    panel(px, 48, pw, 382);
-    char line[96];
-    if (rank == me && A.h) {
-        acr_hud_text(px + 12, 58, A.h->ac_name, HILITE);
-        acr_hud_text(px + 12, 72, A.h->pilot_name, WHITE);
-        if (g_draw_ac) {
-            int parts[SLOT_COUNT];
-            for (int s = 0; s < SLOT_COUNT; ++s) parts[s] = A.h->fitted[s];
-            draw_profile(parts, (const uint8_t (*)[3])A.h->colours, px + 8, 92, pw - 16, 230);
+    message(hud_w, elapsed_ms);
+    hints(hud_w, "UP/DOWN: PILOT   LEFT/RIGHT: PAGE   A: PROFILE   B: BACK");
+}
+
+/* `text` word-wrapped into lines of `cols` characters from (x, y), at most
+ * `rows` lines. */
+static void draw_wrapped(float x, float y, int cols, int rows, float lh, const char *text) {
+    char line[128];
+    const char *p = text;
+    for (int r = 0; r < rows && *p; ++r) {
+        while (*p == ' ') ++p;
+        int n = (int)SDL_strlen(p), cut = n;
+        if (n > cols) {
+            cut = cols;
+            while (cut > 0 && p[cut] != ' ') --cut;
+            if (cut == 0) cut = cols;
         }
+        if (cut > (int)sizeof line - 1) cut = (int)sizeof line - 1;
+        SDL_memcpy(line, p, (size_t)cut);
+        line[cut] = 0;
+        acr_hud_text(x, y + lh * (float)r, line, WHITE);
+        p += cut;
+    }
+}
+
+/* The pilot's profile (Master of Arena's): RANK box, PILOT / AC box, the AC
+ * on the right, the emblem and profile text in the wide box below; then
+ * this Arena's prize and what A does. */
+static void draw_profile(float hud_w, int elapsed_ms) {
+    char title[64], line[96];
+    const int me = acr_gen1_arena_rank(&A.s, A.arena);
+    ladder_title(title, sizeof title);
+    header(hud_w, title);
+    int first, count;
+    page_range(&first, &count);
+    const int rank = first + A.lcur;
+    const int unranked = A.arena == ACR_GEN1_ARENA_MOA && A.page == 1;
+    const acr_gen1_rogue_foe *f = foe_at(rank);
+    const int mine = rank == me && A.h;
+    const float W = 560, x0 = hud_w * 0.5f - W * 0.5f, lw = 330, pw = W - lw - 10, px = x0 + lw + 10;
+    /* RANK */
+    panel(x0, 50, lw, 44);
+    acr_hud_text(x0 + 14, 66, "RANK", DIM);
+    if (unranked) acr_hud_text(x0 + 70, 66, "-", WHITE);
+    else { SDL_snprintf(line, sizeof line, "%d", rank); acr_hud_text(x0 + 70, 66, line, WHITE); }
+    /* PILOT / AC, letters spaced out as the game's */
+    panel(x0, 102, lw, 60);
+    acr_hud_text(x0 + 14, 116, "PILOT", DIM);
+    acr_hud_text(x0 + 30, 138, "AC", DIM);
+    {
+        char name[32], spaced[64];
+        const char *pil = mine ? (A.h->pilot_name[0] ? A.h->pilot_name : "YOU") : (f ? f->pilot : "?");
+        const char *acn = mine ? A.h->ac_name : (f ? f->ac : "?");
+        for (int k = 0; k < 2; ++k) {
+            SDL_snprintf(name, sizeof name, "%.16s", k ? acn : pil);
+            size_t o = 0;
+            for (size_t i = 0; name[i] && o + 2 < sizeof spaced; ++i) { spaced[o++] = name[i]; spaced[o++] = ' '; }
+            spaced[o] = 0;
+            acr_hud_text(x0 + 70, k ? 138 : 116, spaced, k ? WHITE : HILITE);
+        }
+    }
+    /* prize / status under the name boxes */
+    panel(x0, 170, lw, 102);
+    float iy = 182;
+    if (mine) {
         if (unranked) SDL_snprintf(line, sizeof line, "SUB-ARENA (UNRANKED)");
         else SDL_snprintf(line, sizeof line, "YOUR RANK  %d / %d", me, A.s.a[A.arena].places);
-        acr_hud_text(px + 12, 336, line, WHITE);
+        acr_hud_text(x0 + 14, iy, line, WHITE);
     } else if (f) {
-        acr_hud_text(px + 12, 58, f->ac[0] ? f->ac : "AC", HILITE);
-        acr_hud_text(px + 12, 72, f->pilot, WHITE);
-        /* its emblem behind the AC */
-        vs_emblem_draw(vs_emblem(A.import_dir, A.arena, acr_gen1_arena_holder(&A.s, A.arena, rank)), px + 8, 92, pw - 16,
-                       230, 210, 0, 120);
-        if (g_draw_ac) {
-            int parts[SLOT_COUNT];
-            for (int s = 0; s < SLOT_COUNT; ++s) parts[s] = f->parts[s];
-            draw_profile(parts, f->colours, px + 8, 92, pw - 16, 230);
-        }
         char c[24];
         const acr_gen1_arena_ladder *l = &A.s.a[A.arena];
         const int d = acr_gen1_arena_holder(&A.s, A.arena, rank);
         const int absent = acr_gen1_arena_absent_at(&A.s, A.arena, rank);
         num((long)f->prize_money, c, sizeof c);
         if (absent) {
-            if (absent == ACR_GEN1_ARENA_ABSENT) acr_hud_text(px + 12, 336, "OPPONENT UNAVAILABLE", HILITE);
-        } else if (!(d && l->beaten[d - 1])) {   /* paid on the first win only: nothing shown after */
-            SDL_snprintf(line, sizeof line, "PRIZE      %s C", c);
-            acr_hud_text(px + 12, 336, line, WHITE);
+            if (absent == ACR_GEN1_ARENA_ABSENT) { acr_hud_text(x0 + 14, iy, "OPPONENT UNAVAILABLE", HILITE); iy += 16; }
+        } else if (!(d && l->beaten[d - 1])) {   /* paid on the first win only */
+            SDL_snprintf(line, sizeof line, "PRIZE  %s C", c);
+            acr_hud_text(x0 + 14, iy, line, WHITE); iy += 16;
         }
         int pc, pi;
-        if ((A.arena == 5 || A.arena == 6)) {
+        if (A.arena == 5 || A.arena == 6) {
             const acr_gen1_rogue_foe *top = acr_gen1_arena_foe(&A.w, A.arena, 1);
             if (d == 1 && top && !l->set_given && acr_gen1_arena_prize_part(top->prize_part, &pc, &pi)) {
-                SDL_snprintf(line, sizeof line, "BEAT ALL:  %s", part_name(pc, pi));
-                acr_hud_text(px + 12, 352, line, GOOD);
+                SDL_snprintf(line, sizeof line, "BEAT ALL: %s", part_name(pc, pi));
+                acr_hud_text(x0 + 14, iy, line, GOOD); iy += 16;
             }
         } else if (!absent && d && !l->part_given[d - 1] && acr_gen1_arena_prize_part(f->prize_part, &pc, &pi)) {
-            SDL_snprintf(line, sizeof line, "PART       %s", part_name(pc, pi));
-            acr_hud_text(px + 12, 352, line, GOOD);
+            SDL_snprintf(line, sizeof line, "PART   %s", part_name(pc, pi));
+            acr_hud_text(x0 + 14, iy, line, GOOD); iy += 16;
         }
+        if (f->ai.rebel) { acr_hud_text(x0 + 14, iy, "HUMAN PLUS", BAD); iy += 16; }
         const acr_gen1_arena_why why = why_at(rank);
+        const float ky = 252;
         if (!fightable(rank)) { /* not available yet: no hint */ }
-        else if (why != ACR_GEN1_ARENA_OK) acr_hud_text(px + 12, 372, acr_gen1_arena_why_text(why), DIM);
-        else if (absent == ACR_GEN1_ARENA_ABSENT_DONE) acr_hud_text(px + 12, 372, "OPPONENT IS UNABLE TO COMPETE.", DIM);
-        else if (acr_gen1_arena_is_rematch(&A.s, A.arena, rank)) acr_hud_text(px + 12, 372, "DEFEATED.  A: REMATCH (NO PRIZE)", GOOD);
-        else acr_hud_text(px + 12, 372, "A: CHALLENGE", GOOD);
-        if (f->ai.rebel) acr_hud_text(px + 12, 388, "HUMAN PLUS", BAD);
+        else if (why != ACR_GEN1_ARENA_OK) acr_hud_text(x0 + 14, ky, acr_gen1_arena_why_text(why), DIM);
+        else if (absent == ACR_GEN1_ARENA_ABSENT_DONE) acr_hud_text(x0 + 14, ky, "OPPONENT IS UNABLE TO COMPETE.", DIM);
+        else if (acr_gen1_arena_is_rematch(&A.s, A.arena, rank)) acr_hud_text(x0 + 14, ky, "DEFEATED.  A: REMATCH", GOOD);
+        else acr_hud_text(x0 + 14, ky, "A: CHALLENGE", GOOD);
     }
+    /* the AC */
+    panel(px, 50, pw, 222);
+    if (mine || f) {
+        int parts[SLOT_COUNT];
+        for (int s = 0; s < SLOT_COUNT; ++s) parts[s] = mine ? A.h->fitted[s] : f->parts[s];
+        draw_ac_picture(parts, mine ? (const uint8_t (*)[3])A.h->colours : f->colours, px + 4, 54, pw - 8, 214);
+    }
+    /* emblem + profile text */
+    const float by = 280, bh = 140;
+    panel(x0, by, W, bh);
+    const uint32_t em = mine ? 0 : vs_emblem(A.import_dir, A.arena, acr_gen1_arena_holder(&A.s, A.arena, rank));
+    const float tx = em ? x0 + 130 : x0 + 20;
+    if (em) acr_hud_sprite(em, 64, 64, 0, 0, 64, 64, x0 + 14, by + 14, 104, 104, 255, 255, 255, 255, ACR_HUD_ALPHA);
+    const char *about = mine ? "" : (f ? f->about : "");
+    if (about && about[0]) draw_wrapped(tx, by + 18, (int)((x0 + W - 16 - tx) / 8.0f), 8, 14, about);
+    else acr_hud_text(tx, by + 18, mine ? "YOU." : "NO PROFILE. (RE-IMPORT YOUR DISC FOR THE TEXT.)", DIM);
     message(hud_w, elapsed_ms);
-    hints(hud_w, "UP/DOWN: OPPONENT   A: CHALLENGE   B: BACK");
+    hints(hud_w, mine ? "UP/DOWN: PILOT   B: LIST" : "UP/DOWN: PILOT   A: CHALLENGE   B: LIST");
 }
 
 static void draw_ask(float hud_w, int elapsed_ms) {
-    draw_ladder(hud_w, elapsed_ms);
+    draw_profile(hud_w, elapsed_ms);
     const acr_gen1_rogue_foe *f = foe_at(cursor_rank());
     char name[48], line[96];
     foe_name(f, name, sizeof name);
@@ -928,6 +1006,7 @@ void arena_draw(float hud_w, int elapsed_ms) {
     switch (A.screen) {
     case AS_PICK: draw_pick(hud_w); message(hud_w, elapsed_ms); break;
     case AS_LADDER: draw_ladder(hud_w, elapsed_ms); break;
+    case AS_PROFILE: draw_profile(hud_w, elapsed_ms); break;
     case AS_ASK: draw_ask(hud_w, elapsed_ms); break;
     case AS_VS:
         acr_hud_rect(0, 0, hud_w, 480, 8, 10, 14, 255, 1);
