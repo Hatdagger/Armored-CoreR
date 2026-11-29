@@ -83,6 +83,11 @@ int ui_transition_holding(uint64_t now_ms) {
     return g_on && g_fight == 1 && (now_ms - g_start_ms < SORTIE_HOLD_MS || g_frames < HOLD_FRAMES);
 }
 
+int ui_transition_input_blocked(uint64_t now_ms) {
+    if (!g_on || !g_fight) return 0;
+    return g_frames < HOLD_FRAMES || now_ms - g_start_ms < card_hold() + CARD_OUT_MS;
+}
+
 void ui_transition_draw(float hud_w, uint64_t now_ms) {
     if (!g_on) return;
     uint64_t t = now_ms - g_start_ms;

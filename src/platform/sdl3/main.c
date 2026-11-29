@@ -1207,6 +1207,8 @@ static garage_action pad_direction_at(SDL_Gamepad *pad, Uint64 now_ms, int slot)
         else if (SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_DPAD_RIGHT) || ax > 20000) dir = GA_RIGHT;
     }
     if (!dir) { *held_ = 0; return GA_NONE; }
+    /* under a loading card: nothing, and a direction held through it needs a fresh press */
+    if (ui_transition_input_blocked(now_ms)) { *held_ = dir; *next_ = now_ms + 380; return GA_NONE; }
     if (dir != *held_) { *held_ = dir; *next_ = now_ms + 380; return (garage_action)dir; }
     if (now_ms >= *next_) { *next_ = now_ms + 70; return (garage_action)dir; }
     return GA_NONE;
@@ -2079,6 +2081,13 @@ int main(int argc, char **argv) {
             if (e.type == SDL_EVENT_GAMEPAD_REMOVED)
                 for (int k = 0; k < 2; ++k)
                     if (pads[k] && SDL_GetGamepadID(pads[k]) == e.gdevice.which) { SDL_CloseGamepad(pads[k]); pads[k] = NULL; }
+            /* The loading card back to the hub (or into a fight) still up: the
+             * menus behind it ignore presses until it has faded off. */
+            if (mode != MODE_FIGHT && ui_transition_input_blocked(SDL_GetTicks()) &&
+                (e.type == SDL_EVENT_KEY_DOWN || e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN ||
+                 e.type == SDL_EVENT_MOUSE_BUTTON_DOWN || e.type == SDL_EVENT_FINGER_DOWN ||
+                 e.type == SDL_EVENT_TEXT_INPUT))
+                continue;
             if (mode == MODE_SETTINGS) {   /* SETTINGS > VIDEO / AUDIO */
                 garage_action ga = GA_NONE;
                 if (e.type == SDL_EVENT_KEY_DOWN) ga = key_action(e.key.scancode);
