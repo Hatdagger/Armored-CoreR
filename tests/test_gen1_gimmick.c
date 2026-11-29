@@ -223,6 +223,9 @@ static void test_ship_and_hull(void) {
 }
 
 int main(void) {
+    /* These fixtures are in the old engine x (= -(game x)); the world mirror
+     * fix (acr_gen1_stage.h) is checked on its own below / in test_gen1_stage. */
+    acr_gen1_world_mirror = 0;
     test_ship_and_hull();
     test_lift();
     test_parse();

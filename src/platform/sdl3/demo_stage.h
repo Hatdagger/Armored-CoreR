@@ -67,4 +67,7 @@ void demo_stage_draw_sky(const demo_stage *s, const float eye[3], float t);
  * planes fade into its horizon colour); 0 to keep the default. */
 int  demo_stage_fog(const demo_stage *s, acr_fog *out);
 
-#endif
+#endif/* SYSTEM > SETTINGS > DISPLAY > MAP SIDE (1 as on the discs); taken by the next
+ * demo_stage_load into acr_gen1_world_mirror. */
+extern int demo_stage_mirror;
+

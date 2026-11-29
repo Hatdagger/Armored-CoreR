@@ -16,7 +16,52 @@ static char *load_text(const char *path) {
     return t;
 }
 
-/* start_1 = [x, y, z, facing] */
+/* World mirror fix (acr_gen1_stage.h): an import's OBJ text, written in the
+ * old engine x (= -(game x)), with every vertex and normal x turned round
+ * and every face's corners reversed (so the collision's normals keep their
+ * side). Takes `t` and returns the new text (or `t` itself when off). */
+static char *mirror_obj(char *t) {
+    if (!t || !acr_gen1_world_mirror) return t;
+    const size_t n = SDL_strlen(t);
+    char *o = SDL_malloc(n * 2 + 64), *w = o;
+    if (!o) return t;
+    for (const char *p = t; *p; ) {
+        const char *e = SDL_strchr(p, '\n');
+        const size_t len = e ? (size_t)(e - p) : SDL_strlen(p);
+        if ((p[0] == 'v' && (p[1] == ' ' || (p[1] == 'n' && p[2] == ' ')))) {
+            const size_t head = p[1] == ' ' ? 2 : 3;
+            const char *q = p + head;
+            while (*q == ' ') ++q;
+            SDL_memcpy(w, p, head); w += head;
+            if (*q == '-') ++q;                         /* -a -> a */
+            else *w++ = '-';                            /* a -> -a */
+            SDL_memcpy(w, q, len - (size_t)(q - p)); w += len - (size_t)(q - p);
+        } else if (p[0] == 'f' && p[1] == ' ') {
+            const char *tok[64]; size_t tl[64]; int k = 0;
+            for (const char *q = p + 2; q < p + len && k < 64; ) {
+                while (q < p + len && *q == ' ') ++q;
+                if (q >= p + len) break;
+                const char *b = q;
+                while (q < p + len && *q != ' ' && *q != '\r') ++q;
+                tok[k] = b; tl[k] = (size_t)(q - b); ++k;
+                if (q < p + len && *q == '\r') break;
+            }
+            *w++ = 'f';
+            for (int i = k - 1; i >= 0; --i) { *w++ = ' '; SDL_memcpy(w, tok[i], tl[i]); w += tl[i]; }
+            if (len && p[len - 1] == '\r') *w++ = '\r';
+        } else {
+            SDL_memcpy(w, p, len); w += len;
+        }
+        if (!e) break;
+        *w++ = '\n';
+        p = e + 1;
+    }
+    *w = 0;
+    SDL_free(t);
+    return o;
+}
+
+/* start_1 = [x, y, z, facing] (import x and facing -> the engine's) */
 static int read_start(const char *toml, const char *key, int32_t out[4]) {
     const char *p = SDL_strstr(toml, key);
     if (!p || !(p = SDL_strchr(p, '['))) return 0;
@@ -28,6 +73,8 @@ static int read_start(const char *toml, const char *key, int32_t out[4]) {
         p = e;
         while (*p == ',' || *p == ' ') ++p;
     }
+    out[0] = ACR_FX(out[0]);
+    out[3] = ACR_FYAW(out[3]);
     return 1;
 }
 
@@ -53,6 +100,7 @@ static uint8_t read_out_of_area(const char *toml, acr_gen1_stage_bound *out, uns
         if (k < 7 || *p != ']' || v[6] < 0 || v[6] > 7) return 0;
         ++p;
         for (int i = 0; i < 3; ++i) { out[n].lo[i] = (int32_t)v[i]; out[n].hi[i] = (int32_t)v[3 + i]; }
+        if (acr_gen1_world_mirror) { out[n].lo[0] = (int32_t)-v[3]; out[n].hi[0] = (int32_t)-v[0]; }
         out[n].bit = (uint8_t)v[6];
         ++n;
     }
@@ -418,7 +466,7 @@ static void setup_backdrop(demo_stage *s) {
 static void load_far(demo_stage *s, const char *sdir) {
     char path[1200];
     SDL_snprintf(path, sizeof path, "%s/far.obj", sdir);
-    char *obj = load_text(path);
+    char *obj = mirror_obj(load_text(path));
     SDL_snprintf(path, sizeof path, "%s/far.mtl", sdir);
     char *mtl = load_text(path);
     demo_stage tmp;
@@ -459,17 +507,20 @@ static void load_far(demo_stage *s, const char *sdir) {
     SDL_free(obj); SDL_free(mtl);
 }
 
+int demo_stage_mirror = 1;
+
 int demo_stage_load(const char *dir, int id, demo_stage *out) {
     SDL_memset(out, 0, sizeof *out);
+    acr_gen1_world_mirror = demo_stage_mirror;   /* the setting, taken as a stage loads */
     char path[1024];
     SDL_snprintf(path, sizeof path, "%s/stages/%02d/collision.obj", dir, id);
-    char *coll = load_text(path);
+    char *coll = mirror_obj(load_text(path));
     SDL_snprintf(path, sizeof path, "%s/stages/%02d/stage.toml", dir, id);
     char *toml = load_text(path);
     char sdir[1100];
     SDL_snprintf(sdir, sizeof sdir, "%s/stages/%02d", dir, id);
     SDL_snprintf(path, sizeof path, "%s/visual.obj", sdir);
-    char *vis = load_text(path);
+    char *vis = mirror_obj(load_text(path));
     SDL_snprintf(path, sizeof path, "%s/visual.mtl", sdir);
     char *mtl = load_text(path);
     int ok = coll && toml && acr_gen1_stage_parse(coll, &out->collision) &&
@@ -500,6 +551,7 @@ int demo_stage_load(const char *dir, int id, demo_stage *out) {
         for (size_t i = 0; i < sizeof k_mission_starts / sizeof k_mission_starts[0]; ++i)
             if (k_mission_starts[i].id == id) {
                 SDL_memcpy(out->start, k_mission_starts[i].start, sizeof out->start);
+                for (int k = 0; k < 2; ++k) { out->start[k][0] = ACR_FX(out->start[k][0]); out->start[k][3] = ACR_FYAW(out->start[k][3]); }
                 fixed = 1;
             }
         /* The other mission maps: the player at the map's record 0, which
@@ -527,6 +579,8 @@ int demo_stage_load(const char *dir, int id, demo_stage *out) {
             if (got == 3) {
                 const char *f = SDL_strstr(r0, "facing");
                 p[3] = f && (f = SDL_strchr(f, '=')) ? (int32_t)SDL_atoi(f + 1) & 4095 : 0;
+                p[0] = ACR_FX(p[0]);
+                p[3] = ACR_FYAW(p[3]);
                 const float a = (float)p[3] * (6.2831853f / 4096.0f);
                 SDL_memcpy(out->start[0], p, sizeof p);
                 out->start[1][0] = p[0] + (int32_t)(sinf(a) * 2500.0f);
@@ -553,12 +607,12 @@ int demo_stage_load(const char *dir, int id, demo_stage *out) {
         demo_stage_free_draw(out);
         SDL_free(vis); SDL_free(mtl);
         SDL_snprintf(path, sizeof path, "%s/simple.obj", sdir);
-        vis = load_text(path);
+        vis = mirror_obj(load_text(path));
         SDL_snprintf(path, sizeof path, "%s/simple.mtl", sdir);
         mtl = load_text(path);
         if (!vis) {   /* the first stage import named the flat models visual.obj */
             SDL_snprintf(path, sizeof path, "%s/visual.obj", sdir);
-            vis = load_text(path);
+            vis = mirror_obj(load_text(path));
             SDL_snprintf(path, sizeof path, "%s/visual.mtl", sdir);
             mtl = load_text(path);
         }
@@ -568,7 +622,7 @@ int demo_stage_load(const char *dir, int id, demo_stage *out) {
     if (ok) {
         /* The sky: its faces built as a stage of their own, then kept. */
         SDL_snprintf(path, sizeof path, "%s/sky.obj", sdir);
-        char *sky = load_text(path);
+        char *sky = mirror_obj(load_text(path));
         SDL_snprintf(path, sizeof path, "%s/sky.mtl", sdir);
         char *sky_mtl = load_text(path);
         demo_stage tmp;
@@ -656,8 +710,8 @@ void demo_stage_place_area(demo_stage *s, int area, const int32_t off[3]) {
                               off[2] - s->drawn_moved[i].off[2] };
     SDL_memcpy(s->drawn_moved[i].off, off, sizeof s->drawn_moved[i].off);
     if (!step[0] && !step[1] && !step[2]) return;
-    /* Drawn in the engine's world: x mirrored, y up. */
-    const float d[3] = { (float)-step[0], (float)-step[1], (float)step[2] };
+    /* Game-axes step -> the drawn world (engine x via ACR_GX, y up). */
+    const float d[3] = { (float)ACR_GX(step[0]), (float)-step[1], (float)step[2] };
     for (int i = 0; i < s->batches; ++i) move_vtx(s->batch[i].v, s->batch[i].area, s->batch[i].count, area, d);
     move_vtx(s->tris, s->tri_area, s->tri_count, area, d);
     move_vtx(s->semi, s->semi_area, s->semi_count, area, d);

@@ -69,6 +69,9 @@ static acr_gen1_unit mt(int32_t x, int32_t z, uint16_t yaw, int brain) {
 }
 
 int main(void) {
+    /* These fixtures are in the old engine x (= -(game x)); the world mirror
+     * fix (acr_gen1_stage.h) is checked on its own below / in test_gen1_stage. */
+    acr_gen1_world_mirror = 0;
     memset(&def, 0, sizeof def);
     def.stats.energy_capacity = 28000;
     def.stats.thrust = 32; def.stats.thrust_80 = 25; def.stats.thrust_120 = 38;

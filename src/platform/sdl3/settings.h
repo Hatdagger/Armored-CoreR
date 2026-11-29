@@ -25,6 +25,8 @@ typedef struct game_settings {
     int ai_style;      /* ACR_GEN1_STYLE_*: 0 own disc, 1 Phantasma, 2 Master of Arena */
     int gen2_test;     /* [Gen 2] AC TEST's opponent: 0 its Gen 1 AC, 1 the Armored Core 2 test AC standing
                           still, 2 the test AC flown by the computer pilot */
+    int world_mirror;  /* 1 maps the discs' way round (2026-11-29 fix), 0 the old mirrored maps;
+                          applies from the next stage loaded (acr_gen1_stage.h) */
 } game_settings;
 
 #define SETTINGS_PAGE_AI 2

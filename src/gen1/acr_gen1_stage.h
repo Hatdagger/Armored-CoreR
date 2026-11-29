@@ -16,6 +16,22 @@
 
 #include <stdint.h>
 
+/* World mirror fix (2026-11-29, docs/MAPS.md "World mirror fix").
+ * Up to now the engine kept x as -(game x): mission maps came out as a
+ * mirror image of the discs' (the user, play-testing MoA mission 1 and
+ * Phantasma's Rescue the Allies), while ACs looked right. With the fix on
+ * (the standard), the engine's x is the game's x: every import file's x
+ * (written as -(game x)) and its facings are mirrored when they load, and
+ * the engine <-> game conversions stop negating. 0 = the old way
+ * (SYSTEM > SETTINGS > DISPLAY > MAP SIDE). Read when a stage loads. */
+extern int acr_gen1_world_mirror;
+/* engine x <-> game x */
+#define ACR_GX(v) (acr_gen1_world_mirror ? (v) : -(v))
+/* an import file's x (or a constant written in the old engine x) -> engine x */
+#define ACR_FX(v) (acr_gen1_world_mirror ? -(v) : (v))
+/* an import file's facing (4096 a turn; the old engine's = the game's) -> engine facing */
+#define ACR_FYAW(f) (acr_gen1_world_mirror ? ((4096 - ((f) & 4095)) & 4095) : ((f) & 4095))
+
 typedef struct acr_gen1_stage_poly {
     int32_t v[4][3];          /* corners, world units, y down */
     uint8_t corners;          /* 3 or 4 */

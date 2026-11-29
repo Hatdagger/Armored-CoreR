@@ -1,5 +1,6 @@
 #include "acr_gen1_battle.h"
 #include "acr_gen1_pose.h"
+#include "acr_gen1_stage.h"
 
 #include <stddef.h>
 #include <string.h>
@@ -1587,11 +1588,11 @@ static void shots_step(acr_gen1_battle *b, int ticks) {
             s->active = 0;
         } else if (hits_wall) {
             /* A breakable area (map 0's generator) takes the hit where the
-             * shot meets the wall (game axes: x mirrored). */
+             * shot meets the wall (game axes: ACR_GX). */
             const int64_t ex = x0 / 64 + (int64_t)(s->x / 64 - x0 / 64) * wall_t / 1024,
                           ey = y0 / 64 + (int64_t)(s->y / 64 - y0 / 64) * wall_t / 1024,
                           ez = z0 / 64 + (int64_t)(s->z / 64 - z0 / 64) * wall_t / 1024;
-            const int32_t hp[3] = { (int32_t)-ex, (int32_t)ey, (int32_t)ez };
+            const int32_t hp[3] = { (int32_t)ACR_GX(ex), (int32_t)ey, (int32_t)ez };
             acr_gen1_gimmicks_hit(&b->gim, hp, 100, attack);
             s->active = 0;                              /* into the arena */
         } else if ((!s->missile && s->travelled > (w ? w->range : s->wave ? s->wave_range : ACR_GEN1_UNIT_RANGE)) ||
@@ -2216,13 +2217,13 @@ static void unit_tick(acr_gen1_battle *b, int ui) {
 }
 
 /* The doors (acr_gen1_gimmick.h): the game's per-area tick, near the
- * player (fighter 0: game x is the engine's mirrored; feet y down). */
+ * player (fighter 0, in game axes via ACR_GX; feet y down). */
 #define GIMMICK_BLADE_REACH 300   /* stand-in: the blade's reach isn't read for doors */
 static void gimmicks_tick(acr_gen1_battle *b) {
     acr_gen1_gimmicks *g = &b->gim;
     if (g->doors <= 0 && g->breakables <= 0 && g->lifts <= 0 && g->ships <= 0) return;
     int32_t move[ACR_GEN1_MAX_DOORS][3];
-    const int32_t p[3] = { -b->f[0].ac.x / 64, b->f[0].ac.y / 64, b->f[0].ac.z / 64 };
+    const int32_t p[3] = { ACR_GX(b->f[0].ac.x / 64), b->f[0].ac.y / 64, b->f[0].ac.z / 64 };
     /* The blade (A / blade button) against a door: the game's 0x8100 from
      * the player, the way most doors that don't open on their own are
      * opened (map 1's hatch, area 57). Reach: GIMMICK_BLADE_REACH. */
@@ -2242,7 +2243,7 @@ static void gimmicks_tick(acr_gen1_battle *b) {
         if (!g->riders_set) {
             g->riders_set = 1;
             for (int u = 0; u < b->units && u < ACR_GEN1_MAX_UNITS; ++u) {
-                const int32_t up[3] = { -b->unit[u].x / 64, b->unit[u].y / 64, b->unit[u].z / 64 };
+                const int32_t up[3] = { ACR_GX(b->unit[u].x / 64), b->unit[u].y / 64, b->unit[u].z / 64 };
                 for (int i = 0; i < g->ships; ++i)
                     if (acr_gen1_ship_over(&g->ship[i], up, 0)) { g->rider[u] = (int8_t)(i + 1); break; }
             }
@@ -2251,7 +2252,7 @@ static void gimmicks_tick(acr_gen1_battle *b) {
         uint8_t on[ACR_GEN1_MAX_FIGHTERS][ACR_GEN1_MAX_SHIPS];
         const int n = acr_gen1_battle_fighters(b);
         for (int k = 0; k < n && k < ACR_GEN1_MAX_FIGHTERS; ++k) {
-            const int32_t fp[3] = { -b->f[k].ac.x / 64, b->f[k].ac.y / 64, b->f[k].ac.z / 64 };
+            const int32_t fp[3] = { ACR_GX(b->f[k].ac.x / 64), b->f[k].ac.y / 64, b->f[k].ac.z / 64 };
             for (int i = 0; i < g->ships; ++i) {
                 const acr_gen1_ship *sh = &g->ship[i];
                 const int32_t cy = sh->centre[1] + sh->offset[1];
@@ -2263,13 +2264,13 @@ static void gimmicks_tick(acr_gen1_battle *b) {
             if (b->moving) acr_gen1_stage_place_area(b->moving, g->ship[i].area, g->ship[i].offset);
             for (int k = 0; k < n && k < ACR_GEN1_MAX_FIGHTERS; ++k)
                 if (on[k][i] && b->f[k].ap > 0) {
-                    b->f[k].ac.x -= smove[i][0] * 64;
+                    b->f[k].ac.x += ACR_GX(smove[i][0] * 64);
                     b->f[k].ac.y += smove[i][1] * 64;
                     b->f[k].ac.z += smove[i][2] * 64;
                 }
             for (int u = 0; u < b->units && u < ACR_GEN1_MAX_UNITS; ++u)
                 if (g->rider[u] == i + 1) {
-                    b->unit[u].x -= smove[i][0] * 64;
+                    b->unit[u].x += ACR_GX(smove[i][0] * 64);
                     b->unit[u].y += smove[i][1] * 64;
                     b->unit[u].z += smove[i][2] * 64;
                 }
@@ -2283,7 +2284,7 @@ static void gimmicks_tick(acr_gen1_battle *b) {
         uint8_t on[ACR_GEN1_MAX_FIGHTERS][ACR_GEN1_MAX_LIFTS];
         const int n = acr_gen1_battle_fighters(b);
         for (int k = 0; k < n && k < ACR_GEN1_MAX_FIGHTERS; ++k) {
-            const int32_t fp[3] = { -b->f[k].ac.x / 64, b->f[k].ac.y / 64, b->f[k].ac.z / 64 };
+            const int32_t fp[3] = { ACR_GX(b->f[k].ac.x / 64), b->f[k].ac.y / 64, b->f[k].ac.z / 64 };
             for (int i = 0; i < g->lifts; ++i) on[k][i] = (uint8_t)acr_gen1_lift_under(&g->lift[i], fp, ACR_GEN1_STAGE_BOX_HALF);
         }
         acr_gen1_lifts_tick(g, p, ACR_GEN1_STAGE_BOX_HALF, ACR_GEN1_STAGE_BOX_HEIGHT, lmove);
@@ -2291,7 +2292,7 @@ static void gimmicks_tick(acr_gen1_battle *b) {
             if (b->moving) acr_gen1_stage_place_area(b->moving, g->lift[i].area, g->lift[i].offset);
             for (int k = 0; k < n && k < ACR_GEN1_MAX_FIGHTERS; ++k)
                 if (on[k][i] && b->f[k].ap > 0) {
-                    b->f[k].ac.x -= lmove[i][0] * 64;   /* game x is the engine's mirrored */
+                    b->f[k].ac.x += ACR_GX(lmove[i][0] * 64);   /* game x -> engine x */
                     b->f[k].ac.y += lmove[i][1] * 64;
                     b->f[k].ac.z += lmove[i][2] * 64;
                 }

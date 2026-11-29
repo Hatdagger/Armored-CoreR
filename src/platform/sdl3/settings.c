@@ -25,7 +25,7 @@ void settings_window_size(int index, int *w, int *h) {
 }
 
 void settings_defaults(void) {
-    const game_settings d = { 0, 1, 0, 1, 7, 7, 0, 0, 0 };
+    const game_settings d = { 0, 1, 0, 1, 7, 7, 0, 0, 0, 1 };
     g_settings = d;
 }
 
@@ -69,6 +69,7 @@ void settings_load(void) {
     s->ai_utility = file_value(t, "ai_utility", s->ai_utility, 0, 1);
     s->ai_style = file_value(t, "ai_style", s->ai_style, 0, 2);
     s->gen2_test = file_value(t, "gen2_test_opponent", s->gen2_test, 0, 2);
+    s->world_mirror = file_value(t, "map_side", s->world_mirror, 0, 1);
 #if !ACR_GEN2
     s->gen2_test = 0;   /* release gate: Gen 2 test AC hidden */
 #endif
@@ -76,7 +77,7 @@ void settings_load(void) {
 }
 
 int settings_save(void) {
-    char path[1200], text[1024];
+    char path[1200], text[1200];
     file_path(path, sizeof path);
     int w, h;
     settings_window_size(g_settings.window, &w, &h);
@@ -90,15 +91,17 @@ int settings_save(void) {
         "menu_volume      = %d   # 0..10\n"
         "ai_utility       = %d   # 0 original arena AI, 1 ACR utility brain (hard) everywhere\n"
         "ai_style         = %d   # original AI: 0 each opponent's own disc, 1 Phantasma, 2 Master of Arena\n"
-        "gen2_test_opponent = %d # AC TEST opponent: 0 Gen 1, 1 AC2 test AC still, 2 AC2 test AC with AI (Gen 2)\n",
+        "gen2_test_opponent = %d # AC TEST opponent: 0 Gen 1, 1 AC2 test AC still, 2 AC2 test AC with AI (Gen 2)\n"
+        "map_side         = %d   # 1 maps as on the discs, 0 the old mirrored maps (before 2026-11-29)\n",
         g_settings.fullscreen, g_settings.window, w, h, g_settings.hud_wide, g_settings.smooth_anim,
-        g_settings.fx_volume, g_settings.menu_volume, g_settings.ai_utility, g_settings.ai_style, g_settings.gen2_test);
+        g_settings.fx_volume, g_settings.menu_volume, g_settings.ai_utility, g_settings.ai_style, g_settings.gen2_test,
+        g_settings.world_mirror);
     return n > 0 && n < (int)sizeof text && SDL_SaveFile(path, text, (size_t)n);
 }
 
 /* ---- the page ---- */
 
-enum { V_FULLSCREEN, V_WINDOW, V_HUD, V_ANIM, V_COUNT };
+enum { V_FULLSCREEN, V_WINDOW, V_HUD, V_ANIM, V_MIRROR, V_COUNT };
 enum { A_FIGHT, A_MENU, A_COUNT };
 #ifndef ACR_GEN2
 #define ACR_GEN2 0
@@ -130,6 +133,7 @@ static void change(settings_ui *ui, int dir) {
         case V_WINDOW: s->window = (s->window + dir + SETTINGS_WINDOW_SIZES) % SETTINGS_WINDOW_SIZES; break;
         case V_HUD: s->hud_wide = !s->hud_wide; break;
         case V_ANIM: s->smooth_anim = !s->smooth_anim; break;
+        case V_MIRROR: s->world_mirror = !s->world_mirror; break;
         default: return;
         }
     } else if (ui->page == SETTINGS_PAGE_AI) {
@@ -157,12 +161,13 @@ int settings_input(settings_ui *ui, garage_action a) {
     }
     if (a != GA_OK) return 0;
     if (ui->cur == values) {   /* STANDARD: this page's defaults */
-        const game_settings d = { 0, 1, 0, 1, 7, 7, 0, 0, 0 };
+        const game_settings d = { 0, 1, 0, 1, 7, 7, 0, 0, 0, 1 };
         if (ui->page == SETTINGS_PAGE_AI) {
             g_settings.ai_utility = d.ai_utility; g_settings.ai_style = d.ai_style; g_settings.gen2_test = d.gen2_test;
         } else if (ui->page == 0) {
             g_settings.fullscreen = d.fullscreen; g_settings.window = d.window;
             g_settings.hud_wide = d.hud_wide; g_settings.smooth_anim = d.smooth_anim;
+            g_settings.world_mirror = d.world_mirror;
         } else {
             g_settings.fx_volume = d.fx_volume; g_settings.menu_volume = d.menu_volume;
         }
@@ -190,7 +195,7 @@ void settings_draw(settings_ui *ui, float hud_w, int elapsed_ms) {
     ui_back(hud_w);
     ui_header(hud_w, "SYSTEM", ui->page == SETTINGS_PAGE_AI ? "AI PILOTS" : ui->page ? "SOUND" : "DISPLAY", NULL);
     ui_panel(lx, 40, w, 50 + n * 22.0f);
-    static const char *const k_video[V_COUNT] = { "DISPLAY", "WINDOW SIZE", "FIGHT HUD", "ANIMATION" };
+    static const char *const k_video[V_COUNT] = { "DISPLAY", "WINDOW SIZE", "FIGHT HUD", "ANIMATION", "MAP SIDE" };
     static const char *const k_audio[A_COUNT] = { "FIGHT SOUNDS", "MENU SOUNDS" };
     static const char *const k_ai[I_ALL] = { "AI BRAIN", "AI STYLE", "TEST OPPONENT" };
     char line[64];
@@ -226,6 +231,7 @@ void settings_draw(settings_ui *ui, float hud_w, int elapsed_ms) {
             break;
         }
         case V_HUD: value = g_settings.hud_wide ? "< WIDE >" : "< 4:3 >"; break;
+        case V_MIRROR: value = g_settings.world_mirror ? "< AS ON DISC >" : "< OLD MIRROR >"; break;
         default: value = g_settings.smooth_anim ? "< SMOOTH >" : "< STEPPED >"; break;
         }
         acr_hud_text(lx + 220, y, value, sel ? 0xff : 0xe4, sel ? 0xec : 0xe0, sel ? 0xc8 : 0xd4);
@@ -243,6 +249,8 @@ void settings_draw(settings_ui *ui, float hud_w, int elapsed_ms) {
         else
             acr_hud_text(lx + 16, fy, acr_gen1_ai_style_note(g_settings.ai_style), DIM);
     }
-    if (ui->page == 0 && g_settings.fullscreen)
+    if (ui->page == 0 && ui->cur == V_MIRROR)
+        acr_hud_text(lx + 16, fy, "MAP SIDE: FROM THE NEXT FIGHT OR STAGE LOADED.", DIM);
+    else if (ui->page == 0 && g_settings.fullscreen)
         acr_hud_text(lx + 16, fy, "WINDOW SIZE APPLIES WHEN IN A WINDOW.", DIM);
 }

@@ -1,6 +1,7 @@
 /* Mission units on a mission map. Formats: tools/acr_import/acr_units_moa.h;
  * notes: docs/research/gen1-stages.md, "Mission units". */
 #include "demo_units.h"
+#include "acr_gen1_stage.h"
 
 #include <SDL3/SDL.h>
 #include <math.h>
@@ -157,7 +158,7 @@ int demo_units_load(const char *import_dir, int map, demo_units *u) {
                 while (*q == ',' || *q == ' ') ++q;
                 o->height = (int)SDL_strtol(q, &q, 10);
             }
-            else if ((v = value(p, e, "facing"))) o->yaw = (float)(SDL_atoi(v) & 4095) * (6.2831853f / 4096.0f);
+            else if ((v = value(p, e, "facing"))) o->yaw = (float)ACR_FYAW(SDL_atoi(v)) * (6.2831853f / 4096.0f);
             else if ((v = value(p, e, "unit"))) quoted(v, e, id, sizeof id);
             else if ((v = value(p, e, "skin"))) quoted(v, e, skin, sizeof skin);
             else if ((v = value(p, e, "position")) && *v == '[') {
@@ -167,8 +168,8 @@ int demo_units_load(const char *import_dir, int map, demo_units *u) {
                     c[k] = SDL_strtol(q, &q, 10);
                     while (*q == ',' || *q == ' ') ++q;
                 }
-                /* engine x, y down, z -> drawn world (y up) */
-                o->pos[0] = (float)c[0];
+                /* import x (old engine x; ACR_FX), y down, z -> drawn world (y up) */
+                o->pos[0] = (float)ACR_FX(c[0]);
                 o->pos[1] = -(float)c[1];
                 o->pos[2] = (float)c[2];
             }

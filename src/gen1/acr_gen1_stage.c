@@ -4,6 +4,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+int acr_gen1_world_mirror = 1;
+
 #define FLAT_NY 2896              /* cos 45 degrees x 4096 */
 
 static uint64_t isqrt64(uint64_t v) {
@@ -238,8 +240,8 @@ int acr_gen1_stage_push(const acr_gen1_stage *s, int32_t *x, int32_t *z, int32_t
 
 void acr_gen1_stage_move_area(acr_gen1_stage *s, int area, const int32_t step[3]) {
     if (area < 0 || (!step[0] && !step[1] && !step[2])) return;
-    /* The polygons are in the engine's world: x mirrored. */
-    const int32_t e[3] = { -step[0], step[1], step[2] };
+    /* The step is in game axes; the polygons in the engine's (ACR_GX). */
+    const int32_t e[3] = { ACR_GX(step[0]), step[1], step[2] };
     for (uint32_t i = 0; i < s->polys; ++i) {
         acr_gen1_stage_poly *p = &s->poly[i];
         if (p->area != area) continue;
@@ -528,7 +530,7 @@ int acr_gen1_stage_try(const acr_gen1_stage *s, const int32_t pos[3], int32_t st
                        uint8_t mask) {
     if (!s->areas) return 0;
     /* Into the game's axes (x mirrored). */
-    const int32_t gp[3] = { -pos[0], pos[1], pos[2] }, gs[3] = { -step[0], step[1], step[2] };
+    const int32_t gp[3] = { ACR_GX(pos[0]), pos[1], pos[2] }, gs[3] = { ACR_GX(step[0]), step[1], step[2] };
     int32_t dest[3], lo[3], hi[3], mot[3];
     for (int k = 0; k < 3; ++k) { dest[k] = s16w(gp[k] + gs[k]); mot[k] = s16w(gs[k] * 4); }
     lo[0] = dest[0] - half; hi[0] = dest[0] + half;
@@ -569,7 +571,7 @@ int acr_gen1_stage_try(const acr_gen1_stage *s, const int32_t pos[3], int32_t st
     qturn(best_out, w, best_q);
     /* Back to world units, rounded away from zero (0x80078AB0), and back
      * to the engine's axes. */
-    step[0] = -quarter_away(s16w(w[0]));
+    step[0] = ACR_GX(quarter_away(s16w(w[0])));
     step[1] = quarter_away(s16w(w[1]));
     step[2] = quarter_away(s16w(w[2]));
     return 1;
@@ -589,7 +591,7 @@ int acr_gen1_stage_move(const acr_gen1_stage *s, const int32_t pos[3], int32_t s
 int acr_gen1_stage_floor_probe(const acr_gen1_stage *s, const int32_t pos[3], int32_t half, int32_t height,
                                uint8_t mask, int32_t *floor_y) {
     if (!s->areas) return 0;
-    const int32_t gp[3] = { -pos[0], pos[1], pos[2] };
+    const int32_t gp[3] = { ACR_GX(pos[0]), pos[1], pos[2] };
     int32_t lo[3], hi[3];
     lo[0] = gp[0] - half; hi[0] = gp[0] + half;
     lo[2] = gp[2] - half; hi[2] = gp[2] + half;
