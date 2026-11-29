@@ -25,7 +25,7 @@
         android:theme="@style/AcrTheme"
         android:hardwareAccelerated="true">
 
-        <activity android:name="org.libsdl.app.SDLActivity"
+        <activity android:name=".GameActivity"
             android:label="@string/app_name"
             android:alwaysRetainTaskState="true"
             android:launchMode="singleInstance"

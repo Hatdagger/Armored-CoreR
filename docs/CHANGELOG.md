@@ -2,6 +2,23 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-11-29: Android: quitting the game removes it from recents and ends the app
+
+**Why.** Owner: on the Retroid Pocket 5 the game can't be swiped away in recents, and quitting from the game's menu
+left it there.
+
+**Old behaviour.** The manifest launched SDL's own `SDLActivity`; when the game's main returned, SDL only called
+`finish()`, which leaves the task card in recents and the process alive.
+
+**New behaviour.** `android/.../GameActivity.java` (extends `SDLActivity`, now the manifest's activity):
+`finish()` is `finishAndRemoveTask()`, and once the game has quit, `onDestroy` ends the process, so the next start
+is fresh. Leaving with Home is unchanged (the game stays suspended as before).
+
+**To revert.** Revert this PR's merge commit (manifest back to `org.libsdl.app.SDLActivity`, delete
+`GameActivity.java`).
+
+**Checked.** Android CI build. Not tried on a device.
+
 ## 2026-11-29: no menu input under the loading card back to the hub
 
 **Why.** Owner: while loading back to the hub, inputs were already active before the loading screen finished.
