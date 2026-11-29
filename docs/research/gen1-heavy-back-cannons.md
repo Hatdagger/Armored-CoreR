@@ -172,5 +172,8 @@ Changed:
 - This change: timed shells fly **along the barrel** even when locked (no lead aim), and with a lock they
   burst at the **fuse** = whole ticks to the lead point × speed (min 1 tick), else at range.
 
-Not done: GN230 fresh-press only / IR24 hold-to-fire (marked `?`); IR24 weight PP 528 vs MoA 1,006
-(owner's call); the ±20 contact box (ACR still uses the AC's hit cylinder for contact; contact only bursts now).
+Decided (owner, 2026-11-28): **WC-IR24 uses Master of Arena's spec** (weight 1,006). ACR's parts come from the
+MoA disc, so this is already the case; only the five generators in `pp_generator_output` (demo_data.c) are
+switched to Phantasma's numbers.
+
+Not done: GN230 fresh-press only / IR24 hold-to-fire (marked `?`); the ±20 contact box (ACR still uses the AC's hit cylinder for contact; contact only bursts now).
