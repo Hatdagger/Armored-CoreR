@@ -2,6 +2,27 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-11-28: ASSEMBLY in the original garage's layout and navigation; option parts on their own tab
+
+**Why.** Owner, from a Project Phantasma garage recording: keep our CRT look but use the original's layout and
+navigation; move option parts to another tab reached with L1 / R1.
+
+**Old behaviour (#107).** Slot list left (12 rows incl. OPTIONAL), part details centre, AC right; left / right
+only looked at parts, A fitted; Y switched the centre to AC STATUS.
+
+**New behaviour.**
+- Tabs PARTS / OPTIONS, switched with L1 / R1 (LB / RB, Q / E).
+- PARTS: the slot box (left) has the slot's name as the lit bar, the part turning between four arrows, EN. DRAIN
+  (OUTPUT for generators) / WEIGHT / NAME and n/m under it. Up / down change the slot (OPTIONAL skipped);
+  left / right change the part **and fit it at once**, as the original (refused parts show NOT FITTED - A
+  and the reason). A still fits. The AC box (right) shows the AC with the slot's wireframe and EN. SPARE,
+  LEGS LOAD, ARM LOAD, AP and READY / the problem under it; Y shows the part's specs there instead.
+- OPTIONS: the owned option parts as a check list (filled box = fitted), the option's model turning on the
+  right with SLOTS REQUIRED and SLOTS USED, A fits / takes off. Description across the bottom on both tabs.
+
+**Revert.** `git revert` this PR's merge commit (back to #107's layout). To keep the layout but go back to
+"A fits, left / right only looks", drop the `return assembly_fit(ui, d, 1);` in assembly_input (garage.c).
+
 ## 2026-11-28: CRT pop-ups for GARAGE > ASSEMBLY and the PARTS SHOP; shop hides owned parts
 
 **Why.** Owner, reviewing the mockup "AC[R] CRT Shop & Assembly v2" (project doc claude/crt-popup-menus.md):
