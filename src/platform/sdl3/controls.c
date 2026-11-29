@@ -1,13 +1,14 @@
 #include "controls.h"
+#include "ui_style.h"
 
 #include <string.h>
 
 #include "../../render/acr_render.h"
 
-#define WHITE 220, 230, 235
-#define DIM 120, 135, 145
-#define HILITE 255, 220, 120
-#define BAD 255, 90, 70
+#define WHITE UI_WHITE
+#define DIM UI_DIM
+#define HILITE UI_HILITE
+#define BAD UI_BAD
 
 static const char *const k_action[CT_COUNT] = {
     "BOOST", "FIRE", "SWITCH WEAPON", "BLADE", "STRAFE LEFT", "STRAFE RIGHT", "TILT VIEW UP", "TILT VIEW DOWN",
@@ -350,30 +351,26 @@ int controls_capture(controls_ui *ui, const SDL_Event *e) {
 
 void controls_draw(controls_ui *ui, float hud_w, int elapsed_ms) {
     if (ui->message_ms > 0) ui->message_ms -= elapsed_ms;
-    const float lx = 24, w = 460;
+    const float w = 460, lx = hud_w * 0.5f - w * 0.5f;
     const int rows = row_count(ui), acts = actions(ui);
     const float step = ui->tab ? 20.0f : 22.0f;
-    acr_hud_text(lx, 16, "CONTROLS:", HILITE);
-    acr_hud_text(lx + 88, 16, ui->tab ? " CONTROLLER  [KEYBOARD]" : "[CONTROLLER]  KEYBOARD ", HILITE);
-    acr_hud_rect(lx, 40, w, 60 + rows * step, 10, 14, 20, 210, 1);
-    acr_hud_rect(lx, 40, w, 60 + rows * step, 70, 90, 100, 255, 0);
+    ui_back(hud_w);
+    ui_header(hud_w, "SYSTEM", "CONTROLS", ui->tab ? " CONTROLLER  [KEYBOARD]" : "[CONTROLLER]  KEYBOARD ");
+    ui_panel(lx, 40, w, 60 + rows * step);
     acr_hud_text(lx + 16, 52, ui->tab ? "THE ARROW KEYS ALSO MOVE AND TURN (FIXED)" : "MOVE AND TURN: LEFT STICK OR D-PAD (FIXED)", DIM);
     for (int r = 0; r < rows; ++r) {
         const float y = 76 + r * step;
         const int sel = r == ui->cur;
-        if (sel) acr_hud_rect(lx + 8, y - 4, w - 16, 16, 60, 70, 40, 255, 1);
+        if (sel) ui_select(lx + 8, y - 4, w - 16, 16);
         if (r < acts) {
-            acr_hud_text(lx + 16, y, ui->tab ? k_key_action[r] : k_action[r], sel ? 255 : 220, sel ? 220 : 230, sel ? 120 : 235);
+            acr_hud_text(lx + 16, y, ui->tab ? k_key_action[r] : k_action[r], sel ? 0xff : 0xe4, sel ? 0xec : 0xe0, sel ? 0xc8 : 0xd4);
             if (sel && ui->waiting) acr_hud_text(lx + 220, y, ui->tab ? "PRESS A KEY..." : "PRESS A BUTTON...", BAD);
             else acr_hud_text(lx + 220, y, ui->tab ? key_name(g_key[r]) : input_name(g_bind[r]),
-                              sel ? 255 : 220, sel ? 220 : 230, sel ? 120 : 235);
+                              sel ? 0xff : 0xe4, sel ? 0xec : 0xe0, sel ? 0xc8 : 0xd4);
         } else {
-            acr_hud_text(lx + 16, y, r == acts ? "STANDARD LAYOUT" : "BACK", sel ? 255 : 220, sel ? 220 : 230, sel ? 120 : 235);
+            acr_hud_text(lx + 16, y, r == acts ? "STANDARD LAYOUT" : "BACK", sel ? 0xff : 0xe4, sel ? 0xec : 0xe0, sel ? 0xc8 : 0xd4);
         }
     }
-    const float fy = 76 + rows * step + 4;
-    acr_hud_text(lx + 16, fy, ui->waiting ? "BACK / ESC: CANCEL"
-                                          : "ENTER / A: CHANGE   LEFT / RIGHT: TAB   ESC / B: BACK", DIM);
-    if (ui->message_ms > 0 && ui->message[0]) acr_hud_text(lx + 16, fy + 20, ui->message, HILITE);
-    (void)hud_w;
+    ui_footer(hud_w, ui->waiting ? "BACK / ESC CANCEL" : "A CHANGE   LEFT/RIGHT TAB   B BACK",
+              ui->message_ms > 0 ? ui->message : NULL);
 }

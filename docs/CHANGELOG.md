@@ -2,6 +2,36 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-11-28: one look for every menu; fade between screens; loading card before a fight
+
+**Why.** Owner: the menus outside the hangar and GARAGE > ASSEMBLE looked unfinished; and going into a fight
+you could see the ACs being built on the first frames.
+
+**Old behaviour.** Settings, Controls, Updates, Save/Load, Split Screen, LAN/Online, the briefing screens, the
+Arena and Mission lists, Rogue Arena's header and the garage's other pages (Parts Shop, Performance, Optional
+Parts, Paint) each drew a yellow title at the top left, dark navy panels with a green-grey selection bar, and
+their hints as loose text at the bottom. Screens cut straight from one to the next, and a fight's first frames
+showed while the models were still being made.
+
+**New behaviour.**
+- New `src/platform/sdl3/ui_style.c/.h`: ASSEMBLE's look shared by all those screens: the tinted monitor
+  glass, a grey top bezel with a breadcrumb (`SYSTEM > CONTROLS`, `GARAGE > PARTS SHOP`, `VERSUS > LAN`...)
+  and AC / COAM on the right, a grey bottom bezel with the button hints and messages, steel-edged glass panes and
+  the red focus row with cream text. The single-panel screens are centred.
+- Changing screens (and the garage's own pages) fades in from black (0.22 s).
+- Going into any fight (Arena, Rogue Arena, missions, AC Test, split screen, online) a RAVEN NET // SORTIE card
+  covers the screen for 0.7 s and at least 8 frames, then fades off over 0.3 s. Offline the fight clock waits
+  while the card is fully up, so nothing happens in the fight behind it; online the fight runs (the other PC
+  keeps time) and only the picture is covered.
+- The hangar's own XMB menu and GARAGE > ASSEMBLE are unchanged.
+
+**To revert.** Revert the PR. Only the fade / card: remove the `ui_transition_*` block after `present:` in
+`main.c` and the `ui_transition_holding` test on the fight's `ticks`. The timings are `FADE_MS`, `HOLD_MS`,
+`HOLD_FRAMES` and `CARD_OUT_MS` in `ui_style.c`.
+
+**Checked.** Builds; all test suites. Screenshots of every restyled screen and of the card with Master of Arena
+imported (Linux, software GL). Not play-tested on Android / Steam Deck.
+
 ## 2026-11-28: Master of Arena specs for every part (generators too)
 
 **Why.** Owner: use MoA as the spec base for now.

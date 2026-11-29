@@ -1,15 +1,16 @@
 #include "partner_gate.h"
+#include "ui_style.h"
 
 #include <SDL3/SDL.h>
 #include <string.h>
 
 #include "../../render/acr_render.h"
 
-#define WHITE 220, 230, 235
-#define DIM 120, 135, 145
-#define HILITE 255, 220, 120
-#define GOOD 120, 220, 150
-#define BAD 255, 90, 70
+#define WHITE UI_WHITE
+#define DIM UI_DIM
+#define HILITE UI_HILITE
+#define GOOD UI_GOOD
+#define BAD UI_BAD
 
 void partner_gate_open(partner_gate *g, int p2_in, const char *what) {
     memset(g, 0, sizeof *g);
@@ -44,8 +45,7 @@ void partner_gate_draw(const partner_gate *g, float hud_w) {
     if (!g->open) return;
     const float w = 380, h = 132, x = hud_w / 2 - w / 2, y = 150;
     acr_hud_rect(0, 0, hud_w, 480, 0, 0, 0, 120, 1);
-    acr_hud_rect(x, y, w, h, 10, 14, 20, 235, 1);
-    acr_hud_rect(x, y, w, h, 70, 90, 100, 255, 0);
+    ui_popup(x, y, w, h);
     char line[96];
     SDL_snprintf(line, sizeof line, "SPLIT SCREEN: START THE %s", g->what);
     acr_hud_text(x + 14, y + 12, line, HILITE);
@@ -53,7 +53,7 @@ void partner_gate_draw(const partner_gate *g, float hud_w) {
     for (int i = 0; i < 2; ++i) {
         const float ry = y + 38 + i * 18;
         if (i == g->pick && !g->waiting) {
-            acr_hud_rect(x + 8, ry - 3, w - 16, 14, 60, 70, 40, 255, 1);
+            ui_select(x + 8, ry - 3, w - 16, 14);
             acr_hud_text(x + 14, ry, opt[i], HILITE);
         } else if (g->waiting) acr_hud_text(x + 14, ry, opt[i], DIM);
         else acr_hud_text(x + 14, ry, opt[i], WHITE);

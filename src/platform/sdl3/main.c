@@ -74,6 +74,7 @@ static int g_hud_frame_arg;   /* --hud-wide given: it wins over SETTINGS > VIDEO
 #include "split_menu.h"
 #include "partner_gate.h"
 #include "save_list.h"
+#include "ui_style.h"
 #include "hangar3d.h"
 #include "net_brief_ui.h"
 #include "../../net/acr_rollback.h"
@@ -3824,7 +3825,10 @@ int main(int argc, char **argv) {
         g_in[1] = in2[1];
 
         const Uint64 now = SDL_GetTicksNS();
-        const uint32_t ticks = g_paused ? 0 : acr_clock_advance(&clock, now - last);   /* paused: the fight stands still */
+        /* paused, or the loading card still up (ui_style.c; not online, where the
+         * other PC keeps time): the fight stands still */
+        const uint32_t ticks = g_paused || (!g_net && ui_transition_holding(SDL_GetTicks())) ? 0
+                             : acr_clock_advance(&clock, now - last);
         last = now;
         battle.step_ms = (uint16_t)(1000 / (g_tick_rate > 0 ? g_tick_rate : 22));
         battle.step_rate = def->step_rate;
@@ -4807,6 +4811,18 @@ int main(int argc, char **argv) {
         #undef TEXT
     present:;
         if (mode != MODE_FIGHT) g_was_fight = 0;
+        {   /* screen changes: a fade between menus, the loading card before a fight (ui_style.c) */
+            static int shown_mode = -1;
+            const Uint64 tnow = SDL_GetTicks();
+            const int screen_ = mode * 100 + (mode == 0 ? gui.screen : 0);   /* the garage's own pages too */
+            if (screen_ != shown_mode) {
+                if (shown_mode != -1) ui_transition_start(mode == MODE_FIGHT, tnow);
+                shown_mode = screen_;
+            }
+            int tpw = 0, tph = 0;
+            SDL_GetWindowSizeInPixels(window, &tpw, &tph);
+            if (tpw > 0 && tph > 0) ui_transition_draw(acr_render_hud(0, 0, tpw, tph), tnow);
+        }
         const char *shot = SDL_getenv("ACR_SHOT");
         int spw = 0, sph = 0;
         SDL_GetWindowSizeInPixels(window, &spw, &sph);

@@ -1,4 +1,5 @@
 #include "missions.h"
+#include "ui_style.h"
 
 #include <SDL3/SDL.h>
 
@@ -10,11 +11,11 @@
 #include "arena.h"
 #include "sfx.h"
 
-#define WHITE 220, 230, 235
-#define DIM 120, 135, 145
-#define HILITE 255, 220, 120
-#define GOOD 120, 230, 140
-#define BAD 255, 90, 70
+#define WHITE UI_WHITE
+#define DIM UI_DIM
+#define HILITE UI_HILITE
+#define GOOD UI_GOOD
+#define BAD UI_BAD
 
 enum { MS_LIST, MS_BRIEF, MS_ASK, MS_REPORT };
 
@@ -362,38 +363,35 @@ missions_command missions_input(garage_action a) {
 /* ---- drawing ---- */
 
 static void panel(float x, float y, float w, float h) {
-    acr_hud_rect(x, y, w, h, 10, 14, 20, 210, 1);
-    acr_hud_rect(x, y, w, h, 70, 90, 100, 255, 0);
+    ui_panel(x, y, w, h);
 }
 
-static void row_bar(float x, float y, float w) { acr_hud_rect(x - 6, y - 3, w, 14, 60, 70, 40, 255, 1); }
+static void row_bar(float x, float y, float w) { ui_select(x - 6, y - 3, w, 14); }
 
 static void text_right(float rx, float y, const char *t, uint8_t r, uint8_t g, uint8_t b) {
     acr_hud_text(rx - 8.0f * (float)SDL_strlen(t), y, t, r, g, b);
 }
 
+static float g_ui_w = 640;   /* this frame's HUD width, for hints() */
+
 static void header(float hud_w, const char *title) {
-    acr_hud_rect(0, 0, hud_w, 480, 8, 10, 14, 255, 1);
-    acr_hud_rect(0, 0, hud_w, 36, 18, 24, 32, 255, 1);
-    acr_hud_rect(0, 36, hud_w, 1, 70, 90, 100, 255, 1);
-    acr_hud_text(24, 14, title, HILITE);
+    g_ui_w = hud_w;
+    ui_back(hud_w);
+    char right[48] = "";
     if (M.h) {
-        char c[24], line[48];
+        char c[24];
         num(M.h->credits, c, sizeof c);
-        SDL_snprintf(line, sizeof line, "CREDITS %s C", c);
-        text_right(hud_w - 24, 14, line, WHITE);
+        SDL_snprintf(right, sizeof right, "COAM %s", c);
     }
+    ui_header(hud_w, "MISSION", SDL_strcasecmp(title, "MISSION") && SDL_strcasecmp(title, "MISSIONS") ? title : NULL, right);
 }
 
-static void message(float hud_w, int elapsed_ms) {
-    if (M.message_ms <= 0) return;
-    M.message_ms -= elapsed_ms;
-    const float w = 8.0f * (float)SDL_strlen(M.message) + 32;
-    panel(hud_w * 0.5f - w * 0.5f, 430, w, 22);
-    acr_hud_text(hud_w * 0.5f - w * 0.5f + 16, 437, M.message, HILITE);
+static void message(float hud_w, int elapsed_ms) {   /* shown in the footer, by hints() */
+    (void)hud_w;
+    if (M.message_ms > 0) M.message_ms -= elapsed_ms;
 }
 
-static void hints(const char *t) { acr_hud_text(24, 462, t, DIM); }
+static void hints(const char *t) { ui_footer(g_ui_w, t, M.message_ms > 0 ? M.message : NULL); }
 
 static void upper(const char *in, char *out, size_t cap) {
     size_t o = 0;

@@ -1,4 +1,5 @@
 #include "settings.h"
+#include "ui_style.h"
 
 #include <SDL3/SDL.h>
 
@@ -7,9 +8,9 @@
 #include "../../render/acr_render.h"
 #include "../../gen1/acr_gen1_ai.h"
 
-#define WHITE 220, 230, 235
-#define DIM 120, 135, 145
-#define HILITE 255, 220, 120
+#define WHITE UI_WHITE
+#define DIM UI_DIM
+#define HILITE UI_HILITE
 
 game_settings g_settings = { 0, 1, 0, 1, 7, 7, 0, 0 };
 
@@ -175,13 +176,12 @@ static void bar(float x, float y, int v, int sel) {
 }
 
 void settings_draw(settings_ui *ui, float hud_w, int elapsed_ms) {
-    (void)hud_w;
     if (ui->message_ms > 0) ui->message_ms -= elapsed_ms;
-    const float lx = 24, w = 460;
+    const float w = 460, lx = hud_w * 0.5f - w * 0.5f;
     const int n = rows(ui), values = n - 2;
-    acr_hud_text(lx, 16, ui->page == SETTINGS_PAGE_AI ? "SETTINGS: AI PILOTS" : ui->page ? "SETTINGS: AUDIO" : "SETTINGS: VIDEO", HILITE);
-    acr_hud_rect(lx, 40, w, 50 + n * 22.0f, 10, 14, 20, 210, 1);
-    acr_hud_rect(lx, 40, w, 50 + n * 22.0f, 70, 90, 100, 255, 0);
+    ui_back(hud_w);
+    ui_header(hud_w, "SYSTEM", ui->page == SETTINGS_PAGE_AI ? "AI PILOTS" : ui->page ? "SOUND" : "DISPLAY", NULL);
+    ui_panel(lx, 40, w, 50 + n * 22.0f);
     static const char *const k_video[V_COUNT] = { "DISPLAY", "WINDOW SIZE", "FIGHT HUD", "ANIMATION" };
     static const char *const k_audio[A_COUNT] = { "FIGHT SOUNDS", "MENU SOUNDS" };
     static const char *const k_ai[I_COUNT] = { "AI BRAIN", "AI STYLE", "TEST OPPONENT" };
@@ -189,24 +189,24 @@ void settings_draw(settings_ui *ui, float hud_w, int elapsed_ms) {
     for (int r = 0; r < n; ++r) {
         const float y = 56 + r * 22.0f;
         const int sel = r == ui->cur;
-        if (sel) acr_hud_rect(lx + 8, y - 4, w - 16, 16, 60, 70, 40, 255, 1);
+        if (sel) ui_select(lx + 8, y - 4, w - 16, 16);
         const char *label = r < values ? (ui->page == SETTINGS_PAGE_AI ? k_ai[r] : ui->page ? k_audio[r] : k_video[r])
                                        : r == values ? "STANDARD SETTINGS" : "BACK";
-        acr_hud_text(lx + 16, y, label, sel ? 255 : 220, sel ? 220 : 230, sel ? 120 : 235);
+        acr_hud_text(lx + 16, y, label, sel ? 0xff : 0xe4, sel ? 0xec : 0xe0, sel ? 0xc8 : 0xd4);
         if (r >= values) continue;
         const char *value = line;
         if (ui->page == SETTINGS_PAGE_AI) {
             if (r == I_BRAIN) SDL_snprintf(line, sizeof line, "< %s >", acr_gen1_ai_brain_name(g_settings.ai_utility ? ACR_GEN1_BRAIN_UTILITY : ACR_GEN1_BRAIN_ORIGINAL));
             else if (r == I_STYLE) SDL_snprintf(line, sizeof line, "< %s >", acr_gen1_ai_style_name(g_settings.ai_style));
             else SDL_snprintf(line, sizeof line, "< %s >", g_settings.gen2_test == 2 ? "GEN 2 TEST AC, AI" : g_settings.gen2_test ? "GEN 2 TEST AC, STILL" : "GEN 1");
-            acr_hud_text(lx + 160, y, line, sel ? 255 : 220, sel ? 220 : 230, sel ? 120 : 235);
+            acr_hud_text(lx + 160, y, line, sel ? 0xff : 0xe4, sel ? 0xec : 0xe0, sel ? 0xc8 : 0xd4);
             continue;
         }
         if (ui->page) {
             const int v = r == A_FIGHT ? g_settings.fx_volume : g_settings.menu_volume;
             bar(lx + 220, y - 1, v, sel);
             SDL_snprintf(line, sizeof line, "%2d", v);
-            acr_hud_text(lx + 352, y, line, sel ? 255 : 220, sel ? 220 : 230, sel ? 120 : 235);
+            acr_hud_text(lx + 352, y, line, sel ? 0xff : 0xe4, sel ? 0xec : 0xe0, sel ? 0xc8 : 0xd4);
             continue;
         }
         switch (r) {
@@ -220,22 +220,21 @@ void settings_draw(settings_ui *ui, float hud_w, int elapsed_ms) {
         case V_HUD: value = g_settings.hud_wide ? "< WIDE >" : "< 4:3 >"; break;
         default: value = g_settings.smooth_anim ? "< SMOOTH >" : "< STEPPED >"; break;
         }
-        acr_hud_text(lx + 220, y, value, sel ? 255 : 220, sel ? 220 : 230, sel ? 120 : 235);
+        acr_hud_text(lx + 220, y, value, sel ? 0xff : 0xe4, sel ? 0xec : 0xe0, sel ? 0xc8 : 0xd4);
     }
     const float fy = 56 + n * 22.0f + 6;
-    acr_hud_text(lx + 16, fy, "LEFT / RIGHT: CHANGE   ESC / B: BACK (SAVED)", DIM);
+    ui_footer(hud_w, "UP/DOWN CHOOSE   LEFT/RIGHT CHANGE   B BACK (SAVED)", ui->message_ms > 0 ? ui->message : NULL);
     if (ui->page == SETTINGS_PAGE_AI) {
         /* what the choice means, in two short lines */
         if (ui->cur == I_GEN2)
-            acr_hud_text(lx + 16, fy + 16, g_settings.gen2_test == 2 ? "AC TEST: AC2 TEST AC FLOWN BY THE AI, AC2 MOVEMENT."
+            acr_hud_text(lx + 16, fy, g_settings.gen2_test == 2 ? "AC TEST: AC2 TEST AC FLOWN BY THE AI, AC2 MOVEMENT."
                                      : g_settings.gen2_test ? "AC TEST: AC2 TEST AC AS A STILL TARGET."
                                                                  : "AC TEST: THE USUAL GEN 1 OPPONENT.", DIM);
         else if (g_settings.ai_utility)
-            acr_hud_text(lx + 16, fy + 16, "UTILITY: THIS PROJECT'S OWN BRAIN, MUCH HARDER.", DIM);
+            acr_hud_text(lx + 16, fy, "UTILITY: THIS PROJECT'S OWN BRAIN, MUCH HARDER.", DIM);
         else
-            acr_hud_text(lx + 16, fy + 16, acr_gen1_ai_style_note(g_settings.ai_style), DIM);
+            acr_hud_text(lx + 16, fy, acr_gen1_ai_style_note(g_settings.ai_style), DIM);
     }
     if (ui->page == 0 && g_settings.fullscreen)
-        acr_hud_text(lx + 16, fy + 16, "WINDOW SIZE APPLIES WHEN IN A WINDOW.", DIM);
-    if (ui->message_ms > 0 && ui->message[0]) acr_hud_text(lx + 16, fy + 32, ui->message, HILITE);
+        acr_hud_text(lx + 16, fy, "WINDOW SIZE APPLIES WHEN IN A WINDOW.", DIM);
 }

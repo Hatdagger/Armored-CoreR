@@ -1,4 +1,5 @@
 #include "rogue.h"
+#include "ui_style.h"
 
 #include <SDL3/SDL.h>
 
@@ -13,11 +14,11 @@
 
 #define SLOTS ACR_GEN1_ROGUE_SLOTS
 
-#define WHITE 220, 230, 235
-#define DIM 120, 135, 145
-#define HILITE 255, 220, 120
-#define GOOD 120, 230, 140
-#define BAD 255, 90, 70
+#define WHITE UI_WHITE
+#define DIM UI_DIM
+#define HILITE UI_HILITE
+#define GOOD UI_GOOD
+#define BAD UI_BAD
 
 /* ---- state ---- */
 
@@ -638,12 +639,11 @@ rogue_command rogue_input(garage_action a) {
 #define PANEL_W 300.0f
 
 static void panel(float x, float y, float w, float h) {
-    acr_hud_rect(x, y, w, h, 10, 14, 20, 210, 1);
-    acr_hud_rect(x, y, w, h, 70, 90, 100, 255, 0);
+    ui_panel(x, y, w, h);
 }
 
 static void row(float x, float y, float w, const char *text, int selected, int dim) {
-    if (selected) acr_hud_rect(x - 8, y - 3, w, 14, 60, 70, 40, 255, 1);
+    if (selected) ui_select(x - 8, y - 3, w, 14);
     if (dim) acr_hud_text(x, y, text, DIM);
     else if (selected) acr_hud_text(x, y, text, HILITE);
     else acr_hud_text(x, y, text, WHITE);
@@ -678,12 +678,9 @@ static void background(float hud_w, int belt) {
 static int rank_now(void) { return SLOTS - R.run.wins; }
 
 static void header(float hud_w, const char *title) {
-    char line[96];
-    acr_hud_text(24, 16, title, HILITE);
-    if (R.live) {
-        SDL_snprintf(line, sizeof line, "BALANCE %4ld P", (long)R.run.hangar.credits);
-        acr_hud_text(hud_w - 24 - 8.0f * (float)SDL_strlen(line), 16, line, WHITE);
-    }
+    char line[96] = "";
+    if (R.live) SDL_snprintf(line, sizeof line, "BALANCE %ld P", (long)R.run.hangar.credits);
+    ui_header(hud_w, "ROGUE ARENA", SDL_strcmp(title, "ROGUE ARENA") ? title : NULL, line);
 }
 
 static void foe_line(char *out, size_t size) {
@@ -1508,7 +1505,7 @@ void rogue_draw(float hud_w, int elapsed_ms) {
             offer_title(o, name, sizeof name, cat, sizeof cat);
             const float y = 80 + i * 56.0f;
             const int poor = (int32_t)o->cost > R.run.hangar.credits;
-            if (i == R.cur && R.screen == RS_PRIZE) acr_hud_rect(lx + 6, y - 6, cw - 12, 50, 60, 70, 40, 255, 1);
+            if (i == R.cur && R.screen == RS_PRIZE) ui_select(lx + 6, y - 6, cw - 12, 50);
             SDL_snprintf(line, sizeof line, "%-9s %-20s %2u P", k_tier[o->band < 3 ? o->band : 2], name, (unsigned)o->cost);
             acr_hud_text(lx + 16, y, line, poor ? 120 : 255, poor ? 135 : 220, poor ? 145 : 120);
             acr_hud_text(lx + 100, y + 14, cat, DIM);
@@ -1517,9 +1514,9 @@ void rogue_draw(float hud_w, int elapsed_ms) {
         if (!R.offers) acr_hud_text(lx + 16, 90, "NOTHING FITS YOUR AC THIS TIME.", DIM);
         const float by = 80 + 3 * 56.0f + 10;
         const int on = R.cur == R.offers && R.screen == RS_PRIZE;
-        if (on && !R.alt) acr_hud_rect(lx + 10, by - 3, 140, 14, 60, 70, 40, 255, 1);
-        if (on && R.alt) acr_hud_rect(lx + 170, by - 3, 200, 14, 60, 70, 40, 255, 1);
-        acr_hud_text(lx + 16, by, "PASS (+1 P)", on && !R.alt ? 255 : 220, on && !R.alt ? 220 : 230, on && !R.alt ? 120 : 235);
+        if (on && !R.alt) ui_select(lx + 10, by - 3, 140, 14);
+        if (on && R.alt) ui_select(lx + 170, by - 3, 200, 14);
+        acr_hud_text(lx + 16, by, "PASS (+1 P)", on && !R.alt ? 0xff : 0xe4, on && !R.alt ? 0xec : 0xe0, on && !R.alt ? 0xc8 : 0xd4);
         const int rerolled = R.run.reroll_win == R.run.prize_wins + 1u;
         acr_hud_text(lx + 176, by, rerolled ? "RE-ROLLED" : "RE-ROLL (1 P)", rerolled ? 120 : on && R.alt ? 255 : 220,
                      rerolled ? 135 : on && R.alt ? 220 : 230, rerolled ? 145 : on && R.alt ? 120 : 235);

@@ -1,4 +1,5 @@
 #include "net_menu.h"
+#include "ui_style.h"
 
 #include <SDL3/SDL.h>
 #include <string.h>
@@ -6,11 +7,11 @@
 #include "../../gen1/acr_gen1_ai.h"
 #include "../../render/acr_render.h"
 
-#define WHITE 220, 230, 235
-#define DIM 120, 135, 145
-#define HILITE 255, 220, 120
-#define BAD 255, 90, 70
-#define GOOD 120, 220, 150
+#define WHITE UI_WHITE
+#define DIM UI_DIM
+#define HILITE UI_HILITE
+#define BAD UI_BAD
+#define GOOD UI_GOOD
 #define PANEL_W 460
 
 static const int k_stage[NET_MENU_STAGES] = { 27, 39, 0 };
@@ -147,13 +148,12 @@ net_menu_command net_menu_input(net_menu *m, garage_action a, int keyboard, char
 }
 
 static void panel(float x, float y, float w, float h) {
-    acr_hud_rect(x, y, w, h, 10, 14, 20, 210, 1);
-    acr_hud_rect(x, y, w, h, 70, 90, 100, 255, 0);
+    ui_panel(x, y, w, h);
 }
 
 static void row_text(float x, float y, int sel, const char *text) {
     if (sel) {
-        acr_hud_rect(x - 8, y - 3, PANEL_W - 8, 14, 60, 70, 40, 255, 1);
+        ui_select(x - 8, y - 3, PANEL_W - 8, 14);
         acr_hud_text(x, y, text, HILITE);
     } else {
         acr_hud_text(x, y, text, WHITE);
@@ -163,8 +163,9 @@ static void row_text(float x, float y, int sel, const char *text) {
 void net_menu_draw(net_menu *m, float hud_w, int elapsed_ms) {
     char line[128];
     const float px = hud_w / 2 - PANEL_W / 2, x = px + 12;
-    acr_hud_text(px, 12, m->kind == NET_KIND_LAN ? "MULTIPLAYER  >  LAN" : m->kind == NET_KIND_ONLINE ? "MULTIPLAYER  >  ONLINE" : "NETWORK MATCH", HILITE);
-    panel(px, 34, PANEL_W, 400);
+    ui_back(hud_w);
+    ui_header(hud_w, "VERSUS", m->kind == NET_KIND_LAN ? "LAN" : m->kind == NET_KIND_ONLINE ? "ONLINE" : "NETWORK MATCH", NULL);
+    panel(px, 38, PANEL_W, 398);
     if (m->row >= rows(m)) m->row = rows(m) - 1;
     const int r = cur_row(m);
     const int lan = m->kind != NET_KIND_ONLINE, online = m->kind != NET_KIND_LAN;
@@ -223,8 +224,8 @@ void net_menu_draw(net_menu *m, float hud_w, int elapsed_ms) {
             char one[2] = { k < KEY_DEL ? k_keys[k] : 0, 0 };
             const char *t = label ? label : one;
             const float w = (float)SDL_strlen(t) * 8 + 6;
-            if (k == m->picker) acr_hud_rect(kx - 3, y - 3, w, 14, 60, 70, 40, 255, 1);
-            acr_hud_text(kx, y, t, k == m->picker ? 255 : 220, k == m->picker ? 220 : 230, k == m->picker ? 120 : 235);
+            if (k == m->picker) ui_select(kx - 3, y - 3, w, 14);
+            acr_hud_text(kx, y, t, k == m->picker ? 0xff : 0xe4, k == m->picker ? 0xec : 0xe0, k == m->picker ? 0xc8 : 0xd4);
             kx += w + 4;
         }
         y += 18;
@@ -233,19 +234,16 @@ void net_menu_draw(net_menu *m, float hud_w, int elapsed_ms) {
     }
     row_text(x, y, r == ROW_BACK, "BACK TO THE HANGAR");
 
-    if (m->message_ms > 0) {
-        m->message_ms -= elapsed_ms;
-        acr_hud_text(px, 442, m->message, HILITE);
-    }
-    acr_hud_text(px, 460,
-                 addr_sel ? "LEFT/RIGHT, A: PICK   B: DELETE   KEYBOARD: TYPE, ENTER"
-                          : "A: SELECT   LEFT/RIGHT: CHANGE   B: BACK", DIM);
+    if (m->message_ms > 0) m->message_ms -= elapsed_ms;
+    ui_footer(hud_w, addr_sel ? "LEFT/RIGHT, A PICK   B DELETE   KEYBOARD: TYPE, ENTER"
+                              : "A SELECT   LEFT/RIGHT CHANGE   B BACK", m->message_ms > 0 ? m->message : NULL);
 }
 
 void net_menu_draw_status(float hud_w, const char *title, const char *text) {
     const float px = hud_w / 2 - PANEL_W / 2;
-    acr_hud_text(px, 12, title, HILITE);
-    panel(px, 34, PANEL_W, 400);
+    ui_back(hud_w);
+    ui_header(hud_w, "VERSUS", title, NULL);
+    panel(px, 38, PANEL_W, 398);
     float y = 50;
     const int wrap = (PANEL_W - 24) / 8;
     for (const char *p = text; *p;) {

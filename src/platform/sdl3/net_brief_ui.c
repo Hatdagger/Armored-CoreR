@@ -1,12 +1,13 @@
 #include "net_brief_ui.h"
+#include "ui_style.h"
 
 #include <SDL3/SDL.h>
 #include <string.h>
 
 #include "../../render/acr_render.h"
 
-#define WHITE 220, 230, 235
-#define DIM 120, 140, 150
+#define WHITE UI_WHITE
+#define DIM UI_DIM
 #define GOLD 255, 220, 120
 #define GREEN 120, 220, 150
 #define RED 255, 90, 70
@@ -18,8 +19,7 @@ enum { ROW_CONFIRM = ACR_BRIEF_FIELDS, ROW_PASTE, ROW_CANCEL, ROWS };
 /* ---------------- drawing helpers ---------------- */
 
 static void panel(float x, float y, float w, float h) {
-    acr_hud_rect(x, y, w, h, 10, 14, 20, 225, 1);
-    acr_hud_rect(x, y, w, h, 70, 96, 106, 255, 0);
+    ui_panel(x, y, w, h);
 }
 
 static void upper(char *s) { for (; *s; ++s) if (*s >= 'a' && *s <= 'z') *s = (char)(*s - 32); }
@@ -177,8 +177,9 @@ int brief_edit_paste(brief_edit *e, const char *text) {
 
 void brief_edit_draw(brief_edit *e, float hud_w, int elapsed_ms) {
     const float px = hud_w / 2 - PANEL_W / 2, x = px + 12;
-    acr_hud_text(px, 12, e->kind == ACR_BRIEF_OFFER ? "ENTER PLAYER 1'S MISSION BRIEFING" : "ENTER PLAYER 2'S READ-BACK", GOLD);
-    panel(px, 34, PANEL_W, 400);
+    ui_back(hud_w);
+    ui_header(hud_w, "ONLINE", e->kind == ACR_BRIEF_OFFER ? "ENTER PLAYER 1'S BRIEFING" : "ENTER PLAYER 2'S READ-BACK", NULL);
+    panel(px, 38, PANEL_W, 398);
     float y = 42;
     const float after = card(x, y, e->kind == ACR_BRIEF_OFFER ? "MISSION BRIEFING" : "READ-BACK", e->kind == ACR_BRIEF_REPLY, &e->b);
     y = after + 4;
@@ -197,7 +198,7 @@ void brief_edit_draw(brief_edit *e, float hud_w, int elapsed_ms) {
             SDL_snprintf(line, sizeof line, "%s", k_rows[r - ROW_CONFIRM]);
             if (r == ROW_CONFIRM) y += 4;
         }
-        if (sel) { acr_hud_rect(x - 6, y - 2, PANEL_W - 12, 12, 60, 70, 40, 255, 1); acr_hud_text(x, y, line, GOLD); open_y = y; }
+        if (sel) { ui_select(x - 6, y - 2, PANEL_W - 12, 12); acr_hud_text(x, y, line, GOLD); open_y = y; }
         else acr_hud_text(x, y, line, WHITE);
         if (r < ACR_BRIEF_FIELDS) acr_hud_text(x + PANEL_W - 40, y, sel && !e->open ? "v" : "", GOLD);
         y += 13;
@@ -218,18 +219,15 @@ void brief_edit_draw(brief_edit *e, float hud_w, int elapsed_ms) {
             SDL_snprintf(v, sizeof v, "%s", acr_brief_choice(e->row, top + i, tmp, sizeof tmp));
             upper(v);
             const float ry = ly + 4 + i * 12;
-            if (top + i == e->pick) { acr_hud_rect(list_x - 2, ry - 2, lw - 4, 12, 60, 70, 40, 255, 1); acr_hud_text(list_x + 2, ry, v, GOLD); }
+            if (top + i == e->pick) { ui_select(list_x - 2, ry - 2, lw - 4, 12); acr_hud_text(list_x + 2, ry, v, GOLD); }
             else acr_hud_text(list_x + 2, ry, v, WHITE);
         }
         SDL_snprintf(line, sizeof line, "%d/%d", e->pick + 1, n);
         acr_hud_text(list_x + lw - 12 - 8 * (float)SDL_strlen(line), ly + lh - 10, line, DIM);
     }
-    if (e->message_ms > 0) {
-        e->message_ms -= elapsed_ms;
-        acr_hud_text(px, 442, e->message, GOLD);
-    }
-    acr_hud_text(px, 460, e->open ? "UP/DOWN: SCROLL  LB/RB: PAGE  A: PICK  B: CLOSE  TYPE: JUMP"
-                                  : "UP/DOWN: FIELD  A: OPEN LIST  B: BACK  CTRL+V: PASTE", DIM);
+    if (e->message_ms > 0) e->message_ms -= elapsed_ms;
+    ui_footer(hud_w, e->open ? "UP/DOWN SCROLL  LB/RB PAGE  A PICK  B CLOSE  TYPE: JUMP"
+                             : "UP/DOWN FIELD  A OPEN LIST  B BACK  CTRL+V PASTE", e->message_ms > 0 ? e->message : NULL);
 }
 
 /* ---------------- waiting screens ---------------- */
@@ -238,8 +236,9 @@ void brief_draw_host(float hud_w, int stun, const net_addr *me, int readback, in
                      const char *message, int router) {
     const float px = hud_w / 2 - PANEL_W / 2, x = px + 12;
     const int cols = (PANEL_W - 24) / 8;
-    acr_hud_text(px, 12, "HOST ONLINE (PLAYER 1)", GOLD);
-    panel(px, 34, PANEL_W, 400);
+    ui_back(hud_w);
+    ui_header(hud_w, "ONLINE", "HOST (PLAYER 1)", NULL);
+    panel(px, 38, PANEL_W, 398);
     float y = 42;
     char text[400];
     if (stun == 0) {
@@ -281,21 +280,21 @@ void brief_draw_host(float hud_w, int stun, const net_addr *me, int readback, in
                          waited_s, NET_PORT_DEFAULT, me->ip[0], me->ip[1], me->ip[2], me->ip[3], NET_PORT_DEFAULT);
         y = wrapped(x, y, cols, text, DIM);
     }
-    if (message && message[0]) acr_hud_text(px, 442, message, GOLD);
-    acr_hud_text(px, 460, stun == 1 ? "X / C: COPY BRIEFING   A: ENTER READ-BACK   B / ESC: CANCEL" : "B / ESC: CANCEL", DIM);
+    ui_footer(hud_w, stun == 1 ? "X / C: COPY BRIEFING   A: ENTER READ-BACK   B / ESC: CANCEL" : "B / ESC: CANCEL", message);
 }
 
 void brief_draw_guest(float hud_w, int stun, const net_addr *me, uint64_t since_ms, const char *message) {
     const float px = hud_w / 2 - PANEL_W / 2, x = px + 12;
     const int cols = (PANEL_W - 24) / 8;
-    acr_hud_text(px, 12, "JOIN ONLINE (PLAYER 2)", GOLD);
-    panel(px, 34, PANEL_W, 400);
+    ui_back(hud_w);
+    ui_header(hud_w, "ONLINE", "JOIN (PLAYER 2)", NULL);
+    panel(px, 38, PANEL_W, 398);
     float y = 50;
     char text[300];
     if (since_ms < BRIEF_TRY_MS) {
         SDL_snprintf(text, sizeof text, "MISSION ACCEPTED. CONTACTING THE CLIENT...  %d S", (int)(since_ms / 1000));
         wrapped(x, y, cols, text, WHITE);
-        acr_hud_text(px, 460, "B / ESC: CANCEL", DIM);
+        ui_footer(hud_w, "B / ESC: CANCEL", NULL);
         return;
     }
     if (since_ms < BRIEF_TRY_MS + BRIEF_URGENT_MS) {
@@ -327,6 +326,5 @@ void brief_draw_guest(float hud_w, int stun, const net_addr *me, uint64_t since_
     }
     SDL_snprintf(text, sizeof text, "\nSTILL TRYING...  %d S", (int)(since_ms / 1000));
     wrapped(x, y, cols, text, DIM);
-    if (message && message[0]) acr_hud_text(px, 442, message, GOLD);
-    acr_hud_text(px, 460, stun == 1 ? "X / C: COPY READ-BACK   B / ESC: CANCEL" : "B / ESC: CANCEL", DIM);
+    ui_footer(hud_w, stun == 1 ? "X / C: COPY READ-BACK   B / ESC: CANCEL" : "B / ESC: CANCEL", message);
 }
