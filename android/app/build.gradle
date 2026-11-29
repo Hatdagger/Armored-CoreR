@@ -5,7 +5,7 @@ plugins {
 // SDL's source, the same release CMake builds (CMakeLists.txt): its Java
 // side (SDLActivity and friends) goes into the APK. Pass -PsdlDir=PATH.
 def sdlDir = project.findProperty('sdlDir') ?: System.getenv('SDL_DIR')
-if (!sdlDir) throw new GradleException('Pass -PsdlDir=<SDL source folder> (SDL release-3.2.10)')
+if (!sdlDir) throw new GradleException('Pass -PsdlDir=<SDL source folder> (SDL release-3.2.30)')
 
 android {
     namespace = 'io.github.hatdagger.armoredcorer'
