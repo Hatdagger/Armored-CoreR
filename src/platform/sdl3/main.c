@@ -1270,7 +1270,7 @@ static void draw_option_model(int bit, int ph, float hx, float hy, float hw, flo
     demo_object_draw(&objs[bit], 1500.0f, (float)tick * 0.02f, 0.35f, &g_light);
 }
 
-/* GARAGE > ASSEMBLE: the part being looked at, turning (solid, not a
+/* GARAGE > ASSEMBLY: the part being looked at, turning (solid, not a
  * wireframe: the user, 2026-11-27), from models/menu/<kind>/NN; each
  * model is loaded the first time it is shown and kept. */
 static void draw_menu_part(const char *kind, int index, int ph, float hx, float hy, float hw, float hh, unsigned tick) {
@@ -1336,7 +1336,7 @@ static void draw_hangar_ac(int ph, float hud_w, unsigned ms) {
 }
 
 /* The garage's AC: turning slowly, standing, in the middle of the screen
- * (GARAGE > ASSEMBLE: the selected slot's part as a pulsing red wireframe). */
+ * (GARAGE > ASSEMBLY: the selected slot's part as a pulsing red wireframe). */
 static void draw_garage_ac(const garage_ui *ui, int pw, int ph, float hud_w, unsigned tick) {
     float hx, hy, hw, hh;
     garage_view_rect_ui(ui, hud_w, &hx, &hy, &hw, &hh);
@@ -3722,14 +3722,18 @@ int main(int argc, char **argv) {
             {
                 const float hud_w_ = 480.0f * (float)pw / (float)ph;
                 float ox, oy, ow, oh;
-                garage_draw_back(&gui, &gdata, acr_render_hud(0, 0, pw, ph));   /* the hangar, ASSEMBLE's panels */
+                if (garage_over_hangar(&gui)) draw_hangar_ac(ph, hud_w_, (unsigned)now_ms);   /* the room behind the CRT pop-up */
+                garage_draw_back(&gui, &gdata, acr_render_hud(0, 0, pw, ph));   /* the dimmed room and the pop-up's window */
                 const int obit = garage_option_model(&gui, &gdata, hud_w_, &ox, &oy, &ow, &oh);
                 float hx_, hy_, hw_, hh_;
                 const char *ckind = NULL;
                 int cindex = 0;
                 if (obit >= 0) draw_option_model(obit, ph, ox, oy, ow, oh, (unsigned)(now_ms / 16));
-                else if (garage_view_rect_ui(&gui, hud_w_, &hx_, &hy_, &hw_, &hh_)) draw_hangar_ac(ph, hud_w_, (unsigned)now_ms);
-                else draw_garage_ac(&gui, pw, ph, hud_w_, (unsigned)(now_ms / 16));
+                else {
+                    const int vr = garage_view_rect_ui(&gui, hud_w_, &hx_, &hy_, &hw_, &hh_);
+                    if (vr == 1) draw_hangar_ac(ph, hud_w_, (unsigned)now_ms);
+                    else if (vr == 0) draw_garage_ac(&gui, pw, ph, hud_w_, (unsigned)(now_ms / 16));
+                }
                 if (garage_candidate_model(&gui, &gdata, hud_w_, &ckind, &cindex, &ox, &oy, &ow, &oh))
                     draw_menu_part(ckind, cindex, ph, ox, oy, ow, oh, (unsigned)(now_ms / 16));
             }

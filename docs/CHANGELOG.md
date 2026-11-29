@@ -2,6 +2,40 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-11-28: CRT pop-ups for GARAGE > ASSEMBLY and the PARTS SHOP; shop hides owned parts
+
+**Why.** Owner, reviewing the mockup "AC[R] CRT Shop & Assembly v2" (project doc claude/crt-popup-menus.md):
+PR #106's restyle was "somehow worse"; owned parts should not be listed for sale at all; ASSEMBLE should be
+called ASSEMBLY; the centre and right windows swapped; highlighted headers more substantial; text larger and
+readable as on a 4:3 CRT.
+
+**Old behaviour.** ASSEMBLE: full-screen grey/navy layout, slot wheel left, the whole AC in the middle, the
+part (and its turning model) on the right, specs in a red pop-over (Y). Shop: two #106 panels, BUY listed
+every part on sale with the owned count, SELL listed owned parts per category folder, text at 8 units.
+
+**New behaviour.**
+- Both pages open as a pop-up window over the live 3D hangar (dimmed): grey bezel, title strip
+  `RAVEN NET // ...` with COAM, green CRT with scanlines and sweep, button hints under it. Boot-up on open:
+  a bright line opens across, then into the screen, then the text fades in (180 / 320 / 470 ms).
+- Inside: header row, list left, details centre, 3D preview right, description from the disc across the bottom.
+- ASSEMBLY (renamed everywhere): 12 slot rows; centre = the part being looked at (turning model, EQUIPPED /
+  A: EQUIP, specs against the fitted part: better bright, worse orange); Y switches the centre to AC STATUS;
+  right = the whole AC with the slot's wireframe.
+- Shop: BUY tab by folder (11 tabs, L/R) and hides every part you own (no row, no tag; empty folder says
+  NO STOCK IN THIS FOLDER); SELL = one list of all owned parts, no folders, with the sell price. Y / LB / RB
+  switch BUY and SELL. No owned counts. Confirm box in the CRT.
+- Chosen header / folder: solid bright green block, dark text, light border and glow, one size up.
+- Text: 9-13 HUD units (of 480 lines), nothing under 9.
+
+**Not changed.** Selling a part that is only on the AC still answers NO SPARE COPY (the spec's "equipped
+parts sellable" is still to do). Back weapons you own once are hidden from BUY too, though you may hold two.
+The other #106 screens (Performance, Optional Parts, Paint, Settings, ...) keep #106's look for now.
+
+**Files.** src/platform/sdl3/garage.c (pop-up drawing, shop list/input), garage.h (pop_screen, pop_ms,
+garage_over_hangar; garage_view_rect_ui returns 2 for "no AC"), main.c (hangar room drawn behind the pop-up).
+
+**Revert.** `git revert` this PR's merge commit; nothing else depends on it (no save or replay change).
+
 ## 2026-11-28: one look for every menu; fade between screens; loading card before a fight
 
 **Why.** Owner: the menus outside the hangar and GARAGE > ASSEMBLE looked unfinished; and going into a fight

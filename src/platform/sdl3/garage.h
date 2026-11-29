@@ -2,7 +2,7 @@
  * claude/hangar-menu-and-garage-ui.md): the player's AC on its gantry and
  * an XMB-style menu on the console's CRT, columns SYSTEM, DATA, MULTIPLAYER,
  * ARENA, GARAGE, MISSION with their items under the one in focus.
- * GARAGE > ASSEMBLE: the slot list, the AC with the slot's part as a
+ * GARAGE > ASSEMBLY: the slot list, the AC with the slot's part as a
  * pulsing red wireframe, the part you are looking at turning on the right
  * (A fits it), and a specs window on Y / Triangle. The shop and the other
  * garage pages keep Master of Arena's layout. A Rogue Arena run's garage
@@ -65,10 +65,11 @@ typedef struct garage_ui {
     float xmb_pos, xmb_rpos;
     int xmb_hold_ms;
     int arena_row;              /* GC_ARENA: -1 the whole list, else the hub entry (arena_open_at) */
-    int specs_open;             /* ASSEMBLE: the specs window (Y / Triangle) */
-    int slot_run;               /* ASSEMBLE: the slot cursor without wrapping (slot = slot_run mod rows) */
-    float slot_pos;             /* ASSEMBLE: where the slot list's slide is (eased towards slot_run) */
+    int specs_open;             /* ASSEMBLY: the middle pane shows AC STATUS instead of the part (Y / Triangle) */
+    int slot_run;               /* ASSEMBLY: the slot cursor without wrapping (slot = slot_run mod rows) */
+    float slot_pos;             /* ASSEMBLY: where the slot list's slide is (eased towards slot_run) */
     int anim_ms;                /* a running clock for the menus' animations */
+    int pop_screen, pop_ms;     /* the CRT pop-ups (ASSEMBLY, SHOP): which one is open, ms since it opened (boot-up) */
 } garage_ui;
 
 typedef struct garage_data {
@@ -83,24 +84,27 @@ typedef struct garage_data {
 void garage_init(garage_ui *ui);
 /* Shows a line of text under the menus for a moment (SAVED. and so on). */
 void garage_say(garage_ui *ui, const char *text);
-/* Straight into GARAGE > ASSEMBLE (player 2's garage from SPLIT SCREEN). */
+/* Straight into GARAGE > ASSEMBLY (player 2's garage from SPLIT SCREEN). */
 void garage_open_assembly(garage_ui *ui, const garage_data *d);
 garage_command garage_input(garage_ui *ui, garage_data *d, garage_action a);
 
 /* Draws the menus on the HUD grid (480 high, `hud_w` wide). The 3D AC is
  * drawn by the caller; garage_view_rect gives where, in HUD units. */
 void garage_draw(garage_ui *ui, const garage_data *d, float hud_w, int elapsed_ms);
-/* What goes behind the 3D models (the hangar, ASSEMBLE's panels): call
+/* What goes behind the 3D models (the hangar, ASSEMBLY's panels): call
  * before drawing them, then garage_draw after. */
 void garage_draw_back(const garage_ui *ui, const garage_data *d, float hud_w);
 void garage_view_rect(float hud_w, float *x, float *y, float *w, float *h);
 /* Where this screen's AC goes (HUD units); 1 = the hangar main menu (the
  * AC stands on its gantry, seen from the front). */
 int  garage_view_rect_ui(const garage_ui *ui, float hud_w, float *x, float *y, float *w, float *h);
-/* ASSEMBLE: the AC's part kinds (bits 1 << ACR_PART_*) to draw as the
+/* The screen is a CRT pop-up (ASSEMBLY, PARTS SHOP): draw the hangar room
+ * first, then garage_draw_back dims it and puts the window over it. */
+int  garage_over_hangar(const garage_ui *ui);
+/* ASSEMBLY: the AC's part kinds (bits 1 << ACR_PART_*) to draw as the
  * selected slot's wireframe; 0 elsewhere. */
 unsigned garage_wire_kinds(const garage_ui *ui);
-/* ASSEMBLE: the part being looked at, shown turning on the right: its
+/* ASSEMBLY: the part being looked at, shown turning on the right: its
  * models/menu folder ("head", "back"...) and number, and the box (HUD
  * units). 0 when there is none (NO EQUIP, or another screen). */
 int garage_candidate_model(const garage_ui *ui, const garage_data *d, float hud_w, const char **kind, int *index,
