@@ -2,6 +2,18 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-11-29: Arena list: selection bar fills the big rows
+
+**Why.** Owner: the red bar kept the old 14-unit height after the rows grew to 48.
+
+**Old behaviour.** `row_bar` (14 high, made for 8-unit text) on each selected row.
+
+**New behaviour.** The list's selected row gets `ui_select` the size of its panel (row height - 12, full width).
+Also in main since PR #123: profile text box 4 lines high, AC picture box bigger with a tighter camera, no Human
+PLUS mark (see the entry below).
+
+**To revert.** Revert this PR's merge commit.
+
 ## 2026-11-29: Arena profile: shorter text box, bigger AC picture
 
 **Why.** Owner: the text box was too tall, Human PLUS not needed, the AC picture should be bigger / closer.

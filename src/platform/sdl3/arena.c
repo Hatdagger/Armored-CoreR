@@ -806,7 +806,7 @@ static void draw_ladder(float hud_w, int elapsed_ms) {
         const float y = top + rowh * (float)i, ty = y + (rowh - 6 - TXT_L) * 0.5f;
         const int sel = A.ltop + i == A.lcur;
         panel(lx, y, lw, rowh - 6);
-        if (sel) row_bar(lx + 6, y + 6, lw - 12);
+        if (sel) ui_select(lx + 3, y + 3, lw - 6, rowh - 12);   /* fills the row (row_bar is for 8-unit text) */
         char line[64];
         if (!unranked) {
             SDL_snprintf(line, sizeof line, "%d", rank);
