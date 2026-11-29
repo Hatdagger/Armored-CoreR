@@ -24,6 +24,9 @@ typedef enum arena_command {
 int arena_init(const char *import_dir, acr_gen1_hangar *hangar, const acr_gen1_catalog *cat,
                char names[ACR_GEN1_CAT_COUNT][ACR_GEN1_PART_MAX][24]);
 void arena_set_ac_drawer(rogue_ac_drawer fn);
+/* Draws the ladder's profile picture: the AC standing still in the profile
+ * pose (arms bent, guns forward and down), low camera, long lens. */
+void arena_set_profile_drawer(rogue_ac_drawer fn);
 /* Reads the roster again (after the Project Phantasma disc was imported). */
 int arena_reload(void);
 /* A line in the screen's message box. */

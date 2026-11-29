@@ -54,6 +54,26 @@ static struct {
 
 static rogue_ac_drawer g_draw_ac;
 void arena_set_ac_drawer(rogue_ac_drawer fn) { g_draw_ac = fn; vs_set_ac_drawer(fn); }
+static rogue_ac_drawer g_draw_profile;
+void arena_set_profile_drawer(rogue_ac_drawer fn) { g_draw_profile = fn; }
+
+/* Each AC's profile picture is seen from its own fixed angle (owner,
+ * 2026-11-29): front three-quarters either side (Master of Arena's own
+ * view), back three-quarters either side, or nearly side-on. Picked from
+ * its parts, so the same AC always gets the same view. Radians from facing
+ * the viewer. */
+static float profile_yaw(const int parts[SLOT_COUNT]) {
+    static const float view[] = { 0.55f, -0.55f, 3.14159265f - 0.65f, 3.14159265f + 0.65f, 1.15f, -1.15f };
+    uint32_t h = 2166136261u;
+    for (int s = 0; s < SLOT_COUNT; ++s) { h ^= (uint32_t)parts[s]; h *= 16777619u; }
+    return view[h % (sizeof view / sizeof view[0])];
+}
+
+/* The profile picture, or the old turning one if no profile drawer is set. */
+static void draw_profile(const int parts[SLOT_COUNT], const uint8_t colours[4][3], float x, float y, float w, float h) {
+    if (g_draw_profile) g_draw_profile(parts, colours, x, y, w, h, 1.0f, profile_yaw(parts), 0, 1.0f);
+    else if (g_draw_ac) g_draw_ac(parts, colours, x, y, w, h, 1.0f, A.spin, 0, 1.0f);
+}
 
 static void say(const char *t) {
     SDL_strlcpy(A.message, t, sizeof A.message);
@@ -782,7 +802,7 @@ static void draw_ladder(float hud_w, int elapsed_ms) {
         if (g_draw_ac) {
             int parts[SLOT_COUNT];
             for (int s = 0; s < SLOT_COUNT; ++s) parts[s] = A.h->fitted[s];
-            g_draw_ac(parts, (const uint8_t (*)[3])A.h->colours, px + 8, 92, pw - 16, 230, 1.0f, A.spin, 0, 1.0f);
+            draw_profile(parts, (const uint8_t (*)[3])A.h->colours, px + 8, 92, pw - 16, 230);
         }
         if (unranked) SDL_snprintf(line, sizeof line, "SUB-ARENA (UNRANKED)");
         else SDL_snprintf(line, sizeof line, "YOUR RANK  %d / %d", me, A.s.a[A.arena].places);
@@ -796,7 +816,7 @@ static void draw_ladder(float hud_w, int elapsed_ms) {
         if (g_draw_ac) {
             int parts[SLOT_COUNT];
             for (int s = 0; s < SLOT_COUNT; ++s) parts[s] = f->parts[s];
-            g_draw_ac(parts, f->colours, px + 8, 92, pw - 16, 230, 1.0f, A.spin, 0, 1.0f);
+            draw_profile(parts, f->colours, px + 8, 92, pw - 16, 230);
         }
         char c[24];
         const acr_gen1_arena_ladder *l = &A.s.a[A.arena];
