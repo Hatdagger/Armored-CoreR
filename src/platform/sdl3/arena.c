@@ -195,6 +195,56 @@ static void absent_from_env(void) {
     if (changed) save();
 }
 
+/* Nine-Ball (MoA Arena rank 1, owner 2026-11-30). Master of Arena never
+ * lets the player fight him in the arena (story only), so the disc's record
+ * for rank 1 doesn't carry his real AC: the wrong model loaded. Here he gets
+ * his story build by part name, with the QX-9009 FCS (in place of TRYX-QUAD:
+ * it suits his weapons), his colours, the hard ACR UTILITY brain, and his
+ * theme "9" (arena_fight_song). Parts the import doesn't have keep the
+ * disc's. Revert: delete this block and its two nineball_fix() calls. */
+static int g_nineball_song = 54;   /* XA id; MoA Final Mission msg 118 "B54" (sound-map.md 7): listen-check */
+
+static int part_by_name(int cat, const char *want) {
+    for (int i = 0; A.names && i < ACR_GEN1_PART_MAX; ++i)
+        if (A.names[cat][i][0] && !SDL_strcasecmp(A.names[cat][i], want)) return i;
+    SDL_Log("arena: Nine-Ball's %s isn't in the import; keeping the disc's part", want);
+    return -1;
+}
+
+static void nineball_fix(void) {
+    static const struct { int slot, cat; const char *name; } k_build[] = {
+        { SLOT_HEAD, ACR_GEN1_CAT_HEAD, "HD-X1487" },
+        { SLOT_CORE, ACR_GEN1_CAT_CORE, "XCL-01" },
+        { SLOT_ARMS, ACR_GEN1_CAT_ARMS, "AN-K1" },
+        { SLOT_LEGS, ACR_GEN1_CAT_LEGS, "LN-1001B" },
+        { SLOT_GEN, ACR_GEN1_CAT_GENERATOR, "GBG-10000" },
+        { SLOT_FCS, ACR_GEN1_CAT_FCS, "QX-9009" },
+        { SLOT_BOOSTER, ACR_GEN1_CAT_BOOSTER, "B-VR-33" },
+        { SLOT_BACK_L, ACR_GEN1_CAT_BACK, "WC-GN230" },
+        { SLOT_BACK_R, ACR_GEN1_CAT_BACK, "WM-S40/2" },
+        { SLOT_BLADE, ACR_GEN1_CAT_BLADE, "LS-2001" },
+        { SLOT_HAND, ACR_GEN1_CAT_HAND, "WG-XP2000" },
+    };
+    /* base, optional, detail, joint */
+    static const uint8_t k_paint[4][3] = { { 36, 10, 10 }, { 12, 12, 12 }, { 44, 12, 12 }, { 8, 8, 8 } };
+    for (int i = 0; i < A.w.foes; ++i) {
+        acr_gen1_rogue_foe *f = &A.roster[i];
+        if (f->arena != ACR_GEN1_ARENA_MOA || f->rank != 1) continue;
+        for (size_t k = 0; k < SDL_arraysize(k_build); ++k) {
+            const int at = part_by_name(k_build[k].cat, k_build[k].name);
+            if (at >= 0) f->parts[k_build[k].slot] = (uint8_t)at;
+        }
+        SDL_memcpy(f->colours, k_paint, sizeof f->colours);
+        f->ai.brain = ACR_GEN1_BRAIN_UTILITY;
+        f->karasawa = 0;
+    }
+}
+
+int arena_fight_song(void) {
+    const acr_gen1_rogue_foe *f = acr_gen1_arena_foe(&A.w, A.fight_arena, A.fight_disc);
+    return f && f->arena == ACR_GEN1_ARENA_MOA && f->rank == 1 ? g_nineball_song : -1;
+}
+
 int arena_init(const char *import_dir, acr_gen1_hangar *hangar, const acr_gen1_catalog *cat,
                char names[ACR_GEN1_CAT_COUNT][ACR_GEN1_PART_MAX][24]) {
     SDL_strlcpy(A.import_dir, import_dir, sizeof A.import_dir);
@@ -204,6 +254,7 @@ int arena_init(const char *import_dir, acr_gen1_hangar *hangar, const acr_gen1_c
     SDL_zero(A.w);
     A.w.foe = A.roster;
     A.w.foes = demo_rogue_roster(import_dir, A.roster, ACR_GEN1_ROGUE_ROSTER, names);
+    nineball_fix();
     A.w.cat = cat;
     /* Leg kinds for the Ex Arenas: caterpillars from 27, four legs 21-26
      * (as the fight sorts them), reverse joints by name (LB-), the rest
@@ -226,6 +277,7 @@ int arena_init(const char *import_dir, acr_gen1_hangar *hangar, const acr_gen1_c
 
 int arena_reload(void) {
     A.w.foes = demo_rogue_roster(A.import_dir, A.roster, ACR_GEN1_ROGUE_ROSTER, A.names);
+    nineball_fix();
     load();
     A.ok = A.s.a[ACR_GEN1_ARENA_MOA].places > 0 || A.s.a[ACR_GEN1_ARENA_PP].places > 0;
     return A.ok;

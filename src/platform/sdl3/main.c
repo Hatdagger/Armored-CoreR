@@ -5253,7 +5253,8 @@ int main(int argc, char **argv) {
             if (mode != MODE_FIGHT) fight_song_done = 0;
             else if (!fight_song_done && !ui_transition_holding(tnow)) {
                 fight_song_done = 1;
-                if (g_rogue_fight != 3) music_play(music_fight_song(SDL_rand_bits()));
+                if (g_rogue_fight == 2 && arena_fight_song() >= 0) music_play(arena_fight_song());
+                else if (g_rogue_fight != 3) music_play(music_fight_song(SDL_rand_bits()));
                 if (g_stage_on) ambience_start(g_stage_id);
             }
             /* Victory or loss: the song fades out and the stage's own sound
