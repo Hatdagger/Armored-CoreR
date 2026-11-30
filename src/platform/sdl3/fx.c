@@ -217,6 +217,7 @@ typedef struct part {
     float rise;           /* units a ms upward (smoke) */
     uint16_t atlas_first; /* atlas parts (sheet SH_COUNT): their frames are */
     uint8_t  atlas_count; /* atlas sprites first .. first + count - 1 */
+    uint8_t  follow;      /* > 0: rides along with fighter follow - 1 (its death blast) */
 } part;
 
 #define FX_PARTS 1536   /* missiles' white trails are many small dots */
@@ -284,6 +285,12 @@ static float g_boost_ms[ACR_GEN1_MAX_FIGHTERS];   /* how long the boost has burn
 static struct { int n; float t[FX_TRAIL]; float base[FX_TRAIL][3], end[FX_TRAIL][3]; } g_trail[ACR_GEN1_MAX_FIGHTERS];
 static uint8_t g_unit_down[ACR_GEN1_MAX_UNITS];   /* each unit's down counter last seen */
 static uint64_t g_last_ns;
+/* Parts spawned while this is set (fighter + 1) move with that AC, so its
+ * death blast and fire stay on the wreck as it falls (user, 2026-11-30:
+ * they were left hanging where the AC was destroyed). */
+static uint8_t g_follow;
+static float g_feet_was[ACR_GEN1_MAX_FIGHTERS][3];
+static uint8_t g_feet_ok[ACR_GEN1_MAX_FIGHTERS];
 static float g_now_ms;          /* a running clock for flicker */
 static uint32_t g_rng = 0x9E3779B9u;
 
@@ -305,6 +312,7 @@ static part *spawn(int sheet, int frames, int blend, const float p[3], float lif
     memcpy(q->p, p, sizeof q->p);
     q->life = life; q->s0 = s0; q->s1 = s1;
     q->r = r; q->g = g; q->b = b; q->a = a;
+    q->follow = g_follow;
     return q;
 }
 
@@ -323,6 +331,7 @@ void fx_reset(void) {
     memset(g_boosting, 0, sizeof g_boosting);
     memset(g_trail, 0, sizeof g_trail);
     memset(g_rig_ok, 0, sizeof g_rig_ok);
+    memset(g_feet_ok, 0, sizeof g_feet_ok);
     memset(g_seen, 0, sizeof g_seen);
     g_seen_primed = 0;
     memset(g_ghost, 0, sizeof g_ghost);
@@ -836,7 +845,20 @@ void fx_update(const acr_gen1_battle *b, uint64_t now_ns) {
         if (g_ap_ok && g_ap[k] > 0 && b->f[k].ap <= 0) {
             float feet[3];
             ac_feet(b, k, feet);
+            g_follow = (uint8_t)(k + 1);
             ac_blast(feet);
+            g_follow = 0;
+        }
+        {   /* how far the AC moved since last frame: its attached parts move as much */
+            float feet[3], d[3] = { 0, 0, 0 };
+            ac_feet(b, k, feet);
+            if (g_feet_ok[k]) for (int c = 0; c < 3; ++c) d[c] = feet[c] - g_feet_was[k][c];
+            if (d[0] * d[0] + d[1] * d[1] + d[2] * d[2] > 2000.0f * 2000.0f) d[0] = d[1] = d[2] = 0;   /* a reset, not movement */
+            for (int i = 0; i < FX_PARTS; ++i)
+                if (g_part[i].on && g_part[i].follow == k + 1)
+                    for (int c = 0; c < 3; ++c) g_part[i].p[c] += d[c];
+            for (int c = 0; c < 3; ++c) g_feet_was[k][c] = feet[c];
+            g_feet_ok[k] = 1;
         }
         /* A blade hit: the spark burst at the AC's middle (blade_sparks). */
         if (g_ap_ok && b->f[k].blade_hit_seq != g_bhit[k] && b->f[k].ap > 0) {

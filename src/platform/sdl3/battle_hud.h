@@ -37,11 +37,13 @@ typedef struct battle_hud_state {
     int heading;             /* the AC's facing, 4096 a turn */
     battle_hud_weapon weapon[BATTLE_HUD_MAX_WEAPONS];
     int weapons, current;
-    int radar_range;         /* 0: no radar fitted, no radar shown */
+    int radar_range;         /* 0: no radar fitted: the frame still shows, an X marks
+                                the AC and no blips are drawn */
     int enemy_dx, enemy_dz;  /* enemy minus own position, world units (engine axes) */
+    int enemy_up;            /* how far above (+) or below (-) the AC, world units */
     int enemy_on_radar;
     /* Co-op: the other ACs on the radar (not the target): enemies orange, teammates light blue. */
-    struct { int dx, dz, ally; } other[BATTLE_HUD_MAX_OTHERS];
+    struct { int dx, dz, up, ally; } other[BATTLE_HUD_MAX_OTHERS];
     int others;
     unsigned messages;       /* BATTLE_HUD_MSG_* */
     int recording;           /* REC: only while the game records replay data
@@ -72,6 +74,8 @@ void battle_hud_text(float hud_w, int frame, int anchor, float x, float y, const
  * WIN, LOSE, DRAW, TIME UP. y is the top, PS1 screen lines. */
 enum { BATTLE_HUD_WIN, BATTLE_HUD_LOSE, BATTLE_HUD_DRAW, BATTLE_HUD_TIME_UP };
 void battle_hud_word(float hud_w, int frame, int word, float y, uint8_t r, uint8_t g, uint8_t b);
+/* The round's start, big and green in the middle: READY (ready = 1), else GO. */
+void battle_hud_start_word(float hud_w, int frame, int ready);
 
 /* Lock-on markers on a target (VS 0x80057B8C guns, 0x80057E8C missiles),
  * centred on (hx, hy) in HUD units: the game's brackets (guns) or bars

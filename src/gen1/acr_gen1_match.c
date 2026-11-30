@@ -31,7 +31,7 @@ static void next_round(acr_gen1_match *m, const acr_gen1_battle *start, const ac
     m->b.tick_phase = 0;
     acr_gen1_battle_retarget(&m->b);
     m->round_ms = r->round_ms;
-    m->ko_ms = m->over_ms = 0;
+    m->ko_ms = m->over_ms = m->live_ms = 0;
     m->round_over = m->result = m->time_up = 0;
     m->b.over = 0;
     if (m->round < 255) ++m->round;
@@ -72,6 +72,17 @@ void acr_gen1_match_step(acr_gen1_match *m, const acr_gen1_battle *start, const 
         floor_walls(m, r->arena_half);
         return;
     }
+    if (m->live_ms < ACR_GEN1_READY_MS) {
+        /* READY: the world runs, nobody's controls (AI included), no clock. */
+        m->live_ms += step;
+        static const acr_gen1_input no_in[ACR_GEN1_MAX_FIGHTERS] = { { 0 } };
+        static const acr_gen1_actions no_act[ACR_GEN1_MAX_FIGHTERS] = { { 0 } };
+        memset(m->shown_in, 0, sizeof m->shown_in);
+        acr_gen1_battle_step(&m->b, no_in, no_act);
+        floor_walls(m, r->arena_half);
+        return;
+    }
+    if (m->live_ms < ACR_GEN1_READY_MS + ACR_GEN1_GO_MS) m->live_ms += step;   /* GO still showing */
     if (r->round_ms > 0) {
         m->round_ms -= step;
         if (m->round_ms < 0) m->round_ms = 0;
@@ -112,7 +123,7 @@ static uint32_t mix(uint32_t h, int32_t v) {
 uint32_t acr_gen1_match_hash(const acr_gen1_match *m) {
 #define H(v) (h = mix(h, (int32_t)(v)))
     uint32_t h = 2166136261u;
-    H(m->frame); H(m->round_ms); H(m->ko_ms); H(m->over_ms);
+    H(m->frame); H(m->round_ms); H(m->ko_ms); H(m->over_ms); H(m->live_ms);
     H(m->round_over); H(m->b.over); H(m->result); H(m->time_up); H(m->round); H(m->wins[0]); H(m->wins[1]);
     const acr_gen1_battle *b = &m->b;
     H(b->rng); H(b->tick_phase);

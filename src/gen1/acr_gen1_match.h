@@ -37,12 +37,20 @@ typedef struct acr_gen1_match_rules {
     acr_gen1_ai_profile ai[ACR_GEN1_MAX_FIGHTERS];
 } acr_gen1_match_rules;
 
+/* The round's start, as the original: READY with every pilot's controls
+ * held (the clock stopped), then GO as the controls come back, shown for
+ * ACR_GEN1_GO_MS more. Timings read off the user's recording of Master of
+ * Arena (2026-11-30); adjust in play. */
+#define ACR_GEN1_READY_MS 1000
+#define ACR_GEN1_GO_MS    800
+
 typedef struct acr_gen1_match {
     acr_gen1_battle b;
     uint32_t frame;         /* steps run since the match began */
     int32_t  round_ms;      /* time left in the round */
     int32_t  ko_ms;         /* since the knock-out (or leaving the area) */
     int32_t  over_ms;       /* since the round ended */
+    int32_t  live_ms;       /* since the round started (READY holds the controls, then GO) */
     uint8_t  round_over;
     uint8_t  result;        /* 1 or 2: that player won; 3: a draw */
     uint8_t  time_up;       /* the round ended on the clock */

@@ -2,6 +2,31 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-11-30: READY / GO, quiet loading card, neutral round end, radar heights, attached death blasts
+
+**Why.** Owner's play-test notes (with a recording of the original's fight start).
+
+**Old behaviour.** Fights started live as the loading card lifted, with no READY / GO. Four-leg and
+caterpillar drive sounds played under the loading card. At round end the poses kept the last stick input
+(walking, boosting) while the sim had let go. Missions showed the enemy's AP and name. No radar = no radar
+frame at all; every enemy blip was one colour. An AC's death blast and fire stayed where it was destroyed
+while the wreck fell.
+
+**New behaviour.**
+- `acr_gen1_match.c/.h`: `live_ms`; for the first `ACR_GEN1_READY_MS` (1000) of a round the world runs with
+  nobody's controls (AI too) and no clock; GO shows `ACR_GEN1_GO_MS` (800) more. In the hash.
+  `ACR_REPLAY_RULES` 14 -> 15 (older replays won't play); `tests/test_replay.c` golden updated.
+- `main.c`: the same READY for local fights; `battle_hud_start_word` draws READY / GO; poses read no input
+  once the round is decided or during READY (neutral stance); fight sounds count as round-over while the
+  loading card blocks input; enemy AP and the opponent name line hidden in missions.
+- `battle_hud.c`: radar frame and disc always drawn; no radar: a red X in the centre, no blips. With a
+  radar, enemy blips are their colour within 250 units of height, yellow from 250, light blue from 1000,
+  above or below alike (placeholder thresholds until ACG1PLUS maps the game's).
+- `fx.c`: parts spawned by the death blast carry `follow` and move with that AC's feet every frame.
+
+**Way back.** Revert this commit (and set `ACR_REPLAY_RULES` / the replay golden back to 14 /
+0xEB96C2DF / 0x09E2A2BB).
+
 ## 2026-11-30: Emblems (samples, won, your own PNG); blade colours by eye
 
 **Why.** Owner: drop the white box every AC wore; let players use their own picture, the disc's samples,
