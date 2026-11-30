@@ -2,6 +2,24 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-11-30: Every arena can be played from the start; climb each ladder from the bottom
+
+**Why.** Owner: MoA, sub and Ex Arenas were locked again. Let the player into all of them, starting at the bottom
+of each list, with only the next opponent and opponents already beaten available. Sub arena: open challenges.
+
+**Old behaviour.** PR #144 turned the game's arena locks back on: MoA ARENA after Phantasma, the leg arenas after
+MoA top 15, the Ex Arenas after MoA rank 1, MoA ARENA's ranked list only after the sub arena.
+
+**New behaviour.**
+- `arena.c` `row_open`: an arena is never LOCKED (no data and leg type still apply).
+- `arena.c` `why_at`: per ladder, the next rank up or a rematch below you; MoA sub arena, anyone in it; from the
+  sub arena, MoA ARENA's next opponent is rank 15. Leg arenas still need their legs; the AC must be complete.
+- `acr_gen1_arena.c` `climb()`: beating rank 15 from the sub arena puts you at 15 and the beaten one in your sub
+  place (move_up assumed the rank just above you). A default win at 15 from the sub arena counts the same way.
+- ACR_ARENA_UNLOCK=1 still opens every rank for testing.
+
+**Way back.** Revert this commit (back to the game's arena locks).
+
 ## 2026-11-30: Arena Retry and Next start the fight at once; Next goes up from the opponent you beat
 
 **Why.** Owner: NEXT is the opponent above; same stage, new opponent, fighters back at their starts, launched

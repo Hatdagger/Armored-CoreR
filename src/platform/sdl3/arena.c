@@ -282,14 +282,29 @@ static int all_open(void) {
     return u && *u && *u != '0';
 }
 
+/* Every arena can be played from the start (owner, 2026-11-30): no arena is
+ * locked behind another. Inside each ladder the player starts at the
+ * bottom and climbs: the next rank up and rematches of opponents beaten
+ * below you; the MoA sub arena is open challenges (anyone in it). From the
+ * sub arena, MoA ARENA's next opponent is its bottom rank (15). */
 static acr_gen1_arena_why why_at(int rank) {
     const int legs = legs_kind();
     const unsigned fail = build_fail();
-    const acr_gen1_arena_why why = acr_gen1_arena_can_challenge(&A.s, A.arena, rank, legs, fail);
-    if (!all_open()) return why;
-    /* With everything open: any rank above you, not just the next one; the
-     * leg arenas still need their legs and the AC must still be complete. */
-    if (why != ACR_GEN1_ARENA_LOCKED && why != ACR_GEN1_ARENA_SUB_FIRST && why != ACR_GEN1_ARENA_NEXT_ONLY) return why;
+    if (all_open()) {
+        const acr_gen1_arena_why why = acr_gen1_arena_can_challenge(&A.s, A.arena, rank, legs, fail);
+        if (why != ACR_GEN1_ARENA_LOCKED && why != ACR_GEN1_ARENA_SUB_FIRST && why != ACR_GEN1_ARENA_NEXT_ONLY) return why;
+    } else {
+        if (!A.s.a[A.arena].places) return ACR_GEN1_ARENA_NO_DATA;
+        const int me = acr_gen1_arena_rank(&A.s, A.arena), places = A.s.a[A.arena].places;
+        if (rank < 1 || rank > places || rank == me) return ACR_GEN1_ARENA_REFERENCE;
+        if (rank > me) {
+            if (!acr_gen1_arena_is_rematch(&A.s, A.arena, rank)) return ACR_GEN1_ARENA_REFERENCE;
+        } else if (acr_gen1_arena_is_sub(A.arena, rank)) {
+            /* the sub arena: open challenges */
+        } else if (acr_gen1_arena_is_sub(A.arena, me)) {
+            if (rank != ACR_GEN1_ARENA_RANKED) return ACR_GEN1_ARENA_NEXT_ONLY;
+        } else if (rank != me - 1) return ACR_GEN1_ARENA_NEXT_ONLY;
+    }
     if (A.arena >= 1 && A.arena <= 4 && legs != A.arena) return ACR_GEN1_ARENA_WRONG_LEGS;
     if (fail) return ACR_GEN1_ARENA_INCOMPLETE;
     return ACR_GEN1_ARENA_OK;
@@ -583,9 +598,7 @@ static int moa_ranked_open(void) {
 }
 static acr_gen1_arena_why row_open(int row) {
     const acr_gen1_arena_why why = acr_gen1_arena_open(&A.s, row_arena(row));
-    if (why == ACR_GEN1_ARENA_LOCKED && all_open()) return ACR_GEN1_ARENA_OK;
-    if (why == ACR_GEN1_ARENA_OK && row == ROW_MOA && !moa_ranked_open()) return ACR_GEN1_ARENA_LOCKED;
-    return why;
+    return why == ACR_GEN1_ARENA_LOCKED ? ACR_GEN1_ARENA_OK : why;   /* every arena open (2026-11-30) */
 }
 
 static void ladder_home(void);
