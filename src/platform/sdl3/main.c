@@ -1701,6 +1701,77 @@ static garage_action script_action(void) {
 
 /* Opens the network link to host (join == NULL) or join a match with this
  * player's build. NULL with the reason in err. */
+/* Desync report (2026-11-30): both PCs send what each part of the match
+ * hashes to (acr_gen1_match_hash_sections) at the start of an online VS
+ * match and for the first step found different, then name the parts that
+ * differ on screen and in the log ("DIFFERENT: P2 AC STATS"). Only the
+ * hashes travel, never game data. Menu message 'D': u32 step, then the
+ * section hashes. */
+typedef struct net_sect_report {
+    int on;                                           /* an online VS match is running */
+    uint32_t mine_at[2], theirs_at[2];                /* [0]: the start, [1]: the first different step (+1, 0 = none) */
+    uint32_t mine[2][ACR_GEN1_HASH_SECTIONS], theirs[2][ACR_GEN1_HASH_SECTIONS];
+    int compared[2];
+    char text[2][120];                                /* what differs, for the screen */
+} net_sect_report;
+static net_sect_report g_sect;
+
+static void net_sect_send(net_link *l, int slot, uint32_t step, const acr_gen1_match *m) {
+    uint8_t b[2 + 4 + 4 * ACR_GEN1_HASH_SECTIONS];
+    acr_gen1_match_hash_sections(m, g_sect.mine[slot]);
+    g_sect.mine_at[slot] = step + 1;
+    int n = 0;
+    b[n++] = 'D'; b[n++] = (uint8_t)slot;
+    for (int i = 0; i < 4; ++i) b[n++] = (uint8_t)(step >> (i * 8));
+    for (int k = 0; k < ACR_GEN1_HASH_SECTIONS; ++k)
+        for (int i = 0; i < 4; ++i) b[n++] = (uint8_t)(g_sect.mine[slot][k] >> (i * 8));
+    if (!net_link_msg_send(l, b, n)) SDL_Log("netplay: desync report not sent (queue full)");
+}
+
+static void net_sect_compare(int slot) {
+    if (g_sect.compared[slot] || !g_sect.mine_at[slot] || g_sect.mine_at[slot] != g_sect.theirs_at[slot]) return;
+    g_sect.compared[slot] = 1;
+    char *t = g_sect.text[slot];
+    t[0] = 0;
+    int shown = 0, total = 0;
+    char all[600] = "";
+    for (int k = 0; k < ACR_GEN1_HASH_SECTIONS; ++k) {
+        if (g_sect.mine[slot][k] == g_sect.theirs[slot][k]) continue;
+        char nm[32];
+        acr_gen1_match_section_name(k, nm, sizeof nm);
+        SDL_strlcat(all, total ? ", " : "", sizeof all);
+        SDL_strlcat(all, nm, sizeof all);
+        ++total;
+        if (shown < 3) {
+            SDL_strlcat(t, shown ? ", " : (slot ? "DIFFERENT: " : "AT START: "), 120);
+            SDL_strlcat(t, nm, 120);
+            ++shown;
+        }
+    }
+    if (total > shown) { char more[16]; SDL_snprintf(more, sizeof more, " +%d", total - shown); SDL_strlcat(t, more, 120); }
+    if (!total) SDL_strlcpy(t, slot ? "SAME HERE: DIFFERENT BETWEEN CHECKS" : "AT START: SAME", 120);
+    SDL_Log("netplay: desync report, %s step %u: %s", slot ? "first different" : "start", g_sect.mine_at[slot] - 1,
+            total ? all : "every part the same");
+}
+
+static void net_sect_read(net_link *l) {
+    uint8_t b[2 + 4 + 4 * ACR_GEN1_HASH_SECTIONS + 16];
+    int len;
+    while ((len = net_link_msg_recv(l, b, sizeof b)) > 0) {
+        if (len != 2 + 4 + 4 * ACR_GEN1_HASH_SECTIONS || b[0] != 'D' || b[1] > 1) continue;
+        const int slot = b[1];
+        uint32_t step = 0;
+        for (int i = 0; i < 4; ++i) step |= (uint32_t)b[2 + i] << (i * 8);
+        for (int k = 0; k < ACR_GEN1_HASH_SECTIONS; ++k) {
+            uint32_t v = 0;
+            for (int i = 0; i < 4; ++i) v |= (uint32_t)b[6 + k * 4 + i] << (i * 8);
+            g_sect.theirs[slot][k] = v;
+        }
+        g_sect.theirs_at[slot] = step + 1;
+        net_sect_compare(slot);
+    }
+}
+
 static net_link *net_open(const char *dir, const char *join, int online, int stage, int delay, int coop_ai, int ai_preset,
                           const int parts[SLOT_COUNT], char *err, int err_size) {
     if (stage > 0 && !net_stage_check(dir, stage)) stage = 0;   /* not in this import: the open floor */
@@ -3302,6 +3373,7 @@ int main(int argc, char **argv) {
                         rules.ai[k] = rf->pair_ai[k - 2];
                     }
                     acr_rb_init(&net_rb, rf->net_local, rf->net_delay, &net_start, &rules);
+                    g_sect.on = 0;   /* Rogue Arena co-op reads its own menu messages */
                     battle = net_rb.cur.b;
                     net_info.local = rf->net_local;
                     net_info.delay = rf->net_delay;
@@ -3969,6 +4041,9 @@ int main(int argc, char **argv) {
                             }
                         }
                         acr_rb_init(&net_rb, net_info.local, net_info.delay, &net_start, &rules);
+                        SDL_zero(g_sect);
+                        g_sect.on = 1;
+                        net_sect_send(net, 0, 0, &net_rb.cur);   /* the start, part by part */
                         battle = net_rb.cur.b;
                         for (int k = 0; k < ACR_GEN1_MAX_FIGHTERS; ++k) prevs[k] = battle.f[k].ac;
                         net_skip_cool = 0; net_lost = 0; net_skips = 0; net_wait_since = 0;
@@ -4176,6 +4251,17 @@ int main(int argc, char **argv) {
                 boost_released[0] = !in2[0].boost;
             }
             acr_rb_settle(&net_rb);
+            if (g_sect.on) {
+                net_sect_read(net);
+                const uint32_t d = acr_rb_desync(&net_rb);
+                if (d && !g_sect.mine_at[1]) {   /* the step found different, if it is still kept */
+                    const uint32_t c = d - 1;
+                    if (c == net_rb.frame) net_sect_send(net, 1, c, &net_rb.cur);
+                    else if (net_rb.frame - c < ACR_RB_RING) net_sect_send(net, 1, c, &net_rb.saved[c % ACR_RB_RING]);
+                    else { g_sect.mine_at[1] = 1; SDL_strlcpy(g_sect.text[1], "STEP NO LONGER KEPT", sizeof g_sect.text[1]); }
+                    net_sect_compare(1);
+                }
+            }
             if (!net_lost) {
                 const int n = acr_rb_write(&net_rb, pkt, sizeof pkt);
                 if (n) net_link_send(net, pkt, n, now_ms);
@@ -5140,6 +5226,10 @@ int main(int argc, char **argv) {
             if (acr_rb_desync(&net_rb)) {
                 SDL_snprintf(line, sizeof line, "FIRST DIFFERENT AT STEP %u", acr_rb_desync(&net_rb) - 1);
                 battle_hud_text(full_w, g_hud_frame, 0, 160.0f - 2.0f * (float)SDL_strlen(line), 110, line, 0, 255, 90, 70);
+                for (int r = 0; r < 2; ++r)   /* what differs (desync report), once both sides' have come in */
+                    if (g_sect.on && g_sect.text[r][0])
+                        battle_hud_text(full_w, g_hud_frame, 0, 160.0f - 2.0f * (float)SDL_strlen(g_sect.text[r]), 120 + 10 * (float)r,
+                                        g_sect.text[r], 0, 255, 200, 70);
             }
         }
         #undef TEXT
