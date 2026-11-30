@@ -8,6 +8,11 @@ lockstep for LAN, then a host-runs-the-game model for bigger matches.
 
 ## Playing
 
+Both players need the **same build** of the game (the network page shows
+THIS GAME: BUILD n; a different build is refused with both numbers, and
+its host is listed as DIFFERENT BUILD): update both under SYSTEM >
+SETTINGS > UPDATES.
+
 Both PCs need the same disc imported (the game checks and refuses the
 match with a message if the part, animation or stage files differ). Each
 player flies their own garage build.

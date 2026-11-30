@@ -23,6 +23,7 @@ enum { NET_KIND_ALL, NET_KIND_LAN, NET_KIND_ONLINE };
 
 typedef struct net_menu {
     int kind;                        /* NET_KIND_... */
+    int build;                       /* this copy's build number, shown on the page (0 = a local build) */
     int row;                         /* cursor */
     int stage_pick;                  /* index into the stage list */
     int stage_ok[NET_MENU_STAGES];   /* that stage is in this import */

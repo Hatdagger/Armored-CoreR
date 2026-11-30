@@ -56,6 +56,7 @@ typedef struct net_setup {
     int rogue;                    /* host: Rogue Arena co-op (the run is the host's) */
     const char *pilot_name;
     uint8_t paint[NET_PAINT];     /* this player's paint (hangar colours) */
+    int build;                    /* this copy's build number (0 = a local build: not checked) */
 } net_setup;
 
 typedef struct net_match_info {
@@ -143,12 +144,14 @@ typedef struct net_found {
     int coop_ai;              /* the host's mode: 0 VS, else co-op against that many AI */
     int rogue;                /* the host plays Rogue Arena co-op */
     int same_data;            /* its game data matches ours */
+    int same_build;           /* the same build of the game as this one (else it can't be joined) */
+    int build;                /* its build number (0 = not known) */
     int this_pc;              /* the host is another copy on this PC */
     uint32_t id;
     uint64_t seen_ms;
 } net_found;
 typedef struct net_finder net_finder;
-net_finder *net_finder_open(const char *import_dir);
+net_finder *net_finder_open(const char *import_dir, int build);
 void net_finder_close(net_finder *f);
 /* Hosts heard in the last 3 seconds (at most max); returns the count. */
 int net_finder_poll(net_finder *f, uint64_t now_ms, net_found *out, int max);
