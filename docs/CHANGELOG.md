@@ -2,6 +2,27 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-11-30: Online fights no longer fall out of step at step 60; different builds are refused
+
+**Why.** Owner: an online fight showed OUT OF STEP WITH THE OTHER PC (DESYNC), FIRST DIFFERENT AT STEP 60 (the
+first desync check) straight away.
+
+**Cause.** The match's starting battle was copied from this PC's own `battle`, and only the fighters, shots and
+a few fields were reset. Left over from whatever each PC played before: explosions (`blast[]`), `shot_serial`,
+the stage's doors / lifts / breakables and their state (`gim`, never read in the online path), `moving`, the
+modern tuning, and `g_rogue_fight` (an Arena fight or mission before going online could add its mission rule on
+one PC). Also, the link's version (4) never changed with the fight rules, so two builds with different
+`ACR_REPLAY_RULES` (e.g. one PC updated to #148, the other not) connected and drifted at once.
+
+**New behaviour.**
+- `main.c` `NET_CLEAN_START()` (both the NETWORK match and Rogue Arena co-op): clears blasts, shots, shot
+  serial, `over`, modern tuning, and reads the stage's moving parts fresh, all shut, before `net_start` is taken.
+  The NETWORK match also sets `g_rogue_fight = 0`.
+- `net_link.c`: handshakes and LAN beacons carry `WIRE_VERSION` = link version x 32 + `ACR_REPLAY_RULES`; a build
+  with different fight rules is refused with "different versions" instead of desyncing. Both PCs must update.
+
+**Way back.** Revert this commit.
+
 ## 2026-11-30: Arena Retry and Next skip the loading screen; the camera stops following a target that left the lock, and L2+R2 levels it
 
 **Why.** Owner: no loading screens on RETRY / NEXT. When an enemy breaks the lock vertically the camera still

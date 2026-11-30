@@ -3,6 +3,7 @@
 #endif
 #include "net_link.h"
 #include "../../net/acr_msg.h"
+#include "../../net/acr_replay.h"
 #include "net_upnp.h"
 #include "acr_upnp.h"
 
@@ -31,6 +32,11 @@ typedef int sock_t;
 
 #define VERSION 4   /* 2: co-op (mode and AI in WELCOME and the beacon); options travel with the parts. 3: both.
                        4: Rogue Arena co-op (in WELCOME and the beacon), pilot names, menu messages */
+/* What goes on the wire: the link's version and the fight rules' version
+ * together (2026-11-30). Two builds whose fights play out differently
+ * (ACR_REPLAY_RULES differs) used to connect and fall out of step at the
+ * first desync check (step 60); now they're refused as different versions. */
+#define WIRE_VERSION ((uint8_t)(VERSION * 32 + ACR_REPLAY_RULES))
 enum { H_HELLO = 1, H_WELCOME = 2, H_REFUSE = 3, H_READY = 4, H_PING = 5, H_PONG = 6, H_PUNCH = 7 };
 enum { R_DATA = 1, R_VERSION = 2, R_BUSY = 3, R_STAGE = 4 };
 
@@ -413,7 +419,7 @@ static void put32(uint8_t *b, uint32_t v) { put16(b, (int)(v & 0xFFFF)); put16(b
 static uint32_t get32(const uint8_t *b) { return (uint32_t)get16(b) | (uint32_t)get16(b + 2) << 16; }
 
 static int hs_header(uint8_t *b, int type) {
-    b[0] = 'A'; b[1] = 'C'; b[2] = 'R'; b[3] = 'H'; b[4] = VERSION; b[5] = (uint8_t)type;
+    b[0] = 'A'; b[1] = 'C'; b[2] = 'R'; b[3] = 'H'; b[4] = WIRE_VERSION; b[5] = (uint8_t)type;
     return 6;
 }
 static int is_hs(const uint8_t *b, int len) { return len >= 6 && b[0] == 'A' && b[1] == 'C' && b[2] == 'R' && b[3] == 'H'; }
@@ -468,7 +474,7 @@ static const char *refusal(int why) {
 
 /* Handles a handshake packet that arrives during the match (pings, repeats). */
 static void late_handshake(net_link *l, const net_addr *from, const uint8_t *b, int len, uint64_t now_ms) {
-    if (b[4] != VERSION) return;
+    if (b[4] != WIRE_VERSION) return;
     const int type = b[5];
     if (!l->have_peer || !same_addr(from, &l->peer)) {
         if (type == H_HELLO) send_simple(l, from, H_REFUSE, R_BUSY, now_ms);
@@ -525,7 +531,7 @@ int net_link_connect(net_link *l, uint64_t now_ms, net_match_info *info, char *s
         }
         if (!is_hs(b, len)) continue;
         const int type = b[5];
-        if (b[4] != VERSION) {
+        if (b[4] != WIRE_VERSION) {
             if (l->host && type == H_HELLO) send_simple(l, &from, H_REFUSE, R_VERSION, now_ms);
             if (!l->host && type == H_REFUSE) {
                 SDL_snprintf(l->error, sizeof l->error, "%s", refusal(R_VERSION));
@@ -611,7 +617,7 @@ int net_link_connect(net_link *l, uint64_t now_ms, net_match_info *info, char *s
             /* Tell finders on the network (and on this PC) we're here. */
             uint8_t bb[64];
             int n = 0;
-            bb[n++] = 'A'; bb[n++] = 'C'; bb[n++] = 'R'; bb[n++] = 'B'; bb[n++] = VERSION;
+            bb[n++] = 'A'; bb[n++] = 'C'; bb[n++] = 'R'; bb[n++] = 'B'; bb[n++] = WIRE_VERSION;
             put16(bb + n, l->port_shown); n += 2;
             put32(bb + n, l->data_hash); n += 4;
             bb[n++] = (uint8_t)l->stage;
@@ -814,7 +820,7 @@ int net_finder_poll(net_finder *f, uint64_t now_ms, net_found *out, int max) {
         socklen_t sl = sizeof sa;
         const int len = (int)recvfrom(f->s, (char *)b, sizeof b, 0, (struct sockaddr *)&sa, &sl);
         if (len <= 0) break;
-        if (len < 5 + 2 + 4 + 1 + NET_NAME + 4 || b[0] != 'A' || b[1] != 'C' || b[2] != 'R' || b[3] != 'B' || b[4] != VERSION) continue;
+        if (len < 5 + 2 + 4 + 1 + NET_NAME + 4 || b[0] != 'A' || b[1] != 'C' || b[2] != 'R' || b[3] != 'B' || b[4] != WIRE_VERSION) continue;
         net_addr from;
         from_sa(&sa, &from);
         const int port = get16(b + 5);
