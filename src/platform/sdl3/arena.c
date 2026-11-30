@@ -238,6 +238,17 @@ static void nineball_fix(void) {
         SDL_memcpy(f->colours, k_paint, sizeof f->colours);
         f->ai.brain = ACR_GEN1_BRAIN_UTILITY;
         f->ai.rebel = 9;   /* full Human PLUS (owner, 2026-11-30) */
+        /* More aggressive, lock held (owner, 2026-11-30): top skill = no aim
+         * error and 90 ms reactions, so his sight stays on the target; keen
+         * to shoot, waits for full locks, fights close, flies, blades. */
+        f->ai.preset = ACR_GEN1_AI_CUSTOM;
+        f->ai.skill = 100;
+        f->ai.slider[ACR_GEN1_AI_SHOOT] = 100;
+        f->ai.slider[ACR_GEN1_AI_LOCK] = 100;
+        f->ai.slider[ACR_GEN1_AI_RANGE] = 20;
+        f->ai.slider[ACR_GEN1_AI_FLY] = 85;
+        f->ai.slider[ACR_GEN1_AI_AVOID] = 70;
+        f->ai.slider[ACR_GEN1_AI_BLADE] = 70;
         f->karasawa = 0;
     }
 }
