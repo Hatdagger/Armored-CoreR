@@ -583,7 +583,9 @@ static void net_weapon_muzzles(int who, demo_ac *d) {
         float p[3];
         if (demo_model_part_tip(m, &pose, kinds, ACR_GEN1_MODEL_SCALE, p) && fabsf(p[0]) < 600 && fabsf(p[2]) < 600 &&
             p[1] > -100 && p[1] < 600) {
-            for (int c = 0; c < 3; ++c) wp->muzzle[c] = (int16_t)SDL_lroundf(p[c]);
+            /* To an 8-unit grid: the model maths is floating point, and two
+             * kinds of machine (PC / Android) must land on the same number. */
+            for (int c = 0; c < 3; ++c) wp->muzzle[c] = (int16_t)(SDL_lroundf(p[c] / 8.0f) * 8);
             wp->muzzle_ok = 1;
         }
     }
@@ -1712,6 +1714,7 @@ static net_link *net_open(const char *dir, const char *join, int online, int sta
     ns.parts[SLOT_COUNT] = g_part_args ? 0 : g_hangar.options;   /* the option parts (SP-MODERN) */
     ns.ac_name = g_hangar.ac_name;
     memcpy(ns.paint, g_hangar.paint, sizeof ns.paint);
+    ns.build = update_build_number();
     ns.stage = stage;
     ns.delay = delay < 0 ? 0 : delay > ACR_RB_MAX_DELAY ? ACR_RB_MAX_DELAY : delay;
     ns.rogue = coop_ai == NET_MODE_ROGUE;          /* Rogue Arena co-op: the host's run */
@@ -3775,7 +3778,7 @@ int main(int argc, char **argv) {
             if (net_action == GA_NONE && (mode == 2 || mode == 5)) net_action = pad_direction(pads[0], now_ms);   /* menu + briefing editor */
             if (net_action == GA_NONE) net_action = script_action();
             if (mode == 2) {
-                if (!finder) finder = net_finder_open(dir);
+                if (!finder) finder = net_finder_open(dir, update_build_number());
                 nmenu.found_n = net_finder_poll(finder, now_ms, nmenu.found, NET_MENU_FOUND);
                 char join_to[256];
                 const net_menu_command c = net_menu_input(&nmenu, net_action, net_action_keys, join_to, sizeof join_to);
@@ -3992,7 +3995,7 @@ int main(int argc, char **argv) {
             if (pw < 1 || ph < 1) { SDL_Delay(10); continue; }
             acr_render_begin(pw, ph, 18, 22, 28);
             const float hud_w = acr_render_hud(0, 0, pw, ph);
-            if (mode == 2) net_menu_draw(&nmenu, hud_w, elapsed);
+            if (mode == 2) { nmenu.build = update_build_number(); net_menu_draw(&nmenu, hud_w, elapsed); }
             else if (mode == 5) brief_edit_draw(&bedit, hud_w, elapsed);
             else if (mode == 3 && net && net_online) {
                 net_addr me;

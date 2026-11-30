@@ -2,6 +2,29 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-11-30: Online / LAN: both copies must be the same build, and say so with the numbers
+
+**Why.** Owner: still OUT OF STEP at step 60 right away, and online "feels like an older version". Two copies of
+the current build were run against each other here (menu path and `--host` / `--join`, different ACs, controls
+held, fake lag, GCC against Clang with unsigned chars): they stay in step. So the likely cause is the two
+devices not being on the same build; until #151 nothing checked that.
+
+**Old behaviour.** #151 put the fight rules' version into the handshake's version byte: a different build was
+refused as "different versions" without numbers, and its host vanished from GAMES ON YOUR NETWORK.
+
+**New behaviour.**
+- `net_link`: link version 6; the version byte is the wire format only. HELLO and the beacon carry the fight
+  rules' version and the build number (`update_build_number()`, the CI run; 0 = a local build, not checked).
+  A different build is refused (`R_BUILD`, with the host's number): the joiner reads
+  "DIFFERENT BUILDS OF THE GAME. THIS ONE: BUILD n. THE HOST: BUILD m. UPDATE BOTH: SYSTEM > SETTINGS > UPDATES",
+  the host the same under "A PLAYER TRIED TO JOIN BUT COULD NOT".
+- GAMES ON YOUR NETWORK lists hosts of other builds as DIFFERENT BUILD (picking one says both numbers).
+- The network page shows THIS GAME: BUILD n (bottom right).
+- `net_weapon_muzzles`: the online muzzle is rounded to an 8-unit grid (float model maths: PC and Android must
+  agree).
+
+**Way back.** Revert this commit (link version back to 5 with the rules in the version byte).
+
 ## 2026-11-30: Online: energy / AP / area warning beeps and the over-drain refill ticks
 
 **Why.** Owner: online, the energy warning sounds and the forced-recharge ticks were silent.

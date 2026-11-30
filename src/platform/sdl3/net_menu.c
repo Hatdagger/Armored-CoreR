@@ -130,6 +130,14 @@ net_menu_command net_menu_input(net_menu *m, garage_action a, int keyboard, char
     if (r == ROW_AI) { m->ai_preset = m->ai_preset % (ACR_GEN1_AI_PRESETS - 1) + 1; return NM_NONE; }
     if (r >= ROW_FOUND) {
         const net_found *g = &m->found[r - ROW_FOUND];
+        if (!g->same_build) {   /* another build would fall out of step: both must update */
+            char say[120];
+            if (g->build > 0 && m->build > 0)
+                SDL_snprintf(say, sizeof say, "THAT HOST IS BUILD %d, THIS GAME IS BUILD %d. UPDATE BOTH: SYSTEM > SETTINGS > UPDATES.", g->build, m->build);
+            else SDL_strlcpy(say, "THAT HOST RUNS ANOTHER BUILD OF THE GAME. UPDATE BOTH: SYSTEM > SETTINGS > UPDATES.", sizeof say);
+            net_menu_say(m, say);
+            return NM_NONE;
+        }
         if (!g->same_data) {
             net_menu_say(m, "THAT HOST'S GAME DATA IS DIFFERENT: IMPORT THE SAME DISC ON BOTH PCS.");
             return NM_NONE;
@@ -166,6 +174,12 @@ void net_menu_draw(net_menu *m, float hud_w, int elapsed_ms) {
     ui_back(hud_w);
     ui_header(hud_w, "VERSUS", m->kind == NET_KIND_LAN ? "LAN" : m->kind == NET_KIND_ONLINE ? "ONLINE" : "NETWORK MATCH", NULL);
     panel(px, 38, PANEL_W, 398);
+    {   /* this copy's build: both players need the same one */
+        char bl[40];
+        if (m->build > 0) SDL_snprintf(bl, sizeof bl, "THIS GAME: BUILD %d", m->build);
+        else SDL_strlcpy(bl, "THIS GAME: LOCAL BUILD", sizeof bl);
+        acr_hud_text(px + PANEL_W - 12 - 8.0f * (float)SDL_strlen(bl), 38 + 398 - 16, bl, DIM);
+    }
     if (m->row >= rows(m)) m->row = rows(m) - 1;
     const int r = cur_row(m);
     const int lan = m->kind != NET_KIND_ONLINE, online = m->kind != NET_KIND_LAN;
@@ -195,10 +209,11 @@ void net_menu_draw(net_menu *m, float hud_w, int elapsed_ms) {
     for (int i = 0; i < m->found_n; ++i) {
         const net_found *g = &m->found[i];
         SDL_snprintf(line, sizeof line, "%-12.12s %-21s %s%s", g->name[0] ? g->name : "AC", g->this_pc ? "THIS PC" : g->addr,
-                     !g->same_data ? "DIFFERENT DATA" : g->rogue ? "ROGUE ARENA" : net_menu_stage_name(g->stage),
-                     g->same_data && g->rogue ? "  CO-OP" : g->same_data && g->coop_ai ? "  CO-OP" : "");
+                     !g->same_build ? "DIFFERENT BUILD" : !g->same_data ? "DIFFERENT DATA" : g->rogue ? "ROGUE ARENA" : net_menu_stage_name(g->stage),
+                     !g->same_build || !g->same_data ? "" : g->rogue || g->coop_ai ? "  CO-OP" : "");
         row_text(x, y, r == ROW_FOUND + i, line);
-        if (!g->same_data && r != ROW_FOUND + i) acr_hud_text(x + 8 * 35, y, "DIFFERENT DATA", BAD);
+        if (!g->same_build && r != ROW_FOUND + i) acr_hud_text(x + 8 * 35, y, "DIFFERENT BUILD", BAD);
+        else if (!g->same_data && r != ROW_FOUND + i) acr_hud_text(x + 8 * 35, y, "DIFFERENT DATA", BAD);
         y += 18;
     }
     y += 12;

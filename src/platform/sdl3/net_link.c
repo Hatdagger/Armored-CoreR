@@ -30,16 +30,13 @@ typedef int sock_t;
 #  define close_sock close
 #endif
 
-#define VERSION 5   /* 2: co-op (mode and AI in WELCOME and the beacon); options travel with the parts. 3: both.
+#define VERSION 6   /* 2: co-op (mode and AI in WELCOME and the beacon); options travel with the parts. 3: both.
                        4: Rogue Arena co-op (in WELCOME and the beacon), pilot names, menu messages
-                       5: paint in HELLO and WELCOME */
-/* What goes on the wire: the link's version and the fight rules' version
- * together (2026-11-30). Two builds whose fights play out differently
- * (ACR_REPLAY_RULES differs) used to connect and fall out of step at the
- * first desync check (step 60); now they're refused as different versions. */
-#define WIRE_VERSION ((uint8_t)(VERSION * 32 + ACR_REPLAY_RULES))
+                       5: paint in HELLO and WELCOME
+                       6: the fight rules' version and the build number in HELLO, REFUSE and the beacon:
+                          two different builds are told so with both numbers (2026-11-30) */
 enum { H_HELLO = 1, H_WELCOME = 2, H_REFUSE = 3, H_READY = 4, H_PING = 5, H_PONG = 6, H_PUNCH = 7 };
-enum { R_DATA = 1, R_VERSION = 2, R_BUSY = 3, R_STAGE = 4 };
+enum { R_DATA = 1, R_VERSION = 2, R_BUSY = 3, R_STAGE = 4, R_BUILD = 5 };
 
 #define HELD_MAX 512
 #define PKT_MAX  256
@@ -59,6 +56,7 @@ struct net_link {
     int parts[NET_PARTS];
     char name[NET_NAME + 1], pilot[NET_NAME + 1];
     uint8_t paint[NET_PAINT];
+    int build;
     int stage, delay, port_shown, coop_ai, ai_preset, rogue;
     char join[256];
     uint64_t start_ms, last_send_ms, last_rx_ms, last_ping_ms, last_beacon_ms;
@@ -334,6 +332,7 @@ net_link *net_link_open(const net_setup *s, char *err, int err_size) {
     SDL_strlcpy(l->pilot, s->pilot_name ? s->pilot_name : "", sizeof l->pilot);
     l->rogue = s->rogue != 0;
     memcpy(l->paint, s->paint, NET_PAINT);
+    l->build = s->build;
     l->msg = (acr_msg *)SDL_malloc(sizeof *l->msg);
     if (!l->msg) { SDL_free(l); return NULL; }
     acr_msg_init(l->msg);
@@ -422,7 +421,7 @@ static void put32(uint8_t *b, uint32_t v) { put16(b, (int)(v & 0xFFFF)); put16(b
 static uint32_t get32(const uint8_t *b) { return (uint32_t)get16(b) | (uint32_t)get16(b + 2) << 16; }
 
 static int hs_header(uint8_t *b, int type) {
-    b[0] = 'A'; b[1] = 'C'; b[2] = 'R'; b[3] = 'H'; b[4] = WIRE_VERSION; b[5] = (uint8_t)type;
+    b[0] = 'A'; b[1] = 'C'; b[2] = 'R'; b[3] = 'H'; b[4] = VERSION; b[5] = (uint8_t)type;
     return 6;
 }
 static int is_hs(const uint8_t *b, int len) { return len >= 6 && b[0] == 'A' && b[1] == 'C' && b[2] == 'R' && b[3] == 'H'; }
@@ -436,6 +435,18 @@ static void send_simple(net_link *l, const net_addr *to, int type, int arg, uint
     if (type == H_REFUSE) raw_send(l, to, b, n);   /* refusals go at once (the asker may not be the peer) */
 }
 
+/* Two copies can play together: the same fight rules, and the same build
+ * when both know theirs (a local build, 0, is let through). */
+static int build_fits(int my_build, int rules, int build) {
+    return rules == ACR_REPLAY_RULES && (!my_build || !build || my_build == build);
+}
+static void build_text(char *out, size_t size, int mine, int theirs, const char *them) {
+    char a[24], b[24];
+    if (mine) SDL_snprintf(a, sizeof a, "BUILD %d", mine); else SDL_strlcpy(a, "A LOCAL BUILD", sizeof a);
+    if (theirs) SDL_snprintf(b, sizeof b, "BUILD %d", theirs); else SDL_strlcpy(b, "ANOTHER BUILD", sizeof b);
+    SDL_snprintf(out, size, "DIFFERENT BUILDS OF THE GAME.\nTHIS ONE: %s.  %s: %s.\nUPDATE BOTH: SYSTEM > SETTINGS > UPDATES.", a, them, b);
+}
+
 static void send_hello(net_link *l, uint64_t now_ms) {
     uint8_t b[192];
     int n = hs_header(b, H_HELLO);
@@ -444,6 +455,8 @@ static void send_hello(net_link *l, uint64_t now_ms) {
     memcpy(b + n, l->name, NET_NAME); n += NET_NAME;
     memcpy(b + n, l->pilot, NET_NAME); n += NET_NAME;
     memcpy(b + n, l->paint, NET_PAINT); n += NET_PAINT;
+    b[n++] = (uint8_t)ACR_REPLAY_RULES;
+    put32(b + n, (uint32_t)l->build); n += 4;
     send_to(l, &l->peer, b, n, now_ms);
 }
 
@@ -470,7 +483,8 @@ static const char *refusal(int why) {
     switch (why) {
     case R_DATA: return "The two games were imported from different disc data (parts or animations differ).\n"
                         "Import the same disc on both PCs (or copy one import folder to the other PC).";
-    case R_VERSION: return "The two copies of Armored-CoreR are different versions.\nUse the same build on both PCs.";
+    case R_VERSION: return "The two copies of Armored-CoreR are different builds.\nUpdate both: SYSTEM > SETTINGS > UPDATES.";
+    case R_BUILD: return "The two copies of Armored-CoreR are different builds.\nUpdate both: SYSTEM > SETTINGS > UPDATES.";
     case R_BUSY: return "The host is already in a match with someone else.";
     case R_STAGE: return "The stage's files differ between the two PCs.\nImport the same disc on both PCs.";
     default: return "The other player refused the match.";
@@ -479,7 +493,7 @@ static const char *refusal(int why) {
 
 /* Handles a handshake packet that arrives during the match (pings, repeats). */
 static void late_handshake(net_link *l, const net_addr *from, const uint8_t *b, int len, uint64_t now_ms) {
-    if (b[4] != WIRE_VERSION) return;
+    if (b[4] != VERSION) return;
     const int type = b[5];
     if (!l->have_peer || !same_addr(from, &l->peer)) {
         if (type == H_HELLO) send_simple(l, from, H_REFUSE, R_BUSY, now_ms);
@@ -537,8 +551,12 @@ int net_link_connect(net_link *l, uint64_t now_ms, net_match_info *info, char *s
         }
         if (!is_hs(b, len)) continue;
         const int type = b[5];
-        if (b[4] != WIRE_VERSION) {
-            if (l->host && type == H_HELLO) send_simple(l, &from, H_REFUSE, R_VERSION, now_ms);
+        if (b[4] != VERSION) {
+            if (l->host && type == H_HELLO) {
+                send_simple(l, &from, H_REFUSE, R_VERSION, now_ms);
+                build_text(l->error, sizeof l->error, l->build, 0, "THE OTHER PLAYER");
+                l->refused_once = 1;
+            }
             if (!l->host && type == H_REFUSE) {
                 SDL_snprintf(l->error, sizeof l->error, "%s", refusal(R_VERSION));
                 l->state = NET_FAILED;
@@ -546,8 +564,22 @@ int net_link_connect(net_link *l, uint64_t now_ms, net_match_info *info, char *s
             continue;
         }
         if (l->host) {
-            if (type == H_HELLO && len >= 6 + 4 + NET_PARTS * 2 + NET_NAME * 2 + NET_PAINT) {
+            if (type == H_HELLO && len >= 6 + 4 + NET_PARTS * 2 + NET_NAME * 2 + NET_PAINT + 5) {
                 if (l->have_peer && !same_addr(&from, &l->peer)) { send_simple(l, &from, H_REFUSE, R_BUSY, now_ms); continue; }
+                {   /* another build: both are told, with the numbers */
+                    const uint8_t *t = b + 10 + NET_PARTS * 2 + NET_NAME * 2 + NET_PAINT;
+                    const int their_build = (int)get32(t + 1);
+                    if (!build_fits(l->build, t[0], their_build)) {
+                        uint8_t rb[16];
+                        int rn = hs_header(rb, H_REFUSE);
+                        rb[rn++] = R_BUILD;
+                        put32(rb + rn, (uint32_t)l->build); rn += 4;
+                        raw_send(l, &from, rb, rn);
+                        build_text(l->error, sizeof l->error, l->build, their_build, "THE OTHER PLAYER");
+                        l->refused_once = 1;
+                        continue;
+                    }
+                }
                 if (get32(b + 6) != l->data_hash) {
                     send_simple(l, &from, H_REFUSE, R_DATA, now_ms);
                     l->refused_once = 1;
@@ -577,7 +609,8 @@ int net_link_connect(net_link *l, uint64_t now_ms, net_match_info *info, char *s
             if (!same_addr(&from, &l->peer)) continue;
             l->last_rx_ms = now_ms;
             if (type == H_REFUSE) {
-                SDL_snprintf(l->error, sizeof l->error, "%s", refusal(len > 6 ? b[6] : 0));
+                if (len >= 11 && b[6] == R_BUILD) build_text(l->error, sizeof l->error, l->build, (int)get32(b + 7), "THE HOST");
+                else SDL_snprintf(l->error, sizeof l->error, "%s", refusal(len > 6 ? b[6] : 0));
                 l->state = NET_FAILED;
             } else if (type == H_WELCOME && len >= 6 + 4 + NET_PARTS * 4 + 2 + 8 + NET_NAME * 2 + 3 + NET_NAME * 2 + NET_PAINT * 2) {
                 int n = 6;
@@ -625,7 +658,7 @@ int net_link_connect(net_link *l, uint64_t now_ms, net_match_info *info, char *s
             /* Tell finders on the network (and on this PC) we're here. */
             uint8_t bb[64];
             int n = 0;
-            bb[n++] = 'A'; bb[n++] = 'C'; bb[n++] = 'R'; bb[n++] = 'B'; bb[n++] = WIRE_VERSION;
+            bb[n++] = 'A'; bb[n++] = 'C'; bb[n++] = 'R'; bb[n++] = 'B'; bb[n++] = VERSION;
             put16(bb + n, l->port_shown); n += 2;
             put32(bb + n, l->data_hash); n += 4;
             bb[n++] = (uint8_t)l->stage;
@@ -633,6 +666,8 @@ int net_link_connect(net_link *l, uint64_t now_ms, net_match_info *info, char *s
             put32(bb + n, l->info.seed); n += 4;      /* tells copies of the same beacon apart from other hosts */
             bb[n++] = (uint8_t)l->coop_ai;
             bb[n++] = (uint8_t)l->rogue;
+            bb[n++] = (uint8_t)ACR_REPLAY_RULES;
+            put32(bb + n, (uint32_t)l->build); n += 4;
             static const net_addr everyone = { { 255, 255, 255, 255 }, NET_BEACON_PORT },
                                   here = { { 127, 0, 0, 1 }, NET_BEACON_PORT };
             raw_send(l, &everyone, bb, n);
@@ -784,16 +819,18 @@ void net_local_address(char *out, int size) {
 struct net_finder {
     sock_t s;
     uint32_t data_hash;
+    int build;
     net_found found[FOUND_MAX];
     int n;
 };
 
-net_finder *net_finder_open(const char *import_dir) {
+net_finder *net_finder_open(const char *import_dir, int build) {
     if (!sockets_up()) return NULL;
     net_finder *f = (net_finder *)SDL_calloc(1, sizeof *f);
     if (!f) return NULL;
     f->s = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
     if (f->s == BAD_SOCK) { SDL_free(f); return NULL; }
+    f->build = build;
     const int yes = 1;
     /* Several copies on one PC can all listen. */
     setsockopt(f->s, SOL_SOCKET, SO_REUSEADDR, (const char *)&yes, sizeof yes);
@@ -828,7 +865,7 @@ int net_finder_poll(net_finder *f, uint64_t now_ms, net_found *out, int max) {
         socklen_t sl = sizeof sa;
         const int len = (int)recvfrom(f->s, (char *)b, sizeof b, 0, (struct sockaddr *)&sa, &sl);
         if (len <= 0) break;
-        if (len < 5 + 2 + 4 + 1 + NET_NAME + 4 || b[0] != 'A' || b[1] != 'C' || b[2] != 'R' || b[3] != 'B' || b[4] != WIRE_VERSION) continue;
+        if (len < 5 + 2 + 4 + 1 + NET_NAME + 4 || b[0] != 'A' || b[1] != 'C' || b[2] != 'R' || b[3] != 'B') continue;   /* other builds' hosts are listed too, marked */
         net_addr from;
         from_sa(&sa, &from);
         const int port = get16(b + 5);
@@ -849,6 +886,12 @@ int net_finder_poll(net_finder *f, uint64_t now_ms, net_found *out, int max) {
         if (here) g->this_pc = 1;
         if (here || !g->this_pc) SDL_strlcpy(g->addr, addr, sizeof g->addr);
         g->same_data = get32(b + 7) == f->data_hash;
+        {   /* its build: the same wire version, fight rules and build number as ours */
+            const int tail = 18 + NET_NAME;
+            const int known = b[4] == VERSION && len >= tail + 5;
+            g->build = known ? (int)get32(b + tail + 1) : 0;
+            g->same_build = known && build_fits(f->build, b[tail], g->build);
+        }
         g->stage = b[11];
         g->coop_ai = len >= 12 + NET_NAME + 5 ? b[16 + NET_NAME] : 0;
         g->rogue = len >= 12 + NET_NAME + 6 ? b[17 + NET_NAME] != 0 : 0;
