@@ -2,6 +2,19 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-11-30: Arena Retry and Next start the fight at once; Next goes up from the opponent you beat
+
+**Why.** Owner: NEXT is the opponent above; same stage, new opponent, fighters back at their starts, launched
+right away. RETRY the same with the same entries. Sub arena: the next unit not beaten yet. No one left: NEXT
+can't be picked. Rank 1 beating rank 50: NEXT is 49, then 48...
+
+**New behaviour.** `arena.c`: RETRY / NEXT return `AC_FIGHT` straight away (no VS screen, no partner question,
+the stage of the fight just played). NEXT after a rematch below you = the next challengeable rank above the
+opponent you beat, skipping you; after a climb = the rank just above you; sub arena = the next one not beaten.
+On a win NEXT is always listed, greyed and silent when there is no one.
+
+**Way back.** Revert this commit (back to RETRY / NEXT via the VS screen).
+
 ## 2026-11-30: Arena results offer End, Retry and Next; arena challenges locked to the game's rules again
 
 **Why.** Owner: after an arena fight, END / RETRY / NEXT (NEXT only on a win); only opponents already beaten or
