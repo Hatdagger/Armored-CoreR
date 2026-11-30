@@ -237,6 +237,7 @@ static void nineball_fix(void) {
         }
         SDL_memcpy(f->colours, k_paint, sizeof f->colours);
         f->ai.brain = ACR_GEN1_BRAIN_UTILITY;
+        f->ai.rebel = 9;   /* full Human PLUS (owner, 2026-11-30) */
         f->karasawa = 0;
     }
 }

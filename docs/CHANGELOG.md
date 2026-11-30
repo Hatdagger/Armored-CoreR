@@ -10,7 +10,7 @@ story, so the disc's arena record for rank 1 doesn't hold his AC.
 **Now** (`nineball_fix()` in `src/platform/sdl3/arena.c`, run after each roster load): rank 1 of the MoA Arena gets
 HD-X1487, XCL-01, AN-K1, LN-1001B, GBG-10000, **QX-9009** (FCS, in place of his TRYX-QUAD), B-VR-33, WC-GN230 (back L),
 WM-S40/2 (back R), LS-2001, WG-XP2000; colours base 36/10/10, optional 12/12/12, detail 44/12/12, joint 8/8/8; the
-**ACR UTILITY (HARD)** brain. Parts are found by name; a missing one keeps the disc's part (logged). His fight plays
+**ACR UTILITY (HARD)** brain; full **Human PLUS** (level 9). Parts are found by name; a missing one keeps the disc's part (logged). His fight plays
 song "9" instead of a random fight song: XA id **54** (`g_nineball_song`), from the Final Mission's `B54` music code
 (msg 118, `docs/research/recomp/sound-map.md` section 7). Not confirmed by ear: if it's the wrong song, try 38
 (the Final Mission's msgs 120/121).
