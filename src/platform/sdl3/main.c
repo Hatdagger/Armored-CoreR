@@ -5041,10 +5041,11 @@ int main(int argc, char **argv) {
             const Uint64 tnow = SDL_GetTicks();
             const int screen_ = mode * 100 + (mode == 0 ? gui.screen : 0);   /* the garage's own pages too */
             if (screen_ != shown_mode) {
-                const int card_ = mode == MODE_FIGHT ? 1 : shown_mode / 100 == MODE_FIGHT ? 2 : 0;
-                if (shown_mode != -1)   /* the card both ways between the hub and a fight */
-                    ui_transition_start(card_, tnow);
-                if (card_) music_stop();   /* every loading card stops the music (owner, 2026-11-30) */
+                int card_ = mode == MODE_FIGHT ? 1 : shown_mode / 100 == MODE_FIGHT ? 2 : 0;
+                if (card_) music_stop();
+                if (card_ == 1 && arena_take_quick()) card_ = -1;   /* arena RETRY / NEXT: straight in (2026-11-30) */
+                if (shown_mode != -1 && card_ >= 0)   /* the card both ways between the hub and a fight */
+                    ui_transition_start(card_, tnow);   /* every loading card stops the music (owner, 2026-11-30) */
                 shown_mode = screen_;
             }
             /* Fight music once the card is down: one of the disc's ten VS / Arena

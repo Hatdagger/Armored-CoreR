@@ -225,6 +225,8 @@ typedef struct acr_gen1_fighter {
      * acr_gen1_camera_angles). prev = the tick before, for drawing between
      * ticks. */
     int16_t  cam_pitch, cam_yaw, cam_pitch_prev, cam_yaw_prev;
+    uint8_t  cam_level;                        /* L2+R2 pressed: no vertical swing until the next new lock */
+    uint8_t  cam_was_locked;                   /* last tick's lock, for that */
     int16_t  last_missile;                     /* shot index of the latest missile launched (+0x1C) */
     uint8_t  team;                             /* 0 or 1 (used when battle.count is set) */
     int8_t   target;                           /* fighter aimed at, -1 none (battle.count set) */

@@ -51,6 +51,8 @@ void arena_draw(float hud_w, int elapsed_ms);
 /* After YES on a challenge the VS screen runs (as Rogue Arena's); 1 once
  * it is done: start the fight in arena_fight_info(). */
 int arena_vs_due(void);
+/* 1 once after RETRY / NEXT started a fight: show no loading card. */
+int arena_take_quick(void);
 
 /* The fight to start (the same layout as Rogue Arena's) and its round
  * length in ms (0 = no time limit). */
