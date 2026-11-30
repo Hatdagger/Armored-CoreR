@@ -2,6 +2,24 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-11-30: Updates that need more from your disc now read it on start and tell you
+
+**Why.** Owner: if an update needs data from the disc, the player should be notified and it should happen
+automatically on next boot.
+
+**Old behaviour.** `acr_import_refresh()` already re-read the import's copy of the disc's files on start,
+but silently: the start just took longer and nothing said why or what was added.
+
+**New behaviour.**
+- `acr_import.c/.h`: `acr_import_refresh_notify(dir, before, ctx)`; `before` is called once just before the
+  first export (never when there's nothing to add). `acr_import_refresh()` is the same with no callback.
+- `main.c`: `refresh_notice` shows "THIS UPDATE NEEDS MORE FROM YOUR DISC. READING IT NOW..." while it works.
+- `mail.c/.h`: `mail_disc_update(bits)` adds a "DISC DATA UPDATED" mail from RAVEN NET listing what was added,
+  with the NEW MAIL notice and chime (needs A).
+- `docs/UPDATES.md`: the rule and how to add a new disc export to the refresh.
+
+**Way back.** Revert this commit; the refresh goes back to silent.
+
 ## 2026-11-30: Mail inbox with update mail and NEW MAIL notice; UPDATES at the top of settings
 
 **Why.** Owner: updates first in settings; after an update, a new-mail notice with a sound that has to be

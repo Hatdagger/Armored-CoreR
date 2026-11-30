@@ -15,6 +15,10 @@
 /* Once at start-up: load the inbox and add the update mail if this build is new. */
 void mail_startup(int build_number);
 
+/* After start-up: the disc import was brought up to date for this build
+ * (bits from acr_import_refresh_notify); a mail says what, with NEW MAIL. */
+void mail_disc_update(int bits);
+
 int  mail_unread(void);          /* how many unread */
 int  mail_notice_pending(void);  /* the NEW MAIL notice is waiting to be acknowledged */
 

@@ -1583,6 +1583,16 @@ static void show_message(SDL_Window *w, const char *text) {
     SDL_GL_SwapWindow(w);
 }
 
+/* Shown on start when an update needs more from the disc import (the
+ * import's own copy of the disc's files; the disc itself isn't needed). */
+static void refresh_notice(void *window) {
+    show_message((SDL_Window *)window,
+                 "THIS UPDATE NEEDS MORE FROM YOUR DISC.\n\n"
+                 "READING IT NOW...\n"
+                 "THIS TAKES A MOMENT.\n\n"
+                 "YOUR SAVES ARE KEPT.");
+}
+
 /* Imports a disc into dir, showing progress text. Either game's disc:
  * Project Phantasma's goes beside Master of Arena's (its arena is the main
  * Arena). Returns 0 failed, 1 Master of Arena, 2 Project Phantasma. */
@@ -1890,10 +1900,14 @@ int main(int argc, char **argv) {
     if (!g_hangar.owned[ACR_GEN1_CAT_OPTION][ACR_GEN1_OPTION_MODERN_BIT])
         g_hangar.owned[ACR_GEN1_CAT_OPTION][ACR_GEN1_OPTION_MODERN_BIT] = 1;
     g_options[0] = g_options[1] = g_part_args ? 0 : g_hangar.options;
-    acr_import_refresh(dir);          /* older imports: the menu sounds, the emblems, the mission units */
+    /* An update that needs more from the disc reads it here, on the first
+     * start of the new build, by itself: the player sees a notice while it
+     * works and gets a mail saying what was added (docs/UPDATES.md). */
+    const int disc_refreshed = acr_import_refresh_notify(dir, refresh_notice, window);
     sfx_open(dir);                    /* the menus' clicks too */
     menu_sound_polish();              /* the clicks' finish (rogue_sound.c) */
     mail_startup(update_build_number());   /* a new build: the update mail and its NEW MAIL notice */
+    if (disc_refreshed) mail_disc_update(disc_refreshed);   /* what the disc gave this build */
     sfx_set_volume((float)g_settings.fx_volume / 10.0f, (float)g_settings.menu_volume / 10.0f);
     rogue_init(dir, &g_catalog, g_part_names);
     rogue_set_ac_drawer(rogue_draw_ac);

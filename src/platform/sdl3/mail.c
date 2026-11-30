@@ -160,6 +160,22 @@ void mail_startup(int build_number) {
     save();
 }
 
+void mail_disc_update(int bits) {
+    static const struct { int bit; const char *what; } k_what[] = {
+        { 1, "MENU SOUNDS" }, { 2, "ARENA EMBLEMS AND OPPONENTS" }, { 16, "PROJECT PHANTASMA ARENA" },
+        { 64, "MISSION MAPS' MOVING PARTS" }, { 4, "MISSION UNITS" }, { 8, "MISSIONS AND BRIEFINGS" },
+        { 32, "PROJECT PHANTASMA MISSIONS AND MAPS" },
+    };
+    char body[BODY_MAX];
+    SDL_strlcpy(body, "THIS UPDATE READ MORE FROM YOUR DISC\nON START. ADDED:\n\n", sizeof body);
+    for (size_t i = 0; i < SDL_arraysize(k_what); ++i)
+        if (bits & k_what[i].bit) { SDL_strlcat(body, "- ", sizeof body); SDL_strlcat(body, k_what[i].what, sizeof body); SDL_strlcat(body, "\n", sizeof body); }
+    SDL_strlcat(body, "\nYOUR SAVES WERE KEPT.", sizeof body);
+    add_mail(CHANGES ? k_changes[0][0] : "", "RAVEN NET", "DISC DATA UPDATED", body);
+    g_notice = 1;
+    save();
+}
+
 int mail_unread(void) {
     int n = 0;
     for (int i = 0; i < g_count; ++i) n += !g_mail[i].read;
