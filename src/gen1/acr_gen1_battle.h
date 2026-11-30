@@ -73,6 +73,12 @@ typedef struct acr_gen1_weapon {
     uint8_t  aim_table;
     uint8_t  aim_y;
     uint8_t  mount;         /* ACR_GEN1_MOUNT_*: which part the shots leave from */
+    /* Online (2026-11-30): where this weapon fires from, measured once on
+     * the AC's standing model at the match start (the same on both PCs),
+     * used when the drawn muzzle (fighter muzzle_set) isn't fed in. The
+     * fighter's right / up / ahead in world units; muzzle_ok 0 = the stand-in. */
+    int16_t  muzzle[3];
+    uint8_t  muzzle_ok;
     int32_t  lock_range;    /* how far the sight looks: the smaller of the FCS class range and
                              * range (slot +20; 0 = range) */
     /* Missiles */

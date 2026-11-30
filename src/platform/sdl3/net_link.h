@@ -30,6 +30,7 @@
 #define NET_PORT_DEFAULT 7777
 #define NET_PARTS 12   /* the 11 part slots, then the option mask */
 #define NET_NAME 20
+#define NET_PAINT 48   /* the hangar paint: 4 part groups x 4 colours x RGB (0..63) */
 
 typedef struct net_addr { uint8_t ip[4]; uint16_t port; } net_addr;
 
@@ -54,6 +55,7 @@ typedef struct net_setup {
                                      address (STUN); the guest waits longer for the host */
     int rogue;                    /* host: Rogue Arena co-op (the run is the host's) */
     const char *pilot_name;
+    uint8_t paint[NET_PAINT];     /* this player's paint (hangar colours) */
 } net_setup;
 
 typedef struct net_match_info {
@@ -63,6 +65,7 @@ typedef struct net_match_info {
     int coop_ai, ai_preset;       /* see net_setup */
     int rogue;                    /* Rogue Arena co-op: menus and fights follow (rogue_coop.inc) */
     char pilot[2][NET_NAME + 1];
+    uint8_t paint[2][NET_PAINT];  /* each player's paint, so both PCs draw both ACs alike */
     uint32_t seed;
     int local;                    /* our player: 0 or 1 */
 } net_match_info;

@@ -134,8 +134,9 @@ static int16_t view_pitch(const acr_gen1_fighter *f) { return f->modern && f->hi
 static void muzzle_at(const acr_gen1_battle *b, int i, int32_t m[3]) {
     const acr_gen1_fighter *f = &b->f[i];
     const acr_gen1_ac *me = &f->ac;
-    const int32_t r = f->muzzle_set ? f->muzzle[0] : 0, u = f->muzzle_set ? f->muzzle[1] : 120,
-                  a = f->muzzle_set ? f->muzzle[2] : 0;
+    const acr_gen1_weapon *w = f->weapons && f->current < f->weapons ? &f->weapon[f->current] : NULL;
+    const int16_t *mz = f->muzzle_set ? f->muzzle : w && w->muzzle_ok ? w->muzzle : NULL;
+    const int32_t r = mz ? mz[0] : 0, u = mz ? mz[1] : 120, a = mz ? mz[2] : 0;
     int32_t fx, fz;
     fwd_vec(me->yaw, &fx, &fz);
     /* right = (fz, -fx), as the shots' side offsets */
