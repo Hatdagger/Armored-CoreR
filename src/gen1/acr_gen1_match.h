@@ -79,4 +79,19 @@ void acr_gen1_match_step(acr_gen1_match *m, const acr_gen1_battle *start, const 
  * field by field, so it does not depend on pointers or padding. */
 uint32_t acr_gen1_match_hash(const acr_gen1_match *m);
 
+/* The same check split by what it covers, plus each fighter's build (stats
+ * and animations), so two machines that differ can say where: compare the
+ * two arrays and name each section that differs. */
+enum {
+    ACR_SEC_CLOCK, ACR_SEC_BATTLE, ACR_SEC_SHOTS, ACR_SEC_UNITS, ACR_SEC_MISSION,
+    ACR_SEC_P_MOVE,                         /* then per fighter (up to 4): move, weapons, AI */
+    ACR_SEC_P_WEAPONS = ACR_SEC_P_MOVE + 1,
+    ACR_SEC_P_AI = ACR_SEC_P_MOVE + 2,
+    ACR_SEC_P_BUILD = ACR_SEC_P_MOVE + 12,  /* per fighter: AC stats */
+    ACR_SEC_P_ANIM = ACR_SEC_P_BUILD + 4,   /* per fighter: animations */
+    ACR_GEN1_HASH_SECTIONS = ACR_SEC_P_ANIM + 4
+};
+void acr_gen1_match_hash_sections(const acr_gen1_match *m, uint32_t out[ACR_GEN1_HASH_SECTIONS]);
+const char *acr_gen1_match_section_name(int section, char *buf, int size);
+
 #endif

@@ -2,6 +2,30 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-11-30: Online: the desync screen says what differs
+
+**Why.** Owner: both devices on build 769 (checked on SYSTEM > UPDATES), same import, still OUT OF STEP WITH THE
+OTHER PC, FIRST DIFFERENT AT STEP 60. Different builds and different disc data are both ruled out (the build
+check from #154 and the existing data check, `net_data_check`: parts, motion and the stage, would have refused
+the match). The screen only said *that* the PCs differ, not *what*.
+
+**Old behaviour.** One hash per check (every 60 steps); a mismatch showed the step and nothing else.
+
+**New behaviour.**
+- `acr_gen1_match_hash_sections`: the same walk as `acr_gen1_match_hash`, also tallied by section (match clock,
+  battle / random, each fighter's movement, weapons and AI, shots, units, mission) plus each fighter's build,
+  which the step check never covers: AC stats, motion, ap_max, damage factors, weapon muzzle, animations.
+  `acr_gen1_match_hash` returns the same value as before (tests unchanged); link version unchanged.
+- Online VS: each PC sends its section hashes (menu message 'D', hashes only, no game data) at the start of the
+  match and for the first step found different. When both have arrived, the desync screen adds a line such as
+  "AT START: P2 AC STATS" and "DIFFERENT: P1 MOVEMENT, SHOTS"; the log has the full list
+  ("netplay: desync report, ...").
+- Rogue Arena co-op online is untouched (it reads its own menu messages).
+- test_lockstep: one changed stat names only P2 AC STATS; a moved AC only P1 MOVEMENT.
+
+**Way back.** Revert this commit. Nothing is saved and the wire format of the fight is unchanged, so an older
+build simply ignores the 'D' messages.
+
 ## 2026-11-30: Online / LAN: both copies must be the same build, and say so with the numbers
 
 **Why.** Owner: still OUT OF STEP at step 60 right away, and online "feels like an older version". Two copies of
