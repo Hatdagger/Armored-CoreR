@@ -544,6 +544,14 @@ typedef struct acr_gen1_actions {
 #define ACR_GEN1_AIR_SLASH_TURN_X   4
 #define ACR_GEN1_AIR_SLASH_ATTACK_X 3
 #define ACR_GEN1_AIR_SLASH_HIT_TICK 6     /* and 7 */
+/* Air slash reach (ACG1PLUS blade.md 6b, 2026-11-30, posed from the game's
+ * own skeleton): 260 from the AC's centre on steps 6-7, whatever the
+ * blade's range; it whiffs unless the dash has brought the AC that close.
+ * The game assumes the dash matched heights; we test the height too:
+ * the target's middle within ACR_GEN1_AIR_SLASH_HIGH of ours (a guess:
+ * about a hit cylinder's height). */
+#define ACR_GEN1_AIR_SLASH_REACH    260
+#define ACR_GEN1_AIR_SLASH_HIGH     225
 #define ACR_GEN1_AIR_SLASH_SOUND_TICK 5
 #define ACR_GEN1_AIR_SLASH_FALL     256
 #define ACR_GEN1_AIR_SLASH_FALL_MAX 9600
