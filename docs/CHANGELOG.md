@@ -21,6 +21,27 @@ lock or not; L2+R2 levelled only the view tilt, so the swing kept the camera off
 
 **Way back.** Revert this commit (rules back to 17, golden stream 0xB41F0D5E).
 
+## 2026-11-30: Fight music fades out at victory or loss; Ocean Platform's water plays under the fight
+
+**Why.** Owner: on victory or loss the song fades out and just the ambient sound plays; Ocean Platform has a
+water sound.
+
+**Old behaviour.** The fight song played on until the loading card. No stage sounds.
+
+**New behaviour.** (PR #149, merge `648fe84`)
+- `music.c`: `music_fade_out(ms)` / `music_tick()`, a gain ramp, then stop. Any new song cancels a fade.
+- `main.c`: once the round is decided (`round_over`), the fight song fades out over 2 s. A fight's loading card
+  stops the stage sound with the music.
+- `ambience.c` (new): a stage's own looping sound from its map bank (FDAT 5s+4, slot 1, ids 64-127; ACG1PLUS
+  `docs/research/sound-map.md` section 4), read from the import, played at the tone's pitch for note 60 with a
+  1 s fade-in, at the FIGHT sound volume, not placed in the world. Table `k_amb`: only Ocean Platform (stage 39)
+  so far, program 0 tone 14 = id 113, the one loop no other stage has (water). Other stages' banks hold more
+  loops (id 112 is on almost every stage) but what plays them is not mapped yet, so they stay out until heard.
+- No re-import needed.
+
+**Way back.** Revert PR #149 (`git revert -m 1 648fe84`). To keep the fade but drop the water, empty `k_amb` in
+`ambience.c`.
+
 ## 2026-11-30: The disc's menu song plays in the garage and every menu screen
 
 **Why.** Owner: garage music first, then arena music. Keep the disc's songs raw (no converting).
