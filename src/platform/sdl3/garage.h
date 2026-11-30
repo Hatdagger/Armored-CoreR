@@ -37,6 +37,7 @@ typedef enum garage_command {
     GC_SAVE,        /* SYSTEM > SAVE */
     GC_LOAD,
     GC_NEWGAME,     /* SYSTEM > NEW GAME (confirmed): a fresh save, the starting AC and credits */        /* SYSTEM > LOAD: back to the saved garage */
+    GC_EMBLEM_PICK, /* EMBLEM > YOURS > ADD: open the file picker for a PNG (garage_emblem_add) */
     GC_QUIT         /* SYSTEM > EXIT GAME (in a Rogue Arena run: back to its hub) */
 } garage_command;
 
@@ -72,6 +73,9 @@ typedef struct garage_ui {
     int asm_tab;                /* ASSEMBLY: 0 PARTS, 1 OPTIONS (L1 / R1) */
     int asm_dir, asm_dir_ms;    /* ASSEMBLY: the last left / right press, for the arrow flash */
     int pop_screen, pop_ms;     /* the CRT pop-ups (ASSEMBLY, SHOP): which one is open, ms since it opened (boot-up) */
+    /* EMBLEM (screen 6): tab 0 SAMPLES, 1 WON, 2 YOURS; cursor and
+     * first row shown; a delete waiting for its second press. */
+    int em_tab, em_cur, em_top, em_del;
 } garage_ui;
 
 typedef struct garage_data {
@@ -84,6 +88,11 @@ typedef struct garage_data {
 } garage_data;
 
 void garage_init(garage_ui *ui);
+/* The EMBLEM page is open (a dropped PNG goes to garage_emblem_add). */
+int  garage_emblem_open(const garage_ui *ui);
+/* A picked or dropped PNG: imports it (emblem.h), puts it on the AC and
+ * opens YOURS on it. GC_CHANGED when it worked (save). */
+garage_command garage_emblem_add(garage_ui *ui, garage_data *d, const char *path);
 /* Shows a line of text under the menus for a moment (SAVED. and so on). */
 void garage_say(garage_ui *ui, const char *text);
 /* Straight into GARAGE > ASSEMBLY (player 2's garage from SPLIT SCREEN). */

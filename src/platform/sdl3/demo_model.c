@@ -199,7 +199,8 @@ void demo_model_single_booster(demo_model *m) {
 /* ---- drawing ---- */
 
 #define MAX_MODEL_TRIS 8192
-#define GROUPS (ACR_PART_KINDS + 1)          /* a texture per part kind, plus untextured */
+#define GROUPS (ACR_PART_KINDS + 2)          /* a texture per part kind, untextured, the emblem */
+#define G_EMBLEM (ACR_PART_KINDS + 1)
 static acr_vtx g_out[MAX_MODEL_TRIS * 3], g_batch[MAX_MODEL_TRIS * 3];
 static uint8_t g_group[MAX_MODEL_TRIS];
 
@@ -503,16 +504,23 @@ void demo_model_draw_pose(const demo_model *m, const acr_pose *pose, float x, fl
         for (int t = 0; t < mesh->tri_count && n < MAX_MODEL_TRIS; ++t) {
             const acr_material *mt = &p->mtl.m[mesh->material[t]];
             int group = ACR_PART_KINDS;
-            if (mt->textured) {
+            /* "fx" faces: the shared effects page acr-import doesn't export.
+             * On the arms they are the emblem square (texels 128..191 of
+             * the page both ways); drawn with the AC's emblem, or left out
+             * (they used to show as a plain white box). */
+            const int fx = mt->name[0] == 'f' && mt->name[1] == 'x' && (!mt->name[2] || mt->name[2] == '-');
+            if (fx && (node->draw_kind != ACR_PART_ARMS || !m->emblem)) continue;
+            if (fx) group = G_EMBLEM;
+            else if (mt->textured) {
                 const int kind = mt->kind < ACR_PART_KINDS ? mt->kind : node->draw_kind;
                 group = group_tex[kind] ? kind : (group_tex[node->draw_kind] ? node->draw_kind : ACR_PART_KINDS);
             }
-            const uint8_t base[3] = { group < ACR_PART_KINDS ? 128 : mt->r, group < ACR_PART_KINDS ? 128 : mt->g,
-                                      group < ACR_PART_KINDS ? 128 : mt->b };
+            const int lit = group != ACR_PART_KINDS;   /* textured: 128 shows the texel as it is */
+            const uint8_t base[3] = { lit ? 128 : mt->r, lit ? 128 : mt->g, lit ? 128 : mt->b };
             /* On the PS1 a textured face blends only where the texel's
              * semi-transparency bit is set; the export does not keep that bit
              * and the colour ramps never set it, so textured faces stay solid. */
-            const int semi = mt->semi && group == ACR_PART_KINDS;
+            const int semi = (mt->semi && group == ACR_PART_KINDS) || group == G_EMBLEM;
             g_group[n] = (uint8_t)(group | (semi ? 0x80 : 0));
             for (int j = 0; j < 3; ++j) {
                 acr_mesh_vertex sv = mesh->v[t * 3 + j];
@@ -534,9 +542,13 @@ void demo_model_draw_pose(const demo_model *m, const acr_pose *pose, float x, fl
                 o->y = y + ly;
                 o->z = z - lx * s + lz * c;
                 o->r = col[0]; o->g = col[1]; o->b = col[2];
-                o->a = semi ? 128 : 255;
+                o->a = semi && group != G_EMBLEM ? 128 : 255;
                 o->u = v->uv[0];
                 o->v = 1.0f - v->uv[1];
+                if (group == G_EMBLEM) {   /* the page's emblem square -> the whole emblem */
+                    o->u = (o->u * 256.0f - 128.0f) / 64.0f;
+                    o->v = (o->v * 256.0f - 128.0f) / 64.0f;
+                }
             }
             if (wire) {   /* its three edges as lines, in the wire colour */
                 for (int j = 0; j < 3 && wn + 2 <= MAX_WIRE_VERTS; ++j) {
@@ -560,8 +572,8 @@ void demo_model_draw_pose(const demo_model *m, const acr_pose *pose, float x, fl
                     ++count;
                 }
             if (count)
-                acr_render_mesh(g_batch, count * 3, g < ACR_PART_KINDS ? group_tex[g] : 0,
-                                ACR_MESH_PS1_TEXEL | (semi ? ACR_MESH_SEMI : 0));
+                acr_render_mesh(g_batch, count * 3, g < ACR_PART_KINDS ? group_tex[g] : g == G_EMBLEM ? m->emblem : 0,
+                                ACR_MESH_PS1_TEXEL | (semi ? ACR_MESH_SEMI : 0) | (g == G_EMBLEM ? ACR_MESH_OVERLAY : 0));
         }
     if (wn) acr_render_lines(g_wire, wn);
 }

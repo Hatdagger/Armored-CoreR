@@ -31,6 +31,7 @@ typedef struct rogue_fight {
     int humans;                        /* 0 or 1 solo / the Arena, 2 co-op */
     int fighters;                      /* co-op: 4 against a pair, 2 the duel */
     char name[4][48];
+    uint32_t emblem[4];                /* each AC's shoulder emblem (texture, 0 none) */
     /* Online co-op (online 1): this PC's player (0 host, 1 guest), the
      * fight's random seed (the host's), the input delay. The fight runs on
      * rollback, the pair's pilots inside the match. */

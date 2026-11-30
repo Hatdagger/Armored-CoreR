@@ -55,6 +55,10 @@ int arena_vs_due(void);
 /* The fight to start (the same layout as Rogue Arena's) and its round
  * length in ms (0 = no time limit). */
 const rogue_fight *arena_fight_info(void);
+/* Emblem unlocks: arena a's opponent at disc rank r has been beaten at least
+ * once (the ladder's DEFEATED); how many places arena a has (0 none). */
+int arena_beaten(int a, int disc_rank);
+int arena_places(int a);
 /* The imported arena opponent whose AC is called `ac` (any arena), or NULL. */
 const acr_gen1_rogue_foe *arena_find_ac(const char *ac);
 int32_t arena_round_ms(void);

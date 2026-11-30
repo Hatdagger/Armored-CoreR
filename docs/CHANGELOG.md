@@ -2,6 +2,34 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-11-30: Emblems (samples, won, your own PNG); blade colours by eye
+
+**Why.** Owner: drop the white box every AC wore; let players use their own picture, the disc's samples,
+or the emblems of arena opponents they have beaten. Blade colours: the owner's description of the original.
+
+**Old behaviour.** The arms' emblem square ("fx" faces: the effects page acr-import doesn't export) drew
+as a plain white box on every AC. GARAGE > EMBLEM was "coming soon". Opponents' emblems (VS screen) were the
+disc's 64 x 64. Every blade's beam was blue except LS-3303 (a guessed name table).
+
+**New behaviour.**
+- `demo_model.c`: the arms' "fx" faces are the emblem square (texels 128..191 of the page, checked on every
+  arms part): drawn with the AC's emblem, or left out when it has none. Other parts' "fx" faces are left out.
+- `emblem.c` (new): 256 x 256 RGBA emblems (power of two for Xbox / older GLES). Sources: the disc's 32
+  samples (MENU_TIM 8 and 9, a 4 x 4 grid each, one CLUT row per emblem), arena opponents
+  (`arena/<AA>/<RR>-emblem.tim`), both scaled up 4x with Scale2x twice; and the player's PNGs, cut to the
+  middle square, resized, saved as `<pref>/emblems/user-NNN.png`.
+- GARAGE > EMBLEM: tabs SAMPLES / WON / YOURS (LB/RB), a 4-wide grid with NONE first; YOURS has ADD (the file
+  picker) and takes a PNG dropped on the window; Y twice deletes one of your pictures. WON lists opponents
+  marked DEFEATED on any ladder (the arena save's `beaten`).
+- Save: `emblem = "..."` ("" none, `s:N`, `a:ARENA:RANK`, `u:NAME`). Older saves load with no emblem.
+- The garage AC, the hangar AC and the player in fights wear it; Arena and Rogue Arena opponents wear their
+  own (`rogue_fight.emblem`); the VS screen shows both. Split screen, online and AC TEST: no opponent emblem.
+- `fx.c` beam colours: LS-2001 purple-pink, LS-200G light blue, LS-3303 yellow, MOONLIGHT the old blue,
+  LS-1000W red-orange (by eye, to be tuned).
+
+**To revert.** Revert this PR's merge commit (saves with an `emblem` line still load on the old build: unknown
+keys are skipped).
+
 ## 2026-11-29: Shadows under ACs; R1 + L1 strafe reversal
 
 **Why.** Owner: flying enemies are hard to track without the shadow the games draw right under them; and
