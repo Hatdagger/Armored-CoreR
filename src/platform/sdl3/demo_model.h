@@ -36,6 +36,9 @@ typedef struct demo_model {
     acr_skeleton skel;
     acr_anim_set anims;
     demo_part_model part[ACR_PART_KINDS];
+    /* The emblem drawn on the arms' emblem square (texture, 0 = none: the
+     * square is left out). Set by the caller; not freed with the model. */
+    uint32_t emblem;
 } demo_model;
 
 /* Loads the model for `parts` (garage order, see demo_data.h) on animation

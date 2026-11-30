@@ -59,6 +59,7 @@ typedef struct acr_gen1_hangar {
     uint8_t  colours[4][3];                                  /* Rogue Arena's run paint: 4 slots, 0..63 */
     uint8_t  paint[4][4][3];   /* CHANGE COLOR: [part][colour][R, G, B], 0..64 (see below) */
     uint8_t  stock[ACR_GEN1_CAT_COUNT][ACR_GEN1_PART_MAX];   /* sold to the shop, can be bought back */
+    char     emblem[40];   /* the shoulder emblem's id ("" none; see src/platform/sdl3/emblem.h) */
 } acr_gen1_hangar;
 
 /* Copies of one part the shop lets the player own, as in the original

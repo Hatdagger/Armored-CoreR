@@ -99,6 +99,7 @@ static int g_net_guest_port;              /* --guest-port N: the guest's own por
 static int g_part_args;                   /* parts were given on the command line */
 #include "acr_import.h"
 #include "disc_pick.h"
+#include "emblem.h"
 #include "../../render/acr_render.h"
 #include "../../render/acr_light.h"
 
@@ -307,6 +308,9 @@ static acr_gen1_hangar g_hangar;
 static uint8_t g_model_hangar_paint[4][4][3];
 static int g_model_hangar_painted;
 static int g_hangar_fighter;   /* which fighter flies the garage's AC (online: your own player) */
+/* The other ACs' shoulder emblems for the fight in hand (the fight's
+ * emblem[]); the garage's AC always wears the hangar's (emblem.h). */
+static uint32_t g_fight_emblem[ACR_GEN1_MAX_FIGHTERS];
 
 static char g_part_names[ACR_GEN1_CAT_COUNT][ACR_GEN1_PART_MAX][24];   /* tentative; set at start, below */
 /* XCL / XXL cores: one centred booster (demo_model_single_booster). */
@@ -567,6 +571,7 @@ static void draw_ac(int who, const acr_gen1_ac *ac, float x, float y, float z, f
     }
     float tick;
     int loop;
+    g_model[who].emblem = who == g_hangar_fighter ? emblem_texture(g_hangar.emblem) : g_fight_emblem[who];
     const demo_model *m = &g_model[who];
     if (!m->ok) { add_ac(v3(x, y, z), yaw, crouch, who); return; }
     acr_pose pose;
@@ -641,6 +646,7 @@ static int g_direct_test = 0;   /* part arguments given: no garage */
 static int g_paused = 0, g_pause_sel = 0;
 static int g_moa_just_imported = 0;   /* this run imported Master of Arena: ask for Phantasma next */
 static int g_reimport_picking = 0;    /* SETTINGS > RE-IMPORT DISC opened the file picker */
+static int g_emblem_picking = 0;      /* EMBLEM > YOURS > ADD opened the file picker */
 static int g_pp_picking = 0;          /* the ARENA screen opened the file picker for Phantasma */
 
 /* The Project Phantasma disc's arena is in the import. */
@@ -1355,6 +1361,7 @@ static void draw_hangar_ac(int ph, float hud_w, unsigned ms) {
     acr_render_view3d(0, 0, w, h, proj, viewm, &fog);
     hangar3d_solid(height, half_w, ms);
     const float bob = sinf((float)ms / 4000.0f * 6.2831853f) * height * 0.004f;
+    g_model[0].emblem = emblem_texture(g_hangar.emblem);
     if (g_model[0].ok) demo_model_draw(&g_model[0], 0, 0, 0, bob, 0, 3.14159265f, 1.0f, &g_light);
     else { add_ac(v3(0, bob, 0), 3.14159265f, 0, 0); flush_scene(); }
     hangar3d_fx(height, half_w, ms, &hv);
@@ -1426,6 +1433,7 @@ static void draw_garage_ac(const garage_ui *ui, int pw, int ph, float hud_w, uns
         const float p = 0.5f + 0.5f * sinf((float)tick * 16.0f / 1600.0f * 6.2831853f);
         demo_model_set_wire(wire, 255, (uint8_t)(70 + 40 * p), (uint8_t)(60 + 30 * p), (uint8_t)(115 + 140 * p));
     }
+    g_model[0].emblem = emblem_texture(g_hangar.emblem);
     if (g_model[0].ok) demo_model_draw(&g_model[0], 0, tick, 0, 0, 0, yaw, 1.0f, &g_light);
     else { add_ac(v3(0, 0, 0), yaw, 0, 0); flush_scene(); }
     demo_model_set_wire(0, 0, 0, 0, 0);
@@ -1859,6 +1867,7 @@ int main(int argc, char **argv) {
     /* The garage: the shop's catalogue from the import, and the save (or a
      * new game with the starting AC). */
     g_import_dir = dir;
+    emblem_init(dir);
     {
         const char *want = SDL_getenv("ACR_STAGE");
         if (want) g_stage_id = SDL_strcmp(want, "open") == 0 ? -1 : SDL_atoi(want);
@@ -2155,6 +2164,10 @@ int main(int argc, char **argv) {
                  e.type == SDL_EVENT_MOUSE_BUTTON_DOWN || e.type == SDL_EVENT_FINGER_DOWN ||
                  e.type == SDL_EVENT_TEXT_INPUT))
                 continue;
+            if (mode == 0 && e.type == SDL_EVENT_DROP_FILE && e.drop.data && garage_emblem_open(&gui)) {
+                if (garage_emblem_add(&gui, &gdata, e.drop.data) == GC_CHANGED) hangar_save();   /* a PNG dropped on EMBLEM */
+                continue;
+            }
             if (mode == MODE_SETTINGS) {   /* SETTINGS > VIDEO / AUDIO */
                 garage_action ga = GA_NONE;
                 if (e.type == SDL_EVENT_KEY_DOWN) ga = key_action(e.key.scancode);
@@ -2850,6 +2863,20 @@ int main(int argc, char **argv) {
          * import (files are overwritten, the saves live elsewhere and stay).
          * Everything was loaded from the old import at start, so the game
          * then closes and the next start loads the new one. */
+        if (g_emblem_picking) {   /* EMBLEM > ADD: the picked PNG */
+            char picked[2048];
+            const int pick = disc_pick_poll(picked, sizeof picked);
+            if (pick) g_emblem_picking = 0;
+            if (pick == 1) {
+                disc_pick_file keep;
+                char local[1200], why[600] = "";
+                if (disc_pick_local(picked, &keep, local, sizeof local, why, sizeof why)) {
+                    if (garage_emblem_add(&gui, &gdata, local) == GC_CHANGED) hangar_save();
+                    disc_pick_close(&keep);
+                } else garage_say(&gui, "THE PICTURE COULD NOT BE OPENED.");
+                last = SDL_GetTicksNS();
+            }
+        }
         if (g_reimport_picking) {
             char picked[2048];
             const int pick = disc_pick_poll(picked, sizeof picked);
@@ -2919,6 +2946,7 @@ int main(int argc, char **argv) {
                  * flown by its own pilot, on the stage and with the timer
                  * picked on the ARENA screen. */
                 const rogue_fight *af = arena_fight_info();
+                memcpy(g_fight_emblem, af->emblem, sizeof af->emblem);
                 LOAD_PLAYER_BUILD(af->parts[0]);
                 memcpy(parts2, af->parts[1], sizeof parts2);
                 demo_load(dir, parts2, &ac_data[1], err, sizeof err);
@@ -2965,6 +2993,7 @@ int main(int argc, char **argv) {
                  * opponent (P4: the Nest examiner, the user's card build,
                  * flown by the balanced AI), with the mission's time limit. */
                 const rogue_fight *mf = missions_fight_info();
+                memset(g_fight_emblem, 0, sizeof g_fight_emblem);
                 LOAD_PLAYER_BUILD(mf->parts[0]);
                 memcpy(parts2, mf->parts[1], sizeof parts2);
                 demo_load(dir, parts2, &ac_data[1], err, sizeof err);
@@ -3057,6 +3086,7 @@ int main(int argc, char **argv) {
                  * pilot (its AI sliders and Human PLUS), on the stage picked
                  * at the hub; two minutes, as in the arena. */
                 const rogue_fight *rf = rogue_fight_info();
+                memcpy(g_fight_emblem, rf->emblem, sizeof rf->emblem);
                 LOAD_PLAYER_BUILD(rf->parts[0]);
                 memcpy(parts2, rf->parts[1], sizeof parts2);
                 demo_load(dir, parts2, &ac_data[1], err, sizeof err);
@@ -3513,7 +3543,10 @@ int main(int argc, char **argv) {
             }
             if (gcmd == GC_UPDATES && update_supported()) { update_open(&uui); mode = MODE_UPDATE; }
             if (gcmd == GC_REIMPORT) { disc_pick_open(window); g_reimport_picking = 1; }
+            if (gcmd == GC_EMBLEM_PICK) { disc_pick_open(window); g_emblem_picking = 1; }
             if (gcmd == GC_QUIT) running = 0;
+            if (gcmd == GC_SPLIT || gcmd == GC_LAN || gcmd == GC_ONLINE || gcmd == GC_NETWORK || gcmd == GC_TEST)
+                memset(g_fight_emblem, 0, sizeof g_fight_emblem);   /* only the Arena's / Rogue Arena's opponents wear one */
             if (gcmd == GC_SPLIT) {
                 static int split_inited;
                 if (!split_inited) { split_menu_init(&smenu); split_inited = 1; }

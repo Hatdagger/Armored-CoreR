@@ -1145,11 +1145,12 @@ static const fx_colour k_flame_colours[] = {
     { "B-P35", { 255, 140, 60 } },
     { "B-P32", { 255, 165, 80 } },
 };
-static const fx_colour k_beam_colours[] = {
-    { "MOONLIGHT", { 110, 150, 255 } },  /* guess: deep blue-violet */
-    { "3303", { 255, 120, 110 } },
-    { "2006", { 120, 255, 170 } },
-    { "2001", { 130, 195, 255 } },
+static const fx_colour k_beam_colours[] = {   /* by eye (owner, 2026-11-29); tune later */
+    { "MOONLIGHT", { 130, 195, 255 } },  /* the blue ACR used for every blade */
+    { "3303", { 255, 225, 90 } },        /* yellow */
+    { "200G", { 170, 225, 255 } },       /* lighter blue */
+    { "1000W", { 255, 120, 60 } },       /* red-orange */
+    { "2001", { 215, 130, 255 } },       /* purple-pink, near the rifle shot */
 };
 static int colour_of(const fx_colour *t, int n, const char *name, uint8_t out[3]) {
     if (!name || !name[0]) return 0;

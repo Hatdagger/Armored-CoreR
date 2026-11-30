@@ -1,6 +1,8 @@
 #include "garage.h"
 #include "ui_style.h"
 #include "arena.h"
+#include "emblem.h"
+#include "../../gen1/acr_gen1_arena.h"
 
 #include <SDL3/SDL.h>
 
@@ -54,7 +56,7 @@ static const char *const k_menu_info[M_COUNT][2] = {
     [M_UPDATES] = { "LOOK FOR A NEWER VERSION.", "" },
     [M_REIMPORT] = { "IMPORT A DISC AGAIN.", "SAVES ARE KEPT." },
     [M_QUIT] = { "CLOSE THE GAME.", "" },
-    [M_EMBLEM] = { "DESIGN YOUR MARK.", "COMING SOON." },
+    [M_EMBLEM] = { "THE MARK ON YOUR SHOULDER: SAMPLES,", "WON IN THE ARENA, OR YOUR OWN PNG." },
     [M_SPLIT] = { "TWO PLAYERS ON THIS PC.", "VERSUS OR CO-OP." },
     [M_LAN] = { "PLAY ON THE SAME NETWORK.", "VERSUS OR CO-OP. DIRECT IP TOO." },
     [M_ONLINE] = { "PLAY OVER THE INTERNET.", "VERSUS OR CO-OP, WITH BRIEFING CODES." },
@@ -73,7 +75,6 @@ static const char *const k_col_name[X_COLS] = { "SYSTEM", "DATA", "MULTIPLAYER",
  * nothing when pressed (user, 2026-11-27). */
 static int item_available(int id) {
     switch (id) {
-    case M_EMBLEM: return 0;   /* coming soon */
     case M_AR_PP: return arena_hub_available(0);
     case M_AR_MOA_SUB: return arena_hub_available(1);
     case M_AR_MOA: return arena_hub_available(2);
@@ -395,6 +396,7 @@ static garage_command choose(garage_ui *ui, garage_data *d, int id, int *err) {
             ui->paint_menu = 1;
             return GC_NONE;
         case M_SHOP: ui->screen = 2; ui->confirm = 0; ui->specs_open = 0; ui->shop = ui->shop_top = 0; return GC_NONE;
+        case M_EMBLEM: ui->screen = 6; ui->em_cur = ui->em_top = ui->em_del = 0; return GC_NONE;
         case M_ROGUE: return GC_ROGUE;
         case M_ARENA: ui->arena_row = -1; return GC_ARENA;   /* the whole list */
         /* the hub's arena entries open their own arena (arena_open_at): Phantasma, MoA SUB-ARENA, MoA ladders, then the Ex Arenas list */
@@ -542,6 +544,11 @@ static garage_command assembly_input(garage_ui *ui, garage_data *d, garage_actio
     return GC_NONE;
 }
 
+static garage_command emblem_input(garage_ui *ui, garage_data *d, garage_action a);
+static void emblem_draw(garage_ui *ui, const garage_data *d, float hud_w, int elapsed_ms);
+int garage_emblem_open(const garage_ui *ui) { return ui->screen == 6 && !ui->rogue; }
+garage_command garage_emblem_add(garage_ui *ui, garage_data *d, const char *path);
+
 garage_command garage_input(garage_ui *ui, garage_data *d, garage_action a) {
     if (a == GA_NONE) return GC_NONE;
     if (hangar_menu(ui)) return xmb_input(ui, d, a);
@@ -566,6 +573,7 @@ garage_command garage_input(garage_ui *ui, garage_data *d, garage_action a) {
     }
 
     if (ui->screen == 5) return paint_input(ui, d, a);
+    if (ui->screen == 6) return emblem_input(ui, d, a);
 
     if (ui->screen == 4) {   /* OPTIONAL PARTS */
         int l[ACR_GEN1_OPTION_MAX];
@@ -1333,7 +1341,7 @@ int garage_view_rect_ui(const garage_ui *ui, float hud_w, float *x, float *y, fl
         *x = a.rx + 2; *y = a.top + 2; *w = a.rw - 4; *h = a.bottom - a.top - 84;
         return ui->screen == 1 && pop_booted(ui) && !ui->asm_tab && !ui->specs_open ? 0 : 2;
     }
-    if (ui->screen == 5) {   /* PAINT: the preview runs to the right edge (no AC STATUS panel) */
+    if (ui->screen == 5 || ui->screen == 6) {   /* PAINT, EMBLEM: the preview runs to the right edge (no AC STATUS panel) */
         *x = PANEL_W + 24; *y = 34; *w = hud_w - PANEL_W - 36; *h = 400;
         return 0;
     }
@@ -1696,12 +1704,167 @@ static void shop_draw(garage_ui *ui, const garage_data *d, float hud_w, int elap
     pop_front(ui, hud_w, "RAVEN NET // PARTS SHOP", right, hint, elapsed_ms);
 }
 
+/* ---- EMBLEM (screen 6; user, 2026-11-29) ----
+ * Three tabs of emblems in a 4-wide grid: the disc's 32 SAMPLES, the ones
+ * WON by beating arena opponents (their DEFEATED mark), and YOURS
+ * (imported PNGs). Cell 0 of every tab is NONE; YOURS' cell 1 is
+ * ADD (the file picker; a PNG dropped on the window works too). A puts the
+ * emblem on the AC, Y (twice) deletes one of your pictures. */
+#define EM_COLS 4
+#define EM_ROWS 5
+#define EM_MAX  (2 + 10 * ACR_GEN1_ARENA_PLACES + 200)
+static char g_em_ids[EM_MAX][EMBLEM_ID_MAX];
+static const char *const k_em_tab[3] = { "SAMPLES", "WON", "YOURS" };
+
+/* The tab's cells: ids in g_em_ids ("" = NONE, "+" = ADD). */
+static int emblem_cells(int tab) {
+    int n = 0;
+    g_em_ids[n++][0] = 0;
+    if (tab == 0) {
+        for (int i = 0; i < EMBLEM_SAMPLES; ++i) SDL_snprintf(g_em_ids[n++], EMBLEM_ID_MAX, "s:%d", i);
+    } else if (tab == 1) {
+        for (int a = 0; a < ACR_GEN1_ARENA_COUNT; ++a)
+            for (int r = 1; r < arena_places(a) && n < EM_MAX; ++r)
+                if (arena_beaten(a, r) && emblem_arena(a, r)) SDL_snprintf(g_em_ids[n++], EMBLEM_ID_MAX, "a:%d:%d", a, r);
+    } else {
+        SDL_strlcpy(g_em_ids[n++], "+", EMBLEM_ID_MAX);
+        n += emblem_user_list(&g_em_ids[n], EM_MAX - n);
+    }
+    return n;
+}
+
+
+garage_command garage_emblem_add(garage_ui *ui, garage_data *d, const char *path) {
+    char id[EMBLEM_ID_MAX], err[96];
+    if (!emblem_import(path, id, sizeof id, err, sizeof err)) { say(ui, err); return GC_NONE; }
+    SDL_strlcpy(d->hangar->emblem, id, sizeof d->hangar->emblem);
+    ui->em_tab = 2;
+    const int n = emblem_cells(2);
+    for (int i = 0; i < n; ++i)
+        if (!strcmp(g_em_ids[i], id)) ui->em_cur = i;
+    say(ui, "EMBLEM IMPORTED.");
+    sfx_ui(SFX_UI_OK);
+    return GC_CHANGED;
+}
+
+static garage_command emblem_input(garage_ui *ui, garage_data *d, garage_action a) {
+    int n = emblem_cells(ui->em_tab);
+    if (a != GA_INFO) ui->em_del = 0;
+    switch (a) {
+    case GA_CANCEL: ui->screen = 0; sfx_ui(SFX_UI_BACK); return GC_NONE;
+    case GA_PREV_TAB: case GA_NEXT_TAB:
+        ui->em_tab = (ui->em_tab + (a == GA_NEXT_TAB ? 1 : 2)) % 3;
+        ui->em_cur = ui->em_top = 0;
+        sfx_ui(SFX_UI_CURSOR);
+        return GC_NONE;
+    case GA_LEFT: if (ui->em_cur > 0) --ui->em_cur; break;
+    case GA_RIGHT: if (ui->em_cur + 1 < n) ++ui->em_cur; break;
+    case GA_UP: if (ui->em_cur >= EM_COLS) ui->em_cur -= EM_COLS; break;
+    case GA_DOWN: ui->em_cur = ui->em_cur + EM_COLS < n ? ui->em_cur + EM_COLS : n - 1; break;
+    case GA_OK: {
+        const char *id = g_em_ids[ui->em_cur];
+        if (id[0] == '+') return GC_EMBLEM_PICK;
+        SDL_strlcpy(d->hangar->emblem, id, sizeof d->hangar->emblem);
+        say(ui, id[0] ? "EMBLEM SET." : "EMBLEM REMOVED.");
+        sfx_ui(SFX_UI_OK);
+        return GC_CHANGED;
+    }
+    case GA_INFO: {
+        const char *id = g_em_ids[ui->em_cur];
+        if (ui->em_tab != 2 || id[0] != 'u') return GC_NONE;
+        if (!ui->em_del) { ui->em_del = 1; say(ui, "PRESS Y AGAIN TO DELETE THIS PICTURE."); return GC_NONE; }
+        ui->em_del = 0;
+        const int worn = !strcmp(d->hangar->emblem, id);
+        emblem_user_delete(id);
+        if (worn) d->hangar->emblem[0] = 0;
+        n = emblem_cells(2);
+        if (ui->em_cur >= n) ui->em_cur = n - 1;
+        say(ui, "PICTURE DELETED.");
+        return worn ? GC_CHANGED : GC_NONE;
+    }
+    default: return GC_NONE;
+    }
+    if (ui->em_cur < 0) ui->em_cur = 0;
+    const int row = ui->em_cur / EM_COLS;
+    if (row < ui->em_top) ui->em_top = row;
+    if (row >= ui->em_top + EM_ROWS) ui->em_top = row - EM_ROWS + 1;
+    sfx_ui(SFX_UI_CURSOR);
+    return GC_NONE;
+}
+
+static void emblem_cell_draw(const char *id, float x, float y, float s, int sel, int worn) {
+    acr_hud_rect(x, y, s, s, 18, 22, 26, 255, 1);
+    if (id[0] == 0) acr_hud_text(x + s / 2 - 16, y + s / 2 - 4, "NONE", DIM);
+    else if (id[0] == '+') { acr_hud_text_size(x + s / 2 - 8, y + s / 2 - 14, "+", 16, HILITE, 255); acr_hud_text(x + s / 2 - 12, y + s - 14, "ADD", DIM); }
+    else {
+        const uint32_t t = emblem_texture(id);
+        if (t) acr_hud_sprite(t, EMBLEM_SIZE, EMBLEM_SIZE, 0, 0, EMBLEM_SIZE, EMBLEM_SIZE, x + 2, y + 2, s - 4, s - 4,
+                              255, 255, 255, 255, ACR_HUD_ALPHA);
+    }
+    if (worn) acr_hud_rect(x + 1, y + 1, s - 2, s - 2, 120, 200, 120, 255, 0);
+    if (sel) { acr_hud_rect(x - 1, y - 1, s + 2, s + 2, 255, 220, 120, 255, 0); acr_hud_rect(x - 2, y - 2, s + 4, s + 4, 255, 220, 120, 255, 0); }
+}
+
+static void emblem_draw(garage_ui *ui, const garage_data *d, float hud_w, int elapsed_ms) {
+    const float lx = 16;
+    char line[96];
+    SDL_snprintf(line, sizeof line, "AC: %s   COAM %ld", d->hangar->ac_name, (long)d->hangar->credits);
+    ui_header(hud_w, "GARAGE", "EMBLEM", line);
+    panel(lx, 38, PANEL_W, 396);
+    /* tabs */
+    for (int t = 0; t < 3; ++t) {
+        const float tx = lx + 6 + t * 80;
+        if (t == ui->em_tab) ui_select(tx, 43, 76, 14);
+        acr_hud_text(tx + 38 - (float)strlen(k_em_tab[t]) * 4, 46, k_em_tab[t], t == ui->em_tab ? 0xff : 0xb0,
+                     t == ui->em_tab ? 0xec : 0xb4, t == ui->em_tab ? 0xc8 : 0xb8);
+    }
+    const int n = emblem_cells(ui->em_tab);
+    if (ui->em_cur >= n) ui->em_cur = n - 1;
+    const float cs = 54, gap = 6, gx = lx + (PANEL_W - (EM_COLS * cs + (EM_COLS - 1) * gap)) / 2, gy = 66;
+    for (int i = ui->em_top * EM_COLS; i < n && i < (ui->em_top + EM_ROWS) * EM_COLS; ++i) {
+        const int c = i % EM_COLS, r = i / EM_COLS - ui->em_top;
+        emblem_cell_draw(g_em_ids[i], gx + c * (cs + gap), gy + r * (cs + gap), cs, i == ui->em_cur,
+                         !strcmp(g_em_ids[i], d->hangar->emblem));
+    }
+    if (ui->em_top > 0) acr_hud_text(lx + PANEL_W - 18, gy - 8, "^", DIM);
+    if ((ui->em_top + EM_ROWS) * EM_COLS < n) acr_hud_text(lx + PANEL_W - 18, gy + EM_ROWS * (cs + gap) - 2, "v", DIM);
+    if (ui->em_tab == 1 && n == 1) {
+        acr_hud_text(lx + 14, gy + cs + 16, "BEAT ARENA OPPONENTS TO", DIM);
+        acr_hud_text(lx + 14, gy + cs + 28, "WIN THEIR EMBLEMS.", DIM);
+    }
+    if (ui->em_tab == 2) acr_hud_text(lx + 14, 400, "DROP A PNG HERE TO ADD IT.", DIM);
+    /* the cell's emblem, bigger, in the AC view's top right corner (the AC wears it on the left shoulder) */
+    const char *id = g_em_ids[ui->em_cur];
+    const float ps = 112, px = hud_w - ps - 16, py = 44, rx = px - 4;
+    acr_hud_rect(px, py, ps, ps, 18, 22, 26, 255, 1);
+    if (id[0] && id[0] != '+') {
+        const uint32_t t = emblem_texture(id);
+        if (t) acr_hud_sprite(t, EMBLEM_SIZE, EMBLEM_SIZE, 0, 0, EMBLEM_SIZE, EMBLEM_SIZE, px, py, ps, ps, 255, 255, 255, 255,
+                              ACR_HUD_ALPHA);
+    }
+    acr_hud_rect(px, py, ps, ps, 90, 100, 110, 255, 0);
+    int a, r;
+    if (!id[0]) SDL_snprintf(line, sizeof line, "NO EMBLEM");
+    else if (id[0] == '+') SDL_snprintf(line, sizeof line, "IMPORT A PNG");
+    else if (id[0] == 's') SDL_snprintf(line, sizeof line, "SAMPLE %d", SDL_atoi(id + 2) + 1);
+    else if (id[0] == 'a' && SDL_sscanf(id + 2, "%d:%d", &a, &r) == 2) SDL_snprintf(line, sizeof line, "%s  RANK %d", acr_gen1_arena_name(a), r);
+    else SDL_snprintf(line, sizeof line, "YOUR PICTURE");
+    acr_hud_text(hud_w - 16 - (float)strlen(line) * 8, py + ps + 6, line, HILITE);
+    if (!strcmp(id, d->hangar->emblem)) acr_hud_text(hud_w - 16 - 15 * 8, py + ps + 18, "ON YOUR AC NOW.", 120, 200, 120);
+    (void)rx;
+    if (ui->message_ms > 0) ui->message_ms -= elapsed_ms;
+    ui_footer(hud_w, ui->em_tab == 2 ? "D-PAD CHOOSE   A USE   Y DELETE   LB/RB TAB   B BACK"
+                                     : "D-PAD CHOOSE   A USE   LB/RB TAB   B BACK",
+              ui->message_ms > 0 ? ui->message : NULL);
+}
+
 void garage_draw(garage_ui *ui, const garage_data *d, float hud_w, int elapsed_ms) {
     ui->anim_ms += elapsed_ms;
     if (hangar_menu(ui)) { xmb_draw(ui, d, hud_w, elapsed_ms); return; }
     pop_clock(ui, elapsed_ms);
     if (ui->screen == 1) { assembly_draw(ui, d, hud_w, elapsed_ms); return; }
     if (ui->screen == 2) { shop_draw(ui, d, hud_w, elapsed_ms); return; }
+    if (ui->screen == 6) { emblem_draw(ui, d, hud_w, elapsed_ms); return; }
     char line[96];
     const float lx = 16, rx = hud_w - PANEL_W - 16;
     static const char *const k_title[] = { "GARAGE", "ASSEMBLY", "PARTS SHOP", "PERFORMANCE", "OPTIONAL PARTS", "PAINT" };

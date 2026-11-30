@@ -1,4 +1,5 @@
 #include "arena.h"
+#include "emblem.h"
 #include "ui_style.h"
 
 #include <SDL3/SDL.h>
@@ -416,8 +417,10 @@ static void vs_start(void) {
     s.band[0] = 0xEC; s.band[1] = 0xA8; s.band[2] = 0x24;
     s.rank[0] = me;
     s.rank[1] = rank;
-    /* The player's emblem: none yet (the garage has no EDIT EMBLEM). */
+    s.emblem[0] = A.h ? emblem_texture(A.h->emblem) : 0;
     s.emblem[1] = vs_emblem(A.import_dir, a, acr_gen1_arena_holder(&A.s, a, rank));
+    A.fight.emblem[0] = s.emblem[0];
+    A.fight.emblem[1] = s.emblem[1];
     s.tag = rematch ? "REMATCH" : NULL;
     s.stage = stage_name(A.fight.stage);
     s.hint = "ENTER / A  SORTIE NOW    ESC / B  BACK TO THE LADDER";
@@ -436,6 +439,15 @@ static void default_win(int rank) {
 int arena_vs_due(void) { return A.screen == AS_VS && vs_due(); }
 
 const rogue_fight *arena_fight_info(void) { return &A.fight; }
+
+int arena_beaten(int a, int disc_rank) {
+    if (a < 0 || a >= ACR_GEN1_ARENA_COUNT || disc_rank < 1 || disc_rank > ACR_GEN1_ARENA_PLACES) return 0;
+    const int places = A.s.a[a].places;
+    return disc_rank < places && A.s.a[a].beaten[disc_rank - 1] != 0;
+}
+int arena_places(int a) {
+    return a >= 0 && a < ACR_GEN1_ARENA_COUNT ? A.s.a[a].places : 0;
+}
 int32_t arena_round_ms(void) { return 0; }   /* no clock in the Arena */
 
 int arena_fight_over(int result) {

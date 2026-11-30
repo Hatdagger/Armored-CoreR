@@ -269,7 +269,7 @@ if(ACR_BUILD_GAME)
                    src/platform/sdl3/net_menu.c src/platform/sdl3/net_brief_ui.c src/platform/sdl3/split_menu.c src/platform/sdl3/partner_gate.c src/platform/sdl3/save_list.c
                    src/platform/sdl3/fx.c src/platform/sdl3/sfx.c src/platform/sdl3/rogue_sound.c
                    src/platform/sdl3/disc_pick.c
-                   src/platform/sdl3/vs_screen.c
+                   src/platform/sdl3/vs_screen.c src/platform/sdl3/emblem.c
                    src/platform/sdl3/missions.c src/platform/sdl3/ui_style.c)
     if(ANDROID)
         # The game is libmain.so; SDL's Java activity starts it.

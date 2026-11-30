@@ -329,6 +329,16 @@ size_t acr_gen1_save_write(const acr_gen1_hangar *h, char *buf, size_t size) {
     put(&o, "paint      = [");
     for (int k = 0; k < 48; ++k) put(&o, k ? ", %d" : "%d", h->paint[k / 12][(k / 3) % 4][k % 3]);
     put(&o, "]   # CHANGE COLOR: head, core, arms, legs; BASE, OPTIONAL, DETAIL, JOINT; R, G, B 0..64\n");
+    {   /* "" none, s:N a disc sample, a:ARENA:RANK an opponent's, u:NAME the player's own */
+        char clean[40];
+        size_t i = 0;
+        for (; h->emblem[i] && i + 1 < sizeof clean; ++i) {
+            const unsigned char ch = (unsigned char)h->emblem[i];
+            clean[i] = (char)(ch < 32 || ch > 126 || ch == '"' || ch == '\\' ? '_' : ch);
+        }
+        clean[i] = 0;
+        put(&o, "emblem     = \"%s\"\n", clean);
+    }
     put(&o, "\n[ac]   # fitted parts by part number; -1 = none\n");
     for (int s = 0; s < ACR_GEN1_SLOT_COUNT; ++s)
         put(&o, "%-10s = %d\n", k_slot_key[s], h->fitted[s] == ACR_GEN1_NO_PART ? -1 : h->fitted[s]);
@@ -454,6 +464,7 @@ int acr_gen1_save_read(acr_gen1_hangar *h, const char *text) {
                     gen1 = parse_string(p, g, sizeof g) && !strcmp(g, "gen1");
                 } else if (!strcmp(key, "ac_name")) ok = parse_string(p, t.ac_name, sizeof t.ac_name);
                 else if (!strcmp(key, "pilot_name")) ok = parse_string(p, t.pilot_name, sizeof t.pilot_name);
+                else if (!strcmp(key, "emblem")) ok = parse_string(p, t.emblem, sizeof t.emblem);
                 else if (!strcmp(key, "credits")) t.credits = (int32_t)strtol(p, NULL, 10);
                 else if (!strcmp(key, "colours")) {
                     colour_ctx cc = { &t, 0 };

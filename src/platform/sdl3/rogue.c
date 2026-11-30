@@ -823,6 +823,7 @@ static void vs_start(void) {
     /* the opponent's emblem (none for ghosts) */
     const acr_gen1_rogue_pick *p = acr_gen1_rogue_next_pick(&R.run);
     if (p && p->kind == ACR_GEN1_ROGUE_FOE) s.emblem[1] = vs_emblem(R.import_dir, p->arena, p->rank);
+    R.fight.emblem[1] = s.emblem[1];   /* on its shoulder too */
     s.for_rank = foe_rank;
     s.tag = next_is_ghost() ? "GHOST" : NULL;
     s.stage = stage_name(R.fight.stage);
