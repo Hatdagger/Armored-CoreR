@@ -116,13 +116,31 @@ static SDL_Gamepad *open_first_gamepad(void) {
     return pad;
 }
 
-static acr_gen1_input read_input(SDL_Gamepad *pad, int keyboard) {
+/* Strafe with both sides held: the side pressed last wins, and letting it
+ * go hands back to the side still held. Holding R1 and tapping L1 flips
+ * the strafe for as long as L1 is down (the Gen 1 dodge players lean on,
+ * strongest on light legs). One state per player slot. */
+static int8_t g_strafe_last[2];
+static int8_t strafe_pick(int slot, int left, int right) {
+    int8_t *last = &g_strafe_last[slot & 1];
+    static int prev_l[2], prev_r[2];
+    const int s = slot & 1;
+    if (left && !prev_l[s]) *last = -1;
+    if (right && !prev_r[s]) *last = 1;
+    prev_l[s] = left; prev_r[s] = right;
+    if (left && right) return *last ? *last : 1;
+    return (int8_t)(right - left);
+}
+
+static acr_gen1_input read_input(SDL_Gamepad *pad, int keyboard, int slot) {
     acr_gen1_input in = { 0 };
+    int str_l = 0, str_r = 0;
     if (keyboard) {
     /* The keys as mapped on the CONTROLS page (controls.c). */
     in.move = (int8_t)(controls_key_held(CK_FORWARD) - controls_key_held(CK_BACKWARD));
     in.turn = (int8_t)(controls_key_held(CK_TURN_R) - controls_key_held(CK_TURN_L));
-    in.strafe = (int8_t)(controls_key_held(CK_STRAFE_R) - controls_key_held(CK_STRAFE_L));
+    str_l = controls_key_held(CK_STRAFE_L);
+    str_r = controls_key_held(CK_STRAFE_R);
     in.boost = (uint8_t)controls_key_held(CK_BOOST);
     {
         const int up = controls_key_held(CK_LOOK_UP), down = controls_key_held(CK_LOOK_DOWN);
@@ -139,14 +157,15 @@ static acr_gen1_input read_input(SDL_Gamepad *pad, int keyboard) {
         if (lx < -dead || SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_DPAD_LEFT)) in.turn = -1;
         if (lx > dead || SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_DPAD_RIGHT)) in.turn = 1;
         /* The buttons as mapped on the CONTROLS page (controls.c). */
-        if (controls_held(pad, CT_STRAFE_L) || rx < -dead) in.strafe = -1;
-        if (controls_held(pad, CT_STRAFE_R) || rx > dead) in.strafe = 1;
+        if (controls_held(pad, CT_STRAFE_L) || rx < -dead) str_l = 1;
+        if (controls_held(pad, CT_STRAFE_R) || rx > dead) str_r = 1;
         if (controls_held(pad, CT_BOOST)) in.boost = 1;
         /* Tilt the view up / down (L2 / R2 as standard); both together: back to level. */
         const int lt = controls_held(pad, CT_LOOK_UP);
         const int rt = controls_held(pad, CT_LOOK_DOWN);
         if (lt || rt) in.look = (int8_t)(lt && rt ? 2 : lt - rt);
     }
+    in.strafe = strafe_pick(slot, str_l, str_r);
     return in;
 }
 
@@ -3847,8 +3866,8 @@ int main(int argc, char **argv) {
         SDL_zeroa(in2);
         /* Online this PC's player is slot 0 here, whichever player it is. */
         const int mod[2] = { g_net ? modern_of(net_info.local) : modern_of(0), !g_net && modern_of(1) };
-        in2[0] = mod[0] ? read_modern(ctl[0], cruise_on[0]) : read_input(ctl[0], 1);
-        in2[1] = !two_players ? (acr_gen1_input){ 0 } : mod[1] ? read_modern(ctl[1], cruise_on[1]) : read_input(ctl[1], 0);
+        in2[0] = mod[0] ? read_modern(ctl[0], cruise_on[0]) : read_input(ctl[0], 1, 0);
+        in2[1] = !two_players ? (acr_gen1_input){ 0 } : mod[1] ? read_modern(ctl[1], cruise_on[1]) : read_input(ctl[1], 0, 1);
         for (int k = 0; k < 2; ++k) {
             if (!mod[k]) { cruise_on[k] = 0; quick_pressed[k] = lock_pressed[k] = 0; continue; }
             /* Running dry switches the boost toggle off (press circle again after). */

@@ -1171,7 +1171,47 @@ static void whiter(const uint8_t c[3], float k, uint8_t out[3]) {
     for (int i = 0; i < 3; ++i) out[i] = (uint8_t)(c[i] + (255 - c[i]) * k);
 }
 
+/* A dark blob on the floor right under each AC, as the games draw: an AC
+ * high in the air is easy to place by its shadow (user, 2026-11-29). The
+ * floor is the stage's under the AC (open floor: 0); the blob shrinks and
+ * fades as the AC climbs and is gone past ~2,500 units up. */
+static uint32_t g_shadow_tex;
+/* 32 x 32 black disc, soft edge (alpha 255 in the middle to 0 at the rim). */
+static uint32_t shadow_tex(void) {
+    if (g_shadow_tex) return g_shadow_tex;
+    static uint8_t px[32 * 32 * 4];
+    for (int y = 0; y < 32; ++y)
+        for (int x = 0; x < 32; ++x) {
+            const float dx = (x + 0.5f - 16.0f) / 16.0f, dy = (y + 0.5f - 16.0f) / 16.0f;
+            float d = sqrtf(dx * dx + dy * dy), a = d < 0.6f ? 1.0f : d < 1.0f ? (1.0f - d) / 0.4f : 0.0f;
+            uint8_t *o = &px[(y * 32 + x) * 4];
+            o[0] = o[1] = o[2] = 0; o[3] = (uint8_t)(255.0f * a);
+        }
+    g_shadow_tex = acr_render_texture(px, 32, 32, 0);
+    return g_shadow_tex;
+}
+static void draw_shadows(const acr_gen1_battle *b) {
+    for (int k = 0; k < acr_gen1_battle_fighters(b); ++k) {
+        const acr_gen1_fighter *fi = &b->f[k];
+        const acr_gen1_ac *ac = &fi->ac;
+        const int32_t gx = ac->sx / 64, gz = ac->sz / 64, feet = ac->sy / 64;
+        int32_t fy = 0;                                  /* game y, down */
+        if (b->stage && !acr_gen1_stage_floor(b->stage, gx, gz, feet - 8, &fy)) continue;
+        const float h = (float)(fy - feet);              /* height above the floor */
+        if (h < -8.0f || h > 2500.0f) continue;
+        const float t = h < 0 ? 0.0f : h / 2500.0f;
+        const float rad = 130.0f * (1.0f - 0.45f * t);
+        const uint8_t a = (uint8_t)(200.0f * (1.0f - t));
+        const float x = (float)ac->sx / 64.0f, z = (float)ac->sz / 64.0f, y = -(float)fy + 3.0f;
+        const float c[4][3] = { { x - rad, y, z - rad }, { x + rad, y, z - rad },
+                                { x + rad, y, z + rad }, { x - rad, y, z + rad } };
+        quad(c, 0, 0, 1, 1, 0, 0, 0, a);
+    }
+    if (g_n) { acr_render_mesh(g_v, g_n, shadow_tex(), ACR_MESH_SEMI); g_n = 0; }
+}
+
 void fx_draw(const acr_gen1_battle *b, const float eye[3], const float fwd[3]) {
+    draw_shadows(b);
     float f[3] = { fwd[0], fwd[1], fwd[2] }, right[3], up[3];
     const float world_up[3] = { 0, 1, 0 };
     norm(f);
