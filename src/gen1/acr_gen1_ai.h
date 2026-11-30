@@ -173,6 +173,11 @@ typedef struct acr_gen1_ai_view {
      * offsets ahead and to the right of the facing toward the centre. */
     int32_t  arena_half;
     int32_t  centre_ahead, centre_side;
+    /* The edge of the fight's area (the stage's out-of-area boxes, or the
+     * square arena): 0 clear, 1 heading for it (where its speed carries it
+     * in about a second), 2 already in the warning zone. centre_ahead /
+     * centre_side then point at the middle of the stage's inner boxes. */
+    uint8_t  edge;
     /* For the original brain: the target in the world (world units; its
      * velocity in 1/64 units a tick), its facing, current weapon's reach
      * and AP; our own guns' shot speed (world units a tick, 0 = none). */

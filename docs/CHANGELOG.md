@@ -2,6 +2,27 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-11-30: Shorter, stuttering loading card; computer pilots stay in the area
+
+**Why.** Owner: the sortie card was too long; enemies kept leaving the area, which the original's pilots
+very rarely did.
+
+**Old behaviour.** The sortie card held 4 s with a bar filling smoothly. Both AI brains only guarded a
+square arena centred on 0,0 (from where the AC stood, not where its momentum carried it), so on stages
+with the disc's out-of-area boxes they had no idea where the edge was, and dodges / ground boosts slid out.
+
+**New behaviour.**
+- `ui_style.c`: `SORTIE_HOLD_MS` 4000 -> 2000; the bar fills in 6 bursts with stalls between
+  (`stutter_fill`, a new pattern each sortie, always full at the end).
+- `acr_gen1_ai.c/.h`: `acr_gen1_ai_look` sets `edge` (1 = where its speed takes it in ~1 s, plus 400 units,
+  is in the warning zone; 2 = already in it) from the stage's area boxes (or the square arena), and points
+  `centre_ahead` / `centre_side` at the middle of the inner boxes. `keep_in`, after either brain: edge 1
+  drops any stick pushing outward (a boost left with no direction goes toward the middle); edge 2 walks /
+  strafes straight back to the middle without turning, so the aim stays on the target.
+- `ACR_REPLAY_RULES` 15 -> 16.
+
+**Way back.** Revert this commit (rules back to 15).
+
 ## 2026-11-30: READY / GO, quiet loading card, neutral round end, radar heights, attached death blasts
 
 **Why.** Owner's play-test notes (with a recording of the original's fight start).

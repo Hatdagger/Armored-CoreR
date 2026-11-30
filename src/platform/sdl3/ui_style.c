@@ -59,7 +59,7 @@ void ui_select(float x, float y, float w, float h) {
 
 #define FADE_MS 220      /* menus: from black */
 #define HOLD_MS 700          /* the debrief card back to the hub, fully up */
-#define SORTIE_HOLD_MS 4000  /* the loading card into a fight, fully up (3-5 s; the ACs build behind it) */
+#define SORTIE_HOLD_MS 2000  /* the loading card into a fight, fully up (halved from 4 s, user 2026-11-30) */
 #define CARD_OUT_MS 300      /* the card fading off the screen */
 #define HOLD_FRAMES 8    /* and at least this many frames drawn under it: the
                           * first frames can be slow (models, textures), and
@@ -74,6 +74,32 @@ void ui_transition_start(int to_fight, uint64_t now_ms) {
     g_on = 1;
     g_frames = 0;
 
+}
+
+/* The bar's fill for time `x` (0..1): it stutters like a real load, in
+ * bursts with stalls between, a different pattern each sortie (`seed`),
+ * always full at the end. */
+static float stutter_fill(float x, uint32_t seed) {
+    enum { N = 6 };
+    float at[N + 1], to[N + 1];
+    uint32_t r = seed * 2654435761u + 1u;
+    float ta = 0, fa = 0;
+    for (int i = 0; i < N; ++i) {   /* random segment lengths and fill amounts */
+        r ^= r << 13; r ^= r >> 17; r ^= r << 5;
+        at[i + 1] = 0.5f + (float)(r & 255) / 255.0f;
+        to[i + 1] = 0.3f + (float)((r >> 8) & 255) / 255.0f;
+        ta += at[i + 1]; fa += to[i + 1];
+    }
+    at[0] = to[0] = 0;
+    for (int i = 1; i <= N; ++i) { at[i] = at[i - 1] + at[i] / ta; to[i] = to[i - 1] + to[i] / fa; }
+    for (int i = 0; i < N; ++i) {
+        if (x > at[i + 1] && i < N - 1) continue;
+        const float u = (x - at[i]) / (at[i + 1] - at[i]);
+        const float burst = u < 0.25f ? u / 0.25f : 1.0f;   /* jumps in the first quarter, then stalls */
+        const float f = to[i] + (to[i + 1] - to[i]) * burst;
+        return f > 1.0f ? 1.0f : f;
+    }
+    return 1.0f;
 }
 
 /* how long the card stays fully up: the sortie card into a fight, the debrief back */
@@ -116,7 +142,7 @@ void ui_transition_draw(float hud_w, uint64_t now_ms) {
     static const char *const k_dots[] = { "PREPARING AC", "PREPARING AC.", "PREPARING AC..", "PREPARING AC..." };
     static const char *const k_back[] = { "RETURNING", "RETURNING.", "RETURNING..", "RETURNING..." };
     acr_hud_text_size(cx + 18, cy + 28, (back ? k_back : k_dots)[(t / 180) % 4], 12, 0xf1, 0xe6, 0xc8, a);
-    const float p = t < hold ? (float)t / (float)hold : 1.0f;   /* fills over the hold */
+    const float p = stutter_fill(t < hold ? (float)t / (float)hold : 1.0f, (uint32_t)g_start_ms);
     acr_hud_rect(cx + 18, cy + 54, cw - 36, 6, 0x3b, 0x39, 0x36, a, 1);
     acr_hud_rect(cx + 18, cy + 54, (cw - 36) * p, 6, 0xd8, 0x32, 0x2a, a, 1);
 }
