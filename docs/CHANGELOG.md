@@ -12,8 +12,7 @@ HD-X1487, XCL-01, AN-K1, LN-1001B, GBG-10000, **QX-9009** (FCS, in place of his 
 WM-S40/2 (back R), LS-2001, WG-XP2000; colours base 36/10/10, optional 12/12/12, detail 44/12/12, joint 8/8/8; the
 **ACR UTILITY (HARD)** brain; full **Human PLUS** (level 9). Parts are found by name; a missing one keeps the disc's part (logged). His fight plays
 song "9" instead of a random fight song: XA id **54** (`g_nineball_song`), from the Final Mission's `B54` music code
-(msg 118, `docs/research/recomp/sound-map.md` section 7). Not confirmed by ear: if it's the wrong song, try 38
-(the Final Mission's msgs 120/121).
+(msg 118, `docs/research/recomp/sound-map.md` section 7). Confirmed by ear (owner, 2026-11-30).
 
 His fight is always on **Green Silo** (stage 27, `g_nineball_stage`), whatever stage is picked; change the
 number for a special stage later.
