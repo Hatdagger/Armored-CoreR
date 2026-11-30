@@ -42,6 +42,41 @@ int disc_pick_poll(char *out, size_t out_size) {
     return s;
 }
 
+#ifdef SDL_PLATFORM_ANDROID
+/* Some file providers (2026-11-29: the user's tablet) give an fd that can't
+ * be reopened as /proc/self/fd/N. Then the image is copied from the open
+ * stream into the app's storage (deleted again by disc_pick_close). */
+static int copy_in(disc_pick_file *keep, Sint64 size, char *path, size_t path_size, char *err, size_t err_size) {
+    char *pref = SDL_GetPrefPath("Hatdagger", "Armored-CoreR");
+    SDL_snprintf(keep->copy, sizeof keep->copy, "%spicked-disc.%s", pref ? pref : "",
+                 size % 2352 != 0 && size % 2048 == 0 ? "iso" : "bin");
+    SDL_free(pref);
+    SDL_SeekIO(keep->io, 0, SDL_IO_SEEK_SET);
+    FILE *out = fopen(keep->copy, "wb");
+    if (!out) {
+        SDL_snprintf(err, err_size, "Could not copy the picked file:\nno room in the app's storage?");
+        keep->copy[0] = 0;
+        return 0;
+    }
+    static char buf[1 << 20];
+    Sint64 done = 0;
+    size_t n;
+    while ((n = SDL_ReadIO(keep->io, buf, sizeof buf)) > 0) {
+        if (fwrite(buf, 1, n, out) != n) break;
+        done += (Sint64)n;
+    }
+    if (fclose(out) != 0 || done != size) {
+        remove(keep->copy);
+        keep->copy[0] = 0;
+        SDL_snprintf(err, err_size, "Could not copy the picked file.\nIs there %d MB free on the tablet?",
+                     (int)(size / (1024 * 1024)) + 1);
+        return 0;
+    }
+    SDL_strlcpy(path, keep->copy, path_size);
+    return 1;
+}
+#endif
+
 int disc_pick_local(const char *picked_path, disc_pick_file *keep, char *path, size_t path_size,
                     char *err, size_t err_size) {
     SDL_zerop(keep);
@@ -64,7 +99,11 @@ int disc_pick_local(const char *picked_path, disc_pick_file *keep, char *path, s
         return 0;
     }
     FILE *fp = (FILE *)SDL_GetPointerProperty(SDL_GetIOProperties(keep->io), SDL_PROP_IOSTREAM_STDIO_FILE_POINTER, NULL);
-    if (!fp) { SDL_snprintf(err, err_size, "Could not read the picked file."); disc_pick_close(keep); return 0; }
+    if (!fp) {
+        if (copy_in(keep, size, path, path_size, err, err_size)) return 1;
+        disc_pick_close(keep);
+        return 0;
+    }
     SDL_snprintf(path, path_size, "/proc/self/fd/%d", fileno(fp));
     /* The importer tells a .bin (2352-byte sectors) from an .iso (2048) by
      * the name; a picked file has none, so an .iso gets a link named .iso. */
@@ -78,8 +117,8 @@ int disc_pick_local(const char *picked_path, disc_pick_file *keep, char *path, s
     }
     FILE *probe = fopen(path, "rb");
     if (!probe) {
-        SDL_snprintf(err, err_size, "Could not read the picked file from here.\n"
-                     "Copy the .bin into Downloads and pick it there.");
+        if (keep->link[0]) { unlink(keep->link); keep->link[0] = 0; }
+        if (copy_in(keep, size, path, path_size, err, err_size)) return 1;
         disc_pick_close(keep);
         return 0;
     }
@@ -95,6 +134,7 @@ int disc_pick_local(const char *picked_path, disc_pick_file *keep, char *path, s
 void disc_pick_close(disc_pick_file *keep) {
 #ifdef SDL_PLATFORM_ANDROID
     if (keep->link[0]) unlink(keep->link);
+    if (keep->copy[0]) remove(keep->copy);
 #endif
     if (keep->io) SDL_CloseIO(keep->io);
     SDL_zerop(keep);
