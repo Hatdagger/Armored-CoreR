@@ -2,6 +2,50 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-11-30: Arena results offer End, Retry and Next; arena challenges locked to the game's rules again
+
+**Why.** Owner: after an arena fight, END / RETRY / NEXT (NEXT only on a win); only opponents already beaten or
+the next one above you can be challenged; the MoA sub arena stays open to anyone.
+
+**Old behaviour.** The result window had only "A: GO ON" back to the ladder. Since 2026-11-29 every rank was
+open (`all_open()` defaulted on, ACR_ARENA_LOCKS=1 to lock).
+
+**New behaviour.**
+- `arena.c`: the result window has END (the ladder, as before), RETRY (the same opponent, wherever they now
+  stand) and NEXT (won only: the rank just above you; in the sub arena the next one not beaten yet). Left/Right
+  choose, A picks; RETRY/NEXT go straight to the VS screen with the same stage. A default win has no RETRY.
+- `all_open()` is off by default: the rules in `acr_gen1_arena.c` decide (rematch below you, next rank up,
+  sub arena anyone). ACR_ARENA_UNLOCK=1 still opens everything for testing.
+- Fix: the ladder's challengeable names now really draw yellow (a colour macro inside `?:` gave the wrong colour).
+
+**Way back.** Revert this commit; or set ACR_ARENA_UNLOCK=1 to reopen every rank.
+
+## 2026-11-30: The disc's own fight music; every loading screen stops the music
+
+**Why.** Owner: import the games' own audio; music stops whenever a loading screen comes up.
+
+**New behaviour.**
+- `music.c/.h` (new): plays Master of Arena's XA songs (GG/BGM/BGM00-03.XA, id = file x 16 + channel, ACG1PLUS
+  sound-map.md) decoded as they play from the import's raw copy (`disc/GG/BGM/*.raw2352`): no new disc read.
+  Loops at the song's end. Own audio stream, separate from the sound effects.
+- `main.c`: every loading card (into a fight or back to the hub) calls `music_stop()`. Once the card is down in
+  a fight, one of the disc's ten VS/Arena songs (16 17 19 20 23 32 33 38 50 54) starts. Missions stay silent.
+- SETTINGS > SOUND: new MUSIC volume (default 7), saved as `music_volume`.
+- Not yet: the garage/menu song. On the disc it is a sequenced SEQ + VAB (MENU_VAB.T 2-4), not XA, so it needs a
+  small sequencer; when it comes, it uses the same stop on loading cards.
+
+**Way back.** Revert this commit (settings.txt keeps a harmless music_volume line).
+
+## 2026-11-30: Air slash beam stays visible longer; the NEW MAIL notice no longer says where mail is; optional parts only in Assembly
+
+**New behaviour.**
+- `fx.c` `beam_strobe`: the air slash's beam shows through tick 20 (was 10, the disc's) and on two ticks of
+  three (was every other), so it is easier to see. Hit reach and timing are unchanged.
+- `mail.c`: the notice reads NEW MAIL / FROM RAVEN NET / A: OK (no "READ IT UNDER MISSION > MAIL").
+- `garage.c`: OPTIONAL PARTS removed from the hub's garage column; it stays as ASSEMBLY's tab.
+
+**Way back.** Revert this commit.
+
 ## 2026-11-30: Updates that need more from your disc now read it on start and tell you
 
 **Why.** Owner: if an update needs data from the disc, the player should be notified and it should happen
