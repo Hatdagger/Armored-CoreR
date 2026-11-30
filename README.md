@@ -11,6 +11,47 @@ the first three generations can fight each other in one game.
 
 **No game data is included.** You import it from your own discs.
 
+## How to play
+
+### What you need
+- **Armored Core: Master of Arena** (USA, SLUS-01030), disc 1, as a disc image: the **.bin** (with its
+  .cue on PC). **Required.** The parts, ACs, arenas, sounds and Master of Arena's missions come from it.
+- **Armored Core: Project Phantasma** (USA, SLUS-00670), as a .bin. **Optional.** It adds the Phantasma
+  arena and its 17 missions.
+- About **1 GB free** for the import (Android needs about 1 GB more while it imports).
+- A **controller** is recommended. Keyboard works on PC; Android has no touch controls yet.
+
+Rip the discs from your own copies. No game data comes with Armored-CoreR.
+
+### Download
+Get the newest build from the **Releases** page:
+
+| System | File |
+| --- | --- |
+| Windows | `armored-corer-windows-x64.zip`: unzip it anywhere |
+| Linux / Steam Deck | `armored-corer-linux-x64.tar.gz`: unpack it anywhere |
+| Android (arm64) | `armored-corer-android.apk`: open it on the device and allow installing it |
+
+### First start
+1. **PC:** start `armored-corer` (`armored-corer.exe` on Windows) and drag your Master of Arena `.cue` or
+   `.bin` onto its window. You can also drop it onto the program in your file manager.
+   **Android:** start the app, press **A** (or tap the screen) and pick the Master of Arena **.bin**.
+2. Wait a minute or two while it imports. The import is kept with your saves, so the disc image isn't
+   needed again.
+3. **To add Project Phantasma:** open **ARENA → PHANTASMA ARENA** and press A ("ADD PROJECT PHANTASMA
+   DISC"), or use **SYSTEM → SETTINGS → RE-IMPORT DISC**, then pick its .bin.
+
+### What there is to play
+This is mostly an **arena demo**:
+- **ARENA:** Master of Arena's and Phantasma's ranking ladders. Everything is open for now.
+- **GARAGE / PARTS SHOP:** build and paint your AC.
+- **ROGUE ARENA:** a run of fights with parts as prizes.
+- **NETWORK:** split screen, LAN and online versus and co-op.
+- **MISSIONS:** every disc mission loads, but each one is a "destroy everything" stand-in for now.
+
+Buttons can be changed on **SYSTEM → SETTINGS → CONTROLS**. The game updates itself from **SYSTEM →
+SETTINGS → UPDATES**. More for Android in `docs/ANDROID.md`.
+
 ## Current goal
 
 A Master of Arena style gameplay loop with arenas and online play.
