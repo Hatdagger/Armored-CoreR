@@ -2,6 +2,28 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-11-30: Mail inbox with update mail and NEW MAIL notice; UPDATES at the top of settings
+
+**Why.** Owner: updates first in settings; after an update, a new-mail notice with a sound that has to be
+acknowledged, a mail listing what changed, and a glow on MAIL while anything is unread.
+
+**Old behaviour.** UPDATES sat fifth in SETTINGS (and in the hub's SYSTEM column). The hub's MAIL opened
+Mission Select. Nothing told the player what an update changed.
+
+**New behaviour.**
+- `garage.c`: UPDATES first in SETTINGS and the hub's SYSTEM column. MAIL opens the inbox (`GC_MAIL`) and glows
+  amber, pulsing, while there is unread mail.
+- `mail.c/.h` (new): the inbox in `<pref>/mail.txt` (not touched by saves / new game), newest first, up to 40.
+  On start, the changelog's headings built into the game (CMake writes `gen/acr_changelog.inc` from this file's
+  `## date: title` lines) are compared with the newest one the last build had; newer entries become a
+  "SYSTEM UPDATE: BUILD N" mail from RAVEN NET, and a NEW MAIL notice with a two-note chime (ours; `SFX_MAIL`)
+  covers the hub until A is pressed (kept across restarts until then). The first start ever sends nothing.
+  Inbox: big rows, unread marked, A reads (scrolls with up/down), B back. 240p-readable sizes.
+- `update.c`: `update_build_number()` for the mail's subject.
+- So each changelog heading here is what players read: keep them plain.
+
+**Way back.** Revert this commit (mail.txt is left in the pref folder, harmless).
+
 ## 2026-11-30: Radar from ACG1PLUS radar.md; blade trail follows the beam's strobe
 
 **Why.** ACG1PLUS finished the radar mapping (branch mapping/radar, Phantasma VS HUD 0x8004F504). Owner wanted

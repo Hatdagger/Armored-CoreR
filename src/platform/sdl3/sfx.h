@@ -61,6 +61,7 @@ enum {
     SFX_UI_BACK, SFX_UI_CURSOR, SFX_UI_OK, SFX_UI_EQUIP,   /* the menu bank's (sfx/menu-*.wav) */
     SFX_VS_SHOT, SFX_VS_SHOT_LAST, SFX_VS_DOOR,           /* Rogue Arena's VS screen (rogue_sound.c) */
     SFX_WIN_STING, SFX_WIN_TICK,                          /* its victory screen */
+    SFX_MAIL,                                             /* NEW MAIL (mail.c makes it) */
     SFX_UI_COUNT
 };
 /* Plays one, centred, at its own level. */
