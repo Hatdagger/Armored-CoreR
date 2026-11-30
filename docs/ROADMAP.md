@@ -451,3 +451,15 @@ Later: list every part whose numbers differ between Project Phantasma and Master
 `feel-diff.md` has the list; e.g. the five generators' output, WC-IR24's weight, caterpillar defence), and let the
 player choose which game's spec to use, globally or per part. Current default: Master of Arena for every part (owner, 2026-11-28), generators included.
 
+
+## Xbox release plan (decided 2026-11-29)
+
+- Ship two forms: a plain **default.xbe** and an **xiso** (so it runs on
+  emulators such as xemu as well as real hardware).
+- **xbe:** looks for the Armored Core .bin files in the same folder as the
+  xbe itself. No other search paths.
+- **xiso:** never shipped prebuilt with game data. The user builds it on
+  their own PC with a script/tool from the release: they drop their .bin
+  files in first, then the tool packs xbe + bins into the xiso.
+- Today the Xbox build is only a core smoke test; this plan applies once the
+  real Xbox shell exists.
