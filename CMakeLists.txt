@@ -270,7 +270,22 @@ if(ACR_BUILD_GAME)
                    src/platform/sdl3/fx.c src/platform/sdl3/sfx.c src/platform/sdl3/rogue_sound.c
                    src/platform/sdl3/disc_pick.c
                    src/platform/sdl3/vs_screen.c src/platform/sdl3/emblem.c
-                   src/platform/sdl3/missions.c src/platform/sdl3/ui_style.c)
+                   src/platform/sdl3/missions.c src/platform/sdl3/ui_style.c src/platform/sdl3/mail.c)
+    # MAIL's update mail: the changelog's headings ("## date: title"), built in.
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/docs/CHANGELOG.md)
+    file(STRINGS ${CMAKE_CURRENT_SOURCE_DIR}/docs/CHANGELOG.md ACR_CHANGE_HEADS REGEX "^## ")
+    set(ACR_CHANGELOG_INC "")
+    foreach(h IN LISTS ACR_CHANGE_HEADS)
+        string(REGEX REPLACE "^## +" "" h "${h}")
+        string(REPLACE "\\" "\\\\" h "${h}")
+        string(REPLACE "\"" "\\\"" h "${h}")
+        if(h MATCHES "^([0-9-]+): *(.*)$")
+            string(APPEND ACR_CHANGELOG_INC "{ \"${CMAKE_MATCH_1}\", \"${CMAKE_MATCH_2}\" },\n")
+        else()
+            string(APPEND ACR_CHANGELOG_INC "{ \"\", \"${h}\" },\n")
+        endif()
+    endforeach()
+    file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/gen/acr_changelog.inc "${ACR_CHANGELOG_INC}")
     if(ANDROID)
         # The game is libmain.so; SDL's Java activity starts it.
         add_library(armored-corer SHARED ${ACR_GAME_SOURCES})
@@ -287,6 +302,7 @@ if(ACR_BUILD_GAME)
         add_library(acr_render_gl STATIC src/render/acr_render_gl.c)
     endif()
     target_include_directories(acr_render_gl PUBLIC src/render)
+    target_include_directories(armored-corer PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/gen)
     target_link_libraries(armored-corer PRIVATE acr_core acr_gen1 acr_gen2_link acr_import_lib acr_model acr_light acr_render_gl acr_net acr_upnp_io ${ACR_SDL_TARGET})
     # CI passes the Actions run number so the PC updater knows its build.
     set(ACR_BUILD_NUMBER 0 CACHE STRING "Build number (CI run number; 0 = local build)")

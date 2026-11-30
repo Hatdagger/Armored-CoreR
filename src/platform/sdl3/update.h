@@ -25,5 +25,7 @@ void update_open(update_ui *ui);
 /* Returns 1 when the page is left. */
 int  update_input(update_ui *ui, garage_action a);
 void update_draw(update_ui *ui, float hud_w);
+/* This build's number, 0 if unknown (MAIL's update mail). */
+int  update_build_number(void);
 
 #endif

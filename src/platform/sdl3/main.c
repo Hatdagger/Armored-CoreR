@@ -60,6 +60,7 @@
 #include "controls.h"
 #include "settings.h"
 #include "update.h"
+#include "mail.h"
 #include "battle_hud.h"
 #include "battle_warn.h"
 #include "fx.h"
@@ -709,6 +710,7 @@ static int next_part(const char *dir, int parts[SLOT_COUNT], int slot, demo_ac *
 #define MODE_SETTINGS   14
 #define MODE_UPDATE     15   /* SETTINGS > UPDATES (Android, Windows, Linux) */
 #define MODE_SPLIT      16   /* MULTIPLAYER > SPLIT SCREEN */
+#define MODE_MAIL       30   /* MISSION > MAIL: the inbox (mail.c) */
 #define MODE_SAVES      17   /* SYSTEM > SAVE / LOAD: the save list (and player 2's save pick) */
 static int g_ai_mode = 0;
 static int g_was_fight;                  /* the last frame drawn was the fight (menu A latch) */
@@ -1891,6 +1893,7 @@ int main(int argc, char **argv) {
     acr_import_refresh(dir);          /* older imports: the menu sounds, the emblems, the mission units */
     sfx_open(dir);                    /* the menus' clicks too */
     menu_sound_polish();              /* the clicks' finish (rogue_sound.c) */
+    mail_startup(update_build_number());   /* a new build: the update mail and its NEW MAIL notice */
     sfx_set_volume((float)g_settings.fx_volume / 10.0f, (float)g_settings.menu_volume / 10.0f);
     rogue_init(dir, &g_catalog, g_part_names);
     rogue_set_ac_drawer(rogue_draw_ac);
@@ -1904,6 +1907,8 @@ int main(int argc, char **argv) {
     settings_ui sui;
     settings_open(&sui, 0);
     update_ui uui;
+    mail_ui mui;
+    SDL_zero(mui);
     memset(&uui, 0, sizeof uui);
     int mode = g_direct_test ? 1 : 0;   /* MODE_GARAGE, MODE_FIGHT, the network screens, MODE_ROGUE, MODE_CONTROLS */
     garage_ui gui;
@@ -2193,6 +2198,13 @@ int main(int argc, char **argv) {
                 if (sc != SM_NONE) scmd = sc;
                 continue;
             }
+            if (mode == MODE_MAIL) {   /* MISSION > MAIL */
+                garage_action ga = GA_NONE;
+                if (e.type == SDL_EVENT_KEY_DOWN) ga = key_action(e.key.scancode);
+                if (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) ga = button_action(e.gbutton.button);
+                if (mail_input(&mui, ga)) mode = 0;
+                continue;
+            }
             if (mode == MODE_UPDATE) {   /* SETTINGS > UPDATES */
                 garage_action ga = GA_NONE;
                 if (e.type == SDL_EVENT_KEY_DOWN) ga = key_action(e.key.scancode);
@@ -2382,6 +2394,7 @@ int main(int argc, char **argv) {
                 garage_action ga = GA_NONE;
                 if (e.type == SDL_EVENT_KEY_DOWN) ga = key_action(e.key.scancode);
                 if (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) ga = button_action(e.gbutton.button);
+                if (mail_notice_input(ga)) continue;   /* NEW MAIL waits for A */
                 const garage_command c = garage_input(&gui, &gdata, ga);
                 if (c != GC_NONE) gcmd = c;
                 continue;
@@ -3422,6 +3435,19 @@ int main(int argc, char **argv) {
             if (d == GA_NONE) d = script_action();
             if (update_input(&uui, d)) mode = 0;
         }
+        if (mode == MODE_MAIL) {
+            garage_action d = pad_direction(pads[0], SDL_GetTicks());
+            if (d == GA_NONE) d = script_action();
+            if (mail_input(&mui, d)) mode = 0;
+        }
+        if (mode == MODE_MAIL) {
+            int pw = 0, ph = 0;
+            SDL_GetWindowSizeInPixels(window, &pw, &ph);
+            if (pw < 1 || ph < 1) { SDL_Delay(10); continue; }
+            acr_render_begin(pw, ph, 18, 22, 28);
+            mail_draw(&mui, acr_render_hud(0, 0, pw, ph));
+            goto present;
+        }
         if (mode == MODE_UPDATE) {
             int pw = 0, ph = 0;
             SDL_GetWindowSizeInPixels(window, &pw, &ph);
@@ -3499,7 +3525,7 @@ int main(int argc, char **argv) {
             SDL_Gamepad *gpad_ = g_split_garage == 1 ? p2_pad(pads) : g_split_garage == 0 && pads[1] == NULL ? NULL : pads[0];
             garage_action dir_action = pad_direction(gpad_, SDL_GetTicks());
             if (dir_action == GA_NONE) dir_action = script_action();
-            if (dir_action != GA_NONE) {
+            if (dir_action != GA_NONE && !mail_notice_input(dir_action)) {
                 const garage_command c = garage_input(&gui, &gdata, dir_action);
                 if (c != GC_NONE) gcmd = c;
             }
@@ -3537,6 +3563,7 @@ int main(int argc, char **argv) {
                 if (arena_take_import()) { disc_pick_open(window); g_pp_picking = 1; }   /* hub PP ARENA, no disc yet */
             }
             if (gcmd == GC_MISSIONS) { missions_open(); mode = MODE_MISSIONS; }
+            if (gcmd == GC_MAIL) { mail_open(&mui); mode = MODE_MAIL; }
             if (gcmd == GC_CONTROLS) { controls_open(&cui); mode = MODE_CONTROLS; }
             if (gcmd == GC_VIDEO || gcmd == GC_AUDIO || gcmd == GC_AI) {
                 settings_open(&sui, gcmd == GC_AI ? SETTINGS_PAGE_AI : gcmd == GC_AUDIO);
@@ -3879,6 +3906,7 @@ int main(int argc, char **argv) {
                     draw_menu_part(ckind, cindex, ph, ox, oy, ow, oh, (unsigned)(now_ms / 16));
             }
             garage_draw(&gui, &gdata, acr_render_hud(0, 0, pw, ph), elapsed);
+            mail_notice_draw(acr_render_hud(0, 0, pw, ph), SDL_GetTicks());   /* NEW MAIL over the hub */
             goto present;
         }
         /* A screen above (the garage's hub, the net screens) can switch to a

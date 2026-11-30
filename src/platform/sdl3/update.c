@@ -428,3 +428,6 @@ void update_draw(update_ui *ui, float hud_w) {
     acr_hud_text(lx + 16, 278, "THE IMPORT AND YOUR SAVES ARE KEPT.", DIM);
     ui_footer(hud_w, "UP/DOWN CHOOSE   A SELECT   B BACK", NULL);
 }
+
+/* This build's number (Android: the APK's; PC: the CI run), 0 if not known. */
+int update_build_number(void) { return local_build(); }

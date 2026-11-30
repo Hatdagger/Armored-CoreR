@@ -1,4 +1,5 @@
 #include "garage.h"
+#include "mail.h"
 #include "ui_style.h"
 #include "arena.h"
 #include "emblem.h"
@@ -65,7 +66,7 @@ static const char *const k_menu_info[M_COUNT][2] = {
     [M_AR_MOA_SUB] = { "MASTER OF ARENA'S", "LOWER-TIER RANKED BOUTS." },
     [M_AR_EX] = { "THE EX ARENAS:", "UNLOCKED CHALLENGERS." },
     [M_MISSIONS] = { "CONTRACTS FROM RAVEN NET.", "" },
-    [M_MAIL] = { "MISSION MAIL AND BRIEFINGS.", "(OPENS MISSION SELECT.)" },
+    [M_MAIL] = { "MESSAGES FROM RAVEN NET:", "UPDATES AND NEWS." },
 };
 /* The hangar menu's columns, left to right; GARAGE is in focus at the start. */
 enum { X_SYSTEM, X_DATA, X_VERSUS, X_ARENA, X_GARAGE, X_MISSION, X_COLS };
@@ -84,7 +85,7 @@ static int item_available(int id) {
 }
 
 static const int k_col_items[X_COLS][X_ROWS_MAX + 1] = {   /* -1 ends a column */
-    { M_CONTROLS, M_AUDIO, M_VIDEO, M_AI, M_UPDATES, M_REIMPORT, M_QUIT, -1 },
+    { M_UPDATES, M_CONTROLS, M_AUDIO, M_VIDEO, M_AI, M_REIMPORT, M_QUIT, -1 },
     { M_SAVE, M_LOAD, M_NEWGAME, -1 },
     { M_SPLIT, M_LAN, M_ONLINE, -1 },
     { M_AR_PP, M_AR_MOA, M_AR_MOA_SUB, M_AR_EX, M_ROGUE, -1 },
@@ -107,7 +108,7 @@ static const int k_page_system[] = { M_SAVE, M_LOAD, M_NEWGAME, M_SETTINGS, M_QU
 /* RE-IMPORT DISC: import a disc again over the old import (saves kept).
  * UPDATES on every platform with an updater (update.h): Android reads
  * android-latest, Windows / Linux (Steam Deck) read desktop-latest. */
-static const int k_page_settings[] = { M_CONTROLS, M_VIDEO, M_AUDIO, M_AI, M_UPDATES, M_REIMPORT, M_BACK };
+static const int k_page_settings[] = { M_UPDATES, M_CONTROLS, M_VIDEO, M_AUDIO, M_AI, M_REIMPORT, M_BACK };
 static const int k_page_rogue[] = { M_ASSEMBLY, M_EXIT_RUN };
 static const char *const k_page_title[GARAGE_PAGES] = { "MAIN MENU", "GARAGE", "SYSTEM", "SETTINGS" };
 static const int k_page_parent[GARAGE_PAGES] = { GARAGE_PAGE_MAIN, GARAGE_PAGE_MAIN, GARAGE_PAGE_MAIN, GARAGE_PAGE_SYSTEM };
@@ -404,7 +405,8 @@ static garage_command choose(garage_ui *ui, garage_data *d, int id, int *err) {
         case M_AR_MOA_SUB: ui->arena_row = 1; return GC_ARENA;
         case M_AR_MOA: ui->arena_row = 2; return GC_ARENA;
         case M_AR_EX: ui->arena_row = 3; return GC_ARENA;
-        case M_MISSIONS: case M_MAIL: return GC_MISSIONS;
+        case M_MISSIONS: return GC_MISSIONS;
+        case M_MAIL: return GC_MAIL;
         case M_CONTROLS: return GC_CONTROLS;
         case M_VIDEO: return GC_VIDEO;
         case M_AUDIO: return GC_AUDIO;
@@ -1012,6 +1014,14 @@ static void xmb_draw(garage_ui *ui, const garage_data *d, float hud_w, int elaps
         const int avail = item_available(id);
         uint8_t r = on ? 0xc8 : 0x5f, g = on ? 0xff : 0x9d, b = on ? 0xe6 : 0x84;
         if (!avail) { r = on ? 0x8a : 0x48; g = on ? 0x96 : 0x52; b = on ? 0x92 : 0x50; }   /* greyed */
+        if (id == M_MAIL && mail_unread()) {   /* unread mail: the entry glows amber, pulsing */
+            const float pulse = 0.5f + 0.5f * SDL_sinf((float)SDL_GetTicks() * 0.006f);
+            const float gx = fx + 10 * k + 22 * k + 8 - 6, gy = y - 4, gw = (float)SDL_strlen(k_menu[id]) * ts + 22 * k + 22;
+            for (int ring = 3; ring >= 1; --ring)
+                acr_hud_rect(gx - 22 * k - ring * 3, gy - ring * 3, gw + ring * 6, 22 * k + 8 + ring * 6,
+                             255, 190, 60, (uint8_t)(a * (0.10f + 0.18f * pulse) / ring), 1);
+            r = 255; g = (uint8_t)(200 + 40 * pulse); b = 90;
+        }
         hangar_icon(6 + j, fx + 10 * k, y, 22 * k, r, g, b, a);
         const float tx = fx + 10 * k + 22 * k + 8, ty = y + (22 * k - ts) * 0.5f;
         acr_hud_text_size(tx, ty, k_menu[id], ts, r, g, b, a);
