@@ -62,6 +62,7 @@
 #include "update.h"
 #include "mail.h"
 #include "music.h"
+#include "ambience.h"
 #include "battle_hud.h"
 #include "battle_warn.h"
 #include "fx.h"
@@ -1907,6 +1908,8 @@ int main(int argc, char **argv) {
     const int disc_refreshed = acr_import_refresh_notify(dir, refresh_notice, window);
     sfx_open(dir);                    /* the menus' clicks too */
     music_open(dir);                  /* the disc's songs, from the import (music.c) */
+    ambience_open(dir);               /* the stage's own loop, e.g. Ocean Platform's water (ambience.c) */
+    ambience_set_volume((float)g_settings.fx_volume / 10.0f);
     music_set_volume((float)g_settings.music_volume / 10.0f);
     menu_sound_polish();              /* the clicks' finish (rogue_sound.c) */
     mail_startup(update_build_number());   /* a new build: the update mail and its NEW MAIL notice */
@@ -3243,6 +3246,7 @@ int main(int argc, char **argv) {
                 g_smooth_anim = g_settings.smooth_anim;
                 demo_stage_mirror = g_settings.world_mirror;
                 sfx_set_volume((float)g_settings.fx_volume / 10.0f, (float)g_settings.menu_volume / 10.0f);
+                ambience_set_volume((float)g_settings.fx_volume / 10.0f);
                 music_set_volume((float)g_settings.music_volume / 10.0f);
                 if (sui.page == 1) sfx_ui(SFX_UI_CURSOR);   /* hear the new menu volume */
             }
@@ -5055,7 +5059,13 @@ int main(int argc, char **argv) {
             else if (!fight_song_done && !ui_transition_holding(tnow)) {
                 fight_song_done = 1;
                 if (g_rogue_fight != 3) music_play(music_fight_song(SDL_rand_bits()));
+                if (g_stage_on) ambience_start(g_stage_id);
             }
+            /* Victory or loss: the song fades out and the stage's own sound
+             * carries on alone, as in the game (owner, 2026-11-30). */
+            if (mode == MODE_FIGHT && round_over && music_playing() >= 0 && music_playing() != MUSIC_MENU)
+                music_fade_out(2000);
+            music_tick();
             /* Every menu screen (garage, hub, arena list, ...) plays the disc's
              * menu song once the fade is done, as the game does at its menus
              * (menu_song.c). It carries on across menu pages; a fight's card
@@ -5116,6 +5126,7 @@ int main(int argc, char **argv) {
     for (int k = 0; k < 2; ++k) if (pads[k]) SDL_CloseGamepad(pads[k]);
     sfx_close();
     music_close();
+    ambience_close();
     SDL_GL_DestroyContext(gl);
     SDL_DestroyWindow(window);
     SDL_Quit();

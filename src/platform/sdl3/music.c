@@ -29,7 +29,8 @@ static int g_old[2], g_older[2]; /* decoder history, per side */
 static float g_volume = 0.7f;
 static char g_dir[1100];
 static int g_menu;               /* the menu song is playing (menu_song.c) */
-static int g_menu_loaded;        /* -1 tried and not in the import */
+static int g_menu_loaded;
+static Uint64 g_fade_at, g_fade_ms;   /* a fade-out in progress (music_fade_out) */        /* -1 tried and not in the import */
 
 static const int k_k0[4] = { 0, 60, 115, 98 };
 static const int k_k1[4] = { 0, 0, -52, -55 };
@@ -132,7 +133,7 @@ void music_close(void) {
 
 void music_set_volume(float v) {
     g_volume = SDL_clamp(v, 0.0f, 1.0f);
-    if (g_stream) SDL_SetAudioStreamGain(g_stream, g_volume);
+    if (g_stream && !g_fade_at) SDL_SetAudioStreamGain(g_stream, g_volume);
 }
 
 int music_play(int song) {
@@ -142,6 +143,7 @@ int music_play(int song) {
     SDL_snprintf(path, sizeof path, "%s/disc/GG/BGM/BGM%02d.XA.raw2352", g_dir, song / 16);
     SDL_IOStream *f = SDL_IOFromFile(path, "rb");
     if (!f) { SDL_Log("music: no %s (import without the music)", path); return 0; }
+    if (g_fade_at) { g_fade_at = 0; SDL_SetAudioStreamGain(g_stream, g_volume); }
     SDL_LockAudioStream(g_stream);
     if (g_file) SDL_CloseIO(g_file);
     g_file = f;
@@ -167,6 +169,24 @@ void music_stop(void) {
     SDL_UnlockAudioStream(g_stream);
 }
 
+void music_fade_out(int ms) {
+    if (!g_stream || g_fade_at || music_playing() < 0) return;
+    g_fade_at = SDL_GetTicks();
+    g_fade_ms = ms > 0 ? (Uint64)ms : 1;
+}
+
+void music_tick(void) {
+    if (!g_stream || !g_fade_at) return;
+    const Uint64 t = SDL_GetTicks() - g_fade_at;
+    if (t >= g_fade_ms || music_playing() < 0) {   /* faded (or stopped meanwhile): silent, gain back */
+        music_stop();
+        g_fade_at = 0;
+        SDL_SetAudioStreamGain(g_stream, g_volume);
+        return;
+    }
+    SDL_SetAudioStreamGain(g_stream, g_volume * (1.0f - (float)t / (float)g_fade_ms));
+}
+
 int music_playing(void) { return g_menu ? MUSIC_MENU : g_channel >= 0 ? g_song : -1; }
 
 int music_play_menu(void) {
@@ -177,6 +197,7 @@ int music_play_menu(void) {
         if (g_menu_loaded < 0) SDL_Log("music: no menu song in %s/unpacked/GG/MS/MENU_VAB (re-import?)", g_dir);
     }
     if (g_menu_loaded < 0) return 0;
+    if (g_fade_at) { g_fade_at = 0; SDL_SetAudioStreamGain(g_stream, g_volume); }
     SDL_LockAudioStream(g_stream);
     if (g_file) { SDL_CloseIO(g_file); g_file = NULL; }
     g_channel = -1;
