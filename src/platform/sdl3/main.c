@@ -4774,6 +4774,22 @@ int main(int argc, char **argv) {
                 hs.enemy_dz = tun ? (tun->z - ac.sz) / 64 : (T->sz - ac.sz) / 64;
                 hs.enemy_up = tun ? -(tun->y - ac.sy) / 64 : -(T->sy - ac.sy) / 64;   /* engine y grows down */
                 hs.enemy_on_radar = tg_alive;
+                /* The stage's boundary boxes (bits 1 yellow, 2 red), shown
+                 * while the AC is inside the outer box (bit 0). */
+                if (g_stage_on && acr_gen1_stage_has_area_rule(&g_stage.collision)) {
+                    const acr_gen1_stage *cs_ = &g_stage.collision;
+                    const uint8_t bits_ = acr_gen1_stage_area_bits(cs_, ac.sx / 64, ac.sy / 64, ac.sz / 64);
+                    hs.area_lines = bits_ & 1;
+                    for (unsigned bi = 0; bi < cs_->bounds && bi < ACR_GEN1_STAGE_BOUNDS; ++bi) {
+                        const acr_gen1_stage_bound *bd = &cs_->bound[bi];
+                        if (bd->bit != 1 && bd->bit != 2) continue;
+                        hs.area_box[bd->bit - 1].x0 = bd->lo[0] - ac.sx / 64;
+                        hs.area_box[bd->bit - 1].x1 = bd->hi[0] - ac.sx / 64;
+                        hs.area_box[bd->bit - 1].z0 = bd->lo[2] - ac.sz / 64;
+                        hs.area_box[bd->bit - 1].z1 = bd->hi[2] - ac.sz / 64;
+                        hs.area_box[bd->bit - 1].on = 1;
+                    }
+                }
                 /* Co-op: every other AC on the radar too, teammates in their own colour. */
                 for (int j = 0; j < nf && hs.others < BATTLE_HUD_MAX_OTHERS; ++j) {
                     if (j == view || (j == tgi && !tun) || battle.f[j].ap <= 0) continue;

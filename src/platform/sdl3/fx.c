@@ -935,7 +935,9 @@ void fx_update(const acr_gen1_battle *b, uint64_t now_ns) {
             if (!ms || !has_blade(&b->f[k]) || b->f[k].ap <= 0) g_trail[k].n = 0;
             else {
                 for (int i = 0; i < g_trail[k].n; ++i) g_trail[k].t[i] += dt;
-                if (!g_trail[k].n || g_trail[k].t[0] >= 12.0f) {
+                /* only while the beam is shown (it strobes, beam_strobe): the
+                 * trail drawn through the hidden ticks hid the flicker */
+                if ((!g_trail[k].n || g_trail[k].t[0] >= 12.0f) && beam_strobe(&b->f[k]) > 0.0f) {
                     fx_rig r;
                     rig_of(b, k, &r);
                     if (r.blade_ok) {
