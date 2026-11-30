@@ -1,13 +1,8 @@
 # Armored-CoreR
 
-An original game engine that plays like the classic Armored Core games, built so
-the first three generations can fight each other in one game.
-
-- **Gen 1** (Armored Core, Project Phantasma, Master of Arena) comes first.
-- **Gen 2** (Armored Core 2, Another Age) and **Gen 3** (Armored Core 3 and its
-  follow-ups) join later. Each keeps its own quirks, strengths and weaknesses.
-- Built to the **original Xbox spec** (64 MB, 733 MHz) so it runs smoothly on
-  low-spec PCs and handhelds, and can be ported to the Xbox itself later.
+An original game engine that plays like the Gen 1 Armored Core games (Armored Core,
+Project Phantasma, Master of Arena), built to run smoothly on low-spec PCs and
+handhelds.
 
 **No game data is included.** You import it from your own discs.
 
@@ -63,7 +58,7 @@ empty arena with Gen 1 movement.
 
 | Part | State |
 | --- | --- |
-| Core: fixed-point math, fixed-step clock, Xbox memory budget | done |
+| Core: fixed-point math, fixed-step clock, small memory budget | done |
 | Disc importer (`acr-import`) for Master of Arena | works on a real disc |
 | Window and input shell (SDL3) | first version |
 | Gen 1 timing: 22.0 logic steps a second, measured from MoA | done |
@@ -77,7 +72,6 @@ empty arena with Gen 1 movement.
 | Lock-on, guns, missiles (lock cursor, volleys, flight, giving up), blade, interceptor, damage: following the AC1Recomp fork's mapping of the game code | first version |
 | Two players on one machine (split screen) | first version |
 | Renderer: OpenGL 2.1, PS1-style lighting and fog, native resolution | first version |
-| Original Xbox build of the core (nxdk test program) | in automatic builds |
 | Computer opponent (AI presets, AI against AI) | first version |
 | Online: 1v1 and co-op with rollback, over LAN, direct IP, or the internet with mission-briefing codes | first version |
 | Rogue Arena: 19 + 1 ladder, prizes, ghosts (from the AC1Recomp fork) | first version |
