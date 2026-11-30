@@ -219,6 +219,19 @@ static int move_up(acr_gen1_arena_ladder *l, int rank, int me) {
     return me - 1;
 }
 
+/* move_up, plus the step up from the MoA sub arena into MoA ARENA's bottom
+ * rank (2026-11-30: every arena open): you take the rank, the beaten one
+ * takes your sub place. */
+static int climb(acr_gen1_arena_ladder *l, int a, int rank, int me) {
+    if (a == ACR_GEN1_ARENA_MOA && acr_gen1_arena_is_sub(a, me) && !acr_gen1_arena_is_sub(a, rank)) {
+        l->holder[me - 1] = l->holder[rank - 1];
+        l->holder[rank - 1] = ACR_GEN1_ARENA_YOU;
+        if (!l->best || rank < l->best) l->best = (uint8_t)rank;
+        return rank;
+    }
+    return move_up(l, rank, me);
+}
+
 int acr_gen1_arena_result(acr_gen1_arena *s, const acr_gen1_arena_world *w, int a, int rank, int won,
                           acr_gen1_arena_payout *out) {
     acr_gen1_arena_payout p;
@@ -248,7 +261,7 @@ int acr_gen1_arena_result(acr_gen1_arena *s, const acr_gen1_arena_world *w, int 
         if (out) *out = p;
         return 1;
     }
-    p.new_rank = move_up(l, rank, me);
+    p.new_rank = climb(l, a, rank, me);
     const int first = !l->beaten[foe_rank - 1];
     p.money = f && first ? f->prize_money : 0;   /* the first win over it only */
     l->beaten[foe_rank - 1] = 1;
@@ -294,14 +307,15 @@ int acr_gen1_arena_default_win(acr_gen1_arena *s, int a, int rank, acr_gen1_aren
     const int me = acr_gen1_arena_rank(s, a);
     const int d = acr_gen1_arena_holder(s, a, rank);
     if (!me || !d || rank >= me || l->absent[d - 1] != ACR_GEN1_ARENA_ABSENT) return 0;
-    if (!acr_gen1_arena_is_sub(a, rank) && rank != me - 1) return 0;   /* ranked: the next rank only */
+    if (!acr_gen1_arena_is_sub(a, rank) && rank != me - 1 &&
+        !(a == ACR_GEN1_ARENA_MOA && acr_gen1_arena_is_sub(a, me) && rank == ACR_GEN1_ARENA_RANKED)) return 0;   /* ranked: the next rank only */
     l->absent[d - 1] = ACR_GEN1_ARENA_ABSENT_DONE;
     l->beaten[d - 1] = 1;
     if (l->challenges < 0xFFFFu) ++l->challenges;
     if (l->wins < 0xFFFFu) ++l->wins;
     p.won = p.default_win = 1;
     p.old_rank = me;
-    p.new_rank = move_up(l, rank, me);
+    p.new_rank = climb(l, a, rank, me);
     if (out) *out = p;
     return 1;
 }
