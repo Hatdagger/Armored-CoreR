@@ -89,7 +89,7 @@ static const int k_col_items[X_COLS][X_ROWS_MAX + 1] = {   /* -1 ends a column *
     { M_SAVE, M_LOAD, M_NEWGAME, -1 },
     { M_SPLIT, M_LAN, M_ONLINE, -1 },
     { M_AR_PP, M_AR_MOA, M_AR_MOA_SUB, M_AR_EX, M_ROGUE, -1 },
-    { M_ASSEMBLY, M_COLOR, M_EMBLEM, M_SHOP, M_OPTIONS, M_PERFORMANCE, M_TEST, -1 },
+    { M_ASSEMBLY, M_COLOR, M_EMBLEM, M_SHOP, M_PERFORMANCE, M_TEST, -1 },   /* optional parts: ASSEMBLY's tab */
     { M_MISSIONS, M_MAIL, -1 },
 };
 static int col_items(int col) {

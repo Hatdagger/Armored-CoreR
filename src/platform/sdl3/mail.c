@@ -223,8 +223,7 @@ void mail_notice_draw(float hud_w, uint64_t now_ms) {
     ui_popup(x, y, w, h);
     const int on = ((now_ms - g_notice_at) / 400) % 2 == 0;
     acr_hud_text_size(x + w * 0.5f - 8 * 16.0f * 0.5f, y + 22, "NEW MAIL", 16, on ? 255 : 200, on ? 236 : 170, on ? 120 : 90, 255);
-    acr_hud_text_size(x + 24, y + 62, "SYSTEM UPDATE FROM RAVEN NET.", 11, UI_WHITE, 255);
-    acr_hud_text_size(x + 24, y + 80, "READ IT UNDER MISSION > MAIL.", 11, UI_DIM, 255);
+    acr_hud_text_size(x + 24, y + 70, "FROM RAVEN NET.", 11, UI_WHITE, 255);
     acr_hud_text_size(x + w * 0.5f - 7 * 13.0f * 0.5f, y + 114, "A:  OK", 13, UI_HILITE, 255);
 }
 

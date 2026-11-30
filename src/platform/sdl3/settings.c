@@ -12,7 +12,7 @@
 #define DIM UI_DIM
 #define HILITE UI_HILITE
 
-game_settings g_settings = { 0, 1, 0, 1, 7, 7, 0, 0 };
+game_settings g_settings = { 0, 1, 0, 1, 7, 7, 7, 0, 0 };
 
 static const int k_sizes[SETTINGS_WINDOW_SIZES][2] = {
     { 960, 540 }, { 1280, 720 }, { 1600, 900 }, { 1920, 1080 }, { 2560, 1440 },
@@ -25,7 +25,7 @@ void settings_window_size(int index, int *w, int *h) {
 }
 
 void settings_defaults(void) {
-    const game_settings d = { 0, 1, 0, 1, 7, 7, 0, 0, 0, 1 };
+    const game_settings d = { 0, 1, 0, 1, 7, 7, 7, 0, 0, 0, 1 };
     g_settings = d;
 }
 
@@ -66,6 +66,7 @@ void settings_load(void) {
     s->smooth_anim = file_value(t, "smooth_animation", s->smooth_anim, 0, 1);
     s->fx_volume = file_value(t, "fight_volume", s->fx_volume, 0, 10);
     s->menu_volume = file_value(t, "menu_volume", s->menu_volume, 0, 10);
+    s->music_volume = file_value(t, "music_volume", s->music_volume, 0, 10);
     s->ai_utility = file_value(t, "ai_utility", s->ai_utility, 0, 1);
     s->ai_style = file_value(t, "ai_style", s->ai_style, 0, 2);
     s->gen2_test = file_value(t, "gen2_test_opponent", s->gen2_test, 0, 2);
@@ -89,12 +90,13 @@ int settings_save(void) {
         "smooth_animation = %d   # 1 smooth, 0 stepped\n"
         "fight_volume     = %d   # 0..10\n"
         "menu_volume      = %d   # 0..10\n"
+        "music_volume     = %d   # 0..10\n"
         "ai_utility       = %d   # 0 original arena AI, 1 ACR utility brain (hard) everywhere\n"
         "ai_style         = %d   # original AI: 0 each opponent's own disc, 1 Phantasma, 2 Master of Arena\n"
         "gen2_test_opponent = %d # AC TEST opponent: 0 Gen 1, 1 AC2 test AC still, 2 AC2 test AC with AI (Gen 2)\n"
         "map_side         = %d   # 1 maps as on the discs, 0 the old mirrored maps (before 2026-11-29)\n",
         g_settings.fullscreen, g_settings.window, w, h, g_settings.hud_wide, g_settings.smooth_anim,
-        g_settings.fx_volume, g_settings.menu_volume, g_settings.ai_utility, g_settings.ai_style, g_settings.gen2_test,
+        g_settings.fx_volume, g_settings.menu_volume, g_settings.music_volume, g_settings.ai_utility, g_settings.ai_style, g_settings.gen2_test,
         g_settings.world_mirror);
     return n > 0 && n < (int)sizeof text && SDL_SaveFile(path, text, (size_t)n);
 }
@@ -102,7 +104,7 @@ int settings_save(void) {
 /* ---- the page ---- */
 
 enum { V_FULLSCREEN, V_WINDOW, V_HUD, V_ANIM, V_MIRROR, V_COUNT };
-enum { A_FIGHT, A_MENU, A_COUNT };
+enum { A_FIGHT, A_MENU, A_MUSIC, A_COUNT };
 #ifndef ACR_GEN2
 #define ACR_GEN2 0
 #endif
@@ -141,7 +143,7 @@ static void change(settings_ui *ui, int dir) {
         else if (ui->cur == I_STYLE) s->ai_style = (s->ai_style + dir + 3) % 3;
         else s->gen2_test = (s->gen2_test + dir + 3) % 3;
     } else {
-        int *v = ui->cur == A_FIGHT ? &s->fx_volume : &s->menu_volume;
+        int *v = ui->cur == A_FIGHT ? &s->fx_volume : ui->cur == A_MENU ? &s->menu_volume : &s->music_volume;
         *v = SDL_clamp(*v + dir, 0, 10);
     }
     ui->apply = 1;
@@ -161,7 +163,7 @@ int settings_input(settings_ui *ui, garage_action a) {
     }
     if (a != GA_OK) return 0;
     if (ui->cur == values) {   /* STANDARD: this page's defaults */
-        const game_settings d = { 0, 1, 0, 1, 7, 7, 0, 0, 0, 1 };
+        const game_settings d = { 0, 1, 0, 1, 7, 7, 7, 0, 0, 0, 1 };
         if (ui->page == SETTINGS_PAGE_AI) {
             g_settings.ai_utility = d.ai_utility; g_settings.ai_style = d.ai_style; g_settings.gen2_test = d.gen2_test;
         } else if (ui->page == 0) {
@@ -169,7 +171,7 @@ int settings_input(settings_ui *ui, garage_action a) {
             g_settings.hud_wide = d.hud_wide; g_settings.smooth_anim = d.smooth_anim;
             g_settings.world_mirror = d.world_mirror;
         } else {
-            g_settings.fx_volume = d.fx_volume; g_settings.menu_volume = d.menu_volume;
+            g_settings.fx_volume = d.fx_volume; g_settings.menu_volume = d.menu_volume; g_settings.music_volume = d.music_volume;
         }
         ui->apply = 1;
         settings_save();
@@ -196,7 +198,7 @@ void settings_draw(settings_ui *ui, float hud_w, int elapsed_ms) {
     ui_header(hud_w, "SYSTEM", ui->page == SETTINGS_PAGE_AI ? "AI PILOTS" : ui->page ? "SOUND" : "DISPLAY", NULL);
     ui_panel(lx, 40, w, 50 + n * 22.0f);
     static const char *const k_video[V_COUNT] = { "DISPLAY", "WINDOW SIZE", "FIGHT HUD", "ANIMATION", "MAP SIDE" };
-    static const char *const k_audio[A_COUNT] = { "FIGHT SOUNDS", "MENU SOUNDS" };
+    static const char *const k_audio[A_COUNT] = { "FIGHT SOUNDS", "MENU SOUNDS", "MUSIC" };
     static const char *const k_ai[I_ALL] = { "AI BRAIN", "AI STYLE", "TEST OPPONENT" };
     char line[64];
     for (int r = 0; r < n; ++r) {
@@ -216,7 +218,7 @@ void settings_draw(settings_ui *ui, float hud_w, int elapsed_ms) {
             continue;
         }
         if (ui->page) {
-            const int v = r == A_FIGHT ? g_settings.fx_volume : g_settings.menu_volume;
+            const int v = r == A_FIGHT ? g_settings.fx_volume : r == A_MENU ? g_settings.menu_volume : g_settings.music_volume;
             bar(lx + 220, y - 1, v, sel);
             SDL_snprintf(line, sizeof line, "%2d", v);
             acr_hud_text(lx + 352, y, line, sel ? 0xff : 0xe4, sel ? 0xec : 0xe0, sel ? 0xc8 : 0xd4);

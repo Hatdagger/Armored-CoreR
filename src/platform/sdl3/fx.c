@@ -632,7 +632,10 @@ static float blade_glow_k(int k, int ms) { return blade_glow_from(ms, g_slash[k]
  * the even ticks of the lit window; past it, off. */
 static float beam_strobe(const acr_gen1_fighter *f) {
     const int tick = f->swing > 0 ? (f->swing - 1) * 22 / 1000 : 0;
-    if (tick > (f->air_swing ? 10 : 20)) return 0.0f;
+    /* The air slash (disc: ticks 0-10) was hard to see (owner, 2026-11-30):
+     * shown through tick 20 like the ground slash, and on two ticks of three. */
+    if (f->air_swing) return tick > 20 ? 0.0f : (tick % 3 == 2) ? 0.0f : 1.0f;
+    if (tick > 20) return 0.0f;
     return (tick & 1) ? 0.0f : 1.0f;
 }
 

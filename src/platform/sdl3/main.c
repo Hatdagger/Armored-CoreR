@@ -61,6 +61,7 @@
 #include "settings.h"
 #include "update.h"
 #include "mail.h"
+#include "music.h"
 #include "battle_hud.h"
 #include "battle_warn.h"
 #include "fx.h"
@@ -1905,6 +1906,8 @@ int main(int argc, char **argv) {
      * works and gets a mail saying what was added (docs/UPDATES.md). */
     const int disc_refreshed = acr_import_refresh_notify(dir, refresh_notice, window);
     sfx_open(dir);                    /* the menus' clicks too */
+    music_open(dir);                  /* the disc's songs, from the import (music.c) */
+    music_set_volume((float)g_settings.music_volume / 10.0f);
     menu_sound_polish();              /* the clicks' finish (rogue_sound.c) */
     mail_startup(update_build_number());   /* a new build: the update mail and its NEW MAIL notice */
     if (disc_refreshed) mail_disc_update(disc_refreshed);   /* what the disc gave this build */
@@ -3240,6 +3243,7 @@ int main(int argc, char **argv) {
                 g_smooth_anim = g_settings.smooth_anim;
                 demo_stage_mirror = g_settings.world_mirror;
                 sfx_set_volume((float)g_settings.fx_volume / 10.0f, (float)g_settings.menu_volume / 10.0f);
+                music_set_volume((float)g_settings.music_volume / 10.0f);
                 if (sui.page == 1) sfx_ui(SFX_UI_CURSOR);   /* hear the new menu volume */
             }
         }
@@ -5037,9 +5041,19 @@ int main(int argc, char **argv) {
             const Uint64 tnow = SDL_GetTicks();
             const int screen_ = mode * 100 + (mode == 0 ? gui.screen : 0);   /* the garage's own pages too */
             if (screen_ != shown_mode) {
+                const int card_ = mode == MODE_FIGHT ? 1 : shown_mode / 100 == MODE_FIGHT ? 2 : 0;
                 if (shown_mode != -1)   /* the card both ways between the hub and a fight */
-                    ui_transition_start(mode == MODE_FIGHT ? 1 : shown_mode / 100 == MODE_FIGHT ? 2 : 0, tnow);
+                    ui_transition_start(card_, tnow);
+                if (card_) music_stop();   /* every loading card stops the music (owner, 2026-11-30) */
                 shown_mode = screen_;
+            }
+            /* Fight music once the card is down: one of the disc's ten VS / Arena
+             * songs. Missions stay silent for now (the disc gives most none). */
+            static int fight_song_done = 0;
+            if (mode != MODE_FIGHT) fight_song_done = 0;
+            else if (!fight_song_done && !ui_transition_holding(tnow)) {
+                fight_song_done = 1;
+                if (g_rogue_fight != 3) music_play(music_fight_song(SDL_rand_bits()));
             }
             int tpw = 0, tph = 0;
             SDL_GetWindowSizeInPixels(window, &tpw, &tph);
@@ -5094,6 +5108,7 @@ int main(int argc, char **argv) {
     net_finder_close(finder);
     for (int k = 0; k < 2; ++k) if (pads[k]) SDL_CloseGamepad(pads[k]);
     sfx_close();
+    music_close();
     SDL_GL_DestroyContext(gl);
     SDL_DestroyWindow(window);
     SDL_Quit();
