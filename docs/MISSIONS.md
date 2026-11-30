@@ -325,8 +325,8 @@ Still open. All 17 PP missions still use the "clear everything" stand-in, becaus
   "long-range cannon" (placement type 4, ×5, attack 100) as 1 shot every 6 ticks, so a fast rate may be
   right for that type. The heavy-shot units could be type 1 (×2, AP 6,000, attack 4,000, impact 60).
   Match these in play.
-- **PP-01 Search and Destroy:** the spawn points are wrong. Parts of the terrain float in the sky, and there
-  are black holes in the floor (stage geometry import for map 51). The heavy MT spawns stuck between objects
+- **PP-01 Search and Destroy:** the spawn points are wrong. ~~Parts of the terrain float in the sky~~ (fixed
+  2026-11-29, see "Floating triangles" below), and there are black holes in the floor (stage geometry import for map 51). The heavy MT spawns stuck between objects
   and never moves or chases the player. The tanks work as intended.
 - Next: read PP mission modules (FDAT 5×n+k) for the door/shield trigger, the drop-ship exit and the spawn
   points, the same way MoA's were read. ACG1PLUS has only the enemy table for these, not the scripts.
@@ -336,3 +336,18 @@ Still open. All 17 PP missions still use the "clear everything" stand-in, becaus
   since it could fix several maps at once. Enemy ACs don't boost, fly or chase. PP mission ACs run a
   per-mission scripted brain (ACG1PLUS `stage-enemies.md` §6, family J, bytecode not decoded), and
   that brain isn't ported.
+
+### Floating triangles (PP-01, PP-10), fixed 2026-11-29
+
+**Why:** PP-01's sky had floating triangles. They were 17 copies of one model (map 1's model 44): a single
+flat triangle, drawn 3,750 up. Every one sits on an area record with flag byte +0x29 = 0x8A whose box is a
+thin 7,500-tall plane along a tile edge (an invisible edge wall). The game doesn't draw the triangle. PP map 10
+(PP-10) has the same thing 24 times (model 14). They were never in the collision file, only in what's drawn.
+
+**What changed (`tools/acr_import/acr_stages_moa.c`):** `placeholder_face()`: a model that is one flat face,
+placed on an area flagged 0x8A, is left out of visual.obj and simple.obj. Only stages 51 and 60 change (checked
+against a full re-import of both discs: every other map's files are the same). visual.obj's header now says
+so, and `acr_import_refresh` re-writes Phantasma's maps, units and missions once when map 51's visual.obj
+lacks that note, so the user's game fixes itself on the next start.
+
+**To revert:** revert the merge commit and re-import.

@@ -101,7 +101,7 @@ static int split(const uint8_t *d, size_t size, chunk out[CHUNKS]) {
 /* An area record (chunk 8, 52 bytes; 64 in RAM): min x/y/z +0, max +8,
  * centre +0x10, turn +0x16 (quarter turns in bits 10-11), model +0x1E,
  * light set +0x28 byte 0 (+0x30 in RAM). */
-typedef struct area { int16_t min[3], max[3], centre[3]; uint8_t quarter, light; int16_t model; } area;
+typedef struct area { int16_t min[3], max[3], centre[3]; uint8_t quarter, light, edge; int16_t model; } area;
 
 static unsigned read_areas(const chunk *c, area *out) {
     if (c->n < AREAS * AREA_SIZE) return 0;
@@ -118,6 +118,7 @@ static unsigned read_areas(const chunk *c, area *out) {
         a.quarter = (uint8_t)((u16(r + 0x16) >> 10) & 3);
         a.model = s16(r + 0x1E);
         a.light = r[0x28];
+        a.edge = r[0x29] == 0x8A;   /* see placeholder_face */
         out[n++] = a;
     }
     return n;
@@ -202,6 +203,18 @@ static unsigned tmd_objects(const chunk *c, tmd_obj *out, unsigned max) {
     return n;
 }
 
+/* A model that is one flat face and nothing else: the placeholder Project
+ * Phantasma puts on its invisible edge-wall areas (map 1 model 44, map 10
+ * model 14; area flag byte +0x29 = 0x8A). The game doesn't show them; drawn,
+ * they floated as triangles 3,750 up (user play-test, 2026-11-29). Collision
+ * never had them. Skipped from the drawn models only, and only on an area
+ * flagged 0x8A (one-face models are common: plain floor tiles). */
+static int placeholder_face(const tmd_obj *o) {
+    if (o->np != 1 || !o->nv || o->nv > 4) return 0;
+    for (uint32_t k = 1; k < o->nv; ++k) if (s16(o->vert + k * 8 + 2) != s16(o->vert + 2)) return 0;
+    return 1;
+}
+
 static int write_visual(const char *dir, const chunk *tmd, const area *ar, unsigned areas, uint32_t *faces) {
     tmd_obj obj[256];
     const unsigned nobj = tmd_objects(tmd, obj, 256);
@@ -219,7 +232,7 @@ static int write_visual(const char *dir, const chunk *tmd, const area *ar, unsig
     for (unsigned a = 0; a < areas; ++a) {
         if (ar[a].model < 0 || (unsigned)ar[a].model >= nobj) continue;
         const tmd_obj *o = &obj[ar[a].model];
-        if (!o->nv) continue;
+        if (!o->nv || (ar[a].edge && placeholder_face(o))) continue;
         fprintf(f, "o area%u-model%d\n", a, ar[a].model);
         for (uint32_t k = 0; k < o->nv; ++k) {
             double w[3];
@@ -476,6 +489,7 @@ static int write_textured(const char *dir, const char *name, const char *unpacke
     fprintf(f, "# Master of Arena stage models (FDAT 5s+4 chunk %s, textures from RTIM %u),\n"
                "# placed by the area records. Engine world: x = -(game x), y up = -(game y),\n"
                "# z = game z; world units. Materials tNN = texture NN, cRRGGBB = flat colour.\n"
+               "# Edge-wall placeholder faces (area flag 0x8A, one flat face) are left out.\n"
                "%s"
                "mtllib %s.mtl\n", !strcmp(name, "sky") ? "3, the sky, around the origin" : !strcmp(name, "far") ? "3, the far plane, around the origin" : "1", stage,
             lights ? "# Lit by the stage's light sets (FDAT 205 chunk 7): each face has its own points,\n"
@@ -491,7 +505,7 @@ static int write_textured(const char *dir, const char *name, const char *unpacke
         const uint8_t *end = mc.p + mc.n;
         for (unsigned oi = 0; oi < nobj; ++oi) {
             const tmd_obj *o = &obj[oi];
-            if (!o->nv) continue;
+            if (!o->nv || (ar[a].edge && placeholder_face(o))) continue;
             fprintf(f, "o area%u-model%d-%u\n", a, m, oi);
             const light_set *ls = lights && ar[a].light < LIGHT_SETS ? &lights[ar[a].light] : NULL;
             if (!ls)

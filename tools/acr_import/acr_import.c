@@ -400,6 +400,14 @@ int acr_import_refresh(const char *out_dir) {
     /* Project Phantasma's missions (2026-11-27), when both discs are in. */
     snprintf(probe, sizeof probe, "%s/missions/missions-pp.toml", out_dir);
     if (!(f = fopen(probe, "rb")) && export_pp_missions(out_dir, err, sizeof err) == 1) done |= 32;
-    if (f) fclose(f);
+    if (f) { fclose(f); f = NULL;
+        /* 2026-11-29: PP maps 1 and 10 drew floating placeholder triangles;
+         * imports from before the fix (no "placeholder" note in map 51's
+         * visual.obj) get Phantasma's maps, units and missions again. */
+        snprintf(probe, sizeof probe, "%s/stages/51/visual.obj", out_dir);
+        char head[2048] = "";
+        if ((f = fopen(probe, "rb"))) { head[fread(head, 1, sizeof head - 1, f)] = 0; fclose(f); f = NULL; }
+        if (head[0] && !strstr(head, "placeholder") && export_pp_missions(out_dir, err, sizeof err) == 1) done |= 32;
+    }
     return done;
 }
