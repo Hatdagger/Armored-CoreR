@@ -2,6 +2,18 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-11-30: Online: energy / AP / area warning beeps and the over-drain refill ticks
+
+**Why.** Owner: online, the energy warning sounds and the forced-recharge ticks were silent.
+
+**Cause.** The warning beeps (`battle_warn_tick`) ran only in the offline step loop; the online (rollback) path
+never called them.
+
+**New behaviour.** `main.c`: that loop is now the `WARN_TICKS(n)` macro, used offline as before and online once a
+frame for the game ticks the match moved on (capped at 4 after a stall). Sound only, no effect on the match.
+
+**Way back.** Revert this commit.
+
 ## 2026-11-30: Online: both ACs in their pilots' paint; shots leave the gun again
 
 **Why.** Owner: online, one AC showed the default colours and the other the test ACs' colours; shots came out of
