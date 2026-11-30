@@ -1152,7 +1152,10 @@ static void camera_tick(acr_gen1_battle *b, int i) {
                 to_yaw = ry - (ry >> 2);
                 step = 64;
             } else {
-                to_pitch = rp >> 1;
+                /* 2026-11-30 (owner): the up/down swing follows a held lock only;
+                 * lock broken (target gone above or below the box), the camera
+                 * eases back to level instead of still following it. */
+                to_pitch = f->locked ? rp >> 1 : 0;
                 to_yaw = ry >> 1;
             }
         }
@@ -1172,7 +1175,13 @@ static void camera_tick(acr_gen1_battle *b, int i) {
         f->cam_pitch = (int16_t)(f->hard_lock && tv.alive ? to_pitch : turn_toward(f->cam_pitch, to_pitch, 64));
         return;
     }
-    f->cam_pitch = (int16_t)turn_toward(f->cam_pitch, to_pitch, step);
+    /* L2 + R2 (back to level) levels the camera too, not just the tilt: the
+     * vertical swing is dropped until a new lock is taken (2026-11-30). */
+    if (f->used.look == 2) f->cam_level = 1;
+    if (f->locked && !f->cam_was_locked) f->cam_level = 0;
+    f->cam_was_locked = f->locked;
+    if (f->cam_level) f->cam_pitch = (int16_t)turn_toward(f->cam_pitch, 0, 64);
+    else f->cam_pitch = (int16_t)turn_toward(f->cam_pitch, to_pitch, step);
     f->cam_yaw = (int16_t)turn_toward(f->cam_yaw, to_yaw, step);
 }
 

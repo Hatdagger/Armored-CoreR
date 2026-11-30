@@ -47,6 +47,7 @@ static struct {
     int fight_arena, fight_rank;
     int fight_disc;                      /* the opponent fought (its disc rank), for RETRY */
     int rcur;                            /* AS_RESULT: END / RETRY / NEXT */
+    int quick;                           /* RETRY / NEXT: the fight starts with no loading card */
     rogue_fight fight;
     acr_gen1_arena_payout pay;
     char pay_foe[48];
@@ -494,6 +495,8 @@ static void default_win(int rank) {
     A.rcur = 0;
 }
 
+int arena_take_quick(void) { const int q = A.quick; A.quick = 0; return q; }
+
 int arena_vs_due(void) { return A.screen == AS_VS && vs_due(); }
 
 const rogue_fight *arena_fight_info(void) { return &A.fight; }
@@ -725,6 +728,7 @@ static arena_command input(garage_action a) {
             }
             A.fight.stage = stage;
             A.screen = AS_LADDER;
+            A.quick = 1;   /* no loading card (main.c, arena_take_quick) */
             return AC_FIGHT;
         }
         /* Topped the sub arena: on to MoA ARENA. */

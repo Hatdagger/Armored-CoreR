@@ -2,6 +2,25 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-11-30: Arena Retry and Next skip the loading screen; the camera stops following a target that left the lock, and L2+R2 levels it
+
+**Why.** Owner: no loading screens on RETRY / NEXT. When an enemy breaks the lock vertically the camera still
+tracked it, and L2+R2 did not snap the camera back to level.
+
+**Old behaviour.** RETRY / NEXT showed the loading card into the fight. The chase camera's swing (VS
+`0x8008774C`) followed the target up/down at half its angle whenever it was inside the weapon's sight box,
+lock or not; L2+R2 levelled only the view tilt, so the swing kept the camera off level.
+
+**New behaviour.**
+- `arena.c` / `main.c`: RETRY / NEXT set `arena_take_quick()`; that fight gets no loading card (the music still
+  stops and the fight song starts).
+- `acr_gen1_battle.c` `camera_tick`: the up/down swing follows only a held lock (`f->locked`); the side-to-side
+  swing is the disc's as before. L2+R2 sets `cam_level`: the camera eases to level (64 a tick) and stays level
+  until a new lock is taken. New fighter fields `cam_level`, `cam_was_locked`.
+- `ACR_REPLAY_RULES` 18 (older replays are refused); `test_replay.c` golden stream updated.
+
+**Way back.** Revert this commit (rules back to 17, golden stream 0xB41F0D5E).
+
 ## 2026-11-30: The disc's menu song plays in the garage and every menu screen
 
 **Why.** Owner: garage music first, then arena music. Keep the disc's songs raw (no converting).
