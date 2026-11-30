@@ -20,9 +20,9 @@ static int failures;
  * wrongly) and put the three numbers the failing test prints in here. If it
  * was not on purpose, the change broke replays and online play between
  * builds: fix the change instead. */
-#define GOLDEN_RULES   14
-#define GOLDEN_HASH    0xEB96C2DFu
-#define GOLDEN_STREAM  0x09E2A2BBu
+#define GOLDEN_RULES   15
+#define GOLDEN_HASH    0x6D0E8620u
+#define GOLDEN_STREAM  0xB41F0D5Eu
 #define GOLDEN_BYTES   11690u
 
 /* ---------------- the fight (as tests/test_rollback.c sets it up) ---------------- */

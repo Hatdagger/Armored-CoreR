@@ -140,6 +140,18 @@ static void name_text(int anchor, float x, float y, const char *s, float spacing
 #define R 1
 #define GREEN 58, 214, 58
 
+/* A radar blip's colour by height (world units; an AC stands about 250
+ * tall): its own colour level with the AC, yellow from a body height
+ * above or below, light blue from four. */
+#define BLIP_HIGH 250
+#define BLIP_VERY_HIGH 1000
+static void blip_colour(int up, uint8_t r, uint8_t g, uint8_t b, uint8_t out[3]) {
+    const int d = up < 0 ? -up : up;
+    if (d >= BLIP_VERY_HIGH) { out[0] = 110; out[1] = 200; out[2] = 255; }
+    else if (d >= BLIP_HIGH) { out[0] = 255; out[1] = 230; out[2] = 40; }
+    else { out[0] = r; out[1] = g; out[2] = b; }
+}
+
 void battle_hud_draw(const battle_hud_state *s, float hud_w, int frame) {
     set_frame(hud_w, frame);
     char line[64];
@@ -235,8 +247,13 @@ void battle_hud_draw(const battle_hud_state *s, float hud_w, int frame) {
         if (!g_ready) text_r(R, 308, 30, line, 1, GREEN);
     }
 
-    /* Radar: the frame, the disc (its gap is the view ahead), the enemy. */
-    if (s->radar_range > 0) {
+    /* Radar: always the frame and the disc (its gap is the view ahead).
+     * With a radar fitted, the blips: enemies red at about the AC's own
+     * height, yellow somewhat above or below, light blue far above or
+     * below (thresholds a first guess until ACG1PLUS maps the game's
+     * own; below uses the same colours for now). No radar: an X over
+     * the AC in the centre and no blips. */
+    {
         const float fx0 = 261, fy0 = 58, fx1 = 307, fy1 = 101;
         box(R, fx0, fy0, fx1 - fx0, 1, 100, 255, 170, 220, ACR_HUD_ALPHA);
         box(R, fx0, fy1, fx1 - fx0 + 1, 1, 100, 255, 170, 220, ACR_HUD_ALPHA);
@@ -244,6 +261,13 @@ void battle_hud_draw(const battle_hud_state *s, float hud_w, int frame) {
         box(R, fx1, fy0, 1, fy1 - fy0, 100, 255, 170, 220, ACR_HUD_ALPHA);
         if (g_ready) spr(R, g_layer[0], 160, 16, 48, 48, 260, 56, 64, 120, 24, 255, ACR_HUD_ADD);
         else box(R, 260, 56, 48, 48, 64, 120, 24, 255, ACR_HUD_ADD);
+    }
+    if (s->radar_range <= 0) {
+        for (int i = -3; i <= 3; ++i) {   /* the X, 7 x 7 at the centre */
+            box(R, 284 + i, 80 + i, 1, 1, 255, 80, 60, 255, ACR_HUD_ALPHA);
+            box(R, 284 + i, 80 - i, 1, 1, 255, 80, 60, 255, ACR_HUD_ALPHA);
+        }
+    } else {
         /* Forward is up: forward (sin, cos), right (cos, -sin). */
         const float a = (float)s->heading * (6.2831853f / 4096.0f);
         const float sn = SDL_sinf(a), cs = SDL_cosf(a);
@@ -254,13 +278,19 @@ void battle_hud_draw(const battle_hud_state *s, float hud_w, int frame) {
             const float bx = rgt * k, by = -fwd * k;
             if (bx * bx + by * by > 23.0f * 23.0f) continue;
             if (s->other[i].ally) box(R, 284 + bx - 1, 80 + by - 1, 2, 2, 90, 230, 255, 255, ACR_HUD_ALPHA);
-            else box(R, 284 + bx - 1, 80 + by - 1, 2, 2, 255, 140, 60, 255, ACR_HUD_ALPHA);
+            else {
+                uint8_t c[3];
+                blip_colour(s->other[i].up, 255, 140, 60, c);
+                box(R, 284 + bx - 1, 80 + by - 1, 2, 2, c[0], c[1], c[2], 255, ACR_HUD_ALPHA);
+            }
         }
         if (s->enemy_on_radar) {
             const float fwd = (float)s->enemy_dx * sn + (float)s->enemy_dz * cs;
             const float rgt = (float)s->enemy_dx * cs - (float)s->enemy_dz * sn;
             const float bx = rgt * k, by = -fwd * k;
-            if (bx * bx + by * by <= 23.0f * 23.0f) box(R, 284 + bx - 1, 80 + by - 1, 2, 2, 255, 60, 50, 255, ACR_HUD_ALPHA);
+            uint8_t c[3];
+            blip_colour(s->enemy_up, 255, 60, 50, c);
+            if (bx * bx + by * by <= 23.0f * 23.0f) box(R, 284 + bx - 1, 80 + by - 1, 2, 2, c[0], c[1], c[2], 255, ACR_HUD_ALPHA);
         }
     }
 
@@ -416,4 +446,17 @@ void battle_hud_lock_marker(float hud_w, int frame, float hx, float hy, int miss
 void battle_hud_missile_cursor(float hud_w, int frame, float hx, float hy) {
     set_frame(hud_w, frame);
     if (g_ready) icon(&k_icon_cursor, 0, hx, hy, -8, -8, C_CURSOR);
+}
+
+void battle_hud_start_word(float hud_w, int frame, int ready) {
+    /* Big blocky green as the original's, centred; drawn in the shell's font
+     * until the disc's own READY / GO picture is mapped (ACG1PLUS). */
+    set_frame(hud_w, frame);
+    const char *w = ready ? "READY" : "GO";
+    const float size = 26.0f * g_s;   /* 26 PS1 lines a letter: READY spans ~130 of 320, readable at 240p */
+    const float tw = size * (float)SDL_strlen(w);
+    float cx, cy;
+    battle_hud_point(hud_w, frame, 0, 160, 100, &cx, &cy);
+    acr_hud_text_size(cx - tw * 0.5f + 3, cy - size * 0.5f + 3, w, size, 0, 40, 0, 200);   /* shadow */
+    acr_hud_text_size(cx - tw * 0.5f, cy - size * 0.5f, w, size, 60, 255, 40, 255);
 }

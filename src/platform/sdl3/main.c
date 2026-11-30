@@ -2071,7 +2071,7 @@ int main(int argc, char **argv) {
         sfx_reset();                                                                      \
         for (int w_ = 0; w_ < ACR_GEN1_MAX_FIGHTERS; ++w_) battle_warn_reset(&g_warn[w_]);    \
         g_warn_beeps = g_warn_beeps2 = 0;                                                 \
-        round_ms = g_round_start_ms; round_over = 0; round_result = 0; ko_ms = 0;         \
+        round_ms = g_round_start_ms; round_over = 0; round_result = 0; ko_ms = 0; live_ms = 0; \
         for (int i_ = 0; i_ < 2; ++i_) {                                                  \
             const acr_gen1_ai_profile p_ = ai_profile(g_ai_mode);                         \
             acr_gen1_ai_init(&g_ai[i_], &p_, 0x1234u + (uint32_t)i_ * 977u + (uint32_t)(++g_ai_round) * 7919u); \
@@ -2081,6 +2081,7 @@ int main(int argc, char **argv) {
     if (SDL_getenv("ACR_AI")) g_ai_mode = ai_preset_of(SDL_getenv("ACR_AI"));
     #define ROUND_MS 120000   /* two minutes, like Master of Arena's VS mode */
     int32_t round_ms = ROUND_MS, ko_ms = 0;
+    int32_t live_ms = 0;   /* since the round started: READY, then GO (acr_gen1_match.h) */
     int round_over = 0, round_result = 0;
     SETUP_FIGHTERS();
     /* Netplay: the match as set up is every round's start; the rollback
@@ -4022,6 +4023,7 @@ int main(int argc, char **argv) {
             if (ran) for (int k = 0; k < ACR_GEN1_MAX_FIGHTERS; ++k) prevs[k] = before[k];
             round_ms = net_rb.cur.round_ms;
             round_over = net_rb.cur.round_over;
+            live_ms = net_rb.cur.live_ms;
             round_result = net_rb.cur.result;
             if (net_rb.frame > 0) {     /* the poses follow the controls the match used */
                 const uint32_t f = net_rb.frame - 1;
@@ -4038,10 +4040,12 @@ int main(int argc, char **argv) {
             /* Two players: a two-minute round, decided as the VS engine
              * does: a knock-out settles 12 ticks after it (both down is a
              * draw); at time up the higher AP wins, equal AP is a draw. */
-            if (round_over) {
+            const int ready_ = !round_over && live_ms < ACR_GEN1_READY_MS;   /* READY: no controls, no clock */
+            if (!round_over && live_ms < ACR_GEN1_READY_MS + ACR_GEN1_GO_MS) live_ms += battle.step_ms;
+            if (round_over || ready_) {
                 /* Round over: the game keeps running with every pilot's
                  * controls let go (AI included), so the ACs drop to the
-                 * ground where they are. */
+                 * ground where they are. READY at the start: the same. */
             } else if (two_players || g_ai_mode) {
                 if (g_round_clock) round_ms -= battle.step_ms;
                 if (round_ms < 0) round_ms = 0;
@@ -4096,9 +4100,10 @@ int main(int argc, char **argv) {
                 acr_gen1_ai_step(&g_ai[k], &battle, k, g_stage_on ? g_stage.half : ARENA, &in2[k], &act[k]);
                 g_in[k] = in2[k];
             }
-            if (round_over) {
+            if (round_over || ready_) {
                 SDL_memset(in2, 0, sizeof in2);
                 SDL_memset(act, 0, sizeof act);
+                SDL_memset(g_in, 0, sizeof g_in);
             }
             /* The arena's floors and walls (the defs are reloaded on part changes). */
             def->stage = def2->stage = battle.stage = g_stage_on ? &g_stage.collision : NULL;
@@ -4303,7 +4308,9 @@ int main(int argc, char **argv) {
             sl.view = ear;
             sl.beeps = g_warn_beeps;
             g_warn_beeps = 0;
-            sl.round_over = round_over;
+            /* Under the loading card nothing is heard yet: the four-leg and
+             * caterpillar drive drones the whole fight, and bled through it. */
+            sl.round_over = round_over || ui_transition_input_blocked(SDL_GetTicks());
             /* Split screen, both still in: each player hears their own AC,
              * mono on their own side, or on their own output (the hub's
              * SOUND). */
@@ -4547,6 +4554,10 @@ int main(int argc, char **argv) {
             fk->muzzle_set = (uint8_t)g_muzzle[k].ok;
             if (g_muzzle[k].ok)
                 for (int c = 0; c < 3; ++c) fk->muzzle[c] = (int16_t)g_muzzle[k].p[c];
+            /* Round decided, or READY: nobody is at the controls, so every AC
+             * eases back to its neutral stance instead of holding the last
+             * walk / boost / aim it was doing. */
+            if (round_over || live_ms < ACR_GEN1_READY_MS) { SDL_zero(g_in[k]); continue; }
             g_in[k].crouch = (uint8_t)(battle.f[k].kneeling || battle.f[k].stand_ms > 0);   /* the cannon stance keeps its own pose */
             if (battle.f[k].modern) {                /* modern: the stick as the AC took it */
                 g_in[k].move = battle.f[k].used.move;
@@ -4745,7 +4756,9 @@ int main(int argc, char **argv) {
                 hs.energy_max = st->energy_capacity;
                 hs.red_zone = st->red_zone;
                 hs.drained = ac.drained;
-                hs.enemy_ap = tun ? (tg_alive ? tun->ap : 0) : tg->ap > 0 ? tg->ap : 0;
+                /* Missions show no enemy AP (the user, 2026-11-30): only arena and VS fights. */
+                const int in_mission_ = g_rogue_fight == 3 || battle.mission.map || battle.mission.own;
+                hs.enemy_ap = in_mission_ ? -1 : tun ? (tg_alive ? tun->ap : 0) : tg->ap > 0 ? tg->ap : 0;
                 hs.heading = ac.syaw;
                 for (int k = 0; k < me->weapons && hs.weapons < BATTLE_HUD_MAX_WEAPONS; ++k) {
                     const acr_gen1_weapon *wk = &me->weapon[k];
@@ -4759,12 +4772,14 @@ int main(int argc, char **argv) {
                 hs.radar_range = ac_data[view].radar_range;
                 hs.enemy_dx = tun ? (tun->x - ac.sx) / 64 : (T->sx - ac.sx) / 64;
                 hs.enemy_dz = tun ? (tun->z - ac.sz) / 64 : (T->sz - ac.sz) / 64;
+                hs.enemy_up = tun ? -(tun->y - ac.sy) / 64 : -(T->sy - ac.sy) / 64;   /* engine y grows down */
                 hs.enemy_on_radar = tg_alive;
                 /* Co-op: every other AC on the radar too, teammates in their own colour. */
                 for (int j = 0; j < nf && hs.others < BATTLE_HUD_MAX_OTHERS; ++j) {
                     if (j == view || (j == tgi && !tun) || battle.f[j].ap <= 0) continue;
                     hs.other[hs.others].dx = (battle.f[j].ac.sx - ac.sx) / 64;
                     hs.other[hs.others].dz = (battle.f[j].ac.sz - ac.sz) / 64;
+                    hs.other[hs.others].up = -(battle.f[j].ac.sy - ac.sy) / 64;
                     hs.other[hs.others].ally = acr_gen1_battle_team(&battle, j) == acr_gen1_battle_team(&battle, view);
                     ++hs.others;
                 }
@@ -4773,6 +4788,7 @@ int main(int argc, char **argv) {
                     if (!un->active || un->down || un == tun) continue;
                     hs.other[hs.others].dx = (un->x - ac.sx) / 64;
                     hs.other[hs.others].dz = (un->z - ac.sz) / 64;
+                    hs.other[hs.others].up = -(un->y - ac.sy) / 64;
                     hs.other[hs.others].ally = (un->team & 1) == acr_gen1_battle_team(&battle, view);
                     ++hs.others;
                 }
@@ -4797,6 +4813,9 @@ int main(int argc, char **argv) {
                 hs.time_ms = (two_players || g_ai_mode) && g_round_clock ? (int)round_ms : -1;
                 battle_hud_draw(&hs, g_vw, g_hud_frame);
             }
+            /* The round's start: READY while the controls are held, then GO. */
+            if (!round_over && live_ms < ACR_GEN1_READY_MS + ACR_GEN1_GO_MS)
+                battle_hud_start_word(g_vw, g_hud_frame, live_ms < ACR_GEN1_READY_MS);
             /* Round over: each player's own result in their own view. */
             if (round_over) {
                 const int won = round_result == 1 + acr_gen1_battle_team(&battle, view), draw = round_result == 3;
@@ -4888,7 +4907,7 @@ int main(int argc, char **argv) {
             acr_hud_rect(full_w / 2 - nw / 2, 150, nw, 18, 10, 14, 20, 220, 1);
             acr_hud_text(full_w / 2 - nw / 2 + 8, 155, g_split_note, 255, 220, 120);
         }
-        if (!two_players && g_ai_mode) {
+        if (!two_players && g_ai_mode && g_rogue_fight != 3 && !battle.mission.map && !battle.mission.own) {   /* not in missions */
             char who[64];
             if (g_rogue_fight) SDL_snprintf(who, sizeof who, "%s", menu_fight()->name[1]);
             else SDL_snprintf(who, sizeof who, "%sOPPONENT: AI %s", g_autopilot ? "AI VS AI  " : "",
