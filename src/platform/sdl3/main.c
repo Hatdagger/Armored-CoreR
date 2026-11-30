@@ -2320,7 +2320,9 @@ int main(int argc, char **argv) {
         if (mode != 1 && g_window2) p2_window(0, window, gl);   /* out of the fight: player 2's screen closes */
         if (!g_net) {      /* offline: player 2 is built like player 1 */
             g_options[0] = g_part_args ? 0 : g_hangar.options;
-            g_options[1] = g_rogue_fight == 3 ? missions_foe_options() : g_options[0];   /* a mission's own opponent */
+            g_options[1] = g_rogue_fight == 3 ? missions_foe_options()   /* a mission's own opponent */
+                         : g_rogue_fight == 2 && arena_fight_options() >= 0 ? (uint16_t)arena_fight_options()   /* Nine-Ball's own */
+                         : g_options[0];
         }
         SDL_Event e;
         garage_command gcmd = GC_NONE;

@@ -66,6 +66,8 @@ const acr_gen1_rogue_foe *arena_find_ac(const char *ac);
 int32_t arena_round_ms(void);
 /* The fight's own song (XA id), -1 = the usual random one: Nine-Ball's "9". */
 int arena_fight_song(void);
+/* The opponent's own option parts, -1 = the usual (Nine-Ball only for now). */
+int arena_fight_options(void);
 /* The fight is over: 1 won, 2 lost, 3 draw (a loss). Books the result and
  * pays a win into the garage; 1 = the garage changed (save it). */
 int arena_fight_over(int result);

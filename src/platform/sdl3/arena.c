@@ -7,6 +7,7 @@
 #include <string.h>
 
 #include "../../gen1/acr_gen1_arena.h"
+#include "../../gen1/acr_gen1_compile.h"
 #include "../../render/acr_render.h"
 #include "sfx.h"
 #include "vs_screen.h"
@@ -249,8 +250,20 @@ static void nineball_fix(void) {
         f->ai.slider[ACR_GEN1_AI_FLY] = 85;
         f->ai.slider[ACR_GEN1_AI_AVOID] = 70;
         f->ai.slider[ACR_GEN1_AI_BLADE] = 70;
+        /* Every option part that helps him (owner, 2026-11-30), no slot cost
+         * (opponents get them free). Left out: SP-M/AUTO (not with Human
+         * PLUS), SP-MODERN, and SP-ABS (SP-ABS_Re does the same, better). */
+        f->options = ACR_GEN1_OPTION_RADAR | ACR_GEN1_OPTION_JAMMER | ACR_GEN1_OPTION_ABSORBER |
+                     ACR_GEN1_OPTION_BALANCER_RE | ACR_GEN1_OPTION_CHARGE_EXPANDER | ACR_GEN1_OPTION_FCS_ACCEL |
+                     ACR_GEN1_OPTION_SHELL_SCREEN | ACR_GEN1_OPTION_ENERGY_SCREEN | ACR_GEN1_OPTION_RAPID_CHARGE |
+                     ACR_GEN1_OPTION_ENERGY_AMP | ACR_GEN1_OPTION_ENERGY_REDUCE;
         f->karasawa = 0;
     }
+}
+
+int arena_fight_options(void) {
+    const acr_gen1_rogue_foe *f = acr_gen1_arena_foe(&A.w, A.fight_arena, A.fight_disc);
+    return f && f->arena == ACR_GEN1_ARENA_MOA && f->rank == 1 ? f->options : -1;
 }
 
 int arena_fight_song(void) {
