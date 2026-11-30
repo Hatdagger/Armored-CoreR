@@ -8,6 +8,8 @@ void music_close(void);
 void music_set_volume(float v);            /* 0..1 (SETTINGS > SOUND > MUSIC) */
 int  music_play(int song);                 /* XA song id 0..63 (file x 16 + channel); 0: not in the import */
 void music_stop(void);
+#define MUSIC_MENU 100                     /* music_playing(): the menu song */
+int  music_play_menu(void);                /* the garage / menu song (menu_song.c); 0: not in the import */
 int  music_playing(void);                  /* the song id, -1 none */
 int  music_fight_song(Uint32 seed);        /* one of the ten VS / Arena songs */
 

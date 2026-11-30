@@ -5055,6 +5055,12 @@ int main(int argc, char **argv) {
                 fight_song_done = 1;
                 if (g_rogue_fight != 3) music_play(music_fight_song(SDL_rand_bits()));
             }
+            /* Every menu screen (garage, hub, arena list, ...) plays the disc's
+             * menu song once the fade is done, as the game does at its menus
+             * (menu_song.c). It carries on across menu pages; a fight's card
+             * stops it and it starts again from the top afterwards. */
+            if (mode != MODE_FIGHT && !ui_transition_holding(tnow) && music_playing() < 0)
+                music_play_menu();
             int tpw = 0, tph = 0;
             SDL_GetWindowSizeInPixels(window, &tpw, &tph);
             if (tpw > 0 && tph > 0) ui_transition_draw(acr_render_hud(0, 0, tpw, tph), tnow);
