@@ -321,7 +321,32 @@ static int core_single_booster(const int parts[SLOT_COUNT]) {
     const int c = parts[SLOT_CORE];
     return c >= 0 && c < ACR_GEN1_PART_MAX && demo_core_single_booster(g_part_names[ACR_GEN1_CAT_CORE][c]);
 }
+/* Online: each player's own paint, sent over the link (net_link.h NET_PAINT),
+ * so both PCs draw both ACs in their pilots' colours (2026-11-30: one showed
+ * the default colours, the other the test ACs'). 1 = in use for that fighter. */
+static int g_net_paint_on[2];
+static uint8_t g_net_paint[2][4][4][3];
 static void refresh_model(int who, const char *dir, const int parts[SLOT_COUNT], int set) {
+    if (who < 2 && g_net_paint_on[who]) {
+        static uint8_t loaded[2][4][4][3];
+        static int loaded_set[2] = { -1, -1 };
+        if (g_model_set[who] == set && loaded_set[who] == set && !memcmp(g_model_parts[who], parts, sizeof g_model_parts[who]) &&
+            !memcmp(loaded[who], g_net_paint[who], sizeof loaded[who]))
+            return;
+        g_aiming[who].ok = 0;
+        demo_model_free(&g_model[who]);
+        demo_model_load_paint(dir, set, parts, (const uint8_t (*)[4][3])g_net_paint[who], &g_model[who]);
+        if (core_single_booster(parts)) demo_model_single_booster(&g_model[who]);
+        memcpy(g_model_parts[who], parts, sizeof g_model_parts[who]);
+        memcpy(loaded[who], g_net_paint[who], sizeof loaded[who]);
+        g_model_set[who] = set; loaded_set[who] = set;
+        g_model_paint_on[who] = -1;   /* the offline path reloads after the match */
+        uint8_t rgb[4][3];
+        for (int i = 0; i < 4; ++i)
+            for (int k = 0; k < 3; ++k) rgb[i][k] = (uint8_t)(g_net_paint[who][0][i][k] > 63 ? 255 : g_net_paint[who][0][i][k] * 4);
+        fx_set_chip_colours(who, (const uint8_t (*)[3])rgb, 4);
+        return;
+    }
     const int hangar_paint = who == g_hangar_fighter && !g_paint_on[who] && !g_part_args;
     if (g_model_set[who] == set && !memcmp(g_model_parts[who], parts, sizeof g_model_parts[who]) &&
         g_model_paint_on[who] == g_paint_on[who] && (!g_paint_on[who] || !memcmp(g_model_paint[who], g_paint[who], sizeof g_paint[who])) &&
@@ -539,6 +564,29 @@ static void draw_aimed(int who, const demo_model *m, acr_pose *pose, Uint64 now,
         fx_set_rig(who, &rig);
     }
     demo_model_draw_pose(m, pose, x, y, z, yaw, ACR_GEN1_MODEL_SCALE, &g_light);
+}
+
+/* Online: every weapon's muzzle measured on fighter who's standing model
+ * (animation 0, tick 0), into its weapon data, so the shots leave the gun on
+ * both PCs alike (the drawn muzzle differs per PC and can't feed the match). */
+static void net_weapon_muzzles(int who, demo_ac *d) {
+    const demo_model *m = &g_model[who];
+    for (int w = 0; w < d->weapons && w < ACR_GEN1_MAX_WEAPONS; ++w) {
+        acr_gen1_weapon *wp = &d->weapon[w];
+        wp->muzzle_ok = 0;
+        if (!m->ok || wp->kind == ACR_GEN1_BLADE) continue;
+        const unsigned kinds = wp->mount == ACR_GEN1_MOUNT_HAND ? 1u << ACR_PART_HAND
+                             : wp->mount == ACR_GEN1_MOUNT_ARMS ? 1u << ACR_PART_ARMS
+                             : (1u << ACR_PART_BACK_LEFT) | (1u << ACR_PART_BACK_RIGHT);
+        acr_pose pose;
+        acr_pose_play(&m->skel, &m->anims, 0, 0, &pose);
+        float p[3];
+        if (demo_model_part_tip(m, &pose, kinds, ACR_GEN1_MODEL_SCALE, p) && fabsf(p[0]) < 600 && fabsf(p[2]) < 600 &&
+            p[1] > -100 && p[1] < 600) {
+            for (int c = 0; c < 3; ++c) wp->muzzle[c] = (int16_t)SDL_lroundf(p[c]);
+            wp->muzzle_ok = 1;
+        }
+    }
 }
 
 /* Gen 2 proof of concept (gen2_ac.h): the opponent drawn as the Armored
@@ -1663,6 +1711,7 @@ static net_link *net_open(const char *dir, const char *join, int online, int sta
     for (int i = 0; i < SLOT_COUNT; ++i) ns.parts[i] = parts[i];
     ns.parts[SLOT_COUNT] = g_part_args ? 0 : g_hangar.options;   /* the option parts (SP-MODERN) */
     ns.ac_name = g_hangar.ac_name;
+    memcpy(ns.paint, g_hangar.paint, sizeof ns.paint);
     ns.stage = stage;
     ns.delay = delay < 0 ? 0 : delay > ACR_RB_MAX_DELAY ? ACR_RB_MAX_DELAY : delay;
     ns.rogue = coop_ai == NET_MODE_ROGUE;          /* Rogue Arena co-op: the host's run */
@@ -2754,7 +2803,7 @@ int main(int argc, char **argv) {
             /* Leaving an online match: back to your own build, offline. */
             net_link_close(net);
             net = NULL;
-            g_net = 0;
+            g_net = 0; g_net_paint_on[0] = g_net_paint_on[1] = 0;
             g_hangar_fighter = 0;
             battle.count = 0;                           /* back to the 1v1 test arena */
             two_players = SDL_getenv("ACR_TWO") != NULL;
@@ -2839,7 +2888,7 @@ int main(int argc, char **argv) {
                     g_round_start_ms = ROUND_MS; g_round_clock = 1;
                     g_ai_mode = 0; g_autopilot = 0; g_plus2 = 0; human_plus = 0;
                     rogue_over_at = 0;
-                    g_net = 0;                         /* the link stays open for the menus */
+                    g_net = 0; g_net_paint_on[0] = g_net_paint_on[1] = 0;                         /* the link stays open for the menus */
                     g_tick_rate = net_rate_was;
                     if (!rogue_coop_online() && net) { net_link_close(net); net = NULL; }
                     mode = MODE_ROGUE;
@@ -3115,7 +3164,7 @@ int main(int argc, char **argv) {
         if (mode == MODE_ROGUE) {
             /* Online co-op: messages, the connection, the fight's countdown. */
             const rogue_command tc = rogue_tick(SDL_GetTicks(), 0);
-            if (tc == RC_NET_CLOSE) { if (net) net_link_close(net); net = NULL; g_net = 0; }
+            if (tc == RC_NET_CLOSE) { if (net) net_link_close(net); net = NULL; g_net = 0; g_net_paint_on[0] = g_net_paint_on[1] = 0; }
             else if (tc != RC_NONE && rcmd == RC_NONE) rcmd = tc;
             garage_action d = pad_direction(pads[0], SDL_GetTicks());
             if (d == GA_NONE) d = script_action();
@@ -3854,12 +3903,22 @@ int main(int argc, char **argv) {
                         two_players = 1;
                         g_net = 1;
                         g_hangar_fighter = net_info.local;
+                        /* Both ACs in their pilots' own paint (sent with the parts). */
+                        for (int k = 0; k < 2; ++k) {
+                            _Static_assert(sizeof g_net_paint[0] == NET_PAINT, "paint size");
+                            memcpy(g_net_paint[k], net_info.paint[k], NET_PAINT);
+                            g_net_paint_on[k] = 1;
+                        }
                         for (int k = 0; k < acr_gen1_battle_fighters(&battle); ++k) {
                             set_rate(&clock, &ac_data[k].def, g_tick_rate);
                             /* Everything the fight reads is fixed before the first snapshot. */
                             ac_data[k].def.stage = g_stage_on ? &g_stage.collision : NULL;
                             ac_data[k].def.landing_guess = (uint8_t)g_landing_anim;
                         }
+                        refresh_model(0, dir, parts, ac_data[0].model);
+                        refresh_model(1, dir, parts2, ac_data[1].model);
+                        net_weapon_muzzles(0, &ac_data[0]);
+                        net_weapon_muzzles(1, &ac_data[1]);
                         battle.stage = g_stage_on ? &g_stage.collision : NULL;
                         battle.step_ms = (uint16_t)(1000 / g_tick_rate);
                         battle.step_rate = def->step_rate;

@@ -30,8 +30,9 @@ typedef int sock_t;
 #  define close_sock close
 #endif
 
-#define VERSION 4   /* 2: co-op (mode and AI in WELCOME and the beacon); options travel with the parts. 3: both.
-                       4: Rogue Arena co-op (in WELCOME and the beacon), pilot names, menu messages */
+#define VERSION 5   /* 2: co-op (mode and AI in WELCOME and the beacon); options travel with the parts. 3: both.
+                       4: Rogue Arena co-op (in WELCOME and the beacon), pilot names, menu messages
+                       5: paint in HELLO and WELCOME */
 /* What goes on the wire: the link's version and the fight rules' version
  * together (2026-11-30). Two builds whose fights play out differently
  * (ACR_REPLAY_RULES differs) used to connect and fall out of step at the
@@ -57,6 +58,7 @@ struct net_link {
     uint32_t data_hash;
     int parts[NET_PARTS];
     char name[NET_NAME + 1], pilot[NET_NAME + 1];
+    uint8_t paint[NET_PAINT];
     int stage, delay, port_shown, coop_ai, ai_preset, rogue;
     char join[256];
     uint64_t start_ms, last_send_ms, last_rx_ms, last_ping_ms, last_beacon_ms;
@@ -331,6 +333,7 @@ net_link *net_link_open(const net_setup *s, char *err, int err_size) {
     SDL_strlcpy(l->name, s->ac_name ? s->ac_name : "", sizeof l->name);
     SDL_strlcpy(l->pilot, s->pilot_name ? s->pilot_name : "", sizeof l->pilot);
     l->rogue = s->rogue != 0;
+    memcpy(l->paint, s->paint, NET_PAINT);
     l->msg = (acr_msg *)SDL_malloc(sizeof *l->msg);
     if (!l->msg) { SDL_free(l); return NULL; }
     acr_msg_init(l->msg);
@@ -434,17 +437,18 @@ static void send_simple(net_link *l, const net_addr *to, int type, int arg, uint
 }
 
 static void send_hello(net_link *l, uint64_t now_ms) {
-    uint8_t b[96];
+    uint8_t b[192];
     int n = hs_header(b, H_HELLO);
     put32(b + n, l->data_hash); n += 4;
     for (int i = 0; i < NET_PARTS; ++i) { put16(b + n, l->parts[i]); n += 2; }
     memcpy(b + n, l->name, NET_NAME); n += NET_NAME;
     memcpy(b + n, l->pilot, NET_NAME); n += NET_NAME;
+    memcpy(b + n, l->paint, NET_PAINT); n += NET_PAINT;
     send_to(l, &l->peer, b, n, now_ms);
 }
 
 static void send_welcome(net_link *l, uint64_t now_ms) {
-    uint8_t b[192];
+    uint8_t b[384];
     int n = hs_header(b, H_WELCOME);
     put32(b + n, l->data_hash); n += 4;
     for (int p = 0; p < 2; ++p)
@@ -458,6 +462,7 @@ static void send_welcome(net_link *l, uint64_t now_ms) {
     b[n++] = (uint8_t)l->info.ai_preset;
     b[n++] = (uint8_t)l->info.rogue;
     for (int p = 0; p < 2; ++p) { memcpy(b + n, l->info.pilot[p], NET_NAME); n += NET_NAME; }
+    for (int p = 0; p < 2; ++p) { memcpy(b + n, l->info.paint[p], NET_PAINT); n += NET_PAINT; }
     send_to(l, &l->peer, b, n, now_ms);
 }
 
@@ -501,6 +506,7 @@ int net_link_connect(net_link *l, uint64_t now_ms, net_match_info *info, char *s
         if (l->host) {
             l->info.local = 0;
             for (int i = 0; i < NET_PARTS; ++i) l->info.parts[0][i] = l->parts[i];
+            memcpy(l->info.paint[0], l->paint, NET_PAINT);
             SDL_strlcpy(l->info.name[0], l->name, sizeof l->info.name[0]);
             l->info.stage = l->stage;
             l->info.delay = l->delay;
@@ -540,7 +546,7 @@ int net_link_connect(net_link *l, uint64_t now_ms, net_match_info *info, char *s
             continue;
         }
         if (l->host) {
-            if (type == H_HELLO && len >= 6 + 4 + NET_PARTS * 2 + NET_NAME * 2) {
+            if (type == H_HELLO && len >= 6 + 4 + NET_PARTS * 2 + NET_NAME * 2 + NET_PAINT) {
                 if (l->have_peer && !same_addr(&from, &l->peer)) { send_simple(l, &from, H_REFUSE, R_BUSY, now_ms); continue; }
                 if (get32(b + 6) != l->data_hash) {
                     send_simple(l, &from, H_REFUSE, R_DATA, now_ms);
@@ -555,6 +561,7 @@ int net_link_connect(net_link *l, uint64_t now_ms, net_match_info *info, char *s
                 l->info.name[1][NET_NAME] = 0;
                 memcpy(l->info.pilot[1], b + 10 + NET_PARTS * 2 + NET_NAME, NET_NAME);
                 l->info.pilot[1][NET_NAME] = 0;
+                memcpy(l->info.paint[1], b + 10 + NET_PARTS * 2 + NET_NAME * 2, NET_PAINT);
                 send_welcome(l, now_ms);
             } else if (type == H_READY && l->have_peer && same_addr(&from, &l->peer)) {
                 l->state = NET_STARTED;
@@ -572,7 +579,7 @@ int net_link_connect(net_link *l, uint64_t now_ms, net_match_info *info, char *s
             if (type == H_REFUSE) {
                 SDL_snprintf(l->error, sizeof l->error, "%s", refusal(len > 6 ? b[6] : 0));
                 l->state = NET_FAILED;
-            } else if (type == H_WELCOME && len >= 6 + 4 + NET_PARTS * 4 + 2 + 8 + NET_NAME * 2 + 3 + NET_NAME * 2) {
+            } else if (type == H_WELCOME && len >= 6 + 4 + NET_PARTS * 4 + 2 + 8 + NET_NAME * 2 + 3 + NET_NAME * 2 + NET_PAINT * 2) {
                 int n = 6;
                 if (get32(b + n) != l->data_hash) {
                     SDL_snprintf(l->error, sizeof l->error, "%s", refusal(R_DATA));
@@ -591,6 +598,7 @@ int net_link_connect(net_link *l, uint64_t now_ms, net_match_info *info, char *s
                 l->info.ai_preset = b[n++];
                 l->info.rogue = b[n++] != 0;
                 for (int p = 0; p < 2; ++p) { memcpy(l->info.pilot[p], b + n, NET_NAME); l->info.pilot[p][NET_NAME] = 0; n += NET_NAME; }
+                for (int p = 0; p < 2; ++p) { memcpy(l->info.paint[p], b + n, NET_PAINT); n += NET_PAINT; }
                 l->info.local = 1;
                 if (l->info.stage && net_stage_check(l->import_dir, l->info.stage) != stage_hash) {
                     send_simple(l, &l->peer, H_REFUSE, R_STAGE, now_ms);

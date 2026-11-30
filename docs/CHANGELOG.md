@@ -2,6 +2,26 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-11-30: Online: both ACs in their pilots' paint; shots leave the gun again
+
+**Why.** Owner: online, one AC showed the default colours and the other the test ACs' colours; shots came out of
+the middle of the AC.
+
+**Cause.** Paint never went over the link: each PC drew its own AC in the hangar paint and the other in the
+fixed P2 test colours. Shots: offline, the muzzle as drawn each frame is written into the battle; online the
+battle is the rollback match's, so that write is lost and every shot used the stand-in (120 up the middle).
+
+**New behaviour.**
+- `net_link`: HELLO / WELCOME carry each player's hangar paint (`NET_PAINT`, 48 bytes); link version 5.
+  `main.c` draws fighters 0 and 1 with `g_net_paint` while online (`refresh_model`), cleared when leaving.
+- `acr_gen1_weapon.muzzle / muzzle_ok`: online, each weapon's muzzle is measured once at the match start on the
+  standing model (`net_weapon_muzzles`, animation 0), the same on both PCs; `muzzle_at` uses it when no drawn
+  muzzle is fed in. Offline unchanged (golden replay identical). `ACR_REPLAY_RULES` 19 (both PCs must update).
+
+**Known gap.** The muzzle is fixed from the standing pose: it doesn't follow arm aim online.
+
+**Way back.** Revert this commit (rules back to 18).
+
 ## 2026-11-30: Online fights no longer fall out of step at step 60; different builds are refused
 
 **Why.** Owner: an online fight showed OUT OF STEP WITH THE OTHER PC (DESYNC), FIRST DIFFERENT AT STEP 60 (the
