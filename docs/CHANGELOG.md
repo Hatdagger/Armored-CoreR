@@ -2,6 +2,27 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-11-30: Radar from ACG1PLUS radar.md; blade trail follows the beam's strobe
+
+**Why.** ACG1PLUS finished the radar mapping (branch mapping/radar, Phantasma VS HUD 0x8004F504). Owner wanted
+to see the beam flicker: the strobe was already in (`beam_strobe`) but the slash trail drew through the hidden
+ticks and hid it.
+
+**Old behaviour.** Blips: placeholder thresholds (yellow from 250 height difference, light blue from 1,000,
+same both ways), 2 x 2 squares. No boundary lines, no scale square. Trail spots every 12 ms regardless of strobe.
+
+**New behaviour.**
+- `battle_hud.c`: enemy blips blend red (level) to cyan (4,096 above) or yellow (4,096 below), linear; a 5 x 3
+  up-arrow above / level, down-arrow below. The stage's area boxes drawn as rotating lines clipped to the
+  circle: bit 1 yellow (160,160,0), bit 2 red (200,0,0, the real limit), only while inside box 0. Grey scale
+  square (80,000 / range px half-size, not rotated) with a radar. No radar: no blips or square, boundary lines
+  at a fixed 5,000 to the edge, and the owner's X kept (the game draws a dot). Teammates stay light blue.
+- `main.c`: fills `area_lines` / `area_box` from the stage collision bounds.
+- `fx.c`: the blade trail only records spots on ticks the beam is shown.
+- Not done: magenta missile blips (radars with the missile flag) — the flag isn't read into ACR yet.
+
+**Way back.** Revert this commit.
+
 ## 2026-11-30: Air slash reach from ACG1PLUS's posed swing (blade.md 6b)
 
 **Why.** Owner: the air slash was far too strong. ACG1PLUS (branch mapping/blade, 2026-11-30) posed the

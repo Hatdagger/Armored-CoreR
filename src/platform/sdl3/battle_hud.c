@@ -140,16 +140,50 @@ static void name_text(int anchor, float x, float y, const char *s, float spacing
 #define R 1
 #define GREEN 58, 214, 58
 
-/* A radar blip's colour by height (world units; an AC stands about 250
- * tall): its own colour level with the AC, yellow from a body height
- * above or below, light blue from four. */
-#define BLIP_HIGH 250
-#define BLIP_VERY_HIGH 1000
-static void blip_colour(int up, uint8_t r, uint8_t g, uint8_t b, uint8_t out[3]) {
-    const int d = up < 0 ? -up : up;
-    if (d >= BLIP_VERY_HIGH) { out[0] = 110; out[1] = 200; out[2] = 255; }
-    else if (d >= BLIP_HIGH) { out[0] = 255; out[1] = 230; out[2] = 40; }
-    else { out[0] = r; out[1] = g; out[2] = b; }
+/* Radar position (pixels from the centre) of an offset from the AC:
+ * forward is up, the facing's (sin, cos). */
+static void radar_xy(int dx, int dz, float sn, float cs, float k, float *x, float *y) {
+    const float fwd = (float)dx * sn + (float)dz * cs;
+    const float rgt = (float)dx * cs - (float)dz * sn;
+    *x = rgt * k;
+    *y = -fwd * k;
+}
+
+/* A boundary line, clipped to the circle of 22 pixels (0x8004E344), as
+ * one-pixel dots along it. */
+static void radar_line(float x0, float y0, float x1, float y1, uint8_t r, uint8_t g, uint8_t b) {
+    const float dx = x1 - x0, dy = y1 - y0, rr = 22.0f * 22.0f;
+    const float A = dx * dx + dy * dy, B = 2 * (x0 * dx + y0 * dy), C = x0 * x0 + y0 * y0 - rr;
+    if (A <= 0) return;
+    const float disc = B * B - 4 * A * C;
+    if (disc <= 0) return;
+    const float sq = SDL_sqrtf(disc);
+    float t0 = (-B - sq) / (2 * A), t1 = (-B + sq) / (2 * A);
+    if (t0 < 0) t0 = 0;
+    if (t1 > 1) t1 = 1;
+    if (t0 >= t1) return;
+    const float len = SDL_sqrtf(A) * (t1 - t0);
+    const int n = (int)len + 1;
+    for (int i = 0; i <= n; ++i) {
+        const float t = t0 + (t1 - t0) * (float)i / (float)n;
+        box(R, SDL_floorf(284 + x0 + dx * t), SDL_floorf(80 + y0 + dy * t), 1, 1, r, g, b, 255, ACR_HUD_ALPHA);
+    }
+}
+
+/* An enemy blip (0x8004E9B0): red level with the AC, blending linearly to
+ * cyan 4,096 above or yellow 4,096 below; a 5 x 3 up-arrow above or level,
+ * a down-arrow below. */
+static void blip(float bx, float by, int up) {
+    const int h = up > 4096 ? 4096 : up < -4096 ? -4096 : up;
+    const int m = h < 0 ? -h : h;
+    uint8_t c[3];
+    if (h >= 0) { c[0] = (uint8_t)(255 * (4096 - m) >> 12); c[1] = c[2] = (uint8_t)(255 * m >> 12); }
+    else { c[0] = 255; c[1] = (uint8_t)(255 * m >> 12); c[2] = 0; }
+    const float x = SDL_floorf(284 + bx), y = SDL_floorf(80 + by);
+    for (int row = 0; row < 3; ++row) {
+        const int w = 1 + 2 * (h >= 0 ? row : 2 - row);   /* 1, 3, 5 wide */
+        box(R, x - (float)(w / 2), y - 1 + (float)row, (float)w, 1, c[0], c[1], c[2], 255, ACR_HUD_ALPHA);
+    }
 }
 
 void battle_hud_draw(const battle_hud_state *s, float hud_w, int frame) {
@@ -247,12 +281,15 @@ void battle_hud_draw(const battle_hud_state *s, float hud_w, int frame) {
         if (!g_ready) text_r(R, 308, 30, line, 1, GREEN);
     }
 
-    /* Radar: always the frame and the disc (its gap is the view ahead).
-     * With a radar fitted, the blips: enemies red at about the AC's own
-     * height, yellow somewhat above or below, light blue far above or
-     * below (thresholds a first guess until ACG1PLUS maps the game's
-     * own; below uses the same colours for now). No radar: an X over
-     * the AC in the centre and no blips. */
+    /* Radar (ACG1PLUS radar.md, Phantasma's VS HUD 0x8004F504): it turns
+     * with the AC, its edge (23 pixels) is the radar range. With a radar:
+     * the grey scale square (not turned), the enemy blips, coloured by
+     * height (red level, blending to cyan 4,096 above / yellow 4,096 below;
+     * shape up or down), and the stage's boundary boxes (inner yellow, the
+     * red limit) clipped to the circle. No radar: no blips or square, an X
+     * at the centre (the owner's design; the game has a dot), and the
+     * boundary lines at a fixed 5,000 to the edge. Teammates keep their own
+     * light blue (co-op, ours). */
     {
         const float fx0 = 261, fy0 = 58, fx1 = 307, fy1 = 101;
         box(R, fx0, fy0, fx1 - fx0, 1, 100, 255, 170, 220, ACR_HUD_ALPHA);
@@ -262,35 +299,51 @@ void battle_hud_draw(const battle_hud_state *s, float hud_w, int frame) {
         if (g_ready) spr(R, g_layer[0], 160, 16, 48, 48, 260, 56, 64, 120, 24, 255, ACR_HUD_ADD);
         else box(R, 260, 56, 48, 48, 64, 120, 24, 255, ACR_HUD_ADD);
     }
-    if (s->radar_range <= 0) {
-        for (int i = -3; i <= 3; ++i) {   /* the X, 7 x 7 at the centre */
-            box(R, 284 + i, 80 + i, 1, 1, 255, 80, 60, 255, ACR_HUD_ALPHA);
-            box(R, 284 + i, 80 - i, 1, 1, 255, 80, 60, 255, ACR_HUD_ALPHA);
-        }
-    } else {
-        /* Forward is up: forward (sin, cos), right (cos, -sin). */
+    {
+        const int has_radar = s->radar_range > 0;
+        const float range = has_radar ? (float)s->radar_range : 5000.0f;
         const float a = (float)s->heading * (6.2831853f / 4096.0f);
         const float sn = SDL_sinf(a), cs = SDL_cosf(a);
-        const float k = 23.0f / (float)s->radar_range;
-        for (int i = 0; i < s->others && i < BATTLE_HUD_MAX_OTHERS; ++i) {   /* co-op: the others first */
-            const float fwd = (float)s->other[i].dx * sn + (float)s->other[i].dz * cs;
-            const float rgt = (float)s->other[i].dx * cs - (float)s->other[i].dz * sn;
-            const float bx = rgt * k, by = -fwd * k;
-            if (bx * bx + by * by > 23.0f * 23.0f) continue;
-            if (s->other[i].ally) box(R, 284 + bx - 1, 80 + by - 1, 2, 2, 90, 230, 255, 255, ACR_HUD_ALPHA);
-            else {
-                uint8_t c[3];
-                blip_colour(s->other[i].up, 255, 140, 60, c);
-                box(R, 284 + bx - 1, 80 + by - 1, 2, 2, c[0], c[1], c[2], 255, ACR_HUD_ALPHA);
+        const float k = 23.0f / range;
+        if (has_radar) {   /* the scale square: 80,000 / range pixels half-size, grey, not turned */
+            const float h = 80000.0f / range;
+            if (h < 23.0f) {
+                box(R, 284 - h, 80 - h, 2 * h, 1, 150, 150, 150, 255, ACR_HUD_ALPHA);
+                box(R, 284 - h, 80 + h, 2 * h + 1, 1, 150, 150, 150, 255, ACR_HUD_ALPHA);
+                box(R, 284 - h, 80 - h, 1, 2 * h, 150, 150, 150, 255, ACR_HUD_ALPHA);
+                box(R, 284 + h, 80 - h, 1, 2 * h, 150, 150, 150, 255, ACR_HUD_ALPHA);
             }
         }
-        if (s->enemy_on_radar) {
-            const float fwd = (float)s->enemy_dx * sn + (float)s->enemy_dz * cs;
-            const float rgt = (float)s->enemy_dx * cs - (float)s->enemy_dz * sn;
-            const float bx = rgt * k, by = -fwd * k;
-            uint8_t c[3];
-            blip_colour(s->enemy_up, 255, 60, 50, c);
-            if (bx * bx + by * by <= 23.0f * 23.0f) box(R, 284 + bx - 1, 80 + by - 1, 2, 2, c[0], c[1], c[2], 255, ACR_HUD_ALPHA);
+        if (s->area_lines) {
+            static const uint8_t k_line[2][3] = { { 160, 160, 0 }, { 200, 0, 0 } };
+            for (int bi = 0; bi < 2; ++bi) {
+                if (!s->area_box[bi].on) continue;
+                const int cx[4] = { s->area_box[bi].x0, s->area_box[bi].x1, s->area_box[bi].x1, s->area_box[bi].x0 };
+                const int cz[4] = { s->area_box[bi].z0, s->area_box[bi].z0, s->area_box[bi].z1, s->area_box[bi].z1 };
+                float px[4], py[4];
+                for (int c = 0; c < 4; ++c) radar_xy(cx[c], cz[c], sn, cs, k, &px[c], &py[c]);
+                for (int c = 0; c < 4; ++c)
+                    radar_line(px[c], py[c], px[(c + 1) & 3], py[(c + 1) & 3], k_line[bi][0], k_line[bi][1], k_line[bi][2]);
+            }
+        }
+        if (!has_radar) {
+            for (int i = -3; i <= 3; ++i) {   /* the X, 7 x 7 at the centre */
+                box(R, 284 + i, 80 + i, 1, 1, 255, 80, 60, 255, ACR_HUD_ALPHA);
+                box(R, 284 + i, 80 - i, 1, 1, 255, 80, 60, 255, ACR_HUD_ALPHA);
+            }
+        } else {
+            for (int i = 0; i < s->others && i < BATTLE_HUD_MAX_OTHERS; ++i) {   /* co-op: the others first */
+                float bx, by;
+                radar_xy(s->other[i].dx, s->other[i].dz, sn, cs, k, &bx, &by);
+                if (bx * bx + by * by > 23.0f * 23.0f) continue;
+                if (s->other[i].ally) box(R, 284 + bx - 1, 80 + by - 1, 2, 2, 90, 230, 255, 255, ACR_HUD_ALPHA);
+                else blip(bx, by, s->other[i].up);
+            }
+            if (s->enemy_on_radar) {
+                float bx, by;
+                radar_xy(s->enemy_dx, s->enemy_dz, sn, cs, k, &bx, &by);
+                if (bx * bx + by * by <= 23.0f * 23.0f) blip(bx, by, s->enemy_up);
+            }
         }
     }
 

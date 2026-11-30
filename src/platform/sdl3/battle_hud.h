@@ -41,6 +41,12 @@ typedef struct battle_hud_state {
                                 the AC and no blips are drawn */
     int enemy_dx, enemy_dz;  /* enemy minus own position, world units (engine axes) */
     int enemy_up;            /* how far above (+) or below (-) the AC, world units */
+    /* The stage's area boxes on the radar (Phantasma 0x8004E85C): [0] the
+     * inner warning box (yellow), [1] the limit (red), as offsets from the
+     * AC (box minus own position, world units, engine axes). Shown only
+     * while area_lines (the AC inside the stage's outer box). */
+    int area_lines;
+    struct { int x0, z0, x1, z1, on; } area_box[2];
     int enemy_on_radar;
     /* Co-op: the other ACs on the radar (not the target): enemies orange, teammates light blue. */
     struct { int dx, dz, up, ally; } other[BATTLE_HUD_MAX_OTHERS];
