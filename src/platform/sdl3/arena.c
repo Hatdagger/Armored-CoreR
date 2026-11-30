@@ -440,10 +440,18 @@ static int retry_rank(void) {
         if (A.fight_disc && acr_gen1_arena_holder(&A.s, A.arena, r) == A.fight_disc) return r;
     return 0;
 }
-/* NEXT: the rank just above you; in the MoA sub arena, the next one in it
- * not beaten yet. 0: none (you are at the top). */
+/* NEXT (owner, 2026-11-30): the opponent above. After a climb that is the
+ * rank just above you; after a rematch below you (rank 1 beating rank 50)
+ * it is the one above the opponent you beat (49, then 48...), skipping you.
+ * In the MoA sub arena: the next one in it not beaten yet. 0: none. */
 static int next_rank(void) {
     const int me = acr_gen1_arena_rank(&A.s, A.arena);
+    if (A.pay.rematch) {
+        for (int r = retry_rank() - 1; r >= 1; --r)
+            if (r != me && why_at(r) == ACR_GEN1_ARENA_OK &&
+                acr_gen1_arena_absent_at(&A.s, A.arena, r) != ACR_GEN1_ARENA_ABSENT_DONE) return r;
+        return 0;
+    }
     if (acr_gen1_arena_is_sub(A.arena, me)) {
         const int places = A.s.a[A.arena].places;
         for (int r = ACR_GEN1_ARENA_RANKED + 1; r <= places; ++r)
@@ -457,9 +465,10 @@ static int result_items(int out[3]) {
     int n = 0;
     out[n++] = RI_END;
     if (!A.pay.default_win && retry_rank()) out[n++] = RI_RETRY;
-    if (A.pay.won && next_rank()) out[n++] = RI_NEXT;
+    if (A.pay.won) out[n++] = RI_NEXT;   /* shown greyed when there is no one left */
     return n;
 }
+static int item_ok(int item) { return item != RI_NEXT || next_rank() != 0; }
 
 /* "Opponent unavailable, default win.": no fight, up one rank, no pay. */
 static void default_win(int rank) {
@@ -690,17 +699,20 @@ static arena_command input(garage_action a) {
         if (a == GA_UP || a == GA_LEFT) { A.rcur = (A.rcur + n - 1) % n; return AC_NONE; }
         if (a == GA_DOWN || a == GA_RIGHT) { A.rcur = (A.rcur + 1) % n; return AC_NONE; }
         if (a != GA_OK && a != GA_CANCEL) return AC_NONE;
-        if (a == GA_OK && items[A.rcur] != RI_END) {   /* RETRY / NEXT: straight to the VS screen */
+        if (a == GA_OK && !item_ok(items[A.rcur])) { A.snd = -3; return AC_NONE; }   /* NEXT with no one left */
+        if (a == GA_OK && items[A.rcur] != RI_END) {
+            /* RETRY / NEXT: the same stage, the fighters back at their starts,
+             * the fight launched at once (no VS screen, no partner question). */
             const int rank = items[A.rcur] == RI_RETRY ? retry_rank() : next_rank();
+            const int stage = A.fight.stage;
             const int absent = acr_gen1_arena_absent_at(&A.s, A.arena, rank);
             if (absent == ACR_GEN1_ARENA_ABSENT) { default_win(rank); return AC_NONE; }
             if (absent == ACR_GEN1_ARENA_ABSENT_DONE || !prepare_fight(rank)) {
                 say("OPPONENT IS UNABLE TO COMPETE."); A.err = 1; return AC_NONE;
             }
-            if (g_gate) return AC_PARTNER;
-            vs_start();
-            A.screen = AS_VS;
-            return AC_NONE;
+            A.fight.stage = stage;
+            A.screen = AS_LADDER;
+            return AC_FIGHT;
         }
         /* Topped the sub arena: on to MoA ARENA. */
         if (A.arena == ACR_GEN1_ARENA_MOA && A.page == 1 && moa_ranked_open()) {
@@ -1080,7 +1092,8 @@ static void draw_result(float hud_w) {
             if (sel) ui_select(ix + 4, by + 4, bw - 8, 26);
             const char *t = k_word[items[i]];
             const float tx = ix + bw * 0.5f - 14.0f * (float)SDL_strlen(t) * 0.5f;
-            if (sel) acr_hud_text_size(tx, by + 10, t, 14, HILITE, 255);
+            if (!item_ok(items[i])) acr_hud_text_size(tx, by + 10, t, 14, DIM, 255);
+            else if (sel) acr_hud_text_size(tx, by + 10, t, 14, HILITE, 255);
             else acr_hud_text_size(tx, by + 10, t, 14, WHITE, 255);
         }
     }
