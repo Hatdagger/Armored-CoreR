@@ -239,5 +239,11 @@ jobs:
           printf 'Build %s (%s).\n\n' "$GITHUB_RUN_NUMBER" "${GITHUB_SHA::7}" > notes.md
           cat "$notes" >> notes.md
           title=$(head -1 "$notes" 2>/dev/null | sed 's/^# //')
-          gh release create "$tag" --title "${title:-$tag}" -F notes.md \
-            pack/armored-corer-windows-x64.zip pack/armored-corer-linux-x64.tar.gz apk/armored-corer-android.apk
+          files="pack/armored-corer-windows-x64.zip pack/armored-corer-linux-x64.tar.gz apk/armored-corer-android.apk"
+          # A release made on GitHub's site (which makes the tag) is filled in, not made again.
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" $files --clobber
+            gh release edit "$tag" --title "${title:-$tag}" -F notes.md
+          else
+            gh release create "$tag" --title "${title:-$tag}" -F notes.md $files
+          fi
