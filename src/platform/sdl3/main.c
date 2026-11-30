@@ -2174,6 +2174,30 @@ int main(int argc, char **argv) {
             }                                                                             \
         }                                                                                 \
     } while (0)
+    /* The warning beeps (energy, red zone, over-drain refill, AP, area), each
+     * game tick; offline in the step loop, online once a frame for the ticks
+     * the match moved on (2026-11-30: they were offline only). */
+    #define WARN_TICKS(n_) do {\
+                const int ear_ = g_net ? net_info.local : 0;                                                                        \
+                for (int t_ = 0; t_ < (n_); ++t_)                                                                                   \
+                    for (int k_ = 0; k_ < acr_gen1_battle_fighters(&battle) && k_ < ACR_GEN1_MAX_FIGHTERS; ++k_) {                  \
+                        const acr_gen1_fighter *wf_ = &battle.f[k_];                                                                \
+                        battle_warn_in wi_;                                                                                         \
+                        SDL_zero(wi_);                                                                                              \
+                        wi_.live = !round_over && wf_->ap > 0;                                                                      \
+                        wi_.ap = wf_->ap;                                                                                           \
+                        wi_.ap_max = wf_->ap_max;                                                                                   \
+                        wi_.energy = wf_->ac.energy;                                                                                \
+                        wi_.energy_max = ac_data[k_].def.stats.energy_capacity;                                                     \
+                        wi_.red_zone = ac_data[k_].def.stats.red_zone;                                                              \
+                        wi_.drained = wf_->ac.drained;                                                                              \
+                        wi_.out_of_area = acr_gen1_battle_out_of_area(&battle, k_) == 1;                                            \
+                        wi_.edge = wi_.out_of_area ? area_edge(battle.stage, wf_->ac.x / 64, wf_->ac.y / 64, wf_->ac.z / 64) : -1;  \
+                        const unsigned bp_ = battle_warn_tick(&g_warn[k_], &wi_);                                                   \
+                        if (k_ == ear_) g_warn_beeps |= bp_;                                                                        \
+                        else if (k_ == 1 && two_players && !g_net) g_warn_beeps2 |= bp_;                                            \
+                    }                                                                                                               \
+    } while (0)
     int human_plus = 0, two_players = SDL_getenv("ACR_TWO") != NULL;
     if (SDL_getenv("ACR_AI")) g_ai_mode = ai_preset_of(SDL_getenv("ACR_AI"));
     #define ROUND_MS 120000   /* two minutes, like Master of Arena's VS mode */
@@ -4158,6 +4182,17 @@ int main(int argc, char **argv) {
             if (ran) for (int k = 0; k < ACR_GEN1_MAX_FIGHTERS; ++k) prevs[k] = before[k];
             round_ms = net_rb.cur.round_ms;
             round_over = net_rb.cur.round_over;
+            {   /* the game ticks the match moved on this frame, for the warning beeps */
+                static uint32_t warn_frame_, warn_phase_;
+                if (net_rb.frame < warn_frame_) warn_frame_ = 0, warn_phase_ = 0;   /* a new match */
+                int gt_ = 0;
+                for (; warn_frame_ < net_rb.frame; ++warn_frame_) {
+                    warn_phase_ += battle.gen1_rate ? battle.gen1_rate : 1;
+                    while (warn_phase_ >= (battle.step_rate ? battle.step_rate : 1)) { warn_phase_ -= battle.step_rate ? battle.step_rate : 1; ++gt_; }
+                }
+                if (gt_ > 4) gt_ = 4;   /* after a stall: don't fire a burst of beeps */
+                WARN_TICKS(gt_);
+            }
             live_ms = net_rb.cur.live_ms;
             round_result = net_rb.cur.result;
             if (net_rb.frame > 0) {     /* the poses follow the controls the match used */
@@ -4305,25 +4340,7 @@ int main(int argc, char **argv) {
                             demo_stage_place_area(&g_stage, g_stage.drawn_moved[i_].area, z_);
                         }
                 }
-                const int ear_ = g_net ? net_info.local : 0;
-                for (int t_ = 0; t_ < wticks; ++t_)
-                    for (int k_ = 0; k_ < acr_gen1_battle_fighters(&battle) && k_ < ACR_GEN1_MAX_FIGHTERS; ++k_) {
-                        const acr_gen1_fighter *wf_ = &battle.f[k_];
-                        battle_warn_in wi_;
-                        SDL_zero(wi_);
-                        wi_.live = !round_over && wf_->ap > 0;
-                        wi_.ap = wf_->ap;
-                        wi_.ap_max = wf_->ap_max;
-                        wi_.energy = wf_->ac.energy;
-                        wi_.energy_max = ac_data[k_].def.stats.energy_capacity;
-                        wi_.red_zone = ac_data[k_].def.stats.red_zone;
-                        wi_.drained = wf_->ac.drained;
-                        wi_.out_of_area = acr_gen1_battle_out_of_area(&battle, k_) == 1;
-                        wi_.edge = wi_.out_of_area ? area_edge(battle.stage, wf_->ac.x / 64, wf_->ac.y / 64, wf_->ac.z / 64) : -1;
-                        const unsigned bp_ = battle_warn_tick(&g_warn[k_], &wi_);
-                        if (k_ == ear_) g_warn_beeps |= bp_;
-                        else if (k_ == 1 && two_players && !g_net) g_warn_beeps2 |= bp_;
-                    }
+                WARN_TICKS(wticks);
             }
             if (battle.mission.flags & ACR_GEN1_MISSION_SWAP) {
                 /* P4 Altered circumstances: the examiner withdraws and the
