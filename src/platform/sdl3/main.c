@@ -2102,6 +2102,29 @@ int main(int argc, char **argv) {
             acr_gen1_ai_init(&g_ai[i_], &p_, 0x1234u + (uint32_t)i_ * 977u + (uint32_t)(++g_ai_round) * 7919u); \
         }                                                                                 \
     } while (0)
+    /* Netplay start: everything in the battle that SETUP_FIGHTERS doesn't
+     * set is cleared, so both PCs start from the same state whatever each
+     * played before (2026-11-30 instant desync: blasts,
+     * the stage's doors / lifts and their state, shot serials were left over
+     * from this PC's earlier fights). The stage's moving parts are read fresh,
+     * all shut. */
+    #define NET_CLEAN_START() do {                                                        \
+        memset(battle.blast, 0, sizeof battle.blast);                                     \
+        memset(battle.shot, 0, sizeof battle.shot);                                       \
+        battle.shot_serial = 0;                                                           \
+        battle.over = 0;                                                                  \
+        SDL_zero(battle.modern);                                                          \
+        SDL_zero(battle.gim);                                                             \
+        battle.moving = g_stage_on ? &g_stage.collision : NULL;                           \
+        if (g_stage_on) {                                                                 \
+            acr_gen1_gimmicks_parse(g_stage.gimmicks ? g_stage.gimmicks : "", &battle.gim); \
+            battle.gim.stage = (int16_t)(g_stage.id + 1);                                 \
+            for (int i_ = 0; i_ < g_stage.collision.moveds; ++i_) {                       \
+                const int32_t z_[3] = { 0, 0, 0 };                                        \
+                acr_gen1_stage_place_area(&g_stage.collision, g_stage.collision.moved[i_].area, z_); \
+            }                                                                             \
+        }                                                                                 \
+    } while (0)
     int human_plus = 0, two_players = SDL_getenv("ACR_TWO") != NULL;
     if (SDL_getenv("ACR_AI")) g_ai_mode = ai_preset_of(SDL_getenv("ACR_AI"));
     #define ROUND_MS 120000   /* two minutes, like Master of Arena's VS mode */
@@ -3187,6 +3210,7 @@ int main(int argc, char **argv) {
                     battle.step_rate = def->step_rate;
                     battle.gen1_rate = def->gen1_rate;
                     SETUP_FIGHTERS();
+                    NET_CLEAN_START();
                     net_start = battle;
                     net_start.rng = rf->net_seed;
                     net_start.tick_phase = 0;
@@ -3823,6 +3847,7 @@ int main(int argc, char **argv) {
                         g_ai_mode = 0;
                         g_autopilot = 0;
                         human_plus = 0;
+                        g_rogue_fight = 0;         /* left over from an Arena fight / mission: would add its mission rule on this PC only */
                         g_plus2 = 0;               /* left over from Rogue Arena: would give P2 Human PLUS on this PC only */
                         g_landing_anim = 0;        /* a local test toggle: both PCs must run the same rules */
                         show_help = 0;             /* test readouts off: no test keys online */
@@ -3840,6 +3865,7 @@ int main(int argc, char **argv) {
                         battle.step_rate = def->step_rate;
                         battle.gen1_rate = def->gen1_rate;
                         SETUP_FIGHTERS();
+                        NET_CLEAN_START();
                         net_start = battle;
                         net_start.rng = net_info.seed;
                         net_start.tick_phase = 0;  /* left over from earlier play, different on each PC */
