@@ -2,6 +2,27 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-11-30: The disc's menu song plays in the garage and every menu screen
+
+**Why.** Owner: garage music first, then arena music. Keep the disc's songs raw (no converting).
+
+**Old behaviour.** Menus were silent. Only fights played music (the disc's XA songs).
+
+**New behaviour.**
+- `menu_song.c` (new): plays Master of Arena's menu song, the disc's one SEQ, through its own instruments, read
+  straight from the import (`unpacked/GG/MS/MENU_VAB/002-004.bin`; header, VAG samples, SEQ). A small sequencer
+  does what the sound chip did: channel n = program n, every tone whose key range holds the note, the chip's
+  ADSR envelope, pitch 44,100 Hz x 2^((note - centre - fine/128)/12), level velocity x tone x program x master,
+  tone + program pan, played at the game's default BGM level (62 of 127). Loops from the top at the track end
+  (51.9 s). Layout from ACG1PLUS `docs/research/sound-map.md`.
+- `music.c`: `music_play_menu()`; the menu song and the XA fight songs share the one music output and the
+  MUSIC volume setting.
+- `main.c`: on any non-fight screen, once the fade is done and nothing plays, the menu song starts. It carries on
+  across menu pages; a fight's loading card stops it as before, and it starts again from the top after.
+- No re-import needed: the importer already unpacks every .T archive.
+
+**Way back.** Revert this commit (menus silent again). Or delete the `music_play_menu()` lines in `main.c` only.
+
 ## 2026-11-30: Every arena can be played from the start; climb each ladder from the bottom
 
 **Why.** Owner: MoA, sub and Ex Arenas were locked again. Let the player into all of them, starting at the bottom

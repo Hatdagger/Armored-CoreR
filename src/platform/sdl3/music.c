@@ -8,8 +8,9 @@
  * audio thread, and loops at its end-of-file sector.
  *
  * The menu (garage) song is not XA: it is a SEQ on the sound chip
- * (MENU_VAB.T 2-4) and needs a sequencer; not built yet. */
+ * (MENU_VAB.T 2-4), played by menu_song.c from the import (2026-11-30). */
 #include "music.h"
+#include "menu_song.h"
 
 #include <SDL3/SDL.h>
 #include <string.h>
@@ -27,6 +28,8 @@ static int g_stereo = 1, g_rate = 37800;
 static int g_old[2], g_older[2]; /* decoder history, per side */
 static float g_volume = 0.7f;
 static char g_dir[1100];
+static int g_menu;               /* the menu song is playing (menu_song.c) */
+static int g_menu_loaded;        /* -1 tried and not in the import */
 
 static const int k_k0[4] = { 0, 60, 115, 98 };
 static const int k_k1[4] = { 0, 0, -52, -55 };
@@ -80,6 +83,17 @@ static int next_sector(Sint16 *pcm) {
 static void SDLCALL feed(void *user, SDL_AudioStream *stream, int additional, int total) {
     (void)user; (void)total;
     static Sint16 pcm[GROUPS * 8 * 28 * 2];
+    if (g_menu) {
+        const SDL_AudioSpec spec = { SDL_AUDIO_S16, 2, MENU_SONG_RATE };
+        SDL_SetAudioStreamFormat(stream, &spec, NULL);
+        while (additional > 0) {
+            const int frames = 1024;
+            menu_song_render(pcm, frames);
+            SDL_PutAudioStreamData(stream, pcm, frames * 4);
+            additional -= frames * 4;
+        }
+        return;
+    }
     while (additional > 0 && g_file && g_channel >= 0) {
         int frames = next_sector(pcm);
         if (frames < 0) {   /* the end: round again */
@@ -96,6 +110,7 @@ static void SDLCALL feed(void *user, SDL_AudioStream *stream, int additional, in
 }
 
 int music_open(const char *import_dir) {
+    if (SDL_strcmp(g_dir, import_dir ? import_dir : "")) g_menu_loaded = 0;   /* another import: read the song again */
     SDL_strlcpy(g_dir, import_dir ? import_dir : "", sizeof g_dir);
     if (g_stream) return 1;
     if (!SDL_WasInit(SDL_INIT_AUDIO) && !SDL_InitSubSystem(SDL_INIT_AUDIO)) return 0;
@@ -110,6 +125,9 @@ int music_open(const char *import_dir) {
 void music_close(void) {
     if (g_stream) { SDL_DestroyAudioStream(g_stream); g_stream = NULL; }
     if (g_file) { SDL_CloseIO(g_file); g_file = NULL; }
+    g_menu = 0;
+    menu_song_free();
+    g_menu_loaded = 0;
 }
 
 void music_set_volume(float v) {
@@ -127,6 +145,7 @@ int music_play(int song) {
     SDL_LockAudioStream(g_stream);
     if (g_file) SDL_CloseIO(g_file);
     g_file = f;
+    g_menu = 0;
     g_sectors = SDL_GetIOSize(f) / SECTOR;
     g_pos = 0;
     g_channel = song % 16;
@@ -142,12 +161,32 @@ void music_stop(void) {
     SDL_LockAudioStream(g_stream);
     g_channel = -1;
     g_song = -1;
+    g_menu = 0;
     if (g_file) { SDL_CloseIO(g_file); g_file = NULL; }
     SDL_ClearAudioStream(g_stream);
     SDL_UnlockAudioStream(g_stream);
 }
 
-int music_playing(void) { return g_channel >= 0 ? g_song : -1; }
+int music_playing(void) { return g_menu ? MUSIC_MENU : g_channel >= 0 ? g_song : -1; }
+
+int music_play_menu(void) {
+    if (!g_stream) return 0;
+    if (g_menu) return 1;
+    if (!g_menu_loaded) {
+        g_menu_loaded = menu_song_load(g_dir) ? 1 : -1;
+        if (g_menu_loaded < 0) SDL_Log("music: no menu song in %s/unpacked/GG/MS/MENU_VAB (re-import?)", g_dir);
+    }
+    if (g_menu_loaded < 0) return 0;
+    SDL_LockAudioStream(g_stream);
+    if (g_file) { SDL_CloseIO(g_file); g_file = NULL; }
+    g_channel = -1;
+    g_song = -1;
+    menu_song_restart();
+    g_menu = 1;
+    SDL_ClearAudioStream(g_stream);
+    SDL_UnlockAudioStream(g_stream);
+    return 1;
+}
 
 int music_fight_song(Uint32 seed) {
     /* The ten the disc picks from for VS and the Arena (VS START 0x800B348C). */
