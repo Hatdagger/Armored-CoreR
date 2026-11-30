@@ -2,6 +2,20 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-11-29: Shadows under ACs; R1 + L1 strafe reversal
+
+**Why.** Owner: flying enemies are hard to track without the shadow the games draw right under them; and
+holding R1 then tapping L1 should flip the strafe while L1 is held (a Gen 1 dodge, strongest on light legs).
+
+**Old behaviour.** No shadows. With both strafe buttons (or keys) held, right always won.
+
+**New behaviour.** `fx.c` `draw_shadows`: a soft black disc on the floor under every AC (stage floor under it,
+open floor 0), smaller and fainter as it climbs, gone above ~2,500 units. `main.c` `strafe_pick`: with both
+strafe sides held the one pressed last wins; releasing it hands back to the side still held (per player,
+classic controls, pad and keyboard). Inputs only: replays and netplay rules unchanged.
+
+**To revert.** Revert this PR's merge commit.
+
 ## 2026-11-29: Android disc import: copy the picked file when it can't be read in place
 
 **Why.** Owner: on the tablet (not the Retroid) the import stopped with "Could not read the picked file
