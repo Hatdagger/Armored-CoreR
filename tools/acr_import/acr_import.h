@@ -66,4 +66,10 @@ uint32_t acr_moa_archive_table(const uint8_t *data, size_t bytes, uint16_t *offs
  * no unpacked disc). */
 int acr_import_refresh(const char *out_dir);
 
+/* The same, calling before(ctx) once just before it first reads the disc's
+ * files (not at all when there is nothing to add), so the game can tell
+ * the player. Bits as above: 1 menu sounds, 2 MoA arena, 4 units,
+ * 8 missions, 16 Phantasma arena, 32 Phantasma missions/maps, 64 stages. */
+int acr_import_refresh_notify(const char *out_dir, void (*before)(void *ctx), void *ctx);
+
 #endif

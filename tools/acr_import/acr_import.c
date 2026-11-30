@@ -331,7 +331,20 @@ int acr_import_disc_models(const char *disc_path, const char *out_dir, acr_impor
     return import_disc(disc_path, out_dir, stats, 1, err, err_size);
 }
 
-int acr_import_refresh(const char *out_dir) {
+/* Told once, just before the refresh first reads the disc's files, so the
+ * game can show the player what is happening (2026-11-30). */
+static void (*g_refresh_before)(void *);
+static void *g_refresh_ctx;
+static int begin(void) {
+    if (g_refresh_before) { g_refresh_before(g_refresh_ctx); g_refresh_before = NULL; }
+    return 1;
+}
+
+int acr_import_refresh(const char *out_dir) { return acr_import_refresh_notify(out_dir, NULL, NULL); }
+
+int acr_import_refresh_notify(const char *out_dir, void (*before)(void *ctx), void *ctx) {
+    g_refresh_before = before;
+    g_refresh_ctx = ctx;
     char unpacked[ACR_PATH_MAX], menu[ACR_PATH_MAX + 32], probe[ACR_PATH_MAX + 64], dir[ACR_PATH_MAX + 16];
     snprintf(unpacked, sizeof unpacked, "%s/unpacked", out_dir);
     snprintf(menu, sizeof menu, "%s/GG/COM/FDAT/206.bin", unpacked);
@@ -342,12 +355,12 @@ int acr_import_refresh(const char *out_dir) {
     char err[256];
     snprintf(probe, sizeof probe, "%s/sfx/menu-ok.wav", out_dir);
     snprintf(dir, sizeof dir, "%s/sfx", out_dir);
-    if (!(f = fopen(probe, "rb")) && make_dirs(dir, 1) && acr_export_moa_menu_sfx(unpacked, dir, err, sizeof err)) done |= 1;
+    if (!(f = fopen(probe, "rb")) && begin() && make_dirs(dir, 1) && acr_export_moa_menu_sfx(unpacked, dir, err, sizeof err)) done |= 1;
     if (f) fclose(f);
     snprintf(probe, sizeof probe, "%s/arena/00-arena/01-emblem.tim", out_dir);
     snprintf(dir, sizeof dir, "%s/arena", out_dir);
     uint32_t n = 0;
-    if (!(f = fopen(probe, "rb")) && acr_export_moa_arena(menu, unpacked, dir, &n, err, sizeof err)) done |= 2;
+    if (!(f = fopen(probe, "rb")) && begin() && acr_export_moa_arena(menu, unpacked, dir, &n, err, sizeof err)) done |= 2;
     if (f) fclose(f);
     {   /* Project Phantasma's arena (2026-11-27), when its disc was imported */
         char pp[ACR_PATH_MAX + 32], pp_menu[ACR_PATH_MAX + 64];
@@ -359,7 +372,7 @@ int acr_import_refresh(const char *out_dir) {
             fclose(have_pp);
             if (!(f = fopen(probe, "rb"))) {
                 snprintf(dir, sizeof dir, "%s/arena", out_dir);
-                if (acr_export_pp_arena(pp, dir, &n, err, sizeof err)) done |= 16;
+                if (begin() && acr_export_pp_arena(pp, dir, &n, err, sizeof err)) done |= 16;
             } else fclose(f);
         }
     }
@@ -373,7 +386,7 @@ int acr_import_refresh(const char *out_dir) {
         if ((f = fopen(probe, "rb"))) { head[fread(head, 1, sizeof head - 1, f)] = 0; fclose(f); }
         if (head[0] && !strstr(head, "# ship ")) {
             snprintf(dir, sizeof dir, "%s/stages", out_dir);
-            if (acr_export_moa_stages(unpacked, dir, &n, err, sizeof err)) { stages_again = 1; done |= 64; }
+            if (begin() && acr_export_moa_stages(unpacked, dir, &n, err, sizeof err)) { stages_again = 1; done |= 64; }
         }
     }
     snprintf(probe, sizeof probe, "%s/units/U00/unit.toml", out_dir);
@@ -391,15 +404,15 @@ int acr_import_refresh(const char *out_dir) {
     }
     f = NULL;
     if (stages_again) have = 0;
-    if (!have && acr_export_moa_units(unpacked, NULL, dir, stages, &n, err, sizeof err) && n) done |= 4;
+    if (!have && begin() && acr_export_moa_units(unpacked, NULL, dir, stages, &n, err, sizeof err) && n) done |= 4;
     /* Missions (2026-11-25): the list, briefings and the report pictures. */
     snprintf(probe, sizeof probe, "%s/missions/report-digits.png", out_dir);
     snprintf(dir, sizeof dir, "%s/missions", out_dir);
-    if (!(f = fopen(probe, "rb")) && acr_export_moa_missions(unpacked, dir, &n, err, sizeof err)) done |= 8;
+    if (!(f = fopen(probe, "rb")) && begin() && acr_export_moa_missions(unpacked, dir, &n, err, sizeof err)) done |= 8;
     if (f) fclose(f);
     /* Project Phantasma's missions (2026-11-27), when both discs are in. */
     snprintf(probe, sizeof probe, "%s/missions/missions-pp.toml", out_dir);
-    if (!(f = fopen(probe, "rb")) && export_pp_missions(out_dir, err, sizeof err) == 1) done |= 32;
+    if (!(f = fopen(probe, "rb")) && begin() && export_pp_missions(out_dir, err, sizeof err) == 1) done |= 32;
     if (f) { fclose(f); f = NULL;
         /* 2026-11-29: PP maps 1 and 10 drew floating placeholder triangles;
          * imports from before the fix (no "placeholder" note in map 51's
@@ -407,7 +420,8 @@ int acr_import_refresh(const char *out_dir) {
         snprintf(probe, sizeof probe, "%s/stages/51/visual.obj", out_dir);
         char head[2048] = "";
         if ((f = fopen(probe, "rb"))) { head[fread(head, 1, sizeof head - 1, f)] = 0; fclose(f); f = NULL; }
-        if (head[0] && !strstr(head, "placeholder") && export_pp_missions(out_dir, err, sizeof err) == 1) done |= 32;
+        if (head[0] && !strstr(head, "placeholder") && begin() && export_pp_missions(out_dir, err, sizeof err) == 1) done |= 32;
     }
+    g_refresh_before = NULL;
     return done;
 }

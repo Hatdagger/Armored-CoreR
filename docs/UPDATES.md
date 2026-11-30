@@ -25,6 +25,20 @@ Every platform updates itself from main via a GitHub release; no sign-in needed.
   relaunches it outside Steam; quit and start it from Steam again if you want
   Steam Input / the overlay back.
 
+## Updates that need more from the disc (rule, 2026-11-30)
+
+Owner's rule: if an update needs data from the disc, the player is told and it is done
+**automatically on the next start**, never by asking them to re-import.
+
+- The import keeps the disc's files (`<import>/unpacked`, `<import>/pp/unpacked`), so the disc
+  itself isn't needed again.
+- Add a probe + export to `acr_import_refresh_notify()` (`tools/acr_import/acr_import.c`): check
+  for a file only the new export writes, and call `begin()` just before exporting. Give it a new bit.
+- On start, `begin()` shows "THIS UPDATE NEEDS MORE FROM YOUR DISC. READING IT NOW..." (`refresh_notice`
+  in `main.c`); afterwards `mail_disc_update()` sends a "DISC DATA UPDATED" mail listing what was added,
+  with the NEW MAIL notice. Add the new bit's wording to `k_what` in `mail.c`.
+- Nothing to add: no notice, no mail.
+
 ## Menu entry
 
 UPDATES is listed under SYSTEM > SETTINGS and in the hub's settings column on
