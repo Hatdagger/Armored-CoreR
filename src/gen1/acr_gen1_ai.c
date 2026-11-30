@@ -2,6 +2,7 @@
 #include "acr_gen1_ai.h"
 
 #include <string.h>
+#include <stdint.h>
 
 /* ---- profiles ---------------------------------------------------------- */
 
@@ -300,9 +301,41 @@ void acr_gen1_ai_look(const acr_gen1_battle *b, int me, int32_t arena_half, acr_
         }
     }
     v->arena_half = arena_half;
-    if (arena_half) {
+    /* Where the AC will be in about a second at its speed, plus a body's
+     * length more that way (a boost slides on after it is let go). */
+    const int64_t spd_ = isqrt64((uint64_t)((int64_t)a->vx * a->vx + (int64_t)a->vz * a->vz));
+    int32_t ahx = 0, ahz = 0;
+    if (spd_ > 0) {
+        ahx = (int32_t)((int64_t)a->vx * 22 / 64 + (int64_t)a->vx * 400 / spd_);
+        ahz = (int32_t)((int64_t)a->vz * 22 / 64 + (int64_t)a->vz * 400 / spd_);
+    }
+    int32_t mx = 0, mz = 0;   /* the middle of the area to head for */
+    const acr_gen1_stage *st = b->stage;
+    if (st && acr_gen1_stage_has_area_rule(st)) {
+        /* The stage's own rule: the warning zone is inside box 0 and
+         * outside an inner box. */
+        int32_t lo[2] = { INT32_MAX, INT32_MAX }, hi[2] = { INT32_MIN, INT32_MIN };
+        for (unsigned i = 0; i < st->bounds && i < ACR_GEN1_STAGE_BOUNDS; ++i) {
+            const acr_gen1_stage_bound *bd = &st->bound[i];
+            if (bd->bit != 1 && bd->bit != 2) continue;
+            if (bd->lo[0] < lo[0]) lo[0] = bd->lo[0];
+            if (bd->lo[2] < lo[1]) lo[1] = bd->lo[2];
+            if (bd->hi[0] > hi[0]) hi[0] = bd->hi[0];
+            if (bd->hi[2] > hi[1]) hi[1] = bd->hi[2];
+        }
+        if (lo[0] <= hi[0]) { mx = (int32_t)(((int64_t)lo[0] + hi[0]) / 2); mz = (int32_t)(((int64_t)lo[1] + hi[1]) / 2); }
+        const uint8_t now_ = acr_gen1_stage_area_bits(st, v->x, v->y, v->z);
+        const uint8_t then_ = acr_gen1_stage_area_bits(st, v->x + ahx, v->y, v->z + ahz);
+        if ((now_ & 1) && (now_ & ACR_GEN1_AREA_INNER) != ACR_GEN1_AREA_INNER) v->edge = 2;
+        else if ((then_ & 1) && (then_ & ACR_GEN1_AREA_INNER) != ACR_GEN1_AREA_INNER) v->edge = 1;
+    } else if (arena_half) {
+        const int32_t near_ = arena_half - 300;
+        if (iabs(v->x) > near_ || iabs(v->z) > near_) v->edge = 2;
+        else if (iabs(v->x + ahx) > near_ - 400 || iabs(v->z + ahz) > near_ - 400) v->edge = 1;
+    }
+    if (arena_half || v->edge) {
         const int32_t fx = acr_gen1_sin(a->yaw), fz = acr_gen1_cos(a->yaw);
-        const int64_t cx = -(int64_t)v->x, cz = -(int64_t)v->z;
+        const int64_t cx = (int64_t)mx - v->x, cz = (int64_t)mz - v->z;
         v->centre_ahead = (int32_t)((cx * fx + cz * fz) / 4096);
         v->centre_side = (int32_t)((cx * fz - cz * fx) / 4096);
     }
@@ -462,9 +495,37 @@ static void decide(acr_gen1_ai *ai, const acr_gen1_ai_view *v) {
     }
 }
 
+static void think_brain(acr_gen1_ai *ai, const acr_gen1_ai_view *v, int step_ms,
+                        acr_gen1_input *in, acr_gen1_actions *act);
+
+/* Both brains: stay in the fight's area (the original game's pilots very
+ * rarely left it; ours kept dodging and boosting out). Heading for the
+ * edge: no stick that way. In the warning zone: straight back toward the
+ * middle, without turning, so the guns stay on the target. */
+static void keep_in(const acr_gen1_ai_view *v, acr_gen1_input *in) {
+    if (!v->edge || v->ap <= 0) return;
+    const int8_t to_ahead = (int8_t)(v->centre_ahead > 0 ? 1 : -1), to_side = (int8_t)(v->centre_side > 0 ? 1 : -1);
+    if (v->edge == 2) {
+        in->move = iabs(v->centre_ahead) > 150 ? to_ahead : 0;
+        in->strafe = iabs(v->centre_side) > 150 ? to_side : 0;
+        if (!in->move && !in->strafe) in->move = to_ahead;
+        return;
+    }
+    if (in->move && in->move != to_ahead && iabs(v->centre_ahead) > 150) in->move = 0;
+    if (in->strafe && in->strafe != to_side && iabs(v->centre_side) > 150) in->strafe = 0;
+    /* A boost with its direction taken away: send it toward the middle. */
+    if (in->boost && !in->move && !in->strafe && v->state == ACR_GEN1_GROUND) in->move = to_ahead;
+}
+
 void acr_gen1_ai_think(acr_gen1_ai *ai, const acr_gen1_ai_view *v, int step_ms,
                        acr_gen1_input *in, acr_gen1_actions *act) {
-    if (ai->brain == ACR_GEN1_BRAIN_ORIGINAL) { acr_gen1_ai_orig_think(ai, v, in, act); return; }
+    if (ai->brain == ACR_GEN1_BRAIN_ORIGINAL) acr_gen1_ai_orig_think(ai, v, in, act);
+    else think_brain(ai, v, step_ms, in, act);
+    keep_in(v, in);
+}
+
+static void think_brain(acr_gen1_ai *ai, const acr_gen1_ai_view *v, int step_ms,
+                        acr_gen1_input *in, acr_gen1_actions *act) {
     memset(in, 0, sizeof *in);
     memset(act, 0, sizeof *act);
     if (step_ms <= 0) step_ms = 45;
