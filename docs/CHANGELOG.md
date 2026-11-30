@@ -2,6 +2,21 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-11-30: Air slash reach from ACG1PLUS's posed swing (blade.md 6b)
+
+**Why.** Owner: the air slash was far too strong. ACG1PLUS (branch mapping/blade, 2026-11-30) posed the
+game's own skeleton step by step: the air slash only reaches 260 from the AC's centre, on steps 6-7, and
+whiffs unless the homing dash brought the AC that close.
+
+**Old behaviour.** Air slash hits on ticks 6 and 7 at the blade's range (or 450) in the 90-degree cone,
+any height difference, each at attack x 3.
+
+**New behaviour.** `acr_gen1_battle.c`: an air slash tests `ACR_GEN1_AIR_SLASH_REACH` 260 (all blades) and
+the target's height within `ACR_GEN1_AIR_SLASH_HIGH` 225 (our guess: the game assumes the dash matched
+heights). Ticks, x 3 attack and the dash unchanged. `ACR_REPLAY_RULES` 16 -> 17.
+
+**Way back.** Revert this commit (rules back to 16).
+
 ## 2026-11-30: Shorter, stuttering loading card; computer pilots stay in the area
 
 **Why.** Owner: the sortie card was too long; enemies kept leaving the area, which the original's pilots

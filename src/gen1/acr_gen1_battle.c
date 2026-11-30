@@ -813,7 +813,7 @@ static void blade_step(acr_gen1_battle *b, int i, int blade, int pressed) {
         from = to;
         if (c == 2 || !melee) continue;
         /* The blade's arc hits every AC in it, teammates too. */
-        const int r = c == 0 || air ? reach : reach - (ACR_GEN1_BLADE_REACH - ACR_GEN1_BLADE_REACH2);
+        const int r = air ? ACR_GEN1_AIR_SLASH_REACH : c == 0 ? reach : reach - (ACR_GEN1_BLADE_REACH - ACR_GEN1_BLADE_REACH2);
         for (int j = 0; j < n; ++j) {
             if (j == i || b->f[j].ap <= 0) continue;
             acr_gen1_ac *it = &b->f[j].ac;
@@ -822,6 +822,10 @@ static void blade_step(acr_gen1_battle *b, int i, int blade, int pressed) {
             offset(me->yaw, dx, dz, &ahead, &side);
             if (ahead <= 0 || (side < 0 ? -side : side) > ahead) continue;
             if (isqrt64((uint64_t)(dx * dx + dz * dz)) > (uint32_t)r) continue;
+            if (air) {   /* the air slash: level with us too */
+                const int32_t dy = (it->y - me->y) / 64;
+                if ((dy < 0 ? -dy : dy) > ACR_GEN1_AIR_SLASH_HIGH) continue;
+            }
             damage_by(b, j, i, attack, w->energy);
             ++f->swing_hits;
             ++b->f[j].blade_hit_seq;
