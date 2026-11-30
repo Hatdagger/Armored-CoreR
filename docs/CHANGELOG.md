@@ -2,6 +2,19 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-11-29: Android disc import: copy the picked file when it can't be read in place
+
+**Why.** Owner: on the tablet (not the Retroid) the import stopped with "Could not read the picked file
+from here". The tablet's file provider won't let the app reopen the picked file as /proc/self/fd/N.
+
+**Old behaviour.** That case (and a picked file with no stdio handle) gave up with the message.
+
+**New behaviour.** `disc_pick.c` copies the picked image from the open stream into the app's storage
+(`picked-disc.bin` / `.iso`), imports from the copy, and deletes it in `disc_pick_close`. Needs about the
+disc's size free while importing; says so if the copy fails. Devices that worked before are unchanged.
+
+**To revert.** Revert this PR's merge commit.
+
 ## 2026-11-29: Arena list: selection bar fills the big rows
 
 **Why.** Owner: the red bar kept the old 14-unit height after the rows grew to 48.
