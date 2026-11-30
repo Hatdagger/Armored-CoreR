@@ -15,6 +15,9 @@ song "9" instead of a random fight song: XA id **54** (`g_nineball_song`), from 
 (msg 118, `docs/research/recomp/sound-map.md` section 7). Not confirmed by ear: if it's the wrong song, try 38
 (the Final Mission's msgs 120/121).
 
+His fight is always on **Green Silo** (stage 27, `g_nineball_stage`), whatever stage is picked; change the
+number for a special stage later.
+
 **Way back.** Revert the PR, or delete the Nine-Ball block in `arena.c` and its two `nineball_fix()` calls, and
 the `arena_fight_song()` line in `main.c`.
 

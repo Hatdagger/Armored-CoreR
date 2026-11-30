@@ -202,6 +202,7 @@ static void absent_from_env(void) {
  * it suits his weapons), his colours, the hard ACR UTILITY brain, and his
  * theme "9" (arena_fight_song). Parts the import doesn't have keep the
  * disc's. Revert: delete this block and its two nineball_fix() calls. */
+static int g_nineball_stage = 27;   /* his stage, whatever the picker says: Green Silo for now (owner, 2026-11-30) */
 static int g_nineball_song = 54;   /* XA id; MoA Final Mission msg 118 "B54" (sound-map.md 7): listen-check */
 
 static int part_by_name(int cat, const char *want) {
@@ -447,7 +448,7 @@ static int prepare_fight(int rank) {
     g->plus[0] = 0;
     g->plus[1] = f->ai.rebel;
     g->ai = f->ai;
-    g->stage = stage_now();
+    g->stage = f->arena == ACR_GEN1_ARENA_MOA && f->rank == 1 ? g_nineball_stage : stage_now();
     SDL_snprintf(g->name[0], sizeof g->name[0], "%s / %s", A.h->ac_name, A.h->pilot_name);
     foe_name(f, g->name[1], sizeof g->name[1]);
     A.fight_arena = A.arena;
