@@ -316,6 +316,22 @@ static void test_test_kit(void) {
     EXPECT(acr_gen1_shop_buy(&h, &shop_closed, ACR_GEN1_CAT_LEGS, 27) == ACR_GEN1_NOT_IN_SHOP);
 }
 
+#if !ACR_GEN1_MODERN_ENABLED
+/* SP-MODERN shelved: not in the catalogue, not owned, can't be fitted, and
+ * a saved build carrying it loads without it. */
+static void test_modern(void) {
+    acr_gen1_catalog_add_own_parts(&g_cat, NULL);
+    const unsigned m = ACR_GEN1_OPTION_MODERN_BIT;
+    EXPECT(!g_cat.part[ACR_GEN1_CAT_OPTION][m].present);
+    acr_gen1_hangar h;
+    acr_gen1_hangar_new(&h, k_start, 0, 0);
+    EXPECT(h.owned[ACR_GEN1_CAT_OPTION][m] == 0);
+    h.owned[ACR_GEN1_CAT_OPTION][m] = 1;   /* even an old save's copy won't go on */
+    EXPECT(acr_gen1_garage_option(&h, &g_cat, m, 1) == ACR_GEN1_NOT_IN_SHOP);
+    EXPECT(!(h.options & ACR_GEN1_OPTION_MODERN));
+    EXPECT(acr_gen1_human_plus_level(9, ACR_GEN1_OPTION_MODERN) == 9);
+}
+#else
 /* SP-MODERN: owned from a new game, takes every option slot, fits any core. */
 static void test_modern(void) {
     acr_gen1_catalog_add_own_parts(&g_cat, NULL);
@@ -348,6 +364,7 @@ static void test_modern(void) {
     EXPECT(acr_gen1_save_read(&r, text) && (r.options & ACR_GEN1_OPTION_MODERN) && r.owned[ACR_GEN1_CAT_OPTION][m] == 1);
     memset(&g_cat.part[ACR_GEN1_CAT_OPTION][m], 0, sizeof g_cat.part[0][0]);
 }
+#endif
 
 /* Shared builds: the upload text carries the player id and one [build]
  * (id kept, no folder/saved); reading it back gives the same build; the
