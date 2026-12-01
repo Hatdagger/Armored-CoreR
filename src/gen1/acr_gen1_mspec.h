@@ -118,7 +118,7 @@ typedef struct acr_gen1_mspec_event {
 /* Unit kinds (mission-spec.md 4): how a placement's object type behaves. */
 enum {
     ACR_GEN1_KIND_UNKNOWN, ACR_GEN1_KIND_PROP, ACR_GEN1_KIND_MT_SHORT, ACR_GEN1_KIND_CANNON,
-    ACR_GEN1_KIND_LAUNCHER, ACR_GEN1_KIND_OTHER    /* in the catalogue, not played yet (chat 4) */
+    ACR_GEN1_KIND_LAUNCHER, ACR_GEN1_KIND_MT_7000, ACR_GEN1_KIND_OTHER    /* in the catalogue, not played yet (chat 4) */
 };
 enum { ACR_GEN1_ROLE_ENEMY, ACR_GEN1_ROLE_TARGET, ACR_GEN1_ROLE_ALLY, ACR_GEN1_ROLE_PROP,
        ACR_GEN1_ROLE_VEHICLE, ACR_GEN1_ROLE_CUTSCENE };

@@ -389,6 +389,7 @@ typedef struct kind_name { const char *name; uint8_t kind; } kind_name;
 static const kind_name k_kinds[] = {
     { "prop", ACR_GEN1_KIND_PROP }, { "mt-short", ACR_GEN1_KIND_MT_SHORT },
     { "cannon-20000", ACR_GEN1_KIND_CANNON }, { "launcher", ACR_GEN1_KIND_LAUNCHER },
+    { "mt-7000", ACR_GEN1_KIND_MT_7000 },    /* enemy-units.md 8c: the light MT, same fire rule as the platform MT brain */
 };
 static const char *const k_roles[] = { "enemy", "target", "ally", "prop", "vehicle", "cutscene" };
 

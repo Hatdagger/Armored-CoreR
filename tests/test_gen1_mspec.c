@@ -253,6 +253,39 @@ int main(void) {
         EXPECT(acr_gen1_mission_players_down(&b) && acr_gen1_battle_result(&b, 0) == 2);
     }
 
+    /* ---- Assist MTs (mission 12): mt-7000 is a known kind; win and fail on a made-up map ---- */
+    {
+        EXPECT(load(12));
+        EXPECT(acr_gen1_mspec_kind(&spec, 1, NULL) == ACR_GEN1_KIND_MT_7000);
+        EXPECT(acr_gen1_mspec_kind(&spec, 2, NULL) == ACR_GEN1_KIND_MT_7000);
+        /* Win: the six enemies (4-9) destroyed, the allies (10-12) alive. */
+        solo(0, 0);
+        for (int r = 4; r <= 9; ++r) add(r, 1, 20000, 0, 20000, 800, 200, 1, 0);
+        for (int r = 10; r <= 12; ++r) add(r, 2, -20000, 0, 20000, 800, 200, 0, 0);
+        acr_gen1_mission_start_spec(&b, 12, &spec, NULL);
+        step(40);
+        for (int r = 4; r <= 8; ++r) kill(r);
+        step(10);
+        EXPECT(!b.mission.end_ticks);
+        kill(9);
+        step(2);
+        EXPECT(b.mission.end_ticks && !(b.mission.flags & ACR_GEN1_MISSION_FAIL));
+        for (int t = 0; t < 100; ++t) acr_gen1_mission_tick(&b);
+        EXPECT(b.mission.result == ACR_GEN1_MISSION_DONE);
+        /* Fail: all three allies destroyed (each one's line comes first). */
+        solo(0, 0);
+        for (int r = 4; r <= 9; ++r) add(r, 1, 20000, 0, 20000, 800, 200, 1, 0);
+        for (int r = 10; r <= 12; ++r) add(r, 2, -20000, 0, 20000, 800, 200, 0, 0);
+        acr_gen1_mission_start_spec(&b, 12, &spec, NULL);
+        step(40);
+        kill(10); kill(11);
+        step(4);
+        EXPECT(!b.mission.end_ticks && b.mission.run.radio >= 102);
+        kill(12);
+        step(2);
+        EXPECT(b.mission.end_ticks && (b.mission.flags & ACR_GEN1_MISSION_FAIL));
+    }
+
     /* ---- Destroy Giant Tank (mission 15) ---- */
     {
         EXPECT(load(15));
