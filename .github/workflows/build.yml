@@ -103,7 +103,7 @@ jobs:
   # so it never names an archive that isn't there.
   desktop-release:
     needs: build
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -225,7 +225,7 @@ jobs:
       # sign-in needed): version.txt is build number, commit, date. The APK
       # goes up first, so version.txt never names an APK that isn't there.
       - name: Publish the android-latest release
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
