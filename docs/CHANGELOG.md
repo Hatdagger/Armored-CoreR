@@ -2,6 +2,22 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-01: Assist MTs (MoA mission 12) is played from its spec; mission enemies share targets (chat 4c)
+
+**Why.** The allied MT's routines were read in full (ACG1PLUS `enemy-units.md` §8c-ally): the light MT's code with
+team 4 and its own target picker. Mission 12's every-step routine was re-read: line 101 on the 20th step after
+the release; after the last ally, line 59 twenty steps later, then line 158 and "failed" once the radio is quiet.
+Also read: the engine's target picker shares targets between team-mates (§2), so a squad spreads out.
+
+**Now.** `data/missions/moa/moa-m12.json` is `full`. Every unit picker (`unit_pick`) uses the disc's sharing; the
+light MT picks a target when it thinks (every 16 steps) or when it has none, not every step. **Owner decision:**
+the disc's allies pick any side's machine and MoA shots have no sides; ACR keeps sides (allies target enemies
+only, shots pass their own side). Tests: m12's win, the fail's timing, line 101, the sharing. Checklist:
+`docs/missions/PLAYTEST-m12.md`.
+
+**Way back.** Revert the PR. Felt in play: walking MTs in missions 6, 12, 13, 16 (and the drones / guns of every
+spec mission) spread over the player and the allies instead of all taking the nearest, and change target less often.
+
 ## 2026-11-30: Destroy Berserk MTs (MoA mission 2) is played from its spec (chat 4b)
 
 **Why.** With pickups, the hook, respawning placements and the drone's gaps in, nothing mission 2 needs is missing.

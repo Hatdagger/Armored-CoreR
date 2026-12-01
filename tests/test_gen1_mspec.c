@@ -112,7 +112,7 @@ int main(void) {
             EXPECT(!strcmp(spec.note[k], "skip:cutscene hook") || !strcmp(spec.note[k], "fx:map_sprites") ||
                    !strcmp(spec.note[k], "fx:solid_props"));
     }
-    EXPECT(full == 3);                                   /* 0, 15 and (chat 4b) 2 */
+    EXPECT(full == 4);                                   /* 0, 15, (chat 4b) 2, (chat 4c) 12 */
     EXPECT(load(0) && spec.full && spec.events == 4 && spec.player_start == 0);
     EXPECT(acr_gen1_mspec_kind(&spec, 2, NULL) == ACR_GEN1_KIND_MT_SHORT);
     EXPECT(load(15) && spec.full && spec.smoke_wrecks);
@@ -302,8 +302,47 @@ int main(void) {
         step(4);
         EXPECT(!b.mission.end_ticks && b.mission.run.radio >= 102);
         kill(12);
-        step(2);
-        EXPECT(b.mission.end_ticks && (b.mission.flags & ACR_GEN1_MISSION_FAIL));
+        step(1);
+        EXPECT(!b.mission.end_ticks && b.mission.run.radio == 104);
+        /* 20 ticks after the last one (0x800AA10C counted down from 20 the same tick): line 59 ... */
+        step(18);
+        EXPECT(b.mission.run.radio != 59);
+        step(1);
+        EXPECT(b.mission.run.radio == 59 && !b.mission.end_ticks);
+        /* ... killing the enemies now doesn't win any more ... */
+        for (int r = 4; r <= 9; ++r) kill(r);
+        step(5);
+        EXPECT(!b.mission.end_ticks);
+        /* ... and once the radio is quiet, line 158 and failed. */
+        for (int t = 0; t < ACR_GEN1_MSPEC_RADIO_TICKS + 2 && !b.mission.end_ticks; ++t) step(1);
+        EXPECT(b.mission.end_ticks && (b.mission.flags & ACR_GEN1_MISSION_FAIL) && b.mission.run.radio == 158);
+
+        /* Line 101 on the 20th tick after the release (M+0x12 == 20). */
+        solo(0, 0);
+        for (int r = 4; r <= 9; ++r) add(r, 1, 20000, 0, 20000, 800, 200, 1, 0);
+        acr_gen1_mission_start_spec(&b, 12, &spec, NULL);
+        while (b.mission.run.control_at < 0) step(1);
+        step(19);
+        EXPECT(b.mission.run.radio != 101);
+        step(1);
+        EXPECT(b.mission.run.radio == 101);
+
+        /* The picker shares targets (0x8007931C): three enemy MTs, the player a little nearer than an
+         * ally; without sharing all three would take the player, with it they split 2 / 1. */
+        solo(0, 0);
+        for (int r = 4; r <= 6; ++r) add(r, 1, 0, 0, 3000, 60000, 1, 1, 0);
+        const int ally = add(10, 2, 3300, 0, 3000, 60000, 1, 0, 0);
+        acr_gen1_mission_start_spec(&b, 12, &spec, NULL);
+        for (int r = 4; r <= 6; ++r) { rec(r)->active = 1; rec(r)->wait = 0; rec(r)->think_off = 1; }
+        rec(10)->active = 1; rec(10)->wait = 0; rec(10)->think_off = 1;
+        step(60);
+        int on_player = 0, on_ally = 0;
+        for (int r = 4; r <= 6; ++r) {
+            on_player += rec(r)->target == 0;
+            on_ally += rec(r)->target == ACR_GEN1_UNIT(ally);
+        }
+        EXPECT(on_player == 2 && on_ally == 1);
+        EXPECT(rec(10)->target >= ACR_GEN1_UNIT(0) && rec(10)->type == 2);   /* the ally goes for an enemy */
     }
 
     /* ---- Event points: reading them, player_in_box (mission 10's exit), point_gone / remove_point ---- */

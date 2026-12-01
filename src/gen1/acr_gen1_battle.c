@@ -1586,8 +1586,9 @@ static void shots_step(acr_gen1_battle *b, int ticks) {
             const int64_t tt = slen2 ? ((int64_t)(t->x / 64 - x0 / 64) * sdx + (int64_t)(t->z / 64 - z0 / 64) * sdz) * 1024 / slen2 : 0;
             if (target < 0 || tt < target_t) { target = j; target_t = tt; }
         }
-        /* Units: their box (a unit's shots pass its own team's units, as the
-         * game's shots only test the other side's objects). */
+        /* Units: their box. A unit's shots pass its own side's units: ACR's
+         * rule (owner decision 2026-12-01). On the disc shots have no sides
+         * (sweep 0x8007A310 skips only the shooter; enemy-units.md 2). */
         for (int u = 0; u < b->units; ++u) {
             const acr_gen1_unit *un = &b->unit[u];
             if (!un->active || un->down || ACR_GEN1_UNIT(u) == s->owner) continue;
@@ -2222,6 +2223,7 @@ static void unit_gun_tick(acr_gen1_battle *b, int ui, const tview *t) {
 
 static void kind_tick(acr_gen1_battle *b, int ui);
 static int unit_thinks(const acr_gen1_battle *b, int ui);
+static int unit_pick(const acr_gen1_battle *b, int ui, int32_t wake);
 
 static void unit_tick(acr_gen1_battle *b, int ui) {
     acr_gen1_unit *u = &b->unit[ui];
@@ -2234,20 +2236,23 @@ static void unit_tick(acr_gen1_battle *b, int ui) {
     if (u->age < 0xFFFF) ++u->age;
     if (u->brain == ACR_GEN1_BRAIN_NONE) return;
     if (u->brain >= ACR_GEN1_BRAIN_MT_SHORT) { kind_tick(b, ui); return; }
-    /* Target: the nearest enemy (0x8007931C: any object of another team),
-     * ACs and units alike, so map 12's MTs go for its friendly units too. */
-    const int n = acr_gen1_battle_fighters(b);
+    /* Target: picked when it thinks (the light MT's think calls the picker
+     * first, m12 0x800A22B8) or when it has none left; ACs and units of the
+     * other side alike, shared out between team-mates (unit_pick).
+     * Stand-in: a fresh pick also when the target is gone (the disc keeps
+     * the stale pointer until the next think and its sight test fails). */
+    {
+        tview cur;
+        const int have = u->target >= 0 && view_of(b, u->target, &cur) && cur.alive;
+        if (!have || unit_thinks(b, ui)) u->target = (int8_t)unit_pick(b, ui, 0);
+    }
     int64_t best = -1;
-    u->target = -1;
-    for (int j = 0; j < n + b->units; ++j) {
-        const int id = j < n ? j : ACR_GEN1_UNIT(j - n);
-        if (id == ACR_GEN1_UNIT(ui) || team_of(b, id) == (u->team & 1)) continue;
-        if (j < n && !b->f[j].def) continue;
-        tview v;
-        if (!view_of(b, id, &v) || !v.alive) continue;
-        const int64_t dx = (v.x - u->x) / 64 / 2, dz = (v.z - u->z) / 64 / 2;
-        const int64_t d = (int64_t)isqrt64((uint64_t)(dx * dx + dz * dz)) * 4;
-        if (best < 0 || d < best) { best = d; u->target = (int8_t)id; }
+    {
+        tview cur;
+        if (u->target >= 0 && view_of(b, u->target, &cur) && cur.alive) {
+            const int64_t dx = (cur.x - u->x) / 64 / 2, dz = (cur.z - u->z) / 64 / 2;
+            best = (int64_t)isqrt64((uint64_t)(dx * dx + dz * dz)) * 4;
+        }
     }
     tview tv, *t = NULL;
     if (u->target >= 0 && view_of(b, u->target, &tv)) t = &tv;
@@ -2435,10 +2440,21 @@ void acr_gen1_unit_set_kind(acr_gen1_battle *b, int ui, int slot, int kind) {
 /* The unit thinks this tick (one slot of 16 a tick). */
 static int unit_thinks(const acr_gen1_battle *b, int ui) { return ((b->tick_count + (uint32_t)ui) & 15) == 0; }
 
-/* The nearest enemy within `wake` (flat; 0 = any), as 0x8007931C. */
+/* The target picker, as 0x8007931C (enemy-units.md 2): the nearest object
+ * of the other side within `wake` (flat; 0 = any), shared out between
+ * team-mates. Each candidate's flat half-distance is scaled by (1 +
+ * team-mates already aiming at it) / (team-mates, itself included) when it
+ * has at least one team-mate (0x80079424 ... 0x80079498), so a squad spreads
+ * over the player and the allies. Team-mates here = units of its side that
+ * are on the map (the enemy-AC player does not exist yet). The disc has no
+ * sides for shots and mission 12's allies pick any object (enemy-units.md
+ * 8c-ally); ACR keeps sides (owner decision 2026-12-01). */
 static int unit_pick(const acr_gen1_battle *b, int ui, int32_t wake) {
     const acr_gen1_unit *u = &b->unit[ui];
     const int n = acr_gen1_battle_fighters(b);
+    int mates = 0;
+    for (int k = 0; k < b->units; ++k)
+        if (b->unit[k].active && (b->unit[k].team & 1) == (u->team & 1)) ++mates;
     int64_t best = -1;
     int pick = -1;
     for (int j = 0; j < n + b->units; ++j) {
@@ -2449,7 +2465,14 @@ static int unit_pick(const acr_gen1_battle *b, int ui, int32_t wake) {
         if (!view_of(b, id, &v) || !v.alive) continue;
         const int64_t dx = (v.x - u->x) / 64, dz = (v.z - u->z) / 64, d = dx * dx + dz * dz;
         if (wake && d >= (int64_t)wake * wake) continue;
-        if (best < 0 || d < best) { best = d; pick = id; }
+        int64_t score = (int64_t)isqrt64((uint64_t)((dx / 2) * (dx / 2) + (dz / 2) * (dz / 2)));
+        if (mates >= 2) {
+            int on = 1;
+            for (int k = 0; k < b->units; ++k)
+                if (k != ui && b->unit[k].active && (b->unit[k].team & 1) == (u->team & 1) && b->unit[k].target == id) ++on;
+            score = score * on / mates;
+        }
+        if (best < 0 || score < best) { best = score; pick = id; }
     }
     return pick;
 }

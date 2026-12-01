@@ -182,11 +182,28 @@ Also fixed: the spec reader dropped the values of `respawn_off` and `section_com
   (logged as `mission spec: sound 35`, `music 39`).
 - Mission 1's own target picker; the final boss's own routines (m19); the enemy-AC shot tables.
 
-## Why the other missions aren't full yet (after chat 4b)
+## Mission 12 and target sharing (chat 4c, 2026-12-01)
+- **Allied MT** (12:2): the light MT's code (state, think, per step, gun, hit, command table all identical) with
+  team 4 and its own picker `0x800A2718` that excludes "team 5" instead of its own team; nothing is ever team 5,
+  so on the disc an ally goes for the nearest machine of any side, the player included. MoA shots have no sides
+  either (sweep `0x8007A310` skips only the shooter). **ACR keeps sides** (owner decision): allies are battle team
+  0 and use `mt-7000` like the enemies. Source: ACG1PLUS `enemy-units.md` §2, §8c-ally.
+- **`unit_pick`** = the engine picker `0x8007931C` with its sharing: half-distance × (1 + team-mates already on that
+  target) ÷ team-mates, when there are two or more. Team-mates = active units of the same side (enemy ACs will
+  count once the enemy-AC player exists).
+- **Light MT target**: picked when it thinks (its think calls the picker first, m12 `0x800A22B8`) or when it has
+  none / it is gone (stand-in: the disc keeps the old pointer until the next think).
+- **Mission 12's timing**: line 101 at `ticks_after_control` 20 (M+0x12 is 0 on the release tick and +1 at the end
+  of every pass, `0x800527D4`); lost: line 59 nineteen ticks after the event, then `radio_idle` → 158 + failed;
+  once lost, the win can't fire (the hook stops checking the targets).
+- Real-map check (sandbox, not committed): 9 units, sides right; with the player idle the enemies beat the allies
+  (2 lost after ~18-20 s, the third ~75 s); win and fail run as above. The sandbox harness gives units the
+  turret brain unless told they walk (the game does that from the model's animations, `demo_units.c`).
+
+## Why the other missions aren't full yet (after chat 4c; m12 is full since chat 4c)
 
 | Mission | What it still needs |
 |---|---|
-| m12 Assist MTs | the allied MT's own think (routine `0x800A3378` in its module: never read; the research chat for it did not run). Everything else it needs is played |
 | m1 | `heli-gun-bomb` (a flyer), mission 1's own target picker |
 | m5 | `drone-missile`, an enemy AC |
 | m13 | route vehicles (they call the hook), a flyer |
