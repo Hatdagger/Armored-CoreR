@@ -86,6 +86,12 @@ typedef struct garage_ui {
     /* the on-screen keyboard: what it names, the text, its length cap, the key in focus */
     int kb_target, kb_max, kb_x, kb_y;
     char kb_text[24];
+    /* Sharing (UPLOAD / IMPORT through the relay, net_relay.h): the request
+     * in flight, upload or import, its state (BSH_*), the code, a message,
+     * and "an import landed: save on the next input". */
+    void *share_req;
+    int share_kind, share_state, share_dirty;
+    char share_code[12], share_msg[96];
 } garage_ui;
 
 typedef struct garage_data {

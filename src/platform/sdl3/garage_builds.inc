@@ -6,14 +6,18 @@
  * sized for a 4:3 CRT at 240p (text 11-13 on the 480 grid).
  * Revert: docs/CHANGELOG.md, 2026-12-01 (saved builds). */
 
-enum { BLD_LIST, BLD_ACTIONS, BLD_KEYS, BLD_DELETE, BLD_MOVE, BLD_SORT, BLD_TO_FOLDER };
+enum { BLD_LIST, BLD_ACTIONS, BLD_KEYS, BLD_DELETE, BLD_MOVE, BLD_SORT, BLD_TO_FOLDER, BLD_SHARE };
 /* What the keyboard is naming. */
-enum { KB_AC = 1, KB_PILOT, KB_NEW_FOLDER, KB_FOLDER };
+enum { KB_AC = 1, KB_PILOT, KB_NEW_FOLDER, KB_FOLDER, KB_CODE };
+/* Sharing (BLD_SHARE window): upload or import, and how it went. */
+enum { BSH_UPLOAD = 1, BSH_IMPORT };
+enum { BSH_WAIT = 1, BSH_DONE, BSH_FAILED };
 
 /* List rows: a negative entry is a command or a folder, else a build index. */
 #define BR_BACK      (-1)
 #define BR_NEW       (-2)
 #define BR_NEW_DIR   (-3)
+#define BR_IMPORT    (-4)   /* IMPORT A BUILD (CODE): docs/BUILDS.md, shared builds */
 #define BR_DIR(f)    (-10 - (f))   /* folder 1..MAX */
 #define BR_IS_DIR(r) ((r) <= -11)
 #define BR_DIR_OF(r) (-10 - (r))
@@ -27,6 +31,7 @@ static int bld_rows(const garage_ui *ui, const garage_data *d, int out[BLD_ROWS_
     out[n++] = BR_NEW;
     if (!ui->bld_folder) {
         out[n++] = BR_NEW_DIR;
+        out[n++] = BR_IMPORT;
         for (int f = 1; f <= ACR_GEN1_FOLDER_MAX; ++f) if (s->folder[f - 1][0]) out[n++] = BR_DIR(f);
     }
     for (int i = 0; i < s->count; ++i) if (s->b[i].folder == ui->bld_folder) out[n++] = i;
@@ -40,9 +45,9 @@ static int bld_folder_count(const acr_gen1_builds *s, int f) {
 }
 
 static const char *const k_build_actions[] = {
-    "LOAD", "SAVE CURRENT AC OVER IT", "RENAME AC", "RENAME PILOT", "MOVE UP / DOWN", "PUT IN FOLDER", "DELETE"
+    "LOAD", "SAVE CURRENT AC OVER IT", "RENAME AC", "RENAME PILOT", "MOVE UP / DOWN", "PUT IN FOLDER", "UPLOAD (SHARE CODE)", "DELETE"
 };
-enum { BA_LOAD, BA_OVER, BA_REN_AC, BA_REN_PILOT, BA_MOVE, BA_FOLDER, BA_DELETE, BA_COUNT };
+enum { BA_LOAD, BA_OVER, BA_REN_AC, BA_REN_PILOT, BA_MOVE, BA_FOLDER, BA_UPLOAD, BA_DELETE, BA_COUNT };
 static const char *const k_folder_actions[] = { "OPEN", "RENAME FOLDER", "DELETE FOLDER" };
 enum { FA_OPEN, FA_RENAME, FA_DELETE, FA_COUNT };
 static const char *const k_sort_names[ACR_GEN1_SORT_COUNT] = { "BY NAME (A-Z)", "NEWEST FIRST", "OLDEST FIRST" };
@@ -76,6 +81,108 @@ static void kb_start(garage_ui *ui, int target, const char *text, int max) {
     ui->kb_x = ui->kb_y = 0;
 }
 
+/* ---- sharing (docs/BUILDS.md): UPLOAD gives a code, IMPORT takes one ---- */
+
+static uint32_t bld_new_id(void);
+
+static void share_start(garage_ui *ui, int kind, const char *method, const char *path, const char *body) {
+    if (ui->share_req) relay_free((relay_req *)ui->share_req);
+    ui->share_req = NULL;
+    ui->share_kind = kind;
+    ui->share_code[0] = 0;
+    ui->bld_step = BLD_SHARE;
+    if (!relay_url()[0]) {
+        ui->share_state = BSH_FAILED;
+        SDL_strlcpy(ui->share_msg, "THIS BUILD OF THE GAME HAS NO SHARING SERVER.", sizeof ui->share_msg);
+        return;
+    }
+    ui->share_req = relay_start(method, path, body, NULL);
+    ui->share_state = ui->share_req ? BSH_WAIT : BSH_FAILED;
+    SDL_strlcpy(ui->share_msg, ui->share_req ? (kind == BSH_UPLOAD ? "UPLOADING..." : "DOWNLOADING...")
+                                             : "COULDN'T START THE CONNECTION.", sizeof ui->share_msg);
+}
+
+/* UPLOAD: the build's [build] section and this save's player id (made on
+ * the first upload), so a later upload of the same build replaces it. */
+static garage_command share_upload(garage_ui *ui, garage_data *d, int i) {
+    acr_gen1_builds *s = d->builds;
+    garage_command c = GC_NONE;
+    if (!s->player[0]) {
+        SDL_snprintf(s->player, sizeof s->player, "%08x%08x", (unsigned)SDL_rand_bits(), (unsigned)(SDL_rand_bits() ^ (Uint32)SDL_GetTicks()));
+        c = GC_CHANGED;   /* saved with the save */
+    }
+    char text[4096];
+    acr_gen1_build_share_write(&s->b[i], s->player, text, sizeof text);
+    share_start(ui, BSH_UPLOAD, "POST", "/v1/builds", text);
+    sfx_ui(SFX_UI_OK);
+    return c;
+}
+
+/* IMPORT: the code typed in (any case, dash optional). */
+static garage_command share_import(garage_ui *ui, const char *typed) {
+    char code[12];
+    int n = 0;
+    for (const char *p = typed; *p && n < 8; ++p)
+        if ((*p >= 'A' && *p <= 'Z') || (*p >= '0' && *p <= '9')) code[n++] = *p;
+    code[n] = 0;
+    if (n != 8) { say(ui, "A CODE IS 8 LETTERS AND NUMBERS, LIKE K7QX-M2PD."); sfx_ui(SFX_UI_BACK); return GC_NONE; }
+    char path[48];
+    SDL_snprintf(path, sizeof path, "/v1/builds/%.4s-%.4s", code, code + 4);
+    share_start(ui, BSH_IMPORT, "GET", path, NULL);
+    SDL_snprintf(ui->share_code, sizeof ui->share_code, "%.4s-%.4s", code, code + 4);
+    sfx_ui(SFX_UI_OK);
+    return GC_NONE;
+}
+
+/* Each frame while the window is open: picks up the answer. An import is
+ * added to the list here; share_dirty makes the next input save it. */
+static void share_poll(garage_ui *ui, const garage_data *d) {
+    int status;
+    const char *body;
+    if (!ui->share_req || !relay_done((relay_req *)ui->share_req, &status, &body)) return;
+    if (ui->share_kind == BSH_UPLOAD) {
+        if (status == 200) {
+            char code[16], again[4];
+            relay_value(body, "code", code, sizeof code);
+            relay_value(body, "replaced", again, sizeof again);
+            SDL_strlcpy(ui->share_code, code, sizeof ui->share_code);
+            ui->share_state = code[0] ? BSH_DONE : BSH_FAILED;
+            SDL_strlcpy(ui->share_msg, again[0] == '1' ? "UPDATED: THE OLDER UPLOAD OF THIS BUILD IS REPLACED. SAME CODE."
+                                                      : "ANYONE CAN IMPORT IT WITH THIS CODE.", sizeof ui->share_msg);
+        } else {
+            ui->share_state = BSH_FAILED;
+            SDL_strlcpy(ui->share_msg, status == 429 ? "TOO MANY UPLOADS TODAY. TRY TOMORROW."
+                                      : status == 0 ? "COULDN'T REACH THE SHARING SERVER." : "THE SERVER REFUSED THE UPLOAD.", sizeof ui->share_msg);
+        }
+    } else {
+        acr_gen1_saved_build b;
+        acr_gen1_builds *s = d->builds;
+        if (status == 200 && acr_gen1_build_share_read(body, &b)) {
+            const int i = acr_gen1_builds_insert(s, &b, ui->bld_folder, bld_new_id());
+            if (i < 0) {
+                ui->share_state = BSH_FAILED;
+                SDL_strlcpy(ui->share_msg, "BUILD LIST FULL: DELETE ONE FIRST.", sizeof ui->share_msg);
+            } else {
+                ui->share_state = BSH_DONE;
+                ui->share_dirty = 1;
+                const uint32_t miss = acr_gen1_build_missing(d->hangar, d->cat, &s->b[i]);
+                int k = 0;
+                for (int j = 0; j <= ACR_GEN1_SLOT_COUNT; ++j) k += (miss >> j) & 1;
+                if (k) SDL_snprintf(ui->share_msg, sizeof ui->share_msg, "IMPORTED %s. %d PART%s YOU DON'T OWN (AMBER).",
+                                    s->b[i].ac_name, k, k == 1 ? "" : "S");
+                else SDL_snprintf(ui->share_msg, sizeof ui->share_msg, "IMPORTED %s. YOU OWN EVERY PART.", s->b[i].ac_name);
+            }
+        } else {
+            ui->share_state = BSH_FAILED;
+            SDL_strlcpy(ui->share_msg, status == 404 ? "NO BUILD HAS THAT CODE." : status == 0 ? "COULDN'T REACH THE SHARING SERVER."
+                                       : "THAT ISN'T A BUILD THIS GAME CAN READ.", sizeof ui->share_msg);
+        }
+    }
+    relay_free((relay_req *)ui->share_req);
+    ui->share_req = NULL;
+    sfx_ui(ui->share_state == BSH_DONE ? SFX_UI_OK : SFX_UI_BACK);
+}
+
 /* The keyboard's DONE: puts the name where it goes. */
 static garage_command kb_done(garage_ui *ui, garage_data *d) {
     acr_gen1_builds *s = d->builds;
@@ -83,6 +190,7 @@ static garage_command kb_done(garage_ui *ui, garage_data *d) {
     SDL_strlcpy(name, ui->kb_text, sizeof name);
     for (int n = (int)SDL_strlen(name); n > 0 && name[n - 1] == ' '; --n) name[n - 1] = 0;   /* no trailing spaces */
     garage_command c = GC_CHANGED;
+    if (ui->kb_target == KB_CODE) return share_import(ui, ui->kb_text);
     if (ui->kb_target == KB_AC || ui->kb_target == KB_PILOT) {
         if (!name[0]) { say(ui, "A NAME CAN'T BE EMPTY."); sfx_ui(SFX_UI_BACK); return GC_NONE; }
         acr_gen1_saved_build *b = &s->b[ui->bld_index];
@@ -158,6 +266,39 @@ static uint32_t bld_new_id(void) {
 
 static garage_command builds_input(garage_ui *ui, garage_data *d, garage_action a) {
     acr_gen1_builds *s = d->builds;
+    if (ui->share_dirty) {   /* an import landed: this input saves it */
+        ui->share_dirty = 0;
+        const garage_command c = builds_input(ui, d, a);
+        return c == GC_NONE ? GC_CHANGED : c;
+    }
+    if (ui->bld_step == BLD_SHARE) {
+        if (ui->share_state == BSH_WAIT) {
+            if (a == GA_CANCEL) {   /* stop waiting (the request ends by itself) */
+                relay_free((relay_req *)ui->share_req);
+                ui->share_req = NULL;
+                ui->bld_step = BLD_LIST;
+                sfx_ui(SFX_UI_BACK);
+            }
+            return GC_NONE;
+        }
+        if (a == GA_EXTRA && ui->share_kind == BSH_UPLOAD && ui->share_code[0]) {   /* X: copy the code */
+            SDL_SetClipboardText(ui->share_code);
+            SDL_strlcpy(ui->share_msg, "CODE COPIED.", sizeof ui->share_msg);
+            sfx_ui(SFX_UI_OK);
+            return GC_NONE;
+        }
+        if (a == GA_OK || a == GA_CANCEL) {
+            ui->bld_step = BLD_LIST;
+            if (ui->share_kind == BSH_IMPORT && ui->share_state == BSH_DONE) {   /* onto the new build */
+                int rows_[BLD_ROWS_MAX];
+                const int m = bld_rows(ui, d, rows_);
+                ui->bld_cur = m - 1;
+                bld_cursor_clamp(ui, m);
+            }
+            sfx_ui(SFX_UI_BACK);
+        }
+        return GC_NONE;
+    }
     if (ui->bld_step == BLD_KEYS) return kb_input(ui, d, a);
     int rows[BLD_ROWS_MAX];
     const int n = bld_rows(ui, d, rows);
@@ -239,6 +380,7 @@ static garage_command builds_input(garage_ui *ui, garage_data *d, garage_action 
         case BA_REN_PILOT: kb_start(ui, KB_PILOT, s->b[row].pilot_name, 19); sfx_ui(SFX_UI_OK); return GC_NONE;
         case BA_MOVE: ui->bld_step = BLD_MOVE; sfx_ui(SFX_UI_OK); return GC_NONE;
         case BA_FOLDER: ui->bld_step = BLD_TO_FOLDER; ui->bld_act = s->b[row].folder; sfx_ui(SFX_UI_OK); return GC_NONE;
+        case BA_UPLOAD: return share_upload(ui, d, row);
         default: ui->bld_step = BLD_DELETE; ui->bld_delete_dir = 0; ui->bld_act = 0; sfx_ui(SFX_UI_OK); return GC_NONE;
         }
     }
@@ -277,6 +419,11 @@ static garage_command builds_input(garage_ui *ui, garage_data *d, garage_action 
             sfx_ui(SFX_UI_OK);
             return GC_CHANGED;
         }
+        if (row == BR_IMPORT) {
+            kb_start(ui, KB_CODE, "", 9);
+            sfx_ui(SFX_UI_OK);
+            return GC_NONE;
+        }
         if (row == BR_NEW_DIR) {
             int free = 0;
             for (int f = 0; f < ACR_GEN1_FOLDER_MAX; ++f) free += !s->folder[f][0];
@@ -310,6 +457,7 @@ static void bld_detail_row(const garage_data *d, float x, float w, float y, cons
 }
 
 static void builds_draw(garage_ui *ui, const garage_data *d, float hud_w) {
+    share_poll(ui, d);
     const acr_gen1_builds *s = d->builds;
     pop_geo g;
     pop_geo_get(hud_w, &g);
@@ -345,6 +493,7 @@ static void builds_draw(garage_ui *ui, const garage_data *d, float hud_w) {
         if (r == BR_BACK) ptext(lx + 12, ty, "< BACK", 12, POP_GD);
         else if (r == BR_NEW) ptext(lx + 12, ty, ui->bld_folder ? "+ SAVE CURRENT AC HERE" : "+ SAVE CURRENT AC", 12, POP_GB);
         else if (r == BR_NEW_DIR) ptext(lx + 12, ty, "+ NEW FOLDER", 12, POP_GD);
+        else if (r == BR_IMPORT) ptext(lx + 12, ty, "+ IMPORT A BUILD (CODE)", 12, POP_GD);
         else if (BR_IS_DIR(r)) {
             const int f = BR_DIR_OF(r);
             SDL_snprintf(line, sizeof line, "[ %s ]", s->folder[f - 1]);
@@ -395,6 +544,9 @@ static void builds_draw(garage_ui *ui, const garage_data *d, float hud_w) {
                  "BUILDS SHARE THE GARAGE'S PARTS.", 11, 8, POP_G);
     } else if (r == BR_NEW_DIR) {
         pwrapped(dx, y, dw, "A FOLDER TO GROUP BUILDS IN.", 11, 4, POP_G);
+    } else if (r == BR_IMPORT) {
+        pwrapped(dx, y, dw, "TYPE A SHARE CODE (LIKE K7QX-M2PD) TO ADD SOMEONE'S BUILD TO YOUR LIST. "
+                 "PARTS YOU DON'T OWN SHOW IN AMBER. TO SHARE YOURS: A ON A BUILD, UPLOAD.", 11, 8, POP_G);
     }
 
     /* the small menus over it */
@@ -436,7 +588,8 @@ static void builds_draw(garage_ui *ui, const garage_data *d, float hud_w) {
         acr_hud_rect(mx - 4, my - 4, mw + 8, mh + 8, 0, 0, 0, 160, 1);
         acr_hud_rect(mx, my, mw, mh, 0x03, 0x14, 0x06, 255, 1);
         pane(mx, my, mw, mh);
-        const char *what = ui->kb_target == KB_AC ? "AC NAME" : ui->kb_target == KB_PILOT ? "PILOT NAME" : "FOLDER NAME";
+        const char *what = ui->kb_target == KB_AC ? "AC NAME" : ui->kb_target == KB_PILOT ? "PILOT NAME"
+                         : ui->kb_target == KB_CODE ? "SHARE CODE" : "FOLDER NAME";
         ptext(mx + 12, my + 8, what, 11, POP_GD);
         /* the name so far, with a blinking cursor */
         acr_hud_rect(mx + 12, my + 26, gw, 26, 0x01, 0x08, 0x02, 255, 1);
@@ -463,6 +616,18 @@ static void builds_draw(garage_ui *ui, const garage_data *d, float hud_w) {
             ptext_on(x + (w - ptext_w(k_wide[k], 12)) * 0.5f, yy + (kh - 12) * 0.5f, k_wide[k], 12, on);
         }
     }
+
+    if (ui->bld_step == BLD_SHARE) {   /* upload / import: the code, big, and how it went */
+        const float mw = 360, mh = 150, mx = x0 + (w0 - mw) * 0.5f, my = y0 + (h0 - mh) * 0.5f;
+        acr_hud_rect(mx - 4, my - 4, mw + 8, mh + 8, 0, 0, 0, 160, 1);
+        acr_hud_rect(mx, my, mw, mh, 0x03, 0x14, 0x06, 255, 1);
+        pane(mx, my, mw, mh);
+        ptext(mx + 12, my + 10, ui->share_kind == BSH_UPLOAD ? "UPLOAD BUILD" : "IMPORT BUILD", 12, POP_GB);
+        if (ui->share_code[0] && ui->share_state != BSH_FAILED)
+            ptext(mx + (mw - ptext_w(ui->share_code, 24)) * 0.5f, my + 38, ui->share_code, 24, POP_GB);
+        if (ui->share_state == BSH_FAILED) pwrapped(mx + 12, my + 44, mw - 24, ui->share_msg, 12, 4, POP_AMBER);
+        else pwrapped(mx + 12, my + 80, mw - 24, ui->share_msg, 12, 3, POP_G);
+    }
 }
 
 static const char *builds_hint(const garage_ui *ui) {
@@ -470,6 +635,9 @@ static const char *builds_hint(const garage_ui *ui) {
     case BLD_KEYS: return "A TYPE  B DELETE  Y DONE  X CANCEL";
     case BLD_MOVE: return "UP/DOWN MOVE THE BUILD  A PUT IT DOWN";
     case BLD_LIST: return "A SELECT  Y SORT  B BACK  X CLOSE";
+    case BLD_SHARE:
+        if (ui->share_state == BSH_WAIT) return "B STOP WAITING";
+        return ui->share_kind == BSH_UPLOAD && ui->share_code[0] ? "X COPY THE CODE  A OK" : "A OK";
     default: return "UP/DOWN  A CHOOSE  B BACK";
     }
 }

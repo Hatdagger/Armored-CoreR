@@ -2,6 +2,22 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-01: Build sharing: UPLOAD / IMPORT by code
+
+**Why.** Owner: share builds through the Cloudflare relay; the Community Arena needs "a newer upload replaces the
+older one", so each upload carries a player id made once per save, and two uploads are the same entry when both the
+player id and the build id match.
+
+**Now.**
+- BUILDS: a build's menu has **UPLOAD (SHARE CODE)** (shows the code, X copies it); the list has **+ IMPORT A BUILD
+  (CODE)** (on-screen keyboard; the build joins the list with a new id, missing parts in amber).
+- Save: `player = "..."` in `[builds]`, made on the first upload (`acr_gen1_builds.player`).
+  `acr_gen1_build_share_write/_read`, `acr_gen1_builds_insert`; tests `test_build_share`.
+- Relay (`relay/worker.js`): same player + same build id replaces the older upload and keeps its code; owner list
+  `GET /v1/builds?latest=N` behind the `ADMIN_KEY` secret. Tests 37 checks. Docs: `docs/BUILDS.md`, `relay/README.md`.
+
+**Way back.** Revert this commit. Saves keep a harmless `player` line in `[builds]` (older readers skip it).
+
 ## 2026-12-01: Open lobbies online (Cloudflare relay)
 
 **Why.** Owner: use the Cloudflare account set up for Carnage Heart for ACR's matchmaking and build sharing;

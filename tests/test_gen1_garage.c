@@ -289,6 +289,43 @@ static void test_modern(void) {
     memset(&g_cat.part[ACR_GEN1_CAT_OPTION][m], 0, sizeof g_cat.part[0][0]);
 }
 
+/* Shared builds: the upload text carries the player id and one [build]
+ * (id kept, no folder/saved); reading it back gives the same build; the
+ * player id round-trips in the save; an import gets a new id. */
+static void test_build_share(void) {
+    acr_gen1_hangar h;
+    acr_gen1_hangar_new(&h, k_start, 0x0001, 50000);
+    strcpy(h.ac_name, "SHARED");
+    strcpy(h.pilot_name, "RAVEN");
+    static acr_gen1_builds s, back;
+    memset(&s, 0, sizeof s);
+    acr_gen1_folder_add(&s, "MINE");
+    EXPECT(acr_gen1_builds_add(&s, &h, 1, 4242) == 0);
+    strcpy(s.player, "0123456789abcdef");
+    char text[4096];
+    acr_gen1_build_share_write(&s.b[0], s.player, text, sizeof text);
+    EXPECT(strncmp(text, "ACRBUILD 1\n", 11) == 0);
+    EXPECT(strstr(text, "\"0123456789abcdef\"") != NULL);
+    EXPECT(strstr(text, "id         = 4242") != NULL);
+    EXPECT(strstr(text, "folder") == NULL && strstr(text, "saved") == NULL);
+    EXPECT(strlen(text) < 4096);
+    acr_gen1_saved_build got;
+    EXPECT(acr_gen1_build_share_read(text, &got));
+    EXPECT(got.id == 4242 && !strcmp(got.ac_name, "SHARED") && !strcmp(got.pilot_name, "RAVEN"));
+    EXPECT(memcmp(got.fitted, s.b[0].fitted, sizeof got.fitted) == 0 && got.options == s.b[0].options);
+    EXPECT(memcmp(got.paint, s.b[0].paint, sizeof got.paint) == 0);
+    EXPECT(!acr_gen1_build_share_read("hello", &got));
+    /* an import: new id, the folder asked for, active unchanged */
+    const uint32_t active = s.active;
+    const int i = acr_gen1_builds_insert(&s, &got, 1, 777);
+    EXPECT(i == 1 && s.b[i].id == 777 && s.b[i].folder == 1 && s.active == active);
+    /* the player id is kept in the save */
+    static char save[65536];
+    acr_gen1_builds_write(&s, save, sizeof save);
+    acr_gen1_builds_read(&back, save);
+    EXPECT(!strcmp(back.player, "0123456789abcdef") && back.count == 2);
+}
+
 /* Saved builds: sharing parts, selling one a build uses, moving, sorting,
  * folders, and the save text round trip (the garage reader skips them). */
 static void test_builds(void) {
@@ -372,6 +409,7 @@ int main(void) {
     test_paint();
     test_test_kit();
     test_builds();
+    test_build_share();
     if (failures) { printf("%d failure(s)\n", failures); return 1; }
     printf("gen1 garage: all passed\n");
     return 0;

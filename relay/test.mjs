@@ -3,7 +3,7 @@ import worker from './worker.js';
 import { localD1 } from './d1_local.mjs';
 import assert from 'node:assert/strict';
 
-const env = { DB: localD1() };
+const env = { DB: localD1(), ADMIN_KEY: 'owner-secret-1234567890' };
 async function call(method, path, { body, key, ip = '1.1.1.1' } = {}) {
   const headers = { 'x-real-ip': ip };
   if (key) headers['x-acr-key'] = key;
@@ -78,5 +78,23 @@ ok(r.status === 200 && r.text.startsWith('ACRBUILD 1'), 'download, any case, das
 ok((await call('GET', '/v1/builds/AAAA-AAAA')).status === 404, 'unknown code');
 ok((await call('POST', '/v1/builds', { body: 'hello' })).status === 400, 'not a build');
 ok((await call('POST', '/v1/builds', { body: 'ACRBUILD' + 'x'.repeat(5000) })).status === 413, 'too big');
+
+// Re-uploads: same player + same build id replaces (same code); another player or build doesn't.
+const share = (player, id, name) => `ACRBUILD 1\nplayer     = "${player}"\n\n[build]\nid         = ${id}\nac_name    = "${name}"\nparts      = [0]\n`;
+r = await call('POST', '/v1/builds', { body: share('0123456789abcdef', 42, 'FIRST') });
+const c1 = kv(r.text).code;
+r = await call('POST', '/v1/builds', { body: share('0123456789abcdef', 42, 'SECOND'), ip: '2.2.2.2' });
+ok(kv(r.text).code === c1 && kv(r.text).replaced === '1', 'same player + build: replaced, same code');
+ok((await call('GET', '/v1/builds/' + c1)).text.includes('SECOND'), 'the newer copy is served');
+r = await call('POST', '/v1/builds', { body: share('fedcba9876543210', 42, 'OTHER PLAYER') });
+ok(kv(r.text).code !== c1 && !kv(r.text).replaced, 'another player: a new entry');
+r = await call('POST', '/v1/builds', { body: share('0123456789abcdef', 43, 'OTHER BUILD') });
+ok(kv(r.text).code !== c1, 'another build: a new entry');
+// The owner's list: newest first, one entry per player + build.
+ok((await call('GET', '/v1/builds?latest=10')).status === 403, 'list needs the admin key');
+r = await worker.fetch(new Request('http://relay/v1/builds?latest=10', { headers: { 'x-acr-admin': 'owner-secret-1234567890' } }), env);
+const entries = (await r.text()).split('%%\n');
+ok(r.status === 200 && entries[0].includes('OTHER BUILD') && entries[1].includes('OTHER PLAYER') && entries[2].includes('SECOND'), 'newest first');
+ok(entries.filter((e) => e.includes('FIRST')).length === 0, 'the replaced copy is gone');
 
 console.log(`relay: all ${checks} checks pass`);
