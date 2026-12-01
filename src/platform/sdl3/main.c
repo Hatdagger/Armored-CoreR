@@ -5078,8 +5078,9 @@ int main(int argc, char **argv) {
         }
         /* Weapon, ammo, AP, lock box and the target's marker. Gone once
          * the round is decided: the result screen shows only the result
-         * (the user, 2026-12-01). */
-        if (!round_over) {
+         * (the user, 2026-12-01). The WIN / LOSE word at the end of this
+         * block stays. */
+        {
             const acr_gen1_fighter *me = &battle.f[view], *tg = &battle.f[tgi];
             /* A mission unit aimed at: its marker, AP and radar dot instead. */
             const int tany = acr_gen1_battle_target_any(&battle, view);
@@ -5087,7 +5088,7 @@ int main(int argc, char **argv) {
             const int tg_alive = tun ? tun->ap > 0 && !tun->down : tg->ap > 0;
             float mk[3] = { tx, ty + 100, tz };
             if (tun) { mk[0] = (float)tun->x / 64.0f; mk[1] = -(float)tun->y / 64.0f + tun->height * 0.5f; mk[2] = (float)tun->z / 64.0f; }
-            if (me->weapons) {
+            if (me->weapons && !round_over) {
                 const acr_gen1_weapon *w = &me->weapon[me->current];
                 if (w->stance && !me->human_plus) {
                     const char *hint = me->legs == ACR_GEN1_LEGS_TRACKS ? NULL
@@ -5183,7 +5184,7 @@ int main(int argc, char **argv) {
             }
             (void)rc_y;
             /* Co-op: your teammate's name over their AC. */
-            for (int j = 0; j < nf && battle.count; ++j) {
+            for (int j = 0; j < nf && battle.count && !round_over; ++j) {
                 float sx, sy;
                 if (j == view || battle.f[j].ap <= 0 ||
                     acr_gen1_battle_team(&battle, j) != acr_gen1_battle_team(&battle, view) ||
