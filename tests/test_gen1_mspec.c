@@ -3,6 +3,7 @@
  * the two pilot missions' win and fail paths (Eliminate Fugitive, Destroy
  * Giant Tank) with made-up maps: no game data here. */
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "acr_gen1_battle.h"
@@ -65,6 +66,24 @@ static int load(int slot) {
     const char *t = acr_gen1_mspec_builtin("moa", slot, &len);
     char err[96];
     return t && acr_gen1_mspec_parse(t, len, &spec, err, sizeof err);
+}
+
+/* A polygon line for a made-up collision.txt (as tests/test_gen1_stage.c): corners in strip order,
+ * the flags worked out as the game's (main axis, which corners are the box's min / max). */
+static void gpoly(char *out, size_t n, const int32_t (*v)[3], const int idx[4], int nx, int ny, int nz, long d,
+                  int inside, int cls) {
+    const int ax = abs(nx) >= abs(ny) && abs(nx) >= abs(nz) ? 0 : abs(ny) >= abs(nz) ? 1 : 2;
+    unsigned flags = 1u | (unsigned)ax << 2;
+    for (int k = 0; k < 3; ++k) {
+        int lo = 0, hi = 0;
+        for (int j = 1; j < 4; ++j) {
+            if (v[idx[j]][k] < v[idx[lo]][k]) lo = j;
+            if (v[idx[j]][k] > v[idx[hi]][k]) hi = j;
+        }
+        flags |= (unsigned)lo << (4 + 2 * k) | (unsigned)hi << (10 + 2 * k);
+    }
+    snprintf(out, n, "p %u %d %d %d %ld %d %d %d %d\n", flags, nx, ny, nz, d, idx[0] * 8 + (inside ? 1 : 0),
+             idx[1] * 8 + cls, idx[2] * 8, idx[3] * 8);
 }
 
 static int saw_out(int kind, int v) {
@@ -583,6 +602,62 @@ int main(void) {
         acr_gen1_mspec_remove_point(&b, 8);
         step(2);
         EXPECT((b.mission.run.points_gone[0] >> 6) & 1);
+    }
+
+    /* ---- Mission 2's drone (mt-short-b): a wall, and no floor under it ---- */
+    {
+        /* A made-up stage: a floor from x -4000 to 4000, z -4000 to 4000 (y 0), and a wall across it at
+         * z 1000 (from y -1000 to 0). Engine axes: with the mirror on, engine x = game x. */
+        static const int32_t v[8][3] = {                  /* model units: 4 to a world unit */
+            { -16000, 0, -16000 }, { 16000, 0, -16000 }, { -16000, 0, 16000 }, { 16000, 0, 16000 },
+            { -16000, -16000, 4000 }, { 16000, -16000, 4000 }, { -16000, 0, 4000 }, { 16000, 0, 4000 },
+        };
+        static char text[2048];
+        int o = snprintf(text, sizeof text, "area -5000 -5000 -5000 5000 1000 5000 0 0 0 0 7\nmodel 7 8 2\n");
+        for (int i = 0; i < 8; ++i) o += snprintf(text + o, sizeof text - (size_t)o, "v %d %d %d\n", v[i][0], v[i][1], v[i][2]);
+        const int floor_i[4] = { 0, 1, 2, 3 }, wall_i[4] = { 4, 5, 6, 7 };
+        gpoly(text + o, sizeof text - (size_t)o, v, floor_i, 0, 4096, 0, 0, 1, 0); o += (int)strlen(text + o);
+        gpoly(text + o, sizeof text - (size_t)o, v, wall_i, 0, 0, 4096, -4000L * 4096, 1, 0);
+        static acr_gen1_stage st;
+        memset(&st, 0, sizeof st);
+        EXPECT(acr_gen1_stage_parse_game(text, &st) && st.gmodels == 1);
+        {   /* the made-up stage does what it should: a floor under (0, 0, -2000), none under (9000, 0, 0) */
+            const int32_t on[3] = { 0, 0, -2000 }, off[3] = { 9000, 0, 0 };
+            int32_t fy = 0;
+            EXPECT(acr_gen1_stage_floor_probe(&st, on, ACR_GEN1_STAGE_PROBE_HALF, 150, ACR_GEN1_STAGE_AC_MASK, &fy) && fy == 0);
+            EXPECT(!acr_gen1_stage_floor_probe(&st, off, ACR_GEN1_STAGE_PROBE_HALF, 150, ACR_GEN1_STAGE_AC_MASK, &fy));
+        }
+        EXPECT(load(2));
+        /* On its floor it lives and moves; the wall stops it (it never gets past z 1,000). */
+        solo(0, 3000);                                    /* the pilot beyond the wall */
+        b.stage = &st;
+        add(4, 1, 0, 0, -2000, 800, 0, 0, 0);
+        acr_gen1_mission_start_spec(&b, 2, &spec, NULL);
+        int32_t far_z = -2000 * 64;
+        for (int t = 0; t < 400; ++t) {
+            step(1);
+            b.f[0].ac.x = 0; b.f[0].ac.z = 3000 * 64;     /* the pilot stays put */
+            if (rec(4)->z > far_z) far_z = rec(4)->z;
+        }
+        EXPECT(rec(4)->active && !rec(4)->down && rec(4)->ap == 800);
+        EXPECT(far_z > -1500 * 64 && far_z < 1000 * 64);  /* it came toward the pilot and met the wall */
+        /* With no floor under it, it is removed at once: destroyed for the mission, without an explosion. */
+        solo(0, 3000);
+        b.stage = &st;
+        add(4, 1, 9000, 0, 0, 800, 0, 0, 0);              /* placed beside the floor */
+        add(5, 1, 0, 0, -2000, 800, 0, 0, 0);
+        acr_gen1_mission_start_spec(&b, 2, &spec, NULL);
+        step(40);
+        EXPECT(!rec(4)->active && rec(4)->down && rec(4)->quiet && rec(4)->ap == 0);
+        EXPECT(rec(5)->active && !rec(5)->down);
+        /* Mission 0's drone has no such rule. */
+        EXPECT(load(0));
+        solo(0, 3000);
+        b.stage = &st;
+        add(6, 2, 9000, 0, 0, 800, 0, 0, 0);
+        acr_gen1_mission_start_spec(&b, 0, &spec, NULL);
+        step(40);
+        EXPECT(rec(6)->active && !rec(6)->down);
     }
 
     /* ---- Chat 4b audit: the gun rules as the disc's per-tick routines run them ---- */

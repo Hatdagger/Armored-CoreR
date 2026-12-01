@@ -600,6 +600,7 @@ static void respawn(acr_gen1_battle *b, int ui) {
     u->yaw = u->home_yaw;
     u->ap = u->ap_max;
     u->down = 0;
+    u->quiet = 0;
     u->hit_flash = 0;
     u->gun_yaw = u->gun_pitch = 0;
     u->target = -1;

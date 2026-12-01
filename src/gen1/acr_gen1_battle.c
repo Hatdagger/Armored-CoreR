@@ -2606,10 +2606,18 @@ static void kind_gun_tick(acr_gen1_battle *b, int ui, const kind_rule *k, const 
  *   along its facing at 2,000 / 64 a tick; command 0: brakes 1,000 a tick.
  *   Game angles; ours are mirrored with x, which only swaps the left and
  *   right of each pair (their weights are the same).
- * Not played here yet: what a blocked move does (message 5) and m2's
- * removal with no floor under it.
+ * - A blocked move (message 5 from the mover 0x8007CEBC -> 0x8007D128,
+ *   sent when a wall stopped it): m0's think has no case for it, so the
+ *   whole think runs again at once (0x800A1C34); m2 (0x800A1BB4) half the
+ *   time takes command 1 with a new goal offset, else carries on.
+ * - m2 only (0x800A19E4): with no floor under it it is removed at once, no
+ *   explosion. The floor probe 0x8007E238 (reach 4,096 down, 0x8007ABF0)
+ *   writes 0x7FFF to object +0x2C when it finds none; the per-tick routine
+ *   removes the object when +0x2C is above 32,000. Removed = destroyed for
+ *   the mission (0x8007EE04), so a respawning one is made again.
  * Ours: it doesn't leave its floor (the game's floor-follow 0x8007A3E4
- * isn't read). */
+ * isn't read), so the edge of a floor counts as a blocked move, and the
+ * removal only happens where the floor itself goes. */
 static const uint8_t k_short_w[9][6][2] = {
     { { 15, 1 }, { 10, 2 }, { 10, 4 }, { 10, 5 }, { 10, 3 } },
     { { 20, 1 }, { 5, 2 }, { 5, 3 } },
@@ -2625,6 +2633,7 @@ static const int16_t k_short_way[9] = { 0, 0, -512, 512, -1024, 1024, 2048, -153
 #define SHORT_SPEED 2000      /* 1/64 units a tick: 31 a tick */
 #define SHORT_BRAKE 1000
 #define SHORT_TURN  32
+#define SHORT_FLOOR_REACH 4096   /* m2: the floor probe's reach (0x8007E238 -> 0x8007ABF0(obj, 0x1000)) */
 
 static int unit_move(acr_gen1_battle *b, acr_gen1_unit *u, int32_t dx, int32_t dz);
 
@@ -2657,6 +2666,19 @@ static void short_think(acr_gen1_battle *b, int ui, const kind_rule *k) {
 
 static void kind_mt_short(acr_gen1_battle *b, int ui, const kind_rule *k) {
     acr_gen1_unit *u = &b->unit[ui];
+    const int bk = k->kind == ACR_GEN1_KIND_MT_SHORT_B;
+    if (bk && b->stage) {                                   /* m2: no floor under it -> gone, no explosion */
+        const int32_t pos[3] = { u->x / 64, u->y / 64, u->z / 64 };
+        int32_t fy = 0;
+        if (!acr_gen1_stage_floor_probe(b->stage, pos, ACR_GEN1_STAGE_PROBE_HALF, u->height, ACR_GEN1_STAGE_AC_MASK, &fy) ||
+            fy - pos[1] > SHORT_FLOOR_REACH) {
+            u->ap = 0;
+            u->active = 0;
+            u->down = ACR_GEN1_UNIT_DOWN_TICKS;             /* past its explosion ... */
+            u->quiet = 1;                                   /* ... and none is shown */
+            return;
+        }
+    }
     if (unit_thinks(b, ui)) short_think(b, ui, k);
     tview tv, *t = NULL;
     if (u->target >= 0 && view_of(b, u->target, &tv) && tv.alive) t = &tv;
@@ -2673,7 +2695,10 @@ static void kind_mt_short(acr_gen1_battle *b, int ui, const kind_rule *k) {
         if (u->speed < 0) u->speed = 0;
     }
     u->turn = (int16_t)u->yaw;                              /* the way it moves: its facing */
-    if (u->speed) unit_move(b, u, acr_gen1_sin(u->yaw) * u->speed / 64 / 4096, acr_gen1_cos(u->yaw) * u->speed / 64 / 4096);
+    if (u->speed && unit_move(b, u, acr_gen1_sin(u->yaw) * u->speed / 64 / 4096, acr_gen1_cos(u->yaw) * u->speed / 64 / 4096)) {
+        if (!bk) short_think(b, ui, k);                     /* blocked: m0 thinks again */
+        else if ((rnd(b) & 31) >= 16) short_command(b, u, 1, 4000);
+    }
     kind_gun_tick(b, ui, k, t);
 }
 

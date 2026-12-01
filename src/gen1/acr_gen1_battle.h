@@ -427,6 +427,7 @@ typedef struct acr_gen1_unit {
     int16_t  gun_yaw, gun_pitch;               /* +126 / +128: the gun off the facing */
     uint8_t  side;                             /* muzzle alternates (+272 ^ 2) */
     uint8_t  down;                             /* ticks since destroyed, 0 = alive */
+    uint8_t  quiet;                            /* it was removed, not blown up: no explosion (mission 2's drone with no floor under it) */
     int8_t   target;                           /* fighter it aims at, -1 none */
     uint8_t  hit_flash;                        /* ticks of the hit blink */
     uint8_t  record;                           /* its chunk 13 record (the script's name for it), 0 = none */

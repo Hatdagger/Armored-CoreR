@@ -999,7 +999,7 @@ void fx_update(const acr_gen1_battle *b, uint64_t now_ns) {
     /* Mission units: a blast sized to the body the tick one is destroyed. */
     for (int u = 0; u < b->units; ++u) {
         const acr_gen1_unit *un = &b->unit[u];
-        if (un->down && !g_unit_down[u] && g_ap_ok) {
+        if (un->down && !g_unit_down[u] && g_ap_ok && !un->quiet) {
             const float c[3] = { (float)un->x / 64.0f, -(float)un->y / 64.0f + un->height * 0.5f, (float)un->z / 64.0f };
             const float sz = (float)(un->half > un->height ? un->half : un->height) / 150.0f;
             explosion(c, sz < 0.6f ? 0.6f : sz > 3.0f ? 3.0f : sz, 0);

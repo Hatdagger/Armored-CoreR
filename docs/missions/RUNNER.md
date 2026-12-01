@@ -48,8 +48,8 @@ Every number below was read on the Master of Arena disc; the routine it comes fr
 | Kind | Brain | Rules |
 |---|---|---|
 | `prop` | none | no weapons |
-| `mt-short` (m0, m9) | `ACR_GEN1_BRAIN_MT_SHORT` | target: the nearest enemy at any distance; closes in beyond 2,000; else a weighted pick of 8 commands; flies straight along its facing at 31 a tick; 5 shots one every 2 ticks, then a wait of 11-18 that counts twice as fast on aim (5-9 aimed ticks); no sight-line test |
-| `mt-short-b` (m2) | `ACR_GEN1_BRAIN_MT_SHORT` | the same think and movement with 2,500 and a goal offset of +-4,000; gun covers +-1,024 of its facing; 10 shots one every 3 ticks, then 0-7 ticks; wait and burst only run on aim. Not played: what a blocked move does, removal with no floor |
+| `mt-short` (m0, m9) | `ACR_GEN1_BRAIN_MT_SHORT` | target: the nearest enemy at any distance; closes in beyond 2,000; else a weighted pick of 8 commands; flies straight along its facing at 31 a tick; stopped by a wall it decides again at once; 5 shots one every 2 ticks, then a wait of 11-18 that counts twice as fast on aim (5-9 aimed ticks); no sight-line test |
+| `mt-short-b` (m2) | `ACR_GEN1_BRAIN_MT_SHORT` | the same think and movement with 2,500 and a goal offset of +-4,000; gun covers +-1,024 of its facing; 10 shots one every 3 ticks, then 0-7 ticks; wait and burst only run on aim. Stopped by a wall: half the time it heads for its target again with a new goal. With no floor under it, it is removed at once, without an explosion (destroyed for the mission) |
 | `cannon-20000` (m15, m1) | `ACR_GEN1_BRAIN_CANNON` | m15 type 1: wakes within 7,500, seeking shell (missile row 5), 1 shot then 30 aimed ticks; m15 type 3: wakes within 10,000, sight line every 10 ticks, 1 shot then 120 ticks (counted aimed or not), none in its first 120 |
 | `launcher` (m15, m1) | `ACR_GEN1_BRAIN_LAUNCHER` | target within 12,500: 4 seeking missiles (row 4) 8 ticks apart, then 200 ticks; first volley after 200 |
 | `mt-7000` (m12, m6, m13, m16) | the platform MT brain | decides every 16 ticks: walks in beyond 1,250, backs off inside 500, between them a dice of 80; a blocked step is swapped for its opposite; gun: range 7,000, 8% a tick to start a 3-shot burst, sight line; **energy shots** (see the audit) |
@@ -152,7 +152,8 @@ Also fixed: the spec reader dropped the values of `respawn_off` and `section_com
   From straight in front of the tank they hit the tank's own front; from behind and the sides they reach you.
 - The heavy guns' shot (class 7) isn't decoded: a plain shot at 700 a tick stands in.
 - The drones' left / right may be swapped (ACG1PLUS live tests 89, 103); it only swaps mirror-image commands.
-- A drone doesn't leave its floor (the game's floor-follow isn't read).
+- A drone doesn't leave its floor (the game's floor-follow isn't read), so mission 2's "no floor: removed" rule
+  only fires where a drone is placed off a floor or its floor goes.
 - The light MT turns its step around when it is hit (audit a6): not found on the disc.
 - `turret-single`'s and the m15 heavy guns' shot (a kind that isn't decoded) is a plain shot.
 - The fixed guns turn their gun, not their whole body as on the disc (the look only).

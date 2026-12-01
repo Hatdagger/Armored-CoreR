@@ -2,6 +2,15 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-11-30: The small drones and walls; mission 2's drone with no floor (chat 4b)
+
+**Why.** Left open by chat 4. Read on the disc: a wall stopping a drone sends it a message; mission 0's drone
+decides again at once, mission 2's heads for its target again half the time; mission 2's drone is removed (no
+explosion) when the floor probe finds nothing under it.
+
+**Now.** `kind_mt_short` in `src/gen1/acr_gen1_battle.c` (`unit_move` reports a stopped move); units have `quiet`
+(removed, no explosion: `fx.c` skips the blast). **Way back.** Revert the PR.
+
 ## 2026-11-30: Mission hook, respawning enemies, watcher points; gates unlock instead of opening (chat 4b)
 
 **Why.** Mission 2 needs them: its production line calls the mission's hook when it breaks, four of its MTs
