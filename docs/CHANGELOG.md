@@ -2,6 +2,17 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-11-30: M118-TD (ammo pack) adds ammo
+
+**Why.** Owner's play-test: M118-TD, which should carry more ammo into a mission, did nothing. It has no attack value,
+so it was never a weapon here and nothing read its bonus.
+
+**Now** (`demo_load` in `src/platform/sdl3/demo_data.c`, after the weapons are ordered): each M118-TD in a back slot
+raises every weapon's ammo, x1.2 with one and x1.4 with two, rounded down. These are Master of Arena's numbers (compile
+routine 0x800AA76C, ACG1PLUS `docs/research/mapping/content-data.md`; Phantasma's are x1.5 / x2). It applies to every
+mode that builds the AC through `demo_load` (missions, arena, versus, Rogue Arena, netplay).
+
+**Way back.** Revert the PR, or delete the `packs` block.
 ## 2026-11-30: Mission paint and buying a second back weapon
 
 **Why.** Owner's play-test: (1) missions did not show the player's AC in its CHANGE COLOR paint; (2) only one of a
