@@ -416,7 +416,19 @@ int acr_import_refresh_notify(const char *out_dir, void (*before)(void *ctx), vo
     if (!(f = fopen(probe, "rb")) && begin() && acr_export_moa_radio(unpacked, dir, err, sizeof err)) done |= 8;
     if (f) { fclose(f); f = NULL; }
     snprintf(probe, sizeof probe, "%s/stages/00/sections.txt", out_dir);
-    if (!(f = fopen(probe, "rb"))) {
+    f = fopen(probe, "rb");
+    if (f) {   /* 2026-11-30: imports from before the event points have none: stages again */
+        char chunk_buf[8192];
+        int has_points = 0;
+        size_t got;
+        while (!has_points && (got = fread(chunk_buf, 1, sizeof chunk_buf - 1, f)) > 0) {
+            chunk_buf[got] = 0;
+            has_points = strstr(chunk_buf, "\npoint ") != NULL || strncmp(chunk_buf, "point ", 6) == 0;
+        }
+        fclose(f);
+        f = has_points ? fopen(probe, "rb") : NULL;   /* NULL: stages again */
+    }
+    if (!f) {
         snprintf(dir, sizeof dir, "%s/stages", out_dir);
         snprintf(probe, sizeof probe, "%s/units", out_dir);
         if (begin() && acr_export_moa_stages(unpacked, dir, &n, err, sizeof err)) {

@@ -102,14 +102,14 @@ int main(void) {
             "{\"format\":\"acg1-mission-spec/1\",\"game\":\"moa\",\"slot\":3,\"name\":\"T\",\"detail\":\"full\","
             "\"events\":[{\"id\":\"a\",\"when\":{\"ticks_after_control\":0},\"once\":true,"
             "\"do\":[{\"set_flag\":\"x\"},{\"start_timer\":{\"ticks\":50,\"message\":62,\"code\":\"0x100\"}}]},"
-            "{\"id\":\"b\",\"when\":{\"all\":[{\"flag\":\"x\"},{\"not\":{\"destroyed\":[4]}}],\"any\":[{\"timer_left_le\":10},{\"player_in_box\":{\"point\":2}}]},"
+            "{\"id\":\"b\",\"when\":{\"all\":[{\"flag\":\"x\"},{\"not\":{\"destroyed\":[4]}}],\"any\":[{\"timer_left_le\":10},{\"hook_event\":2}]},"
             "\"once\":true,\"do\":[{\"message\":7},{\"mystery\":1}]},"
             "{\"id\":\"c\",\"when\":{\"ticks_after\":{\"event\":\"b\",\"ticks\":5}},\"once\":true,\"do\":[{\"stop_timer\":true}]}]}";
         char err[64];
         EXPECT(acr_gen1_mspec_parse(js, strlen(js), &spec, err, sizeof err));
         EXPECT(spec.events == 3 && spec.flags == 1);
         int unsupported = 0;
-        for (int k = 0; k < spec.notes; ++k) unsupported += !strcmp(spec.note[k], "cond:player_in_box") || !strcmp(spec.note[k], "act:mystery");
+        for (int k = 0; k < spec.notes; ++k) unsupported += !strcmp(spec.note[k], "cond:hook_event") || !strcmp(spec.note[k], "act:mystery");
         EXPECT(unsupported == 2);
         solo(0, 0);
         add(4, 1, 0, 0, 30000, 100, 0, 0, 0);
@@ -284,6 +284,47 @@ int main(void) {
         kill(12);
         step(2);
         EXPECT(b.mission.end_ticks && (b.mission.flags & ACR_GEN1_MISSION_FAIL));
+    }
+
+    /* ---- Event points: reading them, player_in_box (mission 10's exit), point_gone / remove_point ---- */
+    {
+        /* Real shape from a MoA map: an exit zone (class 248) whose bytes 0-5 are signed limits x 256:
+         * x 4692 -7..+5 (x 256), y 13839 -3..+2, z -182 -2..0. */
+        static const char k_pts[] =
+            "section 0 0 -30000 -30000 -30000 30000 30000 30000 0 0 0 0\n"
+            "point 0 0 248 49220 0 0 4692 13839 -182 249 253 254 5 2 0 0 0 0 0 0 0 0 0\n"
+            "point 4 1 55 0 20 40 100 0 100 7 166 118 0 0 0 1 0 0 0 0 0 0 0\n";
+        EXPECT(acr_gen1_sections_parse(k_pts, &secs) == 1);
+        EXPECT(secs.point[0].used && secs.point[0].cls == 248 && secs.point[0].pos[0] == 4692 && secs.point[0].b[0] == 249);
+        EXPECT(secs.point[4].used && secs.point[4].cls == 55 && secs.point[4].b[1] == 166 && !secs.point[1].used);
+        EXPECT(load(10));
+        solo(0, 0);
+        acr_gen1_mission_start_spec(&b, 10, &spec, &secs);
+        step(60);
+        EXPECT(!b.mission.end_ticks);                      /* far from the box */
+        b.f[0].ac.x = ACR_GX(4692 + 1500) * 64;           /* x: inside (-1792 .. +1280)? 1500 is past +1280: outside */
+        b.f[0].ac.y = 13839 * 64; b.f[0].ac.z = -182 * 64;
+        step(2);
+        EXPECT(!b.mission.end_ticks);
+        b.f[0].ac.x = ACR_GX(4692 + 1000) * 64;           /* inside */
+        step(2);
+        EXPECT(b.mission.end_ticks && !(b.mission.flags & ACR_GEN1_MISSION_FAIL));
+        EXPECT(b.mission.run.hold > 0);                    /* the pad is ignored (hold_controls 50) */
+        /* point_gone follows remove_point; a point the map doesn't have is never "gone". */
+        static const char js[] =
+            "{\"format\":\"acg1-mission-spec/1\",\"game\":\"moa\",\"slot\":9,\"name\":\"P\",\"detail\":\"full\","
+            "\"events\":[{\"id\":\"a\",\"when\":{\"ticks_after_control\":5},\"once\":true,\"do\":[{\"remove_point\":4}]},"
+            "{\"id\":\"w\",\"when\":{\"point_gone\":4},\"once\":true,\"do\":[{\"end\":\"complete\",\"code\":\"0x80\"}]},"
+            "{\"id\":\"n\",\"when\":{\"point_gone\":7},\"once\":true,\"do\":[{\"end\":\"failed\",\"code\":\"0x100\"}]}]}";
+        char err[64];
+        EXPECT(acr_gen1_mspec_parse(js, strlen(js), &spec, err, sizeof err));
+        for (int k = 0; k < spec.notes; ++k) EXPECT(strncmp(spec.note[k], "cond:", 5) && strncmp(spec.note[k], "act:", 4));
+        solo(0, 0);
+        acr_gen1_mission_start_spec(&b, 9, &spec, &secs);
+        step(36 + 3);
+        EXPECT(!((b.mission.run.points_gone[0] >> 4) & 1) && !b.mission.end_ticks);
+        step(10);
+        EXPECT(((b.mission.run.points_gone[0] >> 4) & 1) && b.mission.end_ticks && !(b.mission.flags & ACR_GEN1_MISSION_FAIL));
     }
 
     /* ---- Destroy Giant Tank (mission 15) ---- */

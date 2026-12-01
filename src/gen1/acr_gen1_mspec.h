@@ -58,7 +58,23 @@ typedef struct acr_gen1_section {
     uint16_t link, links;      /* first +0x26 entries of its list, in acr_gen1_sections.link */
     uint8_t  used;
 } acr_gen1_section;
+/* ---- Event points (map block 9; sections.txt "point" lines) ----
+ * Position (game axes), the point's type and class (class = what the map's
+ * block 8 says; 0xF8 zones / exit boxes, 0xF9 area boxes, 0xF4 watchers,
+ * 0x33-0x37 pickups, ...), touch flags / size, and the 14 bytes of file
+ * +16..+29: event 1 (kind, byte, u16, byte, byte), the one-shot byte, event
+ * 2. For zones, bytes 0-5 are signed box limits (x 256): lo = pos + b[0..2]
+ * x 256, hi = pos + b[3..5] x 256 (mission-spec.md 3.2). */
+#define ACR_GEN1_POINTS 128
+typedef struct acr_gen1_point {
+    uint8_t  used;
+    int16_t  type, cls;
+    uint16_t flags, radius, height;
+    int16_t  pos[3];
+    uint8_t  b[14];
+} acr_gen1_point;
 typedef struct acr_gen1_sections {
+    acr_gen1_point point[ACR_GEN1_POINTS];
     acr_gen1_section s[ACR_GEN1_SECTIONS];
     uint16_t link[ACR_GEN1_SECTION_LINKS];
     uint16_t links, count;     /* count: sections read (0 = none: everything appears at the start) */
@@ -88,7 +104,8 @@ enum {
     ACR_MSC_DESTROYED, ACR_MSC_ALL_DESTROYED, ACR_MSC_LEFT_BELOW, ACR_MSC_AP_ZERO,
     ACR_MSC_SECTION_STATE, ACR_MSC_SECTION_GONE, ACR_MSC_PLAYER_IN_SECTION, ACR_MSC_PLAYER_BELOW_Y,
     ACR_MSC_TIMER_LEFT_LE, ACR_MSC_RADIO_IDLE, ACR_MSC_RADIO_SHOWING, ACR_MSC_FLAG,
-    ACR_MSC_UNSUPPORTED        /* never holds (point_gone, player_in_box, hook_event: chat 4) */
+    ACR_MSC_PLAYER_IN_BOX, ACR_MSC_POINT_GONE,
+    ACR_MSC_UNSUPPORTED        /* never holds (hook_event: needs the route vehicles) */
 };
 /* Actions (mission-spec.md 2.4). */
 enum {
@@ -178,6 +195,7 @@ typedef struct acr_gen1_mspec_run {
     uint32_t fired;            /* events that have fired */
     uint32_t fired_at[ACR_GEN1_MSPEC_EVENTS];
     uint16_t flags;            /* the spec's named flags */
+    uint32_t points_gone[ACR_GEN1_POINTS / 32];   /* event points removed (remove_point, pickups) */
     /* The radio line on screen (-1 none) for `radio_left` more ticks; the
      * platform shows a new line whenever radio_serial changes. Box 200 =
      * the game's second box style (COM lines). */
