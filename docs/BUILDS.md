@@ -137,9 +137,10 @@ Owner's plan, 2026-12-01: players UPLOAD builds through the owner's Cloudflare r
    `data/community/arena.txt` ships unchanged (a warning on the run). The build never fails over it.
 
 4. **Daily refresh** (`.github/workflows/community-refresh.yml`, 13:17 UTC, or *Run workflow* by hand in the Actions
-   tab): fetches the list; if the builds in it changed since the last update, commits it to
-   `data/community/arena.txt` and starts a **Build** on main, which publishes a game update (PC and Android). No new
-   uploads: nothing happens. Builds started by hand (*Run workflow* on Build) publish an update too.
+   tab): fetches the list and compares it with the one the latest update shipped (the `community-arena.txt` asset
+   the Build uploads to the `desktop-latest` release). If the builds changed, it starts a **Build** on main, which
+   publishes a game update (PC and Android). No new uploads: nothing happens. main is protected, so nothing is
+   committed. Builds started by hand (*Run workflow* on Build) publish an update too.
 
 **Owner, once:** GitHub repo → *Settings* → *Secrets and variables* → *Actions* → *New repository secret*, name
 `ACR_RELAY_ADMIN_KEY`, value: the relay's `ADMIN_KEY`. The next build from main ships the list.

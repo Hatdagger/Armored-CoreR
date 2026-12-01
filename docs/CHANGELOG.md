@@ -6,8 +6,9 @@ Changes big enough to need a way back. Newest first.
 
 **Why.** Owner: new uploads should reach the game without re-running builds by hand.
 
-**Now.** `.github/workflows/community-refresh.yml` runs once a day (and by hand): when the relay's list changed, it
-commits `data/community/arena.txt` and starts a Build on main. `build.yml`'s desktop-latest and android-latest
+**Now.** `.github/workflows/community-refresh.yml` runs once a day (and by hand): when the relay's list differs from
+the one the latest update shipped (`community-arena.txt` on the desktop-latest release, uploaded by the Build), it
+starts a Build on main (main is protected: nothing is committed). `build.yml`'s desktop-latest and android-latest
 publishing now also runs for a by-hand (workflow_dispatch) build of main, so that build ships as an update.
 Details: docs/BUILDS.md.
 
