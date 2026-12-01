@@ -1126,6 +1126,7 @@ static void split_outputs(split_menu *m, SDL_Window *window) {
 static int g_split_vs;             /* a split screen VERSUS fight */
 static Uint64 g_split_vs_quit_at;  /* a player quit the versus fight (they lose): when */
 static int g_split_left[2];        /* this player has left the session */
+static int g_fight_song_again;     /* a rematch: start a fight song again */
 static int32_t g_split_quit_ap[2]; /* co-op: their AP when they quit (their repair bill) */
 static int g_split_garage = -1;    /* the hub's garage is open for this player */
 static int g_saves_from_split;     /* the save list was opened from the hub */
@@ -2665,6 +2666,21 @@ int main(int argc, char **argv) {
                     }
                     continue;
                 }
+            }
+            if (mode == 1 && !g_net && !g_direct_test && !g_rogue_fight && round_over &&
+                ((e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN && e.gbutton.button == SDL_GAMEPAD_BUTTON_START && !back_held) ||
+                 (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat &&
+                  (e.key.scancode == SDL_SCANCODE_RETURN || e.key.scancode == SDL_SCANCODE_KP_ENTER)))) {
+                /* After a VS / split-screen round: START (or Enter) is the
+                 * rematch the screen offers, on the same stage. Before this
+                 * only the --test build's Start did it, so players were stuck
+                 * on TIME UP (owner, 2026-12-01). Esc / Back + Start leave. */
+                SETUP_FIGHTERS();
+                prevs[0] = *P; prevs[1] = *T;
+                g_paused = 0;
+                g_fight_song_again = 1;
+                sfx_ui(SFX_UI_OK);
+                continue;
             }
             if (mode == 1 && !g_net && !g_direct_test) {
                 const int esc = e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && e.key.scancode == SDL_SCANCODE_ESCAPE;
@@ -5631,6 +5647,7 @@ int main(int argc, char **argv) {
             /* Fight music once the card is down: one of the disc's ten VS / Arena
              * songs. Missions stay silent for now (the disc gives most none). */
             static int fight_song_done = 0;
+            if (g_fight_song_again) { g_fight_song_again = 0; fight_song_done = 0; }
             if (mode != MODE_FIGHT) fight_song_done = 0;
             else if (!fight_song_done && !ui_transition_holding(tnow)) {
                 fight_song_done = 1;

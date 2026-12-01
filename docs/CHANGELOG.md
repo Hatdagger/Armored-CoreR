@@ -2,6 +2,17 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-01: START rematches after a VS / split-screen round
+
+**Why.** Owner (split screen): after TIME UP the screen said "START TO RESET", but Start did nothing and both
+players were stuck. Offline, Start only paused during a fight; the reset on Start was in the `--test` build only.
+
+**Now.** `main.c`: offline, outside the Arena / Rogue Arena / missions (`g_rogue_fight` 0), once the round is over,
+Start (without Back held) or Enter restarts the fight on the same stage (`SETUP_FIGHTERS`), and a fight song plays
+again (`g_fight_song_again`). Still ignored for the result screen's first 2 seconds. Esc / Back + Start still leave.
+
+**Way back.** Revert this merge.
+
 ## 2026-12-01: PC updater: fallbacks and real error messages
 
 **Why.** Owner: SYSTEM > SETTINGS update check on a PC build (0.1-TEST.866) showed "COULD NOT REACH GITHUB (IS
