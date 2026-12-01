@@ -151,6 +151,19 @@ void acr_gen1_paint_fill(uint8_t paint[4][4][3], const uint8_t colours[4][3]);
  * (sets the core's, then copies the core's 4 colours over head, arms and
  * legs, as the game does after every change). Clamped to 0..64. */
 void acr_gen1_paint_set(uint8_t paint[4][4][3], int part, int colour, int channel, int value);
+/* RANDOM: a fresh colour scheme from `seed` (same seed, same scheme). One
+ * scheme of 4 colours that go together: a base, an optional in a matching
+ * hue (close, opposite, a third round or a shade of the base), a stronger
+ * detail accent and a dark, greyish joint. `part` HEAD..LEGS paints that
+ * part only; GENERAL paints every part with the same scheme (the whole AC). */
+void acr_gen1_paint_random(uint8_t paint[4][4][3], int part, uint32_t seed);
+/* FROM EMBLEM (the old Raven card builder's rule): the picture's 4 most
+ * used colours, most used first, as BASE, OPTIONAL, DETAIL and JOINT on
+ * every part. `rgba` is n pixels; see-through ones (alpha < 128) don't
+ * count, and near-identical shades count as one colour. A picture with
+ * fewer than 4 colours fills the rest with darker shades of its first.
+ * Returns how many colours the picture gave (0: nothing changed). */
+int acr_gen1_paint_from_image(uint8_t paint[4][4][3], const uint8_t *rgba, int n);
 /* The value the editor shows for a part (GENERAL shows the core's). */
 uint8_t acr_gen1_paint_get(const uint8_t paint[4][4][3], int part, int colour, int channel);
 

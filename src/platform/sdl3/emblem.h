@@ -27,6 +27,11 @@ void emblem_init(const char *import_dir);
 
 /* The texture for an id (cached), 0 when there is none or it can't be read. */
 uint32_t emblem_texture(const char *id);
+/* An emblem's own pixels (RGBA, no scaling) into rgba, which must hold
+ * EMBLEM_SIZE x EMBLEM_SIZE. Returns how many pixels were written (64 x 64
+ * for the disc's, 256 x 256 for the player's), 0 when there is none. Used
+ * by CHANGE COLOR's FROM EMBLEM. */
+int emblem_pixels(const char *id, uint8_t *rgba);
 /* An arena opponent's emblem (as vs_emblem used to give, now 256 x 256). */
 uint32_t emblem_arena(int arena, int disc_rank);
 

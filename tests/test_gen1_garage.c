@@ -217,6 +217,66 @@ static void test_save(void) {
     EXPECT(r.paint[0][0][0] == 1 && r.paint[3][3][2] == 12 && r.paint[2][1][1] == 5 && r.paint[1][2][0] == 7);
 }
 
+/* RANDOM: same seed, same scheme; one part or the whole AC; always 0..64. */
+static void test_paint_random(void) {
+    uint8_t a[4][4][3], b[4][4][3];
+    memset(a, 7, sizeof a);
+    acr_gen1_paint_random(a, ACR_GEN1_PAINT_ARMS, 1234);
+    EXPECT(a[ACR_GEN1_PAINT_HEAD][0][0] == 7 && a[ACR_GEN1_PAINT_LEGS][3][2] == 7);   /* others untouched */
+    EXPECT(memcmp(a[ACR_GEN1_PAINT_ARMS], a[ACR_GEN1_PAINT_HEAD], sizeof a[0]));
+    memset(b, 7, sizeof b);
+    acr_gen1_paint_random(b, ACR_GEN1_PAINT_ARMS, 1234);
+    EXPECT(!memcmp(a, b, sizeof a));
+    int differs = 0;
+    for (uint32_t seed = 1; seed < 200; ++seed) {
+        acr_gen1_paint_random(a, ACR_GEN1_PAINT_GENERAL, seed);
+        for (int p = 1; p < 4; ++p) EXPECT(!memcmp(a[p], a[0], sizeof a[0]));   /* whole AC: one scheme */
+        for (int c = 0; c < 4; ++c)
+            for (int k = 0; k < 3; ++k) EXPECT(a[0][c][k] <= ACR_GEN1_PAINT_MAX);
+        /* the joint is darker than the detail accent (brightest channel) */
+        int jm = 0, dm = 0;
+        for (int k = 0; k < 3; ++k) {
+            if (a[0][3][k] > jm) jm = a[0][3][k];
+            if (a[0][2][k] > dm) dm = a[0][2][k];
+        }
+        EXPECT(jm < dm);
+        if (seed > 1 && memcmp(a, b, sizeof a)) ++differs;
+        memcpy(b, a, sizeof a);
+    }
+    EXPECT(differs > 190);
+}
+
+/* FROM EMBLEM: most used colours first; see-through ignored; near shades merged. */
+static void test_paint_from_image(void) {
+    enum { N = 100 };
+    uint8_t px[N * 4], p[4][4][3];
+    static const uint8_t k_col[5][4] = {
+        { 255, 0, 0, 255 },     /* red: 40 pixels */
+        { 0, 0, 255, 255 },     /* blue: 25 */
+        { 236, 12, 10, 255 },   /* a shade of red: 15 (merged with red at first) */
+        { 255, 255, 255, 255 }, /* white: 12 */
+        { 0, 255, 0, 0 } };     /* see-through green: 8 (ignored) */
+    static const int k_n[5] = { 40, 25, 15, 12, 8 };
+    int at = 0;
+    for (int c = 0; c < 5; ++c)
+        for (int j = 0; j < k_n[c]; ++j) memcpy(px + 4 * at++, k_col[c], 4);
+    memset(p, 9, sizeof p);
+    EXPECT(acr_gen1_paint_from_image(p, px, N) == 4);   /* red, blue, white, then the red shade (2nd pass) */
+    EXPECT(p[0][0][0] == 62 && p[0][0][1] == 0 && p[0][0][2] == 0);   /* BASE red */
+    EXPECT(p[0][1][2] == 62 && p[0][1][0] == 0);                      /* OPTIONAL blue */
+    EXPECT(p[0][2][0] == 62 && p[0][2][1] == 62 && p[0][2][2] == 62); /* DETAIL white */
+    EXPECT(p[0][3][0] > 55 && p[0][3][1] < 5);                        /* JOINT the red shade */
+    EXPECT(!memcmp(p[3], p[0], sizeof p[0]));                         /* every part */
+    /* one colour: the rest darker shades of it */
+    for (int j = 0; j < N; ++j) memcpy(px + 4 * j, k_col[1], 4);
+    EXPECT(acr_gen1_paint_from_image(p, px, N) == 1);
+    EXPECT(p[0][0][2] == 62 && p[0][1][2] < 62 && p[0][3][2] < p[0][1][2]);
+    /* nothing to see: unchanged */
+    for (int j = 0; j < N; ++j) memcpy(px + 4 * j, k_col[4], 4);
+    memset(p, 9, sizeof p);
+    EXPECT(acr_gen1_paint_from_image(p, px, N) == 0 && p[2][2][2] == 9);
+}
+
 /* CHANGE COLOR: one part at a time, or GENERAL over all four; 0..64. */
 static void test_paint(void) {
     uint8_t p[4][4][3];
@@ -406,6 +466,8 @@ int main(void) {
     test_new_and_shop();
     test_fit();
     test_save();
+    test_paint_random();
+    test_paint_from_image();
     test_paint();
     test_test_kit();
     test_builds();

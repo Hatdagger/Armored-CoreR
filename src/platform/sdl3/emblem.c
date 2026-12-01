@@ -81,21 +81,29 @@ static int tim_block(const uint8_t *d, size_t n, int bx, int by, int row, uint8_
     return 1;
 }
 
-static uint32_t load_tim_block(const char *path, int bx, int by, int row) {
+static int read_tim_block(const char *path, int bx, int by, int row, uint8_t px[64 * 64 * 4]) {
     size_t n = 0;
     uint8_t *d = SDL_LoadFile(path, &n);
     if (!d) return 0;
-    static uint8_t px[64 * 64 * 4];
-    const uint32_t tex = tim_block(d, n, bx, by, row, px) ? upload_64(px) : 0;
+    const int ok = tim_block(d, n, bx, by, row, px);
     SDL_free(d);
-    return tex;
+    return ok;
+}
+
+static uint32_t load_tim_block(const char *path, int bx, int by, int row) {
+    static uint8_t px[64 * 64 * 4];
+    return read_tim_block(path, bx, by, row, px) ? upload_64(px) : 0;
 }
 
 /* ---- the disc's samples ---- */
 
+static void sample_path(int n, char *path, size_t size) {
+    SDL_snprintf(path, size, "%s/unpacked/GG/MS/MENU_TIM/%03d.bin", g_import, 8 + n / 16);
+}
+
 static uint32_t sample_load(int n) {
     char path[1200];
-    SDL_snprintf(path, sizeof path, "%s/unpacked/GG/MS/MENU_TIM/%03d.bin", g_import, 8 + n / 16);
+    sample_path(n, path, sizeof path);
     const int s = n % 16;
     return load_tim_block(path, (s % 4) * 64, (s / 4) * 64, s);
 }
@@ -114,14 +122,18 @@ static SDL_EnumerationResult SDLCALL dir_cb(void *user, const char *dirname, con
     return SDL_ENUM_CONTINUE;
 }
 
-static uint32_t arena_load(int arena, int rank) {
+static int arena_path(int arena, int rank, char *path, size_t size) {
     find_dir f = { arena, "" };
-    char path[1400];
-    SDL_snprintf(path, sizeof path, "%s/arena", g_import);
+    SDL_snprintf(path, size, "%s/arena", g_import);
     SDL_EnumerateDirectory(path, dir_cb, &f);
     if (!f.dir[0]) return 0;
-    SDL_snprintf(path, sizeof path, "%s/%02d-emblem.tim", f.dir, rank);
-    return load_tim_block(path, 0, 0, 0);
+    SDL_snprintf(path, size, "%s/%02d-emblem.tim", f.dir, rank);
+    return 1;
+}
+
+static uint32_t arena_load(int arena, int rank) {
+    char path[1400];
+    return arena_path(arena, rank, path, sizeof path) ? load_tim_block(path, 0, 0, 0) : 0;
 }
 
 /* ---- the player's own ---- */
@@ -139,7 +151,8 @@ static int safe_name(const char *s) {
     return 1;
 }
 
-static uint32_t user_load(const char *name) {
+/* The player's picture as 256 x 256 RGBA into px; 1 on success. */
+static int user_read(const char *name, uint8_t *px) {
     if (!safe_name(name)) return 0;
     char dir[1100], path[1200];
     user_dir(dir, sizeof dir);
@@ -148,14 +161,21 @@ static uint32_t user_load(const char *name) {
     uint8_t *d = SDL_LoadFile(path, &n);
     if (!d) return 0;
     acr_image img;
-    uint32_t tex = 0;
+    int ok = 0;
     if (acr_png_decode(d, n, &img)) {
-        if (!img.indexed && img.w == EMBLEM_SIZE && img.h == EMBLEM_SIZE)
-            tex = acr_render_texture(img.pixels, img.w, img.h, 0);
+        if (!img.indexed && img.w == EMBLEM_SIZE && img.h == EMBLEM_SIZE) {
+            memcpy(px, img.pixels, (size_t)EMBLEM_SIZE * EMBLEM_SIZE * 4);
+            ok = 1;
+        }
         acr_image_free(&img);
     }
     SDL_free(d);
-    return tex;
+    return ok;
+}
+
+static uint32_t user_load(const char *name) {
+    static uint8_t px[EMBLEM_SIZE * EMBLEM_SIZE * 4];
+    return user_read(name, px) ? acr_render_texture(px, EMBLEM_SIZE, EMBLEM_SIZE, 0) : 0;
 }
 
 /* ---- cache ---- */
@@ -182,6 +202,23 @@ uint32_t emblem_texture(const char *id) {
     SDL_strlcpy(g_cache[g_cache_n].id, id, EMBLEM_ID_MAX);
     g_cache[g_cache_n++].tex = tex;
     return tex;
+}
+
+int emblem_pixels(const char *id, uint8_t *rgba) {
+    if (!id || !id[0] || !rgba) return 0;
+    char path[1400];
+    int a, r;
+    if (id[0] == 's' && id[1] == ':') {
+        const int n = SDL_atoi(id + 2);
+        if (n < 0 || n >= EMBLEM_SAMPLES) return 0;
+        sample_path(n, path, sizeof path);
+        const int s = n % 16;
+        return read_tim_block(path, (s % 4) * 64, (s / 4) * 64, s, rgba) ? 64 * 64 : 0;
+    }
+    if (id[0] == 'a' && id[1] == ':' && SDL_sscanf(id + 2, "%d:%d", &a, &r) == 2)
+        return arena_path(a, r, path, sizeof path) && read_tim_block(path, 0, 0, 0, rgba) ? 64 * 64 : 0;
+    if (id[0] == 'u' && id[1] == ':') return user_read(id + 2, rgba) ? EMBLEM_SIZE * EMBLEM_SIZE : 0;
+    return 0;
 }
 
 uint32_t emblem_arena(int arena, int disc_rank) {
