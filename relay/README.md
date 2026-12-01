@@ -39,6 +39,8 @@ below differs a little, look for the closest one.
    *Add* → type *Secret*, name **`ADMIN_KEY`**, value: a long password of your own (16 characters or more). Only
    you need it: `GET /v1/builds?latest=100` with the header `X-ACR-Admin: <that password>` returns the newest
    uploads (one per player + build). Without the secret that list is simply closed.
+   For the game's updates to carry the Community Arena, put the same value in the GitHub repository as the
+   Actions secret **`ACR_RELAY_ADMIN_KEY`** (docs/BUILDS.md, "How the list gets into an update").
 
 If the worker ends up with another address, build the game with `-DACR_RELAY_URL=<address>` (CI: the same
 in `.github/workflows/build.yml`), or set the `ACR_RELAY` switch to try it without a new build.

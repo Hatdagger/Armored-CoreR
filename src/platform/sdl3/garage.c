@@ -28,7 +28,7 @@ enum {
     M_GARAGE, M_SHOP, M_ARENA, M_MISSIONS, M_NETWORK, M_ROGUE, M_SYSTEM,
     M_ASSEMBLY, M_OPTIONS, M_PERFORMANCE, M_COLOR, M_TEST, M_SAVE, M_LOAD, M_NEWGAME, M_SETTINGS, M_CONTROLS, M_VIDEO, M_AUDIO, M_UPDATES, M_REIMPORT, M_QUIT, M_BACK, M_EXIT_RUN,
     /* the hangar menu's own entries */
-    M_EMBLEM, M_SPLIT, M_LAN, M_ONLINE, M_AR_PP, M_AR_MOA, M_AR_MOA_SUB, M_AR_EX, M_MAIL,
+    M_EMBLEM, M_SPLIT, M_LAN, M_ONLINE, M_AR_PP, M_AR_MOA, M_AR_MOA_SUB, M_AR_COMM, M_AR_EX, M_MAIL,
     M_AI,   /* SETTINGS > AI PILOTS (the arena AI's brain and style) */
     M_COUNT
 };
@@ -36,7 +36,7 @@ static const char *const k_menu[M_COUNT] = {
     "GARAGE", "PARTS SHOP", "ARENA", "MISSION SELECT", "NETWORK", "ROGUE ARENA", "SYSTEM",
     "ASSEMBLY", "OPTIONAL PARTS", "PERFORMANCE", "PAINT", "AC TEST", "SAVE", "LOAD", "NEW GAME", "SETTINGS", "CONTROLS", "DISPLAY", "SOUND", "UPDATES", "RE-IMPORT DISC", "EXIT GAME", "BACK",
     "BACK TO THE ARENA",
-    "EMBLEM", "SPLIT SCREEN", "LAN", "ONLINE", "PHANTASMA ARENA", "MoA ARENA", "MoA SUB-ARENA", "EX ARENA", "MAIL",
+    "EMBLEM", "SPLIT SCREEN", "LAN", "ONLINE", "PHANTASMA ARENA", "MoA ARENA", "MoA SUB-ARENA", "COMMUNITY ARENA", "EX ARENA", "MAIL",
     "AI PILOTS"
 };
 /* The hangar menu's details box: two lines for each entry. */
@@ -65,6 +65,7 @@ static const char *const k_menu_info[M_COUNT][2] = {
     [M_AR_PP] = { "PROJECT PHANTASMA'S", "RANKING LADDER." },
     [M_AR_MOA] = { "MASTER OF ARENA'S", "MAIN RANKS." },
     [M_AR_MOA_SUB] = { "MASTER OF ARENA'S", "LOWER-TIER RANKED BOUTS." },
+    [M_AR_COMM] = { "PLAYERS' SHARED BUILDS, FLOWN", "BY THE AI. NEW ONES EACH UPDATE." },
     [M_AR_EX] = { "THE EX ARENAS:", "UNLOCKED CHALLENGERS." },
     [M_MISSIONS] = { "CONTRACTS FROM RAVEN NET.", "" },
     [M_MAIL] = { "MESSAGES FROM RAVEN NET:", "UPDATES AND NEWS." },
@@ -80,7 +81,8 @@ static int item_available(int id) {
     case M_AR_PP: return arena_hub_available(0);
     case M_AR_MOA_SUB: return arena_hub_available(1);
     case M_AR_MOA: return arena_hub_available(2);
-    case M_AR_EX: return arena_hub_available(3);
+    case M_AR_COMM: return arena_hub_available(ARENA_ROW_COMMUNITY);
+    case M_AR_EX: return arena_hub_available(ARENA_ROW_EX);
     default: return 1;
     }
 }
@@ -89,7 +91,7 @@ static const int k_col_items[X_COLS][X_ROWS_MAX + 1] = {   /* -1 ends a column *
     { M_UPDATES, M_CONTROLS, M_AUDIO, M_VIDEO, M_AI, M_REIMPORT, M_QUIT, -1 },
     { M_SAVE, M_LOAD, M_NEWGAME, -1 },
     { M_SPLIT, M_LAN, M_ONLINE, -1 },
-    { M_AR_PP, M_AR_MOA, M_AR_MOA_SUB, M_AR_EX, M_ROGUE, -1 },
+    { M_AR_PP, M_AR_MOA, M_AR_MOA_SUB, M_AR_COMM, M_AR_EX, M_ROGUE, -1 },
     { M_ASSEMBLY, M_COLOR, M_EMBLEM, M_SHOP, M_PERFORMANCE, M_TEST, -1 },   /* optional parts: ASSEMBLY's tab */
     { M_MISSIONS, M_MAIL, -1 },
 };
@@ -435,7 +437,8 @@ static garage_command choose(garage_ui *ui, garage_data *d, int id, int *err) {
         case M_AR_PP: ui->arena_row = 0; return GC_ARENA;
         case M_AR_MOA_SUB: ui->arena_row = 1; return GC_ARENA;
         case M_AR_MOA: ui->arena_row = 2; return GC_ARENA;
-        case M_AR_EX: ui->arena_row = 3; return GC_ARENA;
+        case M_AR_COMM: ui->arena_row = ARENA_ROW_COMMUNITY; return GC_ARENA;
+        case M_AR_EX: ui->arena_row = ARENA_ROW_EX; return GC_ARENA;
         case M_MISSIONS: return GC_MISSIONS;
         case M_MAIL: return GC_MAIL;
         case M_CONTROLS: return GC_CONTROLS;

@@ -40,7 +40,10 @@ void arena_new_game(void);
 size_t arena_write_text(char *buf, size_t size);
 int arena_read_text(const char *text);
 /* The same, the cursor on arena list row `row` (0 Phantasma, 1 MoA
- * SUB-ARENA, 2 MoA, 3 on the Ex Arenas; the hangar menu's ARENA items). */
+ * SUB-ARENA, 2 MoA, 3 the Community Arena, 4 on the Ex Arenas; the hangar
+ * menu's ARENA items). */
+#define ARENA_ROW_COMMUNITY 3
+#define ARENA_ROW_EX        4
 void arena_open_at(int row);
 int arena_hub_available(int row);
 /* After arena_open_at: whether to open the disc picker for Phantasma (once). */
@@ -71,6 +74,9 @@ int32_t arena_round_ms(void);
 int arena_fight_song(void);
 /* The opponent's own option parts, -1 = the usual (Nine-Ball only for now). */
 int arena_fight_options(void);
+/* A community build's own CHANGE COLOR paint for the opponent: 1 = filled
+ * (draw it with all 48 colours), 0 = use the fight's 4 colours. */
+int arena_fight_paint(uint8_t out[4][4][3]);
 /* 1: the opponent's energy never over-discharges (Nine-Ball). */
 int arena_fight_no_overdrain(void);
 /* The fight is over: 1 won, 2 lost, 3 draw (a loss). Books the result and

@@ -2,6 +2,23 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-01: Community Arena open
+
+**Why.** Owner: players' uploaded builds become a Community Arena: sub-arena style (unranked, any order), refreshed
+with every update, the newest 100 uploads, a newer upload of the same build from the same player replacing the old.
+
+**Now.**
+- ARENA list and the hub's ARENA tab: **COMMUNITY ARENA**. The uploaded builds, flown by the arena's normal AI, with
+  their own names, parts, options and paint; no prizes; your wins kept in `community.toml`. Details: docs/BUILDS.md.
+- The list is fetched once per CI run (job `community`, `tools/community/fetch.sh`, secret `ACR_RELAY_ADMIN_KEY`)
+  and built into every build (`data/community/arena.txt`, `cmake/acr_embed_text.cmake`).
+- `src/gen1/acr_gen1_community.{h,c}` + tests; `arena.c` (the list as arena row 3, Ex Arenas now row 4),
+  `arena.h` (`ARENA_ROW_COMMUNITY`, `ARENA_ROW_EX`, `arena_fight_paint`), `garage.c` (hub entry), `main.c`
+  (the build's paint on the opponent). `relay/dev_server.mjs` takes `ADMIN_KEY` from the environment.
+
+**Way back.** Revert this commit. `community.toml` is left behind, unused. To ship an empty Community Arena
+without reverting, delete the repository secret: the repo's empty list ships.
+
 ## 2026-12-01: Paint: RANDOM and FROM EMBLEM
 
 **Why.** Owner: a random button for colours, for the whole AC or on the colour sliders; and the old Raven card

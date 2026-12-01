@@ -47,6 +47,7 @@ add_library(acr_gen1 STATIC
     src/gen1/acr_gen1_rogue.c
     src/gen1/acr_gen1_coop.c
     src/gen1/acr_gen1_arena.c
+    src/gen1/acr_gen1_community.c
     src/gen1/acr_gen1_match.c
     src/gen1/acr_gen1_mspec.c
     ${CMAKE_CURRENT_BINARY_DIR}/acr_gen1_mspec_data.c)
@@ -201,6 +202,9 @@ if(Python3_Interpreter_FOUND)
              -DSRC=${CMAKE_CURRENT_SOURCE_DIR} -DBIN=${CMAKE_CURRENT_BINARY_DIR}
              -DTEST=$<TARGET_FILE:test_custom_stage> -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/custom_stage.cmake)
 endif()
+add_executable(test_gen1_community tests/test_gen1_community.c)
+target_link_libraries(test_gen1_community PRIVATE acr_gen1)
+add_test(NAME gen1_community COMMAND test_gen1_community)
 add_executable(test_gen1_garage tests/test_gen1_garage.c)
 target_link_libraries(test_gen1_garage PRIVATE acr_gen1)
 add_test(NAME gen1_garage COMMAND test_gen1_garage)
@@ -299,7 +303,17 @@ if(ACR_BUILD_GAME)
                    src/platform/sdl3/fx.c src/platform/sdl3/sfx.c src/platform/sdl3/music.c src/platform/sdl3/menu_song.c src/platform/sdl3/ambience.c src/platform/sdl3/rogue_sound.c
                    src/platform/sdl3/disc_pick.c
                    src/platform/sdl3/vs_screen.c src/platform/sdl3/emblem.c
-                   src/platform/sdl3/missions.c src/platform/sdl3/ui_style.c src/platform/sdl3/mail.c)
+                   src/platform/sdl3/missions.c src/platform/sdl3/ui_style.c src/platform/sdl3/mail.c
+                   ${CMAKE_CURRENT_BINARY_DIR}/acr_community_data.c)
+    # The Community Arena list (data/community/arena.txt; the update build
+    # refreshes it from the relay first: tools/community/fetch.sh).
+    add_custom_command(
+        OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/acr_community_data.c
+        COMMAND ${CMAKE_COMMAND} -DIN=${CMAKE_CURRENT_SOURCE_DIR}/data/community/arena.txt
+                -DOUT=${CMAKE_CURRENT_BINARY_DIR}/acr_community_data.c -DNAME=acr_community_list
+                -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/acr_embed_text.cmake
+        DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/data/community/arena.txt ${CMAKE_CURRENT_SOURCE_DIR}/cmake/acr_embed_text.cmake
+        COMMENT "Building the Community Arena list in")
     # MAIL's update mail: the changelog's headings ("## date: title"), built in.
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/docs/CHANGELOG.md)
     file(STRINGS ${CMAKE_CURRENT_SOURCE_DIR}/docs/CHANGELOG.md ACR_CHANGE_HEADS REGEX "^## ")
