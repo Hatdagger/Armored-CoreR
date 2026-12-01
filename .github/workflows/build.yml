@@ -2,6 +2,8 @@ name: Build
 
 on:
   push:
+    branches-ignore: [traffic]   # the daily traffic log isn't code
+    tags: ["**"]                 # (needed with branches-ignore, or v* tags stop building)
   pull_request:
   workflow_dispatch:
 
