@@ -410,6 +410,20 @@ int acr_import_refresh_notify(const char *out_dir, void (*before)(void *ctx), vo
     snprintf(dir, sizeof dir, "%s/missions", out_dir);
     if (!(f = fopen(probe, "rb")) && begin() && acr_export_moa_missions(unpacked, dir, &n, err, sizeof err)) done |= 8;
     if (f) fclose(f);
+    /* Mission specs (2026-11-30): the radio lines, and the maps' sections
+     * (stages again, then their units, which write into the stages). */
+    snprintf(probe, sizeof probe, "%s/missions/radio-moa.txt", out_dir);
+    if (!(f = fopen(probe, "rb")) && begin() && acr_export_moa_radio(unpacked, dir, err, sizeof err)) done |= 8;
+    if (f) { fclose(f); f = NULL; }
+    snprintf(probe, sizeof probe, "%s/stages/00/sections.txt", out_dir);
+    if (!(f = fopen(probe, "rb"))) {
+        snprintf(dir, sizeof dir, "%s/stages", out_dir);
+        snprintf(probe, sizeof probe, "%s/units", out_dir);
+        if (begin() && acr_export_moa_stages(unpacked, dir, &n, err, sizeof err)) {
+            done |= 64;
+            if (acr_export_moa_units(unpacked, NULL, probe, dir, &n, err, sizeof err) && n) done |= 4;
+        }
+    } else { fclose(f); f = NULL; }
     /* Project Phantasma's missions (2026-11-27), when both discs are in. */
     snprintf(probe, sizeof probe, "%s/missions/missions-pp.toml", out_dir);
     if (!(f = fopen(probe, "rb")) && begin() && export_pp_missions(out_dir, err, sizeof err) == 1) done |= 32;

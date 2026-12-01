@@ -1,0 +1,23 @@
+# Builds the mission specs (data/missions/<game>/*.json: research, not game
+# data) into the program as C strings: acr_gen1_mspec_builtin().
+#   cmake -DDIR=<data/missions> -DOUT=<file.c> -P acr_embed_specs.cmake
+file(GLOB_RECURSE specs RELATIVE "${DIR}" "${DIR}/*.json")
+list(SORT specs)
+set(body "/* Made by cmake/acr_embed_specs.cmake from data/missions/: don't edit. */\n#include <stddef.h>\n\n")
+set(table "")
+set(n 0)
+foreach(rel IN LISTS specs)
+    file(READ "${DIR}/${rel}" hex HEX)
+    string(LENGTH "${hex}" hexlen)
+    math(EXPR bytes "${hexlen} / 2")
+    string(REGEX REPLACE "([0-9a-f][0-9a-f])" "0x\\1," hex "${hex}")
+    string(REGEX REPLACE "(0x..,0x..,0x..,0x..,0x..,0x..,0x..,0x..,0x..,0x..,0x..,0x..,0x..,0x..,0x..,0x..,)" "\\1\n" hex "${hex}")
+    get_filename_component(name "${rel}" NAME_WE)
+    string(APPEND body "static const unsigned char spec_${n}[] = {\n${hex}0x00};\n")
+    string(APPEND table "    { \"${name}\", (const char *)spec_${n}, ${bytes} },\n")
+    math(EXPR n "${n} + 1")
+endforeach()
+string(APPEND body "\nconst struct { const char *name; const char *text; size_t len; } acr_gen1_mspec_files[] = {\n${table}    { NULL, NULL, 0 }\n};\nconst int acr_gen1_mspec_file_count = ${n};\n")
+file(WRITE "${OUT}.tmp" "${body}")
+file(COPY_FILE "${OUT}.tmp" "${OUT}" ONLY_IF_DIFFERENT)
+file(REMOVE "${OUT}.tmp")

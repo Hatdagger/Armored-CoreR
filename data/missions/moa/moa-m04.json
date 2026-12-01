@@ -1,0 +1,157 @@
+{
+ "format": "acg1-mission-spec/1",
+ "game": "moa",
+ "slot": 4,
+ "name": "Recover Meteorite",
+ "detail": "outline",
+ "data": "moa-m04.json",
+ "module": {
+  "every_tick": "0x800A3C14"
+ },
+ "player": {
+  "start": {
+   "placement": 0,
+   "src": "guess"
+  }
+ },
+ "units": [
+  {
+   "type": 1,
+   "kind": "hover-gun-shell",
+   "was": "walker-2gun",
+   "rules": "enemy-units.md §8d",
+   "role": "enemy",
+   "note": "placements 5-9 (AP 1,600)"
+  },
+  {
+   "type": 2,
+   "kind": "enemy-ac",
+   "role": "enemy",
+   "note": "placement 4 (flag 0x40)",
+   "name": "Regulon",
+   "brain": "0x800A9744",
+   "ac": {"record_offset": "0x8974", "model": 201, "team": 2, "team_word": "0x102", "state": "biped", "waypoint_group": 0, "fly_height_range": 0, "fly_height_from": "target height", "src": "enemy-ac.md"}
+  }
+ ],
+ "gimmicks": [],
+ "points": [],
+ "objectives": [
+  {
+   "id": "units",
+   "text": "Destroy the five units",
+   "done_when": {
+    "destroyed": [
+     5,
+     6,
+     7,
+     8,
+     9
+    ]
+   }
+  },
+  {
+   "id": "regulon",
+   "text": "Destroy Regulon",
+   "done_when": {
+    "destroyed": [
+     4
+    ]
+   }
+  }
+ ],
+ "fail": [],
+ "events": [
+  {
+   "id": "units_down",
+   "when": {
+    "destroyed": [
+     5,
+     6,
+     7,
+     8,
+     9
+    ]
+   },
+   "do": [
+    {
+     "message": 6
+    },
+    {
+     "message": 94
+    },
+    {
+     "cutscene": 1,
+     "note": "takes placement 4 (Regulon); COM 7, 8"
+    }
+   ],
+   "once": true,
+   "src": "code"
+  },
+  {
+   "id": "win",
+   "when": {
+    "destroyed": [
+     4
+    ]
+   },
+   "do": [
+    {
+     "raven_beaten": 22
+    },
+    {
+     "message": 9
+    },
+    {
+     "end": "complete",
+     "code": "0x80"
+    }
+   ],
+   "once": true,
+   "src": "code"
+  }
+ ],
+ "cutscenes": [
+  {
+   "n": 0,
+   "ticks": 470,
+   "takes": []
+  },
+  {
+   "n": 1,
+   "ticks": 150,
+   "takes": [
+    4
+   ]
+  }
+ ],
+ "effects": [
+  {
+   "kind": "extra_models",
+   "note": "map extra chunk models 72, 73, 75 (meteorite?)"
+  }
+ ],
+ "raven": [
+  {
+   "placement": 4,
+   "arena_rank": 22,
+   "name": "Regulon"
+  }
+ ],
+ "results": {
+  "extra_lines": null
+ },
+ "after": {
+  "next_mission": null
+ },
+ "unsure": [
+  "Outline: built from missions.md \"How each mission is won\" (every-tick hook read) and the data half; delays, radio timing and cutscene contents still to read.",
+  "Ticks between steps (ACR: 20).",
+  "Cutscene 0 (470 ticks) = intro, not tied to an event yet."
+ ],
+ "src": {
+  "objectives": "code",
+  "events": "code (missions.md)",
+  "units": "code (survey) + data",
+  "player": "guess"
+ }
+}

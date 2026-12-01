@@ -1,0 +1,227 @@
+{
+ "format": "acg1-mission-spec/1",
+ "game": "moa",
+ "slot": 1,
+ "name": "Defend Submarine",
+ "detail": "outline",
+ "data": "moa-m01.json",
+ "module": {
+  "every_tick": "0x800A6058"
+ },
+ "player": {
+  "start": {
+   "placement": 0,
+   "src": "guess"
+  }
+ },
+ "units": [
+  {
+   "type": 1,
+   "kind": "heli-gun-bomb",
+   "was": "walker-2gun",
+   "rules": "enemy-units.md §8d",
+   "role": "enemy",
+   "note": "placements 4-6, respawn flag 0x10"
+  },
+  {
+   "type": 2,
+   "kind": "cannon-20000",
+   "rules": "enemy-units.md §8a",
+   "role": "enemy",
+   "note": "placements 10, 11: attackers (AP 8,000)"
+  },
+  {
+   "type": 3,
+   "kind": "launcher",
+   "was": "other",
+   "rules": "enemy-units.md §8a",
+   "role": "enemy",
+   "note": "placement 12: attacker (AP 8,000), fires without a sight test (not read)"
+  },
+  {
+   "type": 4,
+   "kind": "prop",
+   "role": "cutscene",
+   "note": "placements 13, 14 (flag 0x40)"
+  },
+  {
+   "type": 5,
+   "kind": "prop",
+   "role": "cutscene",
+   "note": "placement 15 (flag 0x40)"
+  },
+  {
+   "type": 6,
+   "kind": "prop",
+   "role": "prop",
+   "note": "placements 7-9 (AP 0)"
+  }
+ ],
+ "gimmicks": [
+  {
+   "section": 56,
+   "kind": "sub-hull",
+   "note": "submarine hull, HP 30,000; only this one of 54-56 is checked"
+  },
+  {
+   "note": "other handled sections: doors (h0), a lift (h1), h2 not read"
+  }
+ ],
+ "points": [],
+ "objectives": [
+  {
+   "id": "attackers",
+   "text": "Destroy the three attackers",
+   "done_when": {
+    "destroyed": [
+     10,
+     11,
+     12
+    ]
+   }
+  },
+  {
+   "id": "board",
+   "text": "After repairs, stand on the submarine",
+   "done_when": {
+    "player_in_section": [
+     54,
+     55,
+     56
+    ],
+    "note": "on the deck, within 10 units of floor height"
+   }
+  }
+ ],
+ "fail": [
+  {
+   "id": "sea",
+   "fail_when": {
+    "player_below_y": 256
+   },
+   "note": "COM 25 warns first, then 158"
+  },
+  {
+   "id": "hull",
+   "fail_when": {
+    "section_gone": 56
+   }
+  }
+ ],
+ "events": [
+  {
+   "id": "repairs",
+   "when": {
+    "destroyed": [
+     10,
+     11,
+     12
+    ]
+   },
+   "do": [
+    {
+     "note": "660-tick wait: COM 26 at 560 left, COM 27 at 0"
+    }
+   ],
+   "once": true,
+   "src": "code"
+  },
+  {
+   "id": "win",
+   "when": {
+    "after_event": "repairs",
+    "radio_idle": true,
+    "player_in_section": [
+     54,
+     55,
+     56
+    ]
+   },
+   "do": [
+    {
+     "message": 153,
+     "box": 200
+    },
+    {
+     "end": "complete",
+     "code": "0x80"
+    }
+   ],
+   "once": true,
+   "src": "code"
+  },
+  {
+   "id": "fall",
+   "when": {
+    "player_below_y": 256
+   },
+   "do": [
+    {
+     "message": 25
+    },
+    {
+     "message": 158
+    },
+    {
+     "end": "failed",
+     "code": "0x100"
+    }
+   ],
+   "once": true,
+   "src": "code"
+  },
+  {
+   "id": "hull_lost",
+   "when": {
+    "section_gone": 56
+   },
+   "do": [
+    {
+     "message": 158
+    },
+    {
+     "end": "failed",
+     "code": "0x100"
+    }
+   ],
+   "once": true,
+   "src": "code"
+  }
+ ],
+ "cutscenes": [
+  {
+   "n": 0,
+   "ticks": 480,
+   "takes": [
+    10,
+    11,
+    12
+   ]
+  },
+  {
+   "n": 1,
+   "ticks": 300,
+   "takes": []
+  }
+ ],
+ "effects": [],
+ "raven": [],
+ "results": {
+  "extra_lines": null
+ },
+ "after": {
+  "next_mission": null
+ },
+ "unsure": [
+  "Outline: built from missions.md \"How each mission is won\" (every-tick hook read) and the data half; delays, radio timing and cutscene contents still to read.",
+  "Who makes placements 13-15 (flag 0x40): code not read (ACR notes them waiting).",
+  "Point classes 0x30 / 0x31 (mission-1-only handler) not read.",
+  "Cutscene 0 takes 10-12 (the attackers arrive)."
+ ],
+ "src": {
+  "objectives": "code",
+  "events": "code (missions.md)",
+  "units": "code (survey) + data",
+  "player": "guess"
+ }
+}

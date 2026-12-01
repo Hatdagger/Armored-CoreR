@@ -14,13 +14,16 @@
 
 #include <stdint.h>
 
+#include "acr_gen1_mspec.h"
+
 struct acr_gen1_battle;
 
 /* How a unit waits for its map's script (acr_gen1_unit.wait). */
 enum {
     ACR_GEN1_WAIT_NONE = 0,     /* in the fight from the start */
     ACR_GEN1_WAIT_HIDDEN,       /* not made yet: not drawn, not in the fight */
-    ACR_GEN1_WAIT_SHOWN         /* made but out of the fight (map 6's big MT under the sea) */
+    ACR_GEN1_WAIT_SHOWN,        /* made but out of the fight (map 6's big MT under the sea) */
+    ACR_GEN1_WAIT_SECTION       /* a spec's mission: not made until its map section is active */
 };
 
 /* acr_gen1_mission.result */
@@ -58,6 +61,12 @@ typedef struct acr_gen1_mission {
     uint8_t  step;         /* a second step counter (map 17's waves, map 5's calls) */
     uint8_t  foe;          /* own missions: the opponent's fighter (0 = fighter 1; co-op on one PC: 2) */
     int32_t  from[3];      /* map 6: where the big MT's current cutscene key started (1/64 units) */
+    /* A mission played from its spec (acr_gen1_mspec.h; acr_gen1_mission_start_spec):
+     * the spec and the map's sections (read-only, kept by the platform)
+     * and the runner's state. run.on = 0: the map's rules below. */
+    const acr_gen1_mspec *spec;
+    const acr_gen1_sections *sections;
+    acr_gen1_mspec_run run;
 } acr_gen1_mission;
 
 /* Mission maps: Master of Arena's 0-19 and Project Phantasma's 17,
@@ -84,6 +93,14 @@ int acr_gen1_mission_team(int map, int record);
 /* Starts map `map`'s script on battle b (after its units joined); a map
  * without one clears it. */
 void acr_gen1_mission_start(struct acr_gen1_battle *b, int map);
+/* Starts map `map` from its spec instead of the rules here (acr_gen1_mspec.h);
+ * `sections` may be NULL (every unit then appears at the start). */
+void acr_gen1_mission_start_spec(struct acr_gen1_battle *b, int map, const acr_gen1_mspec *spec,
+                                 const acr_gen1_sections *sections);
+/* Mission hits on the players cost half a VS hit (the missions engine keeps
+ * AP in quarters and takes damage x 2 off it; VS takes x 4: mission-spec.md
+ * 3.4). True on Master of Arena's and Project Phantasma's mission maps. */
+int acr_gen1_mission_half_damage(const struct acr_gen1_battle *b);
 /* Starts an Armored-CoreR mission's rule (ACR_GEN1_OWN_*) on battle b. */
 void acr_gen1_mission_start_own(struct acr_gen1_battle *b, int own);
 /* The players' side (team 0) is down: every AC on it (co-op: both players). */

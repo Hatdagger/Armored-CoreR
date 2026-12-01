@@ -46,8 +46,18 @@ add_library(acr_gen1 STATIC
     src/gen1/acr_gen1_rogue.c
     src/gen1/acr_gen1_coop.c
     src/gen1/acr_gen1_arena.c
-    src/gen1/acr_gen1_match.c)
+    src/gen1/acr_gen1_match.c
+    src/gen1/acr_gen1_mspec.c
+    ${CMAKE_CURRENT_BINARY_DIR}/acr_gen1_mspec_data.c)
 target_include_directories(acr_gen1 PUBLIC src/gen1)
+# The mission specs (data/missions/): built into the program.
+file(GLOB_RECURSE ACR_MISSION_SPECS CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/data/missions/*.json)
+add_custom_command(
+    OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/acr_gen1_mspec_data.c
+    COMMAND ${CMAKE_COMMAND} -DDIR=${CMAKE_CURRENT_SOURCE_DIR}/data/missions
+            -DOUT=${CMAKE_CURRENT_BINARY_DIR}/acr_gen1_mspec_data.c -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/acr_embed_specs.cmake
+    DEPENDS ${ACR_MISSION_SPECS} ${CMAKE_CURRENT_SOURCE_DIR}/cmake/acr_embed_specs.cmake
+    COMMENT "Building the mission specs in")
 
 # Gen 2 (Armored Core 2, Another Age) rules. Floats, as the game, with the
 # PS2's rounding done by hand (src/gen2/acr_gen2_fp.h), so every machine
@@ -160,6 +170,18 @@ if(NOT MSVC)
     target_link_libraries(test_gen1_units PRIVATE m)
 endif()
 add_test(NAME gen1_units COMMAND test_gen1_units)
+add_executable(acr-mspec-check tools/missions/acr_mspec_check.c)
+target_link_libraries(acr-mspec-check PRIVATE acr_gen1)
+if(NOT MSVC)
+    target_link_libraries(acr-mspec-check PRIVATE m)
+endif()
+add_test(NAME mspec_check COMMAND acr-mspec-check moa)
+add_executable(test_gen1_mspec tests/test_gen1_mspec.c)
+target_link_libraries(test_gen1_mspec PRIVATE acr_gen1)
+if(NOT MSVC)
+    target_link_libraries(test_gen1_mspec PRIVATE m)
+endif()
+add_test(NAME gen1_mspec COMMAND test_gen1_mspec)
 add_executable(test_gen1_stage tests/test_gen1_stage.c)
 target_link_libraries(test_gen1_stage PRIVATE acr_gen1)
 add_test(NAME gen1_stage COMMAND test_gen1_stage)

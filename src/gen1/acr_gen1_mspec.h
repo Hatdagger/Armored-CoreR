@@ -1,0 +1,217 @@
+/* Mission specs: a mission written down as data (the "logic half"), read
+ * at the start of a mission and played back by a small trigger list, so no
+ * mission is hard-coded in the engine.
+ *
+ * The format is ACG1PLUS's acg1-mission-spec/1 (docs/research/missions/moa/
+ * mission-spec.md on branch missions/moa-unit-kinds). The specs are research,
+ * not game data, so they ship with Armored-CoreR (data/missions/moa/, built
+ * into the program). Everything that is game data (where things are, AP,
+ * the radio lines' words, the map sections) comes from the player's own
+ * import, as for every other mission map.
+ *
+ * How a spec runs (mission-spec.md 2 and 3):
+ * - Every tick each event's condition is checked; when it holds its actions
+ *   run in order. "once" events fire one time only.
+ * - Engine rules every mission shares: the start sequence (tick 0 frozen,
+ *   COM line 151, sound 35 at tick 22, the fight goes at tick 36), units
+ *   appear when their map section is active (the player's section and the
+ *   sections linked to it), "everything destroyed" counts placements made or
+ *   not, and an ending waits 100 ticks.
+ * - Cutscenes are skipped, but what they change still happens: the
+ *   placements a cutscene takes are made at once.
+ *
+ * The runner's state sits in the battle (acr_gen1_mission.run) so rollback
+ * and netplay copy it with the rest; the compiled spec and the map sections
+ * are read-only and only pointed to.
+ *
+ * No operating-system calls; integer only. */
+#ifndef ACR_GEN1_MSPEC_H
+#define ACR_GEN1_MSPEC_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+struct acr_gen1_battle;
+
+/* ---- Map sections (acr-import's stages/MM/sections.txt) ----
+ * The mission map's block 7 records (52 bytes, 512 of them): a box, flags
+ * (file +0x28) and a list of links. Which section the player is in and
+ * which are "active" follow the missions engine (MoA-US, read 2026-11-30):
+ * - 0x8007F20C each frame clears the active set (0x801EA9E8) and calls
+ *   0x800744A8 with the player's section: it sets that section, then each
+ *   of its first +0x26 links (bits 0-8 the section); a link with bit 15
+ *   also adds that section's own first +0x26 links (0x800743EC).
+ * - 0x80074040(previous, position) finds the section: of the sections
+ *   whose box holds the position (min <= p <= max on all three axes) and
+ *   whose flag bit 9 is clear, the previous one wins (unless its flag
+ *   bit 14 is set), else the one found earliest in the previous one's link
+ *   list (bit 14 costs 0x400), else any; with none, the nearest centre
+ *   (x + y + z distance) among the previous one and its links. The game
+ *   walks a spatial grid for the candidates; here the lowest number goes
+ *   first. */
+#define ACR_GEN1_SECTIONS      512
+#define ACR_GEN1_SECTION_LINKS 32768   /* mission 0: 320 sections, about 12,800 links */
+typedef struct acr_gen1_section {
+    int16_t  lo[3], hi[3];     /* box, game axes (x not mirrored, y down), world units */
+    int16_t  centre[3];        /* +0x10 */
+    uint32_t flags;            /* file +0x28: bit 9 never the player's section, bit 14 "weak" */
+    uint16_t link, links;      /* first +0x26 entries of its list, in acr_gen1_sections.link */
+    uint8_t  used;
+} acr_gen1_section;
+typedef struct acr_gen1_sections {
+    acr_gen1_section s[ACR_GEN1_SECTIONS];
+    uint16_t link[ACR_GEN1_SECTION_LINKS];
+    uint16_t links, count;     /* count: sections read (0 = none: everything appears at the start) */
+} acr_gen1_sections;
+
+/* Reads sections.txt. Returns how many sections were read. */
+int acr_gen1_sections_parse(const char *text, acr_gen1_sections *out);
+/* The section holding game-axes point p, given the one before (-1 none). */
+int acr_gen1_section_find(const acr_gen1_sections *s, int previous, const int32_t p[3]);
+/* The active set for a player in section `at` (512 bits). */
+void acr_gen1_sections_active(const acr_gen1_sections *s, int at, uint32_t set[ACR_GEN1_SECTIONS / 32]);
+
+/* ---- The compiled spec ---- */
+#define ACR_GEN1_MSPEC_EVENTS 32
+#define ACR_GEN1_MSPEC_CONDS  160
+#define ACR_GEN1_MSPEC_ACTS   96
+#define ACR_GEN1_MSPEC_NUMS   384
+#define ACR_GEN1_MSPEC_UNITS  16
+#define ACR_GEN1_MSPEC_FLAGS  16
+#define ACR_GEN1_MSPEC_CUTS   8
+#define ACR_GEN1_MSPEC_NOTES  24    /* what the runner can't do yet, by name */
+
+/* Conditions (mission-spec.md 2.3). */
+enum {
+    ACR_MSC_TRUE, ACR_MSC_ALL, ACR_MSC_ANY, ACR_MSC_NOT,
+    ACR_MSC_TICKS_AFTER_LOAD, ACR_MSC_AFTER_EVENT, ACR_MSC_TICKS_AFTER_CONTROL, ACR_MSC_TICKS_AFTER,
+    ACR_MSC_DESTROYED, ACR_MSC_ALL_DESTROYED, ACR_MSC_LEFT_BELOW, ACR_MSC_AP_ZERO,
+    ACR_MSC_SECTION_STATE, ACR_MSC_SECTION_GONE, ACR_MSC_PLAYER_IN_SECTION, ACR_MSC_PLAYER_BELOW_Y,
+    ACR_MSC_TIMER_LEFT_LE, ACR_MSC_RADIO_IDLE, ACR_MSC_RADIO_SHOWING, ACR_MSC_FLAG,
+    ACR_MSC_UNSUPPORTED        /* never holds (point_gone, player_in_box, hook_event: chat 4) */
+};
+/* Actions (mission-spec.md 2.4). */
+enum {
+    ACR_MSA_NOTE, ACR_MSA_MESSAGE, ACR_MSA_SPAWN, ACR_MSA_CUTSCENE, ACR_MSA_END,
+    ACR_MSA_SET_FLAG, ACR_MSA_CLEAR_FLAG, ACR_MSA_START_TIMER, ACR_MSA_STOP_TIMER,
+    ACR_MSA_MUSIC, ACR_MSA_SOUND, ACR_MSA_UNLOCK, ACR_MSA_SECTION_COMMAND, ACR_MSA_RESPAWN_OFF,
+    ACR_MSA_REMOVE_POINT, ACR_MSA_GIVE_PART, ACR_MSA_RAVEN_BEATEN, ACR_MSA_HOLD_CONTROLS,
+    ACR_MSA_FADE, ACR_MSA_KEEP_ALIVE
+};
+typedef struct acr_gen1_mspec_cond {
+    uint8_t  op, count;        /* ALL / ANY: `count` children from kid[first]; NOT: kid[first] */
+    uint16_t first;            /* children (kid[]) or a number list (num[]) */
+    int32_t  a, b;
+} acr_gen1_mspec_cond;
+typedef struct acr_gen1_mspec_act {
+    uint8_t  op, count;
+    uint16_t first;            /* a number list in num[] (spawn, sections) */
+    int32_t  a, b, c;
+} acr_gen1_mspec_act;
+typedef struct acr_gen1_mspec_event {
+    char     id[24];
+    uint16_t when;             /* its condition (cond[]) */
+    uint8_t  once;
+    uint8_t  acts, first_act;
+} acr_gen1_mspec_event;
+
+/* Unit kinds (mission-spec.md 4): how a placement's object type behaves. */
+enum {
+    ACR_GEN1_KIND_UNKNOWN, ACR_GEN1_KIND_PROP, ACR_GEN1_KIND_MT_SHORT, ACR_GEN1_KIND_CANNON,
+    ACR_GEN1_KIND_LAUNCHER, ACR_GEN1_KIND_OTHER    /* in the catalogue, not played yet (chat 4) */
+};
+enum { ACR_GEN1_ROLE_ENEMY, ACR_GEN1_ROLE_TARGET, ACR_GEN1_ROLE_ALLY, ACR_GEN1_ROLE_PROP,
+       ACR_GEN1_ROLE_VEHICLE, ACR_GEN1_ROLE_CUTSCENE };
+typedef struct acr_gen1_mspec_unit {
+    uint8_t type, kind, role;
+    char    kind_name[24];
+} acr_gen1_mspec_unit;
+
+typedef struct acr_gen1_mspec {
+    char     game[8];          /* "moa" */
+    uint8_t  slot;             /* mission number (= map) */
+    char     name[40];
+    uint8_t  full;             /* "detail": "full" (every hook read); outlines aren't played */
+    uint8_t  player_start;     /* placement */
+    uint8_t  smoke_wrecks;     /* an effects entry "smoke_emitter": destroyed guns keep smoking */
+    acr_gen1_mspec_unit unit[ACR_GEN1_MSPEC_UNITS];
+    uint8_t  units;
+    acr_gen1_mspec_event ev[ACR_GEN1_MSPEC_EVENTS];
+    uint8_t  events;
+    acr_gen1_mspec_cond cond[ACR_GEN1_MSPEC_CONDS];
+    uint16_t conds;
+    acr_gen1_mspec_act act[ACR_GEN1_MSPEC_ACTS];
+    uint16_t acts;
+    int16_t  num[ACR_GEN1_MSPEC_NUMS];
+    uint16_t nums;
+    uint16_t kid[ACR_GEN1_MSPEC_CONDS];
+    uint16_t kids;
+    char     flag[ACR_GEN1_MSPEC_FLAGS][24];
+    uint8_t  flags;
+    struct { uint8_t n, count; uint16_t first, ticks; } cut[ACR_GEN1_MSPEC_CUTS];   /* takes: num[] */
+    uint8_t  cuts;
+    /* What the runner can't play yet (unknown keys, conditions, kinds):
+     * "cond:player_in_box", "kind:enemy-ac", ... */
+    char     note[ACR_GEN1_MSPEC_NOTES][32];
+    uint8_t  notes;
+} acr_gen1_mspec;
+
+/* Reads a spec (JSON). 0 with a message in `err` when it isn't one. */
+int acr_gen1_mspec_parse(const char *json, size_t len, acr_gen1_mspec *out, char *err, size_t err_size);
+/* The kind a unit of object type `type` plays (ACR_GEN1_KIND_*), and its role. */
+int acr_gen1_mspec_kind(const acr_gen1_mspec *s, int type, int *role);
+
+/* The specs built into the program (data/missions/, acr_gen1_mspec_data.c):
+ * the text of game `game`'s mission `slot`, or NULL. */
+const char *acr_gen1_mspec_builtin(const char *game, int slot, size_t *len);
+int acr_gen1_mspec_builtin_count(void);
+const char *acr_gen1_mspec_builtin_name(int i);   /* "moa-m00" ... */
+
+/* ---- The runner's state (in the battle: acr_gen1_mission.run) ---- */
+#define ACR_GEN1_MSPEC_OUTBOX 8
+enum { ACR_MSO_MUSIC = 1, ACR_MSO_SOUND, ACR_MSO_FADE_BLACK, ACR_MSO_FADE_WHITE, ACR_MSO_GIVE_PART, ACR_MSO_RAVEN };
+typedef struct acr_gen1_mspec_run {
+    uint8_t  on;               /* a spec runs this mission */
+    uint8_t  frozen;           /* the start sequence holds the fight */
+    uint32_t tick;             /* ticks since the mission's first */
+    int32_t  control_at;       /* the tick the start sequence let go, -1 not yet */
+    uint32_t fired;            /* events that have fired */
+    uint32_t fired_at[ACR_GEN1_MSPEC_EVENTS];
+    uint16_t flags;            /* the spec's named flags */
+    /* The radio line on screen (-1 none) for `radio_left` more ticks; the
+     * platform shows a new line whenever radio_serial changes. Box 200 =
+     * the game's second box style (COM lines). */
+    int16_t  radio;
+    uint16_t radio_left;
+    uint8_t  radio_box;
+    uint16_t radio_serial;
+    int16_t  player_section;   /* -1 unknown */
+    int16_t  clock_message;    /* start_timer: the line at 1 tick left */
+    uint8_t  clock_failed;     /* start_timer's code is a failure */
+    uint16_t hold;             /* hold_controls: ticks left */
+    /* Sounds, music, fades, parts and Ravens for the platform: entry k is
+     * out[k % OUTBOX]; out_serial counts them. */
+    struct { uint8_t kind; int16_t v; } out[ACR_GEN1_MSPEC_OUTBOX];
+    uint16_t out_serial;
+} acr_gen1_mspec_run;
+
+/* Ticks a radio line stays when the game's own length isn't known
+ * (the radio's timing is not read: about 3 seconds, as RADIO_TICKS). */
+#define ACR_GEN1_MSPEC_RADIO_TICKS 66
+#define ACR_GEN1_MSPEC_START_TICKS 36   /* 0x8009105C: frozen ticks 0-35 */
+#define ACR_GEN1_MSPEC_START_SOUND 22
+#define ACR_GEN1_MSPEC_START_LINE  151
+#define ACR_GEN1_MSPEC_SOUND_START 35
+
+/* Starts spec `spec` on battle b (its units joined; sections may be NULL).
+ * Every placement from 4 on waits: flag 0x40 ones for an action, the rest
+ * for their map section (all at once without sections). */
+void acr_gen1_mspec_start(struct acr_gen1_battle *b, const acr_gen1_mspec *spec, const acr_gen1_sections *sections);
+/* One game tick (the battle calls it through acr_gen1_mission_tick). */
+void acr_gen1_mspec_tick(struct acr_gen1_battle *b);
+/* A radio / COM line shown by the map itself (a locked door's line). */
+void acr_gen1_mspec_radio(struct acr_gen1_battle *b, int line, int box);
+/* The fight is held (the start sequence, or hold_controls). */
+int acr_gen1_mspec_frozen(const struct acr_gen1_battle *b);
+
+#endif

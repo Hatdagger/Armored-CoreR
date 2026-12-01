@@ -122,6 +122,9 @@ info" marker.
 
 ## Progress toward playable missions
 
+**2026-11-30:** missions can now be played from specs (data, not code): Eliminate Fugitive and Destroy Giant Tank
+do. How it works, what is still a stand-in and how to add the others: `docs/missions/RUNNER.md`.
+
 ```mermaid
 flowchart LR
     G1["1. Mission maps in engine<br/>done (no lights, sky,<br/>area boxes, water rule)"]:::done

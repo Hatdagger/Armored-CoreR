@@ -1,0 +1,133 @@
+{
+ "format": "acg1-mission-spec/1",
+ "game": "moa",
+ "slot": 2,
+ "name": "Destroy Berserk MTs",
+ "detail": "outline",
+ "data": "moa-m02.json",
+ "module": {
+  "every_tick": "0x800A39B0"
+ },
+ "player": {
+  "start": {
+   "placement": 0,
+   "src": "guess"
+  }
+ },
+ "units": [
+  {
+   "type": 1,
+   "kind": "mt-short-b",
+   "was": "mt-short",
+   "rules": "enemy-units.md §8b",
+   "role": "enemy",
+   "note": "placements 4-52 (31 MTs); 9-12 respawn (flag 0x10) until the production line is stopped"
+  }
+ ],
+ "gimmicks": [
+  {
+   "section": 143,
+   "kind": "breakable",
+   "note": "production line, HP 3,000; its event (kind 9, b 0) calls hook +0x08"
+  },
+  {
+   "sections": [
+    69,
+    70
+   ],
+   "kind": "breakable",
+   "note": "gate locks, HP 2,000: unlock gates 141 / 72 with COM 160"
+  },
+  {
+   "note": "54 breakable sections in all (h1), 16 doors"
+  }
+ ],
+ "points": [
+  {
+   "point": 4,
+   "role": "pickup",
+   "note": "hidden part HD-HELM (inventory 12), COM 165"
+  },
+  {
+   "points": [
+    3,
+    13,
+    14
+   ],
+   "role": "watcher"
+  }
+ ],
+ "objectives": [
+  {
+   "id": "all",
+   "text": "Destroy every MT",
+   "done_when": {
+    "all_destroyed": true
+   }
+  }
+ ],
+ "fail": [],
+ "events": [
+  {
+   "id": "line_stopped",
+   "when": {
+    "hook_event": 0
+   },
+   "do": [
+    {
+     "respawn_off": [
+      9,
+      10,
+      11,
+      12
+     ]
+    },
+    {
+     "remove_point": 3
+    },
+    {
+     "message": 28
+    }
+   ],
+   "once": true,
+   "src": "code"
+  },
+  {
+   "id": "win",
+   "when": {
+    "all_destroyed": true
+   },
+   "do": [
+    {
+     "message": 153,
+     "box": 200
+    },
+    {
+     "end": "complete",
+     "code": "0x80"
+    }
+   ],
+   "once": true,
+   "src": "code"
+  }
+ ],
+ "cutscenes": [],
+ "effects": [],
+ "raven": [],
+ "results": {
+  "extra_lines": null
+ },
+ "after": {
+  "next_mission": null
+ },
+ "unsure": [
+  "Outline: built from missions.md \"How each mission is won\" (every-tick hook read) and the data half; delays, radio timing and cutscene contents still to read.",
+  "Respawning placements block the win until section 143 breaks (engine rule 3.5)."
+ ],
+ "src": {
+  "objectives": "code",
+  "events": "code (missions.md)",
+  "units": "code (survey) + data",
+  "player": "guess"
+ }
+}

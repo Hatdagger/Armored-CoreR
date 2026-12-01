@@ -1,0 +1,144 @@
+{
+ "format": "acg1-mission-spec/1",
+ "game": "moa",
+ "slot": 16,
+ "name": "Eliminate Intruders",
+ "detail": "outline",
+ "data": "moa-m16.json",
+ "module": {
+  "every_tick": "0x800A3B24"
+ },
+ "player": {
+  "start": {
+   "placement": 0,
+   "src": "guess"
+  }
+ },
+ "units": [
+  {
+   "type": 3,
+   "kind": "enemy-ac",
+   "role": "target",
+   "note": "placement 30 (flag 0x40)",
+   "name": "Nine-Ball",
+   "brain": "0x800A99F8",
+   "ac": {"record_offset": "0x8C28", "model": 206, "team": 2, "team_word": "0x102", "state": "biped", "waypoint_group": 0, "fly_height_range": 0, "fly_height_from": "target height", "src": "enemy-ac.md"}
+  },
+  {
+   "type": 1,
+   "kind": "enemy-ac",
+   "role": "enemy",
+   "note": "type 1 placements (AP 5,000), the intruders",
+   "brain": "0x800A9408",
+   "ac": {"record_offset": "0x8638", "model": 166, "team": 2, "team_word": "0x2", "state": "biped", "waypoint_group": 0, "fly_height_range": 0, "fly_height_from": "target height", "src": "enemy-ac.md", "layer": "six units with MT bodies (model 166) run by the AC library"}
+  },
+  {
+   "type": 2,
+   "kind": "mt-7000",
+   "rules": "enemy-units.md §8c",
+   "role": "enemy",
+   "note": "type 2 placements"
+  },
+  {
+   "type": 4,
+   "kind": "prop",
+   "role": "prop",
+   "note": "placement 16 (flag 0x40)"
+  }
+ ],
+ "gimmicks": [
+  {
+   "section": 24,
+   "kind": "door",
+   "note": "opening it brings Nine-Ball"
+  }
+ ],
+ "points": [],
+ "objectives": [
+  {
+   "id": "nineball",
+   "text": "Destroy Nine-Ball",
+   "done_when": {
+    "destroyed": [
+     30
+    ]
+   }
+  }
+ ],
+ "fail": [],
+ "events": [
+  {
+   "id": "door",
+   "when": {
+    "section_state": {
+     "section": 24,
+     "state": 1
+    }
+   },
+   "do": [
+    {
+     "spawn": [
+      30
+     ]
+    },
+    {
+     "cutscene": 0,
+     "code": "0x1200"
+    }
+   ],
+   "once": true,
+   "src": "code",
+   "note": "COM 64-66"
+  },
+  {
+   "id": "win",
+   "when": {
+    "destroyed": [
+     30
+    ]
+   },
+   "do": [
+    {
+     "message": 69
+    },
+    {
+     "message": 70
+    },
+    {
+     "end": "complete",
+     "code": "0x80"
+    }
+   ],
+   "once": true,
+   "src": "code"
+  }
+ ],
+ "cutscenes": [
+  {
+   "n": 0,
+   "ticks": 280,
+   "takes": [
+    0
+   ]
+  }
+ ],
+ "effects": [],
+ "raven": [],
+ "results": {
+  "extra_lines": null
+ },
+ "after": {
+  "next_mission": null
+ },
+ "unsure": [
+  "Outline: built from missions.md \"How each mission is won\" (every-tick hook read) and the data half; delays, radio timing and cutscene contents still to read.",
+  "Other intruders are optional in code though the briefing says destroy all.",
+  "Nine-Ball has no arena rank call."
+ ],
+ "src": {
+  "objectives": "code",
+  "events": "code (missions.md)",
+  "units": "code (survey) + data",
+  "player": "guess"
+ }
+}

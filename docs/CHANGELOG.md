@@ -2,6 +2,22 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-11-30: Missions played from specs (Eliminate Fugitive, Destroy Giant Tank)
+
+**Why.** Owner: get Master of Arena's missions running properly in ACR, built from the ACG1P mapping work instead of
+guesses. Each mission is now data (a spec) that one runner plays, not rules typed into the engine.
+
+**Now** (`docs/missions/RUNNER.md`): the specs ship in `data/missions/moa/` (research from ACG1PLUS, no game data) and
+are built into the program. MoA missions 0 and 15 play from theirs: the game's start sequence (1.6 s frozen, "Combat
+system engaged"), enemies appear when you reach their part of the map, the game's win / fail rules and radio lines,
+100 ticks to the ending. Eliminate Fugitive is won at the garage door (not by killing the Armored Car); Destroy Giant
+Tank's seven guns each have their own rules, and their wrecks keep smoking. **Mission hits on the player now cost half
+a VS hit** (all disc missions), as in the game. Enemies think once every 16 ticks (the map 6 MT too). The import gains
+`stages/MM/sections.txt` and `missions/radio-moa.txt` (old imports get them on the next start).
+`ACR_MISSION_SPECS=off` plays the old rules; `=all` plays the unfinished outlines too.
+
+**Way back.** Revert the PR. Half damage alone: make `acr_gen1_mission_half_damage()` return 0.
+
 ## 2026-11-30: Nine-Ball fightable in the MoA Arena
 
 **Why.** Owner: Nine-Ball (MoA Arena rank 1) had the wrong model. Master of Arena only lets you fight him in the
