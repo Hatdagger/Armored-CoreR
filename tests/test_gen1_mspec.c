@@ -108,10 +108,11 @@ int main(void) {
         EXPECT(load(i));
         EXPECT(spec.slot == i && !strcmp(spec.game, "moa") && spec.events > 0);
         full += spec.full;
-        for (int k = 0; spec.full && k < spec.notes; ++k)     /* the pilots: only cosmetic gaps */
-            EXPECT(!strcmp(spec.note[k], "skip:cutscene hook") || !strcmp(spec.note[k], "fx:map_sprites"));
+        for (int k = 0; spec.full && k < spec.notes; ++k)     /* the full ones: only cosmetic gaps */
+            EXPECT(!strcmp(spec.note[k], "skip:cutscene hook") || !strcmp(spec.note[k], "fx:map_sprites") ||
+                   !strcmp(spec.note[k], "fx:solid_props"));
     }
-    EXPECT(full == 2);
+    EXPECT(full == 3);                                   /* 0, 15 and (chat 4b) 2 */
     EXPECT(load(0) && spec.full && spec.events == 4 && spec.player_start == 0);
     EXPECT(acr_gen1_mspec_kind(&spec, 2, NULL) == ACR_GEN1_KIND_MT_SHORT);
     EXPECT(load(15) && spec.full && spec.smoke_wrecks);
@@ -602,6 +603,108 @@ int main(void) {
         acr_gen1_mspec_remove_point(&b, 8);
         step(2);
         EXPECT((b.mission.run.points_gone[0] >> 6) & 1);
+    }
+
+    /* ---- Destroy Berserk MTs (mission 2): the whole mission on a made-up map ---- */
+    {
+        /* Gate 72 (locked, line 159) with its lock (section 70); gate 141 with its lock (69); the
+         * production line (section 143: its event calls the hook with 0); the watcher on it (point 3);
+         * the hidden part (point 4). Six MTs, four of them respawning (9-12), all unarmed here. */
+        static const char k_gim[] =
+            "door 72 72 0 0 0 2000 1000 625 12 500 159 4 74 68 0 0 0\n"
+            "door 141 141 0 0 0 9000 1000 625 6 625 159 4 74 68 0 0 0\n"
+            "breakable 70 70 4000 0 2000 375 300 2000 1 1 72 -300 0 160 0\n"
+            "breakable 69 69 4000 0 9000 375 300 2000 1 1 141 -300 0 160 0\n"
+            "breakable 143 143 0 0 12000 1000 600 3000 9 0 0 -600 0 0 0\n";
+        static const char k_pts[] =
+            "section 0 0 -30000 -30000 -30000 30000 30000 30000 0 0 0 0\n"
+            "point 3 4 244 16385 0 0 0 0 12000 0 1 143 0 160 15 0 0 0 0 0 0 0 0\n"
+            "point 4 3 53 0 50 50 -6000 0 5000 7 165 12 0 0 0 1 0 0 0 0 0 0 0\n";
+        const int32_t lock70[3] = { 4000, -150, 2000 }, lock69[3] = { 4000, -150, 9000 }, line[3] = { 0, -300, 12000 };
+        acr_gen1_actions press[4];
+        memset(press, 0, sizeof press);
+        press[0].blade = 1;
+#define M2_START() do { \
+            EXPECT(load(2) && spec.full); \
+            EXPECT(acr_gen1_sections_parse(k_pts, &secs) == 1); \
+            solo(0, 0); \
+            for (int r = 4; r <= 8; r += 4) add(r, 1, 20000, 0, 20000 + 300 * r, 800, 0, 0, 0); \
+            for (int r = 9; r <= 12; ++r) add(r, 1, -20000, 0, 20000 + 300 * r, 800, 0, 0, 0x10); \
+            acr_gen1_gimmicks_parse(k_gim, &b.gim); \
+            acr_gen1_mission_start_spec(&b, 2, &spec, &secs); \
+            step(40); } while (0)
+#define AT(gx_, gz_) do { b.f[0].ac.x = ACR_GX(gx_) * 64; b.f[0].ac.y = 0; b.f[0].ac.z = (gz_) * 64; b.f[0].ac.yaw = 0; \
+                          b.f[0].ac.vx = b.f[0].ac.vy = b.f[0].ac.vz = 0; } while (0)
+        M2_START();
+        EXPECT(rec(4)->brain == ACR_GEN1_BRAIN_MT_SHORT && rec(9)->active);
+        /* The first gate is locked: its line, then Lana's hint, once. */
+        AT(0, 1700);
+        acr_gen1_battle_step(&b, none, press);
+        EXPECT(b.mission.run.radio == 159 || b.mission.run.radio == 120);
+        step(1);
+        EXPECT(b.mission.run.radio == 120 && b.gim.door[0].state == 0);
+        acr_gen1_battle_step(&b, none, press);
+        step(1);
+        EXPECT(b.mission.run.radio == 159);              /* the hint comes once */
+        /* Its lock destroyed: "Gate lock unlocked."; the gate opens when used. */
+        acr_gen1_gimmicks_hit(&b.gim, lock70, 100, 2000);
+        step(2);
+        EXPECT(b.mission.run.radio == 160 && b.gim.door[0].radio == 0 && b.gim.door[0].state == 0);
+        acr_gen1_battle_step(&b, none, press);
+        EXPECT(b.gim.door[0].state == 1);
+        /* The second gate: the other hint (only now that the first lock is gone). */
+        AT(0, 8700);                                     /* walking up to a locked gate gives its line too */
+        step(2);
+        EXPECT(b.mission.run.radio == 121 && b.gim.door[1].state == 0);
+        acr_gen1_gimmicks_hit(&b.gim, lock69, 100, 2000);
+        step(2);
+        EXPECT(b.gim.door[1].radio == 0);
+        /* The hidden part. */
+        AT(-6000, 4700);
+        step(1);
+        acr_gen1_battle_step(&b, none, press);
+        step(1);
+        EXPECT(b.mission.run.radio == 165 && saw_out(ACR_MSO_GIVE_PART, 12));
+        /* Every other MT destroyed: no win while the line keeps making its four. */
+        kill(4); kill(8); kill(9);
+        step(ACR_GEN1_UNIT_DOWN_TICKS + 20);
+        EXPECT(rec(9)->active && rec(9)->ap == 800 && !rec(4)->active && !b.mission.end_ticks);
+        /* The production line destroyed: 39 ticks later line 28; its watcher is gone. */
+        acr_gen1_gimmicks_hit(&b.gim, line, 100, 3000);
+        step(2);
+        EXPECT(!(rec(9)->pflags & 0x10) && ((b.mission.run.points_gone[0] >> 3) & 1) && b.mission.run.radio != 28);
+        step(37);
+        EXPECT(b.mission.run.radio != 28);
+        step(2);
+        EXPECT(b.mission.run.radio == 28);
+        /* The last four destroyed: 29 ticks, "Battle over", 100 ticks, done. */
+        for (int r = 9; r <= 12; ++r) kill(r);
+        step(1);
+        EXPECT(!b.mission.end_ticks);
+        step(27);
+        EXPECT(!b.mission.end_ticks && b.mission.run.radio != 153);
+        step(3);
+        EXPECT(b.mission.end_ticks && b.mission.run.radio == 153 && b.mission.run.radio_box == 200);
+        EXPECT(!(b.mission.flags & ACR_GEN1_MISSION_FAIL));
+        step(101);
+        EXPECT(b.mission.result == ACR_GEN1_MISSION_DONE);
+        for (int r = 9; r <= 12; ++r) EXPECT(!rec(r)->active);   /* they stayed dead */
+        /* Fail path: the player's AC destroyed. */
+        M2_START();
+        b.f[0].ap = 0;
+        const uint32_t at = b.mission.run.tick;
+        step(20);
+        EXPECT(b.mission.run.tick == at && !b.mission.result);
+        EXPECT(acr_gen1_mission_players_down(&b) && acr_gen1_battle_result(&b, 0) == 2);
+        /* Without breaking the line the mission can't be won, however many are destroyed. */
+        M2_START();
+        for (int pass = 0; pass < 3; ++pass) {
+            for (int r = 4; r <= 12; ++r) kill(r);
+            step(ACR_GEN1_UNIT_DOWN_TICKS + 40);
+        }
+        EXPECT(!b.mission.end_ticks && rec(9)->active && rec(12)->active);
+#undef M2_START
+#undef AT
     }
 
     /* ---- Mission 2's drone (mt-short-b): a wall, and no floor under it ---- */

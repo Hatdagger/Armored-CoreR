@@ -9,7 +9,8 @@
 
 #include "acr_gen1_mspec.h"
 
-static const char *const COSMETIC[] = { "skip:cutscene hook", "fx:map_sprites" };
+/* fx:solid_props: mission 2's eight things that pop when bumped (event points of classes 0x2C-0x2E). */
+static const char *const COSMETIC[] = { "skip:cutscene hook", "fx:map_sprites", "fx:solid_props" };
 
 int main(int argc, char **argv) {
     const char *game = argc > 1 ? argv[1] : "moa";

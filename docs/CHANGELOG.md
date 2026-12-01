@@ -2,6 +2,18 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-11-30: Destroy Berserk MTs (MoA mission 2) is played from its spec (chat 4b)
+
+**Why.** With pickups, the hook, respawning placements and the drone's gaps in, nothing mission 2 needs is missing.
+Its every-tick routine and hook were read in full: two gate hints (lines 120, 121), the production line's line 28
+forty ticks after it breaks, "Battle over" 29 ticks after the last MT (the old hand-written rule had the same 29).
+
+**Now.** `data/missions/moa/moa-m02.json` is `full` (copied from ACG1PLUS). `acr-mspec-check` treats `fx:solid_props`
+(eight things that pop when bumped) as cosmetic. Test: the whole mission on a made-up map (win, the player
+destroyed, and "can't be won without breaking the line"). Checklist: `docs/missions/PLAYTEST-m02.md`.
+
+**Way back.** `ACR_MISSION_SPECS=off` plays the old rule ("none left"), or set the spec's detail back to `outline`.
+
 ## 2026-11-30: The small drones and walls; mission 2's drone with no floor (chat 4b)
 
 **Why.** Left open by chat 4. Read on the disc: a wall stopping a drone sends it a message; mission 0's drone

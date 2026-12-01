@@ -2,9 +2,9 @@
 
 Since 2026-11-30 a Master of Arena mission can be played from a **spec**: the mission written down as data
 (objectives, triggers, spawns, win and fail, scripted moments) instead of rules typed into the engine.
-**Eliminate Fugitive (MoA 0)** and **Destroy Giant Tank (MoA 15)** play this way. The other 18 still use
-their hand-written rules in `src/gen1/acr_gen1_mission.c` until their specs are filled in (chat 4 of the plan in
-Project doc `claude/moa-missions-acr-plan.md`).
+**Eliminate Fugitive (MoA 0)**, **Destroy Berserk MTs (MoA 2, chat 4b)** and **Destroy Giant Tank (MoA 15)** play
+this way. The other 17 still use their hand-written rules in `src/gen1/acr_gen1_mission.c` until their specs are
+filled in (plan: Project doc `claude/moa-missions-acr-plan.md`). Play-test checklists: `PLAYTEST-mNN.md` here.
 
 ## Where things are
 
@@ -182,6 +182,17 @@ Also fixed: the spec reader dropped the values of `respawn_off` and `section_com
   (logged as `mission spec: sound 35`, `music 39`).
 - Mission 1's own target picker; the final boss's own routines (m19); the enemy-AC shot tables.
 
+## Why the other missions aren't full yet (after chat 4b)
+
+| Mission | What it still needs |
+|---|---|
+| m12 Assist MTs | the allied MT's own think (routine `0x800A3378` in its module: never read; the research chat for it did not run). Everything else it needs is played |
+| m1 | `heli-gun-bomb` (a flyer), mission 1's own target picker |
+| m5 | `drone-missile`, an enemy AC |
+| m13 | route vehicles (they call the hook), a flyer |
+| m3, m4, m9, m10 | flyers and enemy ACs (m10 and m8 also `turret-b`, whose range is known now: 5,000 / 8,000) |
+| m6, m7, m8, m11, m14, m16-m19 | enemy ACs (m6 `big-mt`, m7 a vehicle and `emitter-3`, m17 `keep_alive`) |
+
 ## Adding a mission (chat 4)
 
 1. In ACG1PLUS, finish the spec (`detail: "full"`): every event, condition and action from its module read, and
@@ -191,7 +202,8 @@ Also fixed: the spec reader dropped the values of `respawn_off` and `section_com
    `run_action()` (`acr_gen1_mspec.c`).
 3. Add a test with a made-up map to `tests/test_gen1_mspec.c` (no game data in tests): its win path and at least
    one fail path.
-4. Remove the map's hand-written case from `acr_gen1_mission.c` (it no longer runs once the spec is `full`).
+4. The map's hand-written case in `acr_gen1_mission.c` no longer runs once the spec is `full`; it stays as the
+   fallback for `ACR_MISSION_SPECS=off`.
 5. Play it with `ACR_MISSION_SPECS=all` before marking it full, and compare with the real game (the log prints
    what the spec did: `mission spec: ...`).
 
