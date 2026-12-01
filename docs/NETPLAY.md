@@ -126,7 +126,10 @@ The round is the usual two minutes: a team loses when all its ACs are down
   System Link later). Each step: our pad now, the other player's pad if it
   came, else a guess (their last pad, one-step presses left out). A late
   pad that differs from the guess: load the snapshot before it, run the
-  steps again. Pads are 2 bytes; every packet repeats the pads the other
+  steps again. Pads are 7 bytes since 2026-11-30 (rollback version 3: 3
+  bytes of buttons and the four shaped stick axes, docs/DUAL-ANALOG.md; a
+  Classic pad sends the axes as 0), at most 32 to a packet so a packet
+  stays under the link's 256 bytes; every packet repeats the pads the other
   side hasn't confirmed, so lost packets cost nothing. At most 12 steps
   past the other player's last pad (then wait); the PC running ahead skips
   a step now and then (frame advantage). Every 60 steps, once both
@@ -136,6 +139,8 @@ The round is the usual two minutes: a team loses when all its ACs are down
   connect handshake (HELLO / WELCOME / REFUSE / READY), the data check
   (hash of the import's `parts`, `motion` and the stage's folder, line
   endings ignored), pings, and the fake lag / jitter / loss for testing.
+  Protocol version 7 (2026-11-30): 7-byte pads, so a build from before
+  is refused at the handshake rather than dropping every pad.
   Protocol version 4 (2026-11-25): pilot names in HELLO and WELCOME, the
   Rogue Arena co-op mode in WELCOME and the beacon, and menu messages
   ("ACRM", `src/net/acr_msg.{h,c}`: whole messages in order, sent again

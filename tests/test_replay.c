@@ -22,8 +22,8 @@ static int failures;
  * builds: fix the change instead. */
 #define GOLDEN_RULES   19
 #define GOLDEN_HASH    0x6D0E8620u
-#define GOLDEN_STREAM  0x17252693u
-#define GOLDEN_BYTES   11690u
+#define GOLDEN_STREAM  0x975B6463u   /* 2026-11-30: file format 2 (7-byte pads); the fight (hash) is unchanged */
+#define GOLDEN_BYTES   20938u
 
 /* ---------------- the fight (as tests/test_rollback.c sets it up) ---------------- */
 
@@ -112,6 +112,31 @@ static void put32(uint8_t *b, uint32_t v) { b[0] = (uint8_t)v; b[1] = (uint8_t)(
 static void reseal_header(uint8_t *file) {
     const uint32_t setup_len = (uint32_t)file[24] | (uint32_t)file[25] << 8;
     put32(file + 28, fnv(fnv(2166136261u, file, 28), file + ACR_REPLAY_HEADER, setup_len));
+}
+
+/* Rewrites a format 2 replay as format 1 (3-byte pads, the buttons
+ * alone), as builds before 2026-11-30 wrote it; returns the new length. */
+static uint32_t to_format1(const uint8_t *src, uint32_t len, uint8_t *dst) {
+    const uint32_t setup_len = (uint32_t)src[24] | (uint32_t)src[25] << 8;
+    const uint32_t first = ACR_REPLAY_HEADER + setup_len;
+    memcpy(dst, src, first);
+    dst[4] = 1;
+    dst[7] = 3;
+    reseal_header(dst);
+    uint32_t i = first, o = first;
+    while (i < len) {
+        const uint8_t op = src[i];
+        if (op <= 0x7F) { dst[o++] = op; i += 1; }
+        else if (op >= 0x80 && op < 0x80 + ACR_REPLAY_TRACKS) { memcpy(dst + o, src + i, 4); o += 4; i += 1 + ACR_RB_PAD_BYTES; }
+        else if (op == 0xC0) { memcpy(dst + o, src + i, 5); o += 5; i += 5; }
+        else {   /* the end: its last 4 bytes hash every record byte before them */
+            memcpy(dst + o, src + i, 13);
+            put32(dst + o + 13, fnv(2166136261u, dst + first, o + 13 - first));
+            o += 17;
+            break;
+        }
+    }
+    return o;
 }
 
 #define CAP (512 * 1024)
@@ -272,10 +297,11 @@ int main(int argc, char **argv) {
     EXPECT(acr_replay_play_match(&rd, &m2, &start, &rules) == 0);
     EXPECT(acr_gen1_match_hash(&m2) == h_end && m2.frame == (uint32_t)FRAMES);
     /* Small, even with these restless pilots (ten changes a second each).
-     * Raw would be 6 bytes a step. */
+     * Raw would be two pads a step. */
+    const uint32_t raw_step = 2u * ACR_RB_PAD_BYTES;
     printf("plain match: %d steps (%d s) in %u bytes, %u raw; worst case %u\n", FRAMES, FRAMES * 16 / 1000, len,
-           (unsigned)FRAMES * 6u, acr_replay_worst_size(2, (uint32_t)FRAMES, ACR_REPLAY_CHECK_EVERY, (uint32_t)sizeof setup_block));
-    EXPECT(len < (uint32_t)FRAMES * 6u * 2u / 3u);
+           (unsigned)FRAMES * raw_step, acr_replay_worst_size(2, (uint32_t)FRAMES, ACR_REPLAY_CHECK_EVERY, (uint32_t)sizeof setup_block));
+    EXPECT(len < (uint32_t)FRAMES * raw_step * 2u / 3u);
     EXPECT(len <= acr_replay_worst_size(2, (uint32_t)FRAMES, ACR_REPLAY_CHECK_EVERY, (uint32_t)sizeof setup_block));
 
     /* ---- The tripwire: this fight's numbers never change by accident. ---- */
@@ -319,6 +345,55 @@ int main(int argc, char **argv) {
         EXPECT(acr_replay_open(&q_rd, file_b, quiet) == ACR_REPLAY_OK && q_rd.steps == (uint32_t)FRAMES);
         EXPECT(acr_replay_play_match(&q_rd, &m2, &start, &rules) == 0 && acr_gen1_match_hash(&m2) == h_quiet);
         printf("held controls: %d steps in %u bytes\n", FRAMES, (unsigned)quiet);
+    }
+
+    /* ---- The sticks are recorded (format 2): a pad that only moves a
+     * stick is a change, and every byte comes back. ---- */
+    {
+        acr_gen1_input in = { 0 };
+        acr_gen1_actions act = { 0 };
+        in.move = 1;
+        EXPECT(acr_replay_rec_begin(&rec, file_b, CAP, &vs_info, NULL, 0));
+        acr_gen1_match_init(&m2, &start, &rules);
+        acr_rb_pad sent[300][2];
+        for (int f = 0; f < 300; ++f) {
+            in.stick_lx = (int8_t)(f % 255 - 127);
+            in.stick_ly = (int8_t)(127 - f % 255);
+            in.stick_rx = (int8_t)(f / 3 % 2 ? -64 : 64);
+            in.stick_ry = (int8_t)(f / 7);
+            sent[f][0] = acr_rb_pack(&in, &act);
+            sent[f][1] = acr_rb_pack(&(acr_gen1_input){ 0 }, &act);
+            acr_replay_rec_match(&rec, &m2, sent[f]);
+            step_with(&m2, sent[f]);
+        }
+        const uint32_t n = acr_replay_rec_end_match(&rec, &m2);
+        acr_replay_reader s_rd;
+        EXPECT(n > 0 && acr_replay_open(&s_rd, file_b, n) == ACR_REPLAY_OK && s_rd.pad_bytes == ACR_RB_PAD_BYTES);
+        int f = 0, same = 1;
+        acr_rb_pad got[ACR_REPLAY_TRACKS];
+        for (int ev; (ev = acr_replay_next(&s_rd, got, NULL)) != ACR_REPLAY_EV_END;)
+            if (ev == ACR_REPLAY_EV_STEP) { if (f >= 300 || got[0] != sent[f][0] || got[1] != sent[f][1]) same = 0; ++f; }
+        EXPECT(same && f == 300);
+    }
+
+    /* ---- Format 1 replays (3-byte pads, before 2026-11-30) still play:
+     * the same fight, its sticks read as 0. ---- */
+    {
+        const uint32_t n1 = to_format1(file_a, len, file_b);
+        acr_replay_reader o1;
+        EXPECT(n1 < len);
+        EXPECT(acr_replay_open(&o1, file_b, n1) == ACR_REPLAY_OK && o1.pad_bytes == 3 && o1.complete);
+        EXPECT(o1.steps == (uint32_t)FRAMES && o1.end.hash == h_end);
+        EXPECT(acr_replay_play_match(&o1, &m2, &start, &rules) == 0 && acr_gen1_match_hash(&m2) == h_end);
+        /* A format 1 header claiming 7-byte pads (or the other way round) is damaged. */
+        memcpy(scratch, file_b, n1);
+        scratch[7] = ACR_RB_PAD_BYTES;
+        reseal_header(scratch);
+        EXPECT(acr_replay_open(&o1, scratch, n1) == ACR_REPLAY_DAMAGED);
+        memcpy(scratch, file_a, len);
+        scratch[7] = 3;
+        reseal_header(scratch);
+        EXPECT(acr_replay_open(&o1, scratch, len) == ACR_REPLAY_DAMAGED);
     }
 
     /* ---- Jumping back: the reader is copied along with the match. ---- */
