@@ -2173,6 +2173,7 @@ int main(int argc, char **argv) {
         /* SP-MODERN: pilots only (the AI flies the original controls). */           \
         f_->modern = (uint8_t)(i_ < 2 && !(i_ == 0 && g_autopilot) &&                 \
                                !(i_ == 1 && g_ai_mode && !g_net && !two_players) && modern_of(i_)); \
+        d_->def.no_overdrain = (uint8_t)(i_ == 1 && g_rogue_fight == 2 && arena_fight_no_overdrain()); \
         d_->def.cruise_pct = (uint8_t)(f_->legs == ACR_GEN1_LEGS_TWO ? ACR_GEN1_CRUISE_PCT \
                                        : ACR_GEN1_CRUISE_HEAVY_PCT);                    \
     } while (0)
@@ -2321,7 +2322,7 @@ int main(int argc, char **argv) {
         if (!g_net) {      /* offline: player 2 is built like player 1 */
             g_options[0] = g_part_args ? 0 : g_hangar.options;
             g_options[1] = g_rogue_fight == 3 ? missions_foe_options()   /* a mission's own opponent */
-                         : g_rogue_fight == 2 && arena_fight_options() >= 0 ? (uint16_t)arena_fight_options()   /* Nine-Ball's own */
+                         : g_rogue_fight == 2 && arena_fight_options() >= 0 ? (uint16_t)arena_fight_options()   /* the arena opponent's own */
                          : g_options[0];
         }
         SDL_Event e;
