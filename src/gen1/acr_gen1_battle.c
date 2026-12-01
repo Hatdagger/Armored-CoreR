@@ -2332,6 +2332,23 @@ static const kind_rule k_kind_rules[] = {
      * appears. (m1 type 3: 6 a volley; not played yet.) */
     { 255, 255, ACR_GEN1_KIND_LAUNCHER, ACR_GEN1_BRAIN_LAUNCHER, 12500, 0, 0, 0, 0, 0, 0,
       4, 8, 200, 0, 0, 0, 200, 4, 0, 0 },
+    /* mt-short-b (m2 type 1, enemy-units.md 8b; handler 0x800A1DDC): wakes
+     * within 4,000; sight 4,000, +-1,024; 10 shots one every 3 ticks, then
+     * 0-7 ticks (counted only on aim); the first burst after 10 ticks on
+     * aim. Shot 900 / 4,000 as the other small drones. Moves in
+     * kind_mt_short (closes in beyond 2,500 to a spot within 4,000). */
+    { 255, 255, ACR_GEN1_KIND_MT_SHORT_B, ACR_GEN1_BRAIN_MT_SHORT, 4000, 4000, 512, 128, 1024, 32, 32,
+      10, 3, 0, 7, 1, 0, 10, 0, 900, 4000 },
+    /* turret-burst (m5 type 1, 0x800A19D4): wakes within 5,000, sight
+     * 10,000, pitch -768..+256, turns 16; 5 shots one every 2 ticks, then 2
+     * (a cycle of 12); no sight-line test. Shot 900, range = sight. */
+    { 255, 255, ACR_GEN1_KIND_TURRET_BURST, ACR_GEN1_BRAIN_CANNON, 5000, 10000, 768, 256, 2047, 16, 16,
+      5, 2, 2, 0, 0, 0, 0, 0, 900, 10000 },
+    /* turret-single (m5 type 2, 0x800A1E18): as above, pitch -512..+256;
+     * sight line every 10 ticks; 1 shot, then 60 ticks (counted every
+     * tick, aimed or not). */
+    { 255, 255, ACR_GEN1_KIND_TURRET_SINGLE, ACR_GEN1_BRAIN_CANNON, 5000, 10000, 512, 256, 2047, 16, 16,
+      1, 1, 60, 0, 0, 10, 0, 0, 900, 10000 },
     /* Any other cannon: mission 15's main guns. */
     { 255, 255, ACR_GEN1_KIND_CANNON, ACR_GEN1_BRAIN_CANNON, 7500, 20000, 512, 512, 1024, 32, 16,
       1, 1, 30, 0, 1, 0, 0, 5, 0, 20000 },
@@ -2524,6 +2541,19 @@ static const uint8_t k_short_w[9][6][2] = {
     { { 5, 6 }, { 10, 4 }, { 5, 7 } },
     { { 5, 6 }, { 10, 5 }, { 5, 8 } },
 };
+/* mt-short-b / drone-missile think (enemy-units.md 8b, read from the code):
+ * inside 2,500 a weighted pick by the current command. */
+static const uint8_t k_shortb_w[9][6][2] = {
+    { { 15, 1 }, { 10, 2 }, { 10, 3 }, { 10, 4 }, { 10, 5 } },
+    { { 20, 1 }, { 5, 2 }, { 5, 3 } },
+    { { 15, 1 }, { 10, 2 }, { 5, 4 } },
+    { { 15, 1 }, { 10, 3 }, { 5, 5 } },
+    { { 10, 2 }, { 5, 4 } },
+    { { 10, 3 }, { 5, 5 } },
+    { { 10, 7 }, { 10, 8 }, { 5, 6 } },
+    { { 10, 4 }, { 5, 6 }, { 5, 7 } },
+    { { 10, 5 }, { 5, 6 }, { 5, 8 } },
+};
 static const int16_t k_short_way[9] = { 0, 0, -512, 512, -1024, 1024, 2048, 2048 + 512, 2048 - 512 };
 #define SHORT_SPEED 2000      /* 1/64 units a tick: 31 a tick */
 #define SHORT_BRAKE 1000
@@ -2537,13 +2567,15 @@ static void kind_mt_short(acr_gen1_battle *b, int ui, const kind_rule *k) {
         tview v;
         if (u->target >= 0 && view_of(b, u->target, &v)) {
             const int64_t dx = (v.x - u->x) / 64, dz = (v.z - u->z) / 64;
-            if (dx * dx + dz * dz > (int64_t)SHORT_CLOSE * SHORT_CLOSE) {
-                u->cmd = 1;                                  /* close in: a spot within +-2,000 of it */
-                u->goal_x = v.x + (rnd(b) % 4001 - 2000) * 64;
-                u->goal_z = v.z + (rnd(b) % 4001 - 2000) * 64;
+            const int bk = k->kind == ACR_GEN1_KIND_MT_SHORT_B;
+            const int close = bk ? 2500 : SHORT_CLOSE, spread = bk ? 4000 : 2000;
+            if (dx * dx + dz * dz > (int64_t)close * close) {
+                u->cmd = 1;                                  /* close in: a spot within +-spread of it */
+                u->goal_x = v.x + (rnd(b) % (2 * spread + 1) - spread) * 64;
+                u->goal_z = v.z + (rnd(b) % (2 * spread + 1) - spread) * 64;
             } else {
                 int sum = 0;
-                const uint8_t (*w)[2] = k_short_w[u->cmd < 9 ? u->cmd : 0];
+                const uint8_t (*w)[2] = bk ? k_shortb_w[u->cmd < 9 ? u->cmd : 0] : k_short_w[u->cmd < 9 ? u->cmd : 0];
                 for (int j = 0; j < 6; ++j) sum += w[j][0];
                 int r = sum ? rnd(b) % sum : 0;
                 for (int j = 0; j < 6 && w[j][0]; ++j) {

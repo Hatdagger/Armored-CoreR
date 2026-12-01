@@ -327,6 +327,43 @@ int main(void) {
         EXPECT(((b.mission.run.points_gone[0] >> 4) & 1) && b.mission.end_ticks && !(b.mission.flags & ACR_GEN1_MISSION_FAIL));
     }
 
+    /* ---- Enemy Fortress (mission 5) turrets, and mission 2's drone: kinds and their fire rules ---- */
+    {
+        EXPECT(load(5));
+        EXPECT(acr_gen1_mspec_kind(&spec, 1, NULL) == ACR_GEN1_KIND_TURRET_BURST);
+        EXPECT(acr_gen1_mspec_kind(&spec, 2, NULL) == ACR_GEN1_KIND_TURRET_SINGLE);
+        solo(0, 0);
+        add(4, 1, 0, 0, -3000, 800, 100, 0, 0);      /* burst turret, 3,000 from the player */
+        add(5, 2, 0, 0, -3000, 800, 100, 0, 0);      /* single turret, same spot */
+        acr_gen1_mission_start_spec(&b, 5, &spec, NULL);
+        EXPECT(rec(4)->brain == ACR_GEN1_BRAIN_CANNON && rec(5)->brain == ACR_GEN1_BRAIN_CANNON);
+        uint8_t was[ACR_GEN1_MAX_SHOTS] = {0};
+        int fired4 = 0, fired5 = 0, first4 = -1, first5 = -1, t4[40] = {0}, nt4 = 0;
+        for (int t = 0; t < 400; ++t) {
+            step(1);
+            for (int k = 0; k < ACR_GEN1_MAX_SHOTS; ++k) {
+                const int fresh = b.shot[k].active && !was[k];
+                was[k] = b.shot[k].active;
+                if (!fresh) continue;
+                if (b.shot[k].owner == ACR_GEN1_UNIT(0)) { ++fired4; if (first4 < 0) first4 = t; if (nt4 < 40) t4[nt4++] = t; }
+                if (b.shot[k].owner == ACR_GEN1_UNIT(1)) { ++fired5; if (first5 < 0) first5 = t; }
+            }
+            b.f[0].ap = b.f[0].ap_max;                 /* the pilot just stands there */
+        }
+        /* Both faced the pilot and fired; the burst turret fires 5 at a time, 2 ticks apart. */
+        EXPECT(fired4 >= 5 && fired5 >= 1);
+        EXPECT(nt4 >= 5 && t4[1] - t4[0] == 2 && t4[4] - t4[0] == 8);
+        EXPECT(fired4 > fired5 * 2);                   /* a burst turret out-fires the single one */
+        (void)first4; (void)first5;
+        /* mission 2: mt-short-b is a known kind and plays the drone brain */
+        EXPECT(load(2));
+        EXPECT(acr_gen1_mspec_kind(&spec, 1, NULL) == ACR_GEN1_KIND_MT_SHORT_B);
+        solo(0, 0);
+        add(4, 1, 0, 0, 2000, 800, 100, 0, 0);
+        acr_gen1_mission_start_spec(&b, 2, &spec, NULL);
+        EXPECT(rec(4)->brain == ACR_GEN1_BRAIN_MT_SHORT);
+    }
+
     /* ---- Destroy Giant Tank (mission 15) ---- */
     {
         EXPECT(load(15));
