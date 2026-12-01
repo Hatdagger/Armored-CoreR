@@ -2,6 +2,14 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-01: Relay address is ac-relay
+
+**Why.** The owner's Cloudflare worker is named `ac-relay`, not `acr-relay`.
+
+**Now.** Built-in relay address `https://ac-relay.surreal64.workers.dev` (`CMakeLists.txt` `ACR_RELAY_URL`, `relay/README.md`).
+
+**Way back.** Change `ACR_RELAY_URL` back, or rename the worker.
+
 ## 2026-12-01: Build sharing: UPLOAD / IMPORT by code
 
 **Why.** Owner: share builds through the Cloudflare relay; the Community Arena needs "a newer upload replaces the
@@ -32,7 +40,7 @@ connections stay peer to peer and a list of open lobbies should just work.
   side for the garage's build sharing later. Setup steps in `relay/README.md` (once, on the Cloudflare dashboard).
 - Game: `net_relay.{h,c}` (curl on PC, `Relay.java` on Android), `net_lobby.{h,c}`, rows in the online screen, a
   LOBBY line on the host screen, `--join-lobby ID` for testing. Built-in relay address
-  `https://acr-relay.surreal64.workers.dev` (`-DACR_RELAY_URL`, `ACR_RELAY` switch). Details: `docs/NETPLAY.md#open-lobbies`.
+  `https://ac-relay.surreal64.workers.dev` (`-DACR_RELAY_URL`, `ACR_RELAY` switch). Details: `docs/NETPLAY.md#open-lobbies`.
 
 **Way back.** Build with `-DACR_RELAY_URL=` (no lobbies, briefings only), or revert this commit.
 ## 2026-12-01: Saved builds (ASSEMBLY > BUILDS, X / Square)
