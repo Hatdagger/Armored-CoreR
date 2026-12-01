@@ -2512,7 +2512,7 @@ static void kind_gun_tick(acr_gen1_battle *b, int ui, const kind_rule *k, const 
  * read, so the order (one table per current command) is a reading of the
  * bytes. Directions off the facing: 1 ahead, 2 / 3 ahead left / right,
  * 4 / 5 left / right, 6 back, 7 / 8 back left / right (left / right
- * sign not tested: live tests 85, 99). */
+ * sign not tested: ACG1PLUS live tests 89, 103). */
 static const uint8_t k_short_w[9][6][2] = {
     { { 15, 1 }, { 10, 2 }, { 10, 4 }, { 10, 5 }, { 10, 3 } },
     { { 20, 1 }, { 5, 2 }, { 5, 3 } },
