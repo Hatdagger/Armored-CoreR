@@ -395,8 +395,8 @@ src = "mapping/boot-loads.md §4e, ram-map-codes.md §2"
 addr = 0x8003EAC9
 size = 1
 type = "u8"
-name = "sub_arena_fight"
-what = "Non-zero = the fight is a sub-arena / Ex Arena fight (cheat lists: champion arena unlocked)"
+name = "game_finished"
+what = "Non-zero = the game is finished (set to 1 only by 0x800571D0, the hub opened after the ending; cheat lists: champion arena unlocked). Missions only take Ravens out of the arena list while it is 0 (0x800907D0). Was named sub_arena_fight (wrong)"
 status = "code"
 src = "mapping/missions.md, ram-map-codes.md §2"
 
@@ -875,7 +875,7 @@ addr = 0x8004B5D6
 size = 50
 type = "u8[50]"
 name = "arena_rank_table"
-what = "Per-rank byte table (Ex Arena …), entry n at 0x8004B5D5 + n"
+what = "Arena 0's opponent flags by rank, entry n at 0x8004B5D5 + n: bit 0 beaten, bit 1 out of the list (a mission killed him, 0x800907D0; the list builder 0x800BC1CC skips him; 0x800571D0 at the game's end sets it on rank 1 and clears it on 2-49)"
 status = "code"
 src = "mapping/missions.md"
 
@@ -884,7 +884,7 @@ addr = 0x8004B5D7
 size = 48
 type = "u8[48]"
 name = "arena0_beaten"
-what = "Arena 0 opponents beaten, bit 0 of each byte"
+what = "Arena 0 opponents beaten, bit 0 of each byte (part of the 0x8004B5D6 table, which starts at rank 1: see that row)"
 status = "code"
 src = "mapping/menus-screens.md §2n"
 

@@ -347,15 +347,18 @@ has its own hook.
   event (answers part of the "reconcile" open item: it depends on how the point is used).
 - **Message numbers** are global (FDAT 205, see "Message texts" below), so each mission's lines
   name who is who.
-- **Ravens beaten in missions count in the arena** (2026-11-17): when a named Raven dies, the
-  mission calls **`0x800907D0(n)`**: if `0x8003EAC9` = 0 (not a sub-arena fight) it sets **bit 1 of
+- **Ravens beaten in missions leave the arena list** (2026-11-17; corrected 2026-11-30): when a named Raven dies, the
+  mission calls **`0x800907D0(n)`**: if `0x8003EAC9` = 0 (the game not finished yet) it sets **bit 1 of
   byte `0x8004B5D5 + n`**, i.e. entry *n* of a 50-byte per-rank table at `0x8004B5D6` (Ex Arena
   save block `0x8004B5A0` +0x36, right before the Ex Arena opponent flags at `0x8004B608`; arena 0
   has 50 ranks). *n* is the Raven's **arena-0 rank**: the briefings confirm The Wolf "ranked 14th"
   = 14 and William "ranked 15th" = 15. Calls: Regulon 22 (m4), Toll-Keeper 29 (m3), Stalker 16
   (m5), Barrel 18 (m6), Lucky Hopper 27 (m7), Evil Kiss 17 (m8), The Wolf 14 (m9), William 15
-  (m10), Goldy 24 + Super Bow 28 (m11), Hercules 21 (m14). Missions 16–19 make no call. That
-  bit 1 is the arena's own "beaten" bit is likely but not checked against the arena code `?`
+  (m10), Goldy 24 + Super Bow 28 (m11), Hercules 21 (m14). Missions 16–19 make no call. **Checked against the arena code (2026-11-30):** bit 1 is not "beaten" (that is bit 0). The arena list
+  (menu `0x800BC1CC`-`0x800BC3F4`) skips every opponent with bit 1, so the Raven is simply gone from the list;
+  `0x800571D0` (the hub opened after the ending) sets `0x8003EAC9` = 1 (game finished), sets bit 1 on rank 1
+  (Nine-Ball) and clears it on ranks 2-49, so the others come back unbeaten. `docs/ARENA.md` "Ravens beaten in
+  missions"
   (for the arena / save lanes: a mod that adds Ravens to missions should call it too).
 
 ### Per mission

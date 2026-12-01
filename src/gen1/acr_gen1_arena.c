@@ -185,14 +185,16 @@ acr_gen1_arena_why acr_gen1_arena_can_challenge(const acr_gen1_arena *s, int a, 
     const acr_gen1_arena_ladder *l = &s->a[a];
     const int me = acr_gen1_arena_rank(s, a);
     if (rank < 1 || rank > l->places || rank == me) return ACR_GEN1_ARENA_REFERENCE;
+    if (acr_gen1_arena_hidden_at(s, a, rank)) return ACR_GEN1_ARENA_REFERENCE;   /* out of the list */
     if (rank > me) {
         /* below: only a rematch of someone already beaten */
         if (!acr_gen1_arena_is_rematch(s, a, rank)) return ACR_GEN1_ARENA_REFERENCE;
-    } else if (!acr_gen1_arena_is_sub(a, rank) && a == ACR_GEN1_ARENA_MOA && me > ACR_GEN1_ARENA_RANKED + 1) {
+    } else if (!acr_gen1_arena_is_sub(a, rank) && a == ACR_GEN1_ARENA_MOA && !acr_gen1_arena_sub_done(s)) {
         return ACR_GEN1_ARENA_SUB_FIRST;
-    } else if (!acr_gen1_arena_is_sub(a, rank) && rank != me - 1) {
+    } else if (!acr_gen1_arena_is_sub(a, rank) && rank != acr_gen1_arena_next_up(s, a, me)) {
         /* Ranked ladders (MoA ARENA, PP ARENA, the Ex Arenas): one rank at a
-         * time. The sub arena is unranked: anyone in it, in any order. */
+         * time, skipping Ravens out of the list. The sub arena is unranked:
+         * anyone in it, in any order. */
         return ACR_GEN1_ARENA_NEXT_ONLY;
     }
     if (a >= 1 && a <= 4 && legs_kind != a) return ACR_GEN1_ARENA_WRONG_LEGS;
@@ -221,13 +223,24 @@ static int move_up(acr_gen1_arena_ladder *l, int rank, int me) {
 
 /* move_up, plus the step up from the MoA sub arena into MoA ARENA's bottom
  * rank (2026-11-30: every arena open): you take the rank, the beaten one
- * takes your sub place. */
+ * takes your sub place, the ones between stay where they are. Ravens out
+ * of the list between (beaten in missions) move up above you instead, so
+ * they are still above you when they come back (move_up already keeps
+ * everyone between above you). */
 static int climb(acr_gen1_arena_ladder *l, int a, int rank, int me) {
     if (a == ACR_GEN1_ARENA_MOA && acr_gen1_arena_is_sub(a, me) && !acr_gen1_arena_is_sub(a, rank)) {
-        l->holder[me - 1] = l->holder[rank - 1];
-        l->holder[rank - 1] = ACR_GEN1_ARENA_YOU;
-        if (!l->best || rank < l->best) l->best = (uint8_t)rank;
-        return rank;
+        uint8_t seg[ACR_GEN1_ARENA_PLACES];
+        int n = 0;
+        for (int r = rank + 1; r < me; ++r)        /* hidden ones first */
+            if (l->hidden[l->holder[r - 1] - 1]) seg[n++] = l->holder[r - 1];
+        const int to = rank + n;
+        seg[n++] = ACR_GEN1_ARENA_YOU;
+        for (int r = rank + 1; r < me; ++r)        /* then the others, in order */
+            if (!l->hidden[l->holder[r - 1] - 1]) seg[n++] = l->holder[r - 1];
+        seg[n++] = l->holder[rank - 1];            /* the beaten one: your old place */
+        memcpy(&l->holder[rank - 1], seg, (size_t)n);
+        if (!l->best || to < l->best) l->best = (uint8_t)to;
+        return to;
     }
     return move_up(l, rank, me);
 }
@@ -244,7 +257,7 @@ int acr_gen1_arena_result(acr_gen1_arena *s, const acr_gen1_arena_world *w, int 
     const int rematch = rank > me;
     if (rematch && !acr_gen1_arena_is_rematch(s, a, rank)) return 0;
     const int foe_rank = l->holder[rank - 1];
-    if (l->absent[foe_rank - 1]) return 0;    /* default win / unable to compete instead */
+    if (l->hidden[foe_rank - 1]) return 0;    /* out of the list: can't be fought */
     const acr_gen1_rogue_foe *f = acr_gen1_arena_foe(w, a, foe_rank);
     p.old_rank = p.new_rank = me;
     p.rematch = rematch;
@@ -283,49 +296,51 @@ int acr_gen1_arena_result(acr_gen1_arena *s, const acr_gen1_arena_world *w, int 
     return 1;
 }
 
-/* ---- absent opponents ---- */
+/* ---- Ravens beaten in missions ---- */
 
-int acr_gen1_arena_set_absent(acr_gen1_arena *s, int a, int disc_rank) {
+int acr_gen1_arena_hide(acr_gen1_arena *s, int a, int disc_rank) {
     if (a < 0 || a >= ACR_GEN1_ARENA_COUNT) return 0;
     acr_gen1_arena_ladder *l = &s->a[a];
     if (disc_rank < 1 || disc_rank >= l->places) return 0;
-    if (l->absent[disc_rank - 1] == ACR_GEN1_ARENA_PRESENT) l->absent[disc_rank - 1] = ACR_GEN1_ARENA_ABSENT;
+    l->hidden[disc_rank - 1] = 1;
     return 1;
 }
 
-int acr_gen1_arena_game_end(acr_gen1_arena *s, int a) {
-    if (a < 0 || a >= ACR_GEN1_ARENA_COUNT) return 0;
-    acr_gen1_arena_ladder *l = &s->a[a];
-    int n = 0;
-    for (int i = 0; i < ACR_GEN1_ARENA_PLACES; ++i)
-        if (l->absent[i] == ACR_GEN1_ARENA_ABSENT) { l->absent[i] = ACR_GEN1_ARENA_PRESENT; ++n; }
-    return n;
+int acr_gen1_arena_hidden_at(const acr_gen1_arena *s, int a, int rank) {
+    const int d = acr_gen1_arena_holder(s, a, rank);
+    return d ? s->a[a].hidden[d - 1] : 0;
 }
 
-int acr_gen1_arena_absent_at(const acr_gen1_arena *s, int a, int rank) {
-    const int d = acr_gen1_arena_holder(s, a, rank);
-    return d ? s->a[a].absent[d - 1] : ACR_GEN1_ARENA_PRESENT;
+int acr_gen1_arena_mission_kill(acr_gen1_arena *s, int disc_rank) {
+    if (s->moa_cleared) return 0;                  /* the mission checks 0x8003EAC9 = 0 */
+    const acr_gen1_arena_ladder *l = &s->a[ACR_GEN1_ARENA_MOA];
+    if (disc_rank < 1 || disc_rank >= l->places || l->hidden[disc_rank - 1]) return 0;
+    return acr_gen1_arena_hide(s, ACR_GEN1_ARENA_MOA, disc_rank);
 }
 
-int acr_gen1_arena_default_win(acr_gen1_arena *s, int a, int rank, acr_gen1_arena_payout *out) {
-    acr_gen1_arena_payout p;
-    memset(&p, 0, sizeof p);
-    p.prize_id = p.part_cat = p.part_index = -1;
-    if (a < 0 || a >= ACR_GEN1_ARENA_COUNT) return 0;
-    acr_gen1_arena_ladder *l = &s->a[a];
-    const int me = acr_gen1_arena_rank(s, a);
-    const int d = acr_gen1_arena_holder(s, a, rank);
-    if (!me || !d || rank >= me || l->absent[d - 1] != ACR_GEN1_ARENA_ABSENT) return 0;
-    if (!acr_gen1_arena_is_sub(a, rank) && rank != me - 1 &&
-        !(a == ACR_GEN1_ARENA_MOA && acr_gen1_arena_is_sub(a, me) && rank == ACR_GEN1_ARENA_RANKED)) return 0;   /* ranked: the next rank only */
-    l->absent[d - 1] = ACR_GEN1_ARENA_ABSENT_DONE;
-    l->beaten[d - 1] = 1;
-    if (l->challenges < 0xFFFFu) ++l->challenges;
-    if (l->wins < 0xFFFFu) ++l->wins;
-    p.won = p.default_win = 1;
-    p.old_rank = me;
-    p.new_rank = climb(l, a, rank, me);
-    if (out) *out = p;
+int acr_gen1_arena_game_end(acr_gen1_arena *s) {
+    if (s->moa_cleared) return 0;
+    s->moa_cleared = 1;
+    acr_gen1_arena_ladder *l = &s->a[ACR_GEN1_ARENA_MOA];
+    if (l->places) {
+        /* 0x800571D0: bit 1 set on rank 1, cleared on ranks 2-49 */
+        l->hidden[0] = 1;
+        for (int d = 2; d < l->places; ++d) l->hidden[d - 1] = 0;
+    }
+    return 1;
+}
+
+int acr_gen1_arena_next_up(const acr_gen1_arena *s, int a, int rank) {
+    for (int r = rank - 1; r >= 1; --r)
+        if (!acr_gen1_arena_hidden_at(s, a, r)) return r;
+    return 0;
+}
+
+int acr_gen1_arena_sub_done(const acr_gen1_arena *s) {
+    const int me = acr_gen1_arena_rank(s, ACR_GEN1_ARENA_MOA);
+    if (!me) return 0;
+    for (int r = ACR_GEN1_ARENA_RANKED + 1; r < me; ++r)
+        if (!acr_gen1_arena_hidden_at(s, ACR_GEN1_ARENA_MOA, r)) return 0;
     return 1;
 }
 
@@ -379,6 +394,8 @@ size_t acr_gen1_arena_write(const acr_gen1_arena *s, char *buf, size_t size) {
     put_kv(&o, "format", ACR_GEN1_ARENA_FORMAT);
     put_kv(&o, "timer", s->timer);
     put_kv(&o, "stage", s->stage);
+    put(&o, "# Master of Arena's game finished (its Final Mission won)\n");
+    put_kv(&o, "moa_cleared", s->moa_cleared);
     for (int a = 0; a < ACR_GEN1_ARENA_COUNT; ++a) {
         const acr_gen1_arena_ladder *l = &s->a[a];
         if (!l->places) continue;
@@ -389,8 +406,8 @@ size_t acr_gen1_arena_write(const acr_gen1_arena *s, char *buf, size_t size) {
         put_list(&o, "holder", l->holder, l->places);
         put_list(&o, "beaten", l->beaten, l->places);
         put_list(&o, "part_given", l->part_given, l->places);
-        put(&o, "# by disc rank: 1 = can't fight (default win due), 2 = default win given\n");
-        put_list(&o, "absent", l->absent, l->places);
+        put(&o, "# by disc rank: 1 = out of the list (beaten in a mission)\n");
+        put_list(&o, "hidden", l->hidden, l->places);
         put_kv(&o, "set_given", l->set_given);
         put_kv(&o, "best", l->best);
         put_kv(&o, "challenges", l->challenges);
@@ -452,6 +469,7 @@ int acr_gen1_arena_read(acr_gen1_arena *out, const char *text) {
     const long t = get_num(text, head_end, "timer", 0);
     s.timer = (uint8_t)(t >= 0 && t < ACR_GEN1_ARENA_TIMERS ? t : 0);
     s.stage = (uint8_t)get_num(text, head_end, "stage", 0);
+    s.moa_cleared = (uint8_t)(get_num(text, head_end, "moa_cleared", 0) != 0);
     for (const char *b = first; b; ) {
         const char *next = strstr(b + 7, "[arena]");
         const char *be = next ? next : end;
@@ -463,11 +481,14 @@ int acr_gen1_arena_read(acr_gen1_arena *out, const char *text) {
             if (get_list(b, be, "holder", l->holder, ACR_GEN1_ARENA_PLACES) != places) return 0;
             if (get_list(b, be, "beaten", l->beaten, ACR_GEN1_ARENA_PLACES) != places) return 0;
             if (get_list(b, be, "part_given", l->part_given, ACR_GEN1_ARENA_PLACES) != places) return 0;
-            /* absent: optional (saves from before it existed) */
-            const int na = get_list(b, be, "absent", l->absent, ACR_GEN1_ARENA_PLACES);
+            /* hidden: optional (saves from before it existed). Saves from
+             * 2026-11-30 call it "absent" (1 due, 2 given a default win):
+             * both read as hidden. */
+            int na = get_list(b, be, "hidden", l->hidden, ACR_GEN1_ARENA_PLACES);
+            if (na < 0) na = get_list(b, be, "absent", l->hidden, ACR_GEN1_ARENA_PLACES);
             if (na >= 0 && na != places) return 0;
-            if (na < 0) memset(l->absent, 0, sizeof l->absent);
-            for (int i = 0; i < places; ++i) if (l->absent[i] > ACR_GEN1_ARENA_ABSENT_DONE) l->absent[i] = 0;
+            if (na < 0) memset(l->hidden, 0, sizeof l->hidden);
+            for (int i = 0; i < places; ++i) l->hidden[i] = l->hidden[i] != 0;
             l->set_given = (uint8_t)(get_num(b, be, "set_given", 0) != 0);
             const long best = get_num(b, be, "best", 0);
             l->best = (uint8_t)(best >= 0 && best <= places ? best : 0);
