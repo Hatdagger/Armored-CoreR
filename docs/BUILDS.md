@@ -109,8 +109,8 @@ Owner's plan, 2026-12-01: players UPLOAD builds through the owner's Cloudflare r
   ARENA tab entry **COMMUNITY ARENA** (crossed out while the list is empty).
 - **Sub-arena style:** unranked, any build in any order, rematches any time. The list is newest first; the cursor
   starts on the newest build you haven't beaten. A beaten build shows **WON** (green) instead of CLG.
-- **The pilot:** the arena's normal brain (the SETTINGS > AI choice, the original AI by default), balanced sliders,
-  no Human PLUS. The build's AC name, pilot name, parts, options and its whole CHANGE COLOR paint come along
+- **The pilot:** the older hard AI (ACR UTILITY, owner 2026-12-01), whatever SETTINGS > AI picks for the disc
+  opponents; balanced sliders, no Human PLUS. The build's AC name, pilot name, parts, options and its whole CHANGE COLOR paint come along
   (SP-MODERN is taken off: the AI flies original controls). The emblem by name, as with IMPORT.
 - **Profile text:** the build's share code, so a player can IMPORT it in BUILDS to try it.
 - **No prizes** (no money, no parts). Your record: CHALLENGE / WIN / LOSE and BUILDS BEATEN on the ARENA list,
@@ -154,6 +154,6 @@ Testing:
 | Telling builds apart | done: the build's `id` |
 | Telling players apart (for the duplicate rule) | done: `player` in `[builds]`; the relay replaces the older copy |
 | A way to send it | done: UPLOAD / IMPORT above; the owner's list at update time |
-| A pilot for each entry | done: the arena's normal brain flying the uploaded parts; names from the build |
+| A pilot for each entry | done: the hard (utility) AI flying the uploaded parts; names from the build |
 | Checks | done: parts in the import, options fit, VS START check; names cleaned like the save's |
 | Netplay | nothing new: part numbers and names only, no disc data |
