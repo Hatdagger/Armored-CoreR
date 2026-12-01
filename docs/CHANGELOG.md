@@ -2,6 +2,16 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-01: Community Arena profile pictures in each part's own colours
+
+**Why.** Owner: a community build's profile showed the core's colours on the whole AC.
+
+**Now.** The profile picture draws a community build with its whole CHANGE COLOR paint (head, core, arms and legs
+each their own), as the fight already did. `arena_set_paint_drawer` (`arena.h`/`arena.c`), `arena_draw_profile_paint`
+and the portrait cache's `painted` / `paint` (`main.c`).
+
+**Way back.** Revert this commit (profiles go back to the core's 4 colours).
+
 ## 2026-12-01: Community Arena refreshes itself daily
 
 **Why.** Owner: new uploads should reach the game without re-running builds by hand.

@@ -76,6 +76,8 @@ static rogue_ac_drawer g_draw_ac;
 void arena_set_ac_drawer(rogue_ac_drawer fn) { g_draw_ac = fn; vs_set_ac_drawer(fn); }
 static rogue_ac_drawer g_draw_profile;
 void arena_set_profile_drawer(rogue_ac_drawer fn) { g_draw_profile = fn; }
+static arena_paint_drawer g_draw_paint;
+void arena_set_paint_drawer(arena_paint_drawer fn) { g_draw_paint = fn; }
 
 /* Each AC's profile picture is seen from its own fixed angle (owner,
  * 2026-11-29): front three-quarters either side (Master of Arena's own
@@ -1255,7 +1257,10 @@ static void draw_profile(float hud_w, int elapsed_ms) {
     if (mine || f) {
         int parts[SLOT_COUNT];
         for (int s = 0; s < SLOT_COUNT; ++s) parts[s] = mine ? A.h->fitted[s] : f->parts[s];
-        draw_ac_picture(parts, mine ? (const uint8_t (*)[3])A.h->colours : f->colours, px + 4, 54, pw - 8, 242);
+        if (!mine && is_comm(A.arena) && g_draw_paint && rank >= 1 && rank <= A.comm.count)   /* each part its own colours */
+            g_draw_paint(parts, (const uint8_t (*)[4][3])A.comm.e[rank - 1].b.paint, px + 4, 54, pw - 8, 242, 1.0f,
+                         profile_yaw(parts), 0, 1.0f);
+        else draw_ac_picture(parts, mine ? (const uint8_t (*)[3])A.h->colours : f->colours, px + 4, 54, pw - 8, 242);
     }
     /* emblem + profile text */
     const float by = 308, bh = 116;   /* 4 lines (owner: shorter, 2026-11-29) */

@@ -1628,10 +1628,15 @@ static struct {
     unsigned age;
     int parts[SLOT_COUNT];
     uint8_t colours[4][3];
+    int painted;                 /* drawn with a whole CHANGE COLOR paint (paint below) */
+    uint8_t paint[4][4][3];
     demo_model m;
     float mn[3], mx[3];
     int boxed;
 } g_portrait[PORTRAITS];
+/* Set around a rogue_draw_ac call: draw with this whole paint (each body part
+ * its own colours) instead of `colours` on every part (a Community Arena build). */
+static const uint8_t (*g_portrait_paint)[4][3];
 static unsigned g_portrait_age;
 static int g_screen_pw, g_screen_ph;
 
@@ -1660,7 +1665,9 @@ static void rogue_draw_ac(const int parts[SLOT_COUNT], const uint8_t colours[4][
     int k = -1, oldest = 0;
     for (int i = 0; i < PORTRAITS && k < 0; ++i)
         if (g_portrait[i].used && !memcmp(g_portrait[i].parts, parts, sizeof g_portrait[i].parts) &&
-            !memcmp(g_portrait[i].colours, colours, sizeof g_portrait[i].colours))
+            !memcmp(g_portrait[i].colours, colours, sizeof g_portrait[i].colours) &&
+            g_portrait[i].painted == (g_portrait_paint != NULL) &&
+            (!g_portrait_paint || !memcmp(g_portrait[i].paint, g_portrait_paint, sizeof g_portrait[i].paint)))
             k = i;
     if (k < 0) {
         for (int i = 1; i < PORTRAITS; ++i)
@@ -1671,9 +1678,12 @@ static void rogue_draw_ac(const int parts[SLOT_COUNT], const uint8_t colours[4][
         g_portrait[k].used = 1;
         memcpy(g_portrait[k].parts, parts, sizeof g_portrait[k].parts);
         memcpy(g_portrait[k].colours, colours, sizeof g_portrait[k].colours);
+        g_portrait[k].painted = g_portrait_paint != NULL;
+        if (g_portrait_paint) memcpy(g_portrait[k].paint, g_portrait_paint, sizeof g_portrait[k].paint);
         const int set = demo_pick_model(g_import_dir, parts);
-        if (set >= 0 && demo_model_load(g_import_dir, set, parts, colours, &g_portrait[k].m) && core_single_booster(parts))
-            demo_model_single_booster(&g_portrait[k].m);
+        const int ok = set >= 0 && (g_portrait_paint ? demo_model_load_paint(g_import_dir, set, parts, g_portrait_paint, &g_portrait[k].m)
+                                                    : demo_model_load(g_import_dir, set, parts, colours, &g_portrait[k].m));
+        if (ok && core_single_booster(parts)) demo_model_single_booster(&g_portrait[k].m);
         g_portrait[k].boxed = demo_model_bounds(&g_portrait[k].m, 0, 0, g_portrait[k].mn, g_portrait[k].mx);
     }
     g_portrait[k].age = ++g_portrait_age;
@@ -1733,6 +1743,13 @@ static void arena_draw_profile_ac(const int parts[SLOT_COUNT], const uint8_t col
     g_portrait_profile = 1;
     rogue_draw_ac(parts, colours, x, y, w, h, frac, yaw, lying, shade);
     g_portrait_profile = 0;
+}
+/* The same with a whole CHANGE COLOR paint (a Community Arena build's). */
+static void arena_draw_profile_paint(const int parts[SLOT_COUNT], const uint8_t paint[4][4][3], float x, float y, float w,
+                                     float h, float frac, float yaw, int lying, float shade) {
+    g_portrait_paint = paint;
+    arena_draw_profile_ac(parts, paint[ACR_GEN1_PAINT_CORE], x, y, w, h, frac, yaw, lying, shade);
+    g_portrait_paint = NULL;
 }
 
 static int is_disc(const char *path) {
@@ -2174,6 +2191,7 @@ int main(int argc, char **argv) {
     arena_init(dir, &g_hangar, &g_catalog, g_part_names);
     arena_set_ac_drawer(rogue_draw_ac);
     arena_set_profile_drawer(arena_draw_profile_ac);
+    arena_set_paint_drawer(arena_draw_profile_paint);
     missions_init(dir, &g_hangar, &g_catalog);
     controls_load();
     controls_ui cui;
