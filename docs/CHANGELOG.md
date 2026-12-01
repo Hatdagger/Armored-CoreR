@@ -2,6 +2,24 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-01: Paint: RANDOM and FROM EMBLEM
+
+**Why.** Owner: a random button for colours, for the whole AC or on the colour sliders; and the old Raven card
+builder's option to take the colours from the current emblem.
+
+**Now.**
+- GARAGE > PAINT > EDIT COLOR's part list has two new rows above DEFAULT, both applied at once:
+  - **RANDOM**: a new scheme for the whole AC (press again for another). A base, an optional in a matching hue,
+    a strong detail accent and a dark joint, so the result looks painted rather than noisy.
+  - **FROM EMBLEM**: the worn emblem's 4 most used colours, most used first, as BASE, OPTIONAL, DETAIL, JOINT on
+    every part (see-through pixels skipped, near shades merged; fewer than 4 colours fill with darker shades).
+- **X / Square (F)** on a part row randomizes that part (GENERAL: the whole AC); on the sliders it randomizes the
+  part being edited, and B still puts it back. Footer hints say so.
+- Code: `acr_gen1_paint_random`, `acr_gen1_paint_from_image` (`acr_gen1_garage.c`), `emblem_pixels` (`emblem.c`),
+  `paint_input` (`garage.c`). Tests `test_paint_random`, `test_paint_from_image`.
+
+**Way back.** Revert this commit. Saves are unchanged (same 48 paint bytes).
+
 ## 2026-12-01: Build sharing errors show the relay's status and reason
 
 **Why.** Owner's first real upload said only "THE SERVER REFUSED THE UPLOAD."

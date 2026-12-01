@@ -302,12 +302,22 @@ static garage_command toggle_option(garage_ui *ui, garage_data *d, int bit) {
  * menu: GENERAL, HEAD, CORE, ARMS, LEGS, DEFAULT. The editor: up / down
  * pick R, G or B; left / right -1 / +1 (LB / RB: -2 / +2, the game's
  * L1 / R1 held); triangle / Tab the next colour; A keeps; B puts the part
- * back as it was (GENERAL: all four). */
+ * back as it was (GENERAL: all four).
+ * RANDOM (owner, 2026-12-01): the part menu's RANDOM row gives the whole AC a
+ * new random scheme at once (press again for another); X / Square on a part
+ * row randomizes that part (GENERAL: the whole AC); X / Square in the editor
+ * randomizes the part being edited, and B still puts it back.
+ * FROM EMBLEM (owner, 2026-12-01; the old Raven card builder's rule): the
+ * worn emblem's 4 most used colours, most used first, as BASE, OPTIONAL,
+ * DETAIL and JOINT on the whole AC (acr_gen1_paint_from_image). */
 enum { PM_PATTERN, PM_EDIT, PM_COUNT };
 static const char *const k_paint_menu[PM_COUNT] = { "CHANGE PATTERN", "EDIT COLOR" };
-#define PAINT_PARTS 6   /* GENERAL, HEAD, CORE, ARMS, LEGS, DEFAULT */
-static const char *const k_paint_part[PAINT_PARTS] = { "GENERAL", "HEAD", "CORE", "ARMS", "LEGS", "DEFAULT" };
-static const int k_paint_part_id[PAINT_PARTS - 1] = {
+#define PAINT_PARTS 8   /* GENERAL, HEAD, CORE, ARMS, LEGS, RANDOM, FROM EMBLEM, DEFAULT */
+#define PAINT_ROW_RANDOM (PAINT_PARTS - 3)
+#define PAINT_ROW_EMBLEM (PAINT_PARTS - 2)
+static const char *const k_paint_part[PAINT_PARTS] = { "GENERAL", "HEAD", "CORE", "ARMS", "LEGS", "RANDOM", "FROM EMBLEM",
+                                                        "DEFAULT" };
+static const int k_paint_part_id[PAINT_ROW_RANDOM] = {
     ACR_GEN1_PAINT_GENERAL, ACR_GEN1_PAINT_HEAD, ACR_GEN1_PAINT_CORE, ACR_GEN1_PAINT_ARMS, ACR_GEN1_PAINT_LEGS };
 static const char *const k_colour_name[4] = { "BASE COLOR", "OPTIONAL COLOR", "DETAIL COLOR", "JOINT COLOR" };
 
@@ -326,7 +336,23 @@ static garage_command paint_input(garage_ui *ui, garage_data *d, garage_action a
         if (a == GA_UP) ui->paint_part_cur = (ui->paint_part_cur + PAINT_PARTS - 1) % PAINT_PARTS;
         if (a == GA_DOWN) ui->paint_part_cur = (ui->paint_part_cur + 1) % PAINT_PARTS;
         if (a == GA_CANCEL) ui->paint_step = 0;
+        if ((a == GA_EXTRA && ui->paint_part_cur != PAINT_ROW_EMBLEM) ||
+            (a == GA_OK && ui->paint_part_cur == PAINT_ROW_RANDOM)) {   /* RANDOM */
+            const int whole = ui->paint_part_cur >= PAINT_ROW_RANDOM;
+            acr_gen1_paint_random(paint, whole ? ACR_GEN1_PAINT_GENERAL : k_paint_part_id[ui->paint_part_cur],
+                                  (uint32_t)SDL_rand_bits());
+            say(ui, whole || ui->paint_part_cur == 0 ? "RANDOM COLORS: WHOLE AC." : "RANDOM COLORS.");
+            return GC_CHANGED;
+        }
         if (a != GA_OK) return GC_NONE;
+        if (ui->paint_part_cur == PAINT_ROW_EMBLEM) {   /* FROM EMBLEM: at once */
+            static uint8_t px[EMBLEM_SIZE * EMBLEM_SIZE * 4];
+            if (!d->hangar->emblem[0]) { say(ui, "NO EMBLEM. PICK ONE IN GARAGE > EMBLEM."); return GC_NONE; }
+            const int n = emblem_pixels(d->hangar->emblem, px);
+            if (!n || !acr_gen1_paint_from_image(paint, px, n)) { say(ui, "CAN'T READ THE EMBLEM."); return GC_NONE; }
+            say(ui, "EMBLEM COLORS.");
+            return GC_CHANGED;
+        }
         if (ui->paint_part_cur == PAINT_PARTS - 1) {   /* DEFAULT: at once, no question */
             if (!d->paint_default) return GC_NONE;
             acr_gen1_paint_fill(paint, d->paint_default);
@@ -343,6 +369,7 @@ static garage_command paint_input(garage_ui *ui, garage_data *d, garage_action a
     if (a == GA_UP) ui->paint_channel = (ui->paint_channel + 2) % 3;
     if (a == GA_DOWN) ui->paint_channel = (ui->paint_channel + 1) % 3;
     if (a == GA_INFO) ui->paint_colour = (ui->paint_colour + 1) % 4;
+    if (a == GA_EXTRA) acr_gen1_paint_random(paint, part, (uint32_t)SDL_rand_bits());   /* B still undoes it */
     int step = 0;
     if (a == GA_LEFT) step = -1;
     if (a == GA_RIGHT) step = 1;
@@ -866,7 +893,7 @@ static void paint_page(const garage_ui *ui, const garage_data *d, float lx) {
             const int sel = i == ui->paint_part_cur;
             if (sel) ui_select(lx + 4, y - 3, PANEL_W - 8, 14);
             if (sel) acr_hud_text(lx + 14, y, k_paint_part[i], HILITE); else acr_hud_text(lx + 14, y, k_paint_part[i], WHITE);
-            if (i < PAINT_PARTS - 1) {   /* the part's four colours */
+            if (i < PAINT_ROW_RANDOM) {   /* the part's four colours */
                 const int part = k_paint_part_id[i] == ACR_GEN1_PAINT_GENERAL ? ACR_GEN1_PAINT_CORE : k_paint_part_id[i];
                 for (int c = 0; c < 4; ++c)
                     acr_hud_rect(lx + 130 + c * 26.0f, y - 2, 20, 11, shade8(paint[part][c][0]), shade8(paint[part][c][1]),
@@ -897,7 +924,7 @@ static void paint_page(const garage_ui *ui, const garage_data *d, float lx) {
         SDL_snprintf(line, sizeof line, "%2d", v);
         if (sel) acr_hud_text(lx + 200, y, line, HILITE); else acr_hud_text(lx + 200, y, line, WHITE);
     }
-    wrapped(lx + 10, 230, "LEFT/RIGHT: -1/+1  LB/RB: -2/+2  Y/TAB: NEXT COLOR  A: KEEP  B: CANCEL", 28, DIM);
+    wrapped(lx + 10, 230, "LEFT/RIGHT: -1/+1  LB/RB: -2/+2  Y/TAB: NEXT COLOR  X/F: RANDOM  A: KEEP  B: CANCEL", 28, DIM);
 }
 
 /* PERFORMANCE (Master of Arena's garage page, AC1Recomp menus-screens.md
@@ -1974,5 +2001,8 @@ void garage_draw(garage_ui *ui, const garage_data *d, float hud_w, int elapsed_m
         "A/B BACK",
         "UP/DOWN CHOOSE   A FIT / REMOVE   B BACK",
         "UP/DOWN CHOOSE   A SELECT   B BACK" };
-    ui_footer(hud_w, k_hints[ui->screen], ui->message_ms > 0 ? ui->message : NULL);
+    const char *hint = k_hints[ui->screen];
+    if (ui->screen == 5 && ui->paint_step == 1) hint = "UP/DOWN CHOOSE   A SELECT   X RANDOM   B BACK";
+    if (ui->screen == 5 && ui->paint_step == 2) hint = "A KEEP   X RANDOM   B CANCEL";
+    ui_footer(hud_w, hint, ui->message_ms > 0 ? ui->message : NULL);
 }
