@@ -1006,6 +1006,16 @@ static void missile_tick(acr_gen1_battle *b, int k) {
     }
     int32_t ux, uy, uz;
     vec_of(s->yaw, s->pitch, &ux, &uy, &uz);
+    if (is_unit(s->owner)) {
+        /* Mission units' seeking missiles (engine rows 0x800986BC): fly
+         * along their heading, 8 a tick faster up to the row's top speed.
+         * Ours: the row's stepper 0x8008A484 isn't read; no drift. */
+        int64_t sp = isqrt64((uint64_t)((int64_t)s->vx * s->vx + (int64_t)s->vy * s->vy + (int64_t)s->vz * s->vz)) +
+                     (int64_t)fl->thrust * 64;
+        if (sp > (int64_t)fl->top * 64) sp = (int64_t)fl->top * 64;
+        s->vx = (int32_t)(ux * sp / 4096); s->vy = (int32_t)(uy * sp / 4096); s->vz = (int32_t)(uz * sp / 4096);
+        return;
+    }
     int64_t vx = s->vx + (int64_t)ux * fl->thrust * 64 / 4096, vy = s->vy + (int64_t)uy * fl->thrust * 64 / 4096,
             vz = s->vz + (int64_t)uz * fl->thrust * 64 / 4096;
     const int64_t top = (int64_t)fl->top * 64;
@@ -1529,6 +1539,8 @@ static void blasts_tick(acr_gen1_battle *b) {
 }
 static void ac_bodies_step(acr_gen1_battle *b, int64_t was[][2]);
 
+#define UNIT_ARM_TICKS 20     /* stand-ins, see shots_step */
+#define UNIT_ARM_RANGE 800
 static void shots_step(acr_gen1_battle *b, int ticks) {
     for (int k = 0; k < ACR_GEN1_MAX_SHOTS; ++k) {
         acr_gen1_shot *s = &b->shot[k];
@@ -1582,7 +1594,12 @@ static void shots_step(acr_gen1_battle *b, int ticks) {
          * ACs); here the nearer of the two along the way wins. */
         int32_t wall_t = 0;
         int hits_wall = 0;
-        if (b->stage) {
+        /* A spec unit's shots clear the hull they sit on first (the giant
+         * tank's guns and pod are inside its collision, their muzzle
+         * joints aren't read): no wall for UNIT_ARM_TICKS / UNIT_ARM_RANGE. */
+        const int arming = from_unit && b->unit[s->owner - ACR_GEN1_MAX_FIGHTERS].brain >= ACR_GEN1_BRAIN_MT_SHORT &&
+                           (s->missile ? s->age < UNIT_ARM_TICKS : s->travelled < UNIT_ARM_RANGE);
+        if (b->stage && !arming) {
             const int32_t a[3] = { x0 / 64, y0 / 64, z0 / 64 }, e[3] = { s->x / 64, s->y / 64, s->z / 64 };
             hits_wall = acr_gen1_stage_segment(b->stage, a, e, &wall_t);
         }
@@ -2372,22 +2389,30 @@ static int unit_pick(const acr_gen1_battle *b, int ui, int32_t wake) {
     return pick;
 }
 
+/* Where a kind's shots leave (1/64 units): the front of its body, 2/3 up
+ * (the muzzle joints aren't read), `side` world units to its right. */
+static void unit_muzzle(const acr_gen1_unit *u, int32_t side, int32_t m[3]) {
+    int32_t fx, fz;
+    fwd_vec(u->yaw, &fx, &fz);
+    m[0] = u->x + side * fz / 4096 * 64 + fx * u->half / 4096 * 64;
+    m[1] = u->y - (int32_t)u->height * 2 / 3 * 64;
+    m[2] = u->z - side * fx / 4096 * 64 + fz * u->half / 4096 * 64;
+}
+
 /* A shot or seeking missile from unit ui along its gun (yaw / pitch off
  * world), `side` muzzle offset (world units, to its right). */
 static void unit_launch(acr_gen1_battle *b, int ui, const kind_rule *k, uint16_t yaw, int16_t pitch, int32_t side) {
     acr_gen1_unit *u = &b->unit[ui];
     acr_gen1_shot *s = free_shot(b);
     if (!s) return;
-    int32_t dx, dy, dz, fx, fz;
+    int32_t dx, dy, dz, m[3];
     vec_of(yaw, pitch, &dx, &dy, &dz);
-    fwd_vec(u->yaw, &fx, &fz);
+    unit_muzzle(u, side, m);
     s->active = 1;
     s->owner = (uint8_t)ACR_GEN1_UNIT(ui);
     s->attack = u->attack;
     s->wave_impact = u->impact;
-    s->x = u->x + side * fz / 4096 * 64 + fx * u->half / 4096 * 64;
-    s->y = u->y - (int32_t)u->height * 2 / 3 * 64;
-    s->z = u->z - side * fx / 4096 * 64 + fz * u->half / 4096 * 64;
+    s->x = m[0]; s->y = m[1]; s->z = m[2];
     const missile_row *row = NULL;
     for (size_t r = 0; k->missile && r < sizeof k_missile_rows / sizeof k_missile_rows[0]; ++r)
         if (k_missile_rows[r].type == k->missile) row = &k_missile_rows[r];
@@ -2421,8 +2446,9 @@ static int unit_aim(acr_gen1_battle *b, acr_gen1_unit *u, const kind_rule *k, co
     int in_box = 0;
     int32_t to_yaw = 0, to_pitch = 0;
     if (t) {
-        const int64_t dx = (t->x - u->x) / 64, dy = (t->y - t->up) / 64 - (u->y / 64 - u->height * 2 / 3),
-                      dz = (t->z - u->z) / 64;
+        int32_t m[3];
+        unit_muzzle(u, 0, m);
+        const int64_t dx = (t->x - m[0]) / 64, dy = (t->y - t->up - m[1]) / 64, dz = (t->z - m[2]) / 64;
         uint16_t yaw;
         int16_t pitch;
         dir_of(dx, dy, dz, &yaw, &pitch);
@@ -2443,9 +2469,13 @@ static int unit_aim(acr_gen1_battle *b, acr_gen1_unit *u, const kind_rule *k, co
     return ey >= -32 && ey <= 32 && ep >= -32 && ep <= 32;
 }
 
+/* The sight line, from the muzzle (where unit_launch puts its shots: its
+ * body's front, 2/3 up) to the target's middle. */
 static int unit_sees(acr_gen1_battle *b, const acr_gen1_unit *u, const tview *t) {
     if (!b->stage || !t) return 1;
-    const int32_t a[3] = { u->x / 64, u->y / 64 - u->height * 2 / 3, u->z / 64 };
+    int32_t m[3];
+    unit_muzzle(u, 0, m);
+    const int32_t a[3] = { m[0] / 64, m[1] / 64, m[2] / 64 };
     const int32_t e[3] = { t->x / 64, (t->y - t->up) / 64, t->z / 64 };
     int32_t hit_t;
     return !acr_gen1_stage_segment(b->stage, a, e, &hit_t);
@@ -2554,6 +2584,7 @@ static void kind_cannon(acr_gen1_battle *b, int ui, const kind_rule *k) {
     kind_gun_tick(b, ui, k, t);
 }
 
+#define LAUNCH_PITCH 768      /* stand-in: 67 degrees up */
 static void kind_launcher(acr_gen1_battle *b, int ui, const kind_rule *k) {
     acr_gen1_unit *u = &b->unit[ui];
     if (unit_thinks(b, ui)) u->target = (int8_t)unit_pick(b, ui, k->wake);
@@ -2565,9 +2596,12 @@ static void kind_launcher(acr_gen1_battle *b, int ui, const kind_rule *k) {
             uint16_t yaw;
             int16_t pitch;
             dir_of((tv.x - u->x) / 64, (tv.y - tv.up - u->y) / 64, (tv.z - u->z) / 64, &yaw, &pitch);
+            /* Out of the pod's top, nose up: the game launches along its
+             * muzzle joints (not read); a pod on a hull has to clear it. */
             const int32_t side = (u->side & 2 ? 1 : -1) * (int32_t)u->half / 2;
             u->side ^= 2;
-            unit_launch(b, ui, k, yaw, (int16_t)(pitch + 256 > 1024 ? 1024 : pitch + 256), side);
+            (void)pitch;
+            unit_launch(b, ui, k, yaw, LAUNCH_PITCH, side);
         }
         if (!u->burst) u->timer = k->wait;
         return;

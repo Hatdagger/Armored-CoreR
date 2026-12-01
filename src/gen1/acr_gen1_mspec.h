@@ -50,7 +50,7 @@ struct acr_gen1_battle;
  *   walks a spatial grid for the candidates; here the lowest number goes
  *   first. */
 #define ACR_GEN1_SECTIONS      512
-#define ACR_GEN1_SECTION_LINKS 8192
+#define ACR_GEN1_SECTION_LINKS 32768   /* mission 0: 320 sections, about 12,800 links */
 typedef struct acr_gen1_section {
     int16_t  lo[3], hi[3];     /* box, game axes (x not mirrored, y down), world units */
     int16_t  centre[3];        /* +0x10 */

@@ -1,0 +1,43 @@
+/* acr-mspec-check: reads every mission spec built into Armored-CoreR
+ * (data/missions/) and lists, per mission, what the runner can't play yet
+ * (acr_gen1_mspec.h "notes": unit kinds, conditions, actions, effects).
+ * Exit code 1 if a spec doesn't read, or a "full" one needs something the
+ * runner lacks (other than the cosmetic gaps listed in COSMETIC).
+ *   acr-mspec-check [game]      game: moa (default) */
+#include <stdio.h>
+#include <string.h>
+
+#include "acr_gen1_mspec.h"
+
+static const char *const COSMETIC[] = { "skip:cutscene hook", "fx:map_sprites" };
+
+int main(int argc, char **argv) {
+    const char *game = argc > 1 ? argv[1] : "moa";
+    static acr_gen1_mspec s;
+    int bad = 0, n = 0;
+    for (int slot = 0; slot < 100; ++slot) {
+        size_t len = 0;
+        const char *text = acr_gen1_mspec_builtin(game, slot, &len);
+        if (!text) continue;
+        ++n;
+        char err[128];
+        if (!acr_gen1_mspec_parse(text, len, &s, err, sizeof err)) {
+            printf("%s-m%02d  DOESN'T READ: %s\n", game, slot, err);
+            bad = 1;
+            continue;
+        }
+        printf("%s-m%02d  %-24s %-7s %2d events", game, slot, s.name, s.full ? "full" : "outline", s.events);
+        int blocking = 0;
+        for (int k = 0; k < s.notes; ++k) {
+            int cosmetic = 0;
+            for (size_t c = 0; c < sizeof COSMETIC / sizeof COSMETIC[0]; ++c) cosmetic |= !strcmp(s.note[k], COSMETIC[c]);
+            printf("  [%s%s]", s.note[k], cosmetic ? " (cosmetic)" : "");
+            blocking += !cosmetic;
+        }
+        if (!s.notes) printf("  (nothing missing)");
+        printf("\n");
+        if (s.full && blocking) bad = 1;
+    }
+    if (!n) { printf("no specs for \"%s\"\n", game); return 1; }
+    return bad;
+}

@@ -42,7 +42,8 @@ This is mostly an **arena demo**:
 - **GARAGE / PARTS SHOP:** build and paint your AC.
 - **ROGUE ARENA:** a run of fights with parts as prizes.
 - **NETWORK:** split screen, LAN and online versus and co-op.
-- **MISSIONS:** every disc mission loads, but each one is a "destroy everything" stand-in for now.
+- **MISSIONS:** every disc mission loads. Master of Arena's **Eliminate Fugitive** and **Destroy Giant Tank** play
+  their real rules (from their mission specs); the others use simpler stand-in rules for now.
 
 Buttons can be changed on **SYSTEM → SETTINGS → CONTROLS**. The game updates itself from **SYSTEM →
 SETTINGS → UPDATES**. More for Android in `docs/ANDROID.md`.

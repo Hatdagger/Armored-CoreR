@@ -380,10 +380,8 @@ static void action(reader *r, int i) {
         a->op = ACR_MSA_NOTE;
     }
 #undef HAS
-    if (a->op == ACR_MSA_REMOVE_POINT || a->op == ACR_MSA_KEEP_ALIVE) {
-        static const char *const k_names[] = { [ACR_MSA_REMOVE_POINT] = "remove_point", [ACR_MSA_KEEP_ALIVE] = "keep_alive" };
-        note(r, "act:", k_names[a->op]);
-    }
+    if (a->op == ACR_MSA_REMOVE_POINT) note(r, "act:", "remove_point");    /* read, not played yet */
+    if (a->op == ACR_MSA_KEEP_ALIVE) note(r, "act:", "keep_alive");
     ++s->acts;
 }
 
