@@ -919,6 +919,22 @@ static void cam_clip(const acr_gen1_stage *st, const float follow[3], float eye[
     cam_push_out(st, eye, 60, 100);
 }
 static int g_stage_id = 27, g_stage_on = 0;
+/* A fight's world, set before the fight looks at its stage. Two settings
+ * change what a fight computes, not only how it looks: MAP SIDE (the
+ * engine's x: where the ACs start and which way they face) and AI PILOTS
+ * (the computer pilots' brain). Offline they are the player's. Online both
+ * PCs take the standard ones whatever each has set (2026-11-30: one PC on
+ * OLD MIRROR, the other on AS ON DISC, same build and import: the ACs
+ * started on opposite sides and the match was out of step at its first
+ * check, step 60). */
+static void fight_world(int online) {
+    demo_stage_mirror = online ? 1 : g_settings.world_mirror;
+    if (online) acr_gen1_ai_set_options(ACR_GEN1_BRAIN_ORIGINAL, ACR_GEN1_STYLE_NATIVE);
+    else acr_gen1_ai_set_options(g_settings.ai_utility ? ACR_GEN1_BRAIN_UTILITY : ACR_GEN1_BRAIN_ORIGINAL, g_settings.ai_style);
+}
+/* Stage `id` is the one loaded, the side this fight wants (a stage loaded
+ * the other way round is loaded again). */
+static int stage_ready(int id) { return g_stage.ok && g_stage_id == id && g_stage.mirror == demo_stage_mirror; }
 /* AC TEST's own stage (-1: the open floor). Menu fights (missions, the Arena,
  * Rogue Arena, netplay) load their own stage over g_stage; AC TEST goes back to
  * this one (2026-11-30: after a mission, AC TEST opened on the mission's map). */
@@ -2744,8 +2760,9 @@ int main(int argc, char **argv) {
                     for (int k = 0; k < CYCLE; ++k)
                         if (g_stage_id == k_cycle[k]) { at = k + 1; want_id = at < CYCLE ? k_cycle[at] : -1; }
                 g_stage_on = 0;
+                fight_world(0);
                 while (want_id >= 0) {
-                    if (g_stage.ok && g_stage_id == want_id) { g_stage_on = 1; break; }
+                    if (stage_ready(want_id)) { g_stage_on = 1; break; }
                     demo_stage tmp;
                     if (demo_stage_load(dir, want_id, &tmp)) {
                         if (g_stage.ok) demo_stage_free(&g_stage);
@@ -3171,7 +3188,8 @@ int main(int argc, char **argv) {
                 g_rogue_prof = af->ai;
                 g_ai_mode = AI_ROGUE; g_autopilot = 0; two_players = 0;
                 human_plus = 0; g_plus2 = af->plus[1];
-                if (!(g_stage.ok && g_stage_id == af->stage)) {
+                fight_world(0);
+                if (!stage_ready(af->stage)) {
                     demo_stage tmp;
                     if (demo_stage_load(dir, af->stage, &tmp)) {
                         if (g_stage.ok) demo_stage_free(&g_stage);
@@ -3179,7 +3197,7 @@ int main(int argc, char **argv) {
                         g_stage_id = af->stage;
                     }
                 }
-                g_stage_on = g_stage.ok && g_stage_id == af->stage;
+                g_stage_on = stage_ready(af->stage);
                 def->stage = def2->stage = battle.stage = g_stage_on ? &g_stage.collision : NULL;
                 const int32_t limit_ = arena_round_ms();
                 g_round_clock = limit_ > 0;
@@ -3218,7 +3236,8 @@ int main(int argc, char **argv) {
                 g_paint_on[1] = 1; memcpy(g_paint[1], mf->colours[1], sizeof g_paint[1]);
                 g_ai_mode = ACR_GEN1_AI_BALANCED; g_autopilot = 0; two_players = 0;
                 human_plus = 0; g_plus2 = 0;
-                if (!(g_stage.ok && g_stage_id == mf->stage)) {
+                fight_world(0);
+                if (!stage_ready(mf->stage)) {
                     demo_stage tmp;
                     if (demo_stage_load(dir, mf->stage, &tmp)) {
                         if (g_stage.ok) demo_stage_free(&g_stage);
@@ -3226,7 +3245,7 @@ int main(int argc, char **argv) {
                         g_stage_id = mf->stage;
                     }
                 }
-                g_stage_on = g_stage.ok && g_stage_id == mf->stage;
+                g_stage_on = stage_ready(mf->stage);
                 def->stage = def2->stage = battle.stage = g_stage_on ? &g_stage.collision : NULL;
                 const int32_t limit_ = missions_round_ms();
                 g_round_clock = limit_ > 0;
@@ -3312,7 +3331,8 @@ int main(int argc, char **argv) {
                 g_rogue_prof = rf->ai;
                 g_ai_mode = AI_ROGUE; g_autopilot = 0; two_players = 0;
                 human_plus = rf->plus[0] > 0; g_plus2 = rf->plus[1];
-                if (!(g_stage.ok && g_stage_id == rf->stage)) {
+                fight_world(rf->online);   /* online co-op: the standard world on both PCs */
+                if (!stage_ready(rf->stage)) {
                     demo_stage tmp;
                     if (demo_stage_load(dir, rf->stage, &tmp)) {
                         if (g_stage.ok) demo_stage_free(&g_stage);
@@ -3320,7 +3340,7 @@ int main(int argc, char **argv) {
                         g_stage_id = rf->stage;
                     }
                 }
-                g_stage_on = g_stage.ok && g_stage_id == rf->stage;
+                g_stage_on = stage_ready(rf->stage);
                 def->stage = def2->stage = battle.stage = g_stage_on ? &g_stage.collision : NULL;
                 set_rate(&clock, def, g_tick_rate);
                 set_rate(&clock, def2, g_tick_rate);
@@ -3597,8 +3617,9 @@ int main(int argc, char **argv) {
             if (scmd == SM_VERSUS_GO) {
                 const int want_id = split_menu_stage(&smenu);
                 g_stage_on = 0;
+                fight_world(0);
                 if (want_id > 0) {
-                    if (g_stage.ok && g_stage_id == want_id) g_stage_on = 1;
+                    if (stage_ready(want_id)) g_stage_on = 1;
                     else {
                         demo_stage tmp;
                         if (demo_stage_load(dir, want_id, &tmp)) {
@@ -3847,8 +3868,9 @@ int main(int argc, char **argv) {
                 /* AC TEST's own stage, not the last menu fight's (a mission's map
                  * would bring its units and script along). */
                 g_stage_on = 0;
+                fight_world(0);
                 if (g_test_stage >= 0) {
-                    if (g_stage.ok && g_stage_id == g_test_stage) g_stage_on = 1;
+                    if (stage_ready(g_test_stage)) g_stage_on = 1;
                     else {
                         demo_stage tmp;
                         if (demo_stage_load(dir, g_test_stage, &tmp)) {
@@ -4011,7 +4033,8 @@ int main(int argc, char **argv) {
                             demo_load(dir, parts_ai[k], &ac_data[2 + k], err, sizeof err);
                         }
                         if (coop) SDL_Log("netplay: co-op against %d AI (%s)", net_info.coop_ai, acr_gen1_ai_preset_name(net_info.ai_preset));
-                        if (net_info.stage > 0 && !(g_stage.ok && g_stage_id == net_info.stage)) {
+                        fight_world(1);            /* the standard map side and AI on both PCs, whatever each has in SETTINGS */
+                        if (net_info.stage > 0 && !stage_ready(net_info.stage)) {
                             demo_stage tmp;
                             if (demo_stage_load(dir, net_info.stage, &tmp)) {
                                 if (g_stage.ok) demo_stage_free(&g_stage);
@@ -4019,13 +4042,14 @@ int main(int argc, char **argv) {
                                 g_stage_id = net_info.stage;
                             }
                         }
-                        g_stage_on = net_info.stage > 0 && g_stage.ok && g_stage_id == net_info.stage;
+                        g_stage_on = net_info.stage > 0 && stage_ready(net_info.stage);
                         g_tick_rate = 60;          /* netplay always runs 60 steps a second */
                         g_ai_mode = 0;
                         g_autopilot = 0;
                         human_plus = 0;
                         g_rogue_fight = 0;         /* left over from an Arena fight / mission: would add its mission rule on this PC only */
                         g_plus2 = 0;               /* left over from Rogue Arena: would give P2 Human PLUS on this PC only */
+                        g_plus_ai[0] = g_plus_ai[1] = 0;   /* the same for the co-op AI ACs */
                         g_landing_anim = 0;        /* a local test toggle: both PCs must run the same rules */
                         show_help = 0;             /* test readouts off: no test keys online */
                         two_players = 1;
@@ -4053,6 +4077,9 @@ int main(int argc, char **argv) {
                         battle.gen1_rate = def->gen1_rate;
                         SETUP_FIGHTERS();
                         NET_CLEAN_START();
+                        /* Testing aid: ACR_NET_TEST_DESYNC=1 on one copy starts player 2
+                         * 7 AP short there, to see the desync screen and its report. */
+                        if (SDL_getenv("ACR_NET_TEST_DESYNC")) battle.f[1].ap -= 7;
                         net_start = battle;
                         net_start.rng = net_info.seed;
                         net_start.tick_phase = 0;  /* left over from earlier play, different on each PC */
@@ -4295,7 +4322,11 @@ int main(int argc, char **argv) {
                 const int n = acr_rb_write(&net_rb, pkt, sizeof pkt);
                 if (n) net_link_send(net, pkt, n, now_ms);
             }
-            net_link_pump(net, now_ms);
+            /* Menu messages go out here too (fight = 1: sending only): the
+             * desync report's. Until 2026-11-30 nothing sent them during a
+             * NETWORK match, so the report never reached the other PC and
+             * the desync screen never named what differed. */
+            net_link_service(net, now_ms, 1);
             battle = net_rb.cur.b;
             if (ran) for (int k = 0; k < ACR_GEN1_MAX_FIGHTERS; ++k) prevs[k] = before[k];
             round_ms = net_rb.cur.round_ms;

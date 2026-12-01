@@ -511,7 +511,9 @@ int demo_stage_mirror = 1;
 
 int demo_stage_load(const char *dir, int id, demo_stage *out) {
     SDL_memset(out, 0, sizeof *out);
+    const int mirror_before = acr_gen1_world_mirror;
     acr_gen1_world_mirror = demo_stage_mirror;   /* the setting, taken as a stage loads */
+    out->mirror = demo_stage_mirror;
     char path[1024];
     SDL_snprintf(path, sizeof path, "%s/stages/%02d/collision.obj", dir, id);
     char *coll = mirror_obj(load_text(path));
@@ -659,7 +661,10 @@ int demo_stage_load(const char *dir, int id, demo_stage *out) {
         out->half = (hx < hz ? hx : hz) * 7 / 10;
     }
     SDL_free(coll); SDL_free(toml); SDL_free(vis); SDL_free(mtl);
-    if (!ok) demo_stage_free(out);
+    if (!ok) {
+        demo_stage_free(out);
+        acr_gen1_world_mirror = mirror_before;   /* nothing loaded: the stage still in use keeps its side */
+    }
     return ok;
 }
 
