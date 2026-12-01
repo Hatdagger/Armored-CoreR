@@ -10,7 +10,7 @@ Project doc `claude/moa-missions-acr-plan.md`).
 
 | What | Where |
 |---|---|
-| The specs (research, not game data) | `data/missions/moa/moa-mNN.json`, copied from ACG1PLUS `docs/research/missions/moa/specs/` (branch `missions/moa-unit-kinds`). Built into the program by `cmake/acr_embed_specs.cmake`. |
+| The specs (research, not game data) | `data/missions/moa/moa-mNN.json`, copied from ACG1PLUS `docs/research/missions/moa/specs/` (main since PR #49). Built into the program by `cmake/acr_embed_specs.cmake`. |
 | The format | ACG1PLUS `docs/research/missions/moa/mission-spec.md` (`acg1-mission-spec/1`) |
 | Reader + runner | `src/gen1/acr_gen1_mspec.{h,c}` (JSON read with the vendored `src/third_party/jsmn`, MIT) |
 | Unit kinds (enemy behaviour) | `src/gen1/acr_gen1_battle.c`, "Unit kinds from mission specs" (`k_kind_rules`) |
@@ -60,7 +60,7 @@ The aim box (range, up / down, left / right off the unit's facing) and the gun's
   From straight in front of the tank they hit the tank's own front; from behind and the sides they reach you.
 - The heavy guns' shot (class 7) isn't decoded: a plain shot at 700 a tick stands in.
 - mt-short's 8 direction weights are a reading of the bytes at module `0x800A8798`; left / right may be swapped
-  (live tests 85, 99).
+  (ACG1PLUS live tests 89, 103).
 - A unit's slot (for its think tick) is its number in the fight.
 - Radio lines stay 3 seconds for `radio_idle` (the radio's own timing isn't read).
 - Wrecks that keep smoking (m15) are drawn as a grey puff every 8 ticks (matched by eye).
