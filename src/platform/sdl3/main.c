@@ -920,7 +920,7 @@ static uint8_t g_paint_default[4][3];   /* the disc's default colours (models/co
  * garage, player 2's a copy of them offline (the same build), each
  * player's own online. */
 static uint16_t g_options[2];
-static int modern_of(int who) { return (g_options[who] & ACR_GEN1_OPTION_MODERN) != 0; }
+static int modern_of(int who) { return ACR_GEN1_MODERN_ENABLED && (g_options[who] & ACR_GEN1_OPTION_MODERN) != 0; }
 static const char *g_import_dir = "";
 /* The arena: Green Silo (stage 27) when the import has it; F7 cycles Green
  * Silo, Ocean Platform (39), mission map 11 (the four-pillar hall, the P4
@@ -2169,9 +2169,16 @@ int main(int argc, char **argv) {
         if (acr_gen1_arena_prize_part(p, &pc, &pi)) g_catalog.part[pc][pi].for_sale = 0;
     }
     hangar_open(parts);
+#if ACR_GEN1_MODERN_ENABLED
     /* SP-MODERN is there from the start, older saves included. */
     if (!g_hangar.owned[ACR_GEN1_CAT_OPTION][ACR_GEN1_OPTION_MODERN_BIT])
         g_hangar.owned[ACR_GEN1_CAT_OPTION][ACR_GEN1_OPTION_MODERN_BIT] = 1;
+#else
+    /* SP-MODERN shelved: a save that owns or fits it loses it (no refund: it was free). */
+    g_hangar.owned[ACR_GEN1_CAT_OPTION][ACR_GEN1_OPTION_MODERN_BIT] = 0;
+    g_hangar.options &= (uint16_t)~ACR_GEN1_OPTION_MODERN;
+    g_hangar.stock[ACR_GEN1_CAT_OPTION][ACR_GEN1_OPTION_MODERN_BIT] = 0;
+#endif
     g_options[0] = g_options[1] = g_part_args ? 0 : g_hangar.options;
     /* An update that needs more from the disc reads it here, on the first
      * start of the new build, by itself: the player sees a notice while it

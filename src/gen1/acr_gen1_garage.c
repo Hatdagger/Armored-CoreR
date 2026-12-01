@@ -25,7 +25,9 @@ void acr_gen1_hangar_new(acr_gen1_hangar *h, const uint8_t start[ACR_GEN1_SLOT_C
         if (start[s] < ACR_GEN1_PART_MAX) ++h->owned[acr_gen1_slot_category((acr_gen1_slot)s)][start[s]];
     }
     h->options = start_options;
+#if ACR_GEN1_MODERN_ENABLED
     h->owned[ACR_GEN1_CAT_OPTION][ACR_GEN1_OPTION_MODERN_BIT] = 1;   /* the choice is there from the start */
+#endif
     for (unsigned b = 0; b < ACR_GEN1_OPTION_MAX; ++b)
         if (start_options & (1u << b)) ++h->owned[ACR_GEN1_CAT_OPTION][b];
 }
@@ -378,6 +380,10 @@ acr_gen1_result acr_gen1_garage_option(acr_gen1_hangar *h, const acr_gen1_catalo
 }
 
 void acr_gen1_catalog_add_own_parts(acr_gen1_catalog *c, char name[24]) {
+#if !ACR_GEN1_MODERN_ENABLED
+    (void)c; (void)name;   /* SP-MODERN shelved: not in the catalogue (acr_gen1_compile.h) */
+    return;
+#endif
     acr_gen1_catalog_part *p = &c->part[ACR_GEN1_CAT_OPTION][ACR_GEN1_OPTION_MODERN_BIT];
     memset(p, 0, sizeof *p);
     p->present = 1;

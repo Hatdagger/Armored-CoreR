@@ -102,6 +102,13 @@ typedef struct acr_gen1_motion {
  * nothing else can be fitted with it, and it fits any core. */
 #define ACR_GEN1_OPTION_MODERN_BIT     13u
 #define ACR_GEN1_OPTION_MODERN         0x2000u /* SP-MODERN */
+/* SP-MODERN is shelved until it is developed further (2026-12-01): with 0
+ * it isn't in the shop or the garage, no save owns or fits it (old saves
+ * have it taken off), and no pilot flies modern, online peers included.
+ * The code stays; set 1 to bring it back (docs/MODERN-CONTROLS.md). */
+#ifndef ACR_GEN1_MODERN_ENABLED
+#define ACR_GEN1_MODERN_ENABLED        0
+#endif
 
 void acr_gen1_compile(const acr_gen1_build *b, acr_gen1_stats *out);
 
@@ -115,7 +122,7 @@ void acr_gen1_human_plus_energy(acr_gen1_stats *s, unsigned level);
  * any Human PLUS benefit added later, don't apply: this gives the level to
  * use for them (0 = none). */
 static inline unsigned acr_gen1_human_plus_level(unsigned level, uint16_t option_mask) {
-    return (option_mask & ACR_GEN1_OPTION_MODERN) ? 0u : level;
+    return (ACR_GEN1_MODERN_ENABLED && (option_mask & ACR_GEN1_OPTION_MODERN)) ? 0u : level;
 }
 void acr_gen1_motion_from_stats(const acr_gen1_stats *s, acr_gen1_motion *out);
 

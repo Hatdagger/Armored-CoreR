@@ -2,6 +2,19 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-01: SP-MODERN shelved
+
+**Why.** Owner: take the modern controls option part out for now, until it is developed further.
+
+**Now.** `ACR_GEN1_MODERN_ENABLED` (`src/gen1/acr_gen1_compile.h`) is 0. `acr_gen1_catalog_add_own_parts` adds
+nothing, so SP-MODERN isn't in the shop or garage; a new game doesn't own it; on start a save that owns or fits it
+loses it (`main.c`, after `hangar_open`); saved builds carrying it load without it (option not in the catalogue);
+`modern_of` is always 0, so no pilot flies modern, an online peer on an older build included; Human PLUS always
+gets its full level. Dual Analog (P1 / P2 STICKS) is untouched. All the modern code and its sim/battle tests stay.
+
+**Way back.** Set `ACR_GEN1_MODERN_ENABLED` to 1 (or revert this merge). Saves that lost it get it back on the next
+start, unfitted.
+
 ## 2026-12-01: Each blade's own skin in the garage and shop
 
 **Why.** Owner: after the white-blade fix every blade still showed the same teal pattern; the original shop gives
