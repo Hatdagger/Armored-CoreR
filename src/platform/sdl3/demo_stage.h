@@ -11,6 +11,7 @@
 typedef struct demo_stage {
     int ok;
     int id;
+    int mirror;                     /* the map side it was loaded with (demo_stage_mirror then) */
     char name[32];
     acr_gen1_stage collision;
     int32_t start[2][4];            /* x, y (down), z, facing */

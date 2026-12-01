@@ -110,6 +110,7 @@ void demo_units_free(demo_units *u) {
 int demo_units_load(const char *import_dir, int map, demo_units *u) {
     SDL_memset(u, 0, sizeof *u);
     u->map = map;
+    u->mirror = acr_gen1_world_mirror;   /* positions and facings below are read for this side */
     char path[1100];
     SDL_snprintf(path, sizeof path, "%s/stages/%02d/objects.toml", import_dir, map);
     char *text = load_text(path);
@@ -466,7 +467,7 @@ int demo_units_join(demo_units *u, const char *import_dir, int map, acr_gen1_bat
     for (int i = 0; i < u->objects; ++i) u->object[i].unit = -1;
     acr_gen1_mission_start(b, -1);
     if (!acr_gen1_mission_map_ok(map)) return 0;
-    if (u->map != map) {
+    if (u->map != map || u->mirror != acr_gen1_world_mirror) {
         demo_units_free(u);
         demo_units_load(import_dir, map, u);
     }
@@ -484,7 +485,7 @@ int demo_units_join(demo_units *u, const char *import_dir, int map, acr_gen1_bat
 
 int demo_units_borrow(demo_units *u, const char *import_dir, int from_map, int record, const acr_gen1_mission_spot *spots,
                       int n, acr_gen1_battle *b, const acr_gen1_stage *stage) {
-    if (u->map != DEMO_UNITS_BORROWED + from_map) {
+    if (u->map != DEMO_UNITS_BORROWED + from_map || u->mirror != acr_gen1_world_mirror) {
         demo_units_free(u);
         demo_units_load(import_dir, from_map, u);
         u->map = DEMO_UNITS_BORROWED + from_map;

@@ -2,6 +2,49 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-11-30: Online: out of step at step 60 fixed (MAP SIDE differed); maps are as on the discs on every copy
+
+**Why.** Owner: still OUT OF STEP WITH THE OTHER PC, FIRST DIFFERENT AT STEP 60, two devices on the same build and
+import, and no "what differs" line under it.
+
+**Cause, reproduced here** (two copies, same build, same import, one with MAP SIDE on AS ON DISC and one never
+touched: out of step at step 60 every time; the same two copies with the setting equal: in step).
+- MAP SIDE (2026-11-29) changes the engine's x, so it changes where the ACs start and which way they face. Green
+  Silo's starts are at x -5000 / +5000: with the setting different on the two PCs, each PC put player 1 where the other
+  put player 2. Nothing sent or checked the setting.
+- The setting was never really standard. `settings.c` has three lists of the standard values; the 2026-11-29 change
+  added the new value to two of them and missed the one the game starts with (`g_settings`, two values short), so a
+  copy started on OLD MIRROR. Pressing STANDARD on the DISPLAY page (or changing MAP SIDE) gave AS ON DISC. Leaving
+  SETTINGS saved whichever it was (`map_side = 0` on a copy that never touched it). One device had it on, one off.
+  The earlier checks here always ran two copies with one settings file, so they agreed.
+- The desync report (#155) never arrived in a NETWORK match: menu messages were only sent by
+  `net_link_service`, which only Rogue Arena co-op called. So the screen stayed at two lines.
+- Same kind, not yet seen: AI PILOTS (brain / style) is read by the co-op AI ACs, per PC; and the co-op AI ACs'
+  Human PLUS levels could be left over from a Rogue Arena co-op fight on one PC.
+
+**Now.**
+- `main.c` `fight_world(online)`, called where every fight picks its stage: offline the player's MAP SIDE and AI
+  PILOTS; **online (NETWORK matches and Rogue Arena co-op online) always AS ON DISC and the original AI on both PCs**,
+  whatever each has in SETTINGS. `stage_ready(id)`: a stage loaded the other way round is loaded again
+  (`demo_stage.mirror`; mission units too, `demo_units.mirror`), so MAP SIDE now also applies from the next fight,
+  not only the next different stage. A stage that fails to load leaves the side as it was.
+- `settings.c`: one list, `SETTINGS_STANDARD`, for the start values, STANDARD and `settings_defaults`. MAP SIDE is
+  saved as `maps_as_on_disc`; the old `map_side` line is no longer read (it was 0 on every copy that had opened
+  SETTINGS, chosen or not). **So every copy starts on AS ON DISC once; OLD MIRROR has to be picked again** if wanted.
+- NETWORK match: `net_link_service(net, now, 1)` each frame, so the report goes out. The desync screen now shows
+  e.g. "AT START: P2 WEAPONS" / "DIFFERENT: P2 WEAPONS" (checked on screen); the log has "netplay: desync report".
+- NETWORK match start: the co-op AI ACs' Human PLUS levels are cleared.
+- Testing aid: `ACR_NET_TEST_DESYNC=1` on one copy starts player 2 7 AP short there (shows the desync screen).
+- No change to the fight rules or the link: `ACR_REPLAY_RULES` and the link version stay. Both devices need this
+  build (the build check already asks for that).
+
+**Checked here** (PC build against a build with Android's floating-point habits, different ACs): host OLD MIRROR /
+guest standard, guest OLD MIRROR / host standard, old `map_side` lines: all in step, 22 checks over 23 s of moving,
+boosting and firing. All 37 tests pass. Not checked: two real devices.
+
+**Way back.** Revert the PR. Settings alone: read `map_side` again in `settings_load`. Online side alone: make
+`fight_world` use `g_settings.world_mirror` for `online` too (the desync comes back when the two differ).
+
 ## 2026-11-30: Ravens beaten in missions leave the arena list (as the MoA disc does it)
 
 **Why.** Owner: he remembered fighting mission-beaten Ravens for rewards after finishing the game. Chat 4 had built a

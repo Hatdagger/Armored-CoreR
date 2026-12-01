@@ -17,6 +17,12 @@ Both PCs need the same disc imported (the game checks and refuses the
 match with a message if the part, animation or stage files differ). Each
 player flies their own garage build.
 
+Two settings change what a fight computes, so online both PCs use the
+standard ones whatever each has set: MAP SIDE is always AS ON DISC and the
+co-op AI ACs always fly the original AI (SETTINGS > AI PILOTS is for
+offline play). Before 2026-11-30 a different MAP SIDE on the two PCs put
+the match out of step at its first check (step 60).
+
 In the game: **NETWORK** on the main menu.
 
 - **HOST A MATCH** (pick the mode, AI pilot, stage and input delay first
@@ -67,6 +73,13 @@ Rogue Arena co-op (the host's run).
 
 Testing a bad connection (each side's own sending, so use it on both):
 `--net-lag 50` (ms each way), `--net-jitter 20`, `--net-loss 5` (percent).
+
+Testing the desync screen: `ACR_NET_TEST_DESYNC=1` on one copy starts
+player 2 7 AP short on that copy. Both show OUT OF STEP, FIRST DIFFERENT
+AT STEP 60, then "AT START: P2 WEAPONS" and "DIFFERENT: P2 WEAPONS".
+When checking netplay with two copies on one PC, give each its own
+settings (`ACR_SETTINGS=file`, or its own `XDG_DATA_HOME`): two copies
+sharing one settings file hid the 2026-11-30 desync.
 
 On screen: each PC shows its own player full screen. Rounds are two
 minutes; the next one starts by itself 5 seconds after a round ends (the

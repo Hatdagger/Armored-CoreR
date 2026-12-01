@@ -55,6 +55,7 @@ typedef struct demo_unit_motion {
 
 typedef struct demo_units {
     int map;                            /* -1 = nothing loaded */
+    int mirror;                         /* the map side they were loaded for (acr_gen1_world_mirror then) */
     int models, objects, drawn;         /* drawn: objects with a model */
     demo_unit_model model[DEMO_UNIT_MODELS];
     demo_unit_object object[DEMO_UNIT_OBJECTS];

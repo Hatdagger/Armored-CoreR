@@ -208,7 +208,12 @@ against the ACs.
 - Armored-CoreR's own P4 spots (map 11, symmetrical) stay as they were.
 
 **Switch:** SYSTEM > SETTINGS > DISPLAY > MAP SIDE: AS ON DISC (fix, standard) or OLD MIRROR. It's saved as
-`map_side` in settings.toml and takes effect from the next stage loaded.
+`maps_as_on_disc` in settings.toml and takes effect from the next fight (the stage is loaded again if it was
+loaded the other way round). Online it isn't used: both PCs always play AS ON DISC.
+
+**2026-11-30:** until then a copy really started on OLD MIRROR (the start values in `settings.c` were two short),
+and the setting was saved as `map_side`, 0 on every copy that had opened SETTINGS. That line is no longer read, so
+every copy is on AS ON DISC unless OLD MIRROR is picked again (CHANGELOG, "out of step at step 60 fixed").
 
 **To revert:** set MAP SIDE to OLD MIRROR, or revert the merge commit. Tests `gen1_units`, `gen1_stage`
 and `gen1_gimmick` run in the old mode (their fixtures are in old x); `gen1_stage` also checks the fix on.

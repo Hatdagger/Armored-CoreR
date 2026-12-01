@@ -12,7 +12,12 @@
 #define DIM UI_DIM
 #define HILITE UI_HILITE
 
-game_settings g_settings = { 0, 1, 0, 1, 7, 7, 7, 0, 0 };
+/* The standard settings, in one place (2026-11-30: the list here was two
+ * values short of the struct, so a copy that had never had MAP SIDE changed
+ * started on the old mirrored maps while SETTINGS showed "standard" as AS ON
+ * DISC; two such copies fell out of step online at the first check). */
+#define SETTINGS_STANDARD { 0, 1, 0, 1, 7, 7, 7, 0, 0, 0, 1 }
+game_settings g_settings = SETTINGS_STANDARD;
 
 static const int k_sizes[SETTINGS_WINDOW_SIZES][2] = {
     { 960, 540 }, { 1280, 720 }, { 1600, 900 }, { 1920, 1080 }, { 2560, 1440 },
@@ -25,7 +30,7 @@ void settings_window_size(int index, int *w, int *h) {
 }
 
 void settings_defaults(void) {
-    const game_settings d = { 0, 1, 0, 1, 7, 7, 7, 0, 0, 0, 1 };
+    const game_settings d = SETTINGS_STANDARD;
     g_settings = d;
 }
 
@@ -70,7 +75,10 @@ void settings_load(void) {
     s->ai_utility = file_value(t, "ai_utility", s->ai_utility, 0, 1);
     s->ai_style = file_value(t, "ai_style", s->ai_style, 0, 2);
     s->gen2_test = file_value(t, "gen2_test_opponent", s->gen2_test, 0, 2);
-    s->world_mirror = file_value(t, "map_side", s->world_mirror, 0, 1);
+    /* "maps_as_on_disc", not the older "map_side": until 2026-11-30 every visit to
+     * SETTINGS wrote map_side = 0 (the short list above), so that line says
+     * nothing about what the player chose and is no longer read. */
+    s->world_mirror = file_value(t, "maps_as_on_disc", s->world_mirror, 0, 1);
 #if !ACR_GEN2
     s->gen2_test = 0;   /* release gate: Gen 2 test AC hidden */
 #endif
@@ -94,7 +102,7 @@ int settings_save(void) {
         "ai_utility       = %d   # 0 original arena AI, 1 ACR utility brain (hard) everywhere\n"
         "ai_style         = %d   # original AI: 0 each opponent's own disc, 1 Phantasma, 2 Master of Arena\n"
         "gen2_test_opponent = %d # AC TEST opponent: 0 Gen 1, 1 AC2 test AC still, 2 AC2 test AC with AI (Gen 2)\n"
-        "map_side         = %d   # 1 maps as on the discs, 0 the old mirrored maps (before 2026-11-29)\n",
+        "maps_as_on_disc  = %d   # 1 maps as on the discs (standard), 0 the old mirrored maps (before 2026-11-29)\n",
         g_settings.fullscreen, g_settings.window, w, h, g_settings.hud_wide, g_settings.smooth_anim,
         g_settings.fx_volume, g_settings.menu_volume, g_settings.music_volume, g_settings.ai_utility, g_settings.ai_style, g_settings.gen2_test,
         g_settings.world_mirror);
@@ -163,7 +171,7 @@ int settings_input(settings_ui *ui, garage_action a) {
     }
     if (a != GA_OK) return 0;
     if (ui->cur == values) {   /* STANDARD: this page's defaults */
-        const game_settings d = { 0, 1, 0, 1, 7, 7, 7, 0, 0, 0, 1 };
+        const game_settings d = SETTINGS_STANDARD;
         if (ui->page == SETTINGS_PAGE_AI) {
             g_settings.ai_utility = d.ai_utility; g_settings.ai_style = d.ai_style; g_settings.gen2_test = d.gen2_test;
         } else if (ui->page == 0) {
