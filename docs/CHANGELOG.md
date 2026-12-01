@@ -2,6 +2,16 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-11-30: AC TEST keeps its own stage
+
+**Why.** Owner's play-test: after a mission, AC TEST opened on that mission's map (with its units). AC TEST never chose
+a stage; it used whatever the last menu fight (mission, Arena, Rogue Arena, netplay) had loaded.
+
+**Now** (`src/platform/sdl3/main.c`): `g_test_stage` holds AC TEST's stage, set at start (Green Silo, or `ACR_STAGE`)
+and by the F7 / BACK+LEFT stage cycle while in AC TEST. Starting AC TEST loads that stage again and goes back to a
+1v1 fight (`battle.count = 0`; a solo MoA mission flew with 1).
+
+**Way back.** Revert the PR, or delete the stage block at the top of `if (gcmd == GC_TEST)`.
 ## 2026-11-30: M118-TD (ammo pack) adds ammo
 
 **Why.** Owner's play-test: M118-TD, which should carry more ammo into a mission, did nothing. It has no attack value,
