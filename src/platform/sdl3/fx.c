@@ -1336,7 +1336,7 @@ static void dome_spawn(const float p[3], int rec, float delay_ms) {
     while (i < FX_DOMES && g_dome[i].on) ++i;
     if (i == FX_DOMES) return;
     g_dome[i].on = 1;
-    g_dome[i].kind = (uint8_t)(rec == 18 ? 2 : rec == 5 ? 1 : 0);
+    g_dome[i].kind = (uint8_t)(rec == 18 ? 2 : rec == 5 || rec == 11 ? 1 : 0);
     memcpy(g_dome[i].p, p, sizeof g_dome[i].p);
     g_dome[i].age = -delay_ms;
     /* a random turn on all three axes, as the spawner sets */

@@ -85,6 +85,20 @@ near / far 12,000 / 14,000, attached to the shell (`0x80052D9C`). No flight soun
 (cannon fire `0x80082084`): id 0 (GN230) / 53 (IR24) at 120, at the muzzle (`0x80052E70` = `0x80052D9C` with
 near / far 8,000 / 10,000). Model shots (C, `0x8008E8C4`): their own sound (C +8) at 100 at the muzzle.
 
+## 6. Weapon arms
+
+From the import's part files (C record +0x17) and the energy shot update `0x8008D584`:
+
+| Arm | Shot | End |
+|---|---|---|
+| AW-DC/2 (arm grenade) | C model 49 | explosion #0 (big) + flash; flash record 7 (no hit sound) |
+| AW-XC5500 | C model 56 | explosion #5 (medium) + fireball flash 340 |
+| AW-XC65 (plasma arm) | D energy streak, sprite 34 | on an AC: hot-glow flash 256, 31 chips; on a wall / floor: **explosion #11** (same growth as #5) with attack / 8, impact / 4 (`0x8008D68C`: life out, end point set at fire time, surface kind 1, shot sprite 34) |
+| AW-RF105, AW-RF120, AW-R/4 | C models 53 / 54 | no explosion model: fireball flash only |
+
+D shots precompute their stage end point at fire time (+0x2A..+0x2E, surface kind +0x30: 1 plain, 2 special
+= blast ring `0x8008BA40`, 0 = none in range). Only sprite 34 (AW-XC65) turns the plain end into an explosion.
+
 ## Next, not done
 
 Missile body model 48 and the exhaust flares from the flight table; the ignition / flight-loop sounds;

@@ -1477,7 +1477,7 @@ static void bodies_step(acr_gen1_battle *b);
  * +6 / +8, byte 1): start scale, growth, its change a tick, falloff, life. */
 static const struct { uint8_t rec; int16_t start, growth, change, falloff; uint8_t life; } k_blast[3] = {
     { 0, 100, 512, -26, 9000, 15 },      /* #0: WG-PB26, AW-DC/2, the timed shells */
-    { 5, 100, 400, -40, 4600, 10 },      /* #5: medium model shots; missile flight kinds 2-4 */
+    { 5, 100, 400, -40, 4600, 10 },      /* #5: medium model shots; missile flight kinds 2-4 (#11, AW-XC65's, the same) */
     { 18, 200, 1000, -29, 15000, 20 },   /* #18: missile flight kind 5 (WM-AT) */
 };
 
@@ -1496,12 +1496,12 @@ static void spawn_blast(acr_gen1_battle *b, int owner, const acr_gen1_weapon *w,
         rec = s->flight.kind == 5 ? 18 : 5;
     } else {
         if (!w->blast_on) return;
-        rec = w->blast == 5 ? 5 : 0;
+        rec = w->blast == 5 || w->blast == 11 ? w->blast : 0;
     }
     acr_gen1_blast *bl = NULL;
     for (int k = 0; k < ACR_GEN1_MAX_BLASTS; ++k) if (!b->blast[k].active) { bl = &b->blast[k]; break; }
     if (!bl) return;
-    const int r = rec == 18 ? 2 : rec == 5 ? 1 : 0;
+    const int r = rec == 18 ? 2 : rec == 5 || rec == 11 ? 1 : 0;   /* #11 grows as #5 */
     memset(bl, 0, sizeof *bl);
     bl->active = 1;
     bl->owner = (uint8_t)owner;
@@ -1661,7 +1661,9 @@ static void shots_step(acr_gen1_battle *b, int ticks) {
             if (w && (s->y > 0 || w->timed)) spawn_blast(b, s->owner, w, s, s->x, s->y > 0 ? 0 : s->y, s->z);
             s->active = 0;
         }
-        if (was_active && !s->active && w && (hits_ac || hits_wall)) {
+        /* AW-XC65's blast (#11) is for walls and the floor only. */
+        const int ac_first = hits_ac && !(hits_wall && wall_t < target_t);
+        if (was_active && !s->active && w && (hits_ac || hits_wall) && !(ac_first && w->blast == 11 && !s->missile)) {
             int32_t ex = s->x, ey = s->y, ez = s->z;
             if (hits_wall && !(hits_ac && target_t <= wall_t)) {     /* where it met the wall */
                 ex = x0 + (int32_t)((int64_t)(s->x - x0) * wall_t / 1024);

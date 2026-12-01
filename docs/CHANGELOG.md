@@ -21,6 +21,11 @@ the grenades and only the hit flash for the missiles, and those missiles had no 
   attack / 8 and impact / 4; the shooter can be caught, as with the other blasts. Small missiles and a split
   missile's four children don't.
 - Older imports get the models on the next start (mailed as "EXPLOSION MODELS"); no re-import needed.
+- **Weapon arms.** AW-DC/2 (arm grenade, record 0) and AW-XC5500 (record 5) get the spheres like the other model
+  shots. **AW-XC65** (the plasma arm) now bursts into a medium sphere (record 11, sized as #5) with attack / 8 when
+  its shot ends on a wall or the floor; a hit on an AC stays its plain hit (MoA energy shot update `0x8008D68C`:
+  only the smoke-cloud shot, sprite 34, does this). AW-RF105, AW-RF120 and AW-R/4 have no explosion model on the
+  disc (their hit is the fireball flash), unchanged.
 - **Timed shells in flight** (WC-GN230, WC-IR24): the white lens flare (sprite 35, size 500) sits on the shell
   every tick (MoA shell update `0x80089C70`), on top of the warm glow; no smoke trail (the disc makes none).
 - **Timed shell sounds**: fired at 120 (was 110), and the burst is the big explosion at 127 (was 70). WC-IR24's

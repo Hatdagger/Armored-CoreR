@@ -1158,6 +1158,25 @@ int main(void) {
         if (kind && !(rec == 18 && took > direct)) printf("  missile blast kind %d: rec %d took %d direct %d\n", kind, rec, took, direct);
     }
 
+    /* AW-XC65's blast (#11) is for walls and the floor: a hit on an AC is
+     * its plain hit, no blast (MoA 0x8008D68C). */
+    {
+        static acr_gen1_battle xb;
+        acr_gen1_actions fire2[2] = { { 1, 0, 0, 0 }, { 0 } }, na4[2] = { { 0 }, { 0 } };
+        const acr_gen1_input none4[2] = { { 0 }, { 0 } };
+        setup(&xb, 1500);
+        xb.f[0].weapons = 1; xb.f[0].weapon[0] = rifle(); xb.f[0].ammo[0] = 1;
+        xb.f[0].weapon[0].attack = 2322; xb.f[0].weapon[0].energy = 1;
+        xb.f[0].weapon[0].blast_on = 1; xb.f[0].weapon[0].blast = 11;
+        int blasts = 0;
+        for (int k = 0; k < 40; ++k) {
+            acr_gen1_battle_step(&xb, none4, k < 6 ? fire2 : na4);
+            for (int q = 0; q < ACR_GEN1_MAX_BLASTS; ++q) blasts += xb.blast[q].active;
+        }
+        EXPECT(xb.f[1].ap == 8384 - acr_gen1_hit_ap(2322, 32) && blasts == 0);
+        if (blasts) printf("  XC65 blast on an AC hit\n");
+    }
+
     {   /* AC bodies: walking, then ground boosting, straight at another AC
          * doesn't go through it (no AC-AC bodies before 2026-11-27). */
         static acr_gen1_battle c;
