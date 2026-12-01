@@ -78,7 +78,8 @@ Code: `acr_gen1_builds_*` / `acr_gen1_build_*` in `src/gen1/acr_gen1_garage.c` (
 
 ## Later: sharing builds and a Community Arena (not built yet)
 
-Owner's plan, 2026-12-01: sharing isn't needed yet, but the BUILDS window should later offer **UPLOAD** on a build.
+Owner's plan, 2026-12-01: the BUILDS window offers **UPLOAD** (and IMPORT by code) through the owner's Cloudflare relay
+(matchmaking and build sharing, handled in its own chat).
 The owner collects the uploads and makes a **Community Arena** from them.
 
 - A sub-arena style list (like the MoA Sub-Arena: unranked, any opponent in any order).
@@ -93,7 +94,7 @@ What this needs, and what's already in place:
 | A build as plain text that can travel | done: the `[build]` section above |
 | Telling builds apart | done: the build's `id` |
 | Telling players apart (for the duplicate rule) | to do: a random player id made once per save, sent with each upload. Duplicate = same player id + same build id |
-| A way to send it with no server of our own | to do. Cheapest: UPLOAD shows the build as a short text code to copy (and a QR on Android); the player pastes it into a GitHub issue form ("Community Arena entry"). A script reads those issues when an update is made, applies the 100 / oldest-out / duplicate rules and writes the list into the game's data. |
+| A way to send it | relay side done (Cloudflare Worker, PR #187, `docs/NETPLAY.md#open-lobbies`): `POST /v1/builds` returns a code like `K7QX-M2PD`, `GET /v1/builds/<code>` fetches it. Game side (UPLOAD / IMPORT in BUILDS) is being built in the relay chat. The Community Arena list can be assembled from the relay's uploads at update time, applying the 100 / oldest-out / duplicate rules |
 | A pilot for each entry | to do: the original AI (the arena's normal brain) flying the uploaded parts; the pilot name from the build |
 | Checks | to do: parts must exist on the disc and the build must pass the VS START check; names cleaned like the save's |
 | Netplay | nothing new: entries are part numbers and names only, no disc data (rule of 2026-11-30) |
