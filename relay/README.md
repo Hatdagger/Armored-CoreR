@@ -24,14 +24,14 @@ below differs a little, look for the closest one.
 2. **Storage**: in the left menu open *Storage & Databases* → *D1 SQL Database* → *Create database*. Name it
    `acr-relay`. No tables needed: the relay makes them itself.
 3. **The relay**: open *Compute (Workers)* → *Workers & Pages* → *Create* → *Create Worker* (the "Hello World"
-   one). Name it **`acr-relay`** and press *Deploy*.
+   one). Name it **`ac-relay`** (the name the owner used) and press *Deploy*.
 4. Press *Edit code*, delete everything in `worker.js` there, paste the whole of this folder's `worker.js`, and
    press *Deploy*.
 5. Connect the storage: on the worker's page open *Bindings* → *Add binding* → *D1 database*. Variable name
    **`DB`**, database `acr-relay`. Save (it redeploys).
-6. The worker's page shows its address. With the name `acr-relay` on the same account it is
-   `https://acr-relay.surreal64.workers.dev`, which is the address the game already has built in. Open
-   `https://acr-relay.surreal64.workers.dev/v1/lobbies` in a browser: an empty page means it works (it lists
+6. The worker's page shows its address. With the name `ac-relay` on the same account it is
+   `https://ac-relay.surreal64.workers.dev`, which is the address the game already has built in. Open
+   `https://ac-relay.surreal64.workers.dev/v1/lobbies` in a browser: an empty page means it works (it lists
    lobbies there while someone hosts). `error=relay error (no DB binding)` means step 5 is missing, or the
    variable isn't called `DB`.
 
@@ -45,7 +45,7 @@ in `.github/workflows/build.yml`), or set the `ACR_RELAY` switch to try it witho
 
 ## Telling the game where the relay is
 1. the `ACR_RELAY` environment switch (testing: `ACR_RELAY=http://127.0.0.1:8787`);
-2. the address built in: `-DACR_RELAY_URL=...` (default `https://acr-relay.surreal64.workers.dev`;
+2. the address built in: `-DACR_RELAY_URL=...` (default `https://ac-relay.surreal64.workers.dev`;
    `-DACR_RELAY_URL=` builds a game without lobbies, which falls back to briefings only).
 
 ## The API
