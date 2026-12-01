@@ -1356,6 +1356,32 @@ static garage_action button_action(int b) {
     }
 }
 
+/* The garage's part previews (ASSEMBLY, the shop, OPTIONAL PARTS): each
+ * part framed to about 80% of its box (owner, 2026-11-30: they looked
+ * small), from its real reach as it turns, not its bounding sphere. The
+ * camera stands 4,000 back with a 30 degree lens; the part's near side
+ * comes closer as it turns, so that is allowed for too. */
+#define MENU_PART_PITCH 0.35f
+#define MENU_PART_FILL 0.80f
+static float menu_part_size(const demo_object *o, float aspect) {
+    float hw, hh;
+    demo_object_extent(o, MENU_PART_PITCH, &hw, &hh);
+    if (hw < 1e-3f) hw = 1e-3f;
+    if (hh < 1e-3f) hh = 1e-3f;
+    const float d = 4000.0f, t = MENU_PART_FILL * tanf(15.0f * 3.14159265f / 180.0f);
+    const float tall = t * d / (hh + t * hw), wide = t * aspect * d / (hw * (1.0f + t * aspect));
+    return tall < wide ? tall : wide;
+}
+
+/* The paint a garage model of one body part takes (0 head, 1 core, 2 arms,
+ * 3 legs), as the garage's AC is painted (refresh_model): Rogue Arena's run
+ * colours, else CHANGE COLOR's for that part. NULL: the import's colours. */
+static const uint8_t (*menu_part_paint(int part))[3] {
+    if (g_paint_on[0]) return (const uint8_t (*)[3])g_paint[0];
+    if (g_part_args || part < 0 || part > 3) return NULL;
+    return (const uint8_t (*)[3])g_hangar.paint[part];
+}
+
 /* OPTIONAL PARTS: the highlighted option's own model turning in the middle
  * of the screen (models/menu/option/NN, loaded once each). */
 static void draw_option_model(int bit, int ph, float hx, float hy, float hw, float hh, unsigned tick) {
@@ -1374,7 +1400,7 @@ static void draw_option_model(int bit, int ph, float hx, float hy, float hw, flo
     acr_mat_look(viewm, eye, fwd, up);
     for (int k = 0; k < 4; ++k) viewm[4 * k] = -viewm[4 * k];
     acr_render_view3d(x, y, w, h, proj, viewm, NULL);
-    demo_object_draw(&objs[bit], 1500.0f, (float)tick * 0.02f, 0.35f, &g_light);
+    demo_object_draw(&objs[bit], menu_part_size(&objs[bit], (float)w / (float)h), (float)tick * 0.02f, MENU_PART_PITCH, &g_light);
 }
 
 /* GARAGE > ASSEMBLY: the part being looked at, turning (solid, not a
@@ -1386,6 +1412,10 @@ static void draw_menu_part(const char *kind, int index, int ph, float hx, float 
         "core", "booster", "head", "arms", "blade", "hand", "back", "generator", "fcs", "legs", "option" };
     static demo_object *objs[KINDS][ACR_GEN1_PART_MAX];
     static uint8_t tried[KINDS][ACR_GEN1_PART_MAX];
+    /* the paint each was last drawn in (owner, 2026-11-30: the previews in
+     * the player's colours); repainted when CHANGE COLOR changes it */
+    static uint8_t painted[KINDS][ACR_GEN1_PART_MAX][4][3];
+    static uint8_t painted_on[KINDS][ACR_GEN1_PART_MAX];
     int k = 0;
     while (k < KINDS && strcmp(k_kinds[k], kind)) ++k;
     if (k == KINDS || index < 0 || index >= ACR_GEN1_PART_MAX) return;
@@ -1397,8 +1427,18 @@ static void draw_menu_part(const char *kind, int index, int ph, float hx, float 
             objs[k][index] = NULL;
         }
     }
-    const demo_object *o = objs[k][index];
+    demo_object *o = objs[k][index];
     if (!o || !o->ok) return;
+    {   /* body parts (k_kinds order: core 0, head 2, arms 3, legs 9) wear the AC's paint */
+        const int part = k == 2 ? 0 : k == 0 ? 1 : k == 3 ? 2 : k == 9 ? 3 : -1;
+        const uint8_t (*want)[3] = part >= 0 ? menu_part_paint(part) : NULL;
+        if (part >= 0 && (painted_on[k][index] != (want != NULL) ||
+                          (want && memcmp(painted[k][index], want, sizeof painted[k][index])))) {
+            demo_object_paint(o, g_import_dir, kind, index, want);   /* noted even if it fails: no retry every frame */
+            painted_on[k][index] = want != NULL;
+            if (want) memcpy(painted[k][index], want, sizeof painted[k][index]);
+        }
+    }
     const float s = (float)ph / 480.0f;
     const int x = (int)(hx * s), y = (int)(hy * s), w = (int)(hw * s), h = (int)(hh * s);
     if (w < 8 || h < 8) return;
@@ -1410,7 +1450,7 @@ static void draw_menu_part(const char *kind, int index, int ph, float hx, float 
     acr_mat_look(viewm, eye, fwd, up);
     for (int j = 0; j < 4; ++j) viewm[4 * j] = -viewm[4 * j];
     acr_render_view3d(x, y, w, h, proj, viewm, NULL);
-    demo_object_draw(o, 1600.0f, (float)tick * 0.02f, 0.35f, &g_light);
+    demo_object_draw(o, menu_part_size(o, (float)w / (float)h), (float)tick * 0.02f, MENU_PART_PITCH, &g_light);
 }
 
 /* The hangar main menu: the room in 3D around the player's own AC

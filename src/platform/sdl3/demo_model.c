@@ -661,6 +661,38 @@ int demo_object_load(const char *import_dir, const char *kind, int index, demo_o
     return 1;
 }
 
+int demo_object_paint(demo_object *o, const char *import_dir, const char *kind, int index, const uint8_t colours[4][3]) {
+    if (!o->ok) return 0;
+    const int pat = !SDL_strcmp(kind, "core") || !SDL_strcmp(kind, "head") || !SDL_strcmp(kind, "arms") || !SDL_strcmp(kind, "legs");
+    if (!pat) return 1;
+    char path[1200];
+    SDL_snprintf(path, sizeof path, "%s/models/menu/%s/%02d/texture.png", import_dir, kind, index);
+    /* the renderer keeps textures (as demo_model_free): a repaint is a new one */
+    const uint32_t t = load_texture(path, colours ? ACR_PART_CORE : ACR_PART_KINDS, colours);
+    if (!t) return 0;
+    o->texture = t;
+    return 1;
+}
+
+void demo_object_extent(const demo_object *o, float pitch, float *half_w, float *half_h) {
+    *half_w = *half_h = 0.5f;
+    if (!o->ok) return;
+    /* turned about y, the farthest any vertex gets from the axis sets the
+     * width at every angle; tipped by pitch, the height is at most
+     * |y| cos + that reach sin */
+    float rxz = 0, ry = 0;
+    for (int i = 0; i < o->mesh.tri_count * 3; ++i) {
+        const float dx = o->mesh.v[i].p[0] - o->center[0], dy = o->mesh.v[i].p[1] - o->center[1],
+                    dz = o->mesh.v[i].p[2] - o->center[2];
+        const float r = sqrtf(dx * dx + dz * dz);
+        if (r > rxz) rxz = r;
+        if (fabsf(dy) > ry) ry = fabsf(dy);
+    }
+    const float k = 0.5f / o->radius;   /* demo_object_draw's scale at size 1 */
+    *half_w = rxz * k;
+    *half_h = (ry * fabsf(cosf(pitch)) + rxz * fabsf(sinf(pitch))) * k;
+}
+
 void demo_object_free(demo_object *o) {
     acr_mesh_free(&o->mesh);
     memset(o, 0, sizeof *o);
