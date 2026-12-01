@@ -2,6 +2,18 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-11-30: The loading card into a fight lasts the load plus one second
+
+**Why.** Owner: the loading card should last the actual loading time plus a second, not a fixed time (it was 2 s).
+
+**Now** (`src/platform/sdl3/ui_style.c`): the card into a fight stays fully up until 1 s after the last load under
+it, then fades (0.3 s). A load is any frame under the card slower than 100 ms, or an explicit
+`ui_transition_busy()` call (AC models in `refresh_model`, mission units in `main.c`). At least 8 frames are still
+drawn under it. The bar fills over that time and never goes back if a late load stretches it. The card back to the
+hub is unchanged (0.7 s).
+
+**Way back.** Revert the PR; or set `g_hold_ms` to 2000 in `ui_transition_start()` for the old fixed card.
+
 ## 2026-11-30: The loading card puts the fight away
 
 **Why.** Owner: after a mission, AC TEST loaded the mission. The loading screens were only a picture; nothing was
