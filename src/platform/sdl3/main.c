@@ -43,6 +43,7 @@
 #include "../../core/acr_clock.h"
 #include "../../core/acr_gen1.h"
 #include "../../core/acr_pools.h"
+#include "../../core/acr_stick.h"
 #include "demo_data.h"
 #include "../../gen1/acr_gen1_pose.h"
 #include "../../gen1/acr_gen1_ai.h"
@@ -150,6 +151,43 @@ static acr_gen1_input read_input(SDL_Gamepad *pad, int keyboard, int slot) {
         const int up = controls_key_held(CK_LOOK_UP), down = controls_key_held(CK_LOOK_DOWN);
         in.look = (int8_t)(up && down ? 2 : up - down);
     }
+    }
+    if (pad && controls_dual_analog(slot)) {
+        /* Dual Analog (docs/DUAL-ANALOG.md): the left stick walks and
+         * strafes, the right stick turns and tilts the view, each by how
+         * far it is pushed (the sim scales by the stick bytes). The
+         * directions are the sticks' 8-way buttons; the d-pad and the
+         * mapped strafe / tilt buttons still work, as a full push. */
+        const acr_stick l = acr_stick_shape(SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTX),
+                                            -SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTY));
+        const acr_stick r = acr_stick_shape(SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_RIGHTX),
+                                            -SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_RIGHTY));
+        int lsx, lsy, rsx, rsy;
+        acr_stick_dirs(l, &lsx, &lsy);
+        acr_stick_dirs(r, &rsx, &rsy);
+        in.stick_lx = l.x; in.stick_ly = l.y; in.stick_rx = r.x; in.stick_ry = r.y;
+        if (lsy) in.move = (int8_t)lsy;
+        if (rsx) in.turn = (int8_t)rsx;
+        if (lsx < 0) str_l = 1;
+        if (lsx > 0) str_r = 1;
+        const int du = SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_DPAD_UP), dd = SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_DPAD_DOWN);
+        const int dl = SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_DPAD_LEFT), dr = SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_DPAD_RIGHT);
+        if (du || dd) { in.move = (int8_t)(du ? 1 : -1); in.stick_ly = (int8_t)(du ? 127 : -127); }
+        if (dl || dr) { in.turn = (int8_t)(dr ? 1 : -1); in.stick_rx = (int8_t)(dr ? 127 : -127); }
+        const int bl = controls_held(pad, CT_STRAFE_L), br = controls_held(pad, CT_STRAFE_R);
+        if (bl) str_l = 1;
+        if (br) str_r = 1;
+        if (controls_held(pad, CT_BOOST)) in.boost = 1;
+        const int lt = controls_held(pad, CT_LOOK_UP), rt = controls_held(pad, CT_LOOK_DOWN);
+        if (lt || rt) { in.look = (int8_t)(lt && rt ? 2 : lt - rt); in.stick_ry = (int8_t)(in.look == 1 ? 127 : in.look == -1 ? -127 : 0); }
+        else if (rsy) in.look = (int8_t)rsy;
+        in.strafe = strafe_pick(slot, str_l, str_r);
+        /* A strafe button (or both held) is a full push its own way. */
+        if (bl || br || (in.strafe && (!in.stick_lx || (in.stick_lx > 0) != (in.strafe > 0)))) in.stick_lx = (int8_t)(in.strafe * 127);
+        /* Keyboard keys on player 1's pad count as full pushes too. */
+        if (keyboard && in.move && !lsy && !du && !dd) in.stick_ly = (int8_t)(in.move * 127);
+        if (keyboard && in.turn && !rsx && !dl && !dr) in.stick_rx = (int8_t)(in.turn * 127);
+        return in;
     }
     if (pad) {
         const int lx = SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTX);

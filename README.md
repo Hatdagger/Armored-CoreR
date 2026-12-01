@@ -45,7 +45,9 @@ This is mostly an **arena demo**:
 - **MISSIONS:** every disc mission loads. Master of Arena's **Eliminate Fugitive** and **Destroy Giant Tank** play
   their real rules (from their mission specs); the others use simpler stand-in rules for now.
 
-Buttons can be changed on **SYSTEM → SETTINGS → CONTROLS**. The game updates itself from **SYSTEM →
+Buttons can be changed on **SYSTEM → SETTINGS → CONTROLS**, and each player can switch their sticks from
+CLASSIC to **DUAL ANALOG** there (left stick walks and strafes, right stick turns and tilts, by how far you push).
+The game updates itself from **SYSTEM →
 SETTINGS → UPDATES**. More for Android in `docs/ANDROID.md`.
 
 ## Current goal
@@ -152,6 +154,13 @@ the F and number keys and the test keys (R, T, B, G, C, L, H) keep their
 jobs. Both mappings are saved in `controls.toml` beside the save. The
 keyboard column below is the standard layout.
 
+**P1 STICKS / P2 STICKS** on the controller tab pick each player's stick
+scheme: **CLASSIC** (as below, as on the disc) or **DUAL ANALOG**: the left
+stick walks forward / back and strafes, the right stick turns and tilts the
+view, each by how far it is pushed. A full push is exactly AC1's speed, so
+it is never faster than CLASSIC, only finer. The d-pad and the strafe / tilt
+buttons still work as a full push. Details: `docs/DUAL-ANALOG.md`.
+
 **GARAGE > PERFORMANCE** shows the AC's ratings as Master of Arena works
 them out (offensive, defensive, stability, mobility, support, OVERALL) and
 its GRADE: 25,000+ SUPERFINE, 20,000+ GREAT, 15,000+ FINE, 10,000+ OK,
@@ -245,6 +254,9 @@ for the two starts and limits: [docs/MAPS.md](docs/MAPS.md).
 - [Missions](docs/MISSIONS.md): ideas, mockup sorties, progress
 - [Rogue Arena co-op](docs/ROGUE-ARENA-COOP.md)
 - [Full design plan](https://claude.ai/artifact/PAAEo6cvjUi7qxFQqSGPrf)
+- [Dual Analog controls](docs/DUAL-ANALOG.md). Analog control feel inspired by
+  VanLaser's True Analogs patches for Armored Core
+  ([analog-controls-for-armored-core-ps2](https://github.com/VanLaser/analog-controls-for-armored-core-ps2)).
 - [Recomp research](docs/research/recomp/README.md): the mapping notes from
   the retired AC1Recomp fork, the main source for the Gen 1 rules (own
   code kept from it: [`reference/`](reference/README.md))

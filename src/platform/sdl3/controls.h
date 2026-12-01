@@ -36,6 +36,14 @@ void controls_load(void);
 int  controls_save(void);
 void controls_defaults(void);
 
+/* Stick scheme per player slot (0 = player 1, 1 = player 2), on the
+ * CONTROLS page's controller tab and kept in controls.toml:
+ * 0 CLASSIC (left stick / d-pad move and turn, as on the disc), 1 DUAL
+ * ANALOG (left stick walks and strafes, right stick turns and tilts the
+ * view, both proportionally; docs/DUAL-ANALOG.md). */
+int  controls_dual_analog(int slot);
+void controls_set_dual_analog(int slot, int on);
+
 /* The action is held on this pad. */
 int controls_held(SDL_Gamepad *pad, int action);
 /* This event presses the action (a button going down, or a trigger

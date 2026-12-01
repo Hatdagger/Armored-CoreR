@@ -10,11 +10,58 @@ DualShock.
 ## Build order
 
 1. **Stick shaping + 7-byte pad + replays storing the sticks.** Done
-   2026-11-30 (this page).
-2. Dual Analog setting (Options > Controls, per pad, saved with the
-   pilot): the sticks drive walk / strafe / turn / look proportionally,
-   never above AC1's own speeds.
+   2026-11-30 (PR #179).
+2. **Dual Analog setting and movement.** Done 2026-11-30 (below).
 3. SP-MODERN moves onto the same stick code.
+
+Credit: analog control feel inspired by VanLaser's True Analogs patches
+for Armored Core (which use algorithms from AC Nine Breaker). Only the
+ideas are used; the code here is our own.
+
+## The setting
+
+**SYSTEM > SETTINGS > CONTROLS**, controller tab: **P1 STICKS** and **P2
+STICKS**, each CLASSIC or DUAL ANALOG (A toggles). Saved in
+`controls.toml` beside the save as `sticks_p1` / `sticks_p2` (0 / 1), per
+player slot, next to the button mapping. (The design said "saved with the
+pilot"; the button mapping already lives per machine in controls.toml, so
+the scheme sits with it.)
+
+| Dual Analog | Does |
+|---|---|
+| Left stick up / down | walk forward / back, speed by the push |
+| Left stick left / right | strafe, speed by the push |
+| Right stick left / right | turn, speed by the push |
+| Right stick up / down | tilt the view, speed by the push |
+| D-pad | walk and turn as CLASSIC, at full speed |
+| Mapped strafe / tilt buttons, boost and the rest | as mapped, a full push |
+
+Directions are the sticks' 8-way buttons (`acr_stick_dirs`): an axis
+counts within 67.5 degrees of it, so a push mostly forward does not also
+turn on a little strafe, and the right stick turning does not drift the
+view. `read_input` in `main.c` fills the stick bytes; SP-MODERN pilots keep
+their own reading (`read_modern`) until step 3.
+
+## Movement (`src/gen1/acr_gen1_sim.c`, `ACR_DUAL_*`)
+
+Only when a stick byte is not 0 and the pilot is not on modern controls.
+A full push is exactly AC1 (tests check it), never faster.
+
+| What | Rule | Stand-in |
+|---|---|---|
+| Walk / strafe | the walk animation, with the ground it covers, plays at (left stick length / 127) of its speed, linear: the feet never slide | |
+| Slowest walk | never below this share, so a step always ends | `ACR_DUAL_MOVE_MIN_PCT` 25 |
+| Letting go | the step under way finishes at full speed, as in AC1 | |
+| Turn | the legs' turn cap times (right x / 127)^1.5; the turn still builds up at the legs' rate, and easing back slows it at once | |
+| Look | grows from 0 to `LOOK_PROP_PCT` of AC1's speed up to `LOOK_EDGE_PCT` of the travel; held past it, ramps to AC1's speed over `LOOK_EDGE_TICKS` game ticks | 60 %, 90 %, 10 |
+| Boost, jump, energy, FCS, weapons | untouched; boost direction steers from the stick, boost speed does not drop on a half push | |
+
+The sim keeps two new values per AC (`walk_acc`, `look_hold`), in the
+match hash, so `ACR_REPLAY_RULES` is 20: replays from rules 19 are refused
+as "another version". Fights without sticks play exactly as in 19.
+
+Known: at a slow walk the pose steps frame by frame (an animation frame is
+held for several ticks). Smoothing it is a display change for later.
 
 ## Stick shaping (`src/core/acr_stick.{h,c}`)
 
@@ -42,10 +89,7 @@ Written from the design doc's numbers; integers only, no OS calls.
 | 6 | right stick y (+ up) |
 
 The values are `acr_gen1_input.stick_lx / _ly / _rx / _ry`. A Classic pad
-sends 0, and **nothing sends anything else yet**: the platform code fills
-them in step 2. Nothing in the sim reads them yet either, so fights play
-out exactly as before (`ACR_REPLAY_RULES` unchanged, the tripwire fight's
-hash unchanged).
+sends 0.
 
 Every pad, so split screen and player 2 get the same treatment. The
 rollback guess keeps the sticks like held buttons.
@@ -57,17 +101,23 @@ rollback guess keeps the sticks like held buttons.
   "different builds" message.
 - Replays: format 2 (docs/REPLAYS.md). Format 1 files still play, sticks 0.
 
-## For step 2
+## Online and replays
 
 - Analog values change most steps while a stick moves, so the rollback
   guess (the last pad) will miss more often than with buttons. If
-  corrections get heavy online, round the axes before packing (e.g. to
-  steps of 4) rather than changing the shaping.
-- Replays of Dual Analog fights will be larger for the same reason.
+  corrections get heavy online (the netplay screen shows them), round the
+  axes before packing (e.g. to steps of 4) rather than changing the
+  shaping.
+- Replays of Dual Analog fights are larger for the same reason.
+- Classic and Dual Analog pilots meet online with no handicap: each
+  machine sends its own pad and both run the same rules.
 
 ## Revert
 
-Revert the merge commit of this change on main (`git revert -m 1 <merge>`).
-That brings back 3-byte pads (rollback 2, lockstep 1, protocol 6, replay
-format 1). Format 2 replays recorded in between will then be refused as
-"made by a newer version", which is expected.
+- Step 2 (setting + movement): `git revert -m 1 <merge>` of its PR. Or,
+  without a build: set both players to CLASSIC on the CONTROLS page
+  (`sticks_p1 = 0`, `sticks_p2 = 0`), which sends no stick bytes and plays
+  exactly as before.
+- Step 1 (#179): revert its merge too. That brings back 3-byte pads
+  (rollback 2, lockstep 1, protocol 6, replay format 1).
+Replays recorded in between are then refused, which is expected.
