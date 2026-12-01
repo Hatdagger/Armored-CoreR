@@ -2,6 +2,23 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-11-30: Ravens beaten in missions leave the arena list (as the MoA disc does it)
+
+**Why.** Owner: he remembered fighting mission-beaten Ravens for rewards after finishing the game. Chat 4 had built a
+"default win" for them, called it the game's rule, and never checked. Read from the MoA disc: a mission kill only
+takes the Raven out of the arena list; finishing the game brings everyone back unbeaten (first win pays as usual) and
+takes Nine-Ball out for good. "Opponent unavailable, default win." belongs to the Arena Maker (an illegal ranker AC),
+not to missions. Details and addresses: `docs/ARENA.md` "Ravens beaten in missions".
+
+**Now.** `src/gen1/acr_gen1_arena.[ch]`: `absent[]` / default win replaced by `hidden[]`,
+`acr_gen1_arena_mission_kill` (nothing once MoA is finished), `acr_gen1_arena_game_end` (sets `moa_cleared`, brings
+ranks 2-49 back, hides rank 1), `acr_gen1_arena_next_up` / `acr_gen1_arena_sub_done` (the next rank up and the sub
+arena's end skip hidden ones). A win carries hidden ones up with everyone between, so they stay above the player.
+`src/platform/sdl3/arena.c`: hidden rows aren't listed; no default-win screen; test switch `ACR_ARENA_HIDE`
+(`ACR_ARENA_ABSENT` still read). `arena.toml`: `moa_cleared`, `hidden = [...]`; old `absent` lines read as hidden.
+RAM map: `0x8003EAC9` renamed `game_finished`; `0x8004B5D6` bit 1 described.
+
+**Way back.** Revert the PR. Saves written after it keep a `hidden` line the older build ignores (no one hidden).
 ## 2026-11-30: The loading card into a fight lasts the load plus one second
 
 **Why.** Owner: the loading card should last the actual loading time plus a second, not a fixed time (it was 2 s).

@@ -247,7 +247,7 @@ below match its notes.
 | `0x800BDB4C` → `0x800BDC54` | **opponent panel**: windows (24, 80, 144, 32), (128, 168, 176, 48), (176, 16, 128, 144), (24, 120, 96, 96) |
 | **`0x800BED64`** | **panel input**: ✕ → checks ("You may not enter this Arena now.", "Arena license suspended.", "Requires a specific leg type.", "Unable to challenge at this time.", "Your equipment is incomplete."), ○ → back |
 | `0x800BDEE0` … `0x800BE340` | the opponent's detail view (RANK, PILOT windows) |
-| `0x800BF43C` | "Opponent unavailable, default win." / "Opponent is unable to compete." |
+| `0x800BF43C` | "Opponent unavailable, default win." / "Opponent is unable to compete.": only when `0x8003EA7D` != 0 (Arena Maker modes) and the sortie check `0x8007E164` fails on the AC at `0x80036FB0`; normal arena play goes straight to the fight (`docs/ARENA.md` "Ravens beaten in missions") |
 | `0x800C00B4` → `0x800C0120` → `0x800C028C` → `0x800C030C` → `0x800C0878` | "Data loading" (32, 108, 256, 24), opponent textures, compile, launch (`boot-loads.md` §7) |
 
 ### 2e. Arena Maker (`0x800C5580()`, hub entry 7)

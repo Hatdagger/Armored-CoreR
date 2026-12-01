@@ -45,8 +45,6 @@ flowchart TD
     L --> R["Ladder: RANK, PILOT, CHALLENGE / REFERENCE ONLY"]
     R -- "A on an opponent above,<br/>or a DEFEATED one below" --> Q{"CHALLENGE / REMATCH ...?"}
     Q -- YES --> V["VS screen: both ACs, emblem,<br/>count 3..1, shutters"]
-    Q -- "YES, opponent absent" --> D["Opponent unavailable, default win:<br/>up one rank, no pay"]
-    D --> R
     V -- "count out / A" --> F["Fight: your garage AC vs their AC and pilot"]
     V -- B --> R
     F -- win --> W["YOU WIN: up one rank,<br/>prize money, maybe a part"]
@@ -114,27 +112,35 @@ no emblem, so the left box shows your AC only.
 Each opponent's emblem shows small on its ladder row and large behind its
 AC on the ladder panel and the VS screen.
 
-## Absent opponents: "Opponent unavailable, default win."
+## Ravens beaten in missions
 
-From the menu module's challenge code (FDAT 206, `0x800BF43C`; strings at
-`0x80053FE0` / `0x80054004`). After YES, an opponent who can't fight and
-hasn't been handled yet gives **"Opponent unavailable, default win."**: it
-is marked handled and you move up one rank with no fight. Challenging a
-handled one again (it sits below you, like a DEFEATED one) gives
-**"Opponent is unable to compete."**; no rematch.
+Read from the Master of Arena disc (US, 2026-11-30; menu module FDAT 206, missions engine), and played the same
+way here:
 
-| | |
-|---|---|
-| Who is absent | Armored-CoreR: opponents killed in missions (missions hook in later through `acr_gen1_arena_set_absent`) |
-| Pay | none: no prize money, no part (the game pays after a fight; this path has none) |
-| Ladder | UNAVAILABLE on the row until then; afterwards it drops below you as after a win, counts as beaten and reads UNABLE |
-| Save | `absent = [...]` per arena in `arena.toml` (by disc rank: 1 due, 2 given); older saves read as all present |
+| When | The game (MoA) | Armored-CoreR |
+|---|---|---|
+| A mission kills a ranked Raven | The mission calls `0x800907D0(rank)`: bit 1 of his byte in arena 0's flag table (`0x8004B5D5 + rank`), only while `0x8003EAC9` (game finished) is 0 | `raven_beaten` in a mission spec -> `acr_gen1_arena_mission_kill` (nothing once MoA is finished) |
+| In the arena meanwhile | The list builder (`0x800BC1CC`-`0x800BC3F4`) skips every opponent with bit 1: not shown, can't be picked, above or below you. No message, no win, no money | The row isn't shown and can't be challenged; the "next rank up" (and MoA ARENA's bottom rank from the sub arena) skips him. A win carries him up with everyone between, so he stays above you |
+| The game is finished (Final Mission won) | `0x800571D0` (the hub opened after the ending, from `0x800AC2CC`): `0x8003EAC9` = 1, bit 1 set on rank 1 (Nine-Ball, gone for good), cleared on ranks 2-49 | `acr_gen1_arena_game_end`: `moa_cleared` set, Nine-Ball (disc rank 1) out of the list, everyone else back |
+| After that | The mission never set their "beaten" bit 0, so they are back as opponents you haven't beaten: the first win pays prize money and part as usual | The same (first-win prizes as for anyone) |
+| A mission after the end | Takes no one out | The same |
 
-What makes an opponent absent in the game itself (the check just before,
-`0x8007E164`) isn't mapped yet.
+`0x8003EAC9` is written only by `0x800571D0`, so it is the **game-finished** flag (the RAM map called it
+`sub_arena_fight`; cheat lists call it "champion arena unlocked").
 
-Test switch until missions count: `ACR_ARENA_ABSENT="0:49,0:48"` marks
-(arena : disc rank) absent. Disc rank is the rank on a new game.
+**"Opponent unavailable, default win." is not a mission rule.** The challenge step (`0x800BF43C`; strings at
+`0x80053FE0` / `0x80054004`) runs that path only when `0x8003EA7D` is not 0 (the Arena Maker's modes) **and** the
+sortie check `0x8007E164` fails on the AC loaded at `0x80036FB0` (an illegal ranker). Then the opponent is marked
+beaten with no fight ("default win"), and asking again gives "Opponent is unable to compete." Normal arena play never
+reaches it. Armored-CoreR has no Arena Maker, so it isn't used (the 2026-11-30 build that gave a default win for
+mission kills was wrong; see the changelog).
+
+Save: `moa_cleared = 0/1` at the top of `arena.toml`, `hidden = [...]` per arena (by disc rank, 1 = out of the
+list). Saves with the older `absent = [...]` line read every non-zero entry as hidden; saves with neither line read
+as no one hidden.
+
+Test switch: `ACR_ARENA_HIDE="0:49,0:48"` takes (arena : disc rank) out of the list, as a mission kill does. Disc
+rank is the rank on a new game. (`ACR_ARENA_ABSENT`, its old name, still works.)
 
 ## Stages
 

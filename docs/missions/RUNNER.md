@@ -101,11 +101,11 @@ The aim box (range, up / down, left / right off the unit's facing) and the gun's
 5. Play it with `ACR_MISSION_SPECS=all` before marking it full, and compare with the real game (the log prints
    what the spec did: `mission spec: ...`).
 
-## Ravens beaten in missions (owner rule, 2026-11-30)
+## Ravens beaten in missions (as the MoA disc does it, 2026-11-30)
 
-A spec's `raven_beaten` action takes that Raven out of the arena list (`arena_mission_raven` ->
-`acr_gen1_arena_set_absent`, arena.toml keeps it). The existing "absent" rules apply: the player can still pick
-him and gets "Opponent unavailable, default win." (no money, no part), then "unable to compete". When the Final
-Mission (19) is won, `arena_mission_game_end` -> `acr_gen1_arena_game_end` puts back every opponent still absent
-(one already handled by a default win keeps its win). **Open:** is slot 19 the end of MoA, and should the
-default win count in the arena's win total?
+A spec's `raven_beaten` action takes that Raven out of the MoA arena list (`arena_mission_raven` ->
+`acr_gen1_arena_mission_kill`, arena.toml keeps it): he isn't shown and can't be challenged; no win, no money. Once
+MoA is finished, a mission kill does nothing. When the Final Mission (19, the end of MoA: confirmed by the owner) is
+won, `arena_mission_game_end` -> `acr_gen1_arena_game_end`: every hidden Raven comes back unbeaten (first win pays as
+usual), Nine-Ball (rank 1) leaves the list for good, and MoA counts as finished. Disc addresses and the reasoning:
+`docs/ARENA.md` "Ravens beaten in missions". (Chat 4's default-win version was not the game's rule.)
