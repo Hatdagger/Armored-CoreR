@@ -100,25 +100,60 @@ ac_name    = "BRAVO"
 - Code: `garage_builds.inc` (`share_*`), `acr_gen1_build_share_*` / `acr_gen1_builds_insert` (tests:
   `test_build_share`), `net_relay.h`. Revert: docs/CHANGELOG.md, 2026-12-01 (build sharing).
 
-## Later: a Community Arena (not built yet)
+## The Community Arena (built 2026-12-01)
 
-Owner's plan, 2026-12-01: the BUILDS window offers **UPLOAD** (and IMPORT by code) through the owner's Cloudflare relay
-(matchmaking and build sharing, handled in its own chat).
-The owner collects the uploads and makes a **Community Arena** from them.
+Owner's plan, 2026-12-01: players UPLOAD builds through the owner's Cloudflare relay; the newest ones become a
+**Community Arena** that ships with each update.
 
-- A sub-arena style list (like the MoA Sub-Arena: unranked, any opponent in any order).
-- Refreshed with every game update (the list ships inside the update, nothing is fetched while playing).
-- Holds the **100** latest submissions; when a new one comes in, the **oldest** is removed.
-- **Duplicates:** a newer upload from the same player of the same build replaces their older copy.
+- **Where:** ARENA list (main menu) row **COMMUNITY ARENA** (between MoA ARENA and the Ex Arenas), and the hub's
+  ARENA tab entry **COMMUNITY ARENA** (crossed out while the list is empty).
+- **Sub-arena style:** unranked, any build in any order, rematches any time. The list is newest first; the cursor
+  starts on the newest build you haven't beaten. A beaten build shows **WON** (green) instead of CLG.
+- **The pilot:** the arena's normal brain (the SETTINGS > AI choice, the original AI by default), balanced sliders,
+  no Human PLUS. The build's AC name, pilot name, parts, options and its whole CHANGE COLOR paint come along
+  (SP-MODERN is taken off: the AI flies original controls). The emblem by name, as with IMPORT.
+- **Profile text:** the build's share code, so a player can IMPORT it in BUILDS to try it.
+- **No prizes** (no money, no parts). Your record: CHALLENGE / WIN / LOSE and BUILDS BEATEN on the ARENA list,
+  kept in `community.toml` beside `arena.toml` (only codes still in the list are kept). NEW GAME clears it.
+- **Refreshed with every update:** the list is built into the program; nothing is fetched while playing.
+  100 entries at most, newest first, so when a new one comes in the oldest drops off. Duplicates (same player + same
+  build id) were already replaced on the relay, so each player + build is in once.
+- **Checks when the game starts:** every part must be in your import's part tables, options must fit the core's
+  slots, and the build must pass the VS START check. Builds that fail are left out (the log says how many). This
+  also covers a list made by a newer game version naming parts an older import lacks.
+- **Netplay:** nothing new: entries are part numbers and names only, never disc data (rule of 2026-11-30).
+- **Split screen co-op** works as in the other arenas (player 1's record only). The community build's per-part paint
+  is used in solo fights; in split screen co-op it wears its core's 4 colours.
 
-What this needs, and what's already in place:
+### How the list gets into an update
+
+1. `.github/workflows/build.yml` job **community** runs `tools/community/fetch.sh` with the repository secret
+   **`ACR_RELAY_ADMIN_KEY`** (the same value as the relay's `ADMIN_KEY`): `GET /v1/builds?latest=100`, the `player`
+   lines dropped (the player id only matters to the relay; in a public list it would let someone replace that
+   player's uploads), written to `data/community/arena.txt`.
+2. Every build job (Windows, Linux, Android) downloads that one file before building, so all of them ship the same
+   list; CMake builds it in (`cmake/acr_embed_text.cmake` -> `acr_community_list`).
+3. No secret (a fork's pull request, or before it is set), the relay unreachable, or an odd answer: the repo's copy of
+   `data/community/arena.txt` ships unchanged (a warning on the run). The build never fails over it.
+
+**Owner, once:** GitHub repo → *Settings* → *Secrets and variables* → *Actions* → *New repository secret*, name
+`ACR_RELAY_ADMIN_KEY`, value: the relay's `ADMIN_KEY`. The next build from main ships the list.
+
+Testing:
+- `ACR_COMMUNITY_FILE=list.txt` plays a list from a file instead of the built-in one.
+- A local list: `ADMIN_KEY=<16+ chars> node relay/dev_server.mjs 8787`, upload builds (in the game with
+  `ACR_RELAY=http://127.0.0.1:8787`, or `curl -X POST --data-binary @build.txt`), then
+  `ACR_RELAY_URL=http://127.0.0.1:8787 ACR_RELAY_ADMIN_KEY=<key> tools/community/fetch.sh list.txt`.
+- Code: `src/gen1/acr_gen1_community.{h,c}` (tests `tests/test_gen1_community.c`), the screens in
+  `src/platform/sdl3/arena.c` (`is_comm`, `comm_*`), the paint in `main.c` (`arena_fight_paint`).
+- Revert: docs/CHANGELOG.md, 2026-12-01 (Community Arena).
 
 | Need | Status |
 |---|---|
 | A build as plain text that can travel | done: the `[build]` section above |
 | Telling builds apart | done: the build's `id` |
-| Telling players apart (for the duplicate rule) | done: `player` in `[builds]`, made on the save's first upload, sent with each upload. Duplicate = same player id + same build id (the relay replaces the older copy) |
-| A way to send it | done: UPLOAD / IMPORT above. The owner's list (`GET /v1/builds?latest=100`, admin key) is already the newest 100 with duplicates replaced: the Community Arena list at update time |
-| A pilot for each entry | to do: the original AI (the arena's normal brain) flying the uploaded parts; the pilot name from the build |
-| Checks | to do: parts must exist on the disc and the build must pass the VS START check; names cleaned like the save's |
-| Netplay | nothing new: entries are part numbers and names only, no disc data (rule of 2026-11-30) |
+| Telling players apart (for the duplicate rule) | done: `player` in `[builds]`; the relay replaces the older copy |
+| A way to send it | done: UPLOAD / IMPORT above; the owner's list at update time |
+| A pilot for each entry | done: the arena's normal brain flying the uploaded parts; names from the build |
+| Checks | done: parts in the import, options fit, VS START check; names cleaned like the save's |
+| Netplay | nothing new: part numbers and names only, no disc data |

@@ -3191,7 +3191,10 @@ int main(int argc, char **argv) {
                                             acr_gen1_mission_ammo_cost(&battle.f[0]), bonus_))
                         hangar_save();
                     if (!g_split_coop) battle.count = 0;   /* a solo MoA mission flew with count 1 */
-                } else if (was_arena_) { if (arena_fight_over(res1_)) hangar_save(); }
+                } else if (was_arena_) {
+                    if (!g_net) g_net_paint_on[1] = 0;   /* a community build's paint (above) */
+                    if (arena_fight_over(res1_)) hangar_save();
+                }
                 if ((was_arena_ || was_mission_) && g_split_coop) {   /* split screen co-op: back to two fighters */
                     battle.count = 0;
                     g_plus_ai[0] = g_plus_ai[1] = 0;
@@ -3327,6 +3330,10 @@ int main(int argc, char **argv) {
                 /* the opponent's own colours; the player's AC keeps its CHANGE COLOR paint */
                 g_paint_on[0] = 0;
                 g_paint_on[1] = 1; memcpy(g_paint[1], af->colours[1], sizeof g_paint[1]);
+                /* a Community Arena build: its whole paint (the online path's
+                 * per-part colours; cleared when the fight ends). Split screen
+                 * co-op moves fighter 1 to player 2, so not there. */
+                if (!g_net) g_net_paint_on[1] = !g_split_coop && arena_fight_paint(g_net_paint[1]);
                 g_rogue_prof = af->ai;
                 g_ai_mode = AI_ROGUE; g_autopilot = 0; two_players = 0;
                 human_plus = 0; g_plus2 = af->plus[1];

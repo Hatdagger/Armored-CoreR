@@ -8,7 +8,25 @@ on:
   workflow_dispatch:
 
 jobs:
+  # The Community Arena list (docs/BUILDS.md): fetched once from the relay
+  # with the owner's key (repository secret ACR_RELAY_ADMIN_KEY) and handed
+  # to every build, so all of them ship the same list. Without the secret
+  # (pull requests from forks, or before it's set) the repo's copy is used.
+  community:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch the Community Arena list
+        env:
+          ACR_RELAY_ADMIN_KEY: ${{ secrets.ACR_RELAY_ADMIN_KEY }}
+        run: tools/community/fetch.sh data/community/arena.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: community-list
+          path: data/community/arena.txt
+
   build:
+    needs: community
     strategy:
       fail-fast: false
       matrix:
@@ -20,6 +38,11 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: community-list
+          path: data/community
 
       - name: Install SDL3 build dependencies
         if: runner.os == 'Linux'
@@ -141,11 +164,17 @@ jobs:
   # (docs/ANDROID.md). Signed with the repo's fixed test key so each new
   # build installs over the last one.
   android:
+    needs: community
     runs-on: ubuntu-24.04
     permissions:
       contents: write   # the android-latest release (main only)
     steps:
       - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: community-list
+          path: data/community
 
       - uses: actions/setup-java@v4
         with:
