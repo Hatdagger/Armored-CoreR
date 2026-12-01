@@ -2,6 +2,19 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-11-30: Mission paint and buying a second back weapon
+
+**Why.** Owner's play-test: (1) missions did not show the player's AC in its CHANGE COLOR paint; (2) only one of a
+kind of back weapon could be bought, so two could not be carried (the game allows two, left, right or both).
+
+**Now.** (1) `main.c`, mission sortie: fighter 0 no longer takes `hangar.colours` (the 4-colour Rogue run paint) as
+its paint, so the garage's per-part paint shows, as in the arena. The mission's opponent keeps its own colours.
+(2) `garage.c` `shop_list()`: the buy list hid any part already owned. It now offers a part while owned is under
+`acr_gen1_own_cap()` (2 for back weapons, 1 for two-slot units and everything else, which is what it was).
+
+**Way back.** Revert the PR. Paint alone: restore the `for (k < 2)` loop in the mission sortie. Shop alone: put
+`!owned` back in `shop_list()`.
+
 ## 2026-11-30: Missions played from specs (Eliminate Fugitive, Destroy Giant Tank)
 
 **Why.** Owner: get Master of Arena's missions running properly in ACR, built from the ACG1P mapping work instead of

@@ -3204,7 +3204,10 @@ int main(int argc, char **argv) {
                 LOAD_PLAYER_BUILD(mf->parts[0]);
                 memcpy(parts2, mf->parts[1], sizeof parts2);
                 demo_load(dir, parts2, &ac_data[1], err, sizeof err);
-                for (int k = 0; k < 2; ++k) { g_paint_on[k] = 1; memcpy(g_paint[k], mf->colours[k], sizeof g_paint[k]); }
+                /* the mission's opponent keeps its own colours; the player's AC keeps its
+                 * CHANGE COLOR paint (the arena does the same), not the 4-colour run paint */
+                g_paint_on[0] = 0;
+                g_paint_on[1] = 1; memcpy(g_paint[1], mf->colours[1], sizeof g_paint[1]);
                 g_ai_mode = ACR_GEN1_AI_BALANCED; g_autopilot = 0; two_players = 0;
                 human_plus = 0; g_plus2 = 0;
                 if (!(g_stage.ok && g_stage_id == mf->stage)) {

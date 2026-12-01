@@ -227,8 +227,10 @@ static int shop_list(const garage_ui *ui, const garage_data *d, int out[SHOP_MAX
             const acr_gen1_catalog_part *p = &d->cat->part[cat][i];
             if (!p->present) continue;
             const int owned = d->hangar->owned[cat][i] > 0;
+            /* buying: still offered while under the part's cap (back weapons: 2) */
+            const int room = d->hangar->owned[cat][i] < acr_gen1_own_cap(d->cat, (acr_gen1_category)cat, (unsigned)i);
             if (ui->shop_sell ? owned
-                              : !owned && acr_gen1_shop_offers(d->hangar, d->cat, (acr_gen1_category)cat, (unsigned)i))
+                              : room && acr_gen1_shop_offers(d->hangar, d->cat, (acr_gen1_category)cat, (unsigned)i))
                 out[n++] = cat * 256 + i;
         }
     }
