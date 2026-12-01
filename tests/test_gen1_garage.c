@@ -289,6 +289,80 @@ static void test_modern(void) {
     memset(&g_cat.part[ACR_GEN1_CAT_OPTION][m], 0, sizeof g_cat.part[0][0]);
 }
 
+/* Saved builds: sharing parts, selling one a build uses, moving, sorting,
+ * folders, and the save text round trip (the garage reader skips them). */
+static void test_builds(void) {
+    acr_gen1_hangar h;
+    acr_gen1_hangar_new(&h, k_start, 0x0001, 50000);
+    strcpy(h.ac_name, "ALPHA");
+    strcpy(h.pilot_name, "ONE");
+    static acr_gen1_builds s;
+    memset(&s, 0, sizeof s);
+    EXPECT(acr_gen1_builds_add(&s, &h, 0, 111) == 0);
+    EXPECT(s.active == 111);
+    /* second build: caterpillars (no booster), the head shared with the first */
+    EXPECT(acr_gen1_shop_buy(&h, &g_cat, ACR_GEN1_CAT_LEGS, 27) == ACR_GEN1_OK);
+    EXPECT(acr_gen1_garage_fit(&h, &g_cat, ACR_GEN1_SLOT_LEGS, 27, NULL) == ACR_GEN1_OK);
+    strcpy(h.ac_name, "BRAVO");
+    const int f = acr_gen1_folder_add(&s, "TANKS");
+    EXPECT(f == 1);
+    EXPECT(acr_gen1_builds_add(&s, &h, f, 222) == 1);
+    EXPECT(s.b[1].fitted[ACR_GEN1_SLOT_HEAD] == s.b[0].fitted[ACR_GEN1_SLOT_HEAD]);
+
+    /* back to ALPHA: exact */
+    EXPECT(acr_gen1_build_load(&h, &g_cat, &s.b[0]) == 0);
+    EXPECT(!strcmp(h.ac_name, "ALPHA") && h.fitted[ACR_GEN1_SLOT_LEGS] == 3 && h.options == 0x0001);
+    /* sell BRAVO's caterpillars: loading keeps the legs that are fitted */
+    EXPECT(acr_gen1_shop_sell(&h, &g_cat, ACR_GEN1_CAT_LEGS, 27) == ACR_GEN1_OK);
+    const uint32_t miss = acr_gen1_build_load(&h, &g_cat, &s.b[1]);
+    EXPECT(miss == (1u << ACR_GEN1_SLOT_LEGS));
+    EXPECT(h.fitted[ACR_GEN1_SLOT_LEGS] == 3 && !strcmp(h.ac_name, "BRAVO"));
+    EXPECT(acr_gen1_build_missing(&h, &g_cat, &s.b[1]) == (1u << ACR_GEN1_SLOT_LEGS));
+    /* sell the option: it stays off and is reported */
+    EXPECT(acr_gen1_garage_option(&h, &g_cat, 0, 0) == ACR_GEN1_OK);
+    EXPECT(acr_gen1_shop_sell(&h, &g_cat, ACR_GEN1_CAT_OPTION, 0) == ACR_GEN1_OK);
+    EXPECT(acr_gen1_build_load(&h, &g_cat, &s.b[0]) == (1u << ACR_GEN1_SLOT_COUNT));
+    EXPECT(h.options == 0);
+
+    /* move and sort within a folder; the other folder's build stays put */
+    strcpy(h.ac_name, "CHARLIE");
+    EXPECT(acr_gen1_builds_add(&s, &h, 0, 333) == 2);
+    strcpy(h.ac_name, "able");
+    EXPECT(acr_gen1_builds_add(&s, &h, 0, 444) == 3);
+    EXPECT(acr_gen1_builds_move(&s, 3, -1) == 2);   /* past CHARLIE */
+    EXPECT(acr_gen1_builds_move(&s, 2, -1) == 0);   /* skips BRAVO (other folder) */
+    EXPECT(s.b[0].id == 444 && s.b[1].id == 222 && s.b[2].id == 111);
+    acr_gen1_builds_sort(&s, 0, ACR_GEN1_SORT_NEWEST);
+    EXPECT(s.b[0].id == 444 && s.b[1].id == 222 && s.b[2].id == 333 && s.b[3].id == 111);
+    acr_gen1_builds_sort(&s, 0, ACR_GEN1_SORT_NAME);   /* able, ALPHA, CHARLIE (case ignored) */
+    EXPECT(s.b[0].id == 444 && s.b[1].id == 222 && s.b[2].id == 111 && s.b[3].id == 333);
+
+    /* save text: the garage reader skips the builds; the builds come back */
+    static char text[32768];
+    size_t n = acr_gen1_save_write(&h, text, sizeof text);
+    n += acr_gen1_builds_write(&s, text + n, sizeof text - n);
+    EXPECT(n < sizeof text);
+    acr_gen1_hangar h2;
+    EXPECT(acr_gen1_save_read(&h2, text));
+    static acr_gen1_builds s2;
+    EXPECT(acr_gen1_builds_read(&s2, text));
+    EXPECT(s2.count == 4 && s2.active == s.active && s2.next_saved == s.next_saved);
+    EXPECT(!strcmp(s2.folder[0], "TANKS"));
+    EXPECT(!memcmp(&s2.b[1], &s.b[1], sizeof s.b[1]));
+    EXPECT(!memcmp(s2.b, s.b, sizeof s.b[0] * 4));
+    /* a save without builds reads as none */
+    EXPECT(acr_gen1_builds_read(&s2, "format = 3\n") && s2.count == 0);
+
+    /* delete a folder: its build goes to none; delete a build */
+    acr_gen1_folder_delete(&s, 1);
+    EXPECT(s.b[1].folder == 0 && !s.folder[0][0]);
+    acr_gen1_builds_delete(&s, 0);
+    EXPECT(s.count == 3 && s.b[0].id == 222);
+    /* full */
+    while (s.count < ACR_GEN1_BUILD_MAX) acr_gen1_builds_add(&s, &h, 0, 9);
+    EXPECT(acr_gen1_builds_add(&s, &h, 0, 9) == -1);
+}
+
 int main(void) {
     make_catalog();
     test_modern();
@@ -297,6 +371,7 @@ int main(void) {
     test_save();
     test_paint();
     test_test_kit();
+    test_builds();
     if (failures) { printf("%d failure(s)\n", failures); return 1; }
     printf("gen1 garage: all passed\n");
     return 0;

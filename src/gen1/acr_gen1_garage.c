@@ -509,3 +509,323 @@ int acr_gen1_save_read(acr_gen1_hangar *h, const char *text) {
     *h = t;
     return 1;
 }
+
+/* ---------------- saved builds (docs/BUILDS.md) ---------------- */
+
+static void copy_name(char *dst, size_t size, const char *src) {
+    size_t i = 0;
+    for (; src[i] && i + 1 < size; ++i) dst[i] = src[i];
+    dst[i] = 0;
+}
+
+void acr_gen1_build_from_hangar(const acr_gen1_hangar *h, acr_gen1_saved_build *out) {
+    memset(out, 0, sizeof *out);
+    copy_name(out->ac_name, sizeof out->ac_name, h->ac_name);
+    copy_name(out->pilot_name, sizeof out->pilot_name, h->pilot_name);
+    copy_name(out->emblem, sizeof out->emblem, h->emblem);
+    memcpy(out->fitted, h->fitted, sizeof out->fitted);
+    out->options = h->options;
+    memcpy(out->paint, h->paint, sizeof out->paint);
+}
+
+int acr_gen1_builds_add(acr_gen1_builds *s, const acr_gen1_hangar *h, int folder, uint32_t id) {
+    if (s->count >= ACR_GEN1_BUILD_MAX) return -1;
+    if (folder < 0 || folder > ACR_GEN1_FOLDER_MAX || (folder && !s->folder[folder - 1][0])) folder = 0;
+    acr_gen1_saved_build *b = &s->b[s->count];
+    acr_gen1_build_from_hangar(h, b);
+    b->id = id ? id : 1;
+    b->saved = ++s->next_saved;
+    b->folder = (uint8_t)folder;
+    s->active = b->id;
+    return s->count++;
+}
+
+void acr_gen1_builds_overwrite(acr_gen1_builds *s, int i, const acr_gen1_hangar *h) {
+    if (i < 0 || i >= s->count) return;
+    acr_gen1_saved_build *b = &s->b[i];
+    const uint32_t id = b->id;
+    const uint8_t folder = b->folder;
+    acr_gen1_build_from_hangar(h, b);
+    b->id = id;
+    b->folder = folder;
+    b->saved = ++s->next_saved;
+    s->active = id;
+}
+
+void acr_gen1_builds_delete(acr_gen1_builds *s, int i) {
+    if (i < 0 || i >= s->count) return;
+    if (s->active == s->b[i].id) s->active = 0;
+    memmove(&s->b[i], &s->b[i + 1], (size_t)(s->count - i - 1) * sizeof s->b[0]);
+    --s->count;
+}
+
+int acr_gen1_builds_move(acr_gen1_builds *s, int i, int dir) {
+    if (i < 0 || i >= s->count || !dir) return i;
+    for (int j = i + dir; j >= 0 && j < s->count; j += dir)
+        if (s->b[j].folder == s->b[i].folder) {
+            const acr_gen1_saved_build t = s->b[i];
+            s->b[i] = s->b[j];
+            s->b[j] = t;
+            return j;
+        }
+    return i;
+}
+
+static int name_cmp(const char *a, const char *b) {
+    for (;; ++a, ++b) {
+        int x = (unsigned char)*a, y = (unsigned char)*b;
+        if (x >= 'a' && x <= 'z') x -= 32;
+        if (y >= 'a' && y <= 'z') y -= 32;
+        if (x != y || !x) return x - y;
+    }
+}
+
+static int build_before(const acr_gen1_saved_build *a, const acr_gen1_saved_build *b, int how) {
+    if (how == ACR_GEN1_SORT_NEWEST) return a->saved > b->saved;
+    if (how == ACR_GEN1_SORT_OLDEST) return a->saved < b->saved;
+    const int c = name_cmp(a->ac_name, b->ac_name);
+    return c ? c < 0 : name_cmp(a->pilot_name, b->pilot_name) < 0;
+}
+
+void acr_gen1_builds_sort(acr_gen1_builds *s, int folder, int how) {
+    /* Insertion sort over the folder's places only (the others stay put). */
+    int at[ACR_GEN1_BUILD_MAX], n = 0;
+    for (int i = 0; i < s->count; ++i) if (s->b[i].folder == folder) at[n++] = i;
+    for (int k = 1; k < n; ++k)
+        for (int j = k; j > 0 && build_before(&s->b[at[j]], &s->b[at[j - 1]], how); --j) {
+            const acr_gen1_saved_build t = s->b[at[j]];
+            s->b[at[j]] = s->b[at[j - 1]];
+            s->b[at[j - 1]] = t;
+        }
+}
+
+int acr_gen1_folder_add(acr_gen1_builds *s, const char *name) {
+    for (int f = 0; f < ACR_GEN1_FOLDER_MAX; ++f)
+        if (!s->folder[f][0]) {
+            copy_name(s->folder[f], sizeof s->folder[f], name && name[0] ? name : "FOLDER");
+            return f + 1;
+        }
+    return 0;
+}
+
+void acr_gen1_folder_delete(acr_gen1_builds *s, int folder) {
+    if (folder < 1 || folder > ACR_GEN1_FOLDER_MAX) return;
+    s->folder[folder - 1][0] = 0;
+    for (int i = 0; i < s->count; ++i) if (s->b[i].folder == folder) s->b[i].folder = 0;
+}
+
+/* Builds the AC the build would give with the garage as it is: `missing`
+ * gets the slots that couldn't take the build's part. */
+static void build_onto(const acr_gen1_hangar *h, const acr_gen1_catalog *c, const acr_gen1_saved_build *b,
+                       acr_gen1_hangar *t, uint32_t *missing) {
+    *t = *h;
+    *missing = 0;
+    for (int s = 0; s < ACR_GEN1_SLOT_COUNT; ++s) {
+        const acr_gen1_category cat = acr_gen1_slot_category((acr_gen1_slot)s);
+        const unsigned want = b->fitted[s];
+        if (want == ACR_GEN1_NO_PART) {
+            if (!required((acr_gen1_slot)s)) t->fitted[s] = ACR_GEN1_NO_PART;
+            continue;
+        }
+        /* copies this build needs (both back slots may hold the same unit) */
+        unsigned need = 1;
+        if (s == ACR_GEN1_SLOT_BACK_R && b->fitted[ACR_GEN1_SLOT_BACK_L] == want) need = 2;
+        if (find(c, cat, want) && h->owned[cat][want] >= need) t->fitted[s] = (uint8_t)want;
+        else {
+            *missing |= 1u << s;
+            /* keep what is there, unless the build's other back slot now uses it up */
+            const unsigned cur = h->fitted[s];
+            if (s == ACR_GEN1_SLOT_BACK_R && cur != ACR_GEN1_NO_PART &&
+                t->fitted[ACR_GEN1_SLOT_BACK_L] == cur && h->owned[cat][cur] < 2)
+                t->fitted[s] = ACR_GEN1_NO_PART;
+        }
+    }
+    /* the left back slot kept its old unit: it may clash with the right's new one */
+    {
+        const unsigned l = t->fitted[ACR_GEN1_SLOT_BACK_L], r = t->fitted[ACR_GEN1_SLOT_BACK_R];
+        if (l != ACR_GEN1_NO_PART && l == r && h->owned[ACR_GEN1_CAT_BACK][l] < 2) {
+            t->fitted[ACR_GEN1_SLOT_BACK_L] = ACR_GEN1_NO_PART;
+            *missing |= 1u << ACR_GEN1_SLOT_BACK_L;
+        }
+    }
+    uint16_t opts = 0;
+    for (unsigned bit = 0; bit < ACR_GEN1_OPTION_MAX; ++bit) {
+        const uint16_t m = (uint16_t)(1u << bit);
+        if (!(b->options & m)) continue;
+        if (find(c, ACR_GEN1_CAT_OPTION, bit) && h->owned[ACR_GEN1_CAT_OPTION][bit]) opts |= m;
+        else *missing |= 1u << ACR_GEN1_SLOT_COUNT;
+    }
+    if (opts & (1u << ACR_GEN1_OPTION_MODERN_BIT)) opts = (uint16_t)(1u << ACR_GEN1_OPTION_MODERN_BIT);
+    t->options = opts;
+    /* the game's fix-ups over the whole AC, as for a loaded build */
+    acr_gen1_fit_build fb;
+    acr_gen1_garage_build(t, c, &fb);
+    const uint32_t off = acr_gen1_fit_repair(&fb, ACR_GEN1_SLOT_COUNT);
+    for (int s = 0; s < ACR_GEN1_SLOT_COUNT; ++s)
+        if ((off & (1u << s)) && !required((acr_gen1_slot)s)) t->fitted[s] = ACR_GEN1_NO_PART;
+    /* options beyond the core's slots come off, in bit order as the game does */
+    const acr_gen1_catalog_part *core = find(c, ACR_GEN1_CAT_CORE, t->fitted[ACR_GEN1_SLOT_CORE]);
+    unsigned used = 0;
+    for (unsigned bit = 0; bit < ACR_GEN1_OPTION_MAX; ++bit) {
+        const uint16_t m = (uint16_t)(1u << bit);
+        if (!(t->options & m)) continue;
+        const acr_gen1_catalog_part *o = find(c, ACR_GEN1_CAT_OPTION, bit);
+        const unsigned cost = !o || !core ? 0u : bit == ACR_GEN1_OPTION_MODERN_BIT ? core->slots : o->slots;
+        if (core && used + cost <= core->slots) used += cost;
+        else { t->options &= (uint16_t)~m; *missing |= 1u << ACR_GEN1_SLOT_COUNT; }
+    }
+}
+
+uint32_t acr_gen1_build_missing(const acr_gen1_hangar *h, const acr_gen1_catalog *c, const acr_gen1_saved_build *b) {
+    acr_gen1_hangar t;
+    uint32_t missing;
+    build_onto(h, c, b, &t, &missing);
+    return missing;
+}
+
+uint32_t acr_gen1_build_load(acr_gen1_hangar *h, const acr_gen1_catalog *c, const acr_gen1_saved_build *b) {
+    acr_gen1_hangar t;
+    uint32_t missing;
+    build_onto(h, c, b, &t, &missing);
+    copy_name(t.ac_name, sizeof t.ac_name, b->ac_name);
+    copy_name(t.pilot_name, sizeof t.pilot_name, b->pilot_name);
+    copy_name(t.emblem, sizeof t.emblem, b->emblem);
+    memcpy(t.paint, b->paint, sizeof t.paint);
+    *h = t;
+    return missing;
+}
+
+static void put_clean(out_buf *o, const char *key, const char *name, size_t max) {
+    char clean[48];
+    size_t i = 0;
+    for (; name[i] && i + 1 < sizeof clean && i < max; ++i) {
+        const unsigned char ch = (unsigned char)name[i];
+        clean[i] = (char)(ch < 32 || ch > 126 || ch == '"' || ch == '\\' ? '_' : ch);
+    }
+    clean[i] = 0;
+    put(o, "%-10s = \"%s\"\n", key, clean);
+}
+
+size_t acr_gen1_builds_write(const acr_gen1_builds *s, char *buf, size_t size) {
+    out_buf o = { buf, size, 0 };
+    if (size) buf[0] = 0;
+    put(&o, "\n[builds]   # saved builds (GARAGE > ASSEMBLY, X / Square): they share the garage's parts\n");
+    put(&o, "next_saved = %lu\n", (unsigned long)s->next_saved);
+    put(&o, "active     = %lu\n", (unsigned long)s->active);
+    for (int f = 0; f < ACR_GEN1_FOLDER_MAX; ++f) {
+        char key[8];
+        snprintf(key, sizeof key, "folder%d", f + 1);
+        put_clean(&o, key, s->folder[f], ACR_GEN1_FOLDER_NAME - 1);
+    }
+    for (int i = 0; i < s->count; ++i) {
+        const acr_gen1_saved_build *b = &s->b[i];
+        put(&o, "\n[build]\n");
+        put(&o, "id         = %lu\n", (unsigned long)b->id);
+        put(&o, "saved      = %lu\n", (unsigned long)b->saved);
+        put(&o, "folder     = %d\n", b->folder);
+        put_clean(&o, "ac_name", b->ac_name, sizeof b->ac_name - 1);
+        put_clean(&o, "pilot_name", b->pilot_name, sizeof b->pilot_name - 1);
+        put_clean(&o, "emblem", b->emblem, sizeof b->emblem - 1);
+        put(&o, "parts      = [");
+        for (int k = 0; k < ACR_GEN1_SLOT_COUNT; ++k)
+            put(&o, k ? ", %d" : "%d", b->fitted[k] == ACR_GEN1_NO_PART ? -1 : b->fitted[k]);
+        put(&o, "]   # core, booster, head, arms, blade, hand, back_l, back_r, generator, fcs, legs\n");
+        put(&o, "options    = [");
+        for (unsigned bit = 0, first = 1; bit < ACR_GEN1_OPTION_MAX; ++bit)
+            if (b->options & (1u << bit)) { put(&o, first ? "%u" : ", %u", bit); first = 0; }
+        put(&o, "]\n");
+        put(&o, "paint      = [");
+        for (int k = 0; k < 48; ++k) put(&o, k ? ", %d" : "%d", b->paint[k / 12][(k / 3) % 4][k % 3]);
+        put(&o, "]\n");
+    }
+    return o.len;
+}
+
+typedef struct slot_ctx { acr_gen1_saved_build *b; int n; } slot_ctx;
+static int add_build_part(void *user, long v) {
+    slot_ctx *c = user;
+    if (c->n >= ACR_GEN1_SLOT_COUNT || v < -1 || v >= ACR_GEN1_PART_MAX) return 0;
+    c->b->fitted[c->n++] = (uint8_t)(v < 0 ? ACR_GEN1_NO_PART : v);
+    return 1;
+}
+static int add_build_option(void *user, long v) {
+    acr_gen1_saved_build *b = user;
+    if (v < 0 || v >= ACR_GEN1_OPTION_MAX) return 0;
+    b->options |= (uint16_t)(1u << v);
+    return 1;
+}
+static int add_build_paint(void *user, long v) {
+    slot_ctx *c = user;
+    if (c->n >= 48 || v < 0 || v > ACR_GEN1_PAINT_MAX) return 0;
+    c->b->paint[c->n / 12][(c->n / 3) % 4][c->n % 3] = (uint8_t)v;
+    ++c->n;
+    return 1;
+}
+
+int acr_gen1_builds_read(acr_gen1_builds *s, const char *text) {
+    memset(s, 0, sizeof *s);
+    char section[16] = "";
+    acr_gen1_saved_build *b = NULL;
+    int parts_ok = 0;
+    for (const char *line = text; line && *line; ) {
+        const char *next = strchr(line, '\n');
+        const char *p = skip_space(line);
+        if (*p == '[') {
+            if (b && !parts_ok) { memset(b, 0, sizeof *b); --s->count; }   /* a build without parts: dropped */
+            b = NULL;
+            size_t i = 0;
+            for (++p; *p && *p != ']' && *p != '\n' && i + 1 < sizeof section; ++p) section[i++] = *p;
+            section[i] = 0;
+            if (!strcmp(section, "build")) {
+                if (s->count < ACR_GEN1_BUILD_MAX) {
+                    b = &s->b[s->count++];
+                    memset(b, 0, sizeof *b);
+                    for (int k = 0; k < ACR_GEN1_SLOT_COUNT; ++k) b->fitted[k] = ACR_GEN1_NO_PART;
+                    parts_ok = 0;
+                }
+            }
+        } else if (*p && *p != '#' && *p != '\n' && *p != '\r' && (b || !strcmp(section, "builds"))) {
+            char key[16];
+            size_t i = 0;
+            while (*p && *p != ' ' && *p != '=' && *p != '\n' && i + 1 < sizeof key) key[i++] = *p++;
+            key[i] = 0;
+            p = skip_space(p);
+            if (*p == '=') {
+                p = skip_space(p + 1);
+                if (!b) {   /* [builds] */
+                    if (!strcmp(key, "next_saved")) s->next_saved = (uint32_t)strtoul(p, NULL, 10);
+                    else if (!strcmp(key, "active")) s->active = (uint32_t)strtoul(p, NULL, 10);
+                    else if (!strncmp(key, "folder", 6)) {
+                        const int f = atoi(key + 6);
+                        if (f >= 1 && f <= ACR_GEN1_FOLDER_MAX) parse_string(p, s->folder[f - 1], ACR_GEN1_FOLDER_NAME);
+                    }
+                } else if (!strcmp(key, "id")) b->id = (uint32_t)strtoul(p, NULL, 10);
+                else if (!strcmp(key, "saved")) b->saved = (uint32_t)strtoul(p, NULL, 10);
+                else if (!strcmp(key, "folder")) {
+                    const long f = strtol(p, NULL, 10);
+                    b->folder = (uint8_t)(f >= 0 && f <= ACR_GEN1_FOLDER_MAX ? f : 0);
+                } else if (!strcmp(key, "ac_name")) parse_string(p, b->ac_name, sizeof b->ac_name);
+                else if (!strcmp(key, "pilot_name")) parse_string(p, b->pilot_name, sizeof b->pilot_name);
+                else if (!strcmp(key, "emblem")) parse_string(p, b->emblem, sizeof b->emblem);
+                else if (!strcmp(key, "parts")) {
+                    slot_ctx sc = { b, 0 };
+                    parts_ok = parse_list(p, add_build_part, &sc) && sc.n == ACR_GEN1_SLOT_COUNT;
+                } else if (!strcmp(key, "options")) { b->options = 0; parse_list(p, add_build_option, b); }
+                else if (!strcmp(key, "paint")) {
+                    slot_ctx sc = { b, 0 };
+                    if (!parse_list(p, add_build_paint, &sc) || sc.n != 48) memset(b->paint, 0, sizeof b->paint);
+                }
+            }
+        }
+        line = next ? next + 1 : NULL;
+    }
+    if (b && !parts_ok) { memset(b, 0, sizeof *b); --s->count; }
+    /* builds pointing at a folder that isn't there go to none; ids must be set */
+    for (int i = 0; i < s->count; ++i) {
+        acr_gen1_saved_build *x = &s->b[i];
+        if (x->folder && !s->folder[x->folder - 1][0]) x->folder = 0;
+        if (!x->id) x->id = 0x9e3779b9u ^ (uint32_t)(i + 1) * 2654435761u;
+        if (x->saved > s->next_saved) s->next_saved = x->saved;
+    }
+    return 1;
+}

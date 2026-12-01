@@ -358,6 +358,7 @@ static int g_model_paint_on[ACR_GEN1_MAX_FIGHTERS];
 /* The player's own AC (fighter 0 when nothing else paints it): CHANGE
  * COLOR's per-part paint from the garage. */
 static acr_gen1_hangar g_hangar;
+static acr_gen1_builds g_builds;   /* the save's saved builds (GARAGE > ASSEMBLY > BUILDS, docs/BUILDS.md) */
 static uint8_t g_model_hangar_paint[4][4][3];
 static int g_model_hangar_painted;
 static int g_hangar_fighter;   /* which fighter flies the garage's AC (online: your own player) */
@@ -1255,6 +1256,7 @@ static void hangar_open(const int start[SLOT_COUNT]) {
     if (arena_part) *arena_part = 0;
     const int ok = text && acr_gen1_save_read(&g_hangar, text);
     if (ok) acr_gen1_mission_record_read(missions_record(), text);   /* the save's [missions] */
+    if (ok) acr_gen1_builds_read(&g_builds, text);                    /* ... and its [build]s */
     SDL_free(text);   /* (the arena keeps its own arena.toml while playing) */
     if (ok) return;
     hangar_fresh();
@@ -1266,6 +1268,7 @@ static void hangar_fresh(void) {
     uint8_t s[SLOT_COUNT];
     for (int i = 0; i < SLOT_COUNT; ++i) s[i] = (uint8_t)start[i];
     acr_gen1_hangar_new(&g_hangar, s, 0, (int32_t)g_new_credits);
+    memset(&g_builds, 0, sizeof g_builds);   /* a new game has no saved builds */
     if (k_test_kit) acr_gen1_hangar_give_all(&g_hangar, &g_catalog);
     memcpy(g_hangar.colours, g_paint_default, sizeof g_hangar.colours);
     acr_gen1_paint_fill(g_hangar.paint, (const uint8_t (*)[3])g_paint_default);   /* CHANGE COLOR starts on the default */
@@ -1275,11 +1278,12 @@ static void hangar_fresh(void) {
 
 static int hangar_save(void) {
     char path[1200];
-    static char text[32768];   /* the garage, its paint and the missions record */
+    static char text[65536];   /* the garage, its paint, the missions record and the saved builds */
     save_path(path, sizeof path);
     size_t n = acr_gen1_save_write(&g_hangar, text, sizeof text);
     static char text_arena[32768];
     if (n < sizeof text) n += acr_gen1_mission_record_write(missions_record(), text + n, sizeof text - n);
+    if (n < sizeof text) n += acr_gen1_builds_write(&g_builds, text + n, sizeof text - n);
     if (n + sizeof ARENA_MARK < sizeof text) {
         const size_t an = arena_write_text(text_arena, sizeof text_arena);
         if (an < sizeof text_arena && n + sizeof ARENA_MARK + an < sizeof text) {
@@ -1302,6 +1306,7 @@ static int hangar_load(void) {
     if (ok) {
         memset(missions_record(), 0, sizeof *missions_record());
         acr_gen1_mission_record_read(missions_record(), text);
+        acr_gen1_builds_read(&g_builds, text);
         if (arena_part) arena_read_text(arena_part + sizeof ARENA_MARK - 1);   /* the save's arena ranks */
     }
     SDL_free(text);
@@ -1317,10 +1322,13 @@ static void hangar_parts(int parts[SLOT_COUNT]) {
  * g_hangar while player 2 is in the garage, so the garage, its saving and
  * its checks work on it unchanged. */
 static acr_gen1_hangar g_hangar2;
+static acr_gen1_builds g_builds2;   /* player 2's saved builds, swapped like the garage */
 static int g_hangar2_ok;
 static void p2_swap(void) {
     const acr_gen1_hangar t = g_hangar;
     g_hangar = g_hangar2; g_hangar2 = t;
+    static acr_gen1_builds tb;
+    tb = g_builds; g_builds = g_builds2; g_builds2 = tb;
     g_save_slot ^= 1;
     missions_swap_record();   /* each save's own missions record and arena ladder */
     arena_swap_player();
@@ -1391,6 +1399,7 @@ static garage_action key_action(SDL_Scancode k) {
     case SDL_SCANCODE_Q: return GA_PREV_TAB;
     case SDL_SCANCODE_E: return GA_NEXT_TAB;
     case SDL_SCANCODE_TAB: return GA_INFO;
+    case SDL_SCANCODE_F: return GA_EXTRA;
     default: return GA_NONE;
     }
 }
@@ -1402,6 +1411,7 @@ static garage_action button_action(int b) {
     case SDL_GAMEPAD_BUTTON_LEFT_SHOULDER: return GA_PREV_TAB;
     case SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER: return GA_NEXT_TAB;
     case SDL_GAMEPAD_BUTTON_NORTH: return GA_INFO;
+    case SDL_GAMEPAD_BUTTON_WEST: return GA_EXTRA;
     default: return GA_NONE;
     }
 }
@@ -1799,12 +1809,12 @@ static garage_action script_action(void) {
     if (!script_read) { script = SDL_getenv("ACR_KEYS"); script_read = 1; }
     if (!script || !*script || SDL_GetTicks() < wait_until) return GA_NONE;
     garage_action a = GA_NONE;
-    static const char *const k_names[] = { "", "up", "down", "left", "right", "ok", "back", "lb", "rb", "info" };
+    static const char *const k_names[] = { "", "up", "down", "left", "right", "ok", "back", "lb", "rb", "info", "extra" };
     g_script_who = 0;
     if (*script == '2') { g_script_who = 1; ++script; }   /* "2ok": player 2's (split screen) */
     if (!SDL_strncmp(script, "wait", 4)) wait_until = SDL_GetTicks() + 500;
     else
-        for (int k = 1; k < 10; ++k)
+        for (int k = 1; k < 11; ++k)
             if (!SDL_strncmp(script, k_names[k], SDL_strlen(k_names[k]))) { a = (garage_action)k; break; }
     script = SDL_strchr(script, ',');
     if (script) ++script;
@@ -2172,7 +2182,7 @@ int main(int argc, char **argv) {
     static demo_part_specs specs;     /* the disc's type names and shop texts */
     demo_part_specs_load(dir, &specs);
     const garage_data gdata_main = { &g_hangar, &g_catalog, g_part_names, 0, &specs,
-                                     (const uint8_t (*)[3])g_paint_default };
+                                     (const uint8_t (*)[3])g_paint_default, &g_builds };
     garage_data gdata = gdata_main;
     if (!g_direct_test) {
         int fitted[SLOT_COUNT];

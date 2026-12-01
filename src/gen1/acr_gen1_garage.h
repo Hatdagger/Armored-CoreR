@@ -166,4 +166,74 @@ size_t acr_gen1_save_write(const acr_gen1_hangar *h, char *buf, size_t size);
 /* Reads a save; 1 on success. On failure *h is left as it was. */
 int acr_gen1_save_read(acr_gen1_hangar *h, const char *text);
 
+/* ---- saved builds (GARAGE > ASSEMBLY, X / Square; docs/BUILDS.md) ----
+ * A build is the AC as it stands: the fitted parts, options, paint,
+ * emblem, AC name and pilot name. Builds only point at part numbers: the
+ * parts stay in the one shared garage, so builds can share parts and every
+ * part the player owns is open to every build. Selling a part a build uses
+ * is allowed; loading that build then keeps what is fitted in the slots
+ * whose part is gone (acr_gen1_build_load). Builds live in the save file
+ * as [build] sections after the garage (older readers skip them).
+ * Folders: up to ACR_GEN1_FOLDER_MAX, each build in one folder or none.
+ * The array order is the order the player sees (MOVE and SORT change it). */
+#define ACR_GEN1_BUILD_MAX  40
+#define ACR_GEN1_FOLDER_MAX 8
+#define ACR_GEN1_FOLDER_NAME 16
+
+typedef struct acr_gen1_saved_build {
+    uint32_t id;         /* random, never changes: the build's identity (community arena, docs/BUILDS.md) */
+    uint32_t saved;      /* save counter when last written (SORT NEWEST) */
+    uint8_t  folder;     /* 0 none, else 1..ACR_GEN1_FOLDER_MAX */
+    char     ac_name[20], pilot_name[20];
+    char     emblem[40];
+    uint8_t  fitted[ACR_GEN1_SLOT_COUNT];
+    uint16_t options;
+    uint8_t  paint[4][4][3];
+} acr_gen1_saved_build;
+
+typedef struct acr_gen1_builds {
+    int      count;
+    uint32_t next_saved;
+    uint32_t active;     /* id of the build last loaded or saved (0 none): renaming it renames the AC */
+    char     folder[ACR_GEN1_FOLDER_MAX][ACR_GEN1_FOLDER_NAME];   /* "" = no such folder */
+    acr_gen1_saved_build b[ACR_GEN1_BUILD_MAX];
+} acr_gen1_builds;
+
+/* The AC as it stands, as a build (id, saved and folder left at 0). */
+void acr_gen1_build_from_hangar(const acr_gen1_hangar *h, acr_gen1_saved_build *out);
+
+/* Saves the hangar's AC as a new build at the end of `folder`; `id` is
+ * its identity (non-zero, the caller's random number). Index, or -1 full. */
+int acr_gen1_builds_add(acr_gen1_builds *s, const acr_gen1_hangar *h, int folder, uint32_t id);
+/* Writes the hangar's AC over build i (keeps its id and folder). */
+void acr_gen1_builds_overwrite(acr_gen1_builds *s, int i, const acr_gen1_hangar *h);
+void acr_gen1_builds_delete(acr_gen1_builds *s, int i);
+/* Moves build i one place up (dir -1) or down (+1) among the builds of
+ * its own folder. Its new index, or i if it can't move. */
+int acr_gen1_builds_move(acr_gen1_builds *s, int i, int dir);
+/* Sorts the builds of one folder (0 = the ones in no folder) in place. */
+enum { ACR_GEN1_SORT_NAME, ACR_GEN1_SORT_NEWEST, ACR_GEN1_SORT_OLDEST, ACR_GEN1_SORT_COUNT };
+void acr_gen1_builds_sort(acr_gen1_builds *s, int folder, int how);
+/* Folders: a new one (its number 1..MAX, or 0 when full), rename, and
+ * delete (its builds go to no folder). */
+int  acr_gen1_folder_add(acr_gen1_builds *s, const char *name);
+void acr_gen1_folder_delete(acr_gen1_builds *s, int folder);
+
+/* Loads build b onto the hangar's AC. Parts the garage no longer has
+ * enough copies of are not fitted: those slots keep what is fitted now
+ * (or are left empty where a slot may be), options not owned stay off,
+ * and the game's fitting fix-ups then run over the result. Paint, emblem
+ * and names come along. Returns a mask of the slots that could not take
+ * the build's part (bit = acr_gen1_slot; bit ACR_GEN1_SLOT_COUNT: an
+ * option was missing); 0 = loaded exactly. */
+uint32_t acr_gen1_build_load(acr_gen1_hangar *h, const acr_gen1_catalog *c, const acr_gen1_saved_build *b);
+/* The slots of build b the garage can't supply now (same mask as above). */
+uint32_t acr_gen1_build_missing(const acr_gen1_hangar *h, const acr_gen1_catalog *c, const acr_gen1_saved_build *b);
+
+/* The [build] sections. Write appends to buf like acr_gen1_save_write;
+ * read takes the whole save text (other sections are skipped) and is
+ * always 1 for a save without builds. */
+size_t acr_gen1_builds_write(const acr_gen1_builds *s, char *buf, size_t size);
+int    acr_gen1_builds_read(acr_gen1_builds *s, const char *text);
+
 #endif

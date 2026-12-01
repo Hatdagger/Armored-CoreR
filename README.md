@@ -43,7 +43,9 @@ Get the newest build from the **Releases** page:
 ### What there is to play
 This is mostly an **arena demo**:
 - **ARENA:** Master of Arena's and Phantasma's ranking ladders. Everything is open for now.
-- **GARAGE / PARTS SHOP:** build and paint your AC.
+- **GARAGE / PARTS SHOP:** build and paint your AC. On **ASSEMBLY**, **X** (Square / F) opens **BUILDS**: save
+  several ACs, load them back, rename, sort and file them in folders. Builds share your parts
+  ([docs/BUILDS.md](docs/BUILDS.md)).
 - **ROGUE ARENA:** a run of fights with parts as prizes.
 - **NETWORK:** split screen, LAN and online versus and co-op.
 - **MISSIONS:** every disc mission loads. Master of Arena's **Eliminate Fugitive** and **Destroy Giant Tank** play

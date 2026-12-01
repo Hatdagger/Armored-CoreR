@@ -14,7 +14,8 @@
 
 typedef enum garage_action {
     GA_NONE, GA_UP, GA_DOWN, GA_LEFT, GA_RIGHT, GA_OK, GA_CANCEL, GA_PREV_TAB, GA_NEXT_TAB,
-    GA_INFO         /* Triangle / Tab: a part's specs (Rogue Arena's PART SPECS) */
+    GA_INFO,        /* Triangle / Tab: a part's specs (Rogue Arena's PART SPECS) */
+    GA_EXTRA        /* Square (Xbox X) / F: ASSEMBLY's saved BUILDS (docs/BUILDS.md) */
 } garage_action;
 
 typedef enum garage_command {
@@ -77,6 +78,14 @@ typedef struct garage_ui {
     /* EMBLEM (screen 6): tab 0 SAMPLES, 1 WON, 2 YOURS; cursor and
      * first row shown; a delete waiting for its second press. */
     int em_tab, em_cur, em_top, em_del;
+    /* ASSEMBLY > BUILDS (X / Square, garage_builds.inc): open, which step
+     * (list, a menu, the keyboard...), the folder shown (0 the main list),
+     * list cursor and first row, the small menu's cursor, the build or
+     * folder being worked on, a folder delete waiting for YES. */
+    int bld_open, bld_step, bld_folder, bld_cur, bld_top, bld_act, bld_index, bld_delete_dir;
+    /* the on-screen keyboard: what it names, the text, its length cap, the key in focus */
+    int kb_target, kb_max, kb_x, kb_y;
+    char kb_text[24];
 } garage_ui;
 
 typedef struct garage_data {
@@ -86,6 +95,7 @@ typedef struct garage_data {
     int have_pad;          /* a controller is connected (SP-MODERN needs one) */
     const demo_part_specs *specs;   /* the disc's type names and shop texts (may be NULL) */
     const uint8_t (*paint_default)[3];   /* CHANGE COLOR's DEFAULT: the disc's 4 colours (may be NULL) */
+    acr_gen1_builds *builds;   /* the save's saved builds (NULL: no BUILDS window, e.g. a Rogue Arena run) */
 } garage_data;
 
 void garage_init(garage_ui *ui);
