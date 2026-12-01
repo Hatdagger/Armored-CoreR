@@ -145,13 +145,15 @@ int demo_units_load(const char *import_dir, int map, demo_units *u) {
             else if ((v = value(p, e, "attack"))) o->attack = SDL_atoi(v);
             else if ((v = value(p, e, "energy_n"))) o->energy_n = SDL_atoi(v);
             else if ((v = value(p, e, "raw")) && *v == '[') {
-                char *q = (char *)v + 1;            /* word 7 its section, 8 its flags, 14 its impact */
-                for (int k = 0; k <= 14; ++k) {
+                char *q = (char *)v + 1;            /* word 7 its section, 8 its flags, 14 its impact, 15 / 16 object +0x104 / +0x106 */
+                for (int k = 0; k <= 16; ++k) {
                     const long w = SDL_strtol(q, &q, 10);
                     while (*q == ',' || *q == ' ') ++q;
                     if (k == 7) o->section = (int)(w & 0xFFFF);
                     if (k == 8) o->flags = (int)(w & 0xFFFF);
                     if (k == 14) o->impact = (int)(w & 0xFFFF);
+                    if (k == 15) o->arg = (int)(w & 0xFFFF);
+                    if (k == 16) o->arg2 = (int)(w & 0xFFFF);
                 }
             }
             else if ((v = value(p, e, "box")) && *v == '[') {
@@ -379,6 +381,8 @@ static int join_object(demo_units *u, demo_unit_object *o, int map, int motion_m
     n.section = (int16_t)o->section;
     n.pflags = (uint16_t)o->flags;
     n.impact = (uint8_t)(o->impact > 255 ? 255 : o->impact > 0 ? o->impact : 0);
+    n.arg = (uint16_t)o->arg;
+    n.arg2 = (uint16_t)o->arg2;
     if (n.brain == ACR_GEN1_BRAIN_MT && o->handler > 0) n.motion = unit_motion(u, import_dir, motion_map, o->handler);
     o->unit = acr_gen1_battle_add_unit(b, &n);
     return o->unit;

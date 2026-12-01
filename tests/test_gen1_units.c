@@ -165,7 +165,7 @@ int main(void) {
         u.motion = motion;
         acr_gen1_battle_add_unit(&b, &u);
         b.unit[0].state = ACR_GEN1_UNIT_AHEAD;
-        b.unit[0].state_ticks = 250;
+        b.unit[0].think_off = 1;                               /* hold the state: no decisions */
         for (int t = 0; t < 8; ++t) acr_gen1_battle_step(&b, none, idle);
         EXPECT(b.unit[0].anim == 1);
         EXPECT(b.unit[0].z / 64 == 42);                        /* 168 / 4 */
@@ -187,7 +187,7 @@ int main(void) {
     u = mt(0, 3000, 2048, ACR_GEN1_BRAIN_MT);
     acr_gen1_battle_add_unit(&b, &u);
     b.unit[0].state = ACR_GEN1_UNIT_AHEAD_L;
-    b.unit[0].state_ticks = 200;
+    b.unit[0].think_off = 1;
     while (b.unit[0].ap == 5000 && steps < 400) { acr_gen1_battle_step(&b, none, fire); ++steps; }
     EXPECT(b.unit[0].state == ACR_GEN1_UNIT_BACK_R);
 

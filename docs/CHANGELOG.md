@@ -2,6 +2,24 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-11-30: Mission enemies re-checked against the disc (chat 4b audit)
+
+**Why.** Chat 4 presented a guess as the game's rule once, so every enemy rule the mission runner plays was read
+again on the Master of Arena disc. Most numbers held. These did not: the light MT's shots are energy, not solid, and
+it decides every 16 ticks, not about every 32; the small drones (missions 0 and 2) pick a target at any distance,
+fly straight along their facing toward a goal that follows the target, and used the wrong weight table for five of
+their nine commands; a burst stops while the gun is off its target; mission 0's drone waits half as long between
+bursts while it aims; the giant tank's heavy guns count their wait whether aimed or not. Table with every item and
+its disc address: `docs/missions/RUNNER.md` "Audit, chat 4b".
+
+**Now** (`src/gen1/acr_gen1_battle.c`, "Unit kinds from mission specs"): `kind_gun_tick`, `unit_aim`,
+`kind_mt_short` and `k_kind_rules` rewritten after the per-tick routines; `unit_fire` marks the light MT's shot as
+energy unless the placement says solid; the MT brain's think no longer waits for a 24-tick step. Units carry the
+placement's words 15 / 16 (`arg`, `arg2`: object +0x104 / +0x106) from `objects.toml`'s `raw`: no re-import needed.
+
+**Way back.** Revert the PR. Felt in play: mission 0's drones come from farther and fire a little more often;
+missions with light MTs (6, 12, 13, 16) hurt by your energy defence instead of your shell defence.
+
 ## 2026-11-30: Ravens beaten in missions leave the arena list (as the MoA disc does it)
 
 **Why.** Owner: he remembered fighting mission-beaten Ravens for rewards after finishing the game. Chat 4 had built a

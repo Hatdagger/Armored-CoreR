@@ -364,6 +364,101 @@ int main(void) {
         EXPECT(rec(4)->brain == ACR_GEN1_BRAIN_MT_SHORT);
     }
 
+    /* ---- Chat 4b audit: the gun rules as the disc's per-tick routines run them ---- */
+    {
+        /* Ticks at which unit 0 fired, over n ticks (the pilot is kept alive). */
+#define FIRE_TICKS(n_) do { \
+            nt = 0; memset(was, 0, sizeof was); \
+            for (int t = 0; t < (n_); ++t) { \
+                step(1); \
+                for (int k = 0; k < ACR_GEN1_MAX_SHOTS; ++k) { \
+                    const int fresh = b.shot[k].active && !was[k]; \
+                    was[k] = b.shot[k].active; \
+                    if (fresh && b.shot[k].owner == ACR_GEN1_UNIT(0) && nt < 200) { at[nt] = t; energy[nt++] = b.shot[k].wave_energy; } \
+                } \
+                b.f[0].ap = b.f[0].ap_max; \
+            } } while (0)
+        uint8_t was[ACR_GEN1_MAX_SHOTS], energy[200];
+        int at[200], nt;
+        /* turret-burst (m5 type 1): 5 shots 2 ticks apart, the whole cycle 12 ticks (0x800A17D0). */
+        EXPECT(load(5));
+        solo(0, 0);
+        add(4, 1, 0, 0, -3000, 800, 100, 0, 0);
+        acr_gen1_mission_start_spec(&b, 5, &spec, NULL);
+        FIRE_TICKS(400);
+        EXPECT(nt >= 15 && at[5] - at[0] == 12 && at[10] - at[5] == 12 && at[4] - at[0] == 8);
+        /* ... and a burst stops while the gun is off its target, and goes on when it is back. */
+        solo(0, 0);
+        add(4, 1, 0, 0, -3000, 800, 100, 0, 0);
+        acr_gen1_mission_start_spec(&b, 5, &spec, NULL);
+        nt = 0;
+        for (int t = 0; t < 400 && !nt; ++t) {
+            step(1);
+            for (int k = 0; k < ACR_GEN1_MAX_SHOTS; ++k) nt += b.shot[k].active && b.shot[k].owner == ACR_GEN1_UNIT(0);
+        }
+        EXPECT(nt == 1 && rec(4)->burst > 0);            /* its first shot: the burst is running */
+        const int left = rec(4)->burst;
+        b.f[0].ac.z = 20000 * 64;                        /* out of its sight (10,000) */
+        step(40);
+        EXPECT(rec(4)->burst == left);                   /* the counter waited */
+        /* turret-single (m5 type 2): one shot every 60 ticks (0x800A1C18). */
+        solo(0, 0);
+        add(4, 2, 0, 0, -3000, 800, 100, 0, 0);
+        acr_gen1_mission_start_spec(&b, 5, &spec, NULL);
+        FIRE_TICKS(400);
+        EXPECT(nt >= 4 && at[1] - at[0] == 60 && at[3] - at[2] == 60);
+        /* mt-short (m0): 5 shots 2 apart; its wait (11-18) counts twice as fast on aim, so the next
+         * burst starts 8-12 ticks after the last shot (0x800A1AFC + 0x800A1BB0), not 12-19. */
+        EXPECT(load(0));
+        solo(0, 0);
+        add(4, 2, 0, 0, 1500, 800, 200, 0, 0);
+        acr_gen1_mission_start_spec(&b, 0, &spec, NULL);
+        FIRE_TICKS(300);
+        EXPECT(nt >= 10);
+        int gaps = 0, least = 1000;                      /* (longer gaps: the gun was off its target for a while) */
+        for (int k = 1; k < nt; ++k)
+            if (at[k] - at[k - 1] > 2) { ++gaps; if (at[k] - at[k - 1] < least) least = at[k] - at[k - 1]; }
+        EXPECT(gaps >= 2 && least >= 8 && least <= 12);
+        for (int k = 0; k < nt; ++k) EXPECT(!energy[k]);  /* solid shots (hit flags 0x17) */
+        /* mt-short-b (m2): bursts of 10, one shot every 3 ticks (0x800A19B8). */
+        EXPECT(load(2));
+        solo(0, 0);
+        add(4, 1, 0, 0, 1500, 800, 100, 0, 0);
+        acr_gen1_mission_start_spec(&b, 2, &spec, NULL);
+        FIRE_TICKS(400);
+        int threes = 0, closer = 0;                      /* (its gun only covers a quarter turn each side: bursts get cut) */
+        for (int k = 1; k < nt; ++k) { threes += at[k] - at[k - 1] == 3; closer += at[k] - at[k - 1] < 3; }
+        EXPECT(nt >= 6 && threes >= 3 && !closer);
+        /* The light MT (mt-7000): energy shots, since the placement's byte 0x1E (object +0x104) is 0 on
+         * the disc's light MTs; solid when it is 2 (m12 0x800A2178). */
+        EXPECT(load(12));
+        for (int solid = 0; solid < 2; ++solid) {
+            solo(0, 0);
+            add(4, 1, 0, 0, 3000, 5000, 200, 0, 0);
+            rec(4)->brain = ACR_GEN1_BRAIN_MT;
+            rec(4)->yaw = 2048;                          /* facing the pilot */
+            rec(4)->arg = (uint16_t)(solid ? 2 : 0);
+            acr_gen1_mission_start_spec(&b, 12, &spec, NULL);
+            EXPECT(rec(4)->kind == ACR_GEN1_KIND_MT_7000 && rec(4)->brain == ACR_GEN1_BRAIN_MT);
+            FIRE_TICKS(600);
+            EXPECT(nt >= 3);
+            for (int k = 0; k < nt; ++k) EXPECT(energy[k] == !solid);
+        }
+        /* The giant tank's heavy gun (m15 type 3): its wait runs on aim or off (0x800A2200), so after
+         * 120 ticks behind it a pilot who steps in front is fired on as soon as the gun has turned. */
+        EXPECT(load(15));
+        solo(0, 0);
+        add(5, 3, 0, -200, 5000, 10000, 3520, 0, 0);
+        rec(5)->yaw = 0;                                 /* facing away from the pilot */
+        acr_gen1_mission_start_spec(&b, 15, &spec, NULL);
+        FIRE_TICKS(160);
+        EXPECT(nt == 0 && rec(5)->timer == 0);
+        b.f[0].ac.z = 9000 * 64;                         /* now in front of it */
+        FIRE_TICKS(60);
+        EXPECT(nt == 1);
+#undef FIRE_TICKS
+    }
+
     /* ---- Destroy Giant Tank (mission 15) ---- */
     {
         EXPECT(load(15));

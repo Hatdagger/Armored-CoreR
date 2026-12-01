@@ -42,20 +42,56 @@ A spec is played when its `"detail"` is `"full"`. Switch with the environment va
 
 ## Unit kinds played so far
 
-| Kind | Brain | Rules (from ACG1PLUS `enemy-units.md`) |
+Every number below was read on the Master of Arena disc; the routine it comes from is named in the comments of
+`k_kind_rules` (`src/gen1/acr_gen1_battle.c`) and in ACG1PLUS `enemy-units.md`.
+
+| Kind | Brain | Rules |
 |---|---|---|
 | `prop` | none | no weapons |
-| `mt-short` (m0, m9) | `ACR_GEN1_BRAIN_MT_SHORT` | wakes within 4,000; closes in beyond 2,000 to a spot within 2,000 of the target; else a weighted pick of 8 directions; 31 units a tick; 5 shots one every 2 ticks, then 11-18 ticks; no sight-line test |
-| `cannon-20000` (m15, m1) | `ACR_GEN1_BRAIN_CANNON` | m15 type 1: wakes within 7,500, seeking shell (missile row 5), 1 shot then 30 ticks; m15 type 3: wakes within 10,000, sight line every 10 ticks, 1 shot then 120 ticks, none in its first 120 |
+| `mt-short` (m0, m9) | `ACR_GEN1_BRAIN_MT_SHORT` | target: the nearest enemy at any distance; closes in beyond 2,000; else a weighted pick of 8 commands; flies straight along its facing at 31 a tick; 5 shots one every 2 ticks, then a wait of 11-18 that counts twice as fast on aim (5-9 aimed ticks); no sight-line test |
+| `mt-short-b` (m2) | `ACR_GEN1_BRAIN_MT_SHORT` | the same think and movement with 2,500 and a goal offset of +-4,000; gun covers +-1,024 of its facing; 10 shots one every 3 ticks, then 0-7 ticks; wait and burst only run on aim. Not played: what a blocked move does, removal with no floor |
+| `cannon-20000` (m15, m1) | `ACR_GEN1_BRAIN_CANNON` | m15 type 1: wakes within 7,500, seeking shell (missile row 5), 1 shot then 30 aimed ticks; m15 type 3: wakes within 10,000, sight line every 10 ticks, 1 shot then 120 ticks (counted aimed or not), none in its first 120 |
 | `launcher` (m15, m1) | `ACR_GEN1_BRAIN_LAUNCHER` | target within 12,500: 4 seeking missiles (row 4) 8 ticks apart, then 200 ticks; first volley after 200 |
-
-| `mt-7000` (m12, m6, m13, m16) | the platform MT brain | enemy-units.md 8c: the same fire rule as the platform's light MT (checked line by line there), so it keeps that brain; no new rules |
-| `mt-short-b` (m2) | `ACR_GEN1_BRAIN_MT_SHORT` | wakes within 4,000; closes in beyond 2,500 to a spot within 4,000; inside 2,500 a weighted pick (table read in 8b); sight 4,000 +-1,024; 10 shots one every 3 ticks, then 0-7 ticks (counted on aim); first burst after 10 ticks on aim. Not played: bumping a wall (half the time a new goal), removal with no floor |
-| `turret-burst` (m5 type 1) | `ACR_GEN1_BRAIN_CANNON` | wakes within 5,000, sight 10,000, pitch -768..+256, turns 16; 5 shots one every 2 ticks, then 2; no sight-line test; shot 900 / 10,000 |
-| `turret-single` (m5 type 2) | `ACR_GEN1_BRAIN_CANNON` | as above, pitch -512..+256; sight line every 10 ticks; 1 shot, then 60 ticks (counted aimed or not) |
+| `mt-7000` (m12, m6, m13, m16) | the platform MT brain | decides every 16 ticks: walks in beyond 1,250, backs off inside 500, between them a dice of 80; a blocked step is swapped for its opposite; gun: range 7,000, 8% a tick to start a 3-shot burst, sight line; **energy shots** (see the audit) |
+| `turret-burst` (m5 type 1) | `ACR_GEN1_BRAIN_CANNON` | awake while a target is within 5,000 (asleep: nothing runs), sight 10,000, pitch -768..+256, turns 16; 5 shots one every 2 ticks, a cycle of 12; no sight-line test; shot 900 / 10,000 |
+| `turret-single` (m5 type 2) | `ACR_GEN1_BRAIN_CANNON` | as above, pitch -512..+256; sight line every 10 ticks; 1 shot, then 60 ticks (counted aimed or not). Its shot is a kind that isn't decoded: a plain shot at 900 stands in |
 
 The aim box (range, up / down, left / right off the unit's facing) and the gun's turn rate are per kind in
-`k_kind_rules`. Distances are real ones (the game's target picker uses doubled numbers; already halved).
+`k_kind_rules`. A gun is "on aim" when the target is in the box and the gun reached it this tick (its turn was
+less than a full step). A burst stops while the gun is off its target and carries on when it is back.
+Distances are real ones (the game's target picker uses doubled numbers; already halved).
+
+## Audit, chat 4b (2026-11-30)
+
+Chat 4 called one guess "the game's code" (the Raven rule, fixed in PR #171), so everything it wrote was checked
+against its source: the routine on the MoA-US disc (addresses below; FDAT 5n for mission n, engine FDAT 207) or a
+line in a research doc. "Fixed" = Armored-CoreR now does what the source says.
+
+| # | What was claimed | What ACR did | What the source says | Result |
+|---|---|---|---|---|
+| a1 | `mt-7000` fire rule "checked line by line" | 2,622 / 32,768 a tick to start a burst, 328 skip the sight line, 3 shots | m12 per tick `0x800A20A8`: the same numbers (`0xA3E`, `0x148`, counter 6) | OK |
+| a2 | its shot | solid | **energy** unless object byte +0x104 is 2 (m12 `0x800A2178`). +0x104 is the placement's byte 0x1E (engine `0x8007EC18` copies record +0x22..+0x2B to object +0x104..+0x10D) and it is 0 on every MoA light MT | **fixed** |
+| a3 | how often it decides | every 16 ticks, but only after a 24-tick "step" of ours ran out (about every 32) | every 16 ticks: its +0x4B gate is set to 1 when it is made (m12 `0x800A2694`) and never written again | **fixed** |
+| a4 | its decision numbers | 1,250 / 500, dice of 80 (6 forward, 2 each for six directions, 4 each for the turns, 52 nothing) | m12 think `0x800A2290`: the same | OK |
+| a5 | "a step that meets a wall is turned around" (listed as a stand-in) | swaps the command for its opposite | that is the game's rule: the walk routines send message 5 when a move comes up short (engine `0x8007ACC4`), and the think swaps 1-6, 2-8, 3-7, 4-5 on it (m12 `0x800A2304`) | OK, no longer a stand-in |
+| a6 | "a hit turns the step around" (older code, not chat 4's) | swaps the command when it is hit | not found: the hit routine (m12 `0x800A24B4`) only staggers it when the hit has impact | **still a guess**, left as it was |
+| a7 | messages 1 and 2 (1 time in 3: forward or back) | not played | m12 `0x800A237C`; who sends them isn't read | not played |
+| a8 | the four missions' type really is that MT | specs: 6:2, 12:1, 13:3, 16:2 | `enemy-units.md` section 5: model 181, the same routines in all four. m6 type 1 is `big-mt` (its own kind, not played yet). **m12 type 2, the allies, is also listed `mt-7000` but its think is a different routine (`0x800A3378`) that nobody has read** | OK for the four; the allies are open |
+| b | `mt-short-b`: 10 shots one every 3 ticks, 0-7 wait on aim, first burst after 10 | as claimed, but a burst ran on while the gun was off its target; "wakes within 4,000"; its body faced its target and it side-stepped | m2 per tick `0x800A19B8`: the numbers are right; nothing runs off aim. Think `0x800A1B7C`: the target is the nearest enemy at any distance. Movement `0x800A1608`: the body turns toward its goal plus the command's angle and it flies straight along its facing; the goal is the target's position now plus an offset rolled at every think | numbers OK; burst, range, facing and goal **fixed** |
+| c | `turret-burst`: 5 shots, cycle 12, no sight line, wakes at 5,000 | as claimed; "on aim" within 32 | m5 per tick `0x800A17D0`, think `0x800A1934`: right. On aim = this tick's turn under the gun's step, 16 (`0x800A1728`); asleep nothing runs (+0x84) | numbers OK; aim test and sleep **fixed** |
+| d | `turret-single`: 1 shot every 60 ticks, sight line, wakes at 5,000; not mixed with the common turret's 30 | 60, sight line every 10 | m5 per tick `0x800A1C18`: right (the "30" belongs to `turret-b`, m8 / m10). Its shot record `0x800A9BA8` is class 7 with speed 0: "shot 900" was not a reading | OK; the shot is now marked a **stand-in** |
+| e | event points: map block 9 = file chunk 10, classes block 8 = chunk 9; box = position + signed bytes x 256 | reads 128 records of 32 bytes and 24-byte classes; low corner bytes 0-2, high corner bytes 3-5, 16-bit | ACG1PLUS `missions.md` "Event points" / "Point classes" (same sizes and offsets); the box rule in code: m10 builds its exit box at `0x800A3AB4`-`0x800A3B4C` from bytes +0x22..+0x24 (low) and +0x25..+0x27 (high) x 256 and stores it as 16-bit values | OK |
+| f | chat 3: mission damage halved; one think in 16 by slot; picker distances doubled | as claimed | engine `0x8007AF40` (damage x 2 for the player, VS x 4); `0x8007F5F0`-`0x8007F654` (think to slot = step counter mod 16); `0x8007931C` (halves x and z, compares with limit / 4) | OK |
+| g1 | `mt-short` "wakes within 4,000" (chat 3) | no target beyond 4,000 | m0 think `0x800A1C60`: picker limit `0x7FFFFFFF`, any distance (4,000 is its gun's range) | **fixed** |
+| g2 | `mt-short` command weights "a reading of the bytes" | tables in file order | the jump table at module `0x800A0F30` picks them: commands 0-8 use tables 0, 1, 3, 4, 5, 6, 2, 7, 8 | **fixed** |
+| g3 | `mt-short` waits 11-18 ticks after a burst | 11-18 | the wait loses 2 a tick on aim (m0 `0x800A1AFC` and `0x800A1BB0`): 5-9 aimed ticks | **fixed** |
+| g4 | m15 heavy guns: wait "only on aim" | on aim | counted every tick (m15 `0x800A2200`); asleep nothing runs | **fixed** |
+| g5 | m15 main guns | first shot at once | made with a wait of 30 aimed ticks (m15 `0x800A1AAC`) | **fixed** |
+| g6 | m1 cannon (not played yet) | turns 32, no sight line, wait on aim | `enemy-units.md` 8a: turns 16, sight line every 10 ticks, wait counted every tick | numbers **fixed** |
+
+Found on the way (for chat 5): `turret-b`'s range (object +0x104) is the placement's word at disc +0x1E:
+**8,000 in mission 8, 5,000 in mission 10**. It is in `objects.toml` already (`raw` word 15) and on each unit as
+`arg`. The same copy fills +0x106 (`arg2`): the map point (m15) or placement (m1) a destroyed gun turns into its wreck.
 
 ## Stand-ins (guesses to check in play)
 
@@ -64,8 +100,12 @@ The aim box (range, up / down, left / right off the unit's facing) and the gun's
 - The pod's missiles leave 67 degrees up and fly straight along their heading (the missile stepper isn't read).
   From straight in front of the tank they hit the tank's own front; from behind and the sides they reach you.
 - The heavy guns' shot (class 7) isn't decoded: a plain shot at 700 a tick stands in.
-- mt-short's 8 direction weights are a reading of the bytes at module `0x800A8798`; left / right may be swapped
-  (ACG1PLUS live tests 89, 103).
+- The drones' left / right may be swapped (ACG1PLUS live tests 89, 103); it only swaps mirror-image commands.
+- A drone doesn't leave its floor (the game's floor-follow isn't read).
+- The light MT turns its step around when it is hit (audit a6): not found on the disc.
+- `turret-single`'s and the m15 heavy guns' shot (a kind that isn't decoded) is a plain shot.
+- The fixed guns turn their gun, not their whole body as on the disc (the look only).
+- The target picker doesn't share targets out between team-mates as the engine's does (`0x8007931C`).
 - A unit's slot (for its think tick) is its number in the fight.
 - Radio lines stay 3 seconds for `radio_idle` (the radio's own timing isn't read).
 - Wrecks that keep smoking (m15) are drawn as a grey puff every 8 ticks (matched by eye).

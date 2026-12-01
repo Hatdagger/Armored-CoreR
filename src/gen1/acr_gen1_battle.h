@@ -422,6 +422,7 @@ typedef struct acr_gen1_unit {
     uint16_t attack;                           /* its gun's attack, 0 = unarmed */
     uint8_t  impact;                           /* its shots' impact (placement +0x1C; 0 = none) */
     uint8_t  state, state_ticks;               /* MT state and ticks left in it */
+    uint8_t  think_off;                        /* the light MT's +0x4B is not 1: it doesn't decide (the disc never clears it; tests hold a state with it) */
     uint8_t  burst, cooldown;                  /* +71 / +72 */
     int16_t  gun_yaw, gun_pitch;               /* +126 / +128: the gun off the facing */
     uint8_t  side;                             /* muzzle alternates (+272 ^ 2) */
@@ -435,6 +436,12 @@ typedef struct acr_gen1_unit {
     uint8_t  type;
     int16_t  section;
     uint16_t pflags;
+    /* Placement words 15 and 16 (disc +0x1E, +0x20), which the engine
+     * copies to object +0x104 / +0x106 (0x8007EC18): per kind. arg: the
+     * light MT's shot (low byte 2 = solid, else energy), turret-b's range
+     * (m8 8,000, m10 5,000). arg2: the map point or placement a destroyed
+     * gun turns into its wreck (m15, m1). */
+    uint16_t arg, arg2;
     /* Spec missions: the unit kind (ACR_GEN1_KIND_*), the rule it plays
      * (acr_gen1_unit_set_kind), ticks since it was made, a wreck that keeps
      * smoking (drawn by the platform). */
@@ -444,7 +451,7 @@ typedef struct acr_gen1_unit {
     uint8_t  los, los_timer;                   /* line of sight as last checked, ticks to the next check */
     uint8_t  cmd;                              /* mt-short: its command (1-8 directions, 0 stand) */
     int32_t  speed;                            /* mt-short: 1/64 units a tick */
-    int32_t  goal_x, goal_z;                   /* mt-short: where command 1 takes it (1/64 units) */
+    int32_t  goal_x, goal_z;                   /* mt-short: its goal's offset from its target (1/64 units) */
     /* Root motion (chunk 12's motion set, stages/MM/motion-HH.toml): an MT
      * walks by its animations' tracks, ACR_GEN1_UNIT_ANIMS of them (entries
      * may be NULL). NULL: the stand-in speeds in acr_gen1_battle.c. */
