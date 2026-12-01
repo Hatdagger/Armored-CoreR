@@ -299,6 +299,10 @@ static int next_is_ghost(void) {
     return p && p->kind == ACR_GEN1_ROGUE_GHOST;
 }
 
+/* The victory screen after a win (the AC, the win quote, the sting): off
+ * (owner, 2026-11-30); a win goes straight to the prize screen / hub. 1
+ * brings it back as it was. */
+#define ROGUE_VICTORY_SCREEN 0
 static void victory_open(void);
 static void vs_start(void);
 
@@ -334,8 +338,10 @@ void rogue_fight_over(int result) {
         R.vic_ghost = next_is_ghost();
         acr_gen1_rogue_won(&R.run);
         R.last_won = 1;
+#if ROGUE_VICTORY_SCREEN
         victory_open();
         R.screen = RS_RESULT;
+#endif
     } else {
         acr_gen1_rogue_lost(&R.run);
         R.last_won = 0;
@@ -343,6 +349,10 @@ void rogue_fight_over(int result) {
     }
     R.cur = 0;
     save_run();
+#if !ROGUE_VICTORY_SCREEN
+    (void)victory_open;          /* kept for ROGUE_VICTORY_SCREEN 1 */
+    if (result == 1) to_hub();   /* straight on: the prize screen, or the hub */
+#endif
 }
 
 /* ---- garage ---- */

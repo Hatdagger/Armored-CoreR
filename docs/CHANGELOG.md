@@ -2,6 +2,20 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-11-30: No versus screen, no victory screen (win quote, win sting)
+
+**Why.** Owner: remove the win sound and the pre-match and post-match AC screens: the versus screen and the win quote
+screen.
+
+**Now.**
+- `vs_screen.h` `VS_SCREEN_ON 0`: `vs_open` makes the screen due at once and `vs_draw` shows black, so the Arena and
+  Rogue Arena go from the pick straight to the loading card and the fight (no ACs, count, shots or shutters).
+- `rogue.c` `ROGUE_VICTORY_SCREEN 0`: a Rogue Arena win goes straight to the prize screen (or the hub); no AC, win
+  quote, typing ticks or win sting. Losses are unchanged.
+- Kept: READY / GO, the Arena's END / RETRY / NEXT result page (text only), Rogue Arena's run-over / cleared screens.
+
+**Way back.** Set `VS_SCREEN_ON` and/or `ROGUE_VICTORY_SCREEN` back to 1: the code is all still there.
+
 ## 2026-11-30: Dual Analog's own button layout, R3 levels the sight, INPUT DISPLAY
 
 **Why.** Owner: Dual Analog's default map should be L1 weapon change, L2 boost, R1 blade, R2 shoot; clicking the right
