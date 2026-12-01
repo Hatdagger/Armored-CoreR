@@ -917,6 +917,10 @@ static void cam_clip(const acr_gen1_stage *st, const float follow[3], float eye[
     cam_push_out(st, eye, 60, 100);
 }
 static int g_stage_id = 27, g_stage_on = 0;
+/* AC TEST's own stage (-1: the open floor). Menu fights (missions, the Arena,
+ * Rogue Arena, netplay) load their own stage over g_stage; AC TEST goes back to
+ * this one (2026-11-30: after a mission, AC TEST opened on the mission's map). */
+static int g_test_stage = -1;
 /* On a mission map (0-19), its mission units where the map's objects stand
  * (drawn only: their mission code isn't read yet). Loaded when first drawn. */
 static demo_units g_units = { .map = -1 };
@@ -2009,6 +2013,7 @@ int main(int argc, char **argv) {
         const char *want = SDL_getenv("ACR_STAGE");
         if (want) g_stage_id = SDL_strcmp(want, "open") == 0 ? -1 : SDL_atoi(want);
         if (g_stage_id >= 0 && demo_stage_load(dir, g_stage_id, &g_stage)) g_stage_on = 1;
+        g_test_stage = g_stage_on ? g_stage_id : -1;
     }
     demo_catalog(dir, &g_catalog, g_part_names);
     acr_gen1_catalog_add_own_parts(&g_catalog, g_part_names[ACR_GEN1_CAT_OPTION][ACR_GEN1_OPTION_MODERN_BIT]);
@@ -2751,6 +2756,7 @@ int main(int argc, char **argv) {
                     want_id = at < CYCLE ? k_cycle[at] : -1;
                 }
                 def->stage = def2->stage = battle.stage = g_stage_on ? &g_stage.collision : NULL;
+                if (!g_rogue_fight && !g_net) g_test_stage = g_stage_on ? g_stage_id : -1;   /* AC TEST's stage from now on */
                 SETUP_FIGHTERS(); prevs[0] = *P; prevs[1] = *T;
             }
             if (cycle_ai) {
@@ -3836,6 +3842,21 @@ int main(int argc, char **argv) {
             }
             if (gcmd == GC_TEST) {   /* AC TEST: the test arena, the target built like you */
                 mode = 1;
+                /* AC TEST's own stage, not the last menu fight's (a mission's map
+                 * would bring its units and script along). */
+                g_stage_on = 0;
+                if (g_test_stage >= 0) {
+                    if (g_stage.ok && g_stage_id == g_test_stage) g_stage_on = 1;
+                    else {
+                        demo_stage tmp;
+                        if (demo_stage_load(dir, g_test_stage, &tmp)) {
+                            if (g_stage.ok) demo_stage_free(&g_stage);
+                            g_stage = tmp; g_test_boundary = 0; g_stage_id = g_test_stage; g_stage_on = 1;
+                        }
+                    }
+                }
+                def->stage = def2->stage = battle.stage = g_stage_on ? &g_stage.collision : NULL;
+                battle.count = 0;   /* 1v1 (a solo MoA mission flew with count 1) */
                 /* [Gen 2] TEST OPPONENT: GEN 2 TEST AC, AI: the computer pilot flies it
                  * (else AC TEST's target stands still until BACK+UP / F4). */
                 if (ACR_GEN2 && g_settings.gen2_test == 2 && !g_ai_mode) g_ai_mode = ACR_GEN1_AI_BALANCED;
