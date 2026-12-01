@@ -2,6 +2,18 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-01: Community Arena refreshes itself daily
+
+**Why.** Owner: new uploads should reach the game without re-running builds by hand.
+
+**Now.** `.github/workflows/community-refresh.yml` runs once a day (and by hand): when the relay's list changed, it
+commits `data/community/arena.txt` and starts a Build on main. `build.yml`'s desktop-latest and android-latest
+publishing now also runs for a by-hand (workflow_dispatch) build of main, so that build ships as an update.
+Details: docs/BUILDS.md.
+
+**Way back.** Delete `community-refresh.yml` (or disable it in the Actions tab); put `github.event_name == 'push'`
+back as the only condition on the two publish steps in `build.yml`.
+
 ## 2026-12-01: Community Arena builds flown by the hard AI
 
 **Why.** Owner: use the older hard AI for community builds.

@@ -136,6 +136,11 @@ Owner's plan, 2026-12-01: players UPLOAD builds through the owner's Cloudflare r
 3. No secret (a fork's pull request, or before it is set), the relay unreachable, or an odd answer: the repo's copy of
    `data/community/arena.txt` ships unchanged (a warning on the run). The build never fails over it.
 
+4. **Daily refresh** (`.github/workflows/community-refresh.yml`, 13:17 UTC, or *Run workflow* by hand in the Actions
+   tab): fetches the list; if the builds in it changed since the last update, commits it to
+   `data/community/arena.txt` and starts a **Build** on main, which publishes a game update (PC and Android). No new
+   uploads: nothing happens. Builds started by hand (*Run workflow* on Build) publish an update too.
+
 **Owner, once:** GitHub repo → *Settings* → *Secrets and variables* → *Actions* → *New repository secret*, name
 `ACR_RELAY_ADMIN_KEY`, value: the relay's `ADMIN_KEY`. The next build from main ships the list.
 

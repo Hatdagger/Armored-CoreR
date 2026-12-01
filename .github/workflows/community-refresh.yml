@@ -1,0 +1,59 @@
+name: Community Arena refresh
+
+# Once a day (and by hand from the Actions tab): fetch the relay's newest
+# uploads. When the list changed since the last one shipped, save it to the
+# repo (data/community/arena.txt, player ids already stripped) and start a
+# Build on main, which publishes a game update with the new list
+# (docs/BUILDS.md, "How the list gets into an update"). No change: nothing
+# happens, so players don't get an update every day for nothing.
+on:
+  schedule:
+    - cron: "17 13 * * *"   # 13:17 UTC (05:17 Pacific)
+  workflow_dispatch:
+
+permissions:
+  contents: write   # commit the new list
+  actions: write    # start the Build workflow
+
+concurrency:
+  group: community-refresh
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Fetch the list
+        env:
+          ACR_RELAY_ADMIN_KEY: ${{ secrets.ACR_RELAY_ADMIN_KEY }}
+        run: |
+          cp data/community/arena.txt /tmp/old.txt
+          tools/community/fetch.sh data/community/arena.txt
+
+      - name: Changed?
+        id: diff
+        run: |
+          # the '#' lines carry the fetch time: compare the builds only
+          if diff -q <(grep -v '^#' /tmp/old.txt) <(grep -v '^#' data/community/arena.txt) >/dev/null; then
+            echo "changed=0" >> "$GITHUB_OUTPUT"
+            echo "community: no new uploads since the last update"
+          else
+            echo "changed=1" >> "$GITHUB_OUTPUT"
+            echo "community: the list changed: $(grep -c '^code=' data/community/arena.txt) entries"
+          fi
+
+      - name: Save the list and start a build
+        if: steps.diff.outputs.changed == '1'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/community/arena.txt
+          git commit -m "Community Arena: list refreshed from the relay"
+          git push origin HEAD:main
+          gh workflow run build.yml --ref main
