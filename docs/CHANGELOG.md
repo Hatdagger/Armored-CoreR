@@ -2,6 +2,15 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-01: Build sharing errors show the relay's status and reason
+
+**Why.** Owner's first real upload said only "THE SERVER REFUSED THE UPLOAD."
+
+**Now.** UPLOAD / IMPORT errors show the HTTP status and the relay's `error=` reason, e.g. "(500: RELAY ERROR)", and log
+the answer (`garage_builds.inc`, `share_poll`).
+
+**Way back.** Revert this commit.
+
 ## 2026-12-01: Relay address back to acr-relay
 
 **Why.** The owner renamed the Cloudflare worker to `acr-relay` (PR #190 had followed the old name, `ac-relay`).
