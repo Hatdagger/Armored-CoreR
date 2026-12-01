@@ -27,6 +27,28 @@ player slot, next to the button mapping. (The design said "saved with the
 pilot"; the button mapping already lives per machine in controls.toml, so
 the scheme sits with it.)
 
+### Buttons (owner, 2026-11-30)
+
+Dual Analog has its own button layout, mapped on its own tab of the
+CONTROLS page (**CLASSIC / DUAL ANALOG / KEYS**); each player uses the
+layout of their own stick scheme. Standard:
+
+| Button | Does |
+|---|---|
+| L1 | weapon change |
+| L2 | boost |
+| R1 | blade |
+| R2 | shoot |
+| R3 (click) | level the sight (fixed, can't be remapped) |
+| Select | switch target (as CLASSIC) |
+
+Strafe and tilt rows start unbound (`--` on the page; the sticks do them)
+and can be given a button. Saved in `controls.toml` as `dual_boost`,
+`dual_fire`, ... (`-1` = unbound); files from before keep the standard.
+R3 sends the sim's "level" look (as L2 + R2 on CLASSIC) for 0.4 s after a
+click, long enough to come level from the furthest tilt; moving the right
+stick up/down or a tilt button ends it.
+
 | Dual Analog | Does |
 |---|---|
 | Left stick up / down | walk forward / back, speed by the push |

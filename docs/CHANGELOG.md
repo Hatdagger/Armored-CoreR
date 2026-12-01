@@ -2,6 +2,25 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-11-30: Dual Analog's own button layout, R3 levels the sight, INPUT DISPLAY
+
+**Why.** Owner: Dual Analog's default map should be L1 weapon change, L2 boost, R1 blade, R2 shoot; clicking the right
+stick should reset the sight to level; and an input display in the options, a mock controller showing what's pressed.
+
+**Now.**
+- `controls.c`: two pad layouts, `g_bind[0]` CLASSIC (unchanged) and `g_bind[1]` DUAL ANALOG (L2 boost, R2 fire, L1
+  switch, R1 blade; strafe / tilt unbound, `CT_NONE`). `controls_held` / `controls_pressed` take the player slot and
+  use that player's scheme's layout; every caller in `main.c` passes it. The CONTROLS page has three tabs: CLASSIC,
+  DUAL ANALOG, KEYS. Saved as `dual_*` keys in `controls.toml`. R3 can't be mapped on the Dual Analog tab.
+- `main.c` `read_input`, Dual Analog: an R3 click holds look = 2 (level) for 400 ms; tilting again cancels it.
+- CONTROLS > INPUT DISPLAY (`display_draw`): a drawn controller per connected pad (two side by side for two players):
+  buttons and d-pad light red while held, stick dots move (red when clicked), L2 / R2 fill up (red past the press
+  point), and a line says what the held buttons do in that player's layout. Nothing is acted on; hold Start 1 s or
+  press Esc to leave.
+
+**Way back.** Revert this merge. Classic players' mapping is untouched either way; the `dual_*` lines in
+`controls.toml` are simply ignored by an older build.
+
 ## 2026-11-30: Dual Analog step 2: the setting, and the sticks scale walk, strafe, turn and look
 
 **Why.** Owner: go on to step 2 (project doc `modern-controls.md`). See docs/DUAL-ANALOG.md.
