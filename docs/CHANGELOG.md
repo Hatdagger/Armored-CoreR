@@ -2,6 +2,25 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-01: v0.3.0, README badges, daily traffic log
+
+**Why.** Owner: publish a new release from where main is now and remove the older numbered one; see visitors,
+downloads and interest.
+
+**Now.**
+- `docs/releases/v0.3.0.md`: the v0.3.0 notes (tag `v0.3.0` publishes it). v0.2.0's release and tag are deleted.
+  `desktop-latest` / `android-latest` stay: the in-game updaters read them.
+- README: shields.io badges for the latest release, total downloads (every release's files, the updater
+  channels' included) and stars.
+- `.github/workflows/traffic.yml` + `tools/traffic/traffic_log.py`: once a day, views, clones, referrers and each
+  release file's downloads are merged into CSVs on the `traffic` branch. Needs a `TRAFFIC_TOKEN` repo secret
+  (fine-grained token, this repo, Administration: read); without it the job fails with a warning.
+- `build.yml`: `branches-ignore: [traffic]` so the daily log doesn't build, plus `tags: ["**"]` (without it, a
+  branch filter alone stops tag pushes from building, and releases with them).
+
+**Way back.** Delete `traffic.yml`, the `traffic` branch and the two `build.yml` filter lines; remove the badge
+lines at the top of README.md.
+
 ## 2026-12-01: Result screen: no HUD, presses held for 2 seconds
 
 **Why.** Owner: when a match ends (arena, mission, versus) the WIN / LOSE screen should drop the player's HUD, and the

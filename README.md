@@ -1,5 +1,9 @@
 # Armored-CoreR
 
+[![Latest release](https://img.shields.io/github/v/release/Hatdagger/armored-corer?label=release)](https://github.com/Hatdagger/armored-corer/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/Hatdagger/armored-corer/total)](https://github.com/Hatdagger/armored-corer/releases)
+[![Stars](https://img.shields.io/github/stars/Hatdagger/armored-corer?style=flat)](https://github.com/Hatdagger/armored-corer/stargazers)
+
 An original game engine that plays like the Gen 1 Armored Core games (Armored Core,
 Project Phantasma, Master of Arena), built to run smoothly on low-spec PCs and
 handhelds.
