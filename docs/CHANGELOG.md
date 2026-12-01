@@ -71,8 +71,9 @@ its disc address: `docs/missions/RUNNER.md` "Audit, chat 4b".
 energy unless the placement says solid; the MT brain's think no longer waits for a 24-tick step. Units carry the
 placement's words 15 / 16 (`arg`, `arg2`: object +0x104 / +0x106) from `objects.toml`'s `raw`: no re-import needed.
 
-**Way back.** Revert the PR. Felt in play: mission 0's drones come from farther and fire a little more often;
-missions with light MTs (6, 12, 13, 16) hurt by your energy defence instead of your shell defence.
+**Way back.** Revert the PR. Felt in play now: mission 0's drones come from farther and fire a little more often,
+and every walking MT decides twice as often. The light MT's energy shots are only seen once its missions (6, 12,
+13, 16) are played from their specs (today: with `ACR_MISSION_SPECS=all`).
 
 ## 2026-11-30: Ravens beaten in missions leave the arena list (as the MoA disc does it)
 
