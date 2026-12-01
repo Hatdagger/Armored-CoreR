@@ -131,11 +131,12 @@ void acr_gen1_community_foe(const acr_gen1_community *s, int i, acr_gen1_rogue_f
             const int v = e->b.paint[ACR_GEN1_PAINT_CORE][k][ch];
             out->colours[k][ch] = (uint8_t)(v > 63 ? 63 : v);
         }
-    acr_gen1_ai_preset(&out->ai, ACR_GEN1_AI_BALANCED);   /* brain DEFAULT: the AI setting (the original brain) */
+    acr_gen1_ai_preset(&out->ai, ACR_GEN1_AI_BALANCED);
+    out->ai.brain = ACR_GEN1_BRAIN_UTILITY;   /* the older hard AI (owner, 2026-12-01), whatever SETTINGS > AI says */
     snprintf(out->pilot, sizeof out->pilot, "%s", e->b.pilot_name);
     snprintf(out->ac, sizeof out->ac, "%s", e->b.ac_name);
     snprintf(out->about, sizeof out->about,
-             "A PLAYER'S AC FROM THE COMMUNITY, FLOWN BY THE ARENA'S AI. SHARE CODE %s: GARAGE > ASSEMBLY > BUILDS > IMPORT TO TRY IT YOURSELF.",
+             "A PLAYER'S AC FROM THE COMMUNITY, FLOWN BY THE HARD AI. SHARE CODE %s: GARAGE > ASSEMBLY > BUILDS > IMPORT TO TRY IT YOURSELF.",
              e->code);
     out->prize_part = 255;
 }

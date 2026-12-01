@@ -2,6 +2,16 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-01: Community Arena builds flown by the hard AI
+
+**Why.** Owner: use the older hard AI for community builds.
+
+**Now.** Every Community Arena entry flies with the utility brain ("ACR UTILITY (HARD)", the one Nine-Ball and the
+Rogue Arena bonus fights are meant for), whatever SETTINGS > AI picks for disc opponents. Balanced sliders, normal
+skill, no Human PLUS. `acr_gen1_community_foe` (`ai.brain`); test in `test_gen1_community.c`; profile text says so.
+
+**Way back.** Revert this commit (back to the SETTINGS > AI choice, the original AI by default).
+
 ## 2026-12-01: Community Arena open
 
 **Why.** Owner: players' uploaded builds become a Community Arena: sub-arena style (unranked, any order), refreshed

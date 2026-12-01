@@ -98,6 +98,7 @@ static void test_read(void) {
     EXPECT(f.prize_money == 0 && f.prize_part == 255);
     EXPECT(strstr(f.about, "GGGG-HHHH") != NULL);
     EXPECT(f.ai.preset == ACR_GEN1_AI_BALANCED && f.ai.rebel == 0 && !f.ai.rec.present);
+    EXPECT(f.ai.brain == ACR_GEN1_BRAIN_UTILITY);   /* the hard AI (owner, 2026-12-01) */
 
     /* an empty or missing list */
     EXPECT(acr_gen1_community_read(&s, "", &g_cat) == 0 && s.count == 0);

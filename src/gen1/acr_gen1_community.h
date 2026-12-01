@@ -12,8 +12,9 @@
  *    must pass the VS START check; entries that fail are left out (an update
  *    from a newer build of the game may name parts an older disc import
  *    lacks). Names are cleaned as the save's are (acr_gen1_builds_read).
- *  - The pilot: the original AI (the arena's normal brain) with the
- *    balanced sliders and no disc record, flying the uploaded parts.
+ *  - The pilot: the older hard AI (ACR UTILITY, owner 2026-12-01) with the
+ *    balanced sliders, flying the uploaded parts, whatever SETTINGS > AI
+ *    picks for the disc opponents.
  *  - Netplay: nothing new. Entries are part numbers and names only, never
  *    disc data (rule of 2026-11-30).
  *  - Prizes: none (no money, no parts). Wins are kept per entry (by its
@@ -74,7 +75,7 @@ int acr_gen1_community_read(acr_gen1_community *out, const char *text, const acr
 
 /* Entry i as an arena opponent: parts, options (SP-MODERN off: the AI
  * flies original controls), the core's paint as its 4 colours, names, the
- * original brain. `about` gets a line with its share code. */
+ * hard (utility) brain. `about` gets a line with its share code. */
 void acr_gen1_community_foe(const acr_gen1_community *s, int i, acr_gen1_rogue_foe *out);
 
 /* ---- your record (community.toml) ---- */
