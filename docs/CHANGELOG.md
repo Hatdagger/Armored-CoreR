@@ -2,6 +2,20 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-01: PC updater: fallbacks and real error messages
+
+**Why.** Owner: SYSTEM > SETTINGS update check on a PC build (0.1-TEST.866) showed "COULD NOT REACH GITHUB (IS
+CURL INSTALLED?)" while the desktop-latest release and its version.txt were there. Any curl failure gave that one
+message, and only curl was tried.
+
+**Now.** `update.c`: helper programs (download tools, tar, rm) start on Linux without `LD_PRELOAD` /
+`LD_LIBRARY_PATH`, which Steam sets to its own libraries and which can break the system's curl. Downloads try curl,
+then wget, then python3 (Linux), or curl, System32's curl.exe, then PowerShell (Windows). The message now says why
+(e.g. "NO INTERNET / DNS, CURL 6", "SSL / CERTIFICATE, CURL 60", "NO CURL, WGET OR PYTHON3 FOUND"), and each failed
+tool is logged. Android's updater is untouched.
+
+**Way back.** Revert this merge (curl only, the old message).
+
 ## 2026-12-01: SP-MODERN shelved
 
 **Why.** Owner: take the modern controls option part out for now, until it is developed further.
