@@ -1473,19 +1473,35 @@ static void bodies_step(acr_gen1_battle *b);
 
 /* ---- splash damage (see acr_gen1_blast) ---- */
 
-/* Explosion records 0 and 5 (PP 0x8008AA50 +2 / +4 / +6 / +8, byte 1):
- * start scale, growth, its change a tick, falloff, life. */
-static const struct { int16_t start, growth, change, falloff; uint8_t life; } k_blast[2] = {
-    { 100, 512, -26, 9000, 15 },     /* #0 */
-    { 100, 400, -40, 4600, 10 },     /* #5 */
+/* Explosion records 0, 5 and 18 (PP 0x8008AA50, MoA 0x8009332C: +2 / +4 /
+ * +6 / +8, byte 1): start scale, growth, its change a tick, falloff, life. */
+static const struct { uint8_t rec; int16_t start, growth, change, falloff; uint8_t life; } k_blast[3] = {
+    { 0, 100, 512, -26, 9000, 15 },      /* #0: WG-PB26, AW-DC/2, the timed shells */
+    { 5, 100, 400, -40, 4600, 10 },      /* #5: medium model shots; missile flight kinds 2-4 */
+    { 18, 200, 1000, -29, 15000, 20 },   /* #18: missile flight kind 5 (WM-AT) */
 };
 
-static void spawn_blast(acr_gen1_battle *b, int owner, const acr_gen1_weapon *w, int32_t x, int32_t y, int32_t z) {
-    if (!w || !w->blast_on) return;
+/* A blast where a shot ended. Model shots and timed shells by their
+ * weapon's record. Missiles of flight kinds 2-7 (the large, multi,
+ * vertical and WM-AT rows) also end in one (MoA missile update
+ * 0x8008907C at 0x800896A0 -> 0x8008C50C): record 18 for kind 5, else 5,
+ * with attack / 8 and impact / 4 of the missile's hit record; small
+ * missiles (kinds 0, 1) and a kind 3's four children (kind 0) don't. */
+static void spawn_blast(acr_gen1_battle *b, int owner, const acr_gen1_weapon *w, const acr_gen1_shot *s,
+                        int32_t x, int32_t y, int32_t z) {
+    if (!w) return;
+    int rec;
+    if (s && s->missile) {
+        if (s->flight.kind < 2 || s->flight.kind > 7) return;
+        rec = s->flight.kind == 5 ? 18 : 5;
+    } else {
+        if (!w->blast_on) return;
+        rec = w->blast == 5 ? 5 : 0;
+    }
     acr_gen1_blast *bl = NULL;
     for (int k = 0; k < ACR_GEN1_MAX_BLASTS; ++k) if (!b->blast[k].active) { bl = &b->blast[k]; break; }
     if (!bl) return;
-    const int r = w->blast == 5 ? 1 : 0;
+    const int r = rec == 18 ? 2 : rec == 5 ? 1 : 0;
     memset(bl, 0, sizeof *bl);
     bl->active = 1;
     bl->owner = (uint8_t)owner;
@@ -1496,10 +1512,14 @@ static void spawn_blast(acr_gen1_battle *b, int owner, const acr_gen1_weapon *w,
     bl->falloff = k_blast[r].falloff;
     bl->life = k_blast[r].life;
     bl->energy = w->energy;
-    /* Model shots feed attack / 8 and impact / 4 (PP 0x80085600); timed
-     * shells their own record whole (0x80080130). */
-    bl->attack = w->timed ? w->attack : (uint16_t)(w->attack >> 3);
-    bl->impact = w->timed ? w->impact : (uint8_t)(w->impact >> 2);
+    bl->rec = (uint8_t)rec;
+    bl->burst = (uint8_t)(!(s && s->missile) && w->timed ? 3 : 1);   /* drawn: a timed shell's three fireballs */
+    /* Model shots and missiles feed attack / 8 and impact / 4 (PP
+     * 0x80085600, MoA 0x800896D0); timed shells their own record whole
+     * (0x80080130). */
+    const int whole = w->timed && !(s && s->missile);
+    bl->attack = whole ? w->attack : (uint16_t)(w->attack >> 3);
+    bl->impact = whole ? w->impact : (uint8_t)(w->impact >> 2);
 }
 
 /* One Gen 1 tick of every blast: grow, then hit what the shell passed. */
@@ -1638,7 +1658,7 @@ static void shots_step(acr_gen1_battle *b, int ticks) {
                    (w && w->timed && s->fuse && s->travelled >= s->fuse) || (!b->stage && s->y > 0)) {
             /* Into the floor: a blast; out of range: only a timed shell's
              * fuse ends in one (a model shot that meets nothing just goes). */
-            if (w && (s->y > 0 || w->timed)) spawn_blast(b, s->owner, w, s->x, s->y > 0 ? 0 : s->y, s->z);
+            if (w && (s->y > 0 || w->timed)) spawn_blast(b, s->owner, w, s, s->x, s->y > 0 ? 0 : s->y, s->z);
             s->active = 0;
         }
         if (was_active && !s->active && w && (hits_ac || hits_wall)) {
@@ -1648,7 +1668,7 @@ static void shots_step(acr_gen1_battle *b, int ticks) {
                 ey = y0 + (int32_t)((int64_t)(s->y - y0) * wall_t / 1024);
                 ez = z0 + (int32_t)((int64_t)(s->z - z0) * wall_t / 1024);
             }
-            spawn_blast(b, s->owner, w, ex, ey, ez);
+            spawn_blast(b, s->owner, w, s, ex, ey, ez);
         }
     }
 }

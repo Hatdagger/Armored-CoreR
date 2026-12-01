@@ -299,10 +299,13 @@ typedef struct acr_gen1_shot {
  * distance < this tick's scale / 4) takes one hit, at most one a blast,
  * shooter included (user, 2026-11-28). Damage and impact x (1 - (d / 2) /
  * (falloff / 4)): model shots attack / 8, impact / 4; timed shells their
- * full record. Big (#0): 15 ticks to 1,262; medium (#5): 10 ticks to 575. */
+ * full record. Big (#0): 15 ticks to 1,262; medium (#5): 10 ticks to 575.
+ * Missiles of flight kinds 2-7 end in #5 (kind 5, WM-AT: #18, 20 ticks to
+ * about 3,700) with attack / 8 and impact / 4 (MoA 0x800896A0). */
 #define ACR_GEN1_MAX_BLASTS 16
 typedef struct acr_gen1_blast {
     uint8_t  active, owner, life, energy, impact;
+    uint8_t  rec, burst;                       /* explosion record (0, 5, 18); fireballs drawn (timed shells 3) */
     uint16_t attack;
     int32_t  x, y, z;                          /* 1/64 world units */
     int32_t  scale, growth, change, prev, falloff;

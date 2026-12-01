@@ -462,6 +462,15 @@ int acr_import_refresh_notify(const char *out_dir, void (*before)(void *ctx), vo
             if (begin() && acr_export_moa_models(menu, unpacked, dir, &parts, &sets, err, sizeof err)) done |= 128;
         }
     }
+    /* 2026-12-01: the explosion sphere (and the other effect models) from
+     * FDAT 205: imports without fx/model-50.txt get the effect pictures
+     * again, which writes them. */
+    snprintf(probe, sizeof probe, "%s/fx/model-50.txt", out_dir);
+    snprintf(dir, sizeof dir, "%s/fx", out_dir);
+    if (!(f = fopen(probe, "rb")) && begin() && make_dirs(dir, 1) && acr_export_moa_fx(unpacked, dir, err, sizeof err)) {
+        if ((f = fopen(probe, "rb"))) done |= 256;
+    }
+    if (f) { fclose(f); f = NULL; }
     g_refresh_before = NULL;
     return done;
 }
