@@ -115,6 +115,35 @@ In a spec: `{"point": 4, "role": "pickup", "once": true, "do": [{"message": 165}
 The platform gives the part (`ACR_MSO_GIVE_PART` -> `acr_gen1_owned_part` -> the garage, saved at once) and applies
 the "isn't there" rule (`mission_hidden_parts` in `main.c`).
 
+## The mission's hook, respawning placements, watcher points (chat 4b)
+
+Read on the disc first (addresses in `src/gen1/acr_gen1_mspec.h` and `acr_gen1_gimmick.h`):
+
+- **Breakables carry an event** that runs when they break (the same five bytes event points carry). The importer
+  now writes all of it (`breakable` lines in `gimmicks.txt`; **old imports refresh themselves on the next start**).
+  Kind 1 shows a line and **unlocks** doors; kind 9 **calls the mission's hook** with a number; kind 10 shows a
+  line and commands doors.
+- **`{"hook_event": n}`** holds once the hook was called with n. Mission 2: the production line (section 143)
+  calls it with 0 when it breaks. (Missions 7 and 13 call it from route ends: their vehicles aren't played yet.)
+- **Respawning placements** (flag 0x10; mission 2's 9-12): destroyed, they are made again at their placement
+  with full AP while their map section is active, so "everything destroyed" can't hold. `respawn_off` clears the
+  flag: the next death is final.
+- **Watcher points** (class 0xF4): a point that removes itself once the map sections (or points) it watches are
+  gone; `point_gone` sees it. Mission 2 has three (on the production line and the two gate locks) that its code
+  never tests; mission 3 uses them.
+
+**Two corrections that change Eliminate Fugitive (mission 0) a little:**
+1. *Breaking the gate's control device unlocks the gates; it doesn't open them.* The game shows "Gate lock
+   unlocked." and the gates stay shut until you **use** them (blade button in front of the gate). We had them
+   slide open for good by themselves, with no line: a misreading of the event's bytes (the "2" is how many doors
+   to unlock, not a door command). Disc: dispatcher `0x80090990`.
+2. *Using a door needs no blade.* The blade button's press itself is the "use" (it comes before the swing,
+   `0x800849A4`). We only reached doors when a blade swing started, so an AC without a blade could not open one.
+   Which uses take the press away from the blade is read for points; for doors it is taken as "whenever a door
+   reacted" (a guess).
+
+Also fixed: the spec reader dropped the values of `respawn_off` and `section_command` (they did nothing).
+
 ## Stand-ins (guesses to check in play)
 
 - Muzzles are the front of the unit's body, 2/3 up (the muzzle joints aren't read). Shots from a spec unit
@@ -141,10 +170,11 @@ the "isn't there" rule (`mission_hidden_parts` in `main.c`).
   `turret-b` (its range is a placement field nobody has traced: ACG1PLUS live test 101), `drone-missile`, `emitter-3`, `vehicle` (routes), and
   the four flyers (`flyer-gun-missile`, `hover-gun-shell`, `heli-gun-bomb`, `flyer-indoor`), which need a flying
   mover. Until a kind is played, its units keep the old MT / turret brain.
-- **Conditions:** `hook_event` (route ends, watchers: the vehicles aren't played). Event points are imported
-  (`point` lines in `sections.txt`); `player_in_box`, `point_gone`, `remove_point`, `point_used` and pickups work;
-  watcher points (class 0xF4) aren't played.
-- **Actions:** `keep_alive`; `respawn_off` and placement flag `0x10` (respawning; m2).
+- **Conditions:** all of the format's are played. `hook_event` only has callers in mission 2 so far (missions 7
+  and 13 call the hook from route ends: the vehicles aren't played).
+- **Actions:** `keep_alive`.
+- **Solid props** (event points of classes 0x2C-0x2E; mission 2 has eight, missions 12 and 14 some): things that
+  pop with an effect when something bumps into them. Not imported, not drawn, not solid here.
 - **Spawning by trigger zone** (placement flag bit 0): treated as spawning by section.
 - **Out of area** (area boxes = event points of class 249) and the pause dialog's quit.
 - **Sounds and music:** the missions engine's sound and music numbers aren't matched to the import's sounds yet

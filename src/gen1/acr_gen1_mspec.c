@@ -281,6 +281,7 @@ static int cond_key(reader *r, int k) {
     SIMPLE("player_below_y", ACR_MSC_PLAYER_BELOW_Y)
     SIMPLE("timer_left_le", ACR_MSC_TIMER_LEFT_LE)
     SIMPLE("radio_showing", ACR_MSC_RADIO_SHOWING)
+    SIMPLE("hook_event", ACR_MSC_HOOK_EVENT)
 #undef SIMPLE
     if (tok_is(r, k, "all_destroyed")) return new_cond(r, ACR_MSC_ALL_DESTROYED);
     if (tok_is(r, k, "radio_idle")) return new_cond(r, ACR_MSC_RADIO_IDLE);
@@ -364,10 +365,8 @@ static void action(reader *r, int i) {
     int v;
 #define HAS(key_) ((v = get(r, i, key_)) >= 0)
     if (HAS("message")) { a->op = ACR_MSA_MESSAGE; a->a = (int32_t)tok_int(r, v, 0); a->b = (int32_t)tok_int(r, get(r, i, "box"), 0); }
-    else if (HAS("spawn") || HAS("respawn_off")) {
-        a->op = HAS("spawn") ? ACR_MSA_SPAWN : ACR_MSA_RESPAWN_OFF;
-        a->first = numbers(r, v, &a->count);
-    }
+    else if (HAS("spawn")) { a->op = ACR_MSA_SPAWN; a->first = numbers(r, v, &a->count); }
+    else if (HAS("respawn_off")) { a->op = ACR_MSA_RESPAWN_OFF; a->first = numbers(r, v, &a->count); }
     else if (HAS("cutscene")) {
         a->op = ACR_MSA_CUTSCENE;
         a->a = (int32_t)tok_int(r, v, 0);
@@ -385,10 +384,18 @@ static void action(reader *r, int i) {
     else if (HAS("stop_timer")) a->op = ACR_MSA_STOP_TIMER;
     else if (HAS("music")) { a->op = ACR_MSA_MUSIC; a->a = (int32_t)tok_int(r, v, 0); }
     else if (HAS("sound")) { a->op = ACR_MSA_SOUND; a->a = (int32_t)tok_int(r, v, 0); }
-    else if (HAS("unlock") || HAS("section_command")) {
-        a->op = HAS("unlock") ? ACR_MSA_UNLOCK : ACR_MSA_SECTION_COMMAND;
+    /* (Until chat 4b the second of each pair below lost its value: `v` was
+     * overwritten by a repeated look-up of the first key, so respawn_off and
+     * section_command read an empty list and did nothing.) */
+    else if (HAS("unlock")) {
+        a->op = ACR_MSA_UNLOCK;
         a->first = numbers(r, get(r, v, "sections"), &a->count);
-        a->a = (int32_t)tok_int(r, get(r, v, a->op == ACR_MSA_UNLOCK ? "message" : "cmd"), 0);
+        a->a = (int32_t)tok_int(r, get(r, v, "message"), 0);
+    }
+    else if (HAS("section_command")) {
+        a->op = ACR_MSA_SECTION_COMMAND;
+        a->first = numbers(r, get(r, v, "sections"), &a->count);
+        a->a = (int32_t)tok_int(r, get(r, v, "cmd"), 0);
     }
     else if (HAS("remove_point")) { a->op = ACR_MSA_REMOVE_POINT; a->a = (int32_t)tok_int(r, v, 0); }
     else if (HAS("give_part")) { a->op = ACR_MSA_GIVE_PART; a->a = (int32_t)tok_int(r, v, 0); }
@@ -578,10 +585,53 @@ static acr_gen1_unit *unit_of(acr_gen1_battle *b, int record) {
 
 /* A placement destroyed (record byte 3). One the engine has no unit for
  * (no model, or not on a floor) counts as destroyed, as one without a
- * handler does in the game. */
+ * handler does in the game. A respawning one (flag 0x10) never is. */
 static int gone(acr_gen1_battle *b, int record) {
     const acr_gen1_unit *u = unit_of(b, record);
+    if (u && (u->pflags & ACR_GEN1_RECORD_RESPAWN)) return 0;
     return !u || u->down || u->ap <= 0;
+}
+
+/* A destroyed respawner whose explosion is over: back to "not made", at
+ * its placement, with its AP (0x8007ED68); the spawn rule makes it again. */
+static void respawn(acr_gen1_battle *b, int ui) {
+    acr_gen1_unit *u = &b->unit[ui];
+    u->x = u->px = u->home_x; u->y = u->py = u->home_y; u->z = u->pz = u->home_z;
+    u->yaw = u->home_yaw;
+    u->ap = u->ap_max;
+    u->down = 0;
+    u->hit_flash = 0;
+    u->gun_yaw = u->gun_pitch = 0;
+    u->target = -1;
+    u->state = ACR_GEN1_UNIT_IDLE;
+    u->los = u->los_timer = 0;
+    u->smoke = 0;
+    u->wait = ACR_GEN1_WAIT_SECTION;
+    acr_gen1_unit_set_kind(b, ui, b->mission.spec->slot, u->kind);
+}
+
+/* Watcher points (class 0xF4): gone once everything they watch is. */
+#define POINT_CLASS_WATCHER 0xF4
+static void watchers_tick(acr_gen1_battle *b) {
+    const acr_gen1_sections *ss = b->mission.sections;
+    acr_gen1_mspec_run *run = &b->mission.run;
+    if (!ss) return;
+    for (int p = 0; p < ACR_GEN1_POINTS; ++p) {
+        const acr_gen1_point *pt = &ss->point[p];
+        if (!pt->used || pt->cls != POINT_CLASS_WATCHER || ((run->points_gone[p >> 5] >> (p & 31)) & 1)) continue;
+        const int n = pt->b[1], first = pt->b[2] | pt->b[3] << 8;
+        int left = n ? 0 : 1;                               /* none to watch: it stays (0x800A32E4) */
+        for (int k = 0; k < n && !left; ++k) {
+            if (pt->b[0] == 0) {                            /* map sections */
+                const int br = acr_gen1_breakable_find(&b->gim, first + k);
+                left = br < 0 || b->gim.breakable[br].hp > 0;
+            } else if (pt->b[0] == 1) {                     /* points */
+                const int q = first + k;
+                left = q >= 0 && q < ACR_GEN1_POINTS && ss->point[q].used && !((run->points_gone[q >> 5] >> (q & 31)) & 1);
+            } else left = 1;
+        }
+        if (!left) run->points_gone[p >> 5] |= 1u << (p & 31);
+    }
 }
 
 static void spawn(acr_gen1_unit *u) {
@@ -685,6 +735,7 @@ static int cond(acr_gen1_battle *b, int ci) {
     case ACR_MSC_POINT_GONE:
         return c->a >= 0 && c->a < ACR_GEN1_POINTS && ((run->points_gone[c->a >> 5] >> (c->a & 31)) & 1);
     case ACR_MSC_POINT_USED: return run->used_point >= 0 && run->used_point == c->a;
+    case ACR_MSC_HOOK_EVENT: return c->a >= 0 && c->a < 32 && ((run->hooks >> c->a) & 1);
     case ACR_MSC_TIMER_LEFT_LE: return m->clock && m->clock <= (uint32_t)c->a;
     case ACR_MSC_RADIO_IDLE: return run->radio < 0;
     case ACR_MSC_RADIO_SHOWING: return run->radio == c->a;
@@ -749,7 +800,12 @@ static void run_action(acr_gen1_battle *b, const acr_gen1_mspec_act *a) {
     case ACR_MSA_RAVEN_BEATEN: post(run, ACR_MSO_RAVEN, a->a); break;
     case ACR_MSA_HOLD_CONTROLS: run->hold = (uint16_t)a->a; break;
     case ACR_MSA_FADE: post(run, a->b ? ACR_MSO_FADE_WHITE : ACR_MSO_FADE_BLACK, a->a); break;
-    case ACR_MSA_RESPAWN_OFF:     /* respawning placements (flag 0x10) aren't played yet */
+    case ACR_MSA_RESPAWN_OFF:     /* the placement's flag 0x10 cleared (m2's hook 0x800A3974) */
+        for (int k = 0; k < a->count; ++k) {
+            acr_gen1_unit *u = unit_of(b, s->num[a->first + k]);
+            if (u) u->pflags &= (uint16_t)~ACR_GEN1_RECORD_RESPAWN;
+        }
+        break;
     default: break;
     }
 }
@@ -778,6 +834,8 @@ void acr_gen1_mspec_start(acr_gen1_battle *b, const acr_gen1_mspec *spec, const 
         if (role == ACR_GEN1_ROLE_ALLY) un->team = 0;
         un->active = 0;
         un->wait = (un->pflags & ACR_GEN1_RECORD_LATE) ? ACR_GEN1_WAIT_HIDDEN : ACR_GEN1_WAIT_SECTION;
+        un->home_x = un->x; un->home_y = un->y; un->home_z = un->z;
+        un->home_yaw = un->yaw;
     }
 }
 
@@ -818,6 +876,10 @@ int acr_gen1_mspec_use(acr_gen1_battle *b, int i) {
         return 1;
     }
     return 0;
+}
+
+void acr_gen1_mspec_hook(acr_gen1_battle *b, int n) {
+    if (b->mission.run.on && n >= 0 && n < 32) b->mission.run.hooks |= 1u << n;
 }
 
 void acr_gen1_mspec_remove_point(acr_gen1_battle *b, int p) {
@@ -862,7 +924,12 @@ void acr_gen1_mspec_tick(acr_gen1_battle *b) {
     if (run->tick == ACR_GEN1_MSPEC_START_TICKS) { run->frozen = 0; run->control_at = (int32_t)run->tick; }
     if (run->radio >= 0 && run->radio_left && !--run->radio_left) run->radio = -1;
     if (run->hold) --run->hold;
+    /* Respawning placements (flag 0x10) whose explosion is over come back. */
+    for (int u = 0; u < b->units; ++u)
+        if ((b->unit[u].pflags & ACR_GEN1_RECORD_RESPAWN) && b->unit[u].record >= 4 && b->unit[u].down && !b->unit[u].active)
+            respawn(b, u);
     spawn_by_section(b);
+    watchers_tick(b);
     /* Destroyed guns keep smoking (an effects entry "smoke_emitter"). */
     if (s->smoke_wrecks)
         for (int u = 0; u < b->units; ++u)

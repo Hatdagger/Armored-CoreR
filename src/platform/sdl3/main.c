@@ -4454,9 +4454,9 @@ int main(int argc, char **argv) {
                         if (k_->hp <= 0 && broken_seen_[i_] != battle.gim.stage) {
                             broken_seen_[i_] = battle.gim.stage;
                             const int d_ = acr_gen1_door_find(&battle.gim, k_->target);
-                            SDL_Log("stage %d: area %d broken; message %d to area %d (door %s, state %d)", battle.gim.stage - 1,
-                                    k_->game_area, k_->message, k_->target, d_ >= 0 ? "found" : "missing",
-                                    d_ >= 0 ? battle.gim.door[d_].state : -1);
+                            SDL_Log("stage %d: area %d broken; its event: kind %d, a %d, b %d, line %d, command %d (door %s, state %d)",
+                                    battle.gim.stage - 1, k_->game_area, k_->kind, k_->count, k_->target, k_->line, k_->cmd,
+                                    d_ >= 0 ? "found" : "missing", d_ >= 0 ? battle.gim.door[d_].state : -1);
                         }
                     }
                 }

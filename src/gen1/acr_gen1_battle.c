@@ -1292,12 +1292,17 @@ static void gun_lock_tick(acr_gen1_battle *b, int i, const acr_gen1_weapon *w) {
     f->locked = f->lock_lead >= need;
 }
 
+static int gimmicks_use(acr_gen1_battle *b, int i);
+
 static void fighter_step(acr_gen1_battle *b, int i, acr_gen1_actions a, int ticks) {
     acr_gen1_fighter *f = &b->f[i];
-    /* The blade button uses what is in reach first (a mission pickup); only
-     * when nothing was used does the blade swing (0x800849D8). It needs no
-     * blade, or any weapon at all. */
-    if (a.blade && acr_gen1_mspec_use(b, i)) a.blade = 0;
+    /* The blade button uses what is in reach first (a mission pickup, then
+     * a door, a lift or its button); only when nothing was used does the
+     * blade swing (0x800849D8). It needs no blade, or any weapon at all.
+     * (Until chat 4b doors were only reached by a blade swing's start: an
+     * AC without a blade couldn't open one.) Which uses take the press is
+     * read for points; for doors it is taken as "whenever one reacted". */
+    if (a.blade && (acr_gen1_mspec_use(b, i) || gimmicks_use(b, i))) a.blade = 0;
     if (f->ap <= 0 || !f->weapons) {
         for (int t = 0; t < ticks; ++t) fighter_tick(b, i, 0);
         return;
@@ -2717,25 +2722,37 @@ static void kind_tick(acr_gen1_battle *b, int ui) {
 
 /* The doors (acr_gen1_gimmick.h): the game's per-area tick, near the
  * player (fighter 0, in game axes via ACR_GX; feet y down). */
-#define GIMMICK_BLADE_REACH 300   /* stand-in: the blade's reach isn't read for doors */
+#define GIMMICK_BLADE_REACH 300   /* stand-in: the reach of "use" on a door isn't read (points: 250 ahead, 200 wide) */
+/* The blade button against a door: the game's 0x8100 from the player, the
+ * way doors that don't open on their own are opened (map 1's hatch, area
+ * 57; the gates a gate lock unlocked). Player 1 only, as the doors' tick. */
+static int gimmicks_use(acr_gen1_battle *b, int i) {
+    acr_gen1_gimmicks *g = &b->gim;
+    if (i != 0 || b->f[0].ap <= 0 || acr_gen1_mspec_frozen(b) || (g->doors <= 0 && g->lifts <= 0)) return 0;
+    const int32_t p[3] = { ACR_GX(b->f[0].ac.x / 64), b->f[0].ac.y / 64, b->f[0].ac.z / 64 };
+    acr_gen1_gimmick_events ev = { 0, 0, 0 };
+    const int took = acr_gen1_gimmicks_blade(g, p, ACR_GEN1_STAGE_BOX_HALF, ACR_GEN1_STAGE_BOX_HEIGHT, GIMMICK_BLADE_REACH, &ev);
+    if (ev.radio) acr_gen1_mspec_radio(b, ev.radio, 0);
+    return took;
+}
+
 static void gimmicks_tick(acr_gen1_battle *b) {
     acr_gen1_gimmicks *g = &b->gim;
     if (g->doors <= 0 && g->breakables <= 0 && g->lifts <= 0 && g->ships <= 0) return;
     int32_t move[ACR_GEN1_MAX_DOORS][3];
     const int32_t p[3] = { ACR_GX(b->f[0].ac.x / 64), b->f[0].ac.y / 64, b->f[0].ac.z / 64 };
-    /* The blade (A / blade button) against a door: the game's 0x8100 from
-     * the player, the way most doors that don't open on their own are
-     * opened (map 1's hatch, area 57). Reach: GIMMICK_BLADE_REACH. */
-    const int swinging = b->f[0].swing != 0 && b->f[0].ap > 0;
     /* A locked door's radio line goes to a spec mission's radio (its
      * radio_showing conditions: mission 0's gate hint). */
-    acr_gen1_gimmick_events ev = { 0, 0, 0 }, evb = { 0, 0, 0 };
-    if (swinging && !g->swinging)
-        acr_gen1_gimmicks_blade(g, p, ACR_GEN1_STAGE_BOX_HALF, ACR_GEN1_STAGE_BOX_HEIGHT, GIMMICK_BLADE_REACH, &evb);
-    g->swinging = (uint8_t)swinging;
+    acr_gen1_gimmick_events ev = { 0, 0, 0 };
     acr_gen1_gimmicks_tick(g, p, ACR_GEN1_STAGE_BOX_HALF, ACR_GEN1_STAGE_BOX_HEIGHT, move, &ev);
-    if (evb.radio) acr_gen1_mspec_radio(b, evb.radio, 0);
     if (ev.radio) acr_gen1_mspec_radio(b, ev.radio, 0);
+    /* Breakables broken since the last tick: their line ("Gate lock
+     * unlocked"), and the mission's hook (map 2's production line). */
+    for (int i = 0; i < g->brokes; ++i) {
+        if (g->broke[i].line) acr_gen1_mspec_radio(b, g->broke[i].line, 0);
+        if (g->broke[i].kind == 9) acr_gen1_mspec_hook(b, g->broke[i].target);
+    }
+    g->brokes = 0;
     if (b->moving)
         for (int i = 0; i < g->doors; ++i) acr_gen1_stage_place_area(b->moving, g->door[i].area, g->door[i].offset);
     if (b->moving)

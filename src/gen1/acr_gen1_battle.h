@@ -442,6 +442,11 @@ typedef struct acr_gen1_unit {
      * (m8 8,000, m10 5,000). arg2: the map point or placement a destroyed
      * gun turns into its wreck (m15, m1). */
     uint16_t arg, arg2;
+    /* Where the placement put it (a respawning placement, flag 0x10, comes
+     * back there: the engine doesn't write a respawner's place back to its
+     * record, 0x8007ED80). Set when a spec mission starts. */
+    int32_t  home_x, home_y, home_z;
+    uint16_t home_yaw;
     /* Spec missions: the unit kind (ACR_GEN1_KIND_*), the rule it plays
      * (acr_gen1_unit_set_kind), ticks since it was made, a wreck that keeps
      * smoking (drawn by the platform). */

@@ -2,6 +2,24 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-11-30: Mission hook, respawning enemies, watcher points; gates unlock instead of opening (chat 4b)
+
+**Why.** Mission 2 needs them: its production line calls the mission's hook when it breaks, four of its MTs
+respawn until then, and three watcher points sit on the line and the gate locks. Reading the breakables' events on
+the disc showed two older mistakes that also touch mission 0 (full): breaking a gate's control device **unlocks**
+the gates and shows "Gate lock unlocked." (we opened them for good, silently), and **using a door needs no
+blade** (we only reached doors with a blade swing). Details: `docs/missions/RUNNER.md`.
+
+**Now.** Importer (`tools/acr_import/acr_stages_moa.c`): `breakable` lines carry the whole event (kinds 0, 1, 9,
+10 with their line and command); `acr_import.c` re-imports the stages of older imports once. `acr_gen1_gimmick.[ch]`:
+`kind / count / target / line / cmd`, `broke[]` for the caller, `acr_gen1_gimmicks_blade` returns whether something
+took the press. `acr_gen1_battle.c`: `gimmicks_use` on the blade press (before the swing). `acr_gen1_mspec.[ch]`:
+`hook_event`, `acr_gen1_mspec_hook`, respawning placements (`ACR_GEN1_RECORD_RESPAWN`, units keep their placement's
+spot), `respawn_off`, watcher points. Spec reader: `respawn_off` and `section_command` lost their values (fixed).
+
+**Way back.** Revert the PR; an import refreshed by this build still reads in the older one (extra numbers at the
+end of `breakable` lines are ignored, but its kind-9 line would be skipped).
+
 ## 2026-11-30: Hidden parts can be picked up in missions (chat 4b)
 
 **Why.** Missions 2, 8 and 12 hide a part, and mission 9 ends by taking a container; the runner couldn't use a

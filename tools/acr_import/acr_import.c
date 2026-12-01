@@ -428,6 +428,15 @@ int acr_import_refresh_notify(const char *out_dir, void (*before)(void *ctx), vo
         fclose(f);
         f = has_points ? fopen(probe, "rb") : NULL;   /* NULL: stages again */
     }
+    if (f) {   /* 2026-11-30 (chat 4b): imports from before the breakables' whole event (their line, the
+                * mission hook: map 2's production line) have no "<event c>" in gimmicks.txt: stages again */
+        fclose(f);
+        char gpath[1200], head[4096] = "";
+        snprintf(gpath, sizeof gpath, "%s/stages/00/gimmicks.txt", out_dir);
+        FILE *gf = fopen(gpath, "rb");
+        if (gf) { head[fread(head, 1, sizeof head - 1, gf)] = 0; fclose(gf); }
+        f = strstr(head, "<event c>") ? fopen(probe, "rb") : NULL;
+    }
     if (!f) {
         snprintf(dir, sizeof dir, "%s/stages", out_dir);
         snprintf(probe, sizeof probe, "%s/units", out_dir);

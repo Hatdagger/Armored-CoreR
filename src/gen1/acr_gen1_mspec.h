@@ -104,8 +104,8 @@ enum {
     ACR_MSC_DESTROYED, ACR_MSC_ALL_DESTROYED, ACR_MSC_LEFT_BELOW, ACR_MSC_AP_ZERO,
     ACR_MSC_SECTION_STATE, ACR_MSC_SECTION_GONE, ACR_MSC_PLAYER_IN_SECTION, ACR_MSC_PLAYER_BELOW_Y,
     ACR_MSC_TIMER_LEFT_LE, ACR_MSC_RADIO_IDLE, ACR_MSC_RADIO_SHOWING, ACR_MSC_FLAG,
-    ACR_MSC_PLAYER_IN_BOX, ACR_MSC_POINT_GONE, ACR_MSC_POINT_USED,
-    ACR_MSC_UNSUPPORTED        /* never holds (hook_event: needs the route vehicles) */
+    ACR_MSC_PLAYER_IN_BOX, ACR_MSC_POINT_GONE, ACR_MSC_POINT_USED, ACR_MSC_HOOK_EVENT,
+    ACR_MSC_UNSUPPORTED        /* never holds (a condition the runner doesn't know) */
 };
 /* Actions (mission-spec.md 2.4). */
 enum {
@@ -206,6 +206,7 @@ typedef struct acr_gen1_mspec_run {
     uint16_t flags;            /* the spec's named flags */
     uint32_t points_gone[ACR_GEN1_POINTS / 32];   /* event points removed (remove_point, pickups) */
     int16_t  used_point;       /* the point the player used this tick, -1 none */
+    uint32_t hooks;            /* bit n: the mission's hook was called with n (hook_event) */
     /* The radio line on screen (-1 none) for `radio_left` more ticks; the
      * platform shows a new line whenever radio_serial changes. Box 200 =
      * the game's second box style (COM lines). */
@@ -241,6 +242,26 @@ void acr_gen1_mspec_tick(struct acr_gen1_battle *b);
 void acr_gen1_mspec_radio(struct acr_gen1_battle *b, int line, int box);
 /* The fight is held (the start sequence, or hold_controls). */
 int acr_gen1_mspec_frozen(const struct acr_gen1_battle *b);
+
+/* ---- The mission's hook, respawning placements, watcher points ----
+ * As the MoA disc does it (read in chat 4b):
+ * - The hook (module +0x08, called with a number): from a stored event of
+ *   kind 9 (dispatcher 0x80090B1C). Mission 2: the production line (map
+ *   section 143, a breakable) calls it with 0 when it breaks. Missions 7 and
+ *   13: route ends (the vehicles aren't played yet). A spec's
+ *   {"hook_event": n} holds from then on.
+ * - A respawning placement (flag 0x10; mission 2's 9-12): when its object
+ *   is destroyed its record goes back to "not made" instead of "destroyed"
+ *   (0x8007EE8C), with the placement's own AP and place (0x8007ED80), so
+ *   the spawn rule makes it again while its map section is active, and
+ *   "everything destroyed" can't hold. {"respawn_off": [n...]} clears the
+ *   flag (m2's hook 0x800A3974): the next time it dies, it stays dead.
+ * - A watcher point (class 0xF4; m2 0x800A32DC / 0x800A3338): every tick,
+ *   mode (byte 0) 0 watches n (byte 1) map sections from the u16 at byte 2,
+ *   mode 1 watches n points; once all are gone it removes itself, which
+ *   {"point_gone": p} then sees. A section counts as gone when it is a
+ *   breakable that broke (the game: its controller pointer is 0). */
+void acr_gen1_mspec_hook(struct acr_gen1_battle *b, int n);
 
 /* ---- Using a point (pickups: hidden parts, mission 9's container) ----
  * As the MoA disc does it (engine FDAT 207; mission 2's pickup code, the

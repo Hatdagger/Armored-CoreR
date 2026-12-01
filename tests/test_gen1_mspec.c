@@ -108,9 +108,9 @@ int main(void) {
         char err[64];
         EXPECT(acr_gen1_mspec_parse(js, strlen(js), &spec, err, sizeof err));
         EXPECT(spec.events == 3 && spec.flags == 1);
-        int unsupported = 0;
+        int unsupported = 0;                             /* hook_event is played since chat 4b */
         for (int k = 0; k < spec.notes; ++k) unsupported += !strcmp(spec.note[k], "cond:hook_event") || !strcmp(spec.note[k], "act:mystery");
-        EXPECT(unsupported == 2);
+        EXPECT(unsupported == 1);
         solo(0, 0);
         add(4, 1, 0, 0, 30000, 100, 0, 0, 0);
         acr_gen1_mission_start_spec(&b, 3, &spec, NULL);
@@ -481,6 +481,108 @@ int main(void) {
         EXPECT(load(12) && spec.pickups == 1 && spec.pickup[0].point == 0 && spec.pickup[0].part == 118);
 #undef AT
 #undef PRESS
+    }
+
+    /* ---- The mission's hook, respawning placements, watcher points, doors used without a blade ---- */
+    {
+        /* A made-up map: a breakable (section 20, 500 HP) whose event calls the hook with 3; a gate lock
+         * (section 21) that unlocks door 30 with line 160; a watcher (point 2, class 0xF4) on section 20
+         * and one (point 3) on points 2 and 4. */
+        static const char k_gim[] =
+            "door 30 30 0 0 0 6000 500 750 6 500 159 3 0 0 0 0 0\n"
+            "breakable 20 20 3000 0 0 400 400 500 9 0 3 -400 0 0 0\n"
+            "breakable 21 21 -3000 0 0 400 400 500 1 1 30 -400 0 160 0\n";
+        static const char k_pts[] =
+            "section 0 0 -30000 -30000 -30000 30000 30000 30000 0 0 0 0\n"
+            "point 2 1 244 16385 0 0 0 0 0 0 1 20 0 0 0 0 0 0 0 0 0 0 0\n"
+            "point 3 1 244 16385 0 0 0 0 0 1 2 2 0 0 0 0 0 0 0 0 0 0 0\n"      /* watches points 2 and 3?: 2 from point 2 */
+            "point 4 0 254 49152 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0\n";
+        static const char js[] =
+            "{\"format\":\"acg1-mission-spec/1\",\"game\":\"moa\",\"slot\":2,\"name\":\"H\",\"detail\":\"full\","
+            "\"units\":[{\"type\":1,\"kind\":\"prop\",\"role\":\"enemy\"}],"
+            "\"events\":[{\"id\":\"stop\",\"when\":{\"hook_event\":3},\"once\":true,\"do\":[{\"respawn_off\":[5]},{\"set_flag\":\"stopped\"},"
+            "{\"section_command\":{\"sections\":[30],\"cmd\":1}}]},"
+            "{\"id\":\"said\",\"when\":{\"ticks_after\":{\"event\":\"stop\",\"ticks\":10}},\"once\":true,\"do\":[{\"message\":28}]},"
+            "{\"id\":\"watch\",\"when\":{\"point_gone\":2},\"once\":true,\"do\":[{\"set_flag\":\"seen\"}]},"
+            "{\"id\":\"win\",\"when\":{\"all_destroyed\":true},\"once\":true,\"do\":[{\"end\":\"complete\",\"code\":\"0x80\"}]}]}";
+        char err[64];
+        EXPECT(acr_gen1_sections_parse(k_pts, &secs) == 1);
+        EXPECT(acr_gen1_mspec_parse(js, strlen(js), &spec, err, sizeof err));
+        for (int k = 0; k < spec.notes; ++k) EXPECT(strncmp(spec.note[k], "cond:", 5) && strncmp(spec.note[k], "act:", 4));
+        solo(0, -4000);
+        add(4, 1, 0, 0, 8000, 100, 0, 0, 0);              /* an ordinary placement */
+        add(5, 1, 1000, 0, 8000, 100, 0, 0, 0x10);        /* a respawning one (flag 0x10) */
+        acr_gen1_gimmicks_parse(k_gim, &b.gim);
+        acr_gen1_mission_start_spec(&b, 2, &spec, &secs);
+        step(60);
+        EXPECT(rec(4)->active && rec(5)->active);
+        /* Destroyed, the respawner comes back at its placement with its AP; the other one stays dead. */
+        rec(5)->x += 500 * 64;
+        kill(4); kill(5);
+        step(ACR_GEN1_UNIT_DOWN_TICKS + 20);
+        EXPECT(rec(5)->active && !rec(5)->down && rec(5)->ap == 100 && rec(5)->x == ACR_GX(1000) * 64);
+        EXPECT(!rec(4)->active && rec(4)->down);
+        EXPECT(!b.mission.end_ticks);                      /* "everything destroyed" can't hold while it respawns */
+        kill(5);
+        step(2);
+        EXPECT(!b.mission.end_ticks);                      /* not even while it is down */
+        step(ACR_GEN1_UNIT_DOWN_TICKS + 20);
+        EXPECT(rec(5)->active);
+        /* The breakable's event calls the hook with 3: respawning is switched off, and a later event follows. */
+        const int32_t at20[3] = { 3000, -200, 0 };
+        EXPECT(!b.mission.run.hooks && !((b.mission.run.points_gone[0] >> 2) & 1));
+        acr_gen1_gimmicks_hit(&b.gim, at20, 100, 500);
+        step(2);
+        EXPECT(b.mission.run.hooks == 8 && (b.mission.run.flags & 1) && !(rec(5)->pflags & 0x10));
+        EXPECT(b.gim.door[0].state == 4 || b.gim.door[0].state == 6);   /* section_command 1: unlocked and opening for good */
+        step(8);
+        EXPECT(b.mission.run.radio != 28);
+        step(2);
+        EXPECT(b.mission.run.radio == 28);
+        /* The watcher on section 20 removed itself, and so did the one watching points 2 and 3?: no,
+         * point 3 watches 2 points from 2 (2 and 3, itself): it stays. point_gone 2 was seen. */
+        EXPECT(((b.mission.run.points_gone[0] >> 2) & 1) && (b.mission.run.flags & 2));
+        EXPECT(!((b.mission.run.points_gone[0] >> 3) & 1));
+        /* Now its death is final, and that ends the mission. */
+        kill(5);
+        step(3);
+        EXPECT(b.mission.end_ticks && !(b.mission.flags & ACR_GEN1_MISSION_FAIL));
+        step(ACR_GEN1_UNIT_DOWN_TICKS + 20);
+        EXPECT(!rec(5)->active);
+        /* A gate lock: breaking it unlocks the gate and shows its line; the gate stays shut until it is
+         * used, and using it needs no blade (the press is the blade button's). */
+        solo(0, 5700);                                     /* in front of door 30 (at z 6,000) */
+        acr_gen1_gimmicks_parse(k_gim, &b.gim);
+        acr_gen1_mission_start_spec(&b, 2, &spec, &secs);
+        step(40);
+        acr_gen1_actions press[4];
+        memset(press, 0, sizeof press);
+        press[0].blade = 1;
+        acr_gen1_battle_step(&b, none, press);             /* locked: its line, no move */
+        step(1);
+        EXPECT(b.mission.run.radio == 159 && b.gim.door[0].state == 0);
+        const int32_t at21[3] = { -3000, -200, 0 };
+        acr_gen1_gimmicks_hit(&b.gim, at21, 100, 500);
+        step(2);
+        EXPECT(b.mission.run.radio == 160 && b.gim.door[0].radio == 0 && b.gim.door[0].state == 0);
+        acr_gen1_battle_step(&b, none, press);
+        EXPECT(b.gim.door[0].state == 1);
+        /* A watcher on points: gone once every point it watches is. */
+        static const char k_pts2[] =
+            "section 0 0 -30000 -30000 -30000 30000 30000 30000 0 0 0 0\n"
+            "point 6 1 244 16385 0 0 0 0 0 1 2 7 0 0 0 0 0 0 0 0 0 0 0\n"
+            "point 7 0 254 49152 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0\n"
+            "point 8 0 254 49152 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0\n";
+        EXPECT(acr_gen1_sections_parse(k_pts2, &secs) == 1);
+        solo(0, 0);
+        acr_gen1_mission_start_spec(&b, 2, &spec, &secs);
+        step(40);
+        acr_gen1_mspec_remove_point(&b, 7);
+        step(2);
+        EXPECT(!((b.mission.run.points_gone[0] >> 6) & 1));
+        acr_gen1_mspec_remove_point(&b, 8);
+        step(2);
+        EXPECT((b.mission.run.points_gone[0] >> 6) & 1);
     }
 
     /* ---- Chat 4b audit: the gun rules as the disc's per-tick routines run them ---- */

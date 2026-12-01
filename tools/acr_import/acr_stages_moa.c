@@ -1003,8 +1003,10 @@ static int write_gimmicks(const char *dir, const chunk *c8, const uint8_t *code,
                "# door <area> <game area> <quarter> <cx> <cy> <cz> <size xz> <size y> <speed> <distance>\n"
                "#      <locked radio> <axis> <open sound> <close sound> <stays open> <opens near>\n"
                "#      <partners> <partner areas...>  (game axes, y down)\n"
-               "# breakable <area> <game area> <cx> <cy> <cz> <size xz> <size y> <hp> <kind> <message> <target game area>\n"
-               "#      <box top y> <box bottom y>\n"
+               "# breakable <area> <game area> <cx> <cy> <cz> <size xz> <size y> <hp> <event kind> <event a> <event b>\n"
+               "#      <box top y> <box bottom y> <event c> <event d>\n"
+               "#      (its stored event, run when it breaks: kind 1 unlocks a doors from game area b and shows\n"
+               "#      line c; 9 calls the mission's hook with b; 10 shows c and sends command d to a areas from b)\n"
                "# lift <area> <game area> <cx> <cy> <cz> <size xz> <size y> <speed> <y a> <y b> <way> <x a> <z a>\n"
                "#      <x b> <z b> <move sound> <stop sound> <flip sound>\n"
                "# button <area> <game area> <cx> <cy> <cz> <size xz> <size y> <lift game area> <sound>\n"
@@ -1058,12 +1060,22 @@ static int write_gimmicks(const char *dir, const chunk *c8, const uint8_t *code,
                     int sends = 0;
                     for (unsigned k = 0; k < 0x200; k += 4)
                         if (u32(code + (hfn - 0x800A0DD0u) + k) == 0x0C02424Du) sends = 1;
-                    /* Kind 1 tells another area something; kind 0 just
-                     * breaks (map 1's submarine hull, 54-56). 0xFFFF: can't. */
-                    if (sends && words >= 5 && g[6] <= 1 && u16(g) != 0xFFFFu && (g[6] == 0 || u16(g + 8) < AREAS))
-                        fprintf(f, "breakable %d %u %d %d %d %d %d %u %u %u %u %d %d\n", compact[i], i, s16(r + 0x10),
-                                s16(r + 0x12), s16(r + 0x14), sz0 > sx0 ? sz0 : sx0, sy0, u16(g), g[6], g[7],
-                                g[6] ? u16(g + 8) : 0u, s16(r + 0x1A), s16(r + 0x22));
+                    /* Its stored event (data +6: kind, a, u16 b, c, d), run
+                     * through the dispatcher 0x80090934 when it breaks: 1
+                     * unlocks a doors from b and shows line c (map 0's
+                     * generator, map 2's gate locks), 9 calls the mission's
+                     * hook with b (map 2's production line, area 143), 10
+                     * shows c and sends command d to a areas from b; kind 0
+                     * just breaks (map 1's submarine hull, 54-56). 0xFFFF
+                     * HP: can't break. */
+                    const unsigned kind = g[6];
+                    const int known = kind <= 1 || kind == 9 || kind == 10;
+                    const int areas = kind == 1 || kind == 10;
+                    if (sends && words >= 5 && known && u16(g) != 0xFFFFu && (!areas || u16(g + 8) < AREAS))
+                        fprintf(f, "breakable %d %u %d %d %d %d %d %u %u %u %u %d %d %u %u\n", compact[i], i, s16(r + 0x10),
+                                s16(r + 0x12), s16(r + 0x14), sz0 > sx0 ? sz0 : sx0, sy0, u16(g), kind, g[7],
+                                kind ? u16(g + 8) : 0u, s16(r + 0x1A), s16(r + 0x22), words >= 6 ? g[10] : 0u,
+                                words >= 6 ? g[11] : 0u);
                 }
             }
             continue;

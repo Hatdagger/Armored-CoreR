@@ -41,13 +41,21 @@ typedef struct acr_gen1_door {
     uint8_t  was_near;            /* the player near last tick (for the locked radio line) */
 } acr_gen1_door;
 
-/* A breakable area that tells a door something when it breaks (map 0's
- * generator, area 285; map 2's 69 / 70). Set-up 0x800A2A14, handler
- * 0x800A2804: message 0x8000 (a hit) takes its damage off data +0; at 0
- * the area breaks and (kind 1, message n) goes to game area `target`
- * (0x80090934): n = 1 open (0x8200), 2 unlock and open for good (0x8201).
- * Kind 0 tells nobody: it just breaks (map 1's submarine hull, 54-56,
- * handler 0x800A51B8; the map's script watches it). */
+/* A breakable area (map 0's generator, area 285; map 2's gate locks 69 /
+ * 70 and production line 143). Set-up 0x800A2A14, handler 0x800A2804:
+ * message 0x8000 (a hit) takes its damage off data +0; at 0 the area breaks
+ * and its stored event (data +6: kind, a, u16 b, c, d) runs through the
+ * dispatcher 0x80090934, read in chat 4b (0x80090990 ...):
+ *   kind 1  shows line c, then UNLOCKS a doors from game area b: it clears
+ *           their locked line (door data +6). Nothing opens: an unlocked
+ *           door opens the way doors do (used, or on approach).
+ *   kind 9  calls the mission's hook (module +0x08) with b.
+ *   kind 10 shows line c, then sends command 0x8200 + d to a areas from b
+ *           (0 open, 1 unlock and open for good, 2 close).
+ *   kind 0  tells nobody: it just breaks (map 1's submarine hull, 54-56,
+ *           handler 0x800A51B8; the map's script watches it).
+ * (Until 2026-11-30 kind 1's `a` was taken for a door command, 1 = open and
+ * 2 = open for good, and no line was shown: a misreading.) */
 #define ACR_GEN1_MAX_BREAKABLES 64   /* map 2 has 53 */
 typedef struct acr_gen1_breakable {
     int16_t  area, game_area;
@@ -55,10 +63,15 @@ typedef struct acr_gen1_breakable {
     int16_t  size_xz, size_y;
     int16_t  top, bottom;         /* its box's y (y down); older imports: centre - size_y, centre */
     int32_t  hp;                  /* left; 0 = broken */
-    uint8_t  message;
-    int16_t  target;              /* game area */
+    uint8_t  kind, count;         /* its event: kind, a */
+    int16_t  target;              /* b: a game area (kinds 1, 10) or the hook's number (kind 9) */
+    uint8_t  line, cmd;           /* c, d */
     int32_t  offset[3];           /* where its area is put (moved away once broken) */
 } acr_gen1_breakable;
+/* A breakable that broke, for the caller: its line to show, and the
+ * mission hook to call (kind 9). */
+#define ACR_GEN1_BROKE_MAX 4
+typedef struct acr_gen1_broke { uint8_t kind, line; int16_t target; } acr_gen1_broke;
 
 /* A lift (the 12-byte kind: map 18 set-up 0x800A21B0, tick 0x800A1F44,
  * messages 0x800A1E54, flip 0x800A1DB4; the same code on maps 1, 5, 7, 9,
@@ -119,10 +132,11 @@ typedef struct acr_gen1_ship {
 typedef struct acr_gen1_gimmicks {
     int16_t doors;
     int16_t stage;                /* 1 + the stage they were read for, 0 = none read */
-    uint8_t swinging;             /* the player's blade was out last tick */
     acr_gen1_door door[ACR_GEN1_MAX_DOORS];
     int16_t breakables;
     acr_gen1_breakable breakable[ACR_GEN1_MAX_BREAKABLES];
+    acr_gen1_broke broke[ACR_GEN1_BROKE_MAX];   /* broken since the caller last looked (it clears brokes) */
+    uint8_t brokes;
     int16_t lifts, buttons;
     acr_gen1_lift lift[ACR_GEN1_MAX_LIFTS];
     acr_gen1_button button[ACR_GEN1_MAX_BUTTONS];
@@ -159,13 +173,15 @@ void acr_gen1_door_unlock(acr_gen1_gimmicks *g, int i);
 void acr_gen1_gimmicks_tick(acr_gen1_gimmicks *g, const int32_t player[3], int32_t radius, int32_t height,
                             int32_t (*move)[3], acr_gen1_gimmick_events *ev);
 
-/* The player's blade swing: message 0x8100 to every shut door the swing
- * reaches (`reach` past the body, across and up / down), doors that open
- * on their own included (map 0's door 61 to the generator opens to the
- * blade in play, though its data says it opens on approach): a locked one plays
- * its radio line, otherwise it opens. Call once, the tick the swing starts. */
-void acr_gen1_gimmicks_blade(acr_gen1_gimmicks *g, const int32_t player[3], int32_t radius, int32_t height,
-                             int32_t reach, acr_gen1_gimmick_events *ev);
+/* The player's "use" (the blade button, see acr_gen1_mspec.h "Using a
+ * point"): message 0x8100 to every shut door in reach (`reach` past the
+ * body, across and up / down), doors that open on their own included (map
+ * 0's door 61 to the generator opens to it in play, though its data says it
+ * opens on approach): a locked one plays its radio line, otherwise it
+ * opens. Lifts and their buttons flip. Returns 1 when something took it
+ * (the blade then doesn't swing). Call once per press. */
+int acr_gen1_gimmicks_blade(acr_gen1_gimmicks *g, const int32_t player[3], int32_t radius, int32_t height,
+                            int32_t reach, acr_gen1_gimmick_events *ev);
 
 /* A hit of `damage` at point p (game axes): every unbroken breakable whose
  * box, grown by `reach`, holds p takes it. Returns 1 if one was hit. */
