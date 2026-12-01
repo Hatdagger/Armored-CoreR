@@ -9,13 +9,15 @@
 #include "net_link.h"
 
 #define NET_MENU_FOUND 8
+#define NET_MENU_LOBBIES 6                /* open lobbies shown (online) */
 #define NET_MENU_STAGES 3
 #define NET_MODE_ROGUE 3                 /* net_menu.coop_ai: Rogue Arena co-op */
 
 typedef enum net_menu_command {
     NM_NONE, NM_HOST, NM_JOIN, NM_BACK,
     NM_HOST_ONLINE,              /* host over the internet: show a mission briefing */
-    NM_JOIN_BRIEF                /* join over the internet: enter a mission briefing */
+    NM_JOIN_BRIEF,               /* join over the internet: enter a mission briefing */
+    NM_JOIN_LOBBY                /* join an open lobby: address in join_to, lobby in join_lobby */
 } net_menu_command;
 
 /* Which screen: everything, the local network only, or the internet only. */
@@ -35,6 +37,10 @@ typedef struct net_menu {
     int picker;                      /* address picker: which key */
     net_found found[NET_MENU_FOUND];
     int found_n;
+    net_found lobbies[NET_MENU_LOBBIES];   /* open lobbies on the relay (net_lobby.h) */
+    int lobby_n;
+    int lobby_state;                 /* LOBBY_* */
+    uint32_t join_lobby;             /* NM_JOIN_LOBBY: the lobby picked */
     char message[200];
     int message_ms;
 } net_menu;

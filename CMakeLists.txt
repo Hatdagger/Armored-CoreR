@@ -295,7 +295,7 @@ if(ACR_BUILD_GAME)
                    src/platform/sdl3/demo_stage.c src/platform/sdl3/demo_units.c src/platform/sdl3/gen2_ac.c src/platform/sdl3/garage.c src/platform/sdl3/hangar_scene.c src/platform/sdl3/hangar3d.c src/platform/sdl3/rogue.c src/platform/sdl3/arena.c src/platform/sdl3/controls.c
                    src/platform/sdl3/settings.c src/platform/sdl3/update.c
                    src/platform/sdl3/battle_hud.c src/platform/sdl3/battle_warn.c src/platform/sdl3/net_link.c
-                   src/platform/sdl3/net_menu.c src/platform/sdl3/net_brief_ui.c src/platform/sdl3/split_menu.c src/platform/sdl3/partner_gate.c src/platform/sdl3/save_list.c
+                   src/platform/sdl3/net_menu.c src/platform/sdl3/net_brief_ui.c src/platform/sdl3/net_relay.c src/platform/sdl3/net_lobby.c src/platform/sdl3/split_menu.c src/platform/sdl3/partner_gate.c src/platform/sdl3/save_list.c
                    src/platform/sdl3/fx.c src/platform/sdl3/sfx.c src/platform/sdl3/music.c src/platform/sdl3/menu_song.c src/platform/sdl3/ambience.c src/platform/sdl3/rogue_sound.c
                    src/platform/sdl3/disc_pick.c
                    src/platform/sdl3/vs_screen.c src/platform/sdl3/emblem.c
@@ -336,6 +336,9 @@ if(ACR_BUILD_GAME)
     # CI passes the Actions run number so the PC updater knows its build.
     set(ACR_BUILD_NUMBER 0 CACHE STRING "Build number (CI run number; 0 = local build)")
     target_compile_definitions(armored-corer PRIVATE ACR_BUILD_NUMBER=${ACR_BUILD_NUMBER})
+    # The relay for OPEN LOBBIES and shared builds (relay/README.md); "" for none.
+    set(ACR_RELAY_URL "https://acr-relay.surreal64.workers.dev" CACHE STRING "Armored-CoreR relay address")
+    target_compile_definitions(armored-corer PRIVATE "ACR_RELAY_URL=\"${ACR_RELAY_URL}\"")
     if(ACR_GEN2)
         target_compile_definitions(armored-corer PRIVATE ACR_GEN2=1)
     endif()

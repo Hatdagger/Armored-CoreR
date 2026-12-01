@@ -2,6 +2,23 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-01: Open lobbies online (Cloudflare relay)
+
+**Why.** Owner: use the Cloudflare account set up for Carnage Heart for ACR's matchmaking and build sharing;
+connections stay peer to peer and a list of open lobbies should just work.
+
+**Now.**
+- NETWORK > ONLINE lists **OPEN LOBBIES**: every host waiting online. Pick one to join; no codes. HOST ONLINE lists
+  you by itself, and lets a joiner in through your router straight away (the read-back, done for you). Briefings
+  still work as before.
+- `relay/`: the relay (`worker.js`, a Cloudflare Worker with a D1 database), its tests and a local stand-in. It only
+  swaps addresses; matches never pass through it. Shared builds (upload a build, get a code) are ready on the relay
+  side for the garage's build sharing later. Setup steps in `relay/README.md` (once, on the Cloudflare dashboard).
+- Game: `net_relay.{h,c}` (curl on PC, `Relay.java` on Android), `net_lobby.{h,c}`, rows in the online screen, a
+  LOBBY line on the host screen, `--join-lobby ID` for testing. Built-in relay address
+  `https://acr-relay.surreal64.workers.dev` (`-DACR_RELAY_URL`, `ACR_RELAY` switch). Details: `docs/NETPLAY.md#open-lobbies`.
+
+**Way back.** Build with `-DACR_RELAY_URL=` (no lobbies, briefings only), or revert this commit.
 ## 2026-12-01: Saved builds (ASSEMBLY > BUILDS, X / Square)
 
 **Why.** Owner: keep several builds in the garage; X on ASSEMBLY opens a menu to pick a saved build or make a new
