@@ -151,8 +151,14 @@ static void share_poll(garage_ui *ui, const garage_data *d) {
                                                       : "ANYONE CAN IMPORT IT WITH THIS CODE.", sizeof ui->share_msg);
         } else {
             ui->share_state = BSH_FAILED;
-            SDL_strlcpy(ui->share_msg, status == 429 ? "TOO MANY UPLOADS TODAY. TRY TOMORROW."
-                                      : status == 0 ? "COULDN'T REACH THE SHARING SERVER." : "THE SERVER REFUSED THE UPLOAD.", sizeof ui->share_msg);
+            char why[48];
+            relay_value(body, "error", why, sizeof why);   /* the relay's reason, if it gave one */
+            for (char *c = why; *c; ++c) *c = (char)SDL_toupper((unsigned char)*c);
+            if (status == 429) SDL_strlcpy(ui->share_msg, "TOO MANY UPLOADS TODAY. TRY TOMORROW.", sizeof ui->share_msg);
+            else if (status == 0) SDL_strlcpy(ui->share_msg, "COULDN'T REACH THE SHARING SERVER.", sizeof ui->share_msg);
+            else SDL_snprintf(ui->share_msg, sizeof ui->share_msg, "THE SERVER REFUSED THE UPLOAD (%d%s%s).", status,
+                              why[0] ? ": " : "", why);
+            SDL_Log("builds: upload refused, status %d: %.200s", status, body);
         }
     } else {
         acr_gen1_saved_build b;
@@ -174,8 +180,11 @@ static void share_poll(garage_ui *ui, const garage_data *d) {
             }
         } else {
             ui->share_state = BSH_FAILED;
-            SDL_strlcpy(ui->share_msg, status == 404 ? "NO BUILD HAS THAT CODE." : status == 0 ? "COULDN'T REACH THE SHARING SERVER."
-                                       : "THAT ISN'T A BUILD THIS GAME CAN READ.", sizeof ui->share_msg);
+            if (status == 404) SDL_strlcpy(ui->share_msg, "NO BUILD HAS THAT CODE.", sizeof ui->share_msg);
+            else if (status == 0) SDL_strlcpy(ui->share_msg, "COULDN'T REACH THE SHARING SERVER.", sizeof ui->share_msg);
+            else if (status == 200) SDL_strlcpy(ui->share_msg, "THAT ISN'T A BUILD THIS GAME CAN READ.", sizeof ui->share_msg);
+            else SDL_snprintf(ui->share_msg, sizeof ui->share_msg, "THE SERVER SAID NO (%d).", status);
+            SDL_Log("builds: import failed, status %d: %.200s", status, body);
         }
     }
     relay_free((relay_req *)ui->share_req);
