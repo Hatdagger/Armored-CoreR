@@ -30,11 +30,12 @@ typedef int sock_t;
 #  define close_sock close
 #endif
 
-#define VERSION 6   /* 2: co-op (mode and AI in WELCOME and the beacon); options travel with the parts. 3: both.
+#define VERSION 7   /* 2: co-op (mode and AI in WELCOME and the beacon); options travel with the parts. 3: both.
                        4: Rogue Arena co-op (in WELCOME and the beacon), pilot names, menu messages
                        5: paint in HELLO and WELCOME
                        6: the fight rules' version and the build number in HELLO, REFUSE and the beacon:
-                          two different builds are told so with both numbers (2026-11-30) */
+                          two different builds are told so with both numbers (2026-11-30)
+                       7: 7-byte pads, the sticks included (rollback version 3, lockstep 2; 2026-11-30) */
 enum { H_HELLO = 1, H_WELCOME = 2, H_REFUSE = 3, H_READY = 4, H_PING = 5, H_PONG = 6, H_PUNCH = 7 };
 enum { R_DATA = 1, R_VERSION = 2, R_BUSY = 3, R_STAGE = 4, R_BUILD = 5 };
 

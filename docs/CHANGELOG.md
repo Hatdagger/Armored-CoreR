@@ -2,6 +2,41 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-11-30: Dual Analog step 1: shared stick shaping, 7-byte pads, replays store the sticks
+
+**Why.** Owner: build step 1 of the control schemes (project doc `modern-controls.md`, "Build order"). See
+docs/DUAL-ANALOG.md.
+
+**Now.**
+- New `src/core/acr_stick.{h,c}`: radial 12 % deadzone, output rising from 0 right after it, last 6 % = full tilt,
+  diagonals never longer than full, 8-way direction buttons. Integers only.
+- `acr_gen1_input` gains `stick_lx`, `stick_ly`, `stick_rx`, `stick_ry` (signed bytes after shaping). Nothing sets
+  or reads them yet (step 2), so every fight plays out as before: `ACR_REPLAY_RULES` stays 19 and the tripwire
+  fight's hash is unchanged.
+- `acr_rb_pad` is 64 bits, 7 bytes on the wire (`acr_rb_pad_put` / `_get`): rollback version 3, 32 pads a packet
+  (was 48) so a packet stays under 256 bytes; lockstep version 2; handshake protocol 7.
+- Replays: format 2, 7-byte pad records. Format 1 replays (3-byte pads) still open and play, sticks as 0.
+
+**Files.**
+- New: `src/core/acr_stick.{h,c}`, `tests/test_stick.c`, `docs/DUAL-ANALOG.md`.
+- `CMakeLists.txt` (acr_core source, `stick` test), `src/platform/xbox/Makefile` (source).
+- `src/gen1/acr_gen1_sim.h` (the four stick fields).
+- `src/net/acr_rollback.{h,c}`, `src/net/acr_lockstep.{h,c}`, `src/net/acr_replay.{h,c}`,
+  `src/platform/sdl3/net_link.c` (VERSION 7).
+- `tests/test_rollback.c` (sticks pack and survive the guess), `tests/test_replay.c` (golden stream / bytes for
+  format 2 with the same fight hash; sticks recorded; format 1 still plays; size check per pad size).
+- `docs/REPLAYS.md`, `docs/NETPLAY.md`, `docs/LOCKSTEP.md`, `docs/MODERN-CONTROLS.md`.
+
+**How to switch back.**
+- **Revert:** `git revert -m 1 <merge>` on main. Replays recorded with this build (format 2) are then refused by
+  the older build ("made by a newer version").
+
+**To test (owner).**
+1. Any offline fight and a replay of it: nothing should feel or play differently.
+2. An old replay (from before this build): it should still open and play to the same result.
+3. A NETWORK match between two copies of this build: as before. A copy of this build against an older one should
+   be refused at the handshake as different builds.
+
 ## 2026-11-30: Garage part previews in your colours and larger (ASSEMBLY, shop, OPTIONAL PARTS)
 
 **Why.** Owner: the part previews in ASSEMBLY and the shop should show the player's own colours, and the parts looked

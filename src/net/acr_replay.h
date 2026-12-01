@@ -40,7 +40,8 @@
 #include "acr_gen1_match.h"
 #include "acr_rollback.h"
 
-#define ACR_REPLAY_FORMAT      1     /* the file layout */
+#define ACR_REPLAY_FORMAT      2     /* the file layout. 2: 7-byte pads with the sticks (2026-11-30); format 1 files
+                                        (3-byte pads) still play, their sticks read as 0 */
 /* The rules version: raise it with every change that makes the same
  * controls play out differently (tests/test_replay.c fails when one does
  * and says so). Replays made before the change are then refused. */
@@ -159,6 +160,7 @@ typedef struct acr_replay_reader {
      * to come back to that moment later (rewinding, jumping). */
     uint32_t pos, run, step;
     acr_rb_pad pad[ACR_REPLAY_TRACKS];
+    uint8_t  pad_bytes;     /* each pad record's size in this file: 3 (format 1) or 7 (format 2) */
     uint32_t mismatch;      /* matches: the step + 1 of the first check that differed (0: playing out as recorded) */
 } acr_replay_reader;
 

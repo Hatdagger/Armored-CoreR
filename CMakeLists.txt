@@ -25,7 +25,8 @@ endif()
 # Core: no operating-system calls, so it ports to the Xbox (nxdk) unchanged.
 add_library(acr_core STATIC
     src/core/acr_clock.c
-    src/core/acr_pools.c)
+    src/core/acr_pools.c
+    src/core/acr_stick.c)
 target_include_directories(acr_core PUBLIC src/core)
 
 # Gen 1 (Armored Core, Project Phantasma, Master of Arena) rules.
@@ -119,6 +120,12 @@ enable_testing()
 add_executable(test_core tests/test_core.c)
 target_link_libraries(test_core PRIVATE acr_core)
 add_test(NAME core COMMAND test_core)
+add_executable(test_stick tests/test_stick.c)
+target_link_libraries(test_stick PRIVATE acr_core)
+if(NOT MSVC)
+    target_link_libraries(test_stick PRIVATE m)
+endif()
+add_test(NAME stick COMMAND test_stick)
 add_executable(test_battle_warn tests/test_battle_warn.c src/platform/sdl3/battle_warn.c)
 add_test(NAME battle_warn COMMAND test_battle_warn)
 add_executable(test_gen1 tests/test_gen1.c)

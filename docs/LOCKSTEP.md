@@ -37,6 +37,10 @@ code, so it goes to the Xbox's System Link as it is.
 - A machine that stalls (a dragged window, a slow disk) makes the others
   wait; they carry on together when it is back.
 - The pads of each step can be handed to the replay recorder as they run.
+- Pads are 7 bytes since 2026-11-30 (lockstep version 2, the sticks
+  included; docs/DUAL-ANALOG.md). A full packet is now up to 728 bytes
+  (`ACR_LS_PACKET_MAX`), over the SDL link's 256: when lockstep goes on the
+  link, raise its `PKT_MAX` or lower `ACR_LS_PADS_MAX`.
 
 **Not in yet (needs the network menu and the main loop, so it waits for
 the open PRs):** choosing the mode on the HOST screen, the 3 and 4 player

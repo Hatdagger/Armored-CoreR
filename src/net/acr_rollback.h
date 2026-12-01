@@ -8,7 +8,7 @@
  * controls. So your own AC answers at once, and the other one is corrected
  * a few frames later if the guess was wrong.
  *
- * - Controls go out as a 3-byte pad per step, each packet repeating every
+ * - Controls go out as a 7-byte pad per step, each packet repeating every
  *   step the other side hasn't confirmed yet, so a lost packet costs
  *   nothing but a little time.
  * - Optional input delay (both sides must use the same): fewer corrections,
@@ -35,15 +35,33 @@
 #define ACR_RB_MAX_DELAY   8
 #define ACR_RB_HASH_EVERY  60    /* steps between desync checks (1 s at 60) */
 #define ACR_RB_HASHES      16
-#define ACR_RB_PACKET_MAX  176
-#define ACR_RB_PADS_MAX    48    /* pads in one packet */
+#define ACR_RB_PADS_MAX    32    /* pads in one packet (was 48 with 3-byte pads; 32 keeps a packet
+                                    under the link's 256 bytes and is still more than the window
+                                    plus the largest delay) */
+#define ACR_RB_PAD_BYTES   7
+#define ACR_RB_PACKET_MAX  (28 + ACR_RB_PADS_MAX * ACR_RB_PAD_BYTES)   /* 252 */
 
-typedef uint32_t acr_rb_pad;   /* 17 bits used, sent as 3 bytes */
+/* A pad, 7 bytes on the wire and in replays (little-endian):
+ *   bytes 0-2  the buttons (18 bits, acr_rb_pack)
+ *   bytes 3-6  the shaped sticks as signed bytes: left x, left y, right x,
+ *              right y (acr_gen1_input.stick_*; 0 for a Classic pad)
+ * Rollback version 3 (2026-11-30); version 2 was the buttons alone. */
+typedef uint64_t acr_rb_pad;
+
+static inline void acr_rb_pad_put(uint8_t *b, acr_rb_pad p) {
+    for (int i = 0; i < ACR_RB_PAD_BYTES; ++i) b[i] = (uint8_t)(p >> (8 * i));
+}
+static inline acr_rb_pad acr_rb_pad_get(const uint8_t *b) {
+    acr_rb_pad p = 0;
+    for (int i = 0; i < ACR_RB_PAD_BYTES; ++i) p |= (acr_rb_pad)b[i] << (8 * i);
+    return p;
+}
 
 /* A pad: everything a player's controller does in one step. */
 acr_rb_pad acr_rb_pack(const acr_gen1_input *in, const acr_gen1_actions *act);
 void       acr_rb_unpack(acr_rb_pad p, acr_gen1_input *in, acr_gen1_actions *act);
-/* The guess for later steps: held controls kept, one-step presses dropped. */
+/* The guess for later steps: held controls (and the sticks) kept, one-step
+ * presses dropped. */
 acr_rb_pad acr_rb_held(acr_rb_pad p);
 
 typedef struct acr_rb {

@@ -72,6 +72,11 @@ typedef struct acr_gen1_input {
     uint8_t modern;   /* SP-MODERN is fitted (set by the battle, never sent): the booster
                          never boosts along the ground; it jumps, and rises only with the
                          toggle on (caterpillars: it always rises) */
+    /* The sticks after shaping (src/core/acr_stick.h), -127..127: left x
+     * (+ right), left y (+ forward), right x (+ right), right y (+ up).
+     * Sent in the pad and stored in replays; 0 for a Classic pad. Nothing
+     * in the sim reads them yet (Dual Analog, docs/DUAL-ANALOG.md, step 2). */
+    int8_t  stick_lx, stick_ly, stick_rx, stick_ry;
 } acr_gen1_input;
 
 /* Modern controls' boosts (stand-ins, to tune in play):
