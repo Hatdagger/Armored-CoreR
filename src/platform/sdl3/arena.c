@@ -585,6 +585,16 @@ int arena_vs_due(void) { return A.screen == AS_VS && vs_due(); }
 
 const rogue_fight *arena_fight_info(void) { return &A.fight; }
 
+/* A mission beat the Raven of MoA arena rank `rank` (spec action raven_beaten):
+ * he leaves the arena list (owner rule, 2026-11-30). Not an arena win. */
+void arena_mission_raven(int rank) {
+    if (acr_gen1_arena_set_absent(&A.s, ACR_GEN1_ARENA_MOA, rank)) save();
+}
+/* Master of Arena's game is won: the Ravens missions took out come back. */
+void arena_mission_game_end(void) {
+    if (acr_gen1_arena_game_end(&A.s, ACR_GEN1_ARENA_MOA)) save();
+}
+
 int arena_beaten(int a, int disc_rank) {
     if (a < 0 || a >= ACR_GEN1_ARENA_COUNT || disc_rank < 1 || disc_rank > ACR_GEN1_ARENA_PLACES) return 0;
     const int places = A.s.a[a].places;

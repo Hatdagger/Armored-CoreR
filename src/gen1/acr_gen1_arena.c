@@ -293,6 +293,15 @@ int acr_gen1_arena_set_absent(acr_gen1_arena *s, int a, int disc_rank) {
     return 1;
 }
 
+int acr_gen1_arena_game_end(acr_gen1_arena *s, int a) {
+    if (a < 0 || a >= ACR_GEN1_ARENA_COUNT) return 0;
+    acr_gen1_arena_ladder *l = &s->a[a];
+    int n = 0;
+    for (int i = 0; i < ACR_GEN1_ARENA_PLACES; ++i)
+        if (l->absent[i] == ACR_GEN1_ARENA_ABSENT) { l->absent[i] = ACR_GEN1_ARENA_PRESENT; ++n; }
+    return n;
+}
+
 int acr_gen1_arena_absent_at(const acr_gen1_arena *s, int a, int rank) {
     const int d = acr_gen1_arena_holder(s, a, rank);
     return d ? s->a[a].absent[d - 1] : ACR_GEN1_ARENA_PRESENT;
