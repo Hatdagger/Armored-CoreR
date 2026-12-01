@@ -209,6 +209,8 @@ typedef struct acr_gen1_mspec_run {
 void acr_gen1_mspec_start(struct acr_gen1_battle *b, const acr_gen1_mspec *spec, const acr_gen1_sections *sections);
 /* One game tick (the battle calls it through acr_gen1_mission_tick). */
 void acr_gen1_mspec_tick(struct acr_gen1_battle *b);
+/* A radio / COM line shown by the map itself (a locked door's line). */
+void acr_gen1_mspec_radio(struct acr_gen1_battle *b, int line, int box);
 /* The fight is held (the start sequence, or hold_controls). */
 int acr_gen1_mspec_frozen(const struct acr_gen1_battle *b);
 

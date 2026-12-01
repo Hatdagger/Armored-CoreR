@@ -900,6 +900,44 @@ static unsigned chunk3_areas(const chunk *set, area *out, unsigned max, int want
     return n;
 }
 
+/* ---- map sections (for mission specs: who exists where) ----
+ *
+ * Every used record of chunk 8 (a record whose +0x06 and +0x1E aren't -1,
+ * as the area loader 0x80077A00 reads them), with the box the missions
+ * engine tests the player against (0x80074040: +0x00..+0x0C, game axes),
+ * its centre (+0x10), its flags (file +0x28; RAM +0x30: bit 9 never the
+ * player's section, bit 14 weak) and its link list (the first +0x26 words
+ * of its list in the tail; bit 15 = also that section's links, bits 0-8 the
+ * section). Game section numbers (not the importer's area numbers).
+ *
+ *   section <n> <flags> <lo x y z> <hi x y z> <centre x y z> <links> <link...> */
+static int write_sections(const char *dir, const chunk *c8) {
+    char path[1200];
+    snprintf(path, sizeof path, "%s/sections.txt", dir);
+    FILE *f = fopen(path, "w");
+    if (!f) return 0;
+    fprintf(f, "# Map sections (FDAT 5s+4 chunk 8): section <n> <flags> <lo x y z> <hi x y z> <centre x y z>\n"
+               "#   <links> <link...>  (game axes, y down; links: bits 0-8 a section, bit 15 its links too)\n");
+    if (c8->n < AREAS * AREA_SIZE) { fclose(f); return 1; }
+    const uint8_t *tail = c8->p + AREAS * AREA_SIZE;
+    const size_t tail_n = c8->n - AREAS * AREA_SIZE;
+    size_t p = 0;
+    for (unsigned i = 0; i < AREAS; ++i) {
+        const uint8_t *r = c8->p + i * AREA_SIZE;
+        if (s16(r + 6) == -1 || s16(r + 0x1E) == -1) continue;
+        const unsigned links = (unsigned)(s16(r + 0x26) + s16(r + 0x0E)), words = r[0x30];
+        if (p + 2u * (links + words) > tail_n) break;
+        const uint8_t *link = tail + p;
+        p += 2u * (links + words);
+        const int own = s16(r + 0x26) > 0 ? s16(r + 0x26) : 0;
+        fprintf(f, "section %u %u %d %d %d %d %d %d %d %d %d %d", i, u32(r + 0x28), s16(r), s16(r + 2), s16(r + 4),
+                s16(r + 8), s16(r + 10), s16(r + 12), s16(r + 0x10), s16(r + 0x12), s16(r + 0x14), own);
+        for (int k = 0; k < own; ++k) fprintf(f, " %u", u16(link + 2 * k));
+        fprintf(f, "\n");
+    }
+    return fclose(f) == 0;
+}
+
 /* ---- moving map parts (doors) ----
  *
  * The mission engine's area loader (FDAT 207 0x80077A9C-0x80077CFC) copies
@@ -1097,7 +1135,7 @@ static int export_one(const char *unpacked_dir, unsigned s, unsigned id, int pp,
         snprintf(cpath, sizeof cpath, "%s/GG/COM/FDAT/%03u.bin", unpacked_dir, s * 5);
         size_t cn = 0;
         uint8_t *code = read_all(cpath, &cn);
-        const int ok = write_gimmicks(dir, &ch[8], code, cn);
+        const int ok = write_gimmicks(dir, &ch[8], code, cn) && write_sections(dir, &ch[8]);
         free(code);
         if (!ok) {
             free(d);

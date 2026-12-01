@@ -145,11 +145,13 @@ int demo_units_load(const char *import_dir, int map, demo_units *u) {
             else if ((v = value(p, e, "attack"))) o->attack = SDL_atoi(v);
             else if ((v = value(p, e, "energy_n"))) o->energy_n = SDL_atoi(v);
             else if ((v = value(p, e, "raw")) && *v == '[') {
-                char *q = (char *)v + 1;            /* word 8: the record's flags */
-                for (int k = 0; k <= 8; ++k) {
+                char *q = (char *)v + 1;            /* word 7 its section, 8 its flags, 14 its impact */
+                for (int k = 0; k <= 14; ++k) {
                     const long w = SDL_strtol(q, &q, 10);
                     while (*q == ',' || *q == ' ') ++q;
+                    if (k == 7) o->section = (int)(w & 0xFFFF);
                     if (k == 8) o->flags = (int)(w & 0xFFFF);
+                    if (k == 14) o->impact = (int)(w & 0xFFFF);
                 }
             }
             else if ((v = value(p, e, "box")) && *v == '[') {
@@ -373,9 +375,89 @@ static int join_object(demo_units *u, demo_unit_object *o, int map, int motion_m
     n.attack = (uint16_t)(o->attack > 0 ? o->attack : 0);
     n.energy_n = (int8_t)o->energy_n;
     n.brain = (uint8_t)(walker ? ACR_GEN1_BRAIN_MT : n.attack ? ACR_GEN1_BRAIN_TURRET : ACR_GEN1_BRAIN_NONE);
+    n.type = (uint8_t)(o->handler > 0 ? o->handler : 0);
+    n.section = (int16_t)o->section;
+    n.pflags = (uint16_t)o->flags;
+    n.impact = (uint8_t)(o->impact > 255 ? 255 : o->impact > 0 ? o->impact : 0);
     if (n.brain == ACR_GEN1_BRAIN_MT && o->handler > 0) n.motion = unit_motion(u, import_dir, motion_map, o->handler);
     o->unit = acr_gen1_battle_add_unit(b, &n);
     return o->unit;
+}
+
+/* ---- mission specs ---- */
+
+static acr_gen1_mspec g_spec;
+static acr_gen1_sections g_sections;
+static int g_spec_on;
+
+const acr_gen1_mspec *demo_units_spec(void) { return g_spec_on ? &g_spec : NULL; }
+
+/* Map `map`'s spec, if it is to be played (see the header). */
+static const acr_gen1_mspec *spec_for(const char *import_dir, int map) {
+    g_spec_on = 0;
+    const char *how = SDL_getenv("ACR_MISSION_SPECS");
+    if (how && !SDL_strcmp(how, "off")) return NULL;
+    if (map < 0 || map >= 20) return NULL;                  /* Master of Arena's maps only, for now */
+    size_t len = 0;
+    const char *text = acr_gen1_mspec_builtin("moa", map, &len);
+    if (!text) return NULL;
+    char err[128];
+    if (!acr_gen1_mspec_parse(text, len, &g_spec, err, sizeof err)) {
+        SDL_Log("mission %02d: its spec didn't read (%s); the map's own rules play", map, err);
+        return NULL;
+    }
+    if (!g_spec.full && !(how && !SDL_strcmp(how, "all"))) return NULL;
+    char path[1100];
+    SDL_snprintf(path, sizeof path, "%s/stages/%02d/sections.txt", import_dir, map);
+    char *t = load_text(path);
+    const int n = t ? acr_gen1_sections_parse(t, &g_sections) : 0;
+    SDL_free(t);
+    if (!n) {
+        SDL_memset(&g_sections, 0, sizeof g_sections);
+        SDL_Log("mission %02d: no map sections in the import (re-import your disc): every unit appears at the start", map);
+    }
+    SDL_Log("mission %02d \"%s\": played from its spec (%s), %d events, %d sections", map, g_spec.name,
+            g_spec.full ? "full" : "outline", g_spec.events, n);
+    for (int k = 0; k < g_spec.notes; ++k) SDL_Log("mission %02d spec: not played yet: %s", map, g_spec.note[k]);
+    g_spec_on = 1;
+    return &g_spec;
+}
+
+/* The radio lines, read once per import. */
+static char *g_radio_text;
+static char g_radio_dir[1100];
+static char g_radio_line[200];
+
+const char *demo_units_radio(const char *import_dir, int n) {
+    if (!g_radio_text || SDL_strcmp(g_radio_dir, import_dir)) {
+        SDL_free(g_radio_text);
+        char path[1200];
+        SDL_snprintf(path, sizeof path, "%s/missions/radio-moa.txt", import_dir);
+        g_radio_text = load_text(path);
+        SDL_strlcpy(g_radio_dir, import_dir, sizeof g_radio_dir);
+    }
+    if (!g_radio_text || n < 0) return NULL;
+    for (const char *p = g_radio_text; *p; ) {
+        const char *e = line_end(p);
+        if (*p != '#' && SDL_atoi(p) == n && *p >= '0' && *p <= '9') {
+            while (p < e && *p != ' ') ++p;
+            while (p < e && *p == ' ') ++p;
+            /* The game's markup: a first word of control codes (M4N0X6 ...),
+             * C01 / C02 colour codes, '|' line breaks. */
+            if (p < e && *p == 'M') { while (p < e && *p != ' ') ++p; while (p < e && *p == ' ') ++p; }
+            size_t o = 0;
+            for (; p < e && o + 1 < sizeof g_radio_line; ++p) {
+                if (*p == 'C' && p + 2 < e && p[1] == '0' && p[2] >= '0' && p[2] <= '9') { p += 2; continue; }
+                if (*p == '|') { if (o && g_radio_line[o - 1] != ' ') g_radio_line[o++] = ' '; continue; }
+                if (*p == ' ' && o && g_radio_line[o - 1] == ' ') continue;
+                g_radio_line[o++] = *p;
+            }
+            g_radio_line[o] = 0;
+            return g_radio_line;
+        }
+        p = *e ? e + 1 : e;
+    }
+    return NULL;
 }
 
 int demo_units_join(demo_units *u, const char *import_dir, int map, acr_gen1_battle *b, const acr_gen1_stage *stage) {
@@ -390,7 +472,9 @@ int demo_units_join(demo_units *u, const char *import_dir, int map, acr_gen1_bat
     }
     int dormant = 0;
     for (int i = 0; i < u->objects; ++i) join_object(u, &u->object[i], map, map, import_dir, b, stage, &dormant);
-    acr_gen1_mission_start(b, map);
+    const acr_gen1_mspec *spec = spec_for(import_dir, map);
+    if (spec) acr_gen1_mission_start_spec(b, map, spec, g_sections.count ? &g_sections : NULL);
+    else acr_gen1_mission_start(b, map);
     int scripted = 0;
     for (int k = 0; k < b->units; ++k) scripted += b->unit[k].wait != 0;
     SDL_Log("mission map %02d: %d units, %d waiting for the script%s, %d left out (not on a floor)", map,

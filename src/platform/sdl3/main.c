@@ -950,7 +950,7 @@ static int area_edge(const acr_gen1_stage *st, int32_t x, int32_t y, int32_t z) 
     return best;
 }
 /* A mission's radio line on screen (text only for now) and until when. */
-static char g_radio[96];
+static char g_radio[200];
 static Uint64 g_radio_until;
 static void radio_say(const char *t) {
     if (!t) return;
@@ -4484,6 +4484,32 @@ int main(int argc, char **argv) {
                 acr_gen1_mission_challenger_in(&battle);
                 radio_say(missions_radio(1));
             }
+            if (battle.mission.run.on) {   /* a mission played from its spec (acr_gen1_mspec.h) */
+                static uint16_t seen_radio, seen_out;
+                static uint32_t last_tick;
+                const acr_gen1_mspec_run *r_ = &battle.mission.run;
+                if (r_->tick < last_tick) seen_radio = seen_out = 0;   /* a new mission */
+                last_tick = r_->tick;
+                if (r_->radio_serial != seen_radio) {
+                    seen_radio = r_->radio_serial;
+                    if (r_->radio >= 0) {
+                        const char *line_ = demo_units_radio(g_import_dir, r_->radio);
+                        char num_[24];
+                        SDL_snprintf(num_, sizeof num_, "(radio line %d)", r_->radio);
+                        g_radio_until = 0;
+                        radio_say(line_ ? line_ : num_);
+                    }
+                }
+                /* Sounds, music, fades, parts, Ravens: logged for now (the
+                 * missions engine's sound and music numbers aren't matched to
+                 * the import's yet; docs/missions/RUNNER.md). */
+                for (; seen_out != r_->out_serial; ++seen_out) {
+                    static const char *const k_out_[] = { "?", "music", "sound", "fade to black", "fade to white",
+                                                          "part", "Raven beaten" };
+                    const int kind_ = r_->out[seen_out % ACR_GEN1_MSPEC_OUTBOX].kind;
+                    SDL_Log("mission spec: %s %d", k_out_[kind_ < 7 ? kind_ : 0], r_->out[seen_out % ACR_GEN1_MSPEC_OUTBOX].v);
+                }
+            }
             if (battle.mission.map) {      /* the map's script: log each step it takes */
                 static acr_gen1_mission last_m;
                 const acr_gen1_mission *m_ = &battle.mission;
@@ -5174,8 +5200,21 @@ int main(int argc, char **argv) {
                               g_ai_mode == AI_FROM_FILE ? "FROM FILE" : acr_gen1_ai_preset_name(g_ai_mode));
             battle_hud_text(full_w, g_hud_frame, 0, 160.0f - 2.0f * (float)SDL_strlen(who), 42, who, 0, 255, 200, 120);
         }
-        if (g_rogue_fight == 3 && !round_over && SDL_GetTicks() < g_radio_until)   /* a mission's radio */
-            battle_hud_text(full_w, g_hud_frame, 0, 160.0f - 2.0f * (float)SDL_strlen(g_radio), 196, g_radio, 0, 140, 230, 255);
+        if ((g_rogue_fight == 3 || battle.mission.run.on) && !round_over && SDL_GetTicks() < g_radio_until) {   /* a mission's radio */
+            /* Long lines (the spec missions' radio) split at a space near the middle. */
+            const size_t len_ = SDL_strlen(g_radio);
+            if (len_ <= 72) battle_hud_text(full_w, g_hud_frame, 0, 160.0f - 2.0f * (float)len_, 196, g_radio, 0, 140, 230, 255);
+            else {
+                char a_[200];
+                size_t cut_ = len_ / 2;
+                while (cut_ < len_ && g_radio[cut_] != ' ') ++cut_;
+                SDL_memcpy(a_, g_radio, cut_);
+                a_[cut_] = 0;
+                const char *b_ = g_radio + cut_ + (cut_ < len_);
+                battle_hud_text(full_w, g_hud_frame, 0, 160.0f - 2.0f * (float)SDL_strlen(a_), 188, a_, 0, 140, 230, 255);
+                battle_hud_text(full_w, g_hud_frame, 0, 160.0f - 2.0f * (float)SDL_strlen(b_), 198, b_, 0, 140, 230, 255);
+            }
+        }
         if (g_rogue_fight && !round_over && SDL_GetTicks() < give_up_until)
             battle_hud_text(full_w, g_hud_frame, 0, 160.0f - 2.0f * 29.0f, 180, "ESC AGAIN: GIVE UP (A LOSS)", 0, 255, 90, 70);
         if (g_paused && mode == 1) {   /* the pause menu */

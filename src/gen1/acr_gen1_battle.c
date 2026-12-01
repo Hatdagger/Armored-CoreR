@@ -2597,10 +2597,15 @@ static void gimmicks_tick(acr_gen1_battle *b) {
      * the player, the way most doors that don't open on their own are
      * opened (map 1's hatch, area 57). Reach: GIMMICK_BLADE_REACH. */
     const int swinging = b->f[0].swing != 0 && b->f[0].ap > 0;
+    /* A locked door's radio line goes to a spec mission's radio (its
+     * radio_showing conditions: mission 0's gate hint). */
+    acr_gen1_gimmick_events ev = { 0, 0, 0 }, evb = { 0, 0, 0 };
     if (swinging && !g->swinging)
-        acr_gen1_gimmicks_blade(g, p, ACR_GEN1_STAGE_BOX_HALF, ACR_GEN1_STAGE_BOX_HEIGHT, GIMMICK_BLADE_REACH, NULL);
+        acr_gen1_gimmicks_blade(g, p, ACR_GEN1_STAGE_BOX_HALF, ACR_GEN1_STAGE_BOX_HEIGHT, GIMMICK_BLADE_REACH, &evb);
     g->swinging = (uint8_t)swinging;
-    acr_gen1_gimmicks_tick(g, p, ACR_GEN1_STAGE_BOX_HALF, ACR_GEN1_STAGE_BOX_HEIGHT, move, NULL);
+    acr_gen1_gimmicks_tick(g, p, ACR_GEN1_STAGE_BOX_HALF, ACR_GEN1_STAGE_BOX_HEIGHT, move, &ev);
+    if (evb.radio) acr_gen1_mspec_radio(b, evb.radio, 0);
+    if (ev.radio) acr_gen1_mspec_radio(b, ev.radio, 0);
     if (b->moving)
         for (int i = 0; i < g->doors; ++i) acr_gen1_stage_place_area(b->moving, g->door[i].area, g->door[i].offset);
     if (b->moving)

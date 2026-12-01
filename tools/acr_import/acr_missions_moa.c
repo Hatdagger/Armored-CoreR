@@ -276,9 +276,73 @@ static int export_missions(const table_layout *L, const char *unpacked_dir, cons
     return ok;
 }
 
+/* ---- the mission radio / COM lines (for mission specs: "message n") ----
+ * FDAT 205 block 4 (counted from 0 over its u32-sized blocks; blocks 5 and
+ * 6 differ only in the COM lines): u32 offset T to a table of 250 u16
+ * offsets from the block's start, each a line in the game's own letters
+ * (ACG1PLUS tools/mapping/missions/moa_mission_data.py decode_msg). Written
+ * one per line: "<n> <text>", a line break in the text as '|'. */
+static void radio_line(const uint8_t *b, size_t n, char *out, size_t cap) {
+    size_t o = 0;
+    for (size_t i = 0; i < n && b[i] && o + 8 < cap; ++i) {
+        const uint8_t c = b[i];
+        char ch = 0;
+        if (c >= 0xAA && c <= 0xC3) ch = (char)('A' + c - 0xAA);
+        else if (c >= 0xC4 && c <= 0xDD) ch = (char)('a' + c - 0xC4);
+        else if (c >= 0x80 && c <= 0x89) ch = (char)('0' + c - 0x80);
+        else if (c == 0x8B) ch = '-';
+        else if (c == 0x8E) ch = '.';
+        else if (c == 0x8F) ch = ',';
+        else if (c == 0x90) ch = '?';
+        else if (c == 0x91) ch = '!';
+        else if (c == 0x98) ch = ':';
+        else if (c == 0x9E) ch = '\'';
+        else if (c == 0x0A) ch = '|';
+        else if (c == 0xF0 && i + 1 < n) { ch = b[i + 1] == 0x81 ? '<' : b[i + 1] == 0x82 ? '>' : ' '; ++i; }
+        else if (c >= 0x20 && c < 0x7F) ch = (char)c;
+        if (ch) out[o++] = ch;
+    }
+    out[o] = 0;
+}
+
+int acr_export_moa_radio(const char *unpacked_dir, const char *out_dir, char *err, size_t err_size) {
+    char path[1200];
+    snprintf(path, sizeof path, "%s/GG/COM/FDAT/205.bin", unpacked_dir);
+    size_t n = 0;
+    uint8_t *d = read_all(path, &n);
+    if (!d) { set_err(err, err_size, "cannot read", path); return 0; }
+    size_t o = 0, at = 0, len = 0;
+    for (int k = 0; k <= 4; ++k) {                       /* block 4 */
+        if (o + 4 > n) { free(d); set_err(err, err_size, "radio lines not found in", path); return 0; }
+        len = u32(d + o);
+        at = o + 4;
+        if (len > n - at) { free(d); set_err(err, err_size, "radio lines not found in", path); return 0; }
+        o = at + len;
+    }
+    const size_t t = at + u32(d + at);
+    if (len < 4 || t + 500 > at + len) { free(d); set_err(err, err_size, "radio lines not found in", path); return 0; }
+    if (!make_dirs(out_dir)) { free(d); set_err(err, err_size, "cannot make", out_dir); return 0; }
+    snprintf(path, sizeof path, "%s/radio-moa.txt", out_dir);
+    FILE *f = fopen(path, "wb");
+    if (!f) { free(d); set_err(err, err_size, "cannot write", path); return 0; }
+    fprintf(f, "# Master of Arena's mission radio and COM lines (FDAT 205 block 4), from your disc.\n"
+               "# <n> <text>; '|' = a new line. Mission specs show them by number.\n");
+    char line[512];
+    for (unsigned k = 0; k < 250; ++k) {
+        const unsigned off = u16(d + t + 2 * k);
+        if (!off || at + off >= at + len) continue;
+        radio_line(d + at + off, len - off, line, sizeof line);
+        fprintf(f, "%u %s\n", k, line);
+    }
+    free(d);
+    if (fclose(f) != 0) { set_err(err, err_size, "cannot write", path); return 0; }
+    return 1;
+}
+
 int acr_export_moa_missions(const char *unpacked_dir, const char *out_dir, uint32_t *count,
                             char *err, size_t err_size) {
-    return export_missions(&k_moa, unpacked_dir, out_dir, "missions.toml", "", 0, "Master of Arena", count, err, err_size);
+    return export_missions(&k_moa, unpacked_dir, out_dir, "missions.toml", "", 0, "Master of Arena", count, err, err_size) &&
+           acr_export_moa_radio(unpacked_dir, out_dir, err, err_size);
 }
 
 int acr_export_pp_missions(const char *pp_unpacked_dir, const char *out_dir, uint32_t *count,

@@ -758,6 +758,27 @@ void fx_update(const acr_gen1_battle *b, uint64_t now_ns) {
     g_last_ns = now_ns;
     g_now_ms += dt;
 
+    /* Wrecks that keep smoking (a mission spec's smoke_emitter; mission 15's
+     * point handler 0x800A2364): every 8th tick while the player is within
+     * 12,000, a smoke puff (0x8008CA14: life 5, size 400) and sprite 41
+     * (life 6-9, size 80). The puff here is matched by eye. */
+    {
+        static float smoke_ms[ACR_GEN1_MAX_UNITS];
+        for (int u = 0; u < b->units && u < ACR_GEN1_MAX_UNITS; ++u) {
+            const acr_gen1_unit *un = &b->unit[u];
+            if (!un->smoke) { smoke_ms[u] = 0; continue; }
+            const float dx = (float)(un->x - b->f[0].ac.x) / 64.0f, dz = (float)(un->z - b->f[0].ac.z) / 64.0f;
+            if (dx * dx + dz * dz > 12000.0f * 12000.0f) continue;
+            smoke_ms[u] += dt;
+            if (smoke_ms[u] < 8.0f * FX_TICK_MS) continue;
+            smoke_ms[u] -= 8.0f * FX_TICK_MS;
+            const float p[3] = { (float)un->x / 64.0f + (rnd() - 0.5f) * 60.0f,
+                                 -(float)un->y / 64.0f + (float)un->height * 0.5f, (float)un->z / 64.0f + (rnd() - 0.5f) * 60.0f };
+            part *q = spawn(SH_SMOKE, 1, B_SEMI, p, 1800, 120, 400, 70, 66, 62, 140);
+            q->spin = rnd() * 6.283f; q->rise = 0.12f;
+        }
+    }
+
     for (int k = 0; k < ACR_GEN1_MAX_SHOTS; ++k) {
         const acr_gen1_shot *s = &b->shot[k];
         const int fresh = s->serial != g_seen[k].serial;

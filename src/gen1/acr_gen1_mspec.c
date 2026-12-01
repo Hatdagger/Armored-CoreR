@@ -479,7 +479,6 @@ int acr_gen1_mspec_parse(const char *json, size_t len, acr_gen1_mspec *out, char
             ev->acts = (uint8_t)(out->acts - ev->first_act);
         }
     }
-    if (get(&r, 0, "raven") >= 0 && t[get(&r, 0, "raven")].size) note(&r, "", "raven list");
     free(t);
     return !r.bad;
 }
@@ -684,6 +683,10 @@ void acr_gen1_mspec_start(acr_gen1_battle *b, const acr_gen1_mspec *spec, const 
         un->active = 0;
         un->wait = (un->pflags & ACR_GEN1_RECORD_LATE) ? ACR_GEN1_WAIT_HIDDEN : ACR_GEN1_WAIT_SECTION;
     }
+}
+
+void acr_gen1_mspec_radio(acr_gen1_battle *b, int line, int box) {
+    if (b->mission.run.on) say(&b->mission.run, line, box);
 }
 
 int acr_gen1_mspec_frozen(const acr_gen1_battle *b) {

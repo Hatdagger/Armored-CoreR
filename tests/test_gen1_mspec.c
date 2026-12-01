@@ -1,0 +1,340 @@
+/* Mission specs (acr_gen1_mspec.h): reading every built-in spec, the map
+ * sections, the start sequence, spawning by section, mission damage, and
+ * the two pilot missions' win and fail paths (Eliminate Fugitive, Destroy
+ * Giant Tank) with made-up maps: no game data here. */
+#include <stdio.h>
+#include <string.h>
+
+#include "acr_gen1_battle.h"
+#include "acr_gen1_mspec.h"
+#include "acr_gen1_stage.h"
+
+static int failures;
+#define EXPECT(c) do { if (!(c)) { printf("FAIL %s:%d %s\n", __FILE__, __LINE__, #c); ++failures; } } while (0)
+
+static acr_gen1_ac_def def;
+static const acr_gen1_input none[4];
+static const acr_gen1_actions idle[4];
+static acr_gen1_battle b;
+static acr_gen1_mspec spec;
+static acr_gen1_sections secs;
+
+/* A mission map flown alone: the player (team 0) at game (gx, 0, gz). */
+static void solo(int32_t gx, int32_t gz) {
+    memset(&b, 0, sizeof b);
+    b.step_ms = 45;
+    b.count = 1;
+    acr_gen1_fighter *f = &b.f[0];
+    f->def = &def;
+    f->intercept_shot = -1;
+    f->target = -1;
+    acr_gen1_ac_spawn(&f->ac, &def, ACR_GX(gx) * 64, gz * 64, 0);
+    f->ap = f->ap_max = 8000;
+    f->shell_factor = 27;
+    f->energy_factor = 32;
+    f->team = 0;
+}
+
+static int add(int record, int type, int32_t gx, int32_t gy, int32_t gz, int ap, int attack, int section, int flags) {
+    acr_gen1_unit u;
+    memset(&u, 0, sizeof u);
+    u.active = 1;
+    u.team = 1;
+    u.brain = attack ? ACR_GEN1_BRAIN_TURRET : ACR_GEN1_BRAIN_NONE;
+    u.x = ACR_GX(gx) * 64; u.y = gy * 64; u.z = gz * 64;
+    u.ap = u.ap_max = ap;
+    u.half = 100; u.height = 150;
+    u.attack = (uint16_t)attack;
+    u.record = (uint8_t)record;
+    u.type = (uint8_t)type;
+    u.section = (int16_t)section;
+    u.pflags = (uint16_t)flags;
+    return acr_gen1_battle_add_unit(&b, &u);
+}
+
+static acr_gen1_unit *rec(int r) {
+    for (int u = 0; u < b.units; ++u) if (b.unit[u].record == r) return &b.unit[u];
+    return NULL;
+}
+
+static void kill(int r) { acr_gen1_unit *u = rec(r); if (u) { u->ap = 0; u->down = 1; } }
+static void step(int n) { for (int i = 0; i < n; ++i) acr_gen1_battle_step(&b, none, idle); }
+
+static int load(int slot) {
+    size_t len = 0;
+    const char *t = acr_gen1_mspec_builtin("moa", slot, &len);
+    char err[96];
+    return t && acr_gen1_mspec_parse(t, len, &spec, err, sizeof err);
+}
+
+static int saw_out(int kind, int v) {
+    const acr_gen1_mspec_run *r = &b.mission.run;
+    for (int k = 0; k < r->out_serial && k < ACR_GEN1_MSPEC_OUTBOX; ++k)
+        if (r->out[k].kind == kind && r->out[k].v == v) return 1;
+    return 0;
+}
+
+int main(void) {
+    acr_gen1_world_mirror = 1;
+    memset(&def, 0, sizeof def);
+    def.stats.energy_capacity = 28000;
+    def.stats.thrust = 32; def.stats.thrust_80 = 25; def.stats.thrust_120 = 38;
+    def.stats.turn_accel = 22; def.stats.turn_speed = 41;
+    acr_gen1_motion_from_stats(&def.stats, &def.motion);
+
+    /* ---- every built-in spec reads; the checker's list of what isn't played ---- */
+    EXPECT(acr_gen1_mspec_builtin_count() == 20);
+    int full = 0;
+    for (int i = 0; i < 20; ++i) {
+        EXPECT(load(i));
+        EXPECT(spec.slot == i && !strcmp(spec.game, "moa") && spec.events > 0);
+        full += spec.full;
+        for (int k = 0; spec.full && k < spec.notes; ++k)     /* the pilots: only cosmetic gaps */
+            EXPECT(!strcmp(spec.note[k], "skip:cutscene hook") || !strcmp(spec.note[k], "fx:map_sprites"));
+    }
+    EXPECT(full == 2);
+    EXPECT(load(0) && spec.full && spec.events == 4 && spec.player_start == 0);
+    EXPECT(acr_gen1_mspec_kind(&spec, 2, NULL) == ACR_GEN1_KIND_MT_SHORT);
+    EXPECT(load(15) && spec.full && spec.smoke_wrecks);
+    EXPECT(acr_gen1_mspec_kind(&spec, 1, NULL) == ACR_GEN1_KIND_CANNON && acr_gen1_mspec_kind(&spec, 2, NULL) == ACR_GEN1_KIND_LAUNCHER);
+    {   /* a made-up spec: all / any / not, flags, a timer, ticks_after */
+        static const char js[] =
+            "{\"format\":\"acg1-mission-spec/1\",\"game\":\"moa\",\"slot\":3,\"name\":\"T\",\"detail\":\"full\","
+            "\"events\":[{\"id\":\"a\",\"when\":{\"ticks_after_control\":0},\"once\":true,"
+            "\"do\":[{\"set_flag\":\"x\"},{\"start_timer\":{\"ticks\":50,\"message\":62,\"code\":\"0x100\"}}]},"
+            "{\"id\":\"b\",\"when\":{\"all\":[{\"flag\":\"x\"},{\"not\":{\"destroyed\":[4]}}],\"any\":[{\"timer_left_le\":10},{\"player_in_box\":{\"point\":2}}]},"
+            "\"once\":true,\"do\":[{\"message\":7},{\"mystery\":1}]},"
+            "{\"id\":\"c\",\"when\":{\"ticks_after\":{\"event\":\"b\",\"ticks\":5}},\"once\":true,\"do\":[{\"stop_timer\":true}]}]}";
+        char err[64];
+        EXPECT(acr_gen1_mspec_parse(js, strlen(js), &spec, err, sizeof err));
+        EXPECT(spec.events == 3 && spec.flags == 1);
+        int unsupported = 0;
+        for (int k = 0; k < spec.notes; ++k) unsupported += !strcmp(spec.note[k], "cond:player_in_box") || !strcmp(spec.note[k], "act:mystery");
+        EXPECT(unsupported == 2);
+        solo(0, 0);
+        add(4, 1, 0, 0, 30000, 100, 0, 0, 0);
+        acr_gen1_mission_start_spec(&b, 3, &spec, NULL);
+        for (int t = 0; t < 36; ++t) acr_gen1_mission_tick(&b);   /* ticks 0-35: held */
+        EXPECT(b.mission.run.control_at < 0 && !b.mission.run.flags && acr_gen1_mspec_frozen(&b));
+        acr_gen1_mission_tick(&b);                      /* tick 36: control; event a: flag x, the clock (50) */
+        EXPECT(b.mission.run.control_at == 36 && b.mission.run.flags == 1 && b.mission.clock == 50);
+        for (int t = 0; t < 39; ++t) acr_gen1_mission_tick(&b);
+        EXPECT(b.mission.clock == 11 && b.mission.run.radio != 7);
+        acr_gen1_mission_tick(&b);                      /* 10 left: event b */
+        EXPECT(b.mission.run.radio == 7 && ((b.mission.run.fired >> 1) & 1));
+        for (int t = 0; t < 4; ++t) acr_gen1_mission_tick(&b);
+        EXPECT(b.mission.clock == 6);
+        acr_gen1_mission_tick(&b);                      /* 5 after b: event c stops the clock */
+        EXPECT(b.mission.clock == 0 && !b.mission.end_ticks);
+        /* The clock running out: its line and failed (the timer's code 0x100). */
+        acr_gen1_mission_start_spec(&b, 3, &spec, NULL);
+        b.mission.run.fired = 1;
+        b.mission.run.control_at = 0;
+        b.mission.run.frozen = 0;
+        b.mission.run.tick = 40;
+        b.mission.clock = 3;
+        b.mission.run.clock_message = 62;
+        b.mission.run.clock_failed = 1;
+        kill(4);                                        /* event b can't fire (not destroyed fails) */
+        for (int t = 0; t < 3; ++t) acr_gen1_mission_tick(&b);
+        EXPECT(b.mission.run.radio == 62 && (b.mission.flags & ACR_GEN1_MISSION_FAIL) && b.mission.end_ticks);
+        for (int t = 0; t < 101; ++t) acr_gen1_mission_tick(&b);
+        EXPECT(b.mission.result == ACR_GEN1_MISSION_FAILED);
+    }
+
+    /* ---- map sections: the player's section and the active set ---- */
+    {
+        static const char txt[] =
+            "# made up\n"
+            "section 1 0 0 -1000 0 1000 0 1000 500 0 500 2 2 32771\n"
+            "section 2 0 1000 -1000 0 2000 0 1000 1500 0 500 1 1\n"
+            "section 3 0 2000 -1000 0 3000 0 1000 2500 0 500 2 2 4\n"
+            "section 4 0 3000 -1000 0 4000 0 1000 3500 0 500 1 3\n"
+            "section 5 512 0 -1000 0 4000 0 1000 2000 0 500 0\n"    /* bit 9: never the player's */
+            "section 6 16384 0 -1000 0 1000 0 1000 500 0 500 0\n";  /* bit 14: weak */
+        EXPECT(acr_gen1_sections_parse(txt, &secs) == 6);
+        const int32_t p1[3] = { 500, 0, 500 }, p2[3] = { 1500, 0, 500 }, far[3] = { 9000, 0, 500 };
+        EXPECT(acr_gen1_section_find(&secs, -1, p1) == 1);
+        EXPECT(acr_gen1_section_find(&secs, 6, p1) == 1);      /* the previous one is weak: a better one wins */
+        EXPECT(acr_gen1_section_find(&secs, 1, p2) == 2);      /* in the previous one's links */
+        EXPECT(acr_gen1_section_find(&secs, 2, far) == 2);     /* in none: the nearest of the previous one and its links */
+        uint32_t set[ACR_GEN1_SECTIONS / 32];
+        acr_gen1_sections_active(&secs, 1, set);
+        EXPECT(((set[0] >> 1) & 1) && ((set[0] >> 2) & 1) && ((set[0] >> 3) & 1));
+        EXPECT(((set[0] >> 4) & 1));                          /* 3 has bit 15: its links too */
+        acr_gen1_sections_active(&secs, 4, set);
+        EXPECT(((set[0] >> 4) & 1) && ((set[0] >> 3) & 1) && !((set[0] >> 2) & 1) && !((set[0] >> 1) & 1));
+    }
+
+    /* ---- Eliminate Fugitive (mission 0) ---- */
+    static const char k_doors[] =
+        "door 290 290 0 2500 0 2500 400 750 8 750 0 4 74 0 0 1 0\n"
+        "door 153 153 0 -2500 0 2500 400 750 6 500 159 3 0 0 0 0 0\n"
+        "breakable 285 285 -6000 -500 6000 300 600 3000 1 1 153 -1000 0\n";
+    static const char k_secs[] =
+        "section 0 0 -20000 -5000 -1000 20000 0 1000 0 0 0 1 1\n"       /* where the player starts */
+        "section 1 0 -20000 -5000 1000 20000 0 9000 0 0 5000 1 0\n"
+        "section 2 0 -20000 -5000 9000 20000 0 20000 0 0 14000 1 1\n";  /* far: not linked to 0 */
+    {
+        EXPECT(load(0));
+        EXPECT(acr_gen1_sections_parse(k_secs, &secs) == 3);
+        solo(0, 0);
+        add(4, 1, 0, 0, 15000, 1, 0, 2, 0);              /* the Armored Car: 1 AP, far away */
+        add(5, 3, 2500, 0, 3000, 10000, 0, 2, 0x40);     /* the one the ending makes */
+        add(6, 2, 0, 0, 3000, 800, 200, 1, 0);           /* an MT next door */
+        add(7, 2, 3000, 0, 14000, 800, 200, 2, 0);       /* an MT far away */
+        acr_gen1_gimmicks_parse(k_doors, &b.gim);
+        acr_gen1_mission_start_spec(&b, 0, &spec, &secs);
+        EXPECT(b.mission.run.on && b.mission.spec == &spec);
+        EXPECT(rec(6)->brain == ACR_GEN1_BRAIN_MT_SHORT && rec(4)->brain == ACR_GEN1_BRAIN_NONE);
+        EXPECT(!rec(4)->active && !rec(6)->active && rec(5)->wait == ACR_GEN1_WAIT_HIDDEN);
+        /* The start sequence: frozen for 36 ticks, COM 151, sound 35 at 22. */
+        const int32_t x0 = b.f[0].ac.x, z0 = b.f[0].ac.z;
+        acr_gen1_input go[4];
+        memset(go, 0, sizeof go);
+        go[0].move = 1;
+        for (int t = 0; t < 30; ++t) acr_gen1_battle_step(&b, go, idle);
+        EXPECT(b.f[0].ac.x == x0 && b.f[0].ac.z == z0);  /* the pilot can't move */
+        EXPECT(b.mission.run.radio == 151 && b.mission.run.radio_box == 200);
+        EXPECT(saw_out(ACR_MSO_SOUND, 35));
+        /* By section: the MT next door (section 1, linked) is made, the far ones aren't. */
+        EXPECT(rec(6)->active && !rec(7)->active && !rec(4)->active);
+        step(7);
+        EXPECT(!acr_gen1_mspec_frozen(&b) && b.mission.run.control_at == 36);
+        step(9);
+        EXPECT(b.mission.run.radio == 10);                /* line 10, 9 ticks after control */
+        step(190);
+        EXPECT(b.mission.run.radio == 11);
+        /* The drone MT has been shooting: 28 AP a hit (200 x 27 >> 6 = 84, x 2 / 3 = 56, half). */
+        EXPECT(b.f[0].ap < 8000 && (8000 - b.f[0].ap) % 28 == 0);
+        /* Mission damage: the MT's 200 against shell factor 27 is 56 in VS, 28 here. */
+        {
+            const int32_t ap = b.f[0].ap;
+            acr_gen1_battle_step(&b, none, idle);
+            const int32_t took = ap - b.f[0].ap;
+            EXPECT(took % 28 == 0 || took % 28 == 14);   /* whole shots (and halves carried) */
+            EXPECT(acr_gen1_mission_half_damage(&b));
+        }
+        /* The gate hint: line 159 (the locked gate) brings 119 once, unless the device is gone. */
+        acr_gen1_mspec_radio(&b, 159, 0);
+        acr_gen1_mission_tick(&b);
+        EXPECT(b.mission.run.radio == 119);
+        acr_gen1_mspec_radio(&b, 159, 0);
+        acr_gen1_mission_tick(&b);
+        EXPECT(b.mission.run.radio == 159);              /* once only */
+        /* Walking into the far section makes its placements; the flag-0x40 one still waits. */
+        b.f[0].ac.z = 12000 * 64;
+        step(16);
+        EXPECT(rec(4)->active && rec(7)->active && !rec(5)->active);
+        /* Killing everything doesn't win (only the door does). */
+        kill(4); kill(6); kill(7);
+        step(30);
+        EXPECT(!b.mission.end_ticks && !b.mission.result);
+        /* The door of section 290 opening wins: the car is made (cutscenes skipped), COM 153, 100 ticks. */
+        b.f[0].ap = b.f[0].ap_max;
+        b.f[0].ac.x = ACR_GX(2500) * 64; b.f[0].ac.z = 2500 * 64;
+        step(1);
+        EXPECT(b.mission.end_ticks && !(b.mission.flags & ACR_GEN1_MISSION_FAIL));
+        EXPECT(rec(5)->active && b.mission.run.radio == 153 && b.mission.run.radio_box == 200);
+        for (int t = 0; t < 99; ++t) acr_gen1_mission_tick(&b);
+        EXPECT(!b.mission.result);
+        acr_gen1_mission_tick(&b);
+        EXPECT(b.mission.result == ACR_GEN1_MISSION_DONE);
+        /* Fail path: the player's AC destroyed (the battle loses; the spec stops). */
+        solo(0, 0);
+        add(6, 2, 0, 0, 3000, 800, 200, 1, 0);
+        acr_gen1_gimmicks_parse(k_doors, &b.gim);
+        acr_gen1_mission_start_spec(&b, 0, &spec, &secs);
+        step(40);
+        b.f[0].ap = 0;
+        const uint32_t at = b.mission.run.tick;
+        step(20);
+        EXPECT(b.mission.run.tick == at && !b.mission.result);
+        EXPECT(acr_gen1_mission_players_down(&b) && acr_gen1_battle_result(&b, 0) == 2);
+    }
+
+    /* ---- Destroy Giant Tank (mission 15) ---- */
+    {
+        EXPECT(load(15));
+        solo(0, -11000);
+        /* 4 main guns (type 1), 2 heavy guns (type 3), the missile pod (type 2) */
+        static const int k_type[7] = { 1, 3, 3, 2, 1, 1, 1 };
+        for (int r = 4; r <= 10; ++r)
+            add(r, k_type[r - 4], (r & 1) ? 1200 : -1200, -1200, 3500 + 500 * (r - 4), k_type[r - 4] == 3 ? 10000 : 6000,
+                k_type[r - 4] == 1 ? 9830 : k_type[r - 4] == 3 ? 3520 : 1630, 32, 0);
+        acr_gen1_mission_start_spec(&b, 15, &spec, NULL);
+        EXPECT(rec(4)->brain == ACR_GEN1_BRAIN_CANNON && rec(7)->brain == ACR_GEN1_BRAIN_LAUNCHER);
+        step(1);                                         /* the intro (skipped) takes 4-10: all made */
+        for (int r = 4; r <= 10; ++r) EXPECT(rec(r)->active);
+        EXPECT(b.mission.run.radio == 151);
+        step(70);                                        /* COM 151 clears: music 39 */
+        EXPECT(saw_out(ACR_MSO_MUSIC, 39));
+        for (int r = 4; r <= 9; ++r) kill(r);
+        step(20);
+        EXPECT(!b.mission.end_ticks);                    /* one left */
+        EXPECT(rec(4)->smoke && rec(5)->smoke && !rec(7)->smoke);   /* the guns' wrecks smoke, not the pod */
+        kill(10);
+        b.f[0].ap = b.f[0].ap_max;
+        step(1);
+        EXPECT(b.mission.end_ticks && b.mission.run.radio == 153);
+        step(100);
+        EXPECT(b.mission.result == ACR_GEN1_MISSION_DONE);
+        /* The guns fire at a player in reach (their own rules): the main guns' seeking shots. */
+        solo(0, 0);
+        add(4, 1, 0, -1200, 5000, 6000, 9830, 32, 0);
+        rec(4)->yaw = 2048;                              /* facing the player */
+        acr_gen1_mission_start_spec(&b, 15, &spec, NULL);
+        int missiles = 0;
+        for (int t = 0; t < 200; ++t) {
+            step(1);
+            for (int k = 0; k < ACR_GEN1_MAX_SHOTS; ++k) missiles += b.shot[k].active && b.shot[k].missile && b.shot[k].age == 1;
+        }
+        EXPECT(missiles >= 3);
+        EXPECT(b.f[0].ap < b.f[0].ap_max);
+        /* Out of the 7,500 wake range: nothing. */
+        solo(0, -20000);
+        add(4, 1, 0, -1200, 5000, 6000, 9830, 32, 0);
+        acr_gen1_mission_start_spec(&b, 15, &spec, NULL);
+        step(300);
+        EXPECT(b.f[0].ap == b.f[0].ap_max);
+    }
+
+    /* ---- mission damage against VS ---- */
+    {
+        solo(0, 0);
+        b.count = 2;
+        b.f[1] = b.f[0];
+        b.f[1].team = 1;
+        b.f[1].ac.z = 3000 * 64;
+        acr_gen1_mission_start(&b, -1);                  /* not a mission map: VS */
+        EXPECT(!acr_gen1_mission_half_damage(&b));
+        acr_gen1_mission_start(&b, 15);
+        EXPECT(acr_gen1_mission_half_damage(&b));
+    }
+
+    /* The same mission twice: the same fight (netplay). */
+    {
+        static acr_gen1_battle r1;
+        uint32_t sum[2] = { 0, 0 };
+        EXPECT(load(0));
+        EXPECT(acr_gen1_sections_parse(k_secs, &secs) == 3);
+        for (int run = 0; run < 2; ++run) {
+            solo(0, 0);
+            for (int k = 0; k < 6; ++k) add(6 + k, 2, -2000 + 800 * k, 0, 2500 + 300 * k, 800, 200, 1, 0);
+            acr_gen1_gimmicks_parse(k_doors, &b.gim);
+            acr_gen1_mission_start_spec(&b, 0, &spec, &secs);
+            step(400);
+            for (int u = 0; u < b.units; ++u) sum[run] = sum[run] * 31u + (uint32_t)b.unit[u].x + (uint32_t)b.unit[u].z * 7u;
+            sum[run] = sum[run] * 31u + (uint32_t)b.f[0].ap;
+            if (!run) r1 = b;
+        }
+        EXPECT(sum[0] == sum[1] && r1.f[0].ap == b.f[0].ap);
+        int moved = 0;
+        for (int u = 0; u < b.units; ++u) moved += b.unit[u].x != ACR_GX(-2000 + 800 * u) * 64;
+        EXPECT(moved > 0);                               /* the drones move */
+    }
+
+    if (failures) { printf("%d failure(s)\n", failures); return 1; }
+    printf("gen1 mspec: all passed\n");
+    return 0;
+}
