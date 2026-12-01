@@ -32,7 +32,14 @@
  *   DELETE /v1/lobbies/<id>               header X-ACR-Key: closed (the match started, or the host left)
  *   POST   /v1/lobbies/<id>/join          body: addr pilot -> addr=<host's address to send to>
  *   POST   /v1/builds                     body: the build file (text, at most 4 KB) -> code=K7QX-M2PD
+ *          A build file is "ACRBUILD 1", `player = "<16 hex>"` (made once per save) and one
+ *          [build] section with its `id` (docs/BUILDS.md). A newer upload with the same player
+ *          and build id replaces the older one and keeps its code (answer has replaced=1):
+ *          the Community Arena's duplicate rule.
  *   GET    /v1/builds/<code>              -> the build file (404 if unknown)
+ *   GET    /v1/builds?latest=100          header X-ACR-Admin: the ADMIN_KEY secret (owner only):
+ *          the newest uploads, newest first, each "code=..." then the file, separated by "%%" lines
+ *          (for the Community Arena list, built at update time; one entry per player + build)
  */
 
 const LOBBY_ALIVE_MS = 45 * 1000;     // a lobby without a beat for this long is not listed
@@ -48,15 +55,22 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS lobbies (id TEXT PRIMARY KEY, key_hash TEXT, ip TEXT, addr TEXT, lan TEXT,
      name TEXT, pilot TEXT, mode INTEGER, stage INTEGER, build INTEGER, data TEXT, created INTEGER, seen INTEGER)`,
   `CREATE TABLE IF NOT EXISTS joins (lobby TEXT, addr TEXT, pilot TEXT, at INTEGER)`,
-  `CREATE TABLE IF NOT EXISTS builds (code TEXT PRIMARY KEY, body TEXT, ip TEXT, created INTEGER, fetched INTEGER)`,
+  `CREATE TABLE IF NOT EXISTS builds (code TEXT PRIMARY KEY, body TEXT, ip TEXT, created INTEGER, fetched INTEGER,
+     player_hash TEXT, build_id TEXT)`,
   `CREATE INDEX IF NOT EXISTS lobbies_seen ON lobbies (seen)`,
   `CREATE INDEX IF NOT EXISTS joins_lobby ON joins (lobby)`,
   `CREATE INDEX IF NOT EXISTS builds_ip ON builds (ip, created)`,
 ];
+// Columns added after the first version (an older database gets them on first use).
+const LATER_COLUMNS = ['ALTER TABLE builds ADD COLUMN player_hash TEXT', 'ALTER TABLE builds ADD COLUMN build_id TEXT'];
 let schemaReady = false;
 async function ensureSchema(db) {
   if (schemaReady) return;
   await db.batch(SCHEMA.map((s) => db.prepare(s)));
+  for (const sql of LATER_COLUMNS) {
+    try { await db.prepare(sql).run(); } catch (e) { /* already there */ }
+  }
+  await db.prepare('CREATE INDEX IF NOT EXISTS builds_owner ON builds (player_hash, build_id)').run();
   schemaReady = true;
 }
 
@@ -219,14 +233,34 @@ async function handle(request, env) {
       const n = await db.prepare('SELECT COUNT(*) AS n FROM builds WHERE ip = ? AND created > ?').bind(ip, now - 24 * 3600 * 1000).first();
       if (n && n.n >= MAX_BUILDS_PER_IP_DAY) return fail(429, 'too many builds today');
       await db.prepare('DELETE FROM builds WHERE fetched < ?').bind(now - BUILD_KEEP_MS).run();
+      // The same player re-sending the same build: replace it, keep its code.
+      const pm = /^player\s*=\s*"?([0-9a-fA-F]{16})"?\s*$/m.exec(body);
+      const im = /^id\s*=\s*(\d{1,10})\s*$/m.exec(body);
+      const playerHash = pm ? await sha256(pm[1].toLowerCase()) : null;   // only a hash is kept
+      const buildId = im ? im[1] : null;
+      if (playerHash && buildId) {
+        const old = await db.prepare('SELECT code FROM builds WHERE player_hash = ? AND build_id = ?').bind(playerHash, buildId).first();
+        if (old) {
+          await db.prepare('UPDATE builds SET body = ?, ip = ?, created = ?, fetched = ? WHERE code = ?').bind(body, ip, now, now, old.code).run();
+          return text('code=' + old.code + '\nreplaced=1\n');
+        }
+      }
       for (let tries = 0; tries < 5; tries++) {
         const code = randomCode();
         const taken = await db.prepare('SELECT 1 AS x FROM builds WHERE code = ?').bind(code).first();
         if (taken) continue;
-        await db.prepare('INSERT INTO builds (code, body, ip, created, fetched) VALUES (?,?,?,?,?)').bind(code, body, ip, now, now).run();
+        await db.prepare('INSERT INTO builds (code, body, ip, created, fetched, player_hash, build_id) VALUES (?,?,?,?,?,?,?)')
+          .bind(code, body, ip, now, now, playerHash, buildId).run();
         return text('code=' + code + '\n');
       }
       return fail(500, 'relay error');
+    }
+    if (p.length === 2 && request.method === 'GET') {
+      const admin = env.ADMIN_KEY || '';
+      if (admin.length < 16 || request.headers.get('x-acr-admin') !== admin) return fail(403, 'owner only');
+      const latest = cleanInt(url.searchParams.get('latest') || '100', 1, 1000) || 100;
+      const rows = (await db.prepare('SELECT code, body FROM builds ORDER BY created DESC, rowid DESC LIMIT ?').bind(latest).all()).results || [];
+      return text(rows.map((r) => 'code=' + r.code + '\n' + r.body.replace(/\n*$/, '\n')).join('%%\n'));
     }
     if (p.length === 3 && request.method === 'GET') {
       const code = normaliseCode(p[2]);

@@ -3,6 +3,7 @@
 #include "ui_style.h"
 #include "arena.h"
 #include "emblem.h"
+#include "net_relay.h"
 #include "../../gen1/acr_gen1_arena.h"
 
 #include <SDL3/SDL.h>

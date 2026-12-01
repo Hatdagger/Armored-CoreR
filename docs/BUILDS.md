@@ -76,7 +76,31 @@ Code: `acr_gen1_builds_*` / `acr_gen1_build_*` in `src/gen1/acr_gen1_garage.c` (
 `tests/test_gen1_garage.c`), the window in `src/platform/sdl3/garage_builds.inc`, saving in `main.c`
 (`hangar_save`, `hangar_open`, `hangar_load`, `p2_swap`).
 
-## Later: sharing builds and a Community Arena (not built yet)
+## Sharing builds: UPLOAD and IMPORT (built 2026-12-01)
+
+- **UPLOAD (SHARE CODE)** in a build's menu sends it to the relay and shows a code like `K7QX-M2PD` (X copies it).
+  Uploading the same build again later replaces the older upload and keeps the same code.
+- **+ IMPORT A BUILD (CODE)** in the list: type the code on the keyboard (dash optional). The build is added to the
+  list (in the folder you're in) with a new id of its own; parts you don't own show in amber, as usual.
+- What travels (`acr_gen1_build_share_write`):
+
+```
+ACRBUILD 1
+player     = "ea1955a50f35c9dc"   # this save's player id, made on its first upload, kept in [builds]
+[build]
+id         = 3735928559           # the build's own id (no saved / folder: those are this save's)
+ac_name    = "BRAVO"
+...                               # pilot_name, emblem, parts, options, paint as in the save
+```
+
+  The emblem travels by name only; an emblem picture of your own doesn't come along.
+- Relay: `relay/worker.js` keeps only a hash of the player id. Same player + same build id = the newer upload
+  replaces the older one. Owner list for the Community Arena: `GET /v1/builds?latest=100` with the `ADMIN_KEY`
+  secret (`relay/README.md`): newest first, one entry per player + build.
+- Code: `garage_builds.inc` (`share_*`), `acr_gen1_build_share_*` / `acr_gen1_builds_insert` (tests:
+  `test_build_share`), `net_relay.h`. Revert: docs/CHANGELOG.md, 2026-12-01 (build sharing).
+
+## Later: a Community Arena (not built yet)
 
 Owner's plan, 2026-12-01: the BUILDS window offers **UPLOAD** (and IMPORT by code) through the owner's Cloudflare relay
 (matchmaking and build sharing, handled in its own chat).
@@ -93,8 +117,8 @@ What this needs, and what's already in place:
 |---|---|
 | A build as plain text that can travel | done: the `[build]` section above |
 | Telling builds apart | done: the build's `id` |
-| Telling players apart (for the duplicate rule) | to do: a random player id made once per save, sent with each upload. Duplicate = same player id + same build id |
-| A way to send it | relay side done (Cloudflare Worker, PR #187, `docs/NETPLAY.md#open-lobbies`): `POST /v1/builds` returns a code like `K7QX-M2PD`, `GET /v1/builds/<code>` fetches it. Game side (UPLOAD / IMPORT in BUILDS) is being built in the relay chat. The Community Arena list can be assembled from the relay's uploads at update time, applying the 100 / oldest-out / duplicate rules |
+| Telling players apart (for the duplicate rule) | done: `player` in `[builds]`, made on the save's first upload, sent with each upload. Duplicate = same player id + same build id (the relay replaces the older copy) |
+| A way to send it | done: UPLOAD / IMPORT above. The owner's list (`GET /v1/builds?latest=100`, admin key) is already the newest 100 with duplicates replaced: the Community Arena list at update time |
 | A pilot for each entry | to do: the original AI (the arena's normal brain) flying the uploaded parts; the pilot name from the build |
 | Checks | to do: parts must exist on the disc and the build must pass the VS START check; names cleaned like the save's |
 | Netplay | nothing new: entries are part numbers and names only, no disc data (rule of 2026-11-30) |

@@ -5,8 +5,9 @@ A tiny web service on Cloudflare's free plan, the same kind as Carnage Heart ReC
 - **Open lobbies.** A host waiting online is listed with its internet address; anyone can see the list
   (NETWORK > ONLINE > OPEN LOBBIES). Joining one tells the host the joiner's address, so the host's PC opens
   its router for them at once.
-- **Shared builds.** A garage build uploaded here gets a short code (like `K7QX-M2PD`) that anyone can download
-  it with. The relay side is ready; the garage side comes after the saved-builds work.
+- **Shared builds.** GARAGE > ASSEMBLY > BUILDS: UPLOAD gives a short code (like `K7QX-M2PD`); anyone can IMPORT
+  the build with it. Re-uploading the same build replaces the older copy (same player + same build id).
+  The owner can list the newest uploads for the Community Arena (step 7).
 
 **It never carries a match.** Fights still go straight from one player's PC to the other's (peer to peer), so
 the relay adds no lag and sees no game data. Builds hold part numbers, colours and names only, never disc data.
@@ -33,6 +34,11 @@ below differs a little, look for the closest one.
    `https://acr-relay.surreal64.workers.dev/v1/lobbies` in a browser: an empty page means it works (it lists
    lobbies there while someone hosts). `error=relay error (no DB binding)` means step 5 is missing, or the
    variable isn't called `DB`.
+
+7. **Owner key (for the Community Arena list)**: on the worker's page open *Settings* → *Variables and Secrets* →
+   *Add* → type *Secret*, name **`ADMIN_KEY`**, value: a long password of your own (16 characters or more). Only
+   you need it: `GET /v1/builds?latest=100` with the header `X-ACR-Admin: <that password>` returns the newest
+   uploads (one per player + build). Without the secret that list is simply closed.
 
 If the worker ends up with another address, build the game with `-DACR_RELAY_URL=<address>` (CI: the same
 in `.github/workflows/build.yml`), or set the `ACR_RELAY` switch to try it without a new build.

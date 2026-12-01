@@ -706,6 +706,8 @@ static void put_clean(out_buf *o, const char *key, const char *name, size_t max)
     put(o, "%-10s = \"%s\"\n", key, clean);
 }
 
+static void put_build(out_buf *o, const acr_gen1_saved_build *b, int shared);
+
 size_t acr_gen1_builds_write(const acr_gen1_builds *s, char *buf, size_t size) {
     out_buf o = { buf, size, 0 };
     if (size) buf[0] = 0;
@@ -717,28 +719,66 @@ size_t acr_gen1_builds_write(const acr_gen1_builds *s, char *buf, size_t size) {
         snprintf(key, sizeof key, "folder%d", f + 1);
         put_clean(&o, key, s->folder[f], ACR_GEN1_FOLDER_NAME - 1);
     }
-    for (int i = 0; i < s->count; ++i) {
-        const acr_gen1_saved_build *b = &s->b[i];
-        put(&o, "\n[build]\n");
-        put(&o, "id         = %lu\n", (unsigned long)b->id);
+    if (s->player[0]) put_clean(&o, "player", s->player, ACR_GEN1_PLAYER_ID);
+    for (int i = 0; i < s->count; ++i) put_build(&o, &s->b[i], 0);
+    return o.len;
+}
+
+/* One [build] section; `shared`: without this save's own bookkeeping (saved, folder). */
+static void put_build(out_buf *o_, const acr_gen1_saved_build *b, int shared) {
+    out_buf o = *o_;
+    put(&o, "\n[build]\n");
+    put(&o, "id         = %lu\n", (unsigned long)b->id);
+    if (!shared) {
         put(&o, "saved      = %lu\n", (unsigned long)b->saved);
         put(&o, "folder     = %d\n", b->folder);
-        put_clean(&o, "ac_name", b->ac_name, sizeof b->ac_name - 1);
-        put_clean(&o, "pilot_name", b->pilot_name, sizeof b->pilot_name - 1);
-        put_clean(&o, "emblem", b->emblem, sizeof b->emblem - 1);
-        put(&o, "parts      = [");
-        for (int k = 0; k < ACR_GEN1_SLOT_COUNT; ++k)
-            put(&o, k ? ", %d" : "%d", b->fitted[k] == ACR_GEN1_NO_PART ? -1 : b->fitted[k]);
-        put(&o, "]   # core, booster, head, arms, blade, hand, back_l, back_r, generator, fcs, legs\n");
-        put(&o, "options    = [");
-        for (unsigned bit = 0, first = 1; bit < ACR_GEN1_OPTION_MAX; ++bit)
-            if (b->options & (1u << bit)) { put(&o, first ? "%u" : ", %u", bit); first = 0; }
-        put(&o, "]\n");
-        put(&o, "paint      = [");
-        for (int k = 0; k < 48; ++k) put(&o, k ? ", %d" : "%d", b->paint[k / 12][(k / 3) % 4][k % 3]);
-        put(&o, "]\n");
     }
+    put_clean(&o, "ac_name", b->ac_name, sizeof b->ac_name - 1);
+    put_clean(&o, "pilot_name", b->pilot_name, sizeof b->pilot_name - 1);
+    put_clean(&o, "emblem", b->emblem, sizeof b->emblem - 1);
+    put(&o, "parts      = [");
+    for (int k = 0; k < ACR_GEN1_SLOT_COUNT; ++k)
+        put(&o, k ? ", %d" : "%d", b->fitted[k] == ACR_GEN1_NO_PART ? -1 : b->fitted[k]);
+    put(&o, "]   # core, booster, head, arms, blade, hand, back_l, back_r, generator, fcs, legs\n");
+    put(&o, "options    = [");
+    for (unsigned bit = 0, first = 1; bit < ACR_GEN1_OPTION_MAX; ++bit)
+        if (b->options & (1u << bit)) { put(&o, first ? "%u" : ", %u", bit); first = 0; }
+    put(&o, "]\n");
+    put(&o, "paint      = [");
+    for (int k = 0; k < 48; ++k) put(&o, k ? ", %d" : "%d", b->paint[k / 12][(k / 3) % 4][k % 3]);
+    put(&o, "]\n");
+    *o_ = o;
+}
+
+size_t acr_gen1_build_share_write(const acr_gen1_saved_build *b, const char *player, char *buf, size_t size) {
+    out_buf o = { buf, size, 0 };
+    if (size) buf[0] = 0;
+    put(&o, "ACRBUILD 1\n");
+    put_clean(&o, "player", player ? player : "", ACR_GEN1_PLAYER_ID);
+    put_build(&o, b, 1);
     return o.len;
+}
+
+int acr_gen1_build_share_read(const char *text, acr_gen1_saved_build *out) {
+    static acr_gen1_builds tmp;   /* big: not on the stack */
+    if (!text || strncmp(text, "ACRBUILD", 8) != 0) return 0;
+    acr_gen1_builds_read(&tmp, text);
+    if (tmp.count < 1) return 0;
+    *out = tmp.b[0];
+    out->folder = 0;
+    out->saved = 0;
+    return 1;
+}
+
+int acr_gen1_builds_insert(acr_gen1_builds *s, const acr_gen1_saved_build *b, int folder, uint32_t id) {
+    if (s->count >= ACR_GEN1_BUILD_MAX) return -1;
+    if (folder < 0 || folder > ACR_GEN1_FOLDER_MAX || (folder && !s->folder[folder - 1][0])) folder = 0;
+    acr_gen1_saved_build *x = &s->b[s->count];
+    *x = *b;
+    x->id = id ? id : 1;
+    x->saved = ++s->next_saved;
+    x->folder = (uint8_t)folder;
+    return s->count++;
 }
 
 typedef struct slot_ctx { acr_gen1_saved_build *b; int n; } slot_ctx;
@@ -795,6 +835,7 @@ int acr_gen1_builds_read(acr_gen1_builds *s, const char *text) {
                 if (!b) {   /* [builds] */
                     if (!strcmp(key, "next_saved")) s->next_saved = (uint32_t)strtoul(p, NULL, 10);
                     else if (!strcmp(key, "active")) s->active = (uint32_t)strtoul(p, NULL, 10);
+                    else if (!strcmp(key, "player")) parse_string(p, s->player, sizeof s->player);
                     else if (!strncmp(key, "folder", 6)) {
                         const int f = atoi(key + 6);
                         if (f >= 1 && f <= ACR_GEN1_FOLDER_MAX) parse_string(p, s->folder[f - 1], ACR_GEN1_FOLDER_NAME);

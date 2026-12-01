@@ -179,6 +179,7 @@ int acr_gen1_save_read(acr_gen1_hangar *h, const char *text);
 #define ACR_GEN1_BUILD_MAX  40
 #define ACR_GEN1_FOLDER_MAX 8
 #define ACR_GEN1_FOLDER_NAME 16
+#define ACR_GEN1_PLAYER_ID 16     /* hex digits: a random id made once per save (shared builds) */
 
 typedef struct acr_gen1_saved_build {
     uint32_t id;         /* random, never changes: the build's identity (community arena, docs/BUILDS.md) */
@@ -196,6 +197,7 @@ typedef struct acr_gen1_builds {
     uint32_t next_saved;
     uint32_t active;     /* id of the build last loaded or saved (0 none): renaming it renames the AC */
     char     folder[ACR_GEN1_FOLDER_MAX][ACR_GEN1_FOLDER_NAME];   /* "" = no such folder */
+    char     player[ACR_GEN1_PLAYER_ID + 1];   /* this save's player id for shared builds ("" until the first upload) */
     acr_gen1_saved_build b[ACR_GEN1_BUILD_MAX];
 } acr_gen1_builds;
 
@@ -235,5 +237,17 @@ uint32_t acr_gen1_build_missing(const acr_gen1_hangar *h, const acr_gen1_catalog
  * always 1 for a save without builds. */
 size_t acr_gen1_builds_write(const acr_gen1_builds *s, char *buf, size_t size);
 int    acr_gen1_builds_read(acr_gen1_builds *s, const char *text);
+
+/* Shared builds (docs/BUILDS.md): what an upload sends is "ACRBUILD 1", this
+ * save's player id, then the build's own [build] section (its id travels, so
+ * the relay can tell a re-upload of the same build from the same player and
+ * replace the older copy: the Community Arena's duplicate rule). Part numbers,
+ * options, paint, emblem and names only: never disc data. */
+size_t acr_gen1_build_share_write(const acr_gen1_saved_build *b, const char *player, char *buf, size_t size);
+/* Reads a shared build (folder and saved left at 0). 1 if it is one. */
+int    acr_gen1_build_share_read(const char *text, acr_gen1_saved_build *out);
+/* Adds a build (an imported one) at the end of `folder` with a new id.
+ * Index, or -1 when the list is full. Doesn't change `active`. */
+int    acr_gen1_builds_insert(acr_gen1_builds *s, const acr_gen1_saved_build *b, int folder, uint32_t id);
 
 #endif
