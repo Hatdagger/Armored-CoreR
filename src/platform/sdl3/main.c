@@ -339,6 +339,7 @@ static void refresh_model(int who, const char *dir, const int parts[SLOT_COUNT],
         if (core_single_booster(parts)) demo_model_single_booster(&g_model[who]);
         memcpy(g_model_parts[who], parts, sizeof g_model_parts[who]);
         memcpy(loaded[who], g_net_paint[who], sizeof loaded[who]);
+        ui_transition_busy(SDL_GetTicks());
         g_model_set[who] = set; loaded_set[who] = set;
         g_model_paint_on[who] = -1;   /* the offline path reloads after the match */
         uint8_t rgb[4][3];
@@ -364,6 +365,7 @@ static void refresh_model(int who, const char *dir, const int parts[SLOT_COUNT],
     if (core_single_booster(parts)) demo_model_single_booster(&g_model[who]);
     memcpy(g_model_parts[who], parts, sizeof g_model_parts[who]);
     g_model_set[who] = set;
+    ui_transition_busy(SDL_GetTicks());   /* the loading card waits for the models */
     {   /* the debris chips come off in the AC's paint (0..63 a channel) */
         const uint8_t (*c)[3] = hangar_paint ? (const uint8_t (*)[3])g_hangar.paint[0]
                               : g_paint_on[who] ? (const uint8_t (*)[3])g_paint[who]
@@ -4795,6 +4797,7 @@ int main(int argc, char **argv) {
             if (g_units.map != g_stage_id) {
                 demo_units_free(&g_units);
                 demo_units_load(g_import_dir, g_stage_id, &g_units);
+                ui_transition_busy(SDL_GetTicks());
             }
             demo_units_draw(&g_units, battle.units ? &battle : NULL, (float)SDL_GetTicksNS() / (float)ACR_GEN1_TICK_NS, &g_light);
         }
