@@ -2,6 +2,29 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-01: Saved builds (ASSEMBLY > BUILDS, X / Square)
+
+**Why.** Owner: keep several builds in the garage; X on ASSEMBLY opens a menu to pick a saved build or make a new
+one; all parts open to every build and builds can share parts; selling a part a build uses is allowed and handled
+on load; builds can be sorted, moved, renamed (AC and pilot, kept with the build) and put in folders. Design and the
+later Community Arena plan: `docs/BUILDS.md`.
+
+**Now.**
+- `src/gen1/acr_gen1_garage.[ch]`: `acr_gen1_builds` (40 builds, 8 folders), add / overwrite / delete / move /
+  sort, folders, `acr_gen1_build_load` (missing parts keep what is fitted, then the fitting fix-ups),
+  `acr_gen1_build_missing`, and `[builds]` / `[build]` save sections (`acr_gen1_builds_write` / `_read`). Save
+  `format` stays 3: older readers skip the new sections. Tests: `test_builds` in `tests/test_gen1_garage.c`.
+- `src/platform/sdl3/garage_builds.inc` (new, included by `garage.c`): the BUILDS window, its small menus and the
+  on-screen keyboard. `garage.c`: X opens it on ASSEMBLY (not in a Rogue Arena run), hints gain "X BUILDS", the 3D
+  previews are hidden while it is open.
+- `garage.h`: `GA_EXTRA` (pad WEST = Xbox X / PS Square, key F; script name `extra` in `ACR_KEYS`),
+  `garage_data.builds`, the window's fields in `garage_ui`.
+- `main.c`: `g_builds` (and player 2's `g_builds2`, swapped in `p2_swap`) read in `hangar_open` / `hangar_load`,
+  written by `hangar_save` (its buffer 32 KB -> 64 KB), cleared by `hangar_fresh` (NEW GAME).
+
+**Way back.** Revert the PR. Saves written meanwhile keep their `[builds]` / `[build]` sections, which the old reader
+skips; the AC in the garage is unaffected.
+
 ## 2026-12-01: v0.3.0, README badges, daily traffic log
 
 **Why.** Owner: publish a new release from where main is now and remove the older numbered one; see visitors,

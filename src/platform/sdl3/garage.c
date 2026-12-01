@@ -262,6 +262,7 @@ static void assembly_open(garage_ui *ui, const garage_data *d) {
     ui->slot_run = ui->slot;
     ui->slot_pos = (float)ui->slot;
     ui->list_open = 0;
+    ui->bld_open = 0;
     assembly_open_slot(ui, d);
 }
 
@@ -494,7 +495,14 @@ static garage_command assembly_fit(garage_ui *ui, garage_data *d, int quiet_if_f
  * Y opens the details window (numbers and the shop's text).
  * OPTIONS: the option parts as a check list, up / down choose, A fits or
  * takes off. */
+static garage_command builds_input(garage_ui *ui, garage_data *d, garage_action a);
+static void bld_open(garage_ui *ui);
 static garage_command assembly_input(garage_ui *ui, garage_data *d, garage_action a) {
+    if (ui->bld_open) return builds_input(ui, d, a);
+    if (a == GA_EXTRA) {   /* BUILDS: the saved builds (docs/BUILDS.md) */
+        if (d->builds && !ui->rogue) { bld_open(ui); sfx_ui(SFX_UI_OK); }
+        return GC_NONE;
+    }
     if (a == GA_PREV_TAB || a == GA_NEXT_TAB) {
         ui->asm_tab = !ui->asm_tab; ui->specs_open = 0; sfx_ui(SFX_UI_CURSOR);
         return GC_NONE;
@@ -821,7 +829,7 @@ static void cand_box(const garage_ui *ui, float hud_w, float *x, float *y, float
 int garage_option_model(const garage_ui *ui, const garage_data *d, float hud_w,
                         float *x, float *y, float *w, float *h) {
     const int tab = ui->screen == 1 && ui->asm_tab;   /* ASSEMBLY's OPTIONS tab */
-    if (ui->screen != 4 && !(tab && pop_booted(ui) && !ui->specs_open)) return -1;
+    if (ui->screen != 4 && !(tab && pop_booted(ui) && !ui->specs_open && !ui->bld_open)) return -1;
     int l[ACR_GEN1_OPTION_MAX];
     const int n = option_list(d, l);
     if (n == 0 || ui->opt >= n) return -1;
@@ -1227,6 +1235,8 @@ static void pop_desc(const garage_data *d, int cat, int index, const pop_geo *g,
     }
     pwrapped(p->lx, p->desc, g->cw - 2 * POP_PAD, all, 10, 3, POP_G);
 }
+#include "garage_builds.inc"
+
 /* The window behind the 3D models: dims the hangar, the bezel and the
  * dark tube (opening while it boots). */
 static void pop_back(const garage_ui *ui, float hud_w) {
@@ -1332,7 +1342,7 @@ int garage_candidate_model(const garage_ui *ui, const garage_data *d, float hud_
         *kind = k_cat_folder[SHOP_CAT(e)];
         *index = SHOP_PART(e);
     } else {
-        if (ui->asm_tab || ui->specs_open) return 0;   /* OPTIONS: garage_option_model; the details window covers it */
+        if (ui->asm_tab || ui->specs_open || ui->bld_open) return 0;   /* OPTIONS: garage_option_model; the details or BUILDS window covers it */
         int list[LIST_MAX];
         const int n = assembly_list(ui, d, list);
         if (n == 0 || ui->list >= n || list[ui->list] == ACR_GEN1_NO_PART || list[ui->list] < 0) return 0;
@@ -1351,7 +1361,7 @@ int garage_view_rect_ui(const garage_ui *ui, float hud_w, float *x, float *y, fl
         asm_geo a;
         asm_geo_get(hud_w, &a);
         *x = a.rx + 2; *y = a.top + 2; *w = a.rw - 4; *h = a.bottom - a.top - 84;
-        return ui->screen == 1 && pop_booted(ui) && !ui->asm_tab && !ui->specs_open ? 0 : 2;
+        return ui->screen == 1 && pop_booted(ui) && !ui->asm_tab && !ui->specs_open && !ui->bld_open ? 0 : 2;
     }
     if (ui->screen == 5 || ui->screen == 6) {   /* PAINT, EMBLEM: the preview runs to the right edge (no AC STATUS panel) */
         *x = PANEL_W + 24; *y = 34; *w = hud_w - PANEL_W - 36; *h = 400;
@@ -1530,9 +1540,10 @@ static void assembly_draw(garage_ui *ui, const garage_data *d, float hud_w, int 
     pop_geo_get(hud_w, &g);
     asm_geo_get(hud_w, &a);
     coam_line(ui, d, right, sizeof right);
-    const char *hint = ui->specs_open ? "MOVE: FOLLOWS THE CURSOR  Y / B CLOSE"
-                       : ui->asm_tab ? "UP/DOWN  A FIT / TAKE OFF  Y DETAILS  L1/R1 PARTS  B BACK"
-                                     : "UP/DOWN SLOT  L/R PART  A EQUIP  Y DETAILS  L1/R1  B BACK";
+    const char *hint = ui->bld_open ? builds_hint(ui)
+                       : ui->specs_open ? "MOVE: FOLLOWS THE CURSOR  Y / B CLOSE"
+                       : ui->asm_tab ? "UP/DOWN  A FIT / TAKE OFF  Y DETAILS  X BUILDS  L1/R1  B BACK"
+                                     : "UP/DOWN SLOT  L/R PART  A EQUIP  Y DETAILS  X BUILDS  B BACK";
     if (pop_booted(ui)) {
         float tx = g.cx + POP_PAD;
         tx += tab(tx, g.cy + 10, "PARTS", 12, 26, !ui->asm_tab) + 10;
@@ -1558,7 +1569,10 @@ static void assembly_draw(garage_ui *ui, const garage_data *d, float hud_w, int 
             if (ui->specs_open) details_window(d, row_cat(ui->slot), idx, s >= 0 ? (int)d->hangar->fitted[s] : -1, hud_w);
         }
     }
-    pop_front(ui, hud_w, ui->rogue ? "ROGUE GARAGE > ASSEMBLY" : "RAVEN NET // GARAGE > ASSEMBLY", right, hint, elapsed_ms);
+    if (ui->bld_open && pop_booted(ui) && d->builds) builds_draw(ui, d, hud_w);
+    pop_front(ui, hud_w, ui->rogue ? "ROGUE GARAGE > ASSEMBLY"
+                         : ui->bld_open ? "RAVEN NET // ASSEMBLY > BUILDS" : "RAVEN NET // GARAGE > ASSEMBLY",
+              right, hint, elapsed_ms);
 }
 
 /* The details window (Y / Triangle), as the original shop's: NAME, TYPE,
