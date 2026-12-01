@@ -2,6 +2,19 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-11-30: The loading card puts the fight away
+
+**Why.** Owner: after a mission, AC TEST loaded the mission. The loading screens were only a picture; nothing was
+cleared behind them. Ocean Platform's water also played on in the menus (the stage loop was never stopped).
+
+**Now** (`src/platform/sdl3/main.c`, the screen-change block at `present:`): every loading card stops the stage loop
+as well as the music. The card back to the menus also clears what a fight leaves behind: `g_rogue_fight`, every
+fighter's paint override, the opponents' emblems, `battle.mission` (mission rules, spec runner, result), the borrowed
+mission units, the radio line and the round clock. Each menu fight sets these again when it starts. Kept: split
+screen and co-op session state, the network link, the loaded stage (AC TEST picks its own, see below).
+
+**Way back.** Revert the PR, or delete the `if (card_ == 2)` block and put back `if (card_) music_stop();`.
+
 ## 2026-11-30: AC TEST keeps its own stage
 
 **Why.** Owner's play-test: after a mission, AC TEST opened on that mission's map (with its units). AC TEST never chose

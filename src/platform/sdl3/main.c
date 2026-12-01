@@ -5317,7 +5317,22 @@ int main(int argc, char **argv) {
             const int screen_ = mode * 100 + (mode == 0 ? gui.screen : 0);   /* the garage's own pages too */
             if (screen_ != shown_mode) {
                 int card_ = mode == MODE_FIGHT ? 1 : shown_mode / 100 == MODE_FIGHT ? 2 : 0;
-                if (card_) music_stop();
+                if (card_) { music_stop(); ambience_stop(); }   /* the stage's loop (Ocean Platform's water) too */
+                if (card_ == 2) {
+                    /* The card back to the menus is where the fight is put away
+                     * (owner, 2026-11-30: "loading screens ... need to do what they're
+                     * supposed to do"). Each menu fight sets these again when it starts;
+                     * left over, they carried into the next fight or AC TEST. Session
+                     * state (split screen, the co-op link, the stage itself: AC TEST
+                     * loads its own, g_test_stage) stays. */
+                    g_rogue_fight = 0;
+                    for (int k_ = 0; k_ < ACR_GEN1_MAX_FIGHTERS; ++k_) g_paint_on[k_] = 0;
+                    memset(g_fight_emblem, 0, sizeof g_fight_emblem);
+                    memset(&battle.mission, 0, sizeof battle.mission);
+                    g_mission_units.objects = 0;
+                    g_radio_until = 0;
+                    g_round_start_ms = ROUND_MS; g_round_clock = 1;
+                }
                 if (card_ == 1 && arena_take_quick()) card_ = -1;   /* arena RETRY / NEXT: straight in (2026-11-30) */
                 if (shown_mode != -1 && card_ >= 0)   /* the card both ways between the hub and a fight */
                     ui_transition_start(card_, tnow);   /* every loading card stops the music (owner, 2026-11-30) */
