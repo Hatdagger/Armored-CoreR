@@ -1,0 +1,62 @@
+{
+  "format": "acg1-mission-spec/1",
+  "game": "moa",
+  "slot": 15,
+  "name": "Destroy Giant Tank",
+  "detail": "full",
+  "data": "moa-m15.json",
+  "module": {
+    "every_tick": "0x800A29E0", "init": "0x800A29D0 (stub)", "event": "0x800A29D8 (stub)",
+    "results": "0x800A29C8 (stub)", "on_destroy": "0x800A29C8 (stub)", "map_setup": "0x800A29C8 (stub)"
+  },
+  "player": { "start": { "placement": 0, "src": "guess" } },
+  "units": [
+    { "type": 1, "kind": "cannon-20000", "role": "target", "note": "placements 4, 8, 9, 10: the tank's main cannons (AP 6,000, attack 9,830, impact 64, energy class 3 on disc). Read in full: line of sight re-checked every 10 ticks; picks a foe within 15,000; sight 20,000, pitch +-512, yaw +-1,024; turns 32 / 16; on aim 1 shot (shot table 0x800A820C), then 30 ticks. On its first dying tick it moves its smoke point (event point number = placement byte +0x20 on disc: 15, 17, 18, 16) onto itself and switches it on", "src": "code" },
+    { "type": 2, "kind": "launcher", "role": "target", "note": "placement 7 (AP 6,000, attack 1,630, impact 30): no sight test; picks a foe within 25,000, then 4 shots 8 ticks apart from muzzle pairs 0/1, 2/3, 4/5, 6/7 (shot table 0x800A8250), then 200 ticks", "src": "code" },
+    { "type": 3, "kind": "cannon-20000", "role": "target", "note": "placements 5, 6 (AP 10,000, attack 3,520, impact 52): sight 20,000, pitch -512..+384, yaw +-1,024; picks within 20,000; on aim 1 shot (shot range set to 20,000, table 0x800A8294), then 120 ticks; muzzle light. Smoke points 19, 20 (placement byte +0x20)", "src": "code (fire rule), guess (smoke: same shape as type 1, not re-read)" }
+  ],
+  "gimmicks": [],
+  "points": [
+    { "points": [0, 1, 2], "role": "area", "note": "class 249 area boxes (out of area when outside all)", "src": "data+code" },
+    { "point": 3, "role": "marker", "note": "class 241, no handler", "src": "data" },
+    { "point": 4, "role": "marker", "note": "class 250, no handler", "src": "data" },
+    { "point": 5, "role": "sound_box", "note": "class 247 (ambient sound box, handler 0x800A260C)", "src": "data+code" },
+    { "points": [6, 7, 8, 9, 10, 11, 12, 13, 14, 21], "role": "marker", "note": "class 253 camera / cutscene markers", "src": "data" },
+    { "points": [15, 16, 17, 18], "role": "smoke", "note": "class 60, radius 300: smoke emitters parked under the map until a type 1 cannon dies and moves one onto its wreck", "src": "code" },
+    { "points": [19, 20], "role": "smoke", "note": "class 61, radius 500: the same for the two type 3 guns", "src": "code" }
+  ],
+  "objectives": [
+    { "id": "all_parts", "text": "Destroy all the tank's defences", "done_when": { "all_destroyed": true }, "src": "code" }
+  ],
+  "fail": [],
+  "events": [
+    { "id": "intro", "when": { "ticks_after_load": 0 }, "once": true, "src": "code",
+      "note": "state 0x800A82CC starts at 1 in the module data",
+      "do": [ { "cutscene": 0, "flags": ["camera_behind_player_after"], "code": "0x800" },
+              { "note": "clear byte 0x801EAA28 and copy the camera's position / angles (0x801B7858 ...) into 0x801EAA28 +0x1C ... +0x28" } ] },
+    { "id": "start", "when": { "after_event": "intro" }, "do": [ { "note": "engine start sequence (spec §3.1) runs from here, every tick" } ], "src": "code" },
+    { "id": "music", "when": { "after_event": "intro", "radio_idle": true }, "once": true, "do": [ { "music": 39 } ], "src": "code",
+      "note": "checked each tick after the intro; in practice once COM 151 of the start sequence has cleared" },
+    { "id": "win", "when": { "all_destroyed": true }, "once": true, "src": "code",
+      "do": [ { "message": 153, "box": 200 }, { "end": "complete", "code": "0x80" } ] }
+  ],
+  "cutscenes": [
+    { "n": 0, "ticks": 355, "tracks": "camera, 2 general", "takes": [0, 4, 5, 6, 7, 8, 9, 10], "played_by": "intro",
+      "note": "films the tank: takes every part (4-10), so they exist from the start of the fight; an engine that skips it must spawn 4-10 itself" }
+  ],
+  "effects": [
+    { "kind": "smoke_emitter", "points": [15, 16, 17, 18, 19, 20], "src": "code",
+      "rule": "point handler 0x800A2364: every 8th tick, if the point is on (flag 0x8000 clear), its map section (point +0x0E) is active and the player is within 12,000: one sprite effect 41 (0x8008D0C4, life 6 + rand(0..3), size 80) and one smoke puff (0x8008CA14: life 5, size 400 x 400, 100). A dying cannon moves its point to itself and clears 0x8000, so wrecks keep smoking" }
+  ],
+  "raven": [],
+  "results": { "extra_lines": null },
+  "after": { "next_mission": null },
+  "unsure": [
+    "The tank itself is map geometry (no section handlers, no moving parts): it does not drive. Checked: block 7 has no handled sections and no type installs a movement routine.",
+    "The 'start' event is not a separate step in the code: 0x8009105C is called every tick from the hook once the intro has played (same tick).",
+    "Flag 2 surfaces: this map has 104 of them (stages.md 5a), the most of any map. For ACR: walls for the player (MoA behaviour).",
+    "Type 3's smoke-point move is assumed from type 1 (its placements carry point numbers 19, 20).",
+    "Placement bits 0x300 on disc +0x10 (types 1) and 0x200 (placement 5) = energy class nibble (stage-enemies.md), read as 3 / 2."
+  ],
+  "src": { "objectives": "code", "events": "code", "units": "code", "effects": "code", "player": "guess" }
+}

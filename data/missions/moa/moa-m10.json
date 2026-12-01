@@ -1,0 +1,143 @@
+{
+ "format": "acg1-mission-spec/1",
+ "game": "moa",
+ "slot": 10,
+ "name": "Board Spaceship",
+ "detail": "outline",
+ "data": "moa-m10.json",
+ "module": {
+  "every_tick": "0x800A3BF0"
+ },
+ "player": {
+  "start": {
+   "placement": 0,
+   "src": "guess"
+  }
+ },
+ "units": [
+  {
+   "type": 4,
+   "kind": "enemy-ac",
+   "role": "enemy",
+   "note": "placement 5, optional",
+   "name": "William",
+   "brain": "0x800A96A4",
+   "ac": {"record_offset": "0x88D4", "model": 202, "team": 2, "team_word": "0x102", "state": "biped", "waypoint_group": 0, "fly_height_range": 0, "fly_height_from": "target height", "src": "enemy-ac.md"}
+  },
+  {
+   "type": 1,
+   "kind": "flyer-indoor",
+   "was": "walker-10000",
+   "rules": "enemy-units.md §8d",
+   "role": "enemy",
+   "note": "type 1 placements (AP 2,000)"
+  },
+  {
+   "type": 2,
+   "kind": "turret-b",
+   "rules": "enemy-units.md §8a",
+   "role": "enemy",
+   "note": "type 2 placements (AP 1,000)"
+  },
+  {
+   "type": 3,
+   "kind": "prop",
+   "role": "prop",
+   "note": "placement 4 (AP 5,000)"
+  }
+ ],
+ "gimmicks": [],
+ "points": [
+  {
+   "point": 0,
+   "role": "exit_box"
+  }
+ ],
+ "objectives": [
+  {
+   "id": "board",
+   "text": "Reach the spaceship",
+   "done_when": {
+    "player_in_box": {
+     "point": 0
+    }
+   }
+  }
+ ],
+ "fail": [],
+ "events": [
+  {
+   "id": "william_down",
+   "when": {
+    "destroyed": [
+     5
+    ]
+   },
+   "do": [
+    {
+     "raven_beaten": 15
+    }
+   ],
+   "once": true,
+   "src": "code"
+  },
+  {
+   "id": "win",
+   "when": {
+    "player_in_box": {
+     "point": 0
+    }
+   },
+   "do": [
+    {
+     "hold_controls": 50
+    },
+    {
+     "cutscene": 0,
+     "code": "0x200"
+    },
+    {
+     "end": "complete",
+     "code": "0x80"
+    }
+   ],
+   "once": true,
+   "src": "code"
+  }
+ ],
+ "cutscenes": [
+  {
+   "n": 0,
+   "ticks": 380,
+   "takes": [
+    0,
+    4
+   ]
+  }
+ ],
+ "effects": [],
+ "raven": [
+  {
+   "placement": 5,
+   "arena_rank": 15,
+   "name": "William"
+  }
+ ],
+ "results": {
+  "extra_lines": null
+ },
+ "after": {
+  "next_mission": null
+ },
+ "unsure": [
+  "Outline: built from missions.md \"How each mission is won\" (every-tick hook read) and the data half; delays, radio timing and cutscene contents still to read.",
+  "COM 49-51 timing.",
+  "Whether the win shows COM 153."
+ ],
+ "src": {
+  "objectives": "code",
+  "events": "code (missions.md)",
+  "units": "code (survey) + data",
+  "player": "guess"
+ }
+}

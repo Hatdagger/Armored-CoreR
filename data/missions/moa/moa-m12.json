@@ -1,0 +1,183 @@
+{
+ "format": "acg1-mission-spec/1",
+ "game": "moa",
+ "slot": 12,
+ "name": "Assist MTs",
+ "detail": "outline",
+ "data": "moa-m12.json",
+ "module": {
+  "every_tick": "0x800A4640"
+ },
+ "player": {
+  "start": {
+   "placement": 0,
+   "src": "guess"
+  }
+ },
+ "units": [
+  {
+   "type": 1,
+   "kind": "mt-7000",
+   "rules": "enemy-units.md §8c",
+   "role": "enemy",
+   "note": "placements 4-9 (list 0x800AA0D8)"
+  },
+  {
+   "type": 2,
+   "kind": "mt-7000",
+   "role": "ally",
+   "note": "placements 10-12, the allied MTs (list 0x800AA0F0)"
+  }
+ ],
+ "gimmicks": [],
+ "points": [
+  {
+   "point": 0,
+   "role": "pickup",
+   "note": "hidden part P/CV (inventory 118), COM 166"
+  }
+ ],
+ "objectives": [
+  {
+   "id": "enemies",
+   "text": "Destroy the six enemies",
+   "done_when": {
+    "destroyed": [
+     4,
+     5,
+     6,
+     7,
+     8,
+     9
+    ]
+   }
+  }
+ ],
+ "fail": [
+  {
+   "id": "allies",
+   "fail_when": {
+    "destroyed": [
+     10,
+     11,
+     12
+    ]
+   }
+  }
+ ],
+ "events": [
+  {
+   "id": "ally_10",
+   "when": {
+    "destroyed": [
+     10
+    ]
+   },
+   "do": [
+    {
+     "message": 102
+    }
+   ],
+   "once": true,
+   "src": "code"
+  },
+  {
+   "id": "ally_11",
+   "when": {
+    "destroyed": [
+     11
+    ]
+   },
+   "do": [
+    {
+     "message": 103
+    }
+   ],
+   "once": true,
+   "src": "code"
+  },
+  {
+   "id": "ally_12",
+   "when": {
+    "destroyed": [
+     12
+    ]
+   },
+   "do": [
+    {
+     "message": 104
+    }
+   ],
+   "once": true,
+   "src": "code"
+  },
+  {
+   "id": "lost",
+   "when": {
+    "destroyed": [
+     10,
+     11,
+     12
+    ]
+   },
+   "do": [
+    {
+     "message": 59
+    },
+    {
+     "message": 158
+    },
+    {
+     "end": "failed",
+     "code": "0x100"
+    }
+   ],
+   "once": true,
+   "src": "code"
+  },
+  {
+   "id": "win",
+   "when": {
+    "destroyed": [
+     4,
+     5,
+     6,
+     7,
+     8,
+     9
+    ]
+   },
+   "do": [
+    {
+     "message": 153,
+     "box": 200
+    },
+    {
+     "end": "complete",
+     "code": "0x80"
+    }
+   ],
+   "once": true,
+   "src": "code"
+  }
+ ],
+ "cutscenes": [],
+ "effects": [],
+ "raven": [],
+ "results": {
+  "extra_lines": null
+ },
+ "after": {
+  "next_mission": null
+ },
+ "unsure": [
+  "Outline: built from missions.md \"How each mission is won\" (every-tick hook read) and the data half; delays, radio timing and cutscene contents still to read.",
+  "Allies are the same kind as the enemies on the other team (team bits not checked)."
+ ],
+ "src": {
+  "objectives": "code",
+  "events": "code (missions.md)",
+  "units": "code (survey) + data",
+  "player": "guess"
+ }
+}

@@ -1,0 +1,160 @@
+{
+ "format": "acg1-mission-spec/1",
+ "game": "moa",
+ "slot": 14,
+ "name": "Attack Chrome HQ",
+ "detail": "outline",
+ "data": "moa-m14.json",
+ "module": {
+  "every_tick": "0x800A26D8"
+ },
+ "player": {
+  "start": {
+   "placement": 0,
+   "src": "guess"
+  }
+ },
+ "units": [
+  {
+   "type": 1,
+   "kind": "enemy-ac",
+   "role": "target",
+   "note": "placement 4",
+   "name": "Hercules",
+   "brain": "0x800A8018",
+   "ac": {"record_offset": "0x7248", "model": 212, "team": 2, "team_word": "0x2", "state": "biped", "waypoint_group": 1, "fly_height_range": 5000, "fly_height_from": "own floor", "src": "enemy-ac.md"}
+  }
+ ],
+ "gimmicks": [],
+ "points": [],
+ "objectives": [
+  {
+   "id": "hercules",
+   "text": "Destroy Hercules",
+   "done_when": {
+    "destroyed": [
+     4
+    ]
+   }
+  }
+ ],
+ "fail": [
+  {
+   "id": "clock",
+   "fail_when": {
+    "timer_left_le": 3
+   }
+  }
+ ],
+ "events": [
+  {
+   "id": "clock",
+   "when": {
+    "ticks_after_control": 0
+   },
+   "do": [
+    {
+     "message": 60
+    },
+    {
+     "message": 61
+    },
+    {
+     "start_timer": {
+      "ticks": 3960
+     }
+    }
+   ],
+   "once": true,
+   "src": "code",
+   "note": "3,960 ticks = 3:00 on the HUD"
+  },
+  {
+   "id": "timeout",
+   "when": {
+    "timer_left_le": 3
+   },
+   "do": [
+    {
+     "message": 62
+    },
+    {
+     "note": "cutscene"
+    },
+    {
+     "message": 158
+    },
+    {
+     "end": "failed",
+     "code": "0x100"
+    }
+   ],
+   "once": true,
+   "src": "code"
+  },
+  {
+   "id": "win",
+   "when": {
+    "destroyed": [
+     4
+    ]
+   },
+   "do": [
+    {
+     "raven_beaten": 21
+    },
+    {
+     "message": 153,
+     "box": 200
+    },
+    {
+     "end": "complete",
+     "code": "0x80"
+    }
+   ],
+   "once": true,
+   "src": "code"
+  }
+ ],
+ "cutscenes": [
+  {
+   "n": 0,
+   "ticks": 220,
+   "takes": [
+    0,
+    4
+   ]
+  },
+  {
+   "n": 1,
+   "ticks": 210,
+   "takes": [
+    4
+   ]
+  }
+ ],
+ "effects": [],
+ "raven": [
+  {
+   "placement": 4,
+   "arena_rank": 21,
+   "name": "Hercules"
+  }
+ ],
+ "results": {
+  "extra_lines": null
+ },
+ "after": {
+  "next_mission": null
+ },
+ "unsure": [
+  "Outline: built from missions.md \"How each mission is won\" (every-tick hook read) and the data half; delays, radio timing and cutscene contents still to read.",
+  "Which cutscene plays at time-out; cutscenes 0/1 take placement 4."
+ ],
+ "src": {
+  "objectives": "code",
+  "events": "code (missions.md)",
+  "units": "code (survey) + data",
+  "player": "guess"
+ }
+}

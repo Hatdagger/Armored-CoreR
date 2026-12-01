@@ -1,0 +1,245 @@
+{
+ "format": "acg1-mission-spec/1",
+ "game": "moa",
+ "slot": 6,
+ "name": "Assist Marine Lab",
+ "detail": "outline",
+ "data": "moa-m06.json",
+ "module": {
+  "every_tick": "0x800A641C"
+ },
+ "player": {
+  "start": {
+   "placement": 0,
+   "src": "guess"
+  }
+ },
+ "units": [
+  {
+   "type": 1,
+   "kind": "big-mt",
+   "rules": "enemy-units.md §8c",
+   "role": "target",
+   "note": "placement 6 (AP 18,000, flag 0x40): rises from the sea"
+  },
+  {
+   "type": 2,
+   "kind": "mt-7000",
+   "rules": "enemy-units.md §8c",
+   "role": "enemy",
+   "note": "placements 7-11"
+  },
+  {
+   "type": 3,
+   "kind": "enemy-ac",
+   "role": "enemy",
+   "note": "placement 4 (flag 0x40), tank legs",
+   "name": "Barrel",
+   "brain": "0x800AD1E0",
+   "ac": {"record_offset": "0xC410", "model": 204, "team": 1, "team_word": "0x101", "state": "glider", "waypoint_group": 1, "fly_height_range": 0, "fly_height_from": "target height", "src": "enemy-ac.md", "layer": "Barrel fights on the player's side (team 1). His only weapon has range 0 in the file, so as stored he never fires (not checked whether mission code changes it)"}
+  },
+  {
+   "type": 4,
+   "kind": "prop",
+   "role": "prop",
+   "note": "placement 5: Fritz's unit"
+  }
+ ],
+ "gimmicks": [
+  {
+   "sections": [
+    132,
+    133
+   ],
+   "kind": "one-off",
+   "note": "the deck; doors 132/133 unlock when the MTs are down"
+  }
+ ],
+ "points": [],
+ "objectives": [
+  {
+   "id": "mts",
+   "text": "Destroy the five MTs",
+   "done_when": {
+    "destroyed": [
+     7,
+     8,
+     9,
+     10,
+     11
+    ]
+   }
+  },
+  {
+   "id": "big",
+   "text": "Destroy the big MT",
+   "done_when": {
+    "destroyed": [
+     6
+    ]
+   }
+  }
+ ],
+ "fail": [],
+ "events": [
+  {
+   "id": "mts_down",
+   "when": {
+    "destroyed": [
+     7,
+     8,
+     9,
+     10,
+     11
+    ]
+   },
+   "do": [
+    {
+     "set_flag": "0x800AD838"
+    },
+    {
+     "unlock": {
+      "sections": [
+       132,
+       133
+      ]
+     }
+    }
+   ],
+   "once": true,
+   "src": "code"
+  },
+  {
+   "id": "door_open",
+   "when": {
+    "section_state": {
+     "section": 132,
+     "state": 1
+    }
+   },
+   "do": [
+    {
+     "note": "Fritz (5) leaves"
+    },
+    {
+     "spawn": [
+      4,
+      6
+     ]
+    },
+    {
+     "cutscene": 1,
+     "code": "0x1301"
+    },
+    {
+     "cutscene": 2,
+     "code": "0x202"
+    },
+    {
+     "message": 37
+    }
+   ],
+   "once": true,
+   "src": "code"
+  },
+  {
+   "id": "barrel_down",
+   "when": {
+    "destroyed": [
+     4
+    ]
+   },
+   "do": [
+    {
+     "raven_beaten": 18
+    },
+    {
+     "message": 123
+    }
+   ],
+   "once": true,
+   "src": "code"
+  },
+  {
+   "id": "win",
+   "when": {
+    "destroyed": [
+     6
+    ]
+   },
+   "do": [
+    {
+     "note": "if Barrel is still up: cutscene 0x1304 first"
+    },
+    {
+     "message": 153,
+     "box": 200
+    },
+    {
+     "end": "complete",
+     "code": "0x80"
+    }
+   ],
+   "once": true,
+   "src": "code"
+  }
+ ],
+ "cutscenes": [
+  {
+   "n": 0,
+   "ticks": 220,
+   "takes": [
+    0
+   ]
+  },
+  {
+   "n": 1,
+   "ticks": 600,
+   "takes": []
+  },
+  {
+   "n": 2,
+   "ticks": 200,
+   "takes": [
+    4
+   ]
+  },
+  {
+   "n": 3,
+   "ticks": 270,
+   "takes": [
+    0,
+    6
+   ]
+  },
+  {
+   "n": 4,
+   "ticks": 350,
+   "takes": []
+  }
+ ],
+ "effects": [],
+ "raven": [
+  {
+   "placement": 4,
+   "arena_rank": 18,
+   "name": "Barrel"
+  }
+ ],
+ "results": {
+  "extra_lines": null
+ },
+ "after": {
+  "next_mission": null
+ },
+ "unsure": [
+  "Outline: built from missions.md \"How each mission is won\" (every-tick hook read) and the data half; delays, radio timing and cutscene contents still to read.",
+  "ACR has this mission in code already (map 6, acr_gen1_mission.c); cross-check its steps against this outline."
+ ],
+ "src": {
+  "objectives": "code",
+  "events": "code (missions.md)",
+  "units": "code (survey) + data",
+  "player": "guess"
+ }
+}

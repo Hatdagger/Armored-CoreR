@@ -391,7 +391,12 @@ typedef struct acr_gen1_modern_tuning {
  *   acr_gen1_battle.c, "Units". */
 #define ACR_GEN1_MAX_UNITS 64
 #define ACR_GEN1_UNIT(u)   (ACR_GEN1_MAX_FIGHTERS + (u))
-enum { ACR_GEN1_BRAIN_NONE, ACR_GEN1_BRAIN_MT, ACR_GEN1_BRAIN_TURRET };
+enum { ACR_GEN1_BRAIN_NONE, ACR_GEN1_BRAIN_MT, ACR_GEN1_BRAIN_TURRET,
+       /* From a mission spec's unit kinds (acr_gen1_unit_set_kind; ACG1PLUS
+        * missions/moa/enemy-units.md 4 and 8): */
+       ACR_GEN1_BRAIN_MT_SHORT,   /* mt-short: the small drone MT (mission 0) */
+       ACR_GEN1_BRAIN_CANNON,     /* cannon-20000: a fixed gun (mission 15's tank guns) */
+       ACR_GEN1_BRAIN_LAUNCHER }; /* launcher: a fixed missile pod (mission 15) */
 /* MT states (object +74; pairs a hit swaps: 1-6, 2-8, 3-7, 4-5). */
 enum { ACR_GEN1_UNIT_IDLE, ACR_GEN1_UNIT_AHEAD, ACR_GEN1_UNIT_AHEAD_L, ACR_GEN1_UNIT_AHEAD_R,
        ACR_GEN1_UNIT_LEFT, ACR_GEN1_UNIT_RIGHT, ACR_GEN1_UNIT_BACK, ACR_GEN1_UNIT_BACK_L,
@@ -415,6 +420,7 @@ typedef struct acr_gen1_unit {
     uint16_t half, height;                     /* body box */
     int8_t   energy_n;                         /* energy defence nibble */
     uint16_t attack;                           /* its gun's attack, 0 = unarmed */
+    uint8_t  impact;                           /* its shots' impact (placement +0x1C; 0 = none) */
     uint8_t  state, state_ticks;               /* MT state and ticks left in it */
     uint8_t  burst, cooldown;                  /* +71 / +72 */
     int16_t  gun_yaw, gun_pitch;               /* +126 / +128: the gun off the facing */
@@ -424,6 +430,21 @@ typedef struct acr_gen1_unit {
     uint8_t  hit_flash;                        /* ticks of the hit blink */
     uint8_t  record;                           /* its chunk 13 record (the script's name for it), 0 = none */
     uint8_t  wait;                             /* ACR_GEN1_WAIT_*: waiting for the map's script (active 0) */
+    /* The placement (objects.toml): its object type (= handler), map
+     * section (disc +0x0E) and flags (+0x10). */
+    uint8_t  type;
+    int16_t  section;
+    uint16_t pflags;
+    /* Spec missions: the unit kind (ACR_GEN1_KIND_*), the rule it plays
+     * (acr_gen1_unit_set_kind), ticks since it was made, a wreck that keeps
+     * smoking (drawn by the platform). */
+    uint8_t  kind, rule, smoke;
+    uint16_t age;
+    uint16_t timer;                            /* kind rules: the wait before the next shot / volley */
+    uint8_t  los, los_timer;                   /* line of sight as last checked, ticks to the next check */
+    uint8_t  cmd;                              /* mt-short: its command (1-8 directions, 0 stand) */
+    int32_t  speed;                            /* mt-short: 1/64 units a tick */
+    int32_t  goal_x, goal_z;                   /* mt-short: where command 1 takes it (1/64 units) */
     /* Root motion (chunk 12's motion set, stages/MM/motion-HH.toml): an MT
      * walks by its animations' tracks, ACR_GEN1_UNIT_ANIMS of them (entries
      * may be NULL). NULL: the stand-in speeds in acr_gen1_battle.c. */
@@ -462,6 +483,9 @@ typedef struct acr_gen1_battle {
      * they are, shots and missiles still fly, but nothing does damage any
      * more (a missile landing after the win, an MT still firing). */
     uint8_t over;
+    /* Gen 1 ticks the units have run (not while a mission's start holds
+     * the fight): picks whose think it is (one slot of 16 a tick). */
+    uint32_t tick_count;
 } acr_gen1_battle;
 
 typedef struct acr_gen1_actions {
@@ -636,6 +660,9 @@ int acr_gen1_battle_target_at(const acr_gen1_battle *b, int t, int32_t mid[3], i
 /* Units. Adds one (its fields set as the header says; state, gun and the
  * like start at 0); returns its number or -1 when full. */
 int acr_gen1_battle_add_unit(acr_gen1_battle *b, const acr_gen1_unit *u);
+/* Unit u plays kind `kind` (ACR_GEN1_KIND_*) of mission `slot`: sets its
+ * brain and rule. */
+void acr_gen1_unit_set_kind(acr_gen1_battle *b, int u, int slot, int kind);
 /* Damage a unit takes from a hit (0x8007AEA4). */
 int32_t acr_gen1_unit_damage(uint16_t attack, int energy, int8_t n);
 /* Picks every fighter's target now (the step does this itself; call it

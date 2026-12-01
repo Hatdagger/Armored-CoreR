@@ -1,0 +1,171 @@
+{
+ "format": "acg1-mission-spec/1",
+ "game": "moa",
+ "slot": 5,
+ "name": "Enemy Fortress",
+ "detail": "outline",
+ "data": "moa-m05.json",
+ "module": {
+  "every_tick": "0x800A4170"
+ },
+ "player": {
+  "start": {
+   "placement": 0,
+   "src": "guess"
+  }
+ },
+ "units": [
+  {
+   "type": 1,
+   "kind": "turret-burst",
+   "was": "turret-10000",
+   "rules": "enemy-units.md §8a",
+   "role": "enemy",
+   "note": "placements 10-14"
+  },
+  {
+   "type": 2,
+   "kind": "turret-single",
+   "was": "turret-10000",
+   "rules": "enemy-units.md §8a",
+   "role": "enemy",
+   "note": "placements 6-9 (line of sight)"
+  },
+  {
+   "type": 3,
+   "kind": "drone-missile",
+   "was": "gun-fixed",
+   "rules": "enemy-units.md §8b",
+   "role": "enemy",
+   "note": "placements 15-22, reinforcements (flag 0x40)"
+  },
+  {
+   "type": 4,
+   "kind": "prop",
+   "role": "prop",
+   "note": "placement 4 (AP 20,000)"
+  },
+  {
+   "type": 5,
+   "kind": "enemy-ac",
+   "role": "enemy",
+   "note": "placement 5 (flag 0x40)",
+   "name": "Stalker",
+   "brain": "0x800A9D64",
+   "ac": {"record_offset": "0x8F94", "model": 203, "team": 2, "team_word": "0x102", "state": "biped", "waypoint_group": 0, "fly_height_range": 5000, "fly_height_from": "own floor", "src": "enemy-ac.md"}
+  }
+ ],
+ "gimmicks": [],
+ "points": [],
+ "objectives": [
+  {
+   "id": "defenders",
+   "text": "Destroy the fortress defences",
+   "done_when": {
+    "destroyed": [
+     5
+    ]
+   }
+  }
+ ],
+ "fail": [],
+ "events": [
+  {
+   "id": "reinforce",
+   "when": {
+    "left_below": 10
+   },
+   "do": [
+    {
+     "spawn": [
+      15,
+      16,
+      17,
+      18,
+      19,
+      20,
+      21,
+      22
+     ],
+     "note": "list 0x800AA2B0"
+    }
+   ],
+   "once": true,
+   "src": "code"
+  },
+  {
+   "id": "stalker",
+   "when": {
+    "left_below": 2
+   },
+   "do": [
+    {
+     "message": 20
+    },
+    {
+     "cutscene": 0,
+     "note": "brings Stalker (5)"
+    }
+   ],
+   "once": true,
+   "src": "code"
+  },
+  {
+   "id": "win",
+   "when": {
+    "destroyed": [
+     5
+    ]
+   },
+   "do": [
+    {
+     "raven_beaten": 16
+    },
+    {
+     "message": 153,
+     "box": 200
+    },
+    {
+     "end": "complete",
+     "code": "0x80"
+    }
+   ],
+   "once": true,
+   "src": "code"
+  }
+ ],
+ "cutscenes": [
+  {
+   "n": 0,
+   "ticks": 200,
+   "takes": [
+    5
+   ]
+  }
+ ],
+ "effects": [],
+ "raven": [
+  {
+   "placement": 5,
+   "arena_rank": 16,
+   "name": "Stalker"
+  }
+ ],
+ "results": {
+  "extra_lines": null
+ },
+ "after": {
+  "next_mission": null
+ },
+ "unsure": [
+  "Outline: built from missions.md \"How each mission is won\" (every-tick hook read) and the data half; delays, radio timing and cutscene contents still to read.",
+  "Exact delays (ACR: 20 and 159 ticks).",
+  "\"left\" counts placement 4 too (a prop with 20,000 AP?)"
+ ],
+ "src": {
+  "objectives": "code",
+  "events": "code (missions.md)",
+  "units": "code (survey) + data",
+  "player": "guess"
+ }
+}

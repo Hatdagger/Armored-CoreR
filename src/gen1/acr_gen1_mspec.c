@@ -1,0 +1,778 @@
+/* Mission specs: reading and playing (acr_gen1_mspec.h). */
+#include "acr_gen1_mspec.h"
+
+#include <stdlib.h>
+#include <string.h>
+
+#include "acr_gen1_battle.h"
+#include "acr_gen1_gimmick.h"
+
+#define JSMN_STATIC
+#include "../third_party/jsmn/jsmn.h"
+
+/* ---------------------------------------------------------------- sections */
+
+static const char *next_line(const char *p) {
+    while (*p && *p != '\n') ++p;
+    return *p ? p + 1 : p;
+}
+
+/* sections.txt (acr-import, acr_stages_moa.c):
+ *   section <n> <flags> <lo x y z> <hi x y z> <centre x y z> <links> <link...> */
+int acr_gen1_sections_parse(const char *text, acr_gen1_sections *out) {
+    memset(out, 0, sizeof *out);
+    for (const char *p = text; p && *p; p = next_line(p)) {
+        if (strncmp(p, "section ", 8) != 0) continue;
+        char *q = (char *)p + 8;
+        const long n = strtol(q, &q, 10);
+        const unsigned long flags = strtoul(q, &q, 10);
+        long v[9];
+        for (int k = 0; k < 9; ++k) v[k] = strtol(q, &q, 10);
+        const long links = strtol(q, &q, 10);
+        if (n < 0 || n >= ACR_GEN1_SECTIONS || links < 0) continue;
+        acr_gen1_section *s = &out->s[n];
+        for (int k = 0; k < 3; ++k) {
+            s->lo[k] = (int16_t)v[k];
+            s->hi[k] = (int16_t)v[3 + k];
+            s->centre[k] = (int16_t)v[6 + k];
+        }
+        s->flags = (uint32_t)flags;
+        s->link = out->links;
+        for (long k = 0; k < links && out->links < ACR_GEN1_SECTION_LINKS; ++k) {
+            out->link[out->links++] = (uint16_t)strtoul(q, &q, 10);
+            ++s->links;
+        }
+        if (!s->used) ++out->count;
+        s->used = 1;
+    }
+    return out->count;
+}
+
+static int section_holds(const acr_gen1_section *s, const int32_t p[3]) {
+    for (int k = 0; k < 3; ++k)
+        if (p[k] < s->lo[k] || p[k] > s->hi[k]) return 0;
+    return 1;
+}
+
+int acr_gen1_section_find(const acr_gen1_sections *ss, int previous, const int32_t p[3]) {
+    const acr_gen1_section *prev = previous >= 0 && previous < ACR_GEN1_SECTIONS && ss->s[previous].used
+                                       ? &ss->s[previous] : NULL;
+    int best = -1, best_score = 0x10000;
+    for (int i = 0; i < ACR_GEN1_SECTIONS; ++i) {
+        const acr_gen1_section *s = &ss->s[i];
+        if (!s->used || (s->flags & 0x200) || !section_holds(s, p)) continue;
+        if (!prev) return i;
+        int score = 0;
+        if (s->flags & 0x4000) score = 0x400;
+        else if (i == previous) return i;
+        int at = 0;
+        for (int k = 0; k < prev->links; ++k)
+            if ((ss->link[prev->link + k] & 0x1FF) == i) { at = k + 1; break; }
+        score = at ? score + at : 0x4000;
+        if (score < best_score) { best_score = score; best = i; }
+    }
+    if (best >= 0 || !prev) return best;
+    /* none holds the point: the nearest centre of the previous one and its links */
+    int32_t near = 0x7FFFFFFF;
+    for (int k = -1; k < prev->links; ++k) {
+        const int i = k < 0 ? previous : (ss->link[prev->link + k] & 0x1FF);
+        const acr_gen1_section *s = &ss->s[i];
+        if (!s->used || (s->flags & 0x200)) continue;
+        int32_t d = 0;
+        for (int c = 0; c < 3; ++c) d += s->centre[c] > p[c] ? s->centre[c] - p[c] : p[c] - s->centre[c];
+        if (d < near) { near = d; best = i; }
+    }
+    return best;
+}
+
+static void set_bit(uint32_t set[], int i) {
+    if (i >= 0 && i < ACR_GEN1_SECTIONS) set[i >> 5] |= 1u << (i & 31);
+}
+static int get_bit(const uint32_t set[], int i) {
+    return i >= 0 && i < ACR_GEN1_SECTIONS && ((set[i >> 5] >> (i & 31)) & 1);
+}
+
+void acr_gen1_sections_active(const acr_gen1_sections *ss, int at, uint32_t set[ACR_GEN1_SECTIONS / 32]) {
+    memset(set, 0, ACR_GEN1_SECTIONS / 8);
+    if (at < 0 || at >= ACR_GEN1_SECTIONS || !ss->s[at].used) return;
+    const acr_gen1_section *s = &ss->s[at];
+    set_bit(set, at);
+    for (int k = 0; k < s->links; ++k) {
+        const uint16_t l = ss->link[s->link + k];
+        const int i = l & 0x1FF;
+        set_bit(set, i);
+        if ((l & 0x8000) && ss->s[i].used)          /* 0x800743EC: that one's links too */
+            for (int j = 0; j < ss->s[i].links; ++j) set_bit(set, ss->link[ss->s[i].link + j] & 0x1FF);
+    }
+}
+
+/* ---------------------------------------------------------------- reading */
+
+typedef struct reader {
+    const char *js;
+    jsmntok_t *t;
+    int n;
+    acr_gen1_mspec *s;
+    char *err;
+    size_t err_size;
+    int bad;
+} reader;
+
+static int skip(const reader *r, int i) {
+    int left = 1;
+    while (left > 0 && i < r->n) { left += r->t[i].size; --left; ++i; }
+    return i;
+}
+
+static int tok_is(const reader *r, int i, const char *str) {
+    const jsmntok_t *t = &r->t[i];
+    const int len = t->end - t->start;
+    return t->type == JSMN_STRING && (int)strlen(str) == len && !memcmp(r->js + t->start, str, (size_t)len);
+}
+
+static void tok_str(const reader *r, int i, char *out, size_t size) {
+    const jsmntok_t *t = &r->t[i];
+    size_t len = (size_t)(t->end - t->start);
+    if (len >= size) len = size - 1;
+    memcpy(out, r->js + t->start, len);
+    out[len] = 0;
+}
+
+/* Value of key `key` in object i, or -1. */
+static int get(const reader *r, int i, const char *key) {
+    if (i < 0 || r->t[i].type != JSMN_OBJECT) return -1;
+    int k = i + 1;
+    for (int e = 0; e < r->t[i].size; ++e) {
+        if (tok_is(r, k, key)) return k + 1;
+        k = skip(r, k + 1);
+    }
+    return -1;
+}
+
+static long tok_int(const reader *r, int i, long def) {
+    if (i < 0) return def;
+    const jsmntok_t *t = &r->t[i];
+    if (t->type != JSMN_PRIMITIVE && t->type != JSMN_STRING) return def;
+    char buf[32];
+    tok_str(r, i, buf, sizeof buf);
+    if (t->type == JSMN_PRIMITIVE && (buf[0] == 't' || buf[0] == 'f' || buf[0] == 'n'))
+        return buf[0] == 't' ? 1 : def;
+    char *e = NULL;
+    const long v = strtol(buf, &e, 0);
+    return e == buf ? def : v;
+}
+
+static void note(reader *r, const char *what, const char *name) {
+    acr_gen1_mspec *s = r->s;
+    char buf[32];
+    size_t a = strlen(what), b = strlen(name);
+    if (a > 8) a = 8;
+    if (a + b >= sizeof buf) b = sizeof buf - 1 - a;
+    memcpy(buf, what, a);
+    memcpy(buf + a, name, b);
+    buf[a + b] = 0;
+    for (int k = 0; k < s->notes; ++k)
+        if (!strcmp(s->note[k], buf)) return;
+    if (s->notes < ACR_GEN1_MSPEC_NOTES) memcpy(s->note[s->notes++], buf, a + b + 1);
+}
+
+static void fail(reader *r, const char *msg) {
+    if (!r->bad && r->err && r->err_size) {
+        strncpy(r->err, msg, r->err_size - 1);
+        r->err[r->err_size - 1] = 0;
+    }
+    r->bad = 1;
+}
+
+/* A number or a list of numbers into num[]: returns its first, *count. */
+static uint16_t numbers(reader *r, int i, uint8_t *count) {
+    acr_gen1_mspec *s = r->s;
+    const uint16_t first = s->nums;
+    *count = 0;
+    if (i < 0) return first;
+    if (r->t[i].type == JSMN_ARRAY) {
+        int k = i + 1;
+        for (int e = 0; e < r->t[i].size; ++e) {
+            if (s->nums >= ACR_GEN1_MSPEC_NUMS) { fail(r, "too many numbers"); break; }
+            s->num[s->nums++] = (int16_t)tok_int(r, k, 0);
+            ++*count;
+            k = skip(r, k);
+        }
+    } else if (s->nums < ACR_GEN1_MSPEC_NUMS) {
+        s->num[s->nums++] = (int16_t)tok_int(r, i, 0);
+        *count = 1;
+    }
+    return first;
+}
+
+static int flag_index(reader *r, int i) {
+    acr_gen1_mspec *s = r->s;
+    char name[24];
+    tok_str(r, i, name, sizeof name);
+    for (int k = 0; k < s->flags; ++k)
+        if (!strcmp(s->flag[k], name)) return k;
+    if (s->flags >= ACR_GEN1_MSPEC_FLAGS) { fail(r, "too many flags"); return 0; }
+    memcpy(s->flag[s->flags], name, sizeof name);
+    return s->flags++;
+}
+
+static int event_index(reader *r, int i) {
+    char id[24];
+    tok_str(r, i, id, sizeof id);
+    for (int k = 0; k < r->s->events; ++k)
+        if (!strcmp(r->s->ev[k].id, id)) return k;
+    note(r, "event?", id);
+    return -1;
+}
+
+static uint16_t new_cond(reader *r, uint8_t op) {
+    acr_gen1_mspec *s = r->s;
+    if (s->conds >= ACR_GEN1_MSPEC_CONDS) { fail(r, "too many conditions"); return 0; }
+    acr_gen1_mspec_cond *c = &s->cond[s->conds];
+    memset(c, 0, sizeof *c);
+    c->op = op;
+    return s->conds++;
+}
+
+static uint16_t cond_of(reader *r, int i);
+
+/* Children into kid[], kept together for the node that holds them. */
+static uint16_t group(reader *r, uint8_t op, const uint16_t *kids, int n) {
+    if (n == 1 && op == ACR_MSC_ALL) return kids[0];
+    const uint16_t c = new_cond(r, op);
+    acr_gen1_mspec *s = r->s;
+    s->cond[c].first = s->kids;
+    for (int k = 0; k < n; ++k) {
+        if (s->kids >= ACR_GEN1_MSPEC_CONDS) { fail(r, "too many conditions"); break; }
+        s->kid[s->kids++] = kids[k];
+        ++s->cond[c].count;
+    }
+    return c;
+}
+
+/* One key of a condition object (key token k, value k + 1); -1 = no node. */
+static int cond_key(reader *r, int k) {
+    const int v = k + 1;
+    acr_gen1_mspec_cond *c;
+    uint16_t id;
+#define SIMPLE(name_, op_) \
+    if (tok_is(r, k, name_)) { id = new_cond(r, op_); r->s->cond[id].a = (int32_t)tok_int(r, v, 0); return id; }
+    SIMPLE("ticks_after_load", ACR_MSC_TICKS_AFTER_LOAD)
+    SIMPLE("ticks_after_control", ACR_MSC_TICKS_AFTER_CONTROL)
+    SIMPLE("left_below", ACR_MSC_LEFT_BELOW)
+    SIMPLE("ap_zero", ACR_MSC_AP_ZERO)
+    SIMPLE("section_gone", ACR_MSC_SECTION_GONE)
+    SIMPLE("player_below_y", ACR_MSC_PLAYER_BELOW_Y)
+    SIMPLE("timer_left_le", ACR_MSC_TIMER_LEFT_LE)
+    SIMPLE("radio_showing", ACR_MSC_RADIO_SHOWING)
+#undef SIMPLE
+    if (tok_is(r, k, "all_destroyed")) return new_cond(r, ACR_MSC_ALL_DESTROYED);
+    if (tok_is(r, k, "radio_idle")) return new_cond(r, ACR_MSC_RADIO_IDLE);
+    if (tok_is(r, k, "after_event") || tok_is(r, k, "ticks_after")) {
+        const int after = tok_is(r, k, "after_event");
+        const int e = event_index(r, after ? v : get(r, v, "event"));
+        if (e < 0) return new_cond(r, ACR_MSC_UNSUPPORTED);
+        id = new_cond(r, after ? ACR_MSC_AFTER_EVENT : ACR_MSC_TICKS_AFTER);
+        c = &r->s->cond[id];
+        c->a = e;
+        c->b = after ? 0 : (int32_t)tok_int(r, get(r, v, "ticks"), 0);
+        return id;
+    }
+    if (tok_is(r, k, "destroyed") || tok_is(r, k, "player_in_section")) {
+        id = new_cond(r, tok_is(r, k, "destroyed") ? ACR_MSC_DESTROYED : ACR_MSC_PLAYER_IN_SECTION);
+        uint8_t n;
+        const uint16_t first = numbers(r, v, &n);
+        r->s->cond[id].first = first;
+        r->s->cond[id].count = n;
+        return id;
+    }
+    if (tok_is(r, k, "section_state")) {
+        id = new_cond(r, ACR_MSC_SECTION_STATE);
+        r->s->cond[id].a = (int32_t)tok_int(r, get(r, v, "section"), -1);
+        r->s->cond[id].b = (int32_t)tok_int(r, get(r, v, "state"), 0);
+        return id;
+    }
+    if (tok_is(r, k, "flag")) {
+        id = new_cond(r, ACR_MSC_FLAG);
+        r->s->cond[id].a = flag_index(r, v);
+        return id;
+    }
+    if (tok_is(r, k, "not")) {
+        const uint16_t inner = cond_of(r, v);
+        return group(r, ACR_MSC_NOT, &inner, 1);
+    }
+    if (tok_is(r, k, "all") || tok_is(r, k, "any")) {
+        uint16_t kids[16];
+        int n = 0, e = v + 1;
+        for (int j = 0; j < r->t[v].size && n < 16; ++j) { kids[n++] = cond_of(r, e); e = skip(r, e); }
+        return group(r, tok_is(r, k, "all") ? ACR_MSC_ALL : ACR_MSC_ANY, kids, n);
+    }
+    if (tok_is(r, k, "note") || tok_is(r, k, "src")) return -1;   /* words for people */
+    char name[24];
+    tok_str(r, k, name, sizeof name);
+    note(r, "cond:", name);
+    return new_cond(r, ACR_MSC_UNSUPPORTED);
+}
+
+static uint16_t cond_of(reader *r, int i) {
+    if (i < 0 || r->t[i].type != JSMN_OBJECT) return new_cond(r, ACR_MSC_TRUE);
+    uint16_t kids[16];
+    int n = 0, k = i + 1;
+    for (int e = 0; e < r->t[i].size; ++e) {
+        const int c = cond_key(r, k);
+        if (c >= 0 && n < 16) kids[n++] = (uint16_t)c;
+        k = skip(r, k + 1);
+    }
+    if (!n) return new_cond(r, ACR_MSC_TRUE);
+    return group(r, ACR_MSC_ALL, kids, n);
+}
+
+static void action(reader *r, int i) {
+    acr_gen1_mspec *s = r->s;
+    if (s->acts >= ACR_GEN1_MSPEC_ACTS) { fail(r, "too many actions"); return; }
+    acr_gen1_mspec_act *a = &s->act[s->acts];
+    memset(a, 0, sizeof *a);
+    int v;
+#define HAS(key_) ((v = get(r, i, key_)) >= 0)
+    if (HAS("message")) { a->op = ACR_MSA_MESSAGE; a->a = (int32_t)tok_int(r, v, 0); a->b = (int32_t)tok_int(r, get(r, i, "box"), 0); }
+    else if (HAS("spawn") || HAS("respawn_off")) {
+        a->op = HAS("spawn") ? ACR_MSA_SPAWN : ACR_MSA_RESPAWN_OFF;
+        a->first = numbers(r, v, &a->count);
+    }
+    else if (HAS("cutscene")) {
+        a->op = ACR_MSA_CUTSCENE;
+        a->a = (int32_t)tok_int(r, v, 0);
+        if (get(r, i, "hook") >= 0) note(r, "skip:", "cutscene hook");
+    }
+    else if (HAS("end")) { a->op = ACR_MSA_END; a->a = tok_is(r, v, "failed"); }
+    else if (HAS("set_flag")) { a->op = ACR_MSA_SET_FLAG; a->a = flag_index(r, v); }
+    else if (HAS("clear_flag")) { a->op = ACR_MSA_CLEAR_FLAG; a->a = flag_index(r, v); }
+    else if (HAS("start_timer")) {
+        a->op = ACR_MSA_START_TIMER;
+        a->a = (int32_t)tok_int(r, get(r, v, "ticks"), 0);
+        a->b = (int32_t)tok_int(r, get(r, v, "message"), -1);
+        a->c = (int32_t)tok_int(r, get(r, v, "code"), 0x100);
+    }
+    else if (HAS("stop_timer")) a->op = ACR_MSA_STOP_TIMER;
+    else if (HAS("music")) { a->op = ACR_MSA_MUSIC; a->a = (int32_t)tok_int(r, v, 0); }
+    else if (HAS("sound")) { a->op = ACR_MSA_SOUND; a->a = (int32_t)tok_int(r, v, 0); }
+    else if (HAS("unlock") || HAS("section_command")) {
+        a->op = HAS("unlock") ? ACR_MSA_UNLOCK : ACR_MSA_SECTION_COMMAND;
+        a->first = numbers(r, get(r, v, "sections"), &a->count);
+        a->a = (int32_t)tok_int(r, get(r, v, a->op == ACR_MSA_UNLOCK ? "message" : "cmd"), 0);
+    }
+    else if (HAS("remove_point")) { a->op = ACR_MSA_REMOVE_POINT; a->a = (int32_t)tok_int(r, v, 0); }
+    else if (HAS("give_part")) { a->op = ACR_MSA_GIVE_PART; a->a = (int32_t)tok_int(r, v, 0); }
+    else if (HAS("raven_beaten")) { a->op = ACR_MSA_RAVEN_BEATEN; a->a = (int32_t)tok_int(r, v, 0); }
+    else if (HAS("hold_controls")) { a->op = ACR_MSA_HOLD_CONTROLS; a->a = (int32_t)tok_int(r, v, 0); }
+    else if (HAS("fade")) {
+        a->op = ACR_MSA_FADE;
+        a->a = (int32_t)tok_int(r, get(r, v, "ticks"), 0);
+        const int to = get(r, v, "to");
+        a->b = to >= 0 && tok_is(r, to, "white");
+    }
+    else if (HAS("keep_alive")) { a->op = ACR_MSA_KEEP_ALIVE; a->a = (int32_t)tok_int(r, v, 0); }
+    else if (HAS("note")) a->op = ACR_MSA_NOTE;
+    else {
+        char name[24] = "?";
+        if (r->t[i].type == JSMN_OBJECT && r->t[i].size) tok_str(r, i + 1, name, sizeof name);
+        note(r, "act:", name);
+        a->op = ACR_MSA_NOTE;
+    }
+#undef HAS
+    if (a->op == ACR_MSA_REMOVE_POINT || a->op == ACR_MSA_KEEP_ALIVE) {
+        static const char *const k_names[] = { [ACR_MSA_REMOVE_POINT] = "remove_point", [ACR_MSA_KEEP_ALIVE] = "keep_alive" };
+        note(r, "act:", k_names[a->op]);
+    }
+    ++s->acts;
+}
+
+typedef struct kind_name { const char *name; uint8_t kind; } kind_name;
+static const kind_name k_kinds[] = {
+    { "prop", ACR_GEN1_KIND_PROP }, { "mt-short", ACR_GEN1_KIND_MT_SHORT },
+    { "cannon-20000", ACR_GEN1_KIND_CANNON }, { "launcher", ACR_GEN1_KIND_LAUNCHER },
+};
+static const char *const k_roles[] = { "enemy", "target", "ally", "prop", "vehicle", "cutscene" };
+
+int acr_gen1_mspec_parse(const char *json, size_t len, acr_gen1_mspec *out, char *err, size_t err_size) {
+    memset(out, 0, sizeof *out);
+    if (err && err_size) err[0] = 0;
+    jsmn_parser p;
+    jsmn_init(&p);
+    const int need = jsmn_parse(&p, json, len, NULL, 0);
+    if (need <= 0) {
+        if (err && err_size) strncpy(err, "not JSON", err_size - 1);
+        return 0;
+    }
+    jsmntok_t *t = malloc(sizeof *t * (size_t)need);
+    if (!t) return 0;
+    jsmn_init(&p);
+    reader r = { json, t, jsmn_parse(&p, json, len, t, (unsigned)need), out, err, err_size, 0 };
+    if (r.n <= 0 || t[0].type != JSMN_OBJECT || !tok_is(&r, get(&r, 0, "format"), "acg1-mission-spec/1")) {
+        fail(&r, "not an acg1-mission-spec/1 file");
+        free(t);
+        return 0;
+    }
+    tok_str(&r, get(&r, 0, "game"), out->game, sizeof out->game);
+    out->slot = (uint8_t)tok_int(&r, get(&r, 0, "slot"), 0);
+    tok_str(&r, get(&r, 0, "name"), out->name, sizeof out->name);
+    out->full = tok_is(&r, get(&r, 0, "detail"), "full");
+    out->player_start = (uint8_t)tok_int(&r, get(&r, get(&r, get(&r, 0, "player"), "start"), "placement"), 0);
+
+    int v = get(&r, 0, "units");
+    if (v >= 0 && t[v].type == JSMN_ARRAY) {
+        int k = v + 1;
+        for (int e = 0; e < t[v].size; ++e, k = skip(&r, k)) {
+            if (out->units >= ACR_GEN1_MSPEC_UNITS) break;
+            acr_gen1_mspec_unit *u = &out->unit[out->units++];
+            u->type = (uint8_t)tok_int(&r, get(&r, k, "type"), 0);
+            tok_str(&r, get(&r, k, "kind"), u->kind_name, sizeof u->kind_name);
+            u->kind = ACR_GEN1_KIND_OTHER;
+            for (size_t j = 0; j < sizeof k_kinds / sizeof k_kinds[0]; ++j)
+                if (!strcmp(k_kinds[j].name, u->kind_name)) u->kind = k_kinds[j].kind;
+            if (u->kind == ACR_GEN1_KIND_OTHER) note(&r, "kind:", u->kind_name);
+            const int role = get(&r, k, "role");
+            for (size_t j = 0; role >= 0 && j < sizeof k_roles / sizeof k_roles[0]; ++j)
+                if (tok_is(&r, role, k_roles[j])) u->role = (uint8_t)j;
+        }
+    }
+    v = get(&r, 0, "cutscenes");
+    if (v >= 0 && t[v].type == JSMN_ARRAY) {
+        int k = v + 1;
+        for (int e = 0; e < t[v].size && out->cuts < ACR_GEN1_MSPEC_CUTS; ++e, k = skip(&r, k)) {
+            uint8_t n;
+            out->cut[out->cuts].n = (uint8_t)tok_int(&r, get(&r, k, "n"), 0);
+            out->cut[out->cuts].ticks = (uint16_t)tok_int(&r, get(&r, k, "ticks"), 0);
+            out->cut[out->cuts].first = numbers(&r, get(&r, k, "takes"), &n);
+            out->cut[out->cuts].count = n;
+            ++out->cuts;
+        }
+    }
+    v = get(&r, 0, "effects");
+    if (v >= 0 && t[v].type == JSMN_ARRAY) {
+        int k = v + 1;
+        for (int e = 0; e < t[v].size; ++e, k = skip(&r, k)) {
+            const int kind = get(&r, k, "kind");
+            if (kind >= 0 && tok_is(&r, kind, "smoke_emitter")) out->smoke_wrecks = 1;
+            else if (kind >= 0) { char name[24]; tok_str(&r, kind, name, sizeof name); note(&r, "fx:", name); }
+        }
+    }
+    /* Events: ids first (after_event may name a later one), then the rest. */
+    v = get(&r, 0, "events");
+    if (v >= 0 && t[v].type == JSMN_ARRAY) {
+        int k = v + 1;
+        for (int e = 0; e < t[v].size; ++e, k = skip(&r, k)) {
+            if (out->events >= ACR_GEN1_MSPEC_EVENTS) { fail(&r, "too many events"); break; }
+            tok_str(&r, get(&r, k, "id"), out->ev[out->events++].id, sizeof out->ev[0].id);
+        }
+        k = v + 1;
+        for (int e = 0; e < out->events; ++e, k = skip(&r, k)) {
+            acr_gen1_mspec_event *ev = &out->ev[e];
+            ev->once = (uint8_t)tok_int(&r, get(&r, k, "once"), 0);
+            ev->when = cond_of(&r, get(&r, k, "when"));
+            ev->first_act = (uint8_t)out->acts;
+            const int d = get(&r, k, "do");
+            if (d >= 0 && t[d].type == JSMN_ARRAY) {
+                int a = d + 1;
+                for (int j = 0; j < t[d].size; ++j, a = skip(&r, a)) action(&r, a);
+            }
+            ev->acts = (uint8_t)(out->acts - ev->first_act);
+        }
+    }
+    if (get(&r, 0, "raven") >= 0 && t[get(&r, 0, "raven")].size) note(&r, "", "raven list");
+    free(t);
+    return !r.bad;
+}
+
+int acr_gen1_mspec_kind(const acr_gen1_mspec *s, int type, int *role) {
+    for (int k = 0; k < s->units; ++k)
+        if (s->unit[k].type == type) {
+            if (role) *role = s->unit[k].role;
+            return s->unit[k].kind;
+        }
+    if (role) *role = ACR_GEN1_ROLE_ENEMY;
+    return ACR_GEN1_KIND_UNKNOWN;
+}
+
+/* ---------------------------------------------------------------- running */
+
+static acr_gen1_unit *unit_of(acr_gen1_battle *b, int record) {
+    for (int u = 0; u < b->units; ++u)
+        if (b->unit[u].record == record) return &b->unit[u];
+    return NULL;
+}
+
+/* A placement destroyed (record byte 3). One the engine has no unit for
+ * (no model, or not on a floor) counts as destroyed, as one without a
+ * handler does in the game. */
+static int gone(acr_gen1_battle *b, int record) {
+    const acr_gen1_unit *u = unit_of(b, record);
+    return !u || u->down || u->ap <= 0;
+}
+
+static void spawn(acr_gen1_unit *u) {
+    if (!u || !u->wait || u->down) return;
+    u->active = 1;
+    u->wait = ACR_GEN1_WAIT_NONE;
+    u->age = 0;
+}
+
+static void say(acr_gen1_mspec_run *run, int line, int box) {
+    run->radio = (int16_t)line;
+    run->radio_box = (uint8_t)box;
+    run->radio_left = ACR_GEN1_MSPEC_RADIO_TICKS;
+    ++run->radio_serial;
+}
+
+static void post(acr_gen1_mspec_run *run, int kind, int v) {
+    run->out[run->out_serial % ACR_GEN1_MSPEC_OUTBOX].kind = (uint8_t)kind;
+    run->out[run->out_serial % ACR_GEN1_MSPEC_OUTBOX].v = (int16_t)v;
+    ++run->out_serial;
+}
+
+/* The player's feet (fighter 0, or the first team-0 fighter standing), game axes. */
+static int player_at(const acr_gen1_battle *b, int32_t p[3]) {
+    const int n = acr_gen1_battle_fighters(b);
+    for (int i = 0; i < n; ++i) {
+        const acr_gen1_fighter *f = &b->f[i];
+        if (acr_gen1_battle_team(b, i) != 0 || f->ap <= 0) continue;
+        p[0] = ACR_GX(f->ac.x / 64); p[1] = f->ac.y / 64; p[2] = f->ac.z / 64;
+        return 1;
+    }
+    return 0;
+}
+
+static int cond(acr_gen1_battle *b, int ci) {
+    const acr_gen1_mission *m = &b->mission;
+    const acr_gen1_mspec *s = m->spec;
+    const acr_gen1_mspec_run *run = &m->run;
+    const acr_gen1_mspec_cond *c = &s->cond[ci];
+    switch (c->op) {
+    case ACR_MSC_TRUE: return 1;
+    case ACR_MSC_ALL:
+        for (int k = 0; k < c->count; ++k) if (!cond(b, s->kid[c->first + k])) return 0;
+        return 1;
+    case ACR_MSC_ANY:
+        for (int k = 0; k < c->count; ++k) if (cond(b, s->kid[c->first + k])) return 1;
+        return 0;
+    case ACR_MSC_NOT: return !cond(b, s->kid[c->first]);
+    case ACR_MSC_TICKS_AFTER_LOAD: return run->tick >= (uint32_t)c->a;
+    case ACR_MSC_AFTER_EVENT: return (run->fired >> c->a) & 1;
+    case ACR_MSC_TICKS_AFTER_CONTROL: return run->control_at >= 0 && run->tick - (uint32_t)run->control_at >= (uint32_t)c->a;
+    case ACR_MSC_TICKS_AFTER:
+        return ((run->fired >> c->a) & 1) && run->tick - run->fired_at[c->a] >= (uint32_t)c->b;
+    case ACR_MSC_DESTROYED:
+        for (int k = 0; k < c->count; ++k) if (!gone(b, s->num[c->first + k])) return 0;
+        return 1;
+    case ACR_MSC_ALL_DESTROYED:
+    case ACR_MSC_LEFT_BELOW: {
+        int left = 0;
+        for (int u = 0; u < b->units; ++u) left += b->unit[u].record >= 4 && !gone(b, b->unit[u].record);
+        return c->op == ACR_MSC_ALL_DESTROYED ? left == 0 : left < c->a;
+    }
+    case ACR_MSC_AP_ZERO: {
+        const acr_gen1_unit *u = unit_of(b, c->a);
+        return u && u->active && u->ap <= 0;
+    }
+    case ACR_MSC_SECTION_STATE: {
+        const int d = acr_gen1_door_find(&b->gim, c->a);
+        if (d >= 0) {   /* doors: 1 opening (3 open, 4 / 6 for good: past opening) */
+            const int st = b->gim.door[d].state;
+            return c->b == 1 ? st == 1 || st == 3 || st == 4 || st == 6 : st == c->b;
+        }
+        const int l = acr_gen1_lift_find(&b->gim, c->a);
+        return l >= 0 && b->gim.lift[l].way == c->b;
+    }
+    case ACR_MSC_SECTION_GONE: {
+        const int k = acr_gen1_breakable_find(&b->gim, c->a);
+        return k >= 0 && b->gim.breakable[k].hp <= 0;
+    }
+    case ACR_MSC_PLAYER_IN_SECTION:
+        for (int k = 0; k < c->count; ++k) if (run->player_section == s->num[c->first + k]) return 1;
+        return 0;
+    case ACR_MSC_PLAYER_BELOW_Y: {
+        int32_t p[3];
+        return player_at(b, p) && p[1] > c->a;
+    }
+    case ACR_MSC_TIMER_LEFT_LE: return m->clock && m->clock <= (uint32_t)c->a;
+    case ACR_MSC_RADIO_IDLE: return run->radio < 0;
+    case ACR_MSC_RADIO_SHOWING: return run->radio == c->a;
+    case ACR_MSC_FLAG: return (run->flags >> c->a) & 1;
+    default: return 0;
+    }
+}
+
+static void end_mission(acr_gen1_mission *m, int failed) {
+    if (m->end_ticks) return;                        /* the first request stands (M+0x0C) */
+    if (failed) m->flags |= ACR_GEN1_MISSION_FAIL;
+    m->end_ticks = 100;
+}
+
+static void run_action(acr_gen1_battle *b, const acr_gen1_mspec_act *a) {
+    acr_gen1_mission *m = &b->mission;
+    const acr_gen1_mspec *s = m->spec;
+    acr_gen1_mspec_run *run = &m->run;
+    switch (a->op) {
+    case ACR_MSA_MESSAGE: say(run, a->a, a->b); break;
+    case ACR_MSA_SPAWN:
+        for (int k = 0; k < a->count; ++k) spawn(unit_of(b, s->num[a->first + k]));
+        break;
+    case ACR_MSA_CUTSCENE:
+        /* Skipped: what it takes is made at once (mission-spec.md 3.8). */
+        for (int c = 0; c < s->cuts; ++c)
+            if (s->cut[c].n == a->a)
+                for (int k = 0; k < s->cut[c].count; ++k)
+                    if (s->num[s->cut[c].first + k] >= 4) spawn(unit_of(b, s->num[s->cut[c].first + k]));
+        break;
+    case ACR_MSA_END: end_mission(m, a->a); break;
+    case ACR_MSA_SET_FLAG: run->flags |= (uint16_t)(1u << a->a); break;
+    case ACR_MSA_CLEAR_FLAG: run->flags &= (uint16_t)~(1u << a->a); break;
+    case ACR_MSA_START_TIMER:
+        m->clock = (uint16_t)a->a;
+        run->clock_message = (int16_t)a->b;
+        run->clock_failed = (uint8_t)((a->c & 0x100) != 0);
+        break;
+    case ACR_MSA_STOP_TIMER: m->clock = 0; break;
+    case ACR_MSA_MUSIC: post(run, ACR_MSO_MUSIC, a->a); break;
+    case ACR_MSA_SOUND: post(run, ACR_MSO_SOUND, a->a); break;
+    case ACR_MSA_UNLOCK:
+        for (int k = 0; k < a->count; ++k) {
+            const int d = acr_gen1_door_find(&b->gim, s->num[a->first + k]);
+            if (d >= 0) b->gim.door[d].radio = 0;   /* the locked line cleared: the door works */
+        }
+        if (a->a) say(run, a->a, 0);
+        break;
+    case ACR_MSA_SECTION_COMMAND:
+        for (int k = 0; k < a->count; ++k) {
+            const int d = acr_gen1_door_find(&b->gim, s->num[a->first + k]);
+            if (d < 0) continue;
+            /* 0x8200 + k: 0 open, 1 open and unlock (for good), 2 close */
+            if (a->a == 1) acr_gen1_door_unlock(&b->gim, d);
+            else acr_gen1_door_set_state(&b->gim, d, a->a == 2 ? 2 : 1);
+        }
+        break;
+    case ACR_MSA_GIVE_PART: post(run, ACR_MSO_GIVE_PART, a->a); break;
+    case ACR_MSA_RAVEN_BEATEN: post(run, ACR_MSO_RAVEN, a->a); break;
+    case ACR_MSA_HOLD_CONTROLS: run->hold = (uint16_t)a->a; break;
+    case ACR_MSA_FADE: post(run, a->b ? ACR_MSO_FADE_WHITE : ACR_MSO_FADE_BLACK, a->a); break;
+    case ACR_MSA_RESPAWN_OFF:     /* respawning placements (flag 0x10) aren't played yet */
+    default: break;
+    }
+}
+
+void acr_gen1_mspec_start(acr_gen1_battle *b, const acr_gen1_mspec *spec, const acr_gen1_sections *sections) {
+    acr_gen1_mission *m = &b->mission;
+    memset(&m->run, 0, sizeof m->run);
+    m->spec = spec;
+    m->sections = sections && sections->count ? sections : NULL;
+    if (!spec) return;
+    acr_gen1_mspec_run *run = &m->run;
+    run->on = 1;
+    run->control_at = -1;
+    run->radio = -1;
+    run->player_section = -1;
+    run->clock_message = -1;
+    run->frozen = 1;                         /* the start sequence holds the first tick too */
+    m->clock = 0;
+    for (int u = 0; u < b->units; ++u) {
+        acr_gen1_unit *un = &b->unit[u];
+        if (un->record < 4) continue;
+        int role;
+        un->kind = (uint8_t)acr_gen1_mspec_kind(spec, un->type, &role);
+        acr_gen1_unit_set_kind(b, u, spec->slot, un->kind);
+        if (role == ACR_GEN1_ROLE_ALLY) un->team = 0;
+        un->active = 0;
+        un->wait = (un->pflags & ACR_GEN1_RECORD_LATE) ? ACR_GEN1_WAIT_HIDDEN : ACR_GEN1_WAIT_SECTION;
+    }
+}
+
+int acr_gen1_mspec_frozen(const acr_gen1_battle *b) {
+    const acr_gen1_mspec_run *run = &b->mission.run;
+    return run->on && (run->frozen || run->hold);
+}
+
+/* Placements waiting for their section: checked 4 a tick, as the game's
+ * 0x8007F20C (records (tick mod 16) + 4, then every 16th). */
+static void spawn_by_section(acr_gen1_battle *b) {
+    acr_gen1_mission *m = &b->mission;
+    acr_gen1_mspec_run *run = &m->run;
+    uint32_t set[ACR_GEN1_SECTIONS / 32];
+    int32_t p[3];
+    if (m->sections && player_at(b, p)) {
+        run->player_section = (int16_t)acr_gen1_section_find(m->sections, run->player_section, p);
+        acr_gen1_sections_active(m->sections, run->player_section, set);
+    }
+    for (int r = (int)(run->tick & 15) + 4; r < 64; r += 16) {
+        acr_gen1_unit *u = unit_of(b, r);
+        if (!u || u->wait != ACR_GEN1_WAIT_SECTION) continue;
+        if (!m->sections || get_bit(set, u->section)) spawn(u);
+    }
+}
+
+void acr_gen1_mspec_tick(acr_gen1_battle *b) {
+    acr_gen1_mission *m = &b->mission;
+    acr_gen1_mspec_run *run = &m->run;
+    const acr_gen1_mspec *s = m->spec;
+    if (!run->on || !s) return;
+    /* Start sequence (0x8009105C). */
+    if (run->tick == 0) { run->frozen = 1; say(run, ACR_GEN1_MSPEC_START_LINE, 200); }
+    if (run->tick == ACR_GEN1_MSPEC_START_SOUND) post(run, ACR_MSO_SOUND, ACR_GEN1_MSPEC_SOUND_START);
+    if (run->tick == ACR_GEN1_MSPEC_START_TICKS) { run->frozen = 0; run->control_at = (int32_t)run->tick; }
+    if (run->radio >= 0 && run->radio_left && !--run->radio_left) run->radio = -1;
+    if (run->hold) --run->hold;
+    spawn_by_section(b);
+    /* Destroyed guns keep smoking (an effects entry "smoke_emitter"). */
+    if (s->smoke_wrecks)
+        for (int u = 0; u < b->units; ++u)
+            if (b->unit[u].down && (b->unit[u].kind == ACR_GEN1_KIND_CANNON)) b->unit[u].smoke = 1;
+    /* The mission clock (0x80090FD8): at 1 tick left its line and its ending. */
+    if (m->clock && !run->frozen) {
+        if (m->clock == 1) {
+            if (run->clock_message >= 0) say(run, run->clock_message, 0);
+            end_mission(m, run->clock_failed);
+        }
+        --m->clock;
+    }
+    /* Every-tick hooks stop once an ending is requested (M+0x0C & 0x381). */
+    if (!m->end_ticks)
+        for (int e = 0; e < s->events; ++e) {
+            const acr_gen1_mspec_event *ev = &s->ev[e];
+            if (ev->once && ((run->fired >> e) & 1)) continue;
+            if (!cond(b, ev->when)) continue;
+            if (!((run->fired >> e) & 1)) run->fired_at[e] = run->tick;
+            run->fired |= 1u << e;
+            for (int k = 0; k < ev->acts; ++k) run_action(b, &s->act[ev->first_act + k]);
+            if (m->end_ticks) break;
+        }
+    ++run->tick;
+}
+
+/* ---------------------------------------------------------------- built in */
+
+typedef struct mspec_file { const char *name; const char *text; size_t len; } mspec_file;
+extern const mspec_file acr_gen1_mspec_files[];
+extern const int acr_gen1_mspec_file_count;
+
+int acr_gen1_mspec_builtin_count(void) { return acr_gen1_mspec_file_count; }
+
+const char *acr_gen1_mspec_builtin_name(int i) {
+    return i >= 0 && i < acr_gen1_mspec_file_count ? acr_gen1_mspec_files[i].name : NULL;
+}
+
+const char *acr_gen1_mspec_builtin(const char *game, int slot, size_t *len) {
+    char want[24];
+    const size_t g = strlen(game);
+    if (g > 8 || slot < 0 || slot > 99) return NULL;
+    memcpy(want, game, g);
+    want[g] = '-';
+    want[g + 1] = 'm';
+    want[g + 2] = (char)('0' + slot / 10);
+    want[g + 3] = (char)('0' + slot % 10);
+    want[g + 4] = 0;
+    for (int i = 0; i < acr_gen1_mspec_file_count; ++i)
+        if (!strcmp(acr_gen1_mspec_files[i].name, want)) {
+            if (len) *len = acr_gen1_mspec_files[i].len;
+            return acr_gen1_mspec_files[i].text;
+        }
+    return NULL;
+}

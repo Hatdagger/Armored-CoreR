@@ -1,0 +1,177 @@
+{
+ "format": "acg1-mission-spec/1",
+ "game": "moa",
+ "slot": 17,
+ "name": "Defend Laboratory",
+ "detail": "outline",
+ "data": "moa-m17.json",
+ "module": {
+  "every_tick": "0x800A1DAC"
+ },
+ "player": {
+  "start": {
+   "placement": 0,
+   "src": "guess"
+  }
+ },
+ "units": [
+  {
+   "type": 1,
+   "kind": "enemy-ac",
+   "role": "enemy",
+   "note": "placements 4-9, three waves of two (list 0x800A8748)",
+   "brain": "0x800A7CC0",
+   "ac": {"record_offset": "0x6EF0", "model": 178, "team": 2, "team_word": "0x2", "state": "biped", "waypoint_group": "2, 3 or 4 by placement", "fly_height_range": 0, "fly_height_from": "target height", "src": "enemy-ac.md", "layer": "gate attackers with MT bodies. Per-tick 0x800A1898 swaps between two records like mission 7 type 4 (hold record 0x800A777C); the handler picks the waypoint group (2, 3 or 4) from the placement the unit came from"}
+  },
+  {
+   "type": 2,
+   "kind": "enemy-ac",
+   "role": "target",
+   "note": "placement 10 (flag 0x40)",
+   "name": "Hustler One",
+   "brain": "0x800A8204",
+   "ac": {"record_offset": "0x7434", "model": 206, "team": 2, "team_word": "0x102", "state": "biped", "waypoint_group": 4, "fly_height_range": 0, "fly_height_from": "target height", "src": "enemy-ac.md"}
+  },
+  {
+   "type": 3,
+   "kind": "prop",
+   "role": "prop",
+   "note": "placements 11-13"
+  }
+ ],
+ "gimmicks": [],
+ "points": [],
+ "objectives": [
+  {
+   "id": "waves",
+   "text": "Stop the three waves",
+   "done_when": {
+    "destroyed": [
+     4,
+     5,
+     6,
+     7,
+     8,
+     9
+    ]
+   }
+  },
+  {
+   "id": "hustler",
+   "text": "Defeat Hustler One",
+   "done_when": {
+    "ap_zero": 10
+   }
+  }
+ ],
+ "fail": [],
+ "events": [
+  {
+   "id": "wave2",
+   "when": {
+    "destroyed": [
+     4,
+     5
+    ]
+   },
+   "do": [
+    {
+     "spawn": [
+      6,
+      7
+     ]
+    }
+   ],
+   "once": true,
+   "src": "code"
+  },
+  {
+   "id": "wave3",
+   "when": {
+    "destroyed": [
+     6,
+     7
+    ]
+   },
+   "do": [
+    {
+     "spawn": [
+      8,
+      9
+     ]
+    }
+   ],
+   "once": true,
+   "src": "code"
+  },
+  {
+   "id": "hustler",
+   "when": {
+    "destroyed": [
+     8,
+     9
+    ]
+   },
+   "do": [
+    {
+     "spawn": [
+      10
+     ]
+    }
+   ],
+   "once": true,
+   "src": "code",
+   "note": "gate lines 73 / 71 / 72 / 74; COM 75 on his first hit"
+  },
+  {
+   "id": "win",
+   "when": {
+    "ap_zero": 10
+   },
+   "do": [
+    {
+     "keep_alive": 10
+    },
+    {
+     "cutscene": 0,
+     "code": "0x800"
+    },
+    {
+     "end": "complete",
+     "code": "0x80"
+    }
+   ],
+   "once": true,
+   "src": "code"
+  }
+ ],
+ "cutscenes": [
+  {
+   "n": 0,
+   "ticks": 150,
+   "takes": [
+    0,
+    10
+   ]
+  }
+ ],
+ "effects": [],
+ "raven": [],
+ "results": {
+  "extra_lines": null
+ },
+ "after": {
+  "next_mission": null
+ },
+ "unsure": [
+  "Outline: built from missions.md \"How each mission is won\" (every-tick hook read) and the data half; delays, radio timing and cutscene contents still to read.",
+  "No gate-lost failure exists in the code despite the briefing.",
+  "Waves 2-3 are flag 0x40 placements spawned by the module (spawn calls not pinned)."
+ ],
+ "src": {
+  "objectives": "code",
+  "events": "code (missions.md)",
+  "units": "code (survey) + data",
+  "player": "guess"
+ }
+}

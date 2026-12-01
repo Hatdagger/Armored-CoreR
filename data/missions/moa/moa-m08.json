@@ -1,0 +1,153 @@
+{
+ "format": "acg1-mission-spec/1",
+ "game": "moa",
+ "slot": 8,
+ "name": "Cavern Invasion",
+ "detail": "outline",
+ "data": "moa-m08.json",
+ "module": {
+  "every_tick": "0x800A2300"
+ },
+ "player": {
+  "start": {
+   "placement": 0,
+   "src": "guess"
+  }
+ },
+ "units": [
+  {
+   "type": 3,
+   "kind": "enemy-ac",
+   "role": "enemy",
+   "note": "placement 4",
+   "name": "Evil Kiss",
+   "brain": "0x800A81D4",
+   "ac": {"record_offset": "0x7404", "model": 207, "team": 2, "team_word": "0x102", "state": "biped", "waypoint_group": 0, "fly_height_range": 3000, "fly_height_from": "own floor", "src": "enemy-ac.md"}
+  },
+  {
+   "type": 1,
+   "kind": "enemy-ac",
+   "role": "enemy",
+   "note": "placements 11-20 (AP 4,500)",
+   "brain": "0x800A7C4C",
+   "ac": {"record_offset": "0x6E7C", "model": 166, "team": 2, "team_word": "0x2", "state": "biped", "waypoint_group": 0, "fly_height_range": 0, "fly_height_from": "target height", "src": "enemy-ac.md", "layer": "ten units with MT bodies (model 166) run by the AC library"}
+  },
+  {
+   "type": 2,
+   "kind": "turret-b",
+   "rules": "enemy-units.md §8a",
+   "role": "enemy",
+   "note": "placements 5-10"
+  },
+  {
+   "type": 4,
+   "kind": "prop",
+   "role": "prop",
+   "note": "placement 21 (flag 0x40)"
+  }
+ ],
+ "gimmicks": [],
+ "points": [
+  {
+   "point": 4,
+   "role": "exit_box"
+  },
+  {
+   "point": 6,
+   "role": "pickup",
+   "note": "hidden part WX-ED2 (inventory 212), COM 164"
+  },
+  {
+   "point": 3,
+   "role": "zone",
+   "note": "radio 41-43 (ACR)"
+  }
+ ],
+ "objectives": [
+  {
+   "id": "evilkiss",
+   "text": "Destroy Evil Kiss",
+   "done_when": {
+    "destroyed": [
+     4
+    ]
+   }
+  },
+  {
+   "id": "escape",
+   "text": "Evacuate",
+   "done_when": {
+    "player_in_box": {
+     "point": 4
+    }
+   }
+  }
+ ],
+ "fail": [],
+ "events": [
+  {
+   "id": "ek_down",
+   "when": {
+    "destroyed": [
+     4
+    ]
+   },
+   "do": [
+    {
+     "raven_beaten": 17
+    },
+    {
+     "message": 44
+    }
+   ],
+   "once": true,
+   "src": "code"
+  },
+  {
+   "id": "win",
+   "when": {
+    "after_event": "ek_down",
+    "player_in_box": {
+     "point": 4
+    }
+   },
+   "do": [
+    {
+     "message": 153,
+     "box": 200
+    },
+    {
+     "end": "complete",
+     "code": "0x80"
+    }
+   ],
+   "once": true,
+   "src": "code"
+  }
+ ],
+ "cutscenes": [],
+ "effects": [],
+ "raven": [
+  {
+   "placement": 4,
+   "arena_rank": 17,
+   "name": "Evil Kiss"
+  }
+ ],
+ "results": {
+  "extra_lines": null
+ },
+ "after": {
+  "next_mission": null
+ },
+ "unsure": [
+  "Outline: built from missions.md \"How each mission is won\" (every-tick hook read) and the data half; delays, radio timing and cutscene contents still to read.",
+  "Exit box limits: x -4,768..-2,976, y -1,780..12, z -9,536..-7,232 (from the point)."
+ ],
+ "src": {
+  "objectives": "code",
+  "events": "code (missions.md)",
+  "units": "code (survey) + data",
+  "player": "guess"
+ }
+}

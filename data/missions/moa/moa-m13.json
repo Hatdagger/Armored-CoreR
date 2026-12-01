@@ -1,0 +1,152 @@
+{
+ "format": "acg1-mission-spec/1",
+ "game": "moa",
+ "slot": 13,
+ "name": "Assault Transports",
+ "detail": "outline",
+ "data": "moa-m13.json",
+ "module": {
+  "every_tick": "0x800A4FA0"
+ },
+ "player": {
+  "start": {
+   "placement": 0,
+   "src": "guess"
+  }
+ },
+ "units": [
+  {
+   "type": 2,
+   "kind": "vehicle",
+   "role": "target",
+   "note": "placements 4-6, trucks: route point 4 > 5 from spawn (flag 0x80)"
+  },
+  {
+   "type": 3,
+   "kind": "mt-7000",
+   "rules": "enemy-units.md §8c",
+   "role": "enemy",
+   "note": "placements 7-10"
+  },
+  {
+   "type": 1,
+   "kind": "flyer-gun-missile",
+   "was": "walker-2gun",
+   "rules": "enemy-units.md §8d",
+   "role": "enemy",
+   "note": "placements 11-14, reinforcements (flag 0x40)"
+  },
+  {
+   "type": 4,
+   "kind": "prop",
+   "role": "cutscene",
+   "note": "placement 15: flyover, takes the camera on spawn and removes itself"
+  }
+ ],
+ "gimmicks": [],
+ "points": [
+  {
+   "points": [
+    4,
+    5
+   ],
+   "role": "route"
+  }
+ ],
+ "objectives": [
+  {
+   "id": "all",
+   "text": "Destroy the trucks and MTs",
+   "done_when": {
+    "all_destroyed": true
+   }
+  }
+ ],
+ "fail": [
+  {
+   "id": "escape",
+   "fail_when": {
+    "hook_event": 0
+   },
+   "note": "a truck reached point 5"
+  }
+ ],
+ "events": [
+  {
+   "id": "reinforce",
+   "when": {
+    "left_below": 8
+   },
+   "do": [
+    {
+     "message": 93
+    },
+    {
+     "spawn": [
+      11,
+      12,
+      13,
+      14
+     ]
+    }
+   ],
+   "once": true,
+   "src": "code"
+  },
+  {
+   "id": "escape",
+   "when": {
+    "hook_event": 0
+   },
+   "do": [
+    {
+     "message": 158
+    },
+    {
+     "end": "failed",
+     "code": "0x100"
+    }
+   ],
+   "once": true,
+   "src": "code",
+   "note": "flag 0x800AABFC; the truck is removed"
+  },
+  {
+   "id": "win",
+   "when": {
+    "all_destroyed": true
+   },
+   "do": [
+    {
+     "message": 153,
+     "box": 200
+    },
+    {
+     "end": "complete",
+     "code": "0x80"
+    }
+   ],
+   "once": true,
+   "src": "code"
+  }
+ ],
+ "cutscenes": [],
+ "effects": [],
+ "raven": [],
+ "results": {
+  "extra_lines": null
+ },
+ "after": {
+  "next_mission": null
+ },
+ "unsure": [
+  "Outline: built from missions.md \"How each mission is won\" (every-tick hook read) and the data half; delays, radio timing and cutscene contents still to read.",
+  "Placement 15's camera takeover (M+0x12 = 0xFFFF, M+0x0C bits 0x2400) while it flies."
+ ],
+ "src": {
+  "objectives": "code",
+  "events": "code (missions.md)",
+  "units": "code (survey) + data",
+  "player": "guess"
+ }
+}

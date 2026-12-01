@@ -558,6 +558,15 @@ static void moa_tick(acr_gen1_battle *b, int map) {
     }
 }
 
+void acr_gen1_mission_start_spec(acr_gen1_battle *b, int map, const acr_gen1_mspec *spec,
+                                 const acr_gen1_sections *sections) {
+    acr_gen1_mission_start(b, map);
+    if (!b->mission.map || !spec) return;
+    acr_gen1_mspec_start(b, spec, sections);
+}
+
+int acr_gen1_mission_half_damage(const acr_gen1_battle *b) { return b->mission.map != 0; }
+
 int acr_gen1_mission_players_down(const acr_gen1_battle *b) {
     const int n = acr_gen1_battle_fighters(b);
     for (int i = 0; i < n; ++i)
@@ -595,6 +604,13 @@ void acr_gen1_mission_tick(acr_gen1_battle *b) {
     if (m->own) { if (!acr_gen1_mission_players_down(b)) own_tick(b); return; }
     if (!m->map || m->result) return;
     if (acr_gen1_mission_players_down(b)) return;   /* the player (co-op: both) is down: the script stops */
+    if (m->run.on) {                                /* played from its spec */
+        const int ending = m->end_ticks != 0;
+        acr_gen1_mspec_tick(b);
+        if (ending && !--m->end_ticks)
+            m->result = m->flags & ACR_GEN1_MISSION_FAIL ? ACR_GEN1_MISSION_FAILED : ACR_GEN1_MISSION_DONE;
+        return;
+    }
     if (m->end_ticks) {
         if (!--m->end_ticks)
             m->result = m->flags & ACR_GEN1_MISSION_FAIL ? ACR_GEN1_MISSION_FAILED : ACR_GEN1_MISSION_DONE;
