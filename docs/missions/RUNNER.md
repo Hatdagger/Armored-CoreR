@@ -49,6 +49,11 @@ A spec is played when its `"detail"` is `"full"`. Switch with the environment va
 | `cannon-20000` (m15, m1) | `ACR_GEN1_BRAIN_CANNON` | m15 type 1: wakes within 7,500, seeking shell (missile row 5), 1 shot then 30 ticks; m15 type 3: wakes within 10,000, sight line every 10 ticks, 1 shot then 120 ticks, none in its first 120 |
 | `launcher` (m15, m1) | `ACR_GEN1_BRAIN_LAUNCHER` | target within 12,500: 4 seeking missiles (row 4) 8 ticks apart, then 200 ticks; first volley after 200 |
 
+| `mt-7000` (m12, m6, m13, m16) | the platform MT brain | enemy-units.md 8c: the same fire rule as the platform's light MT (checked line by line there), so it keeps that brain; no new rules |
+| `mt-short-b` (m2) | `ACR_GEN1_BRAIN_MT_SHORT` | wakes within 4,000; closes in beyond 2,500 to a spot within 4,000; inside 2,500 a weighted pick (table read in 8b); sight 4,000 +-1,024; 10 shots one every 3 ticks, then 0-7 ticks (counted on aim); first burst after 10 ticks on aim. Not played: bumping a wall (half the time a new goal), removal with no floor |
+| `turret-burst` (m5 type 1) | `ACR_GEN1_BRAIN_CANNON` | wakes within 5,000, sight 10,000, pitch -768..+256, turns 16; 5 shots one every 2 ticks, then 2; no sight-line test; shot 900 / 10,000 |
+| `turret-single` (m5 type 2) | `ACR_GEN1_BRAIN_CANNON` | as above, pitch -512..+256; sight line every 10 ticks; 1 shot, then 60 ticks (counted aimed or not) |
+
 The aim box (range, up / down, left / right off the unit's facing) and the gun's turn rate are per kind in
 `k_kind_rules`. Distances are real ones (the game's target picker uses doubled numbers; already halved).
 
@@ -69,12 +74,14 @@ The aim box (range, up / down, left / right off the unit's facing) and the gun's
 
 `acr-mspec-check` lists the gaps per spec. Besides those:
 
-- **Kinds:** `enemy-ac` (14 missions; `enemy-ac.md` §10 describes the record player), `mt-7000`, `big-mt`,
-  `turret-b`, `turret-burst`, `turret-single`, `drone-missile`, `mt-short-b`, `emitter-3`, `vehicle` (routes), and
+- **Kinds:** `enemy-ac` (14 missions; `enemy-ac.md` §10 describes the record player), `big-mt`,
+  `turret-b` (its range is a placement field nobody has traced: ACG1PLUS live test 101), `drone-missile`, `emitter-3`, `vehicle` (routes), and
   the four flyers (`flyer-gun-missile`, `hover-gun-shell`, `heli-gun-bomb`, `flyer-indoor`), which need a flying
   mover. Until a kind is played, its units keep the old MT / turret brain.
-- **Conditions:** `player_in_box`, `point_gone`, `hook_event` (event points aren't imported yet: map block 9).
-- **Actions:** `remove_point`, `keep_alive`; `respawn_off` and placement flag `0x10` (respawning; m2).
+- **Conditions:** `hook_event` (route ends, watchers: the vehicles aren't played). Event points are imported now
+  (`point` lines in `sections.txt`) and `player_in_box`, `point_gone`, `remove_point` work; pickups (using a point:
+  m2 / m8 / m9 / m12 hidden parts, m9's container) and watcher points (class 0xF4) aren't played.
+- **Actions:** `keep_alive`; `respawn_off` and placement flag `0x10` (respawning; m2).
 - **Spawning by trigger zone** (placement flag bit 0): treated as spawning by section.
 - **Out of area** (area boxes = event points of class 249) and the pause dialog's quit.
 - **Sounds and music:** the missions engine's sound and music numbers aren't matched to the import's sounds yet
@@ -93,3 +100,12 @@ The aim box (range, up / down, left / right off the unit's facing) and the gun's
 4. Remove the map's hand-written case from `acr_gen1_mission.c` (it no longer runs once the spec is `full`).
 5. Play it with `ACR_MISSION_SPECS=all` before marking it full, and compare with the real game (the log prints
    what the spec did: `mission spec: ...`).
+
+## Ravens beaten in missions (owner rule, 2026-11-30)
+
+A spec's `raven_beaten` action takes that Raven out of the arena list (`arena_mission_raven` ->
+`acr_gen1_arena_set_absent`, arena.toml keeps it). The existing "absent" rules apply: the player can still pick
+him and gets "Opponent unavailable, default win." (no money, no part), then "unable to compete". When the Final
+Mission (19) is won, `arena_mission_game_end` -> `acr_gen1_arena_game_end` puts back every opponent still absent
+(one already handled by a default win keeps its win). **Open:** is slot 19 the end of MoA, and should the
+default win count in the arena's win total?

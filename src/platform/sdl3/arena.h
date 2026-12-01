@@ -60,6 +60,9 @@ const rogue_fight *arena_fight_info(void);
 /* Emblem unlocks: arena a's opponent at disc rank r has been beaten at least
  * once (the ladder's DEFEATED); how many places arena a has (0 none). */
 int arena_beaten(int a, int disc_rank);
+/* Missions (docs/missions/RUNNER.md): a Raven beaten in a mission leaves the list; the game's end brings them back. */
+void arena_mission_raven(int rank);
+void arena_mission_game_end(void);
 int arena_places(int a);
 /* The imported arena opponent whose AC is called `ac` (any arena), or NULL. */
 const acr_gen1_rogue_foe *arena_find_ac(const char *ac);

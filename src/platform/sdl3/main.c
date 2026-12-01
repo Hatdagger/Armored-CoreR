@@ -4508,6 +4508,16 @@ int main(int argc, char **argv) {
                                                           "part", "Raven beaten" };
                     const int kind_ = r_->out[seen_out % ACR_GEN1_MSPEC_OUTBOX].kind;
                     SDL_Log("mission spec: %s %d", k_out_[kind_ < 7 ? kind_ : 0], r_->out[seen_out % ACR_GEN1_MSPEC_OUTBOX].v);
+                    if (kind_ == ACR_MSO_RAVEN) arena_mission_raven(r_->out[seen_out % ACR_GEN1_MSPEC_OUTBOX].v);
+                }
+                /* Master of Arena ends with the Final Mission (19: to confirm with the owner): the Ravens
+                 * missions took out of the arena list come back. */
+                static uint8_t game_end_done;
+                if (r_->tick < 2) game_end_done = 0;
+                if (!game_end_done && battle.mission.spec && battle.mission.spec->slot == 19 &&
+                    battle.mission.result == ACR_GEN1_MISSION_DONE) {
+                    game_end_done = 1;
+                    arena_mission_game_end();
                 }
             }
             if (battle.mission.map) {      /* the map's script: log each step it takes */

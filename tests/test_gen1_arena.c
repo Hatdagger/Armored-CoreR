@@ -294,6 +294,22 @@ static void test_save_round_trip(void) {
     EXPECT(r.a[2].places == 0);
 }
 
+/* A Raven beaten in a mission leaves the list until the game's end (MoA's Final Mission). */
+static void test_game_end_brings_ravens_back(void) {
+    acr_gen1_arena s;
+    acr_gen1_arena_new(&s, &g_w);
+    EXPECT(acr_gen1_arena_set_absent(&s, 0, 29));
+    EXPECT(acr_gen1_arena_set_absent(&s, 0, 16));
+    EXPECT(acr_gen1_arena_absent_at(&s, 0, 29) == ACR_GEN1_ARENA_ABSENT);
+    acr_gen1_arena_payout p;
+    EXPECT(!acr_gen1_arena_result(&s, &g_w, 0, 29, 1, &p));     /* can't be fought meanwhile */
+    s.a[0].absent[15] = ACR_GEN1_ARENA_ABSENT_DONE;               /* one already handled by a default win */
+    EXPECT(acr_gen1_arena_game_end(&s, 0) == 1);
+    EXPECT(acr_gen1_arena_absent_at(&s, 0, 29) == ACR_GEN1_ARENA_PRESENT);
+    EXPECT(s.a[0].absent[15] == ACR_GEN1_ARENA_ABSENT_DONE);      /* keeps its win */
+    EXPECT(acr_gen1_arena_game_end(&s, 0) == 0 && acr_gen1_arena_game_end(&s, 9) == 0);
+}
+
 /* "Opponent unavailable, default win." / "Opponent is unable to compete." */
 static void test_absent_default_win(void) {
     acr_gen1_arena s;
@@ -401,6 +417,7 @@ int main(void) {
     test_leg_arena_and_champion();
     test_save_round_trip();
     test_absent_default_win();
+    test_game_end_brings_ravens_back();
     if (failures) { printf("%d failure(s)\n", failures); return 1; }
     printf("gen1 arena: all passed\n");
     return 0;

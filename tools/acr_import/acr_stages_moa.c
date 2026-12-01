@@ -938,6 +938,42 @@ static int write_sections(const char *dir, const chunk *c8) {
     return fclose(f) == 0;
 }
 
+/* ---- event points (map block 9 = file chunk 10, classes = block 8 = chunk 9) ----
+ *
+ * 128 records of 32 bytes: s16 x y z, s16 type at +6 (-1 = none), 8 bytes
+ * unread, then +16..+29 the point's two events (or, for zones and exit
+ * boxes, signed box limits in +16..+21). The type indexes the map's own
+ * class table (chunk 9: u32 count, 24-byte records: u16 flags, radius,
+ * height, class). Appended to sections.txt:
+ *
+ *   point <n> <type> <class> <flags> <radius> <height> <x y z> <14 bytes from +16>
+ *
+ * Game axes. Missions use them as exit boxes, pickups, route points and
+ * watchers (mission-spec.md 3.2, missions.md "Event points"). */
+static int write_points(const char *dir, const chunk *cls, const chunk *pts) {
+    char path[1200];
+    snprintf(path, sizeof path, "%s/sections.txt", dir);
+    FILE *f = fopen(path, "a");
+    if (!f) return 0;
+    if (pts->n >= OBJ_RECORDS * OBJ_SIZE) {
+        const unsigned ncls = cls->n >= 4 ? u32(cls->p) : 0;
+        for (unsigned i = 0; i < OBJ_RECORDS; ++i) {
+            const uint8_t *r = pts->p + i * OBJ_SIZE;
+            const int type = s16(r + 6);
+            if (type < 0) continue;
+            unsigned fl = 0, rad = 0, hei = 0, kl = 0;
+            if ((unsigned)type < ncls && 4 + 24u * ((unsigned)type + 1) <= cls->n) {
+                const uint8_t *c = cls->p + 4 + 24u * (unsigned)type;
+                fl = u16(c); rad = u16(c + 2); hei = u16(c + 4); kl = u16(c + 6);
+            }
+            fprintf(f, "point %u %d %u %u %u %u %d %d %d", i, type, kl, fl, rad, hei, s16(r), s16(r + 2), s16(r + 4));
+            for (int k = 16; k < 30; ++k) fprintf(f, " %u", r[k]);
+            fprintf(f, "\n");
+        }
+    }
+    return fclose(f) == 0;
+}
+
 /* ---- moving map parts (doors) ----
  *
  * The mission engine's area loader (FDAT 207 0x80077A9C-0x80077CFC) copies
@@ -1135,7 +1171,7 @@ static int export_one(const char *unpacked_dir, unsigned s, unsigned id, int pp,
         snprintf(cpath, sizeof cpath, "%s/GG/COM/FDAT/%03u.bin", unpacked_dir, s * 5);
         size_t cn = 0;
         uint8_t *code = read_all(cpath, &cn);
-        const int ok = write_gimmicks(dir, &ch[8], code, cn) && write_sections(dir, &ch[8]);
+        const int ok = write_gimmicks(dir, &ch[8], code, cn) && write_sections(dir, &ch[8]) && write_points(dir, &ch[9], &ch[10]);
         free(code);
         if (!ok) {
             free(d);

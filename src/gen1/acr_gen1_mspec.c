@@ -18,10 +18,26 @@ static const char *next_line(const char *p) {
 }
 
 /* sections.txt (acr-import, acr_stages_moa.c):
- *   section <n> <flags> <lo x y z> <hi x y z> <centre x y z> <links> <link...> */
+ *   section <n> <flags> <lo x y z> <hi x y z> <centre x y z> <links> <link...>
+ *   point <n> <type> <class> <flags> <radius> <height> <x y z> <14 bytes> */
 int acr_gen1_sections_parse(const char *text, acr_gen1_sections *out) {
     memset(out, 0, sizeof *out);
     for (const char *p = text; p && *p; p = next_line(p)) {
+        if (strncmp(p, "point ", 6) == 0) {      /* point <n> <type> <class> <flags> <radius> <height> <x y z> <14 bytes> */
+            char *q = (char *)p + 6;
+            const long n = strtol(q, &q, 10);
+            long v[9 + 14];
+            const long type = strtol(q, &q, 10), cls = strtol(q, &q, 10);
+            for (int k = 0; k < 3 + 3; ++k) v[k] = strtol(q, &q, 10);
+            for (int k = 6; k < 9 + 14; ++k) v[k] = strtol(q, &q, 10);
+            if (n < 0 || n >= ACR_GEN1_POINTS) continue;
+            acr_gen1_point *pt = &out->point[n];
+            pt->used = 1; pt->type = (int16_t)type; pt->cls = (int16_t)cls;
+            pt->flags = (uint16_t)v[0]; pt->radius = (uint16_t)v[1]; pt->height = (uint16_t)v[2];
+            for (int k = 0; k < 3; ++k) pt->pos[k] = (int16_t)v[3 + k];
+            for (int k = 0; k < 14; ++k) pt->b[k] = (uint8_t)v[6 + k];
+            continue;
+        }
         if (strncmp(p, "section ", 8) != 0) continue;
         char *q = (char *)p + 8;
         const long n = strtol(q, &q, 10);
@@ -286,6 +302,12 @@ static int cond_key(reader *r, int k) {
         r->s->cond[id].count = n;
         return id;
     }
+    if (tok_is(r, k, "player_in_box") || tok_is(r, k, "point_gone")) {
+        const int box = tok_is(r, k, "player_in_box");
+        id = new_cond(r, box ? ACR_MSC_PLAYER_IN_BOX : ACR_MSC_POINT_GONE);
+        r->s->cond[id].a = (int32_t)tok_int(r, box ? get(r, v, "point") : v, -1);
+        return id;
+    }
     if (tok_is(r, k, "section_state")) {
         id = new_cond(r, ACR_MSC_SECTION_STATE);
         r->s->cond[id].a = (int32_t)tok_int(r, get(r, v, "section"), -1);
@@ -380,7 +402,6 @@ static void action(reader *r, int i) {
         a->op = ACR_MSA_NOTE;
     }
 #undef HAS
-    if (a->op == ACR_MSA_REMOVE_POINT) note(r, "act:", "remove_point");    /* read, not played yet */
     if (a->op == ACR_MSA_KEEP_ALIVE) note(r, "act:", "keep_alive");
     ++s->acts;
 }
@@ -389,6 +410,9 @@ typedef struct kind_name { const char *name; uint8_t kind; } kind_name;
 static const kind_name k_kinds[] = {
     { "prop", ACR_GEN1_KIND_PROP }, { "mt-short", ACR_GEN1_KIND_MT_SHORT },
     { "cannon-20000", ACR_GEN1_KIND_CANNON }, { "launcher", ACR_GEN1_KIND_LAUNCHER },
+    { "mt-short-b", ACR_GEN1_KIND_MT_SHORT_B }, { "turret-burst", ACR_GEN1_KIND_TURRET_BURST },
+    { "turret-single", ACR_GEN1_KIND_TURRET_SINGLE },
+    { "mt-7000", ACR_GEN1_KIND_MT_7000 },    /* enemy-units.md 8c: the light MT, same fire rule as the platform MT brain */
 };
 static const char *const k_roles[] = { "enemy", "target", "ally", "prop", "vehicle", "cutscene" };
 
@@ -591,6 +615,22 @@ static int cond(acr_gen1_battle *b, int ci) {
         int32_t p[3];
         return player_at(b, p) && p[1] > c->a;
     }
+    case ACR_MSC_PLAYER_IN_BOX: {
+        /* The box the init hook builds from a point: pos + signed bytes x 256 (16-bit, as the game). */
+        const acr_gen1_sections *ss = m->sections;
+        int32_t p[3];
+        if (!ss || c->a < 0 || c->a >= ACR_GEN1_POINTS || !ss->point[c->a].used || !player_at(b, p)) return 0;
+        if ((run->points_gone[c->a >> 5] >> (c->a & 31)) & 1) return 0;
+        const acr_gen1_point *pt = &ss->point[c->a];
+        for (int k = 0; k < 3; ++k) {
+            const int16_t lo = (int16_t)(uint16_t)(pt->pos[k] + (int8_t)pt->b[k] * 256);
+            const int16_t hi = (int16_t)(uint16_t)(pt->pos[k] + (int8_t)pt->b[3 + k] * 256);
+            if (p[k] < lo || p[k] > hi) return 0;
+        }
+        return 1;
+    }
+    case ACR_MSC_POINT_GONE:
+        return c->a >= 0 && c->a < ACR_GEN1_POINTS && ((run->points_gone[c->a >> 5] >> (c->a & 31)) & 1);
     case ACR_MSC_TIMER_LEFT_LE: return m->clock && m->clock <= (uint32_t)c->a;
     case ACR_MSC_RADIO_IDLE: return run->radio < 0;
     case ACR_MSC_RADIO_SHOWING: return run->radio == c->a;
@@ -647,6 +687,9 @@ static void run_action(acr_gen1_battle *b, const acr_gen1_mspec_act *a) {
             if (a->a == 1) acr_gen1_door_unlock(&b->gim, d);
             else acr_gen1_door_set_state(&b->gim, d, a->a == 2 ? 2 : 1);
         }
+        break;
+    case ACR_MSA_REMOVE_POINT:
+        if (a->a >= 0 && a->a < ACR_GEN1_POINTS) run->points_gone[a->a >> 5] |= 1u << (a->a & 31);
         break;
     case ACR_MSA_GIVE_PART: post(run, ACR_MSO_GIVE_PART, a->a); break;
     case ACR_MSA_RAVEN_BEATEN: post(run, ACR_MSO_RAVEN, a->a); break;

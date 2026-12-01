@@ -185,6 +185,12 @@ void acr_gen1_arena_pay(acr_gen1_hangar *h, const acr_gen1_arena_payout *p);
  * ACR_ARENA_ABSENT test switch too). One already handled stays handled.
  * 1 = marked. */
 int acr_gen1_arena_set_absent(acr_gen1_arena *s, int a, int disc_rank);
+/* The end of a game (Master of Arena's Final Mission won): every opponent a
+ * mission took out of the list comes back (owner rule, 2026-11-30: a Raven
+ * beaten in a mission leaves the arena list until the game's end). Only
+ * opponents still absent are touched: one already handled by a default win
+ * keeps its win. Returns how many came back. */
+int acr_gen1_arena_game_end(acr_gen1_arena *s, int a);
 /* The presence of the opponent at rank `rank` (ACR_GEN1_ARENA_*; PRESENT
  * for the player or no one). */
 int acr_gen1_arena_absent_at(const acr_gen1_arena *s, int a, int rank);
