@@ -29,6 +29,12 @@ static int g_bind[CT_COUNT] = {
 
 #define TRIGGER_ON 8000
 
+/* Stick scheme per player slot: 0 classic, 1 Dual Analog. */
+static int g_dual[2];
+
+int controls_dual_analog(int slot) { return g_dual[slot & 1]; }
+void controls_set_dual_analog(int slot, int on) { g_dual[slot & 1] = on ? 1 : 0; }
+
 /* ---- keyboard ---- */
 
 static const char *const k_key_action[CK_COUNT] = {
@@ -175,6 +181,8 @@ void controls_load(void) {
     for (int a = 0; a < CK_COUNT; ++a)
         for (int b = 0; b < a; ++b) clash |= key[a] == key[b];
     if (!clash) memcpy(g_key, key, sizeof g_key);
+    g_dual[0] = file_value(t, "sticks_p1", 0) == 1;
+    g_dual[1] = file_value(t, "sticks_p2", 0) == 1;
     SDL_free(t);
 }
 
@@ -189,6 +197,8 @@ int controls_save(void) {
     n += SDL_snprintf(text + n, sizeof text - (size_t)n, "# Keyboard: SDL scancodes.\n");
     for (int a = 0; a < CK_COUNT && n < (int)sizeof text - 80; ++a)
         n += SDL_snprintf(text + n, sizeof text - (size_t)n, "%s = %d   # %s\n", k_key_key[a], g_key[a], key_name(g_key[a]));
+    n += SDL_snprintf(text + n, sizeof text - (size_t)n,
+                      "# Sticks per player: 0 classic, 1 Dual Analog.\nsticks_p1 = %d\nsticks_p2 = %d\n", g_dual[0], g_dual[1]);
     return SDL_SaveFile(path, text, (size_t)n);
 }
 
@@ -252,9 +262,11 @@ SDL_JoystickID controls_event_pad(const SDL_Event *e) {
 
 /* ---- the page ---- */
 
-/* Rows: the tab's actions, then STANDARD LAYOUT and BACK. */
-static int row_count(const controls_ui *ui) { return (ui->tab ? CK_COUNT : CT_COUNT) + 2; }
+/* Rows: the tab's actions, then (controller tab) the two players' stick
+ * schemes, then STANDARD LAYOUT and BACK. */
 static int actions(const controls_ui *ui) { return ui->tab ? CK_COUNT : CT_COUNT; }
+static int schemes(const controls_ui *ui) { return ui->tab ? 0 : 2; }
+static int row_count(const controls_ui *ui) { return actions(ui) + schemes(ui) + 2; }
 
 static void say(controls_ui *ui, const char *t) {
     SDL_strlcpy(ui->message, t, sizeof ui->message);
@@ -271,16 +283,24 @@ int controls_input(controls_ui *ui, garage_action a) {
     if (a == GA_UP) ui->cur = (ui->cur + rows - 1) % rows;
     if (a == GA_DOWN) ui->cur = (ui->cur + 1) % rows;
     if (a == GA_LEFT || a == GA_RIGHT || a == GA_PREV_TAB || a == GA_NEXT_TAB) {
-        const int extra = ui->cur - actions(ui);   /* 0 STANDARD LAYOUT, 1 BACK, < 0 an action */
+        const int extra = ui->cur - actions(ui) - schemes(ui);   /* 0 STANDARD LAYOUT, 1 BACK, < 0 an action or scheme */
         ui->tab = !ui->tab;
-        if (extra >= 0) ui->cur = actions(ui) + extra;
+        if (extra >= 0) ui->cur = actions(ui) + schemes(ui) + extra;
         else if (ui->cur >= actions(ui)) ui->cur = actions(ui) - 1;
         return 0;
     }
     if (a == GA_CANCEL) { controls_save(); return 1; }
     if (a != GA_OK) return 0;
     if (ui->cur < actions(ui)) { ui->waiting = 1; return 0; }
-    if (ui->cur == actions(ui)) {   /* STANDARD LAYOUT, for this tab only */
+    if (ui->cur < actions(ui) + schemes(ui)) {   /* a player's sticks: CLASSIC <-> DUAL ANALOG */
+        const int slot = ui->cur - actions(ui);
+        g_dual[slot] = !g_dual[slot];
+        controls_save();
+        say(ui, g_dual[slot] ? "L STICK WALK / STRAFE, R STICK TURN / TILT."
+                             : "L STICK / D-PAD WALK AND TURN, AS ON THE DISC.");
+        return 0;
+    }
+    if (ui->cur == actions(ui) + schemes(ui)) {   /* STANDARD LAYOUT, for this tab only (not the stick schemes) */
         if (ui->tab) memcpy(g_key, k_key_default, sizeof g_key);
         else memcpy(g_bind, k_default, sizeof g_bind);
         controls_save();
@@ -352,12 +372,12 @@ int controls_capture(controls_ui *ui, const SDL_Event *e) {
 void controls_draw(controls_ui *ui, float hud_w, int elapsed_ms) {
     if (ui->message_ms > 0) ui->message_ms -= elapsed_ms;
     const float w = 460, lx = hud_w * 0.5f - w * 0.5f;
-    const int rows = row_count(ui), acts = actions(ui);
+    const int rows = row_count(ui), acts = actions(ui), sch = schemes(ui);
     const float step = ui->tab ? 20.0f : 22.0f;
     ui_back(hud_w);
     ui_header(hud_w, "SYSTEM", "CONTROLS", ui->tab ? " CONTROLLER  [KEYBOARD]" : "[CONTROLLER]  KEYBOARD ");
     ui_panel(lx, 40, w, 60 + rows * step);
-    acr_hud_text(lx + 16, 52, ui->tab ? "THE ARROW KEYS ALSO MOVE AND TURN (FIXED)" : "MOVE AND TURN: LEFT STICK OR D-PAD (FIXED)", DIM);
+    acr_hud_text(lx + 16, 52, ui->tab ? "THE ARROW KEYS ALSO MOVE AND TURN (FIXED)" : "D-PAD: MOVE AND TURN (FIXED). STICKS: BELOW", DIM);
     for (int r = 0; r < rows; ++r) {
         const float y = 76 + r * step;
         const int sel = r == ui->cur;
@@ -367,8 +387,12 @@ void controls_draw(controls_ui *ui, float hud_w, int elapsed_ms) {
             if (sel && ui->waiting) acr_hud_text(lx + 220, y, ui->tab ? "PRESS A KEY..." : "PRESS A BUTTON...", BAD);
             else acr_hud_text(lx + 220, y, ui->tab ? key_name(g_key[r]) : input_name(g_bind[r]),
                               sel ? 0xff : 0xe4, sel ? 0xec : 0xe0, sel ? 0xc8 : 0xd4);
+        } else if (r < acts + sch) {
+            const int slot = r - acts;
+            acr_hud_text(lx + 16, y, slot ? "P2 STICKS" : "P1 STICKS", sel ? 0xff : 0xe4, sel ? 0xec : 0xe0, sel ? 0xc8 : 0xd4);
+            acr_hud_text(lx + 220, y, g_dual[slot] ? "DUAL ANALOG" : "CLASSIC", sel ? 0xff : 0xe4, sel ? 0xec : 0xe0, sel ? 0xc8 : 0xd4);
         } else {
-            acr_hud_text(lx + 16, y, r == acts ? "STANDARD LAYOUT" : "BACK", sel ? 0xff : 0xe4, sel ? 0xec : 0xe0, sel ? 0xc8 : 0xd4);
+            acr_hud_text(lx + 16, y, r == acts + sch ? "STANDARD LAYOUT" : "BACK", sel ? 0xff : 0xe4, sel ? 0xec : 0xe0, sel ? 0xc8 : 0xd4);
         }
     }
     ui_footer(hud_w, ui->waiting ? "BACK / ESC CANCEL" : "A CHANGE   LEFT/RIGHT TAB   B BACK",

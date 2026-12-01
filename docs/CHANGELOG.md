@@ -2,6 +2,45 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-11-30: Dual Analog step 2: the setting, and the sticks scale walk, strafe, turn and look
+
+**Why.** Owner: go on to step 2 (project doc `modern-controls.md`). See docs/DUAL-ANALOG.md.
+
+**Now.**
+- SYSTEM > SETTINGS > CONTROLS, controller tab: **P1 STICKS / P2 STICKS**, CLASSIC or DUAL ANALOG (`sticks_p1`,
+  `sticks_p2` in controls.toml; default CLASSIC).
+- Dual Analog: left stick walks and strafes, right stick turns and tilts the view, by how far each is pushed
+  (`read_input` fills the stick bytes through `acr_stick`). D-pad and mapped buttons still work as a full push.
+- Sim (`ACR_DUAL_*`): the walk animation plays slower on a part push (root motion with it, no sliding; floor 25 %);
+  the turn cap follows (right x / 127)^1.5; the tilt is proportional up to 60 % of AC1's speed, then ramps to AC1's
+  when held at the edge. A full push is exactly AC1. Only with stick bytes, never for modern pilots or AI.
+- `ACR_REPLAY_RULES` 19 → 20: the match hash takes the two new per-AC values (`walk_acc`, `look_hold`). Fights
+  without sticks play as in 19 (checked: the tripwire fight is identical with the new values left out of the hash).
+- README: the setting, and the credit line (VanLaser's True Analogs patches).
+
+**Files.**
+- `src/gen1/acr_gen1_sim.{h,c}` (ACR_DUAL_* stand-ins, `walk_acc`, `look_hold`, walk / turn / look scaling),
+  `src/gen1/acr_gen1_match.c` (hash), `src/net/acr_replay.h` (rules 20).
+- `src/platform/sdl3/controls.{h,c}` (setting, page rows, file), `src/platform/sdl3/main.c` (`read_input`).
+- `tests/test_gen1_sim.c` (full push = button; half push half the ground; floor; let go; turn cap; look ramp;
+  modern ignores sticks), `tests/test_replay.c` (golden for rules 20).
+- `docs/DUAL-ANALOG.md`, `README.md`.
+
+**How to switch back.**
+- **One setting:** both players to CLASSIC on the CONTROLS page: no stick bytes, play exactly as before.
+- **Revert:** `git revert -m 1 <merge>` on main (rules go back to 19; replays from this build are then refused).
+
+**To test (owner, on a real DualShock).**
+1. CONTROLS: set P1 STICKS to DUAL ANALOG. In a fight: small left-stick pushes should walk slowly without the feet
+   sliding; a full push should match CLASSIC's walk.
+2. Right stick: small pushes turn slowly for fine aim; full push = CLASSIC's turn. Up / down tilts slowly, and held
+   at the edge speeds up to the normal tilt speed. Check for drift with the sticks let go.
+3. Diagonal pushes (forward + strafe) should never feel faster than CLASSIC.
+4. Compare with the True Analogs patch's feel: it should be smoother from small pushes.
+5. Two players split screen, P2 on DUAL ANALOG: same.
+6. Online with one player on DUAL ANALOG: watch the rollback count on the netplay screen while moving the sticks.
+   If it is much higher than with CLASSIC, tell me (the fix is rounding the stick values).
+
 ## 2026-11-30: Dual Analog step 1: shared stick shaping, 7-byte pads, replays store the sticks
 
 **Why.** Owner: build step 1 of the control schemes (project doc `modern-controls.md`, "Build order"). See

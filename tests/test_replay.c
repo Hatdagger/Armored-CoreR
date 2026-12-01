@@ -20,9 +20,9 @@ static int failures;
  * wrongly) and put the three numbers the failing test prints in here. If it
  * was not on purpose, the change broke replays and online play between
  * builds: fix the change instead. */
-#define GOLDEN_RULES   19
-#define GOLDEN_HASH    0x6D0E8620u
-#define GOLDEN_STREAM  0x975B6463u   /* 2026-11-30: file format 2 (7-byte pads); the fight (hash) is unchanged */
+#define GOLDEN_RULES   20
+#define GOLDEN_HASH    0xEACAAC60u   /* 20: the hash takes the Dual Analog walk / look state (the fight is as in 19) */
+#define GOLDEN_STREAM  0xF8A099DBu
 #define GOLDEN_BYTES   20938u
 
 /* ---------------- the fight (as tests/test_rollback.c sets it up) ---------------- */

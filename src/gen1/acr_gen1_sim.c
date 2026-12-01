@@ -75,6 +75,50 @@ static int stick_dir(uint16_t yaw, acr_gen1_input in, int32_t *dx, int32_t *dz) 
     return 1;
 }
 
+/* --- Dual Analog (ACR_DUAL_* in the header) --- */
+
+static int dual(acr_gen1_input in) {
+    return !in.modern && (in.stick_lx || in.stick_ly || in.stick_rx || in.stick_ry);
+}
+
+static int stick_length(int a, int b) {
+    const uint32_t len = isqrt64((uint64_t)((int64_t)a * a + (int64_t)b * b));
+    return len > 127 ? 127 : (int)len;
+}
+
+/* The walk's speed this tick, of 127. Full for the original pad, with no
+ * direction held (the step under way ends as in AC1), or on a full push. */
+static int dual_walk_speed(acr_gen1_input in) {
+    if (!dual(in) || (!in.move && !in.strafe)) return 127;
+    const int len = stick_length(in.stick_lx, in.stick_ly);
+    if (!len) return 127;                       /* the d-pad on a Dual Analog pad */
+    const int lo = 127 * ACR_DUAL_MOVE_MIN_PCT / 100;
+    return len < lo ? lo : len;
+}
+
+/* The turn speed's cap: the legs' own, times (right x / 127)^1.5. */
+static int32_t dual_turn_cap(int32_t tm, acr_gen1_input in) {
+    if (!dual(in) || !in.stick_rx) return tm;
+    const int64_t r = in.stick_rx < 0 ? -in.stick_rx : in.stick_rx;
+    const int64_t num = r * isqrt64((uint64_t)r << 16);        /* r^1.5 x 256 */
+    const int64_t den = 127 * (int64_t)isqrt64((uint64_t)127 << 16);
+    const int32_t cap = (int32_t)(tm * num / den);
+    return cap < 1 ? 1 : cap;
+}
+
+/* The tilt speed this step, in percent of AC1's (advance). */
+static int dual_look_pct(acr_gen1_ac *ac, acr_gen1_input in, int64_t rn, int64_t rd) {
+    if (!dual(in) || !in.stick_ry || in.look == 2 || !in.look) { ac->look_hold = 0; return 100; }
+    const int d = in.stick_ry < 0 ? -in.stick_ry : in.stick_ry;
+    const int edge = 127 * ACR_DUAL_LOOK_EDGE_PCT / 100;
+    if (d < edge) { ac->look_hold = 0; return ACR_DUAL_LOOK_PROP_PCT * d / edge; }
+    const int32_t full = ACR_DUAL_LOOK_EDGE_TICKS * 256;
+    int32_t h = ac->look_hold + (int32_t)(256 * rn / rd);
+    if (h > full) h = full;
+    ac->look_hold = (uint16_t)h;
+    return ACR_DUAL_LOOK_PROP_PCT + (100 - ACR_DUAL_LOOK_PROP_PCT) * h / full;
+}
+
 static void set_anim(acr_gen1_ac *ac, uint8_t anim) {
     ac->anim = anim;
     ac->anim_frame = 0;
@@ -209,8 +253,16 @@ static void walk_pick(acr_gen1_ac *ac, const acr_gen1_ac_def *def, acr_gen1_inpu
 
 /* One tick of the step under way. Returns 1 when no step is left: this
  * one has ended, or there was none (standing, or a walk with no track). */
-static int walk_step(acr_gen1_ac *ac, int32_t *mx, int32_t *mz) {
-    if (!ac->span_left) return 1;
+static int walk_step(acr_gen1_ac *ac, int32_t *mx, int32_t *mz, int speed) {
+    if (!ac->span_left) { ac->walk_acc = 0; return 1; }
+    /* Dual Analog: a frame plays each time the speed adds up to 127. */
+    if (speed < 127) {
+        ac->walk_acc = (uint8_t)(ac->walk_acc + speed);
+        if (ac->walk_acc < 127) return 0;
+        ac->walk_acc = (uint8_t)(ac->walk_acc - 127);
+    } else {
+        ac->walk_acc = 0;
+    }
     *mx += acr_gen1_stepper_next(&ac->step[0]) * 64;
     (void)acr_gen1_stepper_next(&ac->step[1]);
     *mz += acr_gen1_stepper_next(&ac->step[2]) * 64;
@@ -799,7 +851,7 @@ void acr_gen1_ac_tick(acr_gen1_ac *ac, const acr_gen1_ac_def *def, acr_gen1_inpu
     if (in.turn && turn_ok) {
         const int crouched = in.crouch && m->crouch_turn_max;
         const int32_t ta = crouched ? m->crouch_turn_accel : m->turn_accel;
-        const int32_t tm = crouched ? m->crouch_turn_max : m->turn_max;
+        const int32_t tm = dual_turn_cap(crouched ? m->crouch_turn_max : m->turn_max, pad);
         int32_t r = ac->turn_rate + in.turn * (ta ? ta : 1);
         if (r > tm) r = tm;
         if (r < -tm) r = -tm;
@@ -1077,7 +1129,7 @@ void acr_gen1_ac_tick(acr_gen1_ac *ac, const acr_gen1_ac_def *def, acr_gen1_inpu
              * says); it costs a ground boost from this tick. Otherwise the
              * booster alone jumps, or the pad picks the next step. */
             root_move = 1;
-            if (walk_step(ac, &mx, &mz)) {
+            if (walk_step(ac, &mx, &mz, dual_walk_speed(pad))) {
                 const uint8_t way = gb_from_anim(ac->anim);
                 if (legged && way && in.boost && !ac->drained && !ac->gb_held && m->boost_accel) {
                     if (def->anim[ac->anim]) gb_start(ac, m, way, (int32_t)ac->step[0].step * 64, (int32_t)ac->step[2].step * 64);
@@ -1343,6 +1395,7 @@ void acr_gen1_ac_advance(acr_gen1_ac *ac, const acr_gen1_ac_def *def, acr_gen1_i
      * moved every step so it stays smooth). */
     const int scaled = def->step_rate && def->gen1_rate;
     const int64_t rn = scaled ? def->gen1_rate : 1, rd = scaled ? def->step_rate : 1;
+    if (in.look != 1 && in.look != -1) ac->look_hold = 0;
     if (in.look == 2) {
         const int32_t r = (int32_t)((int64_t)ACR_GEN1_PITCH_LEVEL_RATE * 256 * rn / rd);
         if (ac->pitch_fine > r) ac->pitch_fine -= r;
@@ -1350,7 +1403,8 @@ void acr_gen1_ac_advance(acr_gen1_ac *ac, const acr_gen1_ac_def *def, acr_gen1_i
         else ac->pitch_fine = 0;
     } else if (in.look) {
         const int32_t lim = ACR_GEN1_PITCH_MAX * 256;
-        ac->pitch_fine += in.look * (int32_t)((int64_t)ACR_GEN1_PITCH_RATE * 256 * rn / rd);
+        const int pct = dual_look_pct(ac, in, rn, rd);
+        ac->pitch_fine += in.look * (int32_t)((int64_t)ACR_GEN1_PITCH_RATE * 256 * rn / rd * pct / 100);
         if (ac->pitch_fine > lim) ac->pitch_fine = lim;
         if (ac->pitch_fine < -lim) ac->pitch_fine = -lim;
     }
