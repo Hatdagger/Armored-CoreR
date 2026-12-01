@@ -337,7 +337,7 @@ if(ACR_BUILD_GAME)
     set(ACR_BUILD_NUMBER 0 CACHE STRING "Build number (CI run number; 0 = local build)")
     target_compile_definitions(armored-corer PRIVATE ACR_BUILD_NUMBER=${ACR_BUILD_NUMBER})
     # The relay for OPEN LOBBIES and shared builds (relay/README.md); "" for none.
-    set(ACR_RELAY_URL "https://ac-relay.surreal64.workers.dev" CACHE STRING "Armored-CoreR relay address")
+    set(ACR_RELAY_URL "https://acr-relay.surreal64.workers.dev" CACHE STRING "Armored-CoreR relay address")
     target_compile_definitions(armored-corer PRIVATE "ACR_RELAY_URL=\"${ACR_RELAY_URL}\"")
     if(ACR_GEN2)
         target_compile_definitions(armored-corer PRIVATE ACR_GEN2=1)
