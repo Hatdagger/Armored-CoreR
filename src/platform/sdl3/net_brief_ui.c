@@ -233,7 +233,7 @@ void brief_edit_draw(brief_edit *e, float hud_w, int elapsed_ms) {
 /* ---------------- waiting screens ---------------- */
 
 void brief_draw_host(float hud_w, int stun, const net_addr *me, int readback, int waited_s,
-                     const char *message, int router) {
+                     const char *message, int router, const char *lobby, int lobby_good) {
     const float px = hud_w / 2 - PANEL_W / 2, x = px + 12;
     const int cols = (PANEL_W - 24) / 8;
     ui_back(hud_w);
@@ -271,6 +271,11 @@ void brief_draw_host(float hud_w, int stun, const net_addr *me, int readback, in
             y = wrapped(x, y, cols, router == NET_ROUTER_REFUSED
                                         ? "\nROUTER: WOULDN'T OPEN A PORT. MOST GAMES STILL CONNECT."
                                         : "\nROUTER: NO UPNP. MOST GAMES STILL CONNECT.", DIM);
+        }
+        if (lobby && lobby[0]) {   /* OPEN LOBBIES (net_lobby.h) */
+            SDL_snprintf(text, sizeof text, "\n%s", lobby);
+            if (lobby_good) y = wrapped(x, y, cols, text, GREEN);
+            else y = wrapped(x, y, cols, text, DIM);
         }
         if (router == NET_ROUTER_OPENED)
             SDL_snprintf(text, sizeof text, "\nWAITING FOR PLAYER 2...  %d S\n\nDIRECT IP: %d.%d.%d.%d:%d",

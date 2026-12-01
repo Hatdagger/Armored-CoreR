@@ -1,5 +1,6 @@
 #include "net_menu.h"
 #include "ui_style.h"
+#include "net_lobby.h"
 
 #include <SDL3/SDL.h>
 #include <string.h>
@@ -22,7 +23,15 @@ static const char k_keys[] = "0123456789.:";
 #define KEYS     ((int)sizeof k_keys + 1)
 
 enum { ROW_HOST, ROW_HOST_ONLINE, ROW_MODE, ROW_AI, ROW_STAGE, ROW_DELAY, ROW_BRIEF, ROW_ADDRESS, ROW_BACK,
-       ROW_FOUND = 100 };   /* ROW_FOUND + i: the i-th game found on the network */
+       ROW_FOUND = 100,     /* ROW_FOUND + i: the i-th game found on the network */
+       ROW_LOBBY = 200 };   /* ROW_LOBBY + i: the i-th open lobby */
+#define ROW_IDS (ROW_BACK + 1 + NET_MENU_FOUND + NET_MENU_LOBBIES)
+
+/* Lobbies shown: fewer when the LAN list shares the screen. */
+static int lobbies_shown(const net_menu *m) {
+    const int cap = m->kind == NET_KIND_ONLINE ? NET_MENU_LOBBIES : 3;
+    return m->lobby_n < cap ? m->lobby_n : cap;
+}
 
 /* The rows this screen shows, in order (LAN: no internet rows; ONLINE: no
  * network list or address). Returns how many. */
@@ -33,15 +42,16 @@ static int row_list(const net_menu *m, int *ids) {
     if (online) ids[n++] = ROW_HOST_ONLINE;
     ids[n++] = ROW_MODE; ids[n++] = ROW_AI; ids[n++] = ROW_STAGE; ids[n++] = ROW_DELAY;
     if (lan) for (int i = 0; i < m->found_n; ++i) ids[n++] = ROW_FOUND + i;
+    if (online) for (int i = 0; i < lobbies_shown(m); ++i) ids[n++] = ROW_LOBBY + i;
     if (online) ids[n++] = ROW_BRIEF;
     if (lan) ids[n++] = ROW_ADDRESS;
     ids[n++] = ROW_BACK;
     return n;
 }
-static int rows(const net_menu *m) { int ids[ROW_BACK + NET_MENU_FOUND + 1]; return row_list(m, ids); }
+static int rows(const net_menu *m) { int ids[ROW_IDS]; return row_list(m, ids); }
 /* The row under the cursor (ROW_...). */
 static int cur_row(const net_menu *m) {
-    int ids[ROW_BACK + NET_MENU_FOUND + 1];
+    int ids[ROW_IDS];
     const int n = row_list(m, ids);
     return ids[m->row < n ? m->row : n - 1];
 }
@@ -129,7 +139,8 @@ net_menu_command net_menu_input(net_menu *m, garage_action a, int keyboard, char
     if (r == ROW_MODE) { m->coop_ai = (m->coop_ai + 1) % 4; return NM_NONE; }
     if (r == ROW_AI) { m->ai_preset = m->ai_preset % (ACR_GEN1_AI_PRESETS - 1) + 1; return NM_NONE; }
     if (r >= ROW_FOUND) {
-        const net_found *g = &m->found[r - ROW_FOUND];
+        const int lobby = r >= ROW_LOBBY;
+        const net_found *g = lobby ? &m->lobbies[r - ROW_LOBBY] : &m->found[r - ROW_FOUND];
         if (!g->same_build) {   /* another build would fall out of step: both must update */
             char say[120];
             if (g->build > 0 && m->build > 0)
@@ -143,6 +154,7 @@ net_menu_command net_menu_input(net_menu *m, garage_action a, int keyboard, char
             return NM_NONE;
         }
         SDL_strlcpy(join_to, g->addr, (size_t)join_size);
+        if (lobby) { m->join_lobby = g->id; return NM_JOIN_LOBBY; }
         return NM_JOIN;
     }
     if (addr_row) {
@@ -187,7 +199,7 @@ void net_menu_draw(net_menu *m, float hud_w, int elapsed_ms) {
 
     acr_hud_text(x, y, "HOST", DIM); y += 14;
     if (lan) { row_text(x, y, r == ROW_HOST, "HOST ON THIS NETWORK (LAN / DIRECT IP)"); y += 18; }
-    if (online) { row_text(x, y, r == ROW_HOST_ONLINE, "HOST ONLINE (SEND A MISSION BRIEFING)"); y += 18; }
+    if (online) { row_text(x, y, r == ROW_HOST_ONLINE, "HOST ONLINE (OPEN LOBBY + BRIEFING)"); y += 18; }
     static const char *const k_mode[4] = { "VS  (YOU AGAINST EACH OTHER)", "CO-OP  (YOU TWO VS 1 AI)", "CO-OP  (YOU TWO VS 2 AI)",
                                            "ROGUE ARENA CO-OP  (YOUR RUN)" };
     const int rogue = m->coop_ai == NET_MODE_ROGUE;
@@ -220,7 +232,26 @@ void net_menu_draw(net_menu *m, float hud_w, int elapsed_ms) {
 
     }
     if (online) {
-    acr_hud_text(x, y, "JOIN OVER THE INTERNET", DIM); y += 14;
+    acr_hud_text(x, y, "JOIN OVER THE INTERNET: OPEN LOBBIES", DIM); y += 14;
+    if (!lobbies_shown(m)) {
+        const char *why = m->lobby_state == LOBBY_NO_RELAY ? "NO LOBBY SERVER IN THIS BUILD: USE A BRIEFING."
+                        : m->lobby_state == LOBBY_UNREACHABLE ? "COULDN'T REACH THE LOBBY SERVER (TRYING AGAIN)."
+                        : m->lobby_state == LOBBY_LOADING ? "LOOKING..."
+                        : "NONE OPEN RIGHT NOW: HOST ONLINE TO OPEN ONE.";
+        if (m->lobby_state == LOBBY_UNREACHABLE) acr_hud_text(x, y, why, BAD);
+        else acr_hud_text(x, y, why, DIM);
+        y += 18;
+    }
+    for (int i = 0; i < lobbies_shown(m); ++i) {
+        const net_found *g = &m->lobbies[i];
+        const int sel = r == ROW_LOBBY + i, bad = !g->same_build || !g->same_data;
+        SDL_snprintf(line, sizeof line, "%-12.12s %-12.12s %s%s", g->name[0] ? g->name : "AC", g->pilot[0] ? g->pilot : "RAVEN",
+                     !g->same_build ? "DIFFERENT BUILD" : !g->same_data ? "DIFFERENT DATA" : g->rogue ? "ROGUE ARENA" : net_menu_stage_name(g->stage),
+                     bad ? "" : g->rogue || g->coop_ai ? "  CO-OP" : "");
+        row_text(x, y, sel, line);
+        if (bad && !sel) acr_hud_text(x + 8 * 26, y, !g->same_build ? "DIFFERENT BUILD" : "DIFFERENT DATA", BAD);
+        y += 18;
+    }
     row_text(x, y, r == ROW_BRIEF, "JOIN WITH A MISSION BRIEFING"); y += 18;
     y += 8;
     }

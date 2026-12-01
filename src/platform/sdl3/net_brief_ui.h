@@ -47,7 +47,7 @@ void brief_edit_draw(brief_edit *e, float hud_w, int elapsed_ms);
  * address when stun == 1; `readback`: a read-back has been entered;
  * `router`: net_link_router's answer (NET_ROUTER_*). */
 void brief_draw_host(float hud_w, int stun, const net_addr *me, int readback, int waited_s,
-                     const char *message, int router);
+                     const char *message, int router, const char *lobby, int lobby_good);
 /* Player 2, connecting. `since_ms`: time since the briefing was entered. */
 void brief_draw_guest(float hud_w, int stun, const net_addr *me, uint64_t since_ms, const char *message);
 /* Player 2 escalates to a read-back after this long without an answer. */

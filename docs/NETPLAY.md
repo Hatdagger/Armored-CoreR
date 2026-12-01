@@ -161,6 +161,47 @@ The round is the usual two minutes: a team loses when all its ACs are down
   friendly fire, missiles keep their target, the blade seeks enemies,
   results by team).
 
+## Open lobbies
+
+Added 2026-12-01 (owner: "connections should still be peer to peer and a list of open lobbies should just
+work"). NETWORK > ONLINE now lists **OPEN LOBBIES** above JOIN WITH A MISSION BRIEFING: every host waiting
+online, refreshed every 3 seconds, joinable ones first (DIFFERENT BUILD / DIFFERENT DATA marked, as on the LAN
+list). Pick one and the match starts: no codes to pass around.
+
+- **Hosting:** HOST ONLINE lists you by itself as soon as the briefing is ready (same address: STUN, or the
+  router's via UPnP). The host screen says LOBBY: LISTED. The briefing still works alongside it, for a friend
+  who'd rather use it, or when the lobby server can't be reached.
+- **Joining:** the link goes straight to the host's address, like a briefing, and tells the host ours through
+  the relay. The host's PC then sends to us five times a second ("punching", what the read-back did by hand),
+  so a router that blocks strangers lets us in. The joiner sees JOINING <AC>'S LOBBY; no URGENT MISSION REQUEST.
+- **Same home:** two PCs behind the same internet address are given each other's LAN address by the relay
+  (most routers can't loop back to their own internet address).
+- **Closing:** the lobby comes off the list when the match starts, the host cancels or quits, or (a crash) 45 s
+  after its last beat.
+- **Still peer to peer.** The relay (`relay/`, a Cloudflare Worker with a D1 database, set up as in
+  `relay/README.md`) only swaps addresses. Matches never go through it.
+
+Code: `src/platform/sdl3/net_relay.{h,c}` (requests on their own thread: the system's curl on Windows / Linux,
+`Relay.java` over JNI on Android), `src/platform/sdl3/net_lobby.{h,c}` (list, host, join), the rows in
+`net_menu.c`, the LOBBY line in `brief_draw_host`, and the glue in `main.c` (look for `lobby_`).
+
+Testing (`relay/README.md` for the relay on its own):
+```
+node relay/dev_server.mjs 8787                           # the relay on this PC
+ACR_RELAY=http://127.0.0.1:8787 ACR_NET_STRICT=1 armored-corer --host-online   # note "listed as lobby <id>"
+ACR_RELAY=http://127.0.0.1:8787 armored-corer --join-lobby <id>
+```
+`--join-lobby ID` looks the lobby up on the relay and joins it (test switch, like `--join-brief`). With
+`ACR_NET_STRICT=1` the host drops anything from an address it hasn't sent to, so the match only starts because
+the lobby told the host who to punch for. Checked 2026-12-01 on two copies (strict host): listed, joiner seen,
+punched, match started on both with every part the same, lobby closed; a plain `--join` to the same strict
+host never got in. (In this sandbox the software GL driver hung when curl started with its worker threads on;
+`LP_NUM_THREADS=0` avoids it. Real drivers don't do this; the updater starts curl the same way.)
+
+**Way back.** Remove `net_lobby.c` and `net_relay.c` from `ACR_GAME_SOURCES` and their calls in `main.c`,
+`net_menu.c` and `net_brief_ui.c` (all marked with "lobby"), or simply build with `-DACR_RELAY_URL=`: the
+screens then say there is no lobby server and everything works by briefing as before.
+
 ## Over the internet: mission briefings
 
 No server of ours. NETWORK > HOST ONLINE shows player 1 a

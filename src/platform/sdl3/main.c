@@ -82,6 +82,7 @@ static int g_hud_frame_arg;   /* --hud-wide given: it wins over SETTINGS > VIDEO
 #include "ui_style.h"
 #include "hangar3d.h"
 #include "net_brief_ui.h"
+#include "net_lobby.h"
 #include "../../net/acr_rollback.h"
 
 /* Netplay (--host / --join): a 1v1 over the network with rollback
@@ -98,6 +99,7 @@ static int g_net_stage = -1;              /* host: --stage N (-1: ACR_STAGE or G
 static int g_net_coop;                    /* host: --coop N, co-op against N AI ACs (0 = VS) */
 static int g_net_online;                  /* --host-online / --join-brief: over the internet with briefing codes */
 static const char *g_net_brief;           /* --join-brief "TEXT": player 1's briefing */
+static const char *g_net_lobby;           /* --join-lobby ID: an open lobby (net_lobby.h) */
 static const char *g_net_readback;
 static int g_net_guest_port;              /* --guest-port N: the guest's own port (testing) */        /* --readback "TEXT": host enters player 2's read-back (testing) */
 static int g_part_args;                   /* parts were given on the command line */
@@ -890,6 +892,7 @@ static int parse_args(int argc, char **argv, const char **dir, int parts[SLOT_CO
         }
         if (!strcmp(argv[i], "--join") && i + 1 < argc) { g_net_cmd = 2; g_net_join = argv[++i]; g_direct_test = 1; continue; }
         if (!strcmp(argv[i], "--host-online")) { g_net_cmd = 1; g_net_online = 1; g_direct_test = 1; continue; }
+        if (!strcmp(argv[i], "--join-lobby") && i + 1 < argc) { g_net_cmd = 2; g_net_online = 1; g_net_lobby = argv[++i]; g_direct_test = 1; continue; }
         if (!strcmp(argv[i], "--join-brief") && i + 1 < argc) { g_net_cmd = 2; g_net_online = 1; g_net_brief = argv[++i]; g_direct_test = 1; continue; }
         if (!strcmp(argv[i], "--guest-port") && i + 1 < argc) { g_net_guest_port = atoi(argv[++i]); continue; }
         if (!strcmp(argv[i], "--readback") && i + 1 < argc) { g_net_readback = argv[++i]; continue; }
@@ -1894,9 +1897,14 @@ static void net_sect_read(net_link *l) {
     }
 }
 
+/* What the open link hosts (for its OPEN LOBBIES listing, net_lobby.h). */
+static int g_open_mode, g_open_stage;
+
 static net_link *net_open(const char *dir, const char *join, int online, int stage, int delay, int coop_ai, int ai_preset,
                           const int parts[SLOT_COUNT], char *err, int err_size) {
     if (stage > 0 && !net_stage_check(dir, stage)) stage = 0;   /* not in this import: the open floor */
+    g_open_mode = coop_ai;
+    g_open_stage = stage;
     net_setup ns;
     SDL_zero(ns);
     ns.host = join == NULL;
@@ -2209,6 +2217,8 @@ int main(int argc, char **argv) {
     static char brief_msg[200];
     static Uint64 brief_msg_until;
     static char brief_join[64];
+    static net_link *lobby_link;              /* the link whose lobby was listed (once per link) */
+    static char lobby_name[NET_NAME + 1];     /* the lobby being joined, for the guest's screen */
     _Static_assert(SLOT_COUNT + 1 == NET_PARTS, "the network sends every part slot and the options");
     net_menu_init(&nmenu);
     if (g_net_cmd == 2 && g_net_brief) {
@@ -2222,6 +2232,24 @@ int main(int argc, char **argv) {
             g_net_join = "";
         }
     }
+    uint32_t start_lobby = 0;
+    if (g_net_cmd == 2 && g_net_lobby) {
+        /* --join-lobby ID: look the lobby up on the relay (waits up to 10 s). */
+        g_net_join = "";
+        start_lobby = (uint32_t)SDL_strtoul(g_net_lobby, NULL, 16);
+        net_found lob[NET_MENU_LOBBIES];
+        int n = 0, st = LOBBY_LOADING;
+        const Uint64 until = SDL_GetTicks() + 10000;
+        while (SDL_GetTicks() < until) {
+            st = lobby_browse(SDL_GetTicks(), dir, update_build_number(), lob, NET_MENU_LOBBIES, &n);
+            if (st != LOBBY_LOADING) break;
+            SDL_Delay(50);
+        }
+        for (int i = 0; i < n; ++i)
+            if (lob[i].id == start_lobby) { SDL_strlcpy(brief_join, lob[i].addr, sizeof brief_join); SDL_strlcpy(lobby_name, lob[i].name, sizeof lobby_name); }
+        if (brief_join[0]) g_net_join = brief_join;
+        else SDL_Log("netplay: --join-lobby: lobby %s isn't open (relay answer %d)", g_net_lobby, st);
+    }
     if (g_net_cmd) {
         int own[SLOT_COUNT];
         memcpy(own, parts, sizeof own);
@@ -2233,6 +2261,7 @@ int main(int argc, char **argv) {
         mode = net ? 3 : 4;
         net_online = g_net_online;
         net_open_ms = SDL_GetTicks();
+        if (net && start_lobby) lobby_join_begin(start_lobby);
         net_readback = 0;
         if (net && g_net_readback) {
             acr_brief b;
@@ -4007,6 +4036,11 @@ int main(int argc, char **argv) {
                 last = SDL_GetTicksNS();
             }
         }
+        /* A lobby lives only while its link waits for player 2 (net_lobby.h). */
+        if ((lobby_hosting() || lobby_joining()) && !(net && net_online && (mode == 3 || mode == 5))) {
+            lobby_host_end();
+            lobby_join_end();
+        }
         if (mode >= MODE_NET_FIRST && mode <= MODE_NET_LAST) {
             const Uint64 now_ms = SDL_GetTicks();
             static Uint64 net_last_ms;
@@ -4017,6 +4051,8 @@ int main(int argc, char **argv) {
             if (mode == 2) {
                 if (!finder) finder = net_finder_open(dir, update_build_number());
                 nmenu.found_n = net_finder_poll(finder, now_ms, nmenu.found, NET_MENU_FOUND);
+                if (nmenu.kind != NET_KIND_LAN)
+                    nmenu.lobby_state = lobby_browse(now_ms, dir, update_build_number(), nmenu.lobbies, NET_MENU_LOBBIES, &nmenu.lobby_n);
                 char join_to[256];
                 const net_menu_command c = net_menu_input(&nmenu, net_action, net_action_keys, join_to, sizeof join_to);
                 if (c == NM_BACK) { mode = 0; gui.screen = 0; SDL_StopTextInput(window); }
@@ -4024,6 +4060,23 @@ int main(int argc, char **argv) {
                     brief_edit_start(&bedit, ACR_BRIEF_OFFER);
                     bedit_host = 0;
                     mode = 5;
+                }
+                if (c == NM_JOIN_LOBBY) {
+                    /* An open lobby: straight to the host's address, as a briefing
+                     * would; the relay tells the host ours so it lets us in. */
+                    int own[SLOT_COUNT];
+                    hangar_parts(own);
+                    for (int i = 0; i < nmenu.lobby_n; ++i)
+                        if (nmenu.lobbies[i].id == nmenu.join_lobby) SDL_strlcpy(lobby_name, nmenu.lobbies[i].name, sizeof lobby_name);
+                    SDL_strlcpy(brief_join, join_to, sizeof brief_join);
+                    net_status[0] = 0;
+                    net_online = 1;
+                    net = net_open(dir, brief_join, 1, 0, 0, 0, 0, own, net_status, sizeof net_status);
+                    net_open_ms = now_ms;
+                    brief_msg[0] = 0;
+                    if (net) lobby_join_begin(nmenu.join_lobby);
+                    SDL_Log("netplay: joining lobby %08x at %s", (unsigned)nmenu.join_lobby, brief_join);
+                    mode = net ? 3 : 4;
                 }
                 if (c == NM_HOST || c == NM_JOIN || c == NM_HOST_ONLINE) {
                     int own[SLOT_COUNT];
@@ -4063,6 +4116,38 @@ int main(int argc, char **argv) {
                     mode = net ? 3 : 4;
                 }
             }
+            if (net && net_online && (mode == 3 || (mode == 5 && bedit_host))) {
+                /* OPEN LOBBIES: the host lists itself once its internet address is
+                 * known and lets each joiner in; a lobby joiner tells the host. */
+                net_addr me;
+                const int stun = net_link_public(net, &me);
+                if (g_net_host && stun == 1 && lobby_link != net) {
+                    lobby_host_info li;
+                    SDL_zero(li);
+                    li.pub = me;
+                    char lan[48];
+                    net_local_address(lan, sizeof lan);
+                    if (lan[0]) SDL_snprintf(li.lan, sizeof li.lan, "%s:%d", lan, g_net_port);
+                    li.name = g_hangar.ac_name;
+                    li.pilot = g_hangar.pilot_name;
+                    li.mode = g_open_mode;
+                    li.stage = g_open_stage;
+                    li.build = update_build_number();
+                    li.import_dir = dir;
+                    lobby_host_begin(&li);
+                    lobby_link = net;
+                }
+                if (g_net_host && lobby_hosting()) {
+                    net_addr who;
+                    char pilot[NET_NAME + 1];
+                    if (lobby_host_poll(now_ms, &who, pilot, sizeof pilot)) {
+                        SDL_Log("netplay: lobby joiner %s at %d.%d.%d.%d:%d: opening the way", pilot,
+                                who.ip[0], who.ip[1], who.ip[2], who.ip[3], who.port);
+                        net_link_punch(net, &who);
+                    }
+                }
+                if (!g_net_host && lobby_joining()) lobby_join_poll(stun == 1 ? &me : NULL, g_hangar.pilot_name);
+            }
             if (mode == 3 && net && net_online) {
                 /* Copying a code, and player 1 opening the read-back editor. */
                 net_addr me;
@@ -4101,15 +4186,20 @@ int main(int argc, char **argv) {
                 if (st != NET_CONNECTING) mode = 3;     /* the mode 3 branch below takes it from here next frame */
             } else if (mode == 3) {
                 if (net_action == GA_CANCEL) {
+                    lobby_host_end();
+                    lobby_join_end();
                     net_link_close(net);
                     net = NULL;
                     if (g_direct_test) running = 0;
                     mode = 2;
                 } else {
                     const int st = net_link_connect(net, now_ms, &net_info, net_status, sizeof net_status);
+                    if (st == NET_STARTED) { lobby_host_end(); lobby_join_end(); }   /* off the list: the match is on */
                     if (st == NET_FAILED) {
                         SDL_Log("netplay: %s", net_link_error(net));
                         SDL_snprintf(net_status, sizeof net_status, "%s", net_link_error(net));
+                        lobby_host_end();
+                        lobby_join_end();
                         net_link_close(net);
                         net = NULL;
                         mode = 4;
@@ -4245,7 +4335,23 @@ int main(int argc, char **argv) {
             else if (mode == 3 && net && net_online) {
                 net_addr me;
                 const int stun = net_link_public(net, &me);
-                if (g_net_host) brief_draw_host(hud_w, stun, &me, net_readback, (int)((now_ms - net_open_ms) / 1000), brief_msg, net_link_router(net, NULL));
+                char lobby_line[120];
+                int lobby_good = 0;
+                lobby_host_line(lobby_line, sizeof lobby_line, &lobby_good);
+                if (g_net_host) brief_draw_host(hud_w, stun, &me, net_readback, (int)((now_ms - net_open_ms) / 1000), brief_msg,
+                                                net_link_router(net, NULL), lobby_line, lobby_good);
+                else if (lobby_joining()) {
+                    char text[1800];
+                    const int js = lobby_join_state();
+                    SDL_snprintf(text, sizeof text, "JOINING %s'S LOBBY...  %d S\n\n%s\n\n%s\n\nB / ESC: CANCEL",
+                                 lobby_name[0] ? lobby_name : "THE HOST", (int)((now_ms - net_open_ms) / 1000),
+                                 js < 0 ? "THAT LOBBY HAS CLOSED. PRESS B AND PICK ANOTHER."
+                                 : js > 0 ? "THE HOST KNOWS YOU'RE COMING: THEIR PC IS OPENING THE WAY."
+                                 : stun < 0 ? "COULD NOT FIND YOUR INTERNET ADDRESS: NO ANSWER FROM THE NETWORK."
+                                 : "TELLING THE HOST YOU'RE COMING...",
+                                 net_status);
+                    net_menu_draw_status(hud_w, "OPEN LOBBIES", text);
+                }
                 else brief_draw_guest(hud_w, stun, &me, now_ms - net_open_ms, brief_msg);
             }
             else if (mode == 3) net_menu_draw_status(hud_w, "NETWORK MATCH", net_status);
@@ -5560,6 +5666,7 @@ int main(int argc, char **argv) {
                 net_rb.frame, net_rb.rollbacks, net_rb.deepest, net_rb.checks_ok, acr_rb_desync(&net_rb),
                 net_link_ping_ms(net), net_rb.waits, net_skips, net_rb.local_adv256 / 256, net_rb.remote_adv256 / 256);
     }
+    lobby_host_end();                 /* off the list now (else it drops off by itself in 45 s) */
     net_link_close(net);
     net_finder_close(finder);
     for (int k = 0; k < 2; ++k) if (pads[k]) SDL_CloseGamepad(pads[k]);
