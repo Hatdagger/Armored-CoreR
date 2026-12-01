@@ -452,6 +452,18 @@ int demo_load(const char *import_dir, const int parts[SLOT_COUNT], demo_ac *out,
                 out->look[i] = out->look[j];
                 out->look[j] = tl;
             }
+    /* M118-TD, the ammo pack (a back unit with no attack of its own): every weapon's ammo
+     * x1.2 with one fitted, x1.4 with two (Master of Arena's compile, 0x800AA76C; ACG1PLUS
+     * docs/research/mapping/content-data.md). Rounded down. */
+    {
+        const int packs = (SDL_strstr(out->names[SLOT_BACK_L], "M118-TD") != NULL) +
+                          (SDL_strstr(out->names[SLOT_BACK_R], "M118-TD") != NULL);
+        for (int i = 0; packs && i < out->weapons; ++i) {
+            acr_gen1_weapon *w = &out->weapon[i];
+            const uint32_t more = (uint32_t)w->ammo * (uint32_t)(100 + 20 * packs) / 100u;
+            w->ammo = (uint16_t)(more > 65535u ? 65535u : more);
+        }
+    }
     /* Apply the FCS: each weapon's lock class sets its range cap, box and lock time. */
     for (int i = 0; i < out->weapons; ++i) {
         acr_gen1_weapon *w = &out->weapon[i];
