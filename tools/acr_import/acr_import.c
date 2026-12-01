@@ -448,6 +448,20 @@ int acr_import_refresh_notify(const char *out_dir, void (*before)(void *ctx), vo
         if ((f = fopen(probe, "rb"))) { head[fread(head, 1, sizeof head - 1, f)] = 0; fclose(f); f = NULL; }
         if (head[0] && !strstr(head, "placeholder") && begin() && export_pp_missions(out_dir, err, sizeof err) == 1) done |= 32;
     }
+    /* 2026-12-01: blades' garage models all wore blade 5's skin (each
+     * blade's own is the second TIM in its WEL_T entry, which older imports
+     * didn't read): imports without "textures" in blade 00's part.toml get
+     * the part models again. */
+    snprintf(probe, sizeof probe, "%s/models/menu/blade/00/part.toml", out_dir);
+    {
+        char head[2048] = "";
+        if ((f = fopen(probe, "rb"))) { head[fread(head, 1, sizeof head - 1, f)] = 0; fclose(f); f = NULL; }
+        if (head[0] && !strstr(head, "\ntextures")) {
+            uint32_t parts = 0, sets = 0;
+            snprintf(dir, sizeof dir, "%s/models", out_dir);
+            if (begin() && acr_export_moa_models(menu, unpacked, dir, &parts, &sets, err, sizeof err)) done |= 128;
+        }
+    }
     g_refresh_before = NULL;
     return done;
 }

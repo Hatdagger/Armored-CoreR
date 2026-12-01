@@ -425,6 +425,23 @@ static int parse_tim(const uint8_t *d, size_t n, tim_info *t) {
     return 1;
 }
 
+/* Bytes the TIM at d takes (0 if it isn't one), so the next one in an
+ * archive entry can be found: a blade's WEL_T entry holds a small texture
+ * first and the garage model's own after it. */
+static size_t tim_size(const uint8_t *d, size_t n) {
+    if (n < 20 || u32(d) != 0x10) return 0;
+    size_t q = 8;
+    if (u32(d + 4) & 8) {
+        const uint32_t bl = u32(d + q);
+        if (bl < 12 || q + bl > n) return 0;
+        q += bl;
+    }
+    if (q + 12 > n) return 0;
+    const uint32_t bl = u32(d + q);
+    if (bl < 12 || q + bl > n) return 0;
+    return q + bl;
+}
+
 static uint8_t *read_tex_entry(const char *unpacked, const char *archive, unsigned entry,
                                size_t *n) {
     char path[1200];
@@ -816,21 +833,33 @@ static unsigned menu_load_texs(const char *unpacked, const menu_cat *mc, unsigne
         const unsigned ent = k < 4 ? ents[k] : k - 4;
         if (!arc || (k >= 4 && ent == index)) continue;
         size_t sz = 0;
-        uint8_t *d = read_tex_entry(unpacked, arc, ent, &sz);
-        if (!d) continue;
-        menu_tex *m = &tx[n];
-        memset(m, 0, sizeof *m);
-        if (!parse_tim(d, sz, &m->t)) { free(d); continue; }
-        m->data = d;
-        m->patterned = mc->patterned && k == 0;
-        if (m->patterned) m->row = mc->clut_row;
-        else if (m->t.clut) m->row = u16(m->t.clut - 12 + 6);   /* CLUT block header: y */
-        else { free(d); continue; }
-        int dup = 0;
-        for (unsigned i = 0; i < n; ++i) if (tx[i].row == m->row) dup = 1;
-        if (dup) { free(d); continue; }
-        snprintf(m->file, sizeof m->file, k == 0 ? "texture.png" : "texture-%u.png", n);
-        ++n;
+        uint8_t *whole = read_tex_entry(unpacked, arc, ent, &sz);
+        if (!whole) continue;
+        /* every TIM in the part's own entries (a blade's garage texture is
+           the second one), only the first in the others' */
+        size_t at = 0;
+        for (unsigned sub = 0; at < sz && n < MENU_TEX_MAX && (sub == 0 || k < 4); ++sub) {
+            const size_t len = tim_size(whole + at, sz - at);
+            if (!len) break;
+            uint8_t *d = malloc(len);
+            if (!d) break;
+            memcpy(d, whole + at, len);
+            at += len;
+            menu_tex *m = &tx[n];
+            memset(m, 0, sizeof *m);
+            if (!parse_tim(d, len, &m->t)) { free(d); continue; }
+            m->data = d;
+            m->patterned = mc->patterned && k == 0 && sub == 0;
+            if (m->patterned) m->row = mc->clut_row;
+            else if (m->t.clut) m->row = u16(m->t.clut - 12 + 6);   /* CLUT block header: y */
+            else { free(d); continue; }
+            int dup = 0;
+            for (unsigned i = 0; i < n; ++i) if (tx[i].row == m->row) dup = 1;
+            if (dup) { free(d); continue; }
+            snprintf(m->file, sizeof m->file, k == 0 && sub == 0 ? "texture.png" : "texture-%u.png", n);
+            ++n;
+        }
+        free(whole);
     }
     for (unsigned e = 0; e < 2 && n < MENU_TEX_MAX; ++e) {
         size_t sz = 0;
@@ -1024,7 +1053,8 @@ static int export_menu_part(const out_ctx *c, const menu_cat *mc, unsigned index
             fprintf(f, "# Master of Arena garage model (the part on its own, as the Assembly\n"
                        "# screen shows it), imported from your disc by acr-import.\n"
                        "category   = \"%s\"\ngame_index = %u\nmenu_entry = %u\nobjects    = %u\n"
-                       "triangles  = %u\ncolour_pattern = %d   # 1: texture.png is slot x 64 + shade\n",
+                       "triangles  = %u\ncolour_pattern = %d   # 1: texture.png is slot x 64 + shade\n"
+                       "textures   = 2   # 2: every TIM of the part's own entry read (blades' own skins)\n",
                     mc->name, index, mc->base + index, nobj, tris, mc->patterned);
             ok = fclose(f) == 0;
         }
