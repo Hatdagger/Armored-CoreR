@@ -2,6 +2,26 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-11-30: Garage part previews in your colours and larger (ASSEMBLY, shop, OPTIONAL PARTS)
+
+**Why.** Owner: the part previews in ASSEMBLY and the shop should show the player's own colours, and the parts looked
+small; they should take closer to 80% of their window.
+
+**Now.**
+- `main.c` `draw_menu_part`: core, head, arms and legs previews are repainted in the AC's paint (`menu_part_paint`:
+  Rogue Arena's run colours when the garage is the run's, else CHANGE COLOR's colours for that body part, the same
+  rule `refresh_model` uses for the garage AC). Each cached preview remembers the paint it was drawn in and is
+  repainted when that changes. Weapons, boosters, FCS, generators and options keep the disc's colours (their
+  textures aren't patterned).
+- `demo_model.c` `demo_object_paint`: reloads a garage model's `texture.png` through the same colour ramp as the
+  AC's parts (the menu models' body-part textures are colour slot x 64 + shade, as acr-import writes them).
+- Framing: `menu_part_size` sizes each preview from its real reach as it turns (`demo_object_extent`: widest
+  distance from the turning axis, height with the 0.35 tilt) to 80% of the box, instead of a fixed 1,600 / 1,500
+  across its bounding sphere (which left most parts at roughly 40-50% of the box). OPTIONAL PARTS uses it too.
+
+**Way back.** Revert this commit: `draw_menu_part` / `draw_option_model` go back to the fixed sizes and import colours.
+Only the fill is a number: `MENU_PART_FILL` in `main.c`.
+
 ## 2026-11-30: Online: out of step at step 60 fixed (MAP SIDE differed); maps are as on the discs on every copy
 
 **Why.** Owner: still OUT OF STEP WITH THE OTHER PC, FIRST DIFFERENT AT STEP 60, two devices on the same build and

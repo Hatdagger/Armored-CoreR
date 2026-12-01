@@ -114,5 +114,14 @@ void demo_object_free(demo_object *o);
 /* Draws it centred on the origin, `size` world units across, turned by
  * `yaw` (radians) about the vertical and tipped by `pitch`. */
 void demo_object_draw(const demo_object *o, float size, float yaw, float pitch, const acr_lighting *light);
+/* Repaints a garage model (core, head, arms, legs: their texture holds
+ * colour slot x 64 + shade) in `colours` (4 slots of RGB, 0..64), as the
+ * AC's own parts are; NULL puts the import's colours back. Other kinds keep
+ * their texture. Returns 0 when the texture couldn't be read. */
+int  demo_object_paint(demo_object *o, const char *import_dir, const char *kind, int index, const uint8_t colours[4][3]);
+/* How far it reaches from its middle as demo_object_draw turns it (any
+ * yaw) and tips it by `pitch`, in units of `size` 1: across (`half_w`) and
+ * up and down (`half_h`). For framing it in a box. */
+void demo_object_extent(const demo_object *o, float pitch, float *half_w, float *half_h);
 
 #endif
