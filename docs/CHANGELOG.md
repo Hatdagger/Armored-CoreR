@@ -2,6 +2,21 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-01: Each blade's own skin in the garage and shop
+
+**Why.** Owner: after the white-blade fix every blade still showed the same teal pattern; the original shop gives
+each its own (beige/red, grey-blue, camo, gold with blue lenses, teal).
+
+**Now.** A blade's WEL_T entry holds two TIMs: a small one first (CLUT row 491, not the garage model's) and the
+garage model's own skin second (CLUT row 481, the row every blade model draws with). acr-import read only the first
+TIM of an entry, found no row-481 match, and fell back to blade 5's (WEL_T 4). `menu_load_texs`
+(`acr_models_moa.c`) now reads every TIM in the part's own entries (`tim_size`); other parts' imports are byte for
+byte the same. Menu part.toml files gain `textures = 2`; `acr_import_refresh_notify` re-exports the part models
+on the next start for imports whose blade 00 lacks it (bit 128, mailed as "BLADE PART SKINS").
+
+**Way back.** Revert this commit (all blades share blade 5's skin again; a refreshed import keeps the new skins
+until the disc is imported again).
+
 ## 2026-12-01: Blade and back-unit textures in the garage and shop
 
 **Why.** Owner: blade parts showed plain white in ASSEMBLY and the shop.
