@@ -9,8 +9,10 @@ controls should be locked for 2 seconds; boost (A) is also "go on", so a win som
 showed.
 
 **Now.** (`src/platform/sdl3/main.c` only)
-- Once `round_over` is set, the per-view HUD is not drawn: the weapon / ammo / sight / lock markers / name tags block
-  and `battle_hud_draw` (AP, energy, radar, time, REC, warnings) are wrapped in `if (!round_over)`. The AI opponent's
+- Once `round_over` is set, the per-view HUD is not drawn: the weapon / sight / lock markers (`if (me->weapons &&
+  !round_over)`), the ally name tags (`&& !round_over` in their loop) and `battle_hud_draw` (AP, energy, radar, time,
+  REC, warnings, `if (!round_over)`). The WIN / LOSE / DRAW word in the same block still draws. (First version
+  wrapped the whole block and hid WIN / LOSE too; fixed the same day, PR #184.) The AI opponent's
   name at the top is hidden too. Still shown: WIN / LOSE / DRAW, KNOCKED OUT / TIME UP / MISSION ACCOMPLISHED / FAILED,
   the online round score, split-screen notes.
 - `result_since` / `result_locked` (set just before the event loop): for `RESULT_LOCK_MS` (2000) after the result
@@ -19,8 +21,8 @@ showed.
 - Unchanged: Rogue / Arena / mission fights still move on by themselves 4 seconds after the result; online rounds
   as before.
 
-**Way back.** Set `RESULT_LOCK_MS` to 0 to drop the lock; remove the `if (!round_over)` from the two HUD blocks and
-the `&& !round_over` on the AI-name line to bring the HUD back.
+**Way back.** Set `RESULT_LOCK_MS` to 0 to drop the lock; remove the `!round_over` checks on the weapon block, the
+name-tag loop, `battle_hud_draw` and the AI-name line to bring the HUD back.
 
 ## 2026-11-30: No versus screen, no victory screen (win quote, win sting)
 
