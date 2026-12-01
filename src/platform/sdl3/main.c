@@ -174,13 +174,25 @@ static acr_gen1_input read_input(SDL_Gamepad *pad, int keyboard, int slot) {
         const int dl = SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_DPAD_LEFT), dr = SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_DPAD_RIGHT);
         if (du || dd) { in.move = (int8_t)(du ? 1 : -1); in.stick_ly = (int8_t)(du ? 127 : -127); }
         if (dl || dr) { in.turn = (int8_t)(dr ? 1 : -1); in.stick_rx = (int8_t)(dr ? 127 : -127); }
-        const int bl = controls_held(pad, CT_STRAFE_L), br = controls_held(pad, CT_STRAFE_R);
+        const int bl = controls_held(pad, slot, CT_STRAFE_L), br = controls_held(pad, slot, CT_STRAFE_R);
         if (bl) str_l = 1;
         if (br) str_r = 1;
-        if (controls_held(pad, CT_BOOST)) in.boost = 1;
-        const int lt = controls_held(pad, CT_LOOK_UP), rt = controls_held(pad, CT_LOOK_DOWN);
+        if (controls_held(pad, slot, CT_BOOST)) in.boost = 1;
+        const int lt = controls_held(pad, slot, CT_LOOK_UP), rt = controls_held(pad, slot, CT_LOOK_DOWN);
+        /* R3 (owner, 2026-11-30): a click levels the sight. The sim levels
+         * while look is 2 (as L2 + R2 on CLASSIC), so a click keeps it at 2
+         * long enough to come level from the furthest tilt (751 / 170 a
+         * tick, about a quarter second); tilting the view again ends it. */
+        static Uint64 level_until[2];
+        static int r3_was[2];
+        const int r3 = SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_RIGHT_STICK);
+        const Uint64 now_ = SDL_GetTicks();
+        if (r3 && !r3_was[slot & 1]) level_until[slot & 1] = now_ + 400;
+        r3_was[slot & 1] = r3;
+        if (lt || rt || rsy) level_until[slot & 1] = 0;
         if (lt || rt) { in.look = (int8_t)(lt && rt ? 2 : lt - rt); in.stick_ry = (int8_t)(in.look == 1 ? 127 : in.look == -1 ? -127 : 0); }
         else if (rsy) in.look = (int8_t)rsy;
+        else if (r3 || now_ < level_until[slot & 1]) { in.look = 2; in.stick_ry = 0; }
         in.strafe = strafe_pick(slot, str_l, str_r);
         /* A strafe button (or both held) is a full push its own way. */
         if (bl || br || (in.strafe && (!in.stick_lx || (in.stick_lx > 0) != (in.strafe > 0)))) in.stick_lx = (int8_t)(in.strafe * 127);
@@ -199,12 +211,12 @@ static acr_gen1_input read_input(SDL_Gamepad *pad, int keyboard, int slot) {
         if (lx < -dead || SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_DPAD_LEFT)) in.turn = -1;
         if (lx > dead || SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_DPAD_RIGHT)) in.turn = 1;
         /* The buttons as mapped on the CONTROLS page (controls.c). */
-        if (controls_held(pad, CT_STRAFE_L) || rx < -dead) str_l = 1;
-        if (controls_held(pad, CT_STRAFE_R) || rx > dead) str_r = 1;
-        if (controls_held(pad, CT_BOOST)) in.boost = 1;
+        if (controls_held(pad, slot, CT_STRAFE_L) || rx < -dead) str_l = 1;
+        if (controls_held(pad, slot, CT_STRAFE_R) || rx > dead) str_r = 1;
+        if (controls_held(pad, slot, CT_BOOST)) in.boost = 1;
         /* Tilt the view up / down (L2 / R2 as standard); both together: back to level. */
-        const int lt = controls_held(pad, CT_LOOK_UP);
-        const int rt = controls_held(pad, CT_LOOK_DOWN);
+        const int lt = controls_held(pad, slot, CT_LOOK_UP);
+        const int rt = controls_held(pad, slot, CT_LOOK_DOWN);
         if (lt || rt) in.look = (int8_t)(lt && rt ? 2 : lt - rt);
     }
     in.strafe = strafe_pick(slot, str_l, str_r);
@@ -2720,8 +2732,8 @@ int main(int argc, char **argv) {
                     }
                 }
                 if (!back_held && !modern_of(who)) {
-                    if (controls_pressed(&e, CT_SWITCH)) switch_pressed[who] = 1;
-                    if (controls_pressed(&e, CT_BLADE)) blade_pressed[who] = 1;
+                    if (controls_pressed(&e, who, CT_SWITCH)) switch_pressed[who] = 1;
+                    if (controls_pressed(&e, who, CT_BLADE)) blade_pressed[who] = 1;
                 }
                 if (e.type == SDL_EVENT_GAMEPAD_BUTTON_UP && e.gbutton.button == SDL_GAMEPAD_BUTTON_BACK) {
                     if (!back_combo) target_pressed[who] = 1;   /* a tap on its own switches target */
@@ -2745,8 +2757,8 @@ int main(int argc, char **argv) {
                         if (e.gbutton.button == SDL_GAMEPAD_BUTTON_RIGHT_STICK) lock_pressed[0] = 1;
                     }
                 } else {
-                    if (controls_pressed(&e, CT_SWITCH)) switch_pressed[0] = 1;
-                    if (controls_pressed(&e, CT_BLADE)) blade_pressed[0] = 1;
+                    if (controls_pressed(&e, 0, CT_SWITCH)) switch_pressed[0] = 1;
+                    if (controls_pressed(&e, 0, CT_BLADE)) blade_pressed[0] = 1;
                 }
                 /* Back/Select: a tap switches target; Back + Start leaves. */
                 if (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN && e.gbutton.button == SDL_GAMEPAD_BUTTON_BACK) { back_held = 1; back_combo = 0; }
@@ -2879,11 +2891,12 @@ int main(int argc, char **argv) {
             int cycle_rate = 0, cycle_slot = -1, toggle_plus = 0, cycle_who = 0;
             /* The blade and the weapon switch, as mapped (CONTROLS page);
              * a trigger can be one too. Which player's controller? */
-            if (!back_held && (controls_pressed(&e, CT_BLADE) || controls_pressed(&e, CT_SWITCH))) {
+            if (!back_held && controls_event_pad(&e)) {
+                /* which player's controller: their layout (CLASSIC / DUAL ANALOG) decides */
                 const int who = !two_players ? 0 : pads[1] ? (player_of(pads, controls_event_pad(&e), 0) == 1) : 1;
                 if (!modern_of(who)) {             /* SP-MODERN keeps its own layout */
-                    if (controls_pressed(&e, CT_BLADE)) blade_pressed[who] = 1;
-                    if (controls_pressed(&e, CT_SWITCH)) switch_pressed[who] = 1;
+                    if (controls_pressed(&e, who, CT_BLADE)) blade_pressed[who] = 1;
+                    if (controls_pressed(&e, who, CT_SWITCH)) switch_pressed[who] = 1;
                 }
             }
             if (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) {
@@ -3784,6 +3797,7 @@ int main(int argc, char **argv) {
             SDL_GetWindowSizeInPixels(window, &pw, &ph);
             if (pw < 1 || ph < 1) { SDL_Delay(10); continue; }
             acr_render_begin(pw, ph, 18, 22, 28);
+            controls_set_pads(pads[0], pads[1]);   /* INPUT DISPLAY shows these */
             controls_draw(&cui, acr_render_hud(0, 0, pw, ph), elapsed);
             goto present;
         }
@@ -4302,10 +4316,10 @@ int main(int argc, char **argv) {
         acr_gen1_actions act[ACR_GEN1_MAX_FIGHTERS] = { { 0 } };
         act[0].fire = (uint8_t)(hold_fire || (!mod[0] && controls_key_held(CK_FIRE)) ||
                                 (ctl[0] && !back_held && (mod[0] ? SDL_GetGamepadAxis(ctl[0], SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) > 8000
-                                                                 : controls_held(ctl[0], CT_FIRE))));
+                                                                 : controls_held(ctl[0], 0, CT_FIRE))));
         if (two_players)
             act[1].fire = (uint8_t)(ctl[1] && !back_held && (mod[1] ? SDL_GetGamepadAxis(ctl[1], SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) > 8000
-                                                                    : controls_held(ctl[1], CT_FIRE)));
+                                                                    : controls_held(ctl[1], 1, CT_FIRE)));
 
         /* Coming in from a menu, the A that picked the fight may still be
          * down: boost and fire wait until each is let go once. */
