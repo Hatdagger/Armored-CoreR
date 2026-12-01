@@ -34,7 +34,17 @@
   {
    "point": 0,
    "role": "pickup",
-   "note": "hidden part P/CV (inventory 118), COM 166"
+   "once": true,
+   "do": [
+    {
+     "message": 166
+    },
+    {
+     "give_part": 118
+    }
+   ],
+   "note": "hidden part P/CV (inventory 118): COM 166; not there if you own it or the shop offers it",
+   "src": "code + data (the point's stored event; mission 2's pickup code 0x800A326C / 0x800A30E8, the same in missions 8, 9, 12, 18)"
   }
  ],
  "objectives": [

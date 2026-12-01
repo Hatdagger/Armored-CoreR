@@ -1294,6 +1294,10 @@ static void gun_lock_tick(acr_gen1_battle *b, int i, const acr_gen1_weapon *w) {
 
 static void fighter_step(acr_gen1_battle *b, int i, acr_gen1_actions a, int ticks) {
     acr_gen1_fighter *f = &b->f[i];
+    /* The blade button uses what is in reach first (a mission pickup); only
+     * when nothing was used does the blade swing (0x800849D8). It needs no
+     * blade, or any weapon at all. */
+    if (a.blade && acr_gen1_mspec_use(b, i)) a.blade = 0;
     if (f->ap <= 0 || !f->weapons) {
         for (int t = 0; t < ticks; ++t) fighter_tick(b, i, 0);
         return;

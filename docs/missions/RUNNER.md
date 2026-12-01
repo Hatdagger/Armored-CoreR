@@ -37,8 +37,8 @@ A spec is played when its `"detail"` is `"full"`. Switch with the environment va
 - **Damage:** in any disc mission, hits on the player cost half a VS hit (the missions engine keeps AP in
   quarters and takes damage x 2; VS takes x 4). VS fights are unchanged. ACR's own P4 mission is unchanged.
 - **Thinking:** every mission enemy thinks once every 16 ticks, in turn by its slot (the map 6 MT too, now).
-- **Radio lines** show on the HUD (the game's words from your disc, markup removed). Sounds, music, fades, parts
-  and Ravens are logged only (see "Not done").
+- **Radio lines** show on the HUD (the game's words from your disc, markup removed). Sounds, music and fades are
+  logged only (see "Not done").
 
 ## Unit kinds played so far
 
@@ -93,6 +93,28 @@ Found on the way (for chat 5): `turret-b`'s range (object +0x104) is the placeme
 **8,000 in mission 8, 5,000 in mission 10**. It is in `objects.toml` already (`raw` word 15) and on each unit as
 `arg`. The same copy fills +0x106 (`arg2`): the map point (m15) or placement (m1) a destroyed gun turns into its wreck.
 
+## Using a point: pickups (chat 4b)
+
+The hidden parts of missions 2 (HD-HELM), 8 (WX-ED2) and 12 (P/CV), and mission 9's container. Read on the disc
+first (addresses in `src/gen1/acr_gen1_mspec.h`, "Using a point", and ACG1PLUS `mission-spec.md` section 3.7):
+
+- **How:** press the **blade button** while standing in front of it. The game checks for something to use before
+  it swings the blade, so no blade is needed and using something costs no swing. In reach = a spot 250 ahead of
+  the AC, 200 wide, up to 575 above its feet, against the point's own size.
+- **What happens:** the point's line shows on the radio ("AC Head part acquired"), and **the part is yours from
+  that moment**, whatever happens to the mission afterwards: the missions engine adds it to the inventory at once
+  and has no code that takes it back. (That the hub doesn't undo it after a failed mission is the one guess here:
+  ACG1PLUS live test 106.) Mission 9's container shows "Battle over" and completes the mission.
+- **When it isn't there:** a hidden part's point is removed as the mission loads if you already own the part or
+  the shop offers it. The log says so (`mission spec: the hidden part at point 4 isn't here`).
+- **Not read: what a pickup looks like.** Nothing is drawn for it. For play-testing, start the game with
+  `ACR_SHOW_POINTS=1` and a green glow marks every point you can still use.
+
+In a spec: `{"point": 4, "role": "pickup", "once": true, "do": [{"message": 165}, {"give_part": 12}]}` under
+`points`, or the condition `{"point_used": p}` in any event. `acr-mspec-check` lists each mission's pickups.
+The platform gives the part (`ACR_MSO_GIVE_PART` -> `acr_gen1_owned_part` -> the garage, saved at once) and applies
+the "isn't there" rule (`mission_hidden_parts` in `main.c`).
+
 ## Stand-ins (guesses to check in play)
 
 - Muzzles are the front of the unit's body, 2/3 up (the muzzle joints aren't read). Shots from a spec unit
@@ -108,6 +130,7 @@ Found on the way (for chat 5): `turret-b`'s range (object +0x104) is the placeme
 - The target picker doesn't share targets out between team-mates as the engine's does (`0x8007931C`).
 - A unit's slot (for its think tick) is its number in the fight.
 - Radio lines stay 3 seconds for `radio_idle` (the radio's own timing isn't read).
+- Sounds, music and fades are logged only; **parts are given** (pickups) and **Ravens are hidden** (PR #171).
 - Wrecks that keep smoking (m15) are drawn as a grey puff every 8 ticks (matched by eye).
 
 ## Not done (for chat 4)
@@ -118,9 +141,9 @@ Found on the way (for chat 5): `turret-b`'s range (object +0x104) is the placeme
   `turret-b` (its range is a placement field nobody has traced: ACG1PLUS live test 101), `drone-missile`, `emitter-3`, `vehicle` (routes), and
   the four flyers (`flyer-gun-missile`, `hover-gun-shell`, `heli-gun-bomb`, `flyer-indoor`), which need a flying
   mover. Until a kind is played, its units keep the old MT / turret brain.
-- **Conditions:** `hook_event` (route ends, watchers: the vehicles aren't played). Event points are imported now
-  (`point` lines in `sections.txt`) and `player_in_box`, `point_gone`, `remove_point` work; pickups (using a point:
-  m2 / m8 / m9 / m12 hidden parts, m9's container) and watcher points (class 0xF4) aren't played.
+- **Conditions:** `hook_event` (route ends, watchers: the vehicles aren't played). Event points are imported
+  (`point` lines in `sections.txt`); `player_in_box`, `point_gone`, `remove_point`, `point_used` and pickups work;
+  watcher points (class 0xF4) aren't played.
 - **Actions:** `keep_alive`; `respawn_off` and placement flag `0x10` (respawning; m2).
 - **Spawning by trigger zone** (placement flag bit 0): treated as spawning by section.
 - **Out of area** (area boxes = event points of class 249) and the pause dialog's quit.

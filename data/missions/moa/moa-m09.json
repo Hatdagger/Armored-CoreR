@@ -50,7 +50,18 @@
   {
    "point": 1,
    "role": "pickup",
-   "note": "the container: event kind 5 = message 153 + complete"
+   "once": true,
+   "do": [
+    {
+     "message": 153
+    },
+    {
+     "end": "complete",
+     "code": "0x80"
+    }
+   ],
+   "note": "the container: event kind 5 = message 153 + complete",
+   "src": "code + data (the point's stored event; mission 2's pickup code 0x800A326C / 0x800A30E8, the same in missions 8, 9, 12, 18)"
   }
  ],
  "objectives": [

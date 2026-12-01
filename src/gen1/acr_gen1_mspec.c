@@ -302,6 +302,13 @@ static int cond_key(reader *r, int k) {
         r->s->cond[id].count = n;
         return id;
     }
+    if (tok_is(r, k, "point_used")) {
+        id = new_cond(r, ACR_MSC_POINT_USED);
+        const long p = tok_int(r, v, -1);
+        r->s->cond[id].a = (int32_t)p;
+        if (p >= 0 && p < ACR_GEN1_POINTS) r->s->usable[p >> 5] |= 1u << (p & 31);
+        return id;
+    }
     if (tok_is(r, k, "player_in_box") || tok_is(r, k, "point_gone")) {
         const int box = tok_is(r, k, "player_in_box");
         id = new_cond(r, box ? ACR_MSC_PLAYER_IN_BOX : ACR_MSC_POINT_GONE);
@@ -501,6 +508,52 @@ int acr_gen1_mspec_parse(const char *json, size_t len, acr_gen1_mspec *out, char
             ev->acts = (uint8_t)(out->acts - ev->first_act);
         }
     }
+    /* Points the spec plays: a pickup becomes one more event ("when the
+     * point is used": its actions, then the point removed if one-shot). */
+    v = get(&r, 0, "points");
+    if (v >= 0 && t[v].type == JSMN_ARRAY) {
+        int k = v + 1;
+        for (int e = 0; e < t[v].size; ++e, k = skip(&r, k)) {
+            const int role = get(&r, k, "role");
+            if (role < 0 || !tok_is(&r, role, "pickup")) continue;
+            const long p = tok_int(&r, get(&r, k, "point"), -1);
+            if (p < 0 || p >= ACR_GEN1_POINTS) continue;
+            if (get(&r, k, "do") < 0) { note(&r, "point:", "pickup (no \"do\")"); continue; }
+            if (out->events >= ACR_GEN1_MSPEC_EVENTS || out->pickups >= ACR_GEN1_MSPEC_PICKUPS) { fail(&r, "too many events"); break; }
+            acr_gen1_mspec_event *ev = &out->ev[out->events];
+            memset(ev, 0, sizeof *ev);
+            memcpy(ev->id, "point_", 6);
+            ev->id[6] = (char)('0' + p / 100); ev->id[7] = (char)('0' + p / 10 % 10); ev->id[8] = (char)('0' + p % 10);
+            const uint16_t c = new_cond(&r, ACR_MSC_POINT_USED);
+            out->cond[c].a = (int32_t)p;
+            ev->when = c;
+            ev->first_act = (uint8_t)out->acts;
+            const int d = get(&r, k, "do");
+            if (d >= 0 && t[d].type == JSMN_ARRAY) {
+                int a = d + 1;
+                for (int j = 0; j < t[d].size; ++j, a = skip(&r, a)) action(&r, a);
+            }
+            int part = 0;
+            for (int a = ev->first_act; a < out->acts; ++a)
+                if (out->act[a].op == ACR_MSA_GIVE_PART) part = out->act[a].a;
+            int once = 1;                                   /* "once": false = it stays and can be used again */
+            const int ot = get(&r, k, "once");
+            if (ot >= 0) { char w[8]; tok_str(&r, ot, w, sizeof w); once = w[0] != 'f' && w[0] != '0'; }
+            if (once && out->acts < ACR_GEN1_MSPEC_ACTS) {
+                acr_gen1_mspec_act *a = &out->act[out->acts++];
+                memset(a, 0, sizeof *a);
+                a->op = ACR_MSA_REMOVE_POINT;
+                a->a = (int32_t)p;
+            }
+            ev->acts = (uint8_t)(out->acts - ev->first_act);
+            out->usable[p >> 5] |= 1u << (p & 31);
+            out->pickup[out->pickups].point = (uint8_t)p;
+            out->pickup[out->pickups].part = (uint8_t)part;
+            out->pickup[out->pickups].event = out->events;
+            ++out->pickups;
+            ++out->events;
+        }
+    }
     free(t);
     return !r.bad;
 }
@@ -631,6 +684,7 @@ static int cond(acr_gen1_battle *b, int ci) {
     }
     case ACR_MSC_POINT_GONE:
         return c->a >= 0 && c->a < ACR_GEN1_POINTS && ((run->points_gone[c->a >> 5] >> (c->a & 31)) & 1);
+    case ACR_MSC_POINT_USED: return run->used_point >= 0 && run->used_point == c->a;
     case ACR_MSC_TIMER_LEFT_LE: return m->clock && m->clock <= (uint32_t)c->a;
     case ACR_MSC_RADIO_IDLE: return run->radio < 0;
     case ACR_MSC_RADIO_SHOWING: return run->radio == c->a;
@@ -712,6 +766,7 @@ void acr_gen1_mspec_start(acr_gen1_battle *b, const acr_gen1_mspec *spec, const 
     run->radio = -1;
     run->player_section = -1;
     run->clock_message = -1;
+    run->used_point = -1;
     run->frozen = 1;                         /* the start sequence holds the first tick too */
     m->clock = 0;
     for (int u = 0; u < b->units; ++u) {
@@ -733,6 +788,49 @@ void acr_gen1_mspec_radio(acr_gen1_battle *b, int line, int box) {
 int acr_gen1_mspec_frozen(const acr_gen1_battle *b) {
     const acr_gen1_mspec_run *run = &b->mission.run;
     return run->on && (run->frozen || run->hold);
+}
+
+static int point_live(const acr_gen1_mission *m, int p) {
+    return m->sections && m->spec && m->sections->point[p].used && !((m->run.points_gone[p >> 5] >> (p & 31)) & 1) &&
+           ((m->spec->usable[p >> 5] >> (p & 31)) & 1) && !(m->sections->point[p].flags & 0x4000);
+}
+
+#define USE_AHEAD  250     /* the spot tested: this far ahead of the AC (0x80090E54) */
+#define USE_RADIUS 200     /* its radius and height (0x80090E60, 0x80090EB0) */
+#define USE_HEIGHT 575
+
+int acr_gen1_mspec_use(acr_gen1_battle *b, int i) {
+    acr_gen1_mission *m = &b->mission;
+    acr_gen1_mspec_run *run = &m->run;
+    if (!run->on || !m->spec || !m->sections || run->frozen || run->hold || run->used_point >= 0) return 0;
+    if (i < 0 || i >= acr_gen1_battle_fighters(b) || acr_gen1_battle_team(b, i) != 0 || b->f[i].ap <= 0) return 0;
+    const acr_gen1_ac *ac = &b->f[i].ac;
+    const int32_t x = ACR_GX(ac->x / 64 + acr_gen1_sin(ac->yaw) * USE_AHEAD / 4096);
+    const int32_t y = ac->y / 64, z = ac->z / 64 + acr_gen1_cos(ac->yaw) * USE_AHEAD / 4096;
+    for (int p = 0; p < ACR_GEN1_POINTS; ++p) {
+        if (!point_live(m, p)) continue;
+        const acr_gen1_point *pt = &m->sections->point[p];
+        const int64_t dx = x - pt->pos[0], dz = z - pt->pos[2], reach = USE_RADIUS + pt->radius;
+        if (dx * dx + dz * dz > reach * reach) continue;
+        /* y is down: the spot spans y - 575 .. y, the point its y - height .. y */
+        if (y < pt->pos[1] ? y < pt->pos[1] - pt->height : pt->pos[1] < y - USE_HEIGHT) continue;
+        run->used_point = (int16_t)p;
+        return 1;
+    }
+    return 0;
+}
+
+void acr_gen1_mspec_remove_point(acr_gen1_battle *b, int p) {
+    if (b->mission.run.on && p >= 0 && p < ACR_GEN1_POINTS) b->mission.run.points_gone[p >> 5] |= 1u << (p & 31);
+}
+
+int acr_gen1_mspec_usable_points(const acr_gen1_battle *b, int16_t pos[][3], int max) {
+    const acr_gen1_mission *m = &b->mission;
+    int n = 0;
+    if (!m->run.on) return 0;
+    for (int p = 0; p < ACR_GEN1_POINTS && n < max; ++p)
+        if (point_live(m, p)) { memcpy(pos[n], m->sections->point[p].pos, sizeof pos[0]); ++n; }
+    return n;
 }
 
 /* Placements waiting for their section: checked 4 a tick, as the game's
@@ -788,6 +886,20 @@ void acr_gen1_mspec_tick(acr_gen1_battle *b) {
             for (int k = 0; k < ev->acts; ++k) run_action(b, &s->act[ev->first_act + k]);
             if (m->end_ticks) break;
         }
+    else if (run->used_point >= 0)
+        /* A pickup used while the mission is ending: the part is still
+         * given and the point removed, but no line is shown and nothing
+         * else happens (0x800908E4 and the dispatcher's kinds 5 / 6 test
+         * the ending word 0x800A0DC0). */
+        for (int k = 0; k < s->pickups; ++k) {
+            if (s->pickup[k].point != run->used_point) continue;
+            const acr_gen1_mspec_event *ev = &s->ev[s->pickup[k].event];
+            for (int a = 0; a < ev->acts; ++a) {
+                const acr_gen1_mspec_act *act = &s->act[ev->first_act + a];
+                if (act->op == ACR_MSA_GIVE_PART || act->op == ACR_MSA_REMOVE_POINT) run_action(b, act);
+            }
+        }
+    run->used_point = -1;
     ++run->tick;
 }
 

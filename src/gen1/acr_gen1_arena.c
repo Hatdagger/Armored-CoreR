@@ -47,7 +47,10 @@ static const struct { uint8_t first, count, cat; } k_owned[] = {
 
 int acr_gen1_arena_prize_part(int prize_id, int *cat, int *index) {
     if (prize_id < 0 || prize_id >= ACR_GEN1_ARENA_PRIZES) return 0;
-    const int owned = k_prize_owned[prize_id];
+    return acr_gen1_owned_part(k_prize_owned[prize_id], cat, index);
+}
+
+int acr_gen1_owned_part(int owned, int *cat, int *index) {
     for (size_t i = 0; i < sizeof k_owned / sizeof k_owned[0]; ++i) {
         if (owned >= k_owned[i].first && owned < k_owned[i].first + k_owned[i].count) {
             const int ix = owned - k_owned[i].first;

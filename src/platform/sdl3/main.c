@@ -1224,6 +1224,22 @@ static int hangar_save(void) {
     return n < sizeof text && SDL_SaveFile(path, text, n);
 }
 
+/* A hidden part isn't in its mission when you own it or the shop offers it:
+ * its point is removed as the mission loads (MoA mission 2 0x800A3228:
+ * owned 0x80036FEC[part] or shop stock 0x800370EC[part] not 0). */
+static void mission_hidden_parts(acr_gen1_battle *b) {
+    const acr_gen1_mspec *spec_ = b->mission.run.on ? b->mission.spec : NULL;
+    for (int k = 0; spec_ && k < spec_->pickups; ++k) {
+        int cat_, ix_;
+        if (!spec_->pickup[k].part || !acr_gen1_owned_part(spec_->pickup[k].part, &cat_, &ix_)) continue;
+        const int owned_ = g_hangar.owned[cat_][ix_] != 0;
+        if (!owned_ && !acr_gen1_shop_offers(&g_hangar, &g_catalog, (acr_gen1_category)cat_, (unsigned)ix_)) continue;
+        acr_gen1_mspec_remove_point(b, spec_->pickup[k].point);
+        SDL_Log("mission spec: the hidden part at point %d isn't here (%s)", spec_->pickup[k].point,
+                owned_ ? "you own it" : "the shop offers it");
+    }
+}
+
 /* SYSTEM > LOAD: the saved garage again, if there is one. */
 static int hangar_load(void) {
     char path[1200];
@@ -2198,6 +2214,7 @@ int main(int argc, char **argv) {
         demo_units_join(&g_units, g_import_dir, g_stage_on && (!g_rogue_fight || (g_rogue_fight == 3 && missions_solo())) \
                         ? g_stage_id : -1, &battle,                                       \
                         g_stage_on ? &g_stage.collision : NULL);                          \
+        mission_hidden_parts(&battle);                                                    \
         /* Armored-CoreR missions: the variant's rule, and P4 Alternate layout's          \
          * starts and drones (acr_gen1_missions.h). */                                    \
         g_mission_units.objects = 0;                                                      \
@@ -4535,6 +4552,17 @@ int main(int argc, char **argv) {
                     const int kind_ = r_->out[seen_out % ACR_GEN1_MSPEC_OUTBOX].kind;
                     SDL_Log("mission spec: %s %d", k_out_[kind_ < 7 ? kind_ : 0], r_->out[seen_out % ACR_GEN1_MSPEC_OUTBOX].v);
                     if (kind_ == ACR_MSO_RAVEN) arena_mission_raven(r_->out[seen_out % ACR_GEN1_MSPEC_OUTBOX].v);
+                    /* A part found in the mission: yours from this moment, whatever the mission's
+                     * end (the MoA disc adds it to the inventory at once and never takes it back;
+                     * acr_gen1_mspec.h "Using a point"). */
+                    if (kind_ == ACR_MSO_GIVE_PART) {
+                        int cat_, ix_;
+                        if (acr_gen1_owned_part(r_->out[seen_out % ACR_GEN1_MSPEC_OUTBOX].v, &cat_, &ix_)) {
+                            if (g_hangar.owned[cat_][ix_] < ACR_GEN1_OWN_MAX) ++g_hangar.owned[cat_][ix_];
+                            hangar_save();
+                            SDL_Log("mission spec: part found: category %d part %d, now %d owned", cat_, ix_, g_hangar.owned[cat_][ix_]);
+                        }
+                    }
                 }
                 /* Master of Arena ends with the Final Mission (19, confirmed by the owner; the disc checks
                  * mission 19 too, mode-launch.md): the Ravens missions took out of the arena list come

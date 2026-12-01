@@ -364,6 +364,125 @@ int main(void) {
         EXPECT(rec(4)->brain == ACR_GEN1_BRAIN_MT_SHORT);
     }
 
+    /* ---- Using a point: pickups (hidden parts, mission 9's container) ---- */
+    {
+        /* A made-up map: a pickup of the hidden-part kind (class 0x35, radius 50, height 50) at game
+         * (1000, 0, 0); one the player can't touch (class flag 0x4000) at (5000, 0, 0); one far below. */
+        static const char k_pts[] =
+            "section 0 0 -30000 -30000 -30000 30000 30000 30000 0 0 0 0\n"
+            "point 4 3 53 0 50 50 1000 0 0 7 165 12 0 0 0 1 0 0 0 0 0 0 0\n"
+            "point 5 3 53 16384 50 50 5000 0 0 7 165 12 0 0 0 1 0 0 0 0 0 0 0\n"
+            "point 6 3 53 0 50 50 9000 -1000 0 7 165 12 0 0 0 1 0 0 0 0 0 0 0\n"
+            "point 7 3 53 0 50 50 12000 -500 0 7 165 12 0 0 0 1 0 0 0 0 0 0 0\n";
+        static const char js[] =
+            "{\"format\":\"acg1-mission-spec/1\",\"game\":\"moa\",\"slot\":2,\"name\":\"U\",\"detail\":\"full\","
+            "\"points\":[{\"point\":4,\"role\":\"pickup\",\"once\":true,\"do\":[{\"message\":165},{\"give_part\":12}]},"
+            "{\"point\":5,\"role\":\"pickup\",\"do\":[{\"give_part\":13}]},{\"point\":6,\"role\":\"pickup\",\"do\":[{\"give_part\":14}]},"
+            "{\"point\":7,\"role\":\"pickup\",\"once\":false,\"do\":[{\"give_part\":15}]},"
+            "{\"points\":[3,13],\"role\":\"marker\"}],"
+            "\"events\":[{\"id\":\"e\",\"when\":{\"ticks_after_control\":2000},\"once\":true,\"do\":[{\"end\":\"complete\",\"code\":\"0x80\"}]},"
+            "{\"id\":\"u\",\"when\":{\"point_used\":7},\"do\":[{\"set_flag\":\"seven\"}]}]}";
+        char err[64];
+        acr_gen1_actions press[4];
+        memset(press, 0, sizeof press);
+        press[0].blade = 1;
+        EXPECT(acr_gen1_sections_parse(k_pts, &secs) == 1);
+        EXPECT(acr_gen1_mspec_parse(js, strlen(js), &spec, err, sizeof err));
+        EXPECT(spec.pickups == 4 && spec.pickup[0].point == 4 && spec.pickup[0].part == 12 && spec.events == 6);
+        for (int k = 0; k < spec.notes; ++k) EXPECT(strncmp(spec.note[k], "cond:", 5) && strncmp(spec.note[k], "point:", 6));
+#define AT(gx_, gy_, gz_, yaw_) do { b.f[0].ac.x = ACR_GX(gx_) * 64; b.f[0].ac.y = (gy_) * 64; b.f[0].ac.z = (gz_) * 64; \
+                                     b.f[0].ac.yaw = (yaw_); b.f[0].ac.vx = b.f[0].ac.vy = b.f[0].ac.vz = 0; } while (0)
+#define PRESS() do { acr_gen1_battle_step(&b, none, press); step(1); } while (0)
+        solo(1000, -250);                                 /* the spot tested is 250 ahead: right on the point */
+        acr_gen1_mission_start_spec(&b, 2, &spec, &secs);
+        /* During the start sequence the pad is ignored. */
+        PRESS();
+        EXPECT(!saw_out(ACR_MSO_GIVE_PART, 12) && !((b.mission.run.points_gone[0] >> 4) & 1));
+        step(40);
+        /* Facing away: nothing in reach. */
+        AT(1000, 0, -250, 2048);
+        PRESS();
+        EXPECT(!saw_out(ACR_MSO_GIVE_PART, 12));
+        /* Just out of reach: the spot is 251 from the point (200 + its radius 50 = 250). */
+        AT(1000, 0, -501, 0);
+        PRESS();
+        EXPECT(!saw_out(ACR_MSO_GIVE_PART, 12));
+        /* In reach: its line, the part at once, and the point is gone. */
+        AT(1000, 0, -500, 0);
+        acr_gen1_battle_step(&b, none, press);
+        if (b.mission.run.radio != 165) step(1);
+        EXPECT(b.mission.run.radio == 165 && saw_out(ACR_MSO_GIVE_PART, 12) && ((b.mission.run.points_gone[0] >> 4) & 1));
+        const int given = b.mission.run.out_serial;
+        PRESS();                                          /* once only */
+        EXPECT(b.mission.run.out_serial == given);
+        /* A point that can't be touched (class flag 0x4000) is never used. */
+        AT(5000, 0, -250, 0);
+        PRESS();
+        EXPECT(!saw_out(ACR_MSO_GIVE_PART, 13));
+        /* Height (y is down): the spot tested reaches 575 up from the AC's feet. Point 6 stands 1,000
+         * up: out of reach. Point 7, 500 up, is used, a point_used condition sees it, and since it
+         * isn't one-shot it can be used again. */
+        AT(9000, 0, -250, 0);
+        PRESS();
+        EXPECT(!saw_out(ACR_MSO_GIVE_PART, 14) && !b.mission.run.flags);
+        AT(12000, 0, -250, 0);
+        PRESS();
+        EXPECT(saw_out(ACR_MSO_GIVE_PART, 15) && b.mission.run.flags == 1 && !((b.mission.run.points_gone[0] >> 7) & 1));
+        const int again = b.mission.run.out_serial;
+        PRESS();
+        EXPECT(b.mission.run.out_serial == again + 1);
+        /* A hidden part you already own isn't there: the platform removes its point as the mission loads. */
+        solo(1000, -250);
+        acr_gen1_mission_start_spec(&b, 2, &spec, &secs);
+        acr_gen1_mspec_remove_point(&b, 4);
+        step(40);
+        int16_t pos[8][3];
+        EXPECT(acr_gen1_mspec_usable_points(&b, pos, 8) == 2 && pos[0][0] == 9000);   /* 5 can't be touched, 4 is gone */
+        PRESS();
+        EXPECT(!saw_out(ACR_MSO_GIVE_PART, 12));
+        /* While the mission is ending the part is still given, without its line. */
+        solo(1000, -250);
+        acr_gen1_mission_start_spec(&b, 2, &spec, &secs);
+        step(40);
+        b.mission.end_ticks = 90;
+        b.mission.run.radio = 153;
+        PRESS();
+        EXPECT(saw_out(ACR_MSO_GIVE_PART, 12) && b.mission.run.radio == 153 && ((b.mission.run.points_gone[0] >> 4) & 1));
+        /* Using something takes the press: the blade doesn't swing; with nothing in reach it does. */
+        solo(1000, -250);
+        b.f[0].weapons = 1;
+        b.f[0].weapon[0].kind = ACR_GEN1_BLADE;
+        b.f[0].weapon[0].attack = 700;
+        b.f[0].weapon[0].range = 300;
+        b.f[0].ac.energy = 20000;
+        acr_gen1_mission_start_spec(&b, 2, &spec, &secs);
+        step(40);
+        acr_gen1_battle_step(&b, none, press);
+        EXPECT(!b.f[0].swing && saw_out(ACR_MSO_GIVE_PART, 12));
+        step(2);
+        acr_gen1_battle_step(&b, none, press);
+        EXPECT(b.f[0].swing);
+        /* Mission 9's container: using it shows COM 153 and completes the mission. */
+        static const char k_m9[] =
+            "section 0 0 -30000 -30000 -30000 30000 30000 30000 0 0 0 0\n"
+            "point 1 0 51 0 32 32 0 0 600 5 153 0 0 0 0 1 0 0 0 0 0 0 0\n";
+        EXPECT(load(9) && spec.pickups == 1 && spec.pickup[0].point == 1 && !spec.pickup[0].part);
+        EXPECT(acr_gen1_sections_parse(k_m9, &secs) == 1);
+        solo(0, 0);
+        acr_gen1_mission_start_spec(&b, 9, &spec, &secs);
+        step(40);
+        EXPECT(!b.mission.end_ticks);
+        AT(0, 0, 350, 0);
+        PRESS();
+        EXPECT(b.mission.end_ticks && !(b.mission.flags & ACR_GEN1_MISSION_FAIL) && b.mission.run.radio == 153);
+        /* The hidden parts of missions 2, 8 and 12 are in their specs. */
+        EXPECT(load(2) && spec.pickups == 1 && spec.pickup[0].point == 4 && spec.pickup[0].part == 12);
+        EXPECT(load(8) && spec.pickups == 1 && spec.pickup[0].point == 6 && spec.pickup[0].part == 212);
+        EXPECT(load(12) && spec.pickups == 1 && spec.pickup[0].point == 0 && spec.pickup[0].part == 118);
+#undef AT
+#undef PRESS
+    }
+
     /* ---- Chat 4b audit: the gun rules as the disc's per-tick routines run them ---- */
     {
         /* Ticks at which unit 0 fired, over n ticks (the pilot is kept alive). */

@@ -46,7 +46,17 @@
   {
    "point": 4,
    "role": "pickup",
-   "note": "hidden part HD-HELM (inventory 12), COM 165"
+   "once": true,
+   "do": [
+    {
+     "message": 165
+    },
+    {
+     "give_part": 12
+    }
+   ],
+   "note": "hidden part HD-HELM (inventory 12): COM 165; not there if you own it or the shop offers it",
+   "src": "code + data (the point's stored event; mission 2's pickup code 0x800A326C / 0x800A30E8, the same in missions 8, 9, 12, 18)"
   },
   {
    "points": [

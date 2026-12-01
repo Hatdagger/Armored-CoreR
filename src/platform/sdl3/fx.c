@@ -779,6 +779,25 @@ void fx_update(const acr_gen1_battle *b, uint64_t now_ns) {
         }
     }
 
+    /* Testing aid (ACR_SHOW_POINTS=1): a glow at every point the player can
+     * still use (a mission's hidden part). What a pickup looks like on the
+     * disc isn't read, so nothing is drawn for it without the switch. */
+    {
+        static int show = -1;
+        static float point_ms;
+        if (show < 0) { const char *e = SDL_getenv("ACR_SHOW_POINTS"); show = e && *e && *e != '0'; }
+        point_ms += dt;
+        if (show && point_ms >= 8.0f * FX_TICK_MS) {
+            point_ms = 0;
+            int16_t pos[8][3];
+            const int n = acr_gen1_mspec_usable_points(b, pos, 8);
+            for (int k = 0; k < n; ++k) {
+                const float p[3] = { (float)ACR_GX(pos[k][0]), -(float)pos[k][1] + 30.0f, (float)pos[k][2] };
+                spawn(SH_GLOW, 1, B_ADD, p, 8.0f * FX_TICK_MS, 90, 140, 120, 255, 160, 255);
+            }
+        }
+    }
+
     for (int k = 0; k < ACR_GEN1_MAX_SHOTS; ++k) {
         const acr_gen1_shot *s = &b->shot[k];
         const int fresh = s->serial != g_seen[k].serial;

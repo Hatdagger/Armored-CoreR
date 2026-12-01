@@ -2,6 +2,21 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-11-30: Hidden parts can be picked up in missions (chat 4b)
+
+**Why.** Missions 2, 8 and 12 hide a part, and mission 9 ends by taking a container; the runner couldn't use a
+point. Read on the MoA disc first: the blade button uses what is in front of the AC before it swings; the part
+goes into the inventory at once and is kept whatever the mission's end; a part you own, or that the shop offers,
+isn't in its mission. Details: `docs/missions/RUNNER.md` "Using a point".
+
+**Now.** `src/gen1/acr_gen1_mspec.[ch]`: `acr_gen1_mspec_use` (called from the fighter step on a blade press, before
+the swing), spec `points` with role `pickup` and a `do` list, condition `point_used`, `acr_gen1_mspec_remove_point`,
+`acr_gen1_mspec_usable_points`. `acr_gen1_arena.[ch]`: `acr_gen1_owned_part` (the disc's part number -> a catalogue
+part). `src/platform/sdl3/main.c`: a found part goes into the garage and is saved at once; `mission_hidden_parts`
+takes out parts you own or can buy. `fx.c`: test switch `ACR_SHOW_POINTS=1`. Specs m2, m8, m9, m12 name their pickup.
+
+**Way back.** Revert the PR. A part already found stays in the save.
+
 ## 2026-11-30: Mission enemies re-checked against the disc (chat 4b audit)
 
 **Why.** Chat 4 presented a guess as the game's rule once, so every enemy rule the mission runner plays was read

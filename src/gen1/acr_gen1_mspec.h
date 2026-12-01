@@ -104,7 +104,7 @@ enum {
     ACR_MSC_DESTROYED, ACR_MSC_ALL_DESTROYED, ACR_MSC_LEFT_BELOW, ACR_MSC_AP_ZERO,
     ACR_MSC_SECTION_STATE, ACR_MSC_SECTION_GONE, ACR_MSC_PLAYER_IN_SECTION, ACR_MSC_PLAYER_BELOW_Y,
     ACR_MSC_TIMER_LEFT_LE, ACR_MSC_RADIO_IDLE, ACR_MSC_RADIO_SHOWING, ACR_MSC_FLAG,
-    ACR_MSC_PLAYER_IN_BOX, ACR_MSC_POINT_GONE,
+    ACR_MSC_PLAYER_IN_BOX, ACR_MSC_POINT_GONE, ACR_MSC_POINT_USED,
     ACR_MSC_UNSUPPORTED        /* never holds (hook_event: needs the route vehicles) */
 };
 /* Actions (mission-spec.md 2.4). */
@@ -168,6 +168,14 @@ typedef struct acr_gen1_mspec {
     uint8_t  flags;
     struct { uint8_t n, count; uint16_t first, ticks; } cut[ACR_GEN1_MSPEC_CUTS];   /* takes: num[] */
     uint8_t  cuts;
+    /* Event points the player can use (see "Using a point" below): the
+     * spec's pickups and the points its point_used conditions name. A
+     * pickup is played as one more event (ev[pickup.event]: when the point
+     * is used, its actions, then the point removed if it is one-shot). */
+#define ACR_GEN1_MSPEC_PICKUPS 8
+    uint32_t usable[ACR_GEN1_POINTS / 32];
+    struct { uint8_t point, part, event; } pickup[ACR_GEN1_MSPEC_PICKUPS];   /* part: the inventory part it gives, 0 none */
+    uint8_t  pickups;
     /* What the runner can't play yet (unknown keys, conditions, kinds):
      * "cond:player_in_box", "kind:enemy-ac", ... */
     char     note[ACR_GEN1_MSPEC_NOTES][32];
@@ -197,6 +205,7 @@ typedef struct acr_gen1_mspec_run {
     uint32_t fired_at[ACR_GEN1_MSPEC_EVENTS];
     uint16_t flags;            /* the spec's named flags */
     uint32_t points_gone[ACR_GEN1_POINTS / 32];   /* event points removed (remove_point, pickups) */
+    int16_t  used_point;       /* the point the player used this tick, -1 none */
     /* The radio line on screen (-1 none) for `radio_left` more ticks; the
      * platform shows a new line whenever radio_serial changes. Box 200 =
      * the game's second box style (COM lines). */
@@ -232,5 +241,35 @@ void acr_gen1_mspec_tick(struct acr_gen1_battle *b);
 void acr_gen1_mspec_radio(struct acr_gen1_battle *b, int line, int box);
 /* The fight is held (the start sequence, or hold_controls). */
 int acr_gen1_mspec_frozen(const struct acr_gen1_battle *b);
+
+/* ---- Using a point (pickups: hidden parts, mission 9's container) ----
+ * As the MoA disc does it (engine FDAT 207; mission 2's pickup code, the
+ * same in missions 8, 9, 12 and 18):
+ * - The player "uses" with the blade button. On a fresh press the engine
+ *   first looks for something to use (0x800849A4-0x800849D0 -> 0x80090E30),
+ *   and only if nothing was used does the blade swing. No blade is needed.
+ * - What is in reach: a spot 250 ahead of the AC (0x80090E54: its forward
+ *   x 125 >> 11), radius 200, height 575 up from the AC's feet, against the
+ *   point's own radius and height (its class; overlap test 0x80012BAC).
+ *   Only touchable points count (class flag 0x4000 clear).
+ * - A used pickup runs the event stored in the point (m2 0x800A30E8 ->
+ *   dispatcher 0x80090934): for a hidden part its COM line, then one of the
+ *   part goes into the inventory at once (0x8009090C: the owned count + 1;
+ *   the missions engine never takes it back, so it is kept if the mission
+ *   then fails); mission 9's container: COM 153 and the mission complete.
+ *   A one-shot point (its byte +0x28) is then removed.
+ * - A hidden part's point is removed when the mission loads if the player
+ *   owns the part or the shop offers it (m2 0x800A3228: owned 0x80036FEC,
+ *   shop stock 0x800370EC). The platform does that with
+ *   acr_gen1_mspec_remove_point, since the garage is its.
+ * In a spec: {"point": 4, "role": "pickup", "once": true, "do": [...]}
+ * under "points", or the condition {"point_used": p} in an event.
+ * Not read: what a pickup looks like (nothing is drawn for it here). */
+/* Fighter i pressed the blade button: 1 = a point was used (no swing). */
+int acr_gen1_mspec_use(struct acr_gen1_battle *b, int fighter);
+/* Removes event point p (a hidden part already owned). */
+void acr_gen1_mspec_remove_point(struct acr_gen1_battle *b, int point);
+/* The usable points still there, game axes; returns how many (at most max). */
+int acr_gen1_mspec_usable_points(const struct acr_gen1_battle *b, int16_t pos[][3], int max);
 
 #endif

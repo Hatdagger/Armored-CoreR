@@ -26,7 +26,12 @@ int main(int argc, char **argv) {
             bad = 1;
             continue;
         }
-        printf("%s-m%02d  %-24s %-7s %2d events", game, slot, s.name, s.full ? "full" : "outline", s.events);
+        /* A pickup is played as one more event: count it apart. */
+        printf("%s-m%02d  %-24s %-7s %2d events", game, slot, s.name, s.full ? "full" : "outline", s.events - s.pickups);
+        for (int k = 0; k < s.pickups; ++k) {
+            if (s.pickup[k].part) printf("  {pickup: point %d gives part %d}", s.pickup[k].point, s.pickup[k].part);
+            else printf("  {pickup: point %d}", s.pickup[k].point);
+        }
         int blocking = 0;
         for (int k = 0; k < s.notes; ++k) {
             int cosmetic = 0;
