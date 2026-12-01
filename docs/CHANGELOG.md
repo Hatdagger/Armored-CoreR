@@ -2,6 +2,19 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-01: Blade and back-unit textures in the garage and shop
+
+**Why.** Owner: blade parts showed plain white in ASSEMBLY and the shop.
+
+**Now.** The garage/shop part loader (`demo_object_load`, `demo_model.c`) loads each material's own `map_Kd`
+texture instead of only `texture.png`, and `demo_object_draw` draws one batch per texture. Four of Master of Arena's
+five blades use the blade archive's shared texture (acr-import writes it as `texture-1.png`, with no `texture.png`),
+so they had drawn with the materials' plain white; back units also carry a second texture for the right shoulder's
+half, which had been drawn with the left half's texture. `demo_object` gains `tex[]`; `texture` stays as
+`texture.png`'s, the one CHANGE COLOR repaints (`demo_object_paint` updates both). No re-import needed.
+
+**Way back.** Revert this commit (blades white again, back units' right half mis-textured).
+
 ## 2026-12-01: Community Arena profile pictures in each part's own colours
 
 **Why.** Owner: a community build's profile showed the core's colours on the whole AC.

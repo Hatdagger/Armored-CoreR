@@ -655,8 +655,18 @@ int demo_object_load(const char *import_dir, const char *kind, int index, demo_o
         r += h * h;
     }
     o->radius = sqrtf(r) > 1.0f ? sqrtf(r) : 1.0f;
-    SDL_snprintf(path, sizeof path, "%s/texture.png", dir);
-    o->texture = load_texture(path, ACR_PART_KINDS, NULL);
+    /* every material's own texture (one load per file) */
+    for (int i = 0; i < o->mtl.count && i < ACR_MTL_MAX; ++i) {
+        const acr_material *mt = &o->mtl.m[i];
+        if (!mt->textured || !mt->texture[0]) continue;
+        int same = -1;
+        for (int j = 0; j < i && same < 0; ++j)
+            if (o->mtl.m[j].textured && !SDL_strcmp(o->mtl.m[j].texture, mt->texture)) same = j;
+        if (same >= 0) { o->tex[i] = o->tex[same]; continue; }
+        SDL_snprintf(path, sizeof path, "%s/%s", dir, mt->texture);
+        o->tex[i] = load_texture(path, ACR_PART_KINDS, NULL);
+        if (!SDL_strcmp(mt->texture, "texture.png")) o->texture = o->tex[i];
+    }
     o->ok = 1;
     return 1;
 }
@@ -670,6 +680,8 @@ int demo_object_paint(demo_object *o, const char *import_dir, const char *kind, 
     /* the renderer keeps textures (as demo_model_free): a repaint is a new one */
     const uint32_t t = load_texture(path, colours ? ACR_PART_CORE : ACR_PART_KINDS, colours);
     if (!t) return 0;
+    for (int i = 0; i < o->mtl.count && i < ACR_MTL_MAX; ++i)
+        if (o->mtl.m[i].textured && !SDL_strcmp(o->mtl.m[i].texture, "texture.png")) o->tex[i] = t;
     o->texture = t;
     return 1;
 }
@@ -698,34 +710,57 @@ void demo_object_free(demo_object *o) {
     memset(o, 0, sizeof *o);
 }
 
+/* The texture triangle t draws with (0: untextured). */
+static uint32_t object_tri_tex(const demo_object *o, int t) {
+    const int mi = o->mesh.material[t];
+    return mi < ACR_MTL_MAX && o->mtl.m[mi].textured ? o->tex[mi] : 0;
+}
+
 void demo_object_draw(const demo_object *o, float size, float yaw, float pitch, const acr_lighting *light) {
     if (!o->ok) return;
     const float k = size * 0.5f / o->radius;
     const float cy = cosf(yaw), sy = sinf(yaw), cp = cosf(pitch), sp = sinf(pitch);
-    int n = 0;
-    for (int t = 0; t < o->mesh.tri_count && n < MAX_MODEL_TRIS; ++t, ++n) {
-        const acr_material *mt = &o->mtl.m[o->mesh.material[t]];
-        const int tex = mt->textured && o->texture;
-        for (int j = 0; j < 3; ++j) {
-            const acr_mesh_vertex *v = &o->mesh.v[t * 3 + j];
-            /* model space: y and z down / back, as the AC parts (see above) */
-            const float px = -(v->p[0] - o->center[0]) * k, py = -(v->p[1] - o->center[1]) * k,
-                        pz = -(v->p[2] - o->center[2]) * k;
-            const float nx0 = -v->n[0], ny0 = -v->n[1], nz0 = -v->n[2];
-            /* turn about y, then tip about x */
-            const float x1 = px * cy + pz * sy, z1 = -px * sy + pz * cy;
-            const float y2 = py * cp - z1 * sp, z2 = py * sp + z1 * cp;
-            const float nx1 = nx0 * cy + nz0 * sy, nz1 = -nx0 * sy + nz0 * cy;
-            const float ny2 = ny0 * cp - nz1 * sp, nz2 = ny0 * sp + nz1 * cp;
-            uint8_t col[3];
-            acr_light_color(light, (int32_t)(nx1 * 4096.0f), (int32_t)(ny2 * 4096.0f), (int32_t)(nz2 * 4096.0f),
-                            tex ? 128 : mt->r, tex ? 128 : mt->g, tex ? 128 : mt->b, col);
-            acr_vtx *out = &g_batch[n * 3 + j];
-            out->x = x1; out->y = y2; out->z = z2;
-            out->r = col[0]; out->g = col[1]; out->b = col[2]; out->a = 255;
-            out->u = v->uv[0];
-            out->v = 1.0f - v->uv[1];
+    /* one batch per texture the materials use, untextured ones with 0 */
+    uint32_t done[ACR_MTL_MAX + 1];
+    int ndone = 0;
+    while (ndone <= ACR_MTL_MAX) {
+        int first = -1;
+        for (int t = 0; t < o->mesh.tri_count && first < 0; ++t) {
+            const uint32_t tx = object_tri_tex(o, t);
+            int seen = 0;
+            for (int d = 0; d < ndone; ++d) seen |= done[d] == tx;
+            if (!seen) first = t;
         }
+        if (first < 0) break;
+        const uint32_t want = object_tri_tex(o, first);
+        done[ndone++] = want;
+        int n = 0;
+        for (int t = first; t < o->mesh.tri_count && n < MAX_MODEL_TRIS; ++t) {
+            if (object_tri_tex(o, t) != want) continue;
+            const acr_material *mt = &o->mtl.m[o->mesh.material[t]];
+            const int tex = want != 0;
+            for (int j = 0; j < 3; ++j) {
+                const acr_mesh_vertex *v = &o->mesh.v[t * 3 + j];
+                /* model space: y and z down / back, as the AC parts (see above) */
+                const float px = -(v->p[0] - o->center[0]) * k, py = -(v->p[1] - o->center[1]) * k,
+                            pz = -(v->p[2] - o->center[2]) * k;
+                const float nx0 = -v->n[0], ny0 = -v->n[1], nz0 = -v->n[2];
+                /* turn about y, then tip about x */
+                const float x1 = px * cy + pz * sy, z1 = -px * sy + pz * cy;
+                const float y2 = py * cp - z1 * sp, z2 = py * sp + z1 * cp;
+                const float nx1 = nx0 * cy + nz0 * sy, nz1 = -nx0 * sy + nz0 * cy;
+                const float ny2 = ny0 * cp - nz1 * sp, nz2 = ny0 * sp + nz1 * cp;
+                uint8_t col[3];
+                acr_light_color(light, (int32_t)(nx1 * 4096.0f), (int32_t)(ny2 * 4096.0f), (int32_t)(nz2 * 4096.0f),
+                                tex ? 128 : mt->r, tex ? 128 : mt->g, tex ? 128 : mt->b, col);
+                acr_vtx *out = &g_batch[n * 3 + j];
+                out->x = x1; out->y = y2; out->z = z2;
+                out->r = col[0]; out->g = col[1]; out->b = col[2]; out->a = 255;
+                out->u = v->uv[0];
+                out->v = 1.0f - v->uv[1];
+            }
+            ++n;
+        }
+        if (n) acr_render_mesh(g_batch, n * 3, want, ACR_MESH_PS1_TEXEL);
     }
-    if (n) acr_render_mesh(g_batch, n * 3, o->texture, ACR_MESH_PS1_TEXEL);
 }

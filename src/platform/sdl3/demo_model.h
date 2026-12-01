@@ -99,12 +99,16 @@ int demo_model_part_reach(const demo_model *m, const acr_pose *pose, unsigned ki
                           float root[3], float tip[3]);
 
 /* A garage model on its own (acr-import's models/menu/<kind>/NN: one OBJ,
- * its MTL and texture.png), as the OPTIONAL PARTS page shows a part. */
+ * its MTL and the textures it names), as the garage and shop show a part.
+ * Each material has its own map_Kd: blades share the blade archive's
+ * texture (texture-1.png, no texture.png) and back units carry a second one
+ * for the right shoulder's half (2026-12-01: those had drawn white). */
 typedef struct demo_object {
     int ok;
     acr_mtl mtl;
     acr_mesh mesh;
-    uint32_t texture;
+    uint32_t texture;              /* texture.png's (the paintable one), 0 if none */
+    uint32_t tex[ACR_MTL_MAX];     /* each material's own map_Kd texture, 0 if none */
     float center[3], radius;   /* the model's middle and how far it reaches */
 } demo_object;
 
