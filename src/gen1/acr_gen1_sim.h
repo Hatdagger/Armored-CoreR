@@ -193,6 +193,9 @@ typedef struct acr_gen1_ac_def {
     uint8_t  drive_walk;      /* four-legged and caterpillar legs: walking pushes the AC like
                                  the ground boost (VS 0x80085704), no root motion */
     uint8_t  cruise_pct;      /* the boost toggle's top speed, % of walking pace (0 = CRUISE_PCT) */
+    /* Energy runs down but never over-discharges: it stops at 1 and the
+     * AC is never "drained" (Nine-Ball, owner 2026-11-30). 0 = the game's rule. */
+    uint8_t  no_overdrain;
     /* Test: the old stand-in landing (no pause below a 2,000 fall, rising
      * to landing_steps at 5,000) instead of the game's soft / hard landing
      * (ACR_GEN1_LAND_HARD_VY). 0 = the game's rule. */

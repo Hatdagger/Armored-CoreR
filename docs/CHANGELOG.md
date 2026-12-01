@@ -11,10 +11,13 @@ story, so the disc's arena record for rank 1 doesn't hold his AC.
 HD-X1487, XCL-01, AN-K1, LN-1001B, GBG-10000, **QX-9009** (FCS, in place of his TRYX-QUAD), B-VR-33, WC-GN230 (back L),
 WM-S40/2 (back R), LS-2001, WG-XP2000; colours base 36/10/10, optional 12/12/12, detail 44/12/12, joint 8/8/8; the
 **ACR UTILITY (HARD)** brain; full **Human PLUS** (level 9); pilot made more aggressive with a steadier lock: skill 100 (no aim
-error, fastest reactions), SHOOT 100, LOCK 100, RANGE 20 (fights close), FLY 85, AVOID 70, BLADE 70. Option parts (free, no slot cost): SP-MAW, SP-JAM, SP-SAP, SP-ABS_Re, SP-CND-K,
-SP-AXL, SP-S/SCR, SP-E/SCR, SP-EH, SP-E+, SP-DEtq (not SP-M/AUTO, SP-MODERN or plain SP-ABS).
+error, fastest reactions), SHOOT 100, LOCK 100, RANGE 55 (best at mid range, fine at long), FLY 25 (ground / low-mid height), AVOID 70, BLADE 70. Option parts (free, no slot cost): SP-MAW, SP-JAM, SP-ABS, SP-SAP, SP-ABS_Re, SP-CND-K,
+SP-AXL, SP-S/SCR, SP-E/SCR, SP-EH, SP-E+, SP-DEtq (not SP-M/AUTO or SP-MODERN; over the core's limits is fine).
+**Energy:** his energy runs down but never over-discharges (`no_overdrain` on the AC def: it stops at 1, never
+"drained"), so he can keep boosting and swinging.
 Arena opponents used to copy the player's option parts; Nine-Ball now uses his own (`arena_fight_options()`, read in
-`main.c` where `g_options[1]` is set). Everyone else still copies the player's, as before. Parts are found by name; a missing one keeps the disc's part (logged). His fight plays
+`main.c` where `g_options[1]` is set). Since PR #162 **every** arena opponent fits its own option parts from the disc data (the `options` in its
+import file), not the player's. Parts are found by name; a missing one keeps the disc's part (logged). His fight plays
 song "9" instead of a random fight song: XA id **54** (`g_nineball_song`), from the Final Mission's `B54` music code
 (msg 118, `docs/research/recomp/sound-map.md` section 7). Confirmed by ear (owner, 2026-11-30).
 

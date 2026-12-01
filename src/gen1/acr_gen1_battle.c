@@ -746,8 +746,8 @@ static void blade_step(acr_gen1_battle *b, int i, int blade, int pressed) {
     const int n = acr_gen1_battle_fighters(b);
     const int32_t cost = f->modern ? (int32_t)(w->charge_drain * MT(b, blade_en_pct, BLADE_EN_PCT) / 100u)
                                    : (int32_t)w->charge_drain;
-    if (pressed && !f->swing && !f->recover_ms && !f->stagger && w->attack && !me->drained && me->energy > cost) {
-        me->energy -= cost;
+    if (pressed && !f->swing && !f->recover_ms && !f->stagger && w->attack && !me->drained && (me->energy > cost || f->def->no_overdrain)) {
+        me->energy = me->energy > cost ? me->energy - cost : 1;
         f->swing = 1;
         f->wave_armed = 1;
         f->swing_hits = 0;

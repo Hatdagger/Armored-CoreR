@@ -860,6 +860,7 @@ void acr_gen1_ac_tick(acr_gen1_ac *ac, const acr_gen1_ac_def *def, acr_gen1_inpu
         const int32_t top = air ? m->air_max : m->boost_max;
         const int32_t cost = acr_gen1_quick_cost(def, air);
         if (ac->energy > cost) ac->energy -= cost;
+        else if (def->no_overdrain) ac->energy = 1;
         else { ac->energy = 0; ac->drained = 1; }
         ac->vx = (int32_t)((int64_t)dx * top / 4096);
         ac->vz = (int32_t)((int64_t)dz * top / 4096);
@@ -1311,6 +1312,7 @@ moved:
         if (drain == 3 || drain == 5 || drain == 6) cost = cost * ACR_GEN1_CRUISE_DRAIN_PCT / 100;
         if (drain == 6) cost = cost * ACR_GEN1_CRUISE_AIR_DRAIN_PCT / 100;
         if (ac->energy > cost) ac->energy -= cost;
+        else if (def->no_overdrain) ac->energy = 1;
         else { ac->energy = 0; ac->drained = 1; }
     } else if (ac->energy >= s->energy_capacity) {
         ac->energy = s->energy_capacity;

@@ -246,14 +246,14 @@ static void nineball_fix(void) {
         f->ai.skill = 100;
         f->ai.slider[ACR_GEN1_AI_SHOOT] = 100;
         f->ai.slider[ACR_GEN1_AI_LOCK] = 100;
-        f->ai.slider[ACR_GEN1_AI_RANGE] = 20;
-        f->ai.slider[ACR_GEN1_AI_FLY] = 85;
+        f->ai.slider[ACR_GEN1_AI_RANGE] = 55;   /* best at mid range, fine at long (owner) */
+        f->ai.slider[ACR_GEN1_AI_FLY] = 25;     /* on the ground or low-mid height (owner) */
         f->ai.slider[ACR_GEN1_AI_AVOID] = 70;
         f->ai.slider[ACR_GEN1_AI_BLADE] = 70;
         /* Every option part that helps him (owner, 2026-11-30), no slot cost
          * (opponents get them free). Left out: SP-M/AUTO (not with Human
-         * PLUS), SP-MODERN, and SP-ABS (SP-ABS_Re does the same, better). */
-        f->options = ACR_GEN1_OPTION_RADAR | ACR_GEN1_OPTION_JAMMER | ACR_GEN1_OPTION_ABSORBER |
+         * PLUS) and SP-MODERN. Over the core's limits is fine (owner). */
+        f->options = ACR_GEN1_OPTION_RADAR | ACR_GEN1_OPTION_JAMMER | ACR_GEN1_OPTION_BALANCER | ACR_GEN1_OPTION_ABSORBER |
                      ACR_GEN1_OPTION_BALANCER_RE | ACR_GEN1_OPTION_CHARGE_EXPANDER | ACR_GEN1_OPTION_FCS_ACCEL |
                      ACR_GEN1_OPTION_SHELL_SCREEN | ACR_GEN1_OPTION_ENERGY_SCREEN | ACR_GEN1_OPTION_RAPID_CHARGE |
                      ACR_GEN1_OPTION_ENERGY_AMP | ACR_GEN1_OPTION_ENERGY_REDUCE;
@@ -262,8 +262,14 @@ static void nineball_fix(void) {
 }
 
 int arena_fight_options(void) {
+    /* Every arena opponent fits its own option parts from the disc data (owner, 2026-11-30). */
     const acr_gen1_rogue_foe *f = acr_gen1_arena_foe(&A.w, A.fight_arena, A.fight_disc);
-    return f && f->arena == ACR_GEN1_ARENA_MOA && f->rank == 1 ? f->options : -1;
+    return f ? f->options : -1;
+}
+
+int arena_fight_no_overdrain(void) {
+    const acr_gen1_rogue_foe *f = acr_gen1_arena_foe(&A.w, A.fight_arena, A.fight_disc);
+    return f && f->arena == ACR_GEN1_ARENA_MOA && f->rank == 1;   /* Nine-Ball */
 }
 
 int arena_fight_song(void) {
