@@ -2,6 +2,26 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-01: Result screen: no HUD, presses held for 2 seconds
+
+**Why.** Owner: when a match ends (arena, mission, versus) the WIN / LOSE screen should drop the player's HUD, and the
+controls should be locked for 2 seconds; boost (A) is also "go on", so a win sometimes got skipped the instant it
+showed.
+
+**Now.** (`src/platform/sdl3/main.c` only)
+- Once `round_over` is set, the per-view HUD is not drawn: the weapon / ammo / sight / lock markers / name tags block
+  and `battle_hud_draw` (AP, energy, radar, time, REC, warnings) are wrapped in `if (!round_over)`. The AI opponent's
+  name at the top is hidden too. Still shown: WIN / LOSE / DRAW, KNOCKED OUT / TIME UP / MISSION ACCOMPLISHED / FAILED,
+  the online round score, split-screen notes.
+- `result_since` / `result_locked` (set just before the event loop): for `RESULT_LOCK_MS` (2000) after the result
+  first shows in `MODE_FIGHT`, every key, pad button, mouse and touch press is dropped. Releases still pass (so
+  Back's held state stays right). The "ENTER TO GO ON" / "START TO RESET" line only appears after the lock.
+- Unchanged: Rogue / Arena / mission fights still move on by themselves 4 seconds after the result; online rounds
+  as before.
+
+**Way back.** Set `RESULT_LOCK_MS` to 0 to drop the lock; remove the `if (!round_over)` from the two HUD blocks and
+the `&& !round_over` on the AI-name line to bring the HUD back.
+
 ## 2026-11-30: No versus screen, no victory screen (win quote, win sting)
 
 **Why.** Owner: remove the win sound and the pre-match and post-match AC screens: the versus screen and the win quote

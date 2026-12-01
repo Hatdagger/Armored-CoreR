@@ -2458,6 +2458,15 @@ int main(int argc, char **argv) {
         garage_action net_action = GA_NONE;   /* the network screens' input this frame */
         int net_action_keys = 0;
         int net_copy = 0, net_paste = 0;      /* copy / paste a briefing code this frame */
+        #define RESULT_LOCK_MS 2000
+        /* The result screen (WIN / LOSE / DRAW, MISSION ACCOMPLISHED...)
+         * holds every press for its first 2 seconds, so a button still being
+         * mashed in the fight (boost is A, the same as "go on") can't skip it
+         * the moment it shows (the user, 2026-12-01). */
+        static Uint64 result_since;
+        if (mode == MODE_FIGHT && round_over) { if (!result_since) result_since = SDL_GetTicks(); }
+        else result_since = 0;
+        const int result_locked = result_since && SDL_GetTicks() - result_since < RESULT_LOCK_MS;
         while (SDL_PollEvent(&e)) {
             if (e.type == SDL_EVENT_QUIT) running = 0;
             if (e.type == SDL_EVENT_GAMEPAD_ADDED) {
@@ -2476,6 +2485,9 @@ int main(int argc, char **argv) {
                  e.type == SDL_EVENT_MOUSE_BUTTON_DOWN || e.type == SDL_EVENT_FINGER_DOWN ||
                  e.type == SDL_EVENT_TEXT_INPUT))
                 continue;
+            if (result_locked && (e.type == SDL_EVENT_KEY_DOWN || e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN ||
+                                  e.type == SDL_EVENT_MOUSE_BUTTON_DOWN || e.type == SDL_EVENT_FINGER_DOWN))
+                continue;   /* the result screen's first 2 seconds: presses ignored */
             if (mode == 0 && e.type == SDL_EVENT_DROP_FILE && e.drop.data && garage_emblem_open(&gui)) {
                 if (garage_emblem_add(&gui, &gdata, e.drop.data) == GC_CHANGED) hangar_save();   /* a PNG dropped on EMBLEM */
                 continue;
@@ -5064,8 +5076,10 @@ int main(int argc, char **argv) {
                          g_hud_frame ? "WIDE" : "4:3", battle.f[view].human_plus ? "  HUMAN PLUS" : "");
             TEXT(20, g_vh - 32, line);
         }
-        /* Weapon, ammo, AP, lock box and the target's marker. */
-        {
+        /* Weapon, ammo, AP, lock box and the target's marker. Gone once
+         * the round is decided: the result screen shows only the result
+         * (the user, 2026-12-01). */
+        if (!round_over) {
             const acr_gen1_fighter *me = &battle.f[view], *tg = &battle.f[tgi];
             /* A mission unit aimed at: its marker, AP and radar dot instead. */
             const int tany = acr_gen1_battle_target_any(&battle, view);
@@ -5177,8 +5191,8 @@ int main(int argc, char **argv) {
                 const char *nm = g_net && j < 2 ? net_info.name[j] : "ALLY";
                 acr_hud_text(sx - 4.0f * (float)SDL_strlen(nm), sy - 10, nm, 120, 230, 150);
             }
-            /* The game's HUD (battle_hud.c). */
-            {
+            /* The game's HUD (battle_hud.c); hidden on the result screen. */
+            if (!round_over) {
                 battle_hud_state hs;
                 SDL_zero(hs);
                 hs.ap = me->ap;
@@ -5354,7 +5368,7 @@ int main(int argc, char **argv) {
             acr_hud_rect(full_w / 2 - nw / 2, 150, nw, 18, 10, 14, 20, 220, 1);
             acr_hud_text(full_w / 2 - nw / 2 + 8, 155, g_split_note, 255, 220, 120);
         }
-        if (!two_players && g_ai_mode && g_rogue_fight != 3 && !battle.mission.map && !battle.mission.own) {   /* not in missions */
+        if (!two_players && g_ai_mode && g_rogue_fight != 3 && !battle.mission.map && !battle.mission.own && !round_over) {   /* not in missions */
             char who[64];
             if (g_rogue_fight) SDL_snprintf(who, sizeof who, "%s", menu_fight()->name[1]);
             else SDL_snprintf(who, sizeof who, "%sOPPONENT: AI %s", g_autopilot ? "AI VS AI  " : "",
@@ -5407,7 +5421,7 @@ int main(int argc, char **argv) {
                 char next[48];
                 if (g_net) SDL_snprintf(next, sizeof next, "ROUND %d  %d - %d", (int)net_rb.cur.round, (int)net_rb.cur.wins[0],
                                         (int)net_rb.cur.wins[1]);
-                else SDL_snprintf(next, sizeof next, g_rogue_fight ? "ENTER TO GO ON" : "START TO RESET");
+                else SDL_snprintf(next, sizeof next, "%s", result_locked ? "" : g_rogue_fight ? "ENTER TO GO ON" : "START TO RESET");
                 battle_hud_text(full_w, g_hud_frame, 0, 160.0f - 2.0f * (float)SDL_strlen(next), 152 + (time_up ? 54 : 0), next, 0,
                                 255, 230, 120);
             }
