@@ -526,7 +526,7 @@ static int leg_kind(const acr_gen1_fighter *f) {
     return f->def->drive_walk ? LEG_FOUR : LEG_TWO;
 }
 
-typedef struct { uint8_t on, blast; int32_t travelled; uint16_t age; float p[3]; uint32_t serial; } seen_shot;
+typedef struct { uint8_t on, blast, timed; int32_t travelled; uint16_t age; float p[3]; uint32_t serial; } seen_shot;
 typedef struct {
     int32_t ap;
     uint8_t boosting, state, locked, locks, tones, swinging, swing_frame;
@@ -653,7 +653,7 @@ static void update_one(const acr_gen1_battle *b, const sfx_listen *l, uint64_t n
         const int restarted = g_seen[k].on && s->active &&
             (fresh || s->travelled < g_seen[k].travelled || (s->missile && s->age < g_seen[k].age));
         if (g_seen[k].on && (!s->active || restarted || fresh)) {
-            if (g_seen[k].blast) play_at_ex(S_BIG_EXPLOSION, g_seen[k].p, 70, 0, weight_of(S_BIG_EXPLOSION), 1);
+            if (g_seen[k].blast) play_at_ex(S_BIG_EXPLOSION, g_seen[k].p, g_seen[k].timed ? 127 : 70, 0, weight_of(S_BIG_EXPLOSION), 1);
             g_seen[k].on = 0;
         }
         if (!primed) { g_seen[k].serial = s->serial; if (!s->active) continue; }
@@ -665,17 +665,23 @@ static void update_one(const acr_gen1_battle *b, const sfx_listen *l, uint64_t n
             const int energy = s->weapon < o->weapons && o->weapon[s->weapon].energy;
             int blast = 0;
             const int n = fire_sound(owner, s->weapon, owner < ACR_GEN1_MAX_FIGHTERS && s->weapon < ACR_GEN1_MAX_WEAPONS ? b->f[owner].weapon[s->weapon].name : NULL, energy, s->missile, &blast);
+            /* Timed shells (WC-GN230, WC-IR24): fired at 120 (cannon fire 0x80082090), and
+             * always a burst, big explosion (7) at 127 (shell update 0x80089BF4). */
+            const int timed = !s->missile && s->owner < ACR_GEN1_MAX_FIGHTERS && s->weapon < o->weapons && o->weapon[s->weapon].timed;
+            if (timed) blast = 1;
+            const float fire_vol = timed ? 120.0f : 110.0f;
             g_seen[k].serial = s->serial;
             if (!s->active) {                       /* came and went unseen */
                 float m[3] = { p[0], p[1], p[2] };
                 if (s->owner < ACR_GEN1_MAX_FIGHTERS) ac_pos(b, owner, m);
-                play_at(n, m, 110);
-                if (blast) play_at_ex(S_BIG_EXPLOSION, p, 70, 0, weight_of(S_BIG_EXPLOSION), 1);
+                play_at(n, m, fire_vol);
+                if (blast) play_at_ex(S_BIG_EXPLOSION, p, timed ? 127 : 70, 0, weight_of(S_BIG_EXPLOSION), 1);
                 continue;
             }
             g_seen[k].on = 1;
             g_seen[k].blast = (uint8_t)blast;
-            play_at(n, p, 110);
+            g_seen[k].timed = (uint8_t)timed;
+            play_at(n, p, fire_vol);
         }
         g_seen[k].travelled = s->travelled;
         g_seen[k].age = s->age;

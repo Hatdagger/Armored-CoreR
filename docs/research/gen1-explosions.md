@@ -76,6 +76,15 @@ WC-GN230 / WC-IR24 burst: sound 7 at 127, three explosion record 0 spheres 3 tic
 the whole hit (`heavy-back-cannons` mapping). WG-PB26 and AW-DC/2 (model shots, record 0): flash word, then
 one sphere with attack / 8. AW-DC/2's flash record 7 (no hit sound) `?`.
 
+## 5. Timed shells in flight (`0x80089B64`)
+
+Shell table `0x8009331C` (14 bytes, by pool +0x32): GN230 row 0 = sweep box 20 / 40, light 1600, colour
+`fac896` (+9). Each tick, unless it bursts: the area light (`0x8005B96C`, strength +4, colour +9) and the white
+lens flare billboard (`0x8008A660`, sprite 35, size 500, life 0: that tick only). Burst: sound 7 at 127 with
+near / far 12,000 / 14,000, attached to the shell (`0x80052D9C`). No flight sound and no smoke. The fire sound
+(cannon fire `0x80082084`): id 0 (GN230) / 53 (IR24) at 120, at the muzzle (`0x80052E70` = `0x80052D9C` with
+near / far 8,000 / 10,000). Model shots (C, `0x8008E8C4`): their own sound (C +8) at 100 at the muzzle.
+
 ## Next, not done
 
 Missile body model 48 and the exhaust flares from the flight table; the ignition / flight-loop sounds;

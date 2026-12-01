@@ -21,6 +21,11 @@ the grenades and only the hit flash for the missiles, and those missiles had no 
   attack / 8 and impact / 4; the shooter can be caught, as with the other blasts. Small missiles and a split
   missile's four children don't.
 - Older imports get the models on the next start (mailed as "EXPLOSION MODELS"); no re-import needed.
+- **Timed shells in flight** (WC-GN230, WC-IR24): the white lens flare (sprite 35, size 500) sits on the shell
+  every tick (MoA shell update `0x80089C70`), on top of the warm glow; no smoke trail (the disc makes none).
+- **Timed shell sounds**: fired at 120 (was 110), and the burst is the big explosion at 127 (was 70). WC-IR24's
+  burst made no sound at all (its type, LASER CANNON, wasn't on the blast list). The disc has no separate flight
+  sound: what plays through the flight is the 1.2 s cannon-shot sample (#12) from firing.
 - Testing aid: `ACR_HOLD` fire value 2 presses and lets go every 0.4 s (missiles, semi-auto cannons).
 
 **Replays / online.** `ACR_REPLAY_RULES` 20 -> 21; both players need this build.

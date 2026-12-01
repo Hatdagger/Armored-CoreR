@@ -846,7 +846,8 @@ void fx_update(const acr_gen1_battle *b, uint64_t now_ns) {
         g_seen[k].travelled = s->travelled;
         g_seen[k].age = s->age;
         memcpy(g_seen[k].p, p, sizeof g_seen[k].p);
-        if (!s->missile && g_seen[k].look && g_seen[k].look->look == LOOK_ROCKET) missile_trail(k, dt, 1);
+        if (!s->missile && g_seen[k].look && g_seen[k].look->look == LOOK_ROCKET &&
+            !(g_seen[k].fl && g_seen[k].fl->timed)) missile_trail(k, dt, 1);   /* timed shells: their flare, no smoke */
         if (s->missile) {
             /* missiles: the heading's step for the hit test */
             const float len = sqrtf(st[0] * st[0] + st[1] * st[1] + st[2] * st[2]);
@@ -1592,6 +1593,21 @@ void fx_draw(const acr_gen1_battle *b, const float eye[3], const float fwd[3]) {
         }
     }
     flush(SH_GLOW, B_ADD);
+    /* Timed shells (WC-GN230, WC-IR24) in flight: each tick the shell update
+     * (MoA 0x80089C70 -> 0x8008A660) puts the white lens flare (sprite 35)
+     * on the shell, size 500, for that tick only, and lights the area warm
+     * white (0x8005B96C, fac896, 1600: the glow above). */
+    if (g_atlas_ok && g_atlas[35].ok) {
+        for (int k = 0; k < ACR_GEN1_MAX_SHOTS; ++k) {
+            const fx_look *fl = g_seen[k].on && b->shot[k].active ? g_seen[k].fl : NULL;
+            if (!fl || !fl->timed) continue;
+            float p[3];
+            shot_pos(&b->shot[k], p);
+            const atlas_ent *a = &g_atlas[35];
+            billboard_atlas(p, 500.0f * flick, 0, right, up, 35, ps1(a->r), ps1(a->g), ps1(a->b), 255);
+        }
+        flush_tex(g_tc[g_atlas[35].tex].tex, B_ADD);
+    }
 
     /* The blade: a light beam out of the hand along the forearm, its core
      * white, with a fading sheet over the last ~0.1 s of the slash. */
