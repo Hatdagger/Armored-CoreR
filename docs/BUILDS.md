@@ -123,7 +123,7 @@ Owner's plan, 2026-12-01: players UPLOAD builds through the owner's Cloudflare r
   also covers a list made by a newer game version naming parts an older import lacks.
 - **Netplay:** nothing new: entries are part numbers and names only, never disc data (rule of 2026-11-30).
 - **Split screen co-op** works as in the other arenas (player 1's record only). The community build's per-part paint
-  is used in solo fights; in split screen co-op it wears its core's 4 colours.
+  is used in its profile picture and in solo fights; in split screen co-op fights it wears its core's 4 colours.
 
 ### How the list gets into an update
 

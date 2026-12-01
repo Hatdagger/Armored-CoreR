@@ -27,6 +27,11 @@ void arena_set_ac_drawer(rogue_ac_drawer fn);
 /* Draws the ladder's profile picture: the AC standing still in the profile
  * pose (arms bent, guns forward and down), low camera, long lens. */
 void arena_set_profile_drawer(rogue_ac_drawer fn);
+/* The profile picture with a whole CHANGE COLOR paint (each body part its own
+ * colours): a Community Arena build's. */
+typedef void (*arena_paint_drawer)(const int parts[SLOT_COUNT], const uint8_t paint[4][4][3], float x, float y,
+                                   float w, float h, float frac, float yaw, int lying, float shade);
+void arena_set_paint_drawer(arena_paint_drawer fn);
 /* Reads the roster again (after the Project Phantasma disc was imported). */
 int arena_reload(void);
 /* A line in the screen's message box. */
