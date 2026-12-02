@@ -85,11 +85,19 @@ void battle_hud_start_word(float hud_w, int frame, int ready);
 
 /* Lock-on markers on a target (VS 0x80057B8C guns, 0x80057E8C missiles),
  * centred on (hx, hy) in HUD units: the game's brackets (guns) or bars
- * (missiles), dark green before a lock and dark red once locked, with a
+ * (missiles), dark green (the player's HUD COLOR, hud_look.h) before a lock
+ * and dark red once locked, with a
  * leader line to the distance or LOCK, and for missiles one numbered box
  * per missile locked on (up to 4). */
 void battle_hud_lock_marker(float hud_w, int frame, float hx, float hy, int missile, int locked, int distance, int locks);
 /* The missile lock cursor (VS 0x800580EC): the diamond, centred on (hx, hy). */
 void battle_hud_missile_cursor(float hud_w, int frame, float hx, float hy);
+
+/* The FCS lock sight (VS 0x800576E0): the octagon through its eight
+ * corners, HUD units, in the HUD's colour (red once `locked`). `width` 0 is
+ * the game's hairline; more fills a band that wide inside the line
+ * (hud_look_sight_width: DISPLAY > LOCK SIGHT). The outer edge is the same
+ * at every width. */
+void battle_hud_sight(const float hx[8], const float hy[8], float width, int locked);
 
 #endif

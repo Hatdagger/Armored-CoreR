@@ -1,4 +1,5 @@
 #include "garage.h"
+#include "settings.h"
 #include "mail.h"
 #include "ui_style.h"
 #include "arena.h"
@@ -30,6 +31,7 @@ enum {
     /* the hangar menu's own entries */
     M_EMBLEM, M_SPLIT, M_LAN, M_ONLINE, M_AR_PP, M_AR_MOA, M_AR_MOA_SUB, M_AR_COMM, M_AR_EX, M_MAIL,
     M_AI,   /* SETTINGS > AI PILOTS (the arena AI's brain and style) */
+    M_AUTOSAVE,   /* DATA > AUTO SAVE: ON / OFF (2026-12-01; g_settings.autosave) */
     M_COUNT
 };
 static const char *const k_menu[M_COUNT] = {
@@ -37,8 +39,17 @@ static const char *const k_menu[M_COUNT] = {
     "ASSEMBLY", "OPTIONAL PARTS", "PERFORMANCE", "PAINT", "AC TEST", "SAVE", "LOAD", "NEW GAME", "SETTINGS", "CONTROLS", "DISPLAY", "SOUND", "UPDATES", "RE-IMPORT DISC", "EXIT GAME", "BACK",
     "BACK TO THE ARENA",
     "EMBLEM", "SPLIT SCREEN", "LAN", "ONLINE", "PHANTASMA ARENA", "MoA ARENA", "MoA SUB-ARENA", "COMMUNITY ARENA", "EX ARENA", "MAIL",
-    "AI PILOTS"
+    "AI PILOTS",
+    "AUTO SAVE"
 };
+/* An entry's name as shown: AUTO SAVE carries its setting. */
+static const char *menu_name(int id) {
+    if (id == M_AUTOSAVE) return g_settings.autosave ? "AUTO SAVE: ON" : "AUTO SAVE: OFF";
+    return k_menu[id];
+}
+/* Auto save off and the game has changes the save file doesn't (main.c). */
+static int g_unsaved;
+void garage_set_unsaved(int on) { g_unsaved = on; }
 /* The hangar menu's details box: two lines for each entry. */
 static const char *const k_menu_info[M_COUNT][2] = {
     [M_SHOP] = { "BUY AND SELL PARTS.", "" },
@@ -69,6 +80,7 @@ static const char *const k_menu_info[M_COUNT][2] = {
     [M_AR_EX] = { "THE EX ARENAS:", "UNLOCKED CHALLENGERS." },
     [M_MISSIONS] = { "CONTRACTS FROM RAVEN NET.", "" },
     [M_MAIL] = { "MESSAGES FROM RAVEN NET:", "UPDATES AND NEWS." },
+    [M_AUTOSAVE] = { "ON: THE GAME SAVES BY ITSELF.", "OFF: ONLY SAVE WRITES YOUR SAVE." },
 };
 /* The hangar menu's columns, left to right; GARAGE is in focus at the start. */
 enum { X_SYSTEM, X_DATA, X_VERSUS, X_ARENA, X_GARAGE, X_MISSION, X_COLS };
@@ -89,7 +101,7 @@ static int item_available(int id) {
 
 static const int k_col_items[X_COLS][X_ROWS_MAX + 1] = {   /* -1 ends a column */
     { M_UPDATES, M_CONTROLS, M_AUDIO, M_VIDEO, M_AI, M_REIMPORT, M_QUIT, -1 },
-    { M_SAVE, M_LOAD, M_NEWGAME, -1 },
+    { M_SAVE, M_LOAD, M_AUTOSAVE, M_NEWGAME, -1 },
     { M_SPLIT, M_LAN, M_ONLINE, -1 },
     { M_AR_PP, M_AR_MOA, M_AR_MOA_SUB, M_AR_COMM, M_AR_EX, M_ROGUE, -1 },
     { M_ASSEMBLY, M_COLOR, M_EMBLEM, M_SHOP, M_PERFORMANCE, M_TEST, -1 },   /* optional parts: ASSEMBLY's tab */
@@ -107,7 +119,7 @@ static int menu_ready(int id) {
 }
 static const int k_page_main[] = { M_GARAGE, M_SHOP, M_ARENA, M_MISSIONS, M_NETWORK, M_ROGUE, M_SYSTEM };
 static const int k_page_garage[] = { M_ASSEMBLY, M_OPTIONS, M_PERFORMANCE, M_COLOR, M_TEST, M_BACK };
-static const int k_page_system[] = { M_SAVE, M_LOAD, M_NEWGAME, M_SETTINGS, M_QUIT, M_BACK };
+static const int k_page_system[] = { M_SAVE, M_LOAD, M_AUTOSAVE, M_NEWGAME, M_SETTINGS, M_QUIT, M_BACK };
 /* RE-IMPORT DISC: import a disc again over the old import (saves kept).
  * UPDATES on every platform with an updater (update.h): Android reads
  * android-latest, Windows / Linux (Steam Deck) read desktop-latest. */
@@ -448,6 +460,10 @@ static garage_command choose(garage_ui *ui, garage_data *d, int id, int *err) {
         case M_UPDATES: return GC_UPDATES;
         case M_REIMPORT: return GC_REIMPORT;
         case M_SAVE: return GC_SAVE;
+        case M_AUTOSAVE:   /* A flips it; main.c saves at once when it goes on */
+            g_settings.autosave = !g_settings.autosave;
+            settings_save();
+            return GC_AUTOSAVE;
         case M_NEWGAME:
             if (!g_new_game_armed) { g_new_game_armed = 1; say(ui, "A AGAIN: NEW GAME. YOUR SAVE AND ARENA RANKS ARE REPLACED."); return GC_NONE; }
             g_new_game_armed = 0;
@@ -1057,7 +1073,7 @@ static void xmb_draw(garage_ui *ui, const garage_data *d, float hud_w, int elaps
         if (!avail) { r = on ? 0x8a : 0x48; g = on ? 0x96 : 0x52; b = on ? 0x92 : 0x50; }   /* greyed */
         if (id == M_MAIL && mail_unread()) {   /* unread mail: the entry glows amber, pulsing */
             const float pulse = 0.5f + 0.5f * SDL_sinf((float)SDL_GetTicks() * 0.006f);
-            const float gx = fx + 10 * k + 22 * k + 8 - 6, gy = y - 4, gw = (float)SDL_strlen(k_menu[id]) * ts + 22 * k + 22;
+            const float gx = fx + 10 * k + 22 * k + 8 - 6, gy = y - 4, gw = (float)SDL_strlen(menu_name(id)) * ts + 22 * k + 22;
             for (int ring = 3; ring >= 1; --ring)
                 acr_hud_rect(gx - 22 * k - ring * 3, gy - ring * 3, gw + ring * 6, 22 * k + 8 + ring * 6,
                              255, 190, 60, (uint8_t)(a * (0.10f + 0.18f * pulse) / ring), 1);
@@ -1065,9 +1081,9 @@ static void xmb_draw(garage_ui *ui, const garage_data *d, float hud_w, int elaps
         }
         hangar_icon(6 + j, fx + 10 * k, y, 22 * k, r, g, b, a);
         const float tx = fx + 10 * k + 22 * k + 8, ty = y + (22 * k - ts) * 0.5f;
-        acr_hud_text_size(tx, ty, k_menu[id], ts, r, g, b, a);
+        acr_hud_text_size(tx, ty, menu_name(id), ts, r, g, b, a);
         if (!avail) {   /* crossed out */
-            const float tw = (float)SDL_strlen(k_menu[id]) * ts, my = ty + ts * 0.5f;
+            const float tw = (float)SDL_strlen(menu_name(id)) * ts, my = ty + ts * 0.5f;
             acr_hud_line(tx - 2, my, tx + tw + 2, my, r, g, b, a);
             acr_hud_line(tx - 2, my + 1, tx + tw + 2, my + 1, r, g, b, a);
         }
@@ -1079,13 +1095,13 @@ static void xmb_draw(garage_ui *ui, const garage_data *d, float hud_w, int elaps
         const int id = k_col_items[col][ui->xmb_row];
         /* right of the item (long names push it along) */
         float bx = fx + 220 * k;
-        const float label_end = fx + 10 * k + 22 * k + 8 + (float)SDL_strlen(k_menu[id]) * 12.5f + 12;
+        const float label_end = fx + 10 * k + 22 * k + 8 + (float)SDL_strlen(menu_name(id)) * 12.5f + 12;
         if (label_end > bx) bx = label_end;
         const float by = sub_y - 2 * k, bw = cx + cw - 8 - bx, bh = 54 * k;
         if (bw > 120) {
             acr_hud_rect(bx, by, bw, bh, 10, 30, 24, (uint8_t)(178 * f), 1);
             acr_hud_line(bx, by, bx, by + bh, 0x2f, 0x6b, 0x54, (uint8_t)(255 * f));
-            acr_hud_text_size(bx + 10, by + 8, k_menu[id], 8, 0x7f, 0xc4, 0xa6, (uint8_t)(255 * f));
+            acr_hud_text_size(bx + 10, by + 8, menu_name(id), 8, 0x7f, 0xc4, 0xa6, (uint8_t)(255 * f));
             /* fitted to the box: up to 7 HUD units a letter */
             for (int l = 0; l < 2; ++l) {
                 const char *t = k_menu_info[id][l];
@@ -1100,6 +1116,9 @@ static void xmb_draw(garage_ui *ui, const garage_data *d, float hud_w, int elaps
         ui->message_ms -= elapsed_ms;
         acr_hud_text_size(cx + 10, cy + ch - 16, ui->message, 8, 0xff, 0xd2, 0x7a, 255);
     }
+    /* Auto save off, and something changed since the last save: say so, top
+     * right of the screen, so quitting doesn't lose it by surprise. */
+    if (g_unsaved) acr_hud_text_size(cx + cw - 10 - 9 * 10.0f, cy + 6, "NOT SAVED", 10, 0xff, 0xd2, 0x7a, 255);
     hangar_crt_front(cx, cy, cw, ch, ms);
 }
 
@@ -1939,7 +1958,7 @@ void garage_draw(garage_ui *ui, const garage_data *d, float hud_w, int elapsed_m
         const int items = menu_items(ui, &ids);
         const int cur = *menu_cursor(ui);
         for (int i = 0; i < items; ++i) {
-            const char *name = k_menu[ids[i]];
+            const char *name = menu_name(ids[i]);
             const int ready = menu_ready(ids[i]);
             if (i == cur) {
                 ui_select(lx + 4, 48 + i * 22 - 3, PANEL_W - 8, 14);

@@ -2,6 +2,47 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-01: HUD COLOR, LOCK SIGHT and AUTO SAVE options (community requests)
+
+**Why.** Owner, passing on players' requests after v0.3.x: a choice of HUD colours (replacing the green, red
+staying red), a thicker FCS lock sight option that doesn't make the lock area bigger, and a way to turn auto
+save off (on stays the standard).
+
+**Now.**
+- **SYSTEM > DISPLAY > HUD COLOR**: GREEN (standard, as before), CYAN, BLUE, PURPLE, PINK, WHITE. Every green of
+  the fight HUD takes the colour, each shade keeping its own brightness: AP digits, ENERGY and its bar's green
+  part, compass, radar frame and back, the other weapons' list, REC, HIT, the unlocked lock sight and gun /
+  missile markers, READY / GO, a teammate's name. Never changed: anything red (locks, low AP, empty weapons, the
+  energy red zone, the radar's limit line), the yellow selected weapon and hints, the orange warning boxes, the
+  radar's height-coloured blips and teammates' light blue. No yellow, orange or red choices for that reason. Blue,
+  purple and pink are made paler and brighter so small text stays readable at 240p. Pink leans magenta to stay
+  clear of the red low-AP digits. Local only: never sent to the other player.
+- **SYSTEM > DISPLAY > LOCK SIGHT**: SMALL (standard: the game's hairline), MEDIUM, LARGE. The sight's outline
+  is drawn where it always was; MEDIUM and LARGE fill a band 1 / 2 PS1 pixels wide **inside** it (at least 2 / 4
+  real pixels on any screen, so 2 / 4 lines on a 240p CRT), so the lock area on screen is exactly the same size.
+  Drawing only: the lock test (`acr_gen1_in_lock_box`) is untouched. Modern controls' smaller sight follows too.
+- DISPLAY shows a sample under the page: the sight unlocked (HUD colour) and locked (red), at the chosen size.
+- **DATA > AUTO SAVE: ON / OFF** in the hangar menu (and SYSTEM's page list). A flips it. **On** (standard):
+  saves itself as before. **Off**: the garage, shop, emblem, paint, mission and arena results no longer write
+  the save; the hangar menu shows NOT SAVED (top right) until DATA > SAVE, NEW GAME, or turning AUTO SAVE back on
+  (which saves at once). Quitting or DATA > LOAD goes back to the last save, arena ranks included: with it off,
+  the game's start reads the ranks from the save rather than `arena.toml` (which the arena still keeps up to
+  date while playing).
+  - Not covered: player 2's split-screen save (no SAVE screen of its own, so it always saves itself); the
+    Rogue Arena run (own file, saved per fight), Community Arena record, mail, settings and controls.
+  - Split screen, "player 1 left": player 1's unsaved changes are dropped (their save waits as it was last saved).
+- Kept in `settings.toml`: `hud_color` (0-5), `lock_sight` (0-2), `auto_save` (0/1). Older files have none:
+  standard values.
+- Code: `src/platform/sdl3/hud_look.c/.h` (colours, sight band; no SDL), `battle_hud_sight` (`battle_hud.c`),
+  `settings.c` (rows, sample), `garage.c` (`M_AUTOSAVE`, `menu_name`, NOT SAVED), `main.c` (`hangar_autosave`,
+  `hangar_touched`, `arena_from_save`, `GC_AUTOSAVE`). Test: `tests/test_hud_look.c` (standard green unchanged,
+  other colours not green / not red / readable, band always inside the outline at the right width).
+- Checked in the sandbox (software GL, MoA import, 640x480): DISPLAY page and sample; AC TEST fights in all six
+  colours with LARGE (outer edge on the same pixel row as SMALL); auto save off: emblem change leaves the save
+  file unchanged and shows NOT SAVED, turning it back on writes it.
+
+**Way back.** Revert this merge. Settings files keep the three lines; older builds ignore them.
+
 ## 2026-12-01: Explosion spheres; large, vertical and WM-AT missiles blast
 
 **Why.** Owner: weapons that explode didn't seem to explode, notably the grenade launchers, WM-AT and the vertical
@@ -40,6 +81,7 @@ Looks only: the `g_dome_tris` early return in `model_blast` and the `domes_draw(
 
 **Checked.** All test suites; new test (WM-AT-style missile blasts as #18 for about attack / 8 more, a small
 missile doesn't). Headless frames of WC-GN230, WM-AT and WM-SMSS24 on map 00. Not play-tested.
+
 ## 2026-12-01: Windows: no console window for curl during online play
 
 **Why.** Owner's tester (Windows, hosting a lobby): a black `C:\Windows\SYSTEM32\curl.exe` window kept popping up

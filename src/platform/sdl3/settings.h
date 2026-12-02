@@ -1,6 +1,8 @@
 /* SYSTEM > SETTINGS > VIDEO and AUDIO, kept in settings.toml beside the
  * save. VIDEO: fullscreen or a window, the window's size, the fight HUD's
- * frame (4:3 or wide; F9 in a fight) and smooth or stepped animation (F5).
+ * frame (4:3 or wide; F9 in a fight), its colour and the lock sight's
+ * thickness (hud_look.h) and smooth or stepped animation (F5). Also kept
+ * here: AUTO SAVE (the hub's DATA > AUTO SAVE, garage.c).
  * AUDIO: fight sounds and menu sounds, 0..10 each. AI PILOTS: the
  * computer pilots' brain (ORIGINAL or ACR UTILITY (HARD)) and the original
  * brain's style (each opponent's own disc, Phantasma or Master of Arena)
@@ -28,6 +30,9 @@ typedef struct game_settings {
                           still, 2 the test AC flown by the computer pilot */
     int world_mirror;  /* 1 maps the discs' way round (2026-11-29 fix), 0 the old mirrored maps;
                           applies from the next stage loaded (acr_gen1_stage.h) */
+    int hud_color;     /* HUD_LOOK_*: what the fight HUD draws in place of green (0 green, the standard) */
+    int lock_sight;    /* HUD_LOOK_SIGHT_*: 0 small (the game's hairline), 1 medium, 2 large (thicker inward) */
+    int autosave;      /* 1 the game saves by itself (standard); 0 only DATA > SAVE writes the save */
 } game_settings;
 
 #define SETTINGS_PAGE_AI 2
