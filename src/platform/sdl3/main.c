@@ -61,6 +61,7 @@
 #include "controls.h"
 #include "settings.h"
 #include "update.h"
+#include "net_relay.h"
 #include "mail.h"
 #include "music.h"
 #include "ambience.h"
@@ -1955,7 +1956,16 @@ int main(int argc, char **argv) {
     if (!block || !acr_pools_init(&pools, block, ACR_POOLS_TOTAL_BYTES)) return 1;
     /* The updater's self-test: no window, before anything else (update.h). */
     for (int i = 1; i < argc; ++i)
-        if (!strcmp(argv[i], "--update-selftest")) return update_selftest(i + 1 < argc ? argv[i + 1] : NULL);
+        if (!strcmp(argv[i], "--update-selftest")) {   /* and the relay's requests (net_relay.h) */
+            const char *report = i + 1 < argc ? argv[i + 1] : NULL;
+            const int up = update_selftest(report);
+            char line[256];
+            const int rl = relay_selftest(line, sizeof line);
+            SDL_Log("%s", line);
+            SDL_IOStream *f = report ? SDL_IOFromFile(report, "a") : NULL;
+            if (f) { SDL_WriteIO(f, line, SDL_strlen(line)); SDL_CloseIO(f); }
+            return up ? up : rl;
+        }
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD)) return 1;
 
     char default_dir[1024];

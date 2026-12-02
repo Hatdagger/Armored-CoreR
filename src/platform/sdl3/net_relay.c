@@ -110,6 +110,15 @@ static void run(relay_req *r) {
     SDL_SetNumberProperty(props, SDL_PROP_PROCESS_CREATE_STDIN_NUMBER, r->send ? SDL_PROCESS_STDIO_APP : SDL_PROCESS_STDIO_NULL);
     SDL_SetNumberProperty(props, SDL_PROP_PROCESS_CREATE_STDOUT_NUMBER, SDL_PROCESS_STDIO_APP);
     SDL_SetNumberProperty(props, SDL_PROP_PROCESS_CREATE_STDERR_NUMBER, SDL_PROCESS_STDIO_NULL);
+#ifdef SDL_PLATFORM_WINDOWS
+    /* Without this Windows opens a console window for curl over the game on
+     * every request: a hosted lobby asks every few seconds, so it "keeps
+     * popping up" (owner's tester, 2026-12-01). SDL's background option is
+     * what sets CREATE_NO_WINDOW; the pipes above still work with it. It
+     * also reports exit code 0 whatever curl returned, so a failure is read
+     * from the status line instead: curl writes 000 when it got no answer. */
+    SDL_SetBooleanProperty(props, SDL_PROP_PROCESS_CREATE_BACKGROUND_BOOLEAN, true);
+#endif
     SDL_Process *p = SDL_CreateProcessWithProperties(props);
     SDL_DestroyProperties(props);
     if (!p) return;
@@ -136,6 +145,43 @@ static void run(relay_req *r) {
     SDL_free(out);
 }
 #endif
+
+/* One request done here and now (the self-test); the HTTP status, 0 = no answer. */
+static int run_now(const char *method, const char *path, const char *body, char *answer, int size) {
+    relay_req r;
+    SDL_zero(r);
+    r.answer = (char *)SDL_calloc(1, RELAY_BODY);
+    if (!r.answer) return 0;
+    SDL_strlcpy(r.method, method, sizeof r.method);
+    SDL_snprintf(r.url, sizeof r.url, "%s%s", relay_url(), path);
+    r.send = body ? SDL_strdup(body) : NULL;
+    run(&r);
+    if (answer) SDL_strlcpy(answer, r.answer, (size_t)size);
+    SDL_free(r.send);
+    SDL_free(r.answer);
+    return r.status;
+}
+
+int relay_selftest(char *out, int size) {
+#ifdef SDL_PLATFORM_ANDROID
+    SDL_snprintf(out, (size_t)size, "relay: not tested here (Relay.java does the work)\n");
+    return 0;
+#else
+    if (!relay_url()[0]) { SDL_snprintf(out, (size_t)size, "relay: none set\n"); return 0; }
+    /* The open lobbies (an answer on the program's output), then a join to a
+     * lobby that can't exist (a body on its input): with the body read the
+     * relay says 404 "no such lobby", without it 400 "bad address". Nothing
+     * is stored either way. */
+    char why[64];
+    const int list = run_now("GET", "/v1/lobbies", NULL, NULL, 0);
+    const int join = run_now("POST", "/v1/lobbies/00000000/join", "addr=192.0.2.1:7777\npilot=SELFTEST\n", why, sizeof why);
+    for (char *c = why; *c; ++c) if (*c == '\n' || *c == '\r') *c = ' ';
+    const int ok = list == 200 && join == 404;
+    SDL_snprintf(out, (size_t)size, "relay: %s (lobby list %d, want 200; join with a body %d %s, want 404)\n",
+                 ok ? "ok" : "FAILED", list, join, why);
+    return ok ? 0 : 4;
+#endif
+}
 
 static int thread_main(void *u) {
     relay_req *r = (relay_req *)u;
