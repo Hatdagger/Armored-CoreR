@@ -32,6 +32,7 @@ enum {
     M_EMBLEM, M_SPLIT, M_LAN, M_ONLINE, M_AR_PP, M_AR_MOA, M_AR_MOA_SUB, M_AR_COMM, M_AR_EX, M_MAIL,
     M_AI,   /* SETTINGS > AI PILOTS (the arena AI's brain and style) */
     M_AUTOSAVE,   /* DATA > AUTO SAVE: ON / OFF (2026-12-01; g_settings.autosave) */
+    M_VERSUS, M_DISCONNECT,   /* MULTIPLAYER while linked to a partner (multiplayer step 3) */
     M_COUNT
 };
 static const char *const k_menu[M_COUNT] = {
@@ -40,7 +41,8 @@ static const char *const k_menu[M_COUNT] = {
     "BACK TO THE ARENA",
     "EMBLEM", "SPLIT SCREEN", "NETWORK", "ONLINE", "PHANTASMA ARENA", "MoA ARENA", "MoA SUB-ARENA", "COMMUNITY ARENA", "EX ARENA", "MAIL",
     "AI PILOTS",
-    "AUTO SAVE"
+    "AUTO SAVE",
+    "VERSUS", "DISCONNECT"
 };
 /* An entry's name as shown: AUTO SAVE carries its setting. */
 static const char *menu_name(int id) {
@@ -72,6 +74,8 @@ static const char *const k_menu_info[M_COUNT][2] = {
     [M_EMBLEM] = { "THE MARK ON YOUR SHOULDER: SAMPLES,", "WON IN THE ARENA, OR YOUR OWN PNG." },
     [M_SPLIT] = { "TWO PLAYERS ON THIS PC.", "VERSUS OR CO-OP." },
     [M_LAN] = { "PLAY OVER LAN OR ONLINE.", "LOBBIES, HOST, OR JOIN BY IP / CODE." },
+    [M_VERSUS] = { "FIGHT YOUR PARTNER.", "THEY PICK VERSUS TOO TO ACCEPT." },
+    [M_DISCONNECT] = { "LEAVE YOUR PARTNER.", "BOTH PLAY ON ALONE." },
     [M_ONLINE] = { "PLAY OVER THE INTERNET.", "OPEN LOBBIES OR BRIEFING CODES." },
     [M_AR_PP] = { "PROJECT PHANTASMA'S", "RANKING LADDER." },
     [M_AR_MOA] = { "MASTER OF ARENA'S", "MAIN RANKS." },
@@ -88,8 +92,11 @@ static const char *const k_col_name[X_COLS] = { "SYSTEM", "DATA", "MULTIPLAYER",
 #define X_ROWS_MAX 8
 /* Hub entries whose content isn't there yet are crossed out and do
  * nothing when pressed (user, 2026-11-27). */
+static int g_linked;            /* garage_set_linked */
+static int g_disconnect_armed;  /* DISCONNECT waits for its second A */
 static int item_available(int id) {
     switch (id) {
+    case M_SPLIT: return !g_linked;   /* not while a network partner is linked */
     case M_AR_PP: return arena_hub_available(0);
     case M_AR_MOA_SUB: return arena_hub_available(1);
     case M_AR_MOA: return arena_hub_available(2);
@@ -107,9 +114,16 @@ static const int k_col_items[X_COLS][X_ROWS_MAX + 1] = {   /* -1 ends a column *
     { M_ASSEMBLY, M_COLOR, M_EMBLEM, M_SHOP, M_PERFORMANCE, M_TEST, -1 },   /* optional parts: ASSEMBLY's tab */
     { M_MISSIONS, M_MAIL, -1 },
 };
+/* Linked to a network partner (main.c, multiplayer step 3): MULTIPLAYER's
+ * NETWORK becomes VERSUS and DISCONNECT is added. */
+static const int k_col_linked[] = { M_SPLIT, M_VERSUS, M_DISCONNECT, -1 };
+void garage_set_linked(int on) { if (!on) g_disconnect_armed = 0; g_linked = on; }
+static const int *col_list(int col) { return col == X_VERSUS && g_linked ? k_col_linked : k_col_items[col]; }
+static int col_item(int col, int row) { return col_list(col)[row]; }
 static int col_items(int col) {
+    const int *l = col_list(col);
     int n = 0;
-    while (n < X_ROWS_MAX && k_col_items[col][n] >= 0) ++n;
+    while (n < X_ROWS_MAX && l[n] >= 0) ++n;
     return n;
 }
 /* Not built yet: shown, not chosen. */
@@ -469,13 +483,17 @@ static garage_command choose(garage_ui *ui, garage_data *d, int id, int *err) {
             g_new_game_armed = 0;
             return GC_NEWGAME;
         case M_LOAD: return GC_LOAD;
+        case M_DISCONNECT:
+            if (!g_disconnect_armed) { g_disconnect_armed = 1; say(ui, "A AGAIN: DISCONNECT FROM YOUR PARTNER."); return GC_NONE; }
+            g_disconnect_armed = 0;
+            return GC_NET_DISCONNECT;
         case M_QUIT: case M_EXIT_RUN: return GC_QUIT;
         default: break;
         }
-    if (id == M_TEST || id == M_NETWORK || id == M_SPLIT || id == M_LAN || id == M_ONLINE) {
+    if (id == M_TEST || id == M_NETWORK || id == M_SPLIT || id == M_LAN || id == M_ONLINE || id == M_VERSUS) {
         acr_gen1_fit_numbers n;
         const unsigned fail = acr_gen1_garage_check(d->hangar, d->cat, &n);
-        if (!fail) return id == M_TEST ? GC_TEST : id == M_SPLIT ? GC_SPLIT : id == M_LAN ? GC_LAN :
+        if (!fail) return id == M_TEST ? GC_TEST : id == M_SPLIT ? GC_SPLIT : id == M_LAN ? GC_LAN : id == M_VERSUS ? GC_NET_VERSUS :
                            id == M_ONLINE ? GC_ONLINE : GC_NETWORK;
         say(ui, fail & ACR_GEN1_FAIL_MISSING_PART ? "AC EQUIPMENT INCOMPLETE." :
                 fail & ACR_GEN1_FAIL_NO_BOOSTER ? "THESE LEGS NEED A BOOSTER." :
@@ -500,13 +518,14 @@ static garage_command xmb_input(garage_ui *ui, garage_data *d, garage_action a) 
     if (ui->xmb_col != col || ui->xmb_row != row) {
         ui->xmb_hold_ms = 0;   /* the details wait for a new 1.5 s hold */
         g_new_game_armed = 0;
+        g_disconnect_armed = 0;
         sfx_ui(SFX_UI_CURSOR);
         return GC_NONE;
     }
-    if (a != GA_OK) { g_new_game_armed = 0; return GC_NONE; }
-    if (!item_available(k_col_items[col][row])) return GC_NONE;   /* crossed out: nothing happens */
+    if (a != GA_OK) { g_new_game_armed = 0; g_disconnect_armed = 0; return GC_NONE; }
+    if (!item_available(col_item(col, row))) return GC_NONE;   /* crossed out: nothing happens */
     int err = 0;
-    const garage_command c = choose(ui, d, k_col_items[col][row], &err);
+    const garage_command c = choose(ui, d, col_item(col, row), &err);
     sfx_ui(err ? SFX_UI_BACK : SFX_UI_OK);
     ui->xmb_hold_ms = 0;
     return c;
@@ -1065,7 +1084,7 @@ static void xmb_draw(garage_ui *ui, const garage_data *d, float hud_w, int elaps
         else y = above1 + (sub_y - above1) * (kk + 1);
         if (y < cy + 2 || y > cy + ch - 12) continue;
         const int on = j == ui->xmb_row;
-        const int id = k_col_items[col][j];
+        const int id = col_item(col, j);
         const float ts = on ? 12.5f : 10.0f;
         const uint8_t a = kk < -0.5f ? 90 : 255;
         const int avail = item_available(id);
@@ -1092,7 +1111,7 @@ static void xmb_draw(garage_ui *ui, const garage_data *d, float hud_w, int elaps
     if (ui->xmb_hold_ms > 1500 && n) {
         float f = (float)(ui->xmb_hold_ms - 1500) / 300.0f;
         if (f > 1.0f) f = 1.0f;
-        const int id = k_col_items[col][ui->xmb_row];
+        const int id = col_item(col, ui->xmb_row);
         /* right of the item (long names push it along) */
         float bx = fx + 220 * k;
         const float label_end = fx + 10 * k + 22 * k + 8 + (float)SDL_strlen(menu_name(id)) * 12.5f + 12;

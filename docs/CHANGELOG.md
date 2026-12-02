@@ -2,6 +2,29 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-02: Each player in their own hub over the network (multiplayer step 3 of 6)
+
+**Why.** Owner: once connected, both players browse their own full hub on their own save; fights start by invite
+(docs/NETPLAY.md#partner-invites).
+
+**Now.**
+- `main.c`: a NETWORK connect (not Rogue co-op from the command line) no longer starts a match. Both PCs go to
+  their own hub (`hub_linked`), the link stays open and is serviced every non-fight frame
+  (`net_link_service(net, now, 0)`). Menu messages tagged `'I'` go to one `acr_invite` (`hub_inv`); others are
+  logged and dropped. The partner saying goodbye, or 20 s of silence (`HUB_QUIET_MS`), closes the link:
+  "PARTNER DISCONNECTED.", both solo on their own save.
+- MULTIPLAYER while linked (`garage_set_linked`): SPLIT SCREEN (crossed out), VERSUS, DISCONNECT (A twice).
+  VERSUS offers a versus (stage = the NETWORK screen's stage); the partner picking VERSUS accepts it; VERSUS again
+  withdraws your own offer. A message line says what the partner did (pinned listing comes in step 4).
+- A fight starts from the LAUNCH: `net_info.stage` / `.seed` come from the invite, then the old rollback start
+  runs (`hub_launch` routes one frame through mode 3). The handshake's stage / seed are no longer used for
+  fights. Leaving the match goes back to the hub with the link kept, unless the partner is gone.
+- Not yet: arena / mission / Rogue invites (offers of those kinds are only announced); a PC that leaves a
+  versus mid-fight doesn't tell the other, which waits out its connection-lost screen.
+
+**Revert.** Revert this commit: a connect starts a versus on the default stage again, leaving it closes the link,
+and MULTIPLAYER keeps SPLIT SCREEN / NETWORK.
+
 ## 2026-12-02: One NETWORK screen with tabs (multiplayer step 2 of 6)
 
 **Why.** Owner: LAN and online are the same thing underneath; one screen, tabs like ASSEMBLY, no game type picked

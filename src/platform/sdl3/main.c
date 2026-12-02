@@ -77,6 +77,8 @@
 static int g_hud_frame = BATTLE_HUD_FRAME_43;
 static int g_hud_frame_arg;   /* --hud-wide given: it wins over SETTINGS > VIDEO */
 #include "net_link.h"
+#include "acr_invite.h"
+#include "acr_msg.h"
 #include "net_menu.h"
 #include "split_menu.h"
 #include "partner_gate.h"
@@ -2383,6 +2385,24 @@ int main(int argc, char **argv) {
      * once connected (see "the match starts" below). */
     static net_link *net = NULL;
     static net_match_info net_info;
+    /* Multiplayer step 3 (docs/NETPLAY.md#partner-invites): after a NETWORK
+     * connect each PC goes to its own hub and the link stays open; fights
+     * start from a partner invite's LAUNCH (hub_launch: the next frame's
+     * mode 3 builds the match from net_info, as a fresh connect did). */
+    static int hub_linked = 0, hub_launch = 0;
+    static acr_invite hub_inv;
+    static uint32_t hub_seed_n = 0;
+    #define HUB_QUIET_MS 20000   /* nothing from the partner this long: gone */
+    #define HUB_SEND(buf_, n_) do { if ((n_) > 0 && net) net_link_msg_send(net, (buf_), (n_)); } while (0)
+    #define HUB_DROP(text_) do {                                                     \
+            if (net) net_link_close(net);                                            \
+            net = NULL;                                                              \
+            hub_linked = 0; hub_launch = 0;                                          \
+            acr_invite_clear(&hub_inv);                                              \
+            garage_set_linked(0);                                                    \
+            garage_say(&gui, (text_));                                               \
+            SDL_Log("netplay: hub link closed (%s)", (text_));                       \
+        } while (0)
     static net_menu nmenu;
     static split_menu smenu;
     static save_list slist;
@@ -3265,9 +3285,18 @@ int main(int argc, char **argv) {
             if (mode == 0) { gui.screen = 0; g_split_session = 0; }
         }
         if (to_garage && g_net) {
-            /* Leaving an online match: back to your own build, offline. */
-            net_link_close(net);
-            net = NULL;
+            /* Leaving an online match: back to your own build. Linked from the
+             * hub (multiplayer step 3): back to your own hub, the link kept
+             * unless the partner is gone; else offline as before. */
+            if (hub_linked && net && !net_link_peer_left(net) && net_lost != 2) {
+                net_link_touch(net, SDL_GetTicks());
+                acr_invite_clear(&hub_inv);
+            } else if (hub_linked) {
+                HUB_DROP("PARTNER DISCONNECTED.");
+            } else {
+                net_link_close(net);
+                net = NULL;
+            }
             g_net = 0; g_net_paint_on[0] = g_net_paint_on[1] = 0;
             g_hangar_fighter = 0;
             battle.count = 0;                           /* back to the 1v1 test arena */
@@ -4247,6 +4276,70 @@ int main(int argc, char **argv) {
                 last = SDL_GetTicksNS();
             }
         }
+        /* ---- Linked to a network partner, each in their own hub (step 3) ---- */
+        if (hub_linked && gcmd == GC_NET_DISCONNECT) HUB_DROP("DISCONNECTED.");
+        if (hub_linked && net && gcmd == GC_NET_VERSUS) {
+            uint8_t out_[ACR_INVITE_MSG_MAX];
+            if (hub_inv.theirs.kind == ACR_INVITE_VERSUS) {
+                /* the partner's versus is open: accept it (ours, if any, goes) */
+                HUB_SEND(out_, acr_invite_cancel(&hub_inv, out_));
+                HUB_SEND(out_, acr_invite_ready(&hub_inv, out_));
+                garage_say(&gui, "READY. STARTING VERSUS...");
+            } else if (hub_inv.mine.kind == ACR_INVITE_VERSUS) {
+                HUB_SEND(out_, acr_invite_cancel(&hub_inv, out_));
+                garage_say(&gui, "VERSUS OFFER WITHDRAWN.");
+            } else {
+                HUB_SEND(out_, acr_invite_offer_send(&hub_inv, ACR_INVITE_VERSUS, (uint32_t)net_menu_stage(&nmenu), 0, "VERSUS", out_));
+                garage_say(&gui, "WAITING: PARTNER PICKS VERSUS TO ACCEPT. VERSUS AGAIN CANCELS.");
+            }
+        }
+        if (hub_linked && net && !hub_launch && mode != MODE_FIGHT) {
+            const Uint64 hub_now_ = SDL_GetTicks();
+            net_link_service(net, hub_now_, 0);
+            static uint8_t hub_msg_[ACR_MSG_MAX];
+            int hn_;
+            while (net && (hn_ = net_link_msg_recv(net, hub_msg_, sizeof hub_msg_)) > 0) {
+                if (hub_msg_[0] != ACR_INVITE_TAG) {   /* other menu messages: nothing uses them in the hub yet */
+                    SDL_Log("netplay: hub: message '%c' (%d bytes) not for the hub, dropped", hub_msg_[0], hn_);
+                    continue;
+                }
+                uint8_t out_[ACR_INVITE_MSG_MAX];
+                int on_ = 0;
+                const uint32_t seed_ = (uint32_t)SDL_GetTicksNS() ^ (0x9e3779b9u * ++hub_seed_n);
+                const acr_invite_event ev_ = acr_invite_recv(&hub_inv, hub_msg_, hn_, seed_, out_, &on_);
+                HUB_SEND(out_, on_);   /* the picker's LAUNCH */
+                if (ev_ == ACR_INVITE_EV_OFFER) {
+                    if (hub_inv.theirs.kind == ACR_INVITE_VERSUS)
+                        garage_say(&gui, hub_inv.mine.kind == ACR_INVITE_VERSUS ? "PARTNER WANTS VERSUS TOO. VERSUS TO ACCEPT."
+                                                                                : "PARTNER WANTS VERSUS. MULTIPLAYER > VERSUS TO ACCEPT.");
+                    else {
+                        char t_[96];
+                        SDL_snprintf(t_, sizeof t_, "PARTNER PICKED %s (NOT JOINABLE YET).", hub_inv.theirs.label);
+                        garage_say(&gui, t_);
+                    }
+                }
+                if (ev_ == ACR_INVITE_EV_GONE) garage_say(&gui, "PARTNER CANCELLED.");
+                if (ev_ == ACR_INVITE_EV_LAUNCH) {
+                    if (hub_inv.launch.kind == ACR_INVITE_VERSUS) {
+                        /* the fight's setup comes from the LAUNCH, not the handshake */
+                        net_info.stage = (int)hub_inv.launch.id;
+                        net_info.seed = hub_inv.launch_seed;
+                        net_info.coop_ai = 0;
+                        net_info.rogue = 0;
+                        SDL_Log("netplay: hub: versus launched (%s offer), stage %d, seed %08x",
+                                hub_inv.launch_mine ? "our" : "partner's", net_info.stage, (unsigned)net_info.seed);
+                        hub_launch = 1;
+                        mode = 3;
+                        break;
+                    }
+                    SDL_Log("netplay: hub: launch of kind %d not handled yet", hub_inv.launch.kind);
+                }
+            }
+            if (net && !hub_launch && (net_link_peer_left(net) || net_link_quiet_ms(net, hub_now_) > HUB_QUIET_MS)) {
+                HUB_DROP("PARTNER DISCONNECTED.");
+                if (mode >= MODE_NET_FIRST && mode <= MODE_NET_LAST) mode = 0;
+            }
+        }
         /* A lobby lives only while its link waits for player 2 (net_lobby.h). */
         if ((lobby_hosting() || lobby_joining()) && !(net && net_online && (mode == 3 || mode == 5))) {
             lobby_host_end();
@@ -4401,7 +4494,7 @@ int main(int argc, char **argv) {
                 const int st = net_link_connect(net, now_ms, &net_info, net_status, sizeof net_status);
                 if (st != NET_CONNECTING) mode = 3;     /* the mode 3 branch below takes it from here next frame */
             } else if (mode == 3) {
-                if (net_action == GA_CANCEL) {
+                if (net_action == GA_CANCEL && !hub_launch) {
                     lobby_host_end();
                     lobby_join_end();
                     net_link_close(net);
@@ -4409,7 +4502,7 @@ int main(int argc, char **argv) {
                     if (g_direct_test) running = 0;
                     mode = 2;
                 } else {
-                    const int st = net_link_connect(net, now_ms, &net_info, net_status, sizeof net_status);
+                    const int st = hub_launch ? NET_STARTED : net_link_connect(net, now_ms, &net_info, net_status, sizeof net_status);
                     if (st == NET_STARTED) { lobby_host_end(); lobby_join_end(); }   /* off the list: the match is on */
                     if (st == NET_FAILED) {
                         SDL_Log("netplay: %s", net_link_error(net));
@@ -4432,7 +4525,28 @@ int main(int argc, char **argv) {
                         mode = MODE_ROGUE;
                         net_link_touch(net, SDL_GetTicks());
                         continue;
+                    } else if (st == NET_STARTED && !hub_launch) {
+                        /* Connected (multiplayer step 3): each player to their own
+                         * hub, the link kept open; fights start from invites. */
+                        SDL_Log("netplay: linked, you are player %d (%s and %s): to the hub", net_info.local + 1,
+                                net_info.pilot[0], net_info.pilot[1]);
+                        net_finder_close(finder);
+                        finder = NULL;
+                        SDL_StopTextInput(window);
+                        hub_linked = 1;
+                        acr_invite_init(&hub_inv, net_info.local);
+                        garage_set_linked(1);
+                        mode = 0; gui.screen = 0;
+                        {
+                            char t_[96];
+                            SDL_snprintf(t_, sizeof t_, "LINKED WITH %s. MULTIPLAYER > VERSUS TO FIGHT.",
+                                         net_info.pilot[1 - net_info.local][0] ? net_info.pilot[1 - net_info.local] : "PARTNER");
+                            garage_say(&gui, t_);
+                        }
+                        net_link_touch(net, SDL_GetTicks());
+                        continue;
                     } else if (st == NET_STARTED) {
+                        hub_launch = 0;
                         /* The match starts: both PCs build the same one. Player 1
                          * is the host's garage build, player 2 the guest's, on the
                          * host's stage. */
