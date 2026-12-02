@@ -273,6 +273,26 @@ state is small, so a plain rollback is simpler to trust. Internet codes
 use plain STUN and hole punching on the match's own socket instead of
 libjuice / full ICE: short codes only have room for one address.
 
+## Partner invites
+
+Design (2026-12-02): once two players are connected (split screen, LAN or
+online), each has their own full hub on their own save. Either one picks an
+Arena opponent, a mission, Rogue Arena or Versus and chooses WAIT FOR
+PARTNER (Versus has no GO SOLO: it always waits). The partner gets a
+listing pinned at the top of the matching menu and presses READY; both
+games start. The fight runs on the picker's progress; each player's result
+goes on their own save. B while waiting cancels the invite.
+
+The messages are `src/net/acr_invite.{h,c}` (no sockets, no clock; tested
+in `tests/test_invite.c`): OFFER / CANCEL / READY / LAUNCH, first byte
+`'I'`, each naming its offer by number so crossing messages (a cancel and a
+ready at once, a new pick while the partner readies the old one) never
+launch the wrong thing. Between PCs they ride `net_link_msg_send`; in split
+screen they go straight to the other player's side.
+
+Status: step 1 of 6 (the messages). Not wired to any screen yet; the hubs,
+the merged NETWORK screen and the pinned listing follow.
+
 ## Next
 
 - Co-op: the Arena's rankers as the AI ACs once the Arena work lands; a
