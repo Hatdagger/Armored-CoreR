@@ -20,9 +20,9 @@ static int failures;
  * wrongly) and put the three numbers the failing test prints in here. If it
  * was not on purpose, the change broke replays and online play between
  * builds: fix the change instead. */
-#define GOLDEN_RULES   21
-#define GOLDEN_HASH    0xEACAAC60u   /* 21: the fixed fight has no blast missiles, so its hash is as in 20; 20: the hash takes the Dual Analog walk / look state (the fight is as in 19) */
-#define GOLDEN_STREAM  0xF8A099DBu
+#define GOLDEN_RULES   22
+#define GOLDEN_HASH    0x5A0306C0u   /* 22: missile lock on the target's middle, spread locks; 21: the fixed fight has no blast missiles, so its hash is as in 20; 20: the hash takes the Dual Analog walk / look state (the fight is as in 19) */
+#define GOLDEN_STREAM  0xB25E726Du
 #define GOLDEN_BYTES   20938u
 
 /* ---------------- the fight (as tests/test_rollback.c sets it up) ---------------- */

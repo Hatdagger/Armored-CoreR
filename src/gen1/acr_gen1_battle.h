@@ -169,8 +169,9 @@ uint8_t acr_gen1_cannon_kick(uint8_t base_recoil, uint16_t table_kick, uint32_t 
  * - the switch-target button moves to the next enemy inside the box, from
  *   near to far, round to the nearest again; with only one gun or missile
  *   (the blade aside) the weapon-switch button does the same.
- * A new target drops the gun lock and missile locks; a missile volley in
- * flight keeps its target. Lock-on, the blade's seek and the
+ * A new target drops the gun lock; missile locks each keep their own
+ * target and spread over the enemies in the box (2026-12-01, see
+ * missile_lock_tick); a missile volley in flight keeps its target. Lock-on, the blade's seek and the
  * missiles' homing only ever pick enemies; shots and blade hits land on
  * any AC in the way, teammates included (friendly fire). */
 
@@ -196,9 +197,15 @@ typedef struct acr_gen1_fighter {
     int16_t  muzzle[3];
     uint8_t  muzzle_set;
     /* Missiles (lock slot at player block +0x7C) */
-    uint8_t  locks;                            /* locks held on the target */
-    uint8_t  lock_count;                       /* ticks with the cursor on the target */
+    uint8_t  locks;                            /* missile locks held (any targets) */
+    uint8_t  lock_count;                       /* ticks with the cursor on the seek target */
     int16_t  cursor_yaw, cursor_pitch;         /* lock cursor, relative to the view (+0x20 / +0x22) */
+    /* Missile locks spread over several targets (owner, 2026-12-01: "missiles
+     * can spread onto multiple targets if the FCS allows it"): lock k is on
+     * target lock_on[k] (k < locks; a fighter or ACR_GEN1_UNIT id). seek1 =
+     * 1 + the target the cursor is heading for, 0 = none (cursor hidden). */
+    int8_t   lock_on[ACR_GEN1_MAX_LOCKS];
+    int8_t   seek1;
     /* Lock tones (presentation; the sim never reads them): `tones` goes up by
      * one each time the game would play its lock build-up beep, sound 46
      * (guns: every other tick while the target is in the sight but not locked,
@@ -664,6 +671,12 @@ int acr_gen1_battle_target(const acr_gen1_battle *b, int i);
 int acr_gen1_battle_target_any(const acr_gen1_battle *b, int i);
 /* Where target t (fighter or unit) is: its middle in world units (y down),
  * its height; 0 when there is no such target. */
+/* Missile locks (2026-12-01): how many of fighter i's locks are on target t,
+ * and the target its lock cursor is heading for (-1: none, the diamond is
+ * hidden - after a lock it goes back to the sight's centre and vanishes, as
+ * in the game). */
+int acr_gen1_battle_locks_on(const acr_gen1_battle *b, int i, int t);
+int acr_gen1_battle_seek(const acr_gen1_battle *b, int i);
 int acr_gen1_battle_target_at(const acr_gen1_battle *b, int t, int32_t mid[3], int32_t *height);
 
 /* Units. Adds one (its fields set as the header says; state, gun and the
@@ -688,6 +701,9 @@ void acr_gen1_stand_up(acr_gen1_battle *b, acr_gen1_fighter *f);
 /* Does fighter i's sight see its target for weapon w: inside the outer
  * lock box and the FCS range (lock record +0x16 bit 1)? */
 int acr_gen1_in_lock_box(const acr_gen1_battle *b, int i, const acr_gen1_weapon *w);
+/* The same for any target t (an enemy fighter or ACR_GEN1_UNIT id): each
+ * enemy in the box gets its own marker (missiles, 2026-12-01). */
+int acr_gen1_in_lock_box_of(const acr_gen1_battle *b, int i, int t, const acr_gen1_weapon *w);
 
 /* What fighter i aims with (presentation only), as the game's fire routines
  * set it every tick (VS 0x80080DF4, 0x800800E4): returns the selected

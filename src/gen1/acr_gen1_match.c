@@ -170,7 +170,8 @@ static void walk(const acr_gen1_match *m, hash_ctx *c) {
         H(f->ap); H(f->current); H(f->locked); H(f->locks); H(f->lock_count);
         for (int w = 0; w < ACR_GEN1_MAX_WEAPONS; ++w) H(f->ammo[w]);
         H(f->cooldown); H(f->hold_left); H(f->lock_wait); H(f->lock_lead); H(f->lead_yaw); H(f->lead_pitch);
-        H(f->cursor_yaw); H(f->cursor_pitch); H(f->volley_ticks);
+        H(f->cursor_yaw); H(f->cursor_pitch); H(f->volley_ticks); H(f->seek1);
+        for (int k = 0; k < f->locks && k < ACR_GEN1_MAX_LOCKS; ++k) H(f->lock_on[k]);
         H(f->swing); H(f->swing_hits); H(f->lunge_done); H(f->swing_target); H(f->lunge_x); H(f->lunge_z); H(f->air_swing); H(f->blade_hit_seq);
         H(f->kneeling); H(f->human_plus); H(f->kneel_ms); H(f->stand_ms); H(f->switch_pending); H(f->switch_to);
         H(f->stagger); H(f->knock_x); H(f->knock_z);

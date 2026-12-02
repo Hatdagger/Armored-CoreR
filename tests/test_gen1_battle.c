@@ -810,6 +810,38 @@ int main(void) {
         q.f[2].ap = 0;                                                        /* down: the lock drops */
         for (int t = 0; t < 2; ++t) acr_gen1_battle_step(&q, none4, none_act4);
         EXPECT(!q.f[0].hard_lock && acr_gen1_battle_target(&q, 0) == 3);
+        /* Missile locks spread (owner, 2026-12-01): two enemies in the box and
+         * an FCS with 4 locks: 2 on each, the main target first; after each
+         * lock the cursor is back in the centre and hidden for that tick; with
+         * every lock taken there's no cursor. */
+        SETUP4();
+        acr_gen1_ac_spawn(&q.f[3].ac, &def, 500 * 64, 3000 * 64, 2048);      /* beside 2, both in the box */
+        q.f[1].ac.x = -100000 * 64;                                           /* the teammate out of the way */
+        q.f[0].current = 1;
+        acr_gen1_battle_retarget(&q);
+        {
+            int first = -1, hidden_after_lock = 1, prev_locks = 0;
+            for (int t = 0; t < 400 && q.f[0].locks < 4; ++t) {
+                acr_gen1_battle_step(&q, none4, none_act4);
+                if (q.f[0].locks > prev_locks) {
+                    if (first < 0) first = q.f[0].lock_on[0];
+                    if (acr_gen1_battle_seek(&q, 0) != -1 || q.f[0].cursor_yaw || q.f[0].cursor_pitch) hidden_after_lock = 0;
+                    prev_locks = q.f[0].locks;
+                }
+            }
+            EXPECT(q.f[0].locks == 4);
+            EXPECT(acr_gen1_battle_locks_on(&q, 0, 2) == 2 && acr_gen1_battle_locks_on(&q, 0, 3) == 2);
+            EXPECT(first == acr_gen1_battle_target_any(&q, 0));
+            EXPECT(hidden_after_lock);
+            acr_gen1_battle_step(&q, none4, none_act4);
+            EXPECT(acr_gen1_battle_seek(&q, 0) == -1);
+            if (q.f[0].locks != 4) printf("  spread: %d locks (2: %d, 3: %d)\n", q.f[0].locks,
+                                           acr_gen1_battle_locks_on(&q, 0, 2), acr_gen1_battle_locks_on(&q, 0, 3));
+            /* one leaves the box: only its locks go */
+            q.f[3].ac.x = 100000 * 64;
+            acr_gen1_battle_step(&q, none4, none_act4);
+            EXPECT(acr_gen1_battle_locks_on(&q, 0, 3) == 0 && acr_gen1_battle_locks_on(&q, 0, 2) == 2);
+        }
         #undef SETUP4
     }
     /* Modern controls: a smaller sight that lags the facing, part-way lead,
