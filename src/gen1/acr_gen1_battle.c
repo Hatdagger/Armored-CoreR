@@ -352,6 +352,7 @@ int acr_gen1_aim(const acr_gen1_battle *b, int i, int16_t aim[3]) {
     if (!f->weapons || f->swing || f->current >= f->weapons) return -1;
     const acr_gen1_weapon *w = &f->weapon[f->current];
     if (w->kind == ACR_GEN1_BLADE || w->aim_table == 255) return -1;
+    if (w->stance && !acr_gen1_stance_ok(f)) return -1;   /* stowed: the animation's pose (the kneel raises it) */
     const acr_gen1_ac *me = &f->ac;
     aim[0] = (int16_t)-me->pitch;
     const int t = acr_gen1_battle_target_any(b, i);
@@ -1344,6 +1345,11 @@ static void fighter_step(acr_gen1_battle *b, int i, acr_gen1_actions a, int tick
     blade_step(b, i, blade, a.blade);
     if (!cycled) return;
     const acr_gen1_weapon *w = &f->weapon[f->current];
+    /* A back cannon out of its stance (owner, 2026-12-01): the barrel is
+     * stowed and the FCS is off, so no locks of any kind until the AC is
+     * ready to fire (two legs: fully knelt; four legs: on the ground). The
+     * blade keeps its own tracking (f->target), untouched. */
+    if (w->stance && !acr_gen1_stance_ok(f)) { drop_locks(f); return; }
     if (w->kind == ACR_GEN1_MISSILE) { f->locked = f->locks > 0; return; }
 
     for (int t = 0; t < ticks; ++t) {

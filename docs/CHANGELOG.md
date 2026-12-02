@@ -2,6 +2,34 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-01: The game's no-radar screen; two-legged cannons stowed with the FCS off until knelt
+
+**Why.** Owner: the no-radar graphic should match the original (mapped in ACG1PLUS); a two-legged AC's cannon
+should be stowed on the backpack with no FCS sight or aimer until the AC is ready to fire, stowed again when it
+moves, with no lock-ons meanwhile (the blade still tracks as usual).
+
+**Now.**
+- **No radar** (`battle_hud.c`): the game's own no-radar screen (PP `0x80087534`, ACG1PLUS
+  `docs/research/mapping/radar.md` §5b): a plain square frame 47 x 48 with a dot in the middle, HUD sheet (1, 73)
+  palette row 501 (= our `hud-1.png`), drawn where the radar screen goes with the same tint and blend (follows HUD
+  COLOR). Replaces our red X. Our own outline isn't drawn then (the picture is the frame); no blips; the boundary
+  lines at 5,000 as before.
+- **Cannon out of its stance** (any back weapon with the stance rule: two legs not fully knelt, four legs in the
+  air; caterpillars and Human PLUS never): `acr_gen1_battle.c` drops every lock (gun and missile) each step and
+  `acr_gen1_aim` returns no aim table, so the cannon keeps the animation's stowed pose (the kneel animation raises
+  it). `main.c` draws no FCS sight, no lock marker and no missile cursor then. Once fully knelt everything comes
+  back; moving stands the AC up and it is stowed again. Blade tracking (`f->target`) is untouched.
+  - This changes the match (locks), so both players need this build online.
+- Test aids: `--head N` and `--back-r N` (255 = none) for AC TEST (e.g. `--back-r 255` = the starting AC with no
+  radar). `tests/test_gen1_battle.c`: standing with a cannon has no lock and no aim table; still none while going down.
+- Checked in the sandbox (MoA import): no-radar screen; a standing biped with WC-ST120 shows the cannon upright on
+  the back and no sight.
+
+**Not in this change: four legs / caterpillars' cannon pose and muzzle side.** See the project doc
+`claude/cannon-pose-quads-tanks.md` (findings so far; needs mapping in ACG1PLUS first).
+
+**Way back.** Revert this merge.
+
 ## 2026-12-01: HUD COLOR, LOCK SIGHT and AUTO SAVE options (community requests)
 
 **Why.** Owner, passing on players' requests after v0.3.x: a choice of HUD colours (replacing the green, red
