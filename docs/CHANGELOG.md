@@ -13,11 +13,16 @@ report too. (The relay's curl sets its own pipes, so lobbies and build sharing w
 **Now.** `update.c`: on Windows the updater's helpers (curl, PowerShell, tar, rmdir, the swap script) start through
 `CreateProcessW` with `CREATE_NO_WINDOW`: no handles needed, no console window over the game, real exit codes.
 The swap script runs hidden, so it waits with `ping` instead of `timeout` (which needs a console) and gives xcopy
-`<nul` (it needs a standard input). Linux is unchanged apart from the shared wrapper. New
+`<nul` (it needs a standard input). New
 `armored-corer --update-selftest [report.txt]` does the check, download and unpack without a window; the build
 runs it on Windows and Linux after the tests (three tries), so a broken updater fails the build.
 
-**Way back.** Revert this merge (the updater on Windows then fails as before). To drop only the build's check,
+**Also fixed: Linux crash on the update check (builds 927-934, v0.3.1's Linux build included).** The 2026-12-01
+change below gave `SDL_PROP_PROCESS_CREATE_ENVIRONMENT_POINTER` the environment's list of strings where SDL wants
+the `SDL_Environment` itself, so opening SYSTEM > SETTINGS > UPDATES on Linux / Steam Deck crashed the game. The
+self-test found it on its first run. Those builds can't update themselves: download the new build by hand once.
+
+**Way back.** Revert this merge (the updater on Windows then fails as before, and Linux crashes on the check). To drop only the build's check,
 remove the "Updater self-test" step from `.github/workflows/build.yml`.
 
 ## 2026-12-01: START rematches after a VS / split-screen round
