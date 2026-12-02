@@ -258,6 +258,7 @@ static struct {
     float glow_ms;             /* B shots: time since the last trailing glow */
     uint8_t wave;              /* a blade wave (20 chips on a hit) */
     uint32_t serial;           /* the shot's serial when last seen */
+    int16_t ribbon;            /* its last exhaust segment (-1: none) */
 } g_seen[ACR_GEN1_MAX_SHOTS];
 static int g_seen_primed;      /* serials learnt since fx_reset */
 
@@ -267,35 +268,51 @@ static int g_seen_primed;      /* serials learnt since fx_reset */
  * missile, drawn with sprite 34 (the smoke cloud, flight +4), `size` wide
  * (flight +6: 30 for the small missiles, 60 middle, 80 large), added onto the
  * picture in grey 0x50 that loses 4 a tick (flight +0x18 / +0x1C), so it
- * fades out over 20 ticks where it was left. Each segment also drifts by a
- * vector the caller hands in (not traced, `?`: none here). */
+ * fades out over 20 ticks. Both ends drift backward every tick: the head
+ * (the missile's spot when laid) by the missile's step that tick, negated
+ * (the collision sweep 0x80088BF8 leaves the step in the vector 0x80088E4C
+ * negates), the tail (the last segment's head, one drift on) by that
+ * segment's drift, so the trail streams out behind the missile. */
 #define FX_RIBBONS 768
 #define RIBBON_SPRITE 34
-static struct { uint8_t on; float a[3], b[3], age, width; } g_ribbon[FX_RIBBONS];
+static struct { uint8_t on; uint32_t serial; float a[3], b[3], va[3], vb[3], age, width; } g_ribbon[FX_RIBBONS];
 static int g_ribbon_next;
 static float ribbon_width(int kind) {
     /* flight table 0x80093114, +6 of each 40-byte row */
     static const uint8_t w[13] = { 30, 60, 80, 60, 80, 80, 0, 0, 80, 30, 60, 30, 60 };
     return kind >= 0 && kind < 13 && w[kind] ? (float)w[kind] : 30.0f;
 }
-static void ribbon_add(const float a[3], const float b[3], float width) {
-    const float dx = b[0] - a[0], dy = b[1] - a[1], dz = b[2] - a[2];
-    if (dx * dx + dy * dy + dz * dz < 1.0f) return;
+/* A segment from `a` (or the shot's last segment's head, one drift on) to
+ * the missile at `b`, its head drifting by -step a tick. Returns its slot. */
+static int ribbon_add(int last, uint32_t serial, const float a[3], const float b[3], const float step[3], float width) {
+    float t[3], vt[3] = { 0, 0, 0 };
+    memcpy(t, a, sizeof t);
+    if (last >= 0 && last < FX_RIBBONS && g_ribbon[last].on && g_ribbon[last].serial == serial) {
+        for (int c = 0; c < 3; ++c) { vt[c] = g_ribbon[last].vb[c]; t[c] = g_ribbon[last].b[c] + vt[c]; }
+    }
     for (int n = 0; n < FX_RIBBONS; ++n) {
         const int i = (g_ribbon_next + n) % FX_RIBBONS;
         if (g_ribbon[i].on) continue;
         g_ribbon[i].on = 1;
-        memcpy(g_ribbon[i].a, a, sizeof g_ribbon[i].a);
+        g_ribbon[i].serial = serial;
+        memcpy(g_ribbon[i].a, t, sizeof t);
         memcpy(g_ribbon[i].b, b, sizeof g_ribbon[i].b);
+        memcpy(g_ribbon[i].va, vt, sizeof vt);
+        for (int c = 0; c < 3; ++c) g_ribbon[i].vb[c] = -step[c];
         g_ribbon[i].age = 0;
         g_ribbon[i].width = width;
         g_ribbon_next = (i + 1) % FX_RIBBONS;
-        return;
+        return i;
     }
+    return -1;
 }
 static void ribbons_age(float dt) {
-    for (int i = 0; i < FX_RIBBONS; ++i)
-        if (g_ribbon[i].on && (g_ribbon[i].age += dt) >= 20.0f * (1000.0f / 22.0f)) g_ribbon[i].on = 0;
+    const float k = dt / (1000.0f / 22.0f);   /* ticks this frame */
+    for (int i = 0; i < FX_RIBBONS; ++i) {
+        if (!g_ribbon[i].on) continue;
+        if ((g_ribbon[i].age += dt) >= 20.0f * (1000.0f / 22.0f)) { g_ribbon[i].on = 0; continue; }
+        for (int c = 0; c < 3; ++c) { g_ribbon[i].a[c] += g_ribbon[i].va[c] * k; g_ribbon[i].b[c] += g_ribbon[i].vb[c] * k; }
+    }
 }
 
 /* Debris chips (PP 0x80083BE0 -> spawner 0x80083874; ACG1PLUS
@@ -878,6 +895,7 @@ void fx_update(const acr_gen1_battle *b, uint64_t now_ns) {
             g_seen[k].wave = s->wave;
             g_seen[k].tick_speed = (float)(w && w->speed > 0 ? w->speed : ACR_GEN1_UNIT_SHOT);
             g_seen[k].glow_ms = 0;
+            g_seen[k].ribbon = -1;
             g_seen[k].speed = (int32_t)sqrtf(st[0] * st[0] + st[1] * st[1] + st[2] * st[2]);
             /* It has usually moved a step already: the flash goes where it left. */
             float m[3];
@@ -914,7 +932,9 @@ void fx_update(const acr_gen1_battle *b, uint64_t now_ns) {
             if (!missile_burning(s) || s->flight.kind == 5) memcpy(g_seen[k].trail, p, sizeof g_seen[k].trail);
             else if (!atlas_tex(RIBBON_SPRITE)) missile_trail(k, dt, 0);   /* no atlas: the old dot line */
             else if ((s->age & 1) == 0 && (int)s->age != prev_age) {
-                ribbon_add(g_seen[k].trail, p, ribbon_width(s->flight.kind));
+                const float step[3] = { (float)s->vx / 64.0f, -(float)s->vy / 64.0f, (float)s->vz / 64.0f };
+                g_seen[k].ribbon = (int16_t)ribbon_add(g_seen[k].ribbon, s->serial, g_seen[k].trail, p, step,
+                                                       ribbon_width(s->flight.kind));
                 memcpy(g_seen[k].trail, p, sizeof g_seen[k].trail);
             }
             uint16_t sprite, size;

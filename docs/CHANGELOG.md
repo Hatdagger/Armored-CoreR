@@ -2,6 +2,18 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-02: Missile exhaust ribbons drift back
+
+**Why.** Owner: add the trail drift left out this morning.
+
+**Found.** The vector `0x80088E4C` negates is the one the collision sweep (`0x80088BF8`) leaves holding the
+missile's step this tick. A segment's head (the missile's spot when laid) moves by -step every tick, its tail
+(the last segment's head, one drift on) by that segment's drift. So the trail streams backward from the missile
+as it fades, about twice as long as the path alone.
+
+**Now.** `fx.c` `ribbon_add` / `ribbons_age` move both ends (per-frame, scaled to the 22 Hz tick). Look only, no
+replay change. Revert: zero `va` / `vb` in `ribbon_add`.
+
 ## 2026-12-02: Split missiles stop diving into the floor; missile trails as the game draws them
 
 **Why.** Owner: multi missiles' four smaller missiles keep crashing into the ground; and the smoke trails should

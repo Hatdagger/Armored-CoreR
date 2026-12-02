@@ -142,6 +142,6 @@ missile, every model points along -z.
 ## Next, not done
 
 - ~~The trail ribbon `0x80088E4C`~~ done 2026-12-02 (sprite 34, flight +6 wide, grey 0x50 -4 a tick, a segment every
-  other tick; CHANGELOG). Still open: each segment's drift vector.
+  other tick; CHANGELOG). Drift read too (each end moves by -the missile's step a tick).
 - Billboards at 2 x size across everywhere (flash words, B sprites, the timed shell's flare), after a look.
 - What pool +0xCA does in the posed draw (a flicker or a mirror `?`).
