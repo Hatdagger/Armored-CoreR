@@ -952,6 +952,51 @@ static void blade_step(acr_gen1_battle *b, int i, int blade, int pressed) {
 
 /* ---- missiles ---- */
 
+/* Along tube n of side sd (VS 0x800815A4, 2026-12-02): from the tube's
+ * base, heading along the tube plus a quarter of the lock's direction to
+ * the target (lock slot +0x18 / +0x1A, off the sight) plus the spread, at
+ * 100 plus the launcher's own motion. The tube is taken at the bind pose
+ * and turned with the AC's facing (the back units' own aim tilt is left
+ * out). Returns 0 when the import has no tubes (the stand-in below). */
+static int launch_from_tube(acr_gen1_battle *b, int i, int wi, int sd, int n, int t) {
+    acr_gen1_fighter *f = &b->f[i];
+    const acr_gen1_weapon *w = &f->weapon[wi];
+    if (sd < 0 || sd > 1 || n < 0 || n >= w->tubes[sd]) return 0;
+    tview it;
+    if (!view_of(b, t, &it)) return 1;
+    acr_gen1_shot *s = free_shot(b);
+    if (!s) return 1;
+    const acr_gen1_ac *me = &f->ac;
+    const int16_t *tb = w->tube[sd][n];
+    s->target = (int8_t)t;
+    f->last_missile = (int16_t)(s - b->shot);
+    s->active = 1;
+    s->missile = 1;
+    s->owner = (uint8_t)i;
+    s->weapon = (uint8_t)wi;
+    int32_t fx, fz;
+    fwd_vec(me->yaw, &fx, &fz);
+    /* right = (fz, -fx), ahead = (fx, fz), as muzzle_at */
+    s->x = me->x + (int32_t)(((int64_t)tb[0] * fz + (int64_t)tb[2] * fx) * 64 / 4096);
+    s->y = me->y - tb[1] * 64;
+    s->z = me->z + (int32_t)(((int64_t)tb[2] * fz - (int64_t)tb[0] * fx) * 64 / 4096);
+    int32_t ry = 0, rp = 0;
+    (void)sight_angles_to(b, i, t, &ry, &rp);
+    s->yaw = (uint16_t)((me->yaw + tb[4] + ry / 4) & 4095);
+    s->pitch = (int16_t)wrap(tb[3] + rp / 4);
+    if (w->spread_yaw) s->yaw = (uint16_t)((s->yaw + rnd(b) % (w->spread_yaw + 1) - w->spread_yaw / 2) & 4095);
+    if (w->spread_pitch) s->pitch = (int16_t)wrap(s->pitch + rnd(b) % (w->spread_pitch + 1) - w->spread_pitch / 2);
+    int32_t ux, uy, uz;
+    vec_of(s->yaw, s->pitch, &ux, &uy, &uz);
+    s->vx = ux * 100 * 64 / 4096 + me->vx;
+    s->vy = uy * 100 * 64 / 4096 + me->vy;
+    s->vz = uz * 100 * 64 / 4096 + me->vz;
+    s->flight = w->flight;
+    s->ignition = w->ignition;
+    s->split = w->flight.kind == 3 ? 6 : 0;
+    return 1;
+}
+
 static void launch_missile(acr_gen1_battle *b, int i, int wi, int32_t side, int32_t fan, int t) {
     acr_gen1_fighter *f = &b->f[i];
     const acr_gen1_weapon *w = &f->weapon[wi];
@@ -971,7 +1016,8 @@ static void launch_missile(acr_gen1_battle *b, int i, int wi, int32_t side, int3
     s->x = me->x + side * fz / 4096 * 64;
     s->y = me->y - MUZZLE_UP;
     s->z = me->z - side * fx / 4096 * 64;
-    /* Start: toward the target plus a random spread, at 100 plus the launcher's own motion.
+    /* The stand-in for imports without launch tubes (launch_from_tube).
+     * Start: toward the target plus a random spread, at 100 plus the launcher's own motion.
      * The game (0x800815A4) actually points it along the launcher's own
      * joints (0x80078888); for the vertical launcher (flight kind 4,
      * WM-SMSS24) that is straight up. Until the joints are read, kind 4
@@ -1218,7 +1264,8 @@ static void missile_fire_tick(acr_gen1_battle *b, int i, int wi, int fire) {
                 const int n = on_b ? s - w->volley_a : s, cnt = on_b ? w->volley_b : w->volley_a;
                 const int32_t sign = on_b ? -a_sign : a_sign;
                 const int32_t off2 = 2 * n - (cnt - 1);              /* tube offset x 2 from the middle */
-                launch_missile(b, i, wi, sign * 60 + off2 * 10, off2 * 0x80 * sign, vt);
+                if (!launch_from_tube(b, i, wi, on_b, n, vt))
+                    launch_missile(b, i, wi, sign * 60 + off2 * 10, off2 * 0x80 * sign, vt);
                 --f->ammo[wi];
             }
             if (f->locks) --f->locks;

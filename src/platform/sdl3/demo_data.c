@@ -433,6 +433,23 @@ int demo_load(const char *import_dir, const int parts[SLOT_COUNT], demo_ac *out,
                     w->ignition = (uint8_t)get_int(t, e, "ignition_delay", 1);
                     w->spread_pitch = (uint16_t)get_int(t, e, "spread_pitch", 0);
                     w->spread_yaw = (uint16_t)get_int(t, e, "spread_yaw", 0);
+                    /* Launch tubes (acr-import 2026-12-02): side A is the
+                     * shoulder worn on (a two-slot unit's and weapon arms'
+                     * A is the left), B the other. */
+                    {
+                        const char *ka = s == SLOT_BACK_R && parts[s] < 52 ? "tubes_right" : "tubes_left";
+                        const char *kb = !SDL_strcmp(ka, "tubes_left") ? "tubes_right" : "tubes_left";
+                        const char *key[2] = { ka, kb };
+                        const uint8_t want[2] = { w->volley_a, w->volley_b };
+                        for (int sd = 0; sd < 2; ++sd) {
+                            const long n = list_at(t, e, key[sd], 0, 0);
+                            if (n < want[sd] || n < 1 || n > 3) continue;
+                            for (int k = 0; k < (int)n; ++k)
+                                for (int c = 0; c < 5; ++c)
+                                    w->tube[sd][k][c] = (int16_t)list_at(t, e, key[sd], 1 + 5 * k + c, 0);
+                            w->tubes[sd] = (uint8_t)n;
+                        }
+                    }
                     /* Flight (table 0x80093114); defaults are kind 0 (WM-S40/1). */
                     acr_gen1_flight *fl = &w->flight;
                     fl->kind = (uint8_t)get_int(t, e, "flight_kind", 0);

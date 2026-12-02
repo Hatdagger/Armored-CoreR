@@ -2,6 +2,34 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-02: Missiles leave along their launcher's own tubes
+
+**Why.** Owner, with four Master of Arena clips (MISSILE, TRIPLE, DUAL, MULTI): the launchers perform wrong. In the
+original a triple's three missiles climb out in a stacked fan, a dual's two fan out left and right in a V, and the
+others rise at the angle their box points before turning onto the target. Ours left every missile pointed straight
+at the target (the launch had a "until the tube vertices are read" stand-in).
+
+**Found** (VS `0x800815A4` -> `0x80078888` -> `0x8005A8D4`): each missile starts at tube n's base and heads along
+the tube. The tubes are two points each in the launcher piece's point list (the piece record's 7th word: base at
+list + 8 + 32n, tip at list + 24 + 32n), on the muzzle joints from layout bytes 18-33 (two-legged left back = node
+18 / slot 4 = back-left piece 0). Heading = tube + a quarter of the lock's direction to the target (lock slot
++0x18 / +0x1A) + the random spread; launcher model 6 (XCS-9900) also tilts 0xC0 up (`0x80081788`). From the disc:
+WM-PS-2 46 / 65 / 79 degrees up; WM-P4001 59 up, 36 out to each side; MVG404 / 802 54 up; WX-S800/2 and the weapon
+arms straight ahead; WM-SMSS24 45 up, backward; WX-S800-GF 0 / 20 / 36 up, fanned out.
+
+**Now.**
+- `acr-import` (`acr_parts_moa.c` `write_tubes`): missile parts get `tubes_left` / `tubes_right` = [count, then
+  per tube right, up, ahead (world units from the feet, two-legged bind pose), pitch, yaw (4096 a turn, from the
+  facing)]. One-slot units: one list per shoulder; two-slot units and weapon arms: A left, B right.
+- `acr_import_refresh`: imports whose WM-PS-2 file lacks `tubes_left` get the part tables again on the next start
+  (bit 1024, mail line "MISSILE LAUNCHER TUBES").
+- Game: `acr_gen1_weapon` gains `tubes[2]`, `tube[2][3][5]` (`demo_data.c` loads them); `launch_from_tube` in
+  `acr_gen1_battle.c` launches from them; with no tubes (older import, tests) the old stand-in runs.
+- `ACR_REPLAY_RULES` 23; test `test_gen1_battle` checks a triple's three headings and a dual's V.
+- Left out: the back units' own aim tilt (tubes are taken at the bind pose, turned with the facing), and the
+  base height on four legs / caterpillars (the two-legged one is used).
+Revert: make `launch_from_tube` return 0 (or drop its call in `missile_fire_tick`); the import lines are harmless.
+
 ## 2026-12-02: Garage turntable: cannons on four legs and caterpillars lean 45 degrees
 
 **Why.** Owner's MoA clips: in the garage, a quad's or tank's grenade launcher leans about 45 degrees; ACR showed
