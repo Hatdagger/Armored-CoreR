@@ -38,7 +38,7 @@ static const char *const k_menu[M_COUNT] = {
     "GARAGE", "PARTS SHOP", "ARENA", "MISSION SELECT", "NETWORK", "ROGUE ARENA", "SYSTEM",
     "ASSEMBLY", "OPTIONAL PARTS", "PERFORMANCE", "PAINT", "AC TEST", "SAVE", "LOAD", "NEW GAME", "SETTINGS", "CONTROLS", "DISPLAY", "SOUND", "UPDATES", "RE-IMPORT DISC", "EXIT GAME", "BACK",
     "BACK TO THE ARENA",
-    "EMBLEM", "SPLIT SCREEN", "LAN", "ONLINE", "PHANTASMA ARENA", "MoA ARENA", "MoA SUB-ARENA", "COMMUNITY ARENA", "EX ARENA", "MAIL",
+    "EMBLEM", "SPLIT SCREEN", "NETWORK", "ONLINE", "PHANTASMA ARENA", "MoA ARENA", "MoA SUB-ARENA", "COMMUNITY ARENA", "EX ARENA", "MAIL",
     "AI PILOTS",
     "AUTO SAVE"
 };
@@ -71,7 +71,7 @@ static const char *const k_menu_info[M_COUNT][2] = {
     [M_QUIT] = { "CLOSE THE GAME.", "" },
     [M_EMBLEM] = { "THE MARK ON YOUR SHOULDER: SAMPLES,", "WON IN THE ARENA, OR YOUR OWN PNG." },
     [M_SPLIT] = { "TWO PLAYERS ON THIS PC.", "VERSUS OR CO-OP." },
-    [M_LAN] = { "PLAY ON THE SAME NETWORK.", "VERSUS OR CO-OP. DIRECT IP TOO." },
+    [M_LAN] = { "PLAY OVER LAN OR ONLINE.", "LOBBIES, HOST, OR JOIN BY IP / CODE." },
     [M_ONLINE] = { "PLAY OVER THE INTERNET.", "OPEN LOBBIES OR BRIEFING CODES." },
     [M_AR_PP] = { "PROJECT PHANTASMA'S", "RANKING LADDER." },
     [M_AR_MOA] = { "MASTER OF ARENA'S", "MAIN RANKS." },
@@ -102,7 +102,7 @@ static int item_available(int id) {
 static const int k_col_items[X_COLS][X_ROWS_MAX + 1] = {   /* -1 ends a column */
     { M_UPDATES, M_CONTROLS, M_AUDIO, M_VIDEO, M_AI, M_REIMPORT, M_QUIT, -1 },
     { M_SAVE, M_LOAD, M_AUTOSAVE, M_NEWGAME, -1 },
-    { M_SPLIT, M_LAN, M_ONLINE, -1 },
+    { M_SPLIT, M_LAN, -1 },   /* LAN + ONLINE merged: one NETWORK screen (2026-12-02) */
     { M_AR_PP, M_AR_MOA, M_AR_MOA_SUB, M_AR_COMM, M_AR_EX, M_ROGUE, -1 },
     { M_ASSEMBLY, M_COLOR, M_EMBLEM, M_SHOP, M_PERFORMANCE, M_TEST, -1 },   /* optional parts: ASSEMBLY's tab */
     { M_MISSIONS, M_MAIL, -1 },

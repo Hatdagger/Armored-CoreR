@@ -2053,6 +2053,10 @@ static void net_sect_read(net_link *l) {
 /* What the open link hosts (for its OPEN LOBBIES listing, net_lobby.h). */
 static int g_open_mode, g_open_stage;
 
+/* NETWORK > HOST > SHOW ON LAN off (net_menu.host_lan). */
+static int g_net_lan_hidden;
+/* NETWORK > HOST > PUBLIC ONLINE LIST (net_menu.host_list). */
+static int g_net_host_listed = 1;
 static net_link *net_open(const char *dir, const char *join, int online, int stage, int delay, int coop_ai, int ai_preset,
                           const int parts[SLOT_COUNT], char *err, int err_size) {
     if (stage > 0 && !net_stage_check(dir, stage)) stage = 0;   /* not in this import: the open floor */
@@ -2080,6 +2084,7 @@ static net_link *net_open(const char *dir, const char *join, int online, int sta
     ns.loss_pct = g_net_loss;
     ns.online = online;
     ns.guest_port = g_net_guest_port;
+    ns.lan_hidden = g_net_lan_hidden;
     g_net_host = ns.host;
     return net_link_open(&ns, err, err_size);
 }
@@ -4163,9 +4168,9 @@ int main(int argc, char **argv) {
                 mode = MODE_SPLIT;
             }
             if (gcmd == GC_LAN || gcmd == GC_ONLINE || gcmd == GC_NETWORK) {
-                const int kind = gcmd == GC_LAN ? NET_KIND_LAN : gcmd == GC_ONLINE ? NET_KIND_ONLINE : NET_KIND_ALL;
-                if (nmenu.kind != kind) nmenu.row = 0;
-                nmenu.kind = kind;
+                /* LAN and ONLINE are one NETWORK screen now (tabs: LOBBIES / HOST / JOIN). */
+                if (gcmd == GC_ONLINE || gcmd == GC_LAN) { nmenu.tab = NET_TAB_LOBBIES; nmenu.row = 0; }
+                nmenu.kind = NET_KIND_ALL;
                 gcmd = GC_NETWORK;
             }
             if (gcmd == GC_NETWORK) {
@@ -4257,8 +4262,8 @@ int main(int argc, char **argv) {
             if (mode == 2) {
                 if (!finder) finder = net_finder_open(dir, update_build_number());
                 nmenu.found_n = net_finder_poll(finder, now_ms, nmenu.found, NET_MENU_FOUND);
-                if (nmenu.kind != NET_KIND_LAN)
-                    nmenu.lobby_state = lobby_browse(now_ms, dir, update_build_number(), nmenu.lobbies, NET_MENU_LOBBIES, &nmenu.lobby_n);
+                nmenu.lobby_state = lobby_browse(now_ms, dir, update_build_number(), nmenu.lobbies, NET_MENU_LOBBIES, &nmenu.lobby_n);
+                net_menu_merge(&nmenu);
                 char join_to[256];
                 const net_menu_command c = net_menu_input(&nmenu, net_action, net_action_keys, join_to, sizeof join_to);
                 if (c == NM_BACK) { mode = 0; gui.screen = 0; SDL_StopTextInput(window); }
@@ -4289,8 +4294,13 @@ int main(int argc, char **argv) {
                     hangar_parts(own);
                     net_status[0] = 0;
                     net_online = c == NM_HOST_ONLINE;
+                    g_net_lan_hidden = c != NM_JOIN && !nmenu.host_lan;
+                    g_net_host_listed = nmenu.host_list;
+                    /* No game type is picked on this screen any more (each player picks in
+                     * their own hub once connected); the link still opens as versus on
+                     * the default stage until the hub-over-network step lands. */
                     net = net_open(dir, c == NM_JOIN ? join_to : NULL, net_online, net_menu_stage(&nmenu), nmenu.delay,
-                                   nmenu.coop_ai, nmenu.ai_preset, own, net_status, sizeof net_status);
+                                   0, nmenu.ai_preset, own, net_status, sizeof net_status);
                     net_open_ms = now_ms;
                     net_readback = 0;
                     brief_msg[0] = 0;
@@ -4327,7 +4337,7 @@ int main(int argc, char **argv) {
                  * known and lets each joiner in; a lobby joiner tells the host. */
                 net_addr me;
                 const int stun = net_link_public(net, &me);
-                if (g_net_host && stun == 1 && lobby_link != net) {
+                if (g_net_host && g_net_host_listed && stun == 1 && lobby_link != net) {
                     lobby_host_info li;
                     SDL_zero(li);
                     li.pub = me;

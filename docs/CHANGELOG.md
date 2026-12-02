@@ -2,6 +2,23 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-02: One NETWORK screen with tabs (multiplayer step 2 of 6)
+
+**Why.** Owner: LAN and online are the same thing underneath; one screen, tabs like ASSEMBLY, no game type picked
+when hosting or joining (docs/NETPLAY.md#partner-invites).
+
+**Now.**
+- MULTIPLAYER column: SPLIT SCREEN / NETWORK (the LAN entry renamed; ONLINE taken out of the column).
+- `net_menu.{h,c}`: tabs LOBBIES | HOST | JOIN (L1/R1, Q/E). LOBBIES merges LAN finds and online lobbies (LAN first,
+  tagged; a host seen both ways shows once, `net_menu_merge`); "relay offline" note. HOST: SHOW ON LAN, PUBLIC ONLINE
+  LIST, BRIEFING CODE (default all on; both lists off = private), INPUT DELAY, START HOSTING. JOIN: address picker,
+  ENTER A BRIEFING CODE. Mode / AI pilot / stage rows removed.
+- `net_link`: `net_setup.lan_hidden` stops the host's LAN beacon. `main.c`: the lobby is only listed with PUBLIC
+  ONLINE LIST on; the link opens as versus on the default stage until the hub-over-network step replaces that.
+- Command-line `--coop` / `--rogue-coop` hosting is unchanged.
+
+**Revert.** Revert this commit; `net_menu.c` / `garage.c` go back to separate LAN / ONLINE screens with mode rows.
+
 ## 2026-12-02: Partner invite messages (multiplayer step 1 of 6)
 
 **Why.** Owner: in multiplayer each player gets the full hub; either picks something and the other presses
