@@ -15,7 +15,10 @@
 #ifdef _WIN32
 #include <direct.h>
 #define acr_mkdir(p) _mkdir(p)
+#define acr_rmdir(p) _rmdir(p)
 #else
+#include <unistd.h>
+#define acr_rmdir(p) rmdir(p)
 #include <sys/stat.h>
 #define acr_mkdir(p) mkdir((p), 0755)
 #endif
@@ -708,6 +711,151 @@ static int write_texture(out_ctx *c, const cat_info *cat, unsigned index, const 
     return ok;
 }
 
+/* Back-unit variants (2026-12-01). Each set file holds its own copy of every
+ * back unit, built for that set's skeleton: four-legged and caterpillar sets
+ * have the cannons modelled lying forward, where the two-legged sets have
+ * them standing up (the owner's MoA videos: a quad's grenade launcher sits
+ * level over the shoulder until it's selected). The default copy comes from
+ * the first set that has the part; sets whose copy differs get their own
+ * folder (set-NN, named after the first set that uses it), and part.toml maps
+ * each such set to it ("variant_NN = \"set-MM\""). Sets that match the default
+ * aren't listed. */
+static int same_file(const char *a, const char *b) {
+    size_t na = 0, nb = 0;
+    uint8_t *da = read_all(a, &na), *db = read_all(b, &nb);
+    const int same = da && db && na == nb && !memcmp(da, db, na);
+    free(da); free(db);
+    return same;
+}
+
+/* Pieces of `index` as set `s` holds it, written to `dir`: OBJ files, part.mtl
+ * (texture paths one folder further down, `up` = 1) and the bind joints. */
+static int write_set_pieces(out_ctx *c, const cat_info *cat, unsigned index, const set_info *s,
+                            const uint8_t *m, size_t size, const char *dir, int up,
+                            unsigned *pieces_out, int nodes[16], int offset[16][3], unsigned *semi) {
+    const unsigned pieces = mesh_pieces(m, size);
+    int ok = pieces > 0 && pieces <= 16 && 0x18 + 28 * (size_t)pieces * 3 <= size;
+    memset(offset, 0, sizeof(int[16][3]));
+    for (unsigned p = 0; ok && p < pieces; ++p) {
+        nodes[p] = piece_node(s, cat->role, p);
+        if (nodes[p] < 0 || !s->has_pos[nodes[p]]) { ok = 0; break; }
+        memcpy(offset[p], s->pos[nodes[p]], sizeof offset[p]);   /* pivot = minus the joint */
+    }
+    if (ok) ok = make_dirs(dir) && write_part_mesh(c, cat, index, m, size, dir, offset, semi);
+    if (ok && up) {   /* textures live in the part's own folder, one up */
+        char path[1400];
+        snprintf(path, sizeof path, "%s/part.mtl", dir);
+        size_t n = 0;
+        uint8_t *t = read_all(path, &n);
+        FILE *f = t ? fopen(path, "wb") : NULL;
+        ok = f != NULL;
+        for (size_t i = 0; ok && i < n; ) {
+            size_t e = i;
+            while (e < n && t[e] != '\n') ++e;
+            if (e - i > 7 && !memcmp(t + i, "map_Kd ", 7)) {
+                fwrite("map_Kd ../", 1, 10, f);
+                fwrite(t + i + 7, 1, e - i - 7, f);
+            } else fwrite(t + i, 1, e - i, f);
+            if (e < n) fputc('\n', f);
+            i = e + 1;
+        }
+        if (f) ok = fclose(f) == 0 && ok;
+        free(t);
+    }
+    *pieces_out = pieces;
+    return ok;
+}
+
+static void remove_pieces(const char *dir, unsigned pieces) {
+    char path[1400];
+    for (unsigned p = 0; p < pieces; ++p) {
+        snprintf(path, sizeof path, "%s/piece%u.obj", dir, p);
+        remove(path);
+    }
+    snprintf(path, sizeof path, "%s/part.mtl", dir);
+    remove(path);
+    acr_rmdir(dir);
+}
+
+/* Same pieces (geometry and joints) in folders a and b? */
+static int same_pieces(const char *a, int ja[16][3], const char *b, int jb[16][3], unsigned pieces) {
+    char pa[1400], pb[1400];
+    for (unsigned p = 0; p < pieces; ++p) {
+        snprintf(pa, sizeof pa, "%s/piece%u.obj", a, p);
+        snprintf(pb, sizeof pb, "%s/piece%u.obj", b, p);
+        if (!same_file(pa, pb) || memcmp(ja[p], jb[p], sizeof ja[p])) return 0;
+    }
+    return 1;
+}
+
+#define MAX_VARIANTS 16
+typedef struct part_variants {
+    unsigned n;
+    int first[MAX_VARIANTS];                 /* first set using each variant: its folder name */
+    int joint[MAX_VARIANTS][16][3];
+    int nodes[MAX_VARIANTS][16];
+    signed char of_set[SET_COUNT];           /* variant per set, -1 = the default */
+} part_variants;
+
+static int export_variants(out_ctx *c, const cat_info *cat, unsigned index, const set_info *sets, int src,
+                           const char *dir, unsigned pieces, int joint[16][3], part_variants *v) {
+    memset(v, 0, sizeof *v);
+    memset(v->of_set, -1, sizeof v->of_set);
+    char scratch[1300];
+    snprintf(scratch, sizeof scratch, "%s/.variant-scratch", dir);
+    int ok = 1;
+    for (unsigned s = 0; ok && s < SET_COUNT; ++s) {
+        if ((int)s == src || !sets[s].anim) continue;
+        size_t n;
+        uint8_t *m = read_entry(c->unpacked, s, cat->entry + index, &n);
+        if (!m) continue;
+        unsigned pc = 0, semi = 0;
+        int nodes[16], off[16][3];
+        if (!write_set_pieces(c, cat, index, &sets[s], m, n, scratch, 1, &pc, nodes, off, &semi) || pc != pieces) {
+            free(m);
+            continue;   /* a copy this set can't draw: it keeps the default */
+        }
+        int jt[16][3];
+        for (unsigned p = 0; p < pc; ++p) for (int k = 0; k < 3; ++k) jt[p][k] = -off[p][k];
+        int which = same_pieces(scratch, jt, dir, joint, pc) ? -1 : -2;
+        for (unsigned k = 0; which == -2 && k < v->n; ++k) {
+            char vd[1300];
+            snprintf(vd, sizeof vd, "%s/set-%02d", dir, v->first[k]);
+            if (same_pieces(scratch, jt, vd, v->joint[k], pc)) which = (int)k;
+        }
+        if (which == -2 && v->n < MAX_VARIANTS) {
+            char vd[1300];
+            snprintf(vd, sizeof vd, "%s/set-%02u", dir, s);
+            ok = write_set_pieces(c, cat, index, &sets[s], m, n, vd, 1, &pc, nodes, off, &semi);
+            if (ok) {   /* this copy's pieces and joints; part.toml one up has the rest */
+                char path[1400];
+                snprintf(path, sizeof path, "%s/part.toml", vd);
+                FILE *f = fopen(path, "wb");
+                ok = f != NULL;
+                if (ok) {
+                    fprintf(f, "# Master of Arena %s %02u as set %02u holds it (and the sets mapped here\n"
+                               "# in ../part.toml). Same format as ../part.toml's pieces.\n"
+                               "source_set = %u\npieces     = %u\n", cat->name, index, s, s, pc);
+                    for (unsigned p = 0; p < pc; ++p)
+                        fprintf(f, "\n[[piece]]\nindex = %u\nfile  = \"piece%u.obj\"\nnode  = %d\n"
+                                   "joint = [%d, %d, %d]   # bind position, game space\n",
+                                p, p, nodes[p], jt[p][0], jt[p][1], jt[p][2]);
+                    ok = fclose(f) == 0;
+                }
+            }
+            which = (int)v->n;
+            v->first[v->n] = (int)s;
+            memcpy(v->joint[v->n], jt, sizeof jt);
+            memcpy(v->nodes[v->n], nodes, sizeof nodes);
+            ++v->n;
+        }
+        if (which >= 0) v->of_set[s] = (signed char)which;
+        free(m);
+    }
+    remove_pieces(scratch, 16);
+    return ok;
+}
+
 static int export_part(out_ctx *c, const cat_info *cat, unsigned index, const set_info *sets,
                        uint32_t *count) {
     /* The set the game would load it from. */
@@ -724,23 +872,21 @@ static int export_part(out_ctx *c, const cat_info *cat, unsigned index, const se
     size_t size;
     uint8_t *m = read_entry(c->unpacked, (unsigned)src, cat->entry + index, &size);
     if (!m) return 1;
-    const set_info *s = &sets[src];
-    const unsigned pieces = mesh_pieces(m, size);
-    int ok = pieces > 0 && pieces <= 16 && 0x18 + 28 * (size_t)pieces * 3 <= size;
+    unsigned pieces = 0;
     int offset[16][3];
     int nodes[16];
-    memset(offset, 0, sizeof offset);
-    for (unsigned p = 0; ok && p < pieces; ++p) {
-        nodes[p] = piece_node(s, cat->role, p);
-        if (nodes[p] < 0 || !s->has_pos[nodes[p]]) { ok = 0; break; }
-        memcpy(offset[p], s->pos[nodes[p]], sizeof offset[p]);   /* pivot = minus the joint */
-    }
     char dir[1200];
     snprintf(dir, sizeof dir, "%s/%s/%02u", c->out_dir, cat->name, index);
     unsigned semi = 0;
-    if (ok) ok = make_dirs(dir) && write_part_mesh(c, cat, index, m, size, dir,
-                                                   offset, &semi);
+    int ok = write_set_pieces(c, cat, index, &sets[src], m, size, dir, 0, &pieces, nodes, offset, &semi);
     const int tex_ok = ok && write_texture(c, cat, index, dir);
+    static part_variants var;
+    var.n = 0;
+    if (ok && (cat->role == ACR_MOA_BACK_LEFT || cat->role == ACR_MOA_BACK_RIGHT)) {
+        int joint[16][3];
+        for (unsigned p = 0; p < pieces; ++p) for (int k = 0; k < 3; ++k) joint[p][k] = -offset[p][k];
+        ok = export_variants(c, cat, index, sets, src, dir, pieces, joint, &var);
+    }
     if (ok) {
         char path[1400];
         snprintf(path, sizeof path, "%s/part.toml", dir);
@@ -758,6 +904,12 @@ static int export_part(out_ctx *c, const cat_info *cat, unsigned index, const se
                 fprintf(f, "# texture.png holds colour slot x 64 + shade; its palette is the\n"
                            "# DEFAULT colour scheme (close to, not exactly, the game's ramp).\n"
                            "colour_pattern = 0\n");
+            if (var.n) {
+                fprintf(f, "# Sets whose own copy of this part differs (see export_variants):\n"
+                           "# that folder holds its pieces and joints; the texture stays here.\n");
+                for (unsigned k = 0; k < SET_COUNT; ++k)
+                    if (var.of_set[k] >= 0) fprintf(f, "variant_%02u = \"set-%02d\"\n", k, var.first[var.of_set[k]]);
+            }
             for (unsigned p = 0; p < pieces; ++p)
                 fprintf(f, "\n[[piece]]\nindex = %u\nfile  = \"piece%u.obj\"\nnode  = %d\n"
                            "joint = [%d, %d, %d]   # bind position, game space\n",

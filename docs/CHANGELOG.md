@@ -2,6 +2,23 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-01: Back units drawn from the AC's own set (quad and tank cannons)
+
+**Why.** Owner: on four-legged and caterpillar ACs the cannons stood straight up, folding barrels hung inside the
+forearms, and shots left from the wrong place. Their MoA clips (quad and tank with WC-GN230) show the launcher
+lying level over the shoulder, pointing forward, until it's selected, then tilting up. Cause: every set file holds
+its own copy of each back unit, built for its skeleton, and `acr-import` exported only the first set's (a
+two-legged one, cannons upright) for every AC.
+
+**Now.**
+- `acr-import` (`acr_models_moa.c`, new `export_variants`): back units also export each set's copy when it differs
+  from the default, to `models/back-*/NN/set-MM/` (pieces, materials, joints; the texture stays one folder up),
+  and `part.toml` maps each such set: `variant_NN = "set-MM"`. 8 kinds over the 72 sets.
+- Game (`demo_model.c` `load_part`): loads the copy for the AC's set; imports without the lines load as before.
+- No change to the match or the aim code: the same aim tables now pose the right meshes.
+**Needs a re-import** (SETTINGS > RE-IMPORT DISC) to take effect. Revert: drop the variant lines' use in
+`load_part` (or re-import with the previous `acr-import`).
+
 ## 2026-12-01: Energy cost paid shot by shot: paired weapons fire one side at low energy
 
 **Why.** Owner, confirmed in Master of Arena (clip of AW-XC5500 plasma cannon arms): at full energy both arms fire

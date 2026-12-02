@@ -45,6 +45,17 @@ No blade model was seen yet (`WEL_T` holds 5 blade textures). The second
 piece of every back unit is a single repeated point (likely a muzzle or
 launch point).
 
+**Each set has its own copy of every back unit** (found 2026-12-01). The copies
+differ by skeleton: the four-legged and caterpillar sets (e.g. 1-3, 6, 42, 43)
+model the cannons lying forward over the shoulder, the two-legged sets have them
+standing up. The owner's MoA clips agree: a quad's or tank's grenade launcher
+sits level, pointing forward, until it's selected, then tilts up with the aim
+(aim tables 3 / 4, rest 0 on these sets). Grouping all 72 sets by their back-unit
+copies gives 8 kinds (sets 55-71 hold none). `acr-import` writes the first
+set's copy as the default and every different copy to `set-NN/` beside it, with
+`variant_NN = "set-MM"` lines in `part.toml` for each set that uses it; the game
+loads the copy of the AC's own set.
+
 ### Texture entries
 
 `CORE_T`, `HEAD_T`, `ARMS_T`, `LEG_T` hold 16 versions of each part:
