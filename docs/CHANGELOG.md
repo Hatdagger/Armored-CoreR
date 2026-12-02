@@ -2,6 +2,19 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-02: Leaving a hub-linked versus tells the partner (multiplayer step 3, follow-up)
+
+**Why.** Step 3 kept the link open after a fight, so a player leaving mid-fight no longer said goodbye: the
+partner sat on CONNECTION LOST.
+
+**Now.** `main.c`: leaving a hub-linked fight sends the match's goodbye packet (`acr_rb_write_bye`, 3 times) and a
+`'Q'` menu message. The partner's fight reads it (`net_sect_read` → `g_partner_quit_fight` → `net_lost = 2`),
+shows "THE OTHER PLAYER LEFT. BACK TO THE HUB...", and goes back to its hub after 3 s with "PARTNER LEFT THE
+FIGHT."; the link stays. Only the partner's goodbye or 20 s of silence closes the link now (a clean leave no
+longer does). Late `'Q'` / `'D'` messages are dropped quietly in the hub.
+
+**Revert.** Revert this commit: leaving a versus mid-fight leaves the partner on CONNECTION LOST until they quit.
+
 ## 2026-12-02: Each player in their own hub over the network (multiplayer step 3 of 6)
 
 **Why.** Owner: once connected, both players browse their own full hub on their own save; fights start by invite
@@ -19,8 +32,7 @@ Changes big enough to need a way back. Newest first.
 - A fight starts from the LAUNCH: `net_info.stage` / `.seed` come from the invite, then the old rollback start
   runs (`hub_launch` routes one frame through mode 3). The handshake's stage / seed are no longer used for
   fights. Leaving the match goes back to the hub with the link kept, unless the partner is gone.
-- Not yet: arena / mission / Rogue invites (offers of those kinds are only announced); a PC that leaves a
-  versus mid-fight doesn't tell the other, which waits out its connection-lost screen.
+- Not yet: arena / mission / Rogue invites (offers of those kinds are only announced).
 
 **Revert.** Revert this commit: a connect starts a versus on the default stage again, leaving it closes the link,
 and MULTIPLAYER keeps SPLIT SCREEN / NETWORK.

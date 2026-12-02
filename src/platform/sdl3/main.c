@@ -2034,10 +2034,15 @@ static void net_sect_compare(int slot) {
             total ? all : "every part the same");
 }
 
+/* The partner left a hub-linked fight but kept the link ('Q' menu message,
+ * multiplayer step 3): this side ends the fight and goes back to its hub. */
+static int g_partner_quit_fight;
+
 static void net_sect_read(net_link *l) {
     uint8_t b[2 + 4 + 4 * ACR_GEN1_HASH_SECTIONS + 16];
     int len;
     while ((len = net_link_msg_recv(l, b, sizeof b)) > 0) {
+        if (len == 1 && b[0] == 'Q') { g_partner_quit_fight = 1; continue; }
         if (len != 2 + 4 + 4 * ACR_GEN1_HASH_SECTIONS || b[0] != 'D' || b[1] > 1) continue;
         const int slot = b[1];
         uint32_t step = 0;
@@ -3284,13 +3289,32 @@ int main(int argc, char **argv) {
             mode = p1_in_ || p2_in_ ? MODE_SPLIT : 0;
             if (mode == 0) { gui.screen = 0; g_split_session = 0; }
         }
+        {   /* Hub-linked: the partner left the fight. Their notice shows a moment, then back to the hub. */
+            static Uint64 hub_left_at_;
+            if (mode == 1 && g_net && hub_linked && net_lost == 2) {
+                if (!hub_left_at_) hub_left_at_ = SDL_GetTicks();
+                if (SDL_GetTicks() - hub_left_at_ > 3000) to_garage = 1;
+            } else hub_left_at_ = 0;
+        }
         if (to_garage && g_net) {
             /* Leaving an online match: back to your own build. Linked from the
              * hub (multiplayer step 3): back to your own hub, the link kept
              * unless the partner is gone; else offline as before. */
-            if (hub_linked && net && !net_link_peer_left(net) && net_lost != 2) {
+            const int partner_quit_ = g_partner_quit_fight;
+            g_partner_quit_fight = 0;
+            if (hub_linked && net && !net_link_peer_left(net) && net_link_quiet_ms(net, SDL_GetTicks()) < HUB_QUIET_MS) {
+                /* Tell the partner we left: the match's goodbye packet (quick,
+                 * may be lost) and a 'Q' menu message (sure to arrive). */
+                if (!partner_quit_) {
+                    uint8_t bye_[ACR_RB_PACKET_MAX];
+                    const int bn_ = acr_rb_write_bye(bye_, sizeof bye_);
+                    for (int i = 0; i < 3 && bn_ > 0; ++i) net_link_send(net, bye_, bn_, SDL_GetTicks());
+                    const uint8_t q_ = 'Q';
+                    net_link_msg_send(net, &q_, 1);
+                }
                 net_link_touch(net, SDL_GetTicks());
                 acr_invite_clear(&hub_inv);
+                if (partner_quit_ || net_lost == 2) garage_say(&gui, "PARTNER LEFT THE FIGHT.");
             } else if (hub_linked) {
                 HUB_DROP("PARTNER DISCONNECTED.");
             } else {
@@ -4299,6 +4323,7 @@ int main(int argc, char **argv) {
             static uint8_t hub_msg_[ACR_MSG_MAX];
             int hn_;
             while (net && (hn_ = net_link_msg_recv(net, hub_msg_, sizeof hub_msg_)) > 0) {
+                if ((hn_ == 1 && hub_msg_[0] == 'Q') || hub_msg_[0] == 'D') continue;   /* late from a fight we both left */
                 if (hub_msg_[0] != ACR_INVITE_TAG) {   /* other menu messages: nothing uses them in the hub yet */
                     SDL_Log("netplay: hub: message '%c' (%d bytes) not for the hub, dropped", hub_msg_[0], hn_);
                     continue;
@@ -4547,6 +4572,7 @@ int main(int argc, char **argv) {
                         continue;
                     } else if (st == NET_STARTED) {
                         hub_launch = 0;
+                        g_partner_quit_fight = 0;
                         /* The match starts: both PCs build the same one. Player 1
                          * is the host's garage build, player 2 the guest's, on the
                          * host's stage. */
@@ -4864,6 +4890,7 @@ int main(int argc, char **argv) {
             acr_rb_settle(&net_rb);
             if (g_sect.on) {
                 net_sect_read(net);
+                if (g_partner_quit_fight) net_lost = 2;
                 const uint32_t d = acr_rb_desync(&net_rb);
                 if (d && !g_sect.mine_at[1]) {   /* the step found different, if it is still kept */
                     const uint32_t c = d - 1;
@@ -5945,7 +5972,7 @@ int main(int argc, char **argv) {
                          net_rb.rollbacks, net_rb.deepest);
             if (show_help) battle_hud_text(full_w, g_hud_frame, 0, 4, 4, line, 0, 160, 200, 255);
             const char *alert = NULL;
-            if (net_lost == 2) alert = "THE OTHER PLAYER LEFT  (ESC: QUIT)";
+            if (net_lost == 2) alert = hub_linked ? "THE OTHER PLAYER LEFT. BACK TO THE HUB..." : "THE OTHER PLAYER LEFT  (ESC: QUIT)";
             else if (net_lost) alert = "CONNECTION LOST  (ESC: QUIT)";
             else if (acr_rb_desync(&net_rb)) alert = "OUT OF STEP WITH THE OTHER PC (DESYNC)";
             else if (net_link_quiet_ms(net, SDL_GetTicks()) > 1000 || (net_wait_since && SDL_GetTicks() - net_wait_since > 330))
