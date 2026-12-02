@@ -242,13 +242,13 @@ static child spawn(const char *const *args) {
     if (!env) return SDL_CreateProcess(args, false);
     SDL_UnsetEnvironmentVariable(env, "LD_PRELOAD");
     SDL_UnsetEnvironmentVariable(env, "LD_LIBRARY_PATH");
-    char **vars = SDL_GetEnvironmentVariables(env);
     SDL_PropertiesID props = SDL_CreateProperties();
     SDL_SetPointerProperty(props, SDL_PROP_PROCESS_CREATE_ARGS_POINTER, (void *)args);
-    if (vars) SDL_SetPointerProperty(props, SDL_PROP_PROCESS_CREATE_ENVIRONMENT_POINTER, vars);
+    /* the SDL_Environment itself, not its list of strings (that crashed:
+     * builds 927-934 on Linux, found by --update-selftest) */
+    SDL_SetPointerProperty(props, SDL_PROP_PROCESS_CREATE_ENVIRONMENT_POINTER, env);
     SDL_Process *p = SDL_CreateProcessWithProperties(props);
     SDL_DestroyProperties(props);
-    SDL_free(vars);
     SDL_DestroyEnvironment(env);
     if (!p) SDL_Log("update: could not start %s: %s", args[0], SDL_GetError());
     return p;
