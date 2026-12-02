@@ -2,6 +2,18 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-02: Partner invite messages (multiplayer step 1 of 6)
+
+**Why.** Owner: in multiplayer each player gets the full hub; either picks something and the other presses
+READY on a listing to start it together (docs/NETPLAY.md#partner-invites).
+
+**Now.** `src/net/acr_invite.{h,c}`: OFFER / CANCEL / READY / LAUNCH for arena, mission, Rogue Arena and
+Versus, safe against crossing messages; `tests/test_invite.c`. Built into `acr_net`. Nothing in the game calls
+it yet, so play is unchanged.
+
+**Revert.** Revert this PR's merge (`git revert -m 1 <merge>`), or drop `src/net/acr_invite.c` from `acr_net`
+and the `test_invite` lines in CMakeLists.txt.
+
 ## 2026-12-02: The interceptor fires from the core's own point; its cone follows the view tilt
 
 **Why.** Owner: map where in the core the interceptor fires from; its cone follows where the core faces.
