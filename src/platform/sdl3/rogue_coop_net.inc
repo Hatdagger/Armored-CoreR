@@ -17,9 +17,12 @@
  *                  'E' the fight's result: result, player 1 down, player 2 down
  *                  'M' a line to show (a refused choice)
  *   guest -> host  'D' the guest's side after its prize screen (text)
- *                  'J' the rejoin choice (1 KEEP, 0 NEW RANDOM AC)
+ *                  'J' the rejoin choice (1 KEEP, 0 NEW AC A, 2 NEW AC B)
  *                  'H' the stash part the guest highlights (or none)
- *                  'T' take that stash part, into place `put`
+ *                  'T' fit that storage part, into place `put` (what comes off goes back in)
+ *                  'X' sell that storage part (the guest gets the P)
+ *                  'K' the guest's starting AC: 1 of 3
+ *                  ('D' also comes mid-PREPARATION: after a buy, a re-roll or the garage)
  *   both ways      'R' READY: which player, on / off (the host can clear the guest's)
  * Fights run on rollback (main.c, the same link); the pair's pilots fly
  * inside the match on both PCs. The host decides when a fight is over (once
@@ -115,14 +118,30 @@ static void net_take(int n, int put) {
         b[3] = (uint8_t)put;
         net_send('T', b, 4);
         /* Shown at once; the host's run (which follows) has the last word. */
-        if (acr_gen1_coop_stash_take(&C.run, &w, 1, n, put)) { say("EQUIPPED."); R.snd = SFX_UI_EQUIP; }
+        acr_gen1_coop_equip(&C.run, &w, 1, n, put);
         return;
     }
-    if (acr_gen1_coop_stash_take(&C.run, &w, 0, n, put)) {
-        say("EQUIPPED.");
-        R.snd = SFX_UI_EQUIP;
-        coop_save();
+    if (acr_gen1_coop_equip(&C.run, &w, 0, n, put)) coop_save();
+}
+
+static void net_sell(int n) {
+    const acr_gen1_rogue_world w = world();
+    if (n < 0 || n >= C.run.stash_n) return;
+    if (guest()) {
+        uint8_t b[3];
+        item_id(n, b);
+        net_send('X', b, 3);
+        acr_gen1_coop_sell(&C.run, &w, 1, n);   /* shown at once; the host's run has the last word */
+        return;
     }
+    if (acr_gen1_coop_sell(&C.run, &w, 0, n)) coop_save();
+}
+
+static void net_pick_start(int k) {
+    const acr_gen1_rogue_world w = world();
+    const uint8_t b = (uint8_t)k;
+    net_send('K', &b, 1);
+    if (acr_gen1_coop_pick_start(&C.run, &w, 1, k)) N.start_sent = 1;
 }
 
 static void net_say(const char *t) { net_send('M', t, (int)SDL_strlen(t) + 1); }
@@ -178,9 +197,21 @@ static void host_got(const uint8_t *m, int n) {
     case 'T':
         if (n >= 5) {
             const int i = find_item(m + 1);
-            if (i >= 0 && acr_gen1_coop_stash_take(&C.run, &w, 1, i, m[4])) coop_save();
+            if (i >= 0 && acr_gen1_coop_equip(&C.run, &w, 1, i, m[4])) coop_save();
             else net_say("THE OTHER PLAYER IS ON THAT PART.");
         }
+        N.dirty = 1;
+        break;
+    case 'X':
+        if (n >= 4) {
+            const int i = find_item(m + 1);
+            if (i >= 0 && acr_gen1_coop_sell(&C.run, &w, 1, i)) coop_save();
+            else net_say("THAT PART COULD NOT BE SOLD.");
+        }
+        N.dirty = 1;
+        break;
+    case 'K':
+        if (n >= 2 && C.live && acr_gen1_coop_pick_start(&C.run, &w, 1, m[1])) coop_save();
         N.dirty = 1;
         break;
     case 'R':
@@ -201,8 +232,10 @@ static void host_try_fight(void) {
     if (C.run.duel_due) {
         coop_prepare_duel();
         kind = 1;
+    } else if (C.run.player[0].start_pending || C.run.player[1].start_pending) {
+        why = "BOTH PLAYERS MUST PICK THEIR AC FIRST.";
     } else if (!acr_gen1_coop_ready(&C.run)) {
-        why = "BOTH PLAYERS MUST FINISH THEIR PRIZE SCREENS FIRST.";
+        why = "BOTH PLAYERS MUST FINISH THEIR PREPARATION FIRST.";
     } else if (acr_gen1_rogue_check(&C.run.player[0], &R.cat)) {
         why = "THE HOST'S AC CAN'T SORTIE AS IT IS.";
     } else if (acr_gen1_rogue_check(&C.run.player[1], &R.cat)) {
@@ -252,6 +285,11 @@ static void guest_got(const uint8_t *m, int n) {
             if (next.player[1].prize_wins < C.run.player[1].prize_wins) next.player[1] = C.run.player[1];
             else N.side_pending = 0;
         }
+        /* Our start pick hasn't reached the host yet: keep it. */
+        if (N.start_sent) {
+            if (next.player[1].start_pending && !C.run.player[1].start_pending) next.player[1] = C.run.player[1];
+            else N.start_sent = 0;
+        }
         C.run = next;
         C.live = 1;
         N.got_state = 1;
@@ -262,6 +300,7 @@ static void guest_got(const uint8_t *m, int n) {
         if (C.screen == CS_WAIT || C.screen == CS_LOST || C.screen == CS_CLEARED || C.screen == CS_MENU ||
             (C.screen == CS_REJOIN && !C.run.rejoin[1]) ||
             ((C.screen == CS_HUB || C.screen == CS_DUEL) && (C.run.over || C.run.cleared || C.run.rejoin[1] ||
+                                                             C.run.player[1].start_pending ||
                                                              acr_gen1_coop_prize_due(&C.run, 1))))
             coop_next();
         break;

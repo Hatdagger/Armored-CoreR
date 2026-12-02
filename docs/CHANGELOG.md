@@ -2,6 +2,44 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-02: Rogue Arena rework: ASSEMBLY's CRT look, PREPARATION, pick 1 of 3
+
+**Why.** Owner: Rogue Arena's menus were cluttered and the belt pattern behind them distracting; make it look
+like GARAGE > ASSEMBLY, keep three panes (your AC / menu / next opponent; 2v2: both players / the pair), and
+change the flow after a win. Mockups: project doc `claude/rogue-arena-rework.md`.
+
+**Now.**
+- Look: every Rogue Arena screen sits in ASSEMBLY's green CRT window (`crt_back`, `crt_title`, `crt_front`,
+  `panel`, `crt_popup`, `crt_focus` in `rogue.c`, copied from garage.c's pop-up style). The belt tiles are gone.
+  New screens in `src/platform/sdl3/rogue_prep.inc`.
+- Hub: left your AC (3D, turning) with its weapons, centre NEXT BATTLE / PREPARATION / LADDER / STAGE / QUIT,
+  right the next opponent. Co-op: left both players, right the pair; PREPARATION P1 / P2 (online: your own).
+- After a win: a "+n P" notice in the middle, then PREPARATION (L1/R1: SHOP / GARAGE / STORAGE) until READY.
+  - SHOP sells only what came up as prizes: each win adds its prizes, they stay until bought (12 at most,
+    oldest dropped); too dear = greyed and struck through; RE-ROLL the newest win's prizes once for 1 P.
+    PASS is gone. Bought parts go to storage, never onto the AC.
+  - The right pane shows the highlighted part turning (main.c `rogue_draw_part`) with three numbers against the
+    fitted part; Triangle opens the full compare. The left pane shows your AC with the part fitted, the slots
+    it changes in amber.
+  - STORAGE = every spare part (owned, not fitted). A = EQUIP (what comes off goes back to storage) or SELL
+    (half its P, at least 1). Co-op: one shared storage; either player fits or sells any part; the seller gets
+    the P (rules `acr_gen1_coop_sync / _buy / _sell / _equip`).
+  - GARAGE opens the run's ASSEMBLY (co-op too, on the player's side); unequipped parts land in storage.
+  - Co-op on one PC: P1's preparation, then P2's; when both pressed READY the fight's VS screen comes up.
+    Online: READY in preparation is the hub's READY.
+- A new attempt starts with a pick of 1 of 3 ACs (`acr_gen1_rogue_start_choices / _pick_start`); co-op: the
+  same three for both players.
+- Co-op rejoin: three cards with the ACs drawn: KEEP (costs all your P, no parts any more), NEW AC A, NEW AC B
+  (free). `acr_gen1_coop_rejoin(choice)`: 0 new A, 1 keep, 2 new B.
+- Run files: a new `extra` list (start pick, shop); old runs load (nothing to pick, saved parts become storage).
+  Online messages: 'J' carries 0/1/2, 'T' fits from storage, new 'X' sell and 'K' start pick; 'D' also comes
+  mid-preparation.
+- Tests: `test_gen1_rogue.c` `test_prep`, `test_gen1_coop.c` `test_storage` (the keep test now expects P only).
+
+**Revert.** Revert this PR's merge (`git revert -m 1 <merge>`). The rules keep the old take / pass / swap calls,
+so the old screens can come back by reverting only `src/platform/sdl3/` (`rogue.c`, `rogue_coop*.inc`,
+`rogue_prep.inc`, `rogue.h`, `main.c`'s `rogue_draw_part`).
+
 ## 2026-12-02: Partner invite messages (multiplayer step 1 of 6)
 
 **Why.** Owner: in multiplayer each player gets the full hub; either picks something and the other presses

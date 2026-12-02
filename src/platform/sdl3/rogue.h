@@ -49,6 +49,10 @@ typedef struct rogue_fight {
 typedef void (*rogue_ac_drawer)(const int parts[SLOT_COUNT], const uint8_t colours[4][3], float x, float y,
                                 float w, float h, float frac, float yaw, int lying, float shade);
 void rogue_set_ac_drawer(rogue_ac_drawer fn);
+/* main.c draws one part turning (the garage's part models) for the
+ * preparation's preview pane, on the HUD grid. */
+typedef void (*rogue_part_drawer)(int cat, int index, float x, float y, float w, float h);
+void rogue_set_part_drawer(rogue_part_drawer fn);
 
 /* Reads the opponents and part info from the import. 0 = the import has
  * no arena opponents yet (an older import: re-import the disc). */
