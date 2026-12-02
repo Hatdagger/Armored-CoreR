@@ -64,17 +64,22 @@ jobs:
 
       # The updater's own check, download and unpack, started the way the
       # game starts them, against the desktop-latest release (2026-12-01:
-      # the Windows build could not start curl at all; docs/UPDATES.md).
-      - name: Updater self-test
+      # the Windows build could not start curl at all; docs/UPDATES.md), then
+      # two harmless requests to the relay (docs/NETPLAY.md). Exit codes:
+      # 1-3 the updater (fails the build after three tries), 4 the relay only
+      # (a warning: the relay being down must not stop a build).
+      - name: Updater and relay self-test
         shell: bash
         run: |
           exe=build/armored-corer
           for p in build/armored-corer.exe build/Release/armored-corer.exe; do [ -f "$p" ] && exe="$p"; done
           for try in 1 2 3; do
-            if "$exe" --update-selftest selftest.txt; then cat selftest.txt; exit 0; fi
+            rc=0; "$exe" --update-selftest selftest.txt || rc=$?
             cat selftest.txt || true
+            [ "$rc" = 0 ] && exit 0
             sleep 15
           done
+          if [ "$rc" = 4 ]; then echo "::warning::The relay self-test failed (see the log): online lobbies / build sharing may be broken, or the relay is down."; exit 0; fi
           exit 1
 
       - name: Collect

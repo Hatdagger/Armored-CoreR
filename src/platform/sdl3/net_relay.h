@@ -26,6 +26,10 @@ int relay_done(relay_req *r, int *status, const char **body);
 /* Frees it; a request still running frees itself when it finishes. */
 void relay_free(relay_req *r);
 
+/* `--update-selftest`: two harmless requests done at once; writes a line to
+ * `out` and returns 0 when both were answered as expected (net_relay.c). */
+int relay_selftest(char *out, int size);
+
 /* The value of "key=" in a "key=value" answer, copied into out ("" if absent). */
 void relay_value(const char *body, const char *key, char *out, int size);
 

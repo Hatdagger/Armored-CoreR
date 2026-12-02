@@ -2,6 +2,22 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-01: Windows: no console window for curl during online play
+
+**Why.** Owner's tester (Windows, hosting a lobby): a black `C:\Windows\SYSTEM32\curl.exe` window kept popping up
+over the game. The relay's requests (`net_relay.c`: lobby list, hosting, joining, build sharing, Community Arena
+uploads) start curl through SDL with their own pipes. That works, unlike the updater's old launch, but Windows
+gives a console program started by a windowed one a console window unless told not to, and a hosted lobby asks
+the relay every few seconds.
+
+**Now.** On Windows the relay's curl starts with SDL's background option, which sets `CREATE_NO_WINDOW`. That
+option also reports exit code 0 always; a failed request is still seen from curl's status line (000 = no answer).
+`--update-selftest` now also sends two harmless relay requests (the lobby list, and a join to a lobby that can't
+exist, which proves a request body arrives) and the build runs them on Windows and Linux; a relay failure there
+is a warning, not a failed build.
+
+**Way back.** Revert this merge (the windows come back; requests work either way).
+
 ## 2026-12-01: Windows updater could not start any program
 
 **Why.** Owner: after the fallbacks (below), build 931 on Windows said "COULD NOT REACH GITHUB (NO CURL OR
