@@ -2,6 +2,18 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-02: The vertical missile climbs straight up until it lights
+
+**Why.** Owner's side-view MoA clip of WM-SMSS24 (the camera side-on, the target off to the right): the missile
+leaves straight up and climbs for its whole ignition delay (about 20 ticks), then turns onto the target. The
+launch-tube change earlier today sent it along its model's tube (45 degrees up, leaning back), and the climb
+turned toward the target at the flight's turn rate, as the code (`0x80089168` -> `0x8008951C`) reads.
+
+**Now.** `acr_gen1_battle.c`: flight kind 4 leaves straight up over the facing from its tube's base
+(`launch_from_tube`), and before ignition flies on without turning; homing starts once lit. The clip wins over
+the static read (the delay-phase turn's target isn't understood yet). `ACR_REPLAY_RULES` 24; test added.
+Revert: drop the kind-4 block in `launch_from_tube` and restore the turn in `missile_tick`'s kind-4 branch.
+
 ## 2026-12-02: Missiles leave along their launcher's own tubes
 
 **Why.** Owner, with four Master of Arena clips (MISSILE, TRIPLE, DUAL, MULTI): the launchers perform wrong. In the
