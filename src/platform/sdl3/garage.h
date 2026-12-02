@@ -39,6 +39,7 @@ typedef enum garage_command {
     GC_SAVE,        /* SYSTEM > SAVE */
     GC_LOAD,
     GC_NEWGAME,     /* SYSTEM > NEW GAME (confirmed): a fresh save, the starting AC and credits */        /* SYSTEM > LOAD: back to the saved garage */
+    GC_AUTOSAVE,    /* DATA > AUTO SAVE was flipped (g_settings.autosave, already kept): save now if it went on */
     GC_EMBLEM_PICK, /* EMBLEM > YOURS > ADD: open the file picker for a PNG (garage_emblem_add) */
     GC_QUIT         /* SYSTEM > EXIT GAME (in a Rogue Arena run: back to its hub) */
 } garage_command;
@@ -112,6 +113,9 @@ int  garage_emblem_open(const garage_ui *ui);
 garage_command garage_emblem_add(garage_ui *ui, garage_data *d, const char *path);
 /* Shows a line of text under the menus for a moment (SAVED. and so on). */
 void garage_say(garage_ui *ui, const char *text);
+/* Auto save off and the game has changes the save doesn't: the hangar menu
+ * shows NOT SAVED until it is saved (main.c sets this each frame). */
+void garage_set_unsaved(int on);
 /* Straight into GARAGE > ASSEMBLY (player 2's garage from SPLIT SCREEN). */
 void garage_open_assembly(garage_ui *ui, const garage_data *d);
 garage_command garage_input(garage_ui *ui, garage_data *d, garage_action a);

@@ -66,6 +66,7 @@
 #include "music.h"
 #include "ambience.h"
 #include "battle_hud.h"
+#include "hud_look.h"
 #include "battle_warn.h"
 #include "fx.h"
 #include "sfx.h"
@@ -1281,6 +1282,28 @@ static void hangar_fresh(void) {
     SDL_strlcpy(g_hangar.pilot_name, "RAVEN", sizeof g_hangar.pilot_name);
 }
 
+/* DATA > AUTO SAVE (2026-12-01, asked for by players; g_settings.autosave,
+ * on as the standard). On: the game writes the save by itself after every
+ * change (the garage, the shop, a mission's or arena fight's result), as it
+ * always did. Off: those moments only mark the game as changed, the hangar
+ * menu shows NOT SAVED, and nothing is written until DATA > SAVE (or NEW
+ * GAME, which says it replaces the save, or turning AUTO SAVE back on).
+ * Quitting or DATA > LOAD then goes back to the last save. Only player 1's
+ * game: player 2's split-screen save has no SAVE screen of its own, so it
+ * always saves by itself. The Rogue Arena run, the Community Arena record,
+ * the settings and the controls are files of their own and are not
+ * touched by this. docs/CHANGELOG.md, 2026-12-01. */
+static int g_unsaved;   /* auto save off: player 1's game has changes its save file doesn't */
+static int hangar_save(void);
+static void hangar_touched(void) {
+    if (!g_settings.autosave && g_save_slot == 0) g_unsaved = 1;
+}
+static int hangar_autosave(void) {
+    if (g_settings.autosave || g_save_slot == 1) return hangar_save();
+    g_unsaved = 1;
+    return 0;
+}
+
 static int hangar_save(void) {
     char path[1200];
     static char text[65536];   /* the garage, its paint, the missions record and the saved builds */
@@ -1296,7 +1319,9 @@ static int hangar_save(void) {
             memcpy(text + n, text_arena, an); n += an;
         }
     }
-    return n < sizeof text && SDL_SaveFile(path, text, n);
+    const int ok = n < sizeof text && SDL_SaveFile(path, text, n);
+    if (ok && g_save_slot == 0) g_unsaved = 0;
+    return ok;
 }
 
 /* SYSTEM > LOAD: the saved garage again, if there is one. */
@@ -1316,7 +1341,21 @@ static int hangar_load(void) {
     }
     SDL_free(text);
     if (ok) g_hangar = h;
+    if (ok && g_save_slot == 0) g_unsaved = 0;
     return ok;
+}
+
+/* Auto save off, at the game's start: the arena ranks come from the save
+ * too. (The Arena keeps arena.toml up to date by itself while playing, and
+ * starts from it; with auto save off that file can be ahead of the save,
+ * e.g. a fight lost and the game closed without saving.) */
+static void arena_from_save(void) {
+    char path[1200];
+    save_path(path, sizeof path);
+    char *text = SDL_LoadFile(path, NULL);
+    const char *arena_part = text ? SDL_strstr(text, ARENA_MARK) : NULL;
+    if (arena_part) arena_read_text(arena_part + sizeof ARENA_MARK - 1);
+    SDL_free(text);
 }
 
 static void hangar_parts(int parts[SLOT_COUNT]) {
@@ -2010,6 +2049,7 @@ int main(int argc, char **argv) {
     if (!g_hud_frame_arg) g_hud_frame = g_settings.hud_wide ? BATTLE_HUD_FRAME_WIDE : BATTLE_HUD_FRAME_43;
     g_smooth_anim = g_settings.smooth_anim;
     demo_stage_mirror = g_settings.world_mirror;
+    hud_look_set_color(g_settings.hud_color);
     const int window_env = SDL_getenv("ACR_WINDOW") != NULL;
     if (window_env && SDL_sscanf(SDL_getenv("ACR_WINDOW"), "%dx%d", &win_w, &win_h) != 2) { win_w = 1280; win_h = 720; }
     SDL_Window *window = SDL_CreateWindow("Armored-CoreR test build", win_w, win_h, wflags);
@@ -2210,6 +2250,7 @@ int main(int argc, char **argv) {
     rogue_init(dir, &g_catalog, g_part_names);
     rogue_set_ac_drawer(rogue_draw_ac);
     arena_init(dir, &g_hangar, &g_catalog, g_part_names);
+    if (!g_settings.autosave) arena_from_save();   /* auto save off: the ranks as last saved */
     arena_set_ac_drawer(rogue_draw_ac);
     arena_set_profile_drawer(arena_draw_profile_ac);
     arena_set_paint_drawer(arena_draw_profile_paint);
@@ -2567,7 +2608,7 @@ int main(int argc, char **argv) {
                                   e.type == SDL_EVENT_MOUSE_BUTTON_DOWN || e.type == SDL_EVENT_FINGER_DOWN))
                 continue;   /* the result screen's first 2 seconds: presses ignored */
             if (mode == 0 && e.type == SDL_EVENT_DROP_FILE && e.drop.data && garage_emblem_open(&gui)) {
-                if (garage_emblem_add(&gui, &gdata, e.drop.data) == GC_CHANGED) hangar_save();   /* a PNG dropped on EMBLEM */
+                if (garage_emblem_add(&gui, &gdata, e.drop.data) == GC_CHANGED) hangar_autosave();   /* a PNG dropped on EMBLEM */
                 continue;
             }
             if (mode == MODE_SETTINGS) {   /* SETTINGS > VIDEO / AUDIO */
@@ -3234,7 +3275,7 @@ int main(int argc, char **argv) {
                         missions_settle_other(&g_hangar, res2_, g_split_left[1] ? g_split_quit_ap[1] : battle.f[1].ap,
                                               battle.f[1].ap_max, acr_gen1_mission_ammo_cost(&battle.f[1]), bonus_);
                     else arena_result_other(&g_hangar, res2_);
-                    hangar_save();
+                    hangar_autosave();                           /* (player 2's save always saves itself) */
                     p2_swap();
                     SDL_Log("split screen co-op: player 2 %s", res2_ == 1 ? "won" : "lost");
                 }
@@ -3243,11 +3284,13 @@ int main(int argc, char **argv) {
                      * rounds fired are what the bill is figured from. */
                     if (missions_fight_over(res1_, coop_ && g_split_left[0] ? g_split_quit_ap[0] : battle.f[0].ap, battle.f[0].ap_max,
                                             acr_gen1_mission_ammo_cost(&battle.f[0]), bonus_))
-                        hangar_save();
+                        hangar_autosave();
+                    hangar_touched();   /* auto save off: any result is a change */
                     if (!g_split_coop) battle.count = 0;   /* a solo MoA mission flew with count 1 */
                 } else if (was_arena_) {
                     if (!g_net) g_net_paint_on[1] = 0;   /* a community build's paint (above) */
-                    if (arena_fight_over(res1_)) hangar_save();
+                    if (arena_fight_over(res1_)) hangar_autosave();
+                    hangar_touched();   /* auto save off: a loss changes the record too */
                 }
                 if ((was_arena_ || was_mission_) && g_split_coop) {   /* split screen co-op: back to two fighters */
                     battle.count = 0;
@@ -3302,7 +3345,7 @@ int main(int argc, char **argv) {
                 disc_pick_file keep;
                 char local[1200], why[600] = "";
                 if (disc_pick_local(picked, &keep, local, sizeof local, why, sizeof why)) {
-                    if (garage_emblem_add(&gui, &gdata, local) == GC_CHANGED) hangar_save();
+                    if (garage_emblem_add(&gui, &gdata, local) == GC_CHANGED) hangar_autosave();
                     disc_pick_close(&keep);
                 } else garage_say(&gui, "THE PICTURE COULD NOT BE OPENED.");
                 last = SDL_GetTicksNS();
@@ -3654,6 +3697,7 @@ int main(int argc, char **argv) {
                 g_hud_frame = g_settings.hud_wide ? BATTLE_HUD_FRAME_WIDE : BATTLE_HUD_FRAME_43;
                 g_smooth_anim = g_settings.smooth_anim;
                 demo_stage_mirror = g_settings.world_mirror;
+                hud_look_set_color(g_settings.hud_color);
                 sfx_set_volume((float)g_settings.fx_volume / 10.0f, (float)g_settings.menu_volume / 10.0f);
                 ambience_set_volume((float)g_settings.fx_volume / 10.0f);
                 music_set_volume((float)g_settings.music_volume / 10.0f);
@@ -3749,7 +3793,7 @@ int main(int argc, char **argv) {
                 garage_say(&gui, "PLAYER 2 LEFT. PLAYING SOLO.");
             }
             if (scmd == SM_SOLO && smenu.who == 1) {   /* player 1 exited: the game goes on as player 2's */
-                hangar_save();                         /* player 1's game kept as it is */
+                hangar_autosave();                     /* player 1's game kept as it is (auto save off: as last saved) */
                 char was[1200];
                 SDL_strlcpy(was, g_cur_save[0], sizeof was);
                 SDL_strlcpy(g_cur_save[0], g_cur_save[1], sizeof g_cur_save[0]);
@@ -3963,16 +4007,16 @@ int main(int argc, char **argv) {
                 if (c != GC_NONE) gcmd = c;
             }
             if (g_split_garage == 0 && !g_p2_editing && (gui.screen == 0 || gcmd == GC_QUIT)) {   /* player 1 is done */
-                if (gcmd == GC_CHANGED) hangar_save();
-                hangar_save();
+                if (gcmd == GC_CHANGED) hangar_autosave();
+                hangar_autosave();
                 gcmd = GC_NONE;
                 g_split_garage = -1;
                 mode = MODE_SPLIT;
             }
             if (g_p2_editing && (gui.screen == 0 || gcmd == GC_QUIT)) {   /* player 2 is done: player 1's save again */
                 g_split_garage = -1;
-                if (gcmd == GC_CHANGED) hangar_save();
-                hangar_save();
+                if (gcmd == GC_CHANGED) hangar_autosave();
+                hangar_autosave();
                 p2_swap();
                 g_p2_editing = 0;
                 gcmd = GC_NONE;
@@ -4065,7 +4109,11 @@ int main(int argc, char **argv) {
                 int fitted[SLOT_COUNT];
                 hangar_parts(fitted);
                 if (demo_load(dir, fitted, &ac_data[0], err, sizeof err)) memcpy(parts, fitted, sizeof fitted);
-                hangar_save();
+                hangar_autosave();
+            }
+            if (gcmd == GC_AUTOSAVE) {   /* DATA > AUTO SAVE, just flipped: going on saves at once */
+                if (!g_settings.autosave) garage_say(&gui, "AUTO SAVE OFF. ONLY DATA > SAVE SAVES NOW.");
+                else garage_say(&gui, hangar_save() ? "AUTO SAVE ON. GAME SAVED." : "AUTO SAVE ON (COULD NOT SAVE).");
             }
             if (gcmd == GC_TEST) {   /* AC TEST: the test arena, the target built like you */
                 mode = 1;
@@ -4451,6 +4499,7 @@ int main(int argc, char **argv) {
                 if (garage_candidate_model(&gui, &gdata, hud_w_, &ckind, &cindex, &ox, &oy, &ow, &oh))
                     draw_menu_part(ckind, cindex, ph, ox, oy, ow, oh, (unsigned)(now_ms / 16));
             }
+            garage_set_unsaved(!g_settings.autosave && g_unsaved && !gui.rogue);
             garage_draw(&gui, &gdata, acr_render_hud(0, 0, pw, ph), elapsed);
             mail_notice_draw(acr_render_hud(0, 0, pw, ph), SDL_GetTicks());   /* NEW MAIL over the hub */
             goto present;
@@ -5320,11 +5369,12 @@ int main(int argc, char **argv) {
                     float bx = g_vw * 0.5f, by = g_vh * 0.45f, bw = 0, bh = 0;
                     if (seen) {
                         bx = (x0 + x1) * 0.5f; by = (y0 + y1) * 0.5f; bw = x1 - x0; bh = y1 - y0;
-                        /* The sight takes the lock's colour once the target is locked. */
-                        /* (VS 0x800576E0: colours 9 and 10 of 0x8008FDC8) */
-                        const uint8_t cr = me->locked ? 160 : 70, cg = me->locked ? 80 : 150, cb = me->locked ? 50 : 60;
-                        for (int c = 0; c < 8; ++c)
-                            acr_hud_line(hx[c], hy[c], hx[(c + 1) & 7], hy[(c + 1) & 7], cr, cg, cb, 255);
+                        /* The sight takes the lock's colour once the target is locked
+                         * (battle_hud_sight). DISPLAY > LOCK SIGHT: MEDIUM and LARGE
+                         * fill a band inside the line; the outline itself, and so the
+                         * lock area on screen, is the same at every size. */
+                        battle_hud_sight(hx, hy, hud_look_sight_width(g_settings.lock_sight, ph > 0 ? 480.0f / (float)ph : 1.0f),
+                                         me->locked);
                     }
                     if (w->kind == ACR_GEN1_MISSILE && tg_alive && acr_gen1_in_lock_box(&battle, view, w)) {
                         /* The missile lock cursor (player block +0x20 / +0x22): the
@@ -5368,7 +5418,9 @@ int main(int argc, char **argv) {
                     acr_gen1_battle_team(&battle, j) != acr_gen1_battle_team(&battle, view) ||
                     !to_hud(proj, viewm, v3(ox[j], oy[j] + 260, oz[j]), g_vw, &sx, &sy)) continue;
                 const char *nm = g_net && j < 2 ? net_info.name[j] : "ALLY";
-                acr_hud_text(sx - 4.0f * (float)SDL_strlen(nm), sy - 10, nm, 120, 230, 150);
+                uint8_t nc[3];
+                hud_look_tint(120, 230, 150, nc);   /* the HUD's colour (DISPLAY > HUD COLOR) */
+                acr_hud_text(sx - 4.0f * (float)SDL_strlen(nm), sy - 10, nm, nc[0], nc[1], nc[2]);
             }
             /* The game's HUD (battle_hud.c); hidden on the result screen. */
             if (!round_over) {
