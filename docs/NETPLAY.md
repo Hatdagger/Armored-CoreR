@@ -320,7 +320,28 @@ to their hub).
   confirmed; the Arena partner climbs only if that foe ranks above them.
   Giving up is a loss; the partner leaving abandons the fight.
 
-Next: step 5 (split screen: two full hubs), 6 (Rogue Arena on the
+### Two hubs
+
+Step 5, first part (2026-12-02): MULTIPLAYER > SPLIT SCREEN gives each player the whole hub in their own
+pane (half the window wide, 4:3 or wider, player 1 left), on their own save.
+
+- One player a frame, turn about (`HUB2_SWITCH` at the top of main.c's loop): the waiting player's screen
+  state is kept in `hub2[]` (mode, garage, settings pages, save list, partner step...), `p2_swap` puts their
+  save in (hangar, builds, missions record, arena ladder), `arena_use_player` / `missions_use_player` their
+  place on those screens. The frame then runs as it does for one player.
+- Drawing: `acr_render_pane` (acr_render.h) makes the pane the frame's window (`window_size` in main.c
+  answers with the pane's size); at the end of the frame the pane's picture is kept (`acr_render_pane_save`)
+  and the other player's last one drawn beside it (`acr_render_pane_show`).
+- Input: key and button presses wait in their player's line (`hub2[].q`, `split_player_of`); `pads[]` is this
+  frame's player's view (their controller as the only one; player 1 alone on the keyboard: none).
+  `ACR_KEYS`: `2ok` is taken on player 2's frame only.
+- A fight from one hub (AC TEST, a solo Arena fight or mission) takes the whole window; the other player
+  waits. Rogue Arena: one player at a time (one run's state).
+- MULTIPLAYER > DISCONNECT (either player) ends it: one hub again, player 1's.
+- `ACR_OLD_SPLIT=1` opens the old shared split hub (versus and co-op still start from there for now).
+
+Next: step 5's second part (versus and co-op from the two hubs with the same invites, then the old split
+hub goes), (split screen: two full hubs), 6 (Rogue Arena on the
 picker's run).
 
 ## Next

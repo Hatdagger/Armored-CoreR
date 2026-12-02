@@ -70,6 +70,8 @@ void missions_swap_record(void);
 /* Multiplayer step 4: the partner's open mission offer pinned at the top
  * of the folders and the list ("" or NULL: none). Up from the first row
  * reaches it; A there returns MC_READY. */
+/* Split screen's two hubs: the screen's copy for player 0 / 1 from here on. */
+void missions_use_player(int who);
 void missions_set_pin(const char *label);
 void missions_say(const char *t);   /* a line in the footer */
 void missions_partner_gate(int on);   /* split screen: confirming a sortie returns MC_PARTNER */

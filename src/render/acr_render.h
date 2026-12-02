@@ -87,6 +87,20 @@ uint32_t acr_render_texture(const uint8_t *rgba, int w, int h, int nearest);
 /* Read the frame back (RGBA, bottom row first), for tests and screenshots. */
 void acr_render_read(int w, int h, uint8_t *rgba);
 
+/* Panes (split screen hubs: two players' menus in one window). While a
+ * pane is on, the screen draws as if the pane were the whole window: give
+ * acr_render_begin / acr_render_view3d / acr_render_hud the pane's size and
+ * rects inside it; only the pane is cleared and drawn. x, y: the pane's top
+ * left in the window, in pixels; window_h: the window's height.
+ * acr_render_pane_save keeps the pane's picture (slot 0 or 1);
+ * acr_render_pane_show (pane off) draws a kept picture into a rect of the
+ * window. With no pane on, set the size again with acr_render_begin or
+ * leave it: acr_render_hud works on the last begin's window. */
+void acr_render_pane(int on, int x, int y, int w, int h, int window_h);
+void acr_render_size(int pixel_w, int pixel_h);   /* the window's size, without clearing it */
+void acr_render_pane_save(int slot);
+void acr_render_pane_show(int slot, int x, int y, int w, int h);
+
 /* Matrix helpers (column-major). */
 void acr_mat_perspective(float out[16], float fov_y_rad, float aspect, float near_z, float far_z);
 void acr_mat_look(float out[16], const float eye[3], const float fwd[3], const float up[3]);

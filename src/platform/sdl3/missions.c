@@ -31,7 +31,7 @@ static const char *const k_folder_name[MF_COUNT] = {
 
 typedef struct tex { uint32_t id; int w, h; } tex;
 
-static struct {
+static struct missions_state {
     char import_dir[1024];
     acr_gen1_hangar *h;
     const acr_gen1_catalog *cat;
@@ -58,7 +58,26 @@ static struct {
     int pos;                                /* the cursor within vis (M.cur = vis[pos]) */
     char pin[48];                           /* the partner's offer, pinned on the folders and the list */
     int pin_on;                             /* the cursor is on it */
-} M;
+} g_ms[2], *g_mp = &g_ms[0];
+/* Split screen's two hubs (multiplayer step 5): each player has their own
+ * copy of this screen (cursor, open briefing, pictures, rolled variants);
+ * M is the copy in use. The records are swapped by missions_swap_record. */
+#define M (*g_mp)
+void missions_use_player(int who) {
+    static int made;
+    if (who && !made) {   /* player 2's copy starts as player 1's list, on the first screen */
+        made = 1;
+        g_ms[1] = g_ms[0];
+        g_ms[1].screen = MS_FOLDERS;
+        g_ms[1].cur = g_ms[1].top = g_ms[1].page = g_ms[1].pos = g_ms[1].fcur = 0;
+        g_ms[1].pic_for = -1;
+        SDL_memset(g_ms[1].pic, 0, sizeof g_ms[1].pic);
+        g_ms[1].message_ms = 0;
+        g_ms[1].pin[0] = 0; g_ms[1].pin_on = 0;
+        SDL_memset(g_ms[1].rolled, 0, sizeof g_ms[1].rolled);
+    }
+    g_mp = &g_ms[who ? 1 : 0];
+}
 
 /* Which folder a mission belongs to, by its id. */
 static int folder_of(const acr_gen1_mission_info *m) {

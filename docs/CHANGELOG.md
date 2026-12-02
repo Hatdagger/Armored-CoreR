@@ -2,6 +2,38 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-02: Split screen: two full hubs side by side (multiplayer step 5, part 1)
+
+**Why.** Design (claude/multiplayer-shared-hub.md), owner 2026-12-02: fully independent hubs, each player deep
+in their own screens at the same time.
+
+**Now.**
+- MULTIPLAYER > SPLIT SCREEN starts the two-hub session (main.c `g_hubs2`): player 1's hub in the left pane,
+  player 2's in the right, each with their own cursor, controls and save; both can be in the garage, shop,
+  Arena, missions, mail, settings or the save list at once.
+- How: the main loop serves one player a frame, turn about (`HUB2_SWITCH`): screen state in `hub2[]`, saves by
+  `p2_swap`, `arena_use_player` (arena.c: the view state is now `A.v`, swapped by value) and
+  `missions_use_player` (missions.c: two copies of the screen state, `M` points at the one in use).
+- Renderer: `acr_render_pane`, `acr_render_pane_save`, `acr_render_pane_show`, `acr_render_size` (both back
+  ends; `CopyTexImage2D` added to the loaded GL calls). main.c: `window_size` answers with the pane's size
+  while a pane is on (a `#define` over `SDL_GetWindowSizeInPixels` for the rest of the file).
+- Input lines per player (`hub2[].q`), a per-player view of `pads[]`, `ACR_KEYS` `2...` on player 2's frame.
+- SAVE / LOAD act on the save of the player whose hub it is (`g_save_slot`), and refuse the other's file.
+- Rogue Arena: one player at a time. A fight from one hub takes the window; the other waits.
+- No fade between menu pages while two hubs are up (it would cover both).
+- MULTIPLAYER while in the session: VERSUS (not wired yet: says so) / DISCONNECT (ends the session).
+- `ACR_OLD_SPLIT=1`: the old split hub (its versus / co-op still work from there).
+- `tools/headless/shot.sh`, `pair.sh`: run the game with no screen and take pictures (DEVELOPING.md).
+
+**Seen on screen** (headless, software GL): both hubs, both in ASSEMBLY at once, player 2 in MISSIONS, DISCONNECT.
+Step 4's versus offer / pinned row / waiting box / notice were also run over 127.0.0.1: launch on both, no desync.
+
+**Not yet.** Versus and co-op from the two hubs (part 2); player 2 on a second monitor; on a 4:3 240p screen each
+pane is a quarter of the picture, too small to read comfortably.
+
+**Revert.** Revert this commit: SPLIT SCREEN opens the old split hub again; arena.c / missions.c go back to one
+screen state; the renderer loses the pane calls.
+
 ## 2026-12-02: Pinned READY listings, waiting box, VERSUS picker (multiplayer step 4)
 
 **Why.** Design (claude/multiplayer-shared-hub.md): the partner's offer should sit at the top of the menu it

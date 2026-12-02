@@ -99,6 +99,8 @@ void arena_swap_player(void);
 /* Multiplayer step 4: the partner's open offer pinned at the top of the
  * ARENA list and ladders ("" or NULL: none). Up from the first row reaches
  * it; A there returns AC_READY. */
+/* Split screen's two hubs: these screens as player 0 / 1 left them, from here on. */
+void arena_use_player(int who);
 void arena_set_pin(const char *label);
 void arena_partner_gate(int on);   /* split screen: confirming a challenge returns AC_PARTNER */
 void arena_go(void);               /* after AC_PARTNER: on to the VS screen and the fight */    /* split screen: player 1's / player 2's ladder */
