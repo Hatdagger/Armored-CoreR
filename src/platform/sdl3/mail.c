@@ -165,6 +165,7 @@ void mail_disc_update(int bits) {
         { 1, "MENU SOUNDS" }, { 2, "ARENA EMBLEMS AND OPPONENTS" }, { 16, "PROJECT PHANTASMA ARENA" },
         { 64, "MISSION MAPS' MOVING PARTS" }, { 4, "MISSION UNITS" }, { 8, "MISSIONS AND BRIEFINGS" },
         { 32, "PROJECT PHANTASMA MISSIONS AND MAPS" }, { 128, "BLADE PART SKINS" }, { 256, "EXPLOSION MODELS" },
+        { 512, "MISSILE AND SHOT MODELS" },
     };
     char body[BODY_MAX];
     SDL_strlcpy(body, "THIS UPDATE READ MORE FROM YOUR DISC\nON START. ADDED:\n\n", sizeof body);

@@ -471,6 +471,14 @@ int acr_import_refresh_notify(const char *out_dir, void (*before)(void *ctx), vo
         if ((f = fopen(probe, "rb"))) done |= 256;
     }
     if (f) { fclose(f); f = NULL; }
+    /* 2026-12-01: missiles' body model and exhaust flares, and how model
+     * shots are drawn (fx/shots.txt): imports without it get the effect
+     * pictures again, which writes it. */
+    snprintf(probe, sizeof probe, "%s/fx/shots.txt", out_dir);
+    if (!(f = fopen(probe, "rb")) && begin() && make_dirs(dir, 1) && acr_export_moa_fx(unpacked, dir, err, sizeof err)) {
+        if ((f = fopen(probe, "rb"))) done |= 512;
+    }
+    if (f) { fclose(f); f = NULL; }
     g_refresh_before = NULL;
     return done;
 }

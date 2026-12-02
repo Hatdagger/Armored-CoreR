@@ -526,7 +526,7 @@ static int leg_kind(const acr_gen1_fighter *f) {
     return f->def->drive_walk ? LEG_FOUR : LEG_TWO;
 }
 
-typedef struct { uint8_t on, blast, timed; int32_t travelled; uint16_t age; float p[3]; uint32_t serial; } seen_shot;
+typedef struct { uint8_t on, blast, timed, looping; int32_t travelled; uint16_t age; float p[3]; uint32_t serial; } seen_shot;
 typedef struct {
     int32_t ap;
     uint8_t boosting, state, locked, locks, tones, swinging, swing_frame;
@@ -572,16 +572,20 @@ void sfx_reset(void) {
 #define FADE_NEAR 10000.0f
 #define CUT_FAR 12000.0f      /* explosions (ids 6, 7) carry half as far again */
 #define FADE_FAR 14000.0f
-static void place3d(const float p[3], float gvol, float cut, float fade, float *vol, float *pan) {
+static void place3d_ex(const float p[3], float gvol, float cut, float fade, int floor30, float *vol, float *pan) {
     const float dx = p[0] - g_ear[0], dy = p[1] - g_ear[1], dz = p[2] - g_ear[2];
     const float flat = sqrtf(dx * dx + dy * dy + dz * dz);
     const float d = sqrtf(flat * flat + 650.0f * 650.0f);
     float v = d >= cut ? 0.0f : gvol * (fade - d) / fade;
-    if (v < 30.0f) v = 0.0f;
+    if (floor30 && v < 30.0f) v = 0.0f;
+    if (v < 0.0f) v = 0.0f;
     if (v > 127.0f) v = 127.0f;
     *vol = v / 127.0f;
     /* the engine's right is (cos, 0, -sin) of the facing */
     *pan = flat > 1.0f ? 0.6f * (dx * cosf(g_ear_yaw) - dz * sinf(g_ear_yaw)) / flat : 0.0f;
+}
+static void place3d(const float p[3], float gvol, float cut, float fade, float *vol, float *pan) {
+    place3d_ex(p, gvol, cut, fade, 1, vol, pan);
 }
 
 /* At p, game volume 0-127, pitch offset in 1/16 semitones. */
@@ -603,8 +607,44 @@ static void ac_pos(const acr_gen1_battle *b, int k, float p[3]) {
     p[0] = (float)ac->sx / 64.0f; p[1] = -(float)ac->sy / 64.0f + 106.0f; p[2] = (float)ac->sz / 64.0f;
 }
 
-/* Held-sound keys, one set per fighter. */
-enum { KEY_BOOST = 1, KEY_TURN = 1 + ACR_GEN1_MAX_FIGHTERS, KEY_DRIVE = 1 + 2 * ACR_GEN1_MAX_FIGHTERS };
+/* Held-sound keys, one set per fighter, then one per shot slot. */
+enum { KEY_BOOST = 1, KEY_TURN = 1 + ACR_GEN1_MAX_FIGHTERS, KEY_DRIVE = 1 + 2 * ACR_GEN1_MAX_FIGHTERS,
+       KEY_MISSILE = 1 + 3 * ACR_GEN1_MAX_FIGHTERS };
+
+/* Missile sounds (MoA missile update 0x8008907C; ACG1PLUS
+ * mapping-explosions-missiles.md 3). The motor lighting plays sound 2 (#18)
+ * at 110 (0x80052E70), not the launch; the vertical missile (flight kind 4)
+ * plays it at launch as well. The four a kind-3 missile splits into are
+ * silent there (+0xC2 = 0). While the motor burns, sound 12 (#19, a loop)
+ * is kept playing on each missile (0x80052B18(12, voice by pool slot,
+ * missile, its velocity, 60, 4000, 4300, 0, 500)): volume 60 fading out by
+ * 4,300 (heard to 4,000), no floor at 30, its pitch shifted by the velocity
+ * toward the ear x 500 / 4,096 sixteenths of a semitone. */
+enum { S_MISSILE_LOOP = 19 };
+static int missile_split_child(const acr_gen1_battle *b, const acr_gen1_shot *s) {
+    if (s->owner >= ACR_GEN1_MAX_FIGHTERS) return 0;
+    const acr_gen1_fighter *o = &b->f[s->owner];
+    return s->weapon < o->weapons && s->flight.kind != o->weapon[s->weapon].flight.kind;
+}
+static int missile_burning(const acr_gen1_shot *s) {
+    if (!s->missile || s->age >= s->flight.fuel) return 0;
+    return s->age >= s->ignition || s->flight.kind == 4;
+}
+static void missile_loop(int k, const acr_gen1_shot *s, int on) {
+    const float p[3] = { (float)s->x / 64.0f, -(float)s->y / 64.0f, (float)s->z / 64.0f };
+    float v = 0, pan = 0;
+    int pitch = 0;
+    if (on) {
+        place3d_ex(p, 60.0f, 4000.0f, 4300.0f, 0, &v, &pan);
+        const float d[3] = { g_ear[0] - p[0], g_ear[1] - p[1], g_ear[2] - p[2] };
+        const float l = sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+        if (l > 1.0f) {
+            const float toward = ((float)s->vx * d[0] - (float)s->vy * d[1] + (float)s->vz * d[2]) / 64.0f / l;
+            pitch = (int)(toward * 500.0f / 4096.0f);
+        }
+    }
+    hold_ex(KEY_MISSILE + k, S_MISSILE_LOOP, on && v > 0.0f, v, pan, pitch);
+}
 
 static void update_one(const acr_gen1_battle *b, const sfx_listen *l, uint64_t now_ns);
 
@@ -656,6 +696,11 @@ static void update_one(const acr_gen1_battle *b, const sfx_listen *l, uint64_t n
             if (g_seen[k].blast) play_at_ex(S_BIG_EXPLOSION, g_seen[k].p, g_seen[k].timed ? 127 : 70, 0, weight_of(S_BIG_EXPLOSION), 1);
             g_seen[k].on = 0;
         }
+        /* a missile's flight loop: on while its motor burns, off when it ends */
+        if (g_seen[k].looping && (!s->active || !missile_burning(s) || restarted || fresh)) {
+            missile_loop(k, s, 0);
+            g_seen[k].looping = 0;
+        }
         if (!primed) { g_seen[k].serial = s->serial; if (!s->active) continue; }
         if (!s->active && !(fresh && s->serial)) continue;
         const float p[3] = { (float)s->x / 64.0f, -(float)s->y / 64.0f, (float)s->z / 64.0f };
@@ -681,7 +726,19 @@ static void update_one(const acr_gen1_battle *b, const sfx_listen *l, uint64_t n
             g_seen[k].on = 1;
             g_seen[k].blast = (uint8_t)blast;
             g_seen[k].timed = (uint8_t)timed;
-            play_at(n, p, fire_vol);
+            /* fighters' missiles sound when the motor lights (below), the
+             * vertical missile at launch too; units' missiles at launch */
+            if (!s->missile || s->owner >= ACR_GEN1_MAX_FIGHTERS || s->flight.kind == 4) play_at(n, p, fire_vol);
+            if (s->missile && s->owner < ACR_GEN1_MAX_FIGHTERS && !missile_split_child(b, s) &&
+                s->age >= s->ignition)
+                play_at(S_MISSILE, p, 110);        /* lit already when first seen */
+        } else if (s->missile && s->owner < ACR_GEN1_MAX_FIGHTERS && !missile_split_child(b, s) &&
+                   g_seen[k].age < s->ignition && s->age >= s->ignition) {
+            play_at(S_MISSILE, p, 110);            /* the motor lights */
+        }
+        if (s->missile && missile_burning(s)) {
+            missile_loop(k, s, 1);
+            g_seen[k].looping = 1;
         }
         g_seen[k].travelled = s->travelled;
         g_seen[k].age = s->age;

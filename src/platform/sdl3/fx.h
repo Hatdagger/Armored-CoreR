@@ -35,7 +35,7 @@ enum { FX_FAM_NONE = -1, FX_FAM_STREAK = 0, FX_FAM_BILLBOARD = 1, FX_FAM_MODEL =
 typedef struct fx_look {
     int8_t   family;
     uint16_t sprite;          /* effect atlas index (fx/sprites.txt) */
-    uint16_t model;           /* C shots: their model id (not drawn yet) */
+    uint16_t model;           /* C shots and timed shells: their effect model (fx/model-NN.txt) */
     uint8_t  tint[3];         /* streaks: RGB, 128 = 1.0 (0,0,0: the atlas colour) */
     uint16_t width;           /* streak half-width / billboard size, world units */
     uint16_t trail;           /* streaks: ticks the tail waits at the muzzle */
