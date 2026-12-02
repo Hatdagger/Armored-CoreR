@@ -406,6 +406,19 @@ state check that skips aiming (AC +0x45 = 0x20 / 0x21; the engine skips
 it during a blade swing), the game's lock angles (lock record +0x18 /
 +0x1A; the engine aims at the target's position).
 
+### Garage pose and the cannon tilt (2026-12-02)
+
+- **Garage AC** (menu module, FDAT 206): built from the menu models (MENU_TMD, slots 3-14: core 4, legs 6, arms 5,
+  head 3, booster 14, back units 9 / 10, hand 7, ...) by `0x80081248`, each placed by `0x80081550(.., slot, legs
+  object, parent)`. The legs object's part (+0x80 = index 0xB) decides: legs id 21 and up and a back unit 28..51
+  other than 47 get rotation x = 512 (object +0x44). The menu back models stand upright, so that is a 45 degree
+  forward lean on quads and tanks only. ACR: `demo_model_garage_pose`.
+- **Selected cannon tilt checked**: at a level aim the clamp is inside its range (parent angles 0, also kneeling:
+  z -170 only), so the pivot sits at its table rest: biped 1024, quad / tank 0, both level forward. Aim range on x
+  is -681..454 around that, weight 3416 / 3076: up to about 50 degrees up (plus the waist, about 60 in all) and
+  30 down. Near-vertical frames in play are a full look up or the deploy swing (barrel -2048 to 0 through upright).
+  The earlier note "joint 39 clamps to min at level aim" did not hold in a fresh check.
+
 ## Camera swing and the FCS box (2026-11-19)
 
 Play-test: the camera's focus felt off; the FCS doesn't tilt and sway as

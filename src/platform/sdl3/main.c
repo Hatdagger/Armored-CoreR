@@ -1656,8 +1656,12 @@ static void draw_garage_ac(const garage_ui *ui, int pw, int ph, float hud_w, uns
         demo_model_set_wire(wire, 255, (uint8_t)(70 + 40 * p), (uint8_t)(60 + 30 * p), (uint8_t)(115 + 140 * p));
     }
     g_model[0].emblem = emblem_texture(g_hangar.emblem);
-    if (g_model[0].ok) demo_model_draw(&g_model[0], 0, tick, 0, 0, 0, yaw, 1.0f, &g_light);
-    else { add_ac(v3(0, 0, 0), yaw, 0, 0); flush_scene(); }
+    if (g_model[0].ok) {   /* MoA's garage pose: cannons on four legs / caterpillars lean 45 degrees */
+        acr_pose pose;
+        acr_pose_play(&g_model[0].skel, &g_model[0].anims, 0, tick, &pose);
+        demo_model_garage_pose(&g_model[0], &pose);
+        demo_model_draw_pose(&g_model[0], &pose, 0, 0, 0, yaw, 1.0f, &g_light);
+    } else { add_ac(v3(0, 0, 0), yaw, 0, 0); flush_scene(); }
     demo_model_set_wire(0, 0, 0, 0, 0);
 }
 
