@@ -386,6 +386,9 @@ int demo_load(const char *import_dir, const int parts[SLOT_COUNT], demo_ac *out,
                  * (every back missile has bit 2 set), so it doesn't count:
                  * it hid their lock marker and made them rockets. */
                 w->straight = (uint8_t)((get_int(t, e, "sight", 1) & 4) != 0 || (kind != 1 && (pattern & 4) != 0));
+                /* The aiming guide (sight bit 1): rockets, the flamethrower,
+                 * the energy back cannons and some weapon arms. */
+                w->guide = (uint8_t)((get_int(t, e, "sight", 1) & 2) != 0);
                 /* Aim table (detail +3; "firing_anim" in older part files' notes)
                  * and its axis: the gun routine passes fire pattern bit 3, the
                  * cannon routine always y (VS 0x80080FB4, 0x80081CE4). */

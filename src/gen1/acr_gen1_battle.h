@@ -63,6 +63,8 @@ typedef struct acr_gen1_weapon {
                              * (rnd & mask) - mask / 2 (spawners 0x8008AC30, 0x8008DEC0, 0x8008D8CC).
                              * MGs 127, hand guns 383, slugs 255, pulse 63 */
     uint8_t  straight;      /* sight bit 2 (rockets, dispensers): no aiming, straight ahead */
+    uint8_t  guide;         /* sight bit 1: the HUD's aiming guide (rockets, flamethrower, energy
+                             * back cannons, some weapon arms; acr_gen1_aim_guide) */
     uint8_t  hold;          /* post-shot hold in ticks: the firing animation, 7 + detail +4
                              * (255: none). VS 0x80054DE4: the layer-2 frame count runs to the
                              * set's base (7 in all 72 sets) + the animation number */
@@ -691,6 +693,32 @@ int acr_gen1_in_lock_box(const acr_gen1_battle *b, int i, const acr_gen1_weapon 
  * angle off the facing (+ = to the right) while in the box, else 0.
  * Straight-firing weapons (rockets) follow the tilt only. */
 int acr_gen1_aim(const acr_gen1_battle *b, int i, int16_t aim[3]);
+
+/* The aiming guide: the manual-aim reticle of rockets and the other weapons
+ * with sight bit 1 (Phantasma VS HUD sight 0x8004FC6C, Master of Arena
+ * 0x800576E0; ACG1PLUS docs/research/mapping/manual-reticle.md). Three
+ * short dashes, GUIDE_HALF either side, GUIDE_GAP apart along the way the
+ * shot will go, that march outward GUIDE_STEP a tick and start over every
+ * 4 ticks (the dash nearest the AC is GUIDE_START + GUIDE_STEP x step out).
+ * - With a target in the weapon's lock box (energy cannons, weapon arms)
+ *   they run toward the target's middle, from GUIDE_START out along the
+ *   level facing.
+ * - Otherwise, and always for straight-firing weapons (rockets clear the
+ *   lock every tick, VS 0x80078CF8), straight down the facing at the view
+ *   tilt: where an unlocked shot goes.
+ * Returns 0 when the selected weapon has no guide (missiles never get one)
+ * or is stowed. dash[k][0] / [1] = the ends of dash k (k = 0 nearest), in
+ * world units from the AC's position (y + down, as the battle); step 1-4. */
+#define ACR_GEN1_GUIDE_HALF  150
+#define ACR_GEN1_GUIDE_GAP   2048
+#define ACR_GEN1_GUIDE_STEP  1024
+#define ACR_GEN1_GUIDE_START 1024
+typedef struct acr_gen1_guide {
+    int32_t dash[3][2][3];
+    uint8_t step;
+    uint8_t on_target;
+} acr_gen1_guide;
+int acr_gen1_aim_guide(const acr_gen1_battle *b, int i, acr_gen1_guide *g);
 
 /* The chase camera's swing (VS 0x8008774C, once a tick): its pitch / yaw
  * offsets turn toward

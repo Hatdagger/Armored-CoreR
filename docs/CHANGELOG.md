@@ -2,6 +2,26 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-01: The aiming guide (manual-aim reticle) for rockets and the other sight bit 1 weapons
+
+**Why.** Owner: rockets' manual aiming reticle, researched in ACG1PLUS (`docs/research/mapping/manual-reticle.md`,
+PR #57), then added here. Until now a rocket showed no sight at all.
+
+**Now.**
+- `acr_gen1_aim_guide` (battle): for a weapon with sight bit 1 (rockets WR-S50 / S100 / M50 / M70 / L24, WR-RS7,
+  WG-FG99 flamethrower, WRR-10 mines; with the lock box: the energy back cannons, AW-RF105 / RF120 / XC5500 / XC65,
+  AW-R/4, WX-ED2, WX-C/4) three dashes 300 across, 2,048 apart, at 1,024 + 1,024 x step ahead, step 1-4 by the
+  tick (they march outward). Straight down the facing at the view tilt; toward the target when a non-straight
+  weapon has it in the lock box. None for missiles or a stowed cannon. Presentation only: the match is unchanged,
+  so online play is not affected.
+- `main.c` draws them in the game's colour 12 (80, 10, 10), additive (new `acr_hud_line_add` in both renderers),
+  from the same point as the sight's frame; DISPLAY > LOCK SIGHT thickens them like the sight. Modern controls:
+  with hard lock only, as the sight.
+- Part files' `sight` bit 1 read into the new weapon field `guide` (no re-import needed).
+- `tests/test_gen1_battle.c`: positions, the 4-step loop, the view tilt, bending toward a target, no guide for
+  rockets' lock or missiles.
+- Checked in the sandbox (MoA test import, WR-M50): faint red dashes ahead of the AC.
+
 ## 2026-12-01: The game's no-radar screen; two-legged cannons stowed with the FCS off until knelt
 
 **Why.** Owner: the no-radar graphic should match the original (mapped in ACG1PLUS); a two-legged AC's cannon
