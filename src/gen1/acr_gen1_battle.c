@@ -425,6 +425,18 @@ static void weapon_hit(acr_gen1_battle *b, int target, int attacker, const acr_g
                        uint16_t attack, int energy) {
     acr_gen1_fighter *t = is_unit(target) || b->over ? NULL : &b->f[target];
     const int32_t before = t ? t->ap : 0;
+    if (w && is_unit(target) && !b->over) {
+        /* 0x8007AF5C: smoke and burn are set from the hit record before the
+         * loss comes off, so a killing hit sets them too (harmless). */
+        acr_gen1_unit *u = &b->unit[target - ACR_GEN1_MAX_FIGHTERS];
+        if (u->ap > 0 && !u->down) {
+            if (w->smoke) u->smoke_steps = attack;
+            if (w->burn) {
+                u->burn_steps = ACR_GEN1_BURN_STEPS;
+                u->burn_ap = (uint16_t)(acr_gen1_unit_damage(attack, energy, u->energy_n) >> ACR_GEN1_UNIT_BURN_SHIFT);
+            }
+        }
+    }
     damage_by(b, target, attacker, attack, energy);
     if (!t || !w || t->ap <= 0) return;
     int ignite = w->burn;
@@ -1505,6 +1517,7 @@ static void spawn_blast(acr_gen1_battle *b, int owner, const acr_gen1_weapon *w,
     bl->falloff = k_blast[r].falloff;
     bl->life = k_blast[r].life;
     bl->energy = w->energy;
+    bl->smoke = w->smoke; bl->burn = w->burn;          /* the blast keeps the shot's hit record */
     /* Model shots feed attack / 8 and impact / 4 (PP 0x80085600); timed
      * shells their own record whole (0x80080130). */
     bl->attack = w->timed ? w->attack : (uint16_t)(w->attack >> 3);
@@ -1541,7 +1554,13 @@ static void blasts_tick(acr_gen1_battle *b) {
             if (f < 0) f = 0;
             const uint16_t attack = (uint16_t)(bl->attack * f / 4096);
             const uint8_t impact = (uint8_t)(bl->impact * f / 4096);
-            if (attack) damage_by(b, t, bl->owner, attack, bl->energy);
+            if (attack) {
+                if (unit && (bl->smoke || bl->burn)) {
+                    acr_gen1_weapon fx = { 0 };
+                    fx.smoke = bl->smoke; fx.burn = bl->burn;
+                    weapon_hit(b, t, bl->owner, &fx, attack, bl->energy);
+                } else damage_by(b, t, bl->owner, attack, bl->energy);
+            }
             if (!unit && impact) stagger_hit(b, t, impact, dx * 64, dz * 64);
         }
     }
@@ -2037,6 +2056,7 @@ int acr_gen1_battle_add_unit(acr_gen1_battle *b, const acr_gen1_unit *u) {
     n->state = ACR_GEN1_UNIT_IDLE;
     n->state_ticks = (uint8_t)(1 + (b->units * 7) % UNIT_STEP_TICKS);   /* +76: not all at once */
     n->burst = n->cooldown = 0;
+    n->smoke_steps = n->burn_steps = n->burn_ap = 0;
     n->gun_yaw = n->gun_pitch = 0;
     n->down = 0;
     n->target = -1;
@@ -2234,6 +2254,16 @@ static void unit_tick(acr_gen1_battle *b, int ui) {
         return;
     }
     if (u->age < 0xFFFF) ++u->age;
+    /* 0x8007E6A8: smoke counts down (the platform draws a puff a step);
+     * a burn takes its AP straight off and goes through the unit's hit
+     * routine as a solid hit (0x8007E9A8..0x8007E9F8). */
+    if (u->smoke_steps) --u->smoke_steps;
+    if (u->burn_steps) {
+        --u->burn_steps;
+        const int self = ACR_GEN1_MAX_FIGHTERS + ui;
+        damage_by(b, self, self, u->burn_ap, 0);
+        if (u->down) return;
+    }
     if (u->brain == ACR_GEN1_BRAIN_NONE) return;
     if (u->brain >= ACR_GEN1_BRAIN_MT_SHORT) { kind_tick(b, ui); return; }
     /* Target: picked when it thinks (the light MT's think calls the picker

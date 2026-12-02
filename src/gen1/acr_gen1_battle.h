@@ -98,6 +98,7 @@ typedef struct acr_gen1_weapon {
     uint16_t charge_drain;  /* energy a swing takes (blade +0x2C) */
     /* Fire (see ACR_GEN1_BURN_* below) */
     uint8_t  burn;          /* detail +0x12 bit 0x80 (WG-FGI-00): a hit sets the target burning */
+    uint8_t  smoke;         /* detail +0x12 bit 0x40 (WR-RS7): a hit on a mission unit makes it smoke */
     uint16_t gen2_heat;     /* [Gen 2] AC2 ammo heat (0 = a Gen 1 weapon): heats a Gen 1 AC */
     /* Splash (model shots, timed shells): the explosion model the shot ends
      * in (C +0x17: 0 big, 5 medium; 255 or 0 with blast_on clear: none)
@@ -109,6 +110,18 @@ typedef struct acr_gen1_weapon {
  * a hit sets 100 steps of burning at damage x 4 >> 4 AP quarters a step
  * (no defence), 6.25 x the hit's damage in all. A new hit restarts it. */
 #define ACR_GEN1_BURN_STEPS 100
+
+/* Smoke and burn on mission units (MoA missions engine, FDAT 207). The
+ * damage routine 0x8007AF00 reads the hit record's flag byte: bit 0x40 sets
+ * smoke steps = the record's attack (+2; halved only on the player,
+ * 0x8007AF70..0x8007AF98); bit 0x80 sets 100 burn steps of the hit's loss
+ * >> 4 (0x8007AFAC..0x8007AFB8). Each step (0x8007E6A8) a smoking unit gives
+ * off one puff and counts down; a burning one loses that much, no defence,
+ * and the loss goes through its hit routine like a hit with flags 0x17
+ * (0x8007E85C..0x8007EA0C). In the missions only the player's WR-RS7 (0x40)
+ * and WG-FGI-00 (0x80) carry the bits: no mission unit's or enemy AC's
+ * record does (chat 4e, all 20 modules). */
+#define ACR_GEN1_UNIT_BURN_SHIFT 4
 int32_t acr_gen1_burn_quarters(int32_t hit_damage);
 
 /* [Gen 2] heat on a Gen 1 AC (docs/research/gen2-archive.md "Heat across
@@ -303,6 +316,7 @@ typedef struct acr_gen1_shot {
 #define ACR_GEN1_MAX_BLASTS 16
 typedef struct acr_gen1_blast {
     uint8_t  active, owner, life, energy, impact;
+    uint8_t  smoke, burn;                      /* from the shot's weapon: units hit smoke / burn */
     uint16_t attack;
     int32_t  x, y, z;                          /* 1/64 world units */
     int32_t  scale, growth, change, prev, falloff;
@@ -452,6 +466,9 @@ typedef struct acr_gen1_unit {
      * (acr_gen1_unit_set_kind), ticks since it was made, a wreck that keeps
      * smoking (drawn by the platform). */
     uint8_t  kind, rule, smoke;
+    /* Smoke and burn from hits (ACR_GEN1_UNIT_BURN_SHIFT): steps of smoke
+     * left (+0x3A), burn steps left (+0x3C) and AP lost each (+0x3E). */
+    uint16_t smoke_steps, burn_steps, burn_ap;
     uint16_t age;
     uint16_t timer;                            /* kind rules: the wait before the next shot / volley */
     uint8_t  los, los_timer;                   /* line of sight as last checked, ticks to the next check */

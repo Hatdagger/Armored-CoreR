@@ -779,6 +779,36 @@ void fx_update(const acr_gen1_battle *b, uint64_t now_ns) {
         }
     }
 
+    /* Smoke and burn from hits (WR-RS7, WG-FGI-00; acr_gen1_battle.h,
+     * ACR_GEN1_UNIT_BURN_SHIFT). Per step 0x8007E6A8: while smoking, one smoke
+     * sprite (0x11C + rand & 3) the size of the smaller of the unit's width
+     * and height, at its middle with +-16 jitter; while burning, one flame
+     * sprite (0x128, 0x8007E938) the same way. Looks matched by eye. */
+    {
+        static float hit_fx_ms[ACR_GEN1_MAX_UNITS];
+        for (int u = 0; u < b->units && u < ACR_GEN1_MAX_UNITS; ++u) {
+            const acr_gen1_unit *un = &b->unit[u];
+            if (!un->active || un->down || (!un->smoke_steps && !un->burn_steps)) { hit_fx_ms[u] = 0; continue; }
+            hit_fx_ms[u] += dt;
+            while (hit_fx_ms[u] >= FX_TICK_MS) {
+                hit_fx_ms[u] -= FX_TICK_MS;
+                const float w = (float)un->half * 2.0f, h = (float)un->height;
+                const float size = w < h ? w : h;
+                const float p[3] = { (float)un->x / 64.0f + (rnd() - 0.5f) * 32.0f,
+                                     -(float)un->y / 64.0f + h * 0.5f + (rnd() - 0.5f) * 32.0f,
+                                     (float)un->z / 64.0f + (rnd() - 0.5f) * 32.0f };
+                if (un->smoke_steps) {
+                    part *q = spawn(SH_SMOKE, 1, B_SEMI, p, 900, size * 0.4f, size, 90, 88, 84, 150);
+                    q->spin = rnd() * 6.283f; q->rise = 0.10f;
+                }
+                if (un->burn_steps) {
+                    part *q = spawn(SH_FIRE, 4, B_ADD, p, 300, size * 0.3f, size * 0.6f, 255, 170, 90, 230);
+                    q->rise = 0.08f;
+                }
+            }
+        }
+    }
+
     /* Testing aid (ACR_SHOW_POINTS=1): a glow at every point the player can
      * still use (a mission's hidden part). What a pickup looks like on the
      * disc isn't read, so nothing is drawn for it without the switch. */
