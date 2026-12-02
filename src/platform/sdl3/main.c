@@ -1953,6 +1953,9 @@ int main(int argc, char **argv) {
     void *block = malloc(ACR_POOLS_TOTAL_BYTES);
     acr_pools pools;
     if (!block || !acr_pools_init(&pools, block, ACR_POOLS_TOTAL_BYTES)) return 1;
+    /* The updater's self-test: no window, before anything else (update.h). */
+    for (int i = 1; i < argc; ++i)
+        if (!strcmp(argv[i], "--update-selftest")) return update_selftest(i + 1 < argc ? argv[i + 1] : NULL);
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD)) return 1;
 
     char default_dir[1024];
