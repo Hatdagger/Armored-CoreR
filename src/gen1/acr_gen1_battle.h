@@ -250,6 +250,10 @@ typedef struct acr_gen1_fighter {
     uint8_t  intercept_fired;                  /* this tick's interceptor shot for the effects: 0 none, 1 hit, 2 miss */
     uint8_t  intercept_seq;                    /* + 1 a shot (the effects watch it; not in the match hash) */
     int32_t  intercept_from[3], intercept_to[3];   /* its red line (x64 units, as the ACs) */
+    int16_t  intercept_at[3];                  /* the interceptor's muzzle: right, up, ahead of the feet (world
+                                                * units, standing), measured on the core's model (point 1 of its
+                                                * point list, 0x8005A8D4); intercept_at_ok 0: the old stand-in */
+    uint8_t  intercept_at_ok;
     uint16_t hit_flash;                        /* ticks of the "HIT" blink (player block +0x24C) */
     /* Camera swing (presentation; camera record +0x2C / +0x2E, VS
      * 0x8008774C): the chase camera's pitch and yaw offsets from the view
@@ -635,8 +639,9 @@ extern const int16_t acr_gen1_blade_lunge[ACR_GEN1_BLADE_STEPS];
 #define ACR_GEN1_SHOW_SWING 56      /* the swing's animation */
 
 /* Missile interceptor (VS 0x800829E4): each tick, chance core +0x34 / 128
- * to look for an enemy missile within 5,000 (level distance; +-5,000 up or
- * down) and +- core +0x35 x 4 of the facing; while the counter AC +0x118 is
+ * to look for an enemy missile within 5,000 of the core's interceptor point
+ * (level distance; +-5,000 up or down) and +- core +0x35 x 4 of the facing
+ * sideways and of the view tilt up / down; while the counter AC +0x118 is
  * odd it looks every tick. A find sets the counter to 15 if it was 0 and
  * shoots: 1 in 32 destroys the missile (a red line to it), else a red line
  * 5,000 long toward it, off by up to 16 each way. Every look counts it down

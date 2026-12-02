@@ -153,7 +153,7 @@ layout, same +0x36–0x3C as normal legs. All entries have 650, 40, 100, 2 excep
 
 | Off | Size | Meaning |
 |---|---|---|
-| +0x56 – +0x65 | 16×u8 | Layout bytes 0–15 (look like model joint numbers). Bytes 0–1 (**+0x56, +0x57**) are the joints the missile interceptor fires from. Bytes 4–5 (**+0x5A, +0x5B**) go to camera +0x01 / +0x02: the two joints the alternate camera is placed from (`0x80078888`) |
+| +0x56 – +0x65 | 16×u8 | Layout bytes 0–15 (look like model joint numbers). Bytes 0–1 (**+0x56, +0x57**) are where the missile interceptor fires from: byte 0 = skeleton joint (1, the core's), byte 1 = piece record in the body model (21 two legs, 15 caterpillars, 23 four legs: slot 1 from the top, the core's piece 0); `0x8005A8D4` reads **point 1 of the core's point list** (record +0x18). XCA-00 / XXA-S0: 603 up, 250 ahead of the core joint; XCL-01: 530 up, 225 ahead; **XCH-01 and XXL-D0 have only point 0**, so the game reads drawing data there (2026-12-02). Bytes 4–5 (**+0x5A, +0x5B**) go to camera +0x01 / +0x02: the two joints the alternate camera is placed from (`0x80078888`) |
 | +0x66 | u16 | Blade +0x2E = **hit flags** (39: 0x20 energy). +0x66–0x6B is the blade's 6-byte hit record (flags, attack, impact), the same layout as weapon slot +36–41; copied to the stack at `0x8007F644` and handed to the sweep `0x8007F0C0` → hit `0x8008821C` |
 | +0x68 | u16 | **Blade attack** (blade +0x30) |
 | +0x6A | u16 | Blade +0x32 = **impact** (11–42): knockback level = impact × 256 ÷ AC +0x16C, 0–5 (`0x80079AA4`, from the hit callback `0x80082430`) |

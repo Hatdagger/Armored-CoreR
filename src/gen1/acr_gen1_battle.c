@@ -1305,15 +1305,27 @@ static void missile_fire_tick(acr_gen1_battle *b, int i, int wi, int fire) {
 }
 
 /* Missile interceptor (VS 0x800829E4), one tick for fighter i. The shot
- * leaves from a joint (layout bytes +0x2A6 / +0x2A7, not mapped): here the
- * launch height over the AC. The look (0x80082A94) skips missiles of its own
- * side; ACs don't tilt, so the pitch is taken from level. */
+ * leaves from the core: 0x80078888(layout bytes 0 / 1 = joint 1, record
+ * 21 / 15 / 23: the core's piece) -> 0x8005A8D4 reads point 1 of the core's
+ * point list off the drawn AC. Here measured on the standing model at the
+ * match start (intercept_at); without it the old stand-in (launch height
+ * over the AC). The cone (0x80082B70): sideways from the facing (AC object
+ * +0x12), up / down from the view tilt (player block +0x218), where the
+ * core looks. The look skips missiles of its own side. */
 static void intercept_tick(acr_gen1_battle *b, int i) {
     acr_gen1_fighter *f = &b->f[i];
     const acr_gen1_stats *st = &f->def->stats;
     f->intercept_fired = 0;
     if ((int)(rnd(b) & 127) >= st->intercept_chance && !(f->intercept_burst & 1)) return;
-    const int64_t ox = f->ac.x / 64, oy = (f->ac.y - MUZZLE_UP) / 64, oz = f->ac.z / 64;
+    int64_t ox = f->ac.x / 64, oy = (f->ac.y - MUZZLE_UP) / 64, oz = f->ac.z / 64;
+    if (f->intercept_at_ok) {
+        int32_t fx, fz;
+        fwd_vec(f->ac.yaw, &fx, &fz);
+        const int16_t *p = f->intercept_at;   /* right = (fz, -fx), ahead = (fx, fz), as launch_from_tube */
+        ox = f->ac.x / 64 + ((int64_t)p[0] * fz + (int64_t)p[2] * fx) / 4096;
+        oy = f->ac.y / 64 - p[1];
+        oz = f->ac.z / 64 + ((int64_t)p[2] * fz - (int64_t)p[0] * fx) / 4096;
+    }
     const int32_t cone = st->intercept_angle * 4;
     int best = -1;
     int64_t best_d = INT32_MAX;
@@ -1332,7 +1344,8 @@ static void intercept_tick(acr_gen1_battle *b, int i) {
         int16_t pitch;
         dir_of((int32_t)dx, (int32_t)dy, (int32_t)dz, &yaw, &pitch);
         const int32_t ry = wrap(yaw - f->ac.yaw);
-        if ((ry < 0 ? -ry : ry) > cone || (pitch < 0 ? -pitch : pitch) > cone) continue;
+        const int32_t rp = wrap(pitch - f->ac.pitch);
+        if ((ry < 0 ? -ry : ry) > cone || (rp < 0 ? -rp : rp) > cone) continue;
         best = k;
         best_d = d;
         best_yaw = yaw;

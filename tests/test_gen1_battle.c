@@ -693,6 +693,41 @@ int main(void) {
         }
         EXPECT(downed > 0 && downed < 20);
     }
+    /* The interceptor's cone follows the view tilt (VS 0x80082B70: up / down
+     * against player block +0x218), and it fires from the core's point. */
+    {
+        static acr_gen1_battle ib;
+        static acr_gen1_ac_def keen;
+        int fired[2] = { 0, 0 };
+        for (int tilt = 0; tilt < 2; ++tilt) {
+            setup(&ib, 4000);
+            keen = def;
+            keen.stats.intercept_chance = 128;
+            keen.stats.intercept_angle = 20;                     /* +-80: about 7 degrees */
+            ib.f[1].def = &keen;
+            ib.f[1].intercept_at[0] = 0; ib.f[1].intercept_at[1] = 600; ib.f[1].intercept_at[2] = 250;
+            ib.f[1].intercept_at_ok = 1;
+            ib.f[1].ac.pitch_fine = (tilt ? 340 : 0) * 256;     /* looking 30 degrees up, or level */
+            ib.f[1].ac.pitch = (int16_t)(tilt ? 340 : 0);
+            acr_gen1_shot *m = &ib.shot[0];
+            memset(m, 0, sizeof *m);
+            m->active = 1; m->missile = 1; m->owner = 0; m->target = 1; m->serial = 1;
+            m->flight = (acr_gen1_flight){ 50, 600, 80, 350, 110, 1024, 0 };
+            m->ignition = 500;
+            /* 3,000 toward player 1's foe and 1,730 up from its interceptor point (30 degrees) */
+            const int64_t dx = ib.f[0].ac.x - ib.f[1].ac.x, dz = ib.f[0].ac.z - ib.f[1].ac.z;
+            const int64_t len = (int64_t)sqrt((double)(dx / 64) * (dx / 64) + (double)(dz / 64) * (dz / 64));
+            m->x = ib.f[1].ac.x + (int32_t)(dx / 64 * 3000 / len * 64);
+            m->z = ib.f[1].ac.z + (int32_t)(dz / 64 * 3000 / len * 64);
+            m->y = ib.f[1].ac.y - (600 + 1730) * 64;
+            const uint8_t seq = ib.f[1].intercept_seq;
+            acr_gen1_battle_step(&ib, none, idle);
+            fired[tilt] = ib.f[1].intercept_seq != seq;
+            if (fired[tilt]) EXPECT(ib.f[1].intercept_from[1] == ib.f[1].ac.y - 600 * 64 ||
+                                    ib.f[1].intercept_from[1] / 64 == (ib.f[1].ac.y - 600 * 64) / 64);
+        }
+        EXPECT(!fired[0] && fired[1]);
+    }
 
     /* Round result: knock-out, double knock-out, time up on AP. */
     setup(&b, 3000);

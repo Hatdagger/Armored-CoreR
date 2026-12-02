@@ -695,6 +695,23 @@ static void fighter_tubes(int who, acr_gen1_fighter *f) {
     }
 }
 
+/* The missile interceptor's muzzle on fighter who's own core (2026-12-02):
+ * point 1 of the core's point list (VS 0x800829E4 -> 0x8005A8D4), standing
+ * (animation 0, tick 0), to the tubes' 8-unit grid so both machines agree
+ * online. XCH-01 and XXL-D0 have no such point (their list holds one): they
+ * keep the stand-in. */
+static void fighter_intercept(int who, acr_gen1_fighter *f) {
+    f->intercept_at_ok = 0;
+    const demo_model *m = &g_model[who];
+    if (!m->ok) return;
+    acr_pose pose;
+    acr_pose_play(&m->skel, &m->anims, 0, 0, &pose);
+    float p[3];
+    if (!demo_model_intercept(m, &pose, ACR_GEN1_MODEL_SCALE, p)) return;
+    for (int c = 0; c < 3; ++c) f->intercept_at[c] = (int16_t)(SDL_lroundf(p[c] / 8.0f) * 8);
+    f->intercept_at_ok = 1;
+}
+
 /* Online: every weapon's muzzle measured on fighter who's standing model
  * (animation 0, tick 0), into its weapon data, so the shots leave the gun on
  * both PCs alike (the drawn muzzle differs per PC and can't feed the match). */
@@ -2472,6 +2489,7 @@ int main(int argc, char **argv) {
             f_->ammo[w_] = d_->weapon[w_].ammo;                                       \
         }                                                                             \
         fighter_tubes(i_, f_);                                                        \
+        fighter_intercept(i_, f_);                                                    \
         f_->current = 0;                                                              \
         if (i_ == 0 && SDL_getenv("ACR_WEAPON") &&    /* testing: start on weapon N */  \
             SDL_atoi(SDL_getenv("ACR_WEAPON")) < f_->weapons)                           \
