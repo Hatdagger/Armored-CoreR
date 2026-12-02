@@ -196,6 +196,106 @@ static int export_atlas(const char *unpacked_dir, const char *out_dir) {
     return ok;
 }
 
+
+/* Which exported picture holds texel (u, v) of a PS1 texture page `tp`
+ * drawn with palette `clut`, and where in it: the picture's file name and
+ * the texel there. 0 if no exported picture covers it. */
+static int pic_at(unsigned clut, unsigned tp, unsigned u, unsigned v, char file[32], unsigned *px, unsigned *py) {
+    const unsigned tx = (tp & 15) * 64, ty = ((tp >> 4) & 1) * 256, mode = (tp >> 7) & 3;
+    const unsigned per = mode == 0 ? 4 : 2;           /* texels per VRAM word */
+    const unsigned cx = (clut & 63) * 16, cy = clut >> 6;
+    for (unsigned k = 0; k < g_npics; ++k) {
+        const fx_pic *pc = &g_pics[k];
+        const unsigned ppw = pc->bpp == 0 ? 4 : 2;
+        if (ppw != per) continue;
+        const unsigned wx = tx + u / per, wy = ty + v;
+        if (wx < pc->vx || wx >= pc->vx + pc->words || wy < pc->vy || wy >= pc->vy + pc->h) continue;
+        unsigned row = 0;
+        if (cx == pc->cx && cy >= pc->cy && cy < pc->cy + pc->rows) row = cy - pc->cy;
+        if (row) snprintf(file, 32, "fx-%02u-%u.png", pc->index, row);
+        else snprintf(file, 32, "fx-%02u.png", pc->index);
+        *px = (tx - pc->vx) * per + u;
+        *py = ty + v - pc->vy;
+        return 1;
+    }
+    return 0;
+}
+
+/* The VS engine's effect models (FDAT 205, first block: bank slots 40-71,
+ * loaded by 0x80058730 from slot 40; empty slots are a bare size word).
+ * Slot 50 is the explosion sphere every blast record draws (explosion
+ * table 0x8009332C +0), 48-65 the missile and shot models. Each is written
+ * as fx/model-NN.txt: one textured triangle a line, game coordinates
+ * (y down) and texels in an exported effect picture:
+ *   t picture x y z u v  x y z u v  x y z u v  r g b semi
+ * Prims: TMD packets (olen, ilen, flag, mode); mode 4 textured, 8 quad,
+ * 0x10 gouraud, 2 semi-transparent, 0x80 unlit (a colour word instead of
+ * normals). */
+static int export_fx_models(const char *unpacked_dir, const char *out_dir) {
+    char path[1200];
+    snprintf(path, sizeof path, "%s/GG/COM/FDAT/205.bin", unpacked_dir);
+    size_t n = 0;
+    uint8_t *d = read_all(path, &n);
+    if (!d) return 1;
+    int ok = 1;
+    size_t q = 8;                                   /* block size word, then count, 0 */
+    const unsigned count = n >= 8 ? u16(d + 4) : 0;
+    for (unsigned slot = 40; ok && slot < 40 + count && q + 4 <= n; ++slot) {
+        const uint32_t size = u32(d + q);
+        const uint8_t *e = d + q;
+        q += size >= 4 ? size : 4;
+        if (size < 0x30 || q > n || slot < 48 || slot > 65) continue;
+        const uint32_t vt = u32(e + 0x18), pt = u32(e + 0x28), nt = u32(e + 0x20);
+        if (0x18 + (size_t)nt > size || 0x18 + (size_t)vt > size) continue;
+        const unsigned nv = (nt - vt) / 8;
+        snprintf(path, sizeof path, "%s/model-%02u.txt", out_dir, slot);
+        FILE *f = fopen(path, "wb");
+        if (!f) { ok = 0; break; }
+        fprintf(f, "# Effect model %u (FDAT 205), from your disc by acr-import.\n"
+                   "# t picture  x y z u v (x3, game units, y down; texels)  r g b semi\n", slot);
+        size_t p = 0x18 + pt;
+        while (p + 4 <= 0x18 + (size_t)vt) {
+            const uint32_t h = u32(e + p);
+            const unsigned ilen = (h >> 8) & 0xFF, mode = h >> 24;
+            if (!ilen || p + 4 + 4 * (size_t)ilen > size) break;
+            const uint8_t *w = e + p + 4;
+            p += 4 + 4 * (size_t)ilen;
+            if (!(mode & 4)) continue;                 /* only textured prims in these models */
+            const int quad = (mode & 8) != 0, gour = (mode & 0x10) != 0, unlit = (mode & 0x80) != 0;
+            const unsigned nvx = quad ? 4u : 3u;
+            unsigned at = nvx * 2;                     /* halfwords: uv / cba / tsb first */
+            uint8_t rgb[3] = { 128, 128, 128 };
+            if (unlit) { memcpy(rgb, w + 2 * at, 3); at += 2; }
+            unsigned vi[4];
+            for (unsigned j = 0; j < nvx; ++j)
+                vi[j] = unlit ? u16(w + 2 * (at + j)) : gour ? u16(w + 2 * (at + 2 * j + 1)) : u16(w + 2 * (at + 1 + j));
+            const unsigned cba = u16(w + 2), tsb = u16(w + 6);
+            char file[32];
+            unsigned tu[4], tv[4];
+            int bad = 0;
+            for (unsigned j = 0; j < nvx; ++j) {
+                char fj[32];
+                if (vi[j] >= nv || !pic_at(cba, tsb, w[4 * j], w[4 * j + 1], fj, &tu[j], &tv[j])) { bad = 1; break; }
+                if (!j) memcpy(file, fj, sizeof file);
+            }
+            if (bad) continue;
+            const unsigned order[2][3] = { { 0, 1, 2 }, { 1, 3, 2 } };
+            for (unsigned tri = 0; tri < (quad ? 2u : 1u); ++tri) {
+                fprintf(f, "t %s", file);
+                for (unsigned j = 0; j < 3; ++j) {
+                    const unsigned k = order[tri][j];
+                    const uint8_t *v = e + 0x18 + vt + 8 * vi[k];
+                    fprintf(f, "  %d %d %d %u %u", (int16_t)u16(v), (int16_t)u16(v + 2), (int16_t)u16(v + 4), tu[k], tv[k]);
+                }
+                fprintf(f, "  %u %u %u %u\n", rgb[0], rgb[1], rgb[2], (mode & 2) ? ((tsb >> 5) & 3) + 1 : 0);
+            }
+        }
+        ok = fclose(f) == 0;
+    }
+    free(d);
+    return ok;
+}
+
 int acr_export_moa_fx(const char *unpacked_dir, const char *out_dir, char *err, size_t err_size) {
     char path[1200];
     snprintf(path, sizeof path, "%s/GG/COM/RTIM/061.bin", unpacked_dir);
@@ -205,6 +305,7 @@ int acr_export_moa_fx(const char *unpacked_dir, const char *out_dir, char *err, 
     int ok = export_fx(d, n, out_dir);
     free(d);
     if (ok) ok = export_atlas(unpacked_dir, out_dir);
+    if (ok) ok = export_fx_models(unpacked_dir, out_dir);
     if (!ok && err) snprintf(err, err_size, "could not write the effect pictures in %s", out_dir);
     return ok;
 }

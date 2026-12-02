@@ -4488,6 +4488,7 @@ int main(int argc, char **argv) {
             l2_was[k] = l2;
         }
         /* Testing aid: ACR_HOLD="move,turn,strafe,boost[,fire[,blade_ms[,look]]]" holds those
+         * (fire 2 = pressed and let go every 0.4 s, for missiles and semi-auto cannons)
          * inputs (and presses the blade once, blade_ms after start);
          * ACR_SHOT=file.bmp ACR_SHOT_MS=2000 saves a picture and quits. */
         const char *hold = SDL_getenv("ACR_HOLD");
@@ -4500,7 +4501,7 @@ int main(int argc, char **argv) {
             if (v[5] >= 0 && !blade_done && SDL_GetTicks() >= (Uint64)v[5]) { blade_pressed[0] = 1; blade_done = 1; }
             in2[0].move = (int8_t)v[0]; in2[0].turn = (int8_t)v[1]; in2[0].strafe = (int8_t)v[2];
             in2[0].boost = (uint8_t)v[3];
-            hold_fire = v[4];
+            hold_fire = v[4] == 2 ? (int)((SDL_GetTicks() / 400) & 1) : v[4];   /* 2: press and release, 0.4 s each */
         }
         acr_gen1_actions act[ACR_GEN1_MAX_FIGHTERS] = { { 0 } };
         act[0].fire = (uint8_t)(hold_fire || (!mod[0] && controls_key_held(CK_FIRE)) ||

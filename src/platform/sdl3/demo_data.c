@@ -332,6 +332,10 @@ int demo_load(const char *import_dir, const int parts[SLOT_COUNT], demo_ac *out,
                     lk->debris = get_u32(t, e, "hit_debris", 0);
                     w->blast = lk->blast;
                     w->blast_on = (uint8_t)(lk->family == FX_FAM_MODEL && (lk->blast == 0 || lk->blast == 5));
+                    /* AW-XC65 (energy streak drawn with the smoke cloud, sprite 34): its
+                     * shot ends in explosion record 11 where it meets a wall or the floor,
+                     * not on an AC (MoA energy shot update 0x8008D68C). */
+                    if (lk->family == FX_FAM_ENERGY && lk->sprite == 34) { w->blast = 11; w->blast_on = 1; }
                     w->timed = lk->timed;
                 }
             }

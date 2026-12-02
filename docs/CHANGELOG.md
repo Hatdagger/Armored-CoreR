@@ -2,6 +2,44 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-01: Explosion spheres; large, vertical and WM-AT missiles blast
+
+**Why.** Owner: weapons that explode didn't seem to explode, notably the grenade launchers, WM-AT and the vertical
+missiles. The disc ends them in a 3D explosion model (a growing fire sphere); ACR drew a small sprite fireball for
+the grenades and only the hit flash for the missiles, and those missiles had no blast at all.
+
+**Now.**
+- **Looks.** acr-import writes the VS engine's effect models (FDAT 205, bank slots 48-65) as `fx/model-NN.txt`;
+  slot 50 is the explosion sphere. Every blast in the fight is drawn as that sphere, additive with the fire
+  picture, at a random turn, growing and fading by its explosion record (MoA table `0x8009332C`, update
+  `0x8008A33C`): #0 15 ticks (WG-PB26, AW-DC/2, WC-GN230, WC-IR24; the timed shells three of them, 3 ticks apart),
+  #5 10 ticks (medium model shots, missiles), #18 20 ticks (WM-AT). Drawn at the splash's radius (scale / 4); the
+  game's draw may make it bigger (`docs/research/gen1-explosions.md`). The sprite fireballs stay for imports without
+  the models; flash words are unchanged.
+- **Fight.** Missiles of flight kinds 2-7 (WM-L201, WM-X201 / XCS-9900 before they split, WM-SMSS24, WM-AT) end in a
+  blast where they hit (MoA `0x800896A0` -> `0x8008C50C`): record 5, WM-AT record 18 (out to about 3,700), with
+  attack / 8 and impact / 4; the shooter can be caught, as with the other blasts. Small missiles and a split
+  missile's four children don't.
+- Older imports get the models on the next start (mailed as "EXPLOSION MODELS"); no re-import needed.
+- **Weapon arms.** AW-DC/2 (arm grenade, record 0) and AW-XC5500 (record 5) get the spheres like the other model
+  shots. **AW-XC65** (the plasma arm) now bursts into a medium sphere (record 11, sized as #5) with attack / 8 when
+  its shot ends on a wall or the floor; a hit on an AC stays its plain hit (MoA energy shot update `0x8008D68C`:
+  only the smoke-cloud shot, sprite 34, does this). AW-RF105, AW-RF120 and AW-R/4 have no explosion model on the
+  disc (their hit is the fireball flash), unchanged.
+- **Timed shells in flight** (WC-GN230, WC-IR24): the white lens flare (sprite 35, size 500) sits on the shell
+  every tick (MoA shell update `0x80089C70`), on top of the warm glow; no smoke trail (the disc makes none).
+- **Timed shell sounds**: fired at 120 (was 110), and the burst is the big explosion at 127 (was 70). WC-IR24's
+  burst made no sound at all (its type, LASER CANNON, wasn't on the blast list). The disc has no separate flight
+  sound: what plays through the flight is the 1.2 s cannon-shot sample (#12) from firing.
+- Testing aid: `ACR_HOLD` fire value 2 presses and lets go every 0.4 s (missiles, semi-auto cannons).
+
+**Replays / online.** `ACR_REPLAY_RULES` 20 -> 21; both players need this build.
+
+**Way back.** Revert this commit. Fight only: `spawn_blast`'s missile branch (`acr_gen1_battle.c`) and rules 20.
+Looks only: the `g_dome_tris` early return in `model_blast` and the `domes_draw()` call (`fx.c`).
+
+**Checked.** All test suites; new test (WM-AT-style missile blasts as #18 for about attack / 8 more, a small
+missile doesn't). Headless frames of WC-GN230, WM-AT and WM-SMSS24 on map 00. Not play-tested.
 ## 2026-12-01: Windows: no console window for curl during online play
 
 **Why.** Owner's tester (Windows, hosting a lobby): a black `C:\Windows\SYSTEM32\curl.exe` window kept popping up

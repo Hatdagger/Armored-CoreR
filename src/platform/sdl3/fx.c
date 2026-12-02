@@ -118,6 +118,13 @@ static int g_ntc;
 static int g_atlas_ok;
 
 static uint32_t load_png(const char *path, int *w, int *h);
+/* The explosion spheres (below, before fx_draw). */
+static int g_dome_tris;
+static void dome_load(const char *dir);
+static void domes_reset(void);
+static void domes_watch(const acr_gen1_battle *b);
+static void domes_age(float dt);
+
 
 static int tex_slot(const char *dir, const char *file) {
     for (int i = 0; i < g_ntc; ++i) if (!SDL_strcmp(g_tc[i].file, file)) return i;
@@ -199,6 +206,7 @@ int fx_load(const char *import_dir) {
         if (!g_tex[i]) { g_tex_w[i] = g_tex_h[i] = 1; found = 0; }
     }
     if (!g_atlas_ok) atlas_load(import_dir);
+    if (!g_dome_tris) dome_load(import_dir);
     return found;
 }
 
@@ -334,6 +342,7 @@ void fx_reset(void) {
     memset(g_feet_ok, 0, sizeof g_feet_ok);
     memset(g_seen, 0, sizeof g_seen);
     g_seen_primed = 0;
+    domes_reset();
     memset(g_ghost, 0, sizeof g_ghost);
     memset(g_unit_down, 0, sizeof g_unit_down);
     g_ap_ok = 0;
@@ -433,6 +442,7 @@ static int spark_burst(const float p[3]) {
 static void model_blast(int k, const float p[3]) {
     const fx_look *l = g_seen[k].fl;
     if (!l || l->family != FX_FAM_MODEL) return;
+    if (g_dome_tris && (l->timed || l->blast == 0 || l->blast == 5)) return;   /* the fight's blast draws the sphere */
     if (l->timed) {
         for (int n = 0; n < 3; ++n) explosion(p, 1.9f, n * 3 * FX_TICK_MS);
         return;
@@ -757,6 +767,8 @@ void fx_update(const acr_gen1_battle *b, uint64_t now_ns) {
     if (dt > 100.0f) dt = 100.0f;
     g_last_ns = now_ns;
     g_now_ms += dt;
+    domes_age(dt);
+    domes_watch(b);
 
     /* Wrecks that keep smoking (a mission spec's smoke_emitter; mission 15's
      * point handler 0x800A2364): every 8th tick while the player is within
@@ -834,7 +846,8 @@ void fx_update(const acr_gen1_battle *b, uint64_t now_ns) {
         g_seen[k].travelled = s->travelled;
         g_seen[k].age = s->age;
         memcpy(g_seen[k].p, p, sizeof g_seen[k].p);
-        if (!s->missile && g_seen[k].look && g_seen[k].look->look == LOOK_ROCKET) missile_trail(k, dt, 1);
+        if (!s->missile && g_seen[k].look && g_seen[k].look->look == LOOK_ROCKET &&
+            !(g_seen[k].fl && g_seen[k].fl->timed)) missile_trail(k, dt, 1);   /* timed shells: their flare, no smoke */
         if (s->missile) {
             /* missiles: the heading's step for the hit test */
             const float len = sqrtf(st[0] * st[0] + st[1] * st[1] + st[2] * st[2]);
@@ -1259,6 +1272,133 @@ static void draw_shadows(const acr_gen1_battle *b) {
     if (g_n) { acr_render_mesh(g_v, g_n, shadow_tex(), ACR_MESH_SEMI); g_n = 0; }
 }
 
+/* The explosion sphere (MoA explosion table 0x8009332C, spawner 0x8008C50C,
+ * update 0x8008A33C): effect model 50 (FDAT 205), a unit sphere 4,096
+ * across textured with the fire picture, drawn additive (pool kind 4, a
+ * rigid model at a random turn). Each tick its scale grows by `growth`,
+ * which changes by `change`; its colour starts at 240 and changes by
+ * `dcol` a tick (bytes +0x22 / +0x26). The splash it carries reaches
+ * scale / 4 (the fight's acr_gen1_blast), and the sphere is drawn that
+ * size here: the draw scales the 4,096 sphere by scale / 4,096, which
+ * taken literally would be 4 x the splash; to check against the game.
+ * Records: 0 big (grenades, timed shells), 5 medium (model shots,
+ * missile flight kinds 2-4), 18 WM-AT. A timed shell's burst is three of
+ * them, three ticks apart (0x80080130); only the first hurts. */
+#define FX_DOMES 24
+#define FX_DOME_TRIS 96
+typedef struct { uint8_t tex; float p[3][3], uv[3][2]; uint8_t rgb[3]; } dome_tri;
+static dome_tri g_dome_tri[FX_DOME_TRIS];
+typedef struct { uint8_t rec; float start, growth, change, life, dcol; } dome_rec;
+static const dome_rec k_dome[3] = {
+    { 0, 100, 512, -26, 15, -15 }, { 5, 100, 400, -40, 10, -22 }, { 18, 200, 1000, -29, 20, -11 },
+};
+static struct { uint8_t on, kind; float p[3], age, m[9]; } g_dome[FX_DOMES];
+static struct { uint8_t active, life; } g_blast_seen[ACR_GEN1_MAX_BLASTS];
+
+static void dome_load(const char *dir) {
+    char path[1024];
+    SDL_snprintf(path, sizeof path, "%s/fx/model-50.txt", dir);
+    size_t size = 0;
+    char *txt = SDL_LoadFile(path, &size);
+    if (!txt) return;
+    g_dome_tris = 0;
+    for (char *line = txt; line && *line && g_dome_tris < FX_DOME_TRIS;) {
+        char *next = SDL_strchr(line, '\n');
+        if (next) *next++ = 0;
+        char file[24];
+        int c[15];
+        unsigned r, g, b, semi;
+        if (line[0] == 't' &&
+            SDL_sscanf(line, "t %23s %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %u %u %u %u", file,
+                       &c[0], &c[1], &c[2], &c[3], &c[4], &c[5], &c[6], &c[7], &c[8], &c[9],
+                       &c[10], &c[11], &c[12], &c[13], &c[14], &r, &g, &b, &semi) == 20) {
+            const int t = tex_slot(dir, file);
+            if (t >= 0) {
+                dome_tri *d = &g_dome_tri[g_dome_tris++];
+                d->tex = (uint8_t)t;
+                for (int j = 0; j < 3; ++j) {
+                    const int *v = c + 5 * j;
+                    d->p[j][0] = (float)v[0] / 4096.0f; d->p[j][1] = -(float)v[1] / 4096.0f; d->p[j][2] = (float)v[2] / 4096.0f;
+                    d->uv[j][0] = ((float)v[3] + 0.5f) / (float)g_tc[t].w;
+                    d->uv[j][1] = ((float)v[4] + 0.5f) / (float)g_tc[t].h;
+                }
+                d->rgb[0] = (uint8_t)r; d->rgb[1] = (uint8_t)g; d->rgb[2] = (uint8_t)b;
+            }
+        }
+        line = next;
+    }
+    SDL_free(txt);
+}
+
+static void dome_spawn(const float p[3], int rec, float delay_ms) {
+    if (!g_dome_tris) return;
+    int i = 0;
+    while (i < FX_DOMES && g_dome[i].on) ++i;
+    if (i == FX_DOMES) return;
+    g_dome[i].on = 1;
+    g_dome[i].kind = (uint8_t)(rec == 18 ? 2 : rec == 5 || rec == 11 ? 1 : 0);
+    memcpy(g_dome[i].p, p, sizeof g_dome[i].p);
+    g_dome[i].age = -delay_ms;
+    /* a random turn on all three axes, as the spawner sets */
+    const float a = rnd() * 6.2832f, b = rnd() * 6.2832f, c = rnd() * 6.2832f;
+    const float ca = cosf(a), sa = sinf(a), cb = cosf(b), sb = sinf(b), cc = cosf(c), sc = sinf(c);
+    const float m[9] = { cb * cc, -cb * sc, sb, sa * sb * cc + ca * sc, -sa * sb * sc + ca * cc, -sa * cb,
+                         -ca * sb * cc + sa * sc, ca * sb * sc + sa * cc, ca * cb };
+    memcpy(g_dome[i].m, m, sizeof m);
+}
+
+/* New blasts in the fight become spheres where they are. */
+static void domes_watch(const acr_gen1_battle *b) {
+    for (int k = 0; k < ACR_GEN1_MAX_BLASTS; ++k) {
+        const acr_gen1_blast *bl = &b->blast[k];
+        const int fresh = bl->active && (!g_blast_seen[k].active || bl->life > g_blast_seen[k].life);
+        g_blast_seen[k].active = bl->active;
+        g_blast_seen[k].life = bl->life;
+        if (!fresh) continue;
+        const float p[3] = { (float)bl->x / 64.0f, -(float)bl->y / 64.0f, (float)bl->z / 64.0f };
+        const int n = bl->burst ? bl->burst : 1;
+        for (int j = 0; j < n; ++j) dome_spawn(p, bl->rec, (float)(3 * j) * FX_TICK_MS);
+    }
+}
+
+static void domes_draw(void) {
+    for (int i = 0; i < FX_DOMES; ++i) {
+        if (!g_dome[i].on || g_dome[i].age < 0) continue;
+        const dome_rec *r = &k_dome[g_dome[i].kind];
+        const float t = g_dome[i].age / FX_TICK_MS;
+        if (t >= r->life) { g_dome[i].on = 0; continue; }
+        const float scale = r->start + r->growth * t + r->change * t * (t - 1.0f) * 0.5f;
+        const float rad = scale * 0.25f;
+        float col = 240.0f + r->dcol * t;
+        if (col < 0) col = 0;
+        const float *m = g_dome[i].m, *c = g_dome[i].p;
+        for (int k = 0; k < g_dome_tris; ++k) {
+            const dome_tri *d = &g_dome_tri[k];
+            if (g_n + 3 > FX_VERTS) break;
+            for (int j = 0; j < 3; ++j) {
+                const float *q = d->p[j];
+                acr_vtx *v = &g_v[g_n++];
+                v->x = c[0] + (m[0] * q[0] + m[1] * q[1] + m[2] * q[2]) * rad;
+                v->y = c[1] + (m[3] * q[0] + m[4] * q[1] + m[5] * q[2]) * rad;
+                v->z = c[2] + (m[6] * q[0] + m[7] * q[1] + m[8] * q[2]) * rad;
+                const uint8_t lv = ps1((uint8_t)(col * d->rgb[0] / 128.0f > 255 ? 255 : col * d->rgb[0] / 128.0f));
+                v->r = v->g = v->b = lv; v->a = 255;
+                v->u = d->uv[j][0]; v->v = d->uv[j][1];
+            }
+            if (k + 1 == g_dome_tris || g_dome_tri[k + 1].tex != d->tex) flush_tex(g_tc[d->tex].tex, B_ADD);
+        }
+    }
+}
+
+static void domes_age(float dt) {
+    for (int i = 0; i < FX_DOMES; ++i) if (g_dome[i].on) g_dome[i].age += dt;
+}
+
+static void domes_reset(void) {
+    memset(g_dome, 0, sizeof g_dome);
+    memset(g_blast_seen, 0, sizeof g_blast_seen);
+}
+
 void fx_draw(const acr_gen1_battle *b, const float eye[3], const float fwd[3]) {
     draw_shadows(b);
     float f[3] = { fwd[0], fwd[1], fwd[2] }, right[3], up[3];
@@ -1426,6 +1566,7 @@ void fx_draw(const acr_gen1_battle *b, const float eye[3], const float fwd[3]) {
         }
     }
     flush(SH_SHOTS, B_ADD);
+    domes_draw();                       /* explosion spheres */
     for (int k = 0; k < acr_gen1_battle_fighters(b); ++k) {
         if (!g_boosting[k]) continue;
         fx_rig r;
@@ -1452,6 +1593,21 @@ void fx_draw(const acr_gen1_battle *b, const float eye[3], const float fwd[3]) {
         }
     }
     flush(SH_GLOW, B_ADD);
+    /* Timed shells (WC-GN230, WC-IR24) in flight: each tick the shell update
+     * (MoA 0x80089C70 -> 0x8008A660) puts the white lens flare (sprite 35)
+     * on the shell, size 500, for that tick only, and lights the area warm
+     * white (0x8005B96C, fac896, 1600: the glow above). */
+    if (g_atlas_ok && g_atlas[35].ok) {
+        for (int k = 0; k < ACR_GEN1_MAX_SHOTS; ++k) {
+            const fx_look *fl = g_seen[k].on && b->shot[k].active ? g_seen[k].fl : NULL;
+            if (!fl || !fl->timed) continue;
+            float p[3];
+            shot_pos(&b->shot[k], p);
+            const atlas_ent *a = &g_atlas[35];
+            billboard_atlas(p, 500.0f * flick, 0, right, up, 35, ps1(a->r), ps1(a->g), ps1(a->b), 255);
+        }
+        flush_tex(g_tc[g_atlas[35].tex].tex, B_ADD);
+    }
 
     /* The blade: a light beam out of the hand along the forearm, its core
      * white, with a fading sheet over the last ~0.1 s of the slash. */

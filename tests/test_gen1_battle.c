@@ -1133,6 +1133,50 @@ int main(void) {
         EXPECT(vb.shot[si].active && top_y < y_launch - 300 * 64);
     }
 
+    /* Missile blasts (MoA 0x800896A0 -> 0x8008C50C): flight kinds 2-7 end
+     * in an explosion (#5, WM-AT's kind 5: #18) worth attack / 8 more;
+     * small missiles (kind 0) don't. */
+    for (int kind = 0; kind <= 5; kind += 5) {
+        static acr_gen1_battle mb;
+        setup(&mb, 3000);
+        acr_gen1_weapon mw = small_missile();
+        mw.attack = 9830; mw.impact = 64; mw.max_locks = 1;
+        if (kind == 5) mw.flight = (acr_gen1_flight){ 180, 200, 30, 100, 50, 1024, 5 };
+        mb.f[0].weapons = 1; mb.f[0].weapon[0] = mw; mb.f[0].ammo[0] = 1;
+        int rec = -1, t = 0;
+        while (t++ < 400 && mb.f[1].ap == 8384) {
+            acr_gen1_battle_step(&mb, none, t & 1 ? fire : idle);
+            for (int q = 0; q < ACR_GEN1_MAX_BLASTS; ++q) if (mb.blast[q].active) rec = mb.blast[q].rec;
+        }
+        for (int q = 0; q < 30; ++q) {
+            acr_gen1_battle_step(&mb, none, idle);
+            for (int r = 0; r < ACR_GEN1_MAX_BLASTS; ++r) if (mb.blast[r].active) rec = mb.blast[r].rec;
+        }
+        const int32_t took = 8384 - mb.f[1].ap, direct = acr_gen1_hit_ap(9830, 27);
+        if (kind == 0) EXPECT(took == direct && rec == -1);
+        else EXPECT(rec == 18 && took > direct && took <= direct + acr_gen1_hit_ap(9830 >> 3, 27) + 1);
+        if (kind && !(rec == 18 && took > direct)) printf("  missile blast kind %d: rec %d took %d direct %d\n", kind, rec, took, direct);
+    }
+
+    /* AW-XC65's blast (#11) is for walls and the floor: a hit on an AC is
+     * its plain hit, no blast (MoA 0x8008D68C). */
+    {
+        static acr_gen1_battle xb;
+        acr_gen1_actions fire2[2] = { { 1, 0, 0, 0 }, { 0 } }, na4[2] = { { 0 }, { 0 } };
+        const acr_gen1_input none4[2] = { { 0 }, { 0 } };
+        setup(&xb, 1500);
+        xb.f[0].weapons = 1; xb.f[0].weapon[0] = rifle(); xb.f[0].ammo[0] = 1;
+        xb.f[0].weapon[0].attack = 2322; xb.f[0].weapon[0].energy = 1;
+        xb.f[0].weapon[0].blast_on = 1; xb.f[0].weapon[0].blast = 11;
+        int blasts = 0;
+        for (int k = 0; k < 40; ++k) {
+            acr_gen1_battle_step(&xb, none4, k < 6 ? fire2 : na4);
+            for (int q = 0; q < ACR_GEN1_MAX_BLASTS; ++q) blasts += xb.blast[q].active;
+        }
+        EXPECT(xb.f[1].ap == 8384 - acr_gen1_hit_ap(2322, 32) && blasts == 0);
+        if (blasts) printf("  XC65 blast on an AC hit\n");
+    }
+
     {   /* AC bodies: walking, then ground boosting, straight at another AC
          * doesn't go through it (no AC-AC bodies before 2026-11-27). */
         static acr_gen1_battle c;
