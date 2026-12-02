@@ -4538,16 +4538,19 @@ int main(int argc, char **argv) {
             if (l2 && !l2_was[k] && !back_held) blade_pressed[k] = 1;
             l2_was[k] = l2;
         }
-        /* Testing aid: ACR_HOLD="move,turn,strafe,boost[,fire[,blade_ms[,look]]]" holds those
+        /* Testing aid: ACR_HOLD="move,turn,strafe,boost[,fire[,blade_ms[,look[,switch_ms...]]]]" holds those
          * (fire 2 = pressed and let go every 0.4 s, for missiles and semi-auto cannons)
-         * inputs (and presses the blade once, blade_ms after start);
+         * inputs (and presses the blade once, blade_ms after start; weapon
+         * switch once at each switch_ms, up to 4, colon-separated);
          * ACR_SHOT=file.bmp ACR_SHOT_MS=2000 saves a picture and quits. */
         const char *hold = SDL_getenv("ACR_HOLD");
         int hold_fire = 0;
         if (hold) {
-            int v[7] = { 0, 0, 0, 0, 0, -1, 0 };
-            static int blade_done;
-            SDL_sscanf(hold, "%d,%d,%d,%d,%d,%d,%d", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5], &v[6]);
+            int v[7] = { 0, 0, 0, 0, 0, -1, 0 }, sw[4] = { -1, -1, -1, -1 };
+            static int blade_done, sw_done;
+            SDL_sscanf(hold, "%d,%d,%d,%d,%d,%d,%d,%d:%d:%d:%d", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5], &v[6],
+                       &sw[0], &sw[1], &sw[2], &sw[3]);
+            if (sw_done < 4 && sw[sw_done] >= 0 && SDL_GetTicks() >= (Uint64)sw[sw_done]) { switch_pressed[0] = 1; ++sw_done; }
             in2[0].look = (int8_t)v[6];
             if (v[5] >= 0 && !blade_done && SDL_GetTicks() >= (Uint64)v[5]) { blade_pressed[0] = 1; blade_done = 1; }
             in2[0].move = (int8_t)v[0]; in2[0].turn = (int8_t)v[1]; in2[0].strafe = (int8_t)v[2];
@@ -5222,6 +5225,8 @@ int main(int argc, char **argv) {
             g_muzzle_parts[k] = !wk || wk->kind == ACR_GEN1_BLADE ? 0
                               : wk->mount == ACR_GEN1_MOUNT_HAND ? 1u << ACR_PART_HAND
                               : wk->mount == ACR_GEN1_MOUNT_ARMS ? 1u << ACR_PART_ARMS
+                              : wk->back_side == 1 ? 1u << ACR_PART_BACK_RIGHT     /* its own barrel */
+                              : wk->back_side == 0 ? 1u << ACR_PART_BACK_LEFT
                               : (1u << ACR_PART_BACK_LEFT) | (1u << ACR_PART_BACK_RIGHT);
             fk->muzzle_set = (uint8_t)g_muzzle[k].ok;
             if (g_muzzle[k].ok)

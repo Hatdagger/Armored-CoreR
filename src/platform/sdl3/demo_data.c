@@ -396,7 +396,13 @@ int demo_load(const char *import_dir, const int parts[SLOT_COUNT], demo_ac *out,
                 /* Aim table (detail +3; "firing_anim" in older part files' notes)
                  * and its axis: the gun routine passes fire pattern bit 3, the
                  * cannon routine always y (VS 0x80080FB4, 0x80081CE4). */
-                const long aim = get_int(t, e, "firing_anim", 255);
+                long aim = get_int(t, e, "firing_anim", 255);
+                /* The right back slot's table is the next one (slot +10 =
+                 * detail +3, +1 on the right back slot: 1/2 raised, 3/4
+                 * cannon stance, 5/6 aiming). Without it a right-side unit
+                 * raised the left one (owner, 2026-12-01). A two-slot unit
+                 * (255, none) sits in the left weapon slot. */
+                if (s == SLOT_BACK_R && aim >= 0 && aim < 254) ++aim;
                 w->aim_table = (uint8_t)(aim < 0 || aim > 254 ? 255 : aim);
                 w->aim_y = (uint8_t)((pattern & 8) != 0 || kind == 2);
                 w->speed = (int32_t)get_int(t, e, "shot_speed", 700);
@@ -409,6 +415,10 @@ int demo_load(const char *import_dir, const int parts[SLOT_COUNT], demo_ac *out,
                     w->spread = (uint16_t)(spr < 0 || spr > 1023 ? 0 : spr);
                 }
                 w->stance = (uint8_t)get_int(t, e, "stance", 0);
+                /* Which shoulder: 0 left, 1 right, 2 a two-slot unit (both).
+                 * Missiles launch from it; every back weapon's muzzle is its
+                 * own barrel (main.c g_muzzle_parts). */
+                w->back_side = (uint8_t)((s == SLOT_BACK_L || s == SLOT_BACK_R) && parts[s] >= 52 ? 2 : s == SLOT_BACK_R ? 1 : 0);
                 /* Cannon kick: base recoil (detail +2) and the cannon table's
                  * +2 for the model (32 for most; imports before the weapons
                  * pass lack it: 32). Finished after the compile, below. */
@@ -420,7 +430,6 @@ int demo_load(const char *import_dir, const int parts[SLOT_COUNT], demo_ac *out,
                 if (w->kind == ACR_GEN1_MISSILE) {
                     w->volley_a = (uint8_t)get_int(t, e, "volley_a", 1);
                     w->volley_b = (uint8_t)get_int(t, e, "volley_b", 0);
-                    w->back_side = (uint8_t)((s == SLOT_BACK_L || s == SLOT_BACK_R) && parts[s] >= 52 ? 2 : s == SLOT_BACK_R ? 1 : 0);
                     w->ignition = (uint8_t)get_int(t, e, "ignition_delay", 1);
                     w->spread_pitch = (uint16_t)get_int(t, e, "spread_pitch", 0);
                     w->spread_yaw = (uint16_t)get_int(t, e, "spread_yaw", 0);
