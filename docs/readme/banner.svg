@@ -1,0 +1,80 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 420" width="1200" height="420">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#050807"/>
+      <stop offset="0.7" stop-color="#0c1a12"/>
+      <stop offset="1" stop-color="#123020"/>
+    </linearGradient>
+    <pattern id="scan" width="4" height="4" patternUnits="userSpaceOnUse">
+      <rect width="4" height="2" fill="#000" opacity="0.35"/>
+    </pattern>
+    <radialGradient id="glow" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#ffb000" stop-opacity="0.9"/>
+      <stop offset="1" stop-color="#ff5a00" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="1200" height="420" rx="18" fill="url(#sky)"/>
+  <!-- floor grid -->
+  <g stroke="#1f6b3a" stroke-width="1.5" opacity="0.7">
+    <line x1="0" y1="330" x2="1200" y2="330"/>
+    <line x1="0" y1="350" x2="1200" y2="350"/>
+    <line x1="0" y1="376" x2="1200" y2="376"/>
+    <line x1="0" y1="410" x2="1200" y2="410"/>
+    <line x1="600" y1="330" x2="600" y2="420"/>
+    <line x1="500" y1="330" x2="300" y2="420"/>
+    <line x1="400" y1="330" x2="0" y2="420"/>
+    <line x1="700" y1="330" x2="900" y2="420"/>
+    <line x1="800" y1="330" x2="1200" y2="420"/>
+    <line x1="300" y1="330" x2="-300" y2="420"/>
+    <line x1="900" y1="330" x2="1500" y2="420"/>
+  </g>
+
+  <!-- original mech silhouette (right side) -->
+  <g transform="translate(905,52)">
+    <ellipse cx="70" cy="278" rx="95" ry="10" fill="#000" opacity="0.5"/>
+    <!-- boost flames -->
+    <ellipse cx="22" cy="150" rx="26" ry="34" fill="url(#glow)"/>
+    <ellipse cx="118" cy="150" rx="26" ry="34" fill="url(#glow)"/>
+    <g fill="#1b2a22" stroke="#39ff6a" stroke-width="3" stroke-linejoin="round">
+      <!-- legs -->
+      <polygon points="38,170 64,170 60,214 72,272 30,272 40,214"/>
+      <polygon points="82,170 108,170 104,214 114,272 74,272 84,214"/>
+      <!-- core -->
+      <polygon points="20,86 124,86 134,120 112,174 32,174 10,120"/>
+      <!-- head -->
+      <polygon points="52,48 92,48 98,78 46,78"/>
+      <!-- shoulder missile pod -->
+      <rect x="92" y="54" width="44" height="30" rx="3"/>
+      <!-- left arm + rifle -->
+      <polygon points="-8,92 18,92 18,150 -6,150"/>
+      <rect x="-60" y="138" width="70" height="14" rx="2"/>
+      <!-- right arm + blade -->
+      <polygon points="126,92 152,92 150,150 126,150"/>
+    </g>
+    <rect x="58" y="58" width="28" height="6" fill="#ffb000"/>
+    <g fill="#39ff6a"><rect x="98" y="60" width="8" height="8"/><rect x="110" y="60" width="8" height="8"/><rect x="122" y="60" width="8" height="8"/><rect x="98" y="72" width="8" height="8"/><rect x="110" y="72" width="8" height="8"/><rect x="122" y="72" width="8" height="8"/></g>
+    <!-- laser blade -->
+    <rect x="146" y="146" width="10" height="84" rx="5" fill="#7fe8ff" opacity="0.9" transform="rotate(-25 151 150)"/>
+    <!-- muzzle flash + shot -->
+    <circle cx="-64" cy="145" r="12" fill="#ffd35a"/>
+    <rect x="-250" y="141" width="160" height="8" rx="4" fill="#ffd35a" opacity="0.75"/>
+  </g>
+
+  <!-- lock box -->
+  <g transform="translate(640,190)" fill="none" stroke="#ff3b3b" stroke-width="4">
+    <path d="M0 22 V0 H22"/><path d="M98 0 H120 V22"/><path d="M0 78 V100 H22"/><path d="M98 100 H120 V78"/>
+    <text x="34" y="-10" font-family="DejaVu Sans Mono, Consolas, monospace" font-size="24" font-weight="bold" fill="#ff3b3b" stroke="none">LOCK</text>
+  </g>
+
+  <!-- title -->
+  <g font-family="DejaVu Sans Mono, Consolas, Menlo, monospace" font-weight="bold">
+    <text x="60" y="130" font-size="84" fill="#39ff6a" letter-spacing="2">ARMORED</text>
+    <text x="60" y="222" font-size="84" fill="#39ff6a" letter-spacing="2">CORE<tspan fill="#ffb000"> [R]</tspan></text>
+    <text x="64" y="282" font-size="30" fill="#e8ffe9">Build a mech. Climb the arena.</text>
+    <text x="64" y="320" font-size="30" fill="#e8ffe9">Fight your friends.</text>
+  </g>
+  <text x="64" y="58" font-family="DejaVu Sans Mono, Consolas, monospace" font-size="20" fill="#ffb000" letter-spacing="4">FAN-MADE GEN 1 ENGINE</text>
+
+  <rect width="1200" height="420" rx="18" fill="url(#scan)"/>
+  <rect x="3" y="3" width="1194" height="414" rx="16" fill="none" stroke="#39ff6a" stroke-width="3" opacity="0.6"/>
+</svg>

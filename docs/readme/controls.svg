@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 300" width="1200" height="300">
+  <defs>
+    <pattern id="scan" width="4" height="4" patternUnits="userSpaceOnUse"><rect width="4" height="2" fill="#000" opacity="0.3"/></pattern>
+    <g id="pad">
+      <path d="M40 40 Q20 40 14 90 L6 170 Q4 200 34 200 Q54 200 70 160 L110 186 H330 L370 160 Q386 200 406 200 Q436 200 434 170 L426 90 Q420 40 400 40 Z" fill="#1b2a22" stroke="#e8ffe9" stroke-width="3"/>
+    </g>
+  </defs>
+  <g font-family="DejaVu Sans Mono, Consolas, Menlo, monospace" font-weight="bold" text-anchor="middle">
+    <!-- CLASSIC -->
+    <g transform="translate(20,10)">
+      <rect width="560" height="280" rx="16" fill="#0c1a12" stroke="#39ff6a" stroke-width="3"/>
+      <text x="280" y="44" font-size="32" fill="#39ff6a">CLASSIC</text>
+      <g transform="translate(60,46)">
+        <use href="#pad"/>
+        <!-- d-pad lit -->
+        <g fill="#39ff6a"><rect x="90" y="62" width="22" height="66"/><rect x="68" y="84" width="66" height="22"/></g>
+        <!-- sticks dim -->
+        <circle cx="170" cy="150" r="20" fill="#0c1a12" stroke="#e8ffe9" stroke-width="2" opacity="0.4"/>
+        <circle cx="270" cy="150" r="20" fill="#0c1a12" stroke="#e8ffe9" stroke-width="2" opacity="0.4"/>
+        <g fill="#0c1a12" stroke="#e8ffe9" stroke-width="2"><circle cx="340" cy="70" r="12"/><circle cx="364" cy="94" r="12"/><circle cx="340" cy="118" r="12"/><circle cx="316" cy="94" r="12"/></g>
+      </g>
+      <text x="280" y="268" font-size="20" fill="#e8ffe9">like the PS1: d-pad moves &amp; turns</text>
+    </g>
+    <!-- DUAL ANALOG -->
+    <g transform="translate(620,10)">
+      <rect width="560" height="280" rx="16" fill="#0c1a12" stroke="#ffb000" stroke-width="3"/>
+      <text x="280" y="44" font-size="32" fill="#ffb000">DUAL ANALOG</text>
+      <g transform="translate(60,46)">
+        <use href="#pad"/>
+        <g fill="#0c1a12" stroke="#e8ffe9" stroke-width="2" opacity="0.4"><rect x="90" y="62" width="22" height="66"/><rect x="68" y="84" width="66" height="22"/></g>
+        <!-- sticks lit -->
+        <circle cx="170" cy="150" r="24" fill="#ffb000"/>
+        <circle cx="270" cy="150" r="24" fill="#ffb000"/>
+        <text x="170" y="157" font-size="16" fill="#0c1a12">MOVE</text>
+        <text x="270" y="157" font-size="16" fill="#0c1a12">AIM</text>
+        <g fill="#0c1a12" stroke="#e8ffe9" stroke-width="2"><circle cx="340" cy="70" r="12"/><circle cx="364" cy="94" r="12"/><circle cx="340" cy="118" r="12"/><circle cx="316" cy="94" r="12"/></g>
+      </g>
+      <text x="280" y="268" font-size="20" fill="#e8ffe9">two sticks, same speed limits</text>
+    </g>
+  </g>
+</svg>
