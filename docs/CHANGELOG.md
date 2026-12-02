@@ -2,6 +2,18 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-01: Energy cost paid shot by shot: paired weapons fire one side at low energy
+
+**Why.** Owner, confirmed in Master of Arena (clip of AW-XC5500 plasma cannon arms): at full energy both arms fire
+together (ammo -2 a trigger); with the bar in the red only one arm fires (ammo -1 a trigger), and shooting alone
+never locks the bar.
+
+**Now.** `acr_gen1_battle.c`: new `pay_shot` takes each shot's `energy_per_shot` (bar not locked, energy strictly
+above the cost) inside the fire loop, per shot of a multi-shot trigger (weapon arms, fire pattern 1) and per side of
+a two-sided pair (WG-XW11); the first that can't pay stops the rest. Replaces the once-a-trigger charge from the
+entry below. **Changes the match.** Revert: take the cost once before the loop, as in that entry.
+Tests: `test_gen1_battle` (pair and weapon arms at full and low energy).
+
 ## 2026-12-01: Play-test fixes: co-op spectator view, TIME UP with no clock, player 2 and doors, energy weapon cost
 
 **Why.** Owner's local play-test (Windows + Android connected) found four bugs: in Rogue Arena co-op a downed

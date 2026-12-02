@@ -1292,6 +1292,18 @@ static void fighter_tick(acr_gen1_battle *b, int i, int fire) {
 }
 
 /* Gun lock, one tick (VS 0x800800E4; see ACR_GEN1_LEAD_MAX in the header). */
+/* Energy per shot (2026-12-01): one shot's cost, if the bar allows it -
+ * not locked (forced charging) and strictly above the cost (the blade's
+ * rule; no_overdrain opponents go down to 1). Paired weapons (WG-XW11's two
+ * sides, multi-shot triggers) pay shot by shot, so with energy for only one
+ * the second doesn't come out (owner, 2026-12-01). */
+static int pay_shot(acr_gen1_fighter *f, const acr_gen1_weapon *w) {
+    const int32_t cost = (int32_t)w->energy_per_shot;
+    if (f->ac.drained || (f->ac.energy <= cost && !f->def->no_overdrain)) return 0;
+    f->ac.energy = f->ac.energy > cost ? f->ac.energy - cost : 1;
+    return 1;
+}
+
 static void gun_lock_tick(acr_gen1_battle *b, int i, const acr_gen1_weapon *w) {
     acr_gen1_fighter *f = &b->f[i];
     f->locked = 0;
@@ -1410,13 +1422,11 @@ static void fighter_step(acr_gen1_battle *b, int i, acr_gen1_actions a, int tick
     if (f->modern && w->energy && f->ac.drained) return;   /* modern: no energy weapons until the bar is full */
     /* Energy per shot (2026-12-01; play-test: energy weapons cost nothing
      * and kept firing in forced charging). Like the blade: the bar not
-     * locked and energy strictly above the cost; taken once a trigger. */
+     * locked and energy strictly above the cost; taken shot by shot below. */
     if (w->energy_per_shot && (f->ac.drained || (f->ac.energy <= (int32_t)w->energy_per_shot && !f->def->no_overdrain)))
         return;
     if (!acr_gen1_stance_ok(f)) return;
     if (f->swing || f->recover_ms || f->stagger) return;
-    if (w->energy_per_shot)
-        f->ac.energy = f->ac.energy > (int32_t)w->energy_per_shot ? f->ac.energy - (int32_t)w->energy_per_shot : 1;
     int32_t ax, ay, az;
     /* Timed shells fly along the barrel whatever the lock (the lead point
      * only sets their fuse; heavy-back-cannons.md 2.7). */
@@ -1444,12 +1454,14 @@ static void fighter_step(acr_gen1_battle *b, int i, acr_gen1_actions a, int tick
     const int two_sides = np == 2 && n == 1;
     for (int s = 0; s < n; ++s) {
         if (w->ammo && !f->ammo[f->current]) break;
+        if (w->energy_per_shot && !two_sides && !pay_shot(f, w)) break;   /* each shot pays (2026-12-01) */
         if (cone) {
             const int32_t oy = rnd(b) % (2 * cone + 1) - cone, op = (rnd(b) % (cone + 1)) - cone / 2;
             vec_of((uint16_t)((aim_yaw + oy) & 4095), (int16_t)(aim_pitch + op), &ax, &ay, &az);
         }
         for (int p = 0; p < np; ++p) {
             if (p && w->pellet_ammo && w->ammo && !f->ammo[f->current]) break;
+            if (w->energy_per_shot && two_sides && !pay_shot(f, w)) break;    /* a pair: each side pays */
             int32_t dx = ax, dy = ay, dz = az;
             if (w->spread) {        /* (rnd & mask) - mask / 2 on each axis, not renormalised */
                 const int32_t m = w->spread, h = m >> 1;
