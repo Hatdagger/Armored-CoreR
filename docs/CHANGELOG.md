@@ -2,6 +2,30 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-01: Missiles and model shots drawn as the game's models; missile exhaust flares and sounds
+
+**Why.** Owner: continue the weapon visuals from `docs/research/gen1-explosions.md` (Master of Arena disc):
+missiles as their body model with the flight table's exhaust flares, the ignition sound and the flight loop, the
+in-flight models of grenades, rockets and laser cannons, and a check of the explosion sphere's size.
+
+**Now.**
+- `acr-import` writes `fx/shots.txt` (missile flight table: body model and exhaust flare; C shot table: model,
+  scale, rigid). Imports without it get it on the next start (bit 512, mail "MISSILE AND SHOT MODELS").
+- `fx.c`: missiles draw effect model 48; C model shots and timed shells their model (49 grenade shells, 53 / 54
+  rockets, 56 laser cannons, also 60 / 65) at a quarter of the model's units like the ACs (rigid C records 6, 7,
+  11, 12 also x C +2 / 4,096), pointing along the model's -z; solid faces lit by a fixed light, the rest added.
+  The old plume / blob stand-ins only draw when a model is missing. Each tick a missile's motor burns: the flight
+  table's flare (white 35 x 40 small, orange 36 x 100-200 large, blue 37 for kind 12), 2 x size across (the
+  billboard draw `0x80064C68`); none for WM-AT. The white dot line now only while the motor burns.
+- `sfx.c`: missiles sound (sound 2, #18, at 110) when the motor lights, not at launch (the vertical missile at
+  both; a split's four children silent; units' missiles unchanged), and hold the flight loop (sound 12, #19) at 60,
+  heard to 4,000, with a Doppler pitch, while the motor burns.
+- Explosion sphere size checked: scale / 4 world units is right (the draw goes through the quarter view matrix
+  `0x801A9AF0`); unchanged.
+- Presentation only: the fight, replays and online play are unchanged.
+
+**Way back.** Revert the commit; `fx/shots.txt` is then ignored.
+
 ## 2026-12-01: The aiming guide (manual-aim reticle) for rockets and the other sight bit 1 weapons
 
 **Why.** Owner: rockets' manual aiming reticle, researched in ACG1PLUS (`docs/research/mapping/manual-reticle.md`,

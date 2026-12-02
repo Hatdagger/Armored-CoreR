@@ -220,7 +220,7 @@ static void write_shot_c(FILE *f, uint32_t a) {
     uint32_t w;
     field(f, "shot_family", 2, "C model shot");
     field(f, "pellets", 1, NULL);
-    if (vs_u16(a + 6, &v)) field(f, "shot_model", v, "the shot's 3D model (not drawn yet: a sprite stands in)");
+    if (vs_u16(a + 6, &v)) field(f, "shot_model", v, "the shot's effect model (fx/model-NN.txt)");
     if (vs_u16(a + 2, &v)) field(f, "shot_width", v, "model scale");
     if (vs_u32(a + 28, &w)) field(f, "hit_flash", w, "impact flash word (0x8008B60C)");
     if (vs_u32(a + 32, &w)) field(f, "hit_debris", w, "debris word: bits 0-9 spread, 10-17 life, 18-22 chips (0x8008C164)");

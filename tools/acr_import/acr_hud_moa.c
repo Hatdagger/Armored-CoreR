@@ -192,6 +192,38 @@ static int export_atlas(const char *unpacked_dir, const char *out_dir) {
             ok = fclose(f) == 0;
         }
     }
+    /* How missiles and model shots are drawn (fx/shots.txt; ACG1PLUS
+     * mapping-explosions-missiles.md 1, 3):
+     *   m kind model sprite size   the missile flight table 0x80093114
+     *       (40 bytes a kind): the body model (+0x17, drawn posed, pool kind
+     *       0) and the exhaust flare billboard the update drops on the
+     *       missile each tick its motor burns (+0x08 sprite, +0x0A size)
+     *   c record model scale rigid   the C shot table 0x80092C20 (36 bytes):
+     *       its model (+6) and scale (+2); the spawner 0x8008E6F8 draws
+     *       records 6, 7, 11 and 12 as rigid models at that scale (pool
+     *       kind 4), the others posed (kind 0: no scale) */
+    const size_t ft = 0x80093114u - 0x80050DD8u, ct = 0x80092C20u - 0x80050DD8u;
+    if (ok && ft + 13 * 40 <= n && ct + 20 * 36 <= n) {
+        snprintf(path, sizeof path, "%s/shots.txt", out_dir);
+        FILE *f = fopen(path, "wb");
+        ok = f != NULL;
+        if (f) {
+            fprintf(f, "# Missiles and model shots (VS 0x80093114, 0x80092C20), from your disc by acr-import.\n"
+                       "# m flight-kind model exhaust-sprite exhaust-size\n"
+                       "# c record model scale rigid\n");
+            for (unsigned k = 0; k < 13; ++k) {
+                const uint8_t *e = vs + ft + 40 * k;
+                if (!u16(e) || e[0x17] < 40 || e[0x17] > 71) continue;      /* empty rows (6, 7) */
+                fprintf(f, "m %u %u %u %u\n", k, e[0x17], u16(e + 8), u16(e + 10));
+            }
+            for (unsigned r = 0; r < 20; ++r) {
+                const uint8_t *e = vs + ct + 36 * r;
+                if (!u16(e + 6)) continue;
+                fprintf(f, "c %u %u %u %u\n", r, u16(e + 6), u16(e + 2), r == 6 || r == 7 || r == 11 || r == 12);
+            }
+            ok = fclose(f) == 0;
+        }
+    }
     free(vs);
     return ok;
 }
