@@ -33,6 +33,10 @@ typedef struct demo_part_model {
      * 2026-12-02): base then tip, in the vertices' space; tubes[k] 0 = none. */
     int tubes[DEMO_MAX_PIECES];
     short tube[DEMO_MAX_PIECES][3][6];
+    /* The missile interceptor's point ("#intercept" in the core's piece 0,
+     * 2026-12-02): point 1 of the core's point list, in its vertices' space. */
+    int has_intercept[DEMO_MAX_PIECES];
+    short intercept[DEMO_MAX_PIECES][3];
 } demo_part_model;
 
 typedef struct demo_model {
@@ -96,6 +100,8 @@ int demo_model_part_tip(const demo_model *m, const acr_pose *pose, unsigned kind
  * base and tip, right / up / forward of the AC's feet in world units at
  * `scale`, as demo_model_part_tip. 0 when that piece isn't drawn or has no
  * such tube (an older import). */
+/* The core's interceptor point, posed (right, up, ahead of the feet); 0 when the core has none. */
+int demo_model_intercept(const demo_model *m, const acr_pose *pose, float scale, float out[3]);
 int demo_model_tube(const demo_model *m, const acr_pose *pose, int kind, int piece, int n, float scale,
                     float base[3], float tip[3]);
 

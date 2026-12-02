@@ -2,6 +2,29 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-02: The interceptor fires from the core's own point; its cone follows the view tilt
+
+**Why.** Owner: map where in the core the interceptor fires from; its cone follows where the core faces.
+
+**Found.** `0x800829E4` -> `0x80078888(ac, out, layout byte 0, layout byte 1, 1, 0)` -> `0x8005A8D4`: byte 0 = joint
+1 (the core's), byte 1 = body-model record 21 / 15 / 23 (two legs / caterpillars / four legs) = slot 1 from the
+top = the core's piece 0, and the point read is **point 1 of the core's point list**. XCA-00 and XXA-S0: centre,
+603 up and 250 ahead of the core joint; XCL-01: 530 up, 225 ahead. XCH-01 and XXL-D0 list only one point, so the
+game reads drawing data as point 1 (about 10,000 down and 14,000 ahead: as read, their interceptor would hardly
+ever see a missile; not confirmed in play). The cone (`0x80014E9C` returns pitch, then yaw): up / down against
+player block +0x218 (the view tilt), sideways against AC object +0x12 (the facing).
+
+**Now.**
+- `acr-import`: the core's piece 0 gets an `#intercept x y z` line; older imports get the models again (probe
+  XCA-00, mail "MISSILE INTERCEPTOR MUZZLES", bit 2048).
+- `demo_model_intercept`; `main.c` `fighter_intercept` (in `SETUP_FIGHTER`) measures it on the standing model, to
+  the 8-unit grid, into `acr_gen1_fighter.intercept_at` (hashed).
+- `intercept_tick`: range, angles and the red line from that point; the up / down cone against `ac.pitch`.
+  Without the point (XCH-01, XXL-D0, no model, tests) the old stand-in (launch height over the AC).
+- `ACR_REPLAY_RULES` 28, golden hash updated. Test: the cone follows the view tilt.
+- Left out: the core's lean with the view tilt and the walk's sway (the point is taken standing).
+Revert: drop the `fighter_intercept` call (the stand-in returns) and the `- f->ac.pitch` in the cone.
+
 ## 2026-12-02: Missile homing and the interceptor checked line by line; the interceptor's red line
 
 **Why.** Owner: match the missiles to the game where we can; the interceptor had no visual (in the original a small

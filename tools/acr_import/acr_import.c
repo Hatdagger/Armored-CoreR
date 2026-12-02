@@ -511,6 +511,24 @@ int acr_import_refresh_notify(const char *out_dir, void (*before)(void *ctx), vo
         }
         free(text);
     }
+    /* 2026-12-02: the missile interceptor's point ("#intercept" in the
+     * core's piece 0): imports without it in XCA-00's get the part models
+     * again (XCH-01 and XXL-D0 have none, so XCA-00 is the probe). */
+    snprintf(probe, sizeof probe, "%s/models/core/00/piece0.obj", out_dir);
+    {
+        char *text = NULL;
+        if ((f = fopen(probe, "rb"))) {
+            text = malloc(1u << 20);
+            if (text) text[fread(text, 1, (1u << 20) - 1, f)] = 0;
+            fclose(f); f = NULL;
+        }
+        if (text && text[0] && !strstr(text, "\n#intercept ")) {
+            uint32_t parts = 0, sets = 0;
+            snprintf(dir, sizeof dir, "%s/models", out_dir);
+            if (begin() && acr_export_moa_models(menu, unpacked, dir, &parts, &sets, err, sizeof err)) done |= 2048;
+        }
+        free(text);
+    }
     g_refresh_before = NULL;
     return done;
 }

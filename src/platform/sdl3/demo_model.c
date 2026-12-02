@@ -136,6 +136,14 @@ static int load_part(const char *models, int kind, int index, int set, const uin
             for (int c = 0; c < 6; ++c) p->tube[k][p->tubes[k]][c] = (short)SDL_strtol(q, &q, 10);
             p->tubes[k]++;
         }
+        {
+            const char *t = obj ? SDL_strstr(obj, "\n#intercept ") : NULL;
+            p->has_intercept[k] = t != NULL;
+            if (t) {
+                char *q = (char *)t + 12;
+                for (int c = 0; c < 3; ++c) p->intercept[k][c] = (short)SDL_strtol(q, &q, 10);
+            }
+        }
         SDL_free(obj);
     }
     p->pieces = pieces;
@@ -351,6 +359,34 @@ int demo_model_part_tip(const demo_model *m, const acr_pose *pose, unsigned kind
         }
     }
     return found;
+}
+
+int demo_model_intercept(const demo_model *m, const acr_pose *pose, float scale, float out[3]) {
+    if (!m->ok) return 0;
+    const demo_part_model *p = &m->part[ACR_PART_CORE];
+    if (!p->present || p->pieces < 1 || !p->has_intercept[0]) return 0;
+    float mat[ACR_SKEL_MAX_NODES][12];
+    acr_pose_matrices(&m->skel, pose, mat);
+    for (int i = 0; i < m->skel.count; ++i) {
+        const acr_skel_node *node = &m->skel.node[i];
+        if (node->draw_kind != ACR_PART_CORE || node->draw_piece != 0) continue;
+        const float *M = mat[i];
+        float d[3] = { 0, 0, 0 };     /* as demo_model_draw_pose */
+        if (p->has_joint[0]) {
+            const int *jt = p->joint[0];
+            d[0] = (float)(node->pos[0] + jt[0]);
+            d[1] = -(float)(node->pos[1] + jt[1]);
+            d[2] = -(float)(node->pos[2] + jt[2]);
+        }
+        d[0] += p->shift_x[0];
+        const short *t = p->intercept[0];
+        const float vx = t[0] + d[0], vy = t[1] + d[1], vz = t[2] + d[2];
+        out[0] = -(M[0] * vx + M[1] * vy + M[2] * vz + M[3]) * scale;
+        out[1] = (M[4] * vx + M[5] * vy + M[6] * vz + M[7]) * scale;
+        out[2] = (M[8] * vx + M[9] * vy + M[10] * vz + M[11]) * scale;
+        return 1;
+    }
+    return 0;
 }
 
 int demo_model_tube(const demo_model *m, const acr_pose *pose, int kind, int piece, int n, float scale,

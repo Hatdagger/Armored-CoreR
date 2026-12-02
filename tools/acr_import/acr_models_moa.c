@@ -597,6 +597,19 @@ static int write_part_mesh(out_ctx *c, const cat_info *cat, unsigned index, cons
                         -(s16(t + 4) + offset[pc][2]));
             }
         }
+        /* The missile interceptor's muzzle (2026-12-02): VS 0x800829E4 ->
+         * 0x80078888(layout bytes 0 / 1) -> 0x8005A8D4 reads point 1 of the
+         * core's point list (layout byte 1 = record 21 / 15 / 23 = the core,
+         * slot 1 from the top; byte 0 = joint 1, the core's). */
+        if (cat->role == ACR_MOA_CORE && pc == 0) {
+            const size_t list = 0x18 + (size_t)u32(m + ob + 24);
+            if (list + 8 + 6 <= size) {
+                const uint8_t *q = m + list + 8;
+                if (abs(s16(q)) <= 2000 && abs(s16(q + 2)) <= 2000 && abs(s16(q + 4)) <= 2000)
+                    fprintf(f, "#intercept %d %d %d\n", s16(q) + offset[pc][0], -(s16(q + 2) + offset[pc][1]),
+                            -(s16(q + 4) + offset[pc][2]));
+            }
+        }
         for (uint32_t i = 0; i < nn; ++i) {
             const uint8_t *v = m + 0x18 + nt + 8 * i;
             fprintf(f, "vn %.5f %.5f %.5f\n", s16(v) / 4096.0, -s16(v + 2) / 4096.0, -s16(v + 4) / 4096.0);
