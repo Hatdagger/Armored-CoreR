@@ -64,12 +64,40 @@ static uint32_t load_texture(const char *path, int kind, const uint8_t colours[4
     return tex;
 }
 
-static int load_part(const char *models, int kind, int index, const uint8_t colours[4][3], demo_part_model *p) {
-    char dir[1100], path[1200];
+/* The folder of set `set`'s own copy of a part (a back unit modelled for a
+ * four-legged or caterpillar skeleton, say), from part.toml's
+ * `variant_NN = "set-MM"` lines; "" when the set uses the default copy
+ * (acr-import export_variants). */
+static void part_variant(const char *toml, int set, char *out, size_t n) {
+    out[0] = 0;
+    if (set < 0) return;
+    char key[24];
+    SDL_snprintf(key, sizeof key, "\nvariant_%02d", set);
+    const char *v = SDL_strstr(toml, key);
+    if (!v || (v = SDL_strchr(v, '"')) == NULL) return;
+    const char *e = SDL_strchr(++v, '"');
+    if (!e || (size_t)(e - v) >= n) return;
+    for (const char *q = v; q < e; ++q)   /* a folder name only, never a path */
+        if (*q == '/' || *q == '\\' || *q == '.') return;
+    SDL_memcpy(out, v, (size_t)(e - v));
+    out[e - v] = 0;
+}
+
+static int load_part(const char *models, int kind, int index, int set, const uint8_t colours[4][3], demo_part_model *p) {
+    char dir[1100], path[1200], variant[32];
     SDL_snprintf(dir, sizeof dir, "%s/%s/%02d", models, acr_part_kind_name(kind), index);
     SDL_snprintf(path, sizeof path, "%s/part.toml", dir);
     char *toml = load_text(path);
     if (!toml) return 0;
+    char piece_dir[1150];   /* pieces, joints and materials: the set's own copy if it has one */
+    part_variant(toml, set, variant, sizeof variant);
+    if (variant[0]) {
+        SDL_snprintf(piece_dir, sizeof piece_dir, "%s/%s", dir, variant);
+        SDL_snprintf(path, sizeof path, "%s/part.toml", piece_dir);
+        char *vt = load_text(path);
+        if (vt) { SDL_free(toml); toml = vt; }
+        else SDL_snprintf(piece_dir, sizeof piece_dir, "%s", dir);
+    } else SDL_snprintf(piece_dir, sizeof piece_dir, "%s", dir);
     const char *v = SDL_strstr(toml, "\npieces");
     int pieces = 0;
     if (v) { v = SDL_strchr(v, '='); pieces = v ? SDL_atoi(v + 1) : 0; }
@@ -92,12 +120,12 @@ static int load_part(const char *models, int kind, int index, const uint8_t colo
     SDL_free(toml);
     if (pieces <= 0) return 0;
     if (pieces > DEMO_MAX_PIECES) pieces = DEMO_MAX_PIECES;
-    SDL_snprintf(path, sizeof path, "%s/part.mtl", dir);
+    SDL_snprintf(path, sizeof path, "%s/part.mtl", piece_dir);
     char *mtl = load_text(path);
     if (!mtl || !acr_mtl_parse(mtl, &p->mtl)) { SDL_free(mtl); return 0; }
     SDL_free(mtl);
     for (int k = 0; k < pieces; ++k) {
-        SDL_snprintf(path, sizeof path, "%s/piece%d.obj", dir, k);
+        SDL_snprintf(path, sizeof path, "%s/piece%d.obj", piece_dir, k);
         char *obj = load_text(path);
         if (obj && acr_obj_parse(obj, &p->mtl, &p->piece[k]))
             p->marker[k] = p->piece[k].tri_count == 1 && !p->mtl.m[p->piece[k].material[0]].textured;
@@ -155,7 +183,7 @@ int demo_model_load_paint(const char *import_dir, int set, const int parts[SLOT_
     for (int kind = 0; kind < ACR_PART_KINDS; ++kind) {
         const int index = part_index(kind, parts);
         const int pp = paint_part(kind);
-        if (index >= 0) load_part(models, kind, index, paint && pp >= 0 ? paint[pp] : NULL, &m->part[kind]);
+        if (index >= 0) load_part(models, kind, index, set, paint && pp >= 0 ? paint[pp] : NULL, &m->part[kind]);
     }
     m->ok = m->part[ACR_PART_CORE].present && m->part[ACR_PART_LEGS].present;
     if (!m->ok) demo_model_free(m);
