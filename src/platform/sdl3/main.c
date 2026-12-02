@@ -2414,6 +2414,14 @@ int main(int argc, char **argv) {
     static uint32_t hub_seed_n = 0;
     static hub_coop_setup hub_mine, hub_theirs;      /* our offered fight / the partner's ('F') */
     static int hub_theirs_have = 0;
+    /* Step 4: the VERSUS picker (stage, time limit, then the waiting box);
+     * READY pressed on a pinned listing (arena / missions) this frame; the
+     * versus time limit to use when the launched match starts (-1: none). */
+    static vs_pick vpick;
+    static vs_pick_result vpick_res = VP_NONE;
+    static int hub_ready_req = 0;
+    static int32_t hub_vs_round_ms = -1;
+    static int hub_pbuild_have = 0;                  /* hub_pparts holds the partner's latest 'B' */
     static int hub_pparts[NET_PARTS];                /* the partner's build ('B', sent with an offer or a join) */
     static uint8_t hub_ppaint[NET_PAINT];
     static int hub_offered = 0;                      /* our arena / mission offer is open (the partner step waits) */
@@ -2451,6 +2459,7 @@ int main(int argc, char **argv) {
             hub_linked = 0; hub_launch = 0;                                          \
             acr_invite_clear(&hub_inv);                                              \
             hub_offered = 0; hub_theirs_have = 0; hub_coop_go = 0;                   \
+            hub_pbuild_have = 0; vpick.open = 0; hub_ready_req = 0;                  \
             garage_set_linked(0);                                                    \
             garage_set_partner_offer(0);                                             \
             garage_say(&gui, (text_));                                               \
@@ -3021,6 +3030,11 @@ int main(int argc, char **argv) {
                 garage_action ga = GA_NONE;
                 if (e.type == SDL_EVENT_KEY_DOWN) ga = key_action(e.key.scancode);
                 if (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) ga = button_action(e.gbutton.button);
+                if (vpick.open) {   /* the VERSUS picker / waiting box takes the input */
+                    const vs_pick_result r_ = vs_pick_input(&vpick, ga);
+                    if (r_ != VP_NONE) vpick_res = r_;
+                    continue;
+                }
                 if (mail_notice_input(ga)) continue;   /* NEW MAIL waits for A */
                 const garage_command c = garage_input(&gui, &gdata, ga);
                 if (c != GC_NONE) gcmd = c;
@@ -3701,6 +3715,7 @@ int main(int argc, char **argv) {
             garage_action d = pgate.open ? GA_NONE : pad_direction(pads[0], SDL_GetTicks());
             if (d == GA_NONE && !pgate.open) d = script_action();
             if (d != GA_NONE) { const arena_command c = arena_input(d); if (c != AC_NONE) acmd = c; }
+            if (acmd == AC_READY) hub_ready_req = 1;   /* the pinned listing (step 4): joined below */
             if (acmd == AC_PARTNER) {
                 partner_gate_open(&pgate, hub_linked ? 1 : smenu.joined[1], hub_linked ? "ARENA FIGHT (2V2)" : "ARENA FIGHT");
                 pgate.online = hub_linked && net;
@@ -3771,6 +3786,7 @@ int main(int argc, char **argv) {
             garage_action d = pgate.open ? GA_NONE : pad_direction(pads[0], SDL_GetTicks());
             if (d == GA_NONE && !pgate.open) d = script_action();
             if (d != GA_NONE) { const missions_command c = missions_input(d); if (c != MC_NONE) mcmd = c; }
+            if (mcmd == MC_READY) hub_ready_req = 1;
             if (mcmd == MC_PARTNER) {
                 partner_gate_open(&pgate, hub_linked ? 1 : smenu.joined[1], "MISSION");
                 pgate.online = hub_linked && net;
@@ -4315,7 +4331,10 @@ int main(int argc, char **argv) {
             SDL_Gamepad *gpad_ = g_split_garage == 1 ? p2_pad(pads) : g_split_garage == 0 && pads[1] == NULL ? NULL : pads[0];
             garage_action dir_action = pad_direction(gpad_, SDL_GetTicks());
             if (dir_action == GA_NONE) dir_action = script_action();
-            if (dir_action != GA_NONE && !mail_notice_input(dir_action)) {
+            if (dir_action != GA_NONE && vpick.open) {
+                const vs_pick_result r_ = vs_pick_input(&vpick, dir_action);
+                if (r_ != VP_NONE) vpick_res = r_;
+            } else if (dir_action != GA_NONE && !mail_notice_input(dir_action)) {
                 const garage_command c = garage_input(&gui, &gdata, dir_action);
                 if (c != GC_NONE) gcmd = c;
             }
@@ -4460,42 +4479,75 @@ int main(int argc, char **argv) {
         }
         /* ---- Linked to a network partner, each in their own hub (step 3) ---- */
         if (hub_linked && gcmd == GC_NET_DISCONNECT) HUB_DROP("DISCONNECTED.");
+        {   /* Step 4: the partner's open offer, pinned at the top of its menu */
+            const int k_ = hub_linked ? hub_inv.theirs.kind : ACR_INVITE_NONE;
+            arena_set_pin(k_ == ACR_INVITE_ARENA ? hub_inv.theirs.label : "");
+            missions_set_pin(k_ == ACR_INVITE_MISSION ? hub_inv.theirs.label : "");
+            garage_set_partner_pin(k_ == ACR_INVITE_VERSUS ? "> VERSUS [READY]" : k_ == ACR_INVITE_ARENA ? "> PARTNER: ARENA" :
+                                   k_ == ACR_INVITE_MISSION ? "> PARTNER: MISSION" : "");
+        }
+        /* Step 4: READY on a pinned listing (ARENA / MISSIONS), or the hub's
+         * pinned MULTIPLAYER row (versus: READY; arena / mission: opens
+         * that menu, where the listing is). */
+        #define HUB_SAY(t_) do { if (mode == MODE_ARENA) arena_say(t_); else if (mode == MODE_MISSIONS) missions_say(t_); \
+                                 else garage_say(&gui, (t_)); } while (0)
         if (hub_linked && net && gcmd == GC_NET_JOIN) {
-            uint8_t out_[ACR_INVITE_MSG_MAX];
             const int k_ = hub_inv.theirs.kind;
             if (k_ == ACR_INVITE_NONE) garage_say(&gui, "YOUR PARTNER HAS NOTHING OPEN.");
             else if (k_ == ACR_INVITE_VERSUS) gcmd = GC_NET_VERSUS;   /* the same as VERSUS: accepts theirs */
-            else if (k_ != ACR_INVITE_ARENA && k_ != ACR_INVITE_MISSION) garage_say(&gui, "THAT CAN'T BE JOINED YET.");
-            else if (!hub_theirs_have || hub_theirs.kind != k_) garage_say(&gui, "WAITING FOR THE FIGHT'S DETAILS...");
+            else if (k_ == ACR_INVITE_ARENA) { arena_open_at(-1); mode = MODE_ARENA; }
+            else if (k_ == ACR_INVITE_MISSION) { missions_open(); mode = MODE_MISSIONS; }
+            else garage_say(&gui, "THAT CAN'T BE JOINED YET.");
+        }
+        if (hub_linked && net && hub_ready_req) {
+            hub_ready_req = 0;
+            uint8_t out_[ACR_INVITE_MSG_MAX];
+            const int k_ = hub_inv.theirs.kind;
+            if (k_ != ACR_INVITE_ARENA && k_ != ACR_INVITE_MISSION) HUB_SAY("YOUR PARTNER HAS NOTHING OPEN.");
+            else if (!hub_theirs_have || hub_theirs.kind != k_) HUB_SAY("WAITING FOR THE FIGHT'S DETAILS...");
             else if (k_ == ACR_INVITE_MISSION && !missions_launch_variant(hub_theirs.mission, hub_theirs.variant))
-                garage_say(&gui, "THAT MISSION ISN'T IN YOUR IMPORT.");
+                HUB_SAY("THAT MISSION ISN'T IN YOUR IMPORT.");
             else {
                 acr_gen1_fit_numbers n_;
-                if (acr_gen1_garage_check(&g_hangar, &g_catalog, &n_)) garage_say(&gui, "YOUR AC CAN'T SORTIE: FIX IT IN THE GARAGE.");
+                if (acr_gen1_garage_check(&g_hangar, &g_catalog, &n_)) HUB_SAY("YOUR AC CAN'T SORTIE: FIX IT IN THE GARAGE.");
                 else {
                     HUB_SEND_BUILD();
                     HUB_SEND(out_, acr_invite_cancel(&hub_inv, out_));
                     HUB_SEND(out_, acr_invite_ready(&hub_inv, out_));
                     hub_offered = 0;
-                    garage_say(&gui, "JOINED. STARTING...");
+                    pgate.open = 0;   /* our own offer (if any) went */
+                    HUB_SAY("READY. STARTING...");
                 }
             }
         }
+        hub_ready_req = 0;
         if (hub_linked && net && gcmd == GC_NET_VERSUS) {
             uint8_t out_[ACR_INVITE_MSG_MAX];
             if (hub_inv.theirs.kind == ACR_INVITE_VERSUS) {
                 /* the partner's versus is open: accept it (ours, if any, goes) */
+                HUB_SEND_BUILD();   /* each fights with their current AC */
                 HUB_SEND(out_, acr_invite_cancel(&hub_inv, out_));
                 HUB_SEND(out_, acr_invite_ready(&hub_inv, out_));
+                vpick.open = 0;
                 garage_say(&gui, "READY. STARTING VERSUS...");
-            } else if (hub_inv.mine.kind == ACR_INVITE_VERSUS) {
-                HUB_SEND(out_, acr_invite_cancel(&hub_inv, out_));
-                garage_say(&gui, "VERSUS OFFER WITHDRAWN.");
-            } else {
-                HUB_SEND(out_, acr_invite_offer_send(&hub_inv, ACR_INVITE_VERSUS, (uint32_t)net_menu_stage(&nmenu), 0, "VERSUS", out_));
-                garage_say(&gui, "WAITING: PARTNER PICKS VERSUS TO ACCEPT. VERSUS AGAIN CANCELS.");
-            }
+            } else vs_pick_open(&vpick, nmenu.stage_pick);   /* stage and time limit first */
         }
+        if (hub_linked && net && vpick_res == VP_OFFER) {
+            uint8_t out_[ACR_INVITE_MSG_MAX];
+            char label_[ACR_INVITE_LABEL];
+            const int st_ = net_menu_stage_at(vpick.stage);
+            SDL_snprintf(label_, sizeof label_, "VERSUS: %s", net_menu_stage_name(st_));
+            HUB_SEND_BUILD();
+            HUB_SEND(out_, acr_invite_offer_send(&hub_inv, ACR_INVITE_VERSUS, (uint32_t)st_, (uint32_t)vpick.rules, label_, out_));
+            SDL_Log("netplay: hub: offered %s, rules %d", label_, vpick.rules);
+        }
+        if (hub_linked && net && vpick_res == VP_CANCEL && hub_inv.mine.kind == ACR_INVITE_VERSUS) {
+            uint8_t out_[ACR_INVITE_MSG_MAX];
+            HUB_SEND(out_, acr_invite_cancel(&hub_inv, out_));
+            garage_say(&gui, "VERSUS OFFER WITHDRAWN.");
+        }
+        vpick_res = VP_NONE;
+        if (!hub_linked) vpick.open = 0;
         /* (also during a solo fight while linked: the partner must keep hearing from us) */
         if (hub_linked && net && !hub_launch && (mode != MODE_FIGHT || !g_net)) {
             const Uint64 hub_now_ = SDL_GetTicks();
@@ -4511,6 +4563,7 @@ int main(int argc, char **argv) {
                         hub_pparts[i_] = (int)v_;
                     }
                     memcpy(hub_ppaint, hub_msg_ + 1 + 4 * NET_PARTS, NET_PAINT);
+                    hub_pbuild_have = 1;
                     continue;
                 }
                 if (hub_msg_[0] == 'F' && hn_ == 1 + (int)sizeof(hub_coop_setup)) {   /* the partner's offered fight */
@@ -4527,17 +4580,16 @@ int main(int argc, char **argv) {
                 const uint32_t seed_ = (uint32_t)SDL_GetTicksNS() ^ (0x9e3779b9u * ++hub_seed_n);
                 const acr_invite_event ev_ = acr_invite_recv(&hub_inv, hub_msg_, hn_, seed_, out_, &on_);
                 HUB_SEND(out_, on_);   /* the picker's LAUNCH */
-                if (ev_ == ACR_INVITE_EV_OFFER) {
-                    if (hub_inv.theirs.kind == ACR_INVITE_VERSUS)
-                        garage_say(&gui, hub_inv.mine.kind == ACR_INVITE_VERSUS ? "PARTNER WANTS VERSUS TOO. VERSUS TO ACCEPT."
-                                                                                : "PARTNER WANTS VERSUS. MULTIPLAYER > VERSUS TO ACCEPT.");
-                    else {
-                        char t_[96];
-                        SDL_snprintf(t_, sizeof t_, "PARTNER WAITS: %s. MULTIPLAYER > JOIN PARTNER.", hub_inv.theirs.label);
-                        garage_say(&gui, t_);
-                    }
+                if (ev_ == ACR_INVITE_EV_OFFER) {   /* step 4: a notice on any screen; READY is on the pinned listing */
+                    const int k_ = hub_inv.theirs.kind;
+                    partner_notice(k_ == ACR_INVITE_VERSUS ? "PARTNER OFFERS VERSUS: SEE MULTIPLAYER" :
+                                   k_ == ACR_INVITE_ARENA ? "PARTNER WAITS: SEE THE TOP OF ARENA" :
+                                   k_ == ACR_INVITE_MISSION ? "PARTNER WAITS: SEE THE TOP OF MISSIONS" :
+                                   "PARTNER WAITS");
+                    if (k_ == ACR_INVITE_VERSUS && hub_inv.mine.kind == ACR_INVITE_VERSUS)
+                        garage_say(&gui, "PARTNER WANTS VERSUS TOO: B, THEN READY ON THEIRS.");
                 }
-                if (ev_ == ACR_INVITE_EV_GONE) garage_say(&gui, "PARTNER CANCELLED.");
+                if (ev_ == ACR_INVITE_EV_GONE) partner_notice("PARTNER CANCELLED.");
                 garage_set_partner_offer(hub_inv.theirs.kind != ACR_INVITE_NONE);
                 if (ev_ == ACR_INVITE_EV_LAUNCH &&
                     (hub_inv.launch.kind == ACR_INVITE_ARENA || hub_inv.launch.kind == ACR_INVITE_MISSION)) {
@@ -4555,6 +4607,21 @@ int main(int argc, char **argv) {
                         /* the fight's setup comes from the LAUNCH, not the handshake */
                         net_info.stage = (int)hub_inv.launch.id;
                         net_info.seed = hub_inv.launch_seed;
+                        hub_vs_round_ms = vs_rules_round_ms((int)hub_inv.launch.arg);
+                        vpick.open = 0;
+                        /* each with their current AC (sent as 'B' with the offer / ready),
+                         * not the builds from when the link opened */
+                        if (hub_pbuild_have) {
+                            int f_[SLOT_COUNT];
+                            hangar_parts(f_);
+                            const int me_ = net_info.local;
+                            for (int i_ = 0; i_ < NET_PARTS; ++i_) {
+                                net_info.parts[me_][i_] = i_ < SLOT_COUNT ? f_[i_] : g_hangar.options;
+                                net_info.parts[1 - me_][i_] = hub_pparts[i_];
+                            }
+                            memcpy(net_info.paint[me_], g_hangar.paint, NET_PAINT);
+                            memcpy(net_info.paint[1 - me_], hub_ppaint, NET_PAINT);
+                        }
                         net_info.coop_ai = 0;
                         net_info.rogue = 0;
                         SDL_Log("netplay: hub: versus launched (%s offer), stage %d, seed %08x",
@@ -4945,6 +5012,11 @@ int main(int argc, char **argv) {
                         g_autopilot = 0;
                         human_plus = 0;
                         g_rogue_fight = 0;         /* left over from an Arena fight / mission: would add its mission rule on this PC only */
+                        if (hub_vs_round_ms >= 0) {   /* the VERSUS picker's time limit (step 4) */
+                            g_round_clock = hub_vs_round_ms > 0;
+                            g_round_start_ms = hub_vs_round_ms > 0 ? hub_vs_round_ms : ROUND_MS;
+                            hub_vs_round_ms = -1;
+                        }
                         g_plus2 = 0;               /* left over from Rogue Arena: would give P2 Human PLUS on this PC only */
                         g_plus_ai[0] = g_plus_ai[1] = 0;   /* the same for the co-op AI ACs */
                         g_landing_anim = 0;        /* a local test toggle: both PCs must run the same rules */
@@ -6378,6 +6450,10 @@ int main(int argc, char **argv) {
                 music_play_menu();
             int tpw = 0, tph = 0;
             SDL_GetWindowSizeInPixels(window, &tpw, &tph);
+            if (tpw > 0 && tph > 0 && mode != MODE_FIGHT) {   /* step 4: the VERSUS picker, partner notices */
+                if (mode == 0) vs_pick_draw(&vpick, acr_render_hud(0, 0, tpw, tph));
+                partner_notice_draw(acr_render_hud(0, 0, tpw, tph));
+            }
             if (tpw > 0 && tph > 0) ui_transition_draw(acr_render_hud(0, 0, tpw, tph), tnow);
         }
         const char *shot = SDL_getenv("ACR_SHOT");

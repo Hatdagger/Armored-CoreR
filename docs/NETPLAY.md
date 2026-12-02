@@ -290,17 +290,27 @@ ready at once, a new pick while the partner readies the old one) never
 launch the wrong thing. Between PCs they ride `net_link_msg_send`; in split
 screen they go straight to the other player's side.
 
-Status (2026-12-02, branch `mp-lobby-rework`): steps 1-3. A NETWORK connect
+Status (2026-12-02, branch `mp-lobby-rework`): steps 1-4. A NETWORK connect
 sends both PCs to their own hub with the link kept open. MULTIPLAYER while
-linked: SPLIT SCREEN (crossed out), JOIN PARTNER (while the partner has an
-offer open), VERSUS, DISCONNECT. Other menu messages on the link: `'B'` a
+linked: the partner's pinned offer at the top (while one is open: `> VERSUS
+[READY]` readies a versus; `> PARTNER: ARENA` / `MISSION` opens that menu),
+SPLIT SCREEN (crossed out), VERSUS, DISCONNECT. Other menu messages on the link: `'B'` a
 player's build (parts, option mask, paint), `'F'` the picker's whole fight
 (main.c `hub_coop_setup`), `'Q'` "I left the fight" (the partner goes back
 to their hub).
 
-- Versus: VERSUS offers (stage from the NETWORK screen), the partner's
-  VERSUS or JOIN PARTNER accepts; the fight's stage and seed come from the
-  LAUNCH.
+- Step 4: the partner's Arena / mission offer is pinned at the top of
+  ARENA (list and ladders) and MISSIONS (folders and list): up from the
+  first row, A = READY (`arena_set_pin` / `missions_set_pin`, AC_READY /
+  MC_READY). A new offer or a cancel pops a notice on any menu screen for
+  4 s (`partner_notice`). The picker waits in a WAITING FOR PARTNER box
+  (`partner_wait_draw`), B cancels.
+- Versus: VERSUS opens a picker (stage, time limit 2:00 / 3:00 / NONE,
+  `vs_pick` in partner_gate.c), OFFER sends it (id = stage, arg = rules)
+  and shows the waiting box; the partner's pinned row or VERSUS accepts.
+  Stage, rules and seed come from the LAUNCH; each side sends its current
+  build (`'B'`) with the offer / ready, so the fight uses today's ACs, not
+  those from when the link opened.
 - Arena (2v2): both players against two copies of the picker's opponent,
   flown by its own pilot inside the match.
 - Missions: co-op as split screen (player 2 behind player 1, the opponent
@@ -310,8 +320,7 @@ to their hub).
   confirmed; the Arena partner climbs only if that foe ranks above them.
   Giving up is a loss; the partner leaving abandons the fight.
 
-Next: step 4 (pinned READY listings, the picker's waiting box, a VERSUS
-stage picker), 5 (split screen: two full hubs), 6 (Rogue Arena on the
+Next: step 5 (split screen: two full hubs), 6 (Rogue Arena on the
 picker's run).
 
 ## Next

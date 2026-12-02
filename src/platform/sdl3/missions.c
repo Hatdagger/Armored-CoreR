@@ -1,4 +1,5 @@
 #include "missions.h"
+#include "partner_gate.h"
 #include "ui_style.h"
 
 #include <SDL3/SDL.h>
@@ -55,6 +56,8 @@ static struct {
     int folder, fcur;                       /* the open folder; the folder screen's cursor */
     int vis[ACR_GEN1_MISSIONS_MAX], nvis;   /* the open folder's rows (list indices), in order */
     int pos;                                /* the cursor within vis (M.cur = vis[pos]) */
+    char pin[48];                           /* the partner's offer, pinned on the folders and the list */
+    int pin_on;                             /* the cursor is on it */
 } M;
 
 /* Which folder a mission belongs to, by its id. */
@@ -83,6 +86,10 @@ static acr_gen1_mission_record g_record;
 acr_gen1_mission_record *missions_record(void) { return &g_record; }
 static int g_gate;   /* split screen: confirming asks about player 2 first */
 void missions_partner_gate(int on) { g_gate = on; }
+void missions_set_pin(const char *label) {
+    SDL_strlcpy(M.pin, label ? label : "", sizeof M.pin);
+    if (!M.pin[0]) M.pin_on = 0;
+}
 void missions_go(void) { M.screen = MS_LIST; }
 static acr_gen1_mission_record g_record_other;   /* split screen: the other player's */
 void missions_swap_record(void) {
@@ -95,6 +102,7 @@ static void say(const char *t) {
     M.message_ms = 2500;
     M.err = 1;
 }
+void missions_say(const char *t) { say(t); M.err = 0; }
 
 /* 1234567 -> "1,234,567" */
 static void num(long v, char *out, size_t cap) {
@@ -347,6 +355,17 @@ static int brief_pages(void) { return 1 + M.shown.pages; }   /* the mail header,
 
 static missions_command input(garage_action a) {
     acr_gen1_mission_info *m = &M.list.m[M.cur];
+    /* the pinned listing (step 4) takes the input while the cursor is on it */
+    if (M.pin[0] && (M.screen == MS_FOLDERS || M.screen == MS_LIST)) {
+        const int top = M.screen == MS_FOLDERS ? M.fcur == 0 : M.pos == 0;
+        if (!M.pin_on && a == GA_UP && top) { M.pin_on = 1; return MC_NONE; }
+        if (M.pin_on) {
+            if (a == GA_UP || a == GA_DOWN) { M.pin_on = 0; return MC_NONE; }
+            if (a == GA_OK) return MC_READY;
+            if (a == GA_CANCEL) M.pin_on = 0;
+            else { M.snd = -3; return MC_NONE; }
+        }
+    } else M.pin_on = 0;
     switch (M.screen) {
     case MS_FOLDERS:
         if (a == GA_UP || a == GA_DOWN) { M.fcur = step(M.fcur, MF_COUNT, a); return MC_NONE; }
@@ -413,7 +432,7 @@ static missions_command input(garage_action a) {
 
 missions_command missions_input(garage_action a) {
     if (a == GA_NONE) return MC_NONE;
-    const int screen = M.screen, cur = M.cur, page = M.page, ask = M.ask, fcur = M.fcur;
+    const int screen = M.screen, cur = M.cur, page = M.page, ask = M.ask, fcur = M.fcur, pin = M.pin_on;
     M.err = 0;
     M.snd = -1;
     const missions_command c = input(a);
@@ -422,7 +441,7 @@ missions_command missions_input(garage_action a) {
         if (M.err) k = SFX_UI_BACK;
         else if (a == GA_OK) k = SFX_UI_OK;
         else if (a == GA_CANCEL) k = SFX_UI_BACK;
-        else if (M.screen != screen || M.cur != cur || M.page != page || M.ask != ask || M.fcur != fcur) k = SFX_UI_CURSOR;
+        else if (M.screen != screen || M.cur != cur || M.page != page || M.ask != ask || M.fcur != fcur || M.pin_on != pin) k = SFX_UI_CURSOR;
     }
     if (k >= 0) sfx_ui(k);
     return c;
@@ -702,8 +721,8 @@ static void draw_report(float hud_w, int elapsed_ms) {
 
 void missions_draw(float hud_w, int elapsed_ms) {
     switch (M.screen) {
-    case MS_FOLDERS: draw_folders(hud_w); break;
-    case MS_LIST: draw_list(hud_w); break;
+    case MS_FOLDERS: draw_folders(hud_w); partner_pin_draw(hud_w, M.pin, M.pin_on); break;
+    case MS_LIST: draw_list(hud_w); partner_pin_draw(hud_w, M.pin, M.pin_on); break;
     case MS_BRIEF: case MS_ASK: draw_brief(hud_w); break;
     case MS_REPORT: draw_report(hud_w, elapsed_ms); break;
     }

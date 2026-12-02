@@ -71,6 +71,8 @@ int net_menu_host_online(const net_menu *m);
 /* The stage number of the current pick (27 Green Silo, 39 Ocean Platform, 0 open floor). */
 int net_menu_stage(const net_menu *m);
 const char *net_menu_stage_name(int stage);
+/* The stage number of list entry i (0 .. NET_MENU_STAGES-1). */
+int net_menu_stage_at(int i);
 
 /* A menu action (from the pad, or the keyboard: `keyboard` makes OK on
  * the address row join at once). NM_JOIN: the address is in join_to. */

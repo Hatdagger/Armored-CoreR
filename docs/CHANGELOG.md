@@ -2,6 +2,33 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-02: Pinned READY listings, waiting box, VERSUS picker (multiplayer step 4)
+
+**Why.** Design (claude/multiplayer-shared-hub.md): the partner's offer should sit at the top of the menu it
+belongs to, with READY on it, instead of MULTIPLAYER > JOIN PARTNER; the picker gets a waiting box; VERSUS picks
+its own stage and rules.
+
+**Now.**
+- ARENA (list and ladders) and MISSIONS (folders and list) show the partner's open offer pinned in the strip under
+  the header: `> PARTNER: <label>  [READY]`. Up from the first row moves onto it; A = READY (`arena_set_pin`,
+  `missions_set_pin`, new `AC_READY` / `MC_READY`; main.c `hub_ready_req` does the old JOIN checks, then READY).
+- MULTIPLAYER while linked: JOIN PARTNER is replaced by a pinned top row (`garage_set_partner_pin`): `> VERSUS
+  [READY]` readies a versus; `> PARTNER: ARENA` / `> PARTNER: MISSION` opens that menu. DISCONNECT's second-A
+  arming resets when the rows move.
+- A new offer or a cancel pops a small notice on any menu screen for 4 s (`partner_notice`, drawn at `present:`).
+- The picker's online wait is a WAITING FOR PARTNER box (what was offered, where the partner sees it, B: CANCEL)
+  — `partner_wait_draw`, used by partner_gate's online mode and the VERSUS picker.
+- VERSUS while linked opens a picker (`vs_pick`): STAGE (net_menu's list, `net_menu_stage_at`), TIME LIMIT
+  2:00 / 3:00 / NONE, OFFER VERSUS; offer id = stage, arg = rules; the waiting box until READY (B withdraws). The
+  launched match applies the time limit (`hub_vs_round_ms`).
+- Fix: a hub versus now uses each player's current AC (`'B'` sent with the offer and the ready, put into
+  `net_info` at LAUNCH); it used the builds from when the link opened.
+
+**Not yet.** Not seen on screen or tested PC-to-PC. Rogue Arena offers (step 6).
+
+**Revert.** Revert this commit: JOIN PARTNER returns (as the second MULTIPLAYER row, joining directly), the
+pins / notice / picker go, versus offers again use the NETWORK screen's stage.
+
 ## 2026-12-02: Online Arena 2v2 and mission co-op from the hub (multiplayer step 3, follow-up)
 
 **Why.** Owner: once linked, Arena and missions can be played together online. Arena is 2v2: both players

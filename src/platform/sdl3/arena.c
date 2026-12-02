@@ -1,4 +1,5 @@
 #include "arena.h"
+#include "partner_gate.h"
 #include "emblem.h"
 #include "ui_style.h"
 
@@ -70,6 +71,8 @@ static struct {
     acr_gen1_rogue_foe comm_foe[ACR_GEN1_COMMUNITY_MAX];
     acr_gen1_community_record crec;      /* your wins there (community.toml) */
     int comm_was_beaten;                 /* the fight in hand was a rematch */
+    char pin[48];                        /* the partner's offer, pinned on AS_PICK / AS_LADDER */
+    int pin_on;                          /* the cursor is on it */
 } A;
 
 static rogue_ac_drawer g_draw_ac;
@@ -189,6 +192,23 @@ static void comm_load(void) {
 
 static int g_gate;      /* split screen: confirming asks about player 2 first */
 void arena_partner_gate(int on) { g_gate = on; }
+void arena_set_pin(const char *label) {
+    SDL_strlcpy(A.pin, label ? label : "", sizeof A.pin);
+    if (!A.pin[0]) A.pin_on = 0;
+}
+/* The pinned listing takes the input while the cursor is on it. */
+static int pin_input(garage_action a, int at_top, arena_command *out) {
+    if (!A.pin[0] || (A.screen != AS_PICK && A.screen != AS_LADDER)) { A.pin_on = 0; return 0; }
+    if (!A.pin_on) {
+        if (a == GA_UP && at_top) { A.pin_on = 1; return 1; }
+        return 0;
+    }
+    if (a == GA_DOWN || a == GA_UP) { A.pin_on = 0; return 1; }
+    if (a == GA_OK) { *out = AC_READY; return 1; }
+    if (a == GA_CANCEL) { A.pin_on = 0; return 0; }   /* B still leaves as usual */
+    A.snd = -3;
+    return 1;
+}
 static void vs_start(void);
 void arena_go(void) { vs_start(); A.screen = AS_VS; }
 static int g_swapped;   /* split screen: A.s is player 2's ladder just now */
@@ -917,6 +937,11 @@ static void cycle_stage(int dir) {
 }
 
 static arena_command input(garage_action a) {
+    {
+        arena_command pc = AC_NONE;
+        const int top = A.screen == AS_PICK ? A.cur == pick_first() : A.lcur == 0;
+        if (pin_input(a, top, &pc)) return pc;
+    }
     switch (A.screen) {
     case AS_PICK:
         if (!A.ok) { if (a == GA_OK || a == GA_CANCEL) return AC_LEAVE; return AC_NONE; }
@@ -1013,7 +1038,7 @@ static arena_command input(garage_action a) {
 
 arena_command arena_input(garage_action a) {
     if (a == GA_NONE) return AC_NONE;
-    const int screen = A.screen, cur = A.cur, lcur = A.lcur, page = A.page, ask = A.ask;
+    const int screen = A.screen, cur = A.cur, lcur = A.lcur, page = A.page, ask = A.ask, pin = A.pin_on;
     A.err = 0;
     A.snd = -1;
     const arena_command c = input(a);
@@ -1022,7 +1047,7 @@ arena_command arena_input(garage_action a) {
         if (A.err) k = SFX_UI_BACK;
         else if (a == GA_OK) k = SFX_UI_OK;
         else if (a == GA_CANCEL) k = SFX_UI_BACK;
-        else if (A.screen != screen || A.cur != cur || A.lcur != lcur || A.page != page || A.ask != ask) k = SFX_UI_CURSOR;
+        else if (A.screen != screen || A.cur != cur || A.lcur != lcur || A.page != page || A.ask != ask || A.pin_on != pin) k = SFX_UI_CURSOR;
         else if (a == GA_LEFT || a == GA_RIGHT) k = SFX_UI_CURSOR;   /* stage */
     }
     if (k >= 0) sfx_ui(k);
@@ -1418,8 +1443,8 @@ static void draw_result(float hud_w) {
 void arena_draw(float hud_w, int elapsed_ms) {
     A.spin += (float)elapsed_ms * 0.0008f;
     switch (A.screen) {
-    case AS_PICK: draw_pick(hud_w); message(hud_w, elapsed_ms); break;
-    case AS_LADDER: draw_ladder(hud_w, elapsed_ms); break;
+    case AS_PICK: draw_pick(hud_w); partner_pin_draw(hud_w, A.pin, A.pin_on); message(hud_w, elapsed_ms); break;
+    case AS_LADDER: draw_ladder(hud_w, elapsed_ms); partner_pin_draw(hud_w, A.pin, A.pin_on); break;
     case AS_PROFILE: draw_profile(hud_w, elapsed_ms); break;
     case AS_ASK: draw_ask(hud_w, elapsed_ms); break;
     case AS_VS:

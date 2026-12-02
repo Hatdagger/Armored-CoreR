@@ -87,6 +87,7 @@ void net_menu_init(net_menu *m) {
 }
 
 int net_menu_stage(const net_menu *m) { return k_stage[m->stage_pick]; }
+int net_menu_stage_at(int i) { return k_stage[i >= 0 && i < NET_MENU_STAGES ? i : 0]; }
 
 void net_menu_say(net_menu *m, const char *text) {
     SDL_strlcpy(m->message, text, sizeof m->message);

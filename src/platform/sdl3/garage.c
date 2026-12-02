@@ -47,7 +47,9 @@ static const char *const k_menu[M_COUNT] = {
     "JOIN PARTNER"
 };
 /* An entry's name as shown: AUTO SAVE carries its setting. */
+static char g_pin_name[64];   /* garage_set_partner_pin: the MULTIPLAYER column's pinned row */
 static const char *menu_name(int id) {
+    if (id == M_JOIN_PARTNER && g_pin_name[0]) return g_pin_name;
     if (id == M_AUTOSAVE) return g_settings.autosave ? "AUTO SAVE: ON" : "AUTO SAVE: OFF";
     return k_menu[id];
 }
@@ -78,7 +80,7 @@ static const char *const k_menu_info[M_COUNT][2] = {
     [M_LAN] = { "PLAY OVER LAN OR ONLINE.", "LOBBIES, HOST, OR JOIN BY IP / CODE." },
     [M_VERSUS] = { "FIGHT YOUR PARTNER.", "THEY PICK VERSUS TOO TO ACCEPT." },
     [M_DISCONNECT] = { "LEAVE YOUR PARTNER.", "BOTH PLAY ON ALONE." },
-    [M_JOIN_PARTNER] = { "YOUR PARTNER IS WAITING:", "JOIN THEIR FIGHT." },
+    [M_JOIN_PARTNER] = { "YOUR PARTNER IS WAITING.", "VERSUS: A READIES. ELSE A OPENS ITS MENU." },
     [M_ONLINE] = { "PLAY OVER THE INTERNET.", "OPEN LOBBIES OR BRIEFING CODES." },
     [M_AR_PP] = { "PROJECT PHANTASMA'S", "RANKING LADDER." },
     [M_AR_MOA] = { "MASTER OF ARENA'S", "MAIN RANKS." },
@@ -120,9 +122,14 @@ static const int k_col_items[X_COLS][X_ROWS_MAX + 1] = {   /* -1 ends a column *
 /* Linked to a network partner (main.c, multiplayer step 3): MULTIPLAYER's
  * NETWORK becomes VERSUS and DISCONNECT is added. */
 static const int k_col_linked[] = { M_SPLIT, M_VERSUS, M_DISCONNECT, -1 };
-static const int k_col_linked_offer[] = { M_SPLIT, M_JOIN_PARTNER, M_VERSUS, M_DISCONNECT, -1 };
+/* (step 4: the partner's offer pinned at the top) */
+static const int k_col_linked_offer[] = { M_JOIN_PARTNER, M_SPLIT, M_VERSUS, M_DISCONNECT, -1 };
 static int g_partner_offer;
-void garage_set_partner_offer(int on) { g_partner_offer = on; }
+void garage_set_partner_offer(int on) {
+    if (on != g_partner_offer) g_disconnect_armed = 0;   /* the rows move: DISCONNECT asks again */
+    g_partner_offer = on;
+}
+void garage_set_partner_pin(const char *name) { SDL_strlcpy(g_pin_name, name ? name : "", sizeof g_pin_name); }
 void garage_set_linked(int on) { if (!on) g_disconnect_armed = 0; g_linked = on; }
 static const int *col_list(int col) {
     if (col != X_VERSUS || !g_linked) return k_col_items[col];

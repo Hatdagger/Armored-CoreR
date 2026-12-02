@@ -123,6 +123,8 @@ void garage_set_unsaved(int on);
 void garage_set_linked(int on);
 /* The partner has an offer open: MULTIPLAYER adds JOIN PARTNER (above VERSUS). */
 void garage_set_partner_offer(int on);
+/* The pinned row's name (e.g. "> PARTNER: VERSUS [READY]"); "" = JOIN PARTNER. */
+void garage_set_partner_pin(const char *name);
 /* Straight into GARAGE > ASSEMBLY (player 2's garage from SPLIT SCREEN). */
 void garage_open_assembly(garage_ui *ui, const garage_data *d);
 garage_command garage_input(garage_ui *ui, garage_data *d, garage_action a);

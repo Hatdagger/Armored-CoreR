@@ -42,8 +42,15 @@ partner_result partner_gate_input(partner_gate *g, int who, garage_action a) {
     return PG_NONE;
 }
 
+void partner_wait_draw(float hud_w, const char *what, const char *where);
+
 void partner_gate_draw(const partner_gate *g, float hud_w) {
     if (!g->open) return;
+    if (g->online && g->waiting) {   /* step 4: the waiting box */
+        partner_wait_draw(hud_w, g->what, SDL_strstr(g->what, "MISSION") ? "THEY SEE IT AT THE TOP OF MISSIONS."
+                                                                         : "THEY SEE IT AT THE TOP OF ARENA.");
+        return;
+    }
     const float w = 380, h = 132, x = hud_w / 2 - w / 2, y = 150;
     acr_hud_rect(0, 0, hud_w, 480, 0, 0, 0, 120, 1);
     ui_popup(x, y, w, h);
@@ -63,9 +70,8 @@ void partner_gate_draw(const partner_gate *g, float hud_w) {
     const float sy = y + 84;
     if (g->online) {
         if (g->blocked[0]) acr_hud_text(x + 14, sy, g->blocked, BAD);
-        else if (g->waiting) acr_hud_text(x + 14, sy, "WAITING: PARTNER PICKS JOIN PARTNER", HILITE);
         else acr_hud_text(x + 14, sy, "YOUR PARTNER JOINS FROM THEIR HUB", WHITE);
-        acr_hud_text(x + 14, y + h - 18, g->waiting ? "B: STOP WAITING" : "A: SELECT   B: BACK", DIM);
+        acr_hud_text(x + 14, y + h - 18, "A: SELECT   B: BACK", DIM);
         return;
     }
     if (g->waiting) acr_hud_text(x + 14, sy, "WAITING FOR PLAYER 2: PRESS A TO GO", HILITE);
@@ -73,4 +79,114 @@ void partner_gate_draw(const partner_gate *g, float hud_w) {
     else if (g->p2_no) acr_hud_text(x + 14, sy, "PLAYER 2: NOT THIS ONE (B)", BAD);
     else acr_hud_text(x + 14, sy, g->p2_in ? "PLAYER 2: PRESS A TO AGREE" : "PLAYER 2: PRESS A TO JOIN", WHITE);
     acr_hud_text(x + 14, y + h - 18, g->waiting ? "PLAYER 1  B: STOP WAITING" : "PLAYER 1  A: SELECT   B: BACK", DIM);
+}
+
+/* ---- Multiplayer step 4: invites seen from the hubs ---- */
+
+#include "net_menu.h"
+
+/* Short lines and 8-unit text: readable on a 4:3 CRT at 240p. */
+void partner_wait_draw(float hud_w, const char *what, const char *where) {
+    const float w = 380, h = 112, x = hud_w / 2 - w / 2, y = 160;
+    acr_hud_rect(0, 0, hud_w, 480, 0, 0, 0, 120, 1);
+    ui_popup(x, y, w, h);
+    acr_hud_text(x + 14, y + 12, "WAITING FOR PARTNER", HILITE);
+    /* three dots stepping along: the game hasn't frozen */
+    const int dots = (int)(SDL_GetTicks() / 400 % 4);
+    acr_hud_text(x + 14 + 8 * 19, y + 12, dots == 0 ? "" : dots == 1 ? "." : dots == 2 ? ".." : "...", HILITE);
+    acr_hud_text(x + 14, y + 38, what && what[0] ? what : "FIGHT", WHITE);
+    if (where && where[0]) acr_hud_text(x + 14, y + 58, where, DIM);
+    acr_hud_text(x + 14, y + h - 18, "B: CANCEL", DIM);
+}
+
+void partner_pin_draw(float hud_w, const char *label, int selected) {
+    if (!label || !label[0]) return;
+    const float x = 24, y = 33, w = hud_w - 48, h = 13;
+    if (selected) ui_select(x, y, w, h);
+    else acr_hud_rect(x, y, w, h, 0x2f, 0x6b, 0x54, 200, 1);
+    char line[96];
+    SDL_snprintf(line, sizeof line, "> PARTNER: %s", label);
+    acr_hud_text(x + 8, y + 3, line, selected ? 0xff : 0xc8, selected ? 0xec : 0xff, selected ? 0xc8 : 0xe6);
+    const char *r = selected ? "A: READY" : "[READY]";
+    acr_hud_text(x + w - 8 - 8.0f * (float)SDL_strlen(r), y + 3, r, GOOD);
+}
+
+static char g_notice[96];
+static Uint64 g_notice_at;
+#define NOTICE_MS 4000
+
+void partner_notice(const char *text) {
+    SDL_strlcpy(g_notice, text ? text : "", sizeof g_notice);
+    g_notice_at = SDL_GetTicks();
+}
+
+void partner_notice_draw(float hud_w) {
+    if (!g_notice[0]) return;
+    const Uint64 age = SDL_GetTicks() - g_notice_at;
+    if (age > NOTICE_MS) { g_notice[0] = 0; return; }
+    const float tw = 8.0f * (float)SDL_strlen(g_notice), w = tw + 28, h = 20, x = hud_w - w - 12, y = 52;
+    acr_hud_rect(x, y, w, h, 10, 30, 24, 230, 1);
+    acr_hud_rect(x, y, w, h, 0x2f, 0x6b, 0x54, 255, 0);
+    acr_hud_text(x + 14, y + 6, g_notice, 0xc8, 0xff, 0xe6);
+}
+
+int32_t vs_rules_round_ms(int rules) {
+    return rules == VS_RULES_3MIN ? 180000 : rules == VS_RULES_NONE ? 0 : 120000;
+}
+static const char *rules_name(int rules) {
+    return rules == VS_RULES_3MIN ? "3:00" : rules == VS_RULES_NONE ? "NONE" : "2:00";
+}
+
+void vs_pick_open(vs_pick *v, int stage_index) {
+    memset(v, 0, sizeof *v);
+    v->open = 1;
+    v->stage = stage_index >= 0 && stage_index < NET_MENU_STAGES ? stage_index : 0;
+    v->row = 2;   /* on OFFER: A, A offers on the last stage */
+}
+
+vs_pick_result vs_pick_input(vs_pick *v, garage_action a) {
+    if (!v->open || a == GA_NONE) return VP_NONE;
+    if (v->waiting) {
+        if (a == GA_CANCEL) { v->waiting = 0; v->open = 0; return VP_CANCEL; }
+        return VP_NONE;
+    }
+    if (a == GA_CANCEL) { v->open = 0; return VP_BACK; }
+    if (a == GA_UP) { v->row = (v->row + 2) % 3; return VP_NONE; }
+    if (a == GA_DOWN) { v->row = (v->row + 1) % 3; return VP_NONE; }
+    const int d = a == GA_LEFT ? -1 : a == GA_RIGHT ? 1 : 0;
+    if (d && v->row == 0) v->stage = (v->stage + d + NET_MENU_STAGES) % NET_MENU_STAGES;
+    if (d && v->row == 1) v->rules = (v->rules + d + VS_RULES_COUNT) % VS_RULES_COUNT;
+    if (a == GA_OK) {
+        if (v->row < 2) { v->row = 2; return VP_NONE; }
+        v->waiting = 1;
+        return VP_OFFER;
+    }
+    return VP_NONE;
+}
+
+void vs_pick_draw(const vs_pick *v, float hud_w) {
+    if (!v->open) return;
+    if (v->waiting) {
+        char what[64];
+        SDL_snprintf(what, sizeof what, "VERSUS: %s, %s", net_menu_stage_name(net_menu_stage_at(v->stage)), rules_name(v->rules));
+        partner_wait_draw(hud_w, what, "THEY SEE IT AT THE TOP OF MULTIPLAYER.");
+        return;
+    }
+    const float w = 380, h = 120, x = hud_w / 2 - w / 2, y = 150;
+    acr_hud_rect(0, 0, hud_w, 480, 0, 0, 0, 120, 1);
+    ui_popup(x, y, w, h);
+    acr_hud_text(x + 14, y + 12, "VERSUS YOUR PARTNER", HILITE);
+    const char *label[3] = { "STAGE", "TIME LIMIT", "OFFER VERSUS" };
+    const char *value[3] = { net_menu_stage_name(net_menu_stage_at(v->stage)), rules_name(v->rules), "" };
+    for (int i = 0; i < 3; ++i) {
+        const float ry = y + 36 + i * 18;
+        if (i == v->row) ui_select(x + 8, ry - 3, w - 16, 14);
+        acr_hud_text(x + 14, ry, label[i], i == v->row ? 0xff : 0xe4, i == v->row ? 0xec : 0xe0, i == v->row ? 0xc8 : 0xd4);
+        if (value[i][0]) {
+            char t[48];
+            SDL_snprintf(t, sizeof t, "< %s >", value[i]);
+            acr_hud_text(x + w - 14 - 8.0f * (float)SDL_strlen(t), ry, t, i == v->row ? 0xff : 0xe4, i == v->row ? 0xec : 0xe0, i == v->row ? 0xc8 : 0xd4);
+        }
+    }
+    acr_hud_text(x + 14, y + h - 18, "LEFT/RIGHT: CHANGE   A: OFFER   B: BACK", DIM);
 }

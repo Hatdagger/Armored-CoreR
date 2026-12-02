@@ -13,6 +13,7 @@
 typedef enum arena_command {
     AC_NONE,
     AC_FIGHT,       /* start the fight in arena_fight_info() (now: when arena_vs_due()) */
+    AC_READY,       /* online partner: READY on the pinned listing (arena_set_pin) */
     AC_PARTNER,     /* split screen: confirmed; ask about player 2 (partner_gate.h), then arena_go() */
     AC_LEAVE,       /* back to the main menu */
     AC_IMPORT_PP    /* the Phantasma row without its data: ask for the Project Phantasma disc */
@@ -95,6 +96,10 @@ void arena_result_other(acr_gen1_hangar *h, int result);   /* with player 2's la
 int arena_fight_foe(int *arena);
 int arena_result_remote(acr_gen1_hangar *h, int arena, int foe, int result, char *msg, int cap);
 void arena_swap_player(void);
+/* Multiplayer step 4: the partner's open offer pinned at the top of the
+ * ARENA list and ladders ("" or NULL: none). Up from the first row reaches
+ * it; A there returns AC_READY. */
+void arena_set_pin(const char *label);
 void arena_partner_gate(int on);   /* split screen: confirming a challenge returns AC_PARTNER */
 void arena_go(void);               /* after AC_PARTNER: on to the VS screen and the fight */    /* split screen: player 1's / player 2's ladder */
 void arena_reset_ladder(void);   /* a new game's ladder (player 2's new save) */
