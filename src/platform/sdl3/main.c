@@ -5184,7 +5184,7 @@ int main(int argc, char **argv) {
         float crouch = 0;
         if (ac.state == ACR_GEN1_CROUCH) crouch = 90;
         if (ac.state == ACR_GEN1_LANDING) crouch = 70;
-        if (battle.f[view].kneeling || battle.f[view].stand_ms > 0) crouch = 150;
+        if (battle.f[cam_].kneeling || battle.f[cam_].stand_ms > 0) crouch = 150;
         flush_scene();
         for (int k = 0; k < nf; ++k) {
             {   /* a new swing (even straight after the last): its animation starts over */
@@ -5237,7 +5237,10 @@ int main(int argc, char **argv) {
                 g_in[k].turn = battle.f[k].used.turn;
             }
         }
-        draw_ac(view, &ac, px, py, pz, yaw, crouch);
+        /* The AC the camera follows (2026-12-01: was drawn with this view's
+         * own model, so a downed co-op player saw their AC laid over the
+         * partner they were watching). */
+        draw_ac(cam_, &ac, px, py, pz, yaw, crouch);
         const float tx = (tprev.sx + (T->sx - tprev.sx) * a) / 64.0f, ty = -(tprev.sy + (T->sy - tprev.sy) * a) / 64.0f,
                     tz = (tprev.sz + (T->sz - tprev.sz) * a) / 64.0f;
         /* Every other AC still standing, between the last two steps. */
@@ -5247,7 +5250,7 @@ int main(int argc, char **argv) {
             ox[j] = (op.sx + (o->sx - op.sx) * a) / 64.0f;
             oy[j] = -(op.sy + (o->sy - op.sy) * a) / 64.0f;
             oz[j] = (op.sz + (o->sz - op.sz) * a) / 64.0f;
-            if (j == view || (battle.f[j].ap <= 0 && !g_blend[j].ok)) continue;   /* a wreck stays, as drawn */
+            if (j == cam_ || (battle.f[j].ap <= 0 && !g_blend[j].ok)) continue;   /* a wreck stays, as drawn */
             int odyaw = (int)o->syaw - (int)op.syaw;
             if (odyaw > 2048) odyaw -= 4096;
             if (odyaw < -2048) odyaw += 4096;
@@ -5664,7 +5667,10 @@ int main(int argc, char **argv) {
         }
         if (round_over) {
             /* The result itself is in each player's view; here, how it ended. */
-            const int time_up = round_ms <= 0 && (two_players || g_ai_mode);
+            /* Only when a clock actually ran out (2026-12-01: fights with no
+             * time limit - Arena, Rogue Arena, online co-op - start at 0 ms
+             * and showed TIME UP under every result). Online: the match's own flag. */
+            const int time_up = g_net ? (int)net_rb.cur.time_up : g_round_clock && round_ms <= 0 && (two_players || g_ai_mode);
             int out = 0;
             for (int j = 0; j < acr_gen1_battle_fighters(&battle); ++j) out |= acr_gen1_battle_out_of_area(&battle, j) == 2;
             /* A map's script decides by its objective: the game's own words. */

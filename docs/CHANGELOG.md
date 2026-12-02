@@ -2,6 +2,37 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-01: Play-test fixes: co-op spectator view, TIME UP with no clock, player 2 and doors, energy weapon cost
+
+**Why.** Owner's local play-test (Windows + Android connected) found four bugs: in Rogue Arena co-op a downed
+player's view of their partner showed their own AC laid over the partner; every result said TIME UP although the
+Arena / Rogue Arena have no timer; in split-screen co-op player 2 couldn't open the doors in MoA's first mission;
+energy weapons cost no energy and still fired in forced charging.
+
+**Now.**
+- **Spectator view** (`main.c`, per-view draw): the followed AC is drawn with its own fighter (`cam_`) instead of
+  the viewer's model, and the "every other AC" loop skips `cam_` instead of `view`, so the viewer's own wreck shows
+  where it fell. Presentation only. Revert: `draw_ac(view, ...)`, skip `j == view`, crouch from `battle.f[view]`.
+- **TIME UP** (`main.c`, round-over HUD): shown only when a clock actually ran (`g_round_clock && round_ms <= 0`);
+  online it reads the match's own `time_up` flag (`net_rb.cur.time_up`). No-limit fights start `round_ms` at 0 (the
+  online co-op rules), which made it show on every result. Presentation only.
+- **Doors and lifts for every player** (`acr_gen1_battle.c` `gimmicks_tick`, `acr_gen1_gimmick.c`): new
+  `acr_gen1_gimmicks_tick_n` / `acr_gen1_lifts_tick_n` take several positions; a door / button / lift counts as
+  approached when any is near, and stays open while any is in the way. Fighter 0 always counts; other fighters count
+  when they're on fighter 0's team and standing (co-op player 2; never an enemy AC). The blade's 0x8100 to doors goes
+  out from each of them, with `gim.swinging` now a bit per fighter. The one-player functions are unchanged
+  wrappers. **Changes the match** (both online PCs need the same build). Revert: call the one-player functions with
+  fighter 0's position as before.
+- **Energy per shot** (`acr_gen1_battle.c` weapon fire, new weapon field `energy_per_shot`): the disc's weapon
+  detail +0xA (already in every part file as `energy_per_shot`, no re-import), x 3 / 4 with SP-DEtq (stat-block
+  +18). A trigger needs the bar not locked (forced charging) and energy strictly above the cost, then takes it once:
+  the blade's mapped rule (blade.md 6); the original's own gun check isn't mapped yet, so per trigger rather than
+  per pellet, and the strict "above" are taken from the blade. Solid weapons (cost 0) are untouched. WC-IR24 (4,800)
+  pays both ammo and energy. `no_overdrain` opponents fire down to 1 as the blade does. **Changes the match.**
+  Revert: drop the two `energy_per_shot` blocks in fire.
+- Tests: `test_gen1_gimmick` (player 2 opens a door alone, it holds while either is in the way),
+  `test_gen1_battle` (cost taken, no shot while locked or at/below the cost, solid guns unaffected).
+
 ## 2026-12-01: Missiles and model shots drawn as the game's models; missile exhaust flares and sounds
 
 **Why.** Owner: continue the weapon visuals from `docs/research/gen1-explosions.md` (Master of Arena disc):

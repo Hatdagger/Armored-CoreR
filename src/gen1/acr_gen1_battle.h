@@ -96,6 +96,10 @@ typedef struct acr_gen1_weapon {
     uint16_t spread_pitch, spread_yaw;
     uint8_t  auto_launch;   /* SP-M/AUTO: fires by itself when the locks are full */
     acr_gen1_flight flight, split;   /* split: the four a kind-3 missile breaks into */
+    /* Energy guns / cannons (2026-12-01): weapon detail +0xA, x 3 / 4 with
+     * SP-DEtq (stat-block +18). A trigger needs energy above it and the bar
+     * not locked (forced charging), then takes it - the blade's rule. */
+    uint16_t energy_per_shot;
     /* Blade */
     uint16_t charge_drain;  /* energy a swing takes (blade +0x2C) */
     /* Fire (see ACR_GEN1_BURN_* below) */

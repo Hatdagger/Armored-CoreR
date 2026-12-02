@@ -357,6 +357,10 @@ int demo_load(const char *import_dir, const int parts[SLOT_COUNT], demo_ac *out,
                 w->kind = kind == 1 ? ACR_GEN1_MISSILE : ACR_GEN1_GUN;
                 w->ammo = (uint16_t)get_int(t, e, "ammo", 0);
                 w->ammo_price = (uint16_t)get_int(t, e, "ammo_price", 0);
+                {   /* energy per shot (detail +0xA; 0 for solid weapons) */
+                    const long eps = get_int(t, e, "energy_per_shot", 0);
+                    w->energy_per_shot = (uint16_t)(eps < 0 ? 0 : eps > 65535 ? 65535 : eps);
+                }
                 w->solid = (uint8_t)((get_int(t, e, "ammo_flags", 0) & 0x10) != 0);
                 w->burn = (uint8_t)((get_int(t, e, "ammo_flags", 0) & 0x80) != 0);
                 {   /* [Gen 2] AC2 ammo heat ([gen2] gen2_ammo_heat): heats Gen 1 ACs */
@@ -503,6 +507,8 @@ int demo_load(const char *import_dir, const int parts[SLOT_COUNT], demo_ac *out,
     acr_gen1_compile(&b, &out->def.stats);
     for (int i = 0; i < out->weapons && i < ACR_GEN1_MAX_WEAPONS; ++i) {
         acr_gen1_weapon *w = &out->weapon[i];
+        if (b.option_mask & ACR_GEN1_OPTION_ENERGY_REDUCE)              /* SP-DEtq: energy per shot x 3 / 4 */
+            w->energy_per_shot = (uint16_t)(w->energy_per_shot * 3u / 4u);
         if (!w->stance || !w->kick) { w->kick = 0; continue; }
         uint32_t st = b.legs.stability;
         if (b.option_mask & ACR_GEN1_OPTION_ABSORBER) st += 800;      /* SP-SAP */
