@@ -1039,6 +1039,37 @@ int main(void) {
         if (!(sb.f[0].ap < 8384)) printf("  self splash: shooter ap %d\n", sb.f[0].ap);
     }
 
+    /* Energy per shot (2026-12-01 play-test): an energy gun takes its cost
+     * from the bar each trigger, won't fire at or below it, and won't fire
+     * at all while the bar is locked (forced charging). */
+    {
+        static acr_gen1_battle eb;
+        acr_gen1_actions fire[2] = { { 1, 0, 0, 0 }, { 0 } };
+        const acr_gen1_input none3[2] = { { 0 }, { 0 } };
+        setup(&eb, 3000);
+        eb.f[0].weapons = 1; eb.f[0].weapon[0] = rifle(); eb.f[0].ammo[0] = 200;
+        eb.f[0].weapon[0].energy = 1; eb.f[0].weapon[0].energy_per_shot = 4800;
+        eb.f[0].ac.energy = 28000;
+        acr_gen1_battle_step(&eb, none3, fire);
+        EXPECT(eb.f[0].ammo[0] == 199 && eb.f[0].ac.energy <= 28000 - 4000);
+        if (!(eb.f[0].ac.energy <= 24000)) printf("  energy shot: energy %d\n", eb.f[0].ac.energy);
+        /* forced charging: no shot */
+        setup(&eb, 3000);
+        eb.f[0].weapons = 1; eb.f[0].weapon[0] = rifle(); eb.f[0].ammo[0] = 200;
+        eb.f[0].weapon[0].energy = 1; eb.f[0].weapon[0].energy_per_shot = 4800;
+        eb.f[0].ac.energy = 20000; eb.f[0].ac.drained = 1;
+        for (int k = 0; k < 4; ++k) acr_gen1_battle_step(&eb, none3, fire);
+        EXPECT(eb.f[0].ammo[0] == 200);
+        /* not enough left: no shot */
+        eb.f[0].ac.drained = 0; eb.f[0].ac.energy = 4800;
+        acr_gen1_battle_step(&eb, none3, fire);
+        EXPECT(eb.f[0].ammo[0] == 200);
+        /* a solid gun (no cost) still fires with the bar locked */
+        eb.f[0].weapon[0].energy_per_shot = 0; eb.f[0].ac.drained = 1;
+        acr_gen1_battle_step(&eb, none3, fire);
+        EXPECT(eb.f[0].ammo[0] == 199);
+    }
+
     /* Timed shells (WC-GN230 / WC-IR24): touching an AC is only the burst;
      * the blast's attack counts once (no contact hit on top). */
     {

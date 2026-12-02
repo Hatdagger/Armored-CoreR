@@ -1408,8 +1408,15 @@ static void fighter_step(acr_gen1_battle *b, int i, acr_gen1_actions a, int tick
     if (!a.fire || f->cooldown || f->hold_left) return;
     if (w->ammo && !f->ammo[f->current]) return;
     if (f->modern && w->energy && f->ac.drained) return;   /* modern: no energy weapons until the bar is full */
+    /* Energy per shot (2026-12-01; play-test: energy weapons cost nothing
+     * and kept firing in forced charging). Like the blade: the bar not
+     * locked and energy strictly above the cost; taken once a trigger. */
+    if (w->energy_per_shot && (f->ac.drained || (f->ac.energy <= (int32_t)w->energy_per_shot && !f->def->no_overdrain)))
+        return;
     if (!acr_gen1_stance_ok(f)) return;
     if (f->swing || f->recover_ms || f->stagger) return;
+    if (w->energy_per_shot)
+        f->ac.energy = f->ac.energy > (int32_t)w->energy_per_shot ? f->ac.energy - (int32_t)w->energy_per_shot : 1;
     int32_t ax, ay, az;
     /* Timed shells fly along the barrel whatever the lock (the lead point
      * only sets their fuse; heavy-back-cannons.md 2.7). */
@@ -2725,24 +2732,39 @@ static void kind_tick(acr_gen1_battle *b, int ui) {
 }
 
 /* The doors (acr_gen1_gimmick.h): the game's per-area tick, near the
- * player (fighter 0, in game axes via ACR_GX; feet y down). */
+ * players (in game axes via ACR_GX; feet y down). Fighter 0 always; since
+ * 2026-12-01 also every other standing AC on fighter 0's team in a team
+ * fight (split screen / online co-op: player 2 couldn't open MoA's first
+ * stage doors, which only ever looked at fighter 0). */
 #define GIMMICK_BLADE_REACH 300   /* stand-in: the blade's reach isn't read for doors */
 static void gimmicks_tick(acr_gen1_battle *b) {
     acr_gen1_gimmicks *g = &b->gim;
     if (g->doors <= 0 && g->breakables <= 0 && g->lifts <= 0 && g->ships <= 0) return;
     int32_t move[ACR_GEN1_MAX_DOORS][3];
-    const int32_t p[3] = { ACR_GX(b->f[0].ac.x / 64), b->f[0].ac.y / 64, b->f[0].ac.z / 64 };
+    int32_t ps[ACR_GEN1_MAX_FIGHTERS][3];
+    int who[ACR_GEN1_MAX_FIGHTERS], np = 0;
+    const int nf = acr_gen1_battle_fighters(b);
+    for (int k = 0; k < nf && k < ACR_GEN1_MAX_FIGHTERS; ++k) {
+        if (k && (enemies(b, 0, k) || b->f[k].ap <= 0)) continue;   /* team-mates only */
+        ps[np][0] = ACR_GX(b->f[k].ac.x / 64); ps[np][1] = b->f[k].ac.y / 64; ps[np][2] = b->f[k].ac.z / 64;
+        who[np++] = k;
+    }
     /* The blade (A / blade button) against a door: the game's 0x8100 from
      * the player, the way most doors that don't open on their own are
      * opened (map 1's hatch, area 57). Reach: GIMMICK_BLADE_REACH. */
-    const int swinging = b->f[0].swing != 0 && b->f[0].ap > 0;
     /* A locked door's radio line goes to a spec mission's radio (its
      * radio_showing conditions: mission 0's gate hint). */
     acr_gen1_gimmick_events ev = { 0, 0, 0 }, evb = { 0, 0, 0 };
-    if (swinging && !g->swinging)
-        acr_gen1_gimmicks_blade(g, p, ACR_GEN1_STAGE_BOX_HALF, ACR_GEN1_STAGE_BOX_HEIGHT, GIMMICK_BLADE_REACH, &evb);
-    g->swinging = (uint8_t)swinging;
-    acr_gen1_gimmicks_tick(g, p, ACR_GEN1_STAGE_BOX_HALF, ACR_GEN1_STAGE_BOX_HEIGHT, move, &ev);
+    uint8_t swinging = 0;
+    for (int q = 0; q < np; ++q) {
+        const int k = who[q];
+        if (!(b->f[k].swing != 0 && b->f[k].ap > 0)) continue;
+        swinging |= (uint8_t)(1u << k);
+        if (!(g->swinging & (1u << k)))
+            acr_gen1_gimmicks_blade(g, ps[q], ACR_GEN1_STAGE_BOX_HALF, ACR_GEN1_STAGE_BOX_HEIGHT, GIMMICK_BLADE_REACH, &evb);
+    }
+    g->swinging = swinging;
+    acr_gen1_gimmicks_tick_n(g, (const int32_t (*)[3])ps, np, ACR_GEN1_STAGE_BOX_HALF, ACR_GEN1_STAGE_BOX_HEIGHT, move, &ev);
     if (evb.radio) acr_gen1_mspec_radio(b, evb.radio, 0);
     if (ev.radio) acr_gen1_mspec_radio(b, ev.radio, 0);
     if (b->moving)
@@ -2800,7 +2822,7 @@ static void gimmicks_tick(acr_gen1_battle *b) {
             const int32_t fp[3] = { ACR_GX(b->f[k].ac.x / 64), b->f[k].ac.y / 64, b->f[k].ac.z / 64 };
             for (int i = 0; i < g->lifts; ++i) on[k][i] = (uint8_t)acr_gen1_lift_under(&g->lift[i], fp, ACR_GEN1_STAGE_BOX_HALF);
         }
-        acr_gen1_lifts_tick(g, p, ACR_GEN1_STAGE_BOX_HALF, ACR_GEN1_STAGE_BOX_HEIGHT, lmove);
+        acr_gen1_lifts_tick_n(g, (const int32_t (*)[3])ps, np, ACR_GEN1_STAGE_BOX_HALF, ACR_GEN1_STAGE_BOX_HEIGHT, lmove);
         for (int i = 0; i < g->lifts; ++i) {
             if (b->moving) acr_gen1_stage_place_area(b->moving, g->lift[i].area, g->lift[i].offset);
             for (int k = 0; k < n && k < ACR_GEN1_MAX_FIGHTERS; ++k)
