@@ -1,6 +1,7 @@
 /* Gen 1 damage (checked against the game) and the fight stepping, against the
  * VS engine as mapped in the AC1Recomp fork (docs/mapping/battle-system.md). */
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <math.h>
 
@@ -599,6 +600,49 @@ int main(void) {
         int gave_up = 0;
         for (int k = 0; k < ACR_GEN1_MAX_SHOTS; ++k) if (mb.shot[k].active && (mb.shot[k].flags & 2)) gave_up = 1;
         EXPECT(gave_up);
+        /* Launch tubes (2026-12-02): a triple (WM-PS-2's tubes) leaves along
+         * each tube, 46 / 65 / 79 degrees up, from the tube's base; a dual
+         * (WM-P4001's) fans out left and right. */
+        {
+            static const int16_t ps2[3][5] = { { -63, 187, -26, 527, 0 }, { -63, 190, -29, 741, 0 }, { -63, 190, -35, 898, 0 } };
+            setup(&mb, 3000);
+            acr_gen1_weapon tw = small_missile();
+            tw.volley_a = 3; tw.max_locks = 1; tw.ignition = 10;   /* coasting: the start heading holds */
+            tw.tubes[0] = 3;
+            memcpy(tw.tube[0], ps2, sizeof ps2);
+            mb.f[0].weapons = 1; mb.f[0].weapon[0] = tw; mb.f[0].ammo[0] = 40;
+            while (mb.f[0].ammo[0] == 40) acr_gen1_battle_step(&mb, none, fire);
+            EXPECT(mb.f[0].ammo[0] == 37);
+            int seen = 0;
+            for (int k = 0; k < ACR_GEN1_MAX_SHOTS; ++k) {
+                const acr_gen1_shot *s = &mb.shot[k];
+                if (!s->active || !s->missile) continue;
+                int best = 0;
+                for (int n = 1; n < 3; ++n)
+                    if (abs(s->pitch - ps2[n][3]) < abs(s->pitch - ps2[best][3])) best = n;
+                EXPECT(abs(s->pitch - ps2[best][3]) < 40);   /* the tube, plus a quarter of the lock */
+                EXPECT(s->vy < 0);                            /* climbing (y is down) */
+                seen |= 1 << best;
+            }
+            EXPECT(seen == 7);
+            static const int16_t p4001[2][5] = { { -56, 185, -41, 675, -415 }, { -36, 178, -48, 677, 408 } };
+            setup(&mb, 3000);
+            tw = small_missile();
+            tw.volley_a = 2; tw.max_locks = 1; tw.ignition = 10;
+            tw.tubes[0] = 2;
+            memcpy(tw.tube[0], p4001, sizeof p4001);
+            mb.f[0].weapons = 1; mb.f[0].weapon[0] = tw; mb.f[0].ammo[0] = 40;
+            while (mb.f[0].ammo[0] == 40) acr_gen1_battle_step(&mb, none, fire);
+            int left = 0, right = 0;
+            for (int k = 0; k < ACR_GEN1_MAX_SHOTS; ++k) {
+                const acr_gen1_shot *s = &mb.shot[k];
+                if (!s->active || !s->missile) continue;
+                const int32_t d = (int32_t)((s->yaw - mb.f[0].ac.yaw + 2048) & 4095) - 2048;
+                if (d < -300) ++left;
+                if (d > 300) ++right;
+            }
+            EXPECT(left == 1 && right == 1);
+        }
         /* SP-JAM: locks on a jammer break (5% a tick), so they rarely stack. */
         setup(&mb, 3000);
         mb.f[0].weapons = 1; mb.f[0].weapon[0] = small_missile(); mb.f[0].ammo[0] = 40;

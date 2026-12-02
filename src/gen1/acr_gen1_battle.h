@@ -94,6 +94,13 @@ typedef struct acr_gen1_weapon {
                              * A left, B right) */
     uint8_t  ignition;      /* ticks of coasting before the motor lights */
     uint16_t spread_pitch, spread_yaw;
+    /* Launch tubes (VS 0x800815A4, 2026-12-02): each missile leaves along
+     * its own tube of the launcher model, side A then B, up to 3 a side:
+     * the base (right, up, ahead from the AC's feet, world units) and the
+     * heading (pitch up +, yaw right +, 4096 a turn, from the facing).
+     * tubes[side] 0: an older import, the stand-in (toward the target). */
+    uint8_t  tubes[2];
+    int16_t  tube[2][3][5];
     uint8_t  auto_launch;   /* SP-M/AUTO: fires by itself when the locks are full */
     acr_gen1_flight flight, split;   /* split: the four a kind-3 missile breaks into */
     /* Energy guns / cannons (2026-12-01): weapon detail +0xA, x 3 / 4 with

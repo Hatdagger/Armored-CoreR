@@ -479,6 +479,19 @@ int acr_import_refresh_notify(const char *out_dir, void (*before)(void *ctx), vo
         if ((f = fopen(probe, "rb"))) done |= 512;
     }
     if (f) { fclose(f); f = NULL; }
+    /* 2026-12-02: missiles leave along their launcher's own tubes
+     * (tubes_left / tubes_right): imports without them in WM-PS-2's file
+     * get the part tables again. */
+    snprintf(probe, sizeof probe, "%s/parts/back/missile/011-WM-PS-2.toml", out_dir);
+    {
+        char head[8192] = "";
+        if ((f = fopen(probe, "rb"))) { head[fread(head, 1, sizeof head - 1, f)] = 0; fclose(f); f = NULL; }
+        if (head[0] && !strstr(head, "\ntubes_left")) {
+            uint32_t parts = 0;
+            snprintf(dir, sizeof dir, "%s/parts", out_dir);
+            if (begin() && acr_export_moa_parts(menu, dir, &parts, err, sizeof err)) done |= 1024;
+        }
+    }
     g_refresh_before = NULL;
     return done;
 }

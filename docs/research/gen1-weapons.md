@@ -202,15 +202,18 @@ Each tick: before ignition it coasts under gravity. Kind 4 (WM-SMSS24,
 the vertical missile, ignition 20) doesn't: it flies along its heading, 8
 faster a tick up to its top speed, turning toward the target (with lead,
 `0x80088F60`) at its turn rate (`0x80089168` -> `0x8008951C`). Missiles
-leave along the launcher's own joints (`0x800815A4` -> `0x80078888`), which
-for kind 4 point up; the engine launches kind 4 straight up until the
-joints are read;
+leave along the launcher's own tubes (`0x800815A4` -> `0x80078888` ->
+`0x8005A8D4`, read 2026-12-02): tube n is two points of the launcher
+piece's point list (base list + 8 + 32n, tip list + 24 + 32n); the start
+heading is the tube's plus a quarter of the lock's direction plus the
+spread (XCS-9900 + 0xC0 up). `acr-import` writes them as `tubes_left` /
+`tubes_right` (CHANGELOG 2026-12-02);
 at ignition it thrusts along its heading up to the top speed, the heading
 turning at most "turn" toward the target. Once the target has been inside
 the cone, leaving it makes the missile **give up for good** (it flies on,
 wobbling now and then); kinds 5 and 11 never give up. After the fuel the
 nose drops. Kind 3 splits into four kind-0 missiles 6 ticks after
-ignition. Launch: toward the target plus the spread, at 100 plus the
+ignition. Launch: along the tube (above), at 100 plus the
 launcher's own motion. So missiles can now be dodged by making one
 overshoot, as in the game; before, they homed forever.
 
