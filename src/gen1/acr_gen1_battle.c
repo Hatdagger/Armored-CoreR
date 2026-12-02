@@ -274,7 +274,17 @@ static void drop_locks(acr_gen1_fighter *f) {
     f->locks = 0;
     f->lock_count = 0;
     f->cursor_yaw = f->cursor_pitch = 0;
+    f->seek1 = 0;
 }
+
+int acr_gen1_battle_locks_on(const acr_gen1_battle *b, int i, int t) {
+    const acr_gen1_fighter *f = &b->f[i];
+    int n = 0;
+    for (int k = 0; k < f->locks && k < ACR_GEN1_MAX_LOCKS; ++k) n += f->lock_on[k] == t;
+    return n;
+}
+
+int acr_gen1_battle_seek(const acr_gen1_battle *b, int i) { return b->f[i].seek1 - 1; }
 
 static int64_t dist2(const acr_gen1_battle *b, const acr_gen1_ac *a, int t) {
     tview o;
@@ -334,7 +344,15 @@ void acr_gen1_battle_retarget_acts(acr_gen1_battle *b, const acr_gen1_actions ac
         if (pick < 0)
             for (int j = 0; j < n && pick < 0; ++j) if (enemies(b, i, j)) pick = j;
         if (pick < 0 && !b->count) pick = 1 - i;             /* the old two-AC test: the other AC */
-        if (pick != old) drop_locks(f);
+        if (pick != old) {
+            /* A new target drops the gun lock. Missile locks each keep their
+             * own target (2026-12-01) and are checked every tick by the
+             * missile lock, so they stay. */
+            const uint8_t keep = f->locks;
+            drop_locks(f);
+            const acr_gen1_weapon *cw = f->weapons && f->current < f->weapons ? &f->weapon[f->current] : NULL;
+            if (cw && cw->kind == ACR_GEN1_MISSILE) f->locks = keep;
+        }
         f->target = (int8_t)pick;
     }
     b->targeted = 1;
@@ -344,6 +362,10 @@ void acr_gen1_battle_retarget(acr_gen1_battle *b) { acr_gen1_battle_retarget_act
 
 int acr_gen1_in_lock_box(const acr_gen1_battle *b, int i, const acr_gen1_weapon *w) {
     return in_box(b, i, sight_range(w), w->box_w, w->box_h);
+}
+
+int acr_gen1_in_lock_box_of(const acr_gen1_battle *b, int i, int t, const acr_gen1_weapon *w) {
+    return enemies(b, i, t) && in_box_of(b, i, t, sight_range(w), w->box_w, w->box_h);
 }
 
 int acr_gen1_aim(const acr_gen1_battle *b, int i, int16_t aim[3]) {
@@ -930,10 +952,9 @@ static void blade_step(acr_gen1_battle *b, int i, int blade, int pressed) {
 
 /* ---- missiles ---- */
 
-static void launch_missile(acr_gen1_battle *b, int i, int wi, int32_t side, int32_t fan) {
+static void launch_missile(acr_gen1_battle *b, int i, int wi, int32_t side, int32_t fan, int t) {
     acr_gen1_fighter *f = &b->f[i];
     const acr_gen1_weapon *w = &f->weapon[wi];
-    const int t = acr_gen1_battle_target_any(b, i);
     tview it;
     if (!view_of(b, t, &it)) return;
     acr_gen1_shot *s = free_shot(b);
@@ -1071,38 +1092,90 @@ static void missile_tick(acr_gen1_battle *b, int k) {
 }
 
 /* Missile lock (VS 0x80080638), one tick: the cursor turns toward the
- * target by lock value x 3 / 16; once it sits on it a counter runs, and
- * passing (256 - FCS value) / 8 adds a lock and sends the cursor back to
- * the centre. A new lock needs the inner box; the locks hold while the
- * target stays in the outer one. */
+ * target's middle by lock value x 3 / 16; once it sits on it a counter
+ * runs, and passing (256 - FCS value) / 8 adds a lock and sends the cursor
+ * back to the centre (hidden until it heads out again). A new lock needs
+ * the inner box; a lock holds while its target stays in the outer one.
+ *
+ * Several targets (owner, 2026-12-01; the VS engine only ever had one):
+ * each lock keeps its own target. The cursor heads for the enemy in the
+ * box with the fewest locks (the main target first on a tie, then the
+ * nearest), so with an FCS that takes several locks they spread over the
+ * enemies in view; a lone enemy takes them all, as before. */
+static int lock_candidate(const acr_gen1_battle *b, int i, int t, const acr_gen1_weapon *w) {
+    if (!enemies(b, i, t)) return 0;
+    const int32_t r = sight_range(w);
+    if (in_box_of(b, i, t, r, w->inner_w ? w->inner_w : w->box_w, w->inner_h ? w->inner_h : w->box_h)) return 1;
+    /* already locked: more locks need only the outer box (as before) */
+    return acr_gen1_battle_locks_on(b, i, t) > 0 && in_box_of(b, i, t, r, w->box_w, w->box_h);
+}
+
 static void missile_lock_tick(acr_gen1_battle *b, int i, const acr_gen1_weapon *w, uint16_t ammo) {
     acr_gen1_fighter *f = &b->f[i];
-    tview tv;
-    view_of(b, acr_gen1_battle_target_any(b, i), &tv);
-    const tview *t = &tv;
-    const int outer = in_box(b, i, sight_range(w), w->box_w, w->box_h);
-    const int inner = in_box(b, i, sight_range(w), w->inner_w ? w->inner_w : w->box_w, w->inner_h ? w->inner_h : w->box_h);
-    if (!outer || (!f->locks && !inner) || (t->jammer && f->locks && rnd(b) < 1639)) {
-        f->locks = 0;
+    /* The held locks: each stays while its target is alive in the outer box;
+     * SP-JAM breaks the locks on a jammer AC 5% a tick (once per target). */
+    {
+        int8_t keep_t[ACR_GEN1_MAX_LOCKS];
+        uint8_t keep_ok[ACR_GEN1_MAX_LOCKS];
+        int nk = 0, n = 0;
+        for (int k = 0; k < f->locks && k < ACR_GEN1_MAX_LOCKS; ++k) {
+            const int t = f->lock_on[k];
+            int ok = -1;
+            for (int q = 0; q < nk; ++q) if (keep_t[q] == t) ok = keep_ok[q];
+            if (ok < 0) {
+                tview tv;
+                ok = enemies(b, i, t) && in_box_of(b, i, t, sight_range(w), w->box_w, w->box_h);
+                if (ok && view_of(b, t, &tv) && tv.jammer && rnd(b) < 1639) ok = 0;
+                keep_t[nk] = (int8_t)t; keep_ok[nk++] = (uint8_t)ok;
+            }
+            if (ok) f->lock_on[n++] = (int8_t)t;
+        }
+        f->locks = (uint8_t)n;
+    }
+    unsigned cap = w->max_locks ? w->max_locks : 1;
+    if (cap > ammo) cap = ammo;
+    if (cap > ACR_GEN1_MAX_LOCKS) cap = ACR_GEN1_MAX_LOCKS;
+    if (f->locks >= cap) {   /* every lock taken: no cursor */
+        f->seek1 = 0;
         f->lock_count = 0;
         f->cursor_yaw = f->cursor_pitch = 0;
         f->tone_tick = 0;
         return;
     }
-    unsigned cap = w->max_locks ? w->max_locks : 1;
-    if (cap > ammo) cap = ammo;
-    if (cap > ACR_GEN1_MAX_LOCKS) cap = ACR_GEN1_MAX_LOCKS;
-    uint16_t tyaw;
-    int16_t tpitch;
-    dir_of((t->x - f->ac.x) / 64, (t->y - f->ac.y) / 64, (t->z - f->ac.z) / 64, &tyaw, &tpitch);
-    const int32_t ry = wrap(tyaw - view_yaw(f)), rp = wrap(tpitch - view_pitch(f));
-    if (f->locks >= cap) {   /* every lock taken: the cursor stays on the target */
-        f->cursor_yaw = (int16_t)ry;
-        f->cursor_pitch = (int16_t)rp;
+    /* Where the cursor goes: the one it's on if still lockable, else a pick. */
+    int s = f->seek1 - 1;
+    if (s < 0 || !lock_candidate(b, i, s, w)) {
+        const int main_t = acr_gen1_battle_target_any(b, i);
+        int ids[ACR_GEN1_MAX_FIGHTERS + ACR_GEN1_MAX_UNITS], na = 0;
+        if (main_t >= 0) ids[na++] = main_t;
+        for (int j = 0; j < acr_gen1_battle_fighters(b); ++j) if (j != main_t) ids[na++] = j;
+        for (int u = 0; u < b->units; ++u)
+            if (b->unit[u].active && ACR_GEN1_UNIT(u) != main_t) ids[na++] = ACR_GEN1_UNIT(u);
+        int best = -1, best_l = 0;
+        int64_t best_d = 0;
+        for (int c = 0; c < na; ++c) {
+            const int t = ids[c];
+            if (!lock_candidate(b, i, t, w)) continue;
+            const int l = acr_gen1_battle_locks_on(b, i, t);
+            const int64_t d = dist2(b, &f->ac, t);
+            if (best < 0 || l < best_l || (l == best_l && t != main_t && best != main_t && d < best_d)) {
+                best = t; best_l = l; best_d = d;
+            }
+        }
+        if (best != s) f->lock_count = 0;
+        s = best;
+    }
+    if (s < 0) {   /* nothing to lock: the cursor waits in the centre, hidden */
+        f->seek1 = 0;
+        f->lock_count = 0;
+        f->cursor_yaw = f->cursor_pitch = 0;
         f->tone_tick = 0;
         return;
     }
+    f->seek1 = (int8_t)(s + 1);
     if (!(f->tone_tick++ & 3)) ++f->tones;                 /* the locking beep, every 4th tick */
+    int32_t ry, rp;
+    (void)sight_angles_to(b, i, s, &ry, &rp);              /* the target's middle, off the view */
     const int32_t sp = w->lock_value * 3 / 16 > 0 ? w->lock_value * 3 / 16 : 1;
     f->cursor_yaw = (int16_t)turn_toward(f->cursor_yaw, ry, sp);
     f->cursor_pitch = (int16_t)turn_toward(f->cursor_pitch, rp, sp);
@@ -1110,9 +1183,10 @@ static void missile_lock_tick(acr_gen1_battle *b, int i, const acr_gen1_weapon *
     unsigned need = w->lock_ticks;
     if (f->modern) { need = need * MT(b, missile_pct, MISSILE_PCT) / 100u; if (need > 254) need = 254; }
     if (++f->lock_count > need) {
-        ++f->locks;
+        f->lock_on[f->locks++] = (int8_t)s;
         f->lock_count = 0;
         f->cursor_yaw = f->cursor_pitch = 0;
+        f->seek1 = 0;                                       /* back to the centre, hidden */
     }
 }
 
@@ -1132,12 +1206,19 @@ static void missile_fire_tick(acr_gen1_battle *b, int i, int wi, int fire) {
              * are read, several from one side leave fanned out across the
              * facing, 0x100 apart, from tubes 20 apart. */
             const int32_t a_sign = w->back_side == 1 ? 1 : -1;
+            /* This volley's lock: its own target (2026-12-01), or the main
+             * target if that one is gone. */
+            int vt = f->locks ? f->lock_on[f->locks - 1] : -1;
+            {
+                tview vv;
+                if (vt < 0 || !view_of(b, vt, &vv) || !vv.alive) vt = acr_gen1_battle_target_any(b, i);
+            }
             for (int s = 0; s < w->volley_a + w->volley_b && f->ammo[wi]; ++s) {
                 const int on_b = s >= w->volley_a;
                 const int n = on_b ? s - w->volley_a : s, cnt = on_b ? w->volley_b : w->volley_a;
                 const int32_t sign = on_b ? -a_sign : a_sign;
                 const int32_t off2 = 2 * n - (cnt - 1);              /* tube offset x 2 from the middle */
-                launch_missile(b, i, wi, sign * 60 + off2 * 10, off2 * 0x80 * sign);
+                launch_missile(b, i, wi, sign * 60 + off2 * 10, off2 * 0x80 * sign, vt);
                 --f->ammo[wi];
             }
             if (f->locks) --f->locks;

@@ -19,6 +19,35 @@ two-legged one, cannons upright) for every AC.
 **Needs a re-import** (SETTINGS > RE-IMPORT DISC) to take effect. Revert: drop the variant lines' use in
 `load_part` (or re-import with the previous `acr-import`).
 
+## 2026-12-01: Missile locks spread over several targets; the cursor slides onto the target and vanishes; a marker per enemy
+
+**Why.** Owner, comparing our multi missile with Master of Arena's (same FCS, clips): in the original the diamond
+slides onto the enemy's middle and disappears when the lock is made; every enemy in view gets a marker with its
+distance until it's locked; and missiles can spread onto several targets if the FCS allows it. Ours kept the diamond
+up (wandering beside the enemy, aimed at its feet from our feet) and put every lock on the one main target.
+
+**Now.**
+- `acr_gen1_battle.c` `missile_lock_tick`: each lock keeps its own target (new fighter fields `lock_on[]`, `seek1`).
+  The cursor heads for the enemy in the inner box with the fewest locks (main target first on a tie, then the
+  nearest; one already locked needs only the outer box, as before), aimed at its middle from the muzzle
+  (`sight_angles_to`, as the gun lock). After each lock it's back in the centre and hidden (`seek1` = 0) until it
+  heads out again; with every lock taken there's no cursor. A lock drops only when its own target leaves the outer
+  box or dies (SP-JAM: 5% a tick per jammer target). A lone enemy takes all the locks, as before. How the original
+  orders locks across several targets isn't mapped (the VS engine only had two ACs): fewest-locks-first is ours.
+- Volleys: each fires at its own lock's target (`launch_missile` takes the target; the main target if that one is
+  gone). Retarget: a new main target drops only the gun lock now; missile locks stay (each is checked per tick).
+- New API `acr_gen1_battle_locks_on`, `acr_gen1_battle_seek`, `acr_gen1_in_lock_box_of`; match hash takes the new
+  fields.
+- HUD (`main.c`): the diamond only while `acr_gen1_battle_seek` >= 0; with a missile selected, every enemy in the lock
+  box (ACs and mission units) gets its own marker: green distance until locked, red LOCK with its own numbered boxes
+  once locked.
+- **Changes the match**: `ACR_REPLAY_RULES` 22 (also covers the energy-per-shot change), goldens updated; older
+  replays are refused and both online PCs need this build.
+- Tests: `test_gen1_battle` (two enemies, 4 locks: 2 each, main target first, cursor hidden after each lock and when
+  full, one leaving the box drops only its locks).
+- Revert: restore `missile_lock_tick` / `launch_missile` / the retarget drop from git, the HUD's old diamond
+  condition (`tg_alive && acr_gen1_in_lock_box`) and the single marker; rules back to 21 with the old goldens.
+
 ## 2026-12-01: Energy cost paid shot by shot: paired weapons fire one side at low energy
 
 **Why.** Owner, confirmed in Master of Arena (clip of AW-XC5500 plasma cannon arms): at full energy both arms fire

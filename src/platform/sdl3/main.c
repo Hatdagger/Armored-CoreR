@@ -5384,10 +5384,12 @@ int main(int argc, char **argv) {
                         battle_hud_sight(hx, hy, hud_look_sight_width(g_settings.lock_sight, ph > 0 ? 480.0f / (float)ph : 1.0f),
                                          me->locked);
                     }
-                    if (w->kind == ACR_GEN1_MISSILE && tg_alive && acr_gen1_in_lock_box(&battle, view, w)) {
+                    if (w->kind == ACR_GEN1_MISSILE && acr_gen1_battle_seek(&battle, view) >= 0) {
                         /* The missile lock cursor (player block +0x20 / +0x22): the
-                         * game's diamond (VS 0x800580EC), only while a target is
-                         * in the lock box and range: out of reach, no diamond. */
+                         * game's diamond (VS 0x800580EC), only while it is heading
+                         * for a target: it slides onto the target's middle, and
+                         * once that lock is made it's gone (back in the centre,
+                         * hidden) until it heads out for the next (2026-12-01). */
                         const float cy = tanf(me->cursor_yaw * (6.2831853f / 4096.0f)),
                                     cp = tanf(me->cursor_pitch * (6.2831853f / 4096.0f));
                         battle_hud_missile_cursor(g_vw, g_hud_frame, bx + cy * proj[0] * g_vw * 0.5f,
@@ -5431,11 +5433,34 @@ int main(int argc, char **argv) {
                     mk_on[vslot] = 1;
                     const float ddx = mk[0] - px, ddy = mk[1] - py, ddz = mk[2] - pz;
                     const int missile = w->kind == ACR_GEN1_MISSILE;
+                    const int on_main = missile ? acr_gen1_battle_locks_on(&battle, view, tany) : 0;
                     battle_hud_lock_marker(g_vw, g_hud_frame, mk_x[vslot], mk_y[vslot], missile,
-                                           missile ? me->locks > 0 : me->locked,
-                                           (int)sqrtf(ddx * ddx + ddy * ddy + ddz * ddz), missile ? me->locks : 0);
+                                           missile ? on_main > 0 : me->locked,
+                                           (int)sqrtf(ddx * ddx + ddy * ddy + ddz * ddz), on_main);
                 } else {
                     mk_on[vslot] = 0;
+                }
+                /* Missiles: every other enemy in the lock box gets its own
+                 * marker too (owner, 2026-12-01): its distance while not
+                 * locked, LOCK and its own numbered boxes once it is. */
+                if (fcs_on && w->kind == ACR_GEN1_MISSILE && !w->straight) {
+                    for (int t = 0; t < ACR_GEN1_MAX_FIGHTERS + battle.units; ++t) {
+                        if (t == tany) continue;
+                        float wp[3];
+                        if (t < ACR_GEN1_MAX_FIGHTERS) {
+                            if (t >= nf || battle.f[t].ap <= 0) continue;
+                            wp[0] = ox[t]; wp[1] = oy[t] + 100; wp[2] = oz[t];
+                        } else {
+                            const acr_gen1_unit *u = &battle.unit[t - ACR_GEN1_MAX_FIGHTERS];
+                            if (!u->active || u->ap <= 0 || u->down) continue;
+                            wp[0] = (float)u->x / 64.0f; wp[1] = -(float)u->y / 64.0f + u->height * 0.5f; wp[2] = (float)u->z / 64.0f;
+                        }
+                        if (!acr_gen1_in_lock_box_of(&battle, view, t, w) || !to_hud(proj, viewm, v3(wp[0], wp[1], wp[2]), g_vw, &sx, &sy))
+                            continue;
+                        const float ex = wp[0] - px, ey = wp[1] - py, ez = wp[2] - pz;
+                        const int on_t = acr_gen1_battle_locks_on(&battle, view, t);
+                        battle_hud_lock_marker(g_vw, g_hud_frame, sx, sy, 1, on_t > 0, (int)sqrtf(ex * ex + ey * ey + ez * ez), on_t);
+                    }
                 }
             }
             (void)rc_y;
