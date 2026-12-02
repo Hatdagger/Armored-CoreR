@@ -2,6 +2,26 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-02: Split missiles stop diving into the floor; missile trails as the game draws them
+
+**Why.** Owner: multi missiles' four smaller missiles keep crashing into the ground; and the smoke trails should
+look more like the original's.
+
+**Split.** At the split (VS `0x80089338`-`0x800893BC`) two of the four children get pitch -0x200. The game's
+pitch counts down positive (burn-out eases the nose to +0x400), ours counts up, so that is 45 degrees *up*.
+`missile_tick` subtracted it, sending half of every split 45 degrees down into the floor. Now added.
+`ACR_REPLAY_RULES` 26 (golden hash unchanged: no split missile in the fixed fight); test in `test_gen1_battle`.
+Revert: turn the `+ 0x200` back into `- 0x200` in `missile_tick`'s split block.
+
+**Trail.** The white dot line was a stand-in for the game's exhaust ribbon (`0x80088E4C` -> spawner `0x8008B4BC`,
+segment update `0x80089F6C`), now read: every other tick the motor burns, a segment from the last one's spot to the
+missile, drawn with atlas sprite 34 (the smoke cloud, flight +4), `size` wide (flight +6: 30 for small missiles,
+60 middle, 80 large; drawn 2 x size across like the billboards), added in grey 0x50 that loses 4 a tick, so it
+fades where it was left over 20 ticks. WM-AT (kind 5) has none. `fx.c` `ribbon_add` / `ribbons_age` and the
+draw before the shots; imports without the atlas keep the dot line. Left out (`?`): each segment's drift (a vector
+the caller hands in, not traced: none here). Rockets keep their smoke puffs.
+Revert: in `fx_update`'s missile branch, put back `if (missile_burning(s)) missile_trail(k, dt, 0); else memcpy(...)`.
+
 ## 2026-12-02: The vertical missile steers during its climb again
 
 **Why.** Owner: WM-SMSS24 now hits Green Silo's ceiling, which the original's only does under a wall, and it

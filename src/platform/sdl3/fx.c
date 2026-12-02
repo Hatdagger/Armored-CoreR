@@ -128,6 +128,7 @@ static void domes_age(float dt);
 static void shots_load(const char *dir);
 static int  missile_flare(const acr_gen1_shot *s, uint16_t *sprite, uint16_t *size);
 static int  missile_burning(const acr_gen1_shot *s);
+static uint32_t atlas_tex(int sprite);
 
 
 /* A picture's slot, loaded once. `solid`: every texel kept (the solid
@@ -260,6 +261,43 @@ static struct {
 } g_seen[ACR_GEN1_MAX_SHOTS];
 static int g_seen_primed;      /* serials learnt since fx_reset */
 
+/* Missiles' exhaust ribbon (MoA missile update 0x8008907C -> 0x80088E4C ->
+ * segment spawner 0x8008B4BC, update 0x80089F6C; read 2026-12-02): every
+ * other tick the motor burns, a segment from the last one's spot to the
+ * missile, drawn with sprite 34 (the smoke cloud, flight +4), `size` wide
+ * (flight +6: 30 for the small missiles, 60 middle, 80 large), added onto the
+ * picture in grey 0x50 that loses 4 a tick (flight +0x18 / +0x1C), so it
+ * fades out over 20 ticks where it was left. Each segment also drifts by a
+ * vector the caller hands in (not traced, `?`: none here). */
+#define FX_RIBBONS 768
+#define RIBBON_SPRITE 34
+static struct { uint8_t on; float a[3], b[3], age, width; } g_ribbon[FX_RIBBONS];
+static int g_ribbon_next;
+static float ribbon_width(int kind) {
+    /* flight table 0x80093114, +6 of each 40-byte row */
+    static const uint8_t w[13] = { 30, 60, 80, 60, 80, 80, 0, 0, 80, 30, 60, 30, 60 };
+    return kind >= 0 && kind < 13 && w[kind] ? (float)w[kind] : 30.0f;
+}
+static void ribbon_add(const float a[3], const float b[3], float width) {
+    const float dx = b[0] - a[0], dy = b[1] - a[1], dz = b[2] - a[2];
+    if (dx * dx + dy * dy + dz * dz < 1.0f) return;
+    for (int n = 0; n < FX_RIBBONS; ++n) {
+        const int i = (g_ribbon_next + n) % FX_RIBBONS;
+        if (g_ribbon[i].on) continue;
+        g_ribbon[i].on = 1;
+        memcpy(g_ribbon[i].a, a, sizeof g_ribbon[i].a);
+        memcpy(g_ribbon[i].b, b, sizeof g_ribbon[i].b);
+        g_ribbon[i].age = 0;
+        g_ribbon[i].width = width;
+        g_ribbon_next = (i + 1) % FX_RIBBONS;
+        return;
+    }
+}
+static void ribbons_age(float dt) {
+    for (int i = 0; i < FX_RIBBONS; ++i)
+        if (g_ribbon[i].on && (g_ribbon[i].age += dt) >= 20.0f * (1000.0f / 22.0f)) g_ribbon[i].on = 0;
+}
+
 /* Debris chips (PP 0x80083BE0 -> spawner 0x80083874; ACG1PLUS
  * mapping/weapon-effects.md 7): a hit cuts `count` small triangles off
  * the AC it hits, in its own paint; each starts at the hit point (within
@@ -350,6 +388,7 @@ void fx_reset(void) {
     memset(g_chip, 0, sizeof g_chip);
     memset(g_boosting, 0, sizeof g_boosting);
     memset(g_trail, 0, sizeof g_trail);
+    memset(g_ribbon, 0, sizeof g_ribbon);
     memset(g_rig_ok, 0, sizeof g_rig_ok);
     memset(g_feet_ok, 0, sizeof g_feet_ok);
     memset(g_seen, 0, sizeof g_seen);
@@ -780,6 +819,7 @@ void fx_update(const acr_gen1_battle *b, uint64_t now_ns) {
     g_last_ns = now_ns;
     g_now_ms += dt;
     domes_age(dt);
+    ribbons_age(dt);
     domes_watch(b);
 
     /* Wrecks that keep smoking (a mission spec's smoke_emitter; mission 15's
@@ -871,8 +911,12 @@ void fx_update(const acr_gen1_battle *b, uint64_t now_ns) {
              * burns (MoA missile update 0x8008907C: both hang off the same
              * branch, not taken while coasting before ignition or after
              * the fuel runs out, nor ever for WM-AT, flight kind 5). */
-            if (missile_burning(s)) missile_trail(k, dt, 0);
-            else memcpy(g_seen[k].trail, p, sizeof g_seen[k].trail);
+            if (!missile_burning(s) || s->flight.kind == 5) memcpy(g_seen[k].trail, p, sizeof g_seen[k].trail);
+            else if (!atlas_tex(RIBBON_SPRITE)) missile_trail(k, dt, 0);   /* no atlas: the old dot line */
+            else if ((s->age & 1) == 0 && (int)s->age != prev_age) {
+                ribbon_add(g_seen[k].trail, p, ribbon_width(s->flight.kind));
+                memcpy(g_seen[k].trail, p, sizeof g_seen[k].trail);
+            }
             uint16_t sprite, size;
             if (missile_flare(s, &sprite, &size) && g_atlas_ok && sprite < FX_ATLAS && g_atlas[sprite].ok) {
                 /* each tick the motor burns, the flight table's flare
@@ -1746,6 +1790,22 @@ void fx_draw(const acr_gen1_battle *b, const float eye[3], const float fwd[3]) {
             streak_atlas(tail, h, g_ghost[i].width, eye, g_ghost[i].sprite, g_ghost[i].rgb[0], g_ghost[i].rgb[1], g_ghost[i].rgb[2], 255);
         }
         flush_tex(tex, B_ADD);
+    }
+
+    /* Missiles' exhaust ribbons: sprite 34 stretched along each segment,
+     * added in grey that fades over 20 ticks (see ribbon_add). */
+    {
+        const uint32_t tex = atlas_tex(RIBBON_SPRITE);
+        if (tex) {
+            for (int i = 0; i < FX_RIBBONS; ++i) {
+                if (!g_ribbon[i].on) continue;
+                const float c = 80.0f - 4.0f * g_ribbon[i].age / (1000.0f / 22.0f);
+                if (c <= 0.0f) continue;
+                const uint8_t g = ps1((uint8_t)c);
+                streak_atlas(g_ribbon[i].a, g_ribbon[i].b, g_ribbon[i].width * 2.0f, eye, RIBBON_SPRITE, g, g, g, 255);
+            }
+            flush_tex(tex, B_ADD);
+        }
     }
 
     /* The shots themselves. */

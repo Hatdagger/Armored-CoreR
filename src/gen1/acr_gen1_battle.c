@@ -1108,7 +1108,11 @@ static void missile_tick(acr_gen1_battle *b, int k) {
             n->flags = 0;
             n->flight = w->split;
             n->yaw = (uint16_t)((parent.yaw + ((c & 1) ? 0x1C0 : -0x1C0)) & 4095);
-            n->pitch = (int16_t)wrap(parent.pitch - ((c & 2) ? 0x200 : 0));
+            /* The game's -0x200 (0x8008939C) is up: its pitch counts down
+             * positive (burn-out eases the nose to +0x400), ours up. Taken
+             * as down until 2026-12-02, half of every split dove 45 degrees
+             * into the floor. */
+            n->pitch = (int16_t)wrap(parent.pitch + ((c & 2) ? 0x200 : 0));
         }
         return;
     }
