@@ -55,6 +55,9 @@ static int start_player(acr_gen1_coop *c, const acr_gen1_rogue_world *w, int p) 
     r->seed = player_seed(c, p);
     r->attempt = c->attempt;
     acr_gen1_rogue_paint(r->seed, r->attempt, r->hangar.colours);
+    /* Both players pick from the same 3 ACs (user, 2026-12-02). */
+    r->start_seed = ac_seed(c, 0, 0);
+    r->start_pending = 1;
     return 1;
 }
 
@@ -199,30 +202,41 @@ static void stash_remove(acr_gen1_coop *c, int n) {
 }
 
 int acr_gen1_coop_keep_cost(const acr_gen1_coop *c, int p, int *parts, int32_t *points) {
-    int n = 0;
-    for (int i = 0; i < c->stash_n; ++i) n += c->stash[i].owner == p;
-    if (parts) *parts = n;
+    /* User, 2026-12-02: keeping the old AC costs all your P, no parts. */
+    if (parts) *parts = 0;
     if (points) *points = c->player[p].hangar.credits;
-    return n;
+    return 0;
 }
 
-int acr_gen1_coop_rejoin(acr_gen1_coop *c, const acr_gen1_rogue_world *w, int p, int keep) {
-    if (p < 0 || p >= PLAYERS || !c->rejoin[p]) return 0;
-    acr_gen1_rogue *r = &c->player[p];
-    if (keep) {
-        /* The old AC back: every part this player saved and all their P. */
-        for (int i = c->stash_n - 1; i >= 0; --i) {
-            if (c->stash[i].owner != p) continue;
-            own_add(r, c->stash[i].cat, c->stash[i].index, -1);
-            stash_remove(c, i);
+static uint64_t rejoin_seed(const acr_gen1_coop *c, int p, int k) {
+    return ac_seed(c, p, (k ? 200u : 100u) + c->wins);
+}
+
+void acr_gen1_coop_rejoin_choices(const acr_gen1_coop *c, const acr_gen1_rogue_world *w, int p,
+                                  uint8_t out[2][ACR_GEN1_SLOT_COUNT]) {
+    for (int k = 0; k < 2; ++k) {
+        uint64_t s = rejoin_seed(c, p, k);
+        for (int t = 0; t < 16; ++t) {
+            if (!acr_gen1_rogue_start_ac(w, s, out[k])) memset(out[k], ACR_GEN1_NO_PART, ACR_GEN1_SLOT_COUNT);
+            if (!k || memcmp(out[0], out[1], ACR_GEN1_SLOT_COUNT)) break;
+            s = acr_gen1_rogue_next(&s);
         }
+    }
+}
+
+int acr_gen1_coop_rejoin(acr_gen1_coop *c, const acr_gen1_rogue_world *w, int p, int choice) {
+    if (p < 0 || p >= PLAYERS || !c->rejoin[p] || choice < 0 || choice > 2) return 0;
+    acr_gen1_rogue *r = &c->player[p];
+    if (choice == ACR_GEN1_COOP_KEEP) {
         r->spent = (uint16_t)(r->spent + (r->hangar.credits > 0 ? r->hangar.credits : 0));
         r->hangar.credits = 0;
     } else {
-        /* A new random AC, free: the old one's parts are gone. Upgrades
-         * (HUMAN PLUS, ALL OPTIONS, +1 P PER WIN), P and saved parts stay. */
-        uint8_t start[ACR_GEN1_SLOT_COUNT];
-        if (!acr_gen1_rogue_start_ac(w, ac_seed(c, p, 100u + c->wins), start)) return 0;
+        /* A new AC, free: the old one's fitted parts are gone. Upgrades,
+         * P and storage stay. */
+        uint8_t ch[2][ACR_GEN1_SLOT_COUNT];
+        acr_gen1_coop_rejoin_choices(c, w, p, ch);
+        const uint8_t *start = ch[choice == ACR_GEN1_COOP_NEW_B ? 1 : 0];
+        if (start[ACR_GEN1_SLOT_CORE] == ACR_GEN1_NO_PART) return 0;
         for (int s = 0; s < ACR_GEN1_SLOT_COUNT; ++s) {
             const int cat = acr_gen1_slot_category((acr_gen1_slot)s);
             if (r->hangar.fitted[s] != ACR_GEN1_NO_PART) own_add(r, cat, r->hangar.fitted[s], -1);
@@ -231,7 +245,8 @@ int acr_gen1_coop_rejoin(acr_gen1_coop *c, const acr_gen1_rogue_world *w, int p,
             const int cat = acr_gen1_slot_category((acr_gen1_slot)s);
             if (start[s] != ACR_GEN1_NO_PART) own_add(r, cat, start[s], +1);
         }
-        memcpy(r->hangar.fitted, start, sizeof start);
+        memcpy(r->hangar.fitted, start, ACR_GEN1_SLOT_COUNT);
+        acr_gen1_coop_sync(c, p);
     }
     c->rejoin[p] = 0;
     return 1;
@@ -304,6 +319,88 @@ int acr_gen1_coop_stash_take(acr_gen1_coop *c, const acr_gen1_rogue_world *w, in
     c->player[p] = t;
     if (it.owner != p) own_add(&c->player[it.owner], it.cat, it.index, -1);   /* the copy changes hands */
     stash_remove(c, n);
+    return 1;
+}
+
+/* ---- shared storage (2026-12-02) ---- */
+
+static int stash_count(const acr_gen1_coop *c, int p, int cat, int i) {
+    int n = 0;
+    for (int k = 0; k < c->stash_n; ++k) n += c->stash[k].owner == p && c->stash[k].cat == cat && c->stash[k].index == i;
+    return n;
+}
+
+void acr_gen1_coop_sync(acr_gen1_coop *c, int p) {
+    if (p < 0 || p >= PLAYERS) return;
+    const acr_gen1_rogue *r = &c->player[p];
+    for (int cat = 0; cat < ACR_GEN1_CAT_COUNT; ++cat) {
+        if (cat == ACR_GEN1_CAT_OPTION) continue;
+        for (unsigned i = 0; i < ACR_GEN1_PART_MAX; ++i) {
+            const int spare = r->hangar.owned[cat][i] ? (int)acr_gen1_spare_copies(&r->hangar, (acr_gen1_category)cat, i) : 0;
+            int have = stash_count(c, p, cat, (int)i);
+            for (int k = c->stash_n - 1; k >= 0 && have > spare; --k)
+                if (c->stash[k].owner == p && c->stash[k].cat == cat && c->stash[k].index == i) { stash_remove(c, k); --have; }
+            for (; have < spare && c->stash_n < ACR_GEN1_COOP_STASH_MAX; ++have) {
+                acr_gen1_coop_item *it = &c->stash[c->stash_n++];
+                it->cat = (uint8_t)cat; it->index = (uint8_t)i; it->owner = (uint8_t)p;
+            }
+        }
+    }
+}
+
+int acr_gen1_coop_pick_start(acr_gen1_coop *c, const acr_gen1_rogue_world *w, int p, int k) {
+    if (p < 0 || p >= PLAYERS || !acr_gen1_rogue_pick_start(&c->player[p], w, k)) return 0;
+    acr_gen1_coop_sync(c, p);
+    return 1;
+}
+
+int acr_gen1_coop_buy(acr_gen1_coop *c, const acr_gen1_rogue_world *w, int p, int n) {
+    if (p < 0 || p >= PLAYERS || !acr_gen1_rogue_buy(&c->player[p], w, n)) return 0;
+    acr_gen1_coop_sync(c, p);
+    return 1;
+}
+
+int acr_gen1_coop_sell(acr_gen1_coop *c, const acr_gen1_rogue_world *w, int p, int n) {
+    if (p < 0 || p >= PLAYERS || n < 0 || n >= c->stash_n || c->hold[1 - p] == n) return 0;
+    const acr_gen1_coop_item it = c->stash[n];
+    acr_gen1_rogue *o = &c->player[it.owner];
+    if (!acr_gen1_spare_copies(&o->hangar, (acr_gen1_category)it.cat, it.index) || !o->hangar.owned[it.cat][it.index]) return 0;
+    const uint32_t pts = acr_gen1_rogue_sell_price(w, it.cat, it.index);
+    --o->hangar.owned[it.cat][it.index];
+    stash_remove(c, n);
+    acr_gen1_rogue *s = &c->player[p];                 /* the seller gets the P */
+    s->hangar.credits += (int32_t)pts;
+    s->points = (uint16_t)(s->points + pts);
+    return 1;
+}
+
+/* The copy as player p's (it changes hands when it was the partner's). */
+static int give(acr_gen1_coop *c, int p, const acr_gen1_coop_item *it, int dir) {
+    if (it->owner == p) return 1;
+    acr_gen1_rogue *from = &c->player[dir > 0 ? it->owner : p], *to = &c->player[dir > 0 ? p : it->owner];
+    if (!from->hangar.owned[it->cat][it->index] || to->hangar.owned[it->cat][it->index] >= ACR_GEN1_OWN_MAX) return 0;
+    --from->hangar.owned[it->cat][it->index];
+    ++to->hangar.owned[it->cat][it->index];
+    return 1;
+}
+
+int acr_gen1_coop_equip_fit(const acr_gen1_coop *c, const acr_gen1_rogue_world *w, int p, int n, acr_gen1_rogue_offer *out) {
+    static acr_gen1_coop t;
+    memset(out, 0, sizeof *out);
+    if (p < 0 || p >= PLAYERS || n < 0 || n >= c->stash_n || c->hold[1 - p] == n) return 0;
+    t = *c;
+    if (!give(&t, p, &c->stash[n], +1)) return 0;
+    return acr_gen1_rogue_spare_fit(&t.player[p], w, c->stash[n].cat, c->stash[n].index, out);
+}
+
+int acr_gen1_coop_equip(acr_gen1_coop *c, const acr_gen1_rogue_world *w, int p, int n, int put) {
+    if (p < 0 || p >= PLAYERS || n < 0 || n >= c->stash_n || c->hold[1 - p] == n) return 0;
+    const acr_gen1_coop_item it = c->stash[n];
+    if (!give(c, p, &it, +1)) return 0;
+    if (!acr_gen1_rogue_spare_equip(&c->player[p], w, it.cat, it.index, put)) { give(c, p, &it, -1); return 0; }
+    stash_remove(c, n);
+    acr_gen1_coop_sync(c, p);                          /* what came off goes to storage */
+    if (it.owner != p) acr_gen1_coop_sync(c, it.owner);
     return 1;
 }
 
@@ -387,6 +484,8 @@ size_t acr_gen1_coop_write(const acr_gen1_coop *c, char *buf, size_t size) {
         put_pkv(&o, p, "prize_wins", r->prize_wins); put_pkv(&o, p, "reroll_win", r->reroll_win);
         put_pkv(&o, p, "income", r->income); put_pkv(&o, p, "plus", r->plus); put_pkv(&o, p, "opts", r->opts);
         put_pkv(&o, p, "points", r->points); put_pkv(&o, p, "spent", r->spent);
+        uint8_t ex[ACR_GEN1_ROGUE_EXTRA_MAX];
+        put_list(&o, p ? "p2_extra" : "p1_extra", ex, acr_gen1_rogue_extra_pack(r, ex));
     }
     uint8_t st[3 * ACR_GEN1_COOP_STASH_MAX];
     for (int i = 0; i < c->stash_n; ++i) { st[3 * i] = c->stash[i].cat; st[3 * i + 1] = c->stash[i].index; st[3 * i + 2] = c->stash[i].owner; }
@@ -518,6 +617,11 @@ int acr_gen1_coop_read(acr_gen1_coop *out, const char *text) {
         r->points = (uint16_t)get_pnum(text, he, p, "points");
         r->spent = (uint16_t)get_pnum(text, he, p, "spent");
         if (r->prize_wins > r->wins) return 0;
+        {
+            uint8_t ex[ACR_GEN1_ROGUE_EXTRA_MAX];
+            const int ne = get_list(text, he, p ? "p2_extra" : "p1_extra", ex, ACR_GEN1_ROGUE_EXTRA_MAX);
+            acr_gen1_rogue_extra_unpack(r, ex, ne < 0 ? 0 : ne > ACR_GEN1_ROGUE_EXTRA_MAX ? ACR_GEN1_ROGUE_EXTRA_MAX : ne);
+        }
         c.hold[p] = -1;
     }
     uint8_t st[3 * ACR_GEN1_COOP_STASH_MAX];
@@ -634,6 +738,8 @@ size_t acr_gen1_coop_side_write(const acr_gen1_coop *c, int p, char *buf, size_t
     uint8_t sv[2 * ACR_GEN1_ROGUE_SAVED_MAX];
     for (int i = 0; i < r->saved_n; ++i) { sv[2 * i] = r->saved[i][0]; sv[2 * i + 1] = r->saved[i][1]; }
     put_list(&o, "saved", sv, 2 * r->saved_n);
+    uint8_t ex[ACR_GEN1_ROGUE_EXTRA_MAX];
+    put_list(&o, "extra", ex, acr_gen1_rogue_extra_pack(r, ex));
     return n + o.len;
 }
 
@@ -665,6 +771,12 @@ int acr_gen1_coop_side_read(acr_gen1_coop *c, int p, const char *text) {
         r.saved[r.saved_n][1] = sv[i + 1];
         ++r.saved_n;
     }
+    {
+        uint8_t ex[ACR_GEN1_ROGUE_EXTRA_MAX];
+        const int ne = get_list(b, e, "extra", ex, ACR_GEN1_ROGUE_EXTRA_MAX);
+        if (ne >= 11) acr_gen1_rogue_extra_unpack(&r, ex, ne > ACR_GEN1_ROGUE_EXTRA_MAX ? ACR_GEN1_ROGUE_EXTRA_MAX : ne);
+    }
     c->player[p] = r;
+    acr_gen1_coop_sync(c, p);                          /* its spares into the shared storage */
     return 1;
 }

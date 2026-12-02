@@ -1796,6 +1796,15 @@ static void profile_pose(const demo_model *m, acr_pose *pose) {
     acr_aim_apply(&st, &m->skel, &m->anims, 0, aim, 0.0f, pose);
 }
 
+/* Rogue Arena's PREPARATION: the highlighted part, turning (as the garage shows it). */
+static void draw_menu_part(const char *kind, int index, int ph, float hx, float hy, float hw, float hh, unsigned tick);
+static void rogue_draw_part(int cat, int index, float x, float y, float w, float h) {
+    static const char *const k_kinds[11] = { "core", "booster", "head", "arms", "blade", "hand", "back", "generator", "fcs", "legs", "option" };
+    if (cat < 0 || cat >= 11 || g_screen_ph < 1) return;
+    draw_menu_part(k_kinds[cat], index, g_screen_ph, x, y, w, h, (unsigned)(SDL_GetTicks() / 16));
+    acr_render_hud(0, 0, g_screen_pw, g_screen_ph);   /* back to the HUD for the text after it */
+}
+
 static void rogue_draw_ac(const int parts[SLOT_COUNT], const uint8_t colours[4][3], float x, float y, float w, float h,
                           float frac, float yaw, int lying, float shade) {
     int k = -1, oldest = 0;
@@ -2344,6 +2353,7 @@ int main(int argc, char **argv) {
     sfx_set_volume((float)g_settings.fx_volume / 10.0f, (float)g_settings.menu_volume / 10.0f);
     rogue_init(dir, &g_catalog, g_part_names);
     rogue_set_ac_drawer(rogue_draw_ac);
+    rogue_set_part_drawer(rogue_draw_part);
     arena_init(dir, &g_hangar, &g_catalog, g_part_names);
     if (!g_settings.autosave) arena_from_save();   /* auto save off: the ranks as last saved */
     arena_set_ac_drawer(rogue_draw_ac);

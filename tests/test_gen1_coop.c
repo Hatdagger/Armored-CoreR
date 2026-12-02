@@ -137,12 +137,12 @@ static void test_win_and_rejoin(void) {
     int parts = -1;
     int32_t pts = -1;
     acr_gen1_coop_keep_cost(&g_c, 0, &parts, &pts);
-    EXPECT(parts == 1 && pts == g_c.player[0].hangar.credits && pts > 0);
+    EXPECT(parts == 0 && pts == g_c.player[0].hangar.credits && pts > 0);   /* 2026-12-02: P only */
     EXPECT(acr_gen1_coop_rejoin(&g_c, &w, 0, 1));
     EXPECT(g_c.player[0].hangar.credits == 0);
     EXPECT(!memcmp(fitted0, g_c.player[0].hangar.fitted, sizeof fitted0));   /* the old AC */
-    EXPECT(g_c.stash_n == 1 && g_c.stash[0].owner == 1);
-    EXPECT(g_c.player[0].hangar.owned[mine.cat][mine.index] == mine_owned - 1);
+    EXPECT(g_c.stash_n == 2 && g_c.stash[0].owner == 0);                  /* parts kept */
+    EXPECT(g_c.player[0].hangar.owned[mine.cat][mine.index] == mine_owned);
     /* With nothing to pay for, a prize screen still comes (PASS: +1 P). */
     EXPECT(acr_gen1_coop_prize_due(&g_c, 0));
     acr_gen1_rogue_pass(&g_c.player[0]);
@@ -312,7 +312,7 @@ static void test_online(void) {
     EXPECT(g_c.player[1].hangar.credits == guest.player[1].hangar.credits);
     EXPECT(!memcmp(g_c.player[1].hangar.owned, guest.player[1].hangar.owned, sizeof g_c.player[1].hangar.owned));
     EXPECT(g_c.player[1].saved_n == took);
-    acr_gen1_coop_collect(&g_c, 1);
+    g_c.player[1].saved_n = 0;              /* side_read already put the guest's spares in the stash */
     EXPECT(g_c.stash_n == 1 + took && g_c.stash[g_c.stash_n - 1].owner == (took ? 1 : 0));
     EXPECT(acr_gen1_coop_ready(&g_c));
     /* The stash lock travels too. */
@@ -338,6 +338,60 @@ static void test_online(void) {
     EXPECT(acr_gen1_coop_state_read(&guest, text) && same_state(&g_c, &guest) && guest.ghosts == g_c.ghosts);
 }
 
+/* 2026-12-02: shared starts, 3-way rejoin, shared storage. */
+static void test_storage(void) {
+    const acr_gen1_rogue_world w = world();
+    EXPECT(acr_gen1_coop_new(&g_c, &w, 999, k_pilot, k_ac));
+    EXPECT(g_c.player[0].start_seed == g_c.player[1].start_seed);      /* the same 3 for both */
+    EXPECT(acr_gen1_coop_pick_start(&g_c, &w, 0, 1) && acr_gen1_coop_pick_start(&g_c, &w, 1, 1));
+    EXPECT(!memcmp(g_c.player[0].hangar.fitted, g_c.player[1].hangar.fitted, ACR_GEN1_SLOT_COUNT));
+    for (int k = 0; k < 6; ++k) acr_gen1_coop_won(&g_c, 0, 0);
+    acr_gen1_rogue_restock(&g_c.player[0], &w);
+    int bought = 0;
+    for (int i = 0; i < g_c.player[0].shop_n && !bought; ++i)
+        if (g_c.player[0].shop[i].kind == ACR_GEN1_OFFER_PART && g_c.player[0].shop[i].cost <= g_c.player[0].hangar.credits)
+            bought = acr_gen1_coop_buy(&g_c, &w, 0, i);
+    EXPECT(bought && g_c.stash_n == 1 && g_c.stash[0].owner == 0);
+    /* Player 2 sells player 1's part: player 2 gets the P, player 1 loses the copy. */
+    const acr_gen1_coop_item it = g_c.stash[0];
+    const int32_t c1 = g_c.player[1].hangar.credits;
+    const uint8_t own0 = g_c.player[0].hangar.owned[it.cat][it.index];
+    EXPECT(acr_gen1_coop_hold(&g_c, 0, 0));
+    EXPECT(!acr_gen1_coop_sell(&g_c, &w, 1, 0));                       /* held by player 1 */
+    acr_gen1_coop_hold(&g_c, 0, -1);
+    EXPECT(acr_gen1_coop_sell(&g_c, &w, 1, 0));
+    EXPECT(g_c.stash_n == 0 && g_c.player[0].hangar.owned[it.cat][it.index] == own0 - 1);
+    EXPECT(g_c.player[1].hangar.credits == c1 + (int32_t)acr_gen1_rogue_sell_price(&w, it.cat, it.index));
+    /* Buy again and let player 2 equip it: it changes hands, the replaced part goes in the stash as theirs. */
+    acr_gen1_rogue_won(&g_c.player[0]);
+    g_c.wins = g_c.player[0].wins;
+    acr_gen1_rogue_restock(&g_c.player[0], &w);
+    for (int i = 0; i < g_c.player[0].shop_n; ++i)
+        if (g_c.player[0].shop[i].kind == ACR_GEN1_OFFER_PART && g_c.player[0].shop[i].cost <= g_c.player[0].hangar.credits &&
+            acr_gen1_coop_buy(&g_c, &w, 0, i)) break;
+    for (int n = 0; n < g_c.stash_n; ++n) {
+        acr_gen1_rogue_offer o;
+        if (!acr_gen1_coop_equip_fit(&g_c, &w, 1, n, &o)) continue;
+        const acr_gen1_coop_item e = g_c.stash[n];
+        EXPECT(acr_gen1_coop_equip(&g_c, &w, 1, n, 0));
+        EXPECT(g_c.player[1].hangar.owned[e.cat][e.index] >= 1);
+        int lost = 0;
+        for (int s = 0; s < ACR_GEN1_SLOT_COUNT; ++s) lost += (o.put_lost[0] >> s) & 1u;
+        int theirs = 0;
+        for (int k = 0; k < g_c.stash_n; ++k) theirs += g_c.stash[k].owner == 1;
+        EXPECT(theirs >= 1 || !lost);
+        break;
+    }
+    /* Rejoin: two different new ACs; KEEP costs P only. */
+    acr_gen1_coop_won(&g_c, 0, 1);
+    uint8_t ch[2][ACR_GEN1_SLOT_COUNT];
+    acr_gen1_coop_rejoin_choices(&g_c, &w, 1, ch);
+    EXPECT(memcmp(ch[0], ch[1], ACR_GEN1_SLOT_COUNT) != 0);
+    EXPECT(acr_gen1_coop_rejoin(&g_c, &w, 1, ACR_GEN1_COOP_NEW_B));
+    EXPECT(!memcmp(g_c.player[1].hangar.fitted, ch[1], ACR_GEN1_SLOT_COUNT));
+    EXPECT(acr_gen1_rogue_check(&g_c.player[1], &g_cat) == 0);
+}
+
 int main(void) {
     make_catalog();
     make_roster();
@@ -349,6 +403,7 @@ int main(void) {
     test_save_mid_run();
     test_duel();
     test_online();
+    test_storage();
     if (failures) { printf("%d failure(s)\n", failures); return 1; }
     printf("rogue arena co-op: all passed\n");
     return 0;

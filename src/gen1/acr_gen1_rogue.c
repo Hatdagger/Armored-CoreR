@@ -315,6 +315,8 @@ static int begin_attempt(acr_gen1_rogue *r, const acr_gen1_rogue_world *w, uint6
     acr_gen1_rogue_paint(r->seed, r->attempt, r->hangar.colours);
     r->wins = 0; r->over = 0; r->cleared = 0; r->prize_wins = 0; r->reroll_win = 0;
     r->income = 0; r->plus = 0; r->opts = 0; r->points = 0; r->spent = 0; r->saved_n = 0;
+    r->start_seed = ac_seed; r->start_pending = 1;     /* the player picks 1 of 3 */
+    r->stocked = 0; r->shop_n = 0;
     return 1;
 }
 
@@ -786,6 +788,218 @@ int acr_gen1_rogue_swap(acr_gen1_rogue *r, const acr_gen1_rogue_world *w, int n,
     return 1;
 }
 
+/* ---- the 2026-12-02 flow ---- */
+
+void acr_gen1_rogue_start_choices(const acr_gen1_rogue_world *w, uint64_t base,
+                                  uint8_t out[3][ACR_GEN1_SLOT_COUNT]) {
+    for (int k = 0; k < 3; ++k) {
+        uint64_t s = base;
+        for (int t = 0; t < 16; ++t) {
+            if (k || t) { uint64_t q = base ^ (0x9E3779B97F4A7C15ull * (uint64_t)(k * 16 + t + 1)); s = acr_gen1_rogue_next(&q); }
+            if (!acr_gen1_rogue_start_ac(w, s, out[k])) { memset(out[k], ACR_GEN1_NO_PART, ACR_GEN1_SLOT_COUNT); continue; }
+            int dup = 0;                                   /* three different ACs */
+            for (int j = 0; j < k; ++j) dup |= !memcmp(out[j], out[k], ACR_GEN1_SLOT_COUNT);
+            if (!dup) break;
+        }
+    }
+}
+
+int acr_gen1_rogue_pick_start(acr_gen1_rogue *r, const acr_gen1_rogue_world *w, int k) {
+    if (!r->start_pending || k < 0 || k > 2) return 0;
+    uint8_t ch[3][ACR_GEN1_SLOT_COUNT];
+    acr_gen1_rogue_start_choices(w, r->start_seed, ch);
+    if (ch[k][ACR_GEN1_SLOT_CORE] == ACR_GEN1_NO_PART) return 0;
+    acr_gen1_hangar h = r->hangar;
+    acr_gen1_hangar_new(&r->hangar, ch[k], 0, h.credits);
+    memcpy(r->hangar.pilot_name, h.pilot_name, sizeof h.pilot_name);
+    memcpy(r->hangar.ac_name, h.ac_name, sizeof h.ac_name);
+    memcpy(r->hangar.colours, h.colours, sizeof h.colours);
+    memcpy(r->hangar.paint, h.paint, sizeof h.paint);
+    memcpy(r->hangar.emblem, h.emblem, sizeof h.emblem);
+    r->start_pending = 0;
+    return 1;
+}
+
+void acr_gen1_rogue_ware_offer(const acr_gen1_rogue_ware *s, acr_gen1_rogue_offer *o) {
+    memset(o, 0, sizeof *o);
+    o->kind = s->kind; o->cat = s->cat; o->index = s->index; o->cost = s->cost;
+    o->band = s->cost <= 2 ? 0 : s->cost <= 4 ? 1 : 2;
+    o->xn = s->xn;
+    for (int k = 0; k < 2; ++k) { o->xcat[k] = s->xcat[k]; o->xindex[k] = s->xindex[k]; }
+}
+
+static void shop_add(acr_gen1_rogue *r, const acr_gen1_rogue_offer *o, uint8_t batch) {
+    for (int i = 0; i < r->shop_n; ++i)                /* the same thing twice: once */
+        if (r->shop[i].kind == o->kind && r->shop[i].cat == o->cat && r->shop[i].index == o->index) return;
+    if (r->shop_n >= ACR_GEN1_ROGUE_SHOP_MAX) {        /* full: the oldest goes */
+        memmove(&r->shop[0], &r->shop[1], (size_t)(r->shop_n - 1) * sizeof r->shop[0]);
+        --r->shop_n;
+    }
+    acr_gen1_rogue_ware *s = &r->shop[r->shop_n++];
+    memset(s, 0, sizeof *s);
+    s->kind = o->kind; s->cat = o->cat; s->index = o->index; s->xn = o->xn;
+    for (int k = 0; k < 2; ++k) { s->xcat[k] = o->xcat[k]; s->xindex[k] = o->xindex[k]; }
+    s->cost = o->cost; s->batch = batch;
+}
+
+static int shop_excl(const acr_gen1_rogue *r, uint8_t ex[][2], int max) {
+    int n = 0;
+    for (int i = 0; i < r->shop_n && n < max; ++i) if (r->shop[i].cat != 0xFF) { ex[n][0] = r->shop[i].cat; ex[n][1] = r->shop[i].index; ++n; }
+    return n;
+}
+
+static void shop_drop_upgrades(acr_gen1_rogue *r) {   /* bought or used up: off the shelf */
+    for (int i = r->shop_n - 1; i >= 0; --i) {
+        const acr_gen1_rogue_ware *s = &r->shop[i];
+        const int gone = (s->kind == ACR_GEN1_OFFER_HPLUS && r->plus) || (s->kind == ACR_GEN1_OFFER_OPTS && r->opts) ||
+                         (s->kind == ACR_GEN1_OFFER_INCOME && r->income >= INCOME_MAX);
+        if (gone) { memmove(&r->shop[i], &r->shop[i + 1], (size_t)(r->shop_n - 1 - i) * sizeof r->shop[0]); --r->shop_n; }
+    }
+}
+
+void acr_gen1_rogue_restock(acr_gen1_rogue *r, const acr_gen1_rogue_world *w) {
+    if (r->over) return;
+    while (r->stocked < r->wins) {
+        uint8_t ex[ACR_GEN1_ROGUE_SHOP_MAX][2];
+        const int ne = shop_excl(r, ex, ACR_GEN1_ROGUE_SHOP_MAX);
+        acr_gen1_rogue_offer o[3];
+        const int n = draw_offers(r, w, r->stocked, 0, (const uint8_t (*)[2])ex, ne, o);
+        ++r->stocked;
+        for (int i = 0; i < n; ++i) shop_add(r, &o[i], r->stocked);
+    }
+    shop_drop_upgrades(r);
+}
+
+int acr_gen1_rogue_buy(acr_gen1_rogue *r, const acr_gen1_rogue_world *w, int n) {
+    if (n < 0 || n >= r->shop_n || r->over) return 0;
+    const acr_gen1_rogue_ware s = r->shop[n];
+    if (r->hangar.credits < (int32_t)s.cost) return 0;
+    r->hangar.credits -= s.cost;
+    r->spent = (uint16_t)(r->spent + s.cost);
+    switch (s.kind) {
+    case ACR_GEN1_OFFER_HPLUS: r->plus = 1; break;
+    case ACR_GEN1_OFFER_INCOME: ++r->income; break;
+    case ACR_GEN1_OFFER_OPTS:
+        r->opts = 1;
+        for (unsigned b = 0; b < ACR_GEN1_OPTION_MAX; ++b)
+            if ((OPTS_MASK >> b & 1u) && w->cat->part[ACR_GEN1_CAT_OPTION][b].present) {
+                if (!r->hangar.owned[ACR_GEN1_CAT_OPTION][b]) own(r, ACR_GEN1_CAT_OPTION, (int)b);
+                r->hangar.options |= (uint16_t)(1u << b);
+            }
+        break;
+    default:                                           /* to storage, not onto the AC */
+        own(r, s.cat, s.index);
+        for (int k = 0; k < s.xn && k < 2; ++k) own(r, s.xcat[k], s.xindex[k]);
+        break;
+    }
+    memmove(&r->shop[n], &r->shop[n + 1], (size_t)(r->shop_n - 1 - n) * sizeof r->shop[0]);
+    --r->shop_n;
+    shop_drop_upgrades(r);
+    return 1;
+}
+
+int acr_gen1_rogue_shop_can_reroll(const acr_gen1_rogue *r) {
+    return !r->over && r->wins > 0 && r->stocked == r->wins && r->reroll_win != r->wins && r->hangar.credits >= 1;
+}
+
+int acr_gen1_rogue_shop_reroll(acr_gen1_rogue *r, const acr_gen1_rogue_world *w) {
+    if (!acr_gen1_rogue_shop_can_reroll(r)) return 0;
+    uint8_t ex[ACR_GEN1_ROGUE_SHOP_MAX][2];
+    const int ne = shop_excl(r, ex, ACR_GEN1_ROGUE_SHOP_MAX);     /* this win's too: new ones */
+    for (int i = r->shop_n - 1; i >= 0; --i)
+        if (r->shop[i].batch == r->wins) { memmove(&r->shop[i], &r->shop[i + 1], (size_t)(r->shop_n - 1 - i) * sizeof r->shop[0]); --r->shop_n; }
+    acr_gen1_rogue_offer o[3];
+    int n = draw_offers(r, w, (unsigned)(r->wins - 1), 0x5245524F4C4Cull, (const uint8_t (*)[2])ex, ne, o);
+    for (int i = 0; i < n; ++i) shop_add(r, &o[i], r->wins);
+    r->hangar.credits -= 1;
+    r->spent = (uint16_t)(r->spent + 1u);
+    r->reroll_win = r->wins;
+    shop_drop_upgrades(r);
+    return 1;
+}
+
+void acr_gen1_rogue_prep_done(acr_gen1_rogue *r) {
+    if (r->prize_wins < r->wins) r->prize_wins = r->wins;
+}
+
+int acr_gen1_rogue_spares(const acr_gen1_rogue *r, uint8_t out[][2], int max) {
+    int n = 0;
+    for (int cat = 0; cat < ACR_GEN1_CAT_COUNT; ++cat) {
+        if (cat == ACR_GEN1_CAT_OPTION) continue;
+        for (unsigned i = 0; i < ACR_GEN1_PART_MAX; ++i) {
+            unsigned k = r->hangar.owned[cat][i] ? acr_gen1_spare_copies(&r->hangar, (acr_gen1_category)cat, i) : 0u;
+            for (; k && n < max; --k) { out[n][0] = (uint8_t)cat; out[n][1] = (uint8_t)i; ++n; }
+        }
+    }
+    return n;
+}
+
+uint32_t acr_gen1_rogue_sell_price(const acr_gen1_rogue_world *w, int cat, unsigned index) {
+    const uint32_t p = part_p(w->cat, cat, index);
+    return p >= 2u ? (p + 1u) / 2u : 1u;
+}
+
+int acr_gen1_rogue_sell(acr_gen1_rogue *r, const acr_gen1_rogue_world *w, int cat, unsigned index) {
+    if (cat < 0 || cat >= ACR_GEN1_CAT_COUNT || cat == ACR_GEN1_CAT_OPTION || index >= ACR_GEN1_PART_MAX) return 0;
+    if (!acr_gen1_spare_copies(&r->hangar, (acr_gen1_category)cat, index)) return 0;
+    const uint32_t p = acr_gen1_rogue_sell_price(w, cat, index);
+    --r->hangar.owned[cat][index];
+    r->hangar.credits += (int32_t)p;
+    r->points = (uint16_t)(r->points + p);
+    return 1;
+}
+
+int acr_gen1_rogue_spare_fit(const acr_gen1_rogue *r, const acr_gen1_rogue_world *w, int cat, unsigned index,
+                             acr_gen1_rogue_offer *o) {
+    memset(o, 0, sizeof *o);
+    if (cat < 0 || cat >= ACR_GEN1_CAT_COUNT || index >= ACR_GEN1_PART_MAX) return 0;
+    if (!acr_gen1_spare_copies(&r->hangar, (acr_gen1_category)cat, index)) return 0;
+    o->kind = ACR_GEN1_OFFER_PART;
+    o->cat = (uint8_t)cat;
+    o->index = (uint8_t)index;
+    return offer_fit(r, w, cat, index, 1, o);
+}
+
+int acr_gen1_rogue_spare_equip(acr_gen1_rogue *r, const acr_gen1_rogue_world *w, int cat, unsigned index, int put) {
+    acr_gen1_rogue_offer o;
+    if (!acr_gen1_rogue_spare_fit(r, w, cat, index, &o) || put < 0 || put >= o.nput) return 0;
+    memcpy(r->hangar.fitted, o.put_fitted[put], sizeof r->hangar.fitted);   /* the old parts stay owned: storage */
+    return 1;
+}
+
+int acr_gen1_rogue_extra_pack(const acr_gen1_rogue *r, uint8_t out[ACR_GEN1_ROGUE_EXTRA_MAX]) {
+    int n = 0;
+    out[n++] = r->start_pending;
+    out[n++] = r->stocked;
+    out[n++] = r->shop_n;
+    for (int i = 0; i < 8; ++i) out[n++] = (uint8_t)(r->start_seed >> (56 - 8 * i));
+    for (int i = 0; i < r->shop_n && i < ACR_GEN1_ROGUE_SHOP_MAX; ++i) {
+        const acr_gen1_rogue_ware *s = &r->shop[i];
+        const uint8_t b[10] = { s->kind, s->cat, s->index, s->xn, s->xcat[0], s->xindex[0], s->xcat[1], s->xindex[1], s->cost, s->batch };
+        memcpy(out + n, b, 10);
+        n += 10;
+    }
+    return n;
+}
+
+void acr_gen1_rogue_extra_unpack(acr_gen1_rogue *r, const uint8_t *in, int n) {
+    r->shop_n = 0;
+    if (n < 11) { r->start_pending = 0; r->stocked = r->wins; return; }   /* a save from before: nothing to pick */
+    r->start_pending = in[0] ? 1 : 0;
+    r->stocked = in[1] > r->wins ? r->wins : in[1];
+    r->start_seed = 0;
+    for (int i = 0; i < 8; ++i) r->start_seed = r->start_seed << 8 | in[3 + i];
+    const int want = in[2];
+    for (int i = 0; i < want && i < ACR_GEN1_ROGUE_SHOP_MAX && 11 + 10 * i + 10 <= n; ++i) {
+        const uint8_t *b = in + 11 + 10 * i;
+        if (b[0] > ACR_GEN1_OFFER_INCOME) continue;
+        if (b[1] != 0xFF && (b[1] >= ACR_GEN1_CAT_COUNT || b[2] >= ACR_GEN1_PART_MAX)) continue;
+        acr_gen1_rogue_ware *s = &r->shop[r->shop_n++];
+        s->kind = b[0]; s->cat = b[1]; s->index = b[2]; s->xn = b[3] > 2 ? 2 : b[3];
+        s->xcat[0] = b[4]; s->xindex[0] = b[5]; s->xcat[1] = b[6]; s->xindex[1] = b[7]; s->cost = b[8]; s->batch = b[9];
+    }
+}
+
 /* ---- the run file ---- */
 
 typedef struct outbuf { char *p; size_t size, len; } outbuf;
@@ -838,6 +1052,11 @@ size_t acr_gen1_rogue_write(const acr_gen1_rogue *r, char *buf, size_t size) {
     put_kv(&o, "opts", r->opts); put_kv(&o, "points", r->points); put_kv(&o, "spent", r->spent);
     put_kv(&o, "stage", r->stage);
     put_list(&o, "saved", &r->saved[0][0], 2 * r->saved_n);
+    {
+        uint8_t ex[ACR_GEN1_ROGUE_EXTRA_MAX];
+        put(&o, "# start pick, prizes in stock, shop: pending, stocked, n, seed (8), then 10 bytes an item\n");
+        put_list(&o, "extra", ex, acr_gen1_rogue_extra_pack(r, ex));
+    }
     uint8_t lad[3 * SLOTS];
     for (int i = 0; i < SLOTS; ++i) { lad[3 * i] = r->slot[i].kind; lad[3 * i + 1] = r->slot[i].arena; lad[3 * i + 2] = r->slot[i].rank; }
     put(&o, "# the ladder from rank 20 up: kind (0 you, 1 arena opponent, 2 ghost), arena, rank / ghost\n");
@@ -943,6 +1162,11 @@ int acr_gen1_rogue_read(acr_gen1_rogue *out, const char *text) {
     for (int i = 0; i + 1 < ns && i / 2 < ACR_GEN1_ROGUE_SAVED_MAX; i += 2) {
         if (sv[i] >= ACR_GEN1_CAT_COUNT || sv[i + 1] >= ACR_GEN1_PART_MAX) continue;
         r.saved[r.saved_n][0] = sv[i]; r.saved[r.saved_n][1] = sv[i + 1]; ++r.saved_n;
+    }
+    {
+        uint8_t ex[ACR_GEN1_ROGUE_EXTRA_MAX];
+        const int ne = get_list(text, head_end, "extra", ex, ACR_GEN1_ROGUE_EXTRA_MAX);
+        acr_gen1_rogue_extra_unpack(&r, ex, ne < 0 ? 0 : ne > ACR_GEN1_ROGUE_EXTRA_MAX ? ACR_GEN1_ROGUE_EXTRA_MAX : ne);
     }
     uint8_t lad[3 * SLOTS];
     if (get_list(text, head_end, "ladder", lad, 3 * SLOTS) != 3 * SLOTS) return 0;

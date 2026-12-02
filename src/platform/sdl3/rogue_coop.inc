@@ -16,7 +16,8 @@
 
 enum { CS_MENU, CS_HUB, CS_STAGES, CS_STASH, CS_STASH_ASK, CS_VS, CS_RESULT, CS_REJOIN, CS_LOST, CS_DUEL,
        CS_CLEARED,
-       CS_WAIT };                                /* online: waiting for the host */
+       CS_WAIT,                                  /* online: waiting for the host */
+       CS_START, CS_LADDER };                    /* 2026-12-02: pick 1 of 3; the ladder in the middle pane */
 
 static struct {
     acr_gen1_coop run;
@@ -26,6 +27,7 @@ static struct {
     int prize_who;                            /* the player whose prize screen is borrowed */
     int last_down[2];                         /* the result screen: who was destroyed */
     int last_draw;                            /* the duel was a draw */
+    uint8_t noticed[2];                       /* the win whose +P notice each player has seen */
 } C;
 
 /* Online (rogue_coop_net.inc). */
@@ -42,6 +44,7 @@ static struct {
     int state_after_result;                   /* guest: the run came after the fight's result */
     int await;                                /* guest: waiting for the host's answer (AW_*) */
     int side_pending;                         /* guest: our prize screen's result is on its way */
+    int start_sent;                           /* guest: our start pick is on its way */
     int dirty;                                /* host: the run changed, send it */
     uint64_t now, fight_at;                   /* fight_at: the VS screen's end (0 none) */
     int result_due, res, down[2];             /* guest: the host's fight result */
@@ -56,6 +59,8 @@ static void net_send(int type, const void *data, int n);
 static void net_ready(int on);
 static void net_hold(int n);
 static void net_take(int n, int put);
+static void net_sell(int n);
+static void net_pick_start(int k);
 
 /* A player as the screens name them: online their pilot name. */
 static const char *who(int p) {
@@ -120,6 +125,8 @@ static void coop_next(void) {
     if (C.run.cleared) { C.screen = CS_CLEARED; return; }
     /* Online each PC only shows its own player's screens (both at once). */
     for (int p = 0; p < 2; ++p)
+        if (C.run.player[p].start_pending && (!online() || p == N.local)) { C.who = p; C.screen = CS_START; C.cur = 0; return; }
+    for (int p = 0; p < 2; ++p)
         if (C.run.rejoin[p] && (!online() || p == N.local)) { C.who = p; C.screen = CS_REJOIN; return; }
     for (int p = 0; p < 2; ++p)
         if (acr_gen1_coop_prize_due(&C.run, p) && (!online() || p == N.local)) {
@@ -128,25 +135,109 @@ static void coop_next(void) {
             R.run = C.run.player[p];
             R.borrow = &C.run.player[p];
             SDL_snprintf(R.whose, sizeof R.whose, "%s", who(p));
-            to_hub();                         /* the prize screen, on this player's side */
+            /* the +P notice once a win, then PREPARATION on this player's side */
+            R.notice_p = C.noticed[p] != C.run.wins ? 1 + R.run.income : 0;
+            C.noticed[p] = C.run.wins;
+            to_hub();
             return;
         }
     C.screen = C.run.duel_due ? CS_DUEL : CS_HUB;
 }
 
+static int coop_prepare_pair(void);
+
 static void coop_prize_done(void) {
+    const int ready = R.prep_ready;
+    R.prep_ready = 0;
     if (guest()) {
-        /* Our side goes to the host, which puts what we saved in the stash. */
+        /* Our side goes to the host, which puts our spares in the shared storage. */
         static char text[16384];
         const size_t n = acr_gen1_coop_side_write(&C.run, 1, text, sizeof text);
         if (n < sizeof text) net_send('D', text, (int)n + 1);
         N.side_pending = 1;
         coop_next();
+        if (ready) net_ready(1);
         return;
     }
-    acr_gen1_coop_collect(&C.run, C.prize_who);
+    acr_gen1_coop_sync(&C.run, C.prize_who);
     coop_save();
     coop_next();
+    if (!ready || C.screen != CS_HUB) return;
+    if (online()) { net_ready(1); return; }
+    /* One PC: both have pressed READY: straight to the fight. */
+    for (int p = 0; p < 2; ++p) if (acr_gen1_rogue_check(&C.run.player[p], &R.cat)) return;
+    if (R.nstages && acr_gen1_coop_ready(&C.run) && coop_prepare_pair()) C.screen = CS_VS;
+}
+
+/* PREPARATION from the co-op hub (player p's side). */
+static void coop_open_prep(int p) {
+    C.prize_who = p;
+    R.solo = R.run;
+    R.run = C.run.player[p];
+    R.borrow = &C.run.player[p];
+    SDL_snprintf(R.whose, sizeof R.whose, "%s", who(p));
+    R.notice_p = 0;
+    prep_open(0);
+}
+
+/* ---- the shared storage, for rogue_prep.inc (on the borrowed side) ---- */
+
+static int coop_borrow_who(void) { return C.prize_who; }
+static void put_back(void) { if (R.borrow) *R.borrow = R.run; }
+static void take_back(void) { if (R.borrow) R.run = *R.borrow; }
+
+static int coop_store_n(void) { return C.run.stash_n; }
+
+static void coop_store_item(int n, int *cat, int *idx, int *owner, int *locked) {
+    const acr_gen1_coop_item *it = &C.run.stash[n];
+    *cat = it->cat; *idx = it->index; *owner = it->owner;
+    *locked = C.run.hold[1 - coop_borrow_who()] == n;
+}
+
+static int coop_store_fit(int n, acr_gen1_rogue_offer *o) {
+    const acr_gen1_rogue_world w = world();
+    put_back();
+    return acr_gen1_coop_equip_fit(&C.run, &w, coop_borrow_who(), n, o);
+}
+
+static int coop_store_equip(int n, int put) {
+    const acr_gen1_rogue_world w = world();
+    put_back();
+    int ok;
+    if (online()) { ok = 1; net_take(n, put); }
+    else { ok = acr_gen1_coop_equip(&C.run, &w, coop_borrow_who(), n, put); if (ok) coop_save(); }
+    take_back();
+    return ok;
+}
+
+static int coop_store_sell(int n) {
+    const acr_gen1_rogue_world w = world();
+    put_back();
+    int ok;
+    if (online()) { ok = 1; net_sell(n); }
+    else { ok = acr_gen1_coop_sell(&C.run, &w, coop_borrow_who(), n); if (ok) coop_save(); }
+    take_back();
+    return ok;
+}
+
+static void coop_store_hold(int n) {
+    if (online()) net_hold(n);
+    else acr_gen1_coop_hold(&C.run, coop_borrow_who(), n);
+}
+
+/* The borrowed side changed (a buy, a re-roll, the garage): into the run,
+ * its spares into the storage; the guest sends its side to the host. */
+static void coop_side_changed(void) {
+    put_back();
+    acr_gen1_coop_sync(&C.run, coop_borrow_who());
+    take_back();
+    if (guest()) {
+        static char text[16384];
+        const size_t n = acr_gen1_coop_side_write(&C.run, 1, text, sizeof text);
+        if (n < sizeof text) net_send('D', text, (int)n + 1);
+        return;
+    }
+    coop_save();
 }
 
 static void coop_open(void) {
@@ -182,6 +273,7 @@ static void coop_player_side(rogue_fight *g, int k, int p) {
 
 static int coop_prepare_pair(void) {
     const acr_gen1_rogue_world w = world();
+    for (int p = 0; p < 2; ++p) if (C.run.player[p].start_pending) return 0;
     acr_gen1_rogue_foe f[2];
     if (!acr_gen1_coop_next_pair(&C.run)) return 0;
     for (int k = 0; k < 2; ++k) if (!acr_gen1_coop_rung(&C.run, &w, C.run.wins + 1, k, &f[k])) return 0;
@@ -265,7 +357,37 @@ void rogue_coop_fight_over(int result, int p1_down, int p2_down) {
 
 /* ---- input ---- */
 
-enum { CH_NEXT, CH_STASH, CH_STAGE, CH_QUIT, CH_COUNT };
+enum { CH_NEXT, CH_STASH, CH_STAGE, CH_QUIT, CH_COUNT,
+       CH_PREP1, CH_PREP2, CH_LADDER };          /* 2026-12-02 hub rows (CH_STASH is gone: STORAGE is in PREPARATION) */
+
+static int coop_hub_rows(int ids[6]) {
+    int n = 0;
+    ids[n++] = CH_NEXT;
+    ids[n++] = CH_PREP1;
+    if (!online()) ids[n++] = CH_PREP2;
+    ids[n++] = CH_LADDER;
+    ids[n++] = CH_STAGE;
+    ids[n++] = CH_QUIT;
+    return n;
+}
+
+static const char *coop_hub_name(int id) {
+    switch (id) {
+    case CH_NEXT: return online() ? (N.ready[N.local] ? "READY (CANCEL)" : "READY") : "NEXT BATTLE";
+    case CH_PREP1: return online() ? "PREPARATION" : "PREPARATION P1";
+    case CH_PREP2: return "PREPARATION P2";
+    case CH_LADDER: return "LADDER";
+    case CH_STAGE: return "STAGE";
+    default: return online() ? "LEAVE" : "QUIT";
+    }
+}
+
+static int coop_hub_index(int id) {
+    int ids[6];
+    const int n = coop_hub_rows(ids);
+    for (int i = 0; i < n; ++i) if (ids[i] == id) return i;
+    return 0;
+}
 enum { MI_ONLINE = 10, MI_LEAVE_NET };        /* co-op's own menu rows, after rogue.c's MI_* */
 
 static int coop_menu_rows(int ids[5]) {
@@ -322,38 +444,21 @@ static rogue_command coop_input(garage_action a) {
     case CS_WAIT:
         if (a == GA_CANCEL) net_end(k_leave_why);
         return RC_NONE;
-    case CS_HUB:
-        C.cur = step(C.cur, CH_COUNT, a);
-        if (a == GA_CANCEL) { C.cur = CH_QUIT; return RC_NONE; }
+    case CS_HUB: {
+        int ids[6];
+        const int n = coop_hub_rows(ids);
+        C.cur = step(C.cur, n, a);
+        if (C.cur >= n) C.cur = 0;
+        if (a == GA_CANCEL) { C.cur = n - 1; return RC_NONE; }
         if (a != GA_OK) return RC_NONE;
-        if (online()) {
-            /* Online: NEXT BATTLE is READY (the host starts the fight when
-             * both are); SWAP PARTS is for your own AC; the host picks the
-             * stage; QUIT leaves the session. */
-            switch (C.cur) {
-            case CH_NEXT: {
+        switch (ids[C.cur]) {
+        case CH_NEXT:
+            if (online()) {                   /* READY: the host starts the fight when both are */
                 const int me = N.local;
                 if (!N.ready[me] && acr_gen1_rogue_check(&C.run.player[me], &R.cat)) { say("YOUR AC CAN'T SORTIE AS IT IS."); break; }
                 net_ready(!N.ready[me]);
                 break;
             }
-            case CH_STASH:
-                if (!C.run.stash_n) { say("NO PARTS SAVED: TAKE A PRIZE AND SAVE IT FOR LATER."); break; }
-                C.screen = CS_STASH; C.cur = 0; C.who = N.local;
-                net_hold(0);
-                break;
-            case CH_STAGE:
-                if (guest()) { say("THE HOST PICKS THE STAGE."); break; }
-                C.screen = CS_STAGES;
-                C.cur = 0;
-                for (int i = 0; i < R.nstages; ++i) if (k_stage[R.stages[i]].id == coop_stage()) C.cur = i;
-                break;
-            default: net_end(k_leave_why); break;
-            }
-            return RC_NONE;
-        }
-        switch (C.cur) {
-        case CH_NEXT:
             for (int p = 0; p < 2; ++p)
                 if (acr_gen1_rogue_check(&C.run.player[p], &R.cat)) {
                     say(p ? "PLAYER 2'S AC CAN'T SORTIE AS IT IS." : "PLAYER 1'S AC CAN'T SORTIE AS IT IS.");
@@ -363,18 +468,35 @@ static rogue_command coop_input(garage_action a) {
             if (!coop_prepare_pair()) { say("THE NEXT PAIR COULD NOT BE LOADED."); break; }
             C.screen = CS_VS;
             break;
-        case CH_STASH:
-            if (!C.run.stash_n) { say("NO PARTS SAVED: TAKE A PRIZE AND SAVE IT FOR LATER."); break; }
-            C.screen = CS_STASH; C.cur = 0; C.who = 0;
-            acr_gen1_coop_hold(&C.run, C.who, 0);
+        case CH_PREP1: case CH_PREP2:
+            if (online() && N.ready[N.local]) net_ready(0);
+            coop_open_prep(online() ? N.local : ids[C.cur] == CH_PREP2);
             break;
+        case CH_LADDER: C.screen = CS_LADDER; break;
         case CH_STAGE:
+            if (guest()) { say("THE HOST PICKS THE STAGE."); break; }
             C.screen = CS_STAGES;
             C.cur = 0;
             for (int i = 0; i < R.nstages; ++i) if (k_stage[R.stages[i]].id == coop_stage()) C.cur = i;
             break;
-        default: coop_save(); C.screen = CS_MENU; C.cur = 0; R.screen = RS_MODE; R.cur = 1; return RC_LEAVE;
+        default:
+            if (online()) { net_end(k_leave_why); break; }
+            coop_save(); C.screen = CS_MENU; C.cur = 0; R.screen = RS_MODE; R.cur = 1; return RC_LEAVE;
         }
+        return RC_NONE;
+    }
+    case CS_LADDER:
+        if (a == GA_OK || a == GA_CANCEL) { C.screen = CS_HUB; C.cur = coop_hub_index(CH_LADDER); } else R.snd = -2;
+        return RC_NONE;
+    case CS_START:
+        if (a == GA_LEFT || a == GA_UP) C.cur = (C.cur + 2) % 3;
+        else if (a == GA_RIGHT || a == GA_DOWN) C.cur = (C.cur + 1) % 3;
+        else if (a == GA_OK) {
+            if (guest()) { net_pick_start(C.cur); R.snd = SFX_UI_EQUIP; coop_next(); return RC_NONE; }
+            if (acr_gen1_coop_pick_start(&C.run, &w, C.who, C.cur)) { R.snd = SFX_UI_EQUIP; coop_save(); coop_next(); }
+            else say("THAT AC COULD NOT BE BUILT.");
+        } else if (a == GA_CANCEL) { if (online()) net_end(k_leave_why); else { C.screen = CS_MENU; C.cur = 0; } }
+        else R.snd = -2;
         return RC_NONE;
     case CS_STAGES:                           /* the host picks */
         C.cur = step(C.cur, R.nstages, a);
@@ -383,11 +505,11 @@ static rogue_command coop_input(garage_action a) {
             C.cur = (int)acr_gen1_rogue_below(&s, (uint32_t)R.nstages);
             a = GA_OK;
         }
-        if (a == GA_CANCEL) { C.screen = CS_HUB; C.cur = CH_STAGE; }
+        if (a == GA_CANCEL) { C.screen = CS_HUB; C.cur = coop_hub_index(CH_STAGE); }
         if (a == GA_OK && R.nstages) {
             C.run.stage = (uint8_t)k_stage[R.stages[C.cur]].id;
             coop_save();
-            C.screen = CS_HUB; C.cur = CH_STAGE;
+            C.screen = CS_HUB; C.cur = coop_hub_index(CH_STAGE);
         }
         return RC_NONE;
     case CS_STASH: {
@@ -477,16 +599,19 @@ static rogue_command coop_input(garage_action a) {
         coop_next();
         return RC_NONE;
     case CS_REJOIN: {
-        C.cur = step(C.cur, 2, a);
+        /* three cards: KEEP YOUR AC (all your P), NEW AC A, NEW AC B (free) */
+        if (a == GA_LEFT || a == GA_UP) C.cur = (C.cur + 2) % 3;
+        else if (a == GA_RIGHT || a == GA_DOWN) C.cur = (C.cur + 1) % 3;
         if (a != GA_OK) return RC_NONE;
+        static const uint8_t k_choice[3] = { ACR_GEN1_COOP_KEEP, ACR_GEN1_COOP_NEW_A, ACR_GEN1_COOP_NEW_B };
+        const uint8_t choice = k_choice[C.cur < 3 ? C.cur : 0];
         if (guest()) {                        /* the host applies it and sends the run */
-            const uint8_t keep = (uint8_t)(C.cur == 0);
-            net_send('J', &keep, 1);
+            net_send('J', &choice, 1);
             N.await = AW_REJOIN;
             C.screen = CS_WAIT;
             return RC_NONE;
         }
-        if (acr_gen1_coop_rejoin(&C.run, &w, C.who, C.cur == 0)) {
+        if (acr_gen1_coop_rejoin(&C.run, &w, C.who, choice)) {
             say(C.cur == 0 ? "YOUR AC IS BACK." : "A NEW AC IS READY.");
             coop_save();
             coop_next();
@@ -533,12 +658,12 @@ static rogue_command coop_input(garage_action a) {
 /* ---- drawing ---- */
 
 static void coop_header(float hud_w, const char *title) {
-    char line[96];
-    acr_hud_text(24, 16, title, HILITE);
-    if (!C.live) return;
-    SDL_snprintf(line, sizeof line, "P1 %ld P   P2 %ld P", (long)C.run.player[0].hangar.credits,
-                 (long)C.run.player[1].hangar.credits);
-    acr_hud_text(hud_w - 24 - 8.0f * (float)SDL_strlen(line), 16, line, WHITE);
+    char line[96] = "";
+    if (C.live) SDL_snprintf(line, sizeof line, "%ld P / %ld P", (long)C.run.player[0].hangar.credits,
+                             (long)C.run.player[1].hangar.credits);
+    char page[96];
+    SDL_snprintf(page, sizeof page, "%s", title && title[0] ? title : "CO-OP");
+    crt_title(hud_w, page, line);
 }
 
 static void coop_foe_name(int rung, int k, char *out, size_t size) {
@@ -565,38 +690,18 @@ static void coop_card(float x, float y, int p) {
     acr_hud_text(x + 16, y + 28, line, DIM);
 }
 
-static void coop_ladder(float hud_w) {
-    char line[128], a[24], b[24];
-    const float rx = hud_w - 24 - 340;
-    panel(rx, 40, 340, 22 + SLOTS * 18.0f);
-    for (int i = SLOTS - 1; i >= 0; --i) {
-        const float y = 50 + (SLOTS - 1 - i) * 18.0f;
-        if (i == C.run.wins) SDL_snprintf(line, sizeof line, "%2d  YOU TWO", SLOTS - i);
-        else if (i == 0) SDL_snprintf(line, sizeof line, "%2d  -", SLOTS - i);
-        else {
-            coop_foe_name(i, 0, a, sizeof a);
-            coop_foe_name(i, 1, b, sizeof b);
-            SDL_snprintf(line, sizeof line, "%2d  %.17s + %.17s", SLOTS - i, a, b);
-        }
-        if (i == C.run.wins) acr_hud_text(rx + 12, y, line, HILITE);
-        else if (i < C.run.wins) acr_hud_text(rx + 12, y, line, DIM);
-        else if (i == C.run.wins + 1) acr_hud_text(rx + 12, y, line, BAD);
-        else acr_hud_text(rx + 12, y, line, WHITE);
-    }
-    if (C.run.ghosts) acr_hud_text(rx + 12, 50 + SLOTS * 18.0f + 4, "* A GHOST: YOUR LOSING ACS FROM BEFORE", DIM);
-}
-
 static void coop_draw(float hud_w, int elapsed_ms) {
     (void)elapsed_ms;
     char line[128], title[96];
-    const float lx = 24, cw = hud_w - 48;
-    background(hud_w, C.live ? acr_gen1_rogue_belt(C.run.wins) : 0);
+    const crt_geo geo = crt_get(hud_w);
+    const float lx = geo.cx + 8, cw = geo.cw - 16;
+    g_coop_hint = NULL;                       /* rogue_draw puts the CRT around it (user, 2026-12-02) */
     switch (C.screen) {
     case CS_MENU: {
-        coop_header(hud_w, "ROGUE ARENA  CO-OP");
+        coop_header(hud_w, "CO-OP");
         panel(lx, 40, cw, 300);
         acr_hud_text(lx + 16, 56, "TWO PLAYERS, ONE LADDER: 19 PAIRS, 2 AGAINST 2. NO TIME LIMIT.", WHITE);
-        acr_hud_text(lx + 16, 72, "EACH WIN: +1 P EACH AND A PRIZE EACH. BOTH DOWN ENDS THE RUN.", DIM);
+        acr_hud_text(lx + 16, 72, "EACH WIN: +1 P EACH, THEN PREPARATION. BOTH DOWN ENDS THE RUN.", DIM);
         int ids[5];
         const int n = coop_menu_rows(ids);
         if (C.cur >= n) C.cur = 0;
@@ -661,118 +766,123 @@ static void coop_draw(float hud_w, int elapsed_ms) {
         text_mid(hud_w * 0.5f, 250, "ESC / B  LEAVE", 8, DIM);
         break;
     }
-    case CS_HUB: case CS_STAGES: case CS_STASH: case CS_STASH_ASK: {
-        SDL_snprintf(title, sizeof title, "ROGUE ARENA CO-OP  RANK %d  %s BELT", coop_rank(),
-                     acr_gen1_rogue_belt_name(acr_gen1_rogue_belt(C.run.wins)));
-        coop_header(hud_w, title);
-        const float pw = cw - 360;
-        panel(lx, 40, pw, 300);
-        static const char *const k_rows[CH_COUNT] = { "NEXT BATTLE", "SWAP PARTS", "STAGE", "QUIT" };
-        static const char *const k_rows_net[CH_COUNT] = { "READY", "SWAP PARTS", "STAGE", "LEAVE" };
-        for (int i = 0; i < CH_COUNT; ++i) {
-            const char *label = online() ? k_rows_net[i] : k_rows[i];
-            if (online() && i == CH_NEXT && N.ready[N.local]) label = "READY  (CANCEL)";
-            row(lx + 16, 56 + i * 24.0f, 220, label, C.screen == CS_HUB && i == C.cur, C.screen != CS_HUB);
-            if (i == CH_STASH) {
-                SDL_snprintf(line, sizeof line, C.run.stash_n ? "%d SAVED (SHARED)" : "NONE", C.run.stash_n);
-                acr_hud_text(lx + 150, 56 + i * 24.0f, line, DIM);
-            }
-            if (i == CH_STAGE) {
-                SDL_snprintf(line, sizeof line, "%s (HOST)", stage_name(coop_stage()));
-                acr_hud_text(lx + 130, 56 + i * 24.0f, line, DIM);
-            }
+    case CS_HUB: case CS_STAGES: case CS_LADDER: case CS_STASH: case CS_STASH_ASK: {
+        SDL_snprintf(title, sizeof title, "RANK %d", coop_rank());
+        if (C.screen != CS_LADDER) SDL_snprintf(title, sizeof title, "CO-OP RANK %d", coop_rank());
+        coop_header(hud_w, C.screen == CS_LADDER ? "CO-OP LADDER" : title);
+        box l, c, rr;
+        three(hud_w, &l, &c, &rr);
+        const float hh = (l.h - 6) * 0.5f;
+        for (int p = 0; p < 2; ++p) {           /* left: both players */
+            const acr_gen1_rogue *r = &C.run.player[p];
+            box b = { l.x, l.y + p * (hh + 6), l.w, hh };
+            SDL_snprintf(line, sizeof line, "%ld P", (long)r->hangar.credits);
+            ac_block(b, who(p), line, r->hangar.fitted, (const uint8_t (*)[3])r->hangar.colours, 0, r->plus, r->opts, r->income, 84);
         }
-        {
-            char a[24], b[24];
-            coop_foe_name(C.run.wins + 1, 0, a, sizeof a);
-            coop_foe_name(C.run.wins + 1, 1, b, sizeof b);
-            SDL_snprintf(line, sizeof line, "NEXT  RANK %d  %s + %s", coop_rank() - 1, a, b);
-            acr_hud_text(lx + 16, 162, line, WHITE);
+        for (int k = 0; k < 2; ++k) {           /* right: the pair */
+            box b = { rr.x, rr.y + k * (hh + 6), rr.w, hh };
+            const acr_gen1_rogue_world w = world();
+            acr_gen1_rogue_foe f;
+            if (C.run.wins + 1 < SLOTS && acr_gen1_coop_rung(&C.run, &w, C.run.wins + 1, k, &f))
+                foe_block(b, k ? "ENEMY 2" : "ENEMY 1", &f, 70, C.run.pair[C.run.wins + 1][k].kind == ACR_GEN1_ROGUE_GHOST);
+            else pane(b, "ENEMY", NULL);
         }
-        coop_card(lx + 16, 190, 0);
-        coop_card(lx + 16, 240, 1);
-        SDL_snprintf(line, sizeof line, "WINS %d  BEST RANK %d  ATTEMPT %d", C.run.wins, SLOTS - C.run.best, C.run.attempt + 1);
-        acr_hud_text(lx + 16, 300, line, DIM);
+        if (C.screen == CS_LADDER) {            /* centre: the ladder of pairs */
+            pane(c, "LADDER", "PAIRS");
+            const float rh = (c.h - 30) / (float)SLOTS;
+            char a[24], b2[24];
+            for (int i = SLOTS - 1; i >= 0; --i) {
+                const float y = c.y + 26 + (SLOTS - 1 - i) * rh;
+                if (i == C.run.wins) SDL_snprintf(line, sizeof line, "%2d YOU TWO", SLOTS - i);
+                else if (i == 0) SDL_snprintf(line, sizeof line, "%2d -", SLOTS - i);
+                else {
+                    coop_foe_name(i, 0, a, sizeof a);
+                    coop_foe_name(i, 1, b2, sizeof b2);
+                    SDL_snprintf(line, sizeof line, "%2d %.8s+%.8s", SLOTS - i, a, b2);
+                }
+                if (i == C.run.wins) { crt_focus(c.x + 4, y - 2, c.w - 8, rh); text_at(c.x + 8, y, line, T_SMALL, HILITE); }
+                else if (i < C.run.wins) text_at(c.x + 8, y, line, T_SMALL, DIM);
+                else if (i == C.run.wins + 1) text_at(c.x + 8, y, line, T_SMALL, BAD);
+                else text_at(c.x + 8, y, line, T_SMALL, WHITE);
+            }
+            g_coop_hint = "A / B  BACK";
+            break;
+        }
+        SDL_snprintf(line, sizeof line, "PAIR %d", coop_rank());
+        pane(c, "MENU", line);
+        int ids[6];
+        const int n = coop_hub_rows(ids);
+        for (int i = 0; i < n; ++i) {
+            const char *note = ids[i] == CH_STAGE ? stage_name(coop_stage()) : NULL;
+            prow(c, c.y + 32 + i * 24.0f, coop_hub_name(ids[i]), note, C.screen == CS_HUB && i == C.cur, C.screen != CS_HUB, 0);
+        }
+        float y = c.y + 32 + n * 24.0f + 10;
+        acr_hud_rect(c.x + 6, y - 6, c.w - 12, 1, 0x3a, 0x47, 0x4c, 255, 1);
+        SDL_snprintf(line, sizeof line, "WINS %d  BEST %d", C.run.wins, SLOTS - C.run.best);
+        text_at(c.x + 10, y, line, T_SMALL, WHITE); y += 14;
+        SDL_snprintf(line, sizeof line, "STORAGE %d (SHARED)", C.run.stash_n);
+        text_at(c.x + 10, y, line, T_SMALL, DIM); y += 14;
         if (online()) {
             const int o = 1 - N.local;
-            const char *them = C.run.rejoin[o] ? "IS CHOOSING: KEEP OR NEW AC"
-                             : acr_gen1_coop_prize_due(&C.run, o) ? "IS ON THE PRIZE SCREEN"
-                             : N.ready[o] ? "IS READY" : "IS IN THE HUB";
-            SDL_snprintf(line, sizeof line, "%s %s", who(o), them);
-            if (N.ready[o]) acr_hud_text(lx + 16, 316, line, GOOD);
-            else acr_hud_text(lx + 16, 316, line, WHITE);
-            if (N.ready[N.local]) acr_hud_text(lx + 16, 330, "YOU ARE READY: THE FIGHT STARTS WHEN BOTH ARE.", HILITE);
+            const char *them = C.run.player[o].start_pending ? "PICKING AN AC" : C.run.rejoin[o] ? "CHOOSING AN AC"
+                             : acr_gen1_coop_prize_due(&C.run, o) ? "IN PREPARATION" : N.ready[o] ? "READY" : "IN THE HUB";
+            SDL_snprintf(line, sizeof line, "%.10s: %s", who(o), them);
+            text_at(c.x + 10, y, line, T_SMALL, N.ready[o] ? 0x8c : 0xe4, N.ready[o] ? 0xe0 : 0xe0, N.ready[o] ? 0x9a : 0xd4); y += 14;
+            if (N.ready[N.local]) text_at(c.x + 10, y, "YOU ARE READY", T_SMALL, HILITE);
         }
-        coop_ladder(hud_w);
         if (C.screen == CS_STAGES) {
-            panel(lx + 40, 120, 300, 40 + R.nstages * 20.0f);
-            acr_hud_text(lx + 56, 130, "STAGE (THE HOST PICKS)", HILITE);
-            for (int i = 0; i < R.nstages; ++i) row(lx + 64, 150 + i * 20.0f, 260, k_stage[R.stages[i]].name, i == C.cur, 0);
-            acr_hud_text(lx + 56, 150 + R.nstages * 20.0f, "Q / LB  RANDOM", DIM);
+            const float pw = c.w - 20, ph = 40 + R.nstages * 20.0f;
+            crt_popup(c.x + 10, c.y + 60, pw, ph);
+            text_at(c.x + 20, c.y + 68, "STAGE (THE HOST PICKS)", T_SMALL, DIM);
+            box pb = { c.x + 10, 0, pw, 0 };
+            for (int i = 0; i < R.nstages; ++i) prow(pb, c.y + 86 + i * 20.0f, k_stage[R.stages[i]].name, NULL, i == C.cur, 0, 0);
         }
-        if (C.screen == CS_STASH || C.screen == CS_STASH_ASK) {
-            const acr_gen1_rogue_world w = world();
-            const float h = 90 + (C.run.stash_n + 1) * 20.0f;
-            panel(lx + 8, 60, pw - 16, h);
-            if (online()) SDL_snprintf(line, sizeof line, "SWAP PARTS  FOR %s", who(C.who));
-            else SDL_snprintf(line, sizeof line, "SWAP PARTS  < FOR PLAYER %d >", C.who + 1);
-            acr_hud_text(lx + 36, 70, line, HILITE);
-            acr_hud_text(lx + 36, 84, "SHARED STASH. WHAT IT REPLACES IS GONE.", DIM);
-            for (int i = 0; i <= C.run.stash_n; ++i) {
-                if (i == C.run.stash_n) { row(lx + 44, 104 + i * 20.0f, 200, "BACK", C.cur == i, 0); break; }
-                const acr_gen1_coop_item *it = &C.run.stash[i];
-                acr_gen1_rogue_offer o;
-                const int fits = acr_gen1_coop_stash_fit(&C.run, &w, C.who, i, &o);
-                const int theirs = online() && C.run.hold[1 - N.local] == i;
-                SDL_snprintf(line, sizeof line, "%-14s %-12s P%d'S%s", pname(it->cat, it->index), cat_label(it->cat), it->owner + 1,
-                             theirs ? "  (PARTNER ON IT)" : "");
-                row(lx + 44, 104 + i * 20.0f, pw - 48, line, C.cur == i, !fits || theirs);
-                if (C.cur == i && fits) {
-                    char lost[80];
-                    lost_text(&o, 0, lost, sizeof lost);
-                    SDL_snprintf(line, sizeof line, "REPLACES: %s", lost[0] ? lost : "NOTHING");
-                    acr_hud_text(lx + 36, 60 + h - 18, line, DIM);
-                }
-            }
-            if (C.screen == CS_STASH_ASK) {
-                acr_gen1_rogue_offer o;
-                acr_gen1_coop_stash_fit(&C.run, &w, C.who, C.cur, &o);
-                panel(lx + 260, 160, 220, 20 + C.ask_n * 20.0f);
-                for (int k = 0; k < C.ask_n; ++k)
-                    row(lx + 280, 170 + k * 20.0f, 190, C.ask_put[k] < 0 ? "BACK" : put_name(&o, C.ask_put[k]), k == C.ask_cur, 0);
-            }
-        }
+        g_coop_hint = C.screen == CS_STAGES ? "UP/DOWN  CHOOSE   L1  RANDOM   A  OK   B  BACK" : "UP/DOWN  CHOOSE   A  OK   B  QUIT";
+        break;
+    }
+    case CS_START: {
+        SDL_snprintf(title, sizeof title, "P%d NEW AC", C.who + 1);
+        coop_header(hud_w, title);
+        uint8_t ch[3][SLOT_COUNT];
+        const acr_gen1_rogue_world w = world();
+        acr_gen1_rogue_start_choices(&w, C.run.player[C.who].start_seed, ch);
+        const char *mark[3] = { NULL, NULL, NULL };
+        if (!online()) mark[C.cur] = C.who ? "P2" : "P1";
+        start_draw(hud_w, (const uint8_t (*)[SLOT_COUNT])ch, C.cur, mark, (const uint8_t (*)[3])C.run.player[C.who].hangar.colours);
+        g_coop_hint = "LEFT/RIGHT  CHOOSE   A  TAKE THIS AC (SAME 3 FOR BOTH)";
         break;
     }
     case CS_RESULT: {
-        SDL_snprintf(title, sizeof title, "PAIR DEFEATED  RANK %d", coop_rank());
+        SDL_snprintf(title, sizeof title, "WIN > RANK %d", coop_rank());
         coop_header(hud_w, title);
         panel(lx, 120, cw, 200);
         text_mid(hud_w * 0.5f, 140, "YOU WIN", 24, HILITE);
-        acr_hud_text(lx + 30, 190, online() ? "+1 P EACH (AND ANY +P PER WIN). A PRIZE SCREEN EACH, BOTH AT ONCE."
-                                            : "+1 P EACH (AND ANY +P PER WIN). A PRIZE SCREEN EACH, PLAYER 1 FIRST.", WHITE);
+        acr_hud_text(lx + 30, 190, online() ? "+1 P EACH. THEN PREPARATION FOR BOTH AT ONCE: READY WHEN DONE."
+                                            : "+1 P EACH. THEN PREPARATION: PLAYER 1, THEN PLAYER 2.", WHITE);
         for (int p = 0; p < 2; ++p)
             if (C.last_down[p]) {
-                SDL_snprintf(line, sizeof line, "%s WAS DESTROYED: KEEP THE OLD AC OR TAKE A NEW ONE NEXT.", who(p));
+                SDL_snprintf(line, sizeof line, "%s WAS DESTROYED: KEEP THE AC, OR PICK A NEW ONE.", who(p));
                 acr_hud_text(lx + 30, 210 + p * 16.0f, line, BAD);
             }
         acr_hud_text(lx + 30, 290, guest() && N.await ? "WAITING FOR THE HOST..." : "ENTER / A  GO ON", DIM);
         break;
     }
     case CS_REJOIN: {
-        SDL_snprintf(title, sizeof title, "%s REJOINS", who(C.who));
+        SDL_snprintf(title, sizeof title, "P%d REJOINS", C.who + 1);
         coop_header(hud_w, title);
-        panel(lx, 80, cw, 240);
-        int parts = 0;
-        int32_t pts = 0;
-        acr_gen1_coop_keep_cost(&C.run, C.who, &parts, &pts);
-        SDL_snprintf(line, sizeof line, "%s, YOUR AC WAS DESTROYED, BUT YOUR TEAM WON.", who(C.who));
-        acr_hud_text(lx + 30, 100, line, WHITE);
-        SDL_snprintf(line, sizeof line, "KEEP YOUR AC   COSTS YOUR %d SAVED PART%s AND ALL YOUR %ld P", parts, parts == 1 ? "" : "S", (long)pts);
-        row(lx + 40, 140, cw - 60, line, C.cur == 0, 0);
-        row(lx + 40, 164, cw - 60, "NEW RANDOM AC  FREE: YOUR P AND SAVED PARTS STAY", C.cur == 1, 0);
-        coop_card(lx + 30, 210, C.who);
-        acr_hud_text(lx + 30, 300, "UP / DOWN  CHOOSE    ENTER / A  OK", DIM);
+        /* three cards: your old AC (all your P), or one of two new ACs (free) */
+        const acr_gen1_rogue *r = &C.run.player[C.who];
+        uint8_t ch[3][SLOT_COUNT], nw[2][SLOT_COUNT];
+        const acr_gen1_rogue_world w = world();
+        acr_gen1_coop_rejoin_choices(&C.run, &w, C.who, nw);
+        SDL_memcpy(ch[0], r->hangar.fitted, SLOT_COUNT);
+        SDL_memcpy(ch[1], nw[0], SLOT_COUNT);
+        SDL_memcpy(ch[2], nw[1], SLOT_COUNT);
+        char keep[24];
+        SDL_snprintf(keep, sizeof keep, "KEEP: -%ld P", (long)r->hangar.credits);
+        const char *mark[3] = { keep, "NEW: FREE", "NEW: FREE" };
+        start_draw(hud_w, (const uint8_t (*)[SLOT_COUNT])ch, C.cur, mark, (const uint8_t (*)[3])r->hangar.colours);
+        g_coop_hint = "LEFT/RIGHT  CHOOSE   A  OK   KEEP COSTS ALL YOUR P";
         break;
     }
     case CS_DUEL: {
