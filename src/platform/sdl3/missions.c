@@ -278,6 +278,25 @@ int missions_launch(const char *id) {
     return 0;
 }
 
+int missions_launch_variant(const char *id, int variant) {
+    missions_open();
+    for (int i = 0; i < M.list.count; ++i)
+        if (!SDL_strcasecmp(M.list.m[i].id, id)) {
+            open_folder(folder_of(&M.list.m[i]));
+            for (int k = 0; k < M.nvis; ++k) if (M.vis[k] == i) M.pos = k;
+            M.cur = i;
+            M.screen = MS_LIST;
+            scroll_to_cursor();
+            if (variant > 0) M.rolled[i] = (uint8_t)variant;   /* the picker's variant, not one rolled here */
+            if (prepare_sortie()) { SDL_Log("missions: %s (variant %d) prepared for a partner's sortie", id, variant); return 1; }
+            break;
+        }
+    SDL_Log("missions: partner's mission %s: not playable here", id);
+    return 0;
+}
+
+const char *missions_fly_id(void) { return M.fly.id; }
+
 int missions_fight_over(int result, int32_t ap_left, int32_t ap_max, int32_t ammo_cost, int bonus) {
     const acr_gen1_mission_info *m = &M.fly;
     const int success = result == 1;

@@ -36,6 +36,7 @@ partner_result partner_gate_input(partner_gate *g, int who, garage_action a) {
     if (a == GA_UP || a == GA_DOWN || a == GA_LEFT || a == GA_RIGHT) { g->pick = 1 - g->pick; return PG_NONE; }
     if (a != GA_OK) return PG_NONE;
     if (g->pick == 1) return go(g, PG_SOLO);
+    if (g->blocked[0]) return PG_NONE;          /* waiting for the partner can't be picked here */
     if (g->p2_ok) return go(g, PG_TOGETHER);    /* player 2 already said yes */
     g->waiting = 1;
     return PG_NONE;
@@ -47,18 +48,26 @@ void partner_gate_draw(const partner_gate *g, float hud_w) {
     acr_hud_rect(0, 0, hud_w, 480, 0, 0, 0, 120, 1);
     ui_popup(x, y, w, h);
     char line[96];
-    SDL_snprintf(line, sizeof line, "SPLIT SCREEN: START THE %s", g->what);
+    SDL_snprintf(line, sizeof line, "%s: START THE %s", g->online ? "ONLINE" : "SPLIT SCREEN", g->what);
     acr_hud_text(x + 14, y + 12, line, HILITE);
-    const char *opt[2] = { g->p2_in ? "SORTIE TOGETHER" : "WAIT FOR PLAYER 2", "GO SOLO (PLAYER 2 SITS OUT)" };
+    const char *opt[2] = { g->online ? "WAIT FOR PARTNER" : g->p2_in ? "SORTIE TOGETHER" : "WAIT FOR PLAYER 2",
+                           g->online ? "GO SOLO" : "GO SOLO (PLAYER 2 SITS OUT)" };
     for (int i = 0; i < 2; ++i) {
         const float ry = y + 38 + i * 18;
         if (i == g->pick && !g->waiting) {
             ui_select(x + 8, ry - 3, w - 16, 14);
             acr_hud_text(x + 14, ry, opt[i], HILITE);
-        } else if (g->waiting) acr_hud_text(x + 14, ry, opt[i], DIM);
+        } else if (g->waiting || (i == 0 && g->blocked[0])) acr_hud_text(x + 14, ry, opt[i], DIM);
         else acr_hud_text(x + 14, ry, opt[i], WHITE);
     }
     const float sy = y + 84;
+    if (g->online) {
+        if (g->blocked[0]) acr_hud_text(x + 14, sy, g->blocked, BAD);
+        else if (g->waiting) acr_hud_text(x + 14, sy, "WAITING: PARTNER PICKS JOIN PARTNER", HILITE);
+        else acr_hud_text(x + 14, sy, "YOUR PARTNER JOINS FROM THEIR HUB", WHITE);
+        acr_hud_text(x + 14, y + h - 18, g->waiting ? "B: STOP WAITING" : "A: SELECT   B: BACK", DIM);
+        return;
+    }
     if (g->waiting) acr_hud_text(x + 14, sy, "WAITING FOR PLAYER 2: PRESS A TO GO", HILITE);
     else if (g->p2_ok) acr_hud_text(x + 14, sy, "PLAYER 2: READY TO GO", GOOD);
     else if (g->p2_no) acr_hud_text(x + 14, sy, "PLAYER 2: NOT THIS ONE (B)", BAD);

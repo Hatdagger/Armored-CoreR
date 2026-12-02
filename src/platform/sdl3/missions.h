@@ -43,6 +43,11 @@ int missions_solo(void);
 /* Testing aid (ACR_MISSION=MOA-05, P4, ...): picks that mission and
  * prepares its sortie, skipping the screens; 1 when it can fly. */
 int missions_launch(const char *id);
+/* Online co-op (multiplayer step 3): prepares the partner's sortie of
+ * mission `id` with their variant (1..3), whatever this save has unlocked;
+ * 1 when it can fly. missions_fly_id: the prepared sortie's mission. */
+int missions_launch_variant(const char *id, int variant);
+const char *missions_fly_id(void);
 int32_t missions_extra_ms(void);
 /* The radio line for an event of the sortie (0 the start, 1 the challenger
  * comes), NULL none. */

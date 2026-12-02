@@ -2,6 +2,34 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-02: Online Arena 2v2 and mission co-op from the hub (multiplayer step 3, follow-up)
+
+**Why.** Owner: once linked, Arena and missions can be played together online. Arena is 2v2: both players
+against two copies of the picker's opponent. Missions are co-op the way split screen does them.
+
+**Now.**
+- Picking: with a partner linked, confirming an Arena fight or a sortie opens the partner step (partner_gate,
+  `online` texts): WAIT FOR PARTNER or GO SOLO. Waiting sends our build (`'B'`), the whole fight (`'F'`,
+  `hub_coop_setup`: the picker's `rogue_fight`, time limit, ladder foe id, mission id + variant), then the
+  invite. B stops waiting (CANCEL). P4 Altered (opponent swapped mid-fight outside the match) is refused online.
+- Joining: MULTIPLAYER shows **JOIN PARTNER** while the partner has an offer open (`garage_set_partner_offer`);
+  it checks our AC passes the garage check and (missions) that the mission is in our import
+  (`missions_launch_variant`: the picker's variant, whatever we unlocked), sends our build, then READY.
+- The fight (`hub_coop_go` in main.c): fighter 0 the host's AC, 1 the guest's, in their own paint; Arena: the
+  opponent twice (2, 3) with its own pilot (`ai_profile(AI_ROGUE)`) and Human PLUS; missions: the opponent (2),
+  `mission.foe = 2`, player 2 starts behind player 1 (`g_coop_behind`), P4 Alternate's starts, MoA missions with
+  no opponent AC as split screen. The AI pilots run inside the match (`rules.ai_mask`), on rollback, seed from
+  the LAUNCH.
+- Results: each PC settles once the end is confirmed, on its own save with its own AC's AP / ammo. Missions:
+  `missions_fight_over` on both (each sees their own report). Arena: the picker's ladder (`arena_fight_over`);
+  the partner climbs their own ladder only if that foe ranks above them (`arena_result_remote`, as split screen's
+  player 2). Giving up is a loss and tells the partner; the partner leaving or disconnecting abandons the fight
+  (nothing booked).
+- The link is now also kept alive during a solo fight while linked.
+
+**Revert.** Revert this commit: Arena / mission offers are only announced again; partner_gate, arena.c and
+missions.c lose their online helpers.
+
 ## 2026-12-02: Leaving a hub-linked versus tells the partner (multiplayer step 3, follow-up)
 
 **Why.** Step 3 kept the link open after a fight, so a player leaving mid-fight no longer said goodbye: the
@@ -32,7 +60,7 @@ longer does). Late `'Q'` / `'D'` messages are dropped quietly in the hub.
 - A fight starts from the LAUNCH: `net_info.stage` / `.seed` come from the invite, then the old rollback start
   runs (`hub_launch` routes one frame through mode 3). The handshake's stage / seed are no longer used for
   fights. Leaving the match goes back to the hub with the link kept, unless the partner is gone.
-- Not yet: arena / mission / Rogue invites (offers of those kinds are only announced).
+- Not yet: Rogue Arena invites (step 6). Arena / mission: see the follow-up entry above.
 
 **Revert.** Revert this commit: a connect starts a versus on the default stage again, leaving it closes the link,
 and MULTIPLAYER keeps SPLIT SCREEN / NETWORK.

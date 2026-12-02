@@ -778,11 +778,10 @@ void arena_reset_ladder(void) { acr_gen1_arena_new(&A.s, &A.w); save(); }
  * is looked up on player 2's own ladder. If it is above them, the win
  * moves them up as a challenge would (and pays the first win); if it is
  * below them, the win or loss counts in their record only. */
-void arena_result_other(acr_gen1_hangar *h, int result) {
-    if (!h) return;
-    const int a = A.fight_arena;
-    if (a < 0 || a >= ACR_GEN1_ARENA_COUNT) return;   /* (the Community Arena: player 1's record only) */
-    const int foe = g_other.a[a].holder[A.fight_rank - 1];   /* g_other: player 1's ladder */
+/* The other player's result against foe `foe` of arena `a`, on the ladder
+ * in A.s (theirs): they climb only if that foe ranks above them; else it
+ * counts on their record. 1 = the ladder moved (*pay filled). */
+static int result_vs_foe(acr_gen1_hangar *h, int a, int foe, int result, acr_gen1_arena_payout *out) {
     acr_gen1_arena_ladder *l = &A.s.a[a];
     int at = 0;
     for (int r = 1; r <= l->places; ++r) if (l->holder[r - 1] == foe) { at = r; break; }
@@ -791,13 +790,48 @@ void arena_result_other(acr_gen1_hangar *h, int result) {
     SDL_zero(pay);
     pay.prize_id = pay.part_cat = pay.part_index = -1;
     if (at && me && at < me && acr_gen1_arena_result(&A.s, &A.w, a, at, result == 1, &pay)) {
-        if (pay.won) acr_gen1_arena_pay(h, &pay);
-        SDL_Log("split screen co-op: player 2's ladder %d -> %d", pay.old_rank, pay.new_rank);
-        return;
+        if (pay.won && h) acr_gen1_arena_pay(h, &pay);
+        if (out) *out = pay;
+        return 1;
     }
     if (l->challenges < 0xFFFFu) ++l->challenges;
     if (result == 1) { if (l->wins < 0xFFFFu) ++l->wins; }
     else if (l->losses < 0xFFFFu) ++l->losses;
+    return 0;
+}
+
+int arena_fight_foe(int *arena) {
+    const int a = A.fight_arena;
+    if (a < 0 || a >= ACR_GEN1_ARENA_COUNT || A.fight_rank < 1) return -1;   /* (the Community Arena) */
+    if (arena) *arena = a;
+    return A.s.a[a].holder[A.fight_rank - 1];
+}
+
+int arena_result_remote(acr_gen1_hangar *h, int a, int foe, int result, char *msg, int cap) {
+    if (msg && cap > 0) msg[0] = 0;
+    if (a < 0 || a >= ACR_GEN1_ARENA_COUNT || foe < 0) {
+        if (msg) SDL_strlcpy(msg, result == 1 ? "ARENA: WON WITH YOUR PARTNER." : "ARENA: LOST WITH YOUR PARTNER.", (size_t)cap);
+        return 0;
+    }
+    acr_gen1_arena_payout pay;
+    SDL_zero(pay);
+    const int moved = result_vs_foe(h, a, foe, result, &pay);
+    save();
+    if (msg) {
+        if (moved && pay.won) SDL_snprintf(msg, (size_t)cap, "ARENA: WON. YOUR RANK %d -> %d.", pay.old_rank, pay.new_rank);
+        else SDL_strlcpy(msg, result == 1 ? "ARENA: WON (NO RANK: THAT FOE IS BELOW YOU)." : "ARENA: LOST WITH YOUR PARTNER.", (size_t)cap);
+    }
+    return moved;
+}
+
+void arena_result_other(acr_gen1_hangar *h, int result) {
+    if (!h) return;
+    const int a = A.fight_arena;
+    if (a < 0 || a >= ACR_GEN1_ARENA_COUNT) return;   /* (the Community Arena: player 1's record only) */
+    const int foe = g_other.a[a].holder[A.fight_rank - 1];   /* g_other: player 1's ladder */
+    acr_gen1_arena_payout pay;
+    if (result_vs_foe(h, a, foe, result, &pay))
+        SDL_Log("split screen co-op: player 2's ladder %d -> %d", pay.old_rank, pay.new_rank);
 }
 
 /* ---- input ---- */

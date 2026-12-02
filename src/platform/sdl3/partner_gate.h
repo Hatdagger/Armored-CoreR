@@ -25,6 +25,11 @@ typedef struct partner_gate {
     int p2_ok;       /* player 2 pressed A */
     int p2_no;       /* player 2 pressed B */
     char what[48];   /* "MISSION" / "ARENA FIGHT" */
+    /* Network partner (multiplayer step 3): player 2's yes comes from their
+     * PC (main.c feeds it as who = 1, GA_OK) and the texts say PARTNER.
+     * blocked: why waiting for the partner can't be picked ("" = it can). */
+    int online;
+    char blocked[64];
 } partner_gate;
 
 void partner_gate_open(partner_gate *g, int p2_in, const char *what);

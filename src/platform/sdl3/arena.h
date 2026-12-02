@@ -88,6 +88,12 @@ int arena_fight_no_overdrain(void);
  * pays a win into the garage; 1 = the garage changed (save it). */
 int arena_fight_over(int result);
 void arena_result_other(acr_gen1_hangar *h, int result);   /* with player 2's ladder swapped in */
+/* Online co-op (multiplayer step 3): the picker's fight foe (its id on
+ * arena *arena's ladder; -1 the Community Arena), and the partner's own
+ * result against it on their own ladder (A.s, saved); msg: a line to show.
+ * 1 = their rank moved. */
+int arena_fight_foe(int *arena);
+int arena_result_remote(acr_gen1_hangar *h, int arena, int foe, int result, char *msg, int cap);
 void arena_swap_player(void);
 void arena_partner_gate(int on);   /* split screen: confirming a challenge returns AC_PARTNER */
 void arena_go(void);               /* after AC_PARTNER: on to the VS screen and the fight */    /* split screen: player 1's / player 2's ladder */

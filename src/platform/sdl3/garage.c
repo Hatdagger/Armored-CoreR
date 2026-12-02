@@ -33,6 +33,7 @@ enum {
     M_AI,   /* SETTINGS > AI PILOTS (the arena AI's brain and style) */
     M_AUTOSAVE,   /* DATA > AUTO SAVE: ON / OFF (2026-12-01; g_settings.autosave) */
     M_VERSUS, M_DISCONNECT,   /* MULTIPLAYER while linked to a partner (multiplayer step 3) */
+    M_JOIN_PARTNER,           /* ... while the partner's offer is open: READY on it */
     M_COUNT
 };
 static const char *const k_menu[M_COUNT] = {
@@ -42,7 +43,8 @@ static const char *const k_menu[M_COUNT] = {
     "EMBLEM", "SPLIT SCREEN", "NETWORK", "ONLINE", "PHANTASMA ARENA", "MoA ARENA", "MoA SUB-ARENA", "COMMUNITY ARENA", "EX ARENA", "MAIL",
     "AI PILOTS",
     "AUTO SAVE",
-    "VERSUS", "DISCONNECT"
+    "VERSUS", "DISCONNECT",
+    "JOIN PARTNER"
 };
 /* An entry's name as shown: AUTO SAVE carries its setting. */
 static const char *menu_name(int id) {
@@ -76,6 +78,7 @@ static const char *const k_menu_info[M_COUNT][2] = {
     [M_LAN] = { "PLAY OVER LAN OR ONLINE.", "LOBBIES, HOST, OR JOIN BY IP / CODE." },
     [M_VERSUS] = { "FIGHT YOUR PARTNER.", "THEY PICK VERSUS TOO TO ACCEPT." },
     [M_DISCONNECT] = { "LEAVE YOUR PARTNER.", "BOTH PLAY ON ALONE." },
+    [M_JOIN_PARTNER] = { "YOUR PARTNER IS WAITING:", "JOIN THEIR FIGHT." },
     [M_ONLINE] = { "PLAY OVER THE INTERNET.", "OPEN LOBBIES OR BRIEFING CODES." },
     [M_AR_PP] = { "PROJECT PHANTASMA'S", "RANKING LADDER." },
     [M_AR_MOA] = { "MASTER OF ARENA'S", "MAIN RANKS." },
@@ -117,14 +120,25 @@ static const int k_col_items[X_COLS][X_ROWS_MAX + 1] = {   /* -1 ends a column *
 /* Linked to a network partner (main.c, multiplayer step 3): MULTIPLAYER's
  * NETWORK becomes VERSUS and DISCONNECT is added. */
 static const int k_col_linked[] = { M_SPLIT, M_VERSUS, M_DISCONNECT, -1 };
+static const int k_col_linked_offer[] = { M_SPLIT, M_JOIN_PARTNER, M_VERSUS, M_DISCONNECT, -1 };
+static int g_partner_offer;
+void garage_set_partner_offer(int on) { g_partner_offer = on; }
 void garage_set_linked(int on) { if (!on) g_disconnect_armed = 0; g_linked = on; }
-static const int *col_list(int col) { return col == X_VERSUS && g_linked ? k_col_linked : k_col_items[col]; }
-static int col_item(int col, int row) { return col_list(col)[row]; }
+static const int *col_list(int col) {
+    if (col != X_VERSUS || !g_linked) return k_col_items[col];
+    return g_partner_offer ? k_col_linked_offer : k_col_linked;
+}
 static int col_items(int col) {
     const int *l = col_list(col);
     int n = 0;
     while (n < X_ROWS_MAX && l[n] >= 0) ++n;
     return n;
+}
+/* (The linked column changes length as offers come and go: a row past
+ * its end is its last entry.) */
+static int col_item(int col, int row) {
+    const int n = col_items(col);
+    return col_list(col)[row < n ? row : n - 1];
 }
 /* Not built yet: shown, not chosen. */
 static int menu_ready(int id) {
@@ -483,6 +497,7 @@ static garage_command choose(garage_ui *ui, garage_data *d, int id, int *err) {
             g_new_game_armed = 0;
             return GC_NEWGAME;
         case M_LOAD: return GC_LOAD;
+        case M_JOIN_PARTNER: return GC_NET_JOIN;
         case M_DISCONNECT:
             if (!g_disconnect_armed) { g_disconnect_armed = 1; say(ui, "A AGAIN: DISCONNECT FROM YOUR PARTNER."); return GC_NONE; }
             g_disconnect_armed = 0;
@@ -509,8 +524,9 @@ static garage_command choose(garage_ui *ui, garage_data *d, int id, int *err) {
 /* The hangar menu: Left / Right move the columns under the focus spot,
  * Up / Down the items under it; neither wraps. */
 static garage_command xmb_input(garage_ui *ui, garage_data *d, garage_action a) {
+    const int n = col_items(ui->xmb_col);
+    if (ui->xmb_row >= n) ui->xmb_row = n - 1;
     const int col = ui->xmb_col, row = ui->xmb_row;
-    const int n = col_items(col);
     if (a == GA_LEFT && col > 0) { --ui->xmb_col; ui->xmb_row = 0; ui->xmb_rpos = 0; }
     if (a == GA_RIGHT && col + 1 < X_COLS) { ++ui->xmb_col; ui->xmb_row = 0; ui->xmb_rpos = 0; }
     if (a == GA_UP && row > 0) --ui->xmb_row;
