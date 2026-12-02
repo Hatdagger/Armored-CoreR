@@ -350,6 +350,13 @@ static struct {
 } g_ghost[FX_GHOSTS];
 static int32_t g_ap[ACR_GEN1_MAX_FIGHTERS];
 static uint8_t g_bhit[ACR_GEN1_MAX_FIGHTERS];   /* last blade_hit_seq seen */
+/* The missile interceptor's red line (VS 0x80082C80 / 0x80082D74 ->
+ * 0x8008A7C0): a line from the interceptor to the missile it brings down, or
+ * 5,000 long toward it on a miss, colour FA3200, shown for its tick only. */
+#define FX_ILINES 16
+static struct { uint8_t on; float a[3], b[3], ms; } g_iline[FX_ILINES];
+static uint8_t g_iseq[ACR_GEN1_MAX_FIGHTERS];
+static int g_iseq_ok;
 static int g_ap_ok;
 static fx_rig g_rig[ACR_GEN1_MAX_FIGHTERS];
 static uint8_t g_rig_ok[ACR_GEN1_MAX_FIGHTERS];
@@ -406,6 +413,8 @@ void fx_reset(void) {
     memset(g_boosting, 0, sizeof g_boosting);
     memset(g_trail, 0, sizeof g_trail);
     memset(g_ribbon, 0, sizeof g_ribbon);
+    memset(g_iline, 0, sizeof g_iline);
+    g_iseq_ok = 0;
     memset(g_rig_ok, 0, sizeof g_rig_ok);
     memset(g_feet_ok, 0, sizeof g_feet_ok);
     memset(g_seen, 0, sizeof g_seen);
@@ -837,6 +846,25 @@ void fx_update(const acr_gen1_battle *b, uint64_t now_ns) {
     g_now_ms += dt;
     domes_age(dt);
     ribbons_age(dt);
+    for (int i = 0; i < FX_ILINES; ++i) if (g_iline[i].on && (g_iline[i].ms -= dt) <= 0) g_iline[i].on = 0;
+    for (int k = 0; k < acr_gen1_battle_fighters(b) && k < ACR_GEN1_MAX_FIGHTERS; ++k) {
+        const acr_gen1_fighter *f = &b->f[k];
+        if (g_iseq_ok && f->intercept_seq != g_iseq[k] && f->intercept_fired) {
+            for (int i = 0; i < FX_ILINES; ++i) {
+                if (g_iline[i].on) continue;
+                g_iline[i].on = 1;
+                g_iline[i].ms = 1000.0f / 22.0f;
+                for (int c = 0; c < 3; ++c) {
+                    const float sg = c == 1 ? -1.0f : 1.0f;   /* the sim's y counts down */
+                    g_iline[i].a[c] = sg * (float)f->intercept_from[c] / 64.0f;
+                    g_iline[i].b[c] = sg * (float)f->intercept_to[c] / 64.0f;
+                }
+                break;
+            }
+        }
+        g_iseq[k] = f->intercept_seq;
+    }
+    g_iseq_ok = 1;
     domes_watch(b);
 
     /* Wrecks that keep smoking (a mission spec's smoke_emitter; mission 15's
@@ -1810,6 +1838,18 @@ void fx_draw(const acr_gen1_battle *b, const float eye[3], const float fwd[3]) {
             streak_atlas(tail, h, g_ghost[i].width, eye, g_ghost[i].sprite, g_ghost[i].rgb[0], g_ghost[i].rgb[1], g_ghost[i].rgb[2], 255);
         }
         flush_tex(tex, B_ADD);
+    }
+
+    /* The interceptor's red lines: plain colour (one texel of the glow sheet). */
+    {
+        int any = 0;
+        for (int i = 0; i < FX_ILINES; ++i) {
+            if (!g_iline[i].on) continue;
+            any = 1;
+            const rect solid = { (float)g_tex_w[SH_GLOW] * 0.5f, (float)g_tex_h[SH_GLOW] * 0.5f, 0.0f, 0.0f };
+            streak(g_iline[i].a, g_iline[i].b, 6.0f, eye, SH_GLOW, solid, 250, 50, 0, 255);
+        }
+        if (any) flush(SH_GLOW, B_SEMI);
     }
 
     /* Missiles' exhaust ribbons: sprite 34 stretched along each segment,
