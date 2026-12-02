@@ -2,6 +2,31 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-02: Missile homing and the interceptor checked line by line; the interceptor's red line
+
+**Why.** Owner: match the missiles to the game where we can; the interceptor had no visual (in the original a small
+red line shoots out at the incoming missile).
+
+**Found and changed** (VS engine, FDAT 209):
+- Homing (`0x80089424`-`0x8008951C`): the random wobble moves the aim -32..31 in pitch *and* yaw (ours: yaw only,
+  exactly +-32), then turns at the flight's rate. On the tick a missile leaves its cone it still turns toward the
+  target once.
+- Split children (`0x800893F0` -> spawner `0x8008B070`): keep the parent's velocity (as ours did) and start with an
+  ignition delay of 1 (ours 0).
+- Interceptor (`0x800829E4`): range is level distance within 5,000 (+-5,000 up or down); the counter AC +0x118 is
+  32-bit and only zeroed when the AC is set up (`0x80083690`), every look counts it down, and while it is odd it
+  looks without the chance roll. So after its first empty look it looks every other tick. It also shoots on the tick
+  it first finds a missile (ours waited a tick). `acr_gen1_fighter.intercept_burst` is now `uint32_t`.
+- The red line (`0x80082C80` / `0x80082D74` -> `0x8008A7C0`): a line object, colour FA3200, for its tick only: to
+  the missile on a hit (1 in 32), else 5,000 long toward it, off by up to 16 each way. `fx.c` draws it (6 wide,
+  solid). The battle sets `intercept_fired` / `intercept_from` / `intercept_to` / `intercept_seq` (not hashed).
+- Left out (`?`): the line starts at a joint (layout bytes +0x2A6 / +0x2A7, unmapped); here the launch height over
+  the AC. The pitch check is against level (the game's against AC object +0x12, which ACs don't use for tilt as far
+  as read).
+
+`ACR_REPLAY_RULES` 27 (golden hash unchanged). `test_gen1_ai_orig`'s rank-20 PP row moved from 7 to 9 AI wins of 10;
+its band is now 2-9. Revert: `git revert` this PR.
+
 ## 2026-12-02: Missile exhaust ribbons drift back
 
 **Why.** Owner: add the trail drift left out this morning.

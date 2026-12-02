@@ -1104,7 +1104,7 @@ static void missile_tick(acr_gen1_battle *b, int k) {
             n->active = 1;
             n->split = 0;
             n->age = 0;
-            n->ignition = 0;
+            n->ignition = 1;                                 /* 0x800893F0: spawned with a delay of 1 */
             n->flags = 0;
             n->flight = w->split;
             n->yaw = (uint16_t)((parent.yaw + ((c & 1) ? 0x1C0 : -0x1C0)) & 4095);
@@ -1122,18 +1122,25 @@ static void missile_tick(acr_gen1_battle *b, int k) {
         return;
     }
     if (fl->kind == 5 || fl->kind == 11) s->flags &= (uint8_t)~2u;
+    /* 0x80089424-0x8008951C: homing, the cone check sets the bits but the
+     * heading still turns toward the target on the tick it gives up; with
+     * no target (or given up) the aim is the heading itself, 10 % of ticks
+     * nudged by -32..31 in pitch and yaw, then turned at the same rate. */
     if (alive && !(s->flags & 2)) {
         const int32_t dy = wrap(tyaw - s->yaw), dp = wrap(tpitch - s->pitch);
         const int inside = (dy < 0 ? -dy : dy) <= fl->cone && (dp < 0 ? -dp : dp) <= fl->cone;
         if (inside) s->flags |= 1;
         else if (s->flags & 1) s->flags |= 2;                /* left the cone: gives up for good */
+    } else {
+        tyaw = s->yaw;
+        tpitch = s->pitch;
+        if (rnd(b) < 3277) {
+            tpitch = (int16_t)wrap(tpitch + (int32_t)(rnd(b) & 63) - 32);
+            tyaw = (uint16_t)((tyaw + (rnd(b) & 63) - 32) & 4095);
+        }
     }
-    if (alive && !(s->flags & 2)) {
-        s->yaw = (uint16_t)(turn_toward(s->yaw, tyaw, fl->turn) & 4095);
-        s->pitch = (int16_t)wrap(turn_toward(s->pitch, tpitch, fl->turn));
-    } else if (rnd(b) < 3277) {                              /* 10 %: a random wobble */
-        s->yaw = (uint16_t)((s->yaw + (rnd(b) & 64) - 32) & 4095);
-    }
+    s->yaw = (uint16_t)(turn_toward(s->yaw, tyaw, fl->turn) & 4095);
+    s->pitch = (int16_t)wrap(turn_toward(s->pitch, tpitch, fl->turn));
     int32_t ux, uy, uz;
     vec_of(s->yaw, s->pitch, &ux, &uy, &uz);
     if (is_unit(s->owner)) {
@@ -1297,40 +1304,63 @@ static void missile_fire_tick(acr_gen1_battle *b, int i, int wi, int fire) {
         f->volley_ticks = (uint8_t)(f->locks * 4);
 }
 
-/* Missile interceptor (VS 0x800829E4), one tick for fighter i. */
+/* Missile interceptor (VS 0x800829E4), one tick for fighter i. The shot
+ * leaves from a joint (layout bytes +0x2A6 / +0x2A7, not mapped): here the
+ * launch height over the AC. The look (0x80082A94) skips missiles of its own
+ * side; ACs don't tilt, so the pitch is taken from level. */
 static void intercept_tick(acr_gen1_battle *b, int i) {
     acr_gen1_fighter *f = &b->f[i];
     const acr_gen1_stats *st = &f->def->stats;
-    const int bursting = f->intercept_burst > 0;
-    if (bursting) {
-        if (!(--f->intercept_burst & 1)) return;            /* a burst shoots on odd ticks */
-    } else if ((rnd(b) & 127) >= st->intercept_chance) {
-        return;
-    }
+    f->intercept_fired = 0;
+    if ((int)(rnd(b) & 127) >= st->intercept_chance && !(f->intercept_burst & 1)) return;
+    const int64_t ox = f->ac.x / 64, oy = (f->ac.y - MUZZLE_UP) / 64, oz = f->ac.z / 64;
     const int32_t cone = st->intercept_angle * 4;
     int best = -1;
-    uint32_t best_d = ACR_GEN1_INTERCEPT_RANGE + 1;
+    int64_t best_d = INT32_MAX;
+    uint16_t best_yaw = 0;
+    int16_t best_pitch = 0;
     for (int k = 0; k < ACR_GEN1_MAX_SHOTS; ++k) {
         const acr_gen1_shot *s = &b->shot[k];
         if (!s->active || !s->missile || s->owner == i ||
             acr_gen1_battle_team(b, s->owner) == acr_gen1_battle_team(b, i)) continue;
-        const int64_t dx = (s->x - f->ac.x) / 64, dy = (s->y - (f->ac.y - MUZZLE_UP)) / 64, dz = (s->z - f->ac.z) / 64;
+        const int64_t dx = s->x / 64 - ox, dy = s->y / 64 - oy, dz = s->z / 64 - oz;
         if (dx > ACR_GEN1_INTERCEPT_RANGE || dx < -ACR_GEN1_INTERCEPT_RANGE || dy > ACR_GEN1_INTERCEPT_RANGE ||
             dy < -ACR_GEN1_INTERCEPT_RANGE || dz > ACR_GEN1_INTERCEPT_RANGE || dz < -ACR_GEN1_INTERCEPT_RANGE) continue;
-        const uint32_t d = isqrt64((uint64_t)(dx * dx + dy * dy + dz * dz));
-        if (d > ACR_GEN1_INTERCEPT_RANGE || d >= best_d) continue;
+        const int64_t d = dx * dx + dz * dz;                  /* level distance squared */
+        if (d > (int64_t)ACR_GEN1_INTERCEPT_RANGE * ACR_GEN1_INTERCEPT_RANGE || d >= best_d) continue;
         uint16_t yaw;
         int16_t pitch;
-        dir_of(dx, dy, dz, &yaw, &pitch);
+        dir_of((int32_t)dx, (int32_t)dy, (int32_t)dz, &yaw, &pitch);
         const int32_t ry = wrap(yaw - f->ac.yaw);
         if ((ry < 0 ? -ry : ry) > cone || (pitch < 0 ? -pitch : pitch) > cone) continue;
         best = k;
         best_d = d;
+        best_yaw = yaw;
+        best_pitch = pitch;
     }
-    if (best < 0) return;
-    if (!bursting) { f->intercept_burst = ACR_GEN1_INTERCEPT_BURST; f->intercept_shot = (int16_t)best; return; }
-    f->intercept_shot = (int16_t)best;
-    if (rnd(b) < 1024) b->shot[best].active = 0;            /* 1 in 32 shots brings it down */
+    if (best >= 0) {
+        ++f->intercept_seq;
+        if (!f->intercept_burst) f->intercept_burst = ACR_GEN1_INTERCEPT_BURST;
+        f->intercept_shot = (int16_t)best;
+        acr_gen1_shot *s = &b->shot[best];
+        f->intercept_from[0] = (int32_t)(ox * 64); f->intercept_from[1] = (int32_t)(oy * 64); f->intercept_from[2] = (int32_t)(oz * 64);
+        if (rnd(b) < 1024) {                                  /* 1 in 32: down */
+            f->intercept_fired = 1;
+            f->intercept_to[0] = s->x; f->intercept_to[1] = s->y; f->intercept_to[2] = s->z;
+            s->active = 0;
+        } else {                                              /* a miss, off by up to 16 each way */
+            f->intercept_fired = 2;
+            const int16_t p = (int16_t)wrap(best_pitch + 16 - (int32_t)(rnd(b) & 31));
+            const uint16_t y = (uint16_t)((best_yaw - 16 + (rnd(b) & 31)) & 4095);
+            int32_t ux, uy, uz;
+            vec_of(y, p, &ux, &uy, &uz);
+            /* the game's v x 625 >> 9 (a 4096-long vector: 5,000) */
+            f->intercept_to[0] = (int32_t)((ox + ux * 625 / 512) * 64);
+            f->intercept_to[1] = (int32_t)((oy + uy * 625 / 512) * 64);
+            f->intercept_to[2] = (int32_t)((oz + uz * 625 / 512) * 64);
+        }
+    }
+    --f->intercept_burst;
 }
 
 /* ---- per fighter ---- */
