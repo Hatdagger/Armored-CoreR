@@ -224,7 +224,9 @@ floor under any probe the AC levels out. Bipeds don't run this.
 - **Back weapons** (cannon fire `0x800796D4`): frames 1 (cat) and 3 fire at once, anywhere. Frame 2 (quad)
   fires on the ground without crouching; in the air its back-weapon locks are dropped (`0x80077E28`). Frame
   0 must be crouched (state 0x22). The cannon-stance check at `0x8007AC68` / `0x8007ADB0` only applies to
-  frame 0.
+  frame 0. **Correction 2026-12-01:** "at once" is not quite right: quads and cats first wait ~28 steps after
+  selecting the cannon while its barrel hinge eases out (no lock or shot until then), and a quad in the air keeps
+  the cannon deployed. Full read: `gen1-back-cannon-mounts.md`.
 - **Gun fire** (`0x80079E94`): only frame 0 switches to the alternate arm pose while a move button is held;
   quads / cats always use the normal one.
 - **Energy refill** (`0x8007A98C`): frames 1 / 2 refill at the moving rate only in class 0xB0 with non-zero
