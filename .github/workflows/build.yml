@@ -62,6 +62,21 @@ jobs:
       - name: Test
         run: ctest --test-dir build -C Release --output-on-failure
 
+      # The updater's own check, download and unpack, started the way the
+      # game starts them, against the desktop-latest release (2026-12-01:
+      # the Windows build could not start curl at all; docs/UPDATES.md).
+      - name: Updater self-test
+        shell: bash
+        run: |
+          exe=build/armored-corer
+          for p in build/armored-corer.exe build/Release/armored-corer.exe; do [ -f "$p" ] && exe="$p"; done
+          for try in 1 2 3; do
+            if "$exe" --update-selftest selftest.txt; then cat selftest.txt; exit 0; fi
+            cat selftest.txt || true
+            sleep 15
+          done
+          exit 1
+
       - name: Collect
         shell: bash
         run: |

@@ -14,6 +14,13 @@ Every platform updates itself from main via a GitHub release; no sign-in needed.
   `armored-corer-windows-x64.zip`, `armored-corer-linux-x64.tar.gz` and
   `version.txt` (build, commit, date, Windows size, Linux size; uploaded last).
 - The page uses the system's `curl` (download) and `tar` (unpack). Both come with Windows 10 1803+ and normal Linux distros.
+  If curl fails it tries others: System32's `curl.exe`, then PowerShell (Windows); `wget`, then `python3` (Linux).
+- How they are started (`update.c`, `spawn`): on Windows with `CreateProcessW` and `CREATE_NO_WINDOW`, never
+  `SDL_CreateProcess`, whose default passes on the game's standard handles; a windowed game has none, so nothing
+  started. On Linux through SDL without `LD_PRELOAD` / `LD_LIBRARY_PATH` (Steam's libraries break system tools).
+- **Self-test:** `armored-corer --update-selftest report.txt` does the check, download and unpack with no window
+  and writes what happened to the file (exit code 0 = all worked; nothing is installed). The build runs it on
+  Windows and Linux; a player can run it to show why an update fails.
 - Files are staged in `<pref>/update/new`. **RESTART AND UPDATE** writes
   `apply.bat` / `apply.sh`, starts it and quits the game. The script waits for the
   game to exit, copies the staged files over the install folder and starts the game again.
