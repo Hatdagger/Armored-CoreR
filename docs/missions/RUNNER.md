@@ -107,8 +107,9 @@ first (addresses in `src/gen1/acr_gen1_mspec.h`, "Using a point", and ACG1PLUS `
   ACG1PLUS live test 106.) Mission 9's container shows "Battle over" and completes the mission.
 - **When it isn't there:** a hidden part's point is removed as the mission loads if you already own the part or
   the shop offers it. The log says so (`mission spec: the hidden part at point 4 isn't here`).
-- **Not read: what a pickup looks like.** Nothing is drawn for it. For play-testing, start the game with
-  `ACR_SHOW_POINTS=1` and a green glow marks every point you can still use.
+- **What it looks like:** the part itself lying on the ground, turning slowly, a little larger than real
+  (1.3x) so it is easy to spot (owner, 2026-12-02; the disc's own look isn't read). `ACR_SHOW_POINTS=1` still
+  adds a green glow at every point you can use.
 
 In a spec: `{"point": 4, "role": "pickup", "once": true, "do": [{"message": 165}, {"give_part": 12}]}` under
 `points`, or the condition `{"point_used": p}` in any event. `acr-mspec-check` lists each mission's pickups.
@@ -160,6 +161,12 @@ Also fixed: the spec reader dropped the values of `respawn_off` and `section_com
 - The target picker doesn't share targets out between team-mates as the engine's does (`0x8007931C`).
 - A unit's slot (for its think tick) is its number in the fight.
 - Radio lines stay 3 seconds for `radio_idle` (the radio's own timing isn't read).
+- A new radio line always replaces the one on screen. On the disc (`0x80058770`, chat 4e) there is no queue
+  either, but a line is dropped while the same line is showing, or while a line with a higher box number is
+  (a COM line, box 200, can't be cut off by a radio line). Not done until the on-screen time is read: with the
+  3-second stand-in the start's COM line would swallow the first radio lines.
+- Smoke and burn on units (chat 4e): your WR-RS7 makes a unit smoke, your WG-FGI-00 sets it burning (100 steps of
+  1/16 of the hit, no defence). No enemy carries either in MoA's missions.
 - Sounds, music and fades are logged only; **parts are given** (pickups) and **Ravens are hidden** (PR #171).
 - Wrecks that keep smoking (m15) are drawn as a grey puff every 8 ticks (matched by eye).
 
@@ -177,7 +184,13 @@ Also fixed: the spec reader dropped the values of `respawn_off` and `section_com
 - **Solid props** (event points of classes 0x2C-0x2E; mission 2 has eight, missions 12 and 14 some): things that
   pop with an effect when something bumps into them. Not imported, not drawn, not solid here.
 - **Spawning by trigger zone** (placement flag bit 0): treated as spawning by section.
-- **Out of area** (area boxes = event points of class 249) and the pause dialog's quit.
+- The pause dialog's quit.
+- **Done (chat 4e): out of area.** Area boxes = event points of class 249 (m2, m8, m15). Each sets its bit
+  while you're inside (box number = the point's byte 6); inside box 0 but outside boxes 1 and 2 is out of
+  area: COM 157 and the mission fails (`0x80052604`, `0x8005273C`, m2 `0x800A3408`). Outside box 0 is never
+  out of area (m2's factory floor; m8's box 0 is empty on the disc, so m8 can't end this way).
+- Shot-proof objects (+0x32 value 4, skipped by the shot sweep `0x8007A310`): only mission 3 sets it
+  (`0x800A21B4` / `0x800A21F0`), on an object that rises while it is set (its cannon `guess`).
 - **Sounds and music:** the missions engine's sound and music numbers aren't matched to the import's sounds yet
   (logged as `mission spec: sound 35`, `music 39`).
 - Mission 1's own target picker; the final boss's own routines (m19); the enemy-AC shot tables.

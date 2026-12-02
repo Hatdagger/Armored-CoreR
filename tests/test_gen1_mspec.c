@@ -345,6 +345,32 @@ int main(void) {
         EXPECT(rec(10)->target >= ACR_GEN1_UNIT(0) && rec(10)->type == 2);   /* the ally goes for an enemy */
     }
 
+    /* ---- Out of area (FDAT 207 0x8005273C): mission 2's three area boxes (class 249) as on the disc.
+     * Box 0 x -5632..5120, y -2304..256, z -14592..0; boxes 1 and 2 reach z -11264 / -12032 at most.
+     * Inside box 0 and outside both others = out of area: COM 157, failed. Below box 0 (the factory
+     * floor, y 2125) never is. ---- */
+    {
+        static const char k_area[] =
+            "section 0 0 -30000 -30000 -30000 30000 30000 30000 0 0 0 0\n"
+            "point 0 0 249 0 0 0 0 0 0 234 247 199 20 1 0 0 0 0 0 0 0 0 0\n"
+            "point 1 0 249 0 0 0 1392 0 0 227 246 212 18 2 5 1 0 0 0 0 0 0 0\n"
+            "point 2 0 249 0 0 0 2608 0 0 221 244 209 14 2 2 2 0 0 0 0 0 0 0\n";
+        EXPECT(acr_gen1_sections_parse(k_area, &secs) == 1);
+        const int32_t in1[3] = { 0, 0, -5000 }, out[3] = { 0, 0, -13000 }, floor_[3] = { 0, 2125, -13000 };
+        EXPECT(load(0));
+        solo(0, -5000);
+        acr_gen1_mission_start_spec(&b, 0, &spec, &secs);
+        EXPECT(acr_gen1_mspec_area_bits(&b, in1) == 7);
+        EXPECT(acr_gen1_mspec_area_bits(&b, out) == 1);
+        EXPECT(acr_gen1_mspec_area_bits(&b, floor_) == 0);
+        b.f[0].ac.x = ACR_GX(0) * 64; b.f[0].ac.y = 2125 * 64; b.f[0].ac.z = -13000 * 64;
+        step(60);
+        EXPECT(!b.mission.end_ticks);                      /* under box 0: not out of area */
+        b.f[0].ac.y = 0;
+        step(2);
+        EXPECT(b.mission.end_ticks && (b.mission.flags & ACR_GEN1_MISSION_FAIL) && b.mission.run.radio == 157);
+    }
+
     /* ---- Event points: reading them, player_in_box (mission 10's exit), point_gone / remove_point ---- */
     {
         /* Real shape from a MoA map: an exit zone (class 248) whose bytes 0-5 are signed limits x 256:

@@ -1414,6 +1414,37 @@ static void draw_menu_part(const char *kind, int index, int ph, float hx, float 
     demo_object_draw(o, 1600.0f, (float)tick * 0.02f, 0.35f, &g_light);
 }
 
+/* A mission's hidden parts: the part itself lying on the ground at its
+ * point, turning slowly, PICKUP_GROW x its real size so it is easy to see
+ * (owner, 2026-12-02; the disc's own look isn't read). Garage models
+ * (models/menu/<kind>/NN), loaded once each. */
+#define PICKUP_GROW 1.3f
+static void draw_pickups(const acr_gen1_battle *b) {
+    enum { KINDS = 11, SLOTS = 8 };
+    static const char *const k_kinds[KINDS] = {
+        "core", "booster", "head", "arms", "blade", "hand", "back", "generator", "fcs", "legs", "option" };
+    static demo_object objs[SLOTS];
+    static int loaded_part[SLOTS];
+    if (!b->mission.run.on || !b->mission.spec) return;
+    for (int k = 0; k < b->mission.spec->pickups && k < SLOTS; ++k) {
+        int16_t pos[3];
+        const int part = acr_gen1_mspec_pickup_at(b, k, pos);
+        int cat = 0, ix = 0;
+        if (!part || !acr_gen1_owned_part(part, &cat, &ix) || cat < 0 || cat >= KINDS) continue;
+        if (loaded_part[k] != part) {
+            if (objs[k].ok) demo_object_free(&objs[k]);
+            SDL_zero(objs[k]);
+            loaded_part[k] = part;
+            if (!demo_object_load(g_import_dir, k_kinds[cat], ix, &objs[k])) objs[k].ok = 0;
+        }
+        if (!objs[k].ok) continue;
+        const float size = 2.0f * objs[k].radius * ACR_GEN1_MODEL_SCALE * PICKUP_GROW;
+        const float spin = (float)SDL_GetTicks() * 0.0008f;
+        demo_object_draw_at(&objs[k], size, spin, 0.0f, (float)ACR_GX(pos[0]), -(float)pos[1] + size * 0.5f,
+                            (float)pos[2], &g_light);
+    }
+}
+
 /* The hangar main menu: the room in 3D around the player's own AC
  * (hangar3d.c), from a low camera looking up at it, the AC standing on
  * its gantry with a slight idle bob. Lens-shifted so the AC stands above
@@ -4831,6 +4862,7 @@ int main(int argc, char **argv) {
             }
             demo_units_draw(&g_units, battle.units ? &battle : NULL, (float)SDL_GetTicksNS() / (float)ACR_GEN1_TICK_NS, &g_light);
         }
+        if (g_stage_on) draw_pickups(&battle);
         for (int g = -ARENA; g <= ARENA && !g_stage_on; g += 2000) {
             line3(v3((float)g, 0, (float)-ARENA), v3((float)g, 0, (float)ARENA), 52, 70, 76);
             line3(v3((float)-ARENA, 0, (float)g), v3((float)ARENA, 0, (float)g), 52, 70, 76);

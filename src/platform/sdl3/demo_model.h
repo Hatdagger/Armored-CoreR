@@ -114,5 +114,9 @@ void demo_object_free(demo_object *o);
 /* Draws it centred on the origin, `size` world units across, turned by
  * `yaw` (radians) about the vertical and tipped by `pitch`. */
 void demo_object_draw(const demo_object *o, float size, float yaw, float pitch, const acr_lighting *light);
+/* The same in the battle's world (y up), its middle at (x, y, z): a
+ * mission's pickup lying on the ground. */
+void demo_object_draw_at(const demo_object *o, float size, float yaw, float pitch,
+                         float x, float y, float z, const acr_lighting *light);
 
 #endif

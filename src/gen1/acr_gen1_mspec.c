@@ -642,6 +642,14 @@ static void spawn(acr_gen1_unit *u) {
     u->age = 0;
 }
 
+/* 0x80058770 (from 0x80058B1C): no queue. A new line is dropped while the
+ * same line is on screen, or while one with a higher box number is (COM
+ * lines, box 200, can't be cut off by radio lines, box 0; 0x800587B0..
+ * 0x800587D4); otherwise it takes the box at once. Not read: a check on a
+ * second box (0x800AE678 +0x10) that also drops it. NOT applied yet: how
+ * long a line stays (and so when it stops blocking) isn't read, and with
+ * the RADIO_TICKS stand-in the start's COM line would swallow the first
+ * radio lines (chat 4e). Until then a new line always replaces. */
 static void say(acr_gen1_mspec_run *run, int line, int box) {
     run->radio = (int16_t)line;
     run->radio_box = (uint8_t)box;
@@ -896,6 +904,15 @@ int acr_gen1_mspec_usable_points(const acr_gen1_battle *b, int16_t pos[][3], int
     return n;
 }
 
+int acr_gen1_mspec_pickup_at(const acr_gen1_battle *b, int k, int16_t pos[3]) {
+    const acr_gen1_mission *m = &b->mission;
+    if (!m->run.on || !m->spec || !m->sections || k < 0 || k >= m->spec->pickups) return 0;
+    const int p = m->spec->pickup[k].point, part = m->spec->pickup[k].part;
+    if (!part || p >= ACR_GEN1_POINTS || !point_live(m, p)) return 0;
+    memcpy(pos, m->sections->point[p].pos, 3 * sizeof pos[0]);
+    return part;
+}
+
 /* Placements waiting for their section: checked 4 a tick, as the game's
  * 0x8007F20C (records (tick mod 16) + 4, then every 16th). */
 static void spawn_by_section(acr_gen1_battle *b) {
@@ -912,6 +929,29 @@ static void spawn_by_section(acr_gen1_battle *b) {
         if (!u || u->wait != ACR_GEN1_WAIT_SECTION) continue;
         if (!m->sections || get_bit(set, u->section)) spawn(u);
     }
+}
+
+/* Area boxes (event points of class 249; m2, m8, m15). Each engine pass
+ * clears player block +0x08 bits 0-2 (FDAT 207 0x80052604), then every box
+ * point sets bit (its byte +6, runtime +0x28) while the player is inside,
+ * ends included (m2's handler 0x800A3408: box = position + signed bytes
+ * 0-5 x 256, x y z low then high). Bits exactly 1 (inside box 0, outside
+ * boxes 1 and 2) is out of area (0x8005273C). */
+int acr_gen1_mspec_area_bits(const acr_gen1_battle *b, const int32_t p[3]) {
+    const acr_gen1_mission *m = &b->mission;
+    int bits = 0;
+    if (!m->sections) return 0;
+    for (int i = 0; i < ACR_GEN1_POINTS; ++i) {
+        const acr_gen1_point *pt = &m->sections->point[i];
+        if (!pt->used || pt->cls != ACR_GEN1_POINT_AREA || pt->b[6] > 7) continue;
+        int in = 1;
+        for (int a = 0; a < 3 && in; ++a) {
+            const int32_t lo = pt->pos[a] + (int8_t)pt->b[a] * 256, hi = pt->pos[a] + (int8_t)pt->b[a + 3] * 256;
+            in = p[a] >= lo && p[a] <= hi;
+        }
+        if (in) bits |= 1 << pt->b[6];
+    }
+    return bits;
 }
 
 void acr_gen1_mspec_tick(acr_gen1_battle *b) {
@@ -942,6 +982,14 @@ void acr_gen1_mspec_tick(acr_gen1_battle *b) {
             end_mission(m, run->clock_failed);
         }
         --m->clock;
+    }
+    /* Out of area (0x8005273C): COM 157 and the ending 0x101 (failed). */
+    if (!m->end_ticks && !run->frozen) {
+        int32_t p[3];
+        if (player_at(b, p) && (acr_gen1_mspec_area_bits(b, p) & 7) == 1) {
+            say(run, ACR_GEN1_MSPEC_OUT_LINE, 0);
+            end_mission(m, 1);
+        }
     }
     /* Every-tick hooks stop once an ending is requested (M+0x0C & 0x381). */
     if (!m->end_ticks)

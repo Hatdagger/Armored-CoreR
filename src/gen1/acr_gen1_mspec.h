@@ -231,6 +231,8 @@ typedef struct acr_gen1_mspec_run {
 #define ACR_GEN1_MSPEC_START_SOUND 22
 #define ACR_GEN1_MSPEC_START_LINE  151
 #define ACR_GEN1_MSPEC_SOUND_START 35
+#define ACR_GEN1_MSPEC_OUT_LINE    157   /* COM "out of area" (0x80052750) */
+#define ACR_GEN1_POINT_AREA        249   /* class 0xF9: area box */
 
 /* Starts spec `spec` on battle b (its units joined; sections may be NULL).
  * Every placement from 4 on waits: flag 0x40 ones for an action, the rest
@@ -285,12 +287,22 @@ void acr_gen1_mspec_hook(struct acr_gen1_battle *b, int n);
  *   acr_gen1_mspec_remove_point, since the garage is its.
  * In a spec: {"point": 4, "role": "pickup", "once": true, "do": [...]}
  * under "points", or the condition {"point_used": p} in an event.
- * Not read: what a pickup looks like (nothing is drawn for it here). */
+ * Not read: what a pickup looks like on the disc; ACR draws the part
+ * (acr_gen1_mspec_pickup_at). */
 /* Fighter i pressed the blade button: 1 = a point was used (no swing). */
 int acr_gen1_mspec_use(struct acr_gen1_battle *b, int fighter);
 /* Removes event point p (a hidden part already owned). */
 void acr_gen1_mspec_remove_point(struct acr_gen1_battle *b, int point);
 /* The usable points still there, game axes; returns how many (at most max). */
 int acr_gen1_mspec_usable_points(const struct acr_gen1_battle *b, int16_t pos[][3], int max);
+/* Pickup k of the running spec while its point is still there: its point's
+ * position (game axes) and the owned-parts number of the part it gives;
+ * 0 when it is gone, gives no part, or no spec runs. Drawn by the platform
+ * as that part's own model lying on the ground (owner, 2026-12-02: the
+ * disc's look for a pickup isn't read). */
+/* Bits of the area boxes (class 249) holding game-axes point p: bit n =
+ * inside box n. Bits exactly 1 = out of area (the mission fails). */
+int acr_gen1_mspec_area_bits(const struct acr_gen1_battle *b, const int32_t p[3]);
+int acr_gen1_mspec_pickup_at(const struct acr_gen1_battle *b, int k, int16_t pos[3]);
 
 #endif

@@ -810,8 +810,8 @@ void fx_update(const acr_gen1_battle *b, uint64_t now_ns) {
     }
 
     /* Testing aid (ACR_SHOW_POINTS=1): a glow at every point the player can
-     * still use (a mission's hidden part). What a pickup looks like on the
-     * disc isn't read, so nothing is drawn for it without the switch. */
+     * still use (a mission's hidden part; the part itself is drawn by
+     * main.c's draw_pickups). */
     {
         static int show = -1;
         static float point_ms;
