@@ -35,26 +35,41 @@ Get the newest build from the **Releases** page:
 1. **PC:** start `armored-corer` (`armored-corer.exe` on Windows) and drag your Master of Arena `.cue` or
    `.bin` onto its window. You can also drop it onto the program in your file manager.
    **Android:** start the app, press **A** (or tap the screen) and pick the Master of Arena **.bin**.
-2. Wait a minute or two while it imports. The import is kept with your saves, so the disc image isn't
-   needed again.
-3. **To add Project Phantasma:** open **ARENA → PHANTASMA ARENA** and press A ("ADD PROJECT PHANTASMA
+2. Wait a minute or two while it imports. On PC the import goes into an `import` folder next to the game;
+   on Android it is kept inside the app. The disc image isn't needed again.
+3. **To add Project Phantasma:** open **ARENA → PP ARENA** and press A ("ADD PROJECT PHANTASMA
    DISC"), or use **SYSTEM → SETTINGS → RE-IMPORT DISC**, then pick its .bin.
+
+### Updating
+The game updates itself from **SYSTEM → SETTINGS → UPDATES**. Your saves and import are kept, and if an
+update needs more from your disc it reads it by itself on the next start.
+
+**On PC with v0.3.1 or older:** those builds can't update themselves. Download the newest release once and
+unpack it **over your existing game folder**, replacing the files. Don't delete the folder: your import is
+inside it. After that, updating from inside the game works. Android is not affected.
 
 ### What there is to play
 This is mostly an **arena demo**:
-- **ARENA:** Master of Arena's and Phantasma's ranking ladders. Everything is open for now.
+- **ARENA:** Project Phantasma's ladder (**PP ARENA**), Master of Arena's (**MoA ARENA**, **MoA SUB-ARENA** and
+  its Ex Arenas) and the **COMMUNITY ARENA**: builds other players have shared, flown by a harder AI. You climb
+  the ranked ladders from the bottom, one rank at a time.
 - **GARAGE / PARTS SHOP:** build and paint your AC. On **ASSEMBLY**, **X** (Square / F) opens **BUILDS**: save
-  several ACs, load them back, rename, sort and file them in folders. Builds share your parts
-  ([docs/BUILDS.md](docs/BUILDS.md)).
+  several ACs, load them back, rename, sort and file them in folders. Builds share your parts. **UPLOAD** gives
+  a build a share code; **IMPORT** adds someone else's by its code ([docs/BUILDS.md](docs/BUILDS.md)).
 - **ROGUE ARENA:** a run of fights with parts as prizes.
-- **NETWORK:** split screen, LAN and online versus and co-op.
+- **NETWORK:** split screen, LAN and online, versus and co-op. Online has a list of **open lobbies**, or you can
+  join a friend with a mission-briefing code. Matches are peer to peer.
 - **MISSIONS:** every disc mission loads. Master of Arena's **Eliminate Fugitive** and **Destroy Giant Tank** play
   their real rules (from their mission specs); the others use simpler stand-in rules for now.
 
 Buttons can be changed on **SYSTEM → SETTINGS → CONTROLS**, and each player can switch their sticks from
 CLASSIC to **DUAL ANALOG** there (left stick walks and strafes, right stick turns and tilts, by how far you push).
-The game updates itself from **SYSTEM →
-SETTINGS → UPDATES**. More for Android in `docs/ANDROID.md`.
+More for Android in `docs/ANDROID.md`.
+
+### Found a problem?
+Open an issue on the [Issues](https://github.com/Hatdagger/armored-corer/issues) page. Say which build you have
+(it's shown on SYSTEM → SETTINGS → UPDATES), your system (Windows, Linux, Steam Deck, Android) and what you were
+doing.
 
 ## Current goal
 
@@ -62,8 +77,8 @@ A Master of Arena style gameplay loop with arenas and online play.
 
 ## Status
 
-Phase 1, matching the feel. A first test build lets you drive one AC in an
-empty arena with Gen 1 movement.
+Matching the feel of the Gen 1 games. The arenas, garage, Rogue Arena and network play work; most missions
+still use stand-in rules.
 
 | Part | State |
 | --- | --- |
@@ -85,6 +100,9 @@ empty arena with Gen 1 movement.
 | Online: 1v1 and co-op with rollback, over LAN, direct IP, or the internet with mission-briefing codes | first version |
 | Rogue Arena: 19 + 1 ladder, prizes, ghosts (from the AC1Recomp fork) | first version |
 | Missions: Master of Arena's 20 and Project Phantasma's 17 from your discs, on their own maps with their units | first version |
+| Saved builds, build sharing by code, Community Arena | first version |
+| Online: open lobbies through a relay (matches stay peer to peer) | first version |
+| Updates from inside the game (Windows, Linux, Android) | first version |
 
 ## Building
 
@@ -213,24 +231,24 @@ ADDRESS`). Both PCs need the same disc imported. Details: `docs/NETPLAY.md`.
 
 Two players: player 2 uses the second controller (or the only one, leaving
 player 1 the keyboard). Both fly the same build; the match ends when one
-AC's AP reaches 0, and Start starts the next.
+AC's AP reaches 0 or the time runs out, and Start starts the next.
 
 ## Arena
 
-Main menu -> **ARENA**. Master of Arena's ranked ladders with your own
-garage AC. The main arena starts you at rank 50 in the sub arena; beat
-everyone there to open the ranked list (L1 / R1 flips the pages). Pick an
-opponent above you and challenge; a win moves you up one rank and pays
-their prize money the first time, and some opponents give a part. Whoever
-you beat drops to just below you, marked **DEFEATED**: you can fight them
-again for fun (a rematch: no rank change, no prize). Each fight opens with
-Rogue Arena's **VS screen**: both ACs, the opponent's emblem from your
-disc behind theirs, the count to sortie, and along the bottom the whole
-ladder, a row per rank (you in blue, the opponent in red, the defeated
-struck through). The ladder shows each opponent's emblem behind their AC too.
-The Ex Arenas open as
-you climb (four of them need a specific leg type). MATCH TIMER (2:00,
-5:00, none) and STAGE are on the arena list. Rules: `docs/ARENA.md`.
+Main menu -> **ARENA**. The ranked ladders, fought with your own garage AC:
+
+- **PP ARENA:** Project Phantasma's 49 + 1 (needs the Phantasma disc).
+- **MoA SUB-ARENA** and **MoA ARENA:** Master of Arena's main ladder (ranks 50-16, then 15-1). The sub arena
+  is unranked: fight anyone above you there, in any order. Nine-Ball can be fought in the MoA ARENA.
+- **Ex Arenas:** they open as you climb (four of them need a specific leg type).
+- **COMMUNITY ARENA:** builds players have shared, newest first, any order. No prizes; it's refreshed with each
+  update. A build's profile shows its share code, so you can IMPORT it in BUILDS.
+
+On a ranked ladder only the rank just above you can be challenged. A win moves you up one rank and pays the
+prize money the first time; some opponents give a part. Whoever you beat drops to just below you, marked
+**DEFEATED**, and can be fought again for fun (no rank change, no prize). There is no timer: a fight runs until
+one side is down or out of the area. Giving up (Esc twice, or Back + Start) is a loss. After a fight you pick
+**END**, **RETRY** or, after a win, **NEXT**. STAGE is on the arena list. Rules: `docs/ARENA.md`.
 
 ## Rogue Arena
 
@@ -243,7 +261,7 @@ ladder and leaves your old AC on it as a ghost to beat. Reach rank 1 to
 clear it. Esc twice in a fight gives up. Same keys as the garage (arrows /
 WASD, Enter, Esc; Q / E or LB / RB pick a random stage). Tab / Triangle
 on a prize or a saved part shows its PART SPECS against what you have
-fitted. Enter on the VS screen skips the countdown.
+fitted.
 
 ## Custom maps
 
