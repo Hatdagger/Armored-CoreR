@@ -42,6 +42,7 @@
 #include <stdint.h>
 
 #include "acr_gen1_garage.h"
+#include "acr_gen1_moa_flow.h"
 
 struct acr_gen1_fighter;
 
@@ -60,6 +61,7 @@ typedef struct acr_gen1_mission_info {
     uint8_t  playable;                  /* the engine can run it today */
     int32_t  time_ms;                   /* own missions: the time limit; 0 none */
     uint8_t  pages, pictures;
+    int8_t   offered[2];                /* MoA: the chapter window (first, last; -1 never), from the import */
     /* The opponent AC (own missions with one): parts by acr_gen1_slot
      * (ACR_GEN1_NO_PART none), option bits, 4 colours (0..63), names. */
     uint8_t  foe_set;
@@ -164,12 +166,29 @@ typedef struct acr_gen1_mission_record {
     uint8_t  n;
     char     id[ACR_GEN1_MISSION_RECORD_MAX][ACR_GEN1_MISSION_ID];
     uint8_t  flags[ACR_GEN1_MISSION_RECORD_MAX];   /* ACR_GEN1_MISSION_*_BIT */
+    acr_gen1_moa_story moa;                         /* Master of Arena's chapter, points, mail, end */
 } acr_gen1_mission_record;
 
 /* A sortie of mission `id` ended. */
 void acr_gen1_mission_book(acr_gen1_mission_record *rec, const char *id, int success);
 /* The mission's flags (0 = never played). */
 unsigned acr_gen1_mission_flags(const acr_gen1_mission_record *rec, const char *id);
+
+/* ---- Master of Arena's story (acr_gen1_moa_flow.h) ---- */
+/* The chapter windows from the MoA rows of the list ("MOA-NN"). */
+void acr_gen1_moa_windows(const acr_gen1_mission_list *list, acr_gen1_moa_tables *t);
+/* Per mission completed / failed, from the record. */
+void acr_gen1_moa_marks_of(const acr_gen1_mission_record *rec, acr_gen1_moa_marks m);
+
+#define ACR_GEN1_MOA_MAIL_TEXT 1200
+typedef struct acr_gen1_moa_mail {
+    uint8_t set, pictures;
+    char sender[40], subject[40];
+    char body[ACR_GEN1_MOA_MAIL_TEXT];   /* the disc's markup kept: "@1".."@0", "%n" */
+} acr_gen1_moa_mail;
+/* Reads the import's mail-moa.toml into the triggers of `t` and the texts.
+ * Unused slots get kind 255. Returns how many mails were read. */
+int acr_gen1_moa_mail_read(const char *toml, acr_gen1_moa_tables *t, acr_gen1_moa_mail mail[ACR_GEN1_MOA_MAILS]);
 
 /* The save file's [missions] section (appended to acr_gen1_save_write's
  * text; acr_gen1_save_read skips it). Returns the length it needs. */

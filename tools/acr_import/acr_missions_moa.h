@@ -39,6 +39,9 @@ int acr_export_moa_missions(const char *unpacked_dir, const char *out_dir, uint3
  * "<n> <text>" a line ('|' = a line break); acr_export_moa_missions writes
  * it too. Mission specs show them by number. */
 int acr_export_moa_radio(const char *unpacked_dir, const char *out_dir, char *err, size_t err_size);
+/* Master of Arena's mail: mail-moa.toml (triggers, sender, subject, text) and
+ * mail-MM-pic-n.png, from MIS.T 386 and the entries after it. */
+int acr_export_moa_mail(const char *unpacked_dir, const char *out_dir, uint32_t *count, char *err, size_t err_size);
 
 /* Project Phantasma's 17 missions (2026-11-27), from <pp>/unpacked: the
  * same table with 64 slots (names +256, rewards +2560, engine numbers

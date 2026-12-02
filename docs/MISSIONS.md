@@ -295,7 +295,32 @@ usual income and expense report follows (reward, ammunition, repair).
 
 **Unlocks (user, 2026-11-27):** every mission stays unlocked in the
 MISSIONS menu until play-testing shows they all work; the proper unlock
-structure (chapters) comes after.
+structure (chapters) comes after. **Changed 2026-12-02 (owner):** the
+MASTER OF ARENA folder follows the disc's story (below); `ACR_MISSIONS_ALL=1`
+shows every mission again for testing.
+
+## Master of Arena's story (2026-12-02, chat 4d)
+
+The MASTER OF ARENA folder lists what the disc's mission screen would offer,
+by **chapter**. All of it was read from your disc (menu module FDAT 206,
+missions engine FDAT 207, the exe); the rules and addresses are in
+`src/gen1/acr_gen1_moa_flow.h`, tests in `tests/test_gen1_moa_flow.c`.
+
+| What | How it works (disc address) |
+| --- | --- |
+| The list | a mission shows while the chapter is inside its window (the import's `offered`) and it isn't won yet; a failed one stays. Chapter 8 shows only Assist Marine Lab (`0x800942BC`) |
+| A mission won | chapter + 1, story points + 4 (`0x80093D74`). Reaching chapter 5 or 14 this way also pays 50,000 C and one part, as the PROGTECH mails say (`0x80093D98`) |
+| An arena win | over a MASTER OF ARENA opponent you never beat before: points + 2 (`0x800BBFC8`) |
+| Jumps | chapters 5-7 with 32 points -> 8; 9-12 with 54 -> 13 (after a mission or an arena fight) |
+| Arena gates | chapters 14 / 16 / 18 / 20 move on at MASTER OF ARENA rank 10 / 7 / 4 / 2. **Owner:** that rank or better counts (the disc wants it exactly, with a climbing lock ACR's arena doesn't have) |
+| Enter Factory won | the Final Mission starts at once, no report in between; neither 18 nor 19 has an income and expense report (`0x80052858`, `0x800528B8`). The result of 19 is booked on Enter Factory |
+| The end | Final Mission won -> an ending screen (stand-in: the disc fades in two pictures over 600 frames, `0x800ABE38`; which pictures isn't read yet), then the game is finished (`0x800571D0`): the arena changes (docs/ARENA.md) |
+| After the end | **Owner:** every mission, the Final Mission too, can be played again; nothing moves the story any more (the disc offers nothing after chapter 21) |
+| Mail | MoA's 20 mails from your disc arrive in MAIL as the story reaches them (`0x800A24FC`), with NEW MAIL; the two PROGTECH gift mails show their part picture. They are kept in the save, so a new game starts them again |
+
+Not taken over yet: the arena rank raised to 30 at chapter 5 and 15 at
+chapter 14, the arena's climbing lock, the guest arena at 19 missions won,
+the main-arena rank set to 1 at the end.
 
 **Original content stays as on the disc (user, 2026-11-27):** disc
 missions get no variants and no added content; variants and extras are for

@@ -415,6 +415,10 @@ int acr_import_refresh_notify(const char *out_dir, void (*before)(void *ctx), vo
     snprintf(probe, sizeof probe, "%s/missions/radio-moa.txt", out_dir);
     if (!(f = fopen(probe, "rb")) && begin() && acr_export_moa_radio(unpacked, dir, err, sizeof err)) done |= 8;
     if (f) { fclose(f); f = NULL; }
+    /* Master of Arena's mail (2026-12-02, chat 4d). */
+    snprintf(probe, sizeof probe, "%s/missions/mail-moa.toml", out_dir);
+    if (!(f = fopen(probe, "rb")) && begin() && acr_export_moa_mail(unpacked, dir, NULL, err, sizeof err)) done |= 8;
+    if (f) { fclose(f); f = NULL; }
     snprintf(probe, sizeof probe, "%s/stages/00/sections.txt", out_dir);
     f = fopen(probe, "rb");
     if (f) {   /* 2026-11-30: imports from before the event points have none: stages again */

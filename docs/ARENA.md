@@ -121,7 +121,7 @@ way here:
 |---|---|---|
 | A mission kills a ranked Raven | The mission calls `0x800907D0(rank)`: bit 1 of his byte in arena 0's flag table (`0x8004B5D5 + rank`), only while `0x8003EAC9` (game finished) is 0 | `raven_beaten` in a mission spec -> `acr_gen1_arena_mission_kill` (nothing once MoA is finished) |
 | In the arena meanwhile | The list builder (`0x800BC1CC`-`0x800BC3F4`) skips every opponent with bit 1: not shown, can't be picked, above or below you. No message, no win, no money | The row isn't shown and can't be challenged; the "next rank up" (and MoA ARENA's bottom rank from the sub arena) skips him. A win carries him up with everyone between, so he stays above you |
-| The game is finished (Final Mission won) | `0x800571D0` (the hub opened after the ending, from `0x800AC2CC`): `0x8003EAC9` = 1, bit 1 set on rank 1 (Nine-Ball, gone for good), cleared on ranks 2-49 | `acr_gen1_arena_game_end`: `moa_cleared` set, Nine-Ball (disc rank 1) out of the list, everyone else back |
+| The game is finished (Final Mission won) | `0x800571D0` (the hub opened after the ending, from `0x800AC2CC`; the menu runs it only when Enter Factory is booked as won in story mode, `0x800A6F4C`. The Final Mission's win is booked on Enter Factory, docs/MISSIONS.md "Master of Arena's story"): `0x8003EAC9` = 1, bit 1 set on rank 1 (Nine-Ball, gone for good), cleared on ranks 2-49 | `acr_gen1_arena_game_end`: `moa_cleared` set, Nine-Ball (disc rank 1) out of the list, everyone else back |
 | After that | The mission never set their "beaten" bit 0, so they are back as opponents you haven't beaten: the first win pays prize money and part as usual | The same (first-win prizes as for anyone) |
 | A mission after the end | Takes no one out | The same |
 

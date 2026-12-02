@@ -63,6 +63,10 @@ int arena_beaten(int a, int disc_rank);
 /* Missions (docs/missions/RUNNER.md): a Raven beaten in a mission leaves the list; the game's end brings them back. */
 void arena_mission_raven(int rank);
 void arena_mission_game_end(void);
+/* The player's rank on Master of Arena's main ladder (1 best, 0 none). */
+int arena_moa_rank(void);
+/* 1 once after arena_fight_over: a Master of Arena main-arena opponent was beaten for the first time. */
+int arena_take_first_moa_win(void);
 int arena_places(int a);
 /* The imported arena opponent whose AC is called `ac` (any arena), or NULL. */
 const acr_gen1_rogue_foe *arena_find_ac(const char *ac);

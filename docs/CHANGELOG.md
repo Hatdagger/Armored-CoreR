@@ -2,6 +2,21 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-02: Master of Arena's story: chapters, mail, Enter Factory -> Final Mission, the end (chat 4d)
+
+**Why.** The disc's mission flow was read (menu FDAT 206, engine FDAT 207, exe): the chapter windows, the points
+(4 per mission won, 2 per new arena opponent beaten), the jumps and arena-rank gates, the chained Final Mission,
+the ending, the mail triggers. Details: docs/MISSIONS.md "Master of Arena's story".
+
+**Now.** The MASTER OF ARENA folder lists only what the story offers (`ACR_MISSIONS_ALL=1` lists all for
+testing). MoA's 20 mails (new import file `missions/mail-moa.toml`, made on the next start) arrive in MAIL.
+Winning Enter Factory starts the Final Mission at once; no report for either. Winning it shows an ending
+stand-in, then the game is finished and every mission can be replayed (owner). The arena's game end moved from
+the fight to after the ending. Saves keep `moa_chapter`, `moa_points`, `moa_finished`, `moa_mail`.
+
+**Way back.** Revert the PR, or run with `ACR_MISSIONS_ALL=1`. Saves written with it keep working without it
+(the extra keys are ignored).
+
 ## 2026-12-01: Assist MTs (MoA mission 12) is played from its spec; mission enemies share targets (chat 4c)
 
 **Why.** The allied MT's routines were read in full (ACG1PLUS `enemy-units.md` §8c-ally): the light MT's code with

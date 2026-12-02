@@ -339,10 +339,96 @@ int acr_export_moa_radio(const char *unpacked_dir, const char *out_dir, char *er
     return 1;
 }
 
+/* ---- Master of Arena's mail (2026-12-02) ----
+ * MIS.T entry 386 (docs/research/recomp/mapping/missions.md "MIS.T entry 386
+ * layout"): 32 (kind, value) triggers at 0x000, 32-byte subjects ending in
+ * '>' at 0x040, page records at 0x440 (u16[8] pictures, u16[8] text pages,
+ * each MIS.T entry - 387, -1 none). A text page opens with "Sender: ...".
+ * Written to mail-moa.toml; pictures as mail-MM-pic-n.png. */
+int acr_export_moa_mail(const char *unpacked_dir, const char *out_dir, uint32_t *count, char *err, size_t err_size) {
+    if (count) *count = 0;
+    size_t tn = 0;
+    uint8_t *t = read_entry(unpacked_dir, "GG/MS/MIS", 386, &tn);
+    if (!t || tn < 0x840) { free(t); set_err(err, err_size, "the mail table (MIS.T entry 386) could not be read", unpacked_dir); return 0; }
+    if (!make_dirs(out_dir)) { free(t); set_err(err, err_size, "cannot create", out_dir); return 0; }
+    char path[1400];
+    snprintf(path, sizeof path, "%s/mail-moa.toml", out_dir);
+    FILE *f = fopen(path, "w");
+    if (!f) { free(t); set_err(err, err_size, "cannot write", path); return 0; }
+    fprintf(f, "# Master of Arena's mail, imported from your disc by acr-import (GG/MS/MIS.T 386 and 387+).\n"
+               "# kind 0: arrives at chapter `value` or later; 1: when mission `value` is completed;\n"
+               "# 2: when it is completed or failed; 255: never (unused slot).\n");
+    int ok = 1;
+    static char text[4096], body[8192];
+    for (unsigned k = 0; k < 32 && ok; ++k) {
+        const unsigned kind = t[2 * k], value = t[2 * k + 1];
+        if (kind == 255) continue;
+        char subject[40];
+        size_t n = 0;
+        for (; n < 32 && t[0x40 + 32 * k + n] && t[0x40 + 32 * k + n] != '>'; ++n) subject[n] = (char)t[0x40 + 32 * k + n];
+        subject[n] = 0;
+        narrow_spaces(subject);
+        const uint8_t *pg = t + 0x440 + 32 * k;
+        char sender[64] = "";
+        body[0] = 0;
+        for (unsigned p = 0; p < 8; ++p) {
+            const int16_t e = (int16_t)u16(pg + 16 + 2 * p);
+            if (e < 0) continue;
+            size_t dn = 0;
+            uint8_t *d = read_entry(unpacked_dir, "GG/MS/MIS", 387u + (unsigned)e, &dn);
+            if (!d) continue;
+            page_text(d, dn, text, sizeof text);
+            free(d);
+            const char *b = text;
+            if (!sender[0] && !strncmp(text, "Sender:", 7)) {   /* the header line, then the text */
+                header_field(text, "Sender:", sender, sizeof sender);
+                b = strchr(text, '\n');
+                b = b ? b + 1 : text + strlen(text);
+                while (*b == ' ' || *b == '\n') ++b;
+            }
+            if (body[0]) strncat(body, "\n\n", sizeof body - strlen(body) - 1);
+            strncat(body, b, sizeof body - strlen(body) - 1);
+        }
+        narrow_spaces(body);
+        {   /* the disc pads its lines with spaces: drop them before each line break */
+            char *w = body;
+            for (const char *r = body; *r; ++r) {
+                if (*r == '\n') while (w > body && w[-1] == ' ') --w;
+                *w++ = *r;
+            }
+            *w = 0;
+        }
+        fprintf(f, "\n[[mail]]\nindex    = %u\nkind     = %u\nvalue    = %u\nsender   = ", k, kind, value);
+        put_string(f, sender);
+        fputs("\nsubject  = ", f); put_string(f, subject);
+        fputs("\nbody     = ", f); put_string(f, body);
+        unsigned pics = 0;
+        for (unsigned p = 0; p < 8; ++p) {
+            const int16_t e = (int16_t)u16(pg + 2 * p);
+            if (e < 0) continue;
+            size_t dn = 0;
+            uint8_t *d = read_entry(unpacked_dir, "GG/MS/MIS", 387u + (unsigned)e, &dn);
+            tim_view tv;
+            if (d && tim_at(d, dn, 0, &tv)) {
+                snprintf(path, sizeof path, "%s/mail-%02u-pic-%u.png", out_dir, k, p);
+                if (!write_tim_png(path, &tv, 0)) { set_err(err, err_size, "cannot write", path); ok = 0; }
+                pics = p + 1;
+            }
+            free(d);
+        }
+        fprintf(f, "\npictures = %u\n", pics);
+        if (count) ++*count;
+    }
+    if (fclose(f) != 0 && ok) { set_err(err, err_size, "cannot write", "mail-moa.toml"); ok = 0; }
+    free(t);
+    return ok;
+}
+
 int acr_export_moa_missions(const char *unpacked_dir, const char *out_dir, uint32_t *count,
                             char *err, size_t err_size) {
     return export_missions(&k_moa, unpacked_dir, out_dir, "missions.toml", "", 0, "Master of Arena", count, err, err_size) &&
-           acr_export_moa_radio(unpacked_dir, out_dir, err, err_size);
+           acr_export_moa_radio(unpacked_dir, out_dir, err, err_size) &&
+           acr_export_moa_mail(unpacked_dir, out_dir, NULL, err, err_size);
 }
 
 int acr_export_pp_missions(const char *pp_unpacked_dir, const char *out_dir, uint32_t *count,

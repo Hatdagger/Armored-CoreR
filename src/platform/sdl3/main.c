@@ -1253,6 +1253,7 @@ static int hangar_load(void) {
         memset(missions_record(), 0, sizeof *missions_record());
         acr_gen1_mission_record_read(missions_record(), text);
         if (arena_part) arena_read_text(arena_part + sizeof ARENA_MARK - 1);   /* the save's arena ranks */
+        missions_mail_check();
     }
     SDL_free(text);
     if (ok) g_hangar = h;
@@ -2067,6 +2068,7 @@ int main(int argc, char **argv) {
     arena_set_ac_drawer(rogue_draw_ac);
     arena_set_profile_drawer(arena_draw_profile_ac);
     missions_init(dir, &g_hangar, &g_catalog);
+    if (missions_mail_check()) hangar_save();   /* Master of Arena's mail that is due (a new save: the first) */
     controls_load();
     controls_ui cui;
     controls_open(&cui);
@@ -3049,7 +3051,10 @@ int main(int argc, char **argv) {
                                             acr_gen1_mission_ammo_cost(&battle.f[0]), bonus_))
                         hangar_save();
                     if (!g_split_coop) battle.count = 0;   /* a solo MoA mission flew with count 1 */
-                } else if (was_arena_) { if (arena_fight_over(res1_)) hangar_save(); }
+                } else if (was_arena_) {
+                    if (arena_fight_over(res1_)) hangar_save();
+                    if (!g_split_coop && missions_arena_done(arena_moa_rank(), arena_take_first_moa_win())) hangar_save();   /* MoA chapters 14-20 */
+                }
                 if ((was_arena_ || was_mission_) && g_split_coop) {   /* split screen co-op: back to two fighters */
                     battle.count = 0;
                     g_plus_ai[0] = g_plus_ai[1] = 0;
@@ -3220,6 +3225,7 @@ int main(int argc, char **argv) {
             if (mcmd == MC_PARTNER) partner_gate_open(&pgate, smenu.joined[1], "MISSION");
             if (pgr == PG_TOGETHER || pgr == PG_SOLO) { missions_go(); mcmd = MC_SORTIE; }
             if (mcmd == MC_LEAVE) { mode = g_split_session ? MODE_SPLIT : 0; gui.screen = 0; g_split_coop = 0; }
+            if (mcmd == MC_NONE && !g_split_coop && missions_take_chain()) mcmd = MC_SORTIE;   /* MoA: 18 won -> 19 */
             if (mcmd == MC_SORTIE) {
                 /* The garage's AC on the mission map against the mission's
                  * opponent (P4: the Nest examiner, the user's card build,
@@ -3665,6 +3671,7 @@ int main(int argc, char **argv) {
             if (d == GA_NONE) d = script_action();
             if (mail_input(&mui, d)) mode = 0;
         }
+        if (missions_take_save()) hangar_save();   /* MoA: a mail read or arrived, the end of the game */
         if (mode == MODE_MAIL) {
             int pw = 0, ph = 0;
             SDL_GetWindowSizeInPixels(window, &pw, &ph);
@@ -3788,7 +3795,7 @@ int main(int argc, char **argv) {
                 if (arena_take_import()) { disc_pick_open(window); g_pp_picking = 1; }   /* hub PP ARENA, no disc yet */
             }
             if (gcmd == GC_MISSIONS) { missions_open(); mode = MODE_MISSIONS; }
-            if (gcmd == GC_MAIL) { mail_open(&mui); mode = MODE_MAIL; }
+            if (gcmd == GC_MAIL) { missions_mail_check(); mail_open(&mui); mode = MODE_MAIL; }
             if (gcmd == GC_CONTROLS) { controls_open(&cui); mode = MODE_CONTROLS; }
             if (gcmd == GC_VIDEO || gcmd == GC_AUDIO || gcmd == GC_AI) {
                 settings_open(&sui, gcmd == GC_AI ? SETTINGS_PAGE_AI : gcmd == GC_AUDIO);
@@ -3838,6 +3845,7 @@ int main(int argc, char **argv) {
             if (gcmd == GC_NEWGAME) {
                 hangar_fresh();
                 memset(missions_record(), 0, sizeof *missions_record());
+                missions_mail_check();   /* Master of Arena's first mail (chapter 0) */
                 g_options[0] = g_options[1] = g_hangar.options;
                 arena_new_game();
                 int fitted[SLOT_COUNT];
@@ -4564,16 +4572,9 @@ int main(int argc, char **argv) {
                         }
                     }
                 }
-                /* Master of Arena ends with the Final Mission (19, confirmed by the owner; the disc checks
-                 * mission 19 too, mode-launch.md): the Ravens missions took out of the arena list come
-                 * back, Nine-Ball leaves it (docs/ARENA.md "Ravens beaten in missions"). */
-                static uint8_t game_end_done;
-                if (r_->tick < 2) game_end_done = 0;
-                if (!game_end_done && battle.mission.spec && battle.mission.spec->slot == 19 &&
-                    battle.mission.result == ACR_GEN1_MISSION_DONE) {
-                    game_end_done = 1;
-                    arena_mission_game_end();
-                }
+                /* Master of Arena's end now comes from its story, after the ending screen
+                 * (missions.c ending_done: the disc's 0x800571D0 runs only from the menu,
+                 * after Enter Factory + the Final Mission were won in story mode). */
             }
             if (battle.mission.map) {      /* the map's script: log each step it takes */
                 static acr_gen1_mission last_m;

@@ -183,6 +183,7 @@ int acr_gen1_missions_append(acr_gen1_mission_list *list, const char *toml) {
             if (m) {
                 memset(m, 0, sizeof *m);
                 m->map = -1;
+                m->offered[0] = m->offered[1] = -1;
                 ++read;
             }
         } else if (m && in_pages) {
@@ -206,6 +207,16 @@ int acr_gen1_missions_append(acr_gen1_mission_list *list, const char *toml) {
                 else if (!strcmp(key, "reward")) m->reward = (int32_t)strtol(p, NULL, 10);
                 else if (!strcmp(key, "map")) m->map = (int16_t)strtol(p, NULL, 10);
                 else if (!strcmp(key, "pictures")) m->pictures = (uint8_t)strtol(p, NULL, 10);
+                else if (!strcmp(key, "offered") && *p == '[') {   /* [first, last] or [] */
+                    char *e;
+                    const long lo = strtol(p + 1, &e, 10);
+                    if (e != p + 1) {
+                        const char *q = skip_space(e);
+                        const long hi = *q == ',' ? strtol(q + 1, NULL, 10) : lo;
+                        m->offered[0] = (int8_t)(lo < 0 || lo > 127 ? -1 : lo);
+                        m->offered[1] = (int8_t)(hi < 0 || hi > 127 ? -1 : hi);
+                    }
+                }
                 else if (!strcmp(key, "pages")) {
                     /* Pages one per line until "]"; a one-line list is read here. */
                     p = skip_space(p + 1);
@@ -360,6 +371,15 @@ size_t acr_gen1_mission_record_write(const acr_gen1_mission_record *rec, char *b
     put_ids(&o, rec, ACR_GEN1_MISSION_DONE_BIT);
     put(&o, "failed     = ");
     put_ids(&o, rec, ACR_GEN1_MISSION_FAILED_BIT);
+    /* Master of Arena's story: chapter, points, game finished, and per mail
+     * (0-31) bit 0 arrived, bit 1 read, bits 2-7 the arrival number. */
+    put(&o, "moa_chapter  = %d\n", rec->moa.chapter);
+    put(&o, "moa_points   = %u\n", rec->moa.points);
+    put(&o, "moa_finished = %u\n", rec->moa.finished);
+    put(&o, "moa_mails    = %u\n", rec->moa.mails);
+    put(&o, "moa_mail     = [");
+    for (int k = 0; k < ACR_GEN1_MOA_MAILS; ++k) put(&o, k ? ", %u" : "%u", rec->moa.mail[k]);
+    put(&o, "]\n");
     return o.len;
 }
 
@@ -395,7 +415,23 @@ void acr_gen1_mission_record_read(acr_gen1_mission_record *rec, const char *save
             p = skip_space(p);
             if (*p == '=') {
                 p = skip_space(p + 1);
-                if (!strcmp(key, "sorties")) rec->sorties = count_of(p);
+                const long v = strtol(p, NULL, 10);
+                if (!strcmp(key, "moa_chapter")) rec->moa.chapter = (int8_t)(v < 0 ? 0 : v > 99 ? 99 : v);
+                else if (!strcmp(key, "moa_points")) rec->moa.points = (uint8_t)(v < 0 ? 0 : v > 255 ? 255 : v);
+                else if (!strcmp(key, "moa_finished")) rec->moa.finished = v != 0;
+                else if (!strcmp(key, "moa_mails")) rec->moa.mails = (uint8_t)(v < 0 ? 0 : v > 255 ? 255 : v);
+                else if (!strcmp(key, "moa_mail") && *p == '[') {
+                    char *e;
+                    const char *q = p + 1;
+                    for (int m = 0; m < ACR_GEN1_MOA_MAILS; ++m) {
+                        const long b = strtol(q, &e, 10);
+                        if (e == q) break;
+                        rec->moa.mail[m] = (uint8_t)(b & 0xFF);
+                        q = skip_space(e);
+                        if (*q == ',') ++q;
+                    }
+                }
+                else if (!strcmp(key, "sorties")) rec->sorties = count_of(p);
                 else if (!strcmp(key, "success")) rec->successes = count_of(p);
                 else if (!strcmp(key, "failure")) rec->failures = count_of(p);
                 else if (!strcmp(key, "completed")) read_ids(rec, p, ACR_GEN1_MISSION_DONE_BIT);
@@ -404,4 +440,63 @@ void acr_gen1_mission_record_read(acr_gen1_mission_record *rec, const char *save
         }
         line = next ? next + 1 : NULL;
     }
+}
+
+/* ---- Master of Arena's story ---- */
+
+void acr_gen1_moa_windows(const acr_gen1_mission_list *list, acr_gen1_moa_tables *t) {
+    for (int s = 0; s < ACR_GEN1_MOA_SLOTS; ++s) t->window[s][0] = t->window[s][1] = -1;
+    for (int i = 0; i < list->count; ++i) {
+        const acr_gen1_mission_info *m = &list->m[i];
+        if (strncmp(m->id, "MOA-", 4)) continue;
+        const int s = atoi(m->id + 4);
+        if (s < 0 || s >= ACR_GEN1_MOA_SLOTS) continue;
+        t->window[s][0] = m->offered[0];
+        t->window[s][1] = m->offered[1];
+    }
+}
+
+void acr_gen1_moa_marks_of(const acr_gen1_mission_record *rec, acr_gen1_moa_marks m) {
+    for (int s = 0; s < ACR_GEN1_MOA_SLOTS; ++s) {
+        char id[ACR_GEN1_MISSION_ID];
+        snprintf(id, sizeof id, "MOA-%02d", s);
+        m[s] = (uint8_t)acr_gen1_mission_flags(rec, id);
+    }
+}
+
+int acr_gen1_moa_mail_read(const char *toml, acr_gen1_moa_tables *t, acr_gen1_moa_mail mail[ACR_GEN1_MOA_MAILS]) {
+    memset(t->mail_kind, 255, sizeof t->mail_kind);
+    memset(t->mail_value, 0, sizeof t->mail_value);
+    memset(mail, 0, sizeof(acr_gen1_moa_mail) * ACR_GEN1_MOA_MAILS);
+    if (!toml) return 0;
+    int read = 0, k = -1;
+    for (const char *line = toml; line && *line; ) {
+        const char *next = strchr(line, '\n');
+        const char *p = skip_space(line);
+        if (!strncmp(p, "[[mail]]", 8)) k = -1;
+        else if (*p && *p != '#') {
+            char key[16];
+            size_t n = 0;
+            while (*p && *p != ' ' && *p != '=' && *p != '\n' && n + 1 < sizeof key) key[n++] = *p++;
+            key[n] = 0;
+            p = skip_space(p);
+            if (*p == '=') {
+                p = skip_space(p + 1);
+                const long v = strtol(p, NULL, 10);
+                if (!strcmp(key, "index")) {
+                    k = v >= 0 && v < ACR_GEN1_MOA_MAILS ? (int)v : -1;
+                    if (k >= 0 && !mail[k].set) { mail[k].set = 1; ++read; }
+                } else if (k >= 0) {
+                    if (!strcmp(key, "kind")) t->mail_kind[k] = (uint8_t)(v < 0 || v > 255 ? 255 : v);
+                    else if (!strcmp(key, "value")) t->mail_value[k] = (uint8_t)(v < 0 || v > 255 ? 0 : v);
+                    else if (!strcmp(key, "sender")) read_string(p, mail[k].sender, sizeof mail[k].sender);
+                    else if (!strcmp(key, "subject")) read_string(p, mail[k].subject, sizeof mail[k].subject);
+                    else if (!strcmp(key, "body")) read_string(p, mail[k].body, sizeof mail[k].body);
+                    else if (!strcmp(key, "pictures")) mail[k].pictures = (uint8_t)(v < 0 ? 0 : v > 8 ? 8 : v);
+                }
+            }
+        }
+        line = next ? next + 1 : NULL;
+    }
+    return read;
 }

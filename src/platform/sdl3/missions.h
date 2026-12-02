@@ -58,6 +58,19 @@ int missions_challenger(void);
 int missions_fight_over(int result, int32_t ap_left, int32_t ap_max, int32_t ammo_cost, int bonus);
 void missions_settle_other(acr_gen1_hangar *h, int result, int32_t ap_left, int32_t ap_max, int32_t ammo_cost, int bonus);
 
+/* Master of Arena's story (2026-12-02): Enter Factory won starts the Final
+ * Mission at once. After missions_fight_over, 1 = that sortie is prepared
+ * (start it as MC_SORTIE). */
+int missions_take_chain(void);
+/* Delivers MoA mail that is due (NEW MAIL notice); returns how many. Call
+ * after a save is read, a new game, and when MAIL opens. */
+int missions_mail_check(void);
+/* After an arena fight: a first win over a MoA main-arena opponent adds 2
+ * story points; chapters 14/16/18/20 wait for arena ranks. */
+int missions_arena_done(int moa_rank, int first_win);
+/* 1 once: the record changed outside a fight (mail read or arrived, the end): save it. */
+int missions_take_save(void);
+
 /* The record of missions played, as the save file keeps it. */
 acr_gen1_mission_record *missions_record(void);
 void missions_swap_record(void);
