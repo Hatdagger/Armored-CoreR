@@ -305,7 +305,8 @@ static void write_shot_look(FILE *f, const uint8_t *w) {
  *
  * Written per shoulder as [count, right, up, ahead, pitch, yaw, ...]:
  * the tube base in world units from the AC's feet (bind pose, two legs:
- * model units / 4) and its heading (4096 a turn; pitch up +, yaw right +,
+ * model units / 4) and its heading (one-slot back units raised 45 degrees,
+ * as selected) (4096 a turn; pitch up +, yaw right +,
  * from the AC's facing). Model space is x left, y down, z back. */
 static char g_unpacked[1100];
 
@@ -332,8 +333,12 @@ static int angle4096(double s, double c) {
     return (int)(((a % 4096) + 4096 + 2048) % 4096 - 2048);
 }
 
+/* raise: the selected one-slot launcher's mount turn (aim tables 1 / 2:
+ * +512 about x in every set), applied to the tube's heading (the base moves
+ * a few units, left out). The game measures the AC's own posed model
+ * instead (main.c fighter_tubes); these are for when it can't. */
 static void write_tube_list(FILE *f, const char *key, unsigned entry, unsigned piece, unsigned count,
-                            int pitch_add) {
+                            int pitch_add, int raise) {
     if (!count || count > 3) return;
     size_t size = 0;
     uint8_t *m = read_set_entry(entry, &size);
@@ -347,7 +352,12 @@ static void write_tube_list(FILE *f, const char *key, unsigned entry, unsigned p
     for (unsigned n = 0; ok && n < count; ++n) {
         const uint8_t *b = m + list + 8 + 32 * n, *t = m + list + 24 + 32 * n;
         const int bx = s16at(b), by = s16at(b + 2), bz = s16at(b + 4);
-        const double r = -(double)(s16at(t) - bx), u = -(double)(s16at(t + 2) - by), a = -(double)(s16at(t + 4) - bz);
+        double dy = s16at(t + 2) - by, dz = s16at(t + 4) - bz;
+        if (raise) {   /* model space: y down, z back; +45 degrees about x */
+            const double c = sqrt(0.5), ry = dy * c - dz * c, rz = dy * c + dz * c;
+            dy = ry; dz = rz;
+        }
+        const double r = -(double)(s16at(t) - bx), u = -dy, a = -dz;
         if ((r == 0 && u == 0 && a == 0) || abs(bx) > 2000 || abs(by) > 2000 || abs(bz) > 2000) { ok = 0; break; }
         v[n][0] = (int)lround(-bx / 4.0);
         v[n][1] = (int)lround(-by / 4.0);
@@ -359,7 +369,7 @@ static void write_tube_list(FILE *f, const char *key, unsigned entry, unsigned p
         fprintf(f, "%-14s = [%u", key, count);
         for (unsigned n = 0; n < count; ++n)
             fprintf(f, ", %d, %d, %d, %d, %d", v[n][0], v[n][1], v[n][2], v[n][3], v[n][4]);
-        fprintf(f, "]   # count, then per tube: right, up, ahead, pitch, yaw (the launcher model's tubes)\n");
+        fprintf(f, "]   # tubes v2: count, then per tube: right, up, ahead, pitch, yaw (the launcher model's tubes, as selected)\n");
     }
     free(m);
 }
@@ -371,13 +381,14 @@ static void write_tubes(FILE *f, const char *c, uint32_t index, unsigned model, 
         /* One-slot units: one set per shoulder (side A is the shoulder worn
          * on). Two-slot units (52 and up): A left, B right. */
         const unsigned right = index >= 52 ? b : a;
-        write_tube_list(f, "tubes_left", 155 + index, 0, a, up);
-        write_tube_list(f, "tubes_right", 215 + index, 0, right, up);
+        const int raise = index < 52;   /* two-slot units have no aim table */
+        write_tube_list(f, "tubes_left", 155 + index, 0, a, up, raise);
+        write_tube_list(f, "tubes_right", 215 + index, 0, right, up, raise);
     } else if (!strcmp(c, "arms")) {
         /* Weapon arms (index here counts from arms 12, as write_weapon's):
          * the left forearm (piece 0) is A, the right (piece 4) B. */
-        write_tube_list(f, "tubes_left", 127 + 12 + index, 0, a, up);
-        write_tube_list(f, "tubes_right", 127 + 12 + index, 4, b, up);
+        write_tube_list(f, "tubes_left", 127 + 12 + index, 0, a, up, 0);
+        write_tube_list(f, "tubes_right", 127 + 12 + index, 4, b, up, 0);
     }
 }
 

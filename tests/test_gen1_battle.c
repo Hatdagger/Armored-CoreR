@@ -600,11 +600,11 @@ int main(void) {
         int gave_up = 0;
         for (int k = 0; k < ACR_GEN1_MAX_SHOTS; ++k) if (mb.shot[k].active && (mb.shot[k].flags & 2)) gave_up = 1;
         EXPECT(gave_up);
-        /* Launch tubes (2026-12-02): a triple (WM-PS-2's tubes) leaves along
-         * each tube, 46 / 65 / 79 degrees up, from the tube's base; a dual
+        /* Launch tubes (2026-12-02): a triple (WM-PS-2's tubes, raised) leaves
+         * along each tube, 1 / 20 / 34 degrees up, from the tube's base; a dual
          * (WM-P4001's) fans out left and right. */
         {
-            static const int16_t ps2[3][5] = { { -63, 187, -26, 527, 0 }, { -63, 190, -29, 741, 0 }, { -63, 190, -35, 898, 0 } };
+            static const int16_t ps2[3][5] = { { -63, 187, -26, 15, 0 }, { -63, 190, -29, 229, 0 }, { -63, 190, -35, 386, 0 } };
             setup(&mb, 3000);
             acr_gen1_weapon tw = small_missile();
             tw.volley_a = 3; tw.max_locks = 1; tw.ignition = 10;   /* coasting: the start heading holds */
@@ -621,11 +621,11 @@ int main(void) {
                 for (int n = 1; n < 3; ++n)
                     if (abs(s->pitch - ps2[n][3]) < abs(s->pitch - ps2[best][3])) best = n;
                 EXPECT(abs(s->pitch - ps2[best][3]) < 40);   /* the tube, plus a quarter of the lock */
-                EXPECT(s->vy < 0);                            /* climbing (y is down) */
+                EXPECT(s->pitch > -40);                       /* level or climbing */
                 seen |= 1 << best;
             }
             EXPECT(seen == 7);
-            static const int16_t p4001[2][5] = { { -56, 185, -41, 675, -415 }, { -36, 178, -48, 677, 408 } };
+            static const int16_t p4001[2][5] = { { -56, 185, -41, 211, -212 }, { -36, 178, -48, 211, 208 } };
             setup(&mb, 3000);
             tw = small_missile();
             tw.volley_a = 2; tw.max_locks = 1; tw.ignition = 10;
@@ -638,13 +638,14 @@ int main(void) {
                 const acr_gen1_shot *s = &mb.shot[k];
                 if (!s->active || !s->missile) continue;
                 const int32_t d = (int32_t)((s->yaw - mb.f[0].ac.yaw + 2048) & 4095) - 2048;
-                if (d < -300) ++left;
-                if (d > 300) ++right;
+                if (d < -150) ++left;
+                if (d > 150) ++right;
             }
             EXPECT(left == 1 && right == 1);
-            /* The vertical missile (kind 4, WM-SMSS24): straight up whatever
-             * its tube says, and no turn until it lights (owner's clip). */
-            static const int16_t smss[1][5] = { { -49, 184, -53, 512, -2048 } };
+            /* The vertical missile (kind 4, WM-SMSS24): its tube, raised 45
+             * degrees with the selected launcher, stands straight up; no turn
+             * until it lights (owner's side-view clip). */
+            static const int16_t smss[1][5] = { { -49, 184, -53, 1024, -2048 } };
             setup(&mb, 3000);
             tw = small_missile();
             tw.max_locks = 1; tw.ignition = 20;
