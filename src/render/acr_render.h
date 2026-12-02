@@ -61,6 +61,9 @@ void acr_render_sky(const acr_vtx *v, int count, uint32_t texture, const float e
 float acr_render_hud(int x, int y, int w, int h);
 void  acr_hud_rect(float x, float y, float w, float h, uint8_t r, uint8_t g, uint8_t b, uint8_t a, int filled);
 void  acr_hud_line(float x0, float y0, float x1, float y1, uint8_t r, uint8_t g, uint8_t b, uint8_t a);
+/* A line in the PS1's additive blend (screen + colour), `width` HUD units
+ * across (0 = a hairline): the aiming guide's dashes. */
+void  acr_hud_line_add(float x0, float y0, float x1, float y1, uint8_t r, uint8_t g, uint8_t b, float width);
 void  acr_hud_text(float x, float y, const char *text, uint8_t r, uint8_t g, uint8_t b);
 /* The same font at `size` HUD units a glyph (acr_hud_text is 8), see-through by `a`. */
 void  acr_hud_text_size(float x, float y, const char *text, float size, uint8_t r, uint8_t g, uint8_t b, uint8_t a);

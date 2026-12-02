@@ -5392,6 +5392,26 @@ int main(int argc, char **argv) {
                     }
                     (void)bw; (void)bh;
                 }
+                /* The aiming guide (sight bit 1; acr_gen1_aim_guide): the
+                 * manual-aim reticle of rockets, the flamethrower and the
+                 * energy cannons. Three short dashes marching out from the
+                 * AC the way the shot will go, in the game's colour 12
+                 * (80, 10, 10) added to the screen (VS 0x8004FC6C), from the
+                 * same point as the sight's frame. Modern controls: with hard
+                 * lock only, as the sight. DISPLAY > LOCK SIGHT thickens them
+                 * like the sight. */
+                acr_gen1_guide gd;
+                if (fcs_on && (!me->modern || me->hard_lock) && acr_gen1_aim_guide(&battle, view, &gd)) {
+                    const float gw = hud_look_sight_width(g_settings.lock_sight, ph > 0 ? 480.0f / (float)ph : 1.0f);
+                    for (int k = 0; k < 3; ++k) {
+                        float gx[2], gy[2];
+                        int seen = 1;
+                        for (int e = 0; e < 2 && seen; ++e)
+                            seen = to_hud(proj, viewm, v3(px + (float)gd.dash[k][e][0], py + 186.0f - (float)gd.dash[k][e][1],
+                                                          pz + (float)gd.dash[k][e][2]), g_vw, &gx[e], &gy[e]);
+                        if (seen) acr_hud_line_add(gx[0], gy[0], gx[1], gy[1], 80, 10, 10, gw);
+                    }
+                }
                 /* The lock-on marker on the target (VS 0x80057B8C guns and
                  * cannons, 0x80057E8C missiles): shown while the target is in
                  * the sight, not for rockets and other straight-firing weapons.

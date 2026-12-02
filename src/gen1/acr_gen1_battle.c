@@ -369,6 +369,51 @@ int acr_gen1_aim(const acr_gen1_battle *b, int i, int16_t aim[3]) {
     return w->aim_table;
 }
 
+int acr_gen1_aim_guide(const acr_gen1_battle *b, int i, acr_gen1_guide *g) {
+    memset(g, 0, sizeof *g);
+    const acr_gen1_fighter *f = &b->f[i];
+    if (!f->weapons || f->current >= f->weapons) return 0;
+    const acr_gen1_weapon *w = &f->weapon[f->current];
+    /* The per-view HUD passes no lock record for missiles (VS 0x8005F0B8). */
+    if (!w->guide || w->kind == ACR_GEN1_MISSILE || w->kind == ACR_GEN1_BLADE) return 0;
+    if (w->stance && !acr_gen1_stance_ok(f)) return 0;    /* stowed: no sight at all */
+    const uint16_t face = view_yaw(f);
+    uint16_t yaw = face;
+    int16_t pitch = view_pitch(f);
+    int32_t sx, sy, sz;                                   /* where the dashes start from */
+    const int t = acr_gen1_battle_target_any(b, i);
+    if (t >= 0 && !w->straight && acr_gen1_in_lock_box(b, i, w)) {
+        /* Lock record +0x18 / +0x1A: the target's angles off the view tilt
+         * and the facing; the frame turns with the facing only. */
+        int32_t ay, ap;
+        (void)sight_angles_to(b, i, t, &ay, &ap);
+        yaw = (uint16_t)((face + ay) & 4095);
+        pitch = (int16_t)wrap(pitch + ap);
+        g->on_target = 1;
+        vec_of(face, 0, &sx, &sy, &sz);
+    } else {
+        vec_of(yaw, pitch, &sx, &sy, &sz);                /* the frame tilts with the view */
+    }
+    int32_t dx, dy, dz;
+    vec_of(yaw, pitch, &dx, &dy, &dz);
+    const int32_t rx = acr_gen1_cos(face), rz = -acr_gen1_sin(face);   /* the AC's right, level */
+    /* Camera record +0x34 counts ticks; (& 3) + 1 = how far out this tick. */
+    g->step = (uint8_t)((b->tick_count & 3) + 1);
+    for (int k = 0; k < 3; ++k) {
+        const int64_t along = (int64_t)ACR_GEN1_GUIDE_STEP * g->step + (int64_t)ACR_GEN1_GUIDE_GAP * k;
+        const int64_t c[3] = { ((int64_t)sx * ACR_GEN1_GUIDE_START + (int64_t)dx * along) / 4096,
+                               ((int64_t)sy * ACR_GEN1_GUIDE_START + (int64_t)dy * along) / 4096,
+                               ((int64_t)sz * ACR_GEN1_GUIDE_START + (int64_t)dz * along) / 4096 };
+        for (int e = 0; e < 2; ++e) {
+            const int32_t h = e ? ACR_GEN1_GUIDE_HALF : -ACR_GEN1_GUIDE_HALF;
+            g->dash[k][e][0] = (int32_t)(c[0] + (int64_t)rx * h / 4096);
+            g->dash[k][e][1] = (int32_t)c[1];
+            g->dash[k][e][2] = (int32_t)(c[2] + (int64_t)rz * h / 4096);
+        }
+    }
+    return 1;
+}
+
 static acr_gen1_shot *free_shot(acr_gen1_battle *b) {
     for (int k = 0; k < ACR_GEN1_MAX_SHOTS; ++k)
         if (!b->shot[k].active) {

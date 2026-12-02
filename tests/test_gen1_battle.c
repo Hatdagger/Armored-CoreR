@@ -138,6 +138,48 @@ int main(void) {
         b.f[0].ac.pitch = 0;
         b.f[1].ac.y = y;
     }
+    {   /* The aiming guide (sight bit 1, VS 0x8004FC6C; ACG1PLUS
+         * mapping/manual-reticle.md): three dashes 300 across, 2,048 apart,
+         * the nearest 1,024 + 1,024 x step out, step 1-4 by the tick. */
+        acr_gen1_weapon *w = &b.f[0].weapon[0];
+        acr_gen1_guide g;
+        const uint32_t tc = b.tick_count;
+        EXPECT(!acr_gen1_aim_guide(&b, 0, &g));                     /* the rifle has none */
+        /* A rocket: no lock box, straight down the facing (AC 0 faces +z). */
+        w->guide = 1; w->straight = 1; w->box_w = w->box_h = w->inner_w = w->inner_h = 0;
+        b.tick_count = 0;
+        EXPECT(acr_gen1_aim_guide(&b, 0, &g) && g.step == 1 && !g.on_target);
+        EXPECT(g.dash[0][0][2] == 2048 && g.dash[0][1][2] == 2048 && g.dash[1][0][2] == 4096 && g.dash[2][0][2] == 6144);
+        EXPECT(g.dash[0][0][0] == -150 && g.dash[0][1][0] == 150 && g.dash[0][0][1] == 0 && g.dash[2][1][1] == 0);
+        b.tick_count = 3;                                           /* step 4: marched out 3,072 more */
+        EXPECT(acr_gen1_aim_guide(&b, 0, &g) && g.step == 4 && g.dash[0][0][2] == 5120 && g.dash[2][0][2] == 9216);
+        b.tick_count = 4;                                           /* and round again */
+        EXPECT(acr_gen1_aim_guide(&b, 0, &g) && g.step == 1 && g.dash[0][0][2] == 2048);
+        /* Looking up 45 degrees: the frame tilts with the view (y + is down). */
+        b.f[0].ac.pitch = 512;
+        EXPECT(acr_gen1_aim_guide(&b, 0, &g));
+        EXPECT(g.dash[0][0][1] > -1452 && g.dash[0][0][1] < -1444 && g.dash[0][0][2] > 1444 && g.dash[0][0][2] < 1452);
+        b.f[0].ac.pitch = 0;
+        /* An energy cannon's guide (box + guide): toward the target in the
+         * box, from 1,024 out along the facing; a rocket never holds one. */
+        *w = rifle(); w->guide = 1;
+        const int32_t tx = b.f[1].ac.x;
+        b.f[1].ac.x += 600 * 64;                                    /* ~11 degrees to the right */
+        EXPECT(acr_gen1_in_lock_box(&b, 0, w));
+        EXPECT(acr_gen1_aim_guide(&b, 0, &g) && g.on_target);
+        {
+            const double cx = (g.dash[2][0][0] + g.dash[2][1][0]) * 0.5, cz = (g.dash[2][0][2] + g.dash[2][1][2]) * 0.5 - 1024;
+            EXPECT(cx > 0 && fabs(cx / cz - 0.2) < 0.05);
+        }
+        w->straight = 1;
+        EXPECT(acr_gen1_aim_guide(&b, 0, &g) && !g.on_target && g.dash[2][0][0] == -150);
+        /* Missiles never draw it. */
+        w->straight = 0; w->kind = ACR_GEN1_MISSILE;
+        EXPECT(!acr_gen1_aim_guide(&b, 0, &g));
+        b.f[1].ac.x = tx;
+        *w = rifle();
+        b.tick_count = tc;
+    }
     {
         /* Off to the right: + on z (hand weapons), on y with aim_y. */
         int16_t aim[3];
