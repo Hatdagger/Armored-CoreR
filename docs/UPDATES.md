@@ -24,7 +24,9 @@ Every platform updates itself from main via a GitHub release; no sign-in needed.
 - Files are staged in `<pref>/update/new`. **RESTART AND UPDATE** writes
   `apply.bat` / `apply.sh`, starts it and quits the game. The script waits for the
   game to exit, copies the staged files over the install folder and starts the game again.
-- Saves, settings and the disc import live in the pref folder and are never touched.
+- Saves and settings live in the pref folder and are never touched. On PC the disc import is the `import`
+  folder next to the program; the swap script only copies the new files over the install, so it stays. Updating
+  by hand: unpack the archive over the existing folder (deleting the folder loses the import, not the saves).
 - The install folder must be writable. Don't put the game in Program Files.
 - **Steam Deck**: uses the Linux build. SteamOS ships `curl` and `tar`. Keep the
   game somewhere in your home folder (e.g. `~/Games/armored-corer`), not on a
