@@ -419,8 +419,16 @@ int main(void) {
     b.f[0].weapons = 1; b.f[0].weapon[0] = rifle(); b.f[0].ammo[0] = 200;
     b.f[0].weapon[0].stance = 1;
     b.f[0].legs = ACR_GEN1_LEGS_TWO;
+    /* Standing, the cannon is stowed: no lock, no aim pose (owner, 2026-12-01). */
+    for (int k = 0; k < 30; ++k) acr_gen1_battle_step(&b, none, idle);
+    EXPECT(!b.f[0].locked && !b.f[0].lock_lead);
+    {
+        int16_t aim_[3];
+        EXPECT(acr_gen1_aim(&b, 0, aim_) == -1);
+    }
     acr_gen1_battle_step(&b, none, fire);
     EXPECT(shots_alive(&b) == 0 && b.f[0].kneeling);
+    EXPECT(!b.f[0].locked);   /* still going down */
     for (int k = 0; k < 12; ++k) acr_gen1_battle_step(&b, none, fire);
     EXPECT(b.f[0].ammo[0] < 200);
     b.f[0].legs = ACR_GEN1_LEGS_FOUR;

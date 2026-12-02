@@ -877,6 +877,8 @@ static int parse_args(int argc, char **argv, const char **dir, int parts[SLOT_CO
         else if (!strcmp(argv[i], "--core")) slot = SLOT_CORE;
         else if (!strcmp(argv[i], "--arms")) slot = SLOT_ARMS;
         else if (!strcmp(argv[i], "--gen")) slot = SLOT_GEN;
+        else if (!strcmp(argv[i], "--head")) slot = SLOT_HEAD;   /* testing (e.g. a head with no radar) */
+        else if (!strcmp(argv[i], "--back-r")) slot = SLOT_BACK_R;   /* testing: 255 = none */
         else if (!strcmp(argv[i], "--back")) slot = SLOT_BACK_L;
         else if (!strcmp(argv[i], "--hand")) slot = SLOT_HAND;   /* testing: the reference shots in docs/feel */
         if (!strcmp(argv[i], "--tick") && i + 1 < argc) { g_tick_rate = atoi(argv[++i]); continue; }
@@ -5329,7 +5331,10 @@ int main(int argc, char **argv) {
                                    : me->hard_lock ? "HARD LOCK" : NULL;
                     if (mh) battle_hud_text(g_vw, g_hud_frame, 1, 312.0f - 4.0f * (float)SDL_strlen(mh), 172, mh, 0, 255, 160, 60);
                 }
-                if (w->box_w && (!me->modern || me->hard_lock)) {   /* modern: only with hard lock */
+                /* A cannon out of its stance is stowed: no sight, no markers
+                 * (owner, 2026-12-01; the sim drops its locks too). */
+                const int fcs_on = !w->stance || acr_gen1_stance_ok(me);
+                if (fcs_on && w->box_w && (!me->modern || me->hard_lock)) {   /* modern: only with hard lock */
                     /* The game's sight (VS 0x800576E0): the inner lock box as
                      * an octagon, half-sizes sin(angle) and corners cut by 512,
                      * on a frame 16,384 out along the AC's facing and view tilt,
@@ -5395,7 +5400,7 @@ int main(int argc, char **argv) {
                 static int mk_on[ACR_GEN1_MAX_FIGHTERS];
                 float sx, sy;
                 const int vslot = view < ACR_GEN1_MAX_FIGHTERS ? view : 0;
-                if (tg_alive && !w->straight && w->kind != ACR_GEN1_BLADE && acr_gen1_in_lock_box(&battle, view, w) &&
+                if (fcs_on && tg_alive && !w->straight && w->kind != ACR_GEN1_BLADE && acr_gen1_in_lock_box(&battle, view, w) &&
                     to_hud(proj, viewm, v3(mk[0], mk[1], mk[2]), g_vw, &sx, &sy)) {
                     if (!mk_on[vslot]) { mk_x[vslot] = sx; mk_y[vslot] = sy; }
                     mk_x[vslot] += (sx - mk_x[vslot]) * 0.25f;

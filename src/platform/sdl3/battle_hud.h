@@ -37,8 +37,8 @@ typedef struct battle_hud_state {
     int heading;             /* the AC's facing, 4096 a turn */
     battle_hud_weapon weapon[BATTLE_HUD_MAX_WEAPONS];
     int weapons, current;
-    int radar_range;         /* 0: no radar fitted: the frame still shows, an X marks
-                                the AC and no blips are drawn */
+    int radar_range;         /* 0: no radar fitted: the game's no-radar screen (square
+                                frame, centre dot), no blips */
     int enemy_dx, enemy_dz;  /* enemy minus own position, world units (engine axes) */
     int enemy_up;            /* how far above (+) or below (-) the AC, world units */
     /* The stage's area boxes on the radar (Phantasma 0x8004E85C): [0] the

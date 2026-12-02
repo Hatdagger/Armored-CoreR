@@ -298,18 +298,22 @@ void battle_hud_draw(const battle_hud_state *s, float hud_w, int frame) {
      * the grey scale square (not turned), the enemy blips, coloured by
      * height (red level, blending to cyan 4,096 above / yellow 4,096 below;
      * shape up or down), and the stage's boundary boxes (inner yellow, the
-     * red limit) clipped to the circle. No radar: no blips or square, an X
-     * at the centre (the owner's design; the game has a dot), and the
-     * boundary lines at a fixed 5,000 to the edge. Teammates keep their own
+     * red limit) clipped to the circle. No radar: the game's no-radar
+     * screen (a square frame, a dot in the middle), no blips or square, and
+     * the boundary lines at a fixed 5,000 to the edge. Teammates keep their own
      * light blue (co-op, ours). */
     {
         const float fx0 = 261, fy0 = 58, fx1 = 307, fy1 = 101;
+        if (s->radar_range > 0) {   /* no radar: the game's no-radar screen is the frame */
         box(R, fx0, fy0, fx1 - fx0, 1, HUD(100, 255, 170), 220, ACR_HUD_ALPHA);
         box(R, fx0, fy1, fx1 - fx0 + 1, 1, HUD(100, 255, 170), 220, ACR_HUD_ALPHA);
         box(R, fx0, fy0, 1, fy1 - fy0, HUD(100, 255, 170), 220, ACR_HUD_ALPHA);
         box(R, fx1, fy0, 1, fy1 - fy0, HUD(100, 255, 170), 220, ACR_HUD_ALPHA);
-        if (g_ready) spr(R, g_layer[0], 160, 16, 48, 48, 260, 56, HUD(64, 120, 24), 255, ACR_HUD_ADD);
-        else box(R, 260, 56, 48, 48, HUD(64, 120, 24), 255, ACR_HUD_ADD);
+        }
+        if (s->radar_range > 0) {   /* no radar: the no-radar screen below instead */
+            if (g_ready) spr(R, g_layer[0], 160, 16, 48, 48, 260, 56, HUD(64, 120, 24), 255, ACR_HUD_ADD);
+            else box(R, 260, 56, 48, 48, HUD(64, 120, 24), 255, ACR_HUD_ADD);
+        }
     }
     {
         const int has_radar = s->radar_range > 0;
@@ -339,9 +343,17 @@ void battle_hud_draw(const battle_hud_state *s, float hud_w, int frame) {
             }
         }
         if (!has_radar) {
-            for (int i = -3; i <= 3; ++i) {   /* the X, 7 x 7 at the centre */
-                box(R, 284 + i, 80 + i, 1, 1, 255, 80, 60, 255, ACR_HUD_ALPHA);
-                box(R, 284 + i, 80 - i, 1, 1, 255, 80, 60, 255, ACR_HUD_ALPHA);
+            /* The game's no-radar screen (PP 0x80087534, ACG1PLUS radar.md
+             * §5b): a plain square frame, 47 x 48, with one dot in the
+             * middle; HUD sheet (1, 73), palette row 501 = layer 1; drawn
+             * where the radar screen goes, with the same tint and blend. */
+            if (g_ready) spr(R, g_layer[1], 1, 73, 47, 48, 260, 56, HUD(64, 120, 24), 255, ACR_HUD_ADD);
+            else {
+                box(R, 261, 56, 46, 1, HUD(64, 120, 24), 255, ACR_HUD_ADD);
+                box(R, 261, 103, 46, 1, HUD(64, 120, 24), 255, ACR_HUD_ADD);
+                box(R, 261, 56, 1, 48, HUD(64, 120, 24), 255, ACR_HUD_ADD);
+                box(R, 306, 56, 1, 48, HUD(64, 120, 24), 255, ACR_HUD_ADD);
+                box(R, 283, 79, 2, 2, HUD(64, 120, 24), 255, ACR_HUD_ADD);
             }
         } else {
             for (int i = 0; i < s->others && i < BATTLE_HUD_MAX_OTHERS; ++i) {   /* co-op: the others first */
