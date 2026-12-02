@@ -1064,6 +1064,21 @@ int main(void) {
         eb.f[0].ac.drained = 0; eb.f[0].ac.energy = 4800;
         acr_gen1_battle_step(&eb, none3, fire);
         EXPECT(eb.f[0].ammo[0] == 200);
+        /* a pair (WG-XW11: two sides a trigger) with energy for one: only one comes out */
+        setup(&eb, 3000);
+        eb.f[0].weapons = 1; eb.f[0].weapon[0] = rifle(); eb.f[0].ammo[0] = 200;
+        eb.f[0].weapon[0].energy = 1; eb.f[0].weapon[0].energy_per_shot = 1000; eb.f[0].weapon[0].pellets = 2;
+        eb.f[0].ac.energy = 28000;
+        acr_gen1_battle_step(&eb, none3, fire);
+        EXPECT(shots_alive(&eb) == 2);
+        setup(&eb, 3000);
+        eb.f[0].weapons = 1; eb.f[0].weapon[0] = rifle(); eb.f[0].ammo[0] = 200;
+        eb.f[0].weapon[0].energy = 1; eb.f[0].weapon[0].energy_per_shot = 1000; eb.f[0].weapon[0].pellets = 2;
+        eb.f[0].ac.energy = 1500;
+        acr_gen1_battle_step(&eb, none3, fire);
+        EXPECT(shots_alive(&eb) == 1 && eb.f[0].ac.energy < 1000);
+        if (shots_alive(&eb) != 1) printf("  pair at low energy: %d shots\n", shots_alive(&eb));
+        eb.f[0].ac.drained = 0;
         /* a solid gun (no cost) still fires with the bar locked */
         eb.f[0].weapon[0].energy_per_shot = 0; eb.f[0].ac.drained = 1;
         acr_gen1_battle_step(&eb, none3, fire);
