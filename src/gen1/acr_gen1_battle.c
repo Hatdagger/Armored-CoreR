@@ -984,6 +984,13 @@ static int launch_from_tube(acr_gen1_battle *b, int i, int wi, int sd, int n, in
     (void)sight_angles_to(b, i, t, &ry, &rp);
     s->yaw = (uint16_t)((me->yaw + tb[4] + ry / 4) & 4095);
     s->pitch = (int16_t)wrap(tb[3] + rp / 4);
+    if (w->flight.kind == 4) {
+        /* The vertical missile (WM-SMSS24): the owner's side-view clip
+         * (2026-12-02) shows it leaving straight up, not along the 45-degree
+         * back-leaning tube its model's point list gives. */
+        s->yaw = me->yaw;
+        s->pitch = 1024 - 16;
+    }
     if (w->spread_yaw) s->yaw = (uint16_t)((s->yaw + rnd(b) % (w->spread_yaw + 1) - w->spread_yaw / 2) & 4095);
     if (w->spread_pitch) s->pitch = (int16_t)wrap(s->pitch + rnd(b) % (w->spread_pitch + 1) - w->spread_pitch / 2);
     int32_t ux, uy, uz;
@@ -1061,13 +1068,11 @@ static void missile_tick(acr_gen1_battle *b, int k) {
         if (fl->kind == 4) {
             /* The vertical missile (0x80089168 -> 0x8008951C): before
              * ignition it doesn't fall. It flies along its heading, 8 a
-             * tick faster up to its top speed, the heading turning toward
-             * the target (with lead, 0x80088F60) at the flight's turn rate:
-             * up out of the launcher, then over onto the target. */
-            if (alive) {
-                s->yaw = (uint16_t)(turn_toward(s->yaw, tyaw, fl->turn) & 4095);
-                s->pitch = (int16_t)wrap(turn_toward(s->pitch, tpitch, fl->turn));
-            }
+             * tick faster up to its top speed. The code reads as turning
+             * toward the target at the flight's turn rate here, but the
+             * owner's side-view MoA clip (2026-12-02) shows a straight climb
+             * for the whole delay (about 20 ticks), then the turn onto the
+             * target once lit: the clip wins, no turn until ignition. */
             const int64_t top = (int64_t)fl->top * 64;
             int64_t sp = isqrt64((uint64_t)((int64_t)s->vx * s->vx + (int64_t)s->vy * s->vy + (int64_t)s->vz * s->vz)) + 8 * 64;
             if (sp > top) sp = top;

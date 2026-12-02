@@ -642,6 +642,22 @@ int main(void) {
                 if (d > 300) ++right;
             }
             EXPECT(left == 1 && right == 1);
+            /* The vertical missile (kind 4, WM-SMSS24): straight up whatever
+             * its tube says, and no turn until it lights (owner's clip). */
+            static const int16_t smss[1][5] = { { -49, 184, -53, 512, -2048 } };
+            setup(&mb, 3000);
+            tw = small_missile();
+            tw.max_locks = 1; tw.ignition = 20;
+            tw.flight = (acr_gen1_flight){ 120, 160, 60, 300, 90, 1024, 4 };
+            tw.tubes[0] = 1;
+            memcpy(tw.tube[0], smss, sizeof smss);
+            mb.f[0].weapons = 1; mb.f[0].weapon[0] = tw; mb.f[0].ammo[0] = 40;
+            while (mb.f[0].ammo[0] == 40) acr_gen1_battle_step(&mb, none, fire);
+            for (int k = 0; k < 10; ++k) acr_gen1_battle_step(&mb, none, idle);
+            int up = 0;
+            for (int k = 0; k < ACR_GEN1_MAX_SHOTS; ++k)
+                if (mb.shot[k].active && mb.shot[k].missile) up = mb.shot[k].pitch > 1000 && mb.shot[k].vy < 0;
+            EXPECT(up);
         }
         /* SP-JAM: locks on a jammer break (5% a tick), so they rarely stack. */
         setup(&mb, 3000);
