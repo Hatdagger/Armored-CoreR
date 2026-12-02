@@ -2,6 +2,19 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-02: Garage turntable: cannons on four legs and caterpillars lean 45 degrees
+
+**Why.** Owner's MoA clips: in the garage, a quad's or tank's grenade launcher leans about 45 degrees; ACR showed
+the battle stowed pose (lying over the shoulder). The menu module (FDAT 206) builds the garage AC from its menu
+models and places each part in `0x80081550`: when the legs are 21 or higher (four legs, caterpillars) and a back unit
+is 28..51 but not 47, it turns it by x 512 (`0x80081B00` legs check, `0x80081B94` the angle). Two-legged ACs keep
+their back units upright.
+
+**Now.** `demo_model_garage_pose` (`demo_model.c`) applies that rule to the set's own copy: the back unit's pivot
+(first joint of aim table 1 / 2) goes to its cannon-stance rest (table 3 / 4) - 1024 + 512, i.e. 45 degrees forward
+of upright. Only the GARAGE > ASSEMBLY / PAINT turntable (`draw_garage_ac`) uses it; battle, hangar and previews
+are unchanged. No re-import. Revert: `git revert` the merge, or put `demo_model_draw` back in `draw_garage_ac`.
+
 ## 2026-12-01: Back units drawn from the AC's own set (quad and tank cannons)
 
 **Why.** Owner: on four-legged and caterpillar ACs the cannons stood straight up, folding barrels hung inside the

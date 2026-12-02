@@ -190,6 +190,30 @@ int demo_model_load_paint(const char *import_dir, int set, const int parts[SLOT_
     return m->ok;
 }
 
+void demo_model_garage_pose(const demo_model *m, acr_pose *pose) {
+    /* The game builds the garage AC from its menu models (MENU_TMD), where a
+     * back unit stands upright, and turns these by x 512 (0x80081B94; the
+     * legs check at 0x80081B00). ACR draws the set's own copy instead:
+     * stowed, it sits a quarter turn back from level (the pivot's rest in
+     * the cannon stance, aim table 3 / 4), so upright + 512 is that rest
+     * - 1024 + 512. The pivot is the first joint of table 1 / 2 (the back
+     * unit raised). */
+    const demo_part_model *legs = &m->part[ACR_PART_LEGS];
+    if (!legs->present || legs->index < 21) return;
+    for (int side = 0; side < 2; ++side) {
+        const demo_part_model *p = &m->part[side ? ACR_PART_BACK_RIGHT : ACR_PART_BACK_LEFT];
+        if (!p->present || p->index < 28 || p->index >= 52 || p->index == 47) continue;
+        const acr_aim_table *raised = &m->anims.aim[1 + side], *level = &m->anims.aim[3 + side];
+        if (!raised->count || !level->count) continue;
+        const int node = raised->joint[0].node;
+        for (int k = 0; k < level->count; ++k)
+            if (level->joint[k].node == node) {
+                pose->rot[node][0] = (int16_t)(level->joint[k].rest[0] - 1024 + 512);
+                break;
+            }
+    }
+}
+
 int demo_core_single_booster(const char *name) {
     return name && (!SDL_strncasecmp(name, "XCL", 3) || !SDL_strncasecmp(name, "XXL", 3));
 }

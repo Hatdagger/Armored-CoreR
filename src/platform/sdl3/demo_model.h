@@ -72,6 +72,13 @@ void demo_model_set_wire(unsigned kinds, uint8_t r, uint8_t g, uint8_t b, uint8_
 void demo_model_draw_pose(const demo_model *m, const acr_pose *pose, float x, float y, float z,
                           float yaw, float scale, const acr_lighting *light);
 
+/* Master of Arena's garage pose (menu module, part placement 0x80081550):
+ * on four legs or caterpillars (legs 21 and up), a back unit 28..51 other
+ * than 47 (the cannons and grenade launcher, the radars but RZ-Fw2) leans
+ * 45 degrees forward from upright. On two legs nothing changes. `pose` comes
+ * in as the animation's (anim 0) and leaves with the lean. */
+void demo_model_garage_pose(const demo_model *m, acr_pose *pose);
+
 /* The AC's box posed by `anim` at `tick` (right, up, forward of its feet,
  * world units at scale 1, facing yaw 0). 0 when nothing is drawn. */
 int demo_model_bounds(const demo_model *m, int anim, unsigned tick, float mn[3], float mx[3]);
