@@ -2,6 +2,19 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-02: The vertical missile steers during its climb again
+
+**Why.** Owner: WM-SMSS24 now hits Green Silo's ceiling, which the original's only does under a wall, and it
+didn't before today. The "climbs straight up until it lights" change (PR #224, from a clip read as a straight
+climb) took out the turn toward the target during the ignition delay; climbing straight for ~20 ticks while
+speeding up took it into the ceiling.
+
+**Now.** `missile_tick`'s kind-4 branch turns toward the target (with lead) at the flight's turn rate while
+coasting again, as the code reads (`0x80089168` -> `0x8008951C`). It still leaves straight up (the raised tube).
+The clip fits this too: the arc bends toward the camera's side, which looks straight-on from there.
+`ACR_REPLAY_RULES` 25; the test now checks it turns over before lighting. Revert: delete the `if (alive)` turn in
+that branch.
+
 ## 2026-12-02: Missile tubes measured on each AC's own raised launcher
 
 **Why.** Owner: "fix the rest of the missiles". This morning's launch-tube change left out the launcher's own

@@ -1071,11 +1071,16 @@ static void missile_tick(acr_gen1_battle *b, int k) {
         if (fl->kind == 4) {
             /* The vertical missile (0x80089168 -> 0x8008951C): before
              * ignition it doesn't fall. It flies along its heading, 8 a
-             * tick faster up to its top speed. The code reads as turning
-             * toward the target at the flight's turn rate here, but the
-             * owner's side-view MoA clip (2026-12-02) shows a straight climb
-             * for the whole delay (about 20 ticks), then the turn onto the
-             * target once lit: the clip wins, no turn until ignition. */
+             * tick faster up to its top speed, the heading turning toward
+             * the target (with lead, 0x80088F60) at the flight's turn rate:
+             * up out of the launcher, then over onto the target. (Taken out
+             * for a few hours on 2026-12-02 from a clip read as a straight
+             * climb; without it the missile climbed into Green Silo's
+             * ceiling, which the original's doesn't: the code was right.) */
+            if (alive) {
+                s->yaw = (uint16_t)(turn_toward(s->yaw, tyaw, fl->turn) & 4095);
+                s->pitch = (int16_t)wrap(turn_toward(s->pitch, tpitch, fl->turn));
+            }
             const int64_t top = (int64_t)fl->top * 64;
             int64_t sp = isqrt64((uint64_t)((int64_t)s->vx * s->vx + (int64_t)s->vy * s->vy + (int64_t)s->vz * s->vz)) + 8 * 64;
             if (sp > top) sp = top;

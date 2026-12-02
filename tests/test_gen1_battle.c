@@ -643,8 +643,8 @@ int main(void) {
             }
             EXPECT(left == 1 && right == 1);
             /* The vertical missile (kind 4, WM-SMSS24): its tube, raised 45
-             * degrees with the selected launcher, stands straight up; no turn
-             * until it lights (owner's side-view clip). */
+             * degrees with the selected launcher, stands straight up, then
+             * it turns over toward the target while still coasting. */
             static const int16_t smss[1][5] = { { -49, 184, -53, 1024, -2048 } };
             setup(&mb, 3000);
             tw = small_missile();
@@ -654,11 +654,15 @@ int main(void) {
             memcpy(tw.tube[0], smss, sizeof smss);
             mb.f[0].weapons = 1; mb.f[0].weapon[0] = tw; mb.f[0].ammo[0] = 40;
             while (mb.f[0].ammo[0] == 40) acr_gen1_battle_step(&mb, none, fire);
-            for (int k = 0; k < 10; ++k) acr_gen1_battle_step(&mb, none, idle);
             int up = 0;
             for (int k = 0; k < ACR_GEN1_MAX_SHOTS; ++k)
-                if (mb.shot[k].active && mb.shot[k].missile) up = mb.shot[k].pitch > 1000 && mb.shot[k].vy < 0;
-            EXPECT(up);
+                if (mb.shot[k].active && mb.shot[k].missile) up = mb.shot[k].pitch > 900;
+            EXPECT(up);                                   /* leaves near vertical */
+            for (int k = 0; k < 10; ++k) acr_gen1_battle_step(&mb, none, idle);
+            int over = 0;
+            for (int k = 0; k < ACR_GEN1_MAX_SHOTS; ++k)
+                if (mb.shot[k].active && mb.shot[k].missile) over = mb.shot[k].pitch < 700;
+            EXPECT(over);                                 /* turning over before it lights */
         }
         /* SP-JAM: locks on a jammer break (5% a tick), so they rarely stack. */
         setup(&mb, 3000);
