@@ -984,12 +984,15 @@ static int launch_from_tube(acr_gen1_battle *b, int i, int wi, int sd, int n, in
     (void)sight_angles_to(b, i, t, &ry, &rp);
     s->yaw = (uint16_t)((me->yaw + tb[4] + ry / 4) & 4095);
     s->pitch = (int16_t)wrap(tb[3] + rp / 4);
-    if (w->flight.kind == 4) {
-        /* The vertical missile (WM-SMSS24): the owner's side-view clip
-         * (2026-12-02) shows it leaving straight up, not along the 45-degree
-         * back-leaning tube its model's point list gives. */
-        s->yaw = me->yaw;
+    if (tb[3] >= 1000) {
+        /* A straight-up tube (WM-SMSS24 raised) has no way of its own to
+         * lean: just short of vertical, toward the target. */
+        s->yaw = (uint16_t)((me->yaw + ry) & 4095);
         s->pitch = 1024 - 16;
+    } else if (s->pitch > 1024 || s->pitch < -1024) {
+        /* over the top: the same direction, turned round */
+        s->pitch = (int16_t)(s->pitch > 0 ? 2048 - s->pitch : -2048 - s->pitch);
+        s->yaw = (uint16_t)((s->yaw + 2048) & 4095);
     }
     if (w->spread_yaw) s->yaw = (uint16_t)((s->yaw + rnd(b) % (w->spread_yaw + 1) - w->spread_yaw / 2) & 4095);
     if (w->spread_pitch) s->pitch = (int16_t)wrap(s->pitch + rnd(b) % (w->spread_pitch + 1) - w->spread_pitch / 2);

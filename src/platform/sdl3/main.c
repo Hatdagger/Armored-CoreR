@@ -623,6 +623,78 @@ static void draw_aimed(int who, const demo_model *m, acr_pose *pose, Uint64 now,
     demo_model_draw_pose(m, pose, x, y, z, yaw, ACR_GEN1_MODEL_SCALE, &g_light);
 }
 
+/* Missile launch tubes on fighter who's own model (2026-12-02): standing
+ * (animation 0, tick 0) with the launcher's aim table settled, as the game
+ * reads them off the drawn AC (VS 0x800815A4 -> 0x8005A8D4). Aim tables 1 /
+ * 2 tip a selected one-slot launcher's mount 45 degrees forward (fixed), so
+ * WM-SMSS24's back-leaning tube stands straight up and the others come
+ * down toward level; the mount sits where these legs put it. Replaces the
+ * part file's two-legged bind-pose tubes; kept to a grid (8 units, 8 /
+ * 4096) so two kinds of machine land on the same numbers online. */
+static void fighter_tubes(int who, acr_gen1_fighter *f) {
+    const demo_model *m = &g_model[who];
+    if (!m->ok) return;
+    for (int w = 0; w < f->weapons && w < ACR_GEN1_MAX_WEAPONS; ++w) {
+        acr_gen1_weapon *wp = &f->weapon[w];
+        if (wp->kind != ACR_GEN1_MISSILE || wp->mount == ACR_GEN1_MOUNT_HAND) continue;
+        acr_pose rest, pose;
+        acr_pose_play(&m->skel, &m->anims, 0, 0, &rest);
+        pose = rest;
+        if (wp->aim_table != 255) {
+            acr_aim_state st;
+            const int16_t level[3] = { 0, 0, 0 };
+            acr_aim_reset(&st);
+            acr_aim_apply(&st, &m->skel, &m->anims, wp->aim_table, level, 0.0f, &pose);
+            pose = rest;
+            acr_aim_apply(&st, &m->skel, &m->anims, wp->aim_table, level, 1000.0f, &pose);
+        }
+        /* Side A / B: arms' forearms 0 / 4, back left / right piece 0 (A is
+         * the shoulder worn on; a two-slot unit's A the left). Swapped when
+         * the measured sides say otherwise (A is left unless back_side 1). */
+        int kind[2], piece[2];
+        if (wp->mount == ACR_GEN1_MOUNT_ARMS) { kind[0] = kind[1] = ACR_PART_ARMS; piece[0] = 0; piece[1] = 4; }
+        else {
+            kind[0] = wp->back_side == 1 ? ACR_PART_BACK_RIGHT : ACR_PART_BACK_LEFT;
+            kind[1] = wp->back_side == 1 ? ACR_PART_BACK_LEFT : ACR_PART_BACK_RIGHT;
+            piece[0] = piece[1] = 0;
+        }
+        const int want[2] = { wp->volley_a, wp->volley_b };
+        int16_t got[2][3][5];
+        int n_got[2] = { 0, 0 };
+        float side_x[2] = { 0, 0 };
+        for (int sd = 0; sd < 2; ++sd) {
+            for (int n = 0; n < want[sd] && n < 3; ++n) {
+                float b[3], t[3];
+                if (!demo_model_tube(m, &pose, kind[sd], piece[sd], n, ACR_GEN1_MODEL_SCALE, b, t)) break;
+                const float dr = t[0] - b[0], du = t[1] - b[1], da = t[2] - b[2];
+                int16_t *o = got[sd][n];
+                for (int c = 0; c < 3; ++c) o[c] = (int16_t)(SDL_lroundf(b[c] / 8.0f) * 8);
+                o[3] = (int16_t)(SDL_lroundf(atan2f(du, sqrtf(dr * dr + da * da)) * 2048.0f / SDL_PI_F / 8.0f) * 8);
+                o[4] = (int16_t)(SDL_lroundf(atan2f(dr, da) * 2048.0f / SDL_PI_F / 8.0f) * 8);
+                side_x[sd] += b[0];
+                n_got[sd] = n + 1;
+            }
+        }
+        const int a_left = wp->mount == ACR_GEN1_MOUNT_ARMS || wp->back_side != 1;
+        int swap = 0;
+        if (n_got[0] && n_got[1] && n_got[0] >= want[1] && n_got[1] >= want[0])
+            swap = a_left ? side_x[0] > side_x[1] : side_x[0] < side_x[1];
+        for (int sd = 0; sd < 2; ++sd) {
+            const int from = swap ? 1 - sd : sd;
+            if (!want[sd]) continue;
+            if (n_got[from] < want[sd]) { wp->tubes_posed = 0; goto next; }   /* keep the part file's */
+        }
+        for (int sd = 0; sd < 2; ++sd) {
+            const int from = swap ? 1 - sd : sd;
+            if (!want[sd]) continue;
+            SDL_memcpy(wp->tube[sd], got[from], sizeof got[from]);
+            wp->tubes[sd] = (uint8_t)want[sd];
+        }
+        wp->tubes_posed = 1;
+    next:;
+    }
+}
+
 /* Online: every weapon's muzzle measured on fighter who's standing model
  * (animation 0, tick 0), into its weapon data, so the shots leave the gun on
  * both PCs alike (the drawn muzzle differs per PC and can't feed the match). */
@@ -2399,6 +2471,7 @@ int main(int argc, char **argv) {
             f_->weapon[w_] = d_->weapon[w_];                                          \
             f_->ammo[w_] = d_->weapon[w_].ammo;                                       \
         }                                                                             \
+        fighter_tubes(i_, f_);                                                        \
         f_->current = 0;                                                              \
         if (i_ == 0 && SDL_getenv("ACR_WEAPON") &&    /* testing: start on weapon N */  \
             SDL_atoi(SDL_getenv("ACR_WEAPON")) < f_->weapons)                           \

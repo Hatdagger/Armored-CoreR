@@ -2,6 +2,32 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-02: Missile tubes measured on each AC's own raised launcher
+
+**Why.** Owner: "fix the rest of the missiles". This morning's launch-tube change left out the launcher's own
+pose and used the two-legged launch height on every AC.
+
+**Found.** A selected one-slot missile launcher plays aim table 1 (right shoulder 2): its mount turns +512 about x
+(45 degrees, fixed, every one of the 72 sets). The game reads the tubes off that drawn pose, so the raise is part
+of every launch: WM-SMSS24's 45-degree back-leaning tube stands straight up (as the owner's side-view clip shows,
+now from the data), WM-PS-2 1 / 20 / 34 degrees up, WM-P4001 19 up and 19 out each side, MVG404 9 up, WM-X201
+level. Two-slot units (no aim table) and weapon arms point straight ahead. The tube points are the same in every
+set's copy; only the mount moves (quads about 30 units lower than two legs, caterpillars about 60).
+
+**Now.**
+- `acr_models_moa.c`: launcher pieces (back units' piece 0, weapon arms' 0 / 4) get `#tube` lines in their obj,
+  in the vertices' own space. `demo_model` loads them; `demo_model_tube` poses one as drawn.
+- `main.c` `fighter_tubes` (in `SETUP_FIGHTER`): each missile weapon's tubes measured on the fighter's own
+  model, standing with its aim table settled, to an 8-unit / 8-step grid (two kinds of machine agree online);
+  `acr_gen1_weapon.tubes_posed` = 1.
+- Parts files (`tubes v2`): one-slot back units' headings raised 45 degrees too, for when no model is loaded.
+- `launch_from_tube`: a straight-up tube leaves just short of vertical toward the target; a heading pushed past
+  vertical is turned round. This morning's WM-SMSS24 straight-up override is gone (the data gives it).
+- `acr_import_refresh`: parts without "tubes v2" and models without `#tube` in back-left 11's piece 0 are
+  imported again on the next start (mail "MISSILE LAUNCHER TUBES"). Tests updated to the raised data.
+- Still left out: the live aim (the raise is fixed, so one-slot launchers have none; nothing else tilts).
+Revert: drop the `fighter_tubes` call in `SETUP_FIGHTER` (the parts files' tubes then apply).
+
 ## 2026-12-02: The vertical missile climbs straight up until it lights
 
 **Why.** Owner's side-view MoA clip of WM-SMSS24 (the camera side-on, the target off to the right): the missile

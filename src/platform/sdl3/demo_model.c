@@ -129,6 +129,13 @@ static int load_part(const char *models, int kind, int index, int set, const uin
         char *obj = load_text(path);
         if (obj && acr_obj_parse(obj, &p->mtl, &p->piece[k]))
             p->marker[k] = p->piece[k].tri_count == 1 && !p->mtl.m[p->piece[k].material[0]].textured;
+        p->tubes[k] = 0;
+        for (const char *t = obj ? SDL_strstr(obj, "\n#tube ") : NULL; t && p->tubes[k] < 3;
+             t = SDL_strstr(t + 1, "\n#tube ")) {
+            char *q = (char *)t + 7;
+            for (int c = 0; c < 6; ++c) p->tube[k][p->tubes[k]][c] = (short)SDL_strtol(q, &q, 10);
+            p->tubes[k]++;
+        }
         SDL_free(obj);
     }
     p->pieces = pieces;
@@ -344,6 +351,38 @@ int demo_model_part_tip(const demo_model *m, const acr_pose *pose, unsigned kind
         }
     }
     return found;
+}
+
+int demo_model_tube(const demo_model *m, const acr_pose *pose, int kind, int piece, int n, float scale,
+                    float base[3], float tip[3]) {
+    if (!m->ok || kind < 0 || kind >= ACR_PART_KINDS) return 0;
+    const demo_part_model *p = &m->part[kind];
+    if (!p->present || piece < 0 || piece >= p->pieces || n < 0 || n >= p->tubes[piece]) return 0;
+    float mat[ACR_SKEL_MAX_NODES][12];
+    acr_pose_matrices(&m->skel, pose, mat);
+    for (int i = 0; i < m->skel.count; ++i) {
+        const acr_skel_node *node = &m->skel.node[i];
+        if (node->draw_kind != kind || node->draw_piece != piece) continue;
+        const float *M = mat[i];
+        float d[3] = { 0, 0, 0 };     /* as demo_model_draw_pose */
+        if (p->has_joint[piece]) {
+            const int *jt = p->joint[piece];
+            d[0] = (float)(node->pos[0] + jt[0]);
+            d[1] = -(float)(node->pos[1] + jt[1]);
+            d[2] = -(float)(node->pos[2] + jt[2]);
+        }
+        d[0] += p->shift_x[piece];
+        const short *t = p->tube[piece][n];
+        for (int e = 0; e < 2; ++e) {
+            const float vx = t[3 * e] + d[0], vy = t[3 * e + 1] + d[1], vz = t[3 * e + 2] + d[2];
+            float *o = e ? tip : base;
+            o[0] = -(M[0] * vx + M[1] * vy + M[2] * vz + M[3]) * scale;
+            o[1] = (M[4] * vx + M[5] * vy + M[6] * vz + M[7]) * scale;
+            o[2] = (M[8] * vx + M[9] * vy + M[10] * vz + M[11]) * scale;
+        }
+        return 1;
+    }
+    return 0;
 }
 
 /* Each posed vertex of the parts in `kinds` (right, up, forward, world

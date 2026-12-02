@@ -578,6 +578,25 @@ static int write_part_mesh(out_ctx *c, const cat_info *cat, unsigned index, cons
             fprintf(f, "v %d %d %d\n", s16(v) + offset[pc][0], -(s16(v + 2) + offset[pc][1]),
                     -(s16(v + 4) + offset[pc][2]));
         }
+        /* Missile launch tubes (2026-12-02): the launch (VS 0x800815A4 ->
+         * 0x8005A8D4) reads tube n from the piece's point list (the record's
+         * 7th word): base at list + 8 + 32n, tip at list + 24 + 32n. In the
+         * vertices' own space, so the game poses them as it draws (the
+         * selected launcher's raise, aim tables 1 / 2, included). Back units'
+         * piece 0 and the weapon arms' forearms (pieces 0, 4); up to 3. */
+        if (((cat->role == ACR_MOA_BACK_LEFT || cat->role == ACR_MOA_BACK_RIGHT) && pc == 0) ||
+            (cat->role == ACR_MOA_ARMS && (pc == 0 || pc == 4))) {
+            const size_t list = 0x18 + (size_t)u32(m + ob + 24);
+            for (unsigned n = 0; n < 3 && list + 24 + 32 * (size_t)n + 6 <= size; ++n) {
+                const uint8_t *b = m + list + 8 + 32 * n, *t = m + list + 24 + 32 * n;
+                int ok = 1;
+                for (int k = 0; k < 3; ++k) ok &= abs(s16(b + 2 * k)) <= 2000 && abs(s16(t + 2 * k)) <= 2000;
+                if (!ok || (s16(b) == s16(t) && s16(b + 2) == s16(t + 2) && s16(b + 4) == s16(t + 4))) break;
+                fprintf(f, "#tube %d %d %d %d %d %d\n", s16(b) + offset[pc][0], -(s16(b + 2) + offset[pc][1]),
+                        -(s16(b + 4) + offset[pc][2]), s16(t) + offset[pc][0], -(s16(t + 2) + offset[pc][1]),
+                        -(s16(t + 4) + offset[pc][2]));
+            }
+        }
         for (uint32_t i = 0; i < nn; ++i) {
             const uint8_t *v = m + 0x18 + nt + 8 * i;
             fprintf(f, "vn %.5f %.5f %.5f\n", s16(v) / 4096.0, -s16(v + 2) / 4096.0, -s16(v + 4) / 4096.0);

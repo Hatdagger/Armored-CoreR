@@ -101,6 +101,9 @@ typedef struct acr_gen1_weapon {
      * tubes[side] 0: an older import, the stand-in (toward the target). */
     uint8_t  tubes[2];
     int16_t  tube[2][3][5];
+    /* 1: the tubes were measured on the AC's own posed model (the launcher's
+     * raise included); 0: the part file's two-legged bind pose. */
+    uint8_t  tubes_posed;
     uint8_t  auto_launch;   /* SP-M/AUTO: fires by itself when the locks are full */
     acr_gen1_flight flight, split;   /* split: the four a kind-3 missile breaks into */
     /* Energy guns / cannons (2026-12-01): weapon detail +0xA, x 3 / 4 with

@@ -207,7 +207,9 @@ leave along the launcher's own tubes (`0x800815A4` -> `0x80078888` ->
 piece's point list (base list + 8 + 32n, tip list + 24 + 32n); the start
 heading is the tube's plus a quarter of the lock's direction plus the
 spread (XCS-9900 + 0xC0 up). `acr-import` writes them as `tubes_left` /
-`tubes_right` (CHANGELOG 2026-12-02);
+`tubes_right`; the tubes are read off the drawn AC, so a selected
+one-slot launcher's raise (aim table 1 / 2, +512 about x) is part of
+them (CHANGELOG 2026-12-02);
 at ignition it thrusts along its heading up to the top speed, the heading
 turning at most "turn" toward the target. Once the target has been inside
 the cone, leaving it makes the missile **give up for good** (it flies on,

@@ -29,6 +29,10 @@ typedef struct demo_part_model {
     uint32_t texture;                 /* this part's own texture.png, 0 = none */
     /* Extra model-space x added to a piece as drawn (demo_model_single_booster). */
     float shift_x[DEMO_MAX_PIECES];
+    /* Missile launch tubes ("#tube" lines in the piece's obj, acr-import
+     * 2026-12-02): base then tip, in the vertices' space; tubes[k] 0 = none. */
+    int tubes[DEMO_MAX_PIECES];
+    short tube[DEMO_MAX_PIECES][3][6];
 } demo_part_model;
 
 typedef struct demo_model {
@@ -87,6 +91,13 @@ int demo_model_bounds(const demo_model *m, int anim, unsigned tick, float mn[3],
  * posed: right, up and forward of the AC's feet, in world units (`scale`
  * as drawn). Where a weapon's shots leave from. 0 when none is drawn. */
 int demo_model_part_tip(const demo_model *m, const acr_pose *pose, unsigned kinds, float scale, float out[3]);
+
+/* Launch tube n of piece `piece` of part kind `kind` (ACR_PART_*), posed:
+ * base and tip, right / up / forward of the AC's feet in world units at
+ * `scale`, as demo_model_part_tip. 0 when that piece isn't drawn or has no
+ * such tube (an older import). */
+int demo_model_tube(const demo_model *m, const acr_pose *pose, int kind, int piece, int n, float scale,
+                    float base[3], float tip[3]);
 
 /* The posed box of the parts in `kinds` (right, up, forward of the AC's
  * feet, world units at `scale`), only vertices on one side when `side` is

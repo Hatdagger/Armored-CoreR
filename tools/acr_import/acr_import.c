@@ -486,11 +486,30 @@ int acr_import_refresh_notify(const char *out_dir, void (*before)(void *ctx), vo
     {
         char head[8192] = "";
         if ((f = fopen(probe, "rb"))) { head[fread(head, 1, sizeof head - 1, f)] = 0; fclose(f); f = NULL; }
-        if (head[0] && !strstr(head, "\ntubes_left")) {
+        /* (later the same day: "tubes v2", the selected launcher's raise) */
+        if (head[0] && !strstr(head, "tubes v2")) {
             uint32_t parts = 0;
             snprintf(dir, sizeof dir, "%s/parts", out_dir);
             if (begin() && acr_export_moa_parts(menu, dir, &parts, err, sizeof err)) done |= 1024;
         }
+    }
+    /* 2026-12-02: the launch tubes in the launcher pieces' meshes ("#tube"
+     * lines), posed by the game as it draws: imports without them in
+     * WM-PS-2's back-left piece get the part models again. */
+    snprintf(probe, sizeof probe, "%s/models/back-left/11/piece0.obj", out_dir);
+    {
+        char *text = NULL;
+        if ((f = fopen(probe, "rb"))) {
+            text = malloc(1u << 20);
+            if (text) text[fread(text, 1, (1u << 20) - 1, f)] = 0;
+            fclose(f); f = NULL;
+        }
+        if (text && text[0] && !strstr(text, "\n#tube ")) {
+            uint32_t parts = 0, sets = 0;
+            snprintf(dir, sizeof dir, "%s/models", out_dir);
+            if (begin() && acr_export_moa_models(menu, unpacked, dir, &parts, &sets, err, sizeof err)) done |= 1024;
+        }
+        free(text);
     }
     g_refresh_before = NULL;
     return done;
