@@ -1342,6 +1342,38 @@ int main(void) {
         EXPECT(vb.shot[si].active && top_y < y_launch - 300 * 64);
     }
 
+    /* The split missile (flight kind 3) breaks into four 6 ticks after it
+     * lights: two at its pitch, two 0x200 above it (MoA 0x8008939C: the
+     * game's -0x200 is up). None of the four may point below the parent. */
+    {
+        static acr_gen1_battle sb;
+        setup(&sb, 4000);
+        acr_gen1_weapon sm = small_missile();
+        sm.flight = (acr_gen1_flight){ 120, 160, 60, 300, 90, 1024, 3 };
+        sm.split = (acr_gen1_flight){ 50, 60, 80, 350, 110, 1024, 0 };
+        sm.ignition = 4;
+        sb.f[0].weapons = 1; sb.f[0].weapon[0] = sm; sb.f[0].ammo[0] = 40;
+        int k = 0;
+        while (!shots_alive(&sb) && k++ < 200) acr_gen1_battle_step(&sb, none, fire);
+        int si = -1;
+        for (int q = 0; q < ACR_GEN1_MAX_SHOTS; ++q) if (sb.shot[q].active && sb.shot[q].flight.kind == 3) si = q;
+        EXPECT(si >= 0);
+        int16_t parent_pitch = 0;
+        for (int t = 0; t < 30 && si >= 0 && sb.shot[si].active && sb.shot[si].flight.kind == 3; ++t) {
+            parent_pitch = sb.shot[si].pitch;
+            acr_gen1_battle_step(&sb, none, idle);
+        }
+        int kids = 0, raised = 0;
+        for (int q = 0; q < ACR_GEN1_MAX_SHOTS; ++q) {
+            const acr_gen1_shot *c = &sb.shot[q];
+            if (!c->active || !c->missile || c->flight.kind != 0) continue;
+            ++kids;
+            EXPECT(c->pitch >= parent_pitch - 2 * 110);           /* none dives (a tick's turn either way) */
+            if (c->pitch > parent_pitch + 0x200 - 2 * 110) ++raised;
+        }
+        EXPECT(kids == 4 && raised == 2);
+    }
+
     /* Missile blasts (MoA 0x800896A0 -> 0x8008C50C): flight kinds 2-7 end
      * in an explosion (#5, WM-AT's kind 5: #18) worth attack / 8 more;
      * small missiles (kind 0) don't. */
