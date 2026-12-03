@@ -551,8 +551,9 @@ int main(void) {
          * stage objects and the stage code): the starts are inside; a walk
          * straight out from start 1 ends out of area (or at a wall). Green
          * Silo has none. */
-        for (int si = 0; si < 4; ++si) {
-            static const int ids[4] = { 25, 27, 36, 39 };
+        for (int si = 0; si < 5; ++si) {
+            /* 32 (Snow Bunkers) is link-only: its boxes come from its link code. */
+            static const int ids[5] = { 25, 27, 36, 39, 32 };
             char p1[1024], p2[1024], p3[1024];
             snprintf(p1, sizeof p1, "%s/%02d/collision.obj", dir, ids[si]);
             snprintf(p2, sizeof p2, "%s/%02d/collision.txt", dir, ids[si]);
@@ -611,6 +612,55 @@ int main(void) {
                 printf("stage %d: walking out from start 1 -> %d, %d, %d after %d ticks, warned %d, result %d\n",
                        ids[si], b.f[0].ac.x / 64, b.f[0].ac.y / 64, b.f[0].ac.z / 64, tk, warned,
                        acr_gen1_battle_result(&b, 0));
+                if (ids[si] == 32) EXPECT(warned && acr_gen1_battle_result(&b, 0));   /* no wall: the boxes end it */
+            }
+            free(o); free(g); free(t);
+            acr_gen1_stage_free(&sg);
+        }
+
+        /* The four stages added to the arena and versus lists (owner,
+         * 2026-12-02): Pillar Hall (22), Dark Warehouse (26), Seabed (29),
+         * Snow Bunkers (32). 26 and 32 have no fight code on the disc, but
+         * their maps, collision and starts are all there. Each start stands
+         * on a floor, and two computer pilots fight two minutes without
+         * leaving the stage's own extent or dropping under its lowest floor. */
+        for (int si = 0; si < 4; ++si) {
+            static const int ids[4] = { 22, 26, 29, 32 };
+            char p1[1024], p2[1024], p3[1024];
+            snprintf(p1, sizeof p1, "%s/%02d/collision.obj", dir, ids[si]);
+            snprintf(p2, sizeof p2, "%s/%02d/collision.txt", dir, ids[si]);
+            snprintf(p3, sizeof p3, "%s/%02d/stage.toml", dir, ids[si]);
+            char *o = read_text(p1), *g = read_text(p2), *t = read_text(p3);
+            acr_gen1_stage sg;
+            memset(&sg, 0, sizeof sg);
+            const int ok = o && g && t && acr_gen1_stage_parse(o, &sg) && acr_gen1_stage_parse_game(g, &sg);
+            EXPECT(ok);
+            int32_t start[2][4] = { { 0 } };
+            for (int k = 0; ok && k < 2; ++k) {
+                char key[16];
+                snprintf(key, sizeof key, "start_%d = [", k + 1);
+                const char *p = strstr(t, key);
+                EXPECT(p && sscanf(p + strlen(key), "%d, %d, %d, %d", &start[k][0], &start[k][1], &start[k][2],
+                                   &start[k][3]) == 4);
+                int32_t fy = 0;
+                const int on = acr_gen1_stage_floor(&sg, start[k][0], start[k][2], start[k][1] - 200, &fy);
+                printf("stage %d: start %d at %d, %d, %d, floor %d\n", ids[si], k + 1, start[k][0], start[k][1],
+                       start[k][2], on ? fy : 99999);
+                EXPECT(on && fy >= start[k][1] - 120 && fy <= start[k][1] + 2);   /* Snow Bunkers' starts are 25 under its floor: within a step */
+            }
+            if (ok) {
+                acr_gen1_ac_def sdef = make_def(&sg);
+                int32_t far, low, ap[2];
+                ai_fight(&sg, &sdef, start, &far, &low, ap);
+                int32_t reach = 0;
+                for (int k = 0; k < 3; k += 2) {
+                    if (-sg.lo[k] > reach) reach = -sg.lo[k];
+                    if (sg.hi[k] > reach) reach = sg.hi[k];
+                }
+                printf("stage %d AI fight: farthest from the middle %d (stage reaches %d), lowest feet %d "
+                       "(floor bottom %d), AP %d / %d\n",
+                       ids[si], far, reach, low, sg.hi[1], ap[0], ap[1]);
+                EXPECT(far <= reach * 1415 / 1000 && low <= sg.hi[1]);
             }
             free(o); free(g); free(t);
             acr_gen1_stage_free(&sg);

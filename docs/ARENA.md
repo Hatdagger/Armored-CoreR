@@ -202,6 +202,21 @@ the PS1's short draw distance), so it stays off.
   the sky without a hard edge. This is not the PS1's fog (that stays off);
   inside the arenas nothing is close enough to be touched by it.
 - Needs a re-import for the far planes (`far.obj`); the skies need none.
+- **Added 2026-12-02:** Snow Bunkers (lavender into a pale haze, light
+  cloud) and Seabed (lit water above, deep blue below, faint light
+  patches), coloured from each stage's own preview picture on the disc
+  (MENU_TIM entry 9 + stage - 20). Not yet seen in the game: adjust in
+  `k_backdrops` after a look.
+
+## More stages (2026-12-02)
+
+Pillar Hall (22), Dark Warehouse (26), Seabed (29) and Snow Bunkers (32)
+are in the arena's stage list and the versus stage list (both hubs'
+VERSUS offer and the network screen), owner's pick. 26 and 32 are link-cable-only stages on the disc
+(no arena or VS code). Snow Bunkers' perimeter (out of area) is read from
+its link code, so **it needs a re-import**. `test_gen1_stage` checks each
+one: starts on a floor, a two-minute computer fight stays inside, and a
+walk out of Snow Bunkers ends out of area.
 
 ## Still to do (step 7)
 
