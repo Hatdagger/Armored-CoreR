@@ -158,7 +158,7 @@ void acr_gen1_community_foe(const acr_gen1_community *s, int i, acr_gen1_rogue_f
             out->colours[k][ch] = (uint8_t)(v > 63 ? 63 : v);
         }
     acr_gen1_ai_preset(&out->ai, ACR_GEN1_AI_BALANCED);
-    out->ai.brain = ACR_GEN1_BRAIN_UTILITY;   /* the older hard AI (owner, 2026-12-01), whatever SETTINGS > AI says */
+    out->ai.brain = ACR_GEN1_BRAIN_UTILITY;   /* the older hard AI (owner, 2026-12-01), always: Community Arena and any made-up arenas we add fly our own AI */
     snprintf(out->pilot, sizeof out->pilot, "%s", e->b.pilot_name);
     snprintf(out->ac, sizeof out->ac, "%s", e->b.ac_name);
     snprintf(out->about, sizeof out->about,

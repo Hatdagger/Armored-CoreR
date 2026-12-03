@@ -9,7 +9,6 @@
 #include <string.h>
 
 #include "../../render/acr_render.h"
-#include "../../gen1/acr_gen1_ai.h"
 
 #define WHITE UI_WHITE
 #define DIM UI_DIM
@@ -75,8 +74,10 @@ void settings_load(void) {
     s->fx_volume = file_value(t, "fight_volume", s->fx_volume, 0, 10);
     s->menu_volume = file_value(t, "menu_volume", s->menu_volume, 0, 10);
     s->music_volume = file_value(t, "music_volume", s->music_volume, 0, 10);
-    s->ai_utility = file_value(t, "ai_utility", s->ai_utility, 0, 1);
-    s->ai_style = file_value(t, "ai_style", s->ai_style, 0, 2);
+    /* ai_utility / ai_style are no longer read (2026-12-03, user: the player
+     * doesn't need to set the AI): computer pilots always fly the original
+     * brain in each opponent's own disc style. A settings.toml that still has
+     * those lines is ignored there, so an old ai_utility = 1 can't stick. */
     s->gen2_test = file_value(t, "gen2_test_opponent", s->gen2_test, 0, 2);
     /* "maps_as_on_disc", not the older "map_side": until 2026-11-30 every visit to
      * SETTINGS wrote map_side = 0 (the short list above), so that line says
@@ -105,15 +106,13 @@ int settings_save(void) {
         "fight_volume     = %d   # 0..10\n"
         "menu_volume      = %d   # 0..10\n"
         "music_volume     = %d   # 0..10\n"
-        "ai_utility       = %d   # 0 original arena AI, 1 ACR utility brain (hard) everywhere\n"
-        "ai_style         = %d   # original AI: 0 each opponent's own disc, 1 Phantasma, 2 Master of Arena\n"
         "gen2_test_opponent = %d # AC TEST opponent: 0 Gen 1, 1 AC2 test AC still, 2 AC2 test AC with AI (Gen 2)\n"
         "maps_as_on_disc  = %d   # 1 maps as on the discs (standard), 0 the old mirrored maps (before 2026-11-29)\n"
         "hud_color        = %d   # fight HUD colour in place of green: 0 green, 1 cyan, 2 blue, 3 purple, 4 pink, 5 white\n"
         "lock_sight       = %d   # FCS lock sight: 0 small (the game's), 1 medium, 2 large (thicker inward, same lock area)\n"
         "auto_save        = %d   # 1 the game saves by itself, 0 only DATA > SAVE writes the save\n",
         g_settings.fullscreen, g_settings.window, w, h, g_settings.hud_wide, g_settings.smooth_anim,
-        g_settings.fx_volume, g_settings.menu_volume, g_settings.music_volume, g_settings.ai_utility, g_settings.ai_style, g_settings.gen2_test,
+        g_settings.fx_volume, g_settings.menu_volume, g_settings.music_volume, g_settings.gen2_test,
         g_settings.world_mirror, g_settings.hud_color, g_settings.lock_sight, g_settings.autosave);
     return n > 0 && n < (int)sizeof text && SDL_SaveFile(path, text, (size_t)n);
 }
@@ -125,9 +124,11 @@ enum { A_FIGHT, A_MENU, A_MUSIC, A_COUNT };
 #ifndef ACR_GEN2
 #define ACR_GEN2 0
 #endif
-/* TEST OPPONENT (Gen 2 test AC) only with the ACR_GEN2 build option. */
-enum { I_BRAIN, I_STYLE, I_GEN2, I_ALL };
-#define I_COUNT (ACR_GEN2 ? I_ALL : I_GEN2)
+/* Page 2 (SETTINGS_PAGE_AI): AI BRAIN and AI STYLE were taken off
+ * (2026-12-03); what's left is TEST OPPONENT (Gen 2 test AC), only with the
+ * ACR_GEN2 build option. Gen 1 builds don't list the page at all (garage.c). */
+enum { I_GEN2, I_ALL };
+#define I_COUNT (ACR_GEN2 ? I_ALL : 0)
 
 static int rows(const settings_ui *ui) {
     return (ui->page == SETTINGS_PAGE_AI ? I_COUNT : ui->page ? A_COUNT : V_COUNT) + 2;   /* + STANDARD, BACK */
@@ -158,9 +159,7 @@ static void change(settings_ui *ui, int dir) {
         default: return;
         }
     } else if (ui->page == SETTINGS_PAGE_AI) {
-        if (ui->cur == I_BRAIN) s->ai_utility = !s->ai_utility;
-        else if (ui->cur == I_STYLE) s->ai_style = (s->ai_style + dir + 3) % 3;
-        else s->gen2_test = (s->gen2_test + dir + 3) % 3;
+        s->gen2_test = (s->gen2_test + dir + 3) % 3;
     } else {
         int *v = ui->cur == A_FIGHT ? &s->fx_volume : ui->cur == A_MENU ? &s->menu_volume : &s->music_volume;
         *v = SDL_clamp(*v + dir, 0, 10);
@@ -184,7 +183,7 @@ int settings_input(settings_ui *ui, garage_action a) {
     if (ui->cur == values) {   /* STANDARD: this page's defaults */
         const game_settings d = SETTINGS_STANDARD;
         if (ui->page == SETTINGS_PAGE_AI) {
-            g_settings.ai_utility = d.ai_utility; g_settings.ai_style = d.ai_style; g_settings.gen2_test = d.gen2_test;
+            g_settings.gen2_test = d.gen2_test;
         } else if (ui->page == 0) {
             g_settings.fullscreen = d.fullscreen; g_settings.window = d.window;
             g_settings.hud_wide = d.hud_wide; g_settings.smooth_anim = d.smooth_anim;
@@ -236,11 +235,11 @@ void settings_draw(settings_ui *ui, float hud_w, int elapsed_ms) {
     const float w = 460, lx = hud_w * 0.5f - w * 0.5f;
     const int n = rows(ui), values = n - 2;
     ui_back(hud_w);
-    ui_header(hud_w, "SYSTEM", ui->page == SETTINGS_PAGE_AI ? "AI PILOTS" : ui->page ? "SOUND" : "DISPLAY", NULL);
+    ui_header(hud_w, "SYSTEM", ui->page == SETTINGS_PAGE_AI ? "TEST OPPONENT" : ui->page ? "SOUND" : "DISPLAY", NULL);
     ui_panel(lx, 40, w, 50 + n * 22.0f);
     static const char *const k_video[V_COUNT] = { "DISPLAY", "WINDOW SIZE", "FIGHT HUD", "HUD COLOR", "LOCK SIGHT", "ANIMATION", "MAP SIDE" };
     static const char *const k_audio[A_COUNT] = { "FIGHT SOUNDS", "MENU SOUNDS", "MUSIC" };
-    static const char *const k_ai[I_ALL] = { "AI BRAIN", "AI STYLE", "TEST OPPONENT" };
+    static const char *const k_ai[I_ALL] = { "TEST OPPONENT" };
     char line[64];
     for (int r = 0; r < n; ++r) {
         const float y = 56 + r * 22.0f;
@@ -252,9 +251,7 @@ void settings_draw(settings_ui *ui, float hud_w, int elapsed_ms) {
         if (r >= values) continue;
         const char *value = line;
         if (ui->page == SETTINGS_PAGE_AI) {
-            if (r == I_BRAIN) SDL_snprintf(line, sizeof line, "< %s >", acr_gen1_ai_brain_name(g_settings.ai_utility ? ACR_GEN1_BRAIN_UTILITY : ACR_GEN1_BRAIN_ORIGINAL));
-            else if (r == I_STYLE) SDL_snprintf(line, sizeof line, "< %s >", acr_gen1_ai_style_name(g_settings.ai_style));
-            else SDL_snprintf(line, sizeof line, "< %s >", g_settings.gen2_test == 2 ? "GEN 2 TEST AC, AI" : g_settings.gen2_test ? "GEN 2 TEST AC, STILL" : "GEN 1");
+            SDL_snprintf(line, sizeof line, "< %s >", g_settings.gen2_test == 2 ? "GEN 2 TEST AC, AI" : g_settings.gen2_test ? "GEN 2 TEST AC, STILL" : "GEN 1");
             acr_hud_text(lx + 160, y, line, sel ? 0xff : 0xe4, sel ? 0xec : 0xe0, sel ? 0xc8 : 0xd4);
             continue;
         }
@@ -283,17 +280,10 @@ void settings_draw(settings_ui *ui, float hud_w, int elapsed_ms) {
     }
     const float fy = 56 + n * 22.0f + 6;
     ui_footer(hud_w, "UP/DOWN CHOOSE   LEFT/RIGHT CHANGE   B BACK (SAVED)", ui->message_ms > 0 ? ui->message : NULL);
-    if (ui->page == SETTINGS_PAGE_AI) {
-        /* what the choice means, in two short lines */
-        if (ui->cur == I_GEN2)
-            acr_hud_text(lx + 16, fy, g_settings.gen2_test == 2 ? "AC TEST: AC2 TEST AC FLOWN BY THE AI, AC2 MOVEMENT."
-                                     : g_settings.gen2_test ? "AC TEST: AC2 TEST AC AS A STILL TARGET."
-                                                                 : "AC TEST: THE USUAL GEN 1 OPPONENT.", DIM);
-        else if (g_settings.ai_utility)
-            acr_hud_text(lx + 16, fy, "UTILITY: THIS PROJECT'S OWN BRAIN, MUCH HARDER.", DIM);
-        else
-            acr_hud_text(lx + 16, fy, acr_gen1_ai_style_note(g_settings.ai_style), DIM);
-    }
+    if (ui->page == SETTINGS_PAGE_AI && ui->cur == I_GEN2 && I_COUNT)
+        acr_hud_text(lx + 16, fy, g_settings.gen2_test == 2 ? "AC TEST: AC2 TEST AC FLOWN BY THE AI, AC2 MOVEMENT."
+                                 : g_settings.gen2_test ? "AC TEST: AC2 TEST AC AS A STILL TARGET."
+                                                             : "AC TEST: THE USUAL GEN 1 OPPONENT.", DIM);
     if (ui->page == 0) hud_sample(hud_w * 0.5f - 125, 40 + 50 + n * 22.0f + 10);
     if (ui->page == 0 && ui->cur == V_HUD_COLOR)
         acr_hud_text(lx + 16, fy, "HUD COLOR: IN PLACE OF THE HUD'S GREEN. RED STAYS RED.", DIM);

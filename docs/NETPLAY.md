@@ -19,8 +19,8 @@ player flies their own garage build.
 
 Two settings change what a fight computes, so online both PCs use the
 standard ones whatever each has set: MAP SIDE is always AS ON DISC and the
-co-op AI ACs always fly the original AI (SETTINGS > AI PILOTS is for
-offline play). Before 2026-11-30 a different MAP SIDE on the two PCs put
+co-op AI ACs always fly the original AI (there is no AI setting since
+2026-12-03). Before 2026-11-30 a different MAP SIDE on the two PCs put
 the match out of step at its first check (step 60).
 
 In the game: **NETWORK** on the main menu.
