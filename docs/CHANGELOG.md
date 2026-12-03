@@ -2,19 +2,28 @@
 
 Changes big enough to need a way back. Newest first.
 
-## 2026-12-02: Rogue Arena 240p text pass taken back out
+## 2026-12-02: Rogue Arena three-pane screens back to their old text
 
-**Why.** Owner, 2026-12-02, after seeing it: the 16-unit text is too big. The Rogue Arena screens go back to
-the layouts they had before, and the 240p rule is set aside for these screens this time.
+**Why.** Commit b2f24b9 (the last commit of PR #245) had made every letter on the Rogue Arena run hub and
+its neighbours 16 units, so it could be read in a 320x240 window. Owner, 2026-12-02, after trying it from
+main: too big on the three-pane menus. The readability target is now a 4:3 CRT at 480p (project rule
+changed the same evening), where the old sizes read fine.
 
-**Now.** Commit b2f24b9 ("Rogue Arena run hub readable at 240p", the last commit of PR #245) is reverted in
-full: `rogue.c`, `rogue_prep.inc` and `rogue_coop.inc` are byte for byte what they were at 8231ba3 (text 9 to
-13 units, three panes from `three()`, the ladder in the menu pane, stage name beside STAGE). Nothing else
-from PR #245 is touched.
+**Now.** Of b2f24b9:
+- Taken back out: everything in `rogue_prep.inc` and `rogue_coop.inc` (both files are byte for byte what
+  they were at 8231ba3) and the bezel title / hint in `rogue.c` (`crt_title`, `crt_front`). So the run hub,
+  LADDER, STAGE list, "+n P" notice, pick 1 of 3, PREPARATION and the co-op run hub are as they were: text
+  9 to 13 units, the ladder in the menu pane, the stage name beside STAGE, weapons one a line.
+- Kept: the 16-unit text on the one-panel solo screens in `rogue.c` (SOLO / CO-OP / BACK, NEW ARENA /
+  CONTINUE, DEFEATED, CLEARED), which were 8 units before, with their text broken into short lines. They
+  use `row16` and `lines16`; the old `row` is still there for the co-op screens that share it.
 
-**Known.** In a 320x240 window these screens can't be read; at 640x480 and up they are as approved.
+**Checked.** 640x480 pictures of NEW ARENA and the run hub; `ctest` 41/41.
 
-**To get the big text back.** Revert this commit (or cherry-pick b2f24b9).
+**To go back.** The big three-pane text: `git checkout b2f24b9 -- src/platform/sdl3/rogue.c
+src/platform/sdl3/rogue_prep.inc src/platform/sdl3/rogue_coop.inc`. The one-panel screens to their old
+small text as well: `git checkout 8231ba3 -- src/platform/sdl3/rogue.c`. Saves, run files and netplay
+messages are not involved either way.
 
 ## 2026-12-02: Arena fights together: the partner climbs only on their own challenge
 
