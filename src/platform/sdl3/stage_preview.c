@@ -12,7 +12,9 @@
  * at most. */
 #define PREVIEW_MAX 12
 #define RETRY_MS 5000      /* a stage the import lacked is looked for again after this */
-#define TURN_S 60.0f       /* one full circle of the camera */
+#define TURN_S 150.0f      /* one full circle of the camera (slow: owner, 2026-12-02) */
+#define SWAY_S 50.0f       /* one sway back and forth, indoors */
+#define NEAR 0.45f         /* how far out the camera sits, of the full framing (owner: "much closer") */
 
 typedef struct preview {
     int used, id, mirror, ok;
@@ -134,7 +136,11 @@ void stage_preview_draw(int id, float x, float y, float w, float h) {
     p->last_ms = now;
     const float t = (float)now / 1000.0f;
     const float ang = t * 6.2831853f / TURN_S;
-    const float ring = p->radius * 0.85f, high = p->radius * 0.7f;
+    /* Close in on the middle; Snow Bunkers and Ocean Platform a little
+     * wider (owner, 2026-12-03: closer than before, not as close as the rest). */
+    const int wide = id == 32 || id == 39;
+    const float near = wide ? 0.75f : NEAR;
+    const float ring = p->radius * 0.85f * near, high = p->radius * 0.7f * (wide ? 0.85f : 0.6f);
     const acr_gen1_stage *cs = &p->s.collision;
     float eye[3], look[3] = { p->focus[0], p->focus[1] + 200.0f, p->focus[2] };
     /* A roof straight over the middle: indoors. */
@@ -147,7 +153,7 @@ void stage_preview_draw(int id, float x, float y, float w, float h) {
             const float a = (float)i * 1.5707963f, rr = i ? p->radius * 0.5f : 0.0f;
             int32_t cy;
             if (acr_gen1_stage_ceiling(cs, (int32_t)(p->focus[0] + SDL_sinf(a) * rr), (int32_t)(p->focus[2] + SDL_cosf(a) * rr),
-                                       (int32_t)p->floor_y - 300, &cy) && (float)-cy < p->focus[1] + high) {
+                                       (int32_t)p->floor_y - 300, &cy) && (float)-cy < p->focus[1] + p->radius * 0.7f) {
                 ++found;
                 if (!roof || (float)-cy > roof) roof = (float)-cy;
             }
@@ -162,9 +168,9 @@ void stage_preview_draw(int id, float x, float y, float w, float h) {
         float dx = sx - p->focus[0], dz = sz - p->focus[2];
         const float d = SDL_sqrtf(dx * dx + dz * dz);
         if (d > 1) { dx /= d; dz /= d; } else { dx = 0; dz = -1; }
-        const float sway = SDL_sinf(t * 6.2831853f / 20.0f) * 0.35f, c = SDL_cosf(sway), sn = SDL_sinf(sway);
+        const float sway = SDL_sinf(t * 6.2831853f / SWAY_S) * 0.35f, c = SDL_cosf(sway), sn = SDL_sinf(sway);
         const float rx = dx * c - dz * sn, rz = dx * sn + dz * c;
-        const float back = d * 1.35f + 800.0f;
+        const float back = (d * 1.35f + 800.0f) * near;
         eye[0] = p->focus[0] + rx * back;
         eye[2] = p->focus[2] + rz * back;
         eye[1] = p->focus[1] + (roof - p->focus[1]) * 0.6f;
