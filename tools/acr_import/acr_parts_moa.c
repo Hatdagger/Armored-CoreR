@@ -631,6 +631,45 @@ static int export_options(const uint8_t *data, size_t size, const char *out_dir,
     return 1;
 }
 
+/* The player weapon (hand, weapon-arm or back table) whose weapon detail
+ * has this kind (byte +0: 0 gun, 1 missile, 2 cannon) and model id (byte
+ * +1): its category, game index and name. Mission enemy ACs fire these
+ * (ACG1PLUS enemy-ac.md section 12.1). Several parts can share a model id
+ * (model 40: WG-FGI-00, AW-RF105, AW-RF120, WR-S50, WR-S100; the same shot):
+ * the one whose attack is `attack` wins, else the first of weapon arms,
+ * hand weapons, back weapons (so a mission AC's arm gun is not named after
+ * the flamethrower). */
+int acr_moa_weapon_part(const uint8_t *menu, size_t size, unsigned kind, unsigned model_id, unsigned attack,
+                        const char **category, unsigned *index, char *name, size_t name_size) {
+    int found = 0;
+    static const struct { int table; uint32_t detail; unsigned from; } k_weapons[] = {
+        { 3, ARMS_DETAIL, 12 }, { 4, HAND_DETAIL, 0 }, { 5, BACK_DETAIL, 0 },
+    };
+    for (size_t k = 0; k < sizeof k_weapons / sizeof k_weapons[0]; ++k) {
+        const table *tb = &k_tables[k_weapons[k].table];
+        char got[19], type[19] = "";
+        if (tb->offset + tb->stride > size || !name_of(menu + tb->offset, got) || strcmp(got, tb->first) != 0) continue;
+        for (uint32_t i = k_weapons[k].from; i < tb->count && tb->offset + (i + 1) * tb->stride <= size; ++i) {
+            const uint32_t d = k_weapons[k].detail + 24u * (i - k_weapons[k].from);
+            if (d + 24 > size) break;
+            const uint8_t *w = menu + d, *rec = menu + tb->offset + i * tb->stride;
+            if (!name_of(rec, got) || !strcmp(got, "DUMMY") || !strcmp(got, "NO WEAPON")) continue;
+            text_of(rec + 18, type);
+            if (!strcmp(type, "DUMMY PARTS")) continue;
+            if (w[6] == 0 && u16(w + 0x14) == 0 && u16(w + 8) == 0) continue;   /* radars and the like */
+            if (w[0] != kind || w[1] != model_id) continue;
+            const int same = u16(w + 0x14) == attack;
+            if (found && !same) continue;
+            if (category) *category = tb->category;
+            if (index) *index = i;
+            if (name && name_size) snprintf(name, name_size, "%s", got);
+            found = 1;
+            if (same) return 1;
+        }
+    }
+    return found;
+}
+
 int acr_export_moa_parts(const char *menu_module, const char *out_dir, uint32_t *count,
                          char *err, size_t err_size) {
     *count = 0;
