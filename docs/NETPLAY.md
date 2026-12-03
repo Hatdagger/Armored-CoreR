@@ -341,8 +341,10 @@ pane (half the window wide, 4:3 or wider, player 1 left), on their own save.
   (`HUB_SEND` / `HUB_RECV`, `hub2[].in`; `HUB_ON()` = a linked PC or the other hub). Each player has their own
   invite state (`hub2[].inv`, `mine`, `theirs`). So VERSUS (picker, waiting box), the pinned READY rows and the
   notice work as they do online.
-- Fights together are the split screen ones: a launched versus is built on player 1's frame by the old split
-  hub's code (`hub2_go` -> `MODE_SPLIT`, `SM_VERSUS_GO`), with the picker's stage and time limit. Player 1's
+- Fights together are the split screen ones: a launched versus is built on player 1's frame (`hub2_go` ->
+  `MODE_TWO_GAP` with `hub2_vs_go`), with the picker's stage and time limit. `MODE_TWO_GAP` is the one frame
+  between the hubs and a fight together: presses dropped, nothing shown; the next frame's top puts each
+  player back in their hub. Player 1's
   Arena fight / mission: player 2's READY becomes the partner step's "together" (`hub2_together`), then the
   usual split screen co-op. Afterwards each is back on their own screens, each result on their own save.
 - Either player can start an Arena fight / mission together (part 3). The fight runs on the picker's frame
@@ -353,14 +355,16 @@ pane (half the window wide, 4:3 or wider, player 1 left), on their own save.
   each player's sound, and leaving (`g_split_left[]` / `g_split_quit_ap[]` are by fighter). Set by the
   partner step's "together" on player 2's frame (`hub2_together` = the picker's side + 1); cleared when the
   fight is over. `ACR_HOLD` (testing) is player 1's controls, so it drives fighter 1 then.
-- MULTIPLAYER > SCREENS / SOUND (part 4): player 2's monitor and the fights' sound split (kept in `smenu`, as
-  the old split hub had them). SCREENS: TWO keeps player 2's window open all session: each hub fills its
+- MULTIPLAYER > SCREENS / SOUND (part 4): player 2's monitor and the fights' sound split (`g_split_out`,
+  a `split_out`; reset when a session starts). SCREENS: TWO keeps player 2's window open all session: each hub fills its
   player's window (pane = the whole window; the other window shows its kept picture); player 2's solo fights
   draw there (`g_frame_window`). Both panes / windows are shown from their kept pictures every frame:
   multisampling made the copy softer than the live drawing, and the live side alternates (the "dimmer pane").
 - Not yet: Rogue Arena together (step 6).
 - MULTIPLAYER > DISCONNECT (either player) ends it: one hub again, player 1's.
-- `ACR_OLD_SPLIT=1` opens the old shared split hub.
+- The old shared split hub (one VERSUS / CO-OP box, READY; `MODE_SPLIT`, split_menu.c, `ACR_OLD_SPLIT=1`) is
+  gone (2026-12-02): SPLIT SCREEN always opens the two hubs.
+- A held direction repeats per player (`g_pad_slot`: `pad_direction` slot 1 / 2 on player 1's / 2's frame).
 
 **All menu screens serve the link** (2026-12-02): ARENA, MISSIONS, Rogue Arena, mail, settings and the save list
 used to go straight to `present` after drawing, so the link was only read in the hub. A picker waiting in ARENA
@@ -369,7 +373,7 @@ used to go straight to `present` after drawing, so the link was only read in the
 Testing aids: `ACR_HUB_LOG=1` logs each invite message and hub command; `ACR_FAST_CARD=1` stops slow frames
 from holding the loading card (software GL).
 
-Next: the old split hub's code folded in or removed, then step 6 (Rogue Arena on the picker's run).
+Next: step 6 (Rogue Arena on the picker's run).
 
 ## Next
 

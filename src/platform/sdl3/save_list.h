@@ -10,12 +10,12 @@
 
 #define SAVE_LIST_MAX 40
 
-typedef enum save_list_mode { SL_MODE_SAVE, SL_MODE_LOAD, SL_MODE_P2 } save_list_mode;
+typedef enum save_list_mode { SL_MODE_SAVE, SL_MODE_LOAD } save_list_mode;
 
 typedef enum save_list_command {
     SL_NONE,
     SL_SAVE,      /* write the game into `path` (an existing save or a new file) */
-    SL_LOAD,      /* load `path` (SL_MODE_P2: as player 2's save) */
+    SL_LOAD,      /* load `path` */
     SL_BACK
 } save_list_command;
 

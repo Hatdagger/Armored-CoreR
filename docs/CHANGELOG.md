@@ -2,6 +2,34 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-02: Old split hub removed; two hubs are the only split screen (multiplayer step 5, last part)
+
+**Why.** The two hubs replaced the old split hub (one shared VERSUS / CO-OP box with READY), but its code still
+built the versus fight and held the SCREENS / SOUND picks. Owner (2026-12-02): remove it, no hidden fallback.
+
+**Now.**
+- `src/platform/sdl3/split_menu.{h,c}` deleted; `MODE_SPLIT`, `smenu`, the `SM_...` commands and
+  `ACR_OLD_SPLIT=1` are gone. MULTIPLAYER > SPLIT SCREEN always opens the two hubs.
+- SCREENS / SOUND picks: `split_out g_split_out` in main.c (monitor and sound output lists, `screen_pick`,
+  `sound_pick`; `SPLIT_SOUND_...`). Same behaviour: reset to one screen / split sound when a session starts.
+- Versus fight: built in main.c where the old hub's frame was, from the launch's own stage and rules
+  (`hub2_go_stage`, `hub2_go_rules`). `MODE_TWO_GAP` (the old mode's number, 16) is the single frame between the
+  hubs and a fight together: presses are dropped and nothing is shown (it used to be one frame of the old menu).
+  After a versus, or when the picker leaves a co-op fight, that frame leads back to each player's hub.
+- Went with the old hub (nothing else used them): its per-player garage (`g_split_garage`, `g_p2_editing`), its
+  save pick (`g_saves_from_split`, the save list's `SL_MODE_P2` "PLAYER 2'S SAVE" page; each hub's DATA > SAVE /
+  LOAD does this now), "versus alone against the computer", and "player 1 exits, the game goes on as player 2's".
+- Fix while here: a held direction on a controller repeated from one shared slot for both players' frames
+  (`pad_direction` slot 0), so one player holding a direction could disturb the other's repeat. Each player has
+  their own slot now (`g_pad_slot`). Not tried with real controllers.
+
+**Seen on screen** (headless, before and after): versus offer / waiting box / READY / fight / back in both hubs
+(also with player 2's own window), player 2 leaving a versus, player 2-led mission co-op with both results, the
+picker leaving a co-op fight (partner plays on, then both hubs), DISCONNECT after a versus. 41 tests pass.
+
+**Revert.** Revert this commit: split_menu.{h,c} and the old hub come back behind `ACR_OLD_SPLIT=1`, the versus
+fight is built by its code again, and the shared repeat slot returns.
+
 ## 2026-12-02: Two hubs: SCREENS and SOUND under MULTIPLAYER, a screen each, no pane shimmer (step 5, part 4)
 
 **Why.** The old split hub's SCREEN / SOUND rows could no longer be reached from the two hubs. Owner
