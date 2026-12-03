@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <math.h>
 
 #include "acr_gen1_battle.h"
 #include "acr_gen1_mspec.h"
@@ -124,7 +125,7 @@ static const char k_m1_secs[] =
 static const char k_m1_spec[] =
     "{\"format\":\"acg1-mission-spec/1\",\"game\":\"moa\",\"slot\":1,\"name\":\"made-up m1\",\"detail\":\"full\","
     "\"player\":{\"start\":{\"placement\":0,\"rides_lift\":58}},"
-    "\"units\":[{\"type\":2,\"kind\":\"cannon-20000\",\"wreck\":\"placement\",\"role\":\"enemy\"},"
+    "\"units\":[{\"type\":1,\"kind\":\"heli-gun-bomb\",\"role\":\"enemy\"},{\"type\":2,\"kind\":\"cannon-20000\",\"wreck\":\"placement\",\"role\":\"enemy\"},"
     "{\"type\":3,\"kind\":\"launcher\",\"wreck\":\"placement\",\"role\":\"enemy\"},"
     "{\"type\":4,\"kind\":\"prop\",\"role\":\"prop\"},{\"type\":5,\"kind\":\"prop\",\"role\":\"prop\"},"
     "{\"type\":6,\"kind\":\"aim-marker\",\"role\":\"ally\"}],"
@@ -169,6 +170,77 @@ static void m1_setup(void) {
     acr_gen1_mission_start_spec(&b, 1, &spec, &secs);
 }
 
+/* The helicopter (heli-gun-bomb) alone over the open floor (y 0): it keeps
+ * 1,500-2,500 up, closes in, fires its gun and drops its bombs, which fall
+ * and hit the player below. */
+static void test_m1_heli(void) {
+    solo(0, 0);
+    add(4, 1, 0, -2000, 9000, 1000, 50, 0, 0);
+    acr_gen1_unit *h = rec(4);
+    h->attack2 = 100; h->impact2 = 8;
+    acr_gen1_mission_start_spec(&b, 1, &spec, &secs);
+    EXPECT(h->kind == ACR_GEN1_KIND_HELI && h->brain == ACR_GEN1_BRAIN_FLYER && h->shared == 20);
+    int lo = 99999, hi = -99999, near = 99999, gun = 0, bombs = 0, bomb_hits = 0;
+    uint32_t bomb_serial[256];
+    uint32_t ends_seen = b.shot_ends;
+    uint32_t last_serial = b.shot_serial;
+    for (int t = 0; t < 1500; ++t) {
+        b.f[0].ap = b.f[0].ap_max;
+        step(1);
+        if (!h->active) break;
+        if (t > 200) {                                     /* settled */
+            const int up = -h->y / 64;
+            if (up < lo) lo = up;
+            if (up > hi) hi = up;
+        }
+        const int64_t dx = (h->x - b.f[0].ac.x) / 64, dz = (h->z - b.f[0].ac.z) / 64;
+        const int d = (int)sqrt((double)(dx * dx + dz * dz));
+        if (d < near) near = d;
+        for (int k = 0; k < ACR_GEN1_MAX_SHOTS; ++k) {
+            const acr_gen1_shot *sh = &b.shot[k];
+            if (!sh->active || sh->owner != ACR_GEN1_UNIT((int)(h - b.unit)) || sh->serial <= last_serial) continue;
+            if (sh->bomb) { if (bombs < 256) bomb_serial[bombs] = sh->serial; ++bombs; EXPECT(sh->attack == 100 && sh->wave_impact == 8); }
+            else { ++gun; EXPECT(sh->attack == 50); }
+        }
+        last_serial = b.shot_serial;
+        for (; ends_seen < b.shot_ends; ++ends_seen) {
+            const acr_gen1_shot_end *e = &b.shot_end[ends_seen % ACR_GEN1_SHOT_ENDS];
+            for (int k = 0; k < bombs && k < 256; ++k)
+                if (e->serial == bomb_serial[k] && e->kind == ACR_GEN1_END_HIT && e->on == 0) ++bomb_hits;
+        }
+    }
+    EXPECT(lo >= 1000 && hi <= 3000);                      /* the height band (with its swing) */
+    EXPECT(near < 3000);                                   /* it came in */
+    EXPECT(gun >= 20);                                     /* bursts */
+    EXPECT(bombs >= 8 && bombs % 8 == 0);                  /* whole drops of 8 */
+    (void)bomb_hits;                                       /* from out there they mostly fall short (as the game's) */
+    /* Hovering 700 short of the player: its drops land around it (+-255 of
+     * spread, 256..767 down), and sooner or later a bomb hits. */
+    solo(0, 0);
+    add(4, 1, 0, -1800, -700, 1000, 50, 0, 0);
+    h = rec(4);
+    h->attack2 = 100; h->impact2 = 8;
+    acr_gen1_mission_start_spec(&b, 1, &spec, &secs);
+    m1_step(40);
+    h->x = h->px = ACR_GX(0) * 64; h->y = h->py = -1800 * 64; h->z = h->pz = -700 * 64;
+    h->fvx = h->fvy = h->fvz = 0;
+    h->yaw = 0;
+    h->shared = 0;
+    ends_seen = b.shot_ends;
+    const uint32_t from = b.shot_serial;
+    int hit = 0, dropped = 0;
+    for (int t = 0; t < 1200 && !hit; ++t) {
+        h->x = ACR_GX(0) * 64; h->z = -700 * 64; h->y = -1800 * 64;   /* held there */
+        m1_step(1);
+        for (int k = 0; k < ACR_GEN1_MAX_SHOTS; ++k) dropped |= b.shot[k].active && b.shot[k].bomb;
+        for (; ends_seen < b.shot_ends; ++ends_seen) {
+            const acr_gen1_shot_end *e = &b.shot_end[ends_seen % ACR_GEN1_SHOT_ENDS];
+            if (e->serial > from && e->kind == ACR_GEN1_END_HIT && e->on == 0) hit = 1;
+        }
+    }
+    EXPECT(dropped && hit);
+}
+
 static void test_m1_pieces(void) {
     char err[64];
     EXPECT(acr_gen1_sections_parse(k_m1_secs, &secs) == 3);
@@ -178,7 +250,8 @@ static void test_m1_pieces(void) {
            spec.steer.top == 10 && spec.steer.after == 30 && spec.steer.push == 3 && spec.steer.jitter == 500);
     EXPECT(spec.cuts == 2 && spec.cut[0].radios == 3 && spec.cut[0].secs == 2 && spec.cut[1].radios == 1);
     EXPECT(spec.wreck_smoke == ((1u << 4) | (1u << 5)));
-    EXPECT(acr_gen1_mspec_kind(&spec, 6, NULL) == ACR_GEN1_KIND_AIM_MARKER && spec.unit[0].wreck && !spec.unit[2].wreck);
+    EXPECT(acr_gen1_mspec_kind(&spec, 6, NULL) == ACR_GEN1_KIND_AIM_MARKER && spec.unit[1].wreck && !spec.unit[3].wreck);
+    EXPECT(acr_gen1_mspec_kind(&spec, 1, NULL) == ACR_GEN1_KIND_HELI);
 
     /* The start: the skipped intro opens the hatch for good and brings the
      * lift up with the player on it; the lift then ignores the player. */
@@ -1273,6 +1346,7 @@ int main(void) {
     }
 
     test_m1_pieces();
+    test_m1_heli();
 
     if (failures) { printf("%d failure(s)\n", failures); return 1; }
     printf("gen1 mspec: all passed\n");

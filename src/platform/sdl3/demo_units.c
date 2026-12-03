@@ -152,7 +152,11 @@ int demo_units_load(const char *import_dir, int map, demo_units *u) {
                     while (*q == ',' || *q == ' ') ++q;
                     if (k == 7) o->section = (int)(w & 0xFFFF);
                     if (k == 8) o->flags = (int)(w & 0xFFFF);
-                    if (k == 14) o->impact = (int)(w & 0xFFFF);
+                    if (k == 13) o->attack2 = (int)(w & 0xFFFF);
+                    /* +0x1C / +0x1D: the impacts of the two attack pairs, a byte each (m1's
+                     * helicopter 0x800A2710 / 0x800A27A8 read them as bytes). Until 2026-12-02
+                     * the whole word was taken: 255 for the flyers of maps 1, 3, 6, 9, 10, 13. */
+                    if (k == 14) { o->impact = (int)(w & 0xFF); o->impact2 = (int)((w >> 8) & 0xFF); }
                     if (k == 15) o->arg = (int)(w & 0xFFFF);
                     if (k == 16) o->arg2 = (int)(w & 0xFFFF);
                 }
@@ -353,7 +357,8 @@ static int join_object(demo_units *u, demo_unit_object *o, int map, int motion_m
     o->unit = -1;
     /* A spec's aim marker (m1 type 6) has no model and AP 0 on the disc but
      * still joins: units aim at it (acr_gen1_mspec.h, aim-marker). */
-    const int marker = spec && acr_gen1_mspec_kind(spec, o->handler > 0 ? o->handler : 0, NULL) == ACR_GEN1_KIND_AIM_MARKER;
+    const int skind = spec ? acr_gen1_mspec_kind(spec, o->handler > 0 ? o->handler : 0, NULL) : ACR_GEN1_KIND_UNKNOWN;
+    const int marker = skind == ACR_GEN1_KIND_AIM_MARKER;
     if (!marker && (o->model < 0 || o->ap <= 0)) return -1;
     const demo_unit_model *m = o->model >= 0 ? &u->model[o->model] : NULL;
     acr_gen1_unit n;
@@ -366,7 +371,7 @@ static int join_object(demo_units *u, demo_unit_object *o, int map, int motion_m
     n.wait = (uint8_t)(map >= 0 ? acr_gen1_mission_wait_flags(map, o->record, (unsigned)o->flags) : ACR_GEN1_WAIT_NONE);
     int anims = 0;
     for (int k = 0; m && k < ACR_ANIM_MAX; ++k) anims += m->anims.anim[k].frames > 0;
-    const int walker = anims >= 10;     /* an MT walks; turrets, aircraft and drones stay where placed */
+    const int walker = anims >= 10 && skind != ACR_GEN1_KIND_HELI;   /* an MT walks; turrets, aircraft and drones stay where placed */
     if (stage && !n.wait && walker) {   /* standing on something? (map 6's big MT waits under the sea for its script) */
         const int32_t pos[3] = { x, y, z };
         int32_t fy = 0;
@@ -387,6 +392,8 @@ static int join_object(demo_units *u, demo_unit_object *o, int map, int motion_m
     n.impact = (uint8_t)(o->impact > 255 ? 255 : o->impact > 0 ? o->impact : 0);
     n.arg = (uint16_t)o->arg;
     n.arg2 = (uint16_t)o->arg2;
+    n.attack2 = (uint16_t)o->attack2;
+    n.impact2 = (uint8_t)o->impact2;
     if (n.brain == ACR_GEN1_BRAIN_MT && o->handler > 0) n.motion = unit_motion(u, import_dir, motion_map, o->handler);
     o->unit = acr_gen1_battle_add_unit(b, &n);
     return o->unit;

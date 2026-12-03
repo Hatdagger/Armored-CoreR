@@ -38,7 +38,8 @@ typedef struct demo_unit_object {
     int ap, attack, energy_n;           /* record +22, +24, +16 bits 8-11 */
     int flags;                          /* record +16 (raw word 8): 0x40 = made later by the script */
     int section;                        /* record +14 (raw word 7): its map section */
-    int impact;                         /* record +28 (raw word 14): its shots' impact */
+    int impact, impact2;                /* record +28 / +29 (raw word 14's two bytes): its shots' impacts */
+    int attack2;                        /* record +26 (raw word 13): the second attack (m1's bombs) */
     int arg, arg2;                      /* record +30 / +32 (raw words 15, 16): object +0x104 / +0x106 */
     int unit;                           /* its unit in the joined battle, -1 none */
 } demo_unit_object;

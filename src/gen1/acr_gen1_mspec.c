@@ -437,6 +437,7 @@ static const kind_name k_kinds[] = {
     { "turret-single", ACR_GEN1_KIND_TURRET_SINGLE },
     { "mt-7000", ACR_GEN1_KIND_MT_7000 },    /* enemy-units.md 8c: the light MT, same fire rule as the platform MT brain */
     { "aim-marker", ACR_GEN1_KIND_AIM_MARKER },   /* enemy-units.md 8a, "Mission 1's own target picker" */
+    { "heli-gun-bomb", ACR_GEN1_KIND_HELI },      /* enemy-units.md 8d, read again in chat 4h */
 };
 static const char *const k_roles[] = { "enemy", "target", "ally", "prop", "vehicle", "cutscene" };
 

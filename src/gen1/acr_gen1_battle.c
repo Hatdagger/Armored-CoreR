@@ -1882,6 +1882,10 @@ static void shots_step(acr_gen1_battle *b, int ticks) {
             s->y += (int32_t)((int64_t)s->vy * rate_n(b) / rate_d(b));
             s->z += (int32_t)((int64_t)s->vz * rate_n(b) / rate_d(b));
         } else {
+            if (s->bomb) {                              /* falls faster each tick, to 500 (0x8008DD50) */
+                s->bomb_vy = (int16_t)(s->bomb_vy + per_step(b, 8) / 64 > 500 ? 500 : s->bomb_vy + per_step(b, 8) / 64);
+                s->vy = per_step(b, s->bomb_vy);
+            }
             s->x += s->vx;
             s->y += s->vy;
             s->z += s->vz;
@@ -2751,6 +2755,15 @@ static const kind_rule k_kind_rules[] = {
      * at 900 stands in (a guess), range 10,000 as the code sets. */
     { 255, 255, ACR_GEN1_KIND_TURRET_SINGLE, ACR_GEN1_BRAIN_CANNON, 5000, 10000, 512, 256, 2047, 16, 16,
       1, 1, 60, 0, WAIT_EVERY, 10, 0, 0, 900, 10000, 1, 0 },
+    /* heli-gun-bomb (m1 type 1, enemy-units.md 8d; per step 0x800A256C,
+     * aim 0x800A2314, read in chat 4h): the gun's box is 10,000, pitch
+     * 0..+320 (level to below), yaw +-512, turning 32 (and back 32); on aim
+     * a shot every tick, 20 to the counter, then 2 aimed ticks; made with
+     * the wait at 2 (handler 0x800A2D20). Shot record 0x800ABF50: speed 900,
+     * range 10,000. Any distance (the think's picker limit is 0x7FFFFFFF),
+     * mission 1's picker. Its flying and its drop: kind_heli. */
+    { 1, 1, ACR_GEN1_KIND_HELI, ACR_GEN1_BRAIN_FLYER, 0, 10000, 0, 320, 512, 32, 32,
+      20, 1, 2, 0, WAIT_ON_AIM, 0, 2, 0, 900, 10000, 0, 0, PICK_M1 },
     /* Any other cannon: mission 15's main guns. */
     { 255, 255, ACR_GEN1_KIND_CANNON, ACR_GEN1_BRAIN_CANNON, 7500, 20000, 512, 512, 1024, 32, 16,
       1, 1, 30, 0, WAIT_ON_AIM, 0, 30, 5, 0, 20000, 0, 0 },
@@ -2782,6 +2795,10 @@ void acr_gen1_unit_set_kind(acr_gen1_battle *b, int ui, int slot, int kind) {
         u->cmd = 0;
         u->speed = 0;
         u->turn = (int16_t)u->yaw;
+        u->fvx = u->fvy = u->fvz = 0;
+        u->goal_y = 0;
+        u->shared = 20;                     /* +0x47 = 20 (0x800A2D60) */
+        u->drop_on = u->drop_ticks = 0;
         return;
     }
     /* Kinds not played yet keep the brain the platform gave them. */
@@ -3126,6 +3143,213 @@ static void kind_launcher(acr_gen1_battle *b, int ui, const kind_rule *k) {
     if (has && u->attack) u->burst = (uint8_t)(k->shots * k->gap);
 }
 
+/* ---- heli-gun-bomb (mission 1's helicopter; enemy-units.md 8d) ----
+ * Read on the disc (module 1, chat 4h): handler 0x800A2D20, state 0x800A20E0,
+ * movement 0x800A15D8 with the step 0x800A1DAC, think 0x800A297C, per step
+ * 0x800A256C, gun box 0x800A2314, drop box 0x800A24B0.
+ * - Think (every 16 ticks, and once when made): mission 1's picker at any
+ *   distance. 10,000 or farther: command 2. Else half the time (rand & 0x20)
+ *   it keeps its command; else over 2,000 -> 2, under 500 -> 3, between ->
+ *   a weighted pick by its command (tables 0x800ABF90..). Every new command
+ *   rolls a goal: the target plus x, z -4,000..+3,999 and 0..1,999 above
+ *   (0x800A2838).
+ * - Commands: 1 hold, 2 ahead, 3 back, 4 / 5 ahead +-512, 6 / 7 +-1,024,
+ *   8 / 9 +-1,536 off its heading (0x800A0EF0). Each tick (0x800A1DAC) it
+ *   turns toward its goal (0x8007BBAC), adds half a unit vector (2,048
+ *   64ths) that way and caps the flat speed at 3,840 (60 a tick); hold and
+ *   the rest brake: the flat speed less 128 (0x80014790).
+ * - Height: h = the floor under it (or the sea) - its height. h >= 2,500:
+ *   it sinks (vy + 256 a tick, to 9,600). Under 2,500 it climbs (vy - 128,
+ *   to -2,560), unless its goal is below it and vy is under 1,201: then it
+ *   sinks while h >= 1,500. No floor at all: vy 0.
+ * - Gun (kind rule above) and drop share +0x47: every shot takes 1, and
+ *   every tick the target is in the drop box (4,000; 128..1,024 below;
+ *   +-768) takes 1; the box finding it at 0 arms the drop (+0x110), sets
+ *   50 ticks (+0x114) and the counter back to 20. Armed: no gun; it faces
+ *   the target every tick and commands by distance (5,000 or more 2; under
+ *   250 3; else hold); after the 50 ticks the drop: 8 bombs (row 0 of
+ *   0x80097EB8), and it is disarmed.
+ * Not played: its heavy-hit fall and the crash when it dies (0x800A1ACC;
+ * it explodes where it is), walls (it flies through them), the rotor. */
+#define HELI_FAR       10000    /* think: farther -> command 2 */
+#define HELI_NEAR_OUT   2000    /* over -> 2 */
+#define HELI_NEAR_IN     500    /* under -> 3 */
+#define HELI_TURN         90    /* turn a tick: its chunk 12 entry's +8 (`guess` on the word: 0x8007BBAC reads object +4 -> +8) */
+#define HELI_PUSH       2048    /* 64ths a tick, half of 0x80014AE8's unit vector */
+#define HELI_TOP        3840
+#define HELI_BRAKE       128
+#define HELI_HIGH       2500
+#define HELI_LOW        1500
+#define HELI_DROP_ARM     50
+#define HELI_BOMBS         8    /* row 0 +8 */
+#define HELI_BOMB_SPEED   70    /* row 0 +0 */
+#define HELI_BOMB_SPREAD 511    /* row 0 +0xA */
+static const int16_t k_heli_angle[10] = { 0, 0, 0, 2048, 512, -512, 1024, -1024, 1536, -1536 };
+/* Weighted picks by the current command (weights 0x800ABF90.., commands after them). */
+static const struct { uint8_t n, w[6], cmd[6]; } k_heli_pick[10] = {
+    { 6, { 0, 15, 10, 10, 10, 10 }, { 1, 2, 4, 6, 7, 5 } }, { 6, { 0, 15, 10, 10, 10, 10 }, { 1, 2, 4, 6, 7, 5 } },
+    { 4, { 0, 20, 5, 5 }, { 1, 2, 4, 5 } },   { 4, { 0, 5, 10, 10 }, { 1, 3, 8, 9 } },
+    { 4, { 0, 10, 15, 5 }, { 1, 4, 2, 6 } },  { 4, { 0, 15, 5, 10 }, { 1, 2, 7, 5 } },
+    { 3, { 0, 10, 5 }, { 1, 4, 6 } },         { 3, { 0, 10, 5 }, { 1, 5, 7 } },
+    { 4, { 0, 5, 10, 5 }, { 1, 3, 6, 8 } },   { 4, { 0, 5, 10, 5 }, { 1, 3, 7, 9 } },
+};
+
+/* rand() x n >> 15 (0x80015138). */
+static int32_t urand(acr_gen1_battle *b, int32_t n) { return (int32_t)(((int64_t)rnd(b) * n) >> 15); }
+
+static void heli_command(acr_gen1_battle *b, acr_gen1_unit *u, int cmd) {
+    u->cmd = (uint8_t)cmd;
+    u->goal_x = (urand(b, 8000) - 4000) * 64;
+    u->goal_z = (urand(b, 8000) - 4000) * 64;
+    u->goal_y = (int16_t)-urand(b, 2000);
+}
+
+static void heli_think(acr_gen1_battle *b, int ui) {
+    acr_gen1_unit *u = &b->unit[ui];
+    u->target = (int8_t)unit_pick(b, ui, 0);
+    tview tv;
+    int64_t d2 = 40000;                                     /* none: the picker's 10,000 x 4 */
+    if (u->target >= 0 && view_of(b, u->target, &tv)) {
+        const int64_t hx = (tv.x - u->x) / 64 / 2, hz = (tv.z - u->z) / 64 / 2;
+        d2 = (int64_t)isqrt64((uint64_t)(hx * hx + hz * hz)) * 4;   /* twice the flat distance */
+    }
+    if (d2 >= 2 * HELI_FAR) { heli_command(b, u, 2); return; }
+    if (!(rnd(b) & 0x20)) return;                           /* half the time: keeps going */
+    if (d2 > 2 * HELI_NEAR_OUT) { heli_command(b, u, 2); return; }
+    if (d2 < 2 * HELI_NEAR_IN) { heli_command(b, u, 3); return; }
+    const int c = u->cmd < 10 ? u->cmd : 0;
+    int total = 0;
+    for (int k = 0; k < k_heli_pick[c].n; ++k) total += k_heli_pick[c].w[k];
+    const int r = (int)(((int64_t)rnd(b) * total) >> 15);
+    int sum = 0, pick = 0;
+    for (int k = 0; k < k_heli_pick[c].n; ++k) { sum += k_heli_pick[c].w[k]; if (r < sum) { pick = k; break; } }
+    heli_command(b, u, k_heli_pick[c].cmd[pick]);
+}
+
+/* The drop box (0x800A24B0): the target within 4,000, 128..1,024 below the
+ * level, +-768 off its heading. */
+static int heli_drop_box(const acr_gen1_unit *u, const tview *t) {
+    int32_t m[3];
+    unit_muzzle(u, 0, m);
+    const int64_t dx = (t->x - m[0]) / 64, dy = (t->y - t->up - m[1]) / 64, dz = (t->z - m[2]) / 64;
+    uint16_t yaw;
+    int16_t pitch;
+    dir_of(dx, dy, dz, &yaw, &pitch);
+    const int32_t ry = wrap((int32_t)yaw - u->yaw);
+    return isqrt64((uint64_t)(dx * dx + dy * dy + dz * dz)) <= 4000 && ry >= -768 && ry <= 768 && pitch <= -128 &&
+           pitch >= -1024;
+}
+
+/* The drop (shot sub-kind 9 -> 0x8008DFD4 with row 0): 8 bombs along its
+ * aim, each turned at random within the spread and tilted 256..767 down,
+ * plus a quarter of its own movement (0x8008E15C-0x8008E228); attack and
+ * impact its placement's second pair. Which way the spread is centred:
+ * `guess` (+-255 here). */
+static void heli_drop(acr_gen1_battle *b, int ui) {
+    acr_gen1_unit *u = &b->unit[ui];
+    for (int k = 0; k < HELI_BOMBS; ++k) {
+        acr_gen1_shot *s = free_shot(b);
+        if (!s) return;
+        const uint16_t yaw = (uint16_t)((u->yaw + u->gun_yaw + (int32_t)(rnd(b) % (HELI_BOMB_SPREAD + 1)) - HELI_BOMB_SPREAD / 2) & 4095);
+        const int16_t pitch = (int16_t)-(256 + rnd(b) % 512);
+        int32_t dx, dy, dz, m[3];
+        vec_of(yaw, pitch, &dx, &dy, &dz);
+        unit_muzzle(u, 0, m);
+        m[1] = u->y;                                        /* from its belly */
+        s->active = 1;
+        s->owner = (uint8_t)ACR_GEN1_UNIT(ui);
+        s->attack = u->attack2;
+        s->wave_impact = u->impact2;
+        s->x = m[0]; s->y = m[1]; s->z = m[2];
+        s->bomb = 1;
+        s->bomb_vy = (int16_t)(dy * HELI_BOMB_SPEED / 4096 + u->fvy / 4 / 64);
+        s->wave_speed = HELI_BOMB_SPEED;
+        s->wave_range = 30000;                              /* ends on what it meets */
+        s->vx = per_step(b, dx * HELI_BOMB_SPEED / 4096) + (int32_t)((int64_t)(u->fvx / 4) * rate_n(b) / rate_d(b));
+        s->vz = per_step(b, dz * HELI_BOMB_SPEED / 4096) + (int32_t)((int64_t)(u->fvz / 4) * rate_n(b) / rate_d(b));
+        s->vy = per_step(b, s->bomb_vy);
+    }
+}
+
+static void kind_heli(acr_gen1_battle *b, int ui, const kind_rule *k) {
+    acr_gen1_unit *u = &b->unit[ui];
+    if (!u->cmd || unit_thinks(b, ui)) heli_think(b, ui);
+    tview tv, *t = NULL;
+    if (u->target >= 0 && view_of(b, u->target, &tv) && tv.alive) t = &tv;
+    /* The gun's box first (0x800A257C); it turns the gun either way. */
+    const int aimed = unit_aim(b, u, k, t);
+    int cmd = u->cmd;
+    if (u->drop_on && t) {
+        const int64_t dx = (t->x - u->x) / 64, dz = (t->z - u->z) / 64;
+        const int64_t d = (int64_t)isqrt64((uint64_t)(dx * dx + dz * dz));
+        cmd = d >= 5001 ? 2 : d < 250 ? 3 : 1;              /* 0x800A2114 */
+        uint16_t yaw;
+        int16_t pitch;
+        dir_of(dx, 0, dz, &yaw, &pitch);
+        u->yaw = yaw;                                       /* faces it (0x800A2674) */
+    } else if (t) {
+        /* turns toward its goal (0x8007BBAC) */
+        uint16_t yaw;
+        int16_t pitch;
+        dir_of((t->x + u->goal_x - u->x) / 64, 0, (t->z + u->goal_z - u->z) / 64, &yaw, &pitch);
+        u->yaw = (uint16_t)(turn_toward(u->yaw, wrap((int32_t)yaw - u->yaw) + u->yaw, HELI_TURN) & 4095);
+    }
+    /* Flat: push that way, or brake (0x800A1F10-0x800A2094). */
+    if (cmd >= 2 && cmd <= 9) {
+        int32_t fx, fz;
+        fwd_vec((uint16_t)((u->yaw + k_heli_angle[cmd]) & 4095), &fx, &fz);
+        int32_t vx = u->fvx + fx * HELI_PUSH / 4096, vz = u->fvz + fz * HELI_PUSH / 4096;
+        const int64_t l2 = (int64_t)vx * vx + (int64_t)vz * vz;
+        if (l2 > (int64_t)HELI_TOP * HELI_TOP) {
+            const int64_t l = isqrt64((uint64_t)l2);
+            vx = (int32_t)(vx * HELI_TOP / l); vz = (int32_t)(vz * HELI_TOP / l);
+        }
+        u->fvx = (int16_t)vx; u->fvz = (int16_t)vz;
+    } else {
+        int64_t l = isqrt64((uint64_t)((int64_t)u->fvx * u->fvx + (int64_t)u->fvz * u->fvz));
+        int64_t n = (l > HELI_TOP ? HELI_TOP : l) - HELI_BRAKE;
+        if (n <= 0 || !l) u->fvx = u->fvz = 0;
+        else { u->fvx = (int16_t)(u->fvx * n / l); u->fvz = (int16_t)(u->fvz * n / l); }
+    }
+    /* Height (0x800A1E14-0x800A1F0C): the floor under it, the sea included. */
+    int32_t fy = 0;
+    int floor = 1;
+    if (b->stage) {
+        const int32_t pos[3] = { u->x / 64, u->y / 64, u->z / 64 };
+        floor = acr_gen1_stage_floor_probe(b->stage, pos, ACR_GEN1_STAGE_PROBE_HALF, u->height, 0, &fy);
+    }
+    if (!floor) u->fvy = 0;
+    else {
+        const int32_t h = fy - u->y / 64;
+        const int below = t && t->y / 64 + u->goal_y > u->y / 64;    /* its goal below it */
+        int sink;
+        if (h >= HELI_HIGH) sink = 1;
+        else sink = below && u->fvy < 1201 && h >= HELI_LOW;
+        if (sink) u->fvy = (int16_t)(u->fvy + 256 > 9600 ? 9600 : u->fvy + 256);
+        else u->fvy = (int16_t)(u->fvy - 128 < -2560 ? -2560 : u->fvy - 128);
+    }
+    u->px = u->x; u->py = u->y; u->pz = u->z;
+    u->x += u->fvx;
+    u->y += u->fvy;
+    u->z += u->fvz;
+    /* Gun and drop (0x800A26AC-0x800A2820). */
+    if (u->drop_on) {
+        if (!u->drop_ticks) { heli_drop(b, ui); u->drop_on = 0; }
+        else --u->drop_ticks;
+    } else if (aimed) {
+        if (u->timer) --u->timer;
+        else if (!u->shared) u->shared = 20;
+        else {
+            if (u->attack) unit_launch(b, ui, k, (uint16_t)((u->yaw + u->gun_yaw) & 4095), u->gun_pitch, 0);
+            if (!--u->shared) u->timer = k->wait;
+        }
+    }
+    if (!u->drop_on && t && heli_drop_box(u, t)) {
+        if (!u->shared) { u->drop_on = 1; u->drop_ticks = HELI_DROP_ARM; u->shared = 20; }
+        else --u->shared;
+    }
+}
+
 static void kind_tick(acr_gen1_battle *b, int ui) {
     acr_gen1_unit *u = &b->unit[ui];
     if (u->rule >= KIND_RULES) return;
@@ -3133,6 +3357,7 @@ static void kind_tick(acr_gen1_battle *b, int ui) {
     if (u->brain == ACR_GEN1_BRAIN_MT_SHORT) kind_mt_short(b, ui, k);
     else if (u->brain == ACR_GEN1_BRAIN_CANNON) kind_cannon(b, ui, k);
     else if (u->brain == ACR_GEN1_BRAIN_LAUNCHER) kind_launcher(b, ui, k);
+    else if (u->brain == ACR_GEN1_BRAIN_FLYER) kind_heli(b, ui, k);
 }
 
 /* The doors (acr_gen1_gimmick.h): the game's per-area tick, near the

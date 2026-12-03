@@ -2,6 +2,17 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-02: Mission 1's helicopter (heli-gun-bomb) and its bombs (chat 4h job 2)
+
+**Why.** The last piece Defend Submarine's spec needed. Read on the disc in full: its think, flying, height band,
+gun and the drop of 8 bombs (`docs/missions/RUNNER.md`, "Piece 1, the helicopter").
+
+**What changes in play.** Nothing in the missions played by default until the spec is copied (job 3). One change
+does reach play now: placements' impacts are read as bytes. Only flying units have a second byte (maps 1, 3, 6, 9,
+10, 13); their impact was 255 and is now the game's (map 6's type 1: 2).
+
+**Way back.** Revert the PR. The impact reading alone: `demo_units.c`, raw word 14.
+
 ## 2026-12-02: Mission 1's runner pieces: lift start, cruiser steering, wrecks, aim markers, its picker (chat 4h)
 
 **Why.** Defend Submarine (mission 1) was read in full (ACG1PLUS PR #60), but its spec can't be played until the

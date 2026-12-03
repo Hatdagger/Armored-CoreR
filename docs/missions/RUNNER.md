@@ -317,6 +317,22 @@ Still guesses: whether the lift has arrived when the intro ends (ACR runs it on 
 left; if it hasn't, it finishes in the first ticks of control); the cannon's sight line counting as clear while the
 engine's section `0x801DFAC0` is 59 or 60 is **not played**; the hull-lost ending leaves after the usual 100 ticks
 (the game sets the countdown to 1 after its 300-tick film, so ACR keeps COM 158 on screen instead).
+**Piece 1, the helicopter (job 2, same day):** kind `heli-gun-bomb`, brain `ACR_GEN1_BRAIN_FLYER`, `kind_heli` in
+`acr_gen1_battle.c`. Read on the disc in chat 4h (module 1): handler `0x800A2D20` (counter 20, wait 2, team 2), state
+`0x800A20E0` (armed: by distance 5,000 / 250), movement `0x800A15D8` with its step `0x800A1DAC` (turn, push 2,048 a
+tick, flat speed capped at 3,840, brake 128 via `0x80014790`; height: sink +256 to 9,600 at 2,500 up or toward a goal
+below while 1,500 up and vy under 1,201, else climb -128 to -2,560), command angles `0x800A0EF0`, think `0x800A297C`
+(weights and commands `0x800ABF90`-`0x800ABFDF`, goals `0x800A2838`: +-4,000, 0..1,999 above), per step
+`0x800A256C`, gun box `0x800A2314` (10,000, 0..+320, +-512, turns 32), drop box `0x800A24B0` (4,000, 128..1,024 below,
++-768). Bombs: `acr_gen1_shot.bomb` (8 a drop, 70 a tick along the aim, +-255 spread `guess`, 256..767 down, a
+quarter of the helicopter's own speed; fall +8 a tick to 500; direct hits only). The gun takes the placement's first
+attack pair, the bombs the second (disc +0x1A, +0x1D; runtime record +0x1E / +0x21, `0x800A27A4`). **Correction:**
+the platform now reads a placement's two impacts as the two bytes of word 14 (it took the whole word: 255 for the
+flyers of maps 1, 3, 6, 9, 10, 13; every other placement on the disc is unchanged). Not played: the heavy-hit fall
+and the crash (`0x800A1ACC`: it explodes where it is), walls (it flies through them), the turn rate's source
+(90 a tick from its chunk 12 entry, `guess` on the word). Seen in the made-up test: from where it usually arms, its
+bombs fall short (they only reach about 400-1,000 ahead), so a drop mostly hurts a player under it.
+
 For job 3 the copied spec needs these keys added (and ACG1PLUS's copy too): `"wreck": "placement"` on types 2 and 3,
 `"wreck_smoke"`'s `"types": [4, 5]`, and `"player_on_floor": 10` in the win's `when`.
 Tests: `tests/test_gen1_mspec.c` `test_m1_pieces` (a made-up map shaped like the mission: the start, the cruiser

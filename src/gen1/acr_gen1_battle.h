@@ -333,6 +333,10 @@ typedef struct acr_gen1_shot {
      * hit record, speed (world units a tick) and range, not the weapon's. */
     uint8_t  wave, wave_energy, wave_impact;
     int32_t  wave_speed, wave_range;
+    /* A falling bomb (m1's helicopter; engine stepper 0x8008DD50): its fall
+     * speed, world units a tick, grows by 8 a tick up to 500. */
+    uint8_t  bomb;
+    int16_t  bomb_vy;
 } acr_gen1_shot;
 
 /* What each shot that ended in shots_step ended on, for the effects (not in
@@ -458,7 +462,8 @@ enum { ACR_GEN1_BRAIN_NONE, ACR_GEN1_BRAIN_MT, ACR_GEN1_BRAIN_TURRET,
         * missions/moa/enemy-units.md 4 and 8): */
        ACR_GEN1_BRAIN_MT_SHORT,   /* mt-short: the small drone MT (mission 0) */
        ACR_GEN1_BRAIN_CANNON,     /* cannon-20000: a fixed gun (mission 15's tank guns) */
-       ACR_GEN1_BRAIN_LAUNCHER }; /* launcher: a fixed missile pod (mission 15) */
+       ACR_GEN1_BRAIN_LAUNCHER,   /* launcher: a fixed missile pod (mission 15) */
+       ACR_GEN1_BRAIN_FLYER };    /* heli-gun-bomb: mission 1's helicopter (enemy-units.md 8d) */
 /* MT states (object +74; pairs a hit swaps: 1-6, 2-8, 3-7, 4-5). */
 enum { ACR_GEN1_UNIT_IDLE, ACR_GEN1_UNIT_AHEAD, ACR_GEN1_UNIT_AHEAD_L, ACR_GEN1_UNIT_AHEAD_R,
        ACR_GEN1_UNIT_LEFT, ACR_GEN1_UNIT_RIGHT, ACR_GEN1_UNIT_BACK, ACR_GEN1_UNIT_BACK_L,
@@ -514,6 +519,18 @@ typedef struct acr_gen1_unit {
      * (acr_gen1_unit_set_kind), ticks since it was made, a wreck that keeps
      * smoking (drawn by the platform). */
     uint8_t  kind, rule, smoke;
+    /* Flyers (kind_heli; m1 type 1, handler 0x800A2D20): velocity (object
+     * +0xD4 / +0xD6 / +0xD8, 1/64 units a tick; y down), the goal's height
+     * offset from its target (+0xEE; goal_x / goal_z hold the rest), the
+     * counter the gun and the drop share (+0x47), the drop armed (+0x110)
+     * and its countdown (+0x114). */
+    int16_t  fvx, fvy, fvz;
+    int16_t  goal_y;
+    uint8_t  shared, drop_on, drop_ticks;
+    /* The placement's second attack pair (disc +0x1A, and +0x1D: object
+     * +0x1E / +0x21 through its record): mission 1's bombs. */
+    uint16_t attack2;
+    uint8_t  impact2;
     /* An aim marker (ACR_GEN1_KIND_AIM_MARKER): no body. Units' pickers can
      * choose it; shots, blasts, blades, locks, bodies and the radar pass it. */
     uint8_t  ghost;
