@@ -1,5 +1,6 @@
 #include "partner_gate.h"
 #include "ui_style.h"
+#include "stage_preview.h"
 
 #include <SDL3/SDL.h>
 #include <string.h>
@@ -172,14 +173,17 @@ void vs_pick_draw(const vs_pick *v, float hud_w) {
         partner_wait_draw(hud_w, what, "THEY SEE IT AT THE TOP OF MULTIPLAYER.");
         return;
     }
-    const float w = 380, h = 120, x = hud_w / 2 - w / 2, y = 150;
+    /* The stage's preview between the title and the rows (owner, 2026-12-02). */
+    const float pvw = 320, pvh = 240;
+    const float w = 380, h = 132 + pvh, x = hud_w / 2 - w / 2, y = 240 - h / 2;
     acr_hud_rect(0, 0, hud_w, 480, 0, 0, 0, 120, 1);
     ui_popup(x, y, w, h);
     acr_hud_text(x + 14, y + 12, "VERSUS YOUR PARTNER", HILITE);
+    stage_preview_draw(net_menu_stage_at(v->stage), x + w / 2 - pvw / 2, y + 30, pvw, pvh);
     const char *label[3] = { "STAGE", "TIME LIMIT", "OFFER VERSUS" };
     const char *value[3] = { net_menu_stage_name(net_menu_stage_at(v->stage)), rules_name(v->rules), "" };
     for (int i = 0; i < 3; ++i) {
-        const float ry = y + 36 + i * 18;
+        const float ry = y + 48 + pvh + i * 18;
         if (i == v->row) ui_select(x + 8, ry - 3, w - 16, 14);
         acr_hud_text(x + 14, ry, label[i], i == v->row ? 0xff : 0xe4, i == v->row ? 0xec : 0xe0, i == v->row ? 0xc8 : 0xd4);
         if (value[i][0]) {

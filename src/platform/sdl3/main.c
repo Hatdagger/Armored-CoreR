@@ -81,6 +81,7 @@ static int g_hud_frame_arg;   /* --hud-wide given: it wins over SETTINGS > VIDEO
 #include "acr_msg.h"
 #include "net_menu.h"
 #include "partner_gate.h"
+#include "stage_preview.h"
 #include "save_list.h"
 #include "ui_style.h"
 #include "hangar3d.h"
@@ -2489,6 +2490,7 @@ int main(int argc, char **argv) {
     /* The garage: the shop's catalogue from the import, and the save (or a
      * new game with the starting AC). */
     g_import_dir = dir;
+    stage_preview_set_dir(dir);   /* the stage pickers' previews */
     emblem_init(dir);
     {
         const char *want = SDL_getenv("ACR_STAGE");
@@ -4626,6 +4628,7 @@ int main(int argc, char **argv) {
             if (pw < 1 || ph < 1) { SDL_Delay(10); continue; }
             acr_render_begin(pw, ph, 8, 10, 14);
             g_screen_pw = pw; g_screen_ph = ph;
+            stage_preview_set_screen(pw, ph);
             arena_draw(acr_render_hud(0, 0, pw, ph), elapsed);
             partner_gate_draw(&pgate, acr_render_hud(0, 0, pw, ph));
             MENU_PRESENT();
@@ -4640,6 +4643,7 @@ int main(int argc, char **argv) {
             if (pw < 1 || ph < 1) { SDL_Delay(10); continue; }
             acr_render_begin(pw, ph, 8, 10, 14);
             g_screen_pw = pw; g_screen_ph = ph;
+            stage_preview_set_screen(pw, ph);
             missions_draw(acr_render_hud(0, 0, pw, ph), elapsed);
             partner_gate_draw(&pgate, acr_render_hud(0, 0, pw, ph));
             MENU_PRESENT();
@@ -4654,6 +4658,7 @@ int main(int argc, char **argv) {
             if (pw < 1 || ph < 1) { SDL_Delay(10); continue; }
             acr_render_begin(pw, ph, 8, 10, 14);
             g_screen_pw = pw; g_screen_ph = ph;
+            stage_preview_set_screen(pw, ph);
             rogue_draw(acr_render_hud(0, 0, pw, ph), elapsed);
             MENU_PRESENT();
         }
@@ -6954,6 +6959,7 @@ int main(int argc, char **argv) {
             int tpw = 0, tph = 0;
             SDL_GetWindowSizeInPixels(window, &tpw, &tph);
             if (tpw > 0 && tph > 0 && mode != MODE_FIGHT) {   /* step 4: the VERSUS picker, partner notices */
+                stage_preview_set_screen(tpw, tph);
                 if (mode == 0) vs_pick_draw(&vpick, acr_render_hud(0, 0, tpw, tph));
                 partner_notice_draw(acr_render_hud(0, 0, tpw, tph));
             }
