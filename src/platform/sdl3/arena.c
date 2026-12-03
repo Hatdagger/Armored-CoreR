@@ -65,7 +65,7 @@ static struct {
     int ask;                             /* (unused: the challenge window is the stage select now) */
     int fight_arena, fight_rank;
     int fight_disc;                      /* the opponent fought (its disc rank), for RETRY */
-    int comm_sort;                       /* Community Arena list: 0 newest first, 1 by ranking (docs/RANKINGS.md) */
+    int comm_newest;                     /* Community Arena list: 0 by ranking (the default: 1 on top, NEW last), 1 newest first (docs/RANKINGS.md) */
     int rcur;                            /* AS_RESULT: END / RETRY / NEXT */
     int quick;                           /* RETRY / NEXT: the fight starts with no loading card */
     rogue_fight fight;
@@ -752,9 +752,9 @@ static int fightable(int rank) {
  * Master of Arena's missions) aren't shown, as in the game (FDAT 206
  * 0x800BC1CC). Returns the count. */
 static int page_rows(int rows[ROWS_MAX]) {
-    if (is_comm(A.v.arena)) {   /* the list as fetched: newest first; or by ranking, unranked (NEW) last */
+    if (is_comm(A.v.arena)) {   /* by ranking, unranked (NEW) last (the default); or the list as fetched: newest first */
         for (int r = 1; r <= A.comm.count; ++r) rows[r - 1] = r;
-        if (A.v.comm_sort)
+        if (!A.v.comm_newest)
             for (int i = 1; i < A.comm.count; ++i)   /* insertion sort: keeps newest first among equals */
                 for (int j = i; j > 0; --j) {
                     const int ra = A.comm.e[rows[j - 1] - 1].rank, rb = A.comm.e[rows[j] - 1].rank;
@@ -1289,9 +1289,9 @@ static arena_command input(garage_action a) {
         int rows[ROWS_MAX];
         const int count = page_rows(rows);
         if (a == GA_PREV_TAB || a == GA_NEXT_TAB) { A.v.snd = -2; return AC_NONE; }
-        if (a == GA_EXTRA && is_comm(A.v.arena) && count) {   /* SORT: newest / ranking, the cursor kept on its build */
+        if (a == GA_EXTRA && is_comm(A.v.arena) && count) {   /* SORT: ranking / newest, the cursor kept on its build */
             const int on = rows[A.v.lcur < count ? A.v.lcur : count - 1];
-            A.v.comm_sort = !A.v.comm_sort;
+            A.v.comm_newest = !A.v.comm_newest;
             const int n = page_rows(rows);
             for (int i = 0; i < n; ++i) if (rows[i] == on) A.v.lcur = i;
             scroll_to_cursor();
@@ -1584,7 +1584,7 @@ static void draw_ladder(float hud_w, int elapsed_ms) {
     const int comm = is_comm(A.v.arena);
     if (!unranked || comm) txt(lx + 8, 54, "RANK", TXT_S, DIM);
     txt(lx + 96, 54, "PILOT", TXT_S, DIM);
-    if (comm) txt(lx + 224, 54, A.v.comm_sort ? "BY RANK" : "NEWEST FIRST", TXT_S, DIM);
+    if (comm) txt(lx + 224, 54, !A.v.comm_newest && A.comm.ranked ? "BY RANK" : "NEWEST FIRST", TXT_S, DIM);
     txt_right(lx + lw - 8, 54, "CHALLENGE", TXT_S, DIM);
     for (int i = 0; i < LADDER_ROWS && A.v.ltop + i < count; ++i) {
         const int rank = rows[A.v.ltop + i];

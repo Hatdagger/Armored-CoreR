@@ -24,8 +24,9 @@ folder (`ranker/work-N`, through `ACR_PREF_DIR`), so they never touch the player
 
 ## In the game
 
-COMMUNITY ARENA's list has a **RANK** column: the build's place, or **NEW** until the ranker has fought it. **X: SORT**
-switches between newest first and by rank (the cursor stays on its build). A build's profile shows its rank and its
+COMMUNITY ARENA's list has a **RANK** column: the build's place, or **NEW** until the ranker has fought it. The list opens
+**by rank** (owner, 2026-12-03): 1 on top and down from there, NEW builds last (newest first among them). **X: SORT**
+switches to newest first and back (the cursor stays on its build). A build's profile shows its rank and its
 record (won-lost-drawn). The ranks come with the list the game fetches on opening it (PR #268): the relay puts
 `#ranked <time>` and `#rank CODE RANK WINS LOSSES DRAWS` lines first, which older builds of the game skip as comments.
 A build taken down leaves the list and so has no rank line; its fights stay out of the next standings.

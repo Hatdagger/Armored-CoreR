@@ -2,6 +2,16 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-03: COMMUNITY ARENA opens sorted by rank
+
+**Why.** Owner: now that builds have ranks, the list should be by rank, 1 on top.
+
+**What changed.** `src/platform/sdl3/arena.c`: `comm_sort` (0 newest, 1 rank) became `comm_newest` (0 rank, 1 newest),
+so the list opens by rank: ranked builds 1, 2, 3 ..., then NEW builds newest first. X: SORT switches to newest first.
+The header says BY RANK only when the list has ranks (with none, both orders are the same: newest first).
+
+**Way back.** Revert this PR (the list opens newest first again; X still sorts).
+
 ## 2026-12-03: Windows and Xbox builds fixed; community rankings best of 5
 
 **Why.** The Windows and Xbox builds had failed on main since the Gen 1 enemy-AC merges (#256/#257), so no packages
