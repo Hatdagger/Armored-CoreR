@@ -44,8 +44,8 @@ Owner's rule: if an update needs data from the disc, the player is told and it i
 - Add a probe + export to `acr_import_refresh_notify()` (`tools/acr_import/acr_import.c`): check
   for a file only the new export writes, and call `begin()` just before exporting. Give it a new bit.
 - On start, `begin()` shows "THIS UPDATE NEEDS MORE FROM YOUR DISC. READING IT NOW..." (`refresh_notice`
-  in `main.c`); afterwards `mail_disc_update()` sends a "DISC DATA UPDATED" mail listing what was added,
-  with the NEW MAIL notice. Add the new bit's wording to `k_what` in `mail.c`.
+  in `main.c`); afterwards `mail_disc_update()` adds a "DISC DATA UPDATED" notice listing what was added
+  to MAIL's SYSTEM UPDATES thread (no NEW MAIL pop-up since 2026-12-03: the hub's MAIL entry glows while unread). Add the new bit's wording to `k_what` in `mail.c`.
 - Nothing to add: no notice, no mail.
 
 ## Menu entry

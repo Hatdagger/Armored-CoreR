@@ -10,6 +10,7 @@
 
 #include "../../gen1/acr_gen1_arena.h"
 #include "../../gen1/acr_gen1_community.h"
+#include "mail.h"
 #include "../../gen1/acr_gen1_compile.h"
 #include "../../render/acr_render.h"
 #include "sfx.h"
@@ -403,6 +404,33 @@ int arena_fight_paint(uint8_t out[4][4][3]) {
     if (!is_comm(A.v.fight_arena) || A.v.fight_disc < 1 || A.v.fight_disc > A.comm.count) return 0;
     SDL_memcpy(out, A.comm.e[A.v.fight_disc - 1].b.paint, sizeof A.comm.e[0].b.paint);
     return 1;
+}
+
+/* The Community Arena's builds for MAIL's COMMUNITY ARENA thank-you thread
+ * (mail.h, owner 2026-12-03). */
+static int mc_count(void) { return A.comm.count; }
+static void mc_get(int i, const char **code, const char **pilot, const char **ac) {
+    if (i < 0 || i >= A.comm.count) return;
+    *code = A.comm.e[i].code;
+    *pilot = A.comm.e[i].b.pilot_name;
+    *ac = A.comm.e[i].b.ac_name;
+}
+static int mc_picture(const char *code, float x, float y, float w, float h) {
+    for (int i = 0; i < A.comm.count; ++i) {
+        if (SDL_strcmp(A.comm.e[i].code, code)) continue;
+        const acr_gen1_rogue_foe *f = &A.comm_foe[i];
+        int parts[SLOT_COUNT];
+        for (int k = 0; k < SLOT_COUNT; ++k) parts[k] = f->parts[k];
+        if (g_draw_paint)
+            g_draw_paint(parts, (const uint8_t (*)[4][3])A.comm.e[i].b.paint, x, y, w, h, 1.0f, profile_yaw(parts), 0, 1.0f);
+        else draw_ac_picture(parts, f->colours, x, y, w, h);
+        return 1;
+    }
+    return 0;
+}
+const mail_community *arena_mail_community(void) {
+    static const mail_community k = { mc_count, mc_get, mc_picture };
+    return &k;
 }
 
 int arena_init(const char *import_dir, acr_gen1_hangar *hangar, const acr_gen1_catalog *cat,
