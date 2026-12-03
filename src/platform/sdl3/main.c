@@ -583,8 +583,13 @@ static void draw_aimed(int who, const demo_model *m, acr_pose *pose, Uint64 now,
     acr_aim_apply(&g_aiming[who].st, &m->skel, &m->anims, g_aim_table[who], g_aim[who], ticks, pose);
     /* The game fires from the weapon's joint (VS 0x80078888): take the
      * weapon's forward-most point as drawn, aim included. */
+    const unsigned held_ = (1u << ACR_PART_HAND) | (1u << ACR_PART_ARMS);
+    acr_pose stand_;
+    if (g_muzzle_parts[who] && !(g_muzzle_parts[who] & ~held_)) acr_pose_play(&m->skel, &m->anims, 0, 0, &stand_);
     g_muzzle[who].ok = g_muzzle_parts[who] &&
-                       demo_model_part_tip(m, pose, g_muzzle_parts[who], ACR_GEN1_MODEL_SCALE, g_muzzle[who].p) &&
+                       (g_muzzle_parts[who] & ~held_
+                            ? demo_model_part_tip(m, pose, g_muzzle_parts[who], ACR_GEN1_MODEL_SCALE, g_muzzle[who].p)
+                            : demo_model_part_muzzle(m, &stand_, pose, g_muzzle_parts[who], ACR_GEN1_MODEL_SCALE, g_muzzle[who].p)) &&
                        fabsf(g_muzzle[who].p[0]) < 600 && fabsf(g_muzzle[who].p[2]) < 600 &&
                        g_muzzle[who].p[1] > -100 && g_muzzle[who].p[1] < 600;   /* else the stand-in */
     {   /* where the booster's nozzles and the blade arm are, for the effects */

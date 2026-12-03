@@ -328,7 +328,7 @@ int demo_model_bounds(const demo_model *m, int anim, unsigned tick, float mn[3],
     return found;
 }
 
-int demo_model_part_tip(const demo_model *m, const acr_pose *pose, unsigned kinds, float scale, float out[3]) {
+static int part_tip_ref(const demo_model *m, const acr_pose *pose, unsigned kinds, float scale, float out[3], int *ref_node, int *ref_vert) {
     if (!m->ok) return 0;
     float mat[ACR_SKEL_MAX_NODES][12];
     acr_pose_matrices(&m->skel, pose, mat);
@@ -356,9 +356,46 @@ int demo_model_part_tip(const demo_model *m, const acr_pose *pose, unsigned kind
             out[1] = (M[4] * vx + M[5] * vy + M[6] * vz + M[7]) * scale;
             out[2] = lz;
             found = 1;
+            if (ref_node) { *ref_node = i; *ref_vert = v; }
         }
     }
     return found;
+}
+
+int demo_model_part_tip(const demo_model *m, const acr_pose *pose, unsigned kinds, float scale, float out[3]) {
+    return part_tip_ref(m, pose, kinds, scale, out, NULL, NULL);
+}
+
+/* The same point of the weapon whatever the pose (2026-12-03): the vertex
+ * that is forward-most on the standing model (`stand`), placed by `pose`.
+ * The forward-most vertex of the pose itself is some other corner of the gun
+ * once the arm swings or the body leans (strafing): the muzzle flash and the
+ * shots left from beside or above the gun. For hand weapons and weapon arms;
+ * back units unfold, so their standing tip is not their barrel. */
+int demo_model_part_muzzle(const demo_model *m, const acr_pose *stand, const acr_pose *pose, unsigned kinds, float scale,
+                           float out[3]) {
+    int ni = -1, vi = -1;
+    float tmp[3];
+    if (!part_tip_ref(m, stand, kinds, scale, tmp, &ni, &vi) || ni < 0) return 0;
+    float mat[ACR_SKEL_MAX_NODES][12];
+    acr_pose_matrices(&m->skel, pose, mat);
+    const acr_skel_node *node = &m->skel.node[ni];
+    const demo_part_model *p = &m->part[node->draw_kind];
+    const acr_mesh *mesh = &p->piece[node->draw_piece];
+    const float *M = mat[ni];
+    float d[3] = { 0, 0, 0 };
+    if (p->has_joint[node->draw_piece]) {
+        const int *jt = p->joint[node->draw_piece];
+        d[0] = (float)(node->pos[0] + jt[0]);
+        d[1] = -(float)(node->pos[1] + jt[1]);
+        d[2] = -(float)(node->pos[2] + jt[2]);
+    }
+    d[0] += p->shift_x[node->draw_piece];
+    const float vx = mesh->v[vi].p[0] + d[0], vy = mesh->v[vi].p[1] + d[1], vz = mesh->v[vi].p[2] + d[2];
+    out[0] = -(M[0] * vx + M[1] * vy + M[2] * vz + M[3]) * scale;
+    out[1] = (M[4] * vx + M[5] * vy + M[6] * vz + M[7]) * scale;
+    out[2] = (M[8] * vx + M[9] * vy + M[10] * vz + M[11]) * scale;
+    return 1;
 }
 
 int demo_model_intercept(const demo_model *m, const acr_pose *pose, float scale, float out[3]) {

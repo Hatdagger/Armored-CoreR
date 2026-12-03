@@ -1249,6 +1249,25 @@ int main(void) {
             EXPECT(left == (n4 ? 2 : 1) && right == (n4 ? 2 : 1));
             if (left != (n4 ? 2 : 1) || right != (n4 ? 2 : 1)) printf("  paired shots: %d left, %d right\n", left, right);
         }
+        /* Alternating barrels (AW-R/4, 2026-12-03): one shot a trigger, left
+         * then right. */
+        setup(&eb, 3000);
+        eb.f[0].weapons = 1; eb.f[0].weapon[0] = rifle(); eb.f[0].ammo[0] = 200;
+        eb.f[0].weapon[0].mount = ACR_GEN1_MOUNT_ARMS; eb.f[0].weapon[0].alternate = 1; eb.f[0].weapon[0].hold = 0;
+        eb.f[0].weapon[0].interval = 0;
+        eb.f[0].weapon[0].muzzle[0] = -40; eb.f[0].weapon[0].muzzle[1] = 120; eb.f[0].weapon[0].muzzle_ok = 1;
+        {
+            int side_seen[2] = { 0, 0 };
+            for (int shot = 0; shot < 2; ++shot) {
+                acr_gen1_battle_step(&eb, none3, fire);
+                for (int k = 0; k < ACR_GEN1_MAX_SHOTS; ++k) {
+                    if (!eb.shot[k].active || eb.shot[k].travelled > 800) continue;
+                    side_seen[shot] = (eb.shot[k].x - eb.f[0].ac.x) / 64 < 0 ? -1 : 1;
+                }
+            }
+            EXPECT(side_seen[0] == -1 && side_seen[1] == 1 && eb.f[0].ammo[0] == 198);
+            if (side_seen[0] != -1 || side_seen[1] != 1) printf("  alternate: %d then %d, ammo %d\n", side_seen[0], side_seen[1], eb.f[0].ammo[0]);
+        }
         /* Bomb dispensers (2026-12-03): a volley of falling bombs for one
          * round, still there steps later (range 0 on the disc removed each
          * on its first step), and they end on the floor. */
