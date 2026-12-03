@@ -10,4 +10,11 @@
 int acr_export_moa_parts(const char *menu_module, const char *out_dir, uint32_t *count,
                          char *err, size_t err_size);
 
+/* The player weapon whose detail has this kind (0 gun, 1 missile, 2 cannon)
+ * and model id, read from the menu module's data: category ("hand", "arms",
+ * "back"), game index, name. Of several, the one with this attack, else the
+ * first. 0 if no part has it. */
+int acr_moa_weapon_part(const uint8_t *menu, size_t size, unsigned kind, unsigned model_id, unsigned attack,
+                        const char **category, unsigned *index, char *name, size_t name_size);
+
 #endif

@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "acr_import.h"
+#include "acr_enemy_ac_moa.h"
 #include "acr_missions_moa.h"
 #include "acr_sfx_moa.h"
 #include "acr_stages_moa.h"
@@ -180,11 +181,74 @@ static void test_radio_ticks(const char *work) {
     CHECK(strstr(text, "\n1 51\n") != NULL);   /* no voice: 5 letters + 5 wait + 41 */
 }
 
+/* Mission enemy ACs (acr_export_moa_enemy_acs, chat 4k): a made-up mission
+ * 11 code file whose type handler 1 stores a record to object +0x110 and
+ * team 0x102 to +0x36, and a made-up menu module with two weapon arms that
+ * fire model 40 (the one with the record's attack is named). */
+static void put16le(unsigned char *p, unsigned v) { p[0] = v & 255; p[1] = (v >> 8) & 255; }
+static void put32le(unsigned char *p, unsigned v) { put16le(p, v & 0xFFFF); put16le(p + 2, v >> 16); }
+static void test_enemy_acs(const char *work) {
+    char dir[600], path[700];
+    const char *sub[] = { "ea", "ea/unpacked", "ea/unpacked/GG", "ea/unpacked/GG/COM", "ea/unpacked/GG/COM/FDAT", "ea/stages" };
+    for (int k = 0; k < 6; ++k) { snprintf(dir, sizeof dir, "%s/%s", work, sub[k]); make_dir(dir); }
+    static unsigned char mod[0x1000];
+    memset(mod, 0, sizeof mod);
+    put32le(mod + 0x24, 0x800A0DD0u + 0x100);          /* handler 1 */
+    const unsigned code[] = { 0x3C08800Au, 0x250811D0u,  /* lui t0, 0x800A; addiu t0, 0x11D0: 0x800A11D0 */
+                              0xAC880110u,               /* sw t0, 0x110(a0) */
+                              0x24090102u, 0xA4890036u,  /* li t1, 0x102; sh t1, 0x36(a0) */
+                              0x03E00008u, 0 };
+    for (int k = 0; k < 7; ++k) put32le(mod + 0x100 + 4 * k, code[k]);
+    unsigned char *r = mod + 0x400;                     /* the record at 0x800A11D0 */
+    r[0] = 2;                                           /* four legs */
+    put16le(r + 0x16, 64); put16le(r + 0x1E, 640); put16le(r + 0x20, 3840); put16le(r + 0x22, 512);
+    put16le(r + 0x4C, 1);                               /* one weapon: gun 0x4050, attack 1530 */
+    put16le(r + 0x4E + 2, 0x4050); put16le(r + 0x4E + 0x24, 1530); r[0x4E + 0x10] = 2;
+    put16le(r + 0xC8, 1); put16le(r + 0xCA, 1); put16le(r + 0xCC, 2);
+    r[0xCF] = 30;
+    put32le(r + 0xD8, 0x7FFFFFFFu); put32le(r + 0xDC, 0x7FFFFFFFu); put32le(r + 0xE0, 7000);
+    r[0x398] = 1; r[0x399] = 0x41;
+    r[0x3B8] = 100; r[0x3B9] = 30; r[0x3BA] = 10;
+    snprintf(path, sizeof path, "%s/ea/unpacked/GG/COM/FDAT/055.bin", work);
+    write_bytes(path, mod, sizeof mod);
+    static unsigned char menu[0x81100];
+    memset(menu, 0, sizeof menu);
+    memcpy(menu + 0x7EA98, "AN-101", 6);                /* the arms table, as the parts importer checks it */
+    memcpy(menu + 0x7EA98 + 52 * 14, "AW-RF105", 8);
+    memcpy(menu + 0x7EA98 + 52 * 16, "AW-RF120", 8);
+    unsigned char *w14 = menu + 0x8100C + 24 * 2, *w16 = menu + 0x8100C + 24 * 4;   /* weapon details from arms 12 */
+    w14[1] = 40; w14[6] = 1; put16le(w14 + 0x14, 1530);
+    w16[1] = 40; w16[6] = 1; put16le(w16 + 0x14, 2120);
+    snprintf(path, sizeof path, "%s/ea/unpacked/GG/COM/FDAT/206.bin", work);
+    write_bytes(path, menu, sizeof menu);
+    char unpacked[640], stages[640], err[256] = "";
+    snprintf(unpacked, sizeof unpacked, "%s/ea/unpacked", work);
+    snprintf(stages, sizeof stages, "%s/ea/stages", work);
+    uint32_t n = 0;
+    CHECK(acr_export_moa_enemy_acs(unpacked, stages, &n, err, sizeof err) && n == 1);
+    snprintf(path, sizeof path, "%s/ea/stages/11/enemy-acs.toml", work);
+    FILE *f = fopen(path, "rb");
+    static char text[16384];
+    text[0] = 0;
+    if (f) { text[fread(text, 1, sizeof text - 1, f)] = 0; fclose(f); }
+    CHECK(strstr(text, "acs = 1\n") != NULL);
+    CHECK(strstr(text, "type               = 1 ") != NULL);
+    CHECK(strstr(text, "team               = 2 ") != NULL);
+    CHECK(strstr(text, "legs_class         = 2 ") != NULL);
+    CHECK(strstr(text, "ground_max         = 3840\n") != NULL);
+    CHECK(strstr(text, "action_codes       = [1, 65]") != NULL);
+    CHECK(strstr(text, "move_set_0         = [100, 30, 10]") != NULL);
+    CHECK(strstr(text, "model_id           = 40 ") != NULL);
+    CHECK(strstr(text, "part               = \"arms\"\npart_index         = 14 ") != NULL);   /* AW-RF105: same attack */
+    CHECK(strstr(text, "attack             = 1530\n") != NULL);
+}
+
 int main(int argc, char **argv) {
     const char *work = argc > 1 ? argv[1] : "test_import_work";
     test_stage_light();
     make_dir(work);
     test_radio_ticks(work);
+    test_enemy_acs(work);
     build_disc();
     CHECK(write_bin_cue(work));
 

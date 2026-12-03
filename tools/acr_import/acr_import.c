@@ -5,6 +5,7 @@
 #include "acr_models_moa.h"
 #include "acr_stages_moa.h"
 #include "acr_units_moa.h"
+#include "acr_enemy_ac_moa.h"
 #include "acr_hud_moa.h"
 #include "acr_sfx_moa.h"
 #include "acr_arena_moa.h"
@@ -291,6 +292,10 @@ static int import_disc(const char *disc_path, const char *out_dir, acr_import_st
         char units_dir[ACR_PATH_MAX];
         snprintf(units_dir, sizeof units_dir, "%s/units", out_dir);
         if (!acr_export_moa_units(unpacked, NULL, units_dir, stages_dir, &stats->units, err, err_size)) return 0;
+        {   /* the mission enemy ACs' records (2026-12-03) */
+            uint32_t acs = 0;
+            if (!acr_export_moa_enemy_acs(unpacked, stages_dir, &acs, err, err_size)) return 0;
+        }
         char hud_dir[ACR_PATH_MAX];
         snprintf(hud_dir, sizeof hud_dir, "%s/hud", out_dir);
         if (!make_dirs(hud_dir, 1) || !acr_export_moa_hud(unpacked, hud_dir, err, err_size)) return 0;
@@ -554,6 +559,19 @@ int acr_import_refresh_notify(const char *out_dir, void (*before)(void *ctx), vo
             if (begin() && acr_export_moa_models(menu, unpacked, dir, &parts, &sets, err, sizeof err)) done |= 2048;
         }
         free(text);
+    }
+    /* 2026-12-03 (chat 4k): the mission enemy ACs' records (stages/MM/enemy-acs.toml). */
+    snprintf(probe, sizeof probe, "%s/stages/11/enemy-acs.toml", out_dir);
+    if ((f = fopen(probe, "rb"))) { fclose(f); f = NULL; }
+    else {   /* only where the stages are imported */
+        snprintf(dir, sizeof dir, "%s/stages", out_dir);
+        uint32_t acs = 0;
+        char maps[ACR_PATH_MAX + 64];
+        snprintf(maps, sizeof maps, "%s/stages/11/objects.toml", out_dir);
+        if ((f = fopen(maps, "rb"))) {
+            fclose(f); f = NULL;
+            if (begin() && acr_export_moa_enemy_acs(unpacked, dir, &acs, err, sizeof err)) done |= 64;
+        }
     }
     g_refresh_before = NULL;
     return done;
