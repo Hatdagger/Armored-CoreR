@@ -49,6 +49,7 @@ add_library(acr_gen1 STATIC
     src/gen1/acr_gen1_coop.c
     src/gen1/acr_gen1_arena.c
     src/gen1/acr_gen1_community.c
+    src/gen1/acr_gen1_rank.c
     src/gen1/acr_gen1_match.c
     src/gen1/acr_gen1_mspec.c
     src/gen1/acr_gen1_eac.c
@@ -219,6 +220,9 @@ endif()
 add_executable(test_gen1_community tests/test_gen1_community.c)
 target_link_libraries(test_gen1_community PRIVATE acr_gen1)
 add_test(NAME gen1_community COMMAND test_gen1_community)
+add_executable(test_gen1_rank tests/test_gen1_rank.c)
+target_link_libraries(test_gen1_rank PRIVATE acr_gen1)
+add_test(NAME gen1_rank COMMAND test_gen1_rank)
 add_executable(test_gen1_garage tests/test_gen1_garage.c)
 target_link_libraries(test_gen1_garage PRIVATE acr_gen1)
 add_test(NAME gen1_garage COMMAND test_gen1_garage)

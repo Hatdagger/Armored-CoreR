@@ -1,0 +1,76 @@
+# Community rankings
+
+Owner's plan, 2026-12-03: rank the Community Arena's builds by fighting them against each other, AI against AI,
+on the owner's PC, and show the ranks in the game. Plan and decisions: project doc `claude/community-rankings.md`.
+
+**Status:** part 1 done (the fights and the standings). Part 2 to come, after PR #268 (community list fetched on
+opening) is merged: the **ACR Ranker** window (open it, it does the rest), the ranks on the relay, and a RANK column
+in COMMUNITY ARENA.
+
+## The rules
+
+- **Green Silo** (stage 27) only, not mirrored, whatever SETTINGS says.
+- **Both ACs flown by the community pilot**: the hard ACR UTILITY brain with balanced sliders, no Human PLUS,
+  SP-MODERN off (as the Community Arena's opponents), whatever SETTINGS > AI says.
+- **Best of 3**, VS mode's two-minute rounds. A knock-out (or leaving the area) wins a round; at time up the higher AP
+  wins; equal AP is a draw.
+- **Sides swap every round.** The build whose code sorts first starts on side 1.
+- **Every build fights every other once** (a round robin). Standings: points (a fight won 2, drawn 1), then rounds won
+  minus rounds lost, then AP % left over all rounds, then the code.
+- It ranks **the build under the AI**, not a player's skill.
+
+## The same fight always ends the same way
+
+A fight depends only on the two builds, the rules version (`ACR_REPLAY_RULES`), the stage and the rounds:
+- each pilot's random numbers come from its own build's code, and the fight's from both;
+- each round starts clean, as online play does (no shots, blasts or doors left over from the last fight);
+- shots leave from each weapon's muzzle measured on the standing model, as online play (not from the drawn model,
+  which depends on when frames were drawn).
+
+So listing a pair either way round, or in any order in a batch, gives the same result (checked: the 7 builds' 42
+ordered pairs in two shuffled orders, no differences). Results are kept, and only new pairs are fought: a new build
+needs one fight against each of the others. A new rules version starts the results afresh.
+
+## Running the fights (part 1, by hand)
+
+```
+armored-corer <import folder> --rank-fight CODE_A CODE_B
+armored-corer <import folder> --rank-pairs pairs.txt       # "CODE CODE" a line, '#' comments
+    [--rank-rounds 3] [--rank-stage 27]
+```
+The game skips the menus, runs each fight as fast as the PC can step it (4,000 steps a frame), prints to stdout and
+exits. Without a screen: `SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=dummy` (and the software GL settings in
+`tools/headless/shot.sh` inside a container). `ACR_COMMUNITY_FILE=list.txt` fights a list from a file.
+
+```
+RANK-START builds=7 pairs=1 rounds=3 stage=27 rules=32
+RANK-ROUND a=WAF9-ZN32 b=JEC6-BLRT round=1 winner=a ap=80:0 time_ms=43792
+RANK-ROUND a=WAF9-ZN32 b=JEC6-BLRT round=2 winner=a ap=84:0 time_ms=43040
+RANK a=WAF9-ZN32 b=JEC6-BLRT wins=2:0 draws=0 ap=164:0 rounds=2 steps=5551
+RANK-DONE
+```
+A code not in the list gives `RANK-ERROR ... not in the community list` and is skipped. The log (stderr) has each
+round's weapons fired / ammo per AC (`rankings: ...`). `ACR_RANK_DEBUG=1` logs the fight's check numbers at each round
+start (for chasing a result that changed).
+
+## Speed
+
+Measured 2026-12-03 in a 2-core container (one game process): about **0.15 s a fight** (best of 3), the game's start
+about 0.5 s. The 7 builds' round robin (21 fights): 3.5 s. A full list of 100 builds is 4,950 fights, about
+**12 minutes on one core** (a few minutes with one process a core); after that a new build is 99 fights, about 15 s.
+Much faster than first guessed (1-3 s a fight), so the plan's Elo rating (part-way fights) was dropped for a full
+round robin.
+
+## Code
+
+- `src/gen1/acr_gen1_rank.{h,c}`: RANK lines, the results file (`rules` / `stage` / `rounds` header, one fight a
+  line), the pairs still to fight, the standings, the ranks file (`CODE RANK` a line). Tests: `tests/test_gen1_rank.c`.
+- `src/platform/sdl3/main.c`: `--rank-*` (`g_rank`, `rank_prepare_round`, `rank_round_over`, `rank_seed`), hooked
+  into the Arena's fight start and the round end.
+- `src/platform/sdl3/arena.c`: `arena_rank_prepare` (two community builds as the Arena's fight).
+
+## Found by the first run
+
+PILLBOX (EKV7-D6EZ: weapon arms 12, back units 19 / 19, no hand weapon) never fired a shot in any of its 6 fights
+(0 / 400, 0 / 100, 0 / 100). Not looked into yet: probably the AI with this build, and then it would happen in the
+Community Arena too.

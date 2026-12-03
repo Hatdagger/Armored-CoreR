@@ -37,6 +37,7 @@
 #include <SDL3/SDL_main.h>
 
 #include <math.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -62,6 +63,7 @@
 #include "settings.h"
 #include "update.h"
 #include "net_relay.h"
+#include "../../net/acr_replay.h"
 #include "mail.h"
 #include "music.h"
 #include "ambience.h"
@@ -932,6 +934,118 @@ static const rogue_fight *menu_fight(void) {
 static acr_gen1_ai g_ai[ACR_GEN1_MAX_FIGHTERS];
 static unsigned g_ai_round = 0;
 static int g_autopilot = 0;              /* player 1 flown by the AI too (AI against AI) */
+
+/* Community rankings (docs/RANKINGS.md): --rank-fight A B or --rank-pairs
+ * FILE fights Community Arena builds against each other, both flown by the
+ * community pilot, on one stage, as fast as the PC can step them, and
+ * prints one RANK line a fight on stdout. Each fight is best of
+ * g_rank_rounds; the sides swap every round (A starts on side 1 in rounds
+ * 1, 3, ...). Nothing is booked in the player's record. */
+#define RANK_MAX_PAIRS 4096
+static int g_rank = 0;
+static int g_rank_go = 0;                /* start the next round (or the next pair) */
+static char (*g_rank_pair)[2][16];       /* [RANK_MAX_PAIRS] */
+static int g_rank_pairs = 0, g_rank_at = 0;
+static int g_rank_rounds = 3, g_rank_stage = 27;
+static int g_rank_round = 0, g_rank_wins[2], g_rank_draws, g_rank_swap;
+static int g_rank_ap[2];                 /* AP % at the end of the latest round, A and B */
+static int g_rank_ap_sum[2];             /* AP % left summed over the pair's rounds (a tie-break) */
+static long g_rank_steps;                /* steps run in this pair's fight */
+static uint16_t g_rank_opts0;            /* fighter 0's options this round */
+
+static void rank_add_pair(const char *a, const char *b) {
+    if (g_rank_pairs >= RANK_MAX_PAIRS || !a[0] || !b[0]) return;
+    if (!g_rank_pair) g_rank_pair = calloc(RANK_MAX_PAIRS, sizeof *g_rank_pair);
+    if (!g_rank_pair) return;
+    SDL_strlcpy(g_rank_pair[g_rank_pairs][0], a, sizeof g_rank_pair[0][0]);
+    SDL_strlcpy(g_rank_pair[g_rank_pairs][1], b, sizeof g_rank_pair[0][1]);
+    ++g_rank_pairs;
+}
+
+/* A pairs file: "CODE CODE" a line; '#' starts a comment. */
+static void rank_read_pairs(const char *path) {
+    char *text = (char *)SDL_LoadFile(path, NULL);
+    if (!text) { printf("RANK-ERROR can't read %s\n", path); fflush(stdout); return; }
+    for (char *line = text; line && *line;) {
+        char *end = strchr(line, '\n');
+        if (end) *end = 0;
+        char a[16] = "", b[16] = "";
+        if (line[0] != '#' && sscanf(line, "%15s %15s", a, b) == 2) rank_add_pair(a, b);
+        line = end ? end + 1 : NULL;
+    }
+    SDL_free(text);
+}
+
+/* Sets up this round of the current pair as the Arena's fight. 0: no pair
+ * left (every code missing from the list is reported and skipped). */
+static int rank_prepare_round(void) {
+    while (g_rank_at < g_rank_pairs) {
+        const char *a = g_rank_pair[g_rank_at][0], *b = g_rank_pair[g_rank_at][1];
+        /* Fair whichever way round a pair is listed: the code that sorts
+         * first takes side 1 in rounds 1, 3, ...; each pilot's random
+         * numbers come from its own build's code (rank_seed). */
+        g_rank_swap = (g_rank_round & 1) ^ (SDL_strcasecmp(a, b) > 0);
+        if (arena_rank_prepare(g_rank_swap ? b : a, g_rank_swap ? a : b, g_rank_stage, &g_rank_opts0)) {
+            return 1;
+        }
+        printf("RANK-ERROR %s %s not in the community list\n", a, b);
+        fflush(stdout);
+        ++g_rank_at;
+        g_rank_round = 0;
+    }
+    return 0;
+}
+
+/* Fighter k's pilot's random numbers this round: from its build's code, so
+ * a pair's fight doesn't depend on the order it is listed in or on what
+ * ran before it. */
+static uint32_t rank_seed(int k) {
+    const char *code = g_rank_pair[g_rank_at][(k == 0) == !g_rank_swap ? 0 : 1];
+    uint32_t h = 2166136261u;
+    for (const char *c = code; *c; ++c) h = (h ^ (uint8_t)SDL_toupper(*c)) * 16777619u;
+    return h + (uint32_t)g_rank_round * 0x9E3779B9u;
+}
+
+/* A round ended with `result` (1 or 2: that fighter won, 3 a draw).
+ * 1: the pair goes on to another round. */
+static int rank_round_over(int result, const acr_gen1_battle *b, int32_t time_left_ms, int32_t round_ms) {
+    const int a_side = g_rank_swap ? 1 : 0;
+    const int win = result == 3 || result == 0 ? -1 : (result - 1 == a_side ? 0 : 1);   /* 0 A, 1 B */
+    if (win < 0) ++g_rank_draws; else ++g_rank_wins[win];
+    for (int k = 0; k < 2; ++k) {
+        const acr_gen1_fighter *f = &b->f[k == 0 ? a_side : 1 - a_side];
+        g_rank_ap[k] = f->ap_max > 0 ? (int)((long)(f->ap > 0 ? f->ap : 0) * 100 / f->ap_max) : 0;
+    }
+    for (int k = 0; k < 2; ++k) {   /* the log: what each AC carried and fired */
+        const acr_gen1_fighter *f = &b->f[k == 0 ? a_side : 1 - a_side];
+        char line[160] = "";
+        for (int w = 0; w < f->weapons && w < 8; ++w) {
+            char one[32];
+            SDL_snprintf(one, sizeof one, " %d/%d", (int)(f->weapon[w].ammo - f->ammo[w]), (int)f->weapon[w].ammo);
+            SDL_strlcat(line, one, sizeof line);
+        }
+        SDL_Log("rankings: %s weapons %d, fired/ammo:%s", k ? "b" : "a", f->weapons, line);
+    }
+    g_rank_ap_sum[0] += g_rank_ap[0];
+    g_rank_ap_sum[1] += g_rank_ap[1];
+    printf("RANK-ROUND a=%s b=%s round=%d winner=%s ap=%d:%d time_ms=%d%s\n",
+           g_rank_pair[g_rank_at][0], g_rank_pair[g_rank_at][1], g_rank_round + 1,
+           win == 0 ? "a" : win == 1 ? "b" : "draw", g_rank_ap[0], g_rank_ap[1],
+           (int)(round_ms - time_left_ms), time_left_ms <= 0 ? " time_up" : "");
+    fflush(stdout);
+    ++g_rank_round;
+    const int need = g_rank_rounds / 2 + 1;
+    if (g_rank_round < g_rank_rounds && g_rank_wins[0] < need && g_rank_wins[1] < need) return 1;
+    printf("RANK a=%s b=%s wins=%d:%d draws=%d ap=%d:%d rounds=%d steps=%ld\n",
+           g_rank_pair[g_rank_at][0], g_rank_pair[g_rank_at][1], g_rank_wins[0], g_rank_wins[1],
+           g_rank_draws, g_rank_ap_sum[0], g_rank_ap_sum[1], g_rank_round, g_rank_steps);
+    fflush(stdout);
+    ++g_rank_at;
+    g_rank_round = g_rank_wins[0] = g_rank_wins[1] = g_rank_draws = 0;
+    g_rank_ap_sum[0] = g_rank_ap_sum[1] = 0;
+    g_rank_steps = 0;
+    return 0;
+}
 static acr_gen1_ai_profile g_ai_file_prof;
 static int g_ai_file_ok = 0;
 
@@ -985,6 +1099,10 @@ static int parse_args(int argc, char **argv, const char **dir, int parts[SLOT_CO
         if (!strcmp(argv[i], "--ai") && i + 1 < argc) { g_ai_mode = ai_preset_of(argv[++i]); if (!g_ai_mode) g_ai_mode = 1; continue; }
         if (!strcmp(argv[i], "--ai-file") && i + 1 < argc) { load_ai_file(argv[++i]); continue; }
         if (!strcmp(argv[i], "--ai-vs-ai")) { g_autopilot = 1; if (!g_ai_mode) g_ai_mode = 1; continue; }
+        if (!strcmp(argv[i], "--rank-fight") && i + 2 < argc) { g_rank = 1; rank_add_pair(argv[i + 1], argv[i + 2]); i += 2; continue; }
+        if (!strcmp(argv[i], "--rank-pairs") && i + 1 < argc) { g_rank = 1; rank_read_pairs(argv[++i]); continue; }
+        if (!strcmp(argv[i], "--rank-rounds") && i + 1 < argc) { g_rank_rounds = atoi(argv[++i]); if (g_rank_rounds < 1) g_rank_rounds = 1; continue; }
+        if (!strcmp(argv[i], "--rank-stage") && i + 1 < argc) { g_rank_stage = atoi(argv[++i]); continue; }
         if (!strcmp(argv[i], "--host")) {
             g_net_cmd = 1; g_direct_test = 1;
             if (i + 1 < argc && argv[i + 1][0] >= '0' && argv[i + 1][0] <= '9') g_net_port = atoi(argv[++i]);
@@ -2973,12 +3091,20 @@ int main(int argc, char **argv) {
             if (!pads[0] || SDL_GetGamepadID(pads[0]) != ids[i]) pads[1] = SDL_OpenGamepad(ids[i]);
         SDL_free(ids);
     }
+    if (g_rank) {   /* community rankings: straight to the first fight, no menus */
+        printf("RANK-START builds=%d pairs=%d rounds=%d stage=%d rules=%d\n", arena_rank_count(), g_rank_pairs, g_rank_rounds,
+               g_rank_stage, ACR_REPLAY_RULES);
+        fflush(stdout);
+        if (!arena_rank_count() || !g_rank_pairs) { printf("RANK-DONE\n"); fflush(stdout); running = 0; }
+        mode = MODE_ARENA;
+        g_rank_go = 1;
+    }
     while (running) {
         g_frame_window = window;
         /* out of the fight: player 2's screen closes (two hubs: it stays while P2 SCREEN picks it) */
         if (mode != 1 && g_window2 && !g_hubs2) p2_window(0, window, gl);
         if (!g_net) {      /* offline: player 2 is built like player 1 */
-            g_options[0] = g_part_args ? 0 : g_hangar.options;
+            g_options[0] = g_rank ? g_rank_opts0 : g_part_args ? 0 : g_hangar.options;   /* rankings: build A's (or B's) own */
             g_options[1] = g_rogue_fight == 3 ? missions_foe_options()   /* a mission's own opponent */
                          : g_rogue_fight == 2 && arena_fight_options() >= 0 ? (uint16_t)arena_fight_options()   /* the arena opponent's own */
                          : g_options[0];
@@ -3821,6 +3947,14 @@ int main(int argc, char **argv) {
             memcpy(lpb_, (src_parts), sizeof lpb_);                                              \
             if (demo_load(dir, lpb_, &ac_data[0], err, sizeof err)) memcpy(parts, lpb_, sizeof lpb_); \
         } while (0)
+        if (g_rank && mode == 1 && round_over) {
+            /* rankings: book the round at once, then the next round or pair */
+            rank_round_over(round_result, &battle, round_ms, g_round_start_ms);
+            g_rogue_fight = 0;
+            g_net_paint_on[0] = g_net_paint_on[1] = 0;
+            mode = MODE_ARENA;
+            g_rank_go = 1;
+        }
         if (mode == 1 && g_rogue_fight) {
             if (round_over && !rogue_over_at) rogue_over_at = SDL_GetTicks();
             if (round_over && SDL_GetTicks() - rogue_over_at > 4000) rogue_done = 1;
@@ -4160,7 +4294,13 @@ int main(int argc, char **argv) {
                     last = SDL_GetTicksNS();
                 }
             }
-            if (acmd == AC_FIGHT || arena_vs_due()) {
+            int rank_start_ = 0;
+            if (g_rank_go) {   /* community rankings: the next round, or the next pair */
+                g_rank_go = 0;
+                if (rank_prepare_round()) rank_start_ = 1;
+                else { printf("RANK-DONE\n"); fflush(stdout); running = 0; }
+            }
+            if (acmd == AC_FIGHT || arena_vs_due() || rank_start_) {
                 /* After the VS screen: the garage's AC against the opponent,
                  * flown by its own pilot, on the stage and with the timer
                  * picked on the ARENA screen. */
@@ -4180,6 +4320,14 @@ int main(int argc, char **argv) {
                 g_ai_mode = AI_ROGUE; g_autopilot = 0; two_players = 0;
                 human_plus = 0; g_plus2 = af->plus[1];
                 fight_world(0);
+                if (rank_start_) {
+                    /* rankings: both ACs flown by the community pilot, whatever
+                     * this PC's settings say, on the stage as the disc has it */
+                    g_autopilot = 1;
+                    demo_stage_mirror = 0;
+                    acr_gen1_ai_set_options(ACR_GEN1_BRAIN_UTILITY, ACR_GEN1_STYLE_NATIVE);
+                    g_net_paint_on[1] = 0;
+                }
                 if (!stage_ready(af->stage)) {
                     demo_stage tmp;
                     if (demo_stage_load(dir, af->stage, &tmp)) {
@@ -4190,15 +4338,36 @@ int main(int argc, char **argv) {
                 }
                 g_stage_on = stage_ready(af->stage);
                 def->stage = def2->stage = battle.stage = g_stage_on ? &g_stage.collision : NULL;
-                const int32_t limit_ = arena_round_ms();
+                const int32_t limit_ = rank_start_ ? ROUND_MS : arena_round_ms();   /* rankings: VS mode's two minutes */
                 g_round_clock = limit_ > 0;
                 g_round_start_ms = limit_ > 0 ? limit_ : ROUND_MS;
                 g_rogue_fight = 2;
                 set_rate(&clock, def, g_tick_rate);
                 set_rate(&clock, def2, g_tick_rate);
                 if (g_split_coop) SPLIT_COOP_JOIN(af);
+                if (rank_start_) {   /* rankings: the models now, and every muzzle from the standing model (as online) */
+                    refresh_model(0, dir, parts, ac_data[0].model);
+                    refresh_model(1, dir, parts2, ac_data[1].model);
+                    net_weapon_muzzles(0, &ac_data[0]);
+                    net_weapon_muzzles(1, &ac_data[1]);
+                }
                 SETUP_FIGHTERS();
                 if (g_split_coop) SPLIT_COOP_AI();
+                for (int k_ = 0; rank_start_ && k_ < 2; ++k_) {   /* rankings: each pilot's own random numbers */
+                    const acr_gen1_ai_profile p_ = ai_profile(g_ai_mode);
+                    acr_gen1_ai_init(&g_ai[k_], &p_, rank_seed(k_));
+                }
+                if (rank_start_) {   /* a clean start, as online play's: nothing left over from the last fight */
+                    NET_CLEAN_START();
+                    battle.rng = (rank_seed(0) ^ rank_seed(1)) | 1u;
+                    battle.tick_phase = 0;
+                    if (SDL_getenv("ACR_RANK_DEBUG")) {
+                        static acr_gen1_match m_; SDL_zero(m_); m_.b = battle;
+                        uint32_t h_[ACR_GEN1_HASH_SECTIONS]; acr_gen1_match_hash_sections(&m_, h_);
+                        char t_[1024] = ""; for (int i_ = 0; i_ < ACR_GEN1_HASH_SECTIONS; ++i_) { char o_[16]; SDL_snprintf(o_, sizeof o_, " %08x", h_[i_]); SDL_strlcat(t_, o_, sizeof t_); }
+                        SDL_Log("rank start hash:%s", t_);
+                    }
+                }
                 prevs[0] = *P; prevs[1] = *T;
                 last = SDL_GetTicksNS();
                 rogue_over_at = give_up_until = 0;
@@ -5740,8 +5909,10 @@ int main(int argc, char **argv) {
         const Uint64 now = SDL_GetTicksNS();
         /* paused, or the loading card still up (ui_style.c; not online, where the
          * other PC keeps time): the fight stands still */
-        const uint32_t ticks = g_paused || (!g_net && ui_transition_holding(SDL_GetTicks())) ? 0
-                             : acr_clock_advance(&clock, now - last);
+        uint32_t ticks = g_paused || (!g_net && ui_transition_holding(SDL_GetTicks())) ? 0
+                       : acr_clock_advance(&clock, now - last);
+        /* rankings: as many steps a frame as the PC can run (the round ends the batch) */
+        if (g_rank && mode == 1) ticks = 4000;
         last = now;
         battle.step_ms = (uint16_t)(1000 / (g_tick_rate > 0 ? g_tick_rate : 22));
         battle.step_rate = def->step_rate;
@@ -5929,6 +6100,7 @@ int main(int argc, char **argv) {
                     in2[1].boost = in2[1].boost_tapped = in2[1].cruise = 0;
                 } else g_gen2_link.synced = 0;   /* back on: start from where Gen 1 left it */
                 acr_gen1_battle_step(&battle, in2, act);
+                if (g_rank) ++g_rank_steps;
                 if (g_gen2_link_live)
                     acr_gen2_link_step(&g_gen2_link, &battle.f[1].ac, &gen2_in, g_tick_rate > 0 ? g_tick_rate : 22,
                                        battle.stage, g_stage_on ? g_stage.half : ARENA);
@@ -6407,8 +6579,10 @@ int main(int argc, char **argv) {
                               : wk->back_side == 1 ? 1u << ACR_PART_BACK_RIGHT     /* its own barrel */
                               : wk->back_side == 0 ? 1u << ACR_PART_BACK_LEFT
                               : (1u << ACR_PART_BACK_LEFT) | (1u << ACR_PART_BACK_RIGHT);
-            fk->muzzle_set = (uint8_t)g_muzzle[k].ok;
-            if (g_muzzle[k].ok)
+            /* (rankings: the standing model's muzzles, as online play, so a
+             * fight doesn't depend on when frames were drawn) */
+            fk->muzzle_set = (uint8_t)(g_muzzle[k].ok && !g_rank);
+            if (fk->muzzle_set)
                 for (int c = 0; c < 3; ++c) fk->muzzle[c] = (int16_t)g_muzzle[k].p[c];
             /* Round decided, or READY: nobody is at the controls, so every AC
              * eases back to its neutral stance instead of holding the last
