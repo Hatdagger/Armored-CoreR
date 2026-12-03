@@ -710,6 +710,155 @@ static void test_m8(void) {
     EXPECT(b.shot_serial == seen || rec(5)->target < 0);
 }
 
+/* Mission 10 (Board Spaceship) from its full spec (chat 4s), on a made-up
+ * map: the two class-248 boxes the init builds (points 0 and 1, the real
+ * shapes: centre + signed bytes x 256), the player alone. */
+static const char k_m10_pts[] =
+    "section 0 0 -30000 -30000 -30000 30000 30000 30000 0 0 0 0\n"
+    "point 0 0 248 49220 0 0 4692 13839 -182 249 253 254 5 2 0 0 0 0 0 0 0 0 0\n"
+    "point 1 0 248 49220 0 0 -4267 7000 -3500 253 253 251 3 2 4 0 0 0 0 0 0 0 0\n";
+static void m10_setup(void) {
+    solo(0, 0);
+    EXPECT(acr_gen1_sections_parse(k_m10_pts, &secs) == 1);
+    add(5, 4, 9000, 0, 9000, 10000, 0, 0, 0);              /* William: no record here, so he only stands */
+    acr_gen1_mission_start_spec(&b, 10, &spec, &secs);
+}
+static void m10_put(int32_t gx, int32_t gy, int32_t gz) {
+    b.f[0].ac.x = ACR_GX(gx) * 64; b.f[0].ac.y = gy * 64; b.f[0].ac.z = gz * 64;
+}
+/* Shots by unit ui since serial `from` (counts and the newest speed). */
+static int shots_of(int ui, uint32_t *from, int *speed) {
+    int n = 0;
+    uint32_t top = *from;
+    for (int k = 0; k < ACR_GEN1_MAX_SHOTS; ++k) {
+        const acr_gen1_shot *sh = &b.shot[k];
+        if (!sh->active || sh->owner != ACR_GEN1_UNIT(ui) || sh->serial <= *from) continue;
+        ++n;
+        if (sh->serial > top) top = sh->serial;
+        *speed = sh->wave_speed;
+    }
+    *from = top;
+    return n;
+}
+
+static void test_m10(void) {
+    EXPECT(load(10) && spec.full && !spec.no_start && spec.notes == 0);
+    EXPECT(acr_gen1_mspec_kind(&spec, 1, NULL) == ACR_GEN1_KIND_FLYER_INDOOR);
+    EXPECT(acr_gen1_mspec_kind(&spec, 2, NULL) == ACR_GEN1_KIND_TURRET_B);
+
+    /* Line 49 once, 20 ticks after control (tick 36). */
+    m10_setup();
+    step(36 + 20);                                       /* ticks 0-55 */
+    EXPECT(!said(49));
+    step(1);
+    EXPECT(said(49));
+    until_quiet();
+    step(400);
+    EXPECT(!said(49));                                   /* never again */
+
+    /* Point 1's box (x -5,035..-3,499, y 6,232..7,512, z -4,780..-2,476):
+     * lines 50 / 51 come 19 / 139 ticks after the player is first inside;
+     * William down at zone tick 60: rank 15 at once, line 51 dropped. */
+    m10_setup();
+    step(60);
+    m10_put(-4267, 7000, -3500);
+    step(1);
+    m10_put(0, 0, 0);                                    /* and out again */
+    step(18);
+    EXPECT(!said(50));
+    step(1);
+    EXPECT(said(50));
+    step(40);
+    kill(5);
+    step(1);
+    EXPECT(saw_out(ACR_MSO_RAVEN, 15));
+    for (int t = 0; t < 200; ++t) { step(1); EXPECT(!said(51)); }
+    /* Without the kill, line 51 at 139. */
+    m10_setup();
+    step(60);
+    m10_put(-4267, 7000, -3500);
+    step(1);
+    m10_put(0, 0, 0);
+    step(138);
+    EXPECT(!said(51));
+    step(1);
+    EXPECT(said(51));
+
+    /* The indoor flyer over no floor (so its floor is the player's height,
+     * 0): it closes in and, on average, keeps 128..384 above (it swings a
+     * few hundred either way: nothing stops it here). */
+    m10_setup();
+    const int fi = add(6, 1, 0, -300, 6000, 2000, 150, 0, 0);
+    acr_gen1_mission_start_spec(&b, 10, &spec, &secs);
+    acr_gen1_unit *f = &b.unit[fi];
+    EXPECT(f->kind == ACR_GEN1_KIND_FLYER_INDOOR && f->brain == ACR_GEN1_BRAIN_FLYER && f->burst == 10 &&
+           f->fl_clock == 100 && !f->fl_mode);
+    int64_t sum_up = 0;
+    int n_up = 0, near = 99999;
+    for (int t = 0; t < 600; ++t) {
+        b.f[0].ap = b.f[0].ap_max;
+        f->fl_clock = 100;                               /* held in gun mode */
+        step(1);
+        if (t > 150) { sum_up += -f->y / 64; ++n_up; }
+        const int64_t dx = (f->x - b.f[0].ac.x) / 64, dz = (f->z - b.f[0].ac.z) / 64;
+        const int d = (int)sqrt((double)(dx * dx + dz * dz));
+        if (d < near) near = d;
+    }
+    EXPECT(sum_up / n_up >= 100 && sum_up / n_up <= 420);
+    EXPECT(near < 4000);
+    /* Held 2,000 out, level with the player: the gun's shots tick by tick.
+     * Its body keeps turning toward its goal (a random point by the player)
+     * and the gun can follow only 32 a tick, so aim comes and goes (as on
+     * the disc): bursts are runs of at most 5 plain shots at 900, 2 apart,
+     * and after a full run the wait (10, counting 2 a tick on aim) leaves
+     * at least 8 ticks to the next shot. */
+    int at[64], shots = 0, speed = 0;
+    uint32_t from = b.shot_serial;
+    for (int t = 0; t < 200 && shots < 64; ++t) {
+        b.f[0].ap = b.f[0].ap_max;
+        f->x = ACR_GX(0) * 64; f->z = 2000 * 64; f->y = -300 * 64;
+        f->fvx = f->fvy = f->fvz = 0;
+        f->fl_clock = 100;
+        step(1);
+        for (int n = shots_of(fi, &from, &speed); n > 0 && shots < 64; --n) { at[shots++] = t; EXPECT(speed == 900); }
+    }
+    EXPECT(shots >= 10);
+    int run = 1, full_runs = 0;
+    for (int q = 1; q < shots; ++q) {
+        const int gap = at[q] - at[q - 1];
+        EXPECT(gap >= 2);
+        if (gap == 2) { ++run; EXPECT(run <= 5); continue; }
+        if (run == 5) { ++full_runs; EXPECT(gap >= 8); }
+        run = 1;
+    }
+    EXPECT(full_runs >= 1);
+    /* Energy mode: it turns to the player (it starts facing away); 3 shots
+     * at 720, 2 apart; the wait 30 makes the next burst 18 after. */
+    f->fl_mode = 1; f->burst = 0; f->timer = 0;
+    f->yaw = (uint16_t)((f->yaw + 1500) & 4095);
+    from = b.shot_serial;
+    shots = 0;
+    for (int t = 0; t < 60 && shots < 16; ++t) {
+        b.f[0].ap = b.f[0].ap_max;
+        f->x = ACR_GX(0) * 64; f->z = 2000 * 64; f->y = -300 * 64;
+        f->fvx = f->fvy = f->fvz = 0;
+        f->fl_clock = 100;
+        step(1);
+        for (int n = shots_of(fi, &from, &speed); n > 0 && shots < 16; --n) { at[shots++] = t; EXPECT(speed == 720); }
+    }
+    EXPECT(shots >= 4 && at[1] - at[0] == 2 && at[2] - at[1] == 2 && at[3] - at[2] == 18);
+    /* The coin flip: with the clock run out the mode changes about half the time. */
+    int flips = 0;
+    for (int k = 0; k < 40; ++k) {
+        const uint8_t m = f->fl_mode;
+        f->fl_clock = 0;
+        step(1);
+        flips += f->fl_mode != m;
+        EXPECT(f->fl_clock == 100 || f->fl_clock == 99);
+    }
+    EXPECT(flips > 5 && flips < 35);
+}
+
 int main(void) {
     acr_gen1_world_mirror = 1;
     memset(&def, 0, sizeof def);
@@ -729,7 +878,7 @@ int main(void) {
             EXPECT(!strcmp(spec.note[k], "skip:cutscene hook") || !strcmp(spec.note[k], "fx:map_sprites") ||
                    !strcmp(spec.note[k], "fx:solid_props") || !strcmp(spec.note[k], "fx:hull_smoke"));
     }
-    EXPECT(full == 8);                                   /* 0, 15, (chat 4b) 2, (chat 4c) 12, (chat 4i) 1, (chat 4m) 11, (chat 4q) 14, (chat 4r) 8 */
+    EXPECT(full == 9);                                   /* 0, 15, (chat 4b) 2, (chat 4c) 12, (chat 4i) 1, (chat 4m) 11, (chat 4q) 14, (chat 4r) 8, (chat 4s) 10 */
     EXPECT(load(0) && spec.full && spec.events == 4 && spec.player_start == 0);
     EXPECT(acr_gen1_mspec_kind(&spec, 2, NULL) == ACR_GEN1_KIND_MT_SHORT);
     EXPECT(load(15) && spec.full && spec.smoke_wrecks);
@@ -1049,9 +1198,12 @@ int main(void) {
         step(2);
         EXPECT(!b.mission.end_ticks);
         b.f[0].ac.x = ACR_GX(4692 + 1000) * 64;           /* inside */
-        step(2);
-        EXPECT(b.mission.end_ticks && !(b.mission.flags & ACR_GEN1_MISSION_FAIL));
-        EXPECT(b.mission.run.hold > 0);                    /* the pad is ignored (hold_controls 50) */
+        step(1);
+        EXPECT(!b.mission.end_ticks && b.mission.run.hold > 0);   /* the pad is ignored (hold_controls 50) */
+        step(48);
+        EXPECT(!b.mission.end_ticks);
+        step(1);                                           /* 49 ticks after entering (full spec, chat 4s) */
+        EXPECT(b.mission.end_ticks && !(b.mission.flags & ACR_GEN1_MISSION_FAIL) && said(153));
         /* point_gone follows remove_point; a point the map doesn't have is never "gone". */
         static const char js[] =
             "{\"format\":\"acg1-mission-spec/1\",\"game\":\"moa\",\"slot\":9,\"name\":\"P\",\"detail\":\"full\","
@@ -1698,6 +1850,7 @@ int main(void) {
     test_m1_real_map_rules();
     test_m14();
     test_m8();
+    test_m10();
 
     if (failures) { printf("%d failure(s)\n", failures); return 1; }
     printf("gen1 mspec: all passed\n");

@@ -551,6 +551,9 @@ typedef struct acr_gen1_unit {
     int16_t  fvx, fvy, fvz;
     int16_t  goal_y;
     uint8_t  shared, drop_on, drop_ticks;
+    /* flyer-indoor (kind_flyer_indoor; m10 handler 0x800A2D1C): its mode
+     * (+0x110: 0 gun, 1 energy) and the mode clock (+0x114). */
+    uint8_t  fl_mode, fl_clock;
     /* The placement's second attack pair (disc +0x1A, and +0x1D: object
      * +0x1E / +0x21 through its record): mission 1's bombs. */
     uint16_t attack2;

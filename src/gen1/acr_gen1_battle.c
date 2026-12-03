@@ -2940,6 +2940,17 @@ static const kind_rule k_kind_rules[] = {
      * mission 1's picker. Its flying and its drop: kind_heli. */
     { 1, 1, ACR_GEN1_KIND_HELI, ACR_GEN1_BRAIN_FLYER, 0, 10000, 0, 320, 512, 32, 32,
       20, 1, 2, 0, WAIT_ON_AIM, 0, 2, 0, 900, 10000, 0, 0, PICK_M1, 0 },
+    /* flyer-indoor (m10 type 1 = m9 type 2; enemy-units.md 8e, read line by
+     * line in chat 4s): the gun's box (0x800A2134) is 10,000, pitch and yaw
+     * +-512, turning 32 (and back 32); aimed when both turns were under 32.
+     * Gun mode: 5 shots one every 2 ticks, then wait 10, counted once a
+     * tick and once more on aim (0x800A2674-0x800A2824); made with the wait
+     * at 10. Shot record 0x800A95F0: a plain shot, speed 900, range 10,000.
+     * Any distance (the think's picker limit is 0x7FFFFFFF), the engine's
+     * picker. Its energy mode, its flying and its fire: kind_flyer_indoor
+     * (shots / gap / wait here are the gun mode's, for reference). */
+    { 255, 255, ACR_GEN1_KIND_FLYER_INDOOR, ACR_GEN1_BRAIN_FLYER, 0, 10000, 512, 512, 512, 32, 32,
+      5, 2, 10, 0, WAIT_BOTH, 0, 10, 0, 900, 10000, 0, 0, PICK_ENGINE, 0 },
     /* enemy-ac (enemy-ac.md): any distance (its think's picker limit is
      * 0x7FFFFFFF, m11 0x800A4230), the engine's picker. Everything else
      * comes from its record (kind_eac); its weapons aren't played yet. */
@@ -2991,6 +3002,11 @@ void acr_gen1_unit_set_kind(acr_gen1_battle *b, int ui, int slot, int kind) {
         u->goal_y = 0;
         u->shared = 20;                     /* +0x47 = 20 (0x800A2D60) */
         u->drop_on = u->drop_ticks = 0;
+        if (kind == ACR_GEN1_KIND_FLYER_INDOOR) {   /* 0x800A2D64-0x800A2D80 */
+            u->burst = 10;                          /* +0x47 */
+            u->fl_mode = 0;                         /* +0x110: gun */
+            u->fl_clock = 100;                      /* +0x114 */
+        }
         if (u->eac) eac_setup(b, ui);
         return;
     }
@@ -3406,7 +3422,8 @@ static void kind_launcher(acr_gen1_battle *b, int ui, const kind_rule *k) {
 #define HELI_BOMB_SPREAD 511    /* row 0 +0xA */
 static const int16_t k_heli_angle[10] = { 0, 0, 0, 2048, 512, -512, 1024, -1024, 1536, -1536 };
 /* Weighted picks by the current command (weights 0x800ABF90.., commands after them). */
-static const struct { uint8_t n, w[6], cmd[6]; } k_heli_pick[10] = {
+typedef struct flyer_pick { uint8_t n, w[6], cmd[6]; } flyer_pick;
+static const flyer_pick k_heli_pick[10] = {
     { 6, { 0, 15, 10, 10, 10, 10 }, { 1, 2, 4, 6, 7, 5 } }, { 6, { 0, 15, 10, 10, 10, 10 }, { 1, 2, 4, 6, 7, 5 } },
     { 4, { 0, 20, 5, 5 }, { 1, 2, 4, 5 } },   { 4, { 0, 5, 10, 10 }, { 1, 3, 8, 9 } },
     { 4, { 0, 10, 15, 5 }, { 1, 4, 2, 6 } },  { 4, { 0, 15, 5, 10 }, { 1, 2, 7, 5 } },
@@ -3424,7 +3441,10 @@ static void heli_command(acr_gen1_battle *b, acr_gen1_unit *u, int cmd) {
     u->goal_y = (int16_t)-urand(b, 2000);
 }
 
-static void heli_think(acr_gen1_battle *b, int ui) {
+/* The think of the flying frame (m1 0x800A297C, m10 0x800A297C): far = the
+ * distance beyond which it always flies at the target; between near_in and
+ * near_out a weighted pick from `pick` by its command. */
+static void flyer_think(acr_gen1_battle *b, int ui, int32_t far, int32_t near_out, int32_t near_in, const flyer_pick *pick) {
     acr_gen1_unit *u = &b->unit[ui];
     u->target = (int8_t)unit_pick(b, ui, 0);
     tview tv;
@@ -3433,18 +3453,20 @@ static void heli_think(acr_gen1_battle *b, int ui) {
         const int64_t hx = (tv.x - u->x) / 64 / 2, hz = (tv.z - u->z) / 64 / 2;
         d2 = (int64_t)isqrt64((uint64_t)(hx * hx + hz * hz)) * 4;   /* twice the flat distance */
     }
-    if (d2 >= 2 * HELI_FAR) { heli_command(b, u, 2); return; }
+    if (d2 >= 2 * far) { heli_command(b, u, 2); return; }
     if (!(rnd(b) & 0x20)) return;                           /* half the time: keeps going */
-    if (d2 > 2 * HELI_NEAR_OUT) { heli_command(b, u, 2); return; }
-    if (d2 < 2 * HELI_NEAR_IN) { heli_command(b, u, 3); return; }
+    if (d2 > 2 * near_out) { heli_command(b, u, 2); return; }
+    if (d2 < 2 * near_in) { heli_command(b, u, 3); return; }
     const int c = u->cmd < 10 ? u->cmd : 0;
     int total = 0;
-    for (int k = 0; k < k_heli_pick[c].n; ++k) total += k_heli_pick[c].w[k];
+    for (int k = 0; k < pick[c].n; ++k) total += pick[c].w[k];
     const int r = (int)(((int64_t)rnd(b) * total) >> 15);
-    int sum = 0, pick = 0;
-    for (int k = 0; k < k_heli_pick[c].n; ++k) { sum += k_heli_pick[c].w[k]; if (r < sum) { pick = k; break; } }
-    heli_command(b, u, k_heli_pick[c].cmd[pick]);
+    int sum = 0, at = 0;
+    for (int k = 0; k < pick[c].n; ++k) { sum += pick[c].w[k]; if (r < sum) { at = k; break; } }
+    heli_command(b, u, pick[c].cmd[at]);
 }
+
+static void heli_think(acr_gen1_battle *b, int ui) { flyer_think(b, ui, HELI_FAR, HELI_NEAR_OUT, HELI_NEAR_IN, k_heli_pick); }
 
 /* The drop box (0x800A24B0): the target within 4,000, 128..1,024 below the
  * level, +-768 off its heading. */
@@ -3491,6 +3513,29 @@ static void heli_drop(acr_gen1_battle *b, int ui) {
     }
 }
 
+/* The flat part of the flying frame's mover (m1 0x800A1F10-0x800A2094, m10
+ * 0x800A1D60-0x800A1EB0, the same numbers): commands 2-9 add half a unit
+ * vector (2,048 64ths) along the facing + the command's angle and cap the
+ * flat speed at 3,840; anything else brakes by 128. */
+static void flyer_push(acr_gen1_unit *u, int cmd) {
+    if (cmd >= 2 && cmd <= 9) {
+        int32_t fx, fz;
+        fwd_vec((uint16_t)((u->yaw + k_heli_angle[cmd]) & 4095), &fx, &fz);
+        int32_t vx = u->fvx + fx * HELI_PUSH / 4096, vz = u->fvz + fz * HELI_PUSH / 4096;
+        const int64_t l2 = (int64_t)vx * vx + (int64_t)vz * vz;
+        if (l2 > (int64_t)HELI_TOP * HELI_TOP) {
+            const int64_t l = isqrt64((uint64_t)l2);
+            vx = (int32_t)(vx * HELI_TOP / l); vz = (int32_t)(vz * HELI_TOP / l);
+        }
+        u->fvx = (int16_t)vx; u->fvz = (int16_t)vz;
+    } else {
+        int64_t l = isqrt64((uint64_t)((int64_t)u->fvx * u->fvx + (int64_t)u->fvz * u->fvz));
+        int64_t n = (l > HELI_TOP ? HELI_TOP : l) - HELI_BRAKE;
+        if (n <= 0 || !l) u->fvx = u->fvz = 0;
+        else { u->fvx = (int16_t)(u->fvx * n / l); u->fvz = (int16_t)(u->fvz * n / l); }
+    }
+}
+
 static void kind_heli(acr_gen1_battle *b, int ui, const kind_rule *k) {
     acr_gen1_unit *u = &b->unit[ui];
     if (!u->cmd || unit_thinks(b, ui)) heli_think(b, ui);
@@ -3515,22 +3560,7 @@ static void kind_heli(acr_gen1_battle *b, int ui, const kind_rule *k) {
         u->yaw = (uint16_t)(turn_toward(u->yaw, wrap((int32_t)yaw - u->yaw) + u->yaw, HELI_TURN) & 4095);
     }
     /* Flat: push that way, or brake (0x800A1F10-0x800A2094). */
-    if (cmd >= 2 && cmd <= 9) {
-        int32_t fx, fz;
-        fwd_vec((uint16_t)((u->yaw + k_heli_angle[cmd]) & 4095), &fx, &fz);
-        int32_t vx = u->fvx + fx * HELI_PUSH / 4096, vz = u->fvz + fz * HELI_PUSH / 4096;
-        const int64_t l2 = (int64_t)vx * vx + (int64_t)vz * vz;
-        if (l2 > (int64_t)HELI_TOP * HELI_TOP) {
-            const int64_t l = isqrt64((uint64_t)l2);
-            vx = (int32_t)(vx * HELI_TOP / l); vz = (int32_t)(vz * HELI_TOP / l);
-        }
-        u->fvx = (int16_t)vx; u->fvz = (int16_t)vz;
-    } else {
-        int64_t l = isqrt64((uint64_t)((int64_t)u->fvx * u->fvx + (int64_t)u->fvz * u->fvz));
-        int64_t n = (l > HELI_TOP ? HELI_TOP : l) - HELI_BRAKE;
-        if (n <= 0 || !l) u->fvx = u->fvz = 0;
-        else { u->fvx = (int16_t)(u->fvx * n / l); u->fvz = (int16_t)(u->fvz * n / l); }
-    }
+    flyer_push(u, cmd);
     /* Height (0x800A1E14-0x800A1F0C): the floor under it, the sea included. */
     int32_t fy = 0;
     int floor = 1;
@@ -3568,6 +3598,158 @@ static void kind_heli(acr_gen1_battle *b, int ui, const kind_rule *k) {
         if (!u->shared) { u->drop_on = 1; u->drop_ticks = HELI_DROP_ARM; u->shared = 20; }
         else --u->shared;
     }
+}
+
+/* ---- flyer-indoor (mission 10's type 1 = mission 9's type 2) ----
+ * ACG1PLUS enemy-units.md 8e, read line by line in module 10 (chat 4s):
+ * handler 0x800A2D1C, think 0x800A297C, goal 0x800A2838, mover 0x800A1BA4,
+ * per step 0x800A2488, gun aim 0x800A2134, energy aim 0x800A22CC.
+ * - Think: the helicopter's frame with its own distances (20,000 / 8,000 /
+ *   2,000 in the picker's doubled flat distance: 10,000, 4,000, 1,000) and
+ *   its own table from command 2 (tables 0x800A9610..: 2 x10, 4 x5, 5 x5).
+ *   Goals and the flat push: the helicopter's (heli_command, flyer_push).
+ * - Turn toward the goal: the type entry's word +8 (64 here; `guess` on the
+ *   word, as HELI_TURN).
+ * - Height (y down): the floor under it, or the player's height with none.
+ *   Speed y +256 when its goal is below it, else -128; +256 more above
+ *   floor - 384, -128 more below floor - 128; held to -1,280..9,600.
+ * - Mode clock +0x114: loses 1 a tick; at 0 it is 100 again and on
+ *   rand & 7 < 4 the mode flips and the counter and wait are cleared (a coin
+ *   flip every 101 ticks).
+ * - Energy mode: faces the player at once (0x800A25E4-0x800A263C); its aim
+ *   turns the whole body and the gun's pitch 32 a tick in the same box.
+ * - Fire, both modes: on aim, a wait > 0 loses 1; else an empty counter is
+ *   refilled (gun 10, energy 6) with no shot; else a shot on even counts,
+ *   the counter loses 1 and at 0 the wait is set (gun 10, energy 30). The
+ *   wait then loses 1 more every tick. Gun: 5 shots, energy: 3.
+ * - The energy shot (record 0x800A0F10) is class 2 sub-kind 6: the player's
+ *   B billboard shot, row 6, speed 720, range 10,000. No player part fires
+ *   model 26 and which cannon fires B row 6 is open (enemy-ac.md 12.1), so
+ *   a plain unit shot at 720 / 10,000 stands in for its look.
+ * Order: the per-step part (clock, facing, aim, fire), then the mover (`guess`
+ * on which the engine runs first). The swing about the band is the disc's
+ * (a few hundred units either way); a floor stops it (stand-in). Not played: the heavy-hit sink and the
+ * explosion's fall, the running lights, sound 190, the smoke effect. */
+#define FIN_FAR        10000
+#define FIN_NEAR_OUT    4000
+#define FIN_NEAR_IN     1000
+#define FIN_TURN          64    /* type 1's entry word 2 in m10 (`guess` on the word) */
+#define FIN_ABOVE_HIGH   384
+#define FIN_ABOVE_LOW    128
+#define FIN_CLIMB_MAX  -1280    /* 64ths a tick: 20 */
+#define FIN_SINK_MAX    9600
+#define FIN_CLOCK        100
+#define FIN_GUN_COUNT     10
+#define FIN_GUN_WAIT      10
+#define FIN_EN_COUNT       6
+#define FIN_EN_WAIT       30
+#define FIN_EN_SPEED     720    /* record 0x800A0F10 +4 */
+static const flyer_pick k_findoor_pick[10] = {
+    { 6, { 0, 15, 10, 10, 10, 10 }, { 1, 2, 4, 6, 7, 5 } }, { 6, { 0, 15, 10, 10, 10, 10 }, { 1, 2, 4, 6, 7, 5 } },
+    { 4, { 0, 10, 5, 5 }, { 1, 2, 4, 5 } },   { 4, { 0, 5, 10, 10 }, { 1, 3, 8, 9 } },
+    { 4, { 0, 10, 15, 5 }, { 1, 4, 2, 6 } },  { 4, { 0, 15, 5, 10 }, { 1, 2, 7, 5 } },
+    { 3, { 0, 10, 5 }, { 1, 4, 6 } },         { 3, { 0, 10, 5 }, { 1, 5, 7 } },
+    { 4, { 0, 5, 10, 5 }, { 1, 3, 6, 8 } },   { 4, { 0, 5, 10, 5 }, { 1, 3, 7, 9 } },
+};
+
+/* The energy aim (0x800A22CC): the gun's box; the body's facing and the
+ * gun's pitch turn 32 a tick; aimed when both turns were under 32. Out of
+ * the box the gun goes back to straight ahead. */
+static int findoor_energy_aim(acr_gen1_unit *u, const kind_rule *k, const tview *t) {
+    int in_box = 0;
+    int32_t to_yaw = 0, to_pitch = 0;
+    if (t) {
+        int32_t m[3];
+        unit_muzzle(u, 0, m);
+        const int64_t dx = (t->x - m[0]) / 64, dy = (t->y - t->up - m[1]) / 64, dz = (t->z - m[2]) / 64;
+        uint16_t yaw;
+        int16_t pitch;
+        dir_of(dx, dy, dz, &yaw, &pitch);
+        to_yaw = wrap((int32_t)yaw - u->yaw);
+        to_pitch = pitch;
+        in_box = isqrt64((uint64_t)(dx * dx + dy * dy + dz * dz)) <= k->sight && to_yaw >= -k->yaw &&
+                 to_yaw <= k->yaw && to_pitch >= -k->down && to_pitch <= k->up;
+    }
+    if (!in_box) {
+        u->gun_yaw = (int16_t)turn_toward(u->gun_yaw, 0, k->back);
+        u->gun_pitch = (int16_t)turn_toward(u->gun_pitch, 0, k->back);
+        return 0;
+    }
+    const int32_t op = u->gun_pitch;
+    const int32_t sy = turn_toward(0, to_yaw, k->turn);
+    u->yaw = (uint16_t)((u->yaw + sy) & 4095);
+    u->gun_pitch = (int16_t)turn_toward(u->gun_pitch, to_pitch, k->turn);
+    const int32_t sp = u->gun_pitch - op;
+    return sy > -(int32_t)k->turn && sy < k->turn && sp > -(int32_t)k->turn && sp < k->turn;
+}
+
+static void kind_flyer_indoor(acr_gen1_battle *b, int ui, const kind_rule *k) {
+    acr_gen1_unit *u = &b->unit[ui];
+    if (!u->cmd || unit_thinks(b, ui)) flyer_think(b, ui, FIN_FAR, FIN_NEAR_OUT, FIN_NEAR_IN, k_findoor_pick);
+    tview tv, *t = NULL;
+    if (u->target >= 0 && view_of(b, u->target, &tv) && tv.alive) t = &tv;
+    /* The mode clock (0x800A257C-0x800A25D0). */
+    if (u->fl_clock) --u->fl_clock;
+    else {
+        u->fl_clock = FIN_CLOCK;
+        if ((rnd(b) & 7) < 4) { u->fl_mode ^= 1; u->burst = 0; u->timer = 0; }
+    }
+    /* Energy mode: it faces the player (object 0) at once. */
+    tview pv;
+    if (u->fl_mode && view_of(b, 0, &pv) && pv.alive) {
+        uint16_t yaw;
+        int16_t pitch;
+        dir_of((pv.x - u->x) / 64, (pv.y - u->y) / 64, (pv.z - u->z) / 64, &yaw, &pitch);
+        u->yaw = yaw;
+    }
+    /* Aim and fire (0x800A2654-0x800A2824). */
+    const int aimed = u->fl_mode ? findoor_energy_aim(u, k, t) : unit_aim(b, u, k, t);
+    if (aimed) {
+        if (u->timer) --u->timer;
+        else if (!u->burst) u->burst = u->fl_mode ? FIN_EN_COUNT : FIN_GUN_COUNT;
+        else {
+            if (!(u->burst & 1) && u->attack) {
+                if (u->fl_mode) {
+                    kind_rule e = *k;
+                    e.speed = FIN_EN_SPEED;
+                    unit_launch(b, ui, &e, u->yaw, u->gun_pitch, 0);
+                } else unit_launch(b, ui, k, (uint16_t)((u->yaw + u->gun_yaw) & 4095), u->gun_pitch, 0);
+            }
+            if (!--u->burst) u->timer = u->fl_mode ? FIN_EN_WAIT : FIN_GUN_WAIT;
+        }
+    }
+    if (u->timer) --u->timer;
+    /* The mover (0x800A1BA4): turn toward the goal, the flat push, the height. */
+    if (t) {
+        uint16_t yaw;
+        int16_t pitch;
+        dir_of((t->x + u->goal_x - u->x) / 64, 0, (t->z + u->goal_z - u->z) / 64, &yaw, &pitch);
+        u->yaw = (uint16_t)(turn_toward(u->yaw, wrap((int32_t)yaw - u->yaw) + u->yaw, FIN_TURN) & 4095);
+    }
+    flyer_push(u, u->cmd);
+    int32_t fy = 0;
+    int floor = 0;
+    if (b->stage) {
+        const int32_t pos[3] = { u->x / 64, u->y / 64, u->z / 64 };
+        floor = acr_gen1_stage_floor_probe(b->stage, pos, ACR_GEN1_STAGE_PROBE_HALF, u->height, 0, &fy);
+    }
+    if (!floor) fy = view_of(b, 0, &pv) ? pv.y / 64 : 0;     /* none: the player's height (0x801E7252) */
+    const int32_t y = u->y / 64;
+    int32_t vy = u->fvy;
+    const int below = t && t->y / 64 + u->goal_y > y;        /* its goal below it */
+    vy += below ? 256 : -128;
+    if (y < fy - FIN_ABOVE_HIGH) vy += 256;
+    if (y > fy - FIN_ABOVE_LOW) vy -= 128;
+    if (vy > FIN_SINK_MAX) vy = FIN_SINK_MAX;
+    if (vy < FIN_CLIMB_MAX) vy = FIN_CLIMB_MAX;
+    u->fvy = (int16_t)vy;
+    u->x += u->fvx;
+    u->y += u->fvy;
+    u->z += u->fvz;
+    /* The engine stops objects on the floor (it sends them message 4, the
+     * landing, which this think answers); how it does so was not read: a
+     * stand-in puts it back on the floor with no fall speed. */
+    if (floor && u->y / 64 > fy) { u->y = fy * 64; if (u->fvy > 0) u->fvy = 0; }
 }
 
 /* ---- enemy-ac: a mission's enemy AC played from its record ----
@@ -4860,6 +5042,7 @@ static void kind_tick(acr_gen1_battle *b, int ui) {
     if (u->brain == ACR_GEN1_BRAIN_MT_SHORT) kind_mt_short(b, ui, k);
     else if (u->brain == ACR_GEN1_BRAIN_CANNON) kind_cannon(b, ui, k);
     else if (u->brain == ACR_GEN1_BRAIN_LAUNCHER) kind_launcher(b, ui, k);
+    else if (u->brain == ACR_GEN1_BRAIN_FLYER && u->kind == ACR_GEN1_KIND_FLYER_INDOOR) kind_flyer_indoor(b, ui, k);
     else if (u->brain == ACR_GEN1_BRAIN_FLYER) kind_heli(b, ui, k);
     else if (u->brain == ACR_GEN1_BRAIN_EAC) kind_eac(b, ui);
 }

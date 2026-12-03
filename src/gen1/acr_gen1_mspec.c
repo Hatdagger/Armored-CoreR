@@ -483,6 +483,7 @@ static const kind_name k_kinds[] = {
     { "mt-short-b", ACR_GEN1_KIND_MT_SHORT_B }, { "turret-burst", ACR_GEN1_KIND_TURRET_BURST },
     { "turret-single", ACR_GEN1_KIND_TURRET_SINGLE },
     { "turret-b", ACR_GEN1_KIND_TURRET_B },        /* enemy-units.md 8a; the range is the placement's word 15 (chat 4r) */
+    { "flyer-indoor", ACR_GEN1_KIND_FLYER_INDOOR }, /* enemy-units.md 8e, read line by line in chat 4s */
     { "mt-7000", ACR_GEN1_KIND_MT_7000 },    /* enemy-units.md 8c: the light MT, same fire rule as the platform MT brain */
     { "aim-marker", ACR_GEN1_KIND_AIM_MARKER },   /* enemy-units.md 8a, "Mission 1's own target picker" */
     { "heli-gun-bomb", ACR_GEN1_KIND_HELI },      /* enemy-units.md 8d, read again in chat 4h */

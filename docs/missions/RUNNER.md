@@ -61,6 +61,7 @@ Every number below was read on the Master of Arena disc; the routine it comes fr
 | `mt-7000` (m12, m6, m13, m16) | the platform MT brain | decides every 16 ticks: walks in beyond 1,250, backs off inside 500, between them a dice of 80; a blocked step is swapped for its opposite; gun: range 7,000, 8% a tick to start a 3-shot burst, sight line; **energy shots** (see the audit) |
 | `turret-burst` (m5 type 1) | `ACR_GEN1_BRAIN_CANNON` | awake while a target is within 5,000 (asleep: nothing runs), sight 10,000, pitch -768..+256, turns 16; 5 shots one every 2 ticks, a cycle of 12; no sight-line test; shot 900 / 10,000 |
 | `turret-single` (m5 type 2) | `ACR_GEN1_BRAIN_CANNON` | as above, pitch -512..+256; sight line every 10 ticks; 1 shot, then 60 ticks (counted aimed or not). Its shot is a kind that isn't decoded: a plain shot at 900 stands in |
+| `flyer-indoor` (m10 type 1; m9 type 2) | `ACR_GEN1_BRAIN_FLYER` | the helicopter's flying frame (60 a tick, the same push and brake), its own distances (always at you beyond 10,000; else half the time keeps going, beyond 4,000 at you, inside 1,000 away) and move table; **hovers 128-384 above the floor** (the player's height over no floor), climbing at most 20 a tick, with the disc's swing of a few hundred; the engine's picker at any distance. Two modes, a coin flip every 101 ticks: **gun** (box 10,000, +-512 both ways, turns 32; 5 shots one every 2 ticks, then wait 10 counting twice on aim; plain shot 900 / 10,000) and **energy** (faces the player at once, the same box turning its whole body; 3 shots, then wait 30; speed 720, range 10,000: the player's B shot row 6 on the disc, a plain shot stands in). Details: "Mission 10 is full" below |
 | `turret-b` (m8 type 2; m10) | `ACR_GEN1_BRAIN_CANNON` | its range is the placement's own value (word 15, `acr_gen1_unit.arg`: m8 8,000, m10 5,000): awake within half of it, aim box and shot reach the whole of it; pitch -708..+1,024, yaw +-2,048, turns 32 (16 back); sight line every 10 ticks; 1 shot, then 30 ticks (counted aimed or not), none in its first 20; plain shot at 700 (record `0x800A81B4`). With no value it never wakes |
 
 The aim box (range, up / down, left / right off the unit's facing) and the gun's turn rate are per kind in
@@ -256,13 +257,13 @@ misreading: the game queues.**
   (2 lost after ~18-20 s, the third ~75 s); win and fail run as above. The sandbox harness gives units the
   turret brain unless told they walk (the game does that from the model's animations, `demo_units.c`).
 
-## Why the other missions aren't full yet (m12 is full since chat 4c, m1 since chat 4i, m11 since 4m, m14 since 4q, m8 since 4r)
+## Why the other missions aren't full yet (m12 is full since chat 4c, m1 since chat 4i, m11 since 4m, m14 since 4q, m8 since 4r, m10 since 4s)
 
 | Mission | What it still needs |
 |---|---|
 | m5 | `drone-missile`, an enemy AC |
 | m13 | route vehicles (they call the hook), a flyer |
-| m3, m4, m9, m10 | flyers and enemy ACs (`turret-b`, m10's other gun, is played since chat 4r) |
+| m3, m4, m9 | flyers and enemy ACs (`flyer-indoor`, m9's flyer, is played since chat 4s) |
 | m6, m7, m16-m19 | enemy ACs (m6 `big-mt`, m7 a vehicle and `emitter-3`, m17 `keep_alive`) |
 
 ## Adding a mission (chat 4)
@@ -444,6 +445,36 @@ Who sends messages 1-3 (the a7 row above, mission 12's MT): the same three engin
 when the player fires at it (not played for MTs yet).
 Not played yet: the blade (neither mission 11 AC swings one: Goldy has none, Super Bow's reach is 0; among the
 four-legged ACs only m6's Barrel swings), a kneeling biped's push, a homing missile's own messages.
+
+### Mission 10 is full (chat 4s, 2026-12-03)
+
+`data/missions/moa/moa-m10.json` is the copy of ACG1PLUS's spec (its PR #67), `detail: "full"`: Board Spaceship.
+It needed nothing new in the runner, only the `flyer-indoor` kind (table above; `kind_flyer_indoor` in
+`acr_gen1_battle.c`, which shares `flyer_think` and `flyer_push` with the helicopter; ACG1PLUS `enemy-units.md`
+8e has the disc reading).
+
+What the mission does (spec events): the start sequence; line 49 (the ship lies on its side) 20 ticks after
+control, once; the first time the player is inside point 1's box, lines 50 and 51 (William, rank 15; attack him) at
+19 and 139 ticks, dropped if William dies first; William destroyed: Raven rank 15 at once, no line (he is
+optional); inside point 0's box (the spaceship): the pad is ignored for 50 ticks, then the win cutscene (skipped:
+its lines 52-54 are queued), COM 153, complete. No clock, no failure of its own, and no area boxes (no "out of
+area"). `acr-mspec-check moa`: nothing missing but `{enemy-ac: no blade, no kneel yet}`.
+
+Flown in the sandbox on the real map (moved with the sandbox switches): line 49 at tick 56; put in point 1's box
+at 100: lines 50 / 51 at 119 / 239; William destroyed at 300: rank 15; put in point 0's box at 100 (another run):
+held, then win at 149, COM 153, DONE. The flyers by the start: they hover 20-530 above the floor, circle the
+player and fire.
+
+Stand-ins and gaps:
+- The energy shot is a plain unit shot (speed 720, range 10,000): the disc's is the player's B billboard shot, row
+  6, but no player part has that model (26) and which cannon fires B row 6 is open (ACG1PLUS `enemy-ac.md` 12.1).
+- The flyer stops on a floor (the engine does that through its landing message 4, which was not read).
+- Not played: walls (it flies through them, as the helicopter), the heavy-hit sink and the falling explosion, the
+  running lights, sound 190, the smoke when hurt. Turn rate 64 a tick (`guess` on the word, as the helicopter's).
+- Which runs first in a tick, its per-step part or its mover: `guess` (per-step first).
+- The win cutscene's lines 52-54 don't show: COM 153 (message box 200) comes on the same tick and drops waiting
+  lines of the lower box, as ACR's radio queue does everywhere. On the disc they show over the film; when COM 153
+  shows relative to the film was not read.
 
 ### Mission 8 is full (chat 4r, 2026-12-03)
 

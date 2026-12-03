@@ -164,7 +164,8 @@ enum {
     ACR_GEN1_KIND_AIM_MARKER,
     ACR_GEN1_KIND_HELI,        /* heli-gun-bomb (m1 type 1): flies, a gun, a drop of 8 bombs (enemy-units.md 8d) */
     ACR_GEN1_KIND_ENEMY_AC,    /* enemy-ac: an AC played from its record (enemy-ac.md; bipeds and four legs, no blade yet) */
-    ACR_GEN1_KIND_TURRET_B     /* turret-b (m8 / m10 type 2, enemy-units.md 8a): a fixed gun whose range is the placement's own value (arg) */
+    ACR_GEN1_KIND_TURRET_B,    /* turret-b (m8 / m10 type 2, enemy-units.md 8a): a fixed gun whose range is the placement's own value (arg) */
+    ACR_GEN1_KIND_FLYER_INDOOR /* flyer-indoor (m9 type 2, m10 type 1, enemy-units.md 8e): hovers low, a gun mode and an energy mode */
 };
 enum { ACR_GEN1_ROLE_ENEMY, ACR_GEN1_ROLE_TARGET, ACR_GEN1_ROLE_ALLY, ACR_GEN1_ROLE_PROP,
        ACR_GEN1_ROLE_VEHICLE, ACR_GEN1_ROLE_CUTSCENE };
