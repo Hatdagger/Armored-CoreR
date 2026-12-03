@@ -476,7 +476,8 @@ enum { ACR_GEN1_BRAIN_NONE, ACR_GEN1_BRAIN_MT, ACR_GEN1_BRAIN_TURRET,
        ACR_GEN1_BRAIN_MT_SHORT,   /* mt-short: the small drone MT (mission 0) */
        ACR_GEN1_BRAIN_CANNON,     /* cannon-20000: a fixed gun (mission 15's tank guns) */
        ACR_GEN1_BRAIN_LAUNCHER,   /* launcher: a fixed missile pod (mission 15) */
-       ACR_GEN1_BRAIN_FLYER };    /* heli-gun-bomb: mission 1's helicopter (enemy-units.md 8d) */
+       ACR_GEN1_BRAIN_FLYER,      /* heli-gun-bomb: mission 1's helicopter (enemy-units.md 8d) */
+       ACR_GEN1_BRAIN_EAC };      /* enemy-ac: a mission's enemy AC, played from its record (enemy-ac.md) */
 /* MT states (object +74; pairs a hit swaps: 1-6, 2-8, 3-7, 4-5). */
 enum { ACR_GEN1_UNIT_IDLE, ACR_GEN1_UNIT_AHEAD, ACR_GEN1_UNIT_AHEAD_L, ACR_GEN1_UNIT_AHEAD_R,
        ACR_GEN1_UNIT_LEFT, ACR_GEN1_UNIT_RIGHT, ACR_GEN1_UNIT_BACK, ACR_GEN1_UNIT_BACK_L,
@@ -563,6 +564,18 @@ typedef struct acr_gen1_unit {
     uint8_t  anim;                             /* the animation it plays (+0x6C), 0 = none / idle */
     uint16_t anim_frame, span_left;
     acr_gen1_stepper step[2];                  /* x and z of the key span it is in */
+    /* Enemy ACs (ACR_GEN1_BRAIN_EAC; ACG1PLUS enemy-ac.md 4, 5, 12.6): its
+     * record (object +0x110), the mode (+0x4B), near table (+0x13E), move
+     * set (+0x138) and weapon held (+0x13A), the clocks they were picked
+     * at (+0x4C, +0x132, +0x134; refreshes, acr_gen1_battle.c eac_now),
+     * airborne (+0x46 = 0xC0), the height goal (absolute, world units, y
+     * down) and how it was given (+0xF4: 0 beside the target, 4 a height),
+     * ticks of the crouch before a lift-off. cmd is its command (+0x4A),
+     * fvx / fvy / fvz its speed (+0xD4..), anim its animation (+0x6C). */
+    const struct acr_gen1_eac *eac;
+    uint8_t  eac_mode, eac_near, eac_set, eac_weapon, eac_air, eac_goal_kind, eac_crouch;
+    uint16_t eac_mode_t, eac_set_t, eac_weapon_t;
+    int32_t  eac_goal_y;
 } acr_gen1_unit;
 
 typedef struct acr_gen1_battle {
@@ -599,6 +612,12 @@ typedef struct acr_gen1_battle {
     /* Gen 1 ticks the units have run (not while a mission's start holds
      * the fight): picks whose think it is (one slot of 16 a tick). */
     uint32_t tick_count;
+    /* The map's enemy-AC records (stages/MM/enemy-acs.toml, read by the
+     * platform with acr_gen1_eac_parse); a unit of kind enemy-ac plays the
+     * one of its object type. NULL / 0: none (enemy-ac units then keep the
+     * brain the platform gave them). */
+    const struct acr_gen1_eac *eac;
+    uint8_t eacs;
 } acr_gen1_battle;
 
 typedef struct acr_gen1_actions {

@@ -154,7 +154,8 @@ enum {
      * shot, blast, blade, lock or radar does (`guess`: what +0x32 = 1
      * switches off isn't read). */
     ACR_GEN1_KIND_AIM_MARKER,
-    ACR_GEN1_KIND_HELI         /* heli-gun-bomb (m1 type 1): flies, a gun, a drop of 8 bombs (enemy-units.md 8d) */
+    ACR_GEN1_KIND_HELI,        /* heli-gun-bomb (m1 type 1): flies, a gun, a drop of 8 bombs (enemy-units.md 8d) */
+    ACR_GEN1_KIND_ENEMY_AC     /* enemy-ac: an AC played from its record (enemy-ac.md; four legs only so far) */
 };
 enum { ACR_GEN1_ROLE_ENEMY, ACR_GEN1_ROLE_TARGET, ACR_GEN1_ROLE_ALLY, ACR_GEN1_ROLE_PROP,
        ACR_GEN1_ROLE_VEHICLE, ACR_GEN1_ROLE_CUTSCENE };

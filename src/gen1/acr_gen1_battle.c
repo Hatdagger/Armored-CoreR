@@ -1,6 +1,7 @@
 #include "acr_gen1_battle.h"
 #include "acr_gen1_pose.h"
 #include "acr_gen1_stage.h"
+#include "acr_gen1_eac.h"
 
 #include <stddef.h>
 #include <string.h>
@@ -2825,6 +2826,11 @@ static const kind_rule k_kind_rules[] = {
      * mission 1's picker. Its flying and its drop: kind_heli. */
     { 1, 1, ACR_GEN1_KIND_HELI, ACR_GEN1_BRAIN_FLYER, 0, 10000, 0, 320, 512, 32, 32,
       20, 1, 2, 0, WAIT_ON_AIM, 0, 2, 0, 900, 10000, 0, 0, PICK_M1, 0 },
+    /* enemy-ac (enemy-ac.md): any distance (its think's picker limit is
+     * 0x7FFFFFFF, m11 0x800A4230), the engine's picker. Everything else
+     * comes from its record (kind_eac); its weapons aren't played yet. */
+    { 255, 255, ACR_GEN1_KIND_ENEMY_AC, ACR_GEN1_BRAIN_EAC, 0, 0, 0, 0, 0, 0, 0,
+      0, 0, 0, 0, WAIT_EVERY, 0, 0, 0, 0, 0, 0, 0, PICK_ENGINE, 0 },
     /* Any other cannon: mission 15's main guns. */
     { 255, 255, ACR_GEN1_KIND_CANNON, ACR_GEN1_BRAIN_CANNON, 7500, 20000, 512, 512, 1024, 32, 16,
       1, 1, 30, 0, WAIT_ON_AIM, 0, 30, 5, 0, 20000, 0, 0, PICK_ENGINE, 0 },
@@ -2840,12 +2846,22 @@ static const missile_row k_missile_rows[] = {
     { 11, 250, 300, 30, 100, 60, 1536 },
 };
 
+static void eac_setup(acr_gen1_battle *b, int ui);
+
 void acr_gen1_unit_set_kind(acr_gen1_battle *b, int ui, int slot, int kind) {
     if (ui < 0 || ui >= b->units) return;
     acr_gen1_unit *u = &b->unit[ui];
     u->kind = (uint8_t)kind;
     u->rule = 255;
     if (kind == ACR_GEN1_KIND_PROP) { u->brain = ACR_GEN1_BRAIN_NONE; return; }
+    if (kind == ACR_GEN1_KIND_ENEMY_AC) {
+        /* Played only with its record, and only four legs so far (legs
+         * class 1 / 2 use the glider state, enemy-ac.md 12.3, 12.4); the
+         * biped's state routine (0x800A6508 in m11) isn't read. */
+        const acr_gen1_eac *e = acr_gen1_eac_find(b->eac, b->eacs, u->type);
+        if (!e || (e->legs_class != 1 && e->legs_class != 2)) return;
+        u->eac = e;
+    }
     for (int r = 0; r < KIND_RULES; ++r) {
         const kind_rule *k = &k_kind_rules[r];
         if (k->kind != kind || (k->slot != 255 && k->slot != slot) || (k->type != 255 && k->type != u->type)) continue;
@@ -2860,6 +2876,7 @@ void acr_gen1_unit_set_kind(acr_gen1_battle *b, int ui, int slot, int kind) {
         u->goal_y = 0;
         u->shared = 20;                     /* +0x47 = 20 (0x800A2D60) */
         u->drop_on = u->drop_ticks = 0;
+        if (u->eac) eac_setup(b, ui);
         return;
     }
     /* Kinds not played yet keep the brain the platform gave them. */
@@ -3427,6 +3444,323 @@ static void kind_heli(acr_gen1_battle *b, int ui, const kind_rule *k) {
     }
 }
 
+/* ---- enemy-ac: a mission's enemy AC played from its record ----
+ * ACG1PLUS docs/research/missions/moa/enemy-ac.md. Addresses are mission
+ * 11's library (start 0x800A220C; every module has the same code at its
+ * own address, enemy-ac.md 1). Read line by line for this (chats 4k, 4l):
+ * the think 0x800A4214, the command issuer 0x800A3FD8 and its helpers
+ * 0x800A3ECC / 0x800A3F28 / 0x800A3F80 (engine 0x8007B598 / 0x8007B684:
+ * command +0x4A, goal kind +0xF4, goal point +0xFC), the goal offset
+ * 0x8007B7B0, the ground mover 0x800A2640, the air mover 0x800A2914, the
+ * brake 0x80014790 and the four-legs state routine 0x800A7940 (12.6).
+ * - Think (message 0, every 16 ticks by slot): target at any distance,
+ *   d = twice the flat distance. The mode is kept while d is under its
+ *   stay distance and its time isn't up; else a weighted pick among the
+ *   modes whose enter (the current one: stay) distance is above d. Near =
+ *   d under the mode's split. The move set is re-picked from the near or
+ *   far table once its keep time is up. Then one action by weight
+ *   ("nothing" first); an action goes through the issuer. Last, the weapon
+ *   held is re-picked once its keep time is up (played in piece 3).
+ * - Landing (message 4): its move set re-picked at once and an action,
+ *   from the table it is in (0x800A42B0 -> 0x800A469C).
+ * - Clocks are screen refreshes (60 a second, enemy-ac.md 2); ours count
+ *   from the battle's ticks at the disc's full speed, 22 ticks a second
+ *   (eac_now; `guess` that the game runs at full speed).
+ * Four legs only (legs class 1 / 2: the glider state). Not played yet: the
+ * weapons (piece 3), messages 1-3 (hits) and 8 (blocked by a box), the
+ * waypoints (missions 6, 9, 14, 17), the knock-backs 0x80 / 0x81, the
+ * stagger 0x61, dust, flames and sounds. */
+#define EAC_GRAVITY      256    /* air mover, falling: speed y + 256 a tick (0x800A29DC) ... */
+#define EAC_FALL_MAX    9600    /* ... up to 9,600 (0x800A29EC) */
+#define EAC_LEDGE         50    /* the floor this far below the feet: it falls (0x800A7A08) */
+#define EAC_GOAL_DOWN 0x7FFF    /* a ground command in the air: height goal far below (0x800A4028) */
+#define EAC_GOAL_ABOVE   100    /* height goal = the target's height - 100 (0x800A4168) */
+#define EAC_SPREAD       500    /* a walk's goal: the target + rand(500) - 250 on x and z (0x800A403C) */
+#define EAC_NEW_GOAL  0x2667    /* an air command in the air: a new height goal when rand() < this (0x800A40EC) */
+#define EAC_ANIM_CROUCH 0x16    /* the jump's crouch (12.6) */
+#define EAC_ANIM_LIFT   0x19    /* lift-off */
+#define EAC_ANIM_FALL   0x18    /* command 0x4B */
+/* `guess`: how long the crouch lasts and how hard it pushes off are the
+ * crouch animation's own (0x80053FEC after it ends, x 64); with no motion
+ * set for the unit, these stand in. */
+#define EAC_CROUCH_TICKS   8
+static const uint8_t k_eac_walk_anim[9] = { 0, 2, 4, 6, 9, 0xC, 0xF, 0x11, 0x13 };        /* helper 0x800A248C */
+static const int16_t k_eac_walk_way[9] = { 0, 0, 0x200, -0x200, 0x400, -0x400, 0x800, 0x600, 0xA00 };   /* 0x800A0EF0 */
+static const uint8_t k_eac_air_anim[8] = { 0x1A, 0x20, 0x21, 0x1B, 0x22, 0x23, 0x1C, 0x1D };   /* 0x41..0x48 (12.6) */
+static const int16_t k_eac_air_way[8] = { 0, 0x200, -0x200, 0x800, 0x600, 0xA00, 0x400, -0x400 };   /* 0x800A0F10 */
+/* Air command <-> ground command of the same way (landing table 0x800A1AD0; off a ledge 0x800A15A0). */
+static const uint8_t k_eac_air_to_ground[8] = { 1, 2, 3, 6, 7, 8, 4, 5 };
+
+/* The refresh clock (0x80079508): 60 a second; a tick is 60 / 22 of them. */
+static uint16_t eac_now(const acr_gen1_battle *b) { return (uint16_t)((uint64_t)b->tick_count * 60 / 22); }
+static int32_t eac_since(const acr_gen1_battle *b, uint16_t t) { return (uint16_t)(eac_now(b) - t); }
+
+/* The weighted pick (0x800151B4): rand x sum >> 15, the first running
+ * total above it; -1 when every weight is 0. */
+static int eac_pick(acr_gen1_battle *b, const uint8_t *w, int n, int stride) {
+    int sum = 0;
+    for (int i = 0; i < n; ++i) sum += w[i * stride];
+    if (!sum) return -1;
+    const int r = (int)(((int64_t)rnd(b) * sum) >> 15);
+    int run = 0;
+    for (int i = 0; i < n; ++i) {
+        run += w[i * stride];
+        if (r < run) return i;
+    }
+    return n - 1;
+}
+
+/* The floor under it (world units, y down); 1 when there is one. No stage:
+ * the open floor at 0. */
+static int eac_floor(const acr_gen1_battle *b, const acr_gen1_unit *u, int32_t *fy) {
+    *fy = 0;
+    if (!b->stage) return 1;
+    const int32_t pos[3] = { u->x / 64, u->y / 64, u->z / 64 };
+    return acr_gen1_stage_floor_probe(b->stage, pos, ACR_GEN1_STAGE_PROBE_HALF, u->height, ACR_GEN1_STAGE_AC_MASK, fy);
+}
+
+/* The state routine starting a command (0x800A7940): its animation. */
+static void eac_start(acr_gen1_unit *u, int cmd) {
+    u->cmd = (uint8_t)cmd;
+    if (cmd >= 1 && cmd <= 8) unit_set_anim(u, k_eac_walk_anim[cmd]);
+    else if (cmd >= 0x41 && cmd <= 0x48) unit_set_anim(u, k_eac_air_anim[cmd - 0x41]);
+    else if (cmd == 0x4B) unit_set_anim(u, EAC_ANIM_FALL);
+    else if (cmd == 0x40) {
+        if (u->eac_air) return;                        /* the issuer never sends it in the air */
+        unit_set_anim(u, EAC_ANIM_CROUCH);
+        const acr_gen1_root_track *tr = unit_track(u, EAC_ANIM_CROUCH);
+        u->eac_crouch = (uint8_t)(tr && tr->length ? (tr->length > 255 ? 255 : tr->length) : EAC_CROUCH_TICKS);
+        if (u->eac->legs_class == 1) u->eac_crouch = 1;    /* legs class 1 skips the crouch (12.6) */
+    } else if (!u->eac_air) unit_set_anim(u, 0);       /* stand and the boosts: no walk */
+}
+
+/* The height goal (issuer 0x800A4110-0x800A416C): the target's height,
+ * or its own floor with no target, less rand(object +0x104) and 100.
+ * Neither mission 11 handler sets +0x104 or +0x107 (12.6): rand(0) = 0.
+ * The target's height is its object's +0x0A; ours: its feet (`guess`). */
+static int32_t eac_height_goal(const acr_gen1_battle *b, const acr_gen1_unit *u) {
+    tview tv;
+    if (u->target >= 0 && view_of(b, u->target, &tv)) return tv.y / 64 - EAC_GOAL_ABOVE;
+    int32_t fy;
+    eac_floor(b, u, &fy);
+    return fy - EAC_GOAL_ABOVE;
+}
+
+/* The command issuer (0x800A3FD8): an action from the dice, bent to its
+ * state (enemy-ac.md 5, 12.6). */
+static void eac_issue(acr_gen1_battle *b, acr_gen1_unit *u, int cmd) {
+    if (cmd <= 8 || (cmd >= 0x30 && cmd <= 0x37)) {
+        if (u->eac_air) {                              /* in the air: down, it lands (0x800A4018) */
+            u->eac_goal_kind = 4;
+            u->eac_goal_y = EAC_GOAL_DOWN;
+            u->goal_x = u->goal_z = 0;
+            eac_start(u, 0x41);
+            return;
+        }
+        u->eac_goal_kind = 0;
+        if (cmd <= 8) {                                /* beside the target (0x800A403C) */
+            u->goal_x = (urand(b, EAC_SPREAD) - EAC_SPREAD / 2) * 64;
+            u->goal_z = (urand(b, EAC_SPREAD) - EAC_SPREAD / 2) * 64;
+        } else u->goal_x = u->goal_z = 0;              /* a boost: no point (0x8003EA48); four legs don't boost */
+        eac_start(u, cmd);
+        return;
+    }
+    if (u->anim == EAC_ANIM_CROUCH) return;            /* nothing new during the crouch (0x800A40CC) */
+    if (u->eac_air && rnd(b) >= EAC_NEW_GOAL && u->eac_goal_kind == 4) { eac_start(u, cmd); return; }
+    u->eac_goal_kind = 4;
+    u->eac_goal_y = eac_height_goal(b, u);
+    u->goal_x = u->goal_z = 0;
+    eac_start(u, u->eac_air ? cmd : 0x40);             /* on the ground an air command is a jump first */
+}
+
+/* The think (0x800A4214): message 0 every 16 ticks, 4 when it lands. */
+static void eac_think(acr_gen1_battle *b, int ui, int msg) {
+    acr_gen1_unit *u = &b->unit[ui];
+    const acr_gen1_eac *e = u->eac;
+    u->target = (int8_t)unit_pick(b, ui, 0);
+    int32_t d = -1;                                    /* the picker's return: twice the flat distance */
+    tview tv;
+    if (u->target >= 0 && view_of(b, u->target, &tv)) {
+        const int64_t hx = (tv.x - u->x) / 64 / 2, hz = (tv.z - u->z) / 64 / 2;
+        d = (int32_t)isqrt64((uint64_t)(hx * hx + hz * hz)) * 4;
+    }
+    if (u->eac_mode >= e->modes) u->eac_mode = 0;
+    if (msg == 0) {
+        const acr_gen1_eac_mode *m = &e->mode[u->eac_mode];
+        if (!(d < m->stay && eac_since(b, u->eac_mode_t) <= m->most)) {
+            uint8_t w[ACR_GEN1_EAC_MODES];
+            for (int k = 0; k < e->modes; ++k)
+                w[k] = (k == u->eac_mode ? d < e->mode[k].stay : d < e->mode[k].enter) ? e->mode_w[k] : 0;
+            const int pick = eac_pick(b, w, e->modes, 1);
+            if (pick >= 0) u->eac_mode = (uint8_t)pick;    /* the disc stores -1 as mode 255: `guess` keep it */
+            u->eac_mode_t = eac_now(b);
+        }
+        u->eac_near = (uint8_t)(d < e->mode[u->eac_mode].split);
+    }
+    const acr_gen1_eac_mode *m = &e->mode[u->eac_mode];
+    const uint8_t *tw = u->eac_near ? m->near_w : m->far_w;
+    const uint16_t *keep = u->eac_near ? m->near_keep : m->far_keep;
+    if (u->eac_set >= ACR_GEN1_EAC_SETS) u->eac_set = 0;
+    if (msg == 4 || eac_since(b, u->eac_set_t) > keep[u->eac_set]) {
+        const int pick = eac_pick(b, tw, e->move_sets, 1);
+        if (pick >= 0) u->eac_set = (uint8_t)pick;
+        u->eac_set_t = eac_now(b);
+    }
+    const int a = eac_pick(b, e->set[u->eac_set], e->actions + 1, 1);
+    if (a > 0) eac_issue(b, u, e->action[a - 1]);
+    if (e->weapons && eac_since(b, u->eac_weapon_t) > e->weapon[u->eac_weapon < 3 ? u->eac_weapon : 0].keep_seconds * 60) {
+        uint8_t w[ACR_GEN1_EAC_WEAPONS];
+        for (int k = 0; k < e->weapons; ++k) w[k] = e->weapon[k].weight;
+        const int pick = eac_pick(b, w, e->weapons, 1);
+        if (pick >= 0) u->eac_weapon = (uint8_t)pick;
+        u->eac_weapon_t = eac_now(b);
+    }
+}
+
+/* The common set-up (0x800A620C): mode and move set 0, the clocks now,
+ * one think and the state routine with the current command. */
+static void eac_setup(acr_gen1_battle *b, int ui) {
+    acr_gen1_unit *u = &b->unit[ui];
+    u->brain = ACR_GEN1_BRAIN_EAC;
+    u->eac_mode = u->eac_set = u->eac_weapon = 0;
+    u->eac_near = u->eac_air = u->eac_crouch = 0;
+    u->eac_goal_kind = 0;
+    u->eac_goal_y = 0;
+    u->goal_x = u->goal_z = 0;
+    u->eac_mode_t = u->eac_set_t = u->eac_weapon_t = eac_now(b);
+    u->fvx = u->fvy = u->fvz = 0;
+    eac_start(u, 0);
+    eac_think(b, ui, 0);
+}
+
+/* Turn toward the goal (0x8007BBAC with the goal offset 0x8007B7B0): the
+ * target plus the goal's x / z, by the record's turn step. */
+static void eac_turn(const acr_gen1_battle *b, acr_gen1_unit *u) {
+    tview tv;
+    if (u->target < 0 || !view_of(b, u->target, &tv)) return;
+    const int64_t dx = (tv.x + u->goal_x - u->x) / 64, dz = (tv.z + u->goal_z - u->z) / 64;
+    if (!dx && !dz) return;
+    uint16_t yaw;
+    int16_t pitch;
+    dir_of(dx, 0, dz, &yaw, &pitch);
+    u->yaw = (uint16_t)(turn_toward(u->yaw, wrap((int32_t)yaw - u->yaw) + u->yaw, u->eac->turn_step) & 4095);
+}
+
+/* Push along facing + `way` by `accel`, flat speed held to `top`
+ * (0x800A269C-0x800A2778); or brake by `brake` (0x80014790). */
+static void eac_push(acr_gen1_unit *u, int way, int32_t accel, int32_t top) {
+    int32_t fx, fz;
+    fwd_vec((uint16_t)((u->yaw + way) & 4095), &fx, &fz);
+    int32_t vx = u->fvx + fx * accel / 4096, vz = u->fvz + fz * accel / 4096;
+    const int64_t l = isqrt64((uint64_t)((int64_t)vx * vx + (int64_t)vz * vz));
+    if (l > top) { vx = (int32_t)(vx * top / l); vz = (int32_t)(vz * top / l); }
+    u->fvx = (int16_t)vx; u->fvz = (int16_t)vz;
+}
+static void eac_brake(acr_gen1_unit *u, int32_t step, int32_t top) {
+    const int64_t l = isqrt64((uint64_t)((int64_t)u->fvx * u->fvx + (int64_t)u->fvz * u->fvz));
+    const int64_t n = (l > top ? top : l) - step;
+    if (n <= 0 || !l) u->fvx = u->fvz = 0;
+    else { u->fvx = (int16_t)(u->fvx * n / l); u->fvz = (int16_t)(u->fvz * n / l); }
+}
+
+/* Lands (the engine's landing, then command 0x60 in the state routine and
+ * message 4): on as the ground command of the same way, then a new move
+ * set and an action. Which comes first on the disc: `guess`. */
+static void eac_land(acr_gen1_battle *b, int ui, int32_t fy) {
+    acr_gen1_unit *u = &b->unit[ui];
+    u->y = fy * 64;
+    u->fvy = 0;
+    u->eac_air = 0;
+    int cmd = 0;
+    for (int k = 0; k < 8; ++k)
+        if (u->anim == k_eac_air_anim[k]) cmd = k_eac_air_to_ground[k];
+    u->eac_goal_kind = 0;
+    u->goal_x = u->goal_z = 0;
+    eac_start(u, cmd);
+    eac_think(b, ui, 4);
+}
+
+static void kind_eac(acr_gen1_battle *b, int ui) {
+    acr_gen1_unit *u = &b->unit[ui];
+    const acr_gen1_eac *e = u->eac;
+    if (!e) return;
+    if (unit_thinks(b, ui)) eac_think(b, ui, 0);
+    if (u->anim == EAC_ANIM_CROUCH) {
+        /* Stops first if still sliding (0x800A78B8), then the crouch; when
+         * it ends it goes up with the crouch's push (0x800A7998) under the
+         * air mover. */
+        eac_brake(u, e->ground_accel, e->ground_max);
+        if (!u->fvx && !u->fvz && u->eac_crouch && !--u->eac_crouch) {
+            int32_t push = 0;
+            const acr_gen1_root_track *tr = unit_track(u, EAC_ANIM_CROUCH);
+            int32_t dl[3];
+            unsigned fr;
+            if (tr && tr->length && acr_gen1_root_span(tr, tr->length - 1u, dl, &fr) && fr) push = dl[1] * 64 / (int32_t)fr;
+            u->fvy = (int16_t)push;
+            u->eac_air = 1;
+            u->cmd = 0x40;
+            unit_set_anim(u, EAC_ANIM_LIFT);
+        }
+    } else if (u->eac_air) {
+        /* The air mover (0x800A2914). */
+        eac_turn(b, u);
+        int climb = 0;
+        if (u->cmd != 0x4B) {
+            int32_t off;
+            if (u->eac_goal_kind == 4) off = u->eac_goal_y - u->y / 64;
+            else {
+                tview tv;
+                off = u->target >= 0 && view_of(b, u->target, &tv) ? tv.y / 64 - u->y / 64 : 1;
+            }
+            climb = off <= 0;                          /* the goal at or above it */
+        }
+        if (climb) u->fvy = (int16_t)(u->fvy - e->lift);
+        else u->fvy = (int16_t)(u->fvy + EAC_GRAVITY > EAC_FALL_MAX ? EAC_FALL_MAX : u->fvy + EAC_GRAVITY);
+        if (u->fvy < -(int32_t)e->max_climb) u->fvy = (int16_t)-(int32_t)e->max_climb;
+        if (u->cmd >= 0x41 && u->cmd <= 0x48) eac_push(u, k_eac_air_way[u->cmd - 0x41], e->air_accel, e->air_max);
+        else eac_brake(u, e->air_accel / 4, e->air_max);
+    } else {
+        /* The ground mover (0x800A2640): glide, never a boost. */
+        eac_turn(b, u);
+        if (u->cmd >= 1 && u->cmd <= 8) eac_push(u, k_eac_walk_way[u->cmd], e->ground_accel, e->ground_max);
+        else eac_brake(u, e->ground_accel, e->ground_max);
+    }
+    /* The engine moves it by its speed (64ths of a unit a tick); walls stop it. */
+    int32_t step[3] = { u->fvx / 64, 0, u->fvz / 64 };
+    if (b->stage && (step[0] || step[2])) {
+        const int32_t pos[3] = { u->x / 64, u->y / 64, u->z / 64 };
+        acr_gen1_stage_move(b->stage, pos, step, u->half, u->height, ACR_GEN1_STAGE_AC_MASK);
+        if (step[0] != u->fvx / 64) u->fvx = 0;
+        if (step[2] != u->fvz / 64) u->fvz = 0;
+    }
+    u->x += step[0] * 64;
+    u->z += step[2] * 64;
+    u->y += u->fvy;
+    int32_t fy;
+    const int floor = eac_floor(b, u, &fy);
+    if (u->eac_air) {
+        if (floor && u->fvy > 0 && u->y / 64 >= fy) eac_land(b, ui, fy);   /* coming down onto it */
+    } else if (u->anim != EAC_ANIM_CROUCH && (!floor || fy - u->y / 64 >= EAC_LEDGE)) {
+        /* Off a ledge (0x800A79F8-0x800A7A78): a gliding AC goes on in the
+         * air the same way, keeping its speed (`guess`: the disc takes the
+         * walk animation's own motion x 128, 0x800A23F4), heading down;
+         * standing, it falls (0x4B, speed (0, 256, 0)). */
+        u->eac_air = 1;
+        u->eac_goal_kind = 4;
+        u->eac_goal_y = EAC_GOAL_DOWN;
+        if (u->cmd >= 1 && u->cmd <= 8) {
+            int air = 0x41;
+            for (int k = 0; k < 8; ++k) if (k_eac_air_to_ground[k] == u->cmd) air = 0x41 + k;
+            eac_start(u, air);
+            u->fvy = 0;
+        } else {
+            eac_start(u, 0x4B);
+            u->fvx = u->fvz = 0;
+            u->fvy = EAC_GRAVITY;
+        }
+    } else if (floor) u->y = fy * 64;
+}
+
 static void kind_tick(acr_gen1_battle *b, int ui) {
     acr_gen1_unit *u = &b->unit[ui];
     if (u->rule >= KIND_RULES) return;
@@ -3435,6 +3769,7 @@ static void kind_tick(acr_gen1_battle *b, int ui) {
     else if (u->brain == ACR_GEN1_BRAIN_CANNON) kind_cannon(b, ui, k);
     else if (u->brain == ACR_GEN1_BRAIN_LAUNCHER) kind_launcher(b, ui, k);
     else if (u->brain == ACR_GEN1_BRAIN_FLYER) kind_heli(b, ui, k);
+    else if (u->brain == ACR_GEN1_BRAIN_EAC) kind_eac(b, ui);
 }
 
 /* The doors (acr_gen1_gimmick.h): the game's per-area tick, near the

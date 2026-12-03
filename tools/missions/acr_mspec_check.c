@@ -45,6 +45,12 @@ int main(int argc, char **argv) {
             printf("  [%s%s]", s.note[k], cosmetic ? " (cosmetic)" : "");
             blocking += !cosmetic;
         }
+        /* The enemy-AC player plays four-legged ACs only (legs class 1 / 2,
+         * from the record in the player's import, which this check can't
+         * see): say so, so an enemy-ac spec doesn't look done. */
+        int eac = 0;
+        for (int k = 0; k < s.units; ++k) eac |= s.unit[k].kind == ACR_GEN1_KIND_ENEMY_AC;
+        if (eac) printf("  {enemy-ac: four legs only, no weapons yet}");
         if (!s.notes) printf("  (nothing missing)");
         printf("\n");
         if (s.full && blocking) bad = 1;

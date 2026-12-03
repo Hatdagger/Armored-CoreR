@@ -51,6 +51,7 @@ add_library(acr_gen1 STATIC
     src/gen1/acr_gen1_community.c
     src/gen1/acr_gen1_match.c
     src/gen1/acr_gen1_mspec.c
+    src/gen1/acr_gen1_eac.c
     ${CMAKE_CURRENT_BINARY_DIR}/acr_gen1_mspec_data.c)
 target_include_directories(acr_gen1 PUBLIC src/gen1)
 # The mission specs (data/missions/): built into the program.
@@ -185,6 +186,12 @@ if(NOT MSVC)
     target_link_libraries(test_gen1_units PRIVATE m)
 endif()
 add_test(NAME gen1_units COMMAND test_gen1_units)
+add_executable(test_gen1_eac tests/test_gen1_eac.c)
+target_link_libraries(test_gen1_eac PRIVATE acr_gen1)
+if(NOT MSVC)
+    target_link_libraries(test_gen1_eac PRIVATE m)
+endif()
+add_test(NAME gen1_eac COMMAND test_gen1_eac)
 add_executable(acr-mspec-check tools/missions/acr_mspec_check.c)
 target_link_libraries(acr-mspec-check PRIVATE acr_gen1)
 if(NOT MSVC)

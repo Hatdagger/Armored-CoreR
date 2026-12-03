@@ -2,6 +2,7 @@
  * notes: docs/research/gen1-stages.md, "Mission units". */
 #include "demo_units.h"
 #include "acr_gen1_stage.h"
+#include "acr_gen1_eac.h"
 
 #include <SDL3/SDL.h>
 #include <math.h>
@@ -394,7 +395,9 @@ static int join_object(demo_units *u, demo_unit_object *o, int map, int motion_m
     n.arg2 = (uint16_t)o->arg2;
     n.attack2 = (uint16_t)o->attack2;
     n.impact2 = (uint8_t)o->impact2;
-    if (n.brain == ACR_GEN1_BRAIN_MT && o->handler > 0) n.motion = unit_motion(u, import_dir, motion_map, o->handler);
+    /* MTs walk by their motion set; an enemy AC times its crouch by it (acr_gen1_battle.c, enemy-ac). */
+    if ((n.brain == ACR_GEN1_BRAIN_MT || skind == ACR_GEN1_KIND_ENEMY_AC) && o->handler > 0)
+        n.motion = unit_motion(u, import_dir, motion_map, o->handler);
     o->unit = acr_gen1_battle_add_unit(b, &n);
     return o->unit;
 }
@@ -402,6 +405,22 @@ static int join_object(demo_units *u, demo_unit_object *o, int map, int motion_m
 /* ---- mission specs ---- */
 
 static acr_gen1_mspec g_spec;
+/* The map's enemy-AC records (stages/MM/enemy-acs.toml, imports from
+ * 2026-12-03 on), which the battle's enemy-ac units play. */
+static acr_gen1_eac g_eac[ACR_GEN1_EAC_MAX];
+
+static void load_enemy_acs(const char *import_dir, int map, acr_gen1_battle *b) {
+    b->eac = NULL;
+    b->eacs = 0;
+    char path[1100];
+    SDL_snprintf(path, sizeof path, "%s/stages/%02d/enemy-acs.toml", import_dir, map);
+    size_t len = 0;
+    char *t = SDL_LoadFile(path, &len);
+    if (!t) return;
+    const int n = acr_gen1_eac_parse(t, len, g_eac, ACR_GEN1_EAC_MAX);
+    SDL_free(t);
+    if (n > 0) { b->eac = g_eac; b->eacs = (uint8_t)n; }
+}
 static acr_gen1_sections g_sections;
 static int g_spec_on;
 
@@ -505,6 +524,8 @@ int demo_units_join(demo_units *u, const char *import_dir, int map, acr_gen1_bat
     }
     int dormant = 0;
     const acr_gen1_mspec *spec = spec_for(import_dir, map);   /* first: its aim markers join too */
+    if (spec) load_enemy_acs(import_dir, map, b);
+    else { b->eac = NULL; b->eacs = 0; }
     for (int i = 0; i < u->objects; ++i) join_object(u, &u->object[i], map, map, import_dir, b, stage, &dormant, spec);
     if (spec) acr_gen1_mission_start_spec(b, map, spec, g_sections.count ? &g_sections : NULL);
     else acr_gen1_mission_start(b, map);
