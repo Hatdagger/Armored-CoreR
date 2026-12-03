@@ -66,7 +66,7 @@ armored-corer --join 192.168.1.20     (or 192.168.1.20:8000; 127.0.0.1 = this PC
 ```
 
 Host options: `--stage 27` (Green Silo, the default), `--stage 39` (Ocean
-Platform), `--stage 0` (open test floor); `--net-delay N` input delay in
+Platform), any of the Arena's eight stages (25, 36, 22, 26, 29, 32 too), `--stage 0` (open test floor); `--net-delay N` input delay in
 steps (default 1); `--coop 1` or `--coop 2` co-op against that many AI,
 with `--ai balanced|aggressor|sniper|duelist|evasive`; `--rogue-coop`
 Rogue Arena co-op (the host's run).

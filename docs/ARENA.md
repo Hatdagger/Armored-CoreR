@@ -218,6 +218,9 @@ its link code, so **it needs a re-import**. `test_gen1_stage` checks each
 one: starts on a floor, a two-minute computer fight stays inside, and a
 walk out of Snow Bunkers ends out of area.
 
+**2026-12-03 (owner):** every mode offers the same eight stages: the Arena, Rogue Arena (solo and co-op) and
+online / LAN versus (which also lacked Garden Plaza and Night City). Online keeps the open test floor last.
+
 ## Still to do (step 7)
 
 - Missions calling `acr_gen1_arena_set_absent` when an arena pilot dies.

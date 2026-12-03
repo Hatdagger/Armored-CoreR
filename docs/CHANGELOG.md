@@ -2,6 +2,19 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-03: Rogue Arena and online versus get all eight stages
+
+**Why.** Owner: the four stages added to the Arena on 2026-12-02 should be in Rogue Arena and online too.
+
+**What changed.**
+- `src/platform/sdl3/rogue.c`: Rogue Arena's stage list (solo and co-op) adds Pillar Hall, Dark Warehouse, Seabed and
+  Snow Bunkers (was the original four). The STAGE popup grows to eight rows (fits a 480-line screen).
+- `src/platform/sdl3/net_menu.{c,h}`: online / LAN versus adds Garden Plaza and Night City, which it never had
+  (`NET_MENU_STAGES` 7 -> 9; the open test floor stays last). The link sends the stage number, not its place in
+  the list, so the order change is safe; both PCs need the stage in their import, as before.
+
+**Way back.** Revert this PR.
+
 ## 2026-12-03: COMMUNITY ARENA opens sorted by rank
 
 **Why.** Owner: now that builds have ranks, the list should be by rank, 1 on top.
