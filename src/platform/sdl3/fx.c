@@ -1931,7 +1931,7 @@ void fx_draw(const acr_gen1_battle *b, const float eye[3], const float fwd[3]) {
                 if (len < 1.0f) len = 1.0f;
                 const float tail[3] = { p[0] - d[0] * len, p[1] - d[1] * len, p[2] - d[2] * len };
                 streak_atlas(tail, p, (float)l->width * 2.0f, eye, l->sprite, ps1(l->tint[0]), ps1(l->tint[1]), ps1(l->tint[2]), 255);
-            } else if (l->family == FX_FAM_BILLBOARD) {
+            } else if (l->family == FX_FAM_BILLBOARD || l->family == FX_FAM_DISPENSER) {   /* a bomb: its glow */
                 const atlas_ent *a = &g_atlas[l->sprite];
                 billboard_atlas(p, (float)l->width * 2.0f, 0, right, up, l->sprite, ps1(a->r), ps1(a->g), ps1(a->b), 255);
             }

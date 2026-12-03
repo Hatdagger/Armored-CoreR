@@ -120,6 +120,14 @@ typedef struct acr_gen1_weapon {
      * in (C +0x17: 0 big, 5 medium; 255 or 0 with blast_on clear: none)
      * and whether it is a timed shell (full attack, bursts at its fuse). */
     uint8_t  blast_on, blast, timed;
+    /* Bomb dispensers (shot family E: WM-X5-AA, WM-X10, WM-X15-EX; ACG1PLUS
+     * mapping/weapon-effects.md 4): bombs a trigger (record +8; 0 = not a
+     * dispenser) and the yaw spread mask (+0x0A). Each bomb leaves level
+     * along the facing with a random yaw and a quarter of the AC's motion,
+     * falls 8 faster a step up to 500, ends on the first thing it touches
+     * and lives 100 steps (range = speed x 100). One round a trigger. */
+    uint8_t  dispenser;
+    uint16_t dispenser_spread;
 } acr_gen1_weapon;
 
 /* Burn, Gen 1's rule (VS 0x8007D038; weapon-map.md section 5, bit 0x80):
