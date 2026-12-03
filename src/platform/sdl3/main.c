@@ -4665,7 +4665,7 @@ int main(int argc, char **argv) {
                     const int id = i == 0 ? 27 : i == 1 ? 39 : 0;
                     nmenu.stage_ok[i] = id == 0 || net_stage_check(dir, id) != 0;
                 }
-                if (!nmenu.stage_ok[nmenu.stage_pick]) nmenu.stage_pick = 2;
+                if (!nmenu.stage_ok[nmenu.stage_pick]) nmenu.stage_pick = NET_MENU_STAGES - 1;   /* the open floor */
                 SDL_StartTextInput(window);
             }
             if (gcmd == GC_SAVE || gcmd == GC_LOAD) {   /* the save list */

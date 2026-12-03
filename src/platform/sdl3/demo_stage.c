@@ -356,6 +356,9 @@ static const struct { int id; uint8_t zenith[3], horizon[3], cloud[3]; float cov
     { 25, { 62, 104, 168 }, { 186, 196, 204 }, { 236, 236, 240 }, 0.45f },   /* Garden Plaza */
     { 36, { 2, 3, 8 }, { 18, 22, 40 }, { 40, 44, 62 }, 0.55f },              /* Night City */
     { 39, { 38, 86, 156 }, { 168, 192, 212 }, { 240, 242, 246 }, 0.35f },   /* Ocean Platform */
+    /* 2026-12-02: colours taken from the stages' own preview pictures (MENU_TIM 9 + id - 20) */
+    { 32, { 112, 112, 172 }, { 182, 192, 194 }, { 236, 238, 244 }, 0.30f },  /* Snow Bunkers: lavender into pale haze */
+    { 29, { 26, 46, 104 }, { 4, 26, 54 }, { 70, 110, 170 }, 0.20f },         /* Seabed: lit water above, deep blue below */
 };
 
 #define DOME_R      1000.0f

@@ -19,7 +19,7 @@
 #define NET_MENU_FOUND 8
 #define NET_MENU_LIST 10                 /* LOBBIES rows (LAN + online merged) */
 #define NET_MENU_LOBBIES 6                /* open lobbies shown (online) */
-#define NET_MENU_STAGES 3
+#define NET_MENU_STAGES 7
 #define NET_MODE_ROGUE 3                 /* net_menu.coop_ai: Rogue Arena co-op */
 
 typedef enum net_menu_command {

@@ -15,7 +15,8 @@
 #define GOOD UI_GOOD
 #define PANEL_W 460
 
-static const int k_stage[NET_MENU_STAGES] = { 27, 39, 0 };
+/* The open test floor (0) stays last: the menu falls back to it. */
+static const int k_stage[NET_MENU_STAGES] = { 27, 39, 22, 26, 29, 32, 0 };
 /* The address picker: characters, then delete and join. */
 static const char k_keys[] = "0123456789.:";
 #define KEY_DEL  ((int)sizeof k_keys - 1)
@@ -72,6 +73,10 @@ const char *net_menu_stage_name(int stage) {
     switch (stage) {
     case 27: return "GREEN SILO";
     case 39: return "OCEAN PLATFORM";
+    case 22: return "PILLAR HALL";
+    case 26: return "DARK WAREHOUSE";
+    case 29: return "SEABED";
+    case 32: return "SNOW BUNKERS";
     case 0: return "OPEN TEST FLOOR";
     default: return "STAGE";
     }

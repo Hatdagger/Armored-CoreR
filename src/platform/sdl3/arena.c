@@ -28,6 +28,8 @@ enum { AS_PICK, AS_LADDER, AS_ASK, AS_VS, AS_RESULT, AS_PROFILE };
  * 2026-11-19; as Rogue Arena). Green Silo is the default. */
 static const struct { int id; const char *name; } k_stage[] = {
     { 27, "GREEN SILO" }, { 39, "OCEAN PLATFORM" }, { 25, "GARDEN PLAZA" }, { 36, "NIGHT CITY" },
+    /* added 2026-12-02 (owner): 26 and 32 are link-only stages on the disc */
+    { 22, "PILLAR HALL" }, { 26, "DARK WAREHOUSE" }, { 29, "SEABED" }, { 32, "SNOW BUNKERS" },
 };
 #define NSTAGE ((int)(sizeof k_stage / sizeof k_stage[0]))
 
