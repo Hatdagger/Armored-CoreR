@@ -86,6 +86,11 @@ void ui_transition_start(int to_fight, uint64_t now_ms) {
 
 void ui_transition_busy(uint64_t now_ms) {
     if (!g_on || g_fight != 1 || now_ms < g_start_ms) return;
+    {   /* Testing aid: ACR_FAST_CARD=1, slow frames don't hold the card (software GL is always slow) */
+        static int fast = -1;
+        if (fast < 0) fast = SDL_getenv("ACR_FAST_CARD") != NULL;
+        if (fast) return;
+    }
     const uint64_t t = now_ms - g_start_ms;
     if (t > g_hold_ms) return;   /* already fading off: a late hitch doesn't bring the card back */
     if (t + SORTIE_BUFFER_MS > g_hold_ms) g_hold_ms = t + SORTIE_BUFFER_MS;

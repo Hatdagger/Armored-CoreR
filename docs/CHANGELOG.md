@@ -2,6 +2,38 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-02: Two hubs: versus and co-op by invite; menu screens serve the link (step 5, part 2)
+
+**Why.** Part 1 gave each player a hub; this lets them fight together from there, with step 4's invites.
+
+**Now.**
+- The invites run between the two hubs on one PC: `HUB_SEND` puts a message in the other player's line
+  (`hub2[].in`), `HUB_RECV` reads this player's; `HUB_ON()` replaces `hub_linked && net` where a partner is
+  meant. Each player keeps their own invite state (swapped with the rest in `HUB2_KEEP` / `HUB2_TAKE`).
+- VERSUS from either hub: picker, waiting box, the other's pinned `> VERSUS [READY]` row; the launch starts the
+  split screen versus (`hub2_go`, built by the old split hub's `SM_VERSUS_GO` on player 1's frame) on the picked
+  stage with the picked time limit; afterwards both are back in their hubs.
+- Player 1's Arena fight or mission: WAIT FOR PARTNER offers it; player 2 presses READY on the pinned listing
+  in their own ARENA / MISSIONS; the fight is the usual split screen co-op (`hub2_together`). Each result on
+  each player's own save. Player 2 starting one: the partner step refuses WAIT FOR PARTNER for now (GO SOLO
+  works: their solo fight takes the window).
+- `HUB_PINS()` also runs at the top of each player's frame, so their MULTIPLAYER column is right before their
+  input is read.
+- **Fix (also online, steps 3-4):** ARENA, MISSIONS, Rogue Arena, mail, settings and the save list drew and went
+  straight to `present`, skipping the invite code, which only ran from the hub. A picker waiting in ARENA /
+  MISSIONS never read the partner's READY, so Arena 2v2 / mission co-op could not start online. Those screens
+  now go through it first (`MENU_PRESENT` -> `hub_link:`).
+- partner_gate: `local` (title says SPLIT SCREEN for the other hub). Testing aids `ACR_HUB_LOG`,
+  `ACR_FAST_CARD` (ui_style.c).
+
+**Seen on screen** (headless): two hubs versus offer -> READY -> fight -> both hubs; player 1's mission offer ->
+player 2's pinned listing -> co-op fight -> report for player 1, COMPLETED and reward on player 2's save;
+player 2's solo mission. Over 127.0.0.1: versus, and mission co-op (launch on both, no desync). Not seen: Arena
+(the test import has no Arena data), real controllers, two real PCs.
+
+**Revert.** Revert this commit: the two hubs still work for browsing (part 1), MULTIPLAYER > VERSUS only says
+it is coming, and the menu screens stop serving the link again (online Arena / mission co-op can't start).
+
 ## 2026-12-02: Split screen: two full hubs side by side (multiplayer step 5, part 1)
 
 **Why.** Design (claude/multiplayer-shared-hub.md), owner 2026-12-02: fully independent hubs, each player deep

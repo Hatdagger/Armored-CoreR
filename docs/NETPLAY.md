@@ -337,12 +337,28 @@ pane (half the window wide, 4:3 or wider, player 1 left), on their own save.
   `ACR_KEYS`: `2ok` is taken on player 2's frame only.
 - A fight from one hub (AC TEST, a solo Arena fight or mission) takes the whole window; the other player
   waits. Rogue Arena: one player at a time (one run's state).
+- Invites (part 2): the same `acr_invite` messages as between PCs, handed straight to the other player's line
+  (`HUB_SEND` / `HUB_RECV`, `hub2[].in`; `HUB_ON()` = a linked PC or the other hub). Each player has their own
+  invite state (`hub2[].inv`, `mine`, `theirs`). So VERSUS (picker, waiting box), the pinned READY rows and the
+  notice work as they do online.
+- Fights together are the split screen ones: a launched versus is built on player 1's frame by the old split
+  hub's code (`hub2_go` -> `MODE_SPLIT`, `SM_VERSUS_GO`), with the picker's stage and time limit. Player 1's
+  Arena fight / mission: player 2's READY becomes the partner step's "together" (`hub2_together`), then the
+  usual split screen co-op. Afterwards each is back on their own screens, each result on their own save.
+- Not yet: player 2 starting a co-op fight (the partner step says so; GO SOLO works), Rogue Arena together
+  (step 6), player 2 on a second monitor.
 - MULTIPLAYER > DISCONNECT (either player) ends it: one hub again, player 1's.
-- `ACR_OLD_SPLIT=1` opens the old shared split hub (versus and co-op still start from there for now).
+- `ACR_OLD_SPLIT=1` opens the old shared split hub.
 
-Next: step 5's second part (versus and co-op from the two hubs with the same invites, then the old split
-hub goes), (split screen: two full hubs), 6 (Rogue Arena on the
-picker's run).
+**All menu screens serve the link** (2026-12-02): ARENA, MISSIONS, Rogue Arena, mail, settings and the save list
+used to go straight to `present` after drawing, so the link was only read in the hub. A picker waiting in ARENA
+/ MISSIONS never heard READY. They now pass through the invite code first (`MENU_PRESENT` -> `hub_link:`).
+
+Testing aids: `ACR_HUB_LOG=1` logs each invite message and hub command; `ACR_FAST_CARD=1` stops slow frames
+from holding the loading card (software GL).
+
+Next: player 2 starting co-op fights, the old split hub's code folded in or removed, player 2's screen / sound
+choices, then step 6 (Rogue Arena on the picker's run).
 
 ## Next
 

@@ -31,6 +31,7 @@ typedef struct partner_gate {
      * PC (main.c feeds it as who = 1, GA_OK) and the texts say PARTNER.
      * blocked: why waiting for the partner can't be picked ("" = it can). */
     int online;
+    int local;       /* ... the partner is the other hub on this PC (split screen's two hubs) */
     char blocked[64];
 } partner_gate;
 

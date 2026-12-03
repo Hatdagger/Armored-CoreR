@@ -55,7 +55,7 @@ void partner_gate_draw(const partner_gate *g, float hud_w) {
     acr_hud_rect(0, 0, hud_w, 480, 0, 0, 0, 120, 1);
     ui_popup(x, y, w, h);
     char line[96];
-    SDL_snprintf(line, sizeof line, "%s: START THE %s", g->online ? "ONLINE" : "SPLIT SCREEN", g->what);
+    SDL_snprintf(line, sizeof line, "%s: START THE %s", g->online && !g->local ? "ONLINE" : "SPLIT SCREEN", g->what);
     acr_hud_text(x + 14, y + 12, line, HILITE);
     const char *opt[2] = { g->online ? "WAIT FOR PARTNER" : g->p2_in ? "SORTIE TOGETHER" : "WAIT FOR PLAYER 2",
                            g->online ? "GO SOLO" : "GO SOLO (PLAYER 2 SITS OUT)" };
