@@ -26,6 +26,10 @@ Buttons on a build:
 - **IT'S FINE** / **KEEP IT (CLEAR REPORTS)**: stays up (or comes back); its reports so far stop counting, and the
   homes that already reported it can't report it again.
 - **APPROVE** (approval on): into the arena.
+- **RENAME** (added 2026-12-03): new AC and pilot names (letters, digits, space . ' -; 19 at most). The build keeps its
+  code, its rank and players' WON marks. Players get the new names the next time they open COMMUNITY ARENA or import
+  the code; the card shows "Renamed by you (was ...)". If the player uploads that build again, your names stay
+  (relay column `renamed`). Renaming doesn't change whether it's taken down: PUT BACK does that.
 - **BAN UPLOADER**: every build from that save is taken down; that save can never upload again, and its home
   (internet address) can't upload for 30 days.
 - **DELETE**: gone for good, code and all.
@@ -77,7 +81,7 @@ turned on stay. Share codes still work between players either way (the word filt
 ## Relay API (owner routes, header `X-ACR-Admin`, JSON)
 
 `GET check`, `GET stats`, `GET builds?view=reported|arena|waiting|hidden|filtered|all&q=&limit=&offset=`,
-`GET builds/<code>`, `POST builds/<code>/hide|show|approve|delete|ban`, `GET bans`, `POST bans/<id>/lift`,
+`GET builds/<code>`, `POST builds/<code>/hide|show|approve|delete|ban`, `POST builds/<code>/rename` (`{ac, pilot}`), `GET bans`, `POST bans/<id>/lift`,
 `GET|POST settings` (`words`, `report_limit`, `approval`), `POST test-name`. All under `/v1/admin/`.
 Public: `GET /v1/community`, `POST /v1/builds/<code>/report`. Tables added on first use: `reports`, `bans`,
 `settings`, `admin_fails`; new `builds` columns `hidden`, `why`, `approved`, `cleared`.
