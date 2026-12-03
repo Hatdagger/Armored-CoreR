@@ -28,6 +28,29 @@ the lines). `ranker/` in the save folder can be deleted.
 table; a second run fought nothing (results kept); `acr-ranker` started the ranker; the list with RANK / NEW, X: SORT
 and the profile's rank. `ctest` 44/44, relay 89 checks. **Not checked:** Windows (the hidden fight copies' output pipe
 and the launcher); pasting from a real clipboard; the live relay.
+## 2026-12-03: The hard (utility) brain fires rockets; Community build PILLBOX fights again
+
+**Why.** Community report: the Community Arena build PILLBOX (EKV7-D6EZ: weapon arms, two back rocket units, no hand
+weapon) never fought back (0 shots in all 6 ranking fights, `docs/RANKINGS.md`).
+
+**Cause.** Rockets are straight-firing (no lock box, `box_w`/`box_h` 0). The hard brain only pulled the trigger with
+the target in the lock box, so it never fired them. Worse, it picked the rockets at the start (the arm gun was out of
+reach at 10,000) and its "stay on the current weapon" bonus kept it there, so the arm gun never came out either.
+
+**Now** (`src/gen1/acr_gen1_ai.{h,c}`, hard brain only; the original brain already fired guns by its own cone):
+- The view gets `straight[]` per weapon and `in_line`: the current weapon is straight and the target's hit cylinder
+  sits under the facing and view tilt, within 5,000 (`STRAIGHT_REACH`; rockets have no lead).
+- Rockets fire when on line (no waiting for a lock); aim error is a third while rockets are up.
+- Weapon choice: a straight weapon scores 10 less than a locking gun in reach, 30 less beyond 5,000.
+- `ACR_REPLAY_RULES` 33 (online play needs both sides on this build; ranking results start afresh). Golden hash
+  unchanged (no rockets in the fixed fight). Test: `test_gen1_ai` (rockets fire on line, hold off line).
+
+**Way back.** Revert this PR.
+
+**Seen** (headless, MoA import, the 7 shipped builds, round robin): PILLBOX now fires its arm gun (210-320 of 400 a
+round) and goes from last (0-6) to first (6-0); the other six keep their order. Forcing the rockets, it fires them
+(12 a round). `ctest` 44/44. **Not checked:** in play on screen.
+
 ## 2026-12-03: Community rankings, part 1: AI-against-AI fights between community builds, and the standings
 
 **Why.** Owner: simulate fights between community submissions and rank them; run on the owner's PC; Green Silo only.

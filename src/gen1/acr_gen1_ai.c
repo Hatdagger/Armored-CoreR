@@ -198,6 +198,10 @@ static int32_t lerp100(int32_t a, int32_t b, int t) { return a + (b - a) * t / 1
 
 /* ---- what the pilot sees ------------------------------------------------ */
 
+/* How far the hard brain fires straight weapons (rockets): no lead, so
+ * further out they mostly miss. */
+#define STRAIGHT_REACH 5000
+
 void acr_gen1_ai_look(const acr_gen1_battle *b, int me, int32_t arena_half, acr_gen1_ai_view *v) {
     /* The target the battle picked for us (enemies only); with none, our own
      * AC stands in and target_alive stays 0. */
@@ -227,6 +231,7 @@ void acr_gen1_ai_look(const acr_gen1_battle *b, int me, int32_t arena_half, acr_
         v->range[k] = w->lock_range && w->lock_range < w->range ? w->lock_range : w->range;   /* where it can lock */
         v->stance[k] = w->stance;
         v->max_locks[k] = w->max_locks ? w->max_locks : 1;
+        v->straight[k] = (uint8_t)(w->kind == ACR_GEN1_GUN && (w->straight || (!w->box_w && !w->box_h)));
         if (w->kind == ACR_GEN1_BLADE) { v->blade = (int8_t)k; v->blade_drain = w->charge_drain; }
     }
     if (f->weapons && f->current < f->weapons) {
@@ -252,6 +257,20 @@ void acr_gen1_ai_look(const acr_gen1_battle *b, int me, int32_t arena_half, acr_
         const int32_t p0[3] = { a->x / 64, a->y / 64 - 120, a->z / 64 }, p1[3] = { o->x / 64, o->y / 64 - 120, o->z / 64 };
         int32_t ht;
         v->blocked = (uint8_t)(acr_gen1_stage_segment(b->stage, p0, p1, &ht) != 0);
+    }
+    /* A straight weapon (rockets): on line when the target's hit cylinder
+     * (about 100 wide, 225 tall) is under the facing and the view tilt, and
+     * close enough for unled shots to land (STRAIGHT_REACH). */
+    if (v->target_alive && f->weapons && f->current < f->weapons && v->straight[f->current]) {
+        const int32_t reach = v->range[f->current] && v->range[f->current] < STRAIGHT_REACH ? v->range[f->current] : STRAIGHT_REACH;
+        const int32_t d = v->dist > 1 ? v->dist : 1;
+        int32_t yaw_tol = 100 * 652 / d, pitch_tol = 112 * 652 / d;   /* 652 facing units a radian */
+        if (yaw_tol < 10) yaw_tol = 10;
+        if (yaw_tol > 300) yaw_tol = 300;
+        if (pitch_tol < 12) pitch_tol = 12;
+        if (pitch_tol > 300) pitch_tol = 300;
+        v->in_line = (uint8_t)(v->dist <= reach && iabs(v->bearing) <= yaw_tol &&
+                               iabs(v->elevation - v->pitch) <= pitch_tol);
     }
     /* Threats: any enemy with a lock on us or swinging at us, and missiles
      * flying at us. */
@@ -428,6 +447,9 @@ static int choose_weapon(acr_gen1_ai *ai, const acr_gen1_ai_view *v) {
             if (v->target_height > 300) score += 10;      /* missiles chase a flyer */
         } else {
             score += (ai->prof.slider[ACR_GEN1_AI_SHOOT] - 50) / 3;
+            /* Rockets: no lock and no lead, so a gun that locks wins when
+             * both reach; past rocket reach they're kept for closer in. */
+            if (v->straight[k]) score -= v->dist > STRAIGHT_REACH ? 30 : 10;
         }
         if (v->stance[k] && !v->human_plus && v->legs != ACR_GEN1_LEGS_TRACKS) {
             /* A cannon pins the AC down: worth it far away and when not
@@ -453,6 +475,7 @@ static void decide(acr_gen1_ai *ai, const acr_gen1_ai_view *v) {
     /* Aim: off by up to 120 facing units (about 10 degrees) at skill 0. */
     const int err = (100 - skill) * 12 / 10;
     ai->aim_error = (int16_t)(err ? rnd(ai, err * 2 + 1) - err : 0);
+    if (v->current < v->weapons && v->straight[v->current]) ai->aim_error /= 3;   /* rockets: aiming is all it has */
 
     /* Weapon */
     ai->want_weapon = (int8_t)choose_weapon(ai, v);
@@ -493,6 +516,9 @@ static void decide(acr_gen1_ai *ai, const acr_gen1_ai_view *v) {
         ai->want_locks = (uint8_t)(1 + (v->max_locks[wi] - 1) * lock / 100);
         if (v->ammo[wi] != 0xFFFF && ai->want_locks > v->ammo[wi]) ai->want_locks = (uint8_t)v->ammo[wi];
         ai->fire = (uint8_t)(v->locks >= ai->want_locks && chance(ai, 40 + shoot * 6 / 10));
+    } else if (v->straight[wi]) {
+        /* Rockets: nothing to lock; keen to fire whenever the line is on. */
+        ai->fire = (uint8_t)chance(ai, 30 + shoot * 7 / 10);
     } else if (v->in_box) {
         const int waits = chance(ai, lock);
         ai->fire = (uint8_t)((v->locked || !waits) && chance(ai, 30 + shoot * 7 / 10));
@@ -608,6 +634,7 @@ static void think_brain(acr_gen1_ai *ai, const acr_gen1_ai_view *v, int step_ms,
     /* Trigger: held while the plan says so and the target stays in sight. */
     if (ai->fire && v->current == wi) {
         if (v->kind[wi] == ACR_GEN1_MISSILE) act->fire = (uint8_t)(v->locks >= ai->want_locks || v->volley);
+        else if (v->straight[wi]) act->fire = v->in_line;
         else act->fire = (uint8_t)(v->in_box || (planted && v->kneeling));
     }
     if (v->blocked && !v->volley) act->fire = 0;     /* no shooting at a wall */

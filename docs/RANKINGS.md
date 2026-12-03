@@ -116,5 +116,6 @@ about 1.5x the time); that changes the results key, so everything is fought agai
 ## Found by the first run
 
 PILLBOX (EKV7-D6EZ: weapon arms 12, back units 19 / 19, no hand weapon) never fired a shot in any of its 6 fights
-(0 / 400, 0 / 100, 0 / 100). Not looked into yet: probably the AI with this build, and then it would happen in the
-Community Arena too.
+(0 / 400, 0 / 100, 0 / 100). **Fixed** (rules 33, `docs/CHANGELOG.md`): the hard brain never fired rockets (no lock
+box) and stayed on them, so the arm gun never came out either. After the fix PILLBOX tops the 7-build table (6-0); the
+other six keep their order.
