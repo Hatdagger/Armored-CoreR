@@ -393,6 +393,29 @@ A trace of the mission's state every N ticks (events, units, the map's moving pa
 with switches to destroy units, break a section or move the player, is a patch kept outside the repo
 (`tools-work/acr_trace_patch.py`, applied to a copy of the source by `trace_build.sh`).
 
+### Two-legged enemy ACs and waypoints (chat 4o, 2026-12-03)
+
+Piece 5 of the enemy-AC player (`acr_gen1_battle.c`, sections "enemy-ac bipeds" and "enemy-ac waypoints"; disc
+lines in ACG1PLUS `enemy-ac.md` 12.10). Every routine was read line by line in module 11's library (the same code
+in every module): the biped state `0x800A6508`, its movers, the waypoint goal pick `0x800A3B2C` and the per tick's
+waypoint box.
+- **Walking is by animation**, not a glide: each walk plays a start, then a loop, and the loop's root track moves
+  the AC (as the MTs walk), turning toward its goal. Changing walk direction keeps the frame. Standing, it doesn't
+  turn.
+- **Boosts** (commands 0x30-0x37) push along the same eight ways as the four legs' glide, up to the record's top
+  speed. A walk given while boosting is the **brake** (0x38): it slows and stands under 21 a tick.
+- **Jumps:** standing or walking, the crouch first (as the four legs); while boosting it goes straight up keeping
+  its speed. **Landing:** falling at 0x1181 (70 units a tick) or more is a hard landing (animation 0x24), else
+  0x17; a walk given as it lands starts at once, anything else waits for the next think.
+- **Waypoints** (missions 6, 9, 14, 17): the handler's group picks a goal among the map's zone points (class
+  0xF8) of that group; outside the goal's box the AC heads for the nearest point that leads there, using that
+  point's mode; inside the box it fights normally. The spec's `ac` object carries the handler's numbers
+  (`waypoint_group`, `fly_height_range`, `fly_height_from`; now read).
+- Flown on map 14 in the sandbox (`ACR_MISSION_SPECS=all`, the spec is an outline): Hercules walks, boosts, jumps,
+  lands and walks back into its area; map 14 has one zone point (3), its goal. Mission 11 unchanged.
+Not played yet: the blade (Hercules has one, reach 500), a biped kneeling for a cannon (it fires standing), dust,
+flames, sounds. Guesses: listed in the code's comments (`guess`).
+
 ### Enemy ACs being hit (chat 4n, 2026-12-03)
 
 Piece 4 of the enemy-AC player: what an enemy AC does when it is hit or shot at (`acr_gen1_battle.c`, section
@@ -413,7 +436,8 @@ four-legged ACs only m6's Barrel swings), a kneeling biped's push, a homing miss
 
 `data/missions/moa/moa-m11.json` is the copy of ACG1PLUS's spec (its PR #62), `detail: "full"`: Attack Terrorists
 plays from it, with the enemy-AC player (pieces 1-3: the import #256, moving and thinking #257, the weapons #258).
-`acr-mspec-check moa` lists nothing missing; it notes `{enemy-ac: four legs only, no blade yet}`.
+`acr-mspec-check moa` lists nothing missing; it notes `{enemy-ac: no blade, no kneel yet}` (until chat 4o: "four
+legs only").
 Flown in the sandbox on the real map: both ACs armed (5 weapons), they close in and fly, the radio lines 55-58
 come 120 ticks apart, the player standing still is destroyed in about 18 seconds, destroying both wins and marks
 both Ravens. Play-test list: `PLAYTEST-m11.md` (its first question: Super Bow's cannon fires every few ticks, as

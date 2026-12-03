@@ -1,8 +1,10 @@
 /* The enemy-AC player (acr_gen1_battle.c "enemy-ac", acr_gen1_eac.h):
  * reading an enemy-acs.toml, then a four-legged AC on an open floor that
  * closes in when far, backs off when near, flies up to its height goal and
- * lands; and its weapons (gun, launcher, cannon) firing their player
- * weapons' shots with the record's own hit. Every number here is made up
+ * lands; its weapons (gun, launcher, cannon) firing their player weapons'
+ * shots with the record's own hit; being hit; and (piece 5) a biped that
+ * walks by its animations, boosts, brakes, jumps and lands, following
+ * waypoints on a made-up line of points. Every number here is made up
  * (no game data). */
 #include <stdio.h>
 #include <stdlib.h>
@@ -63,7 +65,7 @@ static const char k_toml[] =
     "attack             = 1234\n"
     "\n[[ac]]\n"
     "type               = 2\n"
-    "legs_class         = 0   # a biped: not played yet\n"
+    "legs_class         = 0   # a biped\n"
     "modes              = 1\n";
 
 static acr_gen1_eac recs[4];
@@ -511,13 +513,175 @@ static void test_shot_at(void) {
     EXPECT(!u->eac_hit);                                /* impact 0: no knock-back */
 }
 
-/* Not played: no record for its type, or a biped (its state isn't read). */
+/* Not played: no record for its type, or legs class 3 (its state isn't matched). */
 static void test_not_played(void) {
+    static acr_gen1_eac odd;
+    odd = recs[0];
+    odd.legs_class = 3;
     solo();
-    acr_gen1_unit *a = add_ac(2, 5000);
+    b.eac = &odd;
+    b.eacs = 1;
+    acr_gen1_unit *a = add_ac(1, 5000);
     EXPECT(a->brain == ACR_GEN1_BRAIN_NONE && !a->eac);
     acr_gen1_unit *c = add_ac(7, 5000);
     EXPECT(c->brain == ACR_GEN1_BRAIN_NONE && !c->eac);
+}
+
+/* ---- piece 5: bipeds and waypoints ----
+ * A made-up biped: its one move set walks ahead (action 0), boosts ahead
+ * (1) or jumps (2), by the test's choice. Its walk moves by made-up root
+ * tracks: start 1 (8 frames, 20 units ahead), loop 2 (16 frames, 80). */
+static const char k_biped[] =
+    "acs = 1\n"
+    "\n[[ac]]\ntype = 8\nlegs_class = 0\nlift = 64\nmax_climb = 3000\nair_accel = 300\nair_max = 2000\n"
+    "ground_accel = 640\nground_max = 6400\nturn_step = 512\n"
+    "modes = 2\nmode_weights = [1, 0]\n"
+    "mode_0 = [2147483647, 2147483647, 0, 9999]\nmode_0_far = [1]\nmode_0_far_keep = [9999]\n"
+    "mode_0_near = [1]\nmode_0_near_keep = [9999]\n"
+    "mode_1 = [2147483647, 2147483647, 0, 9999]\nmode_1_far = [1]\nmode_1_far_keep = [9999]\n"
+    "mode_1_near = [1]\nmode_1_near_keep = [9999]\n"
+    "move_sets = 1\nactions = 3\naction_codes = [1, 48, 64]\nmove_set_0 = [0, 5, 0, 0]\n";
+
+static acr_gen1_eac biped;
+static const acr_gen1_root_key k_start_keys[] = { { 8, 0, 0, -80 } };
+static const acr_gen1_root_key k_loop_keys[] = { { 16, 0, 0, -320 } };
+static const acr_gen1_root_track k_start = { 8, 1, k_start_keys, 0, 0 };
+static const acr_gen1_root_track k_loop = { 16, 1, k_loop_keys, 0, 0 };
+static const acr_gen1_root_track *k_motion[ACR_GEN1_UNIT_ANIMS];
+
+static acr_gen1_unit *add_biped(int32_t gz) {
+    k_motion[1] = &k_start;
+    k_motion[2] = &k_loop;
+    solo();
+    b.eac = &biped;
+    b.eacs = 1;
+    acr_gen1_unit u;
+    memset(&u, 0, sizeof u);
+    u.active = 1;
+    u.team = 1;
+    u.z = gz * 64;
+    u.yaw = 2048;
+    u.ap = u.ap_max = 13000;
+    u.half = 112; u.height = 150;
+    u.type = 8;
+    u.motion = k_motion;
+    const int ui = acr_gen1_battle_add_unit(&b, &u);
+    acr_gen1_unit_set_kind(&b, ui, 99, ACR_GEN1_KIND_ENEMY_AC);
+    return &b.unit[ui];
+}
+
+static void pick_action(int a) {
+    for (int k = 0; k < 3; ++k) biped.set[0][k + 1] = (uint8_t)(k == a ? 5 : 0);
+}
+
+/* Walks by its tracks: the start, then the loop, turning to the player;
+ * no glide speed. */
+static void test_biped_walk(void) {
+    EXPECT(acr_gen1_eac_parse(k_biped, sizeof k_biped - 1, &biped, 1) == 1);
+    pick_action(0);
+    acr_gen1_unit *u = add_biped(10000);
+    EXPECT(u->brain == ACR_GEN1_BRAIN_EAC && u->eac);
+    EXPECT(u->cmd == 1 && u->anim == 1);              /* the start */
+    step(8);
+    EXPECT(u->anim == 2);                             /* then the loop */
+    const int at = flat(u);
+    step(160);
+    EXPECT(u->anim == 2 && u->cmd == 1);
+    EXPECT(!u->fvx && !u->fvz && u->y == 0);
+    EXPECT(at - flat(u) > 600 && at - flat(u) <= 800);   /* 5 a tick by the loop's track */
+}
+
+/* Boosts: pushed up to its top speed; a walk then is the brake, which
+ * stands it once slow. */
+static void test_biped_boost(void) {
+    pick_action(1);
+    acr_gen1_unit *u = add_biped(20000);
+    EXPECT(u->cmd == 0x30 && u->eac_boost && u->anim == 0x30);
+    int top = 0;
+    for (int t = 0; t < 40; ++t) {
+        step(1);
+        const int sp = (int)sqrt((double)u->fvx * u->fvx + (double)u->fvz * u->fvz);
+        if (sp > top) top = sp;
+    }
+    EXPECT(top == 6400);
+    pick_action(0);
+    int braked = 0, stood = 0;
+    for (int t = 0; t < 120 && !stood; ++t) {
+        step(1);
+        braked |= u->cmd == 0x38;
+        stood = braked && !u->eac_boost && u->anim == 0;
+    }
+    EXPECT(braked && stood && !u->fvx && !u->fvz);
+}
+
+/* A jump while boosting goes straight up, keeping its speed (no crouch);
+ * coming down fast it lands hard (0x24), then stands. */
+static void test_biped_jump_land(void) {
+    pick_action(1);
+    acr_gen1_unit *u = add_biped(20000);
+    step(20);
+    EXPECT(u->eac_boost);
+    const int16_t vz = u->fvz;
+    pick_action(2);
+    int crouched = 0;
+    for (int t = 0; t < 40 && !u->eac_air; ++t) { step(1); crouched |= u->anim == 0x16; }
+    EXPECT(u->eac_air && !crouched && u->cmd == 0x41 && u->anim == 0x1A);
+    EXPECT(vz && (u->fvx || u->fvz));                 /* still moving (now held to its air top speed) */
+    /* Down from high and fast: a hard landing. */
+    pick_action(0);
+    biped.set[0][1] = 0;                               /* then nothing at all */
+    u->y = -6000 * 64;
+    u->fvy = 9000;
+    u->cmd = 0x4B;
+    int hard = 0;
+    for (int t = 0; t < 80 && !hard; ++t) { step(1); hard = u->eac_land == 0x61 && u->anim == 0x24; }
+    EXPECT(hard && u->y == 0 && !u->eac_air && !u->fvx && !u->fvz);
+    for (int t = 0; t < 40 && u->eac_land; ++t) step(1);
+    EXPECT(!u->eac_land && u->anim == 0);
+}
+
+/* Waypoints on a made-up map: points 1-3 of group 1 in a line along z,
+ * 1 -> 2 -> 3, point 3 the goal (kind 3), each a box 512 wide. Point 2
+ * says mode 1. It walks the line instead of toward the player. */
+static acr_gen1_sections wp_map;
+
+static void wp_point(int n, int z, int l1, int l2, int mode, int goal) {
+    acr_gen1_point *p = &wp_map.point[n];
+    p->used = 1;
+    p->cls = 0xF8;
+    p->pos[0] = 4000; p->pos[1] = 0; p->pos[2] = (int16_t)z;
+    p->b[0] = (uint8_t)-1; p->b[1] = (uint8_t)-1; p->b[2] = (uint8_t)-1;
+    p->b[3] = 1; p->b[4] = 1; p->b[5] = 1;
+    p->b[6] = (uint8_t)l1; p->b[7] = (uint8_t)l2;
+    p->b[8] = 1;
+    p->b[9] = (uint8_t)mode;
+    p->b[10] = (uint8_t)(goal ? 3 : 0);
+    p->b[12] = 10;
+}
+
+static void test_waypoints(void) {
+    memset(&wp_map, 0, sizeof wp_map);
+    wp_point(1, 12000, 2, 0, 0, 0);
+    wp_point(2, 8000, 3, 0, 1, 0);
+    wp_point(3, 4000, 0, 0, 0, 1);
+    pick_action(0);
+    acr_gen1_unit *u = add_biped(12000);
+    u->x = ACR_GX(4000) * 64;
+    b.mission.sections = &wp_map;                      /* no map sections: every point counts as seen */
+    u->eac_wp_group = 1;                               /* what the handler sets after the set-up */
+    step(16);                                          /* its next think */
+    EXPECT(u->eac_goal_pt == 3);
+    EXPECT(u->eac_wp == 1 || u->eac_wp == 2);          /* inside point 1's box: on to 2 at once */
+    int reached2 = 0, mode1 = 0, headed = 0;
+    for (int t = 0; t < 2000 && u->eac_wp != -1; ++t) {
+        step(1);
+        reached2 |= u->eac_wp == 3;                    /* point 2 reached: heading for 3 */
+        mode1 |= u->eac_wp == 2 && u->eac_mode == 1;   /* point 2's mode on the way there */
+        headed |= u->eac_goal_kind == 6;
+    }
+    EXPECT(reached2 && mode1 && headed);
+    EXPECT(u->eac_wp == -1 && u->z / 64 < 4400);       /* in the goal's box: no waypoint any more */
+    b.mission.sections = NULL;
 }
 
 int main(void) {
@@ -542,6 +706,10 @@ int main(void) {
     test_hit_ground();
     test_hit_air();
     test_shot_at();
+    test_biped_walk();
+    test_biped_boost();
+    test_biped_jump_land();
+    test_waypoints();
     if (failures) { printf("%d failure(s)\n", failures); return 1; }
     printf("ok\n");
     return 0;

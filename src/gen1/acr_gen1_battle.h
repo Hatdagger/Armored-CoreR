@@ -582,6 +582,19 @@ typedef struct acr_gen1_unit {
      * and the stun counter (+0xDA: in the air no turning and no climbing
      * while it runs). Commands issued meanwhile wait in cmd. */
     uint8_t  eac_hit, eac_hit_t, eac_stun;
+    /* Bipeds (legs class 0, piece 5; acr_gen1_battle.c "enemy-ac bipeds"):
+     * boosting (+0x46 = 0xB0) and the landing it is busy with (+0x45 0x60
+     * / 0x61 with +0x36 bit 0x10; 0 none). */
+    uint8_t  eac_boost, eac_land, eac_stand_plays;
+    /* Waypoints (enemy-ac.md 6; "enemy-ac waypoints"): the group its
+     * handler gave it (+0x106, 0 none), the height range it flies at
+     * (+0x104) and whether that is over its own floor (+0x107), the goal
+     * point (+0x12C) and the waypoint it heads for (+0x12E), -1 none. A
+     * command toward a waypoint is goal kind 6: goal_x / goal_z (1/64,
+     * engine axes) and eac_goal_y are then the point itself. */
+    uint8_t  eac_wp_group, eac_from_floor;
+    uint16_t eac_fly;
+    int16_t  eac_goal_pt, eac_wp;
 } acr_gen1_unit;
 
 typedef struct acr_gen1_battle {
