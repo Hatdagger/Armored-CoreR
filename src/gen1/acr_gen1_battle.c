@@ -1084,21 +1084,20 @@ static void missile_tick(acr_gen1_battle *b, int k) {
     if (alive) dir_of((t.x - s->x) / 64, (t.y - t.up - s->y) / 64, (t.z - s->z) / 64, &tyaw, &tpitch);
     if (s->age < s->ignition) {
         if (fl->kind == 4) {
-            /* The vertical missile (0x80089168 -> 0x8008951C): before
-             * ignition it doesn't fall. It flies along its heading, 8 a
-             * tick faster up to its top speed, the heading turning toward
-             * the target (with lead, 0x80088F60) at the flight's turn rate:
-             * up out of the launcher, then over onto the target. (Taken out
-             * for a few hours on 2026-12-02 from a clip read as a straight
-             * climb; without it the missile climbed into Green Silo's
-             * ceiling, which the original's doesn't: the code was right.) */
-            if (alive) {
-                s->yaw = (uint16_t)(turn_toward(s->yaw, tyaw, fl->turn) & 4095);
-                s->pitch = (int16_t)wrap(turn_toward(s->pitch, tpitch, fl->turn));
-            }
-            const int64_t top = (int64_t)fl->top * 64;
-            int64_t sp = isqrt64((uint64_t)((int64_t)s->vx * s->vx + (int64_t)s->vy * s->vy + (int64_t)s->vz * s->vz)) + 8 * 64;
-            if (sp > top) sp = top;
+            /* The vertical missile (0x80089168 -> 0x8008951C) before
+             * ignition: it doesn't fall, and gains no speed (the move call
+             * gets a speed add of 0 on this path; ours added 8 a step until
+             * 2026-12-03, which is what carried the straight climb into
+             * Green Silo's ceiling). The code turns it toward the target at
+             * the flight's rate, but played that way it levels off within a
+             * few steps and "barely rises" (owner, 2026-12-03), unlike the
+             * owner's clip of the game: the tube's straight-up angle is most
+             * likely stored in a way the static read misses. So: it swings
+             * round to face the target (yaw) but keeps climbing (pitch held)
+             * until ignition, then homing tips it over onto the target.
+             * Rules 29; docs/CHANGELOG.md has the way back. */
+            if (alive) s->yaw = (uint16_t)(turn_toward(s->yaw, tyaw, fl->turn) & 4095);
+            const int64_t sp = isqrt64((uint64_t)((int64_t)s->vx * s->vx + (int64_t)s->vy * s->vy + (int64_t)s->vz * s->vz));
             int32_t ux, uy, uz;
             vec_of(s->yaw, s->pitch, &ux, &uy, &uz);
             s->vx = (int32_t)(ux * sp / 4096); s->vy = (int32_t)(uy * sp / 4096); s->vz = (int32_t)(uz * sp / 4096);
