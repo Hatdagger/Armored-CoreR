@@ -643,8 +643,9 @@ int main(void) {
             }
             EXPECT(left == 1 && right == 1);
             /* The vertical missile (kind 4, WM-SMSS24): its tube, raised 45
-             * degrees with the selected launcher, stands straight up, then
-             * it turns over toward the target while still coasting. */
+             * degrees with the selected launcher, stands straight up, keeps
+             * climbing until ignition (rules 29), then turns over onto the
+             * target. */
             static const int16_t smss[1][5] = { { -49, 184, -53, 1024, -2048 } };
             setup(&mb, 3000);
             tw = small_missile();
@@ -659,10 +660,15 @@ int main(void) {
                 if (mb.shot[k].active && mb.shot[k].missile) up = mb.shot[k].pitch > 900;
             EXPECT(up);                                   /* leaves near vertical */
             for (int k = 0; k < 10; ++k) acr_gen1_battle_step(&mb, none, idle);
+            int still = 0;
+            for (int k = 0; k < ACR_GEN1_MAX_SHOTS; ++k)
+                if (mb.shot[k].active && mb.shot[k].missile) still = mb.shot[k].pitch > 900;
+            EXPECT(still);                                /* still climbing before it lights */
+            for (int k = 0; k < 25; ++k) acr_gen1_battle_step(&mb, none, idle);
             int over = 0;
             for (int k = 0; k < ACR_GEN1_MAX_SHOTS; ++k)
                 if (mb.shot[k].active && mb.shot[k].missile) over = mb.shot[k].pitch < 700;
-            EXPECT(over);                                 /* turning over before it lights */
+            EXPECT(over);                                 /* lit: turned over toward the target */
         }
         /* SP-JAM: locks on a jammer break (5% a tick), so they rarely stack. */
         setup(&mb, 3000);

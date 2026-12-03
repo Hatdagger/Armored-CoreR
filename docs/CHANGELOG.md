@@ -2,6 +2,30 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-03: Vertical missiles climb again (rules 29)
+
+**Why.** Owner: "Vertical missiles are broken and barely rise now."
+
+**Cause.** Rules 25 (2026-12-02) turned the vertical missile (flight kind 4, WM-SMSS24) toward the target from the
+moment it left the tube, at its full turn rate (90 a step): it was level within about 11 steps, long before the motor
+lit at 20. That is what a straight read of MoA's code (`0x80089168` -> `0x8008951C`, turn helper `0x800136E0`, a plain
+"at most N a step") gives, but it disagrees with the owner's clip of the game, which shows a clear climb; most likely
+the tube's straight-up angle is stored in a way the static read misses. The same read shows the missile gains **no**
+speed before ignition (speed add 0 on that path); ours gained 8 a step, which is what carried rules 24's straight
+climb into Green Silo's ceiling.
+
+**Now** (`acr_gen1_battle.c` `missile_tick`): before ignition the vertical missile keeps its launch speed, swings round
+to face the target (yaw, at the turn rate) and keeps climbing (pitch held); at ignition the normal homing turns it
+over onto the target. Launch speed 100 for 20 steps: about 2,000 units of climb, well under Green Silo's roof.
+`ACR_REPLAY_RULES` 29 (online play needs both sides on this build). Tests: the vertical-missile check now expects
+"still climbing before it lights, turned over after"; the replay tripwire moves to 29 with the same hash (no vertical
+missile in the fixed fight).
+
+**Not checked:** in a real fight on screen; the climb height against the clip.
+
+**Way back.** Revert this change. Rules 25's behaviour: put back the pitch turn and the +8 a step before ignition in
+`missile_tick` (kind 4), rules 28.
+
 ## 2026-12-03: Stage previews closer and slower
 
 **Why.** Owner: bring the preview cameras much closer to the stage centre and pan slower; Snow Bunkers not as
