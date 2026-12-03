@@ -1105,21 +1105,20 @@ static void missile_tick(acr_gen1_battle *b, int k) {
     if (alive) dir_of((t.x - s->x) / 64, (t.y - t.up - s->y) / 64, (t.z - s->z) / 64, &tyaw, &tpitch);
     if (s->age < s->ignition) {
         if (fl->kind == 4) {
-            /* The vertical missile (0x80089168 -> 0x8008951C): before
-             * ignition it doesn't fall. It flies along its heading, 8 a
-             * tick faster up to its top speed, the heading turning toward
-             * the target (with lead, 0x80088F60) at the flight's turn rate:
-             * up out of the launcher, then over onto the target. (Taken out
-             * for a few hours on 2026-12-02 from a clip read as a straight
-             * climb; without it the missile climbed into Green Silo's
-             * ceiling, which the original's doesn't: the code was right.) */
-            if (alive) {
-                s->yaw = (uint16_t)(turn_toward(s->yaw, tyaw, fl->turn) & 4095);
-                s->pitch = (int16_t)wrap(turn_toward(s->pitch, tpitch, fl->turn));
-            }
-            const int64_t top = (int64_t)fl->top * 64;
-            int64_t sp = isqrt64((uint64_t)((int64_t)s->vx * s->vx + (int64_t)s->vy * s->vy + (int64_t)s->vz * s->vz)) + 8 * 64;
-            if (sp > top) sp = top;
+            /* The vertical missile (0x80089168 -> 0x8008951C) before
+             * ignition: it doesn't fall, and gains no speed (the move call
+             * gets a speed add of 0 on this path; ours added 8 a step until
+             * 2026-12-03, which is what carried the straight climb into
+             * Green Silo's ceiling). The code turns it toward the target at
+             * the flight's rate, but played that way it levels off within a
+             * few steps and "barely rises" (owner, 2026-12-03), unlike the
+             * owner's clip of the game: the tube's straight-up angle is most
+             * likely stored in a way the static read misses. So: it swings
+             * round to face the target (yaw) but keeps climbing (pitch held)
+             * until ignition, then homing tips it over onto the target.
+             * Rules 29; docs/CHANGELOG.md has the way back. */
+            if (alive) s->yaw = (uint16_t)(turn_toward(s->yaw, tyaw, fl->turn) & 4095);
+            const int64_t sp = isqrt64((uint64_t)((int64_t)s->vx * s->vx + (int64_t)s->vy * s->vy + (int64_t)s->vz * s->vz));
             int32_t ux, uy, uz;
             vec_of(s->yaw, s->pitch, &ux, &uy, &uz);
             s->vx = (int32_t)(ux * sp / 4096); s->vy = (int32_t)(uy * sp / 4096); s->vz = (int32_t)(uz * sp / 4096);
@@ -1428,26 +1427,21 @@ static void camera_tick(acr_gen1_battle *b, int i) {
     if (ti >= 0 && tv.alive && f->ap > 0 && f->weapons && f->current < f->weapons) {
         const acr_gen1_weapon *w = &f->weapon[f->current];
         const acr_gen1_ac *me = &f->ac;
-        const int16_t lm = f->last_missile;
-        const int missile_out = lm >= 0 && lm < ACR_GEN1_MAX_SHOTS && b->shot[lm].active &&
-                                b->shot[lm].missile && b->shot[lm].owner == i;
+        /* 2026-12-03 (owner): the camera is the pilot's. The disc also swung
+         * it 3/4 of the way to the target at 64 a tick while the pilot's last
+         * missile was flying, wherever the target was (VS 0x8008774C); that is
+         * taken out: it only eases toward a target inside the lock box. */
         const int seen = w->kind != ACR_GEN1_BLADE && w->box_w && acr_gen1_in_lock_box(b, i, w);
-        if (missile_out || seen) {
+        if (seen) {
             uint16_t yaw;
             int16_t pitch;
             dir_of((it->x - me->x) / 64, (it->y - me->y) / 64, (it->z - me->z) / 64, &yaw, &pitch);
             const int32_t ry = wrap((int32_t)yaw - me->yaw), rp = wrap((int32_t)pitch - me->pitch);
-            if (missile_out) {           /* v - (v >> 2), as the game rounds */
-                to_pitch = rp - (rp >> 2);
-                to_yaw = ry - (ry >> 2);
-                step = 64;
-            } else {
-                /* 2026-11-30 (owner): the up/down swing follows a held lock only;
-                 * lock broken (target gone above or below the box), the camera
-                 * eases back to level instead of still following it. */
-                to_pitch = f->locked ? rp >> 1 : 0;
-                to_yaw = ry >> 1;
-            }
+            /* 2026-11-30 (owner): the up/down swing follows a held lock only;
+             * lock broken (target gone above or below the box), the camera
+             * eases back to level instead of still following it. */
+            to_pitch = f->locked ? rp >> 1 : 0;
+            to_yaw = ry >> 1;
         }
     }
     if (f->modern && f->look_init) {

@@ -2,6 +2,70 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-03: The camera no longer follows a target while a missile flies; solid weapons cost no energy (rules 30)
+
+**Why.** Community report (HexedShadowWolf, on 0.1-TEST.1051): after firing missiles, if the enemy left the lock
+box the camera followed it far beyond the box; AW-DC/2 (grenade launcher arms) took 3,200 energy a shot. Owner:
+"Camera control should always be up to the player, especially when we are moving towards increasing # of enemies";
+"Solid weapons should have no energy drain when fired".
+
+**Cause.**
+- Camera: the disc's own rule (VS `0x8008774C`): while the pilot's last missile is in the air the camera swings 3/4
+  of the way to the target at 64 a tick, wherever the target is. Ours did the same.
+- Energy: the disc has a number at weapon detail +0xA on two solid weapons (AW-DC/2 3200, WA-Finger 100; ammo
+  flags 0x17, no energy bit) and the fight charged any weapon with a number there.
+
+**Now.**
+- `acr_gen1_battle.c` `camera_tick`: the missile swing is gone. The camera eases toward a target only while it is
+  inside the current weapon's lock box (half the angle, 20 a tick; up / down only with a held lock), else back to
+  the middle. **This differs from the disc on purpose** (`docs/feel/camera.md`).
+- `demo_data.c` (weapon loading): a weapon that isn't energy damage gets `energy_per_shot` 0. The 18 energy weapons
+  are unchanged. No re-import needed.
+- `ACR_REPLAY_RULES` 30 (online play needs both sides on this build; older replays don't play). Tests: the camera
+  check expects no pull from a flying missile; the replay tripwire moves to 30 with the same hash. `ctest` passes.
+
+**Not checked:** in a real fight on screen.
+
+**Way back.** Revert this change. The camera alone: put the `missile_out` branch back in `camera_tick` (target =
+3/4 of the angle, step 64, while `f->last_missile` is an active missile of this fighter). The energy alone: delete
+the `if (!w->energy) w->energy_per_shot = 0;` line in `demo_data.c`.
+
+## 2026-12-03: Vertical missiles climb again (rules 29)
+
+**Why.** Owner: "Vertical missiles are broken and barely rise now."
+
+**Cause.** Rules 25 (2026-12-02) turned the vertical missile (flight kind 4, WM-SMSS24) toward the target from the
+moment it left the tube, at its full turn rate (90 a step): it was level within about 11 steps, long before the motor
+lit at 20. That is what a straight read of MoA's code (`0x80089168` -> `0x8008951C`, turn helper `0x800136E0`, a plain
+"at most N a step") gives, but it disagrees with the owner's clip of the game, which shows a clear climb; most likely
+the tube's straight-up angle is stored in a way the static read misses. The same read shows the missile gains **no**
+speed before ignition (speed add 0 on that path); ours gained 8 a step, which is what carried rules 24's straight
+climb into Green Silo's ceiling.
+
+**Now** (`acr_gen1_battle.c` `missile_tick`): before ignition the vertical missile keeps its launch speed, swings round
+to face the target (yaw, at the turn rate) and keeps climbing (pitch held); at ignition the normal homing turns it
+over onto the target. Launch speed 100 for 20 steps: about 2,000 units of climb, well under Green Silo's roof.
+`ACR_REPLAY_RULES` 29 (online play needs both sides on this build). Tests: the vertical-missile check now expects
+"still climbing before it lights, turned over after"; the replay tripwire moves to 29 with the same hash (no vertical
+missile in the fixed fight).
+
+**Not checked:** in a real fight on screen; the climb height against the clip.
+
+**Way back.** Revert this change. Rules 25's behaviour: put back the pitch turn and the +8 a step before ignition in
+`missile_tick` (kind 4), rules 28.
+
+## 2026-12-03: Stage previews closer and slower
+
+**Why.** Owner: bring the preview cameras much closer to the stage centre and pan slower; Snow Bunkers not as
+close; then Snow Bunkers and Ocean Platform "a little bit closer" (than before, not as close as the rest).
+
+**Now** (`stage_preview.c`): the camera sits at 0.45 of its old distance (`NEAR`) and 0.6 of its old height on
+every stage, except Snow Bunkers (32) and Ocean Platform (39) at 0.75 distance, 0.85 height. One circle takes
+150 s (was 60); the indoor sway 50 s (was 20). Which stages count as roofed is unchanged.
+
+**Seen** headless on all eight Arena stages. **Way back:** revert this change (`NEAR` 1, `TURN_S` 60, `SWAY_S` 20,
+`wide` stages at 1.0 / 1.0 for the old framing).
+
 ## 2026-12-02: Snow Bunkers: no snow drawn over the pits
 
 **Why.** Owner: snow rendered floating over the boxes the ACs drop into.
