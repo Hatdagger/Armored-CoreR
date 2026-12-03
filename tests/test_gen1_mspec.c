@@ -383,6 +383,44 @@ int main(void) {
         EXPECT(b.mission.end_ticks && (b.mission.flags & ACR_GEN1_MISSION_FAIL) && said(157));
     }
 
+    /* ---- Area boxes, chat 4g: 16-bit corners, and the mission's own rule goes first. Made-up numbers in
+     * mission 1's shape: box 0's low x is its point + 122 x 256, past 32,767, so it wraps to a far-left
+     * corner (the routine stores corners with `sh`, m1 0x800A570C); boxes 1 and 2 end at height 0 / 256,
+     * so below 256 is "inside box 0, outside the others" as well as the mission's own sea rule. ---- */
+    {
+        static const char k_area[] =
+            "section 0 0 -30000 -30000 -30000 30000 30000 30000 0 0 0 0\n"
+            "point 1 0 249 0 0 0 5000 0 0 122 135 136 93 7 100 0 0 0 0 0 0 0 0\n"
+            "point 2 0 249 0 0 0 5000 0 0 244 196 236 12 0 20 1 0 0 0 0 0 0 0\n"
+            "point 3 0 249 0 0 0 5000 0 0 224 136 216 32 1 40 2 0 0 0 0 0 0 0\n";
+        static const char js[] =
+            "{\"format\":\"acg1-mission-spec/1\",\"game\":\"moa\",\"slot\":1,\"name\":\"A\",\"detail\":\"full\","
+            "\"events\":[{\"id\":\"fall\",\"when\":{\"player_below_y\":256},\"once\":true,"
+            "\"do\":[{\"message\":158},{\"end\":\"failed\",\"code\":\"0x100\"}]}]}";
+        char err[64];
+        EXPECT(acr_gen1_sections_parse(k_area, &secs) == 1);
+        EXPECT(acr_gen1_mspec_parse(js, strlen(js), &spec, err, sizeof err));
+        const int32_t on_deck[3] = { 5000, -250, 0 }, far_left[3] = { -20000, -250, 0 }, past[3] = { -29500, -250, 0 };
+        solo(5000, 0);
+        b.f[0].ac.y = -250 * 64;
+        acr_gen1_mission_start_spec(&b, 1, &spec, &secs);
+        EXPECT(acr_gen1_mspec_area_bits(&b, on_deck) == 7);
+        EXPECT(acr_gen1_mspec_area_bits(&b, far_left) == 1);     /* inside the wrapped box 0 only: out of area */
+        EXPECT(acr_gen1_mspec_area_bits(&b, past) == 0);         /* left of the wrapped corner (-29,304) */
+        step(60);
+        EXPECT(!b.mission.end_ticks);
+        b.f[0].ac.y = 300 * 64;                                  /* in the sea: the mission's rule, not "out of area" */
+        step(2);
+        EXPECT(b.mission.end_ticks && (b.mission.flags & ACR_GEN1_MISSION_FAIL) && said(158) && !said(157));
+        solo(5000, 0);
+        b.f[0].ac.y = -250 * 64;
+        acr_gen1_mission_start_spec(&b, 1, &spec, &secs);
+        step(60);
+        b.f[0].ac.x = ACR_GX(-20000) * 64;                       /* far from the submarine: out of area */
+        step(2);
+        EXPECT(b.mission.end_ticks && (b.mission.flags & ACR_GEN1_MISSION_FAIL) && said(157));
+    }
+
     /* ---- Event points: reading them, player_in_box (mission 10's exit), point_gone / remove_point ---- */
     {
         /* Real shape from a MoA map: an exit zone (class 248) whose bytes 0-5 are signed limits x 256:

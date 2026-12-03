@@ -2,6 +2,18 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-02: Out of area: 16-bit box corners, and the mission's own rule goes first (chat 4g)
+
+**Why.** Reading Defend Submarine's module showed the area-box routine in ten mission modules (1-8, 13, 15), not
+three, and that it works its corners out as 16-bit sums (docs/missions/RUNNER.md "Not done", the out of area
+entry). Mission 8's and mission 1's outer boxes only come out right that way.
+
+**Now.** Spec missions use the wrapped corners: **Cavern Invasion (mission 8, an outline) can now end "Out of
+area"**; missions 2 and 15 are unchanged (their corners don't wrap). The out-of-area test runs after the
+mission's own events, as the disc's pass does.
+
+**Way back.** Revert the PR.
+
 ## 2026-12-02: Mission radio lines wait their turn and stay as long as on the PS1 (chat 4f)
 
 **Why.** The missions engine's message boxes were read (docs/missions/RUNNER.md "Radio"): 8 boxes in a queue, a

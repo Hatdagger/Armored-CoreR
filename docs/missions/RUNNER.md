@@ -212,10 +212,14 @@ misreading: the game queues.**
   pop with an effect when something bumps into them. Not imported, not drawn, not solid here.
 - **Spawning by trigger zone** (placement flag bit 0): treated as spawning by section.
 - The pause dialog's quit.
-- **Done (chat 4e): out of area.** Area boxes = event points of class 249 (m2, m8, m15). Each sets its bit
+- **Done (chat 4e): out of area.** Area boxes = event points of class 249. Each sets its bit
   while you're inside (box number = the point's byte 6); inside box 0 but outside boxes 1 and 2 is out of
   area: COM 157 and the mission fails (`0x80052604`, `0x8005273C`, m2 `0x800A3408`). Outside box 0 is never
-  out of area (m2's factory floor; m8's box 0 is empty on the disc, so m8 can't end this way).
+  out of area (m2's factory floor). **Corrected in chat 4g:** ten missions have the boxes (1-8, 13, 15: the same
+  routine in each module), and the corners are 16-bit sums that can wrap round. Mission 8's outer box is not empty
+  after all, so **mission 8 can end out of area**; mission 1's outer box only works with the wrap. A mission's own
+  rule is tested first (the pass order `0x80052608` hook, `0x80052610` boxes, `0x8005273C` test), so mission 1's
+  sea ends with COM 158, not "Out of area".
 - Shot-proof objects (+0x32 value 4, skipped by the shot sweep `0x8007A310`): only mission 3 sets it
   (`0x800A21B4` / `0x800A21F0`), on an object that rises while it is set (its cannon `guess`).
 - **Sounds and music:** the missions engine's sound and music numbers aren't matched to the import's sounds yet
@@ -244,7 +248,7 @@ misreading: the game queues.**
 
 | Mission | What it still needs |
 |---|---|
-| m1 | `heli-gun-bomb` (a flyer), mission 1's own target picker |
+| m1 | read in full in chat 4g (ACG1PLUS `moa-m01.json`, PR #60); to build: see "Mission 1: what to build" below |
 | m5 | `drone-missile`, an enemy AC |
 | m13 | route vehicles (they call the hook), a flyer |
 | m3, m4, m9, m10 | flyers and enemy ACs (m10 and m8 also `turret-b`, whose range is known now: 5,000 / 8,000) |
@@ -272,3 +276,25 @@ MoA is finished, a mission kill does nothing. When the Final Mission (19, the en
 won, `arena_mission_game_end` -> `acr_gen1_arena_game_end`: every hidden Raven comes back unbeaten (first win pays as
 usual), Nine-Ball (rank 1) leaves the list for good, and MoA counts as finished. Disc addresses and the reasoning:
 `docs/ARENA.md` "Ravens beaten in missions". (Chat 4's default-win version was not the game's rule.)
+
+## Mission 1: what to build (chat 4g, 2026-12-02)
+
+Defend Submarine was read in full on the disc (ACG1PLUS PR #60: `specs/moa-m01.json`, `enemy-units.md` §8a / §8d).
+The spec is **not copied here yet**: a full spec is played at once, and these pieces are still missing. Each has
+its disc address in the spec or in `enemy-units.md`.
+
+| # | Piece | Where it goes |
+|---|---|---|
+| 1 | **Helicopter** `heli-gun-bomb`: a flying mover (60 a tick, 1,500-2,500 above the floor / sea), the flyers' think and weighted commands, the gun (a shot every tick, 20-shot bursts) sharing its counter with the drop; the drop = 8 bombs that fall (8 a tick faster each tick, up to 500), direct hits only | `k_kind_rules` + a new brain in `acr_gen1_battle.c`; a falling shot kind |
+| 2 | **Aim markers** `aim-marker` (type 6, placements 7-9, no model): units with no body on the player's side that can't be hit, so the enemy has the submarine to fire at; the platform skips model-less placements today (`demo_units.c`) | `demo_units.c`, `acr_gen1_mspec_start` |
+| 3 | **Mission 1's picker**: the player counts four times closer, and is never picked while standing in section 59 or 60 | `unit_pick` (per rule) |
+| 4 | **Wrecks**: a destroyed gun makes its wreck placement (`arg2`: 10 -> 14, 11 -> 13, 12 -> 15) on its own spot; the wrecks smoke every 8th tick | `kind_cannon` / `kind_launcher` death, `spawn` |
+| 5 | **Launcher with 6 missiles** a volley on this map (4 on mission 15) | a `k_kind_rules` row for 1:3 |
+| 6 | **Cutscene leftovers**: a skipped cutscene must still show its `radio` lines and send its `sections` commands (new lists in the spec) | `acr_gen1_mspec.c` parse + `run_action` (cutscene) |
+| 7 | **Player start** `rides_lift`: placement 0 on lift 58, hatch 57 opened, the lift sent up, the start sequence held until it arrives | `main.c` (map 1 has its own start today), `section_command` for lifts |
+| 8 | **Ship steering** (`steer` on the `ship` gimmick): the cruiser comes alongside piece 55 and stays | `acr_gen1_gimmick.c` ships |
+| 9 | **Hull**: pieces 55 / 54 break without ending the mission; piece 56: 41 ticks, then COM 158 (from cutscene 1) and failed at once | events are in the spec; the explosions are cosmetic |
+| 10 | "Standing on the hull": `player_in_section` plus within 10 of the floor height | `cond()` (a note on the condition today) |
+
+Then `docs/missions/PLAYTEST-m01.md` (style: PLAYTEST-m02.md) and a made-up-map test (win, the fall, the hull).
+

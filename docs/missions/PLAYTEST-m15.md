@@ -29,6 +29,7 @@ means: still inside the big outer box, but outside both inner ones.
 
 ## Where this comes from
 The spec `moa-m15.json` (ACG1PLUS); out of area: engine `0x8005273C` (player block +0x08 bits & 7 == 1), the
-boxes' handler m2 `0x800A3408` (ACR docs/missions/RUNNER.md). Mission 8 (Cavern Invasion) also has three boxes,
-but its outer box is empty on the disc (its lower x limit is above the upper one), so **mission 8 can never end by
-out of area**. Mission 8 is an outline (it plays only with `ACR_MISSION_SPECS=all`).
+boxes' handler m2 `0x800A3408` (ACR docs/missions/RUNNER.md). Ten missions have three boxes each (1-8, 13,
+15). **Corrected in chat 4g:** mission 8's outer box is not empty (its corners are 16-bit sums that wrap round;
+the earlier note read them without the wrap), so **mission 8 can end by out of area** too. Mission 8 is an
+outline (it plays only with `ACR_MISSION_SPECS=all`).

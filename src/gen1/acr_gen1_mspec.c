@@ -974,12 +974,16 @@ static void spawn_by_section(acr_gen1_battle *b) {
     }
 }
 
-/* Area boxes (event points of class 249; m2, m8, m15). Each engine pass
+/* Area boxes (event points of class 249; missions 1-8, 13 and 15: chat 4g
+ * found the same 0x344-byte routine in all ten modules). Each engine pass
  * clears player block +0x08 bits 0-2 (FDAT 207 0x80052604), then every box
  * point sets bit (its byte +6, runtime +0x28) while the player is inside,
  * ends included (m2's handler 0x800A3408: box = position + signed bytes
- * 0-5 x 256, x y z low then high). Bits exactly 1 (inside box 0, outside
- * boxes 1 and 2) is out of area (0x8005273C). */
+ * 0-5 x 256, x y z low then high). The sums are 16-bit: the routine stores
+ * each corner with `sh` and compares it sign-extended (m1 0x800A570C ..
+ * 0x800A5808), so a corner past 32,767 wraps round (m1's box 0, m8's boxes
+ * 0 and 2). Bits exactly 1 (inside box 0, outside boxes 1 and 2) is out of
+ * area (0x8005273C). */
 int acr_gen1_mspec_area_bits(const acr_gen1_battle *b, const int32_t p[3]) {
     const acr_gen1_mission *m = &b->mission;
     int bits = 0;
@@ -989,7 +993,8 @@ int acr_gen1_mspec_area_bits(const acr_gen1_battle *b, const int32_t p[3]) {
         if (!pt->used || pt->cls != ACR_GEN1_POINT_AREA || pt->b[6] > 7) continue;
         int in = 1;
         for (int a = 0; a < 3 && in; ++a) {
-            const int32_t lo = pt->pos[a] + (int8_t)pt->b[a] * 256, hi = pt->pos[a] + (int8_t)pt->b[a + 3] * 256;
+            const int16_t lo = (int16_t)(uint16_t)(pt->pos[a] + (int8_t)pt->b[a] * 256);
+            const int16_t hi = (int16_t)(uint16_t)(pt->pos[a] + (int8_t)pt->b[a + 3] * 256);
             in = p[a] >= lo && p[a] <= hi;
         }
         if (in) bits |= 1 << pt->b[6];
@@ -1027,14 +1032,6 @@ void acr_gen1_mspec_tick(acr_gen1_battle *b) {
         }
         --m->clock;
     }
-    /* Out of area (0x8005273C): COM 157 and the ending 0x101 (failed). */
-    if (!m->end_ticks && !run->frozen) {
-        int32_t p[3];
-        if (player_at(b, p) && (acr_gen1_mspec_area_bits(b, p) & 7) == 1) {
-            say(m, ACR_GEN1_MSPEC_OUT_LINE, 0);
-            end_mission(m, 1);
-        }
-    }
     /* Every-tick hooks stop once an ending is requested (M+0x0C & 0x381). */
     if (!m->end_ticks)
         for (int e = 0; e < s->events; ++e) {
@@ -1059,6 +1056,20 @@ void acr_gen1_mspec_tick(acr_gen1_battle *b) {
                 if (act->op == ACR_MSA_GIVE_PART || act->op == ACR_MSA_REMOVE_POINT) run_action(b, act);
             }
         }
+    /* Out of area (0x8005273C): COM 157 and the ending 0x101 (failed).
+     * After the events: the engine's pass calls the mission's hook first
+     * (0x80052608 -> 0x80091390), then the point routines that set the
+     * area bits (0x80052610), and tests them last, and not at all once an
+     * ending is asked for (M+0x10, 0x80052630). So a mission's own rule
+     * wins: mission 1's sea (height past 256 is also under boxes 1 and 2)
+     * ends with its COM 158, not with "Out of area". */
+    if (!m->end_ticks && !run->frozen) {
+        int32_t p[3];
+        if (player_at(b, p) && (acr_gen1_mspec_area_bits(b, p) & 7) == 1) {
+            say(m, ACR_GEN1_MSPEC_OUT_LINE, 0);
+            end_mission(m, 1);
+        }
+    }
     run->used_point = -1;
     ++run->tick;
 }
