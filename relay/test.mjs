@@ -97,4 +97,101 @@ const entries = (await r.text()).split('%%\n');
 ok(r.status === 200 && entries[0].includes('OTHER BUILD') && entries[1].includes('OTHER PLAYER') && entries[2].includes('SECOND'), 'newest first');
 ok(entries.filter((e) => e.includes('FIRST')).length === 0, 'the replaced copy is gone');
 
+
+// ---- moderation (docs/MODERATION.md) ----
+const ADMIN = 'owner-secret-1234567890';
+async function adm(method, path, { body, ip = '3.3.3.3', key = ADMIN } = {}) {
+  const r = await worker.fetch(new Request('http://relay/v1/admin/' + path, { method, headers: { 'x-acr-admin': key, 'x-real-ip': ip }, body }), env);
+  return { status: r.status, j: await r.json() };
+}
+const named = (player, id, ac, pilot = 'PILOT') => `ACRBUILD 1\nplayer     = "${player}"\n\n[build]\nid         = ${id}\nac_name    = "${ac}"\npilot_name = "${pilot}"\nemblem     = ""\nparts      = [0, -1, 0]\n`;
+const listCodes = async () => (await call('GET', '/v1/community')).text.split('%%\n').filter(Boolean).map((e) => kv(e.split('\n')[0]).code);
+
+// The admin page and the owner routes.
+r = await worker.fetch(new Request('http://relay/admin'), env);
+const page = await r.text();
+ok(r.status === 200 && page.includes('COMMUNITY BUILDS') && !page.includes(ADMIN), 'admin page served, no key in it');
+ok((await adm('GET', 'check', { key: 'wrong-key-wrong-key' })).status === 403, 'admin needs the key');
+ok((await adm('GET', 'check')).j.ok === 1, 'admin key works');
+for (let i = 0; i < 20; i++) await adm('GET', 'check', { key: 'guess' + i, ip: '66.6.6.6' });
+ok((await adm('GET', 'check', { ip: '66.6.6.6' })).status === 429, 'too many wrong keys: the home waits');
+
+// The word filter: uploads refused, look-alikes caught, innocent words left alone.
+ok((await call('POST', '/v1/builds', { body: named('1111111111111111', 1, 'FUCK YOU') })).status === 403, 'filter: refused');
+r = await call('POST', '/v1/builds', { body: named('1111111111111111', 1, 'B1TCH') });
+ok(r.status === 403 && r.text.includes('name not allowed'), 'filter: look-alike digits');
+ok((await call('POST', '/v1/builds', { body: named('1111111111111111', 1, 'OK', 'F U C K') })).status === 403, 'filter: spaced letters, pilot name');
+ok((await call('POST', '/v1/builds', { body: named('1111111111111111', 1, 'COCKPIT ASSAULT') })).status === 200, 'filter: COCKPIT is fine');
+ok((await adm('POST', 'test-name', { body: 'NIIIGGER' })).j.hit !== '', 'filter: repeated letters');
+ok((await adm('POST', 'test-name', { body: 'SCORPION MK-3' })).j.hit === '', 'filter: normal name passes');
+
+// The public list: no player lines; the update list is the same.
+const pub = (await call('GET', '/v1/community')).text;
+ok(pub.includes('COCKPIT ASSAULT') && !/player\s*=/.test(pub), 'community list: public, no player ids');
+r = await worker.fetch(new Request('http://relay/v1/builds?latest=100', { headers: { 'x-acr-admin': ADMIN } }), env);
+ok((await r.text()).includes('code='), 'owner list still works for the update build');
+
+// Reports: one vote per home; 3 homes take it down.
+r = await call('POST', '/v1/builds', { body: named('2222222222222222', 7, 'RUDE THING') });
+const rude = kv(r.text).code;
+ok((await listCodes()).includes(rude), 'new build listed');
+ok((await call('POST', `/v1/builds/${rude}/report`, { body: 'why=offensive', ip: '10.0.0.1' })).status === 200, 'report');
+await call('POST', `/v1/builds/${rude}/report`, { body: 'why=again', ip: '10.0.0.1' });
+await call('POST', `/v1/builds/${rude}/report`, { ip: '10.0.0.2' });
+ok((await listCodes()).includes(rude), 'two homes (one twice): still listed');
+let a = (await adm('GET', 'builds?view=reported')).j;
+ok(a.rows[0].code === rude && a.rows[0].reports === 2, 'admin sees 2 reports');
+await call('POST', `/v1/builds/${rude}/report`, { ip: '10.0.0.3' });
+ok(!(await listCodes()).includes(rude), 'third home: taken down');
+ok((await call('GET', '/v1/builds/' + rude)).status === 404, 'taken down: share code stops working');
+ok((await call('POST', `/v1/builds/${rude}/report`, { ip: '10.0.0.4' })).status === 404, 'no reports on a taken-down build');
+a = (await adm('GET', 'builds/' + rude)).j;
+ok(a.hidden === 1 && a.why === 'reports' && a.report_list.length === 3, 'admin details: reports and reasons');
+// IT'S FINE: back, and the old reports don't count any more.
+ok((await adm('POST', `builds/${rude}/show`)).j.ok === 1, 'put back');
+ok((await listCodes()).includes(rude), 'back in the list');
+await call('POST', `/v1/builds/${rude}/report`, { ip: '10.0.0.5' });
+ok((await listCodes()).includes(rude), 'cleared reports no longer count');
+
+// Take down / put back / delete by the owner.
+await adm('POST', `builds/${rude}/hide`);
+ok(!(await listCodes()).includes(rude) && (await adm('GET', 'builds?view=hidden')).j.rows.some((b) => b.code === rude && b.why === 'owner'), 'owner takes down');
+r = await call('POST', '/v1/builds', { body: named('2222222222222222', 7, 'RUDE THING 2') });
+ok(kv(r.text).code === rude && !(await listCodes()).includes(rude), 're-upload of a taken-down build stays down');
+await adm('POST', `builds/${rude}/delete`);
+ok((await call('GET', '/v1/builds/' + rude)).status === 404 && (await adm('GET', 'builds/' + rude)).status === 404, 'deleted');
+
+// Bans: all that player's builds go, their save and home can't upload.
+const b1 = kv((await call('POST', '/v1/builds', { body: named('3333333333333333', 1, 'TROLL A'), ip: '20.0.0.1' })).text).code;
+const b2 = kv((await call('POST', '/v1/builds', { body: named('3333333333333333', 2, 'TROLL B'), ip: '20.0.0.9' })).text).code;
+ok((await adm('POST', `builds/${b1}/ban`)).j.ok === 1, 'ban');
+const after = await listCodes();
+ok(!after.includes(b1) && !after.includes(b2), 'ban takes down all their builds');
+ok((await call('POST', '/v1/builds', { body: named('3333333333333333', 3, 'TROLL C'), ip: '20.0.0.50' })).status === 403, 'banned save refused');
+r = await call('POST', '/v1/builds', { body: named('4444444444444444', 1, 'NEW SAVE'), ip: '20.0.0.1' });
+ok(r.status === 403 && r.text.includes('uploads blocked'), 'banned home refused (new save)');
+ok((await call('POST', '/v1/builds', { body: named('5555555555555555', 1, 'NEIGHBOUR'), ip: '20.0.0.2' })).status === 200, 'other homes fine');
+const bans = (await adm('GET', 'bans')).j.rows;
+ok(bans.length === 1 && bans[0].ac === 'TROLL A', 'ban listed');
+await adm('POST', `bans/${bans[0].id}/lift`);
+ok((await listCodes()).includes(b2) && (await call('POST', '/v1/builds', { body: named('3333333333333333', 4, 'BACK'), ip: '20.0.0.1' })).status === 200, 'lifted: builds back, uploads again');
+
+// Settings: approval, report limit, own words (also leave out builds already up).
+ok((await adm('POST', 'settings', { body: JSON.stringify({ report_limit: 0 }) })).status === 400, 'report limit checked');
+await adm('POST', 'settings', { body: JSON.stringify({ approval: 1, report_limit: 1, words: 'troll\nzzz*' }) });
+let s2 = (await adm('GET', 'settings')).j;
+ok(s2.approval === 1 && s2.report_limit === 1 && s2.words.startsWith('troll'), 'settings saved');
+ok(!(await listCodes()).includes(b2), 'new word: a build already up leaves the list');
+ok((await adm('GET', 'builds?view=filtered')).j.rows.some((b) => b.code === b2 && b.filtered === 'troll'), 'shown as FILTERED');
+ok((await call('POST', '/v1/builds', { body: named('1111111111111111', 1, 'FUCK') })).status === 200, 'own list replaces the starter list');
+const fresh = kv((await call('POST', '/v1/builds', { body: named('6666666666666666', 1, 'FRESH'), ip: '30.0.0.1' })).text).code;
+ok(!(await listCodes()).includes(fresh) && (await adm('GET', 'builds?view=waiting')).j.rows.some((b) => b.code === fresh), 'approval on: new upload waits');
+ok((await listCodes()).length > 0, 'approval on: builds already up stay');
+await adm('POST', `builds/${fresh}/approve`);
+ok((await listCodes())[0] === fresh, 'approved: in the list');
+await call('POST', `/v1/builds/${fresh}/report`, { ip: '40.0.0.1' });
+ok(!(await listCodes()).includes(fresh), 'report limit 1: one report takes it down');
+const stats = (await adm('GET', 'stats')).j;
+ok(stats.total > 0 && stats.hidden >= 1 && stats.filtered >= 1 && typeof stats.arena === 'number', 'stats');
+
 console.log(`relay: all ${checks} checks pass`);

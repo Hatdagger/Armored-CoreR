@@ -2,6 +2,33 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-03: Community build moderation: owner page, word filter, REPORT, list fetched on opening
+
+**Why.** Owner: a simple way (phone or PC, no Cloudflare dashboard) to take down or delete offensive community builds,
+a word filter on uploads, a REPORT button, and builds already shipped in updates leaving games too. Full doc:
+docs/MODERATION.md.
+
+**What changed.**
+- `relay/worker.js`: owner page at `/admin` (sign in with the ADMIN_KEY) and `/v1/admin/*` routes (take down, put
+  back, approve, delete, ban, word list, report limit, approval); word filter on uploads (403 `name not allowed`)
+  and on the list; bans (403 `uploads blocked`); `POST /v1/builds/<code>/report` (3 homes = taken down);
+  public `GET /v1/community`; the owner's `GET /v1/builds?latest=` now returns that same list (taken-down builds
+  left out); a taken-down code answers 404 `removed`. New tables / columns made on first use.
+- Game, `src/platform/sdl3/arena.c`: opening COMMUNITY ARENA fetches `/v1/community`, keeps it as
+  `community-list.txt` and uses it over the built-in list; the entry is open whenever a relay is set; profile
+  **Y: REPORT** (YES / NO window) hides the build on this PC (`community-hidden.txt`) and reports it.
+  `garage_builds.inc`: plain messages for a refused name, a blocked save, a taken-down code.
+- `.github/workflows/relay-deploy.yml`: deploys the relay when `worker.js` changes on main (needs the
+  `CLOUDFLARE_API_TOKEN` secret; without it, tests only). `relay/wrangler.toml`: `keep_vars`, id filled in by CI.
+- Tests: `relay/test.mjs` 37 → 80 checks.
+
+**Way back.**
+- Everything: revert this PR. The relay keeps working on its old code (paste the old `worker.js`, or let the deploy
+  workflow put it back); the new tables and columns are simply unused.
+- Game only (keep the shipped-list behaviour): in `comm_load`, read only `ACR_COMMUNITY_FILE` / `acr_community_list`,
+  and make `comm_sync_start` return 0. Players' `community-list.txt` / `community-hidden.txt` can be left; they are
+  then unused.
+- Owner page only: remove the `/admin` route in `handle` (the API stays usable with curl).
 ## 2026-12-03: MAIL folders, the SYSTEM UPDATES and COMMUNITY ARENA threads; update mail without the NEW MAIL pop-up
 
 **Why.** Owner: mail was piling up and getting lost. Asked for a folder per game, the system update mail as one mail

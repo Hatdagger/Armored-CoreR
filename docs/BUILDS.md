@@ -106,7 +106,7 @@ Owner's plan, 2026-12-01: players UPLOAD builds through the owner's Cloudflare r
 **Community Arena** that ships with each update.
 
 - **Where:** ARENA list (main menu) row **COMMUNITY ARENA** (between MoA ARENA and the Ex Arenas), and the hub's
-  ARENA tab entry **COMMUNITY ARENA** (crossed out while the list is empty).
+  ARENA tab entry **COMMUNITY ARENA** (crossed out only when the list is empty and the game has no relay to ask).
 - **Sub-arena style:** unranked, any build in any order, rematches any time. The list is newest first; the cursor
   starts on the newest build you haven't beaten. A beaten build shows **WON** (green) instead of CLG.
 - **The pilot:** the older hard AI (ACR UTILITY, owner 2026-12-01), whatever SETTINGS > AI picks for the disc
@@ -115,7 +115,11 @@ Owner's plan, 2026-12-01: players UPLOAD builds through the owner's Cloudflare r
 - **Profile text:** the build's share code, so a player can IMPORT it in BUILDS to try it.
 - **No prizes** (no money, no parts). Your record: CHALLENGE / WIN / LOSE and BUILDS BEATEN on the ARENA list,
   kept in `community.toml` beside `arena.toml` (only codes still in the list are kept). NEW GAME clears it.
-- **Refreshed with every update:** the list is built into the program; nothing is fetched while playing.
+- **Refreshed each time it's opened (2026-12-03, docs/MODERATION.md):** opening COMMUNITY ARENA asks the relay for
+  its current list (`GET /v1/community`) and keeps it on the PC (`community-list.txt`); the row says CHECKING
+  meanwhile. Builds the owner took down leave every game this way. Offline: the last list fetched. Never fetched: the
+  list built into this update (below). **Y: REPORT** on a build's profile hides it on this PC (`community-hidden.txt`)
+  and tells the relay.
   100 entries at most, newest first, so when a new one comes in the oldest drops off. Duplicates (same player + same
   build id) were already replaced on the relay, so each player + build is in once.
 - **Checks when the game starts:** every part must be in your import's part tables, options must fit the core's

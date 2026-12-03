@@ -203,7 +203,8 @@ misreading: the game queues.**
 
 `acr-mspec-check` lists the gaps per spec. Besides those:
 
-- **Kinds:** `enemy-ac` (14 missions; `enemy-ac.md` §10 describes the record player), `big-mt`,
+- **Kinds:** `enemy-ac` (14 missions; `enemy-ac.md` §10 describes the record player; **the work list is "Enemy
+  ACs: what to build" at the end**), `big-mt`,
   `turret-b` (its range is a placement field nobody has traced: ACG1PLUS live test 101), `drone-missile`, `emitter-3`, `vehicle` (routes), and
   the three other flyers (`flyer-gun-missile`, `hover-gun-shell`, `flyer-indoor`; the helicopter's flyer brain,
   chat 4h, is the base for them). Until a kind is played, its units keep the old MT / turret brain.
@@ -365,7 +366,10 @@ floor found there is the deck piece's, at the lift's height); the sea (COM 158);
 COM 158, failed); out of area.
 
 Stand-ins this leaves: the sight line knows the game's type-0x30 sections only as "the areas the import lists as
-breakable" (maps 4 and 11 have type-0x30 sections whose handler isn't read, so they are not in `gimmicks.txt`);
+breakable" (maps 4 and 11 have type-0x30 sections whose handler isn't read, so they are not in `gimmicks.txt`;
+**corrected in chat 4j:** the import does list them, 13 on map 11 and 21 on map 4, because the importer goes by the
+handler's shape, and map 11's handler is the same code as mission 12's breakables, compared instruction for
+instruction; map 4's was not compared);
 the collision is still tested against the record's first box, not the tight one.
 
 Seen on the real map and left for the play-test to judge (nothing on the disc was found to settle them):
@@ -504,3 +508,75 @@ the radio line up), `ACR_UNITS_DOWN_AT=<ms>` (destroys the enemy units then in t
 the player gets the controls, so it reaches units the script makes after the start, which `ACR_UNITS_DOWN=1`
 misses), `ACR_BREAK_AREA=<ms>:<game area>` (a hit of all its points on that breakable, through
 `acr_gen1_gimmicks_hit`), `ACR_HOLD_FOR=<ms>` (lets `ACR_HOLD`'s controls go: walk a little, then stand).
+
+## Enemy ACs: what to build (chat 4j, 2026-12-02)
+
+The owner picked the enemy ACs as the next job, with **Attack Terrorists (mission 11)** as the first mission: two
+ACs, Goldy and Super Bow, and nothing else on the map. Chat 4j did the reading (ACG1PLUS PR #62: `specs/moa-m11.json`
+is `full`, `enemy-ac.md` §12 is new). **Nothing is built yet, and the spec is not copied here**: a full spec is
+played at once, and `tests/test_gen1_mspec.c` refuses a full spec with an unplayed kind (tried in a throwaway
+copy: the reader takes the spec, "full, 7 events, `kind:enemy-ac`"; the test's `full == 5` and its "nothing
+missing" check fail, as they should).
+
+### Three things the reading settled
+
+1. **Enemy ACs fire the player's weapon shots.** The missions engine (FDAT 207) carries the VS engine's weapon
+   tables byte for byte and its shot spawners 0x1408 higher. A record weapon's "shot code" is a player weapon's
+   model number: gun `0x2r` = B row r (model 20 + r), `0x4r` = C (40 + r), `0x6r` = D (60 + r), high byte 0 = A
+   (row = low nibble); launcher = the launcher table's row; cannon = a cannon number. `acr-import` already writes
+   every one of these shots per weapon by model id (`tools/acr_import/acr_parts_moa.c`), so **no new shot has to
+   be researched**: the shot of a record weapon is the shot of the player weapon with that model id, with the
+   record's own attack, impact, hit flags and range.
+2. **The lead** is the main program's `0x800155DC`, which the battle already has for the player's lock ("aiming
+   ahead" in `acr_gen1_battle.c`). The record weapon's lead value is its number of passes; the target's movement
+   is its position now less its position on the last tick.
+3. **No wall test.** An enemy AC fires its gun and launcher at a target behind a wall (in the whole AC code only
+   cannon 3, the grenade type, calls the sight-line test).
+
+### Where it goes
+
+Enemy ACs are mission **units**, not fighters: they have no parts (one model, AP from the placement, everything
+else from the record), and missions 8 and 16 field more of them than the battle has fighters. So: a unit kind
+`enemy-ac` with its own brain beside `kind_heli` in `src/gen1/acr_gen1_battle.c`.
+
+### The pieces
+
+| # | Piece | Source (ACG1PLUS `enemy-ac.md`) | Where it goes |
+|---|---|---|---|
+| 1 | **The records in the import.** Each mission AC has a 1,348-byte record in its mission's code file, found through its type handler (the pointer stored to object +0x110). Write them as numbers per map: movement numbers, blade, up to 3 weapons, modes, move sets, the action list | §1, §3; ACG1PLUS `tools/mapping/enemies/enemy_ac_dump.py` finds and prints every record (`--json`) and is the model to follow | `tools/acr_import/acr_missions_moa.c`; old imports refresh themselves |
+| 2 | **Each record weapon as a player weapon**: kind + model id from the shot code, then the same shot block `acr_parts_moa.c` writes for a player weapon | §12.1 | the importer, next to piece 1 |
+| 3 | **A unit that fires weapon shots**: the unit side makes plain shots and seeking missiles today; an AC needs the player's streak / billboard / model shots, missiles with locks, and its cannon, hitting with the record's numbers. Hits on the player follow the mission rule (half a VS hit) | §12.1, §4 (per tick) | `acr_gen1_battle.c`, the bridge between `spawn_shot` and the unit kinds |
+| 4 | **Think**, once every 16 ticks by slot, with clocks that count 60 a second: mode by distance, move set, one action from the weighted list, weapon pick | §2, §4 | the new brain |
+| 5 | **Commands and movement, four legs first.** The four-legs state routine (`0x800A7940` in module 11, 878 instructions) and the movement routines it installs are **not read line by line yet: read them first** (§12.5 has the map). Known: glide accelerates 640 up to 3,840 (60 a tick), turn 512 a tick; in the air lift 64 up to 4,736, sideways 256 up to 2,048; gravity 256, fall up to 9,600; a ground action in the air lands, an air action on the ground jumps first | §5, §12.5 | the new brain's mover |
+| 6 | **Per tick**: aim (muzzle, sight box, lock counter, lead), the fire chance ((value + 1) ÷ 256 a tick), bursts and waits; gun, launcher (locks, "needs all", "all at once", muzzle pairs in turn), cannon; the blade (neither of mission 11's ACs swings one) | §4, §12.1, §12.2 | the new brain |
+| 7 | **Hits and death**: AP in plain points, the energy rule, recoil on impact, the death sequence | §7 | as the other unit kinds |
+| 8 | **Mission 11 itself needs nothing new in the runner.** Its events use what is played already: `spawn`, a skipped cutscene's `radio`, `ticks_after_control`, `destroyed`, `raven_beaten`, `message`, `end` | `specs/moa-m11.json` | — |
+
+Then: copy the spec (and raise the test's `full == 5`), a made-up-map test (the win; an AC that closes in, fires
+each weapon, takes hits), **fly it on the real map** ("Checking a mission on the real map" above; the test
+switches below it), and `PLAYTEST-m11.md`.
+
+### What mission 11 needs of the above
+
+| | Goldy (placement 4, rank 28) | Super Bow (placement 5, rank 24) |
+|---|---|---|
+| Gun | model 40 (AW-RF120's shot): two at once, one from each arm | model 20 (WG-HG512's) |
+| Launcher | row 8 (WM-PS-2's): 3 locks, waits for all 3, all leave together | row 10 (WM-SMSS24's): 4 locks, one missile a tick |
+| Cannon | — | cannon 6 (WC-01QL's shot) |
+| Blade | none | never swings (reach 0) |
+
+Both: four legs (legs class 2: no kneeling), no waypoints, no fly-height setting, one mode, six move sets (walk
+toward / away / around, fly toward / away / toward), 17 actions. Far away they mostly fly at you; inside 3,500
+they only move away (ACG1PLUS `enemy-ac.md` §8).
+
+### Already there for map 11 (seen in a sandbox import)
+
+`stages/11/objects.toml` has both ACs (units U33 and U34, box 112 × 150, AP 13,000) with their motion sets;
+`gimmicks.txt` has the 13 breakable structures (5,000 each); the radio lines and their on-screen times; the arena
+roster for `raven_beaten` (rank 24 Super Bow, rank 28 Goldy: **both are marked only when both are destroyed**).
+
+### Later, with the same bridge (not part of mission 11)
+
+The stand-in shots above can become the real ones: the class-7 shot of mission 15's heavy guns, mission 1's
+cannons and `turret-single` is the player's **timed shell** (the grenade type), the indoor flyers' energy weapon
+is a **B shot**, and `emitter-3`'s shot is the **mine** (ACG1PLUS `enemy-units.md` §9, §10).
