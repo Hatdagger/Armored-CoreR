@@ -146,13 +146,19 @@ int demo_units_load(const char *import_dir, int map, demo_units *u) {
             else if ((v = value(p, e, "attack"))) o->attack = SDL_atoi(v);
             else if ((v = value(p, e, "energy_n"))) o->energy_n = SDL_atoi(v);
             else if ((v = value(p, e, "raw")) && *v == '[') {
-                char *q = (char *)v + 1;            /* word 7 its section, 8 its flags, 14 its impact */
-                for (int k = 0; k <= 14; ++k) {
+                char *q = (char *)v + 1;            /* word 7 its section, 8 its flags, 14 its impact, 15 / 16 object +0x104 / +0x106 */
+                for (int k = 0; k <= 16; ++k) {
                     const long w = SDL_strtol(q, &q, 10);
                     while (*q == ',' || *q == ' ') ++q;
                     if (k == 7) o->section = (int)(w & 0xFFFF);
                     if (k == 8) o->flags = (int)(w & 0xFFFF);
-                    if (k == 14) o->impact = (int)(w & 0xFFFF);
+                    if (k == 13) o->attack2 = (int)(w & 0xFFFF);
+                    /* +0x1C / +0x1D: the impacts of the two attack pairs, a byte each (m1's
+                     * helicopter 0x800A2710 / 0x800A27A8 read them as bytes). Until 2026-12-02
+                     * the whole word was taken: 255 for the flyers of maps 1, 3, 6, 9, 10, 13. */
+                    if (k == 14) { o->impact = (int)(w & 0xFF); o->impact2 = (int)((w >> 8) & 0xFF); }
+                    if (k == 15) o->arg = (int)(w & 0xFFFF);
+                    if (k == 16) o->arg2 = (int)(w & 0xFFFF);
                 }
             }
             else if ((v = value(p, e, "box")) && *v == '[') {
@@ -347,10 +353,14 @@ static const acr_gen1_root_track *const *unit_motion(demo_units *u, const char *
  * motion sets from `motion_map`. Returns its unit, -1 when left out (no
  * model or AP, or not on a floor: *dormant counts those). */
 static int join_object(demo_units *u, demo_unit_object *o, int map, int motion_map, const char *import_dir,
-                       acr_gen1_battle *b, const acr_gen1_stage *stage, int *dormant) {
+                       acr_gen1_battle *b, const acr_gen1_stage *stage, int *dormant, const acr_gen1_mspec *spec) {
     o->unit = -1;
-    if (o->model < 0 || o->ap <= 0) return -1;
-    const demo_unit_model *m = &u->model[o->model];
+    /* A spec's aim marker (m1 type 6) has no model and AP 0 on the disc but
+     * still joins: units aim at it (acr_gen1_mspec.h, aim-marker). */
+    const int skind = spec ? acr_gen1_mspec_kind(spec, o->handler > 0 ? o->handler : 0, NULL) : ACR_GEN1_KIND_UNKNOWN;
+    const int marker = skind == ACR_GEN1_KIND_AIM_MARKER;
+    if (!marker && (o->model < 0 || o->ap <= 0)) return -1;
+    const demo_unit_model *m = o->model >= 0 ? &u->model[o->model] : NULL;
     acr_gen1_unit n;
     SDL_memset(&n, 0, sizeof n);
     /* drawn world (y up) -> the battle's (y down, 1/64) */
@@ -360,8 +370,8 @@ static int join_object(demo_units *u, demo_unit_object *o, int map, int motion_m
     n.record = (uint8_t)o->record;
     n.wait = (uint8_t)(map >= 0 ? acr_gen1_mission_wait_flags(map, o->record, (unsigned)o->flags) : ACR_GEN1_WAIT_NONE);
     int anims = 0;
-    for (int k = 0; k < ACR_ANIM_MAX; ++k) anims += m->anims.anim[k].frames > 0;
-    const int walker = anims >= 10;     /* an MT walks; turrets, aircraft and drones stay where placed */
+    for (int k = 0; m && k < ACR_ANIM_MAX; ++k) anims += m->anims.anim[k].frames > 0;
+    const int walker = anims >= 10 && skind != ACR_GEN1_KIND_HELI;   /* an MT walks; turrets, aircraft and drones stay where placed */
     if (stage && !n.wait && walker) {   /* standing on something? (map 6's big MT waits under the sea for its script) */
         const int32_t pos[3] = { x, y, z };
         int32_t fy = 0;
@@ -372,7 +382,7 @@ static int join_object(demo_units *u, demo_unit_object *o, int map, int motion_m
     n.team = (uint8_t)(map >= 0 ? acr_gen1_mission_team(map, o->record) : 1);
     n.x = x * 64; n.y = y * 64; n.z = z * 64;
     n.yaw = (uint16_t)((int)(o->yaw * (4096.0f / 6.2831853f) + 0.5f) & 4095);
-    n.ap = n.ap_max = o->ap;
+    n.ap = n.ap_max = o->ap > 0 ? o->ap : 1;
     n.attack = (uint16_t)(o->attack > 0 ? o->attack : 0);
     n.energy_n = (int8_t)o->energy_n;
     n.brain = (uint8_t)(walker ? ACR_GEN1_BRAIN_MT : n.attack ? ACR_GEN1_BRAIN_TURRET : ACR_GEN1_BRAIN_NONE);
@@ -380,6 +390,10 @@ static int join_object(demo_units *u, demo_unit_object *o, int map, int motion_m
     n.section = (int16_t)o->section;
     n.pflags = (uint16_t)o->flags;
     n.impact = (uint8_t)(o->impact > 255 ? 255 : o->impact > 0 ? o->impact : 0);
+    n.arg = (uint16_t)o->arg;
+    n.arg2 = (uint16_t)o->arg2;
+    n.attack2 = (uint16_t)o->attack2;
+    n.impact2 = (uint8_t)o->impact2;
     if (n.brain == ACR_GEN1_BRAIN_MT && o->handler > 0) n.motion = unit_motion(u, import_dir, motion_map, o->handler);
     o->unit = acr_gen1_battle_add_unit(b, &n);
     return o->unit;
@@ -420,6 +434,24 @@ static const acr_gen1_mspec *spec_for(const char *import_dir, int map) {
     SDL_Log("mission %02d \"%s\": played from its spec (%s), %d events, %d sections", map, g_spec.name,
             g_spec.full ? "full" : "outline", g_spec.events, n);
     for (int k = 0; k < g_spec.notes; ++k) SDL_Log("mission %02d spec: not played yet: %s", map, g_spec.note[k]);
+    /* How long each radio line stays (radio-ticks-moa.txt, chat 4f); without
+     * it every line gets the stand-in. */
+    static uint16_t line_ticks[ACR_GEN1_MSPEC_LINES];
+    SDL_memset(line_ticks, 0, sizeof line_ticks);
+    SDL_snprintf(path, sizeof path, "%s/missions/radio-ticks-moa.txt", import_dir);
+    char *lt = load_text(path);
+    int lines = 0;
+    for (const char *p = lt; p && *p; p = *line_end(p) ? line_end(p) + 1 : line_end(p)) {
+        if (*p < '0' || *p > '9') continue;
+        const int k = SDL_atoi(p);
+        const char *v = p;
+        while (*v >= '0' && *v <= '9') ++v;
+        const int ticks = SDL_atoi(v);
+        if (k >= 0 && k < ACR_GEN1_MSPEC_LINES && ticks > 0 && ticks < 65536) { line_ticks[k] = (uint16_t)ticks; ++lines; }
+    }
+    SDL_free(lt);
+    g_spec.line_ticks = lines ? line_ticks : NULL;
+    if (!lines) SDL_Log("mission %02d: no radio-ticks-moa.txt (re-import your disc): radio lines stay about 3 seconds", map);
     g_spec_on = 1;
     return &g_spec;
 }
@@ -472,8 +504,8 @@ int demo_units_join(demo_units *u, const char *import_dir, int map, acr_gen1_bat
         demo_units_load(import_dir, map, u);
     }
     int dormant = 0;
-    for (int i = 0; i < u->objects; ++i) join_object(u, &u->object[i], map, map, import_dir, b, stage, &dormant);
-    const acr_gen1_mspec *spec = spec_for(import_dir, map);
+    const acr_gen1_mspec *spec = spec_for(import_dir, map);   /* first: its aim markers join too */
+    for (int i = 0; i < u->objects; ++i) join_object(u, &u->object[i], map, map, import_dir, b, stage, &dormant, spec);
     if (spec) acr_gen1_mission_start_spec(b, map, spec, g_sections.count ? &g_sections : NULL);
     else acr_gen1_mission_start(b, map);
     int scripted = 0;
@@ -510,7 +542,7 @@ int demo_units_borrow(demo_units *u, const char *import_dir, int from_map, int r
         o->pos[1] = -(float)spots[k].y;
         o->pos[2] = (float)spots[k].z;
         o->yaw = (float)(spots[k].facing & 4095) * (6.2831853f / 4096.0f);
-        joined += join_object(u, o, -1, from_map, import_dir, b, stage, &dormant) >= 0;
+        joined += join_object(u, o, -1, from_map, import_dir, b, stage, &dormant, NULL) >= 0;
     }
     SDL_Log("mission units: %d of map %02d's record %d (unit %s) joined, %d left out (not on a floor)", joined, from_map,
             record, u->model[src.model].id, dormant);

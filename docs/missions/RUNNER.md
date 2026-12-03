@@ -2,9 +2,9 @@
 
 Since 2026-11-30 a Master of Arena mission can be played from a **spec**: the mission written down as data
 (objectives, triggers, spawns, win and fail, scripted moments) instead of rules typed into the engine.
-**Eliminate Fugitive (MoA 0)** and **Destroy Giant Tank (MoA 15)** play this way. The other 18 still use
-their hand-written rules in `src/gen1/acr_gen1_mission.c` until their specs are filled in (chat 4 of the plan in
-Project doc `claude/moa-missions-acr-plan.md`).
+**Eliminate Fugitive (MoA 0)**, **Destroy Berserk MTs (MoA 2, chat 4b)** and **Destroy Giant Tank (MoA 15)** play
+this way. The other 17 still use their hand-written rules in `src/gen1/acr_gen1_mission.c` until their specs are
+filled in (plan: Project doc `claude/moa-missions-acr-plan.md`). Play-test checklists: `PLAYTEST-mNN.md` here.
 
 ## Where things are
 
@@ -14,7 +14,7 @@ Project doc `claude/moa-missions-acr-plan.md`).
 | The format | ACG1PLUS `docs/research/missions/moa/mission-spec.md` (`acg1-mission-spec/1`) |
 | Reader + runner | `src/gen1/acr_gen1_mspec.{h,c}` (JSON read with the vendored `src/third_party/jsmn`, MIT) |
 | Unit kinds (enemy behaviour) | `src/gen1/acr_gen1_battle.c`, "Unit kinds from mission specs" (`k_kind_rules`) |
-| Game data the specs point at | the player's import: `stages/MM/objects.toml` (placements), `gimmicks.txt` (doors, breakables), **`sections.txt`** (map sections, new), `missions/radio-moa.txt` (radio lines, new) |
+| Game data the specs point at | the player's import: `stages/MM/objects.toml` (placements), `gimmicks.txt` (doors, breakables), **`sections.txt`** (map sections, new), `missions/radio-moa.txt` (radio lines), `missions/radio-ticks-moa.txt` (how long each stays, chat 4f) |
 | Checker | `acr-mspec-check` (`tools/missions/acr_mspec_check.c`): lists what each spec needs that the runner can't play yet. Also a test (`ctest -R mspec_check`). |
 | Tests | `tests/test_gen1_mspec.c` (made-up maps, no game data) |
 
@@ -37,25 +37,142 @@ A spec is played when its `"detail"` is `"full"`. Switch with the environment va
 - **Damage:** in any disc mission, hits on the player cost half a VS hit (the missions engine keeps AP in
   quarters and takes damage x 2; VS takes x 4). VS fights are unchanged. ACR's own P4 mission is unchanged.
 - **Thinking:** every mission enemy thinks once every 16 ticks, in turn by its slot (the map 6 MT too, now).
-- **Radio lines** show on the HUD (the game's words from your disc, markup removed). Sounds, music, fades, parts
-  and Ravens are logged only (see "Not done").
+- **Radio lines** show on the HUD (the game's words from your disc, markup removed), one at a time, each for as
+  long as the game keeps its box up; lines said meanwhile wait their turn (see "Radio" below). Sounds, music and
+  fades are logged only (see "Not done").
 
 ## Unit kinds played so far
 
-| Kind | Brain | Rules (from ACG1PLUS `enemy-units.md`) |
+Every number below was read on the Master of Arena disc; the routine it comes from is named in the comments of
+`k_kind_rules` (`src/gen1/acr_gen1_battle.c`) and in ACG1PLUS `enemy-units.md`.
+
+| Kind | Brain | Rules |
 |---|---|---|
 | `prop` | none | no weapons |
-| `mt-short` (m0, m9) | `ACR_GEN1_BRAIN_MT_SHORT` | wakes within 4,000; closes in beyond 2,000 to a spot within 2,000 of the target; else a weighted pick of 8 directions; 31 units a tick; 5 shots one every 2 ticks, then 11-18 ticks; no sight-line test |
-| `cannon-20000` (m15, m1) | `ACR_GEN1_BRAIN_CANNON` | m15 type 1: wakes within 7,500, seeking shell (missile row 5), 1 shot then 30 ticks; m15 type 3: wakes within 10,000, sight line every 10 ticks, 1 shot then 120 ticks, none in its first 120 |
+| `mt-short` (m0, m9) | `ACR_GEN1_BRAIN_MT_SHORT` | target: the nearest enemy at any distance; closes in beyond 2,000; else a weighted pick of 8 commands; flies straight along its facing at 31 a tick; stopped by a wall it decides again at once; 5 shots one every 2 ticks, then a wait of 11-18 that counts twice as fast on aim (5-9 aimed ticks); no sight-line test |
+| `mt-short-b` (m2) | `ACR_GEN1_BRAIN_MT_SHORT` | the same think and movement with 2,500 and a goal offset of +-4,000; gun covers +-1,024 of its facing; 10 shots one every 3 ticks, then 0-7 ticks; wait and burst only run on aim. Stopped by a wall: half the time it heads for its target again with a new goal. With no floor under it, it is removed at once, without an explosion (destroyed for the mission) |
+| `cannon-20000` (m15, m1) | `ACR_GEN1_BRAIN_CANNON` | m15 type 1: wakes within 7,500, seeking shell (missile row 5), 1 shot then 30 aimed ticks; m15 type 3: wakes within 10,000, sight line every 10 ticks, 1 shot then 120 ticks (counted aimed or not), none in its first 120 |
 | `launcher` (m15, m1) | `ACR_GEN1_BRAIN_LAUNCHER` | target within 12,500: 4 seeking missiles (row 4) 8 ticks apart, then 200 ticks; first volley after 200 |
-
-| `mt-7000` (m12, m6, m13, m16) | the platform MT brain | enemy-units.md 8c: the same fire rule as the platform's light MT (checked line by line there), so it keeps that brain; no new rules |
-| `mt-short-b` (m2) | `ACR_GEN1_BRAIN_MT_SHORT` | wakes within 4,000; closes in beyond 2,500 to a spot within 4,000; inside 2,500 a weighted pick (table read in 8b); sight 4,000 +-1,024; 10 shots one every 3 ticks, then 0-7 ticks (counted on aim); first burst after 10 ticks on aim. Not played: bumping a wall (half the time a new goal), removal with no floor |
-| `turret-burst` (m5 type 1) | `ACR_GEN1_BRAIN_CANNON` | wakes within 5,000, sight 10,000, pitch -768..+256, turns 16; 5 shots one every 2 ticks, then 2; no sight-line test; shot 900 / 10,000 |
-| `turret-single` (m5 type 2) | `ACR_GEN1_BRAIN_CANNON` | as above, pitch -512..+256; sight line every 10 ticks; 1 shot, then 60 ticks (counted aimed or not) |
+| `mt-7000` (m12, m6, m13, m16) | the platform MT brain | decides every 16 ticks: walks in beyond 1,250, backs off inside 500, between them a dice of 80; a blocked step is swapped for its opposite; gun: range 7,000, 8% a tick to start a 3-shot burst, sight line; **energy shots** (see the audit) |
+| `turret-burst` (m5 type 1) | `ACR_GEN1_BRAIN_CANNON` | awake while a target is within 5,000 (asleep: nothing runs), sight 10,000, pitch -768..+256, turns 16; 5 shots one every 2 ticks, a cycle of 12; no sight-line test; shot 900 / 10,000 |
+| `turret-single` (m5 type 2) | `ACR_GEN1_BRAIN_CANNON` | as above, pitch -512..+256; sight line every 10 ticks; 1 shot, then 60 ticks (counted aimed or not). Its shot is a kind that isn't decoded: a plain shot at 900 stands in |
 
 The aim box (range, up / down, left / right off the unit's facing) and the gun's turn rate are per kind in
-`k_kind_rules`. Distances are real ones (the game's target picker uses doubled numbers; already halved).
+`k_kind_rules`. A gun is "on aim" when the target is in the box and the gun reached it this tick (its turn was
+less than a full step). A burst stops while the gun is off its target and carries on when it is back.
+Distances are real ones (the game's target picker uses doubled numbers; already halved).
+
+## Audit, chat 4b (2026-11-30)
+
+Chat 4 called one guess "the game's code" (the Raven rule, fixed in PR #171), so everything it wrote was checked
+against its source: the routine on the MoA-US disc (addresses below; FDAT 5n for mission n, engine FDAT 207) or a
+line in a research doc. "Fixed" = Armored-CoreR now does what the source says.
+
+| # | What was claimed | What ACR did | What the source says | Result |
+|---|---|---|---|---|
+| a1 | `mt-7000` fire rule "checked line by line" | 2,622 / 32,768 a tick to start a burst, 328 skip the sight line, 3 shots | m12 per tick `0x800A20A8`: the same numbers (`0xA3E`, `0x148`, counter 6) | OK |
+| a2 | its shot | solid | **energy** unless object byte +0x104 is 2 (m12 `0x800A2178`). +0x104 is the placement's byte 0x1E (engine `0x8007EC18` copies record +0x22..+0x2B to object +0x104..+0x10D) and it is 0 on every MoA light MT | **fixed** |
+| a3 | how often it decides | every 16 ticks, but only after a 24-tick "step" of ours ran out (about every 32) | every 16 ticks: its +0x4B gate is set to 1 when it is made (m12 `0x800A2694`) and never written again | **fixed** |
+| a4 | its decision numbers | 1,250 / 500, dice of 80 (6 forward, 2 each for six directions, 4 each for the turns, 52 nothing) | m12 think `0x800A2290`: the same | OK |
+| a5 | "a step that meets a wall is turned around" (listed as a stand-in) | swaps the command for its opposite | that is the game's rule: the walk routines send message 5 when a move comes up short (engine `0x8007ACC4`), and the think swaps 1-6, 2-8, 3-7, 4-5 on it (m12 `0x800A2304`) | OK, no longer a stand-in |
+| a6 | "a hit turns the step around" (older code, not chat 4's) | swaps the command when it is hit | not found: the hit routine (m12 `0x800A24B4`) only staggers it when the hit has impact | **still a guess**, left as it was |
+| a7 | messages 1 and 2 (1 time in 3: forward or back) | not played | m12 `0x800A237C`; who sends them isn't read | not played |
+| a8 | the four missions' type really is that MT | specs: 6:2, 12:1, 13:3, 16:2 | `enemy-units.md` section 5: model 181, the same routines in all four. m6 type 1 is `big-mt` (its own kind, not played yet). **m12 type 2, the allies, is also listed `mt-7000` but its think is a different routine (`0x800A3378`) that nobody has read** | OK for the four; the allies are open |
+| b | `mt-short-b`: 10 shots one every 3 ticks, 0-7 wait on aim, first burst after 10 | as claimed, but a burst ran on while the gun was off its target; "wakes within 4,000"; its body faced its target and it side-stepped | m2 per tick `0x800A19B8`: the numbers are right; nothing runs off aim. Think `0x800A1B7C`: the target is the nearest enemy at any distance. Movement `0x800A1608`: the body turns toward its goal plus the command's angle and it flies straight along its facing; the goal is the target's position now plus an offset rolled at every think | numbers OK; burst, range, facing and goal **fixed** |
+| c | `turret-burst`: 5 shots, cycle 12, no sight line, wakes at 5,000 | as claimed; "on aim" within 32 | m5 per tick `0x800A17D0`, think `0x800A1934`: right. On aim = this tick's turn under the gun's step, 16 (`0x800A1728`); asleep nothing runs (+0x84) | numbers OK; aim test and sleep **fixed** |
+| d | `turret-single`: 1 shot every 60 ticks, sight line, wakes at 5,000; not mixed with the common turret's 30 | 60, sight line every 10 | m5 per tick `0x800A1C18`: right (the "30" belongs to `turret-b`, m8 / m10). Its shot record `0x800A9BA8` is class 7 with speed 0: "shot 900" was not a reading | OK; the shot is now marked a **stand-in** |
+| e | event points: map block 9 = file chunk 10, classes block 8 = chunk 9; box = position + signed bytes x 256 | reads 128 records of 32 bytes and 24-byte classes; low corner bytes 0-2, high corner bytes 3-5, 16-bit | ACG1PLUS `missions.md` "Event points" / "Point classes" (same sizes and offsets); the box rule in code: m10 builds its exit box at `0x800A3AB4`-`0x800A3B4C` from bytes +0x22..+0x24 (low) and +0x25..+0x27 (high) x 256 and stores it as 16-bit values | OK |
+| f | chat 3: mission damage halved; one think in 16 by slot; picker distances doubled | as claimed | engine `0x8007AF40` (damage x 2 for the player, VS x 4); `0x8007F5F0`-`0x8007F654` (think to slot = step counter mod 16); `0x8007931C` (halves x and z, compares with limit / 4) | OK |
+| g1 | `mt-short` "wakes within 4,000" (chat 3) | no target beyond 4,000 | m0 think `0x800A1C60`: picker limit `0x7FFFFFFF`, any distance (4,000 is its gun's range) | **fixed** |
+| g2 | `mt-short` command weights "a reading of the bytes" | tables in file order | the jump table at module `0x800A0F30` picks them: commands 0-8 use tables 0, 1, 3, 4, 5, 6, 2, 7, 8 | **fixed** |
+| g3 | `mt-short` waits 11-18 ticks after a burst | 11-18 | the wait loses 2 a tick on aim (m0 `0x800A1AFC` and `0x800A1BB0`): 5-9 aimed ticks | **fixed** |
+| g4 | m15 heavy guns: wait "only on aim" | on aim | counted every tick (m15 `0x800A2200`); asleep nothing runs | **fixed** |
+| g5 | m15 main guns | first shot at once | made with a wait of 30 aimed ticks (m15 `0x800A1AAC`) | **fixed** |
+| g6 | m1 cannon (not played yet) | turns 32, no sight line, wait on aim | `enemy-units.md` 8a: turns 16, sight line every 10 ticks, wait counted every tick | numbers **fixed** |
+
+Found on the way (for chat 5): `turret-b`'s range (object +0x104) is the placement's word at disc +0x1E:
+**8,000 in mission 8, 5,000 in mission 10**. It is in `objects.toml` already (`raw` word 15) and on each unit as
+`arg`. The same copy fills +0x106 (`arg2`): the map point (m15) or placement (m1) a destroyed gun turns into its wreck.
+
+## Using a point: pickups (chat 4b)
+
+The hidden parts of missions 2 (HD-HELM), 8 (WX-ED2) and 12 (P/CV), and mission 9's container. Read on the disc
+first (addresses in `src/gen1/acr_gen1_mspec.h`, "Using a point", and ACG1PLUS `mission-spec.md` section 3.7):
+
+- **How:** press the **blade button** while standing in front of it. The game checks for something to use before
+  it swings the blade, so no blade is needed and using something costs no swing. In reach = a spot 250 ahead of
+  the AC, 200 wide, up to 575 above its feet, against the point's own size.
+- **What happens:** the point's line shows on the radio ("AC Head part acquired"), and **the part is yours from
+  that moment**, whatever happens to the mission afterwards: the missions engine adds it to the inventory at once
+  and has no code that takes it back. (That the hub doesn't undo it after a failed mission is the one guess here:
+  ACG1PLUS live test 106.) Mission 9's container shows "Battle over" and completes the mission.
+- **When it isn't there:** a hidden part's point is removed as the mission loads if you already own the part or
+  the shop offers it. The log says so (`mission spec: the hidden part at point 4 isn't here`).
+- **What it looks like:** the part itself lying on the ground, turning slowly, a little larger than real
+  (1.3x) so it is easy to spot (owner, 2026-12-02; the disc's own look isn't read). `ACR_SHOW_POINTS=1` still
+  adds a green glow at every point you can use.
+
+In a spec: `{"point": 4, "role": "pickup", "once": true, "do": [{"message": 165}, {"give_part": 12}]}` under
+`points`, or the condition `{"point_used": p}` in any event. `acr-mspec-check` lists each mission's pickups.
+The platform gives the part (`ACR_MSO_GIVE_PART` -> `acr_gen1_owned_part` -> the garage, saved at once) and applies
+the "isn't there" rule (`mission_hidden_parts` in `main.c`).
+
+## The mission's hook, respawning placements, watcher points (chat 4b)
+
+Read on the disc first (addresses in `src/gen1/acr_gen1_mspec.h` and `acr_gen1_gimmick.h`):
+
+- **Breakables carry an event** that runs when they break (the same five bytes event points carry). The importer
+  now writes all of it (`breakable` lines in `gimmicks.txt`; **old imports refresh themselves on the next start**).
+  Kind 1 shows a line and **unlocks** doors; kind 9 **calls the mission's hook** with a number; kind 10 shows a
+  line and commands doors.
+- **`{"hook_event": n}`** holds once the hook was called with n. Mission 2: the production line (section 143)
+  calls it with 0 when it breaks. (Missions 7 and 13 call it from route ends: their vehicles aren't played yet.)
+- **Respawning placements** (flag 0x10; mission 2's 9-12): destroyed, they are made again at their placement
+  with full AP while their map section is active, so "everything destroyed" can't hold. `respawn_off` clears the
+  flag: the next death is final.
+- **Watcher points** (class 0xF4): a point that removes itself once the map sections (or points) it watches are
+  gone; `point_gone` sees it. Mission 2 has three (on the production line and the two gate locks) that its code
+  never tests; mission 3 uses them.
+
+**Two corrections that change Eliminate Fugitive (mission 0) a little:**
+1. *Breaking the gate's control device unlocks the gates; it doesn't open them.* The game shows "Gate lock
+   unlocked." and the gates stay shut until you **use** them (blade button in front of the gate). We had them
+   slide open for good by themselves, with no line: a misreading of the event's bytes (the "2" is how many doors
+   to unlock, not a door command). Disc: dispatcher `0x80090990`.
+2. *Using a door needs no blade.* The blade button's press itself is the "use" (it comes before the swing,
+   `0x800849A4`). We only reached doors when a blade swing started, so an AC without a blade could not open one.
+   Which uses take the press away from the blade is read for points; for doors it is taken as "whenever a door
+   reacted" (a guess).
+
+Also fixed: the spec reader dropped the values of `respawn_off` and `section_command` (they did nothing).
+
+## Radio (chat 4f, 2026-12-02)
+
+Read on the MoA disc, missions engine FDAT 207 and the boot program `SLUS_010.30`. **Chat 4e's "no queue" was a
+misreading: the game queues.**
+
+- **Eight boxes in a ring** (`0x800AE5D8`, 8 x 0x14: +0x0C flags, +0x0D rank, +0x10 text; +0xA0 the next free
+  box, +0xA4 the one on screen). `say(flags, rank, line)` = `0x80058B1C` -> layout `0x800588A8` -> `0x80058770`.
+- **A new line is dropped** when the next free box is taken (8 waiting), or when any box holds the same line or a
+  higher rank (`0x800587A4`..`0x800587D4`). Otherwise it waits behind the others.
+- **A line with a rank above 0 clears every box of a lower rank**, the one on screen too, and the rest move up
+  (`0x80058578`). Only the end's COM lines use a rank (200: "Battle over", "Mission failed"); every other call
+  passes 0, **the start's "Combat system engaged" too** (`0x800910EC`..`0x80091104`; ACR used 200 before).
+- **How long a line stays** (box updater `0x800592BC`, once a tick from the frame routine `0x80068980`):
+  opens in 4 ticks (`0x800593A8`); types one letter a tick (`0x800594D8` with the drawer `0x80058C4C`: letters
+  are the bytes 0x80 and up, 0xF0 and up two bytes each; `W`n waits n ticks); holds at least 31 ticks
+  (`0x8005954C`, counter to 30), longer while its voice plays (`0x80059570`: XA state `0x80044209` (plays once) and `0x8004420A` (0 = playing));
+  closes in 4 (`0x8005959C`); then the next line opens. **Life = max(letters + 41, voice + 5) ticks.**
+- **The voice**: the first `X`n (radio, XA id 64 + n) or `V`n (COM, XA 176 + 64 x voice type + n; ACR's lines
+  are block 4 = type 0) after the layout codes. Its length is in the boot program's XA table (`0x80036C74`,
+  23 records of 16 u16 + a CD position): low 12 bits x 6 vertical blanks (set at `0x80053C84`, checked at
+  `0x80053B28`; the clock `0x80043C74` counts vertical blanks, handler `0x800166A0` on root counter 3). Bit 15 =
+  plays once (voices); music (bit 15 clear) loops and doesn't hold a box. A tick is 715 scanlines, a vertical
+  blank 263, so ticks = blanks x 263 / 715.
+- **In ACR:** the importer writes `missions/radio-ticks-moa.txt` (`<n> <ticks>`, all 250 lines; needs the boot
+  program, which the launcher's install now keeps); `acr_gen1_mspec.line_ticks`; `say()` in `acr_gen1_mspec.c`.
+  `radio_showing n` = line n's box is up (opening to closing), `radio_idle` = no box up and none waiting.
+  Examples: COM 151 (start) 65 ticks, COM 157 (out of area) 74, radio 3 (Lana's first line) 108.
 
 ## Stand-ins (guesses to check in play)
 
@@ -64,10 +181,20 @@ The aim box (range, up / down, left / right off the unit's facing) and the gun's
 - The pod's missiles leave 67 degrees up and fly straight along their heading (the missile stepper isn't read).
   From straight in front of the tank they hit the tank's own front; from behind and the sides they reach you.
 - The heavy guns' shot (class 7) isn't decoded: a plain shot at 700 a tick stands in.
-- mt-short's 8 direction weights are a reading of the bytes at module `0x800A8798`; left / right may be swapped
-  (ACG1PLUS live tests 89, 103).
+- The drones' left / right may be swapped (ACG1PLUS live tests 89, 103); it only swaps mirror-image commands.
+- A drone doesn't leave its floor (the game's floor-follow isn't read), so mission 2's "no floor: removed" rule
+  only fires where a drone is placed off a floor or its floor goes.
+- The light MT turns its step around when it is hit (audit a6): not found on the disc.
+- `turret-single`'s and the m15 heavy guns' shot (a kind that isn't decoded) is a plain shot.
+- The fixed guns turn their gun, not their whole body as on the disc (the look only).
+- The target picker doesn't share targets out between team-mates as the engine's does (`0x8007931C`).
 - A unit's slot (for its think tick) is its number in the fight.
-- Radio lines stay 3 seconds for `radio_idle` (the radio's own timing isn't read).
+- Radio: the voice is counted from the moment its box opens; the disc's CD seek before the voice starts isn't
+  counted (a line may stay a few ticks longer on the PS1). Imports without `radio-ticks-moa.txt` (or without the
+  boot program) give every line about 3 seconds.
+- Smoke and burn on units (chat 4e): your WR-RS7 makes a unit smoke, your WG-FGI-00 sets it burning (100 steps of
+  1/16 of the hit, no defence). No enemy carries either in MoA's missions.
+- Sounds, music and fades are logged only; **parts are given** (pickups) and **Ravens are hidden** (PR #171).
 - Wrecks that keep smoking (m15) are drawn as a grey puff every 8 ticks (matched by eye).
 
 ## Not done (for chat 4)
@@ -78,15 +205,54 @@ The aim box (range, up / down, left / right off the unit's facing) and the gun's
   `turret-b` (its range is a placement field nobody has traced: ACG1PLUS live test 101), `drone-missile`, `emitter-3`, `vehicle` (routes), and
   the four flyers (`flyer-gun-missile`, `hover-gun-shell`, `heli-gun-bomb`, `flyer-indoor`), which need a flying
   mover. Until a kind is played, its units keep the old MT / turret brain.
-- **Conditions:** `hook_event` (route ends, watchers: the vehicles aren't played). Event points are imported now
-  (`point` lines in `sections.txt`) and `player_in_box`, `point_gone`, `remove_point` work; pickups (using a point:
-  m2 / m8 / m9 / m12 hidden parts, m9's container) and watcher points (class 0xF4) aren't played.
-- **Actions:** `keep_alive`; `respawn_off` and placement flag `0x10` (respawning; m2).
+- **Conditions:** all of the format's are played. `hook_event` only has callers in mission 2 so far (missions 7
+  and 13 call the hook from route ends: the vehicles aren't played).
+- **Actions:** `keep_alive`.
+- **Solid props** (event points of classes 0x2C-0x2E; mission 2 has eight, missions 12 and 14 some): things that
+  pop with an effect when something bumps into them. Not imported, not drawn, not solid here.
 - **Spawning by trigger zone** (placement flag bit 0): treated as spawning by section.
-- **Out of area** (area boxes = event points of class 249) and the pause dialog's quit.
+- The pause dialog's quit.
+- **Done (chat 4e): out of area.** Area boxes = event points of class 249. Each sets its bit
+  while you're inside (box number = the point's byte 6); inside box 0 but outside boxes 1 and 2 is out of
+  area: COM 157 and the mission fails (`0x80052604`, `0x8005273C`, m2 `0x800A3408`). Outside box 0 is never
+  out of area (m2's factory floor). **Corrected in chat 4g:** ten missions have the boxes (1-8, 13, 15: the same
+  routine in each module), and the corners are 16-bit sums that can wrap round. Mission 8's outer box is not empty
+  after all, so **mission 8 can end out of area**; mission 1's outer box only works with the wrap. A mission's own
+  rule is tested first (the pass order `0x80052608` hook, `0x80052610` boxes, `0x8005273C` test), so mission 1's
+  sea ends with COM 158, not "Out of area".
+- Shot-proof objects (+0x32 value 4, skipped by the shot sweep `0x8007A310`): only mission 3 sets it
+  (`0x800A21B4` / `0x800A21F0`), on an object that rises while it is set (its cannon `guess`).
 - **Sounds and music:** the missions engine's sound and music numbers aren't matched to the import's sounds yet
   (logged as `mission spec: sound 35`, `music 39`).
 - Mission 1's own target picker; the final boss's own routines (m19); the enemy-AC shot tables.
+
+## Mission 12 and target sharing (chat 4c, 2026-12-01)
+- **Allied MT** (12:2): the light MT's code (state, think, per step, gun, hit, command table all identical) with
+  team 4 and its own picker `0x800A2718` that excludes "team 5" instead of its own team; nothing is ever team 5,
+  so on the disc an ally goes for the nearest machine of any side, the player included. MoA shots have no sides
+  either (sweep `0x8007A310` skips only the shooter). **ACR keeps sides** (owner decision): allies are battle team
+  0 and use `mt-7000` like the enemies. Source: ACG1PLUS `enemy-units.md` §2, §8c-ally.
+- **`unit_pick`** = the engine picker `0x8007931C` with its sharing: half-distance × (1 + team-mates already on that
+  target) ÷ team-mates, when there are two or more. Team-mates = active units of the same side (enemy ACs will
+  count once the enemy-AC player exists).
+- **Light MT target**: picked when it thinks (its think calls the picker first, m12 `0x800A22B8`) or when it has
+  none / it is gone (stand-in: the disc keeps the old pointer until the next think).
+- **Mission 12's timing**: line 101 at `ticks_after_control` 20 (M+0x12 is 0 on the release tick and +1 at the end
+  of every pass, `0x800527D4`); lost: line 59 nineteen ticks after the event, then `radio_idle` → 158 + failed;
+  once lost, the win can't fire (the hook stops checking the targets).
+- Real-map check (sandbox, not committed): 9 units, sides right; with the player idle the enemies beat the allies
+  (2 lost after ~18-20 s, the third ~75 s); win and fail run as above. The sandbox harness gives units the
+  turret brain unless told they walk (the game does that from the model's animations, `demo_units.c`).
+
+## Why the other missions aren't full yet (after chat 4c; m12 is full since chat 4c)
+
+| Mission | What it still needs |
+|---|---|
+| m1 | read in full in chat 4g (ACG1PLUS `moa-m01.json`, PR #60); to build: see "Mission 1: what to build" below |
+| m5 | `drone-missile`, an enemy AC |
+| m13 | route vehicles (they call the hook), a flyer |
+| m3, m4, m9, m10 | flyers and enemy ACs (m10 and m8 also `turret-b`, whose range is known now: 5,000 / 8,000) |
+| m6, m7, m8, m11, m14, m16-m19 | enemy ACs (m6 `big-mt`, m7 a vehicle and `emitter-3`, m17 `keep_alive`) |
 
 ## Adding a mission (chat 4)
 
@@ -97,7 +263,8 @@ The aim box (range, up / down, left / right off the unit's facing) and the gun's
    `run_action()` (`acr_gen1_mspec.c`).
 3. Add a test with a made-up map to `tests/test_gen1_mspec.c` (no game data in tests): its win path and at least
    one fail path.
-4. Remove the map's hand-written case from `acr_gen1_mission.c` (it no longer runs once the spec is `full`).
+4. The map's hand-written case in `acr_gen1_mission.c` no longer runs once the spec is `full`; it stays as the
+   fallback for `ACR_MISSION_SPECS=off`.
 5. Play it with `ACR_MISSION_SPECS=all` before marking it full, and compare with the real game (the log prints
    what the spec did: `mission spec: ...`).
 
@@ -109,3 +276,65 @@ MoA is finished, a mission kill does nothing. When the Final Mission (19, the en
 won, `arena_mission_game_end` -> `acr_gen1_arena_game_end`: every hidden Raven comes back unbeaten (first win pays as
 usual), Nine-Ball (rank 1) leaves the list for good, and MoA counts as finished. Disc addresses and the reasoning:
 `docs/ARENA.md` "Ravens beaten in missions". (Chat 4's default-win version was not the game's rule.)
+
+## Mission 1: what to build (chat 4g, 2026-12-02)
+
+Defend Submarine was read in full on the disc (ACG1PLUS PR #60: `specs/moa-m01.json`, `enemy-units.md` §8a / §8d).
+The spec is **not copied here yet**: a full spec is played at once, and these pieces are still missing. Each has
+its disc address in the spec or in `enemy-units.md`.
+
+| # | Piece | Where it goes |
+|---|---|---|
+| 1 | **Helicopter** `heli-gun-bomb`: a flying mover (60 a tick, 1,500-2,500 above the floor / sea), the flyers' think and weighted commands, the gun (a shot every tick, 20-shot bursts) sharing its counter with the drop; the drop = 8 bombs that fall (8 a tick faster each tick, up to 500), direct hits only | `k_kind_rules` + a new brain in `acr_gen1_battle.c`; a falling shot kind |
+| 2 | **Aim markers** `aim-marker` (type 6, placements 7-9, no model): units with no body on the player's side that can't be hit, so the enemy has the submarine to fire at; the platform skips model-less placements today (`demo_units.c`) | `demo_units.c`, `acr_gen1_mspec_start` |
+| 3 | **Mission 1's picker**: the player counts four times closer, and is never picked while standing in section 59 or 60 | `unit_pick` (per rule) |
+| 4 | **Wrecks**: a destroyed gun makes its wreck placement (`arg2`: 10 -> 14, 11 -> 13, 12 -> 15) on its own spot; the wrecks smoke every 8th tick | `kind_cannon` / `kind_launcher` death, `spawn` |
+| 5 | **Launcher with 6 missiles** a volley on this map (4 on mission 15) | a `k_kind_rules` row for 1:3 |
+| 6 | **Cutscene leftovers**: a skipped cutscene must still show its `radio` lines and send its `sections` commands (new lists in the spec) | `acr_gen1_mspec.c` parse + `run_action` (cutscene) |
+| 7 | **Player start** `rides_lift`: placement 0 on lift 58, hatch 57 opened, the lift sent up, the start sequence held until it arrives | `main.c` (map 1 has its own start today), `section_command` for lifts |
+| 8 | **Ship steering** (`steer` on the `ship` gimmick): the cruiser comes alongside piece 55 and stays | `acr_gen1_gimmick.c` ships |
+| 9 | **Hull**: pieces 55 / 54 break without ending the mission; piece 56: 41 ticks, then COM 158 (from cutscene 1) and failed at once | events are in the spec; the explosions are cosmetic |
+| 10 | "Standing on the hull": `player_in_section` plus within 10 of the floor height | `cond()` (a note on the condition today) |
+
+Then `docs/missions/PLAYTEST-m01.md` (style: PLAYTEST-m02.md) and a made-up-map test (win, the fall, the hull).
+
+### Built in chat 4h (2026-12-02): every piece but the helicopter (1) and the explosions (9)
+
+The spec is still not copied (the helicopter is missing). What each piece does now, and where it comes from:
+
+| # | Now | Source |
+|---|---|---|
+| 2 | `aim-marker` kind: the unit joins with no model and AP 0 (the platform used to drop it), gets `ghost` = 1 and the player's side. Units' pickers can choose it; no shot, blast, blade, lock, body or the radar sees it | handler `0x800A3D3C` (team 1, +0x32 = 1); what +0x32 switches off is a `guess` |
+| 3 | `PICK_M1` on a kind rule: after the sharing, an AC on the player's side counts score >> 2, and is skipped while its section is 59 or 60. Used by the m1 cannon and launcher rows (the helicopter in job 2) | `0x800A2DC0`, read again in chat 4h: limit >> 2 against the half-distance (`0x800A2DFC`, `0x800A2EA4`), the player test `0x800A2F34`-`0x800A2F60` |
+| 4 | A unit kind with `"wreck": "placement"` (new spec key): once destroyed, placement `arg2` (object +0x106) is made on its spot with its angles and rides what the gun rode; then arg2 = 255. The effect `wreck_smoke` (new, `"types": [4, 5]`) makes those types smoke while they stand | `0x800A3220` / `0x800A376C` -> `0x8007ECEC`; smoke `0x800A3A0C` / `0x800A3BA4` (the same numbers as m15's, drawn by `fx.c`) |
+| 5 | Kind rule row `1:3`: 6 missiles a volley, 8 apart, then 200, first after 200, wake 12,500 | `enemy-units.md` 8a (`0x800A3988`, `0x800A3710`) |
+| 6 | A cutscene's `"radio"` lines are said in order when it is skipped, and its `"sections"` commands are sent, each part then moved on by the ticks the cutscene had left after the command | track words 1009 (`moa-m01.json` cutscene 0) |
+| 7 | `"rides_lift": n`: the platform puts the player at placement 0 (only when the spec plays); the intro's lift command carries everyone on the player's side standing over the lift. The lift is then **locked**: the player's touch, button or "use" no longer flips it; the script's command still does | lift messages `0x800A4570` (0x8100 from the player or 0x8200 -> flip `0x800A44D0`; other commands ignored), read in chat 4h. The lock is the **owner's decision (2026-12-02)**, not the game's |
+| 8 | `"steer"` on a ship gimmick: `acr_gen1_mspec_gimmicks`, called before the moving parts move | `0x800A6058`-`0x800A615C`, read in chat 4h. **Correction:** `0x80015168(n)` is `(rand() + rand() - 0x8000) * n >> 15` (read in chat 4h), so the jitter is -500..+500, most often near 0, not "under 500" as the spec says |
+| 10 | Condition `"player_on_floor": 10` (new spec key): the player's feet within 10 of the floor under them, either way | `0x800A66A8` compares object +0x0A with +0x2C; ACR's `acr_gen1_stage.h` already names +0x2C the floor under the AC (`0x8007C964` / `0x800792BC`) |
+
+Still guesses: whether the lift has arrived when the intro ends (ACR runs it on for the 120 ticks the cutscene had
+left; if it hasn't, it finishes in the first ticks of control); the cannon's sight line counting as clear while the
+engine's section `0x801DFAC0` is 59 or 60 is **not played**; the hull-lost ending leaves after the usual 100 ticks
+(the game sets the countdown to 1 after its 300-tick film, so ACR keeps COM 158 on screen instead).
+**Piece 1, the helicopter (job 2, same day):** kind `heli-gun-bomb`, brain `ACR_GEN1_BRAIN_FLYER`, `kind_heli` in
+`acr_gen1_battle.c`. Read on the disc in chat 4h (module 1): handler `0x800A2D20` (counter 20, wait 2, team 2), state
+`0x800A20E0` (armed: by distance 5,000 / 250), movement `0x800A15D8` with its step `0x800A1DAC` (turn, push 2,048 a
+tick, flat speed capped at 3,840, brake 128 via `0x80014790`; height: sink +256 to 9,600 at 2,500 up or toward a goal
+below while 1,500 up and vy under 1,201, else climb -128 to -2,560), command angles `0x800A0EF0`, think `0x800A297C`
+(weights and commands `0x800ABF90`-`0x800ABFDF`, goals `0x800A2838`: +-4,000, 0..1,999 above), per step
+`0x800A256C`, gun box `0x800A2314` (10,000, 0..+320, +-512, turns 32), drop box `0x800A24B0` (4,000, 128..1,024 below,
++-768). Bombs: `acr_gen1_shot.bomb` (8 a drop, 70 a tick along the aim, +-255 spread `guess`, 256..767 down, a
+quarter of the helicopter's own speed; fall +8 a tick to 500; direct hits only). The gun takes the placement's first
+attack pair, the bombs the second (disc +0x1A, +0x1D; runtime record +0x1E / +0x21, `0x800A27A4`). **Correction:**
+the platform now reads a placement's two impacts as the two bytes of word 14 (it took the whole word: 255 for the
+flyers of maps 1, 3, 6, 9, 10, 13; every other placement on the disc is unchanged). Not played: the heavy-hit fall
+and the crash (`0x800A1ACC`: it explodes where it is), walls (it flies through them), the turn rate's source
+(90 a tick from its chunk 12 entry, `guess` on the word). Seen in the made-up test: from where it usually arms, its
+bombs fall short (they only reach about 400-1,000 ahead), so a drop mostly hurts a player under it.
+
+For job 3 the copied spec needs these keys added (and ACG1PLUS's copy too): `"wreck": "placement"` on types 2 and 3,
+`"wreck_smoke"`'s `"types": [4, 5]`, and `"player_on_floor": 10` in the win's `when`.
+Tests: `tests/test_gen1_mspec.c` `test_m1_pieces` (a made-up map shaped like the mission: the start, the cruiser
+coming alongside, wrecks, the picker, the win, the fall, the hull).
+

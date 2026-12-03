@@ -409,13 +409,20 @@ with radio line 159 until **the generator** (area 285) is destroyed; 155
 controller, `li a0, 0` before 0x80077D28) gives area 285 the handler
 `0x800A2804`: message 0x8000 (a hit; the damage at its +2) comes off data
 +0 (3,000); at 0 the area breaks (`0x800A2708`, effects) and
-`0x80090934(+6, +7, +8, +10)` sends (kind 1, message 2) to game area 153:
-message n is 0x8200 + n - 1, so 2 = unlock and open for good (153 and its
-partner 154). Map 2 has two of the same kind: 69 (2,000) opens door 141
-and 70 (2,000) opens door 72 with message 1 (0x8200, open; that skips the
-lock). acr-import writes them as `breakable` lines (kind 1 only; many
-other areas use the same handler with no message: the sub's hull, map 4's
-blocks..., left out). The engine (`acr_gen1_gimmicks_hit`): shots that
+`0x80090934(+6, +7, +8, +10)` runs its stored event: kind (+6), a (+7), b
+(u16 +8), c (+10), d (+11). **Corrected 2026-11-30 (chat 4b, dispatcher
+read at `0x80090990`):** kind 1 shows line c (160, "Gate lock unlocked")
+and **unlocks** a doors from game area b by clearing their locked line
+(door data +6). It sends no 0x8200 / 0x8201: nothing opens, the doors are
+then opened the usual way (used with the blade button, or on approach).
+Map 0: a 2 from 153 (the pair 153 / 154). Map 2: 69 (2,000 HP) unlocks
+door 141 and 70 (2,000) door 72, a 1 each; its production line (143, 3,000
+HP) is kind 9: it calls the mission's hook with b = 0. (The earlier
+reading here, "message n is 0x8200 + n - 1, 2 = unlock and open for good,
+1 = open", was wrong: a is a count.) acr-import writes them as
+`breakable` lines with the whole event (kinds 0, 1, 9, 10; many other
+areas use the same handler with no event: the sub's hull, map 4's
+blocks...). The engine (`acr_gen1_gimmicks_hit`): shots that
 meet the stage within 100 of the box and blade swings within reach ahead
 hit it; broken, its area is put 30,000 below (stand-in for its removal).
 

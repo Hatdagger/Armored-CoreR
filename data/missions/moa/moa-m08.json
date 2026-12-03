@@ -55,7 +55,17 @@
   {
    "point": 6,
    "role": "pickup",
-   "note": "hidden part WX-ED2 (inventory 212), COM 164"
+   "once": true,
+   "do": [
+    {
+     "message": 164
+    },
+    {
+     "give_part": 212
+    }
+   ],
+   "note": "hidden part WX-ED2 (inventory 212): COM 164; not there if you own it or the shop offers it",
+   "src": "code + data (the point's stored event; mission 2's pickup code 0x800A326C / 0x800A30E8, the same in missions 8, 9, 12, 18)"
   },
   {
    "point": 3,

@@ -1373,6 +1373,23 @@ static void save_path(char *out, size_t size) {
 /* A save file: the garage, then [missions], then the arena ranks after this line. */
 #define ARENA_MARK "\n# ---- arena ----\n"
 
+/* A save from before Master of Arena's story, just read into
+ * missions_record() (acr_gen1_moa_adopt, acr_gen1_missions.h): the story
+ * starts at its beginning, or is finished if that save's game was
+ * (moa_cleared in `arena_text`, the save's arena part; NULL none). Without
+ * this, a save that had won Eliminate Fugitive on the old open list showed
+ * MASTER OF ARENA crossed out for good. */
+static void story_adopt_old_save(const char *arena_text) {
+    const char *c_ = arena_text ? SDL_strstr(arena_text, "moa_cleared") : NULL;
+    const char *e_ = c_ ? SDL_strchr(c_, '=') : NULL;
+    const int cleared_ = e_ && SDL_atoi(e_ + 1) != 0;
+    if (!acr_gen1_moa_adopt(missions_record(), cleared_)) return;
+    SDL_Log(cleared_ ? "save: from before Master of Arena's story, its game finished: every mission stays listed"
+                     : "save: from before Master of Arena's story: the story starts at its beginning "
+                       "(earlier Master of Arena wins are kept as moa_before)");
+    missions_story_adopted();
+}
+
 /* Loads the save, or starts a new one from the starting AC. */
 static int g_start_parts[SLOT_COUNT];   /* the starting AC (a new game's build) */
 static void hangar_fresh(void);
@@ -1401,6 +1418,7 @@ static void hangar_open(const int start[SLOT_COUNT]) {
     if (arena_part) *arena_part = 0;
     const int ok = text && acr_gen1_save_read(&g_hangar, text);
     if (ok) acr_gen1_mission_record_read(missions_record(), text);   /* the save's [missions] */
+    if (ok) story_adopt_old_save(arena_part ? arena_part + sizeof ARENA_MARK - 1 : NULL);
     if (ok) acr_gen1_builds_read(&g_builds, text);                    /* ... and its [build]s */
     SDL_free(text);   /* (the arena keeps its own arena.toml while playing) */
     if (ok) return;
@@ -1463,6 +1481,22 @@ static int hangar_save(void) {
     return ok;
 }
 
+/* A hidden part isn't in its mission when you own it or the shop offers it:
+ * its point is removed as the mission loads (MoA mission 2 0x800A3228:
+ * owned 0x80036FEC[part] or shop stock 0x800370EC[part] not 0). */
+static void mission_hidden_parts(acr_gen1_battle *b) {
+    const acr_gen1_mspec *spec_ = b->mission.run.on ? b->mission.spec : NULL;
+    for (int k = 0; spec_ && k < spec_->pickups; ++k) {
+        int cat_, ix_;
+        if (!spec_->pickup[k].part || !acr_gen1_owned_part(spec_->pickup[k].part, &cat_, &ix_)) continue;
+        const int owned_ = g_hangar.owned[cat_][ix_] != 0;
+        if (!owned_ && !acr_gen1_shop_offers(&g_hangar, &g_catalog, (acr_gen1_category)cat_, (unsigned)ix_)) continue;
+        acr_gen1_mspec_remove_point(b, spec_->pickup[k].point);
+        SDL_Log("mission spec: the hidden part at point %d isn't here (%s)", spec_->pickup[k].point,
+                owned_ ? "you own it" : "the shop offers it");
+    }
+}
+
 /* SYSTEM > LOAD: the saved garage again, if there is one. */
 static int hangar_load(void) {
     char path[1200];
@@ -1477,6 +1511,8 @@ static int hangar_load(void) {
         acr_gen1_mission_record_read(missions_record(), text);
         acr_gen1_builds_read(&g_builds, text);
         if (arena_part) arena_read_text(arena_part + sizeof ARENA_MARK - 1);   /* the save's arena ranks */
+        story_adopt_old_save(arena_part ? arena_part + sizeof ARENA_MARK - 1 : NULL);
+        missions_mail_check();
     }
     SDL_free(text);
     if (ok) g_hangar = h;
@@ -1697,6 +1733,37 @@ static void draw_menu_part(const char *kind, int index, int ph, float hx, float 
     for (int j = 0; j < 4; ++j) viewm[4 * j] = -viewm[4 * j];
     acr_render_view3d(x, y, w, h, proj, viewm, NULL);
     demo_object_draw(o, menu_part_size(o, (float)w / (float)h), (float)tick * 0.02f, MENU_PART_PITCH, &g_light);
+}
+
+/* A mission's hidden parts: the part itself lying on the ground at its
+ * point, turning slowly, PICKUP_GROW x its real size so it is easy to see
+ * (owner, 2026-12-02; the disc's own look isn't read). Garage models
+ * (models/menu/<kind>/NN), loaded once each. */
+#define PICKUP_GROW 1.3f
+static void draw_pickups(const acr_gen1_battle *b) {
+    enum { KINDS = 11, SLOTS = 8 };
+    static const char *const k_kinds[KINDS] = {
+        "core", "booster", "head", "arms", "blade", "hand", "back", "generator", "fcs", "legs", "option" };
+    static demo_object objs[SLOTS];
+    static int loaded_part[SLOTS];
+    if (!b->mission.run.on || !b->mission.spec) return;
+    for (int k = 0; k < b->mission.spec->pickups && k < SLOTS; ++k) {
+        int16_t pos[3];
+        const int part = acr_gen1_mspec_pickup_at(b, k, pos);
+        int cat = 0, ix = 0;
+        if (!part || !acr_gen1_owned_part(part, &cat, &ix) || cat < 0 || cat >= KINDS) continue;
+        if (loaded_part[k] != part) {
+            if (objs[k].ok) demo_object_free(&objs[k]);
+            SDL_zero(objs[k]);
+            loaded_part[k] = part;
+            if (!demo_object_load(g_import_dir, k_kinds[cat], ix, &objs[k])) objs[k].ok = 0;
+        }
+        if (!objs[k].ok) continue;
+        const float size = 2.0f * objs[k].radius * ACR_GEN1_MODEL_SCALE * PICKUP_GROW;
+        const float spin = (float)SDL_GetTicks() * 0.0008f;
+        demo_object_draw_at(&objs[k], size, spin, 0.0f, (float)ACR_GX(pos[0]), -(float)pos[1] + size * 0.5f,
+                            (float)pos[2], &g_light);
+    }
 }
 
 /* The hangar main menu: the room in 3D around the player's own AC
@@ -2473,6 +2540,7 @@ int main(int argc, char **argv) {
     arena_set_profile_drawer(arena_draw_profile_ac);
     arena_set_paint_drawer(arena_draw_profile_paint);
     missions_init(dir, &g_hangar, &g_catalog);
+    if (missions_mail_check()) hangar_autosave();   /* Master of Arena's mail that is due (a new save: the first) */
     controls_load();
     controls_ui cui;
     controls_open(&cui);
@@ -2750,6 +2818,7 @@ int main(int argc, char **argv) {
                                        : ACR_GEN1_CRUISE_HEAVY_PCT);                    \
     } while (0)
     #define SETUP_FIGHTERS() do {                                                         \
+        battle.gim.stage = 0;   /* the map's moving parts read afresh, all shut (a retry kept the last fight's) */ \
         for (int i_ = 0; i_ < acr_gen1_battle_fighters(&battle); ++i_) SETUP_FIGHTER(i_); \
         battle.targeted = 0;                                                              \
         if (battle.count > 2) coop_spawn(&battle);                                        \
@@ -2763,6 +2832,13 @@ int main(int argc, char **argv) {
         demo_units_join(&g_units, g_import_dir, g_stage_on && (!g_rogue_fight || (g_rogue_fight == 3 && missions_solo())) \
                         ? g_stage_id : -1, &battle,                                       \
                         g_stage_on ? &g_stage.collision : NULL);                          \
+        mission_hidden_parts(&battle);                                                    \
+        /* A spec whose player starts on a lift (m1, rides_lift): placement 0, \
+         * on the lift inside the hull; the skipped intro raises it (mspec). */ \
+        if (g_stage_on && demo_units_spec() && demo_units_spec()->rides_lift >= 0 &&     \
+            g_stage.record0_ok && battle.mission.run.on)                                  \
+            spot_spawn(P, def, &(acr_gen1_mission_spot){ g_stage.record0[0], g_stage.record0[1], \
+                                                         g_stage.record0[2], (uint16_t)g_stage.record0[3] }); \
         /* Armored-CoreR missions: the variant's rule, and P4 Alternate layout's          \
          * starts and drones (acr_gen1_missions.h). */                                    \
         g_mission_units.objects = 0;                                                      \
@@ -3825,6 +3901,7 @@ int main(int argc, char **argv) {
                     char note_[96] = "";
                     if (!booked_) SDL_strlcpy(note_, "PARTNER LEFT: THE FIGHT DOESN'T COUNT.", sizeof note_);
                     else if (!arena_) {
+                        missions_set_together(1);
                         if (missions_fight_over(res_, battle.f[me_].ap, battle.f[me_].ap_max,
                                                 acr_gen1_mission_ammo_cost(&battle.f[me_]), bonus_)) hangar_autosave();
                         hangar_touched();
@@ -3894,6 +3971,7 @@ int main(int argc, char **argv) {
                 if (was_mission_) {
                     /* The income and expense report: the player's AP and the
                      * rounds fired are what the bill is figured from. */
+                    missions_set_together(coop_);
                     if (missions_fight_over(res1_, coop_ && g_split_left[0] ? g_split_quit_ap[0] : battle.f[0].ap, battle.f[0].ap_max,
                                             acr_gen1_mission_ammo_cost(&battle.f[0]), bonus_))
                         hangar_autosave();
@@ -3902,6 +3980,7 @@ int main(int argc, char **argv) {
                 } else if (was_arena_) {
                     if (!g_net) g_net_paint_on[1] = 0;   /* a community build's paint (above) */
                     if (arena_fight_over(res1_)) hangar_autosave();
+                    if (!g_split_coop && missions_arena_done(arena_moa_rank(), arena_take_first_moa_win())) hangar_autosave();   /* MoA chapters 14-20 */
                     hangar_touched();   /* auto save off: a loss changes the record too */
                 }
                 if ((was_arena_ || was_mission_) && g_split_coop) {   /* split screen co-op: back to two fighters */
@@ -4133,6 +4212,7 @@ int main(int argc, char **argv) {
             }
             if (pgr == PG_TOGETHER || pgr == PG_SOLO) { missions_go(); mcmd = MC_SORTIE; }
             if (mcmd == MC_LEAVE) { mode = 0; gui.screen = 0; g_split_coop = 0; }
+            if (mcmd == MC_NONE && !g_split_coop && missions_take_chain()) mcmd = MC_SORTIE;   /* MoA: 18 won -> 19 */
             if (mcmd == MC_SORTIE) {
                 /* The garage's AC on the mission map against the mission's
                  * opponent (P4: the Nest examiner, the user's card build,
@@ -4494,6 +4574,7 @@ int main(int argc, char **argv) {
             if (d == GA_NONE) d = script_action();
             if (mail_input(&mui, d)) mode = 0;
         }
+        if (missions_take_save()) hangar_autosave();   /* MoA: a mail read or arrived, the end of the game */
         if (mode == MODE_MAIL) {
             int pw = 0, ph = 0;
             SDL_GetWindowSizeInPixels(window, &pw, &ph);
@@ -4606,7 +4687,7 @@ int main(int argc, char **argv) {
                 if (arena_take_import()) { disc_pick_open(window); g_pp_picking = 1; }   /* hub PP ARENA, no disc yet */
             }
             if (gcmd == GC_MISSIONS) { missions_open(); mode = MODE_MISSIONS; }
-            if (gcmd == GC_MAIL) { mail_open(&mui); mode = MODE_MAIL; }
+            if (gcmd == GC_MAIL) { missions_mail_check(); mail_open(&mui); mode = MODE_MAIL; }
             if (gcmd == GC_CONTROLS) { controls_open(&cui); mode = MODE_CONTROLS; }
             if (gcmd == GC_VIDEO || gcmd == GC_AUDIO || gcmd == GC_AI) {
                 settings_open(&sui, gcmd == GC_AI ? SETTINGS_PAGE_AI : gcmd == GC_AUDIO);
@@ -4677,6 +4758,7 @@ int main(int argc, char **argv) {
             if (gcmd == GC_NEWGAME) {
                 hangar_fresh();
                 memset(missions_record(), 0, sizeof *missions_record());
+                missions_mail_check();   /* Master of Arena's first mail (chapter 0) */
                 g_options[0] = g_options[1] = g_hangar.options;
                 arena_new_game();
                 int fitted[SLOT_COUNT];
@@ -5808,9 +5890,9 @@ int main(int argc, char **argv) {
                         if (k_->hp <= 0 && broken_seen_[i_] != battle.gim.stage) {
                             broken_seen_[i_] = battle.gim.stage;
                             const int d_ = acr_gen1_door_find(&battle.gim, k_->target);
-                            SDL_Log("stage %d: area %d broken; message %d to area %d (door %s, state %d)", battle.gim.stage - 1,
-                                    k_->game_area, k_->message, k_->target, d_ >= 0 ? "found" : "missing",
-                                    d_ >= 0 ? battle.gim.door[d_].state : -1);
+                            SDL_Log("stage %d: area %d broken; its event: kind %d, a %d, b %d, line %d, command %d (door %s, state %d)",
+                                    battle.gim.stage - 1, k_->game_area, k_->kind, k_->count, k_->target, k_->line, k_->cmd,
+                                    d_ >= 0 ? "found" : "missing", d_ >= 0 ? battle.gim.door[d_].state : -1);
                         }
                     }
                 }
@@ -5884,6 +5966,7 @@ int main(int argc, char **argv) {
             if (battle.mission.run.on) {   /* a mission played from its spec (acr_gen1_mspec.h) */
                 static uint16_t seen_radio, seen_out;
                 static uint32_t last_tick;
+                static int spec_line_up;   /* the radio box shows the spec's line */
                 const acr_gen1_mspec_run *r_ = &battle.mission.run;
                 if (r_->tick < last_tick) seen_radio = seen_out = 0;   /* a new mission */
                 last_tick = r_->tick;
@@ -5895,7 +5978,14 @@ int main(int argc, char **argv) {
                         SDL_snprintf(num_, sizeof num_, "(radio line %d)", r_->radio);
                         g_radio_until = 0;
                         radio_say(line_ ? line_ : num_);
+                        spec_line_up = 1;
                     }
+                }
+                /* The line stays as long as the mission's radio says (its
+                 * box's own life, chat 4f), not the 5 seconds of radio_say. */
+                if (spec_line_up) {
+                    if (r_->radio < 0) { g_radio_until = 0; spec_line_up = 0; }
+                    else g_radio_until = SDL_GetTicks() + 1000;
                 }
                 /* Sounds, music, fades, parts, Ravens: logged for now (the
                  * missions engine's sound and music numbers aren't matched to
@@ -5906,17 +5996,21 @@ int main(int argc, char **argv) {
                     const int kind_ = r_->out[seen_out % ACR_GEN1_MSPEC_OUTBOX].kind;
                     SDL_Log("mission spec: %s %d", k_out_[kind_ < 7 ? kind_ : 0], r_->out[seen_out % ACR_GEN1_MSPEC_OUTBOX].v);
                     if (kind_ == ACR_MSO_RAVEN) arena_mission_raven(r_->out[seen_out % ACR_GEN1_MSPEC_OUTBOX].v);
+                    /* A part found in the mission: yours from this moment, whatever the mission's
+                     * end (the MoA disc adds it to the inventory at once and never takes it back;
+                     * acr_gen1_mspec.h "Using a point"). */
+                    if (kind_ == ACR_MSO_GIVE_PART) {
+                        int cat_, ix_;
+                        if (acr_gen1_owned_part(r_->out[seen_out % ACR_GEN1_MSPEC_OUTBOX].v, &cat_, &ix_)) {
+                            if (g_hangar.owned[cat_][ix_] < ACR_GEN1_OWN_MAX) ++g_hangar.owned[cat_][ix_];
+                            hangar_save();
+                            SDL_Log("mission spec: part found: category %d part %d, now %d owned", cat_, ix_, g_hangar.owned[cat_][ix_]);
+                        }
+                    }
                 }
-                /* Master of Arena ends with the Final Mission (19, confirmed by the owner; the disc checks
-                 * mission 19 too, mode-launch.md): the Ravens missions took out of the arena list come
-                 * back, Nine-Ball leaves it (docs/ARENA.md "Ravens beaten in missions"). */
-                static uint8_t game_end_done;
-                if (r_->tick < 2) game_end_done = 0;
-                if (!game_end_done && battle.mission.spec && battle.mission.spec->slot == 19 &&
-                    battle.mission.result == ACR_GEN1_MISSION_DONE) {
-                    game_end_done = 1;
-                    arena_mission_game_end();
-                }
+                /* Master of Arena's end now comes from its story, after the ending screen
+                 * (missions.c ending_done: the disc's 0x800571D0 runs only from the menu,
+                 * after Enter Factory + the Final Mission were won in story mode). */
             }
             if (battle.mission.map) {      /* the map's script: log each step it takes */
                 static acr_gen1_mission last_m;
@@ -6178,6 +6272,7 @@ int main(int argc, char **argv) {
             }
             demo_units_draw(&g_units, battle.units ? &battle : NULL, (float)SDL_GetTicksNS() / (float)ACR_GEN1_TICK_NS, &g_light);
         }
+        if (g_stage_on) draw_pickups(&battle);
         for (int g = -ARENA; g <= ARENA && !g_stage_on; g += 2000) {
             line3(v3((float)g, 0, (float)-ARENA), v3((float)g, 0, (float)ARENA), 52, 70, 76);
             line3(v3((float)-ARENA, 0, (float)g), v3((float)ARENA, 0, (float)g), 52, 70, 76);
@@ -6544,7 +6639,7 @@ int main(int argc, char **argv) {
                 }
                 for (int u = 0; u < battle.units && hs.others < BATTLE_HUD_MAX_OTHERS; ++u) {   /* mission units */
                     const acr_gen1_unit *un = &battle.unit[u];
-                    if (!un->active || un->down || un == tun) continue;
+                    if (!un->active || un->down || un->ghost || un == tun) continue;
                     hs.other[hs.others].dx = (un->x - ac.sx) / 64;
                     hs.other[hs.others].dz = (un->z - ac.sz) / 64;
                     hs.other[hs.others].up = -(un->y - ac.sy) / 64;

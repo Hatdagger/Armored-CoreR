@@ -565,7 +565,8 @@ int demo_stage_load(const char *dir, int id, demo_stage *out) {
          * (docs/research/gen1-stages.md, "Missions"); the target 2,500
          * ahead, facing back. Not 13 (record 0 is outside the map). Imports
          * from before 2026-11-23 have no objects.toml and keep the arena's. */
-        if (!fixed && acr_gen1_mission_map_ok(id) && id != 13) {
+        out->record0_ok = 0;
+        if (acr_gen1_mission_map_ok(id)) {
             SDL_snprintf(path, sizeof path, "%s/objects.toml", sdir);
             char *objs = load_text(path);
             const char *r0 = objs ? SDL_strstr(objs, "[[point]]\nrecord   = 0\n") : NULL;
@@ -587,11 +588,15 @@ int demo_stage_load(const char *dir, int id, demo_stage *out) {
                 p[0] = ACR_FX(p[0]);
                 p[3] = ACR_FYAW(p[3]);
                 const float a = (float)p[3] * (6.2831853f / 4096.0f);
-                SDL_memcpy(out->start[0], p, sizeof p);
-                out->start[1][0] = p[0] + (int32_t)(sinf(a) * 2500.0f);
-                out->start[1][1] = p[1];
-                out->start[1][2] = p[2] + (int32_t)(cosf(a) * 2500.0f);
-                out->start[1][3] = (p[3] + 2048) & 4095;
+                SDL_memcpy(out->record0, p, sizeof p);
+                out->record0_ok = 1;
+                if (!fixed && id != 13) {
+                    SDL_memcpy(out->start[0], p, sizeof p);
+                    out->start[1][0] = p[0] + (int32_t)(sinf(a) * 2500.0f);
+                    out->start[1][1] = p[1];
+                    out->start[1][2] = p[2] + (int32_t)(cosf(a) * 2500.0f);
+                    out->start[1][3] = (p[3] + 2048) & 4095;
+                }
             }
             SDL_free(objs);
         }

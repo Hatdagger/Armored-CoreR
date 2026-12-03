@@ -84,6 +84,7 @@ int acr_gen1_mission_wait(int map, int record);
  * exactly the records the scripts make later with 0x8007ECEC or a
  * cutscene's 1003). Those wait hidden; map 6's big MT waits shown. */
 #define ACR_GEN1_RECORD_LATE 0x40
+#define ACR_GEN1_RECORD_RESPAWN 0x10   /* a respawning placement: destroyed, it is made again (acr_gen1_mspec.h) */
 int acr_gen1_mission_wait_flags(int map, int record, unsigned flags);
 /* Maps 3 and 14: the mission clock at the start, in game ticks (0 none). */
 int acr_gen1_mission_clock_ticks(int map);

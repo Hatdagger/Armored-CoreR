@@ -42,6 +42,7 @@
 #include <stdint.h>
 
 #include "acr_gen1_garage.h"
+#include "acr_gen1_moa_flow.h"
 
 struct acr_gen1_fighter;
 
@@ -60,6 +61,7 @@ typedef struct acr_gen1_mission_info {
     uint8_t  playable;                  /* the engine can run it today */
     int32_t  time_ms;                   /* own missions: the time limit; 0 none */
     uint8_t  pages, pictures;
+    int8_t   offered[2];                /* MoA: the chapter window (first, last; -1 never), from the import */
     /* The opponent AC (own missions with one): parts by acr_gen1_slot
      * (ACR_GEN1_NO_PART none), option bits, 4 colours (0..63), names. */
     uint8_t  foe_set;
@@ -158,18 +160,54 @@ void acr_gen1_mission_settle(acr_gen1_hangar *h, acr_gen1_mission_report *r, int
 #define ACR_GEN1_MISSION_RECORD_MAX 48
 #define ACR_GEN1_MISSION_COUNT_CAP  999
 enum { ACR_GEN1_MISSION_DONE_BIT = 2, ACR_GEN1_MISSION_FAILED_BIT = 4 };   /* the game's T+20 bits */
+/* ACR's own bit: a Master of Arena mission won before its story was in the
+ * game (acr_gen1_moa_adopt). Kept in the save as moa_before; the story and
+ * the list's STATUS don't count it. */
+enum { ACR_GEN1_MISSION_BEFORE_BIT = 0x10 };
 
 typedef struct acr_gen1_mission_record {
     uint16_t sorties, successes, failures;
     uint8_t  n;
     char     id[ACR_GEN1_MISSION_RECORD_MAX][ACR_GEN1_MISSION_ID];
     uint8_t  flags[ACR_GEN1_MISSION_RECORD_MAX];   /* ACR_GEN1_MISSION_*_BIT */
+    acr_gen1_moa_story moa;                         /* Master of Arena's chapter, points, mail, end */
+    uint8_t  before_story;                          /* read from a save with no story in it (not saved): acr_gen1_moa_adopt */
 } acr_gen1_mission_record;
 
 /* A sortie of mission `id` ended. */
 void acr_gen1_mission_book(acr_gen1_mission_record *rec, const char *id, int success);
 /* The mission's flags (0 = never played). */
 unsigned acr_gen1_mission_flags(const acr_gen1_mission_record *rec, const char *id);
+
+/* ---- Master of Arena's story (acr_gen1_moa_flow.h) ---- */
+/* The chapter windows from the MoA rows of the list ("MOA-NN"). */
+void acr_gen1_moa_windows(const acr_gen1_mission_list *list, acr_gen1_moa_tables *t);
+/* A save from before Master of Arena's story (rec->before_story, set by
+ * acr_gen1_mission_record_read when the save has a [missions] section but
+ * no moa_chapter). Its Master of Arena results were made on the old open
+ * list, in any order, so they are no point in the story: with Eliminate
+ * Fugitive already won, chapter 0 would offer nothing and nothing could
+ * move it on.
+ * - `game_cleared` (the arena's moa_cleared: the game was finished): the
+ *   story is finished too, so every mission stays listed, as it was.
+ * - Otherwise the story starts at its beginning: each MOA-NN's completed
+ *   mark moves to ACR_GEN1_MISSION_BEFORE_BIT and its failed mark goes, so
+ *   the story offers them again as it reaches them. The totals (sorties,
+ *   success, failure) and every other game's missions are untouched.
+ * Returns 1 when the record changed. Safe to call on any record. */
+int acr_gen1_moa_adopt(acr_gen1_mission_record *rec, int game_cleared);
+/* Per mission completed / failed, from the record. */
+void acr_gen1_moa_marks_of(const acr_gen1_mission_record *rec, acr_gen1_moa_marks m);
+
+#define ACR_GEN1_MOA_MAIL_TEXT 1200
+typedef struct acr_gen1_moa_mail {
+    uint8_t set, pictures;
+    char sender[40], subject[40];
+    char body[ACR_GEN1_MOA_MAIL_TEXT];   /* the disc's markup kept: "@1".."@0", "%n" */
+} acr_gen1_moa_mail;
+/* Reads the import's mail-moa.toml into the triggers of `t` and the texts.
+ * Unused slots get kind 255. Returns how many mails were read. */
+int acr_gen1_moa_mail_read(const char *toml, acr_gen1_moa_tables *t, acr_gen1_moa_mail mail[ACR_GEN1_MOA_MAILS]);
 
 /* The save file's [missions] section (appended to acr_gen1_save_write's
  * text; acr_gen1_save_read skips it). Returns the length it needs. */

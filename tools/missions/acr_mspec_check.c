@@ -9,7 +9,8 @@
 
 #include "acr_gen1_mspec.h"
 
-static const char *const COSMETIC[] = { "skip:cutscene hook", "fx:map_sprites" };
+/* fx:solid_props: mission 2's eight things that pop when bumped (event points of classes 0x2C-0x2E). */
+static const char *const COSMETIC[] = { "skip:cutscene hook", "fx:map_sprites", "fx:solid_props" };
 
 int main(int argc, char **argv) {
     const char *game = argc > 1 ? argv[1] : "moa";
@@ -26,7 +27,12 @@ int main(int argc, char **argv) {
             bad = 1;
             continue;
         }
-        printf("%s-m%02d  %-24s %-7s %2d events", game, slot, s.name, s.full ? "full" : "outline", s.events);
+        /* A pickup is played as one more event: count it apart. */
+        printf("%s-m%02d  %-24s %-7s %2d events", game, slot, s.name, s.full ? "full" : "outline", s.events - s.pickups);
+        for (int k = 0; k < s.pickups; ++k) {
+            if (s.pickup[k].part) printf("  {pickup: point %d gives part %d}", s.pickup[k].point, s.pickup[k].part);
+            else printf("  {pickup: point %d}", s.pickup[k].point);
+        }
         int blocking = 0;
         for (int k = 0; k < s.notes; ++k) {
             int cosmetic = 0;

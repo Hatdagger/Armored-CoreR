@@ -72,6 +72,7 @@ static struct {
     int comm_was_beaten;                 /* the fight in hand was a rematch */
     char pin[48];                        /* the partner's offer, pinned on AS_PICK / AS_LADDER */
     int pin_on;                          /* the cursor is on it */
+    int first_moa_win;                   /* the last fight was a first win over a MoA main-arena opponent */
     } v;
     int stages[NSTAGE], nstages;
     acr_gen1_community comm;             /* the Community Arena's list (this update's) */
@@ -754,6 +755,9 @@ void arena_mission_raven(int rank) {
 }
 /* Master of Arena's game is finished (Final Mission won): the Ravens
  * missions took out come back unbeaten, Nine-Ball leaves the list. */
+int arena_take_first_moa_win(void) { const int w = A.v.first_moa_win; A.v.first_moa_win = 0; return w; }
+int arena_moa_rank(void) { return acr_gen1_arena_rank(&A.s, ACR_GEN1_ARENA_MOA); }
+
 void arena_mission_game_end(void) {
     if (acr_gen1_arena_game_end(&A.s)) save();
 }
@@ -789,7 +793,11 @@ int arena_fight_over(int result) {
     foe_name(f, A.v.pay_foe, sizeof A.v.pay_foe);
     SDL_zero(A.v.pay);
     A.v.pay.prize_id = A.v.pay.part_cat = A.v.pay.part_index = -1;
+    const int disc_ = acr_gen1_arena_holder(&A.s, A.v.fight_arena, A.v.fight_rank);
+    const int was_beaten_ = arena_beaten(A.v.fight_arena, disc_);
     const int booked = acr_gen1_arena_result(&A.s, &A.w, A.v.fight_arena, A.v.fight_rank, result == 1, &A.v.pay);
+    /* Master of Arena's story: +2 points for a main-arena opponent beaten for the first time (0x800BBFC8) */
+    A.v.first_moa_win = A.v.fight_arena == ACR_GEN1_ARENA_MOA && booked && A.v.pay.won && !was_beaten_;
     if (booked && A.v.pay.won && A.h) acr_gen1_arena_pay(A.h, &A.v.pay);
     save();
     A.v.arena = A.v.fight_arena;

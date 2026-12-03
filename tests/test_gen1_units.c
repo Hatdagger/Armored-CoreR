@@ -103,6 +103,31 @@ int main(void) {
     EXPECT(b.unit[0].ap == 5000 - 218);
     EXPECT(b.f[1].ap == 8384);
 
+    /* Smoke and burn on a unit (MoA 0x8007AF00, 0x8007E6A8): a burning hit
+     * sets 100 steps of the loss >> 4 (218 >> 4 = 13) with no defence; a
+     * smoking hit sets as many smoke steps as the attack, and costs nothing. */
+    {
+        static acr_gen1_battle c;
+        setup(&c);
+        c.f[0].weapon[0].burn = 1;
+        acr_gen1_unit v = mt(0, 3000, 2048, ACR_GEN1_BRAIN_NONE);
+        acr_gen1_battle_add_unit(&c, &v);
+        acr_gen1_battle_retarget(&c);
+        for (int t = 0; t < 100 && c.unit[0].ap == 5000; ++t) acr_gen1_battle_step(&c, none, fire);
+        EXPECT(c.unit[0].burn_ap == 13 && c.unit[0].burn_steps > 90);
+        for (int t = 0; t < 200; ++t) acr_gen1_battle_step(&c, none, idle);
+        EXPECT(c.unit[0].burn_steps == 0 && c.unit[0].ap == 5000 - 218 - 100 * 13);
+
+        setup(&c);
+        c.f[0].weapon[0].smoke = 1;
+        acr_gen1_battle_add_unit(&c, &v);
+        acr_gen1_battle_retarget(&c);
+        for (int t = 0; t < 100 && c.unit[0].ap == 5000; ++t) acr_gen1_battle_step(&c, none, fire);
+        EXPECT(c.unit[0].smoke_steps > 200 && c.unit[0].smoke_steps <= 218 && !c.unit[0].burn_steps);
+        for (int t = 0; t < 300; ++t) acr_gen1_battle_step(&c, none, idle);
+        EXPECT(c.unit[0].smoke_steps == 0 && c.unit[0].ap == 5000 - 218);
+    }
+
     /* Destroyed: the explosion's ticks, then gone; the target moves on. */
     b.unit[0].ap = 100;
     for (int t = 0; t < 60 && !b.unit[0].down; ++t) acr_gen1_battle_step(&b, none, fire);
@@ -165,7 +190,7 @@ int main(void) {
         u.motion = motion;
         acr_gen1_battle_add_unit(&b, &u);
         b.unit[0].state = ACR_GEN1_UNIT_AHEAD;
-        b.unit[0].state_ticks = 250;
+        b.unit[0].think_off = 1;                               /* hold the state: no decisions */
         for (int t = 0; t < 8; ++t) acr_gen1_battle_step(&b, none, idle);
         EXPECT(b.unit[0].anim == 1);
         EXPECT(b.unit[0].z / 64 == 42);                        /* 168 / 4 */
@@ -187,7 +212,7 @@ int main(void) {
     u = mt(0, 3000, 2048, ACR_GEN1_BRAIN_MT);
     acr_gen1_battle_add_unit(&b, &u);
     b.unit[0].state = ACR_GEN1_UNIT_AHEAD_L;
-    b.unit[0].state_ticks = 200;
+    b.unit[0].think_off = 1;
     while (b.unit[0].ap == 5000 && steps < 400) { acr_gen1_battle_step(&b, none, fire); ++steps; }
     EXPECT(b.unit[0].state == ACR_GEN1_UNIT_BACK_R);
 

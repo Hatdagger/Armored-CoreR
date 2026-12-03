@@ -843,7 +843,10 @@ static uint32_t object_tri_tex(const demo_object *o, int t) {
     return mi < ACR_MTL_MAX && o->mtl.m[mi].textured ? o->tex[mi] : 0;
 }
 
-void demo_object_draw(const demo_object *o, float size, float yaw, float pitch, const acr_lighting *light) {
+/* `at`: NULL in the garage's own space (y down), or the model's middle in
+ * the battle's world (y up). */
+static void object_draw(const demo_object *o, float size, float yaw, float pitch, const float at[3],
+                        const acr_lighting *light) {
     if (!o->ok) return;
     const float k = size * 0.5f / o->radius;
     const float cy = cosf(yaw), sy = sinf(yaw), cp = cosf(pitch), sp = sinf(pitch);
@@ -881,7 +884,8 @@ void demo_object_draw(const demo_object *o, float size, float yaw, float pitch, 
                 acr_light_color(light, (int32_t)(nx1 * 4096.0f), (int32_t)(ny2 * 4096.0f), (int32_t)(nz2 * 4096.0f),
                                 tex ? 128 : mt->r, tex ? 128 : mt->g, tex ? 128 : mt->b, col);
                 acr_vtx *out = &g_batch[n * 3 + j];
-                out->x = x1; out->y = y2; out->z = z2;
+                if (at) { out->x = at[0] + x1; out->y = at[1] - y2; out->z = at[2] + z2; }   /* garage space is y down */
+                else { out->x = x1; out->y = y2; out->z = z2; }
                 out->r = col[0]; out->g = col[1]; out->b = col[2]; out->a = 255;
                 out->u = v->uv[0];
                 out->v = 1.0f - v->uv[1];
@@ -890,4 +894,14 @@ void demo_object_draw(const demo_object *o, float size, float yaw, float pitch, 
         }
         if (n) acr_render_mesh(g_batch, n * 3, want, ACR_MESH_PS1_TEXEL);
     }
+}
+
+void demo_object_draw(const demo_object *o, float size, float yaw, float pitch, const acr_lighting *light) {
+    object_draw(o, size, yaw, pitch, NULL, light);
+}
+
+void demo_object_draw_at(const demo_object *o, float size, float yaw, float pitch,
+                         float x, float y, float z, const acr_lighting *light) {
+    const float at[3] = { x, y, z };
+    object_draw(o, size, yaw, pitch, at, light);
 }

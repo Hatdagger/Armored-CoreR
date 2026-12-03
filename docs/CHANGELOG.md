@@ -2,6 +2,108 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-02: Saves from before Master of Arena's story start it at the beginning (earlier wins kept on record)
+
+**Why.** Found while checking the landing below on screen. The story lists a mission only while its chapter
+window is open and it isn't won. A save made before the story has no chapter, so it reads as chapter 0, where
+only Eliminate Fugitive is offered. If that save had already won Eliminate Fugitive on the old open list (the
+first mission most people fly), nothing was offered: MASTER OF ARENA was crossed out, and chapter 0 has no
+arena gate that could move the story on. Stuck for good on every existing save that had flown it.
+
+**Now.** A save with a `[missions]` section but no `moa_chapter` is taken as "from before the story"
+(`acr_gen1_mission_record_read` sets `before_story`) and settled once as it is loaded: at the game's start, on
+SYSTEM > LOAD and for player 2's save (`story_adopt_old_save` in main.c -> `acr_gen1_moa_adopt`).
+- **Its game was finished** (`moa_cleared = 1` in the save's arena part): the story is finished too. Every
+  mission stays listed, as before the update.
+- **Otherwise the story starts at its beginning.** Each Master of Arena mission's completed mark moves to a
+  new mark kept in the save, `moa_before = ["MOA-00", ...]`, which the story and the list's STATUS don't count;
+  failed marks go. So Eliminate Fugitive is offered again and the story runs from chapter 0. Credits, parts,
+  arena ranks, the sortie totals and Project Phantasma's missions are untouched.
+- The save is written back straight away with AUTO SAVE on (it then has `moa_chapter` and is never adopted
+  again); with it off the game shows NOT SAVED and does the same again on the next load until it is saved.
+
+**Not done (a choice to review).** The other way would be to work out a chapter from the missions already won.
+Not done because the old list let them be won in any order, which fits no point in the story, and most were
+won under stand-in rules. `moa_before` keeps what is needed to do that later.
+
+**Seen** (headless): an old save with missions 0 and 15 won opens MASTER OF ARENA on Eliminate Fugitive (OPEN),
+the first mail arrives, and its save then reads `completed = []`, `moa_before = ["MOA-00", "MOA-15"]`; the same
+save with its game finished lists all 20, Eliminate Fugitive COMPLETED. `test_gen1_moa_flow` covers the stuck
+state, both outcomes, the save written and read back, and saves that must not be touched.
+
+**Way back.** Revert commit "Master of Arena's story: saves from before it are adopted, not left stuck". A save
+already adopted keeps working either way (`moa_before` is simply not read by an older build, which also drops
+it on its next save). To give one save its old marks back by hand: move the ids from `moa_before` to
+`completed` in the `.acrsave` file.
+
+## 2026-12-02: The mission list updates after each fight; a solo Enter Factory always leads on to the Final Mission
+
+**Why.** Two things seen while playing the landing below with no screen.
+1. After a fight the cursor went back to the mission flown, but the folder's rows were still the ones from
+   before the fight. With the story that meant: the mission just won stayed listed, newly offered ones didn't
+   show until the folder was closed and opened, and after Enter Factory -> Final Mission the cursor sat on the
+   Final Mission, which isn't a listed row. A then opened the Final Mission's briefing and flew it again,
+   where the disc offers Enter Factory again after a lost Final Mission.
+2. The Final Mission chain was switched off whenever a partner was connected (`g_gate`). That was written for
+   the old split screen. With the two hubs (#245) a partner is connected for the whole session, online too, so
+   Enter Factory flown **alone** skipped the Final Mission and went straight to the ending.
+
+**Now.**
+- `missions_fight_over` rebuilds the open folder once the story has moved (`refresh_folder` in missions.c) and
+  puts the cursor on the mission flown if it is still listed (on Enter Factory after the chain), else as near
+  its old place as the list allows.
+- The chain is off only for a fight **flown together** (`missions_set_together`, set by main.c before
+  `missions_fight_over`: 1 for an online co-op mission, the split screen co-op flag otherwise). Flown together,
+  Enter Factory is still booked as the finale with no Final Mission, as the stack had it for split screen.
+
+**Seen** (headless): from a chapter 21 save, Enter Factory won -> the Final Mission at once -> won -> chapter 22
+-> the ending -> every mission listed, cursor on the first. The same with two hubs up and player 2 idle in
+their hangar (GO SOLO on the partner step): chained and finished; player 2's hub untouched.
+**Not tried:** Enter Factory flown together (logic unchanged from the stack), real controllers.
+
+**Way back.** The list: revert commit "Missions: the list is rebuilt after each fight...". The chain rule:
+in `missions_fight_over` test `!g_gate` again instead of `!g_together`.
+
+## 2026-12-02: Master of Arena's story; Destroy Berserk MTs and Assist MTs as on the disc; hidden parts to find in missions
+
+**Why.** Fifteen pull requests of mission work (chats 4b to 4h: #172-176, #194, #231, #233, #235, #237, #238,
+#240-243) sat stacked on each other and none was on main, so none of it could be play-tested (testing is from
+main; claude/missions-roadmap.md "Phase 0"). Main had moved under them three more times since the last catch-up
+(#244 four stages, #245 the two hubs, #246 Rogue Arena text).
+
+**What is on main now.** Each piece has its own entry further down, with its own way back:
+- Mission enemies re-checked against the disc; hidden parts picked up in missions (and drawn as the part);
+  the mission hook, respawning enemies, watcher points; the small drones and walls.
+- **Destroy Berserk MTs (2)** and **Assist MTs (12)** play from their specs, with Eliminate Fugitive (0) and
+  Destroy Giant Tank (15) from before.
+- **Master of Arena's story**: the MASTER OF ARENA folder shows what the story offers at your chapter, its 20
+  mails arrive in MAIL, the two gifts, arena gates, Enter Factory -> Final Mission, the ending
+  (docs/MISSIONS.md "Master of Arena's story"). `ACR_MISSIONS_ALL=1` shows every mission for testing.
+- Smoke and burn on damaged mission units, out of area, the radio's own 8-line queue and line times, area
+  boxes with 16-bit corners.
+- **Mission 1 (Defend Submarine)**: every runner piece and its helicopter. Its spec is still an outline, so
+  the mission itself plays as before until the spec is copied in (the next mission job).
+
+**What the merge had to settle** (commit "Merge main into the mission stack (landing it on main)").
+- `arena.c`: main keeps each player's place on the Arena screens in `A.v`; the story's "first win over this
+  opponent" flag went in there.
+- `missions.c`: main gave each player their own copy of the MISSIONS screen (`g_ms[2]`); the story's tables,
+  mail text, mail pictures and per-sortie flags joined it. Player 2's copy starts with no sortie in hand. The
+  story's progress itself is in the mission record, which was already each save's own.
+- `main.c`: leaving MISSIONS goes to the hub the way main does it; the chain check stays.
+- This file: both sides kept.
+
+**Checked.** Builds with no new warnings; `ctest` 42/42; `acr-mspec-check moa` unchanged (0, 2, 12, 15 full;
+1 "nothing missing"). On screen with no display (claude/headless-testing.md), on the fuller import: missions
+0, 2, 12 and 15 start from their specs with their radio; mission 0 won -> the income and expense report ->
+chapter 1 -> the next mail; the story's end as in the entry above. The mission PRs themselves were only ever
+checked by their tests and builds: **play on a real device is still to do for all of it.**
+
+**Way back.** The whole landing is one merge on main: `git revert -m 1 <the merge commit of the landing PR>`
+takes all fifteen PRs and the two fixes above back out (saves written meanwhile keep working: an older build
+ignores the `moa_*` lines). One piece only: its own entry below. The story only, without a revert: run with
+`ACR_MISSIONS_ALL=1`.
+
 ## 2026-12-02: Rogue Arena three-pane screens back to their old text
 
 **Why.** Commit b2f24b9 (the last commit of PR #245) had made every letter on the Rogue Arena run hub and
@@ -391,6 +493,39 @@ when hosting or joining (docs/NETPLAY.md#partner-invites).
 - Command-line `--coop` / `--rogue-coop` hosting is unchanged.
 
 **Revert.** Revert this commit; `net_menu.c` / `garage.c` go back to separate LAN / ONLINE screens with mode rows.
+
+## 2026-12-02: Mission 1's helicopter (heli-gun-bomb) and its bombs (chat 4h job 2)
+
+**Why.** The last piece Defend Submarine's spec needed. Read on the disc in full: its think, flying, height band,
+gun and the drop of 8 bombs (`docs/missions/RUNNER.md`, "Piece 1, the helicopter").
+
+**What changes in play.** Nothing in the missions played by default until the spec is copied (job 3). One change
+does reach play now: placements' impacts are read as bytes. Only flying units have a second byte (maps 1, 3, 6, 9,
+10, 13); their impact was 255 and is now the game's (map 6's type 1: 2).
+
+**Way back.** Revert the PR. The impact reading alone: `demo_units.c`, raw word 14.
+
+## 2026-12-02: Mission 1's runner pieces: lift start, cruiser steering, wrecks, aim markers, its picker (chat 4h)
+
+**Why.** Defend Submarine (mission 1) was read in full (ACG1PLUS PR #60), but its spec can't be played until the
+runner has its pieces. This adds all of them except the helicopter (next job). Details and disc addresses:
+`docs/missions/RUNNER.md`, "Built in chat 4h".
+
+**What changes in play.** Nothing yet in the missions played by default: mission 1's spec is still an outline, so
+its hand-written rules play. New for every spec: skipped cutscenes now say their radio lines and send their map
+section commands (none of the current full specs lists any), `section_command` also flips lifts, and kind rules can
+use mission 1's picker. The platform now joins model-less aim markers when a spec asks for them, and reads
+placement 0 on every mission map (used only for a spec with `rides_lift`).
+
+**Also fixed.** A retry on the same mission map kept the last fight's moving parts (open doors, sailed ships, a
+broken hull); every fight start now reads them afresh (`SETUP_FIGHTERS` clears `battle.gim.stage`). Mission 1 needs
+this: its intro flips the lift, which would send an already raised lift back down.
+
+**Owner decisions (2026-12-02).** Mission 1 starts on the raised lift with the hatch open (the state the disc
+leaves when control starts); the lift is locked for the fight.
+
+**Way back.** Revert the PR. The lift lock alone: drop the `locked` tests in `acr_gen1_gimmick.c`.
+
 ## 2026-12-02: Hits no longer drawn on an AC standing beside the wall that stopped the shot
 
 **Why.** Player report: attacks looked like they went through walls when standing beside one. No damage
@@ -1351,6 +1486,135 @@ boosting and firing. All 37 tests pass. Not checked: two real devices.
 
 **Way back.** Revert the PR. Settings alone: read `map_side` again in `settings_load`. Online side alone: make
 `fight_world` use `g_settings.world_mirror` for `online` too (the desync comes back when the two differ).
+
+## 2026-12-02: Out of area: 16-bit box corners, and the mission's own rule goes first (chat 4g)
+
+**Why.** Reading Defend Submarine's module showed the area-box routine in ten mission modules (1-8, 13, 15), not
+three, and that it works its corners out as 16-bit sums (docs/missions/RUNNER.md "Not done", the out of area
+entry). Mission 8's and mission 1's outer boxes only come out right that way.
+
+**Now.** Spec missions use the wrapped corners: **Cavern Invasion (mission 8, an outline) can now end "Out of
+area"**; missions 2 and 15 are unchanged (their corners don't wrap). The out-of-area test runs after the
+mission's own events, as the disc's pass does.
+
+**Way back.** Revert the PR.
+
+## 2026-12-02: Mission radio lines wait their turn and stay as long as on the PS1 (chat 4f)
+
+**Why.** The missions engine's message boxes were read (docs/missions/RUNNER.md "Radio"): 8 boxes in a queue, a
+line stays while it types, at least 31 ticks more, and while its voice plays (the voice lengths are in the boot
+program). Chat 4e had read it as "no queue".
+
+**Now.** A line said while another is up waits (up to 8), the same line or one below a showing COM end line is
+dropped, and the end's COM lines clear the radio. Each line stays its own time (`missions/radio-ticks-moa.txt`,
+made on the next start from the disc's boot program; the launcher's install now keeps that one file). The
+start's COM line has rank 0 as on the disc. Spec missions' `radio_idle` / `radio_showing` timings follow.
+
+**Way back.** Revert the PR. Deleting `radio-ticks-moa.txt` puts every line back to about 3 seconds (queue kept).
+
+## 2026-12-02: Master of Arena's story: chapters, mail, Enter Factory -> Final Mission, the end (chat 4d)
+
+**Why.** The disc's mission flow was read (menu FDAT 206, engine FDAT 207, exe): the chapter windows, the points
+(4 per mission won, 2 per new arena opponent beaten), the jumps and arena-rank gates, the chained Final Mission,
+the ending, the mail triggers. Details: docs/MISSIONS.md "Master of Arena's story".
+
+**Now.** The MASTER OF ARENA folder lists only what the story offers (`ACR_MISSIONS_ALL=1` lists all for
+testing). MoA's 20 mails (new import file `missions/mail-moa.toml`, made on the next start) arrive in MAIL.
+Winning Enter Factory starts the Final Mission at once; no report for either. Winning it shows an ending
+stand-in, then the game is finished and every mission can be replayed (owner). The arena's game end moved from
+the fight to after the ending. Saves keep `moa_chapter`, `moa_points`, `moa_finished`, `moa_mail`.
+
+**Way back.** Revert the PR, or run with `ACR_MISSIONS_ALL=1`. Saves written with it keep working without it
+(the extra keys are ignored).
+
+## 2026-12-01: Assist MTs (MoA mission 12) is played from its spec; mission enemies share targets (chat 4c)
+
+**Why.** The allied MT's routines were read in full (ACG1PLUS `enemy-units.md` §8c-ally): the light MT's code with
+team 4 and its own target picker. Mission 12's every-step routine was re-read: line 101 on the 20th step after
+the release; after the last ally, line 59 twenty steps later, then line 158 and "failed" once the radio is quiet.
+Also read: the engine's target picker shares targets between team-mates (§2), so a squad spreads out.
+
+**Now.** `data/missions/moa/moa-m12.json` is `full`. Every unit picker (`unit_pick`) uses the disc's sharing; the
+light MT picks a target when it thinks (every 16 steps) or when it has none, not every step. **Owner decision:**
+the disc's allies pick any side's machine and MoA shots have no sides; ACR keeps sides (allies target enemies
+only, shots pass their own side). Tests: m12's win, the fail's timing, line 101, the sharing. Checklist:
+`docs/missions/PLAYTEST-m12.md`.
+
+**Way back.** Revert the PR. Felt in play: walking MTs in missions 6, 12, 13, 16 (and the drones / guns of every
+spec mission) spread over the player and the allies instead of all taking the nearest, and change target less often.
+
+## 2026-11-30: Destroy Berserk MTs (MoA mission 2) is played from its spec (chat 4b)
+
+**Why.** With pickups, the hook, respawning placements and the drone's gaps in, nothing mission 2 needs is missing.
+Its every-tick routine and hook were read in full: two gate hints (lines 120, 121), the production line's line 28
+forty ticks after it breaks, "Battle over" 29 ticks after the last MT (the old hand-written rule had the same 29).
+
+**Now.** `data/missions/moa/moa-m02.json` is `full` (copied from ACG1PLUS). `acr-mspec-check` treats `fx:solid_props`
+(eight things that pop when bumped) as cosmetic. Test: the whole mission on a made-up map (win, the player
+destroyed, and "can't be won without breaking the line"). Checklist: `docs/missions/PLAYTEST-m02.md`.
+
+**Way back.** `ACR_MISSION_SPECS=off` plays the old rule ("none left"), or set the spec's detail back to `outline`.
+
+## 2026-11-30: The small drones and walls; mission 2's drone with no floor (chat 4b)
+
+**Why.** Left open by chat 4. Read on the disc: a wall stopping a drone sends it a message; mission 0's drone
+decides again at once, mission 2's heads for its target again half the time; mission 2's drone is removed (no
+explosion) when the floor probe finds nothing under it.
+
+**Now.** `kind_mt_short` in `src/gen1/acr_gen1_battle.c` (`unit_move` reports a stopped move); units have `quiet`
+(removed, no explosion: `fx.c` skips the blast). **Way back.** Revert the PR.
+
+## 2026-11-30: Mission hook, respawning enemies, watcher points; gates unlock instead of opening (chat 4b)
+
+**Why.** Mission 2 needs them: its production line calls the mission's hook when it breaks, four of its MTs
+respawn until then, and three watcher points sit on the line and the gate locks. Reading the breakables' events on
+the disc showed two older mistakes that also touch mission 0 (full): breaking a gate's control device **unlocks**
+the gates and shows "Gate lock unlocked." (we opened them for good, silently), and **using a door needs no
+blade** (we only reached doors with a blade swing). Details: `docs/missions/RUNNER.md`.
+
+**Now.** Importer (`tools/acr_import/acr_stages_moa.c`): `breakable` lines carry the whole event (kinds 0, 1, 9,
+10 with their line and command); `acr_import.c` re-imports the stages of older imports once. `acr_gen1_gimmick.[ch]`:
+`kind / count / target / line / cmd`, `broke[]` for the caller, `acr_gen1_gimmicks_blade` returns whether something
+took the press. `acr_gen1_battle.c`: `gimmicks_use` on the blade press (before the swing). `acr_gen1_mspec.[ch]`:
+`hook_event`, `acr_gen1_mspec_hook`, respawning placements (`ACR_GEN1_RECORD_RESPAWN`, units keep their placement's
+spot), `respawn_off`, watcher points. Spec reader: `respawn_off` and `section_command` lost their values (fixed).
+
+**Way back.** Revert the PR; an import refreshed by this build still reads in the older one (extra numbers at the
+end of `breakable` lines are ignored, but its kind-9 line would be skipped).
+
+## 2026-11-30: Hidden parts can be picked up in missions (chat 4b)
+
+**Why.** Missions 2, 8 and 12 hide a part, and mission 9 ends by taking a container; the runner couldn't use a
+point. Read on the MoA disc first: the blade button uses what is in front of the AC before it swings; the part
+goes into the inventory at once and is kept whatever the mission's end; a part you own, or that the shop offers,
+isn't in its mission. Details: `docs/missions/RUNNER.md` "Using a point".
+
+**Now.** `src/gen1/acr_gen1_mspec.[ch]`: `acr_gen1_mspec_use` (called from the fighter step on a blade press, before
+the swing), spec `points` with role `pickup` and a `do` list, condition `point_used`, `acr_gen1_mspec_remove_point`,
+`acr_gen1_mspec_usable_points`. `acr_gen1_arena.[ch]`: `acr_gen1_owned_part` (the disc's part number -> a catalogue
+part). `src/platform/sdl3/main.c`: a found part goes into the garage and is saved at once; `mission_hidden_parts`
+takes out parts you own or can buy. `fx.c`: test switch `ACR_SHOW_POINTS=1`. Specs m2, m8, m9, m12 name their pickup.
+
+**Way back.** Revert the PR. A part already found stays in the save.
+
+## 2026-11-30: Mission enemies re-checked against the disc (chat 4b audit)
+
+**Why.** Chat 4 presented a guess as the game's rule once, so every enemy rule the mission runner plays was read
+again on the Master of Arena disc. Most numbers held. These did not: the light MT's shots are energy, not solid, and
+it decides every 16 ticks, not about every 32; the small drones (missions 0 and 2) pick a target at any distance,
+fly straight along their facing toward a goal that follows the target, and used the wrong weight table for five of
+their nine commands; a burst stops while the gun is off its target; mission 0's drone waits half as long between
+bursts while it aims; the giant tank's heavy guns count their wait whether aimed or not. Table with every item and
+its disc address: `docs/missions/RUNNER.md` "Audit, chat 4b".
+
+**Now** (`src/gen1/acr_gen1_battle.c`, "Unit kinds from mission specs"): `kind_gun_tick`, `unit_aim`,
+`kind_mt_short` and `k_kind_rules` rewritten after the per-tick routines; `unit_fire` marks the light MT's shot as
+energy unless the placement says solid; the MT brain's think no longer waits for a 24-tick step. Units carry the
+placement's words 15 / 16 (`arg`, `arg2`: object +0x104 / +0x106) from `objects.toml`'s `raw`: no re-import needed.
+
+**Way back.** Revert the PR. Felt in play now: mission 0's drones come from farther and fire a little more often,
+and every walking MT decides twice as often. The light MT's energy shots are only seen once its missions (6, 12,
+13, 16) are played from their specs (today: with `ACR_MISSION_SPECS=all`).
 
 ## 2026-11-30: Ravens beaten in missions leave the arena list (as the MoA disc does it)
 

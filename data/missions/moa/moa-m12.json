@@ -3,7 +3,7 @@
  "game": "moa",
  "slot": 12,
  "name": "Assist MTs",
- "detail": "outline",
+ "detail": "full",
  "data": "moa-m12.json",
  "module": {
   "every_tick": "0x800A4640"
@@ -20,13 +20,16 @@
    "kind": "mt-7000",
    "rules": "enemy-units.md §8c",
    "role": "enemy",
-   "note": "placements 4-9 (list 0x800AA0D8)"
+   "note": "placements 4-9 (list 0x800AA0D8); team 2 (handler 0x800A2650)",
+   "src": "code"
   },
   {
    "type": 2,
    "kind": "mt-7000",
+   "rules": "enemy-units.md §8c-ally",
    "role": "ally",
-   "note": "placements 10-12, the allied MTs (list 0x800AA0F0)"
+   "note": "placements 10-12 (list 0x800AA0F0), the allied MTs: the light MT's code with its own target picker 0x800A2718 and team 4 (handler 0x800A3738). On the disc they pick the nearest object of ANY side (team 5 is excluded and nothing is team 5) and MoA shots have no sides, so they may shoot the player and each other. Owner decision 2026-12-01: ACR keeps sides (allies target enemies only, shots pass their own side).",
+   "src": "code"
   }
  ],
  "gimmicks": [],
@@ -34,7 +37,17 @@
   {
    "point": 0,
    "role": "pickup",
-   "note": "hidden part P/CV (inventory 118), COM 166"
+   "once": true,
+   "do": [
+    {
+     "message": 166
+    },
+    {
+     "give_part": 118
+    }
+   ],
+   "note": "hidden part P/CV (inventory 118): COM 166; not there if you own it or the shop offers it",
+   "src": "code + data (the point's stored event; mission 2's pickup code 0x800A326C / 0x800A30E8, the same in missions 8, 9, 12, 18)"
   }
  ],
  "objectives": [
@@ -67,11 +80,35 @@
  ],
  "events": [
   {
+   "id": "radio_101",
+   "when": {
+    "ticks_after_control": 20
+   },
+   "do": [
+    {
+     "message": 101
+    }
+   ],
+   "once": true,
+   "src": "code",
+   "note": "M+0x12 (0x800A0DC2) == 20 (0x800A469C). The start sequence sets M+0x12 to 0 on the release tick itself (0x80091090, inside the hook, before this test) and the engine adds 1 at the end of every pass (0x800527D4), so the hook sees 20 on the 20th tick after the release (release tick = ticks_after_control 0)"
+  },
+  {
    "id": "ally_10",
    "when": {
     "destroyed": [
      10
-    ]
+    ],
+    "not": {
+     "any": [
+      {
+       "after_event": "win"
+      },
+      {
+       "after_event": "lost"
+      }
+     ]
+    }
    },
    "do": [
     {
@@ -79,14 +116,25 @@
     }
    ],
    "once": true,
-   "src": "code"
+   "src": "code",
+   "note": "0x800A47A0: line 0x66 + index, once each (flags 0x800AA110); only while the state 0x800AA100 is 0"
   },
   {
    "id": "ally_11",
    "when": {
     "destroyed": [
      11
-    ]
+    ],
+    "not": {
+     "any": [
+      {
+       "after_event": "win"
+      },
+      {
+       "after_event": "lost"
+      }
+     ]
+    }
    },
    "do": [
     {
@@ -101,35 +149,21 @@
    "when": {
     "destroyed": [
      12
-    ]
+    ],
+    "not": {
+     "any": [
+      {
+       "after_event": "win"
+      },
+      {
+       "after_event": "lost"
+      }
+     ]
+    }
    },
    "do": [
     {
      "message": 104
-    }
-   ],
-   "once": true,
-   "src": "code"
-  },
-  {
-   "id": "lost",
-   "when": {
-    "destroyed": [
-     10,
-     11,
-     12
-    ]
-   },
-   "do": [
-    {
-     "message": 59
-    },
-    {
-     "message": 158
-    },
-    {
-     "end": "failed",
-     "code": "0x100"
     }
    ],
    "once": true,
@@ -145,7 +179,10 @@
      7,
      8,
      9
-    ]
+    ],
+    "not": {
+     "after_event": "lost"
+    }
    },
    "do": [
     {
@@ -158,7 +195,61 @@
     }
    ],
    "once": true,
-   "src": "code"
+   "src": "code",
+   "note": "state 1 and the end on the same tick (0x800A47E4)"
+  },
+  {
+   "id": "lost",
+   "when": {
+    "destroyed": [
+     10,
+     11,
+     12
+    ],
+    "not": {
+     "after_event": "win"
+    }
+   },
+   "do": [],
+   "once": true,
+   "src": "code",
+   "note": "state 2: counter 0x800AA10C = 20, counted down the same tick (0x800A4818 / 0x800A483C); the targets are no longer checked"
+  },
+  {
+   "id": "lost_59",
+   "when": {
+    "ticks_after": {
+     "event": "lost",
+     "ticks": 19
+    }
+   },
+   "do": [
+    {
+     "message": 59
+    }
+   ],
+   "once": true,
+   "src": "code",
+   "note": "counter reaches 0 (0x800A4848)"
+  },
+  {
+   "id": "lost_end",
+   "when": {
+    "after_event": "lost_59",
+    "radio_idle": true
+   },
+   "do": [
+    {
+     "message": 158
+    },
+    {
+     "end": "failed",
+     "code": "0x100"
+    }
+   ],
+   "once": true,
+   "src": "code",
+   "note": "counter -2: waits for 0x80058480 (radio idle), then line 158 and failed (0x800A4884)"
   }
  ],
  "cutscenes": [],
@@ -171,13 +262,12 @@
   "next_mission": null
  },
  "unsure": [
-  "Outline: built from missions.md \"How each mission is won\" (every-tick hook read) and the data half; delays, radio timing and cutscene contents still to read.",
-  "Allies are the same kind as the enemies on the other team (team bits not checked)."
+  "Every-tick hook 0x800A4640 read in full (chat 4c). The allies' target rule and the shots' lack of sides are the disc's; ACR plays sides instead (owner decision). Live test 112 checks the disc's behaviour."
  ],
  "src": {
   "objectives": "code",
-  "events": "code (missions.md)",
-  "units": "code (survey) + data",
+  "events": "code (every-tick hook 0x800A4640 read in full, chat 4c)",
+  "units": "code (handlers, think, picker read, chat 4c) + data",
   "player": "guess"
  }
 }

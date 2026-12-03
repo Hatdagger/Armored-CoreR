@@ -114,6 +114,8 @@ static int32_t rnd(acr_gen1_battle *b) {
     return (int32_t)((b->rng >> 16) & 0x7FFF);
 }
 
+int32_t acr_gen1_battle_rand(acr_gen1_battle *b) { return rnd(b); }
+
 /* Rate scaling: a Gen 1 per-tick amount, per step, in 1/64 units. */
 static int64_t rate_n(const acr_gen1_battle *b) { return b->step_rate && b->gen1_rate ? b->gen1_rate : 1; }
 static int64_t rate_d(const acr_gen1_battle *b) { return b->step_rate && b->gen1_rate ? b->step_rate : 1; }
@@ -300,7 +302,7 @@ void acr_gen1_battle_retarget_acts(acr_gen1_battle *b, const acr_gen1_actions ac
     /* Everything that can be aimed at: the fighters, then the units. */
     int all[ACR_GEN1_MAX_FIGHTERS + ACR_GEN1_MAX_UNITS], na = 0;
     for (int j = 0; j < n; ++j) all[na++] = j;
-    for (int u = 0; u < b->units; ++u) if (b->unit[u].active) all[na++] = ACR_GEN1_UNIT(u);
+    for (int u = 0; u < b->units; ++u) if (b->unit[u].active && !b->unit[u].ghost) all[na++] = ACR_GEN1_UNIT(u);
     for (int i = 0; i < n; ++i) {
         acr_gen1_fighter *f = &b->f[i];
         const int old = b->targeted ? acr_gen1_battle_target_any(b, i) : -1;   /* first pick: nothing held */
@@ -493,6 +495,18 @@ static void weapon_hit(acr_gen1_battle *b, int target, int attacker, const acr_g
                        uint16_t attack, int energy) {
     acr_gen1_fighter *t = is_unit(target) || b->over ? NULL : &b->f[target];
     const int32_t before = t ? t->ap : 0;
+    if (w && is_unit(target) && !b->over) {
+        /* 0x8007AF5C: smoke and burn are set from the hit record before the
+         * loss comes off, so a killing hit sets them too (harmless). */
+        acr_gen1_unit *u = &b->unit[target - ACR_GEN1_MAX_FIGHTERS];
+        if (u->ap > 0 && !u->down) {
+            if (w->smoke) u->smoke_steps = attack;
+            if (w->burn) {
+                u->burn_steps = ACR_GEN1_BURN_STEPS;
+                u->burn_ap = (uint16_t)(acr_gen1_unit_damage(attack, energy, u->energy_n) >> ACR_GEN1_UNIT_BURN_SHIFT);
+            }
+        }
+    }
     damage_by(b, target, attacker, attack, energy);
     if (!t || !w || t->ap <= 0) return;
     int ignite = w->burn;
@@ -675,7 +689,7 @@ static void lunge_move(acr_gen1_battle *b, int i, int from, int to) {
     }
     for (int u = 0; u < b->units; ++u) {                            /* and any unit standing there */
         const acr_gen1_unit *un = &b->unit[u];
-        if (!un->active || un->down) continue;
+        if (!un->active || un->down || un->ghost) continue;
         int64_t ahead, side;
         offset(me->yaw, (un->x - me->x) / 64, (un->z - me->z) / 64, &ahead, &side);
         const int64_t reach = (int64_t)un->half + ac_radius(f), gap = ahead - reach;
@@ -695,6 +709,7 @@ static void lunge_move(acr_gen1_battle *b, int i, int from, int to) {
 static int blade_gap(const acr_gen1_battle *b, const acr_gen1_ac *me, int t, int64_t *ahead, int64_t *side, int64_t *dist) {
     tview v;
     if (!view_of(b, t, &v) || !v.alive) return 0;
+    if (is_unit(t) && b->unit[t - ACR_GEN1_MAX_FIGHTERS].ghost) return 0;   /* an aim marker: nothing to cut */
     const int64_t dx = (v.x - me->x) / 64, dz = (v.z - me->z) / 64;
     offset(me->yaw, dx, dz, ahead, side);
     *dist = (int64_t)isqrt64((uint64_t)(dx * dx + dz * dz));
@@ -1220,7 +1235,7 @@ static void missile_lock_tick(acr_gen1_battle *b, int i, const acr_gen1_weapon *
         if (main_t >= 0) ids[na++] = main_t;
         for (int j = 0; j < acr_gen1_battle_fighters(b); ++j) if (j != main_t) ids[na++] = j;
         for (int u = 0; u < b->units; ++u)
-            if (b->unit[u].active && ACR_GEN1_UNIT(u) != main_t) ids[na++] = ACR_GEN1_UNIT(u);
+            if (b->unit[u].active && !b->unit[u].ghost && ACR_GEN1_UNIT(u) != main_t) ids[na++] = ACR_GEN1_UNIT(u);
         int best = -1, best_l = 0;
         int64_t best_d = 0;
         for (int c = 0; c < na; ++c) {
@@ -1538,8 +1553,17 @@ static void gun_lock_tick(acr_gen1_battle *b, int i, const acr_gen1_weapon *w) {
     f->locked = f->lock_lead >= need;
 }
 
+static int gimmicks_use(acr_gen1_battle *b, int i);
+
 static void fighter_step(acr_gen1_battle *b, int i, acr_gen1_actions a, int ticks) {
     acr_gen1_fighter *f = &b->f[i];
+    /* The blade button uses what is in reach first (a mission pickup, then
+     * a door, a lift or its button); only when nothing was used does the
+     * blade swing (0x800849D8). It needs no blade, or any weapon at all.
+     * (Until chat 4b doors were only reached by a blade swing's start: an
+     * AC without a blade couldn't open one.) Which uses take the press is
+     * read for points; for doors it is taken as "whenever one reacted". */
+    if (a.blade && (acr_gen1_mspec_use(b, i) || gimmicks_use(b, i))) a.blade = 0;
     if (f->ap <= 0 || !f->weapons) {
         for (int t = 0; t < ticks; ++t) fighter_tick(b, i, 0);
         return;
@@ -1770,6 +1794,7 @@ static void spawn_blast(acr_gen1_battle *b, int owner, const acr_gen1_weapon *w,
     bl->falloff = k_blast[r].falloff;
     bl->life = k_blast[r].life;
     bl->energy = w->energy;
+    bl->smoke = w->smoke; bl->burn = w->burn;          /* the blast keeps the shot's hit record */
     bl->rec = (uint8_t)rec;
     bl->burst = (uint8_t)(!(s && s->missile) && w->timed ? 3 : 1);   /* drawn: a timed shell's three fireballs */
     /* Model shots and missiles feed attack / 8 and impact / 4 (PP
@@ -1798,6 +1823,7 @@ static void blasts_tick(acr_gen1_battle *b) {
             tview v;
             if (!view_of(b, t, &v) || !v.alive) continue;
             const int unit = is_unit(t);
+            if (unit && b->unit[t - ACR_GEN1_MAX_FIGHTERS].ghost) continue;   /* aim markers: no body */
             if (unit ? (bl->umask >> (t - ACR_GEN1_MAX_FIGHTERS)) & 1 : (bl->fmask >> t) & 1) continue;
             int64_t up = v.up / 64;
             if (!unit) up = ac_height(&b->f[t]) / 2;
@@ -1810,7 +1836,13 @@ static void blasts_tick(acr_gen1_battle *b) {
             if (f < 0) f = 0;
             const uint16_t attack = (uint16_t)(bl->attack * f / 4096);
             const uint8_t impact = (uint8_t)(bl->impact * f / 4096);
-            if (attack) damage_by(b, t, bl->owner, attack, bl->energy);
+            if (attack) {
+                if (unit && (bl->smoke || bl->burn)) {
+                    acr_gen1_weapon fx = { 0 };
+                    fx.smoke = bl->smoke; fx.burn = bl->burn;
+                    weapon_hit(b, t, bl->owner, &fx, attack, bl->energy);
+                } else damage_by(b, t, bl->owner, attack, bl->energy);
+            }
             if (!unit && impact) stagger_hit(b, t, impact, dx * 64, dz * 64);
         }
     }
@@ -1850,6 +1882,10 @@ static void shots_step(acr_gen1_battle *b, int ticks) {
             s->y += (int32_t)((int64_t)s->vy * rate_n(b) / rate_d(b));
             s->z += (int32_t)((int64_t)s->vz * rate_n(b) / rate_d(b));
         } else {
+            if (s->bomb) {                              /* falls faster each tick, to 500 (0x8008DD50) */
+                s->bomb_vy = (int16_t)(s->bomb_vy + per_step(b, 8) / 64 > 500 ? 500 : s->bomb_vy + per_step(b, 8) / 64);
+                s->vy = per_step(b, s->bomb_vy);
+            }
             s->x += s->vx;
             s->y += s->vy;
             s->z += s->vz;
@@ -1871,11 +1907,12 @@ static void shots_step(acr_gen1_battle *b, int ticks) {
             const int64_t tt = slen2 ? ((int64_t)(t->x / 64 - x0 / 64) * sdx + (int64_t)(t->z / 64 - z0 / 64) * sdz) * 1024 / slen2 : 0;
             if (target < 0 || tt < target_t) { target = j; target_t = tt; }
         }
-        /* Units: their box (a unit's shots pass its own team's units, as the
-         * game's shots only test the other side's objects). */
+        /* Units: their box. A unit's shots pass its own side's units: ACR's
+         * rule (owner decision 2026-12-01). On the disc shots have no sides
+         * (sweep 0x8007A310 skips only the shooter; enemy-units.md 2). */
         for (int u = 0; u < b->units; ++u) {
             const acr_gen1_unit *un = &b->unit[u];
-            if (!un->active || un->down || ACR_GEN1_UNIT(u) == s->owner) continue;
+            if (!un->active || un->down || un->ghost || ACR_GEN1_UNIT(u) == s->owner) continue;
             if (from_unit && (b->unit[s->owner - ACR_GEN1_MAX_FIGHTERS].team & 1) == (un->team & 1)) continue;
             if (!segment_hits_box(x0 / 64, y0 / 64, z0 / 64, s->x / 64, s->y / 64, s->z / 64,
                                   un->x / 64, un->y / 64, un->z / 64, un->half, un->height))
@@ -2281,7 +2318,9 @@ int acr_gen1_battle_result(const acr_gen1_battle *b, int time_up) {
  *   -> AHEAD; < 1,000 -> BACK; else a random number below 80 picks AHEAD
  *   (6 in 80), the six diagonals and side steps (2 each), TURN_L / TURN_R
  *   (4 each) or nothing (44): it keeps what it does.
- * - A hit (event 5) turns the step around: 1-6, 2-8, 3-7, 4-5.
+ * - A blocked step (message 5 from the walk routines, engine 0x8007ACC4)
+ *   turns the step around: 1-6, 2-8, 3-7, 4-5 (m12 0x800A2304). Ours also
+ *   does it on a hit: not found on the disc (a guess; RUNNER.md audit a6).
  * - Turning (states 9 / 10, 0x800A30F4): the turn speed grows by 8 a tick
  *   up to 24 and is added to the facing.
  * - Gun (0x800A38B4 / 0x800A3714): it aims while the target is within
@@ -2299,11 +2338,10 @@ int acr_gen1_battle_result(const acr_gen1_battle *b, int time_up) {
  *     walk    2   4   6   9  11  13  15  17
  *     start   1   3   5   8  10  12  14  16
  *   Map 6's MT: walk 2 is 646 / 4 forward in 24 frames; the big MT's 2,075.
- * Stand-ins: a decision every UNIT_STEP_TICKS (who sends events 0-4 is not
- * read); 0x800A3194 (may it start the step?) taken as yes; it faces its
+ * Stand-ins: 0x800A3194 (may it start the step?) taken as yes; it faces its
  * target at UNIT_FACE a tick while walking; a unit without a motion set
  * walks UNIT_WALK a tick (UNIT_SIDE sideways or back); a step that would
- * leave the floor or meet a wall is turned around as a hit is. */
+ * leave the floor counts as a blocked one. */
 #define UNIT_STEP_TICKS 24
 #define UNIT_WALK       16
 #define UNIT_SIDE       11
@@ -2329,6 +2367,7 @@ int acr_gen1_battle_add_unit(acr_gen1_battle *b, const acr_gen1_unit *u) {
     n->state = ACR_GEN1_UNIT_IDLE;
     n->state_ticks = (uint8_t)(1 + (b->units * 7) % UNIT_STEP_TICKS);   /* +76: not all at once */
     n->burst = n->cooldown = 0;
+    n->smoke_steps = n->burn_steps = n->burn_ap = 0;
     n->gun_yaw = n->gun_pitch = 0;
     n->down = 0;
     n->target = -1;
@@ -2355,10 +2394,14 @@ static void unit_decide(acr_gen1_battle *b, acr_gen1_unit *u, int64_t measure) {
 }
 
 /* Moves it (dx, dz) world units: the stage stops it at walls (the game's
- * box move) and it won't step off its floor; either turns the step around. */
-static void unit_move(acr_gen1_battle *b, acr_gen1_unit *u, int32_t dx, int32_t dz) {
+ * box move) and it won't step off its floor; either turns an MT's step
+ * around (the walk routines' message 5: the move came up short, engine
+ * 0x8007ACC4 -> 0x8007AE10, and the light MT's think swaps its command for
+ * the opposite one on it, m12 0x800A2304). Returns 1 when it was stopped. */
+static int unit_move(acr_gen1_battle *b, acr_gen1_unit *u, int32_t dx, int32_t dz) {
     int32_t step[3] = { dx, 0, dz };
-    if (!step[0] && !step[2]) return;
+    int stopped = 0;
+    if (!step[0] && !step[2]) return 0;
     const int32_t pos[3] = { u->x / 64, u->y / 64, u->z / 64 };
     if (b->stage) {
         const int32_t want[3] = { step[0], step[1], step[2] };
@@ -2369,11 +2412,13 @@ static void unit_move(acr_gen1_battle *b, acr_gen1_unit *u, int32_t dx, int32_t 
         const int grounded = acr_gen1_stage_floor_probe(b->stage, to, ACR_GEN1_STAGE_PROBE_HALF, u->height,
                                                         ACR_GEN1_STAGE_AC_MASK, &floor_y) &&
                              floor_y - to[1] < ACR_GEN1_STAGE_GROUNDED && floor_y >= to[1] - 1;
-        if (!grounded || (blocked && !step[0] && !step[2])) { unit_hit_turn(u); return; }
+        if (!grounded || (blocked && !step[0] && !step[2])) { unit_hit_turn(u); return 1; }
         if (blocked) unit_hit_turn(u);
+        stopped = blocked;
     }
     u->x += step[0] * 64;
     u->z += step[2] * 64;
+    return stopped;
 }
 
 static void unit_walk(acr_gen1_battle *b, acr_gen1_unit *u, uint16_t way, int32_t speed) {
@@ -2449,6 +2494,12 @@ static void unit_fire(acr_gen1_battle *b, int ui) {
     s->active = 1;
     s->owner = (uint8_t)ACR_GEN1_UNIT(ui);
     s->attack = u->attack;
+    /* The light MT's shot (mt-7000, m12 0x800A2178): solid (hit flags 0x17)
+     * when object byte +0x104 is 2, else energy (0x27: the energy defence
+     * factor, engine 0x8007AE34). +0x104 is the placement's byte 0x1E
+     * (engine 0x8007EC18 copies record +0x22..+0x2B there), 0 on every
+     * Master of Arena light MT, so theirs are energy shots. */
+    s->wave_energy = (uint8_t)(u->kind == ACR_GEN1_KIND_MT_7000 && (u->arg & 0xFF) != 2);
     s->x = u->x + side * fz / 4096 * 64 + fx * u->half / 4096 * 64;
     s->y = u->y - (int32_t)u->height * 2 / 3 * 64;
     s->z = u->z - side * fx / 4096 * 64 + fz * u->half / 4096 * 64;
@@ -2503,6 +2554,7 @@ static void unit_gun_tick(acr_gen1_battle *b, int ui, const tview *t) {
 
 static void kind_tick(acr_gen1_battle *b, int ui);
 static int unit_thinks(const acr_gen1_battle *b, int ui);
+static int unit_pick(const acr_gen1_battle *b, int ui, int32_t wake);
 
 static void unit_tick(acr_gen1_battle *b, int ui) {
     acr_gen1_unit *u = &b->unit[ui];
@@ -2513,31 +2565,48 @@ static void unit_tick(acr_gen1_battle *b, int ui) {
         return;
     }
     if (u->age < 0xFFFF) ++u->age;
+    /* 0x8007E6A8: smoke counts down (the platform draws a puff a step);
+     * a burn takes its AP straight off and goes through the unit's hit
+     * routine as a solid hit (0x8007E9A8..0x8007E9F8). */
+    if (u->smoke_steps) --u->smoke_steps;
+    if (u->burn_steps) {
+        --u->burn_steps;
+        const int self = ACR_GEN1_MAX_FIGHTERS + ui;
+        damage_by(b, self, self, u->burn_ap, 0);
+        if (u->down) return;
+    }
     if (u->brain == ACR_GEN1_BRAIN_NONE) return;
     if (u->brain >= ACR_GEN1_BRAIN_MT_SHORT) { kind_tick(b, ui); return; }
-    /* Target: the nearest enemy (0x8007931C: any object of another team),
-     * ACs and units alike, so map 12's MTs go for its friendly units too. */
-    const int n = acr_gen1_battle_fighters(b);
+    /* Target: picked when it thinks (the light MT's think calls the picker
+     * first, m12 0x800A22B8) or when it has none left; ACs and units of the
+     * other side alike, shared out between team-mates (unit_pick).
+     * Stand-in: a fresh pick also when the target is gone (the disc keeps
+     * the stale pointer until the next think and its sight test fails). */
+    {
+        tview cur;
+        const int have = u->target >= 0 && view_of(b, u->target, &cur) && cur.alive;
+        if (!have || unit_thinks(b, ui)) u->target = (int8_t)unit_pick(b, ui, 0);
+    }
     int64_t best = -1;
-    u->target = -1;
-    for (int j = 0; j < n + b->units; ++j) {
-        const int id = j < n ? j : ACR_GEN1_UNIT(j - n);
-        if (id == ACR_GEN1_UNIT(ui) || team_of(b, id) == (u->team & 1)) continue;
-        if (j < n && !b->f[j].def) continue;
-        tview v;
-        if (!view_of(b, id, &v) || !v.alive) continue;
-        const int64_t dx = (v.x - u->x) / 64 / 2, dz = (v.z - u->z) / 64 / 2;
-        const int64_t d = (int64_t)isqrt64((uint64_t)(dx * dx + dz * dz)) * 4;
-        if (best < 0 || d < best) { best = d; u->target = (int8_t)id; }
+    {
+        tview cur;
+        if (u->target >= 0 && view_of(b, u->target, &cur) && cur.alive) {
+            const int64_t dx = (cur.x - u->x) / 64 / 2, dz = (cur.z - u->z) / 64 / 2;
+            best = (int64_t)isqrt64((uint64_t)(dx * dx + dz * dz)) * 4;
+        }
     }
     tview tv, *t = NULL;
     if (u->target >= 0 && view_of(b, u->target, &tv)) t = &tv;
     if (u->brain == ACR_GEN1_BRAIN_MT) {
         /* Its decision runs on the think message (event 0, one tick in 16
-         * by its slot: enemy-units.md 1), and only while its +0x4B is 1
-         * (0x800A3BC0; taken as "the step is done": state_ticks ran out). */
+         * by its slot: enemy-units.md 1) while its +0x4B is 1 (m12
+         * 0x800A23BC). The light MT's handler sets +0x4B to 1 when it is
+         * made (m12 0x800A2694, m6 0x800A3EA0, m16 0x800A25B8) and neither
+         * its own code nor the engine writes it again, so it decides every
+         * 16 ticks. (Until 2026-11-30 this also waited for a 24-tick
+         * "step" of ours to run out: a guess, and half as often.) */
         if (u->state_ticks) --u->state_ticks;
-        if (!u->state_ticks && unit_thinks(b, ui)) {
+        if (!u->think_off && unit_thinks(b, ui)) {
             if (t) unit_decide(b, u, best);
             else { u->state = ACR_GEN1_UNIT_IDLE; u->state_ticks = UNIT_STEP_TICKS; }
         }
@@ -2586,8 +2655,8 @@ static void unit_tick(acr_gen1_battle *b, int ui) {
  *   real distances (the doubled ones halved).
  * - Aim box: the target's body centre must be within `sight` (3D) and the
  *   angle box off the unit's facing; the gun turns `turn` a tick toward it
- *   (`back` to the middle without one) and is on aim once within 32 on both
- *   axes. Game pitch is y-down; up / down here are the game's - / + limits.
+ *   (`back` to the middle without one) and is on aim once it reached it
+ *   (unit_aim). Game pitch is y-down; up / down here are the game's - / + limits.
  * Shots: speed and range from the type's shot record (+4 / +6). Seeking
  * missiles use the engine's missile row (0x800986BC + 40 x type): seek
  * ticks (+0), life (+2), start speed (+0xC), top speed (+0xE, 8 more a
@@ -2595,66 +2664,109 @@ static void unit_tick(acr_gen1_battle *b, int ui) {
 typedef struct kind_rule {
     uint8_t  slot, type;      /* 255 = any mission / type */
     uint8_t  kind, brain;
-    uint16_t wake;            /* picks a target within this (flat, real distance) */
+    uint16_t wake;            /* picks a target within this (flat, real distance; 0 = any distance) */
     uint16_t sight;           /* aim box: 3D range */
     int16_t  up, down, yaw;   /* aim box: angles off the facing (4096 a turn) */
     uint8_t  turn, back;
     uint8_t  shots, gap;      /* a burst: shots, a shot every `gap` ticks */
     uint8_t  wait, wait_rand; /* after a burst: wait + rand(0..wait_rand) ticks */
-    uint8_t  wait_on_aim;     /* the wait only counts down while on aim */
+    uint8_t  wait_mode;       /* WAIT_*: when the wait counts down */
     uint8_t  los_every;       /* sight line checked every n ticks (0: never) */
-    uint8_t  first;           /* no shot sooner than this after it appears */
+    uint8_t  first;           /* the wait it is made with */
     uint8_t  missile;         /* seeking missile row (0: a plain shot) */
     uint16_t speed, range;    /* plain shots: world units a tick, how far */
+    uint8_t  freeze;          /* nothing runs (gun, wait) while no target is in wake range (object +0x84) */
+    uint8_t  preload;         /* made with a full burst counter: the first burst starts at once */
+    uint8_t  picker;          /* PICK_*: the target picker it calls */
 } kind_rule;
+/* Target pickers (unit_pick): the engine's (0x8007931C), or mission 1's
+ * own copy (0x800A2DC0, also 0x800A34FC and 0x800A18BC; enemy-units.md 8a,
+ * "Mission 1's own target picker", checked line by line in chat 4g). */
+enum { PICK_ENGINE, PICK_M1 };
+/* How a kind's wait (object +0x48) counts down, read per kind:
+ * EVERY  one a tick, on aim or not (m5 type 2 0x800A1D40, m15 type 3 0x800A2200);
+ * ON_AIM one a tick, only on aim (m2 0x800A1A38, m15 type 1 0x800A1964);
+ * BOTH   one a tick, and one more on aim: twice as fast while it aims
+ *        (m0 0x800A1AFC + 0x800A1BB0, m5 type 1 0x800A1900 + 0x800A1908). */
+enum { WAIT_EVERY, WAIT_ON_AIM, WAIT_BOTH };
 static const kind_rule k_kind_rules[] = {
-    /* mt-short (m0 type 2, handler 0x800A1EA8; m9 type 1): 5 shots one
-     * every 2 ticks, then 11-18; no sight line, no dice; shot record
-     * 0x800A8778 (900, 4,000). Moves itself (kind_mt_short). */
-    { 255, 255, ACR_GEN1_KIND_MT_SHORT, ACR_GEN1_BRAIN_MT_SHORT, 4000, 4000, 512, 128, 2047, 32, 32,
-      5, 2, 11, 7, 0, 0, 0, 0, 900, 4000 },
+    /* mt-short (m0 type 2, handler 0x800A1EA8; m9 type 1): its think picks
+     * the nearest enemy at any distance (0x800A1C60: limit 0x7FFFFFFF).
+     * 5 shots one every 2 ticks (counter 10, a shot on even counts), then
+     * 11-18 on the wait, which counts twice as fast on aim: 5-9 aimed
+     * ticks. Made with wait 10 and a full counter (0x800A1EF0). No sight
+     * line, no dice; shot record 0x800A8778 (900, 4,000). Moves itself
+     * (kind_mt_short). */
+    { 255, 255, ACR_GEN1_KIND_MT_SHORT, ACR_GEN1_BRAIN_MT_SHORT, 0, 4000, 512, 128, 2047, 32, 32,
+      5, 2, 11, 7, WAIT_BOTH, 0, 10, 0, 900, 4000, 0, 1 },
     /* m15 type 1, the giant tank's main guns (0x800A1814): awake within
      * 7,500, sight 20,000, +-512 / +-1,024, turn 32 (16 back); one shot,
-     * then 30 ticks (only on aim); no sight-line test; the shot (record
-     * 0x800A820C: class 0 sub-kind 8) is seeking missile row 5. */
+     * then 30 ticks (only on aim); made with wait 30 (0x800A1AAC); no
+     * sight-line test; the shot (record 0x800A820C: class 0 sub-kind 8) is
+     * seeking missile row 5. */
     { 15, 1, ACR_GEN1_KIND_CANNON, ACR_GEN1_BRAIN_CANNON, 7500, 20000, 512, 512, 1024, 32, 16,
-      1, 1, 30, 0, 1, 0, 0, 5, 0, 20000 },
-    /* m15 type 3, the heavy guns (0x800A200C): awake within 10,000, pitch
-     * -512..+384; sight line every 10 ticks; one shot then 120 ticks, none
-     * in its first 120. Its shot (class 7, 0x8008C5C8) isn't decoded: a
-     * plain shot at the light MT's 700 stands in, range 20,000. */
+      1, 1, 30, 0, WAIT_ON_AIM, 0, 30, 5, 0, 20000, 0, 0 },
+    /* m15 type 3, the heavy guns (0x800A200C): awake within 10,000 (asleep:
+     * nothing runs, 0x800A2154), pitch -512..+384; sight line every 10
+     * ticks; one shot then 120 ticks (counted every tick, 0x800A2200), made
+     * with wait 120. Its shot (class 7, 0x8008C5C8) isn't decoded: a plain
+     * shot at the light MT's 700 stands in, range 20,000. */
     { 15, 3, ACR_GEN1_KIND_CANNON, ACR_GEN1_BRAIN_CANNON, 10000, 20000, 512, 384, 1024, 32, 16,
-      1, 1, 120, 0, 1, 10, 120, 0, 700, 20000 },
-    /* m1 type 2 (enemy-units.md 8a): 1 shot then 60, wakes within 10,000
-     * (mission 1's own picker isn't played yet). Shot: stand-in as above. */
-    { 1, 2, ACR_GEN1_KIND_CANNON, ACR_GEN1_BRAIN_CANNON, 10000, 20000, 512, 256, 2047, 32, 16,
-      1, 1, 60, 0, 1, 0, 0, 0, 700, 20000 },
+      1, 1, 120, 0, WAIT_EVERY, 10, 120, 0, 700, 20000, 1, 0 },
+    /* m1 type 2 (enemy-units.md 8a): turns 16, sight line every 10 ticks,
+     * 1 shot then 60 (counted every tick), wakes within 10,000 through
+     * mission 1's own picker. Shot: class 7, stand-in as above. (Its sight
+     * line counting as clear while the engine's section 0x801DFAC0 is 59 or
+     * 60 is not played: `guess` what that section is.) */
+    { 1, 2, ACR_GEN1_KIND_CANNON, ACR_GEN1_BRAIN_CANNON, 10000, 20000, 512, 256, 2047, 16, 16,
+      1, 1, 60, 0, WAIT_EVERY, 10, 0, 0, 700, 20000, 1, 0, PICK_M1 },
+    /* m1 type 3 (enemy-units.md 8a, 0x800A3988 / 0x800A3710): the launcher
+     * with 6 seeking missiles a volley (muzzle pairs 0-5), one every 8
+     * ticks, then 200; the first volley 200 ticks after it appears; a
+     * target within 12,500 (mission 1's picker, limit 25,000). Row 4. */
+    { 1, 3, ACR_GEN1_KIND_LAUNCHER, ACR_GEN1_BRAIN_LAUNCHER, 12500, 0, 0, 0, 0, 0, 0,
+      6, 8, 200, 0, WAIT_EVERY, 0, 200, 4, 0, 0, 0, 0, PICK_M1 },
     /* launcher (m15 type 2, 0x800A1AFC): no sight test; a target within
      * 12,500 -> 4 seeking missiles (row 4) 8 ticks apart, the muzzle pairs
      * taking turns; then 200 ticks; the first volley 200 ticks after it
-     * appears. (m1 type 3: 6 a volley; not played yet.) */
+     * appears. (m1 type 3: 6 a volley, the row above.) */
     { 255, 255, ACR_GEN1_KIND_LAUNCHER, ACR_GEN1_BRAIN_LAUNCHER, 12500, 0, 0, 0, 0, 0, 0,
-      4, 8, 200, 0, 0, 0, 200, 4, 0, 0 },
-    /* mt-short-b (m2 type 1, enemy-units.md 8b; handler 0x800A1DDC): wakes
-     * within 4,000; sight 4,000, +-1,024; 10 shots one every 3 ticks, then
-     * 0-7 ticks (counted only on aim); the first burst after 10 ticks on
-     * aim. Shot 900 / 4,000 as the other small drones. Moves in
-     * kind_mt_short (closes in beyond 2,500 to a spot within 4,000). */
-    { 255, 255, ACR_GEN1_KIND_MT_SHORT_B, ACR_GEN1_BRAIN_MT_SHORT, 4000, 4000, 512, 128, 1024, 32, 32,
-      10, 3, 0, 7, 1, 0, 10, 0, 900, 4000 },
-    /* turret-burst (m5 type 1, 0x800A19D4): wakes within 5,000, sight
-     * 10,000, pitch -768..+256, turns 16; 5 shots one every 2 ticks, then 2
-     * (a cycle of 12); no sight-line test. Shot 900, range = sight. */
+      4, 8, 200, 0, WAIT_EVERY, 0, 200, 4, 0, 0, 0, 0 },
+    /* mt-short-b (m2 type 1; handler 0x800A1DDC, per tick 0x800A19B8):
+     * target at any distance (0x800A1BA4); sight 4,000, +-1,024; 10 shots
+     * one every 3 ticks (counter 30, a shot when it divides by 3), then 0-7
+     * ticks; wait and burst only run on aim; made with wait 10 and a full
+     * counter (0x800A1E24). Shot record 0x800A92B0 (900, 4,000). Moves in
+     * kind_mt_short (closes in beyond 2,500, goal offset +-4,000). */
+    { 255, 255, ACR_GEN1_KIND_MT_SHORT_B, ACR_GEN1_BRAIN_MT_SHORT, 0, 4000, 512, 128, 1024, 32, 32,
+      10, 3, 0, 7, WAIT_ON_AIM, 0, 10, 0, 900, 4000, 0, 1 },
+    /* turret-burst (m5 type 1, 0x800A19D4; per tick 0x800A17D0; think
+     * 0x800A1934: awake while a target is within 5,000): sight 10,000,
+     * pitch -768..+256, turns 16; 5 shots one every 2 ticks, then wait 2 at
+     * double speed on aim: a cycle of 12; made with wait 2 and a full
+     * counter; no sight-line test. Shot record 0x800A9B64 (900; range set
+     * to 10,000 before each shot). */
     { 255, 255, ACR_GEN1_KIND_TURRET_BURST, ACR_GEN1_BRAIN_CANNON, 5000, 10000, 768, 256, 2047, 16, 16,
-      5, 2, 2, 0, 0, 0, 0, 0, 900, 10000 },
-    /* turret-single (m5 type 2, 0x800A1E18): as above, pitch -512..+256;
-     * sight line every 10 ticks; 1 shot, then 60 ticks (counted every
-     * tick, aimed or not). */
+      5, 2, 2, 0, WAIT_BOTH, 0, 2, 0, 900, 10000, 1, 1 },
+    /* turret-single (m5 type 2, 0x800A1E18; per tick 0x800A1C18): as above,
+     * pitch -512..+256; sight line every 10 ticks; 1 shot, then 60 ticks
+     * (counted every tick, aimed or not). Its shot record 0x800A9BA8 is
+     * class 7 (0x8008C5C8, not decoded; its speed field is 0): a plain shot
+     * at 900 stands in (a guess), range 10,000 as the code sets. */
     { 255, 255, ACR_GEN1_KIND_TURRET_SINGLE, ACR_GEN1_BRAIN_CANNON, 5000, 10000, 512, 256, 2047, 16, 16,
-      1, 1, 60, 0, 0, 10, 0, 0, 900, 10000 },
+      1, 1, 60, 0, WAIT_EVERY, 10, 0, 0, 900, 10000, 1, 0 },
+    /* heli-gun-bomb (m1 type 1, enemy-units.md 8d; per step 0x800A256C,
+     * aim 0x800A2314, read in chat 4h): the gun's box is 10,000, pitch
+     * 0..+320 (level to below), yaw +-512, turning 32 (and back 32); on aim
+     * a shot every tick, 20 to the counter, then 2 aimed ticks; made with
+     * the wait at 2 (handler 0x800A2D20). Shot record 0x800ABF50: speed 900,
+     * range 10,000. Any distance (the think's picker limit is 0x7FFFFFFF),
+     * mission 1's picker. Its flying and its drop: kind_heli. */
+    { 1, 1, ACR_GEN1_KIND_HELI, ACR_GEN1_BRAIN_FLYER, 0, 10000, 0, 320, 512, 32, 32,
+      20, 1, 2, 0, WAIT_ON_AIM, 0, 2, 0, 900, 10000, 0, 0, PICK_M1 },
     /* Any other cannon: mission 15's main guns. */
     { 255, 255, ACR_GEN1_KIND_CANNON, ACR_GEN1_BRAIN_CANNON, 7500, 20000, 512, 512, 1024, 32, 16,
-      1, 1, 30, 0, 1, 0, 0, 5, 0, 20000 },
+      1, 1, 30, 0, WAIT_ON_AIM, 0, 30, 5, 0, 20000, 0, 0 },
 };
 #define KIND_RULES ((int)(sizeof k_kind_rules / sizeof k_kind_rules[0]))
 
@@ -2679,9 +2791,14 @@ void acr_gen1_unit_set_kind(acr_gen1_battle *b, int ui, int slot, int kind) {
         u->rule = (uint8_t)r;
         u->brain = k->brain;
         u->timer = k->first;
+        u->burst = (uint8_t)(k->preload ? k->shots * k->gap : 0);
         u->cmd = 0;
         u->speed = 0;
         u->turn = (int16_t)u->yaw;
+        u->fvx = u->fvy = u->fvz = 0;
+        u->goal_y = 0;
+        u->shared = 20;                     /* +0x47 = 20 (0x800A2D60) */
+        u->drop_on = u->drop_ticks = 0;
         return;
     }
     /* Kinds not played yet keep the brain the platform gave them. */
@@ -2690,10 +2807,28 @@ void acr_gen1_unit_set_kind(acr_gen1_battle *b, int ui, int slot, int kind) {
 /* The unit thinks this tick (one slot of 16 a tick). */
 static int unit_thinks(const acr_gen1_battle *b, int ui) { return ((b->tick_count + (uint32_t)ui) & 15) == 0; }
 
-/* The nearest enemy within `wake` (flat; 0 = any), as 0x8007931C. */
+/* The target picker, as 0x8007931C (enemy-units.md 2): the nearest object
+ * of the other side within `wake` (flat; 0 = any), shared out between
+ * team-mates. Each candidate's flat half-distance is scaled by (1 +
+ * team-mates already aiming at it) / (team-mates, itself included) when it
+ * has at least one team-mate (0x80079424 ... 0x80079498), so a squad spreads
+ * over the player and the allies. Team-mates here = units of its side that
+ * are on the map (the enemy-AC player does not exist yet). The disc has no
+ * sides for shots and mission 12's allies pick any object (enemy-units.md
+ * 8c-ally); ACR keeps sides (owner decision 2026-12-01). */
+/* Mission 1's change (0x800A2F34-0x800A2F60), after the sharing: the
+ * player (object slot 0; here every AC on the player's side) counts four
+ * times closer (score >> 2), unless their map section (object +0x30) is 59
+ * or 60 (the cruiser): then never. */
+#define PICK_M1_FAR_A 59
+#define PICK_M1_FAR_B 60
 static int unit_pick(const acr_gen1_battle *b, int ui, int32_t wake) {
     const acr_gen1_unit *u = &b->unit[ui];
     const int n = acr_gen1_battle_fighters(b);
+    const int m1 = u->rule < KIND_RULES && k_kind_rules[u->rule].picker == PICK_M1;
+    int mates = 0;
+    for (int k = 0; k < b->units; ++k)
+        if (b->unit[k].active && (b->unit[k].team & 1) == (u->team & 1)) ++mates;
     int64_t best = -1;
     int pick = -1;
     for (int j = 0; j < n + b->units; ++j) {
@@ -2704,7 +2839,24 @@ static int unit_pick(const acr_gen1_battle *b, int ui, int32_t wake) {
         if (!view_of(b, id, &v) || !v.alive) continue;
         const int64_t dx = (v.x - u->x) / 64, dz = (v.z - u->z) / 64, d = dx * dx + dz * dz;
         if (wake && d >= (int64_t)wake * wake) continue;
-        if (best < 0 || d < best) { best = d; pick = id; }
+        int64_t score = (int64_t)isqrt64((uint64_t)((dx / 2) * (dx / 2) + (dz / 2) * (dz / 2)));
+        if (mates >= 2) {
+            int on = 1;
+            for (int k = 0; k < b->units; ++k)
+                if (k != ui && b->unit[k].active && (b->unit[k].team & 1) == (u->team & 1) && b->unit[k].target == id) ++on;
+            score = score * on / mates;
+        }
+        if (m1 && j < n) {
+            const acr_gen1_mission *ms = &b->mission;
+            int sec = ms->run.player_section;
+            if (ms->sections) {
+                const int32_t gp[3] = { ACR_GX(v.x / 64), v.y / 64, v.z / 64 };
+                sec = acr_gen1_section_find(ms->sections, ms->run.player_section, gp);
+            }
+            if (sec == PICK_M1_FAR_A || sec == PICK_M1_FAR_B) continue;
+            score >>= 2;
+        }
+        if (best < 0 || score < best) { best = score; pick = id; }
     }
     return pick;
 }
@@ -2761,7 +2913,10 @@ static void unit_launch(acr_gen1_battle *b, int ui, const kind_rule *k, uint16_t
     s->vz = (int32_t)((int64_t)dz * sp / 4096);
 }
 
-/* The aim box and the gun's turn (see the top of this part). Returns 1 on aim. */
+/* The aim box and the gun's turn (see the top of this part). Returns 1 on
+ * aim: the target is in the box and this tick's turn was less than a full
+ * turn step on both axes, i.e. the gun reached it (m0 0x800A19E8-0x800A1A40
+ * with step 32, m5 0x800A1728-0x800A177C with step 16). */
 static int unit_aim(acr_gen1_battle *b, acr_gen1_unit *u, const kind_rule *k, const tview *t) {
     int in_box = 0;
     int32_t to_yaw = 0, to_pitch = 0;
@@ -2783,10 +2938,11 @@ static int unit_aim(acr_gen1_battle *b, acr_gen1_unit *u, const kind_rule *k, co
         u->gun_pitch = (int16_t)turn_toward(u->gun_pitch, 0, k->back);
         return 0;
     }
+    const int32_t oy = u->gun_yaw, op = u->gun_pitch;
     u->gun_yaw = (int16_t)turn_toward(u->gun_yaw, to_yaw, k->turn);
     u->gun_pitch = (int16_t)turn_toward(u->gun_pitch, to_pitch, k->turn);
-    const int32_t ey = to_yaw - u->gun_yaw, ep = to_pitch - u->gun_pitch;
-    return ey >= -32 && ey <= 32 && ep >= -32 && ep <= 32;
+    const int32_t sy = u->gun_yaw - oy, sp = u->gun_pitch - op;
+    return sy > -(int32_t)k->turn && sy < k->turn && sp > -(int32_t)k->turn && sp < k->turn;
 }
 
 /* The sight line, from the muzzle (where unit_launch puts its shots: its
@@ -2801,112 +2957,154 @@ static int unit_sees(acr_gen1_battle *b, const acr_gen1_unit *u, const tview *t)
     return !acr_gen1_stage_segment(b->stage, a, e, &hit_t);
 }
 
-/* The gun of an mt-short or a cannon, one tick: a burst of `shots` a shot
- * every `gap` ticks once on aim, then the wait. */
+/* The gun of an mt-short or a cannon, one tick, as the per-tick routines
+ * read on the disc (m0 0x800A1A94, m2 0x800A19B8, m5 0x800A17D0 /
+ * 0x800A1C18, m15 0x800A1814 / 0x800A200C). Nothing happens off aim except
+ * the wait of the EVERY / BOTH kinds: a burst stops while the gun is off
+ * its target and goes on when it is back. On aim (and with a clear sight
+ * line where the kind tests one): the wait counts; at 0 a single-shot kind
+ * fires and waits again; a burst kind loads its counter (shots x gap), then
+ * fires whenever the counter divides by gap and takes 1 off it, and at 0
+ * sets the wait. */
 static void kind_gun_tick(acr_gen1_battle *b, int ui, const kind_rule *k, const tview *t) {
     acr_gen1_unit *u = &b->unit[ui];
     if (k->los_every && t && (!u->los_timer || !--u->los_timer)) {
         u->los = (uint8_t)unit_sees(b, u, t);
         u->los_timer = k->los_every;
     }
-    const int aimed = unit_aim(b, u, k, t);
-    if (u->burst) {                                         /* the burst runs on, aimed or not */
-        --u->burst;
-        if (u->burst % k->gap == 0) unit_launch(b, ui, k, (uint16_t)((u->yaw + u->gun_yaw) & 4095), u->gun_pitch, 0);
-        if (!u->burst) u->timer = (uint16_t)(k->wait + (k->wait_rand ? rnd(b) % (k->wait_rand + 1) : 0));
-        return;
+    if (k->freeze && !t) return;                            /* asleep */
+    const int aimed = unit_aim(b, u, k, t) && !(k->los_every && !u->los);
+    const uint16_t yaw = (uint16_t)((u->yaw + u->gun_yaw) & 4095);
+    if (aimed) {
+        int done = 0;                                       /* a shot or a burst ended: the wait starts */
+        if (u->timer) {
+            if (k->wait_mode != WAIT_EVERY) --u->timer;
+        } else if (!u->attack) {
+            /* unarmed: aims, never fires */
+        } else if (k->shots == 1) {
+            unit_launch(b, ui, k, yaw, u->gun_pitch, 0);
+            done = 1;
+        } else if (!u->burst) {
+            u->burst = (uint8_t)(k->shots * k->gap);
+        } else {
+            if (u->burst % k->gap == 0) unit_launch(b, ui, k, yaw, u->gun_pitch, 0);
+            done = !--u->burst;
+        }
+        if (done) u->timer = (uint16_t)(k->wait + (k->wait_rand ? rnd(b) % (k->wait_rand + 1) : 0));
     }
-    if (u->timer && (aimed || !k->wait_on_aim)) --u->timer;
-    if (!aimed || u->timer || !u->attack || (k->los_every && !u->los)) return;
-    if (k->shots == 1) {
-        unit_launch(b, ui, k, (uint16_t)((u->yaw + u->gun_yaw) & 4095), u->gun_pitch, 0);
-        u->timer = (uint16_t)(k->wait + (k->wait_rand ? rnd(b) % (k->wait_rand + 1) : 0));
-    } else {
-        u->burst = (uint8_t)(k->shots * k->gap);
-    }
+    if (u->timer && k->wait_mode != WAIT_ON_AIM) --u->timer;
 }
 
-/* mt-short's command weights (module 0x800A8798, mission 0): from command
- * c (0 stand, 1-8 the directions), weight / next command pairs. Read as
- * byte tables of 4-6 pairs; the pointer table that picks them wasn't
- * read, so the order (one table per current command) is a reading of the
- * bytes. Directions off the facing: 1 ahead, 2 / 3 ahead left / right,
- * 4 / 5 left / right, 6 back, 7 / 8 back left / right (left / right
- * sign not tested: ACG1PLUS live tests 89, 103). */
+/* The small drones' think and movement (mt-short m0 / m9, mt-short-b m2;
+ * read on the disc in missions 0 and 2, whose code and tables match):
+ * - Think, once every 16 ticks (m0 0x800A1C34, m2 0x800A1B7C): the nearest
+ *   enemy at any distance. Farther than `close` (m0 2,000: picker value
+ *   under 4,001; m2 2,500: under 5,001) -> command 1. Else a weighted pick
+ *   by the current command: weight / command byte tables at module
+ *   0x800A8798 (m0) = 0x800A92D0 (m2), chosen through the jump table at
+ *   module 0x800A0F30: commands 0-8 -> tables 0, 1, 3, 4, 5, 6, 2, 7, 8 in
+ *   file order. Every new command also rolls a new goal offset: +-spread
+ *   on x and on z (m0 0x800A1BD4: 2,000; m2 0x800A1B1C: 4,000).
+ * - Goal (engine 0x8007B598 / 0x8007BA94): the target's position NOW plus
+ *   that offset, so it follows the target.
+ * - Movement, every tick (m0 0x800A16E4, m2 0x800A1608): the body turns 32
+ *   a tick toward the goal's direction plus the command's angle (2 / 3:
+ *   +-512, 4 / 5: +-1,024, 6: 2,048, 7 / 8: +-1,536) and it flies straight
+ *   along its facing at 2,000 / 64 a tick; command 0: brakes 1,000 a tick.
+ *   Game angles; ours are mirrored with x, which only swaps the left and
+ *   right of each pair (their weights are the same).
+ * - A blocked move (message 5 from the mover 0x8007CEBC -> 0x8007D128,
+ *   sent when a wall stopped it): m0's think has no case for it, so the
+ *   whole think runs again at once (0x800A1C34); m2 (0x800A1BB4) half the
+ *   time takes command 1 with a new goal offset, else carries on.
+ * - m2 only (0x800A19E4): with no floor under it it is removed at once, no
+ *   explosion. The floor probe 0x8007E238 (reach 4,096 down, 0x8007ABF0)
+ *   writes 0x7FFF to object +0x2C when it finds none; the per-tick routine
+ *   removes the object when +0x2C is above 32,000. Removed = destroyed for
+ *   the mission (0x8007EE04), so a respawning one is made again.
+ * Ours: it doesn't leave its floor (the game's floor-follow 0x8007A3E4
+ * isn't read), so the edge of a floor counts as a blocked move, and the
+ * removal only happens where the floor itself goes. */
 static const uint8_t k_short_w[9][6][2] = {
     { { 15, 1 }, { 10, 2 }, { 10, 4 }, { 10, 5 }, { 10, 3 } },
     { { 20, 1 }, { 5, 2 }, { 5, 3 } },
-    { { 5, 6 }, { 10, 7 }, { 10, 8 } },
     { { 10, 2 }, { 15, 1 }, { 5, 4 } },
     { { 15, 1 }, { 5, 5 }, { 10, 3 } },
     { { 10, 2 }, { 5, 4 } },
     { { 10, 3 }, { 5, 5 } },
+    { { 5, 6 }, { 10, 7 }, { 10, 8 } },
     { { 5, 6 }, { 10, 4 }, { 5, 7 } },
     { { 5, 6 }, { 10, 5 }, { 5, 8 } },
 };
-/* mt-short-b / drone-missile think (enemy-units.md 8b, read from the code):
- * inside 2,500 a weighted pick by the current command. */
-static const uint8_t k_shortb_w[9][6][2] = {
-    { { 15, 1 }, { 10, 2 }, { 10, 3 }, { 10, 4 }, { 10, 5 } },
-    { { 20, 1 }, { 5, 2 }, { 5, 3 } },
-    { { 15, 1 }, { 10, 2 }, { 5, 4 } },
-    { { 15, 1 }, { 10, 3 }, { 5, 5 } },
-    { { 10, 2 }, { 5, 4 } },
-    { { 10, 3 }, { 5, 5 } },
-    { { 10, 7 }, { 10, 8 }, { 5, 6 } },
-    { { 10, 4 }, { 5, 6 }, { 5, 7 } },
-    { { 10, 5 }, { 5, 6 }, { 5, 8 } },
-};
-static const int16_t k_short_way[9] = { 0, 0, -512, 512, -1024, 1024, 2048, 2048 + 512, 2048 - 512 };
+static const int16_t k_short_way[9] = { 0, 0, -512, 512, -1024, 1024, 2048, -1536, 1536 };
 #define SHORT_SPEED 2000      /* 1/64 units a tick: 31 a tick */
 #define SHORT_BRAKE 1000
 #define SHORT_TURN  32
-#define SHORT_CLOSE 2000      /* farther than this from its target: close in */
+#define SHORT_FLOOR_REACH 4096   /* m2: the floor probe's reach (0x8007E238 -> 0x8007ABF0(obj, 0x1000)) */
+
+static int unit_move(acr_gen1_battle *b, acr_gen1_unit *u, int32_t dx, int32_t dz);
+
+/* A new command and its goal offset (0x800A1BD4 / 0x800A1B1C). */
+static void short_command(acr_gen1_battle *b, acr_gen1_unit *u, int cmd, int spread) {
+    u->cmd = (uint8_t)cmd;
+    u->goal_x = (rnd(b) % (2 * spread) - spread) * 64;
+    u->goal_z = (rnd(b) % (2 * spread) - spread) * 64;
+}
+
+/* The think message: target, then far -> close in, near -> the weighted pick. */
+static void short_think(acr_gen1_battle *b, int ui, const kind_rule *k) {
+    acr_gen1_unit *u = &b->unit[ui];
+    const int bk = k->kind == ACR_GEN1_KIND_MT_SHORT_B;
+    const int close = bk ? 2500 : 2000, spread = bk ? 4000 : 2000;
+    u->target = (int8_t)unit_pick(b, ui, k->wake);
+    tview v;
+    if (u->target < 0 || !view_of(b, u->target, &v)) { u->cmd = 0; return; }
+    const int64_t dx = (v.x - u->x) / 64, dz = (v.z - u->z) / 64;
+    if (dx * dx + dz * dz > (int64_t)close * close) { short_command(b, u, 1, spread); return; }
+    const uint8_t (*w)[2] = k_short_w[u->cmd < 9 ? u->cmd : 0];
+    int sum = 0;
+    for (int j = 0; j < 6; ++j) sum += w[j][0];
+    int r = sum ? rnd(b) % sum : 0;
+    for (int j = 0; j < 6 && w[j][0]; ++j) {
+        if (r < w[j][0]) { short_command(b, u, w[j][1], spread); break; }
+        r -= w[j][0];
+    }
+}
 
 static void kind_mt_short(acr_gen1_battle *b, int ui, const kind_rule *k) {
     acr_gen1_unit *u = &b->unit[ui];
-    if (unit_thinks(b, ui)) {
-        u->target = (int8_t)unit_pick(b, ui, k->wake);
-        tview v;
-        if (u->target >= 0 && view_of(b, u->target, &v)) {
-            const int64_t dx = (v.x - u->x) / 64, dz = (v.z - u->z) / 64;
-            const int bk = k->kind == ACR_GEN1_KIND_MT_SHORT_B;
-            const int close = bk ? 2500 : SHORT_CLOSE, spread = bk ? 4000 : 2000;
-            if (dx * dx + dz * dz > (int64_t)close * close) {
-                u->cmd = 1;                                  /* close in: a spot within +-spread of it */
-                u->goal_x = v.x + (rnd(b) % (2 * spread + 1) - spread) * 64;
-                u->goal_z = v.z + (rnd(b) % (2 * spread + 1) - spread) * 64;
-            } else {
-                int sum = 0;
-                const uint8_t (*w)[2] = bk ? k_shortb_w[u->cmd < 9 ? u->cmd : 0] : k_short_w[u->cmd < 9 ? u->cmd : 0];
-                for (int j = 0; j < 6; ++j) sum += w[j][0];
-                int r = sum ? rnd(b) % sum : 0;
-                for (int j = 0; j < 6 && w[j][0]; ++j) {
-                    if (r < w[j][0]) { u->cmd = w[j][1]; break; }
-                    r -= w[j][0];
-                }
-                u->goal_x = v.x; u->goal_z = v.z;
-            }
-        } else u->cmd = 0;
+    const int bk = k->kind == ACR_GEN1_KIND_MT_SHORT_B;
+    if (bk && b->stage) {                                   /* m2: no floor under it -> gone, no explosion */
+        const int32_t pos[3] = { u->x / 64, u->y / 64, u->z / 64 };
+        int32_t fy = 0;
+        if (!acr_gen1_stage_floor_probe(b->stage, pos, ACR_GEN1_STAGE_PROBE_HALF, u->height, ACR_GEN1_STAGE_AC_MASK, &fy) ||
+            fy - pos[1] > SHORT_FLOOR_REACH) {
+            u->ap = 0;
+            u->active = 0;
+            u->down = ACR_GEN1_UNIT_DOWN_TICKS;             /* past its explosion ... */
+            u->quiet = 1;                                   /* ... and none is shown */
+            return;
+        }
     }
+    if (unit_thinks(b, ui)) short_think(b, ui, k);
     tview tv, *t = NULL;
     if (u->target >= 0 && view_of(b, u->target, &tv) && tv.alive) t = &tv;
-    /* Body: faces the goal (closing in) or its target, 32 a tick. */
     if (u->cmd) {
-        uint16_t yaw;
-        int16_t pitch;
-        const int32_t gx = u->cmd == 1 || !t ? u->goal_x : t->x, gz = u->cmd == 1 || !t ? u->goal_z : t->z;
-        dir_of((gx - u->x) / 64, 0, (gz - u->z) / 64, &yaw, &pitch);
-        u->yaw = (uint16_t)(turn_toward(u->yaw, yaw, SHORT_TURN) & 4095);
-        u->turn = (int16_t)((u->yaw + k_short_way[u->cmd]) & 4095);     /* the way it moves */
+        if (t) {                                            /* the body: toward the goal, off by the command's angle */
+            uint16_t yaw;
+            int16_t pitch;
+            dir_of((t->x + u->goal_x - u->x) / 64, 0, (t->z + u->goal_z - u->z) / 64, &yaw, &pitch);
+            u->yaw = (uint16_t)(turn_toward(u->yaw, (yaw + k_short_way[u->cmd < 9 ? u->cmd : 0]) & 4095, SHORT_TURN) & 4095);
+        }
         u->speed = SHORT_SPEED;
     } else if (u->speed > 0) {
         u->speed -= SHORT_BRAKE;
         if (u->speed < 0) u->speed = 0;
     }
-    if (u->speed) {
-        const uint16_t way = (uint16_t)(u->turn & 4095);
-        unit_move(b, u, acr_gen1_sin(way) * u->speed / 64 / 4096, acr_gen1_cos(way) * u->speed / 64 / 4096);
+    u->turn = (int16_t)u->yaw;                              /* the way it moves: its facing */
+    if (u->speed && unit_move(b, u, acr_gen1_sin(u->yaw) * u->speed / 64 / 4096, acr_gen1_cos(u->yaw) * u->speed / 64 / 4096)) {
+        if (!bk) short_think(b, ui, k);                     /* blocked: m0 thinks again */
+        else if ((rnd(b) & 31) >= 16) short_command(b, u, 1, 4000);
     }
     kind_gun_tick(b, ui, k, t);
 }
@@ -2945,6 +3143,213 @@ static void kind_launcher(acr_gen1_battle *b, int ui, const kind_rule *k) {
     if (has && u->attack) u->burst = (uint8_t)(k->shots * k->gap);
 }
 
+/* ---- heli-gun-bomb (mission 1's helicopter; enemy-units.md 8d) ----
+ * Read on the disc (module 1, chat 4h): handler 0x800A2D20, state 0x800A20E0,
+ * movement 0x800A15D8 with the step 0x800A1DAC, think 0x800A297C, per step
+ * 0x800A256C, gun box 0x800A2314, drop box 0x800A24B0.
+ * - Think (every 16 ticks, and once when made): mission 1's picker at any
+ *   distance. 10,000 or farther: command 2. Else half the time (rand & 0x20)
+ *   it keeps its command; else over 2,000 -> 2, under 500 -> 3, between ->
+ *   a weighted pick by its command (tables 0x800ABF90..). Every new command
+ *   rolls a goal: the target plus x, z -4,000..+3,999 and 0..1,999 above
+ *   (0x800A2838).
+ * - Commands: 1 hold, 2 ahead, 3 back, 4 / 5 ahead +-512, 6 / 7 +-1,024,
+ *   8 / 9 +-1,536 off its heading (0x800A0EF0). Each tick (0x800A1DAC) it
+ *   turns toward its goal (0x8007BBAC), adds half a unit vector (2,048
+ *   64ths) that way and caps the flat speed at 3,840 (60 a tick); hold and
+ *   the rest brake: the flat speed less 128 (0x80014790).
+ * - Height: h = the floor under it (or the sea) - its height. h >= 2,500:
+ *   it sinks (vy + 256 a tick, to 9,600). Under 2,500 it climbs (vy - 128,
+ *   to -2,560), unless its goal is below it and vy is under 1,201: then it
+ *   sinks while h >= 1,500. No floor at all: vy 0.
+ * - Gun (kind rule above) and drop share +0x47: every shot takes 1, and
+ *   every tick the target is in the drop box (4,000; 128..1,024 below;
+ *   +-768) takes 1; the box finding it at 0 arms the drop (+0x110), sets
+ *   50 ticks (+0x114) and the counter back to 20. Armed: no gun; it faces
+ *   the target every tick and commands by distance (5,000 or more 2; under
+ *   250 3; else hold); after the 50 ticks the drop: 8 bombs (row 0 of
+ *   0x80097EB8), and it is disarmed.
+ * Not played: its heavy-hit fall and the crash when it dies (0x800A1ACC;
+ * it explodes where it is), walls (it flies through them), the rotor. */
+#define HELI_FAR       10000    /* think: farther -> command 2 */
+#define HELI_NEAR_OUT   2000    /* over -> 2 */
+#define HELI_NEAR_IN     500    /* under -> 3 */
+#define HELI_TURN         90    /* turn a tick: its chunk 12 entry's +8 (`guess` on the word: 0x8007BBAC reads object +4 -> +8) */
+#define HELI_PUSH       2048    /* 64ths a tick, half of 0x80014AE8's unit vector */
+#define HELI_TOP        3840
+#define HELI_BRAKE       128
+#define HELI_HIGH       2500
+#define HELI_LOW        1500
+#define HELI_DROP_ARM     50
+#define HELI_BOMBS         8    /* row 0 +8 */
+#define HELI_BOMB_SPEED   70    /* row 0 +0 */
+#define HELI_BOMB_SPREAD 511    /* row 0 +0xA */
+static const int16_t k_heli_angle[10] = { 0, 0, 0, 2048, 512, -512, 1024, -1024, 1536, -1536 };
+/* Weighted picks by the current command (weights 0x800ABF90.., commands after them). */
+static const struct { uint8_t n, w[6], cmd[6]; } k_heli_pick[10] = {
+    { 6, { 0, 15, 10, 10, 10, 10 }, { 1, 2, 4, 6, 7, 5 } }, { 6, { 0, 15, 10, 10, 10, 10 }, { 1, 2, 4, 6, 7, 5 } },
+    { 4, { 0, 20, 5, 5 }, { 1, 2, 4, 5 } },   { 4, { 0, 5, 10, 10 }, { 1, 3, 8, 9 } },
+    { 4, { 0, 10, 15, 5 }, { 1, 4, 2, 6 } },  { 4, { 0, 15, 5, 10 }, { 1, 2, 7, 5 } },
+    { 3, { 0, 10, 5 }, { 1, 4, 6 } },         { 3, { 0, 10, 5 }, { 1, 5, 7 } },
+    { 4, { 0, 5, 10, 5 }, { 1, 3, 6, 8 } },   { 4, { 0, 5, 10, 5 }, { 1, 3, 7, 9 } },
+};
+
+/* rand() x n >> 15 (0x80015138). */
+static int32_t urand(acr_gen1_battle *b, int32_t n) { return (int32_t)(((int64_t)rnd(b) * n) >> 15); }
+
+static void heli_command(acr_gen1_battle *b, acr_gen1_unit *u, int cmd) {
+    u->cmd = (uint8_t)cmd;
+    u->goal_x = (urand(b, 8000) - 4000) * 64;
+    u->goal_z = (urand(b, 8000) - 4000) * 64;
+    u->goal_y = (int16_t)-urand(b, 2000);
+}
+
+static void heli_think(acr_gen1_battle *b, int ui) {
+    acr_gen1_unit *u = &b->unit[ui];
+    u->target = (int8_t)unit_pick(b, ui, 0);
+    tview tv;
+    int64_t d2 = 40000;                                     /* none: the picker's 10,000 x 4 */
+    if (u->target >= 0 && view_of(b, u->target, &tv)) {
+        const int64_t hx = (tv.x - u->x) / 64 / 2, hz = (tv.z - u->z) / 64 / 2;
+        d2 = (int64_t)isqrt64((uint64_t)(hx * hx + hz * hz)) * 4;   /* twice the flat distance */
+    }
+    if (d2 >= 2 * HELI_FAR) { heli_command(b, u, 2); return; }
+    if (!(rnd(b) & 0x20)) return;                           /* half the time: keeps going */
+    if (d2 > 2 * HELI_NEAR_OUT) { heli_command(b, u, 2); return; }
+    if (d2 < 2 * HELI_NEAR_IN) { heli_command(b, u, 3); return; }
+    const int c = u->cmd < 10 ? u->cmd : 0;
+    int total = 0;
+    for (int k = 0; k < k_heli_pick[c].n; ++k) total += k_heli_pick[c].w[k];
+    const int r = (int)(((int64_t)rnd(b) * total) >> 15);
+    int sum = 0, pick = 0;
+    for (int k = 0; k < k_heli_pick[c].n; ++k) { sum += k_heli_pick[c].w[k]; if (r < sum) { pick = k; break; } }
+    heli_command(b, u, k_heli_pick[c].cmd[pick]);
+}
+
+/* The drop box (0x800A24B0): the target within 4,000, 128..1,024 below the
+ * level, +-768 off its heading. */
+static int heli_drop_box(const acr_gen1_unit *u, const tview *t) {
+    int32_t m[3];
+    unit_muzzle(u, 0, m);
+    const int64_t dx = (t->x - m[0]) / 64, dy = (t->y - t->up - m[1]) / 64, dz = (t->z - m[2]) / 64;
+    uint16_t yaw;
+    int16_t pitch;
+    dir_of(dx, dy, dz, &yaw, &pitch);
+    const int32_t ry = wrap((int32_t)yaw - u->yaw);
+    return isqrt64((uint64_t)(dx * dx + dy * dy + dz * dz)) <= 4000 && ry >= -768 && ry <= 768 && pitch <= -128 &&
+           pitch >= -1024;
+}
+
+/* The drop (shot sub-kind 9 -> 0x8008DFD4 with row 0): 8 bombs along its
+ * aim, each turned at random within the spread and tilted 256..767 down,
+ * plus a quarter of its own movement (0x8008E15C-0x8008E228); attack and
+ * impact its placement's second pair. Which way the spread is centred:
+ * `guess` (+-255 here). */
+static void heli_drop(acr_gen1_battle *b, int ui) {
+    acr_gen1_unit *u = &b->unit[ui];
+    for (int k = 0; k < HELI_BOMBS; ++k) {
+        acr_gen1_shot *s = free_shot(b);
+        if (!s) return;
+        const uint16_t yaw = (uint16_t)((u->yaw + u->gun_yaw + (int32_t)(rnd(b) % (HELI_BOMB_SPREAD + 1)) - HELI_BOMB_SPREAD / 2) & 4095);
+        const int16_t pitch = (int16_t)-(256 + rnd(b) % 512);
+        int32_t dx, dy, dz, m[3];
+        vec_of(yaw, pitch, &dx, &dy, &dz);
+        unit_muzzle(u, 0, m);
+        m[1] = u->y;                                        /* from its belly */
+        s->active = 1;
+        s->owner = (uint8_t)ACR_GEN1_UNIT(ui);
+        s->attack = u->attack2;
+        s->wave_impact = u->impact2;
+        s->x = m[0]; s->y = m[1]; s->z = m[2];
+        s->bomb = 1;
+        s->bomb_vy = (int16_t)(dy * HELI_BOMB_SPEED / 4096 + u->fvy / 4 / 64);
+        s->wave_speed = HELI_BOMB_SPEED;
+        s->wave_range = 30000;                              /* ends on what it meets */
+        s->vx = per_step(b, dx * HELI_BOMB_SPEED / 4096) + (int32_t)((int64_t)(u->fvx / 4) * rate_n(b) / rate_d(b));
+        s->vz = per_step(b, dz * HELI_BOMB_SPEED / 4096) + (int32_t)((int64_t)(u->fvz / 4) * rate_n(b) / rate_d(b));
+        s->vy = per_step(b, s->bomb_vy);
+    }
+}
+
+static void kind_heli(acr_gen1_battle *b, int ui, const kind_rule *k) {
+    acr_gen1_unit *u = &b->unit[ui];
+    if (!u->cmd || unit_thinks(b, ui)) heli_think(b, ui);
+    tview tv, *t = NULL;
+    if (u->target >= 0 && view_of(b, u->target, &tv) && tv.alive) t = &tv;
+    /* The gun's box first (0x800A257C); it turns the gun either way. */
+    const int aimed = unit_aim(b, u, k, t);
+    int cmd = u->cmd;
+    if (u->drop_on && t) {
+        const int64_t dx = (t->x - u->x) / 64, dz = (t->z - u->z) / 64;
+        const int64_t d = (int64_t)isqrt64((uint64_t)(dx * dx + dz * dz));
+        cmd = d >= 5001 ? 2 : d < 250 ? 3 : 1;              /* 0x800A2114 */
+        uint16_t yaw;
+        int16_t pitch;
+        dir_of(dx, 0, dz, &yaw, &pitch);
+        u->yaw = yaw;                                       /* faces it (0x800A2674) */
+    } else if (t) {
+        /* turns toward its goal (0x8007BBAC) */
+        uint16_t yaw;
+        int16_t pitch;
+        dir_of((t->x + u->goal_x - u->x) / 64, 0, (t->z + u->goal_z - u->z) / 64, &yaw, &pitch);
+        u->yaw = (uint16_t)(turn_toward(u->yaw, wrap((int32_t)yaw - u->yaw) + u->yaw, HELI_TURN) & 4095);
+    }
+    /* Flat: push that way, or brake (0x800A1F10-0x800A2094). */
+    if (cmd >= 2 && cmd <= 9) {
+        int32_t fx, fz;
+        fwd_vec((uint16_t)((u->yaw + k_heli_angle[cmd]) & 4095), &fx, &fz);
+        int32_t vx = u->fvx + fx * HELI_PUSH / 4096, vz = u->fvz + fz * HELI_PUSH / 4096;
+        const int64_t l2 = (int64_t)vx * vx + (int64_t)vz * vz;
+        if (l2 > (int64_t)HELI_TOP * HELI_TOP) {
+            const int64_t l = isqrt64((uint64_t)l2);
+            vx = (int32_t)(vx * HELI_TOP / l); vz = (int32_t)(vz * HELI_TOP / l);
+        }
+        u->fvx = (int16_t)vx; u->fvz = (int16_t)vz;
+    } else {
+        int64_t l = isqrt64((uint64_t)((int64_t)u->fvx * u->fvx + (int64_t)u->fvz * u->fvz));
+        int64_t n = (l > HELI_TOP ? HELI_TOP : l) - HELI_BRAKE;
+        if (n <= 0 || !l) u->fvx = u->fvz = 0;
+        else { u->fvx = (int16_t)(u->fvx * n / l); u->fvz = (int16_t)(u->fvz * n / l); }
+    }
+    /* Height (0x800A1E14-0x800A1F0C): the floor under it, the sea included. */
+    int32_t fy = 0;
+    int floor = 1;
+    if (b->stage) {
+        const int32_t pos[3] = { u->x / 64, u->y / 64, u->z / 64 };
+        floor = acr_gen1_stage_floor_probe(b->stage, pos, ACR_GEN1_STAGE_PROBE_HALF, u->height, 0, &fy);
+    }
+    if (!floor) u->fvy = 0;
+    else {
+        const int32_t h = fy - u->y / 64;
+        const int below = t && t->y / 64 + u->goal_y > u->y / 64;    /* its goal below it */
+        int sink;
+        if (h >= HELI_HIGH) sink = 1;
+        else sink = below && u->fvy < 1201 && h >= HELI_LOW;
+        if (sink) u->fvy = (int16_t)(u->fvy + 256 > 9600 ? 9600 : u->fvy + 256);
+        else u->fvy = (int16_t)(u->fvy - 128 < -2560 ? -2560 : u->fvy - 128);
+    }
+    u->px = u->x; u->py = u->y; u->pz = u->z;
+    u->x += u->fvx;
+    u->y += u->fvy;
+    u->z += u->fvz;
+    /* Gun and drop (0x800A26AC-0x800A2820). */
+    if (u->drop_on) {
+        if (!u->drop_ticks) { heli_drop(b, ui); u->drop_on = 0; }
+        else --u->drop_ticks;
+    } else if (aimed) {
+        if (u->timer) --u->timer;
+        else if (!u->shared) u->shared = 20;
+        else {
+            if (u->attack) unit_launch(b, ui, k, (uint16_t)((u->yaw + u->gun_yaw) & 4095), u->gun_pitch, 0);
+            if (!--u->shared) u->timer = k->wait;
+        }
+    }
+    if (!u->drop_on && t && heli_drop_box(u, t)) {
+        if (!u->shared) { u->drop_on = 1; u->drop_ticks = HELI_DROP_ARM; u->shared = 20; }
+        else --u->shared;
+    }
+}
+
 static void kind_tick(acr_gen1_battle *b, int ui) {
     acr_gen1_unit *u = &b->unit[ui];
     if (u->rule >= KIND_RULES) return;
@@ -2952,6 +3357,7 @@ static void kind_tick(acr_gen1_battle *b, int ui) {
     if (u->brain == ACR_GEN1_BRAIN_MT_SHORT) kind_mt_short(b, ui, k);
     else if (u->brain == ACR_GEN1_BRAIN_CANNON) kind_cannon(b, ui, k);
     else if (u->brain == ACR_GEN1_BRAIN_LAUNCHER) kind_launcher(b, ui, k);
+    else if (u->brain == ACR_GEN1_BRAIN_FLYER) kind_heli(b, ui, k);
 }
 
 /* The doors (acr_gen1_gimmick.h): the game's per-area tick, near the
@@ -2959,37 +3365,48 @@ static void kind_tick(acr_gen1_battle *b, int ui) {
  * 2026-12-01 also every other standing AC on fighter 0's team in a team
  * fight (split screen / online co-op: player 2 couldn't open MoA's first
  * stage doors, which only ever looked at fighter 0). */
-#define GIMMICK_BLADE_REACH 300   /* stand-in: the blade's reach isn't read for doors */
+#define GIMMICK_BLADE_REACH 300   /* stand-in: the reach of "use" on a door isn't read (points: 250 ahead, 200 wide) */
+/* The blade button against a door: the game's 0x8100 from the player, the
+ * way doors that don't open on their own are opened (map 1's hatch, area
+ * 57; the gates a gate lock unlocked). Fighter 0 and its standing
+ * team-mates, as the doors' tick. Returns 1 when something took the press
+ * (the blade then doesn't swing). */
+static int gimmicks_use(acr_gen1_battle *b, int i) {
+    acr_gen1_gimmicks *g = &b->gim;
+    if (i < 0 || i >= acr_gen1_battle_fighters(b) || (i && enemies(b, 0, i)) || b->f[i].ap <= 0 ||
+        acr_gen1_mspec_frozen(b) || (g->doors <= 0 && g->lifts <= 0)) return 0;
+    const int32_t p[3] = { ACR_GX(b->f[i].ac.x / 64), b->f[i].ac.y / 64, b->f[i].ac.z / 64 };
+    acr_gen1_gimmick_events ev = { 0, 0, 0 };
+    const int took = acr_gen1_gimmicks_blade(g, p, ACR_GEN1_STAGE_BOX_HALF, ACR_GEN1_STAGE_BOX_HEIGHT, GIMMICK_BLADE_REACH, &ev);
+    if (ev.radio) acr_gen1_mspec_radio(b, ev.radio, 0);
+    return took;
+}
+
 static void gimmicks_tick(acr_gen1_battle *b) {
     acr_gen1_gimmicks *g = &b->gim;
+    acr_gen1_mspec_gimmicks(b);    /* the mission's hook first (ship steering), as 0x800525F4 */
     if (g->doors <= 0 && g->breakables <= 0 && g->lifts <= 0 && g->ships <= 0) return;
     int32_t move[ACR_GEN1_MAX_DOORS][3];
     int32_t ps[ACR_GEN1_MAX_FIGHTERS][3];
-    int who[ACR_GEN1_MAX_FIGHTERS], np = 0;
+    int np = 0;
     const int nf = acr_gen1_battle_fighters(b);
     for (int k = 0; k < nf && k < ACR_GEN1_MAX_FIGHTERS; ++k) {
         if (k && (enemies(b, 0, k) || b->f[k].ap <= 0)) continue;   /* team-mates only */
         ps[np][0] = ACR_GX(b->f[k].ac.x / 64); ps[np][1] = b->f[k].ac.y / 64; ps[np][2] = b->f[k].ac.z / 64;
-        who[np++] = k;
+        ++np;
     }
-    /* The blade (A / blade button) against a door: the game's 0x8100 from
-     * the player, the way most doors that don't open on their own are
-     * opened (map 1's hatch, area 57). Reach: GIMMICK_BLADE_REACH. */
     /* A locked door's radio line goes to a spec mission's radio (its
      * radio_showing conditions: mission 0's gate hint). */
-    acr_gen1_gimmick_events ev = { 0, 0, 0 }, evb = { 0, 0, 0 };
-    uint8_t swinging = 0;
-    for (int q = 0; q < np; ++q) {
-        const int k = who[q];
-        if (!(b->f[k].swing != 0 && b->f[k].ap > 0)) continue;
-        swinging |= (uint8_t)(1u << k);
-        if (!(g->swinging & (1u << k)))
-            acr_gen1_gimmicks_blade(g, ps[q], ACR_GEN1_STAGE_BOX_HALF, ACR_GEN1_STAGE_BOX_HEIGHT, GIMMICK_BLADE_REACH, &evb);
-    }
-    g->swinging = swinging;
+    acr_gen1_gimmick_events ev = { 0, 0, 0 };
     acr_gen1_gimmicks_tick_n(g, (const int32_t (*)[3])ps, np, ACR_GEN1_STAGE_BOX_HALF, ACR_GEN1_STAGE_BOX_HEIGHT, move, &ev);
-    if (evb.radio) acr_gen1_mspec_radio(b, evb.radio, 0);
     if (ev.radio) acr_gen1_mspec_radio(b, ev.radio, 0);
+    /* Breakables broken since the last tick: their line ("Gate lock
+     * unlocked"), and the mission's hook (map 2's production line). */
+    for (int i = 0; i < g->brokes; ++i) {
+        if (g->broke[i].line) acr_gen1_mspec_radio(b, g->broke[i].line, 0);
+        if (g->broke[i].kind == 9) acr_gen1_mspec_hook(b, g->broke[i].target);
+    }
+    g->brokes = 0;
     if (b->moving)
         for (int i = 0; i < g->doors; ++i) acr_gen1_stage_place_area(b->moving, g->door[i].area, g->door[i].offset);
     if (b->moving)

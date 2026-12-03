@@ -114,6 +114,7 @@ typedef struct acr_gen1_weapon {
     uint16_t charge_drain;  /* energy a swing takes (blade +0x2C) */
     /* Fire (see ACR_GEN1_BURN_* below) */
     uint8_t  burn;          /* detail +0x12 bit 0x80 (WG-FGI-00): a hit sets the target burning */
+    uint8_t  smoke;         /* detail +0x12 bit 0x40 (WR-RS7): a hit on a mission unit makes it smoke */
     uint16_t gen2_heat;     /* [Gen 2] AC2 ammo heat (0 = a Gen 1 weapon): heats a Gen 1 AC */
     /* Splash (model shots, timed shells): the explosion model the shot ends
      * in (C +0x17: 0 big, 5 medium; 255 or 0 with blast_on clear: none)
@@ -125,6 +126,18 @@ typedef struct acr_gen1_weapon {
  * a hit sets 100 steps of burning at damage x 4 >> 4 AP quarters a step
  * (no defence), 6.25 x the hit's damage in all. A new hit restarts it. */
 #define ACR_GEN1_BURN_STEPS 100
+
+/* Smoke and burn on mission units (MoA missions engine, FDAT 207). The
+ * damage routine 0x8007AF00 reads the hit record's flag byte: bit 0x40 sets
+ * smoke steps = the record's attack (+2; halved only on the player,
+ * 0x8007AF70..0x8007AF98); bit 0x80 sets 100 burn steps of the hit's loss
+ * >> 4 (0x8007AFAC..0x8007AFB8). Each step (0x8007E6A8) a smoking unit gives
+ * off one puff and counts down; a burning one loses that much, no defence,
+ * and the loss goes through its hit routine like a hit with flags 0x17
+ * (0x8007E85C..0x8007EA0C). In the missions only the player's WR-RS7 (0x40)
+ * and WG-FGI-00 (0x80) carry the bits: no mission unit's or enemy AC's
+ * record does (chat 4e, all 20 modules). */
+#define ACR_GEN1_UNIT_BURN_SHIFT 4
 int32_t acr_gen1_burn_quarters(int32_t hit_damage);
 
 /* [Gen 2] heat on a Gen 1 AC (docs/research/gen2-archive.md "Heat across
@@ -320,6 +333,10 @@ typedef struct acr_gen1_shot {
      * hit record, speed (world units a tick) and range, not the weapon's. */
     uint8_t  wave, wave_energy, wave_impact;
     int32_t  wave_speed, wave_range;
+    /* A falling bomb (m1's helicopter; engine stepper 0x8008DD50): its fall
+     * speed, world units a tick, grows by 8 a tick up to 500. */
+    uint8_t  bomb;
+    int16_t  bomb_vy;
 } acr_gen1_shot;
 
 /* What each shot that ended in shots_step ended on, for the effects (not in
@@ -350,6 +367,7 @@ typedef struct acr_gen1_shot_end {
 #define ACR_GEN1_MAX_BLASTS 16
 typedef struct acr_gen1_blast {
     uint8_t  active, owner, life, energy, impact;
+    uint8_t  smoke, burn;                      /* from the shot's weapon: units hit smoke / burn */
     uint8_t  rec, burst;                       /* explosion record (0, 5, 18); fireballs drawn (timed shells 3) */
     uint16_t attack;
     int32_t  x, y, z;                          /* 1/64 world units */
@@ -444,7 +462,8 @@ enum { ACR_GEN1_BRAIN_NONE, ACR_GEN1_BRAIN_MT, ACR_GEN1_BRAIN_TURRET,
         * missions/moa/enemy-units.md 4 and 8): */
        ACR_GEN1_BRAIN_MT_SHORT,   /* mt-short: the small drone MT (mission 0) */
        ACR_GEN1_BRAIN_CANNON,     /* cannon-20000: a fixed gun (mission 15's tank guns) */
-       ACR_GEN1_BRAIN_LAUNCHER }; /* launcher: a fixed missile pod (mission 15) */
+       ACR_GEN1_BRAIN_LAUNCHER,   /* launcher: a fixed missile pod (mission 15) */
+       ACR_GEN1_BRAIN_FLYER };    /* heli-gun-bomb: mission 1's helicopter (enemy-units.md 8d) */
 /* MT states (object +74; pairs a hit swaps: 1-6, 2-8, 3-7, 4-5). */
 enum { ACR_GEN1_UNIT_IDLE, ACR_GEN1_UNIT_AHEAD, ACR_GEN1_UNIT_AHEAD_L, ACR_GEN1_UNIT_AHEAD_R,
        ACR_GEN1_UNIT_LEFT, ACR_GEN1_UNIT_RIGHT, ACR_GEN1_UNIT_BACK, ACR_GEN1_UNIT_BACK_L,
@@ -470,10 +489,12 @@ typedef struct acr_gen1_unit {
     uint16_t attack;                           /* its gun's attack, 0 = unarmed */
     uint8_t  impact;                           /* its shots' impact (placement +0x1C; 0 = none) */
     uint8_t  state, state_ticks;               /* MT state and ticks left in it */
+    uint8_t  think_off;                        /* the light MT's +0x4B is not 1: it doesn't decide (the disc never clears it; tests hold a state with it) */
     uint8_t  burst, cooldown;                  /* +71 / +72 */
     int16_t  gun_yaw, gun_pitch;               /* +126 / +128: the gun off the facing */
     uint8_t  side;                             /* muzzle alternates (+272 ^ 2) */
     uint8_t  down;                             /* ticks since destroyed, 0 = alive */
+    uint8_t  quiet;                            /* it was removed, not blown up: no explosion (mission 2's drone with no floor under it) */
     int8_t   target;                           /* fighter it aims at, -1 none */
     uint8_t  hit_flash;                        /* ticks of the hit blink */
     uint8_t  record;                           /* its chunk 13 record (the script's name for it), 0 = none */
@@ -483,16 +504,45 @@ typedef struct acr_gen1_unit {
     uint8_t  type;
     int16_t  section;
     uint16_t pflags;
+    /* Placement words 15 and 16 (disc +0x1E, +0x20), which the engine
+     * copies to object +0x104 / +0x106 (0x8007EC18): per kind. arg: the
+     * light MT's shot (low byte 2 = solid, else energy), turret-b's range
+     * (m8 8,000, m10 5,000). arg2: the map point or placement a destroyed
+     * gun turns into its wreck (m15, m1). */
+    uint16_t arg, arg2;
+    /* Where the placement put it (a respawning placement, flag 0x10, comes
+     * back there: the engine doesn't write a respawner's place back to its
+     * record, 0x8007ED80). Set when a spec mission starts. */
+    int32_t  home_x, home_y, home_z;
+    uint16_t home_yaw;
     /* Spec missions: the unit kind (ACR_GEN1_KIND_*), the rule it plays
      * (acr_gen1_unit_set_kind), ticks since it was made, a wreck that keeps
      * smoking (drawn by the platform). */
     uint8_t  kind, rule, smoke;
+    /* Flyers (kind_heli; m1 type 1, handler 0x800A2D20): velocity (object
+     * +0xD4 / +0xD6 / +0xD8, 1/64 units a tick; y down), the goal's height
+     * offset from its target (+0xEE; goal_x / goal_z hold the rest), the
+     * counter the gun and the drop share (+0x47), the drop armed (+0x110)
+     * and its countdown (+0x114). */
+    int16_t  fvx, fvy, fvz;
+    int16_t  goal_y;
+    uint8_t  shared, drop_on, drop_ticks;
+    /* The placement's second attack pair (disc +0x1A, and +0x1D: object
+     * +0x1E / +0x21 through its record): mission 1's bombs. */
+    uint16_t attack2;
+    uint8_t  impact2;
+    /* An aim marker (ACR_GEN1_KIND_AIM_MARKER): no body. Units' pickers can
+     * choose it; shots, blasts, blades, locks, bodies and the radar pass it. */
+    uint8_t  ghost;
+    /* Smoke and burn from hits (ACR_GEN1_UNIT_BURN_SHIFT): steps of smoke
+     * left (+0x3A), burn steps left (+0x3C) and AP lost each (+0x3E). */
+    uint16_t smoke_steps, burn_steps, burn_ap;
     uint16_t age;
     uint16_t timer;                            /* kind rules: the wait before the next shot / volley */
     uint8_t  los, los_timer;                   /* line of sight as last checked, ticks to the next check */
     uint8_t  cmd;                              /* mt-short: its command (1-8 directions, 0 stand) */
     int32_t  speed;                            /* mt-short: 1/64 units a tick */
-    int32_t  goal_x, goal_z;                   /* mt-short: where command 1 takes it (1/64 units) */
+    int32_t  goal_x, goal_z;                   /* mt-short: its goal's offset from its target (1/64 units) */
     /* Root motion (chunk 12's motion set, stages/MM/motion-HH.toml): an MT
      * walks by its animations' tracks, ACR_GEN1_UNIT_ANIMS of them (entries
      * may be NULL). NULL: the stand-in speeds in acr_gen1_battle.c. */
@@ -699,6 +749,8 @@ int acr_gen1_knockback_level(uint16_t impact, uint8_t stability);
 /* One step; in[] and act[] hold one entry per fighter. */
 void acr_gen1_battle_step(acr_gen1_battle *b, const acr_gen1_input in[], const acr_gen1_actions act[]);
 
+/* The battle's own random numbers, 0..32767 (b->rng; rollback carries it). */
+int32_t acr_gen1_battle_rand(acr_gen1_battle *b);
 /* Fighters in the fight (count, or 2). */
 int acr_gen1_battle_fighters(const acr_gen1_battle *b);
 /* Fighter i's team: its team field, or i in the old two-AC fight. */

@@ -3,10 +3,15 @@
  "game": "moa",
  "slot": 2,
  "name": "Destroy Berserk MTs",
- "detail": "outline",
+ "detail": "full",
  "data": "moa-m02.json",
  "module": {
-  "every_tick": "0x800A39B0"
+  "every_tick": "0x800A39B0",
+  "init": "0x800A38C4: a screen rectangle record (0x8005CCF0(688, 192, 16, 64): an animated picture, cosmetic) and its own 'used' handler 0x800A3794 on point 4 (the same steps as the shared pickup code 0x800A30E8)",
+  "event": "0x800A3914: with 0 only: counter 0x800A9340 = 1, point 3 removed, flag 0x10 cleared on placements 9-12 (list at 0x800A0F98)",
+  "results": "0x800A378C (stub)",
+  "on_destroy": "0x800A378C (stub)",
+  "map_setup": "0x800A378C (stub)"
  },
  "player": {
   "start": {
@@ -21,40 +26,129 @@
    "was": "mt-short",
    "rules": "enemy-units.md §8b",
    "role": "enemy",
-   "note": "placements 4-52 (31 MTs); 9-12 respawn (flag 0x10) until the production line is stopped"
+   "note": "placements 4-52 (31 MTs, model 163; 800 AP, attack 100). 9-12 carry flag 0x10: destroyed, they are made again at their placement (map sections 40, 44, 41, 39) until the production line is stopped",
+   "src": "code + data"
   }
  ],
  "gimmicks": [
   {
    "section": 143,
    "kind": "breakable",
-   "note": "production line, HP 3,000; its event (kind 9, b 0) calls hook +0x08"
+   "role": "control_device",
+   "note": "the production line (the 'Maintenance Computer'), HP 3,000, behind gate 141; its stored event (kind 9, b 0) calls the hook with 0",
+   "src": "data+code"
+  },
+  {
+   "section": 70,
+   "kind": "breakable",
+   "role": "control_device",
+   "note": "gate lock, HP 2,000: its event (kind 1, a 1, b 72, c 160) unlocks gate 72 and shows COM 160",
+   "src": "data+code"
+  },
+  {
+   "section": 69,
+   "kind": "breakable",
+   "role": "control_device",
+   "note": "gate lock, HP 2,000: unlocks gate 141 with COM 160",
+   "src": "data+code"
   },
   {
    "sections": [
-    69,
-    70
+    72,
+    141
    ],
-   "kind": "breakable",
-   "note": "gate locks, HP 2,000: unlock gates 141 / 72 with COM 160"
+   "kind": "door",
+   "note": "locked gates (locked line COM 159). Unlocked they stay shut until used (the blade button); 72 is the first one met, 141 leads to the production line",
+   "src": "data+code"
   },
   {
-   "note": "54 breakable sections in all (h1), 16 doors"
+   "sections": [
+    65,
+    66,
+    88,
+    89,
+    90,
+    91,
+    99,
+    100,
+    115,
+    116,
+    137,
+    138
+   ],
+   "kind": "door",
+   "note": "unlocked doors (pairs 88/89, 90/91, 99/100, 115/116, 137/138)",
+   "src": "data"
+  },
+  {
+   "sections": [
+    22,
+    23
+   ],
+   "kind": "door",
+   "note": "never move (speed 0, distance 0); their locked line 170 is an empty text",
+   "src": "data"
+  },
+  {
+   "note": "51 more breakable sections with no event (kind 0): they just break",
+   "src": "data"
   }
  ],
  "points": [
   {
+   "points": [
+    0,
+    1,
+    2
+   ],
+   "role": "area",
+   "note": "class 249 area boxes (handler 0x800A3408): 0 is the combat area (bit 0), 1 and 2 (bits 1, 2) also hand their box to the player block; objects with flag 0x100 outside the box get message 8 (no mission 2 object has that flag)",
+   "src": "data+code"
+  },
+  {
+   "point": 3,
+   "role": "watcher",
+   "note": "class 0xF4, mode 0: watches section 143 (the production line); the hook removes it",
+   "src": "data+code"
+  },
+  {
    "point": 4,
    "role": "pickup",
-   "note": "hidden part HD-HELM (inventory 12), COM 165"
+   "once": true,
+   "do": [
+    {
+     "message": 165
+    },
+    {
+     "give_part": 12
+    }
+   ],
+   "note": "hidden part HD-HELM (inventory 12): COM 165; not there if you own it or the shop offers it",
+   "src": "code + data (the point's stored event; mission 2's pickup code 0x800A326C / 0x800A30E8, the same in missions 8, 9, 12, 18)"
   },
   {
    "points": [
-    3,
     13,
     14
    ],
-   "role": "watcher"
+   "role": "watcher",
+   "note": "class 0xF4, mode 0: watch sections 69 and 70 (the gate locks). The mission code never tests a watcher: what they are for (a map or radar mark?) is not read",
+   "src": "data+code"
+  },
+  {
+   "points": [
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12
+   ],
+   "role": "prop",
+   "note": "classes 0x2C-0x2E (handler 0x800A2FE0): solid things, radius 70; bumped they pop with an effect and are removed (their blast byte is 0: no damage)",
+   "src": "data+code"
   }
  ],
  "objectives": [
@@ -63,11 +157,47 @@
    "text": "Destroy every MT",
    "done_when": {
     "all_destroyed": true
-   }
+   },
+   "src": "code"
   }
  ],
  "fail": [],
  "events": [
+  {
+   "id": "gate_hint_1",
+   "when": {
+    "radio_showing": 159,
+    "not": {
+     "section_gone": 70
+    }
+   },
+   "do": [
+    {
+     "message": 120
+    }
+   ],
+   "once": true,
+   "src": "code",
+   "note": "state 0x800A934C: 0 -> 1 with the line; -> 2 once section 70 is gone (then without the line). 'radio_showing 159' = the message box's text is line 159's (a locked gate was used)"
+  },
+  {
+   "id": "gate_hint_2",
+   "when": {
+    "section_gone": 70,
+    "radio_showing": 159,
+    "not": {
+     "section_gone": 69
+    }
+   },
+   "do": [
+    {
+     "message": 121
+    }
+   ],
+   "once": true,
+   "src": "code",
+   "note": "state 0x800A9350, only looked at once 0x800A934C is 2 (section 70 gone)"
+  },
   {
    "id": "line_stopped",
    "when": {
@@ -84,18 +214,46 @@
     },
     {
      "remove_point": 3
-    },
+    }
+   ],
+   "once": true,
+   "src": "code",
+   "note": "the hook 0x800A3914, called by section 143's event when it breaks"
+  },
+  {
+   "id": "line_said",
+   "when": {
+    "ticks_after": {
+     "event": "line_stopped",
+     "ticks": 39
+    }
+   },
+   "do": [
     {
      "message": 28
     }
    ],
    "once": true,
-   "src": "code"
+   "src": "code",
+   "note": "counter 0x800A9340: line 28 on the 40th tick after the hook (39 after the tick this spec sees it)"
+  },
+  {
+   "id": "all_down",
+   "when": {
+    "all_destroyed": true
+   },
+   "do": [],
+   "once": true,
+   "src": "code",
+   "note": "counter 0x800A9348 starts when no placement 4-63 is left (the four respawning ones block it until the hook clears their flag)"
   },
   {
    "id": "win",
    "when": {
-    "all_destroyed": true
+    "ticks_after": {
+     "event": "all_down",
+     "ticks": 29
+    }
    },
    "do": [
     {
@@ -112,7 +270,23 @@
   }
  ],
  "cutscenes": [],
- "effects": [],
+ "effects": [
+  {
+   "kind": "solid_props",
+   "points": [
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12
+   ],
+   "src": "code",
+   "rule": "point handler 0x800A2FE0, bumped 0x800A2E20: once, an explosion effect (0x8008CA14 + 0x8008D56C); a blast only if byte +0x24 is not 0 (0 here); then removed. Cosmetic clutter: an engine may leave them out"
+  }
+ ],
  "raven": [],
  "results": {
   "extra_lines": null
@@ -121,13 +295,16 @@
   "next_mission": null
  },
  "unsure": [
-  "Outline: built from missions.md \"How each mission is won\" (every-tick hook read) and the data half; delays, radio timing and cutscene contents still to read.",
-  "Respawning placements block the win until section 143 breaks (engine rule 3.5)."
+  "Out of area: the three area boxes only reach y 256-512 and z up to about 1,300, while the factory floor is at y 2,125 and runs to z 21,000. How the engine's out-of-area test (player block +0x08 & 7 = 1) uses them here was not worked out; no engine plays out of area yet.",
+  "What the hidden part (point 4, on the floor at y 2,125 in section 164) looks like is not read (mission-spec.md §3.7).",
+  "'Destroyed' on the disc is set when an object's explosion has finished (0x8007EE04), so 'all_down' comes that much later than the last MT's AP reaching 0.",
+  "The radio's own queue is not read: here line 120 / 121 replaces COM 159 at once."
  ],
  "src": {
   "objectives": "code",
-  "events": "code (missions.md)",
-  "units": "code (survey) + data",
+  "events": "code (every-tick hook 0x800A39B0 and hook 0x800A3914 read in full, chat 4b)",
+  "units": "code + data",
+  "points": "code + data",
   "player": "guess"
  }
 }

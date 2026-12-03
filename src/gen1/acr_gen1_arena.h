@@ -167,6 +167,12 @@ int acr_gen1_arena_defeated(const acr_gen1_arena *s, int a, int rank);
 /* A prize part as a catalogue entry. 1 = it maps to a part (prize 22's
  * part is not in the ten part tables: 0). */
 int acr_gen1_arena_prize_part(int prize_id, int *cat, int *index);
+/* An index of Master of Arena's owned-parts table (0x80036FEC: heads 0-17,
+ * cores 18-28, arms 29-52, legs 53-92, generators 93-107, FCS 108-123,
+ * boosters 143-156, back 157-216, hand 217-242, blades 243-255) as a
+ * catalogue entry; 0 when it isn't one of the ten part tables (124-142).
+ * What a mission's hidden part names (spec action give_part). */
+int acr_gen1_owned_part(int owned, int *cat, int *index);
 
 /* What a won fight pays. */
 typedef struct acr_gen1_arena_payout {

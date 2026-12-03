@@ -21,7 +21,32 @@ typedef struct mail { int read; char date[16], from[24], subject[SUBJECT_MAX], b
 static mail g_mail[MAIL_MAX];   /* newest first */
 static int g_count;
 static char g_seen[160];        /* the newest changelog heading the last build had */
+static void save(void);
+#define save_later() save()
 static int g_notice;            /* NEW MAIL waiting for A */
+static char g_notice_from[48];  /* "" = RAVEN NET (not saved: a game's notice lasts until A or quit) */
+static const mail_game *g_game; /* a game's mail in the save (above ours), NULL none */
+
+void mail_set_game(const mail_game *g) { g_game = g; }
+static int game_n(void) { return g_game && g_game->count ? g_game->count() : 0; }
+static int rows_n(void) { return game_n() + g_count; }
+/* Row r of the inbox: game mails first. */
+typedef struct row_view { const char *date, *from, *subject, *body; int read, game; } row_view;
+static row_view row(int r) {
+    row_view v = { "", "", "", "", 1, 0 };
+    const int gn = game_n();
+    if (r < gn) { g_game->get(r, &v.from, &v.subject, &v.body, &v.read); v.date = "MoA"; v.game = 1; }
+    else if (r - gn < g_count) {
+        const mail *m = &g_mail[r - gn];
+        v.date = m->date; v.from = m->from; v.subject = m->subject; v.body = m->body; v.read = m->read;
+    }
+    return v;
+}
+static void mark_read(int r) {
+    const int gn = game_n();
+    if (r < gn) { if (g_game->mark_read) g_game->mark_read(r); }
+    else if (r - gn < g_count && !g_mail[r - gn].read) { g_mail[r - gn].read = 1; save_later(); }
+}
 static uint64_t g_notice_at;
 
 static void path_of(char *out, size_t size) {
@@ -180,8 +205,16 @@ void mail_disc_update(int bits) {
 
 int mail_unread(void) {
     int n = 0;
-    for (int i = 0; i < g_count; ++i) n += !g_mail[i].read;
+    for (int i = 0; i < rows_n(); ++i) n += !row(i).read;
     return n;
+}
+
+void mail_game_arrived(const char *from) {
+    SDL_strlcpy(g_notice_from, from ? from : "", sizeof g_notice_from);
+    for (char *c = g_notice_from; *c; ++c) if (*c >= 'a' && *c <= 'z') *c = (char)(*c - 32);
+    g_notice = 1;
+    g_notice_at = 0;   /* the sound again */
+    save();
 }
 int mail_notice_pending(void) { return g_notice; }
 
@@ -212,7 +245,7 @@ static void mail_sound(void) {
 
 int mail_notice_input(garage_action a) {
     if (!g_notice) return 0;
-    if (a == GA_OK) { g_notice = 0; save(); sfx_ui(SFX_UI_OK); }
+    if (a == GA_OK) { g_notice = 0; g_notice_from[0] = 0; save(); sfx_ui(SFX_UI_OK); }
     return a != GA_NONE;   /* everything else waits for it */
 }
 
@@ -225,13 +258,15 @@ void mail_notice_draw(float hud_w, uint64_t now_ms) {
     ui_popup(x, y, w, h);
     const int on = ((now_ms - g_notice_at) / 400) % 2 == 0;
     acr_hud_text_size(x + w * 0.5f - 8 * 16.0f * 0.5f, y + 22, "NEW MAIL", 16, on ? 255 : 200, on ? 236 : 170, on ? 120 : 90, 255);
-    acr_hud_text_size(x + 24, y + 70, "FROM RAVEN NET.", 11, UI_WHITE, 255);
+    char from[64];
+    SDL_snprintf(from, sizeof from, "FROM %s.", g_notice_from[0] ? g_notice_from : "RAVEN NET");
+    acr_hud_text_size(x + 24, y + 70, from, 11, UI_WHITE, 255);
     acr_hud_text_size(x + w * 0.5f - 7 * 13.0f * 0.5f, y + 114, "A:  OK", 13, UI_HILITE, 255);
 }
 
 /* ---- the inbox ---- */
 
-void mail_open(mail_ui *ui) { ui->cur = 0; ui->reading = 0; ui->scroll = 0; }
+void mail_open(mail_ui *ui) { ui->cur = 0; ui->reading = 0; ui->scroll = 0; ui->rows = 13; }
 
 /* A mail's body cut into lines of `width` letters (words kept whole). */
 #define WRAP_LINES 120
@@ -257,23 +292,24 @@ static int wrap(const char *s, int width, char out[][64], int max) {
 
 int mail_input(mail_ui *ui, garage_action a) {
     if (a == GA_NONE) return 0;
+    const int count = rows_n();
     if (ui->reading) {
         static char lines[WRAP_LINES][64];
-        const int n = ui->cur < g_count ? wrap(g_mail[ui->cur].body, BODY_WIDTH, lines, WRAP_LINES) : 0;
+        const int n = ui->cur < count ? wrap(row(ui->cur).body, BODY_WIDTH, lines, WRAP_LINES) : 0;
         if (a == GA_UP && ui->scroll > 0) { --ui->scroll; sfx_ui(SFX_UI_CURSOR); }
-        if (a == GA_DOWN && ui->scroll + BODY_ROWS < n) { ++ui->scroll; sfx_ui(SFX_UI_CURSOR); }
+        if (a == GA_DOWN && ui->scroll + ui->rows < n) { ++ui->scroll; sfx_ui(SFX_UI_CURSOR); }
         if (a == GA_CANCEL || a == GA_OK) { ui->reading = 0; sfx_ui(SFX_UI_BACK); }
         return 0;
     }
     if (a == GA_CANCEL) { sfx_ui(SFX_UI_BACK); return 1; }
-    if (!g_count) return a == GA_OK;
-    if (a == GA_UP) { ui->cur = (ui->cur + g_count - 1) % g_count; sfx_ui(SFX_UI_CURSOR); }
-    if (a == GA_DOWN) { ui->cur = (ui->cur + 1) % g_count; sfx_ui(SFX_UI_CURSOR); }
+    if (!count) return a == GA_OK;
+    if (a == GA_UP) { ui->cur = (ui->cur + count - 1) % count; sfx_ui(SFX_UI_CURSOR); }
+    if (a == GA_DOWN) { ui->cur = (ui->cur + 1) % count; sfx_ui(SFX_UI_CURSOR); }
     if (a == GA_OK) {
         ui->reading = 1;
         ui->scroll = 0;
-        if (!g_mail[ui->cur].read) { g_mail[ui->cur].read = 1; save(); }
-        if (g_notice) { g_notice = 0; save(); }
+        if (!row(ui->cur).read) mark_read(ui->cur);
+        if (g_notice) { g_notice = 0; g_notice_from[0] = 0; save(); }
         sfx_ui(SFX_UI_OK);
     }
     return 0;
@@ -281,44 +317,54 @@ int mail_input(mail_ui *ui, garage_action a) {
 
 void mail_draw(mail_ui *ui, float hud_w) {
     const float w = 560, lx = hud_w * 0.5f - w * 0.5f;
+    const int count = rows_n();
     char line[96];
     ui_back(hud_w);
     SDL_snprintf(line, sizeof line, "%d UNREAD", mail_unread());
     ui_header(hud_w, "MISSION", "MAIL", mail_unread() ? line : NULL);
     ui_panel(lx, UI_TOP + 4, w, UI_BOTTOM - UI_TOP - 12);
-    if (!g_count) {
+    if (!count) {
         acr_hud_text_size(lx + 24, 80, "NO MAIL.", 13, UI_DIM, 255);
         ui_footer(hud_w, "B BACK", NULL);
         return;
     }
-    if (ui->cur >= g_count) ui->cur = g_count - 1;
+    if (ui->cur >= count) ui->cur = count - 1;
     if (!ui->reading) {
         /* the list: big rows, unread ones marked */
         const int rows = 11, first = ui->cur >= rows ? ui->cur - rows + 1 : 0;
-        for (int r = 0; r < rows && first + r < g_count; ++r) {
-            const mail *m = &g_mail[first + r];
+        for (int r = 0; r < rows && first + r < count; ++r) {
+            const row_view m = row(first + r);
             const float y = 62 + r * 32.0f;
             const int sel = first + r == ui->cur;
             if (sel) ui_select(lx + 8, y - 6, w - 16, 26);
-            if (!m->read) acr_hud_text_size(lx + 16, y, "*", 13, 255, 214, 90, 255);
-            acr_hud_text_size(lx + 34, y, m->subject, 13, sel ? 0xff : 0xe4, sel ? 0xec : 0xe0, sel ? 0xc8 : 0xd4, 255);
-            acr_hud_text_size(lx + w - 16 - 10 * 9.0f, y + 2, m->date, 9, UI_DIM, 255);
+            if (!m.read) acr_hud_text_size(lx + 16, y, "*", 13, 255, 214, 90, 255);
+            acr_hud_text_size(lx + 34, y, m.subject, 13, sel ? 0xff : 0xe4, sel ? 0xec : 0xe0, sel ? 0xc8 : 0xd4, 255);
+            acr_hud_text_size(lx + w - 16 - 10 * 9.0f, y + 2, m.date, 9, UI_DIM, 255);
         }
         ui_footer(hud_w, "UP/DOWN CHOOSE   A READ   B BACK", NULL);
         return;
     }
-    const mail *m = &g_mail[ui->cur];
-    acr_hud_text_size(lx + 20, 60, m->subject, 14, UI_HILITE, 255);
-    SDL_snprintf(line, sizeof line, "FROM %s    %s", m->from, m->date);
+    const row_view m = row(ui->cur);
+    acr_hud_text_size(lx + 20, 60, m.subject, 14, UI_HILITE, 255);
+    SDL_snprintf(line, sizeof line, "FROM %s    %s", m.from, m.date);
     acr_hud_text_size(lx + 20, 82, line, 10, UI_DIM, 255);
     acr_hud_rect(lx + 20, 98, w - 40, 1, 0x8f, 0x8a, 0x80, 255, 1);
+    /* a game mail's picture (MoA: the part a sponsor sends) goes above the text */
+    float top = 110;
+    if (m.game && g_game->picture) {
+        const float used = g_game->picture(ui->cur, lx + 20, top, w - 40, 120);
+        if (used > 0) top += used + 8;
+    }
+    ui->rows = (int)((UI_BOTTOM - 20 - top) / 24.0f);
+    if (ui->rows < 3) ui->rows = 3;
+    if (ui->rows > BODY_ROWS) ui->rows = BODY_ROWS;
     static char lines[WRAP_LINES][64];
-    const int n = wrap(m->body, BODY_WIDTH, lines, WRAP_LINES);
-    for (int r = 0; r < BODY_ROWS && ui->scroll + r < n; ++r)
-        acr_hud_text_size(lx + 20, 110 + r * 24.0f, lines[ui->scroll + r], 12, UI_WHITE, 255);
-    if (n > BODY_ROWS) {
-        SDL_snprintf(line, sizeof line, "%d-%d / %d", ui->scroll + 1, SDL_min(ui->scroll + BODY_ROWS, n), n);
+    const int n = wrap(m.body, BODY_WIDTH, lines, WRAP_LINES);
+    for (int r = 0; r < ui->rows && ui->scroll + r < n; ++r)
+        acr_hud_text_size(lx + 20, top + r * 24.0f, lines[ui->scroll + r], 12, UI_WHITE, 255);
+    if (n > ui->rows) {
+        SDL_snprintf(line, sizeof line, "%d-%d / %d", ui->scroll + 1, SDL_min(ui->scroll + ui->rows, n), n);
         acr_hud_text_size(lx + w - 20 - (float)SDL_strlen(line) * 9.0f, 82, line, 9, UI_DIM, 255);
     }
-    ui_footer(hud_w, n > BODY_ROWS ? "UP/DOWN SCROLL   B BACK" : "B BACK", NULL);
+    ui_footer(hud_w, n > ui->rows ? "UP/DOWN SCROLL   B BACK" : "B BACK", NULL);
 }

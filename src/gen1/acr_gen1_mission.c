@@ -67,7 +67,9 @@ static const map6_key k_map6_climb[] = {
  * - map 15 ("Tank x 1"): none left -> the request at once;
  * - map 13 ("Trucks x 3, MTs x 4"): fewer than 8 left -> radio 93 and
  *   records 11-14 (four drones, U10) are made, once; none left -> as map 2.
- * Radio lines 28, 120, 121 (map 2) and the intro cutscenes are left out. */
+ * Radio lines 28, 120, 121 (map 2) and the intro cutscenes are left out.
+ * Maps 0, 2 and 15 are played from their specs now (acr_gen1_mspec.h); the
+ * rules here run for them only with ACR_MISSION_SPECS=off. */
 #define MAP13_REINFORCE_BELOW 8
 #define PLAIN_WAIT 29           /* maps 2 and 13: the counter starts at 1 that tick and requests at 30 */
 
