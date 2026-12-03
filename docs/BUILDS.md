@@ -125,6 +125,12 @@ Owner's plan, 2026-12-01: players UPLOAD builds through the owner's Cloudflare r
 - **Split screen co-op** works as in the other arenas (player 1's record only). The community build's per-part paint
   is used in its profile picture and in solo fights; in split screen co-op fights it wears its core's 4 colours.
 
+- **Thank-you mail** (owner, 2026-12-03): once a day (the first start of the day) the list is compared with the
+  builds already announced; new ones go into a new notice in MAIL's **COMMUNITY ARENA** thread (pilot name, AC name,
+  share code and a picture of each build), with the NEW MAIL pop-up. The first notice lists every build already
+  there. `ACR_COMM_MAIL_NOW=1` looks again on the same day (testing). Code: `mail_community_check` (`mail.c`),
+  `arena_mail_community` (`arena.c`).
+
 ### How the list gets into an update
 
 1. `.github/workflows/build.yml` job **community** runs `tools/community/fetch.sh` with the repository secret
