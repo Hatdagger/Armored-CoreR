@@ -34,6 +34,7 @@ enum {
     M_AUTOSAVE,   /* DATA > AUTO SAVE: ON / OFF (2026-12-01; g_settings.autosave) */
     M_VERSUS, M_DISCONNECT,   /* MULTIPLAYER while linked to a partner (multiplayer step 3) */
     M_JOIN_PARTNER,           /* ... while the partner's offer is open: READY on it */
+    M_P2_SCREEN, M_P2_SOUND,  /* ... split screen: player 2's monitor, the sound split (step 5) */
     M_COUNT
 };
 static const char *const k_menu[M_COUNT] = {
@@ -44,12 +45,18 @@ static const char *const k_menu[M_COUNT] = {
     "AI PILOTS",
     "AUTO SAVE",
     "VERSUS", "DISCONNECT",
-    "JOIN PARTNER"
+    "JOIN PARTNER",
+    "SCREENS", "SOUND"
 };
 /* An entry's name as shown: AUTO SAVE carries its setting. */
 static char g_pin_name[64];   /* garage_set_partner_pin: the MULTIPLAYER column's pinned row */
+/* garage_set_split_outputs: split screen's P2 SCREEN / SOUND rows (name, two info lines) */
+static int g_split_rows;
+static char g_out_name[2][40], g_out_info[2][2][64];
 static const char *menu_name(int id) {
     if (id == M_JOIN_PARTNER && g_pin_name[0]) return g_pin_name;
+    if (id == M_P2_SCREEN && g_out_name[0][0]) return g_out_name[0];
+    if (id == M_P2_SOUND && g_out_name[1][0]) return g_out_name[1];
     if (id == M_AUTOSAVE) return g_settings.autosave ? "AUTO SAVE: ON" : "AUTO SAVE: OFF";
     return k_menu[id];
 }
@@ -124,6 +131,9 @@ static const int k_col_items[X_COLS][X_ROWS_MAX + 1] = {   /* -1 ends a column *
 static const int k_col_linked[] = { M_SPLIT, M_VERSUS, M_DISCONNECT, -1 };
 /* (step 4: the partner's offer pinned at the top) */
 static const int k_col_linked_offer[] = { M_JOIN_PARTNER, M_SPLIT, M_VERSUS, M_DISCONNECT, -1 };
+/* (step 5: split screen on, the two hubs: player 2's screen and the sound split too) */
+static const int k_col_split[] = { M_SPLIT, M_VERSUS, M_P2_SCREEN, M_P2_SOUND, M_DISCONNECT, -1 };
+static const int k_col_split_offer[] = { M_JOIN_PARTNER, M_SPLIT, M_VERSUS, M_P2_SCREEN, M_P2_SOUND, M_DISCONNECT, -1 };
 static int g_partner_offer;
 void garage_set_partner_offer(int on) {
     if (on != g_partner_offer) g_disconnect_armed = 0;   /* the rows move: DISCONNECT asks again */
@@ -131,8 +141,20 @@ void garage_set_partner_offer(int on) {
 }
 void garage_set_partner_pin(const char *name) { SDL_strlcpy(g_pin_name, name ? name : "", sizeof g_pin_name); }
 void garage_set_linked(int on) { if (!on) g_disconnect_armed = 0; g_linked = on; }
+void garage_set_split_outputs(int on, const char *screen_name, const char *screen_info0, const char *screen_info1,
+                              const char *sound_name, const char *sound_info0, const char *sound_info1) {
+    if (on != g_split_rows) g_disconnect_armed = 0;   /* the rows move */
+    g_split_rows = on;
+    const char *const v[2][3] = { { screen_name, screen_info0, screen_info1 }, { sound_name, sound_info0, sound_info1 } };
+    for (int k = 0; k < 2; ++k) {
+        SDL_strlcpy(g_out_name[k], v[k][0] ? v[k][0] : "", sizeof g_out_name[k]);
+        SDL_strlcpy(g_out_info[k][0], v[k][1] ? v[k][1] : "", sizeof g_out_info[k][0]);
+        SDL_strlcpy(g_out_info[k][1], v[k][2] ? v[k][2] : "", sizeof g_out_info[k][1]);
+    }
+}
 static const int *col_list(int col) {
     if (col != X_VERSUS || !g_linked) return k_col_items[col];
+    if (g_split_rows) return g_partner_offer ? k_col_split_offer : k_col_split;
     return g_partner_offer ? k_col_linked_offer : k_col_linked;
 }
 static int col_items(int col) {
@@ -505,6 +527,8 @@ static garage_command choose(garage_ui *ui, garage_data *d, int id, int *err) {
             return GC_NEWGAME;
         case M_LOAD: return GC_LOAD;
         case M_JOIN_PARTNER: return GC_NET_JOIN;
+        case M_P2_SCREEN: return GC_SPLIT_SCREEN_NEXT;
+        case M_P2_SOUND: return GC_SPLIT_SOUND_NEXT;
         case M_DISCONNECT:
             if (!g_disconnect_armed) { g_disconnect_armed = 1; say(ui, "A AGAIN: DISCONNECT FROM YOUR PARTNER."); return GC_NONE; }
             g_disconnect_armed = 0;
@@ -1146,7 +1170,7 @@ static void xmb_draw(garage_ui *ui, const garage_data *d, float hud_w, int elaps
             acr_hud_text_size(bx + 10, by + 8, menu_name(id), 8, 0x7f, 0xc4, 0xa6, (uint8_t)(255 * f));
             /* fitted to the box: up to 7 HUD units a letter */
             for (int l = 0; l < 2; ++l) {
-                const char *t = k_menu_info[id][l];
+                const char *t = id == M_P2_SCREEN || id == M_P2_SOUND ? g_out_info[id == M_P2_SOUND][l] : k_menu_info[id][l];
                 if (!t || !t[0]) continue;
                 float ts = (bw - 20) / (float)SDL_strlen(t);
                 if (ts > 7) ts = 7;

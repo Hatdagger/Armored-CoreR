@@ -353,7 +353,12 @@ pane (half the window wide, 4:3 or wider, player 1 left), on their own save.
   each player's sound, and leaving (`g_split_left[]` / `g_split_quit_ap[]` are by fighter). Set by the
   partner step's "together" on player 2's frame (`hub2_together` = the picker's side + 1); cleared when the
   fight is over. `ACR_HOLD` (testing) is player 1's controls, so it drives fighter 1 then.
-- Not yet: Rogue Arena together (step 6), player 2 on a second monitor.
+- MULTIPLAYER > SCREENS / SOUND (part 4): player 2's monitor and the fights' sound split (kept in `smenu`, as
+  the old split hub had them). SCREENS: TWO keeps player 2's window open all session: each hub fills its
+  player's window (pane = the whole window; the other window shows its kept picture); player 2's solo fights
+  draw there (`g_frame_window`). Both panes / windows are shown from their kept pictures every frame:
+  multisampling made the copy softer than the live drawing, and the live side alternates (the "dimmer pane").
+- Not yet: Rogue Arena together (step 6).
 - MULTIPLAYER > DISCONNECT (either player) ends it: one hub again, player 1's.
 - `ACR_OLD_SPLIT=1` opens the old shared split hub.
 
@@ -364,8 +369,7 @@ used to go straight to `present` after drawing, so the link was only read in the
 Testing aids: `ACR_HUB_LOG=1` logs each invite message and hub command; `ACR_FAST_CARD=1` stops slow frames
 from holding the loading card (software GL).
 
-Next: the old split hub's code folded in or removed, player 2's screen / sound
-choices, then step 6 (Rogue Arena on the picker's run).
+Next: the old split hub's code folded in or removed, then step 6 (Rogue Arena on the picker's run).
 
 ## Next
 

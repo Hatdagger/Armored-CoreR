@@ -44,6 +44,8 @@ typedef enum garage_command {
     GC_NET_VERSUS,  /* MULTIPLAYER > VERSUS while linked: offer versus, or accept the partner's (build passed the check) */
     GC_NET_JOIN,    /* MULTIPLAYER > JOIN PARTNER: READY on the partner's open offer */
     GC_NET_DISCONNECT, /* MULTIPLAYER > DISCONNECT (confirmed): close the link, both play on alone */
+    GC_SPLIT_SCREEN_NEXT, /* MULTIPLAYER > SCREENS (split screen): player 2's next monitor choice */
+    GC_SPLIT_SOUND_NEXT,  /* MULTIPLAYER > SOUND (split screen): the next sound split choice */
     GC_QUIT         /* SYSTEM > EXIT GAME (in a Rogue Arena run: back to its hub) */
 } garage_command;
 
@@ -121,6 +123,10 @@ void garage_say(garage_ui *ui, const char *text);
 void garage_set_unsaved(int on);
 /* Linked to a network partner: MULTIPLAYER shows SPLIT SCREEN, VERSUS, DISCONNECT. */
 void garage_set_linked(int on);
+/* Split screen's two hubs (step 5): MULTIPLAYER adds SCREENS and SOUND (above DISCONNECT),
+ * each row's name with its choice and two lines for the details box. */
+void garage_set_split_outputs(int on, const char *screen_name, const char *screen_info0, const char *screen_info1,
+                              const char *sound_name, const char *sound_info0, const char *sound_info1);
 /* The partner has an offer open: MULTIPLAYER adds JOIN PARTNER (above VERSUS). */
 void garage_set_partner_offer(int on);
 /* The pinned row's name (e.g. "> PARTNER: VERSUS [READY]"); "" = JOIN PARTNER. */

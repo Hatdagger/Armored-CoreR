@@ -1155,6 +1155,23 @@ static int g_split_session;
  * a 640x360 window instead. */
 static SDL_Window *g_window2;
 static SDL_DisplayID g_window2_on;
+static SDL_Window *g_frame_window;   /* the window this frame is drawn in and shown on (player 2's for their solo fight) */
+/* Testing: ACR_SHOT2=file.bmp, player 2's window as a picture (at ACR_SHOT_MS). */
+static void shot2_maybe(int w, int h, Uint64 elapsed_ms) {
+    const char *shot2 = SDL_getenv("ACR_SHOT2");
+    if (!shot2 || w < 1 || h < 1 ||
+        elapsed_ms + 100 < (Uint64)SDL_atoi(SDL_getenv("ACR_SHOT_MS") ? SDL_getenv("ACR_SHOT_MS") : "2000")) return;
+    SDL_Surface *img = SDL_CreateSurface(w, h, SDL_PIXELFORMAT_RGBA32);
+    uint8_t *buf = img ? malloc((size_t)w * (size_t)h * 4) : NULL;
+    if (buf) {
+        acr_render_read(w, h, buf);
+        for (int y = 0; y < h; ++y)   /* GL rows run bottom up */
+            memcpy((uint8_t *)img->pixels + (size_t)y * (size_t)img->pitch, buf + (size_t)(h - 1 - y) * (size_t)w * 4, (size_t)w * 4);
+        SDL_SaveBMP(img, shot2);
+    }
+    free(buf);
+    if (img) SDL_DestroySurface(img);
+}
 static void p2_window(SDL_DisplayID on, SDL_Window *main_w, SDL_GLContext gl) {
     if (g_window2 && g_window2_on != on) {
         SDL_GL_MakeCurrent(main_w, gl);
@@ -1217,6 +1234,18 @@ static void split_outputs(split_menu *m, SDL_Window *window) {
         m->sound_pick = SPLIT_SOUND_SIDES;
         for (int i = 0; i < m->audio_outs; ++i) if (g_audio_id[i] == was_audio) m->sound_pick = SPLIT_SOUND_DEVICE + i;
     }
+}
+/* The two hubs' MULTIPLAYER > P2 SCREEN and SOUND rows (step 5): the picks
+ * above, kept in the old split hub's smenu (the fights read them there). */
+static void split_output_rows(const split_menu *m) {
+    char s0[64], u0[64];
+    const char *sn, *un;
+    if (m->screen_pick > 0) { sn = "SCREENS: TWO"; SDL_snprintf(s0, sizeof s0, "PLAYER 2 ON %s", m->screen_name[m->screen_pick - 1]); }
+    else { sn = "SCREENS: ONE"; SDL_strlcpy(s0, "BOTH PLAYERS ON THIS SCREEN.", sizeof s0); }
+    if (m->sound_pick == SPLIT_SOUND_SIDES) { un = "SOUND: SPLIT"; SDL_strlcpy(u0, "FIGHTS: P1 LEFT SPEAKER, P2 RIGHT.", sizeof u0); }
+    else if (m->sound_pick == SPLIT_SOUND_SHARED) { un = "SOUND: SHARED"; SDL_strlcpy(u0, "FIGHTS: PLAYER 1'S SOUND, STEREO.", sizeof u0); }
+    else { un = "SOUND: P2 OWN"; SDL_snprintf(u0, sizeof u0, "P2 ON %s", m->audio_name[m->sound_pick - SPLIT_SOUND_DEVICE]); }
+    garage_set_split_outputs(1, sn, s0, m->screens ? "A: NEXT SCREEN." : "NO OTHER SCREEN FOUND.", un, u0, "A: NEXT CHOICE.");
 }
 static int g_split_vs;             /* a split screen VERSUS fight */
 static Uint64 g_split_vs_quit_at;  /* a player quit the versus fight (they lose): when */
@@ -2825,7 +2854,9 @@ int main(int argc, char **argv) {
         SDL_free(ids);
     }
     while (running) {
-        if (mode != 1 && g_window2) p2_window(0, window, gl);   /* out of the fight: player 2's screen closes */
+        g_frame_window = window;
+        /* out of the fight: player 2's screen closes (two hubs: it stays while P2 SCREEN picks it) */
+        if (mode != 1 && g_window2 && !g_hubs2) p2_window(0, window, gl);
         if (!g_net) {      /* offline: player 2 is built like player 1 */
             g_options[0] = g_part_args ? 0 : g_hangar.options;
             g_options[1] = g_rogue_fight == 3 ? missions_foe_options()   /* a mission's own opponent */
@@ -2908,6 +2939,8 @@ int main(int argc, char **argv) {
             arena_set_pin(""); missions_set_pin("");
             acr_render_pane(0, 0, 0, 0, 0, 0);
             garage_set_linked(0);
+            garage_set_split_outputs(0, NULL, NULL, NULL, NULL, NULL, NULL);
+            p2_window(0, window, gl);
             mode = 0; gui.screen = 0;
             hangar_autosave();
             garage_say(&gui, "SPLIT SCREEN ENDED. PLAYING SOLO.");
@@ -2977,12 +3010,30 @@ int main(int argc, char **argv) {
             }
             garage_set_linked(1);   /* MULTIPLAYER: VERSUS / DISCONNECT */
             HUB_PINS();
-            /* Each hub in its own half of the window, the window's own shape. */
+            {   /* MULTIPLAYER > P2 SCREEN / SOUND: the monitors and sound outputs, once a second */
+                static Uint64 outs_at_;
+                if (!outs_at_ || SDL_GetTicks() - outs_at_ > 1000) { outs_at_ = SDL_GetTicks(); split_outputs(&smenu, window); }
+                split_output_rows(&smenu);
+            }
+            /* P2 SCREEN on another monitor: player 2's window stays open the whole
+             * session (menus, their solo fights, fights together). ACR_SPLIT_SCREEN2=1:
+             * a small window instead (testing, one monitor). */
+            if (!g_net) {
+                const int hub_win_ = smenu.screen_pick > 0 || SDL_getenv("ACR_SPLIT_SCREEN2") != NULL;
+                p2_window(!hub_win_ ? 0 : smenu.screen_pick > 0 ? g_screen_id[smenu.screen_pick - 1] : 1, window, gl);
+            }
+            /* Each hub in its own half of the window, the window's own shape;
+             * two screens: each hub fills its player's window. */
             int hw_ = 0, hh_ = 0;
             g_hub_pane[2] = 0;
             SDL_GetWindowSizeInPixels(window, &hw_, &hh_);
             if (mode != MODE_FIGHT && !two_fight_) {
-                hub2_pane_rect(g_hub_side, hw_, hh_, g_hub_pane);
+                if (g_window2) {
+                    SDL_Window *const tw_ = g_hub_side ? g_window2 : window;
+                    SDL_GL_MakeCurrent(tw_, gl);
+                    SDL_GetWindowSizeInPixels(tw_, &hw_, &hh_);
+                    g_hub_pane[0] = g_hub_pane[1] = 0; g_hub_pane[2] = hw_; g_hub_pane[3] = hh_;
+                } else hub2_pane_rect(g_hub_side, hw_, hh_, g_hub_pane);
                 acr_render_pane(1, g_hub_pane[0], g_hub_pane[1], g_hub_pane[2], g_hub_pane[3], hh_);
             } else acr_render_pane(0, 0, 0, 0, 0, 0);
         } else g_hub_pane[2] = 0;
@@ -4043,7 +4094,7 @@ int main(int argc, char **argv) {
                 pgate.online = HUB_ON();
                 pgate.local = g_hubs2;
                 /* P4 Altered swaps its opponent mid-fight outside the match: not on rollback yet */
-                if (pgate.online && missions_rule() == ACR_GEN1_OWN_P4_ALTERED)
+                if (pgate.online && !g_hubs2 && missions_rule() == ACR_GEN1_OWN_P4_ALTERED)   /* (two hubs: a local fight) */
                     SDL_strlcpy(pgate.blocked, "THIS VARIANT CAN'T BE FLOWN ONLINE YET.", sizeof pgate.blocked);
             }
             if (pgr == PG_TOGETHER || pgr == PG_SOLO) { missions_go(); mcmd = MC_SORTIE; }
@@ -4682,7 +4733,8 @@ int main(int argc, char **argv) {
                 hub2[0].in_n = hub2[1].in_n = 0;
                 vpick.open = 0;
                 hub2_shown_mode = -1;
-                garage_say(&gui, "SPLIT SCREEN: PLAYER 2'S HUB IS ON THE RIGHT.");
+                garage_say(&gui, smenu.screen_pick > 0 ? "SPLIT SCREEN: PLAYER 2'S HUB IS ON THEIR SCREEN."
+                                                       : "SPLIT SCREEN: PLAYER 2'S HUB IS ON THE RIGHT.");
             }
             if (gcmd == GC_SPLIT) {
                 static int split_inited;
@@ -4781,6 +4833,13 @@ int main(int argc, char **argv) {
     hub_link:;   /* (the other menu screens come here after drawing: MENU_PRESENT) */
         if (hub_linked && gcmd == GC_NET_DISCONNECT) HUB_DROP("DISCONNECTED.");
         if (g_hubs2 && gcmd == GC_NET_DISCONNECT) hub2_end = 1;   /* split screen: one hub again (next frame's top) */
+        if (g_hubs2 && (gcmd == GC_SPLIT_SCREEN_NEXT || gcmd == GC_SPLIT_SOUND_NEXT)) {   /* MULTIPLAYER > P2 SCREEN / SOUND */
+            split_outputs(&smenu, window);
+            if (gcmd == GC_SPLIT_SOUND_NEXT) smenu.sound_pick = (smenu.sound_pick + 1) % (SPLIT_SOUND_DEVICE + smenu.audio_outs);
+            else if (!smenu.screens) garage_say(&gui, "NO OTHER SCREEN FOUND.");
+            else smenu.screen_pick = (smenu.screen_pick + 1) % (smenu.screens + 1);
+            split_output_rows(&smenu);
+        }
 
         HUB_PINS();   /* step 4: the partner's open offer, pinned at the top of its menu */
         /* Step 4: READY on a pinned listing (ARENA / MISSIONS), or the hub's
@@ -5934,7 +5993,11 @@ int main(int argc, char **argv) {
         }
 
         int pw = 0, ph = 0;
-        SDL_GetWindowSizeInPixels(window, &pw, &ph);
+        /* Two hubs, player 2 on their own screen: their solo fight is drawn there
+         * (player 1's window keeps their hub's last picture meanwhile). */
+        if (g_hubs2 && g_window2 && g_hub_side == 1 && !two_players && !g_net) g_frame_window = g_window2;
+        if (g_window2) SDL_GL_MakeCurrent(g_frame_window, gl);   /* (a hub frame may have left player 2's current) */
+        SDL_GetWindowSizeInPixels(g_frame_window, &pw, &ph);
         if (pw < 1 || ph < 1) { SDL_Delay(10); continue; }
         acr_render_begin(pw, ph, 18, 22, 28);
         refresh_model(0, dir, parts, ac_data[0].model);
@@ -5979,7 +6042,7 @@ int main(int argc, char **argv) {
         /* Two monitors (the hub's SCREEN): player 2's view goes to their own
          * window, drawn first; then player 1's fills this one. */
         {
-            const int want_ = views == 2 && g_split_session && !g_net &&
+            const int want_ = ((views == 2 && g_split_session) || g_hubs2) && !g_net &&   /* (two hubs: kept for the session) */
                               (smenu.screen_pick > 0 || SDL_getenv("ACR_SPLIT_SCREEN2"));
             p2_window(!want_ ? 0 : smenu.screen_pick > 0 ? g_screen_id[smenu.screen_pick - 1] : 1, window, gl);
         }
@@ -6609,20 +6672,7 @@ int main(int argc, char **argv) {
                                      : "BACK+LEFT (F7): ARENA STAGE (RE-IMPORT THE DISC FOR STAGES)");
         }
         if (dual && vi == 1) {   /* player 2's screen done: show it, back to this window */
-            const char *shot2_ = SDL_getenv("ACR_SHOT2");   /* testing: player 2's window as a picture */
-            if (shot2_ && (SDL_GetTicksNS() - start_ns) / 1000000 + 100 >= (Uint64)SDL_atoi(SDL_getenv("ACR_SHOT_MS") ? SDL_getenv("ACR_SHOT_MS") : "2000")) {
-                SDL_Surface *img_ = SDL_CreateSurface(pw2_, ph2_, SDL_PIXELFORMAT_RGBA32);
-                uint8_t *buf_ = img_ ? malloc((size_t)pw2_ * (size_t)ph2_ * 4) : NULL;
-                if (buf_) {
-                    acr_render_read(pw2_, ph2_, buf_);
-                    for (int y_ = 0; y_ < ph2_; ++y_)
-                        memcpy((uint8_t *)img_->pixels + (size_t)y_ * (size_t)img_->pitch,
-                               buf_ + (size_t)(ph2_ - 1 - y_) * (size_t)pw2_ * 4, (size_t)pw2_ * 4);
-                    SDL_SaveBMP(img_, shot2_);
-                }
-                free(buf_);
-                if (img_) SDL_DestroySurface(img_);
-            }
+            shot2_maybe(pw2_, ph2_, (SDL_GetTicksNS() - start_ns) / 1000000);   /* testing: ACR_SHOT2 */
             SDL_GL_SwapWindow(g_window2);
             SDL_GL_MakeCurrent(window, gl);
             acr_render_begin(pw, ph_main, 18, 22, 28);
@@ -6784,7 +6834,38 @@ int main(int argc, char **argv) {
                 if (mode == 0) vs_pick_draw(&vpick, acr_render_hud(0, 0, tpw, tph));
                 partner_notice_draw(acr_render_hud(0, 0, tpw, tph));
             }
-            if (g_hubs2 && g_hub_pane[2] > 0) {
+            if (g_hubs2 && g_hub_pane[2] > 0 && g_window2) {
+                /* Two hubs on two screens: this player's window is drawn; keep its
+                 * picture and show it; the other window gets its player's last one. */
+                acr_render_pane_save(g_hub_side);
+                acr_render_pane(0, 0, 0, 0, 0, 0);
+                g_hub_pane[2] = 0;
+                const Uint64 el_ = (SDL_GetTicksNS() - start_ns) / 1000000;
+                int ow_ = 0, oh_ = 0;
+                if (g_hub_side == 1) {   /* player 2's done: theirs to their screen, player 1's again in the main window */
+                    SDL_GetWindowSizeInPixels(g_window2, &ow_, &oh_);
+                    acr_render_size(ow_, oh_);
+                    acr_render_pane_show(1, 0, 0, ow_, oh_);   /* (from the kept picture, as every other frame: see below) */
+                    shot2_maybe(ow_, oh_, el_);
+                    SDL_GL_SwapWindow(g_window2);
+                    SDL_GL_MakeCurrent(window, gl);
+                    SDL_GetWindowSizeInPixels(window, &ow_, &oh_);
+                    acr_render_begin(ow_, oh_, 11, 12, 14);
+                    acr_render_pane_show(0, 0, 0, ow_, oh_);
+                } else {                 /* player 1's done: player 2's last picture on their screen */
+                    SDL_GetWindowSizeInPixels(window, &ow_, &oh_);
+                    acr_render_size(ow_, oh_);
+                    acr_render_pane_show(0, 0, 0, ow_, oh_);   /* (kept picture: no shimmer between frames) */
+                    SDL_GL_MakeCurrent(g_window2, gl);
+                    SDL_GetWindowSizeInPixels(g_window2, &ow_, &oh_);
+                    acr_render_begin(ow_, oh_, 11, 12, 14);
+                    acr_render_pane_show(1, 0, 0, ow_, oh_);
+                    shot2_maybe(ow_, oh_, el_);
+                    SDL_GL_SwapWindow(g_window2);
+                    SDL_GL_MakeCurrent(window, gl);
+                }
+                SDL_GetWindowSizeInPixels(window, &tpw, &tph);
+            } else if (g_hubs2 && g_hub_pane[2] > 0) {
                 /* Two hubs: this player's pane is drawn; keep its picture, show
                  * the other player's last one beside it, name the panes. */
                 int ww_ = 0, wh_ = 0, o_[4];
@@ -6793,6 +6874,11 @@ int main(int argc, char **argv) {
                 g_hub_pane[2] = 0;
                 SDL_GetWindowSizeInPixels(window, &ww_, &wh_);   /* (the real window again) */
                 acr_render_size(ww_, wh_);
+                /* Both panes from their kept pictures: with multisampling the copy
+                 * can come out softer than the live drawing, and the live side
+                 * changes every frame, so each pane shimmered ("dimmer"). */
+                hub2_pane_rect(g_hub_side, ww_, wh_, o_);
+                acr_render_pane_show(g_hub_side, o_[0], o_[1], o_[2], o_[3]);
                 hub2_pane_rect(1 - g_hub_side, ww_, wh_, o_);
                 acr_render_pane_show(1 - g_hub_side, o_[0], o_[1], o_[2], o_[3]);
                 for (int bar_ = 0; bar_ < 2 && o_[1] >= 16; ++bar_) {   /* the bars above and below (a window wider than 8:3 has none) */
@@ -6818,7 +6904,7 @@ int main(int argc, char **argv) {
         }
         const char *shot = SDL_getenv("ACR_SHOT");
         int spw = 0, sph = 0;
-        SDL_GetWindowSizeInPixels(window, &spw, &sph);
+        SDL_GetWindowSizeInPixels(g_frame_window, &spw, &sph);
         if (shot && (SDL_GetTicksNS() - start_ns) / 1000000 >= (Uint64)SDL_atoi(SDL_getenv("ACR_SHOT_MS") ? SDL_getenv("ACR_SHOT_MS") : "2000")) {
             SDL_Surface *img = SDL_CreateSurface(spw, sph, SDL_PIXELFORMAT_RGBA32);
             uint8_t *buf = img ? malloc((size_t)spw * (size_t)sph * 4) : NULL;
@@ -6840,7 +6926,8 @@ int main(int argc, char **argv) {
             if (img) SDL_DestroySurface(img);
             if (running == 2) running = 1; else running = 0;
         }
-        SDL_GL_SwapWindow(window);
+        SDL_GL_SwapWindow(g_frame_window);
+        if (g_frame_window != window) SDL_GL_MakeCurrent(window, gl);   /* (player 2's solo fight on their screen) */
         {   /* Testing aid: ACR_FPS=30 caps the frame rate (two copies on one
              * slow machine, or a window without vsync, would otherwise run
              * flat out and starve each other). */

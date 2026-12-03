@@ -2,6 +2,37 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-02: Two hubs: SCREENS and SOUND under MULTIPLAYER, a screen each, no pane shimmer (step 5, part 4)
+
+**Why.** The old split hub's SCREEN / SOUND rows could no longer be reached from the two hubs. Owner
+(2026-12-02): put them under MULTIPLAYER.
+
+**Now.**
+- MULTIPLAYER during split screen: SPLIT SCREEN, VERSUS, **SCREENS**, **SOUND**, DISCONNECT (garage.c
+  `k_col_split`, `garage_set_split_outputs`; main.c `split_output_rows`). A steps through the choices
+  (`GC_SPLIT_SCREEN_NEXT` / `GC_SPLIT_SOUND_NEXT`): SCREENS: ONE / TWO (player 2 on another monitor, named in
+  the details box; "NO OTHER SCREEN FOUND." with one), SOUND: SPLIT / SHARED / P2 OWN (an output, named). Either
+  player can change them; they are still kept in the old split hub's `smenu` (the fights read them there).
+- SCREENS: TWO: player 2's window (`p2_window`) stays open for the whole session. Each hub fills its player's
+  window; a frame draws one, the other window shows its player's kept picture. Player 2's solo fights are drawn
+  in their window (`g_frame_window`: the frame's window, for ACR_SHOT and the swap); fights together use the
+  existing two-monitor split. DISCONNECT closes it.
+- **"Player 2's pane looks dimmer", found:** with 4x multisampling the kept pane picture
+  (`acr_render_pane_save`, glCopyTexImage2D) can come out softer than the live drawing (llvmpipe: the
+  scanlines averaged). The live side swaps every frame, so each pane flickered between the two looks. Now both
+  panes (and both windows) are shown from their kept pictures every frame. Measured over 4 frames: identical.
+- Fix: the mission partner step refused P4 Altered on the two hubs ("CAN'T BE FLOWN ONLINE YET"): that limit is
+  for the network only (`!g_hubs2`).
+- Start message names player 2's screen when SCREENS is TWO. `shot2_maybe` (ACR_SHOT2) shared by hubs and fights.
+
+**Seen on screen** (headless, `ACR_SPLIT_SCREEN2=1` for the second window): the rows and their details box;
+SOUND cycles; two windows each with its hub; player 2's AC TEST in their window; player 2-led mission co-op over
+two windows, results in each; one-window session and co-op re-run unchanged. Not seen: a real second monitor or
+sound device.
+
+**Revert.** Revert this commit: the rows go, player 2's window only opens in fights (old split hub picks), the
+panes shimmer again, and P4 Altered is refused in the two hubs again.
+
 ## 2026-12-02: Two hubs: player 2 can start co-op fights (multiplayer step 5, part 3)
 
 **Why.** Part 2 let only player 1 start an Arena fight or mission together; the partner step refused it for
