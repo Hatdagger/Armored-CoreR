@@ -380,6 +380,10 @@ size_t acr_gen1_mission_record_write(const acr_gen1_mission_record *rec, char *b
     put(&o, "moa_mail     = [");
     for (int k = 0; k < ACR_GEN1_MOA_MAILS; ++k) put(&o, k ? ", %u" : "%u", rec->moa.mail[k]);
     put(&o, "]\n");
+    /* Master of Arena missions won before its story was in the game (kept
+     * for the record; the story doesn't count them). */
+    put(&o, "moa_before   = ");
+    put_ids(&o, rec, ACR_GEN1_MISSION_BEFORE_BIT);
     return o.len;
 }
 
@@ -402,11 +406,11 @@ static void read_ids(acr_gen1_mission_record *rec, const char *p, unsigned bit) 
 
 void acr_gen1_mission_record_read(acr_gen1_mission_record *rec, const char *save_text) {
     memset(rec, 0, sizeof *rec);
-    int in = 0;
+    int in = 0, section = 0, story = 0;
     for (const char *line = save_text; line && *line; ) {
         const char *next = strchr(line, '\n');
         const char *p = skip_space(line);
-        if (*p == '[') in = !strncmp(p, "[missions]", 10);
+        if (*p == '[') { in = !strncmp(p, "[missions]", 10); section |= in; }
         else if (in && *p && *p != '#') {
             char key[16];
             size_t k = 0;
@@ -416,7 +420,7 @@ void acr_gen1_mission_record_read(acr_gen1_mission_record *rec, const char *save
             if (*p == '=') {
                 p = skip_space(p + 1);
                 const long v = strtol(p, NULL, 10);
-                if (!strcmp(key, "moa_chapter")) rec->moa.chapter = (int8_t)(v < 0 ? 0 : v > 99 ? 99 : v);
+                if (!strcmp(key, "moa_chapter")) { rec->moa.chapter = (int8_t)(v < 0 ? 0 : v > 99 ? 99 : v); story = 1; }
                 else if (!strcmp(key, "moa_points")) rec->moa.points = (uint8_t)(v < 0 ? 0 : v > 255 ? 255 : v);
                 else if (!strcmp(key, "moa_finished")) rec->moa.finished = v != 0;
                 else if (!strcmp(key, "moa_mails")) rec->moa.mails = (uint8_t)(v < 0 ? 0 : v > 255 ? 255 : v);
@@ -436,10 +440,12 @@ void acr_gen1_mission_record_read(acr_gen1_mission_record *rec, const char *save
                 else if (!strcmp(key, "failure")) rec->failures = count_of(p);
                 else if (!strcmp(key, "completed")) read_ids(rec, p, ACR_GEN1_MISSION_DONE_BIT);
                 else if (!strcmp(key, "failed")) read_ids(rec, p, ACR_GEN1_MISSION_FAILED_BIT);
+                else if (!strcmp(key, "moa_before")) read_ids(rec, p, ACR_GEN1_MISSION_BEFORE_BIT);
             }
         }
         line = next ? next + 1 : NULL;
     }
+    rec->before_story = section && !story;   /* a save from before Master of Arena's story */
 }
 
 /* ---- Master of Arena's story ---- */
@@ -454,6 +460,21 @@ void acr_gen1_moa_windows(const acr_gen1_mission_list *list, acr_gen1_moa_tables
         t->window[s][0] = m->offered[0];
         t->window[s][1] = m->offered[1];
     }
+}
+
+int acr_gen1_moa_adopt(acr_gen1_mission_record *rec, int game_cleared) {
+    if (!rec->before_story) return 0;
+    rec->before_story = 0;
+    if (game_cleared) { rec->moa.finished = 1; return 1; }
+    const uint8_t marks = ACR_GEN1_MISSION_DONE_BIT | ACR_GEN1_MISSION_FAILED_BIT;
+    int changed = 0;
+    for (int i = 0; i < rec->n; ++i) {
+        if (strncmp(rec->id[i], "MOA-", 4) || !(rec->flags[i] & marks)) continue;
+        if (rec->flags[i] & ACR_GEN1_MISSION_DONE_BIT) rec->flags[i] |= ACR_GEN1_MISSION_BEFORE_BIT;
+        rec->flags[i] &= (uint8_t)~marks;
+        changed = 1;
+    }
+    return changed;
 }
 
 void acr_gen1_moa_marks_of(const acr_gen1_mission_record *rec, acr_gen1_moa_marks m) {

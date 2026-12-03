@@ -70,6 +70,8 @@ void missions_settle_other(acr_gen1_hangar *h, int result, int32_t ap_left, int3
 int missions_take_chain(void);
 /* Before missions_fight_over: 1 when the fight was flown together (co-op). */
 void missions_set_together(int on);
+/* A save from before Master of Arena's story was adopted on load: save it (missions_take_save). */
+void missions_story_adopted(void);
 /* Delivers MoA mail that is due (NEW MAIL notice); returns how many. Call
  * after a save is read, a new game, and when MAIL opens. */
 int missions_mail_check(void);

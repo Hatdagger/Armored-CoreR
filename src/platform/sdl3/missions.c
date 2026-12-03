@@ -289,6 +289,9 @@ static float src_picture(int i, float x, float y, float w, float h) {
 static const mail_game k_moa_mail_source = { src_count, src_get, src_mark_read, src_picture };
 
 int missions_take_save(void) { const int d = g_record_dirty; g_record_dirty = 0; return d; }
+/* main.c adopted a save from before the story (acr_gen1_moa_adopt): the
+ * record changed, so it is saved like a read mail is. */
+void missions_story_adopted(void) { g_record_dirty = 1; }
 
 /* Delivers the story's due mail (0x800A24FC); NEW MAIL for the newest. */
 int missions_mail_check(void) {

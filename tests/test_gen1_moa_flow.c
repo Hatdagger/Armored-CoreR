@@ -153,6 +153,59 @@ int main(void) {
         CHECK(!strcmp(mails[3].sender, "PROGTECH") && !strcmp(mails[3].body, "Good day.\nGift.") && mails[3].pictures == 1);
     }
 
+    /* a save from before the story: Eliminate Fugitive was won on the old open
+     * list, so chapter 0 would offer nothing and nothing could move it on */
+    {
+        static acr_gen1_mission_record r;
+        static char buf[2048];
+        const char *old_save = "[missions]\nsorties = 5\nsuccess = 4\nfailure = 1\n"
+                               "completed = [\"MOA-00\", \"MOA-15\", \"PP-03\"]\nfailed = [\"MOA-02\", \"PP-04\"]\n";
+        acr_gen1_mission_record_read(&r, old_save);
+        CHECK(r.before_story == 1);
+        acr_gen1_moa_marks mk;
+        acr_gen1_moa_marks_of(&r, mk);
+        CHECK(offered_count(&r.moa, &t, mk) == 0);                  /* the stuck state */
+        CHECK(acr_gen1_moa_adopt(&r, 0) == 1 && r.before_story == 0);
+        acr_gen1_moa_marks_of(&r, mk);
+        CHECK(offered_count(&r.moa, &t, mk) == 1 && acr_gen1_moa_offered(&r.moa, &t, mk, 0));   /* the story's start */
+        CHECK(acr_gen1_mission_flags(&r, "MOA-00") == ACR_GEN1_MISSION_BEFORE_BIT);
+        CHECK(acr_gen1_mission_flags(&r, "MOA-15") == ACR_GEN1_MISSION_BEFORE_BIT);
+        CHECK(acr_gen1_mission_flags(&r, "MOA-02") == 0);          /* a failed mark just goes */
+        CHECK(acr_gen1_mission_flags(&r, "PP-03") == ACR_GEN1_MISSION_DONE_BIT);     /* other games: untouched */
+        CHECK(acr_gen1_mission_flags(&r, "PP-04") == ACR_GEN1_MISSION_FAILED_BIT);
+        CHECK(r.sorties == 5 && r.successes == 4 && r.failures == 1 && r.moa.chapter == 0 && !r.moa.finished);
+        CHECK(acr_gen1_moa_adopt(&r, 0) == 0);                      /* once */
+        /* written and read back: no longer "before the story", the old wins kept aside */
+        const size_t len = acr_gen1_mission_record_write(&r, buf, sizeof buf);
+        CHECK(len > 0 && len < sizeof buf && strstr(buf, "moa_before   = [\"MOA-00\", \"MOA-15\"]"));
+        static acr_gen1_mission_record back;
+        acr_gen1_mission_record_read(&back, buf);
+        CHECK(back.before_story == 0 && acr_gen1_moa_adopt(&back, 0) == 0);
+        CHECK(acr_gen1_mission_flags(&back, "MOA-00") == ACR_GEN1_MISSION_BEFORE_BIT);
+        CHECK(acr_gen1_mission_flags(&back, "PP-03") == ACR_GEN1_MISSION_DONE_BIT);
+        /* won again in the story: completed, and still on record as won before */
+        acr_gen1_mission_book(&back, "MOA-00", 1);
+        CHECK(acr_gen1_mission_flags(&back, "MOA-00") == (ACR_GEN1_MISSION_BEFORE_BIT | ACR_GEN1_MISSION_DONE_BIT));
+
+        /* that save's game was finished: the story is finished, marks stay, everything listed */
+        acr_gen1_mission_record_read(&r, old_save);
+        CHECK(acr_gen1_moa_adopt(&r, 1) == 1 && r.moa.finished == 1);
+        CHECK(acr_gen1_mission_flags(&r, "MOA-00") == ACR_GEN1_MISSION_DONE_BIT);
+        acr_gen1_moa_marks_of(&r, mk);
+        CHECK(offered_count(&r.moa, &t, mk) == 20);
+
+        /* an old save with no Master of Arena results: nothing to change */
+        acr_gen1_mission_record_read(&r, "[missions]\nsorties = 1\ncompleted = [\"PP-03\"]\n");
+        CHECK(r.before_story == 1 && acr_gen1_moa_adopt(&r, 0) == 0 && r.before_story == 0);
+        /* a save with the story in it, a save with no [missions] at all, a new game: never adopted */
+        acr_gen1_mission_record_read(&r, "[missions]\nmoa_chapter = 3\ncompleted = [\"MOA-00\"]\n");
+        CHECK(r.before_story == 0 && acr_gen1_moa_adopt(&r, 0) == 0 && acr_gen1_mission_flags(&r, "MOA-00") == ACR_GEN1_MISSION_DONE_BIT);
+        acr_gen1_mission_record_read(&r, "[garage]\ncredits = 5\n");
+        CHECK(r.before_story == 0);
+        memset(&r, 0, sizeof r);
+        CHECK(acr_gen1_moa_adopt(&r, 0) == 0);
+    }
+
     if (fails) { printf("%d failed\n", fails); return 1; }
     printf("moa flow: all passed\n");
     return 0;

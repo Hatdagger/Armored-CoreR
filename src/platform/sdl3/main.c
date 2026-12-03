@@ -1373,6 +1373,23 @@ static void save_path(char *out, size_t size) {
 /* A save file: the garage, then [missions], then the arena ranks after this line. */
 #define ARENA_MARK "\n# ---- arena ----\n"
 
+/* A save from before Master of Arena's story, just read into
+ * missions_record() (acr_gen1_moa_adopt, acr_gen1_missions.h): the story
+ * starts at its beginning, or is finished if that save's game was
+ * (moa_cleared in `arena_text`, the save's arena part; NULL none). Without
+ * this, a save that had won Eliminate Fugitive on the old open list showed
+ * MASTER OF ARENA crossed out for good. */
+static void story_adopt_old_save(const char *arena_text) {
+    const char *c_ = arena_text ? SDL_strstr(arena_text, "moa_cleared") : NULL;
+    const char *e_ = c_ ? SDL_strchr(c_, '=') : NULL;
+    const int cleared_ = e_ && SDL_atoi(e_ + 1) != 0;
+    if (!acr_gen1_moa_adopt(missions_record(), cleared_)) return;
+    SDL_Log(cleared_ ? "save: from before Master of Arena's story, its game finished: every mission stays listed"
+                     : "save: from before Master of Arena's story: the story starts at its beginning "
+                       "(earlier Master of Arena wins are kept as moa_before)");
+    missions_story_adopted();
+}
+
 /* Loads the save, or starts a new one from the starting AC. */
 static int g_start_parts[SLOT_COUNT];   /* the starting AC (a new game's build) */
 static void hangar_fresh(void);
@@ -1401,6 +1418,7 @@ static void hangar_open(const int start[SLOT_COUNT]) {
     if (arena_part) *arena_part = 0;
     const int ok = text && acr_gen1_save_read(&g_hangar, text);
     if (ok) acr_gen1_mission_record_read(missions_record(), text);   /* the save's [missions] */
+    if (ok) story_adopt_old_save(arena_part ? arena_part + sizeof ARENA_MARK - 1 : NULL);
     if (ok) acr_gen1_builds_read(&g_builds, text);                    /* ... and its [build]s */
     SDL_free(text);   /* (the arena keeps its own arena.toml while playing) */
     if (ok) return;
@@ -1493,6 +1511,7 @@ static int hangar_load(void) {
         acr_gen1_mission_record_read(missions_record(), text);
         acr_gen1_builds_read(&g_builds, text);
         if (arena_part) arena_read_text(arena_part + sizeof ARENA_MARK - 1);   /* the save's arena ranks */
+        story_adopt_old_save(arena_part ? arena_part + sizeof ARENA_MARK - 1 : NULL);
         missions_mail_check();
     }
     SDL_free(text);
