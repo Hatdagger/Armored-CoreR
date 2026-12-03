@@ -129,15 +129,26 @@ static const fx_look *disc_look(int owner, int slot) {
 static fx_look g_wave_look[3];
 static uint8_t g_wave_ok[3];
 
-/* A blade wave's look by its blade (MoA ids: LS-1000W record 11,
- * MOONLIGHT record 6, the rest record 7), or NULL before an import. */
-static const fx_look *wave_look(const acr_gen1_battle *b, const acr_gen1_shot *s) {
-    int w = 0;
-    if (s->owner < ACR_GEN1_MAX_FIGHTERS && s->weapon < b->f[s->owner].weapons) {
-        const char *name = b->f[s->owner].weapon[s->weapon].name;
-        if (!SDL_strcmp(name, "LS-1000W")) w = 1;
-        else if (!SDL_strcmp(name, "LS-99-MOONLIGHT")) w = 2;
-    }
+/* Each blade's colour (MoA VS 0x80051DF4, 4 bytes a row, 128 = 1.0): the
+ * blade wave call 0x8007EB48 puts the row in the wave's turn (+6) and the
+ * C spawner 0x8008E664 copies it to the rigid model's colour (pool +0xD0),
+ * which the C update 0x8008E1B0 lowers by 4 a tick (0x8008E190, not below
+ * 0). Rows: 0 LS-2001, 1 LS-200G, 2 LS-3303 (all three waves), 3
+ * LS-99-MOONLIGHT, 4 LS-1000W (5 is unused). Read 2026-12-03. */
+static const uint8_t k_wave_rgb[5][3] = {
+    { 128, 64, 128 }, { 64, 128, 64 }, { 128, 128, 64 }, { 64, 64, 128 }, { 128, 64, 64 },
+};
+/* A blade's row in k_wave_rgb by its name, -1 for none. */
+static int blade_row(const char *name) {
+    static const char *const ids[5] = { "LS-2001", "LS-200G", "LS-3303", "LS-99-MOONLIGHT", "LS-1000W" };
+    if (!name) return -1;
+    for (int k = 0; k < 5; ++k) if (!SDL_strcmp(name, ids[k])) return k;
+    return -1;
+}
+/* A blade wave's look by its C record (7; 11 LS-1000W; 6 MOONLIGHT), or
+ * NULL before an import. */
+static const fx_look *wave_look(const acr_gen1_shot *s) {
+    const int w = s->wave_rec == 11 ? 1 : s->wave_rec == 6 ? 2 : 0;
     return g_wave_ok[w] ? &g_wave_look[w] : NULL;
 }
 
@@ -294,6 +305,7 @@ static struct {
     float dir[3];              /* the way it flies */
     float glow_ms;             /* B shots: time since the last trailing glow */
     uint8_t wave;              /* a blade wave (20 chips on a hit) */
+    uint8_t wave_rgb[3];       /* its blade's colour (k_wave_rgb), 128 = 1.0 */
     uint32_t serial;           /* the shot's serial when last seen */
     int16_t ribbon;            /* its last exhaust segment (-1: none) */
 } g_seen[ACR_GEN1_MAX_SHOTS];
@@ -556,7 +568,7 @@ static int spark_burst(const float p[3]) {
 static void model_blast(int k, const float p[3]) {
     const fx_look *l = g_seen[k].fl;
     if (!l || l->family != FX_FAM_MODEL) return;
-    if (g_dome_tris && (l->timed || l->blast == 0 || l->blast == 5)) return;   /* the fight's blast draws the sphere */
+    if (g_dome_tris && (l->timed || l->blast == 0 || l->blast == 5 || l->blast == 17)) return;   /* the fight's blast draws the sphere */
     if (l->timed) {
         for (int n = 0; n < 3; ++n) explosion(p, 1.9f, n * 3 * FX_TICK_MS);
         return;
@@ -1063,8 +1075,12 @@ void fx_update(const acr_gen1_battle *b, uint64_t now_ns) {
             g_seen[k].owner = s->owner;
             g_seen[k].look = look_of(s->owner, s->weapon, g_seen[k].energy);
             g_seen[k].range = w ? w->range : 0;
-            g_seen[k].fl = s->wave ? wave_look(b, s) : s->eac ? eac_look(b, s) : disc_look(s->owner, s->weapon);
+            g_seen[k].fl = s->wave ? wave_look(s) : s->eac ? eac_look(b, s) : disc_look(s->owner, s->weapon);
             g_seen[k].wave = s->wave;
+            if (s->wave) {
+                const int row = s->owner < ACR_GEN1_MAX_FIGHTERS && w ? blade_row(w->name) : -1;
+                SDL_memcpy(g_seen[k].wave_rgb, k_wave_rgb[row < 0 ? 3 : row], 3);
+            }
             g_seen[k].tick_speed = (float)(w && w->speed > 0 ? w->speed : ACR_GEN1_UNIT_SHOT);
             g_seen[k].glow_ms = 0;
             g_seen[k].ribbon = -1;
@@ -1480,12 +1496,14 @@ static const fx_colour k_flame_colours[] = {
     { "B-P35", { 255, 140, 60 } },
     { "B-P32", { 255, 165, 80 } },
 };
-static const fx_colour k_beam_colours[] = {   /* by eye (owner, 2026-11-29); tune later */
-    { "MOONLIGHT", { 130, 195, 255 } },  /* the blue ACR used for every blade */
-    { "3303", { 255, 225, 90 } },        /* yellow */
-    { "200G", { 170, 225, 255 } },       /* lighter blue */
-    { "1000W", { 255, 120, 60 } },       /* red-orange */
-    { "2001", { 215, 130, 255 } },       /* purple-pink, near the rifle shot */
+/* Beams: each blade's wave colour (k_wave_rgb, the disc's), x 2 for 0..255.
+ * The beam and its waves are the same colour (owner, 2026-12-03). */
+static const fx_colour k_beam_colours[] = {
+    { "MOONLIGHT", { 128, 128, 255 } },  /* blue */
+    { "3303", { 255, 255, 128 } },       /* yellow */
+    { "200G", { 128, 255, 128 } },       /* green */
+    { "1000W", { 255, 128, 128 } },      /* red */
+    { "2001", { 255, 128, 255 } },       /* purple-pink */
 };
 static int colour_of(const fx_colour *t, int n, const char *name, uint8_t out[3]) {
     if (!name || !name[0]) return 0;
@@ -1563,10 +1581,14 @@ static void draw_shadows(const acr_gen1_battle *b) {
 typedef struct { uint8_t tex; float p[3][3], uv[3][2]; uint8_t rgb[3]; } dome_tri;
 static dome_tri g_dome_tri[FX_DOME_TRIS];
 typedef struct { uint8_t rec; float start, growth, change, life, dcol; } dome_rec;
-static const dome_rec k_dome[3] = {
+static const dome_rec k_dome[4] = {
     { 0, 100, 512, -26, 15, -15 }, { 5, 100, 400, -40, 10, -22 }, { 18, 200, 1000, -29, 20, -11 },
+    { 17, 100, 400, -40, 10, -22 },     /* MOONLIGHT's wave: #5's numbers, model 61 (blue) */
 };
 static struct { uint8_t on, kind; float p[3], age, m[9]; } g_dome[FX_DOMES];
+/* Explosion model 61 (record 17, MOONLIGHT's wave): model 50's sphere
+ * with the blue fire picture (its own palette, fx-23); -1 none. */
+static int g_dome_blue = -1;
 static struct { uint8_t active, life; } g_blast_seen[ACR_GEN1_MAX_BLASTS];
 
 static void dome_load(const char *dir) {
@@ -1602,6 +1624,17 @@ static void dome_load(const char *dir) {
         line = next;
     }
     SDL_free(txt);
+    g_dome_blue = -1;
+    SDL_snprintf(path, sizeof path, "%s/fx/model-61.txt", dir);
+    txt = SDL_LoadFile(path, &size);
+    for (char *line = txt; line && *line;) {
+        char *next = SDL_strchr(line, '\n');
+        if (next) *next++ = 0;
+        char file[24];
+        if (line[0] == 't' && SDL_sscanf(line, "t %23s", file) == 1) { g_dome_blue = tex_slot(dir, file); break; }
+        line = next;
+    }
+    SDL_free(txt);
 }
 
 static void dome_spawn(const float p[3], int rec, float delay_ms) {
@@ -1610,7 +1643,7 @@ static void dome_spawn(const float p[3], int rec, float delay_ms) {
     while (i < FX_DOMES && g_dome[i].on) ++i;
     if (i == FX_DOMES) return;
     g_dome[i].on = 1;
-    g_dome[i].kind = (uint8_t)(rec == 18 ? 2 : rec == 5 || rec == 11 || rec == 10 ? 1 : 0);
+    g_dome[i].kind = (uint8_t)(rec == 18 ? 2 : rec == 17 ? 3 : rec == 5 || rec == 11 || rec == 10 ? 1 : 0);
     memcpy(g_dome[i].p, p, sizeof g_dome[i].p);
     g_dome[i].age = -delay_ms;
     /* a random turn on all three axes, as the spawner sets */
@@ -1646,6 +1679,7 @@ static void domes_draw(void) {
         float col = 240.0f + r->dcol * t;
         if (col < 0) col = 0;
         const float *m = g_dome[i].m, *c = g_dome[i].p;
+        const int blue = g_dome[i].kind == 3 && g_dome_blue >= 0;
         for (int k = 0; k < g_dome_tris; ++k) {
             const dome_tri *d = &g_dome_tri[k];
             if (g_n + 3 > FX_VERTS) break;
@@ -1659,7 +1693,7 @@ static void domes_draw(void) {
                 v->r = v->g = v->b = lv; v->a = 255;
                 v->u = d->uv[j][0]; v->v = d->uv[j][1];
             }
-            if (k + 1 == g_dome_tris || g_dome_tri[k + 1].tex != d->tex) flush_tex(g_tc[d->tex].tex, B_ADD);
+            if (k + 1 == g_dome_tris || g_dome_tri[k + 1].tex != d->tex) flush_tex(g_tc[blue ? g_dome_blue : d->tex].tex, B_ADD);
         }
     }
 }
@@ -1736,9 +1770,9 @@ static void shots_load(const char *dir) {
                         l->hit_flash = flash;
                         l->flare = (uint16_t)flare;
                     }
-                    /* The fight sends no blast for a wave (splash: waves are
-                     * the exception), so no explosion model is drawn either. */
-                    l->blast = 255;
+                    /* The fight's own blast (acr_gen1_battle.h Blade waves)
+                     * draws the explosion: record 0, or 17 for MOONLIGHT. */
+                    l->blast = (uint8_t)(got == 9 ? blast : a == 6 ? 17 : 0);
                     g_wave_ok[w] = 1;
                 }
             }
@@ -1889,6 +1923,13 @@ static void shot_models_draw(const acr_gen1_battle *b, int pass) {
                         w[j][1] = -w[j][1];                    /* the drawn world: y up */
                     }
                     uint8_t lv = 255, al = 255;
+                    uint8_t tint[3] = { 255, 255, 255 };
+                    if (s->wave && g_seen[k].wave) {   /* the blade's colour, 4 down a tick */
+                        for (int c = 0; c < 3; ++c) {
+                            const int v = (int)g_seen[k].wave_rgb[c] - 4 * (int)s->age;
+                            tint[c] = ps1((uint8_t)(v > 0 ? v : 0));
+                        }
+                    }
                     if (d->semi == 0) {
                         const float e1[3] = { w[1][0] - w[0][0], w[1][1] - w[0][1], w[1][2] - w[0][2] };
                         const float e2[3] = { w[2][0] - w[0][0], w[2][1] - w[0][1], w[2][2] - w[0][2] };
@@ -1902,7 +1943,8 @@ static void shot_models_draw(const acr_gen1_battle *b, int pass) {
                     for (int j = 0; j < 3; ++j) {
                         acr_vtx *v = &g_v[g_n++];
                         v->x = w[j][0]; v->y = w[j][1]; v->z = w[j][2];
-                        v->r = v->g = v->b = lv; v->a = al;
+                        v->r = (uint8_t)(lv * tint[0] / 255); v->g = (uint8_t)(lv * tint[1] / 255);
+                        v->b = (uint8_t)(lv * tint[2] / 255); v->a = al;
                         v->u = d->uv[j][0]; v->v = d->uv[j][1];
                     }
                 }

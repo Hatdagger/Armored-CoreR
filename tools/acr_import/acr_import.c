@@ -513,11 +513,13 @@ int acr_import_refresh_notify(const char *out_dir, void (*before)(void *ctx), vo
     /* 2026-12-03: blade waves draw as their C records' model (6, 7, 11) with
      * the light, hit flash and flare in shots.txt's "c v2" lines: imports
      * with the older 4-number lines get the effect pictures again. (The
-     * model alone already draws from the old lines.) */
+     * model alone already draws from the old lines.) Later the same day,
+     * "c v3": effect models take the picture of their own palette (model
+     * 61, MOONLIGHT's blue explosion, was drawn red). */
     {
         char head[4096] = "";
         if ((f = fopen(probe, "rb"))) { head[fread(head, 1, sizeof head - 1, f)] = 0; fclose(f); f = NULL; }
-        if (head[0] && !strstr(head, "(c v2)") && begin() && make_dirs(dir, 1) && acr_export_moa_fx(unpacked, dir, err, sizeof err))
+        if (head[0] && !strstr(head, "(c v3)") && begin() && make_dirs(dir, 1) && acr_export_moa_fx(unpacked, dir, err, sizeof err))
             done |= 4096;
     }
     /* 2026-12-02: missiles leave along their launcher's own tubes

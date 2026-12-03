@@ -345,6 +345,7 @@ typedef struct acr_gen1_shot {
     /* Blade waves (VS 0x8007EB48 -> shot spawner 0x8008E664): their own
      * hit record, speed (world units a tick) and range, not the weapon's. */
     uint8_t  wave, wave_energy, wave_impact;
+    uint8_t  wave_rec;                         /* its C record: 7, 11 (LS-1000W) or 6 (MOONLIGHT) */
     int32_t  wave_speed, wave_range;
     /* A falling bomb (m1's helicopter; engine stepper 0x8008DD50): its fall
      * speed, world units a tick, grows by 8 a tick up to 500. */
@@ -385,7 +386,7 @@ typedef struct acr_gen1_shot_end {
 typedef struct acr_gen1_blast {
     uint8_t  active, owner, life, energy, impact;
     uint8_t  smoke, burn;                      /* from the shot's weapon: units hit smoke / burn */
-    uint8_t  rec, burst;                       /* explosion record (0, 5, 18); fireballs drawn (timed shells 3) */
+    uint8_t  rec, burst;                       /* explosion record (0, 5, 17, 18, 10); fireballs drawn (timed shells 3) */
     uint16_t attack;
     int32_t  x, y, z;                          /* 1/64 world units */
     int32_t  scale, growth, change, prev, falloff;
@@ -770,7 +771,13 @@ extern const int16_t acr_gen1_blade_lunge[ACR_GEN1_BLADE_STEPS];
  * - type 4 (LS-1000W) always fires, with the blade's own hit record, and
  *   its swing has no melee hit at all.
  * Shots (table 0x80092C20): kind 7 (types 0-2) and 11 (type 4) fly 360 a
- * tick for 3,600; kind 6 (MOONLIGHT) 600 a tick for 10,000. */
+ * tick for 3,600; kind 6 (MOONLIGHT) 600 a tick for 10,000.
+ * Ends (C update 0x8008E1B0, read 2026-12-03): on an AC or a surface the
+ * wave bursts like any model shot (0x8008C50C), explosion record C +0x17:
+ * 0 (the big one) for records 7 and 11, 17 for MOONLIGHT (record 6: #5's
+ * timings, the blue sphere, model 61), carrying attack / 8 and impact / 4
+ * of the wave's hit record. Out of range it just goes. The swinging AC is
+ * never caught in its own wave's blast (owner, 2026-11-28, from play). */
 #define ACR_GEN1_WAVE_TICK 7
 #define ACR_GEN1_SHOW_SWING 56      /* the swing's animation */
 
