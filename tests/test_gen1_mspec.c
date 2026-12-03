@@ -129,7 +129,8 @@ static const char k_m1_spec[] =
     "{\"type\":3,\"kind\":\"launcher\",\"wreck\":\"placement\",\"role\":\"enemy\"},"
     "{\"type\":4,\"kind\":\"prop\",\"role\":\"prop\"},{\"type\":5,\"kind\":\"prop\",\"role\":\"prop\"},"
     "{\"type\":6,\"kind\":\"aim-marker\",\"role\":\"ally\"}],"
-    "\"gimmicks\":[{\"sections\":[59,64],\"kind\":\"ship\",\"steer\":{\"toward_section\":55,"
+    "\"gimmicks\":[{\"sections\":[56,55,54],\"kind\":\"sub-hull\",\"broken\":\"stays\"},"
+    "{\"sections\":[59,64],\"kind\":\"ship\",\"steer\":{\"toward_section\":55,"
     "\"then\":{\"top_speed\":10,\"after_ticks\":30,\"push\":3,\"jitter\":500}}}],"
     "\"effects\":[{\"kind\":\"wreck_smoke\",\"types\":[4,5]}],"
     "\"events\":["
@@ -259,6 +260,8 @@ static void test_m1_pieces(void) {
     m1_step(1);
     const int lift = acr_gen1_lift_find(&b.gim, 58), hatch = acr_gen1_door_find(&b.gim, 57);
     EXPECT(lift >= 0 && hatch >= 0 && b.gim.lift[lift].locked);
+    EXPECT(spec.stay_count == 3 && spec.stays[0] == 56);
+    for (int sec = 54; sec <= 56; ++sec) EXPECT(b.gim.breakable[acr_gen1_breakable_find(&b.gim, sec)].stays);
     EXPECT(b.gim.door[hatch].state == 6);                         /* 60 ticks of 120 left: open */
     EXPECT(b.gim.lift[lift].centre[1] + b.gim.lift[lift].offset[1] < 100);   /* most of the way up */
     EXPECT(b.f[0].ac.y / 64 < 100);                                /* carried up with it */
@@ -354,12 +357,156 @@ static void test_m1_pieces(void) {
     m1_step(100);
     const int32_t at56[3] = { -3000, -100, 0 };
     acr_gen1_gimmicks_hit(&b.gim, at56, 100, 30000);
+    {   /* broken, the piece stays where it is (0x800A50BC): nobody falls through it */
+        const acr_gen1_breakable *k56 = &b.gim.breakable[acr_gen1_breakable_find(&b.gim, 56)];
+        EXPECT(k56->hp == 0 && !k56->offset[0] && !k56->offset[1] && !k56->offset[2]);
+        EXPECT(!acr_gen1_gimmicks_hit(&b.gim, at56, 100, 30000));     /* and takes no more hits */
+    }
     m1_step(2);
     EXPECT(!b.mission.end_ticks);
     m1_step(38);
     EXPECT(!b.mission.end_ticks);
     m1_step(2);
     EXPECT(b.mission.end_ticks && (b.mission.flags & ACR_GEN1_MISSION_FAIL) && said(158));
+}
+
+/* What flying the real map found (chat 4i), on a made-up map with the game's
+ * kind of collision: a plain section 0 with a floor far down, a deck piece
+ * (section 55) and a ship (section 59) that both carry flag bit 9, as the
+ * real map's hull pieces and cruiser do. Area numbers are not section numbers
+ * here (areas 0, 1, 2), as on a real map with unused records. */
+static const char k_rm_secs[] =
+    "section 0 0 -12000 -3000 -8000 12000 3000 8000 0 1000 0 2 55 59\n"
+    "section 55 512 -1500 -2500 -1000 1500 600 1000 0 -250 0 1 0\n"
+    "section 59 512 -6000 -2000 -6500 20000 0 -5500 -5000 -300 -6000 1 0\n";
+static const char k_rm_gim[] =
+    "breakable 1 55 0 -250 0 3000 850 30000 0 0 0 -250 600 0 0\n"
+    "ship 2 59 -5000 -300 -6000 2000 300 1000 -6000 -2000 -6500 20000 0 -5500 0 0 0 0 0 0\n";
+static const char k_rm_spec[] =
+    "{\"format\":\"acg1-mission-spec/1\",\"game\":\"moa\",\"slot\":1,\"name\":\"made-up\",\"detail\":\"full\","
+    "\"units\":[{\"type\":2,\"kind\":\"cannon-20000\",\"role\":\"enemy\"},{\"type\":6,\"kind\":\"aim-marker\",\"role\":\"ally\"}],"
+    "\"events\":[{\"id\":\"win\",\"once\":true,\"when\":{\"player_in_section\":[55],\"player_on_floor\":10},"
+    "\"do\":[{\"end\":\"complete\"}]}]}";
+
+static void rm_stage(acr_gen1_stage *st) {
+    /* Three areas, each a flat floor at its centre's height (model units, 4 a world unit). */
+    static const int32_t sea[4][3] = { { -32000, 0, -32000 }, { 32000, 0, -32000 }, { -32000, 0, 32000 }, { 32000, 0, 32000 } };
+    static const int32_t deck[4][3] = { { -6000, 0, -4000 }, { 6000, 0, -4000 }, { -6000, 0, 4000 }, { 6000, 0, 4000 } };
+    static const int32_t ship[4][3] = { { -4000, 0, -2000 }, { 4000, 0, -2000 }, { -4000, 0, 2000 }, { 4000, 0, 2000 } };
+    static const int idx[4] = { 0, 1, 2, 3 };
+    static char text[2048];
+    int o = snprintf(text, sizeof text,
+                     "area -12000 -3000 -8000 12000 3000 8000 0 1000 0 0 1\n"   /* its floor only reaches +-8,000 */
+                     "area -1500 -2500 -1000 1500 600 1000 0 -250 0 0 2\n"
+                     "area -6000 -2000 -6500 20000 0 -5500 -5000 -300 -6000 0 3\n");
+    const int32_t (*models[3])[3] = { sea, deck, ship };
+    for (int m = 0; m < 3; ++m) {
+        o += snprintf(text + o, sizeof text - (size_t)o, "model %d 4 1\n", m + 1);
+        for (int i = 0; i < 4; ++i)
+            o += snprintf(text + o, sizeof text - (size_t)o, "v %d %d %d\n", models[m][i][0], models[m][i][1], models[m][i][2]);
+        gpoly(text + o, sizeof text - (size_t)o, models[m], idx, 0, 4096, 0, 0, 1, 0);
+        o += (int)strlen(text + o);
+    }
+    memset(st, 0, sizeof *st);
+    EXPECT(acr_gen1_stage_parse_game(text, st) && st->gmodels == 3 && st->areas == 3);
+}
+
+/* The player held at game (gx, gy, gz), standing still. */
+static void rm_put(int32_t gx, int32_t gy, int32_t gz) {
+    acr_gen1_ac *a = &b.f[0].ac;
+    a->x = a->px = a->sx = ACR_GX(gx) * 64; a->y = a->py = a->sy = gy * 64; a->z = a->pz = a->sz = gz * 64;
+    a->vx = a->vy = a->vz = 0;
+}
+
+static void test_m1_real_map_rules(void) {
+    static acr_gen1_stage st;
+    char err[64];
+    rm_stage(&st);
+    EXPECT(acr_gen1_sections_parse(k_rm_secs, &secs) == 3);
+    EXPECT(acr_gen1_mspec_parse(k_rm_spec, strlen(k_rm_spec), &spec, err, sizeof err) && spec.notes == 0);
+
+    /* Areas and sections pair up by their boxes, not by their numbers. */
+    EXPECT(acr_gen1_section_of_area(&secs, &st, 0) == 0 && acr_gen1_section_of_area(&secs, &st, 1) == 55 &&
+           acr_gen1_section_of_area(&secs, &st, 2) == 59 && acr_gen1_section_of_area(&secs, &st, 3) == -1);
+
+    /* The floor under the player and its section (object +0x2C / +0x30). */
+    solo(0, 0);
+    b.stage = &st;
+    acr_gen1_mission_start_spec(&b, 1, &spec, &secs);
+    int32_t fy = 0;
+    int sec = -2;
+    rm_put(0, -250, 0);                                    /* on the deck piece */
+    EXPECT(acr_gen1_mspec_floor(&b, 0, &fy, &sec) && fy == -250 && sec == 55);
+    {   /* by position the deck piece is never "the player's section" (flag bit 9): the old reading */
+        const int32_t p[3] = { 0, -250, 0 };
+        EXPECT(acr_gen1_section_find(&secs, -1, p) == 0);
+    }
+    rm_put(0, -900, 0);                                    /* in the air over it: still its floor */
+    EXPECT(acr_gen1_mspec_floor(&b, 0, &fy, &sec) && fy == -250 && sec == 55);
+    rm_put(3000, 0, 0);                                    /* beside it: the floor far down, section 0 */
+    EXPECT(acr_gen1_mspec_floor(&b, 0, &fy, &sec) && fy == 1000 && sec == 0);
+    rm_put(12000, 0, 0);                                   /* nothing under */
+    EXPECT(!acr_gen1_mspec_floor(&b, 0, &fy, &sec) && sec == -1);
+    rm_put(-5000, -300, -6000);                            /* on the ship */
+    EXPECT(acr_gen1_mspec_floor(&b, 0, &fy, &sec) && fy == -300 && sec == 59);
+
+    /* A ship that has sailed far keeps its floor and its section: its box (the
+     * lane, to x 20,000) used to wrap round as 16-bit words past 32,767. */
+    const int32_t sailed[3] = { 16000, 0, 0 }, home[3] = { 0, 0, 0 };
+    acr_gen1_stage_place_area(&st, 2, sailed);
+    rm_put(11000, -300, -6000);
+    EXPECT(acr_gen1_mspec_floor(&b, 0, &fy, &sec) && fy == -300 && sec == 59);
+    rm_put(-5000, -300, -6000);                            /* and it has left where it was: the floor far down */
+    EXPECT(acr_gen1_mspec_floor(&b, 0, &fy, &sec) && fy == 1000 && sec == 0);
+    acr_gen1_stage_place_area(&st, 2, home);
+
+    /* The win: the floor under the player is the deck piece's and the player
+     * stands on it. Over it in the air, or beside it, is not enough. */
+    for (int t = 0; t < 60; ++t) { rm_put(0, -900, 0); step(1); }
+    EXPECT(b.mission.run.control_at >= 0 && !b.mission.end_ticks);
+    for (int t = 0; t < 5; ++t) { rm_put(3000, 1000, 0); step(1); }
+    EXPECT(!b.mission.end_ticks);
+    rm_put(0, -250, 0);
+    step(1);
+    EXPECT(b.mission.end_ticks && !(b.mission.flags & ACR_GEN1_MISSION_FAIL));
+
+    /* Mission 1's picker reads the same word: a player with the cruiser under
+     * the feet is never picked, on the deck piece the player counts four
+     * times closer than the marker. */
+    solo(0, 0);
+    b.stage = &st;
+    add(10, 2, -5000, -300, -6000, 8000, 0, 59, 0);        /* a cannon on the ship, unarmed: aims, never fires */
+    add(7, 6, 0, 0, 0, 0, 0, 0, 0);                        /* an aim marker inside the deck piece */
+    rec(7)->ap = rec(7)->ap_max = 0;
+    acr_gen1_gimmicks_parse(k_rm_gim, &b.gim);
+    acr_gen1_mission_start_spec(&b, 1, &spec, &secs);
+    const int gun = (int)(rec(10) - b.unit), marker = ACR_GEN1_UNIT((int)(rec(7) - b.unit));
+    for (int t = 0; t < 100; ++t) { rm_put(-4500, -300, -6000); b.f[0].ap = b.f[0].ap_max; step(1); }
+    EXPECT(rec(10)->active && rec(7)->active && b.unit[gun].target == marker);   /* the player 500 away, on the ship */
+    for (int t = 0; t < 40; ++t) { rm_put(1000, -250, 0); b.f[0].ap = b.f[0].ap_max; step(1); }
+    EXPECT(b.unit[gun].target == 0);                       /* on the deck piece: the player */
+
+    /* The sight line (0x8007DEA4): what it hits first decides. A breakable
+     * structure (the deck piece) counts as clear, so the cannon sees the
+     * marker inside it; anything else blocks; and for mission 1's cannon the
+     * ship it stands on counts as clear too, whatever is behind. */
+    static const int32_t side[4][3] = { { -1500, -250, -1000 }, { 1500, -250, -1000 }, { 1500, 600, -1000 }, { -1500, 600, -1000 } };
+    static const int32_t rock[4][3] = { { -9000, -3000, -3000 }, { 3000, -3000, -3000 }, { 3000, 3000, -3000 }, { -9000, 3000, -3000 } };
+    static const int32_t rail[4][3] = { { -6000, -1000, -5600 }, { -4000, -1000, -5600 }, { -4000, 0, -5600 }, { -6000, 0, -5600 } };
+#define RM_WATCH() for (int t = 0; t < 40; ++t) { rm_put(-4500, -300, -6000); b.f[0].ap = b.f[0].ap_max; step(1); }
+    RM_WATCH();
+    EXPECT(b.unit[gun].target == marker && b.unit[gun].los);       /* nothing in the way */
+    st.next_area = 1; EXPECT(acr_gen1_stage_add(&st, side, 4));   /* the deck piece's side */
+    RM_WATCH();
+    EXPECT(b.unit[gun].target == marker && b.unit[gun].los);
+    st.next_area = 0; EXPECT(acr_gen1_stage_add(&st, rock, 4));   /* a plain wall before it */
+    RM_WATCH();
+    EXPECT(b.unit[gun].target == marker && !b.unit[gun].los);
+    st.next_area = 2; EXPECT(acr_gen1_stage_add(&st, rail, 4));   /* the ship's own rail, right in front of the gun */
+    RM_WATCH();
+    EXPECT(b.unit[gun].target == marker && b.unit[gun].los);
+#undef RM_WATCH
+    acr_gen1_stage_free(&st);
 }
 
 int main(void) {
@@ -1347,6 +1494,7 @@ int main(void) {
 
     test_m1_pieces();
     test_m1_heli();
+    test_m1_real_map_rules();
 
     if (failures) { printf("%d failure(s)\n", failures); return 1; }
     printf("gen1 mspec: all passed\n");

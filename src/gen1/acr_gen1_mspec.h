@@ -84,6 +84,15 @@ typedef struct acr_gen1_sections {
 int acr_gen1_sections_parse(const char *text, acr_gen1_sections *out);
 /* The section holding game-axes point p, given the one before (-1 none). */
 int acr_gen1_section_find(const acr_gen1_sections *s, int previous, const int32_t p[3]);
+/* The map section that stage area `area` is (the importer's number, as the
+ * floor probe and the ray test give it): the section with the same box.
+ * Areas and sections are the same chunk 8 records, but the importer leaves
+ * the records with an empty box out when it numbers the areas (the Final
+ * Mission's map has 18 of them), so the two numbers can differ. An area
+ * that was moved (a lift, a ship, a door) is compared where the disc has
+ * it. -1: none. */
+struct acr_gen1_stage;
+int acr_gen1_section_of_area(const acr_gen1_sections *s, const struct acr_gen1_stage *stage, int area);
 /* The active set for a player in section `at` (512 bits). */
 void acr_gen1_sections_active(const acr_gen1_sections *s, int at, uint32_t set[ACR_GEN1_SECTIONS / 32]);
 
@@ -196,6 +205,14 @@ typedef struct acr_gen1_mspec {
     /* An effects entry "wreck_smoke": units of these object types smoke
      * while they stand (bit = type; m1 0x800A3A0C / 0x800A3BA4). */
     uint32_t wreck_smoke;
+    /* Gimmicks with "broken": "stays": breakable sections that stay where
+     * they are, solid, once broken (mission 1's hull pieces: the break
+     * routine 0x800A50BC swaps the section for its wreck record, data +0x10
+     * and +0x14..+0x23, which for the hull is the same model in the same
+     * box). They only stop taking hits. */
+#define ACR_GEN1_MSPEC_STAYS 8
+    int16_t  stays[ACR_GEN1_MSPEC_STAYS];
+    uint8_t  stay_count;
     /* Event points the player can use (see "Using a point" below): the
      * spec's pickups and the points its point_used conditions name. A
      * pickup is played as one more event (ev[pickup.event]: when the point
@@ -285,6 +302,23 @@ void acr_gen1_mspec_start(struct acr_gen1_battle *b, const acr_gen1_mspec *spec,
 void acr_gen1_mspec_tick(struct acr_gen1_battle *b);
 /* A radio / COM line shown by the map itself (a locked door's line). */
 void acr_gen1_mspec_radio(struct acr_gen1_battle *b, int line, int box);
+
+/* The floor under fighter `fighter`, as the missions engine keeps it on
+ * every object: its ground routine 0x8007E238 (MoA-US FDAT 207; the probe
+ * 0x8007ABF0, from the top of the body's box to 4,096 below the feet)
+ * writes the floor's height to object +0x2C and the map section that floor
+ * belongs to to +0x30 (0x7FFF and -1 with no floor there). Returns 1 with a
+ * floor; *floor_y and *section (-1: not a known section) may be NULL.
+ * Mission 1 reads both: its win needs the player's +0x30 to be a hull piece
+ * and the feet within 10 of +0x2C (0x800A66DC), and its picker never takes
+ * a player whose +0x30 is 59 or 60, the cruiser (0x800A2F3C).
+ * This is NOT the section the fighter is in by position
+ * (acr_gen1_section_find: what the spawn rule uses; it never names a
+ * section with flag bit 9, which on mission 1's map the hull pieces, the
+ * hatch, the lift and the cruiser all carry).
+ * Without a stage (the tests' open floor) the floor is y = 0 and the
+ * section by position stands in. */
+int acr_gen1_mspec_floor(const struct acr_gen1_battle *b, int fighter, int32_t *floor_y, int *section);
 /* The fight is held (the start sequence, or hold_controls). */
 int acr_gen1_mspec_frozen(const struct acr_gen1_battle *b);
 /* Before the map's moving parts move each tick (the battle calls it): the
