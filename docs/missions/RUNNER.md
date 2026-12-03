@@ -393,6 +393,16 @@ A trace of the mission's state every N ticks (events, units, the map's moving pa
 with switches to destroy units, break a section or move the player, is a patch kept outside the repo
 (`tools-work/acr_trace_patch.py`, applied to a copy of the source by `trace_build.sh`).
 
+### Mission 11 is full (chat 4m, 2026-12-03)
+
+`data/missions/moa/moa-m11.json` is the copy of ACG1PLUS's spec (its PR #62), `detail: "full"`: Attack Terrorists
+plays from it, with the enemy-AC player (pieces 1-3: the import #256, moving and thinking #257, the weapons #258).
+`acr-mspec-check moa` lists nothing missing; it notes `{enemy-ac: four legs only, no blade yet}`.
+Flown in the sandbox on the real map: both ACs armed (5 weapons), they close in and fly, the radio lines 55-58
+come 120 ticks apart, the player standing still is destroyed in about 18 seconds, destroying both wins and marks
+both Ravens. Play-test list: `PLAYTEST-m11.md` (its first question: Super Bow's cannon fires every few ticks, as
+the disc's cannon table says).
+
 ### Mission 1 is full (chat 4i, 2026-12-02)
 
 `data/missions/moa/moa-m01.json` is the copy of ACG1PLUS's spec (its PR on top of #60), `detail: "full"`: Defend
