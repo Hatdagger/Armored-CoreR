@@ -2,6 +2,38 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-02: Rogue Arena co-op from the two hubs (multiplayer step 6, part 1: split screen)
+
+**Why.** Step 6 of the multiplayer rework: Rogue Arena co-op is started from the hub like the other fights
+(offer, the partner's READY on a pinned listing), not from a mode picked beforehand.
+
+**Now (two hubs on one PC; the network link is part 2, not done).**
+- ROGUE ARENA's SOLO / CO-OP screen: with a partner in the session the row reads CO-OP (WITH YOUR PARTNER).
+  A offers it (`RC_COOP_OFFER` -> main.c sends an `ACR_INVITE_ROGUE` offer, label ROGUE ARENA CO-OP) and shows
+  the WAITING FOR PARTNER box; B withdraws it (`RC_COOP_CANCEL`). rogue.c: `rogue_set_partner`,
+  `rogue_partner_wait`, `g_partner`, `g_partner_wait`.
+- The partner sees the notice and the listing pinned at the top of ARENA (`> PARTNER: ROGUE ARENA CO-OP
+  [READY]`; MULTIPLAYER's pinned row opens ARENA). READY needs nothing from their save (`hub_ready_req`).
+- On the launch the picker's frame opens the existing one-PC co-op screens (`rogue_open_coop`) and keeps the
+  whole window and both players' controls until the run is left (`hub2_rogue` = the picker's side + 1; frames
+  stop taking turns as they do for a fight together). The picker is player 1 of the run: `g_split_flip` when
+  player 2 picked, so their controls fly fighter 0. Fights are the existing split screen 2v2 / duel.
+- Leaving: QUIT on the run's hub, BACK on the co-op menu (`g_partner_run`: BACK leaves instead of returning to
+  SOLO / CO-OP, and PLAY ONLINE is not listed), or the picker leaving a fight: one empty frame
+  (`MODE_TWO_GAP`), then each player back on the hub screen they were on.
+- Unchanged: with no partner, CO-OP (2 PLAYERS) opens the one-PC co-op as before. Over a network link CO-OP is
+  also as before (the hub offer is two hubs only for now).
+- Known: the run files are the PC's (`rogue-coop-*.toml` in the settings folder, not beside a save), so on one
+  PC both players share one co-op run whoever picks; the picker flies its player 1.
+
+**Seen on screen** (headless, on an import with Arena data, see claude/headless-testing.md): the row, the
+offer and waiting box, notice and pinned listing, READY, the co-op menu, NEW ARENA, the run's hub, VS, the 2v2
+fight on the split screen, YOU WIN and PLAYER 1 PRIZE, BACK to both hubs, player 2 as the picker, the picker
+leaving a fight. Also seen for the first time: an Arena 2v2 from the two hubs (partner step, pinned listing,
+fight, both results). 41 tests pass. Not tried: real controllers.
+
+**Revert.** Revert this commit: CO-OP (2 PLAYERS) always opens the one-PC co-op, and a Rogue offer is never sent.
+
 ## 2026-12-02: Old split hub removed; two hubs are the only split screen (multiplayer step 5, last part)
 
 **Why.** The two hubs replaced the old split hub (one shared VERSUS / CO-OP box with READY), but its code still

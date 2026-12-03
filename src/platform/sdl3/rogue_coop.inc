@@ -274,7 +274,7 @@ static int coop_menu_rows(int ids[5]) {
     if (C.live && C.run.over) ids[n++] = MI_RETRY;
     ids[n++] = MI_NEW;
     if (online()) { ids[n++] = MI_LEAVE_NET; return n; }
-    ids[n++] = MI_ONLINE;
+    if (!g_partner_run) ids[n++] = MI_ONLINE;   /* (a run with the hub partner: they are here already) */
     ids[n++] = MI_BACK;
     return n;
 }
@@ -306,7 +306,7 @@ static rogue_command coop_input(garage_action a) {
         if (a == GA_CANCEL) {
             if (online()) { C.cur = n - 1; return RC_NONE; }
             N.why[0] = 0;
-            R.screen = RS_MODE; R.cur = 1; return RC_NONE;
+            R.screen = RS_MODE; R.cur = 1; return g_partner_run ? RC_LEAVE : RC_NONE;   /* (with the hub partner: back to the hubs) */
         }
         if (a != GA_OK) return RC_NONE;
         switch (ids[C.cur]) {
@@ -315,7 +315,7 @@ static rogue_command coop_input(garage_action a) {
         case MI_NEW: coop_new_arena(); break;
         case MI_ONLINE: N.why[0] = 0; return RC_NETWORK;
         case MI_LEAVE_NET: net_end(k_leave_why); break;
-        default: N.why[0] = 0; R.screen = RS_MODE; R.cur = 1; break;
+        default: N.why[0] = 0; R.screen = RS_MODE; R.cur = 1; if (g_partner_run) return RC_LEAVE; break;
         }
         return RC_NONE;
     }

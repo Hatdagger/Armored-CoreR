@@ -11,6 +11,7 @@
 #include "rogue_tiles_data.h"
 #include "sfx.h"
 #include "vs_screen.h"
+#include "partner_gate.h"
 
 #define SLOTS ACR_GEN1_ROGUE_SLOTS
 
@@ -255,9 +256,13 @@ static void new_arena(void) {
 }
 
 void rogue_open(const char *pilot, const char *ac);
+static int g_partner;        /* a hub partner is there: CO-OP is offered to them */
+static int g_partner_wait;   /* ... and the offer is open: the waiting box */
+static int g_partner_run;    /* ... and they said READY: the co-op screens are a run together (BACK leaves it) */
+
 void rogue_open_coop(const char *pilot, const char *ac) {
     rogue_open(pilot, ac);
-    if (R.ok) { R.cur = 1; coop_open(); }
+    if (R.ok) { R.cur = 1; coop_open(); g_partner_run = g_partner; }
 }
 
 void rogue_open(const char *pilot, const char *ac) {
@@ -266,6 +271,7 @@ void rogue_open(const char *pilot, const char *ac) {
     R.screen = RS_MODE;
     R.cur = 0;
     R.message[0] = 0;
+    g_partner_run = 0;
 }
 
 /* ---- the start menu ---- */
@@ -440,6 +446,7 @@ static rogue_command input(garage_action a) {
         R.cur = step(R.cur, 3, a);
         if (a == GA_CANCEL || (a == GA_OK && R.cur == 2)) { R.cur = 0; return RC_LEAVE; }
         if (a == GA_OK && R.cur == 0) { R.screen = RS_MENU; R.cur = 0; }
+        else if (a == GA_OK && g_partner) { g_partner_wait = 1; return RC_COOP_OFFER; }   /* their READY opens it */
         else if (a == GA_OK) coop_open();
         return RC_NONE;
     case RS_COOP:
@@ -626,8 +633,17 @@ static rogue_command input(garage_action a) {
 /* Every press gets the game's menu click (AC1Recomp's overlay sounds, from
  * the menu bank on the disc): the cursor on a move, OK, back on cancel or
  * when the press is refused, the garage's equip sound on an equip. */
+void rogue_set_partner(int on) { g_partner = on; if (!on) g_partner_wait = g_partner_run = 0; }
+void rogue_partner_wait(int on) { g_partner_wait = on; }
+
 rogue_command rogue_input(garage_action a) {
     if (a == GA_NONE) return RC_NONE;
+    if (g_partner_wait) {                       /* waiting for the partner: only B (the offer goes) */
+        if (a != GA_CANCEL) return RC_NONE;
+        g_partner_wait = 0;
+        sfx_ui(SFX_UI_BACK);
+        return RC_COOP_CANCEL;
+    }
     const int screen = R.screen, cur = R.cur, ask = R.ask_cur, alt = R.alt;
     R.err = 0;
     R.snd = -1;
@@ -1376,9 +1392,14 @@ void rogue_draw(float hud_w, int elapsed_ms) {
                 "ONE AC. ONE LIFE. 19 RIVALS.",
                 "TWO PLAYERS, ONE LADDER: 19 PAIRS OF RIVALS, 2 AGAINST 2.",
                 "BACK TO THE GARAGE." };
-            for (int i = 0; i < 3; ++i) row(lx + 24, 70 + i * 22.0f, 260, k_mode[i], i == R.cur, 0);
+            for (int i = 0; i < 3; ++i)
+                row(lx + 24, 70 + i * 22.0f, 260, i == 1 && g_partner ? "CO-OP (WITH YOUR PARTNER)" : k_mode[i], i == R.cur, 0);
             acr_hud_text(lx + 16, 150, k_mode_said[R.cur < 3 ? R.cur : 0], WHITE);
-            if (R.cur == 1) {
+            if (R.cur == 1 && g_partner) {
+                acr_hud_text(lx + 16, 170, "A: OFFER IT TO YOUR PARTNER. THEY SAY READY AT THE TOP OF ARENA.", DIM);
+                acr_hud_text(lx + 16, 184, "YOU ARE PLAYER 1 OF THE RUN, YOUR PARTNER PLAYER 2.", DIM);
+                if (g_partner_wait) partner_wait_draw(hud_w, "ROGUE ARENA CO-OP", "THEY SEE IT AT THE TOP OF ARENA.");
+            } else if (R.cur == 1) {
                 acr_hud_text(lx + 16, 170, "ON THIS PC: PLAYER 1 ON THE KEYBOARD OR CONTROLLER 1, PLAYER 2 ON", DIM);
                 acr_hud_text(lx + 16, 184, "CONTROLLER 2, SPLIT SCREEN. ONLINE CO-OP COMES LATER.", DIM);
             }

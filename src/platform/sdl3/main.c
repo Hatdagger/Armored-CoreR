@@ -2598,6 +2598,12 @@ int main(int argc, char **argv) {
     static int hub2_go = 0, hub2_go_stage = 0, hub2_go_rules = 0;   /* a versus was launched: start it (player 1's frame) */
     static int hub2_vs_go = 0;       /* ... its split screen fight is built this frame (MODE_TWO_GAP) */
     static int hub2_together = 0;    /* an Arena fight / mission, partner said READY: the picker's side + 1 */
+    /* Step 6: Rogue Arena co-op from the two hubs. The picker's side + 1 while
+     * the run is on: its screens and fights take the whole window on the
+     * picker's frames (their save, so their run files), both players'
+     * controls, until it is left. */
+    static int hub2_rogue = 0;
+    static int hub_rogue_offer = 0, hub_rogue_cancel = 0;   /* this frame: CO-OP picked / B on its waiting box */
     static net_menu nmenu;
     static save_list slist;
     static net_finder *finder = NULL;
@@ -2929,9 +2935,9 @@ int main(int argc, char **argv) {
         #define HUB_PINS() do {                                                      \
                 const int k_ = HUB_ON() ? hub_inv.theirs.kind : ACR_INVITE_NONE;     \
                 if (g_hubs2) garage_set_partner_offer(k_ != ACR_INVITE_NONE);        \
-                arena_set_pin(k_ == ACR_INVITE_ARENA ? hub_inv.theirs.label : "");   \
+                arena_set_pin(k_ == ACR_INVITE_ARENA || k_ == ACR_INVITE_ROGUE ? hub_inv.theirs.label : ""); \
                 missions_set_pin(k_ == ACR_INVITE_MISSION ? hub_inv.theirs.label : ""); \
-                garage_set_partner_pin(k_ == ACR_INVITE_VERSUS ? "> VERSUS [READY]" : k_ == ACR_INVITE_ARENA ? "> PARTNER: ARENA" : \
+                garage_set_partner_pin(k_ == ACR_INVITE_VERSUS ? "> VERSUS [READY]" : k_ == ACR_INVITE_ARENA || k_ == ACR_INVITE_ROGUE ? "> PARTNER: ARENA" : \
                                        k_ == ACR_INVITE_MISSION ? "> PARTNER: MISSION" : ""); \
             } while (0)
         if (hub2_view) { pads[0] = hub2_pads[0]; pads[1] = hub2_pads[1]; hub2_view = 0; }   /* the real controllers again */
@@ -2941,6 +2947,8 @@ int main(int argc, char **argv) {
             hub2_end = 0;
             g_split_flip = 0;
             g_hubs2 = 0;
+            hub2_rogue = 0;
+            rogue_set_partner(0);
             g_hub_pane[2] = 0;
             g_script_only = -1;
             g_pad_slot = 0;
@@ -2962,13 +2970,16 @@ int main(int argc, char **argv) {
             /* One player a frame, turn about, while both are in the menus. A
              * fight (AC TEST, a solo fight) holds the frames for its player. */
             static int was_two_fight_;
-            int two_fight_ = mode == MODE_FIGHT && (g_split_vs || g_split_coop);
-            if (was_two_fight_ && mode != MODE_FIGHT) {   /* back from a fight together: each to their own hub screens */
+            /* the Rogue Arena run together was left (LEAVE, or the picker left a fight) */
+            if (hub2_rogue && mode != MODE_ROGUE && mode != MODE_FIGHT) hub2_rogue = 0;
+            int two_fight_ = (mode == MODE_FIGHT && (g_split_vs || g_split_coop)) || hub2_rogue;
+            if (was_two_fight_ && mode != MODE_FIGHT && !hub2_rogue) {   /* back from a fight together: each to their own hub screens */
                 g_split_session = 0; g_split_coop = 0; g_split_vs = 0; g_split_flip = 0;
                 g_split_left[0] = g_split_left[1] = 0;
             }
             was_two_fight_ = two_fight_;
             if (mode == MODE_TWO_GAP) { mode = 0; gui.screen = 0; }   /* the frame after a fight together: the hubs again */
+            rogue_set_partner(!g_net);   /* ROGUE ARENA > CO-OP is offered to the partner */
             /* a READY that came as the picker left their ARENA / MISSIONS screen: dropped */
             if (hub2_together == g_hub_side + 1 && mode != MODE_ARENA && mode != MODE_MISSIONS) hub2_together = 0;
             if (hub2_go && mode != MODE_FIGHT) {
@@ -2988,7 +2999,7 @@ int main(int argc, char **argv) {
                 mode = MODE_TWO_GAP;
                 two_fight_ = 1;   /* this frame already: the whole window, both players' controls */
                 was_two_fight_ = 1;
-            } else if (mode != MODE_FIGHT) HUB2_SWITCH();
+            } else if (mode != MODE_FIGHT && !hub2_rogue) HUB2_SWITCH();
             /* Presses wait in their player's line; everything else goes to this frame. */
             SDL_Event ev_;
             while (SDL_PollEvent(&ev_)) {
@@ -4178,8 +4189,11 @@ int main(int argc, char **argv) {
                 nmenu.row = 0;
                 gcmd = GC_NETWORK;
             }
+            if (rcmd == RC_COOP_OFFER) hub_rogue_offer = 1;     /* (sent below, with the other invites) */
+            if (rcmd == RC_COOP_CANCEL) hub_rogue_cancel = 1;
             if (rcmd == RC_LEAVE) {            /* back to the main garage and its AC */
-                mode = 0; gui.screen = 0; gui.rogue = 0; gdata = gdata_main;
+                mode = hub2_rogue ? MODE_TWO_GAP : 0;   /* (a run together: both back to their hubs) */
+                gui.screen = 0; gui.rogue = 0; gdata = gdata_main;
                 int f_[SLOT_COUNT];
                 hangar_parts(f_);
                 LOAD_PLAYER_BUILD(f_);
@@ -4692,7 +4706,7 @@ int main(int argc, char **argv) {
             const int k_ = hub_inv.theirs.kind;
             if (k_ == ACR_INVITE_NONE) garage_say(&gui, "YOUR PARTNER HAS NOTHING OPEN.");
             else if (k_ == ACR_INVITE_VERSUS) gcmd = GC_NET_VERSUS;   /* the same as VERSUS: accepts theirs */
-            else if (k_ == ACR_INVITE_ARENA) { arena_open_at(-1); mode = MODE_ARENA; }
+            else if (k_ == ACR_INVITE_ARENA || k_ == ACR_INVITE_ROGUE) { arena_open_at(-1); mode = MODE_ARENA; }
             else if (k_ == ACR_INVITE_MISSION) { missions_open(); mode = MODE_MISSIONS; }
             else garage_say(&gui, "THAT CAN'T BE JOINED YET.");
         }
@@ -4700,7 +4714,14 @@ int main(int argc, char **argv) {
             hub_ready_req = 0;
             uint8_t out_[ACR_INVITE_MSG_MAX];
             const int k_ = hub_inv.theirs.kind;
-            if (k_ != ACR_INVITE_ARENA && k_ != ACR_INVITE_MISSION) HUB_SAY("YOUR PARTNER HAS NOTHING OPEN.");
+            if (k_ == ACR_INVITE_ROGUE && g_hubs2) {   /* their Rogue Arena run: nothing of ours is needed */
+                HUB_SEND(out_, acr_invite_cancel(&hub_inv, out_));
+                HUB_SEND(out_, acr_invite_ready(&hub_inv, out_));
+                hub_offered = 0;
+                pgate.open = 0;
+                HUB_SAY("READY. STARTING...");
+            }
+            else if (k_ != ACR_INVITE_ARENA && k_ != ACR_INVITE_MISSION) HUB_SAY("YOUR PARTNER HAS NOTHING OPEN.");
             else if (!hub_theirs_have || hub_theirs.kind != k_) HUB_SAY("WAITING FOR THE FIGHT'S DETAILS...");
             else if (k_ == ACR_INVITE_MISSION && !missions_launch_variant(hub_theirs.mission, hub_theirs.variant))
                 HUB_SAY("THAT MISSION ISN'T IN YOUR IMPORT.");
@@ -4746,6 +4767,21 @@ int main(int argc, char **argv) {
         }
         vpick_res = VP_NONE;
         if (!HUB_ON()) vpick.open = 0;
+        if (HUB_ON() && hub_rogue_offer) {   /* ROGUE ARENA > CO-OP: offered, pinned at the top of their ARENA */
+            uint8_t out_[ACR_INVITE_MSG_MAX];
+            HUB_SEND(out_, acr_invite_offer_send(&hub_inv, ACR_INVITE_ROGUE, 0, 0, "ROGUE ARENA CO-OP", out_));
+            SDL_Log("netplay: hub: offered ROGUE ARENA CO-OP (side %d)", g_hub_side);
+        }
+        if (HUB_ON() && hub_rogue_cancel && hub_inv.mine.kind == ACR_INVITE_ROGUE) {
+            uint8_t out_[ACR_INVITE_MSG_MAX];
+            HUB_SEND(out_, acr_invite_cancel(&hub_inv, out_));
+        }
+        if (hub_inv.mine.kind == ACR_INVITE_ROGUE && mode != MODE_ROGUE) {   /* (left some other way: the offer goes) */
+            uint8_t out_[ACR_INVITE_MSG_MAX];
+            HUB_SEND(out_, acr_invite_cancel(&hub_inv, out_));
+            rogue_partner_wait(0);
+        }
+        hub_rogue_offer = hub_rogue_cancel = 0;
         /* (also during a solo fight while linked: the partner must keep hearing from us) */
         /* (two hubs on one PC: the same messages, from this player's line) */
         #define HUB_RECV(buf_, cap_) (g_hubs2 ? hub2_in_pop(hub2[g_hub_side & 1].in, &hub2[g_hub_side & 1].in_n, (buf_), (cap_)) \
@@ -4785,7 +4821,7 @@ int main(int argc, char **argv) {
                 if (ev_ == ACR_INVITE_EV_OFFER) {   /* step 4: a notice on any screen; READY is on the pinned listing */
                     const int k_ = hub_inv.theirs.kind;
                     partner_notice(k_ == ACR_INVITE_VERSUS ? "PARTNER OFFERS VERSUS: SEE MULTIPLAYER" :
-                                   k_ == ACR_INVITE_ARENA ? "PARTNER WAITS: SEE THE TOP OF ARENA" :
+                                   k_ == ACR_INVITE_ARENA || k_ == ACR_INVITE_ROGUE ? "PARTNER WAITS: SEE THE TOP OF ARENA" :
                                    k_ == ACR_INVITE_MISSION ? "PARTNER WAITS: SEE THE TOP OF MISSIONS" :
                                    "PARTNER WAITS");
                     if (k_ == ACR_INVITE_VERSUS && hub_inv.mine.kind == ACR_INVITE_VERSUS)
@@ -4799,6 +4835,17 @@ int main(int argc, char **argv) {
                      * partner step's "together", there. */
                     if (hub_inv.launch.kind == ACR_INVITE_VERSUS) {
                         hub2_go = 1; hub2_go_stage = (int)hub_inv.launch.id; hub2_go_rules = (int)hub_inv.launch.arg;
+                    } else if (hub_inv.launch.kind == ACR_INVITE_ROGUE) {
+                        if (hub_inv.launch_mine && mode == MODE_ROGUE) {
+                            /* The picker's frame, their save in place: the run's co-op
+                             * screens, player 1 of the run = the picker (fighter 0). */
+                            rogue_partner_wait(0);
+                            rogue_open_coop(g_hangar.pilot_name, g_hangar.ac_name);
+                            hub2_rogue = g_hub_side + 1;
+                            g_split_session = 1;
+                            g_split_flip = g_hub_side == 1;
+                            g_split_left[0] = g_split_left[1] = 0;
+                        }
                     } else if (hub_inv.launch_mine) hub2_together = g_hub_side + 1;   /* on the picker's next frame */
                     vpick.open = 0;
                     hub_offered = 0;

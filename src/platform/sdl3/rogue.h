@@ -15,7 +15,9 @@ typedef enum rogue_command {
     RC_GARAGE,      /* open the run's garage (assembly only) */
     RC_LEAVE,       /* back to the main garage menu */
     RC_NETWORK,     /* co-op: open NETWORK with ROGUE ARENA CO-OP picked */
-    RC_NET_CLOSE    /* online co-op is over: close the link */
+    RC_NET_CLOSE,   /* online co-op is over: close the link */
+    RC_COOP_OFFER,  /* CO-OP picked with a hub partner there: offer it to them (main.c's invite) */
+    RC_COOP_CANCEL  /* ... B on the waiting box: the offer is withdrawn */
 } rogue_command;
 
 typedef struct rogue_fight {
@@ -56,8 +58,13 @@ int rogue_init(const char *import_dir, const acr_gen1_catalog *cat,
                char names[ACR_GEN1_CAT_COUNT][ACR_GEN1_PART_MAX][24]);
 /* From the garage's ROGUE ARENA: the start menu. Names for a new run. */
 void rogue_open(const char *pilot, const char *ac);
-/* Straight into CO-OP (MULTIPLAYER > SPLIT SCREEN > CO-OP). */
+/* Straight into CO-OP (the partner said READY to the offer). */
 void rogue_open_coop(const char *pilot, const char *ac);
+/* A hub partner is there (multiplayer step 6; two hubs on this PC): CO-OP
+ * on the SOLO / CO-OP screen offers the run to them (RC_COOP_OFFER) and
+ * shows the waiting box until rogue_partner_wait(0) or B (RC_COOP_CANCEL). */
+void rogue_set_partner(int on);
+void rogue_partner_wait(int on);
 rogue_command rogue_input(garage_action a);
 /* Draws the current screen on the HUD grid (480 high, `hud_w` wide). */
 void rogue_draw(float hud_w, int elapsed_ms);

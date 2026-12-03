@@ -360,7 +360,11 @@ pane (half the window wide, 4:3 or wider, player 1 left), on their own save.
   player's window (pane = the whole window; the other window shows its kept picture); player 2's solo fights
   draw there (`g_frame_window`). Both panes / windows are shown from their kept pictures every frame:
   multisampling made the copy softer than the live drawing, and the live side alternates (the "dimmer pane").
-- Not yet: Rogue Arena together (step 6).
+- Rogue Arena together (step 6, part 1): ROGUE ARENA > CO-OP (WITH YOUR PARTNER) sends an `ACR_INVITE_ROGUE`
+  offer (`RC_COOP_OFFER`, waiting box in rogue.c); the partner's READY is on the listing pinned at the top of
+  ARENA. On the launch the picker's frame opens the one-PC co-op screens and keeps the whole window
+  (`hub2_rogue`, like a fight together) until the run is left; the picker is the run's player 1
+  (`g_split_flip` when player 2 picked). Not yet over a network link (part 2).
 - MULTIPLAYER > DISCONNECT (either player) ends it: one hub again, player 1's.
 - The old shared split hub (one VERSUS / CO-OP box, READY; `MODE_SPLIT`, split_menu.c, `ACR_OLD_SPLIT=1`) is
   gone (2026-12-02): SPLIT SCREEN always opens the two hubs.
@@ -373,7 +377,8 @@ used to go straight to `present` after drawing, so the link was only read in the
 Testing aids: `ACR_HUB_LOG=1` logs each invite message and hub command; `ACR_FAST_CARD=1` stops slow frames
 from holding the loading card (software GL).
 
-Next: step 6 (Rogue Arena on the picker's run).
+Next: step 6, part 2: Rogue Arena co-op from the hubs over a network link (the picker hosts the run; the
+link has to stay open when the run is left; `rogue_coop_online_begin` takes the roles from `net_match_info.local`).
 
 ## Next
 
