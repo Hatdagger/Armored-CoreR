@@ -160,6 +160,13 @@ typedef struct acr_gen1_ai_view {
     uint8_t  ready;                        /* the current weapon can fire now */
     uint8_t  blocked;                      /* the stage stands between our AC and the target (2026-12-03) */
     uint8_t  in_box;                       /* the target is in the current weapon's lock box */
+    /* Straight-firing weapons (rockets: no lock box, no aiming, straight
+     * down the facing at the view tilt). in_line: the current one is
+     * straight and the target sits on its line, close enough to hit
+     * (2026-12-03: the hard brain waited for a lock box rockets don't have
+     * and never fired them; community build PILLBOX). */
+    uint8_t  straight[ACR_GEN1_MAX_WEAPONS];
+    uint8_t  in_line;
     uint8_t  locked, locks, volley, swinging;
     /* Target */
     uint8_t  target_alive;

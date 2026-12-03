@@ -256,6 +256,31 @@ int main(void) {
         EXPECT(!in.move && !in.turn && !in.boost && !act.fire && !act.blade);
     }
 
+    /* Rockets (straight, no lock box): the hard brain fires them with the
+     * target on line, and holds them off line (2026-12-03: PILLBOX never
+     * fired, waiting for a lock box rockets don't have). */
+    for (int on = 0; on < 2; ++on) {
+        acr_gen1_ai_profile p = prof[ACR_GEN1_AI_BALANCED];
+        p.brain = ACR_GEN1_BRAIN_UTILITY;
+        acr_gen1_ai ai;
+        acr_gen1_ai_init(&ai, &p, 5);
+        acr_gen1_ai_view v;
+        memset(&v, 0, sizeof v);
+        v.ap = v.ap_max = 8000; v.energy = v.energy_max = 20000;
+        v.weapons = 1; v.current = v.selected = 0; v.blade = -1;
+        v.kind[0] = ACR_GEN1_GUN; v.ammo[0] = 100; v.range[0] = 12500; v.straight[0] = 1;
+        v.max_locks[0] = 1; v.ready = 1;
+        v.target_alive = 1; v.dist = 2000; v.in_line = (uint8_t)on;
+        int fired = 0;
+        for (int k = 0; k < 200; ++k) {
+            acr_gen1_input in;
+            acr_gen1_actions act;
+            acr_gen1_ai_think(&ai, &v, 45, &in, &act);
+            fired += act.fire;
+        }
+        EXPECT(on ? fired > 50 : fired == 0);
+    }
+
     if (failures) { printf("%d failure(s)\n", failures); return 1; }
     printf("gen1 ai: all passed\n");
     return 0;
