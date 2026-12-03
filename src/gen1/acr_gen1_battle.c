@@ -1405,26 +1405,21 @@ static void camera_tick(acr_gen1_battle *b, int i) {
     if (ti >= 0 && tv.alive && f->ap > 0 && f->weapons && f->current < f->weapons) {
         const acr_gen1_weapon *w = &f->weapon[f->current];
         const acr_gen1_ac *me = &f->ac;
-        const int16_t lm = f->last_missile;
-        const int missile_out = lm >= 0 && lm < ACR_GEN1_MAX_SHOTS && b->shot[lm].active &&
-                                b->shot[lm].missile && b->shot[lm].owner == i;
+        /* 2026-12-03 (owner): the camera is the pilot's. The disc also swung
+         * it 3/4 of the way to the target at 64 a tick while the pilot's last
+         * missile was flying, wherever the target was (VS 0x8008774C); that is
+         * taken out: it only eases toward a target inside the lock box. */
         const int seen = w->kind != ACR_GEN1_BLADE && w->box_w && acr_gen1_in_lock_box(b, i, w);
-        if (missile_out || seen) {
+        if (seen) {
             uint16_t yaw;
             int16_t pitch;
             dir_of((it->x - me->x) / 64, (it->y - me->y) / 64, (it->z - me->z) / 64, &yaw, &pitch);
             const int32_t ry = wrap((int32_t)yaw - me->yaw), rp = wrap((int32_t)pitch - me->pitch);
-            if (missile_out) {           /* v - (v >> 2), as the game rounds */
-                to_pitch = rp - (rp >> 2);
-                to_yaw = ry - (ry >> 2);
-                step = 64;
-            } else {
-                /* 2026-11-30 (owner): the up/down swing follows a held lock only;
-                 * lock broken (target gone above or below the box), the camera
-                 * eases back to level instead of still following it. */
-                to_pitch = f->locked ? rp >> 1 : 0;
-                to_yaw = ry >> 1;
-            }
+            /* 2026-11-30 (owner): the up/down swing follows a held lock only;
+             * lock broken (target gone above or below the box), the camera
+             * eases back to level instead of still following it. */
+            to_pitch = f->locked ? rp >> 1 : 0;
+            to_yaw = ry >> 1;
         }
     }
     if (f->modern && f->look_init) {
