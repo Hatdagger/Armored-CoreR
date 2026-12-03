@@ -12,7 +12,8 @@
 #include "../../render/acr_render.h"
 
 #define RANK_STAGE  27      /* Green Silo (owner, 2026-12-03) */
-#define RANK_ROUNDS 3
+#define RANK_ROUNDS 5
+#define RANK_ROUNDS_STR "5"   /* keep with RANK_ROUNDS */
 #define MAX_WORKERS 8
 #define TXT_S 16.0f         /* the smallest size a 4:3 CRT at 480 lines reads (as the arena's) */
 #define TXT_L 24.0f
@@ -135,7 +136,7 @@ static int spawn(worker *k, int index) {
     for (int i = k->first; i < R.missing && at + 40 < sizeof text; i += R.workers)
         at += (size_t)SDL_snprintf(text + at, sizeof text - at, "%s %s\n", g_pairs[i][0], g_pairs[i][1]);
     if (!SDL_SaveFile(pairs, text, at)) return 0;
-    const char *args[] = { R.exe, R.import_dir, "--rank-pairs", pairs, "--rank-rounds", "3", "--rank-stage", "27", NULL };
+    const char *args[] = { R.exe, R.import_dir, "--rank-pairs", pairs, "--rank-rounds", RANK_ROUNDS_STR, "--rank-stage", "27", NULL };
     SDL_Environment *env = SDL_CreateEnvironment(true);
     if (!env) return 0;
     SDL_SetEnvironmentVariable(env, "ACR_COMMUNITY_FILE", list, true);
@@ -361,7 +362,7 @@ static void draw(void) {
             SDL_snprintf(line, sizeof line, "TIME LEFT: ABOUT %u:%02u", (unsigned)(left / 60), (unsigned)(left % 60));
         } else SDL_snprintf(line, sizeof line, "TIME LEFT: WORKING IT OUT...");
         text(x0, y, line, TXT_S, 1); y += 22;
-        SDL_snprintf(line, sizeof line, "%d CORE%s, GREEN SILO, BEST OF 3", R.workers, R.workers == 1 ? "" : "S");
+        SDL_snprintf(line, sizeof line, "%d CORE%s, GREEN SILO, BEST OF %d", R.workers, R.workers == 1 ? "" : "S", RANK_ROUNDS);
         text(x0, y, line, TXT_S, 1); y += 34;
         for (int i = 0; i < R.workers && y < 430; ++i) {
             const worker *k = &R.wk[i];

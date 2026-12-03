@@ -1,7 +1,7 @@
 /* Community rankings (owner, 2026-12-03; docs/RANKINGS.md): the standings
  * of the Community Arena's builds from AI-against-AI fights. No OS calls.
  *
- *  - Every build fights every other once (a round robin), best of 3, on one
+ *  - Every build fights every other once (a round robin), best of 5, on one
  *    stage (Green Silo), both flown by the community pilot. The game runs
  *    the fights (--rank-fight / --rank-pairs, one RANK line each).
  *  - A fight's result never changes while the rules, the stage and the

@@ -949,7 +949,7 @@ static int g_ranker = 0;                 /* --ranker: the ACR Ranker's window (r
 static int g_rank_go = 0;                /* start the next round (or the next pair) */
 static char (*g_rank_pair)[2][16];       /* [RANK_MAX_PAIRS] */
 static int g_rank_pairs = 0, g_rank_at = 0;
-static int g_rank_rounds = 3, g_rank_stage = 27;
+static int g_rank_rounds = 5, g_rank_stage = 27;
 static int g_rank_round = 0, g_rank_wins[2], g_rank_draws, g_rank_swap;
 static int g_rank_ap[2];                 /* AP % at the end of the latest round, A and B */
 static int g_rank_ap_sum[2];             /* AP % left summed over the pair's rounds (a tie-break) */

@@ -35,7 +35,7 @@ A build taken down leaves the list and so has no rank line; its fights stay out 
 - **Green Silo** (stage 27) only, not mirrored, whatever SETTINGS says.
 - **Both ACs flown by the community pilot**: the hard ACR UTILITY brain with balanced sliders, no Human PLUS,
   SP-MODERN off (as the Community Arena's opponents), whatever SETTINGS > AI says.
-- **Best of 3**, VS mode's two-minute rounds. A knock-out (or leaving the area) wins a round; at time up the higher AP
+- **Best of 5** (owner, 2026-12-03; was best of 3), VS mode's two-minute rounds; a fight ends once one side has 3 rounds. A knock-out (or leaving the area) wins a round; at time up the higher AP
   wins; equal AP is a draw.
 - **Sides swap every round.** The build whose code sorts first starts on side 1.
 - **Every build fights every other once** (a round robin). Standings: points (a fight won 2, drawn 1), then rounds won
@@ -59,7 +59,7 @@ needs one fight against each of the others. A new rules version starts the resul
 ```
 armored-corer <import folder> --rank-fight CODE_A CODE_B
 armored-corer <import folder> --rank-pairs pairs.txt       # "CODE CODE" a line, '#' comments
-    [--rank-rounds 3] [--rank-stage 27]
+    [--rank-rounds 5] [--rank-stage 27]
 ```
 The game skips the menus, runs each fight as fast as the PC can step it (4,000 steps a frame), prints to stdout and
 exits. Without a screen: `SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=dummy` (and the software GL settings in
@@ -78,7 +78,7 @@ start (for chasing a result that changed).
 
 ## Speed
 
-Measured 2026-12-03 in a 2-core container (one game process): about **0.15 s a fight** (best of 3), the game's start
+Measured 2026-12-03 in a 2-core container (one game process): about **0.15 s a fight** (best of 3; best of 5 is about 1.5x), the game's start
 about 0.5 s. The 7 builds' round robin (21 fights): 3.5 s. A full list of 100 builds is 4,950 fights, about
 **12 minutes on one core** (a few minutes with one process a core); after that a new build is 99 fights, about 15 s.
 Much faster than first guessed (1-3 s a fight), so the plan's Elo rating (part-way fights) was dropped for a full
@@ -109,9 +109,10 @@ round robin.
 ## Luck
 
 Each pilot's random numbers come from its build's code, so a close pair can go either way depending on the codes:
-the same 7 builds re-uploaded with new codes (a test relay) came out with the top two swapped (6-0 and 5-1). The
-order is fixed for a given set of codes. If close calls matter, `RANK_ROUNDS` in `ranker.c` can go to 5 (best of 5:
-about 1.5x the time); that changes the results key, so everything is fought again once.
+the same 7 builds re-uploaded with new codes (a test relay) came out with the top two swapped (6-0 and 5-1) at best
+of 3. The order is fixed for a given set of codes. To cut that luck the ranker now fights **best of 5** (`RANK_ROUNDS`
+in `ranker.c`, owner 2026-12-03): about 1.5x the time, and since the rounds are part of the results key, the first run
+after the change fights every pair again once.
 
 ## Found by the first run
 
