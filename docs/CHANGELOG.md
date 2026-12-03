@@ -2,48 +2,28 @@
 
 Changes big enough to need a way back. Newest first.
 
-## 2026-12-02: Rogue Arena run hub readable at 240p (16-unit text)
+## 2026-12-02: Rogue Arena three-pane screens back to their old text
 
-**Why.** Owner, 2026-12-02 (240p rule): in a 320x240 window the reworked Rogue Arena run hub could not be
-read at all. Its text was 9 to 13 units on the 480-high HUD grid; the font is 8x8, so on a 240-line screen
-only 16 units (the font's own 8 lines) and up keeps every line of a letter (the Arena screens' rule,
-`arena.c` TXT_S).
+**Why.** Commit b2f24b9 (the last commit of PR #245) had made every letter on the Rogue Arena run hub and
+its neighbours 16 units, so it could be read in a 320x240 window. Owner, 2026-12-02, after trying it from
+main: too big on the three-pane menus. The readability target is now a 4:3 CRT at 480p (project rule
+changed the same evening), where the old sizes read fine.
 
-**Now** (`rogue_prep.inc`, `rogue.c`, `rogue_coop.inc`). Every letter on these screens is 16 units, on even
-grid points:
-- The bezel: the title (`crt_title`: drops "RAVEN NET //", then "ROGUE >", when the page name is long) and
-  the hint / message line (`crt_front`: a long hint closes its double spaces; only if it still doesn't fit
-  is it drawn smaller). These are shared by every Rogue Arena screen.
-- The first screens (SOLO / CO-OP / BACK, NEW ARENA / CONTINUE, DEFEATED, CLEARED): 16-unit rows (`row`)
-  and text broken into short lines (`lines16`). The hint that was repeated inside the screen is gone (it is
-  on the bezel).
-- The run hub (`hub_draw`, panes from `three_hub`: sides 9 letters wide, menu 14): pane titles `pane16`,
-  rows `prow16`, the STAGE row's stage name on its own line under it, the run's numbers one a line
-  (`stat16`: WINS, BEST RANK, ATTEMPT, GHOSTS, SHOP, REPOSITORY). The side panes list the four weapons as
-  the slot's label with the part under it (`weapons16`); a long opponent name breaks onto two lines
-  (`wrap16`); the models take the room the text leaves. Pane titles: RANK n (menu), RANK n (opponent).
-- LADDER: 20 rows of 16-unit text across the menu's and the opponent's panes together (the opponent pane
-  is not drawn while the ladder is open), so names are not cut to 9 letters.
-- STAGE list (`stage_popup`) and the "+n P" notice: 16-unit text (the P number 32).
-- Pick 1 of 3 and PREPARATION's left pane use the same AC pane (`ac_block`), so they changed with it.
-  REVERSE JOINT is written REV. JOINT there (13 letters don't fit the pane).
-- Co-op run hub (`rogue_coop.inc`, CS_HUB / CS_LADDER / CS_STAGES): the same. Its half-height panes list
-  the four parts without slot labels (order R ARM, L ARM, BACK L, BACK R); each player's P is at the foot
-  of their pane; SHARED REPO replaces "STORAGE n (SHARED)"; online, the partner's name and state are two
-  lines; the stage list's heading is HOST PICKS.
+**Now.** Of b2f24b9:
+- Taken back out: everything in `rogue_prep.inc` and `rogue_coop.inc` (both files are byte for byte what
+  they were at 8231ba3) and the bezel title / hint in `rogue.c` (`crt_title`, `crt_front`). So the run hub,
+  LADDER, STAGE list, "+n P" notice, pick 1 of 3, PREPARATION and the co-op run hub are as they were: text
+  9 to 13 units, the ladder in the menu pane, the stage name beside STAGE, weapons one a line.
+- Kept: the 16-unit text on the one-panel solo screens in `rogue.c` (SOLO / CO-OP / BACK, NEW ARENA /
+  CONTINUE, DEFEATED, CLEARED), which were 8 units before, with their text broken into short lines. They
+  use `row16` and `lines16`; the old `row` is still there for the co-op screens that share it.
 
-**Not changed (still too small at 240p).** PREPARATION's centre and right panes (tabs, shop / repository
-rows, the compare numbers), the full compare window (`specs_draw`), the co-op text screens (its menu, the
-2 AGAINST 2 card, WAITING, DEFEATED) and the VS screen. The three tab names don't fit the menu pane at 16
-units, so PREPARATION needs a layout decision first.
+**Checked.** 640x480 pictures of NEW ARENA and the run hub; `ctest` 41/41.
 
-**Checked.** Headless pictures in a 320x240 window (and one at 640x480): SOLO / CO-OP / BACK, NEW ARENA,
-pick 1 of 3, run hub, LADDER, STAGE list, +1 P notice, PREPARATION's left pane, co-op hub and co-op ladder
-on one PC. `ctest` 41/41. Not seen: the online co-op hub lines (partner's state, YOU ARE READY), DEFEATED
-and CLEARED (built from the same helpers).
-
-**To go back.** Revert this commit (three files: `rogue.c`, `rogue_prep.inc`, `rogue_coop.inc`); nothing
-in saves, run files or the netplay messages changed.
+**To go back.** The big three-pane text: `git checkout b2f24b9 -- src/platform/sdl3/rogue.c
+src/platform/sdl3/rogue_prep.inc src/platform/sdl3/rogue_coop.inc`. The one-panel screens to their old
+small text as well: `git checkout 8231ba3 -- src/platform/sdl3/rogue.c`. Saves, run files and netplay
+messages are not involved either way.
 
 ## 2026-12-02: Arena fights together: the partner climbs only on their own challenge
 
