@@ -16,7 +16,7 @@
 #define PANEL_W 460
 
 /* The open test floor (0) stays last: the menu falls back to it. */
-static const int k_stage[NET_MENU_STAGES] = { 27, 39, 22, 26, 29, 32, 0 };
+static const int k_stage[NET_MENU_STAGES] = { 27, 39, 25, 36, 22, 26, 29, 32, 0 };   /* the Arena's eight (owner, 2026-12-03) */
 /* The address picker: characters, then delete and join. */
 static const char k_keys[] = "0123456789.:";
 #define KEY_DEL  ((int)sizeof k_keys - 1)
@@ -73,6 +73,8 @@ const char *net_menu_stage_name(int stage) {
     switch (stage) {
     case 27: return "GREEN SILO";
     case 39: return "OCEAN PLATFORM";
+    case 25: return "GARDEN PLAZA";
+    case 36: return "NIGHT CITY";
     case 22: return "PILLAR HALL";
     case 26: return "DARK WAREHOUSE";
     case 29: return "SEABED";

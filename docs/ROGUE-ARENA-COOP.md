@@ -109,8 +109,8 @@ flowchart TD
   ROGUE ARENA > CO-OP > PLAY ONLINE, which opens NETWORK with it picked)
   and hosts on the network or online with a mission briefing; the other
   player joins as in NETWORK (the list marks it ROGUE ARENA CO-OP). Both
-  PCs need the same disc import: the arena opponents and the four stages
-  are checked too.
+  PCs need the same disc import: the arena opponents and the stages
+  are checked too (Rogue Arena offers the Arena's eight since 2026-12-03).
 - **The host chooses** on the co-op menu: CONTINUE the saved run, RETRY,
   NEW ARENA or LEAVE. The guest waits meanwhile ("THE HOST IS CHOOSING").
 - **Each PC shows its own player:** your rejoin choice, your prize screen,

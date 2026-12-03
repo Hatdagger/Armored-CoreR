@@ -119,6 +119,8 @@ static acr_gen1_rogue_world world(void) {
  * Silo is the default. */
 static const struct { int id; const char *name; } k_stage[] = {
     { 27, "GREEN SILO" }, { 39, "OCEAN PLATFORM" }, { 25, "GARDEN PLAZA" }, { 36, "NIGHT CITY" },
+    /* added 2026-12-03 (owner): the same eight as the Arena */
+    { 22, "PILLAR HALL" }, { 26, "DARK WAREHOUSE" }, { 29, "SEABED" }, { 32, "SNOW BUNKERS" },
 };
 #define NSTAGE ((int)(sizeof k_stage / sizeof k_stage[0]))
 
