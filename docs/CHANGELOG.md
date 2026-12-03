@@ -2,6 +2,18 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-03: Stage previews closer and slower
+
+**Why.** Owner: bring the preview cameras much closer to the stage centre and pan slower; Snow Bunkers not as
+close; then Snow Bunkers and Ocean Platform "a little bit closer" (than before, not as close as the rest).
+
+**Now** (`stage_preview.c`): the camera sits at 0.45 of its old distance (`NEAR`) and 0.6 of its old height on
+every stage, except Snow Bunkers (32) and Ocean Platform (39) at 0.75 distance, 0.85 height. One circle takes
+150 s (was 60); the indoor sway 50 s (was 20). Which stages count as roofed is unchanged.
+
+**Seen** headless on all eight Arena stages. **Way back:** revert this change (`NEAR` 1, `TURN_S` 60, `SWAY_S` 20,
+`wide` stages at 1.0 / 1.0 for the old framing).
+
 ## 2026-12-02: Snow Bunkers: no snow drawn over the pits
 
 **Why.** Owner: snow rendered floating over the boxes the ACs drop into.
