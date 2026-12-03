@@ -60,6 +60,16 @@ static acr_gen1_unit *rec(int r) {
 
 static void kill(int r) { acr_gen1_unit *u = rec(r); if (u) { u->ap = 0; u->down = 1; } }
 static void step(int n) { for (int i = 0; i < n; ++i) acr_gen1_battle_step(&b, none, idle); }
+/* Radio lines wait their turn (say() in acr_gen1_mspec.c): said = on
+ * screen or waiting; the untils step until a line shows / none does. */
+static int said(int line) {
+    const acr_gen1_mspec_run *r = &b.mission.run;
+    if (r->radio == line) return 1;
+    for (int k = 0; k < r->radio_waits; ++k) if (r->radio_wait[k] == line) return 1;
+    return 0;
+}
+static void until_showing(int line) { for (int t = 0; t < 4000 && b.mission.run.radio != line; ++t) step(1); }
+static void until_quiet(void) { for (int t = 0; t < 4000 && b.mission.run.radio >= 0; ++t) step(1); }
 
 static int load(int slot) {
     size_t len = 0;
@@ -215,16 +225,16 @@ int main(void) {
         go[0].move = 1;
         for (int t = 0; t < 30; ++t) acr_gen1_battle_step(&b, go, idle);
         EXPECT(b.f[0].ac.x == x0 && b.f[0].ac.z == z0);  /* the pilot can't move */
-        EXPECT(b.mission.run.radio == 151 && b.mission.run.radio_box == 200);
+        EXPECT(b.mission.run.radio == 151 && b.mission.run.radio_box == 0);   /* rank 0 (0x80091104) */
         EXPECT(saw_out(ACR_MSO_SOUND, 35));
         /* By section: the MT next door (section 1, linked) is made, the far ones aren't. */
         EXPECT(rec(6)->active && !rec(7)->active && !rec(4)->active);
         step(7);
         EXPECT(!acr_gen1_mspec_frozen(&b) && b.mission.run.control_at == 36);
         step(9);
-        EXPECT(b.mission.run.radio == 10);                /* line 10, 9 ticks after control */
+        EXPECT(said(10) && b.mission.run.radio == 151);  /* line 10, 9 ticks after control, waits for 151 */
         step(190);
-        EXPECT(b.mission.run.radio == 11);
+        EXPECT(said(11));
         /* The drone MT has been shooting: 28 AP a hit (200 x 27 >> 6 = 84, x 2 / 3 = 56, half). */
         EXPECT(b.f[0].ap < 8000 && (8000 - b.f[0].ap) % 28 == 0);
         /* Mission damage: the MT's 200 against shell factor 27 is 56 in VS, 28 here. */
@@ -236,12 +246,14 @@ int main(void) {
             EXPECT(acr_gen1_mission_half_damage(&b));
         }
         /* The gate hint: line 159 (the locked gate) brings 119 once, unless the device is gone. */
+        until_quiet();
         acr_gen1_mspec_radio(&b, 159, 0);
         acr_gen1_mission_tick(&b);
-        EXPECT(b.mission.run.radio == 119);
+        EXPECT(said(119));                               /* 159 on screen brings 119 */
+        until_quiet();
         acr_gen1_mspec_radio(&b, 159, 0);
         acr_gen1_mission_tick(&b);
-        EXPECT(b.mission.run.radio == 159);              /* once only */
+        EXPECT(b.mission.run.radio == 159 && !said(119));  /* once only */
         /* Walking into the far section makes its placements; the flag-0x40 one still waits. */
         b.f[0].ac.z = 12000 * 64;
         step(16);
@@ -303,18 +315,18 @@ int main(void) {
         EXPECT(!b.mission.end_ticks && b.mission.run.radio >= 102);
         kill(12);
         step(1);
-        EXPECT(!b.mission.end_ticks && b.mission.run.radio == 104);
+        EXPECT(!b.mission.end_ticks && said(104));
         /* 20 ticks after the last one (0x800AA10C counted down from 20 the same tick): line 59 ... */
         step(18);
-        EXPECT(b.mission.run.radio != 59);
+        EXPECT(!said(59));
         step(1);
-        EXPECT(b.mission.run.radio == 59 && !b.mission.end_ticks);
+        EXPECT(said(59) && !b.mission.end_ticks);
         /* ... killing the enemies now doesn't win any more ... */
         for (int r = 4; r <= 9; ++r) kill(r);
         step(5);
         EXPECT(!b.mission.end_ticks);
         /* ... and once the radio is quiet, line 158 and failed. */
-        for (int t = 0; t < ACR_GEN1_MSPEC_RADIO_TICKS + 2 && !b.mission.end_ticks; ++t) step(1);
+        for (int t = 0; t < 8 * ACR_GEN1_MSPEC_RADIO_TICKS && !b.mission.end_ticks; ++t) step(1);
         EXPECT(b.mission.end_ticks && (b.mission.flags & ACR_GEN1_MISSION_FAIL) && b.mission.run.radio == 158);
 
         /* Line 101 on the 20th tick after the release (M+0x12 == 20). */
@@ -323,9 +335,9 @@ int main(void) {
         acr_gen1_mission_start_spec(&b, 12, &spec, NULL);
         while (b.mission.run.control_at < 0) step(1);
         step(19);
-        EXPECT(b.mission.run.radio != 101);
+        EXPECT(!said(101));
         step(1);
-        EXPECT(b.mission.run.radio == 101);
+        EXPECT(said(101));
 
         /* The picker shares targets (0x8007931C): three enemy MTs, the player a little nearer than an
          * ally; without sharing all three would take the player, with it they split 2 / 1. */
@@ -368,7 +380,7 @@ int main(void) {
         EXPECT(!b.mission.end_ticks);                      /* under box 0: not out of area */
         b.f[0].ac.y = 0;
         step(2);
-        EXPECT(b.mission.end_ticks && (b.mission.flags & ACR_GEN1_MISSION_FAIL) && b.mission.run.radio == 157);
+        EXPECT(b.mission.end_ticks && (b.mission.flags & ACR_GEN1_MISSION_FAIL) && said(157));
     }
 
     /* ---- Event points: reading them, player_in_box (mission 10's exit), point_gone / remove_point ---- */
@@ -495,8 +507,8 @@ int main(void) {
         /* In reach: its line, the part at once, and the point is gone. */
         AT(1000, 0, -500, 0);
         acr_gen1_battle_step(&b, none, press);
-        if (b.mission.run.radio != 165) step(1);
-        EXPECT(b.mission.run.radio == 165 && saw_out(ACR_MSO_GIVE_PART, 12) && ((b.mission.run.points_gone[0] >> 4) & 1));
+        if (!said(165)) step(1);
+        EXPECT(said(165) && saw_out(ACR_MSO_GIVE_PART, 12) && ((b.mission.run.points_gone[0] >> 4) & 1));
         const int given = b.mission.run.out_serial;
         PRESS();                                          /* once only */
         EXPECT(b.mission.run.out_serial == given);
@@ -559,7 +571,7 @@ int main(void) {
         EXPECT(!b.mission.end_ticks);
         AT(0, 0, 350, 0);
         PRESS();
-        EXPECT(b.mission.end_ticks && !(b.mission.flags & ACR_GEN1_MISSION_FAIL) && b.mission.run.radio == 153);
+        EXPECT(b.mission.end_ticks && !(b.mission.flags & ACR_GEN1_MISSION_FAIL) && said(153));
         /* The hidden parts of missions 2, 8 and 12 are in their specs. */
         EXPECT(load(2) && spec.pickups == 1 && spec.pickup[0].point == 4 && spec.pickup[0].part == 12);
         EXPECT(load(8) && spec.pickups == 1 && spec.pickup[0].point == 6 && spec.pickup[0].part == 212);
@@ -645,11 +657,11 @@ int main(void) {
         press[0].blade = 1;
         acr_gen1_battle_step(&b, none, press);             /* locked: its line, no move */
         step(1);
-        EXPECT(b.mission.run.radio == 159 && b.gim.door[0].state == 0);
+        EXPECT(said(159) && b.gim.door[0].state == 0);
         const int32_t at21[3] = { -3000, -200, 0 };
         acr_gen1_gimmicks_hit(&b.gim, at21, 100, 500);
         step(2);
-        EXPECT(b.mission.run.radio == 160 && b.gim.door[0].radio == 0 && b.gim.door[0].state == 0);
+        EXPECT(said(160) && b.gim.door[0].radio == 0 && b.gim.door[0].state == 0);
         acr_gen1_battle_step(&b, none, press);
         EXPECT(b.gim.door[0].state == 1);
         /* A watcher on points: gone once every point it watches is. */
@@ -705,22 +717,25 @@ int main(void) {
         /* The first gate is locked: its line, then Lana's hint, once. */
         AT(0, 1700);
         acr_gen1_battle_step(&b, none, press);
-        EXPECT(b.mission.run.radio == 159 || b.mission.run.radio == 120);
+        EXPECT(said(159) && !said(120));                 /* the line waits for COM 151 */
+        until_showing(159);
         step(1);
-        EXPECT(b.mission.run.radio == 120 && b.gim.door[0].state == 0);
+        EXPECT(said(120) && b.gim.door[0].state == 0);   /* 159 on screen brings the hint */
+        until_quiet();
         acr_gen1_battle_step(&b, none, press);
+        until_showing(159);
         step(1);
-        EXPECT(b.mission.run.radio == 159);              /* the hint comes once */
+        EXPECT(!said(120));                              /* the hint comes once */
         /* Its lock destroyed: "Gate lock unlocked."; the gate opens when used. */
         acr_gen1_gimmicks_hit(&b.gim, lock70, 100, 2000);
         step(2);
-        EXPECT(b.mission.run.radio == 160 && b.gim.door[0].radio == 0 && b.gim.door[0].state == 0);
+        EXPECT(said(160) && b.gim.door[0].radio == 0 && b.gim.door[0].state == 0);
         acr_gen1_battle_step(&b, none, press);
         EXPECT(b.gim.door[0].state == 1);
         /* The second gate: the other hint (only now that the first lock is gone). */
         AT(0, 8700);                                     /* walking up to a locked gate gives its line too */
         step(2);
-        EXPECT(b.mission.run.radio == 121 && b.gim.door[1].state == 0);
+        EXPECT(said(121) && b.gim.door[1].state == 0);
         acr_gen1_gimmicks_hit(&b.gim, lock69, 100, 2000);
         step(2);
         EXPECT(b.gim.door[1].radio == 0);
@@ -729,7 +744,7 @@ int main(void) {
         step(1);
         acr_gen1_battle_step(&b, none, press);
         step(1);
-        EXPECT(b.mission.run.radio == 165 && saw_out(ACR_MSO_GIVE_PART, 12));
+        EXPECT(said(165) && saw_out(ACR_MSO_GIVE_PART, 12));
         /* Every other MT destroyed: no win while the line keeps making its four. */
         kill(4); kill(8); kill(9);
         step(ACR_GEN1_UNIT_DOWN_TICKS + 20);
@@ -737,11 +752,11 @@ int main(void) {
         /* The production line destroyed: 39 ticks later line 28; its watcher is gone. */
         acr_gen1_gimmicks_hit(&b.gim, line, 100, 3000);
         step(2);
-        EXPECT(!(rec(9)->pflags & 0x10) && ((b.mission.run.points_gone[0] >> 3) & 1) && b.mission.run.radio != 28);
+        EXPECT(!(rec(9)->pflags & 0x10) && ((b.mission.run.points_gone[0] >> 3) & 1) && !said(28));
         step(37);
-        EXPECT(b.mission.run.radio != 28);
+        EXPECT(!said(28));
         step(2);
-        EXPECT(b.mission.run.radio == 28);
+        EXPECT(said(28));
         /* The last four destroyed: 29 ticks, "Battle over", 100 ticks, done. */
         for (int r = 9; r <= 12; ++r) kill(r);
         step(1);
@@ -1002,6 +1017,35 @@ int main(void) {
         int moved = 0;
         for (int u = 0; u < b.units; ++u) moved += b.unit[u].x != ACR_GX(-2000 + 800 * u) * 64;
         EXPECT(moved > 0);                               /* the drones move */
+    }
+
+    /* ---- The radio's 8 boxes (0x80058770 / 0x80058578, chat 4f) ---- */
+    {
+        static uint16_t ticks[ACR_GEN1_MSPEC_LINES];
+        EXPECT(load(0));
+        ticks[151] = 65; ticks[10] = 108; ticks[20] = 30;
+        spec.line_ticks = ticks;
+        solo(0, 0);
+        acr_gen1_mission_start_spec(&b, 0, &spec, NULL);
+        acr_gen1_mspec_run *r = &b.mission.run;
+        step(1);
+        EXPECT(r->radio == 151 && r->radio_left == 64);    /* its own length, from the import */
+        acr_gen1_mspec_radio(&b, 20, 0);
+        acr_gen1_mspec_radio(&b, 20, 0);                   /* the same line while it waits: dropped */
+        EXPECT(r->radio == 151 && r->radio_waits == 1);
+        for (int k = 30; k < 40; ++k) acr_gen1_mspec_radio(&b, k, 0);
+        EXPECT(r->radio_waits == 7 && !said(37));          /* 8 boxes: the rest dropped */
+        step(64);
+        EXPECT(r->radio == 20 && r->radio_left == 30 && r->radio_waits == 6);   /* the next, the tick after */
+        acr_gen1_mspec_radio(&b, 153, 200);                /* a higher rank clears every lower box */
+        EXPECT(r->radio == 153 && r->radio_box == 200 && r->radio_waits == 0);
+        acr_gen1_mspec_radio(&b, 10, 0);                   /* below the line on screen: dropped */
+        EXPECT(!said(10));
+        acr_gen1_mspec_radio(&b, 154, 200);                /* the same rank waits */
+        EXPECT(r->radio == 153 && said(154));
+        spec.line_ticks = NULL;
+        until_quiet();
+        EXPECT(r->radio < 0 && !r->radio_waits);
     }
 
     if (failures) { printf("%d failure(s)\n", failures); return 1; }

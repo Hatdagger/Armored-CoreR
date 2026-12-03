@@ -423,6 +423,24 @@ static const acr_gen1_mspec *spec_for(const char *import_dir, int map) {
     SDL_Log("mission %02d \"%s\": played from its spec (%s), %d events, %d sections", map, g_spec.name,
             g_spec.full ? "full" : "outline", g_spec.events, n);
     for (int k = 0; k < g_spec.notes; ++k) SDL_Log("mission %02d spec: not played yet: %s", map, g_spec.note[k]);
+    /* How long each radio line stays (radio-ticks-moa.txt, chat 4f); without
+     * it every line gets the stand-in. */
+    static uint16_t line_ticks[ACR_GEN1_MSPEC_LINES];
+    SDL_memset(line_ticks, 0, sizeof line_ticks);
+    SDL_snprintf(path, sizeof path, "%s/missions/radio-ticks-moa.txt", import_dir);
+    char *lt = load_text(path);
+    int lines = 0;
+    for (const char *p = lt; p && *p; p = *line_end(p) ? line_end(p) + 1 : line_end(p)) {
+        if (*p < '0' || *p > '9') continue;
+        const int k = SDL_atoi(p);
+        const char *v = p;
+        while (*v >= '0' && *v <= '9') ++v;
+        const int ticks = SDL_atoi(v);
+        if (k >= 0 && k < ACR_GEN1_MSPEC_LINES && ticks > 0 && ticks < 65536) { line_ticks[k] = (uint16_t)ticks; ++lines; }
+    }
+    SDL_free(lt);
+    g_spec.line_ticks = lines ? line_ticks : NULL;
+    if (!lines) SDL_Log("mission %02d: no radio-ticks-moa.txt (re-import your disc): radio lines stay about 3 seconds", map);
     g_spec_on = 1;
     return &g_spec;
 }

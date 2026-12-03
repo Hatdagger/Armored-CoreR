@@ -2,6 +2,19 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-02: Mission radio lines wait their turn and stay as long as on the PS1 (chat 4f)
+
+**Why.** The missions engine's message boxes were read (docs/missions/RUNNER.md "Radio"): 8 boxes in a queue, a
+line stays while it types, at least 31 ticks more, and while its voice plays (the voice lengths are in the boot
+program). Chat 4e had read it as "no queue".
+
+**Now.** A line said while another is up waits (up to 8), the same line or one below a showing COM end line is
+dropped, and the end's COM lines clear the radio. Each line stays its own time (`missions/radio-ticks-moa.txt`,
+made on the next start from the disc's boot program; the launcher's install now keeps that one file). The
+start's COM line has rank 0 as on the disc. Spec missions' `radio_idle` / `radio_showing` timings follow.
+
+**Way back.** Revert the PR. Deleting `radio-ticks-moa.txt` puts every line back to about 3 seconds (queue kept).
+
 ## 2026-12-02: Master of Arena's story: chapters, mail, Enter Factory -> Final Mission, the end (chat 4d)
 
 **Why.** The disc's mission flow was read (menu FDAT 206, engine FDAT 207, exe): the chapter windows, the points

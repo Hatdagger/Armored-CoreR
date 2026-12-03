@@ -122,7 +122,10 @@ static int unpack_archive(import_ctx *c, const char *disc_path, const uint8_t *d
 static int visit(void *ctx, const char *disc_path, uint32_t lba, uint32_t bytes, int is_dir) {
     import_ctx *c = (import_ctx *)ctx;
     if (is_dir) return 1;
-    if (c->archives_only && !ends_with_t(disc_path)) return 1;
+    /* The launcher's install keeps the .T archives, and (2026-12-02) Master
+     * of Arena's boot program for its voice lengths (radio-ticks-moa.txt). */
+    const int moa_exe = strcmp(disc_path, "SLUS_010.30") == 0;
+    if (c->archives_only && !ends_with_t(disc_path) && !moa_exe) return 1;
     const uint32_t sectors = (bytes + ACR_SECTOR_USER - 1) / ACR_SECTOR_USER;
     uint8_t *data = malloc((size_t)sectors * ACR_SECTOR_USER + 1);
     if (!data) { set_err(c->err, c->err_size, "out of memory reading", disc_path); return 0; }
@@ -152,7 +155,7 @@ static int visit(void *ctx, const char *disc_path, uint32_t lba, uint32_t bytes,
         snprintf(path, sizeof path, "%s/disc/%s.raw2352", c->out, disc_path);
         ok = write_file(path, data, (size_t)sectors * ACR_SECTOR_RAW);
         if (ok) c->stats->raw_files++;
-    } else if (c->archives_only) {
+    } else if (c->archives_only && !moa_exe) {
         snprintf(path, sizeof path, "%s/unpacked/%s", c->out, disc_path);
         ok = unpack_archive(c, disc_path, data, bytes);
     } else {
@@ -415,6 +418,16 @@ int acr_import_refresh_notify(const char *out_dir, void (*before)(void *ctx), vo
     snprintf(probe, sizeof probe, "%s/missions/radio-moa.txt", out_dir);
     if (!(f = fopen(probe, "rb")) && begin() && acr_export_moa_radio(unpacked, dir, err, sizeof err)) done |= 8;
     if (f) { fclose(f); f = NULL; }
+    /* How long each line stays (2026-12-02, chat 4f; needs the boot program). */
+    snprintf(probe, sizeof probe, "%s/missions/radio-ticks-moa.txt", out_dir);
+    if ((f = fopen(probe, "rb"))) { fclose(f); f = NULL; }
+    else {
+        snprintf(probe, sizeof probe, "%s/disc/SLUS_010.30", out_dir);
+        if ((f = fopen(probe, "rb"))) {
+            fclose(f); f = NULL;
+            if (begin() && acr_export_moa_radio_ticks(unpacked, dir, err, sizeof err)) done |= 8;
+        }
+    }
     /* Master of Arena's mail (2026-12-02, chat 4d). */
     snprintf(probe, sizeof probe, "%s/missions/mail-moa.toml", out_dir);
     if (!(f = fopen(probe, "rb")) && begin() && acr_export_moa_mail(unpacked, dir, NULL, err, sizeof err)) done |= 8;

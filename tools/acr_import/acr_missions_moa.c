@@ -339,6 +339,95 @@ int acr_export_moa_radio(const char *unpacked_dir, const char *out_dir, char *er
     return 1;
 }
 
+/* ---- how long each radio / COM line stays on screen (chat 4f) ----
+ * Missions engine FDAT 207 (docs/missions/RUNNER.md "Radio"). A line's
+ * box opens for 4 ticks (0x800593A8), types one letter a tick (0x800594D8;
+ * letters are the bytes 0x80 and up, 0xF0 and up two bytes each, and
+ * W<n> waits n ticks: 0x80058C4C), holds at least 31 ticks and longer
+ * while its voice plays (0x80059534), then closes in 4 (0x8005959C). So
+ * life = max(letters + 41, voice + 5) ticks. The voice is the first X<n>
+ * (XA id 64 + n) or V<n> (176 + n: COM voice type 0, the type of block 4)
+ * after the layout codes M L W C P; its length is the low 12 bits of its
+ * u16 in the exe's XA table (0x80036C74, 36-byte records of 16 u16), times
+ * 6 vertical blanks (0x80053BBC; the clock 0x80043C74 counts them,
+ * 0x800166A0), only for one-shot clips (bit 15; the hold test
+ * 0x80059570). A tick is 715 scanlines, a vertical blank 263. Writes
+ * radio-ticks-moa.txt, "<n> <ticks>". Needs the boot program
+ * (<out>/disc/SLUS_010.30, US disc only); without it, nothing written. */
+static unsigned radio_number(const uint8_t *b, size_t n, size_t *i) {
+    unsigned v = 0;
+    while (*i < n && b[*i] >= '0' && b[*i] <= '9') v = v * 10 + (unsigned)(b[(*i)++] - '0');
+    return v;
+}
+
+static unsigned radio_life(const uint8_t *b, size_t n, const uint8_t *xa) {
+    size_t len = 0;
+    while (len < n && b[len]) ++len;
+    size_t i = 0;
+    while (i < len && strchr("MmLlWwCcPp", b[i])) { ++i; (void)radio_number(b, len, &i); }   /* 0x800588A8 */
+    int voice = -1;
+    while (i < len && strchr("BbNnXxVv", b[i])) {                                         /* 0x800593D8 */
+        const uint8_t c = b[i++];
+        const unsigned v = radio_number(b, len, &i);
+        if ((c == 'X' || c == 'x') && voice < 0) voice = 64 + (int)v;
+        if ((c == 'V' || c == 'v') && voice < 0) voice = 176 + (int)v;
+    }
+    unsigned letters = 0;
+    for (size_t k = i; k < len; ) {
+        const uint8_t c = b[k++];
+        if (c >= 0xF0) { ++letters; ++k; }
+        else if (c >= 0x80) ++letters;
+        else if (c == 'W' || c == 'w') letters += radio_number(b, len, &k);
+    }
+    unsigned life = letters + 41, said = 0;
+    if (voice >= 0 && voice < 23 * 16) {
+        const unsigned e = (unsigned)xa[(voice >> 4) * 36 + (voice & 15) * 2] |
+                           (unsigned)xa[(voice >> 4) * 36 + (voice & 15) * 2 + 1] << 8;
+        if (e & 0x8000) said = ((e & 0xFFF) * 6u * 263u + 714u) / 715u;
+    }
+    return said + 5 > life ? said + 5 : life;
+}
+
+int acr_export_moa_radio_ticks(const char *unpacked_dir, const char *out_dir, char *err, size_t err_size) {
+    char path[1200];
+    snprintf(path, sizeof path, "%s/../disc/SLUS_010.30", unpacked_dir);
+    size_t xn = 0;
+    uint8_t *exe = read_all(path, &xn);
+    const size_t xa_at = 0x800 + (0x80036C74u - 0x80011000u);
+    if (!exe || xn < xa_at + 23 * 36) { free(exe); return 1; }   /* no boot program: the stand-in stays */
+    const uint8_t *xa = exe + xa_at;
+    int one_shot = 0;                                   /* the radio voices (ids 64-175) are one-shot */
+    for (int k = 64; k < 176; ++k) one_shot += (xa[(k >> 4) * 36 + (k & 15) * 2 + 1] & 0x80) != 0;
+    if (one_shot < 100) { free(exe); return 1; }
+    snprintf(path, sizeof path, "%s/GG/COM/FDAT/205.bin", unpacked_dir);
+    size_t n = 0;
+    uint8_t *d = read_all(path, &n);
+    if (!d) { free(exe); set_err(err, err_size, "cannot read", path); return 0; }
+    size_t o = 0, at = 0, len = 0;
+    for (int k = 0; k <= 4; ++k) {                       /* block 4, as acr_export_moa_radio */
+        if (o + 4 > n || (len = u32(d + o)) > n - o - 4) { free(d); free(exe); set_err(err, err_size, "radio lines not found in", path); return 0; }
+        at = o + 4;
+        o = at + len;
+    }
+    const size_t t = at + u32(d + at);
+    if (len < 4 || t + 500 > at + len) { free(d); free(exe); set_err(err, err_size, "radio lines not found in", path); return 0; }
+    if (!make_dirs(out_dir)) { free(d); free(exe); set_err(err, err_size, "cannot make", out_dir); return 0; }
+    snprintf(path, sizeof path, "%s/radio-ticks-moa.txt", out_dir);
+    FILE *f = fopen(path, "wb");
+    if (!f) { free(d); free(exe); set_err(err, err_size, "cannot write", path); return 0; }
+    fprintf(f, "# How many ticks (22 a second) each radio / COM line stays on screen, from your disc.\n"
+               "# <n> <ticks>; docs/missions/RUNNER.md \"Radio\".\n");
+    for (unsigned k = 0; k < 250; ++k) {
+        const unsigned off = u16(d + t + 2 * k);
+        if (!off || off >= len) continue;
+        fprintf(f, "%u %u\n", k, radio_life(d + at + off, len - off, xa));
+    }
+    free(d);
+    free(exe);
+    if (fclose(f) != 0) { set_err(err, err_size, "cannot write", path); return 0; }
+    return 1;
+}
+
 /* ---- Master of Arena's mail (2026-12-02) ----
  * MIS.T entry 386 (docs/research/recomp/mapping/missions.md "MIS.T entry 386
  * layout"): 32 (kind, value) triggers at 0x000, 32-byte subjects ending in
@@ -428,6 +517,7 @@ int acr_export_moa_missions(const char *unpacked_dir, const char *out_dir, uint3
                             char *err, size_t err_size) {
     return export_missions(&k_moa, unpacked_dir, out_dir, "missions.toml", "", 0, "Master of Arena", count, err, err_size) &&
            acr_export_moa_radio(unpacked_dir, out_dir, err, err_size) &&
+           acr_export_moa_radio_ticks(unpacked_dir, out_dir, err, err_size) &&
            acr_export_moa_mail(unpacked_dir, out_dir, NULL, err, err_size);
 }
 

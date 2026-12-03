@@ -642,19 +642,62 @@ static void spawn(acr_gen1_unit *u) {
     u->age = 0;
 }
 
-/* 0x80058770 (from 0x80058B1C): no queue. A new line is dropped while the
- * same line is on screen, or while one with a higher box number is (COM
- * lines, box 200, can't be cut off by radio lines, box 0; 0x800587B0..
- * 0x800587D4); otherwise it takes the box at once. Not read: a check on a
- * second box (0x800AE678 +0x10) that also drops it. NOT applied yet: how
- * long a line stays (and so when it stops blocking) isn't read, and with
- * the RADIO_TICKS stand-in the start's COM line would swallow the first
- * radio lines (chat 4e). Until then a new line always replaces. */
-static void say(acr_gen1_mspec_run *run, int line, int box) {
+/* How long line `line` stays on screen (missions/radio-ticks-moa.txt). */
+static uint16_t line_life(const acr_gen1_mission *m, int line) {
+    const uint16_t *t = m->spec ? m->spec->line_ticks : NULL;
+    if (t && line >= 0 && line < ACR_GEN1_MSPEC_LINES && t[line]) return t[line];
+    return ACR_GEN1_MSPEC_RADIO_TICKS;
+}
+
+static void show_line(acr_gen1_mission *m, int line, int box) {
+    acr_gen1_mspec_run *run = &m->run;
     run->radio = (int16_t)line;
     run->radio_box = (uint8_t)box;
-    run->radio_left = ACR_GEN1_MSPEC_RADIO_TICKS;
+    run->radio_left = line_life(m, line);
     ++run->radio_serial;
+}
+
+/* The next waiting line takes the box (or none is left). */
+static void radio_next(acr_gen1_mission *m) {
+    acr_gen1_mspec_run *run = &m->run;
+    if (!run->radio_waits) { run->radio = -1; run->radio_left = 0; return; }
+    const int line = run->radio_wait[0], box = run->radio_wait_box[0];
+    --run->radio_waits;
+    for (int k = 0; k < run->radio_waits; ++k) {
+        run->radio_wait[k] = run->radio_wait[k + 1];
+        run->radio_wait_box[k] = run->radio_wait_box[k + 1];
+    }
+    show_line(m, line, box);
+}
+
+/* Say line `line` with rank `box` (0x80058B1C -> 0x80058770, missions
+ * engine FDAT 207). The game keeps 8 message boxes in a ring (0x800AE5D8,
+ * 0x14 bytes each: +0x0D rank, +0x10 text; +0xA0 the next free one, +0xA4
+ * the one on screen). A new line is dropped when the free one is taken (8
+ * lines already), or while any box holds the same line or a higher rank
+ * (0x800587A4..0x800587D4); otherwise it waits behind the others. A line
+ * with a rank above 0 then clears every box of a lower rank, the one on
+ * screen too, and the rest move up (0x80058578): the end's COM lines (rank
+ * 200) cut the radio short. How long each line stays: line_life(). */
+static void say(acr_gen1_mission *m, int line, int box) {
+    acr_gen1_mspec_run *run = &m->run;
+    const int showing = run->radio >= 0;
+    if (showing + run->radio_waits >= ACR_GEN1_MSPEC_RADIO_QUEUE) return;
+    if (showing && (run->radio == line || run->radio_box > box)) return;
+    for (int k = 0; k < run->radio_waits; ++k)
+        if (run->radio_wait[k] == line || run->radio_wait_box[k] > box) return;
+    if (!showing) { show_line(m, line, box); return; }
+    run->radio_wait[run->radio_waits] = (int16_t)line;
+    run->radio_wait_box[run->radio_waits++] = (uint8_t)box;
+    if (!box) return;
+    int kept = 0;
+    for (int k = 0; k < run->radio_waits; ++k)
+        if (run->radio_wait_box[k] >= box) {
+            run->radio_wait[kept] = run->radio_wait[k];
+            run->radio_wait_box[kept++] = run->radio_wait_box[k];
+        }
+    run->radio_waits = (uint8_t)kept;
+    if (run->radio_box < box) radio_next(m);
 }
 
 static void post(acr_gen1_mspec_run *run, int kind, int v) {
@@ -764,7 +807,7 @@ static void run_action(acr_gen1_battle *b, const acr_gen1_mspec_act *a) {
     const acr_gen1_mspec *s = m->spec;
     acr_gen1_mspec_run *run = &m->run;
     switch (a->op) {
-    case ACR_MSA_MESSAGE: say(run, a->a, a->b); break;
+    case ACR_MSA_MESSAGE: say(m, a->a, a->b); break;
     case ACR_MSA_SPAWN:
         for (int k = 0; k < a->count; ++k) spawn(unit_of(b, s->num[a->first + k]));
         break;
@@ -791,7 +834,7 @@ static void run_action(acr_gen1_battle *b, const acr_gen1_mspec_act *a) {
             const int d = acr_gen1_door_find(&b->gim, s->num[a->first + k]);
             if (d >= 0) b->gim.door[d].radio = 0;   /* the locked line cleared: the door works */
         }
-        if (a->a) say(run, a->a, 0);
+        if (a->a) say(m, a->a, 0);
         break;
     case ACR_MSA_SECTION_COMMAND:
         for (int k = 0; k < a->count; ++k) {
@@ -849,7 +892,7 @@ void acr_gen1_mspec_start(acr_gen1_battle *b, const acr_gen1_mspec *spec, const 
 }
 
 void acr_gen1_mspec_radio(acr_gen1_battle *b, int line, int box) {
-    if (b->mission.run.on) say(&b->mission.run, line, box);
+    if (b->mission.run.on) say(&b->mission, line, box);
 }
 
 int acr_gen1_mspec_frozen(const acr_gen1_battle *b) {
@@ -959,11 +1002,12 @@ void acr_gen1_mspec_tick(acr_gen1_battle *b) {
     acr_gen1_mspec_run *run = &m->run;
     const acr_gen1_mspec *s = m->spec;
     if (!run->on || !s) return;
-    /* Start sequence (0x8009105C). */
-    if (run->tick == 0) { run->frozen = 1; say(run, ACR_GEN1_MSPEC_START_LINE, 200); }
+    /* Start sequence (0x8009105C). The start's COM line has rank 0
+     * (0x800910EC..0x80091104: 0x80058B1C(0, 0, 151)). */
+    if (run->tick == 0) { run->frozen = 1; say(m, ACR_GEN1_MSPEC_START_LINE, 0); }
     if (run->tick == ACR_GEN1_MSPEC_START_SOUND) post(run, ACR_MSO_SOUND, ACR_GEN1_MSPEC_SOUND_START);
     if (run->tick == ACR_GEN1_MSPEC_START_TICKS) { run->frozen = 0; run->control_at = (int32_t)run->tick; }
-    if (run->radio >= 0 && run->radio_left && !--run->radio_left) run->radio = -1;
+    if (run->radio >= 0 && run->radio_left && !--run->radio_left) radio_next(m);
     if (run->hold) --run->hold;
     /* Respawning placements (flag 0x10) whose explosion is over come back. */
     for (int u = 0; u < b->units; ++u)
@@ -978,7 +1022,7 @@ void acr_gen1_mspec_tick(acr_gen1_battle *b) {
     /* The mission clock (0x80090FD8): at 1 tick left its line and its ending. */
     if (m->clock && !run->frozen) {
         if (m->clock == 1) {
-            if (run->clock_message >= 0) say(run, run->clock_message, 0);
+            if (run->clock_message >= 0) say(m, run->clock_message, 0);
             end_mission(m, run->clock_failed);
         }
         --m->clock;
@@ -987,7 +1031,7 @@ void acr_gen1_mspec_tick(acr_gen1_battle *b) {
     if (!m->end_ticks && !run->frozen) {
         int32_t p[3];
         if (player_at(b, p) && (acr_gen1_mspec_area_bits(b, p) & 7) == 1) {
-            say(run, ACR_GEN1_MSPEC_OUT_LINE, 0);
+            say(m, ACR_GEN1_MSPEC_OUT_LINE, 0);
             end_mission(m, 1);
         }
     }

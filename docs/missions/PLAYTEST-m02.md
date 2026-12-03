@@ -45,6 +45,14 @@ each has a lock you have to destroy first.
 | 23 | **Burn.** Fit the hand weapon WG-FGI-00 (FLAME SHELL) and hit an MT that survives the hit | It burns for about 4.5 seconds (100 steps), losing a sixteenth of the hit's damage every step (about 6 times the hit in all), whatever its defence | no burn; it burns forever |
 | 24 | While an MT burns (line 23), watch how it moves | Tell me what it does. Guess: it may shuffle on the spot, because every burn step counts as a hit and a hit turns its walk around (that turn-around is itself a guess, see RUNNER.md). On the real game, does a burning MT keep walking? | - |
 
+## New in chat 4f (2026-12-02): the radio's timing
+
+| # | Do this | Should happen | Wrong if |
+|---|---|---|---|
+| 25 | Start the mission and watch the messages | "Combat system engaged." stays about 3 seconds; any line said meanwhile comes **after** it, never on top of it | a line replaces another mid-way |
+| 26 | Use the first locked gate (line 5) | "Cannot unlock gate." stays about 3 seconds, then Lana's hint, which stays about as long as her voice clip on the real game | the hint cuts the first line short |
+| 27 | Destroy the last MTs while Lana is still talking | "Battle over" cuts her line off at once | it waits for her |
+
 ## What is not there yet (known, not bugs)
 - **Eight small solid props** near the start (things that pop when bumped) are not drawn and not solid.
 - **Sounds and music** of the mission (the engine's numbers aren't matched to your import's sounds yet).

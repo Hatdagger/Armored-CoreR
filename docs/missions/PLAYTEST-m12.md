@@ -34,4 +34,4 @@ play the real game, line 13 below says what to look for there (live test 112).
 ## Where this comes from
 Every line is from the disc (module 12's every-step routine `0x800A4640`, the allied MT's routines from
 `0x800A2718`), written up in ACG1PLUS `docs/research/missions/moa/enemy-units.md` §8c-ally and the spec
-`moa-m12.json`. Times: 22 game steps = 1 second. The radio's on-screen time is ACR's stand-in (about 3 seconds).
+`moa-m12.json`. Times: 22 game steps = 1 second. Since chat 4f each radio line stays as long as on the disc (its typing, at least 31 steps, and its voice; docs/missions/RUNNER.md "Radio"), and lines said meanwhile wait their turn.

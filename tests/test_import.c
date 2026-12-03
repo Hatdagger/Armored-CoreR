@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "acr_import.h"
+#include "acr_missions_moa.h"
 #include "acr_sfx_moa.h"
 #include "acr_stages_moa.h"
 
@@ -125,10 +126,65 @@ static void test_stage_light(void) {
     CHECK(c[0] == 63 && c[1] == 0 && c[2] == 32);
 }
 
+static void write_bytes(const char *path, const unsigned char *d, size_t n) {
+    FILE *f = fopen(path, "wb");
+    if (f) { fwrite(d, 1, n, f); fclose(f); }
+}
+
+/* How long each radio line stays (acr_export_moa_radio_ticks, chat 4f):
+ * max(letters + 41, voice + 5) ticks; the voice from the boot program's
+ * XA table. A made-up FDAT 205 (block 4 = two lines) and boot program. */
+static void test_radio_ticks(const char *work) {
+    char dir[600], path[700];
+    snprintf(dir, sizeof dir, "%s/rt", work); make_dir(dir);
+    snprintf(dir, sizeof dir, "%s/rt/disc", work); make_dir(dir);
+    snprintf(dir, sizeof dir, "%s/rt/unpacked", work); make_dir(dir);
+    snprintf(dir, sizeof dir, "%s/rt/unpacked/GG", work); make_dir(dir);
+    snprintf(dir, sizeof dir, "%s/rt/unpacked/GG/COM", work); make_dir(dir);
+    snprintf(dir, sizeof dir, "%s/rt/unpacked/GG/COM/FDAT", work); make_dir(dir);
+    static unsigned char exe[0x800 + 0x25C74 + 23 * 36];
+    memset(exe, 0, sizeof exe);
+    unsigned char *xa = exe + 0x800 + (0x80036C74u - 0x80011000u);
+    for (int k = 64; k < 176; ++k) xa[(k >> 4) * 36 + (k & 15) * 2 + 1] = 0xE0;   /* one-shot voices */
+    xa[(67 >> 4) * 36 + (67 & 15) * 2] = 30;            /* clip 67: 30 x 6 blanks = 66.2 ticks -> 67 */
+    snprintf(path, sizeof path, "%s/rt/disc/SLUS_010.30", work);
+    write_bytes(path, exe, sizeof exe);
+    /* Block 4: u32 table offset, the lines, then 250 u16 offsets. */
+    unsigned char blk[1024];
+    memset(blk, 0, sizeof blk);
+    size_t at = 4;
+    const unsigned char l0[] = "M2N0X3 \xAA\xAA\xAA\xAA\xAA\xAA\xAA\xAA\xAA\xAA";   /* 10 letters, voice 67 */
+    const unsigned char l1[] = "M1T0 \xAA\xAA \xF0\x81\xAA\xAAW5";                 /* 5 letters, a 5-tick wait */
+    const size_t o0 = at; memcpy(blk + at, l0, sizeof l0); at += sizeof l0;
+    const size_t o1 = at; memcpy(blk + at, l1, sizeof l1); at += sizeof l1;
+    blk[0] = (unsigned char)at;
+    blk[at] = (unsigned char)o0; blk[at + 2] = (unsigned char)o1;
+    const size_t blk_len = at + 500;
+    unsigned char fdat[4096];
+    memset(fdat, 0, sizeof fdat);
+    size_t o = 0;
+    for (int k = 0; k < 4; ++k) { fdat[o] = 4; o += 8; }   /* blocks 0-3: 4 bytes each */
+    fdat[o] = (unsigned char)blk_len; fdat[o + 1] = (unsigned char)(blk_len >> 8);   /* block 4's u32 size */
+    memcpy(fdat + o + 4, blk, blk_len);
+    snprintf(path, sizeof path, "%s/rt/unpacked/GG/COM/FDAT/205.bin", work);
+    write_bytes(path, fdat, o + 4 + blk_len);
+    char unpacked[640], out[640], err[256] = "";
+    snprintf(unpacked, sizeof unpacked, "%s/rt/unpacked", work);
+    snprintf(out, sizeof out, "%s/rt/missions", work);
+    CHECK(acr_export_moa_radio_ticks(unpacked, out, err, sizeof err));
+    snprintf(path, sizeof path, "%s/rt/missions/radio-ticks-moa.txt", work);
+    FILE *f = fopen(path, "rb");
+    char text[512] = "";
+    if (f) { text[fread(text, 1, sizeof text - 1, f)] = 0; fclose(f); }
+    CHECK(strstr(text, "\n0 72\n") != NULL);   /* voice 67 + 5 beats 10 + 41 */
+    CHECK(strstr(text, "\n1 51\n") != NULL);   /* no voice: 5 letters + 5 wait + 41 */
+}
+
 int main(int argc, char **argv) {
     const char *work = argc > 1 ? argv[1] : "test_import_work";
     test_stage_light();
     make_dir(work);
+    test_radio_ticks(work);
     build_disc();
     CHECK(write_bin_cue(work));
 

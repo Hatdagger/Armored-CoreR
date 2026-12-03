@@ -11,7 +11,7 @@ Destroy the giant tank's seven guns: four main cannons, one missile pod, two sma
 | # | Do this | Should happen | Wrong if |
 |---|---|---|---|
 | 1 | Start the mission | "Combat system engaged." About 1.5 seconds before you can move | you can move at once |
-| 2 | Wait for the music | The mission's music (number 39 in the log: `mission spec: music 39`) starts once that line is gone, about 3 seconds in | it starts at once, or never |
+| 2 | Wait for the music | The mission's music (number 39 in the log: `mission spec: music 39`) starts once that line is gone, 65 steps (3 seconds) in | it starts at once, or never |
 | 3 | Get within 15,000 of a main cannon | It turns to you and fires one heavy shot, then waits about 1.4 seconds (30 steps) | it fires bursts |
 | 4 | Stay in front of the missile pod (any distance up to 25,000) | 4 missiles, a third of a second apart, then about 9 seconds of quiet (200 steps). It fires even without a clear line to you | it waits for a clear view |
 | 5 | Destroy a main cannon | Its wreck keeps smoking (a grey puff about every third of a second) while you are within 12,000 | no smoke; smoke after you leave |

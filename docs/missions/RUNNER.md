@@ -14,7 +14,7 @@ filled in (plan: Project doc `claude/moa-missions-acr-plan.md`). Play-test check
 | The format | ACG1PLUS `docs/research/missions/moa/mission-spec.md` (`acg1-mission-spec/1`) |
 | Reader + runner | `src/gen1/acr_gen1_mspec.{h,c}` (JSON read with the vendored `src/third_party/jsmn`, MIT) |
 | Unit kinds (enemy behaviour) | `src/gen1/acr_gen1_battle.c`, "Unit kinds from mission specs" (`k_kind_rules`) |
-| Game data the specs point at | the player's import: `stages/MM/objects.toml` (placements), `gimmicks.txt` (doors, breakables), **`sections.txt`** (map sections, new), `missions/radio-moa.txt` (radio lines, new) |
+| Game data the specs point at | the player's import: `stages/MM/objects.toml` (placements), `gimmicks.txt` (doors, breakables), **`sections.txt`** (map sections, new), `missions/radio-moa.txt` (radio lines), `missions/radio-ticks-moa.txt` (how long each stays, chat 4f) |
 | Checker | `acr-mspec-check` (`tools/missions/acr_mspec_check.c`): lists what each spec needs that the runner can't play yet. Also a test (`ctest -R mspec_check`). |
 | Tests | `tests/test_gen1_mspec.c` (made-up maps, no game data) |
 
@@ -37,8 +37,9 @@ A spec is played when its `"detail"` is `"full"`. Switch with the environment va
 - **Damage:** in any disc mission, hits on the player cost half a VS hit (the missions engine keeps AP in
   quarters and takes damage x 2; VS takes x 4). VS fights are unchanged. ACR's own P4 mission is unchanged.
 - **Thinking:** every mission enemy thinks once every 16 ticks, in turn by its slot (the map 6 MT too, now).
-- **Radio lines** show on the HUD (the game's words from your disc, markup removed). Sounds, music and fades are
-  logged only (see "Not done").
+- **Radio lines** show on the HUD (the game's words from your disc, markup removed), one at a time, each for as
+  long as the game keeps its box up; lines said meanwhile wait their turn (see "Radio" below). Sounds, music and
+  fades are logged only (see "Not done").
 
 ## Unit kinds played so far
 
@@ -145,6 +146,34 @@ Read on the disc first (addresses in `src/gen1/acr_gen1_mspec.h` and `acr_gen1_g
 
 Also fixed: the spec reader dropped the values of `respawn_off` and `section_command` (they did nothing).
 
+## Radio (chat 4f, 2026-12-02)
+
+Read on the MoA disc, missions engine FDAT 207 and the boot program `SLUS_010.30`. **Chat 4e's "no queue" was a
+misreading: the game queues.**
+
+- **Eight boxes in a ring** (`0x800AE5D8`, 8 x 0x14: +0x0C flags, +0x0D rank, +0x10 text; +0xA0 the next free
+  box, +0xA4 the one on screen). `say(flags, rank, line)` = `0x80058B1C` -> layout `0x800588A8` -> `0x80058770`.
+- **A new line is dropped** when the next free box is taken (8 waiting), or when any box holds the same line or a
+  higher rank (`0x800587A4`..`0x800587D4`). Otherwise it waits behind the others.
+- **A line with a rank above 0 clears every box of a lower rank**, the one on screen too, and the rest move up
+  (`0x80058578`). Only the end's COM lines use a rank (200: "Battle over", "Mission failed"); every other call
+  passes 0, **the start's "Combat system engaged" too** (`0x800910EC`..`0x80091104`; ACR used 200 before).
+- **How long a line stays** (box updater `0x800592BC`, once a tick from the frame routine `0x80068980`):
+  opens in 4 ticks (`0x800593A8`); types one letter a tick (`0x800594D8` with the drawer `0x80058C4C`: letters
+  are the bytes 0x80 and up, 0xF0 and up two bytes each; `W`n waits n ticks); holds at least 31 ticks
+  (`0x8005954C`, counter to 30), longer while its voice plays (`0x80059570`: XA state `0x80044209` (plays once) and `0x8004420A` (0 = playing));
+  closes in 4 (`0x8005959C`); then the next line opens. **Life = max(letters + 41, voice + 5) ticks.**
+- **The voice**: the first `X`n (radio, XA id 64 + n) or `V`n (COM, XA 176 + 64 x voice type + n; ACR's lines
+  are block 4 = type 0) after the layout codes. Its length is in the boot program's XA table (`0x80036C74`,
+  23 records of 16 u16 + a CD position): low 12 bits x 6 vertical blanks (set at `0x80053C84`, checked at
+  `0x80053B28`; the clock `0x80043C74` counts vertical blanks, handler `0x800166A0` on root counter 3). Bit 15 =
+  plays once (voices); music (bit 15 clear) loops and doesn't hold a box. A tick is 715 scanlines, a vertical
+  blank 263, so ticks = blanks x 263 / 715.
+- **In ACR:** the importer writes `missions/radio-ticks-moa.txt` (`<n> <ticks>`, all 250 lines; needs the boot
+  program, which the launcher's install now keeps); `acr_gen1_mspec.line_ticks`; `say()` in `acr_gen1_mspec.c`.
+  `radio_showing n` = line n's box is up (opening to closing), `radio_idle` = no box up and none waiting.
+  Examples: COM 151 (start) 65 ticks, COM 157 (out of area) 74, radio 3 (Lana's first line) 108.
+
 ## Stand-ins (guesses to check in play)
 
 - Muzzles are the front of the unit's body, 2/3 up (the muzzle joints aren't read). Shots from a spec unit
@@ -160,11 +189,9 @@ Also fixed: the spec reader dropped the values of `respawn_off` and `section_com
 - The fixed guns turn their gun, not their whole body as on the disc (the look only).
 - The target picker doesn't share targets out between team-mates as the engine's does (`0x8007931C`).
 - A unit's slot (for its think tick) is its number in the fight.
-- Radio lines stay 3 seconds for `radio_idle` (the radio's own timing isn't read).
-- A new radio line always replaces the one on screen. On the disc (`0x80058770`, chat 4e) there is no queue
-  either, but a line is dropped while the same line is showing, or while a line with a higher box number is
-  (a COM line, box 200, can't be cut off by a radio line). Not done until the on-screen time is read: with the
-  3-second stand-in the start's COM line would swallow the first radio lines.
+- Radio: the voice is counted from the moment its box opens; the disc's CD seek before the voice starts isn't
+  counted (a line may stay a few ticks longer on the PS1). Imports without `radio-ticks-moa.txt` (or without the
+  boot program) give every line about 3 seconds.
 - Smoke and burn on units (chat 4e): your WR-RS7 makes a unit smoke, your WG-FGI-00 sets it burning (100 steps of
   1/16 of the hit, no defence). No enemy carries either in MoA's missions.
 - Sounds, music and fades are logged only; **parts are given** (pickups) and **Ravens are hidden** (PR #171).

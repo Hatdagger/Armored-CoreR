@@ -180,7 +180,12 @@ typedef struct acr_gen1_mspec {
      * "cond:player_in_box", "kind:enemy-ac", ... */
     char     note[ACR_GEN1_MSPEC_NOTES][32];
     uint8_t  notes;
+    /* How many ticks each radio / COM line stays on screen, from the
+     * player's import (missions/radio-ticks-moa.txt; the platform sets it
+     * after parsing). NULL, or 0 for a line: the RADIO_TICKS stand-in. */
+    const uint16_t *line_ticks;
 } acr_gen1_mspec;
+#define ACR_GEN1_MSPEC_LINES 250   /* radio / COM lines (FDAT 205 block 4) */
 
 /* Reads a spec (JSON). 0 with a message in `err` when it isn't one. */
 int acr_gen1_mspec_parse(const char *json, size_t len, acr_gen1_mspec *out, char *err, size_t err_size);
@@ -195,6 +200,7 @@ const char *acr_gen1_mspec_builtin_name(int i);   /* "moa-m00" ... */
 
 /* ---- The runner's state (in the battle: acr_gen1_mission.run) ---- */
 #define ACR_GEN1_MSPEC_OUTBOX 8
+#define ACR_GEN1_MSPEC_RADIO_QUEUE 8   /* the game's message boxes (8 x 0x14 at 0x800AE5D8) */
 enum { ACR_MSO_MUSIC = 1, ACR_MSO_SOUND, ACR_MSO_FADE_BLACK, ACR_MSO_FADE_WHITE, ACR_MSO_GIVE_PART, ACR_MSO_RAVEN };
 typedef struct acr_gen1_mspec_run {
     uint8_t  on;               /* a spec runs this mission */
@@ -208,12 +214,17 @@ typedef struct acr_gen1_mspec_run {
     int16_t  used_point;       /* the point the player used this tick, -1 none */
     uint32_t hooks;            /* bit n: the mission's hook was called with n (hook_event) */
     /* The radio line on screen (-1 none) for `radio_left` more ticks; the
-     * platform shows a new line whenever radio_serial changes. Box 200 =
-     * the game's second box style (COM lines). */
+     * platform shows a new line whenever radio_serial changes. `radio_box`
+     * is the line's rank (the game's second argument: 200 for the end's
+     * COM lines, 0 for the rest). Lines said while one is on screen wait
+     * in `radio_wait` (the game's 8 boxes: 0x800AE5D8, see say()). */
     int16_t  radio;
     uint16_t radio_left;
     uint8_t  radio_box;
     uint16_t radio_serial;
+    int16_t  radio_wait[ACR_GEN1_MSPEC_RADIO_QUEUE - 1];
+    uint8_t  radio_wait_box[ACR_GEN1_MSPEC_RADIO_QUEUE - 1];
+    uint8_t  radio_waits;
     int16_t  player_section;   /* -1 unknown */
     int16_t  clock_message;    /* start_timer: the line at 1 tick left */
     uint8_t  clock_failed;     /* start_timer's code is a failure */
@@ -224,8 +235,10 @@ typedef struct acr_gen1_mspec_run {
     uint16_t out_serial;
 } acr_gen1_mspec_run;
 
-/* Ticks a radio line stays when the game's own length isn't known
- * (the radio's timing is not read: about 3 seconds, as RADIO_TICKS). */
+/* Ticks a radio line stays when its own length isn't known (no
+ * line_ticks: an import from before 2026-12-02, or the tests). The game's
+ * rule (box updater 0x800592BC) is in docs/missions/RUNNER.md "Radio";
+ * 66 is a stand-in, about 3 seconds. */
 #define ACR_GEN1_MSPEC_RADIO_TICKS 66
 #define ACR_GEN1_MSPEC_START_TICKS 36   /* 0x8009105C: frozen ticks 0-35 */
 #define ACR_GEN1_MSPEC_START_SOUND 22

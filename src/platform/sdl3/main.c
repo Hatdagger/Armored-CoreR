@@ -4569,6 +4569,7 @@ int main(int argc, char **argv) {
             if (battle.mission.run.on) {   /* a mission played from its spec (acr_gen1_mspec.h) */
                 static uint16_t seen_radio, seen_out;
                 static uint32_t last_tick;
+                static int spec_line_up;   /* the radio box shows the spec's line */
                 const acr_gen1_mspec_run *r_ = &battle.mission.run;
                 if (r_->tick < last_tick) seen_radio = seen_out = 0;   /* a new mission */
                 last_tick = r_->tick;
@@ -4580,7 +4581,14 @@ int main(int argc, char **argv) {
                         SDL_snprintf(num_, sizeof num_, "(radio line %d)", r_->radio);
                         g_radio_until = 0;
                         radio_say(line_ ? line_ : num_);
+                        spec_line_up = 1;
                     }
+                }
+                /* The line stays as long as the mission's radio says (its
+                 * box's own life, chat 4f), not the 5 seconds of radio_say. */
+                if (spec_line_up) {
+                    if (r_->radio < 0) { g_radio_until = 0; spec_line_up = 0; }
+                    else g_radio_until = SDL_GetTicks() + 1000;
                 }
                 /* Sounds, music, fades, parts, Ravens: logged for now (the
                  * missions engine's sound and music numbers aren't matched to
