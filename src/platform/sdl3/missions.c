@@ -73,6 +73,7 @@ static struct missions_state {
     int chained;                            /* the sortie is the Final Mission after Enter Factory */
     int chain_next;                         /* a mission to start at once (19), -1 none */
     int chain_offered;                      /* the Enter Factory that started it was on the story's list */
+    int chain_row;                          /* the Enter Factory row that started it (the list's cursor after) */
     int ending_ms;
 } g_ms[2], *g_mp = &g_ms[0];
 /* Split screen's two hubs (multiplayer step 5): each player has their own
@@ -140,6 +141,21 @@ static void open_folder(int f) {
         if (folder_of(&M.list.m[i]) == f && listed(&M.list.m[i])) M.vis[M.nvis++] = i;
     M.pos = M.top = 0;
     M.cur = M.nvis ? M.vis[0] : 0;
+}
+/* The open folder's rows again after a fight (the story may have moved: a
+ * mission won leaves the list, new ones come), the cursor on `row` if it
+ * is still listed, else as near its old place as the list allows. Before,
+ * the old rows stayed until the folder was opened again and the cursor
+ * could sit on a mission that isn't listed (the Final Mission after the
+ * chain: A opened its briefing). */
+static void scroll_to_cursor(void);
+static void refresh_folder(int row) {
+    const int pos = M.pos;
+    open_folder(M.folder);
+    M.pos = M.nvis ? SDL_min(pos, M.nvis - 1) : 0;
+    for (int k = 0; k < M.nvis; ++k) if (M.vis[k] == row) M.pos = k;
+    M.cur = M.nvis ? M.vis[M.pos] : 0;
+    scroll_to_cursor();
 }
 
 acr_gen1_mission_record *missions_record(void) { return &g_record; }
@@ -485,7 +501,7 @@ int missions_fight_over(int result, int32_t ap_left, int32_t ap_max, int32_t amm
     acr_gen1_mission_book(&g_record, booked, success);
     M.rolled[M.fight_row] = 0;          /* flown: the next offer rolls again */
     roll_variants();
-    M.cur = M.fight_row;
+    const int back_to = M.chained ? M.chain_row : M.fight_row;
     M.screen = MS_LIST;
     if (slot >= 0 && M.fly_offered) {   /* the story moves (0x80093CD8) */
         acr_gen1_moa_gift g;
@@ -512,6 +528,7 @@ int missions_fight_over(int result, int32_t ap_left, int32_t ap_max, int32_t amm
         M.screen = MS_REPORT;
     }
     if (M.screen != MS_ENDING) missions_mail_check();
+    refresh_folder(back_to);
     M.chained = 0;
     return 1;
 }
@@ -523,6 +540,7 @@ int missions_take_chain(void) {
     M.chain_next = -1;
     for (int i = 0; i < M.list.count; ++i)
         if (!SDL_strcmp(M.list.m[i].id, id)) {
+            M.chain_row = M.fight_row;   /* Enter Factory's row */
             M.cur = i;
             if (!prepare_sortie()) break;
             M.chained = 1;
@@ -532,6 +550,7 @@ int missions_take_chain(void) {
     SDL_Log("missions: %s can't be flown: Enter Factory is booked as won", id);
     acr_gen1_mission_book(&g_record, "MOA-18", 1);
     M.screen = MS_LIST;
+    refresh_folder(M.fight_row);   /* (prepare_sortie failed: fight_row is still Enter Factory's) */
     return 0;
 }
 
