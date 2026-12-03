@@ -198,7 +198,8 @@ static int export_atlas(const char *unpacked_dir, const char *out_dir) {
      *       (40 bytes a kind): the body model (+0x17, drawn posed, pool kind
      *       0) and the exhaust flare billboard the update drops on the
      *       missile each tick its motor burns (+0x08 sprite, +0x0A size)
-     *   c record model scale rigid   the C shot table 0x80092C20 (36 bytes):
+     *   c record model scale rigid light light-rgb hit-flash blast flare
+     *       the C shot table 0x80092C20 (36 bytes):
      *       its model (+6) and scale (+2); the spawner 0x8008E6F8 draws
      *       records 6, 7, 11 and 12 as rigid models at that scale (pool
      *       kind 4), the others posed (kind 0: no scale) */
@@ -210,7 +211,7 @@ static int export_atlas(const char *unpacked_dir, const char *out_dir) {
         if (f) {
             fprintf(f, "# Missiles and model shots (VS 0x80093114, 0x80092C20), from your disc by acr-import.\n"
                        "# m flight-kind model exhaust-sprite exhaust-size\n"
-                       "# c record model scale rigid\n");
+                       "# c record model scale rigid light light-rgb hit-flash blast flare  (c v2)\n");
             for (unsigned k = 0; k < 13; ++k) {
                 const uint8_t *e = vs + ft + 40 * k;
                 if (!u16(e) || e[0x17] < 40 || e[0x17] > 71) continue;      /* empty rows (6, 7) */
@@ -219,7 +220,13 @@ static int export_atlas(const char *unpacked_dir, const char *out_dir) {
             for (unsigned r = 0; r < 20; ++r) {
                 const uint8_t *e = vs + ct + 36 * r;
                 if (!u16(e + 6)) continue;
-                fprintf(f, "c %u %u %u %u\n", r, u16(e + 6), u16(e + 2), r == 6 || r == 7 || r == 11 || r == 12);
+                /* v2 (2026-12-03, blade waves draw from records 6, 7, 11): the
+                 * light it casts (+0x0C, RGB +0x10), hit flash word (+28),
+                 * explosion model (+0x17, 255 none) and flare (+0x18 x 64). */
+                const uint32_t light = u32(e + 12), flash = u32(e + 28);
+                fprintf(f, "c %u %u %u %u %u %u %u %u %u\n", r, u16(e + 6), u16(e + 2), r == 6 || r == 7 || r == 11 || r == 12,
+                        light > 65535 ? 65535u : light, (unsigned)(e[16] << 16 | e[17] << 8 | e[18]), flash,
+                        e[0x17], e[0x17] == 0xFF ? e[0x18] * 64u : 0u);
             }
             ok = fclose(f) == 0;
         }
