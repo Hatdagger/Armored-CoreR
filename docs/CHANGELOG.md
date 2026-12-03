@@ -2,6 +2,108 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-02: Saves from before Master of Arena's story start it at the beginning (earlier wins kept on record)
+
+**Why.** Found while checking the landing below on screen. The story lists a mission only while its chapter
+window is open and it isn't won. A save made before the story has no chapter, so it reads as chapter 0, where
+only Eliminate Fugitive is offered. If that save had already won Eliminate Fugitive on the old open list (the
+first mission most people fly), nothing was offered: MASTER OF ARENA was crossed out, and chapter 0 has no
+arena gate that could move the story on. Stuck for good on every existing save that had flown it.
+
+**Now.** A save with a `[missions]` section but no `moa_chapter` is taken as "from before the story"
+(`acr_gen1_mission_record_read` sets `before_story`) and settled once as it is loaded: at the game's start, on
+SYSTEM > LOAD and for player 2's save (`story_adopt_old_save` in main.c -> `acr_gen1_moa_adopt`).
+- **Its game was finished** (`moa_cleared = 1` in the save's arena part): the story is finished too. Every
+  mission stays listed, as before the update.
+- **Otherwise the story starts at its beginning.** Each Master of Arena mission's completed mark moves to a
+  new mark kept in the save, `moa_before = ["MOA-00", ...]`, which the story and the list's STATUS don't count;
+  failed marks go. So Eliminate Fugitive is offered again and the story runs from chapter 0. Credits, parts,
+  arena ranks, the sortie totals and Project Phantasma's missions are untouched.
+- The save is written back straight away with AUTO SAVE on (it then has `moa_chapter` and is never adopted
+  again); with it off the game shows NOT SAVED and does the same again on the next load until it is saved.
+
+**Not done (a choice to review).** The other way would be to work out a chapter from the missions already won.
+Not done because the old list let them be won in any order, which fits no point in the story, and most were
+won under stand-in rules. `moa_before` keeps what is needed to do that later.
+
+**Seen** (headless): an old save with missions 0 and 15 won opens MASTER OF ARENA on Eliminate Fugitive (OPEN),
+the first mail arrives, and its save then reads `completed = []`, `moa_before = ["MOA-00", "MOA-15"]`; the same
+save with its game finished lists all 20, Eliminate Fugitive COMPLETED. `test_gen1_moa_flow` covers the stuck
+state, both outcomes, the save written and read back, and saves that must not be touched.
+
+**Way back.** Revert commit "Master of Arena's story: saves from before it are adopted, not left stuck". A save
+already adopted keeps working either way (`moa_before` is simply not read by an older build, which also drops
+it on its next save). To give one save its old marks back by hand: move the ids from `moa_before` to
+`completed` in the `.acrsave` file.
+
+## 2026-12-02: The mission list updates after each fight; a solo Enter Factory always leads on to the Final Mission
+
+**Why.** Two things seen while playing the landing below with no screen.
+1. After a fight the cursor went back to the mission flown, but the folder's rows were still the ones from
+   before the fight. With the story that meant: the mission just won stayed listed, newly offered ones didn't
+   show until the folder was closed and opened, and after Enter Factory -> Final Mission the cursor sat on the
+   Final Mission, which isn't a listed row. A then opened the Final Mission's briefing and flew it again,
+   where the disc offers Enter Factory again after a lost Final Mission.
+2. The Final Mission chain was switched off whenever a partner was connected (`g_gate`). That was written for
+   the old split screen. With the two hubs (#245) a partner is connected for the whole session, online too, so
+   Enter Factory flown **alone** skipped the Final Mission and went straight to the ending.
+
+**Now.**
+- `missions_fight_over` rebuilds the open folder once the story has moved (`refresh_folder` in missions.c) and
+  puts the cursor on the mission flown if it is still listed (on Enter Factory after the chain), else as near
+  its old place as the list allows.
+- The chain is off only for a fight **flown together** (`missions_set_together`, set by main.c before
+  `missions_fight_over`: 1 for an online co-op mission, the split screen co-op flag otherwise). Flown together,
+  Enter Factory is still booked as the finale with no Final Mission, as the stack had it for split screen.
+
+**Seen** (headless): from a chapter 21 save, Enter Factory won -> the Final Mission at once -> won -> chapter 22
+-> the ending -> every mission listed, cursor on the first. The same with two hubs up and player 2 idle in
+their hangar (GO SOLO on the partner step): chained and finished; player 2's hub untouched.
+**Not tried:** Enter Factory flown together (logic unchanged from the stack), real controllers.
+
+**Way back.** The list: revert commit "Missions: the list is rebuilt after each fight...". The chain rule:
+in `missions_fight_over` test `!g_gate` again instead of `!g_together`.
+
+## 2026-12-02: Master of Arena's story; Destroy Berserk MTs and Assist MTs as on the disc; hidden parts to find in missions
+
+**Why.** Fifteen pull requests of mission work (chats 4b to 4h: #172-176, #194, #231, #233, #235, #237, #238,
+#240-243) sat stacked on each other and none was on main, so none of it could be play-tested (testing is from
+main; claude/missions-roadmap.md "Phase 0"). Main had moved under them three more times since the last catch-up
+(#244 four stages, #245 the two hubs, #246 Rogue Arena text).
+
+**What is on main now.** Each piece has its own entry further down, with its own way back:
+- Mission enemies re-checked against the disc; hidden parts picked up in missions (and drawn as the part);
+  the mission hook, respawning enemies, watcher points; the small drones and walls.
+- **Destroy Berserk MTs (2)** and **Assist MTs (12)** play from their specs, with Eliminate Fugitive (0) and
+  Destroy Giant Tank (15) from before.
+- **Master of Arena's story**: the MASTER OF ARENA folder shows what the story offers at your chapter, its 20
+  mails arrive in MAIL, the two gifts, arena gates, Enter Factory -> Final Mission, the ending
+  (docs/MISSIONS.md "Master of Arena's story"). `ACR_MISSIONS_ALL=1` shows every mission for testing.
+- Smoke and burn on damaged mission units, out of area, the radio's own 8-line queue and line times, area
+  boxes with 16-bit corners.
+- **Mission 1 (Defend Submarine)**: every runner piece and its helicopter. Its spec is still an outline, so
+  the mission itself plays as before until the spec is copied in (the next mission job).
+
+**What the merge had to settle** (commit "Merge main into the mission stack (landing it on main)").
+- `arena.c`: main keeps each player's place on the Arena screens in `A.v`; the story's "first win over this
+  opponent" flag went in there.
+- `missions.c`: main gave each player their own copy of the MISSIONS screen (`g_ms[2]`); the story's tables,
+  mail text, mail pictures and per-sortie flags joined it. Player 2's copy starts with no sortie in hand. The
+  story's progress itself is in the mission record, which was already each save's own.
+- `main.c`: leaving MISSIONS goes to the hub the way main does it; the chain check stays.
+- This file: both sides kept.
+
+**Checked.** Builds with no new warnings; `ctest` 42/42; `acr-mspec-check moa` unchanged (0, 2, 12, 15 full;
+1 "nothing missing"). On screen with no display (claude/headless-testing.md), on the fuller import: missions
+0, 2, 12 and 15 start from their specs with their radio; mission 0 won -> the income and expense report ->
+chapter 1 -> the next mail; the story's end as in the entry above. The mission PRs themselves were only ever
+checked by their tests and builds: **play on a real device is still to do for all of it.**
+
+**Way back.** The whole landing is one merge on main: `git revert -m 1 <the merge commit of the landing PR>`
+takes all fifteen PRs and the two fixes above back out (saves written meanwhile keep working: an older build
+ignores the `moa_*` lines). One piece only: its own entry below. The story only, without a revert: run with
+`ACR_MISSIONS_ALL=1`.
+
 ## 2026-12-02: Rogue Arena three-pane screens back to their old text
 
 **Why.** Commit b2f24b9 (the last commit of PR #245) had made every letter on the Rogue Arena run hub and

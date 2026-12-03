@@ -316,6 +316,9 @@ missions engine FDAT 207, the exe); the rules and addresses are in
 | Enter Factory won | the Final Mission starts at once, no report in between; neither 18 nor 19 has an income and expense report (`0x80052858`, `0x800528B8`). The result of 19 is booked on Enter Factory |
 | The end | Final Mission won -> an ending screen (stand-in: the disc fades in two pictures over 600 frames, `0x800ABE38`; which pictures isn't read yet), then the game is finished (`0x800571D0`): the arena changes (docs/ARENA.md) |
 | After the end | **Owner:** every mission, the Final Mission too, can be played again; nothing moves the story any more (the disc offers nothing after chapter 21) |
+| Flown together | a fight flown together (split screen or online co-op) doesn't chain: Enter Factory won together is booked as the finale. Flown alone it always chains, partner connected or not (`missions_set_together`; before 2026-12-02 night a connected partner was enough to switch the chain off) |
+| The list after a fight | the open folder is rebuilt once the story has moved, the cursor on the mission flown if it is still listed, on Enter Factory after the chain (`refresh_folder`) |
+| A save from before the story | no `moa_chapter` in it: settled once on load (`acr_gen1_moa_adopt`). Its game finished (`moa_cleared`): the story is finished, everything stays listed. Otherwise the story starts at its beginning: MoA completed marks move to `moa_before` (kept, not counted), failed marks go. Without this a save that had won Eliminate Fugitive showed the folder crossed out for good |
 | Mail | MoA's 20 mails from your disc arrive in MAIL as the story reaches them (`0x800A24FC`), with NEW MAIL; the two PROGTECH gift mails show their part picture. They are kept in the save, so a new game starts them again |
 
 Not taken over yet: the arena rank raised to 30 at chapter 5 and 15 at
