@@ -1357,7 +1357,9 @@ int main(void) {
             const int32_t took = wb.f[1].ap_max - wb.f[1].ap, splash = acr_gen1_hit_ap(738 >> 3, wb.f[1].energy_factor);
             EXPECT(took > 246 && took <= 246 + splash);
             if (!(took > 246 && took <= 246 + splash)) printf("  LS-1000W wave: took %d (splash up to %d)\n", took, splash);
-            EXPECT(wb.f[0].ap == wb.f[0].ap_max);           /* never its own blast */
+            /* 2026-12-03: the burst catches the swinging AC too when it
+             * is close (400 away: inside record 0's reach), not at 3,000. */
+            EXPECT(d ? wb.f[0].ap < wb.f[0].ap_max : wb.f[0].ap == wb.f[0].ap_max);
         }
         /* Locks are dropped when the swing ends. */
         setup(&wb, 5000);

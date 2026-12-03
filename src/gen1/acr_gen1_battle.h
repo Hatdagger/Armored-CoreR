@@ -785,8 +785,9 @@ extern const int16_t acr_gen1_blade_lunge[ACR_GEN1_BLADE_STEPS];
  * wave bursts like any model shot (0x8008C50C), explosion record C +0x17:
  * 0 (the big one) for records 7 and 11, 17 for MOONLIGHT (record 6: #5's
  * timings, the blue sphere, model 61), carrying attack / 8 and impact / 4
- * of the wave's hit record. Out of range it just goes. The swinging AC is
- * never caught in its own wave's blast (owner, 2026-11-28, from play). */
+ * of the wave's hit record. Out of range it just goes. The blast hurts
+ * whoever it reaches, the swinging AC included: the spawner is passed no
+ * owner (0x8008E34C), as for every model shot (owner, 2026-12-03). */
 #define ACR_GEN1_WAVE_TICK 7
 #define ACR_GEN1_SHOW_SWING 56      /* the swing's animation */
 
