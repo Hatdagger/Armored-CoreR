@@ -147,23 +147,50 @@ static void file_path(const char *name, char *out, size_t size) {
     SDL_free(pref);
 }
 
+/* The solo run is the save's own (owner, 2026-12-02): its two files carry
+ * the save file's name, "rogue-run-<save>.toml" and "rogue-garage-<save>.toml"
+ * (rogue_set_save; no save named: the old shared names). The co-op run
+ * (rogue_coop.inc) and the ghosts stay the PC's. `which`: 0 the run, 1 its
+ * garage. */
+static char g_save_key[64];
+
+static void solo_path(int which, char *out, size_t size) {
+    char name[96];
+    SDL_snprintf(name, sizeof name, "%s%s%s.toml", which ? "rogue-garage" : "rogue-run", g_save_key[0] ? "-" : "", g_save_key);
+    file_path(name, out, size);
+}
+
 static void save_run(void) {
     if (!R.live || R.borrow) return;
     static char text[32768];
     char path[1200];
     size_t n = acr_gen1_rogue_write(&R.run, text, sizeof text);
-    file_path("rogue-run.toml", path, sizeof path);
+    solo_path(0, path, sizeof path);
     if (n < sizeof text) SDL_SaveFile(path, text, n);
     n = acr_gen1_save_write(&R.run.hangar, text, sizeof text);
-    file_path("rogue-garage.toml", path, sizeof path);
+    solo_path(1, path, sizeof path);
     if (n < sizeof text) SDL_SaveFile(path, text, n);
 }
 
 static int load_run(void) {
     char path[1200];
-    file_path("rogue-garage.toml", path, sizeof path);
+    if (g_save_key[0]) {
+        /* The run from before runs were kept per save (one for the PC): the
+         * first save to open the Rogue Arena takes it over. */
+        char old_run[1200], old_garage[1200], garage[1200];
+        SDL_PathInfo info;
+        solo_path(0, path, sizeof path);
+        solo_path(1, garage, sizeof garage);
+        file_path("rogue-run.toml", old_run, sizeof old_run);
+        file_path("rogue-garage.toml", old_garage, sizeof old_garage);
+        if (!SDL_GetPathInfo(path, &info) && !SDL_GetPathInfo(garage, &info) &&
+            SDL_GetPathInfo(old_run, &info) && SDL_GetPathInfo(old_garage, &info) &&
+            SDL_RenamePath(old_run, path) && SDL_RenamePath(old_garage, garage))
+            SDL_Log("rogue arena: the PC's solo run is now this save's (%s)", g_save_key);
+    }
+    solo_path(1, path, sizeof path);
     char *g = SDL_LoadFile(path, NULL);
-    file_path("rogue-run.toml", path, sizeof path);
+    solo_path(0, path, sizeof path);
     char *t = SDL_LoadFile(path, NULL);
     int ok = 0;
     if (g && t) {
@@ -283,6 +310,23 @@ static int g_partner_run;    /* ... and they said READY: the co-op screens are a
 void rogue_open_coop(const char *pilot, const char *ac) {
     rogue_open(pilot, ac);
     if (R.ok) { R.cur = 1; coop_open(); g_partner_run = g_partner; }
+}
+
+void rogue_set_save(const char *save_path) {
+    char key[sizeof g_save_key];
+    const char *base = save_path ? save_path : "";
+    for (const char *c = base; *c; ++c) if (*c == '/' || *c == '\\') base = c + 1;
+    size_t n = 0;
+    const char *dot = SDL_strrchr(base, '.');
+    for (const char *c = base; *c && c != dot && n + 1 < sizeof key; ++c)
+        key[n++] = SDL_isalnum((unsigned char)*c) || *c == '-' || *c == '_' ? *c : '_';
+    key[n] = 0;
+    if (!SDL_strcmp(key, g_save_key)) return;
+    if (R.borrow) return;                       /* (a co-op player's screens are up: not now) */
+    SDL_strlcpy(g_save_key, key, sizeof g_save_key);
+    R.live = R.ok && load_run();
+    if (!R.live) SDL_zero(R.run);
+    SDL_Log("rogue arena: solo run of save \"%s\": %s", g_save_key, R.live ? "found" : "none yet");
 }
 
 void rogue_open(const char *pilot, const char *ac) {

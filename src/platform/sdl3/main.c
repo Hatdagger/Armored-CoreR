@@ -4598,7 +4598,7 @@ int main(int argc, char **argv) {
                 garage_say(&gui, "THE OTHER PLAYER IS IN THE ROGUE ARENA. ONE RUN AT A TIME.");   /* one run's state for now */
                 gcmd = GC_NONE;
             }
-            if (gcmd == GC_ROGUE) { rogue_open(g_hangar.pilot_name, g_hangar.ac_name); mode = MODE_ROGUE; }
+            if (gcmd == GC_ROGUE) { { char sp_[1200]; save_path(sp_, sizeof sp_); rogue_set_save(sp_); } rogue_open(g_hangar.pilot_name, g_hangar.ac_name); mode = MODE_ROGUE; }
             if (gcmd == GC_ARENA) {
                 arena_open_at(gui.arena_row); mode = MODE_ARENA;
                 if (arena_take_import()) { disc_pick_open(window); g_pp_picking = 1; }   /* hub PP ARENA, no disc yet */
@@ -4917,7 +4917,7 @@ int main(int argc, char **argv) {
                         break;
                     }
                     if (!mine_) {
-                        rogue_open(g_hangar.pilot_name, g_hangar.ac_name);
+                        { char sp_[1200]; save_path(sp_, sizeof sp_); rogue_set_save(sp_); } rogue_open(g_hangar.pilot_name, g_hangar.ac_name);
                         mode = MODE_ROGUE; gui.screen = 0;
                     }
                     rogue_set_partner(0);
@@ -5289,7 +5289,7 @@ int main(int argc, char **argv) {
                         net_finder_close(finder);
                         finder = NULL;
                         SDL_StopTextInput(window);
-                        rogue_open(g_hangar.pilot_name, g_hangar.ac_name);
+                        { char sp_[1200]; save_path(sp_, sizeof sp_); rogue_set_save(sp_); } rogue_open(g_hangar.pilot_name, g_hangar.ac_name);
                         rogue_coop_online_begin(net, &net_info);
                         mode = MODE_ROGUE;
                         net_link_touch(net, SDL_GetTicks());

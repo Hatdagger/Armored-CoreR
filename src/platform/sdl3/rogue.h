@@ -60,6 +60,10 @@ void rogue_set_part_drawer(rogue_part_drawer fn);
  * no arena opponents yet (an older import: re-import the disc). */
 int rogue_init(const char *import_dir, const acr_gen1_catalog *cat,
                char names[ACR_GEN1_CAT_COUNT][ACR_GEN1_PART_MAX][24]);
+/* Whose solo run it is: the save file in use (its path). Call before
+ * rogue_open / rogue_open_coop. Each save has its own solo run; the co-op
+ * run is one for the PC (owner, 2026-12-02). */
+void rogue_set_save(const char *save_path);
 /* From the garage's ROGUE ARENA: the start menu. Names for a new run. */
 void rogue_open(const char *pilot, const char *ac);
 /* Straight into CO-OP (the partner said READY to the offer). */
