@@ -510,6 +510,16 @@ int acr_import_refresh_notify(const char *out_dir, void (*before)(void *ctx), vo
         if ((f = fopen(probe, "rb"))) done |= 512;
     }
     if (f) { fclose(f); f = NULL; }
+    /* 2026-12-03: blade waves draw as their C records' model (6, 7, 11) with
+     * the light, hit flash and flare in shots.txt's "c v2" lines: imports
+     * with the older 4-number lines get the effect pictures again. (The
+     * model alone already draws from the old lines.) */
+    {
+        char head[4096] = "";
+        if ((f = fopen(probe, "rb"))) { head[fread(head, 1, sizeof head - 1, f)] = 0; fclose(f); f = NULL; }
+        if (head[0] && !strstr(head, "(c v2)") && begin() && make_dirs(dir, 1) && acr_export_moa_fx(unpacked, dir, err, sizeof err))
+            done |= 4096;
+    }
     /* 2026-12-02: missiles leave along their launcher's own tubes
      * (tubes_left / tubes_right): imports without them in WM-PS-2's file
      * get the part tables again. */

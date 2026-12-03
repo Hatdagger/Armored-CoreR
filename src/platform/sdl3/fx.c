@@ -122,6 +122,25 @@ static const fx_look *disc_look(int owner, int slot) {
     return l->family >= 0 || l->hit_flash ? l : NULL;
 }
 
+/* Blade waves' looks (VS 0x8007EB48 -> C spawner 0x8008E664): records 7
+ * (LS-2001, LS-200G, LS-3303), 11 (LS-1000W) and 6 (MOONLIGHT), all model
+ * 60 drawn rigid; built from shots.txt (light, flash and flare from "c v2"
+ * lines; older lines give the model alone). */
+static fx_look g_wave_look[3];
+static uint8_t g_wave_ok[3];
+
+/* A blade wave's look by its blade (MoA ids: LS-1000W record 11,
+ * MOONLIGHT record 6, the rest record 7), or NULL before an import. */
+static const fx_look *wave_look(const acr_gen1_battle *b, const acr_gen1_shot *s) {
+    int w = 0;
+    if (s->owner < ACR_GEN1_MAX_FIGHTERS && s->weapon < b->f[s->owner].weapons) {
+        const char *name = b->f[s->owner].weapon[s->weapon].name;
+        if (!SDL_strcmp(name, "LS-1000W")) w = 1;
+        else if (!SDL_strcmp(name, "LS-99-MOONLIGHT")) w = 2;
+    }
+    return g_wave_ok[w] ? &g_wave_look[w] : NULL;
+}
+
 /* PS1 colours: 128 is 1.0, so a vertex colour is twice the byte, capped. */
 static uint8_t ps1(uint8_t c) { return (uint8_t)(c >= 128 ? 255 : c * 2); }
 
@@ -1044,7 +1063,7 @@ void fx_update(const acr_gen1_battle *b, uint64_t now_ns) {
             g_seen[k].owner = s->owner;
             g_seen[k].look = look_of(s->owner, s->weapon, g_seen[k].energy);
             g_seen[k].range = w ? w->range : 0;
-            g_seen[k].fl = s->wave ? NULL : s->eac ? eac_look(b, s) : disc_look(s->owner, s->weapon);
+            g_seen[k].fl = s->wave ? wave_look(b, s) : s->eac ? eac_look(b, s) : disc_look(s->owner, s->weapon);
             g_seen[k].wave = s->wave;
             g_seen[k].tick_speed = (float)(w && w->speed > 0 ? w->speed : ACR_GEN1_UNIT_SHOT);
             g_seen[k].glow_ms = 0;
@@ -1686,6 +1705,8 @@ static void shots_load(const char *dir) {
     }
     memset(g_mflight, 0, sizeof g_mflight);
     memset(g_crec, 0, sizeof g_crec);
+    memset(g_wave_look, 0, sizeof g_wave_look);
+    memset(g_wave_ok, 0, sizeof g_wave_ok);
     char path[1100];
     SDL_snprintf(path, sizeof path, "%s/fx/shots.txt", dir);
     size_t size = 0;
@@ -1698,8 +1719,29 @@ static void shots_load(const char *dir) {
         if (SDL_sscanf(line, "m %u %u %u %u", &a, &b, &c, &d) == 4 && a < 16) {
             g_mflight[a].ok = 1; g_mflight[a].model = (uint8_t)b;
             g_mflight[a].sprite = (uint16_t)c; g_mflight[a].size = (uint16_t)d;
-        } else if (SDL_sscanf(line, "c %u %u %u %u", &a, &b, &c, &d) == 4 && a < 20) {
-            g_crec[a].ok = 1; g_crec[a].model = (uint16_t)b; g_crec[a].scale = (uint16_t)c; g_crec[a].rigid = (uint8_t)(d != 0);
+        } else if (line[0] == 'c') {
+            unsigned light = 0, rgb = 0, flash = 0, blast = 255, flare = 0;
+            const int got = SDL_sscanf(line, "c %u %u %u %u %u %u %u %u %u", &a, &b, &c, &d, &light, &rgb, &flash, &blast, &flare);
+            if (got >= 4 && a < 20) {
+                g_crec[a].ok = 1; g_crec[a].model = (uint16_t)b; g_crec[a].scale = (uint16_t)c; g_crec[a].rigid = (uint8_t)(d != 0);
+                const int w = a == 7 ? 0 : a == 11 ? 1 : a == 6 ? 2 : -1;
+                if (w >= 0 && b) {
+                    fx_look *l = &g_wave_look[w];
+                    l->family = FX_FAM_MODEL;
+                    l->model = (uint16_t)b;
+                    l->width = (uint16_t)c;
+                    if (got == 9) {
+                        l->light = (uint16_t)(light > 65535 ? 65535 : light);
+                        l->light_tint[0] = (uint8_t)(rgb >> 16); l->light_tint[1] = (uint8_t)(rgb >> 8); l->light_tint[2] = (uint8_t)rgb;
+                        l->hit_flash = flash;
+                        l->flare = (uint16_t)flare;
+                    }
+                    /* The fight sends no blast for a wave (splash: waves are
+                     * the exception), so no explosion model is drawn either. */
+                    l->blast = 255;
+                    g_wave_ok[w] = 1;
+                }
+            }
         }
         line = next;
     }

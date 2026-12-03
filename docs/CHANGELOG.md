@@ -2,6 +2,30 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-03: Blade waves look like the original's
+
+**Why.** Owner: a fired blade wave looked like a regular shot. The mapping was done (the wave spawns through the C
+model-shot spawner `0x8008E664`, records 7 / 11 / 6, see `acr_gen1_battle.h` "Blade waves"), but the effects code gave
+waves no look (`fl = NULL`), so they fell back to the stand-in shot streak.
+
+**What changed.**
+- `src/platform/sdl3/fx.c`: waves now draw as their C record's model 60, rigid, at the record's scale: record 7 for
+  LS-2001 / LS-200G / LS-3303 (scale 3,072), 11 for LS-1000W (3,600), 6 for LS-99-MOONLIGHT (3,600, cyan light).
+  Model 60 is a flat additive arc (about 1,700 x 100 x 1,400 model units); WX-ED2 uses the same model at scale 512.
+  The light it casts, its hit flash word and flare come from the record too. Wave chips (20) unchanged.
+  Not drawn: the explosion the records name on impact (7 and 11: model 0, the big one; 6: model 17). The fight sends
+  no blast for waves (they are the splash exception), so the effect isn't shown; to add if the original shows one.
+- `tools/acr_import/acr_hud_moa.c`: `fx/shots.txt` "c" lines carry light, light RGB, hit flash, blast and flare
+  ("(c v2)" in the header). `acr_import.c`: imports without "(c v2)" re-export the effect pictures on start
+  (disc refresh bit 4096, mail line BLADE WAVE LOOKS). Older 4-number lines still parse: the model draws without
+  the light / flash.
+
+No fight rule changed (replay rules unchanged). Checked: the importer's output against the MoA disc's C table
+(records 6 / 7 / 11 = model 60). Not checked on screen.
+
+**Way back.** Revert this PR (waves go back to the stand-in streak; a v2 shots.txt still reads fine in older builds,
+whose sscanf takes the first four numbers).
+
 ## 2026-12-03: Rogue Arena and online versus get all eight stages
 
 **Why.** Owner: the four stages added to the Arena on 2026-12-02 should be in Rogue Arena and online too.
