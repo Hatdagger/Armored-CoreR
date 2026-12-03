@@ -1,6 +1,7 @@
 # Play-test: Attack Terrorists (Master of Arena mission 11)
 
-Played from its spec since chat 4m (2026-12-03), with the enemy-AC player (pieces 1-3: #256, #257, #258).
+Played from its spec since chat 4m (2026-12-03), with the enemy-AC player (pieces 1-3: #256, #257, #258; piece 4,
+being hit: chat 4n).
 Compare with the real game where you can. Each line: what to do, what should happen, what would be wrong. Times
 are in seconds (22 game ticks to a second).
 
@@ -44,10 +45,12 @@ missiles 6 s, cannon 5 s at least).
 | 13 | Destroy the other | "Battle over. Combat system disengaged." and the mission ends complete; **both** Goldy (arena rank 28) and Super Bow (rank 24) are marked beaten (*seen*: with the trace's switch) | only one marked; no ending |
 | 14 | Another run: destroy one, then lose | Neither is marked beaten (the game marks them only when both are destroyed) | the one you destroyed is marked |
 | 15 | Let them destroy you | Mission failed the usual way (*seen*: standing still, about 18 seconds) | |
+| 16 | Hit Goldy or Super Bow with a gun on the ground (chat 4n) | It is **knocked back**, away from the shot, and slides for about 0.7 s, playing a hit animation (from the front, back or a side); then goes on with what it was doing (*seen*: Goldy, on each rifle hit) | no reaction at all |
+| 17 | Hit one while it flies | It is pushed and keeps flying (*seen*) | it stops in the air |
+| 18 | Keep firing at one | About 1 time in 3 it changes what it is doing at once (steps aside, backs off, takes off) | it never reacts to being shot at |
 
 ## Not played yet (on purpose)
-- Their hits on them: no stagger or knock-back when **you** hit them (the record's recoil commands 0x80 / 0x81),
-  no dust, flames or sounds of their own. They still take the damage and explode.
+- No dust, flames or sounds of their own. (Being hit: played since chat 4n, lines 16-18.)
 - Where their shots leave from is a stand-in: ACR's enemy ACs have no skeleton yet, so the arms, the missile pod
   and the cannon are points on their body.
 
@@ -61,3 +64,5 @@ Nothing on the disc settled these; they are what our version does today.
 3. **Do they come at you the same way (lines 3, 4)?** Flying in far, backing off near.
 4. **Their missiles' start (lines 6, 8):** Goldy's three leave toward you, fanned a little; Super Bow's go straight
    up. The real launch directions come from their models, which we don't have yet.
+5. **Knock-back (lines 16-18):** with a fast gun, Goldy spends most of its time sliding back (each hit starts the
+   0.7 s slide again). The disc does restart it on every hit with impact. Does the real Goldy get pinned like that?

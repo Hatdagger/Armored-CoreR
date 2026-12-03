@@ -407,6 +407,110 @@ static void test_swap_and_unarmed(void) {
     EXPECT(eac_shots(0) == 0 && b.f[0].ap == b.f[0].ap_max);
 }
 
+/* ---- piece 4: being hit (enemy-ac.md 12.9) ---- */
+static void give_rifle(int impact) {
+    acr_gen1_fighter *f = &b.f[0];
+    acr_gen1_weapon w;
+    memset(&w, 0, sizeof w);
+    w.kind = ACR_GEN1_GUN;
+    strcpy(w.name, "RIFLE");
+    w.attack = 218; w.ammo = 200; w.range = 8500; w.impact = (uint8_t)impact;
+    w.lock_ms = 1; w.box_w = 240; w.box_h = 240; w.inner_w = 200; w.inner_h = 200; w.lock_value = 60;
+    w.interval = 5; w.speed = 700; w.shots = 1;
+    f->weapons = 1;
+    f->weapon[0] = w;
+    f->ammo[0] = 200;
+}
+
+static void test_hit_level(void) {
+    EXPECT(acr_gen1_eac_hit_level(18, 13000) == 0);   /* 18 x 256 / 52,000 */
+    EXPECT(acr_gen1_eac_hit_level(18, 19000) == 0);   /* 76,000 kept in 16 bits: 10,464 */
+    EXPECT(acr_gen1_eac_hit_level(120, 19000) == 2);  /* 30,720 / 10,464 */
+    EXPECT(acr_gen1_eac_hit_level(255, 100) == 5);    /* held to 5 */
+    EXPECT(acr_gen1_eac_hit_level(10, 16384) == 5);   /* x 4 = 65,536: 0 in 16 bits */
+}
+
+/* On the ground: hit from the front (it faces the player) by a rifle of
+ * impact 30, it slides away at 95 a tick (191 >> 1; less 128 64ths once)
+ * for its hit animation (16 ticks with no length in the import), then the
+ * command waiting starts again. Impact 40 would push 128 a tick: held to
+ * the body's half-width (112). */
+static void test_hit_ground(void) {
+    solo_armed();
+    give_rifle(30);
+    b.eac_w = NULL;                                     /* it holds its fire */
+    acr_gen1_unit *u = add_ac(3, 3000);
+    acr_gen1_battle_retarget(&b);
+    acr_gen1_actions fire[4] = { { 0 } };
+    fire[0].fire = 1;
+    int t = 0;
+    while (u->ap == u->ap_max && t < 100) { acr_gen1_battle_step(&b, none, fire); ++t; }
+    EXPECT(u->ap < u->ap_max);
+    EXPECT(u->eac_hit == 0x80 && u->anim == 0x28);       /* from the front */
+    EXPECT(u->fvz > 5800 && u->fvz <= 95 * 64 - 128 && abs(u->fvx) < 200 && u->fvy == 0);
+    const int32_t z0 = u->z / 64;
+    int ticks = 0;
+    while (u->eac_hit && ticks < 40) { acr_gen1_battle_step(&b, none, idle); ++ticks; }
+    EXPECT(ticks >= 14 && ticks <= 16);
+    EXPECT(u->z / 64 - z0 > 1000);                      /* slid on, away from the player */
+    EXPECT(u->anim == 0 && u->cmd == 0);                /* stands again */
+}
+
+/* In the air (a record that flies): the hit state 0x81 with an air hit
+ * animation; landing ends it. */
+static void test_hit_air(void) {
+    static acr_gen1_eac fly;
+    fly = recs[0];
+    fly.weapons = 0;
+    solo();
+    give_rifle(40);
+    b.eac = &fly;
+    b.eacs = 1;
+    acr_gen1_unit *u = add_ac(1, 3000);
+    u->eac_air = 1;
+    u->cmd = 0x41;
+    u->y = -300 * 64;
+    acr_gen1_battle_retarget(&b);
+    acr_gen1_actions fire[4] = { { 0 } };
+    fire[0].fire = 1;
+    int t = 0, air_hit = 0;
+    while (t < 100 && !air_hit) {
+        acr_gen1_battle_step(&b, none, fire);
+        ++t;
+        air_hit = u->eac_hit == 0x81;
+    }
+    EXPECT(air_hit && u->eac_air && u->anim >= 0x29 && u->anim <= 0x2C);
+    EXPECT(u->eac_stun == 0);                           /* level 0 at AP 13,000 */
+    int landed = 0;
+    for (t = 0; t < 400 && !landed; ++t) {
+        acr_gen1_battle_step(&b, none, idle);
+        landed = !u->eac_air;
+    }
+    EXPECT(landed ? !u->eac_hit : 1);
+}
+
+/* Shot at: the move set is picked again at once about 30 % of the time. */
+static void test_shot_at(void) {
+    solo_armed();
+    give_rifle(0);
+    b.eac_w = NULL;
+    acr_gen1_unit *u = add_ac(3, 3000);
+    acr_gen1_battle_retarget(&b);
+    acr_gen1_actions fire[4] = { { 0 } };
+    fire[0].fire = 1;
+    int triggers = 0, repicks = 0;
+    for (int t = 0; t < 600; ++t) {
+        const uint16_t was = u->eac_set_t;
+        const uint16_t ammo = b.f[0].ammo[0];
+        acr_gen1_battle_step(&b, none, fire);
+        if (b.f[0].ammo[0] != ammo) { ++triggers; repicks += u->eac_set_t != was; }
+    }
+    EXPECT(triggers > 50);
+    EXPECT(repicks * 100 > triggers * 15 && repicks * 100 < triggers * 45);
+    EXPECT(u->target == 0);
+    EXPECT(!u->eac_hit);                                /* impact 0: no knock-back */
+}
+
 /* Not played: no record for its type, or a biped (its state isn't read). */
 static void test_not_played(void) {
     solo();
@@ -434,6 +538,10 @@ int main(void) {
     test_launcher();
     test_cannon();
     test_swap_and_unarmed();
+    test_hit_level();
+    test_hit_ground();
+    test_hit_air();
+    test_shot_at();
     if (failures) { printf("%d failure(s)\n", failures); return 1; }
     printf("ok\n");
     return 0;

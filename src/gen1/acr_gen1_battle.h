@@ -478,7 +478,7 @@ enum { ACR_GEN1_UNIT_IDLE, ACR_GEN1_UNIT_AHEAD, ACR_GEN1_UNIT_AHEAD_L, ACR_GEN1_
 #define ACR_GEN1_UNIT_FAR       2500    /* decision distances (game's measure, see .c) */
 #define ACR_GEN1_UNIT_NEAR      1000
 #define ACR_GEN1_UNIT_DOWN_TICKS 20     /* a destroyed unit stays this long (the explosion) */
-#define ACR_GEN1_UNIT_ANIMS     32      /* animations a unit's motion set may have */
+#define ACR_GEN1_UNIT_ANIMS     64      /* animations a unit's motion set may have (enemy ACs use up to 0x38) */
 
 typedef struct acr_gen1_unit {
     uint8_t  active;                           /* in the fight (0: dormant, drawn only) */
@@ -576,6 +576,12 @@ typedef struct acr_gen1_unit {
      * as a yaw / pitch off its facing; presentation). */
     uint8_t  eac_held, eac_shots, eac_wait, eac_lock_t, eac_locks, eac_fire_t;
     int16_t  eac_aim_yaw, eac_aim_pitch;
+    /* Being hit (enemy-ac.md 7, 12.9; acr_gen1_battle.c eac_hurt): the hit
+     * state it is in (+0x45: 0x80 knocked back on the ground, 0x81 in the
+     * air, 0 none), ticks left of the hit animation (it ends the state),
+     * and the stun counter (+0xDA: in the air no turning and no climbing
+     * while it runs). Commands issued meanwhile wait in cmd. */
+    uint8_t  eac_hit, eac_hit_t, eac_stun;
 } acr_gen1_unit;
 
 typedef struct acr_gen1_battle {
@@ -760,6 +766,9 @@ uint8_t acr_gen1_damage_factor(uint32_t defense, int energy, int screen);
 int32_t acr_gen1_hit_ap(uint16_t attack, uint8_t factor);
 /* Knockback level of a hit (VS 0x80079AA4): impact x 256 / (stability x 25 / 4), 0..5. */
 int acr_gen1_knockback_level(uint16_t impact, uint8_t stability);
+/* An enemy AC's hit level (missions engine 0x8007B354): impact x 256 /
+ * (its full AP x 4, kept in 16 bits), 0..5 (enemy-ac.md 12.9). */
+int acr_gen1_eac_hit_level(uint8_t impact, int32_t ap);
 
 /* Hit stagger (VS hit callback 0x80082430 / 0x80082500, read 2026-11-26;
  * ACG1PLUS docs/research/weapon-map.md section 5 and mapping/feel-diff.md

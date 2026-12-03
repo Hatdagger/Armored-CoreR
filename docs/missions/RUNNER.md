@@ -78,7 +78,7 @@ line in a research doc. "Fixed" = Armored-CoreR now does what the source says.
 | a4 | its decision numbers | 1,250 / 500, dice of 80 (6 forward, 2 each for six directions, 4 each for the turns, 52 nothing) | m12 think `0x800A2290`: the same | OK |
 | a5 | "a step that meets a wall is turned around" (listed as a stand-in) | swaps the command for its opposite | that is the game's rule: the walk routines send message 5 when a move comes up short (engine `0x8007ACC4`), and the think swaps 1-6, 2-8, 3-7, 4-5 on it (m12 `0x800A2304`) | OK, no longer a stand-in |
 | a6 | "a hit turns the step around" (older code, not chat 4's) | swaps the command when it is hit | not found: the hit routine (m12 `0x800A24B4`) only staggers it when the hit has impact | **still a guess**, left as it was |
-| a7 | messages 1 and 2 (1 time in 3: forward or back) | not played | m12 `0x800A237C`; who sends them isn't read | not played |
+| a7 | messages 1 and 2 (1 time in 3: forward or back) | not played | m12 `0x800A237C`; sent by the missions engine to the player's first lock entry after a gun trigger (1, `0x80082D54`) or a missile launch (2, `0x80083338`) (chat 4n) | not played |
 | a8 | the four missions' type really is that MT | specs: 6:2, 12:1, 13:3, 16:2 | `enemy-units.md` section 5: model 181, the same routines in all four. m6 type 1 is `big-mt` (its own kind, not played yet). **m12 type 2, the allies, is also listed `mt-7000` but its think is a different routine (`0x800A3378`) that nobody has read** | OK for the four; the allies are open |
 | b | `mt-short-b`: 10 shots one every 3 ticks, 0-7 wait on aim, first burst after 10 | as claimed, but a burst ran on while the gun was off its target; "wakes within 4,000"; its body faced its target and it side-stepped | m2 per tick `0x800A19B8`: the numbers are right; nothing runs off aim. Think `0x800A1B7C`: the target is the nearest enemy at any distance. Movement `0x800A1608`: the body turns toward its goal plus the command's angle and it flies straight along its facing; the goal is the target's position now plus an offset rolled at every think | numbers OK; burst, range, facing and goal **fixed** |
 | c | `turret-burst`: 5 shots, cycle 12, no sight line, wakes at 5,000 | as claimed; "on aim" within 32 | m5 per tick `0x800A17D0`, think `0x800A1934`: right. On aim = this tick's turn under the gun's step, 16 (`0x800A1728`); asleep nothing runs (+0x84) | numbers OK; aim test and sleep **fixed** |
@@ -392,6 +392,22 @@ Since chat 4i the sandbox can fly a mission on the real map, without game data e
 A trace of the mission's state every N ticks (events, units, the map's moving parts, the floor under the player),
 with switches to destroy units, break a section or move the player, is a patch kept outside the repo
 (`tools-work/acr_trace_patch.py`, applied to a copy of the source by `trace_build.sh`).
+
+### Enemy ACs being hit (chat 4n, 2026-12-03)
+
+Piece 4 of the enemy-AC player: what an enemy AC does when it is hit or shot at (`acr_gen1_battle.c`, section
+"enemy-ac hits"; disc lines in ACG1PLUS `enemy-ac.md` 12.9). A hit with impact knocks it back: on the ground it
+slides away for its hit animation (map 11: 16 frames), in the air it is pushed and goes on flying; the push is
+3.2 world units a tick per point of impact, held to the body's size. Commands the think gives meanwhile wait and
+start when the hit animation ends. Being shot at (the player's gun trigger, missile launch or cannon shot on its
+target) makes the shooter its target, and 30 % of the time it picks a new move set and action at once (a dodge).
+The hit level is almost always 0 for an enemy AC (its AP x 4 in 16 bits), so the "stun" part rarely runs.
+Units' motion sets now load up to 64 animations (was 32): the hit animations are 0x25-0x2C.
+Flown on map 11 in the sandbox: Goldy knocked back on each rifle hit and air hits push it while flying.
+Who sends messages 1-3 (the a7 row above, mission 12's MT): the same three engine calls, so an MT gets them too
+when the player fires at it (not played for MTs yet).
+Not played yet: the blade (neither mission 11 AC swings one: Goldy has none, Super Bow's reach is 0; among the
+four-legged ACs only m6's Barrel swings), a kneeling biped's push, a homing missile's own messages.
 
 ### Mission 11 is full (chat 4m, 2026-12-03)
 

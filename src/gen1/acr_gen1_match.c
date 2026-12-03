@@ -209,6 +209,7 @@ static void walk(const acr_gen1_match *m, hash_ctx *c) {
             H(un->eac_mode); H(un->eac_set); H(un->eac_weapon); H(un->eac_air); H(un->cmd);
             H(un->fvx); H(un->fvy); H(un->fvz);
             H(un->eac_held); H(un->eac_shots); H(un->eac_wait); H(un->eac_lock_t); H(un->eac_locks);
+            H(un->eac_hit); H(un->eac_hit_t); H(un->eac_stun);
         }
     }
     SEC(ACR_SEC_MISSION);
