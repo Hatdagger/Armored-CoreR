@@ -364,7 +364,7 @@ pane (half the window wide, 4:3 or wider, player 1 left), on their own save.
   offer (`RC_COOP_OFFER`, waiting box in rogue.c); the partner's READY is on the listing pinned at the top of
   ARENA. On the launch the picker's frame opens the one-PC co-op screens and keeps the whole window
   (`hub2_rogue`, like a fight together) until the run is left; the picker is the run's player 1
-  (`g_split_flip` when player 2 picked). Not yet over a network link (part 2).
+  (`g_split_flip` when player 2 picked). Over a network link: part 2, below.
 - MULTIPLAYER > DISCONNECT (either player) ends it: one hub again, player 1's.
 - The old shared split hub (one VERSUS / CO-OP box, READY; `MODE_SPLIT`, split_menu.c, `ACR_OLD_SPLIT=1`) is
   gone (2026-12-02): SPLIT SCREEN always opens the two hubs.
