@@ -15,6 +15,7 @@
 #include "../../render/acr_render.h"
 #include "sfx.h"
 #include "vs_screen.h"
+#include "net_relay.h"
 
 #define WHITE UI_WHITE
 #define DIM UI_DIM
@@ -24,7 +25,7 @@
 
 /* AS_LADDER = the ranking list (rank, pilot, CHALLENGE); A opens AS_PROFILE,
  * the pilot's profile (Master of Arena's layout), where A challenges. */
-enum { AS_PICK, AS_LADDER, AS_ASK, AS_VS, AS_RESULT, AS_PROFILE };
+enum { AS_PICK, AS_LADDER, AS_ASK, AS_VS, AS_RESULT, AS_PROFILE, AS_REPORT };
 
 /* The stages offered (the four that matter for the current build, user
  * 2026-11-19; as Rogue Arena). Green Silo is the default. */
@@ -42,7 +43,8 @@ static const struct { int id; const char *name; } k_stage[] = {
  * the MoA Sub-Arena. Its "arena number" here, past the save's ones. */
 #define ARENA_COMM ACR_GEN1_ARENA_COUNT
 #define ROWS_MAX   (ACR_GEN1_COMMUNITY_MAX > ACR_GEN1_ARENA_PLACES ? ACR_GEN1_COMMUNITY_MAX : ACR_GEN1_ARENA_PLACES)
-/* The built-in list (data/community/arena.txt, acr_community_data.c). */
+/* The built-in list (data/community/arena.txt, acr_community_data.c): only
+ * used until this PC has fetched the relay's list once (docs/MODERATION.md). */
 extern const char *const acr_community_list;
 
 static struct {
@@ -75,6 +77,7 @@ static struct {
     char pin[48];                        /* the partner's offer, pinned on AS_PICK / AS_LADDER */
     int pin_on;                          /* the cursor is on it */
     int first_moa_win;                   /* the last fight was a first win over a MoA main-arena opponent */
+    int rep_yes;                         /* AS_REPORT: the cursor on YES (NO first) */
     } v;
     int stages[NSTAGE], nstages;
     acr_gen1_community comm;             /* the Community Arena's list (this update's) */
@@ -170,13 +173,51 @@ static void comm_save(void) {
     if (n < sizeof text) SDL_SaveFile(path, text, n);
 }
 
-/* The list built in (or ACR_COMMUNITY_FILE, for testing a list by hand),
- * checked against this import's parts, and your record. */
-static void comm_load(void) {
-    const char *env = SDL_getenv("ACR_COMMUNITY_FILE");
-    char *own = env && env[0] ? SDL_LoadFile(env, NULL) : NULL;
-    acr_gen1_community_read(&A.comm, own ? own : acr_community_list, A.cat);
-    SDL_free(own);
+/* ---- the list, kept fresh (owner, 2026-12-03; docs/MODERATION.md) ----
+ * Opening COMMUNITY ARENA asks the relay for its current list
+ * (GET /v1/community) on a thread; the answer is kept on this PC
+ * (community-list.txt) and used from then on, so a build the owner takes
+ * down disappears from every game the next time its arena is opened, not
+ * only with the next update. Offline: the last list fetched; never fetched:
+ * the list this update shipped with. A build reported on this PC is hidden
+ * here at once (community-hidden.txt). */
+static relay_req *g_comm_req;     /* the fetch in flight */
+static char *g_comm_pending;      /* a fetched list waiting for a quiet moment (no fight in hand) */
+static int g_comm_wait;           /* opened while empty: 1 enter when it comes, 2 the same from the hub entry */
+static struct arena_view *g_other_view;   /* split screen: the other player's place (arena_use_player) */
+
+static void pref_file(char *out, size_t size, const char *name) {
+    const char *env = SDL_getenv("ACR_ARENA_FILE");
+    if (env && env[0]) { SDL_snprintf(out, size, "%s.%s", env, name); return; }
+    char *pref = SDL_GetPrefPath("Hatdagger", "Armored-CoreR");
+    SDL_snprintf(out, size, "%s%s", pref ? pref : "", name);
+    SDL_free(pref);
+}
+
+/* A code reported on this PC (one per line in community-hidden.txt). */
+static int comm_hidden_here(const char *hidden, const char *code) {
+    if (!hidden || !code[0]) return 0;
+    const size_t n = SDL_strlen(code);
+    for (const char *p = hidden; (p = SDL_strstr(p, code)) != NULL; p += n)
+        if ((p == hidden || p[-1] == '\n') && (p[n] == '\n' || p[n] == '\r' || p[n] == 0)) return 1;
+    return 0;
+}
+
+/* Entry i out of the list (the rest move up). */
+static void comm_drop_at(int i) {
+    if (i < 0 || i >= A.comm.count) return;
+    SDL_memmove(&A.comm.e[i], &A.comm.e[i + 1], (size_t)(A.comm.count - i - 1) * sizeof A.comm.e[0]);
+    --A.comm.count;
+}
+
+/* Reads a list: checked against this import's parts, minus what this PC reported. */
+static void comm_apply(const char *text) {
+    acr_gen1_community_read(&A.comm, text ? text : "", A.cat);
+    char path[1200];
+    pref_file(path, sizeof path, "community-hidden.txt");
+    char *hidden = SDL_LoadFile(path, NULL);
+    for (int i = A.comm.count - 1; i >= 0; --i) if (comm_hidden_here(hidden, A.comm.e[i].code)) comm_drop_at(i);
+    SDL_free(hidden);
     for (int i = 0; i < A.comm.count; ++i) acr_gen1_community_foe(&A.comm, i, &A.comm_foe[i]);
     if (A.comm.count || A.comm.dropped)
         SDL_Log("community arena: %d builds, %d left out", A.comm.count, A.comm.dropped);
@@ -189,12 +230,143 @@ static void comm_load(void) {
                 why & ACR_GEN1_COMMUNITY_UNREADABLE ? " not a readable build;" : "",
                 why & ACR_GEN1_COMMUNITY_FULL ? " past the first 100;" : "");
     }
+}
+
+/* The list (ACR_COMMUNITY_FILE for testing by hand, else the last one
+ * fetched, else the one built in) and your record. */
+static void comm_load(void) {
+    const char *env = SDL_getenv("ACR_COMMUNITY_FILE");
     char path[1200];
+    pref_file(path, sizeof path, "community-list.txt");
+    char *own = env && env[0] ? SDL_LoadFile(env, NULL) : SDL_LoadFile(path, NULL);
+    comm_apply(own ? own : acr_community_list);
+    SDL_free(own);
     comm_path(path, sizeof path);
     char *t = SDL_LoadFile(path, NULL);
     acr_gen1_community_record_read(&A.crec, t);
     SDL_free(t);
     acr_gen1_community_prune(&A.crec, &A.comm);
+}
+
+/* Asks the relay for the current list (nothing if one is on its way, no
+ * relay is set, or a test list is in use). 1 = asking. */
+static int comm_sync_start(void) {
+    if (g_comm_req) return 1;
+    const char *env = SDL_getenv("ACR_COMMUNITY_FILE");
+    if ((env && env[0]) || !relay_url()[0]) return 0;
+    g_comm_req = relay_start("GET", "/v1/community", NULL, NULL);
+    return g_comm_req != NULL;
+}
+
+static int comm_safe_view(const struct arena_view *v) {
+    return v->screen == AS_PICK || v->screen == AS_LADDER || v->screen == AS_PROFILE || v->screen == AS_REPORT;
+}
+static int page_rows(int rows[ROWS_MAX]);
+static int cursor_rank(void);
+static void scroll_to_cursor(void);
+static int enter_row(int row);
+
+/* A view on the Community Arena after the list changed: the cursor stays on
+ * the same build if it's still there; an empty list goes back to the arenas. */
+static void comm_fix_view(const char *code) {
+    if (!is_comm(A.v.arena) || A.v.screen == AS_PICK) return;
+    if (!A.comm.count) {
+        A.v.screen = AS_PICK;
+        A.v.only = 0;
+        A.v.cur = ARENA_ROW_COMMUNITY;
+        return;
+    }
+    int at = -1;
+    for (int i = 0; i < A.comm.count; ++i) if (code[0] && !SDL_strcmp(A.comm.e[i].code, code)) at = i;
+    if (at < 0) {   /* the build in hand left the list: back to the list, nearest row */
+        if (A.v.screen != AS_LADDER) A.v.screen = AS_LADDER;
+        at = A.v.lcur < A.comm.count ? A.v.lcur : A.comm.count - 1;
+    }
+    A.v.lcur = at;
+    scroll_to_cursor();
+}
+
+/* Each frame: picks up the relay's answer, and puts a new list in place
+ * once no one has a Community Arena fight in hand. */
+static void comm_sync_poll(void) {
+    int status = 0;
+    const char *body = NULL;
+    if (g_comm_req && relay_done(g_comm_req, &status, &body)) {
+        /* a list is empty, comments, or starts with "code=" */
+        const int good = status == 200 && body && (!body[0] || body[0] == '#' || !SDL_strncmp(body, "code=", 5));
+        if (good) {
+            char path[1200];
+            pref_file(path, sizeof path, "community-list.txt");
+            SDL_SaveFile(path, body, SDL_strlen(body));
+            SDL_free(g_comm_pending);
+            g_comm_pending = SDL_strdup(body);
+        } else {
+            SDL_Log("community arena: list not fetched (status %d): keeping the last one", status);
+            if (g_comm_wait) say(A.comm.count ? "COULDN'T REACH THE SERVER: SHOWING THE LAST LIST."
+                                              : "COULDN'T REACH THE SERVER. TRY AGAIN LATER.");
+            g_comm_wait = 0;
+        }
+        relay_free(g_comm_req);
+        g_comm_req = NULL;
+    }
+    if (!g_comm_pending || !comm_safe_view(&A.v) || (g_other_view && !comm_safe_view(g_other_view))) return;
+    char code[ACR_GEN1_COMMUNITY_CODE] = "";
+    if (is_comm(A.v.arena) && A.v.screen != AS_PICK) SDL_strlcpy(code, comm_code(cursor_rank()), sizeof code);
+    comm_apply(g_comm_pending);
+    SDL_free(g_comm_pending);
+    g_comm_pending = NULL;
+    comm_fix_view(code);
+    if (g_other_view && is_comm(g_other_view->arena) && g_other_view->screen != AS_PICK) {   /* split screen's other player */
+        if (!A.comm.count) { g_other_view->screen = AS_PICK; g_other_view->only = 0; }
+        else if (g_other_view->lcur >= A.comm.count) { g_other_view->lcur = A.comm.count - 1; g_other_view->screen = AS_LADDER; }
+        if (g_other_view->ltop > g_other_view->lcur) g_other_view->ltop = g_other_view->lcur;
+    }
+    if (g_comm_wait) {   /* opened while it was empty */
+        const int from_hub = g_comm_wait == 2;
+        g_comm_wait = 0;
+        if (A.v.screen == AS_PICK && A.v.cur == ARENA_ROW_COMMUNITY) {
+            A.v.message_ms = 0;
+            if (A.comm.count) { if (enter_row(ARENA_ROW_COMMUNITY) == 1 && from_hub) A.v.only = 1; }
+            else say("NO COMMUNITY BUILDS YET.");
+        }
+    }
+}
+
+/* REPORT on a build's profile: hidden on this PC at once, and the relay
+ * told (enough reports from different homes take it down for everyone
+ * until the owner looks). */
+static void comm_report(int rank) {
+    if (rank < 1 || rank > A.comm.count) return;
+    char code[ACR_GEN1_COMMUNITY_CODE];
+    SDL_strlcpy(code, A.comm.e[rank - 1].code, sizeof code);
+    char path[1200];
+    pref_file(path, sizeof path, "community-hidden.txt");
+    size_t n = 0;
+    char *old = SDL_LoadFile(path, &n);
+    if (!comm_hidden_here(old, code)) {
+        char *t = SDL_malloc(n + 16);
+        if (t) {
+            if (old) SDL_memcpy(t, old, n);
+            if (n && t[n - 1] != '\n') t[n++] = '\n';
+            const int k = SDL_snprintf(t + n, 16, "%s\n", code);
+            SDL_SaveFile(path, t, n + (size_t)k);
+            SDL_free(t);
+        }
+    }
+    SDL_free(old);
+    char where[64];
+    SDL_snprintf(where, sizeof where, "/v1/builds/%s/report", code);
+    relay_req *r = relay_start("POST", where, "why=reported in game\n", NULL);
+    if (r) relay_free(r);   /* nothing to wait for: it finishes on its own */
+    comm_drop_at(rank - 1);
+    for (int i = 0; i < A.comm.count; ++i) acr_gen1_community_foe(&A.comm, i, &A.comm_foe[i]);
+    acr_gen1_community_prune(&A.crec, &A.comm);
+    comm_save();
+    comm_fix_view("");
+    SDL_Log("community arena: reported %s%s", code, r ? "" : " (no relay: hidden on this PC only)");
+    say(r ? "REPORTED. IT'S HIDDEN HERE AND THE OWNER WILL LOOK AT IT." : "HIDDEN ON THIS PC (NO SERVER TO TELL).");
+    A.v.err = 0;
+    A.v.message_ms = 5000;   /* long enough to read on a TV */
 }
 
 static int g_gate;      /* split screen: confirming asks about player 2 first */
@@ -205,6 +377,7 @@ void arena_partner_gate(int on) { g_gate = on; }
 void arena_use_player(int who) {
     static struct arena_view other;   /* starts on the first screen */
     static int now;
+    g_other_view = &other;
     who = who ? 1 : 0;
     if (who == now) return;
     const struct arena_view t = A.v;
@@ -500,6 +673,7 @@ void arena_open_at(int row) {
     /* Locked, or no data yet: stay on the list on that row, saying why. */
     const int e = enter_row(row);
     if (e == 1) A.v.only = 1;
+    if (row == ARENA_ROW_COMMUNITY && g_comm_wait) g_comm_wait = 2;   /* when the list comes: straight in, B back to the hub */
     if (e < 0) A.v.want_import = 1;   /* no Phantasma disc yet: pick it now */
 }
 
@@ -980,7 +1154,7 @@ static int arena_row(int a, int page) {
  * of the list above). */
 static int moa_ranked_open(void) { return acr_gen1_arena_sub_done(&A.s); }
 static acr_gen1_arena_why row_open(int row) {
-    if (row == ROW_COMM) return A.comm.count ? ACR_GEN1_ARENA_OK : ACR_GEN1_ARENA_NO_DATA;
+    if (row == ROW_COMM) return A.comm.count || relay_url()[0] ? ACR_GEN1_ARENA_OK : ACR_GEN1_ARENA_NO_DATA;
     const acr_gen1_arena_why why = acr_gen1_arena_open(&A.s, row_arena(row));
     return why == ACR_GEN1_ARENA_LOCKED ? ACR_GEN1_ARENA_OK : why;   /* every arena open (2026-11-30) */
 }
@@ -991,8 +1165,20 @@ static void ladder_home(void);
 static int enter_row(int row) {
     const int ar = row_arena(row);
     if (ar == ACR_GEN1_ARENA_PP && !places_of(ar)) return -1;
+    if (row == ROW_COMM) {   /* fetch the current list each time it's opened */
+        const int asking = comm_sync_start();
+        if (!A.comm.count) {
+            if (asking) {
+                g_comm_wait = 1;
+                say("CHECKING FOR PLAYERS' BUILDS...");
+                A.v.err = 0;
+                A.v.message_ms = 15000;
+            } else say("NO COMMUNITY BUILDS YET.");
+            return 0;
+        }
+    }
     const acr_gen1_arena_why why = row_open(row);
-    if (row == ROW_COMM && why != ACR_GEN1_ARENA_OK) { say("NO COMMUNITY BUILDS IN THIS VERSION YET."); return 0; }
+    if (row == ROW_COMM && why != ACR_GEN1_ARENA_OK) { say("NO COMMUNITY BUILDS YET."); return 0; }
     if (why != ACR_GEN1_ARENA_OK) { say(acr_gen1_arena_why_text(why)); return 0; }
     if (!places_of(ar)) { say(acr_gen1_arena_why_text(ACR_GEN1_ARENA_NO_DATA)); return 0; }
     A.v.arena = ar;
@@ -1006,7 +1192,7 @@ static int enter_row(int row) {
  * crosses out the rest): 0-2 its ladder, 3 the Community Arena, 4 any Ex Arena. */
 int arena_hub_available(int row) {
     if (!A.ok) return 0;
-    if (row == ROW_COMM) return A.comm.count > 0;
+    if (row == ROW_COMM) return A.comm.count > 0 || relay_url()[0];   /* opening it fetches the list */
     if (row >= ROW_EX) {
         for (int r = ROW_EX; r < PR_ARENAS; ++r)
             if (row_open(r) == ACR_GEN1_ARENA_OK && A.s.a[row_arena(r)].places) return 1;
@@ -1066,6 +1252,11 @@ static arena_command input(garage_action a) {
         const int count = page_rows(rows);
         if (a == GA_UP || a == GA_DOWN) { A.v.lcur = step(A.v.lcur, count, a); scroll_to_cursor(); return AC_NONE; }
         if (a == GA_CANCEL) { A.v.screen = AS_LADDER; return AC_NONE; }
+        if (a == GA_INFO && is_comm(A.v.arena) && foe_at(cursor_rank())) {   /* REPORT this build */
+            A.v.rep_yes = 0;
+            A.v.screen = AS_REPORT;
+            return AC_NONE;
+        }
         if (a != GA_OK) { A.v.snd = -3; return AC_NONE; }
         const int rank = cursor_rank();
         const acr_gen1_arena_why why = why_at(rank);
@@ -1076,6 +1267,12 @@ static arena_command input(garage_action a) {
         A.v.screen = AS_ASK;
         return AC_NONE;
     }
+    case AS_REPORT:   /* REPORT THIS BUILD? YES / NO (NO first) */
+        if (a == GA_LEFT || a == GA_RIGHT || a == GA_UP || a == GA_DOWN) { A.v.rep_yes = !A.v.rep_yes; A.v.snd = SFX_UI_CURSOR; return AC_NONE; }
+        if (a == GA_CANCEL || (a == GA_OK && !A.v.rep_yes)) { A.v.screen = AS_PROFILE; A.v.snd = SFX_UI_BACK; return AC_NONE; }
+        if (a != GA_OK) { A.v.snd = -3; return AC_NONE; }
+        comm_report(cursor_rank());
+        return AC_NONE;
     case AS_ASK:   /* the challenge window: Left / Right pick the stage, A fights, B backs out */
         if (a == GA_LEFT || a == GA_RIGHT) { cycle_stage(a == GA_LEFT ? -1 : 1); return AC_NONE; }
         if (a == GA_CANCEL) { A.v.screen = AS_PROFILE; return AC_NONE; }
@@ -1197,14 +1394,16 @@ static void draw_pick(float hud_w) {
         if (sel) row_bar(x, y, w + 12);
         char line[64];
         if (i == ROW_COMM) {   /* the Community Arena: how many builds this version has */
-            const int open = A.comm.count > 0;
+            const int open = A.comm.count > 0 || relay_url()[0];   /* opening it fetches the list */
             if (open) acr_hud_text(x, y, "COMMUNITY ARENA", sel ? 0xff : 0xe4, sel ? 0xec : 0xe0, sel ? 0xc8 : 0xd4);
             else acr_hud_text(x, y, "COMMUNITY ARENA", DIM);
-            if (open) {
+            if (A.comm.count) {
                 SDL_snprintf(line, sizeof line, "%d", A.comm.count);
                 text_right(x + w - 120, y, line, 220, 230, 235);
-                text_right(x + w, y, "OPEN", GOOD);
-            } else text_right(x + w, y, "EMPTY", DIM);
+            }
+            if (g_comm_req) text_right(x + w, y, "CHECKING", 220, 230, 235);
+            else if (open) text_right(x + w, y, "OPEN", GOOD);
+            else text_right(x + w, y, "EMPTY", DIM);
             continue;
         }
         if (i < PR_ARENAS) {
@@ -1255,7 +1454,7 @@ static void draw_pick(float hud_w) {
         SDL_snprintf(line, sizeof line, "CHALLENGE %u   WIN %u (%d%%)   LOSE %u (%d%%)", r->challenges, r->wins, pct,
                      r->losses, r->challenges ? 100 - pct : 0);
         acr_hud_text(x, ry + 10, line, WHITE);
-        SDL_snprintf(line, sizeof line, "BUILDS BEATEN %d / %d   PLAYERS' ACS, NEW EACH UPDATE", A.crec.beaten, A.comm.count);
+        SDL_snprintf(line, sizeof line, "BUILDS BEATEN %d / %d   PLAYERS' ACS, FRESH EACH VISIT", A.crec.beaten, A.comm.count);
         acr_hud_text(x, ry + 26, line, DIM);
     } else if (A.v.cur < PR_ARENAS && A.s.a[row_arena(A.v.cur)].places) {
         const acr_gen1_arena_ladder *l = &A.s.a[row_arena(A.v.cur)];
@@ -1428,10 +1627,38 @@ static void draw_profile(float hud_w, int elapsed_ms) {
     if (!mine && f && fightable(rank)) {
         const acr_gen1_arena_why why = why_at(rank);
         if (why != ACR_GEN1_ARENA_OK) hint = acr_gen1_arena_why_text(why);
-        else if (is_rematch(A.v.arena, rank)) hint = "UP/DOWN: PILOT   A: REMATCH   B: LIST";
-        else hint = "UP/DOWN: PILOT   A: CHALLENGE   B: LIST";
+        else if (is_rematch(A.v.arena, rank)) hint = is_comm(A.v.arena) ? "UP/DOWN: PILOT   A: REMATCH   B: LIST   Y: REPORT"
+                                                                          : "UP/DOWN: PILOT   A: REMATCH   B: LIST";
+        else hint = is_comm(A.v.arena) ? "UP/DOWN: PILOT   A: CHALLENGE   B: LIST   Y: REPORT"
+                                       : "UP/DOWN: PILOT   A: CHALLENGE   B: LIST";
     }
     hints(hud_w, hint);
+}
+
+/* REPORT THIS BUILD? over the profile (a Community Arena build). */
+static void draw_report(float hud_w, int elapsed_ms) {
+    draw_profile(hud_w, elapsed_ms);
+    const acr_gen1_rogue_foe *f = foe_at(cursor_rank());
+    char name[48], line[96];
+    foe_name(f, name, sizeof name);
+    SDL_snprintf(line, sizeof line, "REPORT %s?", name);
+    static const char *const k_lines[] = {
+        "FOR AN OFFENSIVE NAME OR BUILD.",
+        "IT'S HIDDEN ON THIS PC AT ONCE, AND",
+        "THE GAME'S OWNER IS TOLD SO THEY CAN",
+        "TAKE IT DOWN FOR EVERYONE.",
+    };
+    float w = 8.0f * (float)SDL_strlen(line) + 48;
+    for (int i = 0; i < 4; ++i) if (8.0f * (float)SDL_strlen(k_lines[i]) + 48 > w) w = 8.0f * (float)SDL_strlen(k_lines[i]) + 48;
+    const float h = 168, x = hud_w * 0.5f - w * 0.5f, y = 240 - h * 0.5f;
+    acr_hud_rect(0, 0, hud_w, 480, 0, 0, 0, 120, 1);
+    ui_popup(x, y, w, h);
+    acr_hud_text(x + 24, y + 16, line, WHITE);
+    for (int i = 0; i < 4; ++i) acr_hud_text(x + 24, y + 40 + 16.0f * (float)i, k_lines[i], DIM);
+    const float by = y + h - 40, cx = x + w * 0.5f;
+    if (A.v.rep_yes) row_bar(cx - 88, by, 3 * 8 + 12); else row_bar(cx + 40, by, 2 * 8 + 12);
+    acr_hud_text(cx - 88, by, "YES", A.v.rep_yes ? 255 : 150, A.v.rep_yes ? 220 : 160, A.v.rep_yes ? 120 : 170);
+    acr_hud_text(cx + 40, by, "NO", A.v.rep_yes ? 150 : 255, A.v.rep_yes ? 160 : 220, A.v.rep_yes ? 170 : 120);
 }
 
 static void draw_ask(float hud_w, int elapsed_ms) {
@@ -1535,13 +1762,17 @@ static void draw_result(float hud_w) {
     hints(hud_w, "LEFT / RIGHT: CHOOSE   A: OK");
 }
 
+static void draw_report(float hud_w, int elapsed_ms);
+
 void arena_draw(float hud_w, int elapsed_ms) {
+    comm_sync_poll();
     A.v.spin += (float)elapsed_ms * 0.0008f;
     switch (A.v.screen) {
     case AS_PICK: draw_pick(hud_w); partner_pin_draw(hud_w, A.v.pin, A.v.pin_on); message(hud_w, elapsed_ms); break;
     case AS_LADDER: draw_ladder(hud_w, elapsed_ms); partner_pin_draw(hud_w, A.v.pin, A.v.pin_on); break;
     case AS_PROFILE: draw_profile(hud_w, elapsed_ms); break;
     case AS_ASK: draw_ask(hud_w, elapsed_ms); break;
+    case AS_REPORT: draw_report(hud_w, elapsed_ms); break;
     case AS_VS:
         acr_hud_rect(0, 0, hud_w, 480, 8, 10, 14, 255, 1);
         vs_draw(hud_w, elapsed_ms);

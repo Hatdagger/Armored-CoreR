@@ -1,8 +1,12 @@
-# Only needed to deploy from a terminal (npx wrangler deploy). The dashboard
-# route in README.md does not use this file.
+# Used by .github/workflows/relay-deploy.yml (and `npx wrangler deploy` from a
+# terminal). The D1 id is filled in by the workflow from the database's name,
+# so it never has to be pasted here. The dashboard route in README.md does
+# not use this file.
 name = "acr-relay"
 main = "worker.js"
 compatibility_date = "2026-11-01"
+workers_dev = true
+keep_vars = true   # the ADMIN_KEY secret and any dashboard variables stay
 
 [[d1_databases]]
 binding = "DB"

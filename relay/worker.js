@@ -40,6 +40,19 @@
  *   GET    /v1/builds?latest=100          header X-ACR-Admin: the ADMIN_KEY secret (owner only):
  *          the newest uploads, newest first, each "code=..." then the file, separated by "%%" lines
  *          (for the Community Arena list, built at update time; one entry per player + build)
+ *          Only builds the owner hasn't taken down (the same list as /v1/community).
+ *   GET    /v1/community                  the Community Arena list as the game reads it when its entry is
+ *          opened (anyone; no player lines): up to 100 builds, newest first, "code=" + file, "%%" between.
+ *          Left out: hidden builds (by the owner, by reports, by a ban), names the word filter catches,
+ *          and, while the owner has APPROVAL on, uploads not yet approved.
+ *   POST   /v1/builds/<code>/report       body: why=<short reason> -> ok=1 (one report per home per build;
+ *          REPORT LIMIT different homes hide it until the owner looks)
+ *
+ * MODERATION (the owner, docs/MODERATION.md):
+ *   GET    /admin                         the owner's page (phone or PC): sign in with the ADMIN_KEY
+ *   /v1/admin/...                         header X-ACR-Admin: the ADMIN_KEY; JSON answers (see admin routes)
+ *   Uploads whose names hit the word filter are refused (403 error=name not allowed); a banned
+ *   player's uploads too (403 error=uploads blocked).
  */
 
 const LOBBY_ALIVE_MS = 45 * 1000;     // a lobby without a beat for this long is not listed
@@ -49,6 +62,10 @@ const MAX_LOBBIES_PER_IP = 3;          // a PC can't flood the list
 const MAX_BUILD = 4096;
 const MAX_BUILDS_PER_IP_DAY = 100;
 const BUILD_KEEP_MS = 365 * 24 * 3600 * 1000;   // a build is kept a year after it was last fetched
+const MAX_REPORTS_PER_IP_DAY = 30;
+const IP_BAN_MS = 30 * 24 * 3600 * 1000;       // a ban blocks the uploader's home this long (the player id for good)
+const ADMIN_FAILS_PER_HOUR = 20;                // wrong owner keys from one home before it has to wait
+const COMMUNITY_MAX = 100;
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';  // no 0/O, 1/I
 
 const SCHEMA = [
@@ -57,12 +74,21 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS joins (lobby TEXT, addr TEXT, pilot TEXT, at INTEGER)`,
   `CREATE TABLE IF NOT EXISTS builds (code TEXT PRIMARY KEY, body TEXT, ip TEXT, created INTEGER, fetched INTEGER,
      player_hash TEXT, build_id TEXT)`,
+  `CREATE TABLE IF NOT EXISTS reports (code TEXT, ip TEXT, at INTEGER, why TEXT, UNIQUE (code, ip))`,
+  `CREATE TABLE IF NOT EXISTS bans (id INTEGER PRIMARY KEY AUTOINCREMENT, player_hash TEXT, ip TEXT, at INTEGER,
+     code TEXT, ac TEXT, pilot TEXT, note TEXT)`,
+  `CREATE TABLE IF NOT EXISTS settings (k TEXT PRIMARY KEY, v TEXT)`,
+  `CREATE TABLE IF NOT EXISTS admin_fails (ip TEXT, at INTEGER)`,
   `CREATE INDEX IF NOT EXISTS lobbies_seen ON lobbies (seen)`,
   `CREATE INDEX IF NOT EXISTS joins_lobby ON joins (lobby)`,
   `CREATE INDEX IF NOT EXISTS builds_ip ON builds (ip, created)`,
 ];
 // Columns added after the first version (an older database gets them on first use).
-const LATER_COLUMNS = ['ALTER TABLE builds ADD COLUMN player_hash TEXT', 'ALTER TABLE builds ADD COLUMN build_id TEXT'];
+const LATER_COLUMNS = ['ALTER TABLE builds ADD COLUMN player_hash TEXT', 'ALTER TABLE builds ADD COLUMN build_id TEXT',
+  // moderation (2026-12-03): hidden 1 = taken down (why: owner / reports / ban); approved 1 = the owner said OK;
+  // cleared = when the owner last cleared its reports (older reports no longer count)
+  'ALTER TABLE builds ADD COLUMN hidden INTEGER DEFAULT 0', 'ALTER TABLE builds ADD COLUMN why TEXT',
+  'ALTER TABLE builds ADD COLUMN approved INTEGER DEFAULT 0', 'ALTER TABLE builds ADD COLUMN cleared INTEGER DEFAULT 0'];
 let schemaReady = false;
 async function ensureSchema(db) {
   if (schemaReady) return;
@@ -71,6 +97,8 @@ async function ensureSchema(db) {
     try { await db.prepare(sql).run(); } catch (e) { /* already there */ }
   }
   await db.prepare('CREATE INDEX IF NOT EXISTS builds_owner ON builds (player_hash, build_id)').run();
+  await db.prepare('CREATE INDEX IF NOT EXISTS builds_created ON builds (created)').run();
+  await db.prepare('CREATE INDEX IF NOT EXISTS reports_code ON reports (code, at)').run();
   schemaReady = true;
 }
 
@@ -130,6 +158,315 @@ function normaliseCode(s) {
   return c.length === 8 ? c.slice(0, 4) + '-' + c.slice(4) : null;
 }
 
+// ---- moderation (docs/MODERATION.md) ----
+
+/* The starting word list, used until the owner saves their own on the admin
+ * page. One entry per line: a plain word matches a whole word of a name
+ * ("cock" catches "COCK" but not "COCKPIT"); a word ending in * matches
+ * anywhere, spaces and look-alike digits included ("fuck*" catches
+ * "MOTHERFU CKER", "FVCK" no). Lines starting with # are notes. */
+const DEFAULT_WORDS = `# whole words
+cock
+dick
+penis
+vagina
+pussy
+cum
+rape
+rapist
+whore
+slut
+twat
+fag
+spic
+chink
+kike
+heil
+kkk
+# anywhere in a name
+fuck*
+cunt*
+nigger*
+nigga*
+faggot*
+retard*
+tranny*
+bitch*
+wank*
+dildo*
+porn*
+hitler*`;
+
+const LEET = { 0: 'o', 1: 'i', 2: 'z', 3: 'e', 4: 'a', 5: 's', 6: 'g', 7: 't', 8: 'b', 9: 'g', '@': 'a', $: 's', '!': 'i', '|': 'i', '+': 't' };
+/* Lower case, look-alike digits read as letters, anything else a space. */
+function normWords(s) {
+  return String(s || '').toLowerCase().split('').map((c) => LEET[c] ?? c).join('').replace(/[^a-z]+/g, ' ').trim();
+}
+const dedupe = (s) => s.replace(/(.)\1+/g, '$1');          // "fuuuck" -> "fuck"
+/* The word list -> [{ word, base, any }]. */
+function parseWords(text) {
+  const out = [];
+  for (const line of String(text || '').split(/\r?\n/)) {
+    const raw = line.trim();
+    if (!raw || raw.startsWith('#')) continue;
+    const any = raw.endsWith('*');
+    const base = normWords(raw.replace(/\*+$/, '')).replace(/ /g, '');
+    if (base) out.push({ word: raw, base, any });
+  }
+  return out;
+}
+/* The first list entry a name hits, or null. */
+function wordHit(name, words) {
+  const n = normWords(name);
+  if (!n) return null;
+  // "F U C K" -> one word: single letters next to each other are joined
+  const tokens = [];
+  for (const t of n.split(' ')) {
+    if (t.length === 1 && tokens.length && tokens[tokens.length - 1].single) tokens[tokens.length - 1].t += t;
+    else tokens.push({ t, single: t.length === 1 });
+  }
+  const sq = n.replace(/ /g, '');
+  for (const w of words) {
+    if (w.any) {
+      if (sq.includes(w.base) || dedupe(sq).includes(dedupe(w.base))) return w.word;
+    } else {
+      if (sq === w.base || dedupe(sq) === dedupe(w.base)) return w.word;
+      for (const { t } of tokens) if (t === w.base || dedupe(t) === dedupe(w.base)) return w.word;
+    }
+  }
+  return null;
+}
+/* The text a build shows to players: every quoted value but the player id
+ * (AC name, pilot name, emblem). */
+function buildNames(body) {
+  const o = {};
+  const re = /^\s*([a-z_]+)\s*=\s*"([^"\n]*)"/gm;
+  let m;
+  while ((m = re.exec(body))) if (m[1] !== 'player') o[m[1]] = m[2];
+  return o;
+}
+function filterHit(body, words) {
+  const names = buildNames(body);
+  for (const k of Object.keys(names)) {
+    const w = wordHit(names[k], words);
+    if (w) return { field: k, word: w };
+  }
+  return null;
+}
+const stripPlayer = (body) => body.split(/\r?\n/).filter((l) => !/^\s*player\s*=/.test(l)).join('\n');
+
+/* The owner's settings (kept in D1; defaults until first saved). */
+async function getSettings(db) {
+  const rows = (await db.prepare('SELECT k, v FROM settings').all()).results || [];
+  const o = Object.fromEntries(rows.map((r) => [r.k, r.v]));
+  return {
+    words: o.words ?? DEFAULT_WORDS,
+    report_limit: cleanInt(o.report_limit, 1, 100) ?? 3,
+    approval: o.approval === '1' ? 1 : 0,
+    approval_since: Number(o.approval_since || 0),
+  };
+}
+/* Whether a build (row) is on the Community Arena list now. */
+function inArena(row, st, words) {
+  if (row.hidden) return false;
+  if (st.approval && !row.approved && row.created >= st.approval_since) return false;
+  return !filterHit(row.body, words);
+}
+/* The Community Arena list: newest first, at most COMMUNITY_MAX. */
+async function communityList(db) {
+  const st = await getSettings(db);
+  const words = parseWords(st.words);
+  const rows = (await db.prepare(
+    'SELECT code, body, created, approved, hidden FROM builds WHERE hidden = 0 ORDER BY created DESC, rowid DESC LIMIT 1000'
+  ).all()).results || [];
+  const out = [];
+  for (const r of rows) {
+    if (!inArena(r, st, words)) continue;
+    out.push('code=' + r.code + '\n' + stripPlayer(r.body).replace(/\n*$/, '\n'));
+    if (out.length >= COMMUNITY_MAX) break;
+  }
+  return out.join('%%\n');
+}
+
+async function isBanned(db, playerHash, ip, now) {
+  const row = await db.prepare('SELECT 1 AS x FROM bans WHERE (player_hash IS NOT NULL AND player_hash = ?) OR (ip = ? AND at > ?) LIMIT 1')
+    .bind(playerHash || '-', ip, now - IP_BAN_MS).first();
+  return !!row;
+}
+
+/* A home that reports a build; enough different homes hide it. */
+async function reportBuild(db, code, ip, why, now) {
+  const row = await db.prepare('SELECT hidden, cleared FROM builds WHERE code = ?').bind(code).first();
+  if (!row || row.hidden) return 'gone';
+  const n = await db.prepare('SELECT COUNT(*) AS n FROM reports WHERE ip = ? AND at > ?').bind(ip, now - 24 * 3600 * 1000).first();
+  if (n && n.n >= MAX_REPORTS_PER_IP_DAY) return 'busy';
+  try {
+    await db.prepare('INSERT INTO reports (code, ip, at, why) VALUES (?,?,?,?)').bind(code, ip, now, String(why || '').slice(0, 60)).run();
+  } catch (e) { return 'ok'; }   // this home already reported it: no second vote
+  const st = await getSettings(db);
+  const c = await db.prepare('SELECT COUNT(*) AS n FROM reports WHERE code = ? AND at > ?').bind(code, row.cleared || 0).first();
+  if (c && c.n >= st.report_limit)
+    await db.prepare("UPDATE builds SET hidden = 1, why = 'reports' WHERE code = ? AND hidden = 0").bind(code).run();
+  return 'ok';
+}
+
+// ---- the owner's routes: /v1/admin/... (JSON) ----
+
+const json = (o, status = 200) => new Response(JSON.stringify(o), {
+  status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' },
+});
+
+/* The owner's key, with a limit on wrong guesses from one home. */
+async function adminOk(db, request, env, ip, now) {
+  const admin = env.ADMIN_KEY || '';
+  const given = request.headers.get('x-acr-admin') || '';
+  const fails = await db.prepare('SELECT COUNT(*) AS n FROM admin_fails WHERE ip = ? AND at > ?').bind(ip, now - 3600 * 1000).first();
+  if (fails && fails.n >= ADMIN_FAILS_PER_HOUR) return 'wait';
+  if (admin.length >= 16 && given.length === admin.length && (await sha256(given)) === (await sha256(admin))) return 'ok';
+  await db.batch([
+    db.prepare('DELETE FROM admin_fails WHERE at < ?').bind(now - 3600 * 1000),
+    db.prepare('INSERT INTO admin_fails (ip, at) VALUES (?,?)').bind(ip, now),
+  ]);
+  return admin.length >= 16 ? 'key' : 'unset';
+}
+
+/* One build as the admin page shows it. */
+function adminRow(r, st, words, reports, banned) {
+  const names = buildNames(r.body);
+  const hit = filterHit(r.body, words);
+  const pm = /^\s*parts\s*=\s*\[([^\]]*)\]/m.exec(r.body);
+  let status = 'arena';
+  if (r.hidden) status = 'hidden';
+  else if (hit) status = 'filtered';
+  else if (st.approval && !r.approved && r.created >= st.approval_since) status = 'waiting';
+  return {
+    code: r.code, ac: names.ac_name || '', pilot: names.pilot_name || '', emblem: names.emblem || '',
+    parts: pm ? pm[1].trim() : '', created: r.created, fetched: r.fetched, hidden: r.hidden ? 1 : 0, why: r.why || '',
+    approved: r.approved ? 1 : 0, reports: reports || 0, filtered: hit ? hit.word : '', banned: banned ? 1 : 0, status,
+  };
+}
+
+async function handleAdmin(request, env, db, p, url, ip, now) {
+  const who = await adminOk(db, request, env, ip, now);
+  if (who === 'wait') return json({ error: 'too many wrong keys: wait an hour' }, 429);
+  if (who === 'unset') return json({ error: 'the relay has no ADMIN_KEY secret yet' }, 403);
+  if (who !== 'ok') return json({ error: 'wrong key' }, 403);
+  const st = await getSettings(db);
+  const words = parseWords(st.words);
+  const route = p.slice(2).join('/');
+
+  if (route === 'check' && request.method === 'GET') return json({ ok: 1 });
+
+  if (route === 'stats' && request.method === 'GET') {
+    const rows = (await db.prepare('SELECT code, body, created, approved, hidden, cleared FROM builds').all()).results || [];
+    const rep = await reportCounts(db);
+    const o = { total: rows.length, arena: 0, waiting: 0, filtered: 0, hidden: 0, reported: 0 };
+    for (const r of rows) {
+      const a = adminRow(r, st, words, rep[r.code], 0);
+      o[a.status === 'arena' ? 'arena' : a.status]++;
+      if (a.reports && !r.hidden) o.reported++;
+    }
+    o.arena = Math.min(o.arena, COMMUNITY_MAX);
+    o.bans = ((await db.prepare('SELECT COUNT(*) AS n FROM bans').first()) || {}).n || 0;
+    return json(o);
+  }
+
+  if (route === 'builds' && request.method === 'GET') {
+    const view = url.searchParams.get('view') || 'all';
+    const q = (url.searchParams.get('q') || '').trim().toUpperCase();
+    const limit = cleanInt(url.searchParams.get('limit') || '50', 1, 200) || 50;
+    const offset = cleanInt(url.searchParams.get('offset') || '0', 0, 100000) || 0;
+    let rows = (await db.prepare('SELECT code, body, created, fetched, approved, hidden, why, cleared, player_hash FROM builds ORDER BY created DESC, rowid DESC LIMIT 5000').all()).results || [];
+    const rep = await reportCounts(db);
+    const bannedPlayers = new Set(((await db.prepare('SELECT player_hash FROM bans WHERE player_hash IS NOT NULL').all()).results || []).map((b) => b.player_hash));
+    let list = rows.map((r) => adminRow(r, st, words, rep[r.code], r.player_hash && bannedPlayers.has(r.player_hash)));
+    if (view === 'reported') list = list.filter((a) => a.reports > 0 && !a.hidden || a.why === 'reports').sort((a, b) => b.reports - a.reports);
+    else if (view !== 'all') list = list.filter((a) => a.status === view);
+    if (q) list = list.filter((a) => (a.code + ' ' + a.ac + ' ' + a.pilot + ' ' + a.emblem).toUpperCase().includes(q));
+    return json({ total: list.length, rows: list.slice(offset, offset + limit) });
+  }
+
+  const bm = /^builds\/([A-Za-z0-9-]+)(?:\/([a-z]+))?$/.exec(route);
+  if (bm) {
+    const code = normaliseCode(bm[1]);
+    const row = code && await db.prepare('SELECT code, body, created, fetched, approved, hidden, why, cleared, player_hash, ip FROM builds WHERE code = ?').bind(code).first();
+    if (!row) return json({ error: 'no such build' }, 404);
+    const action = bm[2] || '';
+    if (!action && request.method === 'GET') {
+      const reps = (await db.prepare('SELECT at, why FROM reports WHERE code = ? ORDER BY at DESC LIMIT 50').bind(code).all()).results || [];
+      const rep = reps.filter((x) => x.at > (row.cleared || 0)).length;
+      return json({ ...adminRow(row, st, words, rep, 0), body: stripPlayer(row.body), report_list: reps });
+    }
+    if (request.method !== 'POST') return json({ error: 'not found' }, 404);
+    if (action === 'hide') await db.prepare("UPDATE builds SET hidden = 1, why = 'owner' WHERE code = ?").bind(code).run();
+    else if (action === 'show') await db.prepare('UPDATE builds SET hidden = 0, why = NULL, cleared = ? WHERE code = ?').bind(now, code).run();
+    else if (action === 'approve') await db.prepare('UPDATE builds SET approved = 1, hidden = 0, why = NULL, cleared = ? WHERE code = ?').bind(now, code).run();
+    else if (action === 'delete') await db.batch([
+      db.prepare('DELETE FROM builds WHERE code = ?').bind(code),
+      db.prepare('DELETE FROM reports WHERE code = ?').bind(code),
+    ]);
+    else if (action === 'ban') {
+      const names = buildNames(row.body);
+      const batch = [db.prepare('INSERT INTO bans (player_hash, ip, at, code, ac, pilot, note) VALUES (?,?,?,?,?,?,?)')
+        .bind(row.player_hash || null, row.ip || null, now, code, names.ac_name || '', names.pilot_name || '', 'from the admin page')];
+      if (row.player_hash) batch.push(db.prepare("UPDATE builds SET hidden = 1, why = 'ban' WHERE player_hash = ?").bind(row.player_hash));
+      else batch.push(db.prepare("UPDATE builds SET hidden = 1, why = 'ban' WHERE code = ?").bind(code));
+      await db.batch(batch);
+    } else return json({ error: 'unknown action' }, 404);
+    return json({ ok: 1 });
+  }
+
+  if (route === 'bans' && request.method === 'GET') {
+    const rows = (await db.prepare('SELECT id, at, code, ac, pilot, ip FROM bans ORDER BY at DESC LIMIT 500').all()).results || [];
+    return json({ rows: rows.map((b) => ({ id: b.id, at: b.at, code: b.code, ac: b.ac, pilot: b.pilot, home_blocked: b.ip && b.at > now - IP_BAN_MS ? 1 : 0 })) });
+  }
+  const lm = /^bans\/(\d+)\/lift$/.exec(route);
+  if (lm && request.method === 'POST') {
+    const b = await db.prepare('SELECT player_hash FROM bans WHERE id = ?').bind(Number(lm[1])).first();
+    if (!b) return json({ error: 'no such ban' }, 404);
+    const batch = [db.prepare('DELETE FROM bans WHERE id = ?').bind(Number(lm[1]))];
+    if (b.player_hash) batch.push(db.prepare("UPDATE builds SET hidden = 0, why = NULL, cleared = ? WHERE player_hash = ? AND why = 'ban'").bind(now, b.player_hash));
+    await db.batch(batch);
+    return json({ ok: 1 });
+  }
+
+  if (route === 'settings' && request.method === 'GET') {
+    return json({ words: st.words, report_limit: st.report_limit, approval: st.approval, default_words: DEFAULT_WORDS });
+  }
+  if (route === 'settings' && request.method === 'POST') {
+    let o;
+    try { o = JSON.parse(await request.text()); } catch (e) { return json({ error: 'bad settings' }, 400); }
+    const batch = [];
+    const put = (k, v) => batch.push(db.prepare('INSERT INTO settings (k, v) VALUES (?, ?) ON CONFLICT (k) DO UPDATE SET v = excluded.v').bind(k, String(v)));
+    if (typeof o.words === 'string') put('words', o.words.slice(0, 20000));
+    if (o.report_limit !== undefined) {
+      const n = cleanInt(String(o.report_limit), 1, 100);
+      if (n === null) return json({ error: 'report limit: 1 to 100' }, 400);
+      put('report_limit', n);
+    }
+    if (o.approval !== undefined) {
+      const on = o.approval ? 1 : 0;
+      put('approval', on);
+      if (on && !st.approval) put('approval_since', now);   // builds already there stay; new ones wait
+    }
+    if (batch.length) await db.batch(batch);
+    return json({ ok: 1 });
+  }
+  if (route === 'test-name' && request.method === 'POST') {   // the page's "try a name" box
+    const name = (await request.text()).slice(0, 100);
+    return json({ hit: wordHit(name, words) || '' });
+  }
+  return json({ error: 'not found' }, 404);
+}
+
+/* Reports per build, counting only those after the owner last cleared it. */
+async function reportCounts(db) {
+  const rows = (await db.prepare(
+    'SELECT r.code AS code, COUNT(*) AS n FROM reports r JOIN builds b ON b.code = r.code WHERE r.at > COALESCE(b.cleared, 0) GROUP BY r.code'
+  ).all()).results || [];
+  return Object.fromEntries(rows.map((r) => [r.code, r.n]));
+}
+
 const clientIp = (request) => request.headers.get('cf-connecting-ip') || request.headers.get('x-real-ip') || '0.0.0.0';
 
 async function ownLobby(db, request, id) {
@@ -145,16 +482,27 @@ async function handle(request, env) {
     return new Response(null, { headers: {
       'access-control-allow-origin': '*',
       'access-control-allow-methods': 'GET, POST, DELETE',
-      'access-control-allow-headers': 'content-type, x-acr-key' } });
+      'access-control-allow-headers': 'content-type, x-acr-key, x-acr-admin' } });
   }
   const url = new URL(request.url);
   const p = url.pathname.split('/').filter(Boolean);
+  if (p.length === 1 && p[0] === 'admin' && request.method === 'GET') {
+    return new Response(ADMIN_PAGE, { headers: {
+      'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store',
+      'x-frame-options': 'DENY', 'referrer-policy': 'no-referrer',
+      'content-security-policy': "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src data:" } });
+  }
   if (p[0] !== 'v1') return fail(404, 'not found');
   const db = env.DB;
   if (!db) return fail(500, 'relay error (no DB binding)');
   await ensureSchema(db);
   const now = Date.now();
   const ip = clientIp(request);
+
+  if (p[1] === 'admin') return handleAdmin(request, env, db, p, url, ip, now);
+
+  // ---- the Community Arena list (the game reads it when the entry is opened) ----
+  if (p[1] === 'community' && p.length === 2 && request.method === 'GET') return text(await communityList(db));
 
   // ---- lobbies ----
   if (p[1] === 'lobbies') {
@@ -238,10 +586,14 @@ async function handle(request, env) {
       const im = /^id\s*=\s*(\d{1,10})\s*$/m.exec(body);
       const playerHash = pm ? await sha256(pm[1].toLowerCase()) : null;   // only a hash is kept
       const buildId = im ? im[1] : null;
+      if (await isBanned(db, playerHash, ip, now)) return fail(403, 'uploads blocked');
+      const st = await getSettings(db);
+      if (filterHit(body, parseWords(st.words))) return fail(403, 'name not allowed');
       if (playerHash && buildId) {
         const old = await db.prepare('SELECT code FROM builds WHERE player_hash = ? AND build_id = ?').bind(playerHash, buildId).first();
         if (old) {
-          await db.prepare('UPDATE builds SET body = ?, ip = ?, created = ?, fetched = ? WHERE code = ?').bind(body, ip, now, now, old.code).run();
+          // (a build the owner took down stays down; a changed build needs approving again)
+          await db.prepare('UPDATE builds SET body = ?, ip = ?, created = ?, fetched = ?, approved = 0 WHERE code = ?').bind(body, ip, now, now, old.code).run();
           return text('code=' + old.code + '\nreplaced=1\n');
         }
       }
@@ -258,17 +610,26 @@ async function handle(request, env) {
     if (p.length === 2 && request.method === 'GET') {
       const admin = env.ADMIN_KEY || '';
       if (admin.length < 16 || request.headers.get('x-acr-admin') !== admin) return fail(403, 'owner only');
-      const latest = cleanInt(url.searchParams.get('latest') || '100', 1, 1000) || 100;
-      const rows = (await db.prepare('SELECT code, body FROM builds ORDER BY created DESC, rowid DESC LIMIT ?').bind(latest).all()).results || [];
-      return text(rows.map((r) => 'code=' + r.code + '\n' + r.body.replace(/\n*$/, '\n')).join('%%\n'));
+      // the same list players get (taken-down builds left out), for the update build
+      return text(await communityList(db));
     }
     if (p.length === 3 && request.method === 'GET') {
       const code = normaliseCode(p[2]);
       if (!code) return fail(404, 'no such build');
-      const row = await db.prepare('SELECT body FROM builds WHERE code = ?').bind(code).first();
+      const row = await db.prepare('SELECT body, hidden FROM builds WHERE code = ?').bind(code).first();
       if (!row) return fail(404, 'no such build');
+      if (row.hidden || filterHit(row.body, parseWords((await getSettings(db)).words))) return fail(404, 'removed');
       await db.prepare('UPDATE builds SET fetched = ? WHERE code = ?').bind(now, code).run();
       return text(row.body);
+    }
+    if (p.length === 4 && p[3] === 'report' && request.method === 'POST') {
+      const code = normaliseCode(p[2]);
+      if (!code) return fail(404, 'no such build');
+      const f = parseLines(await request.text());
+      const r = await reportBuild(db, code, ip, f.why, now);
+      if (r === 'gone') return fail(404, 'no such build');
+      if (r === 'busy') return fail(429, 'too many reports today');
+      return text('ok=1\n');
     }
     return fail(404, 'not found');
   }
@@ -285,3 +646,154 @@ export default {
   },
 };
 export { handle as _handle };
+
+/* The owner's page (GET /admin): phone or PC, nothing to install. The key is
+ * typed once and kept in that browser only; it is never part of this page.
+ * (No backticks or dollar-brace in it: it lives in a template string.) */
+const ADMIN_PAGE = String.raw`<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>ACR community builds</title>
+<style>
+:root{--bg:#0c1016;--panel:#151b24;--line:#263140;--text:#e6ebf0;--dim:#8a97a8;--amber:#f2b33d;--green:#5fd38a;--red:#ff6b5e;--blue:#6fb4ff}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+header{position:sticky;top:0;z-index:5;background:#0c1016ee;backdrop-filter:blur(6px);border-bottom:1px solid var(--line);padding:10px 14px 0}
+h1{font-size:15px;letter-spacing:.12em;margin:0 0 8px;color:var(--amber)}h1 span{color:var(--dim);font-weight:400}
+.stats{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px}.stat{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:3px 8px;font-size:12px;color:var(--dim)}.stat b{color:var(--text)}
+nav{display:flex;gap:4px;overflow-x:auto;scrollbar-width:none}nav::-webkit-scrollbar{display:none}
+nav button{flex:none;background:none;border:0;border-bottom:3px solid transparent;color:var(--dim);padding:8px 10px;font:600 13px system-ui;letter-spacing:.05em;cursor:pointer}
+nav button.on{color:var(--text);border-color:var(--amber)}nav .n{display:inline-block;min-width:18px;margin-left:4px;padding:0 5px;border-radius:9px;background:var(--red);color:#fff;font-size:11px}
+main{max-width:760px;margin:0 auto;padding:12px 12px 80px}
+input,textarea,select{width:100%;background:#0f141b;color:var(--text);border:1px solid var(--line);border-radius:8px;padding:10px;font:15px system-ui}
+textarea{font:14px ui-monospace,Consolas,monospace;min-height:260px}
+.btn{border:1px solid var(--line);background:#1c2430;color:var(--text);border-radius:8px;padding:9px 13px;font:600 13px system-ui;letter-spacing:.04em;cursor:pointer;min-height:40px}
+.btn:active{transform:translateY(1px)}.btn.amber{background:var(--amber);color:#1a1200;border-color:var(--amber)}.btn.red{color:var(--red);border-color:#5a2b2b}.btn.green{color:var(--green);border-color:#24503a}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px;margin-bottom:10px}
+.top{display:flex;justify-content:space-between;gap:8px;align-items:flex-start}
+.ac{font:700 18px system-ui;letter-spacing:.04em;word-break:break-word}.pilot{color:var(--dim);font-size:13px}
+.chip{flex:none;font:700 11px system-ui;letter-spacing:.08em;padding:3px 7px;border-radius:5px;border:1px solid}
+.c-arena{color:var(--green);border-color:#24503a}.c-hidden{color:var(--red);border-color:#5a2b2b}.c-waiting{color:var(--blue);border-color:#284766}.c-filtered{color:var(--amber);border-color:#5c4718}
+.meta{color:var(--dim);font-size:12px;margin:6px 0 10px;display:flex;flex-wrap:wrap;gap:4px 12px}.meta b{color:var(--text);font-family:ui-monospace,monospace}
+.warn{color:var(--red);font-weight:700}.acts{display:flex;flex-wrap:wrap;gap:6px}
+.empty{color:var(--dim);text-align:center;padding:40px 10px}
+.row{display:flex;gap:8px;align-items:center}.row>*{flex:1}
+label.sw{display:flex;gap:10px;align-items:center;cursor:pointer}label.sw input{width:22px;height:22px;flex:none}
+.help{color:var(--dim);font-size:13px;margin:6px 0 12px}
+#toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:#222c3a;border:1px solid var(--line);padding:10px 16px;border-radius:8px;opacity:0;transition:opacity .2s;pointer-events:none;max-width:90vw}
+#toast.on{opacity:1}
+#login{max-width:380px;margin:12vh auto;padding:20px}
+details{margin-top:8px;color:var(--dim);font-size:13px}pre{white-space:pre-wrap;word-break:break-all;font-size:12px;background:#0f141b;padding:8px;border-radius:6px;max-height:240px;overflow:auto}
+.more{display:block;margin:6px auto 0}
+</style></head><body>
+<div id="login" hidden>
+  <h1>ARMORED-CORER <span>· COMMUNITY BUILDS</span></h1>
+  <p class="help">Type the relay's owner key (the ADMIN_KEY you set up for the Community Arena).</p>
+  <input id="key" type="password" autocomplete="current-password" placeholder="Owner key">
+  <label class="sw" style="margin:12px 0"><input id="remember" type="checkbox" checked> Remember on this device</label>
+  <button class="btn amber" style="width:100%" id="signin">SIGN IN</button>
+  <p id="loginmsg" class="warn"></p>
+</div>
+<div id="app" hidden>
+<header><h1>ARMORED-CORER <span>· COMMUNITY BUILDS</span></h1><div class="stats" id="stats"></div><nav id="tabs"></nav></header>
+<main id="main"></main>
+</div>
+<div id="toast"></div>
+<script>
+"use strict";
+var KEY = localStorage.getItem("acrKey") || sessionStorage.getItem("acrKey") || "";
+var VIEW = "reported", Q = "", STATS = {}, SETTINGS = null, SHOWN = 50;
+var TABS = [["reported","REPORTED"],["arena","IN ARENA"],["waiting","WAITING"],["hidden","TAKEN DOWN"],["filtered","FILTERED"],["all","ALL"],["bans","BANS"],["settings","SETTINGS"]];
+function $(id){return document.getElementById(id)}
+function el(tag, attrs, kids){var e=document.createElement(tag);attrs=attrs||{};for(var k in attrs){if(k==="text")e.textContent=attrs[k];else if(k==="cls")e.className=attrs[k];else if(k.slice(0,2)==="on")e.addEventListener(k.slice(2),attrs[k]);else e.setAttribute(k,attrs[k])}(kids||[]).forEach(function(c){if(c)e.appendChild(typeof c==="string"?document.createTextNode(c):c)});return e}
+function toast(t){var x=$("toast");x.textContent=t;x.className="on";clearTimeout(toast.t);toast.t=setTimeout(function(){x.className=""},2200)}
+function ago(ms){var s=(Date.now()-ms)/1000;if(s<90)return "just now";if(s<5400)return Math.round(s/60)+" min ago";if(s<129600)return Math.round(s/3600)+" h ago";return Math.round(s/86400)+" days ago"}
+function api(method, path, body){
+  return fetch("/v1/admin/"+path,{method:method,headers:{"x-acr-admin":KEY},body:body}).then(function(r){
+    return r.json().catch(function(){return {error:"bad answer"}}).then(function(j){
+      if(r.status===403&&j.error==="wrong key"){signOut("That key isn't right.");throw new Error("key")}
+      if(!r.ok)throw new Error(j.error||("error "+r.status));return j})})}
+function signOut(msg){localStorage.removeItem("acrKey");sessionStorage.removeItem("acrKey");KEY="";$("app").hidden=true;$("login").hidden=false;$("loginmsg").textContent=msg||""}
+$("signin").onclick=function(){KEY=$("key").value.trim();if(!KEY)return;
+  api("GET","check").then(function(){(($("remember").checked)?localStorage:sessionStorage).setItem("acrKey",KEY);start()}).catch(function(e){if(e.message!=="key")$("loginmsg").textContent=e.message})};
+$("key").addEventListener("keydown",function(e){if(e.key==="Enter")$("signin").click()});
+function start(){$("login").hidden=true;$("app").hidden=false;refresh()}
+function refresh(){loadStats();show()}
+function loadStats(){return api("GET","stats").then(function(s){STATS=s;
+  var box=$("stats");box.textContent="";
+  [["In arena",s.arena+" / 100"],["Uploads",s.total],["Taken down",s.hidden],["Bans",s.bans]].forEach(function(p){box.appendChild(el("span",{cls:"stat"},[p[0]+" ",el("b",{text:String(p[1])})]))});
+  drawTabs()}).catch(function(e){if(e.message!=="key")toast(e.message)})}
+function drawTabs(){var nav=$("tabs");nav.textContent="";TABS.forEach(function(t){
+  var n=t[0]==="reported"?STATS.reported:t[0]==="waiting"?STATS.waiting:0;
+  if(t[0]==="waiting"&&!STATS.waiting&&!(SETTINGS&&SETTINGS.approval))return;
+  nav.appendChild(el("button",{cls:VIEW===t[0]?"on":"",onclick:function(){VIEW=t[0];SHOWN=50;drawTabs();show()}},[t[1],n?el("span",{cls:"n",text:String(n)}):null]))})}
+var STATUS={arena:["IN ARENA","c-arena"],hidden:["TAKEN DOWN","c-hidden"],waiting:["WAITING FOR OK","c-waiting"],filtered:["FILTERED","c-filtered"]};
+var WHY={owner:"by you",reports:"by player reports",ban:"uploader banned"};
+function act(code, a, ask){if(ask&&!confirm(ask))return;api("POST","builds/"+encodeURIComponent(code)+"/"+a).then(function(){toast({hide:"Taken down",show:"Back in the arena",approve:"Approved",delete:"Deleted",ban:"Uploader banned"}[a]);refresh()}).catch(function(e){if(e.message!=="key")toast(e.message)})}
+function card(b){
+  var st=STATUS[b.status]||["?",""];
+  var meta=el("div",{cls:"meta"},[el("span",{},["Code ",el("b",{text:b.code})]),el("span",{text:"Uploaded "+ago(b.created)}),
+    b.emblem?el("span",{text:"Emblem "+b.emblem}):null,
+    b.reports?el("span",{cls:"warn",text:b.reports+" report"+(b.reports>1?"s":"")}):null,
+    b.hidden?el("span",{text:"Taken down "+(WHY[b.why]||"")}):null,
+    b.filtered?el("span",{cls:"warn",text:"Word filter: "+b.filtered}):null,
+    b.banned?el("span",{cls:"warn",text:"Uploader banned"}):null]);
+  var acts=el("div",{cls:"acts"});
+  var name=(b.ac||"(no AC name)")+" / "+(b.pilot||"(no pilot)");
+  if(b.status==="waiting")acts.appendChild(el("button",{cls:"btn green",text:"APPROVE",onclick:function(){act(b.code,"approve")}}));
+  if(b.hidden)acts.appendChild(el("button",{cls:"btn green",text:b.why==="reports"?"KEEP IT (CLEAR REPORTS)":"PUT BACK",onclick:function(){act(b.code,"show")}}));
+  else acts.appendChild(el("button",{cls:"btn",text:"TAKE DOWN",onclick:function(){act(b.code,"hide")}}));
+  if(!b.hidden&&b.reports)acts.appendChild(el("button",{cls:"btn green",text:"IT'S FINE",onclick:function(){act(b.code,"show")}}));
+  if(!b.banned)acts.appendChild(el("button",{cls:"btn red",text:"BAN UPLOADER",onclick:function(){act(b.code,"ban","Ban whoever uploaded "+name+"?\n\nAll their builds are taken down and their save can't upload again (their home is blocked for 30 days).")}}));
+  acts.appendChild(el("button",{cls:"btn red",text:"DELETE",onclick:function(){act(b.code,"delete","Delete "+name+" for good?\n\nIts share code stops working. (TAKE DOWN can be undone; this can't.)")}}));
+  var det=el("details",{},[el("summary",{text:"Details"})]);
+  det.addEventListener("toggle",function(){if(!det.open||det.dataset.ok)return;det.dataset.ok=1;
+    api("GET","builds/"+encodeURIComponent(b.code)).then(function(d){
+      if(d.report_list.length)det.appendChild(el("div",{},[el("b",{text:"Reports"}),el("ul",{},d.report_list.map(function(r){return el("li",{text:ago(r.at)+": "+(r.why||"(no reason)")})}))]));
+      det.appendChild(el("div",{text:"Parts: "+(b.parts||"?")}));det.appendChild(el("pre",{text:d.body}))})});
+  return el("div",{cls:"card"},[el("div",{cls:"top"},[el("div",{},[el("div",{cls:"ac",text:b.ac||"(no AC name)"}),el("div",{cls:"pilot",text:"Pilot "+(b.pilot||"-")})]),el("span",{cls:"chip "+st[1],text:st[0]})]),meta,acts,det]);
+}
+function show(){
+  var m=$("main");m.textContent="";
+  if(VIEW==="settings")return showSettings(m);
+  if(VIEW==="bans")return showBans(m);
+  var search=el("input",{type:"search",placeholder:"Search AC, pilot or code",value:Q});
+  search.addEventListener("input",function(){Q=search.value;clearTimeout(show.t);show.t=setTimeout(function(){SHOWN=50;list(box)},300)});
+  m.appendChild(search);var box=el("div",{style:"margin-top:10px"});m.appendChild(box);list(box);
+}
+function list(box){
+  var view=VIEW==="reported"?"reported":VIEW;
+  api("GET","builds?view="+view+"&q="+encodeURIComponent(Q)+"&limit="+SHOWN).then(function(r){
+    box.textContent="";
+    if(!r.rows.length){box.appendChild(el("div",{cls:"empty",text:{reported:"No reports. All quiet.",waiting:"Nothing waiting for your OK.",hidden:"Nothing taken down.",filtered:"No uploads caught by the word filter."}[VIEW]||"No builds."}));return}
+    if(VIEW==="arena")box.appendChild(el("p",{cls:"help",text:"The newest 100 of these are the Community Arena list. Players get changes the next time they open COMMUNITY ARENA."}));
+    r.rows.forEach(function(b){box.appendChild(card(b))});
+    if(r.total>r.rows.length)box.appendChild(el("button",{cls:"btn more",text:"SHOW MORE ("+(r.total-r.rows.length)+")",onclick:function(){SHOWN+=50;list(box)}}));
+  }).catch(function(e){if(e.message!=="key")toast(e.message)})}
+function showBans(m){api("GET","bans").then(function(r){
+  if(!r.rows.length){m.appendChild(el("div",{cls:"empty",text:"No bans."}));return}
+  r.rows.forEach(function(b){m.appendChild(el("div",{cls:"card"},[el("div",{cls:"ac",text:(b.ac||"?")+" / "+(b.pilot||"?")}),
+    el("div",{cls:"meta"},[el("span",{text:"Banned "+ago(b.at)}),el("span",{},["Build ",el("b",{text:b.code||"-"})]),b.home_blocked?el("span",{text:"Home blocked for now"}):null]),
+    el("div",{cls:"acts"},[el("button",{cls:"btn green",text:"LIFT BAN",onclick:function(){if(!confirm("Lift this ban? Their builds come back to the arena."))return;api("POST","bans/"+b.id+"/lift").then(function(){toast("Ban lifted");refresh()})}})])]))})})}
+function showSettings(m){api("GET","settings").then(function(s){SETTINGS=s;
+  var appr=el("input",{type:"checkbox"});appr.checked=!!s.approval;
+  var lim=el("input",{type:"number",min:"1",max:"100",value:String(s.report_limit)});
+  var words=el("textarea",{});words.value=s.words;
+  var tryName=el("input",{placeholder:"Try a name, e.g. B1TCH 2000"}),tryOut=el("div",{cls:"help"});
+  tryName.addEventListener("input",function(){clearTimeout(tryName.t);tryName.t=setTimeout(function(){if(!tryName.value){tryOut.textContent="";return}
+    api("POST","test-name",tryName.value).then(function(r){tryOut.textContent=r.hit?("Blocked by: "+r.hit+" (with the list as saved)"):"Allowed (with the list as saved)"})},300)});
+  m.appendChild(el("div",{cls:"card"},[el("label",{cls:"sw"},[appr,el("b",{text:"New uploads wait for my OK"})]),
+    el("p",{cls:"help",text:"On: a new or changed upload only joins the Community Arena after you press APPROVE (WAITING tab). Builds already in stay. Share codes still work between players."})]));
+  m.appendChild(el("div",{cls:"card"},[el("b",{text:"Reports before a build is taken down"}),lim,
+    el("p",{cls:"help",text:"That many different homes pressing REPORT takes a build down until you look at it (TAKEN DOWN tab)."})]));
+  m.appendChild(el("div",{cls:"card"},[el("b",{text:"Word filter"}),
+    el("p",{cls:"help",text:"Checked on AC name, pilot name and emblem when a build is uploaded (refused) and when the list is sent (left out). One per line. A plain word matches a whole word (cock catches COCK, not COCKPIT). End it with * to match anywhere, even inside words or split by spaces. Look-alike digits count (B1TCH = BITCH); repeated letters too. Lines starting with # are notes."}),
+    words,el("div",{cls:"row",style:"margin-top:8px"},[el("button",{cls:"btn",text:"STARTER LIST",onclick:function(){if(confirm("Replace the box with the starter list? (Not saved until you press SAVE.)"))words.value=s.default_words}})]),
+    el("div",{style:"margin-top:10px"},[tryName,tryOut])]));
+  m.appendChild(el("button",{cls:"btn amber",style:"width:100%",text:"SAVE SETTINGS",onclick:function(){
+    api("POST","settings",JSON.stringify({approval:appr.checked?1:0,report_limit:Number(lim.value),words:words.value})).then(function(){toast("Saved");loadStats()}).catch(function(e){if(e.message!=="key")toast(e.message)})}}));
+  m.appendChild(el("button",{cls:"btn",style:"width:100%;margin-top:24px",text:"SIGN OUT ON THIS DEVICE",onclick:function(){signOut()}}));
+}).catch(function(e){if(e.message!=="key")toast(e.message)})}
+if(KEY){api("GET","check").then(function(){api("GET","settings").then(function(s){SETTINGS=s;start()})}).catch(function(e){if(e.message!=="key"){$("login").hidden=false;$("loginmsg").textContent=e.message}})}
+else $("login").hidden=false;
+</script></body></html>`;

@@ -42,6 +42,19 @@ below differs a little, look for the closest one.
    For the game's updates to carry the Community Arena, put the same value in the GitHub repository as the
    Actions secret **`ACR_RELAY_ADMIN_KEY`** (docs/BUILDS.md, "How the list gets into an update").
 
+8. **Managing community builds**: open `https://acr-relay.surreal64.workers.dev/admin` on a phone or PC and sign in
+   with the `ADMIN_KEY`. Take down, delete, ban, word filter, reports, approval: docs/MODERATION.md.
+
+## Updates without the dashboard (once, about 5 minutes)
+After this, every change to `worker.js` on main goes live by itself (`.github/workflows/relay-deploy.yml`).
+1. Cloudflare: top right *profile icon* → *My Profile* → *API Tokens* → *Create Token* → template **Edit Cloudflare
+   Workers** → *Use template*. Under *Permissions* press *+ Add more*: *Account* · **D1** · **Edit**. *Continue to
+   summary* → *Create Token*, and copy the token (it's shown once).
+2. GitHub: the repository → *Settings* → *Secrets and variables* → *Actions* → *New repository secret*. Name
+   **`CLOUDFLARE_API_TOKEN`**, value: the token.
+3. GitHub: *Actions* → *Relay deploy* → *Run workflow* (main). Green = the relay runs the newest `worker.js`.
+The relay's `ADMIN_KEY` and its stored builds are kept; only the code is replaced.
+
 If the worker ends up with another address, build the game with `-DACR_RELAY_URL=<address>` (CI: the same
 in `.github/workflows/build.yml`), or set the `ACR_RELAY` switch to try it without a new build.
 

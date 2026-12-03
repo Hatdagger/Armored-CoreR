@@ -155,6 +155,11 @@ static void share_poll(garage_ui *ui, const garage_data *d) {
             relay_value(body, "error", why, sizeof why);   /* the relay's reason, if it gave one */
             for (char *c = why; *c; ++c) *c = (char)SDL_toupper((unsigned char)*c);
             if (status == 429) SDL_strlcpy(ui->share_msg, "TOO MANY UPLOADS TODAY. TRY TOMORROW.", sizeof ui->share_msg);
+            /* the relay's moderation (docs/MODERATION.md) */
+            else if (status == 403 && SDL_strstr(why, "NAME NOT ALLOWED"))
+                SDL_strlcpy(ui->share_msg, "A NAME IN THIS BUILD ISN'T ALLOWED. RENAME IT AND TRY AGAIN.", sizeof ui->share_msg);
+            else if (status == 403 && SDL_strstr(why, "UPLOADS BLOCKED"))
+                SDL_strlcpy(ui->share_msg, "UPLOADS FROM THIS SAVE ARE BLOCKED.", sizeof ui->share_msg);
             else if (status == 0) SDL_strlcpy(ui->share_msg, "COULDN'T REACH THE SHARING SERVER.", sizeof ui->share_msg);
             else SDL_snprintf(ui->share_msg, sizeof ui->share_msg, "THE SERVER REFUSED THE UPLOAD (%d%s%s).", status,
                               why[0] ? ": " : "", why);
@@ -180,7 +185,8 @@ static void share_poll(garage_ui *ui, const garage_data *d) {
             }
         } else {
             ui->share_state = BSH_FAILED;
-            if (status == 404) SDL_strlcpy(ui->share_msg, "NO BUILD HAS THAT CODE.", sizeof ui->share_msg);
+            if (status == 404 && body && SDL_strstr(body, "removed")) SDL_strlcpy(ui->share_msg, "THAT BUILD WAS TAKEN DOWN.", sizeof ui->share_msg);
+            else if (status == 404) SDL_strlcpy(ui->share_msg, "NO BUILD HAS THAT CODE.", sizeof ui->share_msg);
             else if (status == 0) SDL_strlcpy(ui->share_msg, "COULDN'T REACH THE SHARING SERVER.", sizeof ui->share_msg);
             else if (status == 200) SDL_strlcpy(ui->share_msg, "THAT ISN'T A BUILD THIS GAME CAN READ.", sizeof ui->share_msg);
             else SDL_snprintf(ui->share_msg, sizeof ui->share_msg, "THE SERVER SAID NO (%d).", status);

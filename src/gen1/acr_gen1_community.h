@@ -1,9 +1,10 @@
 /* The Community Arena (owner, 2026-12-01; docs/BUILDS.md): players' shared
  * builds as arena opponents. No OS calls.
  *
- *  - The list is the relay's newest uploads (GET /v1/builds?latest=100,
- *    owner only), fetched when an update is built and shipped inside it:
- *    nothing is fetched while playing. The relay already applies the
+ *  - The list is the relay's newest uploads. Each update ships one (fetched
+ *    when it is built), and opening COMMUNITY ARENA fetches the current one
+ *    (GET /v1/community, kept on the PC: src/platform/sdl3/arena.c), so the
+ *    owner's take-downs reach every game (docs/MODERATION.md). The relay already applies the
  *    duplicate rule (same player + same build id: the newer upload replaces
  *    the older one), so the list is one entry per player + build, newest
  *    first, at most 100: when a new one comes in the oldest drops off.
