@@ -45,7 +45,7 @@ ring `0x8008BA40`. MOONLIGHT (record 6) adds 15 sparks (`0x8008F250`, below). Th
 size 80 growing 2 a tick, colour (48, 128, 128) losing (2, 4, 4) a tick, 20 ticks, each with its own velocity:
 -32..31 on x and z, -40..-1 on y (up), no gravity.
 
-**Smoke trail** (`0x8008C7FC`, called every tick for every C shot): a kind 6 puff of sprite C +0x13 ... here
+**Smoke trail** (`0x8008C7FC`, called every tick for every C shot): a kind 6 puff (position jitter mask C +0x13), atlas
 sprite 293 (295 for record 6), size C +0x19 growing C +0x1A a tick, life C +0x1B ticks, colour 72 losing 8 a
 tick (update `0x8008C7B8`). Records 7 and 11 have size 0 and life 0 (no trail); record 6 has 160 / 32 / 4.
 
