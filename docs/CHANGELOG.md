@@ -2,6 +2,50 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-03: Community weapon fixes: weapon order, paired weapons, cannons, bomb dispensers, SP-EH / SP-E+ (rules 31)
+
+**Why.** Community reports (HexedShadowWolf, on 0.1-TEST.1051), traced in `claude/community-bug-triage.md` (project
+doc); the owner asked for the confirmed ones to be fixed.
+
+**Cause and now.**
+- **Missile arms were not the starting weapon; a right-side rocket or cannon came before a left-side missile.**
+  `demo_data.c` sorted the carried weapons by kind (gun, missile, blade), so every gun jumped ahead of every
+  missile. Now only the blade moves (to the end); the rest keep their slot order: arms / hand, back left, back right.
+- **AW-MG25/2 fired in a sideways row; WX-ED2 fired from the left only.** Every shot of a trigger left the one
+  measured muzzle, spaced 40 apart sideways. Now, for weapon arms and two-slot back units (`paired_muzzle` in
+  `acr_gen1_battle.c`), the shots alternate left and right, mirrored across the AC's middle from the measured
+  barrel; four shots go two a side, 8 units either side of the barrel (**by estimate**: the barrels themselves are
+  not measured). Applies to every paired weapon with 2 or 4 shots a trigger (AW-GT2000, AW-RF105, AW-RF120,
+  AW-XC5500, AW-XC65, AW-DC/2, WX-C/4 too).
+- **WC-IR24 fired four shells at once; WC-SPGUN had no lock-on.** A cannon's detail +2 is its base recoil (ACG1PLUS
+  mapping/parts-tables.md), but `demo_data.c` also read it as a gun's fire pattern (IR24's 50: four shots; SPGUN's
+  5: two shots, straight ahead, no lock). Cannons now always fire one shot a trigger and are only "straight" by
+  their sight flags.
+- **Bomb dispensers (WM-X5-AA, WM-X10, WM-X15-EX) did nothing.** Their range on the disc is 0 and a shot is removed
+  once past its range, so each bomb went on its first step. Now as ACG1PLUS mapping/weapon-effects.md 4: a trigger
+  takes one round and drops the record's bombs (8 / 16 / 4), each level along the facing with a random yaw (mask
+  511; 255 for the 4-bomb X15-EX), a quarter of the AC's own motion, falling 8 faster a step up to 500, ending on
+  the first thing it touches, gone after 100 steps. Drawn as the round glow (sprite 282, size 56). New weapon
+  fields `dispenser`, `dispenser_spread`; `dispenser_fire` in `acr_gen1_battle.c`. No re-import.
+- **SP-EH and SP-E+ did nothing.** Now as the menu compile does (ACG1PLUS mapping/stat-block.md): on energy weapons
+  in the arm, hand and back slots (not the blade), SP-EH makes the refire wait x 100 / 120 and SP-E+ the attack
+  x 115 / 100 (`demo_data.c`, beside SP-DEtq).
+- `ACR_REPLAY_RULES` 31 (online play needs both sides on this build; older replays don't play).
+
+**Seen** (headless, MoA import, test fight): AW-MG25/2 flashes at both arms and its shots meet at the target;
+WM-X10 takes one round a trigger and its bombs burst on the floor in front of the AC; AW-S60/2 listed first above a
+back grenade launcher. Tests: `test_gen1_battle` (paired shots left and right, a dispenser volley and its end);
+`ctest` 42/42. **Not checked:** on a real device; WC-IR24, WC-SPGUN, WX-ED2 and the two option parts on screen; a
+bomb's glow in flight; how close the bombs' fall is to the game's.
+
+**Not done.** WM-X15-EX's own explosion (model 10, with splash) and tint; AW-R/4's "one at a time, alternating
+sides" pattern (still fires from one point); the exact barrel points of four-barrel weapons.
+
+**Way back.** Revert this change. Piece by piece: the order: put the kind sort back in `demo_data.c`; paired shots:
+make `paired_muzzle` return 0; cannons: drop `kind == 2 ? 1 :` and put `kind != 1` back in the straight test;
+dispensers: delete the `FX_FAM_DISPENSER` block in `demo_data.c` (they go back to doing nothing); the option
+parts: delete the SP-EH / SP-E+ block.
+
 ## 2026-12-03: The camera no longer follows a target while a missile flies; solid weapons cost no energy (rules 30)
 
 **Why.** Community report (HexedShadowWolf, on 0.1-TEST.1051): after firing missiles, if the enemy left the lock

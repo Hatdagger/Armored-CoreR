@@ -1549,6 +1549,37 @@ static void gun_lock_tick(acr_gen1_battle *b, int i, const acr_gen1_weapon *w) {
 
 static int gimmicks_use(acr_gen1_battle *b, int i);
 
+/* A dispenser's volley (2026-12-03; see acr_gen1_weapon.dispenser). */
+static void dispenser_fire(acr_gen1_battle *b, int i) {
+    acr_gen1_fighter *f = &b->f[i];
+    const acr_gen1_weapon *w = &f->weapon[f->current];
+    const int32_t m = w->dispenser_spread, h = m >> 1;
+    for (int k = 0; k < w->dispenser; ++k) {
+        const uint16_t yaw = (uint16_t)((f->ac.yaw + (int32_t)(rnd(b) & (uint32_t)m) - h) & 4095);
+        int32_t dx, dy, dz;
+        vec_of(yaw, 0, &dx, &dy, &dz);
+        acr_gen1_shot *s = spawn_shot(b, i, f->current, 0, dx, dy, dz);
+        if (!s) break;
+        s->bomb = 1;
+        s->bomb_vy = (int16_t)(f->ac.vy / 4 / 64);
+        s->vx += (int32_t)((int64_t)(f->ac.vx / 4) * rate_n(b) / rate_d(b));
+        s->vz += (int32_t)((int64_t)(f->ac.vz / 4) * rate_n(b) / rate_d(b));
+        s->vy = per_step(b, s->bomb_vy);
+    }
+}
+
+/* Paired weapons (weapon arms, two-slot back units): the measured muzzle is
+ * one side's barrel, so the shots of a trigger alternate left and right,
+ * mirrored across the AC's middle (2026-12-03; they all left one point in
+ * a sideways row: AW-MG25/2's four in a line, WX-ED2's two from the left).
+ * Four shots: two a side, 8 units either side of the barrel (by estimate,
+ * the barrels themselves aren't measured). 0: not paired or no muzzle. */
+static int32_t paired_muzzle(const acr_gen1_fighter *f, const acr_gen1_weapon *w) {
+    if (!(w->mount == ACR_GEN1_MOUNT_ARMS || (w->mount == ACR_GEN1_MOUNT_BACK && w->back_side == 2))) return 0;
+    const int16_t *mz = f->muzzle_set ? f->muzzle : w->muzzle_ok ? w->muzzle : NULL;
+    return mz ? mz[0] : 0;
+}
+
 static void fighter_step(acr_gen1_battle *b, int i, acr_gen1_actions a, int ticks) {
     acr_gen1_fighter *f = &b->f[i];
     /* The blade button uses what is in reach first (a mission pickup, then
@@ -1648,7 +1679,15 @@ static void fighter_step(acr_gen1_battle *b, int i, acr_gen1_actions a, int tick
         az = (int32_t)((int64_t)az * acr_gen1_cos(p) / 4096);
         ay = -acr_gen1_sin(p);
     }
+    if (w->dispenser) {                      /* a volley of bombs, one round */
+        dispenser_fire(b, i);
+        if (w->ammo) --f->ammo[f->current];
+        f->cooldown = (uint16_t)(w->interval + 1);
+        f->hold_left = w->hold;
+        return;
+    }
     const int n = w->shots ? w->shots : 1;
+    const int32_t pair_r = n > 1 ? paired_muzzle(f, w) : 0;
     /* Modern: spread and bloom (ACR_GEN1_MODERN_SPREAD). */
     uint16_t aim_yaw = 0;
     int16_t aim_pitch = 0;
@@ -1675,7 +1714,12 @@ static void fighter_step(acr_gen1_battle *b, int i, acr_gen1_actions a, int tick
                 dy += (int32_t)(rnd(b) & (uint32_t)m) - h;
                 dz += (int32_t)(rnd(b) & (uint32_t)m) - h;
             }
-            const int32_t side = two_sides ? (p ? 20 : -20) : n == 1 ? 0 : (s * 2 - (n - 1)) * 20;
+            int32_t side = two_sides ? (p ? 20 : -20) : n == 1 ? 0 : (s * 2 - (n - 1)) * 20;
+            if (pair_r) {                    /* the mirrored barrel, less where the muzzle already is */
+                const int32_t ar = pair_r < 0 ? -pair_r : pair_r;
+                const int32_t at = (s & 1 ? ar : -ar) + (n > 2 ? (s & 2 ? 8 : -8) : 0);
+                side = at - pair_r;
+            }
             acr_gen1_shot *sh = spawn_shot(b, i, f->current, side, dx, dy, dz);
             if (sh) sh->fuse = fuse;
             if (p && w->pellet_ammo && w->ammo) --f->ammo[f->current];
