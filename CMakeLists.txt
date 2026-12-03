@@ -25,7 +25,8 @@ endif()
 # Core: no operating-system calls, so it ports to the Xbox (nxdk) unchanged.
 add_library(acr_core STATIC
     src/core/acr_clock.c
-    src/core/acr_pools.c)
+    src/core/acr_pools.c
+    src/core/acr_stick.c)
 target_include_directories(acr_core PUBLIC src/core)
 
 # Gen 1 (Armored Core, Project Phantasma, Master of Arena) rules.
@@ -47,6 +48,7 @@ add_library(acr_gen1 STATIC
     src/gen1/acr_gen1_rogue.c
     src/gen1/acr_gen1_coop.c
     src/gen1/acr_gen1_arena.c
+    src/gen1/acr_gen1_community.c
     src/gen1/acr_gen1_match.c
     src/gen1/acr_gen1_mspec.c
     ${CMAKE_CURRENT_BINARY_DIR}/acr_gen1_mspec_data.c)
@@ -76,7 +78,7 @@ endif()
 
 # Netplay: rollback over any packet link (no sockets in here, so it ports
 # to the Xbox's System Link later).
-add_library(acr_net STATIC src/net/acr_rollback.c src/net/acr_msg.c src/net/acr_brief.c src/net/acr_brief_words.c src/net/acr_upnp.c)
+add_library(acr_net STATIC src/net/acr_rollback.c src/net/acr_msg.c src/net/acr_invite.c src/net/acr_brief.c src/net/acr_brief_words.c src/net/acr_upnp.c)
 target_include_directories(acr_net PUBLIC src/net)
 target_link_libraries(acr_net PUBLIC acr_gen1)
 target_link_libraries(acr_gen1 PUBLIC acr_core)
@@ -120,8 +122,19 @@ enable_testing()
 add_executable(test_core tests/test_core.c)
 target_link_libraries(test_core PRIVATE acr_core)
 add_test(NAME core COMMAND test_core)
+add_executable(test_stick tests/test_stick.c)
+target_link_libraries(test_stick PRIVATE acr_core)
+if(NOT MSVC)
+    target_link_libraries(test_stick PRIVATE m)
+endif()
+add_test(NAME stick COMMAND test_stick)
 add_executable(test_battle_warn tests/test_battle_warn.c src/platform/sdl3/battle_warn.c)
 add_test(NAME battle_warn COMMAND test_battle_warn)
+add_executable(test_hud_look tests/test_hud_look.c src/platform/sdl3/hud_look.c)
+if(NOT MSVC)
+    target_link_libraries(test_hud_look PRIVATE m)
+endif()
+add_test(NAME hud_look COMMAND test_hud_look)
 add_executable(test_gen1 tests/test_gen1.c)
 target_link_libraries(test_gen1 PRIVATE acr_gen1)
 add_test(NAME gen1 COMMAND test_gen1)
@@ -195,6 +208,9 @@ if(Python3_Interpreter_FOUND)
              -DSRC=${CMAKE_CURRENT_SOURCE_DIR} -DBIN=${CMAKE_CURRENT_BINARY_DIR}
              -DTEST=$<TARGET_FILE:test_custom_stage> -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/custom_stage.cmake)
 endif()
+add_executable(test_gen1_community tests/test_gen1_community.c)
+target_link_libraries(test_gen1_community PRIVATE acr_gen1)
+add_test(NAME gen1_community COMMAND test_gen1_community)
 add_executable(test_gen1_garage tests/test_gen1_garage.c)
 target_link_libraries(test_gen1_garage PRIVATE acr_gen1)
 add_test(NAME gen1_garage COMMAND test_gen1_garage)
@@ -231,6 +247,9 @@ add_test(NAME brief COMMAND test_brief)
 add_executable(test_msg tests/test_msg.c)
 target_link_libraries(test_msg PRIVATE acr_net)
 add_test(NAME msg COMMAND test_msg)
+add_executable(test_invite tests/test_invite.c)
+target_link_libraries(test_invite PRIVATE acr_net)
+add_test(NAME invite COMMAND test_invite)
 add_executable(test_upnp tests/test_upnp.c)
 target_link_libraries(test_upnp PRIVATE acr_net)
 add_test(NAME upnp COMMAND test_upnp)
@@ -291,12 +310,22 @@ if(ACR_BUILD_GAME)
     set(ACR_GAME_SOURCES src/platform/sdl3/main.c src/platform/sdl3/demo_data.c src/platform/sdl3/demo_model.c
                    src/platform/sdl3/demo_stage.c src/platform/sdl3/demo_units.c src/platform/sdl3/gen2_ac.c src/platform/sdl3/garage.c src/platform/sdl3/hangar_scene.c src/platform/sdl3/hangar3d.c src/platform/sdl3/rogue.c src/platform/sdl3/arena.c src/platform/sdl3/controls.c
                    src/platform/sdl3/settings.c src/platform/sdl3/update.c
-                   src/platform/sdl3/battle_hud.c src/platform/sdl3/battle_warn.c src/platform/sdl3/net_link.c
-                   src/platform/sdl3/net_menu.c src/platform/sdl3/net_brief_ui.c src/platform/sdl3/split_menu.c src/platform/sdl3/partner_gate.c src/platform/sdl3/save_list.c
+                   src/platform/sdl3/battle_hud.c src/platform/sdl3/battle_warn.c src/platform/sdl3/hud_look.c src/platform/sdl3/net_link.c
+                   src/platform/sdl3/net_menu.c src/platform/sdl3/net_brief_ui.c src/platform/sdl3/net_relay.c src/platform/sdl3/net_lobby.c src/platform/sdl3/split_menu.c src/platform/sdl3/partner_gate.c src/platform/sdl3/save_list.c
                    src/platform/sdl3/fx.c src/platform/sdl3/sfx.c src/platform/sdl3/music.c src/platform/sdl3/menu_song.c src/platform/sdl3/ambience.c src/platform/sdl3/rogue_sound.c
                    src/platform/sdl3/disc_pick.c
                    src/platform/sdl3/vs_screen.c src/platform/sdl3/emblem.c
-                   src/platform/sdl3/missions.c src/platform/sdl3/ui_style.c src/platform/sdl3/mail.c)
+                   src/platform/sdl3/missions.c src/platform/sdl3/ui_style.c src/platform/sdl3/mail.c
+                   ${CMAKE_CURRENT_BINARY_DIR}/acr_community_data.c)
+    # The Community Arena list (data/community/arena.txt; the update build
+    # refreshes it from the relay first: tools/community/fetch.sh).
+    add_custom_command(
+        OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/acr_community_data.c
+        COMMAND ${CMAKE_COMMAND} -DIN=${CMAKE_CURRENT_SOURCE_DIR}/data/community/arena.txt
+                -DOUT=${CMAKE_CURRENT_BINARY_DIR}/acr_community_data.c -DNAME=acr_community_list
+                -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/acr_embed_text.cmake
+        DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/data/community/arena.txt ${CMAKE_CURRENT_SOURCE_DIR}/cmake/acr_embed_text.cmake
+        COMMENT "Building the Community Arena list in")
     # MAIL's update mail: the changelog's headings ("## date: title"), built in.
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/docs/CHANGELOG.md)
     file(STRINGS ${CMAKE_CURRENT_SOURCE_DIR}/docs/CHANGELOG.md ACR_CHANGE_HEADS REGEX "^## ")
@@ -333,6 +362,9 @@ if(ACR_BUILD_GAME)
     # CI passes the Actions run number so the PC updater knows its build.
     set(ACR_BUILD_NUMBER 0 CACHE STRING "Build number (CI run number; 0 = local build)")
     target_compile_definitions(armored-corer PRIVATE ACR_BUILD_NUMBER=${ACR_BUILD_NUMBER})
+    # The relay for OPEN LOBBIES and shared builds (relay/README.md); "" for none.
+    set(ACR_RELAY_URL "https://acr-relay.surreal64.workers.dev" CACHE STRING "Armored-CoreR relay address")
+    target_compile_definitions(armored-corer PRIVATE "ACR_RELAY_URL=\"${ACR_RELAY_URL}\"")
     if(ACR_GEN2)
         target_compile_definitions(armored-corer PRIVATE ACR_GEN2=1)
     endif()

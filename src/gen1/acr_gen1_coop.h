@@ -82,10 +82,25 @@ void acr_gen1_coop_lost(acr_gen1_coop *c);
  * stash emptied. 1 = ok. */
 int acr_gen1_coop_retry(acr_gen1_coop *c, const acr_gen1_rogue_world *w);
 
-/* The rejoin choice: `keep` 1 = the old AC (every stash part this player
- * saved and all their P are paid for it), 0 = a new random AC (free). */
-int acr_gen1_coop_rejoin(acr_gen1_coop *c, const acr_gen1_rogue_world *w, int p, int keep);
-/* What KEEP would cost: the stash parts and P. */
+/* The rejoin choice (user, 2026-12-02): KEEP the old AC for all of this
+ * player's P, or one of two new ACs for free. */
+enum { ACR_GEN1_COOP_NEW_A = 0, ACR_GEN1_COOP_KEEP = 1, ACR_GEN1_COOP_NEW_B = 2 };
+int acr_gen1_coop_rejoin(acr_gen1_coop *c, const acr_gen1_rogue_world *w, int p, int choice);
+/* The two new ACs on offer. */
+void acr_gen1_coop_rejoin_choices(const acr_gen1_coop *c, const acr_gen1_rogue_world *w, int p,
+                                  uint8_t out[2][ACR_GEN1_SLOT_COUNT]);
+/* ---- shared storage (2026-12-02) ----
+ * Every spare part (owned, not fitted) of either player sits in the stash,
+ * marked with whose copy it is. Either player equips (the copy changes
+ * hands; what comes off goes back in) or sells it (the seller gets the P).
+ * Parts bought go straight in. */
+void acr_gen1_coop_sync(acr_gen1_coop *c, int p);       /* stash = player p's spares */
+int acr_gen1_coop_pick_start(acr_gen1_coop *c, const acr_gen1_rogue_world *w, int p, int k);
+int acr_gen1_coop_buy(acr_gen1_coop *c, const acr_gen1_rogue_world *w, int p, int n);
+int acr_gen1_coop_sell(acr_gen1_coop *c, const acr_gen1_rogue_world *w, int p, int n);
+int acr_gen1_coop_equip_fit(const acr_gen1_coop *c, const acr_gen1_rogue_world *w, int p, int n, acr_gen1_rogue_offer *out);
+int acr_gen1_coop_equip(acr_gen1_coop *c, const acr_gen1_rogue_world *w, int p, int n, int put);
+/* What KEEP would cost: all the player's P (parts: 0 now). */
 int acr_gen1_coop_keep_cost(const acr_gen1_coop *c, int p, int *parts, int32_t *points);
 
 /* Player p's prize screen is waiting (after any rejoin choice). The screen

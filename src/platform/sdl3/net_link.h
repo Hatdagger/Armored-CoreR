@@ -140,6 +140,7 @@ int net_link_router(const net_link *l, int *ext_port);
 typedef struct net_found {
     char addr[64];            /* "192.168.1.20:7777", ready for --join */
     char name[NET_NAME + 1];  /* the host's AC */
+    char pilot[NET_NAME + 1]; /* the host's pilot (open lobbies; "" on the LAN list) */
     int stage;
     int coop_ai;              /* the host's mode: 0 VS, else co-op against that many AI */
     int rogue;                /* the host plays Rogue Arena co-op */

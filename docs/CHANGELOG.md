@@ -2,6 +2,967 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-02: Hits no longer drawn on an AC standing beside the wall that stopped the shot
+
+**Why.** Player report: attacks looked like they went through walls when standing beside one. No damage
+was taken, but the hit flash and chips showed on the AC, which was confusing.
+
+**Cause.** The fight was right (the wall stopped the shot). The effects (`fx.c` `shot_ended`) did not know
+what a shot ended on and guessed: any AC within 140 units of the shot's last stretch (looked for up to two
+and a half ticks ahead) got the hit flash and chips. An AC just behind a wall was inside that guess.
+
+**Now.**
+- The fight notes what every shot ended on: `acr_gen1_shot_end` in `acr_gen1_battle.h` (kind: gone / hit /
+  wall, who was hit, where it met the wall), kept in a ring of the last 64 (`b->shot_end`), read with
+  `acr_gen1_battle_shot_end(b, serial)`. Written in `shots_step` only. Not in the match hash and nothing in
+  the fight reads it: damage, replays and netplay rules are unchanged.
+- `shot_ended` draws from that note: a hit only on the AC or unit the fight says was hit; a wall hit exactly
+  on the wall (it was drawn half a step past where the shot was last seen, which could be through the wall).
+  A shot with no note (shot down, burnt out, split) is never drawn as a hit on an AC.
+- Mission units that are hit now get the hit flash on their body too (they got the wall flash before).
+- Test: `tests/test_gen1_stage.c` (an AC 150 behind the wall: the note says wall, no damage).
+
+**Not changed.** Splash blasts still reach through walls (as before; not part of the report).
+
+**Revert.** Revert this PR's merge (`git revert -m 1 <merge>`).
+
+## 2026-12-02: Rogue Arena preparation: straight into ASSEMBLY, shop by price, repository selling
+
+**Why.** Owner: GARAGE in Rogue Arena opened a menu before ASSEMBLY; the shop should always be in price order;
+selling needs its own button, with the shared inventory showing who brought each part and an extra
+confirmation for selling a partner's part.
+
+**Now.**
+- PREPARATION > GARAGE opens ASSEMBLY directly (`main.c` `RC_GARAGE` calls `garage_open_assembly`); B out of
+  ASSEMBLY returns to PREPARATION.
+- The shop is sorted by price, cheapest first (`shop_sort` in `acr_gen1_rogue.c`); when full, the oldest
+  prize (lowest batch) is dropped, not the cheapest. Test in `test_prep`.
+- STORAGE is now the REPOSITORY tab ("REPO"): co-op rows say BY P1 / BY P2 and the part pane says BROUGHT BY.
+  Square / X = SELL with a YES / NO (NO first); a part the partner brought asks a second time
+  ("<NAME> BROUGHT IT. SELL ANYWAY?"). SELL in the A pop-up uses the same confirmations.
+
+**Revert.** Revert this PR's merge (`git revert -m 1 <merge>`).
+
+## 2026-12-02: Rogue Arena rework: ASSEMBLY's CRT look, PREPARATION, pick 1 of 3
+
+**Why.** Owner: Rogue Arena's menus were cluttered and the belt pattern behind them distracting; make it look
+like GARAGE > ASSEMBLY, keep three panes (your AC / menu / next opponent; 2v2: both players / the pair), and
+change the flow after a win. Mockups: project doc `claude/rogue-arena-rework.md`.
+
+**Now.**
+- Look: every Rogue Arena screen sits in ASSEMBLY's green CRT window (`crt_back`, `crt_title`, `crt_front`,
+  `panel`, `crt_popup`, `crt_focus` in `rogue.c`, copied from garage.c's pop-up style). The belt tiles are gone.
+  New screens in `src/platform/sdl3/rogue_prep.inc`.
+- Hub: left your AC (3D, turning) with its weapons, centre NEXT BATTLE / PREPARATION / LADDER / STAGE / QUIT,
+  right the next opponent. Co-op: left both players, right the pair; PREPARATION P1 / P2 (online: your own).
+- After a win: a "+n P" notice in the middle, then PREPARATION (L1/R1: SHOP / GARAGE / STORAGE) until READY.
+  - SHOP sells only what came up as prizes: each win adds its prizes, they stay until bought (12 at most,
+    oldest dropped); too dear = greyed and struck through; RE-ROLL the newest win's prizes once for 1 P.
+    PASS is gone. Bought parts go to storage, never onto the AC.
+  - The right pane shows the highlighted part turning (main.c `rogue_draw_part`) with three numbers against the
+    fitted part; Triangle opens the full compare. The left pane shows your AC with the part fitted, the slots
+    it changes in amber.
+  - STORAGE = every spare part (owned, not fitted). A = EQUIP (what comes off goes back to storage) or SELL
+    (half its P, at least 1). Co-op: one shared storage; either player fits or sells any part; the seller gets
+    the P (rules `acr_gen1_coop_sync / _buy / _sell / _equip`).
+  - GARAGE opens the run's ASSEMBLY (co-op too, on the player's side); unequipped parts land in storage.
+  - Co-op on one PC: P1's preparation, then P2's; when both pressed READY the fight's VS screen comes up.
+    Online: READY in preparation is the hub's READY.
+- A new attempt starts with a pick of 1 of 3 ACs (`acr_gen1_rogue_start_choices / _pick_start`); co-op: the
+  same three for both players.
+- Co-op rejoin: three cards with the ACs drawn: KEEP (costs all your P, no parts any more), NEW AC A, NEW AC B
+  (free). `acr_gen1_coop_rejoin(choice)`: 0 new A, 1 keep, 2 new B.
+- Run files: a new `extra` list (start pick, shop); old runs load (nothing to pick, saved parts become storage).
+  Online messages: 'J' carries 0/1/2, 'T' fits from storage, new 'X' sell and 'K' start pick; 'D' also comes
+  mid-preparation.
+- Tests: `test_gen1_rogue.c` `test_prep`, `test_gen1_coop.c` `test_storage` (the keep test now expects P only).
+
+**Revert.** Revert this PR's merge (`git revert -m 1 <merge>`). The rules keep the old take / pass / swap calls,
+so the old screens can come back by reverting only `src/platform/sdl3/` (`rogue.c`, `rogue_coop*.inc`,
+`rogue_prep.inc`, `rogue.h`, `main.c`'s `rogue_draw_part`).
+
+## 2026-12-02: Partner invite messages (multiplayer step 1 of 6)
+
+**Why.** Owner: in multiplayer each player gets the full hub; either picks something and the other presses
+READY on a listing to start it together (docs/NETPLAY.md#partner-invites).
+
+**Now.** `src/net/acr_invite.{h,c}`: OFFER / CANCEL / READY / LAUNCH for arena, mission, Rogue Arena and
+Versus, safe against crossing messages; `tests/test_invite.c`. Built into `acr_net`. Nothing in the game calls
+it yet, so play is unchanged.
+
+**Revert.** Revert this PR's merge (`git revert -m 1 <merge>`), or drop `src/net/acr_invite.c` from `acr_net`
+and the `test_invite` lines in CMakeLists.txt.
+
+## 2026-12-02: The interceptor fires from the core's own point; its cone follows the view tilt
+
+**Why.** Owner: map where in the core the interceptor fires from; its cone follows where the core faces.
+
+**Found.** `0x800829E4` -> `0x80078888(ac, out, layout byte 0, layout byte 1, 1, 0)` -> `0x8005A8D4`: byte 0 = joint
+1 (the core's), byte 1 = body-model record 21 / 15 / 23 (two legs / caterpillars / four legs) = slot 1 from the
+top = the core's piece 0, and the point read is **point 1 of the core's point list**. XCA-00 and XXA-S0: centre,
+603 up and 250 ahead of the core joint; XCL-01: 530 up, 225 ahead. XCH-01 and XXL-D0 list only one point, so the
+game reads drawing data as point 1 (about 10,000 down and 14,000 ahead: as read, their interceptor would hardly
+ever see a missile; not confirmed in play). The cone (`0x80014E9C` returns pitch, then yaw): up / down against
+player block +0x218 (the view tilt), sideways against AC object +0x12 (the facing).
+
+**Now.**
+- `acr-import`: the core's piece 0 gets an `#intercept x y z` line; older imports get the models again (probe
+  XCA-00, mail "MISSILE INTERCEPTOR MUZZLES", bit 2048).
+- `demo_model_intercept`; `main.c` `fighter_intercept` (in `SETUP_FIGHTER`) measures it on the standing model, to
+  the 8-unit grid, into `acr_gen1_fighter.intercept_at` (hashed).
+- `intercept_tick`: range, angles and the red line from that point; the up / down cone against `ac.pitch`.
+  Without the point (XCH-01, XXL-D0, no model, tests) the old stand-in (launch height over the AC).
+- `ACR_REPLAY_RULES` 28, golden hash updated. Test: the cone follows the view tilt.
+- Left out: the core's lean with the view tilt and the walk's sway (the point is taken standing).
+Revert: drop the `fighter_intercept` call (the stand-in returns) and the `- f->ac.pitch` in the cone.
+
+## 2026-12-02: Missile homing and the interceptor checked line by line; the interceptor's red line
+
+**Why.** Owner: match the missiles to the game where we can; the interceptor had no visual (in the original a small
+red line shoots out at the incoming missile).
+
+**Found and changed** (VS engine, FDAT 209):
+- Homing (`0x80089424`-`0x8008951C`): the random wobble moves the aim -32..31 in pitch *and* yaw (ours: yaw only,
+  exactly +-32), then turns at the flight's rate. On the tick a missile leaves its cone it still turns toward the
+  target once.
+- Split children (`0x800893F0` -> spawner `0x8008B070`): keep the parent's velocity (as ours did) and start with an
+  ignition delay of 1 (ours 0).
+- Interceptor (`0x800829E4`): range is level distance within 5,000 (+-5,000 up or down); the counter AC +0x118 is
+  32-bit and only zeroed when the AC is set up (`0x80083690`), every look counts it down, and while it is odd it
+  looks without the chance roll. So after its first empty look it looks every other tick. It also shoots on the tick
+  it first finds a missile (ours waited a tick). `acr_gen1_fighter.intercept_burst` is now `uint32_t`.
+- The red line (`0x80082C80` / `0x80082D74` -> `0x8008A7C0`): a line object, colour FA3200, for its tick only: to
+  the missile on a hit (1 in 32), else 5,000 long toward it, off by up to 16 each way. `fx.c` draws it (6 wide,
+  solid). The battle sets `intercept_fired` / `intercept_from` / `intercept_to` / `intercept_seq` (not hashed).
+- Left out (`?`): the line starts at a joint (layout bytes +0x2A6 / +0x2A7, unmapped); here the launch height over
+  the AC. The pitch check is against level (the game's against AC object +0x12, which ACs don't use for tilt as far
+  as read).
+
+`ACR_REPLAY_RULES` 27 (golden hash unchanged). `test_gen1_ai_orig`'s rank-20 PP row moved from 7 to 9 AI wins of 10;
+its band is now 2-9. Revert: `git revert` this PR.
+
+## 2026-12-02: Missile exhaust ribbons drift back
+
+**Why.** Owner: add the trail drift left out this morning.
+
+**Found.** The vector `0x80088E4C` negates is the one the collision sweep (`0x80088BF8`) leaves holding the
+missile's step this tick. A segment's head (the missile's spot when laid) moves by -step every tick, its tail
+(the last segment's head, one drift on) by that segment's drift. So the trail streams backward from the missile
+as it fades, about twice as long as the path alone.
+
+**Now.** `fx.c` `ribbon_add` / `ribbons_age` move both ends (per-frame, scaled to the 22 Hz tick). Look only, no
+replay change. Revert: zero `va` / `vb` in `ribbon_add`.
+
+## 2026-12-02: Split missiles stop diving into the floor; missile trails as the game draws them
+
+**Why.** Owner: multi missiles' four smaller missiles keep crashing into the ground; and the smoke trails should
+look more like the original's.
+
+**Split.** At the split (VS `0x80089338`-`0x800893BC`) two of the four children get pitch -0x200. The game's
+pitch counts down positive (burn-out eases the nose to +0x400), ours counts up, so that is 45 degrees *up*.
+`missile_tick` subtracted it, sending half of every split 45 degrees down into the floor. Now added.
+`ACR_REPLAY_RULES` 26 (golden hash unchanged: no split missile in the fixed fight); test in `test_gen1_battle`.
+Revert: turn the `+ 0x200` back into `- 0x200` in `missile_tick`'s split block.
+
+**Trail.** The white dot line was a stand-in for the game's exhaust ribbon (`0x80088E4C` -> spawner `0x8008B4BC`,
+segment update `0x80089F6C`), now read: every other tick the motor burns, a segment from the last one's spot to the
+missile, drawn with atlas sprite 34 (the smoke cloud, flight +4), `size` wide (flight +6: 30 for small missiles,
+60 middle, 80 large; drawn 2 x size across like the billboards), added in grey 0x50 that loses 4 a tick, so it
+fades where it was left over 20 ticks. WM-AT (kind 5) has none. `fx.c` `ribbon_add` / `ribbons_age` and the
+draw before the shots; imports without the atlas keep the dot line. Left out (`?`): each segment's drift (a vector
+the caller hands in, not traced: none here). Rockets keep their smoke puffs.
+Revert: in `fx_update`'s missile branch, put back `if (missile_burning(s)) missile_trail(k, dt, 0); else memcpy(...)`.
+
+## 2026-12-02: The vertical missile steers during its climb again
+
+**Why.** Owner: WM-SMSS24 now hits Green Silo's ceiling, which the original's only does under a wall, and it
+didn't before today. The "climbs straight up until it lights" change (PR #224, from a clip read as a straight
+climb) took out the turn toward the target during the ignition delay; climbing straight for ~20 ticks while
+speeding up took it into the ceiling.
+
+**Now.** `missile_tick`'s kind-4 branch turns toward the target (with lead) at the flight's turn rate while
+coasting again, as the code reads (`0x80089168` -> `0x8008951C`). It still leaves straight up (the raised tube).
+The clip fits this too: the arc bends toward the camera's side, which looks straight-on from there.
+`ACR_REPLAY_RULES` 25; the test now checks it turns over before lighting. Revert: delete the `if (alive)` turn in
+that branch.
+
+## 2026-12-02: Missile tubes measured on each AC's own raised launcher
+
+**Why.** Owner: "fix the rest of the missiles". This morning's launch-tube change left out the launcher's own
+pose and used the two-legged launch height on every AC.
+
+**Found.** A selected one-slot missile launcher plays aim table 1 (right shoulder 2): its mount turns +512 about x
+(45 degrees, fixed, every one of the 72 sets). The game reads the tubes off that drawn pose, so the raise is part
+of every launch: WM-SMSS24's 45-degree back-leaning tube stands straight up (as the owner's side-view clip shows,
+now from the data), WM-PS-2 1 / 20 / 34 degrees up, WM-P4001 19 up and 19 out each side, MVG404 9 up, WM-X201
+level. Two-slot units (no aim table) and weapon arms point straight ahead. The tube points are the same in every
+set's copy; only the mount moves (quads about 30 units lower than two legs, caterpillars about 60).
+
+**Now.**
+- `acr_models_moa.c`: launcher pieces (back units' piece 0, weapon arms' 0 / 4) get `#tube` lines in their obj,
+  in the vertices' own space. `demo_model` loads them; `demo_model_tube` poses one as drawn.
+- `main.c` `fighter_tubes` (in `SETUP_FIGHTER`): each missile weapon's tubes measured on the fighter's own
+  model, standing with its aim table settled, to an 8-unit / 8-step grid (two kinds of machine agree online);
+  `acr_gen1_weapon.tubes_posed` = 1.
+- Parts files (`tubes v2`): one-slot back units' headings raised 45 degrees too, for when no model is loaded.
+- `launch_from_tube`: a straight-up tube leaves just short of vertical toward the target; a heading pushed past
+  vertical is turned round. This morning's WM-SMSS24 straight-up override is gone (the data gives it).
+- `acr_import_refresh`: parts without "tubes v2" and models without `#tube` in back-left 11's piece 0 are
+  imported again on the next start (mail "MISSILE LAUNCHER TUBES"). Tests updated to the raised data.
+- Still left out: the live aim (the raise is fixed, so one-slot launchers have none; nothing else tilts).
+Revert: drop the `fighter_tubes` call in `SETUP_FIGHTER` (the parts files' tubes then apply).
+
+## 2026-12-02: The vertical missile climbs straight up until it lights
+
+**Why.** Owner's side-view MoA clip of WM-SMSS24 (the camera side-on, the target off to the right): the missile
+leaves straight up and climbs for its whole ignition delay (about 20 ticks), then turns onto the target. The
+launch-tube change earlier today sent it along its model's tube (45 degrees up, leaning back), and the climb
+turned toward the target at the flight's turn rate, as the code (`0x80089168` -> `0x8008951C`) reads.
+
+**Now.** `acr_gen1_battle.c`: flight kind 4 leaves straight up over the facing from its tube's base
+(`launch_from_tube`), and before ignition flies on without turning; homing starts once lit. The clip wins over
+the static read (the delay-phase turn's target isn't understood yet). `ACR_REPLAY_RULES` 24; test added.
+Revert: drop the kind-4 block in `launch_from_tube` and restore the turn in `missile_tick`'s kind-4 branch.
+
+## 2026-12-02: Missiles leave along their launcher's own tubes
+
+**Why.** Owner, with four Master of Arena clips (MISSILE, TRIPLE, DUAL, MULTI): the launchers perform wrong. In the
+original a triple's three missiles climb out in a stacked fan, a dual's two fan out left and right in a V, and the
+others rise at the angle their box points before turning onto the target. Ours left every missile pointed straight
+at the target (the launch had a "until the tube vertices are read" stand-in).
+
+**Found** (VS `0x800815A4` -> `0x80078888` -> `0x8005A8D4`): each missile starts at tube n's base and heads along
+the tube. The tubes are two points each in the launcher piece's point list (the piece record's 7th word: base at
+list + 8 + 32n, tip at list + 24 + 32n), on the muzzle joints from layout bytes 18-33 (two-legged left back = node
+18 / slot 4 = back-left piece 0). Heading = tube + a quarter of the lock's direction to the target (lock slot
++0x18 / +0x1A) + the random spread; launcher model 6 (XCS-9900) also tilts 0xC0 up (`0x80081788`). From the disc:
+WM-PS-2 46 / 65 / 79 degrees up; WM-P4001 59 up, 36 out to each side; MVG404 / 802 54 up; WX-S800/2 and the weapon
+arms straight ahead; WM-SMSS24 45 up, backward; WX-S800-GF 0 / 20 / 36 up, fanned out.
+
+**Now.**
+- `acr-import` (`acr_parts_moa.c` `write_tubes`): missile parts get `tubes_left` / `tubes_right` = [count, then
+  per tube right, up, ahead (world units from the feet, two-legged bind pose), pitch, yaw (4096 a turn, from the
+  facing)]. One-slot units: one list per shoulder; two-slot units and weapon arms: A left, B right.
+- `acr_import_refresh`: imports whose WM-PS-2 file lacks `tubes_left` get the part tables again on the next start
+  (bit 1024, mail line "MISSILE LAUNCHER TUBES").
+- Game: `acr_gen1_weapon` gains `tubes[2]`, `tube[2][3][5]` (`demo_data.c` loads them); `launch_from_tube` in
+  `acr_gen1_battle.c` launches from them; with no tubes (older import, tests) the old stand-in runs.
+- `ACR_REPLAY_RULES` 23; test `test_gen1_battle` checks a triple's three headings and a dual's V.
+- Left out: the back units' own aim tilt (tubes are taken at the bind pose, turned with the facing), and the
+  base height on four legs / caterpillars (the two-legged one is used).
+Revert: make `launch_from_tube` return 0 (or drop its call in `missile_fire_tick`); the import lines are harmless.
+
+## 2026-12-02: Garage turntable: cannons on four legs and caterpillars lean 45 degrees
+
+**Why.** Owner's MoA clips: in the garage, a quad's or tank's grenade launcher leans about 45 degrees; ACR showed
+the battle stowed pose (lying over the shoulder). The menu module (FDAT 206) builds the garage AC from its menu
+models and places each part in `0x80081550`: when the legs are 21 or higher (four legs, caterpillars) and a back unit
+is 28..51 but not 47, it turns it by x 512 (`0x80081B00` legs check, `0x80081B94` the angle). Two-legged ACs keep
+their back units upright.
+
+**Now.** `demo_model_garage_pose` (`demo_model.c`) applies that rule to the set's own copy: the back unit's pivot
+(first joint of aim table 1 / 2) goes to its cannon-stance rest (table 3 / 4) - 1024 + 512, i.e. 45 degrees forward
+of upright. Only the GARAGE > ASSEMBLY / PAINT turntable (`draw_garage_ac`) uses it; battle, hangar and previews
+are unchanged. No re-import. Revert: `git revert` the merge, or put `demo_model_draw` back in `draw_garage_ac`.
+
+## 2026-12-01: Back units drawn from the AC's own set (quad and tank cannons)
+
+**Why.** Owner: on four-legged and caterpillar ACs the cannons stood straight up, folding barrels hung inside the
+forearms, and shots left from the wrong place. Their MoA clips (quad and tank with WC-GN230) show the launcher
+lying level over the shoulder, pointing forward, until it's selected, then tilting up. Cause: every set file holds
+its own copy of each back unit, built for its skeleton, and `acr-import` exported only the first set's (a
+two-legged one, cannons upright) for every AC.
+
+**Now.**
+- `acr-import` (`acr_models_moa.c`, new `export_variants`): back units also export each set's copy when it differs
+  from the default, to `models/back-*/NN/set-MM/` (pieces, materials, joints; the texture stays one folder up),
+  and `part.toml` maps each such set: `variant_NN = "set-MM"`. 8 kinds over the 72 sets.
+- Game (`demo_model.c` `load_part`): loads the copy for the AC's set; imports without the lines load as before.
+- No change to the match or the aim code: the same aim tables now pose the right meshes.
+**Needs a re-import** (SETTINGS > RE-IMPORT DISC) to take effect. Revert: drop the variant lines' use in
+`load_part` (or re-import with the previous `acr-import`).
+
+## 2026-12-01: Missile locks spread over several targets; the cursor slides onto the target and vanishes; a marker per enemy
+
+**Why.** Owner, comparing our multi missile with Master of Arena's (same FCS, clips): in the original the diamond
+slides onto the enemy's middle and disappears when the lock is made; every enemy in view gets a marker with its
+distance until it's locked; and missiles can spread onto several targets if the FCS allows it. Ours kept the diamond
+up (wandering beside the enemy, aimed at its feet from our feet) and put every lock on the one main target.
+
+**Now.**
+- `acr_gen1_battle.c` `missile_lock_tick`: each lock keeps its own target (new fighter fields `lock_on[]`, `seek1`).
+  The cursor heads for the enemy in the inner box with the fewest locks (main target first on a tie, then the
+  nearest; one already locked needs only the outer box, as before), aimed at its middle from the muzzle
+  (`sight_angles_to`, as the gun lock). After each lock it's back in the centre and hidden (`seek1` = 0) until it
+  heads out again; with every lock taken there's no cursor. A lock drops only when its own target leaves the outer
+  box or dies (SP-JAM: 5% a tick per jammer target). A lone enemy takes all the locks, as before. How the original
+  orders locks across several targets isn't mapped (the VS engine only had two ACs): fewest-locks-first is ours.
+- Volleys: each fires at its own lock's target (`launch_missile` takes the target; the main target if that one is
+  gone). Retarget: a new main target drops only the gun lock now; missile locks stay (each is checked per tick).
+- New API `acr_gen1_battle_locks_on`, `acr_gen1_battle_seek`, `acr_gen1_in_lock_box_of`; match hash takes the new
+  fields.
+- HUD (`main.c`): the diamond only while `acr_gen1_battle_seek` >= 0; with a missile selected, every enemy in the lock
+  box (ACs and mission units) gets its own marker: green distance until locked, red LOCK with its own numbered boxes
+  once locked.
+- **Changes the match**: `ACR_REPLAY_RULES` 22 (also covers the energy-per-shot change), goldens updated; older
+  replays are refused and both online PCs need this build.
+- Tests: `test_gen1_battle` (two enemies, 4 locks: 2 each, main target first, cursor hidden after each lock and when
+  full, one leaving the box drops only its locks).
+- Revert: restore `missile_lock_tick` / `launch_missile` / the retarget drop from git, the HUD's old diamond
+  condition (`tg_alive && acr_gen1_in_lock_box`) and the single marker; rules back to 21 with the old goldens.
+
+## 2026-12-01: Energy cost paid shot by shot: paired weapons fire one side at low energy
+
+**Why.** Owner, confirmed in Master of Arena (clip of AW-XC5500 plasma cannon arms): at full energy both arms fire
+together (ammo -2 a trigger); with the bar in the red only one arm fires (ammo -1 a trigger), and shooting alone
+never locks the bar.
+
+**Now.** `acr_gen1_battle.c`: new `pay_shot` takes each shot's `energy_per_shot` (bar not locked, energy strictly
+above the cost) inside the fire loop, per shot of a multi-shot trigger (weapon arms, fire pattern 1) and per side of
+a two-sided pair (WG-XW11); the first that can't pay stops the rest. Replaces the once-a-trigger charge from the
+entry below. **Changes the match.** Revert: take the cost once before the loop, as in that entry.
+Tests: `test_gen1_battle` (pair and weapon arms at full and low energy).
+
+## 2026-12-01: Play-test fixes: co-op spectator view, TIME UP with no clock, player 2 and doors, energy weapon cost
+
+**Why.** Owner's local play-test (Windows + Android connected) found four bugs: in Rogue Arena co-op a downed
+player's view of their partner showed their own AC laid over the partner; every result said TIME UP although the
+Arena / Rogue Arena have no timer; in split-screen co-op player 2 couldn't open the doors in MoA's first mission;
+energy weapons cost no energy and still fired in forced charging.
+
+**Now.**
+- **Spectator view** (`main.c`, per-view draw): the followed AC is drawn with its own fighter (`cam_`) instead of
+  the viewer's model, and the "every other AC" loop skips `cam_` instead of `view`, so the viewer's own wreck shows
+  where it fell. Presentation only. Revert: `draw_ac(view, ...)`, skip `j == view`, crouch from `battle.f[view]`.
+- **TIME UP** (`main.c`, round-over HUD): shown only when a clock actually ran (`g_round_clock && round_ms <= 0`);
+  online it reads the match's own `time_up` flag (`net_rb.cur.time_up`). No-limit fights start `round_ms` at 0 (the
+  online co-op rules), which made it show on every result. Presentation only.
+- **Doors and lifts for every player** (`acr_gen1_battle.c` `gimmicks_tick`, `acr_gen1_gimmick.c`): new
+  `acr_gen1_gimmicks_tick_n` / `acr_gen1_lifts_tick_n` take several positions; a door / button / lift counts as
+  approached when any is near, and stays open while any is in the way. Fighter 0 always counts; other fighters count
+  when they're on fighter 0's team and standing (co-op player 2; never an enemy AC). The blade's 0x8100 to doors goes
+  out from each of them, with `gim.swinging` now a bit per fighter. The one-player functions are unchanged
+  wrappers. **Changes the match** (both online PCs need the same build). Revert: call the one-player functions with
+  fighter 0's position as before.
+- **Energy per shot** (`acr_gen1_battle.c` weapon fire, new weapon field `energy_per_shot`): the disc's weapon
+  detail +0xA (already in every part file as `energy_per_shot`, no re-import), x 3 / 4 with SP-DEtq (stat-block
+  +18). A trigger needs the bar not locked (forced charging) and energy strictly above the cost, then takes it once:
+  the blade's mapped rule (blade.md 6); the original's own gun check isn't mapped yet, so per trigger rather than
+  per pellet, and the strict "above" are taken from the blade. Solid weapons (cost 0) are untouched. WC-IR24 (4,800)
+  pays both ammo and energy. `no_overdrain` opponents fire down to 1 as the blade does. **Changes the match.**
+  Revert: drop the two `energy_per_shot` blocks in fire.
+- Tests: `test_gen1_gimmick` (player 2 opens a door alone, it holds while either is in the way),
+  `test_gen1_battle` (cost taken, no shot while locked or at/below the cost, solid guns unaffected).
+
+## 2026-12-01: Missiles and model shots drawn as the game's models; missile exhaust flares and sounds
+
+**Why.** Owner: continue the weapon visuals from `docs/research/gen1-explosions.md` (Master of Arena disc):
+missiles as their body model with the flight table's exhaust flares, the ignition sound and the flight loop, the
+in-flight models of grenades, rockets and laser cannons, and a check of the explosion sphere's size.
+
+**Now.**
+- `acr-import` writes `fx/shots.txt` (missile flight table: body model and exhaust flare; C shot table: model,
+  scale, rigid). Imports without it get it on the next start (bit 512, mail "MISSILE AND SHOT MODELS").
+- `fx.c`: missiles draw effect model 48; C model shots and timed shells their model (49 grenade shells, 53 / 54
+  rockets, 56 laser cannons, also 60 / 65) at a quarter of the model's units like the ACs (rigid C records 6, 7,
+  11, 12 also x C +2 / 4,096), pointing along the model's -z; solid faces lit by a fixed light, the rest added.
+  The old plume / blob stand-ins only draw when a model is missing. Each tick a missile's motor burns: the flight
+  table's flare (white 35 x 40 small, orange 36 x 100-200 large, blue 37 for kind 12), 2 x size across (the
+  billboard draw `0x80064C68`); none for WM-AT. The white dot line now only while the motor burns.
+- `sfx.c`: missiles sound (sound 2, #18, at 110) when the motor lights, not at launch (the vertical missile at
+  both; a split's four children silent; units' missiles unchanged), and hold the flight loop (sound 12, #19) at 60,
+  heard to 4,000, with a Doppler pitch, while the motor burns.
+- Explosion sphere size checked: scale / 4 world units is right (the draw goes through the quarter view matrix
+  `0x801A9AF0`); unchanged.
+- Presentation only: the fight, replays and online play are unchanged.
+
+**Way back.** Revert the commit; `fx/shots.txt` is then ignored.
+
+## 2026-12-01: The aiming guide (manual-aim reticle) for rockets and the other sight bit 1 weapons
+
+**Why.** Owner: rockets' manual aiming reticle, researched in ACG1PLUS (`docs/research/mapping/manual-reticle.md`,
+PR #57), then added here. Until now a rocket showed no sight at all.
+
+**Now.**
+- `acr_gen1_aim_guide` (battle): for a weapon with sight bit 1 (rockets WR-S50 / S100 / M50 / M70 / L24, WR-RS7,
+  WG-FG99 flamethrower, WRR-10 mines; with the lock box: the energy back cannons, AW-RF105 / RF120 / XC5500 / XC65,
+  AW-R/4, WX-ED2, WX-C/4) three dashes 300 across, 2,048 apart, at 1,024 + 1,024 x step ahead, step 1-4 by the
+  tick (they march outward). Straight down the facing at the view tilt; toward the target when a non-straight
+  weapon has it in the lock box. None for missiles or a stowed cannon. Presentation only: the match is unchanged,
+  so online play is not affected.
+- `main.c` draws them in the game's colour 12 (80, 10, 10), additive (new `acr_hud_line_add` in both renderers),
+  from the same point as the sight's frame; DISPLAY > LOCK SIGHT thickens them like the sight. Modern controls:
+  with hard lock only, as the sight.
+- Part files' `sight` bit 1 read into the new weapon field `guide` (no re-import needed).
+- `tests/test_gen1_battle.c`: positions, the 4-step loop, the view tilt, bending toward a target, no guide for
+  rockets' lock or missiles.
+- Checked in the sandbox (MoA test import, WR-M50): faint red dashes ahead of the AC.
+
+## 2026-12-01: The game's no-radar screen; two-legged cannons stowed with the FCS off until knelt
+
+**Why.** Owner: the no-radar graphic should match the original (mapped in ACG1PLUS); a two-legged AC's cannon
+should be stowed on the backpack with no FCS sight or aimer until the AC is ready to fire, stowed again when it
+moves, with no lock-ons meanwhile (the blade still tracks as usual).
+
+**Now.**
+- **No radar** (`battle_hud.c`): the game's own no-radar screen (PP `0x80087534`, ACG1PLUS
+  `docs/research/mapping/radar.md` §5b): a plain square frame 47 x 48 with a dot in the middle, HUD sheet (1, 73)
+  palette row 501 (= our `hud-1.png`), drawn where the radar screen goes with the same tint and blend (follows HUD
+  COLOR). Replaces our red X. Our own outline isn't drawn then (the picture is the frame); no blips; the boundary
+  lines at 5,000 as before.
+- **Cannon out of its stance** (any back weapon with the stance rule: two legs not fully knelt, four legs in the
+  air; caterpillars and Human PLUS never): `acr_gen1_battle.c` drops every lock (gun and missile) each step and
+  `acr_gen1_aim` returns no aim table, so the cannon keeps the animation's stowed pose (the kneel animation raises
+  it). `main.c` draws no FCS sight, no lock marker and no missile cursor then. Once fully knelt everything comes
+  back; moving stands the AC up and it is stowed again. Blade tracking (`f->target`) is untouched.
+  - This changes the match (locks), so both players need this build online.
+- Test aids: `--head N` and `--back-r N` (255 = none) for AC TEST (e.g. `--back-r 255` = the starting AC with no
+  radar). `tests/test_gen1_battle.c`: standing with a cannon has no lock and no aim table; still none while going down.
+- Checked in the sandbox (MoA import): no-radar screen; a standing biped with WC-ST120 shows the cannon upright on
+  the back and no sight.
+
+**Not in this change: four legs / caterpillars' cannon pose and muzzle side.** See the project doc
+`claude/cannon-pose-quads-tanks.md` (findings so far; needs mapping in ACG1PLUS first).
+
+**Way back.** Revert this merge.
+
+## 2026-12-01: HUD COLOR, LOCK SIGHT and AUTO SAVE options (community requests)
+
+**Why.** Owner, passing on players' requests after v0.3.x: a choice of HUD colours (replacing the green, red
+staying red), a thicker FCS lock sight option that doesn't make the lock area bigger, and a way to turn auto
+save off (on stays the standard).
+
+**Now.**
+- **SYSTEM > DISPLAY > HUD COLOR**: GREEN (standard, as before), CYAN, BLUE, PURPLE, PINK, WHITE. Every green of
+  the fight HUD takes the colour, each shade keeping its own brightness: AP digits, ENERGY and its bar's green
+  part, compass, radar frame and back, the other weapons' list, REC, HIT, the unlocked lock sight and gun /
+  missile markers, READY / GO, a teammate's name. Never changed: anything red (locks, low AP, empty weapons, the
+  energy red zone, the radar's limit line), the yellow selected weapon and hints, the orange warning boxes, the
+  radar's height-coloured blips and teammates' light blue. No yellow, orange or red choices for that reason. Blue,
+  purple and pink are made paler and brighter so small text stays readable at 240p. Pink leans magenta to stay
+  clear of the red low-AP digits. Local only: never sent to the other player.
+- **SYSTEM > DISPLAY > LOCK SIGHT**: SMALL (standard: the game's hairline), MEDIUM, LARGE. The sight's outline
+  is drawn where it always was; MEDIUM and LARGE fill a band 1 / 2 PS1 pixels wide **inside** it (at least 2 / 4
+  real pixels on any screen, so 2 / 4 lines on a 240p CRT), so the lock area on screen is exactly the same size.
+  Drawing only: the lock test (`acr_gen1_in_lock_box`) is untouched. Modern controls' smaller sight follows too.
+- DISPLAY shows a sample under the page: the sight unlocked (HUD colour) and locked (red), at the chosen size.
+- **DATA > AUTO SAVE: ON / OFF** in the hangar menu (and SYSTEM's page list). A flips it. **On** (standard):
+  saves itself as before. **Off**: the garage, shop, emblem, paint, mission and arena results no longer write
+  the save; the hangar menu shows NOT SAVED (top right) until DATA > SAVE, NEW GAME, or turning AUTO SAVE back on
+  (which saves at once). Quitting or DATA > LOAD goes back to the last save, arena ranks included: with it off,
+  the game's start reads the ranks from the save rather than `arena.toml` (which the arena still keeps up to
+  date while playing).
+  - Not covered: player 2's split-screen save (no SAVE screen of its own, so it always saves itself); the
+    Rogue Arena run (own file, saved per fight), Community Arena record, mail, settings and controls.
+  - Split screen, "player 1 left": player 1's unsaved changes are dropped (their save waits as it was last saved).
+- Kept in `settings.toml`: `hud_color` (0-5), `lock_sight` (0-2), `auto_save` (0/1). Older files have none:
+  standard values.
+- Code: `src/platform/sdl3/hud_look.c/.h` (colours, sight band; no SDL), `battle_hud_sight` (`battle_hud.c`),
+  `settings.c` (rows, sample), `garage.c` (`M_AUTOSAVE`, `menu_name`, NOT SAVED), `main.c` (`hangar_autosave`,
+  `hangar_touched`, `arena_from_save`, `GC_AUTOSAVE`). Test: `tests/test_hud_look.c` (standard green unchanged,
+  other colours not green / not red / readable, band always inside the outline at the right width).
+- Checked in the sandbox (software GL, MoA import, 640x480): DISPLAY page and sample; AC TEST fights in all six
+  colours with LARGE (outer edge on the same pixel row as SMALL); auto save off: emblem change leaves the save
+  file unchanged and shows NOT SAVED, turning it back on writes it.
+
+**Way back.** Revert this merge. Settings files keep the three lines; older builds ignore them.
+
+## 2026-12-01: Explosion spheres; large, vertical and WM-AT missiles blast
+
+**Why.** Owner: weapons that explode didn't seem to explode, notably the grenade launchers, WM-AT and the vertical
+missiles. The disc ends them in a 3D explosion model (a growing fire sphere); ACR drew a small sprite fireball for
+the grenades and only the hit flash for the missiles, and those missiles had no blast at all.
+
+**Now.**
+- **Looks.** acr-import writes the VS engine's effect models (FDAT 205, bank slots 48-65) as `fx/model-NN.txt`;
+  slot 50 is the explosion sphere. Every blast in the fight is drawn as that sphere, additive with the fire
+  picture, at a random turn, growing and fading by its explosion record (MoA table `0x8009332C`, update
+  `0x8008A33C`): #0 15 ticks (WG-PB26, AW-DC/2, WC-GN230, WC-IR24; the timed shells three of them, 3 ticks apart),
+  #5 10 ticks (medium model shots, missiles), #18 20 ticks (WM-AT). Drawn at the splash's radius (scale / 4); the
+  game's draw may make it bigger (`docs/research/gen1-explosions.md`). The sprite fireballs stay for imports without
+  the models; flash words are unchanged.
+- **Fight.** Missiles of flight kinds 2-7 (WM-L201, WM-X201 / XCS-9900 before they split, WM-SMSS24, WM-AT) end in a
+  blast where they hit (MoA `0x800896A0` -> `0x8008C50C`): record 5, WM-AT record 18 (out to about 3,700), with
+  attack / 8 and impact / 4; the shooter can be caught, as with the other blasts. Small missiles and a split
+  missile's four children don't.
+- Older imports get the models on the next start (mailed as "EXPLOSION MODELS"); no re-import needed.
+- **Weapon arms.** AW-DC/2 (arm grenade, record 0) and AW-XC5500 (record 5) get the spheres like the other model
+  shots. **AW-XC65** (the plasma arm) now bursts into a medium sphere (record 11, sized as #5) with attack / 8 when
+  its shot ends on a wall or the floor; a hit on an AC stays its plain hit (MoA energy shot update `0x8008D68C`:
+  only the smoke-cloud shot, sprite 34, does this). AW-RF105, AW-RF120 and AW-R/4 have no explosion model on the
+  disc (their hit is the fireball flash), unchanged.
+- **Timed shells in flight** (WC-GN230, WC-IR24): the white lens flare (sprite 35, size 500) sits on the shell
+  every tick (MoA shell update `0x80089C70`), on top of the warm glow; no smoke trail (the disc makes none).
+- **Timed shell sounds**: fired at 120 (was 110), and the burst is the big explosion at 127 (was 70). WC-IR24's
+  burst made no sound at all (its type, LASER CANNON, wasn't on the blast list). The disc has no separate flight
+  sound: what plays through the flight is the 1.2 s cannon-shot sample (#12) from firing.
+- Testing aid: `ACR_HOLD` fire value 2 presses and lets go every 0.4 s (missiles, semi-auto cannons).
+
+**Replays / online.** `ACR_REPLAY_RULES` 20 -> 21; both players need this build.
+
+**Way back.** Revert this commit. Fight only: `spawn_blast`'s missile branch (`acr_gen1_battle.c`) and rules 20.
+Looks only: the `g_dome_tris` early return in `model_blast` and the `domes_draw()` call (`fx.c`).
+
+**Checked.** All test suites; new test (WM-AT-style missile blasts as #18 for about attack / 8 more, a small
+missile doesn't). Headless frames of WC-GN230, WM-AT and WM-SMSS24 on map 00. Not play-tested.
+
+## 2026-12-01: Windows: no console window for curl during online play
+
+**Why.** Owner's tester (Windows, hosting a lobby): a black `C:\Windows\SYSTEM32\curl.exe` window kept popping up
+over the game. The relay's requests (`net_relay.c`: lobby list, hosting, joining, build sharing, Community Arena
+uploads) start curl through SDL with their own pipes. That works, unlike the updater's old launch, but Windows
+gives a console program started by a windowed one a console window unless told not to, and a hosted lobby asks
+the relay every few seconds.
+
+**Now.** On Windows the relay's curl starts with SDL's background option, which sets `CREATE_NO_WINDOW`. That
+option also reports exit code 0 always; a failed request is still seen from curl's status line (000 = no answer).
+`--update-selftest` now also sends two harmless relay requests (the lobby list, and a join to a lobby that can't
+exist, which proves a request body arrives) and the build runs them on Windows and Linux; a relay failure there
+is a warning, not a failed build.
+
+**Way back.** Revert this merge (the windows come back; requests work either way).
+
+## 2026-12-01: Windows updater could not start any program
+
+**Why.** Owner: after the fallbacks (below), build 931 on Windows said "COULD NOT REACH GITHUB (NO CURL OR
+POWERSHELL FOUND)". Windows always has both, so the fault was the launch itself: `SDL_CreateProcess` passes the
+game's standard handles to the program by default (DuplicateHandle of GetStdHandle()), a windowed game started
+from Explorer or Steam has none, and the call fails before anything starts. This was the cause of the first
+report too. (The relay's curl sets its own pipes, so lobbies and build sharing were never affected.)
+
+**Now.** `update.c`: on Windows the updater's helpers (curl, PowerShell, tar, rmdir, the swap script) start through
+`CreateProcessW` with `CREATE_NO_WINDOW`: no handles needed, no console window over the game, real exit codes.
+The swap script runs hidden, so it waits with `ping` instead of `timeout` (which needs a console) and gives xcopy
+`<nul` (it needs a standard input). New
+`armored-corer --update-selftest [report.txt]` does the check, download and unpack without a window; the build
+runs it on Windows and Linux after the tests (three tries), so a broken updater fails the build.
+
+**Also fixed: Linux crash on the update check (builds 927-934, v0.3.1's Linux build included).** The 2026-12-01
+change below gave `SDL_PROP_PROCESS_CREATE_ENVIRONMENT_POINTER` the environment's list of strings where SDL wants
+the `SDL_Environment` itself, so opening SYSTEM > SETTINGS > UPDATES on Linux / Steam Deck crashed the game. The
+self-test found it on its first run. Those builds can't update themselves: download the new build by hand once.
+
+**Way back.** Revert this merge (the updater on Windows then fails as before, and Linux crashes on the check). To drop only the build's check,
+remove the "Updater self-test" step from `.github/workflows/build.yml`.
+
+## 2026-12-01: START rematches after a VS / split-screen round
+
+**Why.** Owner (split screen): after TIME UP the screen said "START TO RESET", but Start did nothing and both
+players were stuck. Offline, Start only paused during a fight; the reset on Start was in the `--test` build only.
+
+**Now.** `main.c`: offline, outside the Arena / Rogue Arena / missions (`g_rogue_fight` 0), once the round is over,
+Start (without Back held) or Enter restarts the fight on the same stage (`SETUP_FIGHTERS`), and a fight song plays
+again (`g_fight_song_again`). Still ignored for the result screen's first 2 seconds. Esc / Back + Start still leave.
+
+**Way back.** Revert this merge.
+
+## 2026-12-01: PC updater: fallbacks and real error messages
+
+**Why.** Owner: SYSTEM > SETTINGS update check on a PC build (0.1-TEST.866) showed "COULD NOT REACH GITHUB (IS
+CURL INSTALLED?)" while the desktop-latest release and its version.txt were there. Any curl failure gave that one
+message, and only curl was tried.
+
+**Now.** `update.c`: helper programs (download tools, tar, rm) start on Linux without `LD_PRELOAD` /
+`LD_LIBRARY_PATH`, which Steam sets to its own libraries and which can break the system's curl. Downloads try curl,
+then wget, then python3 (Linux), or curl, System32's curl.exe, then PowerShell (Windows). The message now says why
+(e.g. "NO INTERNET / DNS, CURL 6", "SSL / CERTIFICATE, CURL 60", "NO CURL, WGET OR PYTHON3 FOUND"), and each failed
+tool is logged. Android's updater is untouched.
+
+**Way back.** Revert this merge (curl only, the old message).
+
+## 2026-12-01: SP-MODERN shelved
+
+**Why.** Owner: take the modern controls option part out for now, until it is developed further.
+
+**Now.** `ACR_GEN1_MODERN_ENABLED` (`src/gen1/acr_gen1_compile.h`) is 0. `acr_gen1_catalog_add_own_parts` adds
+nothing, so SP-MODERN isn't in the shop or garage; a new game doesn't own it; on start a save that owns or fits it
+loses it (`main.c`, after `hangar_open`); saved builds carrying it load without it (option not in the catalogue);
+`modern_of` is always 0, so no pilot flies modern, an online peer on an older build included; Human PLUS always
+gets its full level. Dual Analog (P1 / P2 STICKS) is untouched. All the modern code and its sim/battle tests stay.
+
+**Way back.** Set `ACR_GEN1_MODERN_ENABLED` to 1 (or revert this merge). Saves that lost it get it back on the next
+start, unfitted.
+
+## 2026-12-01: Each blade's own skin in the garage and shop
+
+**Why.** Owner: after the white-blade fix every blade still showed the same teal pattern; the original shop gives
+each its own (beige/red, grey-blue, camo, gold with blue lenses, teal).
+
+**Now.** A blade's WEL_T entry holds two TIMs: a small one first (CLUT row 491, not the garage model's) and the
+garage model's own skin second (CLUT row 481, the row every blade model draws with). acr-import read only the first
+TIM of an entry, found no row-481 match, and fell back to blade 5's (WEL_T 4). `menu_load_texs`
+(`acr_models_moa.c`) now reads every TIM in the part's own entries (`tim_size`); other parts' imports are byte for
+byte the same. Menu part.toml files gain `textures = 2`; `acr_import_refresh_notify` re-exports the part models
+on the next start for imports whose blade 00 lacks it (bit 128, mailed as "BLADE PART SKINS").
+
+**Way back.** Revert this commit (all blades share blade 5's skin again; a refreshed import keeps the new skins
+until the disc is imported again).
+
+## 2026-12-01: Blade and back-unit textures in the garage and shop
+
+**Why.** Owner: blade parts showed plain white in ASSEMBLY and the shop.
+
+**Now.** The garage/shop part loader (`demo_object_load`, `demo_model.c`) loads each material's own `map_Kd`
+texture instead of only `texture.png`, and `demo_object_draw` draws one batch per texture. Four of Master of Arena's
+five blades use the blade archive's shared texture (acr-import writes it as `texture-1.png`, with no `texture.png`),
+so they had drawn with the materials' plain white; back units also carry a second texture for the right shoulder's
+half, which had been drawn with the left half's texture. `demo_object` gains `tex[]`; `texture` stays as
+`texture.png`'s, the one CHANGE COLOR repaints (`demo_object_paint` updates both). No re-import needed.
+
+**Way back.** Revert this commit (blades white again, back units' right half mis-textured).
+
+## 2026-12-01: Community Arena profile pictures in each part's own colours
+
+**Why.** Owner: a community build's profile showed the core's colours on the whole AC.
+
+**Now.** The profile picture draws a community build with its whole CHANGE COLOR paint (head, core, arms and legs
+each their own), as the fight already did. `arena_set_paint_drawer` (`arena.h`/`arena.c`), `arena_draw_profile_paint`
+and the portrait cache's `painted` / `paint` (`main.c`).
+
+**Way back.** Revert this commit (profiles go back to the core's 4 colours).
+
+## 2026-12-01: Community Arena refreshes itself daily
+
+**Why.** Owner: new uploads should reach the game without re-running builds by hand.
+
+**Now.** `.github/workflows/community-refresh.yml` runs once a day (and by hand): when the relay's list differs from
+the one the latest update shipped (`community-arena.txt` on the desktop-latest release, uploaded by the Build), it
+starts a Build on main (main is protected: nothing is committed). `build.yml`'s desktop-latest and android-latest
+publishing now also runs for a by-hand (workflow_dispatch) build of main, so that build ships as an update.
+Details: docs/BUILDS.md.
+
+**Way back.** Delete `community-refresh.yml` (or disable it in the Actions tab); put `github.event_name == 'push'`
+back as the only condition on the two publish steps in `build.yml`.
+
+## 2026-12-01: Community Arena builds flown by the hard AI
+
+**Why.** Owner: use the older hard AI for community builds.
+
+**Now.** Every Community Arena entry flies with the utility brain ("ACR UTILITY (HARD)", the one Nine-Ball and the
+Rogue Arena bonus fights are meant for), whatever SETTINGS > AI picks for disc opponents. Balanced sliders, normal
+skill, no Human PLUS. `acr_gen1_community_foe` (`ai.brain`); test in `test_gen1_community.c`; profile text says so.
+
+**Way back.** Revert this commit (back to the SETTINGS > AI choice, the original AI by default).
+
+## 2026-12-01: Community Arena open
+
+**Why.** Owner: players' uploaded builds become a Community Arena: sub-arena style (unranked, any order), refreshed
+with every update, the newest 100 uploads, a newer upload of the same build from the same player replacing the old.
+
+**Now.**
+- ARENA list and the hub's ARENA tab: **COMMUNITY ARENA**. The uploaded builds, flown by the arena's normal AI, with
+  their own names, parts, options and paint; no prizes; your wins kept in `community.toml`. Details: docs/BUILDS.md.
+- The list is fetched once per CI run (job `community`, `tools/community/fetch.sh`, secret `ACR_RELAY_ADMIN_KEY`)
+  and built into every build (`data/community/arena.txt`, `cmake/acr_embed_text.cmake`).
+- `src/gen1/acr_gen1_community.{h,c}` + tests; `arena.c` (the list as arena row 3, Ex Arenas now row 4),
+  `arena.h` (`ARENA_ROW_COMMUNITY`, `ARENA_ROW_EX`, `arena_fight_paint`), `garage.c` (hub entry), `main.c`
+  (the build's paint on the opponent). `relay/dev_server.mjs` takes `ADMIN_KEY` from the environment.
+
+**Way back.** Revert this commit. `community.toml` is left behind, unused. To ship an empty Community Arena
+without reverting, delete the repository secret: the repo's empty list ships.
+
+## 2026-12-01: Paint: RANDOM and FROM EMBLEM
+
+**Why.** Owner: a random button for colours, for the whole AC or on the colour sliders; and the old Raven card
+builder's option to take the colours from the current emblem.
+
+**Now.**
+- GARAGE > PAINT > EDIT COLOR's part list has two new rows above DEFAULT, both applied at once:
+  - **RANDOM**: a new scheme for the whole AC (press again for another). A base, an optional in a matching hue,
+    a strong detail accent and a dark joint, so the result looks painted rather than noisy.
+  - **FROM EMBLEM**: the worn emblem's 4 most used colours, most used first, as BASE, OPTIONAL, DETAIL, JOINT on
+    every part (see-through pixels skipped, near shades merged; fewer than 4 colours fill with darker shades).
+- **X / Square (F)** on a part row randomizes that part (GENERAL: the whole AC); on the sliders it randomizes the
+  part being edited, and B still puts it back. Footer hints say so.
+- Code: `acr_gen1_paint_random`, `acr_gen1_paint_from_image` (`acr_gen1_garage.c`), `emblem_pixels` (`emblem.c`),
+  `paint_input` (`garage.c`). Tests `test_paint_random`, `test_paint_from_image`.
+
+**Way back.** Revert this commit. Saves are unchanged (same 48 paint bytes).
+
+## 2026-12-01: Build sharing errors show the relay's status and reason
+
+**Why.** Owner's first real upload said only "THE SERVER REFUSED THE UPLOAD."
+
+**Now.** UPLOAD / IMPORT errors show the HTTP status and the relay's `error=` reason, e.g. "(500: RELAY ERROR)", and log
+the answer (`garage_builds.inc`, `share_poll`).
+
+**Way back.** Revert this commit.
+
+## 2026-12-01: Relay address back to acr-relay
+
+**Why.** The owner renamed the Cloudflare worker to `acr-relay` (PR #190 had followed the old name, `ac-relay`).
+
+**Now.** Built-in relay address `https://acr-relay.surreal64.workers.dev` again (`CMakeLists.txt` `ACR_RELAY_URL`, `relay/README.md`).
+
+**Way back.** Change `ACR_RELAY_URL`, or rename the worker.
+
+## 2026-12-01: Build sharing: UPLOAD / IMPORT by code
+
+**Why.** Owner: share builds through the Cloudflare relay; the Community Arena needs "a newer upload replaces the
+older one", so each upload carries a player id made once per save, and two uploads are the same entry when both the
+player id and the build id match.
+
+**Now.**
+- BUILDS: a build's menu has **UPLOAD (SHARE CODE)** (shows the code, X copies it); the list has **+ IMPORT A BUILD
+  (CODE)** (on-screen keyboard; the build joins the list with a new id, missing parts in amber).
+- Save: `player = "..."` in `[builds]`, made on the first upload (`acr_gen1_builds.player`).
+  `acr_gen1_build_share_write/_read`, `acr_gen1_builds_insert`; tests `test_build_share`.
+- Relay (`relay/worker.js`): same player + same build id replaces the older upload and keeps its code; owner list
+  `GET /v1/builds?latest=N` behind the `ADMIN_KEY` secret. Tests 37 checks. Docs: `docs/BUILDS.md`, `relay/README.md`.
+
+**Way back.** Revert this commit. Saves keep a harmless `player` line in `[builds]` (older readers skip it).
+
+## 2026-12-01: Open lobbies online (Cloudflare relay)
+
+**Why.** Owner: use the Cloudflare account set up for Carnage Heart for ACR's matchmaking and build sharing;
+connections stay peer to peer and a list of open lobbies should just work.
+
+**Now.**
+- NETWORK > ONLINE lists **OPEN LOBBIES**: every host waiting online. Pick one to join; no codes. HOST ONLINE lists
+  you by itself, and lets a joiner in through your router straight away (the read-back, done for you). Briefings
+  still work as before.
+- `relay/`: the relay (`worker.js`, a Cloudflare Worker with a D1 database), its tests and a local stand-in. It only
+  swaps addresses; matches never pass through it. Shared builds (upload a build, get a code) are ready on the relay
+  side for the garage's build sharing later. Setup steps in `relay/README.md` (once, on the Cloudflare dashboard).
+- Game: `net_relay.{h,c}` (curl on PC, `Relay.java` on Android), `net_lobby.{h,c}`, rows in the online screen, a
+  LOBBY line on the host screen, `--join-lobby ID` for testing. Built-in relay address
+  `https://acr-relay.surreal64.workers.dev` (`-DACR_RELAY_URL`, `ACR_RELAY` switch). Details: `docs/NETPLAY.md#open-lobbies`.
+
+**Way back.** Build with `-DACR_RELAY_URL=` (no lobbies, briefings only), or revert this commit.
+## 2026-12-01: Saved builds (ASSEMBLY > BUILDS, X / Square)
+
+**Why.** Owner: keep several builds in the garage; X on ASSEMBLY opens a menu to pick a saved build or make a new
+one; all parts open to every build and builds can share parts; selling a part a build uses is allowed and handled
+on load; builds can be sorted, moved, renamed (AC and pilot, kept with the build) and put in folders. Design and the
+later Community Arena plan: `docs/BUILDS.md`.
+
+**Now.**
+- `src/gen1/acr_gen1_garage.[ch]`: `acr_gen1_builds` (40 builds, 8 folders), add / overwrite / delete / move /
+  sort, folders, `acr_gen1_build_load` (missing parts keep what is fitted, then the fitting fix-ups),
+  `acr_gen1_build_missing`, and `[builds]` / `[build]` save sections (`acr_gen1_builds_write` / `_read`). Save
+  `format` stays 3: older readers skip the new sections. Tests: `test_builds` in `tests/test_gen1_garage.c`.
+- `src/platform/sdl3/garage_builds.inc` (new, included by `garage.c`): the BUILDS window, its small menus and the
+  on-screen keyboard. `garage.c`: X opens it on ASSEMBLY (not in a Rogue Arena run), hints gain "X BUILDS", the 3D
+  previews are hidden while it is open.
+- `garage.h`: `GA_EXTRA` (pad WEST = Xbox X / PS Square, key F; script name `extra` in `ACR_KEYS`),
+  `garage_data.builds`, the window's fields in `garage_ui`.
+- `main.c`: `g_builds` (and player 2's `g_builds2`, swapped in `p2_swap`) read in `hangar_open` / `hangar_load`,
+  written by `hangar_save` (its buffer 32 KB -> 64 KB), cleared by `hangar_fresh` (NEW GAME).
+
+**Way back.** Revert the PR. Saves written meanwhile keep their `[builds]` / `[build]` sections, which the old reader
+skips; the AC in the garage is unaffected.
+
+## 2026-12-01: v0.3.0, README badges, daily traffic log
+
+**Why.** Owner: publish a new release from where main is now and remove the older numbered one; see visitors,
+downloads and interest.
+
+**Now.**
+- `docs/releases/v0.3.0.md`: the v0.3.0 notes (tag `v0.3.0` publishes it). v0.2.0's release and tag are deleted.
+  `desktop-latest` / `android-latest` stay: the in-game updaters read them.
+- README: shields.io badges for the latest release, total downloads (every release's files, the updater
+  channels' included) and stars.
+- `.github/workflows/traffic.yml` + `tools/traffic/traffic_log.py`: once a day, views, clones, referrers and each
+  release file's downloads are merged into CSVs on the `traffic` branch. Needs a `TRAFFIC_TOKEN` repo secret
+  (fine-grained token, this repo, Administration: read); without it the job fails with a warning.
+- `build.yml`: `branches-ignore: [traffic]` so the daily log doesn't build, plus `tags: ["**"]` (without it, a
+  branch filter alone stops tag pushes from building, and releases with them).
+
+**Way back.** Delete `traffic.yml`, the `traffic` branch and the two `build.yml` filter lines; remove the badge
+lines at the top of README.md.
+
+## 2026-12-01: Result screen: no HUD, presses held for 2 seconds
+
+**Why.** Owner: when a match ends (arena, mission, versus) the WIN / LOSE screen should drop the player's HUD, and the
+controls should be locked for 2 seconds; boost (A) is also "go on", so a win sometimes got skipped the instant it
+showed.
+
+**Now.** (`src/platform/sdl3/main.c` only)
+- Once `round_over` is set, the per-view HUD is not drawn: the weapon / sight / lock markers (`if (me->weapons &&
+  !round_over)`), the ally name tags (`&& !round_over` in their loop) and `battle_hud_draw` (AP, energy, radar, time,
+  REC, warnings, `if (!round_over)`). The WIN / LOSE / DRAW word in the same block still draws. (First version
+  wrapped the whole block and hid WIN / LOSE too; fixed the same day, PR #184.) The AI opponent's
+  name at the top is hidden too. Still shown: WIN / LOSE / DRAW, KNOCKED OUT / TIME UP / MISSION ACCOMPLISHED / FAILED,
+  the online round score, split-screen notes.
+- `result_since` / `result_locked` (set just before the event loop): for `RESULT_LOCK_MS` (2000) after the result
+  first shows in `MODE_FIGHT`, every key, pad button, mouse and touch press is dropped. Releases still pass (so
+  Back's held state stays right). The "ENTER TO GO ON" / "START TO RESET" line only appears after the lock.
+- Unchanged: Rogue / Arena / mission fights still move on by themselves 4 seconds after the result; online rounds
+  as before.
+
+**Way back.** Set `RESULT_LOCK_MS` to 0 to drop the lock; remove the `!round_over` checks on the weapon block, the
+name-tag loop, `battle_hud_draw` and the AI-name line to bring the HUD back.
+
+## 2026-11-30: No versus screen, no victory screen (win quote, win sting)
+
+**Why.** Owner: remove the win sound and the pre-match and post-match AC screens: the versus screen and the win quote
+screen.
+
+**Now.**
+- `vs_screen.h` `VS_SCREEN_ON 0`: `vs_open` makes the screen due at once and `vs_draw` shows black, so the Arena and
+  Rogue Arena go from the pick straight to the loading card and the fight (no ACs, count, shots or shutters).
+- `rogue.c` `ROGUE_VICTORY_SCREEN 0`: a Rogue Arena win goes straight to the prize screen (or the hub); no AC, win
+  quote, typing ticks or win sting. Losses are unchanged.
+- Kept: READY / GO, the Arena's END / RETRY / NEXT result page (text only), Rogue Arena's run-over / cleared screens.
+
+**Way back.** Set `VS_SCREEN_ON` and/or `ROGUE_VICTORY_SCREEN` back to 1: the code is all still there.
+
+## 2026-11-30: Dual Analog's own button layout, R3 levels the sight, INPUT DISPLAY
+
+**Why.** Owner: Dual Analog's default map should be L1 weapon change, L2 boost, R1 blade, R2 shoot; clicking the right
+stick should reset the sight to level; and an input display in the options, a mock controller showing what's pressed.
+
+**Now.**
+- `controls.c`: two pad layouts, `g_bind[0]` CLASSIC (unchanged) and `g_bind[1]` DUAL ANALOG (L2 boost, R2 fire, L1
+  switch, R1 blade; strafe / tilt unbound, `CT_NONE`). `controls_held` / `controls_pressed` take the player slot and
+  use that player's scheme's layout; every caller in `main.c` passes it. The CONTROLS page has three tabs: CLASSIC,
+  DUAL ANALOG, KEYS. Saved as `dual_*` keys in `controls.toml`. R3 can't be mapped on the Dual Analog tab.
+- `main.c` `read_input`, Dual Analog: an R3 click holds look = 2 (level) for 400 ms; tilting again cancels it.
+- CONTROLS > INPUT DISPLAY (`display_draw`): a drawn controller per connected pad (two side by side for two players):
+  buttons and d-pad light red while held, stick dots move (red when clicked), L2 / R2 fill up (red past the press
+  point), and a line says what the held buttons do in that player's layout. Nothing is acted on; hold Start 1 s or
+  press Esc to leave.
+
+**Way back.** Revert this merge. Classic players' mapping is untouched either way; the `dual_*` lines in
+`controls.toml` are simply ignored by an older build.
+
+## 2026-11-30: Dual Analog step 2: the setting, and the sticks scale walk, strafe, turn and look
+
+**Why.** Owner: go on to step 2 (project doc `modern-controls.md`). See docs/DUAL-ANALOG.md.
+
+**Now.**
+- SYSTEM > SETTINGS > CONTROLS, controller tab: **P1 STICKS / P2 STICKS**, CLASSIC or DUAL ANALOG (`sticks_p1`,
+  `sticks_p2` in controls.toml; default CLASSIC).
+- Dual Analog: left stick walks and strafes, right stick turns and tilts the view, by how far each is pushed
+  (`read_input` fills the stick bytes through `acr_stick`). D-pad and mapped buttons still work as a full push.
+- Sim (`ACR_DUAL_*`): the walk animation plays slower on a part push (root motion with it, no sliding; floor 25 %);
+  the turn cap follows (right x / 127)^1.5; the tilt is proportional up to 60 % of AC1's speed, then ramps to AC1's
+  when held at the edge. A full push is exactly AC1. Only with stick bytes, never for modern pilots or AI.
+- `ACR_REPLAY_RULES` 19 → 20: the match hash takes the two new per-AC values (`walk_acc`, `look_hold`). Fights
+  without sticks play as in 19 (checked: the tripwire fight is identical with the new values left out of the hash).
+- README: the setting, and the credit line (VanLaser's True Analogs patches).
+
+**Files.**
+- `src/gen1/acr_gen1_sim.{h,c}` (ACR_DUAL_* stand-ins, `walk_acc`, `look_hold`, walk / turn / look scaling),
+  `src/gen1/acr_gen1_match.c` (hash), `src/net/acr_replay.h` (rules 20).
+- `src/platform/sdl3/controls.{h,c}` (setting, page rows, file), `src/platform/sdl3/main.c` (`read_input`).
+- `tests/test_gen1_sim.c` (full push = button; half push half the ground; floor; let go; turn cap; look ramp;
+  modern ignores sticks), `tests/test_replay.c` (golden for rules 20).
+- `docs/DUAL-ANALOG.md`, `README.md`.
+
+**How to switch back.**
+- **One setting:** both players to CLASSIC on the CONTROLS page: no stick bytes, play exactly as before.
+- **Revert:** `git revert -m 1 <merge>` on main (rules go back to 19; replays from this build are then refused).
+
+**To test (owner, on a real DualShock).**
+1. CONTROLS: set P1 STICKS to DUAL ANALOG. In a fight: small left-stick pushes should walk slowly without the feet
+   sliding; a full push should match CLASSIC's walk.
+2. Right stick: small pushes turn slowly for fine aim; full push = CLASSIC's turn. Up / down tilts slowly, and held
+   at the edge speeds up to the normal tilt speed. Check for drift with the sticks let go.
+3. Diagonal pushes (forward + strafe) should never feel faster than CLASSIC.
+4. Compare with the True Analogs patch's feel: it should be smoother from small pushes.
+5. Two players split screen, P2 on DUAL ANALOG: same.
+6. Online with one player on DUAL ANALOG: watch the rollback count on the netplay screen while moving the sticks.
+   If it is much higher than with CLASSIC, tell me (the fix is rounding the stick values).
+
+## 2026-11-30: Dual Analog step 1: shared stick shaping, 7-byte pads, replays store the sticks
+
+**Why.** Owner: build step 1 of the control schemes (project doc `modern-controls.md`, "Build order"). See
+docs/DUAL-ANALOG.md.
+
+**Now.**
+- New `src/core/acr_stick.{h,c}`: radial 12 % deadzone, output rising from 0 right after it, last 6 % = full tilt,
+  diagonals never longer than full, 8-way direction buttons. Integers only.
+- `acr_gen1_input` gains `stick_lx`, `stick_ly`, `stick_rx`, `stick_ry` (signed bytes after shaping). Nothing sets
+  or reads them yet (step 2), so every fight plays out as before: `ACR_REPLAY_RULES` stays 19 and the tripwire
+  fight's hash is unchanged.
+- `acr_rb_pad` is 64 bits, 7 bytes on the wire (`acr_rb_pad_put` / `_get`): rollback version 3, 32 pads a packet
+  (was 48) so a packet stays under 256 bytes; lockstep version 2; handshake protocol 7.
+- Replays: format 2, 7-byte pad records. Format 1 replays (3-byte pads) still open and play, sticks as 0.
+
+**Files.**
+- New: `src/core/acr_stick.{h,c}`, `tests/test_stick.c`, `docs/DUAL-ANALOG.md`.
+- `CMakeLists.txt` (acr_core source, `stick` test), `src/platform/xbox/Makefile` (source).
+- `src/gen1/acr_gen1_sim.h` (the four stick fields).
+- `src/net/acr_rollback.{h,c}`, `src/net/acr_lockstep.{h,c}`, `src/net/acr_replay.{h,c}`,
+  `src/platform/sdl3/net_link.c` (VERSION 7).
+- `tests/test_rollback.c` (sticks pack and survive the guess), `tests/test_replay.c` (golden stream / bytes for
+  format 2 with the same fight hash; sticks recorded; format 1 still plays; size check per pad size).
+- `docs/REPLAYS.md`, `docs/NETPLAY.md`, `docs/LOCKSTEP.md`, `docs/MODERN-CONTROLS.md`.
+
+**How to switch back.**
+- **Revert:** `git revert -m 1 <merge>` on main. Replays recorded with this build (format 2) are then refused by
+  the older build ("made by a newer version").
+
+**To test (owner).**
+1. Any offline fight and a replay of it: nothing should feel or play differently.
+2. An old replay (from before this build): it should still open and play to the same result.
+3. A NETWORK match between two copies of this build: as before. A copy of this build against an older one should
+   be refused at the handshake as different builds.
+
+## 2026-11-30: Garage part previews in your colours and larger (ASSEMBLY, shop, OPTIONAL PARTS)
+
+**Why.** Owner: the part previews in ASSEMBLY and the shop should show the player's own colours, and the parts looked
+small; they should take closer to 80% of their window.
+
+**Now.**
+- `main.c` `draw_menu_part`: core, head, arms and legs previews are repainted in the AC's paint (`menu_part_paint`:
+  Rogue Arena's run colours when the garage is the run's, else CHANGE COLOR's colours for that body part, the same
+  rule `refresh_model` uses for the garage AC). Each cached preview remembers the paint it was drawn in and is
+  repainted when that changes. Weapons, boosters, FCS, generators and options keep the disc's colours (their
+  textures aren't patterned).
+- `demo_model.c` `demo_object_paint`: reloads a garage model's `texture.png` through the same colour ramp as the
+  AC's parts (the menu models' body-part textures are colour slot x 64 + shade, as acr-import writes them).
+- Framing: `menu_part_size` sizes each preview from its real reach as it turns (`demo_object_extent`: widest
+  distance from the turning axis, height with the 0.35 tilt) to 80% of the box, instead of a fixed 1,600 / 1,500
+  across its bounding sphere (which left most parts at roughly 40-50% of the box). OPTIONAL PARTS uses it too.
+
+**Way back.** Revert this commit: `draw_menu_part` / `draw_option_model` go back to the fixed sizes and import colours.
+Only the fill is a number: `MENU_PART_FILL` in `main.c`.
+
+## 2026-11-30: Online: out of step at step 60 fixed (MAP SIDE differed); maps are as on the discs on every copy
+
+**Why.** Owner: still OUT OF STEP WITH THE OTHER PC, FIRST DIFFERENT AT STEP 60, two devices on the same build and
+import, and no "what differs" line under it.
+
+**Cause, reproduced here** (two copies, same build, same import, one with MAP SIDE on AS ON DISC and one never
+touched: out of step at step 60 every time; the same two copies with the setting equal: in step).
+- MAP SIDE (2026-11-29) changes the engine's x, so it changes where the ACs start and which way they face. Green
+  Silo's starts are at x -5000 / +5000: with the setting different on the two PCs, each PC put player 1 where the other
+  put player 2. Nothing sent or checked the setting.
+- The setting was never really standard. `settings.c` has three lists of the standard values; the 2026-11-29 change
+  added the new value to two of them and missed the one the game starts with (`g_settings`, two values short), so a
+  copy started on OLD MIRROR. Pressing STANDARD on the DISPLAY page (or changing MAP SIDE) gave AS ON DISC. Leaving
+  SETTINGS saved whichever it was (`map_side = 0` on a copy that never touched it). One device had it on, one off.
+  The earlier checks here always ran two copies with one settings file, so they agreed.
+- The desync report (#155) never arrived in a NETWORK match: menu messages were only sent by
+  `net_link_service`, which only Rogue Arena co-op called. So the screen stayed at two lines.
+- Same kind, not yet seen: AI PILOTS (brain / style) is read by the co-op AI ACs, per PC; and the co-op AI ACs'
+  Human PLUS levels could be left over from a Rogue Arena co-op fight on one PC.
+
+**Now.**
+- `main.c` `fight_world(online)`, called where every fight picks its stage: offline the player's MAP SIDE and AI
+  PILOTS; **online (NETWORK matches and Rogue Arena co-op online) always AS ON DISC and the original AI on both PCs**,
+  whatever each has in SETTINGS. `stage_ready(id)`: a stage loaded the other way round is loaded again
+  (`demo_stage.mirror`; mission units too, `demo_units.mirror`), so MAP SIDE now also applies from the next fight,
+  not only the next different stage. A stage that fails to load leaves the side as it was.
+- `settings.c`: one list, `SETTINGS_STANDARD`, for the start values, STANDARD and `settings_defaults`. MAP SIDE is
+  saved as `maps_as_on_disc`; the old `map_side` line is no longer read (it was 0 on every copy that had opened
+  SETTINGS, chosen or not). **So every copy starts on AS ON DISC once; OLD MIRROR has to be picked again** if wanted.
+- NETWORK match: `net_link_service(net, now, 1)` each frame, so the report goes out. The desync screen now shows
+  e.g. "AT START: P2 WEAPONS" / "DIFFERENT: P2 WEAPONS" (checked on screen); the log has "netplay: desync report".
+- NETWORK match start: the co-op AI ACs' Human PLUS levels are cleared.
+- Testing aid: `ACR_NET_TEST_DESYNC=1` on one copy starts player 2 7 AP short there (shows the desync screen).
+- No change to the fight rules or the link: `ACR_REPLAY_RULES` and the link version stay. Both devices need this
+  build (the build check already asks for that).
+
+**Checked here** (PC build against a build with Android's floating-point habits, different ACs): host OLD MIRROR /
+guest standard, guest OLD MIRROR / host standard, old `map_side` lines: all in step, 22 checks over 23 s of moving,
+boosting and firing. All 37 tests pass. Not checked: two real devices.
+
+**Way back.** Revert the PR. Settings alone: read `map_side` again in `settings_load`. Online side alone: make
+`fight_world` use `g_settings.world_mirror` for `online` too (the desync comes back when the two differ).
+
 ## 2026-12-02: Out of area: 16-bit box corners, and the mission's own rule goes first (chat 4g)
 
 **Why.** Reading Defend Submarine's module showed the area-box routine in ten mission modules (1-8, 13, 15), not

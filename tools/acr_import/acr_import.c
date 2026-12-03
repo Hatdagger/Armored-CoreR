@@ -474,6 +474,87 @@ int acr_import_refresh_notify(const char *out_dir, void (*before)(void *ctx), vo
         if ((f = fopen(probe, "rb"))) { head[fread(head, 1, sizeof head - 1, f)] = 0; fclose(f); f = NULL; }
         if (head[0] && !strstr(head, "placeholder") && begin() && export_pp_missions(out_dir, err, sizeof err) == 1) done |= 32;
     }
+    /* 2026-12-01: blades' garage models all wore blade 5's skin (each
+     * blade's own is the second TIM in its WEL_T entry, which older imports
+     * didn't read): imports without "textures" in blade 00's part.toml get
+     * the part models again. */
+    snprintf(probe, sizeof probe, "%s/models/menu/blade/00/part.toml", out_dir);
+    {
+        char head[2048] = "";
+        if ((f = fopen(probe, "rb"))) { head[fread(head, 1, sizeof head - 1, f)] = 0; fclose(f); f = NULL; }
+        if (head[0] && !strstr(head, "\ntextures")) {
+            uint32_t parts = 0, sets = 0;
+            snprintf(dir, sizeof dir, "%s/models", out_dir);
+            if (begin() && acr_export_moa_models(menu, unpacked, dir, &parts, &sets, err, sizeof err)) done |= 128;
+        }
+    }
+    /* 2026-12-01: the explosion sphere (and the other effect models) from
+     * FDAT 205: imports without fx/model-50.txt get the effect pictures
+     * again, which writes them. */
+    snprintf(probe, sizeof probe, "%s/fx/model-50.txt", out_dir);
+    snprintf(dir, sizeof dir, "%s/fx", out_dir);
+    if (!(f = fopen(probe, "rb")) && begin() && make_dirs(dir, 1) && acr_export_moa_fx(unpacked, dir, err, sizeof err)) {
+        if ((f = fopen(probe, "rb"))) done |= 256;
+    }
+    if (f) { fclose(f); f = NULL; }
+    /* 2026-12-01: missiles' body model and exhaust flares, and how model
+     * shots are drawn (fx/shots.txt): imports without it get the effect
+     * pictures again, which writes it. */
+    snprintf(probe, sizeof probe, "%s/fx/shots.txt", out_dir);
+    if (!(f = fopen(probe, "rb")) && begin() && make_dirs(dir, 1) && acr_export_moa_fx(unpacked, dir, err, sizeof err)) {
+        if ((f = fopen(probe, "rb"))) done |= 512;
+    }
+    if (f) { fclose(f); f = NULL; }
+    /* 2026-12-02: missiles leave along their launcher's own tubes
+     * (tubes_left / tubes_right): imports without them in WM-PS-2's file
+     * get the part tables again. */
+    snprintf(probe, sizeof probe, "%s/parts/back/missile/011-WM-PS-2.toml", out_dir);
+    {
+        char head[8192] = "";
+        if ((f = fopen(probe, "rb"))) { head[fread(head, 1, sizeof head - 1, f)] = 0; fclose(f); f = NULL; }
+        /* (later the same day: "tubes v2", the selected launcher's raise) */
+        if (head[0] && !strstr(head, "tubes v2")) {
+            uint32_t parts = 0;
+            snprintf(dir, sizeof dir, "%s/parts", out_dir);
+            if (begin() && acr_export_moa_parts(menu, dir, &parts, err, sizeof err)) done |= 1024;
+        }
+    }
+    /* 2026-12-02: the launch tubes in the launcher pieces' meshes ("#tube"
+     * lines), posed by the game as it draws: imports without them in
+     * WM-PS-2's back-left piece get the part models again. */
+    snprintf(probe, sizeof probe, "%s/models/back-left/11/piece0.obj", out_dir);
+    {
+        char *text = NULL;
+        if ((f = fopen(probe, "rb"))) {
+            text = malloc(1u << 20);
+            if (text) text[fread(text, 1, (1u << 20) - 1, f)] = 0;
+            fclose(f); f = NULL;
+        }
+        if (text && text[0] && !strstr(text, "\n#tube ")) {
+            uint32_t parts = 0, sets = 0;
+            snprintf(dir, sizeof dir, "%s/models", out_dir);
+            if (begin() && acr_export_moa_models(menu, unpacked, dir, &parts, &sets, err, sizeof err)) done |= 1024;
+        }
+        free(text);
+    }
+    /* 2026-12-02: the missile interceptor's point ("#intercept" in the
+     * core's piece 0): imports without it in XCA-00's get the part models
+     * again (XCH-01 and XXL-D0 have none, so XCA-00 is the probe). */
+    snprintf(probe, sizeof probe, "%s/models/core/00/piece0.obj", out_dir);
+    {
+        char *text = NULL;
+        if ((f = fopen(probe, "rb"))) {
+            text = malloc(1u << 20);
+            if (text) text[fread(text, 1, (1u << 20) - 1, f)] = 0;
+            fclose(f); f = NULL;
+        }
+        if (text && text[0] && !strstr(text, "\n#intercept ")) {
+            uint32_t parts = 0, sets = 0;
+            snprintf(dir, sizeof dir, "%s/models", out_dir);
+            if (begin() && acr_export_moa_models(menu, unpacked, dir, &parts, &sets, err, sizeof err)) done |= 2048;
+        }
+        free(text);
+    }
     g_refresh_before = NULL;
     return done;
 }

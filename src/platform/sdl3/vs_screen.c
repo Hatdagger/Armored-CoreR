@@ -103,6 +103,14 @@ void vs_emblem_draw(uint32_t tex, float x, float y, float w, float h, float es, 
 /* ---- the screen ---- */
 
 void vs_open(const vs_setup *s) {
+#if !VS_SCREEN_ON
+    V.s = *s;
+    V.t = 0;
+    V.shots = V.door = 0;
+    V.shut = VS_FADE_AT + VS_FADE_LEN;   /* due now (vs_due) */
+    V.open = 1;
+    return;
+#endif
     rogue_sound_build();
     V.s = *s;
     if (V.s.shots < 0) V.s.shots = 0;
@@ -157,6 +165,11 @@ static void shutters(float hud_w, float t, const uint8_t band[3]) {
 }
 
 void vs_draw(float hud_w, int elapsed_ms) {
+#if !VS_SCREEN_ON
+    (void)elapsed_ms;
+    acr_hud_rect(0, 0, hud_w, 480, 0, 0, 0, 255, 1);   /* the frame before the fight starts */
+    return;
+#endif
     const float dt = (float)elapsed_ms / 1000.0f;
     V.t += dt;
     const float t = V.t;

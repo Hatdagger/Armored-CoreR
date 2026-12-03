@@ -43,10 +43,14 @@ Measured in the tests, at 60 steps a second:
 
 | Fight | Steps | Bytes |
 |---|---|---|
-| Two players holding their controls | 4,000 (64 s) | 454 |
-| Two restless players (about ten changes a second each) | 4,000 (64 s) | 11,690 |
-| The same as raw pads | 4,000 | 24,000 |
-| Co-op, two players and two computer pilots | 3,000 (48 s) | 8,565 |
+| Two players holding their controls | 4,000 (64 s) | 462 |
+| Two restless players (about ten changes a second each) | 4,000 (64 s) | 20,938 |
+| The same as raw pads | 4,000 | 56,000 |
+| Co-op, two players and two computer pilots | 3,000 (48 s) | 15,289 |
+
+(Format 2, 7-byte pads. With Dual Analog the sticks change most steps
+while they are moving, so a Dual Analog fight will be larger: up to about
+the raw size for that player.)
 
 A pad only costs bytes when it changes. Computer pilots that fly inside the
 match (co-op) cost nothing: they are flown again from the seed.
@@ -58,10 +62,10 @@ Little-endian. A 32-byte header, the game's setup block, then records.
 | Bytes | Header field |
 |---|---|
 | 0-3 | `ACRP` |
-| 4 | format (1) |
+| 4 | format (2; 1 before 2026-11-30) |
 | 5 | kind: 0 a match (`acr_gen1_match_step`), 1 a fight the game runs itself |
 | 6 | tracks: pads saved each step, 1 to 4 |
-| 7 | bytes in a pad (3) |
+| 7 | bytes in a pad (7; 3 in format 1) |
 | 8-11 | rules version (`ACR_REPLAY_RULES`) |
 | 12-15 | data check (the online one: parts, motion, stage) |
 | 16-17 | step length, ms |
@@ -77,9 +81,13 @@ keeps it safe and hands it back; it doesn't read it.
 | Record | Meaning |
 |---|---|
 | `00`-`7F` | that many + 1 steps with the pads as they stand |
-| `80` + track, 3 bytes | that track's pad from the next step on |
+| `80` + track, 7 bytes | that track's pad from the next step on: 3 bytes of buttons, then the shaped sticks as signed bytes (left x, left y, right x, right y; `src/net/acr_rollback.h`). Format 1: the 3 button bytes alone |
 | `C0`, 4 bytes | a check: the fight's hash after the steps so far |
 | `FE`, 16 bytes | the end: steps, last hash, result, rounds, wins, and a hash of every record before it |
+
+Format 1 files (3-byte pads, before 2026-11-30) still open and play: their
+sticks read as 0, which is what a Classic pad sends, so the fight is the
+same. The rules version did not change with format 2.
 
 Playback compares the checks (every 60 steps, the same ones online play
 uses for its desync check), so a fight that goes differently is found at

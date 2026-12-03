@@ -63,6 +63,22 @@ static void test_auto_door(void) {
     EXPECT(g.door[0].state == 1 && g.door[0].offset[1] <= was);
 }
 
+/* Co-op (2026-12-01): player 2 opens a door player 1 is nowhere near, and
+ * it holds open while either player is in the way. */
+static void test_coop_door(void) {
+    acr_gen1_gimmicks g;
+    acr_gen1_gimmicks_parse(k_doors, &g);
+    int32_t move[ACR_GEN1_MAX_DOORS][3];
+    const int32_t apart[2][3] = { { 0, 0, 0 }, { 22500, 0, 24000 } };
+    const int32_t gone[2][3] = { { 0, 0, 0 }, { 0, 0, 0 } };
+    acr_gen1_gimmicks_tick_n(&g, apart, 2, 100, 212, move, NULL);
+    EXPECT(g.door[0].state == 1);
+    for (int t = 0; t < 200; ++t) acr_gen1_gimmicks_tick_n(&g, apart, 2, 100, 212, move, NULL);
+    EXPECT(g.door[0].state == 3 && g.door[0].offset[1] == -750);
+    for (int t = 0; t < 200; ++t) acr_gen1_gimmicks_tick_n(&g, gone, 2, 100, 212, move, NULL);
+    EXPECT(g.door[0].state == 0 && g.door[0].offset[1] == 0);
+}
+
 static void test_locked_pair(void) {
     acr_gen1_gimmicks g;
     acr_gen1_gimmicks_parse(k_doors, &g);
@@ -254,6 +270,7 @@ int main(void) {
     test_lift();
     test_parse();
     test_auto_door();
+    test_coop_door();
     test_locked_pair();
     test_blade_hatch();
     test_generator();

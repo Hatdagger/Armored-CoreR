@@ -43,6 +43,7 @@
 #include "../../core/acr_clock.h"
 #include "../../core/acr_gen1.h"
 #include "../../core/acr_pools.h"
+#include "../../core/acr_stick.h"
 #include "demo_data.h"
 #include "../../gen1/acr_gen1_pose.h"
 #include "../../gen1/acr_gen1_ai.h"
@@ -60,10 +61,12 @@
 #include "controls.h"
 #include "settings.h"
 #include "update.h"
+#include "net_relay.h"
 #include "mail.h"
 #include "music.h"
 #include "ambience.h"
 #include "battle_hud.h"
+#include "hud_look.h"
 #include "battle_warn.h"
 #include "fx.h"
 #include "sfx.h"
@@ -81,6 +84,7 @@ static int g_hud_frame_arg;   /* --hud-wide given: it wins over SETTINGS > VIDEO
 #include "ui_style.h"
 #include "hangar3d.h"
 #include "net_brief_ui.h"
+#include "net_lobby.h"
 #include "../../net/acr_rollback.h"
 
 /* Netplay (--host / --join): a 1v1 over the network with rollback
@@ -97,6 +101,7 @@ static int g_net_stage = -1;              /* host: --stage N (-1: ACR_STAGE or G
 static int g_net_coop;                    /* host: --coop N, co-op against N AI ACs (0 = VS) */
 static int g_net_online;                  /* --host-online / --join-brief: over the internet with briefing codes */
 static const char *g_net_brief;           /* --join-brief "TEXT": player 1's briefing */
+static const char *g_net_lobby;           /* --join-lobby ID: an open lobby (net_lobby.h) */
 static const char *g_net_readback;
 static int g_net_guest_port;              /* --guest-port N: the guest's own port (testing) */        /* --readback "TEXT": host enters player 2's read-back (testing) */
 static int g_part_args;                   /* parts were given on the command line */
@@ -151,6 +156,55 @@ static acr_gen1_input read_input(SDL_Gamepad *pad, int keyboard, int slot) {
         in.look = (int8_t)(up && down ? 2 : up - down);
     }
     }
+    if (pad && controls_dual_analog(slot)) {
+        /* Dual Analog (docs/DUAL-ANALOG.md): the left stick walks and
+         * strafes, the right stick turns and tilts the view, each by how
+         * far it is pushed (the sim scales by the stick bytes). The
+         * directions are the sticks' 8-way buttons; the d-pad and the
+         * mapped strafe / tilt buttons still work, as a full push. */
+        const acr_stick l = acr_stick_shape(SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTX),
+                                            -SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTY));
+        const acr_stick r = acr_stick_shape(SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_RIGHTX),
+                                            -SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_RIGHTY));
+        int lsx, lsy, rsx, rsy;
+        acr_stick_dirs(l, &lsx, &lsy);
+        acr_stick_dirs(r, &rsx, &rsy);
+        in.stick_lx = l.x; in.stick_ly = l.y; in.stick_rx = r.x; in.stick_ry = r.y;
+        if (lsy) in.move = (int8_t)lsy;
+        if (rsx) in.turn = (int8_t)rsx;
+        if (lsx < 0) str_l = 1;
+        if (lsx > 0) str_r = 1;
+        const int du = SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_DPAD_UP), dd = SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_DPAD_DOWN);
+        const int dl = SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_DPAD_LEFT), dr = SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_DPAD_RIGHT);
+        if (du || dd) { in.move = (int8_t)(du ? 1 : -1); in.stick_ly = (int8_t)(du ? 127 : -127); }
+        if (dl || dr) { in.turn = (int8_t)(dr ? 1 : -1); in.stick_rx = (int8_t)(dr ? 127 : -127); }
+        const int bl = controls_held(pad, slot, CT_STRAFE_L), br = controls_held(pad, slot, CT_STRAFE_R);
+        if (bl) str_l = 1;
+        if (br) str_r = 1;
+        if (controls_held(pad, slot, CT_BOOST)) in.boost = 1;
+        const int lt = controls_held(pad, slot, CT_LOOK_UP), rt = controls_held(pad, slot, CT_LOOK_DOWN);
+        /* R3 (owner, 2026-11-30): a click levels the sight. The sim levels
+         * while look is 2 (as L2 + R2 on CLASSIC), so a click keeps it at 2
+         * long enough to come level from the furthest tilt (751 / 170 a
+         * tick, about a quarter second); tilting the view again ends it. */
+        static Uint64 level_until[2];
+        static int r3_was[2];
+        const int r3 = SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_RIGHT_STICK);
+        const Uint64 now_ = SDL_GetTicks();
+        if (r3 && !r3_was[slot & 1]) level_until[slot & 1] = now_ + 400;
+        r3_was[slot & 1] = r3;
+        if (lt || rt || rsy) level_until[slot & 1] = 0;
+        if (lt || rt) { in.look = (int8_t)(lt && rt ? 2 : lt - rt); in.stick_ry = (int8_t)(in.look == 1 ? 127 : in.look == -1 ? -127 : 0); }
+        else if (rsy) in.look = (int8_t)rsy;
+        else if (r3 || now_ < level_until[slot & 1]) { in.look = 2; in.stick_ry = 0; }
+        in.strafe = strafe_pick(slot, str_l, str_r);
+        /* A strafe button (or both held) is a full push its own way. */
+        if (bl || br || (in.strafe && (!in.stick_lx || (in.stick_lx > 0) != (in.strafe > 0)))) in.stick_lx = (int8_t)(in.strafe * 127);
+        /* Keyboard keys on player 1's pad count as full pushes too. */
+        if (keyboard && in.move && !lsy && !du && !dd) in.stick_ly = (int8_t)(in.move * 127);
+        if (keyboard && in.turn && !rsx && !dl && !dr) in.stick_rx = (int8_t)(in.turn * 127);
+        return in;
+    }
     if (pad) {
         const int lx = SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTX);
         const int ly = SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTY);
@@ -161,12 +215,12 @@ static acr_gen1_input read_input(SDL_Gamepad *pad, int keyboard, int slot) {
         if (lx < -dead || SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_DPAD_LEFT)) in.turn = -1;
         if (lx > dead || SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_DPAD_RIGHT)) in.turn = 1;
         /* The buttons as mapped on the CONTROLS page (controls.c). */
-        if (controls_held(pad, CT_STRAFE_L) || rx < -dead) str_l = 1;
-        if (controls_held(pad, CT_STRAFE_R) || rx > dead) str_r = 1;
-        if (controls_held(pad, CT_BOOST)) in.boost = 1;
+        if (controls_held(pad, slot, CT_STRAFE_L) || rx < -dead) str_l = 1;
+        if (controls_held(pad, slot, CT_STRAFE_R) || rx > dead) str_r = 1;
+        if (controls_held(pad, slot, CT_BOOST)) in.boost = 1;
         /* Tilt the view up / down (L2 / R2 as standard); both together: back to level. */
-        const int lt = controls_held(pad, CT_LOOK_UP);
-        const int rt = controls_held(pad, CT_LOOK_DOWN);
+        const int lt = controls_held(pad, slot, CT_LOOK_UP);
+        const int rt = controls_held(pad, slot, CT_LOOK_DOWN);
         if (lt || rt) in.look = (int8_t)(lt && rt ? 2 : lt - rt);
     }
     in.strafe = strafe_pick(slot, str_l, str_r);
@@ -308,6 +362,7 @@ static int g_model_paint_on[ACR_GEN1_MAX_FIGHTERS];
 /* The player's own AC (fighter 0 when nothing else paints it): CHANGE
  * COLOR's per-part paint from the garage. */
 static acr_gen1_hangar g_hangar;
+static acr_gen1_builds g_builds;   /* the save's saved builds (GARAGE > ASSEMBLY > BUILDS, docs/BUILDS.md) */
 static uint8_t g_model_hangar_paint[4][4][3];
 static int g_model_hangar_painted;
 static int g_hangar_fighter;   /* which fighter flies the garage's AC (online: your own player) */
@@ -568,6 +623,95 @@ static void draw_aimed(int who, const demo_model *m, acr_pose *pose, Uint64 now,
     demo_model_draw_pose(m, pose, x, y, z, yaw, ACR_GEN1_MODEL_SCALE, &g_light);
 }
 
+/* Missile launch tubes on fighter who's own model (2026-12-02): standing
+ * (animation 0, tick 0) with the launcher's aim table settled, as the game
+ * reads them off the drawn AC (VS 0x800815A4 -> 0x8005A8D4). Aim tables 1 /
+ * 2 tip a selected one-slot launcher's mount 45 degrees forward (fixed), so
+ * WM-SMSS24's back-leaning tube stands straight up and the others come
+ * down toward level; the mount sits where these legs put it. Replaces the
+ * part file's two-legged bind-pose tubes; kept to a grid (8 units, 8 /
+ * 4096) so two kinds of machine land on the same numbers online. */
+static void fighter_tubes(int who, acr_gen1_fighter *f) {
+    const demo_model *m = &g_model[who];
+    if (!m->ok) return;
+    for (int w = 0; w < f->weapons && w < ACR_GEN1_MAX_WEAPONS; ++w) {
+        acr_gen1_weapon *wp = &f->weapon[w];
+        if (wp->kind != ACR_GEN1_MISSILE || wp->mount == ACR_GEN1_MOUNT_HAND) continue;
+        acr_pose rest, pose;
+        acr_pose_play(&m->skel, &m->anims, 0, 0, &rest);
+        pose = rest;
+        if (wp->aim_table != 255) {
+            acr_aim_state st;
+            const int16_t level[3] = { 0, 0, 0 };
+            acr_aim_reset(&st);
+            acr_aim_apply(&st, &m->skel, &m->anims, wp->aim_table, level, 0.0f, &pose);
+            pose = rest;
+            acr_aim_apply(&st, &m->skel, &m->anims, wp->aim_table, level, 1000.0f, &pose);
+        }
+        /* Side A / B: arms' forearms 0 / 4, back left / right piece 0 (A is
+         * the shoulder worn on; a two-slot unit's A the left). Swapped when
+         * the measured sides say otherwise (A is left unless back_side 1). */
+        int kind[2], piece[2];
+        if (wp->mount == ACR_GEN1_MOUNT_ARMS) { kind[0] = kind[1] = ACR_PART_ARMS; piece[0] = 0; piece[1] = 4; }
+        else {
+            kind[0] = wp->back_side == 1 ? ACR_PART_BACK_RIGHT : ACR_PART_BACK_LEFT;
+            kind[1] = wp->back_side == 1 ? ACR_PART_BACK_LEFT : ACR_PART_BACK_RIGHT;
+            piece[0] = piece[1] = 0;
+        }
+        const int want[2] = { wp->volley_a, wp->volley_b };
+        int16_t got[2][3][5];
+        int n_got[2] = { 0, 0 };
+        float side_x[2] = { 0, 0 };
+        for (int sd = 0; sd < 2; ++sd) {
+            for (int n = 0; n < want[sd] && n < 3; ++n) {
+                float b[3], t[3];
+                if (!demo_model_tube(m, &pose, kind[sd], piece[sd], n, ACR_GEN1_MODEL_SCALE, b, t)) break;
+                const float dr = t[0] - b[0], du = t[1] - b[1], da = t[2] - b[2];
+                int16_t *o = got[sd][n];
+                for (int c = 0; c < 3; ++c) o[c] = (int16_t)(SDL_lroundf(b[c] / 8.0f) * 8);
+                o[3] = (int16_t)(SDL_lroundf(atan2f(du, sqrtf(dr * dr + da * da)) * 2048.0f / SDL_PI_F / 8.0f) * 8);
+                o[4] = (int16_t)(SDL_lroundf(atan2f(dr, da) * 2048.0f / SDL_PI_F / 8.0f) * 8);
+                side_x[sd] += b[0];
+                n_got[sd] = n + 1;
+            }
+        }
+        const int a_left = wp->mount == ACR_GEN1_MOUNT_ARMS || wp->back_side != 1;
+        int swap = 0;
+        if (n_got[0] && n_got[1] && n_got[0] >= want[1] && n_got[1] >= want[0])
+            swap = a_left ? side_x[0] > side_x[1] : side_x[0] < side_x[1];
+        for (int sd = 0; sd < 2; ++sd) {
+            const int from = swap ? 1 - sd : sd;
+            if (!want[sd]) continue;
+            if (n_got[from] < want[sd]) { wp->tubes_posed = 0; goto next; }   /* keep the part file's */
+        }
+        for (int sd = 0; sd < 2; ++sd) {
+            const int from = swap ? 1 - sd : sd;
+            if (!want[sd]) continue;
+            SDL_memcpy(wp->tube[sd], got[from], sizeof got[from]);
+            wp->tubes[sd] = (uint8_t)want[sd];
+        }
+        wp->tubes_posed = 1;
+    next:;
+    }
+}
+
+/* The missile interceptor's muzzle on fighter who's own core (2026-12-02):
+ * point 1 of the core's point list (VS 0x800829E4 -> 0x8005A8D4), standing
+ * (animation 0, tick 0), to the tubes' 8-unit grid so both machines agree
+ * online. XCH-01 and XXL-D0 have no such point (their list holds one): they
+ * keep the stand-in. */
+static void fighter_intercept(int who, acr_gen1_fighter *f) {
+    f->intercept_at_ok = 0;
+    const demo_model *m = &g_model[who];
+    if (!m->ok) return;
+    acr_pose pose;
+    acr_pose_play(&m->skel, &m->anims, 0, 0, &pose);
+    float p[3];
+    if (!demo_model_intercept(m, &pose, ACR_GEN1_MODEL_SCALE, p)) return;
+    for (int c = 0; c < 3; ++c) f->intercept_at[c] = (int16_t)(SDL_lroundf(p[c] / 8.0f) * 8);
+    f->intercept_at_ok = 1;
+}
+
 /* Online: every weapon's muzzle measured on fighter who's standing model
  * (animation 0, tick 0), into its weapon data, so the shots leave the gun on
  * both PCs alike (the drawn muzzle differs per PC and can't feed the match). */
@@ -822,6 +966,8 @@ static int parse_args(int argc, char **argv, const char **dir, int parts[SLOT_CO
         else if (!strcmp(argv[i], "--core")) slot = SLOT_CORE;
         else if (!strcmp(argv[i], "--arms")) slot = SLOT_ARMS;
         else if (!strcmp(argv[i], "--gen")) slot = SLOT_GEN;
+        else if (!strcmp(argv[i], "--head")) slot = SLOT_HEAD;   /* testing (e.g. a head with no radar) */
+        else if (!strcmp(argv[i], "--back-r")) slot = SLOT_BACK_R;   /* testing: 255 = none */
         else if (!strcmp(argv[i], "--back")) slot = SLOT_BACK_L;
         else if (!strcmp(argv[i], "--hand")) slot = SLOT_HAND;   /* testing: the reference shots in docs/feel */
         if (!strcmp(argv[i], "--tick") && i + 1 < argc) { g_tick_rate = atoi(argv[++i]); continue; }
@@ -839,6 +985,7 @@ static int parse_args(int argc, char **argv, const char **dir, int parts[SLOT_CO
         }
         if (!strcmp(argv[i], "--join") && i + 1 < argc) { g_net_cmd = 2; g_net_join = argv[++i]; g_direct_test = 1; continue; }
         if (!strcmp(argv[i], "--host-online")) { g_net_cmd = 1; g_net_online = 1; g_direct_test = 1; continue; }
+        if (!strcmp(argv[i], "--join-lobby") && i + 1 < argc) { g_net_cmd = 2; g_net_online = 1; g_net_lobby = argv[++i]; g_direct_test = 1; continue; }
         if (!strcmp(argv[i], "--join-brief") && i + 1 < argc) { g_net_cmd = 2; g_net_online = 1; g_net_brief = argv[++i]; g_direct_test = 1; continue; }
         if (!strcmp(argv[i], "--guest-port") && i + 1 < argc) { g_net_guest_port = atoi(argv[++i]); continue; }
         if (!strcmp(argv[i], "--readback") && i + 1 < argc) { g_net_readback = argv[++i]; continue; }
@@ -866,7 +1013,7 @@ static uint8_t g_paint_default[4][3];   /* the disc's default colours (models/co
  * garage, player 2's a copy of them offline (the same build), each
  * player's own online. */
 static uint16_t g_options[2];
-static int modern_of(int who) { return (g_options[who] & ACR_GEN1_OPTION_MODERN) != 0; }
+static int modern_of(int who) { return ACR_GEN1_MODERN_ENABLED && (g_options[who] & ACR_GEN1_OPTION_MODERN) != 0; }
 static const char *g_import_dir = "";
 /* The arena: Green Silo (stage 27) when the import has it; F7 cycles Green
  * Silo, Ocean Platform (39), mission map 11 (the four-pillar hall, the P4
@@ -919,6 +1066,22 @@ static void cam_clip(const acr_gen1_stage *st, const float follow[3], float eye[
     cam_push_out(st, eye, 60, 100);
 }
 static int g_stage_id = 27, g_stage_on = 0;
+/* A fight's world, set before the fight looks at its stage. Two settings
+ * change what a fight computes, not only how it looks: MAP SIDE (the
+ * engine's x: where the ACs start and which way they face) and AI PILOTS
+ * (the computer pilots' brain). Offline they are the player's. Online both
+ * PCs take the standard ones whatever each has set (2026-11-30: one PC on
+ * OLD MIRROR, the other on AS ON DISC, same build and import: the ACs
+ * started on opposite sides and the match was out of step at its first
+ * check, step 60). */
+static void fight_world(int online) {
+    demo_stage_mirror = online ? 1 : g_settings.world_mirror;
+    if (online) acr_gen1_ai_set_options(ACR_GEN1_BRAIN_ORIGINAL, ACR_GEN1_STYLE_NATIVE);
+    else acr_gen1_ai_set_options(g_settings.ai_utility ? ACR_GEN1_BRAIN_UTILITY : ACR_GEN1_BRAIN_ORIGINAL, g_settings.ai_style);
+}
+/* Stage `id` is the one loaded, the side this fight wants (a stage loaded
+ * the other way round is loaded again). */
+static int stage_ready(int id) { return g_stage.ok && g_stage_id == id && g_stage.mirror == demo_stage_mirror; }
 /* AC TEST's own stage (-1: the open floor). Menu fights (missions, the Arena,
  * Rogue Arena, netplay) load their own stage over g_stage; AC TEST goes back to
  * this one (2026-11-30: after a mission, AC TEST opened on the mission's map). */
@@ -1056,6 +1219,7 @@ static void split_outputs(split_menu *m, SDL_Window *window) {
 static int g_split_vs;             /* a split screen VERSUS fight */
 static Uint64 g_split_vs_quit_at;  /* a player quit the versus fight (they lose): when */
 static int g_split_left[2];        /* this player has left the session */
+static int g_fight_song_again;     /* a rematch: start a fight song again */
 static int32_t g_split_quit_ap[2]; /* co-op: their AP when they quit (their repair bill) */
 static int g_split_garage = -1;    /* the hub's garage is open for this player */
 static int g_saves_from_split;     /* the save list was opened from the hub */
@@ -1189,6 +1353,7 @@ static void hangar_open(const int start[SLOT_COUNT]) {
     if (arena_part) *arena_part = 0;
     const int ok = text && acr_gen1_save_read(&g_hangar, text);
     if (ok) acr_gen1_mission_record_read(missions_record(), text);   /* the save's [missions] */
+    if (ok) acr_gen1_builds_read(&g_builds, text);                    /* ... and its [build]s */
     SDL_free(text);   /* (the arena keeps its own arena.toml while playing) */
     if (ok) return;
     hangar_fresh();
@@ -1200,6 +1365,7 @@ static void hangar_fresh(void) {
     uint8_t s[SLOT_COUNT];
     for (int i = 0; i < SLOT_COUNT; ++i) s[i] = (uint8_t)start[i];
     acr_gen1_hangar_new(&g_hangar, s, 0, (int32_t)g_new_credits);
+    memset(&g_builds, 0, sizeof g_builds);   /* a new game has no saved builds */
     if (k_test_kit) acr_gen1_hangar_give_all(&g_hangar, &g_catalog);
     memcpy(g_hangar.colours, g_paint_default, sizeof g_hangar.colours);
     acr_gen1_paint_fill(g_hangar.paint, (const uint8_t (*)[3])g_paint_default);   /* CHANGE COLOR starts on the default */
@@ -1207,13 +1373,36 @@ static void hangar_fresh(void) {
     SDL_strlcpy(g_hangar.pilot_name, "RAVEN", sizeof g_hangar.pilot_name);
 }
 
+/* DATA > AUTO SAVE (2026-12-01, asked for by players; g_settings.autosave,
+ * on as the standard). On: the game writes the save by itself after every
+ * change (the garage, the shop, a mission's or arena fight's result), as it
+ * always did. Off: those moments only mark the game as changed, the hangar
+ * menu shows NOT SAVED, and nothing is written until DATA > SAVE (or NEW
+ * GAME, which says it replaces the save, or turning AUTO SAVE back on).
+ * Quitting or DATA > LOAD then goes back to the last save. Only player 1's
+ * game: player 2's split-screen save has no SAVE screen of its own, so it
+ * always saves by itself. The Rogue Arena run, the Community Arena record,
+ * the settings and the controls are files of their own and are not
+ * touched by this. docs/CHANGELOG.md, 2026-12-01. */
+static int g_unsaved;   /* auto save off: player 1's game has changes its save file doesn't */
+static int hangar_save(void);
+static void hangar_touched(void) {
+    if (!g_settings.autosave && g_save_slot == 0) g_unsaved = 1;
+}
+static int hangar_autosave(void) {
+    if (g_settings.autosave || g_save_slot == 1) return hangar_save();
+    g_unsaved = 1;
+    return 0;
+}
+
 static int hangar_save(void) {
     char path[1200];
-    static char text[32768];   /* the garage, its paint and the missions record */
+    static char text[65536];   /* the garage, its paint, the missions record and the saved builds */
     save_path(path, sizeof path);
     size_t n = acr_gen1_save_write(&g_hangar, text, sizeof text);
     static char text_arena[32768];
     if (n < sizeof text) n += acr_gen1_mission_record_write(missions_record(), text + n, sizeof text - n);
+    if (n < sizeof text) n += acr_gen1_builds_write(&g_builds, text + n, sizeof text - n);
     if (n + sizeof ARENA_MARK < sizeof text) {
         const size_t an = arena_write_text(text_arena, sizeof text_arena);
         if (an < sizeof text_arena && n + sizeof ARENA_MARK + an < sizeof text) {
@@ -1221,7 +1410,9 @@ static int hangar_save(void) {
             memcpy(text + n, text_arena, an); n += an;
         }
     }
-    return n < sizeof text && SDL_SaveFile(path, text, n);
+    const int ok = n < sizeof text && SDL_SaveFile(path, text, n);
+    if (ok && g_save_slot == 0) g_unsaved = 0;
+    return ok;
 }
 
 /* A hidden part isn't in its mission when you own it or the shop offers it:
@@ -1252,12 +1443,27 @@ static int hangar_load(void) {
     if (ok) {
         memset(missions_record(), 0, sizeof *missions_record());
         acr_gen1_mission_record_read(missions_record(), text);
+        acr_gen1_builds_read(&g_builds, text);
         if (arena_part) arena_read_text(arena_part + sizeof ARENA_MARK - 1);   /* the save's arena ranks */
         missions_mail_check();
     }
     SDL_free(text);
     if (ok) g_hangar = h;
+    if (ok && g_save_slot == 0) g_unsaved = 0;
     return ok;
+}
+
+/* Auto save off, at the game's start: the arena ranks come from the save
+ * too. (The Arena keeps arena.toml up to date by itself while playing, and
+ * starts from it; with auto save off that file can be ahead of the save,
+ * e.g. a fight lost and the game closed without saving.) */
+static void arena_from_save(void) {
+    char path[1200];
+    save_path(path, sizeof path);
+    char *text = SDL_LoadFile(path, NULL);
+    const char *arena_part = text ? SDL_strstr(text, ARENA_MARK) : NULL;
+    if (arena_part) arena_read_text(arena_part + sizeof ARENA_MARK - 1);
+    SDL_free(text);
 }
 
 static void hangar_parts(int parts[SLOT_COUNT]) {
@@ -1268,10 +1474,13 @@ static void hangar_parts(int parts[SLOT_COUNT]) {
  * g_hangar while player 2 is in the garage, so the garage, its saving and
  * its checks work on it unchanged. */
 static acr_gen1_hangar g_hangar2;
+static acr_gen1_builds g_builds2;   /* player 2's saved builds, swapped like the garage */
 static int g_hangar2_ok;
 static void p2_swap(void) {
     const acr_gen1_hangar t = g_hangar;
     g_hangar = g_hangar2; g_hangar2 = t;
+    static acr_gen1_builds tb;
+    tb = g_builds; g_builds = g_builds2; g_builds2 = tb;
     g_save_slot ^= 1;
     missions_swap_record();   /* each save's own missions record and arena ladder */
     arena_swap_player();
@@ -1342,6 +1551,7 @@ static garage_action key_action(SDL_Scancode k) {
     case SDL_SCANCODE_Q: return GA_PREV_TAB;
     case SDL_SCANCODE_E: return GA_NEXT_TAB;
     case SDL_SCANCODE_TAB: return GA_INFO;
+    case SDL_SCANCODE_F: return GA_EXTRA;
     default: return GA_NONE;
     }
 }
@@ -1353,8 +1563,35 @@ static garage_action button_action(int b) {
     case SDL_GAMEPAD_BUTTON_LEFT_SHOULDER: return GA_PREV_TAB;
     case SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER: return GA_NEXT_TAB;
     case SDL_GAMEPAD_BUTTON_NORTH: return GA_INFO;
+    case SDL_GAMEPAD_BUTTON_WEST: return GA_EXTRA;
     default: return GA_NONE;
     }
+}
+
+/* The garage's part previews (ASSEMBLY, the shop, OPTIONAL PARTS): each
+ * part framed to about 80% of its box (owner, 2026-11-30: they looked
+ * small), from its real reach as it turns, not its bounding sphere. The
+ * camera stands 4,000 back with a 30 degree lens; the part's near side
+ * comes closer as it turns, so that is allowed for too. */
+#define MENU_PART_PITCH 0.35f
+#define MENU_PART_FILL 0.80f
+static float menu_part_size(const demo_object *o, float aspect) {
+    float hw, hh;
+    demo_object_extent(o, MENU_PART_PITCH, &hw, &hh);
+    if (hw < 1e-3f) hw = 1e-3f;
+    if (hh < 1e-3f) hh = 1e-3f;
+    const float d = 4000.0f, t = MENU_PART_FILL * tanf(15.0f * 3.14159265f / 180.0f);
+    const float tall = t * d / (hh + t * hw), wide = t * aspect * d / (hw * (1.0f + t * aspect));
+    return tall < wide ? tall : wide;
+}
+
+/* The paint a garage model of one body part takes (0 head, 1 core, 2 arms,
+ * 3 legs), as the garage's AC is painted (refresh_model): Rogue Arena's run
+ * colours, else CHANGE COLOR's for that part. NULL: the import's colours. */
+static const uint8_t (*menu_part_paint(int part))[3] {
+    if (g_paint_on[0]) return (const uint8_t (*)[3])g_paint[0];
+    if (g_part_args || part < 0 || part > 3) return NULL;
+    return (const uint8_t (*)[3])g_hangar.paint[part];
 }
 
 /* OPTIONAL PARTS: the highlighted option's own model turning in the middle
@@ -1375,7 +1612,7 @@ static void draw_option_model(int bit, int ph, float hx, float hy, float hw, flo
     acr_mat_look(viewm, eye, fwd, up);
     for (int k = 0; k < 4; ++k) viewm[4 * k] = -viewm[4 * k];
     acr_render_view3d(x, y, w, h, proj, viewm, NULL);
-    demo_object_draw(&objs[bit], 1500.0f, (float)tick * 0.02f, 0.35f, &g_light);
+    demo_object_draw(&objs[bit], menu_part_size(&objs[bit], (float)w / (float)h), (float)tick * 0.02f, MENU_PART_PITCH, &g_light);
 }
 
 /* GARAGE > ASSEMBLY: the part being looked at, turning (solid, not a
@@ -1387,6 +1624,10 @@ static void draw_menu_part(const char *kind, int index, int ph, float hx, float 
         "core", "booster", "head", "arms", "blade", "hand", "back", "generator", "fcs", "legs", "option" };
     static demo_object *objs[KINDS][ACR_GEN1_PART_MAX];
     static uint8_t tried[KINDS][ACR_GEN1_PART_MAX];
+    /* the paint each was last drawn in (owner, 2026-11-30: the previews in
+     * the player's colours); repainted when CHANGE COLOR changes it */
+    static uint8_t painted[KINDS][ACR_GEN1_PART_MAX][4][3];
+    static uint8_t painted_on[KINDS][ACR_GEN1_PART_MAX];
     int k = 0;
     while (k < KINDS && strcmp(k_kinds[k], kind)) ++k;
     if (k == KINDS || index < 0 || index >= ACR_GEN1_PART_MAX) return;
@@ -1398,8 +1639,18 @@ static void draw_menu_part(const char *kind, int index, int ph, float hx, float 
             objs[k][index] = NULL;
         }
     }
-    const demo_object *o = objs[k][index];
+    demo_object *o = objs[k][index];
     if (!o || !o->ok) return;
+    {   /* body parts (k_kinds order: core 0, head 2, arms 3, legs 9) wear the AC's paint */
+        const int part = k == 2 ? 0 : k == 0 ? 1 : k == 3 ? 2 : k == 9 ? 3 : -1;
+        const uint8_t (*want)[3] = part >= 0 ? menu_part_paint(part) : NULL;
+        if (part >= 0 && (painted_on[k][index] != (want != NULL) ||
+                          (want && memcmp(painted[k][index], want, sizeof painted[k][index])))) {
+            demo_object_paint(o, g_import_dir, kind, index, want);   /* noted even if it fails: no retry every frame */
+            painted_on[k][index] = want != NULL;
+            if (want) memcpy(painted[k][index], want, sizeof painted[k][index]);
+        }
+    }
     const float s = (float)ph / 480.0f;
     const int x = (int)(hx * s), y = (int)(hy * s), w = (int)(hw * s), h = (int)(hh * s);
     if (w < 8 || h < 8) return;
@@ -1411,7 +1662,7 @@ static void draw_menu_part(const char *kind, int index, int ph, float hx, float 
     acr_mat_look(viewm, eye, fwd, up);
     for (int j = 0; j < 4; ++j) viewm[4 * j] = -viewm[4 * j];
     acr_render_view3d(x, y, w, h, proj, viewm, NULL);
-    demo_object_draw(o, 1600.0f, (float)tick * 0.02f, 0.35f, &g_light);
+    demo_object_draw(o, menu_part_size(o, (float)w / (float)h), (float)tick * 0.02f, MENU_PART_PITCH, &g_light);
 }
 
 /* A mission's hidden parts: the part itself lying on the ground at its
@@ -1542,8 +1793,12 @@ static void draw_garage_ac(const garage_ui *ui, int pw, int ph, float hud_w, uns
         demo_model_set_wire(wire, 255, (uint8_t)(70 + 40 * p), (uint8_t)(60 + 30 * p), (uint8_t)(115 + 140 * p));
     }
     g_model[0].emblem = emblem_texture(g_hangar.emblem);
-    if (g_model[0].ok) demo_model_draw(&g_model[0], 0, tick, 0, 0, 0, yaw, 1.0f, &g_light);
-    else { add_ac(v3(0, 0, 0), yaw, 0, 0); flush_scene(); }
+    if (g_model[0].ok) {   /* MoA's garage pose: cannons on four legs / caterpillars lean 45 degrees */
+        acr_pose pose;
+        acr_pose_play(&g_model[0].skel, &g_model[0].anims, 0, tick, &pose);
+        demo_model_garage_pose(&g_model[0], &pose);
+        demo_model_draw_pose(&g_model[0], &pose, 0, 0, 0, yaw, 1.0f, &g_light);
+    } else { add_ac(v3(0, 0, 0), yaw, 0, 0); flush_scene(); }
     demo_model_set_wire(0, 0, 0, 0, 0);
 }
 
@@ -1557,10 +1812,15 @@ static struct {
     unsigned age;
     int parts[SLOT_COUNT];
     uint8_t colours[4][3];
+    int painted;                 /* drawn with a whole CHANGE COLOR paint (paint below) */
+    uint8_t paint[4][4][3];
     demo_model m;
     float mn[3], mx[3];
     int boxed;
 } g_portrait[PORTRAITS];
+/* Set around a rogue_draw_ac call: draw with this whole paint (each body part
+ * its own colours) instead of `colours` on every part (a Community Arena build). */
+static const uint8_t (*g_portrait_paint)[4][3];
 static unsigned g_portrait_age;
 static int g_screen_pw, g_screen_ph;
 
@@ -1584,12 +1844,23 @@ static void profile_pose(const demo_model *m, acr_pose *pose) {
     acr_aim_apply(&st, &m->skel, &m->anims, 0, aim, 0.0f, pose);
 }
 
+/* Rogue Arena's PREPARATION: the highlighted part, turning (as the garage shows it). */
+static void draw_menu_part(const char *kind, int index, int ph, float hx, float hy, float hw, float hh, unsigned tick);
+static void rogue_draw_part(int cat, int index, float x, float y, float w, float h) {
+    static const char *const k_kinds[11] = { "core", "booster", "head", "arms", "blade", "hand", "back", "generator", "fcs", "legs", "option" };
+    if (cat < 0 || cat >= 11 || g_screen_ph < 1) return;
+    draw_menu_part(k_kinds[cat], index, g_screen_ph, x, y, w, h, (unsigned)(SDL_GetTicks() / 16));
+    acr_render_hud(0, 0, g_screen_pw, g_screen_ph);   /* back to the HUD for the text after it */
+}
+
 static void rogue_draw_ac(const int parts[SLOT_COUNT], const uint8_t colours[4][3], float x, float y, float w, float h,
                           float frac, float yaw, int lying, float shade) {
     int k = -1, oldest = 0;
     for (int i = 0; i < PORTRAITS && k < 0; ++i)
         if (g_portrait[i].used && !memcmp(g_portrait[i].parts, parts, sizeof g_portrait[i].parts) &&
-            !memcmp(g_portrait[i].colours, colours, sizeof g_portrait[i].colours))
+            !memcmp(g_portrait[i].colours, colours, sizeof g_portrait[i].colours) &&
+            g_portrait[i].painted == (g_portrait_paint != NULL) &&
+            (!g_portrait_paint || !memcmp(g_portrait[i].paint, g_portrait_paint, sizeof g_portrait[i].paint)))
             k = i;
     if (k < 0) {
         for (int i = 1; i < PORTRAITS; ++i)
@@ -1600,9 +1871,12 @@ static void rogue_draw_ac(const int parts[SLOT_COUNT], const uint8_t colours[4][
         g_portrait[k].used = 1;
         memcpy(g_portrait[k].parts, parts, sizeof g_portrait[k].parts);
         memcpy(g_portrait[k].colours, colours, sizeof g_portrait[k].colours);
+        g_portrait[k].painted = g_portrait_paint != NULL;
+        if (g_portrait_paint) memcpy(g_portrait[k].paint, g_portrait_paint, sizeof g_portrait[k].paint);
         const int set = demo_pick_model(g_import_dir, parts);
-        if (set >= 0 && demo_model_load(g_import_dir, set, parts, colours, &g_portrait[k].m) && core_single_booster(parts))
-            demo_model_single_booster(&g_portrait[k].m);
+        const int ok = set >= 0 && (g_portrait_paint ? demo_model_load_paint(g_import_dir, set, parts, g_portrait_paint, &g_portrait[k].m)
+                                                    : demo_model_load(g_import_dir, set, parts, colours, &g_portrait[k].m));
+        if (ok && core_single_booster(parts)) demo_model_single_booster(&g_portrait[k].m);
         g_portrait[k].boxed = demo_model_bounds(&g_portrait[k].m, 0, 0, g_portrait[k].mn, g_portrait[k].mx);
     }
     g_portrait[k].age = ++g_portrait_age;
@@ -1662,6 +1936,13 @@ static void arena_draw_profile_ac(const int parts[SLOT_COUNT], const uint8_t col
     g_portrait_profile = 1;
     rogue_draw_ac(parts, colours, x, y, w, h, frac, yaw, lying, shade);
     g_portrait_profile = 0;
+}
+/* The same with a whole CHANGE COLOR paint (a Community Arena build's). */
+static void arena_draw_profile_paint(const int parts[SLOT_COUNT], const uint8_t paint[4][4][3], float x, float y, float w,
+                                     float h, float frac, float yaw, int lying, float shade) {
+    g_portrait_paint = paint;
+    arena_draw_profile_ac(parts, paint[ACR_GEN1_PAINT_CORE], x, y, w, h, frac, yaw, lying, shade);
+    g_portrait_paint = NULL;
 }
 
 static int is_disc(const char *path) {
@@ -1741,12 +2022,12 @@ static garage_action script_action(void) {
     if (!script_read) { script = SDL_getenv("ACR_KEYS"); script_read = 1; }
     if (!script || !*script || SDL_GetTicks() < wait_until) return GA_NONE;
     garage_action a = GA_NONE;
-    static const char *const k_names[] = { "", "up", "down", "left", "right", "ok", "back", "lb", "rb", "info" };
+    static const char *const k_names[] = { "", "up", "down", "left", "right", "ok", "back", "lb", "rb", "info", "extra" };
     g_script_who = 0;
     if (*script == '2') { g_script_who = 1; ++script; }   /* "2ok": player 2's (split screen) */
     if (!SDL_strncmp(script, "wait", 4)) wait_until = SDL_GetTicks() + 500;
     else
-        for (int k = 1; k < 10; ++k)
+        for (int k = 1; k < 11; ++k)
             if (!SDL_strncmp(script, k_names[k], SDL_strlen(k_names[k]))) { a = (garage_action)k; break; }
     script = SDL_strchr(script, ',');
     if (script) ++script;
@@ -1826,9 +2107,14 @@ static void net_sect_read(net_link *l) {
     }
 }
 
+/* What the open link hosts (for its OPEN LOBBIES listing, net_lobby.h). */
+static int g_open_mode, g_open_stage;
+
 static net_link *net_open(const char *dir, const char *join, int online, int stage, int delay, int coop_ai, int ai_preset,
                           const int parts[SLOT_COUNT], char *err, int err_size) {
     if (stage > 0 && !net_stage_check(dir, stage)) stage = 0;   /* not in this import: the open floor */
+    g_open_mode = coop_ai;
+    g_open_stage = stage;
     net_setup ns;
     SDL_zero(ns);
     ns.host = join == NULL;
@@ -1859,6 +2145,18 @@ int main(int argc, char **argv) {
     void *block = malloc(ACR_POOLS_TOTAL_BYTES);
     acr_pools pools;
     if (!block || !acr_pools_init(&pools, block, ACR_POOLS_TOTAL_BYTES)) return 1;
+    /* The updater's self-test: no window, before anything else (update.h). */
+    for (int i = 1; i < argc; ++i)
+        if (!strcmp(argv[i], "--update-selftest")) {   /* and the relay's requests (net_relay.h) */
+            const char *report = i + 1 < argc ? argv[i + 1] : NULL;
+            const int up = update_selftest(report);
+            char line[256];
+            const int rl = relay_selftest(line, sizeof line);
+            SDL_Log("%s", line);
+            SDL_IOStream *f = report ? SDL_IOFromFile(report, "a") : NULL;
+            if (f) { SDL_WriteIO(f, line, SDL_strlen(line)); SDL_CloseIO(f); }
+            return up ? up : rl;
+        }
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD)) return 1;
 
     char default_dir[1024];
@@ -1903,6 +2201,7 @@ int main(int argc, char **argv) {
     if (!g_hud_frame_arg) g_hud_frame = g_settings.hud_wide ? BATTLE_HUD_FRAME_WIDE : BATTLE_HUD_FRAME_43;
     g_smooth_anim = g_settings.smooth_anim;
     demo_stage_mirror = g_settings.world_mirror;
+    hud_look_set_color(g_settings.hud_color);
     const int window_env = SDL_getenv("ACR_WINDOW") != NULL;
     if (window_env && SDL_sscanf(SDL_getenv("ACR_WINDOW"), "%dx%d", &win_w, &win_h) != 2) { win_w = 1280; win_h = 720; }
     SDL_Window *window = SDL_CreateWindow("Armored-CoreR test build", win_w, win_h, wflags);
@@ -2076,9 +2375,16 @@ int main(int argc, char **argv) {
         if (acr_gen1_arena_prize_part(p, &pc, &pi)) g_catalog.part[pc][pi].for_sale = 0;
     }
     hangar_open(parts);
+#if ACR_GEN1_MODERN_ENABLED
     /* SP-MODERN is there from the start, older saves included. */
     if (!g_hangar.owned[ACR_GEN1_CAT_OPTION][ACR_GEN1_OPTION_MODERN_BIT])
         g_hangar.owned[ACR_GEN1_CAT_OPTION][ACR_GEN1_OPTION_MODERN_BIT] = 1;
+#else
+    /* SP-MODERN shelved: a save that owns or fits it loses it (no refund: it was free). */
+    g_hangar.owned[ACR_GEN1_CAT_OPTION][ACR_GEN1_OPTION_MODERN_BIT] = 0;
+    g_hangar.options &= (uint16_t)~ACR_GEN1_OPTION_MODERN;
+    g_hangar.stock[ACR_GEN1_CAT_OPTION][ACR_GEN1_OPTION_MODERN_BIT] = 0;
+#endif
     g_options[0] = g_options[1] = g_part_args ? 0 : g_hangar.options;
     /* An update that needs more from the disc reads it here, on the first
      * start of the new build, by itself: the player sees a notice while it
@@ -2095,11 +2401,14 @@ int main(int argc, char **argv) {
     sfx_set_volume((float)g_settings.fx_volume / 10.0f, (float)g_settings.menu_volume / 10.0f);
     rogue_init(dir, &g_catalog, g_part_names);
     rogue_set_ac_drawer(rogue_draw_ac);
+    rogue_set_part_drawer(rogue_draw_part);
     arena_init(dir, &g_hangar, &g_catalog, g_part_names);
+    if (!g_settings.autosave) arena_from_save();   /* auto save off: the ranks as last saved */
     arena_set_ac_drawer(rogue_draw_ac);
     arena_set_profile_drawer(arena_draw_profile_ac);
+    arena_set_paint_drawer(arena_draw_profile_paint);
     missions_init(dir, &g_hangar, &g_catalog);
-    if (missions_mail_check()) hangar_save();   /* Master of Arena's mail that is due (a new save: the first) */
+    if (missions_mail_check()) hangar_autosave();   /* Master of Arena's mail that is due (a new save: the first) */
     controls_load();
     controls_ui cui;
     controls_open(&cui);
@@ -2115,7 +2424,7 @@ int main(int argc, char **argv) {
     static demo_part_specs specs;     /* the disc's type names and shop texts */
     demo_part_specs_load(dir, &specs);
     const garage_data gdata_main = { &g_hangar, &g_catalog, g_part_names, 0, &specs,
-                                     (const uint8_t (*)[3])g_paint_default };
+                                     (const uint8_t (*)[3])g_paint_default, &g_builds };
     garage_data gdata = gdata_main;
     if (!g_direct_test) {
         int fitted[SLOT_COUNT];
@@ -2142,6 +2451,8 @@ int main(int argc, char **argv) {
     static char brief_msg[200];
     static Uint64 brief_msg_until;
     static char brief_join[64];
+    static net_link *lobby_link;              /* the link whose lobby was listed (once per link) */
+    static char lobby_name[NET_NAME + 1];     /* the lobby being joined, for the guest's screen */
     _Static_assert(SLOT_COUNT + 1 == NET_PARTS, "the network sends every part slot and the options");
     net_menu_init(&nmenu);
     if (g_net_cmd == 2 && g_net_brief) {
@@ -2155,6 +2466,24 @@ int main(int argc, char **argv) {
             g_net_join = "";
         }
     }
+    uint32_t start_lobby = 0;
+    if (g_net_cmd == 2 && g_net_lobby) {
+        /* --join-lobby ID: look the lobby up on the relay (waits up to 10 s). */
+        g_net_join = "";
+        start_lobby = (uint32_t)SDL_strtoul(g_net_lobby, NULL, 16);
+        net_found lob[NET_MENU_LOBBIES];
+        int n = 0, st = LOBBY_LOADING;
+        const Uint64 until = SDL_GetTicks() + 10000;
+        while (SDL_GetTicks() < until) {
+            st = lobby_browse(SDL_GetTicks(), dir, update_build_number(), lob, NET_MENU_LOBBIES, &n);
+            if (st != LOBBY_LOADING) break;
+            SDL_Delay(50);
+        }
+        for (int i = 0; i < n; ++i)
+            if (lob[i].id == start_lobby) { SDL_strlcpy(brief_join, lob[i].addr, sizeof brief_join); SDL_strlcpy(lobby_name, lob[i].name, sizeof lobby_name); }
+        if (brief_join[0]) g_net_join = brief_join;
+        else SDL_Log("netplay: --join-lobby: lobby %s isn't open (relay answer %d)", g_net_lobby, st);
+    }
     if (g_net_cmd) {
         int own[SLOT_COUNT];
         memcpy(own, parts, sizeof own);
@@ -2166,6 +2495,7 @@ int main(int argc, char **argv) {
         mode = net ? 3 : 4;
         net_online = g_net_online;
         net_open_ms = SDL_GetTicks();
+        if (net && start_lobby) lobby_join_begin(start_lobby);
         net_readback = 0;
         if (net && g_net_readback) {
             acr_brief b;
@@ -2217,6 +2547,8 @@ int main(int argc, char **argv) {
             f_->weapon[w_] = d_->weapon[w_];                                          \
             f_->ammo[w_] = d_->weapon[w_].ammo;                                       \
         }                                                                             \
+        fighter_tubes(i_, f_);                                                        \
+        fighter_intercept(i_, f_);                                                    \
         f_->current = 0;                                                              \
         if (i_ == 0 && SDL_getenv("ACR_WEAPON") &&    /* testing: start on weapon N */  \
             SDL_atoi(SDL_getenv("ACR_WEAPON")) < f_->weapons)                           \
@@ -2402,6 +2734,15 @@ int main(int argc, char **argv) {
         garage_action net_action = GA_NONE;   /* the network screens' input this frame */
         int net_action_keys = 0;
         int net_copy = 0, net_paste = 0;      /* copy / paste a briefing code this frame */
+        #define RESULT_LOCK_MS 2000
+        /* The result screen (WIN / LOSE / DRAW, MISSION ACCOMPLISHED...)
+         * holds every press for its first 2 seconds, so a button still being
+         * mashed in the fight (boost is A, the same as "go on") can't skip it
+         * the moment it shows (the user, 2026-12-01). */
+        static Uint64 result_since;
+        if (mode == MODE_FIGHT && round_over) { if (!result_since) result_since = SDL_GetTicks(); }
+        else result_since = 0;
+        const int result_locked = result_since && SDL_GetTicks() - result_since < RESULT_LOCK_MS;
         while (SDL_PollEvent(&e)) {
             if (e.type == SDL_EVENT_QUIT) running = 0;
             if (e.type == SDL_EVENT_GAMEPAD_ADDED) {
@@ -2420,8 +2761,11 @@ int main(int argc, char **argv) {
                  e.type == SDL_EVENT_MOUSE_BUTTON_DOWN || e.type == SDL_EVENT_FINGER_DOWN ||
                  e.type == SDL_EVENT_TEXT_INPUT))
                 continue;
+            if (result_locked && (e.type == SDL_EVENT_KEY_DOWN || e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN ||
+                                  e.type == SDL_EVENT_MOUSE_BUTTON_DOWN || e.type == SDL_EVENT_FINGER_DOWN))
+                continue;   /* the result screen's first 2 seconds: presses ignored */
             if (mode == 0 && e.type == SDL_EVENT_DROP_FILE && e.drop.data && garage_emblem_open(&gui)) {
-                if (garage_emblem_add(&gui, &gdata, e.drop.data) == GC_CHANGED) hangar_save();   /* a PNG dropped on EMBLEM */
+                if (garage_emblem_add(&gui, &gdata, e.drop.data) == GC_CHANGED) hangar_autosave();   /* a PNG dropped on EMBLEM */
                 continue;
             }
             if (mode == MODE_SETTINGS) {   /* SETTINGS > VIDEO / AUDIO */
@@ -2533,6 +2877,21 @@ int main(int argc, char **argv) {
                     }
                     continue;
                 }
+            }
+            if (mode == 1 && !g_net && !g_direct_test && !g_rogue_fight && round_over &&
+                ((e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN && e.gbutton.button == SDL_GAMEPAD_BUTTON_START && !back_held) ||
+                 (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat &&
+                  (e.key.scancode == SDL_SCANCODE_RETURN || e.key.scancode == SDL_SCANCODE_KP_ENTER)))) {
+                /* After a VS / split-screen round: START (or Enter) is the
+                 * rematch the screen offers, on the same stage. Before this
+                 * only the --test build's Start did it, so players were stuck
+                 * on TIME UP (owner, 2026-12-01). Esc / Back + Start leave. */
+                SETUP_FIGHTERS();
+                prevs[0] = *P; prevs[1] = *T;
+                g_paused = 0;
+                g_fight_song_again = 1;
+                sfx_ui(SFX_UI_OK);
+                continue;
             }
             if (mode == 1 && !g_net && !g_direct_test) {
                 const int esc = e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && e.key.scancode == SDL_SCANCODE_ESCAPE;
@@ -2676,8 +3035,8 @@ int main(int argc, char **argv) {
                     }
                 }
                 if (!back_held && !modern_of(who)) {
-                    if (controls_pressed(&e, CT_SWITCH)) switch_pressed[who] = 1;
-                    if (controls_pressed(&e, CT_BLADE)) blade_pressed[who] = 1;
+                    if (controls_pressed(&e, who, CT_SWITCH)) switch_pressed[who] = 1;
+                    if (controls_pressed(&e, who, CT_BLADE)) blade_pressed[who] = 1;
                 }
                 if (e.type == SDL_EVENT_GAMEPAD_BUTTON_UP && e.gbutton.button == SDL_GAMEPAD_BUTTON_BACK) {
                     if (!back_combo) target_pressed[who] = 1;   /* a tap on its own switches target */
@@ -2701,8 +3060,8 @@ int main(int argc, char **argv) {
                         if (e.gbutton.button == SDL_GAMEPAD_BUTTON_RIGHT_STICK) lock_pressed[0] = 1;
                     }
                 } else {
-                    if (controls_pressed(&e, CT_SWITCH)) switch_pressed[0] = 1;
-                    if (controls_pressed(&e, CT_BLADE)) blade_pressed[0] = 1;
+                    if (controls_pressed(&e, 0, CT_SWITCH)) switch_pressed[0] = 1;
+                    if (controls_pressed(&e, 0, CT_BLADE)) blade_pressed[0] = 1;
                 }
                 /* Back/Select: a tap switches target; Back + Start leaves. */
                 if (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN && e.gbutton.button == SDL_GAMEPAD_BUTTON_BACK) { back_held = 1; back_combo = 0; }
@@ -2794,8 +3153,9 @@ int main(int argc, char **argv) {
                     for (int k = 0; k < CYCLE; ++k)
                         if (g_stage_id == k_cycle[k]) { at = k + 1; want_id = at < CYCLE ? k_cycle[at] : -1; }
                 g_stage_on = 0;
+                fight_world(0);
                 while (want_id >= 0) {
-                    if (g_stage.ok && g_stage_id == want_id) { g_stage_on = 1; break; }
+                    if (stage_ready(want_id)) { g_stage_on = 1; break; }
                     demo_stage tmp;
                     if (demo_stage_load(dir, want_id, &tmp)) {
                         if (g_stage.ok) demo_stage_free(&g_stage);
@@ -2834,11 +3194,12 @@ int main(int argc, char **argv) {
             int cycle_rate = 0, cycle_slot = -1, toggle_plus = 0, cycle_who = 0;
             /* The blade and the weapon switch, as mapped (CONTROLS page);
              * a trigger can be one too. Which player's controller? */
-            if (!back_held && (controls_pressed(&e, CT_BLADE) || controls_pressed(&e, CT_SWITCH))) {
+            if (!back_held && controls_event_pad(&e)) {
+                /* which player's controller: their layout (CLASSIC / DUAL ANALOG) decides */
                 const int who = !two_players ? 0 : pads[1] ? (player_of(pads, controls_event_pad(&e), 0) == 1) : 1;
                 if (!modern_of(who)) {             /* SP-MODERN keeps its own layout */
-                    if (controls_pressed(&e, CT_BLADE)) blade_pressed[who] = 1;
-                    if (controls_pressed(&e, CT_SWITCH)) switch_pressed[who] = 1;
+                    if (controls_pressed(&e, who, CT_BLADE)) blade_pressed[who] = 1;
+                    if (controls_pressed(&e, who, CT_SWITCH)) switch_pressed[who] = 1;
                 }
             }
             if (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) {
@@ -3071,7 +3432,7 @@ int main(int argc, char **argv) {
                         missions_settle_other(&g_hangar, res2_, g_split_left[1] ? g_split_quit_ap[1] : battle.f[1].ap,
                                               battle.f[1].ap_max, acr_gen1_mission_ammo_cost(&battle.f[1]), bonus_);
                     else arena_result_other(&g_hangar, res2_);
-                    hangar_save();
+                    hangar_autosave();                           /* (player 2's save always saves itself) */
                     p2_swap();
                     SDL_Log("split screen co-op: player 2 %s", res2_ == 1 ? "won" : "lost");
                 }
@@ -3080,11 +3441,14 @@ int main(int argc, char **argv) {
                      * rounds fired are what the bill is figured from. */
                     if (missions_fight_over(res1_, coop_ && g_split_left[0] ? g_split_quit_ap[0] : battle.f[0].ap, battle.f[0].ap_max,
                                             acr_gen1_mission_ammo_cost(&battle.f[0]), bonus_))
-                        hangar_save();
+                        hangar_autosave();
+                    hangar_touched();   /* auto save off: any result is a change */
                     if (!g_split_coop) battle.count = 0;   /* a solo MoA mission flew with count 1 */
                 } else if (was_arena_) {
-                    if (arena_fight_over(res1_)) hangar_save();
-                    if (!g_split_coop && missions_arena_done(arena_moa_rank(), arena_take_first_moa_win())) hangar_save();   /* MoA chapters 14-20 */
+                    if (!g_net) g_net_paint_on[1] = 0;   /* a community build's paint (above) */
+                    if (arena_fight_over(res1_)) hangar_autosave();
+                    if (!g_split_coop && missions_arena_done(arena_moa_rank(), arena_take_first_moa_win())) hangar_autosave();   /* MoA chapters 14-20 */
+                    hangar_touched();   /* auto save off: a loss changes the record too */
                 }
                 if ((was_arena_ || was_mission_) && g_split_coop) {   /* split screen co-op: back to two fighters */
                     battle.count = 0;
@@ -3139,7 +3503,7 @@ int main(int argc, char **argv) {
                 disc_pick_file keep;
                 char local[1200], why[600] = "";
                 if (disc_pick_local(picked, &keep, local, sizeof local, why, sizeof why)) {
-                    if (garage_emblem_add(&gui, &gdata, local) == GC_CHANGED) hangar_save();
+                    if (garage_emblem_add(&gui, &gdata, local) == GC_CHANGED) hangar_autosave();
                     disc_pick_close(&keep);
                 } else garage_say(&gui, "THE PICTURE COULD NOT BE OPENED.");
                 last = SDL_GetTicksNS();
@@ -3221,10 +3585,15 @@ int main(int argc, char **argv) {
                 /* the opponent's own colours; the player's AC keeps its CHANGE COLOR paint */
                 g_paint_on[0] = 0;
                 g_paint_on[1] = 1; memcpy(g_paint[1], af->colours[1], sizeof g_paint[1]);
+                /* a Community Arena build: its whole paint (the online path's
+                 * per-part colours; cleared when the fight ends). Split screen
+                 * co-op moves fighter 1 to player 2, so not there. */
+                if (!g_net) g_net_paint_on[1] = !g_split_coop && arena_fight_paint(g_net_paint[1]);
                 g_rogue_prof = af->ai;
                 g_ai_mode = AI_ROGUE; g_autopilot = 0; two_players = 0;
                 human_plus = 0; g_plus2 = af->plus[1];
-                if (!(g_stage.ok && g_stage_id == af->stage)) {
+                fight_world(0);
+                if (!stage_ready(af->stage)) {
                     demo_stage tmp;
                     if (demo_stage_load(dir, af->stage, &tmp)) {
                         if (g_stage.ok) demo_stage_free(&g_stage);
@@ -3232,7 +3601,7 @@ int main(int argc, char **argv) {
                         g_stage_id = af->stage;
                     }
                 }
-                g_stage_on = g_stage.ok && g_stage_id == af->stage;
+                g_stage_on = stage_ready(af->stage);
                 def->stage = def2->stage = battle.stage = g_stage_on ? &g_stage.collision : NULL;
                 const int32_t limit_ = arena_round_ms();
                 g_round_clock = limit_ > 0;
@@ -3272,7 +3641,8 @@ int main(int argc, char **argv) {
                 g_paint_on[1] = 1; memcpy(g_paint[1], mf->colours[1], sizeof g_paint[1]);
                 g_ai_mode = ACR_GEN1_AI_BALANCED; g_autopilot = 0; two_players = 0;
                 human_plus = 0; g_plus2 = 0;
-                if (!(g_stage.ok && g_stage_id == mf->stage)) {
+                fight_world(0);
+                if (!stage_ready(mf->stage)) {
                     demo_stage tmp;
                     if (demo_stage_load(dir, mf->stage, &tmp)) {
                         if (g_stage.ok) demo_stage_free(&g_stage);
@@ -3280,7 +3650,7 @@ int main(int argc, char **argv) {
                         g_stage_id = mf->stage;
                     }
                 }
-                g_stage_on = g_stage.ok && g_stage_id == mf->stage;
+                g_stage_on = stage_ready(mf->stage);
                 def->stage = def2->stage = battle.stage = g_stage_on ? &g_stage.collision : NULL;
                 const int32_t limit_ = missions_round_ms();
                 g_round_clock = limit_ > 0;
@@ -3352,6 +3722,7 @@ int main(int argc, char **argv) {
                 mode = 0; gui.screen = 0; gui.menu = 0; gui.rogue = 1; gdata = rogue_garage_data();
                 int f_[SLOT_COUNT];
                 if (rogue_player_ac(f_, g_paint[0])) { g_paint_on[0] = 1; LOAD_PLAYER_BUILD(f_); }
+                garage_open_assembly(&gui, &gdata);   /* straight into ASSEMBLY (user, 2026-12-02) */
             }
             if (rcmd == RC_FIGHT || rogue_vs_due()) {
                 /* The run's AC against the next opponent, flown by its own
@@ -3366,7 +3737,8 @@ int main(int argc, char **argv) {
                 g_rogue_prof = rf->ai;
                 g_ai_mode = AI_ROGUE; g_autopilot = 0; two_players = 0;
                 human_plus = rf->plus[0] > 0; g_plus2 = rf->plus[1];
-                if (!(g_stage.ok && g_stage_id == rf->stage)) {
+                fight_world(rf->online);   /* online co-op: the standard world on both PCs */
+                if (!stage_ready(rf->stage)) {
                     demo_stage tmp;
                     if (demo_stage_load(dir, rf->stage, &tmp)) {
                         if (g_stage.ok) demo_stage_free(&g_stage);
@@ -3374,7 +3746,7 @@ int main(int argc, char **argv) {
                         g_stage_id = rf->stage;
                     }
                 }
-                g_stage_on = g_stage.ok && g_stage_id == rf->stage;
+                g_stage_on = stage_ready(rf->stage);
                 def->stage = def2->stage = battle.stage = g_stage_on ? &g_stage.collision : NULL;
                 set_rate(&clock, def, g_tick_rate);
                 set_rate(&clock, def2, g_tick_rate);
@@ -3485,6 +3857,7 @@ int main(int argc, char **argv) {
                 g_hud_frame = g_settings.hud_wide ? BATTLE_HUD_FRAME_WIDE : BATTLE_HUD_FRAME_43;
                 g_smooth_anim = g_settings.smooth_anim;
                 demo_stage_mirror = g_settings.world_mirror;
+                hud_look_set_color(g_settings.hud_color);
                 sfx_set_volume((float)g_settings.fx_volume / 10.0f, (float)g_settings.menu_volume / 10.0f);
                 ambience_set_volume((float)g_settings.fx_volume / 10.0f);
                 music_set_volume((float)g_settings.music_volume / 10.0f);
@@ -3580,7 +3953,7 @@ int main(int argc, char **argv) {
                 garage_say(&gui, "PLAYER 2 LEFT. PLAYING SOLO.");
             }
             if (scmd == SM_SOLO && smenu.who == 1) {   /* player 1 exited: the game goes on as player 2's */
-                hangar_save();                         /* player 1's game kept as it is */
+                hangar_autosave();                     /* player 1's game kept as it is (auto save off: as last saved) */
                 char was[1200];
                 SDL_strlcpy(was, g_cur_save[0], sizeof was);
                 SDL_strlcpy(g_cur_save[0], g_cur_save[1], sizeof g_cur_save[0]);
@@ -3651,8 +4024,9 @@ int main(int argc, char **argv) {
             if (scmd == SM_VERSUS_GO) {
                 const int want_id = split_menu_stage(&smenu);
                 g_stage_on = 0;
+                fight_world(0);
                 if (want_id > 0) {
-                    if (g_stage.ok && g_stage_id == want_id) g_stage_on = 1;
+                    if (stage_ready(want_id)) g_stage_on = 1;
                     else {
                         demo_stage tmp;
                         if (demo_stage_load(dir, want_id, &tmp)) {
@@ -3702,7 +4076,7 @@ int main(int argc, char **argv) {
             if (d == GA_NONE) d = script_action();
             if (mail_input(&mui, d)) mode = 0;
         }
-        if (missions_take_save()) hangar_save();   /* MoA: a mail read or arrived, the end of the game */
+        if (missions_take_save()) hangar_autosave();   /* MoA: a mail read or arrived, the end of the game */
         if (mode == MODE_MAIL) {
             int pw = 0, ph = 0;
             SDL_GetWindowSizeInPixels(window, &pw, &ph);
@@ -3740,6 +4114,7 @@ int main(int argc, char **argv) {
             SDL_GetWindowSizeInPixels(window, &pw, &ph);
             if (pw < 1 || ph < 1) { SDL_Delay(10); continue; }
             acr_render_begin(pw, ph, 18, 22, 28);
+            controls_set_pads(pads[0], pads[1]);   /* INPUT DISPLAY shows these */
             controls_draw(&cui, acr_render_hud(0, 0, pw, ph), elapsed);
             goto present;
         }
@@ -3793,16 +4168,16 @@ int main(int argc, char **argv) {
                 if (c != GC_NONE) gcmd = c;
             }
             if (g_split_garage == 0 && !g_p2_editing && (gui.screen == 0 || gcmd == GC_QUIT)) {   /* player 1 is done */
-                if (gcmd == GC_CHANGED) hangar_save();
-                hangar_save();
+                if (gcmd == GC_CHANGED) hangar_autosave();
+                hangar_autosave();
                 gcmd = GC_NONE;
                 g_split_garage = -1;
                 mode = MODE_SPLIT;
             }
             if (g_p2_editing && (gui.screen == 0 || gcmd == GC_QUIT)) {   /* player 2 is done: player 1's save again */
                 g_split_garage = -1;
-                if (gcmd == GC_CHANGED) hangar_save();
-                hangar_save();
+                if (gcmd == GC_CHANGED) hangar_autosave();
+                hangar_autosave();
                 p2_swap();
                 g_p2_editing = 0;
                 gcmd = GC_NONE;
@@ -3817,7 +4192,8 @@ int main(int argc, char **argv) {
                     rogue_player_ac(f_, g_paint[0]);
                     LOAD_PLAYER_BUILD(f_);
                 }
-                if (gcmd == GC_QUIT) { rogue_garage_done(); gui.rogue = 0; gdata = gdata_main; mode = MODE_ROGUE; }
+                /* B out of ASSEMBLY goes straight back to Rogue Arena (no garage menu in between). */
+                if (gcmd == GC_QUIT || gui.screen == 0) { rogue_garage_done(); gui.rogue = 0; gdata = gdata_main; mode = MODE_ROGUE; }
                 gcmd = GC_NONE;
             }
             if (gcmd == GC_ROGUE) { rogue_open(g_hangar.pilot_name, g_hangar.ac_name); mode = MODE_ROGUE; }
@@ -3896,15 +4272,20 @@ int main(int argc, char **argv) {
                 int fitted[SLOT_COUNT];
                 hangar_parts(fitted);
                 if (demo_load(dir, fitted, &ac_data[0], err, sizeof err)) memcpy(parts, fitted, sizeof fitted);
-                hangar_save();
+                hangar_autosave();
+            }
+            if (gcmd == GC_AUTOSAVE) {   /* DATA > AUTO SAVE, just flipped: going on saves at once */
+                if (!g_settings.autosave) garage_say(&gui, "AUTO SAVE OFF. ONLY DATA > SAVE SAVES NOW.");
+                else garage_say(&gui, hangar_save() ? "AUTO SAVE ON. GAME SAVED." : "AUTO SAVE ON (COULD NOT SAVE).");
             }
             if (gcmd == GC_TEST) {   /* AC TEST: the test arena, the target built like you */
                 mode = 1;
                 /* AC TEST's own stage, not the last menu fight's (a mission's map
                  * would bring its units and script along). */
                 g_stage_on = 0;
+                fight_world(0);
                 if (g_test_stage >= 0) {
-                    if (g_stage.ok && g_stage_id == g_test_stage) g_stage_on = 1;
+                    if (stage_ready(g_test_stage)) g_stage_on = 1;
                     else {
                         demo_stage tmp;
                         if (demo_stage_load(dir, g_test_stage, &tmp)) {
@@ -3927,6 +4308,11 @@ int main(int argc, char **argv) {
                 last = SDL_GetTicksNS();
             }
         }
+        /* A lobby lives only while its link waits for player 2 (net_lobby.h). */
+        if ((lobby_hosting() || lobby_joining()) && !(net && net_online && (mode == 3 || mode == 5))) {
+            lobby_host_end();
+            lobby_join_end();
+        }
         if (mode >= MODE_NET_FIRST && mode <= MODE_NET_LAST) {
             const Uint64 now_ms = SDL_GetTicks();
             static Uint64 net_last_ms;
@@ -3937,6 +4323,8 @@ int main(int argc, char **argv) {
             if (mode == 2) {
                 if (!finder) finder = net_finder_open(dir, update_build_number());
                 nmenu.found_n = net_finder_poll(finder, now_ms, nmenu.found, NET_MENU_FOUND);
+                if (nmenu.kind != NET_KIND_LAN)
+                    nmenu.lobby_state = lobby_browse(now_ms, dir, update_build_number(), nmenu.lobbies, NET_MENU_LOBBIES, &nmenu.lobby_n);
                 char join_to[256];
                 const net_menu_command c = net_menu_input(&nmenu, net_action, net_action_keys, join_to, sizeof join_to);
                 if (c == NM_BACK) { mode = 0; gui.screen = 0; SDL_StopTextInput(window); }
@@ -3944,6 +4332,23 @@ int main(int argc, char **argv) {
                     brief_edit_start(&bedit, ACR_BRIEF_OFFER);
                     bedit_host = 0;
                     mode = 5;
+                }
+                if (c == NM_JOIN_LOBBY) {
+                    /* An open lobby: straight to the host's address, as a briefing
+                     * would; the relay tells the host ours so it lets us in. */
+                    int own[SLOT_COUNT];
+                    hangar_parts(own);
+                    for (int i = 0; i < nmenu.lobby_n; ++i)
+                        if (nmenu.lobbies[i].id == nmenu.join_lobby) SDL_strlcpy(lobby_name, nmenu.lobbies[i].name, sizeof lobby_name);
+                    SDL_strlcpy(brief_join, join_to, sizeof brief_join);
+                    net_status[0] = 0;
+                    net_online = 1;
+                    net = net_open(dir, brief_join, 1, 0, 0, 0, 0, own, net_status, sizeof net_status);
+                    net_open_ms = now_ms;
+                    brief_msg[0] = 0;
+                    if (net) lobby_join_begin(nmenu.join_lobby);
+                    SDL_Log("netplay: joining lobby %08x at %s", (unsigned)nmenu.join_lobby, brief_join);
+                    mode = net ? 3 : 4;
                 }
                 if (c == NM_HOST || c == NM_JOIN || c == NM_HOST_ONLINE) {
                     int own[SLOT_COUNT];
@@ -3983,6 +4388,38 @@ int main(int argc, char **argv) {
                     mode = net ? 3 : 4;
                 }
             }
+            if (net && net_online && (mode == 3 || (mode == 5 && bedit_host))) {
+                /* OPEN LOBBIES: the host lists itself once its internet address is
+                 * known and lets each joiner in; a lobby joiner tells the host. */
+                net_addr me;
+                const int stun = net_link_public(net, &me);
+                if (g_net_host && stun == 1 && lobby_link != net) {
+                    lobby_host_info li;
+                    SDL_zero(li);
+                    li.pub = me;
+                    char lan[48];
+                    net_local_address(lan, sizeof lan);
+                    if (lan[0]) SDL_snprintf(li.lan, sizeof li.lan, "%s:%d", lan, g_net_port);
+                    li.name = g_hangar.ac_name;
+                    li.pilot = g_hangar.pilot_name;
+                    li.mode = g_open_mode;
+                    li.stage = g_open_stage;
+                    li.build = update_build_number();
+                    li.import_dir = dir;
+                    lobby_host_begin(&li);
+                    lobby_link = net;
+                }
+                if (g_net_host && lobby_hosting()) {
+                    net_addr who;
+                    char pilot[NET_NAME + 1];
+                    if (lobby_host_poll(now_ms, &who, pilot, sizeof pilot)) {
+                        SDL_Log("netplay: lobby joiner %s at %d.%d.%d.%d:%d: opening the way", pilot,
+                                who.ip[0], who.ip[1], who.ip[2], who.ip[3], who.port);
+                        net_link_punch(net, &who);
+                    }
+                }
+                if (!g_net_host && lobby_joining()) lobby_join_poll(stun == 1 ? &me : NULL, g_hangar.pilot_name);
+            }
             if (mode == 3 && net && net_online) {
                 /* Copying a code, and player 1 opening the read-back editor. */
                 net_addr me;
@@ -4021,15 +4458,20 @@ int main(int argc, char **argv) {
                 if (st != NET_CONNECTING) mode = 3;     /* the mode 3 branch below takes it from here next frame */
             } else if (mode == 3) {
                 if (net_action == GA_CANCEL) {
+                    lobby_host_end();
+                    lobby_join_end();
                     net_link_close(net);
                     net = NULL;
                     if (g_direct_test) running = 0;
                     mode = 2;
                 } else {
                     const int st = net_link_connect(net, now_ms, &net_info, net_status, sizeof net_status);
+                    if (st == NET_STARTED) { lobby_host_end(); lobby_join_end(); }   /* off the list: the match is on */
                     if (st == NET_FAILED) {
                         SDL_Log("netplay: %s", net_link_error(net));
                         SDL_snprintf(net_status, sizeof net_status, "%s", net_link_error(net));
+                        lobby_host_end();
+                        lobby_join_end();
                         net_link_close(net);
                         net = NULL;
                         mode = 4;
@@ -4067,7 +4509,8 @@ int main(int argc, char **argv) {
                             demo_load(dir, parts_ai[k], &ac_data[2 + k], err, sizeof err);
                         }
                         if (coop) SDL_Log("netplay: co-op against %d AI (%s)", net_info.coop_ai, acr_gen1_ai_preset_name(net_info.ai_preset));
-                        if (net_info.stage > 0 && !(g_stage.ok && g_stage_id == net_info.stage)) {
+                        fight_world(1);            /* the standard map side and AI on both PCs, whatever each has in SETTINGS */
+                        if (net_info.stage > 0 && !stage_ready(net_info.stage)) {
                             demo_stage tmp;
                             if (demo_stage_load(dir, net_info.stage, &tmp)) {
                                 if (g_stage.ok) demo_stage_free(&g_stage);
@@ -4075,13 +4518,14 @@ int main(int argc, char **argv) {
                                 g_stage_id = net_info.stage;
                             }
                         }
-                        g_stage_on = net_info.stage > 0 && g_stage.ok && g_stage_id == net_info.stage;
+                        g_stage_on = net_info.stage > 0 && stage_ready(net_info.stage);
                         g_tick_rate = 60;          /* netplay always runs 60 steps a second */
                         g_ai_mode = 0;
                         g_autopilot = 0;
                         human_plus = 0;
                         g_rogue_fight = 0;         /* left over from an Arena fight / mission: would add its mission rule on this PC only */
                         g_plus2 = 0;               /* left over from Rogue Arena: would give P2 Human PLUS on this PC only */
+                        g_plus_ai[0] = g_plus_ai[1] = 0;   /* the same for the co-op AI ACs */
                         g_landing_anim = 0;        /* a local test toggle: both PCs must run the same rules */
                         show_help = 0;             /* test readouts off: no test keys online */
                         two_players = 1;
@@ -4109,6 +4553,9 @@ int main(int argc, char **argv) {
                         battle.gen1_rate = def->gen1_rate;
                         SETUP_FIGHTERS();
                         NET_CLEAN_START();
+                        /* Testing aid: ACR_NET_TEST_DESYNC=1 on one copy starts player 2
+                         * 7 AP short there, to see the desync screen and its report. */
+                        if (SDL_getenv("ACR_NET_TEST_DESYNC")) battle.f[1].ap -= 7;
                         net_start = battle;
                         net_start.rng = net_info.seed;
                         net_start.tick_phase = 0;  /* left over from earlier play, different on each PC */
@@ -4160,7 +4607,23 @@ int main(int argc, char **argv) {
             else if (mode == 3 && net && net_online) {
                 net_addr me;
                 const int stun = net_link_public(net, &me);
-                if (g_net_host) brief_draw_host(hud_w, stun, &me, net_readback, (int)((now_ms - net_open_ms) / 1000), brief_msg, net_link_router(net, NULL));
+                char lobby_line[120];
+                int lobby_good = 0;
+                lobby_host_line(lobby_line, sizeof lobby_line, &lobby_good);
+                if (g_net_host) brief_draw_host(hud_w, stun, &me, net_readback, (int)((now_ms - net_open_ms) / 1000), brief_msg,
+                                                net_link_router(net, NULL), lobby_line, lobby_good);
+                else if (lobby_joining()) {
+                    char text[1800];
+                    const int js = lobby_join_state();
+                    SDL_snprintf(text, sizeof text, "JOINING %s'S LOBBY...  %d S\n\n%s\n\n%s\n\nB / ESC: CANCEL",
+                                 lobby_name[0] ? lobby_name : "THE HOST", (int)((now_ms - net_open_ms) / 1000),
+                                 js < 0 ? "THAT LOBBY HAS CLOSED. PRESS B AND PICK ANOTHER."
+                                 : js > 0 ? "THE HOST KNOWS YOU'RE COMING: THEIR PC IS OPENING THE WAY."
+                                 : stun < 0 ? "COULD NOT FIND YOUR INTERNET ADDRESS: NO ANSWER FROM THE NETWORK."
+                                 : "TELLING THE HOST YOU'RE COMING...",
+                                 net_status);
+                    net_menu_draw_status(hud_w, "OPEN LOBBIES", text);
+                }
                 else brief_draw_guest(hud_w, stun, &me, now_ms - net_open_ms, brief_msg);
             }
             else if (mode == 3) net_menu_draw_status(hud_w, "NETWORK MATCH", net_status);
@@ -4199,6 +4662,7 @@ int main(int argc, char **argv) {
                 if (garage_candidate_model(&gui, &gdata, hud_w_, &ckind, &cindex, &ox, &oy, &ow, &oh))
                     draw_menu_part(ckind, cindex, ph, ox, oy, ow, oh, (unsigned)(now_ms / 16));
             }
+            garage_set_unsaved(!g_settings.autosave && g_unsaved && !gui.rogue);
             garage_draw(&gui, &gdata, acr_render_hud(0, 0, pw, ph), elapsed);
             mail_notice_draw(acr_render_hud(0, 0, pw, ph), SDL_GetTicks());   /* NEW MAIL over the hub */
             goto present;
@@ -4235,28 +4699,32 @@ int main(int argc, char **argv) {
             if (l2 && !l2_was[k] && !back_held) blade_pressed[k] = 1;
             l2_was[k] = l2;
         }
-        /* Testing aid: ACR_HOLD="move,turn,strafe,boost[,fire[,blade_ms[,look]]]" holds those
-         * inputs (and presses the blade once, blade_ms after start);
+        /* Testing aid: ACR_HOLD="move,turn,strafe,boost[,fire[,blade_ms[,look[,switch_ms...]]]]" holds those
+         * (fire 2 = pressed and let go every 0.4 s, for missiles and semi-auto cannons)
+         * inputs (and presses the blade once, blade_ms after start; weapon
+         * switch once at each switch_ms, up to 4, colon-separated);
          * ACR_SHOT=file.bmp ACR_SHOT_MS=2000 saves a picture and quits. */
         const char *hold = SDL_getenv("ACR_HOLD");
         int hold_fire = 0;
         if (hold) {
-            int v[7] = { 0, 0, 0, 0, 0, -1, 0 };
-            static int blade_done;
-            SDL_sscanf(hold, "%d,%d,%d,%d,%d,%d,%d", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5], &v[6]);
+            int v[7] = { 0, 0, 0, 0, 0, -1, 0 }, sw[4] = { -1, -1, -1, -1 };
+            static int blade_done, sw_done;
+            SDL_sscanf(hold, "%d,%d,%d,%d,%d,%d,%d,%d:%d:%d:%d", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5], &v[6],
+                       &sw[0], &sw[1], &sw[2], &sw[3]);
+            if (sw_done < 4 && sw[sw_done] >= 0 && SDL_GetTicks() >= (Uint64)sw[sw_done]) { switch_pressed[0] = 1; ++sw_done; }
             in2[0].look = (int8_t)v[6];
             if (v[5] >= 0 && !blade_done && SDL_GetTicks() >= (Uint64)v[5]) { blade_pressed[0] = 1; blade_done = 1; }
             in2[0].move = (int8_t)v[0]; in2[0].turn = (int8_t)v[1]; in2[0].strafe = (int8_t)v[2];
             in2[0].boost = (uint8_t)v[3];
-            hold_fire = v[4];
+            hold_fire = v[4] == 2 ? (int)((SDL_GetTicks() / 400) & 1) : v[4];   /* 2: press and release, 0.4 s each */
         }
         acr_gen1_actions act[ACR_GEN1_MAX_FIGHTERS] = { { 0 } };
         act[0].fire = (uint8_t)(hold_fire || (!mod[0] && controls_key_held(CK_FIRE)) ||
                                 (ctl[0] && !back_held && (mod[0] ? SDL_GetGamepadAxis(ctl[0], SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) > 8000
-                                                                 : controls_held(ctl[0], CT_FIRE))));
+                                                                 : controls_held(ctl[0], 0, CT_FIRE))));
         if (two_players)
             act[1].fire = (uint8_t)(ctl[1] && !back_held && (mod[1] ? SDL_GetGamepadAxis(ctl[1], SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) > 8000
-                                                                    : controls_held(ctl[1], CT_FIRE)));
+                                                                    : controls_held(ctl[1], 1, CT_FIRE)));
 
         /* Coming in from a menu, the A that picked the fight may still be
          * down: boost and fire wait until each is let go once. */
@@ -4351,7 +4819,11 @@ int main(int argc, char **argv) {
                 const int n = acr_rb_write(&net_rb, pkt, sizeof pkt);
                 if (n) net_link_send(net, pkt, n, now_ms);
             }
-            net_link_pump(net, now_ms);
+            /* Menu messages go out here too (fight = 1: sending only): the
+             * desync report's. Until 2026-11-30 nothing sent them during a
+             * NETWORK match, so the report never reached the other PC and
+             * the desync screen never named what differed. */
+            net_link_service(net, now_ms, 1);
             battle = net_rb.cur.b;
             if (ran) for (int k = 0; k < ACR_GEN1_MAX_FIGHTERS; ++k) prevs[k] = before[k];
             round_ms = net_rb.cur.round_ms;
@@ -4889,7 +5361,7 @@ int main(int argc, char **argv) {
         float crouch = 0;
         if (ac.state == ACR_GEN1_CROUCH) crouch = 90;
         if (ac.state == ACR_GEN1_LANDING) crouch = 70;
-        if (battle.f[view].kneeling || battle.f[view].stand_ms > 0) crouch = 150;
+        if (battle.f[cam_].kneeling || battle.f[cam_].stand_ms > 0) crouch = 150;
         flush_scene();
         for (int k = 0; k < nf; ++k) {
             {   /* a new swing (even straight after the last): its animation starts over */
@@ -4927,6 +5399,8 @@ int main(int argc, char **argv) {
             g_muzzle_parts[k] = !wk || wk->kind == ACR_GEN1_BLADE ? 0
                               : wk->mount == ACR_GEN1_MOUNT_HAND ? 1u << ACR_PART_HAND
                               : wk->mount == ACR_GEN1_MOUNT_ARMS ? 1u << ACR_PART_ARMS
+                              : wk->back_side == 1 ? 1u << ACR_PART_BACK_RIGHT     /* its own barrel */
+                              : wk->back_side == 0 ? 1u << ACR_PART_BACK_LEFT
                               : (1u << ACR_PART_BACK_LEFT) | (1u << ACR_PART_BACK_RIGHT);
             fk->muzzle_set = (uint8_t)g_muzzle[k].ok;
             if (g_muzzle[k].ok)
@@ -4942,7 +5416,10 @@ int main(int argc, char **argv) {
                 g_in[k].turn = battle.f[k].used.turn;
             }
         }
-        draw_ac(view, &ac, px, py, pz, yaw, crouch);
+        /* The AC the camera follows (2026-12-01: was drawn with this view's
+         * own model, so a downed co-op player saw their AC laid over the
+         * partner they were watching). */
+        draw_ac(cam_, &ac, px, py, pz, yaw, crouch);
         const float tx = (tprev.sx + (T->sx - tprev.sx) * a) / 64.0f, ty = -(tprev.sy + (T->sy - tprev.sy) * a) / 64.0f,
                     tz = (tprev.sz + (T->sz - tprev.sz) * a) / 64.0f;
         /* Every other AC still standing, between the last two steps. */
@@ -4952,7 +5429,7 @@ int main(int argc, char **argv) {
             ox[j] = (op.sx + (o->sx - op.sx) * a) / 64.0f;
             oy[j] = -(op.sy + (o->sy - op.sy) * a) / 64.0f;
             oz[j] = (op.sz + (o->sz - op.sz) * a) / 64.0f;
-            if (j == view || (battle.f[j].ap <= 0 && !g_blend[j].ok)) continue;   /* a wreck stays, as drawn */
+            if (j == cam_ || (battle.f[j].ap <= 0 && !g_blend[j].ok)) continue;   /* a wreck stays, as drawn */
             int odyaw = (int)o->syaw - (int)op.syaw;
             if (odyaw > 2048) odyaw -= 4096;
             if (odyaw < -2048) odyaw += 4096;
@@ -5010,7 +5487,10 @@ int main(int argc, char **argv) {
                          g_hud_frame ? "WIDE" : "4:3", battle.f[view].human_plus ? "  HUMAN PLUS" : "");
             TEXT(20, g_vh - 32, line);
         }
-        /* Weapon, ammo, AP, lock box and the target's marker. */
+        /* Weapon, ammo, AP, lock box and the target's marker. Gone once
+         * the round is decided: the result screen shows only the result
+         * (the user, 2026-12-01). The WIN / LOSE word at the end of this
+         * block stays. */
         {
             const acr_gen1_fighter *me = &battle.f[view], *tg = &battle.f[tgi];
             /* A mission unit aimed at: its marker, AP and radar dot instead. */
@@ -5019,7 +5499,7 @@ int main(int argc, char **argv) {
             const int tg_alive = tun ? tun->ap > 0 && !tun->down : tg->ap > 0;
             float mk[3] = { tx, ty + 100, tz };
             if (tun) { mk[0] = (float)tun->x / 64.0f; mk[1] = -(float)tun->y / 64.0f + tun->height * 0.5f; mk[2] = (float)tun->z / 64.0f; }
-            if (me->weapons) {
+            if (me->weapons && !round_over) {
                 const acr_gen1_weapon *w = &me->weapon[me->current];
                 if (w->stance && !me->human_plus) {
                     const char *hint = me->legs == ACR_GEN1_LEGS_TRACKS ? NULL
@@ -5033,7 +5513,10 @@ int main(int argc, char **argv) {
                                    : me->hard_lock ? "HARD LOCK" : NULL;
                     if (mh) battle_hud_text(g_vw, g_hud_frame, 1, 312.0f - 4.0f * (float)SDL_strlen(mh), 172, mh, 0, 255, 160, 60);
                 }
-                if (w->box_w && (!me->modern || me->hard_lock)) {   /* modern: only with hard lock */
+                /* A cannon out of its stance is stowed: no sight, no markers
+                 * (owner, 2026-12-01; the sim drops its locks too). */
+                const int fcs_on = !w->stance || acr_gen1_stance_ok(me);
+                if (fcs_on && w->box_w && (!me->modern || me->hard_lock)) {   /* modern: only with hard lock */
                     /* The game's sight (VS 0x800576E0): the inner lock box as
                      * an octagon, half-sizes sin(angle) and corners cut by 512,
                      * on a frame 16,384 out along the AC's facing and view tilt,
@@ -5073,22 +5556,45 @@ int main(int argc, char **argv) {
                     float bx = g_vw * 0.5f, by = g_vh * 0.45f, bw = 0, bh = 0;
                     if (seen) {
                         bx = (x0 + x1) * 0.5f; by = (y0 + y1) * 0.5f; bw = x1 - x0; bh = y1 - y0;
-                        /* The sight takes the lock's colour once the target is locked. */
-                        /* (VS 0x800576E0: colours 9 and 10 of 0x8008FDC8) */
-                        const uint8_t cr = me->locked ? 160 : 70, cg = me->locked ? 80 : 150, cb = me->locked ? 50 : 60;
-                        for (int c = 0; c < 8; ++c)
-                            acr_hud_line(hx[c], hy[c], hx[(c + 1) & 7], hy[(c + 1) & 7], cr, cg, cb, 255);
+                        /* The sight takes the lock's colour once the target is locked
+                         * (battle_hud_sight). DISPLAY > LOCK SIGHT: MEDIUM and LARGE
+                         * fill a band inside the line; the outline itself, and so the
+                         * lock area on screen, is the same at every size. */
+                        battle_hud_sight(hx, hy, hud_look_sight_width(g_settings.lock_sight, ph > 0 ? 480.0f / (float)ph : 1.0f),
+                                         me->locked);
                     }
-                    if (w->kind == ACR_GEN1_MISSILE && tg_alive && acr_gen1_in_lock_box(&battle, view, w)) {
+                    if (w->kind == ACR_GEN1_MISSILE && acr_gen1_battle_seek(&battle, view) >= 0) {
                         /* The missile lock cursor (player block +0x20 / +0x22): the
-                         * game's diamond (VS 0x800580EC), only while a target is
-                         * in the lock box and range: out of reach, no diamond. */
+                         * game's diamond (VS 0x800580EC), only while it is heading
+                         * for a target: it slides onto the target's middle, and
+                         * once that lock is made it's gone (back in the centre,
+                         * hidden) until it heads out for the next (2026-12-01). */
                         const float cy = tanf(me->cursor_yaw * (6.2831853f / 4096.0f)),
                                     cp = tanf(me->cursor_pitch * (6.2831853f / 4096.0f));
                         battle_hud_missile_cursor(g_vw, g_hud_frame, bx + cy * proj[0] * g_vw * 0.5f,
                                                   by - cp * proj[5] * g_vh * 0.5f);
                     }
                     (void)bw; (void)bh;
+                }
+                /* The aiming guide (sight bit 1; acr_gen1_aim_guide): the
+                 * manual-aim reticle of rockets, the flamethrower and the
+                 * energy cannons. Three short dashes marching out from the
+                 * AC the way the shot will go, in the game's colour 12
+                 * (80, 10, 10) added to the screen (VS 0x8004FC6C), from the
+                 * same point as the sight's frame. Modern controls: with hard
+                 * lock only, as the sight. DISPLAY > LOCK SIGHT thickens them
+                 * like the sight. */
+                acr_gen1_guide gd;
+                if (fcs_on && (!me->modern || me->hard_lock) && acr_gen1_aim_guide(&battle, view, &gd)) {
+                    const float gw = hud_look_sight_width(g_settings.lock_sight, ph > 0 ? 480.0f / (float)ph : 1.0f);
+                    for (int k = 0; k < 3; ++k) {
+                        float gx[2], gy[2];
+                        int seen = 1;
+                        for (int e = 0; e < 2 && seen; ++e)
+                            seen = to_hud(proj, viewm, v3(px + (float)gd.dash[k][e][0], py + 186.0f - (float)gd.dash[k][e][1],
+                                                          pz + (float)gd.dash[k][e][2]), g_vw, &gx[e], &gy[e]);
+                        if (seen) acr_hud_line_add(gx[0], gy[0], gx[1], gy[1], 80, 10, 10, gw);
+                    }
                 }
                 /* The lock-on marker on the target (VS 0x80057B8C guns and
                  * cannons, 0x80057E8C missiles): shown while the target is in
@@ -5098,7 +5604,7 @@ int main(int argc, char **argv) {
                 static int mk_on[ACR_GEN1_MAX_FIGHTERS];
                 float sx, sy;
                 const int vslot = view < ACR_GEN1_MAX_FIGHTERS ? view : 0;
-                if (tg_alive && !w->straight && w->kind != ACR_GEN1_BLADE && acr_gen1_in_lock_box(&battle, view, w) &&
+                if (fcs_on && tg_alive && !w->straight && w->kind != ACR_GEN1_BLADE && acr_gen1_in_lock_box(&battle, view, w) &&
                     to_hud(proj, viewm, v3(mk[0], mk[1], mk[2]), g_vw, &sx, &sy)) {
                     if (!mk_on[vslot]) { mk_x[vslot] = sx; mk_y[vslot] = sy; }
                     mk_x[vslot] += (sx - mk_x[vslot]) * 0.25f;
@@ -5106,25 +5612,50 @@ int main(int argc, char **argv) {
                     mk_on[vslot] = 1;
                     const float ddx = mk[0] - px, ddy = mk[1] - py, ddz = mk[2] - pz;
                     const int missile = w->kind == ACR_GEN1_MISSILE;
+                    const int on_main = missile ? acr_gen1_battle_locks_on(&battle, view, tany) : 0;
                     battle_hud_lock_marker(g_vw, g_hud_frame, mk_x[vslot], mk_y[vslot], missile,
-                                           missile ? me->locks > 0 : me->locked,
-                                           (int)sqrtf(ddx * ddx + ddy * ddy + ddz * ddz), missile ? me->locks : 0);
+                                           missile ? on_main > 0 : me->locked,
+                                           (int)sqrtf(ddx * ddx + ddy * ddy + ddz * ddz), on_main);
                 } else {
                     mk_on[vslot] = 0;
+                }
+                /* Missiles: every other enemy in the lock box gets its own
+                 * marker too (owner, 2026-12-01): its distance while not
+                 * locked, LOCK and its own numbered boxes once it is. */
+                if (fcs_on && w->kind == ACR_GEN1_MISSILE && !w->straight) {
+                    for (int t = 0; t < ACR_GEN1_MAX_FIGHTERS + battle.units; ++t) {
+                        if (t == tany) continue;
+                        float wp[3];
+                        if (t < ACR_GEN1_MAX_FIGHTERS) {
+                            if (t >= nf || battle.f[t].ap <= 0) continue;
+                            wp[0] = ox[t]; wp[1] = oy[t] + 100; wp[2] = oz[t];
+                        } else {
+                            const acr_gen1_unit *u = &battle.unit[t - ACR_GEN1_MAX_FIGHTERS];
+                            if (!u->active || u->ap <= 0 || u->down) continue;
+                            wp[0] = (float)u->x / 64.0f; wp[1] = -(float)u->y / 64.0f + u->height * 0.5f; wp[2] = (float)u->z / 64.0f;
+                        }
+                        if (!acr_gen1_in_lock_box_of(&battle, view, t, w) || !to_hud(proj, viewm, v3(wp[0], wp[1], wp[2]), g_vw, &sx, &sy))
+                            continue;
+                        const float ex = wp[0] - px, ey = wp[1] - py, ez = wp[2] - pz;
+                        const int on_t = acr_gen1_battle_locks_on(&battle, view, t);
+                        battle_hud_lock_marker(g_vw, g_hud_frame, sx, sy, 1, on_t > 0, (int)sqrtf(ex * ex + ey * ey + ez * ez), on_t);
+                    }
                 }
             }
             (void)rc_y;
             /* Co-op: your teammate's name over their AC. */
-            for (int j = 0; j < nf && battle.count; ++j) {
+            for (int j = 0; j < nf && battle.count && !round_over; ++j) {
                 float sx, sy;
                 if (j == view || battle.f[j].ap <= 0 ||
                     acr_gen1_battle_team(&battle, j) != acr_gen1_battle_team(&battle, view) ||
                     !to_hud(proj, viewm, v3(ox[j], oy[j] + 260, oz[j]), g_vw, &sx, &sy)) continue;
                 const char *nm = g_net && j < 2 ? net_info.name[j] : "ALLY";
-                acr_hud_text(sx - 4.0f * (float)SDL_strlen(nm), sy - 10, nm, 120, 230, 150);
+                uint8_t nc[3];
+                hud_look_tint(120, 230, 150, nc);   /* the HUD's colour (DISPLAY > HUD COLOR) */
+                acr_hud_text(sx - 4.0f * (float)SDL_strlen(nm), sy - 10, nm, nc[0], nc[1], nc[2]);
             }
-            /* The game's HUD (battle_hud.c). */
-            {
+            /* The game's HUD (battle_hud.c); hidden on the result screen. */
+            if (!round_over) {
                 battle_hud_state hs;
                 SDL_zero(hs);
                 hs.ap = me->ap;
@@ -5300,7 +5831,7 @@ int main(int argc, char **argv) {
             acr_hud_rect(full_w / 2 - nw / 2, 150, nw, 18, 10, 14, 20, 220, 1);
             acr_hud_text(full_w / 2 - nw / 2 + 8, 155, g_split_note, 255, 220, 120);
         }
-        if (!two_players && g_ai_mode && g_rogue_fight != 3 && !battle.mission.map && !battle.mission.own) {   /* not in missions */
+        if (!two_players && g_ai_mode && g_rogue_fight != 3 && !battle.mission.map && !battle.mission.own && !round_over) {   /* not in missions */
             char who[64];
             if (g_rogue_fight) SDL_snprintf(who, sizeof who, "%s", menu_fight()->name[1]);
             else SDL_snprintf(who, sizeof who, "%sOPPONENT: AI %s", g_autopilot ? "AI VS AI  " : "",
@@ -5340,7 +5871,10 @@ int main(int argc, char **argv) {
         }
         if (round_over) {
             /* The result itself is in each player's view; here, how it ended. */
-            const int time_up = round_ms <= 0 && (two_players || g_ai_mode);
+            /* Only when a clock actually ran out (2026-12-01: fights with no
+             * time limit - Arena, Rogue Arena, online co-op - start at 0 ms
+             * and showed TIME UP under every result). Online: the match's own flag. */
+            const int time_up = g_net ? (int)net_rb.cur.time_up : g_round_clock && round_ms <= 0 && (two_players || g_ai_mode);
             int out = 0;
             for (int j = 0; j < acr_gen1_battle_fighters(&battle); ++j) out |= acr_gen1_battle_out_of_area(&battle, j) == 2;
             /* A map's script decides by its objective: the game's own words. */
@@ -5353,7 +5887,7 @@ int main(int argc, char **argv) {
                 char next[48];
                 if (g_net) SDL_snprintf(next, sizeof next, "ROUND %d  %d - %d", (int)net_rb.cur.round, (int)net_rb.cur.wins[0],
                                         (int)net_rb.cur.wins[1]);
-                else SDL_snprintf(next, sizeof next, g_rogue_fight ? "ENTER TO GO ON" : "START TO RESET");
+                else SDL_snprintf(next, sizeof next, "%s", result_locked ? "" : g_rogue_fight ? "ENTER TO GO ON" : "START TO RESET");
                 battle_hud_text(full_w, g_hud_frame, 0, 160.0f - 2.0f * (float)SDL_strlen(next), 152 + (time_up ? 54 : 0), next, 0,
                                 255, 230, 120);
             }
@@ -5414,6 +5948,7 @@ int main(int argc, char **argv) {
             /* Fight music once the card is down: one of the disc's ten VS / Arena
              * songs. Missions stay silent for now (the disc gives most none). */
             static int fight_song_done = 0;
+            if (g_fight_song_again) { g_fight_song_again = 0; fight_song_done = 0; }
             if (mode != MODE_FIGHT) fight_song_done = 0;
             else if (!fight_song_done && !ui_transition_holding(tnow)) {
                 fight_song_done = 1;
@@ -5481,6 +6016,7 @@ int main(int argc, char **argv) {
                 net_rb.frame, net_rb.rollbacks, net_rb.deepest, net_rb.checks_ok, acr_rb_desync(&net_rb),
                 net_link_ping_ms(net), net_rb.waits, net_skips, net_rb.local_adv256 / 256, net_rb.remote_adv256 / 256);
     }
+    lobby_host_end();                 /* off the list now (else it drops off by itself in 45 s) */
     net_link_close(net);
     net_finder_close(finder);
     for (int k = 0; k < 2; ++k) if (pads[k]) SDL_CloseGamepad(pads[k]);

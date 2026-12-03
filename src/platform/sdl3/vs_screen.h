@@ -18,6 +18,12 @@
 #define VS_STEP      1.0f
 #define VS_SHUT_AT   (VS_C0 + 5.0f * VS_STEP)
 
+/* Off (owner, 2026-11-30: no versus screen before a fight). vs_open then
+ * makes the screen due at once and vs_draw shows black (where the screen
+ * would have faded to), so the Arena and Rogue Arena go straight to the
+ * loading card. 1 brings it back as it was. */
+#define VS_SCREEN_ON 0
+
 /* The bottom band's contents, drawn under the count: `t` seconds since the
  * screen opened, `sx` the horizontal scale of the layout (1 at 854 wide). */
 typedef void (*vs_strip_fn)(float hud_w, float sx, float t, const uint8_t band[3]);

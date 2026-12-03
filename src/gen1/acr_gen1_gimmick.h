@@ -173,6 +173,13 @@ void acr_gen1_door_unlock(acr_gen1_gimmicks *g, int i);
 void acr_gen1_gimmicks_tick(acr_gen1_gimmicks *g, const int32_t player[3], int32_t radius, int32_t height,
                             int32_t (*move)[3], acr_gen1_gimmick_events *ev);
 
+/* The same with several players (split screen / online co-op, 2026-12-01):
+ * a door counts as approached when any of the `players` positions is near
+ * it, and stays open while any of them is in the way. players == 1 is
+ * exactly acr_gen1_gimmicks_tick. */
+void acr_gen1_gimmicks_tick_n(acr_gen1_gimmicks *g, const int32_t (*players)[3], int n_players, int32_t radius,
+                              int32_t height, int32_t (*move)[3], acr_gen1_gimmick_events *ev);
+
 /* The player's "use" (the blade button, see acr_gen1_mspec.h "Using a
  * point"): message 0x8100 to every shut door in reach (`reach` past the
  * body, across and up / down), doors that open on their own included (map
@@ -199,6 +206,10 @@ void acr_gen1_lift_flip(acr_gen1_lift *l);
  * 0x8100: it flips. For lift i, move[i] gets the step it moved. */
 void acr_gen1_lifts_tick(acr_gen1_gimmicks *g, const int32_t player[3], int32_t radius, int32_t height,
                          int32_t (*move)[3]);
+/* The same with several players (co-op, 2026-12-01): any of them can ride
+ * up to a button or lift and flip it. */
+void acr_gen1_lifts_tick_n(acr_gen1_gimmicks *g, const int32_t (*players)[3], int n_players, int32_t radius,
+                           int32_t height, int32_t (*move)[3]);
 
 /* One Gen 1 tick for every ship; move[i] gets ship i's step. */
 void acr_gen1_ships_tick(acr_gen1_gimmicks *g, int32_t (*move)[3]);

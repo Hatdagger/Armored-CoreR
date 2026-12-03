@@ -332,6 +332,10 @@ int demo_load(const char *import_dir, const int parts[SLOT_COUNT], demo_ac *out,
                     lk->debris = get_u32(t, e, "hit_debris", 0);
                     w->blast = lk->blast;
                     w->blast_on = (uint8_t)(lk->family == FX_FAM_MODEL && (lk->blast == 0 || lk->blast == 5));
+                    /* AW-XC65 (energy streak drawn with the smoke cloud, sprite 34): its
+                     * shot ends in explosion record 11 where it meets a wall or the floor,
+                     * not on an AC (MoA energy shot update 0x8008D68C). */
+                    if (lk->family == FX_FAM_ENERGY && lk->sprite == 34) { w->blast = 11; w->blast_on = 1; }
                     w->timed = lk->timed;
                 }
             }
@@ -353,6 +357,10 @@ int demo_load(const char *import_dir, const int parts[SLOT_COUNT], demo_ac *out,
                 w->kind = kind == 1 ? ACR_GEN1_MISSILE : ACR_GEN1_GUN;
                 w->ammo = (uint16_t)get_int(t, e, "ammo", 0);
                 w->ammo_price = (uint16_t)get_int(t, e, "ammo_price", 0);
+                {   /* energy per shot (detail +0xA; 0 for solid weapons) */
+                    const long eps = get_int(t, e, "energy_per_shot", 0);
+                    w->energy_per_shot = (uint16_t)(eps < 0 ? 0 : eps > 65535 ? 65535 : eps);
+                }
                 w->solid = (uint8_t)((get_int(t, e, "ammo_flags", 0) & 0x10) != 0);
                 w->burn = (uint8_t)((get_int(t, e, "ammo_flags", 0) & 0x80) != 0);
                 w->smoke = (uint8_t)((get_int(t, e, "ammo_flags", 0) & 0x40) != 0);
@@ -383,10 +391,19 @@ int demo_load(const char *import_dir, const int parts[SLOT_COUNT], demo_ac *out,
                  * (every back missile has bit 2 set), so it doesn't count:
                  * it hid their lock marker and made them rockets. */
                 w->straight = (uint8_t)((get_int(t, e, "sight", 1) & 4) != 0 || (kind != 1 && (pattern & 4) != 0));
+                /* The aiming guide (sight bit 1): rockets, the flamethrower,
+                 * the energy back cannons and some weapon arms. */
+                w->guide = (uint8_t)((get_int(t, e, "sight", 1) & 2) != 0);
                 /* Aim table (detail +3; "firing_anim" in older part files' notes)
                  * and its axis: the gun routine passes fire pattern bit 3, the
                  * cannon routine always y (VS 0x80080FB4, 0x80081CE4). */
-                const long aim = get_int(t, e, "firing_anim", 255);
+                long aim = get_int(t, e, "firing_anim", 255);
+                /* The right back slot's table is the next one (slot +10 =
+                 * detail +3, +1 on the right back slot: 1/2 raised, 3/4
+                 * cannon stance, 5/6 aiming). Without it a right-side unit
+                 * raised the left one (owner, 2026-12-01). A two-slot unit
+                 * (255, none) sits in the left weapon slot. */
+                if (s == SLOT_BACK_R && aim >= 0 && aim < 254) ++aim;
                 w->aim_table = (uint8_t)(aim < 0 || aim > 254 ? 255 : aim);
                 w->aim_y = (uint8_t)((pattern & 8) != 0 || kind == 2);
                 w->speed = (int32_t)get_int(t, e, "shot_speed", 700);
@@ -399,6 +416,10 @@ int demo_load(const char *import_dir, const int parts[SLOT_COUNT], demo_ac *out,
                     w->spread = (uint16_t)(spr < 0 || spr > 1023 ? 0 : spr);
                 }
                 w->stance = (uint8_t)get_int(t, e, "stance", 0);
+                /* Which shoulder: 0 left, 1 right, 2 a two-slot unit (both).
+                 * Missiles launch from it; every back weapon's muzzle is its
+                 * own barrel (main.c g_muzzle_parts). */
+                w->back_side = (uint8_t)((s == SLOT_BACK_L || s == SLOT_BACK_R) && parts[s] >= 52 ? 2 : s == SLOT_BACK_R ? 1 : 0);
                 /* Cannon kick: base recoil (detail +2) and the cannon table's
                  * +2 for the model (32 for most; imports before the weapons
                  * pass lack it: 32). Finished after the compile, below. */
@@ -410,10 +431,26 @@ int demo_load(const char *import_dir, const int parts[SLOT_COUNT], demo_ac *out,
                 if (w->kind == ACR_GEN1_MISSILE) {
                     w->volley_a = (uint8_t)get_int(t, e, "volley_a", 1);
                     w->volley_b = (uint8_t)get_int(t, e, "volley_b", 0);
-                    w->back_side = (uint8_t)((s == SLOT_BACK_L || s == SLOT_BACK_R) && parts[s] >= 52 ? 2 : s == SLOT_BACK_R ? 1 : 0);
                     w->ignition = (uint8_t)get_int(t, e, "ignition_delay", 1);
                     w->spread_pitch = (uint16_t)get_int(t, e, "spread_pitch", 0);
                     w->spread_yaw = (uint16_t)get_int(t, e, "spread_yaw", 0);
+                    /* Launch tubes (acr-import 2026-12-02): side A is the
+                     * shoulder worn on (a two-slot unit's and weapon arms'
+                     * A is the left), B the other. */
+                    {
+                        const char *ka = s == SLOT_BACK_R && parts[s] < 52 ? "tubes_right" : "tubes_left";
+                        const char *kb = !SDL_strcmp(ka, "tubes_left") ? "tubes_right" : "tubes_left";
+                        const char *key[2] = { ka, kb };
+                        const uint8_t want[2] = { w->volley_a, w->volley_b };
+                        for (int sd = 0; sd < 2; ++sd) {
+                            const long n = list_at(t, e, key[sd], 0, 0);
+                            if (n < want[sd] || n < 1 || n > 3) continue;
+                            for (int k = 0; k < (int)n; ++k)
+                                for (int c = 0; c < 5; ++c)
+                                    w->tube[sd][k][c] = (int16_t)list_at(t, e, key[sd], 1 + 5 * k + c, 0);
+                            w->tubes[sd] = (uint8_t)n;
+                        }
+                    }
                     /* Flight (table 0x80093114); defaults are kind 0 (WM-S40/1). */
                     acr_gen1_flight *fl = &w->flight;
                     fl->kind = (uint8_t)get_int(t, e, "flight_kind", 0);
@@ -497,6 +534,8 @@ int demo_load(const char *import_dir, const int parts[SLOT_COUNT], demo_ac *out,
     acr_gen1_compile(&b, &out->def.stats);
     for (int i = 0; i < out->weapons && i < ACR_GEN1_MAX_WEAPONS; ++i) {
         acr_gen1_weapon *w = &out->weapon[i];
+        if (b.option_mask & ACR_GEN1_OPTION_ENERGY_REDUCE)              /* SP-DEtq: energy per shot x 3 / 4 */
+            w->energy_per_shot = (uint16_t)(w->energy_per_shot * 3u / 4u);
         if (!w->stance || !w->kick) { w->kick = 0; continue; }
         uint32_t st = b.legs.stability;
         if (b.option_mask & ACR_GEN1_OPTION_ABSORBER) st += 800;      /* SP-SAP */

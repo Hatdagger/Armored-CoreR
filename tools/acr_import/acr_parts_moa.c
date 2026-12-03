@@ -10,6 +10,7 @@
 
 #include <ctype.h>
 #include <errno.h>
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -220,7 +221,7 @@ static void write_shot_c(FILE *f, uint32_t a) {
     uint32_t w;
     field(f, "shot_family", 2, "C model shot");
     field(f, "pellets", 1, NULL);
-    if (vs_u16(a + 6, &v)) field(f, "shot_model", v, "the shot's 3D model (not drawn yet: a sprite stands in)");
+    if (vs_u16(a + 6, &v)) field(f, "shot_model", v, "the shot's effect model (fx/model-NN.txt)");
     if (vs_u16(a + 2, &v)) field(f, "shot_width", v, "model scale");
     if (vs_u32(a + 28, &w)) field(f, "hit_flash", w, "impact flash word (0x8008B60C)");
     if (vs_u32(a + 32, &w)) field(f, "hit_debris", w, "debris word: bits 0-9 spread, 10-17 life, 18-22 chips (0x8008C164)");
@@ -288,6 +289,106 @@ static void write_shot_look(FILE *f, const uint8_t *w) {
         const uint32_t lt = 0x800912B0u + 8u * id;
         if (vs_u32(0x80093114u + 40u * vs_u8(lt) + 0x20, &x)) field(f, "hit_flash", x, "impact flash word (flight +0x20)");
         if (vs_u32(0x80093114u + 40u * vs_u8(lt) + 0x24, &x)) field(f, "hit_debris", x, "debris word: bits 0-9 spread, 10-17 life, 18-22 chips (0x8008C164)");
+    }
+}
+
+/* ---- Missile launch tubes (2026-12-02) ----
+ *
+ * The launch (VS 0x800815A4) points each missile along its launcher's own
+ * tube: 0x80078888 -> 0x8005A8D4 reads two points of the launcher piece's
+ * point list (the piece record's 7th word; the muzzle joints are layout
+ * bytes 18-33, e.g. two-legged left back = node 18 / slot 4 = back-left
+ * piece 0). Point list entry 2k+1 for k = 2n, 2n+1 (8 bytes each): tube n's
+ * base at list + 8 + 32n, its tip at list + 24 + 32n. The start heading is
+ * the tube's, plus a quarter of the lock's direction to the target, plus
+ * the random spread; launcher model 6 (XCS-9900) also tilts 0xC0 up.
+ *
+ * Written per shoulder as [count, right, up, ahead, pitch, yaw, ...]:
+ * the tube base in world units from the AC's feet (bind pose, two legs:
+ * model units / 4) and its heading (one-slot back units raised 45 degrees,
+ * as selected) (4096 a turn; pitch up +, yaw right +,
+ * from the AC's facing). Model space is x left, y down, z back. */
+static char g_unpacked[1100];
+
+static uint8_t *read_set_entry(unsigned entry, size_t *size) {
+    if (!g_unpacked[0]) return NULL;
+    for (unsigned s = 0; s < 72; ++s) {
+        char path[1200];
+        snprintf(path, sizeof path, "%s/GG/P%u/PA%02u/%03u.bin", g_unpacked, s / 20, s, entry);
+        FILE *f = fopen(path, "rb");
+        if (!f) continue;
+        uint8_t *d = malloc(1u << 18);
+        const size_t n = d ? fread(d, 1, 1u << 18, f) : 0;
+        fclose(f);
+        if (d && n >= 32) { *size = n; return d; }
+        free(d);
+    }
+    return NULL;
+}
+
+static int16_t s16at(const uint8_t *p) { return (int16_t)(p[0] | p[1] << 8); }
+
+static int angle4096(double s, double c) {
+    long a = lround(atan2(s, c) * 2048.0 / 3.14159265358979323846);
+    return (int)(((a % 4096) + 4096 + 2048) % 4096 - 2048);
+}
+
+/* raise: the selected one-slot launcher's mount turn (aim tables 1 / 2:
+ * +512 about x in every set), applied to the tube's heading (the base moves
+ * a few units, left out). The game measures the AC's own posed model
+ * instead (main.c fighter_tubes); these are for when it can't. */
+static void write_tube_list(FILE *f, const char *key, unsigned entry, unsigned piece, unsigned count,
+                            int pitch_add, int raise) {
+    if (!count || count > 3) return;
+    size_t size = 0;
+    uint8_t *m = read_set_entry(entry, &size);
+    if (!m) return;
+    const uint32_t pieces = u32(m + 12);
+    const size_t rec = 0x18 + 28 * (size_t)piece;
+    int ok = piece < pieces && rec + 28 <= size;
+    const size_t list = ok ? 0x18 + (size_t)u32(m + rec + 24) : 0;
+    ok = ok && list + 24 + 32 * (size_t)(count - 1) + 6 <= size;
+    int v[3][5];
+    for (unsigned n = 0; ok && n < count; ++n) {
+        const uint8_t *b = m + list + 8 + 32 * n, *t = m + list + 24 + 32 * n;
+        const int bx = s16at(b), by = s16at(b + 2), bz = s16at(b + 4);
+        double dy = s16at(t + 2) - by, dz = s16at(t + 4) - bz;
+        if (raise) {   /* model space: y down, z back; +45 degrees about x */
+            const double c = sqrt(0.5), ry = dy * c - dz * c, rz = dy * c + dz * c;
+            dy = ry; dz = rz;
+        }
+        const double r = -(double)(s16at(t) - bx), u = -dy, a = -dz;
+        if ((r == 0 && u == 0 && a == 0) || abs(bx) > 2000 || abs(by) > 2000 || abs(bz) > 2000) { ok = 0; break; }
+        v[n][0] = (int)lround(-bx / 4.0);
+        v[n][1] = (int)lround(-by / 4.0);
+        v[n][2] = (int)lround(-bz / 4.0);
+        v[n][3] = angle4096(u, sqrt(r * r + a * a)) + pitch_add;
+        v[n][4] = angle4096(r, a);
+    }
+    if (ok) {
+        fprintf(f, "%-14s = [%u", key, count);
+        for (unsigned n = 0; n < count; ++n)
+            fprintf(f, ", %d, %d, %d, %d, %d", v[n][0], v[n][1], v[n][2], v[n][3], v[n][4]);
+        fprintf(f, "]   # tubes v2: count, then per tube: right, up, ahead, pitch, yaw (the launcher model's tubes, as selected)\n");
+    }
+    free(m);
+}
+
+/* c / index: the part; model: launcher model id; a / b: missiles per volley. */
+static void write_tubes(FILE *f, const char *c, uint32_t index, unsigned model, unsigned a, unsigned b) {
+    const int up = model == 6 ? 0xC0 : 0;   /* XCS-9900 (0x80081788) */
+    if (!strcmp(c, "back")) {
+        /* One-slot units: one set per shoulder (side A is the shoulder worn
+         * on). Two-slot units (52 and up): A left, B right. */
+        const unsigned right = index >= 52 ? b : a;
+        const int raise = index < 52;   /* two-slot units have no aim table */
+        write_tube_list(f, "tubes_left", 155 + index, 0, a, up, raise);
+        write_tube_list(f, "tubes_right", 215 + index, 0, right, up, raise);
+    } else if (!strcmp(c, "arms")) {
+        /* Weapon arms (index here counts from arms 12, as write_weapon's):
+         * the left forearm (piece 0) is A, the right (piece 4) B. */
+        write_tube_list(f, "tubes_left", 127 + 12 + index, 0, a, up, 0);
+        write_tube_list(f, "tubes_right", 127 + 12 + index, 4, b, up, 0);
     }
 }
 
@@ -382,6 +483,7 @@ static void write_weapon(FILE *f, const char *c, uint32_t index) {
                 field(f, "split_turn", turn, NULL);
                 field(f, "split_cone", cone, NULL);
             }
+            write_tubes(f, c, index, w[1], l[2], l[3]);
         }
     }
 }
@@ -540,6 +642,11 @@ int acr_export_moa_parts(const char *menu_module, const char *out_dir, uint32_t 
     fclose(f);
     g_menu = data;
     g_menu_size = size;
+    {   /* the set archives (launch tubes): .../unpacked from .../unpacked/GG/COM/FDAT/206.bin */
+        snprintf(g_unpacked, sizeof g_unpacked, "%s", menu_module);
+        char *gg = strstr(g_unpacked, "/GG/COM/FDAT/");
+        if (gg) *gg = 0; else g_unpacked[0] = 0;
+    }
     {   /* the VS engine sits next to the menu module: .../FDAT/209.bin */
         char vs_path[1200];
         snprintf(vs_path, sizeof vs_path, "%s", menu_module);
@@ -590,6 +697,7 @@ int acr_export_moa_parts(const char *menu_module, const char *out_dir, uint32_t 
         ok = 0;
     }
     g_menu = NULL;
+    g_unpacked[0] = 0;
     free(g_vs);
     g_vs = NULL;
     g_vs_size = 0;

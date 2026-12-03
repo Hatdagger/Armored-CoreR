@@ -1,0 +1,3 @@
+# The Community Arena list (docs/BUILDS.md). The update build replaces this
+# file with the relay's newest 100 uploads (tools/community/fetch.sh) before
+# it builds the game; this copy is what a build without the relay key ships.

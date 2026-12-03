@@ -17,6 +17,12 @@ Both PCs need the same disc imported (the game checks and refuses the
 match with a message if the part, animation or stage files differ). Each
 player flies their own garage build.
 
+Two settings change what a fight computes, so online both PCs use the
+standard ones whatever each has set: MAP SIDE is always AS ON DISC and the
+co-op AI ACs always fly the original AI (SETTINGS > AI PILOTS is for
+offline play). Before 2026-11-30 a different MAP SIDE on the two PCs put
+the match out of step at its first check (step 60).
+
 In the game: **NETWORK** on the main menu.
 
 - **HOST A MATCH** (pick the mode, AI pilot, stage and input delay first
@@ -68,6 +74,13 @@ Rogue Arena co-op (the host's run).
 Testing a bad connection (each side's own sending, so use it on both):
 `--net-lag 50` (ms each way), `--net-jitter 20`, `--net-loss 5` (percent).
 
+Testing the desync screen: `ACR_NET_TEST_DESYNC=1` on one copy starts
+player 2 7 AP short on that copy. Both show OUT OF STEP, FIRST DIFFERENT
+AT STEP 60, then "AT START: P2 WEAPONS" and "DIFFERENT: P2 WEAPONS".
+When checking netplay with two copies on one PC, give each its own
+settings (`ACR_SETTINGS=file`, or its own `XDG_DATA_HOME`): two copies
+sharing one settings file hid the 2026-11-30 desync.
+
 On screen: each PC shows its own player full screen. Rounds are two
 minutes; the next one starts by itself 5 seconds after a round ends (the
 round count and wins show under the result). F1 shows the connection line
@@ -113,7 +126,10 @@ The round is the usual two minutes: a team loses when all its ACs are down
   System Link later). Each step: our pad now, the other player's pad if it
   came, else a guess (their last pad, one-step presses left out). A late
   pad that differs from the guess: load the snapshot before it, run the
-  steps again. Pads are 2 bytes; every packet repeats the pads the other
+  steps again. Pads are 7 bytes since 2026-11-30 (rollback version 3: 3
+  bytes of buttons and the four shaped stick axes, docs/DUAL-ANALOG.md; a
+  Classic pad sends the axes as 0), at most 32 to a packet so a packet
+  stays under the link's 256 bytes; every packet repeats the pads the other
   side hasn't confirmed, so lost packets cost nothing. At most 12 steps
   past the other player's last pad (then wait); the PC running ahead skips
   a step now and then (frame advantage). Every 60 steps, once both
@@ -123,6 +139,8 @@ The round is the usual two minutes: a team loses when all its ACs are down
   connect handshake (HELLO / WELCOME / REFUSE / READY), the data check
   (hash of the import's `parts`, `motion` and the stage's folder, line
   endings ignored), pings, and the fake lag / jitter / loss for testing.
+  Protocol version 7 (2026-11-30): 7-byte pads, so a build from before
+  is refused at the handshake rather than dropping every pad.
   Protocol version 4 (2026-11-25): pilot names in HELLO and WELCOME, the
   Rogue Arena co-op mode in WELCOME and the beacon, and menu messages
   ("ACRM", `src/net/acr_msg.{h,c}`: whole messages in order, sent again
@@ -142,6 +160,47 @@ The round is the usual two minutes: a team loses when all its ACs are down
 - `tests/test_gen1_battle.c`: 3- and 4-AC fights (targets are enemies,
   friendly fire, missiles keep their target, the blade seeks enemies,
   results by team).
+
+## Open lobbies
+
+Added 2026-12-01 (owner: "connections should still be peer to peer and a list of open lobbies should just
+work"). NETWORK > ONLINE now lists **OPEN LOBBIES** above JOIN WITH A MISSION BRIEFING: every host waiting
+online, refreshed every 3 seconds, joinable ones first (DIFFERENT BUILD / DIFFERENT DATA marked, as on the LAN
+list). Pick one and the match starts: no codes to pass around.
+
+- **Hosting:** HOST ONLINE lists you by itself as soon as the briefing is ready (same address: STUN, or the
+  router's via UPnP). The host screen says LOBBY: LISTED. The briefing still works alongside it, for a friend
+  who'd rather use it, or when the lobby server can't be reached.
+- **Joining:** the link goes straight to the host's address, like a briefing, and tells the host ours through
+  the relay. The host's PC then sends to us five times a second ("punching", what the read-back did by hand),
+  so a router that blocks strangers lets us in. The joiner sees JOINING <AC>'S LOBBY; no URGENT MISSION REQUEST.
+- **Same home:** two PCs behind the same internet address are given each other's LAN address by the relay
+  (most routers can't loop back to their own internet address).
+- **Closing:** the lobby comes off the list when the match starts, the host cancels or quits, or (a crash) 45 s
+  after its last beat.
+- **Still peer to peer.** The relay (`relay/`, a Cloudflare Worker with a D1 database, set up as in
+  `relay/README.md`) only swaps addresses. Matches never go through it.
+
+Code: `src/platform/sdl3/net_relay.{h,c}` (requests on their own thread: the system's curl on Windows / Linux,
+`Relay.java` over JNI on Android), `src/platform/sdl3/net_lobby.{h,c}` (list, host, join), the rows in
+`net_menu.c`, the LOBBY line in `brief_draw_host`, and the glue in `main.c` (look for `lobby_`).
+
+Testing (`relay/README.md` for the relay on its own):
+```
+node relay/dev_server.mjs 8787                           # the relay on this PC
+ACR_RELAY=http://127.0.0.1:8787 ACR_NET_STRICT=1 armored-corer --host-online   # note "listed as lobby <id>"
+ACR_RELAY=http://127.0.0.1:8787 armored-corer --join-lobby <id>
+```
+`--join-lobby ID` looks the lobby up on the relay and joins it (test switch, like `--join-brief`). With
+`ACR_NET_STRICT=1` the host drops anything from an address it hasn't sent to, so the match only starts because
+the lobby told the host who to punch for. Checked 2026-12-01 on two copies (strict host): listed, joiner seen,
+punched, match started on both with every part the same, lobby closed; a plain `--join` to the same strict
+host never got in. (In this sandbox the software GL driver hung when curl started with its worker threads on;
+`LP_NUM_THREADS=0` avoids it. Real drivers don't do this; the updater starts curl the same way.)
+
+**Way back.** Remove `net_lobby.c` and `net_relay.c` from `ACR_GAME_SOURCES` and their calls in `main.c`,
+`net_menu.c` and `net_brief_ui.c` (all marked with "lobby"), or simply build with `-DACR_RELAY_URL=`: the
+screens then say there is no lobby server and everything works by briefing as before.
 
 ## Over the internet: mission briefings
 
@@ -213,6 +272,26 @@ recompiled games whose state is a whole PlayStation's memory. Our fight
 state is small, so a plain rollback is simpler to trust. Internet codes
 use plain STUN and hole punching on the match's own socket instead of
 libjuice / full ICE: short codes only have room for one address.
+
+## Partner invites
+
+Design (2026-12-02): once two players are connected (split screen, LAN or
+online), each has their own full hub on their own save. Either one picks an
+Arena opponent, a mission, Rogue Arena or Versus and chooses WAIT FOR
+PARTNER (Versus has no GO SOLO: it always waits). The partner gets a
+listing pinned at the top of the matching menu and presses READY; both
+games start. The fight runs on the picker's progress; each player's result
+goes on their own save. B while waiting cancels the invite.
+
+The messages are `src/net/acr_invite.{h,c}` (no sockets, no clock; tested
+in `tests/test_invite.c`): OFFER / CANCEL / READY / LAUNCH, first byte
+`'I'`, each naming its offer by number so crossing messages (a cancel and a
+ready at once, a new pick while the partner readies the old one) never
+launch the wrong thing. Between PCs they ride `net_link_msg_send`; in split
+screen they go straight to the other player's side.
+
+Status: step 1 of 6 (the messages). Not wired to any screen yet; the hubs,
+the merged NETWORK screen and the pinned listing follow.
 
 ## Next
 

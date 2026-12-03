@@ -2,8 +2,8 @@
 
 #include <string.h>
 
-#define PAD_BYTES 3
-#define VERSION   1
+#define PAD_BYTES ACR_RB_PAD_BYTES
+#define VERSION   2   /* 2: 7-byte pads, the sticks included (2026-11-30) */
 enum { PKT_INPUT = 1, PKT_BYE = 2 };
 /* Packet, little-endian:
  *   0  "ACRL"   4 version   5 type   6 sender (player)   7 players
@@ -178,8 +178,8 @@ int acr_ls_write(acr_ls *ls, int to, uint8_t *buf, int cap) {
         put32(buf + n, first); n += 4;
         buf[n++] = (uint8_t)held;
         for (uint32_t k = 0; k < held; ++k) {
-            const acr_rb_pad v = ls->pad[p][(first + k) % ACR_LS_RING];
-            buf[n++] = (uint8_t)v; buf[n++] = (uint8_t)(v >> 8); buf[n++] = (uint8_t)(v >> 16);
+            acr_rb_pad_put(buf + n, ls->pad[p][(first + k) % ACR_LS_RING]);
+            n += PAD_BYTES;
         }
         ++sections;
     }
@@ -245,8 +245,7 @@ int acr_ls_read(acr_ls *ls, const uint8_t *buf, int len) {
             const uint32_t f = first + k;
             if (f < ls->next[p] || has_pad(ls, p, f)) continue;
             if (f >= ls->frame + ACR_LS_AHEAD) break;
-            set_pad(ls, p, f, (acr_rb_pad)d[k * PAD_BYTES] | (acr_rb_pad)d[k * PAD_BYTES + 1] << 8 |
-                                  (acr_rb_pad)d[k * PAD_BYTES + 2] << 16);
+            set_pad(ls, p, f, acr_rb_pad_get(d + k * PAD_BYTES));
         }
         while (has_pad(ls, p, ls->next[p])) ++ls->next[p];
     }

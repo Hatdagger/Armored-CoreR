@@ -274,7 +274,17 @@ static void drop_locks(acr_gen1_fighter *f) {
     f->locks = 0;
     f->lock_count = 0;
     f->cursor_yaw = f->cursor_pitch = 0;
+    f->seek1 = 0;
 }
+
+int acr_gen1_battle_locks_on(const acr_gen1_battle *b, int i, int t) {
+    const acr_gen1_fighter *f = &b->f[i];
+    int n = 0;
+    for (int k = 0; k < f->locks && k < ACR_GEN1_MAX_LOCKS; ++k) n += f->lock_on[k] == t;
+    return n;
+}
+
+int acr_gen1_battle_seek(const acr_gen1_battle *b, int i) { return b->f[i].seek1 - 1; }
 
 static int64_t dist2(const acr_gen1_battle *b, const acr_gen1_ac *a, int t) {
     tview o;
@@ -334,7 +344,15 @@ void acr_gen1_battle_retarget_acts(acr_gen1_battle *b, const acr_gen1_actions ac
         if (pick < 0)
             for (int j = 0; j < n && pick < 0; ++j) if (enemies(b, i, j)) pick = j;
         if (pick < 0 && !b->count) pick = 1 - i;             /* the old two-AC test: the other AC */
-        if (pick != old) drop_locks(f);
+        if (pick != old) {
+            /* A new target drops the gun lock. Missile locks each keep their
+             * own target (2026-12-01) and are checked every tick by the
+             * missile lock, so they stay. */
+            const uint8_t keep = f->locks;
+            drop_locks(f);
+            const acr_gen1_weapon *cw = f->weapons && f->current < f->weapons ? &f->weapon[f->current] : NULL;
+            if (cw && cw->kind == ACR_GEN1_MISSILE) f->locks = keep;
+        }
         f->target = (int8_t)pick;
     }
     b->targeted = 1;
@@ -346,12 +364,17 @@ int acr_gen1_in_lock_box(const acr_gen1_battle *b, int i, const acr_gen1_weapon 
     return in_box(b, i, sight_range(w), w->box_w, w->box_h);
 }
 
+int acr_gen1_in_lock_box_of(const acr_gen1_battle *b, int i, int t, const acr_gen1_weapon *w) {
+    return enemies(b, i, t) && in_box_of(b, i, t, sight_range(w), w->box_w, w->box_h);
+}
+
 int acr_gen1_aim(const acr_gen1_battle *b, int i, int16_t aim[3]) {
     const acr_gen1_fighter *f = &b->f[i];
     aim[0] = aim[1] = aim[2] = 0;
     if (!f->weapons || f->swing || f->current >= f->weapons) return -1;
     const acr_gen1_weapon *w = &f->weapon[f->current];
     if (w->kind == ACR_GEN1_BLADE || w->aim_table == 255) return -1;
+    if (w->stance && !acr_gen1_stance_ok(f)) return -1;   /* stowed: the animation's pose (the kneel raises it) */
     const acr_gen1_ac *me = &f->ac;
     aim[0] = (int16_t)-me->pitch;
     const int t = acr_gen1_battle_target_any(b, i);
@@ -366,6 +389,51 @@ int acr_gen1_aim(const acr_gen1_battle *b, int i, int16_t aim[3]) {
         aim[w->aim_y ? 1 : 2] = (int16_t)wrap((int32_t)yaw - me->yaw);
     }
     return w->aim_table;
+}
+
+int acr_gen1_aim_guide(const acr_gen1_battle *b, int i, acr_gen1_guide *g) {
+    memset(g, 0, sizeof *g);
+    const acr_gen1_fighter *f = &b->f[i];
+    if (!f->weapons || f->current >= f->weapons) return 0;
+    const acr_gen1_weapon *w = &f->weapon[f->current];
+    /* The per-view HUD passes no lock record for missiles (VS 0x8005F0B8). */
+    if (!w->guide || w->kind == ACR_GEN1_MISSILE || w->kind == ACR_GEN1_BLADE) return 0;
+    if (w->stance && !acr_gen1_stance_ok(f)) return 0;    /* stowed: no sight at all */
+    const uint16_t face = view_yaw(f);
+    uint16_t yaw = face;
+    int16_t pitch = view_pitch(f);
+    int32_t sx, sy, sz;                                   /* where the dashes start from */
+    const int t = acr_gen1_battle_target_any(b, i);
+    if (t >= 0 && !w->straight && acr_gen1_in_lock_box(b, i, w)) {
+        /* Lock record +0x18 / +0x1A: the target's angles off the view tilt
+         * and the facing; the frame turns with the facing only. */
+        int32_t ay, ap;
+        (void)sight_angles_to(b, i, t, &ay, &ap);
+        yaw = (uint16_t)((face + ay) & 4095);
+        pitch = (int16_t)wrap(pitch + ap);
+        g->on_target = 1;
+        vec_of(face, 0, &sx, &sy, &sz);
+    } else {
+        vec_of(yaw, pitch, &sx, &sy, &sz);                /* the frame tilts with the view */
+    }
+    int32_t dx, dy, dz;
+    vec_of(yaw, pitch, &dx, &dy, &dz);
+    const int32_t rx = acr_gen1_cos(face), rz = -acr_gen1_sin(face);   /* the AC's right, level */
+    /* Camera record +0x34 counts ticks; (& 3) + 1 = how far out this tick. */
+    g->step = (uint8_t)((b->tick_count & 3) + 1);
+    for (int k = 0; k < 3; ++k) {
+        const int64_t along = (int64_t)ACR_GEN1_GUIDE_STEP * g->step + (int64_t)ACR_GEN1_GUIDE_GAP * k;
+        const int64_t c[3] = { ((int64_t)sx * ACR_GEN1_GUIDE_START + (int64_t)dx * along) / 4096,
+                               ((int64_t)sy * ACR_GEN1_GUIDE_START + (int64_t)dy * along) / 4096,
+                               ((int64_t)sz * ACR_GEN1_GUIDE_START + (int64_t)dz * along) / 4096 };
+        for (int e = 0; e < 2; ++e) {
+            const int32_t h = e ? ACR_GEN1_GUIDE_HALF : -ACR_GEN1_GUIDE_HALF;
+            g->dash[k][e][0] = (int32_t)(c[0] + (int64_t)rx * h / 4096);
+            g->dash[k][e][1] = (int32_t)c[1];
+            g->dash[k][e][2] = (int32_t)(c[2] + (int64_t)rz * h / 4096);
+        }
+    }
+    return 1;
 }
 
 static acr_gen1_shot *free_shot(acr_gen1_battle *b) {
@@ -896,10 +964,64 @@ static void blade_step(acr_gen1_battle *b, int i, int blade, int pressed) {
 
 /* ---- missiles ---- */
 
-static void launch_missile(acr_gen1_battle *b, int i, int wi, int32_t side, int32_t fan) {
+/* Along tube n of side sd (VS 0x800815A4, 2026-12-02): from the tube's
+ * base, heading along the tube plus a quarter of the lock's direction to
+ * the target (lock slot +0x18 / +0x1A, off the sight) plus the spread, at
+ * 100 plus the launcher's own motion. The tube is taken at the bind pose
+ * and turned with the AC's facing (the back units' own aim tilt is left
+ * out). Returns 0 when the import has no tubes (the stand-in below). */
+static int launch_from_tube(acr_gen1_battle *b, int i, int wi, int sd, int n, int t) {
     acr_gen1_fighter *f = &b->f[i];
     const acr_gen1_weapon *w = &f->weapon[wi];
-    const int t = acr_gen1_battle_target_any(b, i);
+    if (sd < 0 || sd > 1 || n < 0 || n >= w->tubes[sd]) return 0;
+    tview it;
+    if (!view_of(b, t, &it)) return 1;
+    acr_gen1_shot *s = free_shot(b);
+    if (!s) return 1;
+    const acr_gen1_ac *me = &f->ac;
+    const int16_t *tb = w->tube[sd][n];
+    s->target = (int8_t)t;
+    f->last_missile = (int16_t)(s - b->shot);
+    s->active = 1;
+    s->missile = 1;
+    s->owner = (uint8_t)i;
+    s->weapon = (uint8_t)wi;
+    int32_t fx, fz;
+    fwd_vec(me->yaw, &fx, &fz);
+    /* right = (fz, -fx), ahead = (fx, fz), as muzzle_at */
+    s->x = me->x + (int32_t)(((int64_t)tb[0] * fz + (int64_t)tb[2] * fx) * 64 / 4096);
+    s->y = me->y - tb[1] * 64;
+    s->z = me->z + (int32_t)(((int64_t)tb[2] * fz - (int64_t)tb[0] * fx) * 64 / 4096);
+    int32_t ry = 0, rp = 0;
+    (void)sight_angles_to(b, i, t, &ry, &rp);
+    s->yaw = (uint16_t)((me->yaw + tb[4] + ry / 4) & 4095);
+    s->pitch = (int16_t)wrap(tb[3] + rp / 4);
+    if (tb[3] >= 1000) {
+        /* A straight-up tube (WM-SMSS24 raised) has no way of its own to
+         * lean: just short of vertical, toward the target. */
+        s->yaw = (uint16_t)((me->yaw + ry) & 4095);
+        s->pitch = 1024 - 16;
+    } else if (s->pitch > 1024 || s->pitch < -1024) {
+        /* over the top: the same direction, turned round */
+        s->pitch = (int16_t)(s->pitch > 0 ? 2048 - s->pitch : -2048 - s->pitch);
+        s->yaw = (uint16_t)((s->yaw + 2048) & 4095);
+    }
+    if (w->spread_yaw) s->yaw = (uint16_t)((s->yaw + rnd(b) % (w->spread_yaw + 1) - w->spread_yaw / 2) & 4095);
+    if (w->spread_pitch) s->pitch = (int16_t)wrap(s->pitch + rnd(b) % (w->spread_pitch + 1) - w->spread_pitch / 2);
+    int32_t ux, uy, uz;
+    vec_of(s->yaw, s->pitch, &ux, &uy, &uz);
+    s->vx = ux * 100 * 64 / 4096 + me->vx;
+    s->vy = uy * 100 * 64 / 4096 + me->vy;
+    s->vz = uz * 100 * 64 / 4096 + me->vz;
+    s->flight = w->flight;
+    s->ignition = w->ignition;
+    s->split = w->flight.kind == 3 ? 6 : 0;
+    return 1;
+}
+
+static void launch_missile(acr_gen1_battle *b, int i, int wi, int32_t side, int32_t fan, int t) {
+    acr_gen1_fighter *f = &b->f[i];
+    const acr_gen1_weapon *w = &f->weapon[wi];
     tview it;
     if (!view_of(b, t, &it)) return;
     acr_gen1_shot *s = free_shot(b);
@@ -916,7 +1038,8 @@ static void launch_missile(acr_gen1_battle *b, int i, int wi, int32_t side, int3
     s->x = me->x + side * fz / 4096 * 64;
     s->y = me->y - MUZZLE_UP;
     s->z = me->z - side * fx / 4096 * 64;
-    /* Start: toward the target plus a random spread, at 100 plus the launcher's own motion.
+    /* The stand-in for imports without launch tubes (launch_from_tube).
+     * Start: toward the target plus a random spread, at 100 plus the launcher's own motion.
      * The game (0x800815A4) actually points it along the launcher's own
      * joints (0x80078888); for the vertical launcher (flight kind 4,
      * WM-SMSS24) that is straight up. Until the joints are read, kind 4
@@ -962,7 +1085,10 @@ static void missile_tick(acr_gen1_battle *b, int k) {
              * ignition it doesn't fall. It flies along its heading, 8 a
              * tick faster up to its top speed, the heading turning toward
              * the target (with lead, 0x80088F60) at the flight's turn rate:
-             * up out of the launcher, then over onto the target. */
+             * up out of the launcher, then over onto the target. (Taken out
+             * for a few hours on 2026-12-02 from a clip read as a straight
+             * climb; without it the missile climbed into Green Silo's
+             * ceiling, which the original's doesn't: the code was right.) */
             if (alive) {
                 s->yaw = (uint16_t)(turn_toward(s->yaw, tyaw, fl->turn) & 4095);
                 s->pitch = (int16_t)wrap(turn_toward(s->pitch, tpitch, fl->turn));
@@ -990,11 +1116,15 @@ static void missile_tick(acr_gen1_battle *b, int k) {
             n->active = 1;
             n->split = 0;
             n->age = 0;
-            n->ignition = 0;
+            n->ignition = 1;                                 /* 0x800893F0: spawned with a delay of 1 */
             n->flags = 0;
             n->flight = w->split;
             n->yaw = (uint16_t)((parent.yaw + ((c & 1) ? 0x1C0 : -0x1C0)) & 4095);
-            n->pitch = (int16_t)wrap(parent.pitch - ((c & 2) ? 0x200 : 0));
+            /* The game's -0x200 (0x8008939C) is up: its pitch counts down
+             * positive (burn-out eases the nose to +0x400), ours up. Taken
+             * as down until 2026-12-02, half of every split dove 45 degrees
+             * into the floor. */
+            n->pitch = (int16_t)wrap(parent.pitch + ((c & 2) ? 0x200 : 0));
         }
         return;
     }
@@ -1004,18 +1134,25 @@ static void missile_tick(acr_gen1_battle *b, int k) {
         return;
     }
     if (fl->kind == 5 || fl->kind == 11) s->flags &= (uint8_t)~2u;
+    /* 0x80089424-0x8008951C: homing, the cone check sets the bits but the
+     * heading still turns toward the target on the tick it gives up; with
+     * no target (or given up) the aim is the heading itself, 10 % of ticks
+     * nudged by -32..31 in pitch and yaw, then turned at the same rate. */
     if (alive && !(s->flags & 2)) {
         const int32_t dy = wrap(tyaw - s->yaw), dp = wrap(tpitch - s->pitch);
         const int inside = (dy < 0 ? -dy : dy) <= fl->cone && (dp < 0 ? -dp : dp) <= fl->cone;
         if (inside) s->flags |= 1;
         else if (s->flags & 1) s->flags |= 2;                /* left the cone: gives up for good */
+    } else {
+        tyaw = s->yaw;
+        tpitch = s->pitch;
+        if (rnd(b) < 3277) {
+            tpitch = (int16_t)wrap(tpitch + (int32_t)(rnd(b) & 63) - 32);
+            tyaw = (uint16_t)((tyaw + (rnd(b) & 63) - 32) & 4095);
+        }
     }
-    if (alive && !(s->flags & 2)) {
-        s->yaw = (uint16_t)(turn_toward(s->yaw, tyaw, fl->turn) & 4095);
-        s->pitch = (int16_t)wrap(turn_toward(s->pitch, tpitch, fl->turn));
-    } else if (rnd(b) < 3277) {                              /* 10 %: a random wobble */
-        s->yaw = (uint16_t)((s->yaw + (rnd(b) & 64) - 32) & 4095);
-    }
+    s->yaw = (uint16_t)(turn_toward(s->yaw, tyaw, fl->turn) & 4095);
+    s->pitch = (int16_t)wrap(turn_toward(s->pitch, tpitch, fl->turn));
     int32_t ux, uy, uz;
     vec_of(s->yaw, s->pitch, &ux, &uy, &uz);
     if (is_unit(s->owner)) {
@@ -1037,38 +1174,90 @@ static void missile_tick(acr_gen1_battle *b, int k) {
 }
 
 /* Missile lock (VS 0x80080638), one tick: the cursor turns toward the
- * target by lock value x 3 / 16; once it sits on it a counter runs, and
- * passing (256 - FCS value) / 8 adds a lock and sends the cursor back to
- * the centre. A new lock needs the inner box; the locks hold while the
- * target stays in the outer one. */
+ * target's middle by lock value x 3 / 16; once it sits on it a counter
+ * runs, and passing (256 - FCS value) / 8 adds a lock and sends the cursor
+ * back to the centre (hidden until it heads out again). A new lock needs
+ * the inner box; a lock holds while its target stays in the outer one.
+ *
+ * Several targets (owner, 2026-12-01; the VS engine only ever had one):
+ * each lock keeps its own target. The cursor heads for the enemy in the
+ * box with the fewest locks (the main target first on a tie, then the
+ * nearest), so with an FCS that takes several locks they spread over the
+ * enemies in view; a lone enemy takes them all, as before. */
+static int lock_candidate(const acr_gen1_battle *b, int i, int t, const acr_gen1_weapon *w) {
+    if (!enemies(b, i, t)) return 0;
+    const int32_t r = sight_range(w);
+    if (in_box_of(b, i, t, r, w->inner_w ? w->inner_w : w->box_w, w->inner_h ? w->inner_h : w->box_h)) return 1;
+    /* already locked: more locks need only the outer box (as before) */
+    return acr_gen1_battle_locks_on(b, i, t) > 0 && in_box_of(b, i, t, r, w->box_w, w->box_h);
+}
+
 static void missile_lock_tick(acr_gen1_battle *b, int i, const acr_gen1_weapon *w, uint16_t ammo) {
     acr_gen1_fighter *f = &b->f[i];
-    tview tv;
-    view_of(b, acr_gen1_battle_target_any(b, i), &tv);
-    const tview *t = &tv;
-    const int outer = in_box(b, i, sight_range(w), w->box_w, w->box_h);
-    const int inner = in_box(b, i, sight_range(w), w->inner_w ? w->inner_w : w->box_w, w->inner_h ? w->inner_h : w->box_h);
-    if (!outer || (!f->locks && !inner) || (t->jammer && f->locks && rnd(b) < 1639)) {
-        f->locks = 0;
+    /* The held locks: each stays while its target is alive in the outer box;
+     * SP-JAM breaks the locks on a jammer AC 5% a tick (once per target). */
+    {
+        int8_t keep_t[ACR_GEN1_MAX_LOCKS];
+        uint8_t keep_ok[ACR_GEN1_MAX_LOCKS];
+        int nk = 0, n = 0;
+        for (int k = 0; k < f->locks && k < ACR_GEN1_MAX_LOCKS; ++k) {
+            const int t = f->lock_on[k];
+            int ok = -1;
+            for (int q = 0; q < nk; ++q) if (keep_t[q] == t) ok = keep_ok[q];
+            if (ok < 0) {
+                tview tv;
+                ok = enemies(b, i, t) && in_box_of(b, i, t, sight_range(w), w->box_w, w->box_h);
+                if (ok && view_of(b, t, &tv) && tv.jammer && rnd(b) < 1639) ok = 0;
+                keep_t[nk] = (int8_t)t; keep_ok[nk++] = (uint8_t)ok;
+            }
+            if (ok) f->lock_on[n++] = (int8_t)t;
+        }
+        f->locks = (uint8_t)n;
+    }
+    unsigned cap = w->max_locks ? w->max_locks : 1;
+    if (cap > ammo) cap = ammo;
+    if (cap > ACR_GEN1_MAX_LOCKS) cap = ACR_GEN1_MAX_LOCKS;
+    if (f->locks >= cap) {   /* every lock taken: no cursor */
+        f->seek1 = 0;
         f->lock_count = 0;
         f->cursor_yaw = f->cursor_pitch = 0;
         f->tone_tick = 0;
         return;
     }
-    unsigned cap = w->max_locks ? w->max_locks : 1;
-    if (cap > ammo) cap = ammo;
-    if (cap > ACR_GEN1_MAX_LOCKS) cap = ACR_GEN1_MAX_LOCKS;
-    uint16_t tyaw;
-    int16_t tpitch;
-    dir_of((t->x - f->ac.x) / 64, (t->y - f->ac.y) / 64, (t->z - f->ac.z) / 64, &tyaw, &tpitch);
-    const int32_t ry = wrap(tyaw - view_yaw(f)), rp = wrap(tpitch - view_pitch(f));
-    if (f->locks >= cap) {   /* every lock taken: the cursor stays on the target */
-        f->cursor_yaw = (int16_t)ry;
-        f->cursor_pitch = (int16_t)rp;
+    /* Where the cursor goes: the one it's on if still lockable, else a pick. */
+    int s = f->seek1 - 1;
+    if (s < 0 || !lock_candidate(b, i, s, w)) {
+        const int main_t = acr_gen1_battle_target_any(b, i);
+        int ids[ACR_GEN1_MAX_FIGHTERS + ACR_GEN1_MAX_UNITS], na = 0;
+        if (main_t >= 0) ids[na++] = main_t;
+        for (int j = 0; j < acr_gen1_battle_fighters(b); ++j) if (j != main_t) ids[na++] = j;
+        for (int u = 0; u < b->units; ++u)
+            if (b->unit[u].active && ACR_GEN1_UNIT(u) != main_t) ids[na++] = ACR_GEN1_UNIT(u);
+        int best = -1, best_l = 0;
+        int64_t best_d = 0;
+        for (int c = 0; c < na; ++c) {
+            const int t = ids[c];
+            if (!lock_candidate(b, i, t, w)) continue;
+            const int l = acr_gen1_battle_locks_on(b, i, t);
+            const int64_t d = dist2(b, &f->ac, t);
+            if (best < 0 || l < best_l || (l == best_l && t != main_t && best != main_t && d < best_d)) {
+                best = t; best_l = l; best_d = d;
+            }
+        }
+        if (best != s) f->lock_count = 0;
+        s = best;
+    }
+    if (s < 0) {   /* nothing to lock: the cursor waits in the centre, hidden */
+        f->seek1 = 0;
+        f->lock_count = 0;
+        f->cursor_yaw = f->cursor_pitch = 0;
         f->tone_tick = 0;
         return;
     }
+    f->seek1 = (int8_t)(s + 1);
     if (!(f->tone_tick++ & 3)) ++f->tones;                 /* the locking beep, every 4th tick */
+    int32_t ry, rp;
+    (void)sight_angles_to(b, i, s, &ry, &rp);              /* the target's middle, off the view */
     const int32_t sp = w->lock_value * 3 / 16 > 0 ? w->lock_value * 3 / 16 : 1;
     f->cursor_yaw = (int16_t)turn_toward(f->cursor_yaw, ry, sp);
     f->cursor_pitch = (int16_t)turn_toward(f->cursor_pitch, rp, sp);
@@ -1076,9 +1265,10 @@ static void missile_lock_tick(acr_gen1_battle *b, int i, const acr_gen1_weapon *
     unsigned need = w->lock_ticks;
     if (f->modern) { need = need * MT(b, missile_pct, MISSILE_PCT) / 100u; if (need > 254) need = 254; }
     if (++f->lock_count > need) {
-        ++f->locks;
+        f->lock_on[f->locks++] = (int8_t)s;
         f->lock_count = 0;
         f->cursor_yaw = f->cursor_pitch = 0;
+        f->seek1 = 0;                                       /* back to the centre, hidden */
     }
 }
 
@@ -1098,12 +1288,20 @@ static void missile_fire_tick(acr_gen1_battle *b, int i, int wi, int fire) {
              * are read, several from one side leave fanned out across the
              * facing, 0x100 apart, from tubes 20 apart. */
             const int32_t a_sign = w->back_side == 1 ? 1 : -1;
+            /* This volley's lock: its own target (2026-12-01), or the main
+             * target if that one is gone. */
+            int vt = f->locks ? f->lock_on[f->locks - 1] : -1;
+            {
+                tview vv;
+                if (vt < 0 || !view_of(b, vt, &vv) || !vv.alive) vt = acr_gen1_battle_target_any(b, i);
+            }
             for (int s = 0; s < w->volley_a + w->volley_b && f->ammo[wi]; ++s) {
                 const int on_b = s >= w->volley_a;
                 const int n = on_b ? s - w->volley_a : s, cnt = on_b ? w->volley_b : w->volley_a;
                 const int32_t sign = on_b ? -a_sign : a_sign;
                 const int32_t off2 = 2 * n - (cnt - 1);              /* tube offset x 2 from the middle */
-                launch_missile(b, i, wi, sign * 60 + off2 * 10, off2 * 0x80 * sign);
+                if (!launch_from_tube(b, i, wi, on_b, n, vt))
+                    launch_missile(b, i, wi, sign * 60 + off2 * 10, off2 * 0x80 * sign, vt);
                 --f->ammo[wi];
             }
             if (f->locks) --f->locks;
@@ -1118,40 +1316,76 @@ static void missile_fire_tick(acr_gen1_battle *b, int i, int wi, int fire) {
         f->volley_ticks = (uint8_t)(f->locks * 4);
 }
 
-/* Missile interceptor (VS 0x800829E4), one tick for fighter i. */
+/* Missile interceptor (VS 0x800829E4), one tick for fighter i. The shot
+ * leaves from the core: 0x80078888(layout bytes 0 / 1 = joint 1, record
+ * 21 / 15 / 23: the core's piece) -> 0x8005A8D4 reads point 1 of the core's
+ * point list off the drawn AC. Here measured on the standing model at the
+ * match start (intercept_at); without it the old stand-in (launch height
+ * over the AC). The cone (0x80082B70): sideways from the facing (AC object
+ * +0x12), up / down from the view tilt (player block +0x218), where the
+ * core looks. The look skips missiles of its own side. */
 static void intercept_tick(acr_gen1_battle *b, int i) {
     acr_gen1_fighter *f = &b->f[i];
     const acr_gen1_stats *st = &f->def->stats;
-    const int bursting = f->intercept_burst > 0;
-    if (bursting) {
-        if (!(--f->intercept_burst & 1)) return;            /* a burst shoots on odd ticks */
-    } else if ((rnd(b) & 127) >= st->intercept_chance) {
-        return;
+    f->intercept_fired = 0;
+    if ((int)(rnd(b) & 127) >= st->intercept_chance && !(f->intercept_burst & 1)) return;
+    int64_t ox = f->ac.x / 64, oy = (f->ac.y - MUZZLE_UP) / 64, oz = f->ac.z / 64;
+    if (f->intercept_at_ok) {
+        int32_t fx, fz;
+        fwd_vec(f->ac.yaw, &fx, &fz);
+        const int16_t *p = f->intercept_at;   /* right = (fz, -fx), ahead = (fx, fz), as launch_from_tube */
+        ox = f->ac.x / 64 + ((int64_t)p[0] * fz + (int64_t)p[2] * fx) / 4096;
+        oy = f->ac.y / 64 - p[1];
+        oz = f->ac.z / 64 + ((int64_t)p[2] * fz - (int64_t)p[0] * fx) / 4096;
     }
     const int32_t cone = st->intercept_angle * 4;
     int best = -1;
-    uint32_t best_d = ACR_GEN1_INTERCEPT_RANGE + 1;
+    int64_t best_d = INT32_MAX;
+    uint16_t best_yaw = 0;
+    int16_t best_pitch = 0;
     for (int k = 0; k < ACR_GEN1_MAX_SHOTS; ++k) {
         const acr_gen1_shot *s = &b->shot[k];
         if (!s->active || !s->missile || s->owner == i ||
             acr_gen1_battle_team(b, s->owner) == acr_gen1_battle_team(b, i)) continue;
-        const int64_t dx = (s->x - f->ac.x) / 64, dy = (s->y - (f->ac.y - MUZZLE_UP)) / 64, dz = (s->z - f->ac.z) / 64;
+        const int64_t dx = s->x / 64 - ox, dy = s->y / 64 - oy, dz = s->z / 64 - oz;
         if (dx > ACR_GEN1_INTERCEPT_RANGE || dx < -ACR_GEN1_INTERCEPT_RANGE || dy > ACR_GEN1_INTERCEPT_RANGE ||
             dy < -ACR_GEN1_INTERCEPT_RANGE || dz > ACR_GEN1_INTERCEPT_RANGE || dz < -ACR_GEN1_INTERCEPT_RANGE) continue;
-        const uint32_t d = isqrt64((uint64_t)(dx * dx + dy * dy + dz * dz));
-        if (d > ACR_GEN1_INTERCEPT_RANGE || d >= best_d) continue;
+        const int64_t d = dx * dx + dz * dz;                  /* level distance squared */
+        if (d > (int64_t)ACR_GEN1_INTERCEPT_RANGE * ACR_GEN1_INTERCEPT_RANGE || d >= best_d) continue;
         uint16_t yaw;
         int16_t pitch;
-        dir_of(dx, dy, dz, &yaw, &pitch);
+        dir_of((int32_t)dx, (int32_t)dy, (int32_t)dz, &yaw, &pitch);
         const int32_t ry = wrap(yaw - f->ac.yaw);
-        if ((ry < 0 ? -ry : ry) > cone || (pitch < 0 ? -pitch : pitch) > cone) continue;
+        const int32_t rp = wrap(pitch - f->ac.pitch);
+        if ((ry < 0 ? -ry : ry) > cone || (rp < 0 ? -rp : rp) > cone) continue;
         best = k;
         best_d = d;
+        best_yaw = yaw;
+        best_pitch = pitch;
     }
-    if (best < 0) return;
-    if (!bursting) { f->intercept_burst = ACR_GEN1_INTERCEPT_BURST; f->intercept_shot = (int16_t)best; return; }
-    f->intercept_shot = (int16_t)best;
-    if (rnd(b) < 1024) b->shot[best].active = 0;            /* 1 in 32 shots brings it down */
+    if (best >= 0) {
+        ++f->intercept_seq;
+        if (!f->intercept_burst) f->intercept_burst = ACR_GEN1_INTERCEPT_BURST;
+        f->intercept_shot = (int16_t)best;
+        acr_gen1_shot *s = &b->shot[best];
+        f->intercept_from[0] = (int32_t)(ox * 64); f->intercept_from[1] = (int32_t)(oy * 64); f->intercept_from[2] = (int32_t)(oz * 64);
+        if (rnd(b) < 1024) {                                  /* 1 in 32: down */
+            f->intercept_fired = 1;
+            f->intercept_to[0] = s->x; f->intercept_to[1] = s->y; f->intercept_to[2] = s->z;
+            s->active = 0;
+        } else {                                              /* a miss, off by up to 16 each way */
+            f->intercept_fired = 2;
+            const int16_t p = (int16_t)wrap(best_pitch + 16 - (int32_t)(rnd(b) & 31));
+            const uint16_t y = (uint16_t)((best_yaw - 16 + (rnd(b) & 31)) & 4095);
+            int32_t ux, uy, uz;
+            vec_of(y, p, &ux, &uy, &uz);
+            /* the game's v x 625 >> 9 (a 4096-long vector: 5,000) */
+            f->intercept_to[0] = (int32_t)((ox + ux * 625 / 512) * 64);
+            f->intercept_to[1] = (int32_t)((oy + uy * 625 / 512) * 64);
+            f->intercept_to[2] = (int32_t)((oz + uz * 625 / 512) * 64);
+        }
+    }
+    --f->intercept_burst;
 }
 
 /* ---- per fighter ---- */
@@ -1258,6 +1492,18 @@ static void fighter_tick(acr_gen1_battle *b, int i, int fire) {
 }
 
 /* Gun lock, one tick (VS 0x800800E4; see ACR_GEN1_LEAD_MAX in the header). */
+/* Energy per shot (2026-12-01): one shot's cost, if the bar allows it -
+ * not locked (forced charging) and strictly above the cost (the blade's
+ * rule; no_overdrain opponents go down to 1). Paired weapons (WG-XW11's two
+ * sides, multi-shot triggers) pay shot by shot, so with energy for only one
+ * the second doesn't come out (owner, 2026-12-01). */
+static int pay_shot(acr_gen1_fighter *f, const acr_gen1_weapon *w) {
+    const int32_t cost = (int32_t)w->energy_per_shot;
+    if (f->ac.drained || (f->ac.energy <= cost && !f->def->no_overdrain)) return 0;
+    f->ac.energy = f->ac.energy > cost ? f->ac.energy - cost : 1;
+    return 1;
+}
+
 static void gun_lock_tick(acr_gen1_battle *b, int i, const acr_gen1_weapon *w) {
     acr_gen1_fighter *f = &b->f[i];
     f->locked = 0;
@@ -1365,6 +1611,11 @@ static void fighter_step(acr_gen1_battle *b, int i, acr_gen1_actions a, int tick
     blade_step(b, i, blade, a.blade);
     if (!cycled) return;
     const acr_gen1_weapon *w = &f->weapon[f->current];
+    /* A back cannon out of its stance (owner, 2026-12-01): the barrel is
+     * stowed and the FCS is off, so no locks of any kind until the AC is
+     * ready to fire (two legs: fully knelt; four legs: on the ground). The
+     * blade keeps its own tracking (f->target), untouched. */
+    if (w->stance && !acr_gen1_stance_ok(f)) { drop_locks(f); return; }
     if (w->kind == ACR_GEN1_MISSILE) { f->locked = f->locks > 0; return; }
 
     for (int t = 0; t < ticks; ++t) {
@@ -1378,6 +1629,11 @@ static void fighter_step(acr_gen1_battle *b, int i, acr_gen1_actions a, int tick
     if (!a.fire || f->cooldown || f->hold_left) return;
     if (w->ammo && !f->ammo[f->current]) return;
     if (f->modern && w->energy && f->ac.drained) return;   /* modern: no energy weapons until the bar is full */
+    /* Energy per shot (2026-12-01; play-test: energy weapons cost nothing
+     * and kept firing in forced charging). Like the blade: the bar not
+     * locked and energy strictly above the cost; taken shot by shot below. */
+    if (w->energy_per_shot && (f->ac.drained || (f->ac.energy <= (int32_t)w->energy_per_shot && !f->def->no_overdrain)))
+        return;
     if (!acr_gen1_stance_ok(f)) return;
     if (f->swing || f->recover_ms || f->stagger) return;
     int32_t ax, ay, az;
@@ -1407,12 +1663,14 @@ static void fighter_step(acr_gen1_battle *b, int i, acr_gen1_actions a, int tick
     const int two_sides = np == 2 && n == 1;
     for (int s = 0; s < n; ++s) {
         if (w->ammo && !f->ammo[f->current]) break;
+        if (w->energy_per_shot && !two_sides && !pay_shot(f, w)) break;   /* each shot pays (2026-12-01) */
         if (cone) {
             const int32_t oy = rnd(b) % (2 * cone + 1) - cone, op = (rnd(b) % (cone + 1)) - cone / 2;
             vec_of((uint16_t)((aim_yaw + oy) & 4095), (int16_t)(aim_pitch + op), &ax, &ay, &az);
         }
         for (int p = 0; p < np; ++p) {
             if (p && w->pellet_ammo && w->ammo && !f->ammo[f->current]) break;
+            if (w->energy_per_shot && two_sides && !pay_shot(f, w)) break;    /* a pair: each side pays */
             int32_t dx = ax, dy = ay, dz = az;
             if (w->spread) {        /* (rnd & mask) - mask / 2 on each axis, not renormalised */
                 const int32_t m = w->spread, h = m >> 1;
@@ -1494,19 +1752,35 @@ static void bodies_step(acr_gen1_battle *b);
 
 /* ---- splash damage (see acr_gen1_blast) ---- */
 
-/* Explosion records 0 and 5 (PP 0x8008AA50 +2 / +4 / +6 / +8, byte 1):
- * start scale, growth, its change a tick, falloff, life. */
-static const struct { int16_t start, growth, change, falloff; uint8_t life; } k_blast[2] = {
-    { 100, 512, -26, 9000, 15 },     /* #0 */
-    { 100, 400, -40, 4600, 10 },     /* #5 */
+/* Explosion records 0, 5 and 18 (PP 0x8008AA50, MoA 0x8009332C: +2 / +4 /
+ * +6 / +8, byte 1): start scale, growth, its change a tick, falloff, life. */
+static const struct { uint8_t rec; int16_t start, growth, change, falloff; uint8_t life; } k_blast[3] = {
+    { 0, 100, 512, -26, 9000, 15 },      /* #0: WG-PB26, AW-DC/2, the timed shells */
+    { 5, 100, 400, -40, 4600, 10 },      /* #5: medium model shots; missile flight kinds 2-4 (#11, AW-XC65's, the same) */
+    { 18, 200, 1000, -29, 15000, 20 },   /* #18: missile flight kind 5 (WM-AT) */
 };
 
-static void spawn_blast(acr_gen1_battle *b, int owner, const acr_gen1_weapon *w, int32_t x, int32_t y, int32_t z) {
-    if (!w || !w->blast_on) return;
+/* A blast where a shot ended. Model shots and timed shells by their
+ * weapon's record. Missiles of flight kinds 2-7 (the large, multi,
+ * vertical and WM-AT rows) also end in one (MoA missile update
+ * 0x8008907C at 0x800896A0 -> 0x8008C50C): record 18 for kind 5, else 5,
+ * with attack / 8 and impact / 4 of the missile's hit record; small
+ * missiles (kinds 0, 1) and a kind 3's four children (kind 0) don't. */
+static void spawn_blast(acr_gen1_battle *b, int owner, const acr_gen1_weapon *w, const acr_gen1_shot *s,
+                        int32_t x, int32_t y, int32_t z) {
+    if (!w) return;
+    int rec;
+    if (s && s->missile) {
+        if (s->flight.kind < 2 || s->flight.kind > 7) return;
+        rec = s->flight.kind == 5 ? 18 : 5;
+    } else {
+        if (!w->blast_on) return;
+        rec = w->blast == 5 || w->blast == 11 ? w->blast : 0;
+    }
     acr_gen1_blast *bl = NULL;
     for (int k = 0; k < ACR_GEN1_MAX_BLASTS; ++k) if (!b->blast[k].active) { bl = &b->blast[k]; break; }
     if (!bl) return;
-    const int r = w->blast == 5 ? 1 : 0;
+    const int r = rec == 18 ? 2 : rec == 5 || rec == 11 ? 1 : 0;   /* #11 grows as #5 */
     memset(bl, 0, sizeof *bl);
     bl->active = 1;
     bl->owner = (uint8_t)owner;
@@ -1518,10 +1792,14 @@ static void spawn_blast(acr_gen1_battle *b, int owner, const acr_gen1_weapon *w,
     bl->life = k_blast[r].life;
     bl->energy = w->energy;
     bl->smoke = w->smoke; bl->burn = w->burn;          /* the blast keeps the shot's hit record */
-    /* Model shots feed attack / 8 and impact / 4 (PP 0x80085600); timed
-     * shells their own record whole (0x80080130). */
-    bl->attack = w->timed ? w->attack : (uint16_t)(w->attack >> 3);
-    bl->impact = w->timed ? w->impact : (uint8_t)(w->impact >> 2);
+    bl->rec = (uint8_t)rec;
+    bl->burst = (uint8_t)(!(s && s->missile) && w->timed ? 3 : 1);   /* drawn: a timed shell's three fireballs */
+    /* Model shots and missiles feed attack / 8 and impact / 4 (PP
+     * 0x80085600, MoA 0x800896D0); timed shells their own record whole
+     * (0x80080130). */
+    const int whole = w->timed && !(s && s->missile);
+    bl->attack = whole ? w->attack : (uint16_t)(w->attack >> 3);
+    bl->impact = whole ? w->impact : (uint8_t)(w->impact >> 2);
 }
 
 /* One Gen 1 tick of every blast: grow, then hit what the shell passed. */
@@ -1566,6 +1844,22 @@ static void blasts_tick(acr_gen1_battle *b) {
     }
 }
 static void ac_bodies_step(acr_gen1_battle *b, int64_t was[][2]);
+
+/* Notes what a shot ended on, for the effects (acr_gen1_shot_end). */
+static void shot_end_note(acr_gen1_battle *b, const acr_gen1_shot *s, int kind, int on, int32_t x, int32_t y, int32_t z) {
+    acr_gen1_shot_end *e = &b->shot_end[b->shot_ends++ % ACR_GEN1_SHOT_ENDS];
+    e->serial = s->serial;
+    e->kind = (uint8_t)kind;
+    e->on = (uint8_t)on;
+    e->x = x; e->y = y; e->z = z;
+}
+
+const acr_gen1_shot_end *acr_gen1_battle_shot_end(const acr_gen1_battle *b, uint32_t serial) {
+    if (!serial) return NULL;
+    for (int i = 0; i < ACR_GEN1_SHOT_ENDS; ++i)
+        if (b->shot_end[i].serial == serial) return &b->shot_end[i];
+    return NULL;
+}
 
 #define UNIT_ARM_TICKS 20     /* stand-ins, see shots_step */
 #define UNIT_ARM_RANGE 800
@@ -1667,17 +1961,26 @@ static void shots_step(acr_gen1_battle *b, int ticks) {
                    (w && w->timed && s->fuse && s->travelled >= s->fuse) || (!b->stage && s->y > 0)) {
             /* Into the floor: a blast; out of range: only a timed shell's
              * fuse ends in one (a model shot that meets nothing just goes). */
-            if (w && (s->y > 0 || w->timed)) spawn_blast(b, s->owner, w, s->x, s->y > 0 ? 0 : s->y, s->z);
+            if (w && (s->y > 0 || w->timed)) spawn_blast(b, s->owner, w, s, s->x, s->y > 0 ? 0 : s->y, s->z);
             s->active = 0;
         }
-        if (was_active && !s->active && w && (hits_ac || hits_wall)) {
+        /* AW-XC65's blast (#11) is for walls and the floor only. */
+        const int ac_first = hits_ac && !(hits_wall && wall_t < target_t);
+        if (was_active && !s->active && w && (hits_ac || hits_wall) && !(ac_first && w->blast == 11 && !s->missile)) {
             int32_t ex = s->x, ey = s->y, ez = s->z;
             if (hits_wall && !(hits_ac && target_t <= wall_t)) {     /* where it met the wall */
                 ex = x0 + (int32_t)((int64_t)(s->x - x0) * wall_t / 1024);
                 ey = y0 + (int32_t)((int64_t)(s->y - y0) * wall_t / 1024);
                 ez = z0 + (int32_t)((int64_t)(s->z - z0) * wall_t / 1024);
             }
-            spawn_blast(b, s->owner, w, ex, ey, ez);
+            spawn_blast(b, s->owner, w, s, ex, ey, ez);
+        }
+        if (was_active && !s->active) {
+            if (hits_ac && !(hits_wall && wall_t < target_t)) shot_end_note(b, s, ACR_GEN1_END_HIT, target, s->x, s->y, s->z);
+            else if (hits_wall)
+                shot_end_note(b, s, ACR_GEN1_END_WALL, 0, x0 + (int32_t)((int64_t)(s->x - x0) * wall_t / 1024),
+                              y0 + (int32_t)((int64_t)(s->y - y0) * wall_t / 1024), z0 + (int32_t)((int64_t)(s->z - z0) * wall_t / 1024));
+            else shot_end_note(b, s, ACR_GEN1_END_GONE, 0, s->x, s->y, s->z);
         }
     }
 }
@@ -2799,15 +3102,21 @@ static void kind_tick(acr_gen1_battle *b, int ui) {
 }
 
 /* The doors (acr_gen1_gimmick.h): the game's per-area tick, near the
- * player (fighter 0, in game axes via ACR_GX; feet y down). */
+ * players (in game axes via ACR_GX; feet y down). Fighter 0 always; since
+ * 2026-12-01 also every other standing AC on fighter 0's team in a team
+ * fight (split screen / online co-op: player 2 couldn't open MoA's first
+ * stage doors, which only ever looked at fighter 0). */
 #define GIMMICK_BLADE_REACH 300   /* stand-in: the reach of "use" on a door isn't read (points: 250 ahead, 200 wide) */
 /* The blade button against a door: the game's 0x8100 from the player, the
  * way doors that don't open on their own are opened (map 1's hatch, area
- * 57; the gates a gate lock unlocked). Player 1 only, as the doors' tick. */
+ * 57; the gates a gate lock unlocked). Fighter 0 and its standing
+ * team-mates, as the doors' tick. Returns 1 when something took the press
+ * (the blade then doesn't swing). */
 static int gimmicks_use(acr_gen1_battle *b, int i) {
     acr_gen1_gimmicks *g = &b->gim;
-    if (i != 0 || b->f[0].ap <= 0 || acr_gen1_mspec_frozen(b) || (g->doors <= 0 && g->lifts <= 0)) return 0;
-    const int32_t p[3] = { ACR_GX(b->f[0].ac.x / 64), b->f[0].ac.y / 64, b->f[0].ac.z / 64 };
+    if (i < 0 || i >= acr_gen1_battle_fighters(b) || (i && enemies(b, 0, i)) || b->f[i].ap <= 0 ||
+        acr_gen1_mspec_frozen(b) || (g->doors <= 0 && g->lifts <= 0)) return 0;
+    const int32_t p[3] = { ACR_GX(b->f[i].ac.x / 64), b->f[i].ac.y / 64, b->f[i].ac.z / 64 };
     acr_gen1_gimmick_events ev = { 0, 0, 0 };
     const int took = acr_gen1_gimmicks_blade(g, p, ACR_GEN1_STAGE_BOX_HALF, ACR_GEN1_STAGE_BOX_HEIGHT, GIMMICK_BLADE_REACH, &ev);
     if (ev.radio) acr_gen1_mspec_radio(b, ev.radio, 0);
@@ -2818,11 +3127,18 @@ static void gimmicks_tick(acr_gen1_battle *b) {
     acr_gen1_gimmicks *g = &b->gim;
     if (g->doors <= 0 && g->breakables <= 0 && g->lifts <= 0 && g->ships <= 0) return;
     int32_t move[ACR_GEN1_MAX_DOORS][3];
-    const int32_t p[3] = { ACR_GX(b->f[0].ac.x / 64), b->f[0].ac.y / 64, b->f[0].ac.z / 64 };
+    int32_t ps[ACR_GEN1_MAX_FIGHTERS][3];
+    int np = 0;
+    const int nf = acr_gen1_battle_fighters(b);
+    for (int k = 0; k < nf && k < ACR_GEN1_MAX_FIGHTERS; ++k) {
+        if (k && (enemies(b, 0, k) || b->f[k].ap <= 0)) continue;   /* team-mates only */
+        ps[np][0] = ACR_GX(b->f[k].ac.x / 64); ps[np][1] = b->f[k].ac.y / 64; ps[np][2] = b->f[k].ac.z / 64;
+        ++np;
+    }
     /* A locked door's radio line goes to a spec mission's radio (its
      * radio_showing conditions: mission 0's gate hint). */
     acr_gen1_gimmick_events ev = { 0, 0, 0 };
-    acr_gen1_gimmicks_tick(g, p, ACR_GEN1_STAGE_BOX_HALF, ACR_GEN1_STAGE_BOX_HEIGHT, move, &ev);
+    acr_gen1_gimmicks_tick_n(g, (const int32_t (*)[3])ps, np, ACR_GEN1_STAGE_BOX_HALF, ACR_GEN1_STAGE_BOX_HEIGHT, move, &ev);
     if (ev.radio) acr_gen1_mspec_radio(b, ev.radio, 0);
     /* Breakables broken since the last tick: their line ("Gate lock
      * unlocked"), and the mission's hook (map 2's production line). */
@@ -2886,7 +3202,7 @@ static void gimmicks_tick(acr_gen1_battle *b) {
             const int32_t fp[3] = { ACR_GX(b->f[k].ac.x / 64), b->f[k].ac.y / 64, b->f[k].ac.z / 64 };
             for (int i = 0; i < g->lifts; ++i) on[k][i] = (uint8_t)acr_gen1_lift_under(&g->lift[i], fp, ACR_GEN1_STAGE_BOX_HALF);
         }
-        acr_gen1_lifts_tick(g, p, ACR_GEN1_STAGE_BOX_HALF, ACR_GEN1_STAGE_BOX_HEIGHT, lmove);
+        acr_gen1_lifts_tick_n(g, (const int32_t (*)[3])ps, np, ACR_GEN1_STAGE_BOX_HALF, ACR_GEN1_STAGE_BOX_HEIGHT, lmove);
         for (int i = 0; i < g->lifts; ++i) {
             if (b->moving) acr_gen1_stage_place_area(b->moving, g->lift[i].area, g->lift[i].offset);
             for (int k = 0; k < n && k < ACR_GEN1_MAX_FIGHTERS; ++k)

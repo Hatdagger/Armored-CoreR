@@ -161,6 +161,7 @@ static void walk(const acr_gen1_match *m, hash_ctx *c) {
         H(a->gb_my2); H(a->gb_cut); H(a->gb_vy); H(a->land_drift); H(a->air_dir); H(a->turn_spot); H(a->liftoff);
         H(a->soft_stand);
         H(a->phase);
+        H(a->walk_acc); H(a->look_hold);
         for (int s = 0; s < 3; ++s) {
             const acr_gen1_stepper *st = &a->step[s];
             H(st->step); H(st->step_alt); H(st->counter); H(st->dec); H(st->frames);
@@ -169,11 +170,12 @@ static void walk(const acr_gen1_match *m, hash_ctx *c) {
         H(f->ap); H(f->current); H(f->locked); H(f->locks); H(f->lock_count);
         for (int w = 0; w < ACR_GEN1_MAX_WEAPONS; ++w) H(f->ammo[w]);
         H(f->cooldown); H(f->hold_left); H(f->lock_wait); H(f->lock_lead); H(f->lead_yaw); H(f->lead_pitch);
-        H(f->cursor_yaw); H(f->cursor_pitch); H(f->volley_ticks);
+        H(f->cursor_yaw); H(f->cursor_pitch); H(f->volley_ticks); H(f->seek1);
+        for (int k = 0; k < f->locks && k < ACR_GEN1_MAX_LOCKS; ++k) H(f->lock_on[k]);
         H(f->swing); H(f->swing_hits); H(f->lunge_done); H(f->swing_target); H(f->lunge_x); H(f->lunge_z); H(f->air_swing); H(f->blade_hit_seq);
         H(f->kneeling); H(f->human_plus); H(f->kneel_ms); H(f->stand_ms); H(f->switch_pending); H(f->switch_to);
         H(f->stagger); H(f->knock_x); H(f->knock_z);
-        H(f->intercept_burst); H(f->intercept_shot); H(f->hit_flash); H(f->last_missile);
+        H(f->intercept_burst); H(f->intercept_shot); H(f->intercept_at[0]); H(f->intercept_at[1]); H(f->intercept_at[2]); H(f->intercept_at_ok); H(f->hit_flash); H(f->last_missile);
         H(f->cam_pitch); H(f->cam_yaw); H(f->team); H(f->target);
         SEC(ACR_SEC_P_AI + pk * 3);
         const acr_gen1_ai *ai = &m->ai[i];

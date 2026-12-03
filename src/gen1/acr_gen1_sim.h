@@ -72,6 +72,11 @@ typedef struct acr_gen1_input {
     uint8_t modern;   /* SP-MODERN is fitted (set by the battle, never sent): the booster
                          never boosts along the ground; it jumps, and rises only with the
                          toggle on (caterpillars: it always rises) */
+    /* The sticks after shaping (src/core/acr_stick.h), -127..127: left x
+     * (+ right), left y (+ forward), right x (+ right), right y (+ up).
+     * Sent in the pad and stored in replays; 0 for a Classic pad. Nothing
+     * in the sim reads them yet (Dual Analog, docs/DUAL-ANALOG.md, step 2). */
+    int8_t  stick_lx, stick_ly, stick_rx, stick_ry;
 } acr_gen1_input;
 
 /* Modern controls' boosts (stand-ins, to tune in play):
@@ -140,6 +145,26 @@ typedef struct acr_gen1_input {
 #define ACR_GEN1_PITCH_MAX        751
 #define ACR_GEN1_PITCH_RATE       41
 #define ACR_GEN1_PITCH_LEVEL_RATE 170
+
+/* Dual Analog (docs/DUAL-ANALOG.md): AC1's controls with the stick bytes of
+ * acr_gen1_input scaling them. Used only when a stick byte is not 0 and the
+ * pilot is not on modern controls, so the original pad, computer pilots
+ * and replays without sticks play exactly as before. Never faster than AC1:
+ * a full push is AC1's own speed. Stand-ins, to tune on a real DualShock.
+ * - Walk / strafe: the walk animation (and the root motion it carries)
+ *   plays at the left stick's length / 127 of its speed, linear, so the
+ *   feet never slide; never slower than MOVE_MIN_PCT, so a step always
+ *   ends. With no direction held the step under way finishes at full speed,
+ *   as in AC1.
+ * - Turn: the turn speed's cap is the legs' own times (right x / 127)^1.5,
+ *   fine aim near the centre; the turn still builds up at the legs' rate.
+ * - Look: up to LOOK_EDGE_PCT of the stick's travel the tilt speed grows
+ *   from 0 to LOOK_PROP_PCT of AC1's; held past it, it ramps up to AC1's
+ *   over LOOK_EDGE_TICKS game ticks. */
+#define ACR_DUAL_MOVE_MIN_PCT     25
+#define ACR_DUAL_LOOK_PROP_PCT    60
+#define ACR_DUAL_LOOK_EDGE_PCT    90
+#define ACR_DUAL_LOOK_EDGE_TICKS  10
 
 /* Everything fixed for one AC during a match. */
 #define ACR_GEN1_SWING_CAP  0x1E00
@@ -282,6 +307,11 @@ typedef struct acr_gen1_ac {
     uint16_t anim_frame;
     uint16_t span_left;
     acr_gen1_stepper step[3];
+    /* Dual Analog: the walk's share of a frame played so far (0..126 of
+     * 127: a frame plays each time it passes 127), and how long the right
+     * stick has been held at its edge for the look ramp (1/256 game ticks). */
+    uint8_t  walk_acc;
+    uint16_t look_hold;
     /* Ticks between steps (acr_gen1_ac_step): counts toward the next tick
      * in gen1_rate units out of step_rate. */
     uint16_t phase;

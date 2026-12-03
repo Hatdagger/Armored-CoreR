@@ -1,0 +1,10 @@
+# Only needed to deploy from a terminal (npx wrangler deploy). The dashboard
+# route in README.md does not use this file.
+name = "acr-relay"
+main = "worker.js"
+compatibility_date = "2026-11-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "acr-relay"
+database_id = "PUT-YOUR-D1-DATABASE-ID-HERE"

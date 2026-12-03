@@ -104,6 +104,7 @@ static void local_name(char *out, size_t size) {
     get_text(env, s, out, size);
 }
 
+int update_selftest(const char *report) { (void)report; return 0; }   /* Updater.java does the work */
 int update_supported(void) { return 1; }
 static void do_check(void) { call_activity("check", "(Landroid/app/Activity;)V"); }
 static void do_install(void) { call_activity("install", "(Landroid/app/Activity;)V"); }
@@ -134,7 +135,7 @@ static unsigned long my_pid(void) { return (unsigned long)getpid(); }
 #endif
 #define ACR_URL "https://github.com/Hatdagger/Armored-CoreR/releases/download/desktop-latest/"
 
-static SDL_AtomicInt g_state, g_remote, g_progress;
+static SDL_AtomicInt g_state, g_remote;
 static SDL_AtomicInt g_busy;
 static char g_msg[160], g_remote_text[64];
 static Sint64 g_remote_size;
@@ -161,21 +162,210 @@ static void fail(const char *m) {
     SDL_SetAtomicInt(&g_state, UPDATE_FAILED);
 }
 
+/* A helper program started by the updater (curl, tar, the swap script).
+ *
+ * Windows: started with CreateProcessW directly, not SDL_CreateProcess. The
+ * game is a windowed program with no console, so it has no standard handles;
+ * SDL's default is to pass the parent's on (DuplicateHandle of
+ * GetStdHandle()), which fails there, and nothing started at all: "COULD
+ * NOT REACH GITHUB" with curl installed (owner, 2026-12-01, builds 866 and
+ * 931). SDL's "background" option avoids that but always reports exit code
+ * 0, and the download needs the real one. CREATE_NO_WINDOW also keeps a
+ * console window from flashing up over the game.
+ *
+ * Linux: SDL_CreateProcess without the game's LD_PRELOAD / LD_LIBRARY_PATH:
+ * under Steam (Steam Deck, Big Picture) those point at Steam's own libraries
+ * and can stop the system's curl, tar or sh from working at all. */
+#ifdef SDL_PLATFORM_WINDOWS
+typedef HANDLE child;
+#define NO_CHILD NULL
+
+/* Adds one argument to a command line, quoted as CommandLineToArgvW reads it. */
+static void cmdline_add(char *out, size_t size, const char *arg) {
+    size_t n = SDL_strlen(out);
+    #define PUT(c_) do { if (n + 1 < size) out[n++] = (c_); } while (0)
+    if (n) PUT(' ');
+    if (arg[0] && !SDL_strpbrk(arg, " \t\"")) {
+        for (const char *c = arg; *c; ++c) PUT(*c);
+    } else {
+        PUT('"');
+        for (const char *c = arg;; ++c) {
+            int slashes = 0;
+            while (*c == '\\') { ++slashes; ++c; }
+            if (!*c) { for (int k = 0; k < slashes * 2; ++k) PUT('\\'); break; }
+            if (*c == '"') { for (int k = 0; k < slashes * 2 + 1; ++k) PUT('\\'); }
+            else { for (int k = 0; k < slashes; ++k) PUT('\\'); }
+            PUT(*c);
+        }
+        PUT('"');
+    }
+    #undef PUT
+    out[n] = 0;
+}
+
+static child spawn(const char *const *args) {
+    char line[4096];
+    WCHAR wide[4096];
+    line[0] = 0;
+    for (int i = 0; args[i]; ++i) cmdline_add(line, sizeof line, args[i]);
+    if (!MultiByteToWideChar(CP_UTF8, 0, line, -1, wide, (int)SDL_arraysize(wide))) return NO_CHILD;
+    STARTUPINFOW si;
+    PROCESS_INFORMATION pi;
+    SDL_zero(si);
+    SDL_zero(pi);
+    si.cb = sizeof si;
+    if (!CreateProcessW(NULL, wide, NULL, NULL, FALSE, CREATE_NO_WINDOW, NULL, NULL, &si, &pi)) {
+        SDL_Log("update: could not start %s (Windows error %lu)", args[0], (unsigned long)GetLastError());
+        return NO_CHILD;
+    }
+    CloseHandle(pi.hThread);
+    return pi.hProcess;
+}
+
+/* 1 once it has exited (`code` = its exit code); `block` waits for that. */
+static int child_wait(child c, int block, int *code) {
+    if (WaitForSingleObject(c, block ? INFINITE : 0) != WAIT_OBJECT_0) return 0;
+    DWORD ec = 1;
+    GetExitCodeProcess(c, &ec);
+    *code = (int)ec;
+    return 1;
+}
+
+static void child_close(child c) { CloseHandle(c); }
+
+#else
+typedef SDL_Process *child;
+#define NO_CHILD NULL
+
+static child spawn(const char *const *args) {
+    SDL_Environment *env = SDL_CreateEnvironment(true);
+    if (!env) return SDL_CreateProcess(args, false);
+    SDL_UnsetEnvironmentVariable(env, "LD_PRELOAD");
+    SDL_UnsetEnvironmentVariable(env, "LD_LIBRARY_PATH");
+    SDL_PropertiesID props = SDL_CreateProperties();
+    SDL_SetPointerProperty(props, SDL_PROP_PROCESS_CREATE_ARGS_POINTER, (void *)args);
+    /* the SDL_Environment itself, not its list of strings (that crashed:
+     * builds 927-934 on Linux, found by --update-selftest) */
+    SDL_SetPointerProperty(props, SDL_PROP_PROCESS_CREATE_ENVIRONMENT_POINTER, env);
+    SDL_Process *p = SDL_CreateProcessWithProperties(props);
+    SDL_DestroyProperties(props);
+    SDL_DestroyEnvironment(env);
+    if (!p) SDL_Log("update: could not start %s: %s", args[0], SDL_GetError());
+    return p;
+}
+
+static int child_wait(child c, int block, int *code) { return SDL_WaitProcess(c, block != 0, code) ? 1 : 0; }
+static void child_close(child c) { SDL_DestroyProcess(c); }
+#endif
+
 /* Runs a program and waits; 1 when it exited with 0. */
 static int run(const char *const *args) {
-    SDL_Process *p = SDL_CreateProcess(args, false);
-    if (!p) return 0;
+    child c = spawn(args);
+    if (c == NO_CHILD) return 0;
     int code = -1;
-    SDL_WaitProcess(p, true, &code);
-    SDL_DestroyProcess(p);
+    child_wait(c, 1, &code);
+    child_close(c);
     return code == 0;
 }
 
-static int fetch(const char *file, const char *to) {
+/* Download tools, tried in order until one works:
+ * Windows: curl (PATH), System32's curl.exe, PowerShell;
+ * Linux: curl, wget, python3. */
+enum { DL_TOOLS = 3 };
+#ifdef SDL_PLATFORM_WINDOWS
+static const char *const k_tool_name[DL_TOOLS] = { "CURL", "CURL", "POWERSHELL" };
+#else
+static const char *const k_tool_name[DL_TOOLS] = { "CURL", "WGET", "PYTHON3" };
+#endif
+
+/* Starts tool `i` fetching `url` to `to` (NULL if it isn't there). */
+static child spawn_download(int i, const char *url, const char *to) {
+#ifdef SDL_PLATFORM_WINDOWS
+    static char sys_curl[MAX_PATH + 32], cmd[2600];
+    if (i == 0) {
+        const char *a[] = { "curl", "-fsSL", "--retry", "2", "-o", to, url, NULL };
+        return spawn(a);
+    }
+    if (i == 1) {
+        const char *root = SDL_getenv("SystemRoot");
+        SDL_snprintf(sys_curl, sizeof sys_curl, "%s\\System32\\curl.exe", root ? root : "C:\\Windows");
+        const char *a[] = { sys_curl, "-fsSL", "--retry", "2", "-o", to, url, NULL };
+        return spawn(a);
+    }
+    char to_q[2200];   /* a ' in the path (a user called O'Brien) is doubled inside '...' */
+    size_t q = 0;
+    for (const char *c = to; *c && q + 2 < sizeof to_q; ++c) { if (*c == '\'') to_q[q++] = '\''; to_q[q++] = *c; }
+    to_q[q] = 0;
+    SDL_snprintf(cmd, sizeof cmd,
+                 "$ProgressPreference='SilentlyContinue';"
+                 "[Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12;"
+                 "Invoke-WebRequest -UseBasicParsing -Uri '%s' -OutFile '%s'", url, to_q);
+    const char *a[] = { "powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", cmd, NULL };
+    return spawn(a);
+#else
+    if (i == 0) {
+        const char *a[] = { "curl", "-fsSL", "--retry", "2", "-o", to, url, NULL };
+        return spawn(a);
+    }
+    if (i == 1) {
+        const char *a[] = { "wget", "-q", "-O", to, url, NULL };
+        return spawn(a);
+    }
+    const char *a[] = { "python3", "-c",
+                        "import sys,urllib.request;urllib.request.urlretrieve(sys.argv[1],sys.argv[2])",
+                        url, to, NULL };
+    return spawn(a);
+#endif
+}
+
+/* Why the last download failed, for the message (kept short for 240p). */
+static char g_why[64];
+
+static void curl_reason(int code) {
+    const char *w = code == 6 ? "NO INTERNET / DNS" : code == 7 ? "CONNECTION REFUSED"
+                  : code == 22 ? "FILE NOT ON GITHUB" : code == 28 ? "TIMED OUT"
+                  : code == 35 || code == 60 || code == 77 ? "SSL / CERTIFICATE" : NULL;
+    if (w) SDL_snprintf(g_why, sizeof g_why, "%s, CURL %d", w, code);
+    else SDL_snprintf(g_why, sizeof g_why, "CURL ERROR %d", code);
+}
+
+/* Downloads `file` from the release to `to`, trying each tool; with
+ * `progress_size` > 0 it updates g_progress as the file grows. 1 = done. */
+static SDL_AtomicInt g_progress;
+static int download(const char *file, const char *to, Sint64 progress_size) {
     char url[256];
     SDL_snprintf(url, sizeof url, "%s%s", ACR_URL, file);
-    const char *args[] = { "curl", "-fsSL", "--retry", "2", "-o", to, url, NULL };
-    return run(args);
+    g_why[0] = 0;
+    int started = 0;
+    for (int i = 0; i < DL_TOOLS; ++i) {
+        SDL_RemovePath(to);
+        child p = spawn_download(i, url, to);
+        if (p == NO_CHILD) continue;   /* spawn logged why */
+        int code = -1;
+        while (!child_wait(p, 0, &code)) {
+            SDL_PathInfo info;
+            if (progress_size > 0 && SDL_GetPathInfo(to, &info))
+                SDL_SetAtomicInt(&g_progress, (int)SDL_min(99, info.size * 100 / progress_size));
+            SDL_Delay(200);
+        }
+        child_close(p);
+        SDL_PathInfo info;
+        if (code == 0 && SDL_GetPathInfo(to, &info) && info.size > 0) return 1;
+        SDL_Log("update: %s failed fetching %s (exit %d)", k_tool_name[i], file, code);
+        /* keep the first tool's reason: it is the most telling */
+        if (!started) {
+            if (SDL_strcmp(k_tool_name[i], "CURL") == 0) curl_reason(code);
+            else SDL_snprintf(g_why, sizeof g_why, "%s ERROR %d", k_tool_name[i], code);
+        }
+        started = 1;
+    }
+    if (!started)
+#ifdef SDL_PLATFORM_WINDOWS
+        SDL_strlcpy(g_why, "COULD NOT START CURL OR POWERSHELL", sizeof g_why);
+#else
+        SDL_strlcpy(g_why, "NO CURL, WGET OR PYTHON3 FOUND", sizeof g_why);
+#endif
+    return 0;
 }
 
 static int check_thread(void *u) {
@@ -183,7 +373,12 @@ static int check_thread(void *u) {
     char path[1100];
     SDL_snprintf(path, sizeof path, "%sversion.txt", dir());
     SDL_RemovePath(path);
-    if (!fetch("version.txt", path)) { fail("Could not reach GitHub (is curl installed?)"); goto done; }
+    if (!download("version.txt", path, 0)) {
+        char m[160];
+        SDL_snprintf(m, sizeof m, "Could not reach GitHub (%s)", g_why);
+        fail(m);
+        goto done;
+    }
     size_t n = 0;
     char *txt = (char *)SDL_LoadFile(path, &n);
     if (!txt) { fail("Could not read the version file"); goto done; }
@@ -214,20 +409,12 @@ static int install_thread(void *u) {
     SDL_RemovePath(archive);
     SDL_SetAtomicInt(&g_progress, 0);
 
-    char url[256];
-    SDL_snprintf(url, sizeof url, "%s%s", ACR_URL, ACR_ARCHIVE);
-    const char *dl[] = { "curl", "-fsSL", "--retry", "2", "-o", archive, url, NULL };
-    SDL_Process *p = SDL_CreateProcess(dl, false);
-    if (!p) { fail("Could not start curl"); goto done; }
-    int code = -1;
-    while (!SDL_WaitProcess(p, false, &code)) {
-        SDL_PathInfo info;
-        if (g_remote_size > 0 && SDL_GetPathInfo(archive, &info))
-            SDL_SetAtomicInt(&g_progress, (int)SDL_min(99, info.size * 100 / g_remote_size));
-        SDL_Delay(200);
+    if (!download(ACR_ARCHIVE, archive, g_remote_size)) {
+        char m[160];
+        SDL_snprintf(m, sizeof m, "Download failed (%s)", g_why);
+        fail(m);
+        goto done;
     }
-    SDL_DestroyProcess(p);
-    if (code != 0) { fail("Download failed"); goto done; }
     SDL_SetAtomicInt(&g_progress, 100);
 
     /* a clean staging folder, then unpack */
@@ -268,8 +455,8 @@ static void restart(void) {
     SDL_snprintf(body, sizeof body,
         "@echo off\r\n"
         ":wait\r\n"
-        "tasklist /FI \"PID eq %lu\" 2>nul | find \"%lu\" >nul && (timeout /t 1 /nobreak >nul & goto wait)\r\n"
-        "xcopy /E /Y /Q /I \"%s\\*\" \"%s.\" >nul\r\n"
+        "tasklist /FI \"PID eq %lu\" 2>nul | find \"%lu\" >nul && (ping -n 2 127.0.0.1 >nul & goto wait)\r\n"
+        "xcopy /E /Y /Q /I \"%s\\*\" \"%s.\" <nul >nul\r\n"
         "start \"\" \"%sarmored-corer.exe\"\r\n",
         my_pid(), my_pid(), staged, base, base);
     if (!SDL_SaveFile(script, body, SDL_strlen(body))) { fail("Could not write the update script"); return; }
@@ -287,9 +474,16 @@ static void restart(void) {
     if (!SDL_SaveFile(script, body, SDL_strlen(body))) { fail("Could not write the update script"); return; }
     const char *args[] = { "sh", script, NULL };
 #endif
+#ifdef SDL_PLATFORM_WINDOWS
+    child p = spawn(args);   /* hidden: the script has no window of its own */
+    if (p == NO_CHILD) { fail("Could not start the update script"); return; }
+    CloseHandle(p);          /* the script outlives the game */
+#else
+    /* with the game's own environment (Steam's included): the script starts
+     * the game again. Not destroyed: it outlives the game. */
     SDL_Process *p = SDL_CreateProcess(args, false);
     if (!p) { fail("Could not start the update script"); return; }
-    /* not destroyed: the script outlives the game */
+#endif
     SDL_Event q;
     SDL_zero(q);
     q.type = SDL_EVENT_QUIT;
@@ -297,6 +491,47 @@ static void restart(void) {
 }
 
 int update_supported(void) { return 1; }
+
+/* `armored-corer --update-selftest [report.txt]`: the check and the download
+ * + unpack, done in order with the same helpers the page uses, without
+ * opening a window. 0 = all worked. The build runs it on Windows and Linux
+ * (.github/workflows/build.yml), and a player can run it to see why an
+ * update fails. Nothing is installed: the files stay in the staging folder. */
+int update_selftest(const char *report) {
+    char text[512];
+    int rc = 0;
+    SDL_SetAtomicInt(&g_busy, 1);
+    check_thread(NULL);
+    if (SDL_GetAtomicInt(&g_state) == UPDATE_FAILED) {
+        rc = 1;
+        SDL_snprintf(text, sizeof text, "check: FAILED: %s\n", g_msg);
+    } else {
+        const int remote = SDL_GetAtomicInt(&g_remote);
+        SDL_SetAtomicInt(&g_busy, 1);
+        install_thread(NULL);
+        char exe[1200];
+        SDL_PathInfo info;
+#ifdef SDL_PLATFORM_WINDOWS
+        SDL_snprintf(exe, sizeof exe, "%snew\\armored-corer.exe", dir());
+#else
+        SDL_snprintf(exe, sizeof exe, "%snew/armored-corer", dir());
+#endif
+        if (SDL_GetAtomicInt(&g_state) != UPDATE_CONFIRM) {
+            rc = 2;
+            SDL_snprintf(text, sizeof text, "check: ok (build %d)\ndownload + unpack: FAILED: %s\n", remote, g_msg);
+        } else if (!SDL_GetPathInfo(exe, &info) || info.size <= 0) {
+            rc = 3;
+            SDL_snprintf(text, sizeof text, "check: ok (build %d)\ndownload + unpack: ok\nthe game is missing from the unpacked files\n", remote);
+        } else {
+            SDL_snprintf(text, sizeof text, "check: ok (build %d; this is %d)\ndownload + unpack: ok (%d bytes)\n",
+                         remote, ACR_BUILD_NUMBER, (int)info.size);
+        }
+    }
+    SDL_Log("%s", text);
+    if (report) SDL_SaveFile(report, text, SDL_strlen(text));
+    return rc;
+}
+
 static void do_check(void) { start(check_thread, UPDATE_CHECKING); }
 static void do_install(void) {
     if (SDL_GetAtomicInt(&g_state) == UPDATE_CONFIRM) restart();

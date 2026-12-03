@@ -64,12 +64,40 @@ static uint32_t load_texture(const char *path, int kind, const uint8_t colours[4
     return tex;
 }
 
-static int load_part(const char *models, int kind, int index, const uint8_t colours[4][3], demo_part_model *p) {
-    char dir[1100], path[1200];
+/* The folder of set `set`'s own copy of a part (a back unit modelled for a
+ * four-legged or caterpillar skeleton, say), from part.toml's
+ * `variant_NN = "set-MM"` lines; "" when the set uses the default copy
+ * (acr-import export_variants). */
+static void part_variant(const char *toml, int set, char *out, size_t n) {
+    out[0] = 0;
+    if (set < 0) return;
+    char key[24];
+    SDL_snprintf(key, sizeof key, "\nvariant_%02d", set);
+    const char *v = SDL_strstr(toml, key);
+    if (!v || (v = SDL_strchr(v, '"')) == NULL) return;
+    const char *e = SDL_strchr(++v, '"');
+    if (!e || (size_t)(e - v) >= n) return;
+    for (const char *q = v; q < e; ++q)   /* a folder name only, never a path */
+        if (*q == '/' || *q == '\\' || *q == '.') return;
+    SDL_memcpy(out, v, (size_t)(e - v));
+    out[e - v] = 0;
+}
+
+static int load_part(const char *models, int kind, int index, int set, const uint8_t colours[4][3], demo_part_model *p) {
+    char dir[1100], path[1200], variant[32];
     SDL_snprintf(dir, sizeof dir, "%s/%s/%02d", models, acr_part_kind_name(kind), index);
     SDL_snprintf(path, sizeof path, "%s/part.toml", dir);
     char *toml = load_text(path);
     if (!toml) return 0;
+    char piece_dir[1150];   /* pieces, joints and materials: the set's own copy if it has one */
+    part_variant(toml, set, variant, sizeof variant);
+    if (variant[0]) {
+        SDL_snprintf(piece_dir, sizeof piece_dir, "%s/%s", dir, variant);
+        SDL_snprintf(path, sizeof path, "%s/part.toml", piece_dir);
+        char *vt = load_text(path);
+        if (vt) { SDL_free(toml); toml = vt; }
+        else SDL_snprintf(piece_dir, sizeof piece_dir, "%s", dir);
+    } else SDL_snprintf(piece_dir, sizeof piece_dir, "%s", dir);
     const char *v = SDL_strstr(toml, "\npieces");
     int pieces = 0;
     if (v) { v = SDL_strchr(v, '='); pieces = v ? SDL_atoi(v + 1) : 0; }
@@ -92,15 +120,30 @@ static int load_part(const char *models, int kind, int index, const uint8_t colo
     SDL_free(toml);
     if (pieces <= 0) return 0;
     if (pieces > DEMO_MAX_PIECES) pieces = DEMO_MAX_PIECES;
-    SDL_snprintf(path, sizeof path, "%s/part.mtl", dir);
+    SDL_snprintf(path, sizeof path, "%s/part.mtl", piece_dir);
     char *mtl = load_text(path);
     if (!mtl || !acr_mtl_parse(mtl, &p->mtl)) { SDL_free(mtl); return 0; }
     SDL_free(mtl);
     for (int k = 0; k < pieces; ++k) {
-        SDL_snprintf(path, sizeof path, "%s/piece%d.obj", dir, k);
+        SDL_snprintf(path, sizeof path, "%s/piece%d.obj", piece_dir, k);
         char *obj = load_text(path);
         if (obj && acr_obj_parse(obj, &p->mtl, &p->piece[k]))
             p->marker[k] = p->piece[k].tri_count == 1 && !p->mtl.m[p->piece[k].material[0]].textured;
+        p->tubes[k] = 0;
+        for (const char *t = obj ? SDL_strstr(obj, "\n#tube ") : NULL; t && p->tubes[k] < 3;
+             t = SDL_strstr(t + 1, "\n#tube ")) {
+            char *q = (char *)t + 7;
+            for (int c = 0; c < 6; ++c) p->tube[k][p->tubes[k]][c] = (short)SDL_strtol(q, &q, 10);
+            p->tubes[k]++;
+        }
+        {
+            const char *t = obj ? SDL_strstr(obj, "\n#intercept ") : NULL;
+            p->has_intercept[k] = t != NULL;
+            if (t) {
+                char *q = (char *)t + 12;
+                for (int c = 0; c < 3; ++c) p->intercept[k][c] = (short)SDL_strtol(q, &q, 10);
+            }
+        }
         SDL_free(obj);
     }
     p->pieces = pieces;
@@ -155,11 +198,35 @@ int demo_model_load_paint(const char *import_dir, int set, const int parts[SLOT_
     for (int kind = 0; kind < ACR_PART_KINDS; ++kind) {
         const int index = part_index(kind, parts);
         const int pp = paint_part(kind);
-        if (index >= 0) load_part(models, kind, index, paint && pp >= 0 ? paint[pp] : NULL, &m->part[kind]);
+        if (index >= 0) load_part(models, kind, index, set, paint && pp >= 0 ? paint[pp] : NULL, &m->part[kind]);
     }
     m->ok = m->part[ACR_PART_CORE].present && m->part[ACR_PART_LEGS].present;
     if (!m->ok) demo_model_free(m);
     return m->ok;
+}
+
+void demo_model_garage_pose(const demo_model *m, acr_pose *pose) {
+    /* The game builds the garage AC from its menu models (MENU_TMD), where a
+     * back unit stands upright, and turns these by x 512 (0x80081B94; the
+     * legs check at 0x80081B00). ACR draws the set's own copy instead:
+     * stowed, it sits a quarter turn back from level (the pivot's rest in
+     * the cannon stance, aim table 3 / 4), so upright + 512 is that rest
+     * - 1024 + 512. The pivot is the first joint of table 1 / 2 (the back
+     * unit raised). */
+    const demo_part_model *legs = &m->part[ACR_PART_LEGS];
+    if (!legs->present || legs->index < 21) return;
+    for (int side = 0; side < 2; ++side) {
+        const demo_part_model *p = &m->part[side ? ACR_PART_BACK_RIGHT : ACR_PART_BACK_LEFT];
+        if (!p->present || p->index < 28 || p->index >= 52 || p->index == 47) continue;
+        const acr_aim_table *raised = &m->anims.aim[1 + side], *level = &m->anims.aim[3 + side];
+        if (!raised->count || !level->count) continue;
+        const int node = raised->joint[0].node;
+        for (int k = 0; k < level->count; ++k)
+            if (level->joint[k].node == node) {
+                pose->rot[node][0] = (int16_t)(level->joint[k].rest[0] - 1024 + 512);
+                break;
+            }
+    }
 }
 
 int demo_core_single_booster(const char *name) {
@@ -292,6 +359,66 @@ int demo_model_part_tip(const demo_model *m, const acr_pose *pose, unsigned kind
         }
     }
     return found;
+}
+
+int demo_model_intercept(const demo_model *m, const acr_pose *pose, float scale, float out[3]) {
+    if (!m->ok) return 0;
+    const demo_part_model *p = &m->part[ACR_PART_CORE];
+    if (!p->present || p->pieces < 1 || !p->has_intercept[0]) return 0;
+    float mat[ACR_SKEL_MAX_NODES][12];
+    acr_pose_matrices(&m->skel, pose, mat);
+    for (int i = 0; i < m->skel.count; ++i) {
+        const acr_skel_node *node = &m->skel.node[i];
+        if (node->draw_kind != ACR_PART_CORE || node->draw_piece != 0) continue;
+        const float *M = mat[i];
+        float d[3] = { 0, 0, 0 };     /* as demo_model_draw_pose */
+        if (p->has_joint[0]) {
+            const int *jt = p->joint[0];
+            d[0] = (float)(node->pos[0] + jt[0]);
+            d[1] = -(float)(node->pos[1] + jt[1]);
+            d[2] = -(float)(node->pos[2] + jt[2]);
+        }
+        d[0] += p->shift_x[0];
+        const short *t = p->intercept[0];
+        const float vx = t[0] + d[0], vy = t[1] + d[1], vz = t[2] + d[2];
+        out[0] = -(M[0] * vx + M[1] * vy + M[2] * vz + M[3]) * scale;
+        out[1] = (M[4] * vx + M[5] * vy + M[6] * vz + M[7]) * scale;
+        out[2] = (M[8] * vx + M[9] * vy + M[10] * vz + M[11]) * scale;
+        return 1;
+    }
+    return 0;
+}
+
+int demo_model_tube(const demo_model *m, const acr_pose *pose, int kind, int piece, int n, float scale,
+                    float base[3], float tip[3]) {
+    if (!m->ok || kind < 0 || kind >= ACR_PART_KINDS) return 0;
+    const demo_part_model *p = &m->part[kind];
+    if (!p->present || piece < 0 || piece >= p->pieces || n < 0 || n >= p->tubes[piece]) return 0;
+    float mat[ACR_SKEL_MAX_NODES][12];
+    acr_pose_matrices(&m->skel, pose, mat);
+    for (int i = 0; i < m->skel.count; ++i) {
+        const acr_skel_node *node = &m->skel.node[i];
+        if (node->draw_kind != kind || node->draw_piece != piece) continue;
+        const float *M = mat[i];
+        float d[3] = { 0, 0, 0 };     /* as demo_model_draw_pose */
+        if (p->has_joint[piece]) {
+            const int *jt = p->joint[piece];
+            d[0] = (float)(node->pos[0] + jt[0]);
+            d[1] = -(float)(node->pos[1] + jt[1]);
+            d[2] = -(float)(node->pos[2] + jt[2]);
+        }
+        d[0] += p->shift_x[piece];
+        const short *t = p->tube[piece][n];
+        for (int e = 0; e < 2; ++e) {
+            const float vx = t[3 * e] + d[0], vy = t[3 * e + 1] + d[1], vz = t[3 * e + 2] + d[2];
+            float *o = e ? tip : base;
+            o[0] = -(M[0] * vx + M[1] * vy + M[2] * vz + M[3]) * scale;
+            o[1] = (M[4] * vx + M[5] * vy + M[6] * vz + M[7]) * scale;
+            o[2] = (M[8] * vx + M[9] * vy + M[10] * vz + M[11]) * scale;
+        }
+        return 1;
+    }
+    return 0;
 }
 
 /* Each posed vertex of the parts in `kinds` (right, up, forward, world
@@ -655,10 +782,54 @@ int demo_object_load(const char *import_dir, const char *kind, int index, demo_o
         r += h * h;
     }
     o->radius = sqrtf(r) > 1.0f ? sqrtf(r) : 1.0f;
-    SDL_snprintf(path, sizeof path, "%s/texture.png", dir);
-    o->texture = load_texture(path, ACR_PART_KINDS, NULL);
+    /* every material's own texture (one load per file) */
+    for (int i = 0; i < o->mtl.count && i < ACR_MTL_MAX; ++i) {
+        const acr_material *mt = &o->mtl.m[i];
+        if (!mt->textured || !mt->texture[0]) continue;
+        int same = -1;
+        for (int j = 0; j < i && same < 0; ++j)
+            if (o->mtl.m[j].textured && !SDL_strcmp(o->mtl.m[j].texture, mt->texture)) same = j;
+        if (same >= 0) { o->tex[i] = o->tex[same]; continue; }
+        SDL_snprintf(path, sizeof path, "%s/%s", dir, mt->texture);
+        o->tex[i] = load_texture(path, ACR_PART_KINDS, NULL);
+        if (!SDL_strcmp(mt->texture, "texture.png")) o->texture = o->tex[i];
+    }
     o->ok = 1;
     return 1;
+}
+
+int demo_object_paint(demo_object *o, const char *import_dir, const char *kind, int index, const uint8_t colours[4][3]) {
+    if (!o->ok) return 0;
+    const int pat = !SDL_strcmp(kind, "core") || !SDL_strcmp(kind, "head") || !SDL_strcmp(kind, "arms") || !SDL_strcmp(kind, "legs");
+    if (!pat) return 1;
+    char path[1200];
+    SDL_snprintf(path, sizeof path, "%s/models/menu/%s/%02d/texture.png", import_dir, kind, index);
+    /* the renderer keeps textures (as demo_model_free): a repaint is a new one */
+    const uint32_t t = load_texture(path, colours ? ACR_PART_CORE : ACR_PART_KINDS, colours);
+    if (!t) return 0;
+    for (int i = 0; i < o->mtl.count && i < ACR_MTL_MAX; ++i)
+        if (o->mtl.m[i].textured && !SDL_strcmp(o->mtl.m[i].texture, "texture.png")) o->tex[i] = t;
+    o->texture = t;
+    return 1;
+}
+
+void demo_object_extent(const demo_object *o, float pitch, float *half_w, float *half_h) {
+    *half_w = *half_h = 0.5f;
+    if (!o->ok) return;
+    /* turned about y, the farthest any vertex gets from the axis sets the
+     * width at every angle; tipped by pitch, the height is at most
+     * |y| cos + that reach sin */
+    float rxz = 0, ry = 0;
+    for (int i = 0; i < o->mesh.tri_count * 3; ++i) {
+        const float dx = o->mesh.v[i].p[0] - o->center[0], dy = o->mesh.v[i].p[1] - o->center[1],
+                    dz = o->mesh.v[i].p[2] - o->center[2];
+        const float r = sqrtf(dx * dx + dz * dz);
+        if (r > rxz) rxz = r;
+        if (fabsf(dy) > ry) ry = fabsf(dy);
+    }
+    const float k = 0.5f / o->radius;   /* demo_object_draw's scale at size 1 */
+    *half_w = rxz * k;
+    *half_h = (ry * fabsf(cosf(pitch)) + rxz * fabsf(sinf(pitch))) * k;
 }
 
 void demo_object_free(demo_object *o) {
@@ -666,38 +837,63 @@ void demo_object_free(demo_object *o) {
     memset(o, 0, sizeof *o);
 }
 
+/* The texture triangle t draws with (0: untextured). */
+static uint32_t object_tri_tex(const demo_object *o, int t) {
+    const int mi = o->mesh.material[t];
+    return mi < ACR_MTL_MAX && o->mtl.m[mi].textured ? o->tex[mi] : 0;
+}
+
+/* `at`: NULL in the garage's own space (y down), or the model's middle in
+ * the battle's world (y up). */
 static void object_draw(const demo_object *o, float size, float yaw, float pitch, const float at[3],
                         const acr_lighting *light) {
     if (!o->ok) return;
     const float k = size * 0.5f / o->radius;
     const float cy = cosf(yaw), sy = sinf(yaw), cp = cosf(pitch), sp = sinf(pitch);
-    int n = 0;
-    for (int t = 0; t < o->mesh.tri_count && n < MAX_MODEL_TRIS; ++t, ++n) {
-        const acr_material *mt = &o->mtl.m[o->mesh.material[t]];
-        const int tex = mt->textured && o->texture;
-        for (int j = 0; j < 3; ++j) {
-            const acr_mesh_vertex *v = &o->mesh.v[t * 3 + j];
-            /* model space: y and z down / back, as the AC parts (see above) */
-            const float px = -(v->p[0] - o->center[0]) * k, py = -(v->p[1] - o->center[1]) * k,
-                        pz = -(v->p[2] - o->center[2]) * k;
-            const float nx0 = -v->n[0], ny0 = -v->n[1], nz0 = -v->n[2];
-            /* turn about y, then tip about x */
-            const float x1 = px * cy + pz * sy, z1 = -px * sy + pz * cy;
-            const float y2 = py * cp - z1 * sp, z2 = py * sp + z1 * cp;
-            const float nx1 = nx0 * cy + nz0 * sy, nz1 = -nx0 * sy + nz0 * cy;
-            const float ny2 = ny0 * cp - nz1 * sp, nz2 = ny0 * sp + nz1 * cp;
-            uint8_t col[3];
-            acr_light_color(light, (int32_t)(nx1 * 4096.0f), (int32_t)(ny2 * 4096.0f), (int32_t)(nz2 * 4096.0f),
-                            tex ? 128 : mt->r, tex ? 128 : mt->g, tex ? 128 : mt->b, col);
-            acr_vtx *out = &g_batch[n * 3 + j];
-            if (at) { out->x = at[0] + x1; out->y = at[1] - y2; out->z = at[2] + z2; }   /* garage space is y down */
-            else { out->x = x1; out->y = y2; out->z = z2; }
-            out->r = col[0]; out->g = col[1]; out->b = col[2]; out->a = 255;
-            out->u = v->uv[0];
-            out->v = 1.0f - v->uv[1];
+    /* one batch per texture the materials use, untextured ones with 0 */
+    uint32_t done[ACR_MTL_MAX + 1];
+    int ndone = 0;
+    while (ndone <= ACR_MTL_MAX) {
+        int first = -1;
+        for (int t = 0; t < o->mesh.tri_count && first < 0; ++t) {
+            const uint32_t tx = object_tri_tex(o, t);
+            int seen = 0;
+            for (int d = 0; d < ndone; ++d) seen |= done[d] == tx;
+            if (!seen) first = t;
         }
+        if (first < 0) break;
+        const uint32_t want = object_tri_tex(o, first);
+        done[ndone++] = want;
+        int n = 0;
+        for (int t = first; t < o->mesh.tri_count && n < MAX_MODEL_TRIS; ++t) {
+            if (object_tri_tex(o, t) != want) continue;
+            const acr_material *mt = &o->mtl.m[o->mesh.material[t]];
+            const int tex = want != 0;
+            for (int j = 0; j < 3; ++j) {
+                const acr_mesh_vertex *v = &o->mesh.v[t * 3 + j];
+                /* model space: y and z down / back, as the AC parts (see above) */
+                const float px = -(v->p[0] - o->center[0]) * k, py = -(v->p[1] - o->center[1]) * k,
+                            pz = -(v->p[2] - o->center[2]) * k;
+                const float nx0 = -v->n[0], ny0 = -v->n[1], nz0 = -v->n[2];
+                /* turn about y, then tip about x */
+                const float x1 = px * cy + pz * sy, z1 = -px * sy + pz * cy;
+                const float y2 = py * cp - z1 * sp, z2 = py * sp + z1 * cp;
+                const float nx1 = nx0 * cy + nz0 * sy, nz1 = -nx0 * sy + nz0 * cy;
+                const float ny2 = ny0 * cp - nz1 * sp, nz2 = ny0 * sp + nz1 * cp;
+                uint8_t col[3];
+                acr_light_color(light, (int32_t)(nx1 * 4096.0f), (int32_t)(ny2 * 4096.0f), (int32_t)(nz2 * 4096.0f),
+                                tex ? 128 : mt->r, tex ? 128 : mt->g, tex ? 128 : mt->b, col);
+                acr_vtx *out = &g_batch[n * 3 + j];
+                if (at) { out->x = at[0] + x1; out->y = at[1] - y2; out->z = at[2] + z2; }   /* garage space is y down */
+                else { out->x = x1; out->y = y2; out->z = z2; }
+                out->r = col[0]; out->g = col[1]; out->b = col[2]; out->a = 255;
+                out->u = v->uv[0];
+                out->v = 1.0f - v->uv[1];
+            }
+            ++n;
+        }
+        if (n) acr_render_mesh(g_batch, n * 3, want, ACR_MESH_PS1_TEXEL);
     }
-    if (n) acr_render_mesh(g_batch, n * 3, o->texture, ACR_MESH_PS1_TEXEL);
 }
 
 void demo_object_draw(const demo_object *o, float size, float yaw, float pitch, const acr_lighting *light) {

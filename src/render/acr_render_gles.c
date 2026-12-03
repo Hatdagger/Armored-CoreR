@@ -383,6 +383,28 @@ void acr_hud_line(float x0, float y0, float x1, float y1, uint8_t r, uint8_t g, 
     draw(GL_LINES, l, 2, 0);
 }
 
+void acr_hud_line_add(float x0, float y0, float x1, float y1, uint8_t r, uint8_t g, uint8_t b, float width) {
+    if (width <= 0.0f) {
+        const acr_vtx l[2] = { hv(x0, y0, r, g, b, 255, 0, 0), hv(x1, y1, r, g, b, 255, 0, 0) };
+        glBlendFunc(GL_SRC_ALPHA, GL_ONE);
+        draw(GL_LINES, l, 2, 0);
+        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+        return;
+    }
+    /* A band `width` across, centred on the line. */
+    float nx = y0 - y1, ny = x1 - x0;
+    const float len = sqrtf(nx * nx + ny * ny);
+    if (len <= 0.0f) return;
+    nx *= width * 0.5f / len;
+    ny *= width * 0.5f / len;
+    const acr_vtx a = hv(x0 + nx, y0 + ny, r, g, b, 255, 0, 0), c = hv(x1 + nx, y1 + ny, r, g, b, 255, 0, 0),
+                  d = hv(x1 - nx, y1 - ny, r, g, b, 255, 0, 0), e = hv(x0 - nx, y0 - ny, r, g, b, 255, 0, 0);
+    const acr_vtx q[6] = { a, c, d, a, d, e };
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE);
+    draw(GL_TRIANGLES, q, 6, 0);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+}
+
 void acr_hud_text(float x, float y, const char *text, uint8_t r, uint8_t g, uint8_t b) {
     acr_hud_text_size(x, y, text, 8.0f, r, g, b, 255);
 }

@@ -1,5 +1,9 @@
 # Modern controls (SP-MODERN)
 
+> **Shelved (2026-12-01).** Hidden from the game until it is developed further:
+> `ACR_GEN1_MODERN_ENABLED` is 0 in `src/gen1/acr_gen1_compile.h`. Set it to 1 to bring it back.
+> Everything below describes the part as built.
+
 An optional part, not on the disc. It takes every option slot of the core
 and fits any core. Equipping it unequips every other optional part, and
 while it is fitted no other optional part can go on. Every save owns
@@ -123,4 +127,6 @@ matches, modern against original.
 
 Online: the option mask travels with the parts in the handshake (net
 version 2). The pad is 3 bytes (rollback version 2) for the boost toggle,
-quick boost and hard lock.
+quick boost and hard lock; since 2026-11-30 it is 7 bytes with the shaped
+sticks (rollback version 3, docs/DUAL-ANALOG.md). SP-MODERN still reads
+its sticks digitally until it moves onto the shared stick code (step 3).

@@ -1,8 +1,10 @@
 #include "garage.h"
+#include "settings.h"
 #include "mail.h"
 #include "ui_style.h"
 #include "arena.h"
 #include "emblem.h"
+#include "net_relay.h"
 #include "../../gen1/acr_gen1_arena.h"
 
 #include <SDL3/SDL.h>
@@ -27,17 +29,27 @@ enum {
     M_GARAGE, M_SHOP, M_ARENA, M_MISSIONS, M_NETWORK, M_ROGUE, M_SYSTEM,
     M_ASSEMBLY, M_OPTIONS, M_PERFORMANCE, M_COLOR, M_TEST, M_SAVE, M_LOAD, M_NEWGAME, M_SETTINGS, M_CONTROLS, M_VIDEO, M_AUDIO, M_UPDATES, M_REIMPORT, M_QUIT, M_BACK, M_EXIT_RUN,
     /* the hangar menu's own entries */
-    M_EMBLEM, M_SPLIT, M_LAN, M_ONLINE, M_AR_PP, M_AR_MOA, M_AR_MOA_SUB, M_AR_EX, M_MAIL,
+    M_EMBLEM, M_SPLIT, M_LAN, M_ONLINE, M_AR_PP, M_AR_MOA, M_AR_MOA_SUB, M_AR_COMM, M_AR_EX, M_MAIL,
     M_AI,   /* SETTINGS > AI PILOTS (the arena AI's brain and style) */
+    M_AUTOSAVE,   /* DATA > AUTO SAVE: ON / OFF (2026-12-01; g_settings.autosave) */
     M_COUNT
 };
 static const char *const k_menu[M_COUNT] = {
     "GARAGE", "PARTS SHOP", "ARENA", "MISSION SELECT", "NETWORK", "ROGUE ARENA", "SYSTEM",
     "ASSEMBLY", "OPTIONAL PARTS", "PERFORMANCE", "PAINT", "AC TEST", "SAVE", "LOAD", "NEW GAME", "SETTINGS", "CONTROLS", "DISPLAY", "SOUND", "UPDATES", "RE-IMPORT DISC", "EXIT GAME", "BACK",
     "BACK TO THE ARENA",
-    "EMBLEM", "SPLIT SCREEN", "LAN", "ONLINE", "PHANTASMA ARENA", "MoA ARENA", "MoA SUB-ARENA", "EX ARENA", "MAIL",
-    "AI PILOTS"
+    "EMBLEM", "SPLIT SCREEN", "LAN", "ONLINE", "PHANTASMA ARENA", "MoA ARENA", "MoA SUB-ARENA", "COMMUNITY ARENA", "EX ARENA", "MAIL",
+    "AI PILOTS",
+    "AUTO SAVE"
 };
+/* An entry's name as shown: AUTO SAVE carries its setting. */
+static const char *menu_name(int id) {
+    if (id == M_AUTOSAVE) return g_settings.autosave ? "AUTO SAVE: ON" : "AUTO SAVE: OFF";
+    return k_menu[id];
+}
+/* Auto save off and the game has changes the save file doesn't (main.c). */
+static int g_unsaved;
+void garage_set_unsaved(int on) { g_unsaved = on; }
 /* The hangar menu's details box: two lines for each entry. */
 static const char *const k_menu_info[M_COUNT][2] = {
     [M_SHOP] = { "BUY AND SELL PARTS.", "" },
@@ -60,13 +72,15 @@ static const char *const k_menu_info[M_COUNT][2] = {
     [M_EMBLEM] = { "THE MARK ON YOUR SHOULDER: SAMPLES,", "WON IN THE ARENA, OR YOUR OWN PNG." },
     [M_SPLIT] = { "TWO PLAYERS ON THIS PC.", "VERSUS OR CO-OP." },
     [M_LAN] = { "PLAY ON THE SAME NETWORK.", "VERSUS OR CO-OP. DIRECT IP TOO." },
-    [M_ONLINE] = { "PLAY OVER THE INTERNET.", "VERSUS OR CO-OP, WITH BRIEFING CODES." },
+    [M_ONLINE] = { "PLAY OVER THE INTERNET.", "OPEN LOBBIES OR BRIEFING CODES." },
     [M_AR_PP] = { "PROJECT PHANTASMA'S", "RANKING LADDER." },
     [M_AR_MOA] = { "MASTER OF ARENA'S", "MAIN RANKS." },
     [M_AR_MOA_SUB] = { "MASTER OF ARENA'S", "LOWER-TIER RANKED BOUTS." },
+    [M_AR_COMM] = { "PLAYERS' SHARED BUILDS, FLOWN", "BY THE AI. NEW ONES EACH UPDATE." },
     [M_AR_EX] = { "THE EX ARENAS:", "UNLOCKED CHALLENGERS." },
     [M_MISSIONS] = { "CONTRACTS FROM RAVEN NET.", "" },
     [M_MAIL] = { "MESSAGES FROM RAVEN NET:", "UPDATES AND NEWS." },
+    [M_AUTOSAVE] = { "ON: THE GAME SAVES BY ITSELF.", "OFF: ONLY SAVE WRITES YOUR SAVE." },
 };
 /* The hangar menu's columns, left to right; GARAGE is in focus at the start. */
 enum { X_SYSTEM, X_DATA, X_VERSUS, X_ARENA, X_GARAGE, X_MISSION, X_COLS };
@@ -79,16 +93,17 @@ static int item_available(int id) {
     case M_AR_PP: return arena_hub_available(0);
     case M_AR_MOA_SUB: return arena_hub_available(1);
     case M_AR_MOA: return arena_hub_available(2);
-    case M_AR_EX: return arena_hub_available(3);
+    case M_AR_COMM: return arena_hub_available(ARENA_ROW_COMMUNITY);
+    case M_AR_EX: return arena_hub_available(ARENA_ROW_EX);
     default: return 1;
     }
 }
 
 static const int k_col_items[X_COLS][X_ROWS_MAX + 1] = {   /* -1 ends a column */
     { M_UPDATES, M_CONTROLS, M_AUDIO, M_VIDEO, M_AI, M_REIMPORT, M_QUIT, -1 },
-    { M_SAVE, M_LOAD, M_NEWGAME, -1 },
+    { M_SAVE, M_LOAD, M_AUTOSAVE, M_NEWGAME, -1 },
     { M_SPLIT, M_LAN, M_ONLINE, -1 },
-    { M_AR_PP, M_AR_MOA, M_AR_MOA_SUB, M_AR_EX, M_ROGUE, -1 },
+    { M_AR_PP, M_AR_MOA, M_AR_MOA_SUB, M_AR_COMM, M_AR_EX, M_ROGUE, -1 },
     { M_ASSEMBLY, M_COLOR, M_EMBLEM, M_SHOP, M_PERFORMANCE, M_TEST, -1 },   /* optional parts: ASSEMBLY's tab */
     { M_MISSIONS, M_MAIL, -1 },
 };
@@ -104,7 +119,7 @@ static int menu_ready(int id) {
 }
 static const int k_page_main[] = { M_GARAGE, M_SHOP, M_ARENA, M_MISSIONS, M_NETWORK, M_ROGUE, M_SYSTEM };
 static const int k_page_garage[] = { M_ASSEMBLY, M_OPTIONS, M_PERFORMANCE, M_COLOR, M_TEST, M_BACK };
-static const int k_page_system[] = { M_SAVE, M_LOAD, M_NEWGAME, M_SETTINGS, M_QUIT, M_BACK };
+static const int k_page_system[] = { M_SAVE, M_LOAD, M_AUTOSAVE, M_NEWGAME, M_SETTINGS, M_QUIT, M_BACK };
 /* RE-IMPORT DISC: import a disc again over the old import (saves kept).
  * UPDATES on every platform with an updater (update.h): Android reads
  * android-latest, Windows / Linux (Steam Deck) read desktop-latest. */
@@ -262,6 +277,7 @@ static void assembly_open(garage_ui *ui, const garage_data *d) {
     ui->slot_run = ui->slot;
     ui->slot_pos = (float)ui->slot;
     ui->list_open = 0;
+    ui->bld_open = 0;
     assembly_open_slot(ui, d);
 }
 
@@ -300,12 +316,22 @@ static garage_command toggle_option(garage_ui *ui, garage_data *d, int bit) {
  * menu: GENERAL, HEAD, CORE, ARMS, LEGS, DEFAULT. The editor: up / down
  * pick R, G or B; left / right -1 / +1 (LB / RB: -2 / +2, the game's
  * L1 / R1 held); triangle / Tab the next colour; A keeps; B puts the part
- * back as it was (GENERAL: all four). */
+ * back as it was (GENERAL: all four).
+ * RANDOM (owner, 2026-12-01): the part menu's RANDOM row gives the whole AC a
+ * new random scheme at once (press again for another); X / Square on a part
+ * row randomizes that part (GENERAL: the whole AC); X / Square in the editor
+ * randomizes the part being edited, and B still puts it back.
+ * FROM EMBLEM (owner, 2026-12-01; the old Raven card builder's rule): the
+ * worn emblem's 4 most used colours, most used first, as BASE, OPTIONAL,
+ * DETAIL and JOINT on the whole AC (acr_gen1_paint_from_image). */
 enum { PM_PATTERN, PM_EDIT, PM_COUNT };
 static const char *const k_paint_menu[PM_COUNT] = { "CHANGE PATTERN", "EDIT COLOR" };
-#define PAINT_PARTS 6   /* GENERAL, HEAD, CORE, ARMS, LEGS, DEFAULT */
-static const char *const k_paint_part[PAINT_PARTS] = { "GENERAL", "HEAD", "CORE", "ARMS", "LEGS", "DEFAULT" };
-static const int k_paint_part_id[PAINT_PARTS - 1] = {
+#define PAINT_PARTS 8   /* GENERAL, HEAD, CORE, ARMS, LEGS, RANDOM, FROM EMBLEM, DEFAULT */
+#define PAINT_ROW_RANDOM (PAINT_PARTS - 3)
+#define PAINT_ROW_EMBLEM (PAINT_PARTS - 2)
+static const char *const k_paint_part[PAINT_PARTS] = { "GENERAL", "HEAD", "CORE", "ARMS", "LEGS", "RANDOM", "FROM EMBLEM",
+                                                        "DEFAULT" };
+static const int k_paint_part_id[PAINT_ROW_RANDOM] = {
     ACR_GEN1_PAINT_GENERAL, ACR_GEN1_PAINT_HEAD, ACR_GEN1_PAINT_CORE, ACR_GEN1_PAINT_ARMS, ACR_GEN1_PAINT_LEGS };
 static const char *const k_colour_name[4] = { "BASE COLOR", "OPTIONAL COLOR", "DETAIL COLOR", "JOINT COLOR" };
 
@@ -324,7 +350,23 @@ static garage_command paint_input(garage_ui *ui, garage_data *d, garage_action a
         if (a == GA_UP) ui->paint_part_cur = (ui->paint_part_cur + PAINT_PARTS - 1) % PAINT_PARTS;
         if (a == GA_DOWN) ui->paint_part_cur = (ui->paint_part_cur + 1) % PAINT_PARTS;
         if (a == GA_CANCEL) ui->paint_step = 0;
+        if ((a == GA_EXTRA && ui->paint_part_cur != PAINT_ROW_EMBLEM) ||
+            (a == GA_OK && ui->paint_part_cur == PAINT_ROW_RANDOM)) {   /* RANDOM */
+            const int whole = ui->paint_part_cur >= PAINT_ROW_RANDOM;
+            acr_gen1_paint_random(paint, whole ? ACR_GEN1_PAINT_GENERAL : k_paint_part_id[ui->paint_part_cur],
+                                  (uint32_t)SDL_rand_bits());
+            say(ui, whole || ui->paint_part_cur == 0 ? "RANDOM COLORS: WHOLE AC." : "RANDOM COLORS.");
+            return GC_CHANGED;
+        }
         if (a != GA_OK) return GC_NONE;
+        if (ui->paint_part_cur == PAINT_ROW_EMBLEM) {   /* FROM EMBLEM: at once */
+            static uint8_t px[EMBLEM_SIZE * EMBLEM_SIZE * 4];
+            if (!d->hangar->emblem[0]) { say(ui, "NO EMBLEM. PICK ONE IN GARAGE > EMBLEM."); return GC_NONE; }
+            const int n = emblem_pixels(d->hangar->emblem, px);
+            if (!n || !acr_gen1_paint_from_image(paint, px, n)) { say(ui, "CAN'T READ THE EMBLEM."); return GC_NONE; }
+            say(ui, "EMBLEM COLORS.");
+            return GC_CHANGED;
+        }
         if (ui->paint_part_cur == PAINT_PARTS - 1) {   /* DEFAULT: at once, no question */
             if (!d->paint_default) return GC_NONE;
             acr_gen1_paint_fill(paint, d->paint_default);
@@ -341,6 +383,7 @@ static garage_command paint_input(garage_ui *ui, garage_data *d, garage_action a
     if (a == GA_UP) ui->paint_channel = (ui->paint_channel + 2) % 3;
     if (a == GA_DOWN) ui->paint_channel = (ui->paint_channel + 1) % 3;
     if (a == GA_INFO) ui->paint_colour = (ui->paint_colour + 1) % 4;
+    if (a == GA_EXTRA) acr_gen1_paint_random(paint, part, (uint32_t)SDL_rand_bits());   /* B still undoes it */
     int step = 0;
     if (a == GA_LEFT) step = -1;
     if (a == GA_RIGHT) step = 1;
@@ -406,7 +449,8 @@ static garage_command choose(garage_ui *ui, garage_data *d, int id, int *err) {
         case M_AR_PP: ui->arena_row = 0; return GC_ARENA;
         case M_AR_MOA_SUB: ui->arena_row = 1; return GC_ARENA;
         case M_AR_MOA: ui->arena_row = 2; return GC_ARENA;
-        case M_AR_EX: ui->arena_row = 3; return GC_ARENA;
+        case M_AR_COMM: ui->arena_row = ARENA_ROW_COMMUNITY; return GC_ARENA;
+        case M_AR_EX: ui->arena_row = ARENA_ROW_EX; return GC_ARENA;
         case M_MISSIONS: return GC_MISSIONS;
         case M_MAIL: return GC_MAIL;
         case M_CONTROLS: return GC_CONTROLS;
@@ -416,6 +460,10 @@ static garage_command choose(garage_ui *ui, garage_data *d, int id, int *err) {
         case M_UPDATES: return GC_UPDATES;
         case M_REIMPORT: return GC_REIMPORT;
         case M_SAVE: return GC_SAVE;
+        case M_AUTOSAVE:   /* A flips it; main.c saves at once when it goes on */
+            g_settings.autosave = !g_settings.autosave;
+            settings_save();
+            return GC_AUTOSAVE;
         case M_NEWGAME:
             if (!g_new_game_armed) { g_new_game_armed = 1; say(ui, "A AGAIN: NEW GAME. YOUR SAVE AND ARENA RANKS ARE REPLACED."); return GC_NONE; }
             g_new_game_armed = 0;
@@ -494,7 +542,14 @@ static garage_command assembly_fit(garage_ui *ui, garage_data *d, int quiet_if_f
  * Y opens the details window (numbers and the shop's text).
  * OPTIONS: the option parts as a check list, up / down choose, A fits or
  * takes off. */
+static garage_command builds_input(garage_ui *ui, garage_data *d, garage_action a);
+static void bld_open(garage_ui *ui);
 static garage_command assembly_input(garage_ui *ui, garage_data *d, garage_action a) {
+    if (ui->bld_open) return builds_input(ui, d, a);
+    if (a == GA_EXTRA) {   /* BUILDS: the saved builds (docs/BUILDS.md) */
+        if (d->builds && !ui->rogue) { bld_open(ui); sfx_ui(SFX_UI_OK); }
+        return GC_NONE;
+    }
     if (a == GA_PREV_TAB || a == GA_NEXT_TAB) {
         ui->asm_tab = !ui->asm_tab; ui->specs_open = 0; sfx_ui(SFX_UI_CURSOR);
         return GC_NONE;
@@ -821,7 +876,7 @@ static void cand_box(const garage_ui *ui, float hud_w, float *x, float *y, float
 int garage_option_model(const garage_ui *ui, const garage_data *d, float hud_w,
                         float *x, float *y, float *w, float *h) {
     const int tab = ui->screen == 1 && ui->asm_tab;   /* ASSEMBLY's OPTIONS tab */
-    if (ui->screen != 4 && !(tab && pop_booted(ui) && !ui->specs_open)) return -1;
+    if (ui->screen != 4 && !(tab && pop_booted(ui) && !ui->specs_open && !ui->bld_open)) return -1;
     int l[ACR_GEN1_OPTION_MAX];
     const int n = option_list(d, l);
     if (n == 0 || ui->opt >= n) return -1;
@@ -857,7 +912,7 @@ static void paint_page(const garage_ui *ui, const garage_data *d, float lx) {
             const int sel = i == ui->paint_part_cur;
             if (sel) ui_select(lx + 4, y - 3, PANEL_W - 8, 14);
             if (sel) acr_hud_text(lx + 14, y, k_paint_part[i], HILITE); else acr_hud_text(lx + 14, y, k_paint_part[i], WHITE);
-            if (i < PAINT_PARTS - 1) {   /* the part's four colours */
+            if (i < PAINT_ROW_RANDOM) {   /* the part's four colours */
                 const int part = k_paint_part_id[i] == ACR_GEN1_PAINT_GENERAL ? ACR_GEN1_PAINT_CORE : k_paint_part_id[i];
                 for (int c = 0; c < 4; ++c)
                     acr_hud_rect(lx + 130 + c * 26.0f, y - 2, 20, 11, shade8(paint[part][c][0]), shade8(paint[part][c][1]),
@@ -888,7 +943,7 @@ static void paint_page(const garage_ui *ui, const garage_data *d, float lx) {
         SDL_snprintf(line, sizeof line, "%2d", v);
         if (sel) acr_hud_text(lx + 200, y, line, HILITE); else acr_hud_text(lx + 200, y, line, WHITE);
     }
-    wrapped(lx + 10, 230, "LEFT/RIGHT: -1/+1  LB/RB: -2/+2  Y/TAB: NEXT COLOR  A: KEEP  B: CANCEL", 28, DIM);
+    wrapped(lx + 10, 230, "LEFT/RIGHT: -1/+1  LB/RB: -2/+2  Y/TAB: NEXT COLOR  X/F: RANDOM  A: KEEP  B: CANCEL", 28, DIM);
 }
 
 /* PERFORMANCE (Master of Arena's garage page, AC1Recomp menus-screens.md
@@ -1018,7 +1073,7 @@ static void xmb_draw(garage_ui *ui, const garage_data *d, float hud_w, int elaps
         if (!avail) { r = on ? 0x8a : 0x48; g = on ? 0x96 : 0x52; b = on ? 0x92 : 0x50; }   /* greyed */
         if (id == M_MAIL && mail_unread()) {   /* unread mail: the entry glows amber, pulsing */
             const float pulse = 0.5f + 0.5f * SDL_sinf((float)SDL_GetTicks() * 0.006f);
-            const float gx = fx + 10 * k + 22 * k + 8 - 6, gy = y - 4, gw = (float)SDL_strlen(k_menu[id]) * ts + 22 * k + 22;
+            const float gx = fx + 10 * k + 22 * k + 8 - 6, gy = y - 4, gw = (float)SDL_strlen(menu_name(id)) * ts + 22 * k + 22;
             for (int ring = 3; ring >= 1; --ring)
                 acr_hud_rect(gx - 22 * k - ring * 3, gy - ring * 3, gw + ring * 6, 22 * k + 8 + ring * 6,
                              255, 190, 60, (uint8_t)(a * (0.10f + 0.18f * pulse) / ring), 1);
@@ -1026,9 +1081,9 @@ static void xmb_draw(garage_ui *ui, const garage_data *d, float hud_w, int elaps
         }
         hangar_icon(6 + j, fx + 10 * k, y, 22 * k, r, g, b, a);
         const float tx = fx + 10 * k + 22 * k + 8, ty = y + (22 * k - ts) * 0.5f;
-        acr_hud_text_size(tx, ty, k_menu[id], ts, r, g, b, a);
+        acr_hud_text_size(tx, ty, menu_name(id), ts, r, g, b, a);
         if (!avail) {   /* crossed out */
-            const float tw = (float)SDL_strlen(k_menu[id]) * ts, my = ty + ts * 0.5f;
+            const float tw = (float)SDL_strlen(menu_name(id)) * ts, my = ty + ts * 0.5f;
             acr_hud_line(tx - 2, my, tx + tw + 2, my, r, g, b, a);
             acr_hud_line(tx - 2, my + 1, tx + tw + 2, my + 1, r, g, b, a);
         }
@@ -1040,13 +1095,13 @@ static void xmb_draw(garage_ui *ui, const garage_data *d, float hud_w, int elaps
         const int id = k_col_items[col][ui->xmb_row];
         /* right of the item (long names push it along) */
         float bx = fx + 220 * k;
-        const float label_end = fx + 10 * k + 22 * k + 8 + (float)SDL_strlen(k_menu[id]) * 12.5f + 12;
+        const float label_end = fx + 10 * k + 22 * k + 8 + (float)SDL_strlen(menu_name(id)) * 12.5f + 12;
         if (label_end > bx) bx = label_end;
         const float by = sub_y - 2 * k, bw = cx + cw - 8 - bx, bh = 54 * k;
         if (bw > 120) {
             acr_hud_rect(bx, by, bw, bh, 10, 30, 24, (uint8_t)(178 * f), 1);
             acr_hud_line(bx, by, bx, by + bh, 0x2f, 0x6b, 0x54, (uint8_t)(255 * f));
-            acr_hud_text_size(bx + 10, by + 8, k_menu[id], 8, 0x7f, 0xc4, 0xa6, (uint8_t)(255 * f));
+            acr_hud_text_size(bx + 10, by + 8, menu_name(id), 8, 0x7f, 0xc4, 0xa6, (uint8_t)(255 * f));
             /* fitted to the box: up to 7 HUD units a letter */
             for (int l = 0; l < 2; ++l) {
                 const char *t = k_menu_info[id][l];
@@ -1061,6 +1116,9 @@ static void xmb_draw(garage_ui *ui, const garage_data *d, float hud_w, int elaps
         ui->message_ms -= elapsed_ms;
         acr_hud_text_size(cx + 10, cy + ch - 16, ui->message, 8, 0xff, 0xd2, 0x7a, 255);
     }
+    /* Auto save off, and something changed since the last save: say so, top
+     * right of the screen, so quitting doesn't lose it by surprise. */
+    if (g_unsaved) acr_hud_text_size(cx + cw - 10 - 9 * 10.0f, cy + 6, "NOT SAVED", 10, 0xff, 0xd2, 0x7a, 255);
     hangar_crt_front(cx, cy, cw, ch, ms);
 }
 
@@ -1227,6 +1285,8 @@ static void pop_desc(const garage_data *d, int cat, int index, const pop_geo *g,
     }
     pwrapped(p->lx, p->desc, g->cw - 2 * POP_PAD, all, 10, 3, POP_G);
 }
+#include "garage_builds.inc"
+
 /* The window behind the 3D models: dims the hangar, the bezel and the
  * dark tube (opening while it boots). */
 static void pop_back(const garage_ui *ui, float hud_w) {
@@ -1332,7 +1392,7 @@ int garage_candidate_model(const garage_ui *ui, const garage_data *d, float hud_
         *kind = k_cat_folder[SHOP_CAT(e)];
         *index = SHOP_PART(e);
     } else {
-        if (ui->asm_tab || ui->specs_open) return 0;   /* OPTIONS: garage_option_model; the details window covers it */
+        if (ui->asm_tab || ui->specs_open || ui->bld_open) return 0;   /* OPTIONS: garage_option_model; the details or BUILDS window covers it */
         int list[LIST_MAX];
         const int n = assembly_list(ui, d, list);
         if (n == 0 || ui->list >= n || list[ui->list] == ACR_GEN1_NO_PART || list[ui->list] < 0) return 0;
@@ -1351,7 +1411,7 @@ int garage_view_rect_ui(const garage_ui *ui, float hud_w, float *x, float *y, fl
         asm_geo a;
         asm_geo_get(hud_w, &a);
         *x = a.rx + 2; *y = a.top + 2; *w = a.rw - 4; *h = a.bottom - a.top - 84;
-        return ui->screen == 1 && pop_booted(ui) && !ui->asm_tab && !ui->specs_open ? 0 : 2;
+        return ui->screen == 1 && pop_booted(ui) && !ui->asm_tab && !ui->specs_open && !ui->bld_open ? 0 : 2;
     }
     if (ui->screen == 5 || ui->screen == 6) {   /* PAINT, EMBLEM: the preview runs to the right edge (no AC STATUS panel) */
         *x = PANEL_W + 24; *y = 34; *w = hud_w - PANEL_W - 36; *h = 400;
@@ -1530,9 +1590,10 @@ static void assembly_draw(garage_ui *ui, const garage_data *d, float hud_w, int 
     pop_geo_get(hud_w, &g);
     asm_geo_get(hud_w, &a);
     coam_line(ui, d, right, sizeof right);
-    const char *hint = ui->specs_open ? "MOVE: FOLLOWS THE CURSOR  Y / B CLOSE"
-                       : ui->asm_tab ? "UP/DOWN  A FIT / TAKE OFF  Y DETAILS  L1/R1 PARTS  B BACK"
-                                     : "UP/DOWN SLOT  L/R PART  A EQUIP  Y DETAILS  L1/R1  B BACK";
+    const char *hint = ui->bld_open ? builds_hint(ui)
+                       : ui->specs_open ? "MOVE: FOLLOWS THE CURSOR  Y / B CLOSE"
+                       : ui->asm_tab ? "UP/DOWN  A FIT / TAKE OFF  Y DETAILS  X BUILDS  L1/R1  B BACK"
+                                     : "UP/DOWN SLOT  L/R PART  A EQUIP  Y DETAILS  X BUILDS  B BACK";
     if (pop_booted(ui)) {
         float tx = g.cx + POP_PAD;
         tx += tab(tx, g.cy + 10, "PARTS", 12, 26, !ui->asm_tab) + 10;
@@ -1558,7 +1619,10 @@ static void assembly_draw(garage_ui *ui, const garage_data *d, float hud_w, int 
             if (ui->specs_open) details_window(d, row_cat(ui->slot), idx, s >= 0 ? (int)d->hangar->fitted[s] : -1, hud_w);
         }
     }
-    pop_front(ui, hud_w, ui->rogue ? "ROGUE GARAGE > ASSEMBLY" : "RAVEN NET // GARAGE > ASSEMBLY", right, hint, elapsed_ms);
+    if (ui->bld_open && pop_booted(ui) && d->builds) builds_draw(ui, d, hud_w);
+    pop_front(ui, hud_w, ui->rogue ? "ROGUE GARAGE > ASSEMBLY"
+                         : ui->bld_open ? "RAVEN NET // ASSEMBLY > BUILDS" : "RAVEN NET // GARAGE > ASSEMBLY",
+              right, hint, elapsed_ms);
 }
 
 /* The details window (Y / Triangle), as the original shop's: NAME, TYPE,
@@ -1894,7 +1958,7 @@ void garage_draw(garage_ui *ui, const garage_data *d, float hud_w, int elapsed_m
         const int items = menu_items(ui, &ids);
         const int cur = *menu_cursor(ui);
         for (int i = 0; i < items; ++i) {
-            const char *name = k_menu[ids[i]];
+            const char *name = menu_name(ids[i]);
             const int ready = menu_ready(ids[i]);
             if (i == cur) {
                 ui_select(lx + 4, 48 + i * 22 - 3, PANEL_W - 8, 14);
@@ -1959,5 +2023,8 @@ void garage_draw(garage_ui *ui, const garage_data *d, float hud_w, int elapsed_m
         "A/B BACK",
         "UP/DOWN CHOOSE   A FIT / REMOVE   B BACK",
         "UP/DOWN CHOOSE   A SELECT   B BACK" };
-    ui_footer(hud_w, k_hints[ui->screen], ui->message_ms > 0 ? ui->message : NULL);
+    const char *hint = k_hints[ui->screen];
+    if (ui->screen == 5 && ui->paint_step == 1) hint = "UP/DOWN CHOOSE   A SELECT   X RANDOM   B BACK";
+    if (ui->screen == 5 && ui->paint_step == 2) hint = "A KEEP   X RANDOM   B CANCEL";
+    ui_footer(hud_w, hint, ui->message_ms > 0 ? ui->message : NULL);
 }

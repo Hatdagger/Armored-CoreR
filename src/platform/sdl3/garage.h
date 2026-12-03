@@ -14,7 +14,8 @@
 
 typedef enum garage_action {
     GA_NONE, GA_UP, GA_DOWN, GA_LEFT, GA_RIGHT, GA_OK, GA_CANCEL, GA_PREV_TAB, GA_NEXT_TAB,
-    GA_INFO         /* Triangle / Tab: a part's specs (Rogue Arena's PART SPECS) */
+    GA_INFO,        /* Triangle / Tab: a part's specs (Rogue Arena's PART SPECS) */
+    GA_EXTRA        /* Square (Xbox X) / F: ASSEMBLY's saved BUILDS (docs/BUILDS.md) */
 } garage_action;
 
 typedef enum garage_command {
@@ -38,6 +39,7 @@ typedef enum garage_command {
     GC_SAVE,        /* SYSTEM > SAVE */
     GC_LOAD,
     GC_NEWGAME,     /* SYSTEM > NEW GAME (confirmed): a fresh save, the starting AC and credits */        /* SYSTEM > LOAD: back to the saved garage */
+    GC_AUTOSAVE,    /* DATA > AUTO SAVE was flipped (g_settings.autosave, already kept): save now if it went on */
     GC_EMBLEM_PICK, /* EMBLEM > YOURS > ADD: open the file picker for a PNG (garage_emblem_add) */
     GC_QUIT         /* SYSTEM > EXIT GAME (in a Rogue Arena run: back to its hub) */
 } garage_command;
@@ -77,6 +79,20 @@ typedef struct garage_ui {
     /* EMBLEM (screen 6): tab 0 SAMPLES, 1 WON, 2 YOURS; cursor and
      * first row shown; a delete waiting for its second press. */
     int em_tab, em_cur, em_top, em_del;
+    /* ASSEMBLY > BUILDS (X / Square, garage_builds.inc): open, which step
+     * (list, a menu, the keyboard...), the folder shown (0 the main list),
+     * list cursor and first row, the small menu's cursor, the build or
+     * folder being worked on, a folder delete waiting for YES. */
+    int bld_open, bld_step, bld_folder, bld_cur, bld_top, bld_act, bld_index, bld_delete_dir;
+    /* the on-screen keyboard: what it names, the text, its length cap, the key in focus */
+    int kb_target, kb_max, kb_x, kb_y;
+    char kb_text[24];
+    /* Sharing (UPLOAD / IMPORT through the relay, net_relay.h): the request
+     * in flight, upload or import, its state (BSH_*), the code, a message,
+     * and "an import landed: save on the next input". */
+    void *share_req;
+    int share_kind, share_state, share_dirty;
+    char share_code[12], share_msg[96];
 } garage_ui;
 
 typedef struct garage_data {
@@ -86,6 +102,7 @@ typedef struct garage_data {
     int have_pad;          /* a controller is connected (SP-MODERN needs one) */
     const demo_part_specs *specs;   /* the disc's type names and shop texts (may be NULL) */
     const uint8_t (*paint_default)[3];   /* CHANGE COLOR's DEFAULT: the disc's 4 colours (may be NULL) */
+    acr_gen1_builds *builds;   /* the save's saved builds (NULL: no BUILDS window, e.g. a Rogue Arena run) */
 } garage_data;
 
 void garage_init(garage_ui *ui);
@@ -96,6 +113,9 @@ int  garage_emblem_open(const garage_ui *ui);
 garage_command garage_emblem_add(garage_ui *ui, garage_data *d, const char *path);
 /* Shows a line of text under the menus for a moment (SAVED. and so on). */
 void garage_say(garage_ui *ui, const char *text);
+/* Auto save off and the game has changes the save doesn't: the hangar menu
+ * shows NOT SAVED until it is saved (main.c sets this each frame). */
+void garage_set_unsaved(int on);
 /* Straight into GARAGE > ASSEMBLY (player 2's garage from SPLIT SCREEN). */
 void garage_open_assembly(garage_ui *ui, const garage_data *d);
 garage_command garage_input(garage_ui *ui, garage_data *d, garage_action a);
