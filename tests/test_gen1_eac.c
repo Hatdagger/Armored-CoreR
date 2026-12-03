@@ -1,7 +1,9 @@
 /* The enemy-AC player (acr_gen1_battle.c "enemy-ac", acr_gen1_eac.h):
  * reading an enemy-acs.toml, then a four-legged AC on an open floor that
  * closes in when far, backs off when near, flies up to its height goal and
- * lands. Every number here is made up (no game data). */
+ * lands; and its weapons (gun, launcher, cannon) firing their player
+ * weapons' shots with the record's own hit. Every number here is made up
+ * (no game data). */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -184,6 +186,227 @@ static void test_fly_and_land(void) {
     EXPECT(u->cmd >= 1 && u->cmd <= 8 && u->anim != 0x16);
 }
 
+/* ---- piece 3: the weapons ----
+ * Three made-up ACs that stand still (their one move set only ever picks
+ * "nothing"), each with one weapon, and made-up player weapons for their
+ * shots. */
+static const char k_armed[] =
+    "acs = 3\n"
+    "\n[[ac]]\ntype = 3\nlegs_class = 2\nground_accel = 600\nground_max = 3600\nturn_step = 500\n"
+    "weapons = 1\nmodes = 1\nmode_weights = [1]\nmode_0 = [2147483647, 2147483647, 100, 9999]\n"
+    "mode_0_far = [1]\nmode_0_far_keep = [999]\nmode_0_near = [1]\nmode_0_near_keep = [999]\n"
+    "move_sets = 1\nactions = 1\naction_codes = [0]\nmove_set_0 = [10, 0]\n"
+    "\n[[ac]]\ntype = 4\nlegs_class = 2\nground_accel = 600\nground_max = 3600\nturn_step = 500\n"
+    "weapons = 1\nmodes = 1\nmode_weights = [1]\nmode_0 = [2147483647, 2147483647, 100, 9999]\n"
+    "mode_0_far = [1]\nmode_0_far_keep = [999]\nmode_0_near = [1]\nmode_0_near_keep = [999]\n"
+    "move_sets = 1\nactions = 1\naction_codes = [0]\nmove_set_0 = [10, 0]\n"
+    "\n[[ac]]\ntype = 5\nlegs_class = 2\nground_accel = 600\nground_max = 3600\nturn_step = 500\nrecoil_factor = 40\n"
+    "weapons = 1\nmodes = 1\nmode_weights = [1]\nmode_0 = [2147483647, 2147483647, 100, 9999]\n"
+    "mode_0_far = [1]\nmode_0_far_keep = [999]\nmode_0_near = [1]\nmode_0_near_keep = [999]\n"
+    "move_sets = 1\nactions = 1\naction_codes = [0]\nmove_set_0 = [10, 0]\n"
+    /* a gun: always fires when ready, 2 at once from both arms, 12 ticks apart */
+    "\n[[weapon]]\ntype = 3\nslot = 0\nkind = 0\nflags = 80\nfire_anim = 255\nweight = 1\nkeep_seconds = 99\n"
+    "fire_chance = 256\nburst = 2\nlead = 0\nrange = 7000\naim_box = [500, 500, 500, 500]\n"
+    "wait_ticks = 12\nhit_flags = 23\nattack = 900\nimpact = 0\n"
+    /* a launcher: 3 locks of 4 ticks, waits for all 3, all at once */
+    "\n[[weapon]]\ntype = 4\nslot = 0\nkind = 1\nflags = 48\nfire_anim = 255\nweight = 1\nkeep_seconds = 99\n"
+    "fire_chance = 256\nburst = 0\nlead = 0\nrange = 9000\naim_box = [500, 500, 500, 500]\n"
+    "max_locks = 3\nticks_per_lock = 4\nwait_ticks = 30\nhit_flags = 23\nattack = 700\nimpact = 0\n"
+    /* a cannon: energy, its table's speed, push and wait */
+    "\n[[weapon]]\ntype = 5\nslot = 0\nkind = 2\nflags = 0\nfire_anim = 255\nweight = 1\nkeep_seconds = 99\n"
+    "fire_chance = 256\nburst = 1\nlead = 0\nrange = 9000\naim_box = [500, 500, 600, 600]\n"
+    "wait_ticks = 9\nhit_flags = 39\nattack = 1500\nimpact = 0\n"
+    "cannon_speed = 480\ncannon_kick = 256\ncannon_reload = 6\n";
+
+static acr_gen1_eac armed[3];
+static acr_gen1_weapon armed_w[3 * ACR_GEN1_EAC_WEAPONS];
+
+static void arm(void) {
+    EXPECT(acr_gen1_eac_parse(k_armed, sizeof k_armed - 1, armed, 3) == 3);
+    acr_gen1_weapon gun, pod, cannon;
+    memset(&gun, 0, sizeof gun);
+    gun.kind = ACR_GEN1_GUN; gun.speed = 400; gun.range = 123; gun.attack = 1; gun.ammo = 99;
+    memset(&pod, 0, sizeof pod);
+    pod.kind = ACR_GEN1_MISSILE; pod.attack = 1; pod.ignition = 1;
+    pod.flight.top = 300; pod.flight.thrust = 80; pod.flight.fuel = 60; pod.flight.life = 90;
+    pod.flight.turn = 110; pod.flight.cone = 1024;
+    memset(&cannon, 0, sizeof cannon);
+    cannon.kind = ACR_GEN1_GUN; cannon.speed = 520; cannon.attack = 1; cannon.kick_table = 32;
+    memset(armed_w, 0, sizeof armed_w);
+    acr_gen1_eac_shot_weapon(&armed[0].weapon[0], &gun, &armed_w[0]);
+    acr_gen1_eac_shot_weapon(&armed[1].weapon[0], &pod, &armed_w[3]);
+    acr_gen1_eac_shot_weapon(&armed[2].weapon[0], &cannon, &armed_w[6]);
+    /* The record's hit on the player part's shot, the gun's range + 400. */
+    EXPECT(armed_w[0].attack == 900 && !armed_w[0].energy && armed_w[0].range == 7400 && armed_w[0].speed == 400);
+    EXPECT(armed_w[0].ammo == 0);
+    EXPECT(armed_w[6].attack == 1500 && armed_w[6].energy && armed_w[6].range == 9000);
+    EXPECT(armed[2].recoil == 40 && armed[2].weapon[0].cannon_kick == 256 && armed[2].weapon[0].cannon_reload == 6);
+    EXPECT(armed[2].weapon[0].cannon_speed == 480);
+}
+
+static void solo_armed(void) {
+    solo();
+    b.eac = armed;
+    b.eacs = 3;
+    b.eac_w = armed_w;
+}
+
+static int eac_shots(int missiles) {
+    int n = 0;
+    for (int k = 0; k < ACR_GEN1_MAX_SHOTS; ++k)
+        n += b.shot[k].active && b.shot[k].eac && b.shot[k].missile == missiles;
+    return n;
+}
+
+/* The gun: 2 shots in one tick, one from each arm, then 12 ticks of wait;
+ * they hit the player for the record's attack (not the part's). */
+static void test_gun(void) {
+    solo_armed();
+    acr_gen1_unit *u = add_ac(3, 3000);
+    EXPECT(u->brain == ACR_GEN1_BRAIN_EAC);
+    int first = -1, second = -1, pair_ok = 0;
+    for (int t = 0; t < 60 && second < 0; ++t) {
+        const int before = eac_shots(0);
+        b.f[0].ap = b.f[0].ap_max;
+        acr_gen1_battle_step(&b, none, idle);
+        const int fresh = eac_shots(0) - before;
+        if (fresh > 0) {
+            if (first < 0) {
+                first = t;
+                EXPECT(fresh == 2);
+                /* the two leave from opposite sides */
+                int32_t xs[2]; int k2 = 0;
+                for (int k = ACR_GEN1_MAX_SHOTS - 1; k >= 0 && k2 < 2; --k)
+                    if (b.shot[k].active && b.shot[k].eac) xs[k2++] = b.shot[k].x;
+                pair_ok = k2 == 2 && xs[0] != xs[1];
+            } else if (t > first + 1) second = t;
+        }
+    }
+    EXPECT(first >= 0 && first < 10);                 /* turns to face, then fires at once */
+    EXPECT(pair_ok);
+    EXPECT(second - first == 13);                     /* the wait: 12 ticks, then the next tick */
+    /* Hits: let them land. Both arms fire along the one aim (taken from
+     * the first pair, 0x800A4770), so up close the second arm's shot
+     * passes beside the target. */
+    const int32_t before = b.f[0].ap;
+    for (int t = 0; t < 12; ++t) acr_gen1_battle_step(&b, none, idle);
+    const int32_t hit = acr_gen1_hit_ap(900, b.f[0].shell_factor);
+    EXPECT(before - b.f[0].ap >= hit && (before - b.f[0].ap) % hit == 0);
+}
+
+/* Out of its box (behind it, the AC can't turn: turn step 0): never fires. */
+static void test_gun_box(void) {
+    static acr_gen1_eac stiff;
+    stiff = armed[0];
+    stiff.turn_step = 0;
+    solo_armed();
+    b.eac = &stiff;
+    b.eacs = 1;
+    acr_gen1_unit *u = add_ac(3, 3000);
+    u->yaw = 0;                                        /* faces away from the player (at -z) */
+    for (int t = 0; t < 60; ++t) acr_gen1_battle_step(&b, none, idle);
+    EXPECT(eac_shots(0) == 0 && b.f[0].ap == b.f[0].ap_max);
+    EXPECT(u->eac_aim_yaw == 0);
+}
+
+/* The lead: against a player moving sideways the aim is ahead of it. */
+static void test_gun_lead(void) {
+    static acr_gen1_eac lead;
+    int16_t aim[2] = { 0, 0 };
+    for (int pass = 0; pass < 2; ++pass) {
+        lead = armed[0];
+        lead.weapon[0].lead = (uint8_t)(pass ? 4 : 0);
+        lead.weapon[0].fire_chance = 0;              /* it only aims */
+        solo_armed();
+        b.eac = &lead;
+        b.eacs = 1;
+        acr_gen1_unit *u = add_ac(3, 4000);
+        for (int t = 0; t < 30; ++t) {
+            b.f[0].ac.vx = 60 * 64;                   /* the player slides sideways */
+            acr_gen1_battle_step(&b, none, idle);
+        }
+        aim[pass] = u->eac_aim_yaw;
+    }
+    EXPECT(aim[0] != 0 && aim[1] != 0);
+    EXPECT((aim[0] > 0) == (aim[1] > 0) && (aim[1] > 0 ? aim[1] > aim[0] : aim[1] < aim[0]));   /* further the way it moves */
+}
+
+/* The launcher: a lock every 4 ticks in view, all 3 needed, then 3
+ * missiles in one tick that fly the part's flight and hit for 700 each. */
+static void test_launcher(void) {
+    solo_armed();
+    acr_gen1_unit *u = add_ac(4, 3000);
+    int launched = -1, max_locks = 0;
+    for (int t = 0; t < 60 && launched < 0; ++t) {
+        acr_gen1_battle_step(&b, none, idle);
+        if (u->eac_locks > max_locks) max_locks = u->eac_locks;
+        if (eac_shots(1)) launched = t;
+    }
+    EXPECT(max_locks == 2);                           /* the third lock and the salvo come on one tick */
+    EXPECT(launched > 10 && eac_shots(1) == 3);
+    for (int k = 0; k < ACR_GEN1_MAX_SHOTS; ++k)
+        if (b.shot[k].active && b.shot[k].eac) EXPECT(b.shot[k].missile && b.shot[k].flight.top == 300 && b.shot[k].target == 0);
+    EXPECT(u->eac_wait == 30 && u->eac_locks == 0);
+    const int32_t before = b.f[0].ap;
+    for (int t = 0; t < 25; ++t) acr_gen1_battle_step(&b, none, idle);   /* before the next salvo (wait 30) */
+    const int32_t hit = acr_gen1_hit_ap(700, b.f[0].shell_factor);
+    EXPECT(before - b.f[0].ap == 3 * hit);
+}
+
+/* The cannon: energy hits, its table's wait between shots (6, counted
+ * down on the shot's tick too: 6 ticks apart), and a push back. */
+static void test_cannon(void) {
+    solo_armed();
+    acr_gen1_unit *u = add_ac(5, 4000);
+    int shots[3] = { -1, -1, -1 }, n = 0, pushed = 0;
+    for (int t = 0; t < 60 && n < 3; ++t) {
+        const int before = eac_shots(0);
+        acr_gen1_battle_step(&b, none, idle);
+        if (eac_shots(0) > before) {
+            shots[n++] = t;
+            pushed |= u->fvz > 0;                     /* away from the player (it stands at +z) */
+        }
+        b.f[0].ap = b.f[0].ap_max;
+    }
+    EXPECT(n == 3 && shots[1] - shots[0] == 6 && shots[2] - shots[1] == 6);
+    EXPECT(pushed);
+    const int32_t before = b.f[0].ap;
+    for (int t = 0; t < 12; ++t) acr_gen1_battle_step(&b, none, idle);
+    EXPECT(before > b.f[0].ap && (before - b.f[0].ap) % acr_gen1_hit_ap(1500, b.f[0].energy_factor) == 0);
+}
+
+/* The swap waits for the wait: the think wants another weapon, the held
+ * one changes only once no wait runs; no player part: it holds its fire. */
+static void test_swap_and_unarmed(void) {
+    static acr_gen1_eac two;
+    static acr_gen1_weapon two_w[3];
+    two = armed[0];
+    two.weapons = 2;
+    two.weapon[1] = armed[1].weapon[0];
+    two_w[0] = armed_w[0];
+    two_w[1] = armed_w[3];
+    solo_armed();
+    b.eac = &two;
+    b.eacs = 1;
+    b.eac_w = two_w;
+    acr_gen1_unit *u = add_ac(3, 3000);
+    u->eac_weapon = 0; u->eac_held = 0;
+    int fired = 0;
+    for (int t = 0; t < 40 && !fired; ++t) { acr_gen1_battle_step(&b, none, idle); fired = u->eac_wait > 0; }
+    EXPECT(fired);
+    u->eac_weapon = 1;                                 /* the think now wants the launcher */
+    acr_gen1_battle_step(&b, none, idle);
+    EXPECT(u->eac_held == 0 && u->eac_wait > 0);
+    for (int t = 0; t < 20; ++t) acr_gen1_battle_step(&b, none, idle);
+    EXPECT(u->eac_held == 1 || u->eac_weapon != 1);
+    /* No weapons table: nothing fires. */
+    solo_armed();
+    b.eac_w = NULL;
+    add_ac(3, 3000);
+    for (int t = 0; t < 40; ++t) acr_gen1_battle_step(&b, none, idle);
+    EXPECT(eac_shots(0) == 0 && b.f[0].ap == b.f[0].ap_max);
+}
+
 /* Not played: no record for its type, or a biped (its state isn't read). */
 static void test_not_played(void) {
     solo();
@@ -204,6 +427,13 @@ int main(void) {
     test_close_in_back_off();
     test_fly_and_land();
     test_not_played();
+    arm();
+    test_gun();
+    test_gun_box();
+    test_gun_lead();
+    test_launcher();
+    test_cannon();
+    test_swap_and_unarmed();
     if (failures) { printf("%d failure(s)\n", failures); return 1; }
     printf("ok\n");
     return 0;

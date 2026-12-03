@@ -76,6 +76,7 @@ static void ac_key(acr_gen1_eac *a, const line_val *v) {
     else if (K("ground_accel")) a->ground_accel = (uint16_t)n;
     else if (K("ground_max")) a->ground_max = (uint16_t)n;
     else if (K("turn_step")) a->turn_step = (uint16_t)n;
+    else if (K("recoil_factor")) a->recoil = (uint16_t)n;
     else if (K("blade_attack")) a->blade_attack = (uint16_t)n;
     else if (K("blade_reach")) a->blade_reach = (uint16_t)n;
     else if (K("weapons")) a->weapons = (uint8_t)(n > ACR_GEN1_EAC_WEAPONS ? ACR_GEN1_EAC_WEAPONS : n);
@@ -127,6 +128,9 @@ static void weapon_key(acr_gen1_eac_weapon *w, weapon_head *h, const line_val *v
     else if (K("burst")) w->burst = (uint8_t)n;
     else if (K("lead")) w->lead = (uint8_t)n;
     else if (K("range")) w->range = (int16_t)n;
+    else if (K("cannon_speed")) w->cannon_speed = (int16_t)n;
+    else if (K("cannon_kick")) w->cannon_kick = (uint16_t)n;
+    else if (K("cannon_reload")) w->cannon_reload = (uint8_t)n;
     else if (K("aim_box")) for (int i = 0; i < v->count && i < 4; ++i) w->aim_box[i] = (int16_t)v->n[i];
     else if (K("max_locks")) w->max_locks = (int16_t)n;
     else if (K("ticks_per_lock")) w->ticks_per_lock = (int16_t)n;

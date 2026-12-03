@@ -337,6 +337,10 @@ typedef struct acr_gen1_shot {
      * speed, world units a tick, grows by 8 a tick up to 500. */
     uint8_t  bomb;
     int16_t  bomb_vy;
+    /* An enemy AC's shot (piece 3, enemy-ac.md 12.1): `weapon` is a slot of
+     * the owning unit's record and the shot flies and hits as that record
+     * weapon's player weapon (acr_gen1_battle_shot_weapon). 0: any other. */
+    uint8_t  eac;
 } acr_gen1_shot;
 
 /* What each shot that ended in shots_step ended on, for the effects (not in
@@ -563,6 +567,15 @@ typedef struct acr_gen1_unit {
     uint8_t  eac_mode, eac_near, eac_set, eac_weapon, eac_air, eac_goal_kind, eac_crouch;
     uint16_t eac_mode_t, eac_set_t, eac_weapon_t;
     int32_t  eac_goal_y;
+    /* Its weapons (enemy-ac.md 12.2; acr_gen1_battle.c "enemy-ac weapons"):
+     * eac_weapon above is the one the think wants (+0x13A), eac_held the
+     * one it holds (+0x139, swapped when no wait runs), shots left in the
+     * burst or missiles left in the salvo (+0x47), the wait (+0x48), the
+     * lock counter and locks (+0x13B / +0x13C), ticks left of the fire
+     * animation (+0x6D), and where it aims (the arm angles +0x7E / +0x82,
+     * as a yaw / pitch off its facing; presentation). */
+    uint8_t  eac_held, eac_shots, eac_wait, eac_lock_t, eac_locks, eac_fire_t;
+    int16_t  eac_aim_yaw, eac_aim_pitch;
 } acr_gen1_unit;
 
 typedef struct acr_gen1_battle {
@@ -605,6 +618,11 @@ typedef struct acr_gen1_battle {
      * brain the platform gave them). */
     const struct acr_gen1_eac *eac;
     uint8_t eacs;
+    /* Each record weapon as the player weapon whose shot it fires, the
+     * record's own hit on it (acr_gen1_eac_shot_weapon): eacs x
+     * ACR_GEN1_EAC_WEAPONS, record r's slot k at [r x 3 + k]. NULL: enemy
+     * ACs hold their fire (an import without the parts). */
+    const acr_gen1_weapon *eac_w;
 } acr_gen1_battle;
 
 typedef struct acr_gen1_actions {
@@ -877,5 +895,18 @@ int acr_gen1_battle_out_of_area(const acr_gen1_battle *b, int i);
  * whose ACs are all down loses, both teams down is a draw; out of area
  * counts as down. Time up: the higher total AP wins, equal is a draw. */
 int acr_gen1_battle_result(const acr_gen1_battle *b, int time_up);
+
+/* An enemy AC's record weapon as a weapon the battle can fire (enemy-ac.md
+ * 12.1): the player weapon `part` whose shot it is (look, speed, spread,
+ * pellets, missile flight; the platform reads it from the part file), with
+ * the record's own attack, impact and hit flags (0x20 energy, 0x40 smoke,
+ * 0x80 burn), no ammunition, and the range the record hands the shot: a
+ * gun's range + 400 (0x800A54BC), a cannon's own (0x800A4FC8). */
+struct acr_gen1_eac_weapon;
+void acr_gen1_eac_shot_weapon(const struct acr_gen1_eac_weapon *rw, const acr_gen1_weapon *part, acr_gen1_weapon *out);
+
+/* The weapon a shot flies and hits as: a fighter's, an enemy AC's record
+ * weapon (acr_gen1_shot.eac), or NULL (a plain unit shot, a blade wave). */
+const acr_gen1_weapon *acr_gen1_battle_shot_weapon(const acr_gen1_battle *b, const acr_gen1_shot *s);
 
 #endif

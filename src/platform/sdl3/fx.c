@@ -3,6 +3,7 @@
  * here is matched by eye to the original for now, not mapped from its code
  * yet. Sizes are world units (an AC stands about 212 tall), times ms. */
 #include "fx.h"
+#include "acr_gen1_eac.h"
 
 #include <SDL3/SDL.h>
 #include <math.h>
@@ -94,6 +95,23 @@ void fx_set_looks(int fighter, const fx_look *looks, int count) {
     if (fighter < 0 || fighter >= ACR_GEN1_MAX_FIGHTERS) return;
     g_looks[fighter] = looks;
     g_look_count[fighter] = looks ? count : 0;
+}
+
+static const fx_look *g_eac_looks;
+static int g_eac_look_count;
+void fx_set_eac_looks(const fx_look *looks, int count) {
+    g_eac_looks = looks;
+    g_eac_look_count = looks ? count : 0;
+}
+/* An enemy AC's shot: its record weapon's look, else NULL. */
+static const fx_look *eac_look(const acr_gen1_battle *b, const acr_gen1_shot *s) {
+    if (!s->eac || !g_eac_looks || !b->eac || s->owner < ACR_GEN1_MAX_FIGHTERS) return NULL;
+    const acr_gen1_unit *u = &b->unit[s->owner - ACR_GEN1_MAX_FIGHTERS];
+    if (!u->eac) return NULL;
+    const int i = (int)(u->eac - b->eac) * 3 + s->weapon;
+    if (i < 0 || i >= g_eac_look_count) return NULL;
+    const fx_look *l = &g_eac_looks[i];
+    return l->family >= 0 || l->hit_flash ? l : NULL;
 }
 
 /* The weapon's look when the import has one (any family, or a hit flash
@@ -1012,7 +1030,9 @@ void fx_update(const acr_gen1_battle *b, uint64_t now_ns) {
         float p[3];
         shot_pos(s, p);
         const acr_gen1_fighter *o = &b->f[s->owner < ACR_GEN1_MAX_FIGHTERS ? s->owner : 0];
-        const acr_gen1_weapon *w = s->weapon < o->weapons ? &o->weapon[s->weapon] : NULL;
+        /* A unit's shot: its own weapon or none (it used to borrow fighter 0's). */
+        const acr_gen1_weapon *w = s->owner < ACR_GEN1_MAX_FIGHTERS ? (s->weapon < o->weapons ? &o->weapon[s->weapon] : NULL)
+                                                                   : acr_gen1_battle_shot_weapon(b, s);
         float st[3] = { (float)s->vx / 64.0f, -(float)s->vy / 64.0f, (float)s->vz / 64.0f };
         int new_shot = 0;
         if (!g_seen[k].on) {
@@ -1024,7 +1044,7 @@ void fx_update(const acr_gen1_battle *b, uint64_t now_ns) {
             g_seen[k].owner = s->owner;
             g_seen[k].look = look_of(s->owner, s->weapon, g_seen[k].energy);
             g_seen[k].range = w ? w->range : 0;
-            g_seen[k].fl = s->wave ? NULL : disc_look(s->owner, s->weapon);
+            g_seen[k].fl = s->wave ? NULL : s->eac ? eac_look(b, s) : disc_look(s->owner, s->weapon);
             g_seen[k].wave = s->wave;
             g_seen[k].tick_speed = (float)(w && w->speed > 0 ? w->speed : ACR_GEN1_UNIT_SHOT);
             g_seen[k].glow_ms = 0;
@@ -1735,10 +1755,11 @@ static const mesh_tri *mesh_of(int slot, int *count) {
     return g_mesh[i].n ? g_mesh[i].t : NULL;
 }
 
-/* A missile's flight row, by its flight kind (fighters' missiles; units'
- * seeking missiles fly by other rows and draw the common body). */
+/* A missile's flight row, by its flight kind (fighters' and enemy ACs'
+ * missiles: the player's own rows; other units' seeking missiles fly by
+ * other rows and draw the common body). */
 static int missile_kind(const acr_gen1_shot *s) {
-    return s->owner < ACR_GEN1_MAX_FIGHTERS && s->flight.kind < 16 ? s->flight.kind : -1;
+    return (s->owner < ACR_GEN1_MAX_FIGHTERS || s->eac) && s->flight.kind < 16 ? s->flight.kind : -1;
 }
 
 /* The motor burns (MoA 0x8008907C): from ignition until the fuel runs out;

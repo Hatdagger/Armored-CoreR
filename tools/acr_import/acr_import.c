@@ -560,10 +560,19 @@ int acr_import_refresh_notify(const char *out_dir, void (*before)(void *ctx), vo
         }
         free(text);
     }
-    /* 2026-12-03 (chat 4k): the mission enemy ACs' records (stages/MM/enemy-acs.toml). */
+    /* 2026-12-03 (chat 4k): the mission enemy ACs' records (stages/MM/enemy-acs.toml);
+     * chat 4m: their cannons' table numbers (cannon_reload: map 11's Super Bow has one). */
     snprintf(probe, sizeof probe, "%s/stages/11/enemy-acs.toml", out_dir);
-    if ((f = fopen(probe, "rb"))) { fclose(f); f = NULL; }
-    else {   /* only where the stages are imported */
+    char *eacs = NULL;
+    if ((f = fopen(probe, "rb"))) {
+        eacs = malloc(1u << 20);
+        if (eacs) eacs[fread(eacs, 1, (1u << 20) - 1, f)] = 0;
+        fclose(f);
+        f = NULL;
+    }
+    const int eacs_ok = eacs && strstr(eacs, "cannon_reload");
+    free(eacs);
+    if (!eacs_ok) {   /* only where the stages are imported */
         snprintf(dir, sizeof dir, "%s/stages", out_dir);
         uint32_t acs = 0;
         char maps[ACR_PATH_MAX + 64];

@@ -196,6 +196,7 @@ static void walk(const acr_gen1_match *m, hash_ctx *c) {
         H(s->x); H(s->y); H(s->z); H(s->vx); H(s->vy); H(s->vz);
         H(s->travelled); H(s->fuse); H(s->yaw); H(s->pitch); H(s->age); H(s->ignition); H(s->split); H(s->target);
         H(s->attack);
+        if (s->eac) H(s->eac);                         /* enemy-AC shots only: other hashes as before */
     }
     SEC(ACR_SEC_UNITS);
     H(b->units);
@@ -204,6 +205,11 @@ static void walk(const acr_gen1_match *m, hash_ctx *c) {
         H(un->active); H(un->x); H(un->z); H(un->yaw); H(un->ap); H(un->state); H(un->state_ticks);
         H(un->burst); H(un->gun_yaw); H(un->gun_pitch); H(un->down); H(un->target);
         H(un->y); H(un->wait);
+        if (un->eac) {                                 /* enemy ACs only (acr_gen1_battle.c "enemy-ac") */
+            H(un->eac_mode); H(un->eac_set); H(un->eac_weapon); H(un->eac_air); H(un->cmd);
+            H(un->fvx); H(un->fvy); H(un->fvz);
+            H(un->eac_held); H(un->eac_shots); H(un->eac_wait); H(un->eac_lock_t); H(un->eac_locks);
+        }
     }
     SEC(ACR_SEC_MISSION);
     H(b->mission.phase); H(b->mission.timer); H(b->mission.flags); H(b->mission.result);

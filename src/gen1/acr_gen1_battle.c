@@ -157,7 +157,13 @@ int acr_gen1_battle_fighters(const acr_gen1_battle *b) {
     return n > ACR_GEN1_MAX_FIGHTERS ? ACR_GEN1_MAX_FIGHTERS : n;
 }
 
-int acr_gen1_battle_team(const acr_gen1_battle *b, int i) { return b->count ? (b->f[i].team & 1) : i; }
+int acr_gen1_battle_team(const acr_gen1_battle *b, int i) {
+    /* A unit (a shot's owner can be one): its side. Before 2026-12-03 this
+     * read past the fighters for a unit's missile (the interceptor's and the
+     * AI's own-side test). */
+    if (i >= ACR_GEN1_MAX_FIGHTERS) return i - ACR_GEN1_MAX_FIGHTERS < ACR_GEN1_MAX_UNITS ? b->unit[i - ACR_GEN1_MAX_FIGHTERS].team & 1 : 1;
+    return b->count ? (b->f[i].team & 1) : i;
+}
 
 /* ---- targets: fighters 0..3, units ACR_GEN1_UNIT(u) ---- */
 
@@ -450,6 +456,20 @@ static acr_gen1_shot *free_shot(acr_gen1_battle *b) {
 }
 
 static int32_t timed_fuse(acr_gen1_battle *b, int i, const acr_gen1_weapon *w);
+
+/* Record weapon k of enemy-AC unit u as the battle fires it, or NULL. */
+static const acr_gen1_weapon *eac_weapon_of(const acr_gen1_battle *b, const acr_gen1_unit *u, int k) {
+    if (!b->eac_w || !u->eac || !b->eac || k < 0 || k >= ACR_GEN1_EAC_WEAPONS) return NULL;
+    const ptrdiff_t r = u->eac - b->eac;
+    return r >= 0 && r < b->eacs ? &b->eac_w[r * ACR_GEN1_EAC_WEAPONS + k] : NULL;
+}
+
+const acr_gen1_weapon *acr_gen1_battle_shot_weapon(const acr_gen1_battle *b, const acr_gen1_shot *s) {
+    if (s->wave) return NULL;
+    if (s->owner < ACR_GEN1_MAX_FIGHTERS) return s->weapon < ACR_GEN1_MAX_WEAPONS ? &b->f[s->owner].weapon[s->weapon] : NULL;
+    if (!s->eac || s->owner - ACR_GEN1_MAX_FIGHTERS >= b->units) return NULL;
+    return eac_weapon_of(b, &b->unit[s->owner - ACR_GEN1_MAX_FIGHTERS], s->weapon);
+}
 
 static acr_gen1_shot *spawn_shot(acr_gen1_battle *b, int i, int wi, int32_t side, int32_t dirx, int32_t diry, int32_t dirz) {
     acr_gen1_shot *s = free_shot(b);
@@ -1109,7 +1129,8 @@ static void missile_tick(acr_gen1_battle *b, int k) {
         return;
     }
     if (s->split && s->age == s->ignition + s->split) {    /* kind 3: four kind-0 missiles */
-        const acr_gen1_weapon *w = &b->f[s->owner].weapon[s->weapon];
+        const acr_gen1_weapon *w = acr_gen1_battle_shot_weapon(b, s);
+        if (!w) { s->split = 0; return; }
         const acr_gen1_shot parent = *s;
         s->active = 0;
         for (int c = 0; c < 4; ++c) {
@@ -1159,7 +1180,7 @@ static void missile_tick(acr_gen1_battle *b, int k) {
     s->pitch = (int16_t)wrap(turn_toward(s->pitch, tpitch, fl->turn));
     int32_t ux, uy, uz;
     vec_of(s->yaw, s->pitch, &ux, &uy, &uz);
-    if (is_unit(s->owner)) {
+    if (is_unit(s->owner) && !s->eac) {
         /* Mission units' seeking missiles (engine rows 0x800986BC): fly
          * along their heading, 8 a tick faster up to the row's top speed.
          * Ours: the row's stepper 0x8008A484 isn't read; no drift. */
@@ -1874,7 +1895,7 @@ static void shots_step(acr_gen1_battle *b, int ticks) {
         if (!s->active) continue;
         const int from_unit = is_unit(s->owner);
         const acr_gen1_fighter *owner = &b->f[from_unit ? 0 : s->owner];
-        const acr_gen1_weapon *w = from_unit || s->wave ? NULL : &owner->weapon[s->weapon];
+        const acr_gen1_weapon *w = acr_gen1_battle_shot_weapon(b, s);
         const int32_t x0 = s->x, y0 = s->y, z0 = s->z;
         if (s->missile) {
             for (int t = 0; t < ticks && s->active; ++t) missile_tick(b, k);
@@ -1891,7 +1912,7 @@ static void shots_step(acr_gen1_battle *b, int ticks) {
             s->y += s->vy;
             s->z += s->vz;
             int32_t sp = per_step(b, w ? w->speed : s->wave || s->wave_speed ? s->wave_speed : ACR_GEN1_UNIT_SHOT);
-            if (w && owner->modern && w->straight) sp = (int32_t)((int64_t)sp * MT(b, rocket_speed_pct, ROCKET_SPEED_PCT) / 100);
+            if (w && !from_unit && owner->modern && w->straight) sp = (int32_t)((int64_t)sp * MT(b, rocket_speed_pct, ROCKET_SPEED_PCT) / 100);
             s->travelled += sp / 64;                    /* same range at the slower speed */
         }
         /* Any AC but the shooter (friendly fire); the nearest along the way. */
@@ -1929,7 +1950,8 @@ static void shots_step(acr_gen1_battle *b, int ticks) {
         /* A spec unit's shots clear the hull they sit on first (the giant
          * tank's guns and pod are inside its collision, their muzzle
          * joints aren't read): no wall for UNIT_ARM_TICKS / UNIT_ARM_RANGE. */
-        const int arming = from_unit && b->unit[s->owner - ACR_GEN1_MAX_FIGHTERS].brain >= ACR_GEN1_BRAIN_MT_SHORT &&
+        /* An enemy AC's shots leave from outside its body (eac_muzzle): no arming. */
+        const int arming = from_unit && !s->eac && b->unit[s->owner - ACR_GEN1_MAX_FIGHTERS].brain >= ACR_GEN1_BRAIN_MT_SHORT &&
                            (s->missile ? s->age < UNIT_ARM_TICKS : s->travelled < UNIT_ARM_RANGE);
         if (b->stage && !arming) {
             const int32_t a[3] = { x0 / 64, y0 / 64, z0 / 64 }, e[3] = { s->x / 64, s->y / 64, s->z / 64 };
@@ -3403,14 +3425,15 @@ static void kind_heli(acr_gen1_battle *b, int ui, const kind_rule *k) {
  *   d under the mode's split. The move set is re-picked from the near or
  *   far table once its keep time is up. Then one action by weight
  *   ("nothing" first); an action goes through the issuer. Last, the weapon
- *   held is re-picked once its keep time is up (played in piece 3).
+ *   wanted is re-picked once its keep time is up (it is swapped in by the
+ *   per tick, below).
  * - Landing (message 4): its move set re-picked at once and an action,
  *   from the table it is in (0x800A42B0 -> 0x800A469C).
  * - Clocks are screen refreshes (60 a second, enemy-ac.md 2); ours count
  *   from the battle's ticks at the disc's full speed, 22 ticks a second
  *   (eac_now; `guess` that the game runs at full speed).
- * Four legs only (legs class 1 / 2: the glider state). Not played yet: the
- * weapons (piece 3), messages 1-3 (hits) and 8 (blocked by a box), the
+ * Four legs only (legs class 1 / 2: the glider state). The weapons: below
+ * ("enemy-ac weapons"). Not played yet: messages 1-3 (hits) and 8 (blocked by a box), the
  * waypoints (missions 6, 9, 14, 17), the knock-backs 0x80 / 0x81, the
  * stagger 0x61, dust, flames and sounds. */
 #define EAC_GRAVITY      256    /* air mover, falling: speed y + 256 a tick (0x800A29DC) ... */
@@ -3571,6 +3594,9 @@ static void eac_setup(acr_gen1_battle *b, int ui) {
     u->eac_goal_y = 0;
     u->goal_x = u->goal_z = 0;
     u->eac_mode_t = u->eac_set_t = u->eac_weapon_t = eac_now(b);
+    u->eac_held = 0;
+    u->eac_shots = u->eac_wait = u->eac_lock_t = u->eac_locks = u->eac_fire_t = 0;
+    u->eac_aim_yaw = u->eac_aim_pitch = 0;
     u->fvx = u->fvy = u->fvz = 0;
     eac_start(u, 0);
     eac_think(b, ui, 0);
@@ -3621,6 +3647,296 @@ static void eac_land(acr_gen1_battle *b, int ui, int32_t fy) {
     u->goal_x = u->goal_z = 0;
     eac_start(u, cmd);
     eac_think(b, ui, 4);
+}
+
+/* ---- enemy-ac weapons (piece 3; enemy-ac.md 4, 12.1, 12.2) ----
+ * Read line by line in chat 4m, mission 11's library: per tick 0x800A5A70
+ * (the swap and the dispatch), aim 0x800A4770, gun 0x800A51D4, launcher
+ * 0x800A5578, cannon 0x800A49F8. Each shot is the player weapon's whose
+ * model the record names (b->eac_w, acr_gen1_eac_shot_weapon): it flies
+ * and hits as that one, with the record's attack, impact and hit flags.
+ * - Swap (0x800A5C1C): with no wait running, the weapon the think wants
+ *   becomes the held one; the lock counter, locks and burst are cleared.
+ * - Aim (every weapon, each tick it runs): the target inside the weapon's
+ *   range and box seen from its muzzle (0x80079828); off -> lock counter
+ *   and locks cleared. On: the counter counts to "ticks per lock"; there,
+ *   a launcher gains a lock (up to its most) and the counter restarts.
+ *   With a lead, the aim point is where the target will be (0x800155DC:
+ *   `lead` passes of distance / shot speed, the target's movement over
+ *   the last tick), as the player's own lock ("aiming ahead").
+ * - Gun: the fire animation running -> nothing; a wait -> counts down. No
+ *   burst: needs on aim, then (rand & 255) <= the record's byte (fire
+ *   chance (byte + 1) / 256), burst = its size. Then one shot a tick (bit
+ *   0x10: the whole burst), the muzzle pairs in turn with bit 0x40 (by the
+ *   shots left after this one: odd the first pair). A burst once started
+ *   goes on off aim (straight ahead). After the last: the fire animation
+ *   and the wait.
+ * - Launcher: a wait -> counts down. No salvo: aim; with locks (bit 0x20:
+ *   all of them) and the dice, salvo = the locks, which are cleared. Then
+ *   one missile a tick (bit 0x10: all), each its own random start turn
+ *   (rand(n) - n / 2 by the launcher table's +4 / +6; ours: the player
+ *   missile's spread_pitch / spread_yaw, the same numbers). Last: the wait.
+ * - Cannon: aim (with the cannon table's speed), then with a wait it only
+ *   counts down. No burst: on aim and the dice. Each shot: the cannon's
+ *   push back (record +0x24 x table +2 >> 8, along the shot), then the
+ *   wait = the table's +5, counted down once on the same tick.
+ * Stand-ins (`guess`): ACR's enemy ACs have no skeleton, so the muzzles
+ * (the record's joint pairs) are points on its body (eac_muzzle) and a
+ * shot leaves toward the aim point (the game's leaves along the arm the
+ * aim has bent); the box's left / right sign (symmetric in mission 11);
+ * the sight test as a straight distance from the muzzle; the aim point is
+ * the target's middle; a launcher's fan bit (0x80) spreads the salvo
+ * 0x80 apart; the target status bit 8 that halves a launch (0x800A5670) is
+ * not modelled; a biped's kneel before a cannon (bipeds aren't played),
+ * the blade and the arm poses (+0x84) are not played. */
+#define EAC_ARM_SIDE_PCT   75     /* guns: the arms, this much of the half-width out, ... */
+#define EAC_ARM_UP_PCT     66     /* ... and up the body */
+#define EAC_PACK_UP_PCT   100     /* launchers: on top */
+#define EAC_CANNON_SIDE_PCT 40    /* cannons: a shoulder */
+#define EAC_LAUNCH_SPEED  100     /* a missile leaves at this plus the AC's own motion (as the player's) */
+#define EAC_FAN          0x80
+
+/* Where the shots leave from (1/64 units): `pair` 0 the right side, 1 the left. */
+static void eac_muzzle(const acr_gen1_unit *u, int kind, int pair, int32_t m[3]) {
+    int32_t side = 0, up = (int32_t)u->height * EAC_ARM_UP_PCT / 100, ahead = u->half / 2;
+    if (kind == 1) { up = (int32_t)u->height * EAC_PACK_UP_PCT / 100; ahead = 0; }
+    else if (kind == 2) { side = (int32_t)u->half * EAC_CANNON_SIDE_PCT / 100; up = u->height; }
+    else side = (int32_t)u->half * EAC_ARM_SIDE_PCT / 100;
+    if (pair) side = -side;
+    int32_t fx, fz;
+    fwd_vec(u->yaw, &fx, &fz);
+    /* right = (fz, -fx), ahead = (fx, fz), as muzzle_at */
+    m[0] = u->x + (int32_t)(((int64_t)side * fz + (int64_t)ahead * fx) * 64 / 4096);
+    m[1] = u->y - up * 64;
+    m[2] = u->z + (int32_t)(((int64_t)ahead * fz - (int64_t)side * fx) * 64 / 4096);
+}
+
+/* The aim (0x800A4770): 1 on aim, with the direction to fire in. */
+static int eac_aim(acr_gen1_battle *b, acr_gen1_unit *u, const acr_gen1_eac_weapon *rw, int32_t speed,
+                   const int32_t m[3], uint16_t *yaw, int16_t *pitch) {
+    tview t;
+    if (u->target >= 0 && view_of(b, u->target, &t) && t.alive) {
+        const int64_t mx = m[0] / 64, my = m[1] / 64, mz = m[2] / 64;
+        const int64_t px = t.x / 64, py = (t.y - t.up) / 64, pz = t.z / 64;
+        const int64_t dx = px - mx, dy = py - my, dz = pz - mz;
+        uint16_t ty;
+        int16_t tp;
+        dir_of(dx, dy, dz, &ty, &tp);
+        const int32_t ry = wrap((int32_t)ty - u->yaw);
+        if (isqrt64((uint64_t)(dx * dx + dy * dy + dz * dz)) <= (uint32_t)(rw->range > 0 ? rw->range : 0) &&
+            tp >= -rw->aim_box[0] && tp <= rw->aim_box[1] && ry >= -rw->aim_box[2] && ry <= rw->aim_box[3]) {
+            if (u->eac_lock_t < rw->ticks_per_lock) ++u->eac_lock_t;
+            else if (rw->kind == 1) {
+                if (u->eac_locks < rw->max_locks) ++u->eac_locks;
+                u->eac_lock_t = 0;
+            }
+            int64_t ax = px, ay = py, az = pz;
+            if (rw->lead && speed > 0) {
+                const int64_t vx = (t.x - t.px) / 64, vy = (t.y - t.py) / 64, vz = (t.z - t.pz) / 64;
+                for (int n = rw->lead; n > 0; --n) {
+                    const int64_t d = isqrt64((uint64_t)((ax - mx) * (ax - mx) + (ay - my) * (ay - my) + (az - mz) * (az - mz)));
+                    const int64_t k = d / speed;
+                    ax = px + vx * k; ay = py + vy * k; az = pz + vz * k;
+                }
+            }
+            dir_of(ax - mx, ay - my, az - mz, yaw, pitch);
+            u->eac_aim_yaw = (int16_t)wrap((int32_t)*yaw - u->yaw);
+            u->eac_aim_pitch = *pitch;
+            return 1;
+        }
+    }
+    u->eac_lock_t = u->eac_locks = 0;
+    u->eac_aim_yaw = u->eac_aim_pitch = 0;
+    *yaw = u->yaw;                                     /* the arms back to straight ahead */
+    *pitch = 0;
+    return 0;
+}
+
+/* The fire chance: BIOS rand() & 255 at most the record's byte (fire_chance - 1). */
+static int eac_dice(acr_gen1_battle *b, const acr_gen1_eac_weapon *rw) {
+    return (int32_t)(rnd(b) & 255) < (int32_t)rw->fire_chance;
+}
+
+/* One gun or cannon shot (the spawners loop the pellets, each with the
+ * shot table's spread, as the player's: fighter_step). */
+static void eac_shot(acr_gen1_battle *b, int ui, int slot, const acr_gen1_weapon *w, const int32_t m[3],
+                     uint16_t yaw, int16_t pitch) {
+    acr_gen1_unit *u = &b->unit[ui];
+    int32_t ax, ay, az;
+    vec_of(yaw, pitch, &ax, &ay, &az);
+    const int np = w->pellets > 1 ? w->pellets : 1;
+    const int32_t sp = per_step(b, w->speed);
+    for (int p = 0; p < np; ++p) {
+        int32_t dx = ax, dy = ay, dz = az;
+        if (w->spread) {
+            const int32_t mk = w->spread, h = mk >> 1;
+            dx += (int32_t)(rnd(b) & (uint32_t)mk) - h;
+            dy += (int32_t)(rnd(b) & (uint32_t)mk) - h;
+            dz += (int32_t)(rnd(b) & (uint32_t)mk) - h;
+        }
+        acr_gen1_shot *s = free_shot(b);
+        if (!s) return;
+        s->active = 1;
+        s->owner = (uint8_t)ACR_GEN1_UNIT(ui);
+        s->weapon = (uint8_t)slot;
+        s->eac = 1;
+        s->x = m[0]; s->y = m[1]; s->z = m[2];
+        s->vx = (int32_t)((int64_t)dx * sp / 4096);
+        s->vy = (int32_t)((int64_t)dy * sp / 4096);
+        s->vz = (int32_t)((int64_t)dz * sp / 4096);
+    }
+    (void)u;
+}
+
+/* The fire animation's length (+0x6D runs until it ends), 0 for none. */
+static uint8_t eac_fire_ticks(const acr_gen1_unit *u, const acr_gen1_eac_weapon *rw) {
+    if (rw->fire_anim == 255) return 0;
+    const acr_gen1_root_track *tr = unit_track(u, rw->fire_anim);
+    return (uint8_t)(tr && tr->length ? (tr->length > 255 ? 255 : tr->length) : 0);
+}
+
+static void eac_gun(acr_gen1_battle *b, int ui, int slot, const acr_gen1_eac_weapon *rw, const acr_gen1_weapon *w) {
+    acr_gen1_unit *u = &b->unit[ui];
+    int32_t m[3];
+    eac_muzzle(u, 0, 0, m);
+    uint16_t yaw;
+    int16_t pitch;
+    const int on = eac_aim(b, u, rw, w->speed, m, &yaw, &pitch);
+    if (u->eac_fire_t) return;
+    if (u->eac_wait) { --u->eac_wait; return; }
+    if (!u->eac_shots) {
+        if (!on || !eac_dice(b, rw)) return;
+        u->eac_shots = rw->burst ? rw->burst : 1;        /* burst 0: the disc's byte would wrap (none on the disc) */
+    }
+    for (int n = rw->flags & 0x10 ? u->eac_shots : 1; n > 0 && u->eac_shots; --n) {
+        --u->eac_shots;
+        const int pair = (rw->flags & 0x40) && !(u->eac_shots & 1);
+        eac_muzzle(u, 0, pair, m);
+        eac_shot(b, ui, slot, w, m, yaw, pitch);
+    }
+    if (!u->eac_shots) {
+        u->eac_fire_t = eac_fire_ticks(u, rw);
+        u->eac_wait = rw->wait_ticks;
+    }
+}
+
+static void eac_launcher(acr_gen1_battle *b, int ui, int slot, const acr_gen1_eac_weapon *rw, const acr_gen1_weapon *w) {
+    acr_gen1_unit *u = &b->unit[ui];
+    u->eac_aim_yaw = u->eac_aim_pitch = 0;             /* launchers don't turn the arms (0x800A55A4) */
+    if (u->eac_wait) { --u->eac_wait; return; }
+    int32_t m[3];
+    if (!u->eac_shots) {
+        uint16_t yaw;
+        int16_t pitch;
+        eac_muzzle(u, 1, 0, m);
+        eac_aim(b, u, rw, 0, m, &yaw, &pitch);
+        if (!u->eac_locks || !eac_dice(b, rw)) return;
+        if ((rw->flags & 0x20) && u->eac_locks < rw->max_locks) return;
+        u->eac_shots = u->eac_locks;
+        u->eac_lock_t = u->eac_locks = 0;
+    }
+    const int salvo = u->eac_shots;
+    tview it;
+    const int have = u->target >= 0 && view_of(b, u->target, &it);
+    for (int n = rw->flags & 0x10 ? u->eac_shots : 1; n > 0 && u->eac_shots; --n) {
+        --u->eac_shots;
+        const int pair = (rw->flags & 0x40) && !(u->eac_shots & 1);
+        eac_muzzle(u, 1, pair, m);
+        acr_gen1_shot *s = free_shot(b);
+        if (!s) break;
+        s->active = 1;
+        s->missile = 1;
+        s->eac = 1;
+        s->owner = (uint8_t)ACR_GEN1_UNIT(ui);
+        s->weapon = (uint8_t)slot;
+        s->target = (int8_t)u->target;
+        s->x = m[0]; s->y = m[1]; s->z = m[2];
+        /* Its start: the player's stand-in (launch_missile): toward the
+         * target, the vertical launcher straight up over the facing. */
+        if (have) dir_of((it.x - s->x) / 64, (it.y - it.up - s->y) / 64, (it.z - s->z) / 64, &s->yaw, &s->pitch);
+        else { s->yaw = u->yaw; s->pitch = 0; }
+        if (w->flight.kind == 4) { s->yaw = u->yaw; s->pitch = 1024 - 16; }
+        if (rw->flags & 0x80) {                         /* fanned: `guess` 0x80 apart across the salvo */
+            const int k = salvo - 1 - u->eac_shots;
+            s->yaw = (uint16_t)((s->yaw + (2 * k - (salvo - 1)) * EAC_FAN / 2) & 4095);
+        }
+        if (w->spread_yaw) s->yaw = (uint16_t)((s->yaw + urand(b, w->spread_yaw) - w->spread_yaw / 2) & 4095);
+        if (w->spread_pitch) s->pitch = (int16_t)wrap(s->pitch + urand(b, w->spread_pitch) - w->spread_pitch / 2);
+        int32_t ux, uy, uz;
+        vec_of(s->yaw, s->pitch, &ux, &uy, &uz);
+        s->vx = ux * EAC_LAUNCH_SPEED * 64 / 4096 + u->fvx;
+        s->vy = uy * EAC_LAUNCH_SPEED * 64 / 4096 + u->fvy;
+        s->vz = uz * EAC_LAUNCH_SPEED * 64 / 4096 + u->fvz;
+        s->flight = w->flight;
+        s->ignition = w->ignition;
+        s->split = w->flight.kind == 3 ? 6 : 0;
+    }
+    if (!u->eac_shots) u->eac_wait = rw->wait_ticks;
+}
+
+static void eac_cannon(acr_gen1_battle *b, int ui, int slot, const acr_gen1_eac_weapon *rw, const acr_gen1_weapon *w) {
+    acr_gen1_unit *u = &b->unit[ui];
+    int32_t m[3];
+    eac_muzzle(u, 2, (rw->flags & 0x40) && !(u->eac_shots & 1), m);
+    uint16_t yaw;
+    int16_t pitch;
+    /* The cannon table's speed; an older import: the shot's own (`guess`). */
+    const int on = eac_aim(b, u, rw, rw->cannon_speed > 0 ? rw->cannon_speed : w->speed, m, &yaw, &pitch);
+    if (!u->eac_wait) {
+        if (!u->eac_shots) {
+            if (!on || !eac_dice(b, rw)) return;
+            u->eac_shots = rw->burst ? rw->burst : 1;
+        }
+        eac_muzzle(u, 2, (rw->flags & 0x40) && !(u->eac_shots & 1), m);   /* odd shots left: the first pair */
+        /* The push back along the shot (0x800A4C38): recoil x kick >> 8 on
+         * the 4,096-long direction, >> 6 into its speed. */
+        const int32_t kick = (int32_t)u->eac->recoil * (rw->cannon_kick ? rw->cannon_kick : w->kick_table) >> 8;
+        if (kick) {
+            int32_t ax, ay, az;
+            vec_of(yaw, pitch, &ax, &ay, &az);
+            u->fvx = (int16_t)(u->fvx - (ax * kick >> 6));
+            u->fvz = (int16_t)(u->fvz - (az * kick >> 6));
+            if (u->eac_air) u->fvy = (int16_t)(u->fvy - (ay * kick >> 6));
+        }
+        eac_shot(b, ui, slot, w, m, yaw, pitch);
+        --u->eac_shots;
+        u->eac_fire_t = eac_fire_ticks(u, rw);
+        u->eac_wait = rw->cannon_reload ? rw->cannon_reload : (uint8_t)(w->interval > 255 ? 255 : w->interval);
+    }
+    if (u->eac_wait) --u->eac_wait;                    /* 0x800A5194: on the shot's tick too */
+}
+
+/* The weapon part of the per tick (0x800A5C1C-0x800A5EB0). */
+static void eac_weapons(acr_gen1_battle *b, int ui) {
+    acr_gen1_unit *u = &b->unit[ui];
+    const acr_gen1_eac *e = u->eac;
+    if (!e->weapons) return;
+    if (!u->eac_wait && u->eac_held != u->eac_weapon) {
+        u->eac_held = u->eac_weapon;
+        u->eac_lock_t = u->eac_locks = u->eac_shots = 0;
+    }
+    if (u->eac_fire_t) --u->eac_fire_t;
+    const int k = u->eac_held < e->weapons ? u->eac_held : 0;
+    const acr_gen1_eac_weapon *rw = &e->weapon[k];
+    const acr_gen1_weapon *w = eac_weapon_of(b, u, k);
+    if (!w || u->down || b->over) return;              /* no player weapon for it: holds its fire */
+    if (rw->kind == 1) eac_launcher(b, ui, k, rw, w);
+    else if (rw->kind == 2) eac_cannon(b, ui, k, rw, w);
+    else if (rw->kind == 0 || rw->kind == 0x80) eac_gun(b, ui, k, rw, w);
+}
+
+void acr_gen1_eac_shot_weapon(const acr_gen1_eac_weapon *rw, const acr_gen1_weapon *part, acr_gen1_weapon *out) {
+    *out = *part;
+    out->attack = rw->attack;
+    out->impact = rw->impact;
+    out->energy = (uint8_t)((rw->hit_flags & 0x20) != 0);
+    out->smoke = (uint8_t)((rw->hit_flags & 0x40) != 0);
+    out->burn = (uint8_t)((rw->hit_flags & 0x80) != 0);
+    out->ammo = 0;
+    out->energy_per_shot = 0;
+    out->gen2_heat = 0;
+    if (rw->kind == 0 || rw->kind == 0x80) out->range = rw->range + 400;
+    else if (rw->kind == 2) out->range = rw->range;
 }
 
 static void kind_eac(acr_gen1_battle *b, int ui) {
@@ -3702,6 +4018,7 @@ static void kind_eac(acr_gen1_battle *b, int ui) {
             u->fvy = EAC_GRAVITY;
         }
     } else if (floor) u->y = fy * 64;
+    eac_weapons(b, ui);
 }
 
 static void kind_tick(acr_gen1_battle *b, int ui) {
