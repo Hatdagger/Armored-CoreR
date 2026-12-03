@@ -29,7 +29,10 @@
  *     ...
  *     %%
  *     code=...
- * Lines starting with '#' before the first entry are comments. */
+ * Lines starting with '#' before the first entry are comments, except the
+ * rankings' (docs/RANKINGS.md), which the relay puts first:
+ *     #ranked 2026-12-03T17:40:00.000Z
+ *     #rank K7QX-M2PD 1 5 0 1        (code, rank, wins, losses, draws) */
 #ifndef ACR_GEN1_COMMUNITY_H
 #define ACR_GEN1_COMMUNITY_H
 
@@ -45,11 +48,17 @@
 typedef struct acr_gen1_community_entry {
     char code[ACR_GEN1_COMMUNITY_CODE];
     acr_gen1_saved_build b;
+    /* Its place in the community rankings (docs/RANKINGS.md), from the
+     * list's "#rank CODE RANK WINS LOSSES DRAWS" lines; rank 0 = not ranked
+     * yet (NEW). */
+    uint16_t rank, wins, losses, draws;
 } acr_gen1_community_entry;
 
 typedef struct acr_gen1_community {
     int count;
     int dropped;    /* entries read but left out (failed the checks, or past 100) */
+    int ranked;     /* entries with a rank */
+    char ranked_at[32];   /* when the ranks were made ("#ranked <ISO time>"), "" none */
     acr_gen1_community_entry e[ACR_GEN1_COMMUNITY_MAX];
     /* The first few left out, for the log: code and why (ACR_GEN1_COMMUNITY_*;
      * 8 = unreadable, 16 = past 100). */

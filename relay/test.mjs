@@ -105,7 +105,8 @@ async function adm(method, path, { body, ip = '3.3.3.3', key = ADMIN } = {}) {
   return { status: r.status, j: await r.json() };
 }
 const named = (player, id, ac, pilot = 'PILOT') => `ACRBUILD 1\nplayer     = "${player}"\n\n[build]\nid         = ${id}\nac_name    = "${ac}"\npilot_name = "${pilot}"\nemblem     = ""\nparts      = [0, -1, 0]\n`;
-const listCodes = async () => (await call('GET', '/v1/community')).text.split('%%\n').filter(Boolean).map((e) => kv(e.split('\n')[0]).code);
+const listCodes = async () => (await call('GET', '/v1/community')).text.split('%%\n').filter(Boolean)
+  .map((e) => kv(e.split('\n').filter((l) => !l.startsWith('#'))[0]).code);
 
 // The admin page and the owner routes.
 r = await worker.fetch(new Request('http://relay/admin'), env);
@@ -189,9 +190,27 @@ ok(!(await listCodes()).includes(fresh) && (await adm('GET', 'builds?view=waitin
 ok((await listCodes()).length > 0, 'approval on: builds already up stay');
 await adm('POST', `builds/${fresh}/approve`);
 ok((await listCodes())[0] === fresh, 'approved: in the list');
+// (a report in the same millisecond as the approval counts as older: wait a moment, or this check flips at random)
+await new Promise((res) => setTimeout(res, 5));
 await call('POST', `/v1/builds/${fresh}/report`, { ip: '40.0.0.1' });
 ok(!(await listCodes()).includes(fresh), 'report limit 1: one report takes it down');
 const stats = (await adm('GET', 'stats')).j;
 ok(stats.total > 0 && stats.hidden >= 1 && stats.filtered >= 1 && typeof stats.arena === 'number', 'stats');
+
+// Rankings (docs/RANKINGS.md): the ACR Ranker uploads ranks; the list starts with them.
+const inList = await listCodes();
+ok((await call('GET', '/v1/community')).text.indexOf('#rank') < 0, 'no ranks yet: no rank lines');
+ok((await adm('POST', 'ranks', { body: 'x', key: 'wrong-key-wrong-key' })).status === 403, 'ranks need the admin key');
+const up = `# ACR Ranker\n${inList[0]} 1 5 0 1\n${inList[1].toLowerCase()} 2 3 2 1\nZZZZ-ZZZZ 3 0 6 0\nnonsense line\n`;
+const rj = (await adm('POST', 'ranks', { body: up })).j;
+ok(rj.ok === 1 && rj.count === 3, 'ranks stored (bad lines skipped)');
+const withRanks = (await call('GET', '/v1/community')).text;
+ok(withRanks.startsWith('#ranked '), 'list starts with the ranking time');
+ok(withRanks.includes(`#rank ${inList[0]} 1 5 0 1\n`) && withRanks.includes(`#rank ${inList[1]} 2 3 2 1\n`), 'ranks of builds in the list');
+ok(!withRanks.includes('ZZZZ-ZZZZ'), 'builds not in the list: no rank line');
+ok((await listCodes()).join() === inList.join(), 'the builds are unchanged');
+ok((await adm('GET', 'ranks')).j.ranks.length === 3, 'owner reads the ranks back');
+await adm('POST', 'ranks', { body: '' });
+ok(!(await call('GET', '/v1/community')).text.includes('#rank'), 'an empty upload clears them');
 
 console.log(`relay: all ${checks} checks pass`);

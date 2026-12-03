@@ -8,12 +8,13 @@
 #define ACR_RELAY_URL ""
 #endif
 
-#define RELAY_BODY 8192          /* the longest answer kept (the lobby list is ~5 KB at most) */
+#define RELAY_BODY 262144        /* the longest answer kept: the Community Arena list (100 builds with their paint) is ~50 KB; it was 8 KB, which cut a list of more than ~15 builds short */
 
 struct relay_req {
     char method[8];
     char url[512];
     char key[64];
+    char admin[128];             /* X-ACR-Admin (the owner's key; desktop only) */
     char *send;                  /* request body (NULL: none) */
     char *answer;                /* answer body */
     int status;
@@ -90,8 +91,9 @@ static void run(relay_req *r) {
 #else   /* Windows / Linux: the system's curl (Windows 10+ and every desktop Linux have it) */
 
 static void run(relay_req *r) {
-    char header[96];
+    char header[96], admin[160];
     SDL_snprintf(header, sizeof header, "X-ACR-Key: %s", r->key);
+    SDL_snprintf(admin, sizeof admin, "X-ACR-Admin: %s", r->admin);
     const char *args[24];
     int n = 0;
     args[n++] = "curl";
@@ -100,6 +102,7 @@ static void run(relay_req *r) {
     args[n++] = "-X"; args[n++] = r->method;
     args[n++] = "-H"; args[n++] = "Content-Type: text/plain";
     if (r->key[0]) { args[n++] = "-H"; args[n++] = header; }
+    if (r->admin[0]) { args[n++] = "-H"; args[n++] = admin; }
     if (r->send) { args[n++] = "--data-binary"; args[n++] = "@-"; }   /* the body comes on stdin */
     args[n++] = "-w"; args[n++] = "\n%{http_code}";
     args[n++] = r->url;
@@ -208,6 +211,31 @@ relay_req *relay_start(const char *method, const char *path, const char *body, c
     if (!t) { free_req(r); return NULL; }
     SDL_DetachThread(t);
     return r;
+}
+
+relay_req *relay_start_admin(const char *method, const char *path, const char *body, const char *admin_key) {
+#ifdef SDL_PLATFORM_ANDROID
+    (void)method; (void)path; (void)body; (void)admin_key;
+    return NULL;
+#else
+    if (!admin_key || !admin_key[0] || SDL_strlen(admin_key) >= sizeof ((relay_req *)0)->admin) return NULL;
+    for (const char *c = admin_key; *c; ++c) if ((unsigned char)*c < 0x21 || (unsigned char)*c > 0x7e) return NULL;
+    /* started like any other, with the owner's key set before the thread reads it */
+    const char *base = relay_url();
+    if (!base[0]) return NULL;
+    relay_req *r = (relay_req *)SDL_calloc(1, sizeof *r);
+    if (!r) return NULL;
+    r->answer = (char *)SDL_calloc(1, RELAY_BODY);
+    if (!r->answer) { SDL_free(r); return NULL; }
+    SDL_strlcpy(r->method, method, sizeof r->method);
+    SDL_snprintf(r->url, sizeof r->url, "%s%s", base, path);
+    SDL_strlcpy(r->admin, admin_key, sizeof r->admin);
+    if (body) r->send = SDL_strdup(body);
+    SDL_Thread *t = SDL_CreateThread(thread_main, "relay", r);
+    if (!t) { free_req(r); return NULL; }
+    SDL_DetachThread(t);
+    return r;
+#endif
 }
 
 int relay_done(relay_req *r, int *status, const char **body) {

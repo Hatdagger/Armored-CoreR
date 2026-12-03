@@ -3,9 +3,32 @@
 Owner's plan, 2026-12-03: rank the Community Arena's builds by fighting them against each other, AI against AI,
 on the owner's PC, and show the ranks in the game. Plan and decisions: project doc `claude/community-rankings.md`.
 
-**Status:** part 1 done (the fights and the standings). Part 2 to come, after PR #268 (community list fetched on
-opening) is merged: the **ACR Ranker** window (open it, it does the rest), the ranks on the relay, and a RANK column
-in COMMUNITY ARENA.
+**Status:** both parts done. Part 1 (PR #270): the fights and the standings. Part 2: the **ACR Ranker** app, the
+ranks on the relay, and a RANK column in COMMUNITY ARENA.
+
+## The ACR Ranker (what the owner does)
+
+Double-click **acr-ranker** (`acr-ranker.exe` on Windows) in the game's folder. It opens a small window (640 x 480)
+and does the rest; nothing to type.
+
+1. **First time only:** it asks for the relay's admin key (the one for the admin page). Copy the key, then press
+   A / Enter (or Ctrl+V) in the window. It checks the key with the relay and keeps it in `ranker/key.txt` in the game's
+   save folder. If the key is changed on the relay later, it asks again.
+2. It fetches the Community Arena list from the relay.
+3. It fights every pair of builds with no result yet: a progress bar, the time left and the pair each core is on.
+   B / Esc stops it; every result so far is kept (`ranker/results.txt`), so the next run carries on.
+4. It works out the standings, sends the ranks to the relay and shows the table (A: run again, B: close).
+
+The fights run in hidden copies of the game (one a CPU core, leaving one free, at most 8), each with its own save
+folder (`ranker/work-N`, through `ACR_PREF_DIR`), so they never touch the player's saves.
+
+## In the game
+
+COMMUNITY ARENA's list has a **RANK** column: the build's place, or **NEW** until the ranker has fought it. **X: SORT**
+switches between newest first and by rank (the cursor stays on its build). A build's profile shows its rank and its
+record (won-lost-drawn). The ranks come with the list the game fetches on opening it (PR #268): the relay puts
+`#ranked <time>` and `#rank CODE RANK WINS LOSSES DRAWS` lines first, which older builds of the game skip as comments.
+A build taken down leaves the list and so has no rank line; its fights stay out of the next standings.
 
 ## The rules
 
@@ -31,7 +54,7 @@ So listing a pair either way round, or in any order in a batch, gives the same r
 ordered pairs in two shuffled orders, no differences). Results are kept, and only new pairs are fought: a new build
 needs one fight against each of the others. A new rules version starts the results afresh.
 
-## Running the fights (part 1, by hand)
+## Running the fights by hand
 
 ```
 armored-corer <import folder> --rank-fight CODE_A CODE_B
@@ -61,13 +84,34 @@ about 0.5 s. The 7 builds' round robin (21 fights): 3.5 s. A full list of 100 bu
 Much faster than first guessed (1-3 s a fight), so the plan's Elo rating (part-way fights) was dropped for a full
 round robin.
 
+## Relay
+
+- `POST /v1/admin/ranks` (X-ACR-Admin): `CODE RANK WINS LOSSES DRAWS` a line; replaces the last upload (kept in the
+  settings table as `ranks` / `ranks_at`). `GET /v1/admin/ranks` reads it back.
+- `GET /v1/community` (and the update build's `/v1/builds?latest=`): the rank lines of builds in the list, first.
+- Tests: `node relay/test.mjs` (rankings block at the end).
+
 ## Code
 
 - `src/gen1/acr_gen1_rank.{h,c}`: RANK lines, the results file (`rules` / `stage` / `rounds` header, one fight a
   line), the pairs still to fight, the standings, the ranks file (`CODE RANK` a line). Tests: `tests/test_gen1_rank.c`.
 - `src/platform/sdl3/main.c`: `--rank-*` (`g_rank`, `rank_prepare_round`, `rank_round_over`, `rank_seed`), hooked
   into the Arena's fight start and the round end.
-- `src/platform/sdl3/arena.c`: `arena_rank_prepare` (two community builds as the Arena's fight).
+- `src/platform/sdl3/arena.c`: `arena_rank_prepare` (two community builds as the Arena's fight), `arena_rank_use_list`,
+  the RANK column, X: SORT, the profile's rank.
+- `src/platform/sdl3/ranker.{h,c}`: the ACR Ranker window (`--ranker`). Testing aids: `ACR_RANKER_KEY` (a key in place
+  of the saved one), `ACR_RANKER_EXIT=1` (close when done), `ACR_RANKER_SHOT=/tmp/rk` (a picture of each screen).
+- `tools/ranker/main.c`: `acr-ranker`, the launcher (starts the game beside it with `--ranker`).
+- `src/platform/sdl3/pref_path.h`: `acr_pref_path()` (the save folder, or `ACR_PREF_DIR`); every
+  `SDL_GetPrefPath` now goes through it.
+- `src/gen1/acr_gen1_community.c`: reads the `#rank` lines (entry `rank` / `wins` / `losses` / `draws`).
+
+## Luck
+
+Each pilot's random numbers come from its build's code, so a close pair can go either way depending on the codes:
+the same 7 builds re-uploaded with new codes (a test relay) came out with the top two swapped (6-0 and 5-1). The
+order is fixed for a given set of codes. If close calls matter, `RANK_ROUNDS` in `ranker.c` can go to 5 (best of 5:
+about 1.5x the time); that changes the results key, so everything is fought again once.
 
 ## Found by the first run
 

@@ -38,7 +38,7 @@ public final class Relay {
             if (in != null) {
                 byte[] buf = new byte[4096];
                 int n;
-                while ((n = in.read(buf)) > 0 && out.size() < 8192) out.write(buf, 0, n);
+                while ((n = in.read(buf)) > 0 && out.size() < 262144) out.write(buf, 0, n);
                 in.close();
             }
             return status + "\n" + out.toString("UTF-8");

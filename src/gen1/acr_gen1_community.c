@@ -114,6 +114,32 @@ int acr_gen1_community_read(acr_gen1_community *out, const char *text, const acr
         if (!e->b.ac_name[0]) strcpy(e->b.ac_name, "UNNAMED");
         if (!e->b.pilot_name[0]) strcpy(e->b.pilot_name, "RAVEN");
     }
+    /* the rankings' lines (anywhere in the text: the relay puts them first) */
+    for (const char *l = text; *l;) {
+        const char *eol = strchr(l, '\n');
+        const size_t n = eol ? (size_t)(eol - l) : strlen(l);
+        char line[96];
+        if (n < sizeof line && l[0] == '#') {
+            memcpy(line, l, n);
+            line[n] = 0;
+            char raw[24], code[ACR_GEN1_COMMUNITY_CODE];
+            int rank, w, lo, d;
+            if (sscanf(line, "#ranked %31s", out->ranked_at) == 1) { /* the time */ }
+            else if (sscanf(line, "#rank %23s %d %d %d %d", raw, &rank, &w, &lo, &d) == 5 &&
+                     rank > 0 && rank <= 9999 && w >= 0 && w <= 9999 && lo >= 0 && lo <= 9999 && d >= 0 && d <= 9999) {
+                char tmp[32];
+                snprintf(tmp, sizeof tmp, "code=%s", raw);
+                if (read_code(tmp, tmp + strlen(tmp), code))
+                    for (int i = 0; i < out->count; ++i) {
+                        acr_gen1_community_entry *e = &out->e[i];
+                        if (strcmp(e->code, code)) continue;
+                        if (!e->rank) ++out->ranked;
+                        e->rank = (uint16_t)rank; e->wins = (uint16_t)w; e->losses = (uint16_t)lo; e->draws = (uint16_t)d;
+                    }
+            }
+        }
+        l = eol ? eol + 1 : l + n;
+    }
     return out->count;
 }
 

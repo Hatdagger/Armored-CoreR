@@ -1,4 +1,5 @@
 #include "update.h"
+#include "pref_path.h"
 #include "ui_style.h"
 
 #include <SDL3/SDL.h>
@@ -143,7 +144,7 @@ static char g_dir[1024];   /* pref/update/ */
 
 static const char *dir(void) {
     if (!g_dir[0]) {
-        char *pref = SDL_GetPrefPath("Hatdagger", "Armored-CoreR");
+        char *pref = acr_pref_path();
         SDL_snprintf(g_dir, sizeof g_dir, "%supdate%s", pref ? pref : "",
 #ifdef SDL_PLATFORM_WINDOWS
                      "\\");
@@ -468,9 +469,9 @@ static void restart(void) {
         "#!/bin/sh\n"
         "while kill -0 %lu 2>/dev/null; do sleep 1; done\n"
         "cp -rf \"%s\"/. \"%s\"\n"
-        "chmod +x \"%sarmored-corer\" \"%sacr-import\" 2>/dev/null\n"
+        "chmod +x \"%sarmored-corer\" \"%sacr-import\" \"%sacr-ranker\" 2>/dev/null\n"
         "cd \"%s\" && exec ./armored-corer\n",
-        my_pid(), staged, base, base, base, base);
+        my_pid(), staged, base, base, base, base, base);
     if (!SDL_SaveFile(script, body, SDL_strlen(body))) { fail("Could not write the update script"); return; }
     const char *args[] = { "sh", script, NULL };
 #endif

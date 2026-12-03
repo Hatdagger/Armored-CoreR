@@ -86,7 +86,7 @@ jobs:
         shell: bash
         run: |
           mkdir -p out
-          for f in armored-corer acr-import; do
+          for f in armored-corer acr-import acr-ranker; do
             for p in "build/$f" "build/$f.exe" "build/Release/$f.exe"; do
               [ -f "$p" ] && cp "$p" out/
             done

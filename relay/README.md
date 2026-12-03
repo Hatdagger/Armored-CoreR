@@ -44,6 +44,8 @@ below differs a little, look for the closest one.
 
 8. **Managing community builds**: open `https://acr-relay.surreal64.workers.dev/admin` on a phone or PC and sign in
    with the `ADMIN_KEY`. Take down, delete, ban, word filter, reports, approval: docs/MODERATION.md.
+9. **Community rankings**: double-click `acr-ranker` in the game's folder; the first time it asks for the same
+   `ADMIN_KEY` (copy it, then press A / Enter). It fights the builds and uploads the ranks: docs/RANKINGS.md.
 
 ## Updates without the dashboard (once, about 5 minutes)
 After this, every change to `worker.js` on main goes live by itself (`.github/workflows/relay-deploy.yml`).

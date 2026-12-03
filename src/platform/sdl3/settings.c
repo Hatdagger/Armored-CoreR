@@ -1,4 +1,5 @@
 #include "settings.h"
+#include "pref_path.h"
 #include "battle_hud.h"
 #include "hud_look.h"
 #include "ui_style.h"
@@ -41,7 +42,7 @@ void settings_defaults(void) {
 static void file_path(char *out, size_t size) {
     const char *env = SDL_getenv("ACR_SETTINGS");
     if (env && env[0]) { SDL_strlcpy(out, env, size); return; }
-    char *pref = SDL_GetPrefPath("Hatdagger", "Armored-CoreR");
+    char *pref = acr_pref_path();
     SDL_snprintf(out, size, "%ssettings.toml", pref ? pref : "");
     SDL_free(pref);
 }
