@@ -2,6 +2,23 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-02: Rogue Arena preparation: straight into ASSEMBLY, shop by price, repository selling
+
+**Why.** Owner: GARAGE in Rogue Arena opened a menu before ASSEMBLY; the shop should always be in price order;
+selling needs its own button, with the shared inventory showing who brought each part and an extra
+confirmation for selling a partner's part.
+
+**Now.**
+- PREPARATION > GARAGE opens ASSEMBLY directly (`main.c` `RC_GARAGE` calls `garage_open_assembly`); B out of
+  ASSEMBLY returns to PREPARATION.
+- The shop is sorted by price, cheapest first (`shop_sort` in `acr_gen1_rogue.c`); when full, the oldest
+  prize (lowest batch) is dropped, not the cheapest. Test in `test_prep`.
+- STORAGE is now the REPOSITORY tab ("REPO"): co-op rows say BY P1 / BY P2 and the part pane says BROUGHT BY.
+  Square / X = SELL with a YES / NO (NO first); a part the partner brought asks a second time
+  ("<NAME> BROUGHT IT. SELL ANYWAY?"). SELL in the A pop-up uses the same confirmations.
+
+**Revert.** Revert this PR's merge (`git revert -m 1 <merge>`).
+
 ## 2026-12-02: Rogue Arena rework: ASSEMBLY's CRT look, PREPARATION, pick 1 of 3
 
 **Why.** Owner: Rogue Arena's menus were cluttered and the belt pattern behind them distracting; make it look

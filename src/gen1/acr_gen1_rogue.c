@@ -831,8 +831,10 @@ void acr_gen1_rogue_ware_offer(const acr_gen1_rogue_ware *s, acr_gen1_rogue_offe
 static void shop_add(acr_gen1_rogue *r, const acr_gen1_rogue_offer *o, uint8_t batch) {
     for (int i = 0; i < r->shop_n; ++i)                /* the same thing twice: once */
         if (r->shop[i].kind == o->kind && r->shop[i].cat == o->cat && r->shop[i].index == o->index) return;
-    if (r->shop_n >= ACR_GEN1_ROGUE_SHOP_MAX) {        /* full: the oldest goes */
-        memmove(&r->shop[0], &r->shop[1], (size_t)(r->shop_n - 1) * sizeof r->shop[0]);
+    if (r->shop_n >= ACR_GEN1_ROGUE_SHOP_MAX) {        /* full: the oldest goes (lowest batch) */
+        int old = 0;
+        for (int i = 1; i < r->shop_n; ++i) if (r->shop[i].batch < r->shop[old].batch) old = i;
+        memmove(&r->shop[old], &r->shop[old + 1], (size_t)(r->shop_n - 1 - old) * sizeof r->shop[0]);
         --r->shop_n;
     }
     acr_gen1_rogue_ware *s = &r->shop[r->shop_n++];
@@ -848,6 +850,17 @@ static int shop_excl(const acr_gen1_rogue *r, uint8_t ex[][2], int max) {
     return n;
 }
 
+/* The shop is always in price order, cheapest first (user, 2026-12-02);
+ * equal prices keep the order they came in. */
+static void shop_sort(acr_gen1_rogue *r) {
+    for (int i = 1; i < r->shop_n; ++i) {
+        const acr_gen1_rogue_ware t = r->shop[i];
+        int j = i - 1;
+        while (j >= 0 && r->shop[j].cost > t.cost) { r->shop[j + 1] = r->shop[j]; --j; }
+        r->shop[j + 1] = t;
+    }
+}
+
 static void shop_drop_upgrades(acr_gen1_rogue *r) {   /* bought or used up: off the shelf */
     for (int i = r->shop_n - 1; i >= 0; --i) {
         const acr_gen1_rogue_ware *s = &r->shop[i];
@@ -855,6 +868,7 @@ static void shop_drop_upgrades(acr_gen1_rogue *r) {   /* bought or used up: off 
                          (s->kind == ACR_GEN1_OFFER_INCOME && r->income >= INCOME_MAX);
         if (gone) { memmove(&r->shop[i], &r->shop[i + 1], (size_t)(r->shop_n - 1 - i) * sizeof r->shop[0]); --r->shop_n; }
     }
+    shop_sort(r);
 }
 
 void acr_gen1_rogue_restock(acr_gen1_rogue *r, const acr_gen1_rogue_world *w) {

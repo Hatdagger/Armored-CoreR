@@ -1212,7 +1212,7 @@ static void specs_draw(float hud_w) {
         int fits;
         if (!prep_offer(&o, &fits)) return;
         if (!fits) o.nput = 0;
-        SDL_snprintf(head_r, sizeof head_r, "%s %d OF %d", R.tab == 0 ? "SHOP" : "STORAGE", R.cur + 1, prep_specs_n());
+        SDL_snprintf(head_r, sizeof head_r, "%s %d OF %d", R.tab == 0 ? "SHOP" : "REPOSITORY", R.cur + 1, prep_specs_n());
     } else if (from_prize) {
         if (R.cur >= R.offers) return;
         o = R.offer[R.cur];
@@ -1453,7 +1453,7 @@ void rogue_draw(float hud_w, int elapsed_ms) {
         header(hud_w, title);
         prep_draw(hud_w);
         hint = R.screen == RS_PREP_ASK ? "UP/DOWN  CHOOSE   A  OK   B  BACK"
-             : R.tab == 2 ? "L1/R1 TAB  A EQUIP/SELL  Y COMPARE  B READY"
+             : R.tab == 2 ? "L1/R1 TAB  A EQUIP  X SELL  Y COMPARE  B READY"
              : R.tab == 0 ? "L1/R1 TAB  A BUY  Y COMPARE  B READY"
              : "L1/R1 TAB  A OPEN  B READY";
         break;
