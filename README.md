@@ -193,6 +193,8 @@ Say which build you have (shown under **SYSTEM → SETTINGS → UPDATES**), your
   [True Analogs patches](https://github.com/VanLaser/analog-controls-for-armored-core-ps2) for Armored Core.
 - The game rules follow the mapping work from the retired **AC1Recomp** fork
   ([research notes](docs/research/recomp/README.md)).
+- **Community testing:** thanks to **HexedShadowWolf** (Reddit) for the detailed weapon, camera and AI bug reports
+  of December 2026, which led to the fixes in rules 30–32 ([changelog](docs/CHANGELOG.md)).
 
 ## ⚖️ Legal
 
