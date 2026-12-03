@@ -298,3 +298,27 @@ its disc address in the spec or in `enemy-units.md`.
 
 Then `docs/missions/PLAYTEST-m01.md` (style: PLAYTEST-m02.md) and a made-up-map test (win, the fall, the hull).
 
+### Built in chat 4h (2026-12-02): every piece but the helicopter (1) and the explosions (9)
+
+The spec is still not copied (the helicopter is missing). What each piece does now, and where it comes from:
+
+| # | Now | Source |
+|---|---|---|
+| 2 | `aim-marker` kind: the unit joins with no model and AP 0 (the platform used to drop it), gets `ghost` = 1 and the player's side. Units' pickers can choose it; no shot, blast, blade, lock, body or the radar sees it | handler `0x800A3D3C` (team 1, +0x32 = 1); what +0x32 switches off is a `guess` |
+| 3 | `PICK_M1` on a kind rule: after the sharing, an AC on the player's side counts score >> 2, and is skipped while its section is 59 or 60. Used by the m1 cannon and launcher rows (the helicopter in job 2) | `0x800A2DC0`, read again in chat 4h: limit >> 2 against the half-distance (`0x800A2DFC`, `0x800A2EA4`), the player test `0x800A2F34`-`0x800A2F60` |
+| 4 | A unit kind with `"wreck": "placement"` (new spec key): once destroyed, placement `arg2` (object +0x106) is made on its spot with its angles and rides what the gun rode; then arg2 = 255. The effect `wreck_smoke` (new, `"types": [4, 5]`) makes those types smoke while they stand | `0x800A3220` / `0x800A376C` -> `0x8007ECEC`; smoke `0x800A3A0C` / `0x800A3BA4` (the same numbers as m15's, drawn by `fx.c`) |
+| 5 | Kind rule row `1:3`: 6 missiles a volley, 8 apart, then 200, first after 200, wake 12,500 | `enemy-units.md` 8a (`0x800A3988`, `0x800A3710`) |
+| 6 | A cutscene's `"radio"` lines are said in order when it is skipped, and its `"sections"` commands are sent, each part then moved on by the ticks the cutscene had left after the command | track words 1009 (`moa-m01.json` cutscene 0) |
+| 7 | `"rides_lift": n`: the platform puts the player at placement 0 (only when the spec plays); the intro's lift command carries everyone on the player's side standing over the lift. The lift is then **locked**: the player's touch, button or "use" no longer flips it; the script's command still does | lift messages `0x800A4570` (0x8100 from the player or 0x8200 -> flip `0x800A44D0`; other commands ignored), read in chat 4h. The lock is the **owner's decision (2026-12-02)**, not the game's |
+| 8 | `"steer"` on a ship gimmick: `acr_gen1_mspec_gimmicks`, called before the moving parts move | `0x800A6058`-`0x800A615C`, read in chat 4h. **Correction:** `0x80015168(n)` is `(rand() + rand() - 0x8000) * n >> 15` (read in chat 4h), so the jitter is -500..+500, most often near 0, not "under 500" as the spec says |
+| 10 | Condition `"player_on_floor": 10` (new spec key): the player's feet within 10 of the floor under them, either way | `0x800A66A8` compares object +0x0A with +0x2C; ACR's `acr_gen1_stage.h` already names +0x2C the floor under the AC (`0x8007C964` / `0x800792BC`) |
+
+Still guesses: whether the lift has arrived when the intro ends (ACR runs it on for the 120 ticks the cutscene had
+left; if it hasn't, it finishes in the first ticks of control); the cannon's sight line counting as clear while the
+engine's section `0x801DFAC0` is 59 or 60 is **not played**; the hull-lost ending leaves after the usual 100 ticks
+(the game sets the countdown to 1 after its 300-tick film, so ACR keeps COM 158 on screen instead).
+For job 3 the copied spec needs these keys added (and ACG1PLUS's copy too): `"wreck": "placement"` on types 2 and 3,
+`"wreck_smoke"`'s `"types": [4, 5]`, and `"player_on_floor": 10` in the win's `when`.
+Tests: `tests/test_gen1_mspec.c` `test_m1_pieces` (a made-up map shaped like the mission: the start, the cruiser
+coming alongside, wrecks, the picker, the win, the fall, the hull).
+

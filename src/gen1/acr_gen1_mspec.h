@@ -105,6 +105,7 @@ enum {
     ACR_MSC_SECTION_STATE, ACR_MSC_SECTION_GONE, ACR_MSC_PLAYER_IN_SECTION, ACR_MSC_PLAYER_BELOW_Y,
     ACR_MSC_TIMER_LEFT_LE, ACR_MSC_RADIO_IDLE, ACR_MSC_RADIO_SHOWING, ACR_MSC_FLAG,
     ACR_MSC_PLAYER_IN_BOX, ACR_MSC_POINT_GONE, ACR_MSC_POINT_USED, ACR_MSC_HOOK_EVENT,
+    ACR_MSC_PLAYER_ON_FLOOR,   /* within `a` of the floor under the player (AC +0x2C; m1's win, 0x800A66A8) */
     ACR_MSC_UNSUPPORTED        /* never holds (a condition the runner doesn't know) */
 };
 /* Actions (mission-spec.md 2.4). */
@@ -136,12 +137,20 @@ typedef struct acr_gen1_mspec_event {
 enum {
     ACR_GEN1_KIND_UNKNOWN, ACR_GEN1_KIND_PROP, ACR_GEN1_KIND_MT_SHORT, ACR_GEN1_KIND_CANNON,
     ACR_GEN1_KIND_LAUNCHER, ACR_GEN1_KIND_MT_7000,
-    ACR_GEN1_KIND_MT_SHORT_B, ACR_GEN1_KIND_TURRET_BURST, ACR_GEN1_KIND_TURRET_SINGLE, ACR_GEN1_KIND_OTHER    /* in the catalogue, not played yet (chat 4) */
+    ACR_GEN1_KIND_MT_SHORT_B, ACR_GEN1_KIND_TURRET_BURST, ACR_GEN1_KIND_TURRET_SINGLE, ACR_GEN1_KIND_OTHER,    /* in the catalogue, not played yet (chat 4) */
+    /* aim-marker (m1 type 6, handler 0x800A3D3C: team 1 and +0x32 = 1, no
+     * model, no routines): something on the player's side that mission 1's
+     * picker can choose, so the enemy fires at the submarine. Ours: a unit
+     * with no body (acr_gen1_unit.ghost): only units' pickers see it; no
+     * shot, blast, blade, lock or radar does (`guess`: what +0x32 = 1
+     * switches off isn't read). */
+    ACR_GEN1_KIND_AIM_MARKER
 };
 enum { ACR_GEN1_ROLE_ENEMY, ACR_GEN1_ROLE_TARGET, ACR_GEN1_ROLE_ALLY, ACR_GEN1_ROLE_PROP,
        ACR_GEN1_ROLE_VEHICLE, ACR_GEN1_ROLE_CUTSCENE };
 typedef struct acr_gen1_mspec_unit {
     uint8_t type, kind, role;
+    uint8_t wreck;             /* "wreck": "placement": destroyed, it makes placement arg2 on its own spot */
     char    kind_name[24];
 } acr_gen1_mspec_unit;
 
@@ -166,8 +175,26 @@ typedef struct acr_gen1_mspec {
     uint16_t kids;
     char     flag[ACR_GEN1_MSPEC_FLAGS][24];
     uint8_t  flags;
-    struct { uint8_t n, count; uint16_t first, ticks; } cut[ACR_GEN1_MSPEC_CUTS];   /* takes: num[] */
+    /* Cutscenes (skipped; what they leave behind still happens, mission-spec
+     * 3.8): the placements they take (num[first..]), their radio lines
+     * (num[] pairs tick, line from radio_first) and their map section
+     * commands (num[] triples tick, section, cmd from sec_first). */
+    struct { uint8_t n, count, radios, secs; uint16_t first, ticks, radio_first, sec_first; } cut[ACR_GEN1_MSPEC_CUTS];
     uint8_t  cuts;
+    /* "player": {"start": {"rides_lift": n}}: the player starts on lift n
+     * (map section) and is carried when a skipped cutscene moves it; then it
+     * is locked (acr_gen1_lift.locked; owner decision 2026-12-02). -1 none. */
+    int16_t  rides_lift;
+    /* A "ship" gimmick's "steer" (mission 1's hook 0x800A6058-0x800A615C):
+     * ship[0] (the cruiser) sails on its own until its x reaches section
+     * `toward`'s x; then both ships' top speed becomes `top`, and from
+     * `after` ticks later every tick their push is -`push` while the
+     * target's x is below the cruiser's x plus a random -`jitter`..+`jitter`
+     * (0x80015168), else +`push`. */
+    struct { uint8_t on, ships; int16_t ship[2], toward, top, after, push, jitter; } steer;
+    /* An effects entry "wreck_smoke": units of these object types smoke
+     * while they stand (bit = type; m1 0x800A3A0C / 0x800A3BA4). */
+    uint32_t wreck_smoke;
     /* Event points the player can use (see "Using a point" below): the
      * spec's pickups and the points its point_used conditions name. A
      * pickup is played as one more event (ev[pickup.event]: when the point
@@ -233,6 +260,8 @@ typedef struct acr_gen1_mspec_run {
      * out[k % OUTBOX]; out_serial counts them. */
     struct { uint8_t kind; int16_t v; } out[ACR_GEN1_MSPEC_OUTBOX];
     uint16_t out_serial;
+    uint8_t  gim_ready;        /* acr_gen1_mspec_gimmicks has set the map's moving parts up */
+    uint8_t  steer;            /* the steering's state byte (m1 0x800AC144): 0, then 1..`after` */
 } acr_gen1_mspec_run;
 
 /* Ticks a radio line stays when its own length isn't known (no
@@ -257,6 +286,11 @@ void acr_gen1_mspec_tick(struct acr_gen1_battle *b);
 void acr_gen1_mspec_radio(struct acr_gen1_battle *b, int line, int box);
 /* The fight is held (the start sequence, or hold_controls). */
 int acr_gen1_mspec_frozen(const struct acr_gen1_battle *b);
+/* Before the map's moving parts move each tick (the battle calls it): the
+ * first time, the spec's set-up of them (rides_lift: that lift locked);
+ * then every tick what the mission's hook does to them (ship steering). In
+ * the game the hook runs before the section routines (0x800525F4). */
+void acr_gen1_mspec_gimmicks(struct acr_gen1_battle *b);
 
 /* ---- The mission's hook, respawning placements, watcher points ----
  * As the MoA disc does it (read in chat 4b):

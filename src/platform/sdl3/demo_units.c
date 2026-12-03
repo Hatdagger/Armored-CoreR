@@ -349,10 +349,13 @@ static const acr_gen1_root_track *const *unit_motion(demo_units *u, const char *
  * motion sets from `motion_map`. Returns its unit, -1 when left out (no
  * model or AP, or not on a floor: *dormant counts those). */
 static int join_object(demo_units *u, demo_unit_object *o, int map, int motion_map, const char *import_dir,
-                       acr_gen1_battle *b, const acr_gen1_stage *stage, int *dormant) {
+                       acr_gen1_battle *b, const acr_gen1_stage *stage, int *dormant, const acr_gen1_mspec *spec) {
     o->unit = -1;
-    if (o->model < 0 || o->ap <= 0) return -1;
-    const demo_unit_model *m = &u->model[o->model];
+    /* A spec's aim marker (m1 type 6) has no model and AP 0 on the disc but
+     * still joins: units aim at it (acr_gen1_mspec.h, aim-marker). */
+    const int marker = spec && acr_gen1_mspec_kind(spec, o->handler > 0 ? o->handler : 0, NULL) == ACR_GEN1_KIND_AIM_MARKER;
+    if (!marker && (o->model < 0 || o->ap <= 0)) return -1;
+    const demo_unit_model *m = o->model >= 0 ? &u->model[o->model] : NULL;
     acr_gen1_unit n;
     SDL_memset(&n, 0, sizeof n);
     /* drawn world (y up) -> the battle's (y down, 1/64) */
@@ -362,7 +365,7 @@ static int join_object(demo_units *u, demo_unit_object *o, int map, int motion_m
     n.record = (uint8_t)o->record;
     n.wait = (uint8_t)(map >= 0 ? acr_gen1_mission_wait_flags(map, o->record, (unsigned)o->flags) : ACR_GEN1_WAIT_NONE);
     int anims = 0;
-    for (int k = 0; k < ACR_ANIM_MAX; ++k) anims += m->anims.anim[k].frames > 0;
+    for (int k = 0; m && k < ACR_ANIM_MAX; ++k) anims += m->anims.anim[k].frames > 0;
     const int walker = anims >= 10;     /* an MT walks; turrets, aircraft and drones stay where placed */
     if (stage && !n.wait && walker) {   /* standing on something? (map 6's big MT waits under the sea for its script) */
         const int32_t pos[3] = { x, y, z };
@@ -374,7 +377,7 @@ static int join_object(demo_units *u, demo_unit_object *o, int map, int motion_m
     n.team = (uint8_t)(map >= 0 ? acr_gen1_mission_team(map, o->record) : 1);
     n.x = x * 64; n.y = y * 64; n.z = z * 64;
     n.yaw = (uint16_t)((int)(o->yaw * (4096.0f / 6.2831853f) + 0.5f) & 4095);
-    n.ap = n.ap_max = o->ap;
+    n.ap = n.ap_max = o->ap > 0 ? o->ap : 1;
     n.attack = (uint16_t)(o->attack > 0 ? o->attack : 0);
     n.energy_n = (int8_t)o->energy_n;
     n.brain = (uint8_t)(walker ? ACR_GEN1_BRAIN_MT : n.attack ? ACR_GEN1_BRAIN_TURRET : ACR_GEN1_BRAIN_NONE);
@@ -494,8 +497,8 @@ int demo_units_join(demo_units *u, const char *import_dir, int map, acr_gen1_bat
         demo_units_load(import_dir, map, u);
     }
     int dormant = 0;
-    for (int i = 0; i < u->objects; ++i) join_object(u, &u->object[i], map, map, import_dir, b, stage, &dormant);
-    const acr_gen1_mspec *spec = spec_for(import_dir, map);
+    const acr_gen1_mspec *spec = spec_for(import_dir, map);   /* first: its aim markers join too */
+    for (int i = 0; i < u->objects; ++i) join_object(u, &u->object[i], map, map, import_dir, b, stage, &dormant, spec);
     if (spec) acr_gen1_mission_start_spec(b, map, spec, g_sections.count ? &g_sections : NULL);
     else acr_gen1_mission_start(b, map);
     int scripted = 0;
@@ -532,7 +535,7 @@ int demo_units_borrow(demo_units *u, const char *import_dir, int from_map, int r
         o->pos[1] = -(float)spots[k].y;
         o->pos[2] = (float)spots[k].z;
         o->yaw = (float)(spots[k].facing & 4095) * (6.2831853f / 4096.0f);
-        joined += join_object(u, o, -1, from_map, import_dir, b, stage, &dormant) >= 0;
+        joined += join_object(u, o, -1, from_map, import_dir, b, stage, &dormant, NULL) >= 0;
     }
     SDL_Log("mission units: %d of map %02d's record %d (unit %s) joined, %d left out (not on a floor)", joined, from_map,
             record, u->model[src.model].id, dormant);

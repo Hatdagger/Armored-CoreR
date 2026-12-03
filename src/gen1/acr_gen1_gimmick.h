@@ -96,6 +96,9 @@ typedef struct acr_gen1_lift {
     int16_t  step;                /* +10: y moved this tick */
     uint16_t blocked;             /* +26 (not used: nothing stops a lift here) */
     uint8_t  was_near;            /* the player touching it last tick */
+    uint8_t  locked;              /* ours: the player's 0x8100 (touch, button, "use") is ignored; the
+                                     script's 0x8200 still flips it (owner decision 2026-12-02: mission
+                                     1's lift stays up in the fight) */
     int32_t  offset[3];           /* from centre[] */
 } acr_gen1_lift;
 
@@ -194,12 +197,20 @@ int acr_gen1_gimmicks_blade(acr_gen1_gimmicks *g, const int32_t player[3], int32
  * box, grown by `reach`, holds p takes it. Returns 1 if one was hit. */
 int  acr_gen1_gimmicks_hit(acr_gen1_gimmicks *g, const int32_t p[3], int32_t reach, int32_t damage);
 
+/* Door i (and its other pieces) moved on by `ticks` of its own move, as
+ * if that many ticks had passed: a skipped cutscene's command finished. */
+void acr_gen1_door_run(acr_gen1_gimmicks *g, int i, int ticks);
+
 /* Index of the lift on game area `game_area`, or -1. */
 int  acr_gen1_lift_find(const acr_gen1_gimmicks *g, int game_area);
 
 /* The flip 0x800A1DB4: a stopped lift turns round; a moving one only once
  * it is more than twice its slowing distance from where it set off. */
 void acr_gen1_lift_flip(acr_gen1_lift *l);
+
+/* Lift i moved on by `ticks` of its own move (as acr_gen1_door_run);
+ * moved[] gets how far it went (game axes), to carry who stands on it. */
+void acr_gen1_lift_run(acr_gen1_gimmicks *g, int i, int ticks, int32_t moved[3]);
 
 /* One Gen 1 tick for every lift and button. `player` as for the doors.
  * A lift the player comes to touch (or a button the player comes to) gets

@@ -103,6 +103,192 @@ static int saw_out(int kind, int v) {
     return 0;
 }
 
+/* Mission 1's pieces (chat 4h) on a made-up map shaped like Defend
+ * Submarine: a hull of three breakables along x, a hatch and a lift in the
+ * middle piece, a cruiser that steers alongside, guns that leave wrecks,
+ * aim markers, and the win / fall / hull rules. Made-up numbers only. */
+static const char k_m1_gim[] =
+    "breakable 0 56 -3000 -10 0 2500 300 30000 0 0 0 0 300 0 0\n"
+    "breakable 1 55 0 -10 0 2500 300 30000 0 0 0 0 300 0 0\n"
+    "breakable 2 54 3000 -10 0 2500 300 30000 0 0 0 0 300 0 0\n"
+    "door 3 57 0 0 -10 0 300 120 10 600 0 1 0 0 0 0 0\n"
+    "lift 4 58 0 875 0 400 50 10 0 875 1 0 0 0 0 0 0 0\n"
+    "ship 5 59 -9000 0 -6000 6000 1000 2000 -20000 -500 -9000 20000 500 -3000 20 0 0 5 0 0\n"
+    "ship 6 64 -16000 0 -6000 6000 1000 2000 -30000 -500 -9000 20000 500 -3000 20 0 0 5 0 0\n";
+/* Sections: the hull's middle piece 55 holds x -1,500..1,500 (the player's
+ * deck), 59 the cruiser's lane, 0 everything else. */
+static const char k_m1_secs[] =
+    "section 0 0 -40000 -30000 -40000 40000 30000 40000 0 0 0 2 55 59\n"
+    "section 55 0 -1500 -1000 -1500 1500 1000 1500 0 0 0 2 59 0\n"
+    "section 59 0 -40000 -2000 -9000 40000 2000 -3000 0 0 -6000 1 0\n";
+static const char k_m1_spec[] =
+    "{\"format\":\"acg1-mission-spec/1\",\"game\":\"moa\",\"slot\":1,\"name\":\"made-up m1\",\"detail\":\"full\","
+    "\"player\":{\"start\":{\"placement\":0,\"rides_lift\":58}},"
+    "\"units\":[{\"type\":2,\"kind\":\"cannon-20000\",\"wreck\":\"placement\",\"role\":\"enemy\"},"
+    "{\"type\":3,\"kind\":\"launcher\",\"wreck\":\"placement\",\"role\":\"enemy\"},"
+    "{\"type\":4,\"kind\":\"prop\",\"role\":\"prop\"},{\"type\":5,\"kind\":\"prop\",\"role\":\"prop\"},"
+    "{\"type\":6,\"kind\":\"aim-marker\",\"role\":\"ally\"}],"
+    "\"gimmicks\":[{\"sections\":[59,64],\"kind\":\"ship\",\"steer\":{\"toward_section\":55,"
+    "\"then\":{\"top_speed\":10,\"after_ticks\":30,\"push\":3,\"jitter\":500}}}],"
+    "\"effects\":[{\"kind\":\"wreck_smoke\",\"types\":[4,5]}],"
+    "\"events\":["
+    "{\"id\":\"intro\",\"when\":{\"ticks_after_load\":0},\"once\":true,\"do\":[{\"cutscene\":0}]},"
+    "{\"id\":\"warning\",\"when\":{\"ticks_after_control\":30},\"once\":true,\"do\":[{\"message\":25}]},"
+    "{\"id\":\"attackers_down\",\"when\":{\"destroyed\":[10,11,12]},\"once\":true,\"do\":[]},"
+    "{\"id\":\"repairs_soon\",\"when\":{\"ticks_after\":{\"event\":\"attackers_down\",\"ticks\":100}},\"once\":true,\"do\":[{\"message\":26}]},"
+    "{\"id\":\"repairs_done\",\"when\":{\"ticks_after\":{\"event\":\"attackers_down\",\"ticks\":660}},\"once\":true,\"do\":[{\"message\":27}]},"
+    "{\"id\":\"win\",\"once\":true,\"when\":{\"after_event\":\"repairs_done\",\"radio_idle\":true,"
+    "\"player_in_section\":[56,55,54],\"player_on_floor\":10},\"do\":[{\"message\":153,\"box\":200},{\"end\":\"complete\"}]},"
+    "{\"id\":\"fall\",\"when\":{\"after_event\":\"intro\",\"player_below_y\":256},\"once\":true,"
+    "\"do\":[{\"message\":158},{\"end\":\"failed\"}]},"
+    "{\"id\":\"hull_broken\",\"when\":{\"section_gone\":56},\"once\":true,\"do\":[]},"
+    "{\"id\":\"hull_lost\",\"when\":{\"ticks_after\":{\"event\":\"hull_broken\",\"ticks\":40}},\"once\":true,"
+    "\"do\":[{\"cutscene\":1},{\"end\":\"failed\"}]}],"
+    "\"cutscenes\":[{\"n\":0,\"ticks\":480,\"takes\":[10,11,12],"
+    "\"radio\":[{\"tick\":120,\"line\":22},{\"tick\":240,\"line\":23},{\"tick\":360,\"line\":24}],"
+    "\"sections\":[{\"tick\":360,\"section\":57,\"cmd\":1},{\"tick\":360,\"section\":58,\"cmd\":0}]},"
+    "{\"n\":1,\"ticks\":300,\"takes\":[],\"radio\":[{\"tick\":170,\"line\":158}]}]}";
+
+/* The made-up m1: the player on the lift (game x 0, 870 down: inside the
+ * hull), guns 10-12 on the cruiser, wrecks 13-15 waiting, markers 7-9. */
+/* Steps with the player kept alive (the guns fire at it). */
+static void m1_step(int n) { for (int i = 0; i < n; ++i) { b.f[0].ap = b.f[0].ap_max; step(1); } }
+
+static void m1_setup(void) {
+    solo(0, 0);
+    b.f[0].ac.y = b.f[0].ac.py = b.f[0].ac.sy = 870 * 64;
+    add(10, 2, -9000, 0, -6000, 8000, 400, 59, 0);
+    add(11, 2, -9500, 0, -6000, 8000, 400, 59, 0);
+    add(12, 3, -8500, 0, -6000, 8000, 240, 59, 0);
+    add(13, 4, -16000, 0, -6000, 100, 0, 59, 0xC0);
+    add(14, 4, -16000, 0, -6500, 100, 0, 59, 0xC0);
+    add(15, 5, -16000, 0, -7000, 100, 0, 59, 0xC0);
+    rec(10)->arg2 = 14; rec(11)->arg2 = 13; rec(12)->arg2 = 15;
+    for (int r = 7; r <= 9; ++r) { add(r, 6, (r - 8) * 3000, 0, 0, 0, 0, 0, 0); rec(r)->ap = rec(r)->ap_max = 0; }
+    acr_gen1_gimmicks_parse(k_m1_gim, &b.gim);
+    acr_gen1_mission_start_spec(&b, 1, &spec, &secs);
+}
+
+static void test_m1_pieces(void) {
+    char err[64];
+    EXPECT(acr_gen1_sections_parse(k_m1_secs, &secs) == 3);
+    EXPECT(acr_gen1_mspec_parse(k_m1_spec, strlen(k_m1_spec), &spec, err, sizeof err));
+    EXPECT(spec.notes == 0);
+    EXPECT(spec.rides_lift == 58 && spec.steer.on && spec.steer.ships == 2 && spec.steer.toward == 55 &&
+           spec.steer.top == 10 && spec.steer.after == 30 && spec.steer.push == 3 && spec.steer.jitter == 500);
+    EXPECT(spec.cuts == 2 && spec.cut[0].radios == 3 && spec.cut[0].secs == 2 && spec.cut[1].radios == 1);
+    EXPECT(spec.wreck_smoke == ((1u << 4) | (1u << 5)));
+    EXPECT(acr_gen1_mspec_kind(&spec, 6, NULL) == ACR_GEN1_KIND_AIM_MARKER && spec.unit[0].wreck && !spec.unit[2].wreck);
+
+    /* The start: the skipped intro opens the hatch for good and brings the
+     * lift up with the player on it; the lift then ignores the player. */
+    m1_setup();
+    m1_step(1);
+    const int lift = acr_gen1_lift_find(&b.gim, 58), hatch = acr_gen1_door_find(&b.gim, 57);
+    EXPECT(lift >= 0 && hatch >= 0 && b.gim.lift[lift].locked);
+    EXPECT(b.gim.door[hatch].state == 6);                         /* 60 ticks of 120 left: open */
+    EXPECT(b.gim.lift[lift].centre[1] + b.gim.lift[lift].offset[1] < 100);   /* most of the way up */
+    EXPECT(b.f[0].ac.y / 64 < 100);                                /* carried up with it */
+    EXPECT(rec(10)->active && rec(11)->active && rec(12)->active);  /* the intro takes the guns */
+    EXPECT(said(151) && said(22) && said(23) && said(24));          /* the briefing, after the start's line */
+    m1_step(200);
+    EXPECT(rec(7)->ghost && rec(7)->active && rec(7)->team == 0 && rec(7)->ap > 0);   /* joined with its section */
+    EXPECT(b.gim.lift[lift].offset[1] == -875 && b.gim.lift[lift].way == 0);   /* arrived, and stays up */
+    EXPECT(!b.mission.end_ticks);                                  /* not "in the sea" */
+    /* Aim markers: the player's side can't lock or hit them. */
+    acr_gen1_battle_retarget(&b);
+    {
+        const int t = acr_gen1_battle_target_any(&b, 0);
+        EXPECT(t < ACR_GEN1_MAX_FIGHTERS || !b.unit[t - ACR_GEN1_MAX_FIGHTERS].ghost);
+        for (int r = 7; r <= 9; ++r) EXPECT(acr_gen1_battle_locks_on(&b, 0, ACR_GEN1_UNIT((int)(rec(r) - b.unit))) == 0);
+    }
+
+    /* The cruiser steers alongside the middle piece and stays there. */
+    int32_t far = 0;
+    for (int t = 0; t < 3000; ++t) {
+        m1_step(1);
+        const acr_gen1_ship *c = &b.gim.ship[0];
+        const int32_t cx = c->centre[0] + c->offset[0];
+        if (b.mission.run.steer >= 30 && (cx < 0 ? -cx : cx) > far) far = cx < 0 ? -cx : cx;
+    }
+    EXPECT(b.mission.run.steer == 30 && b.gim.ship[0].top[0] == 10 && b.gim.ship[1].top[0] == 10);
+    EXPECT(far > 0 && far < 1500);
+    EXPECT(b.gim.ship[0].acc[0] == 3 || b.gim.ship[0].acc[0] == -3);
+
+    /* Wrecks: a gun destroyed leaves its wreck where it stood, smoking. */
+    rec(10)->x = ACR_GX(-1234) * 64;
+    kill(10);
+    m1_step(1);
+    EXPECT(rec(14)->active && rec(14)->x == rec(10)->x && rec(14)->z == rec(10)->z && rec(14)->smoke && !rec(13)->active);
+    EXPECT(rec(10)->arg2 == 255);
+    kill(11); kill(12);
+    m1_step(1);
+    EXPECT(rec(13)->active && rec(15)->active && rec(15)->smoke);
+    EXPECT(said(26) == 0);
+    m1_step(100);
+    EXPECT(said(26));
+    m1_step(560);
+    EXPECT(said(27));
+    /* The win: line 27 done, the player in a hull section and on the floor
+     * (in the air above the deck doesn't count). */
+    for (int t = 0; t < 4000 && b.mission.run.radio >= 0; ++t) {
+        b.f[0].ac.y = b.f[0].ac.py = b.f[0].ac.sy = -300 * 64;
+        b.f[0].ac.vy = 0;
+        m1_step(1);
+    }
+    b.f[0].ac.y = b.f[0].ac.py = b.f[0].ac.sy = -300 * 64;
+    b.f[0].ac.vy = 0;
+    m1_step(1);
+    EXPECT(!b.mission.end_ticks);
+    b.f[0].ac.y = b.f[0].ac.py = b.f[0].ac.sy = 0;
+    m1_step(1);
+    EXPECT(b.mission.end_ticks && !(b.mission.flags & ACR_GEN1_MISSION_FAIL) && said(153));
+
+    /* Mission 1's picker: the player counts four times closer than an aim
+     * marker, and is never picked while on the cruiser (section 59). */
+    {
+        solo(0, 0);
+        add(10, 2, 0, 0, -8000, 8000, 0, 0, 0);            /* unarmed: aims, never fires */
+        add(7, 6, 0, 0, 1000, 0, 0, 0, 0);
+        rec(7)->ap = rec(7)->ap_max = 0;
+        acr_gen1_mission_start_spec(&b, 1, &spec, &secs);
+        const int gun = (int)(rec(10) - b.unit), marker = ACR_GEN1_UNIT((int)(rec(7) - b.unit));
+        m1_step(60);
+        EXPECT(rec(10)->active && rec(7)->active);
+        /* player 8,000 away (counts as 2,000), marker 9,000: the player */
+        m1_step(32);
+        EXPECT(b.unit[gun].target == 0);
+        /* the player on the cruiser's lane (59), 3,000 away: the marker */
+        b.f[0].ac.z = b.f[0].ac.pz = b.f[0].ac.sz = -5000 * 64;
+        m1_step(32);
+        EXPECT(b.mission.run.player_section == 59 && b.unit[gun].target == marker);
+        /* back on the hull, farther than four times the marker: the marker */
+        b.f[0].ac.z = b.f[0].ac.pz = b.f[0].ac.sz = 1000 * 64;
+        rec(7)->z = rec(7)->pz = -6000 * 64;              /* the marker 2,000 away; the player 9,000 (counts 2,250) */
+        m1_step(32);
+        EXPECT(b.unit[gun].target == marker);
+    }
+
+    /* The fall: under the sea line, COM 158 and failed at once. */
+    m1_setup();
+    m1_step(100);
+    b.f[0].ac.x = ACR_GX(20000) * 64;                              /* off the hull, nothing under */
+    for (int t = 0; t < 10 && !b.mission.end_ticks; ++t) { b.f[0].ac.y = b.f[0].ac.py = b.f[0].ac.sy = 300 * 64; m1_step(1); }
+    EXPECT(b.mission.end_ticks && (b.mission.flags & ACR_GEN1_MISSION_FAIL) && said(158));
+
+    /* The hull: piece 56 broken -> 40 ticks -> cutscene 1's COM 158 and failed. */
+    m1_setup();
+    m1_step(100);
+    const int32_t at56[3] = { -3000, -100, 0 };
+    acr_gen1_gimmicks_hit(&b.gim, at56, 100, 30000);
+    m1_step(2);
+    EXPECT(!b.mission.end_ticks);
+    m1_step(38);
+    EXPECT(!b.mission.end_ticks);
+    m1_step(2);
+    EXPECT(b.mission.end_ticks && (b.mission.flags & ACR_GEN1_MISSION_FAIL) && said(158));
+}
+
 int main(void) {
     acr_gen1_world_mirror = 1;
     memset(&def, 0, sizeof def);
@@ -1085,6 +1271,8 @@ int main(void) {
         until_quiet();
         EXPECT(r->radio < 0 && !r->radio_waits);
     }
+
+    test_m1_pieces();
 
     if (failures) { printf("%d failure(s)\n", failures); return 1; }
     printf("gen1 mspec: all passed\n");

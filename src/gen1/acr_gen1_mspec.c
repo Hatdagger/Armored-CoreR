@@ -6,6 +6,7 @@
 
 #include "acr_gen1_battle.h"
 #include "acr_gen1_gimmick.h"
+#include "acr_gen1_stage.h"
 
 #define JSMN_STATIC
 #include "../third_party/jsmn/jsmn.h"
@@ -200,6 +201,13 @@ static void fail(reader *r, const char *msg) {
     r->bad = 1;
 }
 
+/* One number onto num[]. */
+static void push_num(reader *r, long v) {
+    acr_gen1_mspec *s = r->s;
+    if (s->nums >= ACR_GEN1_MSPEC_NUMS) { fail(r, "too many numbers"); return; }
+    s->num[s->nums++] = (int16_t)v;
+}
+
 /* A number or a list of numbers into num[]: returns its first, *count. */
 static uint16_t numbers(reader *r, int i, uint8_t *count) {
     acr_gen1_mspec *s = r->s;
@@ -282,6 +290,7 @@ static int cond_key(reader *r, int k) {
     SIMPLE("timer_left_le", ACR_MSC_TIMER_LEFT_LE)
     SIMPLE("radio_showing", ACR_MSC_RADIO_SHOWING)
     SIMPLE("hook_event", ACR_MSC_HOOK_EVENT)
+    SIMPLE("player_on_floor", ACR_MSC_PLAYER_ON_FLOOR)
 #undef SIMPLE
     if (tok_is(r, k, "all_destroyed")) return new_cond(r, ACR_MSC_ALL_DESTROYED);
     if (tok_is(r, k, "radio_idle")) return new_cond(r, ACR_MSC_RADIO_IDLE);
@@ -427,6 +436,7 @@ static const kind_name k_kinds[] = {
     { "mt-short-b", ACR_GEN1_KIND_MT_SHORT_B }, { "turret-burst", ACR_GEN1_KIND_TURRET_BURST },
     { "turret-single", ACR_GEN1_KIND_TURRET_SINGLE },
     { "mt-7000", ACR_GEN1_KIND_MT_7000 },    /* enemy-units.md 8c: the light MT, same fire rule as the platform MT brain */
+    { "aim-marker", ACR_GEN1_KIND_AIM_MARKER },   /* enemy-units.md 8a, "Mission 1's own target picker" */
 };
 static const char *const k_roles[] = { "enemy", "target", "ally", "prop", "vehicle", "cutscene" };
 
@@ -453,7 +463,9 @@ int acr_gen1_mspec_parse(const char *json, size_t len, acr_gen1_mspec *out, char
     out->slot = (uint8_t)tok_int(&r, get(&r, 0, "slot"), 0);
     tok_str(&r, get(&r, 0, "name"), out->name, sizeof out->name);
     out->full = tok_is(&r, get(&r, 0, "detail"), "full");
-    out->player_start = (uint8_t)tok_int(&r, get(&r, get(&r, get(&r, 0, "player"), "start"), "placement"), 0);
+    const int start = get(&r, get(&r, 0, "player"), "start");
+    out->player_start = (uint8_t)tok_int(&r, get(&r, start, "placement"), 0);
+    out->rides_lift = (int16_t)tok_int(&r, get(&r, start, "rides_lift"), -1);
 
     int v = get(&r, 0, "units");
     if (v >= 0 && t[v].type == JSMN_ARRAY) {
@@ -470,6 +482,8 @@ int acr_gen1_mspec_parse(const char *json, size_t len, acr_gen1_mspec *out, char
             const int role = get(&r, k, "role");
             for (size_t j = 0; role >= 0 && j < sizeof k_roles / sizeof k_roles[0]; ++j)
                 if (tok_is(&r, role, k_roles[j])) u->role = (uint8_t)j;
+            const int wr = get(&r, k, "wreck");
+            u->wreck = (uint8_t)(wr >= 0 && tok_is(&r, wr, "placement"));
         }
     }
     v = get(&r, 0, "cutscenes");
@@ -481,6 +495,29 @@ int acr_gen1_mspec_parse(const char *json, size_t len, acr_gen1_mspec *out, char
             out->cut[out->cuts].ticks = (uint16_t)tok_int(&r, get(&r, k, "ticks"), 0);
             out->cut[out->cuts].first = numbers(&r, get(&r, k, "takes"), &n);
             out->cut[out->cuts].count = n;
+            /* What a skipped cutscene leaves behind: its radio lines and its
+             * map section commands (track words 1009, mission-spec.md 3.8). */
+            int l = get(&r, k, "radio");
+            out->cut[out->cuts].radio_first = out->nums;
+            if (l >= 0 && t[l].type == JSMN_ARRAY) {
+                int e2 = l + 1;
+                for (int j = 0; j < t[l].size && out->cut[out->cuts].radios < 255; ++j, e2 = skip(&r, e2)) {
+                    push_num(&r, tok_int(&r, get(&r, e2, "tick"), 0));
+                    push_num(&r, tok_int(&r, get(&r, e2, "line"), 0));
+                    ++out->cut[out->cuts].radios;
+                }
+            }
+            l = get(&r, k, "sections");
+            out->cut[out->cuts].sec_first = out->nums;
+            if (l >= 0 && t[l].type == JSMN_ARRAY) {
+                int e2 = l + 1;
+                for (int j = 0; j < t[l].size && out->cut[out->cuts].secs < 255; ++j, e2 = skip(&r, e2)) {
+                    push_num(&r, tok_int(&r, get(&r, e2, "tick"), 0));
+                    push_num(&r, tok_int(&r, get(&r, e2, "section"), -1));
+                    push_num(&r, tok_int(&r, get(&r, e2, "cmd"), 0));
+                    ++out->cut[out->cuts].secs;
+                }
+            }
             ++out->cuts;
         }
     }
@@ -490,7 +527,38 @@ int acr_gen1_mspec_parse(const char *json, size_t len, acr_gen1_mspec *out, char
         for (int e = 0; e < t[v].size; ++e, k = skip(&r, k)) {
             const int kind = get(&r, k, "kind");
             if (kind >= 0 && tok_is(&r, kind, "smoke_emitter")) out->smoke_wrecks = 1;
+            else if (kind >= 0 && tok_is(&r, kind, "wreck_smoke")) {
+                const int ty = get(&r, k, "types");
+                if (ty >= 0 && t[ty].type == JSMN_ARRAY) {
+                    int e2 = ty + 1;
+                    for (int j = 0; j < t[ty].size; ++j, e2 = skip(&r, e2)) {
+                        const long type = tok_int(&r, e2, -1);
+                        if (type >= 0 && type < 32) out->wreck_smoke |= 1u << type;
+                    }
+                }
+            }
             else if (kind >= 0) { char name[24]; tok_str(&r, kind, name, sizeof name); note(&r, "fx:", name); }
+        }
+    }
+    /* Gimmicks the runner plays: a ship's "steer". The rest (the hull, the
+     * hatch, the lift) are the map's own and run from its import. */
+    v = get(&r, 0, "gimmicks");
+    if (v >= 0 && t[v].type == JSMN_ARRAY) {
+        int k = v + 1;
+        for (int e = 0; e < t[v].size; ++e, k = skip(&r, k)) {
+            const int st = get(&r, k, "steer");
+            if (st < 0) continue;
+            const int secs = get(&r, k, "sections"), then = get(&r, st, "then");
+            if (secs < 0 || t[secs].type != JSMN_ARRAY || t[secs].size < 1) { note(&r, "gimmick:", "steer (no ships)"); continue; }
+            int e2 = secs + 1;
+            for (int j = 0; j < t[secs].size && out->steer.ships < 2; ++j, e2 = skip(&r, e2))
+                out->steer.ship[out->steer.ships++] = (int16_t)tok_int(&r, e2, -1);
+            out->steer.toward = (int16_t)tok_int(&r, get(&r, st, "toward_section"), -1);
+            out->steer.top = (int16_t)tok_int(&r, get(&r, then, "top_speed"), 0);
+            out->steer.after = (int16_t)tok_int(&r, get(&r, then, "after_ticks"), 0);
+            out->steer.push = (int16_t)tok_int(&r, get(&r, then, "push"), 0);
+            out->steer.jitter = (int16_t)tok_int(&r, get(&r, then, "jitter"), 0);
+            out->steer.on = out->steer.toward >= 0;
         }
     }
     /* Events: ids first (after_event may name a later one), then the rest. */
@@ -563,6 +631,12 @@ int acr_gen1_mspec_parse(const char *json, size_t len, acr_gen1_mspec *out, char
     }
     free(t);
     return !r.bad;
+}
+
+static int unit_wrecks(const acr_gen1_mspec *s, int type) {
+    for (int k = 0; k < s->units; ++k)
+        if (s->unit[k].type == type) return s->unit[k].wreck;
+    return 0;
 }
 
 int acr_gen1_mspec_kind(const acr_gen1_mspec *s, int type, int *role) {
@@ -718,6 +792,33 @@ static int player_at(const acr_gen1_battle *b, int32_t p[3]) {
     return 0;
 }
 
+/* The fighter player_at() reads, or -1. */
+static int player_fighter(const acr_gen1_battle *b) {
+    const int n = acr_gen1_battle_fighters(b);
+    for (int i = 0; i < n; ++i)
+        if (acr_gen1_battle_team(b, i) == 0 && b->f[i].ap > 0) return i;
+    return -1;
+}
+
+/* The player's feet within `reach` of the floor under them (either way, not
+ * reaching it): m1's win, 0x800A66A8, compares object +0x0A with +0x2C,
+ * which is the floor under the AC (acr_gen1_stage.h, 0x8007C964 /
+ * 0x800792BC). No floor found: not standing. No stage (tests): the open
+ * floor at y = 0. */
+static int player_on_floor(const acr_gen1_battle *b, int32_t reach) {
+    const int i = player_fighter(b);
+    if (i < 0) return 0;
+    const acr_gen1_ac *ac = &b->f[i].ac;
+    int32_t fy = 0;
+    if (b->stage) {
+        const int32_t pos[3] = { ac->x / 64, ac->y / 64, ac->z / 64 };
+        if (!acr_gen1_stage_floor_probe(b->stage, pos, ACR_GEN1_STAGE_PROBE_HALF, ACR_GEN1_STAGE_BOX_HEIGHT,
+                                        ACR_GEN1_STAGE_AC_MASK, &fy)) return 0;
+    }
+    const int32_t d = ac->y / 64 - fy;
+    return d < reach && -d < reach;
+}
+
 static int cond(acr_gen1_battle *b, int ci) {
     const acr_gen1_mission *m = &b->mission;
     const acr_gen1_mspec *s = m->spec;
@@ -743,7 +844,7 @@ static int cond(acr_gen1_battle *b, int ci) {
     case ACR_MSC_ALL_DESTROYED:
     case ACR_MSC_LEFT_BELOW: {
         int left = 0;
-        for (int u = 0; u < b->units; ++u) left += b->unit[u].record >= 4 && !gone(b, b->unit[u].record);
+        for (int u = 0; u < b->units; ++u) left += b->unit[u].record >= 4 && !b->unit[u].ghost && !gone(b, b->unit[u].record);
         return c->op == ACR_MSC_ALL_DESTROYED ? left == 0 : left < c->a;
     }
     case ACR_MSC_AP_ZERO: {
@@ -788,6 +889,7 @@ static int cond(acr_gen1_battle *b, int ci) {
         return c->a >= 0 && c->a < ACR_GEN1_POINTS && ((run->points_gone[c->a >> 5] >> (c->a & 31)) & 1);
     case ACR_MSC_POINT_USED: return run->used_point >= 0 && run->used_point == c->a;
     case ACR_MSC_HOOK_EVENT: return c->a >= 0 && c->a < 32 && ((run->hooks >> c->a) & 1);
+    case ACR_MSC_PLAYER_ON_FLOOR: return player_on_floor(b, c->a);
     case ACR_MSC_TIMER_LEFT_LE: return m->clock && m->clock <= (uint32_t)c->a;
     case ACR_MSC_RADIO_IDLE: return run->radio < 0;
     case ACR_MSC_RADIO_SHOWING: return run->radio == c->a;
@@ -802,6 +904,50 @@ static void end_mission(acr_gen1_mission *m, int failed) {
     m->end_ticks = 100;
 }
 
+/* Command 0x8200 + cmd to map section `section` (the map's script, or a
+ * cutscene's track word 1009). Doors (map 0 0x800A1FD4): 0 open, 1 unlock
+ * and open for good, 2 close. Lifts (m1 0x800A4570, m18 0x800A1E54): only
+ * 0x8200 itself, a flip (0x800A44D0); other commands do nothing. Then, for
+ * a skipped cutscene, the part moves on by `ahead` ticks (the ticks left in
+ * the cutscene after the command), carrying who stands on the spec's
+ * rides_lift lift. */
+static void section_cmd(acr_gen1_battle *b, int section, int cmd, int ahead) {
+    acr_gen1_gimmicks *g = &b->gim;
+    const int d = acr_gen1_door_find(g, section);
+    if (d >= 0) {
+        if (cmd == 1) { if (g->door[d].state < 4) acr_gen1_door_unlock(g, d); }   /* already for good: left as it is */
+        else acr_gen1_door_set_state(g, d, cmd == 2 ? 2 : 1);
+        if (ahead > 0) acr_gen1_door_run(g, d, ahead);
+        return;
+    }
+    const int l = acr_gen1_lift_find(g, section);
+    if (l < 0) return;
+    if (cmd == 0) acr_gen1_lift_flip(&g->lift[l]);
+    if (ahead <= 0) return;
+    /* Who rides it: the player's side standing over it (x / z; the game's
+     * rider is whoever is on its area, 0x800785E8). Only the spec's
+     * rides_lift: elsewhere a skipped cutscene doesn't move ACs. */
+    uint8_t ride[ACR_GEN1_MAX_FIGHTERS] = { 0 };
+    const int n = acr_gen1_battle_fighters(b);
+    if (b->mission.spec && b->mission.spec->rides_lift == section)
+        for (int k = 0; k < n && k < ACR_GEN1_MAX_FIGHTERS; ++k) {
+            const acr_gen1_ac *ac = &b->f[k].ac;
+            const acr_gen1_lift *lf = &g->lift[l];
+            const int32_t dx = ACR_GX(ac->x / 64) - (lf->centre[0] + lf->offset[0]), dz = ac->z / 64 - (lf->centre[2] + lf->offset[2]);
+            const int32_t r = lf->size_xz / 2 + ACR_GEN1_STAGE_BOX_HALF;
+            ride[k] = (uint8_t)(acr_gen1_battle_team(b, k) == 0 && b->f[k].ap > 0 && dx >= -r && dx <= r && dz >= -r && dz <= r);
+        }
+    int32_t moved[3];
+    acr_gen1_lift_run(g, l, ahead, moved);
+    for (int k = 0; k < n && k < ACR_GEN1_MAX_FIGHTERS; ++k) {
+        if (!ride[k]) continue;
+        acr_gen1_ac *ac = &b->f[k].ac;
+        acr_gen1_ac_shift(ac, ACR_GX(moved[0] * 64), moved[2] * 64);
+        ac->y += moved[1] * 64; ac->py += moved[1] * 64; ac->sy += moved[1] * 64;
+        ac->vy = 0;
+    }
+}
+
 static void run_action(acr_gen1_battle *b, const acr_gen1_mspec_act *a) {
     acr_gen1_mission *m = &b->mission;
     const acr_gen1_mspec *s = m->spec;
@@ -812,11 +958,22 @@ static void run_action(acr_gen1_battle *b, const acr_gen1_mspec_act *a) {
         for (int k = 0; k < a->count; ++k) spawn(unit_of(b, s->num[a->first + k]));
         break;
     case ACR_MSA_CUTSCENE:
-        /* Skipped: what it takes is made at once (mission-spec.md 3.8). */
-        for (int c = 0; c < s->cuts; ++c)
-            if (s->cut[c].n == a->a)
-                for (int k = 0; k < s->cut[c].count; ++k)
-                    if (s->num[s->cut[c].first + k] >= 4) spawn(unit_of(b, s->num[s->cut[c].first + k]));
+        /* Skipped (mission-spec.md 3.8): what it takes is made at once, its
+         * radio lines are said in order (the message boxes queue them: they
+         * show one after another once control starts, where the game shows
+         * them over the film), and its map section commands are sent, each
+         * part moved on by the ticks the cutscene had left after it (m1:
+         * the hatch opens and the lift comes up with the player on it). */
+        for (int c = 0; c < s->cuts; ++c) {
+            if (s->cut[c].n != a->a) continue;
+            for (int k = 0; k < s->cut[c].count; ++k)
+                if (s->num[s->cut[c].first + k] >= 4) spawn(unit_of(b, s->num[s->cut[c].first + k]));
+            for (int k = 0; k < s->cut[c].radios; ++k) say(m, s->num[s->cut[c].radio_first + 2 * k + 1], 0);
+            for (int k = 0; k < s->cut[c].secs; ++k) {
+                const int16_t *w = &s->num[s->cut[c].sec_first + 3 * k];
+                section_cmd(b, w[1], w[2], (int)s->cut[c].ticks - w[0]);
+            }
+        }
         break;
     case ACR_MSA_END: end_mission(m, a->a); break;
     case ACR_MSA_SET_FLAG: run->flags |= (uint16_t)(1u << a->a); break;
@@ -837,13 +994,7 @@ static void run_action(acr_gen1_battle *b, const acr_gen1_mspec_act *a) {
         if (a->a) say(m, a->a, 0);
         break;
     case ACR_MSA_SECTION_COMMAND:
-        for (int k = 0; k < a->count; ++k) {
-            const int d = acr_gen1_door_find(&b->gim, s->num[a->first + k]);
-            if (d < 0) continue;
-            /* 0x8200 + k: 0 open, 1 open and unlock (for good), 2 close */
-            if (a->a == 1) acr_gen1_door_unlock(&b->gim, d);
-            else acr_gen1_door_set_state(&b->gim, d, a->a == 2 ? 2 : 1);
-        }
+        for (int k = 0; k < a->count; ++k) section_cmd(b, s->num[a->first + k], a->a, 0);
         break;
     case ACR_MSA_REMOVE_POINT:
         if (a->a >= 0 && a->a < ACR_GEN1_POINTS) run->points_gone[a->a >> 5] |= 1u << (a->a & 31);
@@ -884,11 +1035,64 @@ void acr_gen1_mspec_start(acr_gen1_battle *b, const acr_gen1_mspec *spec, const 
         un->kind = (uint8_t)acr_gen1_mspec_kind(spec, un->type, &role);
         acr_gen1_unit_set_kind(b, u, spec->slot, un->kind);
         if (role == ACR_GEN1_ROLE_ALLY) un->team = 0;
+        if (un->kind == ACR_GEN1_KIND_AIM_MARKER) {
+            un->ghost = 1;
+            un->brain = ACR_GEN1_BRAIN_NONE;
+            un->half = un->height = 0;
+            if (un->ap <= 0) un->ap = un->ap_max = 1;   /* its AP 0 on the disc; it is never hit */
+        }
         un->active = 0;
         un->wait = (un->pflags & ACR_GEN1_RECORD_LATE) ? ACR_GEN1_WAIT_HIDDEN : ACR_GEN1_WAIT_SECTION;
         un->home_x = un->x; un->home_y = un->y; un->home_z = un->z;
         un->home_yaw = un->yaw;
     }
+}
+
+void acr_gen1_mspec_gimmicks(acr_gen1_battle *b) {
+    acr_gen1_mission *m = &b->mission;
+    acr_gen1_mspec_run *run = &m->run;
+    const acr_gen1_mspec *s = m->spec;
+    acr_gen1_gimmicks *g = &b->gim;
+    if (!run->on || !s) return;
+    if (!run->gim_ready) {
+        run->gim_ready = 1;
+        /* The player's lift answers only the map's script (owner, 2026-12-02):
+         * riding it down in the fight would take the player under mission
+         * 1's sea line, and whether the game still lets the player use it
+         * isn't read. */
+        const int l = s->rides_lift >= 0 ? acr_gen1_lift_find(g, s->rides_lift) : -1;
+        if (l >= 0) g->lift[l].locked = 1;
+    }
+    if (!s->steer.on || m->end_ticks) return;
+    /* The steering (m1 0x800A6058-0x800A615C). Section x = the runtime
+     * section's +0x10: a ship's centre plus how far it sailed; the target is
+     * a hull piece (a breakable, which stays put) or any section. */
+    int ship[2], ships = 0;
+    for (int k = 0; k < s->steer.ships; ++k) {
+        int i = -1;
+        for (int j = 0; j < g->ships; ++j) if (g->ship[j].game_area == s->steer.ship[k]) i = j;
+        if (i >= 0) ship[ships++] = i;
+    }
+    if (!ships || g->ship[ship[0]].game_area != s->steer.ship[0]) return;
+    int32_t tx;
+    const int br = acr_gen1_breakable_find(g, s->steer.toward);
+    if (br >= 0) tx = g->breakable[br].centre[0];
+    else if (m->sections && s->steer.toward < ACR_GEN1_SECTIONS && m->sections->s[s->steer.toward].used)
+        tx = m->sections->s[s->steer.toward].centre[0];
+    else return;
+    const acr_gen1_ship *cruiser = &g->ship[ship[0]];
+    const int32_t cx = cruiser->centre[0] + cruiser->offset[0];
+    if (!run->steer) {
+        if (cx < tx) return;                       /* 0x800A6134: not there yet */
+        run->steer = 1;
+        for (int k = 0; k < ships; ++k) g->ship[ship[k]].top[0] = s->steer.top;   /* data +0 */
+        return;
+    }
+    if (run->steer < s->steer.after) { ++run->steer; return; }
+    /* 0x80015168(n): (rand() + rand() - 0x8000) x n >> 15, -n..n. */
+    const int32_t r = (int32_t)(((int64_t)(acr_gen1_battle_rand(b) + acr_gen1_battle_rand(b) - 0x8000) * s->steer.jitter) >> 15);
+    const int16_t push = (int16_t)(tx < cx + r ? -s->steer.push : s->steer.push);
+    for (int k = 0; k < ships; ++k) g->ship[ship[k]].acc[0] = push;   /* data +6 */
 }
 
 void acr_gen1_mspec_radio(acr_gen1_battle *b, int line, int box) {
@@ -1018,12 +1222,36 @@ void acr_gen1_mspec_tick(acr_gen1_battle *b) {
     for (int u = 0; u < b->units; ++u)
         if ((b->unit[u].pflags & ACR_GEN1_RECORD_RESPAWN) && b->unit[u].record >= 4 && b->unit[u].down && !b->unit[u].active)
             respawn(b, u);
+    /* Wrecks (m1 0x800A3220 / 0x800A376C -> engine 0x8007ECEC): a destroyed
+     * gun of a "wreck" kind makes placement arg2 (object +0x106) where it
+     * stands, its angles too, unless arg2 is 255; it rides what the gun
+     * rode (the cruiser). Made once: arg2 is then set to 255. */
+    for (int u = 0; u < b->units; ++u) {
+        acr_gen1_unit *gun = &b->unit[u];
+        if (!gun->down || gun->arg2 == 255 || gun->arg2 == 0xFFFF || !unit_wrecks(s, gun->type)) continue;
+        const int w = gun->arg2;
+        gun->arg2 = 255;
+        acr_gen1_unit *wr = unit_of(b, w);
+        if (!wr || !wr->wait || wr->down) continue;
+        const int wi = (int)(wr - b->unit);
+        wr->x = wr->px = wr->home_x = gun->x; wr->y = wr->py = wr->home_y = gun->y; wr->z = wr->pz = wr->home_z = gun->z;
+        wr->yaw = wr->home_yaw = gun->yaw;
+        if (wi < (int)sizeof b->gim.rider) b->gim.rider[wi] = u < (int)sizeof b->gim.rider ? b->gim.rider[u] : 0;
+        spawn(wr);
+    }
     spawn_by_section(b);
     watchers_tick(b);
     /* Destroyed guns keep smoking (an effects entry "smoke_emitter"). */
     if (s->smoke_wrecks)
         for (int u = 0; u < b->units; ++u)
             if (b->unit[u].down && (b->unit[u].kind == ACR_GEN1_KIND_CANNON)) b->unit[u].smoke = 1;
+    /* Wrecks of the types in "wreck_smoke" smoke while they stand (the
+     * platform draws it every 8th tick within 12,000, as mission 15's). */
+    if (s->wreck_smoke)
+        for (int u = 0; u < b->units; ++u) {
+            acr_gen1_unit *un = &b->unit[u];
+            if (un->type < 32 && ((s->wreck_smoke >> un->type) & 1)) un->smoke = (uint8_t)(un->active && !un->down);
+        }
     /* The mission clock (0x80090FD8): at 1 tick left its line and its ending. */
     if (m->clock && !run->frozen) {
         if (m->clock == 1) {

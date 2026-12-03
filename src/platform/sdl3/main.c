@@ -2566,6 +2566,7 @@ int main(int argc, char **argv) {
                                        : ACR_GEN1_CRUISE_HEAVY_PCT);                    \
     } while (0)
     #define SETUP_FIGHTERS() do {                                                         \
+        battle.gim.stage = 0;   /* the map's moving parts read afresh, all shut (a retry kept the last fight's) */ \
         for (int i_ = 0; i_ < acr_gen1_battle_fighters(&battle); ++i_) SETUP_FIGHTER(i_); \
         battle.targeted = 0;                                                              \
         if (battle.count > 2) coop_spawn(&battle);                                        \
@@ -2580,6 +2581,12 @@ int main(int argc, char **argv) {
                         ? g_stage_id : -1, &battle,                                       \
                         g_stage_on ? &g_stage.collision : NULL);                          \
         mission_hidden_parts(&battle);                                                    \
+        /* A spec whose player starts on a lift (m1, rides_lift): placement 0, \
+         * on the lift inside the hull; the skipped intro raises it (mspec). */ \
+        if (g_stage_on && demo_units_spec() && demo_units_spec()->rides_lift >= 0 &&     \
+            g_stage.record0_ok && battle.mission.run.on)                                  \
+            spot_spawn(P, def, &(acr_gen1_mission_spot){ g_stage.record0[0], g_stage.record0[1], \
+                                                         g_stage.record0[2], (uint16_t)g_stage.record0[3] }); \
         /* Armored-CoreR missions: the variant's rule, and P4 Alternate layout's          \
          * starts and drones (acr_gen1_missions.h). */                                    \
         g_mission_units.objects = 0;                                                      \
@@ -5709,7 +5716,7 @@ int main(int argc, char **argv) {
                 }
                 for (int u = 0; u < battle.units && hs.others < BATTLE_HUD_MAX_OTHERS; ++u) {   /* mission units */
                     const acr_gen1_unit *un = &battle.unit[u];
-                    if (!un->active || un->down || un == tun) continue;
+                    if (!un->active || un->down || un->ghost || un == tun) continue;
                     hs.other[hs.others].dx = (un->x - ac.sx) / 64;
                     hs.other[hs.others].dz = (un->z - ac.sz) / 64;
                     hs.other[hs.others].up = -(un->y - ac.sy) / 64;

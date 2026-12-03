@@ -2,6 +2,27 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-02: Mission 1's runner pieces: lift start, cruiser steering, wrecks, aim markers, its picker (chat 4h)
+
+**Why.** Defend Submarine (mission 1) was read in full (ACG1PLUS PR #60), but its spec can't be played until the
+runner has its pieces. This adds all of them except the helicopter (next job). Details and disc addresses:
+`docs/missions/RUNNER.md`, "Built in chat 4h".
+
+**What changes in play.** Nothing yet in the missions played by default: mission 1's spec is still an outline, so
+its hand-written rules play. New for every spec: skipped cutscenes now say their radio lines and send their map
+section commands (none of the current full specs lists any), `section_command` also flips lifts, and kind rules can
+use mission 1's picker. The platform now joins model-less aim markers when a spec asks for them, and reads
+placement 0 on every mission map (used only for a spec with `rides_lift`).
+
+**Also fixed.** A retry on the same mission map kept the last fight's moving parts (open doors, sailed ships, a
+broken hull); every fight start now reads them afresh (`SETUP_FIGHTERS` clears `battle.gim.stage`). Mission 1 needs
+this: its intro flips the lift, which would send an already raised lift back down.
+
+**Owner decisions (2026-12-02).** Mission 1 starts on the raised lift with the hatch open (the state the disc
+leaves when control starts); the lift is locked for the fight.
+
+**Way back.** Revert the PR. The lift lock alone: drop the `locked` tests in `acr_gen1_gimmick.c`.
+
 ## 2026-12-02: Hits no longer drawn on an AC standing beside the wall that stopped the shot
 
 **Why.** Player report: attacks looked like they went through walls when standing beside one. No damage

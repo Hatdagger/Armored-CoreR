@@ -514,6 +514,9 @@ typedef struct acr_gen1_unit {
      * (acr_gen1_unit_set_kind), ticks since it was made, a wreck that keeps
      * smoking (drawn by the platform). */
     uint8_t  kind, rule, smoke;
+    /* An aim marker (ACR_GEN1_KIND_AIM_MARKER): no body. Units' pickers can
+     * choose it; shots, blasts, blades, locks, bodies and the radar pass it. */
+    uint8_t  ghost;
     /* Smoke and burn from hits (ACR_GEN1_UNIT_BURN_SHIFT): steps of smoke
      * left (+0x3A), burn steps left (+0x3C) and AP lost each (+0x3E). */
     uint16_t smoke_steps, burn_steps, burn_ap;
@@ -729,6 +732,8 @@ int acr_gen1_knockback_level(uint16_t impact, uint8_t stability);
 /* One step; in[] and act[] hold one entry per fighter. */
 void acr_gen1_battle_step(acr_gen1_battle *b, const acr_gen1_input in[], const acr_gen1_actions act[]);
 
+/* The battle's own random numbers, 0..32767 (b->rng; rollback carries it). */
+int32_t acr_gen1_battle_rand(acr_gen1_battle *b);
 /* Fighters in the fight (count, or 2). */
 int acr_gen1_battle_fighters(const acr_gen1_battle *b);
 /* Fighter i's team: its team field, or i in the old two-AC fight. */

@@ -247,11 +247,12 @@ int acr_gen1_gimmicks_blade(acr_gen1_gimmicks *g, const int32_t player[3], int32
         const int32_t z[3] = { 0, 0, 0 };
         if (box_touch(b->centre, z, b->size_xz, b->size_y, p, radius + reach, height + 2 * reach)) {
             const int j = acr_gen1_lift_find(g, b->lift);
-            if (j >= 0) { acr_gen1_lift_flip(&g->lift[j]); took = 1; }
+            if (j >= 0 && !g->lift[j].locked) { acr_gen1_lift_flip(&g->lift[j]); took = 1; }
         }
     }
     for (int i = 0; i < g->lifts; ++i)
-        if (box_touch(g->lift[i].centre, g->lift[i].offset, g->lift[i].size_xz, g->lift[i].size_y, p, radius + reach,
+        if (!g->lift[i].locked &&
+            box_touch(g->lift[i].centre, g->lift[i].offset, g->lift[i].size_xz, g->lift[i].size_y, p, radius + reach,
                       height + 2 * reach)) {
             acr_gen1_lift_flip(&g->lift[i]);
             took = 1;
@@ -299,6 +300,21 @@ static int door_move(acr_gen1_door *d, int32_t out[3]) {
         return 2;
     }
     return 1;
+}
+
+void acr_gen1_door_run(acr_gen1_gimmicks *g, int i, int ticks) {
+    if (i < 0 || i >= g->doors) return;
+    int pieces[1 + ACR_GEN1_DOOR_PARTNERS], n = 0;
+    pieces[n++] = i;
+    for (int k = 0; k < g->door[i].partners; ++k) {
+        const int j = by_area(g, g->door[i].partner[k]);
+        if (j >= 0 && j != i) pieces[n++] = j;
+    }
+    for (int t = 0; t < ticks; ++t)
+        for (int k = 0; k < n; ++k) {
+            int32_t step[3];
+            if (g->door[pieces[k]].ticks) door_move(&g->door[pieces[k]], step);
+        }
 }
 
 void acr_gen1_gimmicks_tick(acr_gen1_gimmicks *g, const int32_t player[3], int32_t radius, int32_t height,
@@ -413,6 +429,16 @@ static void lift_move(acr_gen1_lift *l, int32_t out[3]) {
     for (int k = 0; k < 3; ++k) l->offset[k] += out[k];
 }
 
+void acr_gen1_lift_run(acr_gen1_gimmicks *g, int i, int ticks, int32_t moved[3]) {
+    moved[0] = moved[1] = moved[2] = 0;
+    if (i < 0 || i >= g->lifts) return;
+    for (int t = 0; t < ticks; ++t) {
+        int32_t step[3];
+        lift_move(&g->lift[i], step);
+        for (int k = 0; k < 3; ++k) moved[k] += step[k];
+    }
+}
+
 void acr_gen1_lifts_tick(acr_gen1_gimmicks *g, const int32_t player[3], int32_t radius, int32_t height,
                          int32_t (*move)[3]) {
     const int32_t one[1][3] = { { player[0], player[1], player[2] } };
@@ -428,7 +454,7 @@ void acr_gen1_lifts_tick_n(acr_gen1_gimmicks *g, const int32_t (*players)[3], in
         for (int k = 0; k < n_players && !near; ++k) near = box_touch(b->centre, z, b->size_xz, b->size_y, players[k], radius, height);
         if (near && !b->was_near) {
             const int j = acr_gen1_lift_find(g, b->lift);
-            if (j >= 0) acr_gen1_lift_flip(&g->lift[j]);
+            if (j >= 0 && !g->lift[j].locked) acr_gen1_lift_flip(&g->lift[j]);
         }
         b->was_near = (uint8_t)near;
     }
@@ -437,7 +463,7 @@ void acr_gen1_lifts_tick_n(acr_gen1_gimmicks *g, const int32_t (*players)[3], in
         int near = 0;
         for (int k = 0; k < n_players && !near; ++k)
             near = box_touch(l->centre, l->offset, l->size_xz, l->size_y, players[k], radius, height);
-        if (near && !l->was_near) acr_gen1_lift_flip(l);   /* 0x8100 from the player */
+        if (near && !l->was_near && !l->locked) acr_gen1_lift_flip(l);   /* 0x8100 from the player */
         l->was_near = (uint8_t)near;
         lift_move(l, move[i]);
     }
