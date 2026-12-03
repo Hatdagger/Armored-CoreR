@@ -12,21 +12,26 @@
 #include "sfx.h"
 #include "vs_screen.h"
 #include "partner_gate.h"
+#include "hangar_scene.h"
 
 #define SLOTS ACR_GEN1_ROGUE_SLOTS
 
-#define WHITE UI_WHITE
-#define DIM UI_DIM
-#define HILITE UI_HILITE
-#define GOOD UI_GOOD
-#define BAD UI_BAD
+/* GARAGE > ASSEMBLY's green CRT (user, 2026-12-02: Rogue Arena looks like
+ * the assembly screen; garage.c's POP_* colours). */
+#define WHITE 0x7d, 0xff, 0x7d       /* body text */
+#define DIM 0x4c, 0xc8, 0x56         /* labels */
+#define HILITE 0xd8, 0xff, 0xd8      /* names, the chosen row */
+#define GOOD 0xb8, 0xff, 0x9a
+#define BAD 0xff, 0x8a, 0x60
+#define AMBER 0xff, 0xc8, 0x50       /* what changes, messages */
 
 /* ---- state ---- */
 
 enum { RS_MENU, RS_HUB, RS_STAGES, RS_SWAP, RS_SWAP_ASK, RS_VS, RS_RESULT, RS_PRIZE, RS_PRIZE_ASK,
        RS_REROLL_ASK, RS_LOST, RS_CLEARED, RS_SPECS,
        RS_MODE,                                  /* SOLO / CO-OP */
-       RS_COOP };                                /* co-op's screens (rogue_coop.inc) */
+       RS_COOP,                                  /* co-op's screens (rogue_coop.inc) */
+       RS_START, RS_NOTICE, RS_PREP, RS_PREP_ASK, RS_LADDER };   /* 2026-12-02 rework (rogue_prep.inc) */
 
 /* The VS screen's strip of small boxes (AC1Recomp: MOA_VS_*). */
 enum { VM_DOWN, VM_YOU, VM_NEXT, VM_AHEAD };
@@ -83,7 +88,17 @@ static struct {
     acr_gen1_rogue *borrow;
     acr_gen1_rogue solo;
     char whose[24];
+    /* 2026-12-02 rework (rogue_prep.inc) */
+    int tab, ask_kind, notice_p, prep_garage, prep_ready;
+    uint8_t spare[160][2];
+    int spare_n;
 } R;
+
+static rogue_command prep_input(garage_action a);
+static const char *g_coop_hint;                   /* co-op's screens: their bottom line */
+static int prep_specs_n(void);
+static int prep_offer(acr_gen1_rogue_offer *o, int *fits);
+static void coop_side_changed(void);
 
 /* Co-op's screens (rogue_coop.inc, included at the end). */
 static void coop_open(void);
@@ -159,7 +174,7 @@ static int load_run(void) {
         const acr_gen1_rogue_world w = world();
         for (int i = 1; ok && i < SLOTS; ++i)
             if (r.slot[i].kind == ACR_GEN1_ROGUE_FOE && !acr_gen1_rogue_find(&w, r.slot[i].arena, r.slot[i].rank)) ok = 0;
-        if (ok) R.run = r;
+        if (ok) { R.run = r; R.run.saved_n = 0; }   /* saved parts are spares now: storage */
     }
     SDL_free(g);
     SDL_free(t);
@@ -223,8 +238,12 @@ static uint64_t fresh_seed(void) {
     return acr_gen1_rogue_next(&s);
 }
 
+static void prep_open(int tab);
+
+/* Where the run goes now: the start pick, the +P notice and the
+ * preparation after a win, or the hub. */
 static void to_hub(void) {
-    if (R.borrow && !acr_gen1_rogue_prize_due(&R.run)) {   /* a co-op player's prize screen is done */
+    if (R.borrow && !acr_gen1_rogue_prize_due(&R.run) && !R.run.start_pending) {   /* a co-op player's preparation is done */
         *R.borrow = R.run;
         R.run = R.solo;
         R.borrow = NULL;
@@ -232,16 +251,17 @@ static void to_hub(void) {
         coop_prize_done();
         return;
     }
-    R.screen = acr_gen1_rogue_prize_due(&R.run) ? RS_PRIZE : RS_HUB;
     R.cur = R.top = 0;
     R.alt = 0;
-    if (R.screen == RS_PRIZE) {
-        const acr_gen1_rogue_world w = world();
-        R.offers = acr_gen1_rogue_offers(&R.run, &w, R.offer);
-        while (R.cur < R.offers && (int32_t)R.offer[R.cur].cost > R.run.hangar.credits) ++R.cur;
+    if (R.run.over) { R.screen = RS_LOST; return; }
+    if (R.run.cleared) { R.screen = RS_CLEARED; return; }
+    if (R.run.start_pending) { R.screen = RS_START; return; }
+    if (acr_gen1_rogue_prize_due(&R.run)) {
+        if (R.notice_p > 0) { R.screen = RS_NOTICE; return; }
+        prep_open(0);
+        return;
     }
-    if (R.run.over) R.screen = RS_LOST;
-    if (R.run.cleared) R.screen = RS_CLEARED;
+    R.screen = RS_HUB;
 }
 
 static void new_arena(void) {
@@ -342,6 +362,7 @@ void rogue_fight_over(int result) {
         if (p && p->kind == ACR_GEN1_ROGUE_GHOST && p->rank < SLOTS && next_foe(&f))
             save_defeated_ghost(&f, R.run.ghost[p->rank].attempt, R.run.attempt);
         R.vic_ghost = next_is_ghost();
+        R.notice_p = 1 + R.run.income;            /* the +P notice */
         acr_gen1_rogue_won(&R.run);
         R.last_won = 1;
 #if ROGUE_VICTORY_SCREEN
@@ -369,6 +390,13 @@ garage_data rogue_garage_data(void) {
 }
 
 void rogue_garage_done(void) {
+    if (R.prep_garage) {                          /* back to PREPARATION > GARAGE */
+        R.prep_garage = 0;
+        R.screen = RS_PREP;
+        if (R.borrow) coop_side_changed();
+        else save_run();
+        return;
+    }
     save_run();
     R.screen = RS_HUB;
 }
@@ -406,16 +434,6 @@ static void offer_title(const acr_gen1_rogue_offer *o, char *name, size_t ns, ch
         SDL_strlcpy(name, pname(o->cat, o->index), ns);
         SDL_strlcpy(cat, cat_label(o->cat), cs);
         return;
-    }
-}
-
-static void lost_text(const acr_gen1_rogue_offer *o, int put, char *out, size_t size) {
-    out[0] = 0;
-    for (int s = 0; s < SLOT_COUNT; ++s) {
-        if (!(o->put_lost[put] & (1u << s))) continue;
-        const int cat = acr_gen1_slot_category((acr_gen1_slot)s);
-        const char *n = pname(cat, R.run.hangar.fitted[s]);
-        if (SDL_strlen(out) + SDL_strlen(n) + 3 < size) { if (out[0]) SDL_strlcat(out, ", ", size); SDL_strlcat(out, n, size); }
     }
 }
 
@@ -469,31 +487,8 @@ static rogue_command input(garage_action a) {
         }
         return RC_NONE;
     }
-    case RS_HUB:
-        R.cur = step(R.cur, HR_COUNT, a);
-        if (a == GA_CANCEL) { R.cur = HR_QUIT; return RC_NONE; }
-        if (a != GA_OK) return RC_NONE;
-        switch (R.cur) {
-        case HR_NEXT:
-            if (acr_gen1_rogue_check(&R.run, &R.cat)) { say("YOUR AC CAN'T SORTIE AS IT IS: CHECK THE GARAGE."); break; }
-            if (!R.nstages) { say("RE-IMPORT YOUR DISC: NO STAGES FOUND."); break; }
-            if (!prepare_fight()) { say("THE NEXT OPPONENT COULD NOT BE LOADED."); break; }
-            vs_start();
-            R.screen = RS_VS;
-            break;
-        case HR_SWAP:
-            if (!R.run.saved_n) { say("NO PARTS SAVED: TAKE A PRIZE AND SAVE IT FOR LATER."); break; }
-            R.screen = RS_SWAP; R.cur = 0; R.top = 0;
-            break;
-        case HR_STAGE:
-            R.screen = RS_STAGES;
-            R.cur = 0;
-            for (int i = 0; i < R.nstages; ++i) if (k_stage[R.stages[i]].id == stage_now()) R.cur = i;
-            break;
-        case HR_GARAGE: return RC_GARAGE;
-        default: save_run(); R.screen = RS_MENU; R.cur = 0; return RC_LEAVE;
-        }
-        return RC_NONE;
+    case RS_START: case RS_HUB: case RS_LADDER: case RS_NOTICE: case RS_PREP: case RS_PREP_ASK:
+        return prep_input(a);
     case RS_STAGES:
         R.cur = step(R.cur, R.nstages, a);
         if (a == GA_PREV_TAB || a == GA_NEXT_TAB) {   /* a stage at random */
@@ -501,11 +496,11 @@ static rogue_command input(garage_action a) {
             R.cur = (int)acr_gen1_rogue_below(&s, (uint32_t)R.nstages);
             a = GA_OK;
         }
-        if (a == GA_CANCEL) { R.screen = RS_HUB; R.cur = HR_STAGE; }
+        if (a == GA_CANCEL) { R.screen = RS_HUB; R.cur = 3; }
         if (a == GA_OK && R.nstages) {
             R.run.stage = (uint8_t)k_stage[R.stages[R.cur]].id;
             save_run();
-            R.screen = RS_HUB; R.cur = HR_STAGE;
+            R.screen = RS_HUB; R.cur = 3;           /* HB_STAGE */
         }
         return RC_NONE;
     case RS_SWAP:
@@ -619,8 +614,8 @@ static rogue_command input(garage_action a) {
         else { R.screen = RS_MENU; R.cur = 0; return RC_LEAVE; }
         return RC_NONE;
     case RS_SPECS: {
-        /* Up / down: the next prize (or saved part) with the windows open. */
-        const int n = R.specs_back == RS_PRIZE ? R.offers : R.run.saved_n;
+        /* Up / down: the next item with the windows open. */
+        const int n = R.specs_back == RS_PREP ? prep_specs_n() : R.specs_back == RS_PRIZE ? R.offers : R.run.saved_n;
         if (a == GA_UP || a == GA_DOWN) { if (n > 1) R.cur = step(R.cur, n, a); else R.snd = -2; }
         else if (a == GA_INFO || a == GA_CANCEL) R.screen = R.specs_back;
         else R.snd = -2;
@@ -664,78 +659,84 @@ rogue_command rogue_input(garage_action a) {
 
 #define PANEL_W 300.0f
 
+/* ---- the CRT window (garage.c's pop_back / pop_front) ---- */
+typedef struct { float wx, wy, ww, wh, cx, cy, cw, ch; } crt_geo;
+static crt_geo crt_get(float hud_w) {
+    crt_geo g;
+    g.ww = hud_w - 16 < 624 ? hud_w - 16 : 624;   /* a 4:3 window, also on a wide screen */
+    g.wx = (hud_w - g.ww) * 0.5f;
+    g.wy = 6; g.wh = 468;
+    g.cx = g.wx + 10; g.cy = g.wy + 32; g.cw = g.ww - 20; g.ch = g.wh - 32 - 36;
+    return g;
+}
+static void crt_back(float hud_w) {
+    const crt_geo g = crt_get(hud_w);
+    acr_hud_rect(0, 0, hud_w, 480, 4, 6, 5, 255, 1);
+    const uint8_t b0[4] = { 0xa8, 0xaa, 0xa6, 255 }, b1[4] = { 0x86, 0x88, 0x84, 255 };
+    hs_quad(g.wx, g.wy, g.ww, g.wh, b0, b1);
+    acr_hud_rect(g.wx, g.wy, g.ww, g.wh, 0x4d, 0x4f, 0x4b, 255, 0);
+    acr_hud_rect(g.wx + 1, g.wy + 1, g.ww - 2, g.wh - 2, 0x5d, 0x5f, 0x5b, 255, 0);
+    acr_hud_rect(g.cx - 4, g.cy - 4, g.cw + 8, g.ch + 8, 0x2a, 0x2c, 0x29, 255, 1);   /* the tube's rim */
+    acr_hud_rect(g.cx, g.cy, g.cw, g.ch, 0x04, 0x1a, 0x07, 255, 1);
+    const uint8_t gl0[4] = { 60, 220, 90, 40 }, gl1[4] = { 60, 220, 90, 0 };          /* the glow at the edges */
+    hs_quad(g.cx, g.cy, g.cw, 16, gl0, gl1);
+    hs_quad(g.cx, g.cy + g.ch - 16, g.cw, 16, gl1, gl0);
+}
+/* The title strip on the bezel: RAVEN NET // ROGUE ARENA > PAGE, P on the right. */
+static void crt_title(float hud_w, const char *page, const char *right) {
+    const crt_geo g = crt_get(hud_w);
+    char t[96];
+    if (page && page[0]) SDL_snprintf(t, sizeof t, "RAVEN NET // ROGUE > %s", page);
+    else SDL_snprintf(t, sizeof t, "RAVEN NET // ROGUE ARENA");
+    acr_hud_text_size(g.wx + 12, g.wy + 9, t, 13, 0x11, 0x12, 0x10, 255);
+    if (right && right[0]) acr_hud_text_size(g.wx + g.ww - 12 - 11.0f * (float)SDL_strlen(right), g.wy + 10, right, 11, 0x11, 0x12, 0x10, 255);
+}
+/* Over everything: scanlines, the slow sweep, the hints (or a message) on the bezel. */
+static void crt_front(float hud_w, const char *hint, const char *message) {
+    const crt_geo g = crt_get(hud_w);
+    for (float y = g.cy + 1; y < g.cy + g.ch; y += 3) acr_hud_line(g.cx, y, g.cx + g.cw, y, 0, 0, 0, 70);
+    const float u = (float)(SDL_GetTicks() % 4000u) / 4000.0f, band = 30;
+    const float by = g.cy - g.ch * 0.1f + g.ch * 1.2f * u;
+    const float y0 = by < g.cy ? g.cy : by, y1 = by + band > g.cy + g.ch ? g.cy + g.ch : by + band;
+    if (y1 > y0) acr_hud_rect(g.cx, y0, g.cw, y1 - y0, 120, 255, 150, 14, 1);
+    const float hy = g.cy + g.ch + 11;
+    if (message && message[0])
+        acr_hud_text_size(hud_w * 0.5f - 11.0f * (float)SDL_strlen(message) * 0.5f, hy, message, 11, 0x7a, 0x20, 0x10, 255);
+    else if (hint && hint[0])
+        acr_hud_text_size(hud_w * 0.5f - 10.0f * (float)SDL_strlen(hint) * 0.5f, hy + 1, hint, 10, 0x11, 0x12, 0x10, 255);
+}
+/* A pane: green edge, a little darker inside. */
 static void panel(float x, float y, float w, float h) {
-    ui_panel(x, y, w, h);
+    acr_hud_rect(x, y, w, h, 0x02, 0x10, 0x04, 160, 1);
+    acr_hud_rect(x, y, w, h, 0x2f, 0x8a, 0x38, 255, 0);
+    acr_hud_rect(x + 1, y + 1, w - 2, h - 2, 0x2f, 0x8a, 0x38, 90, 0);
+}
+/* A pop-up over the panes: dark, bright edge. */
+static void crt_popup(float x, float y, float w, float h) {
+    acr_hud_rect(x - 3, y - 3, w + 6, h + 6, 0x7d, 0xff, 0x7d, 40, 1);
+    acr_hud_rect(x, y, w, h, 0x02, 0x0c, 0x03, 245, 1);
+    acr_hud_rect(x, y, w, h, 0xd8, 0xff, 0xd8, 255, 0);
+    acr_hud_rect(x + 1, y + 1, w - 2, h - 2, 0x7d, 0xff, 0x7d, 255, 0);
+}
+/* The chosen row (garage.c's row_focus). */
+static void crt_focus(float x, float y, float w, float h) {
+    acr_hud_rect(x, y, w, h, 0x1f, 0x6b, 0x26, 255, 1);
+    acr_hud_rect(x, y, w, h, 0x7d, 0xff, 0x7d, 255, 0);
 }
 
 static void row(float x, float y, float w, const char *text, int selected, int dim) {
-    if (selected) ui_select(x - 8, y - 3, w, 14);
+    if (selected) crt_focus(x - 8, y - 3, w, 14);
     if (dim) acr_hud_text(x, y, text, DIM);
     else if (selected) acr_hud_text(x, y, text, HILITE);
     else acr_hud_text(x, y, text, WHITE);
-}
-
-/* The hub's background: the belt pattern of the player's rank, tiled
- * (AC1Recomp's hub tiles, karate belt colours as the player climbs). */
-static void background(float hud_w, int belt) {
-    if (belt < 0 || belt >= MOA_HUB_RANK_TILE_COUNT) belt = 0;
-    if (!R.tile_tex[belt]) {
-        static uint8_t rgba[64 * 64 * 4];
-        const uint16_t *clut = moa_hub_rank_clut[belt];
-        for (int i = 0; i < 64 * 64; ++i) {
-            const int idx = (moa_hub_rank_pix[belt][i / 2] >> ((i & 1) * 4)) & 15;
-            const uint16_t c = clut[idx];
-            /* 15-bit colour, brightened a little: the tiles were dimmed to
-             * sit behind the game's own menus. */
-            const int r = (c & 31) * 8 * 3 / 2, g = ((c >> 5) & 31) * 8 * 3 / 2, b = ((c >> 10) & 31) * 8 * 3 / 2;
-            rgba[i * 4 + 0] = (uint8_t)(r > 255 ? 255 : r);
-            rgba[i * 4 + 1] = (uint8_t)(g > 255 ? 255 : g);
-            rgba[i * 4 + 2] = (uint8_t)(b > 255 ? 255 : b);
-            rgba[i * 4 + 3] = c ? 255 : 0;
-        }
-        R.tile_tex[belt] = acr_render_texture(rgba, 64, 64, 1);
-    }
-    acr_hud_rect(0, 0, hud_w, 480, 8, 10, 14, 255, 1);
-    for (float y = 0; y < 480; y += 96)
-        for (float x = 0; x < hud_w; x += 96)
-            acr_hud_sprite(R.tile_tex[belt], 64, 64, 0, 0, 64, 64, x, y, 96, 96, 255, 255, 255, 255, ACR_HUD_ALPHA);
 }
 
 static int rank_now(void) { return SLOTS - R.run.wins; }
 
 static void header(float hud_w, const char *title) {
     char line[96] = "";
-    if (R.live) SDL_snprintf(line, sizeof line, "BALANCE %ld P", (long)R.run.hangar.credits);
-    ui_header(hud_w, "ROGUE ARENA", SDL_strcmp(title, "ROGUE ARENA") ? title : NULL, line);
-}
-
-static void foe_line(char *out, size_t size) {
-    acr_gen1_rogue_foe f;
-    if (!next_foe(&f)) { SDL_snprintf(out, size, "NO OPPONENT LEFT"); return; }
-    char n[48];
-    name_of(&f, n, sizeof n);
-    SDL_snprintf(out, size, "NEXT  RANK %d  %s%s", rank_now() - 1, n, next_is_ghost() ? "  (GHOST)" : "");
-}
-
-static void part_lines(float x, float y, const acr_gen1_rogue_offer *o) {
-    char line[96];
-    if (o->kind != ACR_GEN1_OFFER_PART && o->kind != ACR_GEN1_OFFER_SET) return;
-    const acr_gen1_catalog_part *p = &R.cat.part[o->cat][o->index];
-    SDL_snprintf(line, sizeof line, "WEIGHT %5u   ENERGY DRAIN %5u", (unsigned)p->stats.weight, (unsigned)p->stats.energy_drain);
-    acr_hud_text(x, y, line, WHITE);
-    const unsigned atk = R.info.attack[o->cat][o->index];
-    if (atk) { SDL_snprintf(line, sizeof line, "ATTACK %5u", atk); acr_hud_text(x, y + 14, line, WHITE); }
-    if (o->nput) {
-        char lost[80];
-        lost_text(o, 0, lost, sizeof lost);
-        SDL_snprintf(line, sizeof line, "REPLACES: %s", lost[0] ? lost : "NOTHING (AN EMPTY SLOT)");
-        acr_hud_text(x, y + 28, line, DIM);
-        if (o->nput > 1) {
-            lost_text(o, 1, lost, sizeof lost);
-            SDL_snprintf(line, sizeof line, "    OR: %s", lost[0] ? lost : "NOTHING");
-            acr_hud_text(x, y + 42, line, DIM);
-        }
-    }
+    if (R.live) SDL_snprintf(line, sizeof line, "%ld P", (long)R.run.hangar.credits);
+    crt_title(hud_w, SDL_strcmp(title, "ROGUE ARENA") ? title : NULL, line);
 }
 
 /* ---- shared drawing bits for the VS, victory and PART SPECS screens ---- */
@@ -1216,12 +1217,19 @@ static void totals_of(const uint8_t fitted[SLOT_COUNT], long *weight, int *legs_
 }
 
 static void specs_draw(float hud_w) {
-    acr_hud_rect(0, 0, hud_w, 480, 0, 0, 0, 170, 1);           /* the screen behind, greyed */
+    const crt_geo cg = crt_get(hud_w);
+    const float oy = cg.cy - 12;                                /* inside the CRT */
+    acr_hud_rect(cg.cx, cg.cy, cg.cw, cg.ch, 0, 0, 0, 170, 1);   /* the screen behind, greyed */
     const int from_prize = R.specs_back == RS_PRIZE;
     acr_gen1_rogue_offer o;
     SDL_zero(o);
     char head_r[32];
-    if (from_prize) {
+    if (R.specs_back == RS_PREP) {               /* PREPARATION: the shop or storage row */
+        int fits;
+        if (!prep_offer(&o, &fits)) return;
+        if (!fits) o.nput = 0;
+        SDL_snprintf(head_r, sizeof head_r, "%s %d OF %d", R.tab == 0 ? "SHOP" : "REPOSITORY", R.cur + 1, prep_specs_n());
+    } else if (from_prize) {
         if (R.cur >= R.offers) return;
         o = R.offer[R.cur];
         SDL_snprintf(head_r, sizeof head_r, "PRIZE %d OF %d", R.cur + 1, R.offers);
@@ -1237,17 +1245,17 @@ static void specs_draw(float hud_w) {
         SDL_snprintf(head_r, sizeof head_r, "SAVED %d OF %d", R.cur + 1, R.run.saved_n);
     }
     char line[160];
-    const float x0 = SDL_max(12.0f, hud_w * 0.5f - 410), wx = hud_w - 2 * x0;
-    panel(x0, 14, wx, 452);
-    text_at(x0 + 12, 22, "PART SPECS", 16, 255, 220, 120);
+    const float x0 = cg.cx + 4, wx = cg.cw - 8;
+    panel(x0, cg.cy + 2, wx, cg.ch - 4);
+    text_at(x0 + 12, oy + 22, "PART SPECS", 16, HILITE);
     if (o.kind != ACR_GEN1_OFFER_PART) {                        /* one window: what it does */
         char name[40], cat[96];
         offer_title(&o, name, sizeof name, cat, sizeof cat);
-        text_right(x0 + wx - 12, 26, head_r, 8, 150, 156, 170);
-        text_at(x0 + 24, 60, name, 16, 255, 255, 255);
+        text_right(x0 + wx - 12, oy + 26, head_r, 8, 150, 156, 170);
+        text_at(x0 + 24, oy + 60, name, 16, 255, 255, 255);
         SDL_snprintf(line, sizeof line, "%u P", (unsigned)o.cost);
-        text_right(x0 + wx - 24, 60, line, 16, 255, 196, 72);
-        float y = 92;
+        text_right(x0 + wx - 24, oy + 60, line, 16, 255, 196, 72);
+        float y = oy + 92;
         if (o.kind == ACR_GEN1_OFFER_OPTS) {
             static const char *const k_short[12] = { "MISSILES ON RADAR", "JAMS MISSILE LOCKS", "AUTO MISSILE FIRE",
                 "LESS IMPACT SHOCK", "LESS CANNON RECOIL", "MORE ENERGY OUTPUT", "FASTER LOCK-ON", "LESS SOLID DAMAGE",
@@ -1281,12 +1289,6 @@ static void specs_draw(float hud_w) {
                     for (int j = 0; j < R.specs->text_n[c][id]; ++j, y += 12) text_at(x0 + 36, y, R.specs->text[c][id][j], 8, 170, 176, 190);
                 y += 8;
             }
-            if (o.nput && o.put_lost[0]) {
-                char lost[80];
-                lost_text(&o, 0, lost, sizeof lost);
-                SDL_snprintf(line, sizeof line, "REPLACES %s (GONE FOR GOOD)", lost);
-                text_at(x0 + 24, y + 6, line, 8, 255, 90, 70);
-            }
         }
     } else {                                                    /* two windows */
         const int slot = o.nput ? o.put_slot[0] : (o.cat == ACR_GEN1_CAT_BACK ? ACR_GEN1_SLOT_BACK_L : -1);
@@ -1294,10 +1296,10 @@ static void specs_draw(float hud_w) {
         if (lslot < 0) for (int s = 0; s < SLOT_COUNT; ++s) if (acr_gen1_slot_category((acr_gen1_slot)s) == o.cat) { lslot = s; break; }
         const int lid = lslot >= 0 ? R.run.hangar.fitted[lslot] : ACR_GEN1_NO_PART;
         const int has_l = lid != ACR_GEN1_NO_PART && R.specs && R.specs->present[o.cat][lid];
-        const float cw = (wx - 36) * 0.5f, lx = x0 + 12, rx = x0 + 24 + cw, top = 50;
+        const float cw = (wx - 36) * 0.5f, lx = x0 + 12, rx = x0 + 24 + cw, top = oy + 50;
         panel(lx, top, cw, 250);
         panel(rx, top, cw, 250);
-        text_at(lx + 10, top + 8, o.nput >= 2 ? "FITTED NOW  LEFT" : "FITTED NOW", 8, 150, 156, 170);
+        text_at(lx + 10, top + 8, o.nput >= 2 ? "FITTED NOW  LEFT" : "FITTED NOW", 10, 150, 156, 170);
         text_at(rx + 10, top + 8, head_r, 8, 150, 156, 170);
         char tl[48], tr[48];
         SDL_snprintf(tl, sizeof tl, "%s  %s", cat_label(o.cat), has_l ? R.specs->type[o.cat][lid] : "");
@@ -1307,7 +1309,7 @@ static void specs_draw(float hud_w) {
         text_at(lx + 10, top + 42, tl, 8, 150, 156, 170);
         text_at(rx + 10, top + 42, tr, 8, 150, 156, 170);
         SDL_snprintf(line, sizeof line, "%u P", (unsigned)o.cost);
-        if (from_prize) text_right(rx + cw - 10, top + 22, line, 16, 255, 196, 72);
+        if (from_prize || R.specs_back == RS_PREP) text_right(rx + cw - 10, top + 22, line, 16, 255, 196, 72);
         int rows[ST_N];
         const int n = stat_rows(o.cat, o.cat == ACR_GEN1_CAT_ARMS && (is_warms(o.index) || (has_l && is_warms(lid))), is_radar(o.cat, o.index), rows);
         float y = top + 64;
@@ -1354,27 +1356,25 @@ static void specs_draw(float hud_w) {
             char a[16], b[16];
             num(w0, a, sizeof a);
             num(w1, b, sizeof b);
-            SDL_snprintf(line, sizeof line, "YOUR AC:  WEIGHT %s > %s   LEGS CARRY %d%% > %d%%   ENERGY USED %d%% > %d%%%s",
-                         a, b, l0, l1, e0, e1, R.run.plus ? "  (HUMAN PLUS)" : "");
+            SDL_snprintf(line, sizeof line, "WEIGHT %s > %s  LEGS %d%% > %d%%  ENERGY %d%% > %d%%%s",
+                         a, b, l0, l1, e0, e1, R.run.plus ? "  H+" : "");
             const int bad = !R.run.plus && (l1 > 100 || e1 > 100);
-            text_at(x0 + 12, 372, line, 8, bad ? 255 : 220, bad ? 90 : 230, bad ? 70 : 235);
-            char lost[80];
-            lost_text(&o, 0, lost, sizeof lost);
-            if (lost[0]) {
-                SDL_snprintf(line, sizeof line, "REPLACES: %s (GONE FOR GOOD)", lost);
-                text_at(x0 + 12, 388, line, 8, 150, 156, 170);
-            }
-        } else if (!from_prize) text_at(x0 + 12, 372, "IT CAN'T BE EQUIPPED WITH YOUR CURRENT PARTS.", 8, 255, 90, 70);
+            text_at(x0 + 12, oy + 372, line, 8, bad ? 255 : 220, bad ? 90 : 230, bad ? 70 : 235);
+        } else if (!from_prize) text_at(x0 + 12, oy + 372, "IT CAN'T BE EQUIPPED WITH YOUR CURRENT PARTS.", 8, 255, 90, 70);
     }
-    text_at(x0 + 12, 446, "UP / DOWN  NEXT    TRIANGLE / TAB  OR  ESC / B  CLOSE", 8, 120, 135, 145);
 }
+
+#include "rogue_prep.inc"
 
 void rogue_draw(float hud_w, int elapsed_ms) {
     char line[128], title[64];
     if (R.message_ms > 0) R.message_ms -= elapsed_ms;
     const int belt = acr_gen1_rogue_belt(R.run.wins);
-    background(hud_w, R.live || R.borrow ? belt : 0);
-    const float lx = 24, cw = hud_w - 48;
+    (void)belt;
+    crt_back(hud_w);                              /* ASSEMBLY's CRT (user, 2026-12-02: no belt pattern) */
+    const char *hint = NULL;
+    const crt_geo geo = crt_get(hud_w);
+    const float lx = geo.cx + 8, cw = geo.cw - 16;
 
     switch (R.screen) {
     case RS_MODE:
@@ -1419,7 +1419,7 @@ void rogue_draw(float hud_w, int elapsed_ms) {
             break;
         }
         acr_hud_text(lx + 16, 56, "ONE AC. ONE LIFE. 19 RIVALS.", WHITE);
-        acr_hud_text(lx + 16, 72, "WIN FOR P, PICK A PRIZE AFTER EVERY WIN. ONE LOSS ENDS THE RUN.", DIM);
+        acr_hud_text(lx + 16, 72, "WIN FOR P, SPEND IT IN PREPARATION. ONE LOSS ENDS THE RUN.", DIM);
         int ids[4];
         const int n = menu_rows(ids);
         if (R.cur >= n) R.cur = 0;
@@ -1435,85 +1435,27 @@ void rogue_draw(float hud_w, int elapsed_ms) {
         acr_hud_text(lx + 16, 320, "UP / DOWN  CHOOSE    ENTER / A  OK    ESC / B  BACK", DIM);
         break;
     }
-    case RS_HUB: case RS_STAGES: case RS_SWAP: case RS_SWAP_ASK:
-    hub_screens: {
-        SDL_snprintf(title, sizeof title, "ROGUE ARENA  RANK %d  %s BELT", rank_now(), acr_gen1_rogue_belt_name(belt));
+    case RS_HUB: case RS_STAGES: case RS_LADDER:
+        SDL_snprintf(title, sizeof title, "RANK %d", rank_now());
+        header(hud_w, R.screen == RS_LADDER ? "LADDER" : title);
+        hub_draw(hud_w);
+        hint = R.screen == RS_LADDER ? "A / B  BACK" : R.screen == RS_STAGES ? "UP/DOWN  CHOOSE   L1  RANDOM   A  OK   B  BACK"
+                                     : "UP/DOWN  CHOOSE   A  OK   B  QUIT";
+        break;
+    case RS_NOTICE:
+        SDL_snprintf(title, sizeof title, "RANK %d", rank_now());
         header(hud_w, title);
-        panel(lx, 40, PANEL_W, 230);
-        static const char *const k_rows[HR_COUNT] = { "NEXT BATTLE", "SWAP PARTS", "STAGE", "GARAGE", "QUIT" };
-        for (int i = 0; i < HR_COUNT; ++i) {
-            const int sel = R.screen == RS_HUB && i == R.cur;
-            row(lx + 16, 56 + i * 24.0f, PANEL_W - 16, k_rows[i], sel, R.screen != RS_HUB);
-            if (i == HR_SWAP) {
-                SDL_snprintf(line, sizeof line, R.run.saved_n ? "%d SAVED" : "NONE", R.run.saved_n);
-                acr_hud_text(lx + 170, 56 + i * 24.0f, line, DIM);
-            }
-            if (i == HR_STAGE) acr_hud_text(lx + 130, 56 + i * 24.0f, stage_name(stage_now()), DIM);
-        }
-        foe_line(line, sizeof line);
-        acr_hud_text(lx + 16, 190, line, WHITE);
-        SDL_snprintf(line, sizeof line, "WINS %d  BEST RANK %d  ATTEMPT %d", R.run.wins, SLOTS - R.run.best, R.run.attempt + 1);
-        acr_hud_text(lx + 16, 206, line, DIM);
-        if (R.run.plus || R.run.opts || R.run.income) {
-            SDL_snprintf(line, sizeof line, "%s%s%s", R.run.plus ? "HUMAN PLUS  " : "", R.run.opts ? "ALL OPTIONS  " : "",
-                         R.run.income ? "+P PER WIN" : "");
-            acr_hud_text(lx + 16, 222, line, GOOD);
-        }
-        /* The ladder, top to bottom. */
-        const float rx = hud_w - 24 - 280;
-        panel(rx, 40, 280, 22 + SLOTS * 18.0f);
-        for (int i = SLOTS - 1; i >= 0; --i) {
-            const float y = 50 + (SLOTS - 1 - i) * 18.0f;
-            const int rank = SLOTS - i;
-            char n[48] = "";
-            if (i == R.run.wins) SDL_snprintf(n, sizeof n, "%s (YOU)", R.run.hangar.ac_name);
-            else if (i == 0) SDL_snprintf(n, sizeof n, "-");
-            else {
-                const acr_gen1_rogue_world w = world();
-                acr_gen1_rogue_foe f;
-                if (acr_gen1_rogue_rung(&R.run, &w, &R.run.slot[i], &f)) SDL_snprintf(n, sizeof n, "%s%s", f.ac[0] ? f.ac : f.pilot,
-                                                                                         R.run.slot[i].kind == ACR_GEN1_ROGUE_GHOST ? " (GHOST)" : "");
-            }
-            SDL_snprintf(line, sizeof line, "%2d  %s", rank, n);
-            if (i == R.run.wins) acr_hud_text(rx + 12, y, line, HILITE);
-            else if (i < R.run.wins) acr_hud_text(rx + 12, y, line, DIM);
-            else if (i == R.run.wins + 1) acr_hud_text(rx + 12, y, line, BAD);
-            else acr_hud_text(rx + 12, y, line, WHITE);
-        }
-        if (R.screen == RS_STAGES) {
-            panel(lx + 40, 120, PANEL_W, 40 + R.nstages * 20.0f);
-            acr_hud_text(lx + 56, 130, "STAGE: WHERE YOUR NEXT FIGHTS TAKE PLACE", HILITE);
-            for (int i = 0; i < R.nstages; ++i)
-                row(lx + 64, 150 + i * 20.0f, PANEL_W - 40, k_stage[R.stages[i]].name, i == R.cur, 0);
-            acr_hud_text(lx + 56, 150 + R.nstages * 20.0f, "Q / LB  RANDOM", DIM);
-        }
-        if (R.screen == RS_SWAP || R.screen == RS_SWAP_ASK || R.screen == RS_SPECS) {
-            const acr_gen1_rogue_world w = world();
-            const float h = 70 + (R.run.saved_n + 1) * 20.0f;
-            panel(lx + 40, 100, cw - 360, h);
-            acr_hud_text(lx + 56, 110, "SWAP PARTS: WHAT A SAVED PART REPLACES IS GONE FOR GOOD", HILITE);
-            acr_hud_text(lx + 56, 100 + h + 6, "TAB / TRIANGLE  PART SPECS", DIM);
-            for (int i = 0; i <= R.run.saved_n; ++i) {
-                if (i == R.run.saved_n) { row(lx + 64, 130 + i * 20.0f, 200, "BACK", R.cur == i, 0); break; }
-                acr_gen1_rogue_offer o;
-                const int fits = acr_gen1_rogue_saved_fit(&R.run, &w, i, &o);
-                SDL_snprintf(line, sizeof line, "%-18s %s", pname(R.run.saved[i][0], R.run.saved[i][1]), cat_label(R.run.saved[i][0]));
-                row(lx + 64, 130 + i * 20.0f, cw - 400, line, R.cur == i, !fits);
-                if (R.cur == i && fits) {
-                    char lost[80];
-                    lost_text(&o, 0, lost, sizeof lost);
-                    SDL_snprintf(line, sizeof line, "REPLACES: %s", lost[0] ? lost : "NOTHING");
-                    acr_hud_text(lx + 56, 100 + h - 18, line, DIM);
-                }
-            }
-            if (R.screen == RS_SWAP_ASK) {
-                acr_gen1_rogue_offer o;
-                acr_gen1_rogue_saved_fit(&R.run, &w, R.cur, &o);
-                panel(lx + 260, 160, 220, 20 + R.ask_n * 20.0f);
-                for (int k = 0; k < R.ask_n; ++k)
-                    row(lx + 280, 170 + k * 20.0f, 190, R.ask_put[k] < 0 ? "BACK" : put_name(&o, R.ask_put[k]), k == R.ask_cur, 0);
-            }
-        }
+        hub_draw(hud_w);
+        notice_draw(hud_w);
+        hint = "A  OK";
+        break;
+    case RS_START: {
+        header(hud_w, "NEW AC");
+        uint8_t ch[3][SLOT_COUNT];
+        const acr_gen1_rogue_world w = world();
+        acr_gen1_rogue_start_choices(&w, R.run.start_seed, ch);
+        start_draw(hud_w, (const uint8_t (*)[SLOT_COUNT])ch, R.cur, NULL, (const uint8_t (*)[3])R.run.hangar.colours);
+        hint = "LEFT/RIGHT  CHOOSE   A  TAKE THIS AC   B  BACK";
         break;
     }
     case RS_VS:
@@ -1523,59 +1465,19 @@ void rogue_draw(float hud_w, int elapsed_ms) {
         victory_draw(hud_w, elapsed_ms);
         break;
     case RS_SPECS:
-    case RS_PRIZE: case RS_PRIZE_ASK: case RS_REROLL_ASK: {
-        if (R.screen == RS_SPECS && R.specs_back == RS_SWAP) goto hub_screens;
-        if (R.borrow) SDL_snprintf(title, sizeof title, "%s PRIZE  RANK %d", R.whose, rank_now());
-        else SDL_snprintf(title, sizeof title, "PRIZE  RANK %d", rank_now());
+        if (R.specs_back != RS_PREP) break;
+        goto prep_screens;                        /* the preparation behind the pop-up */
+    case RS_PREP: case RS_PREP_ASK:
+    prep_screens:
+        if (R.borrow) SDL_snprintf(title, sizeof title, "%s > PREPARATION", R.whose);
+        else SDL_snprintf(title, sizeof title, "PREPARATION");
         header(hud_w, title);
-        static const char *const k_tier[3] = { "CHEAP", "MID", "EXPENSIVE" };
-        panel(lx, 40, cw, 300);
-        acr_hud_text(lx + 16, 52, "PICK ONE PRIZE WITH P, OR PASS FOR +1 P.", WHITE);
-        for (int i = 0; i < R.offers; ++i) {
-            const acr_gen1_rogue_offer *o = &R.offer[i];
-            char name[40], cat[96];
-            offer_title(o, name, sizeof name, cat, sizeof cat);
-            const float y = 80 + i * 56.0f;
-            const int poor = (int32_t)o->cost > R.run.hangar.credits;
-            if (i == R.cur && R.screen == RS_PRIZE) ui_select(lx + 6, y - 6, cw - 12, 50);
-            SDL_snprintf(line, sizeof line, "%-9s %-20s %2u P", k_tier[o->band < 3 ? o->band : 2], name, (unsigned)o->cost);
-            acr_hud_text(lx + 16, y, line, poor ? 120 : 255, poor ? 135 : 220, poor ? 145 : 120);
-            acr_hud_text(lx + 100, y + 14, cat, DIM);
-            if (i == R.cur) part_lines(lx + 420, y, o);
-        }
-        if (!R.offers) acr_hud_text(lx + 16, 90, "NOTHING FITS YOUR AC THIS TIME.", DIM);
-        const float by = 80 + 3 * 56.0f + 10;
-        const int on = R.cur == R.offers && R.screen == RS_PRIZE;
-        if (on && !R.alt) ui_select(lx + 10, by - 3, 140, 14);
-        if (on && R.alt) ui_select(lx + 170, by - 3, 200, 14);
-        acr_hud_text(lx + 16, by, "PASS (+1 P)", on && !R.alt ? 0xff : 0xe4, on && !R.alt ? 0xec : 0xe0, on && !R.alt ? 0xc8 : 0xd4);
-        const int rerolled = R.run.reroll_win == R.run.prize_wins + 1u;
-        acr_hud_text(lx + 176, by, rerolled ? "RE-ROLLED" : "RE-ROLL (1 P)", rerolled ? 120 : on && R.alt ? 255 : 220,
-                     rerolled ? 135 : on && R.alt ? 220 : 230, rerolled ? 145 : on && R.alt ? 120 : 235);
-        acr_hud_text(lx + 16, 320, "UP / DOWN  CHOOSE   LEFT / RIGHT  PASS OR RE-ROLL   ENTER / A  OK   TAB / TRIANGLE  SPECS", DIM);
-        if (R.screen == RS_PRIZE_ASK) {
-            const acr_gen1_rogue_offer *o = &R.offer[R.cur];
-            char name[40], cat[96];
-            offer_title(o, name, sizeof name, cat, sizeof cat);
-            panel(hud_w * 0.5f - 160, 150, 320, 46 + R.ask_n * 20.0f);
-            SDL_snprintf(line, sizeof line, "%s  FOR %u P", name, (unsigned)o->cost);
-            acr_hud_text(hud_w * 0.5f - 148, 160, line, HILITE);
-            for (int k = 0; k < R.ask_n; ++k) {
-                const int put = R.ask_put[k];
-                const char *t = put == -2 ? "BACK" : put == -1 ? "SAVE FOR LATER"
-                              : (o->kind == ACR_GEN1_OFFER_PART || o->kind == ACR_GEN1_OFFER_SET) ? put_name(o, put) : "BUY";
-                row(hud_w * 0.5f - 132, 184 + k * 20.0f, 280, t, k == R.ask_cur, 0);
-            }
-        }
-        if (R.screen == RS_REROLL_ASK) {
-            panel(hud_w * 0.5f - 200, 160, 400, 86);
-            acr_hud_text(hud_w * 0.5f - 188, 170, "RE-ROLL FOR 1 P", HILITE);
-            acr_hud_text(hud_w * 0.5f - 188, 184, "3 NEW PRIZES IN PLACE OF THESE. ONE PER WIN.", WHITE);
-            row(hud_w * 0.5f - 170, 206, 160, "RE-ROLL", R.ask_cur == 0, 0);
-            row(hud_w * 0.5f - 170, 224, 160, "BACK", R.ask_cur == 1, 0);
-        }
+        prep_draw(hud_w);
+        hint = R.screen == RS_PREP_ASK ? "UP/DOWN  CHOOSE   A  OK   B  BACK"
+             : R.tab == 2 ? "L1/R1 TAB  A EQUIP  X SELL  Y COMPARE  B READY"
+             : R.tab == 0 ? "L1/R1 TAB  A BUY  Y COMPARE  B READY"
+             : "L1/R1 TAB  A OPEN  B READY";
         break;
-    }
     case RS_LOST: {
         header(hud_w, "DEFEATED");
         panel(lx, 120, cw, 200);
@@ -1602,12 +1504,9 @@ void rogue_draw(float hud_w, int elapsed_ms) {
         break;
     }
     }
-    if (R.screen == RS_SPECS) specs_draw(hud_w);
-    if (R.message_ms > 0 && R.message[0]) {
-        const float w = 8.0f * (float)SDL_strlen(R.message) + 24;
-        panel(hud_w * 0.5f - w * 0.5f, 440, w, 22);
-        acr_hud_text(hud_w * 0.5f - w * 0.5f + 12, 447, R.message, HILITE);
-    }
+    if (R.screen == RS_SPECS) { specs_draw(hud_w); hint = "UP/DOWN  NEXT   Y / B  CLOSE"; }
+    if (R.screen == RS_COOP && !hint) hint = g_coop_hint;
+    if (R.screen != RS_VS && R.screen != RS_RESULT) crt_front(hud_w, hint ? hint : "UP/DOWN  CHOOSE   A  OK   B  BACK", R.message_ms > 0 ? R.message : NULL);
 }
 
 int rogue_vs_due(void) {

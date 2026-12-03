@@ -86,6 +86,18 @@ typedef struct acr_gen1_rogue_ghost {
     char     pilot[ACR_GEN1_ROGUE_NAME], ac[ACR_GEN1_ROGUE_NAME];
 } acr_gen1_rogue_ghost;
 
+/* The preparation shop (user, 2026-12-02): every win's prizes go up for
+ * sale and stay until bought (oldest dropped when full). Bought parts go to
+ * storage (the garage's spare copies), never straight onto the AC. */
+#define ACR_GEN1_ROGUE_SHOP_MAX  12
+typedef struct acr_gen1_rogue_ware {
+    uint8_t kind, cat, index;          /* ACR_GEN1_OFFER_*; cat 0xFF for an upgrade */
+    uint8_t xn, xcat[2], xindex[2];    /* SET: the hand weapon and blade */
+    uint8_t cost, batch;               /* batch = the win (1..) whose prizes it came with */
+} acr_gen1_rogue_ware;
+/* The shop and the start choice packed for the run files. */
+#define ACR_GEN1_ROGUE_EXTRA_MAX (11 + 10 * ACR_GEN1_ROGUE_SHOP_MAX)
+
 typedef struct acr_gen1_rogue {
     uint64_t seed;
     acr_gen1_rogue_pick slot[ACR_GEN1_ROGUE_SLOTS];     /* slot i = rank 20 - i; slot 0 the player */
@@ -108,6 +120,12 @@ typedef struct acr_gen1_rogue {
     uint8_t  saved[ACR_GEN1_ROGUE_SAVED_MAX][2];          /* category, index */
     uint8_t  stage;            /* last stage picked (0 = the default) */
     acr_gen1_hangar hangar;    /* the run's garage: credits are P */
+    /* 2026-12-02 rework */
+    uint8_t  start_pending;    /* the attempt's AC is still to be picked (1 of 3) */
+    uint64_t start_seed;       /* where the 3 start choices come from */
+    uint8_t  stocked;          /* wins whose prizes are in the shop */
+    uint8_t  shop_n;
+    acr_gen1_rogue_ware shop[ACR_GEN1_ROGUE_SHOP_MAX];
 } acr_gen1_rogue;
 
 /* The roster the ladder is drawn from. */
@@ -219,6 +237,43 @@ int acr_gen1_rogue_swap(acr_gen1_rogue *r, const acr_gen1_rogue_world *w, int n,
 /* The run's own check of the fitted AC (HUMAN PLUS waives the load and
  * energy limits, ALL OPTIONS the option slots); ACR_GEN1_FAIL_* mask. */
 unsigned acr_gen1_rogue_check(const acr_gen1_rogue *r, const acr_gen1_catalog *c);
+
+/* ---- the 2026-12-02 flow: start pick, preparation shop, storage ----
+ * After a win: the +P notice, then PREPARATION (shop / garage / storage)
+ * until READY. acr_gen1_rogue_prize_due now means "preparation not yet
+ * done"; the old take / pass / swap calls stay for old saves and tests. */
+
+/* The 3 starting ACs from `base` (choice 0 is what the attempt starts with). */
+void acr_gen1_rogue_start_choices(const acr_gen1_rogue_world *w, uint64_t base,
+                                  uint8_t out[3][ACR_GEN1_SLOT_COUNT]);
+/* Take start choice k (0-2) while start_pending. 1 = done. */
+int acr_gen1_rogue_pick_start(acr_gen1_rogue *r, const acr_gen1_rogue_world *w, int k);
+
+/* Puts every won fight's prizes up for sale (call after a win). */
+void acr_gen1_rogue_restock(acr_gen1_rogue *r, const acr_gen1_rogue_world *w);
+/* Buy shop item n: P paid, a part goes to storage, an upgrade applies. 1 = ok. */
+int acr_gen1_rogue_buy(acr_gen1_rogue *r, const acr_gen1_rogue_world *w, int n);
+/* RE-ROLL the newest win's prizes for 1 P, once per win. */
+int acr_gen1_rogue_shop_can_reroll(const acr_gen1_rogue *r);
+int acr_gen1_rogue_shop_reroll(acr_gen1_rogue *r, const acr_gen1_rogue_world *w);
+/* READY: the preparation after the last win is done. */
+void acr_gen1_rogue_prep_done(acr_gen1_rogue *r);
+/* A shop item as an offer (for names and the compare pop-up). */
+void acr_gen1_rogue_ware_offer(const acr_gen1_rogue_ware *ware, acr_gen1_rogue_offer *o);
+
+/* Storage: spare copies (owned, not fitted; options left out). Returns n. */
+int acr_gen1_rogue_spares(const acr_gen1_rogue *r, uint8_t out[][2], int max);
+/* What a spare sells for: half its prize price, at least 1 P. */
+uint32_t acr_gen1_rogue_sell_price(const acr_gen1_rogue_world *w, int cat, unsigned index);
+int acr_gen1_rogue_sell(acr_gen1_rogue *r, const acr_gen1_rogue_world *w, int cat, unsigned index);
+/* Fit a spare (where it can go); the parts it replaces go back to storage. */
+int acr_gen1_rogue_spare_fit(const acr_gen1_rogue *r, const acr_gen1_rogue_world *w, int cat, unsigned index,
+                             acr_gen1_rogue_offer *out);
+int acr_gen1_rogue_spare_equip(acr_gen1_rogue *r, const acr_gen1_rogue_world *w, int cat, unsigned index, int put);
+
+/* The shop and start choice as bytes (for the solo and co-op files). */
+int acr_gen1_rogue_extra_pack(const acr_gen1_rogue *r, uint8_t out[ACR_GEN1_ROGUE_EXTRA_MAX]);
+void acr_gen1_rogue_extra_unpack(acr_gen1_rogue *r, const uint8_t *in, int n);
 
 /* ---- the run file (plain text; the garage is a separate save) ---- */
 #define ACR_GEN1_ROGUE_FORMAT 1

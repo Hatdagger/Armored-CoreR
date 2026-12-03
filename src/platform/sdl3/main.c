@@ -1847,6 +1847,15 @@ static void profile_pose(const demo_model *m, acr_pose *pose) {
     acr_aim_apply(&st, &m->skel, &m->anims, 0, aim, 0.0f, pose);
 }
 
+/* Rogue Arena's PREPARATION: the highlighted part, turning (as the garage shows it). */
+static void draw_menu_part(const char *kind, int index, int ph, float hx, float hy, float hw, float hh, unsigned tick);
+static void rogue_draw_part(int cat, int index, float x, float y, float w, float h) {
+    static const char *const k_kinds[11] = { "core", "booster", "head", "arms", "blade", "hand", "back", "generator", "fcs", "legs", "option" };
+    if (cat < 0 || cat >= 11 || g_screen_ph < 1) return;
+    draw_menu_part(k_kinds[cat], index, g_screen_ph, x, y, w, h, (unsigned)(SDL_GetTicks() / 16));
+    acr_render_hud(0, 0, g_screen_pw, g_screen_ph);   /* back to the HUD for the text after it */
+}
+
 static void rogue_draw_ac(const int parts[SLOT_COUNT], const uint8_t colours[4][3], float x, float y, float w, float h,
                           float frac, float yaw, int lying, float shade) {
     int k = -1, oldest = 0;
@@ -2456,6 +2465,7 @@ int main(int argc, char **argv) {
     sfx_set_volume((float)g_settings.fx_volume / 10.0f, (float)g_settings.menu_volume / 10.0f);
     rogue_init(dir, &g_catalog, g_part_names);
     rogue_set_ac_drawer(rogue_draw_ac);
+    rogue_set_part_drawer(rogue_draw_part);
     arena_init(dir, &g_hangar, &g_catalog, g_part_names);
     if (!g_settings.autosave) arena_from_save();   /* auto save off: the ranks as last saved */
     arena_set_ac_drawer(rogue_draw_ac);
@@ -4203,6 +4213,7 @@ int main(int argc, char **argv) {
                 mode = 0; gui.screen = 0; gui.menu = 0; gui.rogue = 1; gdata = rogue_garage_data();
                 int f_[SLOT_COUNT];
                 if (rogue_player_ac(f_, g_paint[0])) { g_paint_on[0] = 1; LOAD_PLAYER_BUILD(f_); }
+                garage_open_assembly(&gui, &gdata);   /* straight into ASSEMBLY (user, 2026-12-02) */
             }
             if (rcmd == RC_FIGHT || rogue_vs_due()) {
                 /* The run's AC against the next opponent, flown by its own
@@ -4543,7 +4554,8 @@ int main(int argc, char **argv) {
                     rogue_player_ac(f_, g_paint[0]);
                     LOAD_PLAYER_BUILD(f_);
                 }
-                if (gcmd == GC_QUIT) { rogue_garage_done(); gui.rogue = 0; gdata = gdata_main; mode = MODE_ROGUE; }
+                /* B out of ASSEMBLY goes straight back to Rogue Arena (no garage menu in between). */
+                if (gcmd == GC_QUIT || gui.screen == 0) { rogue_garage_done(); gui.rogue = 0; gdata = gdata_main; mode = MODE_ROGUE; }
                 gcmd = GC_NONE;
             }
             if (gcmd == GC_ROGUE && g_hubs2 && (hub2[!g_hub_side].mode == MODE_ROGUE || hub2[!g_hub_side].gui.rogue)) {

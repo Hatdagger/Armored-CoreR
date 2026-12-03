@@ -290,6 +290,84 @@ when hosting or joining (docs/NETPLAY.md#partner-invites).
 - Command-line `--coop` / `--rogue-coop` hosting is unchanged.
 
 **Revert.** Revert this commit; `net_menu.c` / `garage.c` go back to separate LAN / ONLINE screens with mode rows.
+## 2026-12-02: Hits no longer drawn on an AC standing beside the wall that stopped the shot
+
+**Why.** Player report: attacks looked like they went through walls when standing beside one. No damage
+was taken, but the hit flash and chips showed on the AC, which was confusing.
+
+**Cause.** The fight was right (the wall stopped the shot). The effects (`fx.c` `shot_ended`) did not know
+what a shot ended on and guessed: any AC within 140 units of the shot's last stretch (looked for up to two
+and a half ticks ahead) got the hit flash and chips. An AC just behind a wall was inside that guess.
+
+**Now.**
+- The fight notes what every shot ended on: `acr_gen1_shot_end` in `acr_gen1_battle.h` (kind: gone / hit /
+  wall, who was hit, where it met the wall), kept in a ring of the last 64 (`b->shot_end`), read with
+  `acr_gen1_battle_shot_end(b, serial)`. Written in `shots_step` only. Not in the match hash and nothing in
+  the fight reads it: damage, replays and netplay rules are unchanged.
+- `shot_ended` draws from that note: a hit only on the AC or unit the fight says was hit; a wall hit exactly
+  on the wall (it was drawn half a step past where the shot was last seen, which could be through the wall).
+  A shot with no note (shot down, burnt out, split) is never drawn as a hit on an AC.
+- Mission units that are hit now get the hit flash on their body too (they got the wall flash before).
+- Test: `tests/test_gen1_stage.c` (an AC 150 behind the wall: the note says wall, no damage).
+
+**Not changed.** Splash blasts still reach through walls (as before; not part of the report).
+
+**Revert.** Revert this PR's merge (`git revert -m 1 <merge>`).
+
+## 2026-12-02: Rogue Arena preparation: straight into ASSEMBLY, shop by price, repository selling
+
+**Why.** Owner: GARAGE in Rogue Arena opened a menu before ASSEMBLY; the shop should always be in price order;
+selling needs its own button, with the shared inventory showing who brought each part and an extra
+confirmation for selling a partner's part.
+
+**Now.**
+- PREPARATION > GARAGE opens ASSEMBLY directly (`main.c` `RC_GARAGE` calls `garage_open_assembly`); B out of
+  ASSEMBLY returns to PREPARATION.
+- The shop is sorted by price, cheapest first (`shop_sort` in `acr_gen1_rogue.c`); when full, the oldest
+  prize (lowest batch) is dropped, not the cheapest. Test in `test_prep`.
+- STORAGE is now the REPOSITORY tab ("REPO"): co-op rows say BY P1 / BY P2 and the part pane says BROUGHT BY.
+  Square / X = SELL with a YES / NO (NO first); a part the partner brought asks a second time
+  ("<NAME> BROUGHT IT. SELL ANYWAY?"). SELL in the A pop-up uses the same confirmations.
+
+**Revert.** Revert this PR's merge (`git revert -m 1 <merge>`).
+
+## 2026-12-02: Rogue Arena rework: ASSEMBLY's CRT look, PREPARATION, pick 1 of 3
+
+**Why.** Owner: Rogue Arena's menus were cluttered and the belt pattern behind them distracting; make it look
+like GARAGE > ASSEMBLY, keep three panes (your AC / menu / next opponent; 2v2: both players / the pair), and
+change the flow after a win. Mockups: project doc `claude/rogue-arena-rework.md`.
+
+**Now.**
+- Look: every Rogue Arena screen sits in ASSEMBLY's green CRT window (`crt_back`, `crt_title`, `crt_front`,
+  `panel`, `crt_popup`, `crt_focus` in `rogue.c`, copied from garage.c's pop-up style). The belt tiles are gone.
+  New screens in `src/platform/sdl3/rogue_prep.inc`.
+- Hub: left your AC (3D, turning) with its weapons, centre NEXT BATTLE / PREPARATION / LADDER / STAGE / QUIT,
+  right the next opponent. Co-op: left both players, right the pair; PREPARATION P1 / P2 (online: your own).
+- After a win: a "+n P" notice in the middle, then PREPARATION (L1/R1: SHOP / GARAGE / STORAGE) until READY.
+  - SHOP sells only what came up as prizes: each win adds its prizes, they stay until bought (12 at most,
+    oldest dropped); too dear = greyed and struck through; RE-ROLL the newest win's prizes once for 1 P.
+    PASS is gone. Bought parts go to storage, never onto the AC.
+  - The right pane shows the highlighted part turning (main.c `rogue_draw_part`) with three numbers against the
+    fitted part; Triangle opens the full compare. The left pane shows your AC with the part fitted, the slots
+    it changes in amber.
+  - STORAGE = every spare part (owned, not fitted). A = EQUIP (what comes off goes back to storage) or SELL
+    (half its P, at least 1). Co-op: one shared storage; either player fits or sells any part; the seller gets
+    the P (rules `acr_gen1_coop_sync / _buy / _sell / _equip`).
+  - GARAGE opens the run's ASSEMBLY (co-op too, on the player's side); unequipped parts land in storage.
+  - Co-op on one PC: P1's preparation, then P2's; when both pressed READY the fight's VS screen comes up.
+    Online: READY in preparation is the hub's READY.
+- A new attempt starts with a pick of 1 of 3 ACs (`acr_gen1_rogue_start_choices / _pick_start`); co-op: the
+  same three for both players.
+- Co-op rejoin: three cards with the ACs drawn: KEEP (costs all your P, no parts any more), NEW AC A, NEW AC B
+  (free). `acr_gen1_coop_rejoin(choice)`: 0 new A, 1 keep, 2 new B.
+- Run files: a new `extra` list (start pick, shop); old runs load (nothing to pick, saved parts become storage).
+  Online messages: 'J' carries 0/1/2, 'T' fits from storage, new 'X' sell and 'K' start pick; 'D' also comes
+  mid-preparation.
+- Tests: `test_gen1_rogue.c` `test_prep`, `test_gen1_coop.c` `test_storage` (the keep test now expects P only).
+
+**Revert.** Revert this PR's merge (`git revert -m 1 <merge>`). The rules keep the old take / pass / swap calls,
+so the old screens can come back by reverting only `src/platform/sdl3/` (`rogue.c`, `rogue_coop*.inc`,
+`rogue_prep.inc`, `rogue.h`, `main.c`'s `rogue_draw_part`).
 
 ## 2026-12-02: Partner invite messages (multiplayer step 1 of 6)
 

@@ -1,5 +1,10 @@
 # Rogue Arena co-op (2 players)
 
+> **2026-12-02 rework** (docs/CHANGELOG.md): prize screens and SWAP PARTS are now PREPARATION (shop of
+> prizes / garage / shared storage) ending with READY; KEEP YOUR AC costs all your P only (no parts); the
+> rejoin offers KEEP or one of two new ACs; a new attempt starts with both players picking from the same
+> 3 ACs. The rules below are otherwise unchanged.
+
 Two players running Rogue Arena together. It builds on Rogue Arena
 (`src/gen1/acr_gen1_rogue.{h,c}`, `src/platform/sdl3/rogue.c`), 4-AC
 battles, AI pilots inside matches and online joining (see

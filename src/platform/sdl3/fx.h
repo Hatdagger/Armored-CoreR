@@ -9,7 +9,9 @@
  * are watched the same way: the booster's flame and ignition flash, and the
  * blade's beam with its slash trail. A shot appearing is a
  * muzzle flash, a shot ending is a hit (on an AC, a wall, or nothing when it
- * ran out of range), and AP reaching zero is the AC's blast. */
+ * ran out of range; which one is the fight's own note,
+ * acr_gen1_battle_shot_end, never a guess), and AP reaching zero is the
+ * AC's blast. */
 #ifndef ACR_FX_H
 #define ACR_FX_H
 

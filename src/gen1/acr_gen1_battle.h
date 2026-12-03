@@ -322,6 +322,21 @@ typedef struct acr_gen1_shot {
     int32_t  wave_speed, wave_range;
 } acr_gen1_shot;
 
+/* What each shot that ended in shots_step ended on, for the effects (not in
+ * the match hash; nothing in the fight reads it). The effects used to guess
+ * it from where the shot was last drawn, and showed a hit on an AC standing
+ * beside the wall that had stopped the shot (user report, 2026-12-02). A
+ * ring: the newest ACR_GEN1_SHOT_ENDS, found by the shot's serial. */
+enum { ACR_GEN1_END_GONE = 1,                  /* out of range, a fuse, the open floor */
+       ACR_GEN1_END_HIT = 2,                   /* an AC or a unit: `on` (a fighter, or ACR_GEN1_UNIT(u)) */
+       ACR_GEN1_END_WALL = 3 };                /* the stage: x, y, z is where it met it */
+#define ACR_GEN1_SHOT_ENDS 64
+typedef struct acr_gen1_shot_end {
+    uint32_t serial;                           /* the shot's (0: empty) */
+    uint8_t  kind, on;
+    int32_t  x, y, z;                          /* 1/64 world units: the wall point, else where the step ended */
+} acr_gen1_shot_end;
+
 /* Splash damage (PP explosion update 0x80081E60 -> splash 0x8007FEC8;
  * ACG1PLUS docs/research/mapping/weapon-effects.md 2c). The blast is a
  * shell that grows each Gen 1 tick (scale += growth, growth += change);
@@ -495,6 +510,8 @@ typedef struct acr_gen1_battle {
     uint8_t targeted;                          /* targets picked at least once (set by retarget) */
     acr_gen1_shot shot[ACR_GEN1_MAX_SHOTS];
     uint32_t shot_serial;                      /* last serial handed to a shot */
+    acr_gen1_shot_end shot_end[ACR_GEN1_SHOT_ENDS];
+    uint32_t shot_ends;                        /* how many were ever written (the ring's next slot) */
     acr_gen1_blast blast[ACR_GEN1_MAX_BLASTS];
     uint16_t step_ms;                          /* length of a step, for times in ms */
     /* Shots fly at the original's speed per second whatever the step rate:
@@ -699,6 +716,9 @@ int acr_gen1_battle_target_any(const acr_gen1_battle *b, int i);
 int acr_gen1_battle_locks_on(const acr_gen1_battle *b, int i, int t);
 int acr_gen1_battle_seek(const acr_gen1_battle *b, int i);
 int acr_gen1_battle_target_at(const acr_gen1_battle *b, int t, int32_t mid[3], int32_t *height);
+/* What the shot with this serial ended on (NULL: still flying, ended some
+ * other way - shot down, burnt out, split - or too long ago). */
+const acr_gen1_shot_end *acr_gen1_battle_shot_end(const acr_gen1_battle *b, uint32_t serial);
 
 /* Units. Adds one (its fields set as the header says; state, gun and the
  * like start at 0); returns its number or -1 when full. */
