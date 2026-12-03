@@ -11,6 +11,7 @@
 #include "rogue_tiles_data.h"
 #include "sfx.h"
 #include "vs_screen.h"
+#include "partner_gate.h"
 #include "hangar_scene.h"
 
 #define SLOTS ACR_GEN1_ROGUE_SLOTS
@@ -146,23 +147,50 @@ static void file_path(const char *name, char *out, size_t size) {
     SDL_free(pref);
 }
 
+/* The solo run is the save's own (owner, 2026-12-02): its two files carry
+ * the save file's name, "rogue-run-<save>.toml" and "rogue-garage-<save>.toml"
+ * (rogue_set_save; no save named: the old shared names). The co-op run
+ * (rogue_coop.inc) and the ghosts stay the PC's. `which`: 0 the run, 1 its
+ * garage. */
+static char g_save_key[64];
+
+static void solo_path(int which, char *out, size_t size) {
+    char name[96];
+    SDL_snprintf(name, sizeof name, "%s%s%s.toml", which ? "rogue-garage" : "rogue-run", g_save_key[0] ? "-" : "", g_save_key);
+    file_path(name, out, size);
+}
+
 static void save_run(void) {
     if (!R.live || R.borrow) return;
     static char text[32768];
     char path[1200];
     size_t n = acr_gen1_rogue_write(&R.run, text, sizeof text);
-    file_path("rogue-run.toml", path, sizeof path);
+    solo_path(0, path, sizeof path);
     if (n < sizeof text) SDL_SaveFile(path, text, n);
     n = acr_gen1_save_write(&R.run.hangar, text, sizeof text);
-    file_path("rogue-garage.toml", path, sizeof path);
+    solo_path(1, path, sizeof path);
     if (n < sizeof text) SDL_SaveFile(path, text, n);
 }
 
 static int load_run(void) {
     char path[1200];
-    file_path("rogue-garage.toml", path, sizeof path);
+    if (g_save_key[0]) {
+        /* The run from before runs were kept per save (one for the PC): the
+         * first save to open the Rogue Arena takes it over. */
+        char old_run[1200], old_garage[1200], garage[1200];
+        SDL_PathInfo info;
+        solo_path(0, path, sizeof path);
+        solo_path(1, garage, sizeof garage);
+        file_path("rogue-run.toml", old_run, sizeof old_run);
+        file_path("rogue-garage.toml", old_garage, sizeof old_garage);
+        if (!SDL_GetPathInfo(path, &info) && !SDL_GetPathInfo(garage, &info) &&
+            SDL_GetPathInfo(old_run, &info) && SDL_GetPathInfo(old_garage, &info) &&
+            SDL_RenamePath(old_run, path) && SDL_RenamePath(old_garage, garage))
+            SDL_Log("rogue arena: the PC's solo run is now this save's (%s)", g_save_key);
+    }
+    solo_path(1, path, sizeof path);
     char *g = SDL_LoadFile(path, NULL);
-    file_path("rogue-run.toml", path, sizeof path);
+    solo_path(0, path, sizeof path);
     char *t = SDL_LoadFile(path, NULL);
     int ok = 0;
     if (g && t) {
@@ -275,9 +303,30 @@ static void new_arena(void) {
 }
 
 void rogue_open(const char *pilot, const char *ac);
+static int g_partner;        /* a hub partner is there: CO-OP is offered to them */
+static int g_partner_wait;   /* ... and the offer is open: the waiting box */
+static int g_partner_run;    /* ... and they said READY: the co-op screens are a run together (BACK leaves it) */
+
 void rogue_open_coop(const char *pilot, const char *ac) {
     rogue_open(pilot, ac);
-    if (R.ok) { R.cur = 1; coop_open(); }
+    if (R.ok) { R.cur = 1; coop_open(); g_partner_run = g_partner; }
+}
+
+void rogue_set_save(const char *save_path) {
+    char key[sizeof g_save_key];
+    const char *base = save_path ? save_path : "";
+    for (const char *c = base; *c; ++c) if (*c == '/' || *c == '\\') base = c + 1;
+    size_t n = 0;
+    const char *dot = SDL_strrchr(base, '.');
+    for (const char *c = base; *c && c != dot && n + 1 < sizeof key; ++c)
+        key[n++] = SDL_isalnum((unsigned char)*c) || *c == '-' || *c == '_' ? *c : '_';
+    key[n] = 0;
+    if (!SDL_strcmp(key, g_save_key)) return;
+    if (R.borrow) return;                       /* (a co-op player's screens are up: not now) */
+    SDL_strlcpy(g_save_key, key, sizeof g_save_key);
+    R.live = R.ok && load_run();
+    if (!R.live) SDL_zero(R.run);
+    SDL_Log("rogue arena: solo run of save \"%s\": %s", g_save_key, R.live ? "found" : "none yet");
 }
 
 void rogue_open(const char *pilot, const char *ac) {
@@ -286,6 +335,7 @@ void rogue_open(const char *pilot, const char *ac) {
     R.screen = RS_MODE;
     R.cur = 0;
     R.message[0] = 0;
+    g_partner_run = 0;
 }
 
 /* ---- the start menu ---- */
@@ -458,6 +508,7 @@ static rogue_command input(garage_action a) {
         R.cur = step(R.cur, 3, a);
         if (a == GA_CANCEL || (a == GA_OK && R.cur == 2)) { R.cur = 0; return RC_LEAVE; }
         if (a == GA_OK && R.cur == 0) { R.screen = RS_MENU; R.cur = 0; }
+        else if (a == GA_OK && g_partner) { g_partner_wait = 1; return RC_COOP_OFFER; }   /* their READY opens it */
         else if (a == GA_OK) coop_open();
         return RC_NONE;
     case RS_COOP:
@@ -621,8 +672,17 @@ static rogue_command input(garage_action a) {
 /* Every press gets the game's menu click (AC1Recomp's overlay sounds, from
  * the menu bank on the disc): the cursor on a move, OK, back on cancel or
  * when the press is refused, the garage's equip sound on an equip. */
+void rogue_set_partner(int on) { g_partner = on; if (!on) g_partner_wait = g_partner_run = 0; }
+void rogue_partner_wait(int on) { g_partner_wait = on; }
+
 rogue_command rogue_input(garage_action a) {
     if (a == GA_NONE) return RC_NONE;
+    if (g_partner_wait) {                       /* waiting for the partner: only B (the offer goes) */
+        if (a != GA_CANCEL) return RC_NONE;
+        g_partner_wait = 0;
+        sfx_ui(SFX_UI_BACK);
+        return RC_COOP_CANCEL;
+    }
     const int screen = R.screen, cur = R.cur, ask = R.ask_cur, alt = R.alt;
     R.err = 0;
     R.snd = -1;
@@ -713,6 +773,34 @@ static void row(float x, float y, float w, const char *text, int selected, int d
     if (dim) acr_hud_text(x, y, text, DIM);
     else if (selected) acr_hud_text(x, y, text, HILITE);
     else acr_hud_text(x, y, text, WHITE);
+}
+
+static void row16(float x, float y, float w, const char *text, int selected, int dim) {
+    /* 16 a letter, for the one-panel screens (SOLO / CO-OP, NEW ARENA, DEFEATED, CLEARED) */
+    if (selected) crt_focus(x - 8, y - 4, w, 24);
+    if (dim) acr_hud_text_size(x, y, text, 16, DIM, 255);
+    else if (selected) acr_hud_text_size(x, y, text, 16, HILITE, 255);
+    else acr_hud_text_size(x, y, text, 16, WHITE, 255);
+}
+
+/* Lines of 16-unit text, split at '\n', 20 apart; the y after the last. */
+static float lines16(float x, float y, const char *text, uint8_t r, uint8_t g, uint8_t b) {
+    char one[64];
+    while (text && *text) {
+        const char *nl = SDL_strchr(text, '\n');
+        const size_t n = nl ? (size_t)(nl - text) : SDL_strlen(text);
+        SDL_snprintf(one, sizeof one, "%.*s", (int)n, text);
+        acr_hud_text_size(x, y, one, 16, r, g, b, 255);
+        y += 20;
+        text = nl ? nl + 1 : NULL;
+    }
+    return y;
+}
+
+static void no_import_draw(float x, float y) {
+    y = lines16(x, y, "THIS IMPORT HAS NO ARENA\nOPPONENTS YET.", BAD) + 8;
+    y = lines16(x, y, "IMPORT YOUR MASTER OF ARENA DISC\nAGAIN TO PLAY ROGUE ARENA.", WHITE) + 8;
+    lines16(x, y, "(DROP THE .CUE ON THE WINDOW,\nOR RUN ACR-IMPORT.)", DIM);
 }
 
 static int rank_now(void) { return SLOTS - R.run.wins; }
@@ -1363,55 +1451,46 @@ void rogue_draw(float hud_w, int elapsed_ms) {
     switch (R.screen) {
     case RS_MODE:
         header(hud_w, "ROGUE ARENA");
-        panel(lx, 40, cw, 300);
-        if (!R.ok) {
-            acr_hud_text(lx + 16, 60, "THIS IMPORT HAS NO ARENA OPPONENTS YET.", BAD);
-            acr_hud_text(lx + 16, 80, "IMPORT YOUR MASTER OF ARENA DISC AGAIN TO PLAY ROGUE ARENA.", WHITE);
-            acr_hud_text(lx + 16, 100, "(DROP THE .CUE ON THE WINDOW, OR RUN ACR-IMPORT.)", DIM);
-            break;
-        }
+        panel(lx, 46, cw, 384);
+        if (!R.ok) { no_import_draw(lx + 16, 60); break; }
         {
             static const char *const k_mode[3] = { "SOLO", "CO-OP (2 PLAYERS)", "BACK" };
             static const char *const k_mode_said[3] = {
                 "ONE AC. ONE LIFE. 19 RIVALS.",
-                "TWO PLAYERS, ONE LADDER: 19 PAIRS OF RIVALS, 2 AGAINST 2.",
+                "TWO PLAYERS, ONE LADDER:\n19 PAIRS OF RIVALS, 2 AGAINST 2.",
                 "BACK TO THE GARAGE." };
-            for (int i = 0; i < 3; ++i) row(lx + 24, 70 + i * 22.0f, 260, k_mode[i], i == R.cur, 0);
-            acr_hud_text(lx + 16, 150, k_mode_said[R.cur < 3 ? R.cur : 0], WHITE);
-            if (R.cur == 1) {
-                acr_hud_text(lx + 16, 170, "ON THIS PC: PLAYER 1 ON THE KEYBOARD OR CONTROLLER 1, PLAYER 2 ON", DIM);
-                acr_hud_text(lx + 16, 184, "CONTROLLER 2, SPLIT SCREEN. ONLINE CO-OP COMES LATER.", DIM);
+            for (int i = 0; i < 3; ++i)
+                row16(lx + 24, 62 + i * 26.0f, 440, i == 1 && g_partner ? "CO-OP (WITH YOUR PARTNER)" : k_mode[i], i == R.cur, 0);
+            float y = lines16(lx + 16, 156, k_mode_said[R.cur < 3 ? R.cur : 0], WHITE) + 10;
+            if (R.cur == 1 && g_partner) {
+                lines16(lx + 16, y, "A: OFFER IT TO YOUR PARTNER.\nTHEY SAY READY AT THE TOP OF ARENA\nYOU ARE PLAYER 1 OF THE RUN,\nYOUR PARTNER PLAYER 2.", DIM);
+                if (g_partner_wait) partner_wait_draw(hud_w, "ROGUE ARENA CO-OP", "THEY SEE IT AT THE TOP OF ARENA.");
+            } else if (R.cur == 1) {
+                lines16(lx + 16, y, "ON THIS PC, SPLIT SCREEN:\nPLAYER 1 ON THE KEYBOARD OR\nCONTROLLER 1, PLAYER 2 ON\nCONTROLLER 2.\nONLINE CO-OP COMES LATER.", DIM);
             }
         }
-        acr_hud_text(lx + 16, 320, "UP / DOWN  CHOOSE    ENTER / A  OK    ESC / B  BACK", DIM);
         break;
     case RS_COOP:
         coop_draw(hud_w, elapsed_ms);
         break;
     case RS_MENU: {
         header(hud_w, "ROGUE ARENA");
-        panel(lx, 40, cw, 300);
-        if (!R.ok) {
-            acr_hud_text(lx + 16, 60, "THIS IMPORT HAS NO ARENA OPPONENTS YET.", BAD);
-            acr_hud_text(lx + 16, 80, "IMPORT YOUR MASTER OF ARENA DISC AGAIN TO PLAY ROGUE ARENA.", WHITE);
-            acr_hud_text(lx + 16, 100, "(DROP THE .CUE ON THE WINDOW, OR RUN ACR-IMPORT.)", DIM);
-            break;
-        }
-        acr_hud_text(lx + 16, 56, "ONE AC. ONE LIFE. 19 RIVALS.", WHITE);
-        acr_hud_text(lx + 16, 72, "WIN FOR P, SPEND IT IN PREPARATION. ONE LOSS ENDS THE RUN.", DIM);
+        panel(lx, 46, cw, 384);
+        if (!R.ok) { no_import_draw(lx + 16, 60); break; }
+        lines16(lx + 16, 58, "ONE AC. ONE LIFE. 19 RIVALS.", WHITE);
+        lines16(lx + 16, 82, "WIN FOR P, SPEND IT IN PREPARATION.\nONE LOSS ENDS THE RUN.", DIM);
         int ids[4];
         const int n = menu_rows(ids);
         if (R.cur >= n) R.cur = 0;
-        for (int i = 0; i < n; ++i) row(lx + 24, 110 + i * 22.0f, 260, k_menu_name[ids[i]], i == R.cur, 0);
+        for (int i = 0; i < n; ++i) row16(lx + 24, 140 + i * 26.0f, 440, k_menu_name[ids[i]], i == R.cur, 0);
         if (R.live) {
             const char *state = R.run.cleared ? "CLEARED" : R.run.over ? "LOST" : "IN PROGRESS";
-            SDL_snprintf(line, sizeof line, "LAST RUN: %s  RANK %d  BEST %d  ATTEMPT %d  GHOSTS %d", state, rank_now(),
+            SDL_snprintf(line, sizeof line, "LAST RUN: %s\nRANK %d  BEST RANK %d\nATTEMPT %d  GHOSTS %d", state, rank_now(),
                          SLOTS - R.run.best, R.run.attempt + 1, R.run.ghosts);
-            acr_hud_text(lx + 16, 230, line, WHITE);
+            const float y = lines16(lx + 16, 260, line, WHITE) + 6;
             SDL_snprintf(line, sizeof line, "SEED %016llX", (unsigned long long)R.run.seed);
-            acr_hud_text(lx + 16, 246, line, DIM);
+            lines16(lx + 16, y, line, DIM);
         }
-        acr_hud_text(lx + 16, 320, "UP / DOWN  CHOOSE    ENTER / A  OK    ESC / B  BACK", DIM);
         break;
     }
     case RS_HUB: case RS_STAGES: case RS_LADDER:
@@ -1459,27 +1538,28 @@ void rogue_draw(float hud_w, int elapsed_ms) {
         break;
     case RS_LOST: {
         header(hud_w, "DEFEATED");
-        panel(lx, 120, cw, 200);
-        SDL_snprintf(line, sizeof line, "YOUR RUN ENDED AT RANK %d.  BEST RANK %d.", rank_now(), SLOTS - R.run.best);
-        acr_hud_text(lx + 30, 140, line, WHITE);
+        panel(lx, 60, cw, 340);
+        SDL_snprintf(line, sizeof line, "YOUR RUN ENDED AT RANK %d.\nBEST RANK %d.", rank_now(), SLOTS - R.run.best);
+        float y = lines16(lx + 24, 76, line, WHITE) + 8;
         if (R.run.wins) {
-            SDL_snprintf(line, sizeof line, "RETRY: YOUR AC STAYS BEHIND AS A GHOST AT RANK %d.", rank_now());
-            acr_hud_text(lx + 30, 156, line, DIM);
+            SDL_snprintf(line, sizeof line, "RETRY: YOUR AC STAYS BEHIND\nAS A GHOST AT RANK %d.", rank_now());
+            y = lines16(lx + 24, y, line, DIM) + 8;
         }
         static const char *const k_lost[3] = { "RETRY ARENA", "NEW ARENA", "QUIT" };
-        for (int i = 0; i < 3; ++i) row(lx + 40, 190 + i * 22.0f, 260, k_lost[i], i == R.cur, 0);
-        acr_hud_text(lx + 30, 280, "RETRY: THE SAME 19 WITH A NEW RANDOM AC AT 0 P.", DIM);
+        y += 8;
+        for (int i = 0; i < 3; ++i) row16(lx + 40, y + i * 26.0f, 300, k_lost[i], i == R.cur, 0);
+        lines16(lx + 24, y + 3 * 26.0f + 14, "RETRY: THE SAME 19 WITH A NEW\nRANDOM AC AT 0 P.", DIM);
         break;
     }
     case RS_CLEARED: {
-        header(hud_w, "ROGUE ARENA CLEARED");
-        panel(lx, 120, cw, 200);
-        acr_hud_text(lx + 30, 140, "RANK 1.  BLACK-GOLD BELT.", HILITE);
-        SDL_snprintf(line, sizeof line, "ATTEMPTS %d   GHOSTS ON THE LADDER %d   SEED %016llX", R.run.attempt + 1, R.run.ghosts,
+        header(hud_w, "CLEARED");
+        panel(lx, 60, cw, 340);
+        lines16(lx + 24, 76, "ROGUE ARENA CLEARED.\nRANK 1.  BLACK-GOLD BELT.", HILITE);
+        SDL_snprintf(line, sizeof line, "ATTEMPTS %d\nGHOSTS ON THE LADDER %d\nSEED %016llX", R.run.attempt + 1, R.run.ghosts,
                      (unsigned long long)R.run.seed);
-        acr_hud_text(lx + 30, 160, line, WHITE);
+        lines16(lx + 24, 132, line, WHITE);
         static const char *const k_done[2] = { "NEW ARENA", "BACK TO THE GARAGE" };
-        for (int i = 0; i < 2; ++i) row(lx + 40, 200 + i * 22.0f, 260, k_done[i], i == R.cur, 0);
+        for (int i = 0; i < 2; ++i) row16(lx + 40, 216 + i * 26.0f, 340, k_done[i], i == R.cur, 0);
         break;
     }
     }

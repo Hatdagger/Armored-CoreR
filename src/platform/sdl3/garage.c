@@ -32,18 +32,31 @@ enum {
     M_EMBLEM, M_SPLIT, M_LAN, M_ONLINE, M_AR_PP, M_AR_MOA, M_AR_MOA_SUB, M_AR_COMM, M_AR_EX, M_MAIL,
     M_AI,   /* SETTINGS > AI PILOTS (the arena AI's brain and style) */
     M_AUTOSAVE,   /* DATA > AUTO SAVE: ON / OFF (2026-12-01; g_settings.autosave) */
+    M_VERSUS, M_DISCONNECT,   /* MULTIPLAYER while linked to a partner (multiplayer step 3) */
+    M_JOIN_PARTNER,           /* ... while the partner's offer is open: READY on it */
+    M_P2_SCREEN, M_P2_SOUND,  /* ... split screen: player 2's monitor, the sound split (step 5) */
     M_COUNT
 };
 static const char *const k_menu[M_COUNT] = {
     "GARAGE", "PARTS SHOP", "ARENA", "MISSION SELECT", "NETWORK", "ROGUE ARENA", "SYSTEM",
     "ASSEMBLY", "OPTIONAL PARTS", "PERFORMANCE", "PAINT", "AC TEST", "SAVE", "LOAD", "NEW GAME", "SETTINGS", "CONTROLS", "DISPLAY", "SOUND", "UPDATES", "RE-IMPORT DISC", "EXIT GAME", "BACK",
     "BACK TO THE ARENA",
-    "EMBLEM", "SPLIT SCREEN", "LAN", "ONLINE", "PHANTASMA ARENA", "MoA ARENA", "MoA SUB-ARENA", "COMMUNITY ARENA", "EX ARENA", "MAIL",
+    "EMBLEM", "SPLIT SCREEN", "NETWORK", "ONLINE", "PHANTASMA ARENA", "MoA ARENA", "MoA SUB-ARENA", "COMMUNITY ARENA", "EX ARENA", "MAIL",
     "AI PILOTS",
-    "AUTO SAVE"
+    "AUTO SAVE",
+    "VERSUS", "DISCONNECT",
+    "JOIN PARTNER",
+    "SCREENS", "SOUND"
 };
 /* An entry's name as shown: AUTO SAVE carries its setting. */
+static char g_pin_name[64];   /* garage_set_partner_pin: the MULTIPLAYER column's pinned row */
+/* garage_set_split_outputs: split screen's P2 SCREEN / SOUND rows (name, two info lines) */
+static int g_split_rows;
+static char g_out_name[2][40], g_out_info[2][2][64];
 static const char *menu_name(int id) {
+    if (id == M_JOIN_PARTNER && g_pin_name[0]) return g_pin_name;
+    if (id == M_P2_SCREEN && g_out_name[0][0]) return g_out_name[0];
+    if (id == M_P2_SOUND && g_out_name[1][0]) return g_out_name[1];
     if (id == M_AUTOSAVE) return g_settings.autosave ? "AUTO SAVE: ON" : "AUTO SAVE: OFF";
     return k_menu[id];
 }
@@ -71,7 +84,10 @@ static const char *const k_menu_info[M_COUNT][2] = {
     [M_QUIT] = { "CLOSE THE GAME.", "" },
     [M_EMBLEM] = { "THE MARK ON YOUR SHOULDER: SAMPLES,", "WON IN THE ARENA, OR YOUR OWN PNG." },
     [M_SPLIT] = { "TWO PLAYERS ON THIS PC.", "VERSUS OR CO-OP." },
-    [M_LAN] = { "PLAY ON THE SAME NETWORK.", "VERSUS OR CO-OP. DIRECT IP TOO." },
+    [M_LAN] = { "PLAY OVER LAN OR ONLINE.", "LOBBIES, HOST, OR JOIN BY IP / CODE." },
+    [M_VERSUS] = { "FIGHT YOUR PARTNER.", "THEY PICK VERSUS TOO TO ACCEPT." },
+    [M_DISCONNECT] = { "LEAVE YOUR PARTNER.", "BOTH PLAY ON ALONE." },
+    [M_JOIN_PARTNER] = { "YOUR PARTNER IS WAITING.", "VERSUS: A READIES. ELSE A OPENS ITS MENU." },
     [M_ONLINE] = { "PLAY OVER THE INTERNET.", "OPEN LOBBIES OR BRIEFING CODES." },
     [M_AR_PP] = { "PROJECT PHANTASMA'S", "RANKING LADDER." },
     [M_AR_MOA] = { "MASTER OF ARENA'S", "MAIN RANKS." },
@@ -88,8 +104,11 @@ static const char *const k_col_name[X_COLS] = { "SYSTEM", "DATA", "MULTIPLAYER",
 #define X_ROWS_MAX 8
 /* Hub entries whose content isn't there yet are crossed out and do
  * nothing when pressed (user, 2026-11-27). */
+static int g_linked;            /* garage_set_linked */
+static int g_disconnect_armed;  /* DISCONNECT waits for its second A */
 static int item_available(int id) {
     switch (id) {
+    case M_SPLIT: return !g_linked;   /* not while a network partner is linked */
     case M_AR_PP: return arena_hub_available(0);
     case M_AR_MOA_SUB: return arena_hub_available(1);
     case M_AR_MOA: return arena_hub_available(2);
@@ -102,15 +121,53 @@ static int item_available(int id) {
 static const int k_col_items[X_COLS][X_ROWS_MAX + 1] = {   /* -1 ends a column */
     { M_UPDATES, M_CONTROLS, M_AUDIO, M_VIDEO, M_AI, M_REIMPORT, M_QUIT, -1 },
     { M_SAVE, M_LOAD, M_AUTOSAVE, M_NEWGAME, -1 },
-    { M_SPLIT, M_LAN, M_ONLINE, -1 },
+    { M_SPLIT, M_LAN, -1 },   /* LAN + ONLINE merged: one NETWORK screen (2026-12-02) */
     { M_AR_PP, M_AR_MOA, M_AR_MOA_SUB, M_AR_COMM, M_AR_EX, M_ROGUE, -1 },
     { M_ASSEMBLY, M_COLOR, M_EMBLEM, M_SHOP, M_PERFORMANCE, M_TEST, -1 },   /* optional parts: ASSEMBLY's tab */
     { M_MISSIONS, M_MAIL, -1 },
 };
+/* Linked to a network partner (main.c, multiplayer step 3): MULTIPLAYER's
+ * NETWORK becomes VERSUS and DISCONNECT is added. */
+static const int k_col_linked[] = { M_SPLIT, M_VERSUS, M_DISCONNECT, -1 };
+/* (step 4: the partner's offer pinned at the top) */
+static const int k_col_linked_offer[] = { M_JOIN_PARTNER, M_SPLIT, M_VERSUS, M_DISCONNECT, -1 };
+/* (step 5: split screen on, the two hubs: player 2's screen and the sound split too) */
+static const int k_col_split[] = { M_SPLIT, M_VERSUS, M_P2_SCREEN, M_P2_SOUND, M_DISCONNECT, -1 };
+static const int k_col_split_offer[] = { M_JOIN_PARTNER, M_SPLIT, M_VERSUS, M_P2_SCREEN, M_P2_SOUND, M_DISCONNECT, -1 };
+static int g_partner_offer;
+void garage_set_partner_offer(int on) {
+    if (on != g_partner_offer) g_disconnect_armed = 0;   /* the rows move: DISCONNECT asks again */
+    g_partner_offer = on;
+}
+void garage_set_partner_pin(const char *name) { SDL_strlcpy(g_pin_name, name ? name : "", sizeof g_pin_name); }
+void garage_set_linked(int on) { if (!on) g_disconnect_armed = 0; g_linked = on; }
+void garage_set_split_outputs(int on, const char *screen_name, const char *screen_info0, const char *screen_info1,
+                              const char *sound_name, const char *sound_info0, const char *sound_info1) {
+    if (on != g_split_rows) g_disconnect_armed = 0;   /* the rows move */
+    g_split_rows = on;
+    const char *const v[2][3] = { { screen_name, screen_info0, screen_info1 }, { sound_name, sound_info0, sound_info1 } };
+    for (int k = 0; k < 2; ++k) {
+        SDL_strlcpy(g_out_name[k], v[k][0] ? v[k][0] : "", sizeof g_out_name[k]);
+        SDL_strlcpy(g_out_info[k][0], v[k][1] ? v[k][1] : "", sizeof g_out_info[k][0]);
+        SDL_strlcpy(g_out_info[k][1], v[k][2] ? v[k][2] : "", sizeof g_out_info[k][1]);
+    }
+}
+static const int *col_list(int col) {
+    if (col != X_VERSUS || !g_linked) return k_col_items[col];
+    if (g_split_rows) return g_partner_offer ? k_col_split_offer : k_col_split;
+    return g_partner_offer ? k_col_linked_offer : k_col_linked;
+}
 static int col_items(int col) {
+    const int *l = col_list(col);
     int n = 0;
-    while (n < X_ROWS_MAX && k_col_items[col][n] >= 0) ++n;
+    while (n < X_ROWS_MAX && l[n] >= 0) ++n;
     return n;
+}
+/* (The linked column changes length as offers come and go: a row past
+ * its end is its last entry.) */
+static int col_item(int col, int row) {
+    const int n = col_items(col);
+    return col_list(col)[row < n ? row : n - 1];
 }
 /* Not built yet: shown, not chosen. */
 static int menu_ready(int id) {
@@ -469,13 +526,20 @@ static garage_command choose(garage_ui *ui, garage_data *d, int id, int *err) {
             g_new_game_armed = 0;
             return GC_NEWGAME;
         case M_LOAD: return GC_LOAD;
+        case M_JOIN_PARTNER: return GC_NET_JOIN;
+        case M_P2_SCREEN: return GC_SPLIT_SCREEN_NEXT;
+        case M_P2_SOUND: return GC_SPLIT_SOUND_NEXT;
+        case M_DISCONNECT:
+            if (!g_disconnect_armed) { g_disconnect_armed = 1; say(ui, "A AGAIN: DISCONNECT FROM YOUR PARTNER."); return GC_NONE; }
+            g_disconnect_armed = 0;
+            return GC_NET_DISCONNECT;
         case M_QUIT: case M_EXIT_RUN: return GC_QUIT;
         default: break;
         }
-    if (id == M_TEST || id == M_NETWORK || id == M_SPLIT || id == M_LAN || id == M_ONLINE) {
+    if (id == M_TEST || id == M_NETWORK || id == M_SPLIT || id == M_LAN || id == M_ONLINE || id == M_VERSUS) {
         acr_gen1_fit_numbers n;
         const unsigned fail = acr_gen1_garage_check(d->hangar, d->cat, &n);
-        if (!fail) return id == M_TEST ? GC_TEST : id == M_SPLIT ? GC_SPLIT : id == M_LAN ? GC_LAN :
+        if (!fail) return id == M_TEST ? GC_TEST : id == M_SPLIT ? GC_SPLIT : id == M_LAN ? GC_LAN : id == M_VERSUS ? GC_NET_VERSUS :
                            id == M_ONLINE ? GC_ONLINE : GC_NETWORK;
         say(ui, fail & ACR_GEN1_FAIL_MISSING_PART ? "AC EQUIPMENT INCOMPLETE." :
                 fail & ACR_GEN1_FAIL_NO_BOOSTER ? "THESE LEGS NEED A BOOSTER." :
@@ -491,8 +555,9 @@ static garage_command choose(garage_ui *ui, garage_data *d, int id, int *err) {
 /* The hangar menu: Left / Right move the columns under the focus spot,
  * Up / Down the items under it; neither wraps. */
 static garage_command xmb_input(garage_ui *ui, garage_data *d, garage_action a) {
+    const int n = col_items(ui->xmb_col);
+    if (ui->xmb_row >= n) ui->xmb_row = n - 1;
     const int col = ui->xmb_col, row = ui->xmb_row;
-    const int n = col_items(col);
     if (a == GA_LEFT && col > 0) { --ui->xmb_col; ui->xmb_row = 0; ui->xmb_rpos = 0; }
     if (a == GA_RIGHT && col + 1 < X_COLS) { ++ui->xmb_col; ui->xmb_row = 0; ui->xmb_rpos = 0; }
     if (a == GA_UP && row > 0) --ui->xmb_row;
@@ -500,13 +565,14 @@ static garage_command xmb_input(garage_ui *ui, garage_data *d, garage_action a) 
     if (ui->xmb_col != col || ui->xmb_row != row) {
         ui->xmb_hold_ms = 0;   /* the details wait for a new 1.5 s hold */
         g_new_game_armed = 0;
+        g_disconnect_armed = 0;
         sfx_ui(SFX_UI_CURSOR);
         return GC_NONE;
     }
-    if (a != GA_OK) { g_new_game_armed = 0; return GC_NONE; }
-    if (!item_available(k_col_items[col][row])) return GC_NONE;   /* crossed out: nothing happens */
+    if (a != GA_OK) { g_new_game_armed = 0; g_disconnect_armed = 0; return GC_NONE; }
+    if (!item_available(col_item(col, row))) return GC_NONE;   /* crossed out: nothing happens */
     int err = 0;
-    const garage_command c = choose(ui, d, k_col_items[col][row], &err);
+    const garage_command c = choose(ui, d, col_item(col, row), &err);
     sfx_ui(err ? SFX_UI_BACK : SFX_UI_OK);
     ui->xmb_hold_ms = 0;
     return c;
@@ -1065,7 +1131,7 @@ static void xmb_draw(garage_ui *ui, const garage_data *d, float hud_w, int elaps
         else y = above1 + (sub_y - above1) * (kk + 1);
         if (y < cy + 2 || y > cy + ch - 12) continue;
         const int on = j == ui->xmb_row;
-        const int id = k_col_items[col][j];
+        const int id = col_item(col, j);
         const float ts = on ? 12.5f : 10.0f;
         const uint8_t a = kk < -0.5f ? 90 : 255;
         const int avail = item_available(id);
@@ -1092,7 +1158,7 @@ static void xmb_draw(garage_ui *ui, const garage_data *d, float hud_w, int elaps
     if (ui->xmb_hold_ms > 1500 && n) {
         float f = (float)(ui->xmb_hold_ms - 1500) / 300.0f;
         if (f > 1.0f) f = 1.0f;
-        const int id = k_col_items[col][ui->xmb_row];
+        const int id = col_item(col, ui->xmb_row);
         /* right of the item (long names push it along) */
         float bx = fx + 220 * k;
         const float label_end = fx + 10 * k + 22 * k + 8 + (float)SDL_strlen(menu_name(id)) * 12.5f + 12;
@@ -1104,7 +1170,7 @@ static void xmb_draw(garage_ui *ui, const garage_data *d, float hud_w, int elaps
             acr_hud_text_size(bx + 10, by + 8, menu_name(id), 8, 0x7f, 0xc4, 0xa6, (uint8_t)(255 * f));
             /* fitted to the box: up to 7 HUD units a letter */
             for (int l = 0; l < 2; ++l) {
-                const char *t = k_menu_info[id][l];
+                const char *t = id == M_P2_SCREEN || id == M_P2_SOUND ? g_out_info[id == M_P2_SOUND][l] : k_menu_info[id][l];
                 if (!t || !t[0]) continue;
                 float ts = (bw - 20) / (float)SDL_strlen(t);
                 if (ts > 7) ts = 7;

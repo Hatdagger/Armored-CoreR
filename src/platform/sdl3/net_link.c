@@ -72,6 +72,7 @@ struct net_link {
     int held_n;
     /* over the internet */
     int online;
+    int lan_hidden;              /* host: no LAN beacon */
     net_addr stun[4];
     int stun_n, stun_state;      /* stun_state: 0 asking, 1 answered, -1 nobody answered */
     uint8_t stun_tid[12];
@@ -385,6 +386,7 @@ net_link *net_link_open(const net_setup *s, char *err, int err_size) {
         l->have_peer = 1;
     }
     l->online = s->online;
+    l->lan_hidden = s->host && s->lan_hidden;
     if (l->online) {
         for (int i = 0; i < 12; ++i) l->stun_tid[i] = (uint8_t)rnd(l);
         stun_servers(l);
@@ -655,7 +657,7 @@ int net_link_connect(net_link *l, uint64_t now_ms, net_match_info *info, char *s
     if (l->state == NET_FAILED) return NET_FAILED;
 
     if (l->host) {
-        if (!l->have_peer && (!l->last_beacon_ms || now_ms - l->last_beacon_ms >= 1000)) {
+        if (!l->lan_hidden && !l->have_peer && (!l->last_beacon_ms || now_ms - l->last_beacon_ms >= 1000)) {
             /* Tell finders on the network (and on this PC) we're here. */
             uint8_t bb[64];
             int n = 0;

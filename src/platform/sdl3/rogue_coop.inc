@@ -49,6 +49,9 @@ static struct {
     uint64_t now, fight_at;                   /* fight_at: the VS screen's end (0 none) */
     int result_due, res, down[2];             /* guest: the host's fight result */
     int closing;                              /* the session ended: RC_NET_CLOSE next tick */
+    int hub;                                  /* the session runs on a hub link (multiplayer step 6): the link is
+                                               * main.c's to keep, and leaving tells the partner ('Z') */
+    int peer_x;                               /* ... and the partner left it ('Z' came) */
     char why[200];                            /* shown on the co-op menu after a session */
 } N;
 
@@ -397,14 +400,14 @@ static int coop_menu_rows(int ids[5]) {
     if (C.live && C.run.over) ids[n++] = MI_RETRY;
     ids[n++] = MI_NEW;
     if (online()) { ids[n++] = MI_LEAVE_NET; return n; }
-    ids[n++] = MI_ONLINE;
+    if (!g_partner_run) ids[n++] = MI_ONLINE;   /* (a run with the hub partner: they are here already) */
     ids[n++] = MI_BACK;
     return n;
 }
 
 static const char *coop_menu_name(int id) {
     if (id == MI_ONLINE) return "PLAY ONLINE (HOST OR JOIN)";
-    if (id == MI_LEAVE_NET) return "LEAVE THE ONLINE SESSION";
+    if (id == MI_LEAVE_NET) return N.hub ? "LEAVE THE RUN (BACK TO THE HUBS)" : "LEAVE THE ONLINE SESSION";
     return k_menu_name[id];
 }
 
@@ -429,7 +432,7 @@ static rogue_command coop_input(garage_action a) {
         if (a == GA_CANCEL) {
             if (online()) { C.cur = n - 1; return RC_NONE; }
             N.why[0] = 0;
-            R.screen = RS_MODE; R.cur = 1; return RC_NONE;
+            R.screen = RS_MODE; R.cur = 1; return g_partner_run ? RC_LEAVE : RC_NONE;   /* (with the hub partner: back to the hubs) */
         }
         if (a != GA_OK) return RC_NONE;
         switch (ids[C.cur]) {
@@ -438,7 +441,7 @@ static rogue_command coop_input(garage_action a) {
         case MI_NEW: coop_new_arena(); break;
         case MI_ONLINE: N.why[0] = 0; return RC_NETWORK;
         case MI_LEAVE_NET: net_end(k_leave_why); break;
-        default: N.why[0] = 0; R.screen = RS_MODE; R.cur = 1; break;
+        default: N.why[0] = 0; R.screen = RS_MODE; R.cur = 1; if (g_partner_run) return RC_LEAVE; break;
         }
         return RC_NONE;
     }

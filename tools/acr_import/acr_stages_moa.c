@@ -32,7 +32,7 @@ static uint32_t u32(const uint8_t *p) { return (uint32_t)u16(p) | (uint32_t)u16(
 static const struct { uint8_t id; const char *name; } k_names[] = {
     { 20, "LUNAR BASE" }, { 22, "PILLAR HALL" }, { 24, "SCAFFOLD YARD" }, { 25, "GARDEN PLAZA" },
     { 27, "GREEN SILO" }, { 29, "SEABED" },      { 33, "FOREST" },        { 36, "NIGHT CITY" },
-    { 39, "OCEAN PLATFORM" },
+    { 39, "OCEAN PLATFORM" }, { 26, "DARK WAREHOUSE" }, { 32, "SNOW BUNKERS" },   /* 26, 32: the owner's names */
 };
 
 const char *acr_moa_stage_name(unsigned stage) {
@@ -742,37 +742,48 @@ static int write_collision_game(const char *dir, const chunk *c, const area *ar,
  * out of area: inside box 0, outside boxes 1 and 2. Green Silo's code has no
  * box handler (enclosed: nothing to leave). The handler is found by its
  * code: the six box bytes and the bit read from the object, then both
- * player blocks (0x80045198). */
+ * player blocks (0x80045198).
+ *
+ * Link-only stages (no arena code: 26, 30-32, 34, 35, 38) are read from
+ * their link code instead (FDAT 5s+0, loaded at 0x80098E40, the same table
+ * and creators 0x61A8 lower). Its handler is the same routine with the
+ * object in s0 and the two players taken from the link's pointers
+ * (lw a0, -0x155C / -0x1558 at 0x80040000). Snow Bunkers' (32) link code is
+ * Garden Plaza's word for word but for the table, so it has the same boxes
+ * (read 2026-12-02). */
 
 #define CODE_BASE    0x8009EFE8u
+#define LINK_BASE    0x80098E40u
 #define OBJ_RECORDS  128u
 #define OBJ_SIZE     32u
 
 typedef struct oa_box { int lo[3], hi[3]; unsigned bit; } oa_box;
 
-static int is_box_handler(const uint8_t *code, size_t n, uint32_t addr) {
-    if (addr < CODE_BASE || addr - CODE_BASE >= n) return 0;
+static int is_box_handler(const uint8_t *code, size_t n, uint32_t base, uint32_t addr) {
+    if (addr < base || addr - base >= n) return 0;
     unsigned seen = 0;
-    for (size_t o = addr - CODE_BASE; o + 4 <= n && o < addr - CODE_BASE + 0x200; o += 4) {
+    for (size_t o = addr - base; o + 4 <= n && o < addr - base + 0x200; o += 4) {
         const uint32_t w = u32(code + o);
         if (w >= 0x92220022u && w <= 0x92220027u) seen |= 1u << (w - 0x92220022u);   /* lbu v0, 0x22..0x27(s1) */
-        if (w == 0x92260028u) seen |= 0x40;                                             /* lbu a2, 0x28(s1) */
-        if (w == 0x26105198u) seen |= 0x80;                                             /* addiu s0, s0, 0x5198 */
+        if (w >= 0x92020022u && w <= 0x92020027u) seen |= 1u << (w - 0x92020022u);   /* link: (s0) */
+        if (w == 0x92260028u || w == 0x92060028u) seen |= 0x40;                         /* lbu a2, 0x28(s1 / s0) */
+        if (w == 0x26105198u || w == 0x8C44EAA4u) seen |= 0x80;                         /* addiu s0, s0, 0x5198; link: lw a0, -0x155C(v0) */
         if (w == 0x03E00008u) break;                                                    /* jr ra */
     }
     return seen == 0xFF;
 }
 
 /* The task a creator starts: lui v1, 0x800A then addiu v1, v1, imm. */
-static uint32_t creator_task(const uint8_t *code, size_t n, uint32_t addr) {
-    if (addr < CODE_BASE || addr - CODE_BASE >= n) return 0;
-    for (size_t o = addr - CODE_BASE; o + 8 <= n && o < addr - CODE_BASE + 0x40; o += 4)
+static uint32_t creator_task(const uint8_t *code, size_t n, uint32_t base, uint32_t addr) {
+    if (addr < base || addr - base >= n) return 0;
+    for (size_t o = addr - base; o + 8 <= n && o < addr - base + 0x40; o += 4)
         if (u32(code + o) == 0x3C03800Au && (u32(code + o + 4) & 0xFFFF0000u) == 0x24630000u)
             return 0x800A0000u + (uint32_t)(int32_t)(int16_t)(u32(code + o + 4) & 0xFFFF);
     return 0;
 }
 
-static unsigned read_out_of_area(const uint8_t *code, size_t code_n, const chunk *objs, oa_box *out, unsigned max) {
+static unsigned read_out_of_area(const uint8_t *code, size_t code_n, uint32_t base, const chunk *objs, oa_box *out,
+                                 unsigned max) {
     if (!code || code_n < 0x200 || objs->n < OBJ_RECORDS * OBJ_SIZE) return 0;
     unsigned n = 0;
     for (unsigned r = 0; r < OBJ_RECORDS && n < max; ++r) {
@@ -780,7 +791,7 @@ static unsigned read_out_of_area(const uint8_t *code, size_t code_n, const chunk
         const int kind = s16(p + 6);
         if (kind < 0 || 40u + (unsigned)kind >= 64u) continue;
         const uint32_t creator = u32(code + (40u + (unsigned)kind) * 4u);
-        if (!creator || !is_box_handler(code, code_n, creator_task(code, code_n, creator))) continue;
+        if (!creator || !is_box_handler(code, code_n, base, creator_task(code, code_n, base, creator))) continue;
         int lo[3], hi[3];
         for (int k = 0; k < 3; ++k) {
             const uint16_t c = u16(p + 2 * k);
@@ -1165,8 +1176,14 @@ static int export_one(const char *unpacked_dir, unsigned s, unsigned id, int pp,
         snprintf(cpath, sizeof cpath, "%s/GG/COM/FDAT/%03u.bin", unpacked_dir, s * 5 + 2);
         size_t cn = 0;
         uint8_t *code = read_all(cpath, &cn);
-        noa = read_out_of_area(code, cn, &ch[10], oa, 8);
+        noa = read_out_of_area(code, cn, CODE_BASE, &ch[10], oa, 8);
         free(code);
+        if (!cn && s >= 20 && !pp) {   /* no arena code: a link-only stage, read its link code */
+            snprintf(cpath, sizeof cpath, "%s/GG/COM/FDAT/%03u.bin", unpacked_dir, s * 5);
+            code = read_all(cpath, &cn);
+            noa = read_out_of_area(code, cn, LINK_BASE, &ch[10], oa, 8);
+            free(code);
+        }
     }
     if (!make_dir(dir) || !write_visual(dir, &ch[4], ar, areas, &faces) ||
         !write_textured(dir, "visual", unpacked_dir, s, &ch[1], ar, areas, nlights ? lights : NULL, &tfaces,

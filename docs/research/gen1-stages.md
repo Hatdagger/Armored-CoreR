@@ -20,10 +20,14 @@ empty): it is an arena-only stage.
 | 22 | Pillar Hall | | 33 | Forest |
 | 24 | Scaffold Yard | | 36 | Night City |
 | 25 | Garden Plaza | | 39 | Ocean Platform |
-| 27 | Green Silo | | | |
+| 27 | Green Silo | | 26 | Dark Warehouse |
+| | | | 32 | Snow Bunkers |
 
-(The arena's stage list, from the fork's hub; the other numbers' names
-aren't known yet. Stages 0-19 are the mission maps: see "Mission maps".)
+(The arena's stage list, from the fork's hub; 26 and 32 are the owner's
+names, 2026-12-02; the other numbers' names aren't known yet. 26 and 32
+have link code only (FDAT 5s+0): Snow Bunkers' link code is Garden
+Plaza's word for word but for its table, and its out-of-area boxes are
+read from it, see `read_out_of_area`. Stages 0-19 are the mission maps: see "Mission maps".)
 
 ## FDAT 5s+4: chunks
 
