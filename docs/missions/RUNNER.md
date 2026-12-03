@@ -461,6 +461,13 @@ takes the box on the same tick if the player waited in the exit). No clock and n
 destroyed, out of area). The WX-ED2 pickup (point 6) works as m2's. `acr-mspec-check moa`: nothing missing but
 `{enemy-ac: no blade, no kneel yet}`.
 
+Flown in the sandbox on the real map (moved with the sandbox switches): put in point 3's box at tick 100, lines
+41 / 42 / 43 came at 119 / 239 / 359; Evil Kiss destroyed at 400: rank 17 at 400, line 44's event at 419; put in
+the exit at 420: COM 153, complete 100 ticks later. Beside the six turrets (they hang high in one tunnel): the
+four within 4,000 took the player and fired, one shot every 30 ticks each; the two farther away stayed asleep.
+(Line 44 itself waited behind line 43 there and COM 153 took the box: only because the player was moved there in
+one tick.)
+
 Not played: the turret's "open" look while it has a target (object +0x45 = 1, its routine `0x800A15B4`); the
 game also checks the turret's sight line every 10 ticks with or without a target (ours: only with one), so its
 first shot after waking can come a few ticks apart from the game's.

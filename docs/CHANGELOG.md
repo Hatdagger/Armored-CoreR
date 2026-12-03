@@ -11,7 +11,7 @@ Changes big enough to need a way back. Newest first.
   `k_kind_rules`, range from the placement's word 15).
 - `player_in_box` (`acr_gen1_mspec.c`): strictly inside, as m8 and m10's code test; a player standing exactly on a
   box's edge no longer counts. Way back: `<` / `>` in place of `<=` / `>=` there. Missions only (no replay change).
-- Tests: `test_m8`; full-spec count 8. Not flown on the real map yet.
+- Tests: `test_m8`; full-spec count 8. Flown in the sandbox on the real map (radio, win, turrets).
 
 ## 2026-12-03: Wave bursts catch the swinging AC; MOONLIGHT's sparks and smoke trail
 
