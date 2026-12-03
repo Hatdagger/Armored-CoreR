@@ -320,6 +320,17 @@ static int cond_key(reader *r, int k) {
         c->b = after ? 0 : (int32_t)tok_int(r, get(r, v, "ticks"), 0);
         return id;
     }
+    if (tok_is(r, k, "every")) {
+        const int e = event_index(r, get(r, v, "after_event"));
+        if (e < 0) return new_cond(r, ACR_MSC_UNSUPPORTED);
+        id = new_cond(r, ACR_MSC_EVERY);
+        c = &r->s->cond[id];
+        c->a = e;
+        c->b = (int32_t)tok_int(r, get(r, v, "first"), 0);
+        c->c = (int32_t)tok_int(r, get(r, v, "ticks"), 1);
+        if (c->c < 1) c->c = 1;
+        return id;
+    }
     if (tok_is(r, k, "destroyed") || tok_is(r, k, "player_in_section")) {
         id = new_cond(r, tok_is(r, k, "destroyed") ? ACR_MSC_DESTROYED : ACR_MSC_PLAYER_IN_SECTION);
         uint8_t n;
@@ -395,7 +406,10 @@ static void action(reader *r, int i) {
     else if (HAS("cutscene")) {
         a->op = ACR_MSA_CUTSCENE;
         a->a = (int32_t)tok_int(r, v, 0);
-        if (get(r, i, "hook") >= 0) note(r, "skip:", "cutscene hook");
+        /* Its hook: played when the spec says what it does ("hook_does"). */
+        int known = 0;
+        for (int c = 0; c < s->cuts; ++c) known |= s->cut[c].n == a->a && s->cut[c].hook_acts;
+        if (get(r, i, "hook") >= 0 && !known) note(r, "skip:", "cutscene hook");
     }
     else if (HAS("end")) { a->op = ACR_MSA_END; a->a = tok_is(r, v, "failed"); }
     else if (HAS("set_flag")) { a->op = ACR_MSA_SET_FLAG; a->a = flag_index(r, v); }
@@ -433,6 +447,23 @@ static void action(reader *r, int i) {
         a->b = to >= 0 && tok_is(r, to, "white");
     }
     else if (HAS("keep_alive")) { a->op = ACR_MSA_KEEP_ALIVE; a->a = (int32_t)tok_int(r, v, 0); }
+    else if (HAS("freeze")) { a->op = ACR_MSA_FREEZE; a->first = numbers(r, v, &a->count); }
+    else if (HAS("streaks")) {
+        /* m14 0x800A2564: from each point, shot D row `row` at the player.
+         * The D table (0x80097DCC) is the engine's: only row 2 is read
+         * (speed 900, m14 spec "effects"). */
+        a->op = ACR_MSA_STREAKS;
+        a->first = numbers(r, get(r, v, "from_points"), &a->count);
+        const int hit = get(r, v, "hit"), at = get(r, v, "at"), shot = get(r, v, "shot");
+        a->a = (int32_t)tok_int(r, get(r, hit, "attack"), 0);
+        a->b = (int32_t)tok_int(r, get(r, v, "reach"), 10000);
+        a->d = (int32_t)tok_int(r, get(r, hit, "impact"), 0);
+        const long row = tok_int(r, get(r, v, "row"), -1);
+        a->c = shot >= 0 && tok_is(r, shot, "D") && row == 2 ? 900 : 0;
+        if (!a->c) { note(r, "act:", "streaks (shot row)"); a->c = 900; }
+        if (at >= 0 && !tok_is(r, at, "player")) note(r, "act:", "streaks (not at player)");
+        if (tok_int(r, get(r, hit, "flags"), 0x17) & 0x20) note(r, "act:", "streaks (energy)");
+    }
     else if (HAS("note")) a->op = ACR_MSA_NOTE;
     else {
         char name[24] = "?";
@@ -481,6 +512,10 @@ int acr_gen1_mspec_parse(const char *json, size_t len, acr_gen1_mspec *out, char
     out->slot = (uint8_t)tok_int(&r, get(&r, 0, "slot"), 0);
     tok_str(&r, get(&r, 0, "name"), out->name, sizeof out->name);
     out->full = tok_is(&r, get(&r, 0, "detail"), "full");
+    {
+        const int ss = get(&r, 0, "start_sequence");
+        out->no_start = (uint8_t)(ss >= 0 && t[ss].type == JSMN_PRIMITIVE && json[t[ss].start] == 'f');
+    }
     const int start = get(&r, get(&r, 0, "player"), "start");
     out->player_start = (uint8_t)tok_int(&r, get(&r, start, "placement"), 0);
     out->rides_lift = (int16_t)tok_int(&r, get(&r, start, "rides_lift"), -1);
@@ -543,6 +578,34 @@ int acr_gen1_mspec_parse(const char *json, size_t len, acr_gen1_mspec *out, char
                     ++out->cut[out->cuts].secs;
                 }
             }
+            /* "moves": {"placement", "put_at_point" | "key_to_point", "rotation"}. */
+            l = get(&r, k, "moves");
+            out->cut[out->cuts].move_first = out->nums;
+            if (l >= 0 && t[l].type == JSMN_ARRAY) {
+                int e2 = l + 1;
+                for (int j = 0; j < t[l].size && out->cut[out->cuts].moves < 255; ++j, e2 = skip(&r, e2)) {
+                    int pt = get(&r, e2, "put_at_point");
+                    if (pt < 0) pt = get(&r, e2, "key_to_point");
+                    const int rot = get(&r, e2, "rotation");
+                    push_num(&r, tok_int(&r, get(&r, e2, "placement"), -1));
+                    push_num(&r, tok_int(&r, pt, -1));
+                    push_num(&r, rot >= 0 && t[rot].type == JSMN_ARRAY && t[rot].size >= 2 ? tok_int(&r, skip(&r, rot + 1), 0) & 4095 : -1);
+                    ++out->cut[out->cuts].moves;
+                }
+            }
+            /* "hook_does": [{"tick", "do": [...]}]: the actions, in order. */
+            l = get(&r, k, "hook_does");
+            out->cut[out->cuts].hook_first = out->acts;
+            if (l >= 0 && t[l].type == JSMN_ARRAY) {
+                int e2 = l + 1;
+                for (int j = 0; j < t[l].size; ++j, e2 = skip(&r, e2)) {
+                    const int d = get(&r, e2, "do");
+                    if (d < 0 || t[d].type != JSMN_ARRAY) continue;
+                    int a = d + 1;
+                    for (int q = 0; q < t[d].size; ++q, a = skip(&r, a)) action(&r, a);
+                }
+            }
+            out->cut[out->cuts].hook_acts = (uint8_t)(out->acts - out->cut[out->cuts].hook_first);
             ++out->cuts;
         }
     }
@@ -591,6 +654,8 @@ int acr_gen1_mspec_parse(const char *json, size_t len, acr_gen1_mspec *out, char
                     ++out->hull.pieces;
                 }
             }
+            /* "streaks": the rule of the "streaks" action, played there. */
+            else if (kind >= 0 && tok_is(&r, kind, "streaks")) continue;
             else if (kind >= 0) { char name[24]; tok_str(&r, kind, name, sizeof name); note(&r, "fx:", name); }
         }
     }
@@ -938,6 +1003,11 @@ static int cond(acr_gen1_battle *b, int ci) {
     case ACR_MSC_TICKS_AFTER_CONTROL: return run->control_at >= 0 && run->tick - (uint32_t)run->control_at >= (uint32_t)c->a;
     case ACR_MSC_TICKS_AFTER:
         return ((run->fired >> c->a) & 1) && run->tick - run->fired_at[c->a] >= (uint32_t)c->b;
+    case ACR_MSC_EVERY: {
+        if (!((run->fired >> c->a) & 1)) return 0;
+        const uint32_t d = run->tick - run->fired_at[c->a];
+        return d >= (uint32_t)c->b && (d - (uint32_t)c->b) % (uint32_t)c->c == 0;
+    }
     case ACR_MSC_DESTROYED:
         for (int k = 0; k < c->count; ++k) if (!gone(b, s->num[c->first + k])) return 0;
         return 1;
@@ -1054,6 +1124,41 @@ static void section_cmd(acr_gen1_battle *b, int section, int cmd, int ahead) {
     }
 }
 
+/* The unit a mission's streaks are counted as (acr_gen1_battle_streak):
+ * the game's have no owner. Stand-in: the first enemy placement (m14:
+ * Hercules, frozen inside the HQ by then), so they pass the enemy's
+ * own units; -1 when there is none. */
+static int streak_owner(const acr_gen1_battle *b) {
+    int any = -1;
+    for (int u = 0; u < b->units; ++u) {
+        if (b->unit[u].record < 4 || b->unit[u].ghost) continue;
+        if (b->unit[u].team & 1) return u;
+        if (any < 0) any = u;
+    }
+    return any;
+}
+
+static void run_action(acr_gen1_battle *b, const acr_gen1_mspec_act *a);
+
+/* A skipped cutscene's moves (its objects track): each placement is put at
+ * its last move's point (game axes), facing its last rotation; it stops
+ * there, its speed gone. */
+static void cut_moves(acr_gen1_battle *b, int c) {
+    const acr_gen1_mspec *s = b->mission.spec;
+    const acr_gen1_sections *ss = b->mission.sections;
+    for (int k = 0; k < s->cut[c].moves; ++k) {
+        const int16_t *w = &s->num[s->cut[c].move_first + 3 * k];
+        acr_gen1_unit *u = unit_of(b, w[0]);
+        if (!u || !ss || w[1] < 0 || w[1] >= ACR_GEN1_POINTS || !ss->point[w[1]].used) continue;
+        const int16_t *p = ss->point[w[1]].pos;
+        u->x = u->px = ACR_GX(p[0]) * 64;
+        u->y = u->py = p[1] * 64;
+        u->z = u->pz = p[2] * 64;
+        u->fvx = u->fvy = u->fvz = 0;
+        if (w[2] >= 0) u->yaw = (uint16_t)ACR_FYAW(w[2]);
+    }
+}
+
 static void run_action(acr_gen1_battle *b, const acr_gen1_mspec_act *a) {
     acr_gen1_mission *m = &b->mission;
     const acr_gen1_mspec *s = m->spec;
@@ -1079,6 +1184,11 @@ static void run_action(acr_gen1_battle *b, const acr_gen1_mspec_act *a) {
                 const int16_t *w = &s->num[s->cut[c].sec_first + 3 * k];
                 section_cmd(b, w[1], w[2], (int)s->cut[c].ticks - w[0]);
             }
+            /* Where its objects track left them (m14: Hercules inside the
+             * HQ), then what its hook did on the way (m14: one volley at
+             * film tick 178), at once (owner decision 2026-12-03). */
+            cut_moves(b, c);
+            for (int k = 0; k < s->cut[c].hook_acts; ++k) run_action(b, &s->act[s->cut[c].hook_first + k]);
         }
         break;
     case ACR_MSA_END: end_mission(m, a->a); break;
@@ -1109,6 +1219,24 @@ static void run_action(acr_gen1_battle *b, const acr_gen1_mspec_act *a) {
     case ACR_MSA_RAVEN_BEATEN: post(run, ACR_MSO_RAVEN, a->a); break;
     case ACR_MSA_HOLD_CONTROLS: run->hold = (uint16_t)a->a; break;
     case ACR_MSA_FADE: post(run, a->b ? ACR_MSO_FADE_WHITE : ACR_MSO_FADE_BLACK, a->a); break;
+    case ACR_MSA_FREEZE:
+        for (int k = 0; k < a->count; ++k) {
+            acr_gen1_unit *u = unit_of(b, s->num[a->first + k]);
+            if (u) u->frozen = 1;
+        }
+        break;
+    case ACR_MSA_STREAKS: {
+        const int owner = streak_owner(b), at = player_fighter(b);
+        if (owner < 0 || at < 0 || !m->sections) break;
+        for (int k = 0; k < a->count; ++k) {
+            const int p = s->num[a->first + k];
+            if (p < 0 || p >= ACR_GEN1_POINTS || !m->sections->point[p].used) continue;
+            const int16_t *pos = m->sections->point[p].pos;
+            const int32_t from[3] = { pos[0], pos[1], pos[2] };
+            acr_gen1_battle_streak(b, owner, from, at, a->c, a->b, (uint16_t)a->a, (uint8_t)a->d);
+        }
+        break;
+    }
     case ACR_MSA_RESPAWN_OFF:     /* the placement's flag 0x10 cleared (m2's hook 0x800A3974) */
         for (int k = 0; k < a->count; ++k) {
             acr_gen1_unit *u = unit_of(b, s->num[a->first + k]);
@@ -1132,7 +1260,8 @@ void acr_gen1_mspec_start(acr_gen1_battle *b, const acr_gen1_mspec *spec, const 
     run->player_section = -1;
     run->clock_message = -1;
     run->used_point = -1;
-    run->frozen = 1;                         /* the start sequence holds the first tick too */
+    run->frozen = !spec->no_start;           /* the start sequence holds the first tick too */
+    if (spec->no_start) run->control_at = 0; /* no start routine: control from the first pass */
     m->clock = 0;
     for (int u = 0; u < b->units; ++u) {
         acr_gen1_unit *un = &b->unit[u];
@@ -1325,9 +1454,11 @@ void acr_gen1_mspec_tick(acr_gen1_battle *b) {
     if (!run->on || !s) return;
     /* Start sequence (0x8009105C). The start's COM line has rank 0
      * (0x800910EC..0x80091104: 0x80058B1C(0, 0, 151)). */
-    if (run->tick == 0) { run->frozen = 1; say(m, ACR_GEN1_MSPEC_START_LINE, 0); }
-    if (run->tick == ACR_GEN1_MSPEC_START_SOUND) post(run, ACR_MSO_SOUND, ACR_GEN1_MSPEC_SOUND_START);
-    if (run->tick == ACR_GEN1_MSPEC_START_TICKS) { run->frozen = 0; run->control_at = (int32_t)run->tick; }
+    if (!s->no_start) {
+        if (run->tick == 0) { run->frozen = 1; say(m, ACR_GEN1_MSPEC_START_LINE, 0); }
+        if (run->tick == ACR_GEN1_MSPEC_START_SOUND) post(run, ACR_MSO_SOUND, ACR_GEN1_MSPEC_SOUND_START);
+        if (run->tick == ACR_GEN1_MSPEC_START_TICKS) { run->frozen = 0; run->control_at = (int32_t)run->tick; }
+    }
     if (run->radio >= 0 && run->radio_left && !--run->radio_left) radio_next(m);
     if (run->hold) --run->hold;
     /* Respawning placements (flag 0x10) whose explosion is over come back. */

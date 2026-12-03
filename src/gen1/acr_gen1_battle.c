@@ -2021,7 +2021,7 @@ static void shots_step(acr_gen1_battle *b, int ticks) {
          * tank's guns and pod are inside its collision, their muzzle
          * joints aren't read): no wall for UNIT_ARM_TICKS / UNIT_ARM_RANGE. */
         /* An enemy AC's shots leave from outside its body (eac_muzzle): no arming. */
-        const int arming = from_unit && !s->eac && b->unit[s->owner - ACR_GEN1_MAX_FIGHTERS].brain >= ACR_GEN1_BRAIN_MT_SHORT &&
+        const int arming = from_unit && !s->eac && !s->streak && b->unit[s->owner - ACR_GEN1_MAX_FIGHTERS].brain >= ACR_GEN1_BRAIN_MT_SHORT &&
                            (s->missile ? s->age < UNIT_ARM_TICKS : s->travelled < UNIT_ARM_RANGE);
         if (b->stage && !arming) {
             const int32_t a[3] = { x0 / 64, y0 / 64, z0 / 64 }, e[3] = { s->x / 64, s->y / 64, s->z / 64 };
@@ -2604,6 +2604,39 @@ static void unit_fire(acr_gen1_battle *b, int ui) {
     u->side ^= 2;
 }
 
+void acr_gen1_battle_streak(acr_gen1_battle *b, int owner, const int32_t from[3], int at,
+                            int32_t speed, int32_t reach, uint16_t attack, uint8_t impact) {
+    if (owner < 0 || owner >= b->units || at < 0 || at >= acr_gen1_battle_fighters(b)) return;
+    acr_gen1_shot *s = free_shot(b);
+    if (!s) return;
+    const acr_gen1_ac *t = &b->f[at].ac;
+    const int32_t x = ACR_GX(from[0]), y = from[1], z = from[2];
+    /* The game aims at the player object's position (0x801E7250), its feet
+     * (object +0x0A is the feet: m1's win compares it with the floor,
+     * 0x800A66A8). Stand-in: ACR aims half the AC's height higher, because
+     * its hit test looks at one point only (where the shot passes closest
+     * to the AC's middle line), and a shot aimed at the very feet grazes
+     * past at that point. */
+    uint16_t yaw;
+    int16_t pitch;
+    dir_of(t->x / 64 - x, t->y / 64 - ac_height(&b->f[at]) / 2 - y, t->z / 64 - z, &yaw, &pitch);
+    int32_t dx, dy, dz;
+    vec_of(yaw, pitch, &dx, &dy, &dz);
+    const int32_t sp = per_step(b, speed);
+    s->active = 1;
+    s->owner = (uint8_t)ACR_GEN1_UNIT(owner);
+    s->streak = 1;
+    s->attack = attack;
+    s->wave_impact = impact;
+    s->wave_energy = 0;                                  /* hit flags 0x17: solid */
+    s->wave_speed = speed;
+    s->wave_range = reach;
+    s->x = x * 64; s->y = y * 64; s->z = z * 64;
+    s->vx = (int32_t)((int64_t)dx * sp / 4096);
+    s->vy = (int32_t)((int64_t)dy * sp / 4096);
+    s->vz = (int32_t)((int64_t)dz * sp / 4096);
+}
+
 /* The gun, one tick (0x800A38B4): aim, start a burst, fire its odd ticks. */
 static void unit_gun_tick(acr_gen1_battle *b, int ui, const tview *t) {
     acr_gen1_unit *u = &b->unit[ui];
@@ -2659,6 +2692,7 @@ static void unit_tick(acr_gen1_battle *b, int ui) {
         if (++u->down >= ACR_GEN1_UNIT_DOWN_TICKS) u->active = 0;
         return;
     }
+    if (u->frozen) return;                               /* its routines cleared ({"freeze"}): it stands */
     if (u->age < 0xFFFF) ++u->age;
     /* 0x8007E6A8: smoke counts down (the platform draws a puff a step);
      * a burn takes its AP straight off and goes through the unit's hit
@@ -4218,7 +4252,7 @@ static void eac_hurt(acr_gen1_battle *b, int target, uint8_t impact, int64_t dx,
     if (!is_unit(target) || !impact || b->over) return;
     acr_gen1_unit *u = &b->unit[target - ACR_GEN1_MAX_FIGHTERS];
     const acr_gen1_eac *e = u->eac;
-    if (!e || u->brain != ACR_GEN1_BRAIN_EAC || u->down || u->ap <= 0) return;
+    if (!e || u->brain != ACR_GEN1_BRAIN_EAC || u->down || u->ap <= 0 || u->frozen) return;   /* frozen: its routines are gone */
     const int64_t len = isqrt64((uint64_t)(dx * dx + dy * dy + dz * dz));
     if (!len) return;
     const int64_t k = (int64_t)EAC_PUSH_PER_IMPACT * impact >> 12;
@@ -4259,7 +4293,7 @@ static void eac_shot_at(acr_gen1_battle *b, int shooter, int target, int msg) {
     if (target < 0 || !is_unit(target) || b->over) return;
     const int ui = target - ACR_GEN1_MAX_FIGHTERS;
     acr_gen1_unit *u = &b->unit[ui];
-    if (!u->eac || u->brain != ACR_GEN1_BRAIN_EAC || u->down || u->ap <= 0) return;
+    if (!u->eac || u->brain != ACR_GEN1_BRAIN_EAC || u->down || u->ap <= 0 || u->frozen) return;   /* frozen: its routines are gone */
     u->target = (int8_t)shooter;
     if (rnd(b) >= EAC_NEW_GOAL) return;                /* 70 %: only the target (0x800A42F0) */
     eac_think(b, ui, msg);
