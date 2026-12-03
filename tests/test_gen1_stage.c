@@ -243,12 +243,29 @@ int main(void) {
         int alive = 0;
         for (int k = 0; k < ACR_GEN1_MAX_SHOTS; ++k) alive += b.shot[k].active;
         EXPECT(alive == 0 && b.f[1].ap == 8000);
-        /* Without the wall in the way it hits. */
+        /* The fight notes what stopped it, for the effects: the wall, at a
+         * point between the two ACs (they used to guess, and drew a hit on
+         * an AC standing just behind the wall). */
+        const acr_gen1_shot_end *e = acr_gen1_battle_shot_end(&b, b.shot_serial);
+        EXPECT(e && e->kind == ACR_GEN1_END_WALL && e->x > 2300 * 64 && e->x < 4500 * 64);
+        const int32_t wall_x = e ? e->x / 64 : 3000;
+        /* An AC right behind the wall, inside the shot's last step: still
+         * the wall, and no damage. */
+        acr_gen1_ac_spawn(&b.f[1].ac, &def, (wall_x + 150) * 64, 0, 3072);
+        b.f[0].cooldown = 0; b.f[0].hold_left = 0;
+        acr_gen1_battle_step(&b, none, fire);
+        for (int t = 0; t < 10; ++t) acr_gen1_battle_step(&b, none, idle);
+        e = acr_gen1_battle_shot_end(&b, b.shot_serial);
+        EXPECT(e && e->kind == ACR_GEN1_END_WALL && b.f[1].ap == 8000);
+        /* Without the wall in the way it hits, and the note names the AC. */
         acr_gen1_ac_spawn(&b.f[1].ac, &def, 2800 * 64, 0, 3072);
         b.f[0].cooldown = 0; b.f[0].hold_left = 0;
         acr_gen1_battle_step(&b, none, fire);
         for (int t = 0; t < 10; ++t) acr_gen1_battle_step(&b, none, idle);
         EXPECT(b.f[1].ap < 8000);
+        e = acr_gen1_battle_shot_end(&b, b.shot_serial);
+        EXPECT(e && e->kind == ACR_GEN1_END_HIT && e->on == 1);
+        EXPECT(!acr_gen1_battle_shot_end(&b, 0) && !acr_gen1_battle_shot_end(&b, b.shot_serial + 1));
     }
 
     /* The OBJ reader (y up in the file). */

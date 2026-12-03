@@ -1817,6 +1817,22 @@ static void blasts_tick(acr_gen1_battle *b) {
 }
 static void ac_bodies_step(acr_gen1_battle *b, int64_t was[][2]);
 
+/* Notes what a shot ended on, for the effects (acr_gen1_shot_end). */
+static void shot_end_note(acr_gen1_battle *b, const acr_gen1_shot *s, int kind, int on, int32_t x, int32_t y, int32_t z) {
+    acr_gen1_shot_end *e = &b->shot_end[b->shot_ends++ % ACR_GEN1_SHOT_ENDS];
+    e->serial = s->serial;
+    e->kind = (uint8_t)kind;
+    e->on = (uint8_t)on;
+    e->x = x; e->y = y; e->z = z;
+}
+
+const acr_gen1_shot_end *acr_gen1_battle_shot_end(const acr_gen1_battle *b, uint32_t serial) {
+    if (!serial) return NULL;
+    for (int i = 0; i < ACR_GEN1_SHOT_ENDS; ++i)
+        if (b->shot_end[i].serial == serial) return &b->shot_end[i];
+    return NULL;
+}
+
 #define UNIT_ARM_TICKS 20     /* stand-ins, see shots_step */
 #define UNIT_ARM_RANGE 800
 static void shots_step(acr_gen1_battle *b, int ticks) {
@@ -1929,6 +1945,13 @@ static void shots_step(acr_gen1_battle *b, int ticks) {
                 ez = z0 + (int32_t)((int64_t)(s->z - z0) * wall_t / 1024);
             }
             spawn_blast(b, s->owner, w, s, ex, ey, ez);
+        }
+        if (was_active && !s->active) {
+            if (hits_ac && !(hits_wall && wall_t < target_t)) shot_end_note(b, s, ACR_GEN1_END_HIT, target, s->x, s->y, s->z);
+            else if (hits_wall)
+                shot_end_note(b, s, ACR_GEN1_END_WALL, 0, x0 + (int32_t)((int64_t)(s->x - x0) * wall_t / 1024),
+                              y0 + (int32_t)((int64_t)(s->y - y0) * wall_t / 1024), z0 + (int32_t)((int64_t)(s->z - z0) * wall_t / 1024));
+            else shot_end_note(b, s, ACR_GEN1_END_GONE, 0, s->x, s->y, s->z);
         }
     }
 }

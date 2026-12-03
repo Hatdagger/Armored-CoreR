@@ -760,51 +760,57 @@ static void ac_feet(const acr_gen1_battle *b, int k, float p[3]) {
     p[0] = (float)ac->sx / 64.0f; p[1] = -(float)ac->sy / 64.0f; p[2] = (float)ac->sz / 64.0f;
 }
 
-/* Where a shot that just ended stopped, and on what. */
+/* Where a shot that just ended stopped, and on what. The fight says which
+ * (acr_gen1_battle_shot_end): this used to guess, from how near an AC the
+ * shot was last drawn, and flashed and chipped an AC standing beside the
+ * wall that had stopped the shot (user report, 2026-12-02). A shot the
+ * fight has no note for (shot down, burnt out, split) is never a hit. */
 static void shot_ended(const acr_gen1_battle *b, int k) {
     const float *p = g_seen[k].p, *st = g_seen[k].step;
-    /* The shot may have moved one more step before it ended: look along
-     * the way it was going for an AC (the hit cylinder: radius 75, 212 tall). */
-    for (int t = 0; t < acr_gen1_battle_fighters(b); ++t) {
-        if (t == g_seen[k].owner || (g_ap_ok && g_ap[t] <= 0)) continue;
-        float feet[3];
-        ac_feet(b, t, feet);
-        const float c[3] = { feet[0], feet[1] + 106, feet[2] };
-        float a[3], d[3];
-        for (int i = 0; i < 3; ++i) { a[i] = p[i] - st[i] * 0.5f; d[i] = st[i] * 2.0f; }
-        /* A frame can be several steps long: look as far as the shot could
-         * have gone since it was last drawn (two and a half Gen 1 ticks). */
-        if (!g_seen[k].missile && g_seen[k].tick_speed > 0.0f) {
-            const float reach = g_seen[k].tick_speed * 2.5f;
-            if (reach * reach > d[0] * d[0] + d[1] * d[1] + d[2] * d[2])
-                for (int i = 0; i < 3; ++i) d[i] = g_seen[k].dir[i] * reach;
+    const acr_gen1_shot_end *e = acr_gen1_battle_shot_end(b, g_seen[k].serial);
+    float at[3] = { p[0], p[1], p[2] };                 /* where the fight ended it */
+    if (e) { at[0] = (float)e->x / 64.0f; at[1] = -(float)e->y / 64.0f; at[2] = (float)e->z / 64.0f; }
+    if (e && e->kind == ACR_GEN1_END_HIT) {
+        const int t = e->on, fighter = t < ACR_GEN1_MAX_FIGHTERS;
+        float c[3], skin = 60.0f;
+        if (fighter) {
+            ac_feet(b, t, c);
+            c[1] += 106;                                /* the middle of the hit cylinder */
+        } else {
+            const acr_gen1_unit *un = &b->unit[t - ACR_GEN1_MAX_FIGHTERS];
+            c[0] = (float)un->x / 64.0f; c[1] = -(float)un->y / 64.0f + (float)un->height * 0.5f; c[2] = (float)un->z / 64.0f;
+            skin = (float)un->half * 0.8f;
         }
+        /* The point of the last stretch flown nearest the target's middle,
+         * pulled out to its skin facing the shot (not inside it). */
+        float a[3], d[3], q[3];
+        for (int i = 0; i < 3; ++i) { a[i] = p[i] - st[i] * 0.5f; d[i] = at[i] - a[i]; }
         const float dd = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
         float u = dd > 0 ? ((c[0] - a[0]) * d[0] + (c[1] - a[1]) * d[1] + (c[2] - a[2]) * d[2]) / dd : 0;
         if (u < 0) u = 0;
         if (u > 1) u = 1;
-        float q[3];
         for (int i = 0; i < 3; ++i) q[i] = a[i] + d[i] * u;
-        const float hx = q[0] - c[0], hz = q[2] - c[2], hy = q[1] - c[1];
-        if (hx * hx + hz * hz < 140.0f * 140.0f && hy > -150.0f && hy < 170.0f) {
-            /* on the AC's skin facing the shot, not inside it */
-            const float l = sqrtf(hx * hx + hz * hz);
-            if (l > 60.0f) { q[0] = c[0] + hx * 60.0f / l; q[2] = c[2] + hz * 60.0f / l; }
-            ghost_add(k, q);
-            model_blast(k, q);
+        const float hx = q[0] - c[0], hz = q[2] - c[2];
+        const float l = sqrtf(hx * hx + hz * hz);
+        if (l > skin) { q[0] = c[0] + hx * skin / l; q[2] = c[2] + hz * skin / l; }
+        ghost_add(k, q);
+        model_blast(k, q);
+        if (fighter) {
             if (g_seen[k].wave) chips(t, q, 0x00505014u);          /* waves: 20 chips (0x800858EC) */
             else if (g_seen[k].fl && g_seen[k].fl->debris) chips(t, q, g_seen[k].fl->debris);
             else small_chips(b, k, t, q);                          /* every other hit: a few small ones */
-            if (disc_hit(k, q)) return;
-            if (g_seen[k].missile || (g_seen[k].look && g_seen[k].look->look == LOOK_ROCKET)) explosion(q, 1.0f, 0);
-            else hit_ac(q, g_seen[k].energy);
-            return;
         }
+        if (disc_hit(k, q)) return;
+        if (g_seen[k].missile || (g_seen[k].look && g_seen[k].look->look == LOOK_ROCKET)) explosion(q, 1.0f, 0);
+        else hit_ac(q, g_seen[k].energy);
+        return;
     }
+    const int wall = e && e->kind == ACR_GEN1_END_WALL;
     const int blast = g_seen[k].missile || (g_seen[k].look && g_seen[k].look->look == LOOK_ROCKET);
-    const int out = !g_seen[k].missile && g_seen[k].travelled + g_seen[k].speed >= g_seen[k].range;
+    const int out = !wall && !g_seen[k].missile && g_seen[k].travelled + g_seen[k].speed >= g_seen[k].range;
     float q[3];
-    for (int i = 0; i < 3; ++i) q[i] = p[i] + st[i] * 0.5f;
+    for (int i = 0; i < 3; ++i) q[i] = wall ? at[i] : p[i] + st[i] * 0.5f;
+    if (wall) p = q;                                    /* on the wall, not short of it or past it */
     ghost_add(k, out ? p : q);
     if (g_seen[k].fl && g_seen[k].fl->timed && out) { model_blast(k, p); return; }   /* the fuse ran out */
     if (g_seen[k].fl && g_seen[k].fl->family >= 0 && out) return;     /* out of range: just gone */
