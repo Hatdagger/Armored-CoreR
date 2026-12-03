@@ -112,8 +112,8 @@ static int coop_load(void) {
 }
 
 static int coop_stage(void) {
-    for (int i = 0; i < R.nstages; ++i) if (k_stage[R.stages[i]].id == C.run.stage) return C.run.stage;
-    return R.nstages ? k_stage[R.stages[0]].id : 27;
+    for (int i = 0; i < R.nstages; ++i) if (stage_list_fight[R.stages[i]] == C.run.stage) return C.run.stage;
+    return R.nstages ? stage_list_fight[R.stages[0]] : 27;
 }
 
 static int coop_rank(void) { return SLOTS - C.run.wins; }
@@ -481,7 +481,7 @@ static rogue_command coop_input(garage_action a) {
             if (guest()) { say("THE HOST PICKS THE STAGE."); break; }
             C.screen = CS_STAGES;
             C.cur = 0;
-            for (int i = 0; i < R.nstages; ++i) if (k_stage[R.stages[i]].id == coop_stage()) C.cur = i;
+            for (int i = 0; i < R.nstages; ++i) if (stage_list_fight[R.stages[i]] == coop_stage()) C.cur = i;
             break;
         default:
             if (online()) { net_end(k_leave_why); break; }
@@ -503,7 +503,7 @@ static rogue_command coop_input(garage_action a) {
         else R.snd = -2;
         return RC_NONE;
     case CS_STAGES:                           /* the host picks */
-        C.cur = step(C.cur, R.nstages, a);
+        C.cur = stage_step(C.cur, R.nstages, a);
         if (a == GA_PREV_TAB || a == GA_NEXT_TAB) {
             uint64_t s = SDL_GetTicksNS();
             C.cur = (int)acr_gen1_rogue_below(&s, (uint32_t)R.nstages);
@@ -511,7 +511,7 @@ static rogue_command coop_input(garage_action a) {
         }
         if (a == GA_CANCEL) { C.screen = CS_HUB; C.cur = coop_hub_index(CH_STAGE); }
         if (a == GA_OK && R.nstages) {
-            C.run.stage = (uint8_t)k_stage[R.stages[C.cur]].id;
+            C.run.stage = (uint8_t)stage_list_fight[R.stages[C.cur]];
             coop_save();
             C.screen = CS_HUB; C.cur = coop_hub_index(CH_STAGE);
         }
@@ -817,7 +817,7 @@ static void coop_draw(float hud_w, int elapsed_ms) {
         int ids[6];
         const int n = coop_hub_rows(ids);
         for (int i = 0; i < n; ++i) {
-            const char *note = ids[i] == CH_STAGE ? stage_name(coop_stage()) : NULL;
+            const char *note = ids[i] == CH_STAGE ? stage_note(coop_stage()) : NULL;
             prow(c, c.y + 32 + i * 24.0f, coop_hub_name(ids[i]), note, C.screen == CS_HUB && i == C.cur, C.screen != CS_HUB, 0);
         }
         float y = c.y + 32 + n * 24.0f + 10;
@@ -835,13 +835,9 @@ static void coop_draw(float hud_w, int elapsed_ms) {
             if (N.ready[N.local]) text_at(c.x + 10, y, "YOU ARE READY", T_SMALL, HILITE);
         }
         if (C.screen == CS_STAGES) {
-            const float pw = c.w - 20, ph = 40 + R.nstages * 20.0f;
-            crt_popup(c.x + 10, c.y + 60, pw, ph);
-            text_at(c.x + 20, c.y + 68, "STAGE (THE HOST PICKS)", T_SMALL, DIM);
-            box pb = { c.x + 10, 0, pw, 0 };
-            for (int i = 0; i < R.nstages; ++i) prow(pb, c.y + 86 + i * 20.0f, k_stage[R.stages[i]].name, NULL, i == C.cur, 0, 0);
+            stage_popup(c, "STAGE (THE HOST PICKS)", C.cur);
         }
-        g_coop_hint = C.screen == CS_STAGES ? "UP/DOWN  CHOOSE   L1  RANDOM   A  OK   B  BACK" : "UP/DOWN  CHOOSE   A  OK   B  QUIT";
+        g_coop_hint = C.screen == CS_STAGES ? "LEFT/RIGHT  CHOOSE   L1  RANDOM   A  OK   B  BACK" : "UP/DOWN  CHOOSE   A  OK   B  QUIT";
         break;
     }
     case CS_START: {

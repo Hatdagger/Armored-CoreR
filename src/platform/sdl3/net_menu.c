@@ -1,6 +1,7 @@
 #include "net_menu.h"
 #include "ui_style.h"
 #include "net_lobby.h"
+#include "stage_list.h"
 
 #include <SDL3/SDL.h>
 #include <string.h>
@@ -15,8 +16,8 @@
 #define GOOD UI_GOOD
 #define PANEL_W 460
 
-/* The open test floor (0) stays last: the menu falls back to it. */
-static const int k_stage[NET_MENU_STAGES] = { 27, 39, 25, 36, 22, 26, 29, 32, 0 };   /* the Arena's eight (owner, 2026-12-03) */
+/* The versus list (stage_list.c); the open test floor (0) stays last: the menu falls back to it. */
+#define k_stage stage_list_versus
 /* The address picker: characters, then delete and join. */
 static const char k_keys[] = "0123456789.:";
 #define KEY_DEL  ((int)sizeof k_keys - 1)
@@ -69,20 +70,7 @@ void net_menu_merge(net_menu *m) {
 
 int net_menu_host_online(const net_menu *m) { return m->host_list || m->host_code; }
 
-const char *net_menu_stage_name(int stage) {
-    switch (stage) {
-    case 27: return "GREEN SILO";
-    case 39: return "OCEAN PLATFORM";
-    case 25: return "GARDEN PLAZA";
-    case 36: return "NIGHT CITY";
-    case 22: return "PILLAR HALL";
-    case 26: return "DARK WAREHOUSE";
-    case 29: return "SEABED";
-    case 32: return "SNOW BUNKERS";
-    case 0: return "OPEN TEST FLOOR";
-    default: return "STAGE";
-    }
-}
+const char *net_menu_stage_name(int stage) { return stage_list_name(stage); }
 
 void net_menu_init(net_menu *m) {
     memset(m, 0, sizeof *m);

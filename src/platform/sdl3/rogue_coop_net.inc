@@ -161,7 +161,7 @@ static void net_say(const char *t) { net_send('M', t, (int)SDL_strlen(t) + 1); }
 /* The data both PCs must share for the run: the arena opponents and the stages. */
 static void data_check(uint32_t out[1 + NSTAGE]) {
     out[0] = net_tree_check(R.import_dir, "arena");
-    for (int i = 0; i < NSTAGE; ++i) out[1 + i] = net_stage_check(R.import_dir, k_stage[i].id);
+    for (int i = 0; i < NSTAGE; ++i) out[1 + i] = net_stage_check(R.import_dir, stage_list_fight[i]);
 }
 
 static void put32le(uint8_t *b, uint32_t v) { b[0] = (uint8_t)v; b[1] = (uint8_t)(v >> 8); b[2] = (uint8_t)(v >> 16); b[3] = (uint8_t)(v >> 24); }
