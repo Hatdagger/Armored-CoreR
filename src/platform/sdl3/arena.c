@@ -1,4 +1,5 @@
 #include "arena.h"
+#include "pref_path.h"
 #include "partner_gate.h"
 #include "emblem.h"
 #include "ui_style.h"
@@ -64,6 +65,7 @@ static struct {
     int ask;                             /* (unused: the challenge window is the stage select now) */
     int fight_arena, fight_rank;
     int fight_disc;                      /* the opponent fought (its disc rank), for RETRY */
+    int comm_sort;                       /* Community Arena list: 0 newest first, 1 by ranking (docs/RANKINGS.md) */
     int rcur;                            /* AS_RESULT: END / RETRY / NEXT */
     int quick;                           /* RETRY / NEXT: the fight starts with no loading card */
     rogue_fight fight;
@@ -136,7 +138,7 @@ static void num(long v, char *out, size_t cap) {
 static void file_path(char *out, size_t size) {
     const char *env = SDL_getenv("ACR_ARENA_FILE");
     if (env && env[0]) { SDL_strlcpy(out, env, size); return; }
-    char *pref = SDL_GetPrefPath("Hatdagger", "Armored-CoreR");
+    char *pref = acr_pref_path();
     SDL_snprintf(out, size, "%sarena.toml", pref ? pref : "");
     SDL_free(pref);
 }
@@ -160,7 +162,7 @@ static int is_rematch(int a, int rank) {
 static void comm_path(char *out, size_t size) {
     const char *env = SDL_getenv("ACR_ARENA_FILE");
     if (env && env[0]) { SDL_snprintf(out, size, "%s.community.toml", env); return; }
-    char *pref = SDL_GetPrefPath("Hatdagger", "Armored-CoreR");
+    char *pref = acr_pref_path();
     SDL_snprintf(out, size, "%scommunity.toml", pref ? pref : "");
     SDL_free(pref);
 }
@@ -189,7 +191,7 @@ static struct arena_view *g_other_view;   /* split screen: the other player's pl
 static void pref_file(char *out, size_t size, const char *name) {
     const char *env = SDL_getenv("ACR_ARENA_FILE");
     if (env && env[0]) { SDL_snprintf(out, size, "%s.%s", env, name); return; }
-    char *pref = SDL_GetPrefPath("Hatdagger", "Armored-CoreR");
+    char *pref = acr_pref_path();
     SDL_snprintf(out, size, "%s%s", pref ? pref : "", name);
     SDL_free(pref);
 }
@@ -276,8 +278,9 @@ static void comm_fix_view(const char *code) {
         A.v.cur = ARENA_ROW_COMMUNITY;
         return;
     }
-    int at = -1;
-    for (int i = 0; i < A.comm.count; ++i) if (code[0] && !SDL_strcmp(A.comm.e[i].code, code)) at = i;
+    int at = -1, rows[ROWS_MAX];
+    page_rows(rows);   /* (sorted by ranking: the row isn't the entry) */
+    for (int i = 0; i < A.comm.count; ++i) if (code[0] && !SDL_strcmp(A.comm.e[rows[i] - 1].code, code)) at = i;
     if (at < 0) {   /* the build in hand left the list: back to the list, nearest row */
         if (A.v.screen != AS_LADDER) A.v.screen = AS_LADDER;
         at = A.v.lcur < A.comm.count ? A.v.lcur : A.comm.count - 1;
@@ -749,8 +752,15 @@ static int fightable(int rank) {
  * Master of Arena's missions) aren't shown, as in the game (FDAT 206
  * 0x800BC1CC). Returns the count. */
 static int page_rows(int rows[ROWS_MAX]) {
-    if (is_comm(A.v.arena)) {   /* the list as shipped: newest first */
+    if (is_comm(A.v.arena)) {   /* the list as fetched: newest first; or by ranking, unranked (NEW) last */
         for (int r = 1; r <= A.comm.count; ++r) rows[r - 1] = r;
+        if (A.v.comm_sort)
+            for (int i = 1; i < A.comm.count; ++i)   /* insertion sort: keeps newest first among equals */
+                for (int j = i; j > 0; --j) {
+                    const int ra = A.comm.e[rows[j - 1] - 1].rank, rb = A.comm.e[rows[j] - 1].rank;
+                    if (!(rb && (!ra || rb < ra))) break;
+                    const int t = rows[j]; rows[j] = rows[j - 1]; rows[j - 1] = t;
+                }
         return A.comm.count;
     }
     const int places = A.s.a[A.v.arena].places, me = acr_gen1_arena_rank(&A.s, A.v.arena);
@@ -878,6 +888,21 @@ int arena_rank_prepare(const char *a, const char *b, int stage, uint16_t *a_opti
 }
 
 int arena_rank_count(void) { return A.comm.count; }
+int arena_rank_use_list(const char *text) {
+    /* the whole list, as players get it (no builds hidden on this PC) */
+    acr_gen1_community_read(&A.comm, text ? text : "", A.cat);
+    for (int i = 0; i < A.comm.count; ++i) acr_gen1_community_foe(&A.comm, i, &A.comm_foe[i]);
+    return A.comm.count;
+}
+int arena_rank_dropped(void) { return A.comm.dropped; }
+void arena_rank_names(const char *code, char *out, size_t size) {
+    for (int i = 0; i < A.comm.count; ++i)
+        if (!SDL_strcasecmp(A.comm.e[i].code, code)) {
+            SDL_snprintf(out, size, "%s / %s", A.comm.e[i].b.ac_name, A.comm.e[i].b.pilot_name);
+            return;
+        }
+    SDL_snprintf(out, size, "%s", code);
+}
 const char *arena_rank_code(int i) { return i >= 0 && i < A.comm.count ? A.comm.e[i].code : ""; }
 
 const acr_gen1_rogue_foe *arena_find_ac(const char *ac) {
@@ -1264,6 +1289,15 @@ static arena_command input(garage_action a) {
         int rows[ROWS_MAX];
         const int count = page_rows(rows);
         if (a == GA_PREV_TAB || a == GA_NEXT_TAB) { A.v.snd = -2; return AC_NONE; }
+        if (a == GA_EXTRA && is_comm(A.v.arena) && count) {   /* SORT: newest / ranking, the cursor kept on its build */
+            const int on = rows[A.v.lcur < count ? A.v.lcur : count - 1];
+            A.v.comm_sort = !A.v.comm_sort;
+            const int n = page_rows(rows);
+            for (int i = 0; i < n; ++i) if (rows[i] == on) A.v.lcur = i;
+            scroll_to_cursor();
+            A.v.snd = SFX_UI_CURSOR;
+            return AC_NONE;
+        }
         if (a == GA_UP || a == GA_DOWN) { A.v.lcur = step(A.v.lcur, count, a); scroll_to_cursor(); return AC_NONE; }
         if (a == GA_LEFT || a == GA_RIGHT) {   /* a page of rows at a time */
             A.v.lcur += a == GA_LEFT ? -LADDER_ROWS : LADDER_ROWS;
@@ -1547,8 +1581,10 @@ static void draw_ladder(float hud_w, int elapsed_ms) {
     const float lw = hud_w - 48 < 600 ? hud_w - 48 : 600, lx = hud_w * 0.5f - lw * 0.5f, rowh = 48, top = 76;
     /* MoA SUB-ARENA and the Community Arena are unranked: no rank numbers. */
     const int unranked = (A.v.arena == ACR_GEN1_ARENA_MOA && A.v.page == 1) || is_comm(A.v.arena);
-    if (!unranked) txt(lx + 8, 54, "RANK", TXT_S, DIM);
+    const int comm = is_comm(A.v.arena);
+    if (!unranked || comm) txt(lx + 8, 54, "RANK", TXT_S, DIM);
     txt(lx + 96, 54, "PILOT", TXT_S, DIM);
+    if (comm) txt(lx + 224, 54, A.v.comm_sort ? "BY RANK" : "NEWEST FIRST", TXT_S, DIM);
     txt_right(lx + lw - 8, 54, "CHALLENGE", TXT_S, DIM);
     for (int i = 0; i < LADDER_ROWS && A.v.ltop + i < count; ++i) {
         const int rank = rows[A.v.ltop + i];
@@ -1560,6 +1596,10 @@ static void draw_ladder(float hud_w, int elapsed_ms) {
         if (!unranked) {
             SDL_snprintf(line, sizeof line, "%d", rank);
             txt_right(lx + 72, ty, line, TXT_L, WHITE);
+        } else if (comm) {   /* the community rankings' place (docs/RANKINGS.md); NEW until ranked */
+            const int cr = rank >= 1 && rank <= A.comm.count ? A.comm.e[rank - 1].rank : 0;
+            if (cr) { SDL_snprintf(line, sizeof line, "%d", cr); txt_right(lx + 72, ty, line, TXT_L, WHITE); }
+            else txt_right(lx + 72, ty, "NEW", TXT_S, DIM);
         }
         char name[64];
         rank_pilot(rank, name, sizeof name);
@@ -1576,7 +1616,8 @@ static void draw_ladder(float hud_w, int elapsed_ms) {
         if (A.v.ltop + LADDER_ROWS < count) txt(lx + lw + 4, top + rowh * (LADDER_ROWS - 1) + 12, "v", TXT_S, HILITE);
     }
     message(hud_w, elapsed_ms);
-    hints(hud_w, "UP/DOWN: PILOT   LEFT/RIGHT: PAGE   A: PROFILE   B: BACK");
+    hints(hud_w, comm ? "UP/DOWN: PILOT   A: PROFILE   X: SORT   B: BACK"
+                      : "UP/DOWN: PILOT   LEFT/RIGHT: PAGE   A: PROFILE   B: BACK");
 }
 
 /* `text` word-wrapped into lines of `cols` characters from (x, y), at most
@@ -1617,7 +1658,15 @@ static void draw_profile(float hud_w, int elapsed_ms) {
     /* RANK (+ Human PLUS on the right) */
     panel(x0, 50, lw, 52);
     txt(x0 + 12, 50 + 18, "RANK", TXT_S, DIM);
-    if (unranked) txt(x0 + 88, 50 + 14, "-", TXT_L, WHITE);
+    if (is_comm(A.v.arena) && rank >= 1 && rank <= A.comm.count && A.comm.e[rank - 1].rank) {
+        /* the community rankings: place, then its record (won-lost-drawn) */
+        const acr_gen1_community_entry *ce = &A.comm.e[rank - 1];
+        SDL_snprintf(line, sizeof line, "%d", ce->rank);
+        txt(x0 + 88, 50 + 14, line, TXT_L, WHITE);
+        SDL_snprintf(line, sizeof line, "%u-%u-%u", (unsigned)ce->wins, (unsigned)ce->losses, (unsigned)ce->draws);
+        txt_right(x0 + lw - 12, 50 + 18, line, TXT_S, DIM);
+    } else if (is_comm(A.v.arena)) txt(x0 + 88, 50 + 14, "NEW", TXT_L, WHITE);
+    else if (unranked) txt(x0 + 88, 50 + 14, "-", TXT_L, WHITE);
     else { SDL_snprintf(line, sizeof line, "%d", rank); txt(x0 + 88, 50 + 14, line, TXT_L, WHITE); }
     /* PILOT / AC */
     panel(x0, 110, lw, 190);

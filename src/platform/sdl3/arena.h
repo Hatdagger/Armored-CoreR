@@ -71,6 +71,12 @@ const rogue_fight *arena_fight_info(void);
  * `stage`; `a_options` gets a's options. 0: a code isn't in the list. */
 int arena_rank_prepare(const char *a, const char *b, int stage, uint16_t *a_options);
 int arena_rank_count(void);              /* builds in the list (after the checks) */
+/* The ACR Ranker: a freshly fetched list in place of the loaded one (every
+ * build, none hidden on this PC); the builds kept / left out by the checks;
+ * "AC / PILOT" of a code (the code itself if it isn't in the list). */
+int arena_rank_use_list(const char *text);
+int arena_rank_dropped(void);
+void arena_rank_names(const char *code, char *out, size_t size);
 const char *arena_rank_code(int i);
 /* Emblem unlocks: arena a's opponent at disc rank r has been beaten at least
  * once (the ladder's DEFEATED); how many places arena a has (0 none). */

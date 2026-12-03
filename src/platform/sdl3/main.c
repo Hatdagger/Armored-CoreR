@@ -42,6 +42,7 @@
 #include <string.h>
 
 #include "../../core/acr_clock.h"
+#include "pref_path.h"
 #include "../../core/acr_gen1.h"
 #include "../../core/acr_pools.h"
 #include "../../core/acr_stick.h"
@@ -63,6 +64,7 @@
 #include "settings.h"
 #include "update.h"
 #include "net_relay.h"
+#include "ranker.h"
 #include "../../net/acr_replay.h"
 #include "mail.h"
 #include "music.h"
@@ -943,6 +945,7 @@ static int g_autopilot = 0;              /* player 1 flown by the AI too (AI aga
  * 1, 3, ...). Nothing is booked in the player's record. */
 #define RANK_MAX_PAIRS 4096
 static int g_rank = 0;
+static int g_ranker = 0;                 /* --ranker: the ACR Ranker's window (ranker.h) */
 static int g_rank_go = 0;                /* start the next round (or the next pair) */
 static char (*g_rank_pair)[2][16];       /* [RANK_MAX_PAIRS] */
 static int g_rank_pairs = 0, g_rank_at = 0;
@@ -1101,6 +1104,7 @@ static int parse_args(int argc, char **argv, const char **dir, int parts[SLOT_CO
         if (!strcmp(argv[i], "--ai-vs-ai")) { g_autopilot = 1; if (!g_ai_mode) g_ai_mode = 1; continue; }
         if (!strcmp(argv[i], "--rank-fight") && i + 2 < argc) { g_rank = 1; rank_add_pair(argv[i + 1], argv[i + 2]); i += 2; continue; }
         if (!strcmp(argv[i], "--rank-pairs") && i + 1 < argc) { g_rank = 1; rank_read_pairs(argv[++i]); continue; }
+        if (!strcmp(argv[i], "--ranker")) { g_ranker = 1; continue; }
         if (!strcmp(argv[i], "--rank-rounds") && i + 1 < argc) { g_rank_rounds = atoi(argv[++i]); if (g_rank_rounds < 1) g_rank_rounds = 1; continue; }
         if (!strcmp(argv[i], "--rank-stage") && i + 1 < argc) { g_rank_stage = atoi(argv[++i]); continue; }
         if (!strcmp(argv[i], "--host")) {
@@ -1443,7 +1447,7 @@ static char g_part_names[ACR_GEN1_CAT_COUNT][ACR_GEN1_PART_MAX][24];
 static int g_save_slot;
 static char g_cur_save[2][1200];
 static void remember_path(int slot, char *out, size_t size) {
-    char *pref = SDL_GetPrefPath("Hatdagger", "Armored-CoreR");
+    char *pref = acr_pref_path();
     SDL_snprintf(out, size, "%scurrent-save%s.txt", pref ? pref : "", slot ? "-p2" : "");
     SDL_free(pref);
 }
@@ -1478,7 +1482,7 @@ static void save_init(int slot) {
     save_list_dir(dir, sizeof dir);
     SDL_snprintf(out, size, "%s%s", dir, slot ? "player-2.acrsave" : "save-01.acrsave");
     if (!slot) {   /* the old single save (gen1-save.toml) becomes the first in the list */
-        char *pref = SDL_GetPrefPath("Hatdagger", "Armored-CoreR");
+        char *pref = acr_pref_path();
         char old[1300];
         SDL_snprintf(old, sizeof old, "%sgen1-save.toml", pref ? pref : "");
         SDL_free(pref);
@@ -2418,7 +2422,7 @@ int main(int argc, char **argv) {
     char default_dir[1024];
 #ifdef SDL_PLATFORM_ANDROID
     /* Android: the import lives in the app's own storage, with the saves. */
-    char *pref_dir = SDL_GetPrefPath("Hatdagger", "Armored-CoreR");
+    char *pref_dir = acr_pref_path();
     SDL_snprintf(default_dir, sizeof default_dir, "%simport", pref_dir ? pref_dir : "");
     SDL_free(pref_dir);
 #else
@@ -2442,9 +2446,9 @@ int main(int argc, char **argv) {
     SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 24);
     SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
 #ifdef SDL_PLATFORM_ANDROID
-    const SDL_WindowFlags wflags = SDL_WINDOW_OPENGL | SDL_WINDOW_FULLSCREEN | SDL_WINDOW_HIGH_PIXEL_DENSITY;
+    SDL_WindowFlags wflags = SDL_WINDOW_OPENGL | SDL_WINDOW_FULLSCREEN | SDL_WINDOW_HIGH_PIXEL_DENSITY;
 #else
-    const SDL_WindowFlags wflags = SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY;
+    SDL_WindowFlags wflags = SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY;
 #endif
     SDL_GL_SetAttribute(SDL_GL_MULTISAMPLEBUFFERS, 1);
     SDL_GL_SetAttribute(SDL_GL_MULTISAMPLESAMPLES, 4);
@@ -2459,7 +2463,10 @@ int main(int argc, char **argv) {
     demo_stage_mirror = g_settings.world_mirror;
     hud_look_set_color(g_settings.hud_color);
     const int window_env = SDL_getenv("ACR_WINDOW") != NULL;
+    if (g_ranker) { win_w = 640; win_h = 480; }   /* the ACR Ranker: a small window of its own */
     if (window_env && SDL_sscanf(SDL_getenv("ACR_WINDOW"), "%dx%d", &win_w, &win_h) != 2) { win_w = 1280; win_h = 720; }
+    /* The ACR Ranker's fight processes (docs/RANKINGS.md) run without showing a window. */
+    if (SDL_getenv("ACR_HIDDEN")) wflags |= SDL_WINDOW_HIDDEN;
     SDL_Window *window = SDL_CreateWindow("Armored-CoreR test build", win_w, win_h, wflags);
     SDL_GLContext gl = window ? SDL_GL_CreateContext(window) : NULL;
     if (!gl) {
@@ -2488,7 +2495,7 @@ int main(int argc, char **argv) {
         return 1;
     }
     SDL_GL_SetSwapInterval(1);
-    if (g_settings.fullscreen && !window_env) SDL_SetWindowFullscreen(window, true);
+    if (g_settings.fullscreen && !window_env && !g_ranker && !g_rank) SDL_SetWindowFullscreen(window, true);
     acr_light_default(&g_light);
     SDL_Gamepad *pad = open_first_gamepad();
 
@@ -3090,6 +3097,13 @@ int main(int argc, char **argv) {
         for (int i = 0; ids && i < count && !pads[1]; ++i)
             if (!pads[0] || SDL_GetGamepadID(pads[0]) != ids[i]) pads[1] = SDL_OpenGamepad(ids[i]);
         SDL_free(ids);
+    }
+    if (g_ranker) {   /* the ACR Ranker (ranker.h): its own window and loop, then out */
+        const int rc = ranker_run(window, dir, argv[0]);
+        SDL_GL_DestroyContext(gl);
+        SDL_DestroyWindow(window);
+        SDL_Quit();
+        return rc;
     }
     if (g_rank) {   /* community rankings: straight to the first fight, no menus */
         printf("RANK-START builds=%d pairs=%d rounds=%d stage=%d rules=%d\n", arena_rank_count(), g_rank_pairs, g_rank_rounds,

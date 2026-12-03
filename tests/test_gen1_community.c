@@ -104,6 +104,22 @@ static void test_read(void) {
     EXPECT(acr_gen1_community_read(&s, "", &g_cat) == 0 && s.count == 0);
     EXPECT(acr_gen1_community_read(&s, NULL, &g_cat) == 0);
     EXPECT(acr_gen1_community_read(&s, "# nothing yet\n", &g_cat) == 0);
+
+    /* The rankings' lines from the relay (docs/RANKINGS.md): each entry's
+     * rank and record; a code not in the list or a bad line is skipped;
+     * an entry with no line is unranked (0). */
+    strcpy(text, "#ranked 2026-12-03T17:40:00.000Z\n#rank gggg-hhhh 1 1 0 0\n#rank K7QX-M2PD 2 0 1 0\n"
+                 "#rank ZZZZ-ZZZZ 3 0 2 0\n#rank K7QX-M2PD x\n");
+    entry(text, sizeof text, "K7QX-M2PD", 11, "ALPHA", k_good, "0");
+    entry(text, sizeof text, "GGGG-HHHH", 16, "MODERN", k_good, "");
+    entry(text, sizeof text, "JJJJ-KKKK", 17, "NEWCOMER", k_good, "");
+    EXPECT(acr_gen1_community_read(&s, text, &g_cat) == 3);
+    EXPECT(s.ranked == 2 && !strcmp(s.ranked_at, "2026-12-03T17:40:00.000Z"));
+    EXPECT(s.e[0].rank == 2 && s.e[0].wins == 0 && s.e[0].losses == 1);
+    EXPECT(s.e[1].rank == 1 && s.e[1].wins == 1);
+    EXPECT(s.e[2].rank == 0);   /* NEW */
+    acr_gen1_community_read(&s, "", &g_cat);
+    EXPECT(s.ranked == 0 && !s.ranked_at[0]);
 }
 
 static void test_cap(void) {

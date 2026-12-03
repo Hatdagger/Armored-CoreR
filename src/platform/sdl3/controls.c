@@ -1,4 +1,5 @@
 #include "controls.h"
+#include "pref_path.h"
 #include "ui_style.h"
 
 #include <string.h>
@@ -147,7 +148,7 @@ static int bindable(int code) {
 static void file_path(char *out, size_t size) {
     const char *env = SDL_getenv("ACR_CONTROLS");
     if (env && env[0]) { SDL_strlcpy(out, env, size); return; }
-    char *pref = SDL_GetPrefPath("Hatdagger", "Armored-CoreR");
+    char *pref = acr_pref_path();
     SDL_snprintf(out, size, "%scontrols.toml", pref ? pref : "");
     SDL_free(pref);
 }

@@ -1,5 +1,6 @@
 /* Emblems: see emblem.h. */
 #include "emblem.h"
+#include "pref_path.h"
 
 #include <SDL3/SDL.h>
 #include <string.h>
@@ -139,7 +140,7 @@ static uint32_t arena_load(int arena, int rank) {
 /* ---- the player's own ---- */
 
 static void user_dir(char *out, size_t size) {
-    char *pref = SDL_GetPrefPath("Hatdagger", "Armored-CoreR");
+    char *pref = acr_pref_path();
     SDL_snprintf(out, size, "%semblems", pref ? pref : "");
     SDL_free(pref);
 }

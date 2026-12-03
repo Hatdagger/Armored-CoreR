@@ -2,6 +2,32 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-03: Community rankings, part 2: the ACR Ranker, ranks on the relay, RANK column in COMMUNITY ARENA
+
+**Why.** Owner: one app that does everything, started by hand; ranks shown in the game. `docs/RANKINGS.md`.
+
+**Now.**
+- `acr-ranker` (new, Windows + Linux packages): starts `armored-corer --ranker`. First run: paste the relay admin key
+  (checked, kept in `ranker/key.txt`). Then: fetch the list, fight the missing pairs in hidden copies of the game
+  (one a core, own save folders), standings, upload, table.
+- Relay: `POST/GET /v1/admin/ranks`; `/v1/community` starts with `#ranked` / `#rank` comment lines.
+- Game: COMMUNITY ARENA list has a RANK column (NEW when unranked), X: SORT (newest / by rank); the profile shows rank
+  and record. `acr_gen1_community_read` reads the rank lines.
+- `acr_pref_path()` (`pref_path.h`) replaces every `SDL_GetPrefPath("Hatdagger", "Armored-CoreR")`; `ACR_PREF_DIR`
+  overrides it (the ranker's fight copies). Unset, it is the same folder as before.
+- `ACR_HIDDEN=1`: the window starts hidden (the fight copies). Rank and ranker runs never go fullscreen.
+- **Fix:** relay answers were cut at 8 KB (`RELAY_BODY`, and Relay.java on Android), so a Community Arena list of more
+  than about 15 builds arrived cut short since PR #268. Now 256 KB.
+- Relay test "report limit 1" failed at random (a report in the same millisecond as the approval); the test waits 5 ms.
+- Updater (Linux): `chmod +x` also on `acr-ranker`.
+
+**Way back.** Revert this PR. The relay keeps any uploaded ranks in its settings table (harmless; older games skip
+the lines). `ranker/` in the save folder can be deleted.
+
+**Seen** (headless, MoA import, local relay with the 7 shipped builds): key screen, the fight screen, upload, the
+table; a second run fought nothing (results kept); `acr-ranker` started the ranker; the list with RANK / NEW, X: SORT
+and the profile's rank. `ctest` 44/44, relay 89 checks. **Not checked:** Windows (the hidden fight copies' output pipe
+and the launcher); pasting from a real clipboard; the live relay.
 ## 2026-12-03: Community rankings, part 1: AI-against-AI fights between community builds, and the standings
 
 **Why.** Owner: simulate fights between community submissions and rank them; run on the owner's PC; Green Silo only.

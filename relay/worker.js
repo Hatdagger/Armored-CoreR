@@ -45,12 +45,17 @@
  *          opened (anyone; no player lines): up to 100 builds, newest first, "code=" + file, "%%" between.
  *          Left out: hidden builds (by the owner, by reports, by a ban), names the word filter catches,
  *          and, while the owner has APPROVAL on, uploads not yet approved.
+ *          Since the rankings (docs/RANKINGS.md), the list starts with comment lines the game reads:
+ *          "#ranked <ISO time>" and one "#rank CODE RANK WINS LOSSES DRAWS" per ranked build in the list
+ *          (older games skip every '#' line before the first entry).
  *   POST   /v1/builds/<code>/report       body: why=<short reason> -> ok=1 (one report per home per build;
  *          REPORT LIMIT different homes hide it until the owner looks)
  *
  * MODERATION (the owner, docs/MODERATION.md):
  *   GET    /admin                         the owner's page (phone or PC): sign in with the ADMIN_KEY
  *   /v1/admin/...                         header X-ACR-Admin: the ADMIN_KEY; JSON answers (see admin routes)
+ *   POST   /v1/admin/ranks                body: "CODE RANK WINS LOSSES DRAWS" a line ('#' comments) from the
+ *          ACR Ranker (docs/RANKINGS.md); replaces the ranks -> {"ok":1,"count":N}
  *   Uploads whose names hit the word filter are refused (403 error=name not allowed); a banned
  *   player's uploads too (403 error=uploads blocked).
  */
@@ -66,6 +71,7 @@ const MAX_REPORTS_PER_IP_DAY = 30;
 const IP_BAN_MS = 30 * 24 * 3600 * 1000;       // a ban blocks the uploader's home this long (the player id for good)
 const ADMIN_FAILS_PER_HOUR = 20;                // wrong owner keys from one home before it has to wait
 const COMMUNITY_MAX = 100;
+const RANKS_MAX = 1000;                         // lines kept from a ranks upload
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';  // no 0/O, 1/I
 
 const SCHEMA = [
@@ -264,6 +270,8 @@ async function getSettings(db) {
     report_limit: cleanInt(o.report_limit, 1, 100) ?? 3,
     approval: o.approval === '1' ? 1 : 0,
     approval_since: Number(o.approval_since || 0),
+    ranks: o.ranks || '',
+    ranks_at: Number(o.ranks_at || 0),
   };
 }
 /* Whether a build (row) is on the Community Arena list now. */
@@ -272,20 +280,43 @@ function inArena(row, st, words) {
   if (st.approval && !row.approved && row.created >= st.approval_since) return false;
   return !filterHit(row.body, words);
 }
-/* The Community Arena list: newest first, at most COMMUNITY_MAX. */
+/* The ranks uploaded by the ACR Ranker: "CODE RANK WINS LOSSES DRAWS" lines
+ * -> [{code, rank, wins, losses, draws}] (bad lines skipped). */
+function parseRanks(t) {
+  const out = [];
+  for (const line of String(t || '').split('\n')) {
+    const m = /^\s*([A-Za-z0-9]{4}-?[A-Za-z0-9]{4})\s+(\d{1,4})\s+(\d{1,4})\s+(\d{1,4})\s+(\d{1,4})\s*$/.exec(line);
+    if (!m) continue;
+    const code = normaliseCode(m[1]);
+    if (!code) continue;
+    out.push({ code, rank: +m[2], wins: +m[3], losses: +m[4], draws: +m[5] });
+    if (out.length >= RANKS_MAX) break;
+  }
+  return out;
+}
+
+/* The Community Arena list: newest first, at most COMMUNITY_MAX; the ranks
+ * of the builds in it first, as comment lines. */
 async function communityList(db) {
   const st = await getSettings(db);
   const words = parseWords(st.words);
   const rows = (await db.prepare(
     'SELECT code, body, created, approved, hidden FROM builds WHERE hidden = 0 ORDER BY created DESC, rowid DESC LIMIT 1000'
   ).all()).results || [];
-  const out = [];
+  const out = [], codes = new Set();
   for (const r of rows) {
     if (!inArena(r, st, words)) continue;
     out.push('code=' + r.code + '\n' + stripPlayer(r.body).replace(/\n*$/, '\n'));
+    codes.add(r.code);
     if (out.length >= COMMUNITY_MAX) break;
   }
-  return out.join('%%\n');
+  let head = '';
+  const ranks = parseRanks(st.ranks).filter((x) => codes.has(x.code));
+  if (ranks.length) {
+    head = '#ranked ' + new Date(st.ranks_at || 0).toISOString() + '\n' +
+      ranks.map((x) => `#rank ${x.code} ${x.rank} ${x.wins} ${x.losses} ${x.draws}`).join('\n') + '\n';
+  }
+  return head + out.join('%%\n');
 }
 
 async function isBanned(db, playerHash, ip, now) {
@@ -356,6 +387,18 @@ async function handleAdmin(request, env, db, p, url, ip, now) {
   const route = p.slice(2).join('/');
 
   if (route === 'check' && request.method === 'GET') return json({ ok: 1 });
+
+  // The ACR Ranker's standings (docs/RANKINGS.md): replaces the last upload.
+  if (route === 'ranks' && request.method === 'POST') {
+    const body = await request.text();
+    if (body.length > 64 * 1024) return json({ error: 'too big' }, 413);
+    const ranks = parseRanks(body);
+    const keep = ranks.map((x) => `${x.code} ${x.rank} ${x.wins} ${x.losses} ${x.draws}`).join('\n');
+    const put = (k, v) => db.prepare('INSERT INTO settings (k, v) VALUES (?, ?) ON CONFLICT (k) DO UPDATE SET v = excluded.v').bind(k, String(v));
+    await db.batch([put('ranks', keep), put('ranks_at', now)]);
+    return json({ ok: 1, count: ranks.length });
+  }
+  if (route === 'ranks' && request.method === 'GET') return json({ ranks: parseRanks(st.ranks), at: st.ranks_at });
 
   if (route === 'stats' && request.method === 'GET') {
     const rows = (await db.prepare('SELECT code, body, created, approved, hidden, cleared FROM builds').all()).results || [];

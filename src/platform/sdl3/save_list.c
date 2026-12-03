@@ -1,4 +1,5 @@
 #include "save_list.h"
+#include "pref_path.h"
 #include "ui_style.h"
 
 #include <SDL3/SDL.h>
@@ -24,7 +25,7 @@ void save_list_dir(char *out, size_t size) {
         if (slash) slash[1] = 0; else out[0] = 0;
         SDL_strlcat(out, "saves/", size);
     } else {
-        char *pref = SDL_GetPrefPath("Hatdagger", "Armored-CoreR");
+        char *pref = acr_pref_path();
         SDL_snprintf(out, size, "%ssaves/", pref ? pref : "");
         SDL_free(pref);
     }

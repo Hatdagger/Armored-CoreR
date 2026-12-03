@@ -1,5 +1,6 @@
 /* MAIL: the hub's inbox and the update mail (mail.h). */
 #include "mail.h"
+#include "pref_path.h"
 #include "ui_style.h"
 #include "sfx.h"
 #include "../../render/acr_render.h"
@@ -73,7 +74,7 @@ static int comm_unread(void) {
 static uint64_t g_notice_at;
 
 static void path_of(char *out, size_t size) {
-    char *pref = SDL_GetPrefPath("Hatdagger", "Armored-CoreR");
+    char *pref = acr_pref_path();
     SDL_snprintf(out, size, "%smail.txt", pref ? pref : "");
     SDL_free(pref);
 }

@@ -1,4 +1,5 @@
 #include "disc_pick.h"
+#include "pref_path.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -47,7 +48,7 @@ int disc_pick_poll(char *out, size_t out_size) {
  * be reopened as /proc/self/fd/N. Then the image is copied from the open
  * stream into the app's storage (deleted again by disc_pick_close). */
 static int copy_in(disc_pick_file *keep, Sint64 size, char *path, size_t path_size, char *err, size_t err_size) {
-    char *pref = SDL_GetPrefPath("Hatdagger", "Armored-CoreR");
+    char *pref = acr_pref_path();
     SDL_snprintf(keep->copy, sizeof keep->copy, "%spicked-disc.%s", pref ? pref : "",
                  size % 2352 != 0 && size % 2048 == 0 ? "iso" : "bin");
     SDL_free(pref);
@@ -108,7 +109,7 @@ int disc_pick_local(const char *picked_path, disc_pick_file *keep, char *path, s
     /* The importer tells a .bin (2352-byte sectors) from an .iso (2048) by
      * the name; a picked file has none, so an .iso gets a link named .iso. */
     if (size % 2352 != 0 && size % 2048 == 0) {
-        char *pref = SDL_GetPrefPath("Hatdagger", "Armored-CoreR");
+        char *pref = acr_pref_path();
         SDL_snprintf(keep->link, sizeof keep->link, "%spicked-disc.iso", pref ? pref : "");
         SDL_free(pref);
         unlink(keep->link);
