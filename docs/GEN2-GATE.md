@@ -6,7 +6,8 @@ owner decides to show it. CMake option `ACR_GEN2`, **default OFF**.
 With it OFF:
 - AC TEST's opponent is always Gen 1: `GEN2_ON()` is 0 (main.c), so `--gen2`,
   F10 / BACK+L3, F11, F12 and the Gen 2 readouts/help lines do nothing.
-- SETTINGS > AI PILOTS has no TEST OPPONENT row; a saved
+- SETTINGS has no TEST OPPONENT entry (with Gen 2 ON it's its own page, the
+  old AI PILOTS slot, 2026-12-03); a saved
   `gen2_test_opponent` is read as 0 (settings.c).
 - Imported Gen 2 parts in `parts/<category>/gen2/` (the AC2 rifle from
   acr-import) are skipped by the part search, catalog/shop, Rogue info and

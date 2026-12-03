@@ -86,20 +86,21 @@ opponent is smarter, not stronger.
 
 | Brain | What it is | Where it is used by default |
 | --- | --- | --- |
-| **ORIGINAL** | A port of the disc's own arena AI (Project Phantasma, with Master of Arena's extras as a style), run from each opponent's own AI record. `src/gen1/acr_gen1_ai_orig.c` | everything: Arena (Phantasma and MoA ladders, Ex Arenas), Rogue Arena ladder and co-op opponents, free battle presets, AI files |
-| **ACR UTILITY (HARD)** | This project's first, custom brain (section below). `src/gen1/acr_gen1_ai.c` | nowhere, unless chosen |
+| **ORIGINAL** | A port of the disc's own arena AI (Project Phantasma, with Master of Arena's extras as a style), run from each opponent's own AI record. `src/gen1/acr_gen1_ai_orig.c` | everything from the discs: Arena (Phantasma and MoA ladders, Ex Arenas), Rogue Arena ladder and co-op opponents, free battle presets, AI files |
+| **ACR UTILITY (HARD)** | This project's own custom brain (section below). `src/gen1/acr_gen1_ai.c` | Community Arena (always), community rankings, Nine-Ball, and any made-up arenas we add later |
 
 **Choosing.**
 - **Per fight:** `acr_gen1_ai_profile.brain` = `ACR_GEN1_BRAIN_ORIGINAL` or `ACR_GEN1_BRAIN_UTILITY`
   (a later feature such as bonus fights sets it); `ACR_GEN1_BRAIN_DEFAULT` (0, what every profile has
   today) follows the setting.
-- **Everywhere at once:** SYSTEM > SETTINGS > **AI PILOTS** > AI BRAIN (`ai_utility = 1` in
-  `settings.toml`). This is the **one switch back to the old behaviour**.
-- **Style** of the original brain: SETTINGS > AI PILOTS > AI STYLE (`ai_style` in `settings.toml`):
-  OWN DISC (default: Phantasma opponents fight Phantasma-style, Master of Arena opponents MoA-style),
-  PHANTASMA for all, or MASTER OF ARENA for all. The page shows a one-line note on what differs.
-- Both are read when a pilot starts a fight (`acr_gen1_ai_init`), so a change applies from the next
-  fight. **Online:** both machines must have the same AI setting (the pilots run on both).
+- **No player setting (2026-12-03).** The SETTINGS > AI PILOTS page (AI BRAIN, AI STYLE) was removed:
+  the player doesn't need to touch it. `ACR_GEN1_BRAIN_DEFAULT` now always means the original brain in
+  OWN DISC style (Phantasma opponents fight Phantasma-style, MoA opponents MoA-style). An old
+  `ai_utility` / `ai_style` line in `settings.toml` is ignored, so a player who had changed it is back on
+  the standard AI after updating. The code paths (`acr_gen1_ai_set_options`, the PHANTASMA / MASTER OF
+  ARENA styles) are kept for tools and tests.
+- **Made-up content flies our AI:** a Community Arena build sets `brain = ACR_GEN1_BRAIN_UTILITY` in its
+  own profile (`acr_gen1_community.c`); new invented arenas should do the same.
 
 ## The original brain (2026-11-28)
 

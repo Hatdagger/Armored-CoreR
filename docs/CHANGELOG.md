@@ -2,6 +2,24 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-03: AI settings taken out of SETTINGS
+
+**Why.** Owner: the player doesn't need to mess with the AI. Anyone who had changed it goes back to the
+standard (each opponent flies its own disc's AI) when they update. Community Arena keeps our custom AI.
+
+**What changed.**
+- `settings.c` / `settings.h`: AI BRAIN and AI STYLE rows gone; `ai_utility` / `ai_style` are no longer read
+  from or written to `settings.toml` (an old line is ignored, so the standard comes back by itself). The
+  struct fields stay, always 0.
+- `garage.c`: SETTINGS (hub SYSTEM column and the menu page) no longer lists AI PILOTS in Gen 1 builds. With
+  `-DACR_GEN2=ON` the same slot is now "TEST OPPONENT" (its only row left).
+- `main.c`: fights, start-up and leaving SETTINGS set the original brain / own-disc style directly. The
+  community rankings still switch to the utility brain themselves.
+- Community Arena builds were already pinned to the utility brain in their profile (`acr_gen1_community.c`),
+  so they're unchanged. Docs: `docs/AI.md`, `NETPLAY.md`, `GEN2-GATE.md`.
+
+**Way back.** Revert this PR (the old `ai_utility` / `ai_style` lines are still in old settings files, so a
+revert picks them up again).
 ## 2026-12-03: Mission 8 (Cavern Invasion) full; exit boxes strictly inside
 
 **Why.** Owner's pick for chat 4r: m8 from ACG1PLUS's full spec (its PR #66).

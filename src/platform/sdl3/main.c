@@ -1195,18 +1195,19 @@ static void cam_clip(const acr_gen1_stage *st, const float follow[3], float eye[
     cam_push_out(st, eye, 60, 100);
 }
 static int g_stage_id = 27, g_stage_on = 0;
-/* A fight's world, set before the fight looks at its stage. Two settings
- * change what a fight computes, not only how it looks: MAP SIDE (the
- * engine's x: where the ACs start and which way they face) and AI PILOTS
- * (the computer pilots' brain). Offline they are the player's. Online both
- * PCs take the standard ones whatever each has set (2026-11-30: one PC on
+/* A fight's world, set before the fight looks at its stage. MAP SIDE (the
+ * engine's x: where the ACs start and which way they face) changes what a
+ * fight computes, not only how it looks; offline it is the player's. The AI
+ * is always the original brain in each opponent's own style (the AI PILOTS
+ * setting was removed 2026-12-03; fights that want the hard brain, e.g. the
+ * community rankings, set it themselves afterwards). Online both PCs take the
+ * standard MAP SIDE whatever each has set (2026-11-30: one PC on
  * OLD MIRROR, the other on AS ON DISC, same build and import: the ACs
  * started on opposite sides and the match was out of step at its first
  * check, step 60). */
 static void fight_world(int online) {
     demo_stage_mirror = online ? 1 : g_settings.world_mirror;
-    if (online) acr_gen1_ai_set_options(ACR_GEN1_BRAIN_ORIGINAL, ACR_GEN1_STYLE_NATIVE);
-    else acr_gen1_ai_set_options(g_settings.ai_utility ? ACR_GEN1_BRAIN_UTILITY : ACR_GEN1_BRAIN_ORIGINAL, g_settings.ai_style);
+    acr_gen1_ai_set_options(ACR_GEN1_BRAIN_ORIGINAL, ACR_GEN1_STYLE_NATIVE);
 }
 /* Stage `id` is the one loaded, the side this fight wants (a stage loaded
  * the other way round is loaded again). */
@@ -2455,7 +2456,7 @@ int main(int argc, char **argv) {
     /* SETTINGS > VIDEO picks the window's size and fullscreen; ACR_WINDOW=WxH
      * wins over it (screenshots at other shapes). */
     settings_load();
-    acr_gen1_ai_set_options(g_settings.ai_utility ? ACR_GEN1_BRAIN_UTILITY : ACR_GEN1_BRAIN_ORIGINAL, g_settings.ai_style);
+    acr_gen1_ai_set_options(ACR_GEN1_BRAIN_ORIGINAL, ACR_GEN1_STYLE_NATIVE);
     int win_w = 1280, win_h = 720;
     settings_window_size(g_settings.window, &win_w, &win_h);
     if (!g_hud_frame_arg) g_hud_frame = g_settings.hud_wide ? BATTLE_HUD_FRAME_WIDE : BATTLE_HUD_FRAME_43;
@@ -4653,7 +4654,7 @@ int main(int argc, char **argv) {
                         SDL_SetWindowSize(window, ww, wh);
                     }
                 }
-                acr_gen1_ai_set_options(g_settings.ai_utility ? ACR_GEN1_BRAIN_UTILITY : ACR_GEN1_BRAIN_ORIGINAL, g_settings.ai_style);
+                acr_gen1_ai_set_options(ACR_GEN1_BRAIN_ORIGINAL, ACR_GEN1_STYLE_NATIVE);
                 g_hud_frame = g_settings.hud_wide ? BATTLE_HUD_FRAME_WIDE : BATTLE_HUD_FRAME_43;
                 g_smooth_anim = g_settings.smooth_anim;
                 demo_stage_mirror = g_settings.world_mirror;
@@ -6971,7 +6972,7 @@ int main(int argc, char **argv) {
             TEXT(20, 88, "BACK+A (H): HUMAN PLUS  (T): STEP RATE");
             TEXT(20, 100, "BACK+LB (F2): TWO PLAYERS  BACK+R3 (F3): LANDING PAUSE GUESS/ANIMATION");
             TEXT(20, 112, "BACK+UP (F4): OPPONENT STILL / AI PRESETS  BACK+DOWN (F6): AI VS AI (WATCH)");
-            if (ACR_GEN2) TEXT(20, 148, !GEN2_ON() ? "BACK+L3 (F10) OR SETTINGS > AI PILOTS > TEST OPPONENT: GEN 2 TEST AC"
+            if (ACR_GEN2) TEXT(20, 148, !GEN2_ON() ? "BACK+L3 (F10) OR SETTINGS > TEST OPPONENT: GEN 2 TEST AC"
                           : g_gen2 ? "BACK+L3 (F10): GEN 2 TEST AC ON (AC2 MOVEMENT; HITS AND AP STILL GEN 1)"
                                    : "BACK+L3 (F10): NO GEN 2 TEST AC MODEL (RE-IMPORT AN ARMORED CORE 2 DISC)");
             if (GEN2_ON() && g_gen2_link_live) {

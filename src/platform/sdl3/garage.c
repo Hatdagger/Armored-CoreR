@@ -17,6 +17,10 @@
 #include "hangar_scene.h"
 #include "sfx.h"
 
+#ifndef ACR_GEN2
+#define ACR_GEN2 0
+#endif
+
 /* ---- text (one table, so it can be translated later) ---- */
 
 /* The game's main menu and its sub-menus (user, 2026-11-19): GARAGE,
@@ -30,7 +34,7 @@ enum {
     M_ASSEMBLY, M_OPTIONS, M_PERFORMANCE, M_COLOR, M_TEST, M_SAVE, M_LOAD, M_NEWGAME, M_SETTINGS, M_CONTROLS, M_VIDEO, M_AUDIO, M_UPDATES, M_REIMPORT, M_QUIT, M_BACK, M_EXIT_RUN,
     /* the hangar menu's own entries */
     M_EMBLEM, M_SPLIT, M_LAN, M_ONLINE, M_AR_PP, M_AR_MOA, M_AR_MOA_SUB, M_AR_COMM, M_AR_EX, M_MAIL,
-    M_AI,   /* SETTINGS > AI PILOTS (the arena AI's brain and style) */
+    M_AI,   /* SETTINGS > TEST OPPONENT, Gen 2 builds only (was AI PILOTS: brain and style, removed 2026-12-03) */
     M_AUTOSAVE,   /* DATA > AUTO SAVE: ON / OFF (2026-12-01; g_settings.autosave) */
     M_VERSUS, M_DISCONNECT,   /* MULTIPLAYER while linked to a partner (multiplayer step 3) */
     M_JOIN_PARTNER,           /* ... while the partner's offer is open: READY on it */
@@ -42,7 +46,7 @@ static const char *const k_menu[M_COUNT] = {
     "ASSEMBLY", "OPTIONAL PARTS", "PERFORMANCE", "PAINT", "AC TEST", "SAVE", "LOAD", "NEW GAME", "SETTINGS", "CONTROLS", "DISPLAY", "SOUND", "UPDATES", "RE-IMPORT DISC", "EXIT GAME", "BACK",
     "BACK TO THE ARENA",
     "EMBLEM", "SPLIT SCREEN", "NETWORK", "ONLINE", "PHANTASMA ARENA", "MoA ARENA", "MoA SUB-ARENA", "COMMUNITY ARENA", "EX ARENA", "MAIL",
-    "AI PILOTS",
+    "TEST OPPONENT",
     "AUTO SAVE",
     "VERSUS", "DISCONNECT",
     "JOIN PARTNER",
@@ -78,7 +82,7 @@ static const char *const k_menu_info[M_COUNT][2] = {
     [M_CONTROLS] = { "CONTROLLER AND KEY LAYOUTS.", "" },
     [M_VIDEO] = { "RESOLUTION AND FILTERS.", "" },
     [M_AUDIO] = { "MUSIC, FIGHT AND MENU VOLUME.", "" },
-    [M_AI] = { "HOW COMPUTER PILOTS FIGHT:", "ORIGINAL AI OR ACR UTILITY." },
+    [M_AI] = { "AC TEST'S OPPONENT:", "GEN 1 OR THE GEN 2 TEST AC." },
     [M_UPDATES] = { "LOOK FOR A NEWER VERSION.", "" },
     [M_REIMPORT] = { "IMPORT A DISC AGAIN.", "SAVES ARE KEPT." },
     [M_QUIT] = { "CLOSE THE GAME.", "" },
@@ -119,7 +123,11 @@ static int item_available(int id) {
 }
 
 static const int k_col_items[X_COLS][X_ROWS_MAX + 1] = {   /* -1 ends a column */
+#if ACR_GEN2   /* M_AI = TEST OPPONENT; Gen 1 builds have no AI settings (2026-12-03) */
     { M_UPDATES, M_CONTROLS, M_AUDIO, M_VIDEO, M_AI, M_REIMPORT, M_QUIT, -1 },
+#else
+    { M_UPDATES, M_CONTROLS, M_AUDIO, M_VIDEO, M_REIMPORT, M_QUIT, -1 },
+#endif
     { M_SAVE, M_LOAD, M_AUTOSAVE, M_NEWGAME, -1 },
     { M_SPLIT, M_LAN, -1 },   /* LAN + ONLINE merged: one NETWORK screen (2026-12-02) */
     { M_AR_PP, M_AR_MOA, M_AR_MOA_SUB, M_AR_COMM, M_AR_EX, M_ROGUE, -1 },
@@ -180,7 +188,11 @@ static const int k_page_system[] = { M_SAVE, M_LOAD, M_AUTOSAVE, M_NEWGAME, M_SE
 /* RE-IMPORT DISC: import a disc again over the old import (saves kept).
  * UPDATES on every platform with an updater (update.h): Android reads
  * android-latest, Windows / Linux (Steam Deck) read desktop-latest. */
+#if ACR_GEN2
 static const int k_page_settings[] = { M_UPDATES, M_CONTROLS, M_VIDEO, M_AUDIO, M_AI, M_REIMPORT, M_BACK };
+#else
+static const int k_page_settings[] = { M_UPDATES, M_CONTROLS, M_VIDEO, M_AUDIO, M_REIMPORT, M_BACK };
+#endif
 static const int k_page_rogue[] = { M_ASSEMBLY, M_EXIT_RUN };
 static const char *const k_page_title[GARAGE_PAGES] = { "MAIN MENU", "GARAGE", "SYSTEM", "SETTINGS" };
 static const int k_page_parent[GARAGE_PAGES] = { GARAGE_PAGE_MAIN, GARAGE_PAGE_MAIN, GARAGE_PAGE_MAIN, GARAGE_PAGE_SYSTEM };
