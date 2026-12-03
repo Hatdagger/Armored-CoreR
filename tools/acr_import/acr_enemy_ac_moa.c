@@ -316,7 +316,7 @@ int acr_export_moa_enemy_acs(const char *unpacked_dir, const char *stages_dir, u
         snprintf(path, sizeof path, "%s/%02u", stages_dir, m);
         if (acr_mkdir(path) != 0 && errno != EEXIST) { free(d); free(menu); free(engine); g_engine = NULL; set_err(err, err_size, "cannot make", path); return 0; }
         snprintf(path, sizeof path, "%s/%02u/enemy-acs.toml", stages_dir, m);
-        FILE *f = fopen(path, "w");
+        FILE *f = fopen(path, "wb");
         if (!f) { free(d); free(menu); free(engine); g_engine = NULL; set_err(err, err_size, "cannot write", path); return 0; }
         fprintf(f, "# Master of Arena mission %u's enemy ACs, imported from your disc by acr-import\n"
                    "# (mission code FDAT %u: the 1,348-byte records its type handlers give object +0x110).\n"

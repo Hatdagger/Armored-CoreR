@@ -2,6 +2,21 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-03: Windows and Xbox builds fixed; community rankings best of 5
+
+**Why.** The Windows and Xbox builds had failed on main since the Gen 1 enemy-AC merges (#256/#257), so no packages
+were made for the rankings PRs. Owner chose best of 5 for the rankings (close pairs depended on luck at best of 3).
+
+**What changed.**
+- `tools/acr_import/acr_enemy_ac_moa.c`: writes `enemy-acs.toml` with `"wb"`, not `"w"`. On Windows text mode made the
+  lines end `\r\n`, which failed the `import` test's line checks (the game's reader was fine either way).
+- `src/platform/xbox/Makefile`: adds `src/gen1/acr_gen1_eac.c` (`acr_gen1_battle.c` calls `acr_gen1_eac_find`).
+- Rankings: `RANK_ROUNDS` 5 in `ranker.c` (passed to the fight copies; the window says BEST OF 5); `--rank-rounds`
+  defaults to 5. The results file is keyed by rounds, so the next ranker run fights every pair again, once.
+
+**Way back.** Revert this PR. For best of 3 only: set `RANK_ROUNDS` / `RANK_ROUNDS_STR` back to 3 (and the default in
+`main.c`); the next ranker run then fights everything again at best of 3.
+
 ## 2026-12-03: Admin page RENAME for community builds
 
 **Why.** Owner asked to be able to change a build's names from the admin page.
