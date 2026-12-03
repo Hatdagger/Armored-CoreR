@@ -2,6 +2,38 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-03: MAIL folders, the SYSTEM UPDATES and COMMUNITY ARENA threads; update mail without the NEW MAIL pop-up
+
+**Why.** Owner: mail was piling up and getting lost. Asked for a folder per game, the system update mail as one mail
+thread (newest at the bottom, opening on the newest notice), no NEW MAIL pop-up for system updates (the hub's yellow
+MAIL glow stays), and a daily Community Arena thank-you thread with the new builds' names and pictures.
+
+**Now.** MISSION > MAIL opens on a top list (cursor on the first row with something unread):
+- **SYSTEM UPDATES**: every RAVEN NET notice (update mails, DISC DATA UPDATED) in one mail, oldest at the top, newest
+  at the bottom, a rule between notices, unread notices' headings marked NEW. Opens on the newest notice (its heading
+  at the top of the box, or the very end if the rest fits); Up/Down scroll a line, Left/Right or L1/R1 a page. Opening
+  marks the whole thread read. **No NEW MAIL pop-up** for these any more; MAIL still glows on the hub while unread.
+- **COMMUNITY ARENA**: once a day (the first start of a day) the Community Arena list is compared with the codes
+  already announced (kept in `mail.txt`, up to 400); new builds go into a new notice with a thank-you line and, per
+  build, pilot, AC, share code and its profile picture (the build's own paint; "NOT IN THE ARENA NOW" once it has left
+  the list). The first notice lists everyone already there. This one **does** get the NEW MAIL pop-up ("FROM COMMUNITY
+  ARENA", kept if the game is closed before A). `ACR_COMM_MAIL_NOW=1` checks again the same day (testing).
+- Folders **ARMORED CORE**, **PROJECT PHANTASMA**, **MASTER OF ARENA**: each game's own mail (MoA's 20 story mails
+  live in MASTER OF ARENA; the other two are empty until those games' mail is hooked up), dimmed with EMPTY when empty.
+- Code: `mail.c/.h` (`mail_set_game(folder, ...)`, `mail_community_check`, `mail_ui.level/top/folder/thread`),
+  `arena.c` (`arena_mail_community`), `missions.c` (MoA's mail in its folder), `main.c` (the daily check after the
+  arena is loaded; the screen size set before MAIL draws, for the pictures). `MAIL_MAX` 40 -> 80 notices.
+- `mail.txt` gains `noticefrom`, `commday`, `commseen` and `cmail` records; old files load unchanged (their mails all
+  go into SYSTEM UPDATES).
+
+**Way back.** Revert this PR. An older build reading the new `mail.txt` skips the unknown records (it keeps the
+update mails; the Community notices are dropped on its next save).
+
+**Seen** (headless, MoA import, a hand-made 3-build list): the hub's NEW MAIL from COMMUNITY ARENA only (an update mail
+arriving the same start gave no pop-up), the top list, SYSTEM UPDATES opening on the newest notice (16-27 / 27), the
+Community thread with both notices and the three AC pictures, the MASTER OF ARENA folder. `ctest` 42/42. **Not
+checked:** a real device; a live list with many builds; split screen.
+
 ## 2026-12-03: Community weapon fixes: weapon order, paired weapons, cannons, bomb dispensers, SP-EH / SP-E+ (rules 31)
 
 **Why.** Community reports (HexedShadowWolf, on 0.1-TEST.1051), traced in `claude/community-bug-triage.md` (project

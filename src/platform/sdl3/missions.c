@@ -353,7 +353,7 @@ void missions_init(const char *import_dir, acr_gen1_hangar *hangar, const acr_ge
     SDL_free(t);
     for (int k = 0; k < ACR_GEN1_MOA_MAILS; ++k) clean_markup(M.moa_mail[k].body);
     SDL_Log("missions: %d Master of Arena mails", mails);
-    mail_set_game(&k_moa_mail_source);
+    mail_set_game(MAIL_FOLDER_MOA, &k_moa_mail_source);
 }
 
 /* Each mission with variants gets one rolled when the screen opens, kept
