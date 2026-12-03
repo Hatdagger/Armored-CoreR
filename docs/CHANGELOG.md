@@ -2,6 +2,35 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-02: Stage previews in the Arena and Versus stage pickers
+
+**Why.** Owner: "add the preview images to map selections for vs and arena. right now it is just text."
+
+**Now.** ARENA's challenge window (CHALLENGE ...? / STAGE < >) and MULTIPLAYER > VERSUS (the offer box) show a
+320 x 240 (4:3) picture of the picked stage above the stage row. It is the imported stage itself, drawn live as the
+fight draws it (sky, textures, haze): nothing new is shipped and nothing is read from the disc beyond the import.
+- Open stages (Ocean Platform, Garden Plaza, Night City, Seabed, Snow Bunkers): a high camera circling the middle
+  of the two starts once a minute, pulled in when a wall is between it and the middle.
+- Roofed stages (Green Silo, Pillar Hall, Dark Warehouse: a ceiling over 3 of 5 points round the middle): from
+  behind player 1's start, under the roof, looking across at player 2's, swaying a little.
+- The open test floor (VERSUS's last stage) is a drawn grid; a stage missing from the import says
+  NO PREVIEW / RE-IMPORT YOUR DISC.
+- The challenge window is bigger now (dark pop-up, the profile dimmed behind it); the VERSUS box too. Both stay
+  inside the 480-high HUD's bezels.
+- Each stage is loaded the first time it is shown and kept (its textures stay with GL anyway). Loading it doesn't
+  change the fight's MAP SIDE.
+- `ACR_PREVIEW_LOG=1` logs each preview's camera numbers (to tune a stage that frames badly).
+
+Files: `src/platform/sdl3/stage_preview.c/.h` (new), `arena.c` (`draw_ask`), `partner_gate.c` (`vs_pick_draw`),
+`main.c` (import folder and screen size handed over), `CMakeLists.txt`.
+
+**Seen** (headless, the fuller MoA import): all eight Arena stages in the challenge window; Green Silo and the open
+test floor in VERSUS from the split-screen hubs. `ctest` 42/42. **Not checked:** on a real device; the camera
+choices are by eye (Seabed shows its dome from outside; Dark Warehouse is the weakest picture).
+
+**Way back.** Revert this change. The pictures alone: delete the `stage_preview_draw(...)` line in `arena.c`
+`draw_ask` and in `partner_gate.c` `vs_pick_draw` (the windows keep their new size with an empty space).
+
 ## 2026-12-02: Defend Submarine: a destroyed hull part explodes and smokes
 
 **Why.** The one look chat 4i's mission 1 left undrawn (`fx:hull_smoke`). Without it nothing on screen tells you

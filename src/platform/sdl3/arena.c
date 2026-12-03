@@ -2,6 +2,7 @@
 #include "partner_gate.h"
 #include "emblem.h"
 #include "ui_style.h"
+#include "stage_preview.h"
 
 #include <SDL3/SDL.h>
 
@@ -1411,19 +1412,25 @@ static void draw_ask(float hud_w, int elapsed_ms) {
     char name[48], line[96];
     foe_name(f, name, sizeof name);
     SDL_snprintf(line, sizeof line, "%s %s?", is_rematch(A.v.arena, cursor_rank()) ? "REMATCH" : "CHALLENGE", name);
-    const float w = 8.0f * (float)SDL_strlen(line) + 48 > 360 ? 8.0f * (float)SDL_strlen(line) + 48 : 360;
-    const float x = hud_w * 0.5f - w * 0.5f, y = 180;
-    panel(x, y, w, 108);
+    /* The window carries the stage's preview (owner, 2026-12-02): a 4:3
+     * picture over the stage select. */
+    const float pvw = 320, pvh = 240;
+    const float w = 8.0f * (float)SDL_strlen(line) + 48 > pvw + 48 ? 8.0f * (float)SDL_strlen(line) + 48 : pvw + 48;
+    const float h = 128 + pvh, x = hud_w * 0.5f - w * 0.5f, y = 240 - h * 0.5f;
+    acr_hud_rect(0, 0, hud_w, 480, 0, 0, 0, 120, 1);   /* the profile dimmed behind: the window is big now */
+    ui_popup(x, y, w, h);
     acr_hud_text(x + 24, y + 14, line, WHITE);
     acr_hud_text(x + 24, y + 32, "NO TIME LIMIT", DIM);
+    stage_preview_draw(A.nstages ? stage_now() : -1, x + w * 0.5f - pvw * 0.5f, y + 52, pvw, pvh);
     /* the stage select in place of YES / NO */
-    acr_hud_text(x + 24, y + 56, "STAGE", DIM);
+    const float sy = y + 64 + pvh;
+    acr_hud_text(x + 24, sy, "STAGE", DIM);
     SDL_snprintf(line, sizeof line, "<  %s  >", A.nstages ? stage_name(stage_now()) : "NONE");
     const float lw = 8.0f * (float)SDL_strlen(line);
-    row_bar(x + w * 0.5f - lw * 0.5f - 16, y + 56, lw + 32);
-    acr_hud_text(x + w * 0.5f - lw * 0.5f, y + 56, line, HILITE);
+    row_bar(x + w * 0.5f - lw * 0.5f - 16, sy, lw + 32);
+    acr_hud_text(x + w * 0.5f - lw * 0.5f, sy, line, HILITE);
     static const char k_keys[] = "A: FIGHT   B: BACK   LEFT/RIGHT: STAGE";
-    acr_hud_text(x + w * 0.5f - 4.0f * (float)(sizeof k_keys - 1), y + 84, k_keys, DIM);
+    acr_hud_text(x + w * 0.5f - 4.0f * (float)(sizeof k_keys - 1), y + h - 24, k_keys, DIM);
 }
 
 static void draw_result(float hud_w) {
