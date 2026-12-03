@@ -5625,9 +5625,51 @@ int main(int argc, char **argv) {
          * (fire 2 = pressed and let go every 0.4 s, for missiles and semi-auto cannons)
          * inputs (and presses the blade once, blade_ms after start; weapon
          * switch once at each switch_ms, up to 4, colon-separated);
+         * ACR_HOLD_FOR=3000 lets them all go 3 s after the fight's first
+         * frame, or, in a mission played from its spec, 3 s after the player
+         * gets the controls (walk a little, then stand: "stand on the deck");
          * ACR_SHOT=file.bmp ACR_SHOT_MS=2000 saves a picture and quits. */
         const char *hold = SDL_getenv("ACR_HOLD");
         int hold_fire = 0;
+        {
+            static Uint64 hold_since;
+            const char *for_ = SDL_getenv("ACR_HOLD_FOR");
+            if (!hold_since || (battle.mission.run.on && battle.mission.run.control_at < 0)) hold_since = SDL_GetTicks();
+            if (hold && for_ && SDL_GetTicks() - hold_since >= (Uint64)SDL_atoi(for_)) hold = NULL;
+            /* Testing aid: ACR_UNITS_DOWN_AT=5000: 5 s after the fight's first
+             * frame (a spec mission: after the player gets the controls) every
+             * enemy unit then in the fight is destroyed, once.
+             * For units a mission's script makes after the start, which
+             * ACR_UNITS_DOWN=1 misses (mission 1's three guns). */
+            static int down_done;
+            const char *at_ = SDL_getenv("ACR_UNITS_DOWN_AT");
+            if (at_ && !down_done && SDL_GetTicks() - hold_since >= (Uint64)SDL_atoi(at_)) {
+                down_done = 1;
+                int n_ = 0;
+                for (int u_ = 0; u_ < battle.units; ++u_)
+                    if (battle.unit[u_].active && !battle.unit[u_].down && (battle.unit[u_].team & 1)) {
+                        battle.unit[u_].ap = 0; battle.unit[u_].down = 1; ++n_;
+                    }
+                SDL_Log("test: %d enemy units destroyed (ACR_UNITS_DOWN_AT)", n_);
+            }
+            /* Testing aid: ACR_BREAK_AREA="5000:56": 5 s in (counted the same way)
+             * the breakable on game area 56 takes a hit of all its points, through
+             * the game's own hit path, so what follows a break can be watched
+             * (mission 1: the submarine's hull, its explosions and smoke). */
+            static int break_done;
+            const char *br_ = SDL_getenv("ACR_BREAK_AREA");
+            const char *ba_ = br_ ? SDL_strchr(br_, ':') : NULL;
+            if (ba_ && !break_done && SDL_GetTicks() - hold_since >= (Uint64)SDL_atoi(br_)) {
+                break_done = 1;
+                const int bi_ = acr_gen1_breakable_find(&battle.gim, SDL_atoi(ba_ + 1));
+                if (bi_ >= 0) {
+                    const acr_gen1_breakable *k_ = &battle.gim.breakable[bi_];
+                    const int32_t at2_[3] = { k_->centre[0] + k_->offset[0], k_->centre[1] + k_->offset[1], k_->centre[2] + k_->offset[2] };
+                    const int hit_ = acr_gen1_gimmicks_hit(&battle.gim, at2_, 10, k_->hp);
+                    SDL_Log("test: game area %d's breakable %s (ACR_BREAK_AREA)", SDL_atoi(ba_ + 1), hit_ ? "hit with all its points" : "not hit");
+                } else SDL_Log("test: no breakable on game area %d (ACR_BREAK_AREA)", SDL_atoi(ba_ + 1));
+            }
+        }
         if (hold) {
             int v[7] = { 0, 0, 0, 0, 0, -1, 0 }, sw[4] = { -1, -1, -1, -1 };
             static int blade_done, sw_done;
@@ -5970,6 +6012,27 @@ int main(int argc, char **argv) {
                 const acr_gen1_mspec_run *r_ = &battle.mission.run;
                 if (r_->tick < last_tick) seen_radio = seen_out = 0;   /* a new mission */
                 last_tick = r_->tick;
+                {   /* Testing aid: ACR_MISSION_WATCH=1 logs, once a second, what the spec's
+                     * conditions read: the tick, the section the player is in (by position)
+                     * and the one stood on (the floor's, acr_gen1_mspec_floor), the feet's
+                     * height against that floor, the radio line up. */
+                    static uint32_t watch_at, watch_last;
+                    static int watch = -1;
+                    if (watch < 0) { const char *e_ = SDL_getenv("ACR_MISSION_WATCH"); watch = e_ && *e_ && *e_ != '0'; }
+                    if (r_->tick < watch_last) watch_at = 0;   /* a new mission */
+                    watch_last = r_->tick;
+                    if (watch && r_->tick >= watch_at) {
+                        watch_at = r_->tick + 22;
+                        const acr_gen1_ac *a_ = &battle.f[0].ac;
+                        int32_t fy_ = 0;
+                        int on_ = -1;
+                        const int found_ = acr_gen1_mspec_floor(&battle, 0, &fy_, &on_);
+                        SDL_Log("mission watch: tick %u, in section %d, standing on section %d, at %d %d %d, floor %s%d, radio line %d",
+                                (unsigned)r_->tick, r_->player_section, found_ ? on_ : -1,
+                                (int)ACR_GX(a_->x / 64), (int)(a_->y / 64), (int)(a_->z / 64),
+                                found_ ? "" : "none ", found_ ? (int)fy_ : 0, r_->radio);
+                    }
+                }
                 if (r_->radio_serial != seen_radio) {
                     seen_radio = r_->radio_serial;
                     if (r_->radio >= 0) {

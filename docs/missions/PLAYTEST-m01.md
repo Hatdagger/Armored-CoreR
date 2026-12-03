@@ -38,7 +38,7 @@ keep the submarine's hull alive, don't fall into the sea, and be standing on the
 | 18 | Another run: at that moment be in the air over the deck (jump, hover), or on the cruiser | Nothing yet. It ends the moment your feet are on the submarine | it ends in mid-air; it ends on the cruiser |
 | 19 | Walk off the side, or past the tower and down the far end | Once your AC is about as deep under the water line as the deck is above it: "Mission failed. Combat system disengaged." and the mission ends failed (*seen*) | "Out of area"; you can walk on the sea bed |
 | 20 | Fire at the submarine yourself, at the part with the tower (30,000; your own shots count), or stay away and let the enemy do it (about 2 minutes with nobody stopping them) | When that part is destroyed: 2 seconds later "Mission failed. Combat system disengaged." and the mission ends failed. You do not fall through it (*seen*) | it ends at once; nothing happens; the deck vanishes |
-| 21 | The same with the middle part or the part you start on | Nothing ends. The part stays solid; it just can't be damaged any more. (Its explosions and smoke are not drawn yet.) (*seen*) | you fall into the sea; the mission fails |
+| 21 | The same with the middle part or the part you start on | Nothing ends. The part stays solid; it just can't be damaged any more (*seen*). Small explosions go off around it for about 2 seconds, then a big one, and from then on dark smoke rises from that part for the rest of the fight (*seen*: the smoke; how big and how dark is for you to judge) | you fall into the sea; the mission fails; no explosions or smoke |
 | 22 | After any ending, start the mission again | Everything is back: you on the raised lift, the hatch open, the cruiser far away, the hull whole, the guns alive | the cruiser starts alongside; a destroyed part stays destroyed |
 | 23 | Let them destroy you (another run) | Mission failed the usual way | |
 
@@ -69,10 +69,23 @@ Nothing on the disc settled these; they are what our version does today.
 ## What is not there yet (known, not bugs)
 - **The two films**: the intro (three camera shots while the lift comes up) and the submarine going down. The
   radio lines and the lift are done without them.
-- **A destroyed hull part's explosions and smoke**, and the blast of its big explosion (it may hurt whoever stands
-  on it in the real game: how far it reaches isn't worked out).
+- **The blast of a destroyed hull part's big explosion** (it may hurt whoever stands on it in the real game: how
+  far it reaches isn't worked out). The explosions and the smoke themselves are drawn since 2026-12-02 night
+  (line 21); their sizes are matched by eye, and the big one's sound is not heard yet (like the mission's other
+  sounds).
 - After falling into the sea the AC keeps sinking and the camera follows it down; the real game holds the camera
   above the water.
 - A helicopter that takes a heavy hit doesn't drop and crash; it explodes where it is. Helicopters fly through
   walls (there are none out here).
 - **Sounds and music** of the mission (the engine's numbers aren't matched to your import's sounds yet).
+
+## Test switches (for checking with no screen, or for you from a terminal)
+
+Set before starting the game. `ACR_MISSION=MOA-01` flies the mission at once.
+
+| Switch | What it does |
+|---|---|
+| `ACR_MISSION_WATCH=1` | logs once a second which section you are in, which one you stand on, your feet against the floor, and the radio line up |
+| `ACR_UNITS_DOWN_AT=3000` | destroys every enemy unit in the fight 3 seconds after you get the controls (here: the guns and the helicopters, so lines 15 to 17 come without a fight) |
+| `ACR_BREAK_AREA=3000:55` | breaks the hull's middle part 3 seconds in, through the game's own hit rule (56 = the part with the tower, 54 = the part you start on): lines 20 and 21 |
+| `ACR_HOLD=1,0,0,0,0` with `ACR_HOLD_FOR=1500` | walks forward for 1.5 seconds after you get the controls, then stands (`ACR_HOLD` takes numbers: move, turn, strafe, boost, fire) |

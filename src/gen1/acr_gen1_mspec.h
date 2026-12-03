@@ -213,6 +213,22 @@ typedef struct acr_gen1_mspec {
 #define ACR_GEN1_MSPEC_STAYS 8
     int16_t  stays[ACR_GEN1_MSPEC_STAYS];
     uint8_t  stay_count;
+    /* An effects entry "hull_smoke" with "pieces" (m1's hook, tables
+     * 0x800AC0B8 / 0x800AC0D0): breakable pieces that, once broken, show
+     * `small_ticks` ticks of small explosions (one every `small_every`th
+     * tick within `small_reach` of the piece's first point), then a large
+     * one with sound `big_sound`, then smoke from each of its points every
+     * `smoke_every` ticks. "pieces": [{"section": game area, "points":
+     * [map points, the first where the explosions are]}]. The large one's
+     * blast (attack 5,000; its reach isn't decoded) isn't played. Without
+     * "pieces" the entry is a look that isn't drawn (note "fx:hull_smoke"). */
+#define ACR_GEN1_MSPEC_HULL        4
+#define ACR_GEN1_MSPEC_HULL_POINTS 8
+    struct {
+        uint8_t pieces, small_ticks, small_every, smoke_every;
+        int16_t small_reach, big_sound;
+        struct { int16_t section; uint8_t points, point[ACR_GEN1_MSPEC_HULL_POINTS]; } piece[ACR_GEN1_MSPEC_HULL];
+    } hull;
     /* Event points the player can use (see "Using a point" below): the
      * spec's pickups and the points its point_used conditions name. A
      * pickup is played as one more event (ev[pickup.event]: when the point
@@ -271,6 +287,7 @@ typedef struct acr_gen1_mspec_run {
     uint8_t  radio_wait_box[ACR_GEN1_MSPEC_RADIO_QUEUE - 1];
     uint8_t  radio_waits;
     int16_t  player_section;   /* -1 unknown */
+    uint32_t hull_broke[ACR_GEN1_MSPEC_HULL];   /* "hull_smoke" piece k: the tick + 1 it broke, 0 while whole */
     int16_t  clock_message;    /* start_timer: the line at 1 tick left */
     uint8_t  clock_failed;     /* start_timer's code is a failure */
     uint16_t hold;             /* hold_controls: ticks left */

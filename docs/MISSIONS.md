@@ -338,7 +338,15 @@ fight; not checked.
 
 **Testing aids:** `ACR_MISSION=MOA-05` (or `PP-03`, `P4`) skips the
 screens and flies that mission at once; `ACR_UNITS_DOWN=1` starts with
-the units in the fight destroyed (the map's next step comes).
+the units in the fight destroyed (the map's next step comes). For a mission
+played from its spec (2026-12-02): `ACR_MISSION_WATCH=1` logs once a second
+the section the player is in, the one stood on, the feet against the floor
+and the radio line up; `ACR_UNITS_DOWN_AT=3000` destroys the enemy units in
+the fight 3 seconds after the player gets the controls (units the script
+makes after the start, which `ACR_UNITS_DOWN` misses); `ACR_BREAK_AREA=3000:56`
+breaks the breakable on game area 56 the same way; `ACR_HOLD_FOR=1500` lets
+`ACR_HOLD`'s controls go after 1.5 seconds (walk a little, then stand).
+`ACR_HOLD` takes numbers (`1,0,0,0,1` = forward and fire), not names.
 
 Project Phantasma's maps are stages 50-66 (`ACR_STAGE=50` opens one in AC
 TEST). AC1's missions use the same briefing table but a different file

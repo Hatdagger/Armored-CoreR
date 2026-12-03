@@ -493,6 +493,16 @@
     54
    ],
    "src": "code",
+   "pieces": [
+    {"section": 56, "points": [9, 14, 15, 16, 17]},
+    {"section": 55, "points": [10, 18, 19, 20, 21, 22]},
+    {"section": 54, "points": [11, 23, 24, 25, 26, 27]}
+   ],
+   "small_ticks": 41,
+   "small_every": 4,
+   "small_reach": 500,
+   "smoke_every": 5,
+   "big_sound": 17,
    "rule": "see gimmicks: explosions, then smoke from six points every 5 ticks"
   }
  ],
