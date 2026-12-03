@@ -377,8 +377,12 @@ used to go straight to `present` after drawing, so the link was only read in the
 Testing aids: `ACR_HUB_LOG=1` logs each invite message and hub command; `ACR_FAST_CARD=1` stops slow frames
 from holding the loading card (software GL).
 
-Next: step 6, part 2: Rogue Arena co-op from the hubs over a network link (the picker hosts the run; the
-link has to stay open when the run is left; `rogue_coop_online_begin` takes the roles from `net_match_info.local`).
+Step 6, part 2 (done): Rogue Arena co-op from the hubs over a network link. The LAUNCH of an
+`ACR_INVITE_ROGUE` starts the run's online session on both PCs (`rogue_coop_hub_begin`): the picker keeps the
+run and is its player 1 whichever side of the link they are (`net_info.local` is the run's player during a
+fight and `hub_link_side` again after). Either player leaving sends `'Z'`; both return to their hubs and the
+link stays (`hub_rogue_net`, `rogue_net_over`). While the session is on, rogue_tick reads the link's menu
+messages and the hub's loop stays out. All six steps of the rework are done.
 
 ## Next
 

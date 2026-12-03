@@ -94,7 +94,11 @@ void arena_result_other(acr_gen1_hangar *h, int result);   /* with player 2's la
  * result against it on their own ladder (A.s, saved); msg: a line to show.
  * 1 = their rank moved. */
 int arena_fight_foe(int *arena);
-int arena_result_remote(acr_gen1_hangar *h, int arena, int foe, int result, char *msg, int cap);
+/* The fight being set up pays the picker (it is not their rematch). The
+ * partner's rule (owner, 2026-12-02): they climb only when the foe is their
+ * own next challenge too; else a paid win gives them its prize money only. */
+int arena_fight_paid(void);
+int arena_result_remote(acr_gen1_hangar *h, int arena, int foe, int result, int paid, char *msg, int cap);
 void arena_swap_player(void);
 /* Multiplayer step 4: the partner's open offer pinned at the top of the
  * ARENA list and ladders ("" or NULL: none). Up from the first row reaches

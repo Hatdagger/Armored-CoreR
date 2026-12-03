@@ -2,6 +2,84 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-02: Arena fights together: the partner climbs only on their own challenge
+
+**Why.** Owner, 2026-12-02: after an Arena 2v2 the partner's own ladder jumped to the picker's rank (the log
+said "player 2's ladder 50 -> 15"). The partner should only get credits if they aren't eligible for that
+fight; if both players are challenging the next opponent on their own ladders, both move up.
+
+**Now** (`arena.c` `result_vs_foe`, used by split screen `arena_result_other` and online `arena_result_remote`).
+- The opponent is looked up on the partner's own ladder and judged by the Arena screen's own rule (`why_at`,
+  with the partner's ladder and AC): the next rank up on a ranked ladder, anyone in the MoA sub arena, the Ex
+  Arenas' leg types. If they could have challenged it themselves, the fight is booked as their own challenge
+  (rank, first-win prize money and part). Before, any opponent ranked above them moved them up.
+- Any other fight: a win pays them the opponent's prize money only (no rank, no prize part), and only when the
+  fight paid the picker too (not the picker's rematch), so it can't be repeated for credits. Wins and losses
+  still count on their record. Online the picker sends that with the fight (`hub_coop_setup.paid`,
+  `arena_fight_paid`).
+- Note: the MoA sub arena is open challenges (anyone, any order), so a partner who is in it can still jump
+  several places there, as they could alone.
+
+**Seen** (headless, two hubs): sub arena fight, partner 50 -> 15 ("their own challenge too"); Ex Arena
+Humanoid, player 1 one rank ahead: "player 2's ladder stays at 10 (credits only: not their own challenge)".
+Not run over a link (same function).
+
+**Revert.** Revert this commit (arena.c, arena.h, three lines in main.c).
+
+## 2026-12-02: Rogue Arena: each save has its own solo run
+
+**Why.** Owner, 2026-12-02: the co-op run can be one for the PC; solo runs should be separate. Before, one
+solo run was shared by every save on the PC (so by both players in split screen).
+
+**Now** (`rogue.c`: `rogue_set_save`, `solo_path`, `g_save_key`; main.c calls `rogue_set_save` with the save's
+path before each `rogue_open`).
+- The solo run's two files carry the save file's name: `rogue-run-<save>.toml` and `rogue-garage-<save>.toml`
+  (for `save-01.acrsave`: `rogue-run-save-01.toml`), in the same folder as before (or `ACR_ROGUE_DIR`).
+- The run from before (`rogue-run.toml` / `rogue-garage.toml`) is renamed to the first save that opens the
+  Rogue Arena, so nobody loses a run in progress.
+- A save written under a new file name starts with no solo run (the run stays with the old file's name).
+- Unchanged: the co-op run (`rogue-coop-*.toml`) and the ghosts are the PC's.
+
+**Seen** (headless): a new run writes the two named files; the old pair is taken over ("the PC's solo run is
+now this save's") and CONTINUE shows.
+
+**Revert.** Revert this commit; then rename the two files back to `rogue-run.toml` / `rogue-garage.toml` to
+keep a run.
+
+## 2026-12-02: Rogue Arena co-op over a hub link (multiplayer step 6, part 2); main merged in
+
+**Why.** The last piece of the multiplayer rework: Rogue Arena co-op from the hubs between two PCs. The
+branch also takes in main's Rogue Arena rework (#234, #236) and hit effects fix (#239), which it had missed.
+
+**Now.**
+- Linked from NETWORK, ROGUE ARENA's row reads CO-OP (WITH YOUR PARTNER) as in split screen (main.c
+  MODE_ROGUE: `rogue_set_partner(hub_linked && net && !rogue_coop_online())`); the partner's READY is on the
+  listing pinned at the top of ARENA (`hub_ready_req`, no longer two hubs only).
+- On the LAUNCH both PCs start the run's online session (`rogue_coop_hub_begin` in rogue_coop_net.inc): the
+  picker keeps the run and is its player 1 **whichever side of the link they are**; the partner is the
+  "guest". main.c: `hub_rogue_net`; `hub_link_side` puts `net_info.local` back to the link's side after
+  (a fight sets it to the run's player). The hub's own message loop stays out while the session is on.
+- Leaving (LEAVE on the run's hub or menu, B on the waiting screen, giving up a fight): the leaver sends `'Z'`
+  and the partner leaves too; both go back to their hubs with the link open (`RC_NET_CLOSE` with
+  `hub_rogue_net`; `rogue_net_over` when it ended inside a fight). One line says why (`rogue_coop_net_why`).
+  A partner who is really gone: PARTNER DISCONNECTED as elsewhere. The menu row reads LEAVE THE RUN (BACK TO
+  THE HUBS).
+- Hosting with ROGUE ARENA CO-OP picked on the command line (`--rogue-coop`) is unchanged (the link closes
+  when that session ends).
+- Test aids: `ACR_NET_GIVE_UP="5000@2"` (the run's player 2 gives up 5 s into an online co-op fight);
+  `ACR_PAIR_RES` (pair.sh window size), `ACR_SHOT_KILL` (shot.sh's time limit); the log line "fight over ...
+  N checks matched" at the end of each online co-op fight.
+
+**Seen** (headless, two copies over 127.0.0.1, new green screens): offer, READY, NEW ARENA, pick 1 of 3 on
+both, READY on both, VS, 2v2 fight, YOU WIN on both, with the host and with the joiner as the picker (joiner:
+16 s fight, 9 of 9 checks matched on both PCs); the picker leaving from the run's hub (both to their hubs,
+MULTIPLAYER still shows VERSUS / DISCONNECT); the partner giving up a fight, then a versus on the same link
+(in step, players 1 and 2 as the link has them). Not tried: two real PCs, a slow or lossy connection.
+
+**Revert.** Revert commit "Rogue Arena co-op over a hub link" (main.c, rogue.h, rogue_coop.inc,
+rogue_coop_net.inc, tools/headless): CO-OP over a link is then the one-PC co-op menu with PLAY ONLINE, as
+before. The merge of main is its own commit; don't revert it (it would drop the Rogue Arena rework).
+
 ## 2026-12-02: Rogue Arena co-op from the two hubs (multiplayer step 6, part 1: split screen)
 
 **Why.** Step 6 of the multiplayer rework: Rogue Arena co-op is started from the hub like the other fights

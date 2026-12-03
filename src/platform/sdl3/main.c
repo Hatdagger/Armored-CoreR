@@ -2139,6 +2139,7 @@ typedef struct hub_coop_setup {
     rogue_fight f;                       /* the picker's fight info: [1] the opponent */
     int32_t round_ms;                    /* the time limit (0 none) */
     int32_t arena, foe;                  /* the arena and the foe's id on the picker's ladder (-1: Community) */
+    int32_t paid;                        /* an Arena fight that pays the picker (not their rematch): the partner's credits */
     int32_t variant;                     /* a mission's variant (1..3) */
     char mission[ACR_GEN1_MISSION_ID];   /* a mission's id */
 } hub_coop_setup;
@@ -3833,7 +3834,7 @@ int main(int argc, char **argv) {
                         hangar_touched();
                         to_ = MODE_ARENA;
                     } else {
-                        arena_result_remote(&g_hangar, cs_->arena, cs_->foe, res_, note_, sizeof note_);
+                        arena_result_remote(&g_hangar, cs_->arena, cs_->foe, res_, cs_->paid, note_, sizeof note_);
                         hangar_autosave();
                         hangar_touched();
                     }
@@ -4021,6 +4022,7 @@ int main(int argc, char **argv) {
                 hub_mine.round_ms = arena_ ? arena_round_ms() : missions_round_ms();
                 hub_mine.arena = -1;
                 hub_mine.foe = arena_ ? arena_fight_foe(&hub_mine.arena) : -1;
+                hub_mine.paid = arena_ ? arena_fight_paid() : 0;
                 hub_mine.variant = arena_ ? 0 : missions_variant();
                 if (!arena_) SDL_strlcpy(hub_mine.mission, missions_fly_id(), sizeof hub_mine.mission);
                 HUB_SEND_BUILD();
