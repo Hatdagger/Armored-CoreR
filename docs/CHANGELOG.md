@@ -2,6 +2,18 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-03: Admin page RENAME for community builds
+
+**Why.** Owner asked to be able to change a build's names from the admin page.
+
+**What changed.** `relay/worker.js`: `POST /v1/admin/builds/<code>/rename` (`{"ac","pilot"}`, cleaned to the HUD font,
+19 at most) rewrites `ac_name` / `pilot_name` in the stored build and keeps them in a new `renamed` column (with the
+original names), so a re-upload by the player keeps the owner's names. Admin page: RENAME button with an inline form;
+"Renamed by you (was ...)" on the card. Code, rank and players' records are unchanged. Tests: `relay/test.mjs` +9.
+Game: nothing (it reads the names from the list).
+
+**Way back.** Revert this PR. Renamed builds keep their new names in the stored file; the `renamed` column is then unused.
+
 ## 2026-12-03: Community rankings, part 2: the ACR Ranker, ranks on the relay, RANK column in COMMUNITY ARENA
 
 **Why.** Owner: one app that does everything, started by hand; ranks shown in the game. `docs/RANKINGS.md`.

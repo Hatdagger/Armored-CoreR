@@ -56,6 +56,7 @@
  *   /v1/admin/...                         header X-ACR-Admin: the ADMIN_KEY; JSON answers (see admin routes)
  *   POST   /v1/admin/ranks                body: "CODE RANK WINS LOSSES DRAWS" a line ('#' comments) from the
  *          ACR Ranker (docs/RANKINGS.md); replaces the ranks -> {"ok":1,"count":N}
+ *   POST /v1/admin/builds/<code>/rename {"ac","pilot"}: the owner's names, kept over the player's re-uploads.
  *   Uploads whose names hit the word filter are refused (403 error=name not allowed); a banned
  *   player's uploads too (403 error=uploads blocked).
  */
@@ -94,7 +95,9 @@ const LATER_COLUMNS = ['ALTER TABLE builds ADD COLUMN player_hash TEXT', 'ALTER 
   // moderation (2026-12-03): hidden 1 = taken down (why: owner / reports / ban); approved 1 = the owner said OK;
   // cleared = when the owner last cleared its reports (older reports no longer count)
   'ALTER TABLE builds ADD COLUMN hidden INTEGER DEFAULT 0', 'ALTER TABLE builds ADD COLUMN why TEXT',
-  'ALTER TABLE builds ADD COLUMN approved INTEGER DEFAULT 0', 'ALTER TABLE builds ADD COLUMN cleared INTEGER DEFAULT 0'];
+  'ALTER TABLE builds ADD COLUMN approved INTEGER DEFAULT 0', 'ALTER TABLE builds ADD COLUMN cleared INTEGER DEFAULT 0',
+  // renamed (2026-12-03): the owner's names for it, JSON {ac, pilot, was_ac, was_pilot}; kept over re-uploads
+  'ALTER TABLE builds ADD COLUMN renamed TEXT'];
 let schemaReady = false;
 async function ensureSchema(db) {
   if (schemaReady) return;
@@ -361,6 +364,22 @@ async function adminOk(db, request, env, ip, now) {
   return admin.length >= 16 ? 'key' : 'unset';
 }
 
+/* A name the owner types: as the game's HUD font shows it, at most 19. */
+const ownerName = (s) => String(s || '').toUpperCase().replace(/[^A-Z0-9 .'\-]/g, '').replace(/\s+/g, ' ').trim().slice(0, 19);
+/* The build file with `key = "value"` set (added after [build] if missing). */
+function setName(body, key, value) {
+  const re = new RegExp('^(\\s*' + key + '\\s*=\\s*)"[^"\\n]*"', 'm');
+  if (re.test(body)) return body.replace(re, (m, a) => a + '"' + value + '"');
+  return body.replace(/^\[build\][^\n]*\n/m, (m) => m + key.padEnd(10) + ' = "' + value + '"\n');
+}
+/* The owner's names put over a build file (a re-upload keeps them). */
+function applyRename(body, renamed) {
+  let r;
+  try { r = renamed ? JSON.parse(renamed) : null; } catch (e) { r = null; }
+  if (!r) return body;
+  return setName(setName(body, 'ac_name', r.ac), 'pilot_name', r.pilot);
+}
+
 /* One build as the admin page shows it. */
 function adminRow(r, st, words, reports, banned) {
   const names = buildNames(r.body);
@@ -374,6 +393,7 @@ function adminRow(r, st, words, reports, banned) {
     code: r.code, ac: names.ac_name || '', pilot: names.pilot_name || '', emblem: names.emblem || '',
     parts: pm ? pm[1].trim() : '', created: r.created, fetched: r.fetched, hidden: r.hidden ? 1 : 0, why: r.why || '',
     approved: r.approved ? 1 : 0, reports: reports || 0, filtered: hit ? hit.word : '', banned: banned ? 1 : 0, status,
+    renamed: (() => { try { const x = r.renamed ? JSON.parse(r.renamed) : null; return x ? { was_ac: x.was_ac, was_pilot: x.was_pilot } : null; } catch (e) { return null; } })(),
   };
 }
 
@@ -419,7 +439,7 @@ async function handleAdmin(request, env, db, p, url, ip, now) {
     const q = (url.searchParams.get('q') || '').trim().toUpperCase();
     const limit = cleanInt(url.searchParams.get('limit') || '50', 1, 200) || 50;
     const offset = cleanInt(url.searchParams.get('offset') || '0', 0, 100000) || 0;
-    let rows = (await db.prepare('SELECT code, body, created, fetched, approved, hidden, why, cleared, player_hash FROM builds ORDER BY created DESC, rowid DESC LIMIT 5000').all()).results || [];
+    let rows = (await db.prepare('SELECT code, body, created, fetched, approved, hidden, why, cleared, player_hash, renamed FROM builds ORDER BY created DESC, rowid DESC LIMIT 5000').all()).results || [];
     const rep = await reportCounts(db);
     const bannedPlayers = new Set(((await db.prepare('SELECT player_hash FROM bans WHERE player_hash IS NOT NULL').all()).results || []).map((b) => b.player_hash));
     let list = rows.map((r) => adminRow(r, st, words, rep[r.code], r.player_hash && bannedPlayers.has(r.player_hash)));
@@ -432,7 +452,7 @@ async function handleAdmin(request, env, db, p, url, ip, now) {
   const bm = /^builds\/([A-Za-z0-9-]+)(?:\/([a-z]+))?$/.exec(route);
   if (bm) {
     const code = normaliseCode(bm[1]);
-    const row = code && await db.prepare('SELECT code, body, created, fetched, approved, hidden, why, cleared, player_hash, ip FROM builds WHERE code = ?').bind(code).first();
+    const row = code && await db.prepare('SELECT code, body, created, fetched, approved, hidden, why, cleared, player_hash, ip, renamed FROM builds WHERE code = ?').bind(code).first();
     if (!row) return json({ error: 'no such build' }, 404);
     const action = bm[2] || '';
     if (!action && request.method === 'GET') {
@@ -441,6 +461,18 @@ async function handleAdmin(request, env, db, p, url, ip, now) {
       return json({ ...adminRow(row, st, words, rep, 0), body: stripPlayer(row.body), report_list: reps });
     }
     if (request.method !== 'POST') return json({ error: 'not found' }, 404);
+    if (action === 'rename') {   // body: {"ac": "...", "pilot": "..."}
+      let o;
+      try { o = JSON.parse(await request.text()); } catch (e) { return json({ error: 'bad names' }, 400); }
+      const ac = ownerName(o.ac), pilot = ownerName(o.pilot);
+      if (!ac || !pilot) return json({ error: "names can't be empty (letters, digits, space . ' - only)" }, 400);
+      const names = buildNames(row.body);
+      let old = null;
+      try { old = row.renamed ? JSON.parse(row.renamed) : null; } catch (e) { old = null; }
+      const r = { ac, pilot, was_ac: old ? old.was_ac : names.ac_name || '', was_pilot: old ? old.was_pilot : names.pilot_name || '' };
+      await db.prepare('UPDATE builds SET body = ?, renamed = ? WHERE code = ?').bind(applyRename(row.body, JSON.stringify(r)), JSON.stringify(r), code).run();
+      return json({ ok: 1, ac, pilot, filtered: filterHit(applyRename(row.body, JSON.stringify(r)), words) ? 1 : 0 });
+    }
     if (action === 'hide') await db.prepare("UPDATE builds SET hidden = 1, why = 'owner' WHERE code = ?").bind(code).run();
     else if (action === 'show') await db.prepare('UPDATE builds SET hidden = 0, why = NULL, cleared = ? WHERE code = ?').bind(now, code).run();
     else if (action === 'approve') await db.prepare('UPDATE builds SET approved = 1, hidden = 0, why = NULL, cleared = ? WHERE code = ?').bind(now, code).run();
@@ -633,10 +665,12 @@ async function handle(request, env) {
       const st = await getSettings(db);
       if (filterHit(body, parseWords(st.words))) return fail(403, 'name not allowed');
       if (playerHash && buildId) {
-        const old = await db.prepare('SELECT code FROM builds WHERE player_hash = ? AND build_id = ?').bind(playerHash, buildId).first();
+        const old = await db.prepare('SELECT code, renamed FROM builds WHERE player_hash = ? AND build_id = ?').bind(playerHash, buildId).first();
         if (old) {
-          // (a build the owner took down stays down; a changed build needs approving again)
-          await db.prepare('UPDATE builds SET body = ?, ip = ?, created = ?, fetched = ?, approved = 0 WHERE code = ?').bind(body, ip, now, now, old.code).run();
+          // (a build the owner took down stays down; a changed build needs approving again;
+          // names the owner set stay)
+          await db.prepare('UPDATE builds SET body = ?, ip = ?, created = ?, fetched = ?, approved = 0 WHERE code = ?')
+            .bind(applyRename(body, old.renamed), ip, now, now, old.code).run();
           return text('code=' + old.code + '\nreplaced=1\n');
         }
       }
@@ -780,9 +814,23 @@ function card(b){
     b.reports?el("span",{cls:"warn",text:b.reports+" report"+(b.reports>1?"s":"")}):null,
     b.hidden?el("span",{text:"Taken down "+(WHY[b.why]||"")}):null,
     b.filtered?el("span",{cls:"warn",text:"Word filter: "+b.filtered}):null,
-    b.banned?el("span",{cls:"warn",text:"Uploader banned"}):null]);
+    b.banned?el("span",{cls:"warn",text:"Uploader banned"}):null,
+    b.renamed?el("span",{text:"Renamed by you (was "+(b.renamed.was_ac||"-")+" / "+(b.renamed.was_pilot||"-")+")"}):null]);
   var acts=el("div",{cls:"acts"});
   var name=(b.ac||"(no AC name)")+" / "+(b.pilot||"(no pilot)");
+  var form=el("div",{hidden:"",style:"margin-top:10px"});
+  acts.appendChild(el("button",{cls:"btn",text:"RENAME",onclick:function(){form.hidden=!form.hidden;if(!form.hidden)form.querySelector("input").focus()}}));
+  (function(){
+    var acIn=el("input",{maxlength:"19",placeholder:"AC name",value:b.ac}),piIn=el("input",{maxlength:"19",placeholder:"Pilot name",value:b.pilot,style:"margin-top:6px"});
+    [acIn,piIn].forEach(function(i){i.addEventListener("input",function(){var p=i.selectionStart;i.value=i.value.toUpperCase();i.setSelectionRange(p,p)})});
+    form.appendChild(el("p",{cls:"help",text:"Letters, digits, space and . ' - (19 at most). Players get the new names the next time they open COMMUNITY ARENA; a re-upload by the player keeps your names."}));
+    form.appendChild(acIn);form.appendChild(piIn);
+    form.appendChild(el("div",{cls:"acts",style:"margin-top:8px"},[
+      el("button",{cls:"btn amber",text:"SAVE NAMES",onclick:function(){
+        api("POST","builds/"+encodeURIComponent(b.code)+"/rename",JSON.stringify({ac:acIn.value,pilot:piIn.value})).then(function(r){
+          toast(r.filtered?"Renamed, but the word filter still catches it":b.hidden?"Renamed. Press PUT BACK to return it":"Renamed");refresh()}).catch(function(e){if(e.message!=="key")toast(e.message)})}}),
+      el("button",{cls:"btn",text:"CANCEL",onclick:function(){form.hidden=true}})]));
+  })();
   if(b.status==="waiting")acts.appendChild(el("button",{cls:"btn green",text:"APPROVE",onclick:function(){act(b.code,"approve")}}));
   if(b.hidden)acts.appendChild(el("button",{cls:"btn green",text:b.why==="reports"?"KEEP IT (CLEAR REPORTS)":"PUT BACK",onclick:function(){act(b.code,"show")}}));
   else acts.appendChild(el("button",{cls:"btn",text:"TAKE DOWN",onclick:function(){act(b.code,"hide")}}));
@@ -794,7 +842,7 @@ function card(b){
     api("GET","builds/"+encodeURIComponent(b.code)).then(function(d){
       if(d.report_list.length)det.appendChild(el("div",{},[el("b",{text:"Reports"}),el("ul",{},d.report_list.map(function(r){return el("li",{text:ago(r.at)+": "+(r.why||"(no reason)")})}))]));
       det.appendChild(el("div",{text:"Parts: "+(b.parts||"?")}));det.appendChild(el("pre",{text:d.body}))})});
-  return el("div",{cls:"card"},[el("div",{cls:"top"},[el("div",{},[el("div",{cls:"ac",text:b.ac||"(no AC name)"}),el("div",{cls:"pilot",text:"Pilot "+(b.pilot||"-")})]),el("span",{cls:"chip "+st[1],text:st[0]})]),meta,acts,det]);
+  return el("div",{cls:"card"},[el("div",{cls:"top"},[el("div",{},[el("div",{cls:"ac",text:b.ac||"(no AC name)"}),el("div",{cls:"pilot",text:"Pilot "+(b.pilot||"-")})]),el("span",{cls:"chip "+st[1],text:st[0]})]),meta,acts,form,det]);
 }
 function show(){
   var m=$("main");m.textContent="";

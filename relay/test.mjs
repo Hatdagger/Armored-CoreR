@@ -213,4 +213,22 @@ ok((await adm('GET', 'ranks')).j.ranks.length === 3, 'owner reads the ranks back
 await adm('POST', 'ranks', { body: '' });
 ok(!(await call('GET', '/v1/community')).text.includes('#rank'), 'an empty upload clears them');
 
+
+// Renaming by the owner: the list and the code get the new names; a re-upload keeps them.
+const rn = kv((await call('POST', '/v1/builds', { body: named('7777777777777777', 9, 'SOMETHING RUDE', 'NAUGHTY'), ip: '50.0.0.1' })).text).code;
+await adm('POST', `builds/${rn}/approve`);
+ok((await adm('POST', `builds/${rn}/rename`, { body: JSON.stringify({ ac: '', pilot: 'x' }) })).status === 400, 'rename: empty refused');
+r = await adm('POST', `builds/${rn}/rename`, { body: JSON.stringify({ ac: 'nice "name"<b>', pilot: 'pilot two' }) });
+ok(r.j.ok === 1 && r.j.ac === 'NICE NAMEB' && r.j.pilot === 'PILOT TWO', 'rename: cleaned for the HUD');
+let got = (await call('GET', '/v1/builds/' + rn)).text;
+ok(got.includes('ac_name    = "NICE NAMEB"') && got.includes('pilot_name = "PILOT TWO"') && !got.includes('RUDE'), 'renamed file served');
+ok((await call('GET', '/v1/community')).text.includes('NICE NAMEB'), 'renamed in the list');
+a = (await adm('GET', 'builds/' + rn)).j;
+ok(a.renamed && a.renamed.was_ac === 'SOMETHING RUDE' && a.renamed.was_pilot === 'NAUGHTY', 'admin sees the old names');
+await adm('POST', `builds/${rn}/rename`, { body: JSON.stringify({ ac: 'THIRD', pilot: 'THIRD' }) });
+ok((await adm('GET', 'builds/' + rn)).j.renamed.was_ac === 'SOMETHING RUDE', 'second rename keeps the original');
+r = await call('POST', '/v1/builds', { body: named('7777777777777777', 9, 'RUDE AGAIN', 'NAUGHTY'), ip: '50.0.0.1' });
+got = (await call('GET', '/v1/builds/' + rn)).text;
+ok(kv(r.text).code === rn && got.includes('"THIRD"') && !got.includes('RUDE AGAIN'), "player's re-upload keeps the owner's names");
+
 console.log(`relay: all ${checks} checks pass`);
