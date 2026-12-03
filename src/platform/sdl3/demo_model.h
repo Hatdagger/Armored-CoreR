@@ -95,6 +95,10 @@ int demo_model_bounds(const demo_model *m, int anim, unsigned tick, float mn[3],
  * posed: right, up and forward of the AC's feet, in world units (`scale`
  * as drawn). Where a weapon's shots leave from. 0 when none is drawn. */
 int demo_model_part_tip(const demo_model *m, const acr_pose *pose, unsigned kinds, float scale, float out[3]);
+/* The standing model's forward-most vertex of those parts, placed by `pose`
+ * (hand weapons, weapon arms: the barrel end whatever the arm is doing). */
+int demo_model_part_muzzle(const demo_model *m, const acr_pose *stand, const acr_pose *pose, unsigned kinds, float scale,
+                           float out[3]);
 
 /* Launch tube n of piece `piece` of part kind `kind` (ACR_PART_*), posed:
  * base and tip, right / up / forward of the AC's feet in world units at

@@ -2,6 +2,51 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-03: Community fixes, second pass: shots through walls, muzzle flash, flamethrower, hard AI, AW-R/4, WM-X15-EX (rules 32)
+
+**Why.** The rest of HexedShadowWolf's reports (`claude/community-bug-triage.md`, project doc); owner: "Let's get
+them all fixed".
+
+**Cause and now.**
+- **ACs fired through buildings they stood against (and were hit through them).** A shot starts at the weapon's
+  muzzle, which is on the far side of a wall the AC is pressed against. `acr_gen1_battle.c` `spawn_clear`: when the
+  stage lies between the AC's middle and where the shot (gun shot or missile) would start, it starts from the
+  middle instead, so its first step meets the wall.
+- **Right-hand muzzle flash and shots left from beside or above the gun while moving.** The muzzle was "the
+  weapon's forward-most point as drawn", which is some other corner of the gun once the arm swings or the body
+  leans (strafing). `demo_model.c` `demo_model_part_muzzle`: for hand weapons and weapon arms, the vertex that is
+  forward-most on the standing model, placed by the current pose (the barrel end whatever the arm does). Back units
+  keep the old way (they unfold, so their standing tip isn't their barrel). Offline play only feeds this to the
+  fight (online already uses the standing muzzle).
+- **WG-FG99's flames were small squares.** Its shot picture is sprite 8, the first frame of the 12-frame fireball
+  (sprites 8-19); `fx.c` now plays the frames over the flight, one a step.
+- **The hard (utility) brain emptied its guns into a wall.** It fired whenever the target was in the lock box.
+  `acr_gen1_ai.c`: new view field `blocked` (the stage between the two ACs, chest to chest); no trigger while
+  blocked (a missile volley already under way finishes). The original arena AI is untouched.
+- **AW-R/4** (fire pattern bits 0-1 = 3 with bits 4-5): one rocket a trigger from the left and the right barrel in
+  turn (weapon `alternate`, fighter `alt_side`, in the match hash).
+- **WM-X15-EX**: its bombs are blue-violet and end in explosion #10 with splash (attack / 8, impact / 4, as model
+  shots: **the feed is taken from the model shots, not read for this weapon**).
+- `ACR_REPLAY_RULES` 32 (online play needs both sides on this build; older replays don't play).
+
+**Seen** (headless, MoA import): the rifle's flash at the barrel end while strafing left (it was above and beside
+the gun before); the flamethrower as fireballs. Tests: `test_gen1_battle` (alternating barrels); `ctest` 42/42.
+**Not checked:** on a real device; the wall fix and the hard brain on a stage with buildings; WM-X15-EX and AW-R/4
+by eye.
+
+**Looked at, not changed.**
+- WX-S800/2 / WX-S800-GF "smudged" back: the fight and the garage use the same texture, and the big back faces map
+  onto about 30 x 60 texels of it in both. It is the disc's own low-detail panel, filling the screen because the
+  pods sit right in front of the chase camera. Nothing wrong found in the model.
+- Knockback on hand guns and missiles: as mapped from the disc (level from impact and stability, the push added to
+  the velocity; `stagger_hit`). Left as is (owner, 2026-11-26: hit flinch stays Master of Arena's).
+- Shots through a roof's corner at an AC standing on it: not reproduced; the wall fix above may cover part of it.
+
+**Way back.** Revert this change. Piece by piece: walls: make `spawn_clear` return at once; muzzle: call
+`demo_model_part_tip` for every part again in `main.c` `draw_aimed`; flames: drop the frame pick in `fx.c`;
+hard brain: delete the two `blocked` tests in `acr_gen1_ai_think`; AW-R/4: `w->alternate = 0` in `demo_data.c`;
+X15-EX: delete the `nb == 4` block in `demo_data.c`.
+
 ## 2026-12-03: Community weapon fixes: weapon order, paired weapons, cannons, bomb dispensers, SP-EH / SP-E+ (rules 31)
 
 **Why.** Community reports (HexedShadowWolf, on 0.1-TEST.1051), traced in `claude/community-bug-triage.md` (project

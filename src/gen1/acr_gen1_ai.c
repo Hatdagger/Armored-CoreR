@@ -245,6 +245,14 @@ void acr_gen1_ai_look(const acr_gen1_battle *b, int me, int32_t arena_half, acr_
     v->bearing = (int16_t)wrap((int32_t)angle_of(dx, dz) - a->yaw);
     v->elevation = (int16_t)wrap((int32_t)angle_of(-dy, v->dist));
     v->target_height = -o->y / 64;
+    /* Line of sight, chest to chest: the hard brain held its trigger on a
+     * target in the lock box behind a wall and emptied its guns into the
+     * wall (community report, 2026-12-03). */
+    if (b->stage && v->target_alive) {
+        const int32_t p0[3] = { a->x / 64, a->y / 64 - 120, a->z / 64 }, p1[3] = { o->x / 64, o->y / 64 - 120, o->z / 64 };
+        int32_t ht;
+        v->blocked = (uint8_t)(acr_gen1_stage_segment(b->stage, p0, p1, &ht) != 0);
+    }
     /* Threats: any enemy with a lock on us or swinging at us, and missiles
      * flying at us. */
     const int n = acr_gen1_battle_fighters(b);
@@ -602,9 +610,10 @@ static void think_brain(acr_gen1_ai *ai, const acr_gen1_ai_view *v, int step_ms,
         if (v->kind[wi] == ACR_GEN1_MISSILE) act->fire = (uint8_t)(v->locks >= ai->want_locks || v->volley);
         else act->fire = (uint8_t)(v->in_box || (planted && v->kneeling));
     }
+    if (v->blocked && !v->volley) act->fire = 0;     /* no shooting at a wall */
     /* Cannon stance: a press of the trigger kneels; once down, fire only
      * with the target in the box. */
-    if (planted) act->fire = (uint8_t)(v->kneeling ? v->in_box : v->state == ACR_GEN1_GROUND);
+    if (planted) act->fire = (uint8_t)(v->kneeling ? v->in_box && !v->blocked : v->state == ACR_GEN1_GROUND);
 
     /* Blade: close, ahead and with the energy for it. */
     if (v->blade >= 0 && !v->swinging && ai->blade_ms <= 0 && !v->drained &&

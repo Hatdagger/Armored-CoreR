@@ -394,6 +394,7 @@ int demo_load(const char *import_dir, const int parts[SLOT_COUNT], demo_ac *out,
                  * WC-IR24 (50) fire four shells a trigger and WC-SPGUN (5) fire
                  * two, straight ahead with no lock (2026-12-03). */
                 w->shots = (uint8_t)(kind == 2 ? 1 : (pattern & 3) == 1 ? 2 : (pattern & 3) == 2 ? 4 : 1);
+                w->alternate = (uint8_t)(kind == 0 && (pattern & 3) == 3 && (pattern & 0x30) != 0);
                 /* Fires straight ahead: sight bit 2, or fire pattern bit 2 on
                  * guns and cannons. Missiles' fire pattern is their own
                  * (every back missile has bit 2 set), so it doesn't count:
@@ -435,6 +436,13 @@ int demo_load(const char *import_dir, const int parts[SLOT_COUNT], demo_ac *out,
                     w->range = w->speed * 100;
                     fx_look *lk = &out->look[out->weapons];
                     if (!lk->sprite) { lk->sprite = 282; lk->width = 28; }   /* white round glow, size 56 */
+                    /* WM-X15-EX (the 4-bomb record, MoA only): blue-violet
+                     * bombs that also end in explosion #10 with splash
+                     * (ACG1PLUS mapping/weapon-effects.md 4). */
+                    if (nb == 4) {
+                        w->blast = 10; w->blast_on = 1;
+                        lk->tint[0] = 0x40; lk->tint[1] = 0x40; lk->tint[2] = 0x80;
+                    }
                 }
                 w->stance = (uint8_t)get_int(t, e, "stance", 0);
                 /* Which shoulder: 0 left, 1 right, 2 a two-slot unit (both).
