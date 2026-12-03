@@ -290,8 +290,99 @@ ready at once, a new pick while the partner readies the old one) never
 launch the wrong thing. Between PCs they ride `net_link_msg_send`; in split
 screen they go straight to the other player's side.
 
-Status: step 1 of 6 (the messages). Not wired to any screen yet; the hubs,
-the merged NETWORK screen and the pinned listing follow.
+Status (2026-12-02, branch `mp-lobby-rework`): steps 1-4. A NETWORK connect
+sends both PCs to their own hub with the link kept open. MULTIPLAYER while
+linked: the partner's pinned offer at the top (while one is open: `> VERSUS
+[READY]` readies a versus; `> PARTNER: ARENA` / `MISSION` opens that menu),
+SPLIT SCREEN (crossed out), VERSUS, DISCONNECT. Other menu messages on the link: `'B'` a
+player's build (parts, option mask, paint), `'F'` the picker's whole fight
+(main.c `hub_coop_setup`), `'Q'` "I left the fight" (the partner goes back
+to their hub).
+
+- Step 4: the partner's Arena / mission offer is pinned at the top of
+  ARENA (list and ladders) and MISSIONS (folders and list): up from the
+  first row, A = READY (`arena_set_pin` / `missions_set_pin`, AC_READY /
+  MC_READY). A new offer or a cancel pops a notice on any menu screen for
+  4 s (`partner_notice`). The picker waits in a WAITING FOR PARTNER box
+  (`partner_wait_draw`), B cancels.
+- Versus: VERSUS opens a picker (stage, time limit 2:00 / 3:00 / NONE,
+  `vs_pick` in partner_gate.c), OFFER sends it (id = stage, arg = rules)
+  and shows the waiting box; the partner's pinned row or VERSUS accepts.
+  Stage, rules and seed come from the LAUNCH; each side sends its current
+  build (`'B'`) with the offer / ready, so the fight uses today's ACs, not
+  those from when the link opened.
+- Arena (2v2): both players against two copies of the picker's opponent,
+  flown by its own pilot inside the match.
+- Missions: co-op as split screen (player 2 behind player 1, the opponent
+  as fighter 2). P4 Altered can't be flown online yet (its challenger swap
+  runs outside the match).
+- Each PC settles its own result on its own save once the end is
+  confirmed; the Arena partner climbs only if that foe ranks above them.
+  Giving up is a loss; the partner leaving abandons the fight.
+
+### Two hubs
+
+Step 5, first part (2026-12-02): MULTIPLAYER > SPLIT SCREEN gives each player the whole hub in their own
+pane (half the window wide, 4:3 or wider, player 1 left), on their own save.
+
+- One player a frame, turn about (`HUB2_SWITCH` at the top of main.c's loop): the waiting player's screen
+  state is kept in `hub2[]` (mode, garage, settings pages, save list, partner step...), `p2_swap` puts their
+  save in (hangar, builds, missions record, arena ladder), `arena_use_player` / `missions_use_player` their
+  place on those screens. The frame then runs as it does for one player.
+- Drawing: `acr_render_pane` (acr_render.h) makes the pane the frame's window (`window_size` in main.c
+  answers with the pane's size); at the end of the frame the pane's picture is kept (`acr_render_pane_save`)
+  and the other player's last one drawn beside it (`acr_render_pane_show`).
+- Input: key and button presses wait in their player's line (`hub2[].q`, `split_player_of`); `pads[]` is this
+  frame's player's view (their controller as the only one; player 1 alone on the keyboard: none).
+  `ACR_KEYS`: `2ok` is taken on player 2's frame only.
+- A fight from one hub (AC TEST, a solo Arena fight or mission) takes the whole window; the other player
+  waits. Rogue Arena: one player at a time (one run's state).
+- Invites (part 2): the same `acr_invite` messages as between PCs, handed straight to the other player's line
+  (`HUB_SEND` / `HUB_RECV`, `hub2[].in`; `HUB_ON()` = a linked PC or the other hub). Each player has their own
+  invite state (`hub2[].inv`, `mine`, `theirs`). So VERSUS (picker, waiting box), the pinned READY rows and the
+  notice work as they do online.
+- Fights together are the split screen ones: a launched versus is built on player 1's frame (`hub2_go` ->
+  `MODE_TWO_GAP` with `hub2_vs_go`), with the picker's stage and time limit. `MODE_TWO_GAP` is the one frame
+  between the hubs and a fight together: presses dropped, nothing shown; the next frame's top puts each
+  player back in their hub. Player 1's
+  Arena fight / mission: player 2's READY becomes the partner step's "together" (`hub2_together`), then the
+  usual split screen co-op. Afterwards each is back on their own screens, each result on their own save.
+- Either player can start an Arena fight / mission together (part 3). The fight runs on the picker's frame
+  with the picker's save as the main one (`p2_swap` already arranges that), so when player 2 picks, fighter 0
+  is player 2's AC and fighter 1 player 1's. `g_split_flip` maps player -> fighter (`player ^ flip`) where the
+  fight meets the players: the pads and keyboard (`who`, `ctl[]` is by fighter after the swap; the keyboard
+  and each CONTROLS layout stay with their player), the panes (`view = vi ^ flip`: player 1 stays left),
+  each player's sound, and leaving (`g_split_left[]` / `g_split_quit_ap[]` are by fighter). Set by the
+  partner step's "together" on player 2's frame (`hub2_together` = the picker's side + 1); cleared when the
+  fight is over. `ACR_HOLD` (testing) is player 1's controls, so it drives fighter 1 then.
+- MULTIPLAYER > SCREENS / SOUND (part 4): player 2's monitor and the fights' sound split (`g_split_out`,
+  a `split_out`; reset when a session starts). SCREENS: TWO keeps player 2's window open all session: each hub fills its
+  player's window (pane = the whole window; the other window shows its kept picture); player 2's solo fights
+  draw there (`g_frame_window`). Both panes / windows are shown from their kept pictures every frame:
+  multisampling made the copy softer than the live drawing, and the live side alternates (the "dimmer pane").
+- Rogue Arena together (step 6, part 1): ROGUE ARENA > CO-OP (WITH YOUR PARTNER) sends an `ACR_INVITE_ROGUE`
+  offer (`RC_COOP_OFFER`, waiting box in rogue.c); the partner's READY is on the listing pinned at the top of
+  ARENA. On the launch the picker's frame opens the one-PC co-op screens and keeps the whole window
+  (`hub2_rogue`, like a fight together) until the run is left; the picker is the run's player 1
+  (`g_split_flip` when player 2 picked). Over a network link: part 2, below.
+- MULTIPLAYER > DISCONNECT (either player) ends it: one hub again, player 1's.
+- The old shared split hub (one VERSUS / CO-OP box, READY; `MODE_SPLIT`, split_menu.c, `ACR_OLD_SPLIT=1`) is
+  gone (2026-12-02): SPLIT SCREEN always opens the two hubs.
+- A held direction repeats per player (`g_pad_slot`: `pad_direction` slot 1 / 2 on player 1's / 2's frame).
+
+**All menu screens serve the link** (2026-12-02): ARENA, MISSIONS, Rogue Arena, mail, settings and the save list
+used to go straight to `present` after drawing, so the link was only read in the hub. A picker waiting in ARENA
+/ MISSIONS never heard READY. They now pass through the invite code first (`MENU_PRESENT` -> `hub_link:`).
+
+Testing aids: `ACR_HUB_LOG=1` logs each invite message and hub command; `ACR_FAST_CARD=1` stops slow frames
+from holding the loading card (software GL).
+
+Step 6, part 2 (done): Rogue Arena co-op from the hubs over a network link. The LAUNCH of an
+`ACR_INVITE_ROGUE` starts the run's online session on both PCs (`rogue_coop_hub_begin`): the picker keeps the
+run and is its player 1 whichever side of the link they are (`net_info.local` is the run's player during a
+fight and `hub_link_side` again after). Either player leaving sends `'Z'`; both return to their hubs and the
+link stays (`hub_rogue_net`, `rogue_net_over`). While the session is on, rogue_tick reads the link's menu
+messages and the hub's loop stays out. All six steps of the rework are done.
 
 ## Next
 

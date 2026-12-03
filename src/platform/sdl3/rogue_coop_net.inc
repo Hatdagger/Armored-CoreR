@@ -24,6 +24,8 @@
  *                  'K' the guest's starting AC: 1 of 3
  *                  ('D' also comes mid-PREPARATION: after a buy, a re-roll or the garage)
  *   both ways      'R' READY: which player, on / off (the host can clear the guest's)
+ *                  'Z' (a session from the hubs only) this player left the run:
+ *                      the other leaves too, and both keep the link
  * Fights run on rollback (main.c, the same link); the pair's pilots fly
  * inside the match on both PCs. The host decides when a fight is over (once
  * every step of it is confirmed) and sends 'E'. */
@@ -52,6 +54,16 @@ static void net_flush(void) {
 static void net_end(const char *why) {
     if (!N.link) return;
     const int was_guest = guest();
+    if (N.hub) {
+        /* From the hubs: the partner hears of it, and the reason is one
+         * line for the hub (main.c shows it; the link is its business). */
+        if (!N.peer_x) net_send('Z', NULL, 0);
+        why = N.peer_x ? "PARTNER LEFT THE ROGUE ARENA RUN." :
+              why == k_leave_why ? "ROGUE ARENA RUN LEFT." :
+              SDL_strstr(why, "DATA") ? "ROGUE ARENA: THE TWO PCS' ARENA DATA IS DIFFERENT." :
+              SDL_strstr(why, "DISAGREE") ? "ROGUE ARENA: THE TWO PCS DISAGREE. RUN LEFT." :
+              SDL_strstr(why, "ABANDONED") ? "THE FIGHT WAS LEFT: IT DOESN'T COUNT." : "ROGUE ARENA: CONNECTION LOST.";
+    }
     SDL_strlcpy(N.why, why, sizeof N.why);
     SDL_Log("rogue co-op online: the session is over: %s", why);
     N.link = NULL;
@@ -372,6 +384,28 @@ void rogue_coop_online_begin(net_link *link, const net_match_info *info) {
             N.pilot[N.local], N.pilot[1 - N.local]);
 }
 
+void rogue_coop_hub_begin(net_link *link, const net_match_info *info, int picker) {
+    net_match_info ri = *info;
+    const int picker_side = picker ? info->local : 1 - info->local;
+    ri.local = picker ? 0 : 1;
+    for (int p = 0; p < 2; ++p) {             /* the run's player 1 is the picker, whichever side of the link */
+        const int from = picker_side ? 1 - p : p;
+        SDL_strlcpy(ri.pilot[p], info->pilot[from], sizeof ri.pilot[p]);
+        SDL_strlcpy(ri.name[p], info->name[from], sizeof ri.name[p]);
+    }
+    rogue_coop_online_begin(link, &ri);
+    N.hub = 1;
+    SDL_Log("rogue co-op online: from the hubs (%s the picker: the run is %s)", picker ? "you are" : "your partner is",
+            picker ? "this PC's" : "theirs");
+}
+
+const char *rogue_coop_net_why(void) { return N.why; }
+
+void rogue_coop_net_tell_left(net_link *link) {
+    const uint8_t x = 'Z';
+    if (link) net_link_msg_send(link, &x, 1);
+}
+
 int rogue_coop_online(void) { return N.link != NULL; }
 
 int rogue_coop_net_result(int *result, int *p1_down, int *p2_down) {
@@ -390,6 +424,7 @@ rogue_command rogue_tick(uint64_t now_ms, int in_fight) {
     net_link_service(N.link, now_ms, in_fight);
     int n;
     while (N.link && (n = net_link_msg_recv(N.link, g_net_buf, sizeof g_net_buf)) > 0) {
+        if (N.hub && n == 1 && g_net_buf[0] == 'Z') { N.peer_x = 1; net_end("Z"); break; }
         if (guest()) guest_got(g_net_buf, n);
         else host_got(g_net_buf, n);
     }

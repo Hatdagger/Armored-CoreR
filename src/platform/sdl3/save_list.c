@@ -165,7 +165,6 @@ save_list_command save_list_input(save_list *s, garage_action a) {
     if (a != GA_OK) return SL_NONE;
     if (s->row == s->n) {                /* the last row */
         if (s->mode == SL_MODE_SAVE) { save_list_new_path(s, s->path, sizeof s->path); return SL_SAVE; }
-        if (s->mode == SL_MODE_P2) { save_list_new_path(s, s->path, sizeof s->path); return SL_LOAD; }   /* a new save for player 2 */
         return SL_BACK;
     }
     s->menu = 1;
@@ -179,8 +178,7 @@ void save_list_draw(save_list *s, float hud_w, int elapsed_ms) {
     char line[200];
     const float px = hud_w / 2 - PANEL_W / 2, x = px + 12;
     ui_back(hud_w);
-    ui_header(hud_w, s->mode == SL_MODE_SAVE || s->mode == SL_MODE_LOAD ? "DATA" : "SPLIT SCREEN",
-              s->mode == SL_MODE_SAVE ? "SAVE" : s->mode == SL_MODE_LOAD ? "LOAD" : "PLAYER 2'S SAVE", NULL);
+    ui_header(hud_w, "DATA", s->mode == SL_MODE_SAVE ? "SAVE" : "LOAD", NULL);
     ui_panel(px, 40, PANEL_W, 324);
     acr_hud_text(x, 48, "FILE             PILOT        AC                 CREDITS  SAVED", DIM);
     const int rows = s->n + 1;

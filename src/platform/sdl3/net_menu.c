@@ -22,39 +22,51 @@ static const char k_keys[] = "0123456789.:";
 #define KEY_JOIN ((int)sizeof k_keys)
 #define KEYS     ((int)sizeof k_keys + 1)
 
-enum { ROW_HOST, ROW_HOST_ONLINE, ROW_MODE, ROW_AI, ROW_STAGE, ROW_DELAY, ROW_BRIEF, ROW_ADDRESS, ROW_BACK,
-       ROW_FOUND = 100,     /* ROW_FOUND + i: the i-th game found on the network */
-       ROW_LOBBY = 200 };   /* ROW_LOBBY + i: the i-th open lobby */
-#define ROW_IDS (ROW_BACK + 1 + NET_MENU_FOUND + NET_MENU_LOBBIES)
+/* Rows per tab. */
+enum { ROW_LIST = 0,          /* LOBBIES: ROW_LIST + i, the i-th merged entry */
+       ROW_SHOW_LAN = 100, ROW_SHOW_LIST, ROW_SHOW_CODE, ROW_DELAY, ROW_START,   /* HOST */
+       ROW_ADDRESS = 200, ROW_BRIEF,                                              /* JOIN */
+       ROW_BACK = 300 };
+#define ROW_IDS (NET_MENU_LIST + 8)
 
-/* Lobbies shown: fewer when the LAN list shares the screen. */
-static int lobbies_shown(const net_menu *m) {
-    const int cap = m->kind == NET_KIND_ONLINE ? NET_MENU_LOBBIES : 3;
-    return m->lobby_n < cap ? m->lobby_n : cap;
-}
-
-/* The rows this screen shows, in order (LAN: no internet rows; ONLINE: no
- * network list or address). Returns how many. */
 static int row_list(const net_menu *m, int *ids) {
     int n = 0;
-    const int lan = m->kind != NET_KIND_ONLINE, online = m->kind != NET_KIND_LAN;
-    if (lan) ids[n++] = ROW_HOST;
-    if (online) ids[n++] = ROW_HOST_ONLINE;
-    ids[n++] = ROW_MODE; ids[n++] = ROW_AI; ids[n++] = ROW_STAGE; ids[n++] = ROW_DELAY;
-    if (lan) for (int i = 0; i < m->found_n; ++i) ids[n++] = ROW_FOUND + i;
-    if (online) for (int i = 0; i < lobbies_shown(m); ++i) ids[n++] = ROW_LOBBY + i;
-    if (online) ids[n++] = ROW_BRIEF;
-    if (lan) ids[n++] = ROW_ADDRESS;
+    if (m->tab == NET_TAB_LOBBIES) {
+        for (int i = 0; i < m->list_n; ++i) ids[n++] = ROW_LIST + i;
+    } else if (m->tab == NET_TAB_HOST) {
+        ids[n++] = ROW_SHOW_LAN; ids[n++] = ROW_SHOW_LIST; ids[n++] = ROW_SHOW_CODE;
+        ids[n++] = ROW_DELAY; ids[n++] = ROW_START;
+    } else {
+        ids[n++] = ROW_ADDRESS; ids[n++] = ROW_BRIEF;
+    }
     ids[n++] = ROW_BACK;
     return n;
 }
 static int rows(const net_menu *m) { int ids[ROW_IDS]; return row_list(m, ids); }
-/* The row under the cursor (ROW_...). */
 static int cur_row(const net_menu *m) {
     int ids[ROW_IDS];
     const int n = row_list(m, ids);
     return ids[m->row < n ? m->row : n - 1];
 }
+
+static int same_host(const net_found *a, const net_found *b) {
+    if (a->addr[0] && SDL_strcmp(a->addr, b->addr) == 0) return 1;
+    return a->name[0] && SDL_strcmp(a->name, b->name) == 0 && a->pilot[0] && SDL_strcmp(a->pilot, b->pilot) == 0;
+}
+
+void net_menu_merge(net_menu *m) {
+    int n = 0;
+    for (int i = 0; i < m->found_n && n < NET_MENU_LIST; ++i) { m->list[n] = m->found[i]; m->list_lan[n++] = 1; }
+    for (int i = 0; i < m->lobby_n && n < NET_MENU_LIST; ++i) {
+        int dup = 0;
+        for (int k = 0; k < m->found_n; ++k) if (same_host(&m->lobbies[i], &m->found[k])) dup = 1;
+        if (dup) continue;
+        m->list[n] = m->lobbies[i]; m->list_lan[n++] = 0;
+    }
+    m->list_n = n;
+}
+
+int net_menu_host_online(const net_menu *m) { return m->host_list || m->host_code; }
 
 const char *net_menu_stage_name(int stage) {
     switch (stage) {
@@ -68,19 +80,21 @@ const char *net_menu_stage_name(int stage) {
 void net_menu_init(net_menu *m) {
     memset(m, 0, sizeof *m);
     m->delay = 1;
+    m->host_lan = m->host_list = m->host_code = 1;
     m->ai_preset = ACR_GEN1_AI_BALANCED;
     for (int i = 0; i < NET_MENU_STAGES; ++i) m->stage_ok[i] = 1;
     m->picker = 0;
 }
 
 int net_menu_stage(const net_menu *m) { return k_stage[m->stage_pick]; }
+int net_menu_stage_at(int i) { return k_stage[i >= 0 && i < NET_MENU_STAGES ? i : 0]; }
 
 void net_menu_say(net_menu *m, const char *text) {
     SDL_strlcpy(m->message, text, sizeof m->message);
     m->message_ms = 4000;
 }
 
-int net_menu_typing(const net_menu *m) { return cur_row(m) == ROW_ADDRESS; }
+int net_menu_typing(const net_menu *m) { return m->tab == NET_TAB_JOIN && cur_row(m) == ROW_ADDRESS; }
 
 static void add_char(net_menu *m, char c) {
     const size_t n = SDL_strlen(m->address);
@@ -100,14 +114,13 @@ void net_menu_text(net_menu *m, const char *text) {
     }
 }
 
-static void step_stage(net_menu *m, int d) {
-    for (int k = 0; k < NET_MENU_STAGES; ++k) {
-        m->stage_pick = (m->stage_pick + d + NET_MENU_STAGES) % NET_MENU_STAGES;
-        if (m->stage_ok[m->stage_pick]) return;
-    }
-}
 
 net_menu_command net_menu_input(net_menu *m, garage_action a, int keyboard, char *join_to, int join_size) {
+    if (a == GA_PREV_TAB || a == GA_NEXT_TAB) {
+        m->tab = (m->tab + (a == GA_PREV_TAB ? NET_TABS - 1 : 1)) % NET_TABS;
+        m->row = 0;
+        return NM_NONE;
+    }
     const int n = rows(m);
     if (m->row >= n) m->row = n - 1;
     if (a == GA_UP) { m->row = (m->row + n - 1) % n; return NM_NONE; }
@@ -116,13 +129,10 @@ net_menu_command net_menu_input(net_menu *m, garage_action a, int keyboard, char
     const int addr_row = r == ROW_ADDRESS;
     if (a == GA_LEFT || a == GA_RIGHT) {
         const int d = a == GA_LEFT ? -1 : 1;
-        if (r == ROW_STAGE) step_stage(m, d);
         if (r == ROW_DELAY) m->delay = (m->delay + d + 5) % 5;    /* 0..4 */
-        if (r == ROW_MODE) m->coop_ai = (m->coop_ai + d + 4) % 4;
-        if (r == ROW_AI) {
-            const int k = ACR_GEN1_AI_PRESETS - 1;                     /* BALANCED .. EVASIVE */
-            m->ai_preset = (m->ai_preset - 1 + d + k) % k + 1;
-        }
+        if (r == ROW_SHOW_LAN) m->host_lan = !m->host_lan;
+        if (r == ROW_SHOW_LIST) m->host_list = !m->host_list;
+        if (r == ROW_SHOW_CODE) m->host_code = !m->host_code;
         if (addr_row) m->picker = (m->picker + d + KEYS) % KEYS;
         return NM_NONE;
     }
@@ -131,16 +141,15 @@ net_menu_command net_menu_input(net_menu *m, garage_action a, int keyboard, char
         return NM_BACK;
     }
     if (a != GA_OK) return NM_NONE;
-    if (r == ROW_HOST) return NM_HOST;
-    if (r == ROW_HOST_ONLINE) return NM_HOST_ONLINE;
-    if (r == ROW_BRIEF) return NM_JOIN_BRIEF;
-    if (r == ROW_STAGE) { step_stage(m, 1); return NM_NONE; }
+    if (r == ROW_BACK) return NM_BACK;
+    if (r == ROW_SHOW_LAN) { m->host_lan = !m->host_lan; return NM_NONE; }
+    if (r == ROW_SHOW_LIST) { m->host_list = !m->host_list; return NM_NONE; }
+    if (r == ROW_SHOW_CODE) { m->host_code = !m->host_code; return NM_NONE; }
     if (r == ROW_DELAY) { m->delay = (m->delay + 1) % 5; return NM_NONE; }
-    if (r == ROW_MODE) { m->coop_ai = (m->coop_ai + 1) % 4; return NM_NONE; }
-    if (r == ROW_AI) { m->ai_preset = m->ai_preset % (ACR_GEN1_AI_PRESETS - 1) + 1; return NM_NONE; }
-    if (r >= ROW_FOUND) {
-        const int lobby = r >= ROW_LOBBY;
-        const net_found *g = lobby ? &m->lobbies[r - ROW_LOBBY] : &m->found[r - ROW_FOUND];
+    if (r == ROW_START) return net_menu_host_online(m) ? NM_HOST_ONLINE : NM_HOST;
+    if (r == ROW_BRIEF) return NM_JOIN_BRIEF;
+    if (r >= ROW_LIST && r < ROW_LIST + m->list_n) {
+        const net_found *g = &m->list[r - ROW_LIST];
         if (!g->same_build) {   /* another build would fall out of step: both must update */
             char say[120];
             if (g->build > 0 && m->build > 0)
@@ -154,7 +163,7 @@ net_menu_command net_menu_input(net_menu *m, garage_action a, int keyboard, char
             return NM_NONE;
         }
         SDL_strlcpy(join_to, g->addr, (size_t)join_size);
-        if (lobby) { m->join_lobby = g->id; return NM_JOIN_LOBBY; }
+        if (!m->list_lan[r - ROW_LIST]) { m->join_lobby = g->id; return NM_JOIN_LOBBY; }
         return NM_JOIN;
     }
     if (addr_row) {
@@ -164,7 +173,7 @@ net_menu_command net_menu_input(net_menu *m, garage_action a, int keyboard, char
         SDL_strlcpy(join_to, m->address, (size_t)join_size);
         return NM_JOIN;
     }
-    return NM_BACK;
+    return NM_NONE;
 }
 
 static void panel(float x, float y, float w, float h) {
@@ -180,109 +189,112 @@ static void row_text(float x, float y, int sel, const char *text) {
     }
 }
 
+/* A tab like ASSEMBLY's (garage.c tab_pad): the chosen one a bright solid
+ * block with dark text and a glow; the others outlined. Returns its width. */
+static float net_tab(float x, float y, const char *t, int on) {
+    const float sz = on ? 13 : 12, pad = 16, h = 26;
+    const float w = (float)SDL_strlen(t) * sz + 2 * pad;
+    if (on) {
+        acr_hud_rect(x - 3, y - 3, w + 6, h + 6, 0x7c, 0xe0, 0x8a, 60, 1);
+        acr_hud_rect(x, y, w, h, 0x7c, 0xe0, 0x8a, 255, 1);
+        acr_hud_text_size(x + pad, y + (h - sz) * 0.5f, t, sz, 0x04, 0x1a, 0x07, 255);
+    } else {
+        acr_hud_rect(x, y, w, h, 0x6a, 0x70, 0x6a, 255, 0);
+        acr_hud_rect(x + 1, y + 1, w - 2, h - 2, 0x6a, 0x70, 0x6a, 255, 0);
+        acr_hud_text_size(x + pad, y + (h - sz) * 0.5f, t, sz, 0x9a, 0xb0, 0x9a, 255);
+    }
+    return w;
+}
+
+static const char *found_what(const net_found *g) {
+    return !g->same_build ? "DIFFERENT BUILD" : !g->same_data ? "DIFFERENT DATA" : "";
+}
+
 void net_menu_draw(net_menu *m, float hud_w, int elapsed_ms) {
     char line[128];
     const float px = hud_w / 2 - PANEL_W / 2, x = px + 12;
     ui_back(hud_w);
-    ui_header(hud_w, "VERSUS", m->kind == NET_KIND_LAN ? "LAN" : m->kind == NET_KIND_ONLINE ? "ONLINE" : "NETWORK MATCH", NULL);
-    panel(px, 38, PANEL_W, 398);
+    ui_header(hud_w, "MULTIPLAYER", "NETWORK", NULL);
+    {   /* the tabs, as on ASSEMBLY */
+        static const char *const k_tab[NET_TABS] = { "LOBBIES", "HOST", "JOIN" };
+        float tx = px;
+        for (int t = 0; t < NET_TABS; ++t) tx += net_tab(tx, 46, k_tab[t], t == m->tab) + 8;
+        acr_hud_text(px + PANEL_W - 8 * 7, 55, "L1/R1", DIM);
+    }
+    const float top = 80;
+    panel(px, top, PANEL_W, 356);
     {   /* this copy's build: both players need the same one */
         char bl[40];
         if (m->build > 0) SDL_snprintf(bl, sizeof bl, "THIS GAME: BUILD %d", m->build);
         else SDL_strlcpy(bl, "THIS GAME: LOCAL BUILD", sizeof bl);
-        acr_hud_text(px + PANEL_W - 12 - 8.0f * (float)SDL_strlen(bl), 38 + 398 - 16, bl, DIM);
+        acr_hud_text(px + PANEL_W - 12 - 8.0f * (float)SDL_strlen(bl), top + 356 - 16, bl, DIM);
     }
     if (m->row >= rows(m)) m->row = rows(m) - 1;
     const int r = cur_row(m);
-    const int lan = m->kind != NET_KIND_ONLINE, online = m->kind != NET_KIND_LAN;
-    float y = 48;
+    float y = top + 10;
+    int addr_sel = 0;
 
-    acr_hud_text(x, y, "HOST", DIM); y += 14;
-    if (lan) { row_text(x, y, r == ROW_HOST, "HOST ON THIS NETWORK (LAN / DIRECT IP)"); y += 18; }
-    if (online) { row_text(x, y, r == ROW_HOST_ONLINE, "HOST ONLINE (OPEN LOBBY + BRIEFING)"); y += 18; }
-    static const char *const k_mode[4] = { "VS  (YOU AGAINST EACH OTHER)", "CO-OP  (YOU TWO VS 1 AI)", "CO-OP  (YOU TWO VS 2 AI)",
-                                           "ROGUE ARENA CO-OP  (YOUR RUN)" };
-    const int rogue = m->coop_ai == NET_MODE_ROGUE;
-    SDL_snprintf(line, sizeof line, "MODE          < %s >", k_mode[m->coop_ai]);
-    row_text(x, y, r == ROW_MODE, line); y += 18;
-    SDL_snprintf(line, sizeof line, "AI PILOT      < %s >%s", acr_gen1_ai_preset_name(m->ai_preset),
-                 rogue ? "  (NOT USED)" : m->coop_ai ? "" : "  (CO-OP ONLY)");
-    row_text(x, y, r == ROW_AI, line); y += 18;
-    if (rogue) SDL_snprintf(line, sizeof line, "STAGE         (PICKED IN THE RUN)");
-    else SDL_snprintf(line, sizeof line, "STAGE         < %s >", net_menu_stage_name(net_menu_stage(m)));
-    row_text(x, y, r == ROW_STAGE, line); y += 18;
-    SDL_snprintf(line, sizeof line, "INPUT DELAY   < %d >  %s", m->delay,
-                 m->delay == 0 ? "(INSTANT, MORE FIXES)" : m->delay == 1 ? "(DEFAULT)" : "(STEADIER, MORE LAG)");
-    row_text(x, y, r == ROW_DELAY, line); y += 30;
-
-    if (lan) {
-    acr_hud_text(x, y, "JOIN: GAMES ON YOUR NETWORK", DIM); y += 14;
-    if (!m->found_n) { acr_hud_text(x, y, "LOOKING...  (NONE YET: HOST ON THE OTHER PC FIRST)", DIM); y += 18; }
-    for (int i = 0; i < m->found_n; ++i) {
-        const net_found *g = &m->found[i];
-        SDL_snprintf(line, sizeof line, "%-12.12s %-21s %s%s", g->name[0] ? g->name : "AC", g->this_pc ? "THIS PC" : g->addr,
-                     !g->same_build ? "DIFFERENT BUILD" : !g->same_data ? "DIFFERENT DATA" : g->rogue ? "ROGUE ARENA" : net_menu_stage_name(g->stage),
-                     !g->same_build || !g->same_data ? "" : g->rogue || g->coop_ai ? "  CO-OP" : "");
-        row_text(x, y, r == ROW_FOUND + i, line);
-        if (!g->same_build && r != ROW_FOUND + i) acr_hud_text(x + 8 * 35, y, "DIFFERENT BUILD", BAD);
-        else if (!g->same_data && r != ROW_FOUND + i) acr_hud_text(x + 8 * 35, y, "DIFFERENT DATA", BAD);
-        y += 18;
-    }
-    y += 12;
-
-    }
-    if (online) {
-    acr_hud_text(x, y, "JOIN OVER THE INTERNET: OPEN LOBBIES", DIM); y += 14;
-    if (!lobbies_shown(m)) {
-        const char *why = m->lobby_state == LOBBY_NO_RELAY ? "NO LOBBY SERVER IN THIS BUILD: USE A BRIEFING."
-                        : m->lobby_state == LOBBY_UNREACHABLE ? "COULDN'T REACH THE LOBBY SERVER (TRYING AGAIN)."
-                        : m->lobby_state == LOBBY_LOADING ? "LOOKING..."
-                        : "NONE OPEN RIGHT NOW: HOST ONLINE TO OPEN ONE.";
-        if (m->lobby_state == LOBBY_UNREACHABLE) acr_hud_text(x, y, why, BAD);
-        else acr_hud_text(x, y, why, DIM);
-        y += 18;
-    }
-    for (int i = 0; i < lobbies_shown(m); ++i) {
-        const net_found *g = &m->lobbies[i];
-        const int sel = r == ROW_LOBBY + i, bad = !g->same_build || !g->same_data;
-        SDL_snprintf(line, sizeof line, "%-12.12s %-12.12s %s%s", g->name[0] ? g->name : "AC", g->pilot[0] ? g->pilot : "RAVEN",
-                     !g->same_build ? "DIFFERENT BUILD" : !g->same_data ? "DIFFERENT DATA" : g->rogue ? "ROGUE ARENA" : net_menu_stage_name(g->stage),
-                     bad ? "" : g->rogue || g->coop_ai ? "  CO-OP" : "");
-        row_text(x, y, sel, line);
-        if (bad && !sel) acr_hud_text(x + 8 * 26, y, !g->same_build ? "DIFFERENT BUILD" : "DIFFERENT DATA", BAD);
-        y += 18;
-    }
-    row_text(x, y, r == ROW_BRIEF, "JOIN WITH A MISSION BRIEFING"); y += 18;
-    y += 8;
-    }
-    const int addr_sel = r == ROW_ADDRESS;
-    if (lan) {
-    acr_hud_text(x, y, "JOIN BY ADDRESS (DIRECT IP, OR NOT LISTED)", DIM); y += 14;
-    
-    const int blink = (SDL_GetTicks() / 400) % 2;
-    SDL_snprintf(line, sizeof line, "ADDRESS  %s%s", m->address, addr_sel && blink ? "_" : "");
-    row_text(x, y, addr_sel, line); y += 18;
-    if (addr_sel) {
-        /* The picker, for controllers. */
-        float kx = x + 72;
-        for (int k = 0; k < KEYS; ++k) {
-            const char *label = k == KEY_DEL ? "DEL" : k == KEY_JOIN ? "JOIN" : NULL;
-            char one[2] = { k < KEY_DEL ? k_keys[k] : 0, 0 };
-            const char *t = label ? label : one;
-            const float w = (float)SDL_strlen(t) * 8 + 6;
-            if (k == m->picker) ui_select(kx - 3, y - 3, w, 14);
-            acr_hud_text(kx, y, t, k == m->picker ? 0xff : 0xe4, k == m->picker ? 0xec : 0xe0, k == m->picker ? 0xc8 : 0xd4);
-            kx += w + 4;
+    if (m->tab == NET_TAB_LOBBIES) {
+        acr_hud_text(x, y, "GAMES TO JOIN  (LAN FIRST)", DIM); y += 16;
+        if (!m->list_n) { acr_hud_text(x, y, "LOOKING...  NONE YET: HOST ON THE OTHER PC FIRST.", DIM); y += 18; }
+        for (int i = 0; i < m->list_n; ++i) {
+            const net_found *g = &m->list[i];
+            const int sel = r == ROW_LIST + i, bad = !g->same_build || !g->same_data;
+            SDL_snprintf(line, sizeof line, "%-6s %-12.12s %-12.12s %s", m->list_lan[i] ? "LAN" : "ONLINE",
+                         g->name[0] ? g->name : "AC", g->pilot[0] ? g->pilot : (g->this_pc ? "THIS PC" : "RAVEN"),
+                         bad && sel ? found_what(g) : "");
+            row_text(x, y, sel, line);
+            if (bad && !sel) acr_hud_text(x + 8 * 33, y, found_what(g), BAD);
+            y += 18;
         }
-        y += 18;
+        y += 8;
+        if (m->lobby_state == LOBBY_UNREACHABLE) { acr_hud_text(x, y, "RELAY OFFLINE: ONLY LAN GAMES SHOWN.", BAD); y += 18; }
+        else if (m->lobby_state == LOBBY_NO_RELAY) { acr_hud_text(x, y, "NO LOBBY SERVER IN THIS BUILD: LAN ONLY.", DIM); y += 18; }
+    } else if (m->tab == NET_TAB_HOST) {
+        acr_hud_text(x, y, "HOW PEOPLE CAN FIND YOU", DIM); y += 16;
+        SDL_snprintf(line, sizeof line, "SHOW ON LAN          < %s >", m->host_lan ? "ON" : "OFF");
+        row_text(x, y, r == ROW_SHOW_LAN, line); y += 18;
+        SDL_snprintf(line, sizeof line, "PUBLIC ONLINE LIST   < %s >", m->host_list ? "ON" : "OFF");
+        row_text(x, y, r == ROW_SHOW_LIST, line); y += 18;
+        SDL_snprintf(line, sizeof line, "BRIEFING CODE        < %s >", m->host_code ? "ON" : "OFF");
+        row_text(x, y, r == ROW_SHOW_CODE, line); y += 18;
+        acr_hud_text(x, y, "DIRECT IP ALWAYS WORKS (YOUR ADDRESS SHOWS ONCE HOSTING).", DIM); y += 14;
+        if (!m->host_lan && !m->host_list) acr_hud_text(x, y, "PRIVATE: NOT LISTED; CODE OR IP ONLY.", GOOD);
+        y += 22;
+        SDL_snprintf(line, sizeof line, "INPUT DELAY          < %d >  %s", m->delay,
+                     m->delay == 0 ? "(INSTANT)" : m->delay == 1 ? "(DEFAULT)" : "(STEADIER)");
+        row_text(x, y, r == ROW_DELAY, line); y += 26;
+        row_text(x, y, r == ROW_START, "START HOSTING"); y += 18;
+        acr_hud_text(x, y, "NO GAME TYPE HERE: PICK WHAT TO PLAY IN THE HUB.", DIM); y += 18;
+    } else {
+        addr_sel = r == ROW_ADDRESS;
+        acr_hud_text(x, y, "DIRECT IP", DIM); y += 16;
+        const int blink = (SDL_GetTicks() / 400) % 2;
+        SDL_snprintf(line, sizeof line, "ADDRESS  %s%s", m->address, addr_sel && blink ? "_" : "");
+        row_text(x, y, addr_sel, line); y += 18;
+        if (addr_sel) {
+            float kx = x + 72;
+            for (int k = 0; k < KEYS; ++k) {
+                const char *label = k == KEY_DEL ? "DEL" : k == KEY_JOIN ? "JOIN" : NULL;
+                char one[2] = { k < KEY_DEL ? k_keys[k] : 0, 0 };
+                const char *t = label ? label : one;
+                const float w = (float)SDL_strlen(t) * 8 + 6;
+                if (k == m->picker) ui_select(kx - 3, y - 3, w, 14);
+                acr_hud_text(kx, y, t, k == m->picker ? 0xff : 0xe4, k == m->picker ? 0xec : 0xe0, k == m->picker ? 0xc8 : 0xd4);
+                kx += w + 4;
+            }
+            y += 18;
+        }
+        y += 12;
+        acr_hud_text(x, y, "OVER THE INTERNET", DIM); y += 16;
+        row_text(x, y, r == ROW_BRIEF, "ENTER A BRIEFING CODE"); y += 18;
     }
     y += 12;
-    }
     row_text(x, y, r == ROW_BACK, "BACK TO THE HANGAR");
 
     if (m->message_ms > 0) m->message_ms -= elapsed_ms;
-    ui_footer(hud_w, addr_sel ? "LEFT/RIGHT, A PICK   B DELETE   KEYBOARD: TYPE, ENTER"
-                              : "A SELECT   LEFT/RIGHT CHANGE   B BACK", m->message_ms > 0 ? m->message : NULL);
+    ui_footer(hud_w, addr_sel ? "LEFT/RIGHT, A PICK   B DELETE   L1/R1 TABS   KEYBOARD: TYPE, ENTER"
+                              : "A SELECT   LEFT/RIGHT CHANGE   L1/R1 TABS   B BACK", m->message_ms > 0 ? m->message : NULL);
 }
 
 void net_menu_draw_status(float hud_w, const char *title, const char *text) {

@@ -253,3 +253,11 @@ equipping a stash part, the "partner is on that part" line hid
    screens in solo's style (3D ACs, emblems).
 5. **Play-test** on one PC with two controllers, then on two PCs (two
    copies on one machine: done 2026-11-25, above).
+
+## From the hubs over a link (multiplayer step 6, part 2)
+
+Linked from NETWORK, CO-OP (WITH YOUR PARTNER) offers the run; the partner's READY is at the top of ARENA.
+The session is the one above with two differences (`rogue_coop_hub_begin`, `N.hub`): the "host" is whoever
+offered (the picker), not the link's host; and leaving does not close the link: the leaver sends `'Z'`, both
+go back to their hubs (docs/NETPLAY.md, "Two hubs"). Solo runs are kept per save (`rogue_set_save`); the
+co-op run is the picker's PC's.

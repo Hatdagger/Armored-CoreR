@@ -49,6 +49,9 @@ static struct {
     uint64_t now, fight_at;                   /* fight_at: the VS screen's end (0 none) */
     int result_due, res, down[2];             /* guest: the host's fight result */
     int closing;                              /* the session ended: RC_NET_CLOSE next tick */
+    int hub;                                  /* the session runs on a hub link (multiplayer step 6): the link is
+                                               * main.c's to keep, and leaving tells the partner ('Z') */
+    int peer_x;                               /* ... and the partner left it ('Z' came) */
     char why[200];                            /* shown on the co-op menu after a session */
 } N;
 
@@ -397,14 +400,14 @@ static int coop_menu_rows(int ids[5]) {
     if (C.live && C.run.over) ids[n++] = MI_RETRY;
     ids[n++] = MI_NEW;
     if (online()) { ids[n++] = MI_LEAVE_NET; return n; }
-    ids[n++] = MI_ONLINE;
+    if (!g_partner_run) ids[n++] = MI_ONLINE;   /* (a run with the hub partner: they are here already) */
     ids[n++] = MI_BACK;
     return n;
 }
 
 static const char *coop_menu_name(int id) {
     if (id == MI_ONLINE) return "PLAY ONLINE (HOST OR JOIN)";
-    if (id == MI_LEAVE_NET) return "LEAVE THE ONLINE SESSION";
+    if (id == MI_LEAVE_NET) return N.hub ? "LEAVE THE RUN (BACK TO THE HUBS)" : "LEAVE THE ONLINE SESSION";
     return k_menu_name[id];
 }
 
@@ -429,7 +432,7 @@ static rogue_command coop_input(garage_action a) {
         if (a == GA_CANCEL) {
             if (online()) { C.cur = n - 1; return RC_NONE; }
             N.why[0] = 0;
-            R.screen = RS_MODE; R.cur = 1; return RC_NONE;
+            R.screen = RS_MODE; R.cur = 1; return g_partner_run ? RC_LEAVE : RC_NONE;   /* (with the hub partner: back to the hubs) */
         }
         if (a != GA_OK) return RC_NONE;
         switch (ids[C.cur]) {
@@ -438,7 +441,7 @@ static rogue_command coop_input(garage_action a) {
         case MI_NEW: coop_new_arena(); break;
         case MI_ONLINE: N.why[0] = 0; return RC_NETWORK;
         case MI_LEAVE_NET: net_end(k_leave_why); break;
-        default: N.why[0] = 0; R.screen = RS_MODE; R.cur = 1; break;
+        default: N.why[0] = 0; R.screen = RS_MODE; R.cur = 1; if (g_partner_run) return RC_LEAVE; break;
         }
         return RC_NONE;
     }
@@ -771,14 +774,39 @@ static void coop_draw(float hud_w, int elapsed_ms) {
         SDL_snprintf(title, sizeof title, "RANK %d", coop_rank());
         if (C.screen != CS_LADDER) SDL_snprintf(title, sizeof title, "CO-OP RANK %d", coop_rank());
         coop_header(hud_w, C.screen == CS_LADDER ? "CO-OP LADDER" : title);
+        /* 16-unit text throughout (240p rule; rogue_prep.inc's hub helpers) */
         box l, c, rr;
-        three(hud_w, &l, &c, &rr);
-        const float hh = (l.h - 6) * 0.5f;
-        for (int p = 0; p < 2; ++p) {           /* left: both players */
+        three_hub(hud_w, &l, &c, &rr);
+        const float hh = ev((l.h - 6) * 0.5f);
+        for (int p = 0; p < 2; ++p) {           /* left: both players, each with their P at the foot */
             const acr_gen1_rogue *r = &C.run.player[p];
             box b = { l.x, l.y + p * (hh + 6), l.w, hh };
             SDL_snprintf(line, sizeof line, "%ld P", (long)r->hangar.credits);
-            ac_block(b, who(p), line, r->hangar.fitted, (const uint8_t (*)[3])r->hangar.colours, 0, r->plus, r->opts, r->income, 84);
+            ac_block(b, who(p), NULL, r->hangar.fitted, (const uint8_t (*)[3])r->hangar.colours, 0, r->plus, r->opts, r->income, 84);
+            h_right(b.x + b.w - 8, b.y + b.h - 20, line, HILITE);
+        }
+        if (C.screen == CS_LADDER) {            /* the ladder of pairs, over the menu's and the pair's panes */
+            box w = { c.x, c.y, rr.x + rr.w - c.x, c.h };
+            pane16(w, "LADDER", "PAIRS");
+            const float rh = 18;
+            char a[24], b2[24], fit[48];
+            for (int i = SLOTS - 1; i >= 0; --i) {
+                const float y = ev(w.y + 27 + (SLOTS - 1 - i) * rh);
+                if (i == C.run.wins) SDL_snprintf(line, sizeof line, "%2d YOU TWO", SLOTS - i);
+                else if (i == 0) SDL_snprintf(line, sizeof line, "%2d -", SLOTS - i);
+                else {
+                    coop_foe_name(i, 0, a, sizeof a);
+                    coop_foe_name(i, 1, b2, sizeof b2);
+                    SDL_snprintf(line, sizeof line, "%2d %.10s+%.10s", SLOTS - i, a, b2);
+                }
+                cut(line, w.w - 20, fit, sizeof fit);
+                if (i == C.run.wins) { crt_focus(w.x + 4, y - 1, w.w - 8, rh); h_at(w.x + 10, y, fit, HILITE); }
+                else if (i < C.run.wins) h_at(w.x + 10, y, fit, DIM);
+                else if (i == C.run.wins + 1) h_at(w.x + 10, y, fit, BAD);
+                else h_at(w.x + 10, y, fit, WHITE);
+            }
+            g_coop_hint = "A / B  BACK";
+            break;
         }
         for (int k = 0; k < 2; ++k) {           /* right: the pair */
             box b = { rr.x, rr.y + k * (hh + 6), rr.w, hh };
@@ -786,58 +814,39 @@ static void coop_draw(float hud_w, int elapsed_ms) {
             acr_gen1_rogue_foe f;
             if (C.run.wins + 1 < SLOTS && acr_gen1_coop_rung(&C.run, &w, C.run.wins + 1, k, &f))
                 foe_block(b, k ? "ENEMY 2" : "ENEMY 1", &f, 70, C.run.pair[C.run.wins + 1][k].kind == ACR_GEN1_ROGUE_GHOST);
-            else pane(b, "ENEMY", NULL);
-        }
-        if (C.screen == CS_LADDER) {            /* centre: the ladder of pairs */
-            pane(c, "LADDER", "PAIRS");
-            const float rh = (c.h - 30) / (float)SLOTS;
-            char a[24], b2[24];
-            for (int i = SLOTS - 1; i >= 0; --i) {
-                const float y = c.y + 26 + (SLOTS - 1 - i) * rh;
-                if (i == C.run.wins) SDL_snprintf(line, sizeof line, "%2d YOU TWO", SLOTS - i);
-                else if (i == 0) SDL_snprintf(line, sizeof line, "%2d -", SLOTS - i);
-                else {
-                    coop_foe_name(i, 0, a, sizeof a);
-                    coop_foe_name(i, 1, b2, sizeof b2);
-                    SDL_snprintf(line, sizeof line, "%2d %.8s+%.8s", SLOTS - i, a, b2);
-                }
-                if (i == C.run.wins) { crt_focus(c.x + 4, y - 2, c.w - 8, rh); text_at(c.x + 8, y, line, T_SMALL, HILITE); }
-                else if (i < C.run.wins) text_at(c.x + 8, y, line, T_SMALL, DIM);
-                else if (i == C.run.wins + 1) text_at(c.x + 8, y, line, T_SMALL, BAD);
-                else text_at(c.x + 8, y, line, T_SMALL, WHITE);
-            }
-            g_coop_hint = "A / B  BACK";
-            break;
+            else pane16(b, "ENEMY", NULL);
         }
         SDL_snprintf(line, sizeof line, "PAIR %d", coop_rank());
-        pane(c, "MENU", line);
+        pane16(c, line, NULL);
         int ids[6];
         const int n = coop_hub_rows(ids);
+        float y = c.y + 32;
         for (int i = 0; i < n; ++i) {
-            const char *note = ids[i] == CH_STAGE ? stage_name(coop_stage()) : NULL;
-            prow(c, c.y + 32 + i * 24.0f, coop_hub_name(ids[i]), note, C.screen == CS_HUB && i == C.cur, C.screen != CS_HUB, 0);
+            prow16(c, y, coop_hub_name(ids[i]), C.screen == CS_HUB && i == C.cur, C.screen != CS_HUB);
+            y += 24;
+            if (ids[i] == CH_STAGE) {           /* the stage's name on its own line */
+                char sn[24];
+                h_right(c.x + c.w - 10, y - 2, cut(stage_name(coop_stage()), c.w - 20, sn, sizeof sn), DIM);
+                y += 20;
+            }
         }
-        float y = c.y + 32 + n * 24.0f + 10;
-        acr_hud_rect(c.x + 6, y - 6, c.w - 12, 1, 0x3a, 0x47, 0x4c, 255, 1);
-        SDL_snprintf(line, sizeof line, "WINS %d  BEST %d", C.run.wins, SLOTS - C.run.best);
-        text_at(c.x + 10, y, line, T_SMALL, WHITE); y += 14;
-        SDL_snprintf(line, sizeof line, "STORAGE %d (SHARED)", C.run.stash_n);
-        text_at(c.x + 10, y, line, T_SMALL, DIM); y += 14;
+        y += 10;
+        acr_hud_rect(c.x + 6, ev(y - 8), c.w - 12, 2, 0x2f, 0x8a, 0x38, 255, 1);
+        y = stat16(c, y, "WINS", C.run.wins);
+        y = stat16(c, y, "BEST RANK", SLOTS - C.run.best);
+        y = stat16(c, y, "SHARED REPO", C.run.stash_n);
         if (online()) {
             const int o = 1 - N.local;
             const char *them = C.run.player[o].start_pending ? "PICKING AN AC" : C.run.rejoin[o] ? "CHOOSING AN AC"
                              : acr_gen1_coop_prize_due(&C.run, o) ? "IN PREPARATION" : N.ready[o] ? "READY" : "IN THE HUB";
-            SDL_snprintf(line, sizeof line, "%.10s: %s", who(o), them);
-            text_at(c.x + 10, y, line, T_SMALL, N.ready[o] ? 0x8c : 0xe4, N.ready[o] ? 0xe0 : 0xe0, N.ready[o] ? 0x9a : 0xd4); y += 14;
-            if (N.ready[N.local]) text_at(c.x + 10, y, "YOU ARE READY", T_SMALL, HILITE);
+            char nm[24];
+            y += 4;
+            h_at(c.x + 10, y, cut(who(o), c.w - 20, nm, sizeof nm), DIM); y += 18;
+            if (N.ready[o]) h_at(c.x + 10, y, them, 0x8c, 0xe0, 0x9a); else h_at(c.x + 10, y, them, 0xe4, 0xe0, 0xd4);
+            y += 20;
+            if (N.ready[N.local]) h_at(c.x + 10, y, "YOU ARE READY", HILITE);
         }
-        if (C.screen == CS_STAGES) {
-            const float pw = c.w - 20, ph = 40 + R.nstages * 20.0f;
-            crt_popup(c.x + 10, c.y + 60, pw, ph);
-            text_at(c.x + 20, c.y + 68, "STAGE (THE HOST PICKS)", T_SMALL, DIM);
-            box pb = { c.x + 10, 0, pw, 0 };
-            for (int i = 0; i < R.nstages; ++i) prow(pb, c.y + 86 + i * 20.0f, k_stage[R.stages[i]].name, NULL, i == C.cur, 0, 0);
-        }
+        if (C.screen == CS_STAGES) stage_popup(c, "HOST PICKS", C.cur);
         g_coop_hint = C.screen == CS_STAGES ? "UP/DOWN  CHOOSE   L1  RANDOM   A  OK   B  BACK" : "UP/DOWN  CHOOSE   A  OK   B  QUIT";
         break;
     }

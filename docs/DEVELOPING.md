@@ -168,6 +168,13 @@ Two players: player 2 uses the second controller (or the only one, leaving
 player 1 the keyboard). Both fly the same build; the match ends when one
 AC's AP reaches 0 or the time runs out, and Start starts the next.
 
+### Testing with no screen
+
+`tools/headless/shot.sh` runs one copy with SDL's offscreen video and Mesa's software GL, feeds it
+`ACR_KEYS` and saves one picture (`ACR_SHOT`); `tools/headless/pair.sh` links two copies over 127.0.0.1
+(`--host` / `--join`) for the hub invites. Both scripts explain their arguments at the top. `2ok`,
+`2left`... are player 2's presses (split screen).
+
 ## Rogue Arena
 
 Main menu -> **ROGUE ARENA**. One AC, one life, 19 rivals from the

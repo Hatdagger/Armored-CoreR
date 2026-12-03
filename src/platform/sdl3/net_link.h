@@ -57,6 +57,7 @@ typedef struct net_setup {
     const char *pilot_name;
     uint8_t paint[NET_PAINT];     /* this player's paint (hangar colours) */
     int build;                    /* this copy's build number (0 = a local build: not checked) */
+    int lan_hidden;               /* host: don't answer LAN searches (NETWORK > HOST > SHOW ON LAN off) */
 } net_setup;
 
 typedef struct net_match_info {
