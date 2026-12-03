@@ -27,6 +27,7 @@ static int coop_store_sell(int n);
 static void coop_store_hold(int n);
 static void coop_side_changed(void);
 static int coop_borrow_who(void);
+static const char *coop_owner_name(int p);
 
 static rogue_part_drawer g_part_drawer;
 void rogue_set_part_drawer(rogue_part_drawer fn) { g_part_drawer = fn; }
@@ -147,7 +148,7 @@ static void foe_block(box b, const char *title, const acr_gen1_rogue_foe *f, flo
 /* ---- the preparation's lists ---- */
 
 enum { TAB_SHOP, TAB_GARAGE, TAB_STORE, TAB_N };
-static const char *const k_tab[TAB_N] = { "SHOP", "GARAGE", "STORAGE" };
+static const char *const k_tab[TAB_N] = { "SHOP", "GARAGE", "REPO" };   /* REPOSITORY */
 
 static void spares_refresh(void) {
     R.spare_n = acr_gen1_rogue_spares(&R.run, R.spare, (int)(sizeof R.spare / sizeof R.spare[0]));
@@ -237,7 +238,7 @@ static int hub_foe(acr_gen1_rogue_foe *f) { return next_foe(f); }
 /* ---- input ---- */
 
 enum { HB_NEXT, HB_PREP, HB_LADDER, HB_STAGE, HB_QUIT, HB_N };
-enum { ASK_BUY, ASK_STORE, ASK_REROLL };
+enum { ASK_BUY, ASK_STORE, ASK_REROLL, ASK_SELL, ASK_SELL2 };
 
 static rogue_command prep_input(garage_action a) {
     const acr_gen1_rogue_world w = world();
@@ -290,6 +291,14 @@ static rogue_command prep_input(garage_action a) {
             return RC_NONE;
         }
         if (a == GA_LEFT || a == GA_RIGHT) { R.snd = -2; return RC_NONE; }
+        if (a == GA_EXTRA) {                        /* Square: SELL the highlighted repository part */
+            if (R.tab != TAB_STORE || R.cur >= store_n()) { R.snd = -2; return RC_NONE; }
+            int cat, idx, owner, locked;
+            store_item(R.cur, &cat, &idx, &owner, &locked);
+            if (locked) { say("YOUR PARTNER IS ON THAT PART."); return RC_NONE; }
+            R.ask_kind = ASK_SELL; R.ask_cur = 1; R.ask_n = 2; R.screen = RS_PREP_ASK;   /* NO first: a sale can't be undone */
+            return RC_NONE;
+        }
         if (a == GA_INFO) {
             acr_gen1_rogue_offer o;
             int fits;
@@ -346,11 +355,28 @@ static rogue_command prep_input(garage_action a) {
         if (a == GA_CANCEL) { R.screen = RS_PREP; return RC_NONE; }
         if (a != GA_OK) return RC_NONE;
         R.screen = RS_PREP;
+        if (R.ask_kind == ASK_SELL || R.ask_kind == ASK_SELL2) {
+            if (R.ask_cur) return RC_NONE;          /* NO */
+            int cat, idx, owner, locked;
+            store_item(R.cur, &cat, &idx, &owner, &locked);
+            if (R.ask_kind == ASK_SELL && R.borrow && owner >= 0 && owner != coop_borrow_who()) {
+                R.ask_kind = ASK_SELL2; R.ask_cur = 1; R.ask_n = 2; R.screen = RS_PREP_ASK;   /* the partner's part: ask again */
+                return RC_NONE;
+            }
+            int ok;
+            if (R.borrow) ok = coop_store_sell(R.cur);
+            else { ok = acr_gen1_rogue_sell(&R.run, &w, cat, (unsigned)idx); if (ok) changed(); }
+            if (ok) { say("SOLD."); R.snd = SFX_UI_OK; } else say("IT CAN'T BE SOLD NOW.");
+            const int n = prep_rows();
+            if (R.cur >= n) R.cur = n - 1;
+            if (R.borrow) coop_store_hold(R.cur < store_n() ? R.cur : -1);
+            return RC_NONE;
+        }
         if (R.ask_kind == ASK_BUY) {
             if (R.ask_cur) return RC_NONE;
             const acr_gen1_rogue_ware s = R.run.shop[R.cur];
             if (acr_gen1_rogue_buy(&R.run, &w, R.cur)) {
-                say(s.kind == ACR_GEN1_OFFER_PART || s.kind == ACR_GEN1_OFFER_SET ? "BOUGHT: IT'S IN STORAGE." : "BOUGHT.");
+                say(s.kind == ACR_GEN1_OFFER_PART || s.kind == ACR_GEN1_OFFER_SET ? "BOUGHT: IT'S IN THE REPOSITORY." : "BOUGHT.");
                 R.snd = SFX_UI_EQUIP;
                 changed();
                 if (R.cur >= prep_rows()) R.cur = prep_rows() - 1;
@@ -363,16 +389,14 @@ static rogue_command prep_input(garage_action a) {
         }
         const int put = R.ask_put[R.ask_cur];
         if (put == -2) return RC_NONE;
-        if (put == -1) {
-            int ok;
-            if (R.borrow) ok = coop_store_sell(R.cur);
-            else { ok = acr_gen1_rogue_sell(&R.run, &w, R.spare[R.cur][0], R.spare[R.cur][1]); if (ok) changed(); }
-            if (ok) { say("SOLD."); R.snd = SFX_UI_OK; } else say("IT CAN'T BE SOLD NOW.");
+        if (put == -1) {                            /* SELL: confirm first */
+            R.ask_kind = ASK_SELL; R.ask_cur = 1; R.ask_n = 2; R.screen = RS_PREP_ASK;
+            return RC_NONE;
         } else {
             int ok;
             if (R.borrow) ok = coop_store_equip(R.cur, put);
             else { ok = acr_gen1_rogue_spare_equip(&R.run, &w, R.spare[R.cur][0], R.spare[R.cur][1], put); if (ok) changed(); }
-            if (ok) { say("EQUIPPED. WHAT CAME OFF IS IN STORAGE."); R.snd = SFX_UI_EQUIP; } else say("IT CAN'T BE EQUIPPED NOW.");
+            if (ok) { say("EQUIPPED. WHAT CAME OFF IS IN THE REPOSITORY."); R.snd = SFX_UI_EQUIP; } else say("IT CAN'T BE EQUIPPED NOW.");
         }
         const int n = prep_rows();
         if (R.cur >= n) R.cur = n - 1;
@@ -501,7 +525,7 @@ static void hub_draw(float hud_w) {
     text_at(c.x + 10, y, t, T_SMALL, WHITE); y += 14;
     SDL_snprintf(t, sizeof t, "ATTEMPT %d  GHOSTS %d", R.run.attempt + 1, R.run.ghosts);
     text_at(c.x + 10, y, t, T_SMALL, DIM); y += 14;
-    SDL_snprintf(t, sizeof t, "SHOP %d  STORAGE %d", R.run.shop_n, store_n());
+    SDL_snprintf(t, sizeof t, "SHOP %d  REPOSITORY %d", R.run.shop_n, store_n());
     text_at(c.x + 10, y, t, T_SMALL, DIM);
     if (R.screen == RS_STAGES) {
         const float pw = c.w - 20, ph = 40 + R.nstages * 20.0f;
@@ -580,7 +604,7 @@ static void prep_draw(float hud_w) {
         int cat, idx, owner, locked;
         store_item(i, &cat, &idx, &owner, &locked);
         if (locked) SDL_snprintf(note, sizeof note, "PARTNER ON IT");
-        else if (owner >= 0) SDL_snprintf(note, sizeof note, "P%d  %u P", owner + 1, (unsigned)acr_gen1_rogue_sell_price(&w, cat, (unsigned)idx));
+        else if (owner >= 0) SDL_snprintf(note, sizeof note, "BY P%d  %u P", owner + 1, (unsigned)acr_gen1_rogue_sell_price(&w, cat, (unsigned)idx));
         else SDL_snprintf(note, sizeof note, "SELL %u P", (unsigned)acr_gen1_rogue_sell_price(&w, cat, (unsigned)idx));
         prow(c, y, pname(cat, idx), note, sel, locked, 0);
     }
@@ -593,7 +617,7 @@ static void prep_draw(float hud_w) {
     }
     /* right: the highlighted part */
     if (has && (o.kind == ACR_GEN1_OFFER_PART || o.kind == ACR_GEN1_OFFER_SET)) {
-        pane(rr, R.tab == TAB_SHOP ? "BUY" : "STORED", pname(o.cat, o.index));
+        pane(rr, R.tab == TAB_SHOP ? "BUY" : "REPO", pname(o.cat, o.index));
         if (g_part_drawer) g_part_drawer(o.cat, o.index, rr.x + 6, rr.y + 24, rr.w - 12, 150);
         float yy = rr.y + 180;
         text_at(rr.x + 8, yy, cat_label(o.cat), T_SMALL, DIM);
@@ -604,6 +628,11 @@ static void prep_draw(float hud_w) {
             for (int k = 0; k < o.xn; ++k, yy += 13) text_at(rr.x + 8, yy, pname(o.xcat[k], o.xindex[k]), T_SMALL, WHITE);
         } else compare_lines(rr, yy, &o);
         if (!fits) text_at(rr.x + 8, rr.y + rr.h - 32, "DOESN'T FIT YOUR AC NOW", T_SMALL, BAD);
+        if (R.tab == TAB_STORE && R.borrow) {
+            int cat, idx, owner, locked;
+            store_item(R.cur, &cat, &idx, &owner, &locked);
+            if (owner >= 0) { SDL_snprintf(note, sizeof note, "BROUGHT BY P%d", owner + 1); text_at(rr.x + 8, rr.y + rr.h - 46, note, T_SMALL, AMBER); }
+        }
         text_at(rr.x + 8, rr.y + rr.h - 16, "TRIANGLE  COMPARE", T_SMALL, DIM);
     } else if (has) {
         char name[40], cat[96];
@@ -615,7 +644,7 @@ static void prep_draw(float hud_w) {
     } else {
         pane(rr, R.tab == TAB_GARAGE ? "GARAGE" : "NEXT", NULL);
         if (R.tab == TAB_GARAGE) {
-            static const char *const k_g[] = { "FIT AND REMOVE PARTS.", "WHAT COMES OFF GOES", "TO STORAGE." };
+            static const char *const k_g[] = { "FIT AND REMOVE PARTS.", "WHAT COMES OFF GOES", "TO THE REPOSITORY." };
             for (int i = 0; i < 3; ++i) text_at(rr.x + 8, rr.y + 34 + i * 14.0f, k_g[i], T_SMALL, WHITE);
         } else if (!R.borrow) hub_right(rr);
     }
@@ -631,7 +660,13 @@ static void prep_draw(float hud_w) {
             offer_title(&so, name, sizeof name, cat, sizeof cat);
             SDL_snprintf(head, sizeof head, "BUY %s FOR %u P?", name, (unsigned)so.cost);
         } else if (R.ask_kind == ASK_REROLL) SDL_snprintf(head, sizeof head, "RE-ROLL THIS WIN'S PRIZES FOR 1 P?");
-        else SDL_snprintf(head, sizeof head, "%s", has ? pname(o.cat, o.index) : "");
+        else if (R.ask_kind == ASK_SELL)
+            SDL_snprintf(head, sizeof head, "SELL %s FOR %u P?", has ? pname(o.cat, o.index) : "", (unsigned)o.cost);
+        else if (R.ask_kind == ASK_SELL2) {
+            int cat, idx, owner, locked;
+            store_item(R.cur, &cat, &idx, &owner, &locked);
+            SDL_snprintf(head, sizeof head, "%s BROUGHT IT. SELL ANYWAY?", owner >= 0 ? coop_owner_name(owner) : "");
+        } else SDL_snprintf(head, sizeof head, "%s", has ? pname(o.cat, o.index) : "");
         text_mid(px + pw * 0.5f, py + 10, head, T_SMALL, HILITE);
         box pb = { px + 6, 0, pw - 12, 0 };
         for (int k = 0; k < R.ask_n; ++k) {

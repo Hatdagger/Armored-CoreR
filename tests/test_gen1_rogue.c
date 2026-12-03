@@ -177,6 +177,7 @@ static void test_prep(void) {
     for (int k = 0; k < 6; ++k) acr_gen1_rogue_won(&r);
     acr_gen1_rogue_restock(&r, &w);
     EXPECT(r.stocked == 6 && r.shop_n > 3 && r.shop_n <= ACR_GEN1_ROGUE_SHOP_MAX);
+    for (int i = 1; i < r.shop_n; ++i) EXPECT(r.shop[i - 1].cost <= r.shop[i].cost);   /* price order */
     uint8_t before[ACR_GEN1_SLOT_COUNT];
     memcpy(before, r.hangar.fitted, sizeof before);
     int bought = -1;

@@ -183,6 +183,7 @@ static void coop_open_prep(int p) {
 /* ---- the shared storage, for rogue_prep.inc (on the borrowed side) ---- */
 
 static int coop_borrow_who(void) { return C.prize_who; }
+static const char *coop_owner_name(int p) { return who(p); }
 static void put_back(void) { if (R.borrow) *R.borrow = R.run; }
 static void take_back(void) { if (R.borrow) R.run = *R.borrow; }
 

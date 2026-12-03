@@ -3670,6 +3670,7 @@ int main(int argc, char **argv) {
                 mode = 0; gui.screen = 0; gui.menu = 0; gui.rogue = 1; gdata = rogue_garage_data();
                 int f_[SLOT_COUNT];
                 if (rogue_player_ac(f_, g_paint[0])) { g_paint_on[0] = 1; LOAD_PLAYER_BUILD(f_); }
+                garage_open_assembly(&gui, &gdata);   /* straight into ASSEMBLY (user, 2026-12-02) */
             }
             if (rcmd == RC_FIGHT || rogue_vs_due()) {
                 /* The run's AC against the next opponent, flown by its own
@@ -4138,7 +4139,8 @@ int main(int argc, char **argv) {
                     rogue_player_ac(f_, g_paint[0]);
                     LOAD_PLAYER_BUILD(f_);
                 }
-                if (gcmd == GC_QUIT) { rogue_garage_done(); gui.rogue = 0; gdata = gdata_main; mode = MODE_ROGUE; }
+                /* B out of ASSEMBLY goes straight back to Rogue Arena (no garage menu in between). */
+                if (gcmd == GC_QUIT || gui.screen == 0) { rogue_garage_done(); gui.rogue = 0; gdata = gdata_main; mode = MODE_ROGUE; }
                 gcmd = GC_NONE;
             }
             if (gcmd == GC_ROGUE) { rogue_open(g_hangar.pilot_name, g_hangar.ac_name); mode = MODE_ROGUE; }
