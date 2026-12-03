@@ -602,6 +602,114 @@ static void test_m14(void) {
     EXPECT(b.mission.result == ACR_GEN1_MISSION_DONE);
 }
 
+/* Mission 8 (Cavern Invasion; ACG1PLUS specs/moa-m08.json, chat 4r): the
+ * radio zone (point 3) and the exit (point 4), the boxes as the map has
+ * them (signed bytes as stored). */
+static const char k_m8_secs[] =
+    "section 0 0 -30000 -30000 -30000 30000 30000 30000 0 0 0 0\n"
+    "point 3 2 248 49220 0 0 12500 -1024 -2000 247 244 10 8 2 18 0 0 0 0 0 0 0 0\n"
+    "point 4 2 248 49220 0 0 -4000 -500 -8000 253 251 250 4 2 3 0 0 0 0 0 0 0 0\n";
+static void m8_put(int32_t gx, int32_t gy, int32_t gz) {
+    b.f[0].ac.x = ACR_GX(gx) * 64; b.f[0].ac.y = gy * 64; b.f[0].ac.z = gz * 64;
+}
+static void m8_setup(void) {
+    EXPECT(load(8));
+    EXPECT(acr_gen1_sections_parse(k_m8_secs, &secs) == 1);
+    solo(0, 0);
+    add(4, 3, 12500, 4950, -6500, 18000, 0, 0, 0);       /* Evil Kiss (no AC record here: it stands) */
+    acr_gen1_mission_start_spec(&b, 8, &spec, &secs);
+}
+static void test_m8(void) {
+    EXPECT(load(8) && spec.full && !spec.no_start && spec.notes == 0);
+    EXPECT(acr_gen1_mspec_kind(&spec, 2, NULL) == ACR_GEN1_KIND_TURRET_B);
+    for (int k = 0; k < spec.notes; ++k) EXPECT(strncmp(spec.note[k], "kind:", 5) && strncmp(spec.note[k], "cond:", 5) &&
+                                                strncmp(spec.note[k], "act:", 4));
+
+    /* The zone: lines 41 / 42 come 19 / 139 ticks after the player is
+     * first inside point 3's box (x 10,196..14,548, y -4,096..-512, z
+     * 560..2,608); leaving does not stop them. */
+    m8_setup();
+    step(60);
+    EXPECT(!said(41));
+    m8_put(12500, -2000, 1500);
+    step(1);                                             /* inside: the zone word starts */
+    m8_put(0, 0, 0);                                     /* and out again */
+    step(18);
+    EXPECT(!said(41));
+    step(1);
+    EXPECT(said(41));
+    step(119);
+    EXPECT(!said(42));
+    step(1);
+    EXPECT(said(42));
+    /* Evil Kiss down at zone tick 150: the arena rank at once, line 44 19
+     * ticks later; line 43 (due at 259) is dropped. The exit only counts
+     * from line 44 on: in the box before it, no win. */
+    step(10);
+    kill(4);
+    step(1);
+    EXPECT(saw_out(ACR_MSO_RAVEN, 17) && !said(44));
+    m8_put(-4000, -600, -8000);                          /* inside point 4's box */
+    step(18);
+    EXPECT(!said(44) && !b.mission.end_ticks);
+    step(1);                                             /* line 44, and the exit on the same tick */
+    /* Event 6 = ek_line (line 44); COM 153 takes the box on the same tick. */
+    EXPECT(((b.mission.run.fired >> 6) & 1) && said(153) && b.mission.end_ticks && !(b.mission.flags & ACR_GEN1_MISSION_FAIL));
+    for (int t = 0; t < 400 && !said(43); ++t) step(1);
+    EXPECT(!said(43));
+    step(100);
+    EXPECT(b.mission.result == ACR_GEN1_MISSION_DONE);
+
+    /* Strictly inside (slt both ways, 0x800A24FC-0x800A2568): on the high
+     * x edge (-2,976) is out; one unit in is in. */
+    m8_setup();
+    step(40);
+    kill(4);
+    step(20);
+    EXPECT(said(44));
+    m8_put(-2976, -600, -8000);
+    step(3);
+    EXPECT(!b.mission.end_ticks);
+    m8_put(-2977, -600, -8000);
+    step(1);
+    EXPECT(b.mission.end_ticks);
+
+    /* turret-b: its range is the placement's word 15 (m8 8,000): it wakes
+     * within half of it, its first shot no sooner than 20 ticks, a plain
+     * shot at 700 that reaches 8,000; then one every 30. */
+    m8_setup();
+    add(5, 2, 0, 0, 3500, 5000, 120, 0, 0);
+    rec(5)->arg = 8000;
+    acr_gen1_mission_start_spec(&b, 8, &spec, &secs);
+    EXPECT(rec(5)->kind == ACR_GEN1_KIND_TURRET_B);
+    uint32_t seen = b.shot_serial;
+    int first = -1, second = -1;
+    for (int t = 1; t <= 300 && second < 0; ++t) {     /* it starts facing away: turning 32 a tick */
+        b.f[0].ap = b.f[0].ap_max;
+        step(1);
+        for (int k = 0; k < ACR_GEN1_MAX_SHOTS; ++k)
+            if (b.shot[k].active && b.shot[k].serial > seen && b.shot[k].owner == ACR_GEN1_UNIT(rec(5) - b.unit)) {
+                seen = b.shot[k].serial;
+                EXPECT(b.shot[k].wave_range == 8000 && b.shot[k].wave_speed == 700);
+                if (first < 0) first = t; else second = t;
+            }
+    }
+    EXPECT(first >= 36 + 20 && second - first == 30);   /* held through the start sequence, then wait 20 */
+    /* Out of its wake range (4,000) it sleeps; with no value it never wakes. */
+    m8_setup();
+    add(5, 2, 0, 0, 4600, 5000, 120, 0, 0);
+    rec(5)->arg = 8000;
+    acr_gen1_mission_start_spec(&b, 8, &spec, &secs);
+    seen = b.shot_serial;
+    step(120);
+    EXPECT(b.shot_serial == seen);
+    m8_setup();
+    add(5, 2, 0, 0, 2000, 5000, 120, 0, 0);
+    acr_gen1_mission_start_spec(&b, 8, &spec, &secs);
+    step(120);
+    EXPECT(b.shot_serial == seen || rec(5)->target < 0);
+}
+
 int main(void) {
     acr_gen1_world_mirror = 1;
     memset(&def, 0, sizeof def);
@@ -621,7 +729,7 @@ int main(void) {
             EXPECT(!strcmp(spec.note[k], "skip:cutscene hook") || !strcmp(spec.note[k], "fx:map_sprites") ||
                    !strcmp(spec.note[k], "fx:solid_props") || !strcmp(spec.note[k], "fx:hull_smoke"));
     }
-    EXPECT(full == 7);                                   /* 0, 15, (chat 4b) 2, (chat 4c) 12, (chat 4i) 1, (chat 4m) 11, (chat 4q) 14 */
+    EXPECT(full == 8);                                   /* 0, 15, (chat 4b) 2, (chat 4c) 12, (chat 4i) 1, (chat 4m) 11, (chat 4q) 14, (chat 4r) 8 */
     EXPECT(load(0) && spec.full && spec.events == 4 && spec.player_start == 0);
     EXPECT(acr_gen1_mspec_kind(&spec, 2, NULL) == ACR_GEN1_KIND_MT_SHORT);
     EXPECT(load(15) && spec.full && spec.smoke_wrecks);
@@ -937,7 +1045,7 @@ int main(void) {
         step(60);
         EXPECT(!b.mission.end_ticks);                      /* far from the box */
         b.f[0].ac.x = ACR_GX(4692 + 1500) * 64;           /* x: inside (-1792 .. +1280)? 1500 is past +1280: outside */
-        b.f[0].ac.y = 13839 * 64; b.f[0].ac.z = -182 * 64;
+        b.f[0].ac.y = 13839 * 64; b.f[0].ac.z = -183 * 64;    /* z box -694..-182: strictly inside (chat 4r) */
         step(2);
         EXPECT(!b.mission.end_ticks);
         b.f[0].ac.x = ACR_GX(4692 + 1000) * 64;           /* inside */
@@ -1589,6 +1697,7 @@ int main(void) {
     test_m1_heli();
     test_m1_real_map_rules();
     test_m14();
+    test_m8();
 
     if (failures) { printf("%d failure(s)\n", failures); return 1; }
     printf("gen1 mspec: all passed\n");

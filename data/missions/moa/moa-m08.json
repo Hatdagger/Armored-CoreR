@@ -3,10 +3,16 @@
  "game": "moa",
  "slot": 8,
  "name": "Cavern Invasion",
- "detail": "outline",
+ "detail": "full",
  "data": "moa-m08.json",
  "module": {
-  "every_tick": "0x800A2300"
+  "every_tick": "0x800A2300",
+  "init": "0x800A21C4: 0x800A21C4-0x800A22F4: builds two boxes from points 3 and 4 (point records 0x801E49D8 + 52n: 0x801E4A74 = point 3, +0x34 = point 4): low = centre + signed byte +0x22/+0x23/+0x24 x 256, high = centre + +0x25/+0x26/+0x27 x 256, kept at 0x800A87A0 (point 3) and 0x800A87B0 (point 4). From the data: point 3 x 10,196..14,548, y -4,096..-512, z 560..2,608; point 4 x -4,768..-2,976, y -1,780..12, z -9,536..-7,232. The hook tests the player (object 0 +0x08/+0x0A/+0x0C) strictly inside: low < p < high on all three axes",
+  "event": "0x800A22F8 (stub)",
+  "results": "0x800A21BC (stub)",
+  "on_destroy": "0x800A21BC (stub)",
+  "map_setup": "0x800A21BC (stub)",
+  "note": "Module header 0x800A0DD0: type handlers +0x24..+0x30 = 1 0x800A1570, 2 0x800A19F0, 3 0x800A1AA0, 4 0x800A1AF8; point types +0xA0 0 0x800A1CB0 (pickup), +0xA4 1 0x800A1E00 (sound box), +0xAC 3 0x800A2184 (area boxes); type 2 (zones) has none. The module's own code is 0x800A1550-0x800A259F (0x800A0EF0-0x800A154F: tables), the shared enemy-AC library from 0x800A25A0 (enemy-ac.md table, row 8). Its own code calls no spawn routine (chat 4r)"
  },
  "player": {
   "start": {
@@ -18,39 +24,87 @@
   {
    "type": 3,
    "kind": "enemy-ac",
-   "role": "enemy",
-   "note": "placement 4",
+   "role": "target",
    "name": "Evil Kiss",
+   "rules": "enemy-ac.md",
+   "note": "placement 4 (AP 18,000). Handler 0x800A1AA0: team word 0x102, record 0x800A81D4, set-up 0x800A7C00, per tick +0x60 = 0x800A5E04 (the library's), then +0x104 = 3,000, +0x106 = 0, +0x107 = 1 after the set-up: no waypoints, jumps up to 3,000 above its own floor (enemy-ac.md command 0x40)",
    "brain": "0x800A81D4",
-   "ac": {"record_offset": "0x7404", "model": 207, "team": 2, "team_word": "0x102", "state": "biped", "waypoint_group": 0, "fly_height_range": 3000, "fly_height_from": "own floor", "src": "enemy-ac.md"}
+   "ac": {
+    "record_offset": "0x7404",
+    "model": 207,
+    "team": 2,
+    "team_word": "0x102",
+    "state": "biped",
+    "waypoint_group": 0,
+    "fly_height_range": 3000,
+    "fly_height_from": "own floor",
+    "src": "code (0x800A1AA0) + enemy-ac.md"
+   }
   },
   {
    "type": 1,
    "kind": "enemy-ac",
    "role": "enemy",
-   "note": "placements 11-20 (AP 4,500)",
+   "note": "placements 11-20 (AP 4,500). Handler 0x800A1570: team word 2, record 0x800A7C4C, set-up 0x800A7C00, then +0x60 = 0x800A1550 (which only calls the library's 0x800A5E04). It writes nothing to +0x104..+0x107, so they keep the placement's bytes (disc +0x1E..+0x21, all 0 here): no waypoints, height from the target",
    "brain": "0x800A7C4C",
-   "ac": {"record_offset": "0x6E7C", "model": 166, "team": 2, "team_word": "0x2", "state": "biped", "waypoint_group": 0, "fly_height_range": 0, "fly_height_from": "target height", "src": "enemy-ac.md", "layer": "ten units with MT bodies (model 166) run by the AC library"}
+   "ac": {
+    "record_offset": "0x6E7C",
+    "model": 166,
+    "team": 2,
+    "team_word": "0x2",
+    "state": "biped",
+    "waypoint_group": 0,
+    "fly_height_range": 0,
+    "fly_height_from": "target height",
+    "src": "code (0x800A1570) + data",
+    "layer": "ten units with MT bodies (model 166) run by the AC library"
+   }
   },
   {
    "type": 2,
    "kind": "turret-b",
    "rules": "enemy-units.md §8a",
    "role": "enemy",
-   "note": "placements 5-10"
+   "note": "placements 5-10 (AP 5,000), range 8,000 (placement disc +0x1E -> object +0x104). Handler 0x800A19F0: +0x58 0x800A15B4 (look), +0x5C 0x800A1950, +0x60 0x800A17FC (per step), +0x64 0x800A19A0 (dying), byte +0x48 = 20",
+   "src": "code + data"
   },
   {
    "type": 4,
    "kind": "prop",
    "role": "prop",
-   "note": "placement 21 (flag 0x40)"
+   "note": "placement 21: flags 0xC0 (0x40 = the engine never makes it) and the module has no spawn call, so it never appears. Its type has no model (type entry model 0, 0 bytes). Handler 0x800A1AF8 only sets team 2 and animation 0",
+   "src": "code + data"
   }
  ],
  "gimmicks": [],
  "points": [
   {
+   "points": [
+    0,
+    1,
+    2
+   ],
+   "role": "area",
+   "src": "code+data",
+   "note": "class 249 area boxes (routine 0x800A1E38 = mission 1's 0x800A56E0 but for one module address, compared in chat 4r). Out of area = the engine rule (spec §3.6)"
+  },
+  {
+   "point": 3,
+   "role": "zone",
+   "src": "code+data",
+   "note": "class 248: the radio zone near Evil Kiss (box 0x800A87A0, see init_does); event zone_radio"
+  },
+  {
    "point": 4,
-   "role": "exit_box"
+   "role": "exit_box",
+   "src": "code+data",
+   "note": "class 248: the exit (box 0x800A87B0, see init_does); event win"
+  },
+  {
+   "point": 5,
+   "role": "sound_box",
+   "src": "code+data",
+   "note": "class 247 (routine 0x800A1D20 = mission 1's 0x800A55C8 -> 0x800537D4)"
   },
   {
    "point": 6,
@@ -65,12 +119,7 @@
     }
    ],
    "note": "hidden part WX-ED2 (inventory 212): COM 164; not there if you own it or the shop offers it",
-   "src": "code + data (the point's stored event; mission 2's pickup code 0x800A326C / 0x800A30E8, the same in missions 8, 9, 12, 18)"
-  },
-  {
-   "point": 3,
-   "role": "zone",
-   "note": "radio 41-43 (ACR)"
+   "src": "code + data (handler 0x800A1CB0, used 0x800A1B2C, helper 0x800A1C6C = mission 2's 0x800A326C, 0x800A30E8, 0x800A3228, compared in chat 4r)"
   }
  ],
  "objectives": [
@@ -87,14 +136,124 @@
    "id": "escape",
    "text": "Evacuate",
    "done_when": {
-    "player_in_box": {
-     "point": 4
-    }
+    "after_event": "win"
    }
   }
  ],
  "fail": [],
  "events": [
+  {
+   "id": "start",
+   "when": {
+    "ticks_after_load": 0
+   },
+   "src": "code",
+   "do": [
+    {
+     "note": "engine start sequence (spec §3.1), called every pass from 0x800A2334"
+    }
+   ],
+   "note": "The hook runs only while M+0x0C (0x800A0DBC) has none of 0x381 and the player's AP (0x801E73B0) is not 0. State words (file values): 0x800A871C -1 (zone), 0x800A8720 -1 (Evil Kiss), 0x800A8724 -1 (exit). Start sequence: code: jal 0x8009105C at 0x800A2334, every pass the hook runs (as in missions 0-2, 4, 6-12, 15-18)"
+  },
+  {
+   "id": "zone_radio",
+   "when": {
+    "all": [
+     {
+      "player_in_box": {
+       "point": 3
+      }
+     },
+     {
+      "not": {
+       "after_event": "ek_line"
+      }
+     }
+    ]
+   },
+   "once": true,
+   "src": "code",
+   "note": "0x800A233C-0x800A23D4: while 0x800A871C is -1 and the player is inside point 3's box, it becomes 400. It loses 1 on that pass and every pass after; lines 41, 42, 43 show at 380, 260, 140 (19, 139 and 259 passes after), then it is -2. Leaving the box does not stop them. Evil Kiss's line 44 sets it to -2, so lines not yet shown are dropped, and entering after that does nothing",
+   "do": []
+  },
+  {
+   "id": "line41",
+   "when": {
+    "all": [
+     {
+      "ticks_after": {
+       "event": "zone_radio",
+       "ticks": 19
+      }
+     },
+     {
+      "not": {
+       "after_event": "ek_line"
+      }
+     }
+    ]
+   },
+   "once": true,
+   "src": "code",
+   "do": [
+    {
+     "message": 41
+    }
+   ],
+   "note": "Lana: Evil Kiss detected"
+  },
+  {
+   "id": "line42",
+   "when": {
+    "all": [
+     {
+      "ticks_after": {
+       "event": "zone_radio",
+       "ticks": 139
+      }
+     },
+     {
+      "not": {
+       "after_event": "ek_line"
+      }
+     }
+    ]
+   },
+   "once": true,
+   "src": "code",
+   "do": [
+    {
+     "message": 42
+    }
+   ],
+   "note": "Lana: heavy biped with a missile launcher"
+  },
+  {
+   "id": "line43",
+   "when": {
+    "all": [
+     {
+      "ticks_after": {
+       "event": "zone_radio",
+       "ticks": 259
+      }
+     },
+     {
+      "not": {
+       "after_event": "ek_line"
+      }
+     }
+    ]
+   },
+   "once": true,
+   "src": "code",
+   "do": [
+    {
+     "message": 43
+    }
+   ],
+   "note": "Lana: a long fight, watch your ammo"
+  },
   {
    "id": "ek_down",
    "when": {
@@ -102,25 +261,48 @@
      4
     ]
    },
+   "once": true,
+   "src": "code",
    "do": [
     {
      "raven_beaten": 17
-    },
+    }
+   ],
+   "note": "0x800A2458-0x800A2484: while 0x800A8720 is -1 and placement 4's record byte (0x801E67F8) is 3, it becomes 200 and 0x800907D0(17) runs at once (arena rank 17)"
+  },
+  {
+   "id": "ek_line",
+   "when": {
+    "ticks_after": {
+     "event": "ek_down",
+     "ticks": 19
+    }
+   },
+   "once": true,
+   "src": "code",
+   "do": [
     {
      "message": 44
     }
    ],
-   "once": true,
-   "src": "code"
+   "note": "0x800A248C-0x800A24D0: the word loses 1 on the kill pass and every pass after; at 180 (19 passes later) line 44 (Lana: AC destroyed, evacuate), the exit word 0x800A8724 becomes 1 and both the zone word and this one become -2. The outline had line 44 at the kill"
   },
   {
    "id": "win",
    "when": {
-    "after_event": "ek_down",
-    "player_in_box": {
-     "point": 4
-    }
+    "all": [
+     {
+      "after_event": "ek_line"
+     },
+     {
+      "player_in_box": {
+       "point": 4
+      }
+     }
+    ]
    },
+   "once": true,
+   "src": "code",
    "do": [
     {
      "message": 153,
@@ -131,8 +313,7 @@
      "code": "0x80"
     }
    ],
-   "once": true,
-   "src": "code"
+   "note": "0x800A24D4-0x800A258C: while 0x800A8724 is 1 (tested on the line-44 pass too, right after it) and the player is strictly inside point 4's box: COM 153 in box 200, end 0x80, the word becomes -2"
   }
  ],
  "cutscenes": [],
@@ -151,13 +332,16 @@
   "next_mission": null
  },
  "unsure": [
-  "Outline: built from missions.md \"How each mission is won\" (every-tick hook read) and the data half; delays, radio timing and cutscene contents still to read.",
-  "Exit box limits: x -4,768..-2,976, y -1,780..12, z -9,536..-7,232 (from the point)."
+  "Player start: placement 0 (guess, as on every mission).",
+  "The library routines the two AC kinds run (biped state routine, weapons) are read in enemy-ac.md, not again here.",
+  "Placements 1 and 2 (type 0, beside the start and at Evil Kiss's ledge) are used by nothing in the module; what the engine does with type-0 placements other than 0 is not followed here.",
+  "No failure of its own: the module starts no clock and asks for no failed end, so the only ways to fail are the engine's AC destroyed (COM 155, 0x200) and out of area (COM 157, 0x101), spec §3.6. "
  ],
  "src": {
   "objectives": "code",
-  "events": "code (missions.md)",
-  "units": "code (survey) + data",
+  "events": "code (read in full, chat 4r)",
+  "units": "code + data",
+  "points": "code + data",
   "player": "guess"
  }
 }
