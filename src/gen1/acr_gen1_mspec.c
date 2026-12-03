@@ -554,6 +554,35 @@ int acr_gen1_mspec_parse(const char *json, size_t len, acr_gen1_mspec *out, char
                     }
                 }
             }
+            else if (kind >= 0 && tok_is(&r, kind, "hull_smoke") && get(&r, k, "pieces") >= 0 &&
+                     t[get(&r, k, "pieces")].type == JSMN_ARRAY) {
+                const int ps = get(&r, k, "pieces");
+                out->hull.small_ticks = (uint8_t)tok_int(&r, get(&r, k, "small_ticks"), 41);
+                out->hull.small_every = (uint8_t)tok_int(&r, get(&r, k, "small_every"), 4);
+                out->hull.small_reach = (int16_t)tok_int(&r, get(&r, k, "small_reach"), 500);
+                out->hull.smoke_every = (uint8_t)tok_int(&r, get(&r, k, "smoke_every"), 5);
+                out->hull.big_sound = (int16_t)tok_int(&r, get(&r, k, "big_sound"), -1);
+                if (!out->hull.small_every) out->hull.small_every = 1;
+                if (!out->hull.smoke_every) out->hull.smoke_every = 1;
+                int pc = ps + 1;
+                for (int j = 0; j < t[ps].size; ++j, pc = skip(&r, pc)) {
+                    if (out->hull.pieces >= ACR_GEN1_MSPEC_HULL) break;
+                    const int pts = get(&r, pc, "points");
+                    const long sec = tok_int(&r, get(&r, pc, "section"), -1);
+                    if (sec < 0) continue;
+                    out->hull.piece[out->hull.pieces].section = (int16_t)sec;
+                    uint8_t n = 0;
+                    if (pts >= 0 && t[pts].type == JSMN_ARRAY) {
+                        int e2 = pts + 1;
+                        for (int q = 0; q < t[pts].size && n < ACR_GEN1_MSPEC_HULL_POINTS; ++q, e2 = skip(&r, e2)) {
+                            const long pn = tok_int(&r, e2, -1);
+                            if (pn >= 0 && pn < ACR_GEN1_POINTS) out->hull.piece[out->hull.pieces].point[n++] = (uint8_t)pn;
+                        }
+                    }
+                    out->hull.piece[out->hull.pieces].points = n;
+                    ++out->hull.pieces;
+                }
+            }
             else if (kind >= 0) { char name[24]; tok_str(&r, kind, name, sizeof name); note(&r, "fx:", name); }
         }
     }
@@ -1301,6 +1330,16 @@ void acr_gen1_mspec_tick(acr_gen1_battle *b) {
     }
     spawn_by_section(b);
     watchers_tick(b);
+    /* Hull pieces ("hull_smoke"): the tick each broke, for the platform's
+     * explosions and smoke (fx.c); the large one's sound when the small
+     * ones are over. */
+    for (int k = 0; k < s->hull.pieces && k < ACR_GEN1_MSPEC_HULL; ++k) {
+        if (!run->hull_broke[k]) {
+            const int br = acr_gen1_breakable_find(&b->gim, s->hull.piece[k].section);
+            if (br >= 0 && b->gim.breakable[br].hp <= 0) run->hull_broke[k] = run->tick + 1;
+        } else if (run->tick + 1 - run->hull_broke[k] == s->hull.small_ticks && s->hull.big_sound >= 0)
+            post(run, ACR_MSO_SOUND, s->hull.big_sound);
+    }
     /* Destroyed guns keep smoking (an effects entry "smoke_emitter"). */
     if (s->smoke_wrecks)
         for (int u = 0; u < b->units; ++u)

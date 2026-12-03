@@ -894,6 +894,56 @@ void fx_update(const acr_gen1_battle *b, uint64_t now_ns) {
         }
     }
 
+    /* A mission's hull pieces that broke (a spec's "hull_smoke"; mission 1's
+     * hook, 0x8008CBC0 / 0x8008D56C and the smoke of table 0x800AC0D0): small
+     * explosions, one every `small_every`th tick within `small_reach` of the
+     * piece's first point, for `small_ticks` ticks; then a large one; from
+     * then on a smoke puff from each of its points every `smoke_every`
+     * ticks. The piece itself stays (acr_gen1_breakable.stays). Sizes are
+     * matched by eye; the large one's blast isn't played. */
+    {
+        static uint32_t hull_tick;
+        const acr_gen1_mspec *sp = b->mission.run.on ? b->mission.spec : NULL;
+        const acr_gen1_mspec_run *run = &b->mission.run;
+        const acr_gen1_sections *ss = b->mission.sections;
+        if (!sp || !sp->hull.pieces || !ss) hull_tick = 0;
+        else {
+            if (run->tick < hull_tick) hull_tick = run->tick;                 /* a new mission */
+            if (run->tick - hull_tick > 44) hull_tick = run->tick - 44;       /* nothing drawn for a while: not all at once */
+            for (uint32_t t = hull_tick + 1; t <= run->tick; ++t)
+                for (int k = 0; k < sp->hull.pieces && k < ACR_GEN1_MSPEC_HULL; ++k) {
+                    if (!run->hull_broke[k] || t + 1 < run->hull_broke[k] || !sp->hull.piece[k].points) continue;
+                    const uint32_t age = t + 1 - run->hull_broke[k];          /* ticks since it broke */
+                    const acr_gen1_point *first = &ss->point[sp->hull.piece[k].point[0]];
+                    if (!first->used) continue;
+                    const float c[3] = { (float)ACR_GX(first->pos[0]), -(float)first->pos[1], (float)first->pos[2] };
+                    if (age < sp->hull.small_ticks) {
+                        if (age % sp->hull.small_every) continue;
+                        const float reach = (float)sp->hull.small_reach;
+                        const float q[3] = { c[0] + (rnd() * 2 - 1) * reach, c[1] + rnd() * reach * 0.3f,
+                                             c[2] + (rnd() * 2 - 1) * reach };
+                        explosion(q, 1.2f + rnd() * 0.5f, 0);
+                    } else if (age == sp->hull.small_ticks) {
+                        explosion(c, 4.5f, 0);
+                        for (int n = 0; n < 4; ++n) {
+                            const float q[3] = { c[0] + (rnd() * 2 - 1) * 350, c[1] + rnd() * 200, c[2] + (rnd() * 2 - 1) * 350 };
+                            explosion(q, 2.4f + rnd(), (float)(n + 1) * 90.0f);
+                        }
+                    } else if (age % sp->hull.smoke_every == 0) {
+                        for (int n = 0; n < sp->hull.piece[k].points; ++n) {
+                            const acr_gen1_point *pt = &ss->point[sp->hull.piece[k].point[n]];
+                            if (!pt->used) continue;
+                            const float q[3] = { (float)ACR_GX(pt->pos[0]) + (rnd() - 0.5f) * 60.0f, -(float)pt->pos[1],
+                                                 (float)pt->pos[2] + (rnd() - 0.5f) * 60.0f };
+                            part *m = spawn(SH_SMOKE, 1, B_SEMI, q, 1800, 120, 400, 70, 66, 62, 140);
+                            m->spin = rnd() * 6.283f; m->rise = 0.12f;
+                        }
+                    }
+                }
+            hull_tick = run->tick;
+        }
+    }
+
     /* Smoke and burn from hits (WR-RS7, WG-FGI-00; acr_gen1_battle.h,
      * ACR_GEN1_UNIT_BURN_SHIFT). Per step 0x8007E6A8: while smoking, one smoke
      * sprite (0x11C + rand & 3) the size of the smaller of the unit's width

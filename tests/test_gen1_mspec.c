@@ -217,7 +217,12 @@ static void test_m1_heli(void) {
 static void test_m1_pieces(void) {
     EXPECT(acr_gen1_sections_parse(k_m1_secs, &secs) == 3);
     EXPECT(load(1) && spec.full && spec.events == 10);
-    EXPECT(spec.notes == 2);                 /* looks only: the hull's explosions and smoke, cutscene 1's hook */
+    EXPECT(spec.notes == 1);                 /* a look only: cutscene 1's hook (the hull's explosions and smoke are drawn) */
+    EXPECT(spec.hull.pieces == 3 && spec.hull.piece[0].section == 56 && spec.hull.piece[0].points == 5 &&
+           spec.hull.piece[0].point[0] == 9 && spec.hull.piece[1].section == 55 && spec.hull.piece[1].points == 6 &&
+           spec.hull.piece[2].section == 54 && spec.hull.piece[2].point[5] == 27 &&
+           spec.hull.small_ticks == 41 && spec.hull.small_every == 4 && spec.hull.small_reach == 500 &&
+           spec.hull.smoke_every == 5 && spec.hull.big_sound == 17);
     EXPECT(spec.rides_lift == 58 && spec.steer.on && spec.steer.ships == 2 && spec.steer.toward == 55 &&
            spec.steer.top == 10 && spec.steer.after == 30 && spec.steer.push == 3 && spec.steer.jitter == 500);
     EXPECT(spec.cuts == 2 && spec.cut[0].radios == 3 && spec.cut[0].secs == 2 && spec.cut[1].radios == 1);
@@ -339,6 +344,23 @@ static void test_m1_pieces(void) {
     EXPECT(!b.mission.end_ticks);
     m1_step(2);
     EXPECT(b.mission.end_ticks && (b.mission.flags & ACR_GEN1_MISSION_FAIL) && said(158));
+
+    /* The hull's look ("hull_smoke" with "pieces"): the tick a piece broke is
+     * kept for the platform's explosions and smoke; the large one's sound
+     * comes when the small ones are over (41 ticks). A piece that still
+     * stands: nothing. The middle piece: the mission goes on. */
+    m1_setup();
+    m1_step(100);
+    EXPECT(!b.mission.run.hull_broke[0] && !b.mission.run.hull_broke[1] && !b.mission.run.hull_broke[2]);
+    const int32_t at55[3] = { 0, -100, 0 };
+    acr_gen1_gimmicks_hit(&b.gim, at55, 100, 30000);
+    m1_step(1);
+    const uint32_t broke = b.mission.run.hull_broke[1];
+    EXPECT(broke && broke <= b.mission.run.tick + 1 && !b.mission.run.hull_broke[0] && !b.mission.run.hull_broke[2]);
+    m1_step(38);
+    EXPECT(!saw_out(ACR_MSO_SOUND, 17));
+    m1_step(4);
+    EXPECT(saw_out(ACR_MSO_SOUND, 17) && b.mission.run.hull_broke[1] == broke && !b.mission.end_ticks);
 }
 
 /* What flying the real map found (chat 4i), on a made-up map with the game's

@@ -396,8 +396,9 @@ with switches to destroy units, break a section or move the player, is a patch k
 ### Mission 1 is full (chat 4i, 2026-12-02)
 
 `data/missions/moa/moa-m01.json` is the copy of ACG1PLUS's spec (its PR on top of #60), `detail: "full"`: Defend
-Submarine plays from it. `acr-mspec-check moa` lists two looks it doesn't play (`fx:hull_smoke`,
-`skip:cutscene hook`). The hand-written map 1 rules in `acr_gen1_mission.c` stay for `ACR_MISSION_SPECS=off`.
+Submarine plays from it. `acr-mspec-check moa` listed two looks it didn't play (`fx:hull_smoke`,
+`skip:cutscene hook`); since the same night the hull's look is drawn ("The hull's explosions and smoke" below) and
+only the cutscene hook is listed. The hand-written map 1 rules in `acr_gen1_mission.c` stay for `ACR_MISSION_SPECS=off`.
 Tests: `test_m1_pieces` now flies the spec that ships on its made-up map (start, cruiser, wrecks, picker, the win,
 the fall, the hull); `test_m1_real_map_rules` the four real-map rules. Play-test list: `PLAYTEST-m01.md`.
 
@@ -406,8 +407,8 @@ when two come true on the same tick (the fall, then the hull, then the win: `0x8
 hull carries `"broken": "stays"`.
 
 Not played in mission 1 (each is in the spec or in `enemy-units.md`):
-- The broken hull's explosions and smoke, and the **blast** of its large explosion (attack 5,000; its reach isn't
-  decoded, so who it would hurt is open). Cutscene 1's own explosions and its fade to white.
+- The **blast** of the broken hull's large explosion (attack 5,000; its reach isn't decoded, so who it would hurt
+  is open). Cutscene 1's own explosions and its fade to white.
 - The films themselves: the intro's three camera shots and the 300 ticks of the submarine going down. After the
   hull is lost ACR waits the usual 100 ticks with COM 158 instead.
 - The camera held above the water after a fall, and the AC's "wading" byte while its feet are under y 0
@@ -416,3 +417,40 @@ Not played in mission 1 (each is in the spec or in `enemy-units.md`):
 - Message 8 to helicopters outside area box 1 (who sets their bit 0x100 isn't found).
 - The lift is locked for the fight (owner decision); on the disc its handler would still flip it for a player
   who can send it a "use" (`0x800A4570`).
+
+### The hull's explosions and smoke (2026-12-02, night)
+
+The spec's `hull_smoke` effect is drawn when its entry has the numbers the runner reads. ACR's copy of the spec
+has them; **ACG1PLUS's copy needs the same keys** (hand to the ACG1P chat), taken from the spec's own gimmick
+note (hook tables `0x800AC0B8` / `0x800AC0D0`):
+
+```
+"pieces": [{"section": 56, "points": [9, 14, 15, 16, 17]},
+           {"section": 55, "points": [10, 18, 19, 20, 21, 22]},
+           {"section": 54, "points": [11, 23, 24, 25, 26, 27]}],
+"small_ticks": 41, "small_every": 4, "small_reach": 500, "smoke_every": 5, "big_sound": 17
+```
+
+Each piece's first point is where its explosions are; all of them smoke. Checked against the import: every
+listed point lies on its own piece (points 9 / 10 / 11 at game x 5,988 / 7,576 / 9,598).
+
+- Runner (`acr_gen1_mspec.c`): `run->hull_broke[k]` keeps the tick + 1 piece k's breakable reached 0; when the
+  small explosions are over it posts the large one's sound (`ACR_MSO_SOUND` 17: logged, like the other sounds).
+- Platform (`fx.c`, beside the wreck smoke): for `small_ticks` ticks a small explosion every `small_every`th tick
+  within `small_reach` of the first point; then a large one; then a smoke puff from each point every
+  `smoke_every` ticks (the wreck smoke's puff). Driven by the mission's tick; sizes matched by eye.
+- An entry without `"pieces"` still reads and plays; it is then a look that isn't drawn (`fx:hull_smoke`, in the
+  checker's cosmetic list).
+- Not played: the large explosion's blast.
+- Tests: `test_m1_pieces` (the shipped spec's numbers; a piece broken -> its tick kept, the sound 41 ticks on, the
+  other pieces untouched). Seen with no screen on the real map: the middle piece broken, the deck still there,
+  smoke rising from it, the sound cue in the log.
+
+### Test switches for flying a spec mission (2026-12-02, night)
+
+In `main.c`, for checks with no screen (`claude/headless-testing.md`) or from a terminal:
+`ACR_MISSION_WATCH=1` (once a second: the section the player is in, the one stood on, the feet against the floor,
+the radio line up), `ACR_UNITS_DOWN_AT=<ms>` (destroys the enemy units then in the fight; counts from the moment
+the player gets the controls, so it reaches units the script makes after the start, which `ACR_UNITS_DOWN=1`
+misses), `ACR_BREAK_AREA=<ms>:<game area>` (a hit of all its points on that breakable, through
+`acr_gen1_gimmicks_hit`), `ACR_HOLD_FOR=<ms>` (lets `ACR_HOLD`'s controls go: walk a little, then stand).

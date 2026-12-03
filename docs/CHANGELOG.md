@@ -2,6 +2,29 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-02: Defend Submarine: a destroyed hull part explodes and smokes
+
+**Why.** The one look chat 4i's mission 1 left undrawn (`fx:hull_smoke`). Without it nothing on screen tells you
+a part of the submarine has been lost: the part stays where it is, as on the disc.
+
+**Now.** When one of the hull's three parts is destroyed: small explosions around it for 41 ticks (one every 4th
+tick within 500 of the part's first point), a large one with its sound cue, then smoke from the part's points
+every 5 ticks for the rest of the fight. The spec's `hull_smoke` entry carries the numbers (`"pieces"` and five
+more keys; ACG1PLUS's copy needs them too), `run->hull_broke` keeps when each part broke, `fx.c` draws it.
+Details: `docs/missions/RUNNER.md`, "The hull's explosions and smoke".
+
+**Also.** Four test switches for flying a spec mission with no screen: `ACR_MISSION_WATCH`, `ACR_UNITS_DOWN_AT`,
+`ACR_BREAK_AREA`, `ACR_HOLD_FOR` (docs/MISSIONS.md, "Testing aids"). The unit table's eight "missing initializer"
+warnings are gone.
+
+**Seen** (headless, the real map, on top of chat 4i's fixes): the guns destroyed -> the two repair lines -> the
+win standing on the deck; the middle part destroyed -> the deck still there, smoke rising from it, the sound cue
+logged. `ctest` 42/42. **Not checked:** on a real device; the sizes are by eye; the big explosion's blast isn't
+played (its reach isn't read) and its sound isn't heard yet.
+
+**Way back.** Revert this change. The look alone: take `"pieces"` out of the `hull_smoke` entry in
+`data/missions/moa/moa-m01.json` (the mission plays the same, without the look).
+
 ## 2026-12-02: Defend Submarine (mission 1) plays from its spec (chat 4i)
 
 **Why.** The last step of mission 1: its spec, read in full in chat 4g and built in chats 4h and 4i, is copied
