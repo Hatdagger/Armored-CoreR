@@ -768,7 +768,7 @@ static int wave_type(const acr_gen1_weapon *w) {
 
 /* One blade wave shot along yaw `dir` (see ACR_GEN1_WAVE_TICK). */
 static void spawn_wave(acr_gen1_battle *b, int i, int blade, uint16_t dir, uint16_t attack, uint8_t impact,
-                       int energy, int32_t speed, int32_t range) {
+                       int energy, int32_t speed, int32_t range, uint8_t rec) {
     acr_gen1_shot *s = free_shot(b);
     if (!s) return;
     int32_t m[3], fx, fz;
@@ -787,6 +787,7 @@ static void spawn_wave(acr_gen1_battle *b, int i, int blade, uint16_t dir, uint1
     s->wave_energy = (uint8_t)energy;
     s->wave_speed = speed;
     s->wave_range = range;
+    s->wave_rec = rec;
 }
 
 static void blade_wave(acr_gen1_battle *b, int i, int blade) {
@@ -802,13 +803,13 @@ static void blade_wave(acr_gen1_battle *b, int i, int blade) {
     f->wave_armed = 0;
     const uint16_t yaw = f->ac.yaw;
     switch (type) {
-    case 0: spawn_wave(b, i, blade, yaw, 1024, 16, 0, 360, 3600); break;
-    case 1: spawn_wave(b, i, blade, yaw, 1792, 16, 0, 360, 3600); break;
+    case 0: spawn_wave(b, i, blade, yaw, 1024, 16, 0, 360, 3600, 7); break;
+    case 1: spawn_wave(b, i, blade, yaw, 1792, 16, 0, 360, 3600, 7); break;
     case 2:
-        for (int k = -1; k <= 1; ++k) spawn_wave(b, i, blade, (uint16_t)((yaw + k * 128) & 4095), 1024, 16, 0, 360, 3600);
+        for (int k = -1; k <= 1; ++k) spawn_wave(b, i, blade, (uint16_t)((yaw + k * 128) & 4095), 1024, 16, 0, 360, 3600, 7);
         break;
-    case 3: spawn_wave(b, i, blade, yaw, 5120, 32, 0, 600, 10000); break;
-    default: spawn_wave(b, i, blade, yaw, w->attack, w->impact, w->energy, 360, 3600); break;
+    case 3: spawn_wave(b, i, blade, yaw, 5120, 32, 0, 600, 10000, 6); break;
+    default: spawn_wave(b, i, blade, yaw, w->attack, w->impact, w->energy, 360, 3600, 11); break;
     }
 }
 
@@ -1847,12 +1848,37 @@ static void bodies_step(acr_gen1_battle *b);
 
 /* Explosion records 0, 5 and 18 (PP 0x8008AA50, MoA 0x8009332C: +2 / +4 /
  * +6 / +8, byte 1): start scale, growth, its change a tick, falloff, life. */
-static const struct { uint8_t rec; int16_t start, growth, change, falloff; uint8_t life; } k_blast[4] = {
+static const struct { uint8_t rec; int16_t start, growth, change, falloff; uint8_t life; } k_blast[5] = {
     { 0, 100, 512, -26, 9000, 15 },      /* #0: WG-PB26, AW-DC/2, the timed shells */
     { 5, 100, 400, -40, 4600, 10 },      /* #5: medium model shots; missile flight kinds 2-4 (#11, AW-XC65's, the same) */
     { 18, 200, 1000, -29, 15000, 20 },   /* #18: missile flight kind 5 (WM-AT) */
     { 10, 100, 300, -40, 2200, 5 },      /* #10: WM-X15-EX's bombs (docs/research/gen1-explosions.md) */
+    { 17, 100, 400, -40, 4600, 10 },     /* #17: MOONLIGHT's wave (#5's numbers, model 61) */
 };
+
+/* A blade wave's blast (header: Blade waves): record 0 for C records 7 and
+ * 11, 17 for MOONLIGHT; attack / 8, impact / 4; never the owner. */
+static void spawn_wave_blast(acr_gen1_battle *b, const acr_gen1_shot *s, int32_t x, int32_t y, int32_t z) {
+    acr_gen1_blast *bl = NULL;
+    for (int k = 0; k < ACR_GEN1_MAX_BLASTS; ++k) if (!b->blast[k].active) { bl = &b->blast[k]; break; }
+    if (!bl) return;
+    const int r = s->wave_rec == 6 ? 4 : 0;
+    memset(bl, 0, sizeof *bl);
+    bl->active = 1;
+    bl->owner = s->owner;
+    bl->x = x; bl->y = y; bl->z = z;
+    bl->scale = k_blast[r].start;
+    bl->growth = k_blast[r].growth;
+    bl->change = k_blast[r].change;
+    bl->falloff = k_blast[r].falloff;
+    bl->life = k_blast[r].life;
+    bl->energy = s->wave_energy;
+    bl->rec = k_blast[r].rec;
+    bl->burst = 1;
+    bl->attack = (uint16_t)(s->attack >> 3);
+    bl->impact = (uint8_t)(s->wave_impact >> 2);
+    if (s->owner < ACR_GEN1_MAX_FIGHTERS) bl->fmask = (uint8_t)(1u << s->owner);
+}
 
 /* A blast where a shot ended. Model shots and timed shells by their
  * weapon's record. Missiles of flight kinds 2-7 (the large, multi,
@@ -2065,18 +2091,21 @@ static void shots_step(acr_gen1_battle *b, int ticks) {
             /* Into the floor: a blast; out of range: only a timed shell's
              * fuse ends in one (a model shot that meets nothing just goes). */
             if (w && (s->y > 0 || w->timed)) spawn_blast(b, s->owner, w, s, s->x, s->y > 0 ? 0 : s->y, s->z);
+            else if (s->wave && s->y > 0) spawn_wave_blast(b, s, s->x, 0, s->z);
             s->active = 0;
         }
         /* AW-XC65's blast (#11) is for walls and the floor only. */
         const int ac_first = hits_ac && !(hits_wall && wall_t < target_t);
-        if (was_active && !s->active && w && (hits_ac || hits_wall) && !(ac_first && w->blast == 11 && !s->missile)) {
+        if (was_active && !s->active && (w || s->wave) && (hits_ac || hits_wall) &&
+            !(w && ac_first && w->blast == 11 && !s->missile)) {
             int32_t ex = s->x, ey = s->y, ez = s->z;
             if (hits_wall && !(hits_ac && target_t <= wall_t)) {     /* where it met the wall */
                 ex = x0 + (int32_t)((int64_t)(s->x - x0) * wall_t / 1024);
                 ey = y0 + (int32_t)((int64_t)(s->y - y0) * wall_t / 1024);
                 ez = z0 + (int32_t)((int64_t)(s->z - z0) * wall_t / 1024);
             }
-            spawn_blast(b, s->owner, w, s, ex, ey, ez);
+            if (w) spawn_blast(b, s->owner, w, s, ex, ey, ez);
+            else spawn_wave_blast(b, s, ex, ey, ez);
         }
         if (was_active && !s->active) {
             if (hits_ac && !(hits_wall && wall_t < target_t)) shot_end_note(b, s, ACR_GEN1_END_HIT, target, s->x, s->y, s->z);

@@ -211,7 +211,7 @@ static int export_atlas(const char *unpacked_dir, const char *out_dir) {
         if (f) {
             fprintf(f, "# Missiles and model shots (VS 0x80093114, 0x80092C20), from your disc by acr-import.\n"
                        "# m flight-kind model exhaust-sprite exhaust-size\n"
-                       "# c record model scale rigid light light-rgb hit-flash blast flare  (c v2)\n");
+                       "# c record model scale rigid light light-rgb hit-flash blast flare  (c v3)\n");
             for (unsigned k = 0; k < 13; ++k) {
                 const uint8_t *e = vs + ft + 40 * k;
                 if (!u16(e) || e[0x17] < 40 || e[0x17] > 71) continue;      /* empty rows (6, 7) */
@@ -243,14 +243,21 @@ static int pic_at(unsigned clut, unsigned tp, unsigned u, unsigned v, char file[
     const unsigned tx = (tp & 15) * 64, ty = ((tp >> 4) & 1) * 256, mode = (tp >> 7) & 3;
     const unsigned per = mode == 0 ? 4 : 2;           /* texels per VRAM word */
     const unsigned cx = (clut & 63) * 16, cy = clut >> 6;
+    /* Pass 0: a picture whose own palette is `clut` (several pictures load
+     * to the same VRAM spot with their own palettes: RTIM 61's 13 and 23,
+     * the explosion fire, red and blue; 2026-12-03). Pass 1: any picture
+     * there, its first palette row. */
+    for (int pass = 0; pass < 2; ++pass)
     for (unsigned k = 0; k < g_npics; ++k) {
         const fx_pic *pc = &g_pics[k];
         const unsigned ppw = pc->bpp == 0 ? 4 : 2;
         if (ppw != per) continue;
         const unsigned wx = tx + u / per, wy = ty + v;
         if (wx < pc->vx || wx >= pc->vx + pc->words || wy < pc->vy || wy >= pc->vy + pc->h) continue;
+        const int own = cx == pc->cx && cy >= pc->cy && cy < pc->cy + pc->rows;
+        if (!pass && !own) continue;
         unsigned row = 0;
-        if (cx == pc->cx && cy >= pc->cy && cy < pc->cy + pc->rows) row = cy - pc->cy;
+        if (own) row = cy - pc->cy;
         if (row) snprintf(file, 32, "fx-%02u-%u.png", pc->index, row);
         else snprintf(file, 32, "fx-%02u.png", pc->index);
         *px = (tx - pc->vx) * per + u;

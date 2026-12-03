@@ -2,6 +2,33 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-03: Blade waves in their blade's colour, and they explode
+
+**Why.** Owner: each wave is the colour of its blade, and the waves explode; the explosion is a big part of the
+attack. Mapped from the MoA code: `docs/research/gen1-blade-waves.md`.
+
+**What changed.**
+- Fight (`acr_gen1_battle.c`, `.h`): a wave that hits an AC, a wall or the floor bursts like a model shot:
+  explosion record 0 (the big one) for LS-2001 / 200G / 3303 / 1000W, record 17 for MOONLIGHT (#5's size),
+  with a splash of attack / 8 and impact / 4. The swinging AC is never caught in its own wave's burst. A wave
+  that runs out of range just goes. New shot field `wave_rec`. `ACR_REPLAY_RULES` 34 (old replays don't play).
+  Test: LS-1000W up close now takes a little more than 246 (the burst), the swinging AC nothing.
+- Effects (`fx.c`): waves take their blade's colour from the disc table (`0x80051DF4`): LS-2001 purple-pink,
+  LS-200G green, LS-3303 yellow, MOONLIGHT blue, LS-1000W red, dimming 4 a tick as in the game. The blade
+  beam uses the same colours (replaces the by-eye table: LS-200G was light blue, LS-1000W red-orange).
+  MOONLIGHT's burst draws as the blue fire sphere (model 61).
+- Import (`acr_hud_moa.c`): an effect model takes the picture whose own palette it uses when several share a
+  VRAM spot. Changes model 61 (blue fire, was red), and **models 56 and 65** (WC-IR24 / WC-01QL / AW-XC5500
+  bolts and WX-C/4) from the orange fire picture `fx-10` to `fx-21` (white-violet), which is what VRAM holds for
+  their palette: to check against the original. `shots.txt` marker "(c v3)": every import re-exports the effect
+  pictures on the next start (mail line BLADE WAVE LOOKS).
+
+Not done: MOONLIGHT's 15 sparks and smoke trail; the beam's own palettes (RTIM 61 TIMs 17-21, not yet tied to
+the beam mesh). Not checked on screen.
+
+**Way back.** Revert this PR. To keep the colours but drop the bursts, remove the `spawn_wave_blast` calls in
+`shots_step` and set `ACR_REPLAY_RULES` back to 33 (and `GOLDEN_RULES` in `tests/test_replay.c`).
+
 ## 2026-12-03: Blade waves look like the original's
 
 **Why.** Owner: a fired blade wave looked like a regular shot. The mapping was done (the wave spawns through the C

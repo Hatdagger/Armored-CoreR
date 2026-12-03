@@ -1352,7 +1352,12 @@ int main(void) {
             wb.f[0].weapons = 1; wb.f[0].weapon[0] = blade(); strcpy(wb.f[0].weapon[0].name, "LS-1000W");
             acr_gen1_battle_step(&wb, none, sw);
             for (int t = 0; t < 60; ++t) acr_gen1_battle_step(&wb, none, na2);
-            EXPECT(wb.f[1].ap_max - wb.f[1].ap == 246);
+            /* 2026-12-03: the wave bursts on the AC (record 0) and the
+             * burst adds a splash of attack / 8, so a little more than 246. */
+            const int32_t took = wb.f[1].ap_max - wb.f[1].ap, splash = acr_gen1_hit_ap(738 >> 3, wb.f[1].energy_factor);
+            EXPECT(took > 246 && took <= 246 + splash);
+            if (!(took > 246 && took <= 246 + splash)) printf("  LS-1000W wave: took %d (splash up to %d)\n", took, splash);
+            EXPECT(wb.f[0].ap == wb.f[0].ap_max);           /* never its own blast */
         }
         /* Locks are dropped when the swing ends. */
         setup(&wb, 5000);
