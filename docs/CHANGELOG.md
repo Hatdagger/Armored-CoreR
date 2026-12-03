@@ -2,6 +2,33 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-02: Two hubs: player 2 can start co-op fights (multiplayer step 5, part 3)
+
+**Why.** Part 2 let only player 1 start an Arena fight or mission together; the partner step refused it for
+player 2.
+
+**Now.**
+- Player 2 picks an Arena fight or mission, WAIT FOR PARTNER; player 1 presses READY on the pinned listing;
+  the split screen co-op starts on player 2's frame. Player 2's save leads (as the picker's does online):
+  player 2's AC starts in front, player 1's behind; player 2 gets the report, player 1's result settles on
+  their own save.
+- `g_split_flip` (main.c): fighter 0 is player 2's AC. Player -> fighter is `player ^ flip` for pad and
+  keyboard presses (`who`, `ctl[]` swapped to fighter order; the keyboard and each CONTROLS layout stay
+  with their player), the panes (player 1 still on the left), each player's sound, and leaving
+  (`g_split_left[]` / `g_split_quit_ap[]` are now by fighter). Off whenever player 1 leads, so nothing
+  changes there.
+- `hub2_together` remembers the picker's side (side + 1): before, a READY to player 2's offer would have been
+  read and dropped on player 1's frame. Dropped if the picker has left ARENA / MISSIONS by then.
+- "PLAYER 1 STARTS CO-OP FIGHTS FOR NOW." removed from the partner step.
+- `ACR_HOLD` (testing) holds player 1's controls (fighter 1 when player 2 leads; unchanged otherwise).
+
+**Seen on screen** (headless): player 2's mission offer -> player 1's pinned READY -> co-op fight with player 1
+left, player 2 right; player 1's held boost moves the left pane's AC; auto-won: report for player 2, COMPLETED
+and reward on player 1's save; player 2 leaving mid-fight leaves player 1's view full screen. Player 1 leading
+re-run: unchanged. Not seen: Arena (no Arena data in the test import), real controllers.
+
+**Revert.** Revert this commit: player 2's WAIT FOR PARTNER is refused again (part 2's behaviour).
+
 ## 2026-12-02: Two hubs: versus and co-op by invite; menu screens serve the link (step 5, part 2)
 
 **Why.** Part 1 gave each player a hub; this lets them fight together from there, with step 4's invites.

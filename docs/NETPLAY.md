@@ -345,8 +345,15 @@ pane (half the window wide, 4:3 or wider, player 1 left), on their own save.
   hub's code (`hub2_go` -> `MODE_SPLIT`, `SM_VERSUS_GO`), with the picker's stage and time limit. Player 1's
   Arena fight / mission: player 2's READY becomes the partner step's "together" (`hub2_together`), then the
   usual split screen co-op. Afterwards each is back on their own screens, each result on their own save.
-- Not yet: player 2 starting a co-op fight (the partner step says so; GO SOLO works), Rogue Arena together
-  (step 6), player 2 on a second monitor.
+- Either player can start an Arena fight / mission together (part 3). The fight runs on the picker's frame
+  with the picker's save as the main one (`p2_swap` already arranges that), so when player 2 picks, fighter 0
+  is player 2's AC and fighter 1 player 1's. `g_split_flip` maps player -> fighter (`player ^ flip`) where the
+  fight meets the players: the pads and keyboard (`who`, `ctl[]` is by fighter after the swap; the keyboard
+  and each CONTROLS layout stay with their player), the panes (`view = vi ^ flip`: player 1 stays left),
+  each player's sound, and leaving (`g_split_left[]` / `g_split_quit_ap[]` are by fighter). Set by the
+  partner step's "together" on player 2's frame (`hub2_together` = the picker's side + 1); cleared when the
+  fight is over. `ACR_HOLD` (testing) is player 1's controls, so it drives fighter 1 then.
+- Not yet: Rogue Arena together (step 6), player 2 on a second monitor.
 - MULTIPLAYER > DISCONNECT (either player) ends it: one hub again, player 1's.
 - `ACR_OLD_SPLIT=1` opens the old shared split hub.
 
@@ -357,7 +364,7 @@ used to go straight to `present` after drawing, so the link was only read in the
 Testing aids: `ACR_HUB_LOG=1` logs each invite message and hub command; `ACR_FAST_CARD=1` stops slow frames
 from holding the loading card (software GL).
 
-Next: player 2 starting co-op fights, the old split hub's code folded in or removed, player 2's screen / sound
+Next: the old split hub's code folded in or removed, player 2's screen / sound
 choices, then step 6 (Rogue Arena on the picker's run).
 
 ## Next

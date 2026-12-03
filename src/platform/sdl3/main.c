@@ -1220,7 +1220,12 @@ static void split_outputs(split_menu *m, SDL_Window *window) {
 }
 static int g_split_vs;             /* a split screen VERSUS fight */
 static Uint64 g_split_vs_quit_at;  /* a player quit the versus fight (they lose): when */
-static int g_split_left[2];        /* this player has left the session */
+/* Two hubs (step 5): player 2 picked the co-op fight, so it runs on their
+ * frame with their save as the main one: fighter 0 is player 2's AC and
+ * fighter 1 player 1's. Controls, panes (player 1 stays on the left) and
+ * "player N left" map player -> fighter through this (player ^ flip). */
+static int g_split_flip;
+static int g_split_left[2];        /* this fighter's player has left the session (fighter index) */
 static int g_fight_song_again;     /* a rematch: start a fight song again */
 static int32_t g_split_quit_ap[2]; /* co-op: their AP when they quit (their repair bill) */
 static int g_split_garage = -1;    /* the hub's garage is open for this player */
@@ -2550,7 +2555,7 @@ int main(int argc, char **argv) {
     static int hub2_end = 0;         /* DISCONNECT: the session ends at the next frame's top */
     static int hub2_go = 0, hub2_go_stage = 0, hub2_go_rules = 0;   /* a versus was launched: start it (player 1's frame) */
     static int hub2_vs_go = 0;       /* ... its split screen fight is built this frame */
-    static int hub2_together = 0;    /* player 1's Arena fight / mission: player 2 said READY */
+    static int hub2_together = 0;    /* an Arena fight / mission, partner said READY: the picker's side + 1 */
     static net_menu nmenu;
     static split_menu smenu;
     static save_list slist;
@@ -2887,9 +2892,11 @@ int main(int argc, char **argv) {
                                        k_ == ACR_INVITE_MISSION ? "> PARTNER: MISSION" : ""); \
             } while (0)
         if (hub2_view) { pads[0] = hub2_pads[0]; pads[1] = hub2_pads[1]; hub2_view = 0; }   /* the real controllers again */
+        if (!g_hubs2) g_split_flip = 0;
         if (g_hubs2 && hub2_end) {   /* the session ends: one hub again, player 1's */
             if (g_hub_side == 1) HUB2_SWITCH();
             hub2_end = 0;
+            g_split_flip = 0;
             g_hubs2 = 0;
             g_hub_pane[2] = 0;
             g_script_only = -1;
@@ -2911,11 +2918,13 @@ int main(int argc, char **argv) {
             static int was_two_fight_;
             int two_fight_ = mode == MODE_FIGHT && (g_split_vs || g_split_coop);
             if (was_two_fight_ && mode != MODE_FIGHT) {   /* back from a fight together: each to their own hub screens */
-                g_split_session = 0; g_split_coop = 0; g_split_vs = 0;
+                g_split_session = 0; g_split_coop = 0; g_split_vs = 0; g_split_flip = 0;
                 g_split_left[0] = g_split_left[1] = 0;
                 if (mode == MODE_SPLIT) { mode = 0; gui.screen = 0; }
             }
             was_two_fight_ = two_fight_;
+            /* a READY that came as the picker left their ARENA / MISSIONS screen: dropped */
+            if (hub2_together == g_hub_side + 1 && mode != MODE_ARENA && mode != MODE_MISSIONS) hub2_together = 0;
             if (hub2_go && mode != MODE_FIGHT) {
                 /* A versus was launched: the split screen fight, built on player
                  * 1's frame by the old split hub's code (MODE_SPLIT, below). */
@@ -3126,7 +3135,7 @@ int main(int argc, char **argv) {
                     if (down && e.gbutton.button == SDL_GAMEPAD_BUTTON_START && split_back[w]) { leave_who = w; back_combo = 1; }
                 }
                 if (leave_who >= 0) {
-                    if (!g_split_left[leave_who]) {
+                    if (!g_split_left[leave_who ^ g_split_flip]) {   /* (by fighter) */
                         if (SDL_GetTicks() < split_arm[leave_who]) { split_arm[leave_who] = 0; split_leave[leave_who] = 1; }
                         else {
                             split_arm[leave_who] = SDL_GetTicks() + 2000;
@@ -3280,10 +3289,12 @@ int main(int argc, char **argv) {
                  * test keys and Back + button combinations are only in the
                  * --test build (user, 2026-11-27: they came on by accident).
                  * Back + Start still leaves; Start / Esc pause (above). */
-                const int who = !two_players ? 0 : pads[1] ? (player_of(pads, controls_event_pad(&e), 0) == 1) : 1;
-                if (controls_key_pressed(&e, CK_SWITCH)) switch_pressed[0] = 1;
-                if (controls_key_pressed(&e, CK_BLADE)) blade_pressed[0] = 1;
-                if (controls_key_pressed(&e, CK_TARGET)) target_pressed[0] = 1;
+                /* pl_: the player whose pad it is (their CONTROLS layout); who: their fighter */
+                const int pl_ = !two_players ? 0 : pads[1] ? (player_of(pads, controls_event_pad(&e), 0) == 1) : 1;
+                const int who = pl_ ^ g_split_flip, kb_ = g_split_flip;   /* the keyboard is player 1's */
+                if (controls_key_pressed(&e, CK_SWITCH)) switch_pressed[kb_] = 1;
+                if (controls_key_pressed(&e, CK_BLADE)) blade_pressed[kb_] = 1;
+                if (controls_key_pressed(&e, CK_TARGET)) target_pressed[kb_] = 1;
                 if (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) {
                     const int btn = e.gbutton.button;
                     if (btn == SDL_GAMEPAD_BUTTON_BACK) { back_held = 1; back_combo = 0; }
@@ -3298,8 +3309,8 @@ int main(int argc, char **argv) {
                     }
                 }
                 if (!back_held && !modern_of(who)) {
-                    if (controls_pressed(&e, who, CT_SWITCH)) switch_pressed[who] = 1;
-                    if (controls_pressed(&e, who, CT_BLADE)) blade_pressed[who] = 1;
+                    if (controls_pressed(&e, pl_, CT_SWITCH)) switch_pressed[who] = 1;
+                    if (controls_pressed(&e, pl_, CT_BLADE)) blade_pressed[who] = 1;
                 }
                 if (e.type == SDL_EVENT_GAMEPAD_BUTTON_UP && e.gbutton.button == SDL_GAMEPAD_BUTTON_BACK) {
                     if (!back_combo) target_pressed[who] = 1;   /* a tap on its own switches target */
@@ -3549,22 +3560,23 @@ int main(int argc, char **argv) {
                 }
             }
         }
-        for (int w = 0; w < 2; ++w) {
+        for (int w = 0; w < 2; ++w) {                        /* w: the player; f: their fighter */
             if (!split_leave[w] || mode != 1) continue;
-            g_split_left[w] = 1;
-            const int other = 1 - w;
+            const int f = w ^ g_split_flip;
+            g_split_left[f] = 1;
+            const int other = 1 - f;
             SDL_Log("split screen: player %d left the fight", w + 1);
             if (g_split_left[other]) {                       /* both gone: the fight ends */
                 if (g_rogue_fight) rogue_give_up = 1;        /* (a menu fight counts as given up) */
                 else split_vs_end = 1;
             } else if (g_split_vs) {                         /* versus: quitting loses the round */
-                g_split_left[w] = 0;
-                if (!round_over) { round_over = 1; round_result = w ? 1 : 2; }
+                g_split_left[f] = 0;
+                if (!round_over) { round_over = 1; round_result = f ? 1 : 2; }
                 g_split_vs_quit_at = SDL_GetTicks();
                 split_note(w ? "PLAYER 2 QUIT. PLAYER 1 WINS." : "PLAYER 1 QUIT. PLAYER 2 WINS.");
             } else {                                         /* co-op: out of the fight, the partner goes on */
-                g_split_quit_ap[w] = battle.f[w].ap;         /* (their bill is figured from this) */
-                battle.f[w].ap = 0;
+                g_split_quit_ap[f] = battle.f[f].ap;         /* (their bill is figured from this) */
+                battle.f[f].ap = 0;
                 split_note(w ? "PLAYER 2 LEFT. PLAYER 1 PLAYS ON." : "PLAYER 1 LEFT. PLAYER 2 PLAYS ON.");
             }
         }
@@ -3790,7 +3802,7 @@ int main(int argc, char **argv) {
                     else arena_result_other(&g_hangar, res2_);
                     hangar_autosave();                           /* (player 2's save always saves itself) */
                     p2_swap();
-                    SDL_Log("split screen co-op: player 2 %s", res2_ == 1 ? "won" : "lost");
+                    SDL_Log("split screen co-op: player %d %s", g_split_flip ? 1 : 2, res2_ == 1 ? "won" : "lost");   /* (the partner's save) */
                 }
                 if (was_mission_) {
                     /* The income and expense report: the player's AP and the
@@ -3903,9 +3915,12 @@ int main(int argc, char **argv) {
                 if (r_ == PG_NONE) { const garage_action ds_ = script_action(); r_ = partner_gate_input(&pgate, g_script_who, ds_); }
                 if (r_ != PG_NONE) pgr = r_;
             }
-            if (hub2_together && g_hubs2 && g_hub_side == 0) {   /* two hubs: player 2 said READY to our fight */
+            if (hub2_together == g_hub_side + 1 && g_hubs2) {   /* two hubs: the partner said READY to our fight */
                 hub2_together = 0;
-                if (pgate.open) { pgate.open = 0; pgr = PG_TOGETHER; g_split_session = 1; }
+                if (pgate.open) {
+                    pgate.open = 0; pgr = PG_TOGETHER; g_split_session = 1;
+                    g_split_flip = g_hub_side == 1;   /* player 2 picked: their frame, their save leads */
+                }
             }
             if (pgr == PG_TOGETHER) {   /* player 2 in (a quick join if they sat out) */
                 p2_ensure();
@@ -3955,8 +3970,6 @@ int main(int argc, char **argv) {
                 partner_gate_open(&pgate, HUB_ON() ? 1 : smenu.joined[1], hub_linked ? "ARENA FIGHT (2V2)" : "ARENA FIGHT");
                 pgate.online = HUB_ON();
                 pgate.local = g_hubs2;
-                if (g_hubs2 && g_hub_side == 1)   /* part 3: the fight with player 2's controls leading */
-                    SDL_strlcpy(pgate.blocked, "PLAYER 1 STARTS CO-OP FIGHTS FOR NOW.", sizeof pgate.blocked);
             }
             if (pgr == PG_TOGETHER || pgr == PG_SOLO) arena_go();
             if (acmd == AC_LEAVE) { mode = g_split_session ? MODE_SPLIT : 0; gui.screen = 0; g_split_coop = 0; }
@@ -4029,8 +4042,6 @@ int main(int argc, char **argv) {
                 partner_gate_open(&pgate, HUB_ON() ? 1 : smenu.joined[1], "MISSION");
                 pgate.online = HUB_ON();
                 pgate.local = g_hubs2;
-                if (g_hubs2 && g_hub_side == 1)
-                    SDL_strlcpy(pgate.blocked, "PLAYER 1 STARTS CO-OP FIGHTS FOR NOW.", sizeof pgate.blocked);
                 /* P4 Altered swaps its opponent mid-fight outside the match: not on rollback yet */
                 if (pgate.online && missions_rule() == ACR_GEN1_OWN_P4_ALTERED)
                     SDL_strlcpy(pgate.blocked, "THIS VARIANT CAN'T BE FLOWN ONLINE YET.", sizeof pgate.blocked);
@@ -4889,7 +4900,7 @@ int main(int argc, char **argv) {
                      * partner step's "together", there. */
                     if (hub_inv.launch.kind == ACR_INVITE_VERSUS) {
                         hub2_go = 1; hub2_go_stage = (int)hub_inv.launch.id; hub2_go_rules = (int)hub_inv.launch.arg;
-                    } else if (hub_inv.launch_mine) hub2_together = 1;
+                    } else if (hub_inv.launch_mine) hub2_together = g_hub_side + 1;   /* on the picker's next frame */
                     vpick.open = 0;
                     hub_offered = 0;
                     SDL_Log("split screen: %s launched (player %d's)", hub_inv.launch.label,
@@ -5482,12 +5493,17 @@ int main(int argc, char **argv) {
             if (pads[1]) ctl[1] = pads[1];
             else { ctl[1] = pads[0]; ctl[0] = NULL; }
         }
+        /* Player 2 leads (g_split_flip): from here ctl[] is by fighter, so
+         * fighter 0 gets player 2's controller; the keyboard and each
+         * CONTROLS layout stay with their player (fl_: fighter 0's player). */
+        const int fl_ = g_split_flip && two_players && !g_net;
+        if (fl_) { SDL_Gamepad *const t_ = ctl[0]; ctl[0] = ctl[1]; ctl[1] = t_; }
         acr_gen1_input in2[ACR_GEN1_MAX_FIGHTERS];
         SDL_zeroa(in2);
         /* Online this PC's player is slot 0 here, whichever player it is. */
         const int mod[2] = { g_net ? modern_of(net_info.local) : modern_of(0), !g_net && modern_of(1) };
-        in2[0] = mod[0] ? read_modern(ctl[0], cruise_on[0]) : read_input(ctl[0], 1, 0);
-        in2[1] = !two_players ? (acr_gen1_input){ 0 } : mod[1] ? read_modern(ctl[1], cruise_on[1]) : read_input(ctl[1], 0, 1);
+        in2[0] = mod[0] ? read_modern(ctl[0], cruise_on[0]) : read_input(ctl[0], !fl_, fl_);
+        in2[1] = !two_players ? (acr_gen1_input){ 0 } : mod[1] ? read_modern(ctl[1], cruise_on[1]) : read_input(ctl[1], fl_, !fl_);
         for (int k = 0; k < 2; ++k) {
             if (!mod[k]) { cruise_on[k] = 0; quick_pressed[k] = lock_pressed[k] = 0; continue; }
             /* Running dry switches the boost toggle off (press circle again after). */
@@ -5511,20 +5527,22 @@ int main(int argc, char **argv) {
             static int blade_done, sw_done;
             SDL_sscanf(hold, "%d,%d,%d,%d,%d,%d,%d,%d:%d:%d:%d", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5], &v[6],
                        &sw[0], &sw[1], &sw[2], &sw[3]);
-            if (sw_done < 4 && sw[sw_done] >= 0 && SDL_GetTicks() >= (Uint64)sw[sw_done]) { switch_pressed[0] = 1; ++sw_done; }
-            in2[0].look = (int8_t)v[6];
-            if (v[5] >= 0 && !blade_done && SDL_GetTicks() >= (Uint64)v[5]) { blade_pressed[0] = 1; blade_done = 1; }
-            in2[0].move = (int8_t)v[0]; in2[0].turn = (int8_t)v[1]; in2[0].strafe = (int8_t)v[2];
-            in2[0].boost = (uint8_t)v[3];
+            /* (player 1's: fighter 1 while player 2 leads a split screen co-op) */
+            if (sw_done < 4 && sw[sw_done] >= 0 && SDL_GetTicks() >= (Uint64)sw[sw_done]) { switch_pressed[fl_] = 1; ++sw_done; }
+            in2[fl_].look = (int8_t)v[6];
+            if (v[5] >= 0 && !blade_done && SDL_GetTicks() >= (Uint64)v[5]) { blade_pressed[fl_] = 1; blade_done = 1; }
+            in2[fl_].move = (int8_t)v[0]; in2[fl_].turn = (int8_t)v[1]; in2[fl_].strafe = (int8_t)v[2];
+            in2[fl_].boost = (uint8_t)v[3];
             hold_fire = v[4] == 2 ? (int)((SDL_GetTicks() / 400) & 1) : v[4];   /* 2: press and release, 0.4 s each */
         }
         acr_gen1_actions act[ACR_GEN1_MAX_FIGHTERS] = { { 0 } };
-        act[0].fire = (uint8_t)(hold_fire || (!mod[0] && controls_key_held(CK_FIRE)) ||
+        act[0].fire = (uint8_t)((!fl_ && hold_fire) || (!fl_ && !mod[0] && controls_key_held(CK_FIRE)) ||
                                 (ctl[0] && !back_held && (mod[0] ? SDL_GetGamepadAxis(ctl[0], SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) > 8000
-                                                                 : controls_held(ctl[0], 0, CT_FIRE))));
+                                                                 : controls_held(ctl[0], fl_, CT_FIRE))));
         if (two_players)
-            act[1].fire = (uint8_t)(ctl[1] && !back_held && (mod[1] ? SDL_GetGamepadAxis(ctl[1], SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) > 8000
-                                                                    : controls_held(ctl[1], 1, CT_FIRE)));
+            act[1].fire = (uint8_t)((fl_ && hold_fire) || (fl_ && !mod[1] && controls_key_held(CK_FIRE)) ||
+                                    (ctl[1] && !back_held && (mod[1] ? SDL_GetGamepadAxis(ctl[1], SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) > 8000
+                                                                     : controls_held(ctl[1], !fl_, CT_FIRE))));
 
         /* Coming in from a menu, the A that picked the fight may still be
          * down: boost and fire wait until each is let go once. */
@@ -5551,7 +5569,7 @@ int main(int argc, char **argv) {
             for (int k = 0; k < 2; ++k)
                 switch_pressed[k] = blade_pressed[k] = target_pressed[k] = lock_pressed[k] = quick_pressed[k] = 0;
             static int pause_stick;
-            const int ay = ctl[0] ? SDL_GetGamepadAxis(ctl[0], SDL_GAMEPAD_AXIS_LEFTY) : 0;
+            const int ay = ctl[fl_] ? SDL_GetGamepadAxis(ctl[fl_], SDL_GAMEPAD_AXIS_LEFTY) : 0;   /* player 1's */
             const int dir = ay < -20000 ? -1 : ay > 20000 ? 1 : 0;
             if (dir && dir != pause_stick) { g_pause_sel ^= 1; sfx_ui(SFX_UI_CURSOR); }
             pause_stick = dir;
@@ -5937,7 +5955,7 @@ int main(int argc, char **argv) {
         {   /* fight sounds: the same, heard from your own AC (player 1 on a shared screen) */
             static int sfx_tried;
             if (!sfx_tried) { sfx_tried = 1; sfx_open(g_import_dir); menu_sound_polish(); }
-            const int ear = g_net ? net_info.local : split_only >= 0 ? split_only : 0;
+            const int ear = g_net ? net_info.local : split_only >= 0 ? split_only : g_split_flip && two_players;   /* player 1's AC */
             for (int k = 0; k < nf; ++k) sfx_set_weapons(k, (const char (*)[24])ac_data[k].weapon_type, ac_data[k].weapons);
             sfx_listen sl;
             SDL_zero(sl);
@@ -5952,7 +5970,7 @@ int main(int argc, char **argv) {
              * SOUND). */
             const int split_sound_ = two_players && !g_net && split_only < 0 && g_split_session;
             sl.split = split_sound_ && smenu.sound_pick != SPLIT_SOUND_SHARED;
-            sl.view2 = 1;
+            sl.view2 = !(g_split_flip && two_players);   /* player 2's AC */
             sl.beeps2 = g_warn_beeps2;
             g_warn_beeps2 = 0;
             sfx_p2_output(sl.split && smenu.sound_pick >= SPLIT_SOUND_DEVICE ? g_audio_id[smenu.sound_pick - SPLIT_SOUND_DEVICE] : 0);
@@ -5969,7 +5987,8 @@ int main(int argc, char **argv) {
         const int ph_main = ph;
         for (int vo_ = 0; vo_ < views; ++vo_) {
         const int vi = dual ? 1 - vo_ : vo_;
-        const int view = g_net ? net_info.local : split_only >= 0 ? split_only : vi;   /* online: your own player, full screen */
+        /* online: your own player, full screen; player 2 leading: player 1 still on the left */
+        const int view = g_net ? net_info.local : split_only >= 0 ? split_only : vi ^ (g_split_flip && two_players);
         int pw2_ = 0, ph2_ = 0;
         if (dual && vi == 1) {
             SDL_GL_MakeCurrent(g_window2, gl);
