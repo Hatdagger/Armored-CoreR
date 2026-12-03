@@ -727,27 +727,13 @@ static void crt_back(float hud_w) {
     hs_quad(g.cx, g.cy + g.ch - 16, g.cw, 16, gl1, gl0);
 }
 /* The title strip on the bezel: RAVEN NET // ROGUE ARENA > PAGE, P on the right. */
-static float bezel_size(const char *t, float w) {
-    /* 16 a letter (the font's own 8 lines at 240p) where the line fits, else the biggest that does */
-    const size_t n = SDL_strlen(t);
-    if (!n || 16.0f * (float)n <= w) return 16.0f;
-    const float s = w / (float)n;
-    return s < 8 ? 8 : s;
-}
-static float even(float v) { return (float)((int)(v * 0.5f) * 2); }
 static void crt_title(float hud_w, const char *page, const char *right) {
     const crt_geo g = crt_get(hud_w);
     char t[96];
-    const float rw = right && right[0] ? 16.0f * (float)(SDL_strlen(right) + 1) : 0;
-    const float room = g.ww - 24 - rw;
-    if (page && page[0]) {
-        SDL_snprintf(t, sizeof t, "RAVEN NET // ROGUE > %s", page);
-        if (16.0f * (float)SDL_strlen(t) > room) SDL_snprintf(t, sizeof t, "ROGUE > %s", page);
-        if (16.0f * (float)SDL_strlen(t) > room) SDL_snprintf(t, sizeof t, "%s", page);
-    } else SDL_snprintf(t, sizeof t, "RAVEN NET // ROGUE ARENA");
-    const float size = bezel_size(t, room);
-    acr_hud_text_size(even(g.wx + 12), even(g.wy + 8 + (16 - size) * 0.5f), t, size, 0x11, 0x12, 0x10, 255);
-    if (right && right[0]) acr_hud_text_size(even(g.wx + g.ww - 12 - 16.0f * (float)SDL_strlen(right)), even(g.wy + 8), right, 16, 0x11, 0x12, 0x10, 255);
+    if (page && page[0]) SDL_snprintf(t, sizeof t, "RAVEN NET // ROGUE > %s", page);
+    else SDL_snprintf(t, sizeof t, "RAVEN NET // ROGUE ARENA");
+    acr_hud_text_size(g.wx + 12, g.wy + 9, t, 13, 0x11, 0x12, 0x10, 255);
+    if (right && right[0]) acr_hud_text_size(g.wx + g.ww - 12 - 11.0f * (float)SDL_strlen(right), g.wy + 10, right, 11, 0x11, 0x12, 0x10, 255);
 }
 /* Over everything: scanlines, the slow sweep, the hints (or a message) on the bezel. */
 static void crt_front(float hud_w, const char *hint, const char *message) {
@@ -757,23 +743,11 @@ static void crt_front(float hud_w, const char *hint, const char *message) {
     const float by = g.cy - g.ch * 0.1f + g.ch * 1.2f * u;
     const float y0 = by < g.cy ? g.cy : by, y1 = by + band > g.cy + g.ch ? g.cy + g.ch : by + band;
     if (y1 > y0) acr_hud_rect(g.cx, y0, g.cw, y1 - y0, 120, 255, 150, 14, 1);
-    /* the line on the bezel at 16 a letter; a long one closes its gaps first */
-    const int is_msg = message && message[0];
-    const char *line = is_msg ? message : hint;
-    if (!line || !line[0]) return;
-    char tight[128];
-    const float room = g.ww - 24;
-    if (16.0f * (float)SDL_strlen(line) > room) {
-        size_t n = 0;
-        for (const char *c = line; *c && n + 1 < sizeof tight; ++c)
-            if (*c != ' ' || (n && tight[n - 1] != ' ')) tight[n++] = *c;
-        tight[n] = 0;
-        line = tight;
-    }
-    const float size = bezel_size(line, room), hy = g.cy + g.ch + 10 + (16 - size) * 0.5f;
-    const float x = hud_w * 0.5f - size * (float)SDL_strlen(line) * 0.5f;
-    if (is_msg) acr_hud_text_size(even(x), even(hy), line, size, 0x7a, 0x20, 0x10, 255);
-    else acr_hud_text_size(even(x), even(hy), line, size, 0x11, 0x12, 0x10, 255);
+    const float hy = g.cy + g.ch + 11;
+    if (message && message[0])
+        acr_hud_text_size(hud_w * 0.5f - 11.0f * (float)SDL_strlen(message) * 0.5f, hy, message, 11, 0x7a, 0x20, 0x10, 255);
+    else if (hint && hint[0])
+        acr_hud_text_size(hud_w * 0.5f - 10.0f * (float)SDL_strlen(hint) * 0.5f, hy + 1, hint, 10, 0x11, 0x12, 0x10, 255);
 }
 /* A pane: green edge, a little darker inside. */
 static void panel(float x, float y, float w, float h) {
@@ -795,31 +769,10 @@ static void crt_focus(float x, float y, float w, float h) {
 }
 
 static void row(float x, float y, float w, const char *text, int selected, int dim) {
-    /* 16 a letter: readable at 240p (the font's own 8 lines) */
-    if (selected) crt_focus(x - 8, y - 4, w, 24);
-    if (dim) acr_hud_text_size(x, y, text, 16, DIM, 255);
-    else if (selected) acr_hud_text_size(x, y, text, 16, HILITE, 255);
-    else acr_hud_text_size(x, y, text, 16, WHITE, 255);
-}
-
-/* Lines of 16-unit text, split at '\n', 20 apart; the y after the last. */
-static float lines16(float x, float y, const char *text, uint8_t r, uint8_t g, uint8_t b) {
-    char one[64];
-    while (text && *text) {
-        const char *nl = SDL_strchr(text, '\n');
-        const size_t n = nl ? (size_t)(nl - text) : SDL_strlen(text);
-        SDL_snprintf(one, sizeof one, "%.*s", (int)n, text);
-        acr_hud_text_size(x, y, one, 16, r, g, b, 255);
-        y += 20;
-        text = nl ? nl + 1 : NULL;
-    }
-    return y;
-}
-
-static void no_import_draw(float x, float y) {
-    y = lines16(x, y, "THIS IMPORT HAS NO ARENA\nOPPONENTS YET.", BAD) + 8;
-    y = lines16(x, y, "IMPORT YOUR MASTER OF ARENA DISC\nAGAIN TO PLAY ROGUE ARENA.", WHITE) + 8;
-    lines16(x, y, "(DROP THE .CUE ON THE WINDOW,\nOR RUN ACR-IMPORT.)", DIM);
+    if (selected) crt_focus(x - 8, y - 3, w, 14);
+    if (dim) acr_hud_text(x, y, text, DIM);
+    else if (selected) acr_hud_text(x, y, text, HILITE);
+    else acr_hud_text(x, y, text, WHITE);
 }
 
 static int rank_now(void) { return SLOTS - R.run.wins; }
@@ -1470,46 +1423,60 @@ void rogue_draw(float hud_w, int elapsed_ms) {
     switch (R.screen) {
     case RS_MODE:
         header(hud_w, "ROGUE ARENA");
-        panel(lx, 46, cw, 384);
-        if (!R.ok) { no_import_draw(lx + 16, 60); break; }
+        panel(lx, 40, cw, 300);
+        if (!R.ok) {
+            acr_hud_text(lx + 16, 60, "THIS IMPORT HAS NO ARENA OPPONENTS YET.", BAD);
+            acr_hud_text(lx + 16, 80, "IMPORT YOUR MASTER OF ARENA DISC AGAIN TO PLAY ROGUE ARENA.", WHITE);
+            acr_hud_text(lx + 16, 100, "(DROP THE .CUE ON THE WINDOW, OR RUN ACR-IMPORT.)", DIM);
+            break;
+        }
         {
             static const char *const k_mode[3] = { "SOLO", "CO-OP (2 PLAYERS)", "BACK" };
             static const char *const k_mode_said[3] = {
                 "ONE AC. ONE LIFE. 19 RIVALS.",
-                "TWO PLAYERS, ONE LADDER:\n19 PAIRS OF RIVALS, 2 AGAINST 2.",
+                "TWO PLAYERS, ONE LADDER: 19 PAIRS OF RIVALS, 2 AGAINST 2.",
                 "BACK TO THE GARAGE." };
             for (int i = 0; i < 3; ++i)
-                row(lx + 24, 62 + i * 26.0f, 440, i == 1 && g_partner ? "CO-OP (WITH YOUR PARTNER)" : k_mode[i], i == R.cur, 0);
-            float y = lines16(lx + 16, 156, k_mode_said[R.cur < 3 ? R.cur : 0], WHITE) + 10;
+                row(lx + 24, 70 + i * 22.0f, 260, i == 1 && g_partner ? "CO-OP (WITH YOUR PARTNER)" : k_mode[i], i == R.cur, 0);
+            acr_hud_text(lx + 16, 150, k_mode_said[R.cur < 3 ? R.cur : 0], WHITE);
             if (R.cur == 1 && g_partner) {
-                lines16(lx + 16, y, "A: OFFER IT TO YOUR PARTNER.\nTHEY SAY READY AT THE TOP OF ARENA\nYOU ARE PLAYER 1 OF THE RUN,\nYOUR PARTNER PLAYER 2.", DIM);
+                acr_hud_text(lx + 16, 170, "A: OFFER IT TO YOUR PARTNER. THEY SAY READY AT THE TOP OF ARENA.", DIM);
+                acr_hud_text(lx + 16, 184, "YOU ARE PLAYER 1 OF THE RUN, YOUR PARTNER PLAYER 2.", DIM);
                 if (g_partner_wait) partner_wait_draw(hud_w, "ROGUE ARENA CO-OP", "THEY SEE IT AT THE TOP OF ARENA.");
             } else if (R.cur == 1) {
-                lines16(lx + 16, y, "ON THIS PC, SPLIT SCREEN:\nPLAYER 1 ON THE KEYBOARD OR\nCONTROLLER 1, PLAYER 2 ON\nCONTROLLER 2.\nONLINE CO-OP COMES LATER.", DIM);
+                acr_hud_text(lx + 16, 170, "ON THIS PC: PLAYER 1 ON THE KEYBOARD OR CONTROLLER 1, PLAYER 2 ON", DIM);
+                acr_hud_text(lx + 16, 184, "CONTROLLER 2, SPLIT SCREEN. ONLINE CO-OP COMES LATER.", DIM);
             }
         }
+        acr_hud_text(lx + 16, 320, "UP / DOWN  CHOOSE    ENTER / A  OK    ESC / B  BACK", DIM);
         break;
     case RS_COOP:
         coop_draw(hud_w, elapsed_ms);
         break;
     case RS_MENU: {
         header(hud_w, "ROGUE ARENA");
-        panel(lx, 46, cw, 384);
-        if (!R.ok) { no_import_draw(lx + 16, 60); break; }
-        lines16(lx + 16, 58, "ONE AC. ONE LIFE. 19 RIVALS.", WHITE);
-        lines16(lx + 16, 82, "WIN FOR P, SPEND IT IN PREPARATION.\nONE LOSS ENDS THE RUN.", DIM);
+        panel(lx, 40, cw, 300);
+        if (!R.ok) {
+            acr_hud_text(lx + 16, 60, "THIS IMPORT HAS NO ARENA OPPONENTS YET.", BAD);
+            acr_hud_text(lx + 16, 80, "IMPORT YOUR MASTER OF ARENA DISC AGAIN TO PLAY ROGUE ARENA.", WHITE);
+            acr_hud_text(lx + 16, 100, "(DROP THE .CUE ON THE WINDOW, OR RUN ACR-IMPORT.)", DIM);
+            break;
+        }
+        acr_hud_text(lx + 16, 56, "ONE AC. ONE LIFE. 19 RIVALS.", WHITE);
+        acr_hud_text(lx + 16, 72, "WIN FOR P, SPEND IT IN PREPARATION. ONE LOSS ENDS THE RUN.", DIM);
         int ids[4];
         const int n = menu_rows(ids);
         if (R.cur >= n) R.cur = 0;
-        for (int i = 0; i < n; ++i) row(lx + 24, 140 + i * 26.0f, 440, k_menu_name[ids[i]], i == R.cur, 0);
+        for (int i = 0; i < n; ++i) row(lx + 24, 110 + i * 22.0f, 260, k_menu_name[ids[i]], i == R.cur, 0);
         if (R.live) {
             const char *state = R.run.cleared ? "CLEARED" : R.run.over ? "LOST" : "IN PROGRESS";
-            SDL_snprintf(line, sizeof line, "LAST RUN: %s\nRANK %d  BEST RANK %d\nATTEMPT %d  GHOSTS %d", state, rank_now(),
+            SDL_snprintf(line, sizeof line, "LAST RUN: %s  RANK %d  BEST %d  ATTEMPT %d  GHOSTS %d", state, rank_now(),
                          SLOTS - R.run.best, R.run.attempt + 1, R.run.ghosts);
-            const float y = lines16(lx + 16, 260, line, WHITE) + 6;
+            acr_hud_text(lx + 16, 230, line, WHITE);
             SDL_snprintf(line, sizeof line, "SEED %016llX", (unsigned long long)R.run.seed);
-            lines16(lx + 16, y, line, DIM);
+            acr_hud_text(lx + 16, 246, line, DIM);
         }
+        acr_hud_text(lx + 16, 320, "UP / DOWN  CHOOSE    ENTER / A  OK    ESC / B  BACK", DIM);
         break;
     }
     case RS_HUB: case RS_STAGES: case RS_LADDER:
@@ -1557,28 +1524,27 @@ void rogue_draw(float hud_w, int elapsed_ms) {
         break;
     case RS_LOST: {
         header(hud_w, "DEFEATED");
-        panel(lx, 60, cw, 340);
-        SDL_snprintf(line, sizeof line, "YOUR RUN ENDED AT RANK %d.\nBEST RANK %d.", rank_now(), SLOTS - R.run.best);
-        float y = lines16(lx + 24, 76, line, WHITE) + 8;
+        panel(lx, 120, cw, 200);
+        SDL_snprintf(line, sizeof line, "YOUR RUN ENDED AT RANK %d.  BEST RANK %d.", rank_now(), SLOTS - R.run.best);
+        acr_hud_text(lx + 30, 140, line, WHITE);
         if (R.run.wins) {
-            SDL_snprintf(line, sizeof line, "RETRY: YOUR AC STAYS BEHIND\nAS A GHOST AT RANK %d.", rank_now());
-            y = lines16(lx + 24, y, line, DIM) + 8;
+            SDL_snprintf(line, sizeof line, "RETRY: YOUR AC STAYS BEHIND AS A GHOST AT RANK %d.", rank_now());
+            acr_hud_text(lx + 30, 156, line, DIM);
         }
         static const char *const k_lost[3] = { "RETRY ARENA", "NEW ARENA", "QUIT" };
-        y += 8;
-        for (int i = 0; i < 3; ++i) row(lx + 40, y + i * 26.0f, 300, k_lost[i], i == R.cur, 0);
-        lines16(lx + 24, y + 3 * 26.0f + 14, "RETRY: THE SAME 19 WITH A NEW\nRANDOM AC AT 0 P.", DIM);
+        for (int i = 0; i < 3; ++i) row(lx + 40, 190 + i * 22.0f, 260, k_lost[i], i == R.cur, 0);
+        acr_hud_text(lx + 30, 280, "RETRY: THE SAME 19 WITH A NEW RANDOM AC AT 0 P.", DIM);
         break;
     }
     case RS_CLEARED: {
-        header(hud_w, "CLEARED");
-        panel(lx, 60, cw, 340);
-        lines16(lx + 24, 76, "ROGUE ARENA CLEARED.\nRANK 1.  BLACK-GOLD BELT.", HILITE);
-        SDL_snprintf(line, sizeof line, "ATTEMPTS %d\nGHOSTS ON THE LADDER %d\nSEED %016llX", R.run.attempt + 1, R.run.ghosts,
+        header(hud_w, "ROGUE ARENA CLEARED");
+        panel(lx, 120, cw, 200);
+        acr_hud_text(lx + 30, 140, "RANK 1.  BLACK-GOLD BELT.", HILITE);
+        SDL_snprintf(line, sizeof line, "ATTEMPTS %d   GHOSTS ON THE LADDER %d   SEED %016llX", R.run.attempt + 1, R.run.ghosts,
                      (unsigned long long)R.run.seed);
-        lines16(lx + 24, 132, line, WHITE);
+        acr_hud_text(lx + 30, 160, line, WHITE);
         static const char *const k_done[2] = { "NEW ARENA", "BACK TO THE GARAGE" };
-        for (int i = 0; i < 2; ++i) row(lx + 40, 216 + i * 26.0f, 340, k_done[i], i == R.cur, 0);
+        for (int i = 0; i < 2; ++i) row(lx + 40, 200 + i * 22.0f, 260, k_done[i], i == R.cur, 0);
         break;
     }
     }

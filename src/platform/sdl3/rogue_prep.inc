@@ -37,28 +37,6 @@ void rogue_set_part_drawer(rogue_part_drawer fn) { g_part_drawer = fn; }
 #define T_ROW 11.0f
 #define T_SMALL 9.0f
 
-/* ---- the run hub's text: 16 a letter, nothing smaller (240p rule) ----
- * The HUD grid is 480 high and the font 8x8, so on a 240-line screen 16 is
- * the font's own 8 lines; anything smaller loses lines of the letters and
- * can't be read (seen in a 320x240 window, 2026-12-02). Text sits on even
- * grid points so it lands on whole TV pixels. Panes cut what doesn't fit. */
-#define T_HUB 16.0f
-static float ev(float v) { return (float)((int)(v * 0.5f) * 2); }
-static const char *cut(const char *t, float w, char *out, size_t cap) {
-    int n = (int)(w / T_HUB);
-    if (n < 0) n = 0;
-    if ((size_t)n >= cap) n = (int)cap - 1;
-    SDL_snprintf(out, cap, "%.*s", n, t ? t : "");
-    return out;
-}
-static void h_at(float x, float y, const char *t, uint8_t r, uint8_t g, uint8_t b) { text_at(ev(x), ev(y), t, T_HUB, r, g, b); }
-static void h_right(float rx, float y, const char *t, uint8_t r, uint8_t g, uint8_t b) {
-    h_at(rx - T_HUB * (float)SDL_strlen(t), y, t, r, g, b);
-}
-static void h_mid(float cx, float y, const char *t, uint8_t r, uint8_t g, uint8_t b) {
-    h_at(cx - T_HUB * (float)SDL_strlen(t) * 0.5f, y, t, r, g, b);
-}
-
 static float spin(void) { return (float)(SDL_GetTicks() % 12000u) / 12000.0f * 6.2831853f; }
 
 typedef struct { float x, y, w, h; } box;
@@ -71,46 +49,6 @@ static void three(float hud_w, box *l, box *c, box *r) {
     *l = (box){ x0, top, sw, h };
     *c = (box){ x0 + sw + gap, top, cw, h };
     *r = (box){ x0 + sw + gap + cw + gap, top, sw, h };
-}
-
-/* The hub's three panes: narrower sides (9 letters), a wider menu (14). */
-static void three_hub(float hud_w, box *l, box *c, box *r) {
-    const crt_geo g = crt_get(hud_w);
-    const float m = 8, gap = 6, top = ev(g.cy + 4), h = ev(g.ch - 8);   /* 392 high: 20 ladder rows of 18 */
-    const float inner = g.cw - 2 * m - 2 * gap;
-    const float sw = ev(inner * 0.29f), cw = ev(inner - 2 * sw), x0 = ev(g.cx + m);
-    *l = (box){ x0, top, sw, h };
-    *c = (box){ x0 + sw + gap, top, cw, h };
-    *r = (box){ x0 + sw + gap + cw + gap, top, sw, h };
-}
-
-/* A pane with a 16-unit title line; the right label only where it fits. */
-static void pane16(box b, const char *left, const char *right) {
-    panel(b.x, b.y, b.w, b.h);
-    char t[48];
-    const float in = b.w - 16;
-    float lw = 0;
-    if (left && left[0]) { cut(left, in, t, sizeof t); h_at(b.x + 8, b.y + 4, t, DIM); lw = T_HUB * (float)(SDL_strlen(t) + 1); }
-    if (right && right[0] && T_HUB * (float)SDL_strlen(right) <= in - lw) h_right(b.x + b.w - 8, b.y + 4, right, WHITE);
-    acr_hud_rect(b.x + 6, ev(b.y + 22), b.w - 12, 2, 0x2f, 0x8a, 0x38, 255, 1);
-}
-
-/* A 16-unit menu row with its focus bar. */
-static void prow16(box b, float y, const char *t, int sel, int dim) {
-    if (sel) crt_focus(b.x + 4, ev(y) - 4, b.w - 8, 24);
-    char s[48];
-    cut(t, b.w - 20, s, sizeof s);
-    const uint8_t r = sel ? 0xd8 : dim ? 0x3c : 0x7d, g = sel ? 0xff : dim ? 0x8c : 0xff, bb = sel ? 0xd8 : dim ? 0x42 : 0x7d;
-    h_at(b.x + 10, y, s, r, g, bb);
-}
-
-/* LABEL ......... n */
-static float stat16(box b, float y, const char *label, long v) {
-    char t[16];
-    SDL_snprintf(t, sizeof t, "%ld", v);
-    h_at(b.x + 10, y, label, DIM);
-    h_right(b.x + b.w - 10, y, t, WHITE);
-    return y + 18;
 }
 
 /* A pane with a title line: left label (steel) and right label (cream). */
@@ -139,108 +77,71 @@ static int slot_of_cat(int cat, int nth) {
     return -1;
 }
 
-/* The four weapons at 16: the slot's label with the part under it, or (a
- * short pane, `compact`) the four parts only, in the order R ARM, L ARM,
- * BACK L, BACK R. `hl`: slots that would change, in amber. */
-static float weapons16(box b, float y, const int parts[SLOT_COUNT], uint32_t hl, int compact) {
-    static const struct { int slot; const char *label; } k_w[4] = {
-        { ACR_GEN1_SLOT_HAND, "R ARM" }, { ACR_GEN1_SLOT_BLADE, "L ARM" }, { ACR_GEN1_SLOT_BACK_L, "BACK L" },
-        { ACR_GEN1_SLOT_BACK_R, "BACK R" },
-    };
-    const int warms = is_warms(parts[ACR_GEN1_SLOT_ARMS]);
-    char t[24];
-    for (int i = 0; i < 4; ++i) {
-        const int s = k_w[i].slot;
-        const char *n = warms && i < 2 ? pname(ACR_GEN1_CAT_ARMS, parts[ACR_GEN1_SLOT_ARMS])
-                                       : pname(acr_gen1_slot_category((acr_gen1_slot)s), parts[s]);
-        const int on = (int)((hl >> s) & 1u);
-        cut(n, b.w - 16, t, sizeof t);
-        if (compact) {
-            if (on) h_at(b.x + 8, y, t, AMBER); else h_at(b.x + 8, y, t, WHITE);
-            y += 18;
-            continue;
-        }
-        if (on) { h_at(b.x + 8, y, k_w[i].label, AMBER); h_right(b.x + b.w - 8, y + 17, t, AMBER); }
-        else { h_at(b.x + 8, y, k_w[i].label, DIM); h_right(b.x + b.w - 8, y + 17, t, WHITE); }
-        y += 36;
-    }
-    return y;
-}
-
 /* The AC pane: model, name, P, then the weapons. `hl` marks slots that
  * would change (bit = slot), `parts` the build to show. */
 static void ac_block(box b, const char *title, const char *right, const uint8_t fitted[SLOT_COUNT], const uint8_t colours[4][3],
                      uint32_t hl, int plus, int opts, int income, float model_h) {
-    pane16(b, title, right);
+    pane(b, title, right);
     int parts[SLOT_COUNT];
     for (int s = 0; s < SLOT_COUNT; ++s) parts[s] = fitted[s];
-    const int compact = b.h < 250;               /* co-op's half panes */
-    int extra = 0;                               /* other slots that change (body parts, generator...) */
-    for (int s = 0; s < SLOT_COUNT; ++s)
-        if (((hl >> s) & 1u) && s != ACR_GEN1_SLOT_HAND && s != ACR_GEN1_SLOT_BLADE && s != ACR_GEN1_SLOT_BACK_L && s != ACR_GEN1_SLOT_BACK_R) ++extra;
-    const int tags = plus || opts || income;
-    /* the model takes what the text leaves (26: the title; 24: the caller's P line at the foot) */
-    const float room = b.h - 26 - 4 - (compact ? 72.0f : 144.0f) - (tags ? 18.0f : 0.0f) - 24;
-    if (model_h > room) model_h = room;
-    if (model_h < 40) model_h = 40;
-    draw_ac(parts, colours, b.x + 6, b.y + 26, b.w - 12, model_h, 1.15f, spin(), 0, 1.0f);
-    float y = b.y + 30 + model_h;
-    const float foot = b.y + b.h - 24;
-    if (extra && !compact) {
-        /* a preview: what changes comes first, then as many weapons as fit */
-        char t[24];
-        for (int s = 0; s < SLOT_COUNT && y + 16 <= foot; ++s) {
-            if (!((hl >> s) & 1u) || s == ACR_GEN1_SLOT_HAND || s == ACR_GEN1_SLOT_BLADE || s == ACR_GEN1_SLOT_BACK_L || s == ACR_GEN1_SLOT_BACK_R) continue;
-            cut(pname(acr_gen1_slot_category((acr_gen1_slot)s), fitted[s]), b.w - 16, t, sizeof t);
-            h_at(b.x + 8, y, t, AMBER);
-            y += 17;
-        }
-        if (y + 72 <= foot) y = weapons16(b, y, parts, hl, 1);
-    } else y = weapons16(b, y, parts, hl, compact);
-    if (tags && y + 16 <= foot) {
-        char t[64], c[24];
-        SDL_snprintf(t, sizeof t, "%s%s%s", plus ? "H+ " : "", opts ? "OPT " : "", income ? "+P" : "");
-        h_at(b.x + 8, y + 2, cut(t, b.w - 16, c, sizeof c), GOOD);
+    draw_ac(parts, colours, b.x + 6, b.y + 24, b.w - 12, model_h, 1.15f, spin(), 0, 1.0f);
+    static const struct { int slot; const char *label; } k_w[] = {
+        { ACR_GEN1_SLOT_HAND, "R ARM" }, { ACR_GEN1_SLOT_BLADE, "L ARM" }, { ACR_GEN1_SLOT_BACK_L, "BACK L" },
+        { ACR_GEN1_SLOT_BACK_R, "BACK R" },
+    };
+    float y = b.y + 28 + model_h;
+    const int warms = is_warms(fitted[ACR_GEN1_SLOT_ARMS]);
+    for (int i = 0; i < 4; ++i) {
+        const int s = k_w[i].slot;
+        const char *n = warms && (s == ACR_GEN1_SLOT_HAND || s == ACR_GEN1_SLOT_BLADE)
+                      ? pname(ACR_GEN1_CAT_ARMS, fitted[ACR_GEN1_SLOT_ARMS]) : pname(acr_gen1_slot_category((acr_gen1_slot)s), fitted[s]);
+        const int on = (hl >> s) & 1u;
+        if (on) { text_at(b.x + 8, y, k_w[i].label, T_SMALL, AMBER); text_right(b.x + b.w - 8, y, n, T_SMALL, AMBER); }
+        else { text_at(b.x + 8, y, k_w[i].label, T_SMALL, DIM); text_right(b.x + b.w - 8, y, n, T_SMALL, WHITE); }
+        y += 13;
+    }
+    /* any other slot that changes (body parts, generator...) */
+    for (int s = 0; s < SLOT_COUNT; ++s) {
+        if (!((hl >> s) & 1u) || s == ACR_GEN1_SLOT_HAND || s == ACR_GEN1_SLOT_BLADE || s == ACR_GEN1_SLOT_BACK_L || s == ACR_GEN1_SLOT_BACK_R) continue;
+        const int cat = acr_gen1_slot_category((acr_gen1_slot)s);
+        text_at(b.x + 8, y, cat_label(cat), T_SMALL, AMBER);
+        text_right(b.x + b.w - 8, y, pname(cat, fitted[s]), T_SMALL, AMBER);
+        y += 13;
+    }
+    if (plus || opts || income) {
+        char t[64];
+        SDL_snprintf(t, sizeof t, "%s%s%s", plus ? "H+ " : "", opts ? "ALL OPT " : "", income ? "+P/WIN" : "");
+        text_at(b.x + 8, y + 2, t, T_SMALL, GOOD);
     }
 }
 
-/* A name on one line of 16-unit text, or broken at a space onto two. */
-static int wrap16(const char *t, float w, char a[24], char b[24]) {
-    const int n = (int)(w / T_HUB) < 23 ? (int)(w / T_HUB) : 23, len = (int)SDL_strlen(t);
-    b[0] = 0;
-    if (len <= n || n < 2) { SDL_snprintf(a, 24, "%.*s", n > 0 ? n : 0, t); return 1; }
-    int at = n;
-    for (int k = n; k > 0; --k) if (t[k] == ' ') { at = k; break; }
-    SDL_snprintf(a, 24, "%.*s", at, t);
-    SDL_snprintf(b, 24, "%.*s", n, t + at + (t[at] == ' '));
-    return 2;
-}
-
 static void foe_block(box b, const char *title, const acr_gen1_rogue_foe *f, float model_h, int ghost) {
-    char n[2][2][24];
-    pane16(b, title, NULL);
+    char n[48];
+    pane(b, title, NULL);
+    (void)n;
     int parts[SLOT_COUNT];
     for (int s = 0; s < SLOT_COUNT; ++s) parts[s] = f->parts[s];
-    const int compact = b.h < 250;               /* co-op's half panes: one name, one line */
-    const int two = !compact && f->pilot[0] && f->ac[0];
-    const int tag = f->ai.rebel || ghost;
-    int ln[2] = { 1, 0 };
-    ln[0] = wrap16(f->ac[0] ? f->ac : f->pilot, b.w - 16, n[0][0], n[0][1]);
-    if (compact) ln[0] = 1;
-    if (two) ln[1] = wrap16(f->pilot, b.w - 16, n[1][0], n[1][1]);
-    const float names = (ln[0] + ln[1]) * 17.0f + 4;
-    const float room = b.h - 26 - 4 - names - (compact ? 72.0f : 144.0f) - (tag ? 18.0f : 0.0f) - 4;
-    if (model_h > room) model_h = room;
-    if (model_h < 40) model_h = 40;
-    draw_ac(parts, f->colours, b.x + 6, b.y + 26, b.w - 12, model_h, 1.15f, -spin(), 0, 1.0f);
-    float y = b.y + 30 + model_h;
-    for (int k = 0; k < ln[0]; ++k, y += 17) h_at(b.x + 8, y, n[0][k], HILITE);
-    for (int k = 0; k < ln[1]; ++k, y += 17) h_at(b.x + 8, y, n[1][k], WHITE);
-    y += 4;
-    y = weapons16(b, y, parts, 0, compact);
-    if (tag && y + 16 <= b.y + b.h - 2) {
-        const char *t = ghost && f->ai.rebel ? "GHOST H+" : ghost ? "GHOST" : b.w - 16 >= 160 ? "HUMAN PLUS" : "HUMAN +";
-        h_at(b.x + 8, y, t, BAD);
+    draw_ac(parts, f->colours, b.x + 6, b.y + 24, b.w - 12, model_h, 1.15f, -spin(), 0, 1.0f);
+    float y = b.y + 28 + model_h;
+    text_at(b.x + 8, y, f->ac[0] ? f->ac : f->pilot, T_ROW, HILITE); y += 15;
+    if (f->pilot[0] && f->ac[0]) { text_at(b.x + 8, y, f->pilot, T_SMALL, WHITE); y += 13; }
+    {
+        static const struct { int slot; const char *label; } k_w[] = {
+            { ACR_GEN1_SLOT_HAND, "R ARM" }, { ACR_GEN1_SLOT_BLADE, "L ARM" }, { ACR_GEN1_SLOT_BACK_L, "BACK L" }, { ACR_GEN1_SLOT_BACK_R, "BACK R" },
+        };
+        const int warms = is_warms(f->parts[ACR_GEN1_SLOT_ARMS]);
+        for (int i = 0; i < 4; ++i) {
+            const int s = k_w[i].slot;
+            const char *v = warms && i < 2 ? pname(ACR_GEN1_CAT_ARMS, f->parts[ACR_GEN1_SLOT_ARMS])
+                                           : pname(acr_gen1_slot_category((acr_gen1_slot)s), f->parts[s]);
+            text_at(b.x + 8, y, k_w[i].label, T_SMALL, DIM);
+            text_right(b.x + b.w - 8, y, v, T_SMALL, WHITE);
+            y += 13;
+        }
+    }
+    if (f->ai.rebel || ghost) {
+        SDL_snprintf(n, sizeof n, "%s%s", ghost ? "GHOST  " : "", f->ai.rebel ? "HUMAN PLUS" : "");
+        text_at(b.x + 8, y, n, T_SMALL, BAD);
     }
 }
 
@@ -570,27 +471,24 @@ static void hub_left(box l) {
     SDL_snprintf(r, sizeof r, "%ld P", (long)R.run.hangar.credits);
     ac_block(l, "YOUR AC", R.run.hangar.ac_name, R.run.hangar.fitted, (const uint8_t (*)[3])R.run.hangar.colours, 0,
              R.run.plus, R.run.opts, R.run.income, 200);
-    h_right(l.x + l.w - 8, l.y + l.h - 22, r, HILITE);
+    text_right(l.x + l.w - 8, l.y + l.h - 16, r, T_ROW, HILITE);
 }
 
 static void hub_right(box rr) {
     acr_gen1_rogue_foe f;
     char t[32];
-    if (!hub_foe(&f)) { pane16(rr, "NEXT", NULL); h_at(rr.x + 8, rr.y + 30, "NONE LEFT", DIM); return; }
-    SDL_snprintf(t, sizeof t, "VS RANK %d", rank_now() - 1);
-    if (T_HUB * (float)SDL_strlen(t) > rr.w - 16) SDL_snprintf(t, sizeof t, "RANK %d", rank_now() - 1);
+    if (!hub_foe(&f)) { pane(rr, "NEXT", NULL); text_at(rr.x + 8, rr.y + 30, "NO OPPONENT LEFT", T_SMALL, DIM); return; }
+    SDL_snprintf(t, sizeof t, "NEXT: RANK %d", rank_now() - 1);
     foe_block(rr, t, &f, 200, next_is_ghost());
 }
 
-/* The ladder, 20 rows of 16-unit text: `c` is the menu's and the
- * opponent's panes together, so the names have room. */
 static void ladder_list(box c) {
-    char line[64], fit[48];
-    pane16(c, "LADDER", "RANK 20 > 1");
+    char line[64];
+    pane(c, "LADDER", "RANK 20 > 1");
     const acr_gen1_rogue_world w = world();
-    const float rh = 18;
+    const float rh = (c.h - 30) / (float)SLOTS;
     for (int i = SLOTS - 1; i >= 0; --i) {
-        const float y = ev(c.y + 27 + (SLOTS - 1 - i) * rh);
+        const float y = c.y + 26 + (SLOTS - 1 - i) * rh;
         char n[32] = "-";
         if (i == R.run.wins) SDL_snprintf(n, sizeof n, "%s", R.run.hangar.ac_name[0] ? R.run.hangar.ac_name : "YOU");
         else if (i) {
@@ -599,52 +497,43 @@ static void ladder_list(box c) {
                 SDL_snprintf(n, sizeof n, "%s%s", f.ac[0] ? f.ac : f.pilot, R.run.slot[i].kind == ACR_GEN1_ROGUE_GHOST ? "*" : "");
         }
         SDL_snprintf(line, sizeof line, "%2d %s", SLOTS - i, n);
-        cut(line, c.w - 20, fit, sizeof fit);
-        if (i == R.run.wins) { crt_focus(c.x + 4, y - 1, c.w - 8, rh); h_at(c.x + 10, y, fit, HILITE); }
-        else if (i < R.run.wins) h_at(c.x + 10, y, fit, DIM);
-        else if (i == R.run.wins + 1) h_at(c.x + 10, y, fit, BAD);
-        else h_at(c.x + 10, y, fit, WHITE);
+        if (i == R.run.wins) { crt_focus(c.x + 4, y - 2, c.w - 8, rh); text_at(c.x + 10, y, line, T_SMALL, HILITE); }
+        else if (i < R.run.wins) text_at(c.x + 10, y, line, T_SMALL, DIM);
+        else if (i == R.run.wins + 1) text_at(c.x + 10, y, line, T_SMALL, BAD);
+        else text_at(c.x + 10, y, line, T_SMALL, WHITE);
     }
-}
-
-/* The stage list over the menu pane (the solo and the co-op hub's). */
-static void stage_popup(box c, const char *head, int cur) {
-    float pitch = R.nstages ? (c.h - 16 - 34) / (float)R.nstages : 24;
-    pitch = pitch > 24 ? 24 : ev(pitch);
-    const float ph = 34 + R.nstages * pitch, py = ev(c.y + (c.h - ph) * 0.5f);
-    crt_popup(c.x, py, c.w, ph);
-    h_at(c.x + 10, py + 8, head, DIM);
-    for (int i = 0; i < R.nstages; ++i) prow16(c, py + 32 + i * pitch, k_stage[R.stages[i]].name, i == cur, 0);
 }
 
 static void hub_draw(float hud_w) {
     box l, c, rr;
-    three_hub(hud_w, &l, &c, &rr);
+    three(hud_w, &l, &c, &rr);
     char t[48];
+    SDL_snprintf(t, sizeof t, "RANK %d  %s P", rank_now(), "");
     hub_left(l);
-    if (R.screen == RS_LADDER) { ladder_list((box){ c.x, c.y, rr.x + rr.w - c.x, c.h }); return; }
     hub_right(rr);
+    if (R.screen == RS_LADDER) { ladder_list(c); return; }
     SDL_snprintf(t, sizeof t, "RANK %d", rank_now());
-    pane16(c, t, NULL);
+    pane(c, "MENU", t);
     static const char *const k_rows[HB_N] = { "NEXT BATTLE", "PREPARATION", "LADDER", "STAGE", "QUIT" };
-    float y = c.y + 32;
     for (int i = 0; i < HB_N; ++i) {
-        prow16(c, y, k_rows[i], R.screen == RS_HUB && i == R.cur, R.screen != RS_HUB);
-        y += 24;
-        if (i == HB_STAGE) {                      /* the stage's name on its own line */
-            h_right(c.x + c.w - 10, y - 2, cut(stage_name(stage_now()), c.w - 20, t, sizeof t), DIM);
-            y += 20;
-        }
+        const char *note = i == HB_STAGE ? stage_name(stage_now()) : NULL;
+        prow(c, c.y + 32 + i * 24.0f, k_rows[i], note, R.screen == RS_HUB && i == R.cur, R.screen != RS_HUB, 0);
     }
-    y += 10;
-    acr_hud_rect(c.x + 6, ev(y - 8), c.w - 12, 2, 0x2f, 0x8a, 0x38, 255, 1);
-    y = stat16(c, y, "WINS", R.run.wins);
-    y = stat16(c, y, "BEST RANK", SLOTS - R.run.best);
-    y = stat16(c, y, "ATTEMPT", R.run.attempt + 1);
-    y = stat16(c, y, "GHOSTS", R.run.ghosts);
-    y = stat16(c, y, "SHOP", R.run.shop_n);
-    stat16(c, y, "REPOSITORY", store_n());
-    if (R.screen == RS_STAGES) stage_popup(c, "STAGE", R.cur);
+    float y = c.y + 32 + HB_N * 24.0f + 10;
+    acr_hud_rect(c.x + 6, y - 6, c.w - 12, 1, 0x3a, 0x47, 0x4c, 255, 1);
+    SDL_snprintf(t, sizeof t, "WINS %d  BEST %d", R.run.wins, SLOTS - R.run.best);
+    text_at(c.x + 10, y, t, T_SMALL, WHITE); y += 14;
+    SDL_snprintf(t, sizeof t, "ATTEMPT %d  GHOSTS %d", R.run.attempt + 1, R.run.ghosts);
+    text_at(c.x + 10, y, t, T_SMALL, DIM); y += 14;
+    SDL_snprintf(t, sizeof t, "SHOP %d  REPOSITORY %d", R.run.shop_n, store_n());
+    text_at(c.x + 10, y, t, T_SMALL, DIM);
+    if (R.screen == RS_STAGES) {
+        const float pw = c.w - 20, ph = 40 + R.nstages * 20.0f;
+        crt_popup(c.x + 10, c.y + 60, pw, ph);
+        text_at(c.x + 20, c.y + 68, "STAGE", T_SMALL, DIM);
+        box p = { c.x + 10, 0, pw, 0 };
+        for (int i = 0; i < R.nstages; ++i) prow(p, c.y + 86 + i * 20.0f, k_stage[R.stages[i]].name, NULL, i == R.cur, 0, 0);
+    }
 }
 
 /* The left pane in preparation: your AC as it would be with the
@@ -661,7 +550,7 @@ static void prep_left(box l, const acr_gen1_rogue_offer *o, int fits) {
     SDL_snprintf(r, sizeof r, "%ld P", (long)R.run.hangar.credits);
     ac_block(l, R.borrow ? R.whose : "YOUR AC", hl ? "PREVIEW" : R.run.hangar.ac_name, f, (const uint8_t (*)[3])R.run.hangar.colours, hl,
              R.run.plus, R.run.opts, R.run.income, 200);
-    h_right(l.x + l.w - 8, l.y + l.h - 22, r, HILITE);
+    text_right(l.x + l.w - 8, l.y + l.h - 16, r, T_ROW, HILITE);
 }
 
 static void prep_draw(float hud_w) {
@@ -795,15 +684,15 @@ static void prep_draw(float hud_w) {
 /* +n P in the middle of the screen (like the mail notice). */
 static void notice_draw(float hud_w) {
     const crt_geo g = crt_get(hud_w);
-    const float w = 260, h = 104, x = ev(hud_w * 0.5f - w * 0.5f), y = ev(g.cy + g.ch * 0.5f - h * 0.5f);
+    const float w = 260, h = 96, x = hud_w * 0.5f - w * 0.5f, y = g.cy + g.ch * 0.5f - h * 0.5f;
     acr_hud_rect(g.cx, g.cy, g.cw, g.ch, 0, 0, 0, 150, 1);
     crt_popup(x, y, w, h);
-    h_mid(hud_w * 0.5f, y + 10, "PRIZE MONEY", DIM);
+    text_mid(hud_w * 0.5f, y + 12, "PRIZE MONEY", T_SMALL, DIM);
     char t[24];
     SDL_snprintf(t, sizeof t, "+%d P", R.notice_p > 0 ? R.notice_p : 1);
-    text_at(ev(hud_w * 0.5f - 16.0f * (float)SDL_strlen(t)), y + 34, t, 32, AMBER);
+    text_mid(hud_w * 0.5f, y + 34, t, 26, AMBER);
     SDL_snprintf(t, sizeof t, "RANK %d", rank_now());
-    h_mid(hud_w * 0.5f, y + 78, t, WHITE);
+    text_mid(hud_w * 0.5f, y + 72, t, T_SMALL, WHITE);
 }
 
 /* Pick 1 of 3: the three ACs turning, each with its weapons. */
@@ -821,10 +710,10 @@ static void start_draw(float hud_w, const uint8_t ch[3][SLOT_COUNT], int cur, co
             acr_hud_rect(b.x + 1, b.y + 1, b.w - 2, b.h - 2, 0x7d, 0xff, 0x7d, 255, 0);
         }
         const int legs = ch[k][ACR_GEN1_SLOT_LEGS];
-        static const char *const k_legs[4] = { "TWO LEGS", "REV. JOINT", "FOUR LEGS", "TANK" };
+        static const char *const k_legs[4] = { "TWO LEGS", "REVERSE JOINT", "FOUR LEGS", "TANK" };
         const char *kind = legs == ACR_GEN1_NO_PART ? "" : k_legs[legs < 14 ? 0 : legs < 21 ? 1 : legs < 27 ? 2 : 3];
-        if (k == cur) h_mid(b.x + b.w * 0.5f, b.y + b.h - 22, kind, HILITE);
-        else h_mid(b.x + b.w * 0.5f, b.y + b.h - 22, kind, DIM);
+        if (k == cur) text_mid(b.x + b.w * 0.5f, b.y + b.h - 22, kind, T_ROW, HILITE);
+        else text_mid(b.x + b.w * 0.5f, b.y + b.h - 22, kind, T_ROW, DIM);
     }
 }
 
