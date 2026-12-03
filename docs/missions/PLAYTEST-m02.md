@@ -1,8 +1,8 @@
 # Play-test: Destroy Berserk MTs (Master of Arena mission 2)
 
 Played from its spec since chat 4b (2026-11-30). Compare with the real game where you can. Each line: what to do,
-what should happen, what would be wrong. Start the game with `ACR_SHOW_POINTS=1` if you want the hidden part
-marked with a green glow (what it looks like in the real game isn't known yet, so nothing is drawn without it).
+what should happen, what would be wrong. Since chat 4e the hidden part is drawn on the ground as the part itself
+(your decision, 2026-12-02); `ACR_SHOW_POINTS=1` still adds a green glow to every usable point.
 
 Your import refreshes itself once on the first start with this build (it reads the maps again). If the log says
 `no map sections in the import`, re-import your disc.
@@ -33,8 +33,19 @@ each has a lock you have to destroy first.
 | 16 | Destroy the last MTs | They stay dead now. About 1.3 seconds after the last one: "Battle over. Combat system disengaged." Then the mission ends complete | it ends at once; it never ends |
 | 17 | Let them destroy you (another run) | Mission failed the usual way | |
 
+## New in chat 4e (2026-12-02)
+
+| # | Do this | Should happen | Wrong if |
+|---|---|---|---|
+| 18 | Look at the hidden part's spot (line 9) | The head part itself lies there, slowly turning, a bit larger than on an AC. It **sits on the floor** | it floats above the floor or is sunk into it (tell me which, and roughly how far) |
+| 19 | Pick it up (line 9) | The part disappears from the ground | it stays |
+| 20 | **Out of area.** On the start level (not the factory floor), go to the far end of the map: by the map's numbers the combat area ends about 12,000 units from the start along the map's length, the outer box at about 14,600 | "Out of area. Combat halted." and the mission ends as **failed** | nothing; it ends somewhere else |
+| 21 | Go down to the **factory floor** and walk as far as you can in every direction | It **never** ends for being out of area there (the floor is below the outer box, so it doesn't count; read on the disc) | it ends |
+| 22 | **Smoke.** Fit the back weapon WR-RS7 (SPECIAL ROCKET) and hit an MT | The MT gives off smoke puffs for about 9 seconds (one a step, as many steps as the hit's attack: 200) | no smoke |
+| 23 | **Burn.** Fit the hand weapon WG-FGI-00 (FLAME SHELL) and hit an MT that survives the hit | It burns for about 4.5 seconds (100 steps), losing a sixteenth of the hit's damage every step (about 6 times the hit in all), whatever its defence | no burn; it burns forever |
+| 24 | While an MT burns (line 23), watch how it moves | Tell me what it does. Guess: it may shuffle on the spot, because every burn step counts as a hit and a hit turns its walk around (that turn-around is itself a guess, see RUNNER.md). On the real game, does a burning MT keep walking? | - |
+
 ## What is not there yet (known, not bugs)
-- **Out of area.** No mission ends for leaving the combat area yet.
 - **Eight small solid props** near the start (things that pop when bumped) are not drawn and not solid.
 - **Sounds and music** of the mission (the engine's numbers aren't matched to your import's sounds yet).
 - The MTs can't fly off the edge of a floor.

@@ -1,8 +1,8 @@
 # Play-test: Assist MTs (Master of Arena mission 12)
 
 Played from its spec since chat 4c (2026-12-01). Compare with the real game where you can. Each line: what to do,
-what should happen, what would be wrong. Start the game with `ACR_SHOW_POINTS=1` if you want the hidden part
-marked (what it looks like in the real game isn't known yet, so nothing is drawn without it).
+what should happen, what would be wrong. Since chat 4e the hidden part is drawn on the ground as the part itself
+(your decision, 2026-12-02); `ACR_SHOW_POINTS=1` still adds a green glow to every usable point.
 
 ## The mission in one line
 Destroy the six enemy MTs before they destroy your three allied MTs.
@@ -28,6 +28,7 @@ play the real game, line 13 below says what to look for there (live test 112).
 | 10 | Same as 9, but destroy the last enemies in that second | Still failed: once the last ally is down, the win can't happen any more | it ends as complete |
 | 11 | Hidden part (P/CV, an FCS): far from the start, about 29,000 units away by the map's numbers, past where the enemies start and on lower ground. Stand in front of it, press the **blade button** | "AC FCS acquired." It's in your garage at once. The log says `part found` | nothing happens |
 | 12 | Start the mission again owning that FCS | The part is not there | you can pick up a second one |
+| 12b | Before picking it up (line 11), look at its spot | The FCS itself lies there, slowly turning, a bit larger than on an AC, **sitting on the floor** (the spot is on lower ground) | it floats or is sunk into the slope |
 | 13 | **Real game only** (not ACR): stand next to an allied MT with no enemy near | On the disc it may turn its gun on you or on another ally and fire, and the hits cost AP. Tell me what you see (live test 112) | - |
 
 ## Where this comes from
