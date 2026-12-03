@@ -370,6 +370,10 @@ int demo_load(const char *import_dir, const int parts[SLOT_COUNT], demo_ac *out,
                 }
                 w->range = (int32_t)get_int(t, e, "range", 6000);
                 w->energy = (uint8_t)get_int(t, e, "energy_damage", 0);
+                /* Solid weapons never cost energy (owner, 2026-12-03). The disc
+                 * has a number at +0xA on two of them (AW-DC/2 3200, WA-Finger
+                 * 100) and they were charged it. */
+                if (!w->energy) w->energy_per_shot = 0;
                 w->lock_ms = (uint16_t)(cls < 4 ? 1 : 0);
                 w->box_w = (uint16_t)(cls < 4 ? cls + 1 : 0);   /* class for now; FCS applied below */
                 w->mount = (uint8_t)(s == SLOT_HAND ? ACR_GEN1_MOUNT_HAND

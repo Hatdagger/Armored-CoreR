@@ -2,6 +2,34 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-03: The camera no longer follows a target while a missile flies; solid weapons cost no energy (rules 30)
+
+**Why.** Community report (HexedShadowWolf, on 0.1-TEST.1051): after firing missiles, if the enemy left the lock
+box the camera followed it far beyond the box; AW-DC/2 (grenade launcher arms) took 3,200 energy a shot. Owner:
+"Camera control should always be up to the player, especially when we are moving towards increasing # of enemies";
+"Solid weapons should have no energy drain when fired".
+
+**Cause.**
+- Camera: the disc's own rule (VS `0x8008774C`): while the pilot's last missile is in the air the camera swings 3/4
+  of the way to the target at 64 a tick, wherever the target is. Ours did the same.
+- Energy: the disc has a number at weapon detail +0xA on two solid weapons (AW-DC/2 3200, WA-Finger 100; ammo
+  flags 0x17, no energy bit) and the fight charged any weapon with a number there.
+
+**Now.**
+- `acr_gen1_battle.c` `camera_tick`: the missile swing is gone. The camera eases toward a target only while it is
+  inside the current weapon's lock box (half the angle, 20 a tick; up / down only with a held lock), else back to
+  the middle. **This differs from the disc on purpose** (`docs/feel/camera.md`).
+- `demo_data.c` (weapon loading): a weapon that isn't energy damage gets `energy_per_shot` 0. The 18 energy weapons
+  are unchanged. No re-import needed.
+- `ACR_REPLAY_RULES` 30 (online play needs both sides on this build; older replays don't play). Tests: the camera
+  check expects no pull from a flying missile; the replay tripwire moves to 30 with the same hash. `ctest` passes.
+
+**Not checked:** in a real fight on screen.
+
+**Way back.** Revert this change. The camera alone: put the `missile_out` branch back in `camera_tick` (target =
+3/4 of the angle, step 64, while `f->last_missile` is an active missile of this fighter). The energy alone: delete
+the `if (!w->energy) w->energy_per_shot = 0;` line in `demo_data.c`.
+
 ## 2026-12-03: Vertical missiles climb again (rules 29)
 
 **Why.** Owner: "Vertical missiles are broken and barely rise now."
