@@ -211,8 +211,8 @@ the PS1's short draw distance), so it stays off.
 ## More stages (2026-12-02)
 
 Pillar Hall (22), Dark Warehouse (26), Seabed (29) and Snow Bunkers (32)
-are in the arena's stage list and both versus lists (split screen and
-network), owner's pick. 26 and 32 are link-cable-only stages on the disc
+are in the arena's stage list and the versus stage list (both hubs'
+VERSUS offer and the network screen), owner's pick. 26 and 32 are link-cable-only stages on the disc
 (no arena or VS code). Snow Bunkers' perimeter (out of area) is read from
 its link code, so **it needs a re-import**. `test_gen1_stage` checks each
 one: starts on a floor, a two-minute computer fight stays inside, and a
