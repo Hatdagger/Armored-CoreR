@@ -101,6 +101,8 @@ own part models (every part, FCS and options included) go to
    `--ai-file my-pilot.toml` loads your own profile (see `docs/AI.md`);
    `--ai-vs-ai` puts player 1 on autopilot too. With an AI opponent the
    round is two minutes, as in VS.
+   `--rank-fight CODE CODE` / `--rank-pairs FILE` fight Community Arena builds
+   against each other with no menus and print the results (`docs/RANKINGS.md`).
 
 The controller buttons for boost, fire, switch weapon, blade, strafe and
 view tilt can be changed on **SYSTEM > SETTINGS > CONTROLS** (pick a row, then

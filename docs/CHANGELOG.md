@@ -2,6 +2,28 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-03: Community rankings, part 1: AI-against-AI fights between community builds, and the standings
+
+**Why.** Owner: simulate fights between community submissions and rank them; run on the owner's PC; Green Silo only.
+Plan: `docs/RANKINGS.md` and project doc `claude/community-rankings.md`.
+
+**Now.**
+- `--rank-fight A B` / `--rank-pairs FILE` (`--rank-rounds`, `--rank-stage`): the game skips the menus, fights
+  Community Arena builds against each other (both flown by the community pilot, best of 3, sides swapping, Green
+  Silo, not mirrored, the hard utility brain whatever SETTINGS says), as fast as it can step, prints RANK lines and
+  exits. Nothing is booked in the player's Community Arena record.
+- In those fights only: each pilot's random numbers come from its build's code, each round starts clean
+  (`NET_CLEAN_START`), the models are loaded before the fighters are set up, and shots leave from the standing
+  model's muzzles (as online), so a fight's result doesn't depend on the order or on frame timing.
+- `src/gen1/acr_gen1_rank.{h,c}`: results file, pairs still to fight, standings (tests `test_gen1_rank`).
+- Normal play is unchanged: every new line in `main.c` is behind `g_rank` / `rank_start_` except `#include <stdio.h>`
+  and `acr_replay.h`.
+
+**Way back.** Revert this PR. Nothing is saved by it (no files written in normal play).
+
+**Seen** (headless, MoA import, the 7 builds shipped on 2026-12-03): the 21-fight round robin in 3.5 s; 42 ordered
+pairs in two shuffled batches gave identical results both ways round. `ctest` 44/44. **Not checked:** Windows; a
+list of 100.
 ## 2026-12-03: Community build moderation: owner page, word filter, REPORT, list fetched on opening
 
 **Why.** Owner: a simple way (phone or PC, no Cloudflare dashboard) to take down or delete offensive community builds,

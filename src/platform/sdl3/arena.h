@@ -66,6 +66,12 @@ int arena_take_quick(void);
 /* The fight to start (the same layout as Rogue Arena's) and its round
  * length in ms (0 = no time limit). */
 const rogue_fight *arena_fight_info(void);
+/* Community rankings (docs/RANKINGS.md): builds `a` (fighter 0) and `b`
+ * (fighter 1) from the Community Arena list as arena_fight_info(), on
+ * `stage`; `a_options` gets a's options. 0: a code isn't in the list. */
+int arena_rank_prepare(const char *a, const char *b, int stage, uint16_t *a_options);
+int arena_rank_count(void);              /* builds in the list (after the checks) */
+const char *arena_rank_code(int i);
 /* Emblem unlocks: arena a's opponent at disc rank r has been beaten at least
  * once (the ladder's DEFEATED); how many places arena a has (0 none). */
 int arena_beaten(int a, int disc_rank);

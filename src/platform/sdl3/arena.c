@@ -847,6 +847,39 @@ static int prepare_fight(int rank) {
     return 1;
 }
 
+/* Community rankings (docs/RANKINGS.md): two community builds against each
+ * other, both flown by the AI, on `stage`. Fighter 0 is build `a`, fighter 1
+ * build `b` (so arena_fight_options() gives b's options); `a_options` gets
+ * a's. Nothing is booked in your record. 0: a code isn't in the list. */
+int arena_rank_prepare(const char *a, const char *b, int stage, uint16_t *a_options) {
+    int ia = -1, ib = -1;
+    for (int i = 0; i < A.comm.count; ++i) {
+        if (a && !SDL_strcasecmp(A.comm.e[i].code, a)) ia = i;
+        if (b && !SDL_strcasecmp(A.comm.e[i].code, b)) ib = i;
+    }
+    if (ia < 0 || ib < 0) return 0;
+    const acr_gen1_rogue_foe *fa = &A.comm_foe[ia], *fb = &A.comm_foe[ib];
+    rogue_fight *g = &A.v.fight;
+    SDL_zero(*g);
+    for (int s = 0; s < SLOT_COUNT; ++s) {
+        g->parts[0][s] = fa->parts[s];
+        g->parts[1][s] = fb->parts[s];
+    }
+    memcpy(g->colours[0], fa->colours, sizeof g->colours[0]);
+    memcpy(g->colours[1], fb->colours, sizeof g->colours[1]);
+    g->ai = fb->ai;     /* both community pilots are the same (the hard utility brain, balanced) */
+    g->stage = stage;
+    foe_name(fa, g->name[0], sizeof g->name[0]);
+    foe_name(fb, g->name[1], sizeof g->name[1]);
+    A.v.fight_arena = ARENA_COMM;
+    A.v.fight_rank = A.v.fight_disc = ib + 1;
+    if (a_options) *a_options = fa->options;
+    return 1;
+}
+
+int arena_rank_count(void) { return A.comm.count; }
+const char *arena_rank_code(int i) { return i >= 0 && i < A.comm.count ? A.comm.e[i].code : ""; }
+
 const acr_gen1_rogue_foe *arena_find_ac(const char *ac) {
     for (int i = 0; ac && i < A.w.foes; ++i)
         if (!SDL_strcasecmp(A.roster[i].ac, ac)) return &A.roster[i];
