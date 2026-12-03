@@ -196,6 +196,20 @@ typedef struct acr_gen1_mspec {
     /* An effects entry "wreck_smoke": units of these object types smoke
      * while they stand (bit = type; m1 0x800A3A0C / 0x800A3BA4). */
     uint32_t wreck_smoke;
+    /* An effects entry "hull_smoke" (m1's hook, table 0x800AC0B8 / 0x800AC0D0):
+     * breakable pieces that, once broken, show `small_ticks` ticks of small
+     * explosions (one every `small_every`th tick within `small_reach` of
+     * the piece's first point), then a large one with sound `big_sound`,
+     * then smoke from each of its points every `smoke_every` ticks. The
+     * large one's blast (attack 5,000; its reach isn't decoded) isn't
+     * played. Entry "pieces": [{"section": game area, "points": [...]}]. */
+#define ACR_GEN1_MSPEC_HULL        4
+#define ACR_GEN1_MSPEC_HULL_POINTS 8
+    struct {
+        uint8_t pieces, small_ticks, small_every, smoke_every;
+        int16_t small_reach, big_sound;
+        struct { int16_t section; uint8_t points, point[ACR_GEN1_MSPEC_HULL_POINTS]; } piece[ACR_GEN1_MSPEC_HULL];
+    } hull;
     /* Event points the player can use (see "Using a point" below): the
      * spec's pickups and the points its point_used conditions name. A
      * pickup is played as one more event (ev[pickup.event]: when the point
@@ -254,6 +268,7 @@ typedef struct acr_gen1_mspec_run {
     uint8_t  radio_wait_box[ACR_GEN1_MSPEC_RADIO_QUEUE - 1];
     uint8_t  radio_waits;
     int16_t  player_section;   /* -1 unknown */
+    uint32_t hull_broke[ACR_GEN1_MSPEC_HULL];   /* "hull_smoke" piece k: the tick + 1 it broke, 0 while whole */
     int16_t  clock_message;    /* start_timer: the line at 1 tick left */
     uint8_t  clock_failed;     /* start_timer's code is a failure */
     uint16_t hold;             /* hold_controls: ticks left */
@@ -285,6 +300,18 @@ void acr_gen1_mspec_start(struct acr_gen1_battle *b, const acr_gen1_mspec *spec,
 void acr_gen1_mspec_tick(struct acr_gen1_battle *b);
 /* A radio / COM line shown by the map itself (a locked door's line). */
 void acr_gen1_mspec_radio(struct acr_gen1_battle *b, int line, int box);
+
+/* The map section an AC stands on, as the game keeps it in the object's
+ * +0x30: the area of the floor found under it (0x8007C964 -> 0x800792BC;
+ * docs/research/gen1-stages.md "The floor under the AC"), by the game's
+ * number. It can be a moving piece (m1: the hull's 54-56, the cruiser 59),
+ * which the area search (acr_gen1_section_find, flag bit 9) never returns;
+ * it is the floor under the AC even while the AC is in the air above it.
+ * -1: no floor found. With no collision (an old import, a test with no
+ * stage) it is the section holding the AC's position, `previous` being the
+ * last one found. Read by "player_in_section" and by m1's target picker. */
+struct acr_gen1_ac;
+int acr_gen1_mspec_floor_section(const struct acr_gen1_battle *b, const struct acr_gen1_ac *ac, int previous);
 /* The fight is held (the start sequence, or hold_controls). */
 int acr_gen1_mspec_frozen(const struct acr_gen1_battle *b);
 /* Before the map's moving parts move each tick (the battle calls it): the

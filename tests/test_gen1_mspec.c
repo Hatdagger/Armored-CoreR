@@ -131,7 +131,9 @@ static const char k_m1_spec[] =
     "{\"type\":6,\"kind\":\"aim-marker\",\"role\":\"ally\"}],"
     "\"gimmicks\":[{\"sections\":[59,64],\"kind\":\"ship\",\"steer\":{\"toward_section\":55,"
     "\"then\":{\"top_speed\":10,\"after_ticks\":30,\"push\":3,\"jitter\":500}}}],"
-    "\"effects\":[{\"kind\":\"wreck_smoke\",\"types\":[4,5]}],"
+    "\"effects\":[{\"kind\":\"wreck_smoke\",\"types\":[4,5]},"
+    "{\"kind\":\"hull_smoke\",\"pieces\":[{\"section\":56,\"points\":[3,4,5]},{\"section\":55,\"points\":[6]}],"
+    "\"small_ticks\":41,\"small_every\":4,\"small_reach\":500,\"smoke_every\":5,\"big_sound\":17}],"
     "\"events\":["
     "{\"id\":\"intro\",\"when\":{\"ticks_after_load\":0},\"once\":true,\"do\":[{\"cutscene\":0}]},"
     "{\"id\":\"warning\",\"when\":{\"ticks_after_control\":30},\"once\":true,\"do\":[{\"message\":25}]},"
@@ -241,6 +243,100 @@ static void test_m1_heli(void) {
     EXPECT(dropped && hit);
 }
 
+/* "Standing on a piece" on a made-up map shaped like the real mission 1:
+ * the hull piece (game area 56, a breakable, flag bit 9) lies inside a
+ * bigger section (62), so the area search never says 56. The floor under
+ * the AC does (the game's object +0x30: acr_gen1_mspec_floor_section).
+ * The importer's areas 0, 1, 2 are the game's 0, 56, 62, as on the real
+ * maps, where the two numberings differ. */
+static void test_floor_section(void) {
+    static const int32_t v[4][3] = { { -4000, 0, -4000 }, { 4000, 0, -4000 }, { -4000, 0, 4000 }, { 4000, 0, 4000 } };
+    static char text[1024];
+    int o = snprintf(text, sizeof text,
+                     "area -8000 -7500 -8000 2000 700 8000 -3000 600 0 0 7\n"      /* 0: the sea bed at y 600, round game x -3000 */
+                     "area 3750 -2500 -1250 6250 350 1250 5000 -250 0 0 7\n"       /* 1: the hull piece, its deck at y -250 */
+                     "area 3750 -2250 -2501 11875 625 2499 9500 -100 0 0 7\n"      /* 2: a fixed platform at y -100, game x 9500 */
+                     "model 7 4 1\n");
+    for (int i = 0; i < 4; ++i) o += snprintf(text + o, sizeof text - (size_t)o, "v %d %d %d\n", v[i][0], v[i][1], v[i][2]);
+    const int floor_i[4] = { 0, 1, 2, 3 };
+    gpoly(text + o, sizeof text - (size_t)o, v, floor_i, 0, 4096, 0, 0, 1, 0);
+    static acr_gen1_stage st;
+    memset(&st, 0, sizeof st);
+    EXPECT(acr_gen1_stage_parse_game(text, &st) && st.areas == 3 && st.gmodels == 1);
+    static acr_gen1_sections ss;
+    EXPECT(acr_gen1_sections_parse("section 0 0 -8000 -7500 -8000 2000 700 8000 -3000 600 0 1 62\n"
+                                   "section 56 512 3750 -2500 -1250 6250 350 1250 5000 -250 0 1 62\n"
+                                   "section 62 0 3750 -2250 -2501 11875 625 2499 7500 0 -1 2 0 56\n", &ss) == 3);
+    static acr_gen1_mspec deck;
+    static const char k_deck[] =
+        "{\"format\":\"acg1-mission-spec/1\",\"game\":\"moa\",\"slot\":1,\"name\":\"made-up deck\",\"detail\":\"full\","
+        "\"units\":[],\"events\":[{\"id\":\"win\",\"once\":true,\"when\":{\"player_in_section\":[56],\"player_on_floor\":10},"
+        "\"do\":[{\"end\":\"complete\"}]}]}";
+    char err[64];
+    EXPECT(acr_gen1_mspec_parse(k_deck, strlen(k_deck), &deck, err, sizeof err));
+
+    /* The probe says whose floor it found. */
+    {
+        const struct { int32_t gx, y; int area, floor; } at[] = {
+            { 5000, -250, 1, -250 }, { 5000, -900, 1, -250 }, { 9500, -100, 2, -100 }, { -3000, 600, 0, 600 } };
+        for (size_t k = 0; k < sizeof at / sizeof at[0]; ++k) {
+            const int32_t pos[3] = { ACR_GX(at[k].gx), at[k].y, 0 };
+            int32_t fy = 0;
+            int area = -1;
+            EXPECT(acr_gen1_stage_floor_probe_area(&st, pos, ACR_GEN1_STAGE_PROBE_HALF, ACR_GEN1_STAGE_BOX_HEIGHT,
+                                                   ACR_GEN1_STAGE_AC_MASK, &fy, &area) && area == at[k].area && fy == at[k].floor);
+            EXPECT(acr_gen1_stage_floor_probe(&st, pos, ACR_GEN1_STAGE_PROBE_HALF, ACR_GEN1_STAGE_BOX_HEIGHT,
+                                              ACR_GEN1_STAGE_AC_MASK, &fy) && fy == at[k].floor);     /* the old call: unchanged */
+        }
+        const int32_t nowhere[3] = { ACR_GX(20000), 0, 0 };
+        int32_t fy = 0;
+        int area = 7;
+        EXPECT(!acr_gen1_stage_floor_probe_area(&st, nowhere, ACR_GEN1_STAGE_PROBE_HALF, ACR_GEN1_STAGE_BOX_HEIGHT,
+                                                ACR_GEN1_STAGE_AC_MASK, &fy, &area) && area == 7);
+    }
+
+    solo(5000, 0);
+    acr_gen1_gimmicks_parse("breakable 1 56 5000 -250 0 2500 275 30000 0 0 0 -250 25 0 0\n", &b.gim);
+    b.stage = &st;
+    acr_gen1_mission_start_spec(&b, 1, &deck, &ss);
+#define PUT(gx_, y_) do { b.f[0].ac.x = b.f[0].ac.px = b.f[0].ac.sx = ACR_GX(gx_) * 64;      \
+                          b.f[0].ac.y = b.f[0].ac.py = b.f[0].ac.sy = (y_) * 64; b.f[0].ac.vy = 0; } while (0)
+    /* On the deck: the area search says 62 (56 has bit 9), the floor says 56. */
+    PUT(5000, -250);
+    {
+        const int32_t gp[3] = { 5000, -250, 0 };
+        EXPECT(acr_gen1_section_find(&ss, -1, gp) == 62);
+    }
+    EXPECT(acr_gen1_mspec_floor_section(&b, &b.f[0].ac, -1) == 56);
+    /* In the air over the deck: still that piece's floor (the height test is what says "standing"). */
+    PUT(5000, -900);
+    EXPECT(acr_gen1_mspec_floor_section(&b, &b.f[0].ac, -1) == 56);
+    /* A fixed floor: the section with that area's box (the third area is game area 62); the sea bed: 0. */
+    PUT(9500, -100);
+    EXPECT(acr_gen1_mspec_floor_section(&b, &b.f[0].ac, -1) == 62);
+    PUT(-3000, 600);
+    EXPECT(acr_gen1_mspec_floor_section(&b, &b.f[0].ac, -1) == 0);
+    /* Nothing under the AC: no section. */
+    PUT(20000, 0);
+    EXPECT(acr_gen1_mspec_floor_section(&b, &b.f[0].ac, -1) == -1);
+
+    /* The spec's test: not on the platform, not in the air over the deck, yes on the deck. */
+    for (int t = 0; t < 30; ++t) { PUT(9500, -100); b.f[0].ap = b.f[0].ap_max; step(1); }
+    EXPECT(!b.mission.end_ticks);
+    for (int t = 0; t < 30; ++t) { PUT(5000, -900); b.f[0].ap = b.f[0].ap_max; step(1); }
+    EXPECT(!b.mission.end_ticks);
+    for (int t = 0; t < 30 && !b.mission.end_ticks; ++t) { PUT(5000, -250); b.f[0].ap = b.f[0].ap_max; step(1); }
+    EXPECT(b.mission.end_ticks && !(b.mission.flags & ACR_GEN1_MISSION_FAIL));
+#undef PUT
+
+    /* No collision to ask (an old import, a map with no stage): the section the AC is in, as before. */
+    solo(0, 0);
+    acr_gen1_mission_start_spec(&b, 1, &deck, &ss);
+    b.f[0].ac.x = ACR_GX(-3000) * 64; b.f[0].ac.y = 0;
+    EXPECT(acr_gen1_mspec_floor_section(&b, &b.f[0].ac, -1) == 0);
+    acr_gen1_stage_free(&st);
+}
+
 static void test_m1_pieces(void) {
     char err[64];
     EXPECT(acr_gen1_sections_parse(k_m1_secs, &secs) == 3);
@@ -250,6 +346,10 @@ static void test_m1_pieces(void) {
            spec.steer.top == 10 && spec.steer.after == 30 && spec.steer.push == 3 && spec.steer.jitter == 500);
     EXPECT(spec.cuts == 2 && spec.cut[0].radios == 3 && spec.cut[0].secs == 2 && spec.cut[1].radios == 1);
     EXPECT(spec.wreck_smoke == ((1u << 4) | (1u << 5)));
+    EXPECT(spec.hull.pieces == 2 && spec.hull.piece[0].section == 56 && spec.hull.piece[0].points == 3 &&
+           spec.hull.piece[0].point[0] == 3 && spec.hull.piece[1].section == 55 && spec.hull.piece[1].points == 1 &&
+           spec.hull.small_ticks == 41 && spec.hull.small_every == 4 && spec.hull.small_reach == 500 &&
+           spec.hull.smoke_every == 5 && spec.hull.big_sound == 17);
     EXPECT(acr_gen1_mspec_kind(&spec, 6, NULL) == ACR_GEN1_KIND_AIM_MARKER && spec.unit[1].wreck && !spec.unit[3].wreck);
     EXPECT(acr_gen1_mspec_kind(&spec, 1, NULL) == ACR_GEN1_KIND_HELI);
 
@@ -360,6 +460,22 @@ static void test_m1_pieces(void) {
     EXPECT(!b.mission.end_ticks);
     m1_step(2);
     EXPECT(b.mission.end_ticks && (b.mission.flags & ACR_GEN1_MISSION_FAIL) && said(158));
+
+    /* The hull's effect ("hull_smoke"): the tick a piece broke is kept for the
+     * platform's explosions and smoke; the large one's sound comes when the
+     * small ones are over (41 ticks). A piece that still stands: nothing. */
+    m1_setup();
+    m1_step(100);
+    EXPECT(!b.mission.run.hull_broke[0] && !b.mission.run.hull_broke[1]);
+    const int32_t at55[3] = { 0, -100, 0 };
+    acr_gen1_gimmicks_hit(&b.gim, at55, 100, 30000);               /* the middle piece: the mission goes on */
+    m1_step(1);
+    const uint32_t broke = b.mission.run.hull_broke[1];
+    EXPECT(broke && broke <= b.mission.run.tick + 1 && !b.mission.run.hull_broke[0]);
+    m1_step(39);
+    EXPECT(!saw_out(ACR_MSO_SOUND, 17));
+    m1_step(3);
+    EXPECT(saw_out(ACR_MSO_SOUND, 17) && b.mission.run.hull_broke[1] == broke && !b.mission.end_ticks);
 }
 
 int main(void) {
@@ -381,7 +497,11 @@ int main(void) {
             EXPECT(!strcmp(spec.note[k], "skip:cutscene hook") || !strcmp(spec.note[k], "fx:map_sprites") ||
                    !strcmp(spec.note[k], "fx:solid_props"));
     }
-    EXPECT(full == 4);                                   /* 0, 15, (chat 4b) 2, (chat 4c) 12 */
+    EXPECT(full == 5);                                   /* 0, 15, (chat 4b) 2, (chat 4c) 12, (2026-12-02) 1 */
+    EXPECT(load(1) && spec.full && spec.rides_lift == 58 && spec.steer.on && spec.unit[1].wreck && spec.unit[2].wreck);
+    EXPECT(spec.hull.pieces == 3 && spec.hull.piece[0].section == 56 && spec.hull.piece[0].points == 5 &&
+           spec.hull.piece[0].point[0] == 9 && spec.hull.piece[1].section == 55 && spec.hull.piece[1].points == 6 &&
+           spec.hull.piece[2].section == 54 && spec.hull.piece[2].point[5] == 27 && spec.hull.big_sound == 17);
     EXPECT(load(0) && spec.full && spec.events == 4 && spec.player_start == 0);
     EXPECT(acr_gen1_mspec_kind(&spec, 2, NULL) == ACR_GEN1_KIND_MT_SHORT);
     EXPECT(load(15) && spec.full && spec.smoke_wrecks);
@@ -1345,6 +1465,7 @@ int main(void) {
         EXPECT(r->radio < 0 && !r->radio_waits);
     }
 
+    test_floor_section();
     test_m1_pieces();
     test_m1_heli();
 

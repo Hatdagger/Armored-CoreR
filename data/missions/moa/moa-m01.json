@@ -3,15 +3,22 @@
  "game": "moa",
  "slot": 1,
  "name": "Defend Submarine",
- "detail": "outline",
+ "detail": "full",
  "data": "moa-m01.json",
  "module": {
-  "every_tick": "0x800A6058"
+  "every_tick": "0x800A6058",
+  "init": "0x800A5A6C (two calls to 0x8005CCF0 with VRAM-like rectangles, then negates the three words at M+0x16..+0x1A: not read further; nothing a mission rule depends on)",
+  "event": "0x800A6868 (stub)",
+  "results": "0x800A6878 (stub)",
+  "on_destroy": "0x800A6870 (stub)",
+  "map_setup": "0x800A5A64 (stub)"
  },
  "player": {
   "start": {
    "placement": 0,
-   "src": "guess"
+   "rides_lift": 58,
+   "src": "code+data",
+   "note": "Placement 0 stands on the lift (section 58) inside the hull, below the sea line of the fail rule. Cutscene 0 sends the hatch (57) command 1 and the lift command 0 at its tick 360 (track words 1009 1 39 1 12 / 1009 1 3A 0 12), 120 ticks before it ends, and the fall rule only starts after the cutscene (0x800A6530 tests the intro byte 0x800AC141). So the fight starts with the player on the raised lift in the open hatch, at placement 0's x and z. The lift's top height is its parameter word +2 in the data half. That the lift has arrived when the cutscene ends is worked out from its speed parameter, not watched: guess."
   }
  },
  "units": [
@@ -19,59 +26,177 @@
    "type": 1,
    "kind": "heli-gun-bomb",
    "was": "walker-2gun",
-   "rules": "enemy-units.md §8d",
+   "rules": "enemy-units.md \u00a78d",
    "role": "enemy",
-   "note": "placements 4-6, respawn flag 0x10"
+   "note": "placements 4-6, flag 0x10 (they come back). Team 2. Think 0x800A297C with the picker copy 0x800A18BC; per step 0x800A256C. Its drop is 8 small bombs (enemy-units.md \u00a78d, chat 4g)"
   },
   {
    "type": 2,
    "kind": "cannon-20000",
-   "rules": "enemy-units.md §8a",
+   "rules": "enemy-units.md \u00a78a",
    "role": "enemy",
-   "note": "placements 10, 11: attackers (AP 8,000)"
+   "wreck": "placement",
+   "note": "placements 10, 11 on the cruiser (section 59). Destroyed, each makes its wreck placement (disc word +0x20: 10 -> 14, 11 -> 13) on its own spot (0x800A3220 -> 0x8007ECEC)"
   },
   {
    "type": 3,
    "kind": "launcher",
    "was": "other",
-   "rules": "enemy-units.md §8a",
+   "rules": "enemy-units.md \u00a78a",
    "role": "enemy",
-   "note": "placement 12: attacker (AP 8,000), fires without a sight test (not read)"
+   "wreck": "placement",
+   "note": "placement 12 on the cruiser: 6 seeking missiles a volley. Its wreck is placement 15 (0x800A376C)"
   },
   {
    "type": 4,
    "kind": "prop",
-   "role": "cutscene",
-   "note": "placements 13, 14 (flag 0x40)"
+   "role": "prop",
+   "note": "placements 13, 14 (flag 0x40): the cannons' wrecks. Handler 0x800A3B80: team 2, per step 0x800A3A0C = smoke (see effects)"
   },
   {
    "type": 5,
    "kind": "prop",
-   "role": "cutscene",
-   "note": "placement 15 (flag 0x40)"
+   "role": "prop",
+   "note": "placement 15 (flag 0x40): the launcher's wreck. Handler 0x800A3D18, per step 0x800A3BA4 = the same smoke"
   },
   {
    "type": 6,
-   "kind": "prop",
-   "role": "prop",
-   "note": "placements 7-9 (AP 0)"
+   "kind": "aim-marker",
+   "was": "prop",
+   "role": "ally",
+   "note": "placements 7-9 along the submarine, no model. Handler 0x800A3D3C only sets team 1 (object +0x36) and +0x32 = 1: no routines. They are the only things besides the player that mission 1's picker can choose, so they are what the enemy shoots at when it attacks the submarine. What +0x32 = 1 switches off (hits? drawing?) is not read: guess that they can't be hit"
   }
  ],
  "gimmicks": [
   {
-   "section": 56,
+   "sections": [
+    56,
+    55,
+    54
+   ],
    "kind": "sub-hull",
-   "note": "submarine hull, HP 30,000; only this one of 54-56 is checked"
+   "src": "code",
+   "note": "the hull in three pieces, 30,000 each (handler 3). The hook watches all three (table 0x800AC0B8 = 56, 55, 54): a broken piece (its data word +0 = 0xFFFF) gets 41 ticks of small explosions (one every 4th tick within 500 of its first point, 0x8008CBC0), then a large one with a blast (0x8008D56C, 0x8008D914 with attack 5,000) and sound 17, and from then on smoke from its six points every 5 ticks (table 0x800AC0D0: 56 -> points 9, 14-17; 55 -> 10, 18-22; 54 -> 11, 23-27). Only piece 56 ends the mission (event hull_lost)"
   },
   {
-   "note": "other handled sections: doors (h0), a lift (h1), h2 not read"
+   "section": 57,
+   "kind": "door",
+   "note": "the hatch over the lift; opened for good by cutscene 0 (command 1)",
+   "src": "code+data"
+  },
+  {
+   "section": 58,
+   "kind": "lift",
+   "note": "the lift the player starts on; sent up by cutscene 0 (command 0)",
+   "src": "code+data"
+  },
+  {
+   "sections": [
+    59,
+    64
+   ],
+   "kind": "ship",
+   "src": "code",
+   "steer": {
+    "toward_section": 55,
+    "then": {
+     "top_speed": 10,
+     "after_ticks": 30,
+     "push": 3,
+     "jitter": 500
+    }
+   },
+   "note": "the cruiser (59, carrying placements 10-12 and their wrecks) and the second ship (64), handler 2. The hook steers both (0x800A6058-0x800A615C, state byte 0x800AC144): until the cruiser's x (section word +0x10) reaches the submarine's middle piece's (55) they sail on their own parameters; on that tick both ships' top speed (data word +0) becomes 10; 30 ticks later, and every tick from then on, both get a push (data word +6) of -3 when piece 55's x is below the cruiser's x plus a random number from -500 to +500, mostly near 0 (0x80015168(500): two 15-bit rolls added, less 0x8000, scaled by 500; read again in ACR chat 4h), else +3. So the cruiser comes alongside and stays there. The hook also copies the cruiser's x to 0x801E4C7C every tick (reader not found)"
   }
  ],
- "points": [],
+ "points": [
+  {
+   "point": 0,
+   "role": "marker",
+   "note": "class 242, no handler in this module",
+   "src": "data"
+  },
+  {
+   "points": [
+    1,
+    2,
+    3
+   ],
+   "role": "area",
+   "src": "code+data",
+   "note": "class 249 area boxes 0, 1, 2 (routine 0x800A56E0, the same 0x344-byte routine as mission 2's 0x800A3408). Out of area (COM 157, code 0x101) = inside box 0 and outside boxes 1 and 2, engine rule \u00a73.6. Box 2 reaches about 10,000 around the submarine, so the cruiser's first position is out of area. Box 0's low x only comes out right with the game's 16-bit sums"
+  },
+  {
+   "points": [
+    34,
+    35
+   ],
+   "role": "sound_box",
+   "note": "class 247 (routine 0x800A55C8 -> 0x800537D4)",
+   "src": "code+data"
+  },
+  {
+   "points": [
+    39,
+    40,
+    41
+   ],
+   "role": "smoke",
+   "src": "code",
+   "note": "classes 0x30 (39, 40) and 0x31 (41), routine 0x800A5400: the same smoke emitter as mission 15's (every 8th tick while its section is active and the player is within 12,000). They sit far under the map in section 42 and nothing in the module was found that moves them, so in play they never smoke: the wrecks smoke by their own routine instead"
+  },
+  {
+   "points": [
+    9,
+    10,
+    11,
+    14,
+    15,
+    16,
+    17,
+    18,
+    19,
+    20,
+    21,
+    22,
+    23,
+    24,
+    25,
+    26,
+    27
+   ],
+   "role": "marker",
+   "note": "class 253: where the broken hull pieces explode and smoke (see gimmicks)",
+   "src": "code"
+  },
+  {
+   "points": [
+    4,
+    5,
+    6,
+    7,
+    8,
+    12,
+    13,
+    28,
+    29,
+    30,
+    31,
+    32,
+    33,
+    36,
+    37,
+    38
+   ],
+   "role": "marker",
+   "note": "classes 253 / 254: camera and aim points of the two cutscenes (5-8, 28-33, 36-38) and editor labels",
+   "src": "data"
+  }
+ ],
  "objectives": [
   {
    "id": "attackers",
-   "text": "Destroy the three attackers",
+   "text": "Destroy the cruiser's three guns",
    "done_when": {
     "destroyed": [
      10,
@@ -82,14 +207,14 @@
   },
   {
    "id": "board",
-   "text": "After repairs, stand on the submarine",
+   "text": "When repairs are complete, stand on the submarine",
    "done_when": {
+    "after_event": "repairs_done",
     "player_in_section": [
-     54,
+     56,
      55,
-     56
-    ],
-    "note": "on the deck, within 10 units of floor height"
+     54
+    ]
    }
   }
  ],
@@ -98,19 +223,69 @@
    "id": "sea",
    "fail_when": {
     "player_below_y": 256
-   },
-   "note": "COM 25 warns first, then 158"
+   }
   },
   {
    "id": "hull",
    "fail_when": {
     "section_gone": 56
    }
+  },
+  {
+   "id": "out_of_area",
+   "note": "engine rule: area boxes 1-3"
   }
  ],
  "events": [
   {
-   "id": "repairs",
+   "id": "intro",
+   "when": {
+    "ticks_after_load": 0
+   },
+   "once": true,
+   "src": "code",
+   "note": "0x800A64A4: the intro byte 0x800AC141 is 0 on the first pass",
+   "do": [
+    {
+     "cutscene": 0,
+     "flags": [
+      "keep_camera"
+     ],
+     "code": "0x200"
+    },
+    {
+     "note": "clear byte 0x801EAA28 and copy the camera's position / angles (0x801BB590 ...) into 0x801EAA28 +0x1C ... +0x28"
+    }
+   ]
+  },
+  {
+   "id": "start",
+   "when": {
+    "after_event": "intro"
+   },
+   "src": "code",
+   "do": [
+    {
+     "note": "engine start sequence (spec \u00a73.1), called every tick from 0x800A6528 once the intro has played"
+    }
+   ]
+  },
+  {
+   "id": "warning",
+   "when": {
+    "ticks_after_control": 30
+   },
+   "once": true,
+   "src": "code",
+   "note": "0x800A650C: M+0x12 == 30, tested before the start sequence call. Line 25 is Lana's warning about the sea; it is not part of the fall (the outline had it there)",
+   "do": [
+    {
+     "message": 25
+    }
+   ]
+  },
+  {
+   "id": "attackers_down",
    "when": {
     "destroyed": [
      10,
@@ -118,24 +293,59 @@
      12
     ]
    },
+   "once": true,
+   "src": "code",
+   "note": "0x800A65D4: while the counter 0x800AC150 is -1, placements 10, 11, 12 (table 0x800AC124) all have record byte 3 -> counter = 660, counted down from the same tick",
+   "do": []
+  },
+  {
+   "id": "repairs_soon",
+   "when": {
+    "ticks_after": {
+     "event": "attackers_down",
+     "ticks": 100
+    }
+   },
+   "once": true,
+   "src": "code",
+   "note": "counter == 560 (0x800A6650)",
    "do": [
     {
-     "note": "660-tick wait: COM 26 at 560 left, COM 27 at 0"
+     "message": 26
     }
-   ],
+   ]
+  },
+  {
+   "id": "repairs_done",
+   "when": {
+    "ticks_after": {
+     "event": "attackers_down",
+     "ticks": 660
+    }
+   },
    "once": true,
-   "src": "code"
+   "src": "code",
+   "note": "counter == 0 (0x800A666C): line 27 and the 'may board' word 0x800AC154 = 1",
+   "do": [
+    {
+     "message": 27
+    }
+   ]
   },
   {
    "id": "win",
+   "src": "code",
+   "once": true,
    "when": {
-    "after_event": "repairs",
+    "after_event": "repairs_done",
     "radio_idle": true,
+    "player_on_floor": 10,
     "player_in_section": [
-     54,
+     56,
      55,
-     56
-    ]
+     54
+    ],
+    "note": "0x800A66A8: 0x80058480 says no line is up; the player object's section word (+0x30) is 56, 55 or 54; and its height (+0x0A) is within 10 of the word at +0x2C (less than 10 either way). +0x2C is taken to be the floor height under the AC (guess): standing on the deck, not in the air above it"
    },
    "do": [
     {
@@ -146,19 +356,18 @@
      "end": "complete",
      "code": "0x80"
     }
-   ],
-   "once": true,
-   "src": "code"
+   ]
   },
   {
    "id": "fall",
    "when": {
+    "after_event": "intro",
     "player_below_y": 256
    },
+   "once": true,
+   "src": "code",
+   "note": "0x800A6580: player object +0x0A above 256 (down is +), tested every tick after the intro. The same tick: COM 158 with rank 0 (0x800A67E0) and failed. The camera is then kept above the water (0x800A643C: its height held at -300 or higher up). While the player's height is above 0 the hook also sets player byte +0x42 to 0x10 (0x800A6554: wading? not read)",
    "do": [
-    {
-     "message": 25
-    },
     {
      "message": 158
     },
@@ -166,45 +375,134 @@
      "end": "failed",
      "code": "0x100"
     }
-   ],
+   ]
+  },
+  {
+   "id": "hull_broken",
+   "when": {
+    "section_gone": 56
+   },
    "once": true,
-   "src": "code"
+   "src": "code",
+   "note": "0x800A6190: piece 56's data word +0 is 0xFFFF",
+   "do": []
   },
   {
    "id": "hull_lost",
    "when": {
-    "section_gone": 56
+    "ticks_after": {
+     "event": "hull_broken",
+     "ticks": 40
+    }
    },
+   "once": true,
+   "src": "code",
+   "note": "0x800A6764: piece 56's state reaches 2 when its 41 ticks of explosions are over (see gimmicks), and the fall has not been asked for. The counter starts on the pass that sees the piece broken and the 41st pass is the last (0x800A6270: counter >= 41), so this is 40 passes after hull_broken. Cutscene 1 shows COM 158 itself (its tick 170); its hook 0x800A5E04 adds explosions on the three pieces and fades to white near the end. After it: failed, and the end countdown M+0x10 is set to 1 (0x800A67B0), so the mission leaves at once instead of after 100 ticks",
    "do": [
     {
-     "message": 158
+     "cutscene": 1,
+     "flags": [
+      "hook",
+      "keep_camera"
+     ],
+     "code": "0x301",
+     "hook": "0x800A5E04"
     },
     {
      "end": "failed",
      "code": "0x100"
+    },
+    {
+     "note": "end countdown set to 1: leave on the next pass"
     }
-   ],
-   "once": true,
-   "src": "code"
+   ]
   }
  ],
  "cutscenes": [
   {
    "n": 0,
    "ticks": 480,
+   "tracks": "camera, 3 general, objects",
    "takes": [
     10,
     11,
     12
-   ]
+   ],
+   "played_by": "intro",
+   "radio": [
+    {
+     "tick": 120,
+     "line": 22
+    },
+    {
+     "tick": 240,
+     "line": 23
+    },
+    {
+     "tick": 360,
+     "line": 24
+    }
+   ],
+   "sections": [
+    {
+     "tick": 360,
+     "section": 57,
+     "cmd": 1
+    },
+    {
+     "tick": 360,
+     "section": 58,
+     "cmd": 0
+    }
+   ],
+   "note": "three camera shots (240, 120, 120 ticks). Takes the three guns at tick 0, so they exist from the start wherever the player is. An engine that skips it must make 10-12, show lines 22-24 (the mission's whole briefing over the radio), open the hatch and raise the lift with the player on it"
   },
   {
    "n": 1,
    "ticks": 300,
-   "takes": []
+   "tracks": "camera, 3 general",
+   "takes": [],
+   "played_by": "hull_lost",
+   "radio": [
+    {
+     "tick": 170,
+     "line": 158
+    }
+   ],
+   "note": "the submarine going down: one camera shot. An engine that skips it must show COM 158"
   }
  ],
- "effects": [],
+ "effects": [
+  {
+   "kind": "wreck_smoke",
+   "types": [
+    4,
+    5
+   ],
+   "src": "code",
+   "rule": "per step of each wreck (0x800A3A0C, 0x800A3BA4): every 8th step, while its map section is active and the player is within 12,000: one sprite effect 41 (0x8008D0C4, life 6 + rand(0..3), size 80) and one smoke puff (0x8008CA14: life 5, 400 x 400, 100). The same numbers as mission 15's smoke points"
+  },
+  {
+   "kind": "hull_smoke",
+   "sections": [
+    56,
+    55,
+    54
+   ],
+   "src": "code",
+   "pieces": [
+    {"section": 56, "points": [9, 14, 15, 16, 17]},
+    {"section": 55, "points": [10, 18, 19, 20, 21, 22]},
+    {"section": 54, "points": [11, 23, 24, 25, 26, 27]}
+   ],
+   "small_ticks": 41,
+   "small_every": 4,
+   "small_reach": 500,
+   "smoke_every": 5,
+   "big_sound": 17,
+   "rule": "see gimmicks: explosions, then smoke from six points every 5 ticks"
+  }
+ ],
  "raven": [],
  "results": {
   "extra_lines": null
@@ -213,15 +511,20 @@
   "next_mission": null
  },
  "unsure": [
-  "Outline: built from missions.md \"How each mission is won\" (every-tick hook read) and the data half; delays, radio timing and cutscene contents still to read.",
-  "Who makes placements 13-15 (flag 0x40): code not read (ACR notes them waiting).",
-  "Point classes 0x30 / 0x31 (mission-1-only handler) not read.",
-  "Cutscene 0 takes 10-12 (the attackers arrive)."
+  "Player start: that the lift has reached the deck when cutscene 0 ends is worked out, not watched (live test).",
+  "Whether a lift keeps answering 'use' in the fight: riding it back down would take the player under the fall line. Not read.",
+  "Aim markers (type 6): what object word +0x32 = 1 does; whether shots aimed at them are what breaks the hull, or only shots that happen to meet it. The hull pieces take any shot's damage (section handler 3).",
+  "The picker never chooses the player while the player's section is 59 or 60 (0x800A2F3C). 59 is the cruiser; both are outside area box 2 at the start, so this only matters once the cruiser is alongside.",
+  "Helicopters outside area box 1 get message 8 from the box routine every tick if their object word +0x36 has bit 0x100 (0x800A5958); their handler treats 8 like an ordinary think. Who sets bit 0x100 was not found (their set-up writes +0x36 = 2).",
+  "The blast when a hull piece goes (attack 5,000): its reach (the argument 12) is not decoded.",
+  "Class 242 point 0: no handler here; what it is for is not known."
  ],
  "src": {
   "objectives": "code",
-  "events": "code (missions.md)",
-  "units": "code (survey) + data",
-  "player": "guess"
+  "events": "code",
+  "units": "code",
+  "gimmicks": "code",
+  "effects": "code",
+  "player": "code+data (end height worked out)"
  }
 }

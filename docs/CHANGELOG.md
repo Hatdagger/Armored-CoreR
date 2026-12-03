@@ -2,6 +2,45 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-02: Defend Submarine (mission 1) plays as on the disc: the cruiser, its guns, the helicopters, the hull
+
+**Why.** The last step for mission 1 (claude/missions-roadmap.md; chat 4h built every piece and left the spec to
+copy in). Copying it and flying it with no screen found that it could not be won on the real map.
+
+**Now.**
+- `data/missions/moa/moa-m01.json` is ACG1PLUS's full spec (branch `research/chat4g-m01`, PR #60) with four
+  additions the runner reads (listed in `docs/missions/RUNNER.md`, "Copied in and flown"; ACG1PLUS's copy needs
+  them too). Mission 1 is the fifth mission played from its spec; its hand-written rules stay as the fallback for
+  `ACR_MISSION_SPECS=off`.
+- **Standing on a piece.** A spec's `player_in_section`, and mission 1's "the enemy ignores you while you stand
+  on the cruiser", now read the area of the floor under the AC (the game's object +0x30), not the section the
+  area search puts the player in, which is never a moving piece. On map 1 that search always said the big
+  section round the submarine, so the win never fired. `acr_gen1_stage_floor_probe_area`, `game_area_of`,
+  `acr_gen1_mspec_floor_section`; full notes in RUNNER.md, "Standing on a piece".
+- **The hull's explosions and smoke** (`hull_smoke`): a broken piece shows small explosions for 41 ticks (one
+  every 4th tick within 500 of its first point), a large one with its sound cue, then smoke from its points every
+  5 ticks (`run->hull_broke`, drawn in `fx.c`). The large one's blast (attack 5,000) isn't played: its reach
+  isn't read.
+- Test switches for missions played from a spec: `ACR_MISSION_WATCH`, `ACR_UNITS_DOWN_AT`, `ACR_BREAK_AREA`,
+  `ACR_HOLD_FOR` (docs/MISSIONS.md, "Testing aids"). `ACR_HOLD_FOR` and the two timed ones count from the moment
+  the player gets the controls.
+- The eight "missing initializer" warnings in `acr_gen1_battle.c`'s unit table are gone (`PICK_ENGINE` written
+  out).
+
+**Seen** (headless, the real map): the start on the raised lift, the three briefing lines and Lana's warning; the
+guns destroyed -> "Repairs are almost complete" -> "Repairs complete" -> standing on the deck -> "Battle over",
+complete; walking into the sea -> failed; the front piece broken -> failed 40 ticks later; the middle piece broken
+-> the gap in the deck, the sound cue, smoke; two minutes idle: untouched for about 45 seconds, then shoved off the
+deck by the helicopters' fire. `ctest` 42/42, with new tests (`test_floor_section`, the hull's timing).
+**Not checked:** play on a real device; the cruiser alongside and the wrecks were seen in tests on a made-up map,
+not watched on the real one; sounds.
+
+**To check against the real game** (docs/missions/PLAYTEST-m01.md): whether you must step off the lift to win
+(here the raised lift already counts as the deck); how hard the helicopters shove.
+
+**Way back.** Revert this change's merge. Mission 1 alone: set `"detail": "outline"` in
+`data/missions/moa/moa-m01.json` (its old rules play again) or run with `ACR_MISSION_SPECS=off`.
+
 ## 2026-12-02: Saves from before Master of Arena's story start it at the beginning (earlier wins kept on record)
 
 **Why.** Found while checking the landing below on screen. The story lists a mission only while its chapter

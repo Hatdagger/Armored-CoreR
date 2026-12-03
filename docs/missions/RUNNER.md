@@ -2,9 +2,9 @@
 
 Since 2026-11-30 a Master of Arena mission can be played from a **spec**: the mission written down as data
 (objectives, triggers, spawns, win and fail, scripted moments) instead of rules typed into the engine.
-**Eliminate Fugitive (MoA 0)**, **Destroy Berserk MTs (MoA 2, chat 4b)** and **Destroy Giant Tank (MoA 15)** play
-this way. The other 17 still use their hand-written rules in `src/gen1/acr_gen1_mission.c` until their specs are
-filled in (plan: Project doc `claude/moa-missions-acr-plan.md`). Play-test checklists: `PLAYTEST-mNN.md` here.
+**Eliminate Fugitive (MoA 0)**, **Defend Submarine (MoA 1, 2026-12-02)**, **Destroy Berserk MTs (MoA 2, chat 4b)**,
+**Assist MTs (MoA 12, chat 4c)** and **Destroy Giant Tank (MoA 15)** play this way. The other 15 still use their
+hand-written rules in `src/gen1/acr_gen1_mission.c` until their specs are filled in (plan: Project doc `claude/moa-missions-acr-plan.md`). Play-test checklists: `PLAYTEST-mNN.md` here.
 
 ## Where things are
 
@@ -280,8 +280,8 @@ usual), Nine-Ball (rank 1) leaves the list for good, and MoA counts as finished.
 ## Mission 1: what to build (chat 4g, 2026-12-02)
 
 Defend Submarine was read in full on the disc (ACG1PLUS PR #60: `specs/moa-m01.json`, `enemy-units.md` §8a / §8d).
-The spec is **not copied here yet**: a full spec is played at once, and these pieces are still missing. Each has
-its disc address in the spec or in `enemy-units.md`.
+The pieces below were built in chat 4h; **the spec was copied in on 2026-12-02 (night) and the mission plays from
+it** (see "Copied in and flown" below). Each piece has its disc address in the spec or in `enemy-units.md`.
 
 | # | Piece | Where it goes |
 |---|---|---|
@@ -337,4 +337,55 @@ For job 3 the copied spec needs these keys added (and ACG1PLUS's copy too): `"wr
 `"wreck_smoke"`'s `"types": [4, 5]`, and `"player_on_floor": 10` in the win's `when`.
 Tests: `tests/test_gen1_mspec.c` `test_m1_pieces` (a made-up map shaped like the mission: the start, the cruiser
 coming alongside, wrecks, the picker, the win, the fall, the hull).
+
+### Copied in and flown (2026-12-02, night)
+
+The spec is ACG1PLUS's (branch `research/chat4g-m01`, PR #60) with these ACR additions, **which ACG1PLUS's copy
+needs too** (hand to the ACG1P chat):
+
+| Key | Where | Why |
+|---|---|---|
+| `"wreck": "placement"` | units, types 2 and 3 | the guns leave their wreck placement |
+| `"player_on_floor": 10` | the win's `when` | standing on the deck, not in the air over it |
+| `"pieces"`, `"small_ticks"`, `"small_every"`, `"small_reach"`, `"smoke_every"`, `"big_sound"` | effects, `hull_smoke` | the hull's explosions and smoke as numbers the runner reads: each piece's section and its points (the first is where the explosions are), from the spec's own text (tables `0x800AC0B8` / `0x800AC0D0`) |
+| the ship's `steer` note | gimmicks | the nudge is -500 to +500, mostly near 0 (read in chat 4h), not "under 500" |
+
+Flown with no screen on the real map (pictures and logs; `PLAYTEST-m01.md` has the list): the start on the lift,
+the briefing lines and Lana's warning, damage from the attackers, the cruiser in view, the guns destroyed -> the
+two repair lines -> the win on the deck, the fall into the sea, the front piece lost -> failed 40 ticks later, the
+middle piece lost -> the gap, the explosions' sound cue and the smoke. `acr-mspec-check` lists only the cutscene
+hook (cosmetic). Not played: the large explosion's blast (attack 5,000, reach not decoded).
+
+## Standing on a piece: `player_in_section` (2026-12-02)
+
+Flying mission 1 on the real map showed **the win could never fire**. Two different things were being read as one:
+
+| | What it is | ACR |
+|---|---|---|
+| The section the player is **in** | the area search `0x80074040`, used to switch map sections on. It never answers with a section whose flag bit 9 is set (moving pieces: doors, lifts, ships, breakables) | `acr_gen1_section_find`, `run->player_section` |
+| The section the player **stands on** | object +0x30: the area of the floor found under the AC by `0x8007C964` -> `0x800792BC`, kept beside the floor's height (+0x2C). `docs/research/gen1-stages.md`: "AC +0x30 = that floor's area"; "map 1: areas 54-56, the ship" | `acr_gen1_mspec_floor_section` (new) |
+
+A spec's `player_in_section` is the second (mission-spec.md: "player obj +0x30"), and so is mission 1's picker
+rule ("never picked while on 59 or 60"). Both used the first. On map 1 the hull's pieces 54-56 and the cruiser 59
+all have bit 9 and lie inside section 62, so the search always said 62: no win, and the cruiser rule never true.
+The made-up test map had no bit 9 on its hull section, which hid it.
+
+Now:
+- `acr_gen1_stage_floor_probe_area` (`acr_gen1_stage.c`) is the floor probe that also says which area its floor
+  belongs to (the importer's number).
+- `game_area_of` (`acr_gen1_mspec.c`) turns that into the game's number: a moving part's record says both; any
+  other area is the section with the same box (the importer drops unused records, so the numbers drift: map 1
+  has no record 60 and its second ship is area 63 / game area 64). Checked on the import: areas and sections
+  line up in order on 19 of the 20 mission maps; map 19 has 228 areas for 210 sections, so the box is compared,
+  not just the position in the list.
+- `player_in_section` and mission 1's picker call `acr_gen1_mspec_floor_section`. With no collision to ask (an
+  import from before it, a test with no stage) it is the old search, so nothing else changes.
+- Only mission 1's spec uses `player_in_section` among the full ones (mission 7's outline does too).
+
+Tests: `test_floor_section` in `tests/test_gen1_mspec.c` (a made-up map with the piece inside a bigger section,
+bit 9 set, the two numberings different). Test switch: `ACR_MISSION_WATCH=1` logs both sections once a second.
+
+One thing it leaves open: on the raised lift the lift's top and the deck are level, and the deck (area 54) is
+found first, so standing on the lift counts as standing on the hull. Which the game finds first isn't read
+(`PLAYTEST-m01.md`, "Winning from the lift").
 

@@ -590,7 +590,13 @@ int acr_gen1_stage_move(const acr_gen1_stage *s, const int32_t pos[3], int32_t s
 
 int acr_gen1_stage_floor_probe(const acr_gen1_stage *s, const int32_t pos[3], int32_t half, int32_t height,
                                uint8_t mask, int32_t *floor_y) {
+    return acr_gen1_stage_floor_probe_area(s, pos, half, height, mask, floor_y, NULL);
+}
+
+int acr_gen1_stage_floor_probe_area(const acr_gen1_stage *s, const int32_t pos[3], int32_t half, int32_t height,
+                                    uint8_t mask, int32_t *floor_y, int *area) {
     if (!s->areas) return 0;
+    int best_area = -1;
     const int32_t gp[3] = { ACR_GX(pos[0]), pos[1], pos[2] };
     int32_t lo[3], hi[3];
     lo[0] = gp[0] - half; hi[0] = gp[0] + half;
@@ -625,13 +631,14 @@ int acr_gen1_stage_floor_probe(const acr_gen1_stage *s, const int32_t pos[3], in
                 if (y < s16w(mlo[1]) || s16w(mhi[1]) < y) continue;
                 if ((g->c[0] & 7) == 1 && !outline_inside(m, g, 2, 0, z, x)) continue;
                 const int32_t wy = (int16_t)(a->centre[1] + (y >> 2));
-                if (!found || wy < best) { best = wy; found = 1; }
+                if (!found || wy < best) { best = wy; found = 1; best_area = (int)ai; }
             }
         }
     }
     if (!found) return 0;
     if (best < pos[1]) best = pos[1];
     *floor_y = best;
+    if (area) *area = best_area;
     return 1;
 }
 

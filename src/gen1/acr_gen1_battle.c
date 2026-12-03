@@ -2698,21 +2698,21 @@ static const kind_rule k_kind_rules[] = {
      * line, no dice; shot record 0x800A8778 (900, 4,000). Moves itself
      * (kind_mt_short). */
     { 255, 255, ACR_GEN1_KIND_MT_SHORT, ACR_GEN1_BRAIN_MT_SHORT, 0, 4000, 512, 128, 2047, 32, 32,
-      5, 2, 11, 7, WAIT_BOTH, 0, 10, 0, 900, 4000, 0, 1 },
+      5, 2, 11, 7, WAIT_BOTH, 0, 10, 0, 900, 4000, 0, 1, PICK_ENGINE },
     /* m15 type 1, the giant tank's main guns (0x800A1814): awake within
      * 7,500, sight 20,000, +-512 / +-1,024, turn 32 (16 back); one shot,
      * then 30 ticks (only on aim); made with wait 30 (0x800A1AAC); no
      * sight-line test; the shot (record 0x800A820C: class 0 sub-kind 8) is
      * seeking missile row 5. */
     { 15, 1, ACR_GEN1_KIND_CANNON, ACR_GEN1_BRAIN_CANNON, 7500, 20000, 512, 512, 1024, 32, 16,
-      1, 1, 30, 0, WAIT_ON_AIM, 0, 30, 5, 0, 20000, 0, 0 },
+      1, 1, 30, 0, WAIT_ON_AIM, 0, 30, 5, 0, 20000, 0, 0, PICK_ENGINE },
     /* m15 type 3, the heavy guns (0x800A200C): awake within 10,000 (asleep:
      * nothing runs, 0x800A2154), pitch -512..+384; sight line every 10
      * ticks; one shot then 120 ticks (counted every tick, 0x800A2200), made
      * with wait 120. Its shot (class 7, 0x8008C5C8) isn't decoded: a plain
      * shot at the light MT's 700 stands in, range 20,000. */
     { 15, 3, ACR_GEN1_KIND_CANNON, ACR_GEN1_BRAIN_CANNON, 10000, 20000, 512, 384, 1024, 32, 16,
-      1, 1, 120, 0, WAIT_EVERY, 10, 120, 0, 700, 20000, 1, 0 },
+      1, 1, 120, 0, WAIT_EVERY, 10, 120, 0, 700, 20000, 1, 0, PICK_ENGINE },
     /* m1 type 2 (enemy-units.md 8a): turns 16, sight line every 10 ticks,
      * 1 shot then 60 (counted every tick), wakes within 10,000 through
      * mission 1's own picker. Shot: class 7, stand-in as above. (Its sight
@@ -2731,7 +2731,7 @@ static const kind_rule k_kind_rules[] = {
      * taking turns; then 200 ticks; the first volley 200 ticks after it
      * appears. (m1 type 3: 6 a volley, the row above.) */
     { 255, 255, ACR_GEN1_KIND_LAUNCHER, ACR_GEN1_BRAIN_LAUNCHER, 12500, 0, 0, 0, 0, 0, 0,
-      4, 8, 200, 0, WAIT_EVERY, 0, 200, 4, 0, 0, 0, 0 },
+      4, 8, 200, 0, WAIT_EVERY, 0, 200, 4, 0, 0, 0, 0, PICK_ENGINE },
     /* mt-short-b (m2 type 1; handler 0x800A1DDC, per tick 0x800A19B8):
      * target at any distance (0x800A1BA4); sight 4,000, +-1,024; 10 shots
      * one every 3 ticks (counter 30, a shot when it divides by 3), then 0-7
@@ -2739,7 +2739,7 @@ static const kind_rule k_kind_rules[] = {
      * counter (0x800A1E24). Shot record 0x800A92B0 (900, 4,000). Moves in
      * kind_mt_short (closes in beyond 2,500, goal offset +-4,000). */
     { 255, 255, ACR_GEN1_KIND_MT_SHORT_B, ACR_GEN1_BRAIN_MT_SHORT, 0, 4000, 512, 128, 1024, 32, 32,
-      10, 3, 0, 7, WAIT_ON_AIM, 0, 10, 0, 900, 4000, 0, 1 },
+      10, 3, 0, 7, WAIT_ON_AIM, 0, 10, 0, 900, 4000, 0, 1, PICK_ENGINE },
     /* turret-burst (m5 type 1, 0x800A19D4; per tick 0x800A17D0; think
      * 0x800A1934: awake while a target is within 5,000): sight 10,000,
      * pitch -768..+256, turns 16; 5 shots one every 2 ticks, then wait 2 at
@@ -2747,14 +2747,14 @@ static const kind_rule k_kind_rules[] = {
      * counter; no sight-line test. Shot record 0x800A9B64 (900; range set
      * to 10,000 before each shot). */
     { 255, 255, ACR_GEN1_KIND_TURRET_BURST, ACR_GEN1_BRAIN_CANNON, 5000, 10000, 768, 256, 2047, 16, 16,
-      5, 2, 2, 0, WAIT_BOTH, 0, 2, 0, 900, 10000, 1, 1 },
+      5, 2, 2, 0, WAIT_BOTH, 0, 2, 0, 900, 10000, 1, 1, PICK_ENGINE },
     /* turret-single (m5 type 2, 0x800A1E18; per tick 0x800A1C18): as above,
      * pitch -512..+256; sight line every 10 ticks; 1 shot, then 60 ticks
      * (counted every tick, aimed or not). Its shot record 0x800A9BA8 is
      * class 7 (0x8008C5C8, not decoded; its speed field is 0): a plain shot
      * at 900 stands in (a guess), range 10,000 as the code sets. */
     { 255, 255, ACR_GEN1_KIND_TURRET_SINGLE, ACR_GEN1_BRAIN_CANNON, 5000, 10000, 512, 256, 2047, 16, 16,
-      1, 1, 60, 0, WAIT_EVERY, 10, 0, 0, 900, 10000, 1, 0 },
+      1, 1, 60, 0, WAIT_EVERY, 10, 0, 0, 900, 10000, 1, 0, PICK_ENGINE },
     /* heli-gun-bomb (m1 type 1, enemy-units.md 8d; per step 0x800A256C,
      * aim 0x800A2314, read in chat 4h): the gun's box is 10,000, pitch
      * 0..+320 (level to below), yaw +-512, turning 32 (and back 32); on aim
@@ -2766,7 +2766,7 @@ static const kind_rule k_kind_rules[] = {
       20, 1, 2, 0, WAIT_ON_AIM, 0, 2, 0, 900, 10000, 0, 0, PICK_M1 },
     /* Any other cannon: mission 15's main guns. */
     { 255, 255, ACR_GEN1_KIND_CANNON, ACR_GEN1_BRAIN_CANNON, 7500, 20000, 512, 512, 1024, 32, 16,
-      1, 1, 30, 0, WAIT_ON_AIM, 0, 30, 5, 0, 20000, 0, 0 },
+      1, 1, 30, 0, WAIT_ON_AIM, 0, 30, 5, 0, 20000, 0, 0, PICK_ENGINE },
 };
 #define KIND_RULES ((int)(sizeof k_kind_rules / sizeof k_kind_rules[0]))
 
@@ -2848,11 +2848,9 @@ static int unit_pick(const acr_gen1_battle *b, int ui, int32_t wake) {
         }
         if (m1 && j < n) {
             const acr_gen1_mission *ms = &b->mission;
-            int sec = ms->run.player_section;
-            if (ms->sections) {
-                const int32_t gp[3] = { ACR_GX(v.x / 64), v.y / 64, v.z / 64 };
-                sec = acr_gen1_section_find(ms->sections, ms->run.player_section, gp);
-            }
+            /* (its object +0x30: the area of the floor under it, so "standing on
+             * the cruiser", which the area search never says; 2026-12-02) */
+            const int sec = acr_gen1_mspec_floor_section(b, &b->f[j].ac, ms->run.player_section);
             if (sec == PICK_M1_FAR_A || sec == PICK_M1_FAR_B) continue;
             score >>= 2;
         }

@@ -178,6 +178,13 @@ int acr_gen1_stage_move(const acr_gen1_stage *s, const int32_t pos[3], int32_t s
  * 32,767). */
 int acr_gen1_stage_floor_probe(const acr_gen1_stage *s, const int32_t pos[3], int32_t half, int32_t height,
                                uint8_t mask, int32_t *floor_y);
+/* The same, and whose floor it is: *area (may be NULL) is the area that
+ * floor's polygon belongs to, by the importer's number (collision.txt's
+ * order, gimmicks.txt's <area>). The game keeps it beside the height (AC
+ * +0x30 = that floor's area, by the game's own number); a mission's
+ * "standing on this piece" tests read it (acr_gen1_mspec_floor_section). */
+int acr_gen1_stage_floor_probe_area(const acr_gen1_stage *s, const int32_t pos[3], int32_t half, int32_t height,
+                                    uint8_t mask, int32_t *floor_y, int *area);
 
 /* The out-of-area bits for an AC at (x, y, z): bit k set while inside a
  * box with bit k (player block +0x08). */
