@@ -2,6 +2,25 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-02: Snow Bunkers: no snow drawn over the pits
+
+**Why.** Owner: snow rendered floating over the boxes the ACs drop into.
+
+**Cause.** A stage's far plane (the ground tiled out to the horizon) was drawn everywhere, under the stage too.
+On Snow Bunkers (and Garden Plaza, several mission maps) it lies level with the stage's own floor, so it covered
+the floor's holes: the pits looked capped with snow while the ACs still fell through.
+
+**Now.** `demo_stage.c` `load_far`: when the stage's own floor at the far plane's height covers half or more of the
+box round it, the far plane's triangles inside that box are left out (it only shows beyond the stage). Ocean
+Platform's sea is untouched (no stage floor at the sea's height). The log says `stage: far plane left out inside
+the stage's floor (...)` when it happens.
+
+**Seen** (headless, MoA import): Snow Bunkers' pits open in the stage preview and the fight; Ocean Platform and
+Garden Plaza look as before. **Not checked:** on a real device; the mission maps it also applies to (3, 4, 6, 15,
+20, 21, 24, 33) by eye.
+
+**Way back.** Revert this change, or set `cut = 0` in `load_far`.
+
 ## 2026-12-02: Stage previews in the Arena and Versus stage pickers
 
 **Why.** Owner: "add the preview images to map selections for vs and arena. right now it is just text."

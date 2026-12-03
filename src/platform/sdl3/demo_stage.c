@@ -466,6 +466,30 @@ static void setup_backdrop(demo_stage *s) {
 /* far.obj: built like a stage, then every batch copied into a grid of
  * tiles out to the horizon, a little under the stage so the stage's own
  * ground wins where both are. Drawn solid (the game's is see-through). */
+/* How much of the stage's own drawn floor lies at height `y` (within 20),
+ * as a share of the box round it (*lo / *hi: x, z), overlapping faces
+ * counted twice. 0 with no such faces. */
+static float floor_cover(const demo_stage *s, float y, float lo[2], float hi[2]) {
+    double area = 0;
+    lo[0] = lo[1] = 1e9f; hi[0] = hi[1] = -1e9f;
+    for (int b = -1; b < s->batches; ++b) {
+        const acr_vtx *v = b < 0 ? s->tris : s->batch[b].v;
+        const int n = b < 0 ? s->tri_count : s->batch[b].count;
+        for (int i = 0; i + 2 < n; i += 3) {
+            const acr_vtx *p = v + i;
+            if (SDL_fabsf(p[0].y - y) > 20 || SDL_fabsf(p[1].y - y) > 20 || SDL_fabsf(p[2].y - y) > 20) continue;
+            area += SDL_fabs(((double)p[1].x - p[0].x) * ((double)p[2].z - p[0].z) -
+                             ((double)p[2].x - p[0].x) * ((double)p[1].z - p[0].z)) * 0.5;
+            for (int k = 0; k < 3; ++k) {
+                lo[0] = SDL_min(lo[0], p[k].x); hi[0] = SDL_max(hi[0], p[k].x);
+                lo[1] = SDL_min(lo[1], p[k].z); hi[1] = SDL_max(hi[1], p[k].z);
+            }
+        }
+    }
+    const double box = ((double)hi[0] - lo[0]) * ((double)hi[1] - lo[1]);
+    return box > 1 ? (float)(area / box) : 0.0f;
+}
+
 static void load_far(demo_stage *s, const char *sdir) {
     char path[1200];
     SDL_snprintf(path, sizeof path, "%s/far.obj", sdir);
@@ -483,6 +507,22 @@ static void load_far(demo_stage *s, const char *sdir) {
             }
         const float size = hi - lo;
         const int reach = size > 1000.0f ? (int)SDL_ceilf(40000.0f / size) : 0;
+        /* A far plane level with the stage's own floor (Snow Bunkers: both
+         * at 0) would be drawn over the floor's holes, the pits the ACs drop
+         * into. Where the stage's floor already covers the ground (half its
+         * box or more; Ocean Platform's sea has none), the far plane's
+         * pieces inside that box are left out: it only shows beyond the
+         * stage, as on the disc. (2026-12-02, owner's report) */
+        float far_y = 0, cut_lo[2] = { 0, 0 }, cut_hi[2] = { 0, 0 };
+        int far_n = 0, cut = 0;
+        for (int i = 0; i < tmp.batches; ++i)
+            for (int j = 0; j < tmp.batch[i].count; ++j) { far_y += tmp.batch[i].v[j].y; ++far_n; }
+        if (far_n) {
+            far_y /= (float)far_n;
+            cut = floor_cover(s, far_y, cut_lo, cut_hi) >= 0.5f;
+            if (cut) SDL_Log("stage: far plane left out inside the stage's floor (%.0f..%.0f, %.0f..%.0f)",
+                             cut_lo[0], cut_hi[0], cut_lo[1], cut_hi[1]);
+        }
         const int tiles = (2 * reach + 1) * (2 * reach + 1);
         for (int i = 0; i < tmp.batches && s->fars < 4 && reach; ++i) {
             const int n = tmp.batch[i].count;
@@ -492,13 +532,21 @@ static void load_far(demo_stage *s, const char *sdir) {
             int k = 0;
             for (int tz = -reach; tz <= reach; ++tz)
                 for (int tx = -reach; tx <= reach; ++tx)
-                    for (int j = 0; j < n; ++j) {
-                        v[k] = tmp.batch[i].v[j];
-                        v[k].x += tx * size;
-                        v[k].z += tz * size;
-                        v[k].y -= 6.0f;
-                        v[k].a = 255;
-                        ++k;
+                    for (int j = 0; j + 2 < n; j += 3) {
+                        int inside = cut;
+                        for (int c = 0; c < 3 && inside; ++c) {
+                            const float x = tmp.batch[i].v[j + c].x + tx * size, z = tmp.batch[i].v[j + c].z + tz * size;
+                            inside = x >= cut_lo[0] - 1 && x <= cut_hi[0] + 1 && z >= cut_lo[1] - 1 && z <= cut_hi[1] + 1;
+                        }
+                        if (inside) continue;
+                        for (int c = 0; c < 3; ++c) {
+                            v[k] = tmp.batch[i].v[j + c];
+                            v[k].x += tx * size;
+                            v[k].z += tz * size;
+                            v[k].y -= 6.0f;
+                            v[k].a = 255;
+                            ++k;
+                        }
                     }
             s->far[s->fars].v = v;
             s->far[s->fars].count = k;
