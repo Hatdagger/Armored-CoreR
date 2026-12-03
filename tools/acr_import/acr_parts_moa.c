@@ -254,8 +254,8 @@ static void write_shot_look(FILE *f, const uint8_t *w) {
     else if (kind == 0 && id < 70) write_shot_d(f, 0x80092824u + 24 * (id - 60), id);
     else if (kind == 0 && id < 90) {
         const uint32_t a = 0x80092910u + 28 * (id - 70);
-        field(f, "shot_family", 4, "E dispenser (behaviour not modelled yet: fires like a gun)");
-        field(f, "dispenser_pellets", vs_u8(a + 8), "bombs a trigger in the game (not used yet)");
+        field(f, "shot_family", 4, "E dispenser (a volley of falling bombs)");
+        field(f, "dispenser_pellets", vs_u8(a + 8), "bombs a trigger");
         if (vs_u32(a + 20, &x)) field(f, "hit_flash", x, "impact flash word (0x8008B60C)");
         if (vs_u32(a + 24, &x)) field(f, "hit_debris", x, "debris word: bits 0-9 spread, 10-17 life, 18-22 chips (0x8008C164)");
     } else if (kind == 0) field(f, "shot_family", 5, "F mine (not modelled)");

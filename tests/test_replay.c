@@ -20,9 +20,9 @@ static int failures;
  * wrongly) and put the three numbers the failing test prints in here. If it
  * was not on purpose, the change broke replays and online play between
  * builds: fix the change instead. */
-#define GOLDEN_RULES   30
-#define GOLDEN_HASH    0x30082200u   /* 30: the missile camera and the solid-weapon energy cost do not come up in the fixed fight, hash as in 29; 29: no vertical missile in the fixed fight, hash as in 28; 28: the hash takes the interceptor point (intercept_at) and the cone follows the view tilt; 27: as 26; 26: no split missile in the fixed fight, hash as in 25; 25: no vertical missile in the fixed fight, hash as in 24; 24: no vertical missile in the fixed fight, hash as in 23; 23: the fixed fight's test missiles have no launch tubes, so its hash is as in 22; 22: missile lock on the target's middle, spread locks; 21: the fixed fight has no blast missiles, so its hash is as in 20; 20: the hash takes the Dual Analog walk / look state (the fight is as in 19) */
-#define GOLDEN_STREAM  0x14AF8169u
+#define GOLDEN_RULES   32
+#define GOLDEN_HASH    0x90B4A8D0u   /* 32: the hash takes alt_side (the fight itself is as in 31); 31: none of the weapon fixes come up in the fixed fight, hash as in 30; 30: the missile camera and the solid-weapon energy cost do not come up in the fixed fight, hash as in 29; 29: no vertical missile in the fixed fight, hash as in 28; 28: the hash takes the interceptor point (intercept_at) and the cone follows the view tilt; 27: as 26; 26: no split missile in the fixed fight, hash as in 25; 25: no vertical missile in the fixed fight, hash as in 24; 24: no vertical missile in the fixed fight, hash as in 23; 23: the fixed fight's test missiles have no launch tubes, so its hash is as in 22; 22: missile lock on the target's middle, spread locks; 21: the fixed fight has no blast missiles, so its hash is as in 20; 20: the hash takes the Dual Analog walk / look state (the fight is as in 19) */
+#define GOLDEN_STREAM  0x75BDE9FEu
 #define GOLDEN_BYTES   20938u
 
 /* ---------------- the fight (as tests/test_rollback.c sets it up) ---------------- */

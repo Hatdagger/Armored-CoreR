@@ -158,6 +158,7 @@ typedef struct acr_gen1_ai_view {
     uint16_t blade_drain;
     int8_t   blade;                        /* index of the blade, -1 none */
     uint8_t  ready;                        /* the current weapon can fire now */
+    uint8_t  blocked;                      /* the stage stands between our AC and the target (2026-12-03) */
     uint8_t  in_box;                       /* the target is in the current weapon's lock box */
     uint8_t  locked, locks, volley, swinging;
     /* Target */

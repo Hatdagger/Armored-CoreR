@@ -87,6 +87,9 @@ int arena_fight_options(void);
 /* A community build's own CHANGE COLOR paint for the opponent: 1 = filled
  * (draw it with all 48 colours), 0 = use the fight's 4 colours. */
 int arena_fight_paint(uint8_t out[4][4][3]);
+/* The Community Arena's builds for MAIL's COMMUNITY ARENA thread (mail.h). */
+struct mail_community;
+const struct mail_community *arena_mail_community(void);
 /* 1: the opponent's energy never over-discharges (Nine-Ball). */
 int arena_fight_no_overdrain(void);
 /* The fight is over: 1 won, 2 lost, 3 draw (a loss). Books the result and

@@ -2,6 +2,126 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-03: MAIL folders, the SYSTEM UPDATES and COMMUNITY ARENA threads; update mail without the NEW MAIL pop-up
+
+**Why.** Owner: mail was piling up and getting lost. Asked for a folder per game, the system update mail as one mail
+thread (newest at the bottom, opening on the newest notice), no NEW MAIL pop-up for system updates (the hub's yellow
+MAIL glow stays), and a daily Community Arena thank-you thread with the new builds' names and pictures.
+
+**Now.** MISSION > MAIL opens on a top list (cursor on the first row with something unread):
+- **SYSTEM UPDATES**: every RAVEN NET notice (update mails, DISC DATA UPDATED) in one mail, oldest at the top, newest
+  at the bottom, a rule between notices, unread notices' headings marked NEW. Opens on the newest notice (its heading
+  at the top of the box, or the very end if the rest fits); Up/Down scroll a line, Left/Right or L1/R1 a page. Opening
+  marks the whole thread read. **No NEW MAIL pop-up** for these any more; MAIL still glows on the hub while unread.
+- **COMMUNITY ARENA**: once a day (the first start of a day) the Community Arena list is compared with the codes
+  already announced (kept in `mail.txt`, up to 400); new builds go into a new notice with a thank-you line and, per
+  build, pilot, AC, share code and its profile picture (the build's own paint; "NOT IN THE ARENA NOW" once it has left
+  the list). The first notice lists everyone already there. This one **does** get the NEW MAIL pop-up ("FROM COMMUNITY
+  ARENA", kept if the game is closed before A). `ACR_COMM_MAIL_NOW=1` checks again the same day (testing).
+- Folders **ARMORED CORE**, **PROJECT PHANTASMA**, **MASTER OF ARENA**: each game's own mail (MoA's 20 story mails
+  live in MASTER OF ARENA; the other two are empty until those games' mail is hooked up), dimmed with EMPTY when empty.
+- Code: `mail.c/.h` (`mail_set_game(folder, ...)`, `mail_community_check`, `mail_ui.level/top/folder/thread`),
+  `arena.c` (`arena_mail_community`), `missions.c` (MoA's mail in its folder), `main.c` (the daily check after the
+  arena is loaded; the screen size set before MAIL draws, for the pictures). `MAIL_MAX` 40 -> 80 notices.
+- `mail.txt` gains `noticefrom`, `commday`, `commseen` and `cmail` records; old files load unchanged (their mails all
+  go into SYSTEM UPDATES).
+
+**Way back.** Revert this PR. An older build reading the new `mail.txt` skips the unknown records (it keeps the
+update mails; the Community notices are dropped on its next save).
+
+**Seen** (headless, MoA import, a hand-made 3-build list): the hub's NEW MAIL from COMMUNITY ARENA only (an update mail
+arriving the same start gave no pop-up), the top list, SYSTEM UPDATES opening on the newest notice (16-27 / 27), the
+Community thread with both notices and the three AC pictures, the MASTER OF ARENA folder. `ctest` 42/42. **Not
+checked:** a real device; a live list with many builds; split screen.
+## 2026-12-03: Community fixes, second pass: shots through walls, muzzle flash, flamethrower, hard AI, AW-R/4, WM-X15-EX (rules 32)
+
+**Why.** The rest of HexedShadowWolf's reports (`claude/community-bug-triage.md`, project doc); owner: "Let's get
+them all fixed".
+
+**Cause and now.**
+- **ACs fired through buildings they stood against (and were hit through them).** A shot starts at the weapon's
+  muzzle, which is on the far side of a wall the AC is pressed against. `acr_gen1_battle.c` `spawn_clear`: when the
+  stage lies between the AC's middle and where the shot (gun shot or missile) would start, it starts from the
+  middle instead, so its first step meets the wall.
+- **Right-hand muzzle flash and shots left from beside or above the gun while moving.** The muzzle was "the
+  weapon's forward-most point as drawn", which is some other corner of the gun once the arm swings or the body
+  leans (strafing). `demo_model.c` `demo_model_part_muzzle`: for hand weapons and weapon arms, the vertex that is
+  forward-most on the standing model, placed by the current pose (the barrel end whatever the arm does). Back units
+  keep the old way (they unfold, so their standing tip isn't their barrel). Offline play only feeds this to the
+  fight (online already uses the standing muzzle).
+- **WG-FG99's flames were small squares.** Its shot picture is sprite 8, the first frame of the 12-frame fireball
+  (sprites 8-19); `fx.c` now plays the frames over the flight, one a step.
+- **The hard (utility) brain emptied its guns into a wall.** It fired whenever the target was in the lock box.
+  `acr_gen1_ai.c`: new view field `blocked` (the stage between the two ACs, chest to chest); no trigger while
+  blocked (a missile volley already under way finishes). The original arena AI is untouched.
+- **AW-R/4** (fire pattern bits 0-1 = 3 with bits 4-5): one rocket a trigger from the left and the right barrel in
+  turn (weapon `alternate`, fighter `alt_side`, in the match hash).
+- **WM-X15-EX**: its bombs are blue-violet and end in explosion #10 with splash (attack / 8, impact / 4, as model
+  shots: **the feed is taken from the model shots, not read for this weapon**).
+- `ACR_REPLAY_RULES` 32 (online play needs both sides on this build; older replays don't play).
+
+**Seen** (headless, MoA import): the rifle's flash at the barrel end while strafing left (it was above and beside
+the gun before); the flamethrower as fireballs. Tests: `test_gen1_battle` (alternating barrels); `ctest` 42/42.
+**Not checked:** on a real device; the wall fix and the hard brain on a stage with buildings; WM-X15-EX and AW-R/4
+by eye.
+
+**Looked at, not changed.**
+- WX-S800/2 / WX-S800-GF "smudged" back: the fight and the garage use the same texture, and the big back faces map
+  onto about 30 x 60 texels of it in both. It is the disc's own low-detail panel, filling the screen because the
+  pods sit right in front of the chase camera. Nothing wrong found in the model.
+- Knockback on hand guns and missiles: as mapped from the disc (level from impact and stability, the push added to
+  the velocity; `stagger_hit`). Left as is (owner, 2026-11-26: hit flinch stays Master of Arena's).
+- Shots through a roof's corner at an AC standing on it: not reproduced; the wall fix above may cover part of it.
+
+**Way back.** Revert this change. Piece by piece: walls: make `spawn_clear` return at once; muzzle: call
+`demo_model_part_tip` for every part again in `main.c` `draw_aimed`; flames: drop the frame pick in `fx.c`;
+hard brain: delete the two `blocked` tests in `acr_gen1_ai_think`; AW-R/4: `w->alternate = 0` in `demo_data.c`;
+X15-EX: delete the `nb == 4` block in `demo_data.c`.
+
+## 2026-12-03: Community weapon fixes: weapon order, paired weapons, cannons, bomb dispensers, SP-EH / SP-E+ (rules 31)
+
+**Why.** Community reports (HexedShadowWolf, on 0.1-TEST.1051), traced in `claude/community-bug-triage.md` (project
+doc); the owner asked for the confirmed ones to be fixed.
+
+**Cause and now.**
+- **Missile arms were not the starting weapon; a right-side rocket or cannon came before a left-side missile.**
+  `demo_data.c` sorted the carried weapons by kind (gun, missile, blade), so every gun jumped ahead of every
+  missile. Now only the blade moves (to the end); the rest keep their slot order: arms / hand, back left, back right.
+- **AW-MG25/2 fired in a sideways row; WX-ED2 fired from the left only.** Every shot of a trigger left the one
+  measured muzzle, spaced 40 apart sideways. Now, for weapon arms and two-slot back units (`paired_muzzle` in
+  `acr_gen1_battle.c`), the shots alternate left and right, mirrored across the AC's middle from the measured
+  barrel; four shots go two a side, 8 units either side of the barrel (**by estimate**: the barrels themselves are
+  not measured). Applies to every paired weapon with 2 or 4 shots a trigger (AW-GT2000, AW-RF105, AW-RF120,
+  AW-XC5500, AW-XC65, AW-DC/2, WX-C/4 too).
+- **WC-IR24 fired four shells at once; WC-SPGUN had no lock-on.** A cannon's detail +2 is its base recoil (ACG1PLUS
+  mapping/parts-tables.md), but `demo_data.c` also read it as a gun's fire pattern (IR24's 50: four shots; SPGUN's
+  5: two shots, straight ahead, no lock). Cannons now always fire one shot a trigger and are only "straight" by
+  their sight flags.
+- **Bomb dispensers (WM-X5-AA, WM-X10, WM-X15-EX) did nothing.** Their range on the disc is 0 and a shot is removed
+  once past its range, so each bomb went on its first step. Now as ACG1PLUS mapping/weapon-effects.md 4: a trigger
+  takes one round and drops the record's bombs (8 / 16 / 4), each level along the facing with a random yaw (mask
+  511; 255 for the 4-bomb X15-EX), a quarter of the AC's own motion, falling 8 faster a step up to 500, ending on
+  the first thing it touches, gone after 100 steps. Drawn as the round glow (sprite 282, size 56). New weapon
+  fields `dispenser`, `dispenser_spread`; `dispenser_fire` in `acr_gen1_battle.c`. No re-import.
+- **SP-EH and SP-E+ did nothing.** Now as the menu compile does (ACG1PLUS mapping/stat-block.md): on energy weapons
+  in the arm, hand and back slots (not the blade), SP-EH makes the refire wait x 100 / 120 and SP-E+ the attack
+  x 115 / 100 (`demo_data.c`, beside SP-DEtq).
+- `ACR_REPLAY_RULES` 31 (online play needs both sides on this build; older replays don't play).
+
+**Seen** (headless, MoA import, test fight): AW-MG25/2 flashes at both arms and its shots meet at the target;
+WM-X10 takes one round a trigger and its bombs burst on the floor in front of the AC; AW-S60/2 listed first above a
+back grenade launcher. Tests: `test_gen1_battle` (paired shots left and right, a dispenser volley and its end);
+`ctest` 42/42. **Not checked:** on a real device; WC-IR24, WC-SPGUN, WX-ED2 and the two option parts on screen; a
+bomb's glow in flight; how close the bombs' fall is to the game's.
+
+**Not done.** WM-X15-EX's own explosion (model 10, with splash) and tint; AW-R/4's "one at a time, alternating
+sides" pattern (still fires from one point); the exact barrel points of four-barrel weapons.
+
+**Way back.** Revert this change. Piece by piece: the order: put the kind sort back in `demo_data.c`; paired shots:
+make `paired_muzzle` return 0; cannons: drop `kind == 2 ? 1 :` and put `kind != 1` back in the straight test;
+dispensers: delete the `FX_FAM_DISPENSER` block in `demo_data.c` (they go back to doing nothing); the option
+parts: delete the SP-EH / SP-E+ block.
+
 ## 2026-12-03: The camera no longer follows a target while a missile flies; solid weapons cost no energy (rules 30)
 
 **Why.** Community report (HexedShadowWolf, on 0.1-TEST.1051): after firing missiles, if the enemy left the lock

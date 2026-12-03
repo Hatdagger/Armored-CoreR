@@ -175,7 +175,7 @@ static void walk(const acr_gen1_match *m, hash_ctx *c) {
         H(f->swing); H(f->swing_hits); H(f->lunge_done); H(f->swing_target); H(f->lunge_x); H(f->lunge_z); H(f->air_swing); H(f->blade_hit_seq);
         H(f->kneeling); H(f->human_plus); H(f->kneel_ms); H(f->stand_ms); H(f->switch_pending); H(f->switch_to);
         H(f->stagger); H(f->knock_x); H(f->knock_z);
-        H(f->intercept_burst); H(f->intercept_shot); H(f->intercept_at[0]); H(f->intercept_at[1]); H(f->intercept_at[2]); H(f->intercept_at_ok); H(f->hit_flash); H(f->last_missile);
+        H(f->intercept_burst); H(f->intercept_shot); H(f->intercept_at[0]); H(f->intercept_at[1]); H(f->intercept_at[2]); H(f->intercept_at_ok); H(f->hit_flash); H(f->last_missile); H(f->alt_side);
         H(f->cam_pitch); H(f->cam_yaw); H(f->team); H(f->target);
         SEC(ACR_SEC_P_AI + pk * 3);
         const acr_gen1_ai *ai = &m->ai[i];

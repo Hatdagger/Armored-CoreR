@@ -120,6 +120,18 @@ typedef struct acr_gen1_weapon {
      * in (C +0x17: 0 big, 5 medium; 255 or 0 with blast_on clear: none)
      * and whether it is a timed shell (full attack, bursts at its fuse). */
     uint8_t  blast_on, blast, timed;
+    /* Bomb dispensers (shot family E: WM-X5-AA, WM-X10, WM-X15-EX; ACG1PLUS
+     * mapping/weapon-effects.md 4): bombs a trigger (record +8; 0 = not a
+     * dispenser) and the yaw spread mask (+0x0A). Each bomb leaves level
+     * along the facing with a random yaw and a quarter of the AC's motion,
+     * falls 8 faster a step up to 500, ends on the first thing it touches
+     * and lives 100 steps (range = speed x 100). One round a trigger. */
+    uint8_t  dispenser;
+    uint16_t dispenser_spread;
+    /* Guns, fire pattern bits 0-1 = 3 with bits 4-5 set (AW-R/4): one shot
+     * a trigger, from the left and the right barrel in turn (ACG1PLUS
+     * mapping/parts-tables.md, detail +2). */
+    uint8_t  alternate;
 } acr_gen1_weapon;
 
 /* Burn, Gen 1's rule (VS 0x8007D038; weapon-map.md section 5, bit 0x80):
@@ -276,6 +288,7 @@ typedef struct acr_gen1_fighter {
     int16_t  cam_pitch, cam_yaw, cam_pitch_prev, cam_yaw_prev;
     uint8_t  cam_level;                        /* L2+R2 pressed: no vertical swing until the next new lock */
     uint8_t  cam_was_locked;                   /* last tick's lock, for that */
+    uint8_t  alt_side;                         /* an alternating weapon's next side (0 left, 1 right) */
     int16_t  last_missile;                     /* shot index of the latest missile launched (+0x1C) */
     uint8_t  team;                             /* 0 or 1 (used when battle.count is set) */
     int8_t   target;                           /* fighter aimed at, -1 none (battle.count set) */

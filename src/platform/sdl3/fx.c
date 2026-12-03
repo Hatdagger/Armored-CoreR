@@ -1591,7 +1591,7 @@ static void dome_spawn(const float p[3], int rec, float delay_ms) {
     while (i < FX_DOMES && g_dome[i].on) ++i;
     if (i == FX_DOMES) return;
     g_dome[i].on = 1;
-    g_dome[i].kind = (uint8_t)(rec == 18 ? 2 : rec == 5 || rec == 11 ? 1 : 0);
+    g_dome[i].kind = (uint8_t)(rec == 18 ? 2 : rec == 5 || rec == 11 || rec == 10 ? 1 : 0);
     memcpy(g_dome[i].p, p, sizeof g_dome[i].p);
     g_dome[i].age = -delay_ms;
     /* a random turn on all three axes, as the spawner sets */
@@ -1952,9 +1952,21 @@ void fx_draw(const acr_gen1_battle *b, const float eye[3], const float fwd[3]) {
                 if (len < 1.0f) len = 1.0f;
                 const float tail[3] = { p[0] - d[0] * len, p[1] - d[1] * len, p[2] - d[2] * len };
                 streak_atlas(tail, p, (float)l->width * 2.0f, eye, l->sprite, ps1(l->tint[0]), ps1(l->tint[1]), ps1(l->tint[2]), 255);
-            } else if (l->family == FX_FAM_BILLBOARD) {
-                const atlas_ent *a = &g_atlas[l->sprite];
-                billboard_atlas(p, (float)l->width * 2.0f, 0, right, up, l->sprite, ps1(a->r), ps1(a->g), ps1(a->b), 255);
+            } else if (l->family == FX_FAM_BILLBOARD || l->family == FX_FAM_DISPENSER) {   /* a bomb: its glow */
+                /* The flamethrower's shot is the fireball (sprites 8-19, the
+                 * flash table's kind 0) played over its flight, a frame a
+                 * step; drawn as frame 8 alone it was a small square
+                 * (community report, 2026-12-03). */
+                unsigned spr = l->sprite;
+                if (l->family == FX_FAM_BILLBOARD && spr == 8 && g_seen[k].tick_speed > 0.0f) {
+                    unsigned fr = (unsigned)((float)s->travelled / g_seen[k].tick_speed);
+                    if (fr > 11) fr = 11;
+                    if (g_atlas[8 + fr].ok && atlas_tex(8 + fr) == tex) spr = 8 + fr;
+                }
+                const atlas_ent *a = &g_atlas[spr];
+                const int own = l->family == FX_FAM_DISPENSER && (l->tint[0] | l->tint[1] | l->tint[2]);   /* X15-EX's tint */
+                billboard_atlas(p, (float)l->width * 2.0f, 0, right, up, spr, ps1(own ? l->tint[0] : a->r),
+                                ps1(own ? l->tint[1] : a->g), ps1(own ? l->tint[2] : a->b), 255);
             }
         }
         for (int i = 0; i < FX_GHOSTS; ++i) {

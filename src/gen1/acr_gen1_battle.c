@@ -458,6 +458,19 @@ static acr_gen1_shot *free_shot(acr_gen1_battle *b) {
 
 static int32_t timed_fuse(acr_gen1_battle *b, int i, const acr_gen1_weapon *w);
 
+/* An AC against a wall has its muzzle on the far side of it, and its shots
+ * started there: through the wall, at whatever stood behind (community
+ * report, 2026-12-03). When the stage lies between the AC's middle and
+ * where the shot would start (level, at the muzzle's height), the shot
+ * starts from the middle instead, so its first step meets the wall. */
+static void spawn_clear(const acr_gen1_battle *b, int i, acr_gen1_shot *s) {
+    if (!b->stage) return;
+    const acr_gen1_ac *me = &b->f[i].ac;
+    const int32_t a[3] = { me->x / 64, s->y / 64, me->z / 64 }, e[3] = { s->x / 64, s->y / 64, s->z / 64 };
+    int32_t t;
+    if (acr_gen1_stage_segment(b->stage, a, e, &t)) { s->x = me->x; s->z = me->z; }
+}
+
 /* Record weapon k of enemy-AC unit u as the battle fires it, or NULL. */
 static const acr_gen1_weapon *eac_weapon_of(const acr_gen1_battle *b, const acr_gen1_unit *u, int k) {
     if (!b->eac_w || !u->eac || !b->eac || k < 0 || k >= ACR_GEN1_EAC_WEAPONS) return NULL;
@@ -486,6 +499,7 @@ static acr_gen1_shot *spawn_shot(acr_gen1_battle *b, int i, int wi, int32_t side
     s->x = m[0] + side * dirz / 4096 * 64;
     s->y = m[1];
     s->z = m[2] - side * dirx / 4096 * 64;
+    spawn_clear(b, i, s);
     s->vx = (int32_t)((int64_t)dirx * sp / 4096);
     s->vy = (int32_t)((int64_t)diry * sp / 4096);
     s->vz = (int32_t)((int64_t)dirz * sp / 4096);
@@ -1024,6 +1038,7 @@ static int launch_from_tube(acr_gen1_battle *b, int i, int wi, int sd, int n, in
     s->x = me->x + (int32_t)(((int64_t)tb[0] * fz + (int64_t)tb[2] * fx) * 64 / 4096);
     s->y = me->y - tb[1] * 64;
     s->z = me->z + (int32_t)(((int64_t)tb[2] * fz - (int64_t)tb[0] * fx) * 64 / 4096);
+    spawn_clear(b, i, s);
     int32_t ry = 0, rp = 0;
     (void)sight_angles_to(b, i, t, &ry, &rp);
     s->yaw = (uint16_t)((me->yaw + tb[4] + ry / 4) & 4095);
@@ -1070,6 +1085,7 @@ static void launch_missile(acr_gen1_battle *b, int i, int wi, int32_t side, int3
     s->x = me->x + side * fz / 4096 * 64;
     s->y = me->y - MUZZLE_UP;
     s->z = me->z - side * fx / 4096 * 64;
+    spawn_clear(b, i, s);
     /* The stand-in for imports without launch tubes (launch_from_tube).
      * Start: toward the target plus a random spread, at 100 plus the launcher's own motion.
      * The game (0x800815A4) actually points it along the launcher's own
@@ -1580,6 +1596,37 @@ static void gun_lock_tick(acr_gen1_battle *b, int i, const acr_gen1_weapon *w) {
 
 static int gimmicks_use(acr_gen1_battle *b, int i);
 
+/* A dispenser's volley (2026-12-03; see acr_gen1_weapon.dispenser). */
+static void dispenser_fire(acr_gen1_battle *b, int i) {
+    acr_gen1_fighter *f = &b->f[i];
+    const acr_gen1_weapon *w = &f->weapon[f->current];
+    const int32_t m = w->dispenser_spread, h = m >> 1;
+    for (int k = 0; k < w->dispenser; ++k) {
+        const uint16_t yaw = (uint16_t)((f->ac.yaw + (int32_t)(rnd(b) & (uint32_t)m) - h) & 4095);
+        int32_t dx, dy, dz;
+        vec_of(yaw, 0, &dx, &dy, &dz);
+        acr_gen1_shot *s = spawn_shot(b, i, f->current, 0, dx, dy, dz);
+        if (!s) break;
+        s->bomb = 1;
+        s->bomb_vy = (int16_t)(f->ac.vy / 4 / 64);
+        s->vx += (int32_t)((int64_t)(f->ac.vx / 4) * rate_n(b) / rate_d(b));
+        s->vz += (int32_t)((int64_t)(f->ac.vz / 4) * rate_n(b) / rate_d(b));
+        s->vy = per_step(b, s->bomb_vy);
+    }
+}
+
+/* Paired weapons (weapon arms, two-slot back units): the measured muzzle is
+ * one side's barrel, so the shots of a trigger alternate left and right,
+ * mirrored across the AC's middle (2026-12-03; they all left one point in
+ * a sideways row: AW-MG25/2's four in a line, WX-ED2's two from the left).
+ * Four shots: two a side, 8 units either side of the barrel (by estimate,
+ * the barrels themselves aren't measured). 0: not paired or no muzzle. */
+static int32_t paired_muzzle(const acr_gen1_fighter *f, const acr_gen1_weapon *w) {
+    if (!(w->mount == ACR_GEN1_MOUNT_ARMS || (w->mount == ACR_GEN1_MOUNT_BACK && w->back_side == 2))) return 0;
+    const int16_t *mz = f->muzzle_set ? f->muzzle : w->muzzle_ok ? w->muzzle : NULL;
+    return mz ? mz[0] : 0;
+}
+
 static void fighter_step(acr_gen1_battle *b, int i, acr_gen1_actions a, int ticks) {
     acr_gen1_fighter *f = &b->f[i];
     /* The blade button uses what is in reach first (a mission pickup, then
@@ -1679,7 +1726,15 @@ static void fighter_step(acr_gen1_battle *b, int i, acr_gen1_actions a, int tick
         az = (int32_t)((int64_t)az * acr_gen1_cos(p) / 4096);
         ay = -acr_gen1_sin(p);
     }
+    if (w->dispenser) {                      /* a volley of bombs, one round */
+        dispenser_fire(b, i);
+        if (w->ammo) --f->ammo[f->current];
+        f->cooldown = (uint16_t)(w->interval + 1);
+        f->hold_left = w->hold;
+        return;
+    }
     const int n = w->shots ? w->shots : 1;
+    const int32_t pair_r = n > 1 || w->alternate ? paired_muzzle(f, w) : 0;
     /* Modern: spread and bloom (ACR_GEN1_MODERN_SPREAD). */
     uint16_t aim_yaw = 0;
     int16_t aim_pitch = 0;
@@ -1706,13 +1761,20 @@ static void fighter_step(acr_gen1_battle *b, int i, acr_gen1_actions a, int tick
                 dy += (int32_t)(rnd(b) & (uint32_t)m) - h;
                 dz += (int32_t)(rnd(b) & (uint32_t)m) - h;
             }
-            const int32_t side = two_sides ? (p ? 20 : -20) : n == 1 ? 0 : (s * 2 - (n - 1)) * 20;
+            int32_t side = two_sides ? (p ? 20 : -20) : n == 1 ? 0 : (s * 2 - (n - 1)) * 20;
+            if (pair_r) {                    /* the mirrored barrel, less where the muzzle already is */
+                const int32_t ar = pair_r < 0 ? -pair_r : pair_r;
+                const int right = w->alternate ? f->alt_side : s & 1;
+                const int32_t at = (right ? ar : -ar) + (n > 2 ? (s & 2 ? 8 : -8) : 0);
+                side = at - pair_r;
+            }
             acr_gen1_shot *sh = spawn_shot(b, i, f->current, side, dx, dy, dz);
             if (sh) sh->fuse = fuse;
             if (p && w->pellet_ammo && w->ammo) --f->ammo[f->current];
         }
         if (w->ammo) --f->ammo[f->current];
     }
+    if (w->alternate) f->alt_side ^= 1;
     /* The target is told it was shot at (missions engine 0x80082D54 guns,
      * 0x80083AB4 model shots: message 1 / 3 to the first lock entry). */
     eac_shot_at(b, i, acr_gen1_battle_target_any(b, i), w->stance ? 3 : 1);
@@ -1785,10 +1847,11 @@ static void bodies_step(acr_gen1_battle *b);
 
 /* Explosion records 0, 5 and 18 (PP 0x8008AA50, MoA 0x8009332C: +2 / +4 /
  * +6 / +8, byte 1): start scale, growth, its change a tick, falloff, life. */
-static const struct { uint8_t rec; int16_t start, growth, change, falloff; uint8_t life; } k_blast[3] = {
+static const struct { uint8_t rec; int16_t start, growth, change, falloff; uint8_t life; } k_blast[4] = {
     { 0, 100, 512, -26, 9000, 15 },      /* #0: WG-PB26, AW-DC/2, the timed shells */
     { 5, 100, 400, -40, 4600, 10 },      /* #5: medium model shots; missile flight kinds 2-4 (#11, AW-XC65's, the same) */
     { 18, 200, 1000, -29, 15000, 20 },   /* #18: missile flight kind 5 (WM-AT) */
+    { 10, 100, 300, -40, 2200, 5 },      /* #10: WM-X15-EX's bombs (docs/research/gen1-explosions.md) */
 };
 
 /* A blast where a shot ended. Model shots and timed shells by their
@@ -1806,12 +1869,12 @@ static void spawn_blast(acr_gen1_battle *b, int owner, const acr_gen1_weapon *w,
         rec = s->flight.kind == 5 ? 18 : 5;
     } else {
         if (!w->blast_on) return;
-        rec = w->blast == 5 || w->blast == 11 ? w->blast : 0;
+        rec = w->blast == 5 || w->blast == 11 || w->blast == 10 ? w->blast : 0;
     }
     acr_gen1_blast *bl = NULL;
     for (int k = 0; k < ACR_GEN1_MAX_BLASTS; ++k) if (!b->blast[k].active) { bl = &b->blast[k]; break; }
     if (!bl) return;
-    const int r = rec == 18 ? 2 : rec == 5 || rec == 11 ? 1 : 0;   /* #11 grows as #5 */
+    const int r = rec == 18 ? 2 : rec == 10 ? 3 : rec == 5 || rec == 11 ? 1 : 0;   /* #11 grows as #5 */
     memset(bl, 0, sizeof *bl);
     bl->active = 1;
     bl->owner = (uint8_t)owner;

@@ -338,12 +338,17 @@ static void read_weapon(int s, int part_no, const char *t, const char *e, const 
         const long hold = get_int(t, e, "post_shot_hold", 255);
         w->hold = (uint8_t)(hold == 255 || hold < 0 || kind == 1 ? 0 : 7 + hold);
         const long pattern = get_int(t, e, "fire_pattern", 0);
-        w->shots = (uint8_t)((pattern & 3) == 1 ? 2 : (pattern & 3) == 2 ? 4 : 1);
+        /* Guns only: a cannon's detail +2 is its base recoil (ACG1PLUS
+         * mapping/parts-tables.md), not a pattern. Read as one it made
+         * WC-IR24 (50) fire four shells a trigger and WC-SPGUN (5) fire
+         * two, straight ahead with no lock (2026-12-03). */
+        w->shots = (uint8_t)(kind == 2 ? 1 : (pattern & 3) == 1 ? 2 : (pattern & 3) == 2 ? 4 : 1);
+        w->alternate = (uint8_t)(kind == 0 && (pattern & 3) == 3 && (pattern & 0x30) != 0);
         /* Fires straight ahead: sight bit 2, or fire pattern bit 2 on
          * guns and cannons. Missiles' fire pattern is their own
          * (every back missile has bit 2 set), so it doesn't count:
          * it hid their lock marker and made them rockets. */
-        w->straight = (uint8_t)((get_int(t, e, "sight", 1) & 4) != 0 || (kind != 1 && (pattern & 4) != 0));
+        w->straight = (uint8_t)((get_int(t, e, "sight", 1) & 4) != 0 || (kind == 0 && (pattern & 4) != 0));
         /* The aiming guide (sight bit 1): rockets, the flamethrower,
          * the energy back cannons and some weapon arms. */
         w->guide = (uint8_t)((get_int(t, e, "sight", 1) & 2) != 0);
@@ -367,6 +372,25 @@ static void read_weapon(int s, int part_no, const char *t, const char *e, const 
             w->pellets = (uint8_t)(pel < 1 ? 1 : pel > 16 ? 16 : pel);
             w->pellet_ammo = (uint8_t)(get_int(t, e, "shot_family", -1) == 0 && w->pellets > 1);
             w->spread = (uint16_t)(spr < 0 || spr > 1023 ? 0 : spr);
+        }
+        /* Bomb dispensers (shot family E). Their range on the disc
+         * is 0 (every bomb was removed on its first step): a bomb
+         * lives 100 steps at its drop speed. WM-X15-EX (4 bombs) has
+         * the narrower spread 255; its explosion model isn't done. */
+        if (kind == 0 && get_int(t, e, "shot_family", -1) == FX_FAM_DISPENSER) {
+            const long nb = get_int(t, e, "dispenser_pellets", 8);
+            w->dispenser = (uint8_t)(nb < 1 ? 1 : nb > 16 ? 16 : nb);
+            w->dispenser_spread = (uint16_t)get_int(t, e, "dispenser_spread", nb == 4 ? 255 : 511);
+            w->shots = 1; w->pellets = 1; w->spread = 0;
+            w->range = w->speed * 100;
+            if (!lk->sprite) { lk->sprite = 282; lk->width = 28; }   /* white round glow, size 56 */
+            /* WM-X15-EX (the 4-bomb record, MoA only): blue-violet
+             * bombs that also end in explosion #10 with splash
+             * (ACG1PLUS mapping/weapon-effects.md 4). */
+            if (nb == 4) {
+                w->blast = 10; w->blast_on = 1;
+                lk->tint[0] = 0x40; lk->tint[1] = 0x40; lk->tint[2] = 0x80;
+            }
         }
         w->stance = (uint8_t)get_int(t, e, "stance", 0);
         /* Which shoulder: 0 left, 1 right, 2 a two-slot unit (both).
@@ -503,21 +527,26 @@ int demo_load(const char *import_dir, const int parts[SLOT_COUNT], demo_ac *out,
         SDL_free(t);
     }
     /* Order as the AC carries them: arm weapon, back weapons (left first),
-     * blade. */
-    for (int i = 0; i < out->weapons; ++i)
-        for (int j = i + 1; j < out->weapons; ++j)
-            if (out->weapon[j].kind < out->weapon[i].kind) {
-                const acr_gen1_weapon tmp = out->weapon[i];
-                out->weapon[i] = out->weapon[j];
-                out->weapon[j] = tmp;
-                char tn[24];
-                SDL_memcpy(tn, out->weapon_type[i], sizeof tn);
-                SDL_memcpy(out->weapon_type[i], out->weapon_type[j], sizeof tn);
-                SDL_memcpy(out->weapon_type[j], tn, sizeof tn);
-                const fx_look tl = out->look[i];
-                out->look[i] = out->look[j];
-                out->look[j] = tl;
-            }
+     * blade. Only the blade moves (to the end); the rest keep their slot
+     * order. Sorting by kind put every gun before every missile, so missile
+     * arms started behind a back rocket or cannon and a right-side rocket
+     * came before a left-side missile (2026-12-03). */
+    for (int i = 0; i + 1 < out->weapons; ++i) {
+        if (out->weapon[i].kind != ACR_GEN1_BLADE) continue;
+        for (int j = i; j + 1 < out->weapons; ++j) {
+            const acr_gen1_weapon tmp = out->weapon[j];
+            out->weapon[j] = out->weapon[j + 1];
+            out->weapon[j + 1] = tmp;
+            char tn[24];
+            SDL_memcpy(tn, out->weapon_type[j], sizeof tn);
+            SDL_memcpy(out->weapon_type[j], out->weapon_type[j + 1], sizeof tn);
+            SDL_memcpy(out->weapon_type[j + 1], tn, sizeof tn);
+            const fx_look tl = out->look[j];
+            out->look[j] = out->look[j + 1];
+            out->look[j + 1] = tl;
+        }
+        break;                                   /* one blade */
+    }
     /* M118-TD, the ammo pack (a back unit with no attack of its own): every weapon's ammo
      * x1.2 with one fitted, x1.4 with two (Master of Arena's compile, 0x800AA76C; ACG1PLUS
      * docs/research/mapping/content-data.md). Rounded down. */
@@ -564,6 +593,14 @@ int demo_load(const char *import_dir, const int parts[SLOT_COUNT], demo_ac *out,
         acr_gen1_weapon *w = &out->weapon[i];
         if (b.option_mask & ACR_GEN1_OPTION_ENERGY_REDUCE)              /* SP-DEtq: energy per shot x 3 / 4 */
             w->energy_per_shot = (uint16_t)(w->energy_per_shot * 3u / 4u);
+        /* SP-EH and SP-E+ (2026-12-03; they did nothing): energy weapons in
+         * the arm, hand and back slots, not the blade (menu compile
+         * 0x800A8904, ACG1PLUS mapping/stat-block.md): refire wait x 100 /
+         * 120, attack x 115 / 100. */
+        if (w->energy && w->kind != ACR_GEN1_BLADE) {
+            if (b.option_mask & ACR_GEN1_OPTION_RAPID_CHARGE) w->interval = (uint16_t)(w->interval * 100u / 120u);
+            if (b.option_mask & ACR_GEN1_OPTION_ENERGY_AMP) w->attack = (uint16_t)(w->attack * 115u / 100u);
+        }
         if (!w->stance || !w->kick) { w->kick = 0; continue; }
         uint32_t st = b.legs.stability;
         if (b.option_mask & ACR_GEN1_OPTION_ABSORBER) st += 800;      /* SP-SAP */

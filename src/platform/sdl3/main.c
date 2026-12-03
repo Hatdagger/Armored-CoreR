@@ -583,8 +583,13 @@ static void draw_aimed(int who, const demo_model *m, acr_pose *pose, Uint64 now,
     acr_aim_apply(&g_aiming[who].st, &m->skel, &m->anims, g_aim_table[who], g_aim[who], ticks, pose);
     /* The game fires from the weapon's joint (VS 0x80078888): take the
      * weapon's forward-most point as drawn, aim included. */
+    const unsigned held_ = (1u << ACR_PART_HAND) | (1u << ACR_PART_ARMS);
+    acr_pose stand_;
+    if (g_muzzle_parts[who] && !(g_muzzle_parts[who] & ~held_)) acr_pose_play(&m->skel, &m->anims, 0, 0, &stand_);
     g_muzzle[who].ok = g_muzzle_parts[who] &&
-                       demo_model_part_tip(m, pose, g_muzzle_parts[who], ACR_GEN1_MODEL_SCALE, g_muzzle[who].p) &&
+                       (g_muzzle_parts[who] & ~held_
+                            ? demo_model_part_tip(m, pose, g_muzzle_parts[who], ACR_GEN1_MODEL_SCALE, g_muzzle[who].p)
+                            : demo_model_part_muzzle(m, &stand_, pose, g_muzzle_parts[who], ACR_GEN1_MODEL_SCALE, g_muzzle[who].p)) &&
                        fabsf(g_muzzle[who].p[0]) < 600 && fabsf(g_muzzle[who].p[2]) < 600 &&
                        g_muzzle[who].p[1] > -100 && g_muzzle[who].p[1] < 600;   /* else the stand-in */
     {   /* where the booster's nozzles and the blade arm are, for the effects */
@@ -2530,7 +2535,7 @@ int main(int argc, char **argv) {
     ambience_set_volume((float)g_settings.fx_volume / 10.0f);
     music_set_volume((float)g_settings.music_volume / 10.0f);
     menu_sound_polish();              /* the clicks' finish (rogue_sound.c) */
-    mail_startup(update_build_number());   /* a new build: the update mail and its NEW MAIL notice */
+    mail_startup(update_build_number());   /* a new build: the update mail (no notice; MAIL glows) */
     if (disc_refreshed) mail_disc_update(disc_refreshed);   /* what the disc gave this build */
     sfx_set_volume((float)g_settings.fx_volume / 10.0f, (float)g_settings.menu_volume / 10.0f);
     rogue_init(dir, &g_catalog, g_part_names);
@@ -2541,6 +2546,7 @@ int main(int argc, char **argv) {
     arena_set_ac_drawer(rogue_draw_ac);
     arena_set_profile_drawer(arena_draw_profile_ac);
     arena_set_paint_drawer(arena_draw_profile_paint);
+    mail_community_check(arena_mail_community());   /* once a day: new Community Arena builds, a thank-you mail */
     missions_init(dir, &g_hangar, &g_catalog);
     if (missions_mail_check()) hangar_autosave();   /* Master of Arena's mail that is due (a new save: the first) */
     controls_load();
@@ -4582,6 +4588,7 @@ int main(int argc, char **argv) {
             SDL_GetWindowSizeInPixels(window, &pw, &ph);
             if (pw < 1 || ph < 1) { SDL_Delay(10); continue; }
             acr_render_begin(pw, ph, 18, 22, 28);
+            g_screen_pw = pw; g_screen_ph = ph;   /* the Community Arena thread's AC pictures */
             mail_draw(&mui, acr_render_hud(0, 0, pw, ph));
             MENU_PRESENT();
         }

@@ -1182,7 +1182,7 @@ int main(void) {
      * at all while the bar is locked (forced charging). */
     {
         static acr_gen1_battle eb;
-        acr_gen1_actions fire[2] = { { 1, 0, 0, 0 }, { 0 } };
+        acr_gen1_actions fire[2] = { { 1, 0, 0, 0 }, { 0 } }, na_d[2] = { { 0 }, { 0 } };
         const acr_gen1_input none3[2] = { { 0 }, { 0 } };
         setup(&eb, 3000);
         eb.f[0].weapons = 1; eb.f[0].weapon[0] = rifle(); eb.f[0].ammo[0] = 200;
@@ -1231,6 +1231,62 @@ int main(void) {
         acr_gen1_battle_step(&eb, none3, fire);
         EXPECT(eb.f[0].ammo[0] == 69 && !eb.f[0].ac.drained);
         eb.f[0].ac.drained = 0;
+        /* Paired weapons (weapon arms, 2026-12-03): the shots of a trigger
+         * leave mirrored left and right of the AC, not in a row from one
+         * point. Facing +z: right is +x. Muzzle measured 40 to the left. */
+        for (int n4 = 0; n4 < 2; ++n4) {
+            setup(&eb, 3000);
+            eb.f[0].weapons = 1; eb.f[0].weapon[0] = rifle(); eb.f[0].ammo[0] = 200;
+            eb.f[0].weapon[0].shots = (uint8_t)(n4 ? 4 : 2); eb.f[0].weapon[0].mount = ACR_GEN1_MOUNT_ARMS;
+            eb.f[0].weapon[0].muzzle[0] = -40; eb.f[0].weapon[0].muzzle[1] = 120; eb.f[0].weapon[0].muzzle_ok = 1;
+            acr_gen1_battle_step(&eb, none3, fire);
+            int left = 0, right = 0;
+            for (int k = 0; k < ACR_GEN1_MAX_SHOTS; ++k) {
+                if (!eb.shot[k].active) continue;
+                const int32_t x = (eb.shot[k].x - eb.f[0].ac.x) / 64;
+                left += x <= -15 && x >= -65; right += x >= 15 && x <= 65;   /* a step of flight in */
+            }
+            EXPECT(left == (n4 ? 2 : 1) && right == (n4 ? 2 : 1));
+            if (left != (n4 ? 2 : 1) || right != (n4 ? 2 : 1)) printf("  paired shots: %d left, %d right\n", left, right);
+        }
+        /* Alternating barrels (AW-R/4, 2026-12-03): one shot a trigger, left
+         * then right. */
+        setup(&eb, 3000);
+        eb.f[0].weapons = 1; eb.f[0].weapon[0] = rifle(); eb.f[0].ammo[0] = 200;
+        eb.f[0].weapon[0].mount = ACR_GEN1_MOUNT_ARMS; eb.f[0].weapon[0].alternate = 1; eb.f[0].weapon[0].hold = 0;
+        eb.f[0].weapon[0].interval = 0;
+        eb.f[0].weapon[0].muzzle[0] = -40; eb.f[0].weapon[0].muzzle[1] = 120; eb.f[0].weapon[0].muzzle_ok = 1;
+        {
+            int side_seen[2] = { 0, 0 };
+            for (int shot = 0; shot < 2; ++shot) {
+                acr_gen1_battle_step(&eb, none3, fire);
+                for (int k = 0; k < ACR_GEN1_MAX_SHOTS; ++k) {
+                    if (!eb.shot[k].active || eb.shot[k].travelled > 800) continue;
+                    side_seen[shot] = (eb.shot[k].x - eb.f[0].ac.x) / 64 < 0 ? -1 : 1;
+                }
+            }
+            EXPECT(side_seen[0] == -1 && side_seen[1] == 1 && eb.f[0].ammo[0] == 198);
+            if (side_seen[0] != -1 || side_seen[1] != 1) printf("  alternate: %d then %d, ammo %d\n", side_seen[0], side_seen[1], eb.f[0].ammo[0]);
+        }
+        /* Bomb dispensers (2026-12-03): a volley of falling bombs for one
+         * round, still there steps later (range 0 on the disc removed each
+         * on its first step), and they end on the floor. */
+        setup(&eb, 3000);
+        eb.f[0].weapons = 1; eb.f[0].weapon[0] = rifle(); eb.f[0].ammo[0] = 10;
+        eb.f[0].weapon[0].lock_ms = 0; eb.f[0].weapon[0].box_w = 0; eb.f[0].weapon[0].straight = 1;
+        eb.f[0].weapon[0].speed = 70; eb.f[0].weapon[0].range = 7000; eb.f[0].weapon[0].interval = 50;
+        eb.f[0].weapon[0].dispenser = 16; eb.f[0].weapon[0].dispenser_spread = 511;
+        acr_gen1_battle_step(&eb, none3, fire);
+        EXPECT(shots_alive(&eb) == 16 && eb.f[0].ammo[0] == 9);
+        {
+            int bombs = 0;
+            for (int k = 0; k < ACR_GEN1_MAX_SHOTS; ++k) bombs += eb.shot[k].active && eb.shot[k].bomb;
+            EXPECT(bombs == 16);
+        }
+        for (int k = 0; k < 3; ++k) acr_gen1_battle_step(&eb, none3, na_d);
+        EXPECT(shots_alive(&eb) == 16);
+        for (int k = 0; k < 60; ++k) acr_gen1_battle_step(&eb, none3, na_d);
+        EXPECT(shots_alive(&eb) == 0 && eb.f[0].ammo[0] == 9);
         /* a solid gun (no cost) still fires with the bar locked */
         setup(&eb, 3000);
         eb.f[0].weapons = 1; eb.f[0].weapon[0] = rifle(); eb.f[0].ammo[0] = 200;
