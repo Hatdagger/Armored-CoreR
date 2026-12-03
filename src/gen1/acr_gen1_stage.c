@@ -253,8 +253,8 @@ void acr_gen1_stage_move_area(acr_gen1_stage *s, int area, const int32_t step[3]
     if ((uint32_t)area < s->areas) {
         acr_gen1_stage_area *a = &s->area[area];
         for (int k = 0; k < 3; ++k) {
-            a->lo[k] = (int16_t)(a->lo[k] + step[k]);
-            a->hi[k] = (int16_t)(a->hi[k] + step[k]);
+            a->lo[k] += step[k];      /* 32 bits: see acr_gen1_stage_area */
+            a->hi[k] += step[k];
             a->centre[k] = (int16_t)(a->centre[k] + step[k]);
         }
     }
@@ -277,12 +277,16 @@ void acr_gen1_stage_place_area(acr_gen1_stage *s, int area, const int32_t off[3]
 }
 
 int acr_gen1_stage_segment(const acr_gen1_stage *s, const int32_t a[3], const int32_t b[3], int32_t *t) {
+    return acr_gen1_stage_segment_area(s, a, b, t, NULL);
+}
+
+int acr_gen1_stage_segment_area(const acr_gen1_stage *s, const int32_t a[3], const int32_t b[3], int32_t *t, int *area) {
     int32_t lo[3], hi[3];
     for (int k = 0; k < 3; ++k) {
         lo[k] = a[k] < b[k] ? a[k] : b[k];
         hi[k] = a[k] < b[k] ? b[k] : a[k];
     }
-    int found = 0;
+    int found = 0, best_area = -1;
     int32_t best = 1025;
     for (uint32_t i = 0; i < s->polys; ++i) {
         const acr_gen1_stage_poly *pl = &s->poly[i];
@@ -297,9 +301,11 @@ int acr_gen1_stage_segment(const acr_gen1_stage *s, const int32_t a[3], const in
                       pz = a[2] + (int64_t)(b[2] - a[2]) * tt / 1024;
         if (!inside(pl, px, py, pz)) continue;
         best = tt;
+        best_area = pl->area;
         found = 1;
     }
     if (found) *t = best;
+    if (found && area) *area = best_area;
     return found;
 }
 
@@ -342,7 +348,7 @@ int acr_gen1_stage_parse_game(const char *text, acr_gen1_stage *s) {
             }
             acr_gen1_stage_area *a = &s->area[s->areas++];
             for (int k = 0; k < 3; ++k) {
-                a->lo[k] = (int16_t)v[k];
+                a->lo[k] = (int16_t)v[k];             /* the file's words are 16-bit */
                 a->hi[k] = (int16_t)v[3 + k];
                 a->centre[k] = (int16_t)v[6 + k];
             }
@@ -590,13 +596,18 @@ int acr_gen1_stage_move(const acr_gen1_stage *s, const int32_t pos[3], int32_t s
 
 int acr_gen1_stage_floor_probe(const acr_gen1_stage *s, const int32_t pos[3], int32_t half, int32_t height,
                                uint8_t mask, int32_t *floor_y) {
+    return acr_gen1_stage_floor_probe_area(s, pos, half, height, mask, floor_y, NULL);
+}
+
+int acr_gen1_stage_floor_probe_area(const acr_gen1_stage *s, const int32_t pos[3], int32_t half, int32_t height,
+                                    uint8_t mask, int32_t *floor_y, int *area) {
     if (!s->areas) return 0;
     const int32_t gp[3] = { ACR_GX(pos[0]), pos[1], pos[2] };
     int32_t lo[3], hi[3];
     lo[0] = gp[0] - half; hi[0] = gp[0] + half;
     lo[2] = gp[2] - half; hi[2] = gp[2] + half;
     lo[1] = gp[1] - height; hi[1] = gp[1] + 4096;
-    int found = 0;
+    int found = 0, best_area = -1;
     int32_t best = 0;
     for (uint32_t ai = 0; ai < s->areas; ++ai) {
         const acr_gen1_stage_area *a = &s->area[ai];
@@ -625,13 +636,14 @@ int acr_gen1_stage_floor_probe(const acr_gen1_stage *s, const int32_t pos[3], in
                 if (y < s16w(mlo[1]) || s16w(mhi[1]) < y) continue;
                 if ((g->c[0] & 7) == 1 && !outline_inside(m, g, 2, 0, z, x)) continue;
                 const int32_t wy = (int16_t)(a->centre[1] + (y >> 2));
-                if (!found || wy < best) { best = wy; found = 1; }
+                if (!found || wy < best) { best = wy; found = 1; best_area = (int)ai; }
             }
         }
     }
     if (!found) return 0;
     if (best < pos[1]) best = pos[1];
     *floor_y = best;
+    if (area) *area = best_area;
     return 1;
 }
 

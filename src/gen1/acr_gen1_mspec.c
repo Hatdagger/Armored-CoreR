@@ -102,6 +102,22 @@ int acr_gen1_section_find(const acr_gen1_sections *ss, int previous, const int32
     return best;
 }
 
+int acr_gen1_section_of_area(const acr_gen1_sections *ss, const acr_gen1_stage *st, int area) {
+    if (!ss || !st || area < 0 || (uint32_t)area >= st->areas) return -1;
+    const acr_gen1_stage_area *a = &st->area[area];
+    int32_t off[3] = { 0, 0, 0 };
+    for (int k = 0; k < st->moveds; ++k)
+        if (st->moved[k].area == area) memcpy(off, st->moved[k].off, sizeof off);
+    int32_t lo[3], hi[3];
+    for (int k = 0; k < 3; ++k) { lo[k] = a->lo[k] - off[k]; hi[k] = a->hi[k] - off[k]; }
+    for (int n = 0; n < ACR_GEN1_SECTIONS; ++n) {
+        const acr_gen1_section *s = &ss->s[n];
+        if (s->used && s->lo[0] == lo[0] && s->lo[1] == lo[1] && s->lo[2] == lo[2] &&
+            s->hi[0] == hi[0] && s->hi[1] == hi[1] && s->hi[2] == hi[2]) return n;
+    }
+    return -1;
+}
+
 static void set_bit(uint32_t set[], int i) {
     if (i >= 0 && i < ACR_GEN1_SECTIONS) set[i >> 5] |= 1u << (i & 31);
 }
@@ -547,6 +563,18 @@ int acr_gen1_mspec_parse(const char *json, size_t len, acr_gen1_mspec *out, char
     if (v >= 0 && t[v].type == JSMN_ARRAY) {
         int k = v + 1;
         for (int e = 0; e < t[v].size; ++e, k = skip(&r, k)) {
+            /* "broken": "stays": its sections ("section" or "sections"). */
+            const int br = get(&r, k, "broken");
+            if (br >= 0 && tok_is(&r, br, "stays")) {
+                const int one = get(&r, k, "section"), many = get(&r, k, "sections");
+                if (one >= 0 && out->stay_count < ACR_GEN1_MSPEC_STAYS)
+                    out->stays[out->stay_count++] = (int16_t)tok_int(&r, one, -1);
+                if (many >= 0 && t[many].type == JSMN_ARRAY) {
+                    int e2 = many + 1;
+                    for (int j = 0; j < t[many].size && out->stay_count < ACR_GEN1_MSPEC_STAYS; ++j, e2 = skip(&r, e2))
+                        out->stays[out->stay_count++] = (int16_t)tok_int(&r, e2, -1);
+                }
+            } else if (br >= 0) note(&r, "gimmick:", "broken (not \"stays\")");
             const int st = get(&r, k, "steer");
             if (st < 0) continue;
             const int secs = get(&r, k, "sections"), then = get(&r, st, "then");
@@ -801,22 +829,42 @@ static int player_fighter(const acr_gen1_battle *b) {
     return -1;
 }
 
-/* The player's feet within `reach` of the floor under them (either way, not
- * reaching it): m1's win, 0x800A66A8, compares object +0x0A with +0x2C,
- * which is the floor under the AC (acr_gen1_stage.h, 0x8007C964 /
- * 0x800792BC). No floor found: not standing. No stage (tests): the open
- * floor at y = 0. */
-static int player_on_floor(const acr_gen1_battle *b, int32_t reach) {
-    const int i = player_fighter(b);
-    if (i < 0) return 0;
+int acr_gen1_mspec_floor(const acr_gen1_battle *b, int i, int32_t *floor_y, int *section) {
+    const acr_gen1_mission *m = &b->mission;
+    if (section) *section = -1;
+    if (i < 0 || i >= acr_gen1_battle_fighters(b)) return 0;
     const acr_gen1_ac *ac = &b->f[i].ac;
-    int32_t fy = 0;
     if (b->stage) {
         const int32_t pos[3] = { ac->x / 64, ac->y / 64, ac->z / 64 };
-        if (!acr_gen1_stage_floor_probe(b->stage, pos, ACR_GEN1_STAGE_PROBE_HALF, ACR_GEN1_STAGE_BOX_HEIGHT,
-                                        ACR_GEN1_STAGE_AC_MASK, &fy)) return 0;
+        int32_t fy = 0;
+        int area = -1;
+        if (!acr_gen1_stage_floor_probe_area(b->stage, pos, ACR_GEN1_STAGE_PROBE_HALF, ACR_GEN1_STAGE_BOX_HEIGHT,
+                                             ACR_GEN1_STAGE_AC_MASK, &fy, &area)) return 0;
+        if (floor_y) *floor_y = fy;
+        if (section) *section = acr_gen1_section_of_area(m->sections, b->stage, area);
+        return 1;
     }
-    const int32_t d = ac->y / 64 - fy;
+    /* No stage (tests): the open floor, and the section by position. */
+    if (floor_y) *floor_y = 0;
+    if (section) {
+        *section = m->run.player_section;
+        if (m->sections) {
+            const int32_t gp[3] = { ACR_GX(ac->x / 64), ac->y / 64, ac->z / 64 };
+            *section = acr_gen1_section_find(m->sections, m->run.player_section, gp);
+        }
+    }
+    return 1;
+}
+
+/* The player's feet within `reach` of the floor under them (either way, not
+ * reaching it): m1's win, 0x800A6720-0x800A6754, compares object +0x0A with
+ * +0x2C, the floor's height (acr_gen1_mspec_floor). No floor found: not
+ * standing. */
+static int player_on_floor(const acr_gen1_battle *b, int32_t reach) {
+    const int i = player_fighter(b);
+    int32_t fy = 0;
+    if (i < 0 || !acr_gen1_mspec_floor(b, i, &fy, NULL)) return 0;
+    const int32_t d = b->f[i].ac.y / 64 - fy;
     return d < reach && -d < reach;
 }
 
@@ -865,9 +913,15 @@ static int cond(acr_gen1_battle *b, int ci) {
         const int k = acr_gen1_breakable_find(&b->gim, c->a);
         return k >= 0 && b->gim.breakable[k].hp <= 0;
     }
-    case ACR_MSC_PLAYER_IN_SECTION:
-        for (int k = 0; k < c->count; ++k) if (run->player_section == s->num[c->first + k]) return 1;
+    case ACR_MSC_PLAYER_IN_SECTION: {
+        /* Player object +0x30: the section of the floor under the player
+         * (acr_gen1_mspec_floor), which can be a moving or breakable part;
+         * not the section the player is in by position. */
+        int sec = -1;
+        if (!acr_gen1_mspec_floor(b, player_fighter(b), NULL, &sec) || sec < 0) return 0;
+        for (int k = 0; k < c->count; ++k) if (sec == s->num[c->first + k]) return 1;
         return 0;
+    }
     case ACR_MSC_PLAYER_BELOW_Y: {
         int32_t p[3];
         return player_at(b, p) && p[1] > c->a;
@@ -1063,6 +1117,11 @@ void acr_gen1_mspec_gimmicks(acr_gen1_battle *b) {
          * isn't read. */
         const int l = s->rides_lift >= 0 ? acr_gen1_lift_find(g, s->rides_lift) : -1;
         if (l >= 0) g->lift[l].locked = 1;
+        /* "broken": "stays" (m1's hull pieces, 0x800A50BC): see the header. */
+        for (int k = 0; k < s->stay_count; ++k) {
+            const int br = acr_gen1_breakable_find(g, s->stays[k]);
+            if (br >= 0) g->breakable[br].stays = 1;
+        }
     }
     if (!s->steer.on || m->end_ticks) return;
     /* The steering (m1 0x800A6058-0x800A615C). Section x = the runtime

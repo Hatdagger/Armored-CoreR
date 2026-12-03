@@ -224,7 +224,7 @@ misreading: the game queues.**
   (`0x800A21B4` / `0x800A21F0`), on an object that rises while it is set (its cannon `guess`).
 - **Sounds and music:** the missions engine's sound and music numbers aren't matched to the import's sounds yet
   (logged as `mission spec: sound 35`, `music 39`).
-- Mission 1's own target picker; the final boss's own routines (m19); the enemy-AC shot tables.
+- The final boss's own routines (m19); the enemy-AC shot tables. (Mission 1's own target picker: done in chat 4h.)
 
 ## Mission 12 and target sharing (chat 4c, 2026-12-01)
 - **Allied MT** (12:2): the light MT's code (state, think, per step, gun, hit, command table all identical) with
@@ -314,9 +314,10 @@ The spec is still not copied (the helicopter is missing). What each piece does n
 | 10 | Condition `"player_on_floor": 10` (new spec key): the player's feet within 10 of the floor under them, either way | `0x800A66A8` compares object +0x0A with +0x2C; ACR's `acr_gen1_stage.h` already names +0x2C the floor under the AC (`0x8007C964` / `0x800792BC`) |
 
 Still guesses: whether the lift has arrived when the intro ends (ACR runs it on for the 120 ticks the cutscene had
-left; if it hasn't, it finishes in the first ticks of control); the cannon's sight line counting as clear while the
-engine's section `0x801DFAC0` is 59 or 60 is **not played**; the hull-lost ending leaves after the usual 100 ticks
-(the game sets the countdown to 1 after its 300-tick film, so ACR keeps COM 158 on screen instead).
+left; if it hasn't, it finishes in the first ticks of control; **chat 4i: on the real map it arrives after 112**);
+the hull-lost ending leaves after the usual 100 ticks (the game sets the countdown to 1 after its 300-tick film, so
+ACR keeps COM 158 on screen instead). (The cannon's sight line and section `0x801DFAC0`: read and played in chat
+4i, below.)
 **Piece 1, the helicopter (job 2, same day):** kind `heli-gun-bomb`, brain `ACR_GEN1_BRAIN_FLYER`, `kind_heli` in
 `acr_gen1_battle.c`. Read on the disc in chat 4h (module 1): handler `0x800A2D20` (counter 20, wait 2, team 2), state
 `0x800A20E0` (armed: by distance 5,000 / 250), movement `0x800A15D8` with its step `0x800A1DAC` (turn, push 2,048 a
@@ -338,3 +339,52 @@ For job 3 the copied spec needs these keys added (and ACG1PLUS's copy too): `"wr
 Tests: `tests/test_gen1_mspec.c` `test_m1_pieces` (a made-up map shaped like the mission: the start, the cruiser
 coming alongside, wrecks, the picker, the win, the fall, the hull).
 
+### Flown on the real map in chat 4i (2026-12-02): four things the made-up maps could not show
+
+Mission 1 was flown in the sandbox on the real map for the first time (how: "Checking a mission on the real map"
+below). Four rules were wrong there, each right on the made-up test map. All four were read on the MoA disc
+(missions engine FDAT 207, mission 1's module FDAT 5) before they were changed.
+
+| # | What went wrong on the real map | What the disc does (source) | Now |
+|---|---|---|---|
+| 1 | **The mission could not be won**, and the cruiser's guns kept aiming at a player standing on the cruiser. `player_in_section` and the picker asked "which section is the player in by position" (`acr_gen1_section_find`), which never names a section with flag bit 9, and on this map the hull pieces 54-56, the hatch, the lift and the cruiser 59 all carry that bit | Both read player object **+0x30**, and that is the map section of the **floor under** the object: the ground routine `0x8007E238` writes the floor's height to +0x2C and its section to +0x30 (probe `0x8007ABF0`, to 4,096 below the feet; 0x7FFF and -1 with none). Win `0x800A66DC`, picker `0x800A2F3C` | `acr_gen1_mspec_floor()`: the floor probe now also says which area the floor is (`acr_gen1_stage_floor_probe_area`), and the area is paired with its section by its box (`acr_gen1_section_of_area`: the importer's area numbers skip unused records, map 19 has 18). Used by `player_in_section`, `player_on_floor` and mission 1's picker. Spawning still goes by position, as the engine's `0x80074040` |
+| 2 | **A broken hull piece vanished** and whoever stood on it fell into the sea (mission failed), also for pieces 55 and 54, whose loss costs nothing on the disc | The hull's hit handler `0x800A51B8` calls `0x800A50BC`, which swaps the section for its wreck record (data +0x10 the model, +0x14..+0x23 the box) and clears its controller. For all three pieces that record is the model and box the piece already has: **it stays, solid**, and only takes no more hits | New spec key on a gimmick: `"broken": "stays"`. The runner marks those breakables (`acr_gen1_breakable.stays`); `acr_gen1_gimmicks_hit` leaves their area where it is |
+| 3 | **The cruiser's cannons never fired at the submarine.** Their sight line to an aim marker (inside the hull) was stopped by the hull | The engine's sight test `0x8007DEA4`: clear when nothing is hit, **and when what it hits is a map section of type 0x30** (the section record's word +6: the breakable structures; the three hull pieces are the only ones on this map). Mission 1's cannon adds its own: a test stopped by section 59 or 60 (its own ship) is clear too (`0x800A31C4`-`0x800A3200`; it reads `0x801DFAC0`, where the hit routine leaves the section it hit, `0x80076674`-`0x80076690`). This replaces the `guess` that `0x801DFAC0` was the player's section | `unit_sees` (the kind rules' sight line): a line that ends on an area the import lists as breakable is clear; kind rule field `los_own` for mission 1's cannon. `acr_gen1_stage_segment_area` says which area a line hit |
+| 4 | **The cruiser lost its collision** a little over halfway to the submarine: nobody could stand on it (you fell through into the sea) | The game tests a query against the section's second, tight box (+0x18 / +0x20; `0x8007775C`-`0x800777B4`), which it moves with the section (`0x80077D8C`) | The import only carries the record's first box, which for a ship is the whole lane it sails (to x 17,760 here). Moved as 16-bit words its far end wrapped past 32,767. `acr_gen1_stage_area` keeps it in 32 bits now. Any ship gains from this (map 6 has one) |
+
+Also checked on the real map, with nothing to change: the start on the raised lift (hatch open for good, lift
+locked, a blade press on it does nothing); lines 151, 22, 23, 24, 25 in that order; the helicopters come in, fire,
+drop their bombs and come back from their start when destroyed; the cruiser reaches the submarine's middle at about
+tick 1,320 (one minute) and then stays within about 100 of it; the guns' wrecks appear on their spots and ride the
+cruiser; lines 26 and 27 at 100 and 660 ticks; the win (COM 153) standing on the deck (on the raised lift too: the
+floor found there is the deck piece's, at the lift's height); the sea (COM 158); the hull's last piece (40 ticks,
+COM 158, failed); out of area.
+
+Stand-ins this leaves: the sight line knows the game's type-0x30 sections only as "the areas the import lists as
+breakable" (maps 4 and 11 have type-0x30 sections whose handler isn't read, so they are not in `gimmicks.txt`);
+the collision is still tested against the record's first box, not the tight one.
+
+Seen on the real map and left for the play-test to judge (nothing on the disc was found to settle them):
+- Standing still on the deck when the cruiser arrives, the cannon shells and missiles shove the AC sideways onto
+  the hull's sloping side, and it slides into the sea within a few seconds.
+- With nobody stopping them (the player on the cruiser, so every gun and helicopter fires at the submarine), the
+  enemy took the hull's last piece (30,000) down in about two minutes: it broke at tick 2,715.
+- After falling into the sea the AC keeps sinking and the camera follows it down for the 100 ticks the ending
+  takes. The disc holds the camera above the water (`0x800A643C`) and stops the AC at 30,000 (`0x800A6490`).
+- A line said while others wait is shown after them (the game's own queue): if the hull is lost or the area left
+  while the briefing lines are still up, "Mission failed" / "Out of area" may not get its turn before the mission
+  leaves.
+
+### Checking a mission on the real map (sandbox, no owner needed)
+
+Since chat 4i the sandbox can fly a mission on the real map, without game data ever entering the repo:
+1. Put a test disc image together from the owner's `ma-work` pack (ACG1PLUS `tools/build/packs_to_test_image.py`;
+   it is written for Project Phantasma, so its sector count has to be set from the MoA table of contents: the
+   handover zip's `tools-work/moa_test_image.py` does that). Music and movies are zero-filled.
+2. `acr-import` that image into a scratch folder.
+3. Build the game with its window (SDL needs the OpenGL headers: `libgl-dev`, `libegl-dev`), then
+   `xvfb-run armored-corer IMPORT` with `ACR_MISSION=MOA-01`, `ACR_SHOT=file.bmp` and `ACR_SHOT_MS` (a picture, then
+   it quits), `ACR_HOLD` to walk. The log prints the radio lines and what the spec did.
+A trace of the mission's state every N ticks (events, units, the map's moving parts, the floor under the player),
+with switches to destroy units, break a section or move the player, is a patch kept outside the repo
+(`tools-work/acr_trace_patch.py`, applied to a copy of the source by `trace_build.sh`).

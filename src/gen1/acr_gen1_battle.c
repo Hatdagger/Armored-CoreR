@@ -2678,6 +2678,7 @@ typedef struct kind_rule {
     uint8_t  freeze;          /* nothing runs (gun, wait) while no target is in wake range (object +0x84) */
     uint8_t  preload;         /* made with a full burst counter: the first burst starts at once */
     uint8_t  picker;          /* PICK_*: the target picker it calls */
+    uint8_t  los_own;         /* a sight line stopped by the ship it stands on counts as clear (m1's cannon) */
 } kind_rule;
 /* Target pickers (unit_pick): the engine's (0x8007931C), or mission 1's
  * own copy (0x800A2DC0, also 0x800A34FC and 0x800A18BC; enemy-units.md 8a,
@@ -2715,17 +2716,20 @@ static const kind_rule k_kind_rules[] = {
       1, 1, 120, 0, WAIT_EVERY, 10, 120, 0, 700, 20000, 1, 0 },
     /* m1 type 2 (enemy-units.md 8a): turns 16, sight line every 10 ticks,
      * 1 shot then 60 (counted every tick), wakes within 10,000 through
-     * mission 1's own picker. Shot: class 7, stand-in as above. (Its sight
-     * line counting as clear while the engine's section 0x801DFAC0 is 59 or
-     * 60 is not played: `guess` what that section is.) */
+     * mission 1's own picker. Shot: class 7, stand-in as above. Its sight
+     * line also counts as clear when what stopped it is map section 59 or
+     * 60, the cruiser it stands on (0x800A31C4-0x800A3200: after a blocked
+     * test it reads 0x801DFAC0, where the engine's hit routine leaves the
+     * section of the polygon it hit, 0x80076674-0x80076690; read in chat
+     * 4i, replacing the `guess` that this was the player's section). */
     { 1, 2, ACR_GEN1_KIND_CANNON, ACR_GEN1_BRAIN_CANNON, 10000, 20000, 512, 256, 2047, 16, 16,
-      1, 1, 60, 0, WAIT_EVERY, 10, 0, 0, 700, 20000, 1, 0, PICK_M1 },
+      1, 1, 60, 0, WAIT_EVERY, 10, 0, 0, 700, 20000, 1, 0, PICK_M1, 1 },
     /* m1 type 3 (enemy-units.md 8a, 0x800A3988 / 0x800A3710): the launcher
      * with 6 seeking missiles a volley (muzzle pairs 0-5), one every 8
      * ticks, then 200; the first volley 200 ticks after it appears; a
      * target within 12,500 (mission 1's picker, limit 25,000). Row 4. */
     { 1, 3, ACR_GEN1_KIND_LAUNCHER, ACR_GEN1_BRAIN_LAUNCHER, 12500, 0, 0, 0, 0, 0, 0,
-      6, 8, 200, 0, WAIT_EVERY, 0, 200, 4, 0, 0, 0, 0, PICK_M1 },
+      6, 8, 200, 0, WAIT_EVERY, 0, 200, 4, 0, 0, 0, 0, PICK_M1, 0 },
     /* launcher (m15 type 2, 0x800A1AFC): no sight test; a target within
      * 12,500 -> 4 seeking missiles (row 4) 8 ticks apart, the muzzle pairs
      * taking turns; then 200 ticks; the first volley 200 ticks after it
@@ -2763,7 +2767,7 @@ static const kind_rule k_kind_rules[] = {
      * range 10,000. Any distance (the think's picker limit is 0x7FFFFFFF),
      * mission 1's picker. Its flying and its drop: kind_heli. */
     { 1, 1, ACR_GEN1_KIND_HELI, ACR_GEN1_BRAIN_FLYER, 0, 10000, 0, 320, 512, 32, 32,
-      20, 1, 2, 0, WAIT_ON_AIM, 0, 2, 0, 900, 10000, 0, 0, PICK_M1 },
+      20, 1, 2, 0, WAIT_ON_AIM, 0, 2, 0, 900, 10000, 0, 0, PICK_M1, 0 },
     /* Any other cannon: mission 15's main guns. */
     { 255, 255, ACR_GEN1_KIND_CANNON, ACR_GEN1_BRAIN_CANNON, 7500, 20000, 512, 512, 1024, 32, 16,
       1, 1, 30, 0, WAIT_ON_AIM, 0, 30, 5, 0, 20000, 0, 0 },
@@ -2847,12 +2851,11 @@ static int unit_pick(const acr_gen1_battle *b, int ui, int32_t wake) {
             score = score * on / mates;
         }
         if (m1 && j < n) {
-            const acr_gen1_mission *ms = &b->mission;
-            int sec = ms->run.player_section;
-            if (ms->sections) {
-                const int32_t gp[3] = { ACR_GX(v.x / 64), v.y / 64, v.z / 64 };
-                sec = acr_gen1_section_find(ms->sections, ms->run.player_section, gp);
-            }
+            /* +0x30 is the section of the floor under the AC (the ground
+             * routine 0x8007E238), so "on the cruiser" = its deck under the
+             * feet, standing or in the air up to 4,096 above it. */
+            int sec = -1;
+            acr_gen1_mspec_floor(b, j, NULL, &sec);
             if (sec == PICK_M1_FAR_A || sec == PICK_M1_FAR_B) continue;
             score >>= 2;
         }
@@ -2946,15 +2949,32 @@ static int unit_aim(acr_gen1_battle *b, acr_gen1_unit *u, const kind_rule *k, co
 }
 
 /* The sight line, from the muzzle (where unit_launch puts its shots: its
- * body's front, 2/3 up) to the target's middle. */
-static int unit_sees(acr_gen1_battle *b, const acr_gen1_unit *u, const tview *t) {
+ * body's front, 2/3 up) to the target's middle. As the engine's test
+ * 0x8007DEA4 (MoA-US FDAT 207, read in chat 4i) it is clear when nothing
+ * is hit, and also when what it hits is a map section of type 0x30 (the
+ * section record's word +6: the breakable structures; here an area the
+ * import lists as breakable, broken or not). So a unit sees a target that
+ * stands in or behind one: mission 1's aim markers sit inside the
+ * submarine's hull pieces, and that is how its cannons come to fire at the
+ * submarine. A kind with los_own also sees through the ship it stands on
+ * (mission 1's cannon: map sections 59 and 60). */
+static int unit_sees(acr_gen1_battle *b, const acr_gen1_unit *u, const kind_rule *k, const tview *t) {
     if (!b->stage || !t) return 1;
     int32_t m[3];
     unit_muzzle(u, 0, m);
     const int32_t a[3] = { m[0] / 64, m[1] / 64, m[2] / 64 };
     const int32_t e[3] = { t->x / 64, (t->y - t->up) / 64, t->z / 64 };
     int32_t hit_t;
-    return !acr_gen1_stage_segment(b->stage, a, e, &hit_t);
+    int area = -1;
+    if (!acr_gen1_stage_segment_area(b->stage, a, e, &hit_t, &area)) return 1;
+    if (area < 0) return 0;
+    for (int i = 0; i < b->gim.breakables; ++i)
+        if (b->gim.breakable[i].area == area) return 1;
+    if (k->los_own)
+        for (int i = 0; i < b->gim.ships; ++i)
+            if (b->gim.ship[i].area == area &&
+                (b->gim.ship[i].game_area == PICK_M1_FAR_A || b->gim.ship[i].game_area == PICK_M1_FAR_B)) return 1;
+    return 0;
 }
 
 /* The gun of an mt-short or a cannon, one tick, as the per-tick routines
@@ -2969,7 +2989,7 @@ static int unit_sees(acr_gen1_battle *b, const acr_gen1_unit *u, const tview *t)
 static void kind_gun_tick(acr_gen1_battle *b, int ui, const kind_rule *k, const tview *t) {
     acr_gen1_unit *u = &b->unit[ui];
     if (k->los_every && t && (!u->los_timer || !--u->los_timer)) {
-        u->los = (uint8_t)unit_sees(b, u, t);
+        u->los = (uint8_t)unit_sees(b, u, k, t);
         u->los_timer = k->los_every;
     }
     if (k->freeze && !t) return;                            /* asleep */

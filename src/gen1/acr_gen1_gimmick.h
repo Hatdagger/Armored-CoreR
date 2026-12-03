@@ -66,7 +66,9 @@ typedef struct acr_gen1_breakable {
     uint8_t  kind, count;         /* its event: kind, a */
     int16_t  target;              /* b: a game area (kinds 1, 10) or the hook's number (kind 9) */
     uint8_t  line, cmd;           /* c, d */
-    int32_t  offset[3];           /* where its area is put (moved away once broken) */
+    uint8_t  stays;               /* broken, its area stays where it is, solid (set by a mission spec: map 1's
+                                     hull pieces, whose wreck is the same model in the same box, 0x800A50BC) */
+    int32_t  offset[3];           /* where its area is put (moved away once broken, unless it stays) */
 } acr_gen1_breakable;
 /* A breakable that broke, for the caller: its line to show, and the
  * mission hook to call (kind 9). */

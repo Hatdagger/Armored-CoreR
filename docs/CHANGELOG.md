@@ -2,6 +2,30 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-02: Mission 1 on the real map: the floor's section, the hull stays, the sight line, the cruiser's collision (chat 4i)
+
+**Why.** Defend Submarine was flown on its real map for the first time (in the sandbox, from the owner's disc
+pack; nothing of it is in the repo). Four rules that pass on the made-up test maps were wrong there. Each was
+read on the MoA disc first: `docs/missions/RUNNER.md`, "Flown on the real map in chat 4i".
+
+**What was wrong, and now.**
+1. The mission could not be won, and the guns kept aiming at a player standing on the cruiser: "the player's
+   section" was taken by position, which can never be the hull pieces or the cruiser (their sections carry a flag
+   that rules them out). The disc reads the section of
+   the floor under the AC (object +0x30). `player_in_section`, `player_on_floor` and mission 1's picker use that
+   now (`acr_gen1_mspec_floor`).
+2. A broken hull piece vanished and whoever stood on it fell into the sea. On the disc it stays, solid. New spec
+   key `"broken": "stays"`.
+3. The cruiser's cannons never fired at the submarine: the hull stopped their sight line. On the disc a sight
+   line that ends on a breakable structure is clear, and mission 1's cannon also sees through its own ship.
+4. The cruiser lost its collision a little over halfway to the submarine (its box wrapped round as 16-bit
+   numbers): nobody could stand on it. Kept in 32 bits now.
+
+**What changes in play.** Nothing in the missions played by default until mission 1's spec is copied (next PR):
+rules 1 to 3 are only reached by mission 1. Rule 4 reaches any map with a ship (maps 1 and 6): a ship that has
+sailed about 15,000 units stays solid.
+
+**Way back.** Revert the PR. Rule 4 alone: `acr_gen1_stage_area` in `acr_gen1_stage.h` (the box back to 16 bits).
 ## 2026-12-02: Saves from before Master of Arena's story start it at the beginning (earlier wins kept on record)
 
 **Why.** Found while checking the landing below on screen. The story lists a mission only while its chapter

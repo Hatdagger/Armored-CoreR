@@ -210,8 +210,11 @@ int acr_gen1_gimmicks_hit(acr_gen1_gimmicks *g, const int32_t p[3], int32_t reac
         k->hp -= damage > 0 ? damage : 1;
         if (k->hp > 0) continue;
         k->hp = 0;
-        /* Broken (0x800A2708): the area goes; stand-in: put far below. */
-        k->offset[1] = 30000;
+        /* Broken (0x800A2708): the area goes; stand-in: put far below.
+         * One that stays (map 1's hull, 0x800A50BC: swapped for a wreck
+         * record that is the same model in the same box) is left where it
+         * is: it only takes no more hits. */
+        if (!k->stays) k->offset[1] = 30000;
         /* Its stored event (the dispatcher 0x80090934; see the header). */
         for (int j = 0; (k->kind == 1 || k->kind == 10) && j < k->count; ++j) {
             const int d = acr_gen1_door_find(g, k->target + j);
