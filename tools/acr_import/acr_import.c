@@ -228,6 +228,10 @@ static int import_phantasma(acr_disc *disc, const char *out_dir, acr_import_stat
     snprintf(unpacked, sizeof unpacked, "%s/unpacked", pp);
     snprintf(arena_dir, sizeof arena_dir, "%s/arena", out_dir);
     if (!acr_export_pp_arena(unpacked, arena_dir, &stats->opponents, err, err_size)) return 0;
+    char stages_dir[ACR_PATH_MAX + 16];
+    snprintf(stages_dir, sizeof stages_dir, "%s/stages", out_dir);
+    uint32_t fights = 0;   /* its arena / VS / link stages (2026-12-03) */
+    if (!make_dirs(stages_dir, 1) || !acr_export_pp_fight_stages(unpacked, stages_dir, &fights, err, err_size)) return 0;
     return export_pp_missions(out_dir, err, err_size) != 0;   /* its missions, once MoA's disc is in too */
 }
 
@@ -382,6 +386,12 @@ int acr_import_refresh_notify(const char *out_dir, void (*before)(void *ctx), vo
                 snprintf(dir, sizeof dir, "%s/arena", out_dir);
                 if (begin() && acr_export_pp_arena(pp, dir, &n, err, sizeof err)) done |= 16;
             } else fclose(f);
+            /* Its arena / VS / link stages (2026-12-03): imports without stage 75 get them. */
+            snprintf(probe, sizeof probe, "%s/stages/75/stage.toml", out_dir);
+            if (!(f = fopen(probe, "rb"))) {
+                snprintf(dir, sizeof dir, "%s/stages", out_dir);
+                if (begin() && make_dirs(dir, 1) && acr_export_pp_fight_stages(pp, dir, &n, err, sizeof err)) done |= 64;
+            } else { fclose(f); f = NULL; }
         }
     }
     /* The mission maps' moving parts (2026-11-27: breakables, lifts and

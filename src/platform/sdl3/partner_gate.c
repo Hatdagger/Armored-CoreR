@@ -1,6 +1,7 @@
 #include "partner_gate.h"
 #include "ui_style.h"
 #include "stage_preview.h"
+#include "stage_list.h"
 
 #include <SDL3/SDL.h>
 #include <string.h>
@@ -138,6 +139,9 @@ static const char *rules_name(int rules) {
     return rules == VS_RULES_3MIN ? "3:00" : rules == VS_RULES_NONE ? "NONE" : "2:00";
 }
 
+static char g_vs_dir[1024];
+void vs_pick_set_dir(const char *import_dir) { SDL_strlcpy(g_vs_dir, import_dir ? import_dir : "", sizeof g_vs_dir); }
+
 void vs_pick_open(vs_pick *v, int stage_index) {
     memset(v, 0, sizeof *v);
     v->open = 1;
@@ -155,7 +159,11 @@ vs_pick_result vs_pick_input(vs_pick *v, garage_action a) {
     if (a == GA_UP) { v->row = (v->row + 2) % 3; return VP_NONE; }
     if (a == GA_DOWN) { v->row = (v->row + 1) % 3; return VP_NONE; }
     const int d = a == GA_LEFT ? -1 : a == GA_RIGHT ? 1 : 0;
-    if (d && v->row == 0) v->stage = (v->stage + d + NET_MENU_STAGES) % NET_MENU_STAGES;
+    if (d && v->row == 0)   /* past the stages this import lacks */
+        for (int k = 0; k < NET_MENU_STAGES; ++k) {
+            v->stage = (v->stage + d + NET_MENU_STAGES) % NET_MENU_STAGES;
+            if (stage_list_have(g_vs_dir, net_menu_stage_at(v->stage))) break;
+        }
     if (d && v->row == 1) v->rules = (v->rules + d + VS_RULES_COUNT) % VS_RULES_COUNT;
     if (a == GA_OK) {
         if (v->row < 2) { v->row = 2; return VP_NONE; }
@@ -179,9 +187,15 @@ void vs_pick_draw(const vs_pick *v, float hud_w) {
     acr_hud_rect(0, 0, hud_w, 480, 0, 0, 0, 120, 1);
     ui_popup(x, y, w, h);
     acr_hud_text(x + 14, y + 12, "VERSUS YOUR PARTNER", HILITE);
+    /* no stage names (owner, 2026-12-03): the preview and its place in the list */
+    int have = 0, at = 0;
+    for (int i = 0; i < NET_MENU_STAGES; ++i)
+        if (stage_list_have(g_vs_dir, net_menu_stage_at(i))) { if (i == v->stage) at = have; ++have; }
     stage_preview_draw(net_menu_stage_at(v->stage), x + w / 2 - pvw / 2, y + 30, pvw, pvh);
+    char place[16];
+    SDL_snprintf(place, sizeof place, "%d / %d", at + 1, have);
     const char *label[3] = { "STAGE", "TIME LIMIT", "OFFER VERSUS" };
-    const char *value[3] = { net_menu_stage_name(net_menu_stage_at(v->stage)), rules_name(v->rules), "" };
+    const char *value[3] = { place, rules_name(v->rules), "" };
     for (int i = 0; i < 3; ++i) {
         const float ry = y + 48 + pvh + i * 18;
         if (i == v->row) ui_select(x + 8, ry - 3, w - 16, 14);

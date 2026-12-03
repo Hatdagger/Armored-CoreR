@@ -221,6 +221,30 @@ walk out of Snow Bunkers ends out of area.
 **2026-12-03 (owner):** every mode offers the same eight stages: the Arena, Rogue Arena (solo and co-op) and
 online / LAN versus (which also lacked Garden Plaza and Night City). Online keeps the open test floor last.
 
+**2026-12-03 (owner), later:** 18 stages in the Arena, Rogue Arena and versus, and 3 more in versus only
+(`src/platform/sdl3/stage_list.c`, one list for every mode):
+
+| | Stages |
+| --- | --- |
+| Every mode | the eight above; Master of Arena's Lunar Base (20), Scaffold Yard (24), Red Dusk Town (28); Project Phantasma's Dark Cavern (75), River Plains (78), Floating Islands (79), Abandoned Factory (82), Chrome Test Lab (84), Snow Town (85), Sundown Desert (81) |
+| Versus only | Space Ice Floes (21), Flooded City (76), Castle Towers (77) |
+
+Project Phantasma's stages are its stage number + 50 (its stage 25 = ACR 75; its mission maps are 50-66). acr-import
+writes all 20 of its fight stages (20-39 -> 70-89) from that disc alone (`acr_export_pp_fight_stages`): its own
+light sets (FDAT 200) and out-of-area boxes (its arena code at `0x800956F0`; stages outside its arena list carry a
+stale arena file, so their VS code at `0x8008F5D0`, else their link code at `0x800904B0`). An import that already
+has Phantasma gets them at the next start (refresh; probe `stages/75/stage.toml`). A stage the import lacks is
+left out of the pickers. Names (working names for 21 and 28) stay for the fight screens; **the pickers show no
+names**: the stage's preview and "3 / 18" under it, turned with LEFT / RIGHT (Rogue Arena's STAGE row notes the
+same number).
+
+**Previews at the disc picture's angle (2026-12-03, owner).** `stage_preview.c` `k_shots`: for each listed stage,
+the eye, yaw, pitch and field of view of its picture on the disc (MoA MENU_TIM 10 + id - 20, PP MENU_TIM 52 +
+its stage - 20), found by matching flat-shaded renders of the imported stage against the picture by eye. The
+preview holds that view, swaying 4 degrees each way. Approximate: adjust a row after a look in the game.
+`test_gen1_stage` (with `ACR_STAGE_DIR`) checks the new stages' starts and a computer fight; 20 and 24 start in
+the air over their floor (a drop); 21 and 77 are floors over a drop (falling ends the round out of area).
+
 ## Still to do (step 7)
 
 - Missions calling `acr_gen1_arena_set_absent` when an arena pilot dies.

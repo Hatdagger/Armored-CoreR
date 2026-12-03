@@ -4,6 +4,7 @@
 #include "emblem.h"
 #include "ui_style.h"
 #include "stage_preview.h"
+#include "stage_list.h"
 
 #include <SDL3/SDL.h>
 
@@ -28,14 +29,9 @@
  * the pilot's profile (Master of Arena's layout), where A challenges. */
 enum { AS_PICK, AS_LADDER, AS_ASK, AS_VS, AS_RESULT, AS_PROFILE, AS_REPORT };
 
-/* The stages offered (the four that matter for the current build, user
- * 2026-11-19; as Rogue Arena). Green Silo is the default. */
-static const struct { int id; const char *name; } k_stage[] = {
-    { 27, "GREEN SILO" }, { 39, "OCEAN PLATFORM" }, { 25, "GARDEN PLAZA" }, { 36, "NIGHT CITY" },
-    /* added 2026-12-02 (owner): 26 and 32 are link-only stages on the disc */
-    { 22, "PILLAR HALL" }, { 26, "DARK WAREHOUSE" }, { 29, "SEABED" }, { 32, "SNOW BUNKERS" },
-};
-#define NSTAGE ((int)(sizeof k_stage / sizeof k_stage[0]))
+/* The stages offered: the shared fight list (stage_list.c; as Rogue Arena
+ * and versus). Green Silo is the default. */
+#define NSTAGE STAGE_LIST_FIGHT_N
 
 #define LADDER_ROWS 7   /* big rows, readable on a 240p CRT (owner, 2026-11-29) */
 
@@ -454,12 +450,12 @@ static int stage_exists(int id) {
 }
 
 static int stage_now(void) {
-    for (int i = 0; i < A.nstages; ++i) if (k_stage[A.stages[i]].id == A.s.stage) return A.s.stage;
-    return A.nstages ? k_stage[A.stages[0]].id : 27;
+    for (int i = 0; i < A.nstages; ++i) if (stage_list_fight[A.stages[i]] == A.s.stage) return A.s.stage;
+    return A.nstages ? stage_list_fight[A.stages[0]] : 27;
 }
 
 static const char *stage_name(int id) {
-    for (int i = 0; i < NSTAGE; ++i) if (k_stage[i].id == id) return k_stage[i].name;
+    return stage_list_name(id);
     return "STAGE";
 }
 
@@ -631,7 +627,7 @@ int arena_init(const char *import_dir, acr_gen1_hangar *hangar, const acr_gen1_c
                                    : ACR_GEN1_ARENA_LEGS_HUMANOID);
     }
     A.nstages = 0;
-    for (int i = 0; i < NSTAGE; ++i) if (stage_exists(k_stage[i].id)) A.stages[A.nstages++] = i;
+    for (int i = 0; i < NSTAGE; ++i) if (stage_exists(stage_list_fight[i])) A.stages[A.nstages++] = i;
     load();
     hide_from_env();
     comm_load();
@@ -1263,9 +1259,9 @@ int arena_hub_available(int row) {
 static void cycle_stage(int dir) {
     if (!A.nstages) { say("RE-IMPORT YOUR DISC: NO STAGES FOUND."); return; }
     int i = 0;
-    for (int k = 0; k < A.nstages; ++k) if (k_stage[A.stages[k]].id == stage_now()) i = k;
+    for (int k = 0; k < A.nstages; ++k) if (stage_list_fight[A.stages[k]] == stage_now()) i = k;
     i = (i + dir + A.nstages) % A.nstages;
-    A.s.stage = (uint8_t)k_stage[A.stages[i]].id;
+    A.s.stage = (uint8_t)stage_list_fight[A.stages[i]];
     save();
 }
 
@@ -1758,14 +1754,11 @@ static void draw_ask(float hud_w, int elapsed_ms) {
     ui_popup(x, y, w, h);
     acr_hud_text(x + 24, y + 14, line, WHITE);
     acr_hud_text(x + 24, y + 32, "NO TIME LIMIT", DIM);
-    stage_preview_draw(A.nstages ? stage_now() : -1, x + w * 0.5f - pvw * 0.5f, y + 52, pvw, pvh);
-    /* the stage select in place of YES / NO */
-    const float sy = y + 64 + pvh;
-    acr_hud_text(x + 24, sy, "STAGE", DIM);
-    SDL_snprintf(line, sizeof line, "<  %s  >", A.nstages ? stage_name(stage_now()) : "NONE");
-    const float lw = 8.0f * (float)SDL_strlen(line);
-    row_bar(x + w * 0.5f - lw * 0.5f - 16, sy, lw + 32);
-    acr_hud_text(x + w * 0.5f - lw * 0.5f, sy, line, HILITE);
+    /* the stage select in place of YES / NO: no names, the preview and its
+     * place in the list (owner, 2026-12-03) */
+    int at = 0;
+    for (int k = 0; k < A.nstages; ++k) if (stage_list_fight[A.stages[k]] == stage_now()) at = k;
+    stage_list_pick_draw(stage_now(), at, A.nstages, x + w * 0.5f - pvw * 0.5f, y + 52, pvw, pvh, 1);
     static const char k_keys[] = "A: FIGHT   B: BACK   LEFT/RIGHT: STAGE";
     acr_hud_text(x + w * 0.5f - 4.0f * (float)(sizeof k_keys - 1), y + h - 24, k_keys, DIM);
 }

@@ -359,6 +359,19 @@ static const struct { int id; uint8_t zenith[3], horizon[3], cloud[3]; float cov
     /* 2026-12-02: colours taken from the stages' own preview pictures (MENU_TIM 9 + id - 20) */
     { 32, { 112, 112, 172 }, { 182, 192, 194 }, { 236, 238, 244 }, 0.30f },  /* Snow Bunkers: lavender into pale haze */
     { 29, { 26, 46, 104 }, { 4, 26, 54 }, { 70, 110, 170 }, 0.20f },         /* Seabed: lit water above, deep blue below */
+    /* 2026-12-03: Master of Arena stages added to the lists */
+    { 20, { 0, 0, 2 }, { 4, 6, 12 }, { 0, 0, 0 }, 0.0f },                    /* Lunar Base: space */
+    { 21, { 8, 8, 19 }, { 14, 14, 28 }, { 0, 0, 0 }, 0.0f },                 /* Space Ice Floes: space */
+    { 24, { 74, 72, 46 }, { 64, 54, 38 }, { 92, 88, 62 }, 0.55f },          /* Scaffold Yard: olive overcast */
+    { 28, { 34, 24, 118 }, { 171, 46, 40 }, { 120, 40, 60 }, 0.15f },       /* Red Dusk Town: purple into red */
+    /* 2026-12-03: Project Phantasma's open stages, from their preview pictures (its MENU_TIM 52 + stage - 20) */
+    { 76, { 10, 30, 70 }, { 2, 16, 44 }, { 40, 70, 120 }, 0.15f },           /* Flooded City: under water */
+    { 77, { 110, 140, 156 }, { 222, 224, 228 }, { 246, 246, 248 }, 0.40f },  /* Castle Towers: over a sea of cloud */
+    { 78, { 100, 142, 160 }, { 196, 176, 160 }, { 236, 236, 238 }, 0.35f },  /* River Plains: pale blue, warm band */
+    { 79, { 60, 120, 196 }, { 200, 214, 228 }, { 244, 244, 248 }, 0.40f },   /* Floating Islands: clear blue */
+    { 81, { 10, 2, 0 }, { 176, 92, 10 }, { 120, 60, 20 }, 0.10f },           /* Sundown Desert: black into orange */
+    { 82, { 10, 50, 230 }, { 190, 170, 140 }, { 240, 240, 240 }, 0.15f },    /* Abandoned Factory: deep blue, tan haze */
+    { 85, { 96, 116, 130 }, { 170, 180, 190 }, { 210, 214, 220 }, 0.60f },   /* Snow Town: overcast */
 };
 
 #define DOME_R      1000.0f

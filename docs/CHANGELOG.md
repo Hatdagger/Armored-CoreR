@@ -2,6 +2,26 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-03: 10 more stages everywhere, 3 more in versus; pickers by preview, at the disc's angles
+
+**Why.** Owner: add Project Phantasma's and more of Master of Arena's stages to the Arena, Rogue Arena and
+versus; drop the names in stage selection and let the previews show the stage, from the same angle as the
+original pictures. Details: `docs/ARENA.md` (end of "More stages").
+
+**What changed.**
+- acr-import: Project Phantasma's 20 fight stages as stages 70-89 (`acr_export_pp_fight_stages`), with its own
+  lights and out-of-area boxes; existing imports with that disc get them at the next start.
+- One stage list for every mode (`stage_list.c`): 18 stages in the Arena, Rogue Arena (solo, co-op) and versus,
+  plus 21, 76 and 77 in versus only. Versus skips stages the import lacks.
+- Pickers: no names, the preview and its place in the list; Rogue Arena's stage list is now a preview turned with
+  LEFT / RIGHT. Previews hold each stage's disc-picture camera (`k_shots`) with a slow sway; skies added for the
+  new open-air stages.
+
+Not checked on screen. Co-op online still needs the same discs imported on both PCs (now including Phantasma's
+stages, if either has them).
+
+**Way back.** Revert this PR. Stage folders 70-89 left in an import are harmless.
+
 ## 2026-12-03: AI settings taken out of SETTINGS
 
 **Why.** Owner: the player doesn't need to mess with the AI. Anyone who had changed it goes back to the

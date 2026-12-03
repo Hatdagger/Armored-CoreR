@@ -8,9 +8,9 @@
 #include "acr_render.h"
 
 /* Stages shown so far, kept loaded (a stage's textures stay with GL once
- * made, so loading one again would only add more). The pickers offer eight
- * at most. */
-#define PREVIEW_MAX 12
+ * made, so loading one again would only add more). The pickers offer 21
+ * at most (stage_list.h). */
+#define PREVIEW_MAX 24
 #define RETRY_MS 5000      /* a stage the import lacked is looked for again after this */
 #define TURN_S 150.0f      /* one full circle of the camera (slow: owner, 2026-12-02) */
 #define SWAY_S 50.0f       /* one sway back and forth, indoors */
@@ -28,6 +28,40 @@ typedef struct preview {
 } preview;
 
 static preview g_p[PREVIEW_MAX];
+
+/* The disc's own stage pictures (Master of Arena MENU_TIM 10 + id - 20,
+ * Project Phantasma MENU_TIM 52 + its stage - 20): the camera each was
+ * taken from, matched by eye against renders of the imported stage
+ * (2026-12-03; the owner: "the same angle as the original screenshots"),
+ * with the view flipped back as below.
+ * Engine world (x mirrored, y up); yaw in degrees, 0 = +z, 90 = +x; pitch
+ * up; vertical field of view. The preview holds this view and sways a
+ * little around it. */
+static const struct { int id; float eye[3], yaw, pitch, fov; } k_shots[] = {
+    { 20, { 0.0f, 2800.0f, 0.0f }, 180.0f, -3.0f, 55.0f },
+    { 21, { -3500.0f, 2000.0f, -3500.0f }, 45.0f, -20.0f, 55.0f },
+    { 22, { -3000.0f, 500.0f, 0.0f }, 75.0f, 0.0f, 60.0f },
+    { 24, { 6000.0f, 4000.0f, -5000.0f }, 315.0f, -25.0f, 55.0f },
+    { 25, { -8000.0f, 4000.0f, -8000.0f }, 45.0f, -25.0f, 55.0f },
+    { 26, { -3000.0f, 1500.0f, 1000.0f }, 75.0f, -8.0f, 60.0f },
+    { 27, { 0.0f, 1300.0f, -2500.0f }, 0.0f, 12.0f, 65.0f },
+    { 28, { 0.0f, 300.0f, 0.0f }, 180.0f, 0.0f, 55.0f },
+    { 29, { -2000.0f, 400.0f, 0.0f }, 90.0f, 15.0f, 60.0f },
+    { 32, { 3000.0f, 2500.0f, -7000.0f }, 330.0f, -22.0f, 55.0f },
+    { 36, { 3000.0f, 300.0f, 3000.0f }, 90.0f, 3.0f, 55.0f },
+    { 39, { 4500.0f, 3000.0f, 4500.0f }, 225.0f, -35.0f, 55.0f },
+    { 75, { -6200.0f, 600.0f, 3000.0f }, 0.0f, 5.0f, 60.0f },
+    { 76, { -10000.0f, 4500.0f, -4000.0f }, 60.0f, -22.0f, 55.0f },
+    { 77, { -16000.0f, 2500.0f, 6000.0f }, 105.0f, -10.0f, 55.0f },
+    { 78, { -9000.0f, 600.0f, -10000.0f }, 20.0f, -6.0f, 50.0f },
+    { 79, { 3000.0f, 3400.0f, 0.0f }, 0.0f, 12.0f, 60.0f },
+    { 81, { 0.0f, 3900.0f, 0.0f }, 180.0f, 3.0f, 55.0f },
+    { 82, { -3500.0f, 5000.0f, 9000.0f }, 180.0f, -30.0f, 55.0f },
+    { 84, { 2000.0f, 2200.0f, -6000.0f }, 45.0f, -14.0f, 62.0f },
+    { 85, { -800.0f, 3290.0f, -8713.0f }, 0.0f, -15.8f, 46.8f },
+};
+#define SHOT_SWAY_DEG 4.0f   /* each way */
+#define SHOT_SWAY_S   24.0f  /* one sway back and forth */
 static const char *g_dir = "";
 static int g_pw = 640, g_ph = 480;
 
@@ -203,6 +237,22 @@ void stage_preview_draw(int id, float x, float y, float w, float h) {
         eye[0] = p->focus[0] + (eye[0] - p->focus[0]) * p->pull;
         eye[2] = p->focus[2] + (eye[2] - p->focus[2]) * p->pull;
     }
+    float fov = 60.0f;
+    for (size_t i = 0; i < sizeof k_shots / sizeof k_shots[0]; ++i) {
+        if (k_shots[i].id != id) continue;
+        /* the disc picture's angle, swaying a little; the map side mirrors x */
+        const float m = p->mirror ? -1.0f : 1.0f;
+        const float yaw = (k_shots[i].yaw + SDL_sinf(t * 6.2831853f / SHOT_SWAY_S) * SHOT_SWAY_DEG) * 0.017453293f;
+        const float pitch = (k_shots[i].pitch + SDL_sinf(t * 6.2831853f / (SHOT_SWAY_S * 1.7f)) * 0.8f) * 0.017453293f;
+        eye[0] = k_shots[i].eye[0] * m;
+        eye[1] = k_shots[i].eye[1];
+        eye[2] = k_shots[i].eye[2];
+        look[0] = eye[0] + SDL_sinf(yaw) * SDL_cosf(pitch) * 1000.0f * m;
+        look[1] = eye[1] + SDL_sinf(pitch) * 1000.0f;
+        look[2] = eye[2] + SDL_cosf(yaw) * SDL_cosf(pitch) * 1000.0f;
+        fov = k_shots[i].fov;
+        break;
+    }
     const float fwd[3] = { look[0] - eye[0], look[1] - eye[1], look[2] - eye[2] }, up[3] = { 0, 1, 0 };
     if (SDL_getenv("ACR_PREVIEW_LOG")) {
         static int logged[64];
@@ -213,7 +263,7 @@ void stage_preview_draw(int id, float x, float y, float w, float h) {
         }
     }
     float proj[16], viewm[16];
-    acr_mat_perspective(proj, 60.0f * 3.14159265f / 180.0f, (float)pw / (float)ph, 50.0f, 80000.0f);
+    acr_mat_perspective(proj, fov * 3.14159265f / 180.0f, (float)pw / (float)ph, 50.0f, 80000.0f);
     acr_mat_look(viewm, eye, fwd, up);
     for (int k = 0; k < 4; ++k) viewm[4 * k] = -viewm[4 * k];   /* as the fight's view */
     acr_fog fog = { 30000.0f, 60000.0f, 18, 22, 28 };

@@ -67,6 +67,7 @@ typedef struct vs_pick {
 } vs_pick;
 enum { VS_RULES_2MIN, VS_RULES_3MIN, VS_RULES_NONE, VS_RULES_COUNT };
 int32_t vs_rules_round_ms(int rules);   /* 0 = no limit */
+void vs_pick_set_dir(const char *import_dir);   /* which stages this import has */
 void vs_pick_open(vs_pick *v, int stage_index);
 vs_pick_result vs_pick_input(vs_pick *v, garage_action a);
 void vs_pick_draw(const vs_pick *v, float hud_w);

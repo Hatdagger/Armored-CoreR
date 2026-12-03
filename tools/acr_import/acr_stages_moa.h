@@ -30,6 +30,15 @@ int acr_export_moa_stages(const char *unpacked_dir, const char *out_dir, uint32_
 int acr_export_pp_mission_stages(const char *pp_unpacked_dir, const char *moa_unpacked_dir, const char *out_dir,
                                  uint32_t *stages, char *err, size_t err_size);
 
+/* Project Phantasma's fight stages 20-39 (2026-12-03; arena, VS and link
+ * stages), from <pp>/unpacked alone: FDAT 5s+4 (no first chunk), RTIM s,
+ * its own light sets (FDAT 200) and out-of-area boxes (its arena code,
+ * FDAT 5s+2), written as stages ACR_PP_STAGE_BASE + s (70-89). */
+#define ACR_PP_FIGHT_FIRST (ACR_PP_STAGE_BASE + 20u)
+#define ACR_PP_FIGHT_LAST  (ACR_PP_STAGE_BASE + 39u)
+int acr_export_pp_fight_stages(const char *pp_unpacked_dir, const char *out_dir, uint32_t *stages,
+                               char *err, size_t err_size);
+
 /* The colour a stage face is lit with (docs/research/gen1-stages.md, "Stage
  * lights"): the GTE's NCCS (sf = 1, lm = 1) on the model normal `n` (4096 =
  * 1) with a light set's light matrix `llm` (turned for an area of `quarter`

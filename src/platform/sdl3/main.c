@@ -2622,6 +2622,7 @@ int main(int argc, char **argv) {
      * new game with the starting AC). */
     g_import_dir = dir;
     stage_preview_set_dir(dir);   /* the stage pickers' previews */
+    vs_pick_set_dir(dir);
     emblem_init(dir);
     {
         const char *want = SDL_getenv("ACR_STAGE");
@@ -4939,7 +4940,7 @@ int main(int argc, char **argv) {
                 mode = 2;
                 nmenu.message_ms = 0;
                 for (int i = 0; i < NET_MENU_STAGES; ++i) {
-                    const int id = i == 0 ? 27 : i == 1 ? 39 : 0;
+                    const int id = net_menu_stage_at(i);
                     nmenu.stage_ok[i] = id == 0 || net_stage_check(dir, id) != 0;
                 }
                 if (!nmenu.stage_ok[nmenu.stage_pick]) nmenu.stage_pick = NET_MENU_STAGES - 1;   /* the open floor */
