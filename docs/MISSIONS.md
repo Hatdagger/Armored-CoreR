@@ -124,6 +124,8 @@ info" marker.
 
 **2026-11-30:** missions can now be played from specs (data, not code): Eliminate Fugitive and Destroy Giant Tank
 do. How it works, what is still a stand-in and how to add the others: `docs/missions/RUNNER.md`.
+**2026-12-02:** five do: Eliminate Fugitive (0), Defend Submarine (1), Destroy Berserk MTs (2), Assist MTs (12),
+Destroy Giant Tank (15).
 
 ```mermaid
 flowchart LR
@@ -279,11 +281,11 @@ usual income and expense report follows (reward, ammunition, repair).
 **Stand-ins (tell me if any feels wrong):**
 - MOA-00 Eliminate Fugitive: won when the Armored Car is destroyed (the game
   ends on a door near it; "permission to take him out" in the briefing).
-- MOA-01 Defend Submarine: as the game: falling into the sea fails it, and
-  so does the submarine's stern (area 56, 30,000 HP; the other two pieces
-  break too) going down, 41 ticks after it breaks (no sinking cutscene).
-  Any shot that meets the hull counts, the enemies' too. The two ships sail
-  back and forth (20 a tick) and their guns ride on them.
+- MOA-01 Defend Submarine: **no stand-in any more: played from its spec since
+  2026-12-02** (the game's rules as read on the disc; `docs/missions/RUNNER.md`,
+  "Mission 1 is full"; play-test list `docs/missions/PLAYTEST-m01.md`). The
+  old rules (fall into the sea, the hull's last piece, ships sailing back and
+  forth) remain for `ACR_MISSION_SPECS=off`.
 - MOA-03 Destroy Cannon: the jet and the AC come once four drones are down.
 - MOA-09 Recover material: after the tank-legged AC is down, get within
   1,000 of the container.

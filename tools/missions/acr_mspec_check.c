@@ -9,8 +9,11 @@
 
 #include "acr_gen1_mspec.h"
 
-/* fx:solid_props: mission 2's eight things that pop when bumped (event points of classes 0x2C-0x2E). */
-static const char *const COSMETIC[] = { "skip:cutscene hook", "fx:map_sprites", "fx:solid_props" };
+/* fx:solid_props: mission 2's eight things that pop when bumped (event points of classes 0x2C-0x2E).
+ * fx:hull_smoke: mission 1's broken hull pieces: 41 ticks of small explosions, a large one, then smoke from six
+ * points (the hook 0x800A6190 ...). The look only; the events that follow from a broken piece are played. The
+ * large explosion's blast (attack 5,000, reach not decoded) is not: docs/missions/RUNNER.md. */
+static const char *const COSMETIC[] = { "skip:cutscene hook", "fx:map_sprites", "fx:solid_props", "fx:hull_smoke" };
 
 int main(int argc, char **argv) {
     const char *game = argc > 1 ? argv[1] : "moa";

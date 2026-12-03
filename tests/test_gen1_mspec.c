@@ -104,10 +104,11 @@ static int saw_out(int kind, int v) {
     return 0;
 }
 
-/* Mission 1's pieces (chat 4h) on a made-up map shaped like Defend
- * Submarine: a hull of three breakables along x, a hatch and a lift in the
- * middle piece, a cruiser that steers alongside, guns that leave wrecks,
- * aim markers, and the win / fall / hull rules. Made-up numbers only. */
+/* Mission 1 (Defend Submarine) from the spec that ships (since chat 4i:
+ * data/missions/moa/moa-m01.json), on a made-up map shaped like it: a hull
+ * of three breakables along x, a hatch and a lift in the middle piece, a
+ * cruiser that steers alongside, guns that leave wrecks, aim markers, and
+ * the win / fall / hull rules. The map's numbers are made up. */
 static const char k_m1_gim[] =
     "breakable 0 56 -3000 -10 0 2500 300 30000 0 0 0 0 300 0 0\n"
     "breakable 1 55 0 -10 0 2500 300 30000 0 0 0 0 300 0 0\n"
@@ -122,35 +123,6 @@ static const char k_m1_secs[] =
     "section 0 0 -40000 -30000 -40000 40000 30000 40000 0 0 0 2 55 59\n"
     "section 55 0 -1500 -1000 -1500 1500 1000 1500 0 0 0 2 59 0\n"
     "section 59 0 -40000 -2000 -9000 40000 2000 -3000 0 0 -6000 1 0\n";
-static const char k_m1_spec[] =
-    "{\"format\":\"acg1-mission-spec/1\",\"game\":\"moa\",\"slot\":1,\"name\":\"made-up m1\",\"detail\":\"full\","
-    "\"player\":{\"start\":{\"placement\":0,\"rides_lift\":58}},"
-    "\"units\":[{\"type\":1,\"kind\":\"heli-gun-bomb\",\"role\":\"enemy\"},{\"type\":2,\"kind\":\"cannon-20000\",\"wreck\":\"placement\",\"role\":\"enemy\"},"
-    "{\"type\":3,\"kind\":\"launcher\",\"wreck\":\"placement\",\"role\":\"enemy\"},"
-    "{\"type\":4,\"kind\":\"prop\",\"role\":\"prop\"},{\"type\":5,\"kind\":\"prop\",\"role\":\"prop\"},"
-    "{\"type\":6,\"kind\":\"aim-marker\",\"role\":\"ally\"}],"
-    "\"gimmicks\":[{\"sections\":[56,55,54],\"kind\":\"sub-hull\",\"broken\":\"stays\"},"
-    "{\"sections\":[59,64],\"kind\":\"ship\",\"steer\":{\"toward_section\":55,"
-    "\"then\":{\"top_speed\":10,\"after_ticks\":30,\"push\":3,\"jitter\":500}}}],"
-    "\"effects\":[{\"kind\":\"wreck_smoke\",\"types\":[4,5]}],"
-    "\"events\":["
-    "{\"id\":\"intro\",\"when\":{\"ticks_after_load\":0},\"once\":true,\"do\":[{\"cutscene\":0}]},"
-    "{\"id\":\"warning\",\"when\":{\"ticks_after_control\":30},\"once\":true,\"do\":[{\"message\":25}]},"
-    "{\"id\":\"attackers_down\",\"when\":{\"destroyed\":[10,11,12]},\"once\":true,\"do\":[]},"
-    "{\"id\":\"repairs_soon\",\"when\":{\"ticks_after\":{\"event\":\"attackers_down\",\"ticks\":100}},\"once\":true,\"do\":[{\"message\":26}]},"
-    "{\"id\":\"repairs_done\",\"when\":{\"ticks_after\":{\"event\":\"attackers_down\",\"ticks\":660}},\"once\":true,\"do\":[{\"message\":27}]},"
-    "{\"id\":\"win\",\"once\":true,\"when\":{\"after_event\":\"repairs_done\",\"radio_idle\":true,"
-    "\"player_in_section\":[56,55,54],\"player_on_floor\":10},\"do\":[{\"message\":153,\"box\":200},{\"end\":\"complete\"}]},"
-    "{\"id\":\"fall\",\"when\":{\"after_event\":\"intro\",\"player_below_y\":256},\"once\":true,"
-    "\"do\":[{\"message\":158},{\"end\":\"failed\"}]},"
-    "{\"id\":\"hull_broken\",\"when\":{\"section_gone\":56},\"once\":true,\"do\":[]},"
-    "{\"id\":\"hull_lost\",\"when\":{\"ticks_after\":{\"event\":\"hull_broken\",\"ticks\":40}},\"once\":true,"
-    "\"do\":[{\"cutscene\":1},{\"end\":\"failed\"}]}],"
-    "\"cutscenes\":[{\"n\":0,\"ticks\":480,\"takes\":[10,11,12],"
-    "\"radio\":[{\"tick\":120,\"line\":22},{\"tick\":240,\"line\":23},{\"tick\":360,\"line\":24}],"
-    "\"sections\":[{\"tick\":360,\"section\":57,\"cmd\":1},{\"tick\":360,\"section\":58,\"cmd\":0}]},"
-    "{\"n\":1,\"ticks\":300,\"takes\":[],\"radio\":[{\"tick\":170,\"line\":158}]}]}";
-
 /* The made-up m1: the player on the lift (game x 0, 870 down: inside the
  * hull), guns 10-12 on the cruiser, wrecks 13-15 waiting, markers 7-9. */
 /* Steps with the player kept alive (the guns fire at it). */
@@ -243,10 +215,9 @@ static void test_m1_heli(void) {
 }
 
 static void test_m1_pieces(void) {
-    char err[64];
     EXPECT(acr_gen1_sections_parse(k_m1_secs, &secs) == 3);
-    EXPECT(acr_gen1_mspec_parse(k_m1_spec, strlen(k_m1_spec), &spec, err, sizeof err));
-    EXPECT(spec.notes == 0);
+    EXPECT(load(1) && spec.full && spec.events == 10);
+    EXPECT(spec.notes == 2);                 /* looks only: the hull's explosions and smoke, cutscene 1's hook */
     EXPECT(spec.rides_lift == 58 && spec.steer.on && spec.steer.ships == 2 && spec.steer.toward == 55 &&
            spec.steer.top == 10 && spec.steer.after == 30 && spec.steer.push == 3 && spec.steer.jitter == 500);
     EXPECT(spec.cuts == 2 && spec.cut[0].radios == 3 && spec.cut[0].secs == 2 && spec.cut[1].radios == 1);
@@ -526,9 +497,9 @@ int main(void) {
         full += spec.full;
         for (int k = 0; spec.full && k < spec.notes; ++k)     /* the full ones: only cosmetic gaps */
             EXPECT(!strcmp(spec.note[k], "skip:cutscene hook") || !strcmp(spec.note[k], "fx:map_sprites") ||
-                   !strcmp(spec.note[k], "fx:solid_props"));
+                   !strcmp(spec.note[k], "fx:solid_props") || !strcmp(spec.note[k], "fx:hull_smoke"));
     }
-    EXPECT(full == 4);                                   /* 0, 15, (chat 4b) 2, (chat 4c) 12 */
+    EXPECT(full == 5);                                   /* 0, 15, (chat 4b) 2, (chat 4c) 12, (chat 4i) 1 */
     EXPECT(load(0) && spec.full && spec.events == 4 && spec.player_start == 0);
     EXPECT(acr_gen1_mspec_kind(&spec, 2, NULL) == ACR_GEN1_KIND_MT_SHORT);
     EXPECT(load(15) && spec.full && spec.smoke_wrecks);

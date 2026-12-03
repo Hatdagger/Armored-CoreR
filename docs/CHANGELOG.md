@@ -2,6 +2,23 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-02: Defend Submarine (mission 1) plays from its spec (chat 4i)
+
+**Why.** The last step of mission 1: its spec, read in full in chat 4g and built in chats 4h and 4i, is copied
+from ACG1PLUS and marked `full`.
+
+**What changes in play.** Master of Arena mission 1 no longer runs on its hand-written rules but on the game's,
+as read on the disc: you start on the raised lift in the open hatch; the radio gives the briefing (lines 22-24)
+and Lana's warning (25); three helicopters attack with guns and bombs and come back when destroyed; the cruiser
+comes alongside in about a minute and stays there; its two cannons and its missile launcher leave smoking wrecks;
+the enemy fires at the submarine when you are far away or on the cruiser; 100 ticks after the third gun goes
+"repairs almost complete", 560 later "repairs complete", and the mission is won once you stand on the submarine
+with the radio quiet. Lost: falling into the sea, the hull's last piece (56) destroyed, leaving the area, your AC
+destroyed. Play-test list: `docs/missions/PLAYTEST-m01.md`.
+
+**Way back.** `ACR_MISSION_SPECS=off` plays the old rules (all missions); for mission 1 alone set `"detail"` back
+to `"outline"` in `data/missions/moa/moa-m01.json`, or revert the PR.
+
 ## 2026-12-02: Mission 1 on the real map: the floor's section, the hull stays, the sight line, the cruiser's collision (chat 4i)
 
 **Why.** Defend Submarine was flown on its real map for the first time (in the sandbox, from the owner's disc

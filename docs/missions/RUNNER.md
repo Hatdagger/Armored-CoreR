@@ -2,9 +2,9 @@
 
 Since 2026-11-30 a Master of Arena mission can be played from a **spec**: the mission written down as data
 (objectives, triggers, spawns, win and fail, scripted moments) instead of rules typed into the engine.
-**Eliminate Fugitive (MoA 0)**, **Destroy Berserk MTs (MoA 2, chat 4b)** and **Destroy Giant Tank (MoA 15)** play
-this way. The other 17 still use their hand-written rules in `src/gen1/acr_gen1_mission.c` until their specs are
-filled in (plan: Project doc `claude/moa-missions-acr-plan.md`). Play-test checklists: `PLAYTEST-mNN.md` here.
+**Eliminate Fugitive (MoA 0)**, **Defend Submarine (MoA 1, chat 4i)**, **Destroy Berserk MTs (MoA 2, chat 4b)**,
+**Assist MTs (MoA 12, chat 4c)** and **Destroy Giant Tank (MoA 15)** play this way. The other 15 still use their
+hand-written rules in `src/gen1/acr_gen1_mission.c` until their specs are filled in (plan: Project doc `claude/moa-missions-acr-plan.md`). Play-test checklists: `PLAYTEST-mNN.md` here.
 
 ## Where things are
 
@@ -51,8 +51,10 @@ Every number below was read on the Master of Arena disc; the routine it comes fr
 | `prop` | none | no weapons |
 | `mt-short` (m0, m9) | `ACR_GEN1_BRAIN_MT_SHORT` | target: the nearest enemy at any distance; closes in beyond 2,000; else a weighted pick of 8 commands; flies straight along its facing at 31 a tick; stopped by a wall it decides again at once; 5 shots one every 2 ticks, then a wait of 11-18 that counts twice as fast on aim (5-9 aimed ticks); no sight-line test |
 | `mt-short-b` (m2) | `ACR_GEN1_BRAIN_MT_SHORT` | the same think and movement with 2,500 and a goal offset of +-4,000; gun covers +-1,024 of its facing; 10 shots one every 3 ticks, then 0-7 ticks; wait and burst only run on aim. Stopped by a wall: half the time it heads for its target again with a new goal. With no floor under it, it is removed at once, without an explosion (destroyed for the mission) |
-| `cannon-20000` (m15, m1) | `ACR_GEN1_BRAIN_CANNON` | m15 type 1: wakes within 7,500, seeking shell (missile row 5), 1 shot then 30 aimed ticks; m15 type 3: wakes within 10,000, sight line every 10 ticks, 1 shot then 120 ticks (counted aimed or not), none in its first 120 |
-| `launcher` (m15, m1) | `ACR_GEN1_BRAIN_LAUNCHER` | target within 12,500: 4 seeking missiles (row 4) 8 ticks apart, then 200 ticks; first volley after 200 |
+| `cannon-20000` (m15, m1) | `ACR_GEN1_BRAIN_CANNON` | m15 type 1: wakes within 7,500, seeking shell (missile row 5), 1 shot then 30 aimed ticks; m15 type 3: wakes within 10,000, sight line every 10 ticks, 1 shot then 120 ticks (counted aimed or not), none in its first 120; **m1 type 2**: wakes within 10,000 through mission 1's picker, turns 16, sight line every 10 ticks (it passes breakable structures and its own ship), 1 shot then 60 ticks (counted aimed or not); destroyed, it leaves its wreck |
+| `launcher` (m15, m1) | `ACR_GEN1_BRAIN_LAUNCHER` | target within 12,500: 4 seeking missiles (row 4) 8 ticks apart, then 200 ticks; first volley after 200; **m1 type 3**: 6 missiles a volley, mission 1's picker, leaves its wreck |
+| `heli-gun-bomb` (m1) | `ACR_GEN1_BRAIN_FLYER` | flies 60 a tick, 1,500-2,500 above the floor or the sea; mission 1's picker; gun: a shot every tick in 20-shot bursts; the drop: armed, it faces its target for 50 ticks, then 8 bombs that fall (direct hits only). Comes back from its placement when destroyed (flag 0x10). Details: "Piece 1, the helicopter" below |
+| `aim-marker` (m1) | none | no body: nothing hits, locks or sees it. The player's side; it is what mission 1's enemies aim at to hit the submarine |
 | `mt-7000` (m12, m6, m13, m16) | the platform MT brain | decides every 16 ticks: walks in beyond 1,250, backs off inside 500, between them a dice of 80; a blocked step is swapped for its opposite; gun: range 7,000, 8% a tick to start a 3-shot burst, sight line; **energy shots** (see the audit) |
 | `turret-burst` (m5 type 1) | `ACR_GEN1_BRAIN_CANNON` | awake while a target is within 5,000 (asleep: nothing runs), sight 10,000, pitch -768..+256, turns 16; 5 shots one every 2 ticks, a cycle of 12; no sight-line test; shot 900 / 10,000 |
 | `turret-single` (m5 type 2) | `ACR_GEN1_BRAIN_CANNON` | as above, pitch -512..+256; sight line every 10 ticks; 1 shot, then 60 ticks (counted aimed or not). Its shot is a kind that isn't decoded: a plain shot at 900 stands in |
@@ -203,8 +205,8 @@ misreading: the game queues.**
 
 - **Kinds:** `enemy-ac` (14 missions; `enemy-ac.md` §10 describes the record player), `big-mt`,
   `turret-b` (its range is a placement field nobody has traced: ACG1PLUS live test 101), `drone-missile`, `emitter-3`, `vehicle` (routes), and
-  the four flyers (`flyer-gun-missile`, `hover-gun-shell`, `heli-gun-bomb`, `flyer-indoor`), which need a flying
-  mover. Until a kind is played, its units keep the old MT / turret brain.
+  the three other flyers (`flyer-gun-missile`, `hover-gun-shell`, `flyer-indoor`; the helicopter's flyer brain,
+  chat 4h, is the base for them). Until a kind is played, its units keep the old MT / turret brain.
 - **Conditions:** all of the format's are played. `hook_event` only has callers in mission 2 so far (missions 7
   and 13 call the hook from route ends: the vehicles aren't played).
 - **Actions:** `keep_alive`.
@@ -244,11 +246,10 @@ misreading: the game queues.**
   (2 lost after ~18-20 s, the third ~75 s); win and fail run as above. The sandbox harness gives units the
   turret brain unless told they walk (the game does that from the model's animations, `demo_units.c`).
 
-## Why the other missions aren't full yet (after chat 4c; m12 is full since chat 4c)
+## Why the other missions aren't full yet (m12 is full since chat 4c, m1 since chat 4i)
 
 | Mission | What it still needs |
 |---|---|
-| m1 | read in full in chat 4g (ACG1PLUS `moa-m01.json`, PR #60); to build: see "Mission 1: what to build" below |
 | m5 | `drone-missile`, an enemy AC |
 | m13 | route vehicles (they call the hook), a flyer |
 | m3, m4, m9, m10 | flyers and enemy ACs (m10 and m8 also `turret-b`, whose range is known now: 5,000 / 8,000) |
@@ -278,6 +279,9 @@ usual), Nine-Ball (rank 1) leaves the list for good, and MoA counts as finished.
 `docs/ARENA.md` "Ravens beaten in missions". (Chat 4's default-win version was not the game's rule.)
 
 ## Mission 1: what to build (chat 4g, 2026-12-02)
+
+**Status: all built (chats 4h and 4i); the spec is copied and `full` since chat 4i ("Mission 1 is full" at the
+end).** The list as chat 4g wrote it:
 
 Defend Submarine was read in full on the disc (ACG1PLUS PR #60: `specs/moa-m01.json`, `enemy-units.md` §8a / §8d).
 The spec is **not copied here yet**: a full spec is played at once, and these pieces are still missing. Each has
@@ -388,3 +392,27 @@ Since chat 4i the sandbox can fly a mission on the real map, without game data e
 A trace of the mission's state every N ticks (events, units, the map's moving parts, the floor under the player),
 with switches to destroy units, break a section or move the player, is a patch kept outside the repo
 (`tools-work/acr_trace_patch.py`, applied to a copy of the source by `trace_build.sh`).
+
+### Mission 1 is full (chat 4i, 2026-12-02)
+
+`data/missions/moa/moa-m01.json` is the copy of ACG1PLUS's spec (its PR on top of #60), `detail: "full"`: Defend
+Submarine plays from it. `acr-mspec-check moa` lists two looks it doesn't play (`fx:hull_smoke`,
+`skip:cutscene hook`). The hand-written map 1 rules in `acr_gen1_mission.c` stay for `ACR_MISSION_SPECS=off`.
+Tests: `test_m1_pieces` now flies the spec that ships on its made-up map (start, cruiser, wrecks, picker, the win,
+the fall, the hull); `test_m1_real_map_rules` the four real-map rules. Play-test list: `PLAYTEST-m01.md`.
+
+What the copy brought beyond chat 4h's keys: the endings are listed in the order the game's hook acts on them
+when two come true on the same tick (the fall, then the hull, then the win: `0x800A6764`-`0x800A6824`), and the
+hull carries `"broken": "stays"`.
+
+Not played in mission 1 (each is in the spec or in `enemy-units.md`):
+- The broken hull's explosions and smoke, and the **blast** of its large explosion (attack 5,000; its reach isn't
+  decoded, so who it would hurt is open). Cutscene 1's own explosions and its fade to white.
+- The films themselves: the intro's three camera shots and the 300 ticks of the submarine going down. After the
+  hull is lost ACR waits the usual 100 ticks with COM 158 instead.
+- The camera held above the water after a fall, and the AC's "wading" byte while its feet are under y 0
+  (`0x800A6554`, not read).
+- The helicopter's fall and crash after a heavy hit (`0x800A1ACC`); flyers fly through walls.
+- Message 8 to helicopters outside area box 1 (who sets their bit 0x100 isn't found).
+- The lift is locked for the fight (owner decision); on the disc its handler would still flip it for a player
+  who can send it a "use" (`0x800A4570`).
