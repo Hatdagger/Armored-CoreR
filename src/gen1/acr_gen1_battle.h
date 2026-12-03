@@ -354,6 +354,11 @@ typedef struct acr_gen1_shot {
      * the owning unit's record and the shot flies and hits as that record
      * weapon's player weapon (acr_gen1_battle_shot_weapon). 0: any other. */
     uint8_t  eac;
+    /* A mission's energy streak ({"streaks"}, m14 0x800A2564 -> spawner
+     * 0x8008ECD4): its speed, reach, attack and impact are its own
+     * (wave_speed, wave_range, attack, wave_impact); it leaves from high
+     * above the map, so it needs no arming past its owner's hull. */
+    uint8_t  streak;
 } acr_gen1_shot;
 
 /* What each shot that ended in shots_step ended on, for the effects (not in
@@ -552,6 +557,10 @@ typedef struct acr_gen1_unit {
     /* An aim marker (ACR_GEN1_KIND_AIM_MARKER): no body. Units' pickers can
      * choose it; shots, blasts, blades, locks, bodies and the radar pass it. */
     uint8_t  ghost;
+    /* Frozen by its mission ({"freeze": [n]}; m14's 0x800A24F4 clears the
+     * object's five routines, +0x54 .. +0x64): it no longer thinks, moves,
+     * turns or fires; it can still be hit. */
+    uint8_t  frozen;
     /* Smoke and burn from hits (ACR_GEN1_UNIT_BURN_SHIFT): steps of smoke
      * left (+0x3A), burn steps left (+0x3C) and AP lost each (+0x3E). */
     uint16_t smoke_steps, burn_steps, burn_ap;
@@ -850,6 +859,15 @@ int acr_gen1_battle_add_unit(acr_gen1_battle *b, const acr_gen1_unit *u);
 /* Unit u plays kind `kind` (ACR_GEN1_KIND_*) of mission `slot`: sets its
  * brain and rule. */
 void acr_gen1_unit_set_kind(acr_gen1_battle *b, int u, int slot, int kind);
+/* A mission's streak (m14's security system, 0x800A2564): one shot from
+ * `from` (game axes, world units) straight at fighter `at` (the game: its
+ * feet; ACR: half its height up, a stand-in for ACR's hit test),
+ * `speed` world units a tick, ending after `reach`; attack `attack`
+ * (solid), impact `impact`. The game's has no owner (spawner argument 0);
+ * ACR's shots need one, so unit `owner` stands in (its own side's units
+ * are then passed: a stand-in, owner decision 2026-12-03). */
+void acr_gen1_battle_streak(acr_gen1_battle *b, int owner, const int32_t from[3], int at,
+                            int32_t speed, int32_t reach, uint16_t attack, uint8_t impact);
 /* Damage a unit takes from a hit (0x8007AEA4). */
 int32_t acr_gen1_unit_damage(uint16_t attack, int energy, int8_t n);
 /* Picks every fighter's target now (the step does this itself; call it

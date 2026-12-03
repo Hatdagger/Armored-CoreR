@@ -13,12 +13,14 @@
  * - Every tick each event's condition is checked; when it holds its actions
  *   run in order. "once" events fire one time only.
  * - Engine rules every mission shares: the start sequence (tick 0 frozen,
- *   COM line 151, sound 35 at tick 22, the fight goes at tick 36), units
+ *   COM line 151, sound 35 at tick 22, the fight goes at tick 36; none
+ *   with "start_sequence": false), units
  *   appear when their map section is active (the player's section and the
  *   sections linked to it), "everything destroyed" counts placements made or
  *   not, and an ending waits 100 ticks.
  * - Cutscenes are skipped, but what they change still happens: the
- *   placements a cutscene takes are made at once.
+ *   placements a cutscene takes are made at once, its "moves" end where
+ *   they would, and its hook's "hook_does" actions run at once.
  *
  * The runner's state sits in the battle (acr_gen1_mission.run) so rollback
  * and netplay copy it with the rest; the compiled spec and the map sections
@@ -115,6 +117,10 @@ enum {
     ACR_MSC_TIMER_LEFT_LE, ACR_MSC_RADIO_IDLE, ACR_MSC_RADIO_SHOWING, ACR_MSC_FLAG,
     ACR_MSC_PLAYER_IN_BOX, ACR_MSC_POINT_GONE, ACR_MSC_POINT_USED, ACR_MSC_HOOK_EVENT,
     ACR_MSC_PLAYER_ON_FLOOR,   /* within `a` of the floor under the player (AC +0x2C; m1's win, 0x800A66A8) */
+    /* {"every": {"after_event", "first", "ticks"}}: event `a` has fired and
+     * it is `b` ticks after, or `b` + a whole number of `c` (m14's volley
+     * counter 0x800A8598: 25 after the film, then every 26). */
+    ACR_MSC_EVERY,
     ACR_MSC_UNSUPPORTED        /* never holds (a condition the runner doesn't know) */
 };
 /* Actions (mission-spec.md 2.4). */
@@ -123,17 +129,19 @@ enum {
     ACR_MSA_SET_FLAG, ACR_MSA_CLEAR_FLAG, ACR_MSA_START_TIMER, ACR_MSA_STOP_TIMER,
     ACR_MSA_MUSIC, ACR_MSA_SOUND, ACR_MSA_UNLOCK, ACR_MSA_SECTION_COMMAND, ACR_MSA_RESPAWN_OFF,
     ACR_MSA_REMOVE_POINT, ACR_MSA_GIVE_PART, ACR_MSA_RAVEN_BEATEN, ACR_MSA_HOLD_CONTROLS,
-    ACR_MSA_FADE, ACR_MSA_KEEP_ALIVE
+    ACR_MSA_FADE, ACR_MSA_KEEP_ALIVE,
+    ACR_MSA_FREEZE,            /* {"freeze": [n...]}: placement n stops (acr_gen1_unit.frozen; m14 0x800A24F4) */
+    ACR_MSA_STREAKS            /* {"streaks": {...}}: points num[first..] fire at the player (acr_gen1_battle_streak) */
 };
 typedef struct acr_gen1_mspec_cond {
     uint8_t  op, count;        /* ALL / ANY: `count` children from kid[first]; NOT: kid[first] */
     uint16_t first;            /* children (kid[]) or a number list (num[]) */
-    int32_t  a, b;
+    int32_t  a, b, c;
 } acr_gen1_mspec_cond;
 typedef struct acr_gen1_mspec_act {
     uint8_t  op, count;
-    uint16_t first;            /* a number list in num[] (spawn, sections) */
-    int32_t  a, b, c;
+    uint16_t first;            /* a number list in num[] (spawn, sections, freeze, streaks' points) */
+    int32_t  a, b, c, d;       /* streaks: a attack, b reach, c speed, d impact */
 } acr_gen1_mspec_act;
 typedef struct acr_gen1_mspec_event {
     char     id[24];
@@ -175,6 +183,10 @@ typedef struct acr_gen1_mspec {
     uint8_t  slot;             /* mission number (= map) */
     char     name[40];
     uint8_t  full;             /* "detail": "full" (every hook read); outlines aren't played */
+    /* "start_sequence": false: the module never calls the start routine
+     * 0x8009105C (m3, m5, m13, m14, m19): no frozen ticks, no COM 151, no
+     * sound 35; control from the first tick. */
+    uint8_t  no_start;
     uint8_t  player_start;     /* placement */
     uint8_t  smoke_wrecks;     /* an effects entry "smoke_emitter": destroyed guns keep smoking */
     acr_gen1_mspec_unit unit[ACR_GEN1_MSPEC_UNITS];
@@ -194,8 +206,13 @@ typedef struct acr_gen1_mspec {
     /* Cutscenes (skipped; what they leave behind still happens, mission-spec
      * 3.8): the placements they take (num[first..]), their radio lines
      * (num[] pairs tick, line from radio_first) and their map section
-     * commands (num[] triples tick, section, cmd from sec_first). */
-    struct { uint8_t n, count, radios, secs; uint16_t first, ticks, radio_first, sec_first; } cut[ACR_GEN1_MSPEC_CUTS];
+     * commands (num[] triples tick, section, cmd from sec_first).
+     * "moves" (its objects track): num[] triples placement, point, yaw
+     * (the game's rotation y, -1 none) from move_first; skipped, each
+     * placement ends at its last move's point. "hook_does": what the
+     * cutscene's own hook does on its ticks, actions act[hook_first..];
+     * skipped, they run at once. */
+    struct { uint8_t n, count, radios, secs, moves, hook_acts; uint16_t first, ticks, radio_first, sec_first, move_first, hook_first; } cut[ACR_GEN1_MSPEC_CUTS];
     uint8_t  cuts;
     /* "player": {"start": {"rides_lift": n}}: the player starts on lift n
      * (map section) and is carried when a skipped cutscene moves it; then it

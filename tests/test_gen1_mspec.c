@@ -502,6 +502,106 @@ static void test_m1_real_map_rules(void) {
     acr_gen1_stage_free(&st);
 }
 
+/* Mission 14 (Attack Chrome HQ) from the spec that ships (chat 4q), on a
+ * made-up map: no start sequence, the time-out film skipped (Hercules put
+ * inside and frozen, one volley at once), the HQ's streak volleys every
+ * 26 ticks, the failure after line 62, and the win. Points 8 / 9 (the
+ * film's moves) and 10-13 (the streaks, high above) are made up. */
+static const char k_m14_secs[] =
+    "section 0 0 -30000 -30000 -30000 30000 30000 30000 0 0 0 0\n"
+    "point 8 0 253 0 0 0 0 0 6000 0 0 0 0 0 0 0 0 0 0 0 0 0 0\n"
+    "point 9 0 253 0 0 0 0 0 9000 0 0 0 0 0 0 0 0 0 0 0 0 0 0\n"
+    "point 10 0 253 0 0 0 -3000 -2000 -3000 0 0 0 0 0 0 0 0 0 0 0 0 0 0\n"
+    "point 11 0 253 0 0 0 3000 -2000 -3000 0 0 0 0 0 0 0 0 0 0 0 0 0 0\n"
+    "point 12 0 253 0 0 0 -3000 -2000 3000 0 0 0 0 0 0 0 0 0 0 0 0 0 0\n"
+    "point 13 0 253 0 0 0 3000 -2000 3000 0 0 0 0 0 0 0 0 0 0 0 0 0 0\n";
+static int m14_new_streaks(uint32_t *seen) {
+    int n = 0;
+    uint32_t top = *seen;
+    for (int k = 0; k < ACR_GEN1_MAX_SHOTS; ++k)
+        if (b.shot[k].active && b.shot[k].streak && b.shot[k].serial > *seen) {
+            ++n;
+            if (b.shot[k].serial > top) top = b.shot[k].serial;
+        }
+    *seen = top;
+    return n;
+}
+static void m14_setup(void) {
+    EXPECT(load(14));
+    EXPECT(acr_gen1_sections_parse(k_m14_secs, &secs) == 1);
+    solo(0, 0);
+    add(4, 1, 0, 0, 4000, 5000, 0, 0, 0);               /* Hercules (no AC record here: it stands) */
+    acr_gen1_mission_start_spec(&b, 14, &spec, &secs);
+}
+static void test_m14(void) {
+    /* What the spec says, read. */
+    EXPECT(load(14) && spec.full && spec.no_start && spec.notes == 1 && !strcmp(spec.note[0], "fx:solid_props"));
+    int c1 = -1;
+    for (int c = 0; c < spec.cuts; ++c) if (spec.cut[c].n == 1) c1 = c;
+    EXPECT(c1 >= 0 && spec.cut[c1].moves == 2 && spec.cut[c1].hook_acts == 1);
+    EXPECT(c1 >= 0 && spec.act[spec.cut[c1].hook_first].op == ACR_MSA_STREAKS);
+    {   /* start_sequence left out: the start sequence as before */
+        static const char js[] = "{\"format\":\"acg1-mission-spec/1\",\"game\":\"moa\",\"slot\":3,\"name\":\"T\",\"events\":[]}";
+        acr_gen1_mspec t;
+        EXPECT(acr_gen1_mspec_parse(js, sizeof js - 1, &t, NULL, 0) && !t.no_start);
+    }
+
+    /* No start sequence: control at once, no COM 151; the intro's line 97
+     * (Bugzy, cutscene 0) and the clock; Lana's lines 60 / 61 at 9 / 129. */
+    m14_setup();
+    EXPECT(!acr_gen1_mspec_frozen(&b) && b.mission.run.control_at == 0);
+    step(1);
+    EXPECT(!said(151) && said(97) && rec(4)->active);
+    EXPECT(b.mission.clock == 3960);
+    step(8);
+    EXPECT(!said(60));
+    step(1);
+    EXPECT(said(60));
+
+    /* The time-out: the clock stops at 3 (the engine's own ending never
+     * comes); 10 ticks later the film (skipped): Hercules at point 9,
+     * frozen, the film's volley at once, line 62. */
+    b.mission.clock = 6;
+    uint32_t seen = b.shot_serial;
+    step(3);                                             /* 6 -> 5 -> 4 -> 3: caught */
+    EXPECT(b.mission.clock == 0 && !b.mission.end_ticks);
+    step(9);
+    EXPECT(!rec(4)->frozen && !m14_new_streaks(&seen));
+    step(1);
+    EXPECT(rec(4)->frozen && rec(4)->z == 9000 * 64 && rec(4)->x == 0);
+    EXPECT(m14_new_streaks(&seen) == 4 && said(62));
+    for (int k = 0; k < ACR_GEN1_MAX_SHOTS; ++k)
+        if (b.shot[k].active && b.shot[k].streak)
+            EXPECT(b.shot[k].owner == ACR_GEN1_UNIT(0) && b.shot[k].attack == 1000 && b.shot[k].wave_range == 10000 &&
+                   b.shot[k].wave_impact == 32 && b.shot[k].vy > 0);   /* down at the player */
+    const int32_t ap = b.f[0].ap;
+    const int32_t hx = rec(4)->x, hz = rec(4)->z;
+    /* Volleys 25 ticks after the film, then every 26 (counter 0x800A8598). */
+    int first = -1, second = -1;
+    for (int t = 1; t <= 60 && second < 0 && !b.mission.end_ticks; ++t) {
+        step(1);
+        if (m14_new_streaks(&seen) == 4) { if (first < 0) first = t; else second = t; }
+    }
+    EXPECT(first == 25 && second == 51);
+    EXPECT(b.f[0].ap < ap);                              /* the streaks hit the player */
+    EXPECT(rec(4)->x == hx && rec(4)->z == hz && rec(4)->ap == rec(4)->ap_max);   /* it stands, unhurt */
+    /* Line 62 over: COM 158 and the mission failed. */
+    b.f[0].ap = b.f[0].ap_max;
+    for (int t = 0; t < 2000 && !b.mission.end_ticks; ++t) { b.f[0].ap = b.f[0].ap_max; step(1); }
+    EXPECT(b.mission.end_ticks && b.mission.run.radio == 158);
+    step(100);
+    EXPECT(b.mission.result == ACR_GEN1_MISSION_FAILED);
+
+    /* The win: Hercules destroyed before the clock runs out. */
+    m14_setup();
+    step(200);
+    kill(4);
+    step(1);
+    EXPECT(b.mission.end_ticks && b.mission.run.radio == 153 && saw_out(ACR_MSO_RAVEN, 21));
+    step(100);
+    EXPECT(b.mission.result == ACR_GEN1_MISSION_DONE);
+}
+
 int main(void) {
     acr_gen1_world_mirror = 1;
     memset(&def, 0, sizeof def);
@@ -521,7 +621,7 @@ int main(void) {
             EXPECT(!strcmp(spec.note[k], "skip:cutscene hook") || !strcmp(spec.note[k], "fx:map_sprites") ||
                    !strcmp(spec.note[k], "fx:solid_props") || !strcmp(spec.note[k], "fx:hull_smoke"));
     }
-    EXPECT(full == 6);                                   /* 0, 15, (chat 4b) 2, (chat 4c) 12, (chat 4i) 1, (chat 4m) 11 */
+    EXPECT(full == 7);                                   /* 0, 15, (chat 4b) 2, (chat 4c) 12, (chat 4i) 1, (chat 4m) 11, (chat 4q) 14 */
     EXPECT(load(0) && spec.full && spec.events == 4 && spec.player_start == 0);
     EXPECT(acr_gen1_mspec_kind(&spec, 2, NULL) == ACR_GEN1_KIND_MT_SHORT);
     EXPECT(load(15) && spec.full && spec.smoke_wrecks);
@@ -1488,6 +1588,7 @@ int main(void) {
     test_m1_pieces();
     test_m1_heli();
     test_m1_real_map_rules();
+    test_m14();
 
     if (failures) { printf("%d failure(s)\n", failures); return 1; }
     printf("gen1 mspec: all passed\n");

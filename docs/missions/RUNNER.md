@@ -24,14 +24,17 @@ A spec is played when its `"detail"` is `"full"`. Switch with the environment va
 ## What the runner does (every mission)
 
 - **Start sequence:** ticks 0-35 the fight is frozen (no pilot input, no enemy), COM line 151 ("Combat system
-  engaged"), sound 35 at tick 22. "Control" = tick 36.
+  engaged"), sound 35 at tick 22. "Control" = tick 36. A spec with `"start_sequence": false` (missions 3, 5, 13,
+  14 and 19 never call the start routine `0x8009105C`) has none of it: control from tick 0.
 - **Who exists:** placements 4-63 wait. Flag `0x40` ones wait for a `spawn` action (or a skipped cutscene that
   takes them); the rest appear when their **map section is active**: the player's section plus the sections
   linked to it (read from the missions engine, see `acr_gen1_mspec.h`). Four placements are checked a tick, as the
   game. Without `sections.txt` (an old import) everything appears at the start.
 - **Events:** every tick each event's condition is checked; when it holds its actions run in order. Once an
   ending is requested no more events run, and the mission ends 100 ticks later.
-- **Cutscenes are skipped**, but the placements they take are made at once.
+- **Cutscenes are skipped**, but the placements they take are made at once, their radio lines are said, their
+  map section commands are sent, their `moves` put each unit where its last move ends, and what their own hook
+  does (`hook_does`) happens at once (chat 4q, owner's choice).
 - **"Everything destroyed"** counts placements 4-63 made or not; one the import couldn't make (no model, not on a
   floor) counts as destroyed.
 - **Damage:** in any disc mission, hits on the player cost half a VS hit (the missions engine keeps AP in
@@ -198,6 +201,11 @@ misreading: the game queues.**
   1/16 of the hit, no defence). No enemy carries either in MoA's missions.
 - Sounds, music and fades are logged only; **parts are given** (pickups) and **Ravens are hidden** (PR #171).
 - Wrecks that keep smoking (m15) are drawn as a grey puff every 8 ticks (matched by eye).
+- m14's streaks (chat 4q): the game's have no shooter and can hit anything; ACR's shots need one, so they count as
+  Hercules's (the first enemy placement): they pass the enemy's own units. They are drawn as plain enemy shots
+  (the AW-XC65 look isn't drawn) and fly straight (the D row's spread, mask 32, isn't played). They aim at the
+  player's middle, not the feet as the game does, because ACR's hit test looks at one point only. Owner's choice,
+  2026-12-03.
 
 ## Not done (for chat 4)
 
@@ -247,14 +255,14 @@ misreading: the game queues.**
   (2 lost after ~18-20 s, the third ~75 s); win and fail run as above. The sandbox harness gives units the
   turret brain unless told they walk (the game does that from the model's animations, `demo_units.c`).
 
-## Why the other missions aren't full yet (m12 is full since chat 4c, m1 since chat 4i)
+## Why the other missions aren't full yet (m12 is full since chat 4c, m1 since chat 4i, m11 since 4m, m14 since 4q)
 
 | Mission | What it still needs |
 |---|---|
 | m5 | `drone-missile`, an enemy AC |
 | m13 | route vehicles (they call the hook), a flyer |
 | m3, m4, m9, m10 | flyers and enemy ACs (m10 and m8 also `turret-b`, whose range is known now: 5,000 / 8,000) |
-| m6, m7, m8, m11, m14, m16-m19 | enemy ACs (m6 `big-mt`, m7 a vehicle and `emitter-3`, m17 `keep_alive`) |
+| m6, m7, m8, m16-m19 | enemy ACs (m6 `big-mt`, m7 a vehicle and `emitter-3`, m17 `keep_alive`) |
 
 ## Adding a mission (chat 4)
 
@@ -435,6 +443,27 @@ Who sends messages 1-3 (the a7 row above, mission 12's MT): the same three engin
 when the player fires at it (not played for MTs yet).
 Not played yet: the blade (neither mission 11 AC swings one: Goldy has none, Super Bow's reach is 0; among the
 four-legged ACs only m6's Barrel swings), a kneeling biped's push, a homing missile's own messages.
+
+### Mission 14 is full (chat 4q, 2026-12-03)
+
+`data/missions/moa/moa-m14.json` is the copy of ACG1PLUS's spec (its PR #65), `detail: "full"`: Attack Chrome HQ.
+New in the runner for it (the spec keys are in ACG1PLUS `mission-spec.md`):
+- `"start_sequence": false`: no freeze, no COM 151, no sound 35; control (and `ticks_after_control`) from tick 0.
+- Condition `{"every": {"after_event", "first", "ticks"}}`: `first` ticks after the event, then every `ticks`.
+- Action `{"freeze": [n]}`: the unit stops thinking, moving, turning and firing, and no longer reacts to hits
+  (`acr_gen1_unit.frozen`; m14's `0x800A24F4` clears the object's five routines). It can still be hit.
+- Action `{"streaks": {...}}`: one shot from each point at the player (`acr_gen1_battle_streak`), attack 1,000
+  (solid), impact 32, speed 900 (shot D row 2; the only row read), reach 10,000. Stand-ins: see "Stand-ins".
+- Cutscene `moves` and `hook_does` (see "What the runner does").
+
+The time-out, skipped: when the clock reaches 3 it stops; 10 ticks later Hercules is put at point 9 (inside the
+HQ) and frozen, the film's one volley fires, line 62; the HQ then fires every 26 ticks (first 25 after); when line
+62 is over, COM 158 and the mission fails. Destroying Hercules first: Raven rank 21, COM 153, complete.
+Flown in the sandbox on the real map (clock cut short with a sandbox switch): the steps came at the ticks above,
+each volley of four streaks hit the player (about 140 AP a streak at 1,000 attack), Hercules stood frozen at
+(0, -50, 5500), the doors stayed shut, and the mission failed after line 158. `acr-mspec-check moa` notes only
+`fx:solid_props` (cosmetic: the props stand still and aren't drawn as the game's) and `{enemy-ac: no blade, no
+kneel yet}`.
 
 ### Mission 11 is full (chat 4m, 2026-12-03)
 
