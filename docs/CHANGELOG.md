@@ -2,6 +2,30 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-02: Hits no longer drawn on an AC standing beside the wall that stopped the shot
+
+**Why.** Player report: attacks looked like they went through walls when standing beside one. No damage
+was taken, but the hit flash and chips showed on the AC, which was confusing.
+
+**Cause.** The fight was right (the wall stopped the shot). The effects (`fx.c` `shot_ended`) did not know
+what a shot ended on and guessed: any AC within 140 units of the shot's last stretch (looked for up to two
+and a half ticks ahead) got the hit flash and chips. An AC just behind a wall was inside that guess.
+
+**Now.**
+- The fight notes what every shot ended on: `acr_gen1_shot_end` in `acr_gen1_battle.h` (kind: gone / hit /
+  wall, who was hit, where it met the wall), kept in a ring of the last 64 (`b->shot_end`), read with
+  `acr_gen1_battle_shot_end(b, serial)`. Written in `shots_step` only. Not in the match hash and nothing in
+  the fight reads it: damage, replays and netplay rules are unchanged.
+- `shot_ended` draws from that note: a hit only on the AC or unit the fight says was hit; a wall hit exactly
+  on the wall (it was drawn half a step past where the shot was last seen, which could be through the wall).
+  A shot with no note (shot down, burnt out, split) is never drawn as a hit on an AC.
+- Mission units that are hit now get the hit flash on their body too (they got the wall flash before).
+- Test: `tests/test_gen1_stage.c` (an AC 150 behind the wall: the note says wall, no damage).
+
+**Not changed.** Splash blasts still reach through walls (as before; not part of the report).
+
+**Revert.** Revert this PR's merge (`git revert -m 1 <merge>`).
+
 ## 2026-12-02: Rogue Arena preparation: straight into ASSEMBLY, shop by price, repository selling
 
 **Why.** Owner: GARAGE in Rogue Arena opened a menu before ASSEMBLY; the shop should always be in price order;
