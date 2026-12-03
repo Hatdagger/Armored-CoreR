@@ -49,6 +49,9 @@ static struct {
     uint64_t now, fight_at;                   /* fight_at: the VS screen's end (0 none) */
     int result_due, res, down[2];             /* guest: the host's fight result */
     int closing;                              /* the session ended: RC_NET_CLOSE next tick */
+    int hub;                                  /* the session runs on a hub link (multiplayer step 6): the link is
+                                               * main.c's to keep, and leaving tells the partner ('Z') */
+    int peer_x;                               /* ... and the partner left it ('Z' came) */
     char why[200];                            /* shown on the co-op menu after a session */
 } N;
 
@@ -404,7 +407,7 @@ static int coop_menu_rows(int ids[5]) {
 
 static const char *coop_menu_name(int id) {
     if (id == MI_ONLINE) return "PLAY ONLINE (HOST OR JOIN)";
-    if (id == MI_LEAVE_NET) return "LEAVE THE ONLINE SESSION";
+    if (id == MI_LEAVE_NET) return N.hub ? "LEAVE THE RUN (BACK TO THE HUBS)" : "LEAVE THE ONLINE SESSION";
     return k_menu_name[id];
 }
 

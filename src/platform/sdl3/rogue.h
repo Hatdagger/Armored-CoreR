@@ -91,6 +91,15 @@ void rogue_coop_fight_over(int result, int p1_down, int p2_down);
  * ROGUE ARENA CO-OP picked; the co-op screens take it from here (the host
  * keeps the run). main.c keeps the link and closes it on RC_NET_CLOSE. */
 void rogue_coop_online_begin(net_link *link, const net_match_info *info);
+/* The same from a hub link (multiplayer step 6): `picker` (this PC offered
+ * it) keeps the run and is its player 1, whichever side of the link they
+ * are. Leaving tells the partner, who leaves too; RC_NET_CLOSE then means
+ * "back to the hubs" and main.c keeps the link. rogue_coop_net_why() is
+ * the line to show there. rogue_coop_net_tell_left: the picker could not
+ * open the run (they had left the screen): the partner's side ends. */
+void rogue_coop_hub_begin(net_link *link, const net_match_info *info, int picker);
+const char *rogue_coop_net_why(void);
+void rogue_coop_net_tell_left(net_link *link);
 /* Once a frame while the co-op screens or an online co-op fight are on:
  * messages, the connection, timers. RC_FIGHT starts the fight in
  * rogue_fight_info(); RC_NET_CLOSE ends the online session. */

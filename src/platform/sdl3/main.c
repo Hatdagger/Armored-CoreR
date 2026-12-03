@@ -2614,6 +2614,13 @@ int main(int argc, char **argv) {
      * controls, until it is left. */
     static int hub2_rogue = 0;
     static int hub_rogue_offer = 0, hub_rogue_cancel = 0;   /* this frame: CO-OP picked / B on its waiting box */
+    /* Step 6 part 2: the same over a hub link. The run's online session
+     * (rogue_coop_net.inc) is on, started from the invite's LAUNCH; the
+     * picker is its player 1 whichever side of the link they are, so
+     * net_info.local is the run's player while it lasts and the link's
+     * side (hub_link_side) again after. rogue_net_over: the session ended
+     * inside a fight; MODE_ROGUE's next frame takes both back to the hubs. */
+    static int hub_rogue_net = 0, hub_link_side = 0, rogue_net_over = 0;
     static net_menu nmenu;
     static save_list slist;
     static net_finder *finder = NULL;
@@ -3749,6 +3756,12 @@ int main(int argc, char **argv) {
             int net_res = -1, net_d0 = 0, net_d1 = 0;
             if (onf && onf->online) {
                 const rogue_command tc = rogue_tick(SDL_GetTicks(), 1);
+                {   /* Testing aid: ACR_NET_GIVE_UP="5000@2": the run's player 2 gives up 5 s into an online co-op fight. */
+                    const char *gu_ = SDL_getenv("ACR_NET_GIVE_UP");
+                    const char *who_ = gu_ ? SDL_strchr(gu_, '@') : NULL;
+                    if (gu_ && SDL_GetTicks() - autowin_at > (Uint64)SDL_atoi(gu_) && (!who_ || SDL_atoi(who_ + 1) == onf->net_local + 1))
+                        rogue_give_up = 1;
+                }
                 if (rogue_give_up || tc == RC_NET_CLOSE || net_lost == 2) net_res = 0;
                 else if (onf->net_local == 0) {
                     const int sure = net_rb.cur.round_over && net_rb.remote_next >= net_rb.frame;
@@ -3765,6 +3778,9 @@ int main(int argc, char **argv) {
                 rogue_give_up = rogue_done = 0;
                 if (net_res >= 0) {
                     autowin_at = 0;
+                    SDL_Log("rogue co-op online: fight over, result %d (the run's player %d here, step %u): %u checks matched%s",
+                            net_res, onf->net_local + 1, (unsigned)net_rb.frame, (unsigned)net_rb.checks_ok,
+                            net_rb.desync_frame ? ", OUT OF STEP" : "");
                     rogue_coop_fight_over(net_res, net_d0, net_d1);
                     battle.count = 0;
                     g_plus_ai[0] = g_plus_ai[1] = 0;
@@ -3776,7 +3792,8 @@ int main(int argc, char **argv) {
                     rogue_over_at = 0;
                     g_net = 0; g_net_paint_on[0] = g_net_paint_on[1] = 0;                         /* the link stays open for the menus */
                     g_tick_rate = net_rate_was;
-                    if (!rogue_coop_online() && net) { net_link_close(net); net = NULL; }
+                    if (!rogue_coop_online() && hub_rogue_net) rogue_net_over = 1;   /* (from the hubs: the link stays) */
+                    else if (!rogue_coop_online() && net) { net_link_close(net); net = NULL; }
                     mode = MODE_ROGUE;
                 }
             }
@@ -4187,12 +4204,31 @@ int main(int argc, char **argv) {
         }
         if (mode == MODE_ROGUE) {
             /* Online co-op: messages, the connection, the fight's countdown. */
+            /* A hub link partner (step 6 part 2): CO-OP on the SOLO / CO-OP screen offers the run to them. */
+            if (!g_hubs2) rogue_set_partner(hub_linked && net && !rogue_coop_online());
             const rogue_command tc = rogue_tick(SDL_GetTicks(), 0);
-            if (tc == RC_NET_CLOSE) { if (net) net_link_close(net); net = NULL; g_net = 0; g_net_paint_on[0] = g_net_paint_on[1] = 0; }
+            const int net_over_ = tc == RC_NET_CLOSE || rogue_net_over;
+            const int hub_over_ = net_over_ && hub_rogue_net;
+            rogue_net_over = 0;
+            if (hub_over_) { g_net = 0; g_net_paint_on[0] = g_net_paint_on[1] = 0; net_info.local = hub_link_side; }
+            else if (tc == RC_NET_CLOSE) { if (net) net_link_close(net); net = NULL; g_net = 0; g_net_paint_on[0] = g_net_paint_on[1] = 0; }
             else if (tc != RC_NONE && rcmd == RC_NONE) rcmd = tc;
             garage_action d = pad_direction(pads[0], SDL_GetTicks());
             if (d == GA_NONE) d = script_action();
-            if (d != GA_NONE) { const rogue_command c = rogue_input(d); if (c != RC_NONE) rcmd = c; }
+            if (d != GA_NONE && !hub_over_) { const rogue_command c = rogue_input(d); if (c != RC_NONE) rcmd = c; }
+            if (hub_over_) {
+                /* The run together is over (either player left it, or a fight
+                 * was left): both back to their own hubs, the link kept unless
+                 * the partner is gone. */
+                hub_rogue_net = 0;
+                acr_invite_clear(&hub_inv);
+                SDL_Log("netplay: hub: Rogue Arena co-op over (%s)", rogue_coop_net_why());
+                if (net && !net_link_peer_left(net) && net_link_quiet_ms(net, SDL_GetTicks()) < HUB_QUIET_MS) {
+                    net_link_touch(net, SDL_GetTicks());
+                    garage_say(&gui, rogue_coop_net_why());
+                } else HUB_DROP("PARTNER DISCONNECTED.");
+                rcmd = RC_LEAVE;
+            }
             if (rcmd == RC_NETWORK) {          /* co-op's PLAY ONLINE: NETWORK with ROGUE ARENA CO-OP picked */
                 mode = 0; gui.screen = 0;
                 nmenu.coop_ai = NET_MODE_ROGUE;
@@ -4726,7 +4762,7 @@ int main(int argc, char **argv) {
             hub_ready_req = 0;
             uint8_t out_[ACR_INVITE_MSG_MAX];
             const int k_ = hub_inv.theirs.kind;
-            if (k_ == ACR_INVITE_ROGUE && g_hubs2) {   /* their Rogue Arena run: nothing of ours is needed */
+            if (k_ == ACR_INVITE_ROGUE) {   /* their Rogue Arena run: nothing of ours is needed */
                 HUB_SEND(out_, acr_invite_cancel(&hub_inv, out_));
                 HUB_SEND(out_, acr_invite_ready(&hub_inv, out_));
                 hub_offered = 0;
@@ -4798,7 +4834,8 @@ int main(int argc, char **argv) {
         /* (two hubs on one PC: the same messages, from this player's line) */
         #define HUB_RECV(buf_, cap_) (g_hubs2 ? hub2_in_pop(hub2[g_hub_side & 1].in, &hub2[g_hub_side & 1].in_n, (buf_), (cap_)) \
                                               : net ? net_link_msg_recv(net, (buf_), (cap_)) : 0)
-        if ((hub_linked && net && !hub_launch && (mode != MODE_FIGHT || !g_net)) || (g_hubs2 && mode != MODE_FIGHT)) {
+        /* (not while a Rogue Arena run together is on: its own messages, read by rogue_tick) */
+        if ((hub_linked && net && !hub_launch && !rogue_coop_online() && (mode != MODE_FIGHT || !g_net)) || (g_hubs2 && mode != MODE_FIGHT)) {
             const Uint64 hub_now_ = SDL_GetTicks();
             if (net && !g_hubs2) net_link_service(net, hub_now_, 0);
             static uint8_t hub_msg_[ACR_MSG_MAX];
@@ -4864,6 +4901,33 @@ int main(int argc, char **argv) {
                     SDL_Log("split screen: %s launched (player %d's)", hub_inv.launch.label,
                             (hub_inv.launch_mine ? g_hub_side : 1 - g_hub_side) + 1);
                     acr_invite_clear(&hub_inv);
+                    break;
+                }
+                if (ev_ == ACR_INVITE_EV_LAUNCH && hub_inv.launch.kind == ACR_INVITE_ROGUE) {
+                    /* Rogue Arena co-op over the link (step 6 part 2): the run's
+                     * online session on both PCs, the picker keeping the run as
+                     * its player 1; the link stays main.c's (hub_rogue_net). */
+                    const int mine_ = hub_inv.launch_mine;
+                    acr_invite_clear(&hub_inv);
+                    garage_set_partner_offer(0);
+                    hub_offered = 0; pgate.open = 0; vpick.open = 0;
+                    rogue_partner_wait(0);
+                    if (mine_ && mode != MODE_ROGUE) {   /* we had left the screen as their READY came */
+                        rogue_coop_net_tell_left(net);
+                        break;
+                    }
+                    if (!mine_) {
+                        rogue_open(g_hangar.pilot_name, g_hangar.ac_name);
+                        mode = MODE_ROGUE; gui.screen = 0;
+                    }
+                    rogue_set_partner(0);
+                    hub_link_side = net_info.local;
+                    rogue_coop_hub_begin(net, &net_info, mine_);
+                    hub_rogue_net = 1;
+                    rogue_net_over = 0;
+                    net_link_touch(net, SDL_GetTicks());
+                    SDL_Log("netplay: hub: ROGUE ARENA CO-OP launched (%s), you are the run's player %d",
+                            mine_ ? "our offer" : "partner's", mine_ ? 1 : 2);
                     break;
                 }
                 if (ev_ == ACR_INVITE_EV_LAUNCH &&
