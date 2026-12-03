@@ -3,6 +3,7 @@
 #include "demo_units.h"
 #include "acr_gen1_stage.h"
 #include "acr_gen1_eac.h"
+#include "demo_data.h"
 
 #include <SDL3/SDL.h>
 #include <math.h>
@@ -409,9 +410,16 @@ static acr_gen1_mspec g_spec;
  * 2026-12-03 on), which the battle's enemy-ac units play. */
 static acr_gen1_eac g_eac[ACR_GEN1_EAC_MAX];
 
+/* Each record weapon as the player weapon it fires (acr_gen1_eac_shot_weapon)
+ * and that part's shot look, record r's slot k at [r x 3 + k]. */
+static acr_gen1_weapon g_eac_w[ACR_GEN1_EAC_MAX * ACR_GEN1_EAC_WEAPONS];
+static fx_look g_eac_look[ACR_GEN1_EAC_MAX * ACR_GEN1_EAC_WEAPONS];
+
 static void load_enemy_acs(const char *import_dir, int map, acr_gen1_battle *b) {
     b->eac = NULL;
     b->eacs = 0;
+    b->eac_w = NULL;
+    fx_set_eac_looks(NULL, 0);
     char path[1100];
     SDL_snprintf(path, sizeof path, "%s/stages/%02d/enemy-acs.toml", import_dir, map);
     size_t len = 0;
@@ -419,7 +427,35 @@ static void load_enemy_acs(const char *import_dir, int map, acr_gen1_battle *b) 
     if (!t) return;
     const int n = acr_gen1_eac_parse(t, len, g_eac, ACR_GEN1_EAC_MAX);
     SDL_free(t);
-    if (n > 0) { b->eac = g_eac; b->eacs = (uint8_t)n; }
+    if (n <= 0) return;
+    b->eac = g_eac;
+    b->eacs = (uint8_t)n;
+    /* The weapons: each from the player part the import names. One whose
+     * part isn't there (an import from before chat 4k, or a shot no player
+     * part fires) holds its fire. */
+    int armed = 0, missing = 0;
+    SDL_memset(g_eac_w, 0, sizeof g_eac_w);
+    SDL_memset(g_eac_look, 0, sizeof g_eac_look);
+    for (int r = 0; r < n; ++r)
+        for (int k = 0; k < g_eac[r].weapons && k < ACR_GEN1_EAC_WEAPONS; ++k) {
+            const acr_gen1_eac_weapon *rw = &g_eac[r].weapon[k];
+            acr_gen1_weapon part;
+            fx_look *lk = &g_eac_look[r * ACR_GEN1_EAC_WEAPONS + k];
+            lk->family = FX_FAM_NONE;
+            if (!rw->part[0] || !demo_part_weapon(import_dir, rw->part, rw->part_index, &part, lk)) {
+                lk->family = FX_FAM_NONE;
+                ++missing;
+                continue;
+            }
+            acr_gen1_eac_shot_weapon(rw, &part, &g_eac_w[r * ACR_GEN1_EAC_WEAPONS + k]);
+            ++armed;
+        }
+    if (armed) {
+        b->eac_w = g_eac_w;
+        fx_set_eac_looks(g_eac_look, n * ACR_GEN1_EAC_WEAPONS);
+    }
+    SDL_Log("mission %02d: %d enemy-AC record(s), %d weapon(s) armed%s", map, n, armed,
+            missing ? ", some without their player part (they hold their fire: re-import your disc)" : "");
 }
 static acr_gen1_sections g_sections;
 static int g_spec_on;

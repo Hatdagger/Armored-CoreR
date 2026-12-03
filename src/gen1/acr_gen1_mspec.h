@@ -155,7 +155,7 @@ enum {
      * switches off isn't read). */
     ACR_GEN1_KIND_AIM_MARKER,
     ACR_GEN1_KIND_HELI,        /* heli-gun-bomb (m1 type 1): flies, a gun, a drop of 8 bombs (enemy-units.md 8d) */
-    ACR_GEN1_KIND_ENEMY_AC     /* enemy-ac: an AC played from its record (enemy-ac.md; four legs only so far) */
+    ACR_GEN1_KIND_ENEMY_AC     /* enemy-ac: an AC played from its record (enemy-ac.md; bipeds and four legs, no blade yet) */
 };
 enum { ACR_GEN1_ROLE_ENEMY, ACR_GEN1_ROLE_TARGET, ACR_GEN1_ROLE_ALLY, ACR_GEN1_ROLE_PROP,
        ACR_GEN1_ROLE_VEHICLE, ACR_GEN1_ROLE_CUTSCENE };
@@ -163,6 +163,11 @@ typedef struct acr_gen1_mspec_unit {
     uint8_t type, kind, role;
     uint8_t wreck;             /* "wreck": "placement": destroyed, it makes placement arg2 on its own spot */
     char    kind_name[24];
+    /* enemy-ac: what its handler sets after the set-up (its "ac" object):
+     * "waypoint_group" (+0x106), "fly_height_range" (+0x104) and
+     * "fly_height_from": "own floor" (+0x107 = 1). */
+    uint8_t  wp_group, from_floor;
+    uint16_t fly;
 } acr_gen1_mspec_unit;
 
 typedef struct acr_gen1_mspec {

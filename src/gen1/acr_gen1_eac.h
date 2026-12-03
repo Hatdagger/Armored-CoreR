@@ -42,6 +42,12 @@ typedef struct acr_gen1_eac_weapon {
     uint8_t  hit_flags;
     uint16_t attack;
     uint8_t  impact;
+    /* Cannons (the missions engine's cannon table, by the shot code's low
+     * nibble; imports from chat 4m on, else 0): the speed it leads with,
+     * its push back (x the record's recoil >> 8) and its wait after a shot. */
+    int16_t  cannon_speed;
+    uint16_t cannon_kick;
+    uint8_t  cannon_reload;
 } acr_gen1_eac_weapon;
 
 typedef struct acr_gen1_eac_mode {
@@ -57,6 +63,7 @@ typedef struct acr_gen1_eac {
     uint8_t  team;
     uint8_t  legs_class;             /* 0 biped, 2 four legs (enemy-ac.md 12.4) */
     uint16_t lift, max_climb, air_accel, air_max, ground_accel, ground_max, turn_step;
+    uint16_t recoil;                 /* +0x24: a cannon shot pushes it back by this x the cannon table's +2 >> 8 */
     uint16_t blade_attack, blade_reach;
     uint8_t  modes, move_sets, actions, weapons;
     uint8_t  obstacle_command;

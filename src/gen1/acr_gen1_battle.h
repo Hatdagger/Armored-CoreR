@@ -350,6 +350,10 @@ typedef struct acr_gen1_shot {
      * speed, world units a tick, grows by 8 a tick up to 500. */
     uint8_t  bomb;
     int16_t  bomb_vy;
+    /* An enemy AC's shot (piece 3, enemy-ac.md 12.1): `weapon` is a slot of
+     * the owning unit's record and the shot flies and hits as that record
+     * weapon's player weapon (acr_gen1_battle_shot_weapon). 0: any other. */
+    uint8_t  eac;
 } acr_gen1_shot;
 
 /* What each shot that ended in shots_step ended on, for the effects (not in
@@ -487,7 +491,7 @@ enum { ACR_GEN1_UNIT_IDLE, ACR_GEN1_UNIT_AHEAD, ACR_GEN1_UNIT_AHEAD_L, ACR_GEN1_
 #define ACR_GEN1_UNIT_FAR       2500    /* decision distances (game's measure, see .c) */
 #define ACR_GEN1_UNIT_NEAR      1000
 #define ACR_GEN1_UNIT_DOWN_TICKS 20     /* a destroyed unit stays this long (the explosion) */
-#define ACR_GEN1_UNIT_ANIMS     32      /* animations a unit's motion set may have */
+#define ACR_GEN1_UNIT_ANIMS     64      /* animations a unit's motion set may have (enemy ACs use up to 0x38) */
 
 typedef struct acr_gen1_unit {
     uint8_t  active;                           /* in the fight (0: dormant, drawn only) */
@@ -576,6 +580,34 @@ typedef struct acr_gen1_unit {
     uint8_t  eac_mode, eac_near, eac_set, eac_weapon, eac_air, eac_goal_kind, eac_crouch;
     uint16_t eac_mode_t, eac_set_t, eac_weapon_t;
     int32_t  eac_goal_y;
+    /* Its weapons (enemy-ac.md 12.2; acr_gen1_battle.c "enemy-ac weapons"):
+     * eac_weapon above is the one the think wants (+0x13A), eac_held the
+     * one it holds (+0x139, swapped when no wait runs), shots left in the
+     * burst or missiles left in the salvo (+0x47), the wait (+0x48), the
+     * lock counter and locks (+0x13B / +0x13C), ticks left of the fire
+     * animation (+0x6D), and where it aims (the arm angles +0x7E / +0x82,
+     * as a yaw / pitch off its facing; presentation). */
+    uint8_t  eac_held, eac_shots, eac_wait, eac_lock_t, eac_locks, eac_fire_t;
+    int16_t  eac_aim_yaw, eac_aim_pitch;
+    /* Being hit (enemy-ac.md 7, 12.9; acr_gen1_battle.c eac_hurt): the hit
+     * state it is in (+0x45: 0x80 knocked back on the ground, 0x81 in the
+     * air, 0 none), ticks left of the hit animation (it ends the state),
+     * and the stun counter (+0xDA: in the air no turning and no climbing
+     * while it runs). Commands issued meanwhile wait in cmd. */
+    uint8_t  eac_hit, eac_hit_t, eac_stun;
+    /* Bipeds (legs class 0, piece 5; acr_gen1_battle.c "enemy-ac bipeds"):
+     * boosting (+0x46 = 0xB0) and the landing it is busy with (+0x45 0x60
+     * / 0x61 with +0x36 bit 0x10; 0 none). */
+    uint8_t  eac_boost, eac_land, eac_stand_plays;
+    /* Waypoints (enemy-ac.md 6; "enemy-ac waypoints"): the group its
+     * handler gave it (+0x106, 0 none), the height range it flies at
+     * (+0x104) and whether that is over its own floor (+0x107), the goal
+     * point (+0x12C) and the waypoint it heads for (+0x12E), -1 none. A
+     * command toward a waypoint is goal kind 6: goal_x / goal_z (1/64,
+     * engine axes) and eac_goal_y are then the point itself. */
+    uint8_t  eac_wp_group, eac_from_floor;
+    uint16_t eac_fly;
+    int16_t  eac_goal_pt, eac_wp;
 } acr_gen1_unit;
 
 typedef struct acr_gen1_battle {
@@ -618,6 +650,11 @@ typedef struct acr_gen1_battle {
      * brain the platform gave them). */
     const struct acr_gen1_eac *eac;
     uint8_t eacs;
+    /* Each record weapon as the player weapon whose shot it fires, the
+     * record's own hit on it (acr_gen1_eac_shot_weapon): eacs x
+     * ACR_GEN1_EAC_WEAPONS, record r's slot k at [r x 3 + k]. NULL: enemy
+     * ACs hold their fire (an import without the parts). */
+    const acr_gen1_weapon *eac_w;
 } acr_gen1_battle;
 
 typedef struct acr_gen1_actions {
@@ -755,6 +792,9 @@ uint8_t acr_gen1_damage_factor(uint32_t defense, int energy, int screen);
 int32_t acr_gen1_hit_ap(uint16_t attack, uint8_t factor);
 /* Knockback level of a hit (VS 0x80079AA4): impact x 256 / (stability x 25 / 4), 0..5. */
 int acr_gen1_knockback_level(uint16_t impact, uint8_t stability);
+/* An enemy AC's hit level (missions engine 0x8007B354): impact x 256 /
+ * (its full AP x 4, kept in 16 bits), 0..5 (enemy-ac.md 12.9). */
+int acr_gen1_eac_hit_level(uint8_t impact, int32_t ap);
 
 /* Hit stagger (VS hit callback 0x80082430 / 0x80082500, read 2026-11-26;
  * ACG1PLUS docs/research/weapon-map.md section 5 and mapping/feel-diff.md
@@ -890,5 +930,18 @@ int acr_gen1_battle_out_of_area(const acr_gen1_battle *b, int i);
  * whose ACs are all down loses, both teams down is a draw; out of area
  * counts as down. Time up: the higher total AP wins, equal is a draw. */
 int acr_gen1_battle_result(const acr_gen1_battle *b, int time_up);
+
+/* An enemy AC's record weapon as a weapon the battle can fire (enemy-ac.md
+ * 12.1): the player weapon `part` whose shot it is (look, speed, spread,
+ * pellets, missile flight; the platform reads it from the part file), with
+ * the record's own attack, impact and hit flags (0x20 energy, 0x40 smoke,
+ * 0x80 burn), no ammunition, and the range the record hands the shot: a
+ * gun's range + 400 (0x800A54BC), a cannon's own (0x800A4FC8). */
+struct acr_gen1_eac_weapon;
+void acr_gen1_eac_shot_weapon(const struct acr_gen1_eac_weapon *rw, const acr_gen1_weapon *part, acr_gen1_weapon *out);
+
+/* The weapon a shot flies and hits as: a fighter's, an enemy AC's record
+ * weapon (acr_gen1_shot.eac), or NULL (a plain unit shot, a blade wave). */
+const acr_gen1_weapon *acr_gen1_battle_shot_weapon(const acr_gen1_battle *b, const acr_gen1_shot *s);
 
 #endif

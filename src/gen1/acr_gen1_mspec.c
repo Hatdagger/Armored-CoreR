@@ -454,7 +454,7 @@ static const kind_name k_kinds[] = {
     { "mt-7000", ACR_GEN1_KIND_MT_7000 },    /* enemy-units.md 8c: the light MT, same fire rule as the platform MT brain */
     { "aim-marker", ACR_GEN1_KIND_AIM_MARKER },   /* enemy-units.md 8a, "Mission 1's own target picker" */
     { "heli-gun-bomb", ACR_GEN1_KIND_HELI },      /* enemy-units.md 8d, read again in chat 4h */
-    { "enemy-ac", ACR_GEN1_KIND_ENEMY_AC },       /* enemy-ac.md 4, 5, 12.6 (chat 4l: moves and thinks; no weapons yet) */
+    { "enemy-ac", ACR_GEN1_KIND_ENEMY_AC },       /* enemy-ac.md 4, 5, 12 (chat 4l: moves and thinks; chat 4m: gun, launcher, cannon) */
 };
 static const char *const k_roles[] = { "enemy", "target", "ally", "prop", "vehicle", "cutscene" };
 
@@ -502,6 +502,13 @@ int acr_gen1_mspec_parse(const char *json, size_t len, acr_gen1_mspec *out, char
                 if (tok_is(&r, role, k_roles[j])) u->role = (uint8_t)j;
             const int wr = get(&r, k, "wreck");
             u->wreck = (uint8_t)(wr >= 0 && tok_is(&r, wr, "placement"));
+            const int ac = get(&r, k, "ac");
+            if (ac >= 0) {
+                u->wp_group = (uint8_t)tok_int(&r, get(&r, ac, "waypoint_group"), 0);
+                u->fly = (uint16_t)tok_int(&r, get(&r, ac, "fly_height_range"), 0);
+                const int from = get(&r, ac, "fly_height_from");
+                u->from_floor = (uint8_t)(from >= 0 && tok_is(&r, from, "own floor"));
+            }
         }
     }
     v = get(&r, 0, "cutscenes");
@@ -708,6 +715,19 @@ int acr_gen1_mspec_kind(const acr_gen1_mspec *s, int type, int *role) {
     return ACR_GEN1_KIND_UNKNOWN;
 }
 
+/* An enemy AC's handler sets these after the library's set-up (m14
+ * 0x800A15B4-0x800A15C4), so its first think runs without them. */
+static void eac_handler_fields(const acr_gen1_mspec *s, acr_gen1_unit *u) {
+    if (!u->eac) return;
+    for (int k = 0; k < s->units; ++k)
+        if (s->unit[k].type == u->type) {
+            u->eac_fly = s->unit[k].fly;
+            u->eac_wp_group = s->unit[k].wp_group;
+            u->eac_from_floor = s->unit[k].from_floor;
+            return;
+        }
+}
+
 /* ---------------------------------------------------------------- running */
 
 static acr_gen1_unit *unit_of(acr_gen1_battle *b, int record) {
@@ -742,6 +762,7 @@ static void respawn(acr_gen1_battle *b, int ui) {
     u->smoke = 0;
     u->wait = ACR_GEN1_WAIT_SECTION;
     acr_gen1_unit_set_kind(b, ui, b->mission.spec->slot, u->kind);
+    eac_handler_fields(b->mission.spec, u);
 }
 
 /* Watcher points (class 0xF4): gone once everything they watch is. */
@@ -1119,6 +1140,7 @@ void acr_gen1_mspec_start(acr_gen1_battle *b, const acr_gen1_mspec *spec, const 
         int role;
         un->kind = (uint8_t)acr_gen1_mspec_kind(spec, un->type, &role);
         acr_gen1_unit_set_kind(b, u, spec->slot, un->kind);
+        eac_handler_fields(spec, un);
         if (role == ACR_GEN1_ROLE_ALLY) un->team = 0;
         if (un->kind == ACR_GEN1_KIND_AIM_MARKER) {
             un->ghost = 1;

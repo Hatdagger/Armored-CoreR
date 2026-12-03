@@ -166,6 +166,16 @@ static int weapon_model(unsigned kind, unsigned code, unsigned *player_kind, con
     return -1;
 }
 
+/* The missions engine (FDAT 207, loaded at 0x80050DD8): its cannon table
+ * 0x800968B8, 6 bytes a cannon number (speed, kick, ?, reload at +5). The
+ * enemy AC's cannon routine (module 11 0x800A49F8) leads with its +0,
+ * pushes itself back by record +0x24 x its +2 >> 8 and then waits its +5
+ * (0x800A4A40, 0x800A4C40, 0x800A5140). */
+#define ENGINE_BASE  0x80050DD8u
+#define CANNON_TABLE 0x800968B8u
+static const uint8_t *g_engine;
+static size_t g_engine_n;
+
 static void write_weapon(FILE *f, unsigned type, int second, unsigned slot, const uint8_t *w,
                          const uint8_t *menu, size_t menu_n) {
     const unsigned kind = u16(w), code = u16(w + 2);
@@ -210,6 +220,14 @@ static void write_weapon(FILE *f, unsigned type, int second, unsigned slot, cons
     fprintf(f, "hit_flags          = %u   # 0x17 solid, 0x27 energy\n", w[0x22]);
     fprintf(f, "attack             = %u\n", u16(w + 0x24));
     fprintf(f, "impact             = %u\n", w[0x26]);
+    if (kind == 2 && (code & 0xF) <= 9 && g_engine) {
+        const size_t o = CANNON_TABLE - ENGINE_BASE + 6u * (code & 0xF);
+        if (o + 6 <= g_engine_n) {
+            fprintf(f, "cannon_speed       = %d   # its shot's speed for the aim-ahead (cannon table +0)\n", s16(g_engine + o));
+            fprintf(f, "cannon_kick        = %u   # x the AC's recoil_factor >> 8: the push back (table +2)\n", u16(g_engine + o + 2));
+            fprintf(f, "cannon_reload      = %u   # ticks it waits after a shot (table +5)\n", g_engine[o + 5]);
+        }
+    }
 }
 
 static void write_record(FILE *f, const found *r, const uint8_t *b, const uint8_t *menu, size_t menu_n) {
@@ -285,6 +303,9 @@ int acr_export_moa_enemy_acs(const char *unpacked_dir, const char *stages_dir, u
     snprintf(path, sizeof path, "%s/GG/COM/FDAT/206.bin", unpacked_dir);
     size_t menu_n = 0;
     uint8_t *menu = read_all(path, &menu_n);   /* for the player weapons; without it no `part` */
+    snprintf(path, sizeof path, "%s/GG/COM/FDAT/207.bin", unpacked_dir);
+    uint8_t *engine = read_all(path, &g_engine_n);   /* the cannon table; without it no cannon_* */
+    g_engine = engine;
     for (unsigned m = 0; m < 20; ++m) {
         snprintf(path, sizeof path, "%s/GG/COM/FDAT/%03u.bin", unpacked_dir, 5 * m);
         size_t n = 0;
@@ -293,10 +314,10 @@ int acr_export_moa_enemy_acs(const char *unpacked_dir, const char *stages_dir, u
         found recs[MAX_RECS];
         const unsigned nr = n >= 0x60 ? find_records(d, n, recs) : 0;
         snprintf(path, sizeof path, "%s/%02u", stages_dir, m);
-        if (acr_mkdir(path) != 0 && errno != EEXIST) { free(d); free(menu); set_err(err, err_size, "cannot make", path); return 0; }
+        if (acr_mkdir(path) != 0 && errno != EEXIST) { free(d); free(menu); free(engine); g_engine = NULL; set_err(err, err_size, "cannot make", path); return 0; }
         snprintf(path, sizeof path, "%s/%02u/enemy-acs.toml", stages_dir, m);
         FILE *f = fopen(path, "w");
-        if (!f) { free(d); free(menu); set_err(err, err_size, "cannot write", path); return 0; }
+        if (!f) { free(d); free(menu); free(engine); g_engine = NULL; set_err(err, err_size, "cannot write", path); return 0; }
         fprintf(f, "# Master of Arena mission %u's enemy ACs, imported from your disc by acr-import\n"
                    "# (mission code FDAT %u: the 1,348-byte records its type handlers give object +0x110).\n"
                    "# [[ac]] = one record (`type` = the objects' handler in objects.toml); [[weapon]] = one of\n"
@@ -305,9 +326,11 @@ int acr_export_moa_enemy_acs(const char *unpacked_dir, const char *stages_dir, u
                    "acs = %u\n", m, 5 * m, nr);
         for (unsigned i = 0; i < nr; ++i) write_record(f, &recs[i], d + (recs[i].rec - MOD_BASE), menu, menu_n);
         free(d);
-        if (fclose(f) != 0) { free(menu); set_err(err, err_size, "cannot write", path); return 0; }
+        if (fclose(f) != 0) { free(menu); free(engine); g_engine = NULL; set_err(err, err_size, "cannot write", path); return 0; }
         if (count) *count += nr;
     }
     free(menu);
+    free(engine);
+    g_engine = NULL;
     return 1;
 }

@@ -35,6 +35,12 @@ typedef struct demo_ac {
 int demo_load(const char *import_dir, const int parts[SLOT_COUNT], demo_ac *out,
               char *err, int err_size);
 
+/* One weapon part's weapon as demo_load reads it, without an AC around it
+ * (no FCS, no compile): an enemy AC's record weapon fires its shot
+ * (acr_gen1_eac_shot_weapon). `category` as enemy-acs.toml names it
+ * ("hand", "arms", "back", "blade"). 0 when the part isn't in the import. */
+int demo_part_weapon(const char *import_dir, const char *category, int index, acr_gen1_weapon *w, fx_look *look);
+
 /* The animation set (model) a build is drawn with; -1 = none in the import. */
 int demo_pick_model(const char *import_dir, const int parts[SLOT_COUNT]);
 
