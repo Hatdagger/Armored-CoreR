@@ -2,6 +2,17 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-03: Mission 8 (Cavern Invasion) full; exit boxes strictly inside
+
+**Why.** Owner's pick for chat 4r: m8 from ACG1PLUS's full spec (its PR #66).
+
+**What changed.**
+- Missions: `data/missions/moa/moa-m08.json` (full); new unit kind `turret-b` (`acr_gen1_battle.c`
+  `k_kind_rules`, range from the placement's word 15).
+- `player_in_box` (`acr_gen1_mspec.c`): strictly inside, as m8 and m10's code test; a player standing exactly on a
+  box's edge no longer counts. Way back: `<` / `>` in place of `<=` / `>=` there. Missions only (no replay change).
+- Tests: `test_m8`; full-spec count 8. Not flown on the real map yet.
+
 ## 2026-12-03: Wave bursts catch the swinging AC; MOONLIGHT's sparks and smoke trail
 
 **Why.** Owner: follow the code, where a wave's burst also hurts the AC that swung (the explosion spawner is

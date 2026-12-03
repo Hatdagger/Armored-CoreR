@@ -2917,6 +2917,20 @@ static const kind_rule k_kind_rules[] = {
      * at 900 stands in (a guess), range 10,000 as the code sets. */
     { 255, 255, ACR_GEN1_KIND_TURRET_SINGLE, ACR_GEN1_BRAIN_CANNON, 5000, 10000, 512, 256, 2047, 16, 16,
       1, 1, 60, 0, WAIT_EVERY, 10, 0, 0, 900, 10000, 1, 0, PICK_ENGINE, 0 },
+    /* turret-b (m8 / m10 type 2, handler 0x800A19F0, per step 0x800A17FC,
+     * think 0x800A195C in m8; enemy-units.md 8a, checked again in chat 4r):
+     * its think is turret-burst's but for the picker limit, which is object
+     * +0x104 = the placement's word 15 (m8 8,000, m10 5,000), so it wakes
+     * within half of that (the engine's picker halves its limit, as 10,000
+     * -> 5,000 above). Aim (0x800A1658): sight = the same value, pitch
+     * -708..+1,024, yaw +-2,048, turning 32 (16 back). Sight line every 10
+     * ticks; on aim and a clear line, 1 shot, then 30 ticks, counted every
+     * tick; made with wait 20 (0x800A1A40). Shot record 0x800A81B4: word 0
+     * = 2 (class 0, sub-kind 0: a plain shot), speed 700; the code writes
+     * +0x104 into its range before each shot. wake / sight / range here are
+     * placeholders: kind_cannon puts the placement's value in. */
+    { 255, 255, ACR_GEN1_KIND_TURRET_B, ACR_GEN1_BRAIN_CANNON, 4000, 8000, 708, 1024, 2048, 32, 16,
+      1, 1, 30, 0, WAIT_EVERY, 10, 20, 0, 700, 8000, 1, 0, PICK_ENGINE, 0 },
     /* heli-gun-bomb (m1 type 1, enemy-units.md 8d; per step 0x800A256C,
      * aim 0x800A2314, read in chat 4h): the gun's box is 10,000, pitch
      * 0..+320 (level to below), yaw +-512, turning 32 (and back 32); on aim
@@ -3306,6 +3320,17 @@ static void kind_mt_short(acr_gen1_battle *b, int ui, const kind_rule *k) {
 
 static void kind_cannon(acr_gen1_battle *b, int ui, const kind_rule *k) {
     acr_gen1_unit *u = &b->unit[ui];
+    kind_rule own;
+    if (u->kind == ACR_GEN1_KIND_TURRET_B) {
+        /* turret-b: object +0x104 (the placement's word 15) is its picker
+         * limit, aim range and shot range (m8 0x800A1970, 0x800A18AC). With
+         * 0 the game's picker finds nothing: ours would read 0 as "any". */
+        if (!u->arg) return;
+        own = *k;
+        own.wake = (uint16_t)(u->arg / 2 ? u->arg / 2 : 1);
+        own.sight = own.range = u->arg;
+        k = &own;
+    }
     if (unit_thinks(b, ui) || u->target < 0) u->target = (int8_t)unit_pick(b, ui, k->wake);
     tview tv, *t = NULL;
     if (u->target >= 0 && view_of(b, u->target, &tv) && tv.alive) t = &tv;

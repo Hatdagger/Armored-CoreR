@@ -482,6 +482,7 @@ static const kind_name k_kinds[] = {
     { "cannon-20000", ACR_GEN1_KIND_CANNON }, { "launcher", ACR_GEN1_KIND_LAUNCHER },
     { "mt-short-b", ACR_GEN1_KIND_MT_SHORT_B }, { "turret-burst", ACR_GEN1_KIND_TURRET_BURST },
     { "turret-single", ACR_GEN1_KIND_TURRET_SINGLE },
+    { "turret-b", ACR_GEN1_KIND_TURRET_B },        /* enemy-units.md 8a; the range is the placement's word 15 (chat 4r) */
     { "mt-7000", ACR_GEN1_KIND_MT_7000 },    /* enemy-units.md 8c: the light MT, same fire rule as the platform MT brain */
     { "aim-marker", ACR_GEN1_KIND_AIM_MARKER },   /* enemy-units.md 8a, "Mission 1's own target picker" */
     { "heli-gun-bomb", ACR_GEN1_KIND_HELI },      /* enemy-units.md 8d, read again in chat 4h */
@@ -1048,7 +1049,9 @@ static int cond(acr_gen1_battle *b, int ci) {
         return player_at(b, p) && p[1] > c->a;
     }
     case ACR_MSC_PLAYER_IN_BOX: {
-        /* The box the init hook builds from a point: pos + signed bytes x 256 (16-bit, as the game). */
+        /* The box the init hook builds from a point: pos + signed bytes x 256 (16-bit, as the game).
+         * Strictly inside: low < p < high on each axis (slt both ways: m8 0x800A235C-0x800A23C8,
+         * m10 0x800A3CBC-0x800A3D14; chat 4r). */
         const acr_gen1_sections *ss = m->sections;
         int32_t p[3];
         if (!ss || c->a < 0 || c->a >= ACR_GEN1_POINTS || !ss->point[c->a].used || !player_at(b, p)) return 0;
@@ -1057,7 +1060,7 @@ static int cond(acr_gen1_battle *b, int ci) {
         for (int k = 0; k < 3; ++k) {
             const int16_t lo = (int16_t)(uint16_t)(pt->pos[k] + (int8_t)pt->b[k] * 256);
             const int16_t hi = (int16_t)(uint16_t)(pt->pos[k] + (int8_t)pt->b[3 + k] * 256);
-            if (p[k] < lo || p[k] > hi) return 0;
+            if (p[k] <= lo || p[k] >= hi) return 0;
         }
         return 1;
     }

@@ -61,6 +61,7 @@ Every number below was read on the Master of Arena disc; the routine it comes fr
 | `mt-7000` (m12, m6, m13, m16) | the platform MT brain | decides every 16 ticks: walks in beyond 1,250, backs off inside 500, between them a dice of 80; a blocked step is swapped for its opposite; gun: range 7,000, 8% a tick to start a 3-shot burst, sight line; **energy shots** (see the audit) |
 | `turret-burst` (m5 type 1) | `ACR_GEN1_BRAIN_CANNON` | awake while a target is within 5,000 (asleep: nothing runs), sight 10,000, pitch -768..+256, turns 16; 5 shots one every 2 ticks, a cycle of 12; no sight-line test; shot 900 / 10,000 |
 | `turret-single` (m5 type 2) | `ACR_GEN1_BRAIN_CANNON` | as above, pitch -512..+256; sight line every 10 ticks; 1 shot, then 60 ticks (counted aimed or not). Its shot is a kind that isn't decoded: a plain shot at 900 stands in |
+| `turret-b` (m8 type 2; m10) | `ACR_GEN1_BRAIN_CANNON` | its range is the placement's own value (word 15, `acr_gen1_unit.arg`: m8 8,000, m10 5,000): awake within half of it, aim box and shot reach the whole of it; pitch -708..+1,024, yaw +-2,048, turns 32 (16 back); sight line every 10 ticks; 1 shot, then 30 ticks (counted aimed or not), none in its first 20; plain shot at 700 (record `0x800A81B4`). With no value it never wakes |
 
 The aim box (range, up / down, left / right off the unit's facing) and the gun's turn rate are per kind in
 `k_kind_rules`. A gun is "on aim" when the target is in the box and the gun reached it this tick (its turn was
@@ -255,14 +256,14 @@ misreading: the game queues.**
   (2 lost after ~18-20 s, the third ~75 s); win and fail run as above. The sandbox harness gives units the
   turret brain unless told they walk (the game does that from the model's animations, `demo_units.c`).
 
-## Why the other missions aren't full yet (m12 is full since chat 4c, m1 since chat 4i, m11 since 4m, m14 since 4q)
+## Why the other missions aren't full yet (m12 is full since chat 4c, m1 since chat 4i, m11 since 4m, m14 since 4q, m8 since 4r)
 
 | Mission | What it still needs |
 |---|---|
 | m5 | `drone-missile`, an enemy AC |
 | m13 | route vehicles (they call the hook), a flyer |
-| m3, m4, m9, m10 | flyers and enemy ACs (m10 and m8 also `turret-b`, whose range is known now: 5,000 / 8,000) |
-| m6, m7, m8, m16-m19 | enemy ACs (m6 `big-mt`, m7 a vehicle and `emitter-3`, m17 `keep_alive`) |
+| m3, m4, m9, m10 | flyers and enemy ACs (`turret-b`, m10's other gun, is played since chat 4r) |
+| m6, m7, m16-m19 | enemy ACs (m6 `big-mt`, m7 a vehicle and `emitter-3`, m17 `keep_alive`) |
 
 ## Adding a mission (chat 4)
 
@@ -443,6 +444,26 @@ Who sends messages 1-3 (the a7 row above, mission 12's MT): the same three engin
 when the player fires at it (not played for MTs yet).
 Not played yet: the blade (neither mission 11 AC swings one: Goldy has none, Super Bow's reach is 0; among the
 four-legged ACs only m6's Barrel swings), a kneeling biped's push, a homing missile's own messages.
+
+### Mission 8 is full (chat 4r, 2026-12-03)
+
+`data/missions/moa/moa-m08.json` is the copy of ACG1PLUS's spec (its PR #66), `detail: "full"`: Cavern Invasion.
+It needed nothing new in the runner but the `turret-b` kind (table above) and one fix:
+- `player_in_box` is now **strictly** inside (low < p < high on each axis), as both missions that use it test
+  (m8 `0x800A235C`, m10 `0x800A3CBC`: `slt` both ways). It was "on the edge counts". The m10 unit test stood
+  exactly on its box's z edge and moved in by one.
+
+What the mission does (spec events): the start sequence; the first time the player is inside point 3's box (near
+Evil Kiss's ledge), Lana's lines 41, 42, 43 at 19, 139, 259 ticks, whether the player stays or not; Evil Kiss
+destroyed: Raven rank 17 at once, line 44 ("evacuate") 19 ticks later, which also drops any of 41-43 not yet
+shown; from line 44 on, being inside point 4's box (the exit, beside the start) wins: COM 153, complete (COM 153
+takes the box on the same tick if the player waited in the exit). No clock and no failure of its own (AC
+destroyed, out of area). The WX-ED2 pickup (point 6) works as m2's. `acr-mspec-check moa`: nothing missing but
+`{enemy-ac: no blade, no kneel yet}`.
+
+Not played: the turret's "open" look while it has a target (object +0x45 = 1, its routine `0x800A15B4`); the
+game also checks the turret's sight line every 10 ticks with or without a target (ours: only with one), so its
+first shot after waking can come a few ticks apart from the game's.
 
 ### Mission 14 is full (chat 4q, 2026-12-03)
 
