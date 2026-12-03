@@ -2,6 +2,26 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-03: Wave bursts catch the swinging AC; MOONLIGHT's sparks and smoke trail
+
+**Why.** Owner: follow the code, where a wave's burst also hurts the AC that swung (the explosion spawner is
+passed no owner). And map the last wave effects. Notes: `docs/research/gen1-blade-waves.md`.
+
+**What changed.**
+- Fight (`acr_gen1_battle.c` `spawn_wave_blast`): the burst no longer skips the swinging AC (replaces the
+  2026-11-28 "waves are the exception" rule). `ACR_REPLAY_RULES` 35. Test: LS-1000W at 400 now hurts the
+  swinging AC too; at 3,000 it doesn't.
+- Effects (`fx.c`): MOONLIGHT's wave throws 15 sparks where it hits (sprite 282, cyan-white, flying out and up
+  for 20 ticks) and leaves a smoke puff every tick it flies (sprite 295, 4 ticks, growing). The other blades'
+  waves have neither, as on the disc.
+
+The beam's own colours are still not tied to the disc (the doc lists what was ruled out and the lead).
+Not checked on screen.
+
+**Way back.** Revert this PR. To restore only the old splash rule, put back
+`if (s->owner < ACR_GEN1_MAX_FIGHTERS) bl->fmask = (uint8_t)(1u << s->owner);` at the end of
+`spawn_wave_blast` and set the rules back to 34 (and `GOLDEN_RULES`).
+
 ## 2026-12-03: Blade waves in their blade's colour, and they explode
 
 **Why.** Owner: each wave is the colour of its blade, and the waves explode; the explosion is a big part of the

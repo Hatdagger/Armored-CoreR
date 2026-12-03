@@ -1857,7 +1857,8 @@ static const struct { uint8_t rec; int16_t start, growth, change, falloff; uint8
 };
 
 /* A blade wave's blast (header: Blade waves): record 0 for C records 7 and
- * 11, 17 for MOONLIGHT; attack / 8, impact / 4; never the owner. */
+ * 11, 17 for MOONLIGHT; attack / 8, impact / 4. It can catch the swinging
+ * AC too, as the code has it (owner, 2026-12-03). */
 static void spawn_wave_blast(acr_gen1_battle *b, const acr_gen1_shot *s, int32_t x, int32_t y, int32_t z) {
     acr_gen1_blast *bl = NULL;
     for (int k = 0; k < ACR_GEN1_MAX_BLASTS; ++k) if (!b->blast[k].active) { bl = &b->blast[k]; break; }
@@ -1877,7 +1878,6 @@ static void spawn_wave_blast(acr_gen1_battle *b, const acr_gen1_shot *s, int32_t
     bl->burst = 1;
     bl->attack = (uint16_t)(s->attack >> 3);
     bl->impact = (uint8_t)(s->wave_impact >> 2);
-    if (s->owner < ACR_GEN1_MAX_FIGHTERS) bl->fmask = (uint8_t)(1u << s->owner);
 }
 
 /* A blast where a shot ended. Model shots and timed shells by their

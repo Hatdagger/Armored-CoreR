@@ -306,6 +306,7 @@ static struct {
     float glow_ms;             /* B shots: time since the last trailing glow */
     uint8_t wave;              /* a blade wave (20 chips on a hit) */
     uint8_t wave_rgb[3];       /* its blade's colour (k_wave_rgb), 128 = 1.0 */
+    uint8_t wave_rec;          /* its C record (6: MOONLIGHT, sparks and a smoke trail) */
     uint32_t serial;           /* the shot's serial when last seen */
     int16_t ribbon;            /* its last exhaust segment (-1: none) */
 } g_seen[ACR_GEN1_MAX_SHOTS];
@@ -558,6 +559,22 @@ static int spark_burst(const float p[3]) {
     q->atlas_count = 2;
     q->spin = rnd() * 6.283f;
     return 1;
+}
+/* MOONLIGHT's wave ending on an AC or a surface (C update 0x8008E1B0,
+ * record 6 only -> 0x8008F250 fifteen times): pool kind 6 billboards of
+ * atlas sprite 282, size 80 growing 2 a tick, colour (48, 128, 128) losing
+ * (2, 4, 4) a tick, 20 ticks, each flying its own random way: -32..31
+ * across, 1..40 up a tick (update 0x8008F1A4: no gravity, no drag). */
+static void wave_sparks(const float p[3]) {
+    if (!g_atlas_ok || !g_atlas[282].ok) return;
+    for (int n = 0; n < 15; ++n) {
+        part *q = spawn(SH_COUNT, 1, B_ADD, p, 20 * FX_TICK_MS, 80, 120, ps1(48), ps1(128), ps1(128), 255);
+        q->atlas_first = 282;
+        q->atlas_count = 1;
+        q->v[0] = (rnd() * 64.0f - 32.0f) / FX_TICK_MS;
+        q->v[1] = (1.0f + rnd() * 39.0f) / FX_TICK_MS;   /* the game's -40..-1, y down */
+        q->v[2] = (rnd() * 64.0f - 32.0f) / FX_TICK_MS;
+    }
 }
 /* A model shot's or timed shell's end (ACG1PLUS mapping/weapon-effects.md
  * 2b, 3): explosion model 0 (15 ticks, the big one: WG-PB26, AW-DC/2, the
@@ -844,6 +861,7 @@ static void shot_ended(const acr_gen1_battle *b, int k) {
         if (l > skin) { q[0] = c[0] + hx * skin / l; q[2] = c[2] + hz * skin / l; }
         ghost_add(k, q);
         model_blast(k, q);
+        if (g_seen[k].wave && g_seen[k].wave_rec == 6) wave_sparks(q);
         if (fighter) {
             if (g_seen[k].wave) chips(t, q, 0x00505014u);          /* waves: 20 chips (0x800858EC) */
             else if (g_seen[k].fl && g_seen[k].fl->debris) chips(t, q, g_seen[k].fl->debris);
@@ -864,6 +882,7 @@ static void shot_ended(const acr_gen1_battle *b, int k) {
     if (g_seen[k].fl && g_seen[k].fl->timed && out) { model_blast(k, p); return; }   /* the fuse ran out */
     if (g_seen[k].fl && g_seen[k].fl->family >= 0 && out) return;     /* out of range: just gone */
     model_blast(k, blast ? p : q);
+    if (g_seen[k].wave && g_seen[k].wave_rec == 6) wave_sparks(q);
     if (disc_hit(k, blast ? p : q)) return;                           /* a wall, the floor, shot down */
     if (blast) { explosion(p, 0.8f, 0); return; }
     if (out) return;
@@ -1077,6 +1096,7 @@ void fx_update(const acr_gen1_battle *b, uint64_t now_ns) {
             g_seen[k].range = w ? w->range : 0;
             g_seen[k].fl = s->wave ? wave_look(s) : s->eac ? eac_look(b, s) : disc_look(s->owner, s->weapon);
             g_seen[k].wave = s->wave;
+            g_seen[k].wave_rec = s->wave ? s->wave_rec : 0;
             if (s->wave) {
                 const int row = s->owner < ACR_GEN1_MAX_FIGHTERS && w ? blade_row(w->name) : -1;
                 SDL_memcpy(g_seen[k].wave_rgb, k_wave_rgb[row < 0 ? 3 : row], 3);
@@ -1107,6 +1127,16 @@ void fx_update(const acr_gen1_battle *b, uint64_t now_ns) {
         g_seen[k].travelled = s->travelled;
         g_seen[k].age = s->age;
         memcpy(g_seen[k].p, p, sizeof g_seen[k].p);
+        /* MOONLIGHT's smoke trail (C update 0x8008E1B0 -> 0x8008C7FC each
+         * tick, C record 6 +0x19 / +0x1A / +0x1B): a puff of atlas sprite
+         * 295 where the wave is, size 160 growing 32 a tick, colour 72 losing
+         * 8 a tick, 4 ticks (update 0x8008C7B8). Records 7 and 11 call it
+         * with size 0 and life 0: no trail. */
+        if (s->wave && g_seen[k].wave_rec == 6 && (int)s->age != prev_age && g_atlas_ok && g_atlas[295].ok) {
+            part *q = spawn(SH_COUNT, 1, B_ADD, p, 4 * FX_TICK_MS, 160, 288, ps1(72), ps1(72), ps1(72), 255);
+            q->atlas_first = 295;
+            q->atlas_count = 1;
+        }
         if (!s->missile && g_seen[k].look && g_seen[k].look->look == LOOK_ROCKET &&
             !(g_seen[k].fl && g_seen[k].fl->timed)) missile_trail(k, dt, 1);   /* timed shells: their flare, no smoke */
         if (s->missile) {
