@@ -2,6 +2,7 @@
  * acr_missions_moa.h for where they live on the disc. */
 #include "acr_missions_moa.h"
 #include "acr_models_moa.h"
+#include "acr_moa_region.h"
 
 #include <errno.h>
 #include <stdio.h>
@@ -67,15 +68,52 @@ static uint8_t *read_entry(const char *unpacked, const char *archive, unsigned k
 }
 
 /* A page's text up to its end mark ('>' a page, '/' the last, or a zero),
- * without carriage returns or the trailing line break. */
-static void page_text(const uint8_t *d, size_t n, char *out, size_t cap) {
+ * without carriage returns or the trailing line break. `sjis`: the
+ * Japanese Master of Arena disc's pages are Shift-JIS, written as UTF-8
+ * (2026-12-04; a Shift-JIS second byte is never '>' or '/'). */
+static void page_text_any(const uint8_t *d, size_t n, char *out, size_t cap, int sjis) {
     size_t o = 0;
-    for (size_t i = 0; i < n && d[i] && d[i] != '>' && d[i] != '/' && o + 1 < cap; ++i) {
-        if (d[i] == '\r') continue;
-        out[o++] = (d[i] >= 32 && d[i] < 127) || d[i] == '\n' ? (char)d[i] : '?';
+    if (sjis) {
+        uint8_t raw[4096];
+        size_t r = 0;
+        for (size_t i = 0; i < n && d[i] && d[i] != '>' && d[i] != '/' && r + 2 < sizeof raw; ++i) {
+            const uint8_t c = d[i];
+            const int lead = ((c >= 0x81 && c <= 0x9F) || (c >= 0xE0 && c <= 0xFC)) && i + 1 < n;
+            if (lead) { raw[r++] = c; raw[r++] = d[++i]; continue; }
+            if (c == '\r') continue;
+            raw[r++] = (c >= 32 && c < 127) || c == '\n' || (c >= 0xA1 && c <= 0xDF) ? c : '?';
+        }
+        o = acr_moa_text(raw, r, out, cap);
+    } else {
+        for (size_t i = 0; i < n && d[i] && d[i] != '>' && d[i] != '/' && o + 1 < cap; ++i) {
+            if (d[i] == '\r') continue;
+            out[o++] = (d[i] >= 32 && d[i] < 127) || d[i] == '\n' ? (char)d[i] : '?';
+        }
     }
-    while (o && (out[o - 1] == '\n' || out[o - 1] == ' ')) --o;
+    /* trailing line breaks and spaces, the full-width space (U+3000) too */
+    for (;;) {
+        if (o && (out[o - 1] == '\n' || out[o - 1] == ' ')) --o;
+        else if (o >= 3 && (uint8_t)out[o - 3] == 0xE3 && (uint8_t)out[o - 2] == 0x80 && (uint8_t)out[o - 1] == 0x80) o -= 3;
+        else break;
+    }
     out[o] = 0;
+}
+static int g_sjis;   /* the pages being read are the Japanese MoA disc's */
+static void page_text(const uint8_t *d, size_t n, char *out, size_t cap) { page_text_any(d, n, out, cap, g_sjis); }
+
+/* A name ending in '>' (or 0) within `max` bytes, as UTF-8 on the
+ * Japanese disc. */
+static void short_text(const uint8_t *p, size_t max, char *out, size_t cap) {
+    size_t k = 0;
+    while (k < max && p[k] && p[k] != '>') {
+        const int lead = g_sjis && ((p[k] >= 0x81 && p[k] <= 0x9F) || (p[k] >= 0xE0 && p[k] <= 0xFC));
+        k += lead ? 2 : 1;
+    }
+    if (k > max) k = max;
+    if (g_sjis) { acr_moa_text(p, k, out, cap); return; }
+    if (k >= cap) k = cap - 1;
+    memcpy(out, p, k);
+    out[k] = 0;
 }
 
 /* TOML basic string. */
@@ -95,11 +133,22 @@ static void header_field(const char *text, const char *key, char *out, size_t ca
     const char *p = strstr(text, key);
     if (!p) return;
     p += strlen(key);
-    while (*p == ' ') ++p;
+    while (*p == ' ' || !strncmp(p, "\xE3\x80\x80", 3)) p += *p == ' ' ? 1 : 3;   /* U+3000 too (Japanese disc) */
     size_t o = 0;
     while (*p && *p != '\n' && o + 1 < cap) out[o++] = *p++;
-    while (o && out[o - 1] == ' ') --o;
+    for (;;) {
+        if (o && out[o - 1] == ' ') --o;
+        else if (o >= 3 && !strncmp(out + o - 3, "\xE3\x80\x80", 3)) o -= 3;
+        else break;
+    }
     out[o] = 0;
+}
+
+/* The Japanese headers' full-width colon (and spaces) after the key. */
+static void strip_colon(char *s) {
+    char *p = s;
+    while (*p == ' ' || !strncmp(p, "\xE3\x80\x80", 3) || !strncmp(p, "\xEF\xBC\x9A", 3)) p += *p == ' ' ? 1 : 3;
+    memmove(s, p, strlen(p) + 1);
 }
 
 /* Finds the n-th TIM in an entry: bits per pixel, CLUT (colours), pixels. */
@@ -174,6 +223,7 @@ static int export_missions(const table_layout *L, const char *unpacked_dir, cons
                            const char *pic_prefix, unsigned map_base, const char *game, uint32_t *count,
                            char *err, size_t err_size) {
     if (count) *count = 0;
+    g_sjis = !map_base && acr_moa_region() == ACR_MOA_JP;   /* Phantasma's (map_base) are the US disc's */
     size_t tn = 0;
     uint8_t *t = read_entry(unpacked_dir, "GG/MS/MIS", 0, &tn);
     if (!t || tn < L->bytes) {
@@ -194,11 +244,8 @@ static int export_missions(const table_layout *L, const char *unpacked_dir, cons
     int ok = 1;
     static char text[4096], head[512];
     for (unsigned s = 0; s < L->slots && ok; ++s) {
-        char name[40];
-        size_t k = 0;
-        for (; k < 32 && t[L->name + 32 * s + k] && t[L->name + 32 * s + k] != '>'; ++k)
-            name[k] = (char)t[L->name + 32 * s + k];
-        name[k] = 0;
+        char name[100];
+        short_text(t + L->name + 32 * s, 32, name, sizeof name);
         narrow_spaces(name);
         const uint8_t *win = t + L->window + 4 * s, *pg = t + L->pages + 32 * s;
         fprintf(f, "\n[[mission]]\nslot     = %u\nname     = ", s);
@@ -211,7 +258,7 @@ static int export_missions(const table_layout *L, const char *unpacked_dir, cons
         else fprintf(f, "offered  = [%u, %u]   # chapter window, first and last; likely the chapters it is offered in\n", win[0], win[1]);
         /* Text pages: the first is the mail header (sender, requester, reward). */
         int first = 1, pages = 0;
-        char sender[64] = "", requester[64] = "";
+        char sender[128] = "", requester[128] = "";
         for (unsigned p = 0; p < 8; ++p) {
             const int16_t e = (int16_t)u16(pg + 16 + 2 * p);
             if (e < 0) continue;
@@ -222,8 +269,10 @@ static int export_missions(const table_layout *L, const char *unpacked_dir, cons
             narrow_spaces(first ? head : text);
             free(d);
             if (first) {
-                header_field(head, "Sender:", sender, sizeof sender);
-                header_field(head, "Requester:", requester, sizeof requester);
+                /* Japanese disc: 発信者　：, 依頼主　： (full-width space and colon) */
+                header_field(head, g_sjis ? "\xE7\x99\xBA\xE4\xBF\xA1\xE8\x80\x85" : "Sender:", sender, sizeof sender);
+                header_field(head, g_sjis ? "\xE4\xBE\x9D\xE9\xA0\xBC\xE4\xB8\xBB" : "Requester:", requester, sizeof requester);
+                if (g_sjis) { strip_colon(sender); strip_colon(requester); }
                 fputs("sender   = ", f); put_string(f, sender);
                 fputs("\nrequester = ", f); put_string(f, requester);
                 fputs("\npages    = [\n", f);
@@ -298,6 +347,12 @@ static void radio_line(const uint8_t *b, size_t n, char *out, size_t cap) {
         else if (c == 0x98) ch = ':';
         else if (c == 0x9E) ch = '\'';
         else if (c == 0x0A) ch = '|';
+        else if (c >= 0xF0 && i + 1 < n && acr_moa_region() == ACR_MOA_JP) {   /* Japanese disc: its own letters */
+            const char *u = b[i + 1] >= 0x80 ? acr_moa_jp_letter((c - 0xF0u) * 128u + (b[i + 1] - 0x80u)) : NULL;
+            ++i;
+            if (u && o + 4 < cap) { memcpy(out + o, u, 3); o += 3; }
+            continue;
+        }
         else if (c == 0xF0 && i + 1 < n) { ch = b[i + 1] == 0x81 ? '<' : b[i + 1] == 0x82 ? '>' : ' '; ++i; }
         else if (c >= 0x20 && c < 0x7F) ch = (char)c;
         if (ch) out[o++] = ch;
@@ -327,7 +382,7 @@ int acr_export_moa_radio(const char *unpacked_dir, const char *out_dir, char *er
     if (!f) { free(d); set_err(err, err_size, "cannot write", path); return 0; }
     fprintf(f, "# Master of Arena's mission radio and COM lines (FDAT 205 block 4), from your disc.\n"
                "# <n> <text>; '|' = a new line. Mission specs show them by number.\n");
-    char line[512];
+    char line[1024];
     for (unsigned k = 0; k < 250; ++k) {
         const unsigned off = u16(d + t + 2 * k);
         if (!off || at + off >= at + len) continue;
@@ -390,10 +445,10 @@ static unsigned radio_life(const uint8_t *b, size_t n, const uint8_t *xa) {
 
 int acr_export_moa_radio_ticks(const char *unpacked_dir, const char *out_dir, char *err, size_t err_size) {
     char path[1200];
-    snprintf(path, sizeof path, "%s/../disc/SLUS_010.30", unpacked_dir);
+    snprintf(path, sizeof path, "%s/../disc/%s", unpacked_dir, acr_moa_info()->exe);   /* SLPS_018.55 on the Japanese disc */
     size_t xn = 0;
     uint8_t *exe = read_all(path, &xn);
-    const size_t xa_at = 0x800 + (0x80036C74u - 0x80011000u);
+    const size_t xa_at = 0x800 + (acr_moa_info()->xa_table - 0x80011000u);
     if (!exe || xn < xa_at + 23 * 36) { free(exe); return 1; }   /* no boot program: the stand-in stays */
     const uint8_t *xa = exe + xa_at;
     int one_shot = 0;                                   /* the radio voices (ids 64-175) are one-shot */
@@ -436,6 +491,7 @@ int acr_export_moa_radio_ticks(const char *unpacked_dir, const char *out_dir, ch
  * Written to mail-moa.toml; pictures as mail-MM-pic-n.png. */
 int acr_export_moa_mail(const char *unpacked_dir, const char *out_dir, uint32_t *count, char *err, size_t err_size) {
     if (count) *count = 0;
+    g_sjis = acr_moa_region() == ACR_MOA_JP;
     size_t tn = 0;
     uint8_t *t = read_entry(unpacked_dir, "GG/MS/MIS", 386, &tn);
     if (!t || tn < 0x840) { free(t); set_err(err, err_size, "the mail table (MIS.T entry 386) could not be read", unpacked_dir); return 0; }
@@ -452,13 +508,11 @@ int acr_export_moa_mail(const char *unpacked_dir, const char *out_dir, uint32_t 
     for (unsigned k = 0; k < 32 && ok; ++k) {
         const unsigned kind = t[2 * k], value = t[2 * k + 1];
         if (kind == 255) continue;
-        char subject[40];
-        size_t n = 0;
-        for (; n < 32 && t[0x40 + 32 * k + n] && t[0x40 + 32 * k + n] != '>'; ++n) subject[n] = (char)t[0x40 + 32 * k + n];
-        subject[n] = 0;
+        char subject[100];
+        short_text(t + 0x40 + 32 * k, 32, subject, sizeof subject);
         narrow_spaces(subject);
         const uint8_t *pg = t + 0x440 + 32 * k;
-        char sender[64] = "";
+        char sender[128] = "";
         body[0] = 0;
         for (unsigned p = 0; p < 8; ++p) {
             const int16_t e = (int16_t)u16(pg + 16 + 2 * p);
@@ -469,11 +523,14 @@ int acr_export_moa_mail(const char *unpacked_dir, const char *out_dir, uint32_t 
             page_text(d, dn, text, sizeof text);
             free(d);
             const char *b = text;
-            if (!sender[0] && !strncmp(text, "Sender:", 7)) {   /* the header line, then the text */
-                header_field(text, "Sender:", sender, sizeof sender);
+            /* the header line, then the text; Japanese disc: 発信： */
+            const char *key = g_sjis ? "\xE7\x99\xBA\xE4\xBF\xA1" : "Sender:";
+            if (!sender[0] && !strncmp(text, key, strlen(key))) {
+                header_field(text, key, sender, sizeof sender);
+                if (g_sjis) strip_colon(sender);
                 b = strchr(text, '\n');
                 b = b ? b + 1 : text + strlen(text);
-                while (*b == ' ' || *b == '\n') ++b;
+                while (*b == ' ' || *b == '\n' || !strncmp(b, "\xE3\x80\x80", 3)) b += *b == ' ' || *b == '\n' ? 1 : 3;
             }
             if (body[0]) strncat(body, "\n\n", sizeof body - strlen(body) - 1);
             strncat(body, b, sizeof body - strlen(body) - 1);
@@ -482,7 +539,12 @@ int acr_export_moa_mail(const char *unpacked_dir, const char *out_dir, uint32_t 
         {   /* the disc pads its lines with spaces: drop them before each line break */
             char *w = body;
             for (const char *r = body; *r; ++r) {
-                if (*r == '\n') while (w > body && w[-1] == ' ') --w;
+                if (*r == '\n')
+                    for (;;) {   /* spaces, and the Japanese disc's full-width ones */
+                        if (w > body && w[-1] == ' ') --w;
+                        else if (w - body >= 3 && !strncmp(w - 3, "\xE3\x80\x80", 3)) w -= 3;
+                        else break;
+                    }
                 *w++ = *r;
             }
             *w = 0;

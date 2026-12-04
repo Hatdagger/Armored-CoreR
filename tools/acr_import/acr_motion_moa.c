@@ -12,13 +12,16 @@
  * then keys of u16 frame + s16 x, y, z: the root's displacement since the
  * start, in 1/4 world units. */
 #include "acr_motion_moa.h"
+#include "acr_moa_region.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-#define MENU_BASE      0x80050DD8u
-#define MODEL_TABLE    0x800D4A64u   /* 12 bytes: core, 3 pad, ptr arms list, ptr legs list */
+/* The menu module's load address and the body-set table, for the disc
+ * imported (2026-12-04: Japanese disc 0x80050DF8, table 0x1290 lower). */
+#define MENU_BASE      (acr_moa_info()->engine_base)
+#define MODEL_TABLE_AT acr_moa_off(206, 0x800D4A64u - 0x80050DD8u)   /* 12 bytes: core, 3 pad, ptr arms list, ptr legs list */
 #define MODEL_COUNT    72u
 
 static uint16_t u16(const uint8_t *p) { return (uint16_t)(p[0] | p[1] << 8); }
@@ -111,7 +114,7 @@ int acr_export_moa_motion(const char *menu_module, const char *unpacked_dir, con
     size_t menu_size = 0;
     uint8_t *menu = read_all(menu_module, &menu_size);
     if (!menu) { snprintf(err, err_size, "cannot read %s", menu_module); return 0; }
-    const size_t table = MODEL_TABLE - MENU_BASE;
+    const size_t table = MODEL_TABLE_AT;
     if (table + 12 * MODEL_COUNT > menu_size) {
         free(menu);
         snprintf(err, err_size, "the animation set table is not where Master of Arena (USA) keeps it");
