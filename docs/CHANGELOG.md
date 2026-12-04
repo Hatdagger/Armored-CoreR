@@ -13,6 +13,19 @@ Changes big enough to need a way back. Newest first.
   the ACs, doors 92 / 93, lift 96, the win, the Final Mission after). RUNNER.md, PLAYTEST-m18.md.
 
 **Way back.** Revert this PR.
+
+## 2026-12-04: Mission 10's win: the film's lines show before "Battle over"
+
+**Why.** Owner's answer (chat 4t): the win cutscene's lines 52-54 were cleared at once by COM 153 (box 200).
+
+**What changed.**
+- Missions: when a skipped cutscene with radio lines is followed in the same step by a ranked COM line, the rest
+  of the step waits, the fight held, until the lines have shown (`run_actions`, run fields `film_ev` / `film_k`
+  in `acr_gen1_mspec.c` / `.h`). Only m10's win has that today. Missions only (no replay change).
+- Tests: `test_m10` win path; the point-box test follows. RUNNER.md, PLAYTEST-m10.md.
+
+**Way back.** Revert this PR.
+
 ## 2026-12-04: Japanese Master of Arena disc (SLPS-01855) imports
 
 **Why.** Owner's request: support the Japanese MoA disc (Phantasma JP to follow once dumped). Japanese text to be
@@ -58,6 +71,7 @@ YET" and the garage got nothing.
 
 **Way back.** Revert this PR. Saves stay readable (a 2 reads as given); SP-ABS_Re goes back on sale and prize 22
 gives nothing again.
+
 ## 2026-12-03: Mission 10 (Board Spaceship) full; the indoor flyer
 
 **Why.** Owner's pick for chat 4s: m10 from ACG1PLUS's full spec (its PR #67).

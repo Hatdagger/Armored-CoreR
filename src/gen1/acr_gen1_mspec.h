@@ -316,6 +316,13 @@ typedef struct acr_gen1_mspec_run {
     int16_t  clock_message;    /* start_timer: the line at 1 tick left */
     uint8_t  clock_failed;     /* start_timer's code is a failure */
     uint16_t hold;             /* hold_controls: ticks left */
+    /* A skipped cutscene's radio lines play out before a ranked COM line
+     * after it in the same step (owner decision 2026-12-04, m10's win film:
+     * else COM 153's rank clears them at once). The step's actions from
+     * film_k wait, the fight held, until no line is shown or waiting;
+     * film_ev is the event (-1: none waiting). */
+    int8_t   film_ev;
+    uint8_t  film_k;
     /* Sounds, music, fades, parts and Ravens for the platform: entry k is
      * out[k % OUTBOX]; out_serial counts them. */
     struct { uint8_t kind; int16_t v; } out[ACR_GEN1_MSPEC_OUTBOX];

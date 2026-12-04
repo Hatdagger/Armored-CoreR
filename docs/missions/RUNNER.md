@@ -34,7 +34,10 @@ A spec is played when its `"detail"` is `"full"`. Switch with the environment va
   ending is requested no more events run, and the mission ends 100 ticks later.
 - **Cutscenes are skipped**, but the placements they take are made at once, their radio lines are said, their
   map section commands are sent, their `moves` put each unit where its last move ends, and what their own hook
-  does (`hook_does`) happens at once (chat 4q, owner's choice). A move of placement 0 puts the player there
+  does (`hook_does`) happens at once (chat 4q, owner's choice). When a skipped cutscene with radio lines is
+  followed in the same step by a ranked COM line (m10's win: COM 153 in box 200), the rest of that step waits,
+  the fight held, until the cutscene's lines have shown (owner's choice, 2026-12-04): otherwise the COM line's
+  rank would clear them at once. On the disc the lines show over the film. A move of placement 0 puts the player there
   (m18: past door 68, which the film then shuts; co-op partners 600 to the side each).
 - **"Everything destroyed"** counts placements 4-63 made or not; one the import couldn't make (no model, not on a
   floor) counts as destroyed.
@@ -485,7 +488,7 @@ What the mission does (spec events): the start sequence; line 49 (the ship lies 
 control, once; the first time the player is inside point 1's box, lines 50 and 51 (William, rank 15; attack him) at
 19 and 139 ticks, dropped if William dies first; William destroyed: Raven rank 15 at once, no line (he is
 optional); inside point 0's box (the spaceship): the pad is ignored for 50 ticks, then the win cutscene (skipped:
-its lines 52-54 are queued), COM 153, complete. No clock, no failure of its own, and no area boxes (no "out of
+its lines 52-54 show one after another, the fight held), then COM 153, complete. No clock, no failure of its own, and no area boxes (no "out of
 area"). `acr-mspec-check moa`: nothing missing but `{enemy-ac: no blade, no kneel yet}`.
 
 Flown in the sandbox on the real map (moved with the sandbox switches): line 49 at tick 56; put in point 1's box
@@ -500,9 +503,9 @@ Stand-ins and gaps:
 - Not played: walls (it flies through them, as the helicopter), the heavy-hit sink and the falling explosion, the
   running lights, sound 190, the smoke when hurt. Turn rate 64 a tick (`guess` on the word, as the helicopter's).
 - Which runs first in a tick, its per-step part or its mover: `guess` (per-step first).
-- The win cutscene's lines 52-54 don't show: COM 153 (message box 200) comes on the same tick and drops waiting
-  lines of the lower box, as ACR's radio queue does everywhere. On the disc they show over the film; when COM 153
-  shows relative to the film was not read.
+- The win cutscene's lines 52-54 now show before COM 153, the fight held while they do (owner's choice,
+  2026-12-04; chat 4t). On the disc they show over the film (380 ticks; lines at film ticks 0 / 120 / 240);
+  when COM 153 shows relative to the film was not read, so the order is the owner's, not the disc's.
 
 ### Mission 8 is full (chat 4r, 2026-12-03)
 

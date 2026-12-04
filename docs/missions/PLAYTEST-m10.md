@@ -25,13 +25,15 @@ is aboard; you don't have to destroy him. Indoor flyers and wall turrets are in 
 5. **Destroy William** (optional). Nothing is said; he is marked beaten (rank 15). If you kill him before Lana's
    second line, that line is dropped. *Seen.*
 6. **The spaceship.** Reach the research team's spot: your controls stop answering for about 2 seconds, then
-   "Battle over. Combat system disengaged." and mission complete. *Seen.*
+   the survivor's three lines ("Are you one of us?", thanks, the enemies are a corporation's investigation team)
+   one after another, everything held, then "Battle over. Combat system disengaged." and mission complete.
+   *Seen* (before the lines were added; the lines are checked by the tests).
 7. **No other way to lose** than being destroyed: no time limit, no "out of area" on this map.
 
 ## Tell me how these compare with the real game
 - The flyers' energy shots look like ordinary shots here (the real one is a special energy shot nobody has
   matched to a player weapon yet).
 - The flyers fly through walls (as the submarine mission's helicopter does).
-- The ending's three lines from the survivor ("Are you one of us?" ...) don't show: "Battle over" takes the message
-  box at the same moment. In the real game they show over the closing film. Should they show here first?
+- The ending's three lines now show before "Battle over" (your choice, 2026-12-04). In the real game they show over
+  the closing film: does "Battle over" come after the film there too?
 - William has no blade and doesn't kneel to fire (true of every enemy AC so far).
