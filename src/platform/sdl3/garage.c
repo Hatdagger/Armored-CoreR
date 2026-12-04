@@ -43,20 +43,23 @@ enum {
     M_AI_PILOT,               /* GARAGE > AI PILOT (AI pilot training, 2026-12-03; ai_pilot.h) */
     M_AI_TRAINING,            /* SYSTEM > AI PILOT TRAINING: ON / OFF (once the player has answered) */
     M_SAVELOC,                /* DATA > SAVE LOCATION, Android only (2026-12-04; save_loc.h) */
+    M_AR_AC1,                 /* ARENA > ARMORED CORE: AC1's Raven ranking, crossed out for now (docs/ARENA-AC1.md) */
+    M_AR_MOA_HEAD,            /* ARENA > MASTER OF ARENA: a heading over its three arenas, not chosen */
     M_COUNT
 };
 static const char *const k_menu[M_COUNT] = {
     "GARAGE", "PARTS SHOP", "ARENA", "MISSION SELECT", "NETWORK", "ROGUE ARENA", "SYSTEM",
     "ASSEMBLY", "OPTIONAL PARTS", "PERFORMANCE", "PAINT", "AC TEST", "SAVE", "LOAD", "NEW GAME", "SETTINGS", "CONTROLS", "DISPLAY", "SOUND", "UPDATES", "RE-IMPORT DISC", "EXIT GAME", "BACK",
     "BACK TO THE ARENA",
-    "EMBLEM", "SPLIT SCREEN", "NETWORK", "ONLINE", "PHANTASMA ARENA", "MoA ARENA", "MoA SUB-ARENA", "COMMUNITY ARENA", "EX ARENA", "MAIL",
+    "EMBLEM", "SPLIT SCREEN", "NETWORK", "ONLINE", "PROJECT PHANTASMA", "MAIN ARENA", "SUB ARENA", "COMMUNITY ARENA", "EX ARENA", "MAIL",
     "TEST OPPONENT",
     "AUTO SAVE",
     "VERSUS", "DISCONNECT",
     "JOIN PARTNER",
     "SCREENS", "SOUND",
     "AI PILOT", "AI PILOT TRAINING",
-    "SAVE LOCATION"
+    "SAVE LOCATION",
+    "ARMORED CORE", "MASTER OF ARENA"
 };
 /* An entry's name as shown: AUTO SAVE carries its setting. */
 static char g_pin_name[64];   /* garage_set_partner_pin: the MULTIPLAYER column's pinned row */
@@ -106,6 +109,7 @@ static const char *const k_menu_info[M_COUNT][2] = {
     [M_AR_MOA_SUB] = { "MASTER OF ARENA'S", "LOWER-TIER RANKED BOUTS." },
     [M_AR_COMM] = { "PLAYERS' SHARED BUILDS, FLOWN", "BY THE AI. NEW ONES EACH UPDATE." },
     [M_AR_EX] = { "THE EX ARENAS:", "UNLOCKED CHALLENGERS." },
+    [M_AR_AC1] = { "ARMORED CORE'S RAVEN RANKING.", "NOT PLAYABLE YET." },
     [M_MISSIONS] = { "CONTRACTS FROM RAVEN NET.", "" },
     [M_MAIL] = { "MESSAGES FROM RAVEN NET:", "UPDATES AND NEWS." },
     [M_AUTOSAVE] = { "ON: THE GAME SAVES BY ITSELF.", "OFF: ONLY SAVE WRITES YOUR SAVE." },
@@ -128,6 +132,7 @@ static int item_available(int id) {
     case M_AR_MOA: return arena_hub_available(2);
     case M_AR_COMM: return arena_hub_available(ARENA_ROW_COMMUNITY);
     case M_AR_EX: return arena_hub_available(ARENA_ROW_EX);
+    case M_AR_AC1: return 0;   /* reference only for now (owner, 2026-12-04) */
     default: return 1;
     }
 }
@@ -144,7 +149,8 @@ static const int k_col_items[X_COLS][X_ROWS_MAX + 1] = {   /* -1 ends a column *
     { M_SAVE, M_LOAD, M_AUTOSAVE, M_NEWGAME, -1 },
 #endif
     { M_SPLIT, M_LAN, -1 },   /* LAN + ONLINE merged: one NETWORK screen (2026-12-02) */
-    { M_AR_PP, M_AR_MOA, M_AR_MOA_SUB, M_AR_COMM, M_AR_EX, M_ROGUE, -1 },
+    /* owner, 2026-12-04: Community first, then the games in order, Master of Arena's three under its heading */
+    { M_AR_COMM, M_AR_AC1, M_AR_PP, M_AR_MOA_HEAD, M_AR_MOA, M_AR_MOA_SUB, M_AR_EX, M_ROGUE, -1 },
     { M_ASSEMBLY, M_COLOR, M_EMBLEM, M_SHOP, M_PERFORMANCE, M_TEST, -1 },   /* optional parts: ASSEMBLY's tab */
     { M_MISSIONS, M_MAIL, -1 },
 };
@@ -206,6 +212,16 @@ static int col_items(int col) {
 static int col_item(int col, int row) {
     const int n = col_items(col);
     return col_list(col)[row < n ? row : n - 1];
+}
+/* ARENA's tree (owner, 2026-12-04): a heading is shown, never chosen (the
+ * cursor steps over it); entries under one are drawn indented. */
+static int is_heading(int id) { return id == M_AR_MOA_HEAD; }
+static int indent_of(int id) {
+    switch (id) {
+    case M_AR_MOA_HEAD: case M_ROGUE: return 1;
+    case M_AR_MOA: case M_AR_MOA_SUB: case M_AR_EX: return 2;
+    default: return 0;
+    }
 }
 /* Not built yet: shown, not chosen. */
 static int menu_ready(int id) {
@@ -609,8 +625,16 @@ static garage_command xmb_input(garage_ui *ui, garage_data *d, garage_action a) 
     const int col = ui->xmb_col, row = ui->xmb_row;
     if (a == GA_LEFT && col > 0) { --ui->xmb_col; ui->xmb_row = 0; ui->xmb_rpos = 0; }
     if (a == GA_RIGHT && col + 1 < X_COLS) { ++ui->xmb_col; ui->xmb_row = 0; ui->xmb_rpos = 0; }
-    if (a == GA_UP && row > 0) --ui->xmb_row;
-    if (a == GA_DOWN && row + 1 < n) ++ui->xmb_row;
+    if (a == GA_UP && row > 0) {
+        int r = row - 1;
+        while (r > 0 && is_heading(col_item(col, r))) --r;
+        if (!is_heading(col_item(col, r))) ui->xmb_row = r;
+    }
+    if (a == GA_DOWN && row + 1 < n) {
+        int r = row + 1;
+        while (r + 1 < n && is_heading(col_item(col, r))) ++r;
+        if (!is_heading(col_item(col, r))) ui->xmb_row = r;
+    }
     if (ui->xmb_col != col || ui->xmb_row != row) {
         ui->xmb_hold_ms = 0;   /* the details wait for a new 1.5 s hold */
         g_new_game_armed = 0;
@@ -1194,8 +1218,13 @@ static void xmb_draw(garage_ui *ui, const garage_data *d, float hud_w, int elaps
                              255, 190, 60, (uint8_t)(a * (0.10f + 0.18f * pulse) / ring), 1);
             r = 255; g = (uint8_t)(200 + 40 * pulse); b = 90;
         }
-        hangar_icon(6 + j, fx + 10 * k, y, 22 * k, r, g, b, a);
-        const float tx = fx + 10 * k + 22 * k + 8, ty = y + (22 * k - ts) * 0.5f;
+        const float ind = (float)indent_of(id) * 14 * k;   /* the ARENA tree's levels */
+        if (is_heading(id)) {   /* a heading: no icon, small and dim */
+            acr_hud_text_size(fx + 10 * k + ind, y + (22 * k - 9.0f) * 0.5f, menu_name(id), 9.0f, 0x7f, 0xc4, 0xa6, a);
+            continue;
+        }
+        hangar_icon(6 + j, fx + 10 * k + ind, y, 22 * k, r, g, b, a);
+        const float tx = fx + 10 * k + ind + 22 * k + 8, ty = y + (22 * k - ts) * 0.5f;
         acr_hud_text_size(tx, ty, menu_name(id), ts, r, g, b, a);
         if (!avail) {   /* crossed out */
             const float tw = (float)SDL_strlen(menu_name(id)) * ts, my = ty + ts * 0.5f;
@@ -1210,7 +1239,7 @@ static void xmb_draw(garage_ui *ui, const garage_data *d, float hud_w, int elaps
         const int id = col_item(col, ui->xmb_row);
         /* right of the item (long names push it along) */
         float bx = fx + 220 * k;
-        const float label_end = fx + 10 * k + 22 * k + 8 + (float)SDL_strlen(menu_name(id)) * 12.5f + 12;
+        const float label_end = fx + 10 * k + (float)indent_of(id) * 14 * k + 22 * k + 8 + (float)SDL_strlen(menu_name(id)) * 12.5f + 12;
         if (label_end > bx) bx = label_end;
         const float by = sub_y - 2 * k, bw = cx + cw - 8 - bx, bh = 54 * k;
         if (bw > 120) {

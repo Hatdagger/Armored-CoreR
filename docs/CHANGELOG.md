@@ -2,6 +2,20 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-04: Hub ARENA order; ARMORED CORE (AC1) entry, reference only
+
+**Why.** Owner: rearrange the hub's ARENA column and add Armored Core 1's arena, crossed out for now (reference only;
+the owner will make its units' AI by piloting them).
+
+**What changed.**
+- `garage.c`: ARENA column is COMMUNITY ARENA, ARMORED CORE (crossed out), PROJECT PHANTASMA, MASTER OF ARENA (a
+  heading the cursor skips) with MAIN ARENA / SUB ARENA / EX ARENA under it, ROGUE ARENA. Entries renamed to fit
+  (was PHANTASMA ARENA, MoA ARENA, MoA SUB-ARENA). New `M_AR_AC1`, `M_AR_MOA_HEAD`, `is_heading`, `indent_of`.
+- `docs/ARENA-AC1.md`: what the AC1 disc holds for its Raven ranking (29 pilot names, profile texts, portraits) and
+  the owner's plan (own AI per unit; Hustler One's two ACs share one AI, wins counted apart).
+
+**Way back.** Revert this PR.
+
 ## 2026-12-04: Android SAVE LOCATION: progress in a folder the player picks (for Syncthing)
 
 **Why.** Owner's request: choose a save location on Android so one save can be synced across devices with Syncthing.
