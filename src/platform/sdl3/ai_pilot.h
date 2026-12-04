@@ -1,14 +1,13 @@
 /* AI pilot training on this PC (owner, 2026-12-03; docs/AI-PILOT.md): the
  * player's opt-in, the recording of their own VS and Arena fights, the
  * fight counter, and GARAGE > AI PILOT (chat 1: the opt-in and TRAINING
- * x / 10; step 3: the section's pages, SPAR, snapshots, RESET AI PILOT
+ * x / 10; step 3: the section's pages, SPAR, RESET AI PILOT
  * and the ready MAIL / GARAGE glow; the pages are in ai_pilot_pages.inc).
  *
  * Kept per save, in the pref folder: ai-pilot/<save file name>.toml (the
  * answer, the fight count, the fitted pilot and its AI build once there
  * are AIP_TRAIN_FIGHTS fights, and the newest AIP_KEEP per-fight
- * summaries) and ai-pilot/<save file name>-snapshots.toml (the pilot and
- * its AI build at every 10th fight, the newest AIP_SNAPS).
+ * summaries).
  *
  * Step 2 (the analyzer, acr_gen1_trainer.h): at AIP_TRAIN_FIGHTS counted
  * fights the game assembles the pilot's base AC (BEST FIT: the parts the
@@ -39,7 +38,6 @@ enum {
 };
 #define AIP_TRAIN_FIGHTS 10   /* fights before a pilot can be fitted (ACR_GEN1_ARENA_MIN_FIGHTS) */
 #define AIP_KEEP 100          /* summaries kept per save (the oldest go) */
-#define AIP_SNAPS 5           /* snapshots kept per save: the pilot at every 10th fight (the oldest go) */
 
 /* Where each player's save file is: `current` the save in the garage now
  * (the hub being shown), `player(k)` player k's (0 player 1, 1 player 2);
@@ -88,8 +86,10 @@ int  ai_pilot_fitted(acr_gen1_pilot *pilot, acr_gen1_saved_build *build);
 /* ---- GARAGE > AI PILOT (step 3: the section's pages) ----
  * The main page (TRAINING x / 10, what was seen) with the section's list:
  * PILOT REPORT (graphs; from the first fight), AI BUILD, PROFILE TEXT
- * (step 4), SPAR, SUBMIT (step 4), DATA (fights, snapshots, RESET AI
- * PILOT). AI BUILD and SPAR wait for the fitted pilot (10 fights). */
+ * (step 4), SPAR, SUBMIT (step 4), DATA (fights, RESET AI
+ * PILOT). AI BUILD and SPAR wait for the fitted pilot (10 fights).
+ * Every counted fight after the 10th is recorded and fitted too (the
+ * newest AIP_KEEP kept, newer ones count more). */
 typedef struct ai_pilot_ui {
     int cur, choice;          /* the opt-in: 0 OPT IN, 1 NO THANKS */
     int page;                 /* AIP_PAGE_* */
@@ -120,7 +120,7 @@ int  ai_pilot_glow(void);
 
 /* ---- SPAR: fight your own pilot (owner's play-test) ----
  * After AIP_SPAR_GO: the garage's AC (fighter 0) against the AI build flown
- * by the fitted pilot (or a snapshot of it), on the stage picked on the
+ * by the fitted pilot, on the stage picked on the
  * SPAR page, no time limit (as the Arena). Not recorded (not your own
  * play against someone else), not booked anywhere: no Community Arena
  * list, record, rankings or online co-op. */
