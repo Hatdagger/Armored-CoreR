@@ -2,6 +2,24 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-03: AI pilot training, step 3 follow-up: no snapshots, option parts from your fights
+
+**Why.** Owner, after PR #288: snapshots were never asked for (they came from a line in the plan, filled in
+by the chat); option parts should be placed from the collected data, not picked; and it should be clear that
+the pilot keeps learning past 10 fights.
+
+**What changed.**
+- Snapshots removed: no `-snapshots.toml` (a leftover one is deleted when the save's AI pilot file is read),
+  no OPPONENT row on SPAR (it always fights the pilot as it is now), no list on DATA (a short note there
+  instead: every counted fight after the 10th is recorded and fitted, newest 100 kept, newer count more).
+- AI BUILD option parts are automatic (`auto_options()` in `ai_pilot.c`): each option fitted for at least
+  half the (weighted) fighting time, most used first, while the core has slots; never SP-MODERN. Placed at
+  every refit, after AI BUILD changes and BEST FIT, and once when the section opens for older builds.
+- The main page's title reads TRAINED ON N FIGHTS past 10 (was TRAINING 10 / 10).
+
+**Way back.** Revert this PR: snapshots and the page's old title come back; options go back to BEST FIT's.
+Only the options: drop the `auto_options()` calls.
+
 ## 2026-12-03: AI pilot training, step 3: the GARAGE > AI PILOT pages and SPAR
 
 **Why.** Owner's AI pilot training plan (`docs/AI-PILOT.md`, project doc `claude/ai-training-mode.md`), chat 3

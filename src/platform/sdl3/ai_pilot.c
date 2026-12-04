@@ -18,22 +18,10 @@
 
 /* ---- the per-save file ---- */
 
-/* A snapshot (step 3): the pilot and its AI build as they stood at a 10th
- * fight (10, 20, 30...), kept so SPAR can fly an older pilot against the
- * new one. In ai-pilot/<save>-snapshots.toml. */
-typedef struct snap {
-    int fights;
-    int64_t when;         /* seconds (SDL_Time / 1e9) */
-    acr_gen1_pilot pilot;
-    acr_gen1_saved_build build;
-} snap;
-
 typedef struct store {
     char save[1200];      /* the save file it belongs to ("" = empty slot) */
     int state, fights, seq;
     int ready_seen;       /* the section was opened since the pilot became ready (the GARAGE glow is off) */
-    int nsnap;
-    snap snaps[AIP_SNAPS];   /* oldest first */
     /* the analyzer's result (step 2): from AIP_TRAIN_FIGHTS fights on */
     int has_pilot, has_build, pilot_fights;
     acr_gen1_pilot pilot;
@@ -110,77 +98,17 @@ static void store_save(store *s) {
     SDL_CloseIO(io);
 }
 
-/* ---- snapshots (ai-pilot/<save>-snapshots.toml) ---- */
-
 static void balanced(acr_gen1_pilot *p) {
     static const uint8_t k_mid[6] = { 50, 50, 50, 50, 50, 50 };
     acr_gen1_pilot_from_sliders(p, k_mid, 50);
 }
 
-static void snaps_save(const store *s) {
+/* The first build of step 3 kept snapshots of the pilot (the owner never
+ * asked for them; removed the same day): its leftover file goes. */
+static void drop_old_snapshots(const char *save) {
     char path[1300];
-    file_of_as(s->save, "-snapshots.toml", path, sizeof path);
-    if (!s->nsnap) { SDL_RemovePath(path); return; }
-    static char t[AIP_SNAPS * 8192];
-    size_t n = 0;
-    int w = SDL_snprintf(t, sizeof t, "# Armored-CoreR: AI pilot snapshots for this save (docs/AI-PILOT.md):\n"
-                                      "# the pilot and its AI build at every 10th fight, oldest first.\n");
-    if (w > 0) n = (size_t)w;
-    for (int i = 0; i < s->nsnap && n < sizeof t; ++i) {
-        const snap *p = &s->snaps[i];
-        w = SDL_snprintf(t + n, sizeof t - n, "\n[snapshot]\nfights = %d\nwhen = %lld\n[pilot]\n", p->fights, (long long)p->when);
-        if (w > 0) n += (size_t)w;
-        if (n < sizeof t) n += acr_gen1_pilot_write(&p->pilot, t + n, sizeof t - n);
-        if (n < sizeof t) n += acr_gen1_build_share_write(&p->build, "", t + n, sizeof t - n);
-    }
-    if (n >= sizeof t) { SDL_Log("ai pilot: snapshots too big for %s", s->save); return; }
-    SDL_IOStream *io = SDL_IOFromFile(path, "wb");
-    if (!io) { SDL_Log("ai pilot: can't write %s", path); return; }
-    SDL_WriteIO(io, t, n);
-    SDL_CloseIO(io);
-}
-
-static void snaps_load(store *s) {
-    s->nsnap = 0;
-    char path[1300];
-    file_of_as(s->save, "-snapshots.toml", path, sizeof path);
-    size_t n = 0;
-    char *t = (char *)SDL_LoadFile(path, &n);
-    if (!t) return;
-    acr_gen1_pilot base;
-    balanced(&base);
-    for (char *seg = SDL_strstr(t, "[snapshot]\n"); seg && s->nsnap < AIP_SNAPS;) {
-        char *next = SDL_strstr(seg + 1, "\n[snapshot]\n");
-        if (next) *next = 0;   /* this snapshot alone */
-        snap *p = &s->snaps[s->nsnap];
-        SDL_zerop(p);
-        long long when = 0;
-        const char *f = SDL_strstr(seg, "\nfights = "), *wh = SDL_strstr(seg, "\nwhen = ");
-        const char *pl = SDL_strstr(seg, "\n[pilot]\n"), *bd = SDL_strstr(seg, "\nACRBUILD ");
-        if (f) p->fights = SDL_atoi(f + 10);
-        if (wh && SDL_sscanf(wh + 8, "%lld", &when) == 1) p->when = when;
-        if (pl && bd && p->fights > 0 && acr_gen1_pilot_read(&p->pilot, pl + 9, &base) && acr_gen1_build_share_read(bd + 1, &p->build))
-            ++s->nsnap;
-        seg = next ? next + 1 : NULL;
-    }
-    SDL_free(t);
-}
-
-/* The pilot as it stands now, kept (at every 10th fight). */
-static void snap_take(store *s) {
-    if (!s->has_pilot || !s->has_build) return;
-    if (s->nsnap && s->snaps[s->nsnap - 1].fights == s->fights) return;
-    if (s->nsnap == AIP_SNAPS) { SDL_memmove(&s->snaps[0], &s->snaps[1], sizeof(snap) * (AIP_SNAPS - 1)); --s->nsnap; }
-    snap *p = &s->snaps[s->nsnap++];
-    SDL_zerop(p);
-    p->fights = s->fights;
-    SDL_Time now = 0;
-    SDL_GetCurrentTime(&now);
-    p->when = (int64_t)(now / SDL_NS_PER_SECOND);
-    p->pilot = s->pilot;
-    p->build = s->build;
-    snaps_save(s);
-    SDL_Log("ai pilot: snapshot at %d fights for %s", s->fights, s->save);
+    file_of_as(save, "-snapshots.toml", path, sizeof path);
+    SDL_RemovePath(path);
 }
 
 static store *get(const char *save) {
@@ -235,7 +163,7 @@ static store *get(const char *save) {
         }
         SDL_free(t);
     }
-    snaps_load(s);
+    drop_old_snapshots(s->save);
     return s;
 }
 
@@ -271,6 +199,33 @@ static int read_summaries(const store *s) {
     return n;
 }
 
+/* The AI build's option parts come from the fights (owner, 2026-12-03:
+ * placed automatically, never picked): each option the player had fitted
+ * for at least half of the fighting time (newer fights count more, as
+ * everywhere), the most used first, while the core has slots left for it.
+ * Never SP-MODERN (the AI flies the original controls). */
+static void auto_options(acr_gen1_saved_build *b, const acr_gen1_train_parts *u) {
+    b->options = 0;
+    if (!g_cat || !u->total_ms) return;
+    const int core = b->fitted[ACR_GEN1_SLOT_CORE];
+    if (core >= ACR_GEN1_PART_MAX || !g_cat->part[ACR_GEN1_CAT_CORE][core].present) return;
+    const unsigned room = g_cat->part[ACR_GEN1_CAT_CORE][core].slots;
+    unsigned used = 0, tried = 0;
+    for (;;) {
+        int best = -1;
+        for (int bit = 0; bit < ACR_GEN1_OPTION_MAX; ++bit) {
+            if ((tried & (1u << bit)) || bit == (int)ACR_GEN1_OPTION_MODERN_BIT) continue;
+            if (!g_cat->part[ACR_GEN1_CAT_OPTION][bit].present) continue;
+            if ((uint64_t)u->option_ms[bit] * 2 < u->total_ms) continue;
+            if (best < 0 || u->option_ms[bit] > u->option_ms[best]) best = bit;
+        }
+        if (best < 0) break;
+        tried |= 1u << best;
+        const unsigned cost = g_cat->part[ACR_GEN1_CAT_OPTION][best].slots;
+        if (used + cost <= room) { used += cost; b->options |= (uint16_t)(1u << best); }
+    }
+}
+
 /* From AIP_TRAIN_FIGHTS fights on: the pilot fitted again from every fight
  * kept, and the first time its base AC assembled (BEST FIT; names and
  * paint from `look`, the player's garage). Returns 1 when the pilot was
@@ -294,6 +249,11 @@ static int refit(store *s, const acr_gen1_hangar *look) {
         }
     }
     if (!s->has_build) return 0;
+    {   /* the options follow the fights */
+        static acr_gen1_train_parts use;
+        acr_gen1_trainer_parts(g_sum, n, &use);
+        auto_options(&s->build, &use);
+    }
     acr_gen1_trainer_fit(g_sum, n, s->build.fitted, &s->pilot);
     s->has_pilot = 1;
     s->pilot_fights = s->fights;
@@ -382,9 +342,8 @@ static void finish(int result) {
                 SDL_Log("ai pilot: training done for %s: the pilot is ready", s->save);
                 ready_mail(s);
             }
-            if (first || (s->has_pilot && s->fights % AIP_TRAIN_FIGHTS == 0)) snap_take(s);
             store_save(s);
-            SDL_Log("ai pilot: fight recorded for %s (%s, %u s): %d / %d", s->save,
+            SDL_Log("ai pilot: fight recorded for %s (%s, %u s): %d counted (%d to train)", s->save,
                     r->s.result == ACR_GEN1_REC_WIN ? "won" : "lost", (unsigned)(r->s.live_ms / 1000), s->fights, AIP_TRAIN_FIGHTS);
         } else
             SDL_Log("ai pilot: fight not counted for %s (%s, %u s of fighting)", s->save,

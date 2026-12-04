@@ -97,8 +97,8 @@ static const char *build_fault(const acr_gen1_saved_build *b) {
 
 /* Fits `part` into slot k of `b` by the game's fitting rules: parts it
  * can't go with come off (a hand weapon for weapon arms, a booster for
- * caterpillars...), and a new core keeps its options in bit order while
- * they fit. 0: the rules refuse the part with the rest. */
+ * caterpillars...). The options are placed afterwards from the fights
+ * (auto_options). 0: the rules refuse the part with the rest. */
 static int try_fit(acr_gen1_saved_build *b, int k, int part) {
     if (part == ACR_GEN1_NO_PART) {
         if (slot_required(k)) return 0;
@@ -117,20 +117,6 @@ static int try_fit(acr_gen1_saved_build *b, int k, int part) {
     for (int s = 0; s < ACR_GEN1_SLOT_COUNT; ++s)
         if (off & (1u << s)) h.fitted[s] = ACR_GEN1_NO_PART;
     SDL_memcpy(b->fitted, h.fitted, sizeof b->fitted);
-    if (k == ACR_GEN1_SLOT_CORE && b->options) {
-        const acr_gen1_catalog_part *core = &g_cat->part[ACR_GEN1_CAT_CORE][part];
-        unsigned used = 0;
-        int full = 0;
-        for (unsigned bit = 0; bit < ACR_GEN1_OPTION_MAX; ++bit) {
-            const uint16_t m = (uint16_t)(1u << bit);
-            if (!(b->options & m)) continue;
-            const acr_gen1_catalog_part *o = &g_cat->part[ACR_GEN1_CAT_OPTION][bit];
-            const unsigned cost = !o->present ? 0u : bit == ACR_GEN1_OPTION_MODERN_BIT ? core->slots : o->slots;
-            if (!full && core->present && used + cost <= core->slots) { used += cost; continue; }
-            full = 1;
-            b->options &= (uint16_t)~m;
-        }
-    }
     return 1;
 }
 
@@ -160,7 +146,6 @@ static int next_part(int k, int from, int dir) {
 static rogue_fight g_spar;
 static uint16_t g_spar_opts;
 static uint8_t g_spar_paint[4][4][3];
-static int g_spar_foe;   /* 0 the pilot as it is now, k: snapshot k-1 */
 static int g_spar_stage = -1;
 
 static int stage_count(void) {
@@ -174,13 +159,10 @@ static int stage_at(int pos) {   /* the pos-th stage this import has */
     return 0;
 }
 
-/* The opponent SPAR would fly: the pilot and build (current or a snapshot). */
+/* The opponent SPAR flies: the pilot as it is now and its AI build. */
 static int spar_foe(const store *s, const acr_gen1_pilot **p, const acr_gen1_saved_build **b, int *fights) {
     if (!s || !s->has_pilot || !s->has_build) return 0;
-    if (g_spar_foe > 0 && g_spar_foe <= s->nsnap) {
-        const snap *sn = &s->snaps[g_spar_foe - 1];
-        *p = &sn->pilot; *b = &sn->build; *fights = sn->fights;
-    } else { *p = &s->pilot; *b = &s->build; *fights = s->pilot_fights; }
+    *p = &s->pilot; *b = &s->build; *fights = s->pilot_fights;
     return 1;
 }
 
@@ -239,8 +221,7 @@ static int spar_prepare(const store *s) {
     SDL_snprintf(g->name[1], sizeof g->name[1], "%s / AI PILOT", b->ac_name[0] ? b->ac_name : "AI BUILD");
     g_spar_opts = (uint16_t)(b->options & ~(1u << ACR_GEN1_OPTION_MODERN_BIT));
     SDL_memcpy(g_spar_paint, b->paint, sizeof g_spar_paint);
-    SDL_Log("ai pilot: spar on stage %d against %s (fitted from %d fights)", g->stage,
-            g_spar_foe ? "a snapshot" : "the pilot", fights);
+    SDL_Log("ai pilot: spar on stage %d against the pilot (fitted from %d fights)", g->stage, fights);
     return 1;
 }
 
@@ -252,7 +233,7 @@ void ai_pilot_spar_over(ai_pilot_ui *ui, int result) {
     SDL_Log("ai pilot: spar over (%s)", result == 1 ? "you won" : result == 2 ? "the pilot won" : "a draw");
     if (!ui) return;
     ui->page = AIP_PAGE_SPAR;
-    ui->sub = 2;
+    ui->sub = 1;
     SDL_strlcpy(ui->msg, result == 1 ? "SPAR OVER: YOU WON." : result == 2 ? "SPAR OVER: YOUR AI PILOT WON." : "SPAR OVER: A DRAW.",
                 sizeof ui->msg);
 }
@@ -267,7 +248,7 @@ int ai_pilot_glow(void) {
 /* ---- RESET AI PILOT ---- */
 
 static void reset_pilot(store *s) {
-    SDL_Log("ai pilot: RESET AI PILOT for %s (%d fights, %d snapshots deleted)", s->save, s->fights, s->nsnap);
+    SDL_Log("ai pilot: RESET AI PILOT for %s (%d fights deleted)", s->save, s->fights);
     SDL_free(s->text);
     s->text = NULL;
     s->len = 0;
@@ -276,10 +257,7 @@ static void reset_pilot(store *s) {
     SDL_zero(s->pilot);
     SDL_zero(s->build);
     s->ready_seen = 0;
-    s->nsnap = 0;
-    snaps_save(s);   /* (removes the file) */
     store_save(s);   /* the answer stays as it was: recording stays on */
-    g_spar_foe = 0;
 }
 
 /* ---- opening, input ---- */
@@ -308,13 +286,22 @@ void ai_pilot_open(ai_pilot_ui *ui, const acr_gen1_hangar *h) {
     store *s = cur();
     /* a save that reached its 10 fights before the analyzer came: fit now */
     if (s && s->fights >= AIP_TRAIN_FIGHTS && (!s->has_pilot || s->pilot_fights != s->fights) && s->state != AIP_DECLINED) {
-        const int first = refit(s, h);
-        if (first) snap_take(s);
+        refit(s, h);
         store_save(s);
     }
     if (s && s->has_pilot && !s->ready_seen && s->state != AIP_DECLINED) { s->ready_seen = 1; store_save(s); }   /* the glow goes */
-    if (s && g_spar_foe > s->nsnap) g_spar_foe = 0;
     tally(s);
+    if (s && s->has_build && s->has_pilot) {   /* an AI build from before the options were automatic: placed now */
+        acr_gen1_saved_build b = s->build;
+        auto_options(&b, &g_parts);
+        if (b.options != s->build.options) {
+            SDL_Log("ai pilot: option parts placed from the fights for %s (%04x -> %04x)", s->save, s->build.options, b.options);
+            s->build.options = b.options;
+            refit(s, NULL);
+            store_save(s);
+            tally(s);
+        }
+    }
 }
 
 static void leave_build(ai_pilot_ui *ui, store *s) {
@@ -345,7 +332,7 @@ static int input_main(ai_pilot_ui *ui, store *s, garage_action a) {
     switch (ui->row) {
     case 0: ui->page = AIP_PAGE_REPORT; break;
     case 1: ui->page = AIP_PAGE_BUILD; E.b = s->build; E.changed = 0; break;
-    case 3: ui->page = AIP_PAGE_SPAR; ui->sub = 2; break;
+    case 3: ui->page = AIP_PAGE_SPAR; ui->sub = 1; break;
     case 5: ui->page = AIP_PAGE_DATA; break;
     }
     return AIP_STAY;
@@ -360,6 +347,7 @@ static int input_build(ai_pilot_ui *ui, store *s, garage_action a) {
         const int p = next_part(k, E.b.fitted[k], a == GA_RIGHT ? 1 : -1);
         if (p < 0) { SDL_strlcpy(ui->msg, "NO OTHER PART WITH DATA FITS HERE.", sizeof ui->msg); sfx_ui(SFX_UI_BACK); return AIP_STAY; }
         try_fit(&E.b, k, p);
+        auto_options(&E.b, &g_parts);   /* (a new core can hold more or fewer) */
         E.changed = 1;
         ui->msg[0] = 0;
         sfx_ui(SFX_UI_CURSOR);
@@ -370,6 +358,7 @@ static int input_build(ai_pilot_ui *ui, store *s, garage_action a) {
         acr_gen1_saved_build b;
         if (n && acr_gen1_trainer_best_fit(g_sum, n, g_cat, &E.b, &b)) {
             b.id = E.b.id;
+            auto_options(&b, &g_parts);
             E.b = b;
             E.changed = 1;
             SDL_strlcpy(ui->msg, "BEST FIT: THE PARTS YOU FIGHT WITH MOST.", sizeof ui->msg);
@@ -380,22 +369,16 @@ static int input_build(ai_pilot_ui *ui, store *s, garage_action a) {
 }
 
 static int input_spar(ai_pilot_ui *ui, store *s, garage_action a) {
-    if (a == GA_UP || a == GA_DOWN) { ui->sub = (ui->sub + (a == GA_DOWN ? 1 : 2)) % 3; sfx_ui(SFX_UI_CURSOR); return AIP_STAY; }
+    if (a == GA_UP || a == GA_DOWN) { ui->sub ^= 1; sfx_ui(SFX_UI_CURSOR); return AIP_STAY; }   /* STAGE, FIGHT */
     if (a == GA_CANCEL) { sfx_ui(SFX_UI_BACK); ui->page = AIP_PAGE_MAIN; ui->msg[0] = 0; return AIP_STAY; }
-    if (a == GA_LEFT || a == GA_RIGHT) {
-        const int d = a == GA_RIGHT ? 1 : -1;
-        if (ui->sub == 0) {   /* the pilot now, or one of the snapshots */
-            const int n = 1 + (s ? s->nsnap : 0);
-            g_spar_foe = (g_spar_foe + d + n) % n;
-        } else if (ui->sub == 1) {
-            const int n = stage_count();
-            if (n) g_spar_stage = ((g_spar_stage < 0 ? 0 : g_spar_stage) + d + n) % n;
-        } else return AIP_STAY;
+    if ((a == GA_LEFT || a == GA_RIGHT) && ui->sub == 0) {
+        const int n = stage_count();
+        if (n) g_spar_stage = ((g_spar_stage < 0 ? 0 : g_spar_stage) + (a == GA_RIGHT ? 1 : -1) + n) % n;
         ui->msg[0] = 0;
         sfx_ui(SFX_UI_CURSOR);
         return AIP_STAY;
     }
-    if (a == GA_OK && ui->sub == 2) {
+    if (a == GA_OK && ui->sub == 1) {
         const char *why = spar_fault(s);
         if (why) { SDL_strlcpy(ui->msg, why, sizeof ui->msg); sfx_ui(SFX_UI_BACK); return AIP_STAY; }
         if (!spar_prepare(s)) return AIP_STAY;
@@ -561,7 +544,8 @@ static void draw_main(ai_pilot_ui *ui, const store *s, float hud_w, float lx, fl
     char line[96];
     const int n = s ? s->fights : 0, shown = n > AIP_TRAIN_FIGHTS ? AIP_TRAIN_FIGHTS : n;
     float y = 62;
-    SDL_snprintf(line, sizeof line, "TRAINING %d / %d", shown, AIP_TRAIN_FIGHTS);
+    if (n > AIP_TRAIN_FIGHTS) SDL_snprintf(line, sizeof line, "TRAINED ON %d FIGHTS", n);   /* it keeps learning past 10 */
+    else SDL_snprintf(line, sizeof line, "TRAINING %d / %d", shown, AIP_TRAIN_FIGHTS);
     acr_hud_text_size(tx, y, line, 16, UI_HILITE, 255);
     {
         const char *rec = state == AIP_ON ? "RECORDING ON" : "RECORDING OFF";
@@ -629,9 +613,6 @@ static void draw_main(ai_pilot_ui *ui, const store *s, float hud_w, float lx, fl
         if (!open) {
             cross(tx, y, ts, k_rows[k], r, g, b);
             text_right(lx + w - 22, y + 1, k == 2 || k == 4 ? "IN AN UPDATE" : k ? "AFTER 10 FIGHTS" : "NO FIGHTS YET", 11, r, g, b);
-        } else if (k == 3 && s && s->nsnap) {
-            SDL_snprintf(line, sizeof line, "+%d SNAPSHOT%s", s->nsnap, s->nsnap == 1 ? "" : "S");
-            text_right(lx + w - 22, y + 1, line, 11, r, g, b);
         }
         y += 24;
     }
@@ -855,18 +836,16 @@ static void draw_build(ai_pilot_ui *ui, float hud_w, float lx, float w, float tx
     if (fault) acr_hud_text_size(tx, y, fault, 12, UI_BAD, 255);
     else acr_hud_text_size(tx, y, "PASSES VS START.", 12, UI_GOOD, 255);
     y += 20;
-    acr_hud_text_size(tx, y, "ONLY PARTS YOUR PILOT HAS DATA FOR.", 11, UI_WHITE, 255);
+    {
+        int nopt = 0;
+        for (int bit = 0; bit < ACR_GEN1_OPTION_MAX; ++bit) if (E.b.options & (1u << bit)) ++nopt;
+        SDL_snprintf(line, sizeof line, "OPTION PARTS: %d, PLACED FROM YOUR FIGHTS.", nopt);
+        acr_hud_text_size(tx, y, line, 11, UI_WHITE, 255);
+    }
     y += 16;
     acr_hud_text_size(tx, y, "AMBER: LITTLE DATA ON THAT PART SO FAR.", 11, AIP_AMBER, 255);
     ui_footer(hud_w, ui->sub == ACR_GEN1_SLOT_COUNT ? "UP/DOWN SLOT   A BEST FIT   B KEEP AND BACK" : "UP/DOWN SLOT   LEFT/RIGHT PART   B KEEP AND BACK",
               ui->msg);
-}
-
-static void date_of(int64_t when, char out[16]) {
-    SDL_DateTime d;
-    if (when > 0 && SDL_TimeToDateTime((SDL_Time)when * SDL_NS_PER_SECOND, &d, true))
-        SDL_snprintf(out, 16, "%04d-%02d-%02d", d.year, d.month, d.day);
-    else SDL_strlcpy(out, "", 16);
 }
 
 static void draw_spar(ai_pilot_ui *ui, const store *s, float hud_w, float lx, float w, float tx) {
@@ -876,28 +855,18 @@ static void draw_spar(ai_pilot_ui *ui, const store *s, float hud_w, float lx, fl
     int fights = 0;
     if (!spar_foe(s, &p, &b, &fights)) { ui_footer(hud_w, "B BACK", "SPAR NEEDS THE TRAINED PILOT."); return; }
     float y = 64;
-    /* row 0: which pilot */
-    {
-        const int on = ui->sub == 0;
-        if (on) ui_select(tx - 8, y - 5, w - 28, 23);
-        acr_hud_text_size(tx, y, "OPPONENT", 12, on ? 0xff : 0xe4, on ? 0xec : 0xe0, on ? 0xc8 : 0xd4, 255);
-        if (g_spar_foe) {
-            char d[16];
-            date_of(s->snaps[g_spar_foe - 1].when, d);
-            SDL_snprintf(line, sizeof line, "< SNAPSHOT: %d FIGHTS %s >", fights, d);
-        } else SDL_snprintf(line, sizeof line, "< YOUR PILOT NOW: %d FIGHTS >", fights);
-        acr_hud_text_size(tx + 112, y, line, 12, on ? 0xff : 0xe4, on ? 0xec : 0xe0, on ? 0xc8 : 0xd4, 255);
-        y += 30;
-    }
+    SDL_snprintf(line, sizeof line, "YOUR AI PILOT, TRAINED ON %d FIGHT%s", fights, fights == 1 ? "" : "S");
+    acr_hud_text_size(tx, y, line, 13, UI_HILITE, 255);
+    y += 30;
     SDL_snprintf(line, sizeof line, "YOU:  %s / %s", g_look ? g_look->ac_name : "?", g_look ? g_look->pilot_name : "?");
     acr_hud_text_size(tx, y, line, 12, UI_WHITE, 255);
     y += 20;
     SDL_snprintf(line, sizeof line, "VS:   %s / AI PILOT", b->ac_name[0] ? b->ac_name : "AI BUILD");
     acr_hud_text_size(tx, y, line, 12, UI_WHITE, 255);
     y += 28;
-    /* row 1: the stage */
+    /* row 0: the stage */
     {
-        const int on = ui->sub == 1, n = stage_count();
+        const int on = ui->sub == 0, n = stage_count();
         if (g_spar_stage < 0 || g_spar_stage >= n) g_spar_stage = 0;
         if (on) ui_select(tx - 8, y - 5, 80, 23);
         acr_hud_text_size(tx, y, "STAGE", 12, on ? 0xff : 0xe4, on ? 0xec : 0xe0, on ? 0xc8 : 0xd4, 255);
@@ -906,9 +875,9 @@ static void draw_spar(ai_pilot_ui *ui, const store *s, float hud_w, float lx, fl
         stage_list_pick_draw(n ? stage_at(g_spar_stage) : 0, g_spar_stage, n, lx + w - 22 - pvw, y, pvw, pvh, on);
         y += pvh + 36;
     }
-    /* row 2: FIGHT */
+    /* row 1: FIGHT */
     {
-        const int on = ui->sub == 2;
+        const int on = ui->sub == 1;
         const float bw = 200, bh = 32, bx = hud_w * 0.5f - bw * 0.5f;
         const char *why = spar_fault(s);
         if (on) ui_select(bx, y, bw, bh);
@@ -936,16 +905,10 @@ static void draw_data(ai_pilot_ui *ui, const store *s, float hud_w, float lx, fl
     rep_line(&r, s && s->state == AIP_ON ? "RECORDING: ON" : "RECORDING: OFF (SYSTEM > AI PILOT TRAINING)");
     acr_hud_text_size(r.x, r.y, "ALL OF IT STAYS ON THIS DEVICE.", 11, UI_WHITE, 255);
     r.y += 18;
-    rep_head(&r, "SNAPSHOTS: THE PILOT AT EVERY 10TH FIGHT");
-    if (!s || !s->nsnap) rep_line(&r, "NONE YET.");
-    for (int i = s ? s->nsnap - 1 : -1; i >= 0; --i) {   /* newest first */
-        const snap *sn = &s->snaps[i];
-        char d[16];
-        date_of(sn->when, d);
-        SDL_snprintf(line, sizeof line, "%3d FIGHTS  %-10s  %s", sn->fights, d, sn->build.ac_name[0] ? sn->build.ac_name : "NO NAME");
-        rep_line(&r, line);
-    }
-    acr_hud_text_size(r.x, r.y, "SPAR CAN FLY A SNAPSHOT AGAINST YOU.", 11, UI_WHITE, 255);
+    rep_head(&r, "AFTER THE FIRST 10");
+    rep_line(&r, "EVERY NEW COUNTED FIGHT IS RECORDED AND");
+    rep_line(&r, "THE PILOT IS FITTED AGAIN. NEWER FIGHTS");
+    rep_line(&r, "COUNT MORE; THE NEWEST 100 ARE KEPT.");
     /* RESET AI PILOT */
     const float by = 382, bw = 240, bh = 30, bx = hud_w * 0.5f - bw * 0.5f;
     ui_select(bx, by, bw, bh);
@@ -954,7 +917,7 @@ static void draw_data(ai_pilot_ui *ui, const store *s, float hud_w, float lx, fl
         const float pw = 460, ph = 210, px = hud_w * 0.5f - pw * 0.5f, py = 130;
         ui_popup(px, py, pw, ph);
         acr_hud_text_size(px + 20, py + 16, "RESET AI PILOT?", 14, UI_HILITE, 255);
-        float yy = para(px + 20, py + 42, 12, 34, "DELETES EVERY RECORDED FIGHT, THE PILOT, ITS AI BUILD AND THE SNAPSHOTS. THIS CANNOT BE UNDONE.", UI_WHITE);
+        float yy = para(px + 20, py + 42, 12, 34, "DELETES EVERY RECORDED FIGHT, THE PILOT AND ITS AI BUILD. THIS CANNOT BE UNDONE.", UI_WHITE);
         para(px + 20, yy + 6, 12, 35, "YOUR COMMUNITY ARENA ENTRY STAYS. RECORDING STAYS AS IT IS.", UI_HILITE);
         for (int k = 0; k < 2; ++k) {
             const float qw = 120, qh = 28, qx = hud_w * 0.5f + (k ? 16 : -16 - qw), qy = py + ph - qh - 16;

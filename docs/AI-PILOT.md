@@ -232,6 +232,8 @@ same fights give the same pilot, bad numbers still give a valid one.
   to it; every counted fight after that fits it again. A save that had 10 fights before step 2 is fitted when
   GARAGE > AI PILOT opens. The log says "ai pilot: pilot fitted from N fights (distance, band, dodge, aim,
   react)".
+- **Past 10 fights**: recording never stops at 10. Every counted fight after it is kept (the newest 100) and the
+  pilot is fitted again; newer fights count more. The page's title becomes TRAINED ON N FIGHTS.
 - GARAGE > AI PILOT (step 3) shows TRAINING x / 10, the ten boxes, what was seen so far (before training) or
   "fitted from N fights" and the AC's name (after), then the section's list: PILOT REPORT, AI BUILD,
   PROFILE TEXT, SPAR, SUBMIT, DATA. Crossed out until they can open: PILOT REPORT until the first fight, AI
@@ -248,26 +250,27 @@ same fights give the same pilot, bad numbers still give a valid one.
   colour and no text calls a number weak (owner's rule: weak areas show only as numbers here).
 - **AI BUILD**: the 11 slots of the pilot's own AC. LEFT / RIGHT cycles the parts the pilot has data for in
   that slot (owned or not; NONE too for slots that may be empty), by the game's fitting rules (parts that
-  can't go together come off; a new core drops the options that no longer fit, in bit order). The part's
+  can't go together come off). The part's
   fights are on the right; **amber = little data** (`acr_gen1_trainer_confidence` 1: under 3 fights or 60 s).
   BEST FIT (last row) builds it again from the parts used most. The page says PASSES VS START or the game's
   reason (weight, energy, incomplete). B keeps the build and fits the pilot to it again (its per-weapon
-  habits go to the new weapons; its leg type's fights count more). Options can't be changed here yet (they
-  stay as BEST FIT made them).
-- **SPAR**: fight your own pilot. OPPONENT: the pilot now, or a snapshot (LEFT / RIGHT); STAGE: the fight
-  stages this import has (preview); FIGHT. Your garage's AC against the AI build flown by the pilot (the
+  habits go to the new weapons; its leg type's fights count more).
+- **Option parts are placed automatically** (owner, 2026-12-03), never picked: each option the player had
+  fitted for at least half of the fighting time (newer fights weigh more), most used first, while the core
+  has slots for it; never SP-MODERN. Placed again at every refit, after every AI BUILD change and BEST FIT,
+  and when the section opens (builds from before this rule). AI BUILD shows how many.
+- **SPAR**: fight your own pilot as it is now. STAGE: the fight stages this import has (preview); FIGHT. Your garage's AC against the AI build flown by the pilot (the
   hard brain with its numbers, as a Community Arena entry), with the AI build's options and paint, no time
   limit. Refused while your AC or the AI build fails VS START (the page says which and why), and in split
   screen / two hubs / online. `g_rogue_fight` 5 in `main.c`: **not recorded, booked nowhere** (no ladder,
   record, Community Arena list, rankings or online co-op). After the fight: back to SPAR with "SPAR OVER: YOU
   WON / YOUR AI PILOT WON / A DRAW".
-- **DATA**: fights counted, summaries kept, when the pilot was fitted, recording on / off; the snapshots
-  (newest first: fights, date, AC); RESET AI PILOT with a NO / YES box ("cannot be undone"). The reset
-  deletes the fights, the pilot, its AI build and the snapshots (TRAINING 0 / 10); the answer (recording on /
-  off) and the Community Arena entry stay.
-- **Snapshots**: the pilot and its AI build as they stood at every 10th counted fight (10, 20, 30...; also
-  when an old save is fitted on opening), the newest 5, in `ai-pilot/<save>-snapshots.toml`. SPAR can fly
-  one against you to see how the pilot changed.
+- **DATA**: fights counted, summaries kept, when the pilot was fitted, recording on / off, a note that it
+  keeps learning past 10; RESET AI PILOT with a NO / YES box ("cannot be undone"). The reset deletes the
+  fights, the pilot and its AI build (TRAINING 0 / 10); the answer (recording on / off) and the Community
+  Arena entry stay.
+- **No snapshots** (the first build of step 3 had them; the owner never asked for them, removed the same
+  day). A leftover `ai-pilot/<save>-snapshots.toml` is deleted when the save's file is read.
 - **Ready**: at the 10th fight a RAVEN NET mail "AI PILOT READY" (system thread, no NEW MAIL notice, as the
   update mails) and the GARAGE's AI PILOT entry glows amber until the section is opened (`ready_seen` in the
   save's file).
