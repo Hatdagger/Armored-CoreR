@@ -2,6 +2,19 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-04: Portable Windows: saves next to the game
+
+**Why.** Owner's request: new Windows installs portable; old installs keep their old files but move over too.
+
+**What changed.**
+- `src/platform/sdl3/pref_path.c` (new; `pref_path.h` now only declares `acr_pref_path`): on Windows, a
+  `portable.txt` next to the game puts saves in `saves\` beside it. The first time, the old `%APPDATA%` folder is
+  copied in (not the `update` folder); the old folder is left as it was. Read-only install: `%APPDATA%` as before.
+- Windows zip ships `tools/windows/portable.txt` (build.yml *Collect*), so the next in-game update moves old installs.
+- Docs: `docs/SAVES.md` (every platform's folder), README.
+
+**Way back.** Revert this PR (see `docs/SAVES.md`).
+
 ## 2026-12-04: Mission 18 (Enter Factory) full
 
 **Why.** Owner's pick for chat 4t: m18 from ACG1PLUS's full spec (its PR #68).

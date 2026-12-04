@@ -57,6 +57,8 @@
 
 Go to **SYSTEM → SETTINGS → UPDATES**. Your saves are kept.
 
+💾 **Saves:** on Windows they're in the `saves` folder next to the game, so the folder is portable. Where they are on other systems: [docs/SAVES.md](docs/SAVES.md).
+
 > ⚠️ **PC on v0.3.1 or older?** Download the new release once and unpack it **over** your old folder.
 > Don't delete the folder, because your import is in it. After that, updates work from inside the game.
 

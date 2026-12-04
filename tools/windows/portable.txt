@@ -1,0 +1,9 @@
+This file makes Armored-CoreR portable on Windows.
+
+While it is here, saves and settings are kept in the "saves" folder next to the game,
+so the whole folder can be copied to another PC or a USB stick.
+
+The first time, saves from the old place (%APPDATA%\Hatdagger\Armored-CoreR) are copied
+into "saves". The old folder is left alone.
+
+Delete this file to keep saves in %APPDATA% again.
