@@ -210,6 +210,12 @@ static void test_arena_entry(const char *fixture) {
         size_t fn = f ? fread(fx, 1, sizeof fx - 1, f) : 0;
         if (f) fclose(f);
         fx[fn] = 0;
+        {   /* a Windows checkout gives the file CR LF line ends: compare the text, not them */
+            size_t o = 0;
+            for (size_t i = 0; i < fn; ++i) if (fx[i] != '\r') fx[o++] = fx[i];
+            fx[o] = 0;
+            fn = o;
+        }
         if (fn != n || memcmp(fx, text, n)) {
             printf("relay fixture %s differs from what the game writes; the game writes:\n%s", fixture, text);
             ++failures;

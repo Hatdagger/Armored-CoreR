@@ -25,6 +25,8 @@ GARAGE > AI PILOT); the pilot itself is fitted in the next step.
   changed under its code (`ranker/builds.txt`).
 - Relay: `POST /v1/arena` (one entry per player, refused under 10 fights or out-of-range numbers); a player's
   entry replaces their older shared builds in the arena list; entries have no share code. Needs a redeploy.
+- Follow-up (PR after #285): the relay fixture check ignores CR LF line ends (Windows checkouts), which
+  failed `gen1_community` on the Windows build.
 
 **Way back.** Revert this PR. Game only: the old brain code comes back with the same play. The relay keeps
 working with an older game (entries carry their build); to take the relay back, deploy the previous

@@ -119,8 +119,8 @@ int acr_gen1_community_read(acr_gen1_community *out, const char *text, const acr
         e->ai_entry = 0;
         {   /* the entry's fingerprint: its whole text */
             uint32_t h = 2166136261u;
-            for (const char *c = arena_part ? arena_part : build; c < stop; ++c)
-                if (*c != '\r') h = (h ^ (uint8_t)*c) * 16777619u;
+            for (const char *q = arena_part ? arena_part : build; q < stop; ++q)
+                if (*q != '\r') h = (h ^ (uint8_t)*q) * 16777619u;
             e->fp = h;
         }
         if (arena_part) {
