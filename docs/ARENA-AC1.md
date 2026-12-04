@@ -6,57 +6,46 @@ like every other disc text), never copied into the repo.
 
 ## What AC1 has
 AC1 has **no arena fights** (no arena engine, no VS replay: ACG1PLUS `docs/research/ac1/foundations.md`). What it
-has is a **Raven ranking screen** that Project Phantasma lacks:
-- **The list:** game module FDAT 201 (offset 0x2C40 in the unpacked module), a column of pilot names followed by the
-  headings RANK / PILOT / POINTS. 29 names, lowest first; the last, Hustler One, is No. 1 (an AC1 mail calls him
-  "the top ranking Hustler 1"). Blank entries just before the first name: probably the player's own row (to check).
-- **Profile texts:** MENU_TIM entries 27-51 (25 texts, "The No. 1 Raven..." first; some repeat).
-- **Portraits:** MENU_TIM entries 11-26 (16 pictures, 120 x 128, one 128 x 144).
+has is a **Raven ranking screen** that Project Phantasma lacks.
 
-| Place on the disc (low to high) | Pilot |
-|---|---|
-| 1 | Vigilante |
-| 2 | Falcon |
-| 3 | Blockbuster |
-| 4 | Dynamitable |
-| 5 | Sledgehammer |
-| 6 | Boss Savage |
-| 7 | Bounty |
-| 8 | Invincible Q |
-| 9 | Toufuku-go |
-| 10 | Puryunu Touri |
-| 11 | Check Mate II |
-| 12 | White Queen |
-| 13 | Blue Steel |
-| 14 | Peace Maker |
-| 15 | Kamui mk. 17 |
-| 16 | Mizuho Kamui |
-| 17 | Dragon Killer |
-| 18 | Nick Kawasaki |
-| 19 | Pretty Kitty |
-| 20 | Lynx Minx |
-| 21 | Crescent Moon |
-| 22 | Fenrir |
-| 23 | Wolf |
-| 24 | Fefnir |
-| 25 | Barutazaru |
-| 26 | Valkyrie |
-| 27 | Losvaize |
-| 28 | Nine-Ball |
-| 29 | Hustler One (No. 1) |
+- **The ranking table:** FDAT 201 +0x73228 (RAM 0x800BDFC8; module base 0x8004ADA0), 16 records of 16 bytes:
+  pilot name pointer, AC name pointer, portrait number, points. Record 16 is the player (blank names, portrait 15,
+  0 points). The names themselves are at FDAT 201 +0x2C40, headed RANK / PILOT / POINTS.
+- **Portraits:** MENU_TIM entry 11 + portrait number (120 x 128; one is 128 x 144). Entry 26 (the player's) is blank.
+- **Profile texts:** MENU_TIM entries 27-41 = ranks 1-15 in order (checked against the portraits: the tank, the
+  four-legged AC, the chess player, the good-luck charm). Entries 42-51: the player's own profile, which changes as
+  they climb (order not read yet).
 
-(Rank = 30 - place if the list really is lowest first and the player isn't counted; the ranking screen's code isn't
-read yet.)
+| Rank | Pilot | AC | Points | Portrait (MENU_TIM) |
+|---|---|---|---|---|
+| 1 | Hustler One | Nine-Ball | 150 | 11 |
+| 2 | Losvaize | Valkyrie | 140 | 12 |
+| 3 | Barutazaru | Fefnir | 130 | 13 |
+| 4 | Wolf | Fenrir | 120 | 14 |
+| 5 | Crescent Moon | Crescent Moon | 110 | 15 |
+| 6 | Lynx Minx | Pretty Kitty | 100 | 16 |
+| 7 | Nick Kawasaki | Dragon Killer | 90 | 17 |
+| 8 | Mizuho Kamui | Kamui mk. 17 | 80 | 18 |
+| 9 | Peace Maker | Blue Steel | 70 | 19 |
+| 10 | White Queen | Check Mate II | 60 | 20 |
+| 11 | Puryunu Touri | Toufuku-go | 50 | 21 |
+| 12 | Invincible Q | Bounty | 40 | 22 |
+| 13 | Boss Savage | Sledgehammer | 30 | 23 |
+| 14 | Dynamitable | Blockbuster | 20 | 24 |
+| 15 | Falcon | Vigilante | 10 | 25 |
+| 16 | (the player) | (the player's AC) | 0 | 26 (blank) |
+
+How points move and when the player's row climbs is in the ranking screen's code (labels referenced at
+FDAT 201 +0x677F8 / +0x682C4), not read yet.
 
 ## Not on the disc
 AC1 never fights these Ravens in an arena, so most have **no AC build and no AI** on the disc (a few are met as
-enemy ACs in missions). Points, which portrait and profile text go with which pilot, and how the ranking moves are
-in the ranking screen's code, not read yet (ACG1PLUS open item "MIS.T 818 / ranking screen code").
+enemy ACs in missions). The portraits show each AC, which helps rebuild them by hand.
 
 ## Owner's plan (2026-12-04)
 - **The owner makes these units' AI himself:** he pilots each mech and provides each unit's capabilities (build
   and behaviour). The AI pilot recorder (`docs/AI-PILOT.md`) is the likely tool.
-- **Hustler One** appears in two lists: both of his ACs will use the newer Hustler One AI (not made yet). **A win
+- **Hustler One** (rank 1, AC Nine-Ball) appears in two lists: both of his ACs will use the newer Hustler One AI (not made yet). **A win
   over one does not count for the other:** separate entries, separate WON marks.
   - Today his only fightable AC is Nine-Ball in the MoA Arena, on the hard AI (2026-11-30). It moves to the new AI
     when that exists.
