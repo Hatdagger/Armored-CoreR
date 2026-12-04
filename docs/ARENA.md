@@ -84,8 +84,15 @@ From the AC1Recomp mapping (`docs/mapping/arena-prizes.md`,
    them all for testing.)
 4. **Giving up counts as a loss.** With no timer a draw only happens when
    both sides go down at the same moment; that counts as a loss too.
-5. **Prize 22** (Champion's) is a part outside the ten part tables; the
-   result screen says the build doesn't have it yet.
+5. **Prize 22** (Champion's, given once all 15 are beaten) is the option
+   part **SP-ABS_Re** (owned index 136 = 124 + option bit 12; ACG1PLUS
+   `content-data.md` 4a/4b). Until 2026-12-04 the owned table stopped at
+   the FCS, so the result screen said "A PART THIS BUILD DOESN'T HAVE YET"
+   and nothing was given. A save that finished Champion before then gets it
+   on its next load, with a RAVEN NET mail "CHAMPION ARENA PRIZE"
+   (`acr_gen1_arena_late_prizes`; `set_given` 1 = booked by an old build,
+   2 = given with its part). Like every prize part it is no longer sold in
+   the shop until you sell it back.
 6. **Rematches** (user, 2026-11-25): whoever you beat drops to just
    below you and is marked **DEFEATED** on the ladder. You can fight them
    again in any arena, for fun: no rank change, no money, no part (it still
@@ -168,7 +175,7 @@ leaving it completely loses the fight.
   their ACs and emblems on the ladder panel, VS screen, a real win over Top
   Cap paying 10,000 C and HD-H10, a rematch, the Humanoid Ex Arena. All 23
   prize ids resolve to the part names in AC1Recomp's `arena-prizes.md`
-  (prize 22 has no part table, as before).
+  (prize 22 had no part table then; since 2026-12-04 it is SP-ABS_Re, rule 5).
 
 ## Stage lights (2026-11-25, branch `stage-lights`)
 

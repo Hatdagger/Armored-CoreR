@@ -37,7 +37,7 @@ static void make_world(void) {
     add_arena(5, 16);
     /* Prizes as on the disc: arena 0 rank 3 (entry 2) -> id 4 (arms 8),
      * rank 9 (entry 8) -> id 10 (back 17, a paired back weapon); Champion
-     * record 0 -> id 22 (no part table). */
+     * record 0 -> id 22 on the disc (SP-ABS_Re); 13 here, to tell them apart. */
     for (int i = 0; i < g_w.foes; ++i) {
         acr_gen1_rogue_foe *f = &g_foe[i];
         if (f->arena == 0 && f->rank == 3) f->prize_part = 4;
@@ -199,8 +199,19 @@ static void test_prizes(void) {
     EXPECT(q.part_cat == ACR_GEN1_CAT_BACK && q.part_index == 57);
     acr_gen1_arena_pay(&h, &q);
     EXPECT(h.owned[ACR_GEN1_CAT_BACK][57] == 1);
-    /* Prize 22 is not in the ten part tables. */
-    EXPECT(!acr_gen1_arena_prize_part(22, NULL, NULL));
+    /* Prize 22 (owned 136) is option bit 12, SP-ABS_Re (2026-12-04; was no part). */
+    EXPECT(acr_gen1_arena_prize_part(22, &q.part_cat, &q.part_index));
+    EXPECT(q.part_cat == ACR_GEN1_CAT_OPTION && q.part_index == 12);
+    acr_gen1_arena_pay(&h, &q);
+    EXPECT(h.owned[ACR_GEN1_CAT_OPTION][12] == 1);
+    /* The owned table: first and last option IDs, and the bits past ours. */
+    {
+        int oc, oi;
+        EXPECT(acr_gen1_owned_part(124, &oc, &oi) && oc == ACR_GEN1_CAT_OPTION && oi == 0);
+        EXPECT(acr_gen1_owned_part(123, &oc, &oi) && oc == ACR_GEN1_CAT_FCS && oi == 15);
+        EXPECT(!acr_gen1_owned_part(124 + ACR_GEN1_OPTION_MAX, NULL, NULL));
+        EXPECT(acr_gen1_owned_part(143, &oc, &oi) && oc == ACR_GEN1_CAT_BOOSTER && oi == 0);
+    }
     /* Other table spots from arena-prizes.md. */
     int c, i;
     EXPECT(acr_gen1_arena_prize_part(0, &c, &i) && c == ACR_GEN1_CAT_BLADE && i == 4);
@@ -262,7 +273,41 @@ static void test_leg_arena_and_champion(void) {
         if (p.prize_id >= 0) { ++parts; set = p.set_prize; EXPECT(p.prize_id == 13); }
     }
     EXPECT(fights == 15 && parts == 1 && set == 1);
-    EXPECT(s.a[5].set_given);
+    EXPECT(s.a[5].set_given == ACR_GEN1_ARENA_SET_PAID);
+}
+
+/* Champion's prize booked by an older build (set_given 1) without the part:
+ * handed over once, on load (2026-12-04). New bookings are owed nothing. */
+static void test_late_champion_prize(void) {
+    acr_gen1_arena s;
+    acr_gen1_arena_new(&s, &g_w);
+    acr_gen1_hangar h;
+    memset(&h, 0, sizeof h);
+    acr_gen1_arena_payout p;
+    EXPECT(!acr_gen1_arena_late_prizes(&s, &g_w, &h, &p));   /* nothing booked: nothing owed */
+    /* An old save: Champion done, flag 1, read back from text as old builds wrote it. */
+    s.a[5].set_given = 1;
+    static char text[16384];
+    acr_gen1_arena_write(&s, text, sizeof text);
+    acr_gen1_arena r;
+    EXPECT(acr_gen1_arena_read(&r, text));
+    EXPECT(r.a[5].set_given == 1);
+    EXPECT(acr_gen1_arena_late_prizes(&r, &g_w, &h, &p));
+    EXPECT(p.prize_id == 13 && p.part_cat == ACR_GEN1_CAT_LEGS && h.owned[ACR_GEN1_CAT_LEGS][20] == 1);
+    EXPECT(p.money == 0 && h.credits == 0);
+    EXPECT(r.a[5].set_given == ACR_GEN1_ARENA_SET_PAID);
+    EXPECT(!acr_gen1_arena_late_prizes(&r, &g_w, &h, &p));    /* once only */
+    EXPECT(h.owned[ACR_GEN1_CAT_LEGS][20] == 1);
+    /* The flag survives a save (2 stays 2). */
+    acr_gen1_arena_write(&r, text, sizeof text);
+    acr_gen1_arena r2;
+    EXPECT(acr_gen1_arena_read(&r2, text) && r2.a[5].set_given == ACR_GEN1_ARENA_SET_PAID);
+    /* Guest's flag 1 only moves on: its part always came. */
+    acr_gen1_arena g;
+    acr_gen1_arena_new(&g, &g_w);
+    g.a[6].set_given = 1;
+    EXPECT(!acr_gen1_arena_late_prizes(&g, &g_w, &h, &p));
+    EXPECT(g.a[6].set_given == ACR_GEN1_ARENA_SET_PAID);
 }
 
 static void test_save_round_trip(void) {
@@ -445,6 +490,7 @@ int main(void) {
     test_prizes();
     test_second_win_no_part();
     test_leg_arena_and_champion();
+    test_late_champion_prize();
     test_save_round_trip();
     test_mission_ravens();
     test_mission_ravens_sub_step();
