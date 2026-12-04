@@ -24,6 +24,7 @@
  * Read from the player's own import folder; nothing from the disc is built
  * into this program. */
 #include "acr_enemy_ac_moa.h"
+#include "acr_moa_region.h"
 #include "acr_parts_moa.h"
 
 #include <errno.h>
@@ -38,7 +39,7 @@
 #define acr_mkdir(p) mkdir((p), 0755)
 #endif
 
-#define MOD_BASE   0x800A0DD0u
+#define MOD_BASE   (acr_moa_info()->mission_base)   /* US 0x800A0DD0, JP 0x800A0DD8 (2026-12-04) */
 #define REC        0x544u          /* 1,348 bytes */
 #define REC_FIELD  0x110u          /* object +0x110: the record pointer */
 #define MAX_RECS   16u
@@ -221,7 +222,7 @@ static void write_weapon(FILE *f, unsigned type, int second, unsigned slot, cons
     fprintf(f, "attack             = %u\n", u16(w + 0x24));
     fprintf(f, "impact             = %u\n", w[0x26]);
     if (kind == 2 && (code & 0xF) <= 9 && g_engine) {
-        const size_t o = CANNON_TABLE - ENGINE_BASE + 6u * (code & 0xF);
+        const size_t o = acr_moa_off(207, CANNON_TABLE - ENGINE_BASE) + 6u * (code & 0xF);   /* US place, moved for the disc */
         if (o + 6 <= g_engine_n) {
             fprintf(f, "cannon_speed       = %d   # its shot's speed for the aim-ahead (cannon table +0)\n", s16(g_engine + o));
             fprintf(f, "cannon_kick        = %u   # x the AC's recoil_factor >> 8: the push back (table +2)\n", u16(g_engine + o + 2));

@@ -7,6 +7,7 @@
  * use x right, y up, z back: (x, -y, -z), a half turn about x, so faces keep
  * their winding. Rig and animation files keep the game's own numbers. */
 #include "acr_models_moa.h"
+#include "acr_moa_region.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -23,8 +24,10 @@
 #define acr_mkdir(p) mkdir((p), 0755)
 #endif
 
-#define MENU_BASE   0x80050DD8u
-#define SET_TABLE   0x800D4A64u   /* 12 bytes: core, 3 pad, ptr arms list, ptr legs list */
+/* The menu module's load address and the body-set table, for the disc
+ * imported (2026-12-04: Japanese disc 0x80050DF8, table 0x1290 lower). */
+#define MENU_BASE   (acr_moa_info()->engine_base)
+#define SET_TABLE_AT acr_moa_off(206, 0x800D4A64u - 0x80050DD8u)   /* 12 bytes: core, 3 pad, ptr arms list, ptr legs list */
 #define SET_COUNT   72u
 #define MAX_NODES   64u
 #define MAX_SLOTS   32u
@@ -361,7 +364,7 @@ static unsigned mesh_pieces(const uint8_t *m, size_t size) {
 static int load_set(set_info *s, const uint8_t *menu, size_t menu_size, const char *unpacked,
                     unsigned id) {
     memset(s, 0, sizeof *s);
-    const uint8_t *e = menu + (SET_TABLE - MENU_BASE) + 12 * id;
+    const uint8_t *e = menu + SET_TABLE_AT + 12 * id;
     s->core = e[0];
     read_list(menu, menu_size, u32(e + 4), s->arms, &s->n_arms, sizeof s->arms);
     read_list(menu, menu_size, u32(e + 8), s->legs, &s->n_legs, sizeof s->legs);
@@ -1406,7 +1409,7 @@ int acr_export_moa_models(const char *menu_module, const char *unpacked_dir, con
     size_t menu_size = 0;
     uint8_t *menu = read_all(menu_module, &menu_size);
     if (!menu) { snprintf(err, err_size, "cannot read %s", menu_module); return 0; }
-    if ((SET_TABLE - MENU_BASE) + 12 * SET_COUNT > menu_size) {
+    if (SET_TABLE_AT + 12 * SET_COUNT > menu_size) {
         free(menu);
         snprintf(err, err_size, "the animation set table is not where Master of Arena (USA) keeps it");
         return 0;

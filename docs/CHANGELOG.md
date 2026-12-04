@@ -2,6 +2,25 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-04: Japanese Master of Arena disc (SLPS-01855) imports
+
+**Why.** Owner's request: support the Japanese MoA disc (Phantasma JP to follow once dumped). Japanese text to be
+shown with the disc's own font (a later step).
+
+**What changed.**
+- Import: `tools/acr_import/acr_moa_region.{h,c}` (region, load addresses, US → JP table moves, Shift-JIS → UTF-8,
+  the radio letters), `acr_moa_jp_shifts.inc` / `moa_jp_shifts.py`, `acr_sjis_table.inc` / `sjis_table.py`.
+  Parts, motion, models, arena, HUD/effects, enemy ACs, stages and missions look their tables up for the disc.
+  `<import>/region.txt` records US or JP. The Japanese boot program (`SLPS_018.55`) is kept for the voice lengths.
+- Game: the shop's part text reads the Japanese layout (`demo_data.c`); stored as UTF-8 (shown properly once the
+  Japanese font step lands).
+- Tests: `test_moa_region`. A US import before and after compares equal; a JP import matches the US one except
+  text, address comments and the maps 08/11 collision the JP disc really has.
+- Docs: `docs/research/moa-japanese-disc.md` (findings, how it works, how to revert).
+
+**Way back.** Revert the PR. US imports never read `acr_moa_region`'s JP row; deleting `region.txt` from an import
+makes refreshes treat it as US.
+
 ## 2026-12-04: Champion Arena's prize SP-ABS_Re is handed over
 
 **Why.** Owner asked which parts can be unlocked; the check found Champion Arena's all-beaten prize (prize id 22)

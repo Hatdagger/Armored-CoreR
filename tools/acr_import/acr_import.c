@@ -12,6 +12,7 @@
 #include "acr_arena_pp.h"
 #include "acr_missions_moa.h"
 #include "acr_models_ac2.h"
+#include "acr_moa_region.h"
 
 #include <ctype.h>
 #include <errno.h>
@@ -125,7 +126,7 @@ static int visit(void *ctx, const char *disc_path, uint32_t lba, uint32_t bytes,
     if (is_dir) return 1;
     /* The launcher's install keeps the .T archives, and (2026-12-02) Master
      * of Arena's boot program for its voice lengths (radio-ticks-moa.txt). */
-    const int moa_exe = strcmp(disc_path, "SLUS_010.30") == 0;
+    const int moa_exe = strcmp(disc_path, "SLUS_010.30") == 0 || strcmp(disc_path, "SLPS_018.55") == 0;
     if (c->archives_only && !ends_with_t(disc_path) && !moa_exe) return 1;
     const uint32_t sectors = (bytes + ACR_SECTOR_USER - 1) / ACR_SECTOR_USER;
     uint8_t *data = malloc((size_t)sectors * ACR_SECTOR_USER + 1);
@@ -171,7 +172,7 @@ static int visit(void *ctx, const char *disc_path, uint32_t lba, uint32_t bytes,
 }
 
 /* Which game a disc is: its boot program's name. */
-typedef struct probe_ctx { int phantasma, moa; } probe_ctx;
+typedef struct probe_ctx { int phantasma, moa, moa_jp; } probe_ctx;
 static int probe_visit(void *ctx, const char *disc_path, uint32_t lba, uint32_t bytes, int is_dir) {
     probe_ctx *p = (probe_ctx *)ctx;
     (void)lba; (void)bytes;
@@ -181,7 +182,8 @@ static int probe_visit(void *ctx, const char *disc_path, uint32_t lba, uint32_t 
     for (const char *q = disc_path; *q && n + 1 < sizeof up; ++q) up[n++] = (char)toupper((unsigned char)*q);
     up[n] = 0;
     if (strstr(up, "SLUS_006.70")) p->phantasma = 1;               /* Project Phantasma USA */
-    if (strstr(up, "SLUS_010.30") || strstr(up, "SLPS_018.55")) p->moa = 1;
+    if (strstr(up, "SLUS_010.30")) p->moa = 1;                      /* Master of Arena USA */
+    if (strstr(up, "SLPS_018.55")) p->moa = p->moa_jp = 1;          /* Master of Arena Japan (2026-12-04) */
     return 1;
 }
 
@@ -232,6 +234,7 @@ static int import_phantasma(acr_disc *disc, const char *out_dir, acr_import_stat
     snprintf(stages_dir, sizeof stages_dir, "%s/stages", out_dir);
     uint32_t fights = 0;   /* its arena / VS / link stages (2026-12-03) */
     if (!make_dirs(stages_dir, 1) || !acr_export_pp_fight_stages(unpacked, stages_dir, &fights, err, err_size)) return 0;
+    acr_moa_set_region(acr_moa_region_of_import(out_dir));   /* the MoA disc already in, if any */
     return export_pp_missions(out_dir, err, err_size) != 0;   /* its missions, once MoA's disc is in too */
 }
 
@@ -246,7 +249,7 @@ static int import_disc(const char *disc_path, const char *out_dir, acr_import_st
         acr_disc_close(&disc);
         return ok;
     }
-    probe_ctx probe_kind = { 0, 0 };
+    probe_ctx probe_kind = { 0, 0, 0 };
     acr_iso_walk(&disc, probe_visit, &probe_kind);
     if (probe_kind.phantasma && !probe_kind.moa) {
         if (!make_dirs(out_dir, 1)) {
@@ -261,6 +264,14 @@ static int import_disc(const char *disc_path, const char *out_dir, acr_import_st
     if (!make_dirs(out_dir, 1)) {
         acr_disc_close(&disc);
         set_err(err, err_size, "cannot create", out_dir);
+        return 0;
+    }
+    /* US or Japanese Master of Arena (2026-12-04): every reader below
+     * looks its tables up for this disc; region.txt keeps it for refreshes. */
+    acr_moa_set_region(probe_kind.moa_jp ? ACR_MOA_JP : ACR_MOA_US);
+    if (probe_kind.moa && !acr_moa_write_region(out_dir, acr_moa_region())) {
+        acr_disc_close(&disc);
+        set_err(err, err_size, "cannot write", out_dir);
         return 0;
     }
     import_ctx c = { &disc, out_dir, stats, err, err_size, archives_only };
@@ -327,7 +338,7 @@ int acr_disc_is_phantasma(const char *disc_path) {
     acr_disc disc;
     char err[256];
     if (!acr_disc_open(&disc, disc_path, err, sizeof err)) return -1;
-    probe_ctx p = { 0, 0 };
+    probe_ctx p = { 0, 0, 0 };
     acr_iso_walk(&disc, probe_visit, &p);
     acr_disc_close(&disc);
     return p.phantasma && !p.moa;
@@ -363,6 +374,7 @@ int acr_import_refresh_notify(const char *out_dir, void (*before)(void *ctx), vo
     FILE *f = fopen(menu, "rb");
     if (!f) return 0;                         /* no unpacked disc to read from */
     fclose(f);
+    acr_moa_set_region(acr_moa_region_of_import(out_dir));   /* US or Japanese disc (2026-12-04) */
     int done = 0;
     char err[256];
     snprintf(probe, sizeof probe, "%s/sfx/menu-ok.wav", out_dir);
@@ -437,7 +449,7 @@ int acr_import_refresh_notify(const char *out_dir, void (*before)(void *ctx), vo
     snprintf(probe, sizeof probe, "%s/missions/radio-ticks-moa.txt", out_dir);
     if ((f = fopen(probe, "rb"))) { fclose(f); f = NULL; }
     else {
-        snprintf(probe, sizeof probe, "%s/disc/SLUS_010.30", out_dir);
+        snprintf(probe, sizeof probe, "%s/disc/%s", out_dir, acr_moa_info()->exe);
         if ((f = fopen(probe, "rb"))) {
             fclose(f); f = NULL;
             if (begin() && acr_export_moa_radio_ticks(unpacked, dir, err, sizeof err)) done |= 8;

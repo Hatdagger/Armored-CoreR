@@ -7,6 +7,7 @@
  * `raw` so nothing is lost. */
 #include "acr_gen1_fit.h"
 #include "acr_parts_moa.h"
+#include "acr_moa_region.h"
 
 #include <ctype.h>
 #include <errno.h>
@@ -137,9 +138,12 @@ static void write_fit(FILE *f, const char *c, uint32_t index) {
 }
 
 /* Weapon details live in separate 24-byte tables (docs/research/gen1-weapons.md). */
-#define HAND_DETAIL 0x8118Cu   /* 0x800D1F64 in the menu module */
-#define BACK_DETAIL 0x813FCu   /* 0x800D21D4 */
-#define ARMS_DETAIL 0x8100Cu   /* 0x800D1DE4: weapon arms (arms 12 and up), same layout */
+/* US offsets in the menu module; acr_moa_off() moves them for the disc
+ * imported (2026-12-04: the Japanese disc's sit 0x1290 lower). */
+#define HAND_DETAIL acr_moa_off(206, 0x8118Cu)   /* 0x800D1F64 in the menu module */
+#define BACK_DETAIL acr_moa_off(206, 0x813FCu)   /* 0x800D21D4 */
+#define ARMS_DETAIL acr_moa_off(206, 0x8100Cu)   /* 0x800D1DE4: weapon arms (arms 12 and up), same layout */
+#define TABLE_AT(tb) acr_moa_off(206, (tb)->offset)
 static const uint8_t *g_menu;
 static size_t g_menu_size;
 static uint8_t *g_vs;          /* VS engine (FDAT 209): shot speeds */
@@ -153,8 +157,10 @@ static size_t g_vs_size;
  * 2026-11-28 ids 70-89 were read from the D table (past its end), which
  * gave the dispensers wrong speeds (WM-X5-AA 100 for 70, WM-X15-EX 30752
  * for 120). */
+/* VS addresses below are the US disc's; acr_moa_engine_off() finds them on
+ * the disc imported (2026-12-04). */
 static int vs_u16(uint32_t addr, uint16_t *out) {
-    const uint32_t off = addr - 0x80050DD8u;
+    const uint32_t off = acr_moa_engine_off(209, addr);
     if (!g_vs || off + 2 > g_vs_size) return 0;
     *out = (uint16_t)(g_vs[off] | g_vs[off + 1] << 8);
     return 1;
@@ -166,7 +172,7 @@ static int vs_u32(uint32_t addr, uint32_t *out) {
     return 1;
 }
 static unsigned vs_u8(uint32_t addr) {
-    const uint32_t off = addr - 0x80050DD8u;
+    const uint32_t off = acr_moa_engine_off(209, addr);
     return g_vs && off < g_vs_size ? g_vs[off] : 0;
 }
 static int gun_speed(unsigned id, uint16_t *out) {
@@ -451,7 +457,7 @@ static void write_weapon(FILE *f, const char *c, uint32_t index) {
     /* Missiles: the launcher table 0x800912B0 (8 bytes per model id) gives the
      * flight kind, which indexes the flight table 0x80093114 (40 bytes). */
     if (w[0] == 1) {
-        const uint32_t lt = 0x800912B0u + 8u * w[1] - 0x80050DD8u;
+        const uint32_t lt = acr_moa_engine_off(209, 0x800912B0u) + 8u * w[1];
         if (g_vs && lt + 8 <= g_vs_size) {
             const uint8_t *l = g_vs + lt;
             const unsigned kind = l[0];
@@ -587,21 +593,29 @@ static int write_part(const char *dir, const table *t, uint32_t index, const uin
  * cost) at 0x800D1AA0; bit n of an AC's option mask fits option n. Their
  * descriptions sit in reverse order from 0x80052D58, one per option 11..0;
  * option 12 is a second Balancer the shop never sells. */
-#define OPTION_TABLE      0x80CC8u   /* 0x800D1AA0 - load address 0x80050DD8 */
+#define OPTION_TABLE      acr_moa_off(206, 0x80CC8u)   /* 0x800D1AA0 - load address 0x80050DD8 */
 #define OPTION_STRIDE     44u
 #define OPTION_COUNT      13u
-#define OPTION_TEXT       0x1F80u    /* 0x80052D58 */
+/* Where the descriptions start: the menu's pointer at 0x800CDEB8 (US
+ * 0x80052D58, offset 0x1F80). Read from the disc since 2026-12-04: the
+ * Japanese disc's are Shift-JIS, ending in '>', elsewhere. */
+#define OPTION_TEXT_PTR   acr_moa_off(206, 0x7D0E0u)
 
 static int export_options(const uint8_t *data, size_t size, const char *out_dir, uint32_t *count) {
-    if (OPTION_TABLE + OPTION_COUNT * OPTION_STRIDE > size || OPTION_TEXT + 0x200 > size) return 0;
+    if (OPTION_TABLE + OPTION_COUNT * OPTION_STRIDE > size || OPTION_TEXT_PTR + 4 > size) return 0;
+    const uint32_t text_at = u32(data + OPTION_TEXT_PTR) - acr_moa_info()->engine_base;
+    if (text_at >= size || text_at + 0x200 > size) return 0;
     /* descriptions: consecutive strings, each padded to a 4-byte boundary */
-    const char *desc[12];
-    size_t at = OPTION_TEXT;
+    char desc[12][200];
+    size_t at = text_at;
     for (int i = 11; i >= 0; --i) {
-        desc[i] = (const char *)data + at;
+        const char *raw = (const char *)data + at;
         size_t len = 0;
-        while (len < 64 && desc[i][len]) ++len;
+        while (len < 64 && raw[len]) ++len;
         if (len == 0 || len == 64) return 0;
+        acr_moa_text((const uint8_t *)raw, len, desc[i], sizeof desc[i]);
+        size_t dl = strlen(desc[i]);
+        while (dl && (desc[i][dl - 1] == '>' || desc[i][dl - 1] == ' ')) desc[i][--dl] = 0;   /* JP end mark */
         at += (len + 4) & ~(size_t)3;
     }
     char dir[1100];
@@ -642,17 +656,17 @@ static int export_options(const uint8_t *data, size_t size, const char *out_dir,
 int acr_moa_weapon_part(const uint8_t *menu, size_t size, unsigned kind, unsigned model_id, unsigned attack,
                         const char **category, unsigned *index, char *name, size_t name_size) {
     int found = 0;
-    static const struct { int table; uint32_t detail; unsigned from; } k_weapons[] = {
+    const struct { int table; uint32_t detail; unsigned from; } k_weapons[] = {
         { 3, ARMS_DETAIL, 12 }, { 4, HAND_DETAIL, 0 }, { 5, BACK_DETAIL, 0 },
     };
     for (size_t k = 0; k < sizeof k_weapons / sizeof k_weapons[0]; ++k) {
         const table *tb = &k_tables[k_weapons[k].table];
         char got[19], type[19] = "";
-        if (tb->offset + tb->stride > size || !name_of(menu + tb->offset, got) || strcmp(got, tb->first) != 0) continue;
-        for (uint32_t i = k_weapons[k].from; i < tb->count && tb->offset + (i + 1) * tb->stride <= size; ++i) {
+        if (TABLE_AT(tb) + tb->stride > size || !name_of(menu + TABLE_AT(tb), got) || strcmp(got, tb->first) != 0) continue;
+        for (uint32_t i = k_weapons[k].from; i < tb->count && TABLE_AT(tb) + (i + 1) * tb->stride <= size; ++i) {
             const uint32_t d = k_weapons[k].detail + 24u * (i - k_weapons[k].from);
             if (d + 24 > size) break;
-            const uint8_t *w = menu + d, *rec = menu + tb->offset + i * tb->stride;
+            const uint8_t *w = menu + d, *rec = menu + TABLE_AT(tb) + i * tb->stride;
             if (!name_of(rec, got) || !strcmp(got, "DUMMY") || !strcmp(got, "NO WEAPON")) continue;
             text_of(rec + 18, type);
             if (!strcmp(type, "DUMMY PARTS")) continue;
@@ -704,15 +718,15 @@ int acr_export_moa_parts(const char *menu_module, const char *out_dir, uint32_t 
     for (size_t t = 0; ok && t < sizeof k_tables / sizeof k_tables[0]; ++t) {
         const table *tb = &k_tables[t];
         char name[19];
-        if (tb->offset + tb->stride > size || !name_of(data + tb->offset, name) ||
+        if (TABLE_AT(tb) + tb->stride > size || !name_of(data + TABLE_AT(tb), name) ||
             strcmp(name, tb->first) != 0) {
             snprintf(err, err_size, "the %s table is not where Master of Arena (USA) keeps it",
                      tb->category);
             ok = 0;
             break;
         }
-        for (uint32_t i = 0; i < tb->count && tb->offset + (i + 1) * tb->stride <= size; ++i) {
-            const uint8_t *rec = data + tb->offset + i * tb->stride;
+        for (uint32_t i = 0; i < tb->count && TABLE_AT(tb) + (i + 1) * tb->stride <= size; ++i) {
+            const uint8_t *rec = data + TABLE_AT(tb) + i * tb->stride;
             char type[19] = "";
             if (!name_of(rec, name)) continue;
             text_of(rec + 18, type);
