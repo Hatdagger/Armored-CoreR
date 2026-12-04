@@ -69,6 +69,7 @@
 #include "../../net/acr_replay.h"
 #include "mail.h"
 #include "ai_pilot.h"
+#include "ac1_workbench.h"
 #include "music.h"
 #include "ambience.h"
 #include "battle_hud.h"
@@ -1027,6 +1028,7 @@ static int next_part(const char *dir, int parts[SLOT_COUNT], int slot, demo_ac *
 #define MODE_MAIL       30   /* MISSION > MAIL: the inbox (mail.c) */
 #define MODE_AIPILOT    31   /* GARAGE > AI PILOT: AI pilot training (ai_pilot.c) */
 #define MODE_SAVELOC    32   /* DATA > SAVE LOCATION, Android (save_loc.c) */
+#define MODE_AC1WB      33   /* ARENA > ARMORED CORE: the AC1 workbench, when on (ac1_workbench.c) */
 #define MODE_SAVES      17   /* SYSTEM > SAVE / LOAD: the save list (and player 2's save pick) */
 static int g_ai_mode = 0;
 static int g_was_fight;                  /* the last frame drawn was the fight (menu A latch) */
@@ -1035,6 +1037,30 @@ static int g_plus2 = 0;                  /* the opponent's Human PLUS level (Rog
 static int g_plus_ai[2];                 /* Rogue Arena co-op: fighters 2 and 3's Human PLUS levels */
 static int g_rogue_fight = 0;            /* a menu-run fight is on: 1 Rogue Arena, 2 the Arena, 3 a mission, 4 Rogue Arena co-op, 5 SPAR */
 static int g_spar_go = 0;                /* GARAGE > AI PILOT > SPAR: FIGHT was pressed (ai_pilot.h) */
+static int g_spar_back = MODE_AIPILOT;   /* where SPAR's fight goes back to: AI PILOT, or the AC1 workbench's TEST FIGHT */
+static int g_ac1_picking = 0;            /* the AC1 workbench opened the file picker for the AC1 disc */
+/* AC1 workbench (owner, 2026-12-04): Nine-Ball, Hustler One's AC, fires its
+ * WG-XP2000 pulse rifle with WG-HG512's stun (impact 4) and a tick sooner
+ * (refire wait 6 -> 5). Only that AC: the AI's Nine-Ball in the workbench's
+ * TEST FIGHT, and player 1 flying as Hustler One (owner's choice: his fights
+ * as him have it too). Offline only (both PCs would have to agree online).
+ * Not Master of Arena's Nine-Ball, not the part for anyone else. Fighter k's
+ * weapons are its own copies (SETUP_FIGHTER), so nothing else changes. */
+#define AC1WB_NINE_BALL_IMPACT 4     /* WG-HG512's */
+#define AC1WB_NINE_BALL_INTERVAL 5   /* the XP2000's own is 6 */
+static void wb_nine_ball(int k, acr_gen1_fighter *f) {
+    if (!ac1wb_on() || g_net) return;
+    const int ai_ = k == 1 && g_rogue_fight == 5 && g_spar_back == MODE_AC1WB && ac1wb_test_raven() == 0;
+    const int me_ = k == 0 && ac1wb_flying() == 0;
+    if (!ai_ && !me_) return;
+    for (int w = 0; w < f->weapons; ++w) {
+        acr_gen1_weapon *wp = &f->weapon[w];
+        if (SDL_strcmp(wp->name, "WG-XP2000")) continue;
+        wp->impact = AC1WB_NINE_BALL_IMPACT;
+        if (wp->interval > AC1WB_NINE_BALL_INTERVAL) wp->interval = AC1WB_NINE_BALL_INTERVAL;
+        SDL_Log("ac1 workbench: Nine-Ball's WG-XP2000 (fighter %d): impact %d, refire wait %d", k, wp->impact, wp->interval);
+    }
+}
 static int32_t g_round_start_ms = 120000; /* a round's length (the Arena's timer can change it) */
 static int g_round_clock = 1;            /* 0 = no time limit (the Arena's NONE) */
 /* The fight the menus set up (Rogue Arena's or the Arena's). */
@@ -1499,6 +1525,17 @@ static void split_output_rows(const split_out *m) {
     garage_set_split_outputs(1, sn, s0, m->screens ? "A: NEXT SCREEN." : "NO OTHER SCREEN FOUND.", un, u0, "A: NEXT CHOICE.");
 }
 static int g_split_vs;             /* a split screen VERSUS fight */
+/* AC1 workbench (ac1_workbench.h): UNLIMITED EN and HUMAN PLUS for player
+ * 1's AC only in offline fights nobody records (owner, 2026-12-04: no AI may
+ * learn that energy never runs out). Not while flying as a Raven (ac1wb_*
+ * say so), not online or in the rankings, and not in a fight the save's own
+ * AI pilot learns from (Arena, split screen versus with its recording on). */
+static int wb_extras_ok(void) {
+    if (!ac1wb_on() || g_net || g_rank || g_autopilot) return 0;
+    const int recordable_ = g_rogue_fight == 2 || (!g_rogue_fight && g_split_vs);
+    if (recordable_ && ai_pilot_state() == AIP_ON) return 0;
+    return 1;
+}
 static Uint64 g_split_vs_quit_at;  /* a player quit the versus fight (they lose): when */
 /* Two hubs (step 5): player 2 picked the co-op fight, so it runs on their
  * frame with their save as the main one: fighter 0 is player 2's AC and
@@ -1675,6 +1712,7 @@ static void hangar_open(const int start[SLOT_COUNT]) {
 
 /* A new game: the starting AC, the starting credits, the disc's paint. */
 static void hangar_fresh(void) {
+    ac1wb_forget();   /* NEW GAME while flying as an AC1 Raven: the new garage stays */
     const int *start = g_start_parts;
     uint8_t s[SLOT_COUNT];
     for (int i = 0; i < SLOT_COUNT; ++i) s[i] = (uint8_t)start[i];
@@ -1713,7 +1751,9 @@ static int hangar_save(void) {
     char path[1200];
     static char text[65536];   /* the garage, its paint, the missions record and the saved builds */
     save_path(path, sizeof path);
-    size_t n = acr_gen1_save_write(&g_hangar, text, sizeof text);
+    /* AC1 workbench: flying as a Raven, the save keeps the player's own garage */
+    const acr_gen1_hangar *real_ = g_save_slot == 0 ? ac1wb_real_hangar() : NULL;
+    size_t n = acr_gen1_save_write(real_ ? real_ : &g_hangar, text, sizeof text);
     static char text_arena[32768];
     if (n < sizeof text) n += acr_gen1_mission_record_write(missions_record(), text + n, sizeof text - n);
     if (n < sizeof text) n += acr_gen1_builds_write(&g_builds, text + n, sizeof text - n);
@@ -1755,6 +1795,7 @@ static int hangar_load(void) {
     acr_gen1_hangar h;
     const int ok = text && acr_gen1_save_read(&h, text);
     if (ok) {
+        ac1wb_forget();   /* LOAD while flying as an AC1 Raven: the loaded garage stays */
         memset(missions_record(), 0, sizeof *missions_record());
         acr_gen1_mission_record_read(missions_record(), text);
         acr_gen1_builds_read(&g_builds, text);
@@ -2326,7 +2367,8 @@ static void refresh_notice(void *window) {
 
 /* Imports a disc into dir, showing progress text. Either game's disc:
  * Project Phantasma's goes beside Master of Arena's (its arena is the main
- * Arena). Returns 0 failed, 1 Master of Arena, 2 Project Phantasma. */
+ * Arena). Returns 0 failed, 1 Master of Arena, 2 Project Phantasma, 3
+ * Armored Core (AC1: its Raven ranking only, for the AC1 workbench). */
 static int import_disc(SDL_Window *r, const char *disc, const char *dir, char *err, int err_size) {
     show_message(r, "IMPORTING YOUR DISC...\n\nTHIS TAKES A MOMENT.");
     acr_import_stats stats;
@@ -2335,7 +2377,7 @@ static int import_disc(SDL_Window *r, const char *disc, const char *dir, char *e
         SDL_snprintf(err, err_size, "Could not import that disc:\n%s", why);
         return 0;
     }
-    return stats.phantasma ? 2 : 1;
+    return stats.ac1 ? 3 : stats.phantasma ? 2 : 1;
 }
 
 /* The ARENA screen's "add the Project Phantasma disc": only that disc. */
@@ -2694,6 +2736,7 @@ int main(int argc, char **argv) {
                 dir = default_dir;
                 const int kind = import_disc(window, local, dir, err, sizeof err);
                 if (kind == 2) SDL_snprintf(err, sizeof err, "PROJECT PHANTASMA IMPORTED (THE ARENA).\nNOW YOUR MASTER OF ARENA DISC, PLEASE.");
+                else if (kind == 3) SDL_snprintf(err, sizeof err, "ARMORED CORE (AC1) IMPORTED (ITS RAVEN RANKING).\nNOW YOUR MASTER OF ARENA DISC, PLEASE.");
                 else if (kind) { loaded = demo_load(dir, parts, &ac_data[0], err, sizeof err); g_moa_just_imported = loaded; }
                 disc_pick_close(&keep);
             }
@@ -2714,6 +2757,7 @@ int main(int argc, char **argv) {
             err[0] = 0;
             const int kind = import_disc(window, e.drop.data, dir, err, sizeof err);
             if (kind == 2) SDL_snprintf(err, sizeof err, "PROJECT PHANTASMA IMPORTED (THE ARENA).\nNOW YOUR MASTER OF ARENA DISC, PLEASE.");
+            else if (kind == 3) SDL_snprintf(err, sizeof err, "ARMORED CORE (AC1) IMPORTED (ITS RAVEN RANKING).\nNOW YOUR MASTER OF ARENA DISC, PLEASE.");
             else if (kind) { loaded = demo_load(dir, parts, &ac_data[0], err, sizeof err); g_moa_just_imported = loaded; }
         }
     }
@@ -2811,6 +2855,9 @@ int main(int argc, char **argv) {
     ai_pilot_bind(aip_current_save, aip_slot_save, &g_catalog);
     ai_pilot_bind_player(aip_player_id, aip_player_changed);
     ai_pilot_set_names(g_part_names, dir);   /* AI BUILD's and the report's part names, SPAR's stages */
+    ac1wb_init(dir);                          /* the AC1 workbench: on only with its switch file (ac1_workbench.h) */
+    ac1wb_bind(&g_hangar, &g_catalog);
+    ac1wb_set_names(g_part_names);
     if (disc_refreshed) mail_disc_update(disc_refreshed);   /* what the disc gave this build */
     sfx_set_volume((float)g_settings.fx_volume / 10.0f, (float)g_settings.menu_volume / 10.0f);
     rogue_init(dir, &g_catalog, g_part_names);
@@ -2837,6 +2884,8 @@ int main(int argc, char **argv) {
     SDL_zero(mui);
     ai_pilot_ui aui;
     SDL_zero(aui);
+    ac1wb_ui wbui;   /* the AC1 workbench (one hub only: refused in two hubs) */
+    SDL_zero(wbui);
     memset(&uui, 0, sizeof uui);
     int mode = g_direct_test ? 1 : 0;   /* MODE_GARAGE, MODE_FIGHT, the network screens, MODE_ROGUE, MODE_CONTROLS */
     garage_ui gui;
@@ -3074,7 +3123,9 @@ int main(int argc, char **argv) {
         /* Human PLUS at full (level 9): energy rules of VS 0x80083560. */            \
         /* With SP-MODERN only the no-kneel benefit applies (level 0 here). */         \
         const int lvl_ = i_ == 0 ? 9 : i_ == 1 ? g_plus2 : g_plus_ai[i_ - 2];          \
-        if ((i_ == 0 ? human_plus : lvl_) && !d_->plus_applied &&                     \
+        /* AC1 workbench: HUMAN PLUS for player 1 where nothing records */            \
+        const int hp0_ = human_plus || (wb_extras_ok() && ac1wb_human_plus());          \
+        if ((i_ == 0 ? hp0_ : lvl_) && !d_->plus_applied &&                           \
             acr_gen1_human_plus_level((unsigned)lvl_, i_ == 0 ? g_options[0] : 0)) {   \
             acr_gen1_human_plus_energy(&d_->def.stats, lvl_);                         \
             d_->plus_applied = 1;                                                     \
@@ -3088,6 +3139,7 @@ int main(int argc, char **argv) {
             f_->weapon[w_] = d_->weapon[w_];                                          \
             f_->ammo[w_] = d_->weapon[w_].ammo;                                       \
         }                                                                             \
+        wb_nine_ball(i_, f_);   /* AC1 workbench: Nine-Ball's pulse rifle */            \
         fighter_tubes(i_, f_);                                                        \
         fighter_intercept(i_, f_);                                                    \
         f_->current = 0;                                                              \
@@ -3096,7 +3148,7 @@ int main(int argc, char **argv) {
             f_->current = (uint8_t)SDL_atoi(SDL_getenv("ACR_WEAPON"));                  \
         f_->legs = (uint8_t)(pp[i_][SLOT_LEGS] >= 27 ? ACR_GEN1_LEGS_TRACKS            \
                    : pp[i_][SLOT_LEGS] >= 21 ? ACR_GEN1_LEGS_FOUR : ACR_GEN1_LEGS_TWO); \
-        f_->human_plus = (uint8_t)(i_ == 0 ? human_plus : lvl_ > 0); f_->kneeling = 0; \
+        f_->human_plus = (uint8_t)(i_ == 0 ? hp0_ : lvl_ > 0); f_->kneeling = 0;       \
         f_->stealth = d_->stealth; f_->noise_canceler = d_->noise_canceler;            \
         f_->jam_ticks = 0; f_->burst_left = 0;                                        \
         f_->team = (uint8_t)(i_ >= 2);   /* co-op: players 0, 1 against the AI ACs */ \
@@ -3284,6 +3336,7 @@ int main(int argc, char **argv) {
         }
         SDL_Event e;
         garage_command gcmd = GC_NONE;
+        int wb_result = AC1WB_STAY;   /* the AC1 workbench's answer this frame */
         /* A menu screen other than the hub has drawn its frame. With a partner
          * (a linked PC, or the other hub in split screen) the invites still have
          * to be served this frame: the link read, READY on a pinned listing
@@ -3538,7 +3591,27 @@ int main(int argc, char **argv) {
                 if (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) ga = button_action(e.gbutton.button);
                 const int ar_ = ai_pilot_input(&aui, ga);
                 if (ar_ == AIP_LEAVE) mode = 0;
-                else if (ar_ == AIP_SPAR_GO) g_spar_go = 1;
+                else if (ar_ == AIP_SPAR_GO) { g_spar_go = 1; g_spar_back = MODE_AIPILOT; }
+                continue;
+            }
+            if (mode == MODE_AC1WB) {   /* ARENA > ARMORED CORE: the AC1 workbench */
+                if (wbui.editing) {   /* NOTES: the keyboard types */
+                    if (e.type == SDL_EVENT_TEXT_INPUT) ac1wb_text(&wbui, e.text.text);
+                    if (e.type == SDL_EVENT_KEY_DOWN) ac1wb_key(&wbui, e.key.scancode);
+                    if (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) ac1wb_input(&wbui, button_action(e.gbutton.button));
+                    continue;
+                }
+                if (e.type == SDL_EVENT_DROP_FILE && e.drop.data) {   /* the AC1 disc dropped on the window */
+                    char why_[600] = "";
+                    if (import_disc(window, e.drop.data, dir, why_, sizeof why_) == 3) { ac1wb_reload(); ac1wb_open(&wbui); ac1wb_say(&wbui, "AC1'S RAVEN RANKING IMPORTED."); }
+                    else { SDL_Log("ac1 workbench: %s", why_[0] ? why_ : "not the AC1 disc"); ac1wb_say(&wbui, "THAT ISN'T THE ARMORED CORE (AC1) DISC."); }
+                    last = SDL_GetTicksNS();
+                    continue;
+                }
+                garage_action ga = GA_NONE;
+                if (e.type == SDL_EVENT_KEY_DOWN) ga = key_action(e.key.scancode);
+                if (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) ga = button_action(e.gbutton.button);
+                wb_result = ac1wb_input(&wbui, ga);
                 continue;
             }
             if (mode == MODE_SAVELOC) {   /* DATA > SAVE LOCATION */
@@ -4334,7 +4407,8 @@ int main(int argc, char **argv) {
                     two_players = SDL_getenv("ACR_TWO") != NULL;
                     g_paint_on[2] = g_paint_on[3] = 0;
                 } else if (g_rogue_fight == 5) {   /* SPAR: a line on the SPAR page, nothing booked */
-                    ai_pilot_spar_over(&aui, res_);
+                    if (g_spar_back == MODE_AC1WB) ac1wb_test_over(&wbui, res_);   /* the AC1 workbench's TEST FIGHT */
+                    else ai_pilot_spar_over(&aui, res_);
                     g_net_paint_on[1] = 0;
                 } else rogue_fight_over(res_);
                 const int was_spar_ = g_rogue_fight == 5;
@@ -4343,7 +4417,7 @@ int main(int argc, char **argv) {
                 g_ai_mode = 0; g_autopilot = 0; g_plus2 = 0; human_plus = 0;
                 g_paint_on[0] = g_paint_on[1] = 0;
                 rogue_over_at = 0;
-                mode = was_spar_ ? MODE_AIPILOT : was_mission_ ? MODE_MISSIONS : was_arena_ ? MODE_ARENA : MODE_ROGUE;
+                mode = was_spar_ ? g_spar_back : was_mission_ ? MODE_MISSIONS : was_arena_ ? MODE_ARENA : MODE_ROGUE;
                 if (g_split_session && g_split_left[0]) {
                     /* The picker left (the fight ran on their save): both back to their hubs. */
                     g_split_coop = 0;
@@ -4388,7 +4462,10 @@ int main(int argc, char **argv) {
                 if (disc_pick_local(picked, &keep, local, sizeof local, why, sizeof why)) {
                     const int kind = import_disc(window, local, dir, why, sizeof why);
                     disc_pick_close(&keep);
-                    if (kind) {
+                    if (kind == 3) {   /* AC1: only its ranking, beside the rest (nothing to restart) */
+                        ac1wb_reload();
+                        garage_say(&gui, "ARMORED CORE (AC1)'S RAVEN RANKING IMPORTED.");
+                    } else if (kind) {
                         show_message(window, kind == 2 ? "PROJECT PHANTASMA RE-IMPORTED.\n\nYOUR SAVES ARE KEPT.\n\nTHE GAME WILL NOW CLOSE: START IT AGAIN."
                                                        : "MASTER OF ARENA RE-IMPORTED.\n\nYOUR SAVES ARE KEPT.\n\nTHE GAME WILL NOW CLOSE: START IT AGAIN.");
                         SDL_Delay(4000);
@@ -4581,8 +4658,11 @@ int main(int argc, char **argv) {
              * has no ladder, record, Community Arena list or rankings, and
              * is offered only outside split screen / two hubs. */
             g_spar_go = 0;
-            if (mode != MODE_AIPILOT) { /* left the page meanwhile */ }
-            else if (g_hubs2 || g_split_session || g_net) ai_pilot_say(&aui, "SPAR: NOT IN A SPLIT SCREEN OR ONLINE SESSION.");
+            if (mode != g_spar_back) { /* left the page meanwhile */ }
+            else if (g_hubs2 || g_split_session || g_net) {
+                if (mode == MODE_AC1WB) ac1wb_say(&wbui, "TEST FIGHT: NOT IN A SPLIT SCREEN OR ONLINE SESSION.");
+                else ai_pilot_say(&aui, "SPAR: NOT IN A SPLIT SCREEN OR ONLINE SESSION.");
+            }
             else {
                 const rogue_fight *sf = ai_pilot_spar_fight();
                 memset(g_fight_emblem, 0, sizeof g_fight_emblem);
@@ -5007,7 +5087,39 @@ int main(int argc, char **argv) {
             if (d == GA_NONE) d = script_action();
             const int ar_ = ai_pilot_input(&aui, d);
             if (ar_ == AIP_LEAVE) mode = 0;
-            else if (ar_ == AIP_SPAR_GO) g_spar_go = 1;
+            else if (ar_ == AIP_SPAR_GO) { g_spar_go = 1; g_spar_back = MODE_AIPILOT; }
+        }
+        if (mode == MODE_AC1WB) {   /* the AC1 workbench (ac1_workbench.h) */
+            if (wb_result == AC1WB_STAY && !wbui.editing) {
+                garage_action d = pad_direction(pads[0], SDL_GetTicks());
+                if (d == GA_NONE) d = script_action();
+                wb_result = ac1wb_input(&wbui, d);
+            }
+            if (wb_result == AC1WB_LEAVE) { mode = 0; gui.screen = 0; }
+            else if (wb_result == AC1WB_TEST_GO) { g_spar_go = 1; g_spar_back = MODE_AC1WB; }
+            else if (wb_result == AC1WB_IMPORT) { disc_pick_open(window); g_ac1_picking = 1; }
+            else if (wb_result == AC1WB_CHANGED) {   /* FLY AS / STOP: the garage's AC changed */
+                int fitted[SLOT_COUNT];
+                hangar_parts(fitted);
+                if (demo_load(dir, fitted, &ac_data[0], err, sizeof err)) memcpy(parts, fitted, sizeof fitted);
+                hangar_autosave();   /* (the save keeps the player's own garage: hangar_save) */
+            }
+            if (g_ac1_picking) {
+                char picked[2048];
+                const int pick = disc_pick_poll(picked, sizeof picked);
+                if (pick) g_ac1_picking = 0;
+                if (pick == 1) {
+                    disc_pick_file keep;
+                    char local[1200], why[600] = "";
+                    if (disc_pick_local(picked, &keep, local, sizeof local, why, sizeof why)) {
+                        const int kind = import_disc(window, local, dir, why, sizeof why);
+                        disc_pick_close(&keep);
+                        if (kind == 3) { ac1wb_reload(); ac1wb_open(&wbui); ac1wb_say(&wbui, "AC1'S RAVEN RANKING IMPORTED."); }
+                        else { SDL_Log("ac1 workbench: %s", why[0] ? why : "not the AC1 disc"); ac1wb_say(&wbui, "THAT ISN'T THE ARMORED CORE (AC1) DISC."); }
+                    } else ac1wb_say(&wbui, "THE DISC COULD NOT BE OPENED.");
+                    last = SDL_GetTicksNS();
+                }
+            }
         }
         if (missions_take_save()) hangar_autosave();   /* MoA: a mail read or arrived, the end of the game */
         if (mode == MODE_MAIL) {
@@ -5025,6 +5137,14 @@ int main(int argc, char **argv) {
             if (pw < 1 || ph < 1) { SDL_Delay(10); continue; }
             acr_render_begin(pw, ph, 18, 22, 28);
             ai_pilot_draw(&aui, acr_render_hud(0, 0, pw, ph));
+            MENU_PRESENT();
+        }
+        if (mode == MODE_AC1WB) {
+            int pw = 0, ph = 0;
+            SDL_GetWindowSizeInPixels(window, &pw, &ph);
+            if (pw < 1 || ph < 1) { SDL_Delay(10); continue; }
+            acr_render_begin(pw, ph, 18, 22, 28);
+            ac1wb_draw(&wbui, acr_render_hud(0, 0, pw, ph));
             MENU_PRESENT();
         }
         if (mode == MODE_UPDATE) {
@@ -5144,6 +5264,11 @@ int main(int argc, char **argv) {
             if (gcmd == GC_MISSIONS) { missions_open(); mode = MODE_MISSIONS; }
             if (gcmd == GC_MAIL) { missions_mail_check(); mail_open(&mui); mode = MODE_MAIL; }
             if (gcmd == GC_AI_PILOT) { ai_pilot_open(&aui, &g_hangar); mode = MODE_AIPILOT; }
+            if (gcmd == GC_AC1_WORKBENCH) {   /* the AC1 workbench: one player, on this PC only */
+                if (g_hubs2 || g_split_session || g_net || g_save_slot != 0)
+                    garage_say(&gui, "THE AC1 WORKBENCH: NOT IN A SPLIT SCREEN OR ONLINE SESSION.");
+                else { ac1wb_open(&wbui); mode = MODE_AC1WB; }
+            }
             if (gcmd == GC_CONTROLS) { controls_open(&cui); mode = MODE_CONTROLS; }
             if (gcmd == GC_VIDEO || gcmd == GC_AUDIO || gcmd == GC_AI) {
                 settings_open(&sui, gcmd == GC_AI ? SETTINGS_PAGE_AI : gcmd == GC_AUDIO);
@@ -6394,6 +6519,11 @@ int main(int argc, char **argv) {
                 ai_pilot_fight_step(&battle, in2, act, battle.step_ms, !(round_over || ready_), g_stage_on ? g_stage.half : ARENA);
                 acr_gen1_battle_step(&battle, in2, act);
                 if (g_rank) ++g_rank_steps;
+                /* AC1 workbench: UNLIMITED EN for player 1, never while recorded */
+                if (ac1wb_unlimited_en() && wb_extras_ok() && !ai_pilot_recording(0) && battle.f[0].def) {
+                    battle.f[0].ac.energy = battle.f[0].def->stats.energy_capacity;
+                    battle.f[0].ac.drained = 0;
+                }
                 if (g_gen2_link_live)
                     acr_gen2_link_step(&g_gen2_link, &battle.f[1].ac, &gen2_in, g_tick_rate > 0 ? g_tick_rate : 22,
                                        battle.stage, g_stage_on ? g_stage.half : ARENA);
@@ -6611,6 +6741,8 @@ int main(int argc, char **argv) {
                 const int arena_kind_ = ak_ == 2 ? ACR_GEN1_REC_COMMUNITY : ak_ == 3 ? ACR_GEN1_REC_EX : ACR_GEN1_REC_ARENA;
                 if (g_rogue_fight == 2) af_.kind = arena_kind_;                  /* the Arena (solo, split screen or online co-op) */
                 else if (!g_rogue_fight && (g_split_vs || (g_net && two_players))) af_.kind = ACR_GEN1_REC_VS;   /* versus */
+                else if (!g_rogue_fight && !two_players && !g_net && ac1wb_flying() >= 0)
+                    af_.kind = ACR_GEN1_REC_VS;   /* AC TEST, flying as an AC1 Raven (ac1_workbench.h): recorded for it */
             }
             if (af_.kind) {
                 /* fighter 0 is the save in the garage; split screen's other

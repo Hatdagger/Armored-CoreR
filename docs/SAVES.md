@@ -10,6 +10,8 @@ Saves, settings, Arena and Rogue Arena progress, mail, controls, emblems and the
 | Linux / Steam Deck | `~/.local/share/Hatdagger/Armored-CoreR/` | `import/` next to the game |
 | Android | the app's private storage (`/data/data/io.github.hatdagger.armoredcorer/files/`) | inside the same folder |
 
+The owner's AC1 workbench (`docs/AC1-WORKBENCH.md`) keeps its Ravens in `ac1-workbench/` in the same folder.
+
 `ACR_PREF_DIR` overrides all of these (the ACR Ranker's fight copies, tests).
 
 ## Portable Windows (2026-12-04)

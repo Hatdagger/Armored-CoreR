@@ -10,6 +10,9 @@
  *               grid each, emblem n with its own 16 colours in CLUT row n)
  *   "a:A:R"     arena A's opponent at disc rank R (arena/<AA-name>/<RR>-emblem.tim)
  *   "u:NAME"    the player's own picture, <pref>/emblems/NAME.png
+ *   "c:N"       AC1's sheet emblem N (0..47, MENU_TIM 8-10 of the AC1 import,
+ *               ac1/unpacked; 32-45 the ranked Ravens'), the AC1 workbench's
+ *   "p:N"       Project Phantasma's sheet emblem N (pp/unpacked; 0 "RN")
  * The disc's 64 x 64 pictures are scaled up 4x with Scale2x twice, which
  * keeps pixel-art edges sharp. Imported pictures are cut to the middle
  * square and resized. */

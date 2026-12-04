@@ -102,6 +102,21 @@ static void sample_path(int n, char *path, size_t size) {
     SDL_snprintf(path, size, "%s/unpacked/GG/MS/MENU_TIM/%03d.bin", g_import, 8 + n / 16);
 }
 
+/* Other discs' emblem sheets, the same 4 x 4 grids (AC1 workbench,
+ * 2026-12-04): "c:N" AC1's MENU_TIM 8-10 (32-45 the ranked Ravens'),
+ * "p:N" Project Phantasma's (0 the Ravens' Nest "RN"). 0..47. */
+static int sheet_path(char kind, int n, char *path, size_t size) {
+    if (n < 0 || n >= 48) return 0;
+    SDL_snprintf(path, size, "%s/%s/unpacked/GG/MS/MENU_TIM/%03d.bin", g_import, kind == 'c' ? "ac1" : "pp", 8 + n / 16);
+    return 1;
+}
+static uint32_t sheet_load(char kind, int n) {
+    char path[1200];
+    if (!sheet_path(kind, n, path, sizeof path)) return 0;
+    const int s = n % 16;
+    return load_tim_block(path, (s % 4) * 64, (s / 4) * 64, s);
+}
+
 static uint32_t sample_load(int n) {
     char path[1200];
     sample_path(n, path, sizeof path);
@@ -198,6 +213,8 @@ uint32_t emblem_texture(const char *id) {
         tex = arena_load(a, r);
     } else if (id[0] == 'u' && id[1] == ':') {
         tex = user_load(id + 2);
+    } else if ((id[0] == 'c' || id[0] == 'p') && id[1] == ':') {
+        tex = sheet_load(id[0], SDL_atoi(id + 2));
     }
     if (g_cache_n == CACHE) g_cache_n = 0;   /* full: start over (textures stay; rare) */
     SDL_strlcpy(g_cache[g_cache_n].id, id, EMBLEM_ID_MAX);
@@ -219,6 +236,10 @@ int emblem_pixels(const char *id, uint8_t *rgba) {
     if (id[0] == 'a' && id[1] == ':' && SDL_sscanf(id + 2, "%d:%d", &a, &r) == 2)
         return arena_path(a, r, path, sizeof path) && read_tim_block(path, 0, 0, 0, rgba) ? 64 * 64 : 0;
     if (id[0] == 'u' && id[1] == ':') return user_read(id + 2, rgba) ? EMBLEM_SIZE * EMBLEM_SIZE : 0;
+    if ((id[0] == 'c' || id[0] == 'p') && id[1] == ':') {
+        const int n = SDL_atoi(id + 2), s = n % 16;
+        return sheet_path(id[0], n, path, sizeof path) && read_tim_block(path, (s % 4) * 64, (s / 4) * 64, s, rgba) ? 64 * 64 : 0;
+    }
     return 0;
 }
 

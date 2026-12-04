@@ -10,6 +10,7 @@
 #include "acr_sfx_moa.h"
 #include "acr_arena_moa.h"
 #include "acr_arena_pp.h"
+#include "acr_ac1_ranking.h"
 #include "acr_missions_moa.h"
 #include "acr_models_ac2.h"
 #include "acr_moa_region.h"
@@ -172,7 +173,7 @@ static int visit(void *ctx, const char *disc_path, uint32_t lba, uint32_t bytes,
 }
 
 /* Which game a disc is: its boot program's name. */
-typedef struct probe_ctx { int phantasma, moa, moa_jp; } probe_ctx;
+typedef struct probe_ctx { int phantasma, moa, moa_jp, ac1; } probe_ctx;
 static int probe_visit(void *ctx, const char *disc_path, uint32_t lba, uint32_t bytes, int is_dir) {
     probe_ctx *p = (probe_ctx *)ctx;
     (void)lba; (void)bytes;
@@ -184,6 +185,7 @@ static int probe_visit(void *ctx, const char *disc_path, uint32_t lba, uint32_t 
     if (strstr(up, "SLUS_006.70")) p->phantasma = 1;               /* Project Phantasma USA */
     if (strstr(up, "SLUS_010.30")) p->moa = 1;                      /* Master of Arena USA */
     if (strstr(up, "SLPS_018.55")) p->moa = p->moa_jp = 1;          /* Master of Arena Japan (2026-12-04) */
+    if (strstr(up, "SCUS_941.82")) p->ac1 = 1;                      /* Armored Core USA (2026-12-04) */
     return 1;
 }
 
@@ -238,6 +240,35 @@ static int import_phantasma(acr_disc *disc, const char *out_dir, acr_import_stat
     return export_pp_missions(out_dir, err, err_size) != 0;   /* its missions, once MoA's disc is in too */
 }
 
+/* Armored Core (AC1, 2026-12-04): only its Raven ranking (acr_ac1_ranking.h).
+ * Its two archives go to <out>/ac1/unpacked (AC1 shares every archive name
+ * with Master of Arena, whose unpacked/ it would otherwise overwrite). */
+static int visit_ac1(void *ctx, const char *disc_path, uint32_t lba, uint32_t bytes, int is_dir) {
+    if (is_dir) return 1;
+    char up[64];
+    size_t n = 0;
+    for (const char *q = disc_path; *q && n + 1 < sizeof up; ++q) up[n++] = (char)toupper((unsigned char)*q);
+    up[n] = 0;
+    if (!strstr(up, "GG/COM/FDAT.T") && !strstr(up, "GG/MS/MENU_TIM.T")) return 1;
+    return visit(ctx, disc_path, lba, bytes, is_dir);
+}
+static int import_ac1(acr_disc *disc, const char *out_dir, acr_import_stats *stats, char *err, size_t err_size) {
+    char ac1[ACR_PATH_MAX];
+    snprintf(ac1, sizeof ac1, "%s/" ACR_AC1_FOLDER, out_dir);
+    if (!make_dirs(ac1, 1)) { set_err(err, err_size, "cannot create", ac1); return 0; }
+    import_ctx c = { disc, ac1, stats, err, err_size, 1 };
+    if (!acr_iso_walk(disc, visit_ac1, &c)) {
+        if (err && !err[0]) set_err(err, err_size, "the disc's file system could not be read", NULL);
+        return 0;
+    }
+    char unpacked[ACR_PATH_MAX + 16], file[ACR_PATH_MAX + 16];
+    snprintf(unpacked, sizeof unpacked, "%s/unpacked", ac1);
+    snprintf(file, sizeof file, "%s/ranking.toml", ac1);
+    if (!acr_export_ac1_ranking(unpacked, file, &stats->ac1_ravens, err, err_size)) return 0;
+    stats->ac1 = 1;
+    return 1;
+}
+
 static int import_disc(const char *disc_path, const char *out_dir, acr_import_stats *stats,
                        int archives_only, char *err, size_t err_size) {
     acr_disc disc;
@@ -249,8 +280,14 @@ static int import_disc(const char *disc_path, const char *out_dir, acr_import_st
         acr_disc_close(&disc);
         return ok;
     }
-    probe_ctx probe_kind = { 0, 0, 0 };
+    probe_ctx probe_kind = { 0, 0, 0, 0 };
     acr_iso_walk(&disc, probe_visit, &probe_kind);
+    if (probe_kind.ac1 && !probe_kind.moa && !probe_kind.phantasma) {
+        const int ok = make_dirs(out_dir, 1) && import_ac1(&disc, out_dir, stats, err, err_size);
+        if (!ok && err && !err[0]) set_err(err, err_size, "cannot create", out_dir);
+        acr_disc_close(&disc);
+        return ok;
+    }
     if (probe_kind.phantasma && !probe_kind.moa) {
         if (!make_dirs(out_dir, 1)) {
             acr_disc_close(&disc);
@@ -338,7 +375,7 @@ int acr_disc_is_phantasma(const char *disc_path) {
     acr_disc disc;
     char err[256];
     if (!acr_disc_open(&disc, disc_path, err, sizeof err)) return -1;
-    probe_ctx p = { 0, 0, 0 };
+    probe_ctx p = { 0, 0, 0, 0 };
     acr_iso_walk(&disc, probe_visit, &p);
     acr_disc_close(&disc);
     return p.phantasma && !p.moa;

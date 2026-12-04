@@ -48,6 +48,7 @@ typedef enum garage_command {
     GC_SPLIT_SCREEN_NEXT, /* MULTIPLAYER > SCREENS (split screen): player 2's next monitor choice */
     GC_SPLIT_SOUND_NEXT,  /* MULTIPLAYER > SOUND (split screen): the next sound split choice */
     GC_AI_PILOT,    /* GARAGE > AI PILOT: AI pilot training (ai_pilot.h) */
+    GC_AC1_WORKBENCH, /* ARENA > ARMORED CORE with the AC1 workbench on (ac1_workbench.h) */
     GC_QUIT         /* SYSTEM > EXIT GAME (in a Rogue Arena run: back to its hub) */
 } garage_command;
 
