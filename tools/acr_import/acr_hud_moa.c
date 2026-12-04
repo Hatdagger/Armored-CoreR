@@ -1,4 +1,5 @@
 #include "acr_hud_moa.h"
+#include "acr_moa_region.h"
 #include "acr_models_moa.h"
 
 #include <stdint.h>
@@ -157,7 +158,7 @@ static int export_atlas(const char *unpacked_dir, const char *out_dir) {
     size_t n = 0;
     uint8_t *vs = read_all(path, &n);
     if (!vs) return 1;
-    const size_t at = 0x80091A28u - 0x80050DD8u;
+    const size_t at = acr_moa_engine_off(209, 0x80091A28u);   /* US address, moved for the disc */
     int ok = 1;
     if (at + 297 * 12 <= n) {
         snprintf(path, sizeof path, "%s/sprites.txt", out_dir);
@@ -203,7 +204,7 @@ static int export_atlas(const char *unpacked_dir, const char *out_dir) {
      *       its model (+6) and scale (+2); the spawner 0x8008E6F8 draws
      *       records 6, 7, 11 and 12 as rigid models at that scale (pool
      *       kind 4), the others posed (kind 0: no scale) */
-    const size_t ft = 0x80093114u - 0x80050DD8u, ct = 0x80092C20u - 0x80050DD8u;
+    const size_t ft = acr_moa_engine_off(209, 0x80093114u), ct = acr_moa_engine_off(209, 0x80092C20u);
     if (ok && ft + 13 * 40 <= n && ct + 20 * 36 <= n) {
         snprintf(path, sizeof path, "%s/shots.txt", out_dir);
         FILE *f = fopen(path, "wb");
