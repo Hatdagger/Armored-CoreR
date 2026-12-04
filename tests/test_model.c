@@ -26,7 +26,11 @@ static const char k_anims[] =
     "frame 1\n  node 3 rot 0 0 1024\nframe 2\n  node 3 rot zero pos 5 0 0\n  node 99 rot 1 2 3\n"
     "\naim 0\nrange rest -1024 0 0 min -2844 -682 -795 max 682 909 795\n"
     "joint 3 rest -1024 0 0 neg 2304 0 582 pos 3277 0 582\njoint 99 rest 0 0 0 neg 0 0 0 pos 0 0 0\n"
-    "\naim 1\nrange rest 512 0 0 min 512 0 0 max 512 0 0\njoint 3 rest 512 0 0 neg 0 0 0 pos 0 0 0\n";
+    "\naim 1\nrange rest 512 0 0 min 512 0 0 max 512 0 0\njoint 3 rest 512 0 0 neg 0 0 0 pos 0 0 0\n"
+    /* a firing layer shaped like set 0's rifle kick (steps), one out of range */
+    "\nlayer 0\njoints 3 99\nlast_tick 7\nframes 4\nhold 1 2 4\nframe 0\nframe 1\n  node 3 rot 112 0 0\n"
+    "frame 2\n  node 3 rot -226 0 0 pos 0 4 0\nframe 3\n  node 3 rot 113 0 0 pos 0 -4 0\n"
+    "\nlayer 9\njoints 3\nframes 1\nhold\nframe 0\n  node 3 rot 5 5 5\n";
 
 static const char k_mtl[] =
     "# made up\nnewmtl arms\nKd 1 1 1\nmap_Kd texture.png\n\nnewmtl rgb-FF0000-semi\nKd 1.0000 0.0000 0.0000\nd 0.5\n"
@@ -159,6 +163,51 @@ int main(int argc, char **argv) {
         acr_aim_apply(&ast, &sk, &as, -1, level, 1.0f, &pose);
     }
     CHECK(pose.rot[1][1] == 1024 && pose.own_rot[1] == 0 && !ast.easing[1]);  /* the animation's again */
+    /* ---- the firing layer: steps from where the joint is drawn, the next
+     * key blended in by the tick, over the aim; then it eases back ---- */
+    CHECK(as.layer[0].count == 1 && as.layer[0].node[0] == 1);                /* node 99 left out */
+    CHECK(as.layer[0].anim.frames == 4 && as.layer[0].anim.ticks == 7);
+    CHECK(as.layer[1].count == 0 && as.anim[5].frames == 3);                  /* layer 9 skipped, animations kept */
+    float lr[ACR_SKEL_MAX_NODES][3], lp[ACR_SKEL_MAX_NODES][3];
+    CHECK(acr_layer_steps(&as, 0, 0.0f, lr, lp) && NEAR(lr[1][0], 0));
+    CHECK(acr_layer_steps(&as, 0, 0.5f, lr, lp) && NEAR(lr[1][0], 56));
+    CHECK(acr_layer_steps(&as, 0, 1.0f, lr, lp) && NEAR(lr[1][0], 112));
+    CHECK(acr_layer_steps(&as, 0, 2.0f, lr, lp) && NEAR(lr[1][0], -1) && NEAR(lp[1][1], 2));
+    CHECK(acr_layer_steps(&as, 0, 3.0f, lr, lp) && NEAR(lr[1][0], -114) && NEAR(lp[1][1], 4));
+    CHECK(acr_layer_steps(&as, 0, 5.0f, lr, lp) && NEAR(lr[1][0], -57.5f));
+    CHECK(acr_layer_steps(&as, 0, 9.0f, lr, lp) && NEAR(lr[1][0], -1) && NEAR(lp[1][1], 0));
+    CHECK(!acr_layer_steps(&as, 1, 1.0f, lr, lp) && !acr_layer_steps(&as, -1, 1.0f, lr, lp));
+    acr_aim_reset(&ast);
+    acr_pose_play(&sk, &as, 0, 0, &pose);
+    acr_aim_apply(&ast, &sk, &as, 0, level, 0.0f, &pose);                   /* aimed level: -1024, own */
+    acr_aim_layer(&ast, &sk, &as, -1, 0.0f, &pose);
+    CHECK(pose.rot[1][0] == -1024 && pose.own_rot[1] == 1);
+    /* fired on a level frame; later frames aim up, but the layer's joint
+     * holds its base: 6.5 ticks = -114 + 113 x 3.5 / 4 = -15 */
+    const float lt[5] = { 0.0f, 1.0f, 3.0f, 6.5f, 3.0f };
+    const int16_t lwant[5] = { -1024, -1024 + 112, -1024 - 114, -1024 - 15, -1024 - 114 };
+    for (int k = 0; k < 5; ++k) {
+        if (k == 4) acr_aim_reset(&ast);                                       /* (again, to end at the peak) */
+        acr_pose_play(&sk, &as, 0, 0, &pose);
+        acr_aim_apply(&ast, &sk, &as, 0, k && k < 4 ? up : level, k == 4 ? 0.0f : 1.0f, &pose);
+        acr_aim_layer(&ast, &sk, &as, 0, lt[k], &pose);
+        CHECK(pose.rot[1][0] == lwant[k] && pose.own_rot[1] == 1);
+    }
+    acr_pose_play(&sk, &as, 0, 0, &pose);
+    acr_aim_apply(&ast, &sk, &as, 0, level, 1.0f, &pose);
+    acr_aim_layer(&ast, &sk, &as, -1, 0.0f, &pose);                          /* over: eases back, 1/8 a tick */
+    CHECK(pose.rot[1][0] == -1124);                                           /* -1138 + 114 / 8 (beyond the 64 snap) */
+    acr_pose_play(&sk, &as, 0, 0, &pose);
+    acr_aim_apply(&ast, &sk, &as, 0, level, 1.0f, &pose);
+    acr_aim_layer(&ast, &sk, &as, 0, 1.0f, &pose);                           /* a new shot: from where it's drawn */
+    CHECK(ast.layer_rot[1][0] > -1124 && ast.layer_rot[1][0] < -1024);
+    CHECK(pose.rot[1][0] == ast.layer_rot[1][0] + 112);
+    for (int k = 0; k < 60; ++k) {
+        acr_pose_play(&sk, &as, 0, 0, &pose);
+        acr_aim_apply(&ast, &sk, &as, 0, level, 1.0f, &pose);
+        acr_aim_layer(&ast, &sk, &as, -1, 0.0f, &pose);
+    }
+    CHECK(pose.rot[1][0] == -1024);                                           /* back on the aim */
     int16_t ang[3];
     const float quarter[9] = { 0, 0, 1, 0, 1, 0, -1, 0, 0 };                 /* Ry(90) */
     acr_rot_angles(quarter, ang);

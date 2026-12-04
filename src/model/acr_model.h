@@ -65,8 +65,22 @@ typedef struct acr_aim_table {
     acr_aim_joint joint[ACR_AIM_MAX_JOINTS];
 } acr_aim_table;
 
+/* Firing layers (the AC's second animation layer, AC +0x6D; VS pose routine
+ * 0x80059624): a gun or cannon shot with a post-shot hold plays one over
+ * the animation and the aim. It takes its joints over from where they are
+ * drawn and adds its keys to that: every key is a step. 0 is the hand
+ * weapon's kick, 1 / 2 the left / right back unit's. */
+#define ACR_LAYER_MAX        4
+#define ACR_LAYER_MAX_JOINTS 16
+typedef struct acr_layer {
+    uint8_t count;                        /* joints; 0 = not in this set */
+    uint8_t node[ACR_LAYER_MAX_JOINTS];   /* indices into the skeleton */
+    acr_anim anim;                        /* its frames (keys: steps) */
+} acr_layer;
+
 typedef struct acr_anim_set {
     acr_aim_table aim[ACR_AIM_MAX];
+    acr_layer layer[ACR_LAYER_MAX];
     acr_anim anim[ACR_ANIM_MAX];          /* frames = 0: not in this set */
     acr_anim_frame *frame; uint32_t frame_count;
     acr_anim_key *key; uint32_t key_count;

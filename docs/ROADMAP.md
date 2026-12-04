@@ -407,7 +407,7 @@ the feel fixes, 2026-11-19): `docs/AI.md`, "Gen 1 brain". AC TEST can
 put an AI in the other AC (five presets, or a profile file) and can fly
 both ACs (AI against AI). The game's own arena AI is the next step there.
 
-Next for the look: the second animation layer (firing), aiming (the arms,
+Next for the look: the second animation layer (firing; drawn 2026-12-03), aiming (the arms,
 head and back weapons following the target), the kneel, the eight-way
 walk (the game has diagonal walking animations 3-6 and 16-19), and the
 other handler's rules for four-legged and caterpillar ACs (16-tick fades,

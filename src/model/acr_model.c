@@ -140,16 +140,18 @@ void acr_anim_set_free(acr_anim_set *set) {
 int acr_anim_set_parse(const char *text, const acr_skeleton *skel, acr_anim_set *out) {
     memset(out, 0, sizeof *out);
     uint32_t frame_cap = 0, key_cap = 0;
-    int cur = -1;
+    acr_anim *ca = NULL;            /* the animation or firing layer being read */
+    acr_layer *layer = NULL;
     acr_aim_table *aim = NULL;
     uint8_t holds[256];
     int hold_count = 0;
     for (const char *p = text; *p; ) {
-        const char *e = line_end(p), *s = skip_ws(p, e), *v;
+        const char *e = line_end(p), *s = skip_ws(p, e);
         long x[8];
         if (starts(s, e, "aim")) {
             /* aim N, then "range" and "joint" lines (acr_models_moa.c) */
-            cur = -1;
+            ca = NULL;
+            layer = NULL;
             aim = read_ints(s + 3, e, x, 1) == 1 && x[0] >= 0 && x[0] < ACR_AIM_MAX ? &out->aim[x[0]] : NULL;
             if (aim) memset(aim, 0, sizeof *aim);
         } else if (aim && starts(s, e, "range")) {
@@ -173,15 +175,34 @@ int acr_anim_set_parse(const char *text, const acr_skeleton *skel, acr_anim_set 
                     j->pos[i] = (int16_t)v[7 + i];
                 }
             }
-        } else if (starts(s, e, "anim")) {
-            if (read_ints(s + 4, e, x, 1) != 1 || x[0] < 0 || x[0] >= ACR_ANIM_MAX) goto fail;
+        } else if (starts(s, e, "anim") || starts(s, e, "layer")) {
+            const int is_layer = s[0] == 'l';
+            const int max = is_layer ? ACR_LAYER_MAX : ACR_ANIM_MAX;
             aim = NULL;
-            cur = (int)x[0];
-            out->anim[cur].first_frame = out->frame_count;
-            out->anim[cur].frames = 0;
-            out->anim[cur].ticks = 0;
+            layer = NULL;
+            if (read_ints(s + (is_layer ? 5 : 4), e, x, 1) != 1 || x[0] < 0 || x[0] >= max) {
+                if (!is_layer) goto fail;
+                ca = NULL;                                   /* a layer we have no room for: skipped */
+            } else {
+                if (is_layer) { layer = &out->layer[x[0]]; memset(layer, 0, sizeof *layer); ca = &layer->anim; }
+                else ca = &out->anim[x[0]];
+                ca->first_frame = out->frame_count;
+                ca->frames = 0;
+                ca->ticks = 0;
+            }
             hold_count = 0;
-        } else if (cur >= 0 && starts(s, e, "hold")) {
+        } else if (layer && starts(s, e, "joints")) {
+            /* the joints it takes over; one this skeleton lacks is left out */
+            const char *q = s + 6;
+            while (q < e) {
+                long v;
+                if (read_ints(q, e, &v, 1) != 1) break;
+                while (q < e && (*q == ' ' || *q == '\t')) ++q;
+                while (q < e && *q != ' ' && *q != '\t') ++q;
+                if (v >= 0 && v < 256 && skel->index_of[v] >= 0 && layer->count < ACR_LAYER_MAX_JOINTS)
+                    layer->node[layer->count++] = (uint8_t)skel->index_of[v];
+            }
+        } else if (ca && starts(s, e, "hold")) {
             hold_count = 0;
             for (const char *q = s + 4; q < e && hold_count < 256; ) {
                 if (*q >= '0' && *q <= '9') {
@@ -192,16 +213,15 @@ int acr_anim_set_parse(const char *text, const acr_skeleton *skel, acr_anim_set 
                     ++q;
                 }
             }
-        } else if (cur >= 0 && starts(s, e, "frame")) {
-            acr_anim *a = &out->anim[cur];
+        } else if (ca && starts(s, e, "frame")) {
             if (!grow((void **)&out->frame, &frame_cap, out->frame_count + 1, sizeof *out->frame)) goto fail;
             acr_anim_frame *f = &out->frame[out->frame_count++];
             f->first_key = out->key_count;
             f->keys = 0;
-            f->hold = a->frames < hold_count ? holds[a->frames] : 1;
-            if (a->frames + 1 < 65535) a->frames++;
-            if (a->frames > 1) a->ticks = (uint16_t)(a->ticks + out->frame[out->frame_count - 2].hold);
-        } else if (cur >= 0 && out->anim[cur].frames && starts(s, e, "node")) {
+            f->hold = ca->frames < hold_count ? holds[ca->frames] : 1;
+            if (ca->frames + 1 < 65535) ca->frames++;
+            if (ca->frames > 1) ca->ticks = (uint16_t)(ca->ticks + out->frame[out->frame_count - 2].hold);
+        } else if (ca && ca->frames && starts(s, e, "node")) {
             if (read_ints(s + 4, s + 4 + 6 < e ? s + 4 + 6 : e, x, 1) != 1) goto fail;
             if (x[0] < 0 || x[0] > 255 || skel->index_of[x[0]] < 0) { p = *e ? e + 1 : e; continue; }
             if (!grow((void **)&out->key, &key_cap, out->key_count + 1, sizeof *out->key)) goto fail;
@@ -234,7 +254,6 @@ int acr_anim_set_parse(const char *text, const acr_skeleton *skel, acr_anim_set 
             out->key_count++;
             out->frame[out->frame_count - 1].keys++;
         }
-        (void)v;
         p = *e ? e + 1 : e;
     }
     return 1;
