@@ -784,6 +784,26 @@ static void test_m10(void) {
     step(1);
     EXPECT(said(51));
 
+    /* The win: inside point 0's box, 49 held ticks, then film 0x200
+     * (skipped). Its lines 52-54 play first, the fight held, then COM 153
+     * (box 200) and the 100 end ticks (owner decision 2026-12-04). */
+    m10_setup();
+    step(60);
+    until_quiet();
+    m10_put(4692 + 1000, 13839, -183);                  /* strictly inside (z box -694..-182) */
+    step(1);
+    EXPECT(acr_gen1_mspec_frozen(&b));
+    step(49);
+    EXPECT(b.mission.run.radio == 52 && said(53) && said(54) && !said(153) && !b.mission.end_ticks);
+    EXPECT(acr_gen1_mspec_frozen(&b));
+    until_showing(53);
+    until_showing(54);
+    EXPECT(!said(153) && !b.mission.end_ticks && acr_gen1_mspec_frozen(&b));
+    until_showing(153);
+    EXPECT(b.mission.run.radio_box == 200 && b.mission.end_ticks && !(b.mission.flags & ACR_GEN1_MISSION_FAIL));
+    step(101);
+    EXPECT(b.mission.result == ACR_GEN1_MISSION_DONE);
+
     /* The indoor flyer over no floor (so its floor is the player's height,
      * 0): it closes in and, on average, keeps 128..384 above (it swings a
      * few hundred either way: nothing stops it here). */
@@ -1203,7 +1223,9 @@ int main(void) {
         step(48);
         EXPECT(!b.mission.end_ticks);
         step(1);                                           /* 49 ticks after entering (full spec, chat 4s) */
-        EXPECT(b.mission.end_ticks && !(b.mission.flags & ACR_GEN1_MISSION_FAIL) && said(153));
+        EXPECT(!b.mission.end_ticks && said(52) && !said(153));   /* the win film's lines first (test_m10) */
+        until_showing(153);
+        EXPECT(b.mission.end_ticks && !(b.mission.flags & ACR_GEN1_MISSION_FAIL));
         /* point_gone follows remove_point; a point the map doesn't have is never "gone". */
         static const char js[] =
             "{\"format\":\"acg1-mission-spec/1\",\"game\":\"moa\",\"slot\":9,\"name\":\"P\",\"detail\":\"full\","
