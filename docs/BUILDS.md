@@ -102,6 +102,9 @@ ac_name    = "BRAVO"
 
 ## The Community Arena (built 2026-12-01)
 
+(2026-12-03: AI pilot entries, `ACRARENA`, one per player, flown by the player's own trained pilot:
+`docs/AI-PILOT.md`. A player's entry replaces their shared builds in the arena list; share codes keep working.)
+
 Owner's plan, 2026-12-01: players UPLOAD builds through the owner's Cloudflare relay; the newest ones become a
 **Community Arena** that ships with each update.
 

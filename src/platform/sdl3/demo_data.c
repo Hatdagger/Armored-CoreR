@@ -257,6 +257,8 @@ static void read_weapon(int s, int part_no, const char *t, const char *e, const 
                         acr_gen1_weapon *w, fx_look *lk) {
     memset(w, 0, sizeof *w);
     SDL_strlcpy(w->name, name, sizeof w->name);
+    w->slot = (uint8_t)s;          /* AI pilot training keeps habits per weapon (acr_gen1_pilot.h) */
+    w->part = (uint8_t)part_no;
     {   /* presentation: how the shots look (fx.h) */
         memset(lk, 0, sizeof *lk);
         lk->family = (int8_t)get_int(t, e, "shot_family", FX_FAM_NONE);

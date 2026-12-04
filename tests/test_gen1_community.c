@@ -161,11 +161,113 @@ static void test_record(void) {
     EXPECT(!acr_gen1_community_record_read(&back, "") && back.beaten == 0 && back.wins == 0);
 }
 
-int main(void) {
+/* AI pilot entries (ACRARENA, 2026-12-03): written and read back; in the
+ * list beside older shared builds; flown by their own pilot; an older game
+ * still reads the build. The written entry is also the relay's test
+ * fixture (relay/fixtures/arena-entry.txt): the test fails if they differ,
+ * so the relay is tested against what the game sends. */
+static void test_arena_entry(const char *fixture) {
+    static acr_gen1_arena_entry e, back;
+    memset(&e, 0, sizeof e);
+    static char list[8192];
+    list[0] = 0;
+    entry(list, sizeof list, "K7QX-M2PD", 42, "PILOT AC", k_good, "0");
+    static acr_gen1_community s;
+    EXPECT(acr_gen1_community_read(&s, list, &g_cat) == 1);
+    e.b = s.e[0].b;
+    const uint8_t mid[6] = { 50, 50, 50, 50, 50, 50 };
+    acr_gen1_pilot_from_sliders(&e.pilot, mid, 50);
+    e.pilot.dist = 3300; e.pilot.waste = 15; e.pilot.open_ms = 1500; e.pilot.open_move = 1;
+    e.pilot.weapon[ACR_GEN1_PILOT_W_HAND] = (acr_gen1_pilot_weapon){ 1, 1, 2600, 12, 75 };
+    e.fights = 12;
+    e.rules = 35;
+    static char text[8192];
+    const size_t n = acr_gen1_arena_entry_write(&e, "0123456789abcdef", text, sizeof text);
+    EXPECT(n > 0 && n < sizeof text);
+    EXPECT(!strncmp(text, "ACRARENA 1\nplayer     = \"0123456789abcdef\"\n", 41));
+    EXPECT(strstr(text, "fights = 12\n") && strstr(text, "phrases = []\n") && strstr(text, "[pilot]\nformat = 1\n"));
+    EXPECT(strstr(text, "ACRBUILD 1\n") && strstr(text, "dist = 3300\n"));
+    {   /* one player line only (the build's own is left out) */
+        int players = 0;
+        for (const char *c = text; (c = strstr(c, "player")) != NULL; ++c) players += c == text || c[-1] == '\n';
+        EXPECT(players == 1);
+    }
+    EXPECT(acr_gen1_arena_entry_read(text, &back));
+    EXPECT(back.fights == 12 && back.rules == 35 && back.phrases == 0 && back.phrase_format == 0);
+    EXPECT(!memcmp(&back.pilot, &e.pilot, sizeof back.pilot));
+    EXPECT(back.b.id == 42 && !strcmp(back.b.ac_name, "PILOT AC") && !memcmp(back.b.fitted, e.b.fitted, sizeof e.b.fitted));
+    EXPECT(!acr_gen1_arena_entry_read("ACRARENA 2\n", &back));
+    {
+        static char bad[8192];
+        strcpy(bad, text);
+        char *pf = strstr(bad, "pilot_format = 1");
+        pf[15] = '7';
+        EXPECT(!acr_gen1_arena_entry_read(bad, &back));   /* a pilot format this game doesn't know */
+    }
+    if (fixture) {   /* the relay's fixture: the same text, player id and all */
+        FILE *f = fopen(fixture, "rb");
+        static char fx[8192];
+        size_t fn = f ? fread(fx, 1, sizeof fx - 1, f) : 0;
+        if (f) fclose(f);
+        fx[fn] = 0;
+        if (fn != n || memcmp(fx, text, n)) {
+            printf("relay fixture %s differs from what the game writes; the game writes:\n%s", fixture, text);
+            ++failures;
+        }
+    }
+
+    /* In the list (as the relay sends it: code first, no player line). */
+    static char rl[16384];
+    rl[0] = 0;
+    entry(rl, sizeof rl, "AAAA-BBBB", 7, "OLD BUILD", k_good, "");
+    {
+        size_t at = strlen(rl);
+        at += (size_t)snprintf(rl + at, sizeof rl - at, "code=PPPP-QQQQ\n");
+        for (const char *l = text; *l;) {
+            const char *eol = strchr(l, '\n');
+            const size_t len = eol ? (size_t)(eol - l) + 1 : strlen(l);
+            if (strncmp(l, "player", 6) && at + len < sizeof rl) { memcpy(rl + at, l, len); at += len; rl[at] = 0; }
+            l += len;
+        }
+        snprintf(rl + at, sizeof rl - at, "%%%%\n");
+    }
+    EXPECT(acr_gen1_community_read(&s, rl, &g_cat) == 2);
+    EXPECT(!s.e[0].pilot.present && !s.e[0].ai_entry && s.e[0].fights == 0);
+    EXPECT(s.e[1].pilot.present && s.e[1].ai_entry && s.e[1].fights == 12 && s.e[1].pilot.dist == 3300);
+    EXPECT(!strcmp(s.e[1].b.ac_name, "PILOT AC"));
+    EXPECT(s.e[0].fp != s.e[1].fp);
+    acr_gen1_rogue_foe f0, f1;
+    acr_gen1_community_foe(&s, 0, &f0);
+    acr_gen1_community_foe(&s, 1, &f1);
+    EXPECT(!f0.ai.pilot.present && strstr(f0.about, "SHARE CODE AAAA-BBBB"));
+    EXPECT(f1.ai.pilot.present && f1.ai.pilot.dist == 3300 && f1.ai.brain == ACR_GEN1_BRAIN_UTILITY);
+    EXPECT(strstr(f1.about, "SHARE CODE") == NULL && strstr(f1.about, "12 OF THEIR FIGHTS"));
+    {   /* the same entry with one number changed: another fingerprint */
+        static acr_gen1_community s2;
+        static char rl2[16384];
+        strcpy(rl2, rl);
+        char *d = strstr(rl2, "dist = 3300");
+        d[8] = '4';
+        EXPECT(acr_gen1_community_read(&s2, rl2, &g_cat) == 2);
+        EXPECT(s2.e[1].fp != s.e[1].fp && s2.e[0].fp == s.e[0].fp && s2.e[1].pilot.dist == 3400);
+    }
+    {   /* an entry whose pilot this game can't read: still in, balanced pilot */
+        static acr_gen1_community s3;
+        static char rl3[16384];
+        strcpy(rl3, rl);
+        char *pf = strstr(rl3, "pilot_format = 1");
+        pf[15] = '9';
+        EXPECT(acr_gen1_community_read(&s3, rl3, &g_cat) == 2);
+        EXPECT(s3.e[1].ai_entry && !s3.e[1].pilot.present);
+    }
+}
+
+int main(int argc, char **argv) {
     make_catalog();
     test_read();
     test_cap();
     test_record();
+    test_arena_entry(argc > 1 ? argv[1] : NULL);
     if (failures) { printf("%d failure(s)\n", failures); return 1; }
     printf("gen1 community: all passed\n");
     return 0;

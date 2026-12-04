@@ -2,6 +2,35 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-03: AI pilot training, step 1: opt-in, recording your fights, pilot entries
+
+**Why.** Owner's AI pilot training plan (`docs/AI-PILOT.md`, project doc `claude/ai-training-mode.md`), chat 1
+of 5: the foundation and the recording. Your own versus and Arena fights can now train an AI pilot (opt-in,
+GARAGE > AI PILOT); the pilot itself is fitted in the next step.
+
+**What changed.**
+- Hard (utility) brain: decides with a pilot profile (`acr_gen1_pilot.{h,c}`) instead of the sliders directly.
+  A profile without a pilot gets the numbers its sliders always meant, so every existing opponent and
+  Community Arena build plays exactly as before (checked: six fights against fingerprints from before, and 36
+  rank fights the same to the step). New habits (slow missile reaction, sight delay, wasted shots, overdrains,
+  AP pushes, retreat, cover, an opening routine, per-weapon distance / choice / keenness) are all off at 0.
+  Weapons now carry their slot and part (`acr_gen1_weapon.slot / .part`).
+- Per-fight summary (format 1, frozen) and its recorder (`acr_gen1_rec_*`); `ai_pilot.c` records versus and
+  Arena fights (not Rogue Arena, missions, AC TEST, rankings), counts finished fights (a win or a loss, 15 s or
+  more), shows REC, and keeps the newest 100 summaries per save in `ai-pilot/<save>.toml`.
+- GARAGE > AI PILOT: OPT IN / NO THANKS the first time, then TRAINING x / 10 and what was seen so far.
+  NO THANKS moves it to SYSTEM > AI PILOT TRAINING (ON / OFF).
+- Community Arena entries (`ACRARENA 1`: build + pilot + phrase slots + fight count) are read and flown with
+  their pilot (arena and rankings); their profile shows no share code. The ranker re-fights an entry that
+  changed under its code (`ranker/builds.txt`).
+- Relay: `POST /v1/arena` (one entry per player, refused under 10 fights or out-of-range numbers); a player's
+  entry replaces their older shared builds in the arena list; entries have no share code. Needs a redeploy.
+
+**Way back.** Revert this PR. Game only: the old brain code comes back with the same play. The relay keeps
+working with an older game (entries carry their build); to take the relay back, deploy the previous
+`relay/worker.js` (the added `kind` column is ignored by it, and entries then show as plain builds).
+`ai-pilot/` files left in the save folder are harmless.
+
 ## 2026-12-03: 10 more stages everywhere, 3 more in versus; pickers by preview, at the disc's angles
 
 **Why.** Owner: add Project Phantasma's and more of Master of Arena's stages to the Arena, Rogue Arena and
