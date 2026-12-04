@@ -1,6 +1,7 @@
 #include "acr_gen1_community.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "acr_gen1_ai.h"
@@ -85,13 +86,15 @@ int acr_gen1_community_read(acr_gen1_community *out, const char *text, const acr
             stop = next;
             if (!*stop) { p = stop; break; }
         }
-        /* its code line and the build that follows */
+        /* its code line and the build that follows (an AI pilot entry has
+         * its ACRARENA part before the build) */
         char code[ACR_GEN1_COMMUNITY_CODE] = "";
-        const char *build = NULL;
+        const char *build = NULL, *arena_part = NULL;
         for (const char *l = start; l < stop;) {
             const char *eol = memchr(l, '\n', (size_t)(stop - l));
             const char *le = eol ? eol : stop;
             if (!code[0]) read_code(l, le, code);
+            if (!build && !arena_part && !strncmp(l, "ACRARENA", 8)) arena_part = l;
             if (!build && !strncmp(l, "ACRBUILD", 8)) build = l;
             l = eol ? eol + 1 : stop;
         }
@@ -111,6 +114,37 @@ int acr_gen1_community_read(acr_gen1_community *out, const char *text, const acr
         acr_gen1_community_entry *e = &out->e[out->count++];
         memcpy(e->code, code, sizeof e->code);
         e->b = b;
+        memset(&e->pilot, 0, sizeof e->pilot);
+        e->fights = 0;
+        e->ai_entry = 0;
+        memset(&e->profile, 0, sizeof e->profile);
+        {   /* the entry's fingerprint: its whole text */
+            uint32_t h = 2166136261u;
+            for (const char *q = arena_part ? arena_part : build; q < stop; ++q)
+                if (*q != '\r') h = (h ^ (uint8_t)*q) * 16777619u;
+            e->fp = h;
+        }
+        if (arena_part) {
+            /* the player's trained pilot; one this game can't read (a newer
+             * format) flies as the balanced pilot, like an older entry */
+            const size_t alen = (size_t)(stop - arena_part);
+            if (alen < sizeof chunk) {
+                memcpy(chunk, arena_part, alen);
+                chunk[alen] = 0;
+                static acr_gen1_arena_entry ae;
+                if (acr_gen1_arena_entry_read(chunk, &ae)) {
+                    e->pilot = ae.pilot;
+                    e->fights = ae.fights;
+                    /* its written profile: only picks this game's own list
+                     * would make for that pilot (else the plain line) */
+                    if (ae.phrase_format == ACR_GEN1_PROFILE_FORMAT && acr_gen1_profile_check(&ae.pilot, ae.phrase, ae.phrases)) {
+                        e->profile.n = ae.phrases;
+                        memcpy(e->profile.phrase, ae.phrase, sizeof e->profile.phrase);
+                    }
+                }
+            }
+            e->ai_entry = 1;
+        }
         if (!e->b.ac_name[0]) strcpy(e->b.ac_name, "UNNAMED");
         if (!e->b.pilot_name[0]) strcpy(e->b.pilot_name, "RAVEN");
     }
@@ -159,12 +193,106 @@ void acr_gen1_community_foe(const acr_gen1_community *s, int i, acr_gen1_rogue_f
         }
     acr_gen1_ai_preset(&out->ai, ACR_GEN1_AI_BALANCED);
     out->ai.brain = ACR_GEN1_BRAIN_UTILITY;   /* the older hard AI (owner, 2026-12-01), always: Community Arena and any made-up arenas we add fly our own AI */
+    out->ai.pilot = e->pilot;                 /* an AI pilot entry: the player's own trained pilot (2026-12-03) */
     snprintf(out->pilot, sizeof out->pilot, "%s", e->b.pilot_name);
     snprintf(out->ac, sizeof out->ac, "%s", e->b.ac_name);
-    snprintf(out->about, sizeof out->about,
-             "A PLAYER'S AC FROM THE COMMUNITY, FLOWN BY THE HARD AI. SHARE CODE %s: GARAGE > ASSEMBLY > BUILDS > IMPORT TO TRY IT YOURSELF.",
-             e->code);
+    /* No share codes in the arena (owner, 2026-12-03): an AI pilot entry
+     * shows its written profile, an older shared build a plain line. */
+    if (e->ai_entry && e->profile.n)
+        acr_gen1_profile_text(e->profile.phrase, e->profile.n, out->about, sizeof out->about);
+    else if (e->ai_entry && e->fights)
+        snprintf(out->about, sizeof out->about,
+                 "A PLAYER'S OWN AI PILOT, TRAINED ON %u OF THEIR FIGHTS, FLYING THE AC THEY PICKED.", (unsigned)e->fights);
+    else if (e->ai_entry)
+        snprintf(out->about, sizeof out->about, "A PLAYER'S OWN AI PILOT, FLYING THE AC THEY PICKED.");
+    else
+        snprintf(out->about, sizeof out->about, "A PLAYER'S AC FROM THE COMMUNITY, FLOWN BY THE HARD AI.");
     out->prize_part = 255;
+}
+
+/* ---- the Community Arena entry ---- */
+
+size_t acr_gen1_arena_entry_write(const acr_gen1_arena_entry *e, const char *player, char *buf, size_t size) {
+    static char tmp[8192];
+    size_t n = 0;
+    if (size) buf[0] = 0;
+    int w = snprintf(buf, size,
+                     "ACRARENA %d\nplayer     = \"%s\"\npilot_format = %d\nphrase_format = %d\nrules = %d\nfights = %u\nphrases = [",
+                     ACR_GEN1_ARENA_ENTRY_FORMAT, player ? player : "", ACR_GEN1_PILOT_FORMAT, e->phrase_format, e->rules,
+                     (unsigned)e->fights);
+    if (w < 0) return 0;
+    n = (size_t)w;
+    for (int i = 0; i < e->phrases && i < ACR_GEN1_ARENA_PHRASES; ++i) {
+        w = snprintf(n < size ? buf + n : NULL, n < size ? size - n : 0, i ? ", %u" : "%u", (unsigned)e->phrase[i]);
+        if (w > 0) n += (size_t)w;
+    }
+    w = snprintf(n < size ? buf + n : NULL, n < size ? size - n : 0, "]\n[pilot]\n");
+    if (w > 0) n += (size_t)w;
+    acr_gen1_pilot pl = e->pilot;
+    acr_gen1_pilot_clamp(&pl);
+    const size_t pn = acr_gen1_pilot_write(&pl, tmp, sizeof tmp);
+    if (pn < sizeof tmp) {
+        if (n + pn < size) memcpy(buf + n, tmp, pn + 1);
+        n += pn;
+    }
+    /* the build, as a share file without its player line */
+    const size_t bn = acr_gen1_build_share_write(&e->b, NULL, tmp, sizeof tmp);
+    if (bn < sizeof tmp)
+        for (const char *l = tmp; *l;) {
+            const char *eol = strchr(l, '\n');
+            const size_t len = eol ? (size_t)(eol - l) + 1 : strlen(l);
+            if (strncmp(l, "player", 6)) {
+                if (n + len < size) { memcpy(buf + n, l, len); buf[n + len] = 0; }
+                n += len;
+            }
+            l += len;
+        }
+    if (size && n >= size) buf[size - 1] = 0;
+    return n;
+}
+
+int acr_gen1_arena_entry_read(const char *text, acr_gen1_arena_entry *out) {
+    memset(out, 0, sizeof *out);
+    if (!text || strncmp(text, "ACRARENA", 8) || atoi(text + 8) != ACR_GEN1_ARENA_ENTRY_FORMAT) return 0;
+    int pilot_format = -1;
+    const char *pilot = NULL, *build = NULL;
+    for (const char *l = text; *l;) {
+        const char *eol = strchr(l, '\n');
+        const size_t len = eol ? (size_t)(eol - l) : strlen(l);
+        char line[128];
+        const size_t m = len < sizeof line ? len : sizeof line - 1;
+        memcpy(line, l, m);
+        line[m] = 0;
+        int v;
+        if (!pilot && !build) {
+            if (sscanf(line, " pilot_format = %d", &v) == 1) pilot_format = v;
+            else if (sscanf(line, " phrase_format = %d", &v) == 1) out->phrase_format = (uint8_t)(v < 0 ? 0 : v > 255 ? 255 : v);
+            else if (sscanf(line, " rules = %d", &v) == 1) out->rules = v;
+            else if (sscanf(line, " fights = %d", &v) == 1) out->fights = (uint16_t)(v < 0 ? 0 : v > 65535 ? 65535 : v);
+            else if (!strncmp(line, "phrases", 7)) {
+                const char *c = strchr(line, '[');
+                while (c && *c && *c != ']' && out->phrases < ACR_GEN1_ARENA_PHRASES) {
+                    ++c;
+                    char *end;
+                    const long n = strtol(c, &end, 10);
+                    if (end == c) break;
+                    if (n >= 0 && n <= 65535) out->phrase[out->phrases++] = (uint16_t)n;
+                    c = end;
+                    while (*c == ' ') ++c;
+                }
+            }
+        }
+        if (!pilot && !strncmp(line, "[pilot]", 7)) pilot = eol ? eol + 1 : l + len;
+        if (!build && !strncmp(line, "ACRBUILD", 8)) build = l;
+        l = eol ? eol + 1 : l + len;
+    }
+    if (pilot_format != ACR_GEN1_PILOT_FORMAT || !pilot || !build) return 0;
+    acr_gen1_pilot base;
+    const uint8_t mid[6] = { 50, 50, 50, 50, 50, 50 };
+    acr_gen1_pilot_from_sliders(&base, mid, 50);
+    if (!acr_gen1_pilot_read(&out->pilot, pilot, &base)) return 0;
+    if (!acr_gen1_build_share_read(build, &out->b)) return 0;
+    return 1;
 }
 
 /* ---- your record ---- */

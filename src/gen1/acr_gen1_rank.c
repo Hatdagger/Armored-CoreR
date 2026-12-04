@@ -153,6 +153,37 @@ void acr_gen1_rank_prune(acr_gen1_rank_cache *c, const char (*codes)[ACR_GEN1_RA
     c->count = keep;
 }
 
+void acr_gen1_rank_forget(acr_gen1_rank_cache *c, const char *code) {
+    int keep = 0;
+    for (int i = 0; i < c->count; ++i)
+        if (code_cmp(c->r[i].a, code) && code_cmp(c->r[i].b, code)) c->r[keep++] = c->r[i];
+    c->count = keep;
+}
+
+int acr_gen1_rank_changed(const char *old_list, const char *code, uint32_t fp) {
+    char want[ACR_GEN1_RANK_CODE];
+    code_copy(want, code);
+    for (const char *p = old_list ? old_list : ""; *p;) {
+        const char *end = strchr(p, '\n');
+        char a[32];
+        unsigned long v;
+        if (sscanf(p, "%31s %lx", a, &v) == 2 && !code_cmp(a, want)) return (uint32_t)v != fp;
+        if (!end) break;
+        p = end + 1;
+    }
+    return 0;   /* not seen before: nothing to throw away */
+}
+
+size_t acr_gen1_rank_fps_write(const char (*codes)[ACR_GEN1_RANK_CODE], const uint32_t *fps, int n, char *buf, size_t size) {
+    size_t at = 0;
+    if (size) buf[0] = 0;
+    for (int i = 0; i < n; ++i) {
+        const int w = snprintf(at < size ? buf + at : NULL, at < size ? size - at : 0, "%s %08lx\n", codes[i], (unsigned long)fps[i]);
+        if (w > 0) at += (size_t)w;
+    }
+    return at;
+}
+
 int acr_gen1_rank_missing(const acr_gen1_rank_cache *c, const char (*codes)[ACR_GEN1_RANK_CODE], int n,
                           char (*pairs)[2][ACR_GEN1_RANK_CODE], int max) {
     int out = 0;

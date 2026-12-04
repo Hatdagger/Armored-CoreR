@@ -228,6 +228,10 @@ static int import_phantasma(acr_disc *disc, const char *out_dir, acr_import_stat
     snprintf(unpacked, sizeof unpacked, "%s/unpacked", pp);
     snprintf(arena_dir, sizeof arena_dir, "%s/arena", out_dir);
     if (!acr_export_pp_arena(unpacked, arena_dir, &stats->opponents, err, err_size)) return 0;
+    char stages_dir[ACR_PATH_MAX + 16];
+    snprintf(stages_dir, sizeof stages_dir, "%s/stages", out_dir);
+    uint32_t fights = 0;   /* its arena / VS / link stages (2026-12-03) */
+    if (!make_dirs(stages_dir, 1) || !acr_export_pp_fight_stages(unpacked, stages_dir, &fights, err, err_size)) return 0;
     return export_pp_missions(out_dir, err, err_size) != 0;   /* its missions, once MoA's disc is in too */
 }
 
@@ -382,6 +386,12 @@ int acr_import_refresh_notify(const char *out_dir, void (*before)(void *ctx), vo
                 snprintf(dir, sizeof dir, "%s/arena", out_dir);
                 if (begin() && acr_export_pp_arena(pp, dir, &n, err, sizeof err)) done |= 16;
             } else fclose(f);
+            /* Its arena / VS / link stages (2026-12-03): imports without stage 75 get them. */
+            snprintf(probe, sizeof probe, "%s/stages/75/stage.toml", out_dir);
+            if (!(f = fopen(probe, "rb"))) {
+                snprintf(dir, sizeof dir, "%s/stages", out_dir);
+                if (begin() && make_dirs(dir, 1) && acr_export_pp_fight_stages(pp, dir, &n, err, sizeof err)) done |= 64;
+            } else { fclose(f); f = NULL; }
         }
     }
     /* The mission maps' moving parts (2026-11-27: breakables, lifts and
@@ -569,6 +579,39 @@ int acr_import_refresh_notify(const char *out_dir, void (*before)(void *ctx), vo
             uint32_t parts = 0, sets = 0;
             snprintf(dir, sizeof dir, "%s/models", out_dir);
             if (begin() && acr_export_moa_models(menu, unpacked, dir, &parts, &sets, err, sizeof err)) done |= 2048;
+        }
+        free(text);
+    }
+    /* 2026-12-03: guns fire from their own barrels, the point lists of the
+     * hand weapons' pieces too ("#tube" lines; the piece files' header says
+     * "(points v2)"): imports without it in WG-XW11's piece get the part
+     * models again. */
+    snprintf(probe, sizeof probe, "%s/models/hand/22/piece0.obj", out_dir);
+    {
+        char head[512] = "";
+        if ((f = fopen(probe, "rb"))) { head[fread(head, 1, sizeof head - 1, f)] = 0; fclose(f); f = NULL; }
+        if (head[0] && !strstr(head, "(points v2)")) {
+            uint32_t parts = 0, sets = 0;
+            snprintf(dir, sizeof dir, "%s/models", out_dir);
+            if (begin() && acr_export_moa_models(menu, unpacked, dir, &parts, &sets, err, sizeof err)) done |= 8192;
+        }
+    }
+    /* 2026-12-03 (evening): the firing layers ("layer N" blocks at the end of
+     * each set's anims, the recoil of WG-RF35, WG-PB26, WC-GN230, WC-IR24,
+     * WX-ED2 and WX-C/4): imports without them in set 0 get the part models
+     * again. */
+    snprintf(probe, sizeof probe, "%s/models/sets/set-00-anims.txt", out_dir);
+    {
+        char *text = NULL;
+        if ((f = fopen(probe, "rb"))) {
+            text = malloc(1u << 20);
+            if (text) text[fread(text, 1, (1u << 20) - 1, f)] = 0;
+            fclose(f); f = NULL;
+        }
+        if (text && text[0] && !strstr(text, "\nlayer ")) {
+            uint32_t parts = 0, sets = 0;
+            snprintf(dir, sizeof dir, "%s/models", out_dir);
+            if (begin() && acr_export_moa_models(menu, unpacked, dir, &parts, &sets, err, sizeof err)) done |= 16384;
         }
         free(text);
     }

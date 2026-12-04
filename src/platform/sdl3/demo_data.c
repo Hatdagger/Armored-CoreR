@@ -257,6 +257,8 @@ static void read_weapon(int s, int part_no, const char *t, const char *e, const 
                         acr_gen1_weapon *w, fx_look *lk) {
     memset(w, 0, sizeof *w);
     SDL_strlcpy(w->name, name, sizeof w->name);
+    w->slot = (uint8_t)s;          /* AI pilot training keeps habits per weapon (acr_gen1_pilot.h) */
+    w->part = (uint8_t)part_no;
     {   /* presentation: how the shots look (fx.h) */
         memset(lk, 0, sizeof *lk);
         lk->family = (int8_t)get_int(t, e, "shot_family", FX_FAM_NONE);
@@ -334,9 +336,12 @@ static void read_weapon(int s, int part_no, const char *t, const char *e, const 
          * during which the refire wait doesn't count down. Its length
          * is the set's layer-2 base (7 in all 72 sets) + detail +4
          * (VS 0x80054DE4). WG-RF35 (hold 0, wait 5): 7 + 5 + 1 = its
-         * measured 13-tick cadence. */
+         * measured 13-tick cadence. The byte is also the firing layer
+         * drawn (the recoil, acr_aim_layer); the right back slot's is
+         * the next one (slot +11 = detail +4, +1 there unless 255), so a
+         * right WC-GN230 / WC-IR24 holds 9 ticks, not 8 (2026-12-03). */
         const long hold = get_int(t, e, "post_shot_hold", 255);
-        w->hold = (uint8_t)(hold == 255 || hold < 0 || kind == 1 ? 0 : 7 + hold);
+        w->hold = (uint8_t)(hold == 255 || hold < 0 || kind == 1 ? 0 : 7 + hold + (s == SLOT_BACK_R));
         const long pattern = get_int(t, e, "fire_pattern", 0);
         /* Guns only: a cannon's detail +2 is its base recoil (ACG1PLUS
          * mapping/parts-tables.md), not a pattern. Read as one it made
@@ -344,6 +349,11 @@ static void read_weapon(int s, int part_no, const char *t, const char *e, const 
          * two, straight ahead with no lock (2026-12-03). */
         w->shots = (uint8_t)(kind == 2 ? 1 : (pattern & 3) == 1 ? 2 : (pattern & 3) == 2 ? 4 : 1);
         w->alternate = (uint8_t)(kind == 0 && (pattern & 3) == 3 && (pattern & 0x30) != 0);
+        /* The burst (gun fire 0x800814C4, 0x80081538): bits 4-5 more
+         * shots follow a trigger by themselves (alternating: x 2 + 1),
+         * bits 6-7 ticks apart. Only AW-R/4 (0xAB) has bits 4-5. */
+        w->burst = (uint8_t)(kind == 0 ? (pattern >> 4) & 3 : 0);
+        w->burst_gap = (uint8_t)(kind == 0 ? (pattern >> 6) & 3 : 0);
         /* Fires straight ahead: sight bit 2, or fire pattern bit 2 on
          * guns and cannons. Missiles' fire pattern is their own
          * (every back missile has bit 2 set), so it doesn't count:
@@ -392,6 +402,15 @@ static void read_weapon(int s, int part_no, const char *t, const char *e, const 
                 lk->tint[0] = 0x40; lk->tint[1] = 0x40; lk->tint[2] = 0x80;
             }
         }
+        /* WRR-10's mine (shot family F). Its range on the disc is 0
+         * (it was removed on its first step: "no projectile"); it
+         * slides about 1,100 before it floats. */
+        if (kind == 0 && get_int(t, e, "shot_family", -1) == FX_FAM_MINE) {
+            w->mine = 1;
+            w->shots = 1; w->pellets = 1; w->spread = 0; w->alternate = 0; w->burst = 0;
+            w->range = 1100;
+        }
+        w->jams = (uint8_t)(kind != 1 && (get_int(t, e, "ammo_flags", 0) & 0x40) != 0);
         w->stance = (uint8_t)get_int(t, e, "stance", 0);
         /* Which shoulder: 0 left, 1 right, 2 a two-slot unit (both).
          * Missiles launch from it; every back weapon's muzzle is its
@@ -501,6 +520,8 @@ int demo_load(const char *import_dir, const int parts[SLOT_COUNT], demo_ac *out,
             out->radar_range = SDL_max(out->radar_range, (int32_t)get_int(t, e, "radar_range", list_at(t, e, "raw", 10, 0)));
         char ptype[32] = "";
         get_string(t, e, "type", ptype, sizeof ptype);
+        if (s == SLOT_HEAD && get_int(t, e, "noise_canceler", list_at(t, e, "raw", 8, 0) & 0xFF)) out->noise_canceler = 1;
+        if ((s == SLOT_BACK_L || s == SLOT_BACK_R) && !SDL_strcmp(ptype, "STEALTH")) out->stealth = 1;
         if ((s == SLOT_BACK_L || s == SLOT_BACK_R) && (get_int(t, e, "radar", 0) || SDL_strstr(ptype, "RADAR")))
             out->radar_range = SDL_max(out->radar_range, (int32_t)get_int(t, e, "radar_range", list_at(t, e, "raw", 5, 0)));
         if (s == SLOT_FCS) {
@@ -637,6 +658,7 @@ static const char *const k_spec_key[DS_COUNT] = {
     "computer_type", "arm_load_limit", "option_slots", "carry_limit", "moving_speed", "turn_accel", "stability",
     "power", "boost_drain", "capacity", "red_zone", "max_locks", "lock_area", "attack", "ammo", "range",
     "fire_interval", "energy_per_shot", "salvo", "kind", "ammo_flags", "impact", "radar_flags",
+    "map_type", "noise_canceler", "bio_sensor", "radar_display", "lock_class",
 };
 
 static const char *const k_cat_folder[ACR_GEN1_CAT_COUNT] = {

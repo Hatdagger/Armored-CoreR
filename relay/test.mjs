@@ -1,14 +1,21 @@
 // Checks the relay's rules with the storage in memory: node relay/test.mjs
-import worker from './worker.js';
+import worker, { _TRAIT_RULES, _PHRASES } from './worker.js';
 import { localD1 } from './d1_local.mjs';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 
 const env = { DB: localD1(), ADMIN_KEY: 'owner-secret-1234567890' };
+// Until the AI pilot section below, shared builds stand for the ones shared
+// before step 4 of AI pilot training (kind NULL), which stay in the
+// Community Arena: the moderation checks are about those (and entries).
+let legacyUploads = true;
 async function call(method, path, { body, key, ip = '1.1.1.1' } = {}) {
   const headers = { 'x-real-ip': ip };
   if (key) headers['x-acr-key'] = key;
   const r = await worker.fetch(new Request('http://relay' + path, { method, headers, body }), env);
-  return { status: r.status, text: await r.text() };
+  const out = { status: r.status, text: await r.text() };
+  if (legacyUploads && method === 'POST' && path === '/v1/builds') await env.DB.prepare("UPDATE builds SET kind = NULL WHERE kind = 'share'").run();
+  return out;
 }
 const kv = (t) => Object.fromEntries(t.trim().split('\n').filter(Boolean).map((l) => [l.split('=')[0], l.slice(l.indexOf('=') + 1)]));
 const rows = (t) => t.split('\n').filter(Boolean).map((l) => l.split('\t'));
@@ -230,5 +237,119 @@ ok((await adm('GET', 'builds/' + rn)).j.renamed.was_ac === 'SOMETHING RUDE', 'se
 r = await call('POST', '/v1/builds', { body: named('7777777777777777', 9, 'RUDE AGAIN', 'NAUGHTY'), ip: '50.0.0.1' });
 got = (await call('GET', '/v1/builds/' + rn)).text;
 ok(kv(r.text).code === rn && got.includes('"THIRD"') && !got.includes('RUDE AGAIN'), "player's re-upload keeps the owner's names");
+
+// ---- Community Arena entries (AI pilot training, docs/AI-PILOT.md) ----
+// The fixture is what the game writes (tests/test_gen1_community.c checks it).
+const entryText = readFileSync(new URL('./fixtures/arena-entry.txt', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+await adm('POST', 'settings', { body: JSON.stringify({ approval: 0, report_limit: 3, words: (await adm('GET', 'settings')).j.default_words }) });
+const withPlayer = (t, pl) => t.replace(/^player\s*=.*$/m, `player     = "${pl}"`);
+const setNum = (t, k, v) => t.replace(new RegExp('^' + k + ' = -?\\d+$', 'm'), `${k} = ${v}`);
+let ipN = 0;
+const arena = (t) => call('POST', '/v1/arena', { body: t, ip: `60.0.${(ipN >> 8) & 255}.${ipN++ & 255}` });
+// A player with older shared builds in the arena (shared before step 4)...
+const oldShare = kv((await call('POST', '/v1/builds', { body: named('abcdefabcdefabcd', 501, 'OLD SHARED'), ip: '61.0.0.1' })).text).code;
+ok((await listCodes()).includes(oldShare), 'shared build in the arena');
+legacyUploads = false;   // from here on, uploads are as the relay makes them now
+// Step 4: a build shared now never goes in the arena; its code imports.
+r = await call('POST', '/v1/builds', { body: named('1212121212121212', 77, 'SHARED NOW'), ip: '61.0.0.9' });
+const nowShare = kv(r.text).code;
+ok(r.status === 200 && !(await listCodes()).includes(nowShare), 'a build shared now: not in the arena');
+ok((await call('GET', '/v1/builds/' + nowShare)).status === 200, '... but its code imports');
+ok((await adm('GET', 'builds/' + nowShare)).j.status === 'shared', 'the owner page shows it as CODE ONLY');
+// An older shared build uploaded again leaves the arena (same code, still importable).
+const oldTwo = kv((await (async () => { legacyUploads = true; const x = await call('POST', '/v1/builds', { body: named('3434343434343434', 5, 'OLD TWO'), ip: '61.0.0.10' }); legacyUploads = false; return x; })()).text).code;
+ok((await listCodes()).includes(oldTwo), 'an older shared build: in the arena');
+r = await call('POST', '/v1/builds', { body: named('3434343434343434', 5, 'OLD TWO B'), ip: '61.0.0.10' });
+ok(kv(r.text).code === oldTwo && kv(r.text).replaced === '1' && !(await listCodes()).includes(oldTwo), 're-uploaded now: leaves the arena, same code');
+ok((await call('GET', '/v1/builds/' + oldTwo)).text.includes('OLD TWO B'), '... and imports the new version');
+// ...submits an AI pilot entry.
+const ae = withPlayer(entryText, 'abcdefabcdefabcd');
+r = await arena(ae);
+ok(r.status === 200 && /^[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}$/.test(kv(r.text).code) && !kv(r.text).replaced, 'arena entry: new code');
+const ac1 = kv(r.text).code;
+let lc = await listCodes();
+ok(lc.includes(ac1) && !lc.includes(oldShare), "the player's entry stands for them: their shared build leaves the arena");
+ok((await call('GET', '/v1/builds/' + oldShare)).status === 200, '... but its share code still imports');
+ok((await call('GET', '/v1/builds/' + ac1)).status === 404, 'an AI pilot entry has no share code');
+let pubList = (await call('GET', '/v1/community')).text;
+const myEntry = pubList.split('%%\n').find((e) => e.includes('code=' + ac1));
+ok(myEntry && myEntry.includes('ACRARENA 1') && myEntry.includes('[pilot]') && myEntry.includes('ACRBUILD 1') && !/player\s*=/.test(myEntry), 'listed whole, no player id');
+// One per player: a new entry replaces it (same code), even with another build.
+r = await arena(setNum(setNum(ae, 'fights', 14), 'id        ', 777).replace('dist = 3300', 'dist = 3500'));
+ok(kv(r.text).code === ac1 && kv(r.text).replaced === '1', 'one per player: replaced, same code');
+pubList = (await call('GET', '/v1/community')).text;
+ok(pubList.includes('fights = 14') && pubList.includes('dist = 3500') && !pubList.includes('fights = 12'), 'the new entry is served');
+ok((await listCodes()).filter((c) => c === ac1).length === 1, 'listed once');
+// Another player: their own entry. A player's shared upload doesn't replace their entry.
+r = await arena(withPlayer(entryText, '9999aaaa9999aaaa'));
+ok(r.status === 200 && kv(r.text).code !== ac1, 'another player: another entry');
+r = await call('POST', '/v1/builds', { body: named('abcdefabcdefabcd', 42, 'SHARED LATER'), ip: '61.0.0.2' });
+ok(r.status === 200 && kv(r.text).code !== ac1 && !(await listCodes()).includes(kv(r.text).code), 'a shared build after an entry: importable, not in the arena');
+// Refusals.
+r = await arena(setNum(ae, 'fights', 9));
+ok(r.status === 403 && r.text.includes('not enough fights'), 'under 10 fights: refused');
+ok((await arena(ae.replace(/^fights = .*\n/m, ''))).status === 400, 'no fight count: refused');
+ok((await arena(ae.replace('ACRARENA 1', 'ACRARENA 2'))).status === 400, 'unknown entry format');
+ok((await arena(ae.replace('pilot_format = 1', 'pilot_format = 2'))).status === 400, 'unknown pilot format');
+ok((await arena(ae.replace('phrase_format = 1', 'phrase_format = 5'))).status === 400, 'unknown phrase format');
+// The written profile (phrase_format 1): picks the pilot has earned, from the game's list.
+const fmt0 = ae.replace('phrase_format = 1', 'phrase_format = 0');
+ok((await arena(fmt0.replace('phrases = [7, 70]', 'phrases = []'))).status === 200, 'format 0 (from before the lists), no lines: taken');
+ok((await arena(fmt0)).status === 400, 'format 0 with lines: refused');
+const picks = (t, list) => t.replace('phrases = [7, 70]', `phrases = [${list}]`);
+ok((await arena(ae)).status === 200, 'the game\'s own picks (long range, opens on the attack): taken');
+ok((await arena(picks(ae, '7'))).status === 200, 'a style line alone: taken');
+ok((await arena(picks(ae, '7, 73'))).status === 200, 'well-rounded: always allowed');
+ok((await arena(picks(ae, ''))).status === 400, 'no lines at format 1: refused');
+ok((await arena(picks(ae, '1, 70'))).status === 400, 'close range at 3300: refused');
+ok((await arena(picks(ae, '7, 22'))).status === 400, 'quick reactions it hasn\'t (react_ms 220): refused');
+ok((await arena(picks(ae, '70, 7'))).status === 400, 'a strength first: refused');
+ok((await arena(picks(ae, '7, 70, 71'))).status === 400, 'a trait twice: refused');
+ok((await arena(picks(ae, '7, 999'))).status === 400, 'a number not in the list: refused');
+ok((await arena(picks(ae, '7, 70, 73, 74, 75'))).status === 400, 'five lines: refused');
+ok((await arena(picks(setNum(setNum(ae, 'behind_push', 3000), 'band', 100), '9, 52, 55'))).status === 400, 'over 100 characters: refused');
+// The blade: blade_on is the weapon_blade habit, and range is then dist_blade (2400 here).
+const blader = setNum(ae, 'blade', 60).replace('weapon_hand = [', 'weapon_blade = [2, 0, 0, 60]   # part, distance, bias, fire\nweapon_hand = [');
+ok((await arena(picks(blader, '13, 70'))).status === 200, 'blade specialist with a blade habit: taken');
+ok((await arena(picks(setNum(ae, 'blade', 60), '13, 70'))).status === 400, '... without one: refused');
+ok((await arena(picks(blader, '4, 19'))).status === 200, 'with a blade the range is dist_blade (mid range at 2400)');
+ok((await arena(picks(blader, '7, 19'))).status === 400, '... so long range (dist 3300) is refused');
+// The relay's phrase and trait tables are the game's (src/gen1/acr_gen1_profile.c).
+const csrc = readFileSync(new URL('../src/gen1/acr_gen1_profile.c', import.meta.url), 'utf8');
+const crules = [...csrc.matchAll(/RULE\((\d+), "(\w+)", (LE|GE|EQ), (-?\d+)\)/g)].map((m) => [+m[1], m[2], m[3], +m[4]]);
+ok(crules.length === 26 && JSON.stringify(crules) === JSON.stringify(_TRAIT_RULES), "the relay's trait rules are the game's");
+const cph = Object.fromEntries([...csrc.matchAll(/PH\((\d+), (\d+), (\d), "([^"]*)"\)/g)].map((m) => [m[1], [+m[2], +m[3], m[4].length]]));
+ok(Object.keys(cph).length === 75 && JSON.stringify(cph) === JSON.stringify(_PHRASES), "the relay's phrase list is the game's")
+ok((await arena(ae.replace(/^player.*\n/m, ''))).status === 400, 'no player id');
+ok((await arena(ae.replace(/^react_ms = .*\n/m, ''))).status === 400, 'a pilot number missing');
+ok((await arena(ae.replace('weapon_hand = [1, 2600, 12, 75]', 'weapon_hand = [1, 2600, 99, 75]'))).status === 400, 'weapon habit out of range');
+ok((await arena(ae.slice(0, ae.indexOf('ACRBUILD')))).status === 400, 'no build');
+ok((await arena('ACRARENA 1\n' + 'x'.repeat(9000))).status === 413, 'too big');
+ok((await call('POST', '/v1/builds', { body: ae })).status === 400, 'an entry is not a shared build');
+ok((await arena(ae.replace('PILOT AC', 'FUCK AC'))).status === 403, 'word filter on entries');
+// Every pilot number's range is the game's (src/gen1/acr_gen1_pilot.c): one past each end refused, each end taken.
+const cfields = [...readFileSync(new URL('../src/gen1/acr_gen1_pilot.c', import.meta.url), 'utf8')
+  .matchAll(/F\((\w+), (-?\d+), (-?\d+)\)/g)].map((m) => [m[1], +m[2], +m[3]]);
+ok(cfields.length === 59, "the game's 59 pilot numbers found");
+let rangesOk = true;
+for (const [k, lo, hi] of cfields) {
+  const t = withPlayer(fmt0.replace('phrases = [7, 70]', 'phrases = []'), '5555bbbb5555bbbb');   // (no profile lines: they'd depend on the numbers)
+  const s = async (v) => (await arena(setNum(t, k, v))).status;
+  if (await s(lo - 1) !== 400 || await s(hi + 1) !== 400 || await s(lo) !== 200 || await s(hi) !== 200) { rangesOk = false; console.log('range differs:', k, lo, hi); }
+}
+ok(rangesOk, "the relay's pilot ranges are the game's");
+// The owner's page: entries marked, rename / take down work as for builds.
+a = (await adm('GET', 'builds/' + ac1)).j;
+ok(a.kind === 'arena' && a.fights === 12, 'admin sees an AI PILOT entry and its fights (the profile checks above re-sent it with 12)');
+r = await adm('POST', `builds/${ac1}/rename`, { body: JSON.stringify({ ac: 'CLEAN AC', pilot: 'CLEAN PILOT' }) });
+ok(r.j.ok === 1 && (await call('GET', '/v1/community')).text.includes('CLEAN PILOT'), 'rename an entry');
+r = await arena(ae);
+ok(kv(r.text).code === ac1 && (await call('GET', '/v1/community')).text.includes('CLEAN PILOT'), "re-submit keeps the owner's names");
+await adm('POST', `builds/${ac1}/hide`);
+ok(!(await listCodes()).includes(ac1), 'owner takes an entry down');
+r = await arena(ae);
+ok(kv(r.text).code === ac1 && !(await listCodes()).includes(ac1), 'a re-submitted entry the owner took down stays down');
+// The game's own reader still takes the list (shared builds and entries together).
+ok((await call('GET', '/v1/community')).text.split('%%\n').every((e) => !e.trim() || e.includes('ACRBUILD 1')), 'every entry still carries its build for older games');
 
 console.log(`relay: all ${checks} checks pass`);

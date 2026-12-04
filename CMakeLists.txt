@@ -43,7 +43,8 @@ add_library(acr_gen1 STATIC
     src/gen1/acr_gen1_moa_flow.c
     src/gen1/acr_gen1_garage.c
     src/gen1/acr_gen1_perf.c
-    src/gen1/acr_gen1_ai.c src/gen1/acr_gen1_ai_orig.c
+    src/gen1/acr_gen1_ai.c src/gen1/acr_gen1_ai_orig.c src/gen1/acr_gen1_pilot.c
+    src/gen1/acr_gen1_trainer.c src/gen1/acr_gen1_profile.c
     src/gen1/acr_gen1_stage.c
     src/gen1/acr_gen1_rogue.c
     src/gen1/acr_gen1_coop.c
@@ -219,7 +220,7 @@ if(Python3_Interpreter_FOUND)
 endif()
 add_executable(test_gen1_community tests/test_gen1_community.c)
 target_link_libraries(test_gen1_community PRIVATE acr_gen1)
-add_test(NAME gen1_community COMMAND test_gen1_community)
+add_test(NAME gen1_community COMMAND test_gen1_community ${CMAKE_CURRENT_SOURCE_DIR}/relay/fixtures/arena-entry.txt)
 add_executable(test_gen1_rank tests/test_gen1_rank.c)
 target_link_libraries(test_gen1_rank PRIVATE acr_gen1)
 add_test(NAME gen1_rank COMMAND test_gen1_rank)
@@ -229,6 +230,15 @@ add_test(NAME gen1_garage COMMAND test_gen1_garage)
 add_executable(test_gen1_ai tests/test_gen1_ai.c)
 target_link_libraries(test_gen1_ai PRIVATE acr_gen1)
 add_test(NAME gen1_ai COMMAND test_gen1_ai)
+add_executable(test_gen1_pilot tests/test_gen1_pilot.c)
+target_link_libraries(test_gen1_pilot PRIVATE acr_gen1)
+add_test(NAME gen1_pilot COMMAND test_gen1_pilot)
+add_executable(test_gen1_trainer tests/test_gen1_trainer.c)
+target_link_libraries(test_gen1_trainer PRIVATE acr_gen1)
+add_test(NAME gen1_trainer COMMAND test_gen1_trainer)
+add_executable(test_gen1_profile tests/test_gen1_profile.c)
+target_link_libraries(test_gen1_profile PRIVATE acr_gen1)
+add_test(NAME gen1_profile COMMAND test_gen1_profile)
 add_executable(test_gen1_ai_orig tests/test_gen1_ai_orig.c)
 target_link_libraries(test_gen1_ai_orig PRIVATE acr_gen1)
 add_test(NAME gen1_ai_orig COMMAND test_gen1_ai_orig ${CMAKE_CURRENT_BINARY_DIR}/ai-ladder-results.txt)
@@ -324,11 +334,12 @@ if(ACR_BUILD_GAME)
                    src/platform/sdl3/ranker.c src/platform/sdl3/controls.c
                    src/platform/sdl3/settings.c src/platform/sdl3/update.c
                    src/platform/sdl3/battle_hud.c src/platform/sdl3/battle_warn.c src/platform/sdl3/hud_look.c src/platform/sdl3/net_link.c
-                   src/platform/sdl3/net_menu.c src/platform/sdl3/net_brief_ui.c src/platform/sdl3/net_relay.c src/platform/sdl3/net_lobby.c src/platform/sdl3/partner_gate.c src/platform/sdl3/stage_preview.c src/platform/sdl3/save_list.c
+                   src/platform/sdl3/net_menu.c src/platform/sdl3/net_brief_ui.c src/platform/sdl3/net_relay.c src/platform/sdl3/net_lobby.c src/platform/sdl3/partner_gate.c src/platform/sdl3/stage_preview.c src/platform/sdl3/stage_list.c src/platform/sdl3/save_list.c
                    src/platform/sdl3/fx.c src/platform/sdl3/sfx.c src/platform/sdl3/music.c src/platform/sdl3/menu_song.c src/platform/sdl3/ambience.c src/platform/sdl3/rogue_sound.c
                    src/platform/sdl3/disc_pick.c
                    src/platform/sdl3/vs_screen.c src/platform/sdl3/emblem.c
                    src/platform/sdl3/missions.c src/platform/sdl3/ui_style.c src/platform/sdl3/mail.c
+                   src/platform/sdl3/ai_pilot.c
                    ${CMAKE_CURRENT_BINARY_DIR}/acr_community_data.c)
     # The Community Arena list (data/community/arena.txt; the update build
     # refreshes it from the relay first: tools/community/fetch.sh).

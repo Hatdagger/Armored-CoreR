@@ -101,6 +101,9 @@ opponent is smarter, not stronger.
   ARENA styles) are kept for tools and tests.
 - **Made-up content flies our AI:** a Community Arena build sets `brain = ACR_GEN1_BRAIN_UTILITY` in its
   own profile (`acr_gen1_community.c`); new invented arenas should do the same.
+- **Pilot profiles (2026-12-03, `docs/AI-PILOT.md`):** the utility brain decides with the numbers of an
+  `acr_gen1_pilot` (`profile.pilot`). Without one it makes them from the sliders and skill
+  (`acr_gen1_pilot_from_sliders`), which plays exactly as the sliders did; a player's trained pilot sets them.
 
 ## The original brain (2026-11-28)
 

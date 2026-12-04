@@ -17,6 +17,7 @@ The key is never part of the page. 20 wrong keys from one home in an hour and th
 | WAITING | only while approval is on: new or changed uploads waiting for APPROVE |
 | TAKEN DOWN | builds taken down by you, by reports, or by a ban (and why) |
 | FILTERED | builds the word filter catches (usually after you add a word: builds already up leave the list) |
+| CODE ONLY | builds shared by code: since 2026-12-03 only AI pilot entries go in the arena (docs/AI-PILOT.md). They can still be imported, so take down / ban / delete work on them too |
 | ALL | everything, with a search box (AC, pilot or code) |
 | BANS | banned uploaders; LIFT BAN brings their builds back |
 | SETTINGS | approval on/off, reports needed, the word list, a "try a name" box, sign out |
@@ -83,8 +84,10 @@ turned on stay. Share codes still work between players either way (the word filt
 `GET check`, `GET stats`, `GET builds?view=reported|arena|waiting|hidden|filtered|all&q=&limit=&offset=`,
 `GET builds/<code>`, `POST builds/<code>/hide|show|approve|delete|ban`, `POST builds/<code>/rename` (`{ac, pilot}`), `GET bans`, `POST bans/<id>/lift`,
 `GET|POST settings` (`words`, `report_limit`, `approval`), `POST test-name`. All under `/v1/admin/`.
-Public: `GET /v1/community`, `POST /v1/builds/<code>/report`. Tables added on first use: `reports`, `bans`,
-`settings`, `admin_fails`; new `builds` columns `hidden`, `why`, `approved`, `cleared`.
+Public: `GET /v1/community`, `POST /v1/builds/<code>/report`, `POST /v1/arena` (AI pilot entries,
+`docs/AI-PILOT.md`). Tables added on first use: `reports`, `bans`, `settings`, `admin_fails`; new `builds`
+columns `hidden`, `why`, `approved`, `cleared`, `renamed`, `kind` (`arena` = an AI pilot entry: marked
+"AI PILOT (N fights)" on the page; rename / take down / ban as for builds).
 
 ## Relay updates
 

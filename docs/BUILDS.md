@@ -95,12 +95,21 @@ ac_name    = "BRAVO"
 
   The emblem travels by name only; an emblem picture of your own doesn't come along.
 - Relay: `relay/worker.js` keeps only a hash of the player id. Same player + same build id = the newer upload
-  replaces the older one. Owner list for the Community Arena: `GET /v1/builds?latest=100` with the `ADMIN_KEY`
-  secret (`relay/README.md`): newest first, one entry per player + build.
+  replaces the older one (same code). Since 2026-12-03 (AI pilot training step 4) a shared build is code only:
+  it never goes in the Community Arena. Owner list for the Community Arena: `GET /v1/builds?latest=100` with the
+  `ADMIN_KEY` secret (`relay/README.md`): the same list as `/v1/community`.
 - Code: `garage_builds.inc` (`share_*`), `acr_gen1_build_share_*` / `acr_gen1_builds_insert` (tests:
   `test_build_share`), `net_relay.h`. Revert: docs/CHANGELOG.md, 2026-12-01 (build sharing).
 
 ## The Community Arena (built 2026-12-01)
+
+(2026-12-03: AI pilot entries, `ACRARENA`, one per player, flown by the player's own trained pilot:
+`docs/AI-PILOT.md`. A player's entry replaces their shared builds in the arena list; share codes keep working.
+**Since step 4 of AI pilot training (2026-12-03) the arena takes only AI pilot entries**, sent from GARAGE >
+AI PILOT > SUBMIT with a written profile. UPLOAD (SHARE CODE) still gives a code that anyone can IMPORT, but it
+no longer puts the build in the Community Arena. Builds shared before that stay in the arena until their player
+submits an entry or uploads that build again, or the owner removes them. No share code shows in the arena or
+its MAIL thread any more.)
 
 Owner's plan, 2026-12-01: players UPLOAD builds through the owner's Cloudflare relay; the newest ones become a
 **Community Arena** that ships with each update.

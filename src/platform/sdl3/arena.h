@@ -68,8 +68,9 @@ int arena_take_quick(void);
 const rogue_fight *arena_fight_info(void);
 /* Community rankings (docs/RANKINGS.md): builds `a` (fighter 0) and `b`
  * (fighter 1) from the Community Arena list as arena_fight_info(), on
- * `stage`; `a_options` gets a's options. 0: a code isn't in the list. */
-int arena_rank_prepare(const char *a, const char *b, int stage, uint16_t *a_options);
+ * `stage`; `a_options` gets a's options and `a_ai` its pilot (b's is the
+ * fight's own, as for any arena opponent). 0: a code isn't in the list. */
+int arena_rank_prepare(const char *a, const char *b, int stage, uint16_t *a_options, acr_gen1_ai_profile *a_ai);
 int arena_rank_count(void);              /* builds in the list (after the checks) */
 /* The ACR Ranker: a freshly fetched list in place of the loaded one (every
  * build, none hidden on this PC); the builds kept / left out by the checks;
@@ -78,6 +79,13 @@ int arena_rank_use_list(const char *text);
 int arena_rank_dropped(void);
 void arena_rank_names(const char *code, char *out, size_t size);
 const char *arena_rank_code(int i);
+/* Entry i's fingerprint (acr_gen1_community_entry.fp): a re-submitted entry
+ * under the same code gets a new one, and the ranker fights it again. */
+uint32_t arena_rank_fp(int i);
+/* The arena fight in arena_fight_info(): 1 a ranked ladder (Phantasma, MoA,
+ * MoA Sub-Arena), 2 the Community Arena, 3 an Ex Arena (AI pilot training
+ * records which). */
+int arena_fight_kind(void);
 /* Emblem unlocks: arena a's opponent at disc rank r has been beaten at least
  * once (the ladder's DEFEATED); how many places arena a has (0 none). */
 int arena_beaten(int a, int disc_rank);

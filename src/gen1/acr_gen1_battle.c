@@ -149,6 +149,24 @@ static void muzzle_at(const acr_gen1_battle *b, int i, int32_t m[3]) {
     m[2] = me->z + (int32_t)(((int64_t)a * fz - (int64_t)r * fx) * 64 / 4096);
 }
 
+/* Barrel k of fighter i's current weapon (acr_gen1_weapon.barrel), 1/64
+ * world units; 0: not known (the shot leaves by the old side offsets). */
+static int barrel_at(const acr_gen1_battle *b, int i, int k, int32_t m[3]) {
+    const acr_gen1_fighter *f = &b->f[i];
+    const acr_gen1_ac *me = &f->ac;
+    const acr_gen1_weapon *w = f->weapons && f->current < f->weapons ? &f->weapon[f->current] : NULL;
+    if (k < 0 || k > 3) return 0;
+    const int16_t *p = f->muzzle_set ? ((f->barrel_set >> k) & 1 ? f->barrel[k] : NULL)
+                                     : w && ((w->barrel_ok >> k) & 1) ? w->barrel[k] : NULL;
+    if (!p) return 0;
+    int32_t fx, fz;
+    fwd_vec(me->yaw, &fx, &fz);
+    m[0] = me->x + (int32_t)(((int64_t)p[0] * fz + (int64_t)p[2] * fx) * 64 / 4096);
+    m[1] = me->y - p[1] * 64;
+    m[2] = me->z + (int32_t)(((int64_t)p[2] * fz - (int64_t)p[0] * fx) * 64 / 4096);
+    return 1;
+}
+
 /* ---- fighters, teams, targets ---- */
 
 int acr_gen1_battle_fighters(const acr_gen1_battle *b) {
@@ -485,14 +503,18 @@ const acr_gen1_weapon *acr_gen1_battle_shot_weapon(const acr_gen1_battle *b, con
     return eac_weapon_of(b, &b->unit[s->owner - ACR_GEN1_MAX_FIGHTERS], s->weapon);
 }
 
-static acr_gen1_shot *spawn_shot(acr_gen1_battle *b, int i, int wi, int32_t side, int32_t dirx, int32_t diry, int32_t dirz) {
+/* barrel: the weapon's own barrel to leave from (barrel_at; -1 or not
+ * known: the muzzle, `side` world units to its right). */
+static acr_gen1_shot *spawn_shot_from(acr_gen1_battle *b, int i, int wi, int barrel, int32_t side,
+                                      int32_t dirx, int32_t diry, int32_t dirz) {
     acr_gen1_shot *s = free_shot(b);
     if (!s) return NULL;
     int32_t sp = per_step(b, b->f[i].weapon[wi].speed);
     if (b->f[i].modern && b->f[i].weapon[wi].straight)        /* modern rockets: slower */
         sp = (int32_t)((int64_t)sp * MT(b, rocket_speed_pct, ROCKET_SPEED_PCT) / 100);
     int32_t m[3];
-    muzzle_at(b, i, m);
+    if (barrel >= 0 && wi == b->f[i].current && barrel_at(b, i, barrel, m)) side = 0;
+    else muzzle_at(b, i, m);
     s->active = 1;
     s->owner = (uint8_t)i;
     s->weapon = (uint8_t)wi;
@@ -505,6 +527,9 @@ static acr_gen1_shot *spawn_shot(acr_gen1_battle *b, int i, int wi, int32_t side
     s->vz = (int32_t)((int64_t)dirz * sp / 4096);
     s->fuse = 0;
     return s;
+}
+static acr_gen1_shot *spawn_shot(acr_gen1_battle *b, int i, int wi, int32_t side, int32_t dirx, int32_t diry, int32_t dirz) {
+    return spawn_shot_from(b, i, wi, -1, side, dirx, diry, dirz);
 }
 
 /* 0x8007AEA4: a unit's loss from a hit. Energy: attack x (8 - n) / 8 + 1
@@ -547,6 +572,9 @@ static void weapon_hit(acr_gen1_battle *b, int target, int attacker, const acr_g
     }
     damage_by(b, target, attacker, attack, energy);
     if (!t || !w || t->ap <= 0) return;
+    /* WR-RS7 (hit flag 0x40, damage routine 0x800796A4): the target's FCS
+     * is off for `attack` ticks, half with a NOISE CANCELER head. */
+    if (w->jams) t->jam_ticks = (uint16_t)(t->noise_canceler ? attack >> 1 : attack);
     int ignite = w->burn;
     if (w->gen2_heat) {
         t->heat += acr_gen1_gen2_heat_gain(w->gen2_heat);
@@ -1243,6 +1271,9 @@ static int lock_candidate(const acr_gen1_battle *b, int i, int t, const acr_gen1
 
 static void missile_lock_tick(acr_gen1_battle *b, int i, const acr_gen1_weapon *w, uint16_t ammo) {
     acr_gen1_fighter *f = &b->f[i];
+    /* Jammed (WR-RS7, AC +0x3A): every missile lock is wiped each tick
+     * (VS 0x80080084). A volley already leaving keeps going. */
+    if (f->jam_ticks && !f->volley_ticks) { drop_locks(f); return; }
     /* The held locks: each stays while its target is alive in the outer box;
      * SP-JAM breaks the locks on a jammer AC 5% a tick (once per target). */
     {
@@ -1520,6 +1551,7 @@ static void fighter_tick(acr_gen1_battle *b, int i, int fire) {
     sight_tick(b, i);
     camera_tick(b, i);
     if (f->hit_flash) --f->hit_flash;
+    if (f->jam_ticks) --f->jam_ticks;                   /* WR-RS7's jam runs out (0x8007D028) */
     if (f->bloom) {                                     /* modern: the bloom settles */
         const unsigned d = MT(b, bloom_decay, BLOOM_DECAY);
         f->bloom = (uint16_t)(f->bloom > d ? f->bloom - d : 0);
@@ -1552,6 +1584,7 @@ static int pay_shot(acr_gen1_fighter *f, const acr_gen1_weapon *w) {
 static void gun_lock_tick(acr_gen1_battle *b, int i, const acr_gen1_weapon *w) {
     acr_gen1_fighter *f = &b->f[i];
     f->locked = 0;
+    if (f->jam_ticks) { f->lock_wait = f->lock_lead = 0; return; }   /* jammed: no gun lock (VS 0x8008012C) */
     if (!w->lock_ms || w->straight ||
         !in_box(b, i, sight_range(w), w->inner_w ? w->inner_w : w->box_w, w->inner_h ? w->inner_h : w->box_h)) {
         f->lock_wait = f->lock_lead = 0;
@@ -1671,6 +1704,7 @@ static void fighter_step(acr_gen1_battle *b, int i, acr_gen1_actions a, int tick
         f->switch_to = next;
         f->switch_pending = next != f->current;
         f->volley_ticks = 0;
+        f->burst_left = 0;
         drop_locks(f);
     }
     /* The pick becomes the weapon once the refire wait is 0 (VS 0x80083044:
@@ -1702,8 +1736,10 @@ static void fighter_step(acr_gen1_battle *b, int i, acr_gen1_actions a, int tick
         } else f->tone_tick = 0;
     }
 
-    if (!a.fire || f->cooldown || f->hold_left) return;
-    if (w->ammo && !f->ammo[f->current]) return;
+    /* A burst under way fires on by itself (gun fire 0x80081068: the
+     * trigger or AC +0x47). */
+    if ((!a.fire && !f->burst_left) || f->cooldown || f->hold_left) return;
+    if (w->ammo && !f->ammo[f->current]) { f->burst_left = 0; return; }
     if (f->modern && w->energy && f->ac.drained) return;   /* modern: no energy weapons until the bar is full */
     /* Energy per shot (2026-12-01; play-test: energy weapons cost nothing
      * and kept firing in forced charging). Like the blade: the bar not
@@ -1726,6 +1762,20 @@ static void fighter_step(acr_gen1_battle *b, int i, acr_gen1_actions a, int tick
         ax = (int32_t)((int64_t)ax * acr_gen1_cos(p) / 4096);
         az = (int32_t)((int64_t)az * acr_gen1_cos(p) / 4096);
         ay = -acr_gen1_sin(p);
+    }
+    if (w->mine) {                           /* WRR-10: one floating mine a round */
+        acr_gen1_shot *sh = spawn_shot_from(b, i, f->current, 0, 0, ax, ay, az);
+        if (sh) {
+            sh->mine = 1;
+            sh->mine_speed = (int16_t)(w->speed > 0 ? w->speed : ACR_GEN1_MINE_SPEED);
+            sh->mine_bob = ACR_GEN1_MINE_BOB;
+            sh->mine_bob_step = -1;
+            dir_of(ax, ay, az, &sh->yaw, &sh->pitch);
+        }
+        if (w->ammo) --f->ammo[f->current];
+        f->cooldown = (uint16_t)(w->interval + 1);
+        f->hold_left = w->hold;
+        return;
     }
     if (w->dispenser) {                      /* a volley of bombs, one round */
         dispenser_fire(b, i);
@@ -1762,20 +1812,33 @@ static void fighter_step(acr_gen1_battle *b, int i, acr_gen1_actions a, int tick
                 dy += (int32_t)(rnd(b) & (uint32_t)m) - h;
                 dz += (int32_t)(rnd(b) & (uint32_t)m) - h;
             }
+            /* Which barrel, as the game picks it (gun fire 0x800810AC, fp
+             * the shots of this trigger still to come): side B while fp is
+             * odd (an alternating weapon: while its burst counter is),
+             * the weapon's second point pair while fp & 2; WG-XW11's
+             * second shot (0x800812E8) the same side's second pair. */
+            const int fp = n - 1 - s;
+            const int side_b = w->alternate ? f->burst_left & 1 : fp & 1;
+            const int barrel = side_b * 2 + (two_sides ? p : !w->alternate && (fp & 2) ? 1 : 0);
+            /* Without the weapon's own barrels (an older import): the old
+             * side offsets from the one muzzle. */
             int32_t side = two_sides ? (p ? 20 : -20) : n == 1 ? 0 : (s * 2 - (n - 1)) * 20;
             if (pair_r) {                    /* the mirrored barrel, less where the muzzle already is */
                 const int32_t ar = pair_r < 0 ? -pair_r : pair_r;
-                const int right = w->alternate ? f->alt_side : s & 1;
-                const int32_t at = (right ? ar : -ar) + (n > 2 ? (s & 2 ? 8 : -8) : 0);
+                const int32_t at = (side_b ? ar : -ar) + (n > 2 ? (s & 2 ? 8 : -8) : 0);
                 side = at - pair_r;
             }
-            acr_gen1_shot *sh = spawn_shot(b, i, f->current, side, dx, dy, dz);
+            acr_gen1_shot *sh = spawn_shot_from(b, i, f->current, barrel, side, dx, dy, dz);
             if (sh) sh->fuse = fuse;
             if (p && w->pellet_ammo && w->ammo) --f->ammo[f->current];
         }
         if (w->ammo) --f->ammo[f->current];
     }
-    if (w->alternate) f->alt_side ^= 1;
+    /* The burst counter (0x800814B4): a fresh trigger loads it, each
+     * further shot takes one off. */
+    if (!f->burst_left) f->burst_left = (uint8_t)(w->alternate ? w->burst * 2 + 1 : w->burst);
+    else --f->burst_left;
+    if (w->ammo && !f->ammo[f->current]) f->burst_left = 0;
     /* The target is told it was shot at (missions engine 0x80082D54 guns,
      * 0x80083AB4 model shots: message 1 / 3 to the first lock entry). */
     eac_shot_at(b, i, acr_gen1_battle_target_any(b, i), w->stance ? 3 : 1);
@@ -1800,7 +1863,7 @@ static void fighter_step(acr_gen1_battle *b, int i, acr_gen1_actions a, int tick
      * 0. So a wait of n fires every n + 1 ticks (WG-MGA1, n = 1: every
      * other tick, 11 a second). Ours counts down before the fire test,
      * hence the + 1. */
-    f->cooldown = (uint16_t)(w->interval + 1);
+    f->cooldown = (uint16_t)((f->burst_left ? w->burst_gap : w->interval) + 1);   /* in a burst: the gap (0x80081538) */
     if (f->modern && w->straight)                    /* modern rockets: far slower to refire */
         f->cooldown = (uint16_t)(w->interval * MT(b, rocket_rof_pct, ROCKET_ROF_PCT) / 100u + 1);
     f->hold_left = w->hold;
@@ -1848,13 +1911,37 @@ static void bodies_step(acr_gen1_battle *b);
 
 /* Explosion records 0, 5 and 18 (PP 0x8008AA50, MoA 0x8009332C: +2 / +4 /
  * +6 / +8, byte 1): start scale, growth, its change a tick, falloff, life. */
-static const struct { uint8_t rec; int16_t start, growth, change, falloff; uint8_t life; } k_blast[5] = {
+static const struct { uint8_t rec; int16_t start, growth, change, falloff; uint8_t life; } k_blast[6] = {
     { 0, 100, 512, -26, 9000, 15 },      /* #0: WG-PB26, AW-DC/2, the timed shells */
     { 5, 100, 400, -40, 4600, 10 },      /* #5: medium model shots; missile flight kinds 2-4 (#11, AW-XC65's, the same) */
     { 18, 200, 1000, -29, 15000, 20 },   /* #18: missile flight kind 5 (WM-AT) */
     { 10, 100, 300, -40, 2200, 5 },      /* #10: WM-X15-EX's bombs (docs/research/gen1-explosions.md) */
     { 17, 100, 400, -40, 4600, 10 },     /* #17: MOONLIGHT's wave (#5's numbers, model 61) */
+    { 19, 100, 500, -50, 2250, 5 },      /* #19: WRR-10's mine (MoA 0x800936BC, read 2026-12-03) */
 };
+
+/* A mine's blast (mine update 0x8008D354 -> 0x8008C50C): explosion #19
+ * with the mine's own hit record whole, as timed shells. It can catch the
+ * AC that laid it. */
+static void spawn_mine_blast(acr_gen1_battle *b, const acr_gen1_shot *s, const acr_gen1_weapon *w, int32_t x, int32_t y, int32_t z) {
+    acr_gen1_blast *bl = NULL;
+    for (int k = 0; k < ACR_GEN1_MAX_BLASTS; ++k) if (!b->blast[k].active) { bl = &b->blast[k]; break; }
+    if (!bl) return;
+    memset(bl, 0, sizeof *bl);
+    bl->active = 1;
+    bl->owner = s->owner;
+    bl->x = x; bl->y = y; bl->z = z;
+    bl->scale = k_blast[5].start;
+    bl->growth = k_blast[5].growth;
+    bl->change = k_blast[5].change;
+    bl->falloff = k_blast[5].falloff;
+    bl->life = k_blast[5].life;
+    bl->energy = w ? w->energy : 0;
+    bl->rec = 19;
+    bl->burst = 1;
+    bl->attack = w ? w->attack : s->attack;
+    bl->impact = w ? w->impact : 0;
+}
 
 /* A blade wave's blast (header: Blade waves): record 0 for C records 7 and
  * 11, 17 for MOONLIGHT; attack / 8, impact / 4. It can catch the swinging
@@ -1983,6 +2070,69 @@ const acr_gen1_shot_end *acr_gen1_battle_shot_end(const acr_gen1_battle *b, uint
     return NULL;
 }
 
+/* WRR-10's mine, one step (MoA mine update 0x8008D0A4; ACG1PLUS
+ * mapping/weapon-effects.md 5). It flies along its heading, 20 slower each
+ * tick until it stops, then floats, bobbing. It bursts (explosion #19, the
+ * whole hit record as splash; nothing is hit directly) when it meets the
+ * stage, touches an AC or unit other than the one that laid it, when any
+ * living AC - its own too - is within the trigger radius once the arming
+ * delay is over, or when its life runs out. */
+static void mine_step(acr_gen1_battle *b, acr_gen1_shot *s, const acr_gen1_weapon *w, int ticks) {
+    const int32_t x0 = s->x, y0 = s->y, z0 = s->z;
+    /* A tick: the bob's speed changes (it turns round past +-5), the mine
+     * moves at the speed it has, then loses 20 of it. */
+    const int16_t speed = s->mine_speed;
+    for (int t = 0; t < ticks; ++t) {
+        ++s->age;
+        if (s->mine_bob > ACR_GEN1_MINE_BOB || s->mine_bob < -ACR_GEN1_MINE_BOB) s->mine_bob_step = (int16_t)-s->mine_bob_step;
+        s->mine_bob = (int16_t)(s->mine_bob + s->mine_bob_step);
+        if (s->mine_speed > 0) {
+            s->mine_speed = (int16_t)(s->mine_speed + ACR_GEN1_MINE_SLOW);
+            if (s->mine_speed < 0) s->mine_speed = 0;
+        }
+    }
+    int32_t dx, dy, dz;
+    vec_of(s->yaw, s->pitch, &dx, &dy, &dz);
+    s->vx = (int32_t)((int64_t)dx * per_step(b, speed) / 4096);
+    s->vy = (int32_t)((int64_t)dy * per_step(b, speed) / 4096) + per_step(b, s->mine_bob);
+    s->vz = (int32_t)((int64_t)dz * per_step(b, speed) / 4096);
+    s->x += s->vx; s->y += s->vy; s->z += s->vz;
+    int boom = s->age >= ACR_GEN1_MINE_LIFE, wall = 0;
+    int32_t wall_t = 0;
+    if (b->stage) {
+        const int32_t a[3] = { x0 / 64, y0 / 64, z0 / 64 }, e[3] = { s->x / 64, s->y / 64, s->z / 64 };
+        wall = acr_gen1_stage_segment(b->stage, a, e, &wall_t);
+    } else if (s->y > 0) { s->y = 0; boom = 1; }
+    if (wall) {
+        s->x = x0 + (int32_t)((int64_t)(s->x - x0) * wall_t / 1024);
+        s->y = y0 + (int32_t)((int64_t)(s->y - y0) * wall_t / 1024);
+        s->z = z0 + (int32_t)((int64_t)(s->z - z0) * wall_t / 1024);
+        boom = 1;
+    }
+    const int n = acr_gen1_battle_fighters(b);
+    const int64_t r = ACR_GEN1_MINE_TRIGGER;
+    for (int j = 0; j < n && !boom; ++j) {
+        if (b->f[j].ap <= 0) continue;
+        const acr_gen1_ac *t = &b->f[j].ac;
+        if (j != s->owner && segment_hits_ac(x0 / 64, y0 / 64, z0 / 64, s->x / 64, s->y / 64, s->z / 64, t->x / 64, t->y / 64, t->z / 64,
+                                             ac_radius(&b->f[j]), ac_height(&b->f[j]))) boom = 1;
+        if (s->age > ACR_GEN1_MINE_ARM) {            /* armed: anyone near, the AC that laid it too */
+            const int64_t ddx = t->x / 64 - s->x / 64, ddy = t->y / 64 - s->y / 64, ddz = t->z / 64 - s->z / 64;
+            if (ddx * ddx + ddy * ddy + ddz * ddz < r * r) boom = 1;
+        }
+    }
+    for (int u = 0; u < b->units && !boom; ++u) {
+        const acr_gen1_unit *un = &b->unit[u];
+        if (!un->active || un->down || un->ghost || ACR_GEN1_UNIT(u) == s->owner) continue;
+        if (segment_hits_box(x0 / 64, y0 / 64, z0 / 64, s->x / 64, s->y / 64, s->z / 64,
+                             un->x / 64, un->y / 64, un->z / 64, un->half, un->height)) boom = 1;
+    }
+    if (!boom) return;
+    spawn_mine_blast(b, s, w, s->x, s->y, s->z);
+    s->active = 0;
+    shot_end_note(b, s, wall ? ACR_GEN1_END_WALL : ACR_GEN1_END_GONE, 0, s->x, s->y, s->z);
+}
+
 #define UNIT_ARM_TICKS 20     /* stand-ins, see shots_step */
 #define UNIT_ARM_RANGE 800
 static void shots_step(acr_gen1_battle *b, int ticks) {
@@ -1993,6 +2143,7 @@ static void shots_step(acr_gen1_battle *b, int ticks) {
         const acr_gen1_fighter *owner = &b->f[from_unit ? 0 : s->owner];
         const acr_gen1_weapon *w = acr_gen1_battle_shot_weapon(b, s);
         const int32_t x0 = s->x, y0 = s->y, z0 = s->z;
+        if (s->mine) { mine_step(b, s, w, ticks); continue; }
         if (s->missile) {
             for (int t = 0; t < ticks && s->active; ++t) missile_tick(b, k);
             if (!s->active) continue;

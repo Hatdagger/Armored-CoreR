@@ -33,6 +33,11 @@ static const struct { uint8_t id; const char *name; } k_names[] = {
     { 20, "LUNAR BASE" }, { 22, "PILLAR HALL" }, { 24, "SCAFFOLD YARD" }, { 25, "GARDEN PLAZA" },
     { 27, "GREEN SILO" }, { 29, "SEABED" },      { 33, "FOREST" },        { 36, "NIGHT CITY" },
     { 39, "OCEAN PLATFORM" }, { 26, "DARK WAREHOUSE" }, { 32, "SNOW BUNKERS" },   /* 26, 32: the owner's names */
+    { 21, "SPACE ICE FLOES" }, { 28, "RED DUSK TOWN" },   /* working names (2026-12-03) */
+    /* Project Phantasma's fight stages (ACR id = PP stage + 50), the owner's names (2026-12-03). */
+    { 75, "DARK CAVERN" },   { 76, "FLOODED CITY" },   { 77, "CASTLE TOWERS" }, { 78, "RIVER PLAINS" },
+    { 79, "FLOATING ISLANDS" }, { 81, "SUNDOWN DESERT" }, { 82, "ABANDONED FACTORY" },
+    { 84, "CHROME TEST LAB" }, { 85, "SNOW TOWN" },
 };
 
 const char *acr_moa_stage_name(unsigned stage) {
@@ -296,10 +301,12 @@ static int write_visual(const char *dir, const chunk *tmd, const area *ar, unsig
 
 typedef struct light_set { int16_t llm[9], lcm[9]; uint8_t bk[3]; } light_set;
 
-/* FDAT 205's chunk 7; 0 if it can't be read (stages then go without). */
-static unsigned read_light_sets(const char *unpacked_dir, light_set *out) {
+/* FDAT 205's chunk 7 (Master of Arena; Project Phantasma's common block is
+ * its FDAT 200, same layout, its own sets); 0 if it can't be read (stages
+ * then go without). */
+static unsigned read_light_sets_in(const char *unpacked_dir, unsigned fdat, light_set *out) {
     char path[1200];
-    snprintf(path, sizeof path, "%s/GG/COM/FDAT/205.bin", unpacked_dir);
+    snprintf(path, sizeof path, "%s/GG/COM/FDAT/%03u.bin", unpacked_dir, fdat);
     size_t n = 0;
     uint8_t *d = read_all(path, &n);
     if (!d) return 0;
@@ -320,6 +327,10 @@ static unsigned read_light_sets(const char *unpacked_dir, light_set *out) {
     }
     free(d);
     return got;
+}
+
+static unsigned read_light_sets(const char *unpacked_dir, light_set *out) {
+    return read_light_sets_in(unpacked_dir, 205, out);
 }
 
 static int32_t gte_lim(int64_t v) { return v < 0 ? 0 : v > 0x7FFF ? 0x7FFF : (int32_t)v; }
@@ -753,6 +764,9 @@ static int write_collision_game(const char *dir, const chunk *c, const area *ar,
  * (read 2026-12-02). */
 
 #define CODE_BASE    0x8009EFE8u
+#define PP_CODE_BASE 0x800956F0u   /* Project Phantasma's arena engine loads stage code here, */
+#define PP_VS_BASE   0x8008F5D0u   /* its VS engine here */
+#define PP_LINK_BASE 0x800904B0u   /* and its link engine here */
 #define LINK_BASE    0x80098E40u
 #define OBJ_RECORDS  128u
 #define OBJ_SIZE     32u
@@ -768,17 +782,21 @@ static int is_box_handler(const uint8_t *code, size_t n, uint32_t base, uint32_t
         if (w >= 0x92020022u && w <= 0x92020027u) seen |= 1u << (w - 0x92020022u);   /* link: (s0) */
         if (w == 0x92260028u || w == 0x92060028u) seen |= 0x40;                         /* lbu a2, 0x28(s1 / s0) */
         if (w == 0x26105198u || w == 0x8C44EAA4u) seen |= 0x80;                         /* addiu s0, s0, 0x5198; link: lw a0, -0x155C(v0) */
+        if (w == 0x261024E8u || w == 0x261019B0u || w == 0x8C44BD04u) seen |= 0x80;                       /* Project Phantasma: addiu s0, s0, 0x24E8 (0x19B0: the older code left on its non-arena stages; link: lw a0, -0x42FC(v0)) */
         if (w == 0x03E00008u) break;                                                    /* jr ra */
     }
     return seen == 0xFF;
 }
 
-/* The task a creator starts: lui v1, 0x800A then addiu v1, v1, imm. */
+/* The task a creator starts: lui v1, 0x800A (Project Phantasma: 0x8009)
+ * then addiu v1, v1, imm. */
 static uint32_t creator_task(const uint8_t *code, size_t n, uint32_t base, uint32_t addr) {
     if (addr < base || addr - base >= n) return 0;
-    for (size_t o = addr - base; o + 8 <= n && o < addr - base + 0x40; o += 4)
-        if (u32(code + o) == 0x3C03800Au && (u32(code + o + 4) & 0xFFFF0000u) == 0x24630000u)
-            return 0x800A0000u + (uint32_t)(int32_t)(int16_t)(u32(code + o + 4) & 0xFFFF);
+    for (size_t o = addr - base; o + 8 <= n && o < addr - base + 0x40; o += 4) {
+        const uint32_t hi = u32(code + o);
+        if ((hi == 0x3C03800Au || hi == 0x3C038009u) && (u32(code + o + 4) & 0xFFFF0000u) == 0x24630000u)
+            return ((hi & 0xFFFFu) << 16) + (uint32_t)(int32_t)(int16_t)(u32(code + o + 4) & 0xFFFF);
+    }
     return 0;
 }
 
@@ -814,7 +832,10 @@ static int write_toml(const char *dir, unsigned stage, const chunk *pts, const a
     FILE *f = fopen(path, "w");
     if (!f) return 0;
     const char *name = acr_moa_stage_name(stage);
-    if (stage >= ACR_PP_STAGE_BASE)
+    if (stage >= ACR_PP_FIGHT_FIRST)
+        fprintf(f, "# Project Phantasma fight stage %u (its FDAT %u). Engine world units; y is down as in\n"
+                   "# the game, x mirrored (x = -(game x)).\n", stage - ACR_PP_STAGE_BASE, (stage - ACR_PP_STAGE_BASE) * 5 + 4);
+    else if (stage >= ACR_PP_STAGE_BASE)
         fprintf(f, "# Project Phantasma mission map %u (its FDAT %u). Engine world units; y is down as in\n"
                    "# the game, x mirrored (x = -(game x)).\n", stage - ACR_PP_STAGE_BASE, (stage - ACR_PP_STAGE_BASE) * 5 + 4);
     else
@@ -1176,8 +1197,17 @@ static int export_one(const char *unpacked_dir, unsigned s, unsigned id, int pp,
         snprintf(cpath, sizeof cpath, "%s/GG/COM/FDAT/%03u.bin", unpacked_dir, s * 5 + 2);
         size_t cn = 0;
         uint8_t *code = read_all(cpath, &cn);
-        noa = read_out_of_area(code, cn, CODE_BASE, &ch[10], oa, 8);
+        noa = read_out_of_area(code, cn, pp ? PP_CODE_BASE : CODE_BASE, &ch[10], oa, 8);
         free(code);
+        /* Project Phantasma's stages outside its arena list (22, 26, 27, 31, ...) carry an
+         * older arena file with a stale table: their VS code, else their link code, has
+         * the boxes (2026-12-03). */
+        for (unsigned k = 1; pp && s >= 20 && !noa && k <= 2; ++k) {
+            snprintf(cpath, sizeof cpath, "%s/GG/COM/FDAT/%03u.bin", unpacked_dir, s * 5 + (k == 1 ? 1u : 0u));
+            code = read_all(cpath, &cn);
+            noa = read_out_of_area(code, cn, k == 1 ? PP_VS_BASE : PP_LINK_BASE, &ch[10], oa, 8);
+            free(code);
+        }
         if (!cn && s >= 20 && !pp) {   /* no arena code: a link-only stage, read its link code */
             snprintf(cpath, sizeof cpath, "%s/GG/COM/FDAT/%03u.bin", unpacked_dir, s * 5);
             code = read_all(cpath, &cn);
@@ -1298,4 +1328,17 @@ unsigned acr_moa_vram_texel(const acr_moa_vram *v, unsigned tpage, unsigned clut
 int acr_moa_vram_write_page(const char *path, const acr_moa_vram *v, unsigned tpage, unsigned clut) {
     const tex_key k = { (uint16_t)(tpage & 0x1FF), (uint16_t)clut, 0 };
     return write_page(path, v, k);
+}
+
+int acr_export_pp_fight_stages(const char *pp_unpacked_dir, const char *out_dir, uint32_t *stages,
+                               char *err, size_t err_size) {
+    *stages = 0;
+    static light_set lights[LIGHT_SETS];
+    const unsigned nlights = read_light_sets_in(pp_unpacked_dir, 200, lights);
+    for (unsigned s = 20; s <= 39; ++s) {
+        const int r = export_one(pp_unpacked_dir, s, ACR_PP_STAGE_BASE + s, 1, out_dir, lights, nlights, err, err_size);
+        if (!r) return 0;
+        if (r > 0) ++*stages;
+    }
+    return 1;
 }

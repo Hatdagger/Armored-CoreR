@@ -14,6 +14,308 @@ Changes big enough to need a way back. Newest first.
 - Tests: `test_m10`; the old m10 box test now waits the 50 held ticks; full-spec count 9. Flown in the sandbox on
   the real map (radio, William, win, flyers).
 
+## 2026-12-03: Recoil animations: the firing layer is drawn (rules 37)
+
+**Why.** Open since the community passes ("WG-RF35's recoil animation"): the game plays a firing animation on the
+AC's second animation layer (AC +0x6D) and ours didn't draw it for any weapon. Only its timing (the post-shot hold)
+was in.
+
+**What the game does** (VS engine FDAT 209, read from the disc; `docs/feel/animations.md` "Firing layer"):
+- A gun or cannon shot copies the weapon's hold byte (detail +4, **+1 in the right back slot**) to AC +0x6D. That is
+  the layer's number: 0 WG-RF35 / WG-PB26 (the hand gun kick), 1 / 2 WC-GN230 / WC-IR24 on the left / right
+  shoulder, 2 WX-ED2 / WX-C/4. Every animation set has three, in the set's entry 0 (header +0x18).
+- A layer is a list of joints and a short keyframe record whose keys are all steps. When it starts its joints keep
+  the angles they are drawn at (animation and aim), the main animation and the aim stop moving them
+  (`0x80059C04`, flags 0x48), and its keys are added on top, the next one blended in by the tick (`0x80058E90`
+  after the aim). It ends at 7 ticks + its number (`0x80054DE4`); the joints then ease back at 1/8 a tick.
+- What it looks like: the rifle's arm kicks the muzzle up about 20 degrees by the third tick and is level again
+  by the seventh; a back cannon pitches the upper body back about 20 degrees and the mount 30 (left: the left arm
+  lifts with it), cut at 8 / 9 ticks before the record's own return key, then easing back. Quad sets 6 and 40-44
+  have empty cannon layers on the disc (no motion, the joint just holds).
+
+**What changed.**
+- `acr-import` writes the layers ("layer N" blocks at the end of `models/sets/set-NN-anims.txt`). An import
+  without them reads the part models again on the next start by itself (MAIL notice "WEAPON RECOIL ANIMATIONS").
+- `acr_model`: `acr_anim_set.layer[]`; `acr_aim_layer` / `acr_layer_steps` play one over the aim.
+- `main.c`: each fighter's shot is picked up from the battle's `hold_left` (a bigger value than last seen = a new
+  shot) and its layer drawn for the hold, one tick behind as the other animations are; a hit that cuts the hold
+  ends it. Drawing only: the sim is untouched apart from the hold below. (Offline, the muzzle the battle reads
+  is measured on the drawn AC, so it follows the kick, as the game's does from its drawn joint `0x80078888`; no
+  shot leaves during the hold anyway. Online keeps the standing model's muzzles.)
+- **Right back slot cannons hold 9 ticks, not 8** (`demo_data.c`: the +1 was missing), so a right WC-GN230 /
+  WC-IR24 fires a tick slower, as on the disc. `ACR_REPLAY_RULES` 37: online play needs both sides on this build;
+  older replays don't play.
+- Test aid: `ACR_DBG_LAYER=<n>[:<tick>]` (`ACR_DBG_YAW=<degrees>`) plays layer n on the ASSEMBLY turntable AC.
+
+**Seen** (headless, MoA import): the layers written for all 72 sets (the same as a separate reading of the disc);
+an old import refreshed on start with the MAIL notice; on the ASSEMBLY turntable from the side, WG-RF35's kick
+at ticks 2 / 3 / 5 and the left back unit's kick at 1 / 4 / 7.5; a test fight logging the layer each frame
+(shot picked up, ticks counting, the shoulder kicking and coming back). Tests: `test_model` (the layer's parse,
+steps, blend, hold over a moving aim, ease back, a second shot); `ctest` 46/46.
+**Not checked:** on a real device; side by side with the original game (worth a clip: WG-RF35 and a left
+WC-GN230); a fight seen from the side (headless frames are slower than the 7-tick layer).
+
+**Way back.** Revert this change. Piece by piece: drawing: make `acr_aim_layer` return at once (or set
+`g_look[k].firing = 0` in `main.c`); the right slot's hold: drop `+ (s == SLOT_BACK_R)` in `demo_data.c` and put
+`ACR_REPLAY_RULES` back to 36; import: drop `write_layers` in `acr_models_moa.c` (the layer blocks in existing
+imports are then ignored by an older build: its parser skips unknown lines).
+
+## 2026-12-03: AI pilot training, step 4: the written profile and SUBMIT
+
+**Why.** Owner's AI pilot training plan (`docs/AI-PILOT.md`, project doc `claude/ai-training-mode.md`), chat 4
+of 5: the written profile (strengths only, three samples to pick from), SUBMIT moves into GARAGE > AI PILOT,
+build codes stop feeding the Community Arena, and the share code line leaves the arena profile.
+
+**What changed.**
+- **Phrase lists** (new `src/gen1/acr_gen1_profile.{h,c}`, format 1): 23 traits read from the pilot's own
+  numbers (strengths only; thresholds past the balanced pilot's) and 75 numbered lines, three wordings each:
+  style lines (distance, air, blade) and strength lines. A text is a style line and one to three strength
+  lines, at most 100 characters, fitting the arena box (4 lines of 30). Three samples, sample 1 the default.
+  `acr_gen1_profile_check` is what an entry's picks must pass. New test `tests/test_gen1_profile.c`; the
+  trainer test checks the samples of its six fitted pilots.
+- **PROFILE TEXT** page (`ai_pilot_pages.inc`): the three samples in arena-sized boxes; A picks one (saved as
+  `profile = [...]` in `ai-pilot/<save>.toml`). A refit that changes the samples falls back to sample 1 and
+  says so. RESET AI PILOT clears the pick.
+- **SUBMIT** page: names (from the garage), fights, the profile text in use, the VS START check, SUBMIT /
+  UPDATE with a NO / YES box; posts the `ACRARENA` entry (`phrase_format = 1` with the picked numbers) to
+  `/v1/arena` and shows the relay's answer. The player id is the save's (`ai_pilot_bind_player` in `main.c`;
+  made and saved with the save if it had none; the AI pilot file keeps `player` and `submitted`). The AI
+  build takes the garage's names when sent.
+- The main page's PROFILE TEXT and SUBMIT rows open after 10 fights like AI BUILD and SPAR (no more "IN AN
+  UPDATE").
+- **Community Arena** (`acr_gen1_community.c`): an entry's profile text is built from its phrase numbers (only
+  picks that pass the check; else the plain AI pilot line). Older shared builds show "A PLAYER'S AC FROM THE
+  COMMUNITY, FLOWN BY THE HARD AI." (the share code sentence is gone). MAIL's COMMUNITY ARENA thread no
+  longer shows a code under each build.
+- **Relay** (`relay/worker.js`): phrase format 1 accepted and checked (`profileOk`: known numbers, style line
+  first, no trait twice, at most 100 characters, every trait one the uploaded pilot has; `TRAIT_RULES` /
+  `PHRASES`, compared with the C file by `relay/test.mjs`). Shared builds are now `kind = 'share'` and never in
+  `/v1/community`; builds shared before this (`kind` NULL) stay until their player submits an entry or
+  re-uploads that build (it keeps its code, becomes `'share'` and leaves the arena), or the owner removes them.
+  The owner page shows code-only builds as CODE ONLY (new tab). The fixture `relay/fixtures/arena-entry.txt`
+  now has `phrase_format = 1`, `phrases = [7, 70]`. 152 relay checks; ctest 47/47.
+- Relay deploy notes fixed (`relay-deploy.yml` comment, `relay/README.md`): `CLOUDFLARE_ACCOUNT_ID` is needed,
+  and the token steps follow Cloudflare's current token page.
+
+**Way back.** Revert this PR. The relay redeploys itself from main: after the revert, shared builds uploaded in
+the meantime (`kind = 'share'`) still stay out of the arena list until their `kind` is set back to NULL in the
+D1 table (`UPDATE builds SET kind = NULL WHERE kind = 'share'`), and entries sent with `phrase_format = 1`
+would be refused on re-submit by the old relay (the old game never sends them). Only the arena rule: drop the
+`if (r.kind === 'share') continue;` line in `communityList`. Only the written profile in the game: SUBMIT's
+`e.phrase_format = 0` and no phrases (the relay still takes format 0).
+
+## 2026-12-03: Dual Analog: the stick click levels the view while the stick is pushed
+
+**Why.** Community report: clicking the right stick should reset the view to straight even with up or down
+held on it. Any up / down push cancelled the levelling, and a stick is rarely dead centre while it is clicked.
+
+**What changed.** `main.c` (the Dual Analog pad read): while R3 is held, and for the click's 400 ms, the view
+comes level whatever the stick's up / down; after that the stick tilts it again. The look buttons (L2 / R2)
+still end the levelling at once. Not a fight rule (the sim's `look` 2 is unchanged): no rules number.
+**Not checked:** on a controller (there is none in a chat); it builds and `ctest` passes.
+
+**Way back.** Revert this change (put the `rsy` branch back before the `r3` one).
+
+## 2026-12-03: Community fixes, third pass: AW-R/4's burst, real barrels, mines, WR-RS7's jam, stealth, part specs (rules 36)
+
+**Why.** HexedShadowWolf's third list (0.1-TEST.1193, PC; project doc `claude/community-bug-triage.md`). Each fix
+below was read from the disc's own code or data (MoA VS engine FDAT 209, menu module FDAT 206), not guessed.
+
+**Cause and now.**
+- **AW-R/4 fired one rocket a trigger** (rules 32 had read its fire pattern as "one a side"). The gun fire routine
+  (`0x80080DF4`) keeps a burst counter in AC +0x47: a trigger loads it with pattern bits 4-5 (an alternating
+  weapon: x 2 + 1), each further shot comes by itself bits 6-7 ticks later and takes one off, and an alternating
+  weapon fires from side B while it is odd. AW-R/4 is 0xAB: **6 rockets a trigger, left and right in turn, every
+  third tick**, then the reload. Weapon `burst` / `burst_gap`, fighter `burst_left` (replaces `alt_side`, in the
+  match hash). No other gun has bits 4-5.
+- **Shots leave from the weapon's own barrels.** The game fires from points kept in the weapon's model
+  (`0x80078888` -> `0x8005A8D4`: pair n of the piece's point list, the list missile tubes already came from).
+  Ours took the forward-most point of the part as drawn and offset or mirrored the other shots by estimate:
+  - **right-shoulder cannons fired from the left** (WC-ST120, WC-LN350, WC-XP4000, WC-XC8000, WC-01QL, WC-SPGUN:
+    the forward-most point of the right unit came out mirrored);
+  - **WG-XW11's two shots left side by side**; its model has an upper and a lower barrel, 12 apart;
+  - **paired weapons closed up or spread with the strafe direction** (WX-C/4, AW-GT2000): the second side was
+    the first one mirrored across the AC, and the first moved with the body's lean. Each side now has its own
+    barrel; the shots of a trigger fly parallel from them, as the game's (the lock aims from the first barrel);
+  - AW-MG25/2's and WX-C/4's four barrels are the model's (were "8 units apart by estimate").
+  `acr-import` writes the points for hand weapons and every weapon-arm piece too ("#tube" lines, piece header
+  "(points v2)"; AW-R/4 keeps its in arm pieces 2 / 6). `main.c` `weapon_barrels` measures them on the drawn
+  model each frame (offline) and on the standing model with the weapon raised (online, rankings: weapon
+  `barrel` / `barrel_ok`, to a 4-unit grid); `acr_gen1_battle.c` `barrel_at` / `spawn_shot_from` pick the barrel
+  as the game does (side B while the shots still to come are odd, the second pair while & 2). An import without
+  the points keeps the old offsets.
+- **WRR-10 had no projectile** (range 0 on the disc, removed on its first step, as the bomb dispensers were).
+  Its mine now exists (shot family F, update `0x8008D0A4`, record `0x800928E4`): launched at 200 along the aim,
+  20 slower each tick (about 1,100 on), then it floats, bobbing; after 10 ticks any living AC within 400, **the
+  one that laid it too**, sets it off, as does touching the stage or another AC / unit, or 200 ticks passing.
+  The burst is explosion #19 (read from `0x800936BC`: 100 / 500 / -50 / 2250, 5 ticks) with the mine's whole
+  hit as splash (2,240, impact 59), sound 6 at 127. Drawn as effect model 63.
+- **WR-RS7's hit did not switch the FCS off, and showed nothing.** Hit flag 0x40 (damage routine `0x800796A4`)
+  sets AC +0x3A to the attack (200 ticks, about 9 s; half with a NOISE CANCELER head): while it counts down,
+  missile locks are wiped every tick and there is no gun lock. Each of those ticks the game puts one of four
+  purple pictures (atlas 284-287) over the AC's middle (`0x8007CF28`): the "electrical" effect. Fighter
+  `jam_ticks` (in the match hash), `noise_canceler`.
+- **P77-ST did nothing.** AC +0x16E: the radar (`0x800570B4`) doesn't draw a stealth AC's blip. That is all it
+  does in the fight engine. Fighter `stealth`; `main.c` leaves an enemy stealth AC off the radar.
+- **WC-SPGUN played the laser.** It is an energy slug gun on fire sound 4, as WC-ST120 (`sfx.c`).
+- **Your own AC in the Arena list was the default green**: it was drawn from the hangar's old four-colour
+  field, not its CHANGE COLOR paint (`arena.c`).
+- **ASSEMBLY lit only one shoulder of a two-slot back unit**: both now, on either back row (`main.c`).
+- **PART SPECS lacked the worded fields.** Added with the disc's own labels and words (menu tables
+  `0x800D2988`-`0x800D29E8`): weapons WEAPON LOCK (by lock class: WIDE & SHALLOW, STANDARD, SPECIAL, NARROW &
+  DEEP, NONE) and AMMO TYPE; FCS LOCK TYPE (the disc's label for its lock area); heads COMPUTER TYPE, MAP TYPE,
+  NOISE CANCELER, BIO SENSOR, RADAR FUNCTION, RADAR TYPE; back radars RADAR FUNCTION and RADAR TYPE (STANDARD,
+  CIRCLE, OCTAGON, GRID). `garage.c` `k_word_rows`; five new spec keys in `demo_data`.
+- `ACR_REPLAY_RULES` 36 (online play needs both sides on this build; older replays don't play). The disc data
+  is read again on the next start by itself (notice "WEAPON BARRELS" in MAIL).
+
+**Seen** (headless, MoA import): the measured barrels (`ACR_DBG_MUZZLE=1` logs them: right-shoulder WC-ST120 at
++40, was -47; WG-XW11's two at 171 / 159 up; AW-MG25/2 and WX-C/4 four each; AW-R/4 one a side); AW-R/4's
+rockets in flight together; mines floating in a row behind a walking AC and bursting; the jam's purple flicker
+(forced on the player's AC); PART SPECS for a head and a back weapon. Tests: `test_gen1_battle` (burst of 6,
+two barrels, the mine's slide, burst and splash, the jam); `ctest` 46/46.
+**Not checked:** on a real device; online (the standing-model barrels); the Arena list's colours and the
+two-shoulder highlight by eye; WR-RS7's jam on an opponent by eye; the sounds.
+
+**Looked at, not changed.**
+- **WG-RF35's recoil animation**: the firing animation is the game's second animation layer (AC +0x6D), which
+  ours doesn't play yet for any weapon (`docs/feel/animations.md`). Its timing (the post-shot hold) is in.
+- WG-XW11's second shot: in the game it flies along the barrel even with a lock (`0x800812E8` jumps into the
+  no-lock path). Ours gives both the lock's aim.
+
+**Way back.** Revert this change. Piece by piece: burst: `w->burst = 0` in `demo_data.c` (one rocket a trigger
+again); barrels: make `weapon_barrels` in `main.c` return 0 (the old muzzle and offsets); mine: drop the
+`FX_FAM_MINE` block in `demo_data.c`; jam: `w->jams = 0` there; stealth: drop the two `stealth` tests in
+`main.c`; SPGUN: the SLUG line in `sfx.c`; Arena colours: the `mine && g_draw_paint` branch in `arena.c`;
+highlight: the `both` block in `main.c`; specs: empty `k_word_rows` in `garage.c`.
+
+## 2026-12-03: AI pilot training, step 3 follow-up: no snapshots, option parts from your fights
+
+**Why.** Owner, after PR #288: snapshots were never asked for (they came from a line in the plan, filled in
+by the chat); option parts should be placed from the collected data, not picked; and it should be clear that
+the pilot keeps learning past 10 fights.
+
+**What changed.**
+- Snapshots removed: no `-snapshots.toml` (a leftover one is deleted when the save's AI pilot file is read),
+  no OPPONENT row on SPAR (it always fights the pilot as it is now), no list on DATA (a short note there
+  instead: every counted fight after the 10th is recorded and fitted, newest 100 kept, newer count more).
+- AI BUILD option parts are automatic (`auto_options()` in `ai_pilot.c`): each option fitted for at least
+  half the (weighted) fighting time, most used first, while the core has slots; never SP-MODERN. Placed at
+  every refit, after AI BUILD changes and BEST FIT, and once when the section opens for older builds.
+- The main page's title reads TRAINED ON N FIGHTS past 10 (was TRAINING 10 / 10).
+
+**Way back.** Revert this PR: snapshots and the page's old title come back; options go back to BEST FIT's.
+Only the options: drop the `auto_options()` calls.
+
+## 2026-12-03: AI pilot training, step 3: the GARAGE > AI PILOT pages and SPAR
+
+**Why.** Owner's AI pilot training plan (`docs/AI-PILOT.md`, project doc `claude/ai-training-mode.md`), chat 3
+of 5: the section's own pages, SPAR first so the owner can play-test against their own pilot.
+
+**What changed.**
+- GARAGE > AI PILOT is now a list: PILOT REPORT, AI BUILD, PROFILE TEXT, SPAR, SUBMIT, DATA (crossed out
+  until they can open; PROFILE TEXT and SUBMIT wait for step 4). The pages are in the new
+  `src/platform/sdl3/ai_pilot_pages.inc` (included by `ai_pilot.c`); all of it reads at 640x480.
+- **SPAR**: your garage's AC against the AI build flown by your pilot (or one of its snapshots), on a stage
+  you pick, no time limit. New `g_rogue_fight` 5 in `main.c`: not recorded, not booked anywhere (no ladder,
+  record, Community Arena list, rankings, online co-op), not offered in split screen / two hubs / online.
+  Ends back on the SPAR page with who won.
+- **PILOT REPORT**: five pages of bars from the analyzer's stats (overview, distance, booster, weapons,
+  parts). Weak areas show only as numbers; no text points them out.
+- **AI BUILD**: the pilot's AC, slot by slot, from the parts it has data for (amber: little data), by the
+  game's fitting rules, with BEST FIT and a VS START check. Leaving it fits the pilot to the new parts.
+- **DATA**: fights, snapshots (the pilot at every 10th fight, newest 5, `ai-pilot/<save>-snapshots.toml`),
+  RESET AI PILOT behind a NO / YES box (fights, pilot, AI build and snapshots deleted; the answer and the
+  Community Arena entry stay).
+- **Ready**: at the 10th fight a RAVEN NET mail "AI PILOT READY" (new `mail_system()` in `mail.c`; no NEW
+  MAIL notice, MAIL glows as for update mails) and the GARAGE's AI PILOT entry glows amber until opened
+  (`ready_seen` in the save's `ai-pilot` file).
+- Nothing changes in fights, recording, the Community Arena or the rankings. ctest 46/46.
+
+**Way back.** Revert this PR: the page goes back to step 2's (TRAINING x / 10 and one line about an update),
+SPAR and the glow go, and older games ignore `ready_seen` and the `-snapshots.toml` file (delete it by hand
+if wanted). Only SPAR: in `main.c` drop the `g_spar_go` block and the `g_rogue_fight == 5` lines; the page's
+FIGHT then does nothing.
+
+## 2026-12-03: AI pilot training, step 2: the analyzer (your fights become a pilot)
+
+**Why.** Owner's AI pilot training plan (`docs/AI-PILOT.md`, project doc `claude/ai-training-mode.md`), chat 2
+of 5: turn the recorded fights into a pilot that fights like the player, mistakes included, and give it its
+base AC (BEST FIT) at 10 fights.
+
+**What changed.**
+- New `src/gen1/acr_gen1_trainer.{h,c}` (no OS calls, integer maths): the fights pooled into readable stats
+  (newer fights count more: a fight's weight halves every 10 newer ones; fights on the AC's own leg type count
+  4 times), then the stats turned into the hard brain's numbers. Each number starts at the balanced pilot's and
+  moves only with enough data. The conversions were measured by flying AI pilots with known numbers through the
+  recorder. Also: parts with data (with a low / enough confidence) and BEST FIT (the whole AC fought with most,
+  then each slot's most used part where the AC still passes VS START).
+- `ai_pilot.c`: at the 10th counted fight the base AC (BEST FIT, names and paint from the garage) is assembled
+  and the pilot fitted to it; every counted fight after that fits the pilot again. Both are kept in
+  `ai-pilot/<save>.toml` (`[pilot]` and an `ACRBUILD` section, between the header and the fights). A save that
+  reached 10 fights before this update is fitted when GARAGE > AI PILOT opens.
+- GARAGE > AI PILOT after training: "fitted from N fights", the AC's name, the distance it fights at, boosts a
+  minute and the most used weapon; the section's crossed-out pages fold into one line until step 3.
+- Tests: `test_gen1_trainer` (six scripted pilots: each fitted pilot fights more like its original than the
+  balanced pilot does, about 40 % as unlike overall; their standout habits come back; recency, leg types, BEST
+  FIT, bad input). Nothing else plays differently: no pilot is uploaded yet, the Community Arena and rankings
+  are unchanged.
+
+**Way back.** Revert this PR. The game then ignores the `[pilot]` and `ACRBUILD` sections in `ai-pilot/` files
+(the step 1 reader skips them) and the page says the pilot comes in an update again. Only the trainer: drop the
+`refit()` calls in `ai_pilot.c`.
+
+## 2026-12-03: AI pilot training, step 1: opt-in, recording your fights, pilot entries
+
+**Why.** Owner's AI pilot training plan (`docs/AI-PILOT.md`, project doc `claude/ai-training-mode.md`), chat 1
+of 5: the foundation and the recording. Your own versus and Arena fights can now train an AI pilot (opt-in,
+GARAGE > AI PILOT); the pilot itself is fitted in the next step.
+
+**What changed.**
+- Hard (utility) brain: decides with a pilot profile (`acr_gen1_pilot.{h,c}`) instead of the sliders directly.
+  A profile without a pilot gets the numbers its sliders always meant, so every existing opponent and
+  Community Arena build plays exactly as before (checked: six fights against fingerprints from before, and 36
+  rank fights the same to the step). New habits (slow missile reaction, sight delay, wasted shots, overdrains,
+  AP pushes, retreat, cover, an opening routine, per-weapon distance / choice / keenness) are all off at 0.
+  Weapons now carry their slot and part (`acr_gen1_weapon.slot / .part`).
+- Per-fight summary (format 1, frozen) and its recorder (`acr_gen1_rec_*`); `ai_pilot.c` records versus and
+  Arena fights (not Rogue Arena, missions, AC TEST, rankings), counts finished fights (a win or a loss, 15 s or
+  more), shows REC, and keeps the newest 100 summaries per save in `ai-pilot/<save>.toml`.
+- GARAGE > AI PILOT: OPT IN / NO THANKS the first time, then TRAINING x / 10 and what was seen so far.
+  NO THANKS moves it to SYSTEM > AI PILOT TRAINING (ON / OFF).
+- Community Arena entries (`ACRARENA 1`: build + pilot + phrase slots + fight count) are read and flown with
+  their pilot (arena and rankings); their profile shows no share code. The ranker re-fights an entry that
+  changed under its code (`ranker/builds.txt`).
+- Relay: `POST /v1/arena` (one entry per player, refused under 10 fights or out-of-range numbers); a player's
+  entry replaces their older shared builds in the arena list; entries have no share code. Needs a redeploy.
+- Follow-up (PR after #285): the relay fixture check ignores CR LF line ends (Windows checkouts), which
+  failed `gen1_community` on the Windows build.
+
+**Way back.** Revert this PR. Game only: the old brain code comes back with the same play. The relay keeps
+working with an older game (entries carry their build); to take the relay back, deploy the previous
+`relay/worker.js` (the added `kind` column is ignored by it, and entries then show as plain builds).
+`ai-pilot/` files left in the save folder are harmless.
+
+## 2026-12-03: 10 more stages everywhere, 3 more in versus; pickers by preview, at the disc's angles
+
+**Why.** Owner: add Project Phantasma's and more of Master of Arena's stages to the Arena, Rogue Arena and
+versus; drop the names in stage selection and let the previews show the stage, from the same angle as the
+original pictures. Details: `docs/ARENA.md` (end of "More stages").
+
+**What changed.**
+- acr-import: Project Phantasma's 20 fight stages as stages 70-89 (`acr_export_pp_fight_stages`), with its own
+  lights and out-of-area boxes; existing imports with that disc get them at the next start.
+- One stage list for every mode (`stage_list.c`): 18 stages in the Arena, Rogue Arena (solo, co-op) and versus,
+  plus 21, 76 and 77 in versus only. Versus skips stages the import lacks.
+- Pickers: no names, the preview and its place in the list; Rogue Arena's stage list is now a preview turned with
+  LEFT / RIGHT. Previews hold each stage's disc-picture camera (`k_shots`) with a slow sway; skies added for the
+  new open-air stages.
+
+Not checked on screen. Co-op online still needs the same discs imported on both PCs (now including Phantasma's
+stages, if either has them).
+
+**Way back.** Revert this PR. Stage folders 70-89 left in an import are harmless.
+
 ## 2026-12-03: AI settings taken out of SETTINGS
 
 **Why.** Owner: the player doesn't need to mess with the AI. Anyone who had changed it goes back to the

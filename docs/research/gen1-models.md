@@ -401,7 +401,7 @@ rotation (`0x80059AB4`); the old table's joints lose 0x20 with their
 parent's angles taken off (`0x800599AC`) and ease back into the
 animation. Aimed joints skip the cross-fade (`0x80059C88`: flags 0x50).
 
-Not done: the second layer (firing poses, table `b`, AC +0x6D), the
+The second layer (firing poses, table `b`, AC +0x6D): done 2026-12-03, `docs/feel/animations.md` "Firing layer". Not done: the
 state check that skips aiming (AC +0x45 = 0x20 / 0x21; the engine skips
 it during a blade swing), the game's lock angles (lock record +0x18 /
 +0x1A; the engine aims at the target's position).

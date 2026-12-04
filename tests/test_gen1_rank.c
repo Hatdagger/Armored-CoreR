@@ -124,6 +124,29 @@ int main(void) {
     EXPECT(!strcmp(big[99].code, "C099-TEST") && big[99].losses == 99 && big[99].rank == 100);
     free(all);
 
+    /* Re-submitted entries (2026-12-03): a changed fingerprint drops that
+     * code's fights; codes not seen before keep theirs. */
+    {
+        static acr_gen1_rank_cache c3;
+        const acr_gen1_rank_key k = { 35, 27, 5 };
+        acr_gen1_rank_cache_read(&c3, NULL, &k);
+        acr_gen1_rank_result r;
+        EXPECT(acr_gen1_rank_parse_line("RANK a=AAAA-AAAA b=BBBB-BBBB wins=3:1 draws=0 ap=1:1", &r)); acr_gen1_rank_add(&c3, &r);
+        EXPECT(acr_gen1_rank_parse_line("RANK a=AAAA-AAAA b=CCCC-CCCC wins=3:0 draws=0 ap=1:1", &r)); acr_gen1_rank_add(&c3, &r);
+        EXPECT(acr_gen1_rank_parse_line("RANK a=BBBB-BBBB b=CCCC-CCCC wins=0:3 draws=0 ap=1:1", &r)); acr_gen1_rank_add(&c3, &r);
+        const char codes3[3][ACR_GEN1_RANK_CODE] = { "AAAA-AAAA", "BBBB-BBBB", "CCCC-CCCC" };
+        const uint32_t fps[3] = { 0x11u, 0x22u, 0x33u };
+        char text[256];
+        EXPECT(acr_gen1_rank_fps_write(codes3, fps, 3, text, sizeof text) < sizeof text);
+        EXPECT(strstr(text, "BBBB-BBBB 00000022\n") != NULL);
+        EXPECT(!acr_gen1_rank_changed(text, "aaaa-aaaa", 0x11u));
+        EXPECT(acr_gen1_rank_changed(text, "BBBB-BBBB", 0x23u));
+        EXPECT(!acr_gen1_rank_changed(text, "DDDD-DDDD", 0x99u));
+        EXPECT(!acr_gen1_rank_changed(NULL, "AAAA-AAAA", 0x11u));
+        acr_gen1_rank_forget(&c3, "bbbb-bbbb");
+        EXPECT(c3.count == 1 && acr_gen1_rank_find(&c3, "AAAA-AAAA", "CCCC-CCCC") && !acr_gen1_rank_find(&c3, "AAAA-AAAA", "BBBB-BBBB"));
+    }
+
     if (failures) printf("%d failure(s)\n", failures);
     else printf("rank: all ok\n");
     return failures ? 1 : 0;

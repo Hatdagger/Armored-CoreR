@@ -35,7 +35,9 @@ A build taken down leaves the list and so has no rank line; its fights stay out 
 
 - **Green Silo** (stage 27) only, not mirrored, whatever SETTINGS says.
 - **Both ACs flown by the community pilot**: the hard ACR UTILITY brain with balanced sliders, no Human PLUS,
-  SP-MODERN off (as the Community Arena's opponents), whatever SETTINGS > AI says.
+  SP-MODERN off (as the Community Arena's opponents), whatever SETTINGS > AI says. An AI pilot entry
+  (`ACRARENA`, 2026-12-03, `docs/AI-PILOT.md`) is flown by its own trained pilot instead; an entry that changes
+  under its code is fought again (fingerprints in `ranker/builds.txt`).
 - **Best of 5** (owner, 2026-12-03; was best of 3), VS mode's two-minute rounds; a fight ends once one side has 3 rounds. A knock-out (or leaving the area) wins a round; at time up the higher AP
   wins; equal AP is a draw.
 - **Sides swap every round.** The build whose code sorts first starts on side 1.

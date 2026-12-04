@@ -270,7 +270,7 @@ static rogue_command prep_input(garage_action a) {
         case HB_STAGE:
             R.screen = RS_STAGES;
             R.cur = 0;
-            for (int i = 0; i < R.nstages; ++i) if (k_stage[R.stages[i]].id == stage_now()) R.cur = i;
+            for (int i = 0; i < R.nstages; ++i) if (stage_list_fight[R.stages[i]] == stage_now()) R.cur = i;
             break;
         default: save_run(); R.screen = RS_MENU; R.cur = 0; return RC_LEAVE;
         }
@@ -504,6 +504,24 @@ static void ladder_list(box c) {
     }
 }
 
+/* Stage picking shows no names (owner, 2026-12-03): the hub's STAGE row
+ * notes the stage's place in the list, and the picker is its preview. */
+static const char *stage_note(int id) {
+    static char t[16];
+    int at = 0;
+    for (int i = 0; i < R.nstages; ++i) if (stage_list_fight[R.stages[i]] == id) at = i;
+    SDL_snprintf(t, sizeof t, "%d / %d", at + 1, R.nstages);
+    return R.nstages ? t : "NONE";
+}
+
+static void stage_popup(box c, const char *title, int cur) {
+    const float pw = c.w - 20, vw = pw - 20, vh = vw * 0.75f, ph = vh + 64;
+    crt_popup(c.x + 10, c.y + 60, pw, ph);
+    text_at(c.x + 20, c.y + 68, title, T_SMALL, DIM);
+    const int id = R.nstages ? stage_list_fight[R.stages[cur < R.nstages ? cur : 0]] : -1;
+    stage_list_pick_draw(id, cur, R.nstages, c.x + 20, c.y + 84, vw, vh, 1);
+}
+
 static void hub_draw(float hud_w) {
     box l, c, rr;
     three(hud_w, &l, &c, &rr);
@@ -516,7 +534,7 @@ static void hub_draw(float hud_w) {
     pane(c, "MENU", t);
     static const char *const k_rows[HB_N] = { "NEXT BATTLE", "PREPARATION", "LADDER", "STAGE", "QUIT" };
     for (int i = 0; i < HB_N; ++i) {
-        const char *note = i == HB_STAGE ? stage_name(stage_now()) : NULL;
+        const char *note = i == HB_STAGE ? stage_note(stage_now()) : NULL;
         prow(c, c.y + 32 + i * 24.0f, k_rows[i], note, R.screen == RS_HUB && i == R.cur, R.screen != RS_HUB, 0);
     }
     float y = c.y + 32 + HB_N * 24.0f + 10;
@@ -528,11 +546,7 @@ static void hub_draw(float hud_w) {
     SDL_snprintf(t, sizeof t, "SHOP %d  REPOSITORY %d", R.run.shop_n, store_n());
     text_at(c.x + 10, y, t, T_SMALL, DIM);
     if (R.screen == RS_STAGES) {
-        const float pw = c.w - 20, ph = 40 + R.nstages * 20.0f;
-        crt_popup(c.x + 10, c.y + 60, pw, ph);
-        text_at(c.x + 20, c.y + 68, "STAGE", T_SMALL, DIM);
-        box p = { c.x + 10, 0, pw, 0 };
-        for (int i = 0; i < R.nstages; ++i) prow(p, c.y + 86 + i * 20.0f, k_stage[R.stages[i]].name, NULL, i == R.cur, 0, 0);
+        stage_popup(c, "STAGE", R.cur);
     }
 }
 

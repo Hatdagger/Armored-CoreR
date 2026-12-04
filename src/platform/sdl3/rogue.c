@@ -1,4 +1,5 @@
 #include "rogue.h"
+#include "stage_list.h"
 #include "pref_path.h"
 #include "ui_style.h"
 
@@ -66,7 +67,7 @@ static struct {
     /* the next fight */
     rogue_fight fight;
     int last_won;                             /* the result screen: 1 a win */
-    int stages[16], nstages;
+    int stages[STAGE_LIST_FIGHT_N], nstages;
     uint32_t tile_tex[11];
     int err;                                  /* say() ran during this input: the back sound */
     int snd;                                  /* the sound this input asked for, -1 none */
@@ -117,21 +118,15 @@ static acr_gen1_rogue_world world(void) {
 /* The stages the hub offers (user, 2026-11-19: only these four matter for
  * the current build; the rest of AC1Recomp's list comes later). Green
  * Silo is the default. */
-static const struct { int id; const char *name; } k_stage[] = {
-    { 27, "GREEN SILO" }, { 39, "OCEAN PLATFORM" }, { 25, "GARDEN PLAZA" }, { 36, "NIGHT CITY" },
-    /* added 2026-12-03 (owner): the same eight as the Arena */
-    { 22, "PILLAR HALL" }, { 26, "DARK WAREHOUSE" }, { 29, "SEABED" }, { 32, "SNOW BUNKERS" },
-};
-#define NSTAGE ((int)(sizeof k_stage / sizeof k_stage[0]))
+#define NSTAGE STAGE_LIST_FIGHT_N   /* the shared fight list (stage_list.c), as the Arena */
 
 static const char *stage_name(int id) {
-    for (int i = 0; i < NSTAGE; ++i) if (k_stage[i].id == id) return k_stage[i].name;
-    return "STAGE";
+    return stage_list_name(id);
 }
 
 static int stage_now(void) {
-    for (int i = 0; i < R.nstages; ++i) if (k_stage[R.stages[i]].id == R.run.stage) return R.run.stage;
-    return R.nstages ? k_stage[R.stages[0]].id : 27;
+    for (int i = 0; i < R.nstages; ++i) if (stage_list_fight[R.stages[i]] == R.run.stage) return R.run.stage;
+    return R.nstages ? stage_list_fight[R.stages[0]] : 27;
 }
 
 static void say(const char *t) {
@@ -254,7 +249,7 @@ int rogue_init(const char *import_dir, const acr_gen1_catalog *cat,
     if (!R.specs) R.specs = SDL_calloc(1, sizeof *R.specs);
     if (R.specs) demo_part_specs_load(import_dir, R.specs);
     R.nstages = 0;
-    for (int i = 0; i < NSTAGE && R.nstages < 16; ++i) if (stage_exists(k_stage[i].id)) R.stages[R.nstages++] = i;
+    for (int i = 0; i < NSTAGE && R.nstages < NSTAGE; ++i) if (stage_exists(stage_list_fight[i])) R.stages[R.nstages++] = i;
     R.ok = R.foes >= SLOTS;
     R.live = R.ok && load_run();
     R.screen = RS_MODE;
@@ -498,6 +493,13 @@ static int step(int cur, int n, garage_action a) {
     return cur;
 }
 
+/* The stage pickers turn with left / right too (a preview, no list). */
+static int stage_step(int cur, int n, garage_action a) {
+    if (a == GA_LEFT) a = GA_UP;
+    else if (a == GA_RIGHT) a = GA_DOWN;
+    return step(cur, n, a);
+}
+
 enum { HR_NEXT, HR_SWAP, HR_STAGE, HR_GARAGE, HR_QUIT, HR_COUNT };
 
 #define VIC_DONE 99.0f
@@ -537,7 +539,7 @@ static rogue_command input(garage_action a) {
     case RS_START: case RS_HUB: case RS_LADDER: case RS_NOTICE: case RS_PREP: case RS_PREP_ASK:
         return prep_input(a);
     case RS_STAGES:
-        R.cur = step(R.cur, R.nstages, a);
+        R.cur = stage_step(R.cur, R.nstages, a);
         if (a == GA_PREV_TAB || a == GA_NEXT_TAB) {   /* a stage at random */
             uint64_t s = SDL_GetTicksNS();
             R.cur = (int)acr_gen1_rogue_below(&s, (uint32_t)R.nstages);
@@ -545,7 +547,7 @@ static rogue_command input(garage_action a) {
         }
         if (a == GA_CANCEL) { R.screen = RS_HUB; R.cur = 3; }
         if (a == GA_OK && R.nstages) {
-            R.run.stage = (uint8_t)k_stage[R.stages[R.cur]].id;
+            R.run.stage = (uint8_t)stage_list_fight[R.stages[R.cur]];
             save_run();
             R.screen = RS_HUB; R.cur = 3;           /* HB_STAGE */
         }
@@ -1500,7 +1502,7 @@ void rogue_draw(float hud_w, int elapsed_ms) {
         SDL_snprintf(title, sizeof title, "RANK %d", rank_now());
         header(hud_w, R.screen == RS_LADDER ? "LADDER" : title);
         hub_draw(hud_w);
-        hint = R.screen == RS_LADDER ? "A / B  BACK" : R.screen == RS_STAGES ? "UP/DOWN  CHOOSE   L1  RANDOM   A  OK   B  BACK"
+        hint = R.screen == RS_LADDER ? "A / B  BACK" : R.screen == RS_STAGES ? "LEFT/RIGHT  CHOOSE   L1  RANDOM   A  OK   B  BACK"
                                      : "UP/DOWN  CHOOSE   A  OK   B  QUIT";
         break;
     case RS_NOTICE:

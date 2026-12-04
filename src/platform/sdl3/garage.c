@@ -5,6 +5,7 @@
 #include "arena.h"
 #include "emblem.h"
 #include "net_relay.h"
+#include "ai_pilot.h"
 #include "../../gen1/acr_gen1_arena.h"
 
 #include <SDL3/SDL.h>
@@ -39,6 +40,8 @@ enum {
     M_VERSUS, M_DISCONNECT,   /* MULTIPLAYER while linked to a partner (multiplayer step 3) */
     M_JOIN_PARTNER,           /* ... while the partner's offer is open: READY on it */
     M_P2_SCREEN, M_P2_SOUND,  /* ... split screen: player 2's monitor, the sound split (step 5) */
+    M_AI_PILOT,               /* GARAGE > AI PILOT (AI pilot training, 2026-12-03; ai_pilot.h) */
+    M_AI_TRAINING,            /* SYSTEM > AI PILOT TRAINING: ON / OFF (once the player has answered) */
     M_COUNT
 };
 static const char *const k_menu[M_COUNT] = {
@@ -50,7 +53,8 @@ static const char *const k_menu[M_COUNT] = {
     "AUTO SAVE",
     "VERSUS", "DISCONNECT",
     "JOIN PARTNER",
-    "SCREENS", "SOUND"
+    "SCREENS", "SOUND",
+    "AI PILOT", "AI PILOT TRAINING"
 };
 /* An entry's name as shown: AUTO SAVE carries its setting. */
 static char g_pin_name[64];   /* garage_set_partner_pin: the MULTIPLAYER column's pinned row */
@@ -62,6 +66,7 @@ static const char *menu_name(int id) {
     if (id == M_P2_SCREEN && g_out_name[0][0]) return g_out_name[0];
     if (id == M_P2_SOUND && g_out_name[1][0]) return g_out_name[1];
     if (id == M_AUTOSAVE) return g_settings.autosave ? "AUTO SAVE: ON" : "AUTO SAVE: OFF";
+    if (id == M_AI_TRAINING) return ai_pilot_state() == AIP_ON ? "AI PILOT TRAINING: ON" : "AI PILOT TRAINING: OFF";
     return k_menu[id];
 }
 /* Auto save off and the game has changes the save file doesn't (main.c). */
@@ -101,6 +106,8 @@ static const char *const k_menu_info[M_COUNT][2] = {
     [M_MISSIONS] = { "CONTRACTS FROM RAVEN NET.", "" },
     [M_MAIL] = { "MESSAGES FROM RAVEN NET:", "UPDATES AND NEWS." },
     [M_AUTOSAVE] = { "ON: THE GAME SAVES BY ITSELF.", "OFF: ONLY SAVE WRITES YOUR SAVE." },
+    [M_AI_PILOT] = { "AN AI PILOT THAT FIGHTS LIKE YOU,", "TRAINED ON YOUR VERSUS AND ARENA FIGHTS." },
+    [M_AI_TRAINING] = { "ON: YOUR VERSUS AND ARENA FIGHTS", "TRAIN YOUR AI PILOT (GARAGE > AI PILOT)." },
 };
 /* The hangar menu's columns, left to right; GARAGE is in focus at the start. */
 enum { X_SYSTEM, X_DATA, X_VERSUS, X_ARENA, X_GARAGE, X_MISSION, X_COLS };
@@ -160,7 +167,23 @@ void garage_set_split_outputs(int on, const char *screen_name, const char *scree
         SDL_strlcpy(g_out_info[k][1], v[k][2] ? v[k][2] : "", sizeof g_out_info[k][1]);
     }
 }
+/* AI pilot training (2026-12-03): GARAGE > AI PILOT unless the player said
+ * NO THANKS; SYSTEM > AI PILOT TRAINING once they answered either way. */
+static const int *col_with_ai(int col) {
+    static int list[X_ROWS_MAX + 1];
+    const int st = ai_pilot_state();
+    const int add = col == X_GARAGE ? (st != AIP_DECLINED ? M_AI_PILOT : -1)
+                  : col == X_SYSTEM ? (st != AIP_UNASKED ? M_AI_TRAINING : -1) : -1;
+    if (add < 0) return k_col_items[col];
+    int n = 0;
+    for (; n < X_ROWS_MAX - 1 && k_col_items[col][n] >= 0; ++n) list[n] = k_col_items[col][n];
+    if (col == X_SYSTEM && n && list[n - 1] == M_QUIT) { list[n - 1] = add; list[n++] = M_QUIT; }   /* EXIT GAME stays last */
+    else list[n++] = add;
+    list[n] = -1;
+    return list;
+}
 static const int *col_list(int col) {
+    if (col == X_GARAGE || col == X_SYSTEM) return col_with_ai(col);
     if (col != X_VERSUS || !g_linked) return k_col_items[col];
     if (g_split_rows) return g_partner_offer ? k_col_split_offer : k_col_split;
     return g_partner_offer ? k_col_linked_offer : k_col_linked;
@@ -529,6 +552,8 @@ static garage_command choose(garage_ui *ui, garage_data *d, int id, int *err) {
         case M_UPDATES: return GC_UPDATES;
         case M_REIMPORT: return GC_REIMPORT;
         case M_SAVE: return GC_SAVE;
+        case M_AI_PILOT: return GC_AI_PILOT;
+        case M_AI_TRAINING: ai_pilot_settings_toggle(); return GC_NONE;   /* (its own file, saved at once) */
         case M_AUTOSAVE:   /* A flips it; main.c saves at once when it goes on */
             g_settings.autosave = !g_settings.autosave;
             settings_save();
@@ -1149,7 +1174,7 @@ static void xmb_draw(garage_ui *ui, const garage_data *d, float hud_w, int elaps
         const int avail = item_available(id);
         uint8_t r = on ? 0xc8 : 0x5f, g = on ? 0xff : 0x9d, b = on ? 0xe6 : 0x84;
         if (!avail) { r = on ? 0x8a : 0x48; g = on ? 0x96 : 0x52; b = on ? 0x92 : 0x50; }   /* greyed */
-        if (id == M_MAIL && mail_unread()) {   /* unread mail: the entry glows amber, pulsing */
+        if ((id == M_MAIL && mail_unread()) || (id == M_AI_PILOT && ai_pilot_glow())) {   /* unread mail / the AI pilot is ready: the entry glows amber, pulsing */
             const float pulse = 0.5f + 0.5f * SDL_sinf((float)SDL_GetTicks() * 0.006f);
             const float gx = fx + 10 * k + 22 * k + 8 - 6, gy = y - 4, gw = (float)SDL_strlen(menu_name(id)) * ts + 22 * k + 22;
             for (int ring = 3; ring >= 1; --ring)
@@ -1236,6 +1261,16 @@ static const struct { const char *label; int better; int key; } k_spec_rows[] = 
     { "CAPACITY", 1, DS_CAP }, { "RED ZONE", -1, DS_RED }, { "LOCK TARGETS", 1, DS_LOCKS }, { "ATTACK", 1, DS_ATTACK },
     { "AMMO", 1, DS_AMMO }, { "RANGE", 1, DS_RANGE }, { "RELOAD TIME", -1, DS_RELOAD }, { "ENERGY PER SHOT", -1, DS_EPS },
     { "MISSILE LOCKS", 1, DS_SALVO }, { "IMPACT", 1, DS_IMPACT },
+};
+
+/* PART SPECS' worded rows (the disc's labels; see parts_window). */
+enum { WR_WEAPON_LOCK, WR_AMMO_TYPE, WR_LOCK_TYPE, WR_COMPUTER, WR_MAP, WR_PROVIDED, WR_RADAR_TYPE };
+static const struct { const char *label; int key, kind; } k_word_rows[] = {
+    { "WEAPON LOCK", DS_LOCK_CLASS, WR_WEAPON_LOCK }, { "AMMO TYPE", DS_AMMO_FLAGS, WR_AMMO_TYPE },
+    { "LOCK TYPE", DS_AREA, WR_LOCK_TYPE },
+    { "COMPUTER TYPE", DS_COMPUTER, WR_COMPUTER }, { "MAP TYPE", DS_MAP, WR_MAP },
+    { "NOISE CANCELER", DS_NOISE, WR_PROVIDED }, { "BIO SENSOR", DS_BIO, WR_PROVIDED },
+    { "RADAR FUNCTION", DS_RADAR, WR_PROVIDED }, { "RADAR TYPE", DS_RADAR_TYPE, WR_RADAR_TYPE },
 };
 
 /* ---- the CRT pop-ups: GARAGE > ASSEMBLY and the PARTS SHOP ----
@@ -1749,6 +1784,55 @@ static void details_window(const garage_data *d, int cat, int index, int fitted,
         SDL_snprintf(v, sizeof v, "%ld", (long)val);
         ptext(cx, cy, k_spec_rows[r].label, 10, POP_GD);
         ptext_right(cx + colw, cy, v, 10, cr, cg, cb);
+        ++k;
+    }
+    /* The garage's worded fields, with the disc's own labels and words
+     * (menu label tables 0x800D2988-0x800D29E8; community report,
+     * 2026-12-03: weapons lacked WEAPON LOCK and AMMO TYPE, the FCS its
+     * lock type, heads and back radars their computer / map / sensor /
+     * radar fields). */
+    for (size_t r = 0; has && r < SDL_arraysize(k_word_rows) && k < 2 * per_col; ++r) {
+        const int32_t *pv = d->specs->v[cat][index];
+        int32_t val = pv[k_word_rows[r].key];
+        const char *word = NULL;
+        switch (k_word_rows[r].kind) {
+        case WR_WEAPON_LOCK: {   /* weapons only: by lock class */
+            static const char *const k[5] = { "WIDE & SHALLOW", "STANDARD", "SPECIAL", "NARROW & DEEP", "NONE" };
+            if (val != DEMO_SPEC_NONE && pv[DS_AMMO] != DEMO_SPEC_NONE && pv[DS_ATTACK] != DEMO_SPEC_NONE && val >= 0 && val < 5) word = k[val];
+            break;
+        }
+        case WR_AMMO_TYPE:
+            if (val != DEMO_SPEC_NONE && pv[DS_AMMO] != DEMO_SPEC_NONE && pv[DS_ATTACK] != DEMO_SPEC_NONE) word = val & 0x20 ? "ENERGY" : "SOLID";
+            break;
+        case WR_LOCK_TYPE: {
+            static const char *const k[5] = { "STANDARD", "SIDEWAY", "LENGTHWAY", "WIDE & SHALLOW", "NARROW & DEEP" };
+            if (val != DEMO_SPEC_NONE && val >= 0 && val < 5) word = k[val];
+            break;
+        }
+        case WR_COMPUTER: {
+            static const char *const k[3] = { "STANDARD", "DETAILED", "ROUGH" };
+            if (val != DEMO_SPEC_NONE && val >= 0 && val < 3) word = k[val];
+            break;
+        }
+        case WR_MAP: {
+            static const char *const k[4] = { "AREA&PLACE NAME", "PLACE NAME DISP", "AREA MEMORY", "NO MEMORY" };
+            if (val != DEMO_SPEC_NONE && val >= 0 && val < 4) word = k[val];
+            break;
+        }
+        case WR_PROVIDED:
+            if (val != DEMO_SPEC_NONE) word = val ? "PROVIDED" : "NONE";
+            break;
+        case WR_RADAR_TYPE: {   /* heads keep 0 (STANDARD) and have no field for it */
+            static const char *const k[4] = { "STANDARD", "CIRCLE", "OCTAGON", "GRID" };
+            if (val == DEMO_SPEC_NONE && cat == ACR_GEN1_CAT_HEAD && pv[DS_RADAR] != DEMO_SPEC_NONE && pv[DS_RADAR]) val = 0;
+            if (val != DEMO_SPEC_NONE && pv[DS_RADAR] != DEMO_SPEC_NONE && pv[DS_RADAR] && (val & 15) < 4) word = k[val & 15];
+            break;
+        }
+        }
+        if (!word) continue;
+        const float cx = k < per_col ? c0 : c1, cy = top + (float)(k % per_col) * rh;
+        ptext(cx, cy, k_word_rows[r].label, 10, POP_GD);
+        ptext_right(cx + colw, cy, word, 10, POP_G);
         ++k;
     }
     acr_hud_line(x + 10, desc_y - 6, x + w - 10, desc_y - 6, POP_EDGE, 255);

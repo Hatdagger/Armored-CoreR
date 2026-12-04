@@ -207,6 +207,7 @@ static int load(void) {
     return 1;
 }
 
+static void today(char out[16]);
 static void add_mail(const char *date, const char *from, const char *subject, const char *body) {
     if (g_count == MAIL_MAX) --g_count;   /* full: the oldest goes */
     SDL_memmove(&g_mail[1], &g_mail[0], sizeof(mail) * (size_t)g_count);
@@ -268,6 +269,8 @@ void mail_disc_update(int bits) {
         { 512, "MISSILE AND SHOT MODELS" }, { 1024, "MISSILE LAUNCHER TUBES" },
         { 2048, "MISSILE INTERCEPTOR MUZZLES" },
         { 4096, "BLADE WAVE LOOKS" },
+        { 8192, "WEAPON BARRELS" },
+        { 16384, "WEAPON RECOIL ANIMATIONS" },
     };
     char body[BODY_MAX];
     SDL_strlcpy(body, "THIS UPDATE READ MORE FROM YOUR DISC\nON START. ADDED:\n\n", sizeof body);
@@ -276,6 +279,13 @@ void mail_disc_update(int bits) {
     SDL_strlcat(body, "\nYOUR SAVES WERE KEPT.", sizeof body);
     add_mail(CHANGES ? k_changes[0][0] : "", "RAVEN NET", "DISC DATA UPDATED", body);
     save();   /* no notice (as the update mail): MAIL glows */
+}
+
+void mail_system(const char *subject, const char *body) {
+    char date[16];
+    today(date);
+    add_mail(date, "RAVEN NET", subject, body);
+    save();
 }
 
 int mail_unread(void) {
@@ -448,7 +458,8 @@ static int rows_below(float top) {
 /* ---- the SYSTEM UPDATES thread: every notice, oldest first, built on open ---- */
 #define THREAD_LINES 4000
 enum { TL_TEXT, TL_HEAD, TL_HEAD_NEW, TL_RULE, TL_DIM, TL_BUILD };
-#define BUILD_LINES 4   /* a build in the COMMUNITY ARENA thread: pilot, AC, code, gap (the picture beside them) */
+#define BUILD_LINES 4   /* a build in the COMMUNITY ARENA thread: pilot, AC, two gap lines (the picture beside them;
+                           the code line went 2026-12-03: no share codes in the Community Arena) */
 static char g_tl[THREAD_LINES][64];
 static unsigned char g_tk[THREAD_LINES];
 static const cbuild *g_tb[THREAD_LINES];   /* TL_BUILD: the build */
@@ -490,8 +501,7 @@ static void comm_build(void) {
             g_tb[g_tn - 1] = b;
             SDL_snprintf(line, sizeof line, "AC: %s", b->ac[0] ? b->ac : "-");
             tline(TL_TEXT, line);
-            SDL_snprintf(line, sizeof line, "CODE %s", b->code);
-            tline(TL_DIM, line);
+            tline(TL_TEXT, "");   /* (was the share code: none in the Community Arena now) */
             tline(TL_TEXT, "");
         }
         /* the last build's gap line stays: its picture reaches down into it */
