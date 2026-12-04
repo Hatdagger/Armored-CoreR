@@ -2670,7 +2670,7 @@ int main(int argc, char **argv) {
     music_set_volume((float)g_settings.music_volume / 10.0f);
     menu_sound_polish();              /* the clicks' finish (rogue_sound.c) */
     mail_startup(update_build_number());   /* a new build: the update mail (no notice; MAIL glows) */
-    ai_pilot_bind(aip_current_save, aip_slot_save);
+    ai_pilot_bind(aip_current_save, aip_slot_save, &g_catalog);
     if (disc_refreshed) mail_disc_update(disc_refreshed);   /* what the disc gave this build */
     sfx_set_volume((float)g_settings.fx_volume / 10.0f, (float)g_settings.menu_volume / 10.0f);
     rogue_init(dir, &g_catalog, g_part_names);
@@ -4920,7 +4920,7 @@ int main(int argc, char **argv) {
             }
             if (gcmd == GC_MISSIONS) { missions_open(); mode = MODE_MISSIONS; }
             if (gcmd == GC_MAIL) { missions_mail_check(); mail_open(&mui); mode = MODE_MAIL; }
-            if (gcmd == GC_AI_PILOT) { ai_pilot_open(&aui); mode = MODE_AIPILOT; }
+            if (gcmd == GC_AI_PILOT) { ai_pilot_open(&aui, &g_hangar); mode = MODE_AIPILOT; }
             if (gcmd == GC_CONTROLS) { controls_open(&cui); mode = MODE_CONTROLS; }
             if (gcmd == GC_VIDEO || gcmd == GC_AUDIO || gcmd == GC_AI) {
                 settings_open(&sui, gcmd == GC_AI ? SETTINGS_PAGE_AI : gcmd == GC_AUDIO);
@@ -6403,6 +6403,7 @@ int main(int argc, char **argv) {
                     const int *src_ = k_ == 0 ? parts : parts2;
                     for (int s_ = 0; s_ < SLOT_COUNT; ++s_) af_.parts[i_][s_] = (uint8_t)(src_[s_] < 0 ? 255 : src_[s_]);
                     af_.options[i_] = g_net || i_ == 0 ? g_hangar.options : g_hangar2.options;   /* (each save's own garage) */
+                    af_.hangar[i_] = g_net || i_ == 0 ? &g_hangar : &g_hangar2;
                     af_.left[i_] = !g_net && g_split_left[k_ < 2 ? k_ : 0];
                 }
                 af_.round_over = round_over;

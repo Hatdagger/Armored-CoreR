@@ -44,6 +44,7 @@ add_library(acr_gen1 STATIC
     src/gen1/acr_gen1_garage.c
     src/gen1/acr_gen1_perf.c
     src/gen1/acr_gen1_ai.c src/gen1/acr_gen1_ai_orig.c src/gen1/acr_gen1_pilot.c
+    src/gen1/acr_gen1_trainer.c
     src/gen1/acr_gen1_stage.c
     src/gen1/acr_gen1_rogue.c
     src/gen1/acr_gen1_coop.c
@@ -232,6 +233,9 @@ add_test(NAME gen1_ai COMMAND test_gen1_ai)
 add_executable(test_gen1_pilot tests/test_gen1_pilot.c)
 target_link_libraries(test_gen1_pilot PRIVATE acr_gen1)
 add_test(NAME gen1_pilot COMMAND test_gen1_pilot)
+add_executable(test_gen1_trainer tests/test_gen1_trainer.c)
+target_link_libraries(test_gen1_trainer PRIVATE acr_gen1)
+add_test(NAME gen1_trainer COMMAND test_gen1_trainer)
 add_executable(test_gen1_ai_orig tests/test_gen1_ai_orig.c)
 target_link_libraries(test_gen1_ai_orig PRIVATE acr_gen1)
 add_test(NAME gen1_ai_orig COMMAND test_gen1_ai_orig ${CMAKE_CURRENT_BINARY_DIR}/ai-ladder-results.txt)
