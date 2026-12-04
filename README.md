@@ -74,11 +74,11 @@ Go to **SYSTEM → SETTINGS → UPDATES**. Your saves are kept.
 
 Start at the bottom. Beat the pilot one rank above you. Repeat until you're **No. 1**.
 
-- **PP ARENA**: Project Phantasma's 50 pilots (needs the Phantasma disc).
-- **MoA ARENA** and **MoA SUB-ARENA**: Master of Arena's ladder. In the Sub-Arena you can fight anyone, in any order.
-- **Ex Arenas**: these unlock as you climb.
-- **Nine-Ball**: you can fight him in the MoA ARENA. 💀
 - **COMMUNITY ARENA**: ACs built and shared by other players.
+- **PROJECT PHANTASMA**: Phantasma's 50 pilots (needs the Phantasma disc).
+- **MASTER OF ARENA**: the **MAIN ARENA** and **SUB ARENA** ladder (in the Sub Arena you can fight anyone, in any order), and the **EX ARENA**, which unlocks as you climb.
+- **Nine-Ball**: you can fight him in Master of Arena's MAIN ARENA. 💀
+- **ARMORED CORE** (the first game's Raven ranking) is listed but not playable yet.
 
 ### 🤝 Multiplayer
 

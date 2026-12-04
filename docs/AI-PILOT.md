@@ -364,13 +364,13 @@ same fights give the same pilot, bad numbers still give a valid one.
 - On screen (`docs/` headless notes): a fresh save first shows a NEW MAIL notice (`ok` first). GARAGE > AI PILOT
   is 6 downs from ASSEMBLY.
 - A fitted pilot fast (step 3): record two or three fights (`ACR_AIPILOT_TEST=1 ACR_ROGUE_AUTOWIN=1
-  ACR_AUTOEND_MS=25000 ACR_AIPILOT_MIN_MS=3000 ACR_HOLD=...`, MoA SUB-ARENA: `left, down, ok, ok, ok, ok, ok`
+  ACR_AUTOEND_MS=25000 ACR_AIPILOT_MIN_MS=3000 ACR_HOLD=...`, SUB ARENA: `left, down, down, down, down, ok, ok, ok, ok, ok`
   from the hub), copy their `[fight]` sections into one file up to 9 (`fights = 9`, `seq = 9`), record the
   10th. The first press after a page opens is often lost in a key script: send a harmless one first (`left`
   on the main page, `lb` elsewhere). Rows from the main page's PILOT REPORT: AI BUILD 1 down, SPAR 3, DATA 1
   up.
 - `ACR_AIPILOT_TEST=1` lets a fight ended by `ACR_ROGUE_AUTOWIN` / `ACR_AUTOEND_MS` count with that result;
-  `ACR_AIPILOT_MIN_MS=<ms>` lowers the 15 s rule. Example: MoA SUB-ARENA from the hub (`left, down, ok, ...`)
+  `ACR_AIPILOT_MIN_MS=<ms>` lowers the 15 s rule. Example: SUB ARENA from the hub (`left`, 4 downs, `ok, ...`; hub order since 2026-12-04)
   with `ACR_AUTOEND_MS=40000 ACR_HOLD="1,1,1,0,1"` at 640x360 records one fight.
 
 ## Way back
