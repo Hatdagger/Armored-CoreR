@@ -34,13 +34,18 @@ static const uint8_t k_prize_owned[ACR_GEN1_ARENA_PRIZES] = {
 };
 
 /* The owned table's categories: first index of each, in table order (head
- * 0, core 18, arms 29, legs 53, generator 93, FCS 108, booster 143, back
- * 157, hand 217, blade 243), and how many parts each table has. FCS stops
- * at 124: 124-142 are not one of the ten part tables (prize 22). */
+ * 0, core 18, arms 29, legs 53, generator 93, FCS 108, option 124, booster
+ * 143, back 157, hand 217, blade 243), and how many parts each table has.
+ * 124-142 are the 19 option IDs (owned 124 + option bit; ACG1PLUS
+ * content-data.md 4b: "options 124"), so prize 22, owned 136, is option
+ * bit 12, SP-ABS_Re (Champion's all-beaten prize). Until 2026-12-04 this
+ * table stopped at the FCS and prize 22 was never handed over. Bits past
+ * ACR_GEN1_OPTION_MAX don't exist here (Master of Arena has 13 options). */
 static const struct { uint8_t first, count, cat; } k_owned[] = {
     {   0, 18, ACR_GEN1_CAT_HEAD },     {  18, 11, ACR_GEN1_CAT_CORE },
     {  29, 24, ACR_GEN1_CAT_ARMS },     {  53, 40, ACR_GEN1_CAT_LEGS },
     {  93, 15, ACR_GEN1_CAT_GENERATOR },{ 108, 16, ACR_GEN1_CAT_FCS },
+    { 124, ACR_GEN1_OPTION_MAX, ACR_GEN1_CAT_OPTION },
     { 143, 14, ACR_GEN1_CAT_BOOSTER },  { 157, 60, ACR_GEN1_CAT_BACK },
     { 217, 26, ACR_GEN1_CAT_HAND },     { 243, 13, ACR_GEN1_CAT_BLADE },
 };
@@ -285,7 +290,7 @@ int acr_gen1_arena_result(acr_gen1_arena *s, const acr_gen1_arena_world *w, int 
         /* Champion and Guest: record 0's part once all are beaten. */
         const acr_gen1_rogue_foe *top = acr_gen1_arena_foe(w, a, 1);
         if (!l->set_given && all_beaten(l) && top && top->prize_part < ACR_GEN1_ARENA_PRIZES) {
-            l->set_given = 1;
+            l->set_given = ACR_GEN1_ARENA_SET_PAID;
             p.prize_id = top->prize_part;
             p.set_prize = 1;
         }
@@ -360,6 +365,29 @@ void acr_gen1_arena_pay(acr_gen1_hangar *h, const acr_gen1_arena_payout *p) {
         if (n > ACR_GEN1_OWN_MAX) n = ACR_GEN1_OWN_MAX;
         h->owned[p->part_cat][p->part_index] = (uint8_t)n;
     }
+}
+
+int acr_gen1_arena_late_prizes(acr_gen1_arena *s, const acr_gen1_arena_world *w, acr_gen1_hangar *h,
+                               acr_gen1_arena_payout *out) {
+    if (out) { memset(out, 0, sizeof *out); out->prize_id = out->part_cat = out->part_index = -1; }
+    if (!s || !w || !h) return 0;
+    for (int a = 5; a <= 6; ++a) {   /* Champion, Guest */
+        acr_gen1_arena_ladder *l = &s->a[a];
+        if (l->set_given != 1) continue;
+        l->set_given = ACR_GEN1_ARENA_SET_PAID;
+        if (a != 5) continue;            /* Guest's WRR-10 always came */
+        const acr_gen1_rogue_foe *top = acr_gen1_arena_foe(w, a, 1);
+        acr_gen1_arena_payout p;
+        memset(&p, 0, sizeof p);
+        p.won = 1;
+        p.set_prize = 1;
+        p.prize_id = top && top->prize_part < ACR_GEN1_ARENA_PRIZES ? top->prize_part : -1;
+        if (p.prize_id < 0 || !acr_gen1_arena_prize_part(p.prize_id, &p.part_cat, &p.part_index)) continue;
+        acr_gen1_arena_pay(h, &p);   /* the part only: money 0 */
+        if (out) *out = p;
+        return 1;
+    }
+    return 0;
 }
 
 /* ---- save file ---- */
@@ -492,7 +520,10 @@ int acr_gen1_arena_read(acr_gen1_arena *out, const char *text) {
             if (na >= 0 && na != places) return 0;
             if (na < 0) memset(l->hidden, 0, sizeof l->hidden);
             for (int i = 0; i < places; ++i) l->hidden[i] = l->hidden[i] != 0;
-            l->set_given = (uint8_t)(get_num(b, be, "set_given", 0) != 0);
+            /* 0 not yet, 1 given by a build from before 2026-12-04 (Champion's
+             * part never came: acr_gen1_arena_late_prizes), 2 given with its part. */
+            const long sg = get_num(b, be, "set_given", 0);
+            l->set_given = (uint8_t)(sg <= 0 ? 0 : sg >= ACR_GEN1_ARENA_SET_PAID ? ACR_GEN1_ARENA_SET_PAID : 1);
             const long best = get_num(b, be, "best", 0);
             l->best = (uint8_t)(best >= 0 && best <= places ? best : 0);
             l->challenges = (uint16_t)get_num(b, be, "challenges", 0);

@@ -429,6 +429,21 @@ static void load(void) {
     SDL_free(t);
 }
 
+static const char *part_name(int cat, int index);
+
+int arena_late_prizes(void) {
+    acr_gen1_arena_payout p;
+    if (!A.h || !acr_gen1_arena_late_prizes(&A.s, &A.w, A.h, &p)) return 0;
+    char body[400];
+    SDL_snprintf(body, sizeof body,
+                 "YOU BEAT EVERY CHAMPION ARENA OPPONENT IN AN EARLIER BUILD, BUT ITS PRIZE "
+                 "NEVER REACHED YOUR GARAGE.\n\n%s IS IN YOUR GARAGE NOW.", part_name(p.part_cat, p.part_index));
+    mail_system("CHAMPION ARENA PRIZE", body);
+    SDL_Log("arena: late Champion prize: category %d part %d", p.part_cat, p.part_index);
+    save();
+    return 1;
+}
+
 size_t arena_write_text(char *buf, size_t size) { return acr_gen1_arena_write(&A.s, buf, size); }
 
 int arena_read_text(const char *text) {

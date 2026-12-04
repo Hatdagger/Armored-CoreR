@@ -79,6 +79,7 @@
 #define ACR_GEN1_ARENA_YOU    255   /* the player's place in holder[] */
 #define ACR_GEN1_ARENA_PRIZES 32    /* Master of Arena's 0-22, Project Phantasma's 0-8 as 23-31 */
 #define ACR_GEN1_ARENA_CREDITS_MAX 99999999
+#define ACR_GEN1_ARENA_SET_PAID 2   /* set_given: the all-beaten prize given, part included */
 
 /* Leg kinds, numbered as the Ex Arenas that ask for them. */
 enum { ACR_GEN1_ARENA_LEGS_NONE = 0, ACR_GEN1_ARENA_LEGS_HUMANOID, ACR_GEN1_ARENA_LEGS_FOUR,
@@ -101,7 +102,8 @@ typedef struct acr_gen1_arena_ladder {
     uint8_t  beaten[ACR_GEN1_ARENA_PLACES];       /* by disc rank - 1: beaten at least once */
     uint8_t  part_given[ACR_GEN1_ARENA_PLACES];   /* by disc rank - 1: its prize part was given */
     uint8_t  hidden[ACR_GEN1_ARENA_PLACES];       /* by disc rank - 1: out of the list (beaten in a mission) */
-    uint8_t  set_given;                           /* Champion / Guest: the all-beaten prize was given */
+    uint8_t  set_given;                           /* Champion / Guest: the all-beaten prize was given
+                                                     (ACR_GEN1_ARENA_SET_PAID; 1 = by an older build) */
     uint8_t  best;                                /* the player's best rank (0 = never fought) */
     uint16_t challenges, wins, losses;            /* ARENA REPORT */
 } acr_gen1_arena_ladder;
@@ -164,13 +166,14 @@ int acr_gen1_arena_is_rematch(const acr_gen1_arena *s, int a, int rank);
 /* The opponent at rank `rank` has been beaten at least once (DEFEATED). */
 int acr_gen1_arena_defeated(const acr_gen1_arena *s, int a, int rank);
 
-/* A prize part as a catalogue entry. 1 = it maps to a part (prize 22's
- * part is not in the ten part tables: 0). */
+/* A prize part as a catalogue entry. 1 = it maps to a part (all 32 do;
+ * prize 22 is the option part SP-ABS_Re). */
 int acr_gen1_arena_prize_part(int prize_id, int *cat, int *index);
 /* An index of Master of Arena's owned-parts table (0x80036FEC: heads 0-17,
  * cores 18-28, arms 29-52, legs 53-92, generators 93-107, FCS 108-123,
- * boosters 143-156, back 157-216, hand 217-242, blades 243-255) as a
- * catalogue entry; 0 when it isn't one of the ten part tables (124-142).
+ * options 124-142 (124 + option bit), boosters 143-156, back 157-216, hand
+ * 217-242, blades 243-255) as a catalogue entry; 0 when it isn't a part
+ * (option bits from ACR_GEN1_OPTION_MAX up).
  * What a mission's hidden part names (spec action give_part). */
 int acr_gen1_owned_part(int owned, int *cat, int *index);
 
@@ -190,6 +193,13 @@ typedef struct acr_gen1_arena_payout {
  * (not for a rematch) and fills `out`. 1 = booked. */
 int acr_gen1_arena_result(acr_gen1_arena *s, const acr_gen1_arena_world *w, int a, int rank, int won,
                           acr_gen1_arena_payout *out);
+/* Champion's all-beaten prize (SP-ABS_Re) was booked as given by builds
+ * before 2026-12-04 without the part ever reaching the garage. For a save
+ * like that (set_given 1) it hands the part over now, once (set_given ->
+ * ACR_GEN1_ARENA_SET_PAID; Guest's flag is just moved on). 1 = a part was
+ * given (`out` says which); the caller saves the garage and the arena. */
+int acr_gen1_arena_late_prizes(acr_gen1_arena *s, const acr_gen1_arena_world *w, acr_gen1_hangar *h,
+                               acr_gen1_arena_payout *out);
 /* Pays a booked win into the garage: credits (capped), the part's copies
  * (+1, +1 more for the paired back weapons, capped at ACR_GEN1_OWN_MAX). */
 void acr_gen1_arena_pay(acr_gen1_hangar *h, const acr_gen1_arena_payout *p);
