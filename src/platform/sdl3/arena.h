@@ -44,6 +44,10 @@ void arena_new_game(void);
 /* The arena ranks as text (kept in each save file too, so a copied save
  * carries them) and back: 0 if the text has none. */
 size_t arena_write_text(char *buf, size_t size);
+/* Champion's prize that builds before 2026-12-04 booked but never gave
+ * (SP-ABS_Re): handed over now if this save is owed it, with a RAVEN NET
+ * mail. 1 = the garage changed (the caller saves it). */
+int arena_late_prizes(void);
 int arena_read_text(const char *text);
 /* The same, the cursor on arena list row `row` (0 Phantasma, 1 MoA
  * SUB-ARENA, 2 MoA, 3 the Community Arena, 4 on the Ex Arenas; the hangar

@@ -2,6 +2,31 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-04: Champion Arena's prize SP-ABS_Re is handed over
+
+**Why.** Owner asked which parts can be unlocked; the check found Champion Arena's all-beaten prize (prize id 22)
+was never given. Its owned index, 136, sits in Master of Arena's option block (124-142), and
+`acr_gen1_owned_part` only knew the ten part tables, so the result screen showed "A PART THIS BUILD DOESN'T HAVE
+YET" and the garage got nothing.
+
+**What changed.**
+- `acr_gen1_arena.c`: the owned table now has the options at 124 (124 + option bit, ACG1PLUS `content-data.md` 4b).
+  Prize 22 = option bit 12 = **SP-ABS_Re** (legs stability +1,600, already compiled). All 32 prize ids now map.
+- SP-ABS_Re is now a prize part, so the shop stops selling it (as every arena prize: the startup loop in `main.c`
+  clears `for_sale`); sold back, the shop stocks it. Anyone who bought it keeps it.
+- Old saves: Champion's `set_given` is now 2 when given with its part. A save with 1 (booked by an older build)
+  gets SP-ABS_Re once on load (start, or DATA > LOAD), with a RAVEN NET mail "CHAMPION ARENA PRIZE"
+  (`acr_gen1_arena_late_prizes`, `arena_late_prizes`). Guest's flag just moves to 2 (its WRR-10 always came).
+  Older builds read 2 as given.
+- Side effect: a mission's hidden part or `give_part` naming an option ID (124-139) now works too; before it was
+  skipped.
+- Tests: `test_gen1_arena` (prize 22 -> option 12, the owned table's option edges, the late prize once only and
+  its flag through a save). 47/47 pass; the full game builds.
+
+**Not seen in play** (no disc in the sandbox): the result screen naming SP-ABS_Re and the late-prize mail.
+
+**Way back.** Revert this PR. Saves stay readable (a 2 reads as given); SP-ABS_Re goes back on sale and prize 22
+gives nothing again.
 ## 2026-12-03: Mission 10 (Board Spaceship) full; the indoor flyer
 
 **Why.** Owner's pick for chat 4s: m10 from ACG1PLUS's full spec (its PR #67).
