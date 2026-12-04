@@ -1251,6 +1251,37 @@ static void run_action(acr_gen1_battle *b, const acr_gen1_mspec_act *a) {
     }
 }
 
+/* Cutscene n has radio lines. */
+static int film_has_radio(const acr_gen1_mspec *s, int n) {
+    for (int c = 0; c < s->cuts; ++c)
+        if (s->cut[c].n == n && s->cut[c].radios) return 1;
+    return 0;
+}
+
+/* Event e's actions from k. A skipped cutscene with radio lines followed,
+ * later in the same step, by a ranked COM line (m10's win: film 0x200's
+ * lines 52-54, then COM 153 in box 200): the rest waits for the lines
+ * (run->film_ev; owner decision 2026-12-04). The game plays the film
+ * first; with it skipped the lines would be cleared at once. */
+static void run_actions(acr_gen1_battle *b, int e, int k) {
+    acr_gen1_mission *m = &b->mission;
+    const acr_gen1_mspec *s = m->spec;
+    const acr_gen1_mspec_event *ev = &s->ev[e];
+    for (; k < ev->acts; ++k) {
+        const acr_gen1_mspec_act *a = &s->act[ev->first_act + k];
+        run_action(b, a);
+        if (a->op != ACR_MSA_CUTSCENE || !film_has_radio(s, a->a)) continue;
+        for (int l = k + 1; l < ev->acts; ++l) {
+            const acr_gen1_mspec_act *n = &s->act[ev->first_act + l];
+            if (n->op != ACR_MSA_MESSAGE || n->b <= 0) continue;
+            m->run.film_ev = (int8_t)e;
+            m->run.film_k = (uint8_t)(k + 1);
+            m->run.hold = 2;
+            return;
+        }
+    }
+}
+
 void acr_gen1_mspec_start(acr_gen1_battle *b, const acr_gen1_mspec *spec, const acr_gen1_sections *sections) {
     acr_gen1_mission *m = &b->mission;
     memset(&m->run, 0, sizeof m->run);
@@ -1261,6 +1292,7 @@ void acr_gen1_mspec_start(acr_gen1_battle *b, const acr_gen1_mspec *spec, const 
     run->on = 1;
     run->control_at = -1;
     run->radio = -1;
+    run->film_ev = -1;
     run->player_section = -1;
     run->clock_message = -1;
     run->used_point = -1;
@@ -1517,16 +1549,25 @@ void acr_gen1_mspec_tick(acr_gen1_battle *b) {
         }
         --m->clock;
     }
+    /* A step waiting on a skipped film's radio lines (run_actions): held
+     * while a line is shown or waiting, then the rest of it. */
+    if (run->film_ev >= 0) {
+        if (run->radio >= 0 || run->radio_waits) { run->hold = 2; return; }
+        const int e = run->film_ev;
+        run->film_ev = -1;
+        run->hold = 0;
+        run_actions(b, e, run->film_k);
+    }
     /* Every-tick hooks stop once an ending is requested (M+0x0C & 0x381). */
-    if (!m->end_ticks)
+    if (!m->end_ticks && run->film_ev < 0)
         for (int e = 0; e < s->events; ++e) {
             const acr_gen1_mspec_event *ev = &s->ev[e];
             if (ev->once && ((run->fired >> e) & 1)) continue;
             if (!cond(b, ev->when)) continue;
             if (!((run->fired >> e) & 1)) run->fired_at[e] = run->tick;
             run->fired |= 1u << e;
-            for (int k = 0; k < ev->acts; ++k) run_action(b, &s->act[ev->first_act + k]);
-            if (m->end_ticks) break;
+            run_actions(b, e, 0);
+            if (m->end_ticks || run->film_ev >= 0) break;
         }
     else if (run->used_point >= 0)
         /* A pickup used while the mission is ending: the part is still
