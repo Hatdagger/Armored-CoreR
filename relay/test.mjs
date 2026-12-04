@@ -234,7 +234,7 @@ ok(kv(r.text).code === rn && got.includes('"THIRD"') && !got.includes('RUDE AGAI
 
 // ---- Community Arena entries (AI pilot training, docs/AI-PILOT.md) ----
 // The fixture is what the game writes (tests/test_gen1_community.c checks it).
-const entryText = readFileSync(new URL('./fixtures/arena-entry.txt', import.meta.url), 'utf8');
+const entryText = readFileSync(new URL('./fixtures/arena-entry.txt', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 await adm('POST', 'settings', { body: JSON.stringify({ approval: 0, report_limit: 3, words: (await adm('GET', 'settings')).j.default_words }) });
 const withPlayer = (t, pl) => t.replace(/^player\s*=.*$/m, `player     = "${pl}"`);
 const setNum = (t, k, v) => t.replace(new RegExp('^' + k + ' = -?\\d+$', 'm'), `${k} = ${v}`);
