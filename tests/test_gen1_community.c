@@ -96,7 +96,7 @@ static void test_read(void) {
     EXPECT(f.parts[ACR_GEN1_SLOT_LEGS] == 3 && f.parts[ACR_GEN1_SLOT_BACK_R] == ACR_GEN1_NO_PART);
     EXPECT(f.colours[0][0] == 63 && f.colours[0][1] == 23);   /* the core's paint, capped at 63 */
     EXPECT(f.prize_money == 0 && f.prize_part == 255);
-    EXPECT(strstr(f.about, "GGGG-HHHH") != NULL);
+    EXPECT(strstr(f.about, "GGGG-HHHH") == NULL && strstr(f.about, "CODE") == NULL);   /* no share codes in the arena (2026-12-03) */
     EXPECT(f.ai.preset == ACR_GEN1_AI_BALANCED && f.ai.rebel == 0 && !f.ai.rec.present);
     EXPECT(f.ai.brain == ACR_GEN1_BRAIN_UTILITY);   /* the hard AI (owner, 2026-12-01) */
 
@@ -181,11 +181,19 @@ static void test_arena_entry(const char *fixture) {
     e.pilot.weapon[ACR_GEN1_PILOT_W_HAND] = (acr_gen1_pilot_weapon){ 1, 1, 2600, 12, 75 };
     e.fights = 12;
     e.rules = 35;
+    {   /* its written profile: sample 1 (the default) */
+        acr_gen1_profile_pick pk[ACR_GEN1_PROFILE_SAMPLES];
+        acr_gen1_profile_samples(&e.pilot, pk);
+        e.phrase_format = ACR_GEN1_ARENA_PHRASE_FORMAT;
+        e.phrases = pk[0].n;
+        memcpy(e.phrase, pk[0].phrase, sizeof e.phrase);
+    }
     static char text[8192];
     const size_t n = acr_gen1_arena_entry_write(&e, "0123456789abcdef", text, sizeof text);
     EXPECT(n > 0 && n < sizeof text);
     EXPECT(!strncmp(text, "ACRARENA 1\nplayer     = \"0123456789abcdef\"\n", 41));
-    EXPECT(strstr(text, "fights = 12\n") && strstr(text, "phrases = []\n") && strstr(text, "[pilot]\nformat = 1\n"));
+    EXPECT(strstr(text, "fights = 12\n") && strstr(text, "phrase_format = 1\n") && strstr(text, "[pilot]\nformat = 1\n"));
+    EXPECT(strstr(text, "phrases = [7, 70]\n"));   /* long range; opens on the attack */
     EXPECT(strstr(text, "ACRBUILD 1\n") && strstr(text, "dist = 3300\n"));
     {   /* one player line only (the build's own is left out) */
         int players = 0;
@@ -193,7 +201,8 @@ static void test_arena_entry(const char *fixture) {
         EXPECT(players == 1);
     }
     EXPECT(acr_gen1_arena_entry_read(text, &back));
-    EXPECT(back.fights == 12 && back.rules == 35 && back.phrases == 0 && back.phrase_format == 0);
+    EXPECT(back.fights == 12 && back.rules == 35 && back.phrases == 2 && back.phrase_format == 1);
+    EXPECT(back.phrase[0] == 7 && back.phrase[1] == 70);
     EXPECT(!memcmp(&back.pilot, &e.pilot, sizeof back.pilot));
     EXPECT(back.b.id == 42 && !strcmp(back.b.ac_name, "PILOT AC") && !memcmp(back.b.fitted, e.b.fitted, sizeof e.b.fitted));
     EXPECT(!acr_gen1_arena_entry_read("ACRARENA 2\n", &back));
@@ -245,9 +254,25 @@ static void test_arena_entry(const char *fixture) {
     acr_gen1_rogue_foe f0, f1;
     acr_gen1_community_foe(&s, 0, &f0);
     acr_gen1_community_foe(&s, 1, &f1);
-    EXPECT(!f0.ai.pilot.present && strstr(f0.about, "SHARE CODE AAAA-BBBB"));
+    EXPECT(!f0.ai.pilot.present && !strcmp(f0.about, "A PLAYER'S AC FROM THE COMMUNITY, FLOWN BY THE HARD AI."));   /* no share code */
     EXPECT(f1.ai.pilot.present && f1.ai.pilot.dist == 3300 && f1.ai.brain == ACR_GEN1_BRAIN_UTILITY);
-    EXPECT(strstr(f1.about, "SHARE CODE") == NULL && strstr(f1.about, "12 OF THEIR FIGHTS"));
+    EXPECT(s.e[1].profile.n == 2);
+    EXPECT(!strcmp(f1.about, "A LONG-RANGE SPECIALIST WHO STRIKES FROM AFAR. CHARGES IN FROM THE FIRST SECOND."));
+    {   /* picks the pilot doesn't have (close range, at 3300): the plain line */
+        static acr_gen1_community s4;
+        static char rl4[16384];
+        strcpy(rl4, rl);
+        char *ph = strstr(rl4, "phrases = [7, 70]");
+        ph[11] = '1';
+        EXPECT(acr_gen1_community_read(&s4, rl4, &g_cat) == 2 && s4.e[1].profile.n == 0);
+        acr_gen1_rogue_foe f4;
+        acr_gen1_community_foe(&s4, 1, &f4);
+        EXPECT(strstr(f4.about, "12 OF THEIR FIGHTS") != NULL);
+        strcpy(rl4, rl);   /* an older phrase format: the plain line too */
+        ph = strstr(rl4, "phrase_format = 1");
+        ph[16] = '0';
+        EXPECT(acr_gen1_community_read(&s4, rl4, &g_cat) == 2 && s4.e[1].profile.n == 0);
+    }
     {   /* the same entry with one number changed: another fingerprint */
         static acr_gen1_community s2;
         static char rl2[16384];

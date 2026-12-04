@@ -34,15 +34,19 @@
  *   POST   /v1/builds                     body: the build file (text, at most 4 KB) -> code=K7QX-M2PD
  *          A build file is "ACRBUILD 1", `player = "<16 hex>"` (made once per save) and one
  *          [build] section with its `id` (docs/BUILDS.md). A newer upload with the same player
- *          and build id replaces the older one and keeps its code (answer has replaced=1):
- *          the Community Arena's duplicate rule.
+ *          and build id replaces the older one and keeps its code (answer has replaced=1).
+ *          Since step 4 of AI pilot training (2026-12-03) a shared build is code only: it never
+ *          goes in the Community Arena (kind 'share'). Builds shared before that (kind NULL) stay
+ *          in it until their player submits an entry or uploads that build again, or the owner
+ *          removes them.
  *   GET    /v1/builds/<code>              -> the build file (404 if unknown)
  *   GET    /v1/builds?latest=100          header X-ACR-Admin: the ADMIN_KEY secret (owner only):
  *          the newest uploads, newest first, each "code=..." then the file, separated by "%%" lines
  *          (for the Community Arena list, built at update time; one entry per player + build)
  *          Only builds the owner hasn't taken down (the same list as /v1/community).
  *   GET    /v1/community                  the Community Arena list as the game reads it when its entry is
- *          opened (anyone; no player lines): up to 100 builds, newest first, "code=" + file, "%%" between.
+ *          opened (anyone; no player lines): up to 100 entries, newest first, "code=" + file, "%%" between
+ *          (AI pilot entries, and the shared builds from before step 4).
  *          Left out: hidden builds (by the owner, by reports, by a ban), names the word filter catches,
  *          and, while the owner has APPROVAL on, uploads not yet approved.
  *          Since the rankings (docs/RANKINGS.md), the list starts with comment lines the game reads:
@@ -56,7 +60,9 @@
  *          from the same player). ONE PER PLAYER: a new entry replaces the player's old one and keeps
  *          its code (and its owner names). Refused: fewer than 10 fights (403 error=not enough fights),
  *          a format this relay doesn't know (400), a pilot number out of its range (400 error=pilot out
- *          of range). Entries are their own kind: no share code (GET /v1/builds/<code> answers 404),
+ *          of range), profile lines (phrase_format 1: phrase numbers from the game's list) that aren't a
+ *          text the game would write for that pilot (400 error=bad profile lines: see PHRASES).
+ *          Entries are their own kind: no share code (GET /v1/builds/<code> answers 404),
  *          and once a player has one, their older shared builds leave the arena list (they stay
  *          importable by code). Older shared builds stay in the arena until then or until the owner
  *          removes them.
@@ -111,7 +117,8 @@ const LATER_COLUMNS = ['ALTER TABLE builds ADD COLUMN player_hash TEXT', 'ALTER 
   // renamed (2026-12-03): the owner's names for it, JSON {ac, pilot, was_ac, was_pilot}; kept over re-uploads
   'ALTER TABLE builds ADD COLUMN renamed TEXT',
   // kind (2026-12-03, AI pilot training): 'arena' = a Community Arena entry (one per player, no share
-  // code); anything else (NULL on older rows) = a shared build
+  // code); 'share' = a build shared since step 4 (code only, never in the arena); NULL = a build shared
+  // before it (stays in the arena until its player submits an entry or re-uploads it, or the owner removes it)
   'ALTER TABLE builds ADD COLUMN kind TEXT'];
 let schemaReady = false;
 async function ensureSchema(db) {
@@ -340,7 +347,88 @@ const PILOT_FIELDS = [
 // weapon habits: part 0..255, distance 0..9000, bias -50..50, fire 0..100
 const PILOT_WEAPONS = ['weapon_arms', 'weapon_hand', 'weapon_back_l', 'weapon_back_r', 'weapon_blade'];
 const WEAPON_RANGES = [[0, 255], [0, 9000], [-50, 50], [0, 100]];
-const PHRASE_FORMATS = [0];   // 0: no profile lines yet (picked lines arrive with the phrase lists)
+const PHRASE_FORMATS = [0, 1];   // 0: no profile lines (from before the lists); 1: the game's phrase list 1
+
+/* The written profile (step 4, docs/AI-PILOT.md): an entry's phrase_format 1
+ * picks are phrase numbers from the game's list (src/gen1/acr_gen1_profile.c).
+ * The relay keeps what it needs to check them: each phrase's trait, kind
+ * (0 the style line, first; 1 a strength) and length, and each trait's rules
+ * on the uploaded pilot's numbers (every rule must hold). relay/test.mjs
+ * reads both tables from the C file and compares: KEEP IN STEP. Fields as
+ * the pilot's, plus `range` (dist_blade with a weapon_blade habit, else dist)
+ * and `blade_on` (1 with a weapon_blade habit). Trait 23 (well-rounded) has
+ * no rules: always allowed. */
+const PROFILE_CHARS = 100;    // the text's most characters (ACR_GEN1_PROFILE_CHARS)
+const PROFILE_MAX = 4;        // most lines (ACR_GEN1_PROFILE_MAX)
+const TRAIT_RULES = [
+  [1, 'range', 'LE', 1300],
+  [2, 'range', 'GE', 1301],
+  [2, 'range', 'LE', 3199],
+  [3, 'range', 'GE', 3200],
+  [4, 'hop', 'GE', 15],
+  [5, 'blade', 'GE', 45],
+  [5, 'blade_on', 'EQ', 1],
+  [6, 'react_ms', 'LE', 170],
+  [7, 'aim_err', 'LE', 40],
+  [8, 'dodge', 'GE', 55],
+  [9, 'strafe_ms', 'LE', 1100],
+  [10, 'lock_wait', 'GE', 100],
+  [11, 'missile_locks', 'GE', 75],
+  [12, 'fire_gun', 'GE', 80],
+  [13, 'fire_missile', 'GE', 85],
+  [14, 'ahead_push', 'LE', -400],
+  [15, 'behind_push', 'LE', -400],
+  [16, 'behind_push', 'GE', 400],
+  [17, 'band', 'LE', 250],
+  [18, 'dash', 'GE', 65],
+  [19, 'reserve', 'GE', 40],
+  [19, 'overdrain', 'LE', 10],
+  [20, 'retreat_ap', 'GE', 1],
+  [21, 'cover', 'GE', 20],
+  [22, 'open_move', 'EQ', 1],
+  [22, 'open_ms', 'GE', 1500],
+];
+const PHRASES = {
+  1: [1, 0, 46], 2: [1, 0, 39], 3: [1, 0, 36], 4: [2, 0, 42], 5: [2, 0, 46], 6: [2, 0, 44],
+  7: [3, 0, 46], 8: [3, 0, 35], 9: [3, 0, 49], 10: [4, 0, 44], 11: [4, 0, 45], 12: [4, 0, 48],
+  13: [5, 0, 48], 14: [5, 0, 46], 15: [5, 0, 48], 16: [4, 1, 27], 17: [4, 1, 19], 18: [4, 1, 25],
+  19: [5, 1, 31], 20: [5, 1, 27], 21: [5, 1, 29], 22: [6, 1, 21], 23: [6, 1, 24], 24: [6, 1, 21],
+  25: [7, 1, 33], 26: [7, 1, 39], 27: [7, 1, 37], 28: [8, 1, 42], 29: [8, 1, 20], 30: [8, 1, 36],
+  31: [9, 1, 33], 32: [9, 1, 36], 33: [9, 1, 38], 34: [10, 1, 37], 35: [10, 1, 36], 36: [10, 1, 27],
+  37: [11, 1, 36], 38: [11, 1, 38], 39: [11, 1, 38], 40: [12, 1, 37], 41: [12, 1, 29], 42: [12, 1, 35],
+  43: [13, 1, 26], 44: [13, 1, 31], 45: [13, 1, 33], 46: [14, 1, 24], 47: [14, 1, 41], 48: [14, 1, 33],
+  49: [15, 1, 27], 50: [15, 1, 37], 51: [15, 1, 35], 52: [16, 1, 48], 53: [16, 1, 39], 54: [16, 1, 24],
+  55: [17, 1, 42], 56: [17, 1, 37], 57: [17, 1, 40], 58: [18, 1, 26], 59: [18, 1, 32], 60: [18, 1, 34],
+  61: [19, 1, 25], 62: [19, 1, 28], 63: [19, 1, 31], 64: [20, 1, 35], 65: [20, 1, 28], 66: [20, 1, 30],
+  67: [21, 1, 24], 68: [21, 1, 27], 69: [21, 1, 34], 70: [22, 1, 33], 71: [22, 1, 32], 72: [22, 1, 28],
+  73: [23, 1, 29], 74: [23, 1, 35], 75: [23, 1, 36],
+};
+
+/* Format 1 picks (`list`: the text inside "phrases = [...]") against the
+ * entry's [pilot] text: 1 to 4 known numbers, the style line first and
+ * strengths after it, no trait twice, at most 100 characters, and every
+ * trait one this pilot has (the game's acr_gen1_profile_check, less the
+ * box's word wrap, which only the game knows). */
+function profileOk(list, pilot) {
+  const nums = list.split(',').map((x) => x.trim());
+  if (nums.length < 1 || nums.length > PROFILE_MAX || nums.some((x) => !/^\d{1,5}$/.test(x))) return false;
+  const val = (k) => { const m = new RegExp('^\\s*' + k + '\\s*=\\s*(-?\\d{1,6})\\s*(#.*)?$', 'm').exec(pilot); return m ? Number(m[1]) : null; };
+  const bladeOn = /^\s*weapon_blade\s*=\s*\[/m.test(pilot) ? 1 : 0;
+  const field = (f) => f === 'blade_on' ? bladeOn : f === 'range' ? val(bladeOn ? 'dist_blade' : 'dist') : val(f);
+  const holds = (t) => TRAIT_RULES.filter((r) => r[0] === t).every(([, f, op, v]) => {
+    const x = field(f);
+    return x !== null && (op === 'LE' ? x <= v : op === 'GE' ? x >= v : x === v);
+  });
+  const seen = new Set();
+  let chars = -1;
+  for (let i = 0; i < nums.length; i++) {
+    const p = PHRASES[Number(nums[i])];
+    if (!p || p[1] !== (i ? 1 : 0) || seen.has(p[0]) || !holds(p[0])) return false;
+    seen.add(p[0]);
+    chars += p[2] + 1;
+  }
+  return chars <= PROFILE_CHARS;
+}
 
 /* An entry's checks. -> { error, status } or { fights, buildId, playerId }. */
 function checkArenaEntry(body) {
@@ -358,6 +446,7 @@ function checkArenaEntry(body) {
   if (!PHRASE_FORMATS.includes(phraseFormat)) return bad(400, 'unknown phrase format');
   const ph = /^\s*phrases\s*=\s*\[([^\]\n]*)\]/m.exec(head);
   if (!ph || (phraseFormat === 0 && ph[1].trim() !== '')) return bad(400, 'bad profile lines');
+  if (phraseFormat === 1 && !profileOk(ph[1], pilot)) return bad(400, 'bad profile lines');
   const fights = num(head, 'fights');
   if (fights === null || fights < 0) return bad(400, 'no fight count');
   if (fights < ARENA_MIN_FIGHTS) return bad(403, 'not enough fights');
@@ -379,21 +468,29 @@ function checkArenaEntry(body) {
   return { fights, buildId: im[1], playerId: pm[1].toLowerCase() };
 }
 
+/* The players (hashes) with an AI pilot entry. */
+async function enteredPlayers(db) {
+  return new Set(((await db.prepare(
+    "SELECT player_hash FROM builds WHERE kind = 'arena' AND player_hash IS NOT NULL").all()).results || []).map((x) => x.player_hash));
+}
+
 /* The Community Arena list: newest first, at most COMMUNITY_MAX; the ranks
- * of the builds in it first, as comment lines. A player with an AI pilot
- * entry has only that one in the list (their older shared builds stay
- * importable by code). */
+ * of the builds in it first, as comment lines. AI pilot entries, and the
+ * shared builds that were in it before step 4 of AI pilot training
+ * (2026-12-03; kind NULL): a build shared since (kind 'share') is never in
+ * it, and a player with an AI pilot entry has only that one (their older
+ * shared builds stay importable by code). */
 async function communityList(db) {
   const st = await getSettings(db);
   const words = parseWords(st.words);
   const rows = (await db.prepare(
     'SELECT code, body, created, approved, hidden, kind, player_hash FROM builds WHERE hidden = 0 ORDER BY created DESC, rowid DESC LIMIT 1000'
   ).all()).results || [];
-  const entered = new Set(((await db.prepare(
-    "SELECT player_hash FROM builds WHERE kind = 'arena' AND player_hash IS NOT NULL").all()).results || []).map((x) => x.player_hash));
+  const entered = await enteredPlayers(db);
   const out = [], codes = new Set();
   for (const r of rows) {
     if (!inArena(r, st, words)) continue;
+    if (r.kind === 'share') continue;   // shared since step 4 (2026-12-03): importable by code, never in the arena
     if (r.kind !== 'arena' && r.player_hash && entered.has(r.player_hash)) continue;   // the player's AI pilot entry stands for them
     out.push('code=' + r.code + '\n' + stripPlayer(r.body).replace(/\n*$/, '\n'));
     codes.add(r.code);
@@ -467,13 +564,14 @@ function applyRename(body, renamed) {
 }
 
 /* One build as the admin page shows it. */
-function adminRow(r, st, words, reports, banned) {
+function adminRow(r, st, words, reports, banned, entered) {
   const names = buildNames(r.body);
   const hit = filterHit(r.body, words);
   const pm = /^\s*parts\s*=\s*\[([^\]]*)\]/m.exec(r.body);
   let status = 'arena';
   if (r.hidden) status = 'hidden';
   else if (hit) status = 'filtered';
+  else if (r.kind === 'share' || (r.kind !== 'arena' && entered && r.player_hash && entered.has(r.player_hash))) status = 'shared';   // code only
   else if (st.approval && !r.approved && r.created >= st.approval_since) status = 'waiting';
   const fm = /^\s*fights\s*=\s*(\d+)/m.exec(r.body);
   return {
@@ -509,11 +607,12 @@ async function handleAdmin(request, env, db, p, url, ip, now) {
   if (route === 'ranks' && request.method === 'GET') return json({ ranks: parseRanks(st.ranks), at: st.ranks_at });
 
   if (route === 'stats' && request.method === 'GET') {
-    const rows = (await db.prepare('SELECT code, body, created, approved, hidden, cleared, kind FROM builds').all()).results || [];
+    const rows = (await db.prepare('SELECT code, body, created, approved, hidden, cleared, kind, player_hash FROM builds').all()).results || [];
     const rep = await reportCounts(db);
-    const o = { total: rows.length, arena: 0, waiting: 0, filtered: 0, hidden: 0, reported: 0 };
+    const entered = await enteredPlayers(db);
+    const o = { total: rows.length, arena: 0, waiting: 0, filtered: 0, hidden: 0, shared: 0, reported: 0 };
     for (const r of rows) {
-      const a = adminRow(r, st, words, rep[r.code], 0);
+      const a = adminRow(r, st, words, rep[r.code], 0, entered);
       o[a.status === 'arena' ? 'arena' : a.status]++;
       if (a.reports && !r.hidden) o.reported++;
     }
@@ -530,7 +629,8 @@ async function handleAdmin(request, env, db, p, url, ip, now) {
     let rows = (await db.prepare('SELECT code, body, created, fetched, approved, hidden, why, cleared, player_hash, renamed, kind FROM builds ORDER BY created DESC, rowid DESC LIMIT 5000').all()).results || [];
     const rep = await reportCounts(db);
     const bannedPlayers = new Set(((await db.prepare('SELECT player_hash FROM bans WHERE player_hash IS NOT NULL').all()).results || []).map((b) => b.player_hash));
-    let list = rows.map((r) => adminRow(r, st, words, rep[r.code], r.player_hash && bannedPlayers.has(r.player_hash)));
+    const entered = await enteredPlayers(db);
+    let list = rows.map((r) => adminRow(r, st, words, rep[r.code], r.player_hash && bannedPlayers.has(r.player_hash), entered));
     if (view === 'reported') list = list.filter((a) => a.reports > 0 && !a.hidden || a.why === 'reports').sort((a, b) => b.reports - a.reports);
     else if (view !== 'all') list = list.filter((a) => a.status === view);
     if (q) list = list.filter((a) => (a.code + ' ' + a.ac + ' ' + a.pilot + ' ' + a.emblem).toUpperCase().includes(q));
@@ -546,7 +646,7 @@ async function handleAdmin(request, env, db, p, url, ip, now) {
     if (!action && request.method === 'GET') {
       const reps = (await db.prepare('SELECT at, why FROM reports WHERE code = ? ORDER BY at DESC LIMIT 50').bind(code).all()).results || [];
       const rep = reps.filter((x) => x.at > (row.cleared || 0)).length;
-      return json({ ...adminRow(row, st, words, rep, 0), body: stripPlayer(row.body), report_list: reps });
+      return json({ ...adminRow(row, st, words, rep, 0, await enteredPlayers(db)), body: stripPlayer(row.body), report_list: reps });
     }
     if (request.method !== 'POST') return json({ error: 'not found' }, 404);
     if (action === 'rename') {   // body: {"ac": "...", "pilot": "..."}
@@ -786,7 +886,8 @@ async function handle(request, env) {
         if (old) {
           // (a build the owner took down stays down; a changed build needs approving again;
           // names the owner set stay)
-          await db.prepare('UPDATE builds SET body = ?, ip = ?, created = ?, fetched = ?, approved = 0 WHERE code = ?')
+          // (since step 4 a re-upload makes it a plain shared build: it leaves the arena, its code stays)
+          await db.prepare("UPDATE builds SET body = ?, ip = ?, created = ?, fetched = ?, approved = 0, kind = 'share' WHERE code = ?")
             .bind(applyRename(body, old.renamed), ip, now, now, old.code).run();
           return text('code=' + old.code + '\nreplaced=1\n');
         }
@@ -795,7 +896,7 @@ async function handle(request, env) {
         const code = randomCode();
         const taken = await db.prepare('SELECT 1 AS x FROM builds WHERE code = ?').bind(code).first();
         if (taken) continue;
-        await db.prepare('INSERT INTO builds (code, body, ip, created, fetched, player_hash, build_id) VALUES (?,?,?,?,?,?,?)')
+        await db.prepare("INSERT INTO builds (code, body, ip, created, fetched, player_hash, build_id, kind) VALUES (?,?,?,?,?,?,?,'share')")
           .bind(code, body, ip, now, now, playerHash, buildId).run();
         return text('code=' + code + '\n');
       }
@@ -840,7 +941,7 @@ export default {
     }
   },
 };
-export { handle as _handle };
+export { handle as _handle, TRAIT_RULES as _TRAIT_RULES, PHRASES as _PHRASES };
 
 /* The owner's page (GET /admin): phone or PC, nothing to install. The key is
  * typed once and kept in that browser only; it is never part of this page.
@@ -868,7 +969,7 @@ textarea{font:14px ui-monospace,Consolas,monospace;min-height:260px}
 .top{display:flex;justify-content:space-between;gap:8px;align-items:flex-start}
 .ac{font:700 18px system-ui;letter-spacing:.04em;word-break:break-word}.pilot{color:var(--dim);font-size:13px}
 .chip{flex:none;font:700 11px system-ui;letter-spacing:.08em;padding:3px 7px;border-radius:5px;border:1px solid}
-.c-arena{color:var(--green);border-color:#24503a}.c-hidden{color:var(--red);border-color:#5a2b2b}.c-waiting{color:var(--blue);border-color:#284766}.c-filtered{color:var(--amber);border-color:#5c4718}
+.c-arena{color:var(--green);border-color:#24503a}.c-hidden{color:var(--red);border-color:#5a2b2b}.c-waiting{color:var(--blue);border-color:#284766}.c-filtered{color:var(--amber);border-color:#5c4718}.c-shared{color:var(--dim);border-color:#3a4452}
 .meta{color:var(--dim);font-size:12px;margin:6px 0 10px;display:flex;flex-wrap:wrap;gap:4px 12px}.meta b{color:var(--text);font-family:ui-monospace,monospace}
 .warn{color:var(--red);font-weight:700}.acts{display:flex;flex-wrap:wrap;gap:6px}
 .empty{color:var(--dim);text-align:center;padding:40px 10px}
@@ -898,7 +999,7 @@ details{margin-top:8px;color:var(--dim);font-size:13px}pre{white-space:pre-wrap;
 "use strict";
 var KEY = localStorage.getItem("acrKey") || sessionStorage.getItem("acrKey") || "";
 var VIEW = "reported", Q = "", STATS = {}, SETTINGS = null, SHOWN = 50;
-var TABS = [["reported","REPORTED"],["arena","IN ARENA"],["waiting","WAITING"],["hidden","TAKEN DOWN"],["filtered","FILTERED"],["all","ALL"],["bans","BANS"],["settings","SETTINGS"]];
+var TABS = [["reported","REPORTED"],["arena","IN ARENA"],["waiting","WAITING"],["hidden","TAKEN DOWN"],["filtered","FILTERED"],["shared","CODE ONLY"],["all","ALL"],["bans","BANS"],["settings","SETTINGS"]];
 function $(id){return document.getElementById(id)}
 function el(tag, attrs, kids){var e=document.createElement(tag);attrs=attrs||{};for(var k in attrs){if(k==="text")e.textContent=attrs[k];else if(k==="cls")e.className=attrs[k];else if(k.slice(0,2)==="on")e.addEventListener(k.slice(2),attrs[k]);else e.setAttribute(k,attrs[k])}(kids||[]).forEach(function(c){if(c)e.appendChild(typeof c==="string"?document.createTextNode(c):c)});return e}
 function toast(t){var x=$("toast");x.textContent=t;x.className="on";clearTimeout(toast.t);toast.t=setTimeout(function(){x.className=""},2200)}
@@ -922,7 +1023,7 @@ function drawTabs(){var nav=$("tabs");nav.textContent="";TABS.forEach(function(t
   var n=t[0]==="reported"?STATS.reported:t[0]==="waiting"?STATS.waiting:0;
   if(t[0]==="waiting"&&!STATS.waiting&&!(SETTINGS&&SETTINGS.approval))return;
   nav.appendChild(el("button",{cls:VIEW===t[0]?"on":"",onclick:function(){VIEW=t[0];SHOWN=50;drawTabs();show()}},[t[1],n?el("span",{cls:"n",text:String(n)}):null]))})}
-var STATUS={arena:["IN ARENA","c-arena"],hidden:["TAKEN DOWN","c-hidden"],waiting:["WAITING FOR OK","c-waiting"],filtered:["FILTERED","c-filtered"]};
+var STATUS={arena:["IN ARENA","c-arena"],hidden:["TAKEN DOWN","c-hidden"],waiting:["WAITING FOR OK","c-waiting"],filtered:["FILTERED","c-filtered"],shared:["CODE ONLY","c-shared"]};
 var WHY={owner:"by you",reports:"by player reports",ban:"uploader banned"};
 function act(code, a, ask){if(ask&&!confirm(ask))return;api("POST","builds/"+encodeURIComponent(code)+"/"+a).then(function(){toast({hide:"Taken down",show:"Back in the arena",approve:"Approved",delete:"Deleted",ban:"Uploader banned"}[a]);refresh()}).catch(function(e){if(e.message!=="key")toast(e.message)})}
 function card(b){
@@ -977,6 +1078,7 @@ function list(box){
     box.textContent="";
     if(!r.rows.length){box.appendChild(el("div",{cls:"empty",text:{reported:"No reports. All quiet.",waiting:"Nothing waiting for your OK.",hidden:"Nothing taken down.",filtered:"No uploads caught by the word filter."}[VIEW]||"No builds."}));return}
     if(VIEW==="arena")box.appendChild(el("p",{cls:"help",text:"The newest 100 of these are the Community Arena list. Players get changes the next time they open COMMUNITY ARENA."}));
+    if(VIEW==="shared")box.appendChild(el("p",{cls:"help",text:"Builds shared by code. They are never in the Community Arena (only AI pilot entries go in now), but players can still import them."}));
     r.rows.forEach(function(b){box.appendChild(card(b))});
     if(r.total>r.rows.length)box.appendChild(el("button",{cls:"btn more",text:"SHOW MORE ("+(r.total-r.rows.length)+")",onclick:function(){SHOWN+=50;list(box)}}));
   }).catch(function(e){if(e.message!=="key")toast(e.message)})}

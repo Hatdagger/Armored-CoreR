@@ -237,6 +237,23 @@ static void round_trips(void) {
     EXPECT(f[P_SLOPPY].aim_err > 150 && f[P_SLOPPY].fire_missile < 50);
     EXPECT(f[P_GUNNER].weapon[ACR_GEN1_PILOT_W_BACK_L].on && f[P_GUNNER].weapon[ACR_GEN1_PILOT_W_BACK_L].bias < 0);
     EXPECT(f[P_CAMPER].band > 500 && f[P_CAMPER].strafe_ms > 2500 && f[P_CAMPER].dist > 2800);
+    /* their written profiles (step 4): what each one writes, it takes; and
+     * the standout habits show (acr_gen1_profile.h) */
+    for (int i = 0; i < P_COUNT; ++i) {
+        acr_gen1_profile_pick pk[ACR_GEN1_PROFILE_SAMPLES];
+        acr_gen1_profile_samples(&f[i], pk);
+        for (int k = 0; k < ACR_GEN1_PROFILE_SAMPLES; ++k) {
+            char t[160];
+            acr_gen1_profile_text(pk[k].phrase, pk[k].n, t, sizeof t);
+            if (!k) printf("  %.*s profile: %s\n", (int)(strchr(k_pilot[i], ':') - k_pilot[i]), k_pilot[i], t);
+            EXPECT(acr_gen1_profile_check(&f[i], pk[k].phrase, pk[k].n));
+        }
+    }
+    {
+        const uint32_t br = acr_gen1_profile_traits(&f[P_BRAWLER]), sn = acr_gen1_profile_traits(&f[P_SNIPER]);
+        EXPECT((br & (1u << 1)) && (br & (1u << 5)));   /* close range, the blade */
+        EXPECT(sn & (1u << 3));                         /* long range */
+    }
     /* per-weapon habits name the AC's own parts */
     EXPECT(f[P_BRAWLER].weapon[ACR_GEN1_PILOT_W_HAND].on && f[P_BRAWLER].weapon[ACR_GEN1_PILOT_W_HAND].part == 4);
     EXPECT(f[P_BRAWLER].weapon[ACR_GEN1_PILOT_W_BLADE].part == 1 && !f[P_BRAWLER].weapon[ACR_GEN1_PILOT_W_ARMS].on);

@@ -49,12 +49,20 @@ below differs a little, look for the closest one.
 
 ## Updates without the dashboard (once, about 5 minutes)
 After this, every change to `worker.js` on main goes live by itself (`.github/workflows/relay-deploy.yml`).
-1. Cloudflare: top right *profile icon* → *My Profile* → *API Tokens* → *Create Token* → template **Edit Cloudflare
-   Workers** → *Use template*. Under *Permissions* press *+ Add more*: *Account* · **D1** · **Edit**. *Continue to
-   summary* → *Create Token*, and copy the token (it's shown once).
-2. GitHub: the repository → *Settings* → *Secrets and variables* → *Actions* → *New repository secret*. Name
-   **`CLOUDFLARE_API_TOKEN`**, value: the token.
-3. GitHub: *Actions* → *Relay deploy* → *Run workflow* (main). Green = the relay runs the newest `worker.js`.
+1. Cloudflare: top right *profile icon* → *My Profile* → *API Tokens* → *Create Token* → **Create Custom Token**.
+   The page (as of December 2026) has *Policies* in three groups, Zone / Account / User, each with a pencil;
+   inside, Read / Edit tick boxes. Give it a name (e.g. "ACR relay") and set:
+   - **Account** policy: **Workers Scripts: Edit**, **D1: Edit**, **Account Settings: Read**;
+   - **User** policy: **Memberships: Read**, **User Details: Read**;
+   - no Zone policy (if one appears, e.g. from the "Edit Cloudflare Workers" template, delete it: it asks for a zone).
+   Editing a policy can reset the form (name cleared): check the summary before *Create Token*. Copy the token
+   (it's shown once).
+2. Cloudflare: the **account ID** is the 32-character code after `dash.cloudflare.com/` in the address bar.
+3. GitHub: the repository → *Settings* → *Secrets and variables* → *Actions* → *New repository secret*, twice:
+   **`CLOUDFLARE_API_TOKEN`** (the token) and **`CLOUDFLARE_ACCOUNT_ID`** (the account ID; it's needed, without it
+   the deploy stops with "Failed to automatically retrieve account IDs").
+4. GitHub: *Actions* → *Relay deploy* → *Run workflow* (main). Green = the relay runs the newest `worker.js`.
+   Missing *Workers Scripts: Edit* shows as "No access to the specified service".
 The relay's `ADMIN_KEY` and its stored builds are kept; only the code is replaced.
 
 If the worker ends up with another address, build the game with `-DACR_RELAY_URL=<address>` (CI: the same

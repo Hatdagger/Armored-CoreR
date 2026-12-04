@@ -1,10 +1,10 @@
 ACRARENA 1
 player     = "0123456789abcdef"
 pilot_format = 1
-phrase_format = 0
+phrase_format = 1
 rules = 35
 fights = 12
-phrases = []
+phrases = [7, 70]
 [pilot]
 format = 1
 react_ms = 220

@@ -117,6 +117,7 @@ int acr_gen1_community_read(acr_gen1_community *out, const char *text, const acr
         memset(&e->pilot, 0, sizeof e->pilot);
         e->fights = 0;
         e->ai_entry = 0;
+        memset(&e->profile, 0, sizeof e->profile);
         {   /* the entry's fingerprint: its whole text */
             uint32_t h = 2166136261u;
             for (const char *q = arena_part ? arena_part : build; q < stop; ++q)
@@ -131,7 +132,16 @@ int acr_gen1_community_read(acr_gen1_community *out, const char *text, const acr
                 memcpy(chunk, arena_part, alen);
                 chunk[alen] = 0;
                 static acr_gen1_arena_entry ae;
-                if (acr_gen1_arena_entry_read(chunk, &ae)) { e->pilot = ae.pilot; e->fights = ae.fights; }
+                if (acr_gen1_arena_entry_read(chunk, &ae)) {
+                    e->pilot = ae.pilot;
+                    e->fights = ae.fights;
+                    /* its written profile: only picks this game's own list
+                     * would make for that pilot (else the plain line) */
+                    if (ae.phrase_format == ACR_GEN1_PROFILE_FORMAT && acr_gen1_profile_check(&ae.pilot, ae.phrase, ae.phrases)) {
+                        e->profile.n = ae.phrases;
+                        memcpy(e->profile.phrase, ae.phrase, sizeof e->profile.phrase);
+                    }
+                }
             }
             e->ai_entry = 1;
         }
@@ -186,15 +196,17 @@ void acr_gen1_community_foe(const acr_gen1_community *s, int i, acr_gen1_rogue_f
     out->ai.pilot = e->pilot;                 /* an AI pilot entry: the player's own trained pilot (2026-12-03) */
     snprintf(out->pilot, sizeof out->pilot, "%s", e->b.pilot_name);
     snprintf(out->ac, sizeof out->ac, "%s", e->b.ac_name);
-    if (e->ai_entry && e->fights)   /* no share code for AI pilots (owner, 2026-12-03) */
+    /* No share codes in the arena (owner, 2026-12-03): an AI pilot entry
+     * shows its written profile, an older shared build a plain line. */
+    if (e->ai_entry && e->profile.n)
+        acr_gen1_profile_text(e->profile.phrase, e->profile.n, out->about, sizeof out->about);
+    else if (e->ai_entry && e->fights)
         snprintf(out->about, sizeof out->about,
                  "A PLAYER'S OWN AI PILOT, TRAINED ON %u OF THEIR FIGHTS, FLYING THE AC THEY PICKED.", (unsigned)e->fights);
     else if (e->ai_entry)
         snprintf(out->about, sizeof out->about, "A PLAYER'S OWN AI PILOT, FLYING THE AC THEY PICKED.");
     else
-        snprintf(out->about, sizeof out->about,
-                 "A PLAYER'S AC FROM THE COMMUNITY, FLOWN BY THE HARD AI. SHARE CODE %s: GARAGE > ASSEMBLY > BUILDS > IMPORT TO TRY IT YOURSELF.",
-                 e->code);
+        snprintf(out->about, sizeof out->about, "A PLAYER'S AC FROM THE COMMUNITY, FLOWN BY THE HARD AI.");
     out->prize_part = 255;
 }
 

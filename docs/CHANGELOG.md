@@ -2,6 +2,50 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-03: AI pilot training, step 4: the written profile and SUBMIT
+
+**Why.** Owner's AI pilot training plan (`docs/AI-PILOT.md`, project doc `claude/ai-training-mode.md`), chat 4
+of 5: the written profile (strengths only, three samples to pick from), SUBMIT moves into GARAGE > AI PILOT,
+build codes stop feeding the Community Arena, and the share code line leaves the arena profile.
+
+**What changed.**
+- **Phrase lists** (new `src/gen1/acr_gen1_profile.{h,c}`, format 1): 23 traits read from the pilot's own
+  numbers (strengths only; thresholds past the balanced pilot's) and 75 numbered lines, three wordings each:
+  style lines (distance, air, blade) and strength lines. A text is a style line and one to three strength
+  lines, at most 100 characters, fitting the arena box (4 lines of 30). Three samples, sample 1 the default.
+  `acr_gen1_profile_check` is what an entry's picks must pass. New test `tests/test_gen1_profile.c`; the
+  trainer test checks the samples of its six fitted pilots.
+- **PROFILE TEXT** page (`ai_pilot_pages.inc`): the three samples in arena-sized boxes; A picks one (saved as
+  `profile = [...]` in `ai-pilot/<save>.toml`). A refit that changes the samples falls back to sample 1 and
+  says so. RESET AI PILOT clears the pick.
+- **SUBMIT** page: names (from the garage), fights, the profile text in use, the VS START check, SUBMIT /
+  UPDATE with a NO / YES box; posts the `ACRARENA` entry (`phrase_format = 1` with the picked numbers) to
+  `/v1/arena` and shows the relay's answer. The player id is the save's (`ai_pilot_bind_player` in `main.c`;
+  made and saved with the save if it had none; the AI pilot file keeps `player` and `submitted`). The AI
+  build takes the garage's names when sent.
+- The main page's PROFILE TEXT and SUBMIT rows open after 10 fights like AI BUILD and SPAR (no more "IN AN
+  UPDATE").
+- **Community Arena** (`acr_gen1_community.c`): an entry's profile text is built from its phrase numbers (only
+  picks that pass the check; else the plain AI pilot line). Older shared builds show "A PLAYER'S AC FROM THE
+  COMMUNITY, FLOWN BY THE HARD AI." (the share code sentence is gone). MAIL's COMMUNITY ARENA thread no
+  longer shows a code under each build.
+- **Relay** (`relay/worker.js`): phrase format 1 accepted and checked (`profileOk`: known numbers, style line
+  first, no trait twice, at most 100 characters, every trait one the uploaded pilot has; `TRAIT_RULES` /
+  `PHRASES`, compared with the C file by `relay/test.mjs`). Shared builds are now `kind = 'share'` and never in
+  `/v1/community`; builds shared before this (`kind` NULL) stay until their player submits an entry or
+  re-uploads that build (it keeps its code, becomes `'share'` and leaves the arena), or the owner removes them.
+  The owner page shows code-only builds as CODE ONLY (new tab). The fixture `relay/fixtures/arena-entry.txt`
+  now has `phrase_format = 1`, `phrases = [7, 70]`. 152 relay checks; ctest 47/47.
+- Relay deploy notes fixed (`relay-deploy.yml` comment, `relay/README.md`): `CLOUDFLARE_ACCOUNT_ID` is needed,
+  and the token steps follow Cloudflare's current token page.
+
+**Way back.** Revert this PR. The relay redeploys itself from main: after the revert, shared builds uploaded in
+the meantime (`kind = 'share'`) still stay out of the arena list until their `kind` is set back to NULL in the
+D1 table (`UPDATE builds SET kind = NULL WHERE kind = 'share'`), and entries sent with `phrase_format = 1`
+would be refused on re-submit by the old relay (the old game never sends them). Only the arena rule: drop the
+`if (r.kind === 'share') continue;` line in `communityList`. Only the written profile in the game: SUBMIT's
+`e.phrase_format = 0` and no phrases (the relay still takes format 0).
+
 ## 2026-12-03: AI pilot training, step 3 follow-up: no snapshots, option parts from your fights
 
 **Why.** Owner, after PR #288: snapshots were never asked for (they came from a line in the plan, filled in

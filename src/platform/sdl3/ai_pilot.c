@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "mail.h"
+#include "net_relay.h"
 #include "pref_path.h"
 #include "rogue.h"
 #include "sfx.h"
@@ -12,6 +13,7 @@
 #include "ui_style.h"
 #include "../../gen1/acr_gen1_community.h"
 #include "../../gen1/acr_gen1_missions.h"
+#include "../../gen1/acr_gen1_profile.h"
 #include "../../gen1/acr_gen1_trainer.h"
 #include "../../net/acr_replay.h"
 #include "../../render/acr_render.h"
@@ -22,6 +24,11 @@ typedef struct store {
     char save[1200];      /* the save file it belongs to ("" = empty slot) */
     int state, fights, seq;
     int ready_seen;       /* the section was opened since the pilot became ready (the GARAGE glow is off) */
+    /* step 4: the written profile picked (PROFILE TEXT; n 0 = sample 1,
+     * the default) and the Community Arena entry (SUBMIT) */
+    acr_gen1_profile_pick pick;
+    int submitted;        /* an entry was sent from this save (SUBMIT reads UPDATE) */
+    char player[ACR_GEN1_PLAYER_ID + 1];   /* the player id it went with (a copy of the save's, which may not be saved yet) */
     /* the analyzer's result (step 2): from AIP_TRAIN_FIGHTS fights on */
     int has_pilot, has_build, pilot_fights;
     acr_gen1_pilot pilot;
@@ -39,6 +46,12 @@ void ai_pilot_bind(const char *(*current)(void), const char *(*player)(int k), c
     g_current = current;
     g_player = player;
     g_cat = cat;
+}
+static char *(*g_player_id)(void);
+static void (*g_player_changed)(void);
+void ai_pilot_bind_player(char *(*id)(void), void (*changed)(void)) {
+    g_player_id = id;
+    g_player_changed = changed;
 }
 
 static void file_of_as(const char *save, const char *tail, char *out, size_t size) {
@@ -77,8 +90,15 @@ static void store_save(store *s) {
         "state  = %d   # 0 not asked, 1 no thanks, 2 recording, 3 recording off\n"
         "fights = %d   # finished fights recorded (TRAINING x / %d)\n"
         "seq    = %d   # summaries written so far\n"
-        "ready_seen = %d   # 1: GARAGE > AI PILOT was opened since the pilot became ready (no glow)\n",
-        s->state, s->fights, AIP_TRAIN_FIGHTS, s->seq, s->ready_seen);
+        "ready_seen = %d   # 1: GARAGE > AI PILOT was opened since the pilot became ready (no glow)\n"
+        "submitted = %d   # 1: sent to the Community Arena from this save\n"
+        "player = \"%s\"   # the player id it was sent with\n"
+        "profile = [",
+        s->state, s->fights, AIP_TRAIN_FIGHTS, s->seq, s->ready_seen, s->submitted, s->player);
+    for (int i = 0; i < s->pick.n && hn > 0 && hn < (int)sizeof head; ++i)
+        hn += SDL_snprintf(head + hn, sizeof head - (size_t)hn, i ? ", %u" : "%u", (unsigned)s->pick.phrase[i]);
+    if (hn > 0 && hn < (int)sizeof head)
+        hn += SDL_snprintf(head + hn, sizeof head - (size_t)hn, "]   # the profile text picked (phrase numbers; [] sample 1)\n");
     if (s->has_pilot && hn > 0 && hn < (int)sizeof head) {
         hn += SDL_snprintf(head + hn, sizeof head - (size_t)hn,
             "pilot_fights = %d   # fights the pilot below was fitted from (analyzer %d)\n"
@@ -145,6 +165,25 @@ static store *get(const char *save) {
                 else if (SDL_sscanf(l, "seq = %d", &v) == 1 && v >= 0) s->seq = v;
                 else if (SDL_sscanf(l, "pilot_fights = %d", &v) == 1 && v >= 0) s->pilot_fights = v;
                 else if (SDL_sscanf(l, "ready_seen = %d", &v) == 1) s->ready_seen = v != 0;
+                else if (SDL_sscanf(l, "submitted = %d", &v) == 1) s->submitted = v != 0;
+                else if (!SDL_strncmp(l, "player = \"", 10)) {
+                    char id[ACR_GEN1_PLAYER_ID + 1];
+                    int n = 0;
+                    for (const char *c = l + 10; *c && *c != '"' && n < ACR_GEN1_PLAYER_ID; ++c)
+                        if (SDL_isxdigit((unsigned char)*c)) id[n++] = (char)SDL_tolower((unsigned char)*c);
+                    id[n] = 0;
+                    if (n == ACR_GEN1_PLAYER_ID) SDL_strlcpy(s->player, id, sizeof s->player);
+                } else if (!SDL_strncmp(l, "profile = [", 11)) {
+                    const char *c = l + 11;
+                    while (*c && *c != ']' && *c != '\n' && s->pick.n < ACR_GEN1_PROFILE_MAX) {
+                        char *end;
+                        const long x = SDL_strtol(c, &end, 10);
+                        if (end == c) break;
+                        if (x > 0 && x < 65536) s->pick.phrase[s->pick.n++] = (uint16_t)x;
+                        c = end;
+                        while (*c == ',' || *c == ' ') ++c;
+                    }
+                }
             }
             l = SDL_strchr(l, '\n');
             if (l) ++l;
