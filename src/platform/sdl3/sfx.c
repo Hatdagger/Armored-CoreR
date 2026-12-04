@@ -490,6 +490,8 @@ static int fire_sound(int owner, int slot, const char *nm, int energy, int missi
     if (has(t, "ROCKET") || has(t, "BAZOOKA") || has(t, "FLAME") || has(t, "GRENADE") ||
         has(t, "CANNON") || has(t, "PLASMA")) return S_GUN_HEAVY;
     if (has(t, "MACHINE")) return S_MG;
+    /* WC-SPGUN is an energy slug gun, on id 4 as WC-ST120 (it played the laser). */
+    if (has(t, "SLUG") || has(t, "LINEAR") || has(t, "CHAIN") || has(t, "GATLING")) return S_RIFLE;
     if (energy) return S_LASER;
     return S_RIFLE;   /* rifles, hand guns, chain, gatling, slug and linear guns: id 4 */
 }
@@ -526,7 +528,7 @@ static int leg_kind(const acr_gen1_fighter *f) {
     return f->def->drive_walk ? LEG_FOUR : LEG_TWO;
 }
 
-typedef struct { uint8_t on, blast, timed, looping; int32_t travelled; uint16_t age; float p[3]; uint32_t serial; } seen_shot;
+typedef struct { uint8_t on, blast, timed, looping, mine; int32_t travelled; uint16_t age; float p[3]; uint32_t serial; } seen_shot;
 typedef struct {
     int32_t ap;
     uint8_t boosting, state, locked, locks, tones, swinging, swing_frame;
@@ -694,6 +696,7 @@ static void update_one(const acr_gen1_battle *b, const sfx_listen *l, uint64_t n
             (fresh || s->travelled < g_seen[k].travelled || (s->missile && s->age < g_seen[k].age));
         if (g_seen[k].on && (!s->active || restarted || fresh)) {
             if (g_seen[k].blast) play_at_ex(S_BIG_EXPLOSION, g_seen[k].p, g_seen[k].timed ? 127 : 70, 0, weight_of(S_BIG_EXPLOSION), 1);
+            if (g_seen[k].mine) play_at_ex(S_EXPLOSION, g_seen[k].p, 127, 0, weight_of(S_EXPLOSION), 1);   /* a mine's burst: sound 6 at 127 (0x8008D32C) */
             g_seen[k].on = 0;
         }
         /* a missile's flight loop: on while its motor burns, off when it ends */
@@ -726,6 +729,7 @@ static void update_one(const acr_gen1_battle *b, const sfx_listen *l, uint64_t n
             g_seen[k].on = 1;
             g_seen[k].blast = (uint8_t)blast;
             g_seen[k].timed = (uint8_t)timed;
+            g_seen[k].mine = s->mine;
             /* fighters' missiles sound when the motor lights (below), the
              * vertical missile at launch too; units' missiles at launch */
             if (!s->missile || s->owner >= ACR_GEN1_MAX_FIGHTERS || s->flight.kind == 4) play_at(n, p, fire_vol);

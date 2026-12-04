@@ -2,6 +2,79 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-03: Community fixes, third pass: AW-R/4's burst, real barrels, mines, WR-RS7's jam, stealth, part specs (rules 36)
+
+**Why.** HexedShadowWolf's third list (0.1-TEST.1193, PC; project doc `claude/community-bug-triage.md`). Each fix
+below was read from the disc's own code or data (MoA VS engine FDAT 209, menu module FDAT 206), not guessed.
+
+**Cause and now.**
+- **AW-R/4 fired one rocket a trigger** (rules 32 had read its fire pattern as "one a side"). The gun fire routine
+  (`0x80080DF4`) keeps a burst counter in AC +0x47: a trigger loads it with pattern bits 4-5 (an alternating
+  weapon: x 2 + 1), each further shot comes by itself bits 6-7 ticks later and takes one off, and an alternating
+  weapon fires from side B while it is odd. AW-R/4 is 0xAB: **6 rockets a trigger, left and right in turn, every
+  third tick**, then the reload. Weapon `burst` / `burst_gap`, fighter `burst_left` (replaces `alt_side`, in the
+  match hash). No other gun has bits 4-5.
+- **Shots leave from the weapon's own barrels.** The game fires from points kept in the weapon's model
+  (`0x80078888` -> `0x8005A8D4`: pair n of the piece's point list, the list missile tubes already came from).
+  Ours took the forward-most point of the part as drawn and offset or mirrored the other shots by estimate:
+  - **right-shoulder cannons fired from the left** (WC-ST120, WC-LN350, WC-XP4000, WC-XC8000, WC-01QL, WC-SPGUN:
+    the forward-most point of the right unit came out mirrored);
+  - **WG-XW11's two shots left side by side**; its model has an upper and a lower barrel, 12 apart;
+  - **paired weapons closed up or spread with the strafe direction** (WX-C/4, AW-GT2000): the second side was
+    the first one mirrored across the AC, and the first moved with the body's lean. Each side now has its own
+    barrel; the shots of a trigger fly parallel from them, as the game's (the lock aims from the first barrel);
+  - AW-MG25/2's and WX-C/4's four barrels are the model's (were "8 units apart by estimate").
+  `acr-import` writes the points for hand weapons and every weapon-arm piece too ("#tube" lines, piece header
+  "(points v2)"; AW-R/4 keeps its in arm pieces 2 / 6). `main.c` `weapon_barrels` measures them on the drawn
+  model each frame (offline) and on the standing model with the weapon raised (online, rankings: weapon
+  `barrel` / `barrel_ok`, to a 4-unit grid); `acr_gen1_battle.c` `barrel_at` / `spawn_shot_from` pick the barrel
+  as the game does (side B while the shots still to come are odd, the second pair while & 2). An import without
+  the points keeps the old offsets.
+- **WRR-10 had no projectile** (range 0 on the disc, removed on its first step, as the bomb dispensers were).
+  Its mine now exists (shot family F, update `0x8008D0A4`, record `0x800928E4`): launched at 200 along the aim,
+  20 slower each tick (about 1,100 on), then it floats, bobbing; after 10 ticks any living AC within 400, **the
+  one that laid it too**, sets it off, as does touching the stage or another AC / unit, or 200 ticks passing.
+  The burst is explosion #19 (read from `0x800936BC`: 100 / 500 / -50 / 2250, 5 ticks) with the mine's whole
+  hit as splash (2,240, impact 59), sound 6 at 127. Drawn as effect model 63.
+- **WR-RS7's hit did not switch the FCS off, and showed nothing.** Hit flag 0x40 (damage routine `0x800796A4`)
+  sets AC +0x3A to the attack (200 ticks, about 9 s; half with a NOISE CANCELER head): while it counts down,
+  missile locks are wiped every tick and there is no gun lock. Each of those ticks the game puts one of four
+  purple pictures (atlas 284-287) over the AC's middle (`0x8007CF28`): the "electrical" effect. Fighter
+  `jam_ticks` (in the match hash), `noise_canceler`.
+- **P77-ST did nothing.** AC +0x16E: the radar (`0x800570B4`) doesn't draw a stealth AC's blip. That is all it
+  does in the fight engine. Fighter `stealth`; `main.c` leaves an enemy stealth AC off the radar.
+- **WC-SPGUN played the laser.** It is an energy slug gun on fire sound 4, as WC-ST120 (`sfx.c`).
+- **Your own AC in the Arena list was the default green**: it was drawn from the hangar's old four-colour
+  field, not its CHANGE COLOR paint (`arena.c`).
+- **ASSEMBLY lit only one shoulder of a two-slot back unit**: both now, on either back row (`main.c`).
+- **PART SPECS lacked the worded fields.** Added with the disc's own labels and words (menu tables
+  `0x800D2988`-`0x800D29E8`): weapons WEAPON LOCK (by lock class: WIDE & SHALLOW, STANDARD, SPECIAL, NARROW &
+  DEEP, NONE) and AMMO TYPE; FCS LOCK TYPE (the disc's label for its lock area); heads COMPUTER TYPE, MAP TYPE,
+  NOISE CANCELER, BIO SENSOR, RADAR FUNCTION, RADAR TYPE; back radars RADAR FUNCTION and RADAR TYPE (STANDARD,
+  CIRCLE, OCTAGON, GRID). `garage.c` `k_word_rows`; five new spec keys in `demo_data`.
+- `ACR_REPLAY_RULES` 36 (online play needs both sides on this build; older replays don't play). The disc data
+  is read again on the next start by itself (notice "WEAPON BARRELS" in MAIL).
+
+**Seen** (headless, MoA import): the measured barrels (`ACR_DBG_MUZZLE=1` logs them: right-shoulder WC-ST120 at
++40, was -47; WG-XW11's two at 171 / 159 up; AW-MG25/2 and WX-C/4 four each; AW-R/4 one a side); AW-R/4's
+rockets in flight together; mines floating in a row behind a walking AC and bursting; the jam's purple flicker
+(forced on the player's AC); PART SPECS for a head and a back weapon. Tests: `test_gen1_battle` (burst of 6,
+two barrels, the mine's slide, burst and splash, the jam); `ctest` 46/46.
+**Not checked:** on a real device; online (the standing-model barrels); the Arena list's colours and the
+two-shoulder highlight by eye; WR-RS7's jam on an opponent by eye; the sounds.
+
+**Looked at, not changed.**
+- **WG-RF35's recoil animation**: the firing animation is the game's second animation layer (AC +0x6D), which
+  ours doesn't play yet for any weapon (`docs/feel/animations.md`). Its timing (the post-shot hold) is in.
+- WG-XW11's second shot: in the game it flies along the barrel even with a lock (`0x800812E8` jumps into the
+  no-lock path). Ours gives both the lock's aim.
+
+**Way back.** Revert this change. Piece by piece: burst: `w->burst = 0` in `demo_data.c` (one rocket a trigger
+again); barrels: make `weapon_barrels` in `main.c` return 0 (the old muzzle and offsets); mine: drop the
+`FX_FAM_MINE` block in `demo_data.c`; jam: `w->jams = 0` there; stealth: drop the two `stealth` tests in
+`main.c`; SPGUN: the SLUG line in `sfx.c`; Arena colours: the `mine && g_draw_paint` branch in `arena.c`;
+highlight: the `both` block in `main.c`; specs: empty `k_word_rows` in `garage.c`.
+
 ## 2026-12-03: AI pilot training, step 3 follow-up: no snapshots, option parts from your fights
 
 **Why.** Owner, after PR #288: snapshots were never asked for (they came from a line in the plan, filled in

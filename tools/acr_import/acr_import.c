@@ -582,6 +582,20 @@ int acr_import_refresh_notify(const char *out_dir, void (*before)(void *ctx), vo
         }
         free(text);
     }
+    /* 2026-12-03: guns fire from their own barrels, the point lists of the
+     * hand weapons' pieces too ("#tube" lines; the piece files' header says
+     * "(points v2)"): imports without it in WG-XW11's piece get the part
+     * models again. */
+    snprintf(probe, sizeof probe, "%s/models/hand/22/piece0.obj", out_dir);
+    {
+        char head[512] = "";
+        if ((f = fopen(probe, "rb"))) { head[fread(head, 1, sizeof head - 1, f)] = 0; fclose(f); f = NULL; }
+        if (head[0] && !strstr(head, "(points v2)")) {
+            uint32_t parts = 0, sets = 0;
+            snprintf(dir, sizeof dir, "%s/models", out_dir);
+            if (begin() && acr_export_moa_models(menu, unpacked, dir, &parts, &sets, err, sizeof err)) done |= 8192;
+        }
+    }
     /* 2026-12-03 (chat 4k): the mission enemy ACs' records (stages/MM/enemy-acs.toml);
      * chat 4m: their cannons' table numbers (cannon_reload: map 11's Super Bow has one). */
     snprintf(probe, sizeof probe, "%s/stages/11/enemy-acs.toml", out_dir);

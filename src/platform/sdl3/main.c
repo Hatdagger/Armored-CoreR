@@ -359,6 +359,9 @@ static int g_aim_table[ACR_GEN1_MAX_FIGHTERS] = { -1, -1, -1, -1 };
 /* Where each AC's current weapon fires from, as drawn (see draw_aimed). */
 static unsigned g_muzzle_parts[ACR_GEN1_MAX_FIGHTERS];
 static struct { int ok; float p[3]; } g_muzzle[ACR_GEN1_MAX_FIGHTERS];
+/* The current weapon's own barrels as drawn (acr_gen1_weapon.barrel): which
+ * part they are on (mount, back_side; mount 255: none) and where. */
+static struct { uint8_t mount, back_side; unsigned mask; float p[4][3]; } g_barrel[ACR_GEN1_MAX_FIGHTERS];
 static int16_t g_aim[ACR_GEN1_MAX_FIGHTERS][3];
 static struct { acr_aim_state st; Uint64 last_ns; int ok; } g_aiming[ACR_GEN1_MAX_FIGHTERS];
 
@@ -577,6 +580,46 @@ static int shown_anim(int who, const acr_gen1_ac *ac, const demo_model *m, float
 static int g_smooth_anim = 1;
 static struct { int anim, ok; acr_pose drawn, from; Uint64 fade_ns; uint16_t fade_step; } g_blend[ACR_GEN1_MAX_FIGHTERS];
 
+/* A weapon's own barrels on the posed model (acr_gen1_weapon.barrel): the
+ * first point of pair n in the weapon piece's point list ("#tube" lines of
+ * its piece file; the game's 0x8005A8D4), side x 2 + n. Side A: the hand
+ * weapon, the left arm or the left of a two-slot back unit, a one-slot
+ * unit's own; B: the right. Weapon arms keep theirs in the forearm
+ * (pieces 0 / 4) or further down the arm (AW-R/4: 2 / 6). Returns a bit
+ * for each one found. */
+static unsigned weapon_barrels(const demo_model *m, const acr_pose *pose, int mount, int back_side, float out[4][3]) {
+    if (!m->ok) return 0;
+    int kind[2] = { -1, -1 };
+    if (mount == ACR_GEN1_MOUNT_HAND) kind[0] = ACR_PART_HAND;
+    else if (mount == ACR_GEN1_MOUNT_ARMS) kind[0] = kind[1] = ACR_PART_ARMS;
+    else if (mount != ACR_GEN1_MOUNT_BACK) return 0;
+    else if (back_side == 2) { kind[0] = ACR_PART_BACK_LEFT; kind[1] = ACR_PART_BACK_RIGHT; }
+    else kind[0] = back_side == 1 ? ACR_PART_BACK_RIGHT : ACR_PART_BACK_LEFT;
+    unsigned mask = 0;
+    for (int sd = 0; sd < 2; ++sd) {
+        if (kind[sd] < 0) continue;
+        static const int k_arm_piece[4] = { 0, 2, 1, 3 };
+        const int tries = mount == ACR_GEN1_MOUNT_ARMS ? 4 : 1;
+        for (int q = 0; q < tries && !(mask & (3u << (sd * 2))); ++q) {
+            const int piece = mount == ACR_GEN1_MOUNT_ARMS ? sd * 4 + k_arm_piece[q] : 0;
+            for (int n = 0; n < 2; ++n) {
+                float b[3], t[3];
+                if (!demo_model_tube(m, pose, kind[sd], piece, n, ACR_GEN1_MODEL_SCALE, b, t)) break;
+                if (!(fabsf(b[0]) < 600 && fabsf(b[2]) < 600 && b[1] > -100 && b[1] < 600)) break;
+                SDL_memcpy(out[sd * 2 + n], b, sizeof b);
+                mask |= 1u << (sd * 2 + n);
+            }
+        }
+    }
+    /* Side A is the left one (as fighter_tubes): swap if measured otherwise. */
+    if ((mask & 1) && (mask & 4) && kind[0] == kind[1] && out[0][0] > out[2][0]) {
+        for (int n = 0; n < 2; ++n)
+            for (int c = 0; c < 3; ++c) { const float v = out[n][c]; out[n][c] = out[2 + n][c]; out[2 + n][c] = v; }
+        mask = ((mask & 3) << 2) | ((mask >> 2) & 3);
+    }
+    return mask;
+}
+
 /* The aim over the animation (arms, waist, back units on the target), eased
  * at the game's 1/8 a tick, then the model. */
 static char g_part_names[ACR_GEN1_CAT_COUNT][ACR_GEN1_PART_MAX][24];   /* (set at start, below) */
@@ -597,6 +640,22 @@ static void draw_aimed(int who, const demo_model *m, acr_pose *pose, Uint64 now,
                             : demo_model_part_muzzle(m, &stand_, pose, g_muzzle_parts[who], ACR_GEN1_MODEL_SCALE, g_muzzle[who].p)) &&
                        fabsf(g_muzzle[who].p[0]) < 600 && fabsf(g_muzzle[who].p[2]) < 600 &&
                        g_muzzle[who].p[1] > -100 && g_muzzle[who].p[1] < 600;   /* else the stand-in */
+    /* The weapon's own barrels (2026-12-03), where its piece file has them:
+     * the first is the muzzle (the forward-most point of a right-shoulder
+     * cannon came out on the left; paired weapons were mirrored from one
+     * side by estimate). */
+    g_barrel[who].mask = g_muzzle_parts[who] && g_barrel[who].mount != 255
+                       ? weapon_barrels(m, pose, g_barrel[who].mount, g_barrel[who].back_side, g_barrel[who].p) : 0;
+    if (g_barrel[who].mask & 1) { SDL_memcpy(g_muzzle[who].p, g_barrel[who].p[0], sizeof g_muzzle[who].p); g_muzzle[who].ok = 1; }
+    if (SDL_getenv("ACR_DBG_MUZZLE") && who == 0) {   /* testing: the measured muzzle and barrels, twice a second */
+        static Uint64 last_;
+        if (SDL_GetTicks() - last_ >= 500) {
+            last_ = SDL_GetTicks();
+            SDL_Log("muzzle %d: %.0f %.0f %.0f, barrels %x", g_muzzle[who].ok, g_muzzle[who].p[0], g_muzzle[who].p[1], g_muzzle[who].p[2], g_barrel[who].mask);
+            for (int k_ = 0; k_ < 4; ++k_)
+                if (g_barrel[who].mask >> k_ & 1) SDL_Log("  barrel %d: %.0f %.0f %.0f", k_, g_barrel[who].p[k_][0], g_barrel[who].p[k_][1], g_barrel[who].p[k_][2]);
+        }
+    }
     {   /* where the booster's nozzles and the blade arm are, for the effects */
         const float fx_ = sinf(yaw), fz_ = cosf(yaw), rx_ = cosf(yaw), rz_ = -sinf(yaw);
 #define TO_WORLD(o, l) do { (o)[0] = x + rx_ * (l)[0] + fx_ * (l)[2]; (o)[1] = y + (l)[1]; \
@@ -746,6 +805,27 @@ static void net_weapon_muzzles(int who, demo_ac *d) {
             for (int c = 0; c < 3; ++c) wp->muzzle[c] = (int16_t)(SDL_lroundf(p[c] / 8.0f) * 8);
             wp->muzzle_ok = 1;
         }
+        /* The weapon's own barrels (2026-12-03), with the weapon raised as
+         * selected (its aim table, level; as fighter_tubes): the first is
+         * the muzzle. To a 4-unit grid (WG-XW11's two are 12 apart). */
+        wp->barrel_ok = 0;
+        if (wp->aim_table != 255) {
+            acr_aim_state st;
+            const int16_t level[3] = { 0, 0, 0 };
+            acr_pose rest = pose;
+            acr_aim_reset(&st);
+            acr_aim_apply(&st, &m->skel, &m->anims, wp->aim_table, level, 0.0f, &pose);
+            pose = rest;
+            acr_aim_apply(&st, &m->skel, &m->anims, wp->aim_table, level, 1000.0f, &pose);
+        }
+        float bp[4][3];
+        const unsigned mask = weapon_barrels(m, &pose, wp->mount, wp->back_side, bp);
+        for (int q = 0; q < 4; ++q) {
+            if (!(mask >> q & 1)) continue;
+            for (int c = 0; c < 3; ++c) wp->barrel[q][c] = (int16_t)(SDL_lroundf(bp[q][c] / 4.0f) * 4);
+            wp->barrel_ok |= (uint8_t)(1u << q);
+        }
+        if (wp->barrel_ok & 1) { SDL_memcpy(wp->muzzle, wp->barrel[0], sizeof wp->muzzle); wp->muzzle_ok = 1; }
     }
 }
 
@@ -1995,7 +2075,13 @@ static void draw_garage_ac(const garage_ui *ui, int pw, int ph, float hud_w, uns
     }
     flush_scene();
     const float yaw = 3.14159265f + (float)tick * 0.004f;
-    const unsigned wire = garage_wire_kinds(ui);
+    unsigned wire = garage_wire_kinds(ui);
+    {   /* A two-slot back unit (52 and up) sits on both shoulders: both light
+         * up on either back row (only the selected side did; 2026-12-03). */
+        const unsigned both = (1u << ACR_PART_BACK_LEFT) | (1u << ACR_PART_BACK_RIGHT);
+        const unsigned bl = g_hangar.fitted[ACR_GEN1_SLOT_BACK_L], br = g_hangar.fitted[ACR_GEN1_SLOT_BACK_R];
+        if (wire && !(wire & ~both) && ((bl != ACR_GEN1_NO_PART && bl >= 52) || (br != ACR_GEN1_NO_PART && br >= 52))) wire = both;
+    }
     if (wire) {   /* ~1.6 s pulse */
         const float p = 0.5f + 0.5f * sinf((float)tick * 16.0f / 1600.0f * 6.2831853f);
         demo_model_set_wire(wire, 255, (uint8_t)(70 + 40 * p), (uint8_t)(60 + 30 * p), (uint8_t)(115 + 140 * p));
@@ -2957,6 +3043,8 @@ int main(int argc, char **argv) {
         f_->legs = (uint8_t)(pp[i_][SLOT_LEGS] >= 27 ? ACR_GEN1_LEGS_TRACKS            \
                    : pp[i_][SLOT_LEGS] >= 21 ? ACR_GEN1_LEGS_FOUR : ACR_GEN1_LEGS_TWO); \
         f_->human_plus = (uint8_t)(i_ == 0 ? human_plus : lvl_ > 0); f_->kneeling = 0; \
+        f_->stealth = d_->stealth; f_->noise_canceler = d_->noise_canceler;            \
+        f_->jam_ticks = 0; f_->burst_left = 0;                                        \
         f_->team = (uint8_t)(i_ >= 2);   /* co-op: players 0, 1 against the AI ACs */ \
         f_->target = -1;                                                              \
         /* SP-MODERN: pilots only (the AI flies the original controls). */           \
@@ -6741,9 +6829,15 @@ int main(int argc, char **argv) {
                               : (1u << ACR_PART_BACK_LEFT) | (1u << ACR_PART_BACK_RIGHT);
             /* (rankings: the standing model's muzzles, as online play, so a
              * fight doesn't depend on when frames were drawn) */
+            g_barrel[k].mount = (uint8_t)(!wk || wk->kind == ACR_GEN1_BLADE ? 255 : wk->mount);
+            g_barrel[k].back_side = wk ? wk->back_side : 0;
             fk->muzzle_set = (uint8_t)(g_muzzle[k].ok && !g_rank);
             if (fk->muzzle_set)
                 for (int c = 0; c < 3; ++c) fk->muzzle[c] = (int16_t)g_muzzle[k].p[c];
+            /* (the barrels were measured for the weapon drawn last frame: after a switch they wait a frame) */
+            fk->barrel_set = (uint8_t)(fk->muzzle_set && wk && g_barrel[k].mount == wk->mount ? g_barrel[k].mask : 0);
+            for (int q = 0; q < 4; ++q)
+                for (int c = 0; c < 3; ++c) fk->barrel[q][c] = (int16_t)g_barrel[k].p[q][c];
             /* Round decided, or READY: nobody is at the controls, so every AC
              * eases back to its neutral stance instead of holding the last
              * walk / boost / aim it was doing. */
@@ -7020,7 +7114,8 @@ int main(int argc, char **argv) {
                 hs.enemy_dx = tun ? (tun->x - ac.sx) / 64 : (T->sx - ac.sx) / 64;
                 hs.enemy_dz = tun ? (tun->z - ac.sz) / 64 : (T->sz - ac.sz) / 64;
                 hs.enemy_up = tun ? -(tun->y - ac.sy) / 64 : -(T->sy - ac.sy) / 64;   /* engine y grows down */
-                hs.enemy_on_radar = tg_alive;
+                /* P77-ST: a stealth AC isn't drawn on an enemy's radar (VS 0x800570B4). */
+                hs.enemy_on_radar = tg_alive && !(!tun && tgi >= 0 && tgi < nf && battle.f[tgi].stealth);
                 /* The stage's boundary boxes (bits 1 yellow, 2 red), shown
                  * while the AC is inside the outer box (bit 0). */
                 if (g_stage_on && acr_gen1_stage_has_area_rule(&g_stage.collision)) {
@@ -7040,6 +7135,7 @@ int main(int argc, char **argv) {
                 /* Co-op: every other AC on the radar too, teammates in their own colour. */
                 for (int j = 0; j < nf && hs.others < BATTLE_HUD_MAX_OTHERS; ++j) {
                     if (j == view || (j == tgi && !tun) || battle.f[j].ap <= 0) continue;
+                    if (battle.f[j].stealth && acr_gen1_battle_team(&battle, j) != acr_gen1_battle_team(&battle, view)) continue;
                     hs.other[hs.others].dx = (battle.f[j].ac.sx - ac.sx) / 64;
                     hs.other[hs.others].dz = (battle.f[j].ac.sz - ac.sz) / 64;
                     hs.other[hs.others].up = -(battle.f[j].ac.sy - ac.sy) / 64;

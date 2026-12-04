@@ -1263,6 +1263,16 @@ static const struct { const char *label; int better; int key; } k_spec_rows[] = 
     { "MISSILE LOCKS", 1, DS_SALVO }, { "IMPACT", 1, DS_IMPACT },
 };
 
+/* PART SPECS' worded rows (the disc's labels; see parts_window). */
+enum { WR_WEAPON_LOCK, WR_AMMO_TYPE, WR_LOCK_TYPE, WR_COMPUTER, WR_MAP, WR_PROVIDED, WR_RADAR_TYPE };
+static const struct { const char *label; int key, kind; } k_word_rows[] = {
+    { "WEAPON LOCK", DS_LOCK_CLASS, WR_WEAPON_LOCK }, { "AMMO TYPE", DS_AMMO_FLAGS, WR_AMMO_TYPE },
+    { "LOCK TYPE", DS_AREA, WR_LOCK_TYPE },
+    { "COMPUTER TYPE", DS_COMPUTER, WR_COMPUTER }, { "MAP TYPE", DS_MAP, WR_MAP },
+    { "NOISE CANCELER", DS_NOISE, WR_PROVIDED }, { "BIO SENSOR", DS_BIO, WR_PROVIDED },
+    { "RADAR FUNCTION", DS_RADAR, WR_PROVIDED }, { "RADAR TYPE", DS_RADAR_TYPE, WR_RADAR_TYPE },
+};
+
 /* ---- the CRT pop-ups: GARAGE > ASSEMBLY and the PARTS SHOP ----
  *
  * Project doc claude/crt-popup-menus.md (mockup "AC[R] CRT Shop & Assembly
@@ -1774,6 +1784,55 @@ static void details_window(const garage_data *d, int cat, int index, int fitted,
         SDL_snprintf(v, sizeof v, "%ld", (long)val);
         ptext(cx, cy, k_spec_rows[r].label, 10, POP_GD);
         ptext_right(cx + colw, cy, v, 10, cr, cg, cb);
+        ++k;
+    }
+    /* The garage's worded fields, with the disc's own labels and words
+     * (menu label tables 0x800D2988-0x800D29E8; community report,
+     * 2026-12-03: weapons lacked WEAPON LOCK and AMMO TYPE, the FCS its
+     * lock type, heads and back radars their computer / map / sensor /
+     * radar fields). */
+    for (size_t r = 0; has && r < SDL_arraysize(k_word_rows) && k < 2 * per_col; ++r) {
+        const int32_t *pv = d->specs->v[cat][index];
+        int32_t val = pv[k_word_rows[r].key];
+        const char *word = NULL;
+        switch (k_word_rows[r].kind) {
+        case WR_WEAPON_LOCK: {   /* weapons only: by lock class */
+            static const char *const k[5] = { "WIDE & SHALLOW", "STANDARD", "SPECIAL", "NARROW & DEEP", "NONE" };
+            if (val != DEMO_SPEC_NONE && pv[DS_AMMO] != DEMO_SPEC_NONE && pv[DS_ATTACK] != DEMO_SPEC_NONE && val >= 0 && val < 5) word = k[val];
+            break;
+        }
+        case WR_AMMO_TYPE:
+            if (val != DEMO_SPEC_NONE && pv[DS_AMMO] != DEMO_SPEC_NONE && pv[DS_ATTACK] != DEMO_SPEC_NONE) word = val & 0x20 ? "ENERGY" : "SOLID";
+            break;
+        case WR_LOCK_TYPE: {
+            static const char *const k[5] = { "STANDARD", "SIDEWAY", "LENGTHWAY", "WIDE & SHALLOW", "NARROW & DEEP" };
+            if (val != DEMO_SPEC_NONE && val >= 0 && val < 5) word = k[val];
+            break;
+        }
+        case WR_COMPUTER: {
+            static const char *const k[3] = { "STANDARD", "DETAILED", "ROUGH" };
+            if (val != DEMO_SPEC_NONE && val >= 0 && val < 3) word = k[val];
+            break;
+        }
+        case WR_MAP: {
+            static const char *const k[4] = { "AREA&PLACE NAME", "PLACE NAME DISP", "AREA MEMORY", "NO MEMORY" };
+            if (val != DEMO_SPEC_NONE && val >= 0 && val < 4) word = k[val];
+            break;
+        }
+        case WR_PROVIDED:
+            if (val != DEMO_SPEC_NONE) word = val ? "PROVIDED" : "NONE";
+            break;
+        case WR_RADAR_TYPE: {   /* heads keep 0 (STANDARD) and have no field for it */
+            static const char *const k[4] = { "STANDARD", "CIRCLE", "OCTAGON", "GRID" };
+            if (val == DEMO_SPEC_NONE && cat == ACR_GEN1_CAT_HEAD && pv[DS_RADAR] != DEMO_SPEC_NONE && pv[DS_RADAR]) val = 0;
+            if (val != DEMO_SPEC_NONE && pv[DS_RADAR] != DEMO_SPEC_NONE && pv[DS_RADAR] && (val & 15) < 4) word = k[val & 15];
+            break;
+        }
+        }
+        if (!word) continue;
+        const float cx = k < per_col ? c0 : c1, cy = top + (float)(k % per_col) * rh;
+        ptext(cx, cy, k_word_rows[r].label, 10, POP_GD);
+        ptext_right(cx + colw, cy, word, 10, POP_G);
         ++k;
     }
     acr_hud_line(x + 10, desc_y - 6, x + w - 10, desc_y - 6, POP_EDGE, 255);

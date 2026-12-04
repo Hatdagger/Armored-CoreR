@@ -1268,6 +1268,96 @@ int main(void) {
             EXPECT(side_seen[0] == -1 && side_seen[1] == 1 && eb.f[0].ammo[0] == 198);
             if (side_seen[0] != -1 || side_seen[1] != 1) printf("  alternate: %d then %d, ammo %d\n", side_seen[0], side_seen[1], eb.f[0].ammo[0]);
         }
+        /* AW-R/4's burst (gun fire 0x80080DF4, 2026-12-03): one press sends
+         * 6 rockets, left and right in turn, every third tick (pattern
+         * 0xAB: burst 2 x 2 + 1 more shots, gap 2), then the refire wait. */
+        setup(&eb, 3000);
+        eb.f[0].weapons = 1; eb.f[0].weapon[0] = rifle(); eb.f[0].ammo[0] = 180;
+        eb.f[0].weapon[0].mount = ACR_GEN1_MOUNT_ARMS; eb.f[0].weapon[0].alternate = 1; eb.f[0].weapon[0].hold = 0;
+        eb.f[0].weapon[0].burst = 2; eb.f[0].weapon[0].burst_gap = 2; eb.f[0].weapon[0].interval = 15;
+        eb.f[0].weapon[0].barrel[0][0] = -44; eb.f[0].weapon[0].barrel[0][1] = 120;
+        eb.f[0].weapon[0].barrel[2][0] = 44; eb.f[0].weapon[0].barrel[2][1] = 120;
+        eb.f[0].weapon[0].barrel_ok = 5;
+        {
+            int sides[8] = { 0 }, at[8] = { 0 }, got = 0;
+            uint32_t last = 0;
+            for (int st = 0; st < 40; ++st) {
+                acr_gen1_battle_step(&eb, none3, st == 0 ? fire : na_d);
+                for (int k = 0; k < ACR_GEN1_MAX_SHOTS; ++k) {
+                    if (!eb.shot[k].active || eb.shot[k].serial <= last || got >= 8) continue;
+                    last = eb.shot[k].serial;
+                    sides[got] = (eb.shot[k].x - eb.f[0].ac.x) / 64 < 0 ? -1 : 1;
+                    at[got++] = st;
+                }
+            }
+            EXPECT(got == 6 && eb.f[0].ammo[0] == 174 && !eb.f[0].burst_left);
+            EXPECT(sides[0] == -1 && sides[1] == 1 && sides[2] == -1 && sides[3] == 1 && sides[4] == -1 && sides[5] == 1);
+            EXPECT(at[1] - at[0] == 3 && at[5] - at[4] == 3);
+            if (got != 6) printf("  burst: %d shots, ammo %d\n", got, eb.f[0].ammo[0]);
+        }
+        /* The weapon's own barrels (2026-12-03): WG-XW11's two shots leave
+         * its upper and lower barrel, 12 apart, not side by side. */
+        setup(&eb, 3000);
+        eb.f[0].weapons = 1; eb.f[0].weapon[0] = rifle(); eb.f[0].ammo[0] = 70;
+        eb.f[0].weapon[0].pellets = 2;
+        eb.f[0].weapon[0].barrel[0][0] = 42; eb.f[0].weapon[0].barrel[0][1] = 172; eb.f[0].weapon[0].barrel[0][2] = 120;
+        eb.f[0].weapon[0].barrel[1][0] = 42; eb.f[0].weapon[0].barrel[1][1] = 160; eb.f[0].weapon[0].barrel[1][2] = 116;
+        eb.f[0].weapon[0].barrel_ok = 3;
+        acr_gen1_battle_step(&eb, none3, fire);
+        {
+            int32_t ys[2] = { 0, 0 }, xs[2] = { 0, 0 };
+            int n = 0;
+            for (int k = 0; k < ACR_GEN1_MAX_SHOTS && n < 2; ++k)
+                if (eb.shot[k].active) { ys[n] = eb.shot[k].y / 64; xs[n++] = (eb.shot[k].x - eb.f[0].ac.x) / 64; }
+            EXPECT(n == 2 && xs[0] == xs[1] && (ys[0] - ys[1] == 12 || ys[1] - ys[0] == 12));
+            if (n != 2 || xs[0] != xs[1]) printf("  two barrels: %d shots, x %d %d, y %d %d\n", n, (int)xs[0], (int)xs[1], (int)ys[0], (int)ys[1]);
+        }
+        /* WRR-10's mine (2026-12-03; range 0 on the disc removed it on its
+         * first step): it slides to a stop, floats, and bursts (explosion
+         * #19, the whole hit as splash) when an AC comes near. */
+        setup(&eb, 6000);
+        eb.f[0].weapons = 1; eb.f[0].weapon[0] = rifle(); eb.f[0].ammo[0] = 100;
+        eb.f[0].weapon[0].lock_ms = 0; eb.f[0].weapon[0].box_w = 0; eb.f[0].weapon[0].straight = 1;
+        eb.f[0].weapon[0].speed = 200; eb.f[0].weapon[0].range = 1100; eb.f[0].weapon[0].interval = 8; eb.f[0].weapon[0].hold = 0;
+        eb.f[0].weapon[0].attack = 2240; eb.f[0].weapon[0].impact = 59; eb.f[0].weapon[0].mine = 1;
+        acr_gen1_battle_step(&eb, none3, fire);
+        EXPECT(shots_alive(&eb) == 1 && eb.f[0].ammo[0] == 99);
+        for (int st = 0; st < 30; ++st) acr_gen1_battle_step(&eb, none3, na_d);
+        {
+            const acr_gen1_shot *mn = NULL;
+            for (int k = 0; k < ACR_GEN1_MAX_SHOTS; ++k) if (eb.shot[k].active && eb.shot[k].mine) mn = &eb.shot[k];
+            EXPECT(mn != NULL);
+            if (mn) {
+                const int32_t ahead = (mn->z - eb.f[0].ac.z) / 64;
+                EXPECT(mn->mine_speed == 0 && ahead > 900 && ahead < 1300);   /* 200 + 180 + ... + 20 */
+                if (!(ahead > 900 && ahead < 1300)) printf("  mine: stopped %d ahead\n", (int)ahead);
+                /* the other AC walks up to it: within 400 it goes off */
+                const int32_t ap1 = eb.f[1].ap;
+                eb.f[1].ac.z = mn->z + 300 * 64; eb.f[1].ac.sz = eb.f[1].ac.z;
+                acr_gen1_battle_step(&eb, none3, na_d);
+                int blast19 = 0;
+                for (int k = 0; k < ACR_GEN1_MAX_BLASTS; ++k) blast19 += eb.blast[k].active && eb.blast[k].rec == 19;
+                EXPECT(blast19 == 1 && shots_alive(&eb) == 0);
+                for (int st = 0; st < 8; ++st) acr_gen1_battle_step(&eb, none3, na_d);
+                EXPECT(eb.f[1].ap < ap1);
+                if (eb.f[1].ap >= ap1) printf("  mine: no splash damage (AP %d)\n", (int)eb.f[1].ap);
+            }
+        }
+        /* WR-RS7 (2026-12-03): a hit switches the target's FCS off for
+         * `attack` ticks (half with a NOISE CANCELER head): no gun lock. */
+        setup(&eb, 3000);
+        eb.f[0].weapons = 1; eb.f[0].weapon[0] = rifle(); eb.f[0].ammo[0] = 10;
+        eb.f[0].weapon[0].lock_ms = 0; eb.f[0].weapon[0].box_w = 0; eb.f[0].weapon[0].straight = 1;
+        eb.f[0].weapon[0].attack = 200; eb.f[0].weapon[0].jams = 1; eb.f[0].weapon[0].speed = 512; eb.f[0].weapon[0].range = 9000;
+        eb.f[1].weapons = 1; eb.f[1].weapon[0] = rifle(); eb.f[1].ammo[0] = 10;
+        eb.f[1].noise_canceler = 1;
+        acr_gen1_battle_step(&eb, none3, fire);
+        for (int st = 0; st < 12 && !eb.f[1].jam_ticks; ++st) acr_gen1_battle_step(&eb, none3, na_d);
+        EXPECT(eb.f[1].jam_ticks > 90 && eb.f[1].jam_ticks <= 100);
+        for (int st = 0; st < 40; ++st) acr_gen1_battle_step(&eb, none3, na_d);
+        EXPECT(eb.f[1].jam_ticks > 0 && !eb.f[1].locked);
+        for (int st = 0; st < 120; ++st) acr_gen1_battle_step(&eb, none3, na_d);
+        EXPECT(!eb.f[1].jam_ticks && eb.f[1].locked);
         /* Bomb dispensers (2026-12-03): a volley of falling bombs for one
          * round, still there steps later (range 0 on the disc removed each
          * on its first step), and they end on the floor. */
