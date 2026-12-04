@@ -135,7 +135,39 @@ typedef struct acr_gen1_weapon {
      * a trigger, from the left and the right barrel in turn (ACG1PLUS
      * mapping/parts-tables.md, detail +2). */
     uint8_t  alternate;
+    /* A burst (gun fire 0x80080DF4, read 2026-12-03): a trigger starts
+     * `burst` more shots that follow by themselves (fire pattern bits 4-5;
+     * an alternating weapon: bits x 2 + 1), `burst_gap` ticks apart (bits
+     * 6-7) instead of the refire wait. AW-R/4 (pattern 0xAB): 6 rockets a
+     * trigger, left and right in turn, every 3rd tick. */
+    uint8_t  burst, burst_gap;
+    /* WRR-10's floating mine (shot family F, MoA only; ACG1PLUS
+     * mapping/weapon-effects.md 5; record 0x800928E4). */
+    uint8_t  mine;
+    /* WR-RS7 (detail +0x12 bit 0x40): a hit jams the target's FCS for
+     * `attack` ticks (half with a NOISE CANCELER head). */
+    uint8_t  jams;
+    /* The weapon's own barrels (2026-12-03): the points the game fires
+     * from (0x80078888 -> 0x8005A8D4: the weapon piece's point list, pair
+     * n = points 2n / 2n + 1, the shot starts at the first), measured on
+     * the AC's standing model with the weapon raised. Index side x 2 +
+     * pair: side 0 = A (hand; weapon arms and two-slot units: the left;
+     * a one-slot back unit: its own), 1 = B (the right). barrel_ok: a bit
+     * each. Right / up / ahead of the feet, world units. Used when the
+     * drawn barrels (fighter barrel_set) aren't fed in. */
+    int16_t  barrel[4][3];
+    uint8_t  barrel_ok;
 } acr_gen1_weapon;
+
+/* WRR-10's mine (MoA record 0x800928E4, 22 bytes): launch speed and its
+ * change a tick, trigger radius (record 100, compared with distances / 4),
+ * the bob's limit, ticks before it can be set off, its life in ticks. */
+#define ACR_GEN1_MINE_SPEED   200
+#define ACR_GEN1_MINE_SLOW    (-20)
+#define ACR_GEN1_MINE_TRIGGER 400
+#define ACR_GEN1_MINE_BOB     5
+#define ACR_GEN1_MINE_ARM     10
+#define ACR_GEN1_MINE_LIFE    200
 
 /* Burn, Gen 1's rule (VS 0x8007D038; weapon-map.md section 5, bit 0x80):
  * a hit sets 100 steps of burning at damage x 4 >> 4 AP quarters a step
@@ -234,6 +266,10 @@ typedef struct acr_gen1_fighter {
      * feet in world units. muzzle_set = 0: the stand-in, 120 up the middle. */
     int16_t  muzzle[3];
     uint8_t  muzzle_set;
+    /* The current weapon's barrels as drawn (see acr_gen1_weapon.barrel),
+     * fed with the muzzle each frame; barrel_set: a bit each. */
+    int16_t  barrel[4][3];
+    uint8_t  barrel_set;
     /* Missiles (lock slot at player block +0x7C) */
     uint8_t  locks;                            /* missile locks held (any targets) */
     uint8_t  lock_count;                       /* ticks with the cursor on the seek target */
@@ -291,7 +327,15 @@ typedef struct acr_gen1_fighter {
     int16_t  cam_pitch, cam_yaw, cam_pitch_prev, cam_yaw_prev;
     uint8_t  cam_level;                        /* L2+R2 pressed: no vertical swing until the next new lock */
     uint8_t  cam_was_locked;                   /* last tick's lock, for that */
-    uint8_t  alt_side;                         /* an alternating weapon's next side (0 left, 1 right) */
+    uint8_t  burst_left;                       /* AC +0x47 for guns: shots of a burst still to come (acr_gen1_weapon.burst);
+                                                * an alternating weapon fires from side B while it is odd */
+    /* P77-ST (AC +0x16E): this AC isn't drawn on an enemy's radar (VS radar 0x800570B4). */
+    uint8_t  stealth;
+    /* WR-RS7's jam (AC +0x3A, VS 0x8007CF28): ticks left with the FCS off -
+     * missile locks wiped every tick, no gun lock. noise_canceler: the head
+     * halves a new jam (0x800796A4). */
+    uint16_t jam_ticks;
+    uint8_t  noise_canceler;
     int16_t  last_missile;                     /* shot index of the latest missile launched (+0x1C) */
     uint8_t  team;                             /* 0 or 1 (used when battle.count is set) */
     int8_t   target;                           /* fighter aimed at, -1 none (battle.count set) */
@@ -354,6 +398,11 @@ typedef struct acr_gen1_shot {
      * speed, world units a tick, grows by 8 a tick up to 500. */
     uint8_t  bomb;
     int16_t  bomb_vy;
+    /* WRR-10's mine (update 0x8008D0A4): flies at mine_speed (world units a
+     * tick, 200 losing 20 a tick) along yaw / pitch, then floats, bobbing
+     * +-5; `age` counts its ticks (armed after 10, gone at 200). */
+    uint8_t  mine;
+    int16_t  mine_speed, mine_bob, mine_bob_step;
     /* An enemy AC's shot (piece 3, enemy-ac.md 12.1): `weapon` is a slot of
      * the owning unit's record and the shot flies and hits as that record
      * weapon's player weapon (acr_gen1_battle_shot_weapon). 0: any other. */

@@ -1692,6 +1692,10 @@ static void draw_profile(float hud_w, int elapsed_ms) {
         if (!mine && is_comm(A.v.arena) && g_draw_paint && rank >= 1 && rank <= A.comm.count)   /* each part its own colours */
             g_draw_paint(parts, (const uint8_t (*)[4][3])A.comm.e[rank - 1].b.paint, px + 4, 54, pw - 8, 242, 1.0f,
                          profile_yaw(parts), 0, 1.0f);
+        /* Your own AC: its CHANGE COLOR paint, each part its own (it was
+         * drawn in the old four-colour field, the default green; 2026-12-03). */
+        else if (mine && g_draw_paint)
+            g_draw_paint(parts, (const uint8_t (*)[4][3])A.h->paint, px + 4, 54, pw - 8, 242, 1.0f, profile_yaw(parts), 0, 1.0f);
         else draw_ac_picture(parts, mine ? (const uint8_t (*)[3])A.h->colours : f->colours, px + 4, 54, pw - 8, 242);
     }
     /* emblem + profile text */

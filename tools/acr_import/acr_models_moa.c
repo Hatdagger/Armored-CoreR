@@ -571,7 +571,7 @@ static int write_part_mesh(out_ctx *c, const cat_info *cat, unsigned index, cons
         FILE *f = fopen(path, "wb");
         if (!f) return 0;
         fprintf(f, "# Master of Arena %s %02u, piece %u, imported from your disc by acr-import.\n"
-                   "# Joint space, x right, y up, z back (game units).\nmtllib part.mtl\no piece%u\n",
+                   "# Joint space, x right, y up, z back (game units). (points v2)\nmtllib part.mtl\no piece%u\n",
                 cat->name, index, pc, pc);
         for (uint32_t i = 0; i < nv; ++i) {
             const uint8_t *v = m + 0x18 + vt + 8 * i;
@@ -584,8 +584,11 @@ static int write_part_mesh(out_ctx *c, const cat_info *cat, unsigned index, cons
          * vertices' own space, so the game poses them as it draws (the
          * selected launcher's raise, aim tables 1 / 2, included). Back units'
          * piece 0 and the weapon arms' forearms (pieces 0, 4); up to 3. */
+        /* 2026-12-03 ("points v2"): guns fire from the same lists (gun fire
+         * 0x80080DF4 -> 0x80078888: pair n = the barrel's start and a point
+         * ahead of it), so hand weapons' pieces carry them too. */
         if (((cat->role == ACR_MOA_BACK_LEFT || cat->role == ACR_MOA_BACK_RIGHT) && pc == 0) ||
-            (cat->role == ACR_MOA_ARMS && (pc == 0 || pc == 4))) {
+            cat->role == ACR_MOA_ARMS || cat->role == ACR_MOA_HAND) {   /* (AW-R/4's are in pieces 2 / 6) */
             const size_t list = 0x18 + (size_t)u32(m + ob + 24);
             for (unsigned n = 0; n < 3 && list + 24 + 32 * (size_t)n + 6 <= size; ++n) {
                 const uint8_t *b = m + list + 8 + 32 * n, *t = m + list + 24 + 32 * n;
