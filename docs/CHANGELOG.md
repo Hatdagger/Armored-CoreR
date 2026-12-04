@@ -2,6 +2,36 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-03: AI pilot training, step 3: the GARAGE > AI PILOT pages and SPAR
+
+**Why.** Owner's AI pilot training plan (`docs/AI-PILOT.md`, project doc `claude/ai-training-mode.md`), chat 3
+of 5: the section's own pages, SPAR first so the owner can play-test against their own pilot.
+
+**What changed.**
+- GARAGE > AI PILOT is now a list: PILOT REPORT, AI BUILD, PROFILE TEXT, SPAR, SUBMIT, DATA (crossed out
+  until they can open; PROFILE TEXT and SUBMIT wait for step 4). The pages are in the new
+  `src/platform/sdl3/ai_pilot_pages.inc` (included by `ai_pilot.c`); all of it reads at 640x480.
+- **SPAR**: your garage's AC against the AI build flown by your pilot (or one of its snapshots), on a stage
+  you pick, no time limit. New `g_rogue_fight` 5 in `main.c`: not recorded, not booked anywhere (no ladder,
+  record, Community Arena list, rankings, online co-op), not offered in split screen / two hubs / online.
+  Ends back on the SPAR page with who won.
+- **PILOT REPORT**: five pages of bars from the analyzer's stats (overview, distance, booster, weapons,
+  parts). Weak areas show only as numbers; no text points them out.
+- **AI BUILD**: the pilot's AC, slot by slot, from the parts it has data for (amber: little data), by the
+  game's fitting rules, with BEST FIT and a VS START check. Leaving it fits the pilot to the new parts.
+- **DATA**: fights, snapshots (the pilot at every 10th fight, newest 5, `ai-pilot/<save>-snapshots.toml`),
+  RESET AI PILOT behind a NO / YES box (fights, pilot, AI build and snapshots deleted; the answer and the
+  Community Arena entry stay).
+- **Ready**: at the 10th fight a RAVEN NET mail "AI PILOT READY" (new `mail_system()` in `mail.c`; no NEW
+  MAIL notice, MAIL glows as for update mails) and the GARAGE's AI PILOT entry glows amber until opened
+  (`ready_seen` in the save's `ai-pilot` file).
+- Nothing changes in fights, recording, the Community Arena or the rankings. ctest 46/46.
+
+**Way back.** Revert this PR: the page goes back to step 2's (TRAINING x / 10 and one line about an update),
+SPAR and the glow go, and older games ignore `ready_seen` and the `-snapshots.toml` file (delete it by hand
+if wanted). Only SPAR: in `main.c` drop the `g_spar_go` block and the `g_rogue_fight == 5` lines; the page's
+FIGHT then does nothing.
+
 ## 2026-12-03: AI pilot training, step 2: the analyzer (your fights become a pilot)
 
 **Why.** Owner's AI pilot training plan (`docs/AI-PILOT.md`, project doc `claude/ai-training-mode.md`), chat 2

@@ -1,12 +1,14 @@
 /* AI pilot training on this PC (owner, 2026-12-03; docs/AI-PILOT.md): the
  * player's opt-in, the recording of their own VS and Arena fights, the
  * fight counter, and GARAGE > AI PILOT (chat 1: the opt-in and TRAINING
- * x / 10; the full section comes later).
+ * x / 10; step 3: the section's pages, SPAR, snapshots, RESET AI PILOT
+ * and the ready MAIL / GARAGE glow; the pages are in ai_pilot_pages.inc).
  *
  * Kept per save, in the pref folder: ai-pilot/<save file name>.toml (the
  * answer, the fight count, the fitted pilot and its AI build once there
  * are AIP_TRAIN_FIGHTS fights, and the newest AIP_KEEP per-fight
- * summaries).
+ * summaries) and ai-pilot/<save file name>-snapshots.toml (the pilot and
+ * its AI build at every 10th fight, the newest AIP_SNAPS).
  *
  * Step 2 (the analyzer, acr_gen1_trainer.h): at AIP_TRAIN_FIGHTS counted
  * fights the game assembles the pilot's base AC (BEST FIT: the parts the
@@ -37,6 +39,7 @@ enum {
 };
 #define AIP_TRAIN_FIGHTS 10   /* fights before a pilot can be fitted (ACR_GEN1_ARENA_MIN_FIGHTS) */
 #define AIP_KEEP 100          /* summaries kept per save (the oldest go) */
+#define AIP_SNAPS 5           /* snapshots kept per save: the pilot at every 10th fight (the oldest go) */
 
 /* Where each player's save file is: `current` the save in the garage now
  * (the hub being shown), `player(k)` player k's (0 player 1, 1 player 2);
@@ -82,12 +85,50 @@ void ai_pilot_fight_forced_end(int result);
 /* The current save's fitted pilot and its AI build (0: not fitted yet). */
 int  ai_pilot_fitted(acr_gen1_pilot *pilot, acr_gen1_saved_build *build);
 
-/* ---- GARAGE > AI PILOT ---- */
-typedef struct ai_pilot_ui { int cur, choice; } ai_pilot_ui;
+/* ---- GARAGE > AI PILOT (step 3: the section's pages) ----
+ * The main page (TRAINING x / 10, what was seen) with the section's list:
+ * PILOT REPORT (graphs; from the first fight), AI BUILD, PROFILE TEXT
+ * (step 4), SPAR, SUBMIT (step 4), DATA (fights, snapshots, RESET AI
+ * PILOT). AI BUILD and SPAR wait for the fitted pilot (10 fights). */
+typedef struct ai_pilot_ui {
+    int cur, choice;          /* the opt-in: 0 OPT IN, 1 NO THANKS */
+    int page;                 /* AIP_PAGE_* */
+    int row;                  /* the main page's list row */
+    int sub;                  /* the open page's row */
+    int report;               /* PILOT REPORT's page (0..AIP_REPORT_PAGES-1) */
+    int confirm;              /* DATA: the RESET AI PILOT box is open (0 NO / 1 YES chosen + 1) */
+    char msg[96];             /* a line in the footer */
+} ai_pilot_ui;
+enum { AIP_PAGE_MAIN, AIP_PAGE_REPORT, AIP_PAGE_BUILD, AIP_PAGE_SPAR, AIP_PAGE_DATA };
+#define AIP_REPORT_PAGES 5
+enum { AIP_STAY = 0, AIP_LEAVE = 1, AIP_SPAR_GO = 2 };   /* ai_pilot_input */
+
+/* Part names (the import's, by acr_gen1_category) and the import folder
+ * (which stages SPAR can use). Once at start. */
+void ai_pilot_set_names(char (*names)[ACR_GEN1_PART_MAX][24], const char *import_dir);
 /* `h`: the current save's garage (names and paint for a base AC made now:
- * a save that reached 10 fights before the analyzer existed). */
+ * a save that reached 10 fights before the analyzer existed; SPAR's AC). */
 void ai_pilot_open(ai_pilot_ui *ui, const acr_gen1_hangar *h);
-int  ai_pilot_input(ai_pilot_ui *ui, garage_action a);   /* 1: leave */
+int  ai_pilot_input(ai_pilot_ui *ui, garage_action a);   /* AIP_STAY / AIP_LEAVE / AIP_SPAR_GO */
 void ai_pilot_draw(ai_pilot_ui *ui, float hud_w);
+/* A line in the page's footer (main.c: why SPAR can't start now). */
+void ai_pilot_say(ai_pilot_ui *ui, const char *t);
+
+/* The GARAGE's AI PILOT entry glows: the pilot is ready (10 fights) and
+ * the section hasn't been opened since. The ready MAIL goes with it. */
+int  ai_pilot_glow(void);
+
+/* ---- SPAR: fight your own pilot (owner's play-test) ----
+ * After AIP_SPAR_GO: the garage's AC (fighter 0) against the AI build flown
+ * by the fitted pilot (or a snapshot of it), on the stage picked on the
+ * SPAR page, no time limit (as the Arena). Not recorded (not your own
+ * play against someone else), not booked anywhere: no Community Arena
+ * list, record, rankings or online co-op. */
+struct rogue_fight;
+const struct rogue_fight *ai_pilot_spar_fight(void);
+uint16_t ai_pilot_spar_options(void);          /* the AI build's option parts */
+void ai_pilot_spar_paint(uint8_t out[4][4][3]);   /* its whole CHANGE COLOR paint */
+/* The fight is over (1 you won, 2 your pilot won, 3 a draw): a line on the SPAR page. */
+void ai_pilot_spar_over(ai_pilot_ui *ui, int result);
 
 #endif

@@ -232,20 +232,61 @@ same fights give the same pilot, bad numbers still give a valid one.
   to it; every counted fight after that fits it again. A save that had 10 fights before step 2 is fitted when
   GARAGE > AI PILOT opens. The log says "ai pilot: pilot fitted from N fights (distance, band, dodge, aim,
   react)".
-- GARAGE > AI PILOT shows TRAINING x / 10, the ten boxes, what was seen so far (fights, wins, modes, ground /
-  air, the distance most fought at) and the section's pages crossed out (step 3 builds them). After training:
-  "fitted from N fights", the AC's name, the distance it fights at, boosts a minute and the most used weapon,
-  and one line saying the pages come in an update.
+- GARAGE > AI PILOT (step 3) shows TRAINING x / 10, the ten boxes, what was seen so far (before training) or
+  "fitted from N fights" and the AC's name (after), then the section's list: PILOT REPORT, AI BUILD,
+  PROFILE TEXT, SPAR, SUBMIT, DATA. Crossed out until they can open: PILOT REPORT until the first fight, AI
+  BUILD and SPAR until the pilot is fitted (10 fights), PROFILE TEXT and SUBMIT until step 4. A on a crossed
+  row says why in the footer. Code: `ai_pilot_pages.inc` (included by `ai_pilot.c`).
+- **PILOT REPORT**: five pages (LEFT / RIGHT): OVERVIEW (wins, modes, the AC's leg type, time ahead / even /
+  behind on AP and how often it closes in there, retreating at low AP, the first 5 seconds), DISTANCE (time
+  at each distance bin as columns, the distance it pushes for boxed, closing in / backing off, air, above /
+  below, strafing, side changes), BOOSTER (boosting, boosts / hops / dashes a minute, boost length, energy at a
+  boost start / let-go / landing, overdrains, under fire, missile dodges), WEAPONS (sight to shot, switches,
+  lock time and losses; per weapon, most held first: in hand, hits, distance, out of reach, shots without a
+  lock, missile locks, blade hits and swings), PARTS (each slot's most used part and its share of the
+  fighting time, +N other parts used). All from `acr_gen1_trainer_stats` / `_parts`. Every bar has the same
+  colour and no text calls a number weak (owner's rule: weak areas show only as numbers here).
+- **AI BUILD**: the 11 slots of the pilot's own AC. LEFT / RIGHT cycles the parts the pilot has data for in
+  that slot (owned or not; NONE too for slots that may be empty), by the game's fitting rules (parts that
+  can't go together come off; a new core drops the options that no longer fit, in bit order). The part's
+  fights are on the right; **amber = little data** (`acr_gen1_trainer_confidence` 1: under 3 fights or 60 s).
+  BEST FIT (last row) builds it again from the parts used most. The page says PASSES VS START or the game's
+  reason (weight, energy, incomplete). B keeps the build and fits the pilot to it again (its per-weapon
+  habits go to the new weapons; its leg type's fights count more). Options can't be changed here yet (they
+  stay as BEST FIT made them).
+- **SPAR**: fight your own pilot. OPPONENT: the pilot now, or a snapshot (LEFT / RIGHT); STAGE: the fight
+  stages this import has (preview); FIGHT. Your garage's AC against the AI build flown by the pilot (the
+  hard brain with its numbers, as a Community Arena entry), with the AI build's options and paint, no time
+  limit. Refused while your AC or the AI build fails VS START (the page says which and why), and in split
+  screen / two hubs / online. `g_rogue_fight` 5 in `main.c`: **not recorded, booked nowhere** (no ladder,
+  record, Community Arena list, rankings or online co-op). After the fight: back to SPAR with "SPAR OVER: YOU
+  WON / YOUR AI PILOT WON / A DRAW".
+- **DATA**: fights counted, summaries kept, when the pilot was fitted, recording on / off; the snapshots
+  (newest first: fights, date, AC); RESET AI PILOT with a NO / YES box ("cannot be undone"). The reset
+  deletes the fights, the pilot, its AI build and the snapshots (TRAINING 0 / 10); the answer (recording on /
+  off) and the Community Arena entry stay.
+- **Snapshots**: the pilot and its AI build as they stood at every 10th counted fight (10, 20, 30...; also
+  when an old save is fitted on opening), the newest 5, in `ai-pilot/<save>-snapshots.toml`. SPAR can fly
+  one against you to see how the pilot changed.
+- **Ready**: at the 10th fight a RAVEN NET mail "AI PILOT READY" (system thread, no NEW MAIL notice, as the
+  update mails) and the GARAGE's AI PILOT entry glows amber until the section is opened (`ready_seen` in the
+  save's file).
 
 ## Testing
 
 - `ctest` (gen1_pilot, gen1_trainer, gen1_community, gen1_rank) and `node relay/test.mjs`.
 - On screen (`docs/` headless notes): a fresh save first shows a NEW MAIL notice (`ok` first). GARAGE > AI PILOT
   is 6 downs from ASSEMBLY.
+- A fitted pilot fast (step 3): record two or three fights (`ACR_AIPILOT_TEST=1 ACR_ROGUE_AUTOWIN=1
+  ACR_AUTOEND_MS=25000 ACR_AIPILOT_MIN_MS=3000 ACR_HOLD=...`, MoA SUB-ARENA: `left, down, ok, ok, ok, ok, ok`
+  from the hub), copy their `[fight]` sections into one file up to 9 (`fights = 9`, `seq = 9`), record the
+  10th. The first press after a page opens is often lost in a key script: send a harmless one first (`left`
+  on the main page, `lb` elsewhere). Rows from the main page's PILOT REPORT: AI BUILD 1 down, SPAR 3, DATA 1
+  up.
 - `ACR_AIPILOT_TEST=1` lets a fight ended by `ACR_ROGUE_AUTOWIN` / `ACR_AUTOEND_MS` count with that result;
   `ACR_AIPILOT_MIN_MS=<ms>` lowers the 15 s rule. Example: MoA SUB-ARENA from the hub (`left, down, ok, ...`)
   with `ACR_AUTOEND_MS=40000 ACR_HOLD="1,1,1,0,1"` at 640x360 records one fight.
 
 ## Way back
 
-`docs/CHANGELOG.md`, "AI pilot training, step 1" and "step 2".
+`docs/CHANGELOG.md`, "AI pilot training, step 1", "step 2" and "step 3".

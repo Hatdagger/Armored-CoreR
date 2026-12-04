@@ -928,12 +928,14 @@ static int g_was_fight;                  /* the last frame drawn was the fight (
 static acr_gen1_ai_profile g_rogue_prof;
 static int g_plus2 = 0;                  /* the opponent's Human PLUS level (Rogue Arena) */
 static int g_plus_ai[2];                 /* Rogue Arena co-op: fighters 2 and 3's Human PLUS levels */
-static int g_rogue_fight = 0;            /* a menu-run fight is on: 1 Rogue Arena, 2 the Arena, 3 a mission, 4 Rogue Arena co-op */
+static int g_rogue_fight = 0;            /* a menu-run fight is on: 1 Rogue Arena, 2 the Arena, 3 a mission, 4 Rogue Arena co-op, 5 SPAR */
+static int g_spar_go = 0;                /* GARAGE > AI PILOT > SPAR: FIGHT was pressed (ai_pilot.h) */
 static int32_t g_round_start_ms = 120000; /* a round's length (the Arena's timer can change it) */
 static int g_round_clock = 1;            /* 0 = no time limit (the Arena's NONE) */
 /* The fight the menus set up (Rogue Arena's or the Arena's). */
 static const rogue_fight *menu_fight(void) {
-    return g_rogue_fight == 3 ? missions_fight_info() : g_rogue_fight == 2 ? arena_fight_info() : rogue_fight_info();
+    return g_rogue_fight == 5 ? ai_pilot_spar_fight() : g_rogue_fight == 3 ? missions_fight_info()
+         : g_rogue_fight == 2 ? arena_fight_info() : rogue_fight_info();
 }
 static acr_gen1_ai g_ai[ACR_GEN1_MAX_FIGHTERS];
 static unsigned g_ai_round = 0;
@@ -2671,6 +2673,7 @@ int main(int argc, char **argv) {
     menu_sound_polish();              /* the clicks' finish (rogue_sound.c) */
     mail_startup(update_build_number());   /* a new build: the update mail (no notice; MAIL glows) */
     ai_pilot_bind(aip_current_save, aip_slot_save, &g_catalog);
+    ai_pilot_set_names(g_part_names, dir);   /* AI BUILD's and the report's part names, SPAR's stages */
     if (disc_refreshed) mail_disc_update(disc_refreshed);   /* what the disc gave this build */
     sfx_set_volume((float)g_settings.fx_volume / 10.0f, (float)g_settings.menu_volume / 10.0f);
     rogue_init(dir, &g_catalog, g_part_names);
@@ -3134,6 +3137,7 @@ int main(int argc, char **argv) {
             g_options[0] = g_rank ? g_rank_opts0 : g_part_args ? 0 : g_hangar.options;   /* rankings: build A's (or B's) own */
             g_options[1] = g_rogue_fight == 3 ? missions_foe_options()   /* a mission's own opponent */
                          : g_rogue_fight == 2 && arena_fight_options() >= 0 ? (uint16_t)arena_fight_options()   /* the arena opponent's own */
+                         : g_rogue_fight == 5 ? ai_pilot_spar_options()   /* SPAR: the AI build's */
                          : g_options[0];
         }
         SDL_Event e;
@@ -3390,7 +3394,9 @@ int main(int argc, char **argv) {
                 garage_action ga = GA_NONE;
                 if (e.type == SDL_EVENT_KEY_DOWN) ga = key_action(e.key.scancode);
                 if (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) ga = button_action(e.gbutton.button);
-                if (ai_pilot_input(&aui, ga)) mode = 0;
+                const int ar_ = ai_pilot_input(&aui, ga);
+                if (ar_ == AIP_LEAVE) mode = 0;
+                else if (ar_ == AIP_SPAR_GO) g_spar_go = 1;
                 continue;
             }
             if (mode == MODE_UPDATE) {   /* SETTINGS > UPDATES */
@@ -4176,13 +4182,17 @@ int main(int argc, char **argv) {
                     g_plus_ai[0] = g_plus_ai[1] = 0;
                     two_players = SDL_getenv("ACR_TWO") != NULL;
                     g_paint_on[2] = g_paint_on[3] = 0;
+                } else if (g_rogue_fight == 5) {   /* SPAR: a line on the SPAR page, nothing booked */
+                    ai_pilot_spar_over(&aui, res_);
+                    g_net_paint_on[1] = 0;
                 } else rogue_fight_over(res_);
+                const int was_spar_ = g_rogue_fight == 5;
                 g_rogue_fight = 0;
                 g_round_start_ms = ROUND_MS; g_round_clock = 1;
                 g_ai_mode = 0; g_autopilot = 0; g_plus2 = 0; human_plus = 0;
                 g_paint_on[0] = g_paint_on[1] = 0;
                 rogue_over_at = 0;
-                mode = was_mission_ ? MODE_MISSIONS : was_arena_ ? MODE_ARENA : MODE_ROGUE;
+                mode = was_spar_ ? MODE_AIPILOT : was_mission_ ? MODE_MISSIONS : was_arena_ ? MODE_ARENA : MODE_ROGUE;
                 if (g_split_session && g_split_left[0]) {
                     /* The picker left (the fight ran on their save): both back to their hubs. */
                     g_split_coop = 0;
@@ -4192,7 +4202,7 @@ int main(int argc, char **argv) {
                     g_split_coop = 0;                           /* the partner left: the picker went on alone */
                     g_split_left[1] = 0;
                 }
-                if (was_arena_ || was_mission_) {   /* the garage's own AC again (paint off) */
+                if (was_arena_ || was_mission_ || was_spar_) {   /* the garage's own AC again (paint off) */
                     int f_[SLOT_COUNT];
                     hangar_parts(f_);
                     LOAD_PLAYER_BUILD(f_);
@@ -4406,6 +4416,51 @@ int main(int argc, char **argv) {
                         SDL_Log("rank start hash:%s", t_);
                     }
                 }
+                prevs[0] = *P; prevs[1] = *T;
+                last = SDL_GetTicksNS();
+                rogue_over_at = give_up_until = 0;
+                mode = 1;
+            }
+        }
+        if (g_spar_go) {
+            /* GARAGE > AI PILOT > SPAR (AI pilot training step 3, owner's
+             * play-test): the garage's AC against the AI build flown by the
+             * player's own fitted pilot, as the Arena starts a fight but
+             * booked nowhere: g_rogue_fight 5 isn't recorded (ai_pilot.h),
+             * has no ladder, record, Community Arena list or rankings, and
+             * is offered only outside split screen / two hubs. */
+            g_spar_go = 0;
+            if (mode != MODE_AIPILOT) { /* left the page meanwhile */ }
+            else if (g_hubs2 || g_split_session || g_net) ai_pilot_say(&aui, "SPAR: NOT IN A SPLIT SCREEN OR ONLINE SESSION.");
+            else {
+                const rogue_fight *sf = ai_pilot_spar_fight();
+                memset(g_fight_emblem, 0, sizeof g_fight_emblem);
+                LOAD_PLAYER_BUILD(sf->parts[0]);
+                memcpy(parts2, sf->parts[1], sizeof parts2);
+                demo_load(dir, parts2, &ac_data[1], err, sizeof err);
+                g_paint_on[0] = 0;   /* the player's AC keeps its CHANGE COLOR paint */
+                g_paint_on[1] = 1; memcpy(g_paint[1], sf->colours[1], sizeof g_paint[1]);
+                g_net_paint_on[1] = 1; ai_pilot_spar_paint(g_net_paint[1]);   /* ... and the AI build its own (cleared at the end) */
+                g_rogue_prof = sf->ai;
+                g_ai_mode = AI_ROGUE; g_autopilot = 0; two_players = 0;
+                human_plus = 0; g_plus2 = 0;
+                fight_world(0);
+                if (!stage_ready(sf->stage)) {
+                    demo_stage tmp;
+                    if (demo_stage_load(dir, sf->stage, &tmp)) {
+                        if (g_stage.ok) demo_stage_free(&g_stage);
+                        g_stage = tmp; g_test_boundary = 0;
+                        g_stage_id = sf->stage;
+                    }
+                }
+                g_stage_on = stage_ready(sf->stage);
+                def->stage = def2->stage = battle.stage = g_stage_on ? &g_stage.collision : NULL;
+                g_round_clock = 0;   /* no time limit, as the Arena */
+                g_round_start_ms = ROUND_MS;
+                g_rogue_fight = 5;
+                set_rate(&clock, def, g_tick_rate);
+                set_rate(&clock, def2, g_tick_rate);
+                SETUP_FIGHTERS();
                 prevs[0] = *P; prevs[1] = *T;
                 last = SDL_GetTicksNS();
                 rogue_over_at = give_up_until = 0;
@@ -4792,7 +4847,9 @@ int main(int argc, char **argv) {
         if (mode == MODE_AIPILOT) {
             garage_action d = pad_direction(pads[0], SDL_GetTicks());
             if (d == GA_NONE) d = script_action();
-            if (ai_pilot_input(&aui, d)) mode = 0;
+            const int ar_ = ai_pilot_input(&aui, d);
+            if (ar_ == AIP_LEAVE) mode = 0;
+            else if (ar_ == AIP_SPAR_GO) g_spar_go = 1;
         }
         if (missions_take_save()) hangar_autosave();   /* MoA: a mail read or arrived, the end of the game */
         if (mode == MODE_MAIL) {
