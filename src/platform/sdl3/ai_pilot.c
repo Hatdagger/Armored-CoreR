@@ -7,6 +7,7 @@
 #include "pref_path.h"
 #include "sfx.h"
 #include "ui_style.h"
+#include "../../gen1/acr_gen1_trainer.h"
 #include "../../net/acr_replay.h"
 #include "../../render/acr_render.h"
 
@@ -15,6 +16,10 @@
 typedef struct store {
     char save[1200];      /* the save file it belongs to ("" = empty slot) */
     int state, fights, seq;
+    /* the analyzer's result (step 2): from AIP_TRAIN_FIGHTS fights on */
+    int has_pilot, has_build, pilot_fights;
+    acr_gen1_pilot pilot;
+    acr_gen1_saved_build build;   /* the AI build: BEST FIT at first, the player's own later (step 3) */
     char *text;           /* the summaries: "[fight]" sections, oldest first (SDL_malloc'd, may be NULL) */
     size_t len;
     Uint64 used;          /* for the cache */
@@ -22,10 +27,12 @@ typedef struct store {
 static store g_st[3];
 static const char *(*g_current)(void);
 static const char *(*g_player)(int k);
+static const acr_gen1_catalog *g_cat;
 
-void ai_pilot_bind(const char *(*current)(void), const char *(*player)(int k)) {
+void ai_pilot_bind(const char *(*current)(void), const char *(*player)(int k), const acr_gen1_catalog *cat) {
     g_current = current;
     g_player = player;
+    g_cat = cat;
 }
 
 static void file_of(const char *save, char *out, size_t size) {
@@ -55,8 +62,8 @@ static int count_fights(const char *t, size_t len) {
 static void store_save(store *s) {
     char path[1300];
     file_of(s->save, path, sizeof path);
-    char head[512];
-    const int hn = SDL_snprintf(head, sizeof head,
+    static char head[8192];
+    int hn = SDL_snprintf(head, sizeof head,
         "# Armored-CoreR: AI pilot training for this save (docs/AI-PILOT.md).\n"
         "# Your fights' summaries stay on this device; nothing here is uploaded.\n"
         "[aipilot]\n"
@@ -64,6 +71,18 @@ static void store_save(store *s) {
         "fights = %d   # finished fights recorded (TRAINING x / %d)\n"
         "seq    = %d   # summaries written so far\n",
         s->state, s->fights, AIP_TRAIN_FIGHTS, s->seq);
+    if (s->has_pilot && hn > 0 && hn < (int)sizeof head) {
+        hn += SDL_snprintf(head + hn, sizeof head - (size_t)hn,
+            "pilot_fights = %d   # fights the pilot below was fitted from (analyzer %d)\n"
+            "\n# The pilot: the hard brain's numbers, fitted from the fights below (acr_gen1_trainer).\n[pilot]\n",
+            s->pilot_fights, ACR_GEN1_TRAIN_FORMAT);
+        if (hn < (int)sizeof head) hn += (int)acr_gen1_pilot_write(&s->pilot, head + hn, sizeof head - (size_t)hn);
+    }
+    if (s->has_build && hn > 0 && hn < (int)sizeof head) {
+        hn += SDL_snprintf(head + hn, sizeof head - (size_t)hn, "\n# The AI build: the AC the pilot flies.\n");
+        if (hn < (int)sizeof head) hn += (int)acr_gen1_build_share_write(&s->build, "", head + hn, sizeof head - (size_t)hn);
+    }
+    if (hn <= 0 || hn >= (int)sizeof head) { SDL_Log("ai pilot: file head too big for %s", s->save); return; }
     SDL_IOStream *io = SDL_IOFromFile(path, "wb");
     if (!io) { SDL_Log("ai pilot: can't write %s", path); return; }
     SDL_WriteIO(io, head, (size_t)hn);
@@ -91,14 +110,30 @@ static store *get(const char *save) {
     char *t = (char *)SDL_LoadFile(path, &n);
     if (t) {
         const char *f = SDL_strstr(t, "\n[fight]");
+        const char *pl = SDL_strstr(t, "\n[pilot]\n");
+        const char *bd = SDL_strstr(t, "\nACRBUILD ");
+        if (f && pl > f) pl = NULL;
+        if (f && bd > f) bd = NULL;
+        int in_head = 0;
         for (const char *l = t; l && *l && (!f || l < f);) {
             int v;
-            if (SDL_sscanf(l, "state = %d", &v) == 1 && v >= AIP_UNASKED && v <= AIP_PAUSED) s->state = v;
-            else if (SDL_sscanf(l, "fights = %d", &v) == 1 && v >= 0) s->fights = v;
-            else if (SDL_sscanf(l, "seq = %d", &v) == 1 && v >= 0) s->seq = v;
+            if (*l == '[') in_head = !SDL_strncmp(l, "[aipilot]", 9);   /* only [aipilot]'s own lines */
+            else if (in_head) {
+                if (SDL_sscanf(l, "state = %d", &v) == 1 && v >= AIP_UNASKED && v <= AIP_PAUSED) s->state = v;
+                else if (SDL_sscanf(l, "fights = %d", &v) == 1 && v >= 0) s->fights = v;
+                else if (SDL_sscanf(l, "seq = %d", &v) == 1 && v >= 0) s->seq = v;
+                else if (SDL_sscanf(l, "pilot_fights = %d", &v) == 1 && v >= 0) s->pilot_fights = v;
+            }
             l = SDL_strchr(l, '\n');
             if (l) ++l;
         }
+        if (pl) {   /* the fitted pilot (read against the balanced one, clamped) */
+            static const uint8_t k_mid[6] = { 50, 50, 50, 50, 50, 50 };
+            acr_gen1_pilot base;
+            acr_gen1_pilot_from_sliders(&base, k_mid, 50);
+            s->has_pilot = acr_gen1_pilot_read(&s->pilot, pl + 9, &base);
+        }
+        if (bd) s->has_build = acr_gen1_build_share_read(bd + 1, &s->build);
         if (f) {
             s->len = n - (size_t)(f + 1 - t);
             s->text = (char *)SDL_malloc(s->len + 1);
@@ -130,9 +165,61 @@ static void store_add(store *s, const acr_gen1_rec_summary *sum) {
     }
 }
 
+/* The summaries kept, read back (oldest first). */
+static acr_gen1_rec_summary g_sum[AIP_KEEP];
+static int read_summaries(const store *s) {
+    int n = 0;
+    for (const char *p = s->text; p && *p && n < AIP_KEEP;) {
+        if (acr_gen1_rec_read(&g_sum[n], p)) ++n;
+        p = SDL_strstr(p + 1, "\n[fight]");
+        if (p) ++p;
+    }
+    return n;
+}
+
+/* From AIP_TRAIN_FIGHTS fights on: the pilot fitted again from every fight
+ * kept, and the first time its base AC assembled (BEST FIT; names and
+ * paint from `look`, the player's garage). Returns 1 when the pilot was
+ * made for the first time. */
+static int refit(store *s, const acr_gen1_hangar *look) {
+    if (s->fights < AIP_TRAIN_FIGHTS) return 0;
+    const int n = read_summaries(s);
+    if (!n) return 0;
+    const int first = !s->has_pilot;
+    if (!s->has_build) {
+        acr_gen1_saved_build lk, b;
+        SDL_zero(lk);
+        if (look) acr_gen1_build_from_hangar(look, &lk);
+        if (acr_gen1_trainer_best_fit(g_sum, n, g_cat, &lk, &b)) {
+            b.id = SDL_rand_bits() | 1u;
+            b.folder = 0;
+            b.saved = 0;
+            s->build = b;
+            s->has_build = 1;
+            SDL_Log("ai pilot: base AC (BEST FIT) assembled for %s", s->save);
+        }
+    }
+    if (!s->has_build) return 0;
+    acr_gen1_trainer_fit(g_sum, n, s->build.fitted, &s->pilot);
+    s->has_pilot = 1;
+    s->pilot_fights = s->fights;
+    SDL_Log("ai pilot: pilot fitted from %d fight%s for %s (distance %d, band %d, dodge %d%%, aim %d, react %d ms)",
+            n, n == 1 ? "" : "s", s->save, s->pilot.dist_blade == s->pilot.dist ? s->pilot.dist : s->pilot.dist_blade,
+            s->pilot.band, s->pilot.dodge, s->pilot.aim_err, s->pilot.react_ms);
+    return first;
+}
+
 static store *cur(void) { return get(g_current ? g_current() : NULL); }
 
 int ai_pilot_state(void) { const store *s = cur(); return s ? s->state : AIP_UNASKED; }
+
+int ai_pilot_fitted(acr_gen1_pilot *pilot, acr_gen1_saved_build *build) {
+    const store *s = cur();
+    if (!s || !s->has_pilot || !s->has_build) return 0;
+    if (pilot) *pilot = s->pilot;
+    if (build) *build = s->build;
+    return 1;
+}
 int ai_pilot_fights(void) { const store *s = cur(); return s ? s->fights : 0; }
 
 void ai_pilot_settings_toggle(void) {
@@ -150,6 +237,8 @@ static struct {
     int kind, seats;
     int fighter[2];
     char save[2][1200];
+    acr_gen1_hangar look[2];   /* each seat's garage at the start (a new base AC's names and paint) */
+    int has_look[2];
     acr_gen1_rec rec[2];
     int32_t last_live;
     Uint64 last_ms;
@@ -180,6 +269,8 @@ static void finish(int result) {
             r->s.seq = (uint32_t)s->seq;
             store_add(s, &r->s);
             ++s->fights;
+            if (refit(s, F.has_look[i] ? &F.look[i] : NULL))
+                SDL_Log("ai pilot: training done for %s: the pilot is ready", s->save);
             store_save(s);
             SDL_Log("ai pilot: fight recorded for %s (%s, %u s): %d / %d", s->save,
                     r->s.result == ACR_GEN1_REC_WIN ? "won" : "lost", (unsigned)(r->s.live_ms / 1000), s->fights, AIP_TRAIN_FIGHTS);
@@ -208,6 +299,8 @@ void ai_pilot_fight_frame(const aip_frame *f) {
         for (int i = 0; i < F.seats; ++i) {
             F.fighter[i] = f->fighter[i];
             SDL_strlcpy(F.save[i], g_player ? g_player(f->player[i]) : "", sizeof F.save[i]);
+            F.has_look[i] = f->hangar[i] != NULL;
+            if (f->hangar[i]) F.look[i] = *f->hangar[i];
             const store *s = get(F.save[i]);
             if (!s || s->state != AIP_ON) continue;
             acr_gen1_rec_start(&F.rec[i], f->b, f->fighter[i], f->kind, ACR_REPLAY_RULES, s->seq + 1);
@@ -272,10 +365,24 @@ static void tally(const store *s) {
     }
 }
 
-void ai_pilot_open(ai_pilot_ui *ui) {
+/* What the fitted pilot learned (the page's PILOT lines). */
+static acr_gen1_pilot_stats g_pst;
+
+void ai_pilot_open(ai_pilot_ui *ui, const acr_gen1_hangar *h) {
     SDL_zerop(ui);
     ui->choice = 0;   /* OPT IN highlighted */
-    tally(cur());
+    store *s = cur();
+    /* a save that reached its 10 fights before the analyzer came: fit now */
+    if (s && s->fights >= AIP_TRAIN_FIGHTS && (!s->has_pilot || s->pilot_fights != s->fights) && s->state != AIP_DECLINED) {
+        refit(s, h);
+        store_save(s);
+    }
+    tally(s);
+    SDL_zero(g_pst);
+    if (s && s->has_pilot && s->has_build) {
+        const int n = read_summaries(s);
+        acr_gen1_trainer_stats(g_sum, n, s->build.fitted, &g_pst);
+    }
 }
 
 int ai_pilot_input(ai_pilot_ui *ui, garage_action a) {
@@ -390,7 +497,16 @@ void ai_pilot_draw(ai_pilot_ui *ui, float hud_w) {
         SDL_snprintf(line, sizeof line, "%d MORE FINISHED FIGHT%s (A WIN OR A LOSS, 15 S OR LONGER) IN VERSUS OR THE ARENA.",
                      AIP_TRAIN_FIGHTS - n, AIP_TRAIN_FIGHTS - n == 1 ? "" : "S");
         y = para(tx, y, 12, 42, line, UI_WHITE);
-    } else y = para(tx, y, 12, 42, "TRAINING DONE: YOUR PILOT IS FITTED FROM THESE FIGHTS IN AN UPDATE THAT IS ON ITS WAY.", UI_WHITE);
+    } else if (s && s->has_pilot) {
+        SDL_snprintf(line, sizeof line, "TRAINING DONE: FITTED FROM %d FIGHT%s. IT KEEPS LEARNING FROM EVERY NEW ONE.",
+                     s->pilot_fights, s->pilot_fights == 1 ? "" : "S");
+        y = para(tx, y, 12, 42, line, UI_WHITE);
+        if (s->has_build) {
+            SDL_snprintf(line, sizeof line, "ITS AC (BEST FIT): %s", s->build.ac_name[0] ? s->build.ac_name : "NO NAME");
+            acr_hud_text_size(tx, y, line, 12, UI_HILITE, 255);
+            y += 21;
+        }
+    } else y = para(tx, y, 12, 42, "TRAINING DONE: THE PILOT IS FITTED AFTER YOUR NEXT RECORDED FIGHT.", UI_WHITE);
     if (state != AIP_ON) y = para(tx, y, 12, 42, "RECORDING IS OFF: SYSTEM > AI PILOT TRAINING TURNS IT BACK ON.", UI_WHITE);
     y += 10;
     acr_hud_rect(tx, y, w - 44, 1, 0x8f, 0x8a, 0x80, 255, 1);
@@ -420,12 +536,37 @@ void ai_pilot_draw(ai_pilot_ui *ui, float hud_w) {
         acr_hud_text_size(tx, y, line, 12, UI_WHITE, 255);
         y += 21;
     }
-    y += 8;
-    /* the section's pages: there from 10 fights (crossed out until then) */
-    static const char *const k_rows[] = { "PILOT REPORT", "AI BUILD", "PROFILE TEXT", "SPAR", "SUBMIT" };
-    for (int k = 0; k < 5; ++k) {
-        row(tx, y, w - 44, k_rows[k], k == 0 ? "AFTER 10 FIGHTS" : "", 1);
-        y += 23;
+    if (s && s->has_pilot && g_pst.fights) {
+        /* what the pilot took from them (the full PILOT REPORT comes with the section's pages) */
+        const acr_gen1_pilot *pl = &s->pilot;
+        const int d = s->has_build && s->build.fitted[ACR_GEN1_SLOT_BLADE] != ACR_GEN1_NO_PART ? pl->dist_blade : pl->dist;
+        SDL_snprintf(line, sizeof line, "FIGHTS AT ABOUT %d, %u.%u BOOSTS A MIN", d,
+                     (unsigned)(g_pst.boosts_min / 10), (unsigned)(g_pst.boosts_min % 10));
+        acr_hud_text_size(tx, y, line, 12, UI_WHITE, 255);
+        y += 21;
+        int best = -1;
+        for (int k = 0; k < g_pst.weapons; ++k)
+            if (g_pst.w[k].kind != ACR_GEN1_BLADE && (best < 0 || g_pst.w[k].held_ms > g_pst.w[best].held_ms)) best = k;
+        static const char *const k_slot[ACR_GEN1_SLOT_COUNT] = { "CORE", "BOOSTER", "HEAD", "WEAPON ARMS", "BLADE",
+                                                                 "ARM WEAPON", "BACK L", "BACK R", "GENERATOR", "FCS", "LEGS" };
+        if (best >= 0) {
+            const acr_gen1_train_weapon *bw = &g_pst.w[best];
+            SDL_snprintf(line, sizeof line, "MOST USED: %s (PART %u), HITS %u%%", bw->slot < ACR_GEN1_SLOT_COUNT ? k_slot[bw->slot] : "?",
+                         (unsigned)bw->part, (unsigned)(bw->hit / 10));
+            acr_hud_text_size(tx, y, line, 12, UI_WHITE, 255);
+            y += 21;
+        }
     }
+    y += 8;
+    /* the section's pages: there from 10 fights (crossed out until then;
+     * after that until the update that brings them, step 3) */
+    static const char *const k_rows[] = { "PILOT REPORT", "AI BUILD", "PROFILE TEXT", "SPAR", "SUBMIT" };
+    if (s && s->has_pilot) {   /* one line: the room goes to what the pilot learned */
+        para(tx, y, 12, 42, "PILOT REPORT, AI BUILD, PROFILE TEXT, SPAR AND SUBMIT COME IN AN UPDATE.", UI_WHITE);
+    } else
+        for (int k = 0; k < 5; ++k) {
+            row(tx, y, w - 44, k_rows[k], k ? "" : "AFTER 10 FIGHTS", 1);
+            y += 23;
+        }
     ui_footer(hud_w, "B BACK", NULL);
 }

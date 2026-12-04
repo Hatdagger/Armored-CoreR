@@ -2,6 +2,34 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-03: AI pilot training, step 2: the analyzer (your fights become a pilot)
+
+**Why.** Owner's AI pilot training plan (`docs/AI-PILOT.md`, project doc `claude/ai-training-mode.md`), chat 2
+of 5: turn the recorded fights into a pilot that fights like the player, mistakes included, and give it its
+base AC (BEST FIT) at 10 fights.
+
+**What changed.**
+- New `src/gen1/acr_gen1_trainer.{h,c}` (no OS calls, integer maths): the fights pooled into readable stats
+  (newer fights count more: a fight's weight halves every 10 newer ones; fights on the AC's own leg type count
+  4 times), then the stats turned into the hard brain's numbers. Each number starts at the balanced pilot's and
+  moves only with enough data. The conversions were measured by flying AI pilots with known numbers through the
+  recorder. Also: parts with data (with a low / enough confidence) and BEST FIT (the whole AC fought with most,
+  then each slot's most used part where the AC still passes VS START).
+- `ai_pilot.c`: at the 10th counted fight the base AC (BEST FIT, names and paint from the garage) is assembled
+  and the pilot fitted to it; every counted fight after that fits the pilot again. Both are kept in
+  `ai-pilot/<save>.toml` (`[pilot]` and an `ACRBUILD` section, between the header and the fights). A save that
+  reached 10 fights before this update is fitted when GARAGE > AI PILOT opens.
+- GARAGE > AI PILOT after training: "fitted from N fights", the AC's name, the distance it fights at, boosts a
+  minute and the most used weapon; the section's crossed-out pages fold into one line until step 3.
+- Tests: `test_gen1_trainer` (six scripted pilots: each fitted pilot fights more like its original than the
+  balanced pilot does, about 40 % as unlike overall; their standout habits come back; recency, leg types, BEST
+  FIT, bad input). Nothing else plays differently: no pilot is uploaded yet, the Community Arena and rankings
+  are unchanged.
+
+**Way back.** Revert this PR. The game then ignores the `[pilot]` and `ACRBUILD` sections in `ai-pilot/` files
+(the step 1 reader skips them) and the page says the pilot comes in an update again. Only the trainer: drop the
+`refit()` calls in `ai_pilot.c`.
+
 ## 2026-12-03: AI pilot training, step 1: opt-in, recording your fights, pilot entries
 
 **Why.** Owner's AI pilot training plan (`docs/AI-PILOT.md`, project doc `claude/ai-training-mode.md`), chat 1

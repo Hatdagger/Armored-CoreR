@@ -4,7 +4,14 @@
  * x / 10; the full section comes later).
  *
  * Kept per save, in the pref folder: ai-pilot/<save file name>.toml (the
- * answer, the fight count and the newest ACR_AIP_KEEP per-fight summaries).
+ * answer, the fight count, the fitted pilot and its AI build once there
+ * are AIP_TRAIN_FIGHTS fights, and the newest AIP_KEEP per-fight
+ * summaries).
+ *
+ * Step 2 (the analyzer, acr_gen1_trainer.h): at AIP_TRAIN_FIGHTS counted
+ * fights the game assembles the pilot's base AC (BEST FIT: the parts the
+ * player fought with most) and fits the pilot to it; every counted fight
+ * after that fits the pilot again (newer fights count more).
  * Fight data never leaves the device; only a finished pilot is ever
  * uploaded, and only when the player submits it. Saves, loads and NEW GAME
  * don't touch it (it belongs to the player, not the garage).
@@ -32,8 +39,9 @@ enum {
 #define AIP_KEEP 100          /* summaries kept per save (the oldest go) */
 
 /* Where each player's save file is: `current` the save in the garage now
- * (the hub being shown), `player(k)` player k's (0 player 1, 1 player 2). */
-void ai_pilot_bind(const char *(*current)(void), const char *(*player)(int k));
+ * (the hub being shown), `player(k)` player k's (0 player 1, 1 player 2);
+ * `cat` this import's parts (BEST FIT only picks ACs that pass VS START). */
+void ai_pilot_bind(const char *(*current)(void), const char *(*player)(int k), const acr_gen1_catalog *cat);
 
 /* The current save's answer and fight count (the hub). */
 int  ai_pilot_state(void);
@@ -55,6 +63,7 @@ typedef struct aip_frame {
     int fighter[2], player[2], left[2];
     uint8_t parts[2][11];
     uint16_t options[2];
+    const acr_gen1_hangar *hangar[2];   /* each seat's garage: names and paint for a new base AC */
     int round_over, result;
     int32_t live_ms;
     const acr_gen1_battle *b;
@@ -70,9 +79,14 @@ int  ai_pilot_recording(int fighter);
  * (ACR_AUTOEND_MS) counts as finished with `result`. */
 void ai_pilot_fight_forced_end(int result);
 
+/* The current save's fitted pilot and its AI build (0: not fitted yet). */
+int  ai_pilot_fitted(acr_gen1_pilot *pilot, acr_gen1_saved_build *build);
+
 /* ---- GARAGE > AI PILOT ---- */
 typedef struct ai_pilot_ui { int cur, choice; } ai_pilot_ui;
-void ai_pilot_open(ai_pilot_ui *ui);
+/* `h`: the current save's garage (names and paint for a base AC made now:
+ * a save that reached 10 fights before the analyzer existed). */
+void ai_pilot_open(ai_pilot_ui *ui, const acr_gen1_hangar *h);
 int  ai_pilot_input(ai_pilot_ui *ui, garage_action a);   /* 1: leave */
 void ai_pilot_draw(ai_pilot_ui *ui, float hud_w);
 

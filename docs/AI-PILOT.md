@@ -4,8 +4,8 @@ Owner's design (2026-12-03, project doc `claude/ai-training-mode.md`): the game 
 their own VS and Arena fights and builds an AI pilot that plays like them, mistakes included. The player opts in,
 arms the pilot's own AC and can send it to the Community Arena (one entry per player).
 
-Built in five steps. **Step 1 (this doc's first version): foundation and recording.** Steps 2-5: the analyzer
-(summaries -> pilot, BEST FIT base AC at 10 fights), the GARAGE > AI PILOT screens, the written profile and
+Built in five steps. **Step 1: foundation and recording. Step 2: the analyzer** (summaries -> pilot, BEST FIT
+base AC at 10 fights; "The analyzer" below). Steps 3-5: the GARAGE > AI PILOT screens, the written profile and
 SUBMIT, play-test fixes.
 
 ## What step 1 adds
@@ -145,6 +145,74 @@ An entry that changes under its code (a re-submission) is fought again: the rank
 fingerprint (the entry's text) in `ranker/builds.txt` and drops the old results of a code whose fingerprint
 changed. Codes it hasn't seen before keep their results.
 
+## The analyzer (step 2, `acr_gen1_trainer`)
+
+`src/gen1/acr_gen1_trainer.{h,c}`: no OS calls, integer maths only, so the same fights give the same pilot on
+every machine. Two stages, each usable alone.
+
+**1. Stats** (`acr_gen1_trainer_stats`): the fights pooled into plain numbers (also what step 3's PILOT REPORT
+draws). Newest first by `seq`, at most 200; a fight's weight halves every 10 newer fights
+(`ACR_GEN1_TRAIN_HALF`); fights on the leg type of the AC the pilot is for count 4 times
+(`ACR_GEN1_TRAIN_LEGS`). Among them:
+- **The distance it fights for** (`push_dist`, with a blade fitted `push_blade`, without `push_noblade`): the
+  distance where the player stops backing off and starts closing in, read from forward / back held in each
+  distance bin. The distance a fight actually happens at is a tug of war with the other side, so it hides the
+  player's own wish (a pilot that wants 900 ends up at about 1500 against the balanced pilot). A run of bins where
+  they did neither much is the dead band (`push_zone`, its half width).
+- Air, strafing (sides, average time on one side), boosts a minute, hops, dashes, burst length, energy at a
+  boost start / let-go / landing, overdrains, boosts while threatened, missile reactions, box-to-first-press
+  (also from gun fights alone: missiles wait for locks), lock waits, time in the lock box, AP standing, low AP,
+  the opening (and how many fights agree with it).
+- Per weapon (slot + part): time in hand and share, where it is held (`held_bin`), presses a minute, press
+  distance and aim, out of reach, unlocked, hits, average / most missile locks, blade whiffs.
+
+**2. Pilot** (`acr_gen1_trainer_pilot`): every number starts at the balanced pilot's and moves only with enough
+data (15 s of fights at all, 30 s for movement habits, 5 presses for weapon habits...). The conversions are
+tables measured by flying AI pilots with known numbers (the balanced pilot with one number changed, ten 60 s
+fights against the balanced pilot) and reading them backwards:
+
+| Number(s) | From |
+|---|---|
+| dist, dist_blade, band | the distance it fights for; the dead band's half width (x 0.9; a single bin: 350) |
+| strafe_right, strafe_flip, strafe_ms | the favourite side (only past 42 / 58 %); time on one side ~ (strafe_ms + 480) / change chance |
+| dodge | boosts a minute while threatened (94 -> 0 %, 256 -> 35, 456 -> 100) |
+| hop, chase_hop | hops a minute (chase_hop = 3 x hop, as balanced) |
+| dodge_ms and the other burst lengths | the average boost (540 ms -> 300, scaled together) |
+| reserve, boost_floor, overdrain | energy at boost starts (10th percentile; only with 10+ boosts a minute), at let-goes, overdrains per boost |
+| dash | dashes a minute spent past 3000 (only with 10 % of the time there) |
+| react_ms, sight_ms | box to first press (gun fights; with missiles, against the balanced pilot's for the same mix); past 561 ms the rest is sight_ms |
+| aim_err | time with the target in the lock box (any weapon), averaged with the aim at gun presses |
+| fire_gun, lock_wait | gun presses a minute against what the reaction gives; unlocked presses (only many move it); few presses, many unlocked and a good aim: a trigger holder (100 %) |
+| fire_missile, missile_locks | volleys a minute against the balanced pilot's at this lock wait; average / most locks |
+| waste, missile_react_ms | presses out of reach; missile reactions past 550 ms |
+| blade, blade_reach | swings a minute spent close; press distance x 1.4 |
+| ahead_push, behind_push | the average distance ahead / behind on AP against even (300+ apart, 10 % of the time each) |
+| retreat_ap, retreat_dist, cover | low AP (8 s): backing off 15 % more than usual; staying out of sight more |
+| open_* | only a routine 70 % of the fights share |
+
+Per weapon (the parts in the AC's weapon slots that the fights have): its distance (the pilot's, moved by where
+that weapon was held against all), its keenness, and its choice bias: the biases (steps of 5) that make the
+brain's own weapon scoring pick, at each distance, the weapon the player held there most. A weapon that was fitted
+but hardly used gets a habit too (a negative bias). The general missile / gun biases go to 0 then.
+
+**What it can't see** (the frozen summary doesn't hold it): how long the trigger is held (so a trigger holder
+and a rare shooter can look alike; the unlocked share tells them apart), whether a player stands still instead
+of strafing (the brain always strafes), the reaction of a missile user (the lock wait hides it).
+
+**Parts with data and BEST FIT** (`acr_gen1_trainer_parts`, `_confidence`, `_best_fit`): weighted time and fights
+per part and slot (confidence 2 = 3+ fights and 60 s, 1 = less, 0 = none). BEST FIT starts from the whole AC
+fought with most (that passes the VS START check), then puts in each slot (legs first, then core, arms, weapons,
+head, booster, generator, FCS) the part used most there, an empty slot counting as a choice too, where the AC
+still passes the check. Names, paint and emblem come from the player's garage.
+
+**Checked** (`tests/test_gen1_trainer.c`): six scripted pilots (brawler, sniper, flyer, sloppy, gunner,
+camper) fight 12 times, get fitted, and fight 12 more next to their originals: every fitted pilot is less
+unlike its original than the balanced pilot is (about 40 % as unlike overall), and the standout habits come back
+(brawler close with the blade, sniper far, flyer jumps and favours the right, sloppy aims badly, gunner avoids
+its missiles, camper holds a wide band). With guns only, distances 900-3500 come back within 450 and a slow,
+off-target pilot is read as slow and off target. Newer fights win over older ones, the AC's leg type wins, the
+same fights give the same pilot, bad numbers still give a valid one.
+
 ## On the PC
 
 - **Opt-in** (per save): GARAGE > AI PILOT (after AC TEST). The first time it explains what is recorded and
@@ -157,14 +225,21 @@ changed. Codes it hasn't seen before keep their results.
 - **Counted:** a win or a loss after at least 15 s of fighting. Not a draw, a give-up, leaving a split screen
   fight, a disconnect or anything shorter. Each counted round is a fight (a versus of several rounds gives
   several).
-- **Files:** `ai-pilot/<save file name>.toml` in the save folder: the answer, the count, the newest 100
+- **Files:** `ai-pilot/<save file name>.toml` in the save folder: the answer, the count, from 10 fights the
+  fitted pilot (`pilot_fights`, `[pilot]`) and its AI build (an `ACRBUILD` section), then the newest 100
   summaries. Never uploaded. Saves, LOAD and NEW GAME don't touch it.
+- **Training done** (step 2): at the 10th counted fight the base AC is assembled (BEST FIT) and the pilot fitted
+  to it; every counted fight after that fits it again. A save that had 10 fights before step 2 is fitted when
+  GARAGE > AI PILOT opens. The log says "ai pilot: pilot fitted from N fights (distance, band, dodge, aim,
+  react)".
 - GARAGE > AI PILOT shows TRAINING x / 10, the ten boxes, what was seen so far (fights, wins, modes, ground /
-  air, the distance most fought at) and the section's pages crossed out (step 3 builds them).
+  air, the distance most fought at) and the section's pages crossed out (step 3 builds them). After training:
+  "fitted from N fights", the AC's name, the distance it fights at, boosts a minute and the most used weapon,
+  and one line saying the pages come in an update.
 
 ## Testing
 
-- `ctest` (gen1_pilot, gen1_community, gen1_rank) and `node relay/test.mjs`.
+- `ctest` (gen1_pilot, gen1_trainer, gen1_community, gen1_rank) and `node relay/test.mjs`.
 - On screen (`docs/` headless notes): a fresh save first shows a NEW MAIL notice (`ok` first). GARAGE > AI PILOT
   is 6 downs from ASSEMBLY.
 - `ACR_AIPILOT_TEST=1` lets a fight ended by `ACR_ROGUE_AUTOWIN` / `ACR_AUTOEND_MS` count with that result;
@@ -173,4 +248,4 @@ changed. Codes it hasn't seen before keep their results.
 
 ## Way back
 
-`docs/CHANGELOG.md`, "AI pilot training, step 1".
+`docs/CHANGELOG.md`, "AI pilot training, step 1" and "step 2".
