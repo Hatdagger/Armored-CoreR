@@ -879,6 +879,117 @@ static void test_m10(void) {
     EXPECT(flips > 5 && flips < 35);
 }
 
+/* Mission 18 (Enter Factory) from its full spec (chat 4t), on a made-up
+ * map: point 0's box (class 248, x -6,922..-4,618, y -8,746..-7,466,
+ * z 1,228..3,532), point 10 past door 68 (class 253), doors 68 / 92 / 93
+ * and lift 96 (its state is set by hand here: the lift rule has its own
+ * tests). */
+static const char k_m18_pts[] =
+    "section 0 0 -30000 -30000 -30000 30000 30000 30000 0 0 0 0\n"
+    "point 0 0 248 49220 0 0 -5642 -7978 2508 251 253 251 4 2 4 0 0 0 0 0 0 0 0\n"
+    "point 10 0 253 49152 0 0 -5632 -2500 18750 0 0 0 0 0 0 0 0 0 0 0 0 0 0\n";
+static const char k_m18_gim[] =
+    "door 68 68 0 -5437 -2968 18375 400 400 10 312 0 3 0 0 0 0 0\n"
+    "door 92 92 0 -1562 -2750 22562 400 400 6 250 0 3 0 0 0 0 0\n"
+    "door 93 93 0 -1562 -2750 22187 400 400 6 250 0 3 0 0 0 0 0\n"
+    "lift 96 96 0 -2469 22375 500 220 20 -2469 -2250 0 0 22375 0 22375 0 0 0\n";
+static void m18_setup(void) {
+    solo(2500, -11925);
+    EXPECT(acr_gen1_sections_parse(k_m18_pts, &secs) == 1);
+    add(4, 1, -6132, -2500, 22500, 17000, 0, 0, 0x2C0);
+    add(5, 1, -5132, -2500, 22500, 17000, 0, 0, 0x2C0);
+    acr_gen1_gimmicks_parse(k_m18_gim, &b.gim);
+    acr_gen1_mission_start_spec(&b, 18, &spec, &secs);
+}
+static void m18_put(int32_t gx, int32_t gy, int32_t gz) {
+    b.f[0].ac.x = ACR_GX(gx) * 64; b.f[0].ac.y = gy * 64; b.f[0].ac.z = gz * 64;
+}
+
+static void test_m18(void) {
+    EXPECT(load(18) && spec.full && !spec.no_start && spec.notes == 0);
+    EXPECT(acr_gen1_mspec_kind(&spec, 1, NULL) == ACR_GEN1_KIND_ENEMY_AC);
+
+    /* The radio clock: 140 set on the release pass (tick 36), run out
+     * 139 ticks later and every 140 after. Lines 105 and 106, then none. */
+    m18_setup();
+    EXPECT(!rec(4)->active && !rec(5)->active);           /* flag 0x40: made by door 68 */
+    step(36 + 139);                                       /* ticks 0-174 */
+    EXPECT(!said(105));
+    step(1);
+    EXPECT(said(105));
+    until_quiet();
+    for (int t = (int)b.mission.run.tick; t < 36 + 139 + 140; ++t) step(1);
+    EXPECT(!said(106));
+    step(1);
+    EXPECT(said(106));
+    for (int t = 0; t < 900; ++t) { step(1); EXPECT(!said(107) && b.mission.run.radio != 105); }
+
+    /* Point 0's box at tick 60: no 105 / 106; 107 at the first run-out
+     * (tick 175), then 108-110 140 apart. */
+    m18_setup();
+    step(60);
+    m18_put(-5642, -7978, 2508);
+    step(1);
+    m18_put(2500, 0, -11925);                             /* out again: the stage stays */
+    step(175 - 61);
+    EXPECT(!said(107));
+    step(1);
+    EXPECT(said(107) && !said(105));
+    for (int n = 108; n <= 110; ++n) {
+        until_quiet();
+        while (!said(n) && b.mission.run.tick < 2000) step(1);
+        EXPECT(said(n) && (b.mission.run.tick - 176) % 140 == 0);
+    }
+    for (int t = 0; t < 500; ++t) { step(1); EXPECT(!said(111) && b.mission.run.radio != 107); }
+
+    /* Door 68 opening: the two ACs made, the film skipped: the player put
+     * at point 10 facing 0, door 68 opened for good then shut, lines
+     * 111-113 queued; the clock says nothing more. */
+    m18_setup();
+    step(60);
+    const int d68 = acr_gen1_door_find(&b.gim, 68);
+    EXPECT(d68 >= 0);
+    acr_gen1_door_set_state(&b.gim, d68, 1);
+    step(1);
+    EXPECT(rec(4)->active && rec(5)->active);
+    EXPECT(b.f[0].ac.x == ACR_GX(-5632) * 64 && b.f[0].ac.y == -2500 * 64 && b.f[0].ac.z == 18750 * 64);
+    EXPECT(b.f[0].ac.yaw == (uint16_t)ACR_FYAW(0));
+    EXPECT(said(111) && said(112) && said(113));
+    EXPECT(b.gim.door[d68].state == 0 || b.gim.door[d68].state == 2 || b.gim.door[d68].state == 10);
+    for (int t = 0; t < 700; ++t) { step(1); EXPECT(!said(105) && !said(107)); }
+
+    /* Both ACs down: line 114; doors 92 / 93 open for good once the radio is idle. */
+    kill(4);
+    step(5);
+    EXPECT(!said(114));
+    kill(5);
+    step(1);
+    EXPECT(said(114));
+    const int d92 = acr_gen1_door_find(&b.gim, 92), d93 = acr_gen1_door_find(&b.gim, 93);
+    EXPECT(b.gim.door[d92].state == 0 && b.gim.door[d93].state == 0);
+    until_quiet();
+    step(1);
+    EXPECT(b.gim.door[d92].state >= 4 && b.gim.door[d93].state >= 4);
+
+    /* Lift 96 used: everything held; the fade 32 ticks later, the end 64
+     * after the lift, done 100 after that. No line. */
+    const int l96 = acr_gen1_lift_find(&b.gim, 96);
+    EXPECT(l96 >= 0);
+    b.gim.lift[l96].way = 1;
+    step(1);
+    EXPECT(acr_gen1_mspec_frozen(&b) && !b.mission.end_ticks);
+    step(31);
+    EXPECT(!saw_out(ACR_MSO_FADE_BLACK, 32));
+    step(1);
+    EXPECT(saw_out(ACR_MSO_FADE_BLACK, 32) && !b.mission.end_ticks);
+    step(31);
+    EXPECT(!b.mission.end_ticks);
+    step(1);
+    EXPECT(b.mission.end_ticks && !(b.mission.flags & ACR_GEN1_MISSION_FAIL) && b.mission.run.radio < 0);
+    step(101);
+    EXPECT(b.mission.result == ACR_GEN1_MISSION_DONE);
+}
+
 int main(void) {
     acr_gen1_world_mirror = 1;
     memset(&def, 0, sizeof def);
@@ -898,7 +1009,7 @@ int main(void) {
             EXPECT(!strcmp(spec.note[k], "skip:cutscene hook") || !strcmp(spec.note[k], "fx:map_sprites") ||
                    !strcmp(spec.note[k], "fx:solid_props") || !strcmp(spec.note[k], "fx:hull_smoke"));
     }
-    EXPECT(full == 9);                                   /* 0, 15, (chat 4b) 2, (chat 4c) 12, (chat 4i) 1, (chat 4m) 11, (chat 4q) 14, (chat 4r) 8, (chat 4s) 10 */
+    EXPECT(full == 10);                                  /* 0, 15, (chat 4b) 2, (chat 4c) 12, (chat 4i) 1, (chat 4m) 11, (chat 4q) 14, (chat 4r) 8, (chat 4s) 10, (chat 4t) 18 */
     EXPECT(load(0) && spec.full && spec.events == 4 && spec.player_start == 0);
     EXPECT(acr_gen1_mspec_kind(&spec, 2, NULL) == ACR_GEN1_KIND_MT_SHORT);
     EXPECT(load(15) && spec.full && spec.smoke_wrecks);
@@ -1873,6 +1984,7 @@ int main(void) {
     test_m14();
     test_m8();
     test_m10();
+    test_m18();
 
     if (failures) { printf("%d failure(s)\n", failures); return 1; }
     printf("gen1 mspec: all passed\n");

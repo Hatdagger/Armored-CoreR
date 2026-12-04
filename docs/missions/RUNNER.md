@@ -37,7 +37,8 @@ A spec is played when its `"detail"` is `"full"`. Switch with the environment va
   does (`hook_does`) happens at once (chat 4q, owner's choice). When a skipped cutscene with radio lines is
   followed in the same step by a ranked COM line (m10's win: COM 153 in box 200), the rest of that step waits,
   the fight held, until the cutscene's lines have shown (owner's choice, 2026-12-04): otherwise the COM line's
-  rank would clear them at once. On the disc the lines show over the film.
+  rank would clear them at once. On the disc the lines show over the film. A move of placement 0 puts the player there
+  (m18: past door 68, which the film then shuts; co-op partners 600 to the side each).
 - **"Everything destroyed"** counts placements 4-63 made or not; one the import couldn't make (no model, not on a
   floor) counts as destroyed.
 - **Damage:** in any disc mission, hits on the player cost half a VS hit (the missions engine keeps AP in
@@ -260,14 +261,14 @@ misreading: the game queues.**
   (2 lost after ~18-20 s, the third ~75 s); win and fail run as above. The sandbox harness gives units the
   turret brain unless told they walk (the game does that from the model's animations, `demo_units.c`).
 
-## Why the other missions aren't full yet (m12 is full since chat 4c, m1 since chat 4i, m11 since 4m, m14 since 4q, m8 since 4r, m10 since 4s)
+## Why the other missions aren't full yet (m12 is full since chat 4c, m1 since chat 4i, m11 since 4m, m14 since 4q, m8 since 4r, m10 since 4s, m18 since 4t)
 
 | Mission | What it still needs |
 |---|---|
 | m5 | `drone-missile`, an enemy AC |
 | m13 | route vehicles (they call the hook), a flyer |
 | m3, m4, m9 | flyers and enemy ACs (`flyer-indoor`, m9's flyer, is played since chat 4s) |
-| m6, m7, m16-m19 | enemy ACs (m6 `big-mt`, m7 a vehicle and `emitter-3`, m17 `keep_alive`) |
+| m6, m7, m16, m17, m19 | enemy ACs (m6 `big-mt`, m7 a vehicle and `emitter-3`, m17 `keep_alive`) |
 
 ## Adding a mission (chat 4)
 
@@ -448,6 +449,33 @@ Who sends messages 1-3 (the a7 row above, mission 12's MT): the same three engin
 when the player fires at it (not played for MTs yet).
 Not played yet: the blade (neither mission 11 AC swings one: Goldy has none, Super Bow's reach is 0; among the
 four-legged ACs only m6's Barrel swings), a kneeling biped's push, a homing missile's own messages.
+
+### Mission 18 is full (chat 4t, 2026-12-04)
+
+`data/missions/moa/moa-m18.json` is the copy of ACG1PLUS's spec (its PR #68), `detail: "full"`: Enter Factory.
+The runner gained one thing: a skipped cutscene's move of placement 0 moves the player (`cut_moves`).
+
+What the mission does (spec events): the start sequence; a 140-tick radio clock from control (it runs out at 139
+and every 140 after); at its run-outs, lines 105 and 106 (an unknown voice), or, once the player has been inside
+point 0's box (section 33), lines 107-110 instead, one a run-out; door 68 (one of the four panels before the AC
+hall) opening: placements 4 and 5 (enemy ACs, AP 17,000) are made and the film plays (skipped: the player is put
+at point 10 past the door, which opens for good and then shuts; lines 111-113 queued); both ACs destroyed: line
+114, and once the radio is idle doors 92 / 93 open for good; lift 96 used: everything held, a 32-tick fade to black
+from 32 ticks later, the end (complete) 64 ticks after the lift, no line; the Final Mission follows. Placement 7
+(an enemy AC, AP 15,000, section 20) is made by its section and is optional. No clock, no failure of its own, no
+area boxes. `acr-mspec-check moa`: nothing missing but `{enemy-ac: no blade, no kneel yet}`.
+
+Flown in the sandbox on the real map (moved and killed with the sandbox switches): lines 105 / 106 at ticks 175 /
+315; in point 0's box at 100: lines 107-110 at 175 / 315 / 455 / 595; at door 68 at 800: the ACs made, the player
+at point 10, lines 111-113 one after another, door 68 shut again; both ACs destroyed at 1100: line 114, doors 92 /
+93 open for good at 1275; on lift 96 at 1500: it goes down, fade at 1539, win at 1571, DONE at 1671, then the Final
+Mission starts.
+
+Stand-ins and gaps:
+- The hold freezes the whole fight (as `hold_controls` does everywhere); the disc only ignores the pad (M+0x0C bit
+  0x400). The lift still runs to the bottom.
+- The fade is only posted (the platform draws no mission fades yet).
+- The film's 1008 frames on the door panels 68-71, its word 0x12 and 1006 0x10 are not played (not decoded).
 
 ### Mission 10 is full (chat 4s, 2026-12-03)
 

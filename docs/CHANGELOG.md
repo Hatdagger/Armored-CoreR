@@ -2,6 +2,18 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-04: Mission 18 (Enter Factory) full
+
+**Why.** Owner's pick for chat 4t: m18 from ACG1PLUS's full spec (its PR #68).
+
+**What changed.**
+- Missions: `data/missions/moa/moa-m18.json` (full). A skipped cutscene's move of placement 0 now moves the player
+  (`cut_moves` in `acr_gen1_mspec.c`; co-op partners 600 to the side). Missions only (no replay change).
+- Tests: `test_m18`; full-spec count 10. Flown in the sandbox on the real map (radio clock, door 68 and the film,
+  the ACs, doors 92 / 93, lift 96, the win, the Final Mission after). RUNNER.md, PLAYTEST-m18.md.
+
+**Way back.** Revert this PR.
+
 ## 2026-12-04: Mission 10's win: the film's lines show before "Battle over"
 
 **Why.** Owner's answer (chat 4t): the win cutscene's lines 52-54 were cleared at once by COM 153 (box 200).
@@ -32,6 +44,7 @@ shown with the disc's own font (a later step).
 
 **Way back.** Revert the PR. US imports never read `acr_moa_region`'s JP row; deleting `region.txt` from an import
 makes refreshes treat it as US.
+
 
 ## 2026-12-04: Champion Arena's prize SP-ABS_Re is handed over
 
