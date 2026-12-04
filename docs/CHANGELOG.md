@@ -2,6 +2,23 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-04: Android SAVE LOCATION: progress in a folder the player picks (for Syncthing)
+
+**Why.** Owner's request: choose a save location on Android so one save can be synced across devices with Syncthing.
+
+**What changed.**
+- `pref_path.c` / `.h`: `acr_save_path()` for the progress (saves, current-save, Arena, Community Arena record, Rogue
+  Arena, emblems, AI pilot); the picked folder from `save-location.txt`, else the old folder. Callers switched in
+  main.c, save_list.c, arena.c, rogue.c, emblem.c, ai_pilot.c. Settings, controls, mail, updater and import unchanged.
+- `save_loc.c` / `.h` (new page, `MODE_SAVELOC`), `garage.c` (DATA column / SYSTEM page entry, Android only).
+- Android: `SaveFolder.java` (All files access, folder picker, URI to path), `GameActivity.onActivityResult`,
+  manifest (`MANAGE_EXTERNAL_STORAGE`, storage permission up to Android 10, `requestLegacyExternalStorage`).
+- Docs: `docs/SAVES.md`, `docs/ANDROID.md`.
+
+Not tried on a device (no Android build here): the copy, check and folder logic were run on Linux.
+
+**Way back.** Revert this PR (see `docs/SAVES.md`).
+
 ## 2026-12-04: Portable Windows: saves next to the game
 
 **Why.** Owner's request: new Windows installs portable; old installs keep their old files but move over too.

@@ -42,6 +42,7 @@ enum {
     M_P2_SCREEN, M_P2_SOUND,  /* ... split screen: player 2's monitor, the sound split (step 5) */
     M_AI_PILOT,               /* GARAGE > AI PILOT (AI pilot training, 2026-12-03; ai_pilot.h) */
     M_AI_TRAINING,            /* SYSTEM > AI PILOT TRAINING: ON / OFF (once the player has answered) */
+    M_SAVELOC,                /* DATA > SAVE LOCATION, Android only (2026-12-04; save_loc.h) */
     M_COUNT
 };
 static const char *const k_menu[M_COUNT] = {
@@ -54,7 +55,8 @@ static const char *const k_menu[M_COUNT] = {
     "VERSUS", "DISCONNECT",
     "JOIN PARTNER",
     "SCREENS", "SOUND",
-    "AI PILOT", "AI PILOT TRAINING"
+    "AI PILOT", "AI PILOT TRAINING",
+    "SAVE LOCATION"
 };
 /* An entry's name as shown: AUTO SAVE carries its setting. */
 static char g_pin_name[64];   /* garage_set_partner_pin: the MULTIPLAYER column's pinned row */
@@ -89,6 +91,7 @@ static const char *const k_menu_info[M_COUNT][2] = {
     [M_AUDIO] = { "MUSIC, FIGHT AND MENU VOLUME.", "" },
     [M_AI] = { "AC TEST'S OPPONENT:", "GEN 1 OR THE GEN 2 TEST AC." },
     [M_UPDATES] = { "LOOK FOR A NEWER VERSION.", "" },
+    [M_SAVELOC] = { "KEEP SAVES IN A FOLDER YOU PICK,", "E.G. ONE SYNCTHING SHARES." },
     [M_REIMPORT] = { "IMPORT A DISC AGAIN.", "SAVES ARE KEPT." },
     [M_QUIT] = { "CLOSE THE GAME.", "" },
     [M_EMBLEM] = { "THE MARK ON YOUR SHOULDER: SAMPLES,", "WON IN THE ARENA, OR YOUR OWN PNG." },
@@ -135,7 +138,11 @@ static const int k_col_items[X_COLS][X_ROWS_MAX + 1] = {   /* -1 ends a column *
 #else
     { M_UPDATES, M_CONTROLS, M_AUDIO, M_VIDEO, M_REIMPORT, M_QUIT, -1 },
 #endif
+#ifdef SDL_PLATFORM_ANDROID
+    { M_SAVE, M_LOAD, M_AUTOSAVE, M_NEWGAME, M_SAVELOC, -1 },
+#else
     { M_SAVE, M_LOAD, M_AUTOSAVE, M_NEWGAME, -1 },
+#endif
     { M_SPLIT, M_LAN, -1 },   /* LAN + ONLINE merged: one NETWORK screen (2026-12-02) */
     { M_AR_PP, M_AR_MOA, M_AR_MOA_SUB, M_AR_COMM, M_AR_EX, M_ROGUE, -1 },
     { M_ASSEMBLY, M_COLOR, M_EMBLEM, M_SHOP, M_PERFORMANCE, M_TEST, -1 },   /* optional parts: ASSEMBLY's tab */
@@ -207,7 +214,11 @@ static int menu_ready(int id) {
 }
 static const int k_page_main[] = { M_GARAGE, M_SHOP, M_ARENA, M_MISSIONS, M_NETWORK, M_ROGUE, M_SYSTEM };
 static const int k_page_garage[] = { M_ASSEMBLY, M_OPTIONS, M_PERFORMANCE, M_COLOR, M_TEST, M_BACK };
+#ifdef SDL_PLATFORM_ANDROID
+static const int k_page_system[] = { M_SAVE, M_LOAD, M_AUTOSAVE, M_NEWGAME, M_SAVELOC, M_SETTINGS, M_QUIT, M_BACK };
+#else
 static const int k_page_system[] = { M_SAVE, M_LOAD, M_AUTOSAVE, M_NEWGAME, M_SETTINGS, M_QUIT, M_BACK };
+#endif
 /* RE-IMPORT DISC: import a disc again over the old import (saves kept).
  * UPDATES on every platform with an updater (update.h): Android reads
  * android-latest, Windows / Linux (Steam Deck) read desktop-latest. */
@@ -550,6 +561,7 @@ static garage_command choose(garage_ui *ui, garage_data *d, int id, int *err) {
         case M_AUDIO: return GC_AUDIO;
         case M_AI: return GC_AI;
         case M_UPDATES: return GC_UPDATES;
+        case M_SAVELOC: return GC_SAVELOC;
         case M_REIMPORT: return GC_REIMPORT;
         case M_SAVE: return GC_SAVE;
         case M_AI_PILOT: return GC_AI_PILOT;

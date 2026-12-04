@@ -2,6 +2,7 @@
 <!-- Armored-CoreR on Android: SDL's activity runs the game (libmain.so).
      Based on SDL's android-project manifest. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
     android:installLocation="auto">
 
     <!-- OpenGL ES 2.0 or newer (the game asks for 3.0 first) -->
@@ -19,9 +20,17 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- SYSTEM > SETTINGS > UPDATES installs a newer APK (Android asks first) -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- SETTINGS > SAVE LOCATION: saves in a folder of the player's choosing,
+         e.g. one Syncthing syncs between devices (docs/SAVES.md). Android 11+
+         asks for "All files access"; 6-10 the storage permission. -->
+    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE"
+        tools:ignore="ScopedStorage" />
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29" />
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="29" />
 
     <application android:label="@string/app_name"
         android:allowBackup="false"
+        android:requestLegacyExternalStorage="true"
         android:theme="@style/AcrTheme"
         android:hardwareAccelerated="true">
 

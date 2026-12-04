@@ -140,7 +140,7 @@ static void say(const char *t) {
 static void file_path(const char *name, char *out, size_t size) {
     const char *env = SDL_getenv("ACR_ROGUE_DIR");
     if (env && env[0]) { SDL_snprintf(out, size, "%s/%s", env, name); return; }
-    char *pref = acr_pref_path();
+    char *pref = acr_save_path();
     SDL_snprintf(out, size, "%s%s", pref ? pref : "", name);
     SDL_free(pref);
 }
