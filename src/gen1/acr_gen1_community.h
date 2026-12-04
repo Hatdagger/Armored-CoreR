@@ -4,10 +4,11 @@
  *  - The list is the relay's newest uploads. Each update ships one (fetched
  *    when it is built), and opening COMMUNITY ARENA fetches the current one
  *    (GET /v1/community, kept on the PC: src/platform/sdl3/arena.c), so the
- *    owner's take-downs reach every game (docs/MODERATION.md). The relay already applies the
- *    duplicate rule (same player + same build id: the newer upload replaces
- *    the older one), so the list is one entry per player + build, newest
- *    first, at most 100: when a new one comes in the oldest drops off.
+ *    owner's take-downs reach every game (docs/MODERATION.md). Since step 4
+ *    of AI pilot training (2026-12-03) only AI pilot entries come in (one
+ *    per player, submitted from GARAGE > AI PILOT); shared builds already in
+ *    the list stay until their player submits an entry or re-uploads that
+ *    build, or the owner takes them down. Newest first, at most 100.
  *  - Sub-arena style: unranked, any entry in any order, rematches any time.
  *  - Checks: every part must be in this import's part tables and the build
  *    must pass the VS START check; entries that fail are left out (an update
@@ -42,6 +43,7 @@
 
 #include "acr_gen1_garage.h"
 #include "acr_gen1_pilot.h"
+#include "acr_gen1_profile.h"
 #include "acr_gen1_rogue.h"
 
 #define ACR_GEN1_COMMUNITY_MAX  100
@@ -56,6 +58,10 @@ typedef struct acr_gen1_community_entry {
     acr_gen1_pilot pilot;
     uint16_t fights;
     uint8_t  ai_entry;          /* 1: came as an ACRARENA entry (no share code to show) */
+    /* Its written profile (step 4): the picked phrase numbers, checked
+     * against the pilot when read (acr_gen1_profile_check); n 0: none (an
+     * entry from before the phrase lists, or picks this game doesn't take). */
+    acr_gen1_profile_pick profile;
     /* A fingerprint of the entry's text: the ranker re-fights a build whose
      * entry changed under the same code (a re-submission). */
     uint32_t fp;
@@ -96,25 +102,27 @@ int acr_gen1_community_read(acr_gen1_community *out, const char *text, const acr
 
 /* Entry i as an arena opponent: parts, options (SP-MODERN off: the AI
  * flies original controls), the core's paint as its 4 colours, names, the
- * hard (utility) brain. `about` gets a line with its share code. */
+ * hard (utility) brain. `about`: an AI pilot entry's written profile
+ * (acr_gen1_profile.h), else a plain line. No share codes in the arena
+ * (owner, 2026-12-03): a build's code is the player's to give out. */
 void acr_gen1_community_foe(const acr_gen1_community *s, int i, acr_gen1_rogue_foe *out);
 
 /* ---- the Community Arena entry (AI pilot training, 2026-12-03) ----
  *
- * What SUBMIT sends (docs/AI-PILOT.md): a build, the player's trained
- * pilot, the picked lines of its written profile (phrase numbers, empty
- * until the phrase lists exist) and how many fights trained it. One per
+ * What GARAGE > AI PILOT > SUBMIT sends (docs/AI-PILOT.md): a build, the
+ * player's trained pilot, the picked lines of its written profile (phrase
+ * numbers, acr_gen1_profile.h) and how many fights trained it. One per
  * player on the relay; a new one replaces the old. Separate from a build's
- * share code (ACRBUILD), which no longer goes in the arena once
- * submitting moves to GARAGE > AI PILOT.
+ * share code (ACRBUILD), which no longer puts anything in the arena
+ * (step 4, 2026-12-03).
  *
  *     ACRARENA 1
  *     player = "<16 hex>"
  *     pilot_format = 1        (ACR_GEN1_PILOT_FORMAT)
- *     phrase_format = 0       (0: no phrase lists yet)
+ *     phrase_format = 1       (ACR_GEN1_PROFILE_FORMAT; 0: from before the lists)
  *     rules = 35              (ACR_REPLAY_RULES of the game that made it)
  *     fights = 12             (the relay refuses under 10)
- *     phrases = []            (picked phrase numbers)
+ *     phrases = [4, 25, 46]   (picked phrase numbers, the style line first)
  *     [pilot]
  *     format = 1
  *     react_ms = ...          (acr_gen1_pilot_write)
@@ -125,8 +133,8 @@ void acr_gen1_community_foe(const acr_gen1_community *s, int i, acr_gen1_rogue_f
  * Games from before AI pilots read only the ACRBUILD part, so they still
  * show the entry, flown by the balanced pilot. */
 #define ACR_GEN1_ARENA_ENTRY_FORMAT 1
-#define ACR_GEN1_ARENA_PHRASE_FORMAT 0
-#define ACR_GEN1_ARENA_PHRASES 4
+#define ACR_GEN1_ARENA_PHRASE_FORMAT ACR_GEN1_PROFILE_FORMAT
+#define ACR_GEN1_ARENA_PHRASES ACR_GEN1_PROFILE_MAX
 #define ACR_GEN1_ARENA_MIN_FIGHTS 10
 
 typedef struct acr_gen1_arena_entry {
@@ -135,7 +143,7 @@ typedef struct acr_gen1_arena_entry {
     uint16_t fights;
     int      rules;
     uint8_t  phrase_format;
-    uint8_t  phrases;                          /* picked lines (0 until chat 4's phrase lists) */
+    uint8_t  phrases;                          /* picked lines (acr_gen1_profile_samples) */
     uint16_t phrase[ACR_GEN1_ARENA_PHRASES];
 } acr_gen1_arena_entry;
 

@@ -1,4 +1,4 @@
-/* GARAGE > AI PILOT's pages (AI pilot training, step 3; ai_pilot.h).
+/* GARAGE > AI PILOT's pages (AI pilot training, steps 3 and 4; ai_pilot.h).
  * Included by ai_pilot.c (it reads the per-save store directly).
  *
  * Everything is drawn on the HUD grid (480 high) for a 4:3 CRT at 480p:
@@ -46,6 +46,24 @@ static struct {
 } V;
 static acr_gen1_pilot_stats g_pst;     /* PILOT REPORT (from the first fight) */
 static acr_gen1_train_parts g_parts;   /* parts with data (AI BUILD, the report's PARTS) */
+static acr_gen1_profile_pick g_samples[ACR_GEN1_PROFILE_SAMPLES];   /* PROFILE TEXT (the fitted pilot's) */
+static int g_have_samples;
+
+/* Which sample the save's pick is (0..2): none picked is sample 1 (the
+ * default); a pick that is none of them now (the pilot was fitted again
+ * and its samples changed) is -1, and sample 1 stands until the player
+ * picks again (docs/AI-PILOT.md). */
+static int picked(const store *s) {
+    if (!s || !s->pick.n) return 0;
+    for (int i = 0; i < ACR_GEN1_PROFILE_SAMPLES; ++i)
+        if (g_samples[i].n == s->pick.n && !SDL_memcmp(g_samples[i].phrase, s->pick.phrase, sizeof s->pick.phrase[0] * s->pick.n))
+            return i;
+    return -1;
+}
+static const acr_gen1_profile_pick *in_use(const store *s) {
+    const int k = picked(s);
+    return &g_samples[k < 0 ? 0 : k];
+}
 
 static void tally(store *s) {
     SDL_zero(V);
@@ -68,6 +86,8 @@ static void tally(store *s) {
         acr_gen1_trainer_stats(g_sum, n, s->has_build ? s->build.fitted : NULL, &g_pst);
         acr_gen1_trainer_parts(g_sum, n, &g_parts);
     }
+    g_have_samples = s->has_pilot;
+    if (g_have_samples) acr_gen1_profile_samples(&s->pilot, g_samples);
 }
 
 /* ---- the AI build (the page's working copy) ---- */
@@ -257,6 +277,7 @@ static void reset_pilot(store *s) {
     SDL_zero(s->pilot);
     SDL_zero(s->build);
     s->ready_seen = 0;
+    SDL_zero(s->pick);   /* the profile pick goes with the pilot; `submitted` stays (so does the entry) */
     store_save(s);   /* the answer stays as it was: recording stays on */
 }
 
@@ -265,17 +286,12 @@ static void reset_pilot(store *s) {
 static int row_open(const store *s, int row) {   /* the main page's list: 1 the page opens */
     switch (row) {
     case 0: return V.fights > 0;                              /* PILOT REPORT */
-    case 1: case 3: return s && s->has_pilot && s->has_build;   /* AI BUILD, SPAR */
     case 5: return 1;                                         /* DATA */
-    default: return 0;                                        /* PROFILE TEXT, SUBMIT: step 4 */
+    default: return s && s->has_pilot && s->has_build;        /* AI BUILD, PROFILE TEXT, SPAR, SUBMIT */
     }
 }
 static const char *row_why(int row) {
-    switch (row) {
-    case 0: return "NO FIGHTS RECORDED YET.";
-    case 2: case 4: return "COMES IN AN UPDATE (STEP 4).";
-    default: return "AFTER 10 FIGHTS.";
-    }
+    return row ? "AFTER 10 FIGHTS." : "NO FIGHTS RECORDED YET.";
 }
 #define AIP_ROWS 6
 
@@ -332,7 +348,15 @@ static int input_main(ai_pilot_ui *ui, store *s, garage_action a) {
     switch (ui->row) {
     case 0: ui->page = AIP_PAGE_REPORT; break;
     case 1: ui->page = AIP_PAGE_BUILD; E.b = s->build; E.changed = 0; break;
+    case 2: {
+        ui->page = AIP_PAGE_PROFILE;
+        const int k = picked(s);
+        ui->sub = k < 0 ? 0 : k;
+        if (k < 0) SDL_strlcpy(ui->msg, "THE PILOT LEARNED MORE: NEW SAMPLES. PICK AGAIN.", sizeof ui->msg);
+        break;
+    }
     case 3: ui->page = AIP_PAGE_SPAR; ui->sub = 1; break;
+    case 4: ui->page = AIP_PAGE_SUBMIT; ui->confirm = 0; break;
     case 5: ui->page = AIP_PAGE_DATA; break;
     }
     return AIP_STAY;
@@ -407,6 +431,141 @@ static int input_data(ai_pilot_ui *ui, store *s, garage_action a) {
     return AIP_STAY;
 }
 
+/* ---- PROFILE TEXT (step 4) ---- */
+
+static int input_profile(ai_pilot_ui *ui, store *s, garage_action a) {
+    if (a == GA_UP || a == GA_DOWN) {
+        ui->sub = (ui->sub + (a == GA_DOWN ? 1 : ACR_GEN1_PROFILE_SAMPLES - 1)) % ACR_GEN1_PROFILE_SAMPLES;
+        ui->msg[0] = 0;
+        sfx_ui(SFX_UI_CURSOR);
+        return AIP_STAY;
+    }
+    if (a == GA_CANCEL) { sfx_ui(SFX_UI_BACK); ui->page = AIP_PAGE_MAIN; ui->msg[0] = 0; return AIP_STAY; }
+    if (a == GA_OK && g_have_samples) {
+        s->pick = g_samples[ui->sub];
+        store_save(s);
+        SDL_Log("ai pilot: profile text sample %d picked for %s", ui->sub + 1, s->save);
+        SDL_snprintf(ui->msg, sizeof ui->msg, "SAMPLE %d PICKED: IT GOES WITH YOUR NEXT %s.", ui->sub + 1,
+                     s->submitted ? "UPDATE" : "SUBMIT");
+        sfx_ui(SFX_UI_OK);
+    }
+    return AIP_STAY;
+}
+
+/* ---- SUBMIT (step 4): the AI pilot to the Community Arena ----
+ * One entry per player (the relay replaces the older one); no share code
+ * (owner, 2026-12-03). It carries the AI build with the pilot and AC names
+ * from the player's garage (so a name the relay refuses can be changed with
+ * GARAGE's RENAME), the fitted pilot, the fight count and the profile text
+ * in use (docs/AI-PILOT.md, acr_gen1_community.h). */
+
+static const char *look_pilot(void) { return g_look && g_look->pilot_name[0] ? g_look->pilot_name : "RAVEN"; }
+static const char *look_ac(void) { return g_look && g_look->ac_name[0] ? g_look->ac_name : "AC"; }
+
+static const char *submit_fault(const store *s) {
+    if (!s || !s->has_pilot || !s->has_build || !g_have_samples) return "SUBMIT NEEDS THE TRAINED PILOT (10 FIGHTS).";
+    if (s->pilot_fights < ACR_GEN1_ARENA_MIN_FIGHTS) return "SUBMIT NEEDS THE TRAINED PILOT (10 FIGHTS).";
+    if (!relay_url()[0]) return "THIS BUILD OF THE GAME HAS NO SERVER.";
+    const char *bf = build_fault(&s->build);
+    if (bf) {
+        static char m[96];
+        SDL_snprintf(m, sizeof m, "AI BUILD: %s", bf);
+        return m;
+    }
+    return NULL;
+}
+
+/* The player id: the save's (shared builds use it too), else the one this
+ * file kept from an earlier submit (the save may not have been saved since),
+ * else a new one, given to the save as well. */
+static const char *submit_player(store *s) {
+    char *id = g_player_id ? g_player_id() : NULL;
+    if (id && id[0]) SDL_strlcpy(s->player, id, sizeof s->player);
+    else {
+        if (!s->player[0])
+            SDL_snprintf(s->player, sizeof s->player, "%08x%08x", (unsigned)SDL_rand_bits(),
+                         (unsigned)(SDL_rand_bits() ^ (Uint32)SDL_GetTicks()));
+        if (id) {
+            SDL_strlcpy(id, s->player, ACR_GEN1_PLAYER_ID + 1);
+            if (g_player_changed) g_player_changed();
+        }
+    }
+    return s->player;
+}
+
+static void submit_start(ai_pilot_ui *ui, store *s) {
+    static acr_gen1_arena_entry e;
+    SDL_zero(e);
+    /* the AI build takes the garage's names (and keeps them: ITS AC shows what the arena shows) */
+    SDL_strlcpy(s->build.pilot_name, look_pilot(), sizeof s->build.pilot_name);
+    SDL_strlcpy(s->build.ac_name, look_ac(), sizeof s->build.ac_name);
+    e.b = s->build;
+    e.pilot = s->pilot;
+    e.fights = (uint16_t)(s->pilot_fights > 65535 ? 65535 : s->pilot_fights);
+    e.rules = ACR_REPLAY_RULES;
+    e.phrase_format = ACR_GEN1_ARENA_PHRASE_FORMAT;
+    const acr_gen1_profile_pick *pk = in_use(s);
+    e.phrases = pk->n;
+    SDL_memcpy(e.phrase, pk->phrase, sizeof e.phrase);
+    static char text[12288];
+    const size_t n = acr_gen1_arena_entry_write(&e, submit_player(s), text, sizeof text);
+    store_save(s);
+    if (!n || n >= sizeof text) { SDL_strlcpy(ui->msg, "COULDN'T WRITE THE ENTRY.", sizeof ui->msg); return; }
+    ui->req = relay_start("POST", "/v1/arena", text, NULL);
+    SDL_strlcpy(ui->msg, ui->req ? "SENDING..." : "COULDN'T START THE CONNECTION.", sizeof ui->msg);
+    SDL_Log("ai pilot: submitting to the Community Arena for %s (%d fights, %d profile lines)", s->save, e.fights, e.phrases);
+}
+
+/* Each frame on the page: the relay's answer. */
+static void submit_poll(ai_pilot_ui *ui, store *s) {
+    int status;
+    const char *body;
+    if (!ui->req || !relay_done((relay_req *)ui->req, &status, &body)) return;
+    if (status == 200 && s) {
+        char again[4];
+        relay_value(body, "replaced", again, sizeof again);
+        s->submitted = 1;
+        store_save(s);
+        SDL_strlcpy(ui->msg, again[0] == '1' ? "UPDATED: YOUR COMMUNITY ARENA ENTRY WAS REPLACED."
+                                            : "SENT: YOUR AI PILOT JOINS THE COMMUNITY ARENA.", sizeof ui->msg);
+        SDL_Log("ai pilot: submitted for %s (%s)", s->save, again[0] == '1' ? "replaced the older entry" : "a new entry");
+        sfx_ui(SFX_UI_OK);
+    } else {
+        char why[48];
+        relay_value(body, "error", why, sizeof why);   /* the relay's reason, if it gave one */
+        for (char *c = why; *c; ++c) *c = (char)SDL_toupper((unsigned char)*c);
+        if (status == 429) SDL_strlcpy(ui->msg, "TOO MANY UPLOADS TODAY. TRY TOMORROW.", sizeof ui->msg);
+        else if (status == 403 && SDL_strstr(why, "NAME NOT ALLOWED"))
+            SDL_strlcpy(ui->msg, "A NAME ISN'T ALLOWED: RENAME IN THE GARAGE, THEN SUBMIT.", sizeof ui->msg);
+        else if (status == 403 && SDL_strstr(why, "UPLOADS BLOCKED")) SDL_strlcpy(ui->msg, "UPLOADS FROM THIS SAVE ARE BLOCKED.", sizeof ui->msg);
+        else if (status == 0) SDL_strlcpy(ui->msg, "COULDN'T REACH THE SERVER.", sizeof ui->msg);
+        else SDL_snprintf(ui->msg, sizeof ui->msg, "THE SERVER REFUSED IT (%d%s%s).", status, why[0] ? ": " : "", why);
+        SDL_Log("ai pilot: submit refused, status %d: %.200s", status, body ? body : "");
+        sfx_ui(SFX_UI_BACK);
+    }
+    relay_free((relay_req *)ui->req);
+    ui->req = NULL;
+}
+
+static int input_submit(ai_pilot_ui *ui, store *s, garage_action a) {
+    if (ui->req) return AIP_STAY;   /* sending: wait for the answer */
+    if (ui->confirm) {   /* SEND YOUR AI PILOT?  NO / YES */
+        if (a == GA_LEFT || a == GA_RIGHT || a == GA_UP || a == GA_DOWN) { ui->confirm = ui->confirm == 1 ? 2 : 1; sfx_ui(SFX_UI_CURSOR); }
+        else if (a == GA_CANCEL || (a == GA_OK && ui->confirm == 1)) { ui->confirm = 0; sfx_ui(SFX_UI_BACK); }
+        else if (a == GA_OK) { ui->confirm = 0; sfx_ui(SFX_UI_OK); submit_start(ui, s); }
+        return AIP_STAY;
+    }
+    if (a == GA_CANCEL) { sfx_ui(SFX_UI_BACK); ui->page = AIP_PAGE_MAIN; ui->msg[0] = 0; return AIP_STAY; }
+    if (a == GA_OK) {
+        const char *why = submit_fault(s);
+        if (why) { SDL_strlcpy(ui->msg, why, sizeof ui->msg); sfx_ui(SFX_UI_BACK); return AIP_STAY; }
+        ui->msg[0] = 0;
+        ui->confirm = 1;   /* the box opens on NO */
+        sfx_ui(SFX_UI_OK);
+    }
+    return AIP_STAY;
+}
+
 int ai_pilot_input(ai_pilot_ui *ui, garage_action a) {
     if (a == GA_NONE) return AIP_STAY;
     store *s = cur();
@@ -433,6 +592,8 @@ int ai_pilot_input(ai_pilot_ui *ui, garage_action a) {
     case AIP_PAGE_BUILD: return input_build(ui, s, a);
     case AIP_PAGE_SPAR: return input_spar(ui, s, a);
     case AIP_PAGE_DATA: return input_data(ui, s, a);
+    case AIP_PAGE_PROFILE: return input_profile(ui, s, a);
+    case AIP_PAGE_SUBMIT: return input_submit(ui, s, a);
     default: return input_main(ui, s, a);
     }
 }
@@ -612,7 +773,7 @@ static void draw_main(ai_pilot_ui *ui, const store *s, float hud_w, float lx, fl
         acr_hud_text_size(tx, y, k_rows[k], ts, r, g, b, 255);
         if (!open) {
             cross(tx, y, ts, k_rows[k], r, g, b);
-            text_right(lx + w - 22, y + 1, k == 2 || k == 4 ? "IN AN UPDATE" : k ? "AFTER 10 FIGHTS" : "NO FIGHTS YET", 11, r, g, b);
+            text_right(lx + w - 22, y + 1, k ? "AFTER 10 FIGHTS" : "NO FIGHTS YET", 11, r, g, b);
         }
         y += 24;
     }
@@ -934,11 +1095,121 @@ static void draw_data(ai_pilot_ui *ui, const store *s, float hud_w, float lx, fl
     ui_footer(hud_w, "A RESET AI PILOT   B BACK", ui->msg);
 }
 
+/* A profile text as the arena shows it: ACR_GEN1_PROFILE_COLS columns,
+ * ACR_GEN1_PROFILE_ROWS lines, the same word wrap (arena.c draw_wrapped),
+ * so what the player picks is what the Community Arena's box shows. */
+#define AIP_PT 15.0f                                 /* text size (the arena's is 16) */
+#define AIP_PT_LH 19.0f                              /* line height */
+#define AIP_PT_W (ACR_GEN1_PROFILE_COLS * AIP_PT + 20)
+#define AIP_PT_H (ACR_GEN1_PROFILE_ROWS * AIP_PT_LH + 12)
+static void profile_box(float x, float y, const char *text, int on) {
+    if (on) ui_select(x, y, AIP_PT_W, AIP_PT_H);
+    else acr_hud_rect(x, y, AIP_PT_W, AIP_PT_H, 0x8f, 0x8a, 0x80, 255, 0);
+    const char *p = text;
+    for (int r = 0; r < ACR_GEN1_PROFILE_ROWS && *p; ++r) {
+        while (*p == ' ') ++p;
+        int n = (int)SDL_strlen(p), cut = n;
+        if (n > ACR_GEN1_PROFILE_COLS) {
+            cut = ACR_GEN1_PROFILE_COLS;
+            while (cut > 0 && p[cut] != ' ') --cut;
+            if (cut == 0) cut = ACR_GEN1_PROFILE_COLS;
+        }
+        char line[64];
+        SDL_snprintf(line, sizeof line, "%.*s", cut, p);
+        acr_hud_text_size(x + 10, y + 8 + AIP_PT_LH * (float)r, line, AIP_PT, on ? 0xff : 0xe4, on ? 0xec : 0xe0, on ? 0xc8 : 0xd4, 255);
+        p += cut;
+    }
+}
+
+static void draw_profile(ai_pilot_ui *ui, const store *s, float hud_w, float lx, float w, float tx) {
+    acr_hud_text_size(tx, 60, "YOUR ARENA PROFILE TEXT", 13, UI_HILITE, 255);
+    text_right(lx + w - 22, 62, "STRENGTHS ONLY", 11, UI_WHITE);
+    if (!g_have_samples) { ui_footer(hud_w, "B BACK", "AFTER 10 FIGHTS."); return; }
+    const int use = picked(s);
+    float y = 84;
+    for (int i = 0; i < ACR_GEN1_PROFILE_SAMPLES; ++i) {
+        char num[4], t[160];
+        SDL_snprintf(num, sizeof num, "%d", i + 1);
+        const int mine = i == (use < 0 ? 0 : use);
+        acr_hud_text_size(tx, y + 8, num, 16, mine ? 0x8c : 0xe4, mine ? 0xe0 : 0xe0, mine ? 0x9a : 0xd4, 255);
+        if (mine) acr_hud_rect(tx + 1, y + 30, 12, 12, UI_GOOD, 255, 1);   /* the one in use */
+        acr_gen1_profile_text(g_samples[i].phrase, g_samples[i].n, t, sizeof t);
+        profile_box(tx + 30, y, t, ui->sub == i);
+        y += AIP_PT_H + 8;
+    }
+    char line[96];
+    if (use < 0 || !s->pick.n) SDL_snprintf(line, sizeof line, "IN USE: SAMPLE 1 (THE DEFAULT)");   /* (a changed pick: the footer says so) */
+    else SDL_snprintf(line, sizeof line, "IN USE: SAMPLE %d", use + 1);
+    acr_hud_text_size(tx, y + 2, line, 12, UI_GOOD, 255);
+    acr_hud_text_size(tx, y + 22, "READ FROM HOW YOU FIGHT. IT CHANGES AS YOU PLAY.", 11, UI_WHITE, 255);
+    ui_footer(hud_w, "UP/DOWN CHOOSE   A PICK   B BACK", ui->msg);
+}
+
+static void draw_submit(ai_pilot_ui *ui, const store *s, float hud_w, float lx, float w, float tx) {
+    char line[128];
+    (void)lx; (void)w;
+    acr_hud_text_size(tx, 60, "TO THE COMMUNITY ARENA", 13, UI_HILITE, 255);
+    if (!s || !s->has_pilot || !s->has_build || !g_have_samples) { ui_footer(hud_w, "B BACK", "AFTER 10 FIGHTS."); return; }
+    float y = 88;
+    SDL_snprintf(line, sizeof line, "PILOT  %s", look_pilot());
+    acr_hud_text_size(tx, y, line, 12, UI_WHITE, 255);
+    y += 20;
+    SDL_snprintf(line, sizeof line, "AC     %s", look_ac());
+    acr_hud_text_size(tx, y, line, 12, UI_WHITE, 255);
+    y += 20;
+    SDL_snprintf(line, sizeof line, "FLOWN BY YOUR AI PILOT, TRAINED ON %d FIGHTS", s->pilot_fights);
+    acr_hud_text_size(tx, y, line, 12, UI_WHITE, 255);
+    y += 26;
+    {
+        const int k = picked(s);
+        SDL_snprintf(line, sizeof line, "PROFILE TEXT: SAMPLE %d%s", k < 0 ? 1 : k + 1, k < 0 || !s->pick.n ? " (THE DEFAULT)" : "");
+        acr_hud_text_size(tx, y, line, 12, UI_HILITE, 255);
+        y += 20;
+        char t[160];
+        const acr_gen1_profile_pick *pk = in_use(s);
+        acr_gen1_profile_text(pk->phrase, pk->n, t, sizeof t);
+        profile_box(tx, y, t, 0);
+        y += AIP_PT_H + 10;
+    }
+    const char *bf = build_fault(&s->build);
+    if (bf) SDL_snprintf(line, sizeof line, "AI BUILD: %s", bf);
+    acr_hud_text_size(tx, y, bf ? line : "THE AI BUILD PASSES VS START.", 12, bf ? 0xff : 0x8c, bf ? 0x5a : 0xe0, bf ? 0x4e : 0x9a, 255);
+    y += 20;
+    para(tx, y, 11, 46, s->submitted ? "UPDATE REPLACES YOUR ENTRY. THE NAMES COME FROM YOUR GARAGE. NO SHARE CODE."
+                                     : "ONE ENTRY PER PLAYER: A LATER SUBMIT REPLACES IT. THE NAMES COME FROM YOUR GARAGE. NO SHARE CODE.",
+         UI_WHITE);
+    {   /* the button */
+        const float bw = 200, bh = 32, bx = hud_w * 0.5f - bw * 0.5f, by = 370;
+        const char *t = s->submitted ? "UPDATE" : "SUBMIT";
+        ui_select(bx, by, bw, bh);
+        acr_hud_text_size(bx + bw * 0.5f - (float)SDL_strlen(t) * 7.0f, by + 9, t, 14, UI_HILITE, 255);
+    }
+    if (ui->confirm) {
+        const float pw = 460, ph = 214, px = hud_w * 0.5f - pw * 0.5f, py = 130;
+        ui_popup(px, py, pw, ph);
+        acr_hud_text_size(px + 20, py + 16, "SEND YOUR AI PILOT?", 14, UI_HILITE, 255);
+        float yy = para(px + 20, py + 42, 12, 34, "IT JOINS THE COMMUNITY ARENA FOR EVERYONE, WITH ITS AI BUILD AND PROFILE TEXT.", UI_WHITE);
+        para(px + 20, yy + 6, 12, 35, s->submitted ? "IT REPLACES YOUR EARLIER ENTRY." : "YOUR FIGHT DATA STAYS ON THIS DEVICE.", UI_HILITE);
+        for (int k = 0; k < 2; ++k) {
+            const float qw = 120, qh = 28, qx = hud_w * 0.5f + (k ? 16 : -16 - qw), qy = py + ph - qh - 16;
+            const int on = ui->confirm == k + 1;
+            if (on) ui_select(qx, qy, qw, qh);
+            else acr_hud_rect(qx, qy, qw, qh, 0x8f, 0x8a, 0x80, 255, 0);
+            const char *t = k ? "YES" : "NO";
+            acr_hud_text_size(qx + qw * 0.5f - (float)SDL_strlen(t) * 6.5f, qy + 7, t, 13, on ? 0xff : 0xe4, on ? 0xec : 0xe0, on ? 0xc8 : 0xd4, 255);
+        }
+        ui_footer(hud_w, "LEFT/RIGHT CHOOSE   A ANSWER   B NO", NULL);
+        return;
+    }
+    ui_footer(hud_w, ui->req ? "SENDING..." : s->submitted ? "A UPDATE   B BACK" : "A SUBMIT   B BACK", ui->msg);
+}
+
 void ai_pilot_draw(ai_pilot_ui *ui, float hud_w) {
     const float w = 560, lx = hud_w * 0.5f - w * 0.5f, tx = lx + 22;
     const store *s = cur();
     const int state = s ? s->state : AIP_UNASKED;
-    static const char *const k_page[] = { NULL, "PILOT REPORT", "AI BUILD", "SPAR", "DATA" };
+    static const char *const k_page[] = { NULL, "PILOT REPORT", "AI BUILD", "SPAR", "DATA", "PROFILE TEXT", "SUBMIT" };
+    submit_poll(ui, (store *)s);
     ui_back(hud_w);
     if (state == AIP_UNASKED || ui->page == AIP_PAGE_MAIN) ui_header(hud_w, "GARAGE", "AI PILOT", NULL);
     else ui_header(hud_w, "AI PILOT", k_page[ui->page], NULL);
@@ -949,6 +1220,8 @@ void ai_pilot_draw(ai_pilot_ui *ui, float hud_w) {
     case AIP_PAGE_BUILD: draw_build(ui, hud_w, lx, w, tx); break;
     case AIP_PAGE_SPAR: draw_spar(ui, s, hud_w, lx, w, tx); break;
     case AIP_PAGE_DATA: draw_data(ui, s, hud_w, lx, w, tx); break;
+    case AIP_PAGE_PROFILE: draw_profile(ui, s, hud_w, lx, w, tx); break;
+    case AIP_PAGE_SUBMIT: draw_submit(ui, s, hud_w, lx, w, tx); break;
     default: draw_main(ui, s, hud_w, lx, w, tx); break;
     }
 }

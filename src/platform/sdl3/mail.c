@@ -457,7 +457,8 @@ static int rows_below(float top) {
 /* ---- the SYSTEM UPDATES thread: every notice, oldest first, built on open ---- */
 #define THREAD_LINES 4000
 enum { TL_TEXT, TL_HEAD, TL_HEAD_NEW, TL_RULE, TL_DIM, TL_BUILD };
-#define BUILD_LINES 4   /* a build in the COMMUNITY ARENA thread: pilot, AC, code, gap (the picture beside them) */
+#define BUILD_LINES 4   /* a build in the COMMUNITY ARENA thread: pilot, AC, two gap lines (the picture beside them;
+                           the code line went 2026-12-03: no share codes in the Community Arena) */
 static char g_tl[THREAD_LINES][64];
 static unsigned char g_tk[THREAD_LINES];
 static const cbuild *g_tb[THREAD_LINES];   /* TL_BUILD: the build */
@@ -499,8 +500,7 @@ static void comm_build(void) {
             g_tb[g_tn - 1] = b;
             SDL_snprintf(line, sizeof line, "AC: %s", b->ac[0] ? b->ac : "-");
             tline(TL_TEXT, line);
-            SDL_snprintf(line, sizeof line, "CODE %s", b->code);
-            tline(TL_DIM, line);
+            tline(TL_TEXT, "");   /* (was the share code: none in the Community Arena now) */
             tline(TL_TEXT, "");
         }
         /* the last build's gap line stays: its picture reaches down into it */

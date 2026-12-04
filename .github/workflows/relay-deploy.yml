@@ -4,11 +4,13 @@ name: Relay deploy
 # by hand from the Actions tab), so the owner never has to paste code into
 # the Cloudflare dashboard again (docs/MODERATION.md, "Relay updates").
 #
-# Needs one repository secret, made once: CLOUDFLARE_API_TOKEN (a Cloudflare
-# API token with "Workers Scripts: Edit" and "D1: Edit"; relay/README.md says
-# how). CLOUDFLARE_ACCOUNT_ID is optional (only if the token sees several
-# accounts). Without the token this job only runs the relay's tests and
-# says so; nothing fails.
+# Needs two repository secrets, made once (relay/README.md says how):
+# CLOUDFLARE_API_TOKEN (a Cloudflare API token with Workers Scripts: Edit,
+# D1: Edit and Account Settings: Read) and CLOUDFLARE_ACCOUNT_ID (the
+# 32-character code after dash.cloudflare.com/ in the address bar; needed:
+# without it wrangler stops with "Failed to automatically retrieve account
+# IDs"). Without the token this job only runs the relay's tests and says
+# so; nothing fails.
 #
 # The relay's ADMIN_KEY secret and its D1 data stay as they are: a deploy
 # only replaces the code (wrangler.toml has keep_vars).

@@ -1592,6 +1592,11 @@ static void save_path(char *out, size_t size) {
  * garage now, and save slot k's (0 player 1's, 1 player 2's). */
 static const char *aip_current_save(void) { save_init(g_save_slot); return g_cur_save[g_save_slot]; }
 static const char *aip_slot_save(int k) { k = k ? 1 : 0; save_init(k); return g_cur_save[k]; }
+/* SUBMIT's player id: the save's own (GARAGE > ASSEMBLY > BUILDS shares
+ * builds with it); a new one is saved with the save (docs/AI-PILOT.md). */
+static char *aip_player_id(void) { return g_builds.player; }
+static int hangar_autosave(void);
+static void aip_player_changed(void) { hangar_autosave(); }
 
 /* A save file: the garage, then [missions], then the arena ranks after this line. */
 #define ARENA_MARK "\n# ---- arena ----\n"
@@ -2764,6 +2769,7 @@ int main(int argc, char **argv) {
     menu_sound_polish();              /* the clicks' finish (rogue_sound.c) */
     mail_startup(update_build_number());   /* a new build: the update mail (no notice; MAIL glows) */
     ai_pilot_bind(aip_current_save, aip_slot_save, &g_catalog);
+    ai_pilot_bind_player(aip_player_id, aip_player_changed);
     ai_pilot_set_names(g_part_names, dir);   /* AI BUILD's and the report's part names, SPAR's stages */
     if (disc_refreshed) mail_disc_update(disc_refreshed);   /* what the disc gave this build */
     sfx_set_volume((float)g_settings.fx_volume / 10.0f, (float)g_settings.menu_volume / 10.0f);

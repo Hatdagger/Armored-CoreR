@@ -2,7 +2,8 @@
  * player's opt-in, the recording of their own VS and Arena fights, the
  * fight counter, and GARAGE > AI PILOT (chat 1: the opt-in and TRAINING
  * x / 10; step 3: the section's pages, SPAR, RESET AI PILOT
- * and the ready MAIL / GARAGE glow; the pages are in ai_pilot_pages.inc).
+ * and the ready MAIL / GARAGE glow; step 4: PROFILE TEXT and SUBMIT to the
+ * Community Arena; the pages are in ai_pilot_pages.inc).
  *
  * Kept per save, in the pref folder: ai-pilot/<save file name>.toml (the
  * answer, the fight count, the fitted pilot and its AI build once there
@@ -43,6 +44,11 @@ enum {
  * (the hub being shown), `player(k)` player k's (0 player 1, 1 player 2);
  * `cat` this import's parts (BEST FIT only picks ACs that pass VS START). */
 void ai_pilot_bind(const char *(*current)(void), const char *(*player)(int k), const acr_gen1_catalog *cat);
+/* SUBMIT (step 4): the current save's player id (acr_gen1_builds.player,
+ * "" until made; the buffer is written when SUBMIT makes one) and a call
+ * marking the save changed (saved with it). The same id as shared builds,
+ * so the relay knows the player's entry stands for their older ones. */
+void ai_pilot_bind_player(char *(*id)(void), void (*changed)(void));
 
 /* The current save's answer and fight count (the hub). */
 int  ai_pilot_state(void);
@@ -83,11 +89,14 @@ void ai_pilot_fight_forced_end(int result);
 /* The current save's fitted pilot and its AI build (0: not fitted yet). */
 int  ai_pilot_fitted(acr_gen1_pilot *pilot, acr_gen1_saved_build *build);
 
-/* ---- GARAGE > AI PILOT (step 3: the section's pages) ----
+/* ---- GARAGE > AI PILOT (step 3: the section's pages; step 4: PROFILE
+ * TEXT and SUBMIT) ----
  * The main page (TRAINING x / 10, what was seen) with the section's list:
- * PILOT REPORT (graphs; from the first fight), AI BUILD, PROFILE TEXT
- * (step 4), SPAR, SUBMIT (step 4), DATA (fights, RESET AI
- * PILOT). AI BUILD and SPAR wait for the fitted pilot (10 fights).
+ * PILOT REPORT (graphs; from the first fight), AI BUILD, PROFILE TEXT (the
+ * written profile: pick 1 of 3 samples), SPAR, SUBMIT (the AI pilot, its
+ * AI build and profile text to the Community Arena: one entry per player),
+ * DATA (fights, RESET AI PILOT). All but PILOT REPORT and DATA wait for
+ * the fitted pilot (10 fights).
  * Every counted fight after the 10th is recorded and fitted too (the
  * newest AIP_KEEP kept, newer ones count more). */
 typedef struct ai_pilot_ui {
@@ -96,10 +105,11 @@ typedef struct ai_pilot_ui {
     int row;                  /* the main page's list row */
     int sub;                  /* the open page's row */
     int report;               /* PILOT REPORT's page (0..AIP_REPORT_PAGES-1) */
-    int confirm;              /* DATA: the RESET AI PILOT box is open (0 NO / 1 YES chosen + 1) */
+    int confirm;              /* DATA / SUBMIT: the YES / NO box is open (0 NO / 1 YES chosen + 1) */
+    void *req;                /* SUBMIT: the relay request on its way (relay_req) */
     char msg[96];             /* a line in the footer */
 } ai_pilot_ui;
-enum { AIP_PAGE_MAIN, AIP_PAGE_REPORT, AIP_PAGE_BUILD, AIP_PAGE_SPAR, AIP_PAGE_DATA };
+enum { AIP_PAGE_MAIN, AIP_PAGE_REPORT, AIP_PAGE_BUILD, AIP_PAGE_SPAR, AIP_PAGE_DATA, AIP_PAGE_PROFILE, AIP_PAGE_SUBMIT };
 #define AIP_REPORT_PAGES 5
 enum { AIP_STAY = 0, AIP_LEAVE = 1, AIP_SPAR_GO = 2 };   /* ai_pilot_input */
 

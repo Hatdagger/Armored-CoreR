@@ -5,8 +5,8 @@ their own VS and Arena fights and builds an AI pilot that plays like them, mista
 arms the pilot's own AC and can send it to the Community Arena (one entry per player).
 
 Built in five steps. **Step 1: foundation and recording. Step 2: the analyzer** (summaries -> pilot, BEST FIT
-base AC at 10 fights; "The analyzer" below). Steps 3-5: the GARAGE > AI PILOT screens, the written profile and
-SUBMIT, play-test fixes.
+base AC at 10 fights; "The analyzer" below). **Step 3: the GARAGE > AI PILOT screens. Step 4: the written
+profile and SUBMIT** ("The written profile" below). Step 5: play-test fixes.
 
 ## What step 1 adds
 
@@ -105,10 +105,10 @@ gets (`acr_gen1_ai_look`), so original controls and Dual Analog record alike. On
 ACRARENA 1
 player     = "<16 hex>"
 pilot_format = 1
-phrase_format = 0        (no profile lines yet: step 4 adds the phrase lists)
+phrase_format = 1        (the phrase list, acr_gen1_profile.h; 0: from before the lists, no lines)
 rules = 35
 fights = 12              (the relay refuses under 10)
-phrases = []             (picked phrase numbers)
+phrases = [7, 70]        (the written profile: picked phrase numbers, the style line first)
 [pilot]
 format = 1
 react_ms = 220 ...       (every number, then the weapons in use)
@@ -118,25 +118,92 @@ ACRBUILD 1
 
 `acr_gen1_arena_entry_write / _read`. In the list the game reads the pilot and flies it (`community_foe`:
 `ai.pilot`); a pilot format it doesn't know flies as the balanced pilot. Games from before this read only the
-`ACRBUILD` part, so they still show the entry. The profile text of an entry has no share code. Example:
-`relay/fixtures/arena-entry.txt` (written by the game; `test_gen1_community` fails if it drifts).
+`ACRBUILD` part, so they still show the entry. The profile text of an entry is its written profile, built
+from this game's own phrase list (`acr_gen1_profile_text`); picks this game wouldn't write for that pilot
+(`acr_gen1_profile_check`) or an older phrase format show a plain line instead. No share code anywhere in the
+arena. Example: `relay/fixtures/arena-entry.txt` (written by the game; `test_gen1_community` fails if it
+drifts).
 
-Nothing sends entries yet (SUBMIT comes in step 4).
+Sent by GARAGE > AI PILOT > SUBMIT (step 4, "On the PC").
+
+## The written profile (step 4, `acr_gen1_profile`)
+
+The profile text a Community Arena entry shows (owner, 2026-12-03): built from **phrase lists**, not typed text
+or a text AI. `src/gen1/acr_gen1_profile.{h,c}`, no OS calls.
+
+- **Strengths only.** Every line says what the pilot is good at, or its style in a good light. Weak areas show
+  only as numbers in the player's own PILOT REPORT.
+- **Traits** come from the **pilot's own numbers** (not the fight data, which never leaves the device), so the
+  relay and every game can check them against the uploaded pilot. 23 traits (`k_rule` in
+  `acr_gen1_profile.c`), each holding when all its rules hold, thresholds past the balanced pilot's numbers
+  (a number the fights never moved is no strength):
+
+  | # | Trait | Rule |
+  |---|---|---|
+  | 1-3 | close / mid / long range | `range` <= 1300 / 1301-3199 / >= 3200 (`range`: `dist_blade` with a blade habit, else `dist`) |
+  | 4 | in the air | `hop` >= 15 |
+  | 5 | the blade | `blade` >= 45 and a `weapon_blade` habit (the AI build has a blade it fought with) |
+  | 6 | quick reactions | `react_ms` <= 170 |
+  | 7 | sharp aim | `aim_err` <= 40 |
+  | 8 | dodges fire | `dodge` >= 55 |
+  | 9 | footwork | `strafe_ms` <= 1100 |
+  | 10 | waits for a lock | `lock_wait` >= 100 |
+  | 11 | full missile volleys | `missile_locks` >= 75 |
+  | 12 | steady fire | `fire_gun` >= 80 |
+  | 13 | missile pressure | `fire_missile` >= 85 |
+  | 14 | presses when ahead | `ahead_push` <= -400 |
+  | 15 | fights back when behind | `behind_push` <= -400 |
+  | 16 | calm when behind | `behind_push` >= 400 |
+  | 17 | holds its distance | `band` <= 250 |
+  | 18 | boost dashes | `dash` >= 65 |
+  | 19 | energy kept | `reserve` >= 40 and `overdrain` <= 10 |
+  | 20 | backs off when hurt | `retreat_ap` >= 1 |
+  | 21 | uses cover | `cover` >= 20 |
+  | 22 | opens on the attack | `open_move` = 1 and `open_ms` >= 1500 |
+  | 23 | well-rounded | always (the line for a pilot with no standout strength) |
+
+- **Phrases** (`k_ph`, 75 lines, **format 1**): three wordings of each. **Style lines** (first in a text: the
+  distance, the air, the blade; at most 50 characters) and **strength lines** (at most 48). Third person,
+  short, dossier-like, like the disc's arena profiles (58 to 103 characters there, measured from the import).
+  **Numbers are forever**: a line is never renumbered or reworded under its number; new lines go on the end.
+  Changing or removing one is a new `ACR_GEN1_PROFILE_FORMAT`.
+- **A text**: one style line and one to three strength lines, at most 100 characters, and it must wrap into the
+  arena's profile box: **4 lines of 30 characters** (the box beside an emblem at 480p, `arena.c`
+  `draw_profile`; without an emblem it has 36).
+- **Three samples** (`acr_gen1_profile_samples`): traits ranked by how far past their threshold the pilot is;
+  style lines put the blade and the air before the distance. Sample k uses wording k, starts its strengths at
+  the k-th standout one and adds more while they fit; a pilot with none gets the well-rounded line. Sample 1 is
+  the default. Examples (the trainer test's fitted pilots): "A BLADE SPECIALIST WHO HUNTS FOR THE CLOSE KILL.
+  HOLDS FIRE FOR FULL MISSILE VOLLEYS." / "A MID-RANGE PILOT WHO TAKES ON ALL COMERS. A STEADY, WELL-ROUNDED
+  PILOT."
+- **Sent as phrase numbers** (`phrases = [...]`): every copy of the game builds the text from its own list, so
+  there is nothing typed for the word filter to miss.
+- **Checked** (`acr_gen1_profile_check`, the relay's `profileOk`): 1 to 4 known numbers, a style line first and
+  strength lines after, no trait twice, at most 100 characters, every trait one the pilot has. The relay keeps
+  each phrase's trait, kind and length and the trait rules (`TRAIT_RULES`, `PHRASES` in `worker.js`);
+  `relay/test.mjs` reads both tables from `acr_gen1_profile.c` and fails if they differ. The game also checks
+  the box's word wrap (the relay can't: it has no texts).
+- **Refitting** rebuilds the samples; a pick that is no longer one of them gives way to sample 1 until the
+  player picks again.
 
 ## Relay
 
 - `POST /v1/arena`: an entry. One per player id: a new one replaces the old and keeps its code (and the owner's
   names; a taken-down one stays down). Refused: under 10 fights (403 `not enough fights`), unknown formats,
-  phrases before the phrase lists, a pilot number outside its range (the relay's ranges are the game's; the
-  relay test reads them from `acr_gen1_pilot.c` and tries both ends of every one), the word filter, bans, the
-  daily limit. Body up to 8 KB.
+  a pilot number outside its range (the relay's ranges are the game's; the relay test reads them from
+  `acr_gen1_pilot.c` and tries both ends of every one), profile lines that aren't a text the game would write
+  for that pilot (400 `bad profile lines`: see "The written profile"), the word filter, bans, the daily
+  limit. Body up to 8 KB.
 - Stored in `builds` with `kind = 'arena'` (a column added on first use). `GET /v1/builds/<code>` answers 404 for
   them (no share codes for AI pilots).
 - `/v1/community`: once a player has an entry, their older shared builds leave the arena (their codes still
   import). Older shared builds stay until then, or until the owner removes them.
 - Admin page: entries show "AI PILOT (N fights)"; rename, take down, ban work as for builds.
-- Shared builds (`POST /v1/builds`) are unchanged for now: they still go into the arena until step 4 moves
-  SUBMIT to the AI PILOT section.
+- **Shared builds no longer feed the arena (step 4).** `POST /v1/builds` still gives a share code (IMPORT works
+  as before), but the row is `kind = 'share'` and never goes in `/v1/community`. Builds shared before step 4
+  (`kind` NULL) stay in the arena until their player submits an entry or uploads that build again (the
+  re-upload keeps its code, becomes `'share'` and leaves the arena), or the owner removes them. The admin page
+  shows code-only builds as **CODE ONLY** (their own tab); take down / ban / delete work on them as before.
 
 ## Rankings
 
@@ -236,9 +303,21 @@ same fights give the same pilot, bad numbers still give a valid one.
   pilot is fitted again; newer fights count more. The page's title becomes TRAINED ON N FIGHTS.
 - GARAGE > AI PILOT (step 3) shows TRAINING x / 10, the ten boxes, what was seen so far (before training) or
   "fitted from N fights" and the AC's name (after), then the section's list: PILOT REPORT, AI BUILD,
-  PROFILE TEXT, SPAR, SUBMIT, DATA. Crossed out until they can open: PILOT REPORT until the first fight, AI
-  BUILD and SPAR until the pilot is fitted (10 fights), PROFILE TEXT and SUBMIT until step 4. A on a crossed
-  row says why in the footer. Code: `ai_pilot_pages.inc` (included by `ai_pilot.c`).
+  PROFILE TEXT, SPAR, SUBMIT, DATA. Crossed out until they can open: PILOT REPORT until the first fight, the
+  rest but DATA until the pilot is fitted (10 fights). A on a crossed row says why in the footer. Code:
+  `ai_pilot_pages.inc` (included by `ai_pilot.c`).
+- **PROFILE TEXT** (step 4): the pilot's three written profile samples, each in a box of the arena's own size
+  and word wrap (30 characters, 4 lines), so what is picked is what the Community Arena shows. A picks one
+  (saved as phrase numbers, `profile = [...]` in the save's file); none picked = sample 1 (the default). The
+  number in green with a square is the one in use. When the pilot is fitted again and the picked text is no
+  longer among the three, sample 1 stands and the page says "THE PILOT LEARNED MORE: NEW SAMPLES. PICK AGAIN."
+- **SUBMIT** (step 4): what will be sent (the pilot and AC names from the player's garage, the fight count, the
+  profile text in use), whether the AI build passes VS START, and a SUBMIT button (UPDATE once sent from this
+  save). A opens SEND YOUR AI PILOT? (NO / YES, NO first); YES posts the entry (`/v1/arena`) and the footer
+  says SENT / UPDATED or the relay's reason (a refused name: rename in the garage and submit again). The
+  names come from the garage so a refused name can be fixed with RENAME; the AI build takes them too. The
+  player id is the save's own (the one shared builds use, made here if the save has none; the AI pilot file
+  keeps a copy until the save is saved). B is ignored while sending.
 - **PILOT REPORT**: five pages (LEFT / RIGHT): OVERVIEW (wins, modes, the AC's leg type, time ahead / even /
   behind on AP and how often it closes in there, retreating at low AP, the first 5 seconds), DISTANCE (time
   at each distance bin as columns, the distance it pushes for boxed, closing in / backing off, air, above /
@@ -267,8 +346,8 @@ same fights give the same pilot, bad numbers still give a valid one.
   WON / YOUR AI PILOT WON / A DRAW".
 - **DATA**: fights counted, summaries kept, when the pilot was fitted, recording on / off, a note that it
   keeps learning past 10; RESET AI PILOT with a NO / YES box ("cannot be undone"). The reset deletes the
-  fights, the pilot and its AI build (TRAINING 0 / 10); the answer (recording on / off) and the Community
-  Arena entry stay.
+  fights, the pilot, its AI build and the profile pick (TRAINING 0 / 10); the answer (recording on / off) and
+  the Community Arena entry stay.
 - **No snapshots** (the first build of step 3 had them; the owner never asked for them, removed the same
   day). A leftover `ai-pilot/<save>-snapshots.toml` is deleted when the save's file is read.
 - **Ready**: at the 10th fight a RAVEN NET mail "AI PILOT READY" (system thread, no NEW MAIL notice, as the
@@ -277,7 +356,11 @@ same fights give the same pilot, bad numbers still give a valid one.
 
 ## Testing
 
-- `ctest` (gen1_pilot, gen1_trainer, gen1_community, gen1_rank) and `node relay/test.mjs`.
+- `ctest` (gen1_pilot, gen1_trainer, gen1_community, gen1_rank, gen1_profile) and `node relay/test.mjs`
+  (the relay test also checks its phrase and trait tables against `acr_gen1_profile.c`).
+- SUBMIT against a relay on this PC: `ADMIN_KEY=<16+ characters> node relay/dev_server.mjs 8787` and run the game
+  with `ACR_RELAY=http://127.0.0.1:8787`. Main page rows from PILOT REPORT: PROFILE TEXT 2 downs, SUBMIT 4.
+  In a key script, mind the commas: `wait` glued to the next key (`waitok`) is read as a plain wait.
 - On screen (`docs/` headless notes): a fresh save first shows a NEW MAIL notice (`ok` first). GARAGE > AI PILOT
   is 6 downs from ASSEMBLY.
 - A fitted pilot fast (step 3): record two or three fights (`ACR_AIPILOT_TEST=1 ACR_ROGUE_AUTOWIN=1
@@ -292,4 +375,4 @@ same fights give the same pilot, bad numbers still give a valid one.
 
 ## Way back
 
-`docs/CHANGELOG.md`, "AI pilot training, step 1", "step 2" and "step 3".
+`docs/CHANGELOG.md`, "AI pilot training, step 1", "step 2", "step 3" and "step 4".

@@ -17,6 +17,7 @@ The key is never part of the page. 20 wrong keys from one home in an hour and th
 | WAITING | only while approval is on: new or changed uploads waiting for APPROVE |
 | TAKEN DOWN | builds taken down by you, by reports, or by a ban (and why) |
 | FILTERED | builds the word filter catches (usually after you add a word: builds already up leave the list) |
+| CODE ONLY | builds shared by code: since 2026-12-03 only AI pilot entries go in the arena (docs/AI-PILOT.md). They can still be imported, so take down / ban / delete work on them too |
 | ALL | everything, with a search box (AC, pilot or code) |
 | BANS | banned uploaders; LIFT BAN brings their builds back |
 | SETTINGS | approval on/off, reports needed, the word list, a "try a name" box, sign out |

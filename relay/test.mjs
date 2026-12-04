@@ -1,15 +1,21 @@
 // Checks the relay's rules with the storage in memory: node relay/test.mjs
-import worker from './worker.js';
+import worker, { _TRAIT_RULES, _PHRASES } from './worker.js';
 import { localD1 } from './d1_local.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 const env = { DB: localD1(), ADMIN_KEY: 'owner-secret-1234567890' };
+// Until the AI pilot section below, shared builds stand for the ones shared
+// before step 4 of AI pilot training (kind NULL), which stay in the
+// Community Arena: the moderation checks are about those (and entries).
+let legacyUploads = true;
 async function call(method, path, { body, key, ip = '1.1.1.1' } = {}) {
   const headers = { 'x-real-ip': ip };
   if (key) headers['x-acr-key'] = key;
   const r = await worker.fetch(new Request('http://relay' + path, { method, headers, body }), env);
-  return { status: r.status, text: await r.text() };
+  const out = { status: r.status, text: await r.text() };
+  if (legacyUploads && method === 'POST' && path === '/v1/builds') await env.DB.prepare("UPDATE builds SET kind = NULL WHERE kind = 'share'").run();
+  return out;
 }
 const kv = (t) => Object.fromEntries(t.trim().split('\n').filter(Boolean).map((l) => [l.split('=')[0], l.slice(l.indexOf('=') + 1)]));
 const rows = (t) => t.split('\n').filter(Boolean).map((l) => l.split('\t'));
@@ -240,9 +246,22 @@ const withPlayer = (t, pl) => t.replace(/^player\s*=.*$/m, `player     = "${pl}"
 const setNum = (t, k, v) => t.replace(new RegExp('^' + k + ' = -?\\d+$', 'm'), `${k} = ${v}`);
 let ipN = 0;
 const arena = (t) => call('POST', '/v1/arena', { body: t, ip: `60.0.${(ipN >> 8) & 255}.${ipN++ & 255}` });
-// A player with older shared builds in the arena...
+// A player with older shared builds in the arena (shared before step 4)...
 const oldShare = kv((await call('POST', '/v1/builds', { body: named('abcdefabcdefabcd', 501, 'OLD SHARED'), ip: '61.0.0.1' })).text).code;
 ok((await listCodes()).includes(oldShare), 'shared build in the arena');
+legacyUploads = false;   // from here on, uploads are as the relay makes them now
+// Step 4: a build shared now never goes in the arena; its code imports.
+r = await call('POST', '/v1/builds', { body: named('1212121212121212', 77, 'SHARED NOW'), ip: '61.0.0.9' });
+const nowShare = kv(r.text).code;
+ok(r.status === 200 && !(await listCodes()).includes(nowShare), 'a build shared now: not in the arena');
+ok((await call('GET', '/v1/builds/' + nowShare)).status === 200, '... but its code imports');
+ok((await adm('GET', 'builds/' + nowShare)).j.status === 'shared', 'the owner page shows it as CODE ONLY');
+// An older shared build uploaded again leaves the arena (same code, still importable).
+const oldTwo = kv((await (async () => { legacyUploads = true; const x = await call('POST', '/v1/builds', { body: named('3434343434343434', 5, 'OLD TWO'), ip: '61.0.0.10' }); legacyUploads = false; return x; })()).text).code;
+ok((await listCodes()).includes(oldTwo), 'an older shared build: in the arena');
+r = await call('POST', '/v1/builds', { body: named('3434343434343434', 5, 'OLD TWO B'), ip: '61.0.0.10' });
+ok(kv(r.text).code === oldTwo && kv(r.text).replaced === '1' && !(await listCodes()).includes(oldTwo), 're-uploaded now: leaves the arena, same code');
+ok((await call('GET', '/v1/builds/' + oldTwo)).text.includes('OLD TWO B'), '... and imports the new version');
 // ...submits an AI pilot entry.
 const ae = withPlayer(entryText, 'abcdefabcdefabcd');
 r = await arena(ae);
@@ -272,8 +291,35 @@ ok(r.status === 403 && r.text.includes('not enough fights'), 'under 10 fights: r
 ok((await arena(ae.replace(/^fights = .*\n/m, ''))).status === 400, 'no fight count: refused');
 ok((await arena(ae.replace('ACRARENA 1', 'ACRARENA 2'))).status === 400, 'unknown entry format');
 ok((await arena(ae.replace('pilot_format = 1', 'pilot_format = 2'))).status === 400, 'unknown pilot format');
-ok((await arena(ae.replace('phrase_format = 0', 'phrase_format = 5'))).status === 400, 'unknown phrase format');
-ok((await arena(ae.replace('phrases = []', 'phrases = [3, 9]'))).status === 400, 'profile lines before the phrase lists exist');
+ok((await arena(ae.replace('phrase_format = 1', 'phrase_format = 5'))).status === 400, 'unknown phrase format');
+// The written profile (phrase_format 1): picks the pilot has earned, from the game's list.
+const fmt0 = ae.replace('phrase_format = 1', 'phrase_format = 0');
+ok((await arena(fmt0.replace('phrases = [7, 70]', 'phrases = []'))).status === 200, 'format 0 (from before the lists), no lines: taken');
+ok((await arena(fmt0)).status === 400, 'format 0 with lines: refused');
+const picks = (t, list) => t.replace('phrases = [7, 70]', `phrases = [${list}]`);
+ok((await arena(ae)).status === 200, 'the game\'s own picks (long range, opens on the attack): taken');
+ok((await arena(picks(ae, '7'))).status === 200, 'a style line alone: taken');
+ok((await arena(picks(ae, '7, 73'))).status === 200, 'well-rounded: always allowed');
+ok((await arena(picks(ae, ''))).status === 400, 'no lines at format 1: refused');
+ok((await arena(picks(ae, '1, 70'))).status === 400, 'close range at 3300: refused');
+ok((await arena(picks(ae, '7, 22'))).status === 400, 'quick reactions it hasn\'t (react_ms 220): refused');
+ok((await arena(picks(ae, '70, 7'))).status === 400, 'a strength first: refused');
+ok((await arena(picks(ae, '7, 70, 71'))).status === 400, 'a trait twice: refused');
+ok((await arena(picks(ae, '7, 999'))).status === 400, 'a number not in the list: refused');
+ok((await arena(picks(ae, '7, 70, 73, 74, 75'))).status === 400, 'five lines: refused');
+ok((await arena(picks(setNum(setNum(ae, 'behind_push', 3000), 'band', 100), '9, 52, 55'))).status === 400, 'over 100 characters: refused');
+// The blade: blade_on is the weapon_blade habit, and range is then dist_blade (2400 here).
+const blader = setNum(ae, 'blade', 60).replace('weapon_hand = [', 'weapon_blade = [2, 0, 0, 60]   # part, distance, bias, fire\nweapon_hand = [');
+ok((await arena(picks(blader, '13, 70'))).status === 200, 'blade specialist with a blade habit: taken');
+ok((await arena(picks(setNum(ae, 'blade', 60), '13, 70'))).status === 400, '... without one: refused');
+ok((await arena(picks(blader, '4, 19'))).status === 200, 'with a blade the range is dist_blade (mid range at 2400)');
+ok((await arena(picks(blader, '7, 19'))).status === 400, '... so long range (dist 3300) is refused');
+// The relay's phrase and trait tables are the game's (src/gen1/acr_gen1_profile.c).
+const csrc = readFileSync(new URL('../src/gen1/acr_gen1_profile.c', import.meta.url), 'utf8');
+const crules = [...csrc.matchAll(/RULE\((\d+), "(\w+)", (LE|GE|EQ), (-?\d+)\)/g)].map((m) => [+m[1], m[2], m[3], +m[4]]);
+ok(crules.length === 26 && JSON.stringify(crules) === JSON.stringify(_TRAIT_RULES), "the relay's trait rules are the game's");
+const cph = Object.fromEntries([...csrc.matchAll(/PH\((\d+), (\d+), (\d), "([^"]*)"\)/g)].map((m) => [m[1], [+m[2], +m[3], m[4].length]]));
+ok(Object.keys(cph).length === 75 && JSON.stringify(cph) === JSON.stringify(_PHRASES), "the relay's phrase list is the game's")
 ok((await arena(ae.replace(/^player.*\n/m, ''))).status === 400, 'no player id');
 ok((await arena(ae.replace(/^react_ms = .*\n/m, ''))).status === 400, 'a pilot number missing');
 ok((await arena(ae.replace('weapon_hand = [1, 2600, 12, 75]', 'weapon_hand = [1, 2600, 99, 75]'))).status === 400, 'weapon habit out of range');
@@ -287,14 +333,14 @@ const cfields = [...readFileSync(new URL('../src/gen1/acr_gen1_pilot.c', import.
 ok(cfields.length === 59, "the game's 59 pilot numbers found");
 let rangesOk = true;
 for (const [k, lo, hi] of cfields) {
-  const t = withPlayer(entryText, '5555bbbb5555bbbb');
+  const t = withPlayer(fmt0.replace('phrases = [7, 70]', 'phrases = []'), '5555bbbb5555bbbb');   // (no profile lines: they'd depend on the numbers)
   const s = async (v) => (await arena(setNum(t, k, v))).status;
   if (await s(lo - 1) !== 400 || await s(hi + 1) !== 400 || await s(lo) !== 200 || await s(hi) !== 200) { rangesOk = false; console.log('range differs:', k, lo, hi); }
 }
 ok(rangesOk, "the relay's pilot ranges are the game's");
 // The owner's page: entries marked, rename / take down work as for builds.
 a = (await adm('GET', 'builds/' + ac1)).j;
-ok(a.kind === 'arena' && a.fights === 14, 'admin sees an AI PILOT entry and its fights');
+ok(a.kind === 'arena' && a.fights === 12, 'admin sees an AI PILOT entry and its fights (the profile checks above re-sent it with 12)');
 r = await adm('POST', `builds/${ac1}/rename`, { body: JSON.stringify({ ac: 'CLEAN AC', pilot: 'CLEAN PILOT' }) });
 ok(r.j.ok === 1 && (await call('GET', '/v1/community')).text.includes('CLEAN PILOT'), 'rename an entry');
 r = await arena(ae);
