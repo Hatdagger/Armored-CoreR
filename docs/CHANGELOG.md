@@ -14,6 +14,51 @@ Changes big enough to need a way back. Newest first.
 
 **Way back.** Revert this PR.
 
+## 2026-12-04: Japanese Master of Arena disc (SLPS-01855) imports
+
+**Why.** Owner's request: support the Japanese MoA disc (Phantasma JP to follow once dumped). Japanese text to be
+shown with the disc's own font (a later step).
+
+**What changed.**
+- Import: `tools/acr_import/acr_moa_region.{h,c}` (region, load addresses, US → JP table moves, Shift-JIS → UTF-8,
+  the radio letters), `acr_moa_jp_shifts.inc` / `moa_jp_shifts.py`, `acr_sjis_table.inc` / `sjis_table.py`.
+  Parts, motion, models, arena, HUD/effects, enemy ACs, stages and missions look their tables up for the disc.
+  `<import>/region.txt` records US or JP. The Japanese boot program (`SLPS_018.55`) is kept for the voice lengths.
+- Game: the shop's part text reads the Japanese layout (`demo_data.c`); stored as UTF-8 (shown properly once the
+  Japanese font step lands).
+- Tests: `test_moa_region`. A US import before and after compares equal; a JP import matches the US one except
+  text, address comments and the maps 08/11 collision the JP disc really has.
+- Docs: `docs/research/moa-japanese-disc.md` (findings, how it works, how to revert).
+
+**Way back.** Revert the PR. US imports never read `acr_moa_region`'s JP row; deleting `region.txt` from an import
+makes refreshes treat it as US.
+
+## 2026-12-04: Champion Arena's prize SP-ABS_Re is handed over
+
+**Why.** Owner asked which parts can be unlocked; the check found Champion Arena's all-beaten prize (prize id 22)
+was never given. Its owned index, 136, sits in Master of Arena's option block (124-142), and
+`acr_gen1_owned_part` only knew the ten part tables, so the result screen showed "A PART THIS BUILD DOESN'T HAVE
+YET" and the garage got nothing.
+
+**What changed.**
+- `acr_gen1_arena.c`: the owned table now has the options at 124 (124 + option bit, ACG1PLUS `content-data.md` 4b).
+  Prize 22 = option bit 12 = **SP-ABS_Re** (legs stability +1,600, already compiled). All 32 prize ids now map.
+- SP-ABS_Re is now a prize part, so the shop stops selling it (as every arena prize: the startup loop in `main.c`
+  clears `for_sale`); sold back, the shop stocks it. Anyone who bought it keeps it.
+- Old saves: Champion's `set_given` is now 2 when given with its part. A save with 1 (booked by an older build)
+  gets SP-ABS_Re once on load (start, or DATA > LOAD), with a RAVEN NET mail "CHAMPION ARENA PRIZE"
+  (`acr_gen1_arena_late_prizes`, `arena_late_prizes`). Guest's flag just moves to 2 (its WRR-10 always came).
+  Older builds read 2 as given.
+- Side effect: a mission's hidden part or `give_part` naming an option ID (124-139) now works too; before it was
+  skipped.
+- Tests: `test_gen1_arena` (prize 22 -> option 12, the owned table's option edges, the late prize once only and
+  its flag through a save). 47/47 pass; the full game builds.
+
+**Not seen in play** (no disc in the sandbox): the result screen naming SP-ABS_Re and the late-prize mail.
+
+**Way back.** Revert this PR. Saves stay readable (a 2 reads as given); SP-ABS_Re goes back on sale and prize 22
+gives nothing again.
+
 ## 2026-12-03: Mission 10 (Board Spaceship) full; the indoor flyer
 
 **Why.** Owner's pick for chat 4s: m10 from ACG1PLUS's full spec (its PR #67).

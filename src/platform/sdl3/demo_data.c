@@ -1,4 +1,5 @@
 #include "demo_data.h"
+#include "acr_moa_region.h"
 
 #include <SDL3/SDL.h>
 
@@ -933,6 +934,26 @@ static void shop_text(const char *import_dir, demo_part_specs *sp) {
     size_t size = 0;
     char *d = SDL_LoadFile(path, &size);
     if (!d) return;
+    if (acr_moa_region_of_import(import_dir) == ACR_MOA_JP) {
+        acr_moa_set_region(ACR_MOA_JP);
+        /* Japanese disc (2026-12-04): one 38-byte Shift-JIS line per part
+         * (36 bytes of text, then "\r\n"), same order; kept as UTF-8. */
+        for (int c = 0; c < ACR_GEN1_CAT_COUNT; ++c) {
+            if (k_text_base[c] < 0) continue;
+            for (int i = 0; i < ACR_GEN1_PART_MAX; ++i) {
+                const size_t at = (size_t)(k_text_base[c] + i) * 38u;
+                if (!sp->present[c][i] || at + 38u > size) continue;
+                char line[76];
+                acr_moa_clean_text((const uint8_t *)d + at, 36u, 0, 0, line, sizeof line);
+                size_t k = SDL_strlen(line);   /* the full-width padding */
+                while (k >= 3 && !SDL_memcmp(line + k - 3, "\xE3\x80\x80", 3)) line[k -= 3] = 0;
+                SDL_strlcpy(sp->text[c][i][0], line, sizeof sp->text[c][i][0]);
+                sp->text_n[c][i] = line[0] ? 1 : 0;
+            }
+        }
+        SDL_free(d);
+        return;
+    }
     for (int c = 0; c < ACR_GEN1_CAT_COUNT; ++c) {
         if (k_text_base[c] < 0) continue;
         for (int i = 0; i < ACR_GEN1_PART_MAX; ++i) {

@@ -113,7 +113,8 @@ add_library(acr_import_lib STATIC
     tools/acr_import/acr_sfx_moa.c
     tools/acr_import/acr_arena_moa.c
     tools/acr_import/acr_arena_pp.c
-    tools/acr_import/acr_missions_moa.c)
+    tools/acr_import/acr_missions_moa.c
+    tools/acr_import/acr_moa_region.c)
 target_include_directories(acr_import_lib PUBLIC tools/acr_import)
 target_link_libraries(acr_import_lib PUBLIC acr_gen1)
 if(NOT MSVC)
@@ -309,6 +310,9 @@ add_test(NAME model COMMAND test_model ${CMAKE_CURRENT_BINARY_DIR}/test_model.pn
 add_executable(test_import tests/test_import.c)
 target_link_libraries(test_import PRIVATE acr_import_lib)
 add_test(NAME import COMMAND test_import ${CMAKE_CURRENT_BINARY_DIR}/test_import_work)
+add_executable(test_moa_region tests/test_moa_region.c)
+target_link_libraries(test_moa_region PRIVATE acr_import_lib)
+add_test(NAME moa_region COMMAND test_moa_region)
 add_executable(test_ac2_model tests/test_ac2_model.c)
 target_link_libraries(test_ac2_model PRIVATE acr_import_lib)
 add_test(NAME ac2_model COMMAND test_ac2_model)

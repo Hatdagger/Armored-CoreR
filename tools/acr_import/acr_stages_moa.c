@@ -2,6 +2,7 @@
  * docs/research/gen1-stages.md. Everything is read from the user's own
  * import folder; nothing from the disc is built into this program. */
 #include "acr_stages_moa.h"
+#include "acr_moa_region.h"
 #include "acr_models_moa.h"
 
 #include <stdio.h>
@@ -763,11 +764,12 @@ static int write_collision_game(const char *dir, const chunk *c, const area *ar,
  * Garden Plaza's word for word but for the table, so it has the same boxes
  * (read 2026-12-02). */
 
-#define CODE_BASE    0x8009EFE8u
+#define CODE_BASE    (acr_moa_info()->stage_code_base)   /* US 0x8009EFE8, JP 0x8009F008 (2026-12-04) */
 #define PP_CODE_BASE 0x800956F0u   /* Project Phantasma's arena engine loads stage code here, */
 #define PP_VS_BASE   0x8008F5D0u   /* its VS engine here */
 #define PP_LINK_BASE 0x800904B0u   /* and its link engine here */
-#define LINK_BASE    0x80098E40u
+#define LINK_BASE    (acr_moa_info()->link_base)         /* US 0x80098E40, JP 0x80098E50 */
+#define MISSION_BASE (acr_moa_info()->mission_base)      /* a mission's code (FDAT 5m): US 0x800A0DD0, JP 0x800A0DD8 */
 #define OBJ_RECORDS  128u
 #define OBJ_SIZE     32u
 
@@ -782,6 +784,7 @@ static int is_box_handler(const uint8_t *code, size_t n, uint32_t base, uint32_t
         if (w >= 0x92020022u && w <= 0x92020027u) seen |= 1u << (w - 0x92020022u);   /* link: (s0) */
         if (w == 0x92260028u || w == 0x92060028u) seen |= 0x40;                         /* lbu a2, 0x28(s1 / s0) */
         if (w == 0x26105198u || w == 0x8C44EAA4u) seen |= 0x80;                         /* addiu s0, s0, 0x5198; link: lw a0, -0x155C(v0) */
+        if (w == acr_moa_info()->box_add || w == acr_moa_info()->box_link_lw) seen |= 0x80;   /* the same on the Japanese disc (0x51B8, -0x153C) */
         if (w == 0x261024E8u || w == 0x261019B0u || w == 0x8C44BD04u) seen |= 0x80;                       /* Project Phantasma: addiu s0, s0, 0x24E8 (0x19B0: the older code left on its non-arena stages; link: lw a0, -0x42FC(v0)) */
         if (w == 0x03E00008u) break;                                                    /* jr ra */
     }
@@ -1065,33 +1068,33 @@ static int write_gimmicks(const char *dir, const chunk *c8, const uint8_t *code,
         const unsigned h = r[0x31];
         if (h == 255 || compact[i] < 0 || words < 1) continue;
         const uint32_t fn = u32(code + 96 + 4 * (h & 7));
-        if (fn < 0x800A0DD0u || fn - 0x800A0DD0u + 24 > code_n) continue;
+        if (fn < MISSION_BASE || fn - MISSION_BASE + 24 > code_n) continue;
         const int sx0 = s16(r + 0x20) - s16(r + 0x18), sy0 = s16(r + 0x22) - s16(r + 0x1A),
                   sz0 = s16(r + 0x24) - s16(r + 0x1C);
-        if (u32(code + (fn - 0x800A0DD0u) + 20) == 0x00002021u && u32(code + (fn - 0x800A0DD0u) + 16) == 0x0C01DF4Au &&
-            fn - 0x800A0DD0u + 32 <= code_n) {
+        if (u32(code + (fn - MISSION_BASE) + 20) == 0x00002021u && u32(code + (fn - MISSION_BASE) + 16) == acr_moa_info()->jal_object &&
+            fn - MISSION_BASE + 32 <= code_n) {
             /* No controller (li a0, 0): map 0's generator kind (set-up
              * 0x800A2A14, handler 0x800A2804). Its handler takes message
              * 0x8000 (damage), counts data +0 down and, at 0, breaks the
              * area and sends (+6, +7) to game area +8 (0x80090934). */
-            const uint32_t hi = u32(code + (fn - 0x800A0DD0u) + 24), lo = u32(code + (fn - 0x800A0DD0u) + 28);
+            const uint32_t hi = u32(code + (fn - MISSION_BASE) + 24), lo = u32(code + (fn - MISSION_BASE) + 28);
             if ((hi >> 16) == 0x3C03u && (lo >> 16) == 0x2463u) {
                 const uint32_t hfn = ((hi & 0xFFFFu) << 16) + (uint32_t)(int32_t)(int16_t)(lo & 0xFFFFu);
                 /* A lift's call button (map 18 set-up 0x800A2248, handler
                  * 0x800A1ECC): 0x8100 from the player flips the lift on
                  * its link [0]; sound data +0 (byte). */
-                if (hfn >= 0x800A0DD0u && hfn - 0x800A0DD0u + 0x40 <= code_n &&
-                    u32(code + (hfn - 0x800A0DD0u) + 16) == 0x34028100u &&
-                    u32(code + (hfn - 0x800A0DD0u) + 0x40) == 0x8CE20028u && links >= 1) {
+                if (hfn >= MISSION_BASE && hfn - MISSION_BASE + 0x40 <= code_n &&
+                    u32(code + (hfn - MISSION_BASE) + 16) == 0x34028100u &&
+                    u32(code + (hfn - MISSION_BASE) + 0x40) == 0x8CE20028u && links >= 1) {
                     fprintf(f, "button %d %u %d %d %d %d %d %u %u\n", compact[i], i, s16(r + 0x10), s16(r + 0x12),
                             s16(r + 0x14), sz0 > sx0 ? sz0 : sx0, sy0, u16(link), g[0]);
                     continue;
                 }
-                if (hfn >= 0x800A0DD0u && hfn - 0x800A0DD0u + 0x200 <= code_n &&
-                    u32(code + (hfn - 0x800A0DD0u) + 20) == 0x34028000u) {
+                if (hfn >= MISSION_BASE && hfn - MISSION_BASE + 0x200 <= code_n &&
+                    u32(code + (hfn - MISSION_BASE) + 20) == 0x34028000u) {
                     int sends = 0;
                     for (unsigned k = 0; k < 0x200; k += 4)
-                        if (u32(code + (hfn - 0x800A0DD0u) + k) == 0x0C02424Du) sends = 1;
+                        if (u32(code + (hfn - MISSION_BASE) + k) == acr_moa_info()->jal_send) sends = 1;
                     /* Its stored event (data +6: kind, a, u16 b, c, d), run
                      * through the dispatcher 0x80090934 when it breaks: 1
                      * unlocks a doors from b and shows line c (map 0's
@@ -1118,8 +1121,8 @@ static int write_gimmicks(const char *dir, const chunk *c8, const uint8_t *code,
          * u16 speed, s16 y a / y b (the centre's y at either end), byte +7
          * way (0 toward a, 1 toward b), +8 / +9 / +10 move / stop / flip
          * sounds, s16 +12 / +14 x / z at a, +16 / +18 at b. */
-        if (u32(code + (fn - 0x800A0DD0u) + 20) == 0x2404000Cu && fn - 0x800A0DD0u + 0x5C <= code_n &&
-            u32(code + (fn - 0x800A0DD0u) + 0x3C) == 0x90630007u && u32(code + (fn - 0x800A0DD0u) + 0x58) == 0x00031940u) {
+        if (u32(code + (fn - MISSION_BASE) + 20) == 0x2404000Cu && fn - MISSION_BASE + 0x5C <= code_n &&
+            u32(code + (fn - MISSION_BASE) + 0x3C) == 0x90630007u && u32(code + (fn - MISSION_BASE) + 0x58) == 0x00031940u) {
             if (words >= 10)
                 fprintf(f, "lift %d %u %d %d %d %d %d %u %d %d %u %d %d %d %d %u %u %u\n", compact[i], i, s16(r + 0x10),
                         s16(r + 0x12), s16(r + 0x14), sz0 > sx0 ? sz0 : sx0, sy0, u16(g), s16(g + 2), s16(g + 4), g[7],
@@ -1131,8 +1134,8 @@ static int write_gimmicks(const char *dir, const chunk *c8, const uint8_t *code,
          * +6.. (speed up), held within data +0.. (top speed), moved by it;
          * the speed-up turns round once the centre passes the record's
          * +0 / +8 box (low / high). */
-        if (u32(code + (fn - 0x800A0DD0u) + 20) == 0x2404001Cu && fn - 0x800A0DD0u + 0x50 <= code_n &&
-            u32(code + (fn - 0x800A0DD0u) + 0x4C) == 0x04610002u) {
+        if (u32(code + (fn - MISSION_BASE) + 20) == 0x2404001Cu && fn - MISSION_BASE + 0x50 <= code_n &&
+            u32(code + (fn - MISSION_BASE) + 0x4C) == 0x04610002u) {
             if (words >= 6) {
                 fprintf(f, "ship %d %u %d %d %d %d %d %d %d %d %d %d %d %d", compact[i], i, s16(r + 0x10), s16(r + 0x12),
                         s16(r + 0x14), sx0, sy0, sz0, s16(r), s16(r + 2), s16(r + 4), s16(r + 8), s16(r + 10), s16(r + 12));
@@ -1141,7 +1144,7 @@ static int write_gimmicks(const char *dir, const chunk *c8, const uint8_t *code,
             }
             continue;
         }
-        if (words < 6 || u32(code + (fn - 0x800A0DD0u) + 20) != 0x2404001Au) continue;   /* li a0, 26: a door */
+        if (words < 6 || u32(code + (fn - MISSION_BASE) + 20) != 0x2404001Au) continue;   /* li a0, 26: a door */
         const int sx = s16(r + 0x20) - s16(r + 0x18), sy = s16(r + 0x22) - s16(r + 0x1A),
                   sz = s16(r + 0x24) - s16(r + 0x1C);
         const unsigned partners = (unsigned)s16(r + 0x26);

@@ -1763,6 +1763,7 @@ static int hangar_load(void) {
     SDL_free(text);
     if (ok) g_hangar = h;
     if (ok && g_save_slot == 0) g_unsaved = 0;
+    if (ok && arena_late_prizes()) hangar_autosave();   /* Champion's SP-ABS_Re, owed by older builds */
     return ok;
 }
 
@@ -2815,6 +2816,7 @@ int main(int argc, char **argv) {
     rogue_set_part_drawer(rogue_draw_part);
     arena_init(dir, &g_hangar, &g_catalog, g_part_names);
     if (!g_settings.autosave) arena_from_save();   /* auto save off: the ranks as last saved */
+    if (arena_late_prizes()) hangar_autosave();       /* Champion's SP-ABS_Re, owed by older builds */
     arena_set_ac_drawer(rogue_draw_ac);
     arena_set_profile_drawer(arena_draw_profile_ac);
     arena_set_paint_drawer(arena_draw_profile_paint);
