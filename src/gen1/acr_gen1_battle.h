@@ -75,6 +75,9 @@ typedef struct acr_gen1_weapon {
     uint8_t  aim_table;
     uint8_t  aim_y;
     uint8_t  mount;         /* ACR_GEN1_MOUNT_*: which part the shots leave from */
+    /* Where it came from (2026-12-03, AI pilot training: habits are kept per
+     * weapon): its slot (acr_gen1_slot; 0 = not known) and part number. */
+    uint8_t  slot, part;
     /* Online (2026-11-30): where this weapon fires from, measured once on
      * the AC's standing model at the match start (the same on both PCs),
      * used when the drawn muzzle (fighter muzzle_set) isn't fed in. The

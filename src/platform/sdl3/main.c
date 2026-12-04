@@ -67,6 +67,7 @@
 #include "ranker.h"
 #include "../../net/acr_replay.h"
 #include "mail.h"
+#include "ai_pilot.h"
 #include "music.h"
 #include "ambience.h"
 #include "battle_hud.h"
@@ -920,6 +921,7 @@ static int next_part(const char *dir, int parts[SLOT_COUNT], int slot, demo_ac *
 #define MODE_UPDATE     15   /* SETTINGS > UPDATES (Android, Windows, Linux) */
 #define MODE_TWO_GAP    16   /* two hubs: the frame between the hubs and a fight together (nothing shown) */
 #define MODE_MAIL       30   /* MISSION > MAIL: the inbox (mail.c) */
+#define MODE_AIPILOT    31   /* GARAGE > AI PILOT: AI pilot training (ai_pilot.c) */
 #define MODE_SAVES      17   /* SYSTEM > SAVE / LOAD: the save list (and player 2's save pick) */
 static int g_ai_mode = 0;
 static int g_was_fight;                  /* the last frame drawn was the fight (menu A latch) */
@@ -955,6 +957,7 @@ static int g_rank_ap[2];                 /* AP % at the end of the latest round,
 static int g_rank_ap_sum[2];             /* AP % left summed over the pair's rounds (a tie-break) */
 static long g_rank_steps;                /* steps run in this pair's fight */
 static uint16_t g_rank_opts0;            /* fighter 0's options this round */
+static acr_gen1_ai_profile g_rank_ai0;   /* fighter 0's pilot this round (fighter 1's is the arena fight's) */
 
 static void rank_add_pair(const char *a, const char *b) {
     if (g_rank_pairs >= RANK_MAX_PAIRS || !a[0] || !b[0]) return;
@@ -988,7 +991,7 @@ static int rank_prepare_round(void) {
          * first takes side 1 in rounds 1, 3, ...; each pilot's random
          * numbers come from its own build's code (rank_seed). */
         g_rank_swap = (g_rank_round & 1) ^ (SDL_strcasecmp(a, b) > 0);
-        if (arena_rank_prepare(g_rank_swap ? b : a, g_rank_swap ? a : b, g_rank_stage, &g_rank_opts0)) {
+        if (arena_rank_prepare(g_rank_swap ? b : a, g_rank_swap ? a : b, g_rank_stage, &g_rank_opts0, &g_rank_ai0)) {
             return 1;
         }
         printf("RANK-ERROR %s %s not in the community list\n", a, b);
@@ -1498,6 +1501,10 @@ static void save_path(char *out, size_t size) {
     save_init(g_save_slot);
     SDL_strlcpy(out, g_cur_save[g_save_slot], size);
 }
+/* AI pilot training keeps its data per save (ai_pilot.h): the save in the
+ * garage now, and save slot k's (0 player 1's, 1 player 2's). */
+static const char *aip_current_save(void) { save_init(g_save_slot); return g_cur_save[g_save_slot]; }
+static const char *aip_slot_save(int k) { k = k ? 1 : 0; save_init(k); return g_cur_save[k]; }
 
 /* A save file: the garage, then [missions], then the arena ranks after this line. */
 #define ARENA_MARK "\n# ---- arena ----\n"
@@ -2663,6 +2670,7 @@ int main(int argc, char **argv) {
     music_set_volume((float)g_settings.music_volume / 10.0f);
     menu_sound_polish();              /* the clicks' finish (rogue_sound.c) */
     mail_startup(update_build_number());   /* a new build: the update mail (no notice; MAIL glows) */
+    ai_pilot_bind(aip_current_save, aip_slot_save);
     if (disc_refreshed) mail_disc_update(disc_refreshed);   /* what the disc gave this build */
     sfx_set_volume((float)g_settings.fx_volume / 10.0f, (float)g_settings.menu_volume / 10.0f);
     rogue_init(dir, &g_catalog, g_part_names);
@@ -2684,6 +2692,8 @@ int main(int argc, char **argv) {
     update_ui uui;
     mail_ui mui;
     SDL_zero(mui);
+    ai_pilot_ui aui;
+    SDL_zero(aui);
     memset(&uui, 0, sizeof uui);
     int mode = g_direct_test ? 1 : 0;   /* MODE_GARAGE, MODE_FIGHT, the network screens, MODE_ROGUE, MODE_CONTROLS */
     garage_ui gui;
@@ -2788,6 +2798,7 @@ int main(int argc, char **argv) {
         settings_ui sui;
         update_ui uui;
         mail_ui mui;
+        ai_pilot_ui aui;
         save_list slist;
         partner_gate pgate;
         vs_pick vpick;
@@ -3146,7 +3157,7 @@ int main(int argc, char **argv) {
         #define HUB2_KEEP(sd_) do {                                                  \
                 hub2[sd_].mode = mode; hub2[sd_].gui = gui; hub2[sd_].gdata = gdata;  \
                 hub2[sd_].cui = cui; hub2[sd_].sui = sui; hub2[sd_].uui = uui;        \
-                hub2[sd_].mui = mui; hub2[sd_].slist = slist; hub2[sd_].pgate = pgate; \
+                hub2[sd_].mui = mui; hub2[sd_].aui = aui; hub2[sd_].slist = slist; hub2[sd_].pgate = pgate; \
                 hub2[sd_].vpick = vpick; hub2[sd_].shown_mode = hub2_shown_mode;      \
                 hub2[sd_].inv = hub_inv; hub2[sd_].mine = hub_mine;                   \
                 hub2[sd_].theirs = hub_theirs; hub2[sd_].theirs_have = hub_theirs_have; \
@@ -3156,7 +3167,7 @@ int main(int argc, char **argv) {
         #define HUB2_TAKE(sd_) do {                                                  \
                 mode = hub2[sd_].mode; gui = hub2[sd_].gui; gdata = hub2[sd_].gdata;  \
                 cui = hub2[sd_].cui; sui = hub2[sd_].sui; uui = hub2[sd_].uui;        \
-                mui = hub2[sd_].mui; slist = hub2[sd_].slist; pgate = hub2[sd_].pgate; \
+                mui = hub2[sd_].mui; aui = hub2[sd_].aui; slist = hub2[sd_].slist; pgate = hub2[sd_].pgate; \
                 vpick = hub2[sd_].vpick; hub2_shown_mode = hub2[sd_].shown_mode;      \
                 hub_inv = hub2[sd_].inv; hub_mine = hub2[sd_].mine;                   \
                 hub_theirs = hub2[sd_].theirs; hub_theirs_have = hub2[sd_].theirs_have; \
@@ -3373,6 +3384,13 @@ int main(int argc, char **argv) {
                 if (e.type == SDL_EVENT_KEY_DOWN) ga = key_action(e.key.scancode);
                 if (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) ga = button_action(e.gbutton.button);
                 if (mail_input(&mui, ga)) mode = 0;
+                continue;
+            }
+            if (mode == MODE_AIPILOT) {   /* GARAGE > AI PILOT */
+                garage_action ga = GA_NONE;
+                if (e.type == SDL_EVENT_KEY_DOWN) ga = key_action(e.key.scancode);
+                if (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) ga = button_action(e.gbutton.button);
+                if (ai_pilot_input(&aui, ga)) mode = 0;
                 continue;
             }
             if (mode == MODE_UPDATE) {   /* SETTINGS > UPDATES */
@@ -4107,6 +4125,7 @@ int main(int argc, char **argv) {
             if (!hub_coop && !(onf && onf->online) && (rogue_give_up || rogue_done || autowin)) {
                 autowin_at = 0;
                 const int res_ = autowin ? (SDL_strcmp(auto_, "lose") ? 1 : 2) : rogue_give_up || !round_over ? 2 : round_result;
+                if (autowin) ai_pilot_fight_forced_end(res_);   /* testing (ACR_AIPILOT_TEST): the switch's result counts */
                 const int was_arena_ = g_rogue_fight == 2, was_mission_ = g_rogue_fight == 3;
                 /* Split screen co-op: each player's own result on their own
                  * save. A player who quit failed / lost; their bill is from
@@ -4370,7 +4389,10 @@ int main(int argc, char **argv) {
                 SETUP_FIGHTERS();
                 if (g_split_coop) SPLIT_COOP_AI();
                 for (int k_ = 0; rank_start_ && k_ < 2; ++k_) {   /* rankings: each pilot's own random numbers */
-                    const acr_gen1_ai_profile p_ = ai_profile(g_ai_mode);
+                    /* ... and each entry its own pilot (2026-12-03): a trained one,
+                     * or the balanced hard brain as before (fighter 1's is the
+                     * arena fight's, ai_profile(AI_ROGUE)) */
+                    const acr_gen1_ai_profile p_ = k_ == 0 ? g_rank_ai0 : ai_profile(g_ai_mode);
                     acr_gen1_ai_init(&g_ai[k_], &p_, rank_seed(k_));
                 }
                 if (rank_start_) {   /* a clean start, as online play's: nothing left over from the last fight */
@@ -4767,6 +4789,11 @@ int main(int argc, char **argv) {
             if (d == GA_NONE) d = script_action();
             if (mail_input(&mui, d)) mode = 0;
         }
+        if (mode == MODE_AIPILOT) {
+            garage_action d = pad_direction(pads[0], SDL_GetTicks());
+            if (d == GA_NONE) d = script_action();
+            if (ai_pilot_input(&aui, d)) mode = 0;
+        }
         if (missions_take_save()) hangar_autosave();   /* MoA: a mail read or arrived, the end of the game */
         if (mode == MODE_MAIL) {
             int pw = 0, ph = 0;
@@ -4775,6 +4802,14 @@ int main(int argc, char **argv) {
             acr_render_begin(pw, ph, 18, 22, 28);
             g_screen_pw = pw; g_screen_ph = ph;   /* the Community Arena thread's AC pictures */
             mail_draw(&mui, acr_render_hud(0, 0, pw, ph));
+            MENU_PRESENT();
+        }
+        if (mode == MODE_AIPILOT) {
+            int pw = 0, ph = 0;
+            SDL_GetWindowSizeInPixels(window, &pw, &ph);
+            if (pw < 1 || ph < 1) { SDL_Delay(10); continue; }
+            acr_render_begin(pw, ph, 18, 22, 28);
+            ai_pilot_draw(&aui, acr_render_hud(0, 0, pw, ph));
             MENU_PRESENT();
         }
         if (mode == MODE_UPDATE) {
@@ -4885,6 +4920,7 @@ int main(int argc, char **argv) {
             }
             if (gcmd == GC_MISSIONS) { missions_open(); mode = MODE_MISSIONS; }
             if (gcmd == GC_MAIL) { missions_mail_check(); mail_open(&mui); mode = MODE_MAIL; }
+            if (gcmd == GC_AI_PILOT) { ai_pilot_open(&aui); mode = MODE_AIPILOT; }
             if (gcmd == GC_CONTROLS) { controls_open(&cui); mode = MODE_CONTROLS; }
             if (gcmd == GC_VIDEO || gcmd == GC_AUDIO || gcmd == GC_AI) {
                 settings_open(&sui, gcmd == GC_AI ? SETTINGS_PAGE_AI : gcmd == GC_AUDIO);
@@ -6011,6 +6047,21 @@ int main(int argc, char **argv) {
                 const uint32_t f = net_rb.frame - 1;
                 acr_gen1_actions unused;
                 acr_rb_unpack(net_rb.pad[me][f % ACR_RB_RING], &g_in[me], &unused);
+                {   /* AI pilot training: your own controls, once a frame (online
+                     * the match steps under rollback; this is the latest step) */
+                    static uint32_t aip_frame_;
+                    if (net_rb.frame < aip_frame_) aip_frame_ = 0;   /* a new match */
+                    const uint32_t ran_ = net_rb.frame - aip_frame_;
+                    aip_frame_ = net_rb.frame;
+                    if (ran_ && ai_pilot_recording(me)) {
+                        static acr_gen1_input ain_[ACR_GEN1_MAX_FIGHTERS];
+                        static acr_gen1_actions aact_[ACR_GEN1_MAX_FIGHTERS];
+                        SDL_zero(ain_); SDL_zero(aact_);
+                        ain_[me] = g_in[me]; aact_[me] = unused;
+                        ai_pilot_fight_step(&battle, ain_, aact_, (int)(ran_ > 8 ? 8 : ran_) * battle.step_ms,
+                                            !round_over && live_ms >= ACR_GEN1_READY_MS, g_stage_on ? g_stage.half : ARENA);
+                    }
+                }
                 acr_rb_unpack(net_rb.used[f % ACR_RB_RING], &g_in[1 - me], &unused);
                 for (int k = 2; k < acr_gen1_battle_fighters(&battle); ++k) g_in[k] = net_rb.cur.shown_in[k];
             }
@@ -6115,6 +6166,8 @@ int main(int argc, char **argv) {
                     in2[1].move = in2[1].turn = in2[1].strafe = 0;
                     in2[1].boost = in2[1].boost_tapped = in2[1].cruise = 0;
                 } else g_gen2_link.synced = 0;   /* back on: start from where Gen 1 left it */
+                /* AI pilot training: what the player saw and pressed (ai_pilot.h) */
+                ai_pilot_fight_step(&battle, in2, act, battle.step_ms, !(round_over || ready_), g_stage_on ? g_stage.half : ARENA);
                 acr_gen1_battle_step(&battle, in2, act);
                 if (g_rank) ++g_rank_steps;
                 if (g_gen2_link_live)
@@ -6326,6 +6379,39 @@ int main(int argc, char **argv) {
         refresh_model(1, dir, parts2, ac_data[1].model);
         for (int k = 2; k < acr_gen1_battle_fighters(&battle); ++k) refresh_model(k, dir, parts_ai[k - 2], ac_data[k].model);
         const int nf = acr_gen1_battle_fighters(&battle);
+        if (mode == 1) {   /* AI pilot training: is this fight recorded, and for whom (ai_pilot.h) */
+            aip_frame af_;
+            SDL_zero(af_);
+            if (!g_rank && !g_autopilot && !battle.mission.map && !battle.mission.own) {
+                const int ak_ = arena_fight_kind();
+                const int arena_kind_ = ak_ == 2 ? ACR_GEN1_REC_COMMUNITY : ak_ == 3 ? ACR_GEN1_REC_EX : ACR_GEN1_REC_ARENA;
+                if (g_rogue_fight == 2) af_.kind = arena_kind_;                  /* the Arena (solo, split screen or online co-op) */
+                else if (!g_rogue_fight && (g_split_vs || (g_net && two_players))) af_.kind = ACR_GEN1_REC_VS;   /* versus */
+            }
+            if (af_.kind) {
+                /* fighter 0 is the save in the garage; split screen's other
+                 * human (versus, or the co-op partner) is fighter 1 on the
+                 * other save; online, only your own fighter */
+                const int other_human_ = !g_net && two_players && (g_split_vs || g_split_coop);
+                af_.seats = g_net ? 1 : other_human_ ? 2 : 1;
+                af_.fighter[0] = g_net ? net_info.local : 0;
+                af_.player[0] = g_save_slot;
+                af_.fighter[1] = 1;
+                af_.player[1] = !g_save_slot;
+                for (int i_ = 0; i_ < af_.seats; ++i_) {
+                    const int k_ = af_.fighter[i_];
+                    const int *src_ = k_ == 0 ? parts : parts2;
+                    for (int s_ = 0; s_ < SLOT_COUNT; ++s_) af_.parts[i_][s_] = (uint8_t)(src_[s_] < 0 ? 255 : src_[s_]);
+                    af_.options[i_] = g_net || i_ == 0 ? g_hangar.options : g_hangar2.options;   /* (each save's own garage) */
+                    af_.left[i_] = !g_net && g_split_left[k_ < 2 ? k_ : 0];
+                }
+                af_.round_over = round_over;
+                af_.result = round_result;
+                af_.live_ms = live_ms;
+                af_.b = &battle;
+            }
+            ai_pilot_fight_frame(&af_);
+        }
         const int split_only = mode == 1 ? split_only_view() : -1;   /* split screen: one left, the other full screen */
         const int views = split_only >= 0 ? 1 : two_players && !g_net ? 2 : 1;
         {   /* weapon effects: once a frame, watching the fight from outside */
@@ -6928,6 +7014,7 @@ int main(int argc, char **argv) {
                 }
                 /* REC: only while a replay is captured, and never in missions. */
                 hs.recording = g_replay_capturing && g_rogue_fight != 3 && !battle.mission.map && !battle.mission.own;
+                if (ai_pilot_recording(view)) hs.recording = 1;   /* AI pilot training (ai_pilot.h) */
                 hs.ac_name = g_net ? net_info.name[view] : view == 0 || !two_players ? g_hangar.ac_name : "";
                 hs.time_ms = (two_players || g_ai_mode) && g_round_clock ? (int)round_ms : -1;
                 battle_hud_draw(&hs, g_vw, g_hud_frame);

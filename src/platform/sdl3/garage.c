@@ -5,6 +5,7 @@
 #include "arena.h"
 #include "emblem.h"
 #include "net_relay.h"
+#include "ai_pilot.h"
 #include "../../gen1/acr_gen1_arena.h"
 
 #include <SDL3/SDL.h>
@@ -39,6 +40,8 @@ enum {
     M_VERSUS, M_DISCONNECT,   /* MULTIPLAYER while linked to a partner (multiplayer step 3) */
     M_JOIN_PARTNER,           /* ... while the partner's offer is open: READY on it */
     M_P2_SCREEN, M_P2_SOUND,  /* ... split screen: player 2's monitor, the sound split (step 5) */
+    M_AI_PILOT,               /* GARAGE > AI PILOT (AI pilot training, 2026-12-03; ai_pilot.h) */
+    M_AI_TRAINING,            /* SYSTEM > AI PILOT TRAINING: ON / OFF (once the player has answered) */
     M_COUNT
 };
 static const char *const k_menu[M_COUNT] = {
@@ -50,7 +53,8 @@ static const char *const k_menu[M_COUNT] = {
     "AUTO SAVE",
     "VERSUS", "DISCONNECT",
     "JOIN PARTNER",
-    "SCREENS", "SOUND"
+    "SCREENS", "SOUND",
+    "AI PILOT", "AI PILOT TRAINING"
 };
 /* An entry's name as shown: AUTO SAVE carries its setting. */
 static char g_pin_name[64];   /* garage_set_partner_pin: the MULTIPLAYER column's pinned row */
@@ -62,6 +66,7 @@ static const char *menu_name(int id) {
     if (id == M_P2_SCREEN && g_out_name[0][0]) return g_out_name[0];
     if (id == M_P2_SOUND && g_out_name[1][0]) return g_out_name[1];
     if (id == M_AUTOSAVE) return g_settings.autosave ? "AUTO SAVE: ON" : "AUTO SAVE: OFF";
+    if (id == M_AI_TRAINING) return ai_pilot_state() == AIP_ON ? "AI PILOT TRAINING: ON" : "AI PILOT TRAINING: OFF";
     return k_menu[id];
 }
 /* Auto save off and the game has changes the save file doesn't (main.c). */
@@ -101,6 +106,8 @@ static const char *const k_menu_info[M_COUNT][2] = {
     [M_MISSIONS] = { "CONTRACTS FROM RAVEN NET.", "" },
     [M_MAIL] = { "MESSAGES FROM RAVEN NET:", "UPDATES AND NEWS." },
     [M_AUTOSAVE] = { "ON: THE GAME SAVES BY ITSELF.", "OFF: ONLY SAVE WRITES YOUR SAVE." },
+    [M_AI_PILOT] = { "AN AI PILOT THAT FIGHTS LIKE YOU,", "TRAINED ON YOUR VERSUS AND ARENA FIGHTS." },
+    [M_AI_TRAINING] = { "ON: YOUR VERSUS AND ARENA FIGHTS", "TRAIN YOUR AI PILOT (GARAGE > AI PILOT)." },
 };
 /* The hangar menu's columns, left to right; GARAGE is in focus at the start. */
 enum { X_SYSTEM, X_DATA, X_VERSUS, X_ARENA, X_GARAGE, X_MISSION, X_COLS };
@@ -160,7 +167,23 @@ void garage_set_split_outputs(int on, const char *screen_name, const char *scree
         SDL_strlcpy(g_out_info[k][1], v[k][2] ? v[k][2] : "", sizeof g_out_info[k][1]);
     }
 }
+/* AI pilot training (2026-12-03): GARAGE > AI PILOT unless the player said
+ * NO THANKS; SYSTEM > AI PILOT TRAINING once they answered either way. */
+static const int *col_with_ai(int col) {
+    static int list[X_ROWS_MAX + 1];
+    const int st = ai_pilot_state();
+    const int add = col == X_GARAGE ? (st != AIP_DECLINED ? M_AI_PILOT : -1)
+                  : col == X_SYSTEM ? (st != AIP_UNASKED ? M_AI_TRAINING : -1) : -1;
+    if (add < 0) return k_col_items[col];
+    int n = 0;
+    for (; n < X_ROWS_MAX - 1 && k_col_items[col][n] >= 0; ++n) list[n] = k_col_items[col][n];
+    if (col == X_SYSTEM && n && list[n - 1] == M_QUIT) { list[n - 1] = add; list[n++] = M_QUIT; }   /* EXIT GAME stays last */
+    else list[n++] = add;
+    list[n] = -1;
+    return list;
+}
 static const int *col_list(int col) {
+    if (col == X_GARAGE || col == X_SYSTEM) return col_with_ai(col);
     if (col != X_VERSUS || !g_linked) return k_col_items[col];
     if (g_split_rows) return g_partner_offer ? k_col_split_offer : k_col_split;
     return g_partner_offer ? k_col_linked_offer : k_col_linked;
@@ -529,6 +552,8 @@ static garage_command choose(garage_ui *ui, garage_data *d, int id, int *err) {
         case M_UPDATES: return GC_UPDATES;
         case M_REIMPORT: return GC_REIMPORT;
         case M_SAVE: return GC_SAVE;
+        case M_AI_PILOT: return GC_AI_PILOT;
+        case M_AI_TRAINING: ai_pilot_settings_toggle(); return GC_NONE;   /* (its own file, saved at once) */
         case M_AUTOSAVE:   /* A flips it; main.c saves at once when it goes on */
             g_settings.autosave = !g_settings.autosave;
             settings_save();

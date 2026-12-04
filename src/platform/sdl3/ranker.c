@@ -175,6 +175,22 @@ static void start_fights(const char *list_text) {
     acr_gen1_rank_cache_read(&g_cache, old, &k_key);
     SDL_free(old);
     acr_gen1_rank_prune(&g_cache, (const char (*)[ACR_GEN1_RANK_CODE])R.codes, R.builds);
+    {   /* an entry changed under its code (a re-submitted AI pilot): fought again */
+        static uint32_t fps[ACR_GEN1_RANK_BUILDS];
+        static char fp_text[ACR_GEN1_RANK_BUILDS * 32];
+        path(p, sizeof p, "builds.txt");
+        char *was = (char *)SDL_LoadFile(p, NULL);
+        for (int i = 0; i < R.builds; ++i) {
+            fps[i] = arena_rank_fp(i);
+            if (acr_gen1_rank_changed(was, R.codes[i], fps[i])) {
+                SDL_Log("ranker: %s changed since the last run: its fights again", R.codes[i]);
+                acr_gen1_rank_forget(&g_cache, R.codes[i]);
+            }
+        }
+        SDL_free(was);
+        const size_t n = acr_gen1_rank_fps_write((const char (*)[ACR_GEN1_RANK_CODE])R.codes, fps, R.builds, fp_text, sizeof fp_text);
+        if (n < sizeof fp_text) SDL_SaveFile(p, fp_text, n);
+    }
     save_results();
     R.missing = acr_gen1_rank_missing(&g_cache, (const char (*)[ACR_GEN1_RANK_CODE])R.codes, R.builds,
                                       g_pairs, ACR_GEN1_RANK_RESULTS);

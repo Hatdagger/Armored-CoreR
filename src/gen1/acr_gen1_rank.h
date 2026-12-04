@@ -62,6 +62,16 @@ size_t acr_gen1_rank_cache_write(const acr_gen1_rank_cache *c, char *buf, size_t
  * builds leave). */
 void acr_gen1_rank_prune(acr_gen1_rank_cache *c, const char (*codes)[ACR_GEN1_RANK_CODE], int n);
 
+/* Re-submissions (2026-12-03): an entry can change under the same code (a
+ * player's new AI pilot entry replaces the old one and keeps its code).
+ * The ranker keeps each code's fingerprint (the entry's text) in a file of
+ * "CODE HEX" lines; a code whose fingerprint changed loses its results and
+ * is fought again. acr_gen1_rank_changed: 1 if `code` is in `old_list`
+ * with another fingerprint (not there: 0). */
+void   acr_gen1_rank_forget(acr_gen1_rank_cache *c, const char *code);
+int    acr_gen1_rank_changed(const char *old_list, const char *code, uint32_t fp);
+size_t acr_gen1_rank_fps_write(const char (*codes)[ACR_GEN1_RANK_CODE], const uint32_t *fps, int n, char *buf, size_t size);
+
 /* The pairs among `codes` with no result yet, a before b, at most `max`.
  * Returns how many. */
 int acr_gen1_rank_missing(const acr_gen1_rank_cache *c, const char (*codes)[ACR_GEN1_RANK_CODE], int n,

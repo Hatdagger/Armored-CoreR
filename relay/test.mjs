@@ -2,6 +2,7 @@
 import worker from './worker.js';
 import { localD1 } from './d1_local.mjs';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 
 const env = { DB: localD1(), ADMIN_KEY: 'owner-secret-1234567890' };
 async function call(method, path, { body, key, ip = '1.1.1.1' } = {}) {
@@ -230,5 +231,79 @@ ok((await adm('GET', 'builds/' + rn)).j.renamed.was_ac === 'SOMETHING RUDE', 'se
 r = await call('POST', '/v1/builds', { body: named('7777777777777777', 9, 'RUDE AGAIN', 'NAUGHTY'), ip: '50.0.0.1' });
 got = (await call('GET', '/v1/builds/' + rn)).text;
 ok(kv(r.text).code === rn && got.includes('"THIRD"') && !got.includes('RUDE AGAIN'), "player's re-upload keeps the owner's names");
+
+// ---- Community Arena entries (AI pilot training, docs/AI-PILOT.md) ----
+// The fixture is what the game writes (tests/test_gen1_community.c checks it).
+const entryText = readFileSync(new URL('./fixtures/arena-entry.txt', import.meta.url), 'utf8');
+await adm('POST', 'settings', { body: JSON.stringify({ approval: 0, report_limit: 3, words: (await adm('GET', 'settings')).j.default_words }) });
+const withPlayer = (t, pl) => t.replace(/^player\s*=.*$/m, `player     = "${pl}"`);
+const setNum = (t, k, v) => t.replace(new RegExp('^' + k + ' = -?\\d+$', 'm'), `${k} = ${v}`);
+let ipN = 0;
+const arena = (t) => call('POST', '/v1/arena', { body: t, ip: `60.0.${(ipN >> 8) & 255}.${ipN++ & 255}` });
+// A player with older shared builds in the arena...
+const oldShare = kv((await call('POST', '/v1/builds', { body: named('abcdefabcdefabcd', 501, 'OLD SHARED'), ip: '61.0.0.1' })).text).code;
+ok((await listCodes()).includes(oldShare), 'shared build in the arena');
+// ...submits an AI pilot entry.
+const ae = withPlayer(entryText, 'abcdefabcdefabcd');
+r = await arena(ae);
+ok(r.status === 200 && /^[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}$/.test(kv(r.text).code) && !kv(r.text).replaced, 'arena entry: new code');
+const ac1 = kv(r.text).code;
+let lc = await listCodes();
+ok(lc.includes(ac1) && !lc.includes(oldShare), "the player's entry stands for them: their shared build leaves the arena");
+ok((await call('GET', '/v1/builds/' + oldShare)).status === 200, '... but its share code still imports');
+ok((await call('GET', '/v1/builds/' + ac1)).status === 404, 'an AI pilot entry has no share code');
+let pubList = (await call('GET', '/v1/community')).text;
+const myEntry = pubList.split('%%\n').find((e) => e.includes('code=' + ac1));
+ok(myEntry && myEntry.includes('ACRARENA 1') && myEntry.includes('[pilot]') && myEntry.includes('ACRBUILD 1') && !/player\s*=/.test(myEntry), 'listed whole, no player id');
+// One per player: a new entry replaces it (same code), even with another build.
+r = await arena(setNum(setNum(ae, 'fights', 14), 'id        ', 777).replace('dist = 3300', 'dist = 3500'));
+ok(kv(r.text).code === ac1 && kv(r.text).replaced === '1', 'one per player: replaced, same code');
+pubList = (await call('GET', '/v1/community')).text;
+ok(pubList.includes('fights = 14') && pubList.includes('dist = 3500') && !pubList.includes('fights = 12'), 'the new entry is served');
+ok((await listCodes()).filter((c) => c === ac1).length === 1, 'listed once');
+// Another player: their own entry. A player's shared upload doesn't replace their entry.
+r = await arena(withPlayer(entryText, '9999aaaa9999aaaa'));
+ok(r.status === 200 && kv(r.text).code !== ac1, 'another player: another entry');
+r = await call('POST', '/v1/builds', { body: named('abcdefabcdefabcd', 42, 'SHARED LATER'), ip: '61.0.0.2' });
+ok(r.status === 200 && kv(r.text).code !== ac1 && !(await listCodes()).includes(kv(r.text).code), 'a shared build after an entry: importable, not in the arena');
+// Refusals.
+r = await arena(setNum(ae, 'fights', 9));
+ok(r.status === 403 && r.text.includes('not enough fights'), 'under 10 fights: refused');
+ok((await arena(ae.replace(/^fights = .*\n/m, ''))).status === 400, 'no fight count: refused');
+ok((await arena(ae.replace('ACRARENA 1', 'ACRARENA 2'))).status === 400, 'unknown entry format');
+ok((await arena(ae.replace('pilot_format = 1', 'pilot_format = 2'))).status === 400, 'unknown pilot format');
+ok((await arena(ae.replace('phrase_format = 0', 'phrase_format = 5'))).status === 400, 'unknown phrase format');
+ok((await arena(ae.replace('phrases = []', 'phrases = [3, 9]'))).status === 400, 'profile lines before the phrase lists exist');
+ok((await arena(ae.replace(/^player.*\n/m, ''))).status === 400, 'no player id');
+ok((await arena(ae.replace(/^react_ms = .*\n/m, ''))).status === 400, 'a pilot number missing');
+ok((await arena(ae.replace('weapon_hand = [1, 2600, 12, 75]', 'weapon_hand = [1, 2600, 99, 75]'))).status === 400, 'weapon habit out of range');
+ok((await arena(ae.slice(0, ae.indexOf('ACRBUILD')))).status === 400, 'no build');
+ok((await arena('ACRARENA 1\n' + 'x'.repeat(9000))).status === 413, 'too big');
+ok((await call('POST', '/v1/builds', { body: ae })).status === 400, 'an entry is not a shared build');
+ok((await arena(ae.replace('PILOT AC', 'FUCK AC'))).status === 403, 'word filter on entries');
+// Every pilot number's range is the game's (src/gen1/acr_gen1_pilot.c): one past each end refused, each end taken.
+const cfields = [...readFileSync(new URL('../src/gen1/acr_gen1_pilot.c', import.meta.url), 'utf8')
+  .matchAll(/F\((\w+), (-?\d+), (-?\d+)\)/g)].map((m) => [m[1], +m[2], +m[3]]);
+ok(cfields.length === 59, "the game's 59 pilot numbers found");
+let rangesOk = true;
+for (const [k, lo, hi] of cfields) {
+  const t = withPlayer(entryText, '5555bbbb5555bbbb');
+  const s = async (v) => (await arena(setNum(t, k, v))).status;
+  if (await s(lo - 1) !== 400 || await s(hi + 1) !== 400 || await s(lo) !== 200 || await s(hi) !== 200) { rangesOk = false; console.log('range differs:', k, lo, hi); }
+}
+ok(rangesOk, "the relay's pilot ranges are the game's");
+// The owner's page: entries marked, rename / take down work as for builds.
+a = (await adm('GET', 'builds/' + ac1)).j;
+ok(a.kind === 'arena' && a.fights === 14, 'admin sees an AI PILOT entry and its fights');
+r = await adm('POST', `builds/${ac1}/rename`, { body: JSON.stringify({ ac: 'CLEAN AC', pilot: 'CLEAN PILOT' }) });
+ok(r.j.ok === 1 && (await call('GET', '/v1/community')).text.includes('CLEAN PILOT'), 'rename an entry');
+r = await arena(ae);
+ok(kv(r.text).code === ac1 && (await call('GET', '/v1/community')).text.includes('CLEAN PILOT'), "re-submit keeps the owner's names");
+await adm('POST', `builds/${ac1}/hide`);
+ok(!(await listCodes()).includes(ac1), 'owner takes an entry down');
+r = await arena(ae);
+ok(kv(r.text).code === ac1 && !(await listCodes()).includes(ac1), 'a re-submitted entry the owner took down stays down');
+// The game's own reader still takes the list (shared builds and entries together).
+ok((await call('GET', '/v1/community')).text.split('%%\n').every((e) => !e.trim() || e.includes('ACRBUILD 1')), 'every entry still carries its build for older games');
 
 console.log(`relay: all ${checks} checks pass`);

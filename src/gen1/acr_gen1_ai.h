@@ -35,6 +35,7 @@
 #include <stdint.h>
 
 #include "acr_gen1_battle.h"
+#include "acr_gen1_pilot.h"
 
 /* The editor's rows, in its order (REBEL POINT, the Human PLUS level, is
  * kept apart). Range: 0 short, 50 mid, 100 long. */
@@ -96,6 +97,12 @@ typedef struct acr_gen1_ai_profile {
      * the original brain's record (from the opponent's file). */
     uint8_t brain;
     acr_gen1_ai_orig_record rec;
+    /* The hard (utility) brain's numbers (AI pilot training, 2026-12-03;
+     * acr_gen1_pilot.h). pilot.present 0: made from the sliders and skill
+     * above when the pilot starts, so it plays exactly as the sliders
+     * always did. A player's trained pilot (a Community Arena entry) sets
+     * it. The original brain doesn't read it. */
+    acr_gen1_pilot pilot;
 } acr_gen1_ai_profile;
 
 /* The original brain's records. Phantasma: 60 bytes, Master of Arena: 36
@@ -167,6 +174,9 @@ typedef struct acr_gen1_ai_view {
      * and never fired them; community build PILLBOX). */
     uint8_t  straight[ACR_GEN1_MAX_WEAPONS];
     uint8_t  in_line;
+    /* Each weapon's slot (acr_gen1_slot, 0 not known) and part number: a
+     * trained pilot's per-weapon habits (acr_gen1_pilot.h). */
+    uint8_t  slot[ACR_GEN1_MAX_WEAPONS], part[ACR_GEN1_MAX_WEAPONS];
     uint8_t  locked, locks, volley, swinging;
     /* Target */
     uint8_t  target_alive;
@@ -191,7 +201,7 @@ typedef struct acr_gen1_ai_view {
      * and AP; our own guns' shot speed (world units a tick, 0 = none). */
     int32_t  tx, ty, tz, tvx, tvy, tvz;
     uint16_t tyaw;
-    int32_t  target_range, target_ap;
+    int32_t  target_range, target_ap, target_ap_max;
     int32_t  shot_speed[ACR_GEN1_MAX_WEAPONS];
     /* The nearest missile flying at us (missiles_in > 0): where it is,
      * world units, and its heading. */
@@ -230,6 +240,16 @@ typedef struct acr_gen1_ai {
     int32_t  last_ap;
     int32_t  hurt_ms;         /* since the latest hit taken */
     uint8_t  prev_boost;
+    /* The pilot it flies (the profile's, or made from its sliders) and the
+     * habits the sliders never had (acr_gen1_pilot.h). Not in the match
+     * hash: they follow from the profile and the battle. */
+    acr_gen1_pilot pl;
+    int32_t  live_ms;         /* since its first step with a live target (the opening) */
+    int32_t  missile_ms;      /* missiles flying at it this long */
+    int32_t  box_ms;          /* the target in the lock box this long */
+    uint8_t  overdrain;       /* this boost runs on until the energy is gone */
+    uint8_t  holding;         /* in cover: staying put */
+    uint8_t  wasting;         /* firing with the target out of reach (a habit) */
     /* The original brain (acr_gen1_ai_orig.c); unused by the utility one. */
     uint8_t  brain;           /* resolved at init: ORIGINAL or UTILITY */
     struct acr_gen1_ai_orig {

@@ -194,7 +194,6 @@ static uint16_t angle_of(int64_t s, int64_t c) {
 }
 
 static int32_t iabs(int32_t v) { return v < 0 ? -v : v; }
-static int32_t lerp100(int32_t a, int32_t b, int t) { return a + (b - a) * t / 100; }
 
 /* ---- what the pilot sees ------------------------------------------------ */
 
@@ -232,6 +231,8 @@ void acr_gen1_ai_look(const acr_gen1_battle *b, int me, int32_t arena_half, acr_
         v->stance[k] = w->stance;
         v->max_locks[k] = w->max_locks ? w->max_locks : 1;
         v->straight[k] = (uint8_t)(w->kind == ACR_GEN1_GUN && (w->straight || (!w->box_w && !w->box_h)));
+        v->slot[k] = w->slot;
+        v->part[k] = w->part;
         if (w->kind == ACR_GEN1_BLADE) { v->blade = (int8_t)k; v->blade_drain = w->charge_drain; }
     }
     if (f->weapons && f->current < f->weapons) {
@@ -293,6 +294,7 @@ void acr_gen1_ai_look(const acr_gen1_battle *b, int me, int32_t arena_half, acr_
     v->tvx = o->vx; v->tvy = o->vy; v->tvz = o->vz;
     v->tyaw = o->yaw;
     v->target_ap = t->ap;
+    v->target_ap_max = t->ap_max;
     v->target_range = 4000;                       /* ai.md 5 +0x236: 4000 with none */
     if (ti >= 0 && t->weapons && t->current < t->weapons) {
         const acr_gen1_weapon *w = &t->weapon[t->current];
@@ -414,28 +416,63 @@ void acr_gen1_ai_init(acr_gen1_ai *ai, const acr_gen1_ai_profile *p, uint32_t se
     ai->strafe = (int8_t)(rnd(ai, 2) ? 1 : -1);
     ai->brain = (uint8_t)(p->brain == ACR_GEN1_BRAIN_ORIGINAL || p->brain == ACR_GEN1_BRAIN_UTILITY
                           ? p->brain : g_brain_option);
+    /* The numbers the utility brain decides with: a trained pilot's, or the
+     * ones its sliders always meant (the same play as before pilots). */
+    if (p->pilot.present) { ai->pl = p->pilot; acr_gen1_pilot_clamp(&ai->pl); }
+    else acr_gen1_pilot_from_sliders(&ai->pl, p->slider, p->skill);
     if (ai->brain == ACR_GEN1_BRAIN_ORIGINAL) acr_gen1_ai_orig_init(ai);
 }
 
-/* How far the pilot likes to fight, world units: the RANGE slider from
- * blade reach (an AC with a blade) to long range, held inside the weapon's
- * reach. */
+/* A trained pilot's habits with weapon `k` (NULL: none; habits learned on
+ * another part don't apply). */
+static const acr_gen1_pilot_weapon *habit(const acr_gen1_ai *ai, const acr_gen1_ai_view *v, int k) {
+    if (k < 0 || k >= v->weapons) return NULL;
+    const int ws = acr_gen1_pilot_weapon_slot(v->slot[k]);
+    if (ws < 0) return NULL;
+    const acr_gen1_pilot_weapon *h = &ai->pl.weapon[ws];
+    return h->on && h->part == v->part[k] ? h : NULL;
+}
+
+/* The AP standing: 1 ahead, -1 behind, 0 even (10 % of the whole either way). */
+static int standing(const acr_gen1_ai_view *v) {
+    if (v->ap_max <= 0 || v->target_ap_max <= 0) return 0;
+    const int mine = (int)((int64_t)(v->ap > 0 ? v->ap : 0) * 100 / v->ap_max);
+    const int theirs = (int)((int64_t)(v->target_ap > 0 ? v->target_ap : 0) * 100 / v->target_ap_max);
+    return mine - theirs > 10 ? 1 : mine - theirs < -10 ? -1 : 0;
+}
+
+/* Below the pilot's retreat line (a habit; off for slider pilots). */
+static int retreating(const acr_gen1_ai *ai, const acr_gen1_ai_view *v) {
+    return ai->pl.retreat_ap && v->ap_max > 0 && (int)((int64_t)(v->ap > 0 ? v->ap : 0) * 100 / v->ap_max) < ai->pl.retreat_ap;
+}
+
+/* How far the pilot likes to fight, world units: its distance (the RANGE
+ * slider's, from blade reach with a blade to long range), or the one it
+ * keeps with this weapon, held inside the weapon's reach. */
 static int32_t wanted_distance(const acr_gen1_ai *ai, const acr_gen1_ai_view *v, int wi) {
-    const int range = ai->prof.slider[ACR_GEN1_AI_RANGE];
-    const int close = v->blade >= 0 && ai->prof.slider[ACR_GEN1_AI_BLADE] >= 50 ? 450 : 900;
-    int32_t d = range <= 50 ? lerp100(close, 2400, range * 2) : lerp100(2400, 5200, (range - 50) * 2);
+    const acr_gen1_pilot *pl = &ai->pl;
+    int32_t d = v->blade >= 0 ? pl->dist_blade : pl->dist;
+    const acr_gen1_pilot_weapon *h = habit(ai, v, wi);
+    if (h && h->dist > 0) d = h->dist;
+    if (pl->ahead_push || pl->behind_push) {
+        const int st = standing(v);
+        if (st > 0) d += pl->ahead_push;
+        if (st < 0) d += pl->behind_push;
+    }
     if (wi >= 0 && v->kind[wi] != ACR_GEN1_BLADE && v->range[wi] > 0) {
         const int32_t reach = v->range[wi] * 4 / 5;
         if (d > reach) d = reach;
     }
+    if (retreating(ai, v)) d += pl->retreat_dist;   /* backing off, reach or not */
     return d < 300 ? 300 : d;
 }
 
 static int has_ammo(const acr_gen1_ai_view *v, int k) { return v->ammo[k] != 0; }
 
 /* Which gun or missile suits this distance: a score per weapon, the
- * sliders tilting it. */
+ * pilot's numbers tilting it. */
 static int choose_weapon(acr_gen1_ai *ai, const acr_gen1_ai_view *v) {
+    const acr_gen1_pilot *pl = &ai->pl;
     int best = -1, best_score = -1;
     for (int k = 0; k < v->weapons; ++k) {
         if (v->kind[k] == ACR_GEN1_BLADE || !has_ammo(v, k)) continue;
@@ -443,10 +480,10 @@ static int choose_weapon(acr_gen1_ai *ai, const acr_gen1_ai_view *v) {
         if (v->range[k] && v->dist > v->range[k]) score -= 40;
         if (v->kind[k] == ACR_GEN1_MISSILE) {
             score += v->dist > 1500 ? 20 : -20;
-            score += (ai->prof.slider[ACR_GEN1_AI_LOCK] - 50) / 3;
+            score += pl->missile_bias;
             if (v->target_height > 300) score += 10;      /* missiles chase a flyer */
         } else {
-            score += (ai->prof.slider[ACR_GEN1_AI_SHOOT] - 50) / 3;
+            score += pl->gun_bias;
             /* Rockets: no lock and no lead, so a gun that locks wins when
              * both reach; past rocket reach they're kept for closer in. */
             if (v->straight[k]) score -= v->dist > STRAIGHT_REACH ? 30 : 10;
@@ -455,25 +492,34 @@ static int choose_weapon(acr_gen1_ai *ai, const acr_gen1_ai_view *v) {
             /* A cannon pins the AC down: worth it far away and when not
              * pressed. */
             score += v->dist > 2500 ? 15 : -30;
-            score -= ai->prof.slider[ACR_GEN1_AI_AVOID] / 4;
+            score += pl->cannon_bias;
             if (ai->hurt_ms < 1500) score -= 25;
         }
-        if (k == v->current) score += 8;                  /* don't flit between weapons */
+        if (k == v->current) score += pl->stay_bonus;     /* don't flit between weapons */
+        const acr_gen1_pilot_weapon *h = habit(ai, v, k);
+        if (h) score += h->bias;
         if (score > best_score) { best_score = score; best = k; }
     }
     return best;
 }
 
+/* How keen to fire weapon `wi` (%): the weapon's own habit, else the
+ * pilot's for its kind. */
+static int keenness(const acr_gen1_ai *ai, const acr_gen1_ai_view *v, int wi, int kind_pct) {
+    const acr_gen1_pilot_weapon *h = habit(ai, v, wi);
+    return h && h->fire > 0 ? h->fire : kind_pct;
+}
+
 static void decide(acr_gen1_ai *ai, const acr_gen1_ai_view *v) {
-    const acr_gen1_ai_profile *p = &ai->prof;
-    const int avoid = p->slider[ACR_GEN1_AI_AVOID], fly = p->slider[ACR_GEN1_AI_FLY];
-    const int shoot = p->slider[ACR_GEN1_AI_SHOOT], lock = p->slider[ACR_GEN1_AI_LOCK];
-    const int skill = p->skill > 100 ? 100 : p->skill;
+    const acr_gen1_pilot *pl = &ai->pl;
+    /* (A pilot made from the sliders gives exactly the old formulas:
+     * acr_gen1_pilot_from_sliders. Calls to rnd stay in the same order, so
+     * the same seed plays the same fight.) */
 
     /* Reaction time 350 ms (skill 0) to 90 ms (100), with some spread. */
-    ai->think_ms = 350 - skill * 26 / 10 + rnd(ai, 80);
+    ai->think_ms = pl->react_ms + rnd(ai, pl->react_spread);
     /* Aim: off by up to 120 facing units (about 10 degrees) at skill 0. */
-    const int err = (100 - skill) * 12 / 10;
+    const int err = pl->aim_err;
     ai->aim_error = (int16_t)(err ? rnd(ai, err * 2 + 1) - err : 0);
     if (v->current < v->weapons && v->straight[v->current]) ai->aim_error /= 3;   /* rockets: aiming is all it has */
 
@@ -481,51 +527,66 @@ static void decide(acr_gen1_ai *ai, const acr_gen1_ai_view *v) {
     ai->want_weapon = (int8_t)choose_weapon(ai, v);
     const int wi = ai->want_weapon >= 0 ? ai->want_weapon : v->current;
     const int planted = v->stance[wi] && !v->human_plus && v->legs == ACR_GEN1_LEGS_TWO;
+    const int seen = v->in_box && ai->box_ms >= pl->sight_ms;   /* (sight_ms 0: as soon as it's in the box) */
 
     /* Distance */
     const int32_t want = wanted_distance(ai, v, wi);
-    const int32_t band = 250 + avoid * 4;
+    const int32_t band = pl->band;
     ai->move = (int8_t)(v->dist > want + band ? 1 : v->dist < want - band ? -1 : 0);
-    if (!ai->move && chance(ai, 25)) ai->move = (int8_t)(rnd(ai, 2) ? 1 : -1);   /* keep it lively */
+    if (!ai->move && chance(ai, pl->lively)) ai->move = (int8_t)(rnd(ai, 2) ? 1 : -1);   /* keep it lively */
 
     /* Side to side: more often and quicker the more it likes to dodge. */
     ai->strafe_ms -= ai->think_ms;
     if (ai->strafe_ms <= 0) {
-        if (chance(ai, 35 + avoid / 3)) ai->strafe = (int8_t)-ai->strafe;
-        ai->strafe_ms = 2600 - avoid * 18 + rnd(ai, 700);
+        if (chance(ai, pl->strafe_flip)) {
+            if (pl->strafe_right != 50) ai->strafe = (int8_t)(chance(ai, pl->strafe_right) ? 1 : -1);   /* a side it favours */
+            else ai->strafe = (int8_t)-ai->strafe;
+        }
+        ai->strafe_ms = pl->strafe_ms + rnd(ai, pl->strafe_spread);
     }
-    const int threatened = v->target_locked || v->missiles_in || v->target_swinging || ai->hurt_ms < 800;
+    const int threatened = v->target_locked || (v->missiles_in && ai->missile_ms >= pl->missile_react_ms) ||
+                           v->target_swinging || ai->hurt_ms < pl->hurt_ms;
 
     /* Booster: a dodge burst when threatened, a dash to close a long gap,
      * a jump to get above (FLY), all only with energy to spare. */
-    const int32_t reserve = v->energy_max * (15 + (100 - fly) / 4) / 100 +
-                            (v->blade >= 0 && p->slider[ACR_GEN1_AI_BLADE] >= 40 ? v->blade_drain : 0);
+    const int32_t reserve = v->energy_max * pl->reserve / 100 +
+                            (v->blade >= 0 && pl->reserve_blade ? v->blade_drain : 0);
     if (!ai->boost && !v->drained && v->energy > reserve + v->energy_max / 10) {
         int start = 0, hop = 0, ms = 0;
-        if (threatened && chance(ai, avoid * 7 / 10)) { start = 1; ms = 300 + rnd(ai, 400); hop = chance(ai, fly / 2); }
-        else if (v->dist > want + 1500 && chance(ai, 30 + fly / 3)) { start = 1; ms = 500 + rnd(ai, 600); }
-        else if (chance(ai, fly / 12)) { start = 1; hop = 1; ms = 300 + fly * 8 + rnd(ai, 300); }
-        else if (v->target_height > 400 && chance(ai, fly / 4)) { start = 1; hop = 1; ms = 600 + rnd(ai, 400); }
-        if (start && !planted) { ai->boost = 1; ai->boost_ms = ms; ai->hop = (uint8_t)hop; }
+        if (threatened && chance(ai, pl->dodge)) { start = 1; ms = pl->dodge_ms + rnd(ai, pl->dodge_spread); hop = chance(ai, pl->dodge_hop); }
+        else if (v->dist > want + pl->dash_gap && chance(ai, pl->dash)) { start = 1; ms = pl->dash_ms + rnd(ai, pl->dash_spread); }
+        else if (chance(ai, pl->hop)) { start = 1; hop = 1; ms = pl->hop_ms + rnd(ai, pl->hop_spread); }
+        else if (v->target_height > pl->chase_height && chance(ai, pl->chase_hop)) { start = 1; hop = 1; ms = pl->chase_ms + rnd(ai, pl->chase_spread); }
+        if (start && !planted) {
+            ai->boost = 1; ai->boost_ms = ms; ai->hop = (uint8_t)hop;
+            ai->overdrain = (uint8_t)(pl->overdrain && chance(ai, pl->overdrain));
+        }
     }
 
-    /* Trigger: SHOOT is how keen it is; LOCK how long it waits for a lock. */
+    /* Trigger: how keen it is, and how long it waits for a lock. */
     ai->fire = 0;
     ai->want_locks = 1;
     if (v->kind[wi] == ACR_GEN1_MISSILE) {
-        ai->want_locks = (uint8_t)(1 + (v->max_locks[wi] - 1) * lock / 100);
+        ai->want_locks = (uint8_t)(1 + (v->max_locks[wi] - 1) * pl->missile_locks / 100);
         if (v->ammo[wi] != 0xFFFF && ai->want_locks > v->ammo[wi]) ai->want_locks = (uint8_t)v->ammo[wi];
-        ai->fire = (uint8_t)(v->locks >= ai->want_locks && chance(ai, 40 + shoot * 6 / 10));
+        ai->fire = (uint8_t)(v->locks >= ai->want_locks && chance(ai, keenness(ai, v, wi, pl->fire_missile)));
     } else if (v->straight[wi]) {
         /* Rockets: nothing to lock; keen to fire whenever the line is on. */
-        ai->fire = (uint8_t)chance(ai, 30 + shoot * 7 / 10);
-    } else if (v->in_box) {
-        const int waits = chance(ai, lock);
-        ai->fire = (uint8_t)((v->locked || !waits) && chance(ai, 30 + shoot * 7 / 10));
+        ai->fire = (uint8_t)chance(ai, keenness(ai, v, wi, pl->fire_rocket));
+    } else if (seen) {
+        const int waits = chance(ai, pl->lock_wait);
+        ai->fire = (uint8_t)((v->locked || !waits) && chance(ai, keenness(ai, v, wi, pl->fire_gun)));
     }
+    /* A habit: shots with the target past the weapon's reach. */
+    ai->wasting = 0;
+    if (pl->waste && v->kind[wi] != ACR_GEN1_BLADE && v->range[wi] > 0 && v->dist > v->range[wi] && iabs(v->bearing) < 300)
+        ai->wasting = (uint8_t)chance(ai, pl->waste);
+    /* A habit: low on AP and out of sight, it may stay behind cover. */
+    ai->holding = 0;
+    if (pl->cover && retreating(ai, v) && v->blocked) ai->holding = (uint8_t)chance(ai, pl->cover);
     if (planted) {
         /* Plant for a few seconds, then move again. */
-        if (ai->plant_ms <= 0 && v->in_box && v->state == ACR_GEN1_GROUND && !threatened) ai->plant_ms = 1500 + rnd(ai, 1500);
+        if (ai->plant_ms <= 0 && seen && v->state == ACR_GEN1_GROUND && !threatened) ai->plant_ms = pl->plant_ms + rnd(ai, pl->plant_spread);
     }
 }
 
@@ -571,6 +632,10 @@ static void think_brain(acr_gen1_ai *ai, const acr_gen1_ai_view *v, int step_ms,
     if (ai->switch_ms > 0) ai->switch_ms -= step_ms;
     if (ai->blade_ms > 0) ai->blade_ms -= step_ms;
     if (ai->plant_ms > 0) ai->plant_ms -= step_ms;
+    /* how long missiles have been coming, and the target in the box (the
+     * pilot's reaction habits; nothing changes at 0) */
+    ai->missile_ms = v->missiles_in ? ai->missile_ms + step_ms : 0;
+    ai->box_ms = v->in_box ? ai->box_ms + step_ms : 0;
 
     if (!v->target_alive) {           /* won: stand and wait */
         ai->boost = 0;
@@ -581,9 +646,12 @@ static void think_brain(acr_gen1_ai *ai, const acr_gen1_ai_view *v, int step_ms,
     ai->think_ms -= step_ms;
     if (ai->think_ms <= 0) decide(ai, v);
 
-    const acr_gen1_ai_profile *p = &ai->prof;
+    const acr_gen1_pilot *pl = &ai->pl;
     const int wi = ai->want_weapon >= 0 ? ai->want_weapon : v->current;
     const int planted = ai->plant_ms > 0 && v->stance[wi] && !v->human_plus && v->legs == ACR_GEN1_LEGS_TWO;
+    const int seen = v->in_box && ai->box_ms >= pl->sight_ms;
+    const int32_t opening = ai->live_ms;   /* the opening routine's clock */
+    if (ai->live_ms < 1000000) ai->live_ms += step_ms;
 
     /* Face the target. Turning stops at once on release, so let go when
      * the next tick would carry past it. */
@@ -616,13 +684,23 @@ static void think_brain(acr_gen1_ai *ai, const acr_gen1_ai_view *v, int step_ms,
          * first, so wait for speed. Let go when the energy runs low. */
         if (ai->boost) {
             ai->boost_ms -= step_ms;
-            const int32_t floor = v->energy_max * (10 + (100 - p->slider[ACR_GEN1_AI_FLY]) / 5) / 100;
-            if (ai->boost_ms <= 0 || v->drained || v->energy < floor) ai->boost = 0;
+            const int32_t floor = v->energy_max * pl->boost_floor / 100;
+            if (ai->boost_ms <= 0 || v->drained || (v->energy < floor && !ai->overdrain)) ai->boost = 0;
             else if (ai->hop || v->speed > 0 || v->state != ACR_GEN1_GROUND) in->boost = 1;
             if (in->boost && !ai->hop && !in->move && !in->strafe) in->strafe = ai->strafe;
             /* A jump: the booster alone rises (two legs don't jump with a
              * direction or a turn held); steer once off the ground. */
             if (in->boost && ai->hop && v->state == ACR_GEN1_GROUND) { in->move = in->strafe = 0; in->turn = 0; }
+        }
+        /* Habits (off for slider pilots): staying in cover, and the
+         * opening routine from GO. */
+        if (ai->holding && v->blocked) in->move = in->strafe = 0;
+        if (pl->open_ms && opening < pl->open_ms) {
+            in->move = (int8_t)pl->open_move;
+            in->strafe = (int8_t)pl->open_strafe;
+            const int jump = pl->open_hop && opening < 400;
+            in->boost = (uint8_t)((pl->open_boost || jump) && !v->drained);
+            if (jump && v->state == ACR_GEN1_GROUND) { in->move = in->strafe = 0; in->turn = 0; }
         }
     }
 
@@ -635,19 +713,20 @@ static void think_brain(acr_gen1_ai *ai, const acr_gen1_ai_view *v, int step_ms,
     if (ai->fire && v->current == wi) {
         if (v->kind[wi] == ACR_GEN1_MISSILE) act->fire = (uint8_t)(v->locks >= ai->want_locks || v->volley);
         else if (v->straight[wi]) act->fire = v->in_line;
-        else act->fire = (uint8_t)(v->in_box || (planted && v->kneeling));
+        else act->fire = (uint8_t)(seen || (planted && v->kneeling));
     }
+    if (ai->wasting && v->current == wi && v->kind[wi] != ACR_GEN1_MISSILE && iabs(v->bearing) < 300) act->fire = 1;   /* a habit */
     if (v->blocked && !v->volley) act->fire = 0;     /* no shooting at a wall */
     /* Cannon stance: a press of the trigger kneels; once down, fire only
      * with the target in the box. */
-    if (planted) act->fire = (uint8_t)(v->kneeling ? v->in_box && !v->blocked : v->state == ACR_GEN1_GROUND);
+    if (planted) act->fire = (uint8_t)(v->kneeling ? seen && !v->blocked : v->state == ACR_GEN1_GROUND);
 
     /* Blade: close, ahead and with the energy for it. */
     if (v->blade >= 0 && !v->swinging && ai->blade_ms <= 0 && !v->drained &&
         v->energy > (int32_t)v->blade_drain + v->energy_max / 20 &&
-        v->dist < 760 && iabs(v->bearing) < 400) {
-        if (chance(ai, p->slider[ACR_GEN1_AI_BLADE] / 3 + 5)) act->blade = 1;
-        ai->blade_ms = 250 + (100 - (p->skill > 100 ? 100 : p->skill)) * 3;
+        v->dist < pl->blade_reach && iabs(v->bearing) < pl->blade_cone) {
+        if (chance(ai, keenness(ai, v, v->blade, pl->blade))) act->blade = 1;
+        ai->blade_ms = pl->blade_wait;
     }
 
     in->boost_tapped = (uint8_t)(in->boost && !ai->prev_boost);

@@ -50,6 +50,16 @@
  *          (older games skip every '#' line before the first entry).
  *   POST   /v1/builds/<code>/report       body: why=<short reason> -> ok=1 (one report per home per build;
  *          REPORT LIMIT different homes hide it until the owner looks)
+ *   POST   /v1/arena                      body: a Community Arena entry (AI pilot training, docs/AI-PILOT.md):
+ *          "ACRARENA 1", the player id, the formats, the fight count, the picked profile lines, the
+ *          trained pilot ([pilot]) and the build (ACRBUILD) -> code=K7QX-M2PD (replaced=1 for a new one
+ *          from the same player). ONE PER PLAYER: a new entry replaces the player's old one and keeps
+ *          its code (and its owner names). Refused: fewer than 10 fights (403 error=not enough fights),
+ *          a format this relay doesn't know (400), a pilot number out of its range (400 error=pilot out
+ *          of range). Entries are their own kind: no share code (GET /v1/builds/<code> answers 404),
+ *          and once a player has one, their older shared builds leave the arena list (they stay
+ *          importable by code). Older shared builds stay in the arena until then or until the owner
+ *          removes them.
  *
  * MODERATION (the owner, docs/MODERATION.md):
  *   GET    /admin                         the owner's page (phone or PC): sign in with the ADMIN_KEY
@@ -66,6 +76,8 @@ const JOIN_ALIVE_MS = 60 * 1000;
 const MAX_LIST = 50;
 const MAX_LOBBIES_PER_IP = 3;          // a PC can't flood the list
 const MAX_BUILD = 4096;
+const MAX_ARENA_ENTRY = 8192;                   // build + pilot (about 2 KB in practice)
+const ARENA_MIN_FIGHTS = 10;                    // AI pilot training: a pilot needs 10 recorded fights
 const MAX_BUILDS_PER_IP_DAY = 100;
 const BUILD_KEEP_MS = 365 * 24 * 3600 * 1000;   // a build is kept a year after it was last fetched
 const MAX_REPORTS_PER_IP_DAY = 30;
@@ -97,7 +109,10 @@ const LATER_COLUMNS = ['ALTER TABLE builds ADD COLUMN player_hash TEXT', 'ALTER 
   'ALTER TABLE builds ADD COLUMN hidden INTEGER DEFAULT 0', 'ALTER TABLE builds ADD COLUMN why TEXT',
   'ALTER TABLE builds ADD COLUMN approved INTEGER DEFAULT 0', 'ALTER TABLE builds ADD COLUMN cleared INTEGER DEFAULT 0',
   // renamed (2026-12-03): the owner's names for it, JSON {ac, pilot, was_ac, was_pilot}; kept over re-uploads
-  'ALTER TABLE builds ADD COLUMN renamed TEXT'];
+  'ALTER TABLE builds ADD COLUMN renamed TEXT',
+  // kind (2026-12-03, AI pilot training): 'arena' = a Community Arena entry (one per player, no share
+  // code); anything else (NULL on older rows) = a shared build
+  'ALTER TABLE builds ADD COLUMN kind TEXT'];
 let schemaReady = false;
 async function ensureSchema(db) {
   if (schemaReady) return;
@@ -106,6 +121,7 @@ async function ensureSchema(db) {
     try { await db.prepare(sql).run(); } catch (e) { /* already there */ }
   }
   await db.prepare('CREATE INDEX IF NOT EXISTS builds_owner ON builds (player_hash, build_id)').run();
+  await db.prepare('CREATE INDEX IF NOT EXISTS builds_kind ON builds (player_hash, kind)').run();
   await db.prepare('CREATE INDEX IF NOT EXISTS builds_created ON builds (created)').run();
   await db.prepare('CREATE INDEX IF NOT EXISTS reports_code ON reports (code, at)').run();
   schemaReady = true;
@@ -298,17 +314,87 @@ function parseRanks(t) {
   return out;
 }
 
+/* ---- Community Arena entries (AI pilot training, docs/AI-PILOT.md) ----
+ * The pilot's numbers and their ranges: the same as the game's
+ * (src/gen1/acr_gen1_pilot.c k_fields; relay/test.mjs checks every one). */
+const PILOT_FORMAT = 1;
+const PILOT_FIELDS = [
+  ['react_ms', 60, 700], ['react_spread', 0, 400], ['aim_err', 0, 300],
+  ['dist', 300, 9000], ['dist_blade', 300, 9000], ['band', 50, 2000], ['lively', 0, 100],
+  ['strafe_flip', 0, 100], ['strafe_ms', 200, 8000], ['strafe_spread', 0, 4000], ['strafe_right', 0, 100],
+  ['dodge', 0, 100], ['dodge_ms', 50, 2000], ['dodge_spread', 0, 2000], ['dodge_hop', 0, 100],
+  ['dash', 0, 100], ['dash_gap', 0, 6000], ['dash_ms', 50, 3000], ['dash_spread', 0, 3000],
+  ['hop', 0, 100], ['hop_ms', 50, 3000], ['hop_spread', 0, 3000],
+  ['chase_hop', 0, 100], ['chase_height', 0, 3000], ['chase_ms', 50, 3000], ['chase_spread', 0, 3000],
+  ['reserve', 0, 90], ['reserve_blade', 0, 1], ['boost_floor', 0, 90],
+  ['missile_bias', -50, 50], ['gun_bias', -50, 50], ['cannon_bias', -60, 40], ['stay_bonus', 0, 40],
+  ['lock_wait', 0, 100], ['missile_locks', 0, 100], ['fire_missile', 0, 100], ['fire_gun', 0, 100], ['fire_rocket', 0, 100],
+  ['plant_ms', 200, 6000], ['plant_spread', 0, 6000],
+  ['blade', 0, 100], ['blade_reach', 200, 1500], ['blade_cone', 50, 1024], ['blade_wait', 0, 3000],
+  ['hurt_ms', 0, 5000],
+  ['missile_react_ms', 0, 3000], ['sight_ms', 0, 3000], ['waste', 0, 100], ['overdrain', 0, 100],
+  ['ahead_push', -3000, 3000], ['behind_push', -3000, 3000],
+  ['retreat_ap', 0, 90], ['retreat_dist', 0, 5000], ['cover', 0, 100],
+  ['open_ms', 0, 5000], ['open_move', -1, 1], ['open_strafe', -1, 1], ['open_boost', 0, 1], ['open_hop', 0, 1],
+];
+// weapon habits: part 0..255, distance 0..9000, bias -50..50, fire 0..100
+const PILOT_WEAPONS = ['weapon_arms', 'weapon_hand', 'weapon_back_l', 'weapon_back_r', 'weapon_blade'];
+const WEAPON_RANGES = [[0, 255], [0, 9000], [-50, 50], [0, 100]];
+const PHRASE_FORMATS = [0];   // 0: no profile lines yet (picked lines arrive with the phrase lists)
+
+/* An entry's checks. -> { error, status } or { fights, buildId, playerId }. */
+function checkArenaEntry(body) {
+  const bad = (status, error) => ({ status, error });
+  if (!/^ACRARENA 1\r?\n/.test(body)) return bad(400, 'not an arena entry');
+  const b = body.indexOf('\nACRBUILD');
+  const pi = body.indexOf('\n[pilot]');
+  if (b < 0 || pi < 0 || pi > b) return bad(400, 'not an arena entry');
+  const head = body.slice(0, pi), pilot = body.slice(pi + 9, b), build = body.slice(b + 1);
+  const num = (t, k) => { const m = new RegExp('^\\s*' + k + '\\s*=\\s*(-?\\d{1,6})\\s*(#.*)?$', 'm').exec(t); return m ? Number(m[1]) : null; };
+  const pm = /^\s*player\s*=\s*"?([0-9a-fA-F]{16})"?\s*$/m.exec(head);
+  if (!pm) return bad(400, 'no player id');
+  if (num(head, 'pilot_format') !== PILOT_FORMAT) return bad(400, 'unknown pilot format');
+  const phraseFormat = num(head, 'phrase_format');
+  if (!PHRASE_FORMATS.includes(phraseFormat)) return bad(400, 'unknown phrase format');
+  const ph = /^\s*phrases\s*=\s*\[([^\]\n]*)\]/m.exec(head);
+  if (!ph || (phraseFormat === 0 && ph[1].trim() !== '')) return bad(400, 'bad profile lines');
+  const fights = num(head, 'fights');
+  if (fights === null || fights < 0) return bad(400, 'no fight count');
+  if (fights < ARENA_MIN_FIGHTS) return bad(403, 'not enough fights');
+  if (num(pilot, 'format') !== PILOT_FORMAT) return bad(400, 'unknown pilot format');
+  for (const [k, lo, hi] of PILOT_FIELDS) {
+    const v = num(pilot, k);
+    if (v === null || v < lo || v > hi) return bad(400, 'pilot out of range');
+  }
+  for (const k of PILOT_WEAPONS) {
+    const m = new RegExp('^\\s*' + k + '\\s*=\\s*\\[([^\\]\\n]*)\\]', 'm').exec(pilot);
+    if (!m) continue;
+    const v = m[1].split(',').map((x) => x.trim());
+    if (v.length !== 4 || v.some((x, i) => !/^-?\d{1,5}$/.test(x) || +x < WEAPON_RANGES[i][0] || +x > WEAPON_RANGES[i][1]))
+      return bad(400, 'pilot out of range');
+  }
+  if (!/^ACRBUILD 1\r?\n/.test(build) || !/^\[build\]/m.test(build)) return bad(400, 'no build');
+  const im = /^id\s*=\s*(\d{1,10})\s*$/m.exec(build);
+  if (!im || !/^\s*parts\s*=\s*\[/m.test(build)) return bad(400, 'no build');
+  return { fights, buildId: im[1], playerId: pm[1].toLowerCase() };
+}
+
 /* The Community Arena list: newest first, at most COMMUNITY_MAX; the ranks
- * of the builds in it first, as comment lines. */
+ * of the builds in it first, as comment lines. A player with an AI pilot
+ * entry has only that one in the list (their older shared builds stay
+ * importable by code). */
 async function communityList(db) {
   const st = await getSettings(db);
   const words = parseWords(st.words);
   const rows = (await db.prepare(
-    'SELECT code, body, created, approved, hidden FROM builds WHERE hidden = 0 ORDER BY created DESC, rowid DESC LIMIT 1000'
+    'SELECT code, body, created, approved, hidden, kind, player_hash FROM builds WHERE hidden = 0 ORDER BY created DESC, rowid DESC LIMIT 1000'
   ).all()).results || [];
+  const entered = new Set(((await db.prepare(
+    "SELECT player_hash FROM builds WHERE kind = 'arena' AND player_hash IS NOT NULL").all()).results || []).map((x) => x.player_hash));
   const out = [], codes = new Set();
   for (const r of rows) {
     if (!inArena(r, st, words)) continue;
+    if (r.kind !== 'arena' && r.player_hash && entered.has(r.player_hash)) continue;   // the player's AI pilot entry stands for them
     out.push('code=' + r.code + '\n' + stripPlayer(r.body).replace(/\n*$/, '\n'));
     codes.add(r.code);
     if (out.length >= COMMUNITY_MAX) break;
@@ -389,7 +475,9 @@ function adminRow(r, st, words, reports, banned) {
   if (r.hidden) status = 'hidden';
   else if (hit) status = 'filtered';
   else if (st.approval && !r.approved && r.created >= st.approval_since) status = 'waiting';
+  const fm = /^\s*fights\s*=\s*(\d+)/m.exec(r.body);
   return {
+    kind: r.kind === 'arena' ? 'arena' : 'share', fights: r.kind === 'arena' && fm ? Number(fm[1]) : 0,
     code: r.code, ac: names.ac_name || '', pilot: names.pilot_name || '', emblem: names.emblem || '',
     parts: pm ? pm[1].trim() : '', created: r.created, fetched: r.fetched, hidden: r.hidden ? 1 : 0, why: r.why || '',
     approved: r.approved ? 1 : 0, reports: reports || 0, filtered: hit ? hit.word : '', banned: banned ? 1 : 0, status,
@@ -421,7 +509,7 @@ async function handleAdmin(request, env, db, p, url, ip, now) {
   if (route === 'ranks' && request.method === 'GET') return json({ ranks: parseRanks(st.ranks), at: st.ranks_at });
 
   if (route === 'stats' && request.method === 'GET') {
-    const rows = (await db.prepare('SELECT code, body, created, approved, hidden, cleared FROM builds').all()).results || [];
+    const rows = (await db.prepare('SELECT code, body, created, approved, hidden, cleared, kind FROM builds').all()).results || [];
     const rep = await reportCounts(db);
     const o = { total: rows.length, arena: 0, waiting: 0, filtered: 0, hidden: 0, reported: 0 };
     for (const r of rows) {
@@ -439,7 +527,7 @@ async function handleAdmin(request, env, db, p, url, ip, now) {
     const q = (url.searchParams.get('q') || '').trim().toUpperCase();
     const limit = cleanInt(url.searchParams.get('limit') || '50', 1, 200) || 50;
     const offset = cleanInt(url.searchParams.get('offset') || '0', 0, 100000) || 0;
-    let rows = (await db.prepare('SELECT code, body, created, fetched, approved, hidden, why, cleared, player_hash, renamed FROM builds ORDER BY created DESC, rowid DESC LIMIT 5000').all()).results || [];
+    let rows = (await db.prepare('SELECT code, body, created, fetched, approved, hidden, why, cleared, player_hash, renamed, kind FROM builds ORDER BY created DESC, rowid DESC LIMIT 5000').all()).results || [];
     const rep = await reportCounts(db);
     const bannedPlayers = new Set(((await db.prepare('SELECT player_hash FROM bans WHERE player_hash IS NOT NULL').all()).results || []).map((b) => b.player_hash));
     let list = rows.map((r) => adminRow(r, st, words, rep[r.code], r.player_hash && bannedPlayers.has(r.player_hash)));
@@ -452,7 +540,7 @@ async function handleAdmin(request, env, db, p, url, ip, now) {
   const bm = /^builds\/([A-Za-z0-9-]+)(?:\/([a-z]+))?$/.exec(route);
   if (bm) {
     const code = normaliseCode(bm[1]);
-    const row = code && await db.prepare('SELECT code, body, created, fetched, approved, hidden, why, cleared, player_hash, ip, renamed FROM builds WHERE code = ?').bind(code).first();
+    const row = code && await db.prepare('SELECT code, body, created, fetched, approved, hidden, why, cleared, player_hash, ip, renamed, kind FROM builds WHERE code = ?').bind(code).first();
     if (!row) return json({ error: 'no such build' }, 404);
     const action = bm[2] || '';
     if (!action && request.method === 'GET') {
@@ -647,6 +735,35 @@ async function handle(request, env) {
     return fail(404, 'not found');
   }
 
+  // ---- Community Arena entries (AI pilot training): one per player ----
+  if (p[1] === 'arena' && p.length === 2 && request.method === 'POST') {
+    const body = (await request.text()).replace(/\r\n/g, '\n');
+    if (!body.length || body.length > MAX_ARENA_ENTRY) return fail(413, 'entry too big');
+    const chk = checkArenaEntry(body);
+    if (chk.error) return fail(chk.status, chk.error);
+    const n = await db.prepare('SELECT COUNT(*) AS n FROM builds WHERE ip = ? AND created > ?').bind(ip, now - 24 * 3600 * 1000).first();
+    if (n && n.n >= MAX_BUILDS_PER_IP_DAY) return fail(429, 'too many builds today');
+    const playerHash = await sha256(chk.playerId);
+    if (await isBanned(db, playerHash, ip, now)) return fail(403, 'uploads blocked');
+    const st = await getSettings(db);
+    if (filterHit(body, parseWords(st.words))) return fail(403, 'name not allowed');
+    const old = await db.prepare("SELECT code, renamed FROM builds WHERE player_hash = ? AND kind = 'arena'").bind(playerHash).first();
+    if (old) {
+      // (an entry the owner took down stays down; a changed one needs approving again; the owner's names stay)
+      await db.prepare('UPDATE builds SET body = ?, ip = ?, created = ?, fetched = ?, approved = 0, build_id = ? WHERE code = ?')
+        .bind(applyRename(body, old.renamed), ip, now, now, chk.buildId, old.code).run();
+      return text('code=' + old.code + '\nreplaced=1\n');
+    }
+    for (let tries = 0; tries < 5; tries++) {
+      const code = randomCode();
+      if (await db.prepare('SELECT 1 AS x FROM builds WHERE code = ?').bind(code).first()) continue;
+      await db.prepare("INSERT INTO builds (code, body, ip, created, fetched, player_hash, build_id, kind) VALUES (?,?,?,?,?,?,?,'arena')")
+        .bind(code, body, ip, now, now, playerHash, chk.buildId).run();
+      return text('code=' + code + '\n');
+    }
+    return fail(500, 'relay error');
+  }
+
   // ---- shared builds ----
   if (p[1] === 'builds') {
     if (p.length === 2 && request.method === 'POST') {
@@ -665,7 +782,7 @@ async function handle(request, env) {
       const st = await getSettings(db);
       if (filterHit(body, parseWords(st.words))) return fail(403, 'name not allowed');
       if (playerHash && buildId) {
-        const old = await db.prepare('SELECT code, renamed FROM builds WHERE player_hash = ? AND build_id = ?').bind(playerHash, buildId).first();
+        const old = await db.prepare("SELECT code, renamed FROM builds WHERE player_hash = ? AND build_id = ? AND (kind IS NULL OR kind != 'arena')").bind(playerHash, buildId).first();
         if (old) {
           // (a build the owner took down stays down; a changed build needs approving again;
           // names the owner set stay)
@@ -693,8 +810,9 @@ async function handle(request, env) {
     if (p.length === 3 && request.method === 'GET') {
       const code = normaliseCode(p[2]);
       if (!code) return fail(404, 'no such build');
-      const row = await db.prepare('SELECT body, hidden FROM builds WHERE code = ?').bind(code).first();
+      const row = await db.prepare('SELECT body, hidden, kind FROM builds WHERE code = ?').bind(code).first();
       if (!row) return fail(404, 'no such build');
+      if (row.kind === 'arena') return fail(404, 'no such build');   // AI pilot entries have no share code
       if (row.hidden || filterHit(row.body, parseWords((await getSettings(db)).words))) return fail(404, 'removed');
       await db.prepare('UPDATE builds SET fetched = ? WHERE code = ?').bind(now, code).run();
       return text(row.body);
@@ -810,6 +928,7 @@ function act(code, a, ask){if(ask&&!confirm(ask))return;api("POST","builds/"+enc
 function card(b){
   var st=STATUS[b.status]||["?",""];
   var meta=el("div",{cls:"meta"},[el("span",{},["Code ",el("b",{text:b.code})]),el("span",{text:"Uploaded "+ago(b.created)}),
+    b.kind==="arena"?el("span",{text:"AI PILOT ("+b.fights+" fights)"}):null,
     b.emblem?el("span",{text:"Emblem "+b.emblem}):null,
     b.reports?el("span",{cls:"warn",text:b.reports+" report"+(b.reports>1?"s":"")}):null,
     b.hidden?el("span",{text:"Taken down "+(WHY[b.why]||"")}):null,
