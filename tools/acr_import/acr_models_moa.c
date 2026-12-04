@@ -1285,6 +1285,65 @@ static void text_cb(void *ctx, unsigned frame, unsigned node, unsigned rm, const
     fputc('\n', t->f);
 }
 
+/* Firing layers (header +0x18): the AC's second animation layer (AC +0x6D),
+ * started by a gun or cannon shot with the weapon's post-shot hold byte
+ * (detail +4, +1 in the right back slot). The table is a list of offsets
+ * from the entry's start, ending where the first layer begins. A layer:
+ * u16 joints, u16 node ids, then a record like the animations' (VS pose
+ * routine 0x80059624, players 0x8005893C / 0x80058E90). On the disc every
+ * key of a layer is a step (desc bit 0), added to where the joint was drawn
+ * when the shot went off. Master of Arena has three a set: 0 the hand
+ * weapon's kick, 1 / 2 the left / right back unit's. */
+/* As text_cb, but every frame gets its line, keys or not: a layer's
+ * frames are its timing (frame 0 of the rifle's kick is empty). */
+static void layer_cb(void *ctx, unsigned frame, unsigned node, unsigned rm, const int *rot,
+                     unsigned pm, const int *pos) {
+    text_ctx *t = ctx;
+    while (t->cur + 1 < (int)frame) fprintf(t->f, "frame %d\n", ++t->cur);
+    text_cb(ctx, frame, node, rm, rot, pm, pos);
+}
+
+static void write_layers(FILE *f, const set_info *s) {
+    const uint8_t *d = s->anim;
+    const uint32_t list = u32(d + 24);
+    if (!list || list + 4 > s->anim_size) return;
+    uint32_t off[8];
+    unsigned n = 0;
+    for (uint32_t end = (uint32_t)s->anim_size; n < 8 && list + 4 * n + 4 <= end; ++n) {
+        const uint32_t o = u32(d + list + 4 * n);
+        if (!o || o >= s->anim_size || o < list + 4 * (n + 1)) break;
+        if (o < end) end = o;
+        off[n] = o;
+    }
+    if (!n) return;
+    fprintf(f, "\n# Firing layers (the AC's second animation layer): the joints each one takes\n"
+               "# over, then frames as above, but every rot / pos is a step added to where the\n"
+               "# joint was drawn when the shot went off (the aim included).\n");
+    for (unsigned i = 0; i < n; ++i) {
+        const uint32_t o = off[i];
+        if (o + 2 > s->anim_size) break;
+        const unsigned joints = u16(d + o);
+        if (joints > 16 || o + 2 + 2u * joints + 6 > s->anim_size) break;
+        /* the record ends at the next thing in the entry: another layer, or a
+         * table the header points at */
+        uint32_t end = (uint32_t)s->anim_size;
+        for (unsigned k = 0; k < n; ++k) if (off[k] > o && off[k] < end) end = off[k];
+        for (unsigned k = 2; k < 7; ++k) { const uint32_t h = u32(d + 4 * k); if (h > o && h < end) end = h; }
+        const size_t rec = o + 2 + 2u * joints;
+        unsigned frames = 0;
+        int holds[512];
+        if (!walk_anim(s, rec, end, &frames, holds, NULL, NULL)) continue;
+        fprintf(f, "\nlayer %u\njoints", i);
+        for (unsigned k = 0; k < joints; ++k) fprintf(f, " %u", u16(d + o + 2 + 2 * k));
+        fprintf(f, "\nlast_tick %d\nframes %u\nhold", s16(d + rec), frames);
+        for (unsigned k = 0; k + 1 < frames; ++k) fprintf(f, " %d", holds[k]);
+        fputc('\n', f);
+        text_ctx t = { f, -1 };
+        walk_anim(s, rec, end, &frames, NULL, layer_cb, &t);
+        while (t.cur + 1 < (int)frames) fprintf(f, "frame %d\n", ++t.cur);   /* empty frames at the end */
+    }
+}
+
 static int write_set(const char *out_dir, unsigned id, const set_info *s) {
     char path[1200];
     snprintf(path, sizeof path, "%s/sets/set-%02u.toml", out_dir, id);
@@ -1337,6 +1396,7 @@ static int write_set(const char *out_dir, unsigned id, const set_info *s) {
         ok = walk_anim(s, start, end, &frames, NULL, text_cb, &t);
     }
     if (ok) write_aim_tables(f, s);
+    if (ok) write_layers(f, s);
     return (fclose(f) == 0) && ok;
 }
 

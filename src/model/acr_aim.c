@@ -8,6 +8,7 @@ enum { FRESH = -2 };   /* no frame drawn yet: the first aim is set at once (0x80
 void acr_aim_reset(acr_aim_state *st) {
     memset(st, 0, sizeof *st);
     st->table = FRESH;
+    st->layer = -1;
 }
 
 int acr_aim_clamp(int rest, int min, int max, int add) {
@@ -125,5 +126,80 @@ void acr_aim_apply(acr_aim_state *st, const acr_skeleton *skel, const acr_anim_s
             for (int a = 0; a < 3; ++a) pose->rot[n][a] = (int16_t)lroundf(st->ang[n][a]);
             pose->own_rot[n] = st->own[n];
         }
+    }
+}
+
+/* ---- the firing layer ---- */
+
+int acr_layer_steps(const acr_anim_set *set, int layer, float tick, float rot[][3], float pos[][3]) {
+    if (layer < 0 || layer >= ACR_LAYER_MAX) return 0;
+    const acr_layer *l = &set->layer[layer];
+    if (!l->count || !l->anim.frames) return 0;
+    uint8_t mine[ACR_SKEL_MAX_NODES] = { 0 };
+    for (int k = 0; k < l->count; ++k) {
+        mine[l->node[k]] = 1;
+        for (int a = 0; a < 3; ++a) rot[l->node[k]][a] = pos[l->node[k]][a] = 0.0f;
+    }
+    if (tick < 0.0f) tick = 0.0f;
+    /* Frame f is reached at the sum of the holds before it; the keys of the
+     * frames reached add in full, the next one's by how far the tick has
+     * got towards it (the record player 0x8005893C, then 0x80058E90 with
+     * the fraction from 0x8005953C). */
+    float at = 0.0f, prev = 0.0f;
+    for (int f = 0; f < l->anim.frames; ++f) {
+        const acr_anim_frame *fr = &set->frame[l->anim.first_frame + f];
+        float w = 1.0f;
+        if (f > 0 && tick < at) w = at > prev ? (tick - prev) / (at - prev) : 0.0f;
+        if (w > 0.0f)
+            for (uint32_t k = 0; k < fr->keys; ++k) {
+                const acr_anim_key *key = &set->key[fr->first_key + k];
+                if (!mine[key->node]) continue;
+                for (int a = 0; a < 3; ++a) {
+                    if (key->flags & ACR_KEY_ROT) rot[key->node][a] += (float)key->rot[a] * w;
+                    if (key->flags & ACR_KEY_POS) pos[key->node][a] += (float)key->pos[a] * w;
+                }
+            }
+        if (w < 1.0f) break;
+        prev = at;
+        at += (float)fr->hold;
+    }
+    return 1;
+}
+
+void acr_aim_layer(acr_aim_state *st, const acr_skeleton *skel, const acr_anim_set *set, int layer,
+                   float tick, acr_pose *pose) {
+    float rot[ACR_SKEL_MAX_NODES][3], pos[ACR_SKEL_MAX_NODES][3];
+    if (layer >= 0 && !acr_layer_steps(set, layer, tick, rot, pos)) layer = -1;
+    const int again = layer >= 0 && layer == st->layer && tick + 0.001f < st->layer_tick;   /* a new shot */
+    if (layer != st->layer || again) {
+        /* The old layer's joints ease back from where they are drawn (st->ang,
+         * kept below) into the animation and aim (0x80059B78: flag 4). */
+        for (int n = 0; n < skel->count; ++n) st->layer_on[n] = 0;
+        /* The new one's joints start where they are drawn now (0x80059C10). */
+        if (layer >= 0) {
+            const acr_layer *l = &set->layer[layer];
+            for (int k = 0; k < l->count; ++k) {
+                const int n = l->node[k];
+                st->layer_on[n] = 1;
+                st->layer_own[n] = pose->own_rot[n];
+                for (int a = 0; a < 3; ++a) { st->layer_rot[n][a] = pose->rot[n][a]; st->layer_pos[n][a] = pose->pos[n][a]; }
+            }
+        }
+        st->layer = layer;
+    }
+    st->layer_tick = tick;
+    if (layer < 0) return;
+    for (int n = 0; n < skel->count; ++n) {
+        if (!st->layer_on[n]) continue;
+        /* The aim table changed under it (a weapon change): this joint's
+         * angles are in another space now, so it lets go and eases. */
+        if (pose->own_rot[n] != st->layer_own[n]) { st->layer_on[n] = 0; continue; }
+        for (int a = 0; a < 3; ++a) {
+            pose->rot[n][a] = (int16_t)(st->layer_rot[n][a] + lroundf(rot[n][a]));
+            pose->pos[n][a] = (int16_t)(st->layer_pos[n][a] + lroundf(pos[n][a]));
+            st->ang[n][a] = (float)pose->rot[n][a];     /* where the ease back starts */
+        }
+        st->easing[n] = 1;
+        st->own[n] = st->layer_own[n];
     }
 }

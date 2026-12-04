@@ -33,6 +33,12 @@ typedef struct acr_aim_state {
     uint8_t aimed[ACR_SKEL_MAX_NODES];
     uint8_t own[ACR_SKEL_MAX_NODES];               /* ang[] is its own rotation (the table's first joint) */
     float   ang[ACR_SKEL_MAX_NODES][3];
+    /* the firing layer (acr_aim_layer) */
+    int     layer;                                 /* playing, -1 none */
+    float   layer_tick;
+    uint8_t layer_on[ACR_SKEL_MAX_NODES];
+    uint8_t layer_own[ACR_SKEL_MAX_NODES];
+    int16_t layer_rot[ACR_SKEL_MAX_NODES][3], layer_pos[ACR_SKEL_MAX_NODES][3];   /* drawn when it started */
 } acr_aim_state;
 
 void acr_aim_reset(acr_aim_state *st);
@@ -51,5 +57,26 @@ void acr_aim_targets(const acr_aim_table *t, const int16_t aim[3], const int16_t
  * last call (may be fractional; 0 = no easing, the first frame). */
 void acr_aim_apply(acr_aim_state *st, const acr_skeleton *skel, const acr_anim_set *set, int table,
                    const int16_t aim[3], float ticks, acr_pose *pose);
+
+/* The firing layer (the AC's second animation layer, AC +0x6D), after
+ * acr_aim_apply on the same pose. `layer` = the shot's post-shot hold byte
+ * (weapon detail +4, +1 in the right back slot), -1 none; `tick` = Gen 1
+ * ticks since the shot (may be fractional). As the VS pose routine does
+ * (0x80059624, 0x80059BD4):
+ * - when a layer starts, its joints keep the angles they are drawn at
+ *   (animation and aim), and neither moves them while it plays;
+ * - its keys (steps) are added to that, the next key blended in by how far
+ *   the tick is towards it (0x80058E90, after the aim);
+ * - when it ends (or a new shot restarts it: `tick` goes back), its joints
+ *   ease back into the animation and aim at 1/8 a tick, as a changed aim
+ *   table's do (flag 4).
+ * The game ends the layer at 7 ticks + its number (VS 0x80054DE4); the
+ * caller stops passing it then. */
+void acr_aim_layer(acr_aim_state *st, const acr_skeleton *skel, const acr_anim_set *set, int layer,
+                   float tick, acr_pose *pose);
+
+/* The steps layer `layer` adds by `tick`: rot / pos per skeleton node (only
+ * its joints are touched). 0 = no such layer in the set. */
+int acr_layer_steps(const acr_anim_set *set, int layer, float tick, float rot[][3], float pos[][3]);
 
 #endif

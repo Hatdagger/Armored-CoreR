@@ -452,8 +452,8 @@ static void refresh_model(int who, const char *dir, const int parts[SLOT_COUNT],
  * rest are poses the game picks over the movement (acr_gen1_pose: by
  * direction in the air, boosting and sliding; turning; landing; the blade
  * swing). Shown at the game's 22 ticks a second from when each began.
- * Firing has no body animation of its own (it uses a second layer, not
- * drawn yet). */
+ * Firing has no body animation of its own: it plays on a second layer
+ * over the aim (g_look's firing, acr_aim_layer). */
 static int g_swinging[ACR_GEN1_MAX_FIGHTERS];      /* set from the battle before drawing */
 static acr_gen1_input g_in[ACR_GEN1_MAX_FIGHTERS];   /* each AC's latest input, for the poses */
 static struct { int shown; Uint64 since; } g_pose[ACR_GEN1_MAX_FIGHTERS];
@@ -466,11 +466,19 @@ static struct { int shown; Uint64 since; } g_pose[ACR_GEN1_MAX_FIGHTERS];
  *   over the top speed (their walking loop's pace follows it);
  * - wrecked: AP 0. The game stops the AC's state update then (VS
  *   0x800828BC skips to its end while +0x49 is not 255) and starts no
- *   animation: the wreck keeps the pose it was drawn in while it blows up. */
+ *   animation: the wreck keeps the pose it was drawn in while it blows up.
+ * - firing, layer_since, layer_hold: the firing layer (the recoil): 1 +
+ *   the layer of the shot's post-shot hold (the weapon's hold - 7: detail
+ *   +4, +1 in the right back slot), 0 none; the battle ticks since the
+ *   shot, and the hold it started with (a bigger hold_left than last seen
+ *   = a new shot). layer_frac: how far the drawn AC is into its tick. */
 static struct {
     int air_swing, stagger, kneel_on, kneel_anim, drive_walk, wrecked;
     float kneel_tick, walk_rate;
     uint8_t hit_seq, hit_side, hit_air;
+    int firing;
+    uint16_t layer_since, layer_hold, layer_seen;
+    float layer_frac;
 } g_look[ACR_GEN1_MAX_FIGHTERS];
 static struct { uint8_t seq; int anim; Uint64 since; int live; } g_hit[ACR_GEN1_MAX_FIGHTERS];
 static struct { float phase; Uint64 last_ns; } g_walk[ACR_GEN1_MAX_FIGHTERS];
@@ -634,6 +642,15 @@ static void draw_aimed(int who, const demo_model *m, acr_pose *pose, Uint64 now,
     const float ticks = (float)(now - g_aiming[who].last_ns) / (float)ACR_GEN1_TICK_NS;
     g_aiming[who].last_ns = now;
     acr_aim_apply(&g_aiming[who].st, &m->skel, &m->anims, g_aim_table[who], g_aim[who], ticks, pose);
+    /* The firing layer over the aim (2026-12-03): drawn one tick behind, as
+     * the animations are (shown_anim), so the first key lands on the tick
+     * after the shot. */
+    {
+        const int ly = g_look[who].firing - 1;
+        float lt = (float)g_look[who].layer_since - 1.0f + g_look[who].layer_frac;
+        if (lt < 0.0f) lt = 0.0f;
+        acr_aim_layer(&g_aiming[who].st, &m->skel, &m->anims, ly, lt, pose);
+    }
     /* The game fires from the weapon's joint (VS 0x80078888): take the
      * weapon's forward-most point as drawn, aim included. */
     const unsigned held_ = (1u << ACR_PART_HAND) | (1u << ACR_PART_ARMS);
@@ -878,6 +895,7 @@ static void draw_ac(int who, const acr_gen1_ac *ac, float x, float y, float z, f
         return;
     }
     const int anim = shown_anim(who, ac, m, &tick, &loop);
+    g_look[who].layer_frac = g_smooth_anim ? acr_gen1_tick_fraction(ac) : 1.0f;
     if (!g_smooth_anim) {
         g_blend[who].ok = 0;
         acr_pose_play(&m->skel, &m->anims, anim, (unsigned)tick, &pose);
@@ -2101,7 +2119,26 @@ static void draw_garage_ac(const garage_ui *ui, int pw, int ph, float hud_w, uns
         acr_pose pose;
         acr_pose_play(&g_model[0].skel, &g_model[0].anims, 0, tick, &pose);
         demo_model_garage_pose(&g_model[0], &pose);
-        demo_model_draw_pose(&g_model[0], &pose, 0, 0, 0, yaw, 1.0f, &g_light);
+        /* Test aid (2026-12-03): ACR_DBG_LAYER=<n>[:<tick>] plays firing
+         * layer n (the recoil) on this AC with its aim table settled (0 the
+         * hand weapon's, 3 / 4 the left / right back unit's), looping, or
+         * held at <tick>; ACR_DBG_YAW=<degrees> holds the turntable. Side
+         * views of the recoil without a fight. */
+        float yaw_ = yaw;
+        if (SDL_getenv("ACR_DBG_LAYER")) {
+            static acr_aim_state dbg;
+            static int dbg_ok;
+            if (!dbg_ok) { acr_aim_reset(&dbg); dbg_ok = 1; }
+            const char *e = SDL_getenv("ACR_DBG_LAYER"), *c = SDL_strchr(e, ':');
+            const int ly = SDL_atoi(e) & 3;
+            const int16_t level[3] = { 0, 0, 0 };
+            acr_aim_apply(&dbg, &g_model[0].skel, &g_model[0].anims, ly == 0 ? 0 : 2 + ly, level, 1000.0f, &pose);
+            const float len = 7.0f + (float)ly;   /* the game's length (VS 0x80054DE4) */
+            float t = c ? (float)SDL_atof(c + 1) : SDL_fmodf((float)SDL_GetTicks() * 22.0f / 1000.0f, len + 10.0f);
+            acr_aim_layer(&dbg, &g_model[0].skel, &g_model[0].anims, t < len ? ly : -1, t, &pose);
+            if (SDL_getenv("ACR_DBG_YAW")) yaw_ = 3.14159265f + (float)SDL_atof(SDL_getenv("ACR_DBG_YAW")) * 3.14159265f / 180.0f;
+        }
+        demo_model_draw_pose(&g_model[0], &pose, 0, 0, 0, yaw_, 1.0f, &g_light);
     } else { add_ac(v3(0, 0, 0), yaw, 0, 0); flush_scene(); }
     demo_model_set_wire(0, 0, 0, 0, 0);
 }
@@ -6827,6 +6864,16 @@ int main(int argc, char **argv) {
                     if (rate > 1.0f) rate = 1.0f;
                 }
                 g_look[k].walk_rate = rate;
+                /* The firing layer: a gun or cannon shot with a post-shot
+                 * hold plays the set's layer of that number (hold - 7) while
+                 * the hold lasts; a hit that cuts the hold ends it. */
+                if (!fl->hold_left || !cw) g_look[k].firing = 0;
+                else if (fl->hold_left > g_look[k].layer_seen) {
+                    g_look[k].firing = cw->hold >= 7 ? cw->hold - 6 : 0;
+                    g_look[k].layer_hold = fl->hold_left;
+                }
+                g_look[k].layer_seen = fl->hold_left;
+                g_look[k].layer_since = (uint16_t)(g_look[k].layer_hold > fl->hold_left ? g_look[k].layer_hold - fl->hold_left : 0);
             }
             g_aim_table[k] = acr_gen1_aim(&battle, k, g_aim[k]);
             /* The muzzle drawn last frame feeds the battle's shots and lock. */

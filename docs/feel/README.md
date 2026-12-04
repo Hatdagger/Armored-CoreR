@@ -35,7 +35,7 @@ recorded before the pass are refused instead of desyncing.
 All eight areas ran and were merged. No area had a `BLOCKED-*.md` file. These
 items are still open inside them (details in each doc):
 
-- The second animation layer (firing) is not drawn yet.
+- The second animation layer (firing, the recoil) is drawn since 2026-12-03 (`animations.md` "Firing layer").
 - The missile flight loop sound (#19) isn't hooked up.
 - `cannon_kick` needs a disc re-import. Until then, every cannon uses 32.
 - The two-legged drive sound is left out, and the four-legs/caterpillar step

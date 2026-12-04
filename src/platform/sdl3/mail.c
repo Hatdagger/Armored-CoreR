@@ -270,6 +270,7 @@ void mail_disc_update(int bits) {
         { 2048, "MISSILE INTERCEPTOR MUZZLES" },
         { 4096, "BLADE WAVE LOOKS" },
         { 8192, "WEAPON BARRELS" },
+        { 16384, "WEAPON RECOIL ANIMATIONS" },
     };
     char body[BODY_MAX];
     SDL_strlcpy(body, "THIS UPDATE READ MORE FROM YOUR DISC\nON START. ADDED:\n\n", sizeof body);

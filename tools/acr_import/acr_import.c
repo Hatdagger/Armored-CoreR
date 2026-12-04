@@ -596,6 +596,25 @@ int acr_import_refresh_notify(const char *out_dir, void (*before)(void *ctx), vo
             if (begin() && acr_export_moa_models(menu, unpacked, dir, &parts, &sets, err, sizeof err)) done |= 8192;
         }
     }
+    /* 2026-12-03 (evening): the firing layers ("layer N" blocks at the end of
+     * each set's anims, the recoil of WG-RF35, WG-PB26, WC-GN230, WC-IR24,
+     * WX-ED2 and WX-C/4): imports without them in set 0 get the part models
+     * again. */
+    snprintf(probe, sizeof probe, "%s/models/sets/set-00-anims.txt", out_dir);
+    {
+        char *text = NULL;
+        if ((f = fopen(probe, "rb"))) {
+            text = malloc(1u << 20);
+            if (text) text[fread(text, 1, (1u << 20) - 1, f)] = 0;
+            fclose(f); f = NULL;
+        }
+        if (text && text[0] && !strstr(text, "\nlayer ")) {
+            uint32_t parts = 0, sets = 0;
+            snprintf(dir, sizeof dir, "%s/models", out_dir);
+            if (begin() && acr_export_moa_models(menu, unpacked, dir, &parts, &sets, err, sizeof err)) done |= 16384;
+        }
+        free(text);
+    }
     /* 2026-12-03 (chat 4k): the mission enemy ACs' records (stages/MM/enemy-acs.toml);
      * chat 4m: their cannons' table numbers (cannon_reload: map 11's Super Bow has one). */
     snprintf(probe, sizeof probe, "%s/stages/11/enemy-acs.toml", out_dir);

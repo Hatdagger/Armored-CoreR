@@ -336,9 +336,12 @@ static void read_weapon(int s, int part_no, const char *t, const char *e, const 
          * during which the refire wait doesn't count down. Its length
          * is the set's layer-2 base (7 in all 72 sets) + detail +4
          * (VS 0x80054DE4). WG-RF35 (hold 0, wait 5): 7 + 5 + 1 = its
-         * measured 13-tick cadence. */
+         * measured 13-tick cadence. The byte is also the firing layer
+         * drawn (the recoil, acr_aim_layer); the right back slot's is
+         * the next one (slot +11 = detail +4, +1 there unless 255), so a
+         * right WC-GN230 / WC-IR24 holds 9 ticks, not 8 (2026-12-03). */
         const long hold = get_int(t, e, "post_shot_hold", 255);
-        w->hold = (uint8_t)(hold == 255 || hold < 0 || kind == 1 ? 0 : 7 + hold);
+        w->hold = (uint8_t)(hold == 255 || hold < 0 || kind == 1 ? 0 : 7 + hold + (s == SLOT_BACK_R));
         const long pattern = get_int(t, e, "fire_pattern", 0);
         /* Guns only: a cannon's detail +2 is its base recoil (ACG1PLUS
          * mapping/parts-tables.md), not a pattern. Read as one it made

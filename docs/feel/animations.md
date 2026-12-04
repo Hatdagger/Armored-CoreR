@@ -129,10 +129,61 @@ New:
 - The game's starter takes a speed argument, but every walk-loop call
   passes 0 (normal speed), so there is no per-AC speed scaling to copy.
 
+## Firing layer (the recoil, 2026-12-03)
+
+The second animation layer (AC +0x6D). Not an animation of the 57: each set
+has its own small table of them (entry 0, header +0x18, a list of offsets
+ending where the first layer begins). Imported as `layer N` blocks at the
+end of `set-NN-anims.txt` (`acr_models_moa.c` `write_layers`), drawn by
+`acr_aim_layer` (`src/model/acr_aim.c`) from `main.c`'s `draw_aimed`.
+
+| Layer | Started by | Joints (set 0) | Keys (tick: step) | Played for |
+| --- | --- | --- | --- | --- |
+| 0 | WG-RF35, WG-PB26 (hold byte 0) | 29-32, the right arm (= aim table 0's) | 1: shoulder +112, elbow -227, wrist +113 · 3: shoulder -226 · 7: back | 7 ticks |
+| 1 | WC-GN230 / WC-IR24 left (1) | 23 waist, 39 / 40 mount and hinge, 25-28 left arm (= aim table 3's) | 0: shoulder -456 · 1: waist -227, mount -340 · 14: back | 8 ticks |
+| 2 | the same on the right (1 + 1), WX-ED2 / WX-C/4 (2) | 23, 41 / 42 (= aim table 4's) | 1: waist -227, mount -340 · 14: back | 9 ticks |
+
+Other sets: the same three, by body. Caterpillars turn their upper body
+(joint 20) up and twist it; weapon-arm sets have an eight-joint layer 0
+(both arms; no weapon of theirs plays it); quads 45-47 / 63-65 jerk joint
+28; **quads 6 and 40-44 have empty cannon layers** (one frame, no keys:
+the joint just holds). Sets 23, 58 and 61 have longer records, 58 / 61
+with position steps too. All 72 parse to their end.
+
+How the game plays it (VS engine FDAT 209):
+- **Start** (gun `0x80081518`, cannon `0x800822A8`): AC +0x6D = the hold
+  byte (slot +11: detail +4, +1 in the right back slot unless 255), its
+  frame counter +0x7C = 0.
+- **Pose** (`0x80059624`): on a change of layer the old one's joints get
+  flag 4 (ease back at 1/8 a tick, `0x80059B78`); the new one's get 0x48
+  and their drawn angles (+0x52) copied into their animation angles
+  (`0x80059C04`): they start from where they are, aim included. Flag 0x40
+  keeps the aim off them (`0x80059824`), 0x08 keeps the main animation
+  off them (the record player `0x8005893C` and blend `0x80058E90` take a
+  mask: 8 for the main animation, 0 for the layer). Every layer key has
+  desc bit 0 (a step, added); frames are reached at the sum of the holds
+  before them and the next one is blended in by the fraction
+  (`0x8005953C`), after the aim (`0x8005A1B8`). An aim table's first
+  joint keeps its own rotation (flag 0x20) through it.
+- **End** (`0x80054DE4`, every tick): +0x7C + 1; at 7 (the set's first
+  length value) + the layer number, +0x6D = 255. The records are longer
+  (15 ticks for the cannons): their "back" key is never reached, so the
+  joints ease back from part-way.
+- No gun or cannon fires while it plays (the post-shot hold,
+  `docs/feel/weapons.md`); a stunning hit cuts it (`hold_left = 0`).
+
+Ours: the battle has no layer state of its own; `main.c` picks a shot up
+from `hold_left` growing and draws layer `hold - 7` with tick `hold -
+hold_left`, one tick behind (as `shown_anim`). Missiles never start one.
+
+Test aid: `ACR_DBG_LAYER=<n>[:<tick>]` plays it on the ASSEMBLY turntable
+(aim table 0 / 3 / 4 settled), `ACR_DBG_YAW=<degrees>` holds the view.
+
 ## Not done / open
 
-- The second animation layer (firing, AC +0x6D, table `b`) is still not
-  drawn (unchanged from before).
+- The firing layer has not been compared with the original game on screen
+  (a clip of WG-RF35 and of a left WC-GN230 firing, from the side, would
+  settle it).
 - The cannon kneel's fade-in step was not read (`0x80081C04` area);
   uses 8 ticks.
 - Which hit side is left (39 vs 40), as above.

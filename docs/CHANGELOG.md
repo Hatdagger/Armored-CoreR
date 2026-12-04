@@ -2,6 +2,52 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-03: Recoil animations: the firing layer is drawn (rules 37)
+
+**Why.** Open since the community passes ("WG-RF35's recoil animation"): the game plays a firing animation on the
+AC's second animation layer (AC +0x6D) and ours didn't draw it for any weapon. Only its timing (the post-shot hold)
+was in.
+
+**What the game does** (VS engine FDAT 209, read from the disc; `docs/feel/animations.md` "Firing layer"):
+- A gun or cannon shot copies the weapon's hold byte (detail +4, **+1 in the right back slot**) to AC +0x6D. That is
+  the layer's number: 0 WG-RF35 / WG-PB26 (the hand gun kick), 1 / 2 WC-GN230 / WC-IR24 on the left / right
+  shoulder, 2 WX-ED2 / WX-C/4. Every animation set has three, in the set's entry 0 (header +0x18).
+- A layer is a list of joints and a short keyframe record whose keys are all steps. When it starts its joints keep
+  the angles they are drawn at (animation and aim), the main animation and the aim stop moving them
+  (`0x80059C04`, flags 0x48), and its keys are added on top, the next one blended in by the tick (`0x80058E90`
+  after the aim). It ends at 7 ticks + its number (`0x80054DE4`); the joints then ease back at 1/8 a tick.
+- What it looks like: the rifle's arm kicks the muzzle up about 20 degrees by the third tick and is level again
+  by the seventh; a back cannon pitches the upper body back about 20 degrees and the mount 30 (left: the left arm
+  lifts with it), cut at 8 / 9 ticks before the record's own return key, then easing back. Quad sets 6 and 40-44
+  have empty cannon layers on the disc (no motion, the joint just holds).
+
+**What changed.**
+- `acr-import` writes the layers ("layer N" blocks at the end of `models/sets/set-NN-anims.txt`). An import
+  without them reads the part models again on the next start by itself (MAIL notice "WEAPON RECOIL ANIMATIONS").
+- `acr_model`: `acr_anim_set.layer[]`; `acr_aim_layer` / `acr_layer_steps` play one over the aim.
+- `main.c`: each fighter's shot is picked up from the battle's `hold_left` (a bigger value than last seen = a new
+  shot) and its layer drawn for the hold, one tick behind as the other animations are; a hit that cuts the hold
+  ends it. Drawing only: the sim is untouched apart from the hold below. (Offline, the muzzle the battle reads
+  is measured on the drawn AC, so it follows the kick, as the game's does from its drawn joint `0x80078888`; no
+  shot leaves during the hold anyway. Online keeps the standing model's muzzles.)
+- **Right back slot cannons hold 9 ticks, not 8** (`demo_data.c`: the +1 was missing), so a right WC-GN230 /
+  WC-IR24 fires a tick slower, as on the disc. `ACR_REPLAY_RULES` 37: online play needs both sides on this build;
+  older replays don't play.
+- Test aid: `ACR_DBG_LAYER=<n>[:<tick>]` (`ACR_DBG_YAW=<degrees>`) plays layer n on the ASSEMBLY turntable AC.
+
+**Seen** (headless, MoA import): the layers written for all 72 sets (the same as a separate reading of the disc);
+an old import refreshed on start with the MAIL notice; on the ASSEMBLY turntable from the side, WG-RF35's kick
+at ticks 2 / 3 / 5 and the left back unit's kick at 1 / 4 / 7.5; a test fight logging the layer each frame
+(shot picked up, ticks counting, the shoulder kicking and coming back). Tests: `test_model` (the layer's parse,
+steps, blend, hold over a moving aim, ease back, a second shot); `ctest` 46/46.
+**Not checked:** on a real device; side by side with the original game (worth a clip: WG-RF35 and a left
+WC-GN230); a fight seen from the side (headless frames are slower than the 7-tick layer).
+
+**Way back.** Revert this change. Piece by piece: drawing: make `acr_aim_layer` return at once (or set
+`g_look[k].firing = 0` in `main.c`); the right slot's hold: drop `+ (s == SLOT_BACK_R)` in `demo_data.c` and put
+`ACR_REPLAY_RULES` back to 36; import: drop `write_layers` in `acr_models_moa.c` (the layer blocks in existing
+imports are then ignored by an older build: its parser skips unknown lines).
+
 ## 2026-12-03: AI pilot training, step 4: the written profile and SUBMIT
 
 **Why.** Owner's AI pilot training plan (`docs/AI-PILOT.md`, project doc `claude/ai-training-mode.md`), chat 4
