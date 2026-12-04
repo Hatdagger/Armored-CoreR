@@ -102,6 +102,7 @@ endif()
 add_library(acr_import_lib STATIC
     tools/acr_import/acr_disc.c
     tools/acr_import/acr_import.c
+    tools/acr_import/acr_ac1_ranking.c
     tools/acr_import/acr_parts_moa.c
     tools/acr_import/acr_motion_moa.c
     tools/acr_import/acr_models_moa.c
@@ -343,7 +344,7 @@ if(ACR_BUILD_GAME)
                    src/platform/sdl3/disc_pick.c
                    src/platform/sdl3/vs_screen.c src/platform/sdl3/emblem.c
                    src/platform/sdl3/missions.c src/platform/sdl3/ui_style.c src/platform/sdl3/mail.c
-                   src/platform/sdl3/ai_pilot.c
+                   src/platform/sdl3/ai_pilot.c src/platform/sdl3/ac1_workbench.c
                    ${CMAKE_CURRENT_BINARY_DIR}/acr_community_data.c)
     # The Community Arena list (data/community/arena.txt; the update build
     # refreshes it from the relay first: tools/community/fetch.sh).

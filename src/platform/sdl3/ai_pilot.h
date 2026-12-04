@@ -141,4 +141,30 @@ void ai_pilot_spar_paint(uint8_t out[4][4][3]);   /* its whole CHANGE COLOR pain
 /* The fight is over (1 you won, 2 your pilot won, 3 a draw): a line on the SPAR page. */
 void ai_pilot_spar_over(ai_pilot_ui *ui, int result);
 
+/* ---- AC1 workbench (ac1_workbench.h, docs/AC1-WORKBENCH.md) ----
+ * Each AC1 Raven has a store of its own, like a save's: ac1-workbench/<name>.toml
+ * in the save folder (`name` e.g. "raven-01"). While a Raven is flown,
+ * player 1's recorded fights (and AC TEST, main.c) go to that Raven's
+ * store instead of their own AI pilot's; its pilot is fitted after every
+ * fight to the AC saved for it. */
+typedef struct ai_pilot_raven {
+    int fights;
+    int has_build;
+    acr_gen1_saved_build build;
+    int has_pilot, pilot_fights;
+    acr_gen1_pilot pilot;        /* the balanced pilot until fitted */
+    const char *summaries;       /* the "[fight]" sections kept (valid until the next ai_pilot call) */
+    size_t summaries_len;
+} ai_pilot_raven;
+void ai_pilot_raven_fly(const char *name);    /* NULL / "": stop */
+int  ai_pilot_raven_get(const char *name, ai_pilot_raven *out);
+void ai_pilot_raven_set_build(const char *name, const acr_gen1_saved_build *b);   /* saved, the pilot fitted to it */
+void ai_pilot_raven_reset(const char *name);  /* deletes its fights and pilot; the build stays */
+/* TEST FIGHT: the SPAR fight (ai_pilot_spar_fight & co.) set up as `you`
+ * against the Raven's AC flown by its pilot, on the pos-th fight stage;
+ * `label` the Raven's name on the VS screen. NULL, or why it can't start. */
+const char *ai_pilot_raven_spar(const char *name, const char *label, const acr_gen1_hangar *you, int stage_pos);
+int  ai_pilot_stage_count(void);   /* the fight stages this import has */
+int  ai_pilot_stage_at(int pos);   /* the pos-th one's id */
+
 #endif

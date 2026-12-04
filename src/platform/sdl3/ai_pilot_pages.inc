@@ -1225,3 +1225,108 @@ void ai_pilot_draw(ai_pilot_ui *ui, float hud_w) {
     default: draw_main(ui, s, hud_w, lx, w, tx); break;
     }
 }
+
+/* ---- AC1 workbench: the Ravens' stores (ac1_workbench.c, ai_pilot.h) ---- */
+
+static store *raven_store(const char *name) {
+    if (!name || !name[0]) return NULL;
+    char key[64];
+    SDL_snprintf(key, sizeof key, RAVEN_PREFIX "%s", name);
+    return get(key);
+}
+
+void ai_pilot_raven_fly(const char *name) {
+    if (name && name[0]) SDL_snprintf(g_raven_key, sizeof g_raven_key, RAVEN_PREFIX "%s", name);
+    else g_raven_key[0] = 0;
+    SDL_Log("ac1 workbench: %s", g_raven_key[0] ? g_raven_key : "not flying as a Raven");
+}
+
+int ai_pilot_raven_get(const char *name, ai_pilot_raven *out) {
+    SDL_zerop(out);
+    store *s = raven_store(name);
+    if (!s) return 0;
+    out->fights = s->fights;
+    out->has_build = s->has_build;
+    if (s->has_build) out->build = s->build;
+    out->has_pilot = s->has_pilot;
+    out->pilot_fights = s->pilot_fights;
+    if (s->has_pilot) out->pilot = s->pilot;
+    else balanced(&out->pilot);
+    out->summaries = s->text;
+    out->summaries_len = s->len;
+    return 1;
+}
+
+void ai_pilot_raven_set_build(const char *name, const acr_gen1_saved_build *b) {
+    store *s = raven_store(name);
+    if (!s || !b) return;
+    s->build = *b;
+    s->has_build = 1;
+    refit_raven(s);   /* the habits go to this build's weapons */
+    store_save(s);
+}
+
+void ai_pilot_raven_reset(const char *name) {
+    store *s = raven_store(name);
+    if (!s) return;
+    SDL_Log("ac1 workbench: %s's recordings reset (%d fights deleted; the build stays)", name, s->fights);
+    SDL_free(s->text);
+    s->text = NULL;
+    s->len = 0;
+    s->fights = s->seq = 0;
+    s->has_pilot = s->pilot_fights = 0;
+    SDL_zero(s->pilot);
+    store_save(s);
+}
+
+int ai_pilot_stage_count(void) { return stage_count(); }
+int ai_pilot_stage_at(int pos) { return stage_at(pos); }
+
+const char *ai_pilot_raven_spar(const char *name, const char *label, const acr_gen1_hangar *you, int stage_pos) {
+    store *s = raven_store(name);
+    if (!s || !s->has_build) return "SAVE AN AC FOR THIS RAVEN FIRST.";
+    if (!stage_count()) return "THIS IMPORT HAS NO FIGHT STAGES.";
+    static char m[96];
+    if (you && g_cat) {
+        acr_gen1_fit_numbers fn;
+        const unsigned f = acr_gen1_garage_check(you, g_cat, &fn);
+        if (f) {
+            const char *t = acr_gen1_sortie_message(acr_gen1_sortie_from_fail(f));
+            SDL_snprintf(m, sizeof m, "YOUR AC: %s", t ? t : "IT DOESN'T PASS VS START.");
+            for (char *c = m; *c; ++c) if (*c >= 'a' && *c <= 'z') *c = (char)(*c - 32);
+            return m;
+        }
+    }
+    const char *bf = build_fault(&s->build);
+    if (bf) { SDL_snprintf(m, sizeof m, "RAVEN'S AC: %s", bf); return m; }
+    if (!you) return "NO GARAGE.";
+    const acr_gen1_saved_build *b = &s->build;
+    rogue_fight *g = &g_spar;
+    SDL_zerop(g);
+    for (int k = 0; k < SLOT_COUNT; ++k) {
+        g->parts[0][k] = you->fitted[k];
+        g->parts[1][k] = b->fitted[k];
+    }
+    SDL_memcpy(g->colours[0], you->colours, sizeof g->colours[0]);
+    for (int c = 0; c < 4; ++c)
+        for (int ch = 0; ch < 3; ++ch) {
+            const int v = b->paint[ACR_GEN1_PAINT_CORE][c][ch];
+            g->colours[1][c][ch] = (uint8_t)(v > 63 ? 63 : v);
+        }
+    /* as the AC1 arena will fly it: the hard brain with the Raven's pilot
+     * (the balanced pilot until a fight is recorded) */
+    acr_gen1_ai_preset(&g->ai, ACR_GEN1_AI_BALANCED);
+    g->ai.brain = ACR_GEN1_BRAIN_UTILITY;
+    if (s->has_pilot) g->ai.pilot = s->pilot;
+    else balanced(&g->ai.pilot);
+    g->ai.pilot.present = 1;
+    const int n = stage_count();
+    g_spar_stage = stage_pos >= 0 && stage_pos < n ? stage_pos : 0;
+    g->stage = stage_at(g_spar_stage);
+    SDL_snprintf(g->name[0], sizeof g->name[0], "%s / %s", you->ac_name, you->pilot_name);
+    SDL_snprintf(g->name[1], sizeof g->name[1], "%s", label && label[0] ? label : b->ac_name);
+    g_spar_opts = (uint16_t)(b->options & ~(1u << ACR_GEN1_OPTION_MODERN_BIT));
+    SDL_memcpy(g_spar_paint, b->paint, sizeof g_spar_paint);
+    SDL_Log("ac1 workbench: test fight against %s on stage %d (pilot from %d fights)", name, g->stage, s->pilot_fights);
+    return NULL;
+}

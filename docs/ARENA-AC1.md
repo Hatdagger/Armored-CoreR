@@ -1,6 +1,7 @@
 # Armored Core (AC1) arena: reference only (2026-12-04)
 
-Hub **ARENA > ARMORED CORE** is crossed out: nothing to play yet. This page records what the AC1 disc has, so the
+Hub **ARENA > ARMORED CORE** is crossed out: nothing to play yet (for the owner, with its password file, it opens
+the AC1 workbench: `docs/AC1-WORKBENCH.md`). This page records what the AC1 disc has, so the
 arena can be built later. Names only here; the profile texts and portraits stay on the disc (read at import time,
 like every other disc text), never copied into the repo.
 
@@ -44,7 +45,8 @@ enemy ACs in missions). The portraits show each AC, which helps rebuild them by 
 
 ## Owner's plan (2026-12-04)
 - **The owner makes these units' AI himself:** he pilots each mech and provides each unit's capabilities (build
-  and behaviour). The AI pilot recorder (`docs/AI-PILOT.md`) is the likely tool.
+  and behaviour), with the AC1 workbench (`docs/AC1-WORKBENCH.md`, 2026-12-04): the AI pilot recorder per Raven.
+  The ranking table itself (points, portrait and profile per rank) is now read: see that page.
 - **Hustler One** (rank 1, AC Nine-Ball) appears in two lists: both of his ACs will use the newer Hustler One AI (not made yet). **A win
   over one does not count for the other:** separate entries, separate WON marks.
   - Today his only fightable AC is Nine-Ball in the MoA Arena, on the hard AI (2026-11-30). It moves to the new AI

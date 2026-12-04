@@ -6,6 +6,7 @@
 #include "emblem.h"
 #include "net_relay.h"
 #include "ai_pilot.h"
+#include "ac1_workbench.h"
 #include "../../gen1/acr_gen1_arena.h"
 
 #include <SDL3/SDL.h>
@@ -132,7 +133,7 @@ static int item_available(int id) {
     case M_AR_MOA: return arena_hub_available(2);
     case M_AR_COMM: return arena_hub_available(ARENA_ROW_COMMUNITY);
     case M_AR_EX: return arena_hub_available(ARENA_ROW_EX);
-    case M_AR_AC1: return 0;   /* reference only for now (owner, 2026-12-04) */
+    case M_AR_AC1: return ac1wb_on();   /* reference only, unless the AC1 workbench is on (ac1_workbench.h) */
     default: return 1;
     }
 }
@@ -570,6 +571,7 @@ static garage_command choose(garage_ui *ui, garage_data *d, int id, int *err) {
         case M_AR_MOA: ui->arena_row = 2; return GC_ARENA;
         case M_AR_COMM: ui->arena_row = ARENA_ROW_COMMUNITY; return GC_ARENA;
         case M_AR_EX: ui->arena_row = ARENA_ROW_EX; return GC_ARENA;
+        case M_AR_AC1: return GC_AC1_WORKBENCH;   /* only reached when the workbench is on */
         case M_MISSIONS: return GC_MISSIONS;
         case M_MAIL: return GC_MAIL;
         case M_CONTROLS: return GC_CONTROLS;
@@ -1248,7 +1250,9 @@ static void xmb_draw(garage_ui *ui, const garage_data *d, float hud_w, int elaps
             acr_hud_text_size(bx + 10, by + 8, menu_name(id), 8, 0x7f, 0xc4, 0xa6, (uint8_t)(255 * f));
             /* fitted to the box: up to 7 HUD units a letter */
             for (int l = 0; l < 2; ++l) {
-                const char *t = id == M_P2_SCREEN || id == M_P2_SOUND ? g_out_info[id == M_P2_SOUND][l] : k_menu_info[id][l];
+                static const char *const k_wb_info[2] = { "AC1 WORKBENCH: BUILD AND PILOT", "THE 15 AC1 RAVENS (PRIVATE)." };
+                const char *t = id == M_P2_SCREEN || id == M_P2_SOUND ? g_out_info[id == M_P2_SOUND][l]
+                              : id == M_AR_AC1 && ac1wb_on() ? k_wb_info[l] : k_menu_info[id][l];
                 if (!t || !t[0]) continue;
                 float ts = (bw - 20) / (float)SDL_strlen(t);
                 if (ts > 7) ts = 7;

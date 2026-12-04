@@ -2,6 +2,33 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-04: AC1 workbench (the owner's private tool) and the AC1 disc's Raven ranking
+
+**Why.** Owner: make AC1's 15 ranked Ravens playable. He builds and pilots each one; his piloting becomes its AI;
+everything is exported as one file to ship. Hidden behind a password file next to the game.
+
+**What changed.** (details: `docs/AC1-WORKBENCH.md`)
+- `ac1_workbench.{h,c}` (new): the switch (`ac1-workbench.txt`, SHA-256 checked; the password is in no file),
+  the WORKBENCH screen (`MODE_AC1WB`), FLY AS / SAVE CURRENT AC / TEST FIGHT / NOTES / RESET RECORDINGS, UNLIMITED
+  EN and HUMAN PLUS toggles, EXPORT ALL, the portraits (8-bit TIMs).
+- `ai_pilot.c`, `ai_pilot_pages.inc`, `ai_pilot.h`: Raven stores (`ac1-workbench/raven-NN.toml`): player 1's
+  recorded fights go to the Raven flown; its pilot is fitted after every fight to its saved AC; TEST FIGHT reuses
+  SPAR (`ai_pilot_raven_spar`).
+- `main.c`: the mode, input and drawing; `hangar_save` writes the player's own garage while flying; LOAD / NEW GAME
+  stop flying; AC TEST recorded while flying; UNLIMITED EN (fighter 0's energy refilled after each offline step)
+  and HUMAN PLUS (`SETUP_FIGHTER`) only where nothing records; `import_disc` returns 3 for the AC1 disc; the
+  disc picker / drop on the WORKBENCH; SPAR returns to `g_spar_back`.
+- `garage.c` / `.h`: ARENA > ARMORED CORE available only with the switch on (`GC_AC1_WORKBENCH`).
+- Listed builds (`k_listed`, from the project doc `claude/ac1-raven-builds.md`) put in the garage when flying as a
+  Raven with no saved AC, and LOAD THE LISTED BUILD; AC1 / Phantasma sheet emblems `c:N` / `p:N` (`emblem.c`).
+- Nine-Ball's WG-XP2000: impact 4 (WG-HG512's), refire wait 5 (was 6), only for the AI's Nine-Ball in TEST FIGHT
+  and player 1 flying as Hustler One, offline (`wb_nine_ball`, `main.c`).
+- Importer: `acr_ac1_ranking.{h,c}` (new), `acr_import.c` (AC1 recognised by `SCUS_941.82`; its FDAT and MENU_TIM
+  archives into `<import>/ac1/unpacked`, `ac1/ranking.toml`), `acr_import.h` (`ac1`, `ac1_ravens`), `main.c` (CLI line).
+
+**Way back.** Revert this PR. Without the switch file nothing changes for anyone; the owner's `ac1-workbench/` folder
+in the save folder and the import's `ac1/` folder are left behind unused.
+
 ## 2026-12-04: Hub ARENA order; ARMORED CORE (AC1) entry, reference only
 
 **Why.** Owner: rearrange the hub's ARENA column and add Armored Core 1's arena, crossed out for now (reference only;

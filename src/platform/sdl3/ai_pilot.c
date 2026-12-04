@@ -54,7 +54,14 @@ void ai_pilot_bind_player(char *(*id)(void), void (*changed)(void)) {
     g_player_changed = changed;
 }
 
+/* AC1 workbench (ac1_workbench.h): a Raven's store has the key
+ * "ac1wb:<name>" and lives in ac1-workbench/<name>.toml. */
+#define RAVEN_PREFIX "ac1wb:"
+static int is_raven(const char *save) { return save && !SDL_strncmp(save, RAVEN_PREFIX, sizeof RAVEN_PREFIX - 1); }
+
 static void file_of_as(const char *save, const char *tail, char *out, size_t size) {
+    const int raven = is_raven(save);
+    if (raven) save += sizeof RAVEN_PREFIX - 1;
     const char *base = save;
     for (const char *c = save; *c; ++c) if (*c == '/' || *c == '\\') base = c + 1;
     char name[160];
@@ -65,7 +72,7 @@ static void file_of_as(const char *save, const char *tail, char *out, size_t siz
     name[n] = 0;
     char *pref = acr_save_path();
     char dir[1200];
-    SDL_snprintf(dir, sizeof dir, "%sai-pilot", pref ? pref : "");
+    SDL_snprintf(dir, sizeof dir, "%s%s", pref ? pref : "", raven ? "ac1-workbench" : "ai-pilot");
     SDL_free(pref);
     SDL_CreateDirectory(dir);
     SDL_snprintf(out, size, "%s/%s%s", dir, n ? name : "save", tail);
@@ -202,7 +209,8 @@ static store *get(const char *save) {
         }
         SDL_free(t);
     }
-    drop_old_snapshots(s->save);
+    if (is_raven(s->save)) s->state = AIP_ON;   /* a Raven's store always records while it is flown */
+    else drop_old_snapshots(s->save);
     return s;
 }
 
@@ -302,6 +310,22 @@ static int refit(store *s, const acr_gen1_hangar *look) {
     return first;
 }
 
+/* A Raven's pilot (AC1 workbench): fitted after every fight, from the
+ * first, to the build saved for that Raven (never BEST FIT, its options
+ * as saved). No build saved yet: no pilot. */
+static void refit_raven(store *s) {
+    if (!s->has_build) return;
+    const int n = read_summaries(s);
+    if (!n) return;
+    acr_gen1_trainer_fit(g_sum, n, s->build.fitted, &s->pilot);
+    s->has_pilot = 1;
+    s->pilot_fights = s->fights;
+    SDL_Log("ac1 workbench: %s's pilot fitted from %d fight%s (distance %d, band %d, dodge %d%%, aim %d, react %d ms)",
+            s->save + sizeof RAVEN_PREFIX - 1, n, n == 1 ? "" : "s",
+            s->pilot.dist_blade == s->pilot.dist ? s->pilot.dist : s->pilot.dist_blade,
+            s->pilot.band, s->pilot.dodge, s->pilot.aim_err, s->pilot.react_ms);
+}
+
 static store *cur(void) { return get(g_current ? g_current() : NULL); }
 
 int ai_pilot_state(void) { const store *s = cur(); return s ? s->state : AIP_UNASKED; }
@@ -324,6 +348,8 @@ void ai_pilot_settings_toggle(void) {
 }
 
 /* ---- fights ---- */
+
+static char g_raven_key[64];   /* AC1 workbench: the Raven flown now ("" none) */
 
 static struct {
     int active, done;
@@ -376,7 +402,9 @@ static void finish(int result) {
             r->s.seq = (uint32_t)s->seq;
             store_add(s, &r->s);
             ++s->fights;
-            const int first = refit(s, F.has_look[i] ? &F.look[i] : NULL);
+            const int raven = is_raven(s->save);
+            if (raven) refit_raven(s);
+            const int first = !raven && refit(s, F.has_look[i] ? &F.look[i] : NULL);
             if (first) {
                 SDL_Log("ai pilot: training done for %s: the pilot is ready", s->save);
                 ready_mail(s);
@@ -409,6 +437,8 @@ void ai_pilot_fight_frame(const aip_frame *f) {
         for (int i = 0; i < F.seats; ++i) {
             F.fighter[i] = f->fighter[i];
             SDL_strlcpy(F.save[i], g_player ? g_player(f->player[i]) : "", sizeof F.save[i]);
+            /* AC1 workbench: flying as a Raven, player 1's fights go to that Raven, not to their own AI pilot */
+            if (g_raven_key[0] && f->player[i] == 0) SDL_strlcpy(F.save[i], g_raven_key, sizeof F.save[i]);
             F.has_look[i] = f->hangar[i] != NULL;
             if (f->hangar[i]) F.look[i] = *f->hangar[i];
             const store *s = get(F.save[i]);
