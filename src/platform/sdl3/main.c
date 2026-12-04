@@ -200,10 +200,15 @@ static acr_gen1_input read_input(SDL_Gamepad *pad, int keyboard, int slot) {
         const Uint64 now_ = SDL_GetTicks();
         if (r3 && !r3_was[slot & 1]) level_until[slot & 1] = now_ + 400;
         r3_was[slot & 1] = r3;
-        if (lt || rt || rsy) level_until[slot & 1] = 0;
+        /* The click wins over the stick's own up / down (community report,
+         * 2026-12-03: a stick is rarely dead centre while it is clicked, and
+         * any push cancelled the levelling): held, or for its 400 ms, the
+         * view comes level; the stick tilts it again after. The look
+         * buttons still end it at once. */
+        if (lt || rt) level_until[slot & 1] = 0;
         if (lt || rt) { in.look = (int8_t)(lt && rt ? 2 : lt - rt); in.stick_ry = (int8_t)(in.look == 1 ? 127 : in.look == -1 ? -127 : 0); }
-        else if (rsy) in.look = (int8_t)rsy;
         else if (r3 || now_ < level_until[slot & 1]) { in.look = 2; in.stick_ry = 0; }
+        else if (rsy) in.look = (int8_t)rsy;
         in.strafe = strafe_pick(slot, str_l, str_r);
         /* A strafe button (or both held) is a full push its own way. */
         if (bl || br || (in.strafe && (!in.stick_lx || (in.stick_lx > 0) != (in.strafe > 0)))) in.stick_lx = (int8_t)(in.strafe * 127);

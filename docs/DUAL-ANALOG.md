@@ -39,7 +39,7 @@ layout of their own stick scheme. Standard:
 | L2 | boost |
 | R1 | blade |
 | R2 | shoot |
-| R3 (click) | level the sight (fixed, can't be remapped) |
+| R3 (click) | level the sight, also while the stick is pushed up or down (fixed, can't be remapped) |
 | Select | switch target (as CLASSIC) |
 
 Strafe and tilt rows start unbound (`--` on the page; the sticks do them)

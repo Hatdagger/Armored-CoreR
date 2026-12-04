@@ -2,6 +2,18 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-03: Dual Analog: the stick click levels the view while the stick is pushed
+
+**Why.** Community report: clicking the right stick should reset the view to straight even with up or down
+held on it. Any up / down push cancelled the levelling, and a stick is rarely dead centre while it is clicked.
+
+**What changed.** `main.c` (the Dual Analog pad read): while R3 is held, and for the click's 400 ms, the view
+comes level whatever the stick's up / down; after that the stick tilts it again. The look buttons (L2 / R2)
+still end the levelling at once. Not a fight rule (the sim's `look` 2 is unchanged): no rules number.
+**Not checked:** on a controller (there is none in a chat); it builds and `ctest` passes.
+
+**Way back.** Revert this change (put the `rsy` branch back before the `r3` one).
+
 ## 2026-12-03: Community fixes, third pass: AW-R/4's burst, real barrels, mines, WR-RS7's jam, stealth, part specs (rules 36)
 
 **Why.** HexedShadowWolf's third list (0.1-TEST.1193, PC; project doc `claude/community-bug-triage.md`). Each fix
