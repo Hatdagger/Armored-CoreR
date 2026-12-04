@@ -373,7 +373,7 @@ static int join_object(demo_units *u, demo_unit_object *o, int map, int motion_m
     n.wait = (uint8_t)(map >= 0 ? acr_gen1_mission_wait_flags(map, o->record, (unsigned)o->flags) : ACR_GEN1_WAIT_NONE);
     int anims = 0;
     for (int k = 0; m && k < ACR_ANIM_MAX; ++k) anims += m->anims.anim[k].frames > 0;
-    const int walker = anims >= 10 && skind != ACR_GEN1_KIND_HELI;   /* an MT walks; turrets, aircraft and drones stay where placed */
+    const int walker = anims >= 10 && skind != ACR_GEN1_KIND_HELI && skind != ACR_GEN1_KIND_FLYER_INDOOR;   /* an MT walks; turrets, aircraft and drones stay where placed */
     if (stage && !n.wait && walker) {   /* standing on something? (map 6's big MT waits under the sea for its script) */
         const int32_t pos[3] = { x, y, z };
         int32_t fy = 0;

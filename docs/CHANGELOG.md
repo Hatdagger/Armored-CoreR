@@ -2,6 +2,18 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-03: Mission 10 (Board Spaceship) full; the indoor flyer
+
+**Why.** Owner's pick for chat 4s: m10 from ACG1PLUS's full spec (its PR #67).
+
+**What changed.**
+- Missions: `data/missions/moa/moa-m10.json` (full); new unit kind `flyer-indoor` (`ACR_GEN1_KIND_FLYER_INDOOR`,
+  `kind_flyer_indoor` in `acr_gen1_battle.c`; unit fields `fl_mode`, `fl_clock`). The helicopter's think and flat
+  push are now shared (`flyer_think`, `flyer_push`), same numbers. Missions only (no replay change).
+- Platform: flyer-indoor units don't walk (`demo_units.c`).
+- Tests: `test_m10`; the old m10 box test now waits the 50 held ticks; full-spec count 9. Flown in the sandbox on
+  the real map (radio, William, win, flyers).
+
 ## 2026-12-03: Recoil animations: the firing layer is drawn (rules 37)
 
 **Why.** Open since the community passes ("WG-RF35's recoil animation"): the game plays a firing animation on the
