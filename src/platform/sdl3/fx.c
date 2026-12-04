@@ -1252,6 +1252,27 @@ void fx_update(const acr_gen1_battle *b, uint64_t now_ns) {
                 }
             } else burn_ms[k] = 0.0f;
         }
+        {   /* Jammed by WR-RS7 (AC +0x3A, VS 0x8007CF28): every tick the jam
+             * lasts, one of the four purple pictures (atlas 284-287) for a
+             * tick over the AC's middle, up to 16 off on each axis, as big
+             * as the body (the smaller of its hit width and height). */
+            static float jam_ms[ACR_GEN1_MAX_FIGHTERS];
+            if (b->f[k].jam_ticks && b->f[k].ap > 0 && g_atlas_ok && g_atlas[284].ok) {
+                jam_ms[k] += dt;
+                while (jam_ms[k] >= FX_TICK_MS) {
+                    jam_ms[k] -= FX_TICK_MS;
+                    float feet[3];
+                    ac_feet(b, k, feet);
+                    const float body = b->f[k].legs == ACR_GEN1_LEGS_TWO ? 200.0f : 150.0f;
+                    const float q[3] = { feet[0] + rnd() * 32.0f - 16.0f, feet[1] + (b->f[k].legs == ACR_GEN1_LEGS_TWO ? 112.0f : 75.0f) + rnd() * 32.0f - 16.0f,
+                                         feet[2] + rnd() * 32.0f - 16.0f };
+                    part *j = spawn(SH_COUNT, 1, B_ADD, q, FX_TICK_MS, body, body, 255, 255, 255, 255);
+                    j->atlas_first = (uint16_t)(284 + (int)(rnd() * 3.999f));
+                    j->atlas_count = 1;
+                    j->hold = 1;
+                }
+            } else jam_ms[k] = 0.0f;
+        }
         {   /* the booster lighting */
             const int on = boosting(&b->f[k]);
             if (on && !g_boosting[k] && g_ap_ok) {
@@ -1673,7 +1694,7 @@ static void dome_spawn(const float p[3], int rec, float delay_ms) {
     while (i < FX_DOMES && g_dome[i].on) ++i;
     if (i == FX_DOMES) return;
     g_dome[i].on = 1;
-    g_dome[i].kind = (uint8_t)(rec == 18 ? 2 : rec == 17 ? 3 : rec == 5 || rec == 11 || rec == 10 ? 1 : 0);
+    g_dome[i].kind = (uint8_t)(rec == 18 ? 2 : rec == 17 ? 3 : rec == 5 || rec == 11 || rec == 10 || rec == 19 ? 1 : 0);   /* #19 (the mine): drawn as the medium one */
     memcpy(g_dome[i].p, p, sizeof g_dome[i].p);
     g_dome[i].age = -delay_ms;
     /* a random turn on all three axes, as the spawner sets */
@@ -1895,6 +1916,9 @@ static int shot_model(int k, const acr_gen1_shot *s, float *scale) {
         return kind >= 0 && g_mflight[kind].ok ? g_mflight[kind].model : 48;
     }
     const fx_look *l = g_seen[k].on ? g_seen[k].fl : NULL;
+    /* WRR-10's mine (spawner 0x8008D38C): effect model 63, rigid, scaled
+     * by its record's 0x500 / 4,096 on all three axes. */
+    if (s->mine) { *scale = ACR_GEN1_MODEL_SCALE * 1280.0f / 4096.0f; return 63; }
     if (!l || l->family != FX_FAM_MODEL || !l->model) return 0;
     for (int r = 0; r < 20; ++r)
         if (g_crec[r].ok && g_crec[r].rigid && g_crec[r].model == l->model && g_crec[r].scale == l->width) {
