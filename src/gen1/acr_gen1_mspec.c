@@ -1152,6 +1152,24 @@ static void cut_moves(acr_gen1_battle *b, int c) {
     const acr_gen1_sections *ss = b->mission.sections;
     for (int k = 0; k < s->cut[c].moves; ++k) {
         const int16_t *w = &s->num[s->cut[c].move_first + 3 * k];
+        if (w[0] == 0 && ss && w[1] >= 0 && w[1] < ACR_GEN1_POINTS && ss->point[w[1]].used) {
+            /* Placement 0 is the player (m18: cutscene 0 puts the player
+             * past door 68 at point 10, then closes the door). Co-op
+             * partners on the player's side stand 600 to the side each. */
+            const int16_t *p = ss->point[w[1]].pos;
+            const int n = acr_gen1_battle_fighters(b);
+            int put = 0;
+            for (int i = 0; i < n; ++i) {
+                acr_gen1_ac *ac = &b->f[i].ac;
+                if (acr_gen1_battle_team(b, i) != 0 || b->f[i].ap <= 0) continue;
+                ac->x = ac->px = ac->sx = (ACR_GX(p[0]) + 600 * put++) * 64;
+                ac->y = ac->py = ac->sy = p[1] * 64;
+                ac->z = ac->pz = ac->sz = p[2] * 64;
+                ac->vx = ac->vy = ac->vz = 0;
+                if (w[2] >= 0) ac->yaw = ac->pyaw = ac->syaw = (uint16_t)ACR_FYAW(w[2]);
+            }
+            continue;
+        }
         acr_gen1_unit *u = unit_of(b, w[0]);
         if (!u || !ss || w[1] < 0 || w[1] >= ACR_GEN1_POINTS || !ss->point[w[1]].used) continue;
         const int16_t *p = ss->point[w[1]].pos;

@@ -2,6 +2,18 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-04: Mission 18 (Enter Factory) full
+
+**Why.** Owner's pick for chat 4t: m18 from ACG1PLUS's full spec (its PR #68).
+
+**What changed.**
+- Missions: `data/missions/moa/moa-m18.json` (full). A skipped cutscene's move of placement 0 now moves the player
+  (`cut_moves` in `acr_gen1_mspec.c`; co-op partners 600 to the side). Missions only (no replay change).
+- Tests: `test_m18`; full-spec count 10. Flown in the sandbox on the real map (radio clock, door 68 and the film,
+  the ACs, doors 92 / 93, lift 96, the win, the Final Mission after). RUNNER.md, PLAYTEST-m18.md.
+
+**Way back.** Revert this PR.
+
 ## 2026-12-03: Mission 10 (Board Spaceship) full; the indoor flyer
 
 **Why.** Owner's pick for chat 4s: m10 from ACG1PLUS's full spec (its PR #67).
