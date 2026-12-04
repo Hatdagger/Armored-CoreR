@@ -2,6 +2,82 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-04: Hard AI brain: no trigger when the shots' own way meets the stage (rules 38)
+
+**Why.** Owner: the Community Arena's player-submitted ACs "are making bad calls with firing with objects in the
+way". (A learned "fires into cover" habit for trained pilots was talked over and left out for now.)
+
+**Cause.** Every Community Arena entry is flown by the hard (utility) brain, with the player's trained pilot when
+it has one. Its wall test (rules 32) was one line, chest to chest (120 up, the middle of each AC). Shots don't
+fly that line:
+- they leave from the weapon's own barrel: lower than the chest (a hand gun) and off to one side, mirrored for
+  paired weapons. So low cover the chest sees over, or a pillar's edge beside the gun arm, stopped the shots
+  while the test said clear;
+- a locked gun aims at the lead point (where the target will be), which can already be behind the corner a
+  target in plain view is running for;
+- missiles leave from the launcher's tubes on the shoulders.
+
+**Now.**
+- `acr_gen1_battle.c` `acr_gen1_battle_shot_blocked(b, i)` (new; declared in `acr_gen1_battle.h`): walks each
+  shot a press of the trigger would fire, from where it would start (the same barrel pick as the fire code, both
+  sides of a paired or alternating weapon; from the AC's middle when a wall is between it and the barrel, as
+  `spawn_clear`), the way it would fly (with a lock: the lock's aim; without, rockets and timed shells: the
+  facing and view tilt; a missile: from each tube of the volley straight at the target), as far as the target is,
+  less its hit cylinder (a wall right behind the target is not in the way). 1 if any meets the stage. Not judged
+  (0): the blade, mines, falling bombs, missiles that leave straight up (the vertical launcher, WM-SMSS24 raised).
+  It only reads the fight: no random numbers, nothing changed.
+- `shot_exit` (new, same file): which barrel / side offset shot (s, p) of a trigger leaves from. The fire loop's
+  own lines, moved into a function so the look ahead asks the same question. No change to how guns fire (checked:
+  276 real rank fights came out the same to the step with it, see below).
+- `acr_gen1_ai.{h,c}`: new view field `shot_blocked` = the chest line (`blocked`) or the above. The trigger's two
+  tests (`acr_gen1_ai_think`: "no shooting at a wall" and the kneeling cannon) ask `shot_blocked`. `blocked` stays
+  the plain sight line for what else reads it (the cover habit, the fight recorder's `blocked_ms`), so recorded
+  fights and trained pilots mean what they did.
+- The original arena AI (the disc's) is untouched. Players' own shots are untouched.
+- `ACR_REPLAY_RULES` 38 (the hard brain plays differently: online play needs both sides on this build; **the ACR
+  Ranker starts its results afresh and fights every pair again on its next run**, about 12 minutes on one core for
+  a full list, `docs/RANKINGS.md`).
+
+**Checked.**
+- `tests/test_gen1_shot_path.c` (new, `ctest` 49/49): the cases by hand on a made-up yard (low cover, a pillar's
+  edge on the gun's side, paired weapons, a target walking behind a pillar with the lock already aimed past the
+  edge, a wall right behind the target, rockets, missile tubes); the look ahead against what a shot then really
+  does over 3,261 random stands (2 disagree, both shots grazing an edge by a unit or so; the chest line alone
+  would have fired 32 of them into the stage); six hard-brain fights (the trigger is never down while blocked,
+  and they still fight).
+- Real game, real stages (MoA import, `--rank-pairs`, 24 made-up Community entries: 8 builds x 3 pilots, hand
+  guns, weapon arms, missiles, rockets, back cannons on tracks; 92 fights a stage on Pillar Hall, Scaffold Yard,
+  Garden Plaza, Dark Warehouse, Snow Bunkers, Forest, Night City, Ocean Platform and stage 20; counted with test
+  code that is not in this change), main against this change, 828 fights each:
+
+  | | main | now |
+  |---|---|---|
+  | gun triggers pulled with the shots' way blocked | 6,647 of 305,817 (2.2 %) | 1,376 of 302,901 (0.5 %) |
+  | gun shots that ended on the stage short of the target | 8,148 of 381,458 (2.1 %) | 2,533 of 376,910 (0.7 %) |
+  | gun shots that hit | 81.2 % | 82.2 % |
+  | missile volleys started with a tube's line blocked | 377 of 73,408 | 102 of 73,162 |
+  | missiles that ended on the stage short of the target | 6.6 % | 6.4 % |
+  | rounds, time-ups, average round | 2,672, 155, 52.4 s | 2,685, 164, 52.2 s |
+
+  What is left for guns: the look is one step old when the gun fires (both ACs have moved a step and the lock has
+  been worked out again), bursts fire on by themselves, and a target can step behind cover while the shot is on
+  its way. Fights are no longer (no stand-offs).
+- Green Silo (the rankings' stage) is open ground: 276 fights there barely differ (20.8 % of gun shots ended on
+  the stage before, 20.5 % now; nearly all of those are misses flying on into the dome).
+- The same fights in the other order with the pair turned round give the same results (40 fights on Green Silo,
+  40 on Pillar Hall): still deterministic.
+- A build of this change with the two trigger tests put back on `blocked`: 276 rank fights the same as main to
+  the step (`shot_exit` and the new function change nothing by themselves).
+
+**Not fixed here: missiles.** About 6 % of missiles end on the stage before reaching where the target was at
+launch, and the check barely moves that: they die all along the flight (2 in 5 at floor level), not at the
+launcher. That is how missiles fly (and targets stepping behind cover), not when the pilot pulls the trigger.
+Worth its own look. Vertical missiles under a low ceiling are not judged either.
+**Not checked:** by eye in a fight; with real players' entries (the live Community list can't be fetched from a
+chat); on a device.
+
+**Way back.** Revert this PR. By hand: in `acr_gen1_ai_think` make the two `v->shot_blocked` tests `v->blocked`
+again (the chest line only); `ACR_REPLAY_RULES` stays where it is then (never go back down).
 ## 2026-12-04: AC1 workbench (the owner's private tool) and the AC1 disc's Raven ranking
 
 **Why.** Owner: make AC1's 15 ranked Ravens playable. He builds and pilots each one; his piloting becomes its AI;

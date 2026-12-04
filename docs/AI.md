@@ -205,6 +205,20 @@ by the sliders:
   reserve (and the blade's charge if it likes the blade).
 - **Trigger**: guns fire in the lock box, waiting for the lock as LOCK
   says; missiles volley at the number of locks LOCK asks for.
+- **No shooting at the stage** (2026-12-03, tightened 2026-12-04): the
+  trigger stays up while the view's `shot_blocked` is set. That is the
+  chest-to-chest sight line (`blocked`, the first test) or the shots' own
+  way: `acr_gen1_battle_shot_blocked` walks each shot a press would fire,
+  from where it would start (the weapon's own barrels, both sides of a
+  paired or alternating weapon, a missile's tube) the way it would fly (a
+  locked gun along the lock's aim, at the lead point; an unlocked gun,
+  rockets and timed shells along the facing; a missile straight at the
+  target), as far as the target is, less its hit cylinder. The chest line
+  alone let the pilots fire into low cover, pillar edges and the corner a
+  target was running for. A missile volley under way finishes. Not judged:
+  the blade, mines, falling bombs, missiles that leave straight up. It is
+  a rule of the brain, not a pilot number: a trained pilot can't learn to
+  fire into the stage. The original arena AI is untouched.
 - **Blade**: pressed close (under 760) and ahead, as often as BLADE says.
 - **Aim**: turns toward the target, letting go a tick early (turning stops
   dead on release); tilts the view with the target's height. `skill` sets
