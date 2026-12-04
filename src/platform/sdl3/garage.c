@@ -1174,7 +1174,7 @@ static void xmb_draw(garage_ui *ui, const garage_data *d, float hud_w, int elaps
         const int avail = item_available(id);
         uint8_t r = on ? 0xc8 : 0x5f, g = on ? 0xff : 0x9d, b = on ? 0xe6 : 0x84;
         if (!avail) { r = on ? 0x8a : 0x48; g = on ? 0x96 : 0x52; b = on ? 0x92 : 0x50; }   /* greyed */
-        if (id == M_MAIL && mail_unread()) {   /* unread mail: the entry glows amber, pulsing */
+        if ((id == M_MAIL && mail_unread()) || (id == M_AI_PILOT && ai_pilot_glow())) {   /* unread mail / the AI pilot is ready: the entry glows amber, pulsing */
             const float pulse = 0.5f + 0.5f * SDL_sinf((float)SDL_GetTicks() * 0.006f);
             const float gx = fx + 10 * k + 22 * k + 8 - 6, gy = y - 4, gw = (float)SDL_strlen(menu_name(id)) * ts + 22 * k + 22;
             for (int ring = 3; ring >= 1; --ring)

@@ -207,6 +207,7 @@ static int load(void) {
     return 1;
 }
 
+static void today(char out[16]);
 static void add_mail(const char *date, const char *from, const char *subject, const char *body) {
     if (g_count == MAIL_MAX) --g_count;   /* full: the oldest goes */
     SDL_memmove(&g_mail[1], &g_mail[0], sizeof(mail) * (size_t)g_count);
@@ -276,6 +277,13 @@ void mail_disc_update(int bits) {
     SDL_strlcat(body, "\nYOUR SAVES WERE KEPT.", sizeof body);
     add_mail(CHANGES ? k_changes[0][0] : "", "RAVEN NET", "DISC DATA UPDATED", body);
     save();   /* no notice (as the update mail): MAIL glows */
+}
+
+void mail_system(const char *subject, const char *body) {
+    char date[16];
+    today(date);
+    add_mail(date, "RAVEN NET", subject, body);
+    save();
 }
 
 int mail_unread(void) {
