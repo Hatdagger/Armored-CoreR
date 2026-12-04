@@ -92,7 +92,7 @@ jobs:
             done
           done
           cp README.md out/
-          if [ "$RUNNER_OS" = "Windows" ]; then cp tools/netplay/*.bat tools/maps/*.bat out/; fi
+          if [ "$RUNNER_OS" = "Windows" ]; then cp tools/netplay/*.bat tools/maps/*.bat tools/windows/portable.txt out/; fi
           cp tools/maps/tinkercad_stage.py tools/maps/texture-gallery.zip docs/MAPS.md out/
           mkdir -p out/maps && cp docs/maps/*.png out/maps/
 
