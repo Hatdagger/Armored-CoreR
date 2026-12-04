@@ -1,15 +1,38 @@
-/* The folder for saves and settings: ACR_PREF_DIR when set, the "saves"
+/* The game's folders (pref_path.c, docs/SAVES.md). Free the returned paths
+ * with SDL_free, as SDL_GetPrefPath; each ends in a path separator.
+ *
+ * acr_pref_path: this device's folder: ACR_PREF_DIR when set, the "saves"
  * folder next to the game on a portable Windows install (portable.txt next
- * to the game), else SDL's per-user folder. The ACR Ranker (docs/RANKINGS.md)
- * starts its fight processes with ACR_PREF_DIR pointing at a folder of their
- * own, so several copies of the game running at once never write the
- * player's saves. Details: docs/SAVES.md (pref_path.c). Free with SDL_free,
- * as SDL_GetPrefPath. */
+ * to the game), else SDL's per-user folder. The ACR Ranker
+ * (docs/RANKINGS.md) starts its fight processes with ACR_PREF_DIR pointing
+ * at a folder of their own, so several copies of the game running at once
+ * never write the player's saves. Settings, controls, mail, the updater and
+ * the Android disc import live here.
+ *
+ * acr_save_path: the player's progress (saves, current-save, Arena,
+ * Community Arena record, Rogue Arena, emblems, AI pilot). The same folder,
+ * except on Android after SETTINGS > SAVE LOCATION picked another one. */
 #ifndef PREF_PATH_H
 #define PREF_PATH_H
 
 #include <SDL3/SDL.h>
 
 char *acr_pref_path(void);
+char *acr_save_path(void);
+
+/* SAVE LOCATION (Android; save_loc.c). The picked folder, "" = the app's
+ * own; picked but not reachable when the game started (the app's own folder
+ * is used then). */
+const char *acr_save_location(void);
+int acr_save_location_missing(void);
+/* 1 if the game can write in that folder (made if missing). */
+int acr_save_folder_usable(const char *dir);
+/* 1 if the folder already holds any of the progress files. */
+int acr_save_items_present(const char *dir);
+/* Copies the progress files (only those) from one folder to the other,
+ * replacing files of the same name; 1 if everything copied. */
+int acr_save_items_copy(const char *from, const char *to);
+/* Names the folder for the next start ("" = the app's own); 1 if written. */
+int acr_save_location_write(const char *dir);
 
 #endif

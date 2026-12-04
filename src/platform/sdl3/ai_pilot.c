@@ -63,7 +63,7 @@ static void file_of_as(const char *save, const char *tail, char *out, size_t siz
     for (const char *c = base; *c && c != dot && n + 1 < sizeof name; ++c)
         name[n++] = SDL_isalnum((unsigned char)*c) || *c == '-' || *c == '_' ? *c : '_';
     name[n] = 0;
-    char *pref = acr_pref_path();
+    char *pref = acr_save_path();
     char dir[1200];
     SDL_snprintf(dir, sizeof dir, "%sai-pilot", pref ? pref : "");
     SDL_free(pref);

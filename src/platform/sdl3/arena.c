@@ -134,7 +134,7 @@ static void num(long v, char *out, size_t cap) {
 static void file_path(char *out, size_t size) {
     const char *env = SDL_getenv("ACR_ARENA_FILE");
     if (env && env[0]) { SDL_strlcpy(out, env, size); return; }
-    char *pref = acr_pref_path();
+    char *pref = acr_save_path();
     SDL_snprintf(out, size, "%sarena.toml", pref ? pref : "");
     SDL_free(pref);
 }
@@ -158,7 +158,7 @@ static int is_rematch(int a, int rank) {
 static void comm_path(char *out, size_t size) {
     const char *env = SDL_getenv("ACR_ARENA_FILE");
     if (env && env[0]) { SDL_snprintf(out, size, "%s.community.toml", env); return; }
-    char *pref = acr_pref_path();
+    char *pref = acr_save_path();
     SDL_snprintf(out, size, "%scommunity.toml", pref ? pref : "");
     SDL_free(pref);
 }

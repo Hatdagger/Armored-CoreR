@@ -1,5 +1,7 @@
 package io.github.hatdagger.armoredcorer;
 
+import android.content.Intent;
+
 import org.libsdl.app.SDLActivity;
 
 /* SDL's activity with a clean exit (2026-11-29). When the game quits
@@ -14,6 +16,14 @@ public class GameActivity extends SDLActivity {
     public void finish() {
         quitting = true;
         finishAndRemoveTask();   /* calls Activity's own finish internally, not this one */
+    }
+
+    /* SETTINGS > SAVE LOCATION's folder picker (SaveFolder.java); everything
+     * else (SDL's own file dialog) goes on to SDL. */
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        if (requestCode == SaveFolder.REQ_PICK) { SaveFolder.onResult(resultCode, data); return; }
+        super.onActivityResult(requestCode, resultCode, data);
     }
 
     @Override

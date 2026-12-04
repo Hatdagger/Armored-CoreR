@@ -43,6 +43,7 @@
 
 #include "../../core/acr_clock.h"
 #include "pref_path.h"
+#include "save_loc.h"
 #include "../../core/acr_gen1.h"
 #include "../../core/acr_pools.h"
 #include "../../core/acr_stick.h"
@@ -1025,6 +1026,7 @@ static int next_part(const char *dir, int parts[SLOT_COUNT], int slot, demo_ac *
 #define MODE_TWO_GAP    16   /* two hubs: the frame between the hubs and a fight together (nothing shown) */
 #define MODE_MAIL       30   /* MISSION > MAIL: the inbox (mail.c) */
 #define MODE_AIPILOT    31   /* GARAGE > AI PILOT: AI pilot training (ai_pilot.c) */
+#define MODE_SAVELOC    32   /* DATA > SAVE LOCATION, Android (save_loc.c) */
 #define MODE_SAVES      17   /* SYSTEM > SAVE / LOAD: the save list (and player 2's save pick) */
 static int g_ai_mode = 0;
 static int g_was_fight;                  /* the last frame drawn was the fight (menu A latch) */
@@ -1556,7 +1558,7 @@ static char g_part_names[ACR_GEN1_CAT_COUNT][ACR_GEN1_PART_MAX][24];
 static int g_save_slot;
 static char g_cur_save[2][1200];
 static void remember_path(int slot, char *out, size_t size) {
-    char *pref = acr_pref_path();
+    char *pref = acr_save_path();
     SDL_snprintf(out, size, "%scurrent-save%s.txt", pref ? pref : "", slot ? "-p2" : "");
     SDL_free(pref);
 }
@@ -2829,6 +2831,8 @@ int main(int argc, char **argv) {
     settings_ui sui;
     settings_open(&sui, 0);
     update_ui uui;
+    save_loc_ui slui;
+    SDL_zero(slui);
     mail_ui mui;
     SDL_zero(mui);
     ai_pilot_ui aui;
@@ -3535,6 +3539,15 @@ int main(int argc, char **argv) {
                 const int ar_ = ai_pilot_input(&aui, ga);
                 if (ar_ == AIP_LEAVE) mode = 0;
                 else if (ar_ == AIP_SPAR_GO) g_spar_go = 1;
+                continue;
+            }
+            if (mode == MODE_SAVELOC) {   /* DATA > SAVE LOCATION */
+                garage_action ga = GA_NONE;
+                if (e.type == SDL_EVENT_KEY_DOWN) ga = key_action(e.key.scancode);
+                if (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) ga = button_action(e.gbutton.button);
+                const int r_ = save_loc_input(&slui, ga);
+                if (r_ == SAVE_LOC_LEAVE) { mode = 0; gui.screen = 0; }
+                if (r_ == SAVE_LOC_QUIT) running = 0;
                 continue;
             }
             if (mode == MODE_UPDATE) {   /* SETTINGS > UPDATES */
@@ -4977,6 +4990,13 @@ int main(int argc, char **argv) {
             if (d == GA_NONE) d = script_action();
             if (update_input(&uui, d)) mode = 0;
         }
+        if (mode == MODE_SAVELOC) {
+            garage_action d = pad_direction(pads[0], SDL_GetTicks());
+            if (d == GA_NONE) d = script_action();
+            const int r_ = save_loc_input(&slui, d);
+            if (r_ == SAVE_LOC_LEAVE) mode = 0;
+            if (r_ == SAVE_LOC_QUIT) running = 0;
+        }
         if (mode == MODE_MAIL) {
             garage_action d = pad_direction(pads[0], SDL_GetTicks());
             if (d == GA_NONE) d = script_action();
@@ -5013,6 +5033,14 @@ int main(int argc, char **argv) {
             if (pw < 1 || ph < 1) { SDL_Delay(10); continue; }
             acr_render_begin(pw, ph, 18, 22, 28);
             update_draw(&uui, acr_render_hud(0, 0, pw, ph));
+            MENU_PRESENT();
+        }
+        if (mode == MODE_SAVELOC) {
+            int pw = 0, ph = 0;
+            SDL_GetWindowSizeInPixels(window, &pw, &ph);
+            if (pw < 1 || ph < 1) { SDL_Delay(10); continue; }
+            acr_render_begin(pw, ph, 18, 22, 28);
+            save_loc_draw(&slui, acr_render_hud(0, 0, pw, ph));
             MENU_PRESENT();
         }
         if (mode == MODE_SETTINGS) {
@@ -5122,6 +5150,7 @@ int main(int argc, char **argv) {
                 mode = MODE_SETTINGS;
             }
             if (gcmd == GC_UPDATES && update_supported()) { update_open(&uui); mode = MODE_UPDATE; }
+            if (gcmd == GC_SAVELOC && save_loc_supported()) { save_loc_open(&slui); mode = MODE_SAVELOC; }
             if (gcmd == GC_REIMPORT) { disc_pick_open(window); g_reimport_picking = 1; }
             if (gcmd == GC_EMBLEM_PICK) { disc_pick_open(window); g_emblem_picking = 1; }
             if (gcmd == GC_QUIT) running = 0;

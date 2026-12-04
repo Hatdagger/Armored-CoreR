@@ -140,7 +140,7 @@ static uint32_t arena_load(int arena, int rank) {
 /* ---- the player's own ---- */
 
 static void user_dir(char *out, size_t size) {
-    char *pref = acr_pref_path();
+    char *pref = acr_save_path();
     SDL_snprintf(out, size, "%semblems", pref ? pref : "");
     SDL_free(pref);
 }

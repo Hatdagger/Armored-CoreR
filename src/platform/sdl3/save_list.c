@@ -25,7 +25,7 @@ void save_list_dir(char *out, size_t size) {
         if (slash) slash[1] = 0; else out[0] = 0;
         SDL_strlcat(out, "saves/", size);
     } else {
-        char *pref = acr_pref_path();
+        char *pref = acr_save_path();
         SDL_snprintf(out, size, "%ssaves/", pref ? pref : "");
         SDL_free(pref);
     }

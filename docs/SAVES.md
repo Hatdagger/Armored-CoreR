@@ -1,7 +1,7 @@
 # Where saves are kept
 
-Saves, settings, Arena and Rogue Arena progress, mail, controls, emblems and the AI pilot all live in one folder
-(`acr_pref_path()`, `src/platform/sdl3/pref_path.c`).
+Saves, settings, Arena and Rogue Arena progress, mail, controls, emblems and the AI pilot live in one folder
+(`acr_pref_path()`, `src/platform/sdl3/pref_path.c`), unless Android's SAVE LOCATION moved the progress (below).
 
 | Platform | Folder | Disc import |
 |---|---|---|
@@ -22,8 +22,31 @@ Saves, settings, Arena and Rogue Arena progress, mail, controls, emblems and the
 - If `saves\` can't be made (a read-only install, e.g. under Program Files), the game uses `%APPDATA%` as before.
 - To go back: delete `portable.txt`. The game then reads `%APPDATA%` again (not what was saved in `saves\`).
 
-Android has no portable mode: Android keeps app files private. Uninstalling the app deletes its saves and import.
+## Android: SAVE LOCATION (2026-12-04)
+**Where:** hub DATA column (and SYSTEM page) > **SAVE LOCATION**. For one save on several devices, synced by an app
+such as Syncthing.
 
-**Way back:** revert the PR. `pref_path.h` returns to the inline `SDL_GetPrefPath` / `ACR_PREF_DIR` version, and the
+- **What moves** (`acr_save_path()`): `saves/`, `current-save*.txt`, `arena.toml`, `community.toml`, `rogue-*`,
+  `emblems/`, `ai-pilot/`. **What stays on each device** (`acr_pref_path()`): settings, controls, mail, the updater,
+  the disc import (about 1 GB) and the Community Arena caches. Each device still imports its own disc.
+- **CHOOSE A FOLDER:** first asks for Android's **All files access** (Android 11+; the storage permission on 6-10),
+  because the saves stay plain files the game opens by path and Syncthing can see. Then Android's folder picker
+  (`SaveFolder.java`); the folder must be on the device or its SD card (not Drive). The game checks it can write there.
+  - Empty folder: this device's progress is copied in.
+  - Folder already has saves (another device's): **USE THE SAVES IN THAT FOLDER** or **REPLACE THEM WITH THIS
+    DEVICE'S**.
+  - Then the game closes; the folder is used from the next start (named in `save-location.txt` in the app's folder).
+- **USE APP STORAGE:** copies the folder's progress back into the app and uses the app's folder again.
+- Nothing is deleted anywhere: the place left behind keeps its copy.
+- Folder not reachable at start (SD card out, access taken away): the app's own folder is used and the page says so.
+- **Play on one device at a time** and let Syncthing finish before switching; two devices writing the same save at
+  once make Syncthing conflict copies.
+
+Uninstalling the app deletes what is in the app's own folder (not a picked folder).
+
+**Way back (portable Windows):** revert its PR. `pref_path.h` returns to the inline `SDL_GetPrefPath` / `ACR_PREF_DIR` version, and the
 build stops shipping `portable.txt`. Players who already moved keep playing from `%APPDATA%` (their old saves, from
 before the move).
+
+**Way back (SAVE LOCATION):** revert its PR. Players who picked a folder go back to the app's own copy (from before
+the move); their folder keeps the newer saves, and copying its files into the app's folder by hand restores them.
