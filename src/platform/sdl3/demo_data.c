@@ -117,6 +117,68 @@ static SDL_EnumerationResult SDLCALL search_cb(void *user, const char *dirname, 
     return ps->found[0] ? SDL_ENUM_SUCCESS : SDL_ENUM_CONTINUE;
 }
 
+/* Finds parts/<category>/.../NNN-<slug>.toml by its name part. */
+typedef struct named_search { const char *suffix; char found[1400]; int depth; } named_search;
+
+static SDL_EnumerationResult SDLCALL named_cb(void *user, const char *dirname, const char *fname) {
+    named_search *ns = user;
+    char path[1400];
+    const size_t n = strlen(dirname);
+    const int has_sep = n && (dirname[n - 1] == '/' || dirname[n - 1] == '\\');
+    SDL_snprintf(path, sizeof path, "%s%s%s", dirname, has_sep ? "" : "/", fname);
+    SDL_PathInfo info;
+    if (!SDL_GetPathInfo(path, &info)) return SDL_ENUM_CONTINUE;
+    if (info.type == SDL_PATHTYPE_DIRECTORY) {
+        if (ns->depth < 3) {
+            ++ns->depth;
+            SDL_EnumerateDirectory(path, named_cb, ns);
+            --ns->depth;
+        }
+    } else {
+        const char *dash = SDL_strchr(fname, '-');
+        if (dash && !SDL_strcmp(dash + 1, ns->suffix)) SDL_strlcpy(ns->found, path, sizeof ns->found);
+    }
+    return ns->found[0] ? SDL_ENUM_SUCCESS : SDL_ENUM_CONTINUE;
+}
+
+/* look_as = "NAME": a part (Gen 2) with no shot look of its own takes the
+ * shot_*, hit_* and pellets lines of that part of the same category. */
+static char *borrow_look(const char *import_dir, int slot, char *t) {
+    const char *e = t + strlen(t);
+    if (find_key(t, e, "shot_family")) return t;
+    char name[64], suffix[80], dir[1024];
+    get_string(t, e, "look_as", name, sizeof name);
+    if (!name[0]) return t;
+    for (char *q = name; *q; ++q) if (!SDL_isalnum((unsigned char)*q) && *q != '-' && *q != '.') *q = '_';
+    SDL_snprintf(suffix, sizeof suffix, "%s.toml", name);
+    SDL_snprintf(dir, sizeof dir, "%s/parts/%s", import_dir, k_category[slot]);
+    named_search ns;
+    memset(&ns, 0, sizeof ns);
+    ns.suffix = suffix;
+    SDL_EnumerateDirectory(dir, named_cb, &ns);
+    char *src = ns.found[0] ? load_text(ns.found) : NULL;
+    if (!src) return t;
+    const size_t tn = strlen(t), sn = strlen(src);
+    char *out = SDL_malloc(tn + sn + 2);
+    if (!out) { SDL_free(src); return t; }
+    memcpy(out, t, tn);
+    size_t n = tn;
+    out[n++] = '\n';
+    for (const char *p = src; *p; ) {
+        const char *le = SDL_strchr(p, '\n');
+        const size_t len = le ? (size_t)(le - p) + 1 : strlen(p);
+        if (!SDL_strncmp(p, "shot_", 5) || !SDL_strncmp(p, "hit_", 4) || !SDL_strncmp(p, "pellets", 7)) {
+            memcpy(out + n, p, len);
+            n += len;
+        }
+        p += len;
+    }
+    out[n] = 0;
+    SDL_free(src);
+    SDL_free(t);
+    return out;
+}
+
 static char *load_part(const char *import_dir, int slot, int index) {
     char dir[1024];
     SDL_snprintf(dir, sizeof dir, "%s/parts/%s", import_dir, k_category[slot]);
@@ -124,7 +186,8 @@ static char *load_part(const char *import_dir, int slot, int index) {
     memset(&ps, 0, sizeof ps);
     SDL_snprintf(ps.prefix, sizeof ps.prefix, "%03d-", index);
     SDL_EnumerateDirectory(dir, search_cb, &ps);
-    return ps.found[0] ? load_text(ps.found) : NULL;
+    char *t = ps.found[0] ? load_text(ps.found) : NULL;
+    return t ? borrow_look(import_dir, slot, t) : NULL;
 }
 
 /* Part specs: Master of Arena's for every part (owner, 2026-11-28), the

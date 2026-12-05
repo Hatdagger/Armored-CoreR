@@ -52,6 +52,7 @@ struct gen2_ac {
     int have_last;
     int idle, walk, jump;
     int driven;                    /* gen2_ac_follow picks the clip */
+    char *gait_toml;               /* test-ac/gait.toml (acr-import), or NULL */
 };
 
 static acr_vtx g_out[GEN2_MAX_VERTS];
@@ -102,6 +103,8 @@ gen2_ac *gen2_ac_load(const char *import_dir) {
     }
     gen2_ac *g = SDL_calloc(1, sizeof *g);
     g->data = d;
+    SDL_snprintf(path, sizeof path, "%s/gen2/ac2/test-ac/gait.toml", import_dir);
+    g->gait_toml = SDL_LoadFile(path, NULL);
     g->nnodes = (int)d->nodes_count;
     g->rest = SDL_calloc((size_t)g->nnodes, 7 * sizeof(float));
     g->world = SDL_calloc((size_t)g->nnodes, 16 * sizeof(float));
@@ -208,6 +211,7 @@ void gen2_ac_free(gen2_ac *g) {
     cgltf_free(g->data);
     SDL_free(g->prim); SDL_free(g->track); SDL_free(g->clip);
     SDL_free(g->rest); SDL_free(g->world); SDL_free(g->keybuf);
+    SDL_free(g->gait_toml);
     SDL_free(g);
 }
 
@@ -368,8 +372,57 @@ static int clip_frames(const gen2_ac *g, int m) {
     return c < 0 ? 0 : (int)lroundf(g->clip[c].length * 60.0f);
 }
 
+/* gait.toml: `key = [a, b, ...]` or `key = n`. Returns how many numbers it read. */
+static int gait_list(const char *t, const char *key, float *v, int max) {
+    const size_t kl = SDL_strlen(key);
+    for (const char *p = t; p && *p; p = SDL_strchr(p, '\n'), p = p ? p + 1 : NULL) {
+        if (SDL_strncmp(p, key, kl) || (p[kl] != ' ' && p[kl] != '=')) continue;
+        const char *q = SDL_strchr(p, '=');
+        if (!q) return 0;
+        ++q;
+        while (*q == ' ') ++q;
+        const int list = *q == '[';
+        if (list) ++q;
+        int n = 0;
+        while (n < max) {
+            char *e;
+            const float x = SDL_strtod(q, &e);
+            if (e == q) break;
+            v[n++] = x;
+            q = e;
+            while (*q == ' ' || *q == ',') ++q;
+            if (!list) break;
+        }
+        return n;
+    }
+    return 0;
+}
+
+/* The imported AC's own walk numbers (gait.toml, written by acr-import from
+ * its motion set). Returns 1 when the file had all of them. */
+static int gait_from_toml(const char *t, acr_gen2_gait *out) {
+    float sf[8], sd[8], lf[8], ld[8], c, l, h;
+    if (!t || gait_list(t, "start_frames", sf, 8) != 8 || gait_list(t, "start_dist", sd, 8) != 8 ||
+        gait_list(t, "loop_frames", lf, 8) != 8 || gait_list(t, "loop_dist", ld, 8) != 8)
+        return 0;
+    acr_gen2_gait r = *out;
+    for (int d = 0; d < 8; ++d) {
+        if (lf[d] < 1) return 0;
+        r.walk_speed[d] = ld[d] / lf[d];
+        r.walk_start_frames[d] = (uint8_t)SDL_clamp((int)sf[d], 0, 255);
+        r.walk_start_dist[d] = sd[d];
+    }
+    if (gait_list(t, "crouch_frames", &c, 1) == 1 && c > 0) r.crouch_frames = (uint8_t)SDL_min((int)c, 255);
+    if (gait_list(t, "land_frames", &l, 1) == 1 && l > 0) r.land_frames = (uint8_t)SDL_min((int)l, 255);
+    if (gait_list(t, "hard_land_frames", &h, 1) == 1 && h > 0) r.hard_land_frames = (uint8_t)SDL_min((int)h, 255);
+    *out = r;
+    return 1;
+}
+
 int gen2_ac_gait(const gen2_ac *g, acr_gen2_gait *out) {
     if (!g) return 0;
+    if (gait_from_toml(g->gait_toml, out)) return 1;
+    /* Older imports: clip lengths only, B 453's distances. */
     acr_gen2_gait t = *out;
     for (int d = 0; d < 8; ++d) {
         const int loop = clip_frames(g, 2 + 2 * d), start = clip_frames(g, 1 + 2 * d);
