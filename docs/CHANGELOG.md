@@ -78,6 +78,16 @@ chat); on a device.
 
 **Way back.** Revert this PR. By hand: in `acr_gen1_ai_think` make the two `v->shot_blocked` tests `v->blocked`
 again (the chest line only); `ACR_REPLAY_RULES` stays where it is then (never go back down).
+## 2026-12-04: AC1 workbench: matched paint in the listed builds
+
+**Why.** Owner: "colors are hard, do your best effort to match colors".
+
+**What changed.** `ac1_workbench.c`: `k_listed_paint` (4 colours per Raven; 1-3 the owner's own, 4-15 matched to the
+AC1 ranking pictures and MoA's arena colours), filled into the listed build (`listed_build`). Docs:
+`docs/AC1-WORKBENCH.md`, "The listed builds and emblems".
+
+**Way back.** Revert this PR: the listed builds keep the garage's paint again. Saved Ravens are not touched either way.
+
 ## 2026-12-04: AC1 workbench (the owner's private tool) and the AC1 disc's Raven ranking
 
 **Why.** Owner: make AC1's 15 ranked Ravens playable. He builds and pilots each one; his piloting becomes its AI;

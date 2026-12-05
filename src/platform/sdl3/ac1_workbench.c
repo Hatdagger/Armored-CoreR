@@ -185,6 +185,30 @@ static const struct { const char *part[ACR_GEN1_SLOT_COUNT]; const char *emblem;
     { { "XCL-01", "B-T001", "HD-06-RADAR", "AW-XC5500", "-", "-", "WM-S60/4", "WM-S60/4", "GBG-XR", "QX-9009", "LB-4401" }, "c:45" },
     { { "XCA-00", "B-P320", "HD-REDEYE", "AN-101", "LS-2001", "WG-RF35", "WC-ST120", "-", "GRD-RX5", "QX-21", "LN-1001" }, "p:0" },
 };
+/* The listed paint (owner, 2026-12-04: "do your best to match colors"):
+ * BASE, OPTIONAL, DETAIL, JOINT on every part, 0..63 as CHANGE COLOR. Ranks
+ * 1-3 are the owner's own (his saved Nine-Ball, Valkyrie, Fefnir); 4-15 were
+ * picked from AC1's ranking pictures (and, where the AC is also in Master of
+ * Arena's arena, its colours there) in the owner's style: the lit colour as
+ * base, a darker or second colour as optional, the accent as detail, a dark
+ * grey joint. */
+static const uint8_t k_listed_paint[AC1WB_RAVENS][4][3] = {
+    { { 33, 10, 10 }, { 9, 9, 9 }, { 28, 10, 10 }, { 10, 10, 10 } },
+    { { 46, 46, 46 }, { 27, 27, 27 }, { 36, 36, 36 }, { 10, 10, 10 } },
+    { { 23, 33, 33 }, { 17, 29, 17 }, { 21, 36, 21 }, { 10, 10, 10 } },
+    { { 24, 24, 10 }, { 14, 16, 8 }, { 40, 20, 4 }, { 10, 10, 10 } },
+    { { 38, 32, 14 }, { 30, 22, 8 }, { 34, 8, 8 }, { 10, 10, 10 } },
+    { { 24, 30, 16 }, { 16, 20, 10 }, { 38, 40, 30 }, { 10, 10, 10 } },
+    { { 32, 36, 26 }, { 20, 23, 16 }, { 28, 14, 10 }, { 10, 10, 10 } },
+    { { 20, 20, 32 }, { 12, 12, 22 }, { 26, 26, 38 }, { 10, 10, 10 } },
+    { { 40, 40, 40 }, { 12, 10, 30 }, { 34, 6, 10 }, { 10, 10, 10 } },
+    { { 42, 43, 44 }, { 26, 27, 28 }, { 40, 32, 10 }, { 10, 10, 10 } },
+    { { 38, 6, 6 }, { 38, 34, 8 }, { 44, 40, 16 }, { 10, 10, 10 } },
+    { { 20, 21, 21 }, { 12, 12, 12 }, { 30, 20, 10 }, { 10, 10, 10 } },
+    { { 38, 30, 14 }, { 14, 10, 30 }, { 44, 38, 18 }, { 10, 10, 10 } },
+    { { 30, 21, 16 }, { 18, 12, 9 }, { 38, 32, 24 }, { 10, 10, 10 } },
+    { { 40, 40, 41 }, { 8, 8, 28 }, { 26, 26, 26 }, { 10, 10, 10 } },
+};
 static char (*g_names)[ACR_GEN1_PART_MAX][24];
 void ac1wb_set_names(char (*names)[ACR_GEN1_PART_MAX][24]) { g_names = names; }
 
@@ -270,8 +294,8 @@ int ac1wb_unlimited_en(void) { return g_on && g_en && g_fly < 0; }
 int ac1wb_human_plus(void) { return g_on && g_plus && g_fly < 0; }
 
 /* The listed build of Raven i over the garage's AC: parts by name (the
- * import's), "" kept, "-" empty; the emblem; paint and options stay the
- * garage's. Then the game's fitting rules (acr_gen1_build_load). `unknown`
+ * import's), "" kept, "-" empty; the emblem and the listed paint; options
+ * stay the garage's. Then the game's fitting rules (acr_gen1_build_load). `unknown`
  * gets the slots left to pick (not listed, or not in this import). */
 static const char *const k_slot_word[ACR_GEN1_SLOT_COUNT] = {
     "CORE", "BOOSTER", "HEAD", "ARMS", "ARM L", "ARM R", "BACK L", "BACK R", "GENERATOR", "FCS", "LEGS" };
@@ -294,6 +318,7 @@ static void listed_build(int i, char *unknown, size_t cap) {
         }
     }
     SDL_strlcpy(b.emblem, k_listed[i].emblem, sizeof b.emblem);
+    acr_gen1_paint_fill(b.paint, k_listed_paint[i]);
     const uint32_t miss = acr_gen1_build_load(g_h, g_cat, &b);
     if (miss) SDL_Log("ac1 workbench: listed build of raven-%02d: slots 0x%x not fitted", i + 1, (unsigned)miss);
 }
@@ -572,7 +597,7 @@ int ac1wb_input(ac1wb_ui *ui, garage_action a) {
                 char m[96];
                 if (g_info[i].has_build) SDL_strlcpy(m, "FLYING AS THIS RAVEN: ITS SAVED AC IS IN THE GARAGE.", sizeof m);
                 else if (g_unknown[0]) SDL_snprintf(m, sizeof m, "LISTED BUILD IN THE GARAGE. PICK: %s", g_unknown);
-                else SDL_strlcpy(m, "LISTED BUILD IN THE GARAGE: SET ITS COLORS, THEN SAVE IT.", sizeof m);
+                else SDL_strlcpy(m, "LISTED BUILD IN THE GARAGE: CHECK IT, THEN SAVE IT.", sizeof m);
                 ac1wb_say(ui, m);
             }
             refresh(i);
@@ -583,7 +608,7 @@ int ac1wb_input(ac1wb_ui *ui, garage_action a) {
                 listed_build(i, g_unknown, sizeof g_unknown);
                 char m[96];
                 if (g_unknown[0]) SDL_snprintf(m, sizeof m, "LISTED BUILD LOADED. PICK: %s", g_unknown);
-                else SDL_strlcpy(m, "LISTED BUILD LOADED: SET ITS COLORS, THEN SAVE IT.", sizeof m);
+                else SDL_strlcpy(m, "LISTED BUILD LOADED: CHECK IT, THEN SAVE IT.", sizeof m);
                 ac1wb_say(ui, m);
             }
             return AC1WB_CHANGED;
@@ -818,7 +843,7 @@ static void draw_raven(ac1wb_ui *ui, float hud_w) {
     const char *about =
         ui->sub == SUB_FLY ? (g_fly == i ? "YOUR OWN GARAGE COMES BACK AS IT WAS. CREDITS AND PARTS WON WHILE FLYING ARE NOT KEPT."
                                          : "EVERY PART UNLOCKED AND THIS RAVEN'S AC IN THE GARAGE. YOUR VS, ARENA AND AC TEST FIGHTS ARE RECORDED FOR IT, WITH UNLIMITED EN AND HUMAN PLUS OFF. YOUR SAVE KEEPS YOUR OWN GARAGE.")
-      : ui->sub == SUB_LISTED ? "PUTS THE BUILD LISTED FOR THIS RAVEN (THE FAN WIKI'S PARTS AND ITS AC1 EMBLEM) IN THE GARAGE AGAIN. UNKNOWN PARTS AND THE PAINT STAY AS THEY ARE: PICK THEM, THEN SAVE."
+      : ui->sub == SUB_LISTED ? "PUTS THE BUILD LISTED FOR THIS RAVEN (THE FAN WIKI'S PARTS, ITS AC1 EMBLEM AND MATCHED PAINT) IN THE GARAGE AGAIN. UNKNOWN PARTS STAY AS THEY ARE: PICK THEM, THEN SAVE."
       : ui->sub == SUB_SAVE ? "THE AC IN YOUR GARAGE NOW (PARTS, OPTIONS, PAINT, EMBLEM) BECOMES THIS RAVEN'S, WITH ITS NAMES. ITS PILOT IS FITTED TO IT AGAIN."
       : ui->sub == SUB_TEST ? "YOUR GARAGE'S AC AGAINST THIS RAVEN'S AC, FLOWN BY ITS PILOT AS THE AC1 ARENA WILL. LEFT / RIGHT: THE STAGE. NOT RECORDED."
       : ui->sub == SUB_NOTES ? "FREE TEXT ABOUT THIS RAVEN (ITS STYLE, WHAT IT CAN DO). IT GOES IN THE EXPORT."

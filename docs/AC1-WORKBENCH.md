@@ -82,9 +82,16 @@ From the project doc `claude/ac1-raven-builds.md` (the fan wiki; AC1 never fight
 read off its ranking pictures and are mostly guesses). `k_listed` in `ac1_workbench.c`, per Raven: the 11 slots by
 part name (found in the import's names), `""` not known (the garage's part stays: pick it), `"-"` none; a two-slot
 back unit in back L only; where the wiki gives a profile and a mission part, the profile's (Mizuho Kamui's core
-XCA-00, Boss Savage's legs LN-3001). Then the game's fitting rules (`acr_gen1_build_load`). **Paint and options
-stay the garage's:** the owner sets the colours, picks the unknown parts (mostly the FCS: Losvaize, Barutazaru,
-Nick Kawasaki, Mizuho Kamui, Peace Maker, White Queen, Boss Savage) and saves.
+XCA-00, Boss Savage's legs LN-3001). Then the game's fitting rules (`acr_gen1_build_load`). **Options stay the
+garage's;** the owner picks the unknown parts (mostly the FCS: Losvaize, Barutazaru, Nick Kawasaki, Mizuho Kamui,
+Peace Maker, White Queen, Boss Savage), checks and saves.
+
+**Paint** (`k_listed_paint`, added 2026-12-04 on the owner's ask "do your best effort to match colors"): BASE,
+OPTIONAL, DETAIL, JOINT on every part (CHANGE COLOR's 0..63). Ranks 1-3 are the owner's own picks (from his saved
+Nine-Ball, Valkyrie, Fefnir); 4-15 were matched to AC1's ranking pictures (and Master of Arena's arena colours where
+the same AC is there: Kitten, Crescent Ib, Hound, Fallen Fortune, Blockbuster) in his style: the lit colour as base,
+a darker or second colour as optional, the accent as detail, joint 10, 10, 10. Ravens already saved keep their own
+paint; LOAD THE LISTED BUILD puts the listed paint back.
 
 Emblems: new emblem ids (`emblem.h`): **`c:N`** AC1's emblem sheets (MENU_TIM 8-10 of the AC1 import, the same 4 x 4
 grids of 64 x 64 4-bit pictures as Master of Arena's samples; 32-45 the 14 ranked Ravens' emblems, ranks 1-14) and
