@@ -78,6 +78,9 @@ static struct {
     int rep_yes;                         /* AS_REPORT: the cursor on YES (NO first) */
     } v;
     int stages[NSTAGE], nstages;
+    /* the challenge window's stages: A.stages, and for a Community Arena AI
+     * pilot only those it has fight data for (owner, 2026-12-05) */
+    int ask[NSTAGE], nask;
     acr_gen1_community comm;             /* the Community Arena's list (this update's) */
     acr_gen1_rogue_foe comm_foe[ACR_GEN1_COMMUNITY_MAX];
     acr_gen1_community_record crec;      /* your wins there (community.toml) */
@@ -467,6 +470,31 @@ static int stage_exists(int id) {
 static int stage_now(void) {
     for (int i = 0; i < A.nstages; ++i) if (stage_list_fight[A.stages[i]] == A.s.stage) return A.s.stage;
     return A.nstages ? stage_list_fight[A.stages[0]] : 27;
+}
+
+/* The stages a fight against `rank` may be on (into A.ask): every stage
+ * this import has, but a Community Arena entry whose pilot lists the stages
+ * it has fight data for gets only those (an empty list: any). Returns the
+ * count (0: none of its stages are in this import). */
+static int ask_stages(int rank) {
+    const uint8_t *only = NULL;
+    int nonly = 0;
+    if (is_comm(A.v.arena) && rank >= 1 && rank <= A.comm.count) {
+        only = A.comm.e[rank - 1].stage;
+        nonly = A.comm.e[rank - 1].nstage;
+    }
+    A.nask = 0;
+    for (int i = 0; i < A.nstages; ++i)
+        if (acr_gen1_arena_stage_ok(only, nonly, stage_list_fight[A.stages[i]])) A.ask[A.nask++] = A.stages[i];
+    return A.nask;
+}
+
+/* The stage now picked for the challenge window: the remembered one when
+ * it's offered, else the first offered. */
+static int ask_now(void) {
+    const int id = stage_now();
+    for (int i = 0; i < A.nask; ++i) if (stage_list_fight[A.ask[i]] == id) return id;
+    return A.nask ? stage_list_fight[A.ask[0]] : id;
 }
 
 static const char *stage_name(int id) {
@@ -1278,12 +1306,12 @@ int arena_hub_available(int row) {
     return row >= 0 && A.s.a[row_arena(row)].places && row_open(row) == ACR_GEN1_ARENA_OK;
 }
 
-static void cycle_stage(int dir) {
-    if (!A.nstages) { say("RE-IMPORT YOUR DISC: NO STAGES FOUND."); return; }
+static void cycle_stage(int dir) {   /* through the challenge window's stages (A.ask) */
+    if (!A.nask) { say("RE-IMPORT YOUR DISC: NO STAGES FOUND."); return; }
     int i = 0;
-    for (int k = 0; k < A.nstages; ++k) if (stage_list_fight[A.stages[k]] == stage_now()) i = k;
-    i = (i + dir + A.nstages) % A.nstages;
-    A.s.stage = (uint8_t)stage_list_fight[A.stages[i]];
+    for (int k = 0; k < A.nask; ++k) if (stage_list_fight[A.ask[k]] == ask_now()) i = k;
+    i = (i + dir + A.nask) % A.nask;
+    A.s.stage = (uint8_t)stage_list_fight[A.ask[i]];
     save();
 }
 
@@ -1348,6 +1376,8 @@ static arena_command input(garage_action a) {
         if (!fightable(rank)) { A.v.snd = -3; return AC_NONE; }   /* not available yet: nothing happens */
         if (why != ACR_GEN1_ARENA_OK) { say(acr_gen1_arena_why_text(why)); return AC_NONE; }
         if (!A.nstages) { say("RE-IMPORT YOUR DISC: NO STAGES FOUND."); return AC_NONE; }
+        if (!ask_stages(rank)) { say("THIS PILOT HAS ONLY FOUGHT ON STAGES YOUR IMPORT DOESN'T HAVE."); return AC_NONE; }
+        A.s.stage = (uint8_t)ask_now();   /* (not saved: only a pick in the window is remembered) */
         A.v.ask = 0;
         A.v.screen = AS_ASK;
         return AC_NONE;
@@ -1390,6 +1420,14 @@ static arena_command input(garage_action a) {
                 say("OPPONENT IS UNABLE TO COMPETE."); A.v.err = 1; return AC_NONE;
             }
             A.v.fight.stage = stage;
+            /* NEXT in the Community Arena: the next AI pilot may not have
+             * fought on this stage; then its first stage (2026-12-05) */
+            if (!ask_stages(rank)) { say("THIS PILOT HAS ONLY FOUGHT ON STAGES YOUR IMPORT DOESN'T HAVE."); A.v.err = 1; return AC_NONE; }
+            {
+                int ok = 0;
+                for (int i = 0; i < A.nask && !ok; ++i) ok = stage_list_fight[A.ask[i]] == stage;
+                if (!ok) A.v.fight.stage = stage_list_fight[A.ask[0]];
+            }
             A.v.screen = AS_LADDER;
             A.v.quick = 1;   /* no loading card (main.c, arena_take_quick) */
             return AC_FIGHT;
@@ -1783,8 +1821,8 @@ static void draw_ask(float hud_w, int elapsed_ms) {
     /* the stage select in place of YES / NO: no names, the preview and its
      * place in the list (owner, 2026-12-03) */
     int at = 0;
-    for (int k = 0; k < A.nstages; ++k) if (stage_list_fight[A.stages[k]] == stage_now()) at = k;
-    stage_list_pick_draw(stage_now(), at, A.nstages, x + w * 0.5f - pvw * 0.5f, y + 52, pvw, pvh, 1);
+    for (int k = 0; k < A.nask; ++k) if (stage_list_fight[A.ask[k]] == ask_now()) at = k;
+    stage_list_pick_draw(ask_now(), at, A.nask, x + w * 0.5f - pvw * 0.5f, y + 52, pvw, pvh, 1);
     static const char k_keys[] = "A: FIGHT   B: BACK   LEFT/RIGHT: STAGE";
     acr_hud_text(x + w * 0.5f - 4.0f * (float)(sizeof k_keys - 1), y + h - 24, k_keys, DIM);
 }

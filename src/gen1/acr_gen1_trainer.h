@@ -148,6 +148,14 @@ typedef struct acr_gen1_train_parts {
     uint32_t total_ms;
 } acr_gen1_train_parts;
 void acr_gen1_trainer_parts(const acr_gen1_rec_summary *s, int n, acr_gen1_train_parts *out);
+
+/* The stages the pilot has fight data for (owner, 2026-12-05: a player
+ * challenging the pilot may pick only these). Stage ids (0 = the open
+ * floor), ascending, each once, at most `max`; fights from before stages
+ * were recorded (stage 0) don't add any. Returns the count (0: no stage
+ * known, so no stage is left out). */
+#define ACR_GEN1_TRAIN_STAGES 32
+int acr_gen1_trainer_stages(const acr_gen1_rec_summary *s, int n, uint8_t *out, int max);
 /* How sure the pilot is about a part: 0 none, 1 low (amber in the GARAGE),
  * 2 enough. */
 int  acr_gen1_trainer_confidence(const acr_gen1_train_parts *p, int slot, int part);

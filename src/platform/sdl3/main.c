@@ -6765,6 +6765,7 @@ int main(int argc, char **argv) {
                 af_.round_over = round_over;
                 af_.result = round_result;
                 af_.live_ms = live_ms;
+                af_.stage = g_stage_on ? g_stage_id : -1;   /* the stage this fight is on (the same one its steering uses) */
                 af_.b = &battle;
             }
             ai_pilot_fight_frame(&af_);

@@ -754,6 +754,16 @@ void acr_gen1_trainer_parts(const acr_gen1_rec_summary *s, int n, acr_gen1_train
     }
 }
 
+int acr_gen1_trainer_stages(const acr_gen1_rec_summary *s, int n, uint8_t *out, int max) {
+    uint8_t seen[256];
+    memset(seen, 0, sizeof seen);
+    for (int i = 0; i < n; ++i)
+        if (s[i].format == ACR_GEN1_REC_FORMAT && s[i].stage >= 1 && s[i].stage <= 256) seen[s[i].stage - 1] = 1;
+    int m = 0;
+    for (int id = 0; id < 256 && m < max; ++id) if (seen[id]) out[m++] = (uint8_t)id;
+    return m;
+}
+
 int acr_gen1_trainer_confidence(const acr_gen1_train_parts *p, int slot, int part) {
     if (slot < 0 || slot >= ACR_GEN1_SLOT_COUNT || part < 0 || part >= ACR_GEN1_PART_MAX || !p->fights[slot][part]) return 0;
     return p->fights[slot][part] >= 3 && p->ms[slot][part] >= 60000 ? 2 : 1;

@@ -48,6 +48,8 @@
 
 #define ACR_GEN1_COMMUNITY_MAX  100
 #define ACR_GEN1_COMMUNITY_CODE 10     /* "K7QX-M2PD" + 0 */
+#define ACR_GEN1_ARENA_STAGES 32       /* an AI pilot entry's stage ids listed at most (the relay refuses more) */
+#define ACR_GEN1_ARENA_STAGE_MAX 99    /* the highest stage id taken */
 
 typedef struct acr_gen1_community_entry {
     char code[ACR_GEN1_COMMUNITY_CODE];
@@ -62,6 +64,11 @@ typedef struct acr_gen1_community_entry {
      * against the pilot when read (acr_gen1_profile_check); n 0: none (an
      * entry from before the phrase lists, or picks this game doesn't take). */
     acr_gen1_profile_pick profile;
+    /* The stages its pilot has fight data for (2026-12-05): a challenge
+     * offers only these. nstage 0: any stage (an older entry, or a pilot
+     * trained before stages were recorded). */
+    uint8_t nstage;
+    uint8_t stage[ACR_GEN1_ARENA_STAGES];
     /* A fingerprint of the entry's text: the ranker re-fights a build whose
      * entry changed under the same code (a re-submission). */
     uint32_t fp;
@@ -123,6 +130,9 @@ void acr_gen1_community_foe(const acr_gen1_community *s, int i, acr_gen1_rogue_f
  *     rules = 35              (ACR_REPLAY_RULES of the game that made it)
  *     fights = 12             (the relay refuses under 10)
  *     phrases = [4, 25, 46]   (picked phrase numbers, the style line first)
+ *     stages = [27, 74]       (2026-12-05, optional: the stage ids the pilot has
+ *                              fight data for; a challenge offers only these.
+ *                              Missing or empty: any stage. Older games skip it.)
  *     [pilot]
  *     format = 1
  *     react_ms = ...          (acr_gen1_pilot_write)
@@ -145,7 +155,13 @@ typedef struct acr_gen1_arena_entry {
     uint8_t  phrase_format;
     uint8_t  phrases;                          /* picked lines (acr_gen1_profile_samples) */
     uint16_t phrase[ACR_GEN1_ARENA_PHRASES];
+    uint8_t  nstage;                           /* 0: any stage */
+    uint8_t  stage[ACR_GEN1_ARENA_STAGES];
 } acr_gen1_arena_entry;
+
+/* 1 when an entry with this stage list may be fought on stage `id`
+ * (an empty list allows any). */
+int acr_gen1_arena_stage_ok(const uint8_t *stage, int nstage, int id);
 
 size_t acr_gen1_arena_entry_write(const acr_gen1_arena_entry *e, const char *player, char *buf, size_t size);
 /* 1 = read: an ACRARENA 1 file with a pilot of a format this game knows

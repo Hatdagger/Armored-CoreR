@@ -2,6 +2,31 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-05: AI pilot: quick kills count; stages recorded; challenges only on the pilot's stages
+
+**Why.** Owner: fast time-to-kill builds ended fights before the 15 s rule, so nothing was recorded. And players
+fight differently on different layouts: an AI pilot should only be challenged on stages it has data for.
+
+**Now.**
+- `acr_gen1_pilot.{h,c}`: `ACR_GEN1_REC_MIN_MS` 15000 -> 5000, plus `acr_gen1_rec_engaged` (at least 3 weapon
+  presses / blade swings and 2 s of movement); `acr_gen1_rec_finish` needs both. New summary key `stage`
+  (id + 1, 0 = not known) set by `acr_gen1_rec_set_stage`; added to format 1 by name, older fights read 0.
+- `ai_pilot.c` / `main.c`: the fight's stage passed in `aip_frame.stage`; the log says why a fight didn't count.
+- `acr_gen1_trainer.{h,c}`: `acr_gen1_trainer_stages` (the stages the kept fights were on).
+- `acr_gen1_community.{h,c}`: `ACRARENA 1` gets an optional `stages = [...]` line (written by SUBMIT, read into
+  the list's entries); `acr_gen1_arena_stage_ok`.
+- `arena.c`: the challenge window offers only the AI pilot's stages (`ask_stages`), NEXT respects them, refusal
+  message when none are in the import. `ai_pilot_pages.inc`: SPAR the same for your own pilot.
+- Relay `worker.js`: `stages` checked when present (ids 0-99, each once, at most 32; else 400 "bad stages").
+  The fixture gained the line. **Needs a relay redeploy.**
+- Tests: `test_gen1_pilot` (quick kill counts, idle / no shots don't, stage round trip), `test_gen1_community`
+  (stages write / read / filter), relay 159 checks. Seen headless: an Arena fight with shooting and moving counts
+  with `stage = 28`; the same fight standing idle is "not engaged".
+
+**Way back.** Revert the PR. Fights recorded meanwhile keep a harmless `stage` line (skipped by the old reader);
+entries sent meanwhile keep a `stages` line the old game and old relay ignore. Older fights stay counted either
+way (no recount).
+
 ## 2026-12-04: Hard AI brain: no trigger when the shots' own way meets the stage (rules 38)
 
 **Why.** Owner: the Community Arena's player-submitted ACs "are making bad calls with firing with objects in the

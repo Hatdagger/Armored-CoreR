@@ -5,6 +5,7 @@ phrase_format = 1
 rules = 35
 fights = 12
 phrases = [7, 70]
+stages = [27, 74]
 [pilot]
 format = 1
 react_ms = 220

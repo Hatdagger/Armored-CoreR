@@ -36,6 +36,13 @@ typedef struct store {
     char *text;           /* the summaries: "[fight]" sections, oldest first (SDL_malloc'd, may be NULL) */
     size_t len;
     Uint64 used;          /* for the cache */
+    /* the stages the kept fights were on (2026-12-05; pilot_stages): read
+     * again whenever the summaries changed (text, len and seq the key) */
+    int nstage, stage_seq;
+    uint8_t stage[ACR_GEN1_ARENA_STAGES];
+    const char *stage_text;
+    size_t stage_len;
+    int stage_known;
 } store;
 static store g_st[3];
 static const char *(*g_current)(void);
@@ -246,6 +253,22 @@ static int read_summaries(const store *s) {
     return n;
 }
 
+/* The stages the pilot has fight data for (owner, 2026-12-05): SPAR and a
+ * Community Arena challenge offer only these. 0: none known (fights from
+ * before stages were recorded), so no stage is left out. */
+static int pilot_stages(store *s) {
+    if (!s) return 0;
+    if (!s->stage_known || s->stage_text != s->text || s->stage_len != s->len || s->stage_seq != s->seq) {
+        const int n = read_summaries(s);
+        s->nstage = acr_gen1_trainer_stages(g_sum, n, s->stage, ACR_GEN1_ARENA_STAGES);
+        s->stage_text = s->text;
+        s->stage_len = s->len;
+        s->stage_seq = s->seq;
+        s->stage_known = 1;
+    }
+    return s->nstage;
+}
+
 /* The AI build's option parts come from the fights (owner, 2026-12-03:
  * placed automatically, never picked): each option the player had fitted
  * for at least half of the fighting time (newer fights count more, as
@@ -414,7 +437,8 @@ static void finish(int result) {
                     r->s.result == ACR_GEN1_REC_WIN ? "won" : "lost", (unsigned)(r->s.live_ms / 1000), s->fights, AIP_TRAIN_FIGHTS);
         } else
             SDL_Log("ai pilot: fight not counted for %s (%s, %u s of fighting)", s->save,
-                    r->s.result == ACR_GEN1_REC_DRAW ? "a draw" : r->s.result ? "too short" : "not decided",
+                    r->s.result == ACR_GEN1_REC_DRAW ? "a draw" : !r->s.result ? "not decided"
+                    : !acr_gen1_rec_engaged(&r->s) ? "not engaged: too few shots or too little movement" : "too short",
                     (unsigned)(r->s.live_ms / 1000));
     }
     F.done = 1;
@@ -444,6 +468,7 @@ void ai_pilot_fight_frame(const aip_frame *f) {
             const store *s = get(F.save[i]);
             if (!s || s->state != AIP_ON) continue;
             acr_gen1_rec_start(&F.rec[i], f->b, f->fighter[i], f->kind, ACR_REPLAY_RULES, s->seq + 1);
+            acr_gen1_rec_set_stage(&F.rec[i], f->stage);
             for (int k = 0; k < 11; ++k) F.rec[i].s.parts[k] = f->parts[i][k];
             F.rec[i].s.options = f->options[i];
             any |= F.rec[i].on;

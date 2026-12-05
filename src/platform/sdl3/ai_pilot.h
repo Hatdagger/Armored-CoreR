@@ -73,6 +73,7 @@ typedef struct aip_frame {
     const acr_gen1_hangar *hangar[2];   /* each seat's garage: names and paint for a new base AC */
     int round_over, result;
     int32_t live_ms;
+    int stage;                          /* the stage id (-1 = the open floor) */
     const acr_gen1_battle *b;
 } aip_frame;
 void ai_pilot_fight_frame(const aip_frame *f);
