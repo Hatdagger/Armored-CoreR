@@ -100,9 +100,13 @@ A save holding one of these ids on a PC without that import just shows no emblem
 
 ## The owner's ACs and the copies from Master of Arena (2026-12-04)
 
-- **Ranks 1-12: the owner's own.** He built and saved them on his PC; their parts (his FCS picks, Crescent Moon's
-  and Pretty Kitty's empty right back), options (`k_listed_options`) and paint are now the listed builds, so LOAD
-  THE LISTED BUILD gives his AC back. His saved files are never touched.
+- **Ranks 1-12: the owner's own** (saved on his PC): their parts, options (`k_listed_options`) and paint are the
+  listed builds, except the MoA twins below.
+- **MoA first** (owner, later the same day: "start with MOA's versions as the base when possible"): for the six
+  Ravens also in MoA's arena the listed build is MoA's, even where he had built one (his changes were only slight
+  paint ones). His five (Fenrir, Crescent Moon, Pretty Kitty, Toufuku-go, Bounty) were replaced on his PC by the MoA
+  copies, marked; his versions are kept beside them as `raven-NN-yours.toml`. **Not Nine-Ball:** MoA's Nine-Ball is
+  wrong for this (it loads incorrectly in the arena, owner), so Hustler One keeps the owner's build.
 - **Ravens also in MoA's arena** (`k_moa`, owner: "copy the data we have for the double listing units and mark them
   as copied from MoA"): Fenrir (Ex Arena Caterpillar 5, Hound), Crescent Moon (Humanoid 2, Crescent Ib), Pretty
   Kitty (Four Legs 4, Kitten), Toufuku-go (Humanoid 3, Fallen Fortune), Bounty (Humanoid 7, Invisible Q's), Blockbuster
@@ -110,11 +114,11 @@ A save holding one of these ids on a PC without that import just shows no emblem
   the wiki). Read at run time from this PC's MoA import (`arena/<folder>/<RR>.toml`: parts, options, colours; the
   names and the AC1 emblem stay the AC1 Raven's). Options the core has no room for are left off (MoA gives its
   arena ACs every option). Nine-Ball's MoA build is a different one: not used.
-  - When the WORKBENCH opens, a MoA Raven with **no saved AC that isn't one of the owner's** gets the MoA AC saved
+  - When the WORKBENCH opens, a MoA Raven with **no saved AC** gets the MoA AC saved
     for it and **marked**: `raven-NN-source.txt` says where from, the list shows **MOA** before its fight count, its
     page says AC: COPIED FROM MOA and the arena, and EXPORT ALL writes `ac_source = "moa:<folder>/<RR>"`. Saving an
     AC of his own over it takes the mark away. On the owner's PC (1-12 done) only Blockbuster is copied.
-  - LOAD THE LISTED BUILD on a MoA Raven that isn't the owner's puts the MoA build in the garage.
+  - LOAD THE LISTED BUILD on a MoA Raven puts the MoA build in the garage.
 - Left to do by hand: Sledgehammer (13) and Vigilante (15).
 
 ## Nine-Ball's pulse rifle (owner, 2026-12-04)

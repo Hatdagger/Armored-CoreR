@@ -226,10 +226,10 @@ static const struct { const char *folder; int rank; const char *who; } k_moa[AC1
     [13] = { "03-reverse-joint", 1, "EX ARENA REVERSE JOINT 1: DYNAMITE / BLOCKBUSTER" },
 };
 /* The owner's own ACs (ranks 1-12 saved on his PC, 2026-12-04): their
- * option parts (bit n = option n; 0 = the garage's stay), and these Ravens'
- * listed builds are his (taken over MoA's copy, k_moa). */
+ * option parts (bit n = option n; 0 = the garage's stay). For the Ravens
+ * that are also in MoA's arena (k_moa) MoA's version is the listed build
+ * instead (owner: "start with MOA's versions as the base when possible"). */
 static const uint16_t k_listed_options[AC1WB_RAVENS] = { 0x17BA, 0x19A, 0x19A, 0x1BA, 0x1BA, 0x1BA, 0x1BA, 0x19A, 0x19A, 0x19A, 0x19A, 0x19A, 0, 0, 0 };
-static int owner_listed(int i) { return i >= 0 && i < AC1WB_RAVENS && k_listed_options[i] != 0; }
 static char (*g_names)[ACR_GEN1_PART_MAX][24];
 void ac1wb_set_names(char (*names)[ACR_GEN1_PART_MAX][24]) { g_names = names; }
 
@@ -402,7 +402,7 @@ static void copy_from_moa(void) {
         raven_name(i, name, sizeof name);
         ai_pilot_raven r;
         ai_pilot_raven_get(name, &r);
-        if (r.has_build || owner_listed(i)) continue;   /* the owner's own AC wins */
+        if (r.has_build) continue;   /* a saved AC stays */
         acr_gen1_saved_build b;
         if (!moa_build(i, &b)) continue;
         b.id = SDL_rand_bits() | 1u;
@@ -422,7 +422,7 @@ static void listed_build(int i, char *unknown, size_t cap) {
     if (unknown && cap) unknown[0] = 0;
     if (!g_h || !g_cat) return;
     acr_gen1_saved_build b;
-    if (!owner_listed(i) && moa_build(i, &b)) {   /* a MoA twin the owner hasn't built: its whole build */
+    if (moa_build(i, &b)) {   /* a MoA twin: MoA's version is the base (owner, 2026-12-04) */
         const uint32_t miss = acr_gen1_build_load(g_h, g_cat, &b);
         if (miss) SDL_Log("ac1 workbench: MoA build of raven-%02d: slots 0x%x not fitted", i + 1, (unsigned)miss);
         return;

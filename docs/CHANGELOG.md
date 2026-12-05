@@ -78,6 +78,17 @@ chat); on a device.
 
 **Way back.** Revert this PR. By hand: in `acr_gen1_ai_think` make the two `v->shot_blocked` tests `v->blocked`
 again (the chest line only); `ACR_REPLAY_RULES` stays where it is then (never go back down).
+## 2026-12-04: AC1 workbench: MoA's version first for the six MoA twins
+
+**Why.** Owner: start with MoA's versions as the base when possible (Nine-Ball excepted: MoA's loads incorrectly).
+
+**What changed.** `ac1_workbench.c`: `listed_build` uses the MoA build for every `k_moa` Raven; `copy_from_moa` no
+longer skips the owner's Ravens (still never a saved AC). On the owner's PC his five MoA-twin saves were replaced by
+the MoA copies (kept as `raven-NN-yours.toml`), and Blockbuster's copy added.
+
+**Way back.** Revert this PR; to get his versions back, rename `raven-NN-yours.toml` to `raven-NN.toml` and delete
+`raven-NN-source.txt`.
+
 ## 2026-12-04: AC1 workbench: the owner's 12 ACs listed; MoA twins copied and marked
 
 **Why.** Owner: take his updated builds first; copy the Ravens that are also in MoA's arena and mark them so he can
