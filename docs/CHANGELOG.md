@@ -78,6 +78,15 @@ chat); on a device.
 
 **Way back.** Revert this PR. By hand: in `acr_gen1_ai_think` make the two `v->shot_blocked` tests `v->blocked`
 again (the chest line only); `ACR_REPLAY_RULES` stays where it is then (never go back down).
+## 2026-12-04: AC1 workbench: the switch file may also be in the save folder (Android)
+
+**Why.** Owner: pilot the AC1 Ravens from his Android tablet, where nothing can be put next to the game.
+
+**What changed.** `ac1_workbench.c` (`ac1wb_init`): `ac1-workbench.txt` is also looked for in the save folder and its
+`ac1-workbench` folder. Docs: `docs/AC1-WORKBENCH.md` (the switch, Android).
+
+**Way back.** Revert this PR (only next to the game counts again).
+
 ## 2026-12-04: AC1 workbench: Pretty Kitty back to AC1's build
 
 **Why.** Owner: MoA's Kitten is the wrong colours; keep AC1's Pretty Kitty. The rest of the MoA copies stay.

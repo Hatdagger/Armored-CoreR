@@ -271,12 +271,23 @@ static void settings_write(void) {
 void ac1wb_init(const char *import_dir) {
     SDL_strlcpy(g_import, import_dir ? import_dir : "", sizeof g_import);
     g_on = 0;
+    /* Where the switch file may be (owner, 2026-12-04): next to the game, or
+     * in the save folder (acr_save_path) or its ac1-workbench folder. The
+     * save folder is the one Android's SAVE LOCATION picks (and Syncthing
+     * shares), so the workbench works there too; next to the game can't
+     * be reached on Android. */
+    char *save = acr_save_path();
     const char *base = SDL_GetBasePath();
-    char path[1300];
-    SDL_snprintf(path, sizeof path, "%s" AC1WB_SWITCH_FILE, base ? base : "");
-    size_t n = 0;
-    char *t = (char *)SDL_LoadFile(path, &n);
-    if (t) {
+    char path[3][1300];
+    SDL_snprintf(path[0], sizeof path[0], "%s" AC1WB_SWITCH_FILE, base ? base : "");
+    SDL_snprintf(path[1], sizeof path[1], "%s" AC1WB_SWITCH_FILE, save ? save : "");
+    SDL_snprintf(path[2], sizeof path[2], "%sac1-workbench/" AC1WB_SWITCH_FILE, save ? save : "");
+    SDL_free(save);
+    for (int k = 0; k < 3 && !g_on; ++k) {
+        if (k && !path[k][0]) continue;
+        size_t n = 0;
+        char *t = (char *)SDL_LoadFile(path[k], &n);
+        if (!t) continue;
         g_on = n < 4096 && ac1wb_password_ok(t, n);
         SDL_free(t);
         /* never say what's wrong with it: a wrong file is just no file */

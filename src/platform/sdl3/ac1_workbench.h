@@ -5,7 +5,8 @@
  * exported as one file that ships with the game later.
  *
  * Hidden: the normal game carries it, but it is on only when a file
- * ac1-workbench.txt next to the game holds the owner's password. Only its
+ * ac1-workbench.txt holds the owner's password: next to the game, or in the
+ * save folder or its ac1-workbench folder (Android, 2026-12-04). Only its
  * SHA-256 is in the code (the repository is public); without the file
  * nothing of it shows (hub ARENA > ARMORED CORE stays crossed out).
  *

@@ -11,8 +11,17 @@ Code: `src/platform/sdl3/ac1_workbench.{h,c}` (switch, screen, flying, notes, ex
 
 ## The switch (hidden)
 
-The normal game carries it; nobody else sees anything. It is on only when **`ac1-workbench.txt`** sits **next to the
-game** (beside `armored-corer.exe`; on Linux beside the `armored-corer` binary) and holds the owner's password.
+The normal game carries it; nobody else sees anything. It is on only when **`ac1-workbench.txt`** holds the owner's
+password and sits in one of these places (looked for in this order):
+1. **next to the game** (beside `armored-corer.exe`; on Linux beside the `armored-corer` binary);
+2. **in the save folder** (`acr_save_path()`: Windows portable `saves\`, Linux `~/.local/share/Hatdagger/Armored-CoreR/`);
+3. **in the save folder's `ac1-workbench` folder**.
+
+**Android** (2026-12-04): only 2 and 3 can be reached, so use DATA > SAVE LOCATION to pick a folder (the one Syncthing
+shares) and put the file there. With the PC's `saves\` and the tablet's folder synced, both devices share the same
+Ravens (`ac1-workbench/` is in the save folder): fly on either. Play on one device at a time and let Syncthing finish
+before switching (`docs/SAVES.md`). The tablet needs its own AC1 disc import for the portraits and profiles. NOTES
+typing on the on-screen keyboard is untried; the notes files sync too, so they can be written on the PC.
 
 - Only the password's **SHA-256** is in the code (`k_pass_sha` in `ac1_workbench.c`): the repository is public, so
   the password itself is in no file, doc, commit or PR. Changing the password = a new hash in that table.
