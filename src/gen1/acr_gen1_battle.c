@@ -1661,6 +1661,159 @@ static int32_t paired_muzzle(const acr_gen1_fighter *f, const acr_gen1_weapon *w
     return mz ? mz[0] : 0;
 }
 
+/* Where shot (s, p) of a trigger leaves (s: which of the trigger's n shots,
+ * p: which pellet): the weapon's own barrel, and for an import without
+ * barrels the side offset from the one muzzle. Which barrel, as the game
+ * picks it (gun fire 0x800810AC, fp the shots of this trigger still to
+ * come): side B while fp is odd (an alternating weapon: while its burst
+ * counter is), the weapon's second point pair while fp & 2; WG-XW11's
+ * second shot (0x800812E8) the same side's second pair. The fire loop and
+ * the computer pilots' look ahead (acr_gen1_battle_shot_blocked) both ask
+ * here, so the look ahead starts where the shots do. */
+static int shot_exit(const acr_gen1_weapon *w, int burst_left, int n, int s, int p, int two_sides, int32_t pair_r,
+                     int32_t *side) {
+    const int fp = n - 1 - s;
+    const int side_b = w->alternate ? burst_left & 1 : fp & 1;
+    const int barrel = side_b * 2 + (two_sides ? p : !w->alternate && (fp & 2) ? 1 : 0);
+    /* Without the weapon's own barrels (an older import): the old
+     * side offsets from the one muzzle. */
+    *side = two_sides ? (p ? 20 : -20) : n == 1 ? 0 : (s * 2 - (n - 1)) * 20;
+    if (pair_r) {                    /* the mirrored barrel, less where the muzzle already is */
+        const int32_t ar = pair_r < 0 ? -pair_r : pair_r;
+        const int32_t at = (side_b ? ar : -ar) + (n > 2 ? (s & 2 ? 8 : -8) : 0);
+        *side = at - pair_r;
+    }
+    return barrel;
+}
+
+/* ---- for the computer pilots: would a shot fired now meet the stage? ----
+ *
+ * The hard brain's first wall test (rules 32) was one line, chest to chest.
+ * Shots don't fly that line: they leave from the weapon's own barrel (lower
+ * than the chest, off to one side, mirrored for paired weapons), a locked
+ * gun aims at the lead point (where the target will be, which can be behind
+ * the corner it is running for), and missiles leave from the launcher's
+ * tubes. So pilots with a clear view of the target still emptied their guns
+ * into low cover, pillar edges and the wall just ahead of a moving target
+ * (Community Arena reports, 2026-12-04). This walks the shots a press of the
+ * trigger would fire, each from where it would start, the way it would fly. */
+
+/* One shot's way: from `m` (1/64 units; as spawn_clear, from the AC's
+ * middle when the stage lies between the AC and that point) along `dir`
+ * (4096 long) for `len` world units. 1: it meets the stage on the way. */
+static int way_blocked(const acr_gen1_battle *b, int i, const int32_t m[3], const int32_t dir[3], int32_t len) {
+    const acr_gen1_ac *me = &b->f[i].ac;
+    int32_t a[3] = { m[0] / 64, m[1] / 64, m[2] / 64 }, t;
+    const int32_t mid[3] = { me->x / 64, m[1] / 64, me->z / 64 };
+    if (acr_gen1_stage_segment(b->stage, mid, a, &t)) { a[0] = mid[0]; a[2] = mid[2]; }
+    if (len <= 0) return 0;
+    const int32_t e[3] = { a[0] + (int32_t)((int64_t)dir[0] * len / 4096), a[1] + (int32_t)((int64_t)dir[1] * len / 4096),
+                           a[2] + (int32_t)((int64_t)dir[2] * len / 4096) };
+    return acr_gen1_stage_segment(b->stage, a, e, &t);
+}
+
+/* The same, straight at the point `to` (1/64 units), stopping `margin`
+ * world units short of it (the target's hit cylinder reaches that far out
+ * from its middle: a wall right behind the target is not in the way). */
+static int way_to_blocked(const acr_gen1_battle *b, int i, const int32_t m[3], const int32_t to[3], int32_t margin) {
+    const int64_t dx = (to[0] - m[0]) / 64, dy = (to[1] - m[1]) / 64, dz = (to[2] - m[2]) / 64;
+    const int64_t d = isqrt64((uint64_t)(dx * dx + dy * dy + dz * dz));
+    if (d <= margin) return 0;
+    const int32_t dir[3] = { (int32_t)(dx * 4096 / d), (int32_t)(dy * 4096 / d), (int32_t)(dz * 4096 / d) };
+    return way_blocked(b, i, m, dir, (int32_t)(d - margin));
+}
+
+int acr_gen1_battle_shot_blocked(const acr_gen1_battle *b, int i) {
+    const acr_gen1_fighter *f = &b->f[i];
+    if (!b->stage || !f->weapons || f->current >= f->weapons) return 0;
+    const acr_gen1_weapon *w = &f->weapon[f->current];
+    /* Not judged: the blade, mines and falling bombs (they don't fly at the target). */
+    if (w->kind == ACR_GEN1_BLADE || w->mine || w->dispenser) return 0;
+    const int ti = acr_gen1_battle_target(b, i);
+    tview t;
+    if (ti < 0 || !view_of(b, ti, &t) || !t.alive) return 0;
+    const int32_t to[3] = { t.x, t.y - t.up, t.z };                  /* the target's middle */
+    const int32_t margin = is_unit(ti) ? b->unit[ti - ACR_GEN1_MAX_FIGHTERS].half : ac_radius(&b->f[ti]);
+    const acr_gen1_ac *me = &f->ac;
+    int32_t fx, fz;
+    fwd_vec(me->yaw, &fx, &fz);
+
+    if (w->kind == ACR_GEN1_MISSILE) {
+        /* Each missile of a volley, from its own tube (missile_fire_tick),
+         * straight at the target: a missile turns toward it from the start,
+         * so what stands on that line it meets. A tube that points up (the
+         * vertical launcher, WM-SMSS24 raised) is not judged: its missile
+         * climbs first and comes down on the target. */
+        const int32_t a_sign = w->back_side == 1 ? 1 : -1;
+        for (int s = 0; s < w->volley_a + w->volley_b; ++s) {
+            const int on_b = s >= w->volley_a;
+            const int n = on_b ? s - w->volley_a : s, cnt = on_b ? w->volley_b : w->volley_a;
+            int32_t m[3];
+            if (n < w->tubes[on_b]) {
+                const int16_t *tb = w->tube[on_b][n];
+                if (tb[3] >= 1000 || w->flight.kind == 4) continue;
+                m[0] = me->x + (int32_t)(((int64_t)tb[0] * fz + (int64_t)tb[2] * fx) * 64 / 4096);
+                m[1] = me->y - tb[1] * 64;
+                m[2] = me->z + (int32_t)(((int64_t)tb[2] * fz - (int64_t)tb[0] * fx) * 64 / 4096);
+            } else {                                                 /* the stand-in (launch_missile) */
+                if (w->flight.kind == 4) continue;
+                const int32_t side = (on_b ? -a_sign : a_sign) * 60 + (2 * n - (cnt - 1)) * 10;
+                m[0] = me->x + side * fz / 4096 * 64;
+                m[1] = me->y - MUZZLE_UP;
+                m[2] = me->z - side * fx / 4096 * 64;
+            }
+            if (way_to_blocked(b, i, m, to, margin)) return 1;
+        }
+        return 0;
+    }
+
+    /* Guns: the way the shots of a trigger would leave (the fire code in
+     * fighter_step). With a lock: along the lock's aim, at the lead point.
+     * Without one, rockets and timed shells: along the facing, tilted with
+     * the view. Either way as far as the target is, less its hit cylinder. */
+    int32_t dir[3];
+    if (f->locked && !w->straight && !w->timed) {
+        vec_of(f->lead_yaw, f->lead_pitch, &dir[0], &dir[1], &dir[2]);
+    } else {
+        const uint16_t p = (uint16_t)(view_pitch(f) & 4095);
+        fwd_vec(view_yaw(f), &dir[0], &dir[2]);
+        dir[0] = (int32_t)((int64_t)dir[0] * acr_gen1_cos(p) / 4096);
+        dir[2] = (int32_t)((int64_t)dir[2] * acr_gen1_cos(p) / 4096);
+        dir[1] = -acr_gen1_sin(p);
+    }
+    const int n = w->shots ? w->shots : 1;
+    const int np = w->pellets > 1 ? w->pellets : 1;
+    const int two_sides = np == 2 && n == 1;
+    const int32_t pair_r = n > 1 || w->alternate ? paired_muzzle(f, w) : 0;
+    /* An alternating weapon (AW-R/4) fires from one side, then the other:
+     * both are looked at. A barrel or side already walked is skipped
+     * (pellets share theirs). */
+    int seen_barrel = 0, sides = 0;
+    int32_t seen_side[8];
+    for (int alt = 0; alt < (w->alternate ? 2 : 1); ++alt)
+        for (int s = 0; s < n; ++s)
+            for (int p = 0; p < np; ++p) {
+                int32_t side, m[3];
+                const int barrel = shot_exit(w, w->alternate ? alt : f->burst_left, n, s, p, two_sides, pair_r, &side);
+                if (barrel >= 0 && barrel_at(b, i, barrel, m)) {
+                    if (seen_barrel >> barrel & 1) continue;
+                    seen_barrel |= 1 << barrel;
+                } else {
+                    int dup = 0;
+                    for (int k = 0; k < sides; ++k) dup |= seen_side[k] == side;
+                    if (dup) continue;
+                    if (sides < 8) seen_side[sides++] = side;
+                    muzzle_at(b, i, m);
+                    m[0] += side * dir[2] / 4096 * 64;               /* as spawn_shot_from */
+                    m[2] -= side * dir[0] / 4096 * 64;
+                }
+                const int64_t dx = (to[0] - m[0]) / 64, dy = (to[1] - m[1]) / 64, dz = (to[2] - m[2]) / 64;
+                const int64_t d = isqrt64((uint64_t)(dx * dx + dy * dy + dz * dz));
+                if (way_blocked(b, i, m, dir, d > margin ? (int32_t)(d - margin) : 0)) return 1;
+            }
+    return 0;
+}
+
 static void fighter_step(acr_gen1_battle *b, int i, acr_gen1_actions a, int ticks) {
     acr_gen1_fighter *f = &b->f[i];
     /* The blade button uses what is in reach first (a mission pickup, then
@@ -1817,17 +1970,8 @@ static void fighter_step(acr_gen1_battle *b, int i, acr_gen1_actions a, int tick
              * odd (an alternating weapon: while its burst counter is),
              * the weapon's second point pair while fp & 2; WG-XW11's
              * second shot (0x800812E8) the same side's second pair. */
-            const int fp = n - 1 - s;
-            const int side_b = w->alternate ? f->burst_left & 1 : fp & 1;
-            const int barrel = side_b * 2 + (two_sides ? p : !w->alternate && (fp & 2) ? 1 : 0);
-            /* Without the weapon's own barrels (an older import): the old
-             * side offsets from the one muzzle. */
-            int32_t side = two_sides ? (p ? 20 : -20) : n == 1 ? 0 : (s * 2 - (n - 1)) * 20;
-            if (pair_r) {                    /* the mirrored barrel, less where the muzzle already is */
-                const int32_t ar = pair_r < 0 ? -pair_r : pair_r;
-                const int32_t at = (side_b ? ar : -ar) + (n > 2 ? (s & 2 ? 8 : -8) : 0);
-                side = at - pair_r;
-            }
+            int32_t side;
+            const int barrel = shot_exit(w, f->burst_left, n, s, p, two_sides, pair_r, &side);
             acr_gen1_shot *sh = spawn_shot_from(b, i, f->current, barrel, side, dx, dy, dz);
             if (sh) sh->fuse = fuse;
             if (p && w->pellet_ammo && w->ammo) --f->ammo[f->current];

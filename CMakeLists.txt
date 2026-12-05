@@ -211,6 +211,13 @@ add_test(NAME gen1_mspec COMMAND test_gen1_mspec)
 add_executable(test_gen1_stage tests/test_gen1_stage.c)
 target_link_libraries(test_gen1_stage PRIVATE acr_gen1)
 add_test(NAME gen1_stage COMMAND test_gen1_stage)
+# The computer pilots' look ahead: would a shot fired now meet the stage?
+add_executable(test_gen1_shot_path tests/test_gen1_shot_path.c)
+target_link_libraries(test_gen1_shot_path PRIVATE acr_gen1)
+if(NOT MSVC)
+    target_link_libraries(test_gen1_shot_path PRIVATE m)
+endif()
+add_test(NAME gen1_shot_path COMMAND test_gen1_shot_path)
 # Maps made in Tinkercad (tools/maps, docs/MAPS.md): needs Python 3 for the converter.
 add_executable(test_custom_stage tests/test_custom_stage.c)
 target_link_libraries(test_custom_stage PRIVATE acr_gen1 acr_model)

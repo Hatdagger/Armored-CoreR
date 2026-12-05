@@ -166,6 +166,10 @@ typedef struct acr_gen1_ai_view {
     int8_t   blade;                        /* index of the blade, -1 none */
     uint8_t  ready;                        /* the current weapon can fire now */
     uint8_t  blocked;                      /* the stage stands between our AC and the target (2026-12-03) */
+    uint8_t  shot_blocked;                 /* the current weapon's shots would meet the stage on their way: the sight
+                                            * line above, or the shots' own way from the barrels along their aim
+                                            * (acr_gen1_battle_shot_blocked, 2026-12-04). The trigger asks this one;
+                                            * `blocked` stays the plain sight line (cover, the fight recorder). */
     uint8_t  in_box;                       /* the target is in the current weapon's lock box */
     /* Straight-firing weapons (rockets: no lock box, no aiming, straight
      * down the facing at the view tilt). in_line: the current one is

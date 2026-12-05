@@ -65,6 +65,13 @@ and its keenness (0: the pilot's). Habits apply only to the same part in that sl
 `part`, `acr_gen1_weapon`). Text: `acr_gen1_pilot_write` / `_read`; the new habits stay at 0 for slider pilots and
 cost no random numbers while 0.
 
+**Not a pilot number: holding fire when the stage is in the way** (`docs/AI.md`, "No shooting at the stage").
+The brain's own rule, the same for every pilot, trained or not: no trigger while the shots' own way to the target
+meets the stage (since 2026-12-04 judged from the barrels along the aim, not only chest to chest). The summary
+records how long the stage stood between the two ACs (`blocked_ms`) but not shots fired into it, so a pilot
+cannot pick the habit up from its player. (Owner, 2026-12-04: a learned "fires into cover" habit was looked at
+and left out for now; it would need a new summary format.)
+
 ## The per-fight summary (FROZEN, `ACR_GEN1_REC_FORMAT` 1)
 
 One `[fight]` section per recorded fight, `key = value` lines; weapon fields as `w<N>_<field>`. Change only with a

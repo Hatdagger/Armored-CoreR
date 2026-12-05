@@ -951,6 +951,19 @@ int acr_gen1_in_lock_box(const acr_gen1_battle *b, int i, const acr_gen1_weapon 
  * enemy in the box gets its own marker (missiles, 2026-12-01). */
 int acr_gen1_in_lock_box_of(const acr_gen1_battle *b, int i, int t, const acr_gen1_weapon *w);
 
+/* For the computer pilots (2026-12-04): would the shots of fighter i's
+ * current weapon, fired now, meet the stage before they reach its target?
+ * Each shot of a trigger is walked from where it would start (the weapon's
+ * own barrels, both sides of a paired or alternating weapon, a missile's
+ * tube) the way it would fly: a locked gun along the lock's aim (the lead
+ * point), an unlocked one, rockets and timed shells along the facing, a
+ * missile straight at the target; as far as the target is, less its hit
+ * cylinder. 1 when any of them meets the stage. 0 with no stage, no living
+ * target, and for what isn't judged: the blade, mines, falling bombs and
+ * missiles that leave straight up. Reads the fight only (no random numbers,
+ * nothing changed), so asking never alters a match. */
+int acr_gen1_battle_shot_blocked(const acr_gen1_battle *b, int i);
+
 /* What fighter i aims with (presentation only), as the game's fire routines
  * set it every tick (VS 0x80080DF4, 0x800800E4): returns the selected
  * weapon's aim table (-1: none, e.g. during a blade swing) and the aim

@@ -258,6 +258,13 @@ void acr_gen1_ai_look(const acr_gen1_battle *b, int me, int32_t arena_half, acr_
         const int32_t p0[3] = { a->x / 64, a->y / 64 - 120, a->z / 64 }, p1[3] = { o->x / 64, o->y / 64 - 120, o->z / 64 };
         int32_t ht;
         v->blocked = (uint8_t)(acr_gen1_stage_segment(b->stage, p0, p1, &ht) != 0);
+        /* The shots themselves (2026-12-04): seeing the target's chest from
+         * ours is not a clear shot. The gun sits lower and to one side, a
+         * lock aims ahead of a moving target, missiles leave from the
+         * shoulders: with the chest line clear the pilots still fired into
+         * low cover, pillar edges and the corner a target was running for
+         * (Community Arena reports). The fight walks each shot's own way. */
+        v->shot_blocked = (uint8_t)(v->blocked || acr_gen1_battle_shot_blocked(b, me));
     }
     /* A straight weapon (rockets): on line when the target's hit cylinder
      * (about 100 wide, 225 tall) is under the facing and the view tilt, and
@@ -716,10 +723,10 @@ static void think_brain(acr_gen1_ai *ai, const acr_gen1_ai_view *v, int step_ms,
         else act->fire = (uint8_t)(seen || (planted && v->kneeling));
     }
     if (ai->wasting && v->current == wi && v->kind[wi] != ACR_GEN1_MISSILE && iabs(v->bearing) < 300) act->fire = 1;   /* a habit */
-    if (v->blocked && !v->volley) act->fire = 0;     /* no shooting at a wall */
+    if (v->shot_blocked && !v->volley) act->fire = 0;     /* no shooting at a wall */
     /* Cannon stance: a press of the trigger kneels; once down, fire only
      * with the target in the box. */
-    if (planted) act->fire = (uint8_t)(v->kneeling ? seen && !v->blocked : v->state == ACR_GEN1_GROUND);
+    if (planted) act->fire = (uint8_t)(v->kneeling ? seen && !v->shot_blocked : v->state == ACR_GEN1_GROUND);
 
     /* Blade: close, ahead and with the energy for it. */
     if (v->blade >= 0 && !v->swinging && ai->blade_ms <= 0 && !v->drained &&
