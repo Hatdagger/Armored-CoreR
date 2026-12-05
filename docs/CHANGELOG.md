@@ -78,6 +78,16 @@ chat); on a device.
 
 **Way back.** Revert this PR. By hand: in `acr_gen1_ai_think` make the two `v->shot_blocked` tests `v->blocked`
 again (the chest line only); `ACR_REPLAY_RULES` stays where it is then (never go back down).
+## 2026-12-04: AC1 workbench: MoA's AI for the five MoA twins
+
+**Why.** Owner: use MoA's AI for the Ravens that are also in MoA's arena; he skips piloting them.
+
+**What changed.** `ac1_workbench.c`: `moa_ai` (the opponent's AI from the import's arena roster); TEST FIGHT flies it;
+their page says MOA'S AI; the export writes `ai_source`. `ai_pilot_raven_spar` takes an optional AI profile. TEST
+FIGHT OVER now lands on the TEST FIGHT row (it was one row off since LOAD THE LISTED BUILD was added).
+
+**Way back.** Revert this PR.
+
 ## 2026-12-04: AC1 workbench: the switch file may also be in the save folder (Android)
 
 **Why.** Owner: pilot the AC1 Ravens from his Android tablet, where nothing can be put next to the game.

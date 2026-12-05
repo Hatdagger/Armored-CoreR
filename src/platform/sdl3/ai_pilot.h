@@ -163,7 +163,9 @@ void ai_pilot_raven_reset(const char *name);  /* deletes its fights and pilot; t
 /* TEST FIGHT: the SPAR fight (ai_pilot_spar_fight & co.) set up as `you`
  * against the Raven's AC flown by its pilot, on the pos-th fight stage;
  * `label` the Raven's name on the VS screen. NULL, or why it can't start. */
-const char *ai_pilot_raven_spar(const char *name, const char *label, const acr_gen1_hangar *you, int stage_pos);
+struct acr_gen1_ai_profile;
+const char *ai_pilot_raven_spar(const char *name, const char *label, const acr_gen1_hangar *you, int stage_pos,
+                                const struct acr_gen1_ai_profile *ai);   /* NULL: the Raven's pilot; else this AI (MoA's) */
 int  ai_pilot_stage_count(void);   /* the fight stages this import has */
 int  ai_pilot_stage_at(int pos);   /* the pos-th one's id */
 
