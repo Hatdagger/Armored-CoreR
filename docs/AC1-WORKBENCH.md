@@ -98,6 +98,25 @@ grids of 64 x 64 4-bit pictures as Master of Arena's samples; 32-45 the 14 ranke
 **`p:N`** Project Phantasma's (Falcon: `p:0`, the Ravens' Nest "RN", the owner's pick; needs the Phantasma import).
 A save holding one of these ids on a PC without that import just shows no emblem.
 
+## The owner's ACs and the copies from Master of Arena (2026-12-04)
+
+- **Ranks 1-12: the owner's own.** He built and saved them on his PC; their parts (his FCS picks, Crescent Moon's
+  and Pretty Kitty's empty right back), options (`k_listed_options`) and paint are now the listed builds, so LOAD
+  THE LISTED BUILD gives his AC back. His saved files are never touched.
+- **Ravens also in MoA's arena** (`k_moa`, owner: "copy the data we have for the double listing units and mark them
+  as copied from MoA"): Fenrir (Ex Arena Caterpillar 5, Hound), Crescent Moon (Humanoid 2, Crescent Ib), Pretty
+  Kitty (Four Legs 4, Kitten), Toufuku-go (Humanoid 3, Fallen Fortune), Bounty (Humanoid 7, Invisible Q's), Blockbuster
+  (Reverse Joint 1). Same parts as the wiki lists (checked; Fenrir's FCS is QX-9009 on the MoA disc, COMDEX-G0 on
+  the wiki). Read at run time from this PC's MoA import (`arena/<folder>/<RR>.toml`: parts, options, colours; the
+  names and the AC1 emblem stay the AC1 Raven's). Options the core has no room for are left off (MoA gives its
+  arena ACs every option). Nine-Ball's MoA build is a different one: not used.
+  - When the WORKBENCH opens, a MoA Raven with **no saved AC that isn't one of the owner's** gets the MoA AC saved
+    for it and **marked**: `raven-NN-source.txt` says where from, the list shows **MOA** before its fight count, its
+    page says AC: COPIED FROM MOA and the arena, and EXPORT ALL writes `ac_source = "moa:<folder>/<RR>"`. Saving an
+    AC of his own over it takes the mark away. On the owner's PC (1-12 done) only Blockbuster is copied.
+  - LOAD THE LISTED BUILD on a MoA Raven that isn't the owner's puts the MoA build in the garage.
+- Left to do by hand: Sledgehammer (13) and Vigilante (15).
+
 ## Nine-Ball's pulse rifle (owner, 2026-12-04)
 
 Nine-Ball (Hustler One's AC) fires its **WG-XP2000** with **WG-HG512's stun (impact 4**; the XP2000 has 0) and **a

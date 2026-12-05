@@ -78,6 +78,19 @@ chat); on a device.
 
 **Way back.** Revert this PR. By hand: in `acr_gen1_ai_think` make the two `v->shot_blocked` tests `v->blocked`
 again (the chest line only); `ACR_REPLAY_RULES` stays where it is then (never go back down).
+## 2026-12-04: AC1 workbench: the owner's 12 ACs listed; MoA twins copied and marked
+
+**Why.** Owner: take his updated builds first; copy the Ravens that are also in MoA's arena and mark them so he can
+focus on the rest.
+
+**What changed.** `ac1_workbench.c`: ranks 1-12's listed parts, paint and options (`k_listed_options`) from his saved
+ACs; `k_moa`, `moa_build`, `copy_from_moa` (a MoA Raven without a saved AC, not one of his, gets the MoA AC, marked by
+`raven-NN-source.txt`; MOA in the list, AC: COPIED FROM MOA on its page, `ac_source` in the export). Docs:
+`docs/AC1-WORKBENCH.md`.
+
+**Way back.** Revert this PR. A copied Raven keeps its saved AC; delete its `raven-NN.toml` and `-source.txt` to undo
+the copy.
+
 ## 2026-12-04: AC1 workbench: matched paint in the listed builds
 
 **Why.** Owner: "colors are hard, do your best effort to match colors".
