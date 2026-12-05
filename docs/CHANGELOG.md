@@ -78,6 +78,15 @@ chat); on a device.
 
 **Way back.** Revert this PR. By hand: in `acr_gen1_ai_think` make the two `v->shot_blocked` tests `v->blocked`
 again (the chest line only); `ACR_REPLAY_RULES` stays where it is then (never go back down).
+## 2026-12-04: AC1 workbench: Pretty Kitty back to AC1's build
+
+**Why.** Owner: MoA's Kitten is the wrong colours; keep AC1's Pretty Kitty. The rest of the MoA copies stay.
+
+**What changed.** `ac1_workbench.c`: Pretty Kitty out of `k_moa`; a MoA mark only counts for a Raven in `k_moa`.
+On the owner's PC `raven-06.toml` restored from `raven-06-yours.toml`.
+
+**Way back.** Revert this PR.
+
 ## 2026-12-04: AC1 workbench: MoA's version first for the six MoA twins
 
 **Why.** Owner: start with MoA's versions as the base when possible (Nine-Ball excepted: MoA's loads incorrectly).
