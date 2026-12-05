@@ -106,7 +106,10 @@ A save holding one of these ids on a PC without that import just shows no emblem
   Ravens also in MoA's arena the listed build is MoA's, even where he had built one (his changes were only slight
   paint ones). His five (Fenrir, Crescent Moon, Pretty Kitty, Toufuku-go, Bounty) were replaced on his PC by the MoA
   copies, marked; his versions are kept beside them as `raven-NN-yours.toml`. **Not Nine-Ball:** MoA's Nine-Ball is
-  wrong for this (it loads incorrectly in the arena, owner), so Hustler One keeps the owner's build.
+  wrong for this (the MoA disc's own Nine-Ball build is wrong; Armored-CoreR's arena loads it correctly, owner),
+  so Hustler One keeps the owner's build. **Not Pretty Kitty either** (owner, 2026-12-04): MoA's Kitten is grey, AC1's
+  is green camo, so she went back to the owner's AC1 build (his PC: `raven-06.toml` restored from `-yours`; the
+  leftover `raven-06-source.txt` is ignored, as is any mark of a Raven no longer in `k_moa`).
 - **Ravens also in MoA's arena** (`k_moa`, owner: "copy the data we have for the double listing units and mark them
   as copied from MoA"): Fenrir (Ex Arena Caterpillar 5, Hound), Crescent Moon (Humanoid 2, Crescent Ib), Pretty
   Kitty (Four Legs 4, Kitten), Toufuku-go (Humanoid 3, Fallen Fortune), Bounty (Humanoid 7, Invisible Q's), Blockbuster

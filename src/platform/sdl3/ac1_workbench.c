@@ -215,12 +215,12 @@ static const uint8_t k_listed_paint[AC1WB_RAVENS][4][3] = {
  * MoA"): the same ACs, read from this PC's MoA import at run time (nothing
  * from the disc in the repository), arena/<folder>/<RR>.toml. Parts,
  * options and colours come from there; names and the AC1 emblem stay the
- * AC1 Raven's. Nine-Ball (MoA's Arena rank 1) is left out: its MoA build
- * is a different one, and the owner made his own. */
+ * AC1 Raven's. Left out: Nine-Ball (MoA's Arena rank 1: its build on the
+ * MoA disc is wrong, owner) and Pretty Kitty (MoA's Kitten is grey; the
+ * owner keeps AC1's green one, 2026-12-04). */
 static const struct { const char *folder; int rank; const char *who; } k_moa[AC1WB_RAVENS] = {
     [3]  = { "04-caterpillar", 5, "EX ARENA CATERPILLAR 5: FENRIR / HOUND" },
     [4]  = { "01-humanoid", 2, "EX ARENA HUMANOID 2: MOON / CRESCENT IB" },
-    [5]  = { "02-four-legs", 4, "EX ARENA FOUR LEGS 4: LYNX MINX / KITTEN" },
     [10] = { "01-humanoid", 3, "EX ARENA HUMANOID 3: VLAD / FALLEN FORTUNE" },
     [11] = { "01-humanoid", 7, "EX ARENA HUMANOID 7: INVISIBLE Q / BOUNTY" },
     [13] = { "03-reverse-joint", 1, "EX ARENA REVERSE JOINT 1: DYNAMITE / BLOCKBUSTER" },
@@ -396,7 +396,7 @@ static void copy_from_moa(void) {
     for (int i = 0; i < AC1WB_RAVENS; ++i) {
         char path[1300];
         source_path(i, path, sizeof path);
-        g_from_moa[i] = SDL_GetPathInfo(path, NULL);
+        g_from_moa[i] = k_moa[i].folder && SDL_GetPathInfo(path, NULL);   /* (a mark left from before a Raven left k_moa: ignored) */
         if (!k_moa[i].folder) continue;
         char name[16];
         raven_name(i, name, sizeof name);
