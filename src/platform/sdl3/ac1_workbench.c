@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "ai_pilot.h"
+#include "demo_data.h"
 #include "pref_path.h"
 #include "stage_list.h"
 #include "ui_style.h"
@@ -217,7 +218,11 @@ static const uint8_t k_listed_paint[AC1WB_RAVENS][4][3] = {
  * options and colours come from there; names and the AC1 emblem stay the
  * AC1 Raven's. Left out: Nine-Ball (MoA's Arena rank 1: its build on the
  * MoA disc is wrong, owner) and Pretty Kitty (MoA's Kitten is grey; the
- * owner keeps AC1's green one, 2026-12-04). */
+ * owner keeps AC1's green one, 2026-12-04).
+ * Their AI is MoA's too (owner, 2026-12-04: "we can use the MOA AI and I
+ * will skip those items"): TEST FIGHT flies the MoA opponent's own AI (the
+ * one its Ex Arena fight uses) and the export says ai_source; no piloting
+ * needed. `arena` is the Ex Arena's number (the folder's). */
 static const struct { const char *folder; int rank; const char *who; } k_moa[AC1WB_RAVENS] = {
     [3]  = { "04-caterpillar", 5, "EX ARENA CATERPILLAR 5: FENRIR / HOUND" },
     [4]  = { "01-humanoid", 2, "EX ARENA HUMANOID 2: MOON / CRESCENT IB" },
@@ -331,6 +336,18 @@ static void upper_name(const char *in, char *out, size_t cap);
  * AC1 one). Options the core has no room for are left off (MoA's arena
  * gives its ACs every option), lowest first kept. 0: not a MoA Raven, or
  * the MoA import hasn't got it. */
+/* Raven i's MoA AI (its arena opponent's, as the Ex Arena flies it). 0: not
+ * a MoA Raven, or not in this import. */
+static acr_gen1_rogue_foe g_roster[ACR_GEN1_ROGUE_ROSTER];
+static int moa_ai(int i, acr_gen1_ai_profile *out) {
+    if (i < 0 || i >= AC1WB_RAVENS || !k_moa[i].folder) return 0;
+    const int arena = SDL_atoi(k_moa[i].folder);
+    const int n = demo_rogue_roster(g_import, g_roster, ACR_GEN1_ROGUE_ROSTER, g_names);
+    for (int k = 0; k < n; ++k)
+        if (g_roster[k].arena == arena && g_roster[k].rank == k_moa[i].rank) { *out = g_roster[k].ai; return 1; }
+    return 0;
+}
+
 static int moa_build(int i, acr_gen1_saved_build *b) {
     if (i < 0 || i >= AC1WB_RAVENS || !k_moa[i].folder || !g_cat) return 0;
     char path[1400];
@@ -584,6 +601,8 @@ static int export_all(char *where, size_t where_cap) {
                                   g_r[i].points, r.fights, r.has_pilot ? r.pilot_fights : 0, r.has_build);
         if (g_from_moa[i] && k_moa[i].folder)   /* the AC is MoA's copy, not one the owner built */
             n += (size_t)SDL_snprintf(buf + n, cap - n, "ac_source = \"moa:%s/%02d\"\n", k_moa[i].folder, k_moa[i].rank);
+        if (k_moa[i].folder)   /* flown by MoA's AI for that opponent, not a recorded pilot */
+            n += (size_t)SDL_snprintf(buf + n, cap - n, "ai_source = \"moa:%s/%02d\"\n", k_moa[i].folder, k_moa[i].rank);
         n += (size_t)SDL_snprintf(buf + n, cap - n, "notes = ");
         put_quoted(buf, cap, &n, g_notes);
         n += (size_t)SDL_snprintf(buf + n, cap - n, "\n");
@@ -685,19 +704,19 @@ void ac1wb_open(ac1wb_ui *ui) {
     refresh_all();
 }
 
+enum { SUB_FLY, SUB_LISTED, SUB_SAVE, SUB_TEST, SUB_NOTES, SUB_RESET, SUB_ROWS };
 static int g_test_raven = -1;
 int ac1wb_test_raven(void) { return g_test_raven; }
 
 void ac1wb_test_over(ac1wb_ui *ui, int result) {
     if (!ui) return;
     ui->page = AC1WB_PAGE_RAVEN;
-    ui->sub = 2;
+    ui->sub = SUB_TEST;
     ac1wb_say(ui, result == 1 ? "TEST FIGHT OVER: YOU WON." : result == 2 ? "TEST FIGHT OVER: THE RAVEN WON." : "TEST FIGHT OVER: A DRAW.");
 }
 
 enum { ROW_EN = AC1WB_RAVENS, ROW_PLUS, ROW_EXPORT, ROW_IMPORT };
 static int list_rows(void) { return g_have_disc ? ROW_EXPORT + 1 : ROW_IMPORT + 1; }
-enum { SUB_FLY, SUB_LISTED, SUB_SAVE, SUB_TEST, SUB_NOTES, SUB_RESET, SUB_ROWS };
 
 int ac1wb_input(ac1wb_ui *ui, garage_action a) {
     if (a == GA_NONE) return AC1WB_STAY;
@@ -767,7 +786,9 @@ int ac1wb_input(ac1wb_ui *ui, garage_action a) {
             char label[64];
             SDL_snprintf(label, sizeof label, "%s / %s", g_r[i].ac, g_r[i].pilot);
             for (char *c = label; *c; ++c) *c = (char)SDL_toupper((unsigned char)*c);
-            const char *why = ai_pilot_raven_spar(name, label, g_h, ui->stage);
+            acr_gen1_ai_profile moa;
+            const int use_moa = moa_ai(i, &moa);
+            const char *why = ai_pilot_raven_spar(name, label, g_h, ui->stage, use_moa ? &moa : NULL);
             if (why) { ac1wb_say(ui, why); return AC1WB_STAY; }
             ac1wb_say(ui, "");
             g_test_raven = i;
@@ -883,7 +904,8 @@ static void draw_status(int i, float x, float y, int cols) {
     y += 16;
     if (g_from_moa[i] && k_moa[i].who)   /* where from */
         y = wrap(x, y, k_moa[i].who, cols * 10 / 8, 8, 12, 2, UI_WHITE) + 2;
-    if (r->has_pilot) {
+    if (k_moa[i].folder) text(x, y, "PILOT: MOA'S AI (NO PILOTING NEEDED)", 10, 0x8c, 0xe0, 0x9a);
+    else if (r->has_pilot) {
         SDL_snprintf(line, sizeof line, "PILOT: FITTED FROM %d FIGHT%s", r->pilot_fights, r->pilot_fights == 1 ? "" : "S");
         text(x, y, line, 10, UI_WHITE);
         y += 16;
@@ -994,7 +1016,8 @@ static void draw_raven(ac1wb_ui *ui, float hud_w) {
                                          : "EVERY PART UNLOCKED AND THIS RAVEN'S AC IN THE GARAGE. YOUR VS, ARENA AND AC TEST FIGHTS ARE RECORDED FOR IT, WITH UNLIMITED EN AND HUMAN PLUS OFF. YOUR SAVE KEEPS YOUR OWN GARAGE.")
       : ui->sub == SUB_LISTED ? "PUTS THE BUILD LISTED FOR THIS RAVEN (THE FAN WIKI'S PARTS, ITS AC1 EMBLEM AND MATCHED PAINT) IN THE GARAGE AGAIN. UNKNOWN PARTS STAY AS THEY ARE: PICK THEM, THEN SAVE."
       : ui->sub == SUB_SAVE ? "THE AC IN YOUR GARAGE NOW (PARTS, OPTIONS, PAINT, EMBLEM) BECOMES THIS RAVEN'S, WITH ITS NAMES. ITS PILOT IS FITTED TO IT AGAIN."
-      : ui->sub == SUB_TEST ? "YOUR GARAGE'S AC AGAINST THIS RAVEN'S AC, FLOWN BY ITS PILOT AS THE AC1 ARENA WILL. LEFT / RIGHT: THE STAGE. NOT RECORDED."
+      : ui->sub == SUB_TEST ? (k_moa[i].folder ? "YOUR GARAGE'S AC AGAINST THIS RAVEN'S AC, FLOWN BY MOA'S AI FOR IT (ITS EX ARENA OPPONENT'S). LEFT / RIGHT: THE STAGE. NOT RECORDED."
+                                               : "YOUR GARAGE'S AC AGAINST THIS RAVEN'S AC, FLOWN BY ITS PILOT AS THE AC1 ARENA WILL. LEFT / RIGHT: THE STAGE. NOT RECORDED.")
       : ui->sub == SUB_NOTES ? "FREE TEXT ABOUT THIS RAVEN (ITS STYLE, WHAT IT CAN DO). IT GOES IN THE EXPORT."
       : "DELETES THIS RAVEN'S RECORDED FIGHTS AND ITS PILOT. ITS AC STAYS.";
     wrap(lx + 18, y, about, 52, 9, 13, 5, UI_WHITE);

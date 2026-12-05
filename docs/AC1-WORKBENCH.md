@@ -131,7 +131,14 @@ A save holding one of these ids on a PC without that import just shows no emblem
     page says AC: COPIED FROM MOA and the arena, and EXPORT ALL writes `ac_source = "moa:<folder>/<RR>"`. Saving an
     AC of his own over it takes the mark away. On the owner's PC (1-12 done) only Blockbuster is copied.
   - LOAD THE LISTED BUILD on a MoA Raven puts the MoA build in the garage.
-- Left to do by hand: Sledgehammer (13) and Vigilante (15).
+- **MoA's AI for the MoA twins** (owner, 2026-12-04: "we can use the MOA AI and I will skip those items"): Fenrir,
+  Crescent Moon, Toufuku-go, Bounty and Blockbuster are flown by their MoA opponent's own AI (the AI editor rows and
+  the disc's AI record, exactly as its Ex Arena fight flies it: `moa_ai`, via `demo_rogue_roster`). Their page says
+  PILOT: MOA'S AI (NO PILOTING NEEDED); TEST FIGHT flies that AI (log: "test fight against raven-NN ... (MoA's AI)");
+  EXPORT ALL writes `ai_source = "moa:<folder>/<RR>"`, so the AC1 arena uses that AI for them. Fights recorded while
+  flying as one of them are still kept, but nothing uses them. All five have Human PLUS 0 in MoA.
+- Left to pilot: Hustler One, Losvaize, Barutazaru, Lynx Minx, Nick Kawasaki, Mizuho Kamui, Peace Maker, White Queen,
+  Boss Savage, Falcon. Left to build by hand: Sledgehammer (13) and Vigilante (15).
 
 ## Nine-Ball's pulse rifle (owner, 2026-12-04)
 

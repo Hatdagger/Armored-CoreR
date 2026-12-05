@@ -1282,7 +1282,8 @@ void ai_pilot_raven_reset(const char *name) {
 int ai_pilot_stage_count(void) { return stage_count(); }
 int ai_pilot_stage_at(int pos) { return stage_at(pos); }
 
-const char *ai_pilot_raven_spar(const char *name, const char *label, const acr_gen1_hangar *you, int stage_pos) {
+const char *ai_pilot_raven_spar(const char *name, const char *label, const acr_gen1_hangar *you, int stage_pos,
+                                const struct acr_gen1_ai_profile *ai) {
     store *s = raven_store(name);
     if (!s || !s->has_build) return "SAVE AN AC FOR THIS RAVEN FIRST.";
     if (!stage_count()) return "THIS IMPORT HAS NO FIGHT STAGES.";
@@ -1320,6 +1321,7 @@ const char *ai_pilot_raven_spar(const char *name, const char *label, const acr_g
     if (s->has_pilot) g->ai.pilot = s->pilot;
     else balanced(&g->ai.pilot);
     g->ai.pilot.present = 1;
+    if (ai) g->ai = *ai;   /* AC1 workbench: a Raven flown by MoA's AI (its arena opponent's own) */
     const int n = stage_count();
     g_spar_stage = stage_pos >= 0 && stage_pos < n ? stage_pos : 0;
     g->stage = stage_at(g_spar_stage);
@@ -1327,6 +1329,7 @@ const char *ai_pilot_raven_spar(const char *name, const char *label, const acr_g
     SDL_snprintf(g->name[1], sizeof g->name[1], "%s", label && label[0] ? label : b->ac_name);
     g_spar_opts = (uint16_t)(b->options & ~(1u << ACR_GEN1_OPTION_MODERN_BIT));
     SDL_memcpy(g_spar_paint, b->paint, sizeof g_spar_paint);
-    SDL_Log("ac1 workbench: test fight against %s on stage %d (pilot from %d fights)", name, g->stage, s->pilot_fights);
+    if (ai) SDL_Log("ac1 workbench: test fight against %s on stage %d (MoA's AI)", name, g->stage);
+    else SDL_Log("ac1 workbench: test fight against %s on stage %d (pilot from %d fights)", name, g->stage, s->pilot_fights);
     return NULL;
 }
