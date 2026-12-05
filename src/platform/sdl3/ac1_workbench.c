@@ -170,15 +170,15 @@ void ac1wb_reload(void) { read_ranking(); }
  * id (emblem.h): AC1's sheet "c:32".. "c:45", Falcon the Phantasma "RN". */
 static const struct { const char *part[ACR_GEN1_SLOT_COUNT]; const char *emblem; } k_listed[AC1WB_RAVENS] = {
     { { "XCL-01", "B-VR-33", "HD-X1487", "AN-K1", "LS-2001", "WG-XP2000", "WC-GN230", "WM-S40/2", "GBG-10000", "TRYX-QUAD", "LN-1001B" }, "c:32" },
-    { { "XCA-00", "B-VR-33", "HD-GRY-NX", "AN-K1", "-", "WG-RF/5", "-", "WC-ST120", "GRD-RX6", "", "LN-501" }, "c:33" },
-    { { "XCH-01", "B-T2", "HD-REDEYE", "AN-3001", "LS-2001", "WG-HG512", "WC-LN350", "WM-S60/6", "GBG-10000", "", "LFH-X5X" }, "c:34" },
+    { { "XCA-00", "B-VR-33", "HD-GRY-NX", "AN-K1", "-", "WG-RF/5", "-", "WC-ST120", "GRD-RX6", "TRYX-QUAD", "LN-501" }, "c:33" },
+    { { "XCH-01", "B-T2", "HD-REDEYE", "AN-3001", "LS-2001", "WG-HG512", "WC-LN350", "WM-S60/6", "GBG-10000", "TRYX-QUAD", "LFH-X5X" }, "c:34" },
     { { "XCH-01", "-", "HD-06-RADAR", "AW-MG25/2", "-", "-", "WX-S800/2", "-", "GBG-10000", "COMDEX-G0", "LC-HTP-AAA" }, "c:35" },
-    { { "XCH-01", "B-T001", "HD-REDEYE", "AN-3001", "LS-3303", "WG-HG512", "WM-MVG802", "WM-MVG802", "GRD-RX6", "TRYX-QUAD", "LNKS-1B46J" }, "c:36" },
-    { { "XCL-01", "B-T001", "HD-08-DISH", "AW-S60/2", "-", "-", "WC-ST120", "WC-ST120", "GRD-RX7", "TRYX-QUAD", "LF-DEX-1" }, "c:37" },
-    { { "XCL-01", "B-VR-33", "HD-ONE", "AN-K1", "-", "WG-RF/5", "RZ-BBP", "-", "GRD-RX6", "", "LN-SSVT" }, "c:38" },
-    { { "XCA-00", "-", "HD-08-DISH", "AW-RF120", "-", "-", "WC-GN230", "WM-MVG802", "GPS-VVA", "", "LC-MOS18" }, "c:39" },
-    { { "XCH-01", "B-T001", "HD-01-SRVT", "AN-3001", "-", "WG-HG235", "-", "-", "GRD-RX6", "", "LN-501" }, "c:40" },
-    { { "XCH-01", "B-T001", "HD-D-9066", "AN-D-7001", "LS-3303", "WG-XP1000", "-", "-", "GRD-RX7", "", "LN-D-8000R" }, "c:41" },
+    { { "XCH-01", "B-T001", "HD-REDEYE", "AN-3001", "LS-3303", "WG-HG512", "WM-MVG802", "-", "GRD-RX6", "TRYX-QUAD", "LNKS-1B46J" }, "c:36" },
+    { { "XCL-01", "B-T001", "HD-08-DISH", "AW-S60/2", "-", "-", "WC-ST120", "-", "GRD-RX7", "TRYX-QUAD", "LF-DEX-1" }, "c:37" },
+    { { "XCL-01", "B-VR-33", "HD-ONE", "AN-K1", "-", "WG-RF/5", "RZ-BBP", "-", "GRD-RX6", "TRYX-QUAD", "LN-SSVT" }, "c:38" },
+    { { "XCA-00", "-", "HD-08-DISH", "AW-RF120", "-", "-", "WC-GN230", "WM-MVG802", "GPS-VVA", "TRYX-QUAD", "LC-MOS18" }, "c:39" },
+    { { "XCH-01", "B-T001", "HD-01-SRVT", "AN-3001", "-", "WG-HG235", "-", "-", "GRD-RX6", "TRYX-QUAD", "LN-501" }, "c:40" },
+    { { "XCH-01", "B-T001", "HD-D-9066", "AN-D-7001", "LS-3303", "WG-XP1000", "-", "-", "GRD-RX7", "TRYX-QUAD", "LN-D-8000R" }, "c:41" },
     { { "XCH-01", "B-T001", "HD-ZERO", "AN-K1", "LS-3303", "WG-HG512", "XCS-9900", "-", "GRD-RX7", "QX-9009", "LNKS-1B46J" }, "c:42" },
     { { "XCL-01", "B-VR-33", "HD-X1487", "AN-K1", "LS-3303", "WG-1-KARASAWA", "RZ-A0", "WM-S40/2", "GRD-RX7", "QX-9009", "LN-1001B" }, "c:43" },
     { { "XCH-01", "B-VR-33", "HD-REDEYE", "AN-3001", "LS-3303", "WG-B2180", "WM-S60/4", "WR-M70", "GRD-RX7", "", "LN-3001" }, "c:44" },
@@ -191,7 +191,8 @@ static const struct { const char *part[ACR_GEN1_SLOT_COUNT]; const char *emblem;
  * picked from AC1's ranking pictures (and, where the AC is also in Master of
  * Arena's arena, its colours there) in the owner's style: the lit colour as
  * base, a darker or second colour as optional, the accent as detail, a dark
- * grey joint. */
+ * grey joint. Then 1-12 replaced by the owner's own saved ACs (2026-12-04:
+ * "take those changes first"); 13-15 are still the matched picks. */
 static const uint8_t k_listed_paint[AC1WB_RAVENS][4][3] = {
     { { 33, 10, 10 }, { 9, 9, 9 }, { 28, 10, 10 }, { 10, 10, 10 } },
     { { 46, 46, 46 }, { 27, 27, 27 }, { 36, 36, 36 }, { 10, 10, 10 } },
@@ -199,16 +200,36 @@ static const uint8_t k_listed_paint[AC1WB_RAVENS][4][3] = {
     { { 24, 24, 10 }, { 14, 16, 8 }, { 40, 20, 4 }, { 10, 10, 10 } },
     { { 38, 32, 14 }, { 30, 22, 8 }, { 34, 8, 8 }, { 10, 10, 10 } },
     { { 24, 30, 16 }, { 16, 20, 10 }, { 38, 40, 30 }, { 10, 10, 10 } },
-    { { 32, 36, 26 }, { 20, 23, 16 }, { 28, 14, 10 }, { 10, 10, 10 } },
-    { { 20, 20, 32 }, { 12, 12, 22 }, { 26, 26, 38 }, { 10, 10, 10 } },
+    { { 32, 36, 26 }, { 15, 19, 11 }, { 20, 23, 16 }, { 10, 10, 10 } },
+    { { 20, 20, 32 }, { 12, 12, 22 }, { 31, 31, 31 }, { 10, 10, 10 } },
     { { 40, 40, 40 }, { 12, 10, 30 }, { 34, 6, 10 }, { 10, 10, 10 } },
     { { 42, 43, 44 }, { 26, 27, 28 }, { 40, 32, 10 }, { 10, 10, 10 } },
     { { 38, 6, 6 }, { 38, 34, 8 }, { 44, 40, 16 }, { 10, 10, 10 } },
-    { { 20, 21, 21 }, { 12, 12, 12 }, { 30, 20, 10 }, { 10, 10, 10 } },
+    { { 19, 20, 21 }, { 19, 20, 21 }, { 16, 24, 16 }, { 8, 8, 8 } },
     { { 38, 30, 14 }, { 14, 10, 30 }, { 44, 38, 18 }, { 10, 10, 10 } },
     { { 30, 21, 16 }, { 18, 12, 9 }, { 38, 32, 24 }, { 10, 10, 10 } },
     { { 40, 40, 41 }, { 8, 8, 28 }, { 26, 26, 26 }, { 10, 10, 10 } },
 };
+/* Ravens also in Master of Arena's arena (owner, 2026-12-04: "copy the
+ * data we have for the double listing units and mark them as copied from
+ * MoA"): the same ACs, read from this PC's MoA import at run time (nothing
+ * from the disc in the repository), arena/<folder>/<RR>.toml. Parts,
+ * options and colours come from there; names and the AC1 emblem stay the
+ * AC1 Raven's. Nine-Ball (MoA's Arena rank 1) is left out: its MoA build
+ * is a different one, and the owner made his own. */
+static const struct { const char *folder; int rank; const char *who; } k_moa[AC1WB_RAVENS] = {
+    [3]  = { "04-caterpillar", 5, "EX ARENA CATERPILLAR 5: FENRIR / HOUND" },
+    [4]  = { "01-humanoid", 2, "EX ARENA HUMANOID 2: MOON / CRESCENT IB" },
+    [5]  = { "02-four-legs", 4, "EX ARENA FOUR LEGS 4: LYNX MINX / KITTEN" },
+    [10] = { "01-humanoid", 3, "EX ARENA HUMANOID 3: VLAD / FALLEN FORTUNE" },
+    [11] = { "01-humanoid", 7, "EX ARENA HUMANOID 7: INVISIBLE Q / BOUNTY" },
+    [13] = { "03-reverse-joint", 1, "EX ARENA REVERSE JOINT 1: DYNAMITE / BLOCKBUSTER" },
+};
+/* The owner's own ACs (ranks 1-12 saved on his PC, 2026-12-04): their
+ * option parts (bit n = option n; 0 = the garage's stay), and these Ravens'
+ * listed builds are his (taken over MoA's copy, k_moa). */
+static const uint16_t k_listed_options[AC1WB_RAVENS] = { 0x17BA, 0x19A, 0x19A, 0x1BA, 0x1BA, 0x1BA, 0x1BA, 0x19A, 0x19A, 0x19A, 0x19A, 0x19A, 0, 0, 0 };
+static int owner_listed(int i) { return i >= 0 && i < AC1WB_RAVENS && k_listed_options[i] != 0; }
 static char (*g_names)[ACR_GEN1_PART_MAX][24];
 void ac1wb_set_names(char (*names)[ACR_GEN1_PART_MAX][24]) { g_names = names; }
 
@@ -293,6 +314,104 @@ void ac1wb_forget(void) {
 int ac1wb_unlimited_en(void) { return g_on && g_en && g_fly < 0; }
 int ac1wb_human_plus(void) { return g_on && g_plus && g_fly < 0; }
 
+static void upper_name(const char *in, char *out, size_t cap);
+
+/* Raven i's MoA build (k_moa) into `b` (names: the Raven's, emblem: its
+ * AC1 one). Options the core has no room for are left off (MoA's arena
+ * gives its ACs every option), lowest first kept. 0: not a MoA Raven, or
+ * the MoA import hasn't got it. */
+static int moa_build(int i, acr_gen1_saved_build *b) {
+    if (i < 0 || i >= AC1WB_RAVENS || !k_moa[i].folder || !g_cat) return 0;
+    char path[1400];
+    SDL_snprintf(path, sizeof path, "%s/arena/%s/%02d.toml", g_import, k_moa[i].folder, k_moa[i].rank);
+    char *t = (char *)SDL_LoadFile(path, NULL);
+    if (!t) return 0;
+    static const char *const k_key[ACR_GEN1_SLOT_COUNT] = {
+        "core", "booster", "head", "arms", "blade", "hand", "back_l", "back_r", "generator", "fcs", "legs" };
+    int got = 0, options = 0, col[12], ncol = 0;
+    SDL_zerop(b);
+    for (const char *l = t; l && *l;) {
+        int v;
+        char key[24];
+        if (SDL_sscanf(l, "%23s = %d", key, &v) == 2) {
+            for (int k = 0; k < ACR_GEN1_SLOT_COUNT; ++k)
+                if (!SDL_strcmp(key, k_key[k]) && v >= 0 && v <= 255) { b->fitted[k] = (uint8_t)v; got |= 1 << k; }
+            if (!SDL_strcmp(key, "options")) options = v;
+        }
+        if (!SDL_strncmp(l, "colours", 7) && SDL_strchr(l, '[')) {
+            const char *c = SDL_strchr(l, '[') + 1;
+            while (ncol < 12) {
+                char *end;
+                const long x = SDL_strtol(c, &end, 10);
+                if (end == c) break;
+                col[ncol++] = (int)(x < 0 ? 0 : x > 63 ? 63 : x);
+                c = end;
+                while (*c == ',' || *c == ' ') ++c;
+            }
+        }
+        l = SDL_strchr(l, '\n');
+        if (l) ++l;
+    }
+    SDL_free(t);
+    if (got != (1 << ACR_GEN1_SLOT_COUNT) - 1) return 0;
+    {   /* options, while the core has room */
+        const int core = b->fitted[ACR_GEN1_SLOT_CORE];
+        const unsigned room = core < ACR_GEN1_PART_MAX ? g_cat->part[ACR_GEN1_CAT_CORE][core].slots : 0;
+        unsigned used = 0;
+        for (int bit = 0; bit < ACR_GEN1_OPTION_MAX; ++bit) {
+            if (!(options & (1 << bit)) || bit == (int)ACR_GEN1_OPTION_MODERN_BIT || !g_cat->part[ACR_GEN1_CAT_OPTION][bit].present) continue;
+            const unsigned cost = g_cat->part[ACR_GEN1_CAT_OPTION][bit].slots;
+            if (used + cost <= room) { used += cost; b->options |= (uint16_t)(1u << bit); }
+        }
+    }
+    if (ncol == 12) {
+        uint8_t c4[4][3];
+        for (int k = 0; k < 12; ++k) c4[k / 3][k % 3] = (uint8_t)col[k];
+        acr_gen1_paint_fill(b->paint, (const uint8_t (*)[3])c4);
+    } else acr_gen1_paint_fill(b->paint, k_listed_paint[i]);
+    SDL_strlcpy(b->emblem, k_listed[i].emblem, sizeof b->emblem);
+    upper_name(g_r[i].ac, b->ac_name, sizeof b->ac_name);
+    upper_name(g_r[i].pilot, b->pilot_name, sizeof b->pilot_name);
+    return 1;
+}
+
+/* The mark: a Raven's AC copied from MoA (raven-NN-source.txt holds where
+ * from; gone once the owner saves an AC of his own over it). */
+static int g_from_moa[AC1WB_RAVENS];
+static void source_path(int i, char *out, size_t cap);
+static void source_set(int i, int on) {
+    char path[1300];
+    source_path(i, path, sizeof path);
+    if (on) {
+        char t[200];
+        const int n = SDL_snprintf(t, sizeof t, "copied from Master of Arena: arena/%s/%02d.toml (%s)\n",
+                                   k_moa[i].folder, k_moa[i].rank, k_moa[i].who);
+        SDL_SaveFile(path, t, (size_t)n);
+    } else SDL_RemovePath(path);
+    g_from_moa[i] = on;
+}
+
+/* Ravens with a MoA twin and no AC saved yet get the MoA one, marked. */
+static void copy_from_moa(void) {
+    for (int i = 0; i < AC1WB_RAVENS; ++i) {
+        char path[1300];
+        source_path(i, path, sizeof path);
+        g_from_moa[i] = SDL_GetPathInfo(path, NULL);
+        if (!k_moa[i].folder) continue;
+        char name[16];
+        raven_name(i, name, sizeof name);
+        ai_pilot_raven r;
+        ai_pilot_raven_get(name, &r);
+        if (r.has_build || owner_listed(i)) continue;   /* the owner's own AC wins */
+        acr_gen1_saved_build b;
+        if (!moa_build(i, &b)) continue;
+        b.id = SDL_rand_bits() | 1u;
+        ai_pilot_raven_set_build(name, &b);
+        source_set(i, 1);
+        SDL_Log("ac1 workbench: %s's AC copied from Master of Arena (%s)", name, k_moa[i].who);
+    }
+}
+
 /* The listed build of Raven i over the garage's AC: parts by name (the
  * import's), "" kept, "-" empty; the emblem and the listed paint; options
  * stay the garage's. Then the game's fitting rules (acr_gen1_build_load). `unknown`
@@ -303,6 +422,11 @@ static void listed_build(int i, char *unknown, size_t cap) {
     if (unknown && cap) unknown[0] = 0;
     if (!g_h || !g_cat) return;
     acr_gen1_saved_build b;
+    if (!owner_listed(i) && moa_build(i, &b)) {   /* a MoA twin the owner hasn't built: its whole build */
+        const uint32_t miss = acr_gen1_build_load(g_h, g_cat, &b);
+        if (miss) SDL_Log("ac1 workbench: MoA build of raven-%02d: slots 0x%x not fitted", i + 1, (unsigned)miss);
+        return;
+    }
     acr_gen1_build_from_hangar(g_h, &b);
     for (int k = 0; k < ACR_GEN1_SLOT_COUNT; ++k) {
         const char *want = k_listed[i].part[k];
@@ -319,6 +443,7 @@ static void listed_build(int i, char *unknown, size_t cap) {
     }
     SDL_strlcpy(b.emblem, k_listed[i].emblem, sizeof b.emblem);
     acr_gen1_paint_fill(b.paint, k_listed_paint[i]);
+    if (k_listed_options[i]) b.options = k_listed_options[i];
     const uint32_t miss = acr_gen1_build_load(g_h, g_cat, &b);
     if (miss) SDL_Log("ac1 workbench: listed build of raven-%02d: slots 0x%x not fitted", i + 1, (unsigned)miss);
 }
@@ -368,6 +493,7 @@ static void save_as(int i) {
     upper_name(g_r[i].ac, b.ac_name, sizeof b.ac_name);
     upper_name(g_r[i].pilot, b.pilot_name, sizeof b.pilot_name);
     ai_pilot_raven_set_build(name, &b);
+    if (g_from_moa[i]) source_set(i, 0);   /* his own now, not MoA's copy */
     SDL_Log("ac1 workbench: %s's AC saved (%s)", name, b.ac_name);
 }
 
@@ -379,6 +505,11 @@ static int g_notes_of = -1;
 static void notes_path(int i, char *out, size_t cap) {
     char f[40];
     SDL_snprintf(f, sizeof f, "raven-%02d-notes.txt", i + 1);
+    dir_path(out, cap, f);
+}
+static void source_path(int i, char *out, size_t cap) {
+    char f[40];
+    SDL_snprintf(f, sizeof f, "raven-%02d-source.txt", i + 1);
     dir_path(out, cap, f);
 }
 static void notes_load(int i) {
@@ -438,8 +569,11 @@ static int export_all(char *where, size_t where_cap) {
         put_quoted(buf, cap, &n, g_r[i].pilot);
         n += (size_t)SDL_snprintf(buf + n, cap - n, "\nac = ");
         put_quoted(buf, cap, &n, g_r[i].ac);
-        n += (size_t)SDL_snprintf(buf + n, cap - n, "\npoints = %d\nfights = %d\npilot_fights = %d\nhas_ac = %d\nnotes = ",
+        n += (size_t)SDL_snprintf(buf + n, cap - n, "\npoints = %d\nfights = %d\npilot_fights = %d\nhas_ac = %d\n",
                                   g_r[i].points, r.fights, r.has_pilot ? r.pilot_fights : 0, r.has_build);
+        if (g_from_moa[i] && k_moa[i].folder)   /* the AC is MoA's copy, not one the owner built */
+            n += (size_t)SDL_snprintf(buf + n, cap - n, "ac_source = \"moa:%s/%02d\"\n", k_moa[i].folder, k_moa[i].rank);
+        n += (size_t)SDL_snprintf(buf + n, cap - n, "notes = ");
         put_quoted(buf, cap, &n, g_notes);
         n += (size_t)SDL_snprintf(buf + n, cap - n, "\n");
         if (r.has_pilot && n < cap) {
@@ -536,6 +670,7 @@ void ac1wb_open(ac1wb_ui *ui) {
     ui->stage = keep_stage;
     if (g_fly >= 0) ui->row = g_fly;
     g_notes_of = -1;   /* the notes files may have been edited outside the game */
+    copy_from_moa();
     refresh_all();
 }
 
@@ -730,10 +865,13 @@ static void draw_status(int i, float x, float y, int cols) {
     SDL_snprintf(line, sizeof line, "FIGHTS RECORDED: %d", r->fights);
     text(x, y, line, 10, UI_WHITE);
     y += 16;
-    if (r->has_build) SDL_snprintf(line, sizeof line, "AC SAVED: %s", r->build.ac_name);
+    if (r->has_build && g_from_moa[i]) SDL_snprintf(line, sizeof line, "AC: COPIED FROM MOA");
+    else if (r->has_build) SDL_snprintf(line, sizeof line, "AC SAVED: %s", r->build.ac_name);
     else SDL_snprintf(line, sizeof line, "AC SAVED: NONE YET");
     text(x, y, line, 10, r->has_build ? 0x8c : 0xff, r->has_build ? 0xe0 : 0x5a, r->has_build ? 0x9a : 0x4e);
     y += 16;
+    if (g_from_moa[i] && k_moa[i].who)   /* where from */
+        y = wrap(x, y, k_moa[i].who, cols * 10 / 8, 8, 12, 2, UI_WHITE) + 2;
     if (r->has_pilot) {
         SDL_snprintf(line, sizeof line, "PILOT: FITTED FROM %d FIGHT%s", r->pilot_fights, r->pilot_fights == 1 ? "" : "S");
         text(x, y, line, 10, UI_WHITE);
@@ -743,7 +881,7 @@ static void draw_status(int i, float x, float y, int cols) {
                      p->dist_blade == p->dist ? p->dist : p->dist_blade, p->dodge, p->aim_err, p->react_ms);
         if ((int)SDL_strlen(line) > cols) line[cols] = 0;
         text(x, y, line, 9, UI_WHITE);
-    } else text(x, y, r->has_build ? "PILOT: BALANCED (NO FIGHTS YET)" : "PILOT: AFTER THE AC IS SAVED", 10, UI_WHITE);
+    } else text(x, y, r->has_build ? "PILOT: BALANCED (NO FIGHTS)" : "PILOT: AFTER THE AC IS SAVED", 10, UI_WHITE);
 }
 
 static void draw_list(ac1wb_ui *ui, float hud_w) {
@@ -761,7 +899,7 @@ static void draw_list(ac1wb_ui *ui, float hud_w) {
         if (i < AC1WB_RAVENS) {
             SDL_snprintf(line, sizeof line, "%2d %s", i + 1, g_r[i].pilot);
             text(lx + 14, y, line, 10, r, g, b);
-            SDL_snprintf(line, sizeof line, "%s%d", g_info[i].has_build ? "AC " : "", g_info[i].fights);
+            SDL_snprintf(line, sizeof line, "%s%d", g_from_moa[i] ? "MOA " : g_info[i].has_build ? "AC " : "", g_info[i].fights);
             text_right(lx + lw - 30, y, line, 9, g_info[i].has_build ? 0x8c : 0x8f, g_info[i].has_build ? 0xe0 : 0x8a,
                        g_info[i].has_build ? 0x9a : 0x80);
             if (g_fly == i) acr_hud_rect(lx + lw - 24, y + 1, 9, 9, UI_BAD, 255, 1);   /* flown now */
