@@ -188,12 +188,16 @@ static void test_arena_entry(const char *fixture) {
         e.phrases = pk[0].n;
         memcpy(e.phrase, pk[0].phrase, sizeof e.phrase);
     }
+    e.nstage = 2;   /* the stages it has fight data for (2026-12-05) */
+    e.stage[0] = 27;
+    e.stage[1] = 74;
     static char text[8192];
     const size_t n = acr_gen1_arena_entry_write(&e, "0123456789abcdef", text, sizeof text);
     EXPECT(n > 0 && n < sizeof text);
     EXPECT(!strncmp(text, "ACRARENA 1\nplayer     = \"0123456789abcdef\"\n", 41));
     EXPECT(strstr(text, "fights = 12\n") && strstr(text, "phrase_format = 1\n") && strstr(text, "[pilot]\nformat = 1\n"));
     EXPECT(strstr(text, "phrases = [7, 70]\n"));   /* long range; opens on the attack */
+    EXPECT(strstr(text, "phrases = [7, 70]\nstages = [27, 74]\n[pilot]\n"));
     EXPECT(strstr(text, "ACRBUILD 1\n") && strstr(text, "dist = 3300\n"));
     {   /* one player line only (the build's own is left out) */
         int players = 0;
@@ -203,6 +207,21 @@ static void test_arena_entry(const char *fixture) {
     EXPECT(acr_gen1_arena_entry_read(text, &back));
     EXPECT(back.fights == 12 && back.rules == 35 && back.phrases == 2 && back.phrase_format == 1);
     EXPECT(back.phrase[0] == 7 && back.phrase[1] == 70);
+    EXPECT(back.nstage == 2 && back.stage[0] == 27 && back.stage[1] == 74);
+    EXPECT(acr_gen1_arena_stage_ok(back.stage, back.nstage, 74) && !acr_gen1_arena_stage_ok(back.stage, back.nstage, 30));
+    EXPECT(acr_gen1_arena_stage_ok(back.stage, 0, 30));   /* no list: any stage */
+    {   /* repeats and ids past the limit are skipped; no line = any stage */
+        static char st[8192];
+        strcpy(st, text);
+        char *sl = strstr(st, "stages = [27, 74]");
+        memcpy(sl, "stages = [27, 27]", 17);
+        EXPECT(acr_gen1_arena_entry_read(st, &back) && back.nstage == 1 && back.stage[0] == 27);
+        strcpy(st, text);
+        sl = strstr(st, "stages = [27, 74]\n");
+        memmove(sl, sl + 18, strlen(sl + 18) + 1);
+        EXPECT(acr_gen1_arena_entry_read(st, &back) && back.nstage == 0);
+        EXPECT(acr_gen1_arena_entry_read(text, &back));   /* (back as written, for what follows) */
+    }
     EXPECT(!memcmp(&back.pilot, &e.pilot, sizeof back.pilot));
     EXPECT(back.b.id == 42 && !strcmp(back.b.ac_name, "PILOT AC") && !memcmp(back.b.fitted, e.b.fitted, sizeof e.b.fitted));
     EXPECT(!acr_gen1_arena_entry_read("ACRARENA 2\n", &back));
@@ -250,6 +269,7 @@ static void test_arena_entry(const char *fixture) {
     EXPECT(!s.e[0].pilot.present && !s.e[0].ai_entry && s.e[0].fights == 0);
     EXPECT(s.e[1].pilot.present && s.e[1].ai_entry && s.e[1].fights == 12 && s.e[1].pilot.dist == 3300);
     EXPECT(!strcmp(s.e[1].b.ac_name, "PILOT AC"));
+    EXPECT(s.e[0].nstage == 0 && s.e[1].nstage == 2 && s.e[1].stage[0] == 27 && s.e[1].stage[1] == 74);   /* challenges: only its stages */
     EXPECT(s.e[0].fp != s.e[1].fp);
     acr_gen1_rogue_foe f0, f1;
     acr_gen1_community_foe(&s, 0, &f0);

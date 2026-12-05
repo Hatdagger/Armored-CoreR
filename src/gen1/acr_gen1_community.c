@@ -117,6 +117,8 @@ int acr_gen1_community_read(acr_gen1_community *out, const char *text, const acr
         memset(&e->pilot, 0, sizeof e->pilot);
         e->fights = 0;
         e->ai_entry = 0;
+        e->nstage = 0;
+        memset(e->stage, 0, sizeof e->stage);
         memset(&e->profile, 0, sizeof e->profile);
         {   /* the entry's fingerprint: its whole text */
             uint32_t h = 2166136261u;
@@ -135,6 +137,8 @@ int acr_gen1_community_read(acr_gen1_community *out, const char *text, const acr
                 if (acr_gen1_arena_entry_read(chunk, &ae)) {
                     e->pilot = ae.pilot;
                     e->fights = ae.fights;
+                    e->nstage = ae.nstage;
+                    memcpy(e->stage, ae.stage, sizeof e->stage);
                     /* its written profile: only picks this game's own list
                      * would make for that pilot (else the plain line) */
                     if (ae.phrase_format == ACR_GEN1_PROFILE_FORMAT && acr_gen1_profile_check(&ae.pilot, ae.phrase, ae.phrases)) {
@@ -226,7 +230,19 @@ size_t acr_gen1_arena_entry_write(const acr_gen1_arena_entry *e, const char *pla
         w = snprintf(n < size ? buf + n : NULL, n < size ? size - n : 0, i ? ", %u" : "%u", (unsigned)e->phrase[i]);
         if (w > 0) n += (size_t)w;
     }
-    w = snprintf(n < size ? buf + n : NULL, n < size ? size - n : 0, "]\n[pilot]\n");
+    w = snprintf(n < size ? buf + n : NULL, n < size ? size - n : 0, "]\n");
+    if (w > 0) n += (size_t)w;
+    if (e->nstage) {   /* the stages it has data for (2026-12-05) */
+        w = snprintf(n < size ? buf + n : NULL, n < size ? size - n : 0, "stages = [");
+        if (w > 0) n += (size_t)w;
+        for (int i = 0; i < e->nstage && i < ACR_GEN1_ARENA_STAGES; ++i) {
+            w = snprintf(n < size ? buf + n : NULL, n < size ? size - n : 0, i ? ", %u" : "%u", (unsigned)e->stage[i]);
+            if (w > 0) n += (size_t)w;
+        }
+        w = snprintf(n < size ? buf + n : NULL, n < size ? size - n : 0, "]\n");
+        if (w > 0) n += (size_t)w;
+    }
+    w = snprintf(n < size ? buf + n : NULL, n < size ? size - n : 0, "[pilot]\n");
     if (w > 0) n += (size_t)w;
     acr_gen1_pilot pl = e->pilot;
     acr_gen1_pilot_clamp(&pl);
@@ -269,6 +285,19 @@ int acr_gen1_arena_entry_read(const char *text, acr_gen1_arena_entry *out) {
             else if (sscanf(line, " phrase_format = %d", &v) == 1) out->phrase_format = (uint8_t)(v < 0 ? 0 : v > 255 ? 255 : v);
             else if (sscanf(line, " rules = %d", &v) == 1) out->rules = v;
             else if (sscanf(line, " fights = %d", &v) == 1) out->fights = (uint16_t)(v < 0 ? 0 : v > 65535 ? 65535 : v);
+            else if (!strncmp(line, "stages", 6)) {   /* ids past the limit, or repeated, are skipped */
+                const char *c = strchr(line, '[');
+                while (c && *c && *c != ']' && out->nstage < ACR_GEN1_ARENA_STAGES) {
+                    ++c;
+                    char *end;
+                    const long n = strtol(c, &end, 10);
+                    if (end == c) break;
+                    if (n >= 0 && n <= ACR_GEN1_ARENA_STAGE_MAX && !(out->nstage && memchr(out->stage, (int)n, out->nstage)))
+                        out->stage[out->nstage++] = (uint8_t)n;
+                    c = end;
+                    while (*c == ' ') ++c;
+                }
+            }
             else if (!strncmp(line, "phrases", 7)) {
                 const char *c = strchr(line, '[');
                 while (c && *c && *c != ']' && out->phrases < ACR_GEN1_ARENA_PHRASES) {
@@ -293,6 +322,12 @@ int acr_gen1_arena_entry_read(const char *text, acr_gen1_arena_entry *out) {
     if (!acr_gen1_pilot_read(&out->pilot, pilot, &base)) return 0;
     if (!acr_gen1_build_share_read(build, &out->b)) return 0;
     return 1;
+}
+
+int acr_gen1_arena_stage_ok(const uint8_t *stage, int nstage, int id) {
+    if (nstage <= 0) return 1;
+    for (int i = 0; i < nstage; ++i) if (stage[i] == id) return 1;
+    return 0;
 }
 
 /* ---- your record ---- */

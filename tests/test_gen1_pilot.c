@@ -279,12 +279,45 @@ static void recorder_tests(void) {
         EXPECT(acr_gen1_rec_finish(&c, &b, 0, 1, 60000) == 0);                 /* too short */
         c = r;
         EXPECT(acr_gen1_rec_finish(&c, &b, 1, 2, ACR_GEN1_REC_MIN_MS) == 1 && c.s.result == ACR_GEN1_REC_WIN);   /* the other side */
+        /* A quick kill (2026-12-05): 6 s of real fighting counts; the same
+         * 6 s with no shots, or standing still, doesn't. */
+        EXPECT(ACR_GEN1_REC_MIN_MS <= 6000);
+        c = r;
+        c.s.live_ms = 6000;
+        EXPECT(acr_gen1_rec_finish(&c, &b, 0, 1, ACR_GEN1_REC_MIN_MS) == 1);
+        c = r;
+        c.s.live_ms = 4000;
+        EXPECT(acr_gen1_rec_finish(&c, &b, 0, 1, ACR_GEN1_REC_MIN_MS) == 0);   /* under 5 s */
+        c = r;
+        c.s.live_ms = 6000;
+        for (uint32_t k = 0; k < c.s.weapons; ++k) c.s.w[k].presses = 0;
+        c.s.blade_swings = 0;
+        EXPECT(!acr_gen1_rec_engaged(&c.s));
+        EXPECT(acr_gen1_rec_finish(&c, &b, 0, 1, ACR_GEN1_REC_MIN_MS) == 0);   /* never fired */
+        c = r;
+        c.s.live_ms = 6000;
+        memset(c.s.fwd_ms, 0, sizeof c.s.fwd_ms);
+        memset(c.s.back_ms, 0, sizeof c.s.back_ms);
+        c.s.strafe_l_ms = c.s.strafe_r_ms = c.s.boost_ms = 0;
+        EXPECT(acr_gen1_rec_finish(&c, &b, 0, 1, ACR_GEN1_REC_MIN_MS) == 0);   /* never moved */
+    }
+
+    /* The stage: id + 1, the open floor 1, older fights 0. */
+    {
+        acr_gen1_rec c = r;
+        acr_gen1_rec_set_stage(&c, 27);
+        EXPECT(c.s.stage == 28);
+        acr_gen1_rec_set_stage(&c, -1);
+        EXPECT(c.s.stage == 1);
+        static acr_gen1_rec_summary old;
+        EXPECT(acr_gen1_rec_read(&old, "[fight]\nformat = 1\nlive_ms = 20000\n") && old.stage == 0);
     }
 
     /* The text, both ways. */
     {
         static char text[16384];
         acr_gen1_rec c = r;
+        acr_gen1_rec_set_stage(&c, 74);
         acr_gen1_rec_finish(&c, &b, 0, 1, ACR_GEN1_REC_MIN_MS);
         const size_t n = acr_gen1_rec_write(&c.s, text, sizeof text);
         EXPECT(n > 0 && n < sizeof text);

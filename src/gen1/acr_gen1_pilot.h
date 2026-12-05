@@ -134,7 +134,13 @@ int16_t *acr_gen1_pilot_field(acr_gen1_pilot *p, int i);
 #define ACR_GEN1_REC_WEAPONS  5    /* one per weapon (an AC carries at most 5) */
 #define ACR_GEN1_REC_LOCKS    8    /* missile locks held at a volley: 1 ... 8 */
 #define ACR_GEN1_REC_OPEN_MS  5000 /* the opening: the first five seconds after GO */
-#define ACR_GEN1_REC_MIN_MS   15000   /* a fight shorter than this doesn't count */
+#define ACR_GEN1_REC_MIN_MS   5000    /* a fight shorter than this doesn't count (was 15 s: fast kills fell under it) */
+/* An engaged fight (2026-12-05): besides the length, the player pressed a
+ * weapon (or swung) at least this often and moved (forward / back / strafe
+ * / boost) at least this long. Keeps AFK and quit-at-once fights out
+ * without throwing away quick kills. */
+#define ACR_GEN1_REC_MIN_PRESSES  3
+#define ACR_GEN1_REC_MIN_MOVE_MS  2000
 
 /* What the fight was. */
 enum {
@@ -170,6 +176,7 @@ typedef struct acr_gen1_rec_summary {
     uint32_t parts[11], options;              /* the AC (acr_gen1_slot order, 255 none) */
     uint32_t foe_legs;
     uint32_t analog;                          /* the sticks were used (Dual Analog) */
+    uint32_t stage;                           /* the stage: its id + 1 (1 = the open floor), 0 = not known (older fights) */
     /* where and how it moved */
     uint32_t range_ms[ACR_GEN1_REC_RANGES];   /* time at each distance */
     uint32_t fwd_ms[ACR_GEN1_REC_RANGES];     /* forward held, by distance */
@@ -232,6 +239,11 @@ typedef struct acr_gen1_rec {
 
 /* A new recording of fighter `me` (the battle set up, before GO). */
 void acr_gen1_rec_start(acr_gen1_rec *r, const acr_gen1_battle *b, int me, int mode, int rules, int seq);
+/* The stage id the fight is on (-1 or 0 = the open floor); set after start. */
+void acr_gen1_rec_set_stage(acr_gen1_rec *r, int stage_id);
+/* 1 when the summary shows an engaged fight (presses and movement, see
+ * ACR_GEN1_REC_MIN_PRESSES / _MOVE_MS). */
+int  acr_gen1_rec_engaged(const acr_gen1_rec_summary *s);
 /* One step of the fight: what fighter `me` saw before the step and what
  * its player pressed for it. `live`: past READY and before the round was
  * decided (other steps are skipped). `half`: the arena's half-width the
@@ -240,7 +252,8 @@ void acr_gen1_rec_step(acr_gen1_rec *r, const acr_gen1_battle *b, int me, int32_
                        const acr_gen1_input *in, const acr_gen1_actions *act, int step_ms, int live);
 /* The round ended: `result` is acr_gen1_battle_result's (1 / 2: that team
  * won, 3 a draw, 0 not decided). Returns 1 when it counts as a finished
- * fight (a win or a loss, at least ACR_GEN1_REC_MIN_MS of live time);
+ * fight (a win or a loss, at least ACR_GEN1_REC_MIN_MS of live time, and
+ * engaged: acr_gen1_rec_engaged);
  * the summary is then complete in r->s. */
 int  acr_gen1_rec_finish(acr_gen1_rec *r, const acr_gen1_battle *b, int me, int result, int min_ms);
 

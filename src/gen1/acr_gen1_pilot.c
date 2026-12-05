@@ -232,7 +232,7 @@ int acr_gen1_pilot_read(acr_gen1_pilot *p, const char *text, const acr_gen1_pilo
 
 typedef struct sfield { const char *name; size_t off; int count; } sfield;
 #define S(n) { #n, offsetof(acr_gen1_rec_summary, n), (int)(sizeof ((acr_gen1_rec_summary *)0)->n / sizeof(uint32_t)) }
-/* FROZEN at format 1: these names, in this order. */
+/* FROZEN at format 1: these names, in this order (new names only added, never changed). */
 static const sfield k_sum[] = {
     S(format), S(rules), S(seq), S(mode), S(result), S(live_ms), S(ap_left), S(foe_ap_left),
     S(legs), S(parts), S(options), S(foe_legs), S(analog),
@@ -247,6 +247,7 @@ static const sfield k_sum[] = {
     S(low_ms), S(low_back_ms), S(low_blocked_ms), S(blocked_ms),
     S(open_fwd_ms), S(open_back_ms), S(open_l_ms), S(open_r_ms), S(open_boost_ms), S(open_air_ms),
     S(open_dist_start), S(open_dist_end), S(open_first_slot),
+    S(stage),   /* added 2026-12-05, still format 1: older fights read 0 (not known), older games skip it */
     S(weapons),
 };
 #undef S
@@ -564,6 +565,20 @@ void acr_gen1_rec_step(acr_gen1_rec *r, const acr_gen1_battle *b, int me, int32_
     r->last_ap = v.ap;
 }
 
+void acr_gen1_rec_set_stage(acr_gen1_rec *r, int stage_id) {
+    if (r) r->s.stage = (uint32_t)(stage_id < 0 ? 0 : stage_id) + 1;
+}
+
+int acr_gen1_rec_engaged(const acr_gen1_rec_summary *s) {
+    uint32_t presses = s->blade_swings;
+    for (uint32_t k = 0; k < s->weapons && k < ACR_GEN1_REC_WEAPONS; ++k)
+        if (s->w[k].kind != ACR_GEN1_BLADE) presses += s->w[k].presses;
+    /* moving: any of forward / back held, a strafe, or the booster */
+    uint32_t moved = s->strafe_l_ms + s->strafe_r_ms + s->boost_ms;
+    for (int k = 0; k < ACR_GEN1_REC_RANGES; ++k) moved += s->fwd_ms[k] + s->back_ms[k];
+    return presses >= ACR_GEN1_REC_MIN_PRESSES && moved >= ACR_GEN1_REC_MIN_MOVE_MS;
+}
+
 int acr_gen1_rec_finish(acr_gen1_rec *r, const acr_gen1_battle *b, int me, int result, int min_ms) {
     if (!r->on) return 0;
     r->on = 0;
@@ -583,5 +598,6 @@ int acr_gen1_rec_finish(acr_gen1_rec *r, const acr_gen1_battle *b, int me, int r
         r->swing_ms = -1;
     }
     s->result = result == 3 ? ACR_GEN1_REC_DRAW : result == team + 1 ? ACR_GEN1_REC_WIN : result ? ACR_GEN1_REC_LOSS : 0;
-    return (s->result == ACR_GEN1_REC_WIN || s->result == ACR_GEN1_REC_LOSS) && s->live_ms >= (uint32_t)(min_ms > 0 ? min_ms : 0);
+    return (s->result == ACR_GEN1_REC_WIN || s->result == ACR_GEN1_REC_LOSS) && s->live_ms >= (uint32_t)(min_ms > 0 ? min_ms : 0)
+           && acr_gen1_rec_engaged(s);
 }

@@ -292,6 +292,14 @@ ok((await arena(ae.replace(/^fights = .*\n/m, ''))).status === 400, 'no fight co
 ok((await arena(ae.replace('ACRARENA 1', 'ACRARENA 2'))).status === 400, 'unknown entry format');
 ok((await arena(ae.replace('pilot_format = 1', 'pilot_format = 2'))).status === 400, 'unknown pilot format');
 ok((await arena(ae.replace('phrase_format = 1', 'phrase_format = 5'))).status === 400, 'unknown phrase format');
+// The stages its pilot has fight data for (2026-12-05): optional, ids 0-99, each once, at most 32.
+ok(ae.includes('stages = [27, 74]\n'), 'the fixture lists its stages');
+ok((await arena(ae.replace(/^stages = .*\n/m, ''))).status === 200, 'no stages line (any stage): taken');
+ok((await arena(ae.replace('stages = [27, 74]', 'stages = []'))).status === 200, 'an empty stages list: taken');
+ok((await arena(ae.replace('stages = [27, 74]', 'stages = [27, 27]'))).status === 400, 'a stage twice: refused');
+ok((await arena(ae.replace('stages = [27, 74]', 'stages = [27, 140]'))).status === 400, 'a stage id past 99: refused');
+ok((await arena(ae.replace('stages = [27, 74]', 'stages = 27'))).status === 400, 'stages not a list: refused');
+ok((await arena(ae.replace('stages = [27, 74]', 'stages = [' + Array.from({ length: 33 }, (_, i) => i).join(', ') + ']'))).status === 400, 'more than 32 stages: refused');
 // The written profile (phrase_format 1): picks the pilot has earned, from the game's list.
 const fmt0 = ae.replace('phrase_format = 1', 'phrase_format = 0');
 ok((await arena(fmt0.replace('phrases = [7, 70]', 'phrases = []'))).status === 200, 'format 0 (from before the lists), no lines: taken');

@@ -83,7 +83,8 @@ const MAX_LIST = 50;
 const MAX_LOBBIES_PER_IP = 3;          // a PC can't flood the list
 const MAX_BUILD = 4096;
 const MAX_ARENA_ENTRY = 8192;                   // build + pilot (about 2 KB in practice)
-const ARENA_MIN_FIGHTS = 10;                    // AI pilot training: a pilot needs 10 recorded fights
+const ARENA_MIN_FIGHTS = 10;
+const ARENA_STAGES = 32;                        // an entry lists at most this many stages (ACR_GEN1_ARENA_STAGES)                    // AI pilot training: a pilot needs 10 recorded fights
 const MAX_BUILDS_PER_IP_DAY = 100;
 const BUILD_KEEP_MS = 365 * 24 * 3600 * 1000;   // a build is kept a year after it was last fetched
 const MAX_REPORTS_PER_IP_DAY = 30;
@@ -447,6 +448,16 @@ function checkArenaEntry(body) {
   const ph = /^\s*phrases\s*=\s*\[([^\]\n]*)\]/m.exec(head);
   if (!ph || (phraseFormat === 0 && ph[1].trim() !== '')) return bad(400, 'bad profile lines');
   if (phraseFormat === 1 && !profileOk(ph[1], pilot)) return bad(400, 'bad profile lines');
+  // The stages the pilot has fight data for (2026-12-05, optional): a challenge
+  // offers only these. Stage ids 0-99, each once, at most 32.
+  const sm = /^\s*stages\s*=\s*(.*)$/m.exec(head);
+  if (sm) {
+    const st = /^\[([^\]\n]*)\]\s*$/.exec(sm[1].trim());
+    if (!st) return bad(400, 'bad stages');
+    const ids = st[1].trim() === '' ? [] : st[1].split(',').map((x) => x.trim());
+    if (ids.length > ARENA_STAGES || ids.some((x) => !/^\d{1,2}$/.test(x)) || new Set(ids.map(Number)).size !== ids.length)
+      return bad(400, 'bad stages');
+  }
   const fights = num(head, 'fights');
   if (fights === null || fights < 0) return bad(400, 'no fight count');
   if (fights < ARENA_MIN_FIGHTS) return bad(403, 'not enough fights');
