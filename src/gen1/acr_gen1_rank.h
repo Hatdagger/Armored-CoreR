@@ -28,6 +28,7 @@ typedef struct acr_gen1_rank_key {
     int rules;      /* ACR_REPLAY_RULES */
     int stage;      /* 27 = Green Silo */
     int rounds;     /* best of */
+    int pick;       /* 0: every fight on `stage`; 1: a stage both pilots know, `stage` first (owner, 2026-12-06) */
 } acr_gen1_rank_key;
 
 /* One fight, stored with a before b (codes compared without case). */
@@ -94,5 +95,12 @@ void acr_gen1_rank_table(const acr_gen1_rank_cache *c, const char (*codes)[ACR_G
 /* The ranks for the relay / the game: "CODE RANK" a line, best first.
  * Unrated builds are left out (the game shows them as NEW). */
 size_t acr_gen1_rank_ranks_write(const acr_gen1_rank_row *rows, int n, char *buf, size_t size);
+
+/* The stage a pair fights on (owner, 2026-12-06): an AI pilot entry lists
+ * the stages it has fight data for (`a` / `b`, none = any stage). `deflt`
+ * (Green Silo) when both know it; else the lowest stage id both know that
+ * `have` says this import has (have NULL: all; ids 0-99); else `deflt`. */
+int acr_gen1_rank_pair_stage(const uint8_t *a, int na, const uint8_t *b, int nb, int deflt,
+                             const uint8_t *have);
 
 #endif

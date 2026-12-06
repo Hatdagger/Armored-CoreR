@@ -33,7 +33,10 @@ A build taken down leaves the list and so has no rank line; its fights stay out 
 
 ## The rules
 
-- **Green Silo** (stage 27) only, not mirrored, whatever SETTINGS says.
+- **Green Silo** (stage 27), not mirrored, whatever SETTINGS says. **AI pilot entries** (owner, 2026-12-06): a pair
+  fights on a stage both pilots have fought on: Green Silo when both have (or an entry lists no stages), else the
+  lowest stage id both list that the import has; Green Silo if they share none (`acr_gen1_rank_pair_stage`). The
+  results file has `pick = 1` for this rule; a file without it is fought again.
 - **Both ACs flown by the community pilot**: the hard ACR UTILITY brain with balanced sliders, no Human PLUS,
   SP-MODERN off (as the Community Arena's opponents), whatever SETTINGS > AI says. An AI pilot entry
   (`ACRARENA`, 2026-12-03, `docs/AI-PILOT.md`) is flown by its own trained pilot instead; an entry that changes

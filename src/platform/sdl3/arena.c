@@ -5,6 +5,7 @@
 #include "ui_style.h"
 #include "stage_preview.h"
 #include "stage_list.h"
+#include "acr_gen1_rank.h"
 
 #include <SDL3/SDL.h>
 
@@ -917,7 +918,18 @@ int arena_rank_prepare(const char *a, const char *b, int stage, uint16_t *a_opti
     memcpy(g->colours[0], fa->colours, sizeof g->colours[0]);
     memcpy(g->colours[1], fb->colours, sizeof g->colours[1]);
     g->ai = fb->ai;     /* b's pilot: its own trained one (an AI pilot entry), else the balanced hard brain */
-    g->stage = stage;
+    /* A stage both pilots know (owner, 2026-12-06): `stage` (Green Silo) when
+     * both have fought there or list no stages, else the lowest one both list
+     * that this import has; Green Silo if they share none. */
+    {
+        uint8_t have[100];
+        SDL_zero(have);
+        for (int i = 0; i < A.nstages; ++i)
+            if (stage_list_fight[A.stages[i]] >= 0 && stage_list_fight[A.stages[i]] < 100) have[stage_list_fight[A.stages[i]]] = 1;
+        const acr_gen1_community_entry *ea = &A.comm.e[ia], *eb = &A.comm.e[ib];
+        g->stage = acr_gen1_rank_pair_stage(ea->stage, ea->nstage, eb->stage, eb->nstage, stage, have);
+        if (g->stage != stage) SDL_Log("rankings: %s vs %s on stage %d (a stage both pilots know)", a, b, g->stage);
+    }
     foe_name(fa, g->name[0], sizeof g->name[0]);
     foe_name(fb, g->name[1], sizeof g->name[1]);
     A.v.fight_arena = ARENA_COMM;
@@ -1817,7 +1829,11 @@ static void draw_ask(float hud_w, int elapsed_ms) {
     acr_hud_rect(0, 0, hud_w, 480, 0, 0, 0, 120, 1);   /* the profile dimmed behind: the window is big now */
     ui_popup(x, y, w, h);
     acr_hud_text(x + 24, y + 14, line, WHITE);
-    acr_hud_text(x + 24, y + 32, "NO TIME LIMIT", DIM);
+    /* (2026-12-06 play-test: say why the list is short when the entry's
+     * pilot has a stage list, PR #311) */
+    const int rk = cursor_rank();
+    const int only = is_comm(A.v.arena) && rk >= 1 && rk <= A.comm.count && A.comm.e[rk - 1].nstage > 0;
+    acr_hud_text(x + 24, y + 32, only ? "NO TIME LIMIT. ONLY STAGES IT KNOWS." : "NO TIME LIMIT", DIM);
     /* the stage select in place of YES / NO: no names, the preview and its
      * place in the list (owner, 2026-12-03) */
     int at = 0;

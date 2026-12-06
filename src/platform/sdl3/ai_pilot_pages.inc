@@ -1046,7 +1046,12 @@ static void draw_spar(ai_pilot_ui *ui, const store *s, float hud_w, float lx, fl
         if (on) ui_select(tx - 8, y - 5, 80, 23);
         acr_hud_text_size(tx, y, "STAGE", 12, on ? 0xff : 0xe4, on ? 0xec : 0xe0, on ? 0xc8 : 0xd4, 255);
         if (n) acr_hud_text_size(tx, y + 22, stage_list_name(stage_at_for(ws, g_spar_stage)), 12, UI_WHITE, 255);
-        if (pilot_stages(ws)) acr_hud_text_size(tx, y + 40, "STAGES IT HAS FOUGHT ON", 12, UI_DIM, 255);
+        /* (2026-12-06 play-test: one dim line ran under the preview and was cut
+         * off at 480p; now two white lines inside the left column) */
+        if (pilot_stages(ws)) {
+            acr_hud_text_size(tx, y + 46, "ONLY STAGES IT", 11, UI_WHITE, 255);
+            acr_hud_text_size(tx, y + 62, "HAS FOUGHT ON.", 11, UI_WHITE, 255);
+        }
         const float pvw = 256, pvh = 144;
         stage_list_pick_draw(n ? stage_at_for(ws, g_spar_stage) : 0, g_spar_stage, n, lx + w - 22 - pvw, y, pvw, pvh, on);
         y += pvh + 36;
@@ -1160,6 +1165,22 @@ static void draw_profile(ai_pilot_ui *ui, const store *s, float hud_w, float lx,
     ui_footer(hud_w, "UP/DOWN CHOOSE   A PICK   B BACK", ui->msg);
 }
 
+/* SUBMIT's stage line (2026-12-06 play-test): the stages a challenger will
+ * be offered, as many names as fit in 46 characters, then "+N MORE". */
+static void stages_line(char *out, size_t cap, store *s) {
+    const int n = pilot_stages(s);
+    if (!n) { SDL_snprintf(out, cap, "STAGES: ANY (NO STAGE DATA YET)"); return; }
+    SDL_snprintf(out, cap, "STAGES: ");
+    for (int i = 0; i < n; ++i) {
+        const char *nm = stage_list_name(s->stage[i]);
+        const size_t len = SDL_strlen(out), need = SDL_strlen(nm) + (i ? 2 : 0);
+        const int left = n - i;
+        /* room for this name, and for " +N MORE" after it unless it is the last */
+        if (len + need + (left > 1 ? 9 : 0) > 46 && i) { SDL_snprintf(out + len, cap - len, " +%d MORE", left); return; }
+        SDL_snprintf(out + len, cap - len, "%s%s", i ? ", " : "", nm);
+    }
+}
+
 static void draw_submit(ai_pilot_ui *ui, const store *s, float hud_w, float lx, float w, float tx) {
     char line[128];
     (void)lx; (void)w;
@@ -1172,7 +1193,10 @@ static void draw_submit(ai_pilot_ui *ui, const store *s, float hud_w, float lx, 
     SDL_snprintf(line, sizeof line, "AC     %s", look_ac());
     acr_hud_text_size(tx, y, line, 12, UI_WHITE, 255);
     y += 20;
-    SDL_snprintf(line, sizeof line, "FLOWN BY YOUR AI PILOT, TRAINED ON %d FIGHTS", s->pilot_fights);
+    SDL_snprintf(line, sizeof line, "FLOWN BY YOUR AI PILOT (%d FIGHTS)", s->pilot_fights);
+    acr_hud_text_size(tx, y, line, 12, UI_WHITE, 255);
+    y += 20;
+    stages_line(line, sizeof line, (store *)s);   /* challengers get only these (PR #311) */
     acr_hud_text_size(tx, y, line, 12, UI_WHITE, 255);
     y += 26;
     {
@@ -1190,8 +1214,8 @@ static void draw_submit(ai_pilot_ui *ui, const store *s, float hud_w, float lx, 
     if (bf) SDL_snprintf(line, sizeof line, "AI BUILD: %s", bf);
     acr_hud_text_size(tx, y, bf ? line : "THE AI BUILD PASSES VS START.", 12, bf ? 0xff : 0x8c, bf ? 0x5a : 0xe0, bf ? 0x4e : 0x9a, 255);
     y += 20;
-    para(tx, y, 11, 46, s->submitted ? "UPDATE REPLACES YOUR ENTRY. THE NAMES COME FROM YOUR GARAGE. NO SHARE CODE."
-                                     : "ONE ENTRY PER PLAYER: A LATER SUBMIT REPLACES IT. THE NAMES COME FROM YOUR GARAGE. NO SHARE CODE.",
+    para(tx, y, 11, 46, s->submitted ? "UPDATE REPLACES YOUR ENTRY. NAMES FROM YOUR GARAGE. NO SHARE CODE."
+                                     : "ONE ENTRY PER PLAYER; A NEW SUBMIT REPLACES IT. NAMES FROM YOUR GARAGE. NO SHARE CODE.",
          UI_WHITE);
     {   /* the button */
         const float bw = 200, bh = 32, bx = hud_w * 0.5f - bw * 0.5f, by = 370;

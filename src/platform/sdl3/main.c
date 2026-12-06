@@ -6819,7 +6819,11 @@ int main(int argc, char **argv) {
         if (mode == 1) {   /* AI pilot training: is this fight recorded, and for whom (ai_pilot.h) */
             aip_frame af_;
             SDL_zero(af_);
-            if (!g_rank && !g_autopilot && !battle.mission.map && !battle.mission.own) {
+            /* 1v1 only (owner, 2026-12-06): co-op fights (an Arena 2v2 with a
+             * partner, split screen or online) are played too differently from a
+             * normal 1v1 to teach the pilot, so a fight with more than two ACs is
+             * never recorded. */
+            if (!g_rank && !g_autopilot && !battle.mission.map && !battle.mission.own && nf == 2) {
                 const int ak_ = arena_fight_kind();
                 const int arena_kind_ = ak_ == 2 ? ACR_GEN1_REC_COMMUNITY : ak_ == 3 ? ACR_GEN1_REC_EX : ACR_GEN1_REC_ARENA;
                 if (g_rogue_fight == 2) af_.kind = arena_kind_;                  /* the Arena (solo, split screen or online co-op) */
