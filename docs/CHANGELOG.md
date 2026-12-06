@@ -2,6 +2,31 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-06: Recoil animations finished: checked against ACG1PLUS and the disc code (no gameplay change)
+
+**Why.** Owner's showcase plan: finish the recoil (firing layer) work merged in PR #293 by matching it to the disc
+code, checked against the ACG1PLUS mapping first.
+
+**What was checked.**
+- ACG1PLUS `docs/research/mapping/back-cannons-quad-cat.md` §6 and `parts-tables.md` (weapon detail +0x04) against
+  our import and drawing: hold bytes (WG-RF35 / WG-PB26 0, WC-GN230 / WC-IR24 1, WX-ED2 / WX-C/4 2, +1 in the right
+  back slot), lengths (7 + the layer: 7 / 8 / 9 ticks), and the keys of every body family (caterpillars joint 20 at
+  tick 2, quads 45-47 / 63-65 joint 28 at tick 1, quads 6 and 40-44 empty, weapon-arm caterpillars joint 19 with the
+  mount and hinge). All match what `acr-import` writes from the disc.
+- The pose routine in the VS engine (FDAT 209, `0x80059B04`-`0x80059C40`): layer start and end flags as we play them.
+- Seen on the ASSEMBLY turntable (headless, `ACR_DBG_LAYER`): a quad (set 45) and a caterpillar (set 1) left cannon
+  kick, rest vs peak.
+
+**One gap found, documented, not changed.** WX-ED2 / WX-C/4 in the **right** back slot ask for layer 3, which no set
+has: the game reads past its three-entry table (no range check) into unrelated memory, so the original's motion
+there is undefined. Ours plays no layer for it and keeps the game's 10-tick hold. `docs/feel/animations.md` "Firing
+layer" has the details and the live check it would take.
+
+**What changed.** Docs only (`docs/feel/animations.md`) and one test line (`tests/test_model.c`: layer 3 plays no
+motion). Rules stay at the current number; online and replays are unaffected.
+
+**Way back.** Revert this change (docs and a test only; nothing the game runs).
+
 ## 2026-12-06: Split screen fixes from the tablet test (solo fights in their half, the partner step on controllers)
 
 **Why.** Owner, first try on a tablet: AC TEST took the whole screen; an Arena fight with WAIT FOR PARTNER hung on the
