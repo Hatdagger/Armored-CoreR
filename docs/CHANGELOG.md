@@ -25,7 +25,7 @@ no-lock path (`0x800812E8` -> `0x800811C8`), so the lower barrel's shot always f
 
 **Not checked:** on a real device or online; by eye in a fight.
 
-**Way back.** Revert this PR. By hand: delete the `if (two_sides && p) { dx = bx; ... }` line in the fire code
+**Way back.** Revert PR #315's merge commit on main (`git revert -m 1 f0af217`). By hand: delete the `if (two_sides && p) { dx = bx; ... }` line in the fire code
 (both shots follow the lock again); `ACR_REPLAY_RULES` stays at 39 (never go back down).
 
 ## 2026-12-06: Split screen fixes from the tablet test (solo fights in their half, the partner step on controllers)
