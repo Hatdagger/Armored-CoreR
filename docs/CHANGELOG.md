@@ -2,6 +2,32 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-06: Community fixes: WG-XW11's second shot flies along the barrel (rules 39)
+
+**Why.** Left open from the third community pass (2026-12-03): with a lock, ours aimed both of WG-XW11's shots at
+the lock's lead point. In the game only the first does.
+
+**Cause (read from the disc, VS engine FDAT 209).** The gun fire code (`0x800810AC`) aims a locked shot along the
+lock (`0x80081164`), an unlocked one along the barrel's own line (`0x800811C8`, point 2 minus point 1 of the
+pair). After spawning shot 0x42 (WG-XW11) it moves to the second point pair (+2) and jumps straight into the
+no-lock path (`0x800812E8` -> `0x800811C8`), so the lower barrel's shot always flies along the barrel.
+
+**Now.**
+- `acr_gen1_battle.c` fire code: the no-lock direction (facing, tilted with the view: ours stands for the
+  barrel's line, as for every unlocked gun) is worked out every trigger; a two-sided pellet pair's second shot
+  (`two_sides && p`, only WG-XW11) takes it in place of the lock's aim. Its own pellet spread still applies. On
+  modern controls the bloom cone is not added to that second shot.
+- The computer pilots' look ahead (`acr_gen1_battle_shot_blocked`) still judges both barrels along the lock's
+  aim: the first shot is the one that goes to the target.
+- `ACR_REPLAY_RULES` 39: online play needs both sides on this build; older replays and ghosts no longer play.
+- Test: `test_gen1_battle` "two barrels" now also checks the locked first shot dips to the target while the
+  second leaves level (its start positions are read one step back along each shot's way).
+
+**Not checked:** on a real device or online; by eye in a fight.
+
+**Way back.** Revert this PR. By hand: delete the `if (two_sides && p) { dx = bx; ... }` line in the fire code
+(both shots follow the lock again); `ACR_REPLAY_RULES` stays at 39 (never go back down).
+
 ## 2026-12-06: Split screen stacked (tablet upright) and video out on Android
 
 **Why.** Owner: big tablets (Galaxy Tab S4, Legion Tab) could hold the two players one above the other, and both
@@ -529,7 +555,7 @@ two-shoulder highlight by eye; WR-RS7's jam on an opponent by eye; the sounds.
 - **WG-RF35's recoil animation**: the firing animation is the game's second animation layer (AC +0x6D), which
   ours doesn't play yet for any weapon (`docs/feel/animations.md`). Its timing (the post-shot hold) is in.
 - WG-XW11's second shot: in the game it flies along the barrel even with a lock (`0x800812E8` jumps into the
-  no-lock path). Ours gives both the lock's aim.
+  no-lock path). Ours gives both the lock's aim. (Fixed 2026-12-06, rules 39.)
 
 **Way back.** Revert this change. Piece by piece: burst: `w->burst = 0` in `demo_data.c` (one rocket a trigger
 again); barrels: make `weapon_barrels` in `main.c` return 0 (the old muzzle and offsets); mine: drop the
