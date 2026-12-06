@@ -5,7 +5,7 @@ Changes big enough to need a way back. Newest first.
 ## 2026-12-06: Split screen stacked (tablet upright) and video out on Android
 
 **Why.** Owner: big tablets (Galaxy Tab S4, Legion Tab) could hold the two players one above the other, and both
-have video out for a second screen. Branch `android-split-screen`, **not merged to main until the owner says so**.
+have video out for a second screen. Branch `android-split-screen` (PR #313), merged to main 2026-12-06 at the owner's go-ahead.
 
 **Now.** Details in `docs/SPLIT-SCREEN-ANDROID.md`.
 - MULTIPLAYER > SCREENS cycles ONE (side by side) → STACKED (player 1 on top, player 2 below) → each other screen.
@@ -20,7 +20,7 @@ have video out for a second screen. Branch `android-split-screen`, **not merged 
 - Seen on screen (headless, PC): stacked hubs and a stacked versus in a portrait window (480x768) and in a
   landscape one with SCREENS: STACKED. Not seen: a real tablet, the video out, the turn upright.
 
-**Way back.** Revert the PR (or don't merge the branch). To keep the rest: in `split_output_rows` / the
+**Way back.** Revert PR #313's merge commit on main (`git revert -m 1 <merge sha>`). To keep the rest: in `split_output_rows` / the
 GC_SPLIT_SCREEN_NEXT cycling, drop the `stack` step; `split_stacked` returning 0 restores side by side everywhere.
 
 ## 2026-12-06: Mission 4 (Recover Meteorite) full; the hover craft

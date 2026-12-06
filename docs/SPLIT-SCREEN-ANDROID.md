@@ -1,6 +1,6 @@
 # Split screen on Android tablets
 
-Branch `android-split-screen` (owner, 2026-12-06: stays off main until further along).
+Branch `android-split-screen`, PR #313, merged to main 2026-12-06 at the owner's go-ahead.
 
 ## What the player gets
 
@@ -46,4 +46,4 @@ MULTIPLAYER > SCREENS (split screen's two hubs) now cycles:
 
 ## Way back
 
-Don't merge the branch, or revert its PR. See docs/CHANGELOG.md (2026-12-06, split screen stacked).
+Revert PR #313's merge commit on main. See docs/CHANGELOG.md (2026-12-06, split screen stacked).
