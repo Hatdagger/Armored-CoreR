@@ -1931,16 +1931,21 @@ static void fighter_step(acr_gen1_battle *b, int i, acr_gen1_actions a, int tick
     /* Timed shells fly along the barrel whatever the lock (the lead point
      * only sets their fuse; heavy-back-cannons.md 2.7). */
     const int32_t fuse = w->timed ? timed_fuse(b, i, w) : 0;
+    /* Along the facing, tilted with the view (+y is down): the no-lock way
+     * (VS 0x800811C8, the barrel's own line). Modern: along the FCS sight,
+     * which may still be swinging round after a snap. */
+    int32_t bx, by, bz;
+    {
+        const uint16_t p = (uint16_t)(view_pitch(f) & 4095);
+        fwd_vec(view_yaw(f), &bx, &bz);
+        bx = (int32_t)((int64_t)bx * acr_gen1_cos(p) / 4096);
+        bz = (int32_t)((int64_t)bz * acr_gen1_cos(p) / 4096);
+        by = -acr_gen1_sin(p);
+    }
     if (f->locked && !w->straight && !w->timed) {
         vec_of(f->lead_yaw, f->lead_pitch, &ax, &ay, &az);   /* VS 0x80081150: the lock's aim */
     } else {
-        /* Along the facing, tilted with the view (+y is down). Modern: along
-         * the FCS sight, which may still be swinging round after a snap. */
-        const uint16_t p = (uint16_t)(view_pitch(f) & 4095);
-        fwd_vec(view_yaw(f), &ax, &az);
-        ax = (int32_t)((int64_t)ax * acr_gen1_cos(p) / 4096);
-        az = (int32_t)((int64_t)az * acr_gen1_cos(p) / 4096);
-        ay = -acr_gen1_sin(p);
+        ax = bx; ay = by; az = bz;
     }
     if (w->mine) {                           /* WRR-10: one floating mine a round */
         acr_gen1_shot *sh = spawn_shot_from(b, i, f->current, 0, 0, ax, ay, az);
@@ -1985,6 +1990,11 @@ static void fighter_step(acr_gen1_battle *b, int i, acr_gen1_actions a, int tick
             if (p && w->pellet_ammo && w->ammo && !f->ammo[f->current]) break;
             if (w->energy_per_shot && two_sides && !pay_shot(f, w)) break;    /* a pair: each side pays */
             int32_t dx = ax, dy = ay, dz = az;
+            /* WG-XW11's second shot flies along the barrel even with a
+             * lock: after the first (shot 0x42) the gun fire code moves to
+             * the second point pair and jumps into the no-lock path
+             * (0x800812E8 -> 0x800811C8), which aims along that pair. */
+            if (two_sides && p) { dx = bx; dy = by; dz = bz; }
             if (w->spread) {        /* (rnd & mask) - mask / 2 on each axis, not renormalised */
                 const int32_t m = w->spread, h = m >> 1;
                 dx += (int32_t)(rnd(b) & (uint32_t)m) - h;
