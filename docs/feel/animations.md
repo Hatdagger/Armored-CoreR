@@ -142,6 +142,20 @@ end of `set-NN-anims.txt` (`acr_models_moa.c` `write_layers`), drawn by
 | 0 | WG-RF35, WG-PB26 (hold byte 0) | 29-32, the right arm (= aim table 0's) | 1: shoulder +112, elbow -227, wrist +113 · 3: shoulder -226 · 7: back | 7 ticks |
 | 1 | WC-GN230 / WC-IR24 left (1) | 23 waist, 39 / 40 mount and hinge, 25-28 left arm (= aim table 3's) | 0: shoulder -456 · 1: waist -227, mount -340 · 14: back | 8 ticks |
 | 2 | the same on the right (1 + 1), WX-ED2 / WX-C/4 (2) | 23, 41 / 42 (= aim table 4's) | 1: waist -227, mount -340 · 14: back | 9 ticks |
+| 3 | WX-ED2 / WX-C/4 in the right back slot (2 + 1) | none: the disc has no layer 3 (see below) | none | 10 ticks (the hold still runs) |
+
+**WX-ED2 / WX-C/4 on the right (layer 3, checked 2026-12-06).** These
+two-slot plasma cannons are guns (hold byte 2), so in the right back slot
+the shot asks for layer 3. Every set's table has only three offsets, and
+the pose routine (`0x80059B28` / `0x80059BA0`) has no range check: entry 3
+is the first word of layer 0 itself (its joint count and first joint,
+e.g. `0x001D0004` in set 0), read as an offset about 1.8 MB past the
+model, which lands in whatever else is loaded. So the original plays
+undefined motion there, probably nothing visible or a glitch (a live
+check: a right WX-ED2 shot, watch AC +0x6D = 3). Ours plays no layer for
+it (`acr_layer_steps` finds no layer 3) and keeps the 10-tick hold the
+code gives (7 + 3). On the left these two play layer 2, the right back
+unit's kick, as the disc says.
 
 Other sets: the same three, by body. Caterpillars turn their upper body
 (joint 20) up and twist it; weapon-arm sets have an eight-joint layer 0
@@ -149,6 +163,11 @@ Other sets: the same three, by body. Caterpillars turn their upper body
 28; **quads 6 and 40-44 have empty cannon layers** (one frame, no keys:
 the joint just holds). Sets 23, 58 and 61 have longer records, 58 / 61
 with position steps too. All 72 parse to their end.
+Checked against ACG1PLUS `back-cannons-quad-cat.md` §6 (2026-12-06): the
+same keys for every body (caterpillars 1-3 / 57-62 joint 20 at tick 2,
+-113 up and -56 / +56 twist; weapon-arm caterpillars 69-71 joint 19 with
+the mount and hinge; quads 45-47 / 63-65 joint 28 at tick 1; quads 6 and
+40-44 empty), and seen on the ASSEMBLY turntable for set 45 and set 1.
 
 How the game plays it (VS engine FDAT 209):
 - **Start** (gun `0x80081518`, cannon `0x800822A8`): AC +0x6D = the hold
@@ -184,6 +203,8 @@ Test aid: `ACR_DBG_LAYER=<n>[:<tick>]` plays it on the ASSEMBLY turntable
 - The firing layer has not been compared with the original game on screen
   (a clip of WG-RF35 and of a left WC-GN230 firing, from the side, would
   settle it).
+- What the original does with a right back slot WX-ED2 / WX-C/4's layer 3
+  (it reads past the table; ours plays none).
 - The cannon kneel's fade-in step was not read (`0x80081C04` area);
   uses 8 ticks.
 - Which hit side is left (39 vs 40), as above.
