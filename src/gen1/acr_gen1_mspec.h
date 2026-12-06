@@ -121,6 +121,10 @@ enum {
      * it is `b` ticks after, or `b` + a whole number of `c` (m14's volley
      * counter 0x800A8598: 25 after the film, then every 26). */
     ACR_MSC_EVERY,
+    /* {"idle_ticks": {"after_event", "ticks"}}: event `a` has fired and `b`
+     * passes since (from the next) had no radio line up (m4's ending
+     * counter 0x800A9CE4, raised only when 0x80058480 says idle). */
+    ACR_MSC_IDLE_TICKS,
     ACR_MSC_UNSUPPORTED        /* never holds (a condition the runner doesn't know) */
 };
 /* Actions (mission-spec.md 2.4). */
@@ -131,7 +135,8 @@ enum {
     ACR_MSA_REMOVE_POINT, ACR_MSA_GIVE_PART, ACR_MSA_RAVEN_BEATEN, ACR_MSA_HOLD_CONTROLS,
     ACR_MSA_FADE, ACR_MSA_KEEP_ALIVE,
     ACR_MSA_FREEZE,            /* {"freeze": [n...]}: placement n stops (acr_gen1_unit.frozen; m14 0x800A24F4) */
-    ACR_MSA_STREAKS            /* {"streaks": {...}}: points num[first..] fire at the player (acr_gen1_battle_streak) */
+    ACR_MSA_STREAKS,           /* {"streaks": {...}}: points num[first..] fire at the player (acr_gen1_battle_streak) */
+    ACR_MSA_BREAK_SECTIONS     /* {"break_sections": [s...]}: a hit of 10,000 to each breakable (m4 0x800A3C9C) */
 };
 typedef struct acr_gen1_mspec_cond {
     uint8_t  op, count;        /* ALL / ANY: `count` children from kid[first]; NOT: kid[first] */
@@ -165,7 +170,8 @@ enum {
     ACR_GEN1_KIND_HELI,        /* heli-gun-bomb (m1 type 1): flies, a gun, a drop of 8 bombs (enemy-units.md 8d) */
     ACR_GEN1_KIND_ENEMY_AC,    /* enemy-ac: an AC played from its record (enemy-ac.md; bipeds and four legs, no blade yet) */
     ACR_GEN1_KIND_TURRET_B,    /* turret-b (m8 / m10 type 2, enemy-units.md 8a): a fixed gun whose range is the placement's own value (arg) */
-    ACR_GEN1_KIND_FLYER_INDOOR /* flyer-indoor (m9 type 2, m10 type 1, enemy-units.md 8e): hovers low, a gun mode and an energy mode */
+    ACR_GEN1_KIND_FLYER_INDOOR, /* flyer-indoor (m9 type 2, m10 type 1, enemy-units.md 8e): hovers low, a gun mode and an energy mode */
+    ACR_GEN1_KIND_HOVER        /* hover-gun-shell (m4 type 1, enemy-units.md 8f): 200 above the floor, a gun and one shell */
 };
 enum { ACR_GEN1_ROLE_ENEMY, ACR_GEN1_ROLE_TARGET, ACR_GEN1_ROLE_ALLY, ACR_GEN1_ROLE_PROP,
        ACR_GEN1_ROLE_VEHICLE, ACR_GEN1_ROLE_CUTSCENE };
@@ -287,7 +293,8 @@ const char *acr_gen1_mspec_builtin_name(int i);   /* "moa-m00" ... */
 /* ---- The runner's state (in the battle: acr_gen1_mission.run) ---- */
 #define ACR_GEN1_MSPEC_OUTBOX 8
 #define ACR_GEN1_MSPEC_RADIO_QUEUE 8   /* the game's message boxes (8 x 0x14 at 0x800AE5D8) */
-enum { ACR_MSO_MUSIC = 1, ACR_MSO_SOUND, ACR_MSO_FADE_BLACK, ACR_MSO_FADE_WHITE, ACR_MSO_GIVE_PART, ACR_MSO_RAVEN };
+enum { ACR_MSO_MUSIC = 1, ACR_MSO_SOUND, ACR_MSO_FADE_BLACK, ACR_MSO_FADE_WHITE, ACR_MSO_GIVE_PART, ACR_MSO_RAVEN,
+       ACR_MSO_FADE_IN /* from black to clear (m4's fade after its film, 0x800A3D58) */ };
 typedef struct acr_gen1_mspec_run {
     uint8_t  on;               /* a spec runs this mission */
     uint8_t  frozen;           /* the start sequence holds the fight */
@@ -295,6 +302,7 @@ typedef struct acr_gen1_mspec_run {
     int32_t  control_at;       /* the tick the start sequence let go, -1 not yet */
     uint32_t fired;            /* events that have fired */
     uint32_t fired_at[ACR_GEN1_MSPEC_EVENTS];
+    uint16_t idle[ACR_GEN1_MSPEC_EVENTS];   /* idle_ticks: passes with no line up since event e fired */
     uint16_t flags;            /* the spec's named flags */
     uint32_t points_gone[ACR_GEN1_POINTS / 32];   /* event points removed (remove_point, pickups) */
     int16_t  used_point;       /* the point the player used this tick, -1 none */
@@ -336,6 +344,7 @@ typedef struct acr_gen1_mspec_run {
  * rule (box updater 0x800592BC) is in docs/missions/RUNNER.md "Radio";
  * 66 is a stand-in, about 3 seconds. */
 #define ACR_GEN1_MSPEC_RADIO_TICKS 66
+#define ACR_GEN1_MSPEC_BREAK_DAMAGE 10000   /* m4 0x800A0F60 +2 */
 #define ACR_GEN1_MSPEC_START_TICKS 36   /* 0x8009105C: frozen ticks 0-35 */
 #define ACR_GEN1_MSPEC_START_SOUND 22
 #define ACR_GEN1_MSPEC_START_LINE  151

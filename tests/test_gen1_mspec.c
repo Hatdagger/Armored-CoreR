@@ -990,6 +990,122 @@ static void test_m18(void) {
     EXPECT(b.mission.result == ACR_GEN1_MISSION_DONE);
 }
 
+/* Mission 4 (Recover Meteorite) from its full spec (chat 4u): the hook's
+ * steps with their pass counts, the eight sections it breaks at the start
+ * (they stay, solid), and the hover craft (type 1). A made-up map: one
+ * crater piece (5) and one prop (184), both 0 HP as on the disc. */
+static const char k_m4_gim[] =
+    "breakable 5 5 0 0 0 7500 125 0 0 0 0 -125 0 0 0\n"
+    "breakable 184 184 1300 -100 -1400 200 100 0 0 0 0 -200 0 0 0\n";
+static const char k_m4_pts[] = "section 0 0 -30000 -30000 -30000 30000 30000 30000 0 0 0 0\n";
+static void m4_setup(void) {
+    solo(0, -8000);
+    EXPECT(acr_gen1_sections_parse(k_m4_pts, &secs) == 1);
+    for (int r = 5; r <= 9; ++r) add(r, 1, -4000 + 300 * r, -200, 10000, 1600, 50, 0, 0);
+    add(4, 2, -13000, 0, 10000, 15000, 0, 0, 0x1C0);
+    acr_gen1_gimmicks_parse(k_m4_gim, &b.gim);
+    acr_gen1_mission_start_spec(&b, 4, &spec, &secs);
+}
+
+static void test_m4(void) {
+    EXPECT(load(4) && spec.full && !spec.no_start);
+    for (int k = 0; k < spec.notes; ++k) EXPECT(!strcmp(spec.note[k], "skip:cutscene hook"));
+    EXPECT(acr_gen1_mspec_kind(&spec, 1, NULL) == ACR_GEN1_KIND_HOVER);
+    EXPECT(acr_gen1_mspec_kind(&spec, 2, NULL) == ACR_GEN1_KIND_ENEMY_AC);
+
+    /* The intro: film 0 skipped (lines 3 and 5), the crater piece broken
+     * at once and left where it is; the prop untouched. The fade from
+     * black the tick after, line 6 at 120. */
+    m4_setup();
+    for (int r = 5; r <= 9; ++r) { rec(r)->brain = ACR_GEN1_BRAIN_NONE; rec(r)->attack = 0; }   /* the flow only */
+    EXPECT(!rec(4)->active);
+    step(1);
+    const int c5 = acr_gen1_breakable_find(&b.gim, 5), p184 = acr_gen1_breakable_find(&b.gim, 184);
+    EXPECT(c5 >= 0 && p184 >= 0);
+    EXPECT(b.gim.breakable[c5].hp == 0 && b.gim.breakable[c5].stays && b.gim.breakable[c5].offset[1] == 0);
+    EXPECT(b.gim.breakable[p184].hp > 0);
+    EXPECT(said(3) && said(5));
+    { const int32_t at[3] = { 0, -60, 0 }; EXPECT(!acr_gen1_gimmicks_hit(&b.gim, at, 0, 50)); }   /* no more hits */
+    step(1);
+    EXPECT(saw_out(ACR_MSO_FADE_IN, 18));
+    while (b.mission.run.tick < 120) { step(1); EXPECT(!said(6)); }
+    step(1);
+    EXPECT(said(6));
+    { const int32_t at[3] = { 1300, -150, -1400 }; EXPECT(acr_gen1_gimmicks_hit(&b.gim, at, 0, 1)); }   /* any hit */
+    EXPECT(b.gim.breakable[p184].hp == 0 && b.gim.breakable[p184].offset[1] == 30000);
+
+    /* Units 5-9 down: line 94 19 passes later (the counter loses 1 on the
+     * pass that sets it); Regulon made the pass the radio is idle again
+     * (film 1 skipped: line 7), line 8 19 passes after him. */
+    until_quiet();
+    step(10);
+    for (int r = 5; r <= 9; ++r) kill(r);
+    step(1);
+    const uint32_t down = b.mission.run.tick;
+    while (b.mission.run.tick < down + 18) { step(1); EXPECT(!said(94)); }
+    step(1);
+    EXPECT(said(94) && !rec(4)->active);
+    for (int t = 0; t < 4000 && !rec(4)->active; ++t) { EXPECT(said(94)); step(1); }
+    EXPECT(rec(4)->active && said(7) && !said(94));
+    const uint32_t made = b.mission.run.tick;
+    while (b.mission.run.tick < made + 18) { step(1); EXPECT(!said(8)); }
+    step(1);
+    EXPECT(said(8));
+
+    /* Regulon down: rank 22 beaten; line 9 9 passes later; line 153 (box
+     * 200) and the win after 9 passes with no line up. */
+    until_quiet();
+    kill(4);
+    step(1);
+    EXPECT(saw_out(ACR_MSO_RAVEN, 22));
+    step(8);
+    EXPECT(!said(9));
+    step(1);
+    EXPECT(said(9) && !b.mission.end_ticks);
+    until_quiet();
+    step(7);
+    EXPECT(!b.mission.end_ticks && !said(153));
+    step(1);
+    EXPECT(b.mission.end_ticks && said(153) && !(b.mission.flags & ACR_GEN1_MISSION_FAIL));
+    step(101);
+    EXPECT(b.mission.result == ACR_GEN1_MISSION_DONE);
+
+    /* The hover craft alone (no stage: the floor is at 0): it settles 200
+     * above it, comes in, fires bursts from its first pair and shells from
+     * its second. */
+    m4_setup();
+    for (int r = 6; r <= 9; ++r) kill(r);
+    acr_gen1_unit *h = rec(5);
+    h->attack2 = 300; h->impact2 = 40;
+    EXPECT(h->kind == ACR_GEN1_KIND_HOVER && h->brain == ACR_GEN1_BRAIN_FLYER && h->shared == 20 && h->timer == 2);
+    int lo = 99999, hi = -99999, near = 99999, gun = 0, shells = 0;
+    uint32_t last_serial = b.shot_serial;
+    for (int t = 0; t < 2000; ++t) {
+        b.f[0].ap = b.f[0].ap_max;
+        h->ap = h->ap_max;
+        step(1);
+        if (t > 300) {
+            const int up = -h->y / 64;
+            if (up < lo) lo = up;
+            if (up > hi) hi = up;
+        }
+        const int64_t dx = (h->x - b.f[0].ac.x) / 64, dz = (h->z - b.f[0].ac.z) / 64;
+        const int d = (int)sqrt((double)(dx * dx + dz * dz));
+        if (d < near) near = d;
+        for (int k = 0; k < ACR_GEN1_MAX_SHOTS; ++k) {
+            const acr_gen1_shot *sh = &b.shot[k];
+            if (!sh->active || sh->owner != ACR_GEN1_UNIT((int)(h - b.unit)) || sh->serial <= last_serial) continue;
+            if (sh->attack == 300) { ++shells; EXPECT(sh->wave_impact == 40 && sh->wave_range == 4000); }
+            else { ++gun; EXPECT(sh->attack == 50 && sh->wave_range == 4000); }
+        }
+        last_serial = b.shot_serial;
+    }
+    EXPECT(lo >= 195 && hi <= 205);                        /* locked 200 above the floor */
+    EXPECT(near < 2500);                                   /* it came in */
+    EXPECT(gun >= 20);                                     /* bursts */
+    EXPECT(shells >= 1);
+}
+
 int main(void) {
     acr_gen1_world_mirror = 1;
     memset(&def, 0, sizeof def);
@@ -1009,7 +1125,7 @@ int main(void) {
             EXPECT(!strcmp(spec.note[k], "skip:cutscene hook") || !strcmp(spec.note[k], "fx:map_sprites") ||
                    !strcmp(spec.note[k], "fx:solid_props") || !strcmp(spec.note[k], "fx:hull_smoke"));
     }
-    EXPECT(full == 10);                                  /* 0, 15, (chat 4b) 2, (chat 4c) 12, (chat 4i) 1, (chat 4m) 11, (chat 4q) 14, (chat 4r) 8, (chat 4s) 10, (chat 4t) 18 */
+    EXPECT(full == 11);                                  /* 0, 15, (chat 4b) 2, (chat 4c) 12, (chat 4i) 1, (chat 4m) 11, (chat 4q) 14, (chat 4r) 8, (chat 4s) 10, (chat 4t) 18, (chat 4u) 4 */
     EXPECT(load(0) && spec.full && spec.events == 4 && spec.player_start == 0);
     EXPECT(acr_gen1_mspec_kind(&spec, 2, NULL) == ACR_GEN1_KIND_MT_SHORT);
     EXPECT(load(15) && spec.full && spec.smoke_wrecks);
@@ -1985,6 +2101,7 @@ int main(void) {
     test_m8();
     test_m10();
     test_m18();
+    test_m4();
 
     if (failures) { printf("%d failure(s)\n", failures); return 1; }
     printf("gen1 mspec: all passed\n");

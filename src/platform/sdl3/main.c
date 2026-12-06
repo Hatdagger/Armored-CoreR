@@ -6662,9 +6662,9 @@ int main(int argc, char **argv) {
                  * the import's yet; docs/missions/RUNNER.md). */
                 for (; seen_out != r_->out_serial; ++seen_out) {
                     static const char *const k_out_[] = { "?", "music", "sound", "fade to black", "fade to white",
-                                                          "part", "Raven beaten" };
+                                                          "part", "Raven beaten", "fade from black" };
                     const int kind_ = r_->out[seen_out % ACR_GEN1_MSPEC_OUTBOX].kind;
-                    SDL_Log("mission spec: %s %d", k_out_[kind_ < 7 ? kind_ : 0], r_->out[seen_out % ACR_GEN1_MSPEC_OUTBOX].v);
+                    SDL_Log("mission spec: %s %d", k_out_[kind_ < 8 ? kind_ : 0], r_->out[seen_out % ACR_GEN1_MSPEC_OUTBOX].v);
                     if (kind_ == ACR_MSO_RAVEN) arena_mission_raven(r_->out[seen_out % ACR_GEN1_MSPEC_OUTBOX].v);
                     /* A part found in the mission: yours from this moment, whatever the mission's
                      * end (the MoA disc adds it to the inventory at once and never takes it back;

@@ -230,6 +230,8 @@ void acr_gen1_ships_tick(acr_gen1_gimmicks *g, int32_t (*move)[3]);
 /* 1 if p (game axes) is over ship s's box across (x / z). */
 int  acr_gen1_ship_over(const acr_gen1_ship *s, const int32_t p[3], int32_t radius);
 
+/* Damage to breakable i (as a hit on it): 1 when this broke it. */
+int  acr_gen1_breakable_damage(acr_gen1_gimmicks *g, int i, int32_t damage);
 /* Index of the breakable on game area `game_area`, or -1. */
 int  acr_gen1_breakable_find(const acr_gen1_gimmicks *g, int game_area);
 
