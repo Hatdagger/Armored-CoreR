@@ -208,6 +208,20 @@ int main(void) {
         mi.cruise = 1; mi.quick = 1; ma.hard_lock = 1; ma.switch_target = 1;
         acr_rb_unpack(acr_rb_pack(&mi, &ma), &o, &oa);
         EXPECT(o.cruise && o.quick && oa.hard_lock && oa.switch_target);
+        /* The sticks (rollback version 3): four signed bytes, ends included,
+         * kept by the guess like held buttons, and nothing spills into the
+         * buttons. */
+        acr_gen1_input si = { 0 };
+        acr_gen1_actions sa = { 0 };
+        si.stick_lx = -127; si.stick_ly = 127; si.stick_rx = -1; si.stick_ry = 64;
+        const acr_rb_pad sp = acr_rb_pack(&si, &sa);
+        EXPECT((sp & 0xFFFFFFu) == acr_rb_pack(&(acr_gen1_input){ 0 }, &sa));
+        EXPECT(sp >> 56 == 0);
+        acr_rb_unpack(acr_rb_held(sp), &o, &oa);
+        EXPECT(o.stick_lx == -127 && o.stick_ly == 127 && o.stick_rx == -1 && o.stick_ry == 64);
+        uint8_t wire[ACR_RB_PAD_BYTES];
+        acr_rb_pad_put(wire, sp);
+        EXPECT(acr_rb_pad_get(wire) == sp);
         acr_rb_unpack(acr_rb_held(acr_rb_pack(&mi, &ma)), &o, &oa);
         EXPECT(o.cruise && !o.quick && !oa.hard_lock && !oa.switch_target);
     }

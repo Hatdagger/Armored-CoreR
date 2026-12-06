@@ -11,9 +11,12 @@
 typedef struct demo_stage {
     int ok;
     int id;
+    int mirror;                     /* the map side it was loaded with (demo_stage_mirror then) */
     char name[32];
     acr_gen1_stage collision;
     int32_t start[2][4];            /* x, y (down), z, facing */
+    int32_t record0[4];             /* mission maps: placement 0 (the player's), as start[]; */
+    int     record0_ok;             /* 0 when the import has no objects.toml */
     acr_vtx *tris, *semi, *edges;   /* drawn: solid faces, see-through faces, outlines */
     int tri_count, semi_count, edge_count;
     /* Textured faces, two batches per texture (the game's texture pages):
@@ -67,4 +70,7 @@ void demo_stage_draw_sky(const demo_stage *s, const float eye[3], float t);
  * planes fade into its horizon colour); 0 to keep the default. */
 int  demo_stage_fog(const demo_stage *s, acr_fog *out);
 
-#endif
+#endif/* SYSTEM > SETTINGS > DISPLAY > MAP SIDE (1 as on the discs); taken by the next
+ * demo_stage_load into acr_gen1_world_mirror. */
+extern int demo_stage_mirror;
+

@@ -33,10 +33,12 @@ static const uint16_t k_weight[S_COUNT] = {
 };
 static int weight_of(int n) { return n > 0 && n < S_COUNT && k_weight[n] ? k_weight[n] : 1000; }
 
-#define RATE 22050
+#define RATE 22050      /* the game's own sample rate (the fight bank, the made screen sounds) */
+#define MIX_RATE 48000  /* the mix (2026-11-28: was 22,050 with nearest-sample reads, which sounded gritty) */
+#define DECLICK 96      /* frames a cut-off click fades out over (2 ms), so a restart doesn't pop */
 #define VOICES 48      /* the game has 22 for the fight (twice with split audio); the rest are for the menus' own sounds */
 
-typedef struct sample { float *pcm; int frames, loop_start; } sample;
+typedef struct sample { float *pcm; int frames, loop_start; double step; } sample;   /* step: its rate / MIX_RATE */
 static sample g_s[S_COUNT];
 
 static sample g_ui[SFX_UI_COUNT];      /* menu and screen sounds */
@@ -49,6 +51,7 @@ typedef struct voice {
     int weight;           /* priority (k_weight) */
     int n;                /* fight bank sample, 0 for menu sounds */
     int side;             /* split audio: the listener it was started for (0 / 1) */
+    int fade;             /* > 0: fading out over this many more frames, then stopped (DECLICK) */
 } voice;
 static voice g_v[VOICES];
 static SDL_AudioStream *g_stream;
@@ -72,6 +75,18 @@ static uint64_t g_fight_ns;
 
 /* ---- the mixer (the audio thread; the stream's lock guards g_v) ---- */
 
+/* The mix's ceiling (2026-11-29). Several loud sounds at once add up past
+ * full scale; cutting the tops off flat (the old hard clamp) is the harsh
+ * "recorded too loud" sound. Up to LIMIT_KNEE nothing changes; above it the
+ * signal is bent smoothly toward full scale and never reaches it. */
+#define LIMIT_KNEE 0.75f
+static float soft_limit(float x) {
+    const float a = fabsf(x);
+    if (a <= LIMIT_KNEE) return x;
+    const float y = LIMIT_KNEE + (1.0f - LIMIT_KNEE) * tanhf((a - LIMIT_KNEE) / (1.0f - LIMIT_KNEE));
+    return x < 0.0f ? -y : y;
+}
+
 static void SDLCALL feed(void *user, SDL_AudioStream *stream, int additional, int total) {
     (void)total;
     const int out = user != NULL;   /* 1: player 2's own output */
@@ -93,13 +108,20 @@ static void SDLCALL feed(void *user, SDL_AudioStream *stream, int additional, in
                     p = (int)v->pos;
                     if (p < v->s->loop_start || p >= v->s->frames) { v->pos = v->s->loop_start; p = v->s->loop_start; }
                 }
-                const float x = v->s->pcm[p];
+                /* linear interpolation between this sample and the next (the loop's start at its end) */
+                const int q = p + 1 < v->s->frames ? p + 1 : (v->s->loop_start >= 0 && v->key ? v->s->loop_start : -1);
+                const float a = v->s->pcm[p], b = q >= 0 ? v->s->pcm[q] : 0.0f, fr = (float)(v->pos - (double)p);
+                float x = a + (b - a) * fr;
+                if (v->fade > 0) {
+                    x *= (float)v->fade / DECLICK;
+                    if (--v->fade == 0) { v->s = NULL; break; }
+                }
                 buf[2 * f] += x * v->l;
                 buf[2 * f + 1] += x * v->r;
-                v->pos += v->rate > 0 ? v->rate : 1.0;
+                v->pos += (v->rate > 0 ? v->rate : 1.0) * v->s->step;
             }
         }
-        for (int f = 0; f < 2 * frames; ++f) buf[f] = SDL_clamp(buf[f], -1.0f, 1.0f);
+        for (int f = 0; f < 2 * frames; ++f) buf[f] = soft_limit(buf[f]);
         SDL_PutAudioStreamData(stream, buf, (int)(sizeof(float) * 2 * (size_t)frames));
         additional -= 8 * frames;
     }
@@ -122,6 +144,7 @@ static int load_wav(int n, const char *dir) {
     g_s[n].pcm = pcm;
     g_s[n].frames = frames;
     g_s[n].loop_start = -1;
+    g_s[n].step = (double)(spec.freq > 0 ? spec.freq : RATE) / MIX_RATE;
     return 1;
 }
 
@@ -142,6 +165,7 @@ static int load_named(const char *dir, const char *name, sample *out) {
     out->pcm = pcm;
     out->frames = frames;
     out->loop_start = -1;
+    out->step = (double)(spec.freq > 0 ? spec.freq : RATE) / MIX_RATE;   /* menu clicks: their own rate (2026-11-28 import) */
     return 1;
 }
 
@@ -178,17 +202,38 @@ int sfx_open(const char *import_dir) {
     for (int k = 0; k < 4; ++k) any |= load_named(import_dir, k_menu[k], &g_ui[k]);
     if (!any) return 0;
     load_loops(import_dir);
-    if (!SDL_WasInit(SDL_INIT_AUDIO) && !SDL_InitSubSystem(SDL_INIT_AUDIO)) return 0;
 #ifdef SDL_PLATFORM_ANDROID
-    /* Android: a roomier buffer, so the mixer never runs dry (crackles). */
+    /* Android: a roomier buffer (1,024 frames, about 21 ms), so the mixer
+     * never runs dry. Running dry is heard as a rasp over every sound, worst
+     * in the menus, where the device idles and wakes the mixer late. SDL
+     * only honours this on Android from release 3.2.14 (before that it was
+     * ignored and the mixer was fed in the device's own tiny bursts). */
     SDL_SetHint(SDL_HINT_AUDIO_DEVICE_SAMPLE_FRAMES, "1024");
 #endif
-    /* The mix is 22,050 Hz (the game's); the device stays at its own rate
-     * (48,000 on most phones) and SDL converts. Asking the device for
-     * 22,050 itself gave a crunchy, underrunning path on Android. */
-    const SDL_AudioSpec spec = { SDL_AUDIO_F32, 2, RATE };
+    if (!SDL_WasInit(SDL_INIT_AUDIO) && !SDL_InitSubSystem(SDL_INIT_AUDIO)) return 0;
+    /* The mix is 48,000 Hz, each sample read at its own rate with
+     * interpolation; the device stays at its own rate and SDL converts
+     * if it differs. (Before 2026-11-28 the mix was 22,050 Hz; asking the
+     * device itself for 22,050 gave a crunchy, underrunning path on
+     * Android, so the device is still left at its own rate.) */
+    const SDL_AudioSpec spec = { SDL_AUDIO_F32, 2, MIX_RATE };
+#ifdef SDL_PLATFORM_ANDROID
+    /* Android has no device format of its own to report: left to itself SDL
+     * opens it at 16-bit 44,100 Hz, so the 48,000 Hz mix was converted down
+     * by SDL and back up by Android. Ask for the mix's own format instead
+     * (48,000 Hz is what current devices run at). */
+    const SDL_AudioDeviceID dev = SDL_OpenAudioDevice(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec);
+#else
     const SDL_AudioDeviceID dev = SDL_OpenAudioDevice(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, NULL);
+#endif
     if (!dev) return 0;
+    {
+        SDL_AudioSpec got;
+        int got_frames = 0;
+        if (SDL_GetAudioDeviceFormat(dev, &got, &got_frames))
+            SDL_Log("sfx: sound output %d Hz, %s, %d channels, %d frames a buffer", got.freq,
+                    SDL_GetAudioFormatName(got.format), got.channels, got_frames);
+    }
     g_stream = SDL_CreateAudioStream(&spec, NULL);
     if (!g_stream) { SDL_CloseAudioDevice(dev); return 0; }
     if (!SDL_SetAudioStreamGetCallback(g_stream, feed, NULL) || !SDL_BindAudioStream(dev, g_stream)) {
@@ -216,7 +261,7 @@ int sfx_p2_output(uint32_t device) {
     if (g_dev2) SDL_CloseAudioDevice(g_dev2);
     g_stream2 = NULL; g_dev2 = 0;
     if (!device) return 1;
-    const SDL_AudioSpec spec = { SDL_AUDIO_F32, 2, RATE };
+    const SDL_AudioSpec spec = { SDL_AUDIO_F32, 2, MIX_RATE };
     const SDL_AudioDeviceID dev = SDL_OpenAudioDevice((SDL_AudioDeviceID)device, NULL);
     SDL_AudioStream *st = dev ? SDL_CreateAudioStream(&spec, NULL) : NULL;
     if (!st || !SDL_SetAudioStreamGetCallback(st, feed2, (void *)1) || !SDL_BindAudioStream(dev, st)) {
@@ -299,7 +344,7 @@ static void play_ex(int n, float vol, float pan, int sixteenths, int weight) {
     const int pick = pick_voice(n, weight);
     if (pick >= 0) {
         voice *v = &g_v[pick];
-        v->s = &g_s[n]; v->pos = 0; v->key = 0; v->n = n; v->weight = weight;
+        v->s = &g_s[n]; v->pos = 0; v->key = 0; v->n = n; v->weight = weight; v->fade = 0;
         v->rate = pitch_rate(sixteenths);
         set_levels(v, vol, pan);
     }
@@ -318,7 +363,15 @@ void sfx_set_ui(int id, float *pcm, int frames) {
     g_ui[id].pcm = pcm;
     g_ui[id].frames = pcm ? frames : 0;
     g_ui[id].loop_start = -1;
+    g_ui[id].step = (double)RATE / MIX_RATE;   /* the made screen sounds are 22,050 Hz */
     if (g_stream) SDL_UnlockAudioStream(g_stream);
+}
+
+const float *sfx_ui_pcm(int id, int *frames, int *rate) {
+    if (id < 0 || id >= SFX_UI_COUNT || !g_ui[id].pcm) return NULL;
+    *frames = g_ui[id].frames;
+    *rate = (int)(g_ui[id].step * MIX_RATE + 0.5);
+    return g_ui[id].pcm;
 }
 
 const float *sfx_sample(int n, int *frames) {
@@ -339,15 +392,18 @@ void sfx_ui(int id) {
     const float vol = g_menu;
     SDL_LockAudioStream(g_stream);
     int pick = -1;
-    for (int i = 0; i < VOICES && pick < 0; ++i) if (g_v[i].s == &g_ui[id] && id <= SFX_UI_EQUIP) pick = i;   /* a click restarts */
+    /* a click restarts: the one still sounding fades out over 2 ms (a hard cut pops) */
+    for (int i = 0; i < VOICES; ++i)
+        if (g_v[i].s == &g_ui[id] && id <= SFX_UI_EQUIP && !g_v[i].fade) g_v[i].fade = DECLICK;
     for (int i = 0; i < VOICES && pick < 0; ++i) if (!g_v[i].s) pick = i;
+    for (int i = 0; i < VOICES && pick < 0; ++i) if (g_v[i].s == &g_ui[id]) pick = i;   /* none free: reuse it */
     if (pick < 0) {
         double far = -1;
         for (int i = 0; i < VOICES; ++i) if (!g_v[i].key && g_v[i].pos > far) { far = g_v[i].pos; pick = i; }
     }
     if (pick >= 0) {
         voice *v = &g_v[pick];
-        v->s = &g_ui[id]; v->pos = 0; v->key = 0; v->n = 0; v->weight = 1000; v->rate = 1.0; v->side = -1;
+        v->s = &g_ui[id]; v->pos = 0; v->key = 0; v->n = 0; v->weight = 1000; v->rate = 1.0; v->side = -1; v->fade = 0;
         v->l = v->r = vol;
     }
     SDL_UnlockAudioStream(g_stream);
@@ -377,7 +433,7 @@ static void hold_ex(int key, int n, int on, float vol, float pan, int sixteenths
             const int pick = pick_voice(0, weight_of(n));
             if (pick >= 0) {
                 v = &g_v[pick];
-                v->s = &g_s[n]; v->pos = 0; v->key = key; v->n = n; v->weight = weight_of(n);
+                v->s = &g_s[n]; v->pos = 0; v->key = key; v->n = n; v->weight = weight_of(n); v->fade = 0;
                 if (g_log) SDL_Log("sfx #%02d loop on", n);
             }
         }
@@ -434,6 +490,8 @@ static int fire_sound(int owner, int slot, const char *nm, int energy, int missi
     if (has(t, "ROCKET") || has(t, "BAZOOKA") || has(t, "FLAME") || has(t, "GRENADE") ||
         has(t, "CANNON") || has(t, "PLASMA")) return S_GUN_HEAVY;
     if (has(t, "MACHINE")) return S_MG;
+    /* WC-SPGUN is an energy slug gun, on id 4 as WC-ST120 (it played the laser). */
+    if (has(t, "SLUG") || has(t, "LINEAR") || has(t, "CHAIN") || has(t, "GATLING")) return S_RIFLE;
     if (energy) return S_LASER;
     return S_RIFLE;   /* rifles, hand guns, chain, gatling, slug and linear guns: id 4 */
 }
@@ -470,7 +528,7 @@ static int leg_kind(const acr_gen1_fighter *f) {
     return f->def->drive_walk ? LEG_FOUR : LEG_TWO;
 }
 
-typedef struct { uint8_t on, blast; int32_t travelled; uint16_t age; float p[3]; uint32_t serial; } seen_shot;
+typedef struct { uint8_t on, blast, timed, looping, mine; int32_t travelled; uint16_t age; float p[3]; uint32_t serial; } seen_shot;
 typedef struct {
     int32_t ap;
     uint8_t boosting, state, locked, locks, tones, swinging, swing_frame;
@@ -479,6 +537,7 @@ typedef struct {
     float drive;             /* the drive sound's speed (AC +0x116): toward the ground speed */
     float hard_land_ms;      /* > 0: the hard landing's thud is due at this clock */
     uint8_t anim;            /* the sim's animation and frame last update (footsteps) */
+    uint8_t drive_lands;     /* four legs / caterpillars: the sim's soft-landing count */
     uint16_t anim_frame;
 } was_fighter;
 /* What a listener saw last update (per side with split audio). */
@@ -515,16 +574,20 @@ void sfx_reset(void) {
 #define FADE_NEAR 10000.0f
 #define CUT_FAR 12000.0f      /* explosions (ids 6, 7) carry half as far again */
 #define FADE_FAR 14000.0f
-static void place3d(const float p[3], float gvol, float cut, float fade, float *vol, float *pan) {
+static void place3d_ex(const float p[3], float gvol, float cut, float fade, int floor30, float *vol, float *pan) {
     const float dx = p[0] - g_ear[0], dy = p[1] - g_ear[1], dz = p[2] - g_ear[2];
     const float flat = sqrtf(dx * dx + dy * dy + dz * dz);
     const float d = sqrtf(flat * flat + 650.0f * 650.0f);
     float v = d >= cut ? 0.0f : gvol * (fade - d) / fade;
-    if (v < 30.0f) v = 0.0f;
+    if (floor30 && v < 30.0f) v = 0.0f;
+    if (v < 0.0f) v = 0.0f;
     if (v > 127.0f) v = 127.0f;
     *vol = v / 127.0f;
     /* the engine's right is (cos, 0, -sin) of the facing */
     *pan = flat > 1.0f ? 0.6f * (dx * cosf(g_ear_yaw) - dz * sinf(g_ear_yaw)) / flat : 0.0f;
+}
+static void place3d(const float p[3], float gvol, float cut, float fade, float *vol, float *pan) {
+    place3d_ex(p, gvol, cut, fade, 1, vol, pan);
 }
 
 /* At p, game volume 0-127, pitch offset in 1/16 semitones. */
@@ -546,8 +609,44 @@ static void ac_pos(const acr_gen1_battle *b, int k, float p[3]) {
     p[0] = (float)ac->sx / 64.0f; p[1] = -(float)ac->sy / 64.0f + 106.0f; p[2] = (float)ac->sz / 64.0f;
 }
 
-/* Held-sound keys, one set per fighter. */
-enum { KEY_BOOST = 1, KEY_TURN = 1 + ACR_GEN1_MAX_FIGHTERS, KEY_DRIVE = 1 + 2 * ACR_GEN1_MAX_FIGHTERS };
+/* Held-sound keys, one set per fighter, then one per shot slot. */
+enum { KEY_BOOST = 1, KEY_TURN = 1 + ACR_GEN1_MAX_FIGHTERS, KEY_DRIVE = 1 + 2 * ACR_GEN1_MAX_FIGHTERS,
+       KEY_MISSILE = 1 + 3 * ACR_GEN1_MAX_FIGHTERS };
+
+/* Missile sounds (MoA missile update 0x8008907C; ACG1PLUS
+ * mapping-explosions-missiles.md 3). The motor lighting plays sound 2 (#18)
+ * at 110 (0x80052E70), not the launch; the vertical missile (flight kind 4)
+ * plays it at launch as well. The four a kind-3 missile splits into are
+ * silent there (+0xC2 = 0). While the motor burns, sound 12 (#19, a loop)
+ * is kept playing on each missile (0x80052B18(12, voice by pool slot,
+ * missile, its velocity, 60, 4000, 4300, 0, 500)): volume 60 fading out by
+ * 4,300 (heard to 4,000), no floor at 30, its pitch shifted by the velocity
+ * toward the ear x 500 / 4,096 sixteenths of a semitone. */
+enum { S_MISSILE_LOOP = 19 };
+static int missile_split_child(const acr_gen1_battle *b, const acr_gen1_shot *s) {
+    if (s->owner >= ACR_GEN1_MAX_FIGHTERS) return 0;
+    const acr_gen1_fighter *o = &b->f[s->owner];
+    return s->weapon < o->weapons && s->flight.kind != o->weapon[s->weapon].flight.kind;
+}
+static int missile_burning(const acr_gen1_shot *s) {
+    if (!s->missile || s->age >= s->flight.fuel) return 0;
+    return s->age >= s->ignition || s->flight.kind == 4;
+}
+static void missile_loop(int k, const acr_gen1_shot *s, int on) {
+    const float p[3] = { (float)s->x / 64.0f, -(float)s->y / 64.0f, (float)s->z / 64.0f };
+    float v = 0, pan = 0;
+    int pitch = 0;
+    if (on) {
+        place3d_ex(p, 60.0f, 4000.0f, 4300.0f, 0, &v, &pan);
+        const float d[3] = { g_ear[0] - p[0], g_ear[1] - p[1], g_ear[2] - p[2] };
+        const float l = sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+        if (l > 1.0f) {
+            const float toward = ((float)s->vx * d[0] - (float)s->vy * d[1] + (float)s->vz * d[2]) / 64.0f / l;
+            pitch = (int)(toward * 500.0f / 4096.0f);
+        }
+    }
+    hold_ex(KEY_MISSILE + k, S_MISSILE_LOOP, on && v > 0.0f, v, pan, pitch);
+}
 
 static void update_one(const acr_gen1_battle *b, const sfx_listen *l, uint64_t now_ns);
 
@@ -596,8 +695,14 @@ static void update_one(const acr_gen1_battle *b, const sfx_listen *l, uint64_t n
         const int restarted = g_seen[k].on && s->active &&
             (fresh || s->travelled < g_seen[k].travelled || (s->missile && s->age < g_seen[k].age));
         if (g_seen[k].on && (!s->active || restarted || fresh)) {
-            if (g_seen[k].blast) play_at_ex(S_BIG_EXPLOSION, g_seen[k].p, 70, 0, weight_of(S_BIG_EXPLOSION), 1);
+            if (g_seen[k].blast) play_at_ex(S_BIG_EXPLOSION, g_seen[k].p, g_seen[k].timed ? 127 : 70, 0, weight_of(S_BIG_EXPLOSION), 1);
+            if (g_seen[k].mine) play_at_ex(S_EXPLOSION, g_seen[k].p, 127, 0, weight_of(S_EXPLOSION), 1);   /* a mine's burst: sound 6 at 127 (0x8008D32C) */
             g_seen[k].on = 0;
+        }
+        /* a missile's flight loop: on while its motor burns, off when it ends */
+        if (g_seen[k].looping && (!s->active || !missile_burning(s) || restarted || fresh)) {
+            missile_loop(k, s, 0);
+            g_seen[k].looping = 0;
         }
         if (!primed) { g_seen[k].serial = s->serial; if (!s->active) continue; }
         if (!s->active && !(fresh && s->serial)) continue;
@@ -608,17 +713,36 @@ static void update_one(const acr_gen1_battle *b, const sfx_listen *l, uint64_t n
             const int energy = s->weapon < o->weapons && o->weapon[s->weapon].energy;
             int blast = 0;
             const int n = fire_sound(owner, s->weapon, owner < ACR_GEN1_MAX_FIGHTERS && s->weapon < ACR_GEN1_MAX_WEAPONS ? b->f[owner].weapon[s->weapon].name : NULL, energy, s->missile, &blast);
+            /* Timed shells (WC-GN230, WC-IR24): fired at 120 (cannon fire 0x80082090), and
+             * always a burst, big explosion (7) at 127 (shell update 0x80089BF4). */
+            const int timed = !s->missile && s->owner < ACR_GEN1_MAX_FIGHTERS && s->weapon < o->weapons && o->weapon[s->weapon].timed;
+            if (timed) blast = 1;
+            const float fire_vol = timed ? 120.0f : 110.0f;
             g_seen[k].serial = s->serial;
             if (!s->active) {                       /* came and went unseen */
                 float m[3] = { p[0], p[1], p[2] };
                 if (s->owner < ACR_GEN1_MAX_FIGHTERS) ac_pos(b, owner, m);
-                play_at(n, m, 110);
-                if (blast) play_at_ex(S_BIG_EXPLOSION, p, 70, 0, weight_of(S_BIG_EXPLOSION), 1);
+                play_at(n, m, fire_vol);
+                if (blast) play_at_ex(S_BIG_EXPLOSION, p, timed ? 127 : 70, 0, weight_of(S_BIG_EXPLOSION), 1);
                 continue;
             }
             g_seen[k].on = 1;
             g_seen[k].blast = (uint8_t)blast;
-            play_at(n, p, 110);
+            g_seen[k].timed = (uint8_t)timed;
+            g_seen[k].mine = s->mine;
+            /* fighters' missiles sound when the motor lights (below), the
+             * vertical missile at launch too; units' missiles at launch */
+            if (!s->missile || s->owner >= ACR_GEN1_MAX_FIGHTERS || s->flight.kind == 4) play_at(n, p, fire_vol);
+            if (s->missile && s->owner < ACR_GEN1_MAX_FIGHTERS && !missile_split_child(b, s) &&
+                s->age >= s->ignition)
+                play_at(S_MISSILE, p, 110);        /* lit already when first seen */
+        } else if (s->missile && s->owner < ACR_GEN1_MAX_FIGHTERS && !missile_split_child(b, s) &&
+                   g_seen[k].age < s->ignition && s->age >= s->ignition) {
+            play_at(S_MISSILE, p, 110);            /* the motor lights */
+        }
+        if (s->missile && missile_burning(s)) {
+            missile_loop(k, s, 1);
+            g_seen[k].looping = 1;
         }
         g_seen[k].travelled = s->travelled;
         g_seen[k].age = s->age;
@@ -663,6 +787,9 @@ static void update_one(const acr_gen1_battle *b, const sfx_listen *l, uint64_t n
             /* Landing: soft (state 0x60, 0x80084834) plays sound 14 (#13)
              * at 60 on touching down; hard (0x61, 0x80084C20) plays sound 5
              * (#12, a deep thud) at 80 on frame 2 of the kneel. */
+            /* Four legs / caterpillars land soft without the landing state
+             * (no recovery): the same sound 14 at 60. */
+            if (ac->drive_lands != g_was[k].drive_lands) play_at(S_LANDING, p, 60);
             if (ac->state == ACR_GEN1_LANDING && g_was[k].state != ACR_GEN1_LANDING) {
                 if (ac->landing_soft) play_at(S_LANDING, p, 60);
                 else g_was[k].hard_land_ms = g_clock_ms + 2.0f * TICK_MS;
@@ -756,6 +883,7 @@ static void update_one(const acr_gen1_battle *b, const sfx_listen *l, uint64_t n
         g_was[k].ap = f->ap;
         g_was[k].boosting = (uint8_t)boosting;
         g_was[k].state = ac->state;
+        g_was[k].drive_lands = ac->drive_lands;
         g_was[k].locked = f->locked;
         g_was[k].locks = f->locks;
         g_was[k].tones = f->tones;

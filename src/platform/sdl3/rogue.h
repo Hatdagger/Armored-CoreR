@@ -15,7 +15,9 @@ typedef enum rogue_command {
     RC_GARAGE,      /* open the run's garage (assembly only) */
     RC_LEAVE,       /* back to the main garage menu */
     RC_NETWORK,     /* co-op: open NETWORK with ROGUE ARENA CO-OP picked */
-    RC_NET_CLOSE    /* online co-op is over: close the link */
+    RC_NET_CLOSE,   /* online co-op is over: close the link */
+    RC_COOP_OFFER,  /* CO-OP picked with a hub partner there: offer it to them (main.c's invite) */
+    RC_COOP_CANCEL  /* ... B on the waiting box: the offer is withdrawn */
 } rogue_command;
 
 typedef struct rogue_fight {
@@ -31,6 +33,7 @@ typedef struct rogue_fight {
     int humans;                        /* 0 or 1 solo / the Arena, 2 co-op */
     int fighters;                      /* co-op: 4 against a pair, 2 the duel */
     char name[4][48];
+    uint32_t emblem[4];                /* each AC's shoulder emblem (texture, 0 none) */
     /* Online co-op (online 1): this PC's player (0 host, 1 guest), the
      * fight's random seed (the host's), the input delay. The fight runs on
      * rollback, the pair's pilots inside the match. */
@@ -48,15 +51,28 @@ typedef struct rogue_fight {
 typedef void (*rogue_ac_drawer)(const int parts[SLOT_COUNT], const uint8_t colours[4][3], float x, float y,
                                 float w, float h, float frac, float yaw, int lying, float shade);
 void rogue_set_ac_drawer(rogue_ac_drawer fn);
+/* main.c draws one part turning (the garage's part models) for the
+ * preparation's preview pane, on the HUD grid. */
+typedef void (*rogue_part_drawer)(int cat, int index, float x, float y, float w, float h);
+void rogue_set_part_drawer(rogue_part_drawer fn);
 
 /* Reads the opponents and part info from the import. 0 = the import has
  * no arena opponents yet (an older import: re-import the disc). */
 int rogue_init(const char *import_dir, const acr_gen1_catalog *cat,
                char names[ACR_GEN1_CAT_COUNT][ACR_GEN1_PART_MAX][24]);
+/* Whose solo run it is: the save file in use (its path). Call before
+ * rogue_open / rogue_open_coop. Each save has its own solo run; the co-op
+ * run is one for the PC (owner, 2026-12-02). */
+void rogue_set_save(const char *save_path);
 /* From the garage's ROGUE ARENA: the start menu. Names for a new run. */
 void rogue_open(const char *pilot, const char *ac);
-/* Straight into CO-OP (MULTIPLAYER > SPLIT SCREEN > CO-OP). */
+/* Straight into CO-OP (the partner said READY to the offer). */
 void rogue_open_coop(const char *pilot, const char *ac);
+/* A hub partner is there (multiplayer step 6; two hubs on this PC): CO-OP
+ * on the SOLO / CO-OP screen offers the run to them (RC_COOP_OFFER) and
+ * shows the waiting box until rogue_partner_wait(0) or B (RC_COOP_CANCEL). */
+void rogue_set_partner(int on);
+void rogue_partner_wait(int on);
 rogue_command rogue_input(garage_action a);
 /* Draws the current screen on the HUD grid (480 high, `hud_w` wide). */
 void rogue_draw(float hud_w, int elapsed_ms);
@@ -79,6 +95,15 @@ void rogue_coop_fight_over(int result, int p1_down, int p2_down);
  * ROGUE ARENA CO-OP picked; the co-op screens take it from here (the host
  * keeps the run). main.c keeps the link and closes it on RC_NET_CLOSE. */
 void rogue_coop_online_begin(net_link *link, const net_match_info *info);
+/* The same from a hub link (multiplayer step 6): `picker` (this PC offered
+ * it) keeps the run and is its player 1, whichever side of the link they
+ * are. Leaving tells the partner, who leaves too; RC_NET_CLOSE then means
+ * "back to the hubs" and main.c keeps the link. rogue_coop_net_why() is
+ * the line to show there. rogue_coop_net_tell_left: the picker could not
+ * open the run (they had left the screen): the partner's side ends. */
+void rogue_coop_hub_begin(net_link *link, const net_match_info *info, int picker);
+const char *rogue_coop_net_why(void);
+void rogue_coop_net_tell_left(net_link *link);
 /* Once a frame while the co-op screens or an online co-op fight are on:
  * messages, the connection, timers. RC_FIGHT starts the fight in
  * rogue_fight_info(); RC_NET_CLOSE ends the online session. */

@@ -4,7 +4,8 @@
 
 /* The records, each one byte and what follows it (docs/REPLAYS.md):
  *   0x00-0x7F          that many + 1 steps with the pads as they stand
- *   0x80 + track, pad  the track's pad from the next step on (3 bytes)
+ *   0x80 + track, pad  the track's pad from the next step on (7 bytes;
+ *                      3 in format 1 files, the buttons alone)
  *   0xC0, hash         a check: the fight's hash after the steps so far
  *   0xFE, ...          the end: steps, hash, result, rounds, wins x 2,
  *                      then a hash of every record byte before it */
@@ -12,8 +13,8 @@
 #define OP_PAD      0x80u
 #define OP_CHECK    0xC0u
 #define OP_END      0xFEu
-#define PAD_BYTES   3u
-#define PAD_MASK    0xFFFFFFu
+#define PAD_BYTES   ((uint32_t)ACR_RB_PAD_BYTES)   /* what this build writes */
+#define PAD_BYTES_1 3u                             /* format 1 files */
 #define END_BYTES   17u            /* the end record, whole */
 #define END_SEALED  13u            /* its bytes that the last hash covers */
 #define FNV_START   2166136261u
@@ -105,13 +106,13 @@ void acr_replay_rec_step(acr_replay_rec *rec, const acr_rb_pad pads[]) {
     if (rec->failed || rec->ended) return;
     if (rec->steps >= STEPS_MAX) { rec->failed = 1; return; }
     for (unsigned t = 0; t < rec->info.tracks; ++t) {
-        const acr_rb_pad p = pads[t] & PAD_MASK;
+        const acr_rb_pad p = pads[t] & (((acr_rb_pad)1 << (8 * PAD_BYTES)) - 1u);
         if (p == rec->pad[t]) continue;
         write_run(rec);
         uint8_t *o = room(rec, 1u + PAD_BYTES);
         if (!o) return;
         o[0] = (uint8_t)(OP_PAD + t);
-        o[1] = (uint8_t)p; o[2] = (uint8_t)(p >> 8); o[3] = (uint8_t)(p >> 16);
+        acr_rb_pad_put(o + 1, p);
         rec->stream_hash = fnv(rec->stream_hash, o, 1u + PAD_BYTES);
         rec->pad[t] = p;
     }
@@ -228,7 +229,7 @@ uint32_t acr_replay_rec_end_rollback(acr_replay_rec *rec, acr_rb *rb) {
 /* Through the records from `pos` on, once: nothing unknown, the step count
  * and the last hash right. A record cut short by the end of the bytes is
  * where a replay that was never closed (or hasn't all arrived) stops. */
-static int scan(const uint8_t *data, uint32_t len, uint32_t tracks, uint32_t first, uint32_t *pos_io,
+static int scan(const uint8_t *data, uint32_t len, uint32_t tracks, uint32_t pad_bytes, uint32_t first, uint32_t *pos_io,
                 uint32_t *steps_io, acr_replay_end *end, int *complete) {
     uint32_t pos = *pos_io, steps = *steps_io;
     while (pos < len) {
@@ -238,8 +239,8 @@ static int scan(const uint8_t *data, uint32_t len, uint32_t tracks, uint32_t fir
             steps += op + 1u;
             pos += 1u;
         } else if (op >= OP_PAD && op < OP_PAD + tracks) {
-            if (left < 1u + PAD_BYTES) break;
-            pos += 1u + PAD_BYTES;
+            if (left < 1u + pad_bytes) break;
+            pos += 1u + pad_bytes;
         } else if (op == OP_CHECK) {
             if (left < 5u) break;
             pos += 5u;
@@ -269,8 +270,9 @@ int acr_replay_open(acr_replay_reader *rd, const uint8_t *data, uint32_t len) {
     if (!data || len < ACR_REPLAY_HEADER || memcmp(data, "ACRP", 4) != 0) return ACR_REPLAY_NOT_A_REPLAY;
     if (data[4] > ACR_REPLAY_FORMAT) return ACR_REPLAY_NEWER_FORMAT;
     const uint32_t setup_len = get16(data + 24);
+    const uint32_t pad_bytes = data[4] == 1 ? PAD_BYTES_1 : PAD_BYTES;
     if (data[4] == 0 || data[5] > ACR_REPLAY_BATTLE || data[6] < 1 || data[6] > ACR_REPLAY_TRACKS ||
-        data[7] != PAD_BYTES || setup_len > ACR_REPLAY_SETUP_MAX || len - ACR_REPLAY_HEADER < setup_len)
+        data[7] != pad_bytes || setup_len > ACR_REPLAY_SETUP_MAX || len - ACR_REPLAY_HEADER < setup_len)
         return ACR_REPLAY_DAMAGED;
     if (fnv(fnv(FNV_START, data, 28), data + ACR_REPLAY_HEADER, setup_len) != get32(data + 28)) return ACR_REPLAY_DAMAGED;
 
@@ -279,9 +281,10 @@ int acr_replay_open(acr_replay_reader *rd, const uint8_t *data, uint32_t len) {
     acr_replay_end end;
     int complete = 0;
     memset(&end, 0, sizeof end);
-    const int err = scan(data, len, data[6], first, &pos, &steps, &end, &complete);
+    const int err = scan(data, len, data[6], pad_bytes, first, &pos, &steps, &end, &complete);
     if (err != ACR_REPLAY_OK) return err;
     rd->data = data;
+    rd->pad_bytes = (uint8_t)pad_bytes;
     rd->first = first;
     rd->last = pos;
     rd->info.kind = data[5];
@@ -307,7 +310,7 @@ int acr_replay_grow(acr_replay_reader *rd, const uint8_t *data, uint32_t len) {
         acr_replay_end end;
         int complete = 0;
         memset(&end, 0, sizeof end);
-        const int err = scan(data, len, rd->info.tracks, rd->first, &pos, &steps, &end, &complete);
+        const int err = scan(data, len, rd->info.tracks, rd->pad_bytes, rd->first, &pos, &steps, &end, &complete);
         if (err != ACR_REPLAY_OK) return err;
         rd->last = pos;
         rd->steps = steps;
@@ -354,8 +357,10 @@ int acr_replay_next(acr_replay_reader *rd, acr_rb_pad pads[], uint32_t *hash) {
             return ACR_REPLAY_EV_CHECK;
         } else if (op >= OP_PAD && op < OP_PAD + ACR_REPLAY_TRACKS) {
             const uint8_t *p = rd->data + rd->pos + 1;
-            rd->pad[op - OP_PAD] = (acr_rb_pad)p[0] | (acr_rb_pad)p[1] << 8 | (acr_rb_pad)p[2] << 16;
-            rd->pos += 1u + PAD_BYTES;
+            acr_rb_pad v = 0;
+            for (uint32_t i = 0; i < rd->pad_bytes; ++i) v |= (acr_rb_pad)p[i] << (8 * i);
+            rd->pad[op - OP_PAD] = v;
+            rd->pos += 1u + rd->pad_bytes;
         } else {
             return ACR_REPLAY_EV_END;
         }

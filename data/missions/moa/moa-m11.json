@@ -1,0 +1,266 @@
+{
+ "format": "acg1-mission-spec/1",
+ "game": "moa",
+ "slot": 11,
+ "name": "Attack Terrorists",
+ "detail": "full",
+ "data": "moa-m11.json",
+ "module": {
+  "every_tick": "0x800A1FB8",
+  "init": "0x800A1FA8 (stub)",
+  "event": "0x800A1FB0 (stub)",
+  "results": "0x800A1FA0 (stub)",
+  "on_destroy": "0x800A1FA0 (stub)",
+  "map_setup": "0x800A1FA0 (stub)"
+ },
+ "player": {
+  "start": {
+   "placement": 0,
+   "src": "guess"
+  }
+ },
+ "units": [
+  {
+   "type": 1,
+   "kind": "enemy-ac",
+   "role": "target",
+   "name": "Goldy",
+   "pilot": "Ideal",
+   "rules": "enemy-ac.md §12",
+   "note": "placement 4 (flags 0xC0: the hook makes it). Handler 0x800A1B00: team word 0x102, record 0x800A87D8, the library's four-legs set-up 0x800A878C, then per tick = the library's plain 0x800A5A70. That this one is Goldy (arena rank 28) and not Super Bow: its record carries the arena Goldy's weapons (the weapon arms' gun, a 3-lock launcher, no blade), and cutscene 0 looks at placement 4 while line 95, spoken by Ideal, is up (chat 4j; the outline had the ranks the other way round)",
+   "brain": "0x800A87D8",
+   "ac": {"record_offset": "0x7A08", "model": 210, "team": 2, "team_word": "0x102", "state": "glider", "waypoint_group": 0, "fly_height_range": 0, "fly_height_from": "target height", "src": "enemy-ac.md"}
+  },
+  {
+   "type": 2,
+   "kind": "enemy-ac",
+   "role": "target",
+   "name": "Super Bow",
+   "pilot": "Superb Hunter",
+   "rules": "enemy-ac.md §12",
+   "note": "placement 5 (flags 0xC0). Handler 0x800A1B44: the same as type 1 with record 0x800A8D1C. Arena rank 24: its record carries the arena Super Bow's weapons (a hand gun, a 4-lock launcher, an energy cannon, and a blade whose reach is 0, so it never swings)",
+   "brain": "0x800A8D1C",
+   "ac": {"record_offset": "0x7F4C", "model": 211, "team": 2, "team_word": "0x102", "state": "glider", "waypoint_group": 0, "fly_height_range": 0, "fly_height_from": "target height", "src": "enemy-ac.md"}
+  }
+ ],
+ "gimmicks": [
+  {
+   "sections": [
+    50,
+    51,
+    52,
+    53,
+    54,
+    55,
+    56,
+    57,
+    59,
+    60,
+    61,
+    62,
+    63
+   ],
+   "kind": "breakable",
+   "src": "code+data",
+   "note": "13 breakable structures on the construction site (section type 0x30), 5,000 each, no stored event and no wreck: a broken one is removed. Their handler 0 (set-up 0x800A1E94, messages 0x800A1C84, breaking 0x800A1B88) is the same code, instruction for instruction, as mission 12's handler 0 (0x800A3B0C / 0x800A38FC / 0x800A3800) and mission 2's handler 1 (0x800A2708). The mission's hook never looks at them. Sight lines pass them (mission-spec.md 3.10)"
+  }
+ ],
+ "points": [
+  {
+   "point": 0,
+   "role": "marker",
+   "src": "data",
+   "note": "class 253, beside the two ACs: cutscene 0's camera is put here (camera track: 1001 8000 0)"
+  }
+ ],
+ "objectives": [
+  {
+   "id": "both",
+   "text": "Destroy Goldy and Super Bow",
+   "done_when": {
+    "destroyed": [
+     4,
+     5
+    ]
+   }
+  }
+ ],
+ "fail": [],
+ "events": [
+  {
+   "id": "intro",
+   "when": {
+    "ticks_after_load": 0
+   },
+   "once": true,
+   "src": "code",
+   "note": "0x800A1FF4: the state word 0x800A9264 is -2 in the file. Both ACs are made first (0x8007ECEC, unless their record byte is already 1), then their five routines (object +0x54 ... +0x64) are cleared (0x800A1ECC), so they stand still while cutscene 0 films them. After the cutscene each one's type handler is run again (0x800A1F24), which gives it its brain back. Then the state word is -1",
+   "do": [
+    {
+     "spawn": [
+      4,
+      5
+     ]
+    },
+    {
+     "cutscene": 0,
+     "flags": [
+      "camera_behind_player_after"
+     ],
+     "code": "0x800"
+    },
+    {
+     "note": "clear byte 0x801EAA28 and copy the camera's position / angles (0x801BB590 ...) into 0x801EAA28 +0x1C ... +0x28, as mission 1's intro does"
+    }
+   ]
+  },
+  {
+   "id": "start",
+   "when": {
+    "after_event": "intro"
+   },
+   "src": "code",
+   "do": [
+    {
+     "note": "engine start sequence (spec §3.1), called every tick from 0x800A20A8"
+    }
+   ]
+  },
+  {
+   "id": "line55",
+   "when": {
+    "ticks_after_control": 9
+   },
+   "once": true,
+   "src": "code",
+   "note": "0x800A20B0-0x800A2170. On the pass where the start sequence releases the player (state word -1 and M+0x12 = 0, tested after the start sequence call) the state word becomes 500; it loses 1 on that pass and on every pass after it. Lines 55, 56, 57 and 58 are shown when it reads 490, 370, 250 and 130: 9, 129, 249 and 369 passes after the release. After line 58 the word is -3. All four are Lana's (two ACs, who they are, four legs, take one at a time)",
+   "do": [
+    {
+     "message": 55
+    }
+   ]
+  },
+  {
+   "id": "line56",
+   "when": {
+    "ticks_after_control": 129
+   },
+   "once": true,
+   "src": "code",
+   "do": [
+    {
+     "message": 56
+    }
+   ]
+  },
+  {
+   "id": "line57",
+   "when": {
+    "ticks_after_control": 249
+   },
+   "once": true,
+   "src": "code",
+   "do": [
+    {
+     "message": 57
+    }
+   ]
+  },
+  {
+   "id": "line58",
+   "when": {
+    "ticks_after_control": 369
+   },
+   "once": true,
+   "src": "code",
+   "do": [
+    {
+     "message": 58
+    }
+   ]
+  },
+  {
+   "id": "win",
+   "when": {
+    "destroyed": [
+     4,
+     5
+    ]
+   },
+   "once": true,
+   "src": "code",
+   "note": "0x800A2178-0x800A21F0: both record bytes are 3. Only then are the two Ravens marked beaten, both on that pass (0x800907D0 with 24, then 28): destroying one of them and then failing marks neither. The outline had one mark per AC. Rank 24 is Super Bow and rank 28 Goldy (the arena's own roster on the disc)",
+   "do": [
+    {
+     "raven_beaten": 24
+    },
+    {
+     "raven_beaten": 28
+    },
+    {
+     "message": 153,
+     "box": 200
+    },
+    {
+     "end": "complete",
+     "code": "0x80"
+    }
+   ]
+  }
+ ],
+ "cutscenes": [
+  {
+   "n": 0,
+   "ticks": 300,
+   "tracks": "camera, 2 general",
+   "takes": [],
+   "played_by": "intro",
+   "radio": [
+    {
+     "tick": 20,
+     "line": 95
+    },
+    {
+     "tick": 160,
+     "line": 96
+    }
+   ],
+   "note": "One shot of the two ACs from point 0. Its second track starts at placement 4's place and from tick 60 moves to placement 5's (1001 8001 4, wait 60, key 0 8001 5, waits 180 and 60): taken as what the camera looks at (guess). Line 95 is Ideal's (Goldy's pilot), line 96 Superb Hunter's (Super Bow's). It takes no placement and commands no section. An engine that skips it must show lines 95 and 96"
+  }
+ ],
+ "effects": [],
+ "raven": [
+  {
+   "placement": 4,
+   "arena_rank": 28,
+   "name": "Goldy"
+  },
+  {
+   "placement": 5,
+   "arena_rank": 24,
+   "name": "Super Bow"
+  }
+ ],
+ "results": {
+  "extra_lines": null
+ },
+ "after": {
+  "next_mission": null
+ },
+ "unsure": [
+  "Player start: placement 0 (guess, as on every mission; live test 80).",
+  "How the two ACs move: the four-legs state routine (0x800A7940 here, 878 instructions) and the movement routines it installs are not read line by line. enemy-ac.md §5 has the command set, §12 the routine map. To be read while the player is built.",
+  "The handlers put the plain per-tick routine (0x800A5A70) over the one the four-legs set-up installs (0x800A86F8 = the plain one, then a sound whose loudness follows object +0x12A). So these two run without that sound; what the sound is (their running noise: guess) was not followed.",
+  "Cutscene 0: which track is the camera's aim, and what its command 1000 1 does (not read in the interpreter 0x80091D88).",
+  "Placement flag 0x80 (both ACs carry 0xC0): meaning not read.",
+  "This map has no area boxes (the module has no point handlers), so it cannot end out of area."
+ ],
+ "src": {
+  "objectives": "code",
+  "events": "code",
+  "units": "code + data (the arena roster for who is who)",
+  "gimmicks": "code + data",
+  "cutscenes": "data",
+  "player": "guess"
+ }
+}

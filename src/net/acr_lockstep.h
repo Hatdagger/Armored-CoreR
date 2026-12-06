@@ -40,7 +40,11 @@
 #define ACR_LS_HASH_EVERY  60    /* steps between desync checks (1 s at 60) */
 #define ACR_LS_HASHES      8
 #define ACR_LS_PADS_MAX    32    /* pads of one player in one packet */
-#define ACR_LS_PACKET_MAX  352
+/* header 22, 4 a player for what it lacks, then up to 3 players' pads,
+ * each 6 + 32 x 7 bytes (was 352 with 3-byte pads). Over the SDL link's
+ * 256-byte packets: raise its PKT_MAX or lower ACR_LS_PADS_MAX when
+ * lockstep is put on the link. */
+#define ACR_LS_PACKET_MAX  (22 + ACR_LS_PLAYERS * 4 + (ACR_LS_PLAYERS - 1) * (6 + ACR_LS_PADS_MAX * ACR_RB_PAD_BYTES))
 
 typedef struct acr_ls {
     int players;                          /* machines in the match: 2..ACR_LS_PLAYERS */

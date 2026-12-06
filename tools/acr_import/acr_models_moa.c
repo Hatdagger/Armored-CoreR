@@ -7,6 +7,7 @@
  * use x right, y up, z back: (x, -y, -z), a half turn about x, so faces keep
  * their winding. Rig and animation files keep the game's own numbers. */
 #include "acr_models_moa.h"
+#include "acr_moa_region.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -15,13 +16,18 @@
 #ifdef _WIN32
 #include <direct.h>
 #define acr_mkdir(p) _mkdir(p)
+#define acr_rmdir(p) _rmdir(p)
 #else
+#include <unistd.h>
+#define acr_rmdir(p) rmdir(p)
 #include <sys/stat.h>
 #define acr_mkdir(p) mkdir((p), 0755)
 #endif
 
-#define MENU_BASE   0x80050DD8u
-#define SET_TABLE   0x800D4A64u   /* 12 bytes: core, 3 pad, ptr arms list, ptr legs list */
+/* The menu module's load address and the body-set table, for the disc
+ * imported (2026-12-04: Japanese disc 0x80050DF8, table 0x1290 lower). */
+#define MENU_BASE   (acr_moa_info()->engine_base)
+#define SET_TABLE_AT acr_moa_off(206, 0x800D4A64u - 0x80050DD8u)   /* 12 bytes: core, 3 pad, ptr arms list, ptr legs list */
 #define SET_COUNT   72u
 #define MAX_NODES   64u
 #define MAX_SLOTS   32u
@@ -358,7 +364,7 @@ static unsigned mesh_pieces(const uint8_t *m, size_t size) {
 static int load_set(set_info *s, const uint8_t *menu, size_t menu_size, const char *unpacked,
                     unsigned id) {
     memset(s, 0, sizeof *s);
-    const uint8_t *e = menu + (SET_TABLE - MENU_BASE) + 12 * id;
+    const uint8_t *e = menu + SET_TABLE_AT + 12 * id;
     s->core = e[0];
     read_list(menu, menu_size, u32(e + 4), s->arms, &s->n_arms, sizeof s->arms);
     read_list(menu, menu_size, u32(e + 8), s->legs, &s->n_legs, sizeof s->legs);
@@ -423,6 +429,23 @@ static int parse_tim(const uint8_t *d, size_t n, tim_info *t) {
     if (q + bl > n || (size_t)t->w * 2 * t->h + 12 > bl) return 0;
     t->pix = d + q + 12;
     return 1;
+}
+
+/* Bytes the TIM at d takes (0 if it isn't one), so the next one in an
+ * archive entry can be found: a blade's WEL_T entry holds a small texture
+ * first and the garage model's own after it. */
+static size_t tim_size(const uint8_t *d, size_t n) {
+    if (n < 20 || u32(d) != 0x10) return 0;
+    size_t q = 8;
+    if (u32(d + 4) & 8) {
+        const uint32_t bl = u32(d + q);
+        if (bl < 12 || q + bl > n) return 0;
+        q += bl;
+    }
+    if (q + 12 > n) return 0;
+    const uint32_t bl = u32(d + q);
+    if (bl < 12 || q + bl > n) return 0;
+    return q + bl;
 }
 
 static uint8_t *read_tex_entry(const char *unpacked, const char *archive, unsigned entry,
@@ -551,12 +574,47 @@ static int write_part_mesh(out_ctx *c, const cat_info *cat, unsigned index, cons
         FILE *f = fopen(path, "wb");
         if (!f) return 0;
         fprintf(f, "# Master of Arena %s %02u, piece %u, imported from your disc by acr-import.\n"
-                   "# Joint space, x right, y up, z back (game units).\nmtllib part.mtl\no piece%u\n",
+                   "# Joint space, x right, y up, z back (game units). (points v2)\nmtllib part.mtl\no piece%u\n",
                 cat->name, index, pc, pc);
         for (uint32_t i = 0; i < nv; ++i) {
             const uint8_t *v = m + 0x18 + vt + 8 * i;
             fprintf(f, "v %d %d %d\n", s16(v) + offset[pc][0], -(s16(v + 2) + offset[pc][1]),
                     -(s16(v + 4) + offset[pc][2]));
+        }
+        /* Missile launch tubes (2026-12-02): the launch (VS 0x800815A4 ->
+         * 0x8005A8D4) reads tube n from the piece's point list (the record's
+         * 7th word): base at list + 8 + 32n, tip at list + 24 + 32n. In the
+         * vertices' own space, so the game poses them as it draws (the
+         * selected launcher's raise, aim tables 1 / 2, included). Back units'
+         * piece 0 and the weapon arms' forearms (pieces 0, 4); up to 3. */
+        /* 2026-12-03 ("points v2"): guns fire from the same lists (gun fire
+         * 0x80080DF4 -> 0x80078888: pair n = the barrel's start and a point
+         * ahead of it), so hand weapons' pieces carry them too. */
+        if (((cat->role == ACR_MOA_BACK_LEFT || cat->role == ACR_MOA_BACK_RIGHT) && pc == 0) ||
+            cat->role == ACR_MOA_ARMS || cat->role == ACR_MOA_HAND) {   /* (AW-R/4's are in pieces 2 / 6) */
+            const size_t list = 0x18 + (size_t)u32(m + ob + 24);
+            for (unsigned n = 0; n < 3 && list + 24 + 32 * (size_t)n + 6 <= size; ++n) {
+                const uint8_t *b = m + list + 8 + 32 * n, *t = m + list + 24 + 32 * n;
+                int ok = 1;
+                for (int k = 0; k < 3; ++k) ok &= abs(s16(b + 2 * k)) <= 2000 && abs(s16(t + 2 * k)) <= 2000;
+                if (!ok || (s16(b) == s16(t) && s16(b + 2) == s16(t + 2) && s16(b + 4) == s16(t + 4))) break;
+                fprintf(f, "#tube %d %d %d %d %d %d\n", s16(b) + offset[pc][0], -(s16(b + 2) + offset[pc][1]),
+                        -(s16(b + 4) + offset[pc][2]), s16(t) + offset[pc][0], -(s16(t + 2) + offset[pc][1]),
+                        -(s16(t + 4) + offset[pc][2]));
+            }
+        }
+        /* The missile interceptor's muzzle (2026-12-02): VS 0x800829E4 ->
+         * 0x80078888(layout bytes 0 / 1) -> 0x8005A8D4 reads point 1 of the
+         * core's point list (layout byte 1 = record 21 / 15 / 23 = the core,
+         * slot 1 from the top; byte 0 = joint 1, the core's). */
+        if (cat->role == ACR_MOA_CORE && pc == 0) {
+            const size_t list = 0x18 + (size_t)u32(m + ob + 24);
+            if (list + 8 + 6 <= size) {
+                const uint8_t *q = m + list + 8;
+                if (abs(s16(q)) <= 2000 && abs(s16(q + 2)) <= 2000 && abs(s16(q + 4)) <= 2000)
+                    fprintf(f, "#intercept %d %d %d\n", s16(q) + offset[pc][0], -(s16(q + 2) + offset[pc][1]),
+                            -(s16(q + 4) + offset[pc][2]));
+            }
         }
         for (uint32_t i = 0; i < nn; ++i) {
             const uint8_t *v = m + 0x18 + nt + 8 * i;
@@ -691,6 +749,151 @@ static int write_texture(out_ctx *c, const cat_info *cat, unsigned index, const 
     return ok;
 }
 
+/* Back-unit variants (2026-12-01). Each set file holds its own copy of every
+ * back unit, built for that set's skeleton: four-legged and caterpillar sets
+ * have the cannons modelled lying forward, where the two-legged sets have
+ * them standing up (the owner's MoA videos: a quad's grenade launcher sits
+ * level over the shoulder until it's selected). The default copy comes from
+ * the first set that has the part; sets whose copy differs get their own
+ * folder (set-NN, named after the first set that uses it), and part.toml maps
+ * each such set to it ("variant_NN = \"set-MM\""). Sets that match the default
+ * aren't listed. */
+static int same_file(const char *a, const char *b) {
+    size_t na = 0, nb = 0;
+    uint8_t *da = read_all(a, &na), *db = read_all(b, &nb);
+    const int same = da && db && na == nb && !memcmp(da, db, na);
+    free(da); free(db);
+    return same;
+}
+
+/* Pieces of `index` as set `s` holds it, written to `dir`: OBJ files, part.mtl
+ * (texture paths one folder further down, `up` = 1) and the bind joints. */
+static int write_set_pieces(out_ctx *c, const cat_info *cat, unsigned index, const set_info *s,
+                            const uint8_t *m, size_t size, const char *dir, int up,
+                            unsigned *pieces_out, int nodes[16], int offset[16][3], unsigned *semi) {
+    const unsigned pieces = mesh_pieces(m, size);
+    int ok = pieces > 0 && pieces <= 16 && 0x18 + 28 * (size_t)pieces * 3 <= size;
+    memset(offset, 0, sizeof(int[16][3]));
+    for (unsigned p = 0; ok && p < pieces; ++p) {
+        nodes[p] = piece_node(s, cat->role, p);
+        if (nodes[p] < 0 || !s->has_pos[nodes[p]]) { ok = 0; break; }
+        memcpy(offset[p], s->pos[nodes[p]], sizeof offset[p]);   /* pivot = minus the joint */
+    }
+    if (ok) ok = make_dirs(dir) && write_part_mesh(c, cat, index, m, size, dir, offset, semi);
+    if (ok && up) {   /* textures live in the part's own folder, one up */
+        char path[1400];
+        snprintf(path, sizeof path, "%s/part.mtl", dir);
+        size_t n = 0;
+        uint8_t *t = read_all(path, &n);
+        FILE *f = t ? fopen(path, "wb") : NULL;
+        ok = f != NULL;
+        for (size_t i = 0; ok && i < n; ) {
+            size_t e = i;
+            while (e < n && t[e] != '\n') ++e;
+            if (e - i > 7 && !memcmp(t + i, "map_Kd ", 7)) {
+                fwrite("map_Kd ../", 1, 10, f);
+                fwrite(t + i + 7, 1, e - i - 7, f);
+            } else fwrite(t + i, 1, e - i, f);
+            if (e < n) fputc('\n', f);
+            i = e + 1;
+        }
+        if (f) ok = fclose(f) == 0 && ok;
+        free(t);
+    }
+    *pieces_out = pieces;
+    return ok;
+}
+
+static void remove_pieces(const char *dir, unsigned pieces) {
+    char path[1400];
+    for (unsigned p = 0; p < pieces; ++p) {
+        snprintf(path, sizeof path, "%s/piece%u.obj", dir, p);
+        remove(path);
+    }
+    snprintf(path, sizeof path, "%s/part.mtl", dir);
+    remove(path);
+    acr_rmdir(dir);
+}
+
+/* Same pieces (geometry and joints) in folders a and b? */
+static int same_pieces(const char *a, int ja[16][3], const char *b, int jb[16][3], unsigned pieces) {
+    char pa[1400], pb[1400];
+    for (unsigned p = 0; p < pieces; ++p) {
+        snprintf(pa, sizeof pa, "%s/piece%u.obj", a, p);
+        snprintf(pb, sizeof pb, "%s/piece%u.obj", b, p);
+        if (!same_file(pa, pb) || memcmp(ja[p], jb[p], sizeof ja[p])) return 0;
+    }
+    return 1;
+}
+
+#define MAX_VARIANTS 16
+typedef struct part_variants {
+    unsigned n;
+    int first[MAX_VARIANTS];                 /* first set using each variant: its folder name */
+    int joint[MAX_VARIANTS][16][3];
+    int nodes[MAX_VARIANTS][16];
+    signed char of_set[SET_COUNT];           /* variant per set, -1 = the default */
+} part_variants;
+
+static int export_variants(out_ctx *c, const cat_info *cat, unsigned index, const set_info *sets, int src,
+                           const char *dir, unsigned pieces, int joint[16][3], part_variants *v) {
+    memset(v, 0, sizeof *v);
+    memset(v->of_set, -1, sizeof v->of_set);
+    char scratch[1300];
+    snprintf(scratch, sizeof scratch, "%s/.variant-scratch", dir);
+    int ok = 1;
+    for (unsigned s = 0; ok && s < SET_COUNT; ++s) {
+        if ((int)s == src || !sets[s].anim) continue;
+        size_t n;
+        uint8_t *m = read_entry(c->unpacked, s, cat->entry + index, &n);
+        if (!m) continue;
+        unsigned pc = 0, semi = 0;
+        int nodes[16], off[16][3];
+        if (!write_set_pieces(c, cat, index, &sets[s], m, n, scratch, 1, &pc, nodes, off, &semi) || pc != pieces) {
+            free(m);
+            continue;   /* a copy this set can't draw: it keeps the default */
+        }
+        int jt[16][3];
+        for (unsigned p = 0; p < pc; ++p) for (int k = 0; k < 3; ++k) jt[p][k] = -off[p][k];
+        int which = same_pieces(scratch, jt, dir, joint, pc) ? -1 : -2;
+        for (unsigned k = 0; which == -2 && k < v->n; ++k) {
+            char vd[1300];
+            snprintf(vd, sizeof vd, "%s/set-%02d", dir, v->first[k]);
+            if (same_pieces(scratch, jt, vd, v->joint[k], pc)) which = (int)k;
+        }
+        if (which == -2 && v->n < MAX_VARIANTS) {
+            char vd[1300];
+            snprintf(vd, sizeof vd, "%s/set-%02u", dir, s);
+            ok = write_set_pieces(c, cat, index, &sets[s], m, n, vd, 1, &pc, nodes, off, &semi);
+            if (ok) {   /* this copy's pieces and joints; part.toml one up has the rest */
+                char path[1400];
+                snprintf(path, sizeof path, "%s/part.toml", vd);
+                FILE *f = fopen(path, "wb");
+                ok = f != NULL;
+                if (ok) {
+                    fprintf(f, "# Master of Arena %s %02u as set %02u holds it (and the sets mapped here\n"
+                               "# in ../part.toml). Same format as ../part.toml's pieces.\n"
+                               "source_set = %u\npieces     = %u\n", cat->name, index, s, s, pc);
+                    for (unsigned p = 0; p < pc; ++p)
+                        fprintf(f, "\n[[piece]]\nindex = %u\nfile  = \"piece%u.obj\"\nnode  = %d\n"
+                                   "joint = [%d, %d, %d]   # bind position, game space\n",
+                                p, p, nodes[p], jt[p][0], jt[p][1], jt[p][2]);
+                    ok = fclose(f) == 0;
+                }
+            }
+            which = (int)v->n;
+            v->first[v->n] = (int)s;
+            memcpy(v->joint[v->n], jt, sizeof jt);
+            memcpy(v->nodes[v->n], nodes, sizeof nodes);
+            ++v->n;
+        }
+        if (which >= 0) v->of_set[s] = (signed char)which;
+        free(m);
+    }
+    remove_pieces(scratch, 16);
+    return ok;
+}
+
 static int export_part(out_ctx *c, const cat_info *cat, unsigned index, const set_info *sets,
                        uint32_t *count) {
     /* The set the game would load it from. */
@@ -707,23 +910,21 @@ static int export_part(out_ctx *c, const cat_info *cat, unsigned index, const se
     size_t size;
     uint8_t *m = read_entry(c->unpacked, (unsigned)src, cat->entry + index, &size);
     if (!m) return 1;
-    const set_info *s = &sets[src];
-    const unsigned pieces = mesh_pieces(m, size);
-    int ok = pieces > 0 && pieces <= 16 && 0x18 + 28 * (size_t)pieces * 3 <= size;
+    unsigned pieces = 0;
     int offset[16][3];
     int nodes[16];
-    memset(offset, 0, sizeof offset);
-    for (unsigned p = 0; ok && p < pieces; ++p) {
-        nodes[p] = piece_node(s, cat->role, p);
-        if (nodes[p] < 0 || !s->has_pos[nodes[p]]) { ok = 0; break; }
-        memcpy(offset[p], s->pos[nodes[p]], sizeof offset[p]);   /* pivot = minus the joint */
-    }
     char dir[1200];
     snprintf(dir, sizeof dir, "%s/%s/%02u", c->out_dir, cat->name, index);
     unsigned semi = 0;
-    if (ok) ok = make_dirs(dir) && write_part_mesh(c, cat, index, m, size, dir,
-                                                   offset, &semi);
+    int ok = write_set_pieces(c, cat, index, &sets[src], m, size, dir, 0, &pieces, nodes, offset, &semi);
     const int tex_ok = ok && write_texture(c, cat, index, dir);
+    static part_variants var;
+    var.n = 0;
+    if (ok && (cat->role == ACR_MOA_BACK_LEFT || cat->role == ACR_MOA_BACK_RIGHT)) {
+        int joint[16][3];
+        for (unsigned p = 0; p < pieces; ++p) for (int k = 0; k < 3; ++k) joint[p][k] = -offset[p][k];
+        ok = export_variants(c, cat, index, sets, src, dir, pieces, joint, &var);
+    }
     if (ok) {
         char path[1400];
         snprintf(path, sizeof path, "%s/part.toml", dir);
@@ -741,6 +942,12 @@ static int export_part(out_ctx *c, const cat_info *cat, unsigned index, const se
                 fprintf(f, "# texture.png holds colour slot x 64 + shade; its palette is the\n"
                            "# DEFAULT colour scheme (close to, not exactly, the game's ramp).\n"
                            "colour_pattern = 0\n");
+            if (var.n) {
+                fprintf(f, "# Sets whose own copy of this part differs (see export_variants):\n"
+                           "# that folder holds its pieces and joints; the texture stays here.\n");
+                for (unsigned k = 0; k < SET_COUNT; ++k)
+                    if (var.of_set[k] >= 0) fprintf(f, "variant_%02u = \"set-%02d\"\n", k, var.first[var.of_set[k]]);
+            }
             for (unsigned p = 0; p < pieces; ++p)
                 fprintf(f, "\n[[piece]]\nindex = %u\nfile  = \"piece%u.obj\"\nnode  = %d\n"
                            "joint = [%d, %d, %d]   # bind position, game space\n",
@@ -816,21 +1023,33 @@ static unsigned menu_load_texs(const char *unpacked, const menu_cat *mc, unsigne
         const unsigned ent = k < 4 ? ents[k] : k - 4;
         if (!arc || (k >= 4 && ent == index)) continue;
         size_t sz = 0;
-        uint8_t *d = read_tex_entry(unpacked, arc, ent, &sz);
-        if (!d) continue;
-        menu_tex *m = &tx[n];
-        memset(m, 0, sizeof *m);
-        if (!parse_tim(d, sz, &m->t)) { free(d); continue; }
-        m->data = d;
-        m->patterned = mc->patterned && k == 0;
-        if (m->patterned) m->row = mc->clut_row;
-        else if (m->t.clut) m->row = u16(m->t.clut - 12 + 6);   /* CLUT block header: y */
-        else { free(d); continue; }
-        int dup = 0;
-        for (unsigned i = 0; i < n; ++i) if (tx[i].row == m->row) dup = 1;
-        if (dup) { free(d); continue; }
-        snprintf(m->file, sizeof m->file, k == 0 ? "texture.png" : "texture-%u.png", n);
-        ++n;
+        uint8_t *whole = read_tex_entry(unpacked, arc, ent, &sz);
+        if (!whole) continue;
+        /* every TIM in the part's own entries (a blade's garage texture is
+           the second one), only the first in the others' */
+        size_t at = 0;
+        for (unsigned sub = 0; at < sz && n < MENU_TEX_MAX && (sub == 0 || k < 4); ++sub) {
+            const size_t len = tim_size(whole + at, sz - at);
+            if (!len) break;
+            uint8_t *d = malloc(len);
+            if (!d) break;
+            memcpy(d, whole + at, len);
+            at += len;
+            menu_tex *m = &tx[n];
+            memset(m, 0, sizeof *m);
+            if (!parse_tim(d, len, &m->t)) { free(d); continue; }
+            m->data = d;
+            m->patterned = mc->patterned && k == 0 && sub == 0;
+            if (m->patterned) m->row = mc->clut_row;
+            else if (m->t.clut) m->row = u16(m->t.clut - 12 + 6);   /* CLUT block header: y */
+            else { free(d); continue; }
+            int dup = 0;
+            for (unsigned i = 0; i < n; ++i) if (tx[i].row == m->row) dup = 1;
+            if (dup) { free(d); continue; }
+            snprintf(m->file, sizeof m->file, k == 0 && sub == 0 ? "texture.png" : "texture-%u.png", n);
+            ++n;
+        }
+        free(whole);
     }
     for (unsigned e = 0; e < 2 && n < MENU_TEX_MAX; ++e) {
         size_t sz = 0;
@@ -1024,7 +1243,8 @@ static int export_menu_part(const out_ctx *c, const menu_cat *mc, unsigned index
             fprintf(f, "# Master of Arena garage model (the part on its own, as the Assembly\n"
                        "# screen shows it), imported from your disc by acr-import.\n"
                        "category   = \"%s\"\ngame_index = %u\nmenu_entry = %u\nobjects    = %u\n"
-                       "triangles  = %u\ncolour_pattern = %d   # 1: texture.png is slot x 64 + shade\n",
+                       "triangles  = %u\ncolour_pattern = %d   # 1: texture.png is slot x 64 + shade\n"
+                       "textures   = 2   # 2: every TIM of the part's own entry read (blades' own skins)\n",
                     mc->name, index, mc->base + index, nobj, tris, mc->patterned);
             ok = fclose(f) == 0;
         }
@@ -1066,6 +1286,65 @@ static void text_cb(void *ctx, unsigned frame, unsigned node, unsigned rm, const
     if (pm == 3) fprintf(t->f, " pos zero");
     else if (pm) fprintf(t->f, " pos %d %d %d", pos[0], pos[1], pos[2]);
     fputc('\n', t->f);
+}
+
+/* Firing layers (header +0x18): the AC's second animation layer (AC +0x6D),
+ * started by a gun or cannon shot with the weapon's post-shot hold byte
+ * (detail +4, +1 in the right back slot). The table is a list of offsets
+ * from the entry's start, ending where the first layer begins. A layer:
+ * u16 joints, u16 node ids, then a record like the animations' (VS pose
+ * routine 0x80059624, players 0x8005893C / 0x80058E90). On the disc every
+ * key of a layer is a step (desc bit 0), added to where the joint was drawn
+ * when the shot went off. Master of Arena has three a set: 0 the hand
+ * weapon's kick, 1 / 2 the left / right back unit's. */
+/* As text_cb, but every frame gets its line, keys or not: a layer's
+ * frames are its timing (frame 0 of the rifle's kick is empty). */
+static void layer_cb(void *ctx, unsigned frame, unsigned node, unsigned rm, const int *rot,
+                     unsigned pm, const int *pos) {
+    text_ctx *t = ctx;
+    while (t->cur + 1 < (int)frame) fprintf(t->f, "frame %d\n", ++t->cur);
+    text_cb(ctx, frame, node, rm, rot, pm, pos);
+}
+
+static void write_layers(FILE *f, const set_info *s) {
+    const uint8_t *d = s->anim;
+    const uint32_t list = u32(d + 24);
+    if (!list || list + 4 > s->anim_size) return;
+    uint32_t off[8];
+    unsigned n = 0;
+    for (uint32_t end = (uint32_t)s->anim_size; n < 8 && list + 4 * n + 4 <= end; ++n) {
+        const uint32_t o = u32(d + list + 4 * n);
+        if (!o || o >= s->anim_size || o < list + 4 * (n + 1)) break;
+        if (o < end) end = o;
+        off[n] = o;
+    }
+    if (!n) return;
+    fprintf(f, "\n# Firing layers (the AC's second animation layer): the joints each one takes\n"
+               "# over, then frames as above, but every rot / pos is a step added to where the\n"
+               "# joint was drawn when the shot went off (the aim included).\n");
+    for (unsigned i = 0; i < n; ++i) {
+        const uint32_t o = off[i];
+        if (o + 2 > s->anim_size) break;
+        const unsigned joints = u16(d + o);
+        if (joints > 16 || o + 2 + 2u * joints + 6 > s->anim_size) break;
+        /* the record ends at the next thing in the entry: another layer, or a
+         * table the header points at */
+        uint32_t end = (uint32_t)s->anim_size;
+        for (unsigned k = 0; k < n; ++k) if (off[k] > o && off[k] < end) end = off[k];
+        for (unsigned k = 2; k < 7; ++k) { const uint32_t h = u32(d + 4 * k); if (h > o && h < end) end = h; }
+        const size_t rec = o + 2 + 2u * joints;
+        unsigned frames = 0;
+        int holds[512];
+        if (!walk_anim(s, rec, end, &frames, holds, NULL, NULL)) continue;
+        fprintf(f, "\nlayer %u\njoints", i);
+        for (unsigned k = 0; k < joints; ++k) fprintf(f, " %u", u16(d + o + 2 + 2 * k));
+        fprintf(f, "\nlast_tick %d\nframes %u\nhold", s16(d + rec), frames);
+        for (unsigned k = 0; k + 1 < frames; ++k) fprintf(f, " %d", holds[k]);
+        fputc('\n', f);
+        text_ctx t = { f, -1 };
+        walk_anim(s, rec, end, &frames, NULL, layer_cb, &t);
+        while (t.cur + 1 < (int)frames) fprintf(f, "frame %d\n", ++t.cur);   /* empty frames at the end */
+    }
 }
 
 static int write_set(const char *out_dir, unsigned id, const set_info *s) {
@@ -1120,6 +1399,7 @@ static int write_set(const char *out_dir, unsigned id, const set_info *s) {
         ok = walk_anim(s, start, end, &frames, NULL, text_cb, &t);
     }
     if (ok) write_aim_tables(f, s);
+    if (ok) write_layers(f, s);
     return (fclose(f) == 0) && ok;
 }
 
@@ -1129,7 +1409,7 @@ int acr_export_moa_models(const char *menu_module, const char *unpacked_dir, con
     size_t menu_size = 0;
     uint8_t *menu = read_all(menu_module, &menu_size);
     if (!menu) { snprintf(err, err_size, "cannot read %s", menu_module); return 0; }
-    if ((SET_TABLE - MENU_BASE) + 12 * SET_COUNT > menu_size) {
+    if (SET_TABLE_AT + 12 * SET_COUNT > menu_size) {
         free(menu);
         snprintf(err, err_size, "the animation set table is not where Master of Arena (USA) keeps it");
         return 0;

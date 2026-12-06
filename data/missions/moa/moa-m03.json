@@ -1,0 +1,236 @@
+{
+ "format": "acg1-mission-spec/1",
+ "game": "moa",
+ "slot": 3,
+ "name": "Destroy Cannon",
+ "detail": "outline",
+ "data": "moa-m03.json",
+ "module": {
+  "every_tick": "0x800A5508"
+ },
+ "player": {
+  "start": {
+   "placement": 0,
+   "src": "guess"
+  }
+ },
+ "units": [
+  {
+   "type": 1,
+   "kind": "prop",
+   "role": "prop",
+   "note": "placements 6, 7 (AP 20,000; 7 flag 0x40)"
+  },
+  {
+   "type": 2,
+   "kind": "prop",
+   "role": "prop",
+   "note": "placement 4 (AP 20,000, flag 0x40)"
+  },
+  {
+   "type": 3,
+   "kind": "flyer-gun-missile",
+   "was": "walker-2gun",
+   "rules": "enemy-units.md §8d",
+   "role": "enemy",
+   "note": "placements 8-15 (AP 1,200)"
+  },
+  {
+   "type": 4,
+   "kind": "enemy-ac",
+   "role": "enemy",
+   "note": "placement 5",
+   "name": "Toll-Keeper",
+   "brain": "0x800AB2E4",
+   "ac": {"record_offset": "0xA514", "model": 209, "team": 2, "team_word": "0x102", "state": "biped", "waypoint_group": 0, "fly_height_range": 3000, "fly_height_from": "own floor", "src": "enemy-ac.md"}
+  }
+ ],
+ "gimmicks": [],
+ "points": [
+  {
+   "points": [
+    8,
+    9,
+    10,
+    11
+   ],
+   "role": "bomb",
+   "note": "touch all four: each calls hook +0x08 with 0-3, counter 0x800AB828"
+  }
+ ],
+ "objectives": [
+  {
+   "id": "bombs",
+   "text": "Set the four bombs",
+   "done_when": {
+    "flag": "bombs_4"
+   }
+  },
+  {
+   "id": "tollkeeper",
+   "text": "Destroy Toll-Keeper",
+   "done_when": {
+    "destroyed": [
+     5
+    ]
+   }
+  }
+ ],
+ "fail": [
+  {
+   "id": "clock",
+   "fail_when": {
+    "timer_left_le": 10
+   },
+   "note": "the cannon fires: flash, cutscene 0x100, COM 158"
+  }
+ ],
+ "events": [
+  {
+   "id": "clock",
+   "when": {
+    "ticks_after_control": 0
+   },
+   "do": [
+    {
+     "start_timer": {
+      "ticks": 6600
+     }
+    }
+   ],
+   "once": true,
+   "src": "code",
+   "note": "started when the intro ends; 6,600 ticks = 5:00 on the HUD"
+  },
+  {
+   "id": "bombs_4",
+   "when": {
+    "flag": "bombs_4"
+   },
+   "do": [
+    {
+     "message": 30
+    },
+    {
+     "cutscene": 1,
+     "note": "takes placement 4"
+    },
+    {
+     "note": "Toll-Keeper (5) appears; COM 98, 31, 32"
+    }
+   ],
+   "once": true,
+   "src": "code"
+  },
+  {
+   "id": "win",
+   "when": {
+    "destroyed": [
+     5
+    ]
+   },
+   "do": [
+    {
+     "raven_beaten": 29
+    },
+    {
+     "stop_timer": true
+    },
+    {
+     "message": 33
+    },
+    {
+     "spawn": [
+      7
+     ]
+    },
+    {
+     "cutscene": 2,
+     "code": "0x102"
+    },
+    {
+     "end": "complete",
+     "code": "0x80"
+    }
+   ],
+   "once": true,
+   "src": "code"
+  },
+  {
+   "id": "cannon",
+   "when": {
+    "timer_left_le": 10
+   },
+   "do": [
+    {
+     "note": "screen flash"
+    },
+    {
+     "cutscene": 0,
+     "code": "0x100"
+    },
+    {
+     "message": 158
+    },
+    {
+     "end": "failed",
+     "code": "0x100"
+    }
+   ],
+   "once": true,
+   "src": "code",
+   "note": "guard byte 0x800AB894 starts at 1, so it always runs at time-out"
+  }
+ ],
+ "cutscenes": [
+  {
+   "n": 0,
+   "ticks": 290,
+   "takes": []
+  },
+  {
+   "n": 1,
+   "ticks": 310,
+   "takes": [
+    4
+   ]
+  },
+  {
+   "n": 2,
+   "ticks": 300,
+   "takes": [
+    7
+   ]
+  }
+ ],
+ "effects": [
+  {
+   "kind": "extra_models",
+   "note": "map extra chunk models 72-74, drawn by the module (0x800A44D8 / 0x800A4694) in the cannon sequence"
+  }
+ ],
+ "raven": [
+  {
+   "placement": 5,
+   "arena_rank": 29,
+   "name": "Toll-Keeper"
+  }
+ ],
+ "results": {
+  "extra_lines": null
+ },
+ "after": {
+  "next_mission": null
+ },
+ "unsure": [
+  "Outline: built from missions.md \"How each mission is won\" (every-tick hook read) and the data half; delays, radio timing and cutscene contents still to read.",
+  "How placement 5 is made (cutscene 1 takes 4; ACR thought 4 and 5).",
+  "Delays between the win steps (ACR: 220 ticks with a fade)."
+ ],
+ "src": {
+  "objectives": "code",
+  "events": "code (missions.md)",
+  "units": "code (survey) + data",
+  "player": "guess"
+ }
+}

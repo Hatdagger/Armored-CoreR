@@ -17,10 +17,15 @@
  *                  'E' the fight's result: result, player 1 down, player 2 down
  *                  'M' a line to show (a refused choice)
  *   guest -> host  'D' the guest's side after its prize screen (text)
- *                  'J' the rejoin choice (1 KEEP, 0 NEW RANDOM AC)
+ *                  'J' the rejoin choice (1 KEEP, 0 NEW AC A, 2 NEW AC B)
  *                  'H' the stash part the guest highlights (or none)
- *                  'T' take that stash part, into place `put`
+ *                  'T' fit that storage part, into place `put` (what comes off goes back in)
+ *                  'X' sell that storage part (the guest gets the P)
+ *                  'K' the guest's starting AC: 1 of 3
+ *                  ('D' also comes mid-PREPARATION: after a buy, a re-roll or the garage)
  *   both ways      'R' READY: which player, on / off (the host can clear the guest's)
+ *                  'Z' (a session from the hubs only) this player left the run:
+ *                      the other leaves too, and both keep the link
  * Fights run on rollback (main.c, the same link); the pair's pilots fly
  * inside the match on both PCs. The host decides when a fight is over (once
  * every step of it is confirmed) and sends 'E'. */
@@ -49,6 +54,16 @@ static void net_flush(void) {
 static void net_end(const char *why) {
     if (!N.link) return;
     const int was_guest = guest();
+    if (N.hub) {
+        /* From the hubs: the partner hears of it, and the reason is one
+         * line for the hub (main.c shows it; the link is its business). */
+        if (!N.peer_x) net_send('Z', NULL, 0);
+        why = N.peer_x ? "PARTNER LEFT THE ROGUE ARENA RUN." :
+              why == k_leave_why ? "ROGUE ARENA RUN LEFT." :
+              SDL_strstr(why, "DATA") ? "ROGUE ARENA: THE TWO PCS' ARENA DATA IS DIFFERENT." :
+              SDL_strstr(why, "DISAGREE") ? "ROGUE ARENA: THE TWO PCS DISAGREE. RUN LEFT." :
+              SDL_strstr(why, "ABANDONED") ? "THE FIGHT WAS LEFT: IT DOESN'T COUNT." : "ROGUE ARENA: CONNECTION LOST.";
+    }
     SDL_strlcpy(N.why, why, sizeof N.why);
     SDL_Log("rogue co-op online: the session is over: %s", why);
     N.link = NULL;
@@ -115,14 +130,30 @@ static void net_take(int n, int put) {
         b[3] = (uint8_t)put;
         net_send('T', b, 4);
         /* Shown at once; the host's run (which follows) has the last word. */
-        if (acr_gen1_coop_stash_take(&C.run, &w, 1, n, put)) { say("EQUIPPED."); R.snd = SFX_UI_EQUIP; }
+        acr_gen1_coop_equip(&C.run, &w, 1, n, put);
         return;
     }
-    if (acr_gen1_coop_stash_take(&C.run, &w, 0, n, put)) {
-        say("EQUIPPED.");
-        R.snd = SFX_UI_EQUIP;
-        coop_save();
+    if (acr_gen1_coop_equip(&C.run, &w, 0, n, put)) coop_save();
+}
+
+static void net_sell(int n) {
+    const acr_gen1_rogue_world w = world();
+    if (n < 0 || n >= C.run.stash_n) return;
+    if (guest()) {
+        uint8_t b[3];
+        item_id(n, b);
+        net_send('X', b, 3);
+        acr_gen1_coop_sell(&C.run, &w, 1, n);   /* shown at once; the host's run has the last word */
+        return;
     }
+    if (acr_gen1_coop_sell(&C.run, &w, 0, n)) coop_save();
+}
+
+static void net_pick_start(int k) {
+    const acr_gen1_rogue_world w = world();
+    const uint8_t b = (uint8_t)k;
+    net_send('K', &b, 1);
+    if (acr_gen1_coop_pick_start(&C.run, &w, 1, k)) N.start_sent = 1;
 }
 
 static void net_say(const char *t) { net_send('M', t, (int)SDL_strlen(t) + 1); }
@@ -130,7 +161,7 @@ static void net_say(const char *t) { net_send('M', t, (int)SDL_strlen(t) + 1); }
 /* The data both PCs must share for the run: the arena opponents and the stages. */
 static void data_check(uint32_t out[1 + NSTAGE]) {
     out[0] = net_tree_check(R.import_dir, "arena");
-    for (int i = 0; i < NSTAGE; ++i) out[1 + i] = net_stage_check(R.import_dir, k_stage[i].id);
+    for (int i = 0; i < NSTAGE; ++i) out[1 + i] = net_stage_check(R.import_dir, stage_list_fight[i]);
 }
 
 static void put32le(uint8_t *b, uint32_t v) { b[0] = (uint8_t)v; b[1] = (uint8_t)(v >> 8); b[2] = (uint8_t)(v >> 16); b[3] = (uint8_t)(v >> 24); }
@@ -178,9 +209,21 @@ static void host_got(const uint8_t *m, int n) {
     case 'T':
         if (n >= 5) {
             const int i = find_item(m + 1);
-            if (i >= 0 && acr_gen1_coop_stash_take(&C.run, &w, 1, i, m[4])) coop_save();
+            if (i >= 0 && acr_gen1_coop_equip(&C.run, &w, 1, i, m[4])) coop_save();
             else net_say("THE OTHER PLAYER IS ON THAT PART.");
         }
+        N.dirty = 1;
+        break;
+    case 'X':
+        if (n >= 4) {
+            const int i = find_item(m + 1);
+            if (i >= 0 && acr_gen1_coop_sell(&C.run, &w, 1, i)) coop_save();
+            else net_say("THAT PART COULD NOT BE SOLD.");
+        }
+        N.dirty = 1;
+        break;
+    case 'K':
+        if (n >= 2 && C.live && acr_gen1_coop_pick_start(&C.run, &w, 1, m[1])) coop_save();
         N.dirty = 1;
         break;
     case 'R':
@@ -201,8 +244,10 @@ static void host_try_fight(void) {
     if (C.run.duel_due) {
         coop_prepare_duel();
         kind = 1;
+    } else if (C.run.player[0].start_pending || C.run.player[1].start_pending) {
+        why = "BOTH PLAYERS MUST PICK THEIR AC FIRST.";
     } else if (!acr_gen1_coop_ready(&C.run)) {
-        why = "BOTH PLAYERS MUST FINISH THEIR PRIZE SCREENS FIRST.";
+        why = "BOTH PLAYERS MUST FINISH THEIR PREPARATION FIRST.";
     } else if (acr_gen1_rogue_check(&C.run.player[0], &R.cat)) {
         why = "THE HOST'S AC CAN'T SORTIE AS IT IS.";
     } else if (acr_gen1_rogue_check(&C.run.player[1], &R.cat)) {
@@ -252,6 +297,11 @@ static void guest_got(const uint8_t *m, int n) {
             if (next.player[1].prize_wins < C.run.player[1].prize_wins) next.player[1] = C.run.player[1];
             else N.side_pending = 0;
         }
+        /* Our start pick hasn't reached the host yet: keep it. */
+        if (N.start_sent) {
+            if (next.player[1].start_pending && !C.run.player[1].start_pending) next.player[1] = C.run.player[1];
+            else N.start_sent = 0;
+        }
         C.run = next;
         C.live = 1;
         N.got_state = 1;
@@ -262,6 +312,7 @@ static void guest_got(const uint8_t *m, int n) {
         if (C.screen == CS_WAIT || C.screen == CS_LOST || C.screen == CS_CLEARED || C.screen == CS_MENU ||
             (C.screen == CS_REJOIN && !C.run.rejoin[1]) ||
             ((C.screen == CS_HUB || C.screen == CS_DUEL) && (C.run.over || C.run.cleared || C.run.rejoin[1] ||
+                                                             C.run.player[1].start_pending ||
                                                              acr_gen1_coop_prize_due(&C.run, 1))))
             coop_next();
         break;
@@ -333,6 +384,28 @@ void rogue_coop_online_begin(net_link *link, const net_match_info *info) {
             N.pilot[N.local], N.pilot[1 - N.local]);
 }
 
+void rogue_coop_hub_begin(net_link *link, const net_match_info *info, int picker) {
+    net_match_info ri = *info;
+    const int picker_side = picker ? info->local : 1 - info->local;
+    ri.local = picker ? 0 : 1;
+    for (int p = 0; p < 2; ++p) {             /* the run's player 1 is the picker, whichever side of the link */
+        const int from = picker_side ? 1 - p : p;
+        SDL_strlcpy(ri.pilot[p], info->pilot[from], sizeof ri.pilot[p]);
+        SDL_strlcpy(ri.name[p], info->name[from], sizeof ri.name[p]);
+    }
+    rogue_coop_online_begin(link, &ri);
+    N.hub = 1;
+    SDL_Log("rogue co-op online: from the hubs (%s the picker: the run is %s)", picker ? "you are" : "your partner is",
+            picker ? "this PC's" : "theirs");
+}
+
+const char *rogue_coop_net_why(void) { return N.why; }
+
+void rogue_coop_net_tell_left(net_link *link) {
+    const uint8_t x = 'Z';
+    if (link) net_link_msg_send(link, &x, 1);
+}
+
 int rogue_coop_online(void) { return N.link != NULL; }
 
 int rogue_coop_net_result(int *result, int *p1_down, int *p2_down) {
@@ -351,6 +424,7 @@ rogue_command rogue_tick(uint64_t now_ms, int in_fight) {
     net_link_service(N.link, now_ms, in_fight);
     int n;
     while (N.link && (n = net_link_msg_recv(N.link, g_net_buf, sizeof g_net_buf)) > 0) {
+        if (N.hub && n == 1 && g_net_buf[0] == 'Z') { N.peer_x = 1; net_end("Z"); break; }
         if (guest()) guest_got(g_net_buf, n);
         else host_got(g_net_buf, n);
     }

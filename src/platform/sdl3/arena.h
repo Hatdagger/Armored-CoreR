@@ -13,6 +13,7 @@
 typedef enum arena_command {
     AC_NONE,
     AC_FIGHT,       /* start the fight in arena_fight_info() (now: when arena_vs_due()) */
+    AC_READY,       /* online partner: READY on the pinned listing (arena_set_pin) */
     AC_PARTNER,     /* split screen: confirmed; ask about player 2 (partner_gate.h), then arena_go() */
     AC_LEAVE,       /* back to the main menu */
     AC_IMPORT_PP    /* the Phantasma row without its data: ask for the Project Phantasma disc */
@@ -24,6 +25,14 @@ typedef enum arena_command {
 int arena_init(const char *import_dir, acr_gen1_hangar *hangar, const acr_gen1_catalog *cat,
                char names[ACR_GEN1_CAT_COUNT][ACR_GEN1_PART_MAX][24]);
 void arena_set_ac_drawer(rogue_ac_drawer fn);
+/* Draws the ladder's profile picture: the AC standing still in the profile
+ * pose (arms bent, guns forward and down), low camera, long lens. */
+void arena_set_profile_drawer(rogue_ac_drawer fn);
+/* The profile picture with a whole CHANGE COLOR paint (each body part its own
+ * colours): a Community Arena build's. */
+typedef void (*arena_paint_drawer)(const int parts[SLOT_COUNT], const uint8_t paint[4][4][3], float x, float y,
+                                   float w, float h, float frac, float yaw, int lying, float shade);
+void arena_set_paint_drawer(arena_paint_drawer fn);
 /* Reads the roster again (after the Project Phantasma disc was imported). */
 int arena_reload(void);
 /* A line in the screen's message box. */
@@ -35,9 +44,16 @@ void arena_new_game(void);
 /* The arena ranks as text (kept in each save file too, so a copied save
  * carries them) and back: 0 if the text has none. */
 size_t arena_write_text(char *buf, size_t size);
+/* Champion's prize that builds before 2026-12-04 booked but never gave
+ * (SP-ABS_Re): handed over now if this save is owed it, with a RAVEN NET
+ * mail. 1 = the garage changed (the caller saves it). */
+int arena_late_prizes(void);
 int arena_read_text(const char *text);
 /* The same, the cursor on arena list row `row` (0 Phantasma, 1 MoA
- * SUB-ARENA, 2 MoA, 3 on the Ex Arenas; the hangar menu's ARENA items). */
+ * SUB-ARENA, 2 MoA, 3 the Community Arena, 4 on the Ex Arenas; the hangar
+ * menu's ARENA items). */
+#define ARENA_ROW_COMMUNITY 3
+#define ARENA_ROW_EX        4
 void arena_open_at(int row);
 int arena_hub_available(int row);
 /* After arena_open_at: whether to open the disc picker for Phantasma (once). */
@@ -48,18 +64,79 @@ void arena_draw(float hud_w, int elapsed_ms);
 /* After YES on a challenge the VS screen runs (as Rogue Arena's); 1 once
  * it is done: start the fight in arena_fight_info(). */
 int arena_vs_due(void);
+/* 1 once after RETRY / NEXT started a fight: show no loading card. */
+int arena_take_quick(void);
 
 /* The fight to start (the same layout as Rogue Arena's) and its round
  * length in ms (0 = no time limit). */
 const rogue_fight *arena_fight_info(void);
+/* Community rankings (docs/RANKINGS.md): builds `a` (fighter 0) and `b`
+ * (fighter 1) from the Community Arena list as arena_fight_info(), on
+ * `stage`; `a_options` gets a's options and `a_ai` its pilot (b's is the
+ * fight's own, as for any arena opponent). 0: a code isn't in the list. */
+int arena_rank_prepare(const char *a, const char *b, int stage, uint16_t *a_options, acr_gen1_ai_profile *a_ai);
+int arena_rank_count(void);              /* builds in the list (after the checks) */
+/* The ACR Ranker: a freshly fetched list in place of the loaded one (every
+ * build, none hidden on this PC); the builds kept / left out by the checks;
+ * "AC / PILOT" of a code (the code itself if it isn't in the list). */
+int arena_rank_use_list(const char *text);
+int arena_rank_dropped(void);
+void arena_rank_names(const char *code, char *out, size_t size);
+const char *arena_rank_code(int i);
+/* Entry i's fingerprint (acr_gen1_community_entry.fp): a re-submitted entry
+ * under the same code gets a new one, and the ranker fights it again. */
+uint32_t arena_rank_fp(int i);
+/* The arena fight in arena_fight_info(): 1 a ranked ladder (Phantasma, MoA,
+ * MoA Sub-Arena), 2 the Community Arena, 3 an Ex Arena (AI pilot training
+ * records which). */
+int arena_fight_kind(void);
+/* Emblem unlocks: arena a's opponent at disc rank r has been beaten at least
+ * once (the ladder's DEFEATED); how many places arena a has (0 none). */
+int arena_beaten(int a, int disc_rank);
+/* Missions (docs/missions/RUNNER.md): a Raven beaten in a mission leaves the list; the game's end brings them back. */
+void arena_mission_raven(int rank);
+void arena_mission_game_end(void);
+/* The player's rank on Master of Arena's main ladder (1 best, 0 none). */
+int arena_moa_rank(void);
+/* 1 once after arena_fight_over: a Master of Arena main-arena opponent was beaten for the first time. */
+int arena_take_first_moa_win(void);
+int arena_places(int a);
 /* The imported arena opponent whose AC is called `ac` (any arena), or NULL. */
 const acr_gen1_rogue_foe *arena_find_ac(const char *ac);
 int32_t arena_round_ms(void);
+/* The fight's own song (XA id), -1 = the usual random one: Nine-Ball's "9". */
+int arena_fight_song(void);
+/* The opponent's own option parts, -1 = the usual (Nine-Ball only for now). */
+int arena_fight_options(void);
+/* A community build's own CHANGE COLOR paint for the opponent: 1 = filled
+ * (draw it with all 48 colours), 0 = use the fight's 4 colours. */
+int arena_fight_paint(uint8_t out[4][4][3]);
+/* The Community Arena's builds for MAIL's COMMUNITY ARENA thread (mail.h). */
+struct mail_community;
+const struct mail_community *arena_mail_community(void);
+/* 1: the opponent's energy never over-discharges (Nine-Ball). */
+int arena_fight_no_overdrain(void);
 /* The fight is over: 1 won, 2 lost, 3 draw (a loss). Books the result and
  * pays a win into the garage; 1 = the garage changed (save it). */
 int arena_fight_over(int result);
 void arena_result_other(acr_gen1_hangar *h, int result);   /* with player 2's ladder swapped in */
+/* Online co-op (multiplayer step 3): the picker's fight foe (its id on
+ * arena *arena's ladder; -1 the Community Arena), and the partner's own
+ * result against it on their own ladder (A.s, saved); msg: a line to show.
+ * 1 = their rank moved. */
+int arena_fight_foe(int *arena);
+/* The fight being set up pays the picker (it is not their rematch). The
+ * partner's rule (owner, 2026-12-02): they climb only when the foe is their
+ * own next challenge too; else a paid win gives them its prize money only. */
+int arena_fight_paid(void);
+int arena_result_remote(acr_gen1_hangar *h, int arena, int foe, int result, int paid, char *msg, int cap);
 void arena_swap_player(void);
+/* Multiplayer step 4: the partner's open offer pinned at the top of the
+ * ARENA list and ladders ("" or NULL: none). Up from the first row reaches
+ * it; A there returns AC_READY. */
+/* Split screen's two hubs: these screens as player 0 / 1 left them, from here on. */
+void arena_use_player(int who);
+void arena_set_pin(const char *label);
 void arena_partner_gate(int on);   /* split screen: confirming a challenge returns AC_PARTNER */
 void arena_go(void);               /* after AC_PARTNER: on to the VS screen and the fight */    /* split screen: player 1's / player 2's ladder */
 void arena_reset_ladder(void);   /* a new game's ladder (player 2's new save) */

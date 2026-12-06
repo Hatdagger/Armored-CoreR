@@ -103,8 +103,10 @@ turns (mode 1 anticlockwise, 2 half, 3 clockwise).
 
 The marker eases toward the target a quarter of the way each frame
 (record +0x0C / +0x0E). The sight's aiming guide (bit 1: energy cannons,
-rockets): three short dashes (+-150 wide) stepping toward the shot's lead
-point in colour 12; not drawn by the engine yet.
+rockets): three short dashes (+-150 wide) marching out along the shot's line
+(toward the target, not the lead point, when one is in the box) in colour 12,
+additive; drawn since 2026-12-01 (`acr_gen1_aim_guide`; ACG1PLUS
+`docs/research/mapping/manual-reticle.md`).
 
 ## Still open
 

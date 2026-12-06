@@ -1,0 +1,404 @@
+{
+ "format": "acg1-mission-spec/1",
+ "game": "moa",
+ "slot": 14,
+ "name": "Attack Chrome HQ",
+ "detail": "full",
+ "data": "moa-m14.json",
+ "module": {
+  "every_tick": "0x800A26D8",
+  "init": "0x800A2554 (stub)",
+  "event": "0x800A255C (stub)",
+  "results": "0x800A254C (stub)",
+  "on_destroy": "0x800A254C (stub)",
+  "map_setup": "0x800A254C (stub)",
+  "note": "Module header 0x800A0DD0: type 1's handler at +0x24 (0x800A1580), section type 0's at +0x60 (0x800A1C54), point types 0-2 at +0xA0..+0xA8 (all 0x800A23EC). Everything from 0x800A0EF0 to 0x800A157F is jump tables; the module's own code is 0x800A1580-0x800A296B, the shared enemy-AC library from 0x800A296C (chat 4p)"
+ },
+ "start_sequence": false,
+ "start_sequence_src": "code: no jal 0x8009105C in module 14 (one in each of modules 0-2, 4, 6-12, 15-18; none in 3, 5, 13, 14, 19). Line 151 is shown only from inside that routine (0x80091100), so this mission has no 36-tick freeze, no COM 151 and no sound 35 (chat 4p)",
+ "player": {
+  "start": {
+   "placement": 0,
+   "src": "guess"
+  }
+ },
+ "units": [
+  {
+   "type": 1,
+   "kind": "enemy-ac",
+   "role": "target",
+   "name": "Hercules",
+   "rules": "enemy-ac.md §12",
+   "note": "placement 4 (flags 0x200; the engine makes it, and cutscene 0 takes it). Handler 0x800A1580: record 0x800A8018, then object +0x104 = 5,000, +0x106 = 1, +0x107 = 1 after the set-up (chat 4o). A biped that follows the waypoints of group 1 (point 3 is its only goal, enemy-ac.md §12.10). At the time-out 0x800A24F4(4) clears its five routines (object +0x54 ... +0x64, the same as m11's 0x800A1ECC): it stands still for the rest of the mission and the time-out film moves it (cutscene 1)",
+   "brain": "0x800A8018",
+   "ac": {"record_offset": "0x7248", "model": 212, "team": 2, "team_word": "0x2", "state": "biped", "waypoint_group": 1, "fly_height_range": 5000, "fly_height_from": "own floor", "src": "enemy-ac.md"}
+  }
+ ],
+ "gimmicks": [
+  {
+   "sections": [
+    25,
+    26,
+    27,
+    28
+   ],
+   "kind": "door",
+   "src": "code+data",
+   "note": "The HQ's gate: four door sections (handler 0 = the shared door code: message handler 0x800A1630 takes 0x8100 use, 0x8200 open, 0x8201 open and unlock, 0x8202 close; tick 0x800A1AEC; the same instructions as mission 2's 0x800A2034 / 0x800A2080 / 0x800A239C). All four are locked with COM line 161 (the gate does not move) and nothing in the mission unlocks them; only the time-out film opens them (command 1 at its tick 40) and shuts them (command 2 at its tick 140)"
+  }
+ ],
+ "points": [
+  {
+   "points": [0, 1, 2],
+   "role": "prop",
+   "src": "data+code",
+   "note": "classes 0x2C-0x2E (point handler 0x800A23EC = mission 2's 0x800A2FE0 but for link addresses; bumped 0x800A222C = mission 2's 0x800A2E20, compared in chat 4p): their routine byte and blast byte are 0, so they stand still and, bumped, pop with an effect and are removed"
+  },
+  {
+   "point": 3,
+   "role": "route",
+   "src": "data+code",
+   "note": "class 0xF8, group 1: Hercules's waypoint goal (enemy-ac.md §12.10, chat 4o)"
+  },
+  {
+   "points": [10, 11, 12, 13],
+   "role": "streak_source",
+   "src": "code+data",
+   "note": "class 253, high above the four corners of the map: where the HQ's security system fires from after the time-out (0x800A2564 reads point table 0x800A8574 = 10, 11, 12, 13)"
+  },
+  {
+   "points": [6, 7, 8, 9, 15, 16, 18, 19, 22, 24],
+   "role": "marker",
+   "src": "data",
+   "note": "class 253: the two cutscenes' camera and move points (cutscene 0: 16, 18, 19, 22, 24; cutscene 1: 6, 7, 8, 9, 12, 15). Point 8 is Hercules's start, point 9 is inside the HQ past the gate. Points 14, 17, 20, 21, 23 and 25 are used by nothing in the module or the cutscenes"
+  }
+ ],
+ "objectives": [
+  {
+   "id": "hercules",
+   "text": "Destroy Hercules",
+   "done_when": {
+    "destroyed": [
+     4
+    ]
+   }
+  }
+ ],
+ "fail": [
+  {
+   "id": "clock",
+   "fail_when": {
+    "timer_left_le": 3
+   },
+   "note": "3 minutes on the HUD; the failure itself comes after the time-out film (event \"failed\")"
+  }
+ ],
+ "events": [
+  {
+   "id": "intro",
+   "when": {
+    "ticks_after_load": 0
+   },
+   "once": true,
+   "src": "code",
+   "note": "0x800A2714-0x800A2780: the state word 0x800A8588 is 1 in the file. The cutscene returns when it is over; then the camera copy, the clock, and the word becomes 0. The hook runs only while M+0x0C has none of 0x381 and the player's AP (0x801E73B0) is not 0",
+   "do": [
+    {
+     "cutscene": 0,
+     "flags": [
+      "camera_behind_player_after"
+     ],
+     "code": "0x800"
+    },
+    {
+     "note": "clear byte 0x801EAA28 and copy the camera's position / angles (0x801BB590 ...) into 0x801EAA28 +0x1C ... +0x28, as missions 1 and 11 do"
+    },
+    {
+     "start_timer": {
+      "ticks": 3960,
+      "message": 139,
+      "code": "0x100"
+     }
+    }
+   ]
+  },
+  {
+   "id": "line60",
+   "when": {
+    "ticks_after_control": 9
+   },
+   "once": true,
+   "src": "code",
+   "note": "0x800A2788-0x800A2804. With no start sequence M+0x12 stays 0, so the state word 0x800A858C (-1 in the file) becomes 300 on the intro's own pass, after the clock is started: control = that pass. It loses 1 on that pass and every pass after; line 60 shows at 290 (9 passes later), line 61 at 170 (129 passes later), then the word is -2. Both are Lana's (the time limit; the enemy's missiles)",
+   "do": [
+    {
+     "message": 60
+    }
+   ]
+  },
+  {
+   "id": "line61",
+   "when": {
+    "ticks_after_control": 129
+   },
+   "once": true,
+   "src": "code",
+   "do": [
+    {
+     "message": 61
+    }
+   ]
+  },
+  {
+   "id": "timeout",
+   "when": {
+    "timer_left_le": 3
+   },
+   "once": true,
+   "src": "code",
+   "note": "0x800A280C-0x800A2844: the state word 0x800A8590 (-1 in the file) becomes 10 when the clock (M+0x14) is 1, 2 or 3, and the clock is stopped (M+0x14 = 0), so the engine's own time-out (line 139, empty, at 1 tick) never comes. The outline had line 62 here",
+   "do": [
+    {
+     "stop_timer": true
+    }
+   ]
+  },
+  {
+   "id": "film",
+   "when": {
+    "ticks_after": {
+     "event": "timeout",
+     "ticks": 10
+    }
+   },
+   "once": true,
+   "src": "code",
+   "note": "0x800A2848-0x800A288C: the word loses 1 a pass (on the time-out's pass too) and at 0 Hercules is frozen (0x800A24F4(4)), cutscene 1 plays with its hook, and line 62 (Lana: time is up, retreat) is shown when it returns. Then the word is -2",
+   "do": [
+    {
+     "freeze": [
+      4
+     ]
+    },
+    {
+     "cutscene": 1,
+     "flags": [
+      "hook_every_tick",
+      "keep_last_camera"
+     ],
+     "code": "0x301",
+     "hook": "0x800A2698"
+    },
+    {
+     "message": 62
+    }
+   ]
+  },
+  {
+   "id": "volley",
+   "when": {
+    "every": {
+     "after_event": "film",
+     "first": 25,
+     "ticks": 26
+    }
+   },
+   "src": "code",
+   "note": "0x800A28A4-0x800A28C8: while the word is -2, every pass the counter 0x800A8598 (0 in the file) goes up by 1, on the film's pass too; on a pass where it reads 25 the streaks fire and it is set back to 0. So the first volley is 25 passes after the film, then one every 26",
+   "do": [
+    {
+     "streaks": {
+      "from_points": [
+       10,
+       11,
+       12,
+       13
+      ],
+      "at": "player",
+      "shot": "D",
+      "row": 2,
+      "hit": {
+       "flags": "0x17",
+       "attack": 1000,
+       "impact": 32
+      },
+      "reach": 10000
+     }
+    }
+   ]
+  },
+  {
+   "id": "failed",
+   "when": {
+    "all": [
+     {
+      "after_event": "film"
+     },
+     {
+      "radio_idle": true
+     }
+    ]
+   },
+   "once": true,
+   "src": "code",
+   "note": "0x800A28CC-0x800A2908: still -2 and the message box idle (0x80058480): line 158 in the COM box, end failed (0x100), the word becomes -3. Tested on the film's pass too, right after line 62 was shown",
+   "do": [
+    {
+     "message": 158,
+     "box": 200
+    },
+    {
+     "end": "failed",
+     "code": "0x100"
+    }
+   ]
+  },
+  {
+   "id": "win",
+   "when": {
+    "destroyed": [
+     4
+    ]
+   },
+   "once": true,
+   "src": "code",
+   "note": "0x800A290C-0x800A2954: the word 0x800A8594 is 0 and placement 4's record byte (0x801E67F8) is 3: Raven rank 21 beaten, line 153 in the COM box, end complete (0x80), the word becomes -1. Tested last on every pass, after the time-out's steps",
+   "do": [
+    {
+     "raven_beaten": 21
+    },
+    {
+     "message": 153,
+     "box": 200
+    },
+    {
+     "end": "complete",
+     "code": "0x80"
+    }
+   ]
+  }
+ ],
+ "cutscenes": [
+  {
+   "n": 0,
+   "ticks": 220,
+   "tracks": "camera, 3 general",
+   "takes": [
+    0,
+    4
+   ],
+   "played_by": "intro",
+   "radio": [
+    {
+     "tick": 130,
+     "line": 97
+    }
+   ],
+   "note": "The camera moves over points 18 / 16, then 19 / 22, then 24 (track 1). Track 4 takes placements 0 and 4 at its first tick (1003 0, 1003 4) and sets flag bits 18 and 16. Line 97 is a Chrome guard's (Bugzy: the attacker is coming straight at them). It sends no section command. An engine that skips it must make Hercules and show line 97. Command 1005 (both tracks 4 here and 3 in cutscene 1 start with it) is not read"
+  },
+  {
+   "n": 1,
+   "ticks": 210,
+   "tracks": "camera, general, objects, 2 general",
+   "takes": [
+    4
+   ],
+   "played_by": "film",
+   "hook": "0x800A2698",
+   "hook_does": [
+    {
+     "tick": 178,
+     "do": [
+      {
+       "streaks": {
+        "from_points": [
+         10,
+         11,
+         12,
+         13
+        ],
+        "at": "player",
+        "shot": "D",
+        "row": 2,
+        "hit": {
+         "flags": "0x17",
+         "attack": 1000,
+         "impact": 32
+        },
+        "reach": 10000
+       }
+      }
+     ]
+    }
+   ],
+   "sections": [
+    {"tick": 40, "section": 25, "cmd": 1},
+    {"tick": 40, "section": 26, "cmd": 1},
+    {"tick": 40, "section": 27, "cmd": 1},
+    {"tick": 40, "section": 28, "cmd": 1},
+    {"tick": 140, "section": 25, "cmd": 2},
+    {"tick": 140, "section": 26, "cmd": 2},
+    {"tick": 140, "section": 27, "cmd": 2},
+    {"tick": 140, "section": 28, "cmd": 2}
+   ],
+   "moves": [
+    {
+     "tick": 5,
+     "placement": 4,
+     "put_at_point": 8,
+     "rotation": [0, 0, 0]
+    },
+    {
+     "tick": 60,
+     "placement": 4,
+     "key_to_point": 9,
+     "anim": "0x30"
+    }
+   ],
+   "note": "Hercules retreats into the HQ. Objects track: at tick 5 it takes placement 4, puts it at point 8 (its start) with rotation 0 (facing the gate; the placement faces the other way, 2048); at tick 60 a key toward point 9, inside past the gate, and animation 0x30 (the biped's boost forward, enemy-ac.md §12.10; the command's other two words 1 and 0x200 not read). Then command 0xE with eleven words, then 0x0F, 2, 0x0D, 9, 0x10, 6 (not read: an effect or sound), wait 120, at tick 180 command 100C 4 (not read) and 1003 0 (the player). General track: the gate's four doors get command 1 (open and unlock) at tick 40 and command 2 (close) at tick 140, with flag bit 18 after each. The hook 0x800A2698 counts the film's ticks in 0x800A8584 (0 in the file) and fires the volley once at tick 178. An engine that skips the film must still: shut Hercules in (at point 9, frozen), leave the doors shut, and fire that one volley"
+  }
+ ],
+ "effects": [
+  {
+   "kind": "solid_props",
+   "points": [0, 1, 2],
+   "src": "code",
+   "rule": "point handler 0x800A23EC, bumped 0x800A222C (= mission 2's): once, an explosion effect; a blast only if byte +0x24 is not 0 (0 here); then removed. Cosmetic clutter: an engine may leave them out"
+  },
+  {
+   "kind": "streaks",
+   "src": "code",
+   "rule": "0x800A2564: for each of points 10, 11, 12, 13 (table 0x800A8574) the engine's energy streak spawner 0x8008ECD4 (shot D) with no owner object (argument 0), start = the point, direction = the player object's position (0x801E7250) minus the point, hit record 0x800A0F18 = flags 0x17 (solid), attack 1,000, impact 32, reach 10,000 (fifth argument, handed to 0x8008BCA0), row 2 of the D table 0x80097DCC (speed 900, direction spread mask 32 on each axis: the look of AW-XC65's shot, model 62). The game's damage rule keeps no sides (enemy-units.md §2), so a streak can hit anything in its way"
+  }
+ ],
+ "raven": [
+  {
+   "placement": 4,
+   "arena_rank": 21,
+   "name": "Hercules"
+  }
+ ],
+ "results": {
+  "extra_lines": null
+ },
+ "after": {
+  "next_mission": null
+ },
+ "unsure": [
+  "Player start: placement 0 (guess, as on every mission).",
+  "The order inside one pass when the clock reaches 3 (the engine's countdown before or after the hook) is not read; the hook catches 3, 2 or 1, so the engine's own time-out never comes either way.",
+  "Cutscene 1's command 0xE and its words, command 100C 4 at tick 180 (perhaps hiding Hercules: guess) and command 1005 are not read; the per-tick key interpolation (how fast Hercules goes in) is not read.",
+  "Whether a volley can destroy the player before line 158 ends the mission (then the ending would be 'AC destroyed', code 0x200): the player's damage from attack 1,000 (mission hits are halved, spec §3.4) against its AP is not worked out.",
+  "This map has no area boxes (the module has no class-249 handler), so it cannot end out of area."
+ ],
+ "src": {
+  "objectives": "code",
+  "events": "code",
+  "units": "code + data",
+  "gimmicks": "code + data",
+  "points": "code + data",
+  "cutscenes": "data (read in chat 4p with cuts.py; the interpreter's 1009 read at 0x8009274C)",
+  "effects": "code",
+  "player": "guess"
+ }
+}

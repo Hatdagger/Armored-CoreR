@@ -16,6 +16,7 @@
 typedef enum missions_command {
     MC_NONE,
     MC_SORTIE,      /* start the sortie in missions_fight_info() */
+    MC_READY,       /* online partner: READY on the pinned listing (missions_set_pin) */
     MC_PARTNER,     /* split screen: confirmed; ask about player 2 (partner_gate.h), then missions_go() + the sortie */
     MC_LEAVE        /* back to the main menu */
 } missions_command;
@@ -43,6 +44,11 @@ int missions_solo(void);
 /* Testing aid (ACR_MISSION=MOA-05, P4, ...): picks that mission and
  * prepares its sortie, skipping the screens; 1 when it can fly. */
 int missions_launch(const char *id);
+/* Online co-op (multiplayer step 3): prepares the partner's sortie of
+ * mission `id` with their variant (1..3), whatever this save has unlocked;
+ * 1 when it can fly. missions_fly_id: the prepared sortie's mission. */
+int missions_launch_variant(const char *id, int variant);
+const char *missions_fly_id(void);
 int32_t missions_extra_ms(void);
 /* The radio line for an event of the sortie (0 the start, 1 the challenger
  * comes), NULL none. */
@@ -58,9 +64,33 @@ int missions_challenger(void);
 int missions_fight_over(int result, int32_t ap_left, int32_t ap_max, int32_t ammo_cost, int bonus);
 void missions_settle_other(acr_gen1_hangar *h, int result, int32_t ap_left, int32_t ap_max, int32_t ammo_cost, int bonus);
 
+/* Master of Arena's story (2026-12-02): Enter Factory won starts the Final
+ * Mission at once. After missions_fight_over, 1 = that sortie is prepared
+ * (start it as MC_SORTIE). */
+int missions_take_chain(void);
+/* Before missions_fight_over: 1 when the fight was flown together (co-op). */
+void missions_set_together(int on);
+/* A save from before Master of Arena's story was adopted on load: save it (missions_take_save). */
+void missions_story_adopted(void);
+/* Delivers MoA mail that is due (NEW MAIL notice); returns how many. Call
+ * after a save is read, a new game, and when MAIL opens. */
+int missions_mail_check(void);
+/* After an arena fight: a first win over a MoA main-arena opponent adds 2
+ * story points; chapters 14/16/18/20 wait for arena ranks. */
+int missions_arena_done(int moa_rank, int first_win);
+/* 1 once: the record changed outside a fight (mail read or arrived, the end): save it. */
+int missions_take_save(void);
+
 /* The record of missions played, as the save file keeps it. */
 acr_gen1_mission_record *missions_record(void);
 void missions_swap_record(void);
+/* Multiplayer step 4: the partner's open mission offer pinned at the top
+ * of the folders and the list ("" or NULL: none). Up from the first row
+ * reaches it; A there returns MC_READY. */
+/* Split screen's two hubs: the screen's copy for player 0 / 1 from here on. */
+void missions_use_player(int who);
+void missions_set_pin(const char *label);
+void missions_say(const char *t);   /* a line in the footer */
 void missions_partner_gate(int on);   /* split screen: confirming a sortie returns MC_PARTNER */
 void missions_go(void);               /* after MC_PARTNER: the sortie goes ahead (start it as MC_SORTIE) */   /* split screen: player 1's / player 2's record */
 

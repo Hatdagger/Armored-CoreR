@@ -1,0 +1,58 @@
+name: Community Arena refresh
+
+# Once a day (and by hand from the Actions tab): fetch the relay's newest
+# uploads and compare them with the list the latest update shipped (the
+# community-arena.txt asset of the desktop-latest release). When they differ,
+# start a Build on main: its community job fetches the list again and the
+# build publishes a game update with it (docs/BUILDS.md, "How the list gets
+# into an update"). No change: nothing happens, so players don't get an
+# update every day for nothing. (main is protected, so nothing is committed.)
+on:
+  schedule:
+    - cron: "17 13 * * *"   # 13:17 UTC (05:17 Pacific)
+  workflow_dispatch:
+
+permissions:
+  contents: read    # read the release
+  actions: write    # start the Build workflow
+
+concurrency:
+  group: community-refresh
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Fetch the list
+        env:
+          ACR_RELAY_ADMIN_KEY: ${{ secrets.ACR_RELAY_ADMIN_KEY }}
+        run: tools/community/fetch.sh /tmp/new.txt
+
+      - name: Changed since the last update?
+        id: diff
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ ! -s /tmp/new.txt ]; then
+            echo "changed=0" >> "$GITHUB_OUTPUT"; echo "community: the relay gave no list"; exit 0
+          fi
+          gh release download desktop-latest -p community-arena.txt -O /tmp/shipped.txt 2>/dev/null || : > /tmp/shipped.txt
+          # the '#' lines carry the fetch time: compare the builds only
+          if diff -q <(grep -v '^#' /tmp/shipped.txt) <(grep -v '^#' /tmp/new.txt) >/dev/null; then
+            echo "changed=0" >> "$GITHUB_OUTPUT"
+            echo "community: no new uploads since the last update"
+          else
+            echo "changed=1" >> "$GITHUB_OUTPUT"
+            echo "community: the list changed ($(grep -c '^code=' /tmp/new.txt) entries): starting a build"
+          fi
+
+      - name: Start a build
+        if: steps.diff.outputs.changed == '1'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run build.yml --ref main

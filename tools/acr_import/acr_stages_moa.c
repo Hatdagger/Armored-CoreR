@@ -2,6 +2,7 @@
  * docs/research/gen1-stages.md. Everything is read from the user's own
  * import folder; nothing from the disc is built into this program. */
 #include "acr_stages_moa.h"
+#include "acr_moa_region.h"
 #include "acr_models_moa.h"
 
 #include <stdio.h>
@@ -32,7 +33,12 @@ static uint32_t u32(const uint8_t *p) { return (uint32_t)u16(p) | (uint32_t)u16(
 static const struct { uint8_t id; const char *name; } k_names[] = {
     { 20, "LUNAR BASE" }, { 22, "PILLAR HALL" }, { 24, "SCAFFOLD YARD" }, { 25, "GARDEN PLAZA" },
     { 27, "GREEN SILO" }, { 29, "SEABED" },      { 33, "FOREST" },        { 36, "NIGHT CITY" },
-    { 39, "OCEAN PLATFORM" },
+    { 39, "OCEAN PLATFORM" }, { 26, "DARK WAREHOUSE" }, { 32, "SNOW BUNKERS" },   /* 26, 32: the owner's names */
+    { 21, "SPACE ICE FLOES" }, { 28, "RED DUSK TOWN" },   /* working names (2026-12-03) */
+    /* Project Phantasma's fight stages (ACR id = PP stage + 50), the owner's names (2026-12-03). */
+    { 75, "DARK CAVERN" },   { 76, "FLOODED CITY" },   { 77, "CASTLE TOWERS" }, { 78, "RIVER PLAINS" },
+    { 79, "FLOATING ISLANDS" }, { 81, "SUNDOWN DESERT" }, { 82, "ABANDONED FACTORY" },
+    { 84, "CHROME TEST LAB" }, { 85, "SNOW TOWN" },
 };
 
 const char *acr_moa_stage_name(unsigned stage) {
@@ -101,7 +107,7 @@ static int split(const uint8_t *d, size_t size, chunk out[CHUNKS]) {
 /* An area record (chunk 8, 52 bytes; 64 in RAM): min x/y/z +0, max +8,
  * centre +0x10, turn +0x16 (quarter turns in bits 10-11), model +0x1E,
  * light set +0x28 byte 0 (+0x30 in RAM). */
-typedef struct area { int16_t min[3], max[3], centre[3]; uint8_t quarter, light; int16_t model; } area;
+typedef struct area { int16_t min[3], max[3], centre[3]; uint8_t quarter, light, edge; int16_t model; } area;
 
 static unsigned read_areas(const chunk *c, area *out) {
     if (c->n < AREAS * AREA_SIZE) return 0;
@@ -118,6 +124,7 @@ static unsigned read_areas(const chunk *c, area *out) {
         a.quarter = (uint8_t)((u16(r + 0x16) >> 10) & 3);
         a.model = s16(r + 0x1E);
         a.light = r[0x28];
+        a.edge = r[0x29] == 0x8A;   /* see placeholder_face */
         out[n++] = a;
     }
     return n;
@@ -202,6 +209,18 @@ static unsigned tmd_objects(const chunk *c, tmd_obj *out, unsigned max) {
     return n;
 }
 
+/* A model that is one flat face and nothing else: the placeholder Project
+ * Phantasma puts on its invisible edge-wall areas (map 1 model 44, map 10
+ * model 14; area flag byte +0x29 = 0x8A). The game doesn't show them; drawn,
+ * they floated as triangles 3,750 up (user play-test, 2026-11-29). Collision
+ * never had them. Skipped from the drawn models only, and only on an area
+ * flagged 0x8A (one-face models are common: plain floor tiles). */
+static int placeholder_face(const tmd_obj *o) {
+    if (o->np != 1 || !o->nv || o->nv > 4) return 0;
+    for (uint32_t k = 1; k < o->nv; ++k) if (s16(o->vert + k * 8 + 2) != s16(o->vert + 2)) return 0;
+    return 1;
+}
+
 static int write_visual(const char *dir, const chunk *tmd, const area *ar, unsigned areas, uint32_t *faces) {
     tmd_obj obj[256];
     const unsigned nobj = tmd_objects(tmd, obj, 256);
@@ -219,7 +238,7 @@ static int write_visual(const char *dir, const chunk *tmd, const area *ar, unsig
     for (unsigned a = 0; a < areas; ++a) {
         if (ar[a].model < 0 || (unsigned)ar[a].model >= nobj) continue;
         const tmd_obj *o = &obj[ar[a].model];
-        if (!o->nv) continue;
+        if (!o->nv || (ar[a].edge && placeholder_face(o))) continue;
         fprintf(f, "o area%u-model%d\n", a, ar[a].model);
         for (uint32_t k = 0; k < o->nv; ++k) {
             double w[3];
@@ -283,10 +302,12 @@ static int write_visual(const char *dir, const chunk *tmd, const area *ar, unsig
 
 typedef struct light_set { int16_t llm[9], lcm[9]; uint8_t bk[3]; } light_set;
 
-/* FDAT 205's chunk 7; 0 if it can't be read (stages then go without). */
-static unsigned read_light_sets(const char *unpacked_dir, light_set *out) {
+/* FDAT 205's chunk 7 (Master of Arena; Project Phantasma's common block is
+ * its FDAT 200, same layout, its own sets); 0 if it can't be read (stages
+ * then go without). */
+static unsigned read_light_sets_in(const char *unpacked_dir, unsigned fdat, light_set *out) {
     char path[1200];
-    snprintf(path, sizeof path, "%s/GG/COM/FDAT/205.bin", unpacked_dir);
+    snprintf(path, sizeof path, "%s/GG/COM/FDAT/%03u.bin", unpacked_dir, fdat);
     size_t n = 0;
     uint8_t *d = read_all(path, &n);
     if (!d) return 0;
@@ -307,6 +328,10 @@ static unsigned read_light_sets(const char *unpacked_dir, light_set *out) {
     }
     free(d);
     return got;
+}
+
+static unsigned read_light_sets(const char *unpacked_dir, light_set *out) {
+    return read_light_sets_in(unpacked_dir, 205, out);
 }
 
 static int32_t gte_lim(int64_t v) { return v < 0 ? 0 : v > 0x7FFF ? 0x7FFF : (int32_t)v; }
@@ -476,6 +501,7 @@ static int write_textured(const char *dir, const char *name, const char *unpacke
     fprintf(f, "# Master of Arena stage models (FDAT 5s+4 chunk %s, textures from RTIM %u),\n"
                "# placed by the area records. Engine world: x = -(game x), y up = -(game y),\n"
                "# z = game z; world units. Materials tNN = texture NN, cRRGGBB = flat colour.\n"
+               "# Edge-wall placeholder faces (area flag 0x8A, one flat face) are left out.\n"
                "%s"
                "mtllib %s.mtl\n", !strcmp(name, "sky") ? "3, the sky, around the origin" : !strcmp(name, "far") ? "3, the far plane, around the origin" : "1", stage,
             lights ? "# Lit by the stage's light sets (FDAT 205 chunk 7): each face has its own points,\n"
@@ -491,7 +517,7 @@ static int write_textured(const char *dir, const char *name, const char *unpacke
         const uint8_t *end = mc.p + mc.n;
         for (unsigned oi = 0; oi < nobj; ++oi) {
             const tmd_obj *o = &obj[oi];
-            if (!o->nv) continue;
+            if (!o->nv || (ar[a].edge && placeholder_face(o))) continue;
             fprintf(f, "o area%u-model%d-%u\n", a, m, oi);
             const light_set *ls = lights && ar[a].light < LIGHT_SETS ? &lights[ar[a].light] : NULL;
             if (!ls)
@@ -728,37 +754,57 @@ static int write_collision_game(const char *dir, const chunk *c, const area *ar,
  * out of area: inside box 0, outside boxes 1 and 2. Green Silo's code has no
  * box handler (enclosed: nothing to leave). The handler is found by its
  * code: the six box bytes and the bit read from the object, then both
- * player blocks (0x80045198). */
+ * player blocks (0x80045198).
+ *
+ * Link-only stages (no arena code: 26, 30-32, 34, 35, 38) are read from
+ * their link code instead (FDAT 5s+0, loaded at 0x80098E40, the same table
+ * and creators 0x61A8 lower). Its handler is the same routine with the
+ * object in s0 and the two players taken from the link's pointers
+ * (lw a0, -0x155C / -0x1558 at 0x80040000). Snow Bunkers' (32) link code is
+ * Garden Plaza's word for word but for the table, so it has the same boxes
+ * (read 2026-12-02). */
 
-#define CODE_BASE    0x8009EFE8u
+#define CODE_BASE    (acr_moa_info()->stage_code_base)   /* US 0x8009EFE8, JP 0x8009F008 (2026-12-04) */
+#define PP_CODE_BASE 0x800956F0u   /* Project Phantasma's arena engine loads stage code here, */
+#define PP_VS_BASE   0x8008F5D0u   /* its VS engine here */
+#define PP_LINK_BASE 0x800904B0u   /* and its link engine here */
+#define LINK_BASE    (acr_moa_info()->link_base)         /* US 0x80098E40, JP 0x80098E50 */
+#define MISSION_BASE (acr_moa_info()->mission_base)      /* a mission's code (FDAT 5m): US 0x800A0DD0, JP 0x800A0DD8 */
 #define OBJ_RECORDS  128u
 #define OBJ_SIZE     32u
 
 typedef struct oa_box { int lo[3], hi[3]; unsigned bit; } oa_box;
 
-static int is_box_handler(const uint8_t *code, size_t n, uint32_t addr) {
-    if (addr < CODE_BASE || addr - CODE_BASE >= n) return 0;
+static int is_box_handler(const uint8_t *code, size_t n, uint32_t base, uint32_t addr) {
+    if (addr < base || addr - base >= n) return 0;
     unsigned seen = 0;
-    for (size_t o = addr - CODE_BASE; o + 4 <= n && o < addr - CODE_BASE + 0x200; o += 4) {
+    for (size_t o = addr - base; o + 4 <= n && o < addr - base + 0x200; o += 4) {
         const uint32_t w = u32(code + o);
         if (w >= 0x92220022u && w <= 0x92220027u) seen |= 1u << (w - 0x92220022u);   /* lbu v0, 0x22..0x27(s1) */
-        if (w == 0x92260028u) seen |= 0x40;                                             /* lbu a2, 0x28(s1) */
-        if (w == 0x26105198u) seen |= 0x80;                                             /* addiu s0, s0, 0x5198 */
+        if (w >= 0x92020022u && w <= 0x92020027u) seen |= 1u << (w - 0x92020022u);   /* link: (s0) */
+        if (w == 0x92260028u || w == 0x92060028u) seen |= 0x40;                         /* lbu a2, 0x28(s1 / s0) */
+        if (w == 0x26105198u || w == 0x8C44EAA4u) seen |= 0x80;                         /* addiu s0, s0, 0x5198; link: lw a0, -0x155C(v0) */
+        if (w == acr_moa_info()->box_add || w == acr_moa_info()->box_link_lw) seen |= 0x80;   /* the same on the Japanese disc (0x51B8, -0x153C) */
+        if (w == 0x261024E8u || w == 0x261019B0u || w == 0x8C44BD04u) seen |= 0x80;                       /* Project Phantasma: addiu s0, s0, 0x24E8 (0x19B0: the older code left on its non-arena stages; link: lw a0, -0x42FC(v0)) */
         if (w == 0x03E00008u) break;                                                    /* jr ra */
     }
     return seen == 0xFF;
 }
 
-/* The task a creator starts: lui v1, 0x800A then addiu v1, v1, imm. */
-static uint32_t creator_task(const uint8_t *code, size_t n, uint32_t addr) {
-    if (addr < CODE_BASE || addr - CODE_BASE >= n) return 0;
-    for (size_t o = addr - CODE_BASE; o + 8 <= n && o < addr - CODE_BASE + 0x40; o += 4)
-        if (u32(code + o) == 0x3C03800Au && (u32(code + o + 4) & 0xFFFF0000u) == 0x24630000u)
-            return 0x800A0000u + (uint32_t)(int32_t)(int16_t)(u32(code + o + 4) & 0xFFFF);
+/* The task a creator starts: lui v1, 0x800A (Project Phantasma: 0x8009)
+ * then addiu v1, v1, imm. */
+static uint32_t creator_task(const uint8_t *code, size_t n, uint32_t base, uint32_t addr) {
+    if (addr < base || addr - base >= n) return 0;
+    for (size_t o = addr - base; o + 8 <= n && o < addr - base + 0x40; o += 4) {
+        const uint32_t hi = u32(code + o);
+        if ((hi == 0x3C03800Au || hi == 0x3C038009u) && (u32(code + o + 4) & 0xFFFF0000u) == 0x24630000u)
+            return ((hi & 0xFFFFu) << 16) + (uint32_t)(int32_t)(int16_t)(u32(code + o + 4) & 0xFFFF);
+    }
     return 0;
 }
 
-static unsigned read_out_of_area(const uint8_t *code, size_t code_n, const chunk *objs, oa_box *out, unsigned max) {
+static unsigned read_out_of_area(const uint8_t *code, size_t code_n, uint32_t base, const chunk *objs, oa_box *out,
+                                 unsigned max) {
     if (!code || code_n < 0x200 || objs->n < OBJ_RECORDS * OBJ_SIZE) return 0;
     unsigned n = 0;
     for (unsigned r = 0; r < OBJ_RECORDS && n < max; ++r) {
@@ -766,7 +812,7 @@ static unsigned read_out_of_area(const uint8_t *code, size_t code_n, const chunk
         const int kind = s16(p + 6);
         if (kind < 0 || 40u + (unsigned)kind >= 64u) continue;
         const uint32_t creator = u32(code + (40u + (unsigned)kind) * 4u);
-        if (!creator || !is_box_handler(code, code_n, creator_task(code, code_n, creator))) continue;
+        if (!creator || !is_box_handler(code, code_n, base, creator_task(code, code_n, base, creator))) continue;
         int lo[3], hi[3];
         for (int k = 0; k < 3; ++k) {
             const uint16_t c = u16(p + 2 * k);
@@ -789,7 +835,10 @@ static int write_toml(const char *dir, unsigned stage, const chunk *pts, const a
     FILE *f = fopen(path, "w");
     if (!f) return 0;
     const char *name = acr_moa_stage_name(stage);
-    if (stage >= ACR_PP_STAGE_BASE)
+    if (stage >= ACR_PP_FIGHT_FIRST)
+        fprintf(f, "# Project Phantasma fight stage %u (its FDAT %u). Engine world units; y is down as in\n"
+                   "# the game, x mirrored (x = -(game x)).\n", stage - ACR_PP_STAGE_BASE, (stage - ACR_PP_STAGE_BASE) * 5 + 4);
+    else if (stage >= ACR_PP_STAGE_BASE)
         fprintf(f, "# Project Phantasma mission map %u (its FDAT %u). Engine world units; y is down as in\n"
                    "# the game, x mirrored (x = -(game x)).\n", stage - ACR_PP_STAGE_BASE, (stage - ACR_PP_STAGE_BASE) * 5 + 4);
     else
@@ -886,6 +935,80 @@ static unsigned chunk3_areas(const chunk *set, area *out, unsigned max, int want
     return n;
 }
 
+/* ---- map sections (for mission specs: who exists where) ----
+ *
+ * Every used record of chunk 8 (a record whose +0x06 and +0x1E aren't -1,
+ * as the area loader 0x80077A00 reads them), with the box the missions
+ * engine tests the player against (0x80074040: +0x00..+0x0C, game axes),
+ * its centre (+0x10), its flags (file +0x28; RAM +0x30: bit 9 never the
+ * player's section, bit 14 weak) and its link list (the first +0x26 words
+ * of its list in the tail; bit 15 = also that section's links, bits 0-8 the
+ * section). Game section numbers (not the importer's area numbers).
+ *
+ *   section <n> <flags> <lo x y z> <hi x y z> <centre x y z> <links> <link...> */
+static int write_sections(const char *dir, const chunk *c8) {
+    char path[1200];
+    snprintf(path, sizeof path, "%s/sections.txt", dir);
+    FILE *f = fopen(path, "w");
+    if (!f) return 0;
+    fprintf(f, "# Map sections (FDAT 5s+4 chunk 8): section <n> <flags> <lo x y z> <hi x y z> <centre x y z>\n"
+               "#   <links> <link...>  (game axes, y down; links: bits 0-8 a section, bit 15 its links too)\n");
+    if (c8->n < AREAS * AREA_SIZE) { fclose(f); return 1; }
+    const uint8_t *tail = c8->p + AREAS * AREA_SIZE;
+    const size_t tail_n = c8->n - AREAS * AREA_SIZE;
+    size_t p = 0;
+    for (unsigned i = 0; i < AREAS; ++i) {
+        const uint8_t *r = c8->p + i * AREA_SIZE;
+        if (s16(r + 6) == -1 || s16(r + 0x1E) == -1) continue;
+        const unsigned links = (unsigned)(s16(r + 0x26) + s16(r + 0x0E)), words = r[0x30];
+        if (p + 2u * (links + words) > tail_n) break;
+        const uint8_t *link = tail + p;
+        p += 2u * (links + words);
+        const int own = s16(r + 0x26) > 0 ? s16(r + 0x26) : 0;
+        fprintf(f, "section %u %u %d %d %d %d %d %d %d %d %d %d", i, u32(r + 0x28), s16(r), s16(r + 2), s16(r + 4),
+                s16(r + 8), s16(r + 10), s16(r + 12), s16(r + 0x10), s16(r + 0x12), s16(r + 0x14), own);
+        for (int k = 0; k < own; ++k) fprintf(f, " %u", u16(link + 2 * k));
+        fprintf(f, "\n");
+    }
+    return fclose(f) == 0;
+}
+
+/* ---- event points (map block 9 = file chunk 10, classes = block 8 = chunk 9) ----
+ *
+ * 128 records of 32 bytes: s16 x y z, s16 type at +6 (-1 = none), 8 bytes
+ * unread, then +16..+29 the point's two events (or, for zones and exit
+ * boxes, signed box limits in +16..+21). The type indexes the map's own
+ * class table (chunk 9: u32 count, 24-byte records: u16 flags, radius,
+ * height, class). Appended to sections.txt:
+ *
+ *   point <n> <type> <class> <flags> <radius> <height> <x y z> <14 bytes from +16>
+ *
+ * Game axes. Missions use them as exit boxes, pickups, route points and
+ * watchers (mission-spec.md 3.2, missions.md "Event points"). */
+static int write_points(const char *dir, const chunk *cls, const chunk *pts) {
+    char path[1200];
+    snprintf(path, sizeof path, "%s/sections.txt", dir);
+    FILE *f = fopen(path, "a");
+    if (!f) return 0;
+    if (pts->n >= OBJ_RECORDS * OBJ_SIZE) {
+        const unsigned ncls = cls->n >= 4 ? u32(cls->p) : 0;
+        for (unsigned i = 0; i < OBJ_RECORDS; ++i) {
+            const uint8_t *r = pts->p + i * OBJ_SIZE;
+            const int type = s16(r + 6);
+            if (type < 0) continue;
+            unsigned fl = 0, rad = 0, hei = 0, kl = 0;
+            if ((unsigned)type < ncls && 4 + 24u * ((unsigned)type + 1) <= cls->n) {
+                const uint8_t *c = cls->p + 4 + 24u * (unsigned)type;
+                fl = u16(c); rad = u16(c + 2); hei = u16(c + 4); kl = u16(c + 6);
+            }
+            fprintf(f, "point %u %d %u %u %u %u %d %d %d", i, type, kl, fl, rad, hei, s16(r), s16(r + 2), s16(r + 4));
+            for (int k = 16; k < 30; ++k) fprintf(f, " %u", r[k]);
+            fprintf(f, "\n");
+        }
+    }
+    return fclose(f) == 0;
+}
+
 /* ---- moving map parts (doors) ----
  *
  * The mission engine's area loader (FDAT 207 0x80077A9C-0x80077CFC) copies
@@ -915,8 +1038,10 @@ static int write_gimmicks(const char *dir, const chunk *c8, const uint8_t *code,
                "# door <area> <game area> <quarter> <cx> <cy> <cz> <size xz> <size y> <speed> <distance>\n"
                "#      <locked radio> <axis> <open sound> <close sound> <stays open> <opens near>\n"
                "#      <partners> <partner areas...>  (game axes, y down)\n"
-               "# breakable <area> <game area> <cx> <cy> <cz> <size xz> <size y> <hp> <kind> <message> <target game area>\n"
-               "#      <box top y> <box bottom y>\n"
+               "# breakable <area> <game area> <cx> <cy> <cz> <size xz> <size y> <hp> <event kind> <event a> <event b>\n"
+               "#      <box top y> <box bottom y> <event c> <event d>\n"
+               "#      (its stored event, run when it breaks: kind 1 unlocks a doors from game area b and shows\n"
+               "#      line c; 9 calls the mission's hook with b; 10 shows c and sends command d to a areas from b)\n"
                "# lift <area> <game area> <cx> <cy> <cz> <size xz> <size y> <speed> <y a> <y b> <way> <x a> <z a>\n"
                "#      <x b> <z b> <move sound> <stop sound> <flip sound>\n"
                "# button <area> <game area> <cx> <cy> <cz> <size xz> <size y> <lift game area> <sound>\n"
@@ -943,39 +1068,49 @@ static int write_gimmicks(const char *dir, const chunk *c8, const uint8_t *code,
         const unsigned h = r[0x31];
         if (h == 255 || compact[i] < 0 || words < 1) continue;
         const uint32_t fn = u32(code + 96 + 4 * (h & 7));
-        if (fn < 0x800A0DD0u || fn - 0x800A0DD0u + 24 > code_n) continue;
+        if (fn < MISSION_BASE || fn - MISSION_BASE + 24 > code_n) continue;
         const int sx0 = s16(r + 0x20) - s16(r + 0x18), sy0 = s16(r + 0x22) - s16(r + 0x1A),
                   sz0 = s16(r + 0x24) - s16(r + 0x1C);
-        if (u32(code + (fn - 0x800A0DD0u) + 20) == 0x00002021u && u32(code + (fn - 0x800A0DD0u) + 16) == 0x0C01DF4Au &&
-            fn - 0x800A0DD0u + 32 <= code_n) {
+        if (u32(code + (fn - MISSION_BASE) + 20) == 0x00002021u && u32(code + (fn - MISSION_BASE) + 16) == acr_moa_info()->jal_object &&
+            fn - MISSION_BASE + 32 <= code_n) {
             /* No controller (li a0, 0): map 0's generator kind (set-up
              * 0x800A2A14, handler 0x800A2804). Its handler takes message
              * 0x8000 (damage), counts data +0 down and, at 0, breaks the
              * area and sends (+6, +7) to game area +8 (0x80090934). */
-            const uint32_t hi = u32(code + (fn - 0x800A0DD0u) + 24), lo = u32(code + (fn - 0x800A0DD0u) + 28);
+            const uint32_t hi = u32(code + (fn - MISSION_BASE) + 24), lo = u32(code + (fn - MISSION_BASE) + 28);
             if ((hi >> 16) == 0x3C03u && (lo >> 16) == 0x2463u) {
                 const uint32_t hfn = ((hi & 0xFFFFu) << 16) + (uint32_t)(int32_t)(int16_t)(lo & 0xFFFFu);
                 /* A lift's call button (map 18 set-up 0x800A2248, handler
                  * 0x800A1ECC): 0x8100 from the player flips the lift on
                  * its link [0]; sound data +0 (byte). */
-                if (hfn >= 0x800A0DD0u && hfn - 0x800A0DD0u + 0x40 <= code_n &&
-                    u32(code + (hfn - 0x800A0DD0u) + 16) == 0x34028100u &&
-                    u32(code + (hfn - 0x800A0DD0u) + 0x40) == 0x8CE20028u && links >= 1) {
+                if (hfn >= MISSION_BASE && hfn - MISSION_BASE + 0x40 <= code_n &&
+                    u32(code + (hfn - MISSION_BASE) + 16) == 0x34028100u &&
+                    u32(code + (hfn - MISSION_BASE) + 0x40) == 0x8CE20028u && links >= 1) {
                     fprintf(f, "button %d %u %d %d %d %d %d %u %u\n", compact[i], i, s16(r + 0x10), s16(r + 0x12),
                             s16(r + 0x14), sz0 > sx0 ? sz0 : sx0, sy0, u16(link), g[0]);
                     continue;
                 }
-                if (hfn >= 0x800A0DD0u && hfn - 0x800A0DD0u + 0x200 <= code_n &&
-                    u32(code + (hfn - 0x800A0DD0u) + 20) == 0x34028000u) {
+                if (hfn >= MISSION_BASE && hfn - MISSION_BASE + 0x200 <= code_n &&
+                    u32(code + (hfn - MISSION_BASE) + 20) == 0x34028000u) {
                     int sends = 0;
                     for (unsigned k = 0; k < 0x200; k += 4)
-                        if (u32(code + (hfn - 0x800A0DD0u) + k) == 0x0C02424Du) sends = 1;
-                    /* Kind 1 tells another area something; kind 0 just
-                     * breaks (map 1's submarine hull, 54-56). 0xFFFF: can't. */
-                    if (sends && words >= 5 && g[6] <= 1 && u16(g) != 0xFFFFu && (g[6] == 0 || u16(g + 8) < AREAS))
-                        fprintf(f, "breakable %d %u %d %d %d %d %d %u %u %u %u %d %d\n", compact[i], i, s16(r + 0x10),
-                                s16(r + 0x12), s16(r + 0x14), sz0 > sx0 ? sz0 : sx0, sy0, u16(g), g[6], g[7],
-                                g[6] ? u16(g + 8) : 0u, s16(r + 0x1A), s16(r + 0x22));
+                        if (u32(code + (hfn - MISSION_BASE) + k) == acr_moa_info()->jal_send) sends = 1;
+                    /* Its stored event (data +6: kind, a, u16 b, c, d), run
+                     * through the dispatcher 0x80090934 when it breaks: 1
+                     * unlocks a doors from b and shows line c (map 0's
+                     * generator, map 2's gate locks), 9 calls the mission's
+                     * hook with b (map 2's production line, area 143), 10
+                     * shows c and sends command d to a areas from b; kind 0
+                     * just breaks (map 1's submarine hull, 54-56). 0xFFFF
+                     * HP: can't break. */
+                    const unsigned kind = g[6];
+                    const int known = kind <= 1 || kind == 9 || kind == 10;
+                    const int areas = kind == 1 || kind == 10;
+                    if (sends && words >= 5 && known && u16(g) != 0xFFFFu && (!areas || u16(g + 8) < AREAS))
+                        fprintf(f, "breakable %d %u %d %d %d %d %d %u %u %u %u %d %d %u %u\n", compact[i], i, s16(r + 0x10),
+                                s16(r + 0x12), s16(r + 0x14), sz0 > sx0 ? sz0 : sx0, sy0, u16(g), kind, g[7],
+                                kind ? u16(g + 8) : 0u, s16(r + 0x1A), s16(r + 0x22), words >= 6 ? g[10] : 0u,
+                                words >= 6 ? g[11] : 0u);
                 }
             }
             continue;
@@ -986,8 +1121,8 @@ static int write_gimmicks(const char *dir, const chunk *c8, const uint8_t *code,
          * u16 speed, s16 y a / y b (the centre's y at either end), byte +7
          * way (0 toward a, 1 toward b), +8 / +9 / +10 move / stop / flip
          * sounds, s16 +12 / +14 x / z at a, +16 / +18 at b. */
-        if (u32(code + (fn - 0x800A0DD0u) + 20) == 0x2404000Cu && fn - 0x800A0DD0u + 0x5C <= code_n &&
-            u32(code + (fn - 0x800A0DD0u) + 0x3C) == 0x90630007u && u32(code + (fn - 0x800A0DD0u) + 0x58) == 0x00031940u) {
+        if (u32(code + (fn - MISSION_BASE) + 20) == 0x2404000Cu && fn - MISSION_BASE + 0x5C <= code_n &&
+            u32(code + (fn - MISSION_BASE) + 0x3C) == 0x90630007u && u32(code + (fn - MISSION_BASE) + 0x58) == 0x00031940u) {
             if (words >= 10)
                 fprintf(f, "lift %d %u %d %d %d %d %d %u %d %d %u %d %d %d %d %u %u %u\n", compact[i], i, s16(r + 0x10),
                         s16(r + 0x12), s16(r + 0x14), sz0 > sx0 ? sz0 : sx0, sy0, u16(g), s16(g + 2), s16(g + 4), g[7],
@@ -999,8 +1134,8 @@ static int write_gimmicks(const char *dir, const chunk *c8, const uint8_t *code,
          * +6.. (speed up), held within data +0.. (top speed), moved by it;
          * the speed-up turns round once the centre passes the record's
          * +0 / +8 box (low / high). */
-        if (u32(code + (fn - 0x800A0DD0u) + 20) == 0x2404001Cu && fn - 0x800A0DD0u + 0x50 <= code_n &&
-            u32(code + (fn - 0x800A0DD0u) + 0x4C) == 0x04610002u) {
+        if (u32(code + (fn - MISSION_BASE) + 20) == 0x2404001Cu && fn - MISSION_BASE + 0x50 <= code_n &&
+            u32(code + (fn - MISSION_BASE) + 0x4C) == 0x04610002u) {
             if (words >= 6) {
                 fprintf(f, "ship %d %u %d %d %d %d %d %d %d %d %d %d %d %d", compact[i], i, s16(r + 0x10), s16(r + 0x12),
                         s16(r + 0x14), sx0, sy0, sz0, s16(r), s16(r + 2), s16(r + 4), s16(r + 8), s16(r + 10), s16(r + 12));
@@ -1009,7 +1144,7 @@ static int write_gimmicks(const char *dir, const chunk *c8, const uint8_t *code,
             }
             continue;
         }
-        if (words < 6 || u32(code + (fn - 0x800A0DD0u) + 20) != 0x2404001Au) continue;   /* li a0, 26: a door */
+        if (words < 6 || u32(code + (fn - MISSION_BASE) + 20) != 0x2404001Au) continue;   /* li a0, 26: a door */
         const int sx = s16(r + 0x20) - s16(r + 0x18), sy = s16(r + 0x22) - s16(r + 0x1A),
                   sz = s16(r + 0x24) - s16(r + 0x1C);
         const unsigned partners = (unsigned)s16(r + 0x26);
@@ -1065,8 +1200,23 @@ static int export_one(const char *unpacked_dir, unsigned s, unsigned id, int pp,
         snprintf(cpath, sizeof cpath, "%s/GG/COM/FDAT/%03u.bin", unpacked_dir, s * 5 + 2);
         size_t cn = 0;
         uint8_t *code = read_all(cpath, &cn);
-        noa = read_out_of_area(code, cn, &ch[10], oa, 8);
+        noa = read_out_of_area(code, cn, pp ? PP_CODE_BASE : CODE_BASE, &ch[10], oa, 8);
         free(code);
+        /* Project Phantasma's stages outside its arena list (22, 26, 27, 31, ...) carry an
+         * older arena file with a stale table: their VS code, else their link code, has
+         * the boxes (2026-12-03). */
+        for (unsigned k = 1; pp && s >= 20 && !noa && k <= 2; ++k) {
+            snprintf(cpath, sizeof cpath, "%s/GG/COM/FDAT/%03u.bin", unpacked_dir, s * 5 + (k == 1 ? 1u : 0u));
+            code = read_all(cpath, &cn);
+            noa = read_out_of_area(code, cn, k == 1 ? PP_VS_BASE : PP_LINK_BASE, &ch[10], oa, 8);
+            free(code);
+        }
+        if (!cn && s >= 20 && !pp) {   /* no arena code: a link-only stage, read its link code */
+            snprintf(cpath, sizeof cpath, "%s/GG/COM/FDAT/%03u.bin", unpacked_dir, s * 5);
+            code = read_all(cpath, &cn);
+            noa = read_out_of_area(code, cn, LINK_BASE, &ch[10], oa, 8);
+            free(code);
+        }
     }
     if (!make_dir(dir) || !write_visual(dir, &ch[4], ar, areas, &faces) ||
         !write_textured(dir, "visual", unpacked_dir, s, &ch[1], ar, areas, nlights ? lights : NULL, &tfaces,
@@ -1083,7 +1233,7 @@ static int export_one(const char *unpacked_dir, unsigned s, unsigned id, int pp,
         snprintf(cpath, sizeof cpath, "%s/GG/COM/FDAT/%03u.bin", unpacked_dir, s * 5);
         size_t cn = 0;
         uint8_t *code = read_all(cpath, &cn);
-        const int ok = write_gimmicks(dir, &ch[8], code, cn);
+        const int ok = write_gimmicks(dir, &ch[8], code, cn) && write_sections(dir, &ch[8]) && write_points(dir, &ch[9], &ch[10]);
         free(code);
         if (!ok) {
             free(d);
@@ -1181,4 +1331,17 @@ unsigned acr_moa_vram_texel(const acr_moa_vram *v, unsigned tpage, unsigned clut
 int acr_moa_vram_write_page(const char *path, const acr_moa_vram *v, unsigned tpage, unsigned clut) {
     const tex_key k = { (uint16_t)(tpage & 0x1FF), (uint16_t)clut, 0 };
     return write_page(path, v, k);
+}
+
+int acr_export_pp_fight_stages(const char *pp_unpacked_dir, const char *out_dir, uint32_t *stages,
+                               char *err, size_t err_size) {
+    *stages = 0;
+    static light_set lights[LIGHT_SETS];
+    const unsigned nlights = read_light_sets_in(pp_unpacked_dir, 200, lights);
+    for (unsigned s = 20; s <= 39; ++s) {
+        const int r = export_one(pp_unpacked_dir, s, ACR_PP_STAGE_BASE + s, 1, out_dir, lights, nlights, err, err_size);
+        if (!r) return 0;
+        if (r > 0) ++*stages;
+    }
+    return 1;
 }

@@ -1,0 +1,67 @@
+{
+  "format": "acg1-mission-spec/1",
+  "game": "moa",
+  "slot": 0,
+  "name": "Eliminate Fugitive",
+  "detail": "full",
+  "data": "moa-m00.json",
+  "module": {
+    "every_tick": "0x800A2E78", "init": "0x800A2A54 (stub)", "event": "0x800A2A4C (stub)",
+    "results": "0x800A2A4C (stub)", "on_destroy": "0x800A2A4C (stub)", "map_setup": "0x800A2A4C (stub)"
+  },
+  "player": { "start": { "placement": 0, "src": "guess" } },
+  "units": [
+    { "type": 1, "kind": "prop", "role": "prop", "note": "placement 4 (AP 1): breaks on the first hit (start dying 0x8007B024 at AP 0, then explosion and remove); no weapons, not needed for anything", "src": "code" },
+    { "type": 2, "kind": "mt-short", "role": "enemy", "note": "placements 6-35, the security MTs (30). Read in full: sight 4,000, pitch -512..+128, yaw +-2,047, gun turns 32 a tick; on aim 5 shots one every 2 ticks (hit flags 0x17, attack / impact from the placement), then 11 + rand(0..7) ticks; no line-of-sight test, no dice. State machine (jump table 0x800A0F30) wanders to random spots +-2,000; picks the nearest foe within 4,000", "src": "code" },
+    { "type": 3, "kind": "prop", "role": "cutscene", "note": "placement 5 (flag 0x40, so never spawned by the engine), type with its own 1,508-byte model: the fugitive's Armored Car (guess, briefing). Made by the win event and filmed by cutscene 1", "src": "code" }
+  ],
+  "gimmicks": [
+    { "section": 290, "kind": "door", "role": "objective", "note": "automatic door of the garage where the fugitive hides (x 22,000..23,000, z 24,300..24,450); its controller state turning 1 (opening) is the win", "src": "code" },
+    { "sections": [61, 276, 277, 278, 279, 280, 281, 282, 283, 286, 287], "kind": "door", "note": "automatic, unlocked", "src": "data" },
+    { "sections": [153, 154], "kind": "door", "note": "locked gates, locked line COM 159; opened by breaking section 285", "src": "data" },
+    { "sections": [155, 156], "kind": "door", "note": "locked for good (locked line COM 161), nothing unlocks them", "src": "data+code" },
+    { "section": 285, "kind": "breakable", "role": "control_device", "note": "HP 3,000; when it breaks it is removed (no wreck model) and runs its stored event: kind 1, unlock 2 sections from 153 (153, 154) with COM 160", "src": "data+code" }
+  ],
+  "points": [
+    { "points": [0, 1, 2, 3, 5, 7], "role": "marker", "note": "class 253 markers around the garage (x ~22,500, z 22,000..28,900): camera / cutscene positions", "src": "data" },
+    { "point": 4, "role": "marker", "note": "class 254 with an editor label, not used by the code", "src": "data" }
+  ],
+  "objectives": [
+    { "id": "reach_garage", "text": "Reach the garage the fugitive hid in (its door opens as you get close)", "done_when": { "section_state": { "section": 290, "state": 1 } }, "src": "code" }
+  ],
+  "fail": [],
+  "events": [
+    { "id": "radio_10", "when": { "ticks_after_control": 9 }, "do": [ { "message": 10 } ], "once": true, "src": "code",
+      "note": "own counter 0x800A87F8: set to 1 on the first tick after the start sequence, line 10 at count 10, line 11 at 200" },
+    { "id": "radio_11", "when": { "ticks_after_control": 199 }, "do": [ { "message": 11 } ], "once": true, "src": "code" },
+    { "id": "gate_hint", "when": { "radio_showing": 159, "not": { "section_gone": 285 } }, "do": [ { "message": 119 } ], "once": true, "src": "code",
+      "note": "flag 0x800A87FC; if section 285 is already gone the flag is set without the line. 'radio_showing 159' = the message box's text pointer equals line 159's text" },
+    { "id": "win", "when": { "section_state": { "section": 290, "state": 1 } }, "once": true, "src": "code",
+      "do": [
+        { "note": "clear bit 7 of player block bytes +0x2E4, +0x322, +0x360 (0x8004547C, 0x800454BA, 0x800454F8; 62 bytes apart: weapon slots? guess) and set M+0x0C bit 0x8000 during the first cutscene" },
+        { "cutscene": 0, "flags": ["hook", "keep_camera", "keep_marks"], "code": "0x1300", "hook": "0x800A2CA8 (calls 0x800A2A5C each tick)" },
+        { "spawn": [5] },
+        { "cutscene": 1, "flags": ["hook", "keep_camera"], "code": "0x301", "hook": "0x800A2CC8 (cosmetic: at 570 ticks left it fires an effect between two filmed objects, guess)" },
+        { "message": 153, "box": 200 },
+        { "end": "complete", "code": "0x80" }
+      ] }
+  ],
+  "cutscenes": [
+    { "n": 0, "ticks": 250, "tracks": "camera, 2 object tracks", "takes": [0, 4], "played_by": "win" },
+    { "n": 1, "ticks": 950, "tracks": "camera, 3 general, 3 object tracks", "takes": [0, 4, 5], "played_by": "win", "note": "the ending: the armored car (placement 5) is shown" }
+  ],
+  "effects": [
+    { "kind": "map_sprites", "note": "map block 10 holds 365 records only on this map (plants of the botanical zone? guess); not drawn by any reader found yet", "src": "data" }
+  ],
+  "raven": [],
+  "results": { "extra_lines": null },
+  "after": { "next_mission": null },
+  "unsure": [
+    "Nothing in the code counts kills: the briefing's 'destroy all MTs' and 'capture the fugitive' are flavour; reaching door 290 wins (checked twice: the only end call is in the win event).",
+    "What placement 4 (type 1, AP 1) and placement 5 (type 3) look like: from the type models, not checked.",
+    "What the three player-block bits cleared at the win do (holster weapons for the cutscene?).",
+    "Whether block 10's records are drawn (plants) and by what.",
+    "Cutscene command list beyond the header and 'take placement' (ACR's gen1-stages.md has a partial list)."
+  ],
+  "src": { "objectives": "code", "events": "code", "units": "code", "gimmicks": "data+code", "player": "guess" }
+}

@@ -5,12 +5,15 @@
 #include "acr_models_moa.h"
 #include "acr_stages_moa.h"
 #include "acr_units_moa.h"
+#include "acr_enemy_ac_moa.h"
 #include "acr_hud_moa.h"
 #include "acr_sfx_moa.h"
 #include "acr_arena_moa.h"
 #include "acr_arena_pp.h"
+#include "acr_ac1_ranking.h"
 #include "acr_missions_moa.h"
 #include "acr_models_ac2.h"
+#include "acr_moa_region.h"
 
 #include <ctype.h>
 #include <errno.h>
@@ -122,7 +125,10 @@ static int unpack_archive(import_ctx *c, const char *disc_path, const uint8_t *d
 static int visit(void *ctx, const char *disc_path, uint32_t lba, uint32_t bytes, int is_dir) {
     import_ctx *c = (import_ctx *)ctx;
     if (is_dir) return 1;
-    if (c->archives_only && !ends_with_t(disc_path)) return 1;
+    /* The launcher's install keeps the .T archives, and (2026-12-02) Master
+     * of Arena's boot program for its voice lengths (radio-ticks-moa.txt). */
+    const int moa_exe = strcmp(disc_path, "SLUS_010.30") == 0 || strcmp(disc_path, "SLPS_018.55") == 0;
+    if (c->archives_only && !ends_with_t(disc_path) && !moa_exe) return 1;
     const uint32_t sectors = (bytes + ACR_SECTOR_USER - 1) / ACR_SECTOR_USER;
     uint8_t *data = malloc((size_t)sectors * ACR_SECTOR_USER + 1);
     if (!data) { set_err(c->err, c->err_size, "out of memory reading", disc_path); return 0; }
@@ -152,7 +158,7 @@ static int visit(void *ctx, const char *disc_path, uint32_t lba, uint32_t bytes,
         snprintf(path, sizeof path, "%s/disc/%s.raw2352", c->out, disc_path);
         ok = write_file(path, data, (size_t)sectors * ACR_SECTOR_RAW);
         if (ok) c->stats->raw_files++;
-    } else if (c->archives_only) {
+    } else if (c->archives_only && !moa_exe) {
         snprintf(path, sizeof path, "%s/unpacked/%s", c->out, disc_path);
         ok = unpack_archive(c, disc_path, data, bytes);
     } else {
@@ -167,7 +173,7 @@ static int visit(void *ctx, const char *disc_path, uint32_t lba, uint32_t bytes,
 }
 
 /* Which game a disc is: its boot program's name. */
-typedef struct probe_ctx { int phantasma, moa; } probe_ctx;
+typedef struct probe_ctx { int phantasma, moa, moa_jp, ac1; } probe_ctx;
 static int probe_visit(void *ctx, const char *disc_path, uint32_t lba, uint32_t bytes, int is_dir) {
     probe_ctx *p = (probe_ctx *)ctx;
     (void)lba; (void)bytes;
@@ -177,7 +183,9 @@ static int probe_visit(void *ctx, const char *disc_path, uint32_t lba, uint32_t 
     for (const char *q = disc_path; *q && n + 1 < sizeof up; ++q) up[n++] = (char)toupper((unsigned char)*q);
     up[n] = 0;
     if (strstr(up, "SLUS_006.70")) p->phantasma = 1;               /* Project Phantasma USA */
-    if (strstr(up, "SLUS_010.30") || strstr(up, "SLPS_018.55")) p->moa = 1;
+    if (strstr(up, "SLUS_010.30")) p->moa = 1;                      /* Master of Arena USA */
+    if (strstr(up, "SLPS_018.55")) p->moa = p->moa_jp = 1;          /* Master of Arena Japan (2026-12-04) */
+    if (strstr(up, "SCUS_941.82")) p->ac1 = 1;                      /* Armored Core USA (2026-12-04) */
     return 1;
 }
 
@@ -224,7 +232,41 @@ static int import_phantasma(acr_disc *disc, const char *out_dir, acr_import_stat
     snprintf(unpacked, sizeof unpacked, "%s/unpacked", pp);
     snprintf(arena_dir, sizeof arena_dir, "%s/arena", out_dir);
     if (!acr_export_pp_arena(unpacked, arena_dir, &stats->opponents, err, err_size)) return 0;
+    char stages_dir[ACR_PATH_MAX + 16];
+    snprintf(stages_dir, sizeof stages_dir, "%s/stages", out_dir);
+    uint32_t fights = 0;   /* its arena / VS / link stages (2026-12-03) */
+    if (!make_dirs(stages_dir, 1) || !acr_export_pp_fight_stages(unpacked, stages_dir, &fights, err, err_size)) return 0;
+    acr_moa_set_region(acr_moa_region_of_import(out_dir));   /* the MoA disc already in, if any */
     return export_pp_missions(out_dir, err, err_size) != 0;   /* its missions, once MoA's disc is in too */
+}
+
+/* Armored Core (AC1, 2026-12-04): only its Raven ranking (acr_ac1_ranking.h).
+ * Its two archives go to <out>/ac1/unpacked (AC1 shares every archive name
+ * with Master of Arena, whose unpacked/ it would otherwise overwrite). */
+static int visit_ac1(void *ctx, const char *disc_path, uint32_t lba, uint32_t bytes, int is_dir) {
+    if (is_dir) return 1;
+    char up[64];
+    size_t n = 0;
+    for (const char *q = disc_path; *q && n + 1 < sizeof up; ++q) up[n++] = (char)toupper((unsigned char)*q);
+    up[n] = 0;
+    if (!strstr(up, "GG/COM/FDAT.T") && !strstr(up, "GG/MS/MENU_TIM.T")) return 1;
+    return visit(ctx, disc_path, lba, bytes, is_dir);
+}
+static int import_ac1(acr_disc *disc, const char *out_dir, acr_import_stats *stats, char *err, size_t err_size) {
+    char ac1[ACR_PATH_MAX];
+    snprintf(ac1, sizeof ac1, "%s/" ACR_AC1_FOLDER, out_dir);
+    if (!make_dirs(ac1, 1)) { set_err(err, err_size, "cannot create", ac1); return 0; }
+    import_ctx c = { disc, ac1, stats, err, err_size, 1 };
+    if (!acr_iso_walk(disc, visit_ac1, &c)) {
+        if (err && !err[0]) set_err(err, err_size, "the disc's file system could not be read", NULL);
+        return 0;
+    }
+    char unpacked[ACR_PATH_MAX + 16], file[ACR_PATH_MAX + 16];
+    snprintf(unpacked, sizeof unpacked, "%s/unpacked", ac1);
+    snprintf(file, sizeof file, "%s/ranking.toml", ac1);
+    if (!acr_export_ac1_ranking(unpacked, file, &stats->ac1_ravens, err, err_size)) return 0;
+    stats->ac1 = 1;
+    return 1;
 }
 
 static int import_disc(const char *disc_path, const char *out_dir, acr_import_stats *stats,
@@ -238,8 +280,14 @@ static int import_disc(const char *disc_path, const char *out_dir, acr_import_st
         acr_disc_close(&disc);
         return ok;
     }
-    probe_ctx probe_kind = { 0, 0 };
+    probe_ctx probe_kind = { 0, 0, 0, 0 };
     acr_iso_walk(&disc, probe_visit, &probe_kind);
+    if (probe_kind.ac1 && !probe_kind.moa && !probe_kind.phantasma) {
+        const int ok = make_dirs(out_dir, 1) && import_ac1(&disc, out_dir, stats, err, err_size);
+        if (!ok && err && !err[0]) set_err(err, err_size, "cannot create", out_dir);
+        acr_disc_close(&disc);
+        return ok;
+    }
     if (probe_kind.phantasma && !probe_kind.moa) {
         if (!make_dirs(out_dir, 1)) {
             acr_disc_close(&disc);
@@ -253,6 +301,14 @@ static int import_disc(const char *disc_path, const char *out_dir, acr_import_st
     if (!make_dirs(out_dir, 1)) {
         acr_disc_close(&disc);
         set_err(err, err_size, "cannot create", out_dir);
+        return 0;
+    }
+    /* US or Japanese Master of Arena (2026-12-04): every reader below
+     * looks its tables up for this disc; region.txt keeps it for refreshes. */
+    acr_moa_set_region(probe_kind.moa_jp ? ACR_MOA_JP : ACR_MOA_US);
+    if (probe_kind.moa && !acr_moa_write_region(out_dir, acr_moa_region())) {
+        acr_disc_close(&disc);
+        set_err(err, err_size, "cannot write", out_dir);
         return 0;
     }
     import_ctx c = { &disc, out_dir, stats, err, err_size, archives_only };
@@ -288,6 +344,10 @@ static int import_disc(const char *disc_path, const char *out_dir, acr_import_st
         char units_dir[ACR_PATH_MAX];
         snprintf(units_dir, sizeof units_dir, "%s/units", out_dir);
         if (!acr_export_moa_units(unpacked, NULL, units_dir, stages_dir, &stats->units, err, err_size)) return 0;
+        {   /* the mission enemy ACs' records (2026-12-03) */
+            uint32_t acs = 0;
+            if (!acr_export_moa_enemy_acs(unpacked, stages_dir, &acs, err, err_size)) return 0;
+        }
         char hud_dir[ACR_PATH_MAX];
         snprintf(hud_dir, sizeof hud_dir, "%s/hud", out_dir);
         if (!make_dirs(hud_dir, 1) || !acr_export_moa_hud(unpacked, hud_dir, err, err_size)) return 0;
@@ -315,7 +375,7 @@ int acr_disc_is_phantasma(const char *disc_path) {
     acr_disc disc;
     char err[256];
     if (!acr_disc_open(&disc, disc_path, err, sizeof err)) return -1;
-    probe_ctx p = { 0, 0 };
+    probe_ctx p = { 0, 0, 0, 0 };
     acr_iso_walk(&disc, probe_visit, &p);
     acr_disc_close(&disc);
     return p.phantasma && !p.moa;
@@ -331,23 +391,37 @@ int acr_import_disc_models(const char *disc_path, const char *out_dir, acr_impor
     return import_disc(disc_path, out_dir, stats, 1, err, err_size);
 }
 
-int acr_import_refresh(const char *out_dir) {
+/* Told once, just before the refresh first reads the disc's files, so the
+ * game can show the player what is happening (2026-11-30). */
+static void (*g_refresh_before)(void *);
+static void *g_refresh_ctx;
+static int begin(void) {
+    if (g_refresh_before) { g_refresh_before(g_refresh_ctx); g_refresh_before = NULL; }
+    return 1;
+}
+
+int acr_import_refresh(const char *out_dir) { return acr_import_refresh_notify(out_dir, NULL, NULL); }
+
+int acr_import_refresh_notify(const char *out_dir, void (*before)(void *ctx), void *ctx) {
+    g_refresh_before = before;
+    g_refresh_ctx = ctx;
     char unpacked[ACR_PATH_MAX], menu[ACR_PATH_MAX + 32], probe[ACR_PATH_MAX + 64], dir[ACR_PATH_MAX + 16];
     snprintf(unpacked, sizeof unpacked, "%s/unpacked", out_dir);
     snprintf(menu, sizeof menu, "%s/GG/COM/FDAT/206.bin", unpacked);
     FILE *f = fopen(menu, "rb");
     if (!f) return 0;                         /* no unpacked disc to read from */
     fclose(f);
+    acr_moa_set_region(acr_moa_region_of_import(out_dir));   /* US or Japanese disc (2026-12-04) */
     int done = 0;
     char err[256];
     snprintf(probe, sizeof probe, "%s/sfx/menu-ok.wav", out_dir);
     snprintf(dir, sizeof dir, "%s/sfx", out_dir);
-    if (!(f = fopen(probe, "rb")) && make_dirs(dir, 1) && acr_export_moa_menu_sfx(unpacked, dir, err, sizeof err)) done |= 1;
+    if (!(f = fopen(probe, "rb")) && begin() && make_dirs(dir, 1) && acr_export_moa_menu_sfx(unpacked, dir, err, sizeof err)) done |= 1;
     if (f) fclose(f);
     snprintf(probe, sizeof probe, "%s/arena/00-arena/01-emblem.tim", out_dir);
     snprintf(dir, sizeof dir, "%s/arena", out_dir);
     uint32_t n = 0;
-    if (!(f = fopen(probe, "rb")) && acr_export_moa_arena(menu, unpacked, dir, &n, err, sizeof err)) done |= 2;
+    if (!(f = fopen(probe, "rb")) && begin() && acr_export_moa_arena(menu, unpacked, dir, &n, err, sizeof err)) done |= 2;
     if (f) fclose(f);
     {   /* Project Phantasma's arena (2026-11-27), when its disc was imported */
         char pp[ACR_PATH_MAX + 32], pp_menu[ACR_PATH_MAX + 64];
@@ -359,8 +433,14 @@ int acr_import_refresh(const char *out_dir) {
             fclose(have_pp);
             if (!(f = fopen(probe, "rb"))) {
                 snprintf(dir, sizeof dir, "%s/arena", out_dir);
-                if (acr_export_pp_arena(pp, dir, &n, err, sizeof err)) done |= 16;
+                if (begin() && acr_export_pp_arena(pp, dir, &n, err, sizeof err)) done |= 16;
             } else fclose(f);
+            /* Its arena / VS / link stages (2026-12-03): imports without stage 75 get them. */
+            snprintf(probe, sizeof probe, "%s/stages/75/stage.toml", out_dir);
+            if (!(f = fopen(probe, "rb"))) {
+                snprintf(dir, sizeof dir, "%s/stages", out_dir);
+                if (begin() && make_dirs(dir, 1) && acr_export_pp_fight_stages(pp, dir, &n, err, sizeof err)) done |= 64;
+            } else { fclose(f); f = NULL; }
         }
     }
     /* The mission maps' moving parts (2026-11-27: breakables, lifts and
@@ -373,7 +453,7 @@ int acr_import_refresh(const char *out_dir) {
         if ((f = fopen(probe, "rb"))) { head[fread(head, 1, sizeof head - 1, f)] = 0; fclose(f); }
         if (head[0] && !strstr(head, "# ship ")) {
             snprintf(dir, sizeof dir, "%s/stages", out_dir);
-            if (acr_export_moa_stages(unpacked, dir, &n, err, sizeof err)) { stages_again = 1; done |= 64; }
+            if (begin() && acr_export_moa_stages(unpacked, dir, &n, err, sizeof err)) { stages_again = 1; done |= 64; }
         }
     }
     snprintf(probe, sizeof probe, "%s/units/U00/unit.toml", out_dir);
@@ -391,15 +471,221 @@ int acr_import_refresh(const char *out_dir) {
     }
     f = NULL;
     if (stages_again) have = 0;
-    if (!have && acr_export_moa_units(unpacked, NULL, dir, stages, &n, err, sizeof err) && n) done |= 4;
+    if (!have && begin() && acr_export_moa_units(unpacked, NULL, dir, stages, &n, err, sizeof err) && n) done |= 4;
     /* Missions (2026-11-25): the list, briefings and the report pictures. */
     snprintf(probe, sizeof probe, "%s/missions/report-digits.png", out_dir);
     snprintf(dir, sizeof dir, "%s/missions", out_dir);
-    if (!(f = fopen(probe, "rb")) && acr_export_moa_missions(unpacked, dir, &n, err, sizeof err)) done |= 8;
+    if (!(f = fopen(probe, "rb")) && begin() && acr_export_moa_missions(unpacked, dir, &n, err, sizeof err)) done |= 8;
     if (f) fclose(f);
+    /* Mission specs (2026-11-30): the radio lines, and the maps' sections
+     * (stages again, then their units, which write into the stages). */
+    snprintf(probe, sizeof probe, "%s/missions/radio-moa.txt", out_dir);
+    if (!(f = fopen(probe, "rb")) && begin() && acr_export_moa_radio(unpacked, dir, err, sizeof err)) done |= 8;
+    if (f) { fclose(f); f = NULL; }
+    /* How long each line stays (2026-12-02, chat 4f; needs the boot program). */
+    snprintf(probe, sizeof probe, "%s/missions/radio-ticks-moa.txt", out_dir);
+    if ((f = fopen(probe, "rb"))) { fclose(f); f = NULL; }
+    else {
+        snprintf(probe, sizeof probe, "%s/disc/%s", out_dir, acr_moa_info()->exe);
+        if ((f = fopen(probe, "rb"))) {
+            fclose(f); f = NULL;
+            if (begin() && acr_export_moa_radio_ticks(unpacked, dir, err, sizeof err)) done |= 8;
+        }
+    }
+    /* Master of Arena's mail (2026-12-02, chat 4d). */
+    snprintf(probe, sizeof probe, "%s/missions/mail-moa.toml", out_dir);
+    if (!(f = fopen(probe, "rb")) && begin() && acr_export_moa_mail(unpacked, dir, NULL, err, sizeof err)) done |= 8;
+    if (f) { fclose(f); f = NULL; }
+    snprintf(probe, sizeof probe, "%s/stages/00/sections.txt", out_dir);
+    f = fopen(probe, "rb");
+    if (f) {   /* 2026-11-30: imports from before the event points have none: stages again */
+        char chunk_buf[8192];
+        int has_points = 0;
+        size_t got;
+        while (!has_points && (got = fread(chunk_buf, 1, sizeof chunk_buf - 1, f)) > 0) {
+            chunk_buf[got] = 0;
+            has_points = strstr(chunk_buf, "\npoint ") != NULL || strncmp(chunk_buf, "point ", 6) == 0;
+        }
+        fclose(f);
+        f = has_points ? fopen(probe, "rb") : NULL;   /* NULL: stages again */
+    }
+    if (f) {   /* 2026-11-30 (chat 4b): imports from before the breakables' whole event (their line, the
+                * mission hook: map 2's production line) have no "<event c>" in gimmicks.txt: stages again */
+        fclose(f);
+        char gpath[1200], head[4096] = "";
+        snprintf(gpath, sizeof gpath, "%s/stages/00/gimmicks.txt", out_dir);
+        FILE *gf = fopen(gpath, "rb");
+        if (gf) { head[fread(head, 1, sizeof head - 1, gf)] = 0; fclose(gf); }
+        f = strstr(head, "<event c>") ? fopen(probe, "rb") : NULL;
+    }
+    if (!f) {
+        snprintf(dir, sizeof dir, "%s/stages", out_dir);
+        snprintf(probe, sizeof probe, "%s/units", out_dir);
+        if (begin() && acr_export_moa_stages(unpacked, dir, &n, err, sizeof err)) {
+            done |= 64;
+            if (acr_export_moa_units(unpacked, NULL, probe, dir, &n, err, sizeof err) && n) done |= 4;
+        }
+    } else { fclose(f); f = NULL; }
     /* Project Phantasma's missions (2026-11-27), when both discs are in. */
     snprintf(probe, sizeof probe, "%s/missions/missions-pp.toml", out_dir);
-    if (!(f = fopen(probe, "rb")) && export_pp_missions(out_dir, err, sizeof err) == 1) done |= 32;
-    if (f) fclose(f);
+    if (!(f = fopen(probe, "rb")) && begin() && export_pp_missions(out_dir, err, sizeof err) == 1) done |= 32;
+    if (f) { fclose(f); f = NULL;
+        /* 2026-11-29: PP maps 1 and 10 drew floating placeholder triangles;
+         * imports from before the fix (no "placeholder" note in map 51's
+         * visual.obj) get Phantasma's maps, units and missions again. */
+        snprintf(probe, sizeof probe, "%s/stages/51/visual.obj", out_dir);
+        char head[2048] = "";
+        if ((f = fopen(probe, "rb"))) { head[fread(head, 1, sizeof head - 1, f)] = 0; fclose(f); f = NULL; }
+        if (head[0] && !strstr(head, "placeholder") && begin() && export_pp_missions(out_dir, err, sizeof err) == 1) done |= 32;
+    }
+    /* 2026-12-01: blades' garage models all wore blade 5's skin (each
+     * blade's own is the second TIM in its WEL_T entry, which older imports
+     * didn't read): imports without "textures" in blade 00's part.toml get
+     * the part models again. */
+    snprintf(probe, sizeof probe, "%s/models/menu/blade/00/part.toml", out_dir);
+    {
+        char head[2048] = "";
+        if ((f = fopen(probe, "rb"))) { head[fread(head, 1, sizeof head - 1, f)] = 0; fclose(f); f = NULL; }
+        if (head[0] && !strstr(head, "\ntextures")) {
+            uint32_t parts = 0, sets = 0;
+            snprintf(dir, sizeof dir, "%s/models", out_dir);
+            if (begin() && acr_export_moa_models(menu, unpacked, dir, &parts, &sets, err, sizeof err)) done |= 128;
+        }
+    }
+    /* 2026-12-01: the explosion sphere (and the other effect models) from
+     * FDAT 205: imports without fx/model-50.txt get the effect pictures
+     * again, which writes them. */
+    snprintf(probe, sizeof probe, "%s/fx/model-50.txt", out_dir);
+    snprintf(dir, sizeof dir, "%s/fx", out_dir);
+    if (!(f = fopen(probe, "rb")) && begin() && make_dirs(dir, 1) && acr_export_moa_fx(unpacked, dir, err, sizeof err)) {
+        if ((f = fopen(probe, "rb"))) done |= 256;
+    }
+    if (f) { fclose(f); f = NULL; }
+    /* 2026-12-01: missiles' body model and exhaust flares, and how model
+     * shots are drawn (fx/shots.txt): imports without it get the effect
+     * pictures again, which writes it. */
+    snprintf(probe, sizeof probe, "%s/fx/shots.txt", out_dir);
+    if (!(f = fopen(probe, "rb")) && begin() && make_dirs(dir, 1) && acr_export_moa_fx(unpacked, dir, err, sizeof err)) {
+        if ((f = fopen(probe, "rb"))) done |= 512;
+    }
+    if (f) { fclose(f); f = NULL; }
+    /* 2026-12-03: blade waves draw as their C records' model (6, 7, 11) with
+     * the light, hit flash and flare in shots.txt's "c v2" lines: imports
+     * with the older 4-number lines get the effect pictures again. (The
+     * model alone already draws from the old lines.) Later the same day,
+     * "c v3": effect models take the picture of their own palette (model
+     * 61, MOONLIGHT's blue explosion, was drawn red). */
+    {
+        char head[4096] = "";
+        if ((f = fopen(probe, "rb"))) { head[fread(head, 1, sizeof head - 1, f)] = 0; fclose(f); f = NULL; }
+        if (head[0] && !strstr(head, "(c v3)") && begin() && make_dirs(dir, 1) && acr_export_moa_fx(unpacked, dir, err, sizeof err))
+            done |= 4096;
+    }
+    /* 2026-12-02: missiles leave along their launcher's own tubes
+     * (tubes_left / tubes_right): imports without them in WM-PS-2's file
+     * get the part tables again. */
+    snprintf(probe, sizeof probe, "%s/parts/back/missile/011-WM-PS-2.toml", out_dir);
+    {
+        char head[8192] = "";
+        if ((f = fopen(probe, "rb"))) { head[fread(head, 1, sizeof head - 1, f)] = 0; fclose(f); f = NULL; }
+        /* (later the same day: "tubes v2", the selected launcher's raise) */
+        if (head[0] && !strstr(head, "tubes v2")) {
+            uint32_t parts = 0;
+            snprintf(dir, sizeof dir, "%s/parts", out_dir);
+            if (begin() && acr_export_moa_parts(menu, dir, &parts, err, sizeof err)) done |= 1024;
+        }
+    }
+    /* 2026-12-02: the launch tubes in the launcher pieces' meshes ("#tube"
+     * lines), posed by the game as it draws: imports without them in
+     * WM-PS-2's back-left piece get the part models again. */
+    snprintf(probe, sizeof probe, "%s/models/back-left/11/piece0.obj", out_dir);
+    {
+        char *text = NULL;
+        if ((f = fopen(probe, "rb"))) {
+            text = malloc(1u << 20);
+            if (text) text[fread(text, 1, (1u << 20) - 1, f)] = 0;
+            fclose(f); f = NULL;
+        }
+        if (text && text[0] && !strstr(text, "\n#tube ")) {
+            uint32_t parts = 0, sets = 0;
+            snprintf(dir, sizeof dir, "%s/models", out_dir);
+            if (begin() && acr_export_moa_models(menu, unpacked, dir, &parts, &sets, err, sizeof err)) done |= 1024;
+        }
+        free(text);
+    }
+    /* 2026-12-02: the missile interceptor's point ("#intercept" in the
+     * core's piece 0): imports without it in XCA-00's get the part models
+     * again (XCH-01 and XXL-D0 have none, so XCA-00 is the probe). */
+    snprintf(probe, sizeof probe, "%s/models/core/00/piece0.obj", out_dir);
+    {
+        char *text = NULL;
+        if ((f = fopen(probe, "rb"))) {
+            text = malloc(1u << 20);
+            if (text) text[fread(text, 1, (1u << 20) - 1, f)] = 0;
+            fclose(f); f = NULL;
+        }
+        if (text && text[0] && !strstr(text, "\n#intercept ")) {
+            uint32_t parts = 0, sets = 0;
+            snprintf(dir, sizeof dir, "%s/models", out_dir);
+            if (begin() && acr_export_moa_models(menu, unpacked, dir, &parts, &sets, err, sizeof err)) done |= 2048;
+        }
+        free(text);
+    }
+    /* 2026-12-03: guns fire from their own barrels, the point lists of the
+     * hand weapons' pieces too ("#tube" lines; the piece files' header says
+     * "(points v2)"): imports without it in WG-XW11's piece get the part
+     * models again. */
+    snprintf(probe, sizeof probe, "%s/models/hand/22/piece0.obj", out_dir);
+    {
+        char head[512] = "";
+        if ((f = fopen(probe, "rb"))) { head[fread(head, 1, sizeof head - 1, f)] = 0; fclose(f); f = NULL; }
+        if (head[0] && !strstr(head, "(points v2)")) {
+            uint32_t parts = 0, sets = 0;
+            snprintf(dir, sizeof dir, "%s/models", out_dir);
+            if (begin() && acr_export_moa_models(menu, unpacked, dir, &parts, &sets, err, sizeof err)) done |= 8192;
+        }
+    }
+    /* 2026-12-03 (evening): the firing layers ("layer N" blocks at the end of
+     * each set's anims, the recoil of WG-RF35, WG-PB26, WC-GN230, WC-IR24,
+     * WX-ED2 and WX-C/4): imports without them in set 0 get the part models
+     * again. */
+    snprintf(probe, sizeof probe, "%s/models/sets/set-00-anims.txt", out_dir);
+    {
+        char *text = NULL;
+        if ((f = fopen(probe, "rb"))) {
+            text = malloc(1u << 20);
+            if (text) text[fread(text, 1, (1u << 20) - 1, f)] = 0;
+            fclose(f); f = NULL;
+        }
+        if (text && text[0] && !strstr(text, "\nlayer ")) {
+            uint32_t parts = 0, sets = 0;
+            snprintf(dir, sizeof dir, "%s/models", out_dir);
+            if (begin() && acr_export_moa_models(menu, unpacked, dir, &parts, &sets, err, sizeof err)) done |= 16384;
+        }
+        free(text);
+    }
+    /* 2026-12-03 (chat 4k): the mission enemy ACs' records (stages/MM/enemy-acs.toml);
+     * chat 4m: their cannons' table numbers (cannon_reload: map 11's Super Bow has one). */
+    snprintf(probe, sizeof probe, "%s/stages/11/enemy-acs.toml", out_dir);
+    char *eacs = NULL;
+    if ((f = fopen(probe, "rb"))) {
+        eacs = malloc(1u << 20);
+        if (eacs) eacs[fread(eacs, 1, (1u << 20) - 1, f)] = 0;
+        fclose(f);
+        f = NULL;
+    }
+    const int eacs_ok = eacs && strstr(eacs, "cannon_reload");
+    free(eacs);
+    if (!eacs_ok) {   /* only where the stages are imported */
+        snprintf(dir, sizeof dir, "%s/stages", out_dir);
+        uint32_t acs = 0;
+        char maps[ACR_PATH_MAX + 64];
+        snprintf(maps, sizeof maps, "%s/stages/11/objects.toml", out_dir);
+        if ((f = fopen(maps, "rb"))) {
+            fclose(f); f = NULL;
+            if (begin() && acr_export_moa_enemy_acs(unpacked, dir, &acs, err, sizeof err)) done |= 64;
+        }
+    }
+    g_refresh_before = NULL;
     return done;
 }

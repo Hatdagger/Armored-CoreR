@@ -1049,6 +1049,10 @@ static int export_hand_weapon(ac2_src *a, const gen2_hand *h, const uint8_t *f10
             energy ? 0x27u : 0x17u, impact);
     fprintf(f, "type_id        = 6   # RIFLE\nkind           = 0\nmodel_id       = 0\nfire_pattern   = 0\n"
                "firing_anim    = 0\npost_shot_hold = %d\nsight          = 1\n", hold);
+    /* How the shots look (shot_family ... hit_flash) is not mapped for Gen 2
+     * yet: borrow the Gen 1 part's of the same kind (demo_data.c look_as).
+     * Without it the shots were FX_FAM_NONE: invisible, no FCS box. */
+    fprintf(f, "look_as        = \"WG-RF35\"   # shot look from this Gen 1 hand part\n");
     fprintf(f, "shot_speed     = %ld   # AC2 velocity %.0f\n", speed_w, (double)vel * 100.0);
     fprintf(f, "\n[gen2]   # AC2's raw numbers, kept for Gen 2 rules (heat, Gen 2 vs Gen 2)\n"
                "gen2_ammo_heat = %u\ngen2_reload    = %u\ngen2_velocity  = %.0f\ngen2_range     = %.0f\n"
@@ -1071,10 +1075,13 @@ static int export_hand_weapon(ac2_src *a, const gen2_hand *h, const uint8_t *f10
             FILE *t = fopen(path, "wb");
             ok = t != NULL;
             if (ok) {
+                /* No joint line (d = 0 in demo_model): with joint = [0, 0, 0]
+                 * the hand node's bind position was added a second time and
+                 * the rifle sat on the floor between the feet. */
                 fprintf(t, "# Armored Core 2 %s as a Gen 1 hand model (Gen 2 project). The grip is at 0\n"
-                           "# (AC2 keeps hand weapons there): drawn at the hand node's own position.\n"
+                           "# (AC2 keeps hand weapons there); no joint line, so nothing is added to it.\n"
                            "category   = \"hand\"\ngame_index = %u\ngeneration = \"gen2\"\npieces     = 1\n"
-                           "texture    = %s\n\n[[piece]]\nindex = 0\nfile  = \"piece0.obj\"\njoint = [0, 0, 0]\n",
+                           "texture    = %s\n\n[[piece]]\nindex = 0\nfile  = \"piece0.obj\"\n",
                         name, (unsigned)h->game_index, at.pix ? "\"texture.png\"" : "\"\"");
                 ok = fclose(t) == 0;
             }
@@ -1120,12 +1127,12 @@ static int motion_set(uint32_t core_f, uint32_t arms_f, uint32_t legs_f, int *le
 
 static const char *motion_name(int m, char *buf, size_t n) {
     static const char *const fixed[76] = {
-        [0] = "rest", [33] = "turn_a", [34] = "turn_b", [35] = "walk_stop", [36] = "jump_takeoff", [37] = "jump",
-        [38] = "land", [47] = "idle_loop", [48] = "destroyed", [49] = "ob_ground_start", [50] = "ob_air_start",
+        [0] = "rest", [33] = "turn_a", [34] = "turn_b", [35] = "jump_squat", [36] = "jump_takeoff", [37] = "jump",
+        [38] = "land", [47] = "idle_loop", [48] = "destroyed", [49] = "blade_ground_a", [50] = "blade_air_a",
         [51] = "land_damaged", [52] = "hit_ground_q0", [53] = "hit_ground_q2", [54] = "hit_ground_q3",
         [55] = "hit_ground_q1", [56] = "kneel_backL", [57] = "kneel_backL_rise", [58] = "kneel_backR",
-        [59] = "kneel_backR_rise", [63] = "blade_a", [64] = "blade_b", [65] = "blade_c", [66] = "ob_ground_loop",
-        [67] = "ob_air_loop", [75] = "kneel_centre",
+        [59] = "kneel_backR_rise", [63] = "overboost_fwd", [64] = "overboost_left", [65] = "overboost_right", [66] = "blade_ground_b",
+        [67] = "blade_air_b", [75] = "kneel_centre",
     };
     static const int8_t boost[8] = { 17, 19, 20, 21, 22, 18, 23, 24 }, jump[8] = { 39, 40, 41, 42, 43, 44, 45, 46 };
     if (m >= 1 && m <= 16) snprintf(buf, n, "%02d_walk_%s_dir%d", m, (m & 1) ? "start" : "loop", (m - 1) / 2);
@@ -1194,7 +1201,12 @@ static int set_rest(ac2_src *a, int set, int node, float out[3]) {
     return ok;
 }
 
-static int g_motions(glb *g, ac2_src *a, int set, const part_nodes *pn) {
+/* What the motion set says about walking (tools/gen2/movement.py walk_table):
+ * per clip its frame count (header +0x0C) and how far the root (node 0) moves
+ * from the first key to the last. */
+typedef struct ac2_gait { uint16_t frames[76]; float dist[76]; } ac2_gait;
+
+static int g_motions(glb *g, ac2_src *a, int set, const part_nodes *pn, ac2_gait *gait) {
     size_t total = 0, sz[4];
     uint8_t *f[4];
     for (int i = 0; i < 4; ++i) { f[i] = src_read(a, (uint32_t)(set + i), &sz[i]); total += f[i] ? sz[i] : 0; }
@@ -1217,6 +1229,15 @@ static int g_motions(glb *g, ac2_src *a, int set, const part_nodes *pn) {
         if (!rel || o + 0x10 > total) continue;
         if ((b[o + 8] | b[o + 9] << 8) != 33) continue;          /* biped sets only (for now) */
         if (m == 0) { const int c = clip_keys(b, total, o, 1, k, MAXK); if (c) memcpy(rest_c, k[0].pos, 12); }
+        if (gait && m < 76) {
+            gait->frames[m] = (uint16_t)(b[o + 0xc] | b[o + 0xd] << 8);
+            const int c = clip_keys(b, total, o, 0, k, MAXK);
+            if (c) {
+                float d2 = 0;
+                for (int q = 0; q < 3; ++q) { const float e = k[c - 1].pos[q] - k[0].pos[q]; d2 += e * e; }
+                gait->dist[m] = sqrtf(d2);
+            }
+        }
         dbuf ch = { 0 }, sm = { 0 };
         int nch = 0;
         for (size_t i = 0; i < sizeof k_biped / sizeof k_biped[0]; ++i) {
@@ -1305,7 +1326,9 @@ static int export_all(ac2_src *a, const char *out_dir, uint32_t *parts, char *er
             return 0;
         }
     uint32_t start[NT + 1] = { 0 }, used = 0;
-    int anims = 0;
+    int anims = 0, gait_ok = 0, gset = 0;
+    static ac2_gait gait;
+    memset(&gait, 0, sizeof gait);
     float hand[AC2_MAX_MESHES][3];
     int arm_meshes = 0;
     acr_ac2_model_tris(p[3].data, p[3].bytes, NULL, NULL, 0, hand, AC2_MAX_MESHES, &arm_meshes);
@@ -1399,7 +1422,7 @@ static int export_all(ac2_src *a, const char *out_dir, uint32_t *parts, char *er
             }
             g_part(g, &p[NT - 1], hnode >= 0 ? hnode : ac, dir, k_test[NT - 1].name, NULL, NULL);
             int lg = -1;
-            const int set = motion_set(p[1].f, p[3].f, p[0].f, &lg);
+            const int set = gset = motion_set(p[1].f, p[3].f, p[0].f, &lg);
             float hm[3];   /* head on the set's head mount (node 12), not the head file's pivot */
             if (set && pn[2].n && pn[1].n && set_rest(a, set, 12, hm)) {
                 float *t = g->nodes[pn[2].node[0]].t;
@@ -1407,12 +1430,38 @@ static int export_all(ac2_src *a, const char *out_dir, uint32_t *parts, char *er
             }
             if (set && lg <= 2) {
                 const part_nodes slots[3] = { pn[0], pn[1], pn[3] };
-                anims = g_motions(g, a, set, slots);
+                gait_ok = 1;
+                anims = g_motions(g, a, set, slots, &gait);
             }
             snprintf(path, sizeof path, "%s/ac.glb", dir);
             ok = g_save(g, path);
             g_free(g);
             free(g);
+        }
+    }
+    if (ok && gait_ok) {   /* the walk numbers the movement code reads (gen2_ac.c gen2_ac_gait) */
+        snprintf(path, sizeof path, "%s/gait.toml", dir);
+        FILE *gf = fopen(path, "w");
+        ok = gf != NULL;
+        if (ok) {
+            fprintf(gf, "# Armored Core 2 test AC's gait, from motion set B %d (Gen 2 project).\n"
+                        "# Per direction 0-7: walk start 1 + 2d, walk loop 2 + 2d; frames and how far\n"
+                        "# the root moves over the clip (AC2 units, 1 = 1 m). Speed = loop_dist / loop_frames.\n"
+                        "motion_set = %d\n", gset, gset);
+            const char *const keys[4] = { "start_frames", "start_dist", "loop_frames", "loop_dist" };
+            for (int q = 0; q < 4; ++q) {
+                fprintf(gf, "%-13s= [", keys[q]);
+                for (int d = 0; d < 8; ++d) {
+                    const int m = (q < 2 ? 1 : 2) + 2 * d;
+                    if (q & 1) fprintf(gf, "%s%.3f", d ? ", " : "", (double)gait.dist[m]);
+                    else fprintf(gf, "%s%u", d ? ", " : "", (unsigned)gait.frames[m]);
+                }
+                fprintf(gf, "]\n");
+            }
+            fprintf(gf, "crouch_frames = %u   # motion 35, jump squat\nland_frames   = %u   # motion 38\n"
+                        "hard_land_frames = %u   # motion 51\n",
+                    (unsigned)gait.frames[35], (unsigned)gait.frames[38], (unsigned)gait.frames[51]);
+            ok = fclose(gf) == 0;
         }
     }
     if (ok) {

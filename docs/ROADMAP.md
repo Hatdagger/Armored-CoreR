@@ -407,7 +407,7 @@ the feel fixes, 2026-11-19): `docs/AI.md`, "Gen 1 brain". AC TEST can
 put an AI in the other AC (five presets, or a profile file) and can fly
 both ACs (AI against AI). The game's own arena AI is the next step there.
 
-Next for the look: the second animation layer (firing), aiming (the arms,
+Next for the look: the second animation layer (firing; drawn 2026-12-03), aiming (the arms,
 head and back weapons following the target), the kneel, the eight-way
 walk (the game has diagonal walking animations 3-6 and 16-19), and the
 other handler's rules for four-legged and caterpillar ACs (16-tick fades,
@@ -444,3 +444,22 @@ writes its part models and an assembled test AC (`<import>/gen2/ac2`);
 drives it as before (it is still a Gen 1 build underneath: look only).
 Notes and what is next (textures, animation, Gen 2 size, Gen 2 stats):
 [research/gen2-models.md](research/gen2-models.md).
+
+## Idea: pick a game's spec per rebalanced part (owner, 2026-11-28)
+
+Later: list every part whose numbers differ between Project Phantasma and Master of Arena (ACG1PLUS
+`feel-diff.md` has the list; e.g. the five generators' output, WC-IR24's weight, caterpillar defence), and let the
+player choose which game's spec to use, globally or per part. Current default: Master of Arena for every part (owner, 2026-11-28), generators included.
+
+
+## Xbox release plan (decided 2026-11-29)
+
+- Ship two forms: a plain **default.xbe** and an **xiso** (so it runs on
+  emulators such as xemu as well as real hardware).
+- **xbe:** looks for the Armored Core .bin files in the same folder as the
+  xbe itself. No other search paths.
+- **xiso:** never shipped prebuilt with game data. The user builds it on
+  their own PC with a script/tool from the release: they drop their .bin
+  files in first, then the tool packs xbe + bins into the xiso.
+- Today the Xbox build is only a core smoke test; this plan applies once the
+  real Xbox shell exists.

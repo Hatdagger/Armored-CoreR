@@ -1,0 +1,160 @@
+{
+ "format": "acg1-mission-spec/1",
+ "game": "moa",
+ "slot": 9,
+ "name": "Enter Abandoned Mine",
+ "detail": "outline",
+ "data": "moa-m09.json",
+ "module": {
+  "every_tick": "0x800A4C3C"
+ },
+ "player": {
+  "start": {
+   "placement": 0,
+   "src": "guess"
+  }
+ },
+ "units": [
+  {
+   "type": 3,
+   "kind": "enemy-ac",
+   "role": "enemy",
+   "note": "placement 4",
+   "name": "The Wolf",
+   "brain": "0x800AB594",
+   "ac": {"record_offset": "0xA7C4", "model": 208, "team": 2, "team_word": "0x102", "state": "glider", "waypoint_group": 1, "fly_height_range": 0, "fly_height_from": "target height", "src": "enemy-ac.md"}
+  },
+  {
+   "type": 1,
+   "kind": "mt-short",
+   "role": "enemy",
+   "note": "placements of type 1 (AP 1,000)"
+  },
+  {
+   "type": 2,
+   "kind": "flyer-indoor",
+   "was": "walker-10000",
+   "rules": "enemy-units.md §8d",
+   "role": "enemy",
+   "note": "placements of type 2 (AP 2,000)"
+  }
+ ],
+ "gimmicks": [
+  {
+   "section": 169,
+   "kind": "door",
+   "note": "locked until The Wolf is down"
+  }
+ ],
+ "points": [
+  {
+   "point": 1,
+   "role": "pickup",
+   "once": true,
+   "do": [
+    {
+     "message": 153
+    },
+    {
+     "end": "complete",
+     "code": "0x80"
+    }
+   ],
+   "note": "the container: event kind 5 = message 153 + complete",
+   "src": "code + data (the point's stored event; mission 2's pickup code 0x800A326C / 0x800A30E8, the same in missions 8, 9, 12, 18)"
+  }
+ ],
+ "objectives": [
+  {
+   "id": "wolf",
+   "text": "Destroy The Wolf",
+   "done_when": {
+    "destroyed": [
+     4
+    ]
+   }
+  },
+  {
+   "id": "container",
+   "text": "Retrieve the container",
+   "done_when": {
+    "point_gone": 1
+   }
+  }
+ ],
+ "fail": [],
+ "events": [
+  {
+   "id": "wolf_down",
+   "when": {
+    "destroyed": [
+     4
+    ]
+   },
+   "do": [
+    {
+     "raven_beaten": 14
+    },
+    {
+     "note": "clear door 169's locked byte"
+    }
+   ],
+   "once": true,
+   "src": "code"
+  },
+  {
+   "id": "door",
+   "when": {
+    "section_state": {
+     "section": 169,
+     "state": 1
+    }
+   },
+   "do": [
+    {
+     "message": 48
+    }
+   ],
+   "once": true,
+   "src": "code"
+  },
+  {
+   "id": "win",
+   "when": {
+    "point_gone": 1
+   },
+   "do": [
+    {
+     "note": "done by the point's own event (kind 5): message 153, end complete"
+    }
+   ],
+   "once": true,
+   "src": "code"
+  }
+ ],
+ "cutscenes": [],
+ "effects": [],
+ "raven": [
+  {
+   "placement": 4,
+   "arena_rank": 14,
+   "name": "The Wolf"
+  }
+ ],
+ "results": {
+  "extra_lines": null
+ },
+ "after": {
+  "next_mission": null
+ },
+ "unsure": [
+  "Outline: built from missions.md \"How each mission is won\" (every-tick hook read) and the data half; delays, radio timing and cutscene contents still to read.",
+  "No end call in the module itself: the win is the container point's event."
+ ],
+ "src": {
+  "objectives": "code",
+  "events": "code (missions.md)",
+  "units": "code (survey) + data",
+  "player": "guess"
+ }
+}

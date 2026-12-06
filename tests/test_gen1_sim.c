@@ -482,6 +482,56 @@ int main(void) {
         acr_gen1_ac_step(&t3, &c, mup);
         EXPECT(t3.state == ACR_GEN1_AIR && t3.vy == -(int32_t)c.motion.rise_accel * ACR_GEN1_MODERN_RISE_PCT / 100);
     }
+    {   /* Four legs on the original pad (ACG1PLUS mapping/quad-caterpillar.md):
+         * the booster while driving is the jump (crouch, drive speed gone), not
+         * a ground boost; held through a landing it jumps again; the crouch
+         * refills at the standing rate. */
+        acr_gen1_ac_def q = make_def();
+        q.drive_walk = 1;
+        q.anim[ACR_GEN1_ANIM_WALK] = NULL;
+        acr_gen1_ac t;
+        acr_gen1_ac_spawn(&t, &q, 0, 0, 0);
+        for (int k = 0; k < 20; ++k) acr_gen1_ac_step(&t, &q, k_fwd);
+        EXPECT(t.vz > 0);
+        acr_gen1_ac_step(&t, &q, k_boost);
+        EXPECT(t.state == ACR_GEN1_CROUCH && t.vz == 0 && !t.gb);
+        int air = 0, rejump = 0;
+        for (int k = 0; k < 400 && !rejump; ++k) {
+            acr_gen1_ac_step(&t, &q, k_up);
+            if (t.state == ACR_GEN1_AIR) air = 1;
+            else if (air && t.state == ACR_GEN1_CROUCH) rejump = 1;
+        }
+        EXPECT(air && rejump);                         /* the bunny hop */
+        /* Locked booster: a quad still hops. */
+        acr_gen1_ac_spawn(&t, &q, 0, 0, 0);
+        t.drained = 1;
+        t.energy = 0;
+        acr_gen1_ac_step(&t, &q, k_up);
+        EXPECT(t.state == ACR_GEN1_CROUCH);
+    }
+    {   /* Soft landing on four legs / caterpillars: no recovery, speed kept;
+         * caterpillars never hard-land; quads still do over 4,480. */
+        acr_gen1_ac_def c = make_def();
+        c.drive_walk = c.no_jump = c.no_boost_hop = 1;
+        acr_gen1_ac t;
+        acr_gen1_ac_spawn(&t, &c, 0, 0, 0);
+        t.state = ACR_GEN1_AIR;
+        t.y = -64 * 50;
+        t.vy = 9000;
+        t.vz = 1000;
+        const uint8_t n = t.drive_lands;
+        for (int k = 0; k < 10 && t.state == ACR_GEN1_AIR; ++k) acr_gen1_ac_step(&t, &c, k_fwd);
+        EXPECT(t.state == ACR_GEN1_GROUND && t.vz > 0 && t.drive_lands == (uint8_t)(n + 1));
+        acr_gen1_ac_def q = make_def();
+        q.drive_walk = 1;
+        acr_gen1_ac h;
+        acr_gen1_ac_spawn(&h, &q, 0, 0, 0);
+        h.state = ACR_GEN1_AIR;
+        h.y = -64 * 50;
+        h.vy = 9000;
+        for (int k = 0; k < 10 && h.state == ACR_GEN1_AIR; ++k) acr_gen1_ac_step(&h, &q, k_none);
+        EXPECT(h.state == ACR_GEN1_LANDING && !h.landing_soft);
+    }
     {   /* SP-MODERN on four legs (drive_walk): walking is unchanged; the
          * toggle keeps the same top speed (they walk at the ground boost's)
          * and drains; cross while walking jumps instead of stopping. */
@@ -680,6 +730,101 @@ int main(void) {
         acr_gen1_ac_spawn(&q, &d, 0, 0, 0);
         acr_gen1_ac_step(&q, &d, (acr_gen1_input){ .quick = 1 });  /* no direction: nothing */
         EXPECT(q.vx == 0 && q.vz == 0 && q.quick_cool == 0);
+    }
+    /* Dual Analog (ACR_DUAL_*): the stick bytes scale walking, turning and
+     * the view tilt; a full push is exactly the original pad. */
+    {
+        acr_gen1_ac a, b;
+        /* Walk: a full push walks exactly as the button. */
+        acr_gen1_input full = k_fwd;
+        full.stick_ly = 127;
+        acr_gen1_ac_spawn(&a, &d, 0, 0, 0);
+        acr_gen1_ac_spawn(&b, &d, 0, 0, 0);
+        for (int i = 0; i < 40; ++i) { acr_gen1_ac_step(&a, &d, k_fwd); acr_gen1_ac_step(&b, &d, full); }
+        EXPECT(same(&a, &b));
+        /* A half push covers about half the ground, the animation playing
+         * at half speed (so the feet don't slide). */
+        acr_gen1_input half = k_fwd;
+        half.stick_ly = 64;
+        acr_gen1_ac_spawn(&b, &d, 0, 0, 0);
+        for (int i = 0; i < 40; ++i) acr_gen1_ac_step(&b, &d, half);
+        EXPECT(b.z > a.z * 40 / 100 && b.z < a.z * 60 / 100);
+        /* The slowest push still walks, at the floor speed. */
+        acr_gen1_input tiny = k_fwd;
+        tiny.stick_ly = 1;
+        acr_gen1_ac_spawn(&b, &d, 0, 0, 0);
+        for (int i = 0; i < 40; ++i) acr_gen1_ac_step(&b, &d, tiny);
+        EXPECT(b.z > a.z * (ACR_DUAL_MOVE_MIN_PCT - 10) / 100 && b.z < a.z * (ACR_DUAL_MOVE_MIN_PCT + 10) / 100);
+        /* Let go mid-step: the step under way finishes (at full speed). */
+        for (int i = 0; i < 3; ++i) acr_gen1_ac_step(&b, &d, tiny);
+        acr_gen1_input none = k_none;
+        none.stick_rx = 0;
+        for (int i = 0; i < 6; ++i) acr_gen1_ac_step(&b, &d, none);
+        EXPECT(b.span_left == 0 || b.anim == ACR_GEN1_ANIM_IDLE);
+        const int32_t stop = b.z;
+        for (int i = 0; i < 4; ++i) acr_gen1_ac_step(&b, &d, none);
+        EXPECT(b.z == stop);
+
+        /* Turn: full right x turns as the button; a half push caps the turn
+         * at (1/2)^1.5 of the legs' speed (38 -> 13). */
+        acr_gen1_input t_full = { 0, 1, 0, 0, 0, 0, 0 };
+        t_full.stick_rx = 127;
+        acr_gen1_ac_spawn(&a, &d, 0, 0, 0);
+        acr_gen1_ac_spawn(&b, &d, 0, 0, 0);
+        const acr_gen1_input turn_btn = { 0, 1, 0, 0, 0, 0, 0 };
+        for (int i = 0; i < 12; ++i) { acr_gen1_ac_step(&a, &d, turn_btn); acr_gen1_ac_step(&b, &d, t_full); }
+        EXPECT(a.yaw == b.yaw && a.turn_rate == b.turn_rate);
+        acr_gen1_input t_half = t_full;
+        t_half.stick_rx = 64;
+        acr_gen1_ac_spawn(&b, &d, 0, 0, 0);
+        for (int i = 0; i < 12; ++i) acr_gen1_ac_step(&b, &d, t_half);
+        EXPECT(b.turn_rate == 13);
+        acr_gen1_input t_neg = { 0, -1, 0, 0, 0, 0, 0 };
+        t_neg.stick_rx = -64;
+        acr_gen1_ac_spawn(&b, &d, 0, 0, 0);
+        for (int i = 0; i < 12; ++i) acr_gen1_ac_step(&b, &d, t_neg);
+        EXPECT(b.turn_rate == -13);
+        /* Easing the stick back slows the turn at once. */
+        acr_gen1_ac_spawn(&b, &d, 0, 0, 0);
+        for (int i = 0; i < 12; ++i) acr_gen1_ac_step(&b, &d, t_full);
+        acr_gen1_ac_step(&b, &d, t_half);
+        EXPECT(b.turn_rate == 13);
+
+        /* Look: never faster than the button; slow near the centre; held at
+         * the edge it ramps up to the button's speed. */
+        const acr_gen1_input up_btn = { 0, 0, 0, 0, 0, 1, 0 };
+        acr_gen1_input up_small = up_btn, up_edge = up_btn;
+        up_small.stick_ry = 30;
+        up_edge.stick_ry = 127;
+        acr_gen1_ac_spawn(&a, &d, 0, 0, 0);
+        acr_gen1_ac_step(&a, &d, up_btn);
+        const int32_t btn_rate = a.pitch_fine;
+        acr_gen1_ac_spawn(&b, &d, 0, 0, 0);
+        acr_gen1_ac_step(&b, &d, up_small);
+        EXPECT(b.pitch_fine > 0 && b.pitch_fine < btn_rate / 3);
+        acr_gen1_ac_spawn(&b, &d, 0, 0, 0);
+        int32_t prev = 0, first = 0, lastd = 0, over = 0;
+        for (int i = 0; i < 14; ++i) {
+            acr_gen1_ac_step(&b, &d, up_edge);
+            const int32_t dl = b.pitch_fine - prev;
+            prev = b.pitch_fine;
+            if (!i) first = dl;
+            lastd = dl;
+            if (dl > btn_rate) over = 1;
+        }
+        EXPECT(first < btn_rate && lastd == btn_rate && !over);
+        EXPECT(b.look_hold == ACR_DUAL_LOOK_EDGE_TICKS * 256);
+        acr_gen1_ac_step(&b, &d, k_none);
+        EXPECT(b.look_hold == 0);
+
+        /* Modern controls ignore the stick bytes here (their own rules). */
+        acr_gen1_input m_full = k_fwd, m_half = k_fwd;
+        m_full.modern = m_half.modern = 1;
+        m_half.stick_ly = 64;
+        acr_gen1_ac_spawn(&a, &d, 0, 0, 0);
+        acr_gen1_ac_spawn(&b, &d, 0, 0, 0);
+        for (int i = 0; i < 30; ++i) { acr_gen1_ac_step(&a, &d, m_full); acr_gen1_ac_step(&b, &d, m_half); }
+        EXPECT(same(&a, &b));
     }
     if (failures) { printf("%d failure(s)\n", failures); return 1; }
     printf("gen1 sim: all passed\n");

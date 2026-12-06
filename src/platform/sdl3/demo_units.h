@@ -37,6 +37,10 @@ typedef struct demo_unit_object {
     int half, height;                   /* body box (chunk 12), 0 = not in the import */
     int ap, attack, energy_n;           /* record +22, +24, +16 bits 8-11 */
     int flags;                          /* record +16 (raw word 8): 0x40 = made later by the script */
+    int section;                        /* record +14 (raw word 7): its map section */
+    int impact, impact2;                /* record +28 / +29 (raw word 14's two bytes): its shots' impacts */
+    int attack2;                        /* record +26 (raw word 13): the second attack (m1's bombs) */
+    int arg, arg2;                      /* record +30 / +32 (raw words 15, 16): object +0x104 / +0x106 */
     int unit;                           /* its unit in the joined battle, -1 none */
 } demo_unit_object;
 
@@ -53,6 +57,7 @@ typedef struct demo_unit_motion {
 
 typedef struct demo_units {
     int map;                            /* -1 = nothing loaded */
+    int mirror;                         /* the map side they were loaded for (acr_gen1_world_mirror then) */
     int models, objects, drawn;         /* drawn: objects with a model */
     demo_unit_model model[DEMO_UNIT_MODELS];
     demo_unit_object object[DEMO_UNIT_OBJECTS];
@@ -72,6 +77,16 @@ void demo_units_free(demo_units *u);
  * the number joined. A unit whose handler has a motion set
  * (motion-HH.toml, imports from 2026-11-24 on) walks by it. */
 int  demo_units_join(demo_units *u, const char *import_dir, int map, acr_gen1_battle *b, const acr_gen1_stage *stage);
+/* Master of Arena's mission maps with a spec (data/missions/moa/, built in)
+ * are played from it (acr_gen1_mspec.h) instead of the map's rules in
+ * acr_gen1_mission.c: those marked "full" (2026-11-30: missions 0 and 15).
+ * ACR_MISSION_SPECS=all plays the outlines too (testing), =off none. The
+ * map's sections come from the import (stages/MM/sections.txt). The spec
+ * and sections stay here for the fight (the battle points to them). */
+const acr_gen1_mspec *demo_units_spec(void);
+/* Radio / COM line n as the HUD shows it (missions/radio-moa.txt, the
+ * game's markup taken out), or NULL. */
+const char *demo_units_radio(const char *import_dir, int n);
 /* Armored-CoreR's own missions: `n` copies of map `from_map`'s object
  * `record` (its unit, skin, AP, attack and body) at `spots`, joined to
  * battle b as team 1 without a script, after demo_units_join has cleared

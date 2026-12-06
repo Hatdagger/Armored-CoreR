@@ -4,6 +4,7 @@
  * text sheet (VRAM 832,256). */
 #include "battle_hud.h"
 #include "battle_warn.h"
+#include "hud_look.h"
 
 #include <SDL3/SDL.h>
 
@@ -138,7 +139,62 @@ static void name_text(int anchor, float x, float y, const char *s, float spacing
 #define L (-1)
 #define M 0
 #define R 1
-#define GREEN 58, 214, 58
+/* A green of the game's HUD, in the player's HUD COLOR (hud_look.h; the
+ * standard is green as it is). Reds, yellows and oranges don't go through
+ * this: they stay as the game has them. */
+static const uint8_t *hud_c(int r, int g, int b) {
+    static uint8_t c[3];
+    hud_look_tint(r, g, b, c);
+    return c;
+}
+#define HUD(r, g, b) hud_c(r, g, b)[0], hud_c(r, g, b)[1], hud_c(r, g, b)[2]
+#define GREEN HUD(58, 214, 58)
+
+/* Radar position (pixels from the centre) of an offset from the AC:
+ * forward is up, the facing's (sin, cos). */
+static void radar_xy(int dx, int dz, float sn, float cs, float k, float *x, float *y) {
+    const float fwd = (float)dx * sn + (float)dz * cs;
+    const float rgt = (float)dx * cs - (float)dz * sn;
+    *x = rgt * k;
+    *y = -fwd * k;
+}
+
+/* A boundary line, clipped to the circle of 22 pixels (0x8004E344), as
+ * one-pixel dots along it. */
+static void radar_line(float x0, float y0, float x1, float y1, uint8_t r, uint8_t g, uint8_t b) {
+    const float dx = x1 - x0, dy = y1 - y0, rr = 22.0f * 22.0f;
+    const float A = dx * dx + dy * dy, B = 2 * (x0 * dx + y0 * dy), C = x0 * x0 + y0 * y0 - rr;
+    if (A <= 0) return;
+    const float disc = B * B - 4 * A * C;
+    if (disc <= 0) return;
+    const float sq = SDL_sqrtf(disc);
+    float t0 = (-B - sq) / (2 * A), t1 = (-B + sq) / (2 * A);
+    if (t0 < 0) t0 = 0;
+    if (t1 > 1) t1 = 1;
+    if (t0 >= t1) return;
+    const float len = SDL_sqrtf(A) * (t1 - t0);
+    const int n = (int)len + 1;
+    for (int i = 0; i <= n; ++i) {
+        const float t = t0 + (t1 - t0) * (float)i / (float)n;
+        box(R, SDL_floorf(284 + x0 + dx * t), SDL_floorf(80 + y0 + dy * t), 1, 1, r, g, b, 255, ACR_HUD_ALPHA);
+    }
+}
+
+/* An enemy blip (0x8004E9B0): red level with the AC, blending linearly to
+ * cyan 4,096 above or yellow 4,096 below; a 5 x 3 up-arrow above or level,
+ * a down-arrow below. */
+static void blip(float bx, float by, int up) {
+    const int h = up > 4096 ? 4096 : up < -4096 ? -4096 : up;
+    const int m = h < 0 ? -h : h;
+    uint8_t c[3];
+    if (h >= 0) { c[0] = (uint8_t)(255 * (4096 - m) >> 12); c[1] = c[2] = (uint8_t)(255 * m >> 12); }
+    else { c[0] = 255; c[1] = (uint8_t)(255 * m >> 12); c[2] = 0; }
+    const float x = SDL_floorf(284 + bx), y = SDL_floorf(80 + by);
+    for (int row = 0; row < 3; ++row) {
+        const int w = 1 + 2 * (h >= 0 ? row : 2 - row);   /* 1, 3, 5 wide */
+        box(R, x - (float)(w / 2), y - 1 + (float)row, (float)w, 1, c[0], c[1], c[2], 255, ACR_HUD_ALPHA);
+    }
+}
 
 void battle_hud_draw(const battle_hud_state *s, float hud_w, int frame) {
     set_frame(hud_w, frame);
@@ -160,7 +216,7 @@ void battle_hud_draw(const battle_hud_state *s, float hud_w, int frame) {
         const int bottom = top + height;
         if (s->drained) box(L, 8, (float)(bottom - fill), 8, (float)fill, 160, 80, 48, 255, ACR_HUD_ALPHA);
         else {
-            box(L, 8, (float)(bottom - fill), 8, (float)(fill - red), 64, 144, 56, 255, ACR_HUD_ALPHA);
+            box(L, 8, (float)(bottom - fill), 8, (float)(fill - red), HUD(64, 144, 56), 255, ACR_HUD_ALPHA);
             box(L, 8, (float)(bottom - red), 8, (float)red, 160, 80, 48, 255, ACR_HUD_ALPHA);
         }
         if (g_ready) spr(L, g_layer[0], 4, 72, 16, 168, 12, 36, GREEN, 255, ACR_HUD_ALPHA);
@@ -178,7 +234,9 @@ void battle_hud_draw(const battle_hud_state *s, float hud_w, int frame) {
          * the AC's AP or below, as the game (arena 0x80057280, the same
          * test as ARMOR LOW). */
         const int low = battle_warn_ap_low(ap, s->ap_max);
-        const uint8_t ar = low ? 230 : 58, ag = low ? 48 : 214, ab = low ? 40 : 58;
+        uint8_t apc[3] = { 230, 48, 40 };
+        if (!low) hud_look_tint(58, 214, 58, apc);
+        const uint8_t ar = apc[0], ag = apc[1], ab = apc[2];
         for (int i = 0; i < n; ++i) {
             const float x = 96.0f - 16.0f * (float)(n - i);
             if (g_ready) spr(L, g_layer[0], 24 + 16 * (line[i] - '0'), 113, 16, 22, x, 23, ar, ag, ab, 255, ACR_HUD_ALPHA);
@@ -202,8 +260,8 @@ void battle_hud_draw(const battle_hud_state *s, float hud_w, int frame) {
             int u = (int)((float)centre - (cx - x0)) & 255;
             while (x < x1) {
                 const float w = SDL_min(x1 - x, (float)(256 - u));
-                spr(M, g_layer[0], u, 244, (int)w, 4, x, 17, 48, 128, 40, 255, ACR_HUD_ALPHA);    /* ticks */
-                spr(M, g_layer[0], u, 250, (int)w, 5, x, 23, 42, 198, 42, 255, ACR_HUD_ALPHA);    /* S W N E */
+                spr(M, g_layer[0], u, 244, (int)w, 4, x, 17, HUD(48, 128, 40), 255, ACR_HUD_ALPHA);    /* ticks */
+                spr(M, g_layer[0], u, 250, (int)w, 5, x, 23, HUD(42, 198, 42), 255, ACR_HUD_ALPHA);    /* S W N E */
                 x += w;
                 u = 0;
             }
@@ -215,8 +273,8 @@ void battle_hud_draw(const battle_hud_state *s, float hud_w, int frame) {
      * round clock now sits (above the radar, the user's layout), so it
      * moves up 12 lines to clear it. */
     if (s->recording) {
-        if (g_ready) spr(R, g_layer[1], 50, 72, 78, 8, 228, 8, 80, 255, 170, 255, ACR_HUD_ALPHA);
-        else text(R, 232, 8, "REC", 1, 80, 255, 170);
+        if (g_ready) spr(R, g_layer[1], 50, 72, 78, 8, 228, 8, HUD(80, 255, 170), 255, ACR_HUD_ALPHA);
+        else text(R, 232, 8, "REC", 1, HUD(80, 255, 170));
         box(R, 229, 16, 80, 1, 120, 16, 16, 255, ACR_HUD_ALPHA);
     }
 
@@ -235,32 +293,81 @@ void battle_hud_draw(const battle_hud_state *s, float hud_w, int frame) {
         if (!g_ready) text_r(R, 308, 30, line, 1, GREEN);
     }
 
-    /* Radar: the frame, the disc (its gap is the view ahead), the enemy. */
-    if (s->radar_range > 0) {
+    /* Radar (ACG1PLUS radar.md, Phantasma's VS HUD 0x8004F504): it turns
+     * with the AC, its edge (23 pixels) is the radar range. With a radar:
+     * the grey scale square (not turned), the enemy blips, coloured by
+     * height (red level, blending to cyan 4,096 above / yellow 4,096 below;
+     * shape up or down), and the stage's boundary boxes (inner yellow, the
+     * red limit) clipped to the circle. No radar: the game's no-radar
+     * screen (a square frame, a dot in the middle), no blips or square, and
+     * the boundary lines at a fixed 5,000 to the edge. Teammates keep their own
+     * light blue (co-op, ours). */
+    {
         const float fx0 = 261, fy0 = 58, fx1 = 307, fy1 = 101;
-        box(R, fx0, fy0, fx1 - fx0, 1, 100, 255, 170, 220, ACR_HUD_ALPHA);
-        box(R, fx0, fy1, fx1 - fx0 + 1, 1, 100, 255, 170, 220, ACR_HUD_ALPHA);
-        box(R, fx0, fy0, 1, fy1 - fy0, 100, 255, 170, 220, ACR_HUD_ALPHA);
-        box(R, fx1, fy0, 1, fy1 - fy0, 100, 255, 170, 220, ACR_HUD_ALPHA);
-        if (g_ready) spr(R, g_layer[0], 160, 16, 48, 48, 260, 56, 64, 120, 24, 255, ACR_HUD_ADD);
-        else box(R, 260, 56, 48, 48, 64, 120, 24, 255, ACR_HUD_ADD);
-        /* Forward is up: forward (sin, cos), right (cos, -sin). */
+        if (s->radar_range > 0) {   /* no radar: the game's no-radar screen is the frame */
+        box(R, fx0, fy0, fx1 - fx0, 1, HUD(100, 255, 170), 220, ACR_HUD_ALPHA);
+        box(R, fx0, fy1, fx1 - fx0 + 1, 1, HUD(100, 255, 170), 220, ACR_HUD_ALPHA);
+        box(R, fx0, fy0, 1, fy1 - fy0, HUD(100, 255, 170), 220, ACR_HUD_ALPHA);
+        box(R, fx1, fy0, 1, fy1 - fy0, HUD(100, 255, 170), 220, ACR_HUD_ALPHA);
+        }
+        if (s->radar_range > 0) {   /* no radar: the no-radar screen below instead */
+            if (g_ready) spr(R, g_layer[0], 160, 16, 48, 48, 260, 56, HUD(64, 120, 24), 255, ACR_HUD_ADD);
+            else box(R, 260, 56, 48, 48, HUD(64, 120, 24), 255, ACR_HUD_ADD);
+        }
+    }
+    {
+        const int has_radar = s->radar_range > 0;
+        const float range = has_radar ? (float)s->radar_range : 5000.0f;
         const float a = (float)s->heading * (6.2831853f / 4096.0f);
         const float sn = SDL_sinf(a), cs = SDL_cosf(a);
-        const float k = 23.0f / (float)s->radar_range;
-        for (int i = 0; i < s->others && i < BATTLE_HUD_MAX_OTHERS; ++i) {   /* co-op: the others first */
-            const float fwd = (float)s->other[i].dx * sn + (float)s->other[i].dz * cs;
-            const float rgt = (float)s->other[i].dx * cs - (float)s->other[i].dz * sn;
-            const float bx = rgt * k, by = -fwd * k;
-            if (bx * bx + by * by > 23.0f * 23.0f) continue;
-            if (s->other[i].ally) box(R, 284 + bx - 1, 80 + by - 1, 2, 2, 90, 230, 255, 255, ACR_HUD_ALPHA);
-            else box(R, 284 + bx - 1, 80 + by - 1, 2, 2, 255, 140, 60, 255, ACR_HUD_ALPHA);
+        const float k = 23.0f / range;
+        if (has_radar) {   /* the scale square: 80,000 / range pixels half-size, grey, not turned */
+            const float h = 80000.0f / range;
+            if (h < 23.0f) {
+                box(R, 284 - h, 80 - h, 2 * h, 1, 150, 150, 150, 255, ACR_HUD_ALPHA);
+                box(R, 284 - h, 80 + h, 2 * h + 1, 1, 150, 150, 150, 255, ACR_HUD_ALPHA);
+                box(R, 284 - h, 80 - h, 1, 2 * h, 150, 150, 150, 255, ACR_HUD_ALPHA);
+                box(R, 284 + h, 80 - h, 1, 2 * h, 150, 150, 150, 255, ACR_HUD_ALPHA);
+            }
         }
-        if (s->enemy_on_radar) {
-            const float fwd = (float)s->enemy_dx * sn + (float)s->enemy_dz * cs;
-            const float rgt = (float)s->enemy_dx * cs - (float)s->enemy_dz * sn;
-            const float bx = rgt * k, by = -fwd * k;
-            if (bx * bx + by * by <= 23.0f * 23.0f) box(R, 284 + bx - 1, 80 + by - 1, 2, 2, 255, 60, 50, 255, ACR_HUD_ALPHA);
+        if (s->area_lines) {
+            static const uint8_t k_line[2][3] = { { 160, 160, 0 }, { 200, 0, 0 } };
+            for (int bi = 0; bi < 2; ++bi) {
+                if (!s->area_box[bi].on) continue;
+                const int cx[4] = { s->area_box[bi].x0, s->area_box[bi].x1, s->area_box[bi].x1, s->area_box[bi].x0 };
+                const int cz[4] = { s->area_box[bi].z0, s->area_box[bi].z0, s->area_box[bi].z1, s->area_box[bi].z1 };
+                float px[4], py[4];
+                for (int c = 0; c < 4; ++c) radar_xy(cx[c], cz[c], sn, cs, k, &px[c], &py[c]);
+                for (int c = 0; c < 4; ++c)
+                    radar_line(px[c], py[c], px[(c + 1) & 3], py[(c + 1) & 3], k_line[bi][0], k_line[bi][1], k_line[bi][2]);
+            }
+        }
+        if (!has_radar) {
+            /* The game's no-radar screen (PP 0x80087534, ACG1PLUS radar.md
+             * §5b): a plain square frame, 47 x 48, with one dot in the
+             * middle; HUD sheet (1, 73), palette row 501 = layer 1; drawn
+             * where the radar screen goes, with the same tint and blend. */
+            if (g_ready) spr(R, g_layer[1], 1, 73, 47, 48, 260, 56, HUD(64, 120, 24), 255, ACR_HUD_ADD);
+            else {
+                box(R, 261, 56, 46, 1, HUD(64, 120, 24), 255, ACR_HUD_ADD);
+                box(R, 261, 103, 46, 1, HUD(64, 120, 24), 255, ACR_HUD_ADD);
+                box(R, 261, 56, 1, 48, HUD(64, 120, 24), 255, ACR_HUD_ADD);
+                box(R, 306, 56, 1, 48, HUD(64, 120, 24), 255, ACR_HUD_ADD);
+                box(R, 283, 79, 2, 2, HUD(64, 120, 24), 255, ACR_HUD_ADD);
+            }
+        } else {
+            for (int i = 0; i < s->others && i < BATTLE_HUD_MAX_OTHERS; ++i) {   /* co-op: the others first */
+                float bx, by;
+                radar_xy(s->other[i].dx, s->other[i].dz, sn, cs, k, &bx, &by);
+                if (bx * bx + by * by > 23.0f * 23.0f) continue;
+                if (s->other[i].ally) box(R, 284 + bx - 1, 80 + by - 1, 2, 2, 90, 230, 255, 255, ACR_HUD_ALPHA);
+                else blip(bx, by, s->other[i].up);
+            }
+            if (s->enemy_on_radar) {
+                float bx, by;
+                radar_xy(s->enemy_dx, s->enemy_dz, sn, cs, k, &bx, &by);
+                if (bx * bx + by * by <= 23.0f * 23.0f) blip(bx, by, s->enemy_up);
+            }
         }
     }
 
@@ -294,12 +401,12 @@ void battle_hud_draw(const battle_hud_state *s, float hud_w, int frame) {
         float y = 184;
         for (int k = 0; k < 6; ++k) {
             if (!(s->messages & (1u << k))) continue;
-            const int hit = k == 0;
-            if (g_ready) spr(R, g_layer[0], 72, 40 + 8 * k, 72, 7, 240, y, hit ? 90 : 240, hit ? 230 : 130, hit ? 90 : 70,
-                             255, ACR_HUD_ALPHA);
+            uint8_t wc[3] = { 240, 130, 70 };
+            if (k == 0) hud_look_tint(90, 230, 90, wc);   /* HIT: the HUD's colour */
+            if (g_ready) spr(R, g_layer[0], 72, 40 + 8 * k, 72, 7, 240, y, wc[0], wc[1], wc[2], 255, ACR_HUD_ALPHA);
             else {
                 static const char *const k_msg[6] = { "HIT", "DAMAGED", "LEAVING AREA", "ARMOR LOW", "CHARGING", "SYSTEM ERROR" };
-                text(R, 244, y, k_msg[k], 1, hit ? 90 : 240, hit ? 230 : 130, hit ? 90 : 70);
+                text(R, 244, y, k_msg[k], 1, wc[0], wc[1], wc[2]);
             }
             y += 8;
         }
@@ -335,9 +442,9 @@ static const hud_icon k_icon_cursor  = { 1, 46, 16, 16 };    /* 55: the missile 
 
 /* The game's colour table (0x8008FDC8), PS1 values: textured pieces are
  * tinted at 128 = as drawn, so they are doubled here. */
-#define C_GREEN_DARK  10, 80, 10      /* 11: marker, no lock */
+#define C_GREEN_DARK  HUD(10, 80, 10)     /* 11: marker, no lock (the HUD's colour) */
 #define C_RED_DARK    80, 10, 10      /* 12: marker, locked */
-#define C_GREEN_LINE  20, 120, 20     /* 13: leader line, no lock */
+#define C_GREEN_LINE  HUD(20, 120, 20)    /* 13: leader line, no lock (the HUD's colour) */
 #define C_RED_LINE    120, 20, 20     /* 14: leader line, locked */
 #define C_CURSOR      120, 40, 20     /* 1: missile cursor */
 
@@ -377,9 +484,12 @@ void battle_hud_lock_marker(float hud_w, int frame, float hx, float hy, int miss
     SDL_snprintf(num, sizeof num, "%d", distance < 0 ? 0 : distance);
     const char *t = locked ? "LOCK" : num;
     const int tw = 4 * (int)SDL_strlen(t);
+    /* No lock: the HUD's colour (green in the game). Locked: red, always. */
+    uint8_t mc[3] = { 80, 10, 10 }, lc[3] = { 255, 60, 50 };
+    if (!locked) { hud_look_tint(10, 80, 10, mc); hud_look_tint(58, 214, 58, lc); }
     if (!missile) {
         /* Guns: brackets either side, ticks above and below (template 0x8008FE68). */
-        const int r = locked ? 80 : 10, g = locked ? 10 : 80, b = 10;
+        const int r = mc[0], g = mc[1], b = mc[2];
         icon(&k_icon_bracket, 0, hx, hy, -20, -4, r, g, b);
         icon(&k_icon_bracket, 2, hx, hy, 8, -4, r, g, b);
         icon(&k_icon_tick, 0, hx, hy, -3, -11, r, g, b);
@@ -387,19 +497,19 @@ void battle_hud_lock_marker(float hud_w, int frame, float hx, float hy, int miss
         /* The label up and to the right: LOCK once locked, else the distance. */
         const int line[6] = { 8, -6, 14, -10, 14 + tw, -10 };
         if (locked) leader(hx, hy, line, C_RED_LINE); else leader(hx, hy, line, C_GREEN_LINE);
-        label(hx, hy, locked ? 14 : 15, -15 - 1, t, locked ? 255 : 58, locked ? 60 : 214, locked ? 50 : 58);
+        label(hx, hy, locked ? 14 : 15, -15 - 1, t, lc[0], lc[1], lc[2]);
         return;
     }
     /* Missiles: four bars round the target (template 0x8008FE90), the label
      * down and to the right, and a numbered box per missile locked on it. */
-    const int r = locked ? 80 : 10, g = locked ? 10 : 80, b = 10;
+    const int r = mc[0], g = mc[1], b = mc[2];
     icon(&k_icon_bar, 0, hx, hy, -15, -4, r, g, b);
     icon(&k_icon_bar, 1, hx, hy, -4, 11, r, g, b);
     icon(&k_icon_bar, 2, hx, hy, 13, -4, r, g, b);
     icon(&k_icon_bar, 3, hx, hy, -4, -11, r, g, b);
     const int line[6] = { 16, 4, 22, 12, 22 + tw, 12 };
     if (locked) leader(hx, hy, line, C_RED_LINE); else leader(hx, hy, line, C_GREEN_LINE);
-    label(hx, hy, locked ? 22 : 23, 7, t, locked ? 255 : 58, locked ? 60 : 214, locked ? 50 : 58);
+    label(hx, hy, locked ? 22 : 23, 7, t, lc[0], lc[1], lc[2]);
     /* Lock boxes (template 0x8008FEB8): 1-3 above the marker, 4 below. */
     static const int8_t at[4][2] = { { -12, -21 }, { -3, -21 }, { 6, -21 }, { -12, 15 } };
     if (locks > 4) locks = 4;
@@ -416,4 +526,43 @@ void battle_hud_lock_marker(float hud_w, int frame, float hx, float hy, int miss
 void battle_hud_missile_cursor(float hud_w, int frame, float hx, float hy) {
     set_frame(hud_w, frame);
     if (g_ready) icon(&k_icon_cursor, 0, hx, hy, -8, -8, C_CURSOR);
+}
+
+void battle_hud_start_word(float hud_w, int frame, int ready) {
+    /* Big blocky green as the original's, centred; drawn in the shell's font
+     * until the disc's own READY / GO picture is mapped (ACG1PLUS). */
+    set_frame(hud_w, frame);
+    const char *w = ready ? "READY" : "GO";
+    const float size = 26.0f * g_s;   /* 26 PS1 lines a letter: READY spans ~130 of 320, readable at 240p */
+    const float tw = size * (float)SDL_strlen(w);
+    float cx, cy;
+    battle_hud_point(hud_w, frame, 0, 160, 100, &cx, &cy);
+    acr_hud_text_size(cx - tw * 0.5f + 3, cy - size * 0.5f + 3, w, size, HUD(0, 40, 0), 200);   /* shadow */
+    acr_hud_text_size(cx - tw * 0.5f, cy - size * 0.5f, w, size, HUD(60, 255, 40), 255);
+}
+
+/* ---- the FCS lock sight ---- */
+
+void battle_hud_sight(const float hx[8], const float hy[8], float width, int locked) {
+    /* (VS 0x800576E0: colours 9 and 10 of 0x8008FDC8) */
+    uint8_t c[3] = { 160, 80, 50 };
+    if (!locked) hud_look_tint(70, 150, 60, c);
+    float ix[8], iy[8];
+    if (hud_look_inset(hx, hy, 8, width, ix, iy) > 0.0f) {
+        /* The band: between the sight's own outline and the same outline
+         * moved inward, one four-sided piece a side. */
+        acr_vtx q[48];
+        int n = 0;
+        for (int k = 0; k < 8; ++k) {
+            const int j = (k + 1) & 7;
+            const acr_vtx a = { hx[k], hy[k], 0, c[0], c[1], c[2], 255, 0, 0 }, b = { hx[j], hy[j], 0, c[0], c[1], c[2], 255, 0, 0 };
+            const acr_vtx d = { ix[k], iy[k], 0, c[0], c[1], c[2], 255, 0, 0 }, e = { ix[j], iy[j], 0, c[0], c[1], c[2], 255, 0, 0 };
+            q[n++] = a; q[n++] = b; q[n++] = e;
+            q[n++] = a; q[n++] = e; q[n++] = d;
+        }
+        acr_render_tris(q, n, 0);
+    }
+    /* The sight's own line, as it always was (SMALL is only this). */
+    for (int k = 0; k < 8; ++k)
+        acr_hud_line(hx[k], hy[k], hx[(k + 1) & 7], hy[(k + 1) & 7], c[0], c[1], c[2], 255);
 }

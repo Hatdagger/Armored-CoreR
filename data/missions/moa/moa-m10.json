@@ -1,0 +1,317 @@
+{
+ "format": "acg1-mission-spec/1",
+ "game": "moa",
+ "slot": 10,
+ "name": "Board Spaceship",
+ "detail": "full",
+ "data": "moa-m10.json",
+ "module": {
+  "every_tick": "0x800A3BF0",
+  "init": "0x800A3AB4: 0x800A3AB4-0x800A3BE4: builds two boxes from points 0 and 1 (point records 0x801E49D8 + 52n): low = centre + signed byte +0x22/+0x23/+0x24 x 256, high = centre + +0x25/+0x26/+0x27 x 256, kept at 0x800A9C74 (point 0) and 0x800A9C84 (point 1), as m8's init 0x800A21C4 does for its points 3 and 4. From the data: point 0 x 2,900..5,972, y 13,071..14,351, z -694..-182; point 1 x -5,035..-3,499, y 6,232..7,512, z -4,780..-2,476. The hook tests the player (object 0 +0x08/+0x0A/+0x0C, 0x801E7250..) strictly inside: low < p < high on all three axes",
+  "event": "0x800A3BE8 (stub)",
+  "results": "0x800A3AAC (stub)",
+  "on_destroy": "0x800A3AAC (stub)",
+  "map_setup": "0x800A3AAC (stub)",
+  "note": "Module header 0x800A0DD0: type handlers +0x24..+0x30 = 1 0x800A2D1C, 2 0x800A3200, 3 0x800A32B0, 4 0x800A32E4; no point-type handlers (+0xA0.. all 0) and section handler 0 = 0x800A39A4 (doors, from the data half). The module's own code is 0x800A15E0-0x800A3FC4 (0x800A0EF0-0x800A15DF: tables). Its own code calls no spawn routine (chat 4s)"
+ },
+ "player": {
+  "start": {
+   "placement": 0,
+   "src": "guess"
+  }
+ },
+ "units": [
+  {
+   "type": 4,
+   "kind": "enemy-ac",
+   "role": "target",
+   "name": "William",
+   "rules": "enemy-ac.md",
+   "note": "placement 5 (AP 10,000), optional: the win does not ask for it. Handler 0x800A32E4: team word 0x102, record 0x800A96A4, set-up 0x800A9580, per tick +0x60 = 0x800A7784 (the library's). It writes nothing to +0x104..+0x107, so they keep the placement's bytes (disc +0x1E..+0x21, all 0): no waypoints, height from the target",
+   "brain": "0x800A96A4",
+   "ac": {
+    "record_offset": "0x88D4",
+    "model": 202,
+    "team": 2,
+    "team_word": "0x102",
+    "state": "biped",
+    "waypoint_group": 0,
+    "fly_height_range": 0,
+    "fly_height_from": "target height",
+    "src": "code (0x800A32E4) + enemy-ac.md"
+   }
+  },
+  {
+   "type": 1,
+   "kind": "flyer-indoor",
+   "was": "walker-10000",
+   "rules": "enemy-units.md §8d (m10 read line by line in chat 4s, §8e)",
+   "role": "enemy",
+   "note": "placements 6-8 and 35-39 (AP 2,000). Handler 0x800A2D1C: team 2, +0x58 0x800A1F00 (state), +0x5C 0x800A297C (think), +0x60 0x800A2488 (per step), +0x64 0x800A2BE8 (dying); +0x47 = +0x48 = 10, mode +0x110 = 0 (gun), mode clock +0x114 = 100. The same code as mission 9's type 2 (cmpfn, chat 4s: the handler, state, per step and dying match but for link addresses; the think differs only in its table addresses)",
+   "src": "code + data"
+  },
+  {
+   "type": 2,
+   "kind": "turret-b",
+   "rules": "enemy-units.md §8a",
+   "role": "enemy",
+   "note": "placements 9-22 and 24-34 (AP 1,000), range 5,000 (placement disc +0x1E -> object +0x104). Handler 0x800A3200: +0x58 0x800A2DC4 (look), +0x5C 0x800A3160, +0x60 0x800A300C (per step), +0x64 0x800A31B0 (dying). The same code as m8's type 2 (handler, aim 0x800A2E68, think, per step: only the explosion record's address differs) and the same shot record (0x800A9684 = m8's 0x800A81B4: class 0, speed 700)",
+   "src": "code + data"
+  },
+  {
+   "type": 3,
+   "kind": "prop",
+   "role": "prop",
+   "note": "placement 4 (AP 5,000, model 182, flags 0: the engine makes it). Handler 0x800A32B0 only sets the team word to 1 (the player's team) and animation 0; no routines. The win cutscene films it (takes placement 4). Nothing in the module tests it",
+   "src": "code + data"
+  }
+ ],
+ "gimmicks": [],
+ "points": [
+  {
+   "point": 0,
+   "role": "exit_box",
+   "src": "code+data",
+   "note": "class 248, the spaceship (box 0x800A9C74, see init); event win_hold. Its handler kind byte (event1 kind 249) is not read by any module code: the module has no point handlers"
+  },
+  {
+   "point": 1,
+   "role": "zone",
+   "src": "code+data",
+   "note": "class 248, map section 126 (William stands in section 125) (box 0x800A9C84, see init); event zone_radio"
+  }
+ ],
+ "objectives": [
+  {
+   "id": "board",
+   "text": "Reach the spaceship",
+   "done_when": {
+    "after_event": "win_hold"
+   }
+  }
+ ],
+ "fail": [],
+ "events": [
+  {
+   "id": "start",
+   "when": {
+    "ticks_after_load": 0
+   },
+   "src": "code",
+   "do": [
+    {
+     "note": "engine start sequence (spec §3.1), called every pass from 0x800A3C28"
+    }
+   ],
+   "note": "The hook runs only while M+0x0C (0x800A0DBC) has none of 0x381 and the player's AP (0x801E73B0) is not 0. State words (file values): 0x800A9BF0 -1 (line 49), 0x800A9BF4 -1 (exit), 0x800A9BF8 -1 (zone), 0x800A9BFC 0 (William)"
+  },
+  {
+   "id": "line49",
+   "when": {
+    "ticks_after_control": 20
+   },
+   "once": true,
+   "src": "code",
+   "do": [
+    {
+     "message": 49
+    }
+   ],
+   "note": "0x800A3C30-0x800A3C8C: while 0x800A9BF0 is -1 and M+0x12 (0x800A0DC2) is 0, i.e. on the release pass only (the engine adds 1 to M+0x12 each pass, m12 spec), it becomes 200; it loses 1 on that pass and each pass after, and line 49 shows at 180. It runs on to -1 and stays there (M+0x12 is no longer 0). Lana: the ship came to rest vertically"
+  },
+  {
+   "id": "zone_radio",
+   "when": {
+    "all": [
+     {
+      "player_in_box": {
+       "point": 1
+      }
+     },
+     {
+      "not": {
+       "after_event": "william_down"
+      }
+     }
+    ]
+   },
+   "once": true,
+   "src": "code",
+   "do": [],
+   "note": "0x800A3C90-0x800A3D38: while 0x800A9BF8 is -1 and the player is strictly inside point 1's box, it becomes 300. It loses 1 on that pass and every pass after; lines 50 and 51 show at 280 and 160 (19 and 139 passes after), then it is -2. Leaving the box does not stop them. William's death sets it to -2 (0x800A3DD0), so lines not yet shown are dropped, and entering after that does nothing"
+  },
+  {
+   "id": "line50",
+   "when": {
+    "all": [
+     {
+      "ticks_after": {
+       "event": "zone_radio",
+       "ticks": 19
+      }
+     },
+     {
+      "not": {
+       "after_event": "william_down"
+      }
+     }
+    ]
+   },
+   "once": true,
+   "src": "code",
+   "do": [
+    {
+     "message": 50
+    }
+   ],
+   "note": "Lana: the pilot is William, ranked 15th"
+  },
+  {
+   "id": "line51",
+   "when": {
+    "all": [
+     {
+      "ticks_after": {
+       "event": "zone_radio",
+       "ticks": 139
+      }
+     },
+     {
+      "not": {
+       "after_event": "william_down"
+      }
+     }
+    ]
+   },
+   "once": true,
+   "src": "code",
+   "do": [
+    {
+     "message": 51
+    }
+   ],
+   "note": "Lana: he has powerful weapons, attack him at once"
+  },
+  {
+   "id": "william_down",
+   "when": {
+    "destroyed": [
+     5
+    ]
+   },
+   "once": true,
+   "src": "code",
+   "do": [
+    {
+     "raven_beaten": 15
+    }
+   ],
+   "note": "0x800A3D90-0x800A3DD4: while 0x800A9BFC is 0 and placement 5's record byte (0x801E6824) is 3: 0x800907D0(15) (arena rank 15), the word becomes 1 and the zone word -2. Tested after the zone lines in the same pass, so a line due on the kill pass still shows"
+  },
+  {
+   "id": "win_hold",
+   "when": {
+    "player_in_box": {
+     "point": 0
+    }
+   },
+   "once": true,
+   "src": "code",
+   "do": [
+    {
+     "hold_controls": 50
+    }
+   ],
+   "note": "0x800A3DD8-0x800A3EC8: while 0x800A9BF4 is -1 and the player is strictly inside point 0's box, it becomes 50 and M+0x0C gets bit 0x8000 (what reads that bit was not followed). From that pass on, while the word is 0 or more, it loses 1 a pass and the pad words 0x80045198 / +4 are copied to +2 / +6 and cleared, so the player's input is dropped for 50 passes"
+  },
+  {
+   "id": "win",
+   "when": {
+    "ticks_after": {
+     "event": "win_hold",
+     "ticks": 49
+    }
+   },
+   "once": true,
+   "src": "code",
+   "do": [
+    {
+     "cutscene": 0,
+     "flags": [
+      "keep_camera"
+     ],
+     "code": "0x200"
+    },
+    {
+     "message": 153,
+     "box": 200
+    },
+    {
+     "end": "complete",
+     "code": "0x80"
+    }
+   ],
+   "note": "0x800A3ECC-0x800A3F0C: on the pass the word reaches 0 (49 passes after entering): 0x80093844(0x200), M+0x0C bit 0x8000 cleared, COM 153 in box 200 (0x80058B1C(0, 200, 153)), end 0x80, the word becomes -2"
+  }
+ ],
+ "cutscenes": [
+  {
+   "n": 0,
+   "code": "0x200",
+   "flags": [
+    "keep_camera"
+   ],
+   "played_by": "win",
+   "ticks": 380,
+   "takes": [
+    0,
+    4
+   ],
+   "radio": [
+    {
+     "tick": 0,
+     "line": 52
+    },
+    {
+     "tick": 120,
+     "line": 53
+    },
+    {
+     "tick": 240,
+     "line": 54
+    }
+   ],
+   "sections": [],
+   "note": "Map block 4, cutscene 0 (cuts.py, chat 4s): mode 0, 5 tracks, 380 ticks. Camera track 1006 0x10, 100E 1. Object tracks: take placement 4, command 2 with operand 8003 0 (then waits 20 + 360); take placement 0, after 60 ticks command 2 with operand 8003 4 (then 20 + 300). What object command 2 / operand 8003 do was not read (a move toward the other placement `guess`). General track: 1001 0 0 0, then radio 52 (Communication: are you one of us?), 53 at 120 (thanks for your help), 54 at 240 (our enemies here are probably an investigation team from a corporation). The mission's end is asked for on the same pass the cutscene is started"
+  }
+ ],
+ "effects": [],
+ "raven": [
+  {
+   "placement": 5,
+   "arena_rank": 15,
+   "name": "William"
+  }
+ ],
+ "results": {
+  "extra_lines": null
+ },
+ "after": {
+  "next_mission": null
+ },
+ "unsure": [
+  "Player start: placement 0 (guess, as on every mission).",
+  "The library routines William runs (biped state routine, weapons) are read in enemy-ac.md, not again here.",
+  "The win cutscene's object command 2 with operand 8003 n (both filmed objects) is not decoded.",
+  "M+0x0C bit 0x8000 (set while the controls are held) is not followed: who reads it.",
+  "Placement 4 (the prop) is on the player's team (team word 1): whether the enemies' pickers choose it as a target was not checked (the engine picker takes the nearest other-team object, enemy-units.md).",
+  "No failure of its own: the module starts no clock and asks for no failed end, and the map has no area boxes (class 249), so the only way to fail is the engine's AC destroyed (COM 155, 0x200), spec §3.6. Placements 1 and 2 (type 0) are used by nothing in the module."
+ ],
+ "src": {
+  "objectives": "code",
+  "events": "code (read in full, chat 4s)",
+  "units": "code + data",
+  "points": "code + data",
+  "player": "guess"
+ }
+}

@@ -28,12 +28,20 @@ typedef struct demo_ac {
     char weapon_type[ACR_GEN1_MAX_WEAPONS][24];   /* the HUD's name for it: RIFLE, SMALL MISSILE, ... */
     fx_look look[ACR_GEN1_MAX_WEAPONS];           /* how its shots are drawn (presentation only) */
     int32_t radar_range;   /* head or back radar unit's range; 0 = no radar */
+    uint8_t stealth;          /* a P77-ST on the back: not drawn on an enemy's radar */
+    uint8_t noise_canceler;   /* the head's NOISE CANCELER: halves WR-RS7's jam */
     int plus_applied;      /* Human PLUS energy rules applied to def.stats */
 } demo_ac;
 
 /* 1 on success; otherwise 0 and a message for the player in `err`. */
 int demo_load(const char *import_dir, const int parts[SLOT_COUNT], demo_ac *out,
               char *err, int err_size);
+
+/* One weapon part's weapon as demo_load reads it, without an AC around it
+ * (no FCS, no compile): an enemy AC's record weapon fires its shot
+ * (acr_gen1_eac_shot_weapon). `category` as enemy-acs.toml names it
+ * ("hand", "arms", "back", "blade"). 0 when the part isn't in the import. */
+int demo_part_weapon(const char *import_dir, const char *category, int index, acr_gen1_weapon *w, fx_look *look);
 
 /* The animation set (model) a build is drawn with; -1 = none in the import. */
 int demo_pick_model(const char *import_dir, const int parts[SLOT_COUNT]);
@@ -58,7 +66,7 @@ int demo_rogue_roster(const char *import_dir, acr_gen1_rogue_foe *out, int max,
 enum { DS_WEIGHT, DS_DRAIN, DS_OUTPUT, DS_AP, DS_DEF_S, DS_DEF_E, DS_RADAR, DS_RADAR_R, DS_COMPUTER,
        DS_ARM_LOAD, DS_SLOTS, DS_LOAD, DS_SPEED, DS_TURN, DS_STAB, DS_POWER, DS_BOOST_D, DS_CAP, DS_RED,
        DS_LOCKS, DS_AREA, DS_ATTACK, DS_AMMO, DS_RANGE, DS_RELOAD, DS_EPS, DS_SALVO, DS_KIND, DS_AMMO_FLAGS,
-       DS_IMPACT, DS_RADAR_FLAGS, DS_COUNT };
+       DS_IMPACT, DS_RADAR_FLAGS, DS_MAP, DS_NOISE, DS_BIO, DS_RADAR_TYPE, DS_LOCK_CLASS, DS_COUNT };
 #define DEMO_SPEC_NONE (-2147483647 - 1)
 typedef struct demo_part_specs {
     uint8_t present[ACR_GEN1_CAT_COUNT][ACR_GEN1_PART_MAX];

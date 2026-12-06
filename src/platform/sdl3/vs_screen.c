@@ -1,5 +1,6 @@
 /* The VS screen shared by Rogue Arena and the Arena. See vs_screen.h. */
 #include "vs_screen.h"
+#include "emblem.h"
 
 #include <SDL3/SDL.h>
 
@@ -82,76 +83,11 @@ void vs_soft_dot(float cx, float cy, float rad, uint8_t r, uint8_t g, uint8_t b,
     acr_hud_sprite(g_soft_tex, 32, 32, 0, 0, 32, 32, cx - rad, cy - rad, rad * 2, rad * 2, r, g, b, a, ACR_HUD_ALPHA);
 }
 
-/* ---- the opponents' emblems (acr-import: arena/<AA-name>/<RR>-emblem.tim) ---- */
-
-typedef struct emblem_find { int arena; char dir[1100]; } emblem_find;
-static SDL_EnumerationResult SDLCALL emblem_dir_cb(void *user, const char *dirname, const char *fname) {
-    emblem_find *f = user;
-    if (SDL_atoi(fname) == f->arena && fname[0] >= '0' && fname[0] <= '9' && fname[2] == '-') {
-        const size_t n = SDL_strlen(dirname);
-        SDL_snprintf(f->dir, sizeof f->dir, "%s%s%s", dirname, n && (dirname[n - 1] == '/' || dirname[n - 1] == '\\') ? "" : "/", fname);
-        return SDL_ENUM_SUCCESS;
-    }
-    return SDL_ENUM_CONTINUE;
-}
-
-/* A 4-bit 64 x 64 TIM (the game's emblems) to a texture; colour 0 is
- * see-through (AC1Recomp moa_screen_emblem_from_tim). 0 = none. */
-static uint32_t emblem_load(const char *import_dir, int arena, int rank) {
-    emblem_find f = { arena, "" };
-    char path[1400];
-    SDL_snprintf(path, sizeof path, "%s/arena", import_dir);
-    SDL_EnumerateDirectory(path, emblem_dir_cb, &f);
-    if (!f.dir[0]) return 0;
-    SDL_snprintf(path, sizeof path, "%s/%02d-emblem.tim", f.dir, rank);
-    size_t n = 0;
-    uint8_t *d = SDL_LoadFile(path, &n);
-    if (!d) return 0;
-#define RD32(o) ((uint32_t)d[o] | (uint32_t)d[(o) + 1] << 8 | (uint32_t)d[(o) + 2] << 16 | (uint32_t)d[(o) + 3] << 24)
-#define RD16(o) ((uint32_t)d[o] | (uint32_t)d[(o) + 1] << 8)
-    uint32_t tex = 0;
-    if (n >= 20 && RD32(0) == 0x10u && (RD32(4) & 3u) == 0 && (RD32(4) & 8u)) {
-        uint32_t off = 8;
-        const uint32_t clen = RD32(off);
-        uint8_t pal[16][4];
-        if (off + 12u + 32u <= n && clen >= 44u) {
-            for (int i = 0; i < 16; ++i) {
-                const uint32_t v = RD16(off + 12u + 2u * (uint32_t)i);
-                const uint32_t r = (v & 31u) << 3, g = ((v >> 5) & 31u) << 3, b = ((v >> 10) & 31u) << 3;
-                pal[i][0] = (uint8_t)(r | r >> 5); pal[i][1] = (uint8_t)(g | g >> 5); pal[i][2] = (uint8_t)(b | b >> 5);
-                pal[i][3] = v ? 255 : 0;
-            }
-            off += clen;
-            if (off + 12u + 2048u <= n && RD16(off + 8u) * 4u == 64u && RD16(off + 10u) == 64u) {
-                static uint8_t px[64 * 64 * 4];
-                for (uint32_t i = 0; i < 2048u; ++i) {
-                    const uint8_t b = d[off + 12u + i];
-                    SDL_memcpy(px + 8 * i, pal[b & 15u], 4);
-                    SDL_memcpy(px + 8 * i + 4, pal[b >> 4], 4);
-                }
-                tex = acr_render_texture(px, 64, 64, 1);
-            }
-        }
-    }
-#undef RD32
-#undef RD16
-    SDL_free(d);
-    return tex;
-}
-
-/* Kept once loaded: 9 arenas, ranks up to 50 (the import's limits). */
-#define EMBLEM_ARENAS 10   /* 0-8 Master of Arena's, 9 Project Phantasma's */
-#define EMBLEM_RANKS  51
-static uint32_t g_emblem[EMBLEM_ARENAS][EMBLEM_RANKS];
-static uint8_t g_emblem_tried[EMBLEM_ARENAS][EMBLEM_RANKS];
+/* ---- the opponents' emblems: emblem.c (256 x 256, scaled up from the disc's 64) ---- */
 
 uint32_t vs_emblem(const char *import_dir, int arena, int rank) {
-    if (!import_dir || arena < 0 || arena >= EMBLEM_ARENAS || rank < 1 || rank >= EMBLEM_RANKS) return 0;
-    if (!g_emblem_tried[arena][rank]) {
-        g_emblem_tried[arena][rank] = 1;
-        g_emblem[arena][rank] = emblem_load(import_dir, arena, rank);
-    }
-    return g_emblem[arena][rank];
+    (void)import_dir;
+    return emblem_arena(arena, rank);
 }
 
 void vs_emblem_draw(uint32_t tex, float x, float y, float w, float h, float es, float off_x, uint8_t alpha) {
@@ -167,6 +103,14 @@ void vs_emblem_draw(uint32_t tex, float x, float y, float w, float h, float es, 
 /* ---- the screen ---- */
 
 void vs_open(const vs_setup *s) {
+#if !VS_SCREEN_ON
+    V.s = *s;
+    V.t = 0;
+    V.shots = V.door = 0;
+    V.shut = VS_FADE_AT + VS_FADE_LEN;   /* due now (vs_due) */
+    V.open = 1;
+    return;
+#endif
     rogue_sound_build();
     V.s = *s;
     if (V.s.shots < 0) V.s.shots = 0;
@@ -221,6 +165,11 @@ static void shutters(float hud_w, float t, const uint8_t band[3]) {
 }
 
 void vs_draw(float hud_w, int elapsed_ms) {
+#if !VS_SCREEN_ON
+    (void)elapsed_ms;
+    acr_hud_rect(0, 0, hud_w, 480, 0, 0, 0, 255, 1);   /* the frame before the fight starts */
+    return;
+#endif
     const float dt = (float)elapsed_ms / 1000.0f;
     V.t += dt;
     const float t = V.t;

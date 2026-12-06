@@ -1,7 +1,15 @@
-/* The garage's NETWORK screen: host a match, join one found on the local
- * network, or join by address. Controller first (the address has an
- * on-screen picker); the keyboard can type the address too. Draws on the
- * HUD grid like the garage; the caller does the networking. */
+/* MULTIPLAYER > NETWORK: LAN and online in one screen (2026-12-02 design,
+ * project doc claude/multiplayer-shared-hub.md). Three tabs, switched with
+ * the bumpers (L1/R1, Q/E), drawn like ASSEMBLY's tabs:
+ *   LOBBIES  one list: games on this network (LAN) first, then open online
+ *            lobbies; each tagged LAN / ONLINE; one seen both ways shows once.
+ *   HOST     how people can find you (show on LAN, public online list,
+ *            briefing code; direct IP always works), input delay, START.
+ *   JOIN     type an address (direct IP) or enter a briefing code.
+ * No game type or stage is picked here any more: once connected, each
+ * player has their own hub and picks what to play there.
+ * Controller first (the address has an on-screen picker); the keyboard can
+ * type the address too. The caller does the networking. */
 #ifndef NET_MENU_H
 #define NET_MENU_H
 
@@ -9,20 +17,29 @@
 #include "net_link.h"
 
 #define NET_MENU_FOUND 8
-#define NET_MENU_STAGES 3
+#define NET_MENU_LIST 10                 /* LOBBIES rows (LAN + online merged) */
+#define NET_MENU_LOBBIES 6                /* open lobbies shown (online) */
+#define NET_MENU_STAGES 22   /* stage_list.h STAGE_LIST_VERSUS_N */
 #define NET_MODE_ROGUE 3                 /* net_menu.coop_ai: Rogue Arena co-op */
 
 typedef enum net_menu_command {
     NM_NONE, NM_HOST, NM_JOIN, NM_BACK,
     NM_HOST_ONLINE,              /* host over the internet: show a mission briefing */
-    NM_JOIN_BRIEF                /* join over the internet: enter a mission briefing */
+    NM_JOIN_BRIEF,               /* join over the internet: enter a mission briefing */
+    NM_JOIN_LOBBY                /* join an open lobby: address in join_to, lobby in join_lobby */
 } net_menu_command;
 
-/* Which screen: everything, the local network only, or the internet only. */
+/* Kept for old callers: the screen is always everything now. */
 enum { NET_KIND_ALL, NET_KIND_LAN, NET_KIND_ONLINE };
+enum { NET_TAB_LOBBIES, NET_TAB_HOST, NET_TAB_JOIN, NET_TABS };
 
 typedef struct net_menu {
-    int kind;                        /* NET_KIND_... */
+    int kind;                        /* NET_KIND_ALL (kept for old callers) */
+    int tab;                         /* NET_TAB_... */
+    int host_lan;                    /* HOST: answer LAN searches (default on) */
+    int host_list;                   /* HOST: list in the public online lobbies (default on) */
+    int host_code;                   /* HOST: make a briefing code (default on) */
+    int build;                       /* this copy's build number, shown on the page (0 = a local build) */
     int row;                         /* cursor */
     int stage_pick;                  /* index into the stage list */
     int stage_ok[NET_MENU_STAGES];   /* that stage is in this import */
@@ -34,14 +51,28 @@ typedef struct net_menu {
     int picker;                      /* address picker: which key */
     net_found found[NET_MENU_FOUND];
     int found_n;
+    net_found lobbies[NET_MENU_LOBBIES];   /* open lobbies on the relay (net_lobby.h) */
+    int lobby_n;
+    int lobby_state;                 /* LOBBY_* */
+    net_found list[NET_MENU_LIST];   /* LOBBIES tab: the merged list (net_menu_merge) */
+    int list_lan[NET_MENU_LIST];     /* 1: found on this network */
+    int list_n;
+    uint32_t join_lobby;             /* NM_JOIN_LOBBY: the lobby picked */
     char message[200];
     int message_ms;
 } net_menu;
 
 void net_menu_init(net_menu *m);
+/* Builds the LOBBIES list from found[] and lobbies[]: LAN first; an online
+ * lobby whose address or name+pilot matches a LAN game is dropped. */
+void net_menu_merge(net_menu *m);
+/* HOST: 1 when hosting needs the internet side (public list or a code). */
+int net_menu_host_online(const net_menu *m);
 /* The stage number of the current pick (27 Green Silo, 39 Ocean Platform, 0 open floor). */
 int net_menu_stage(const net_menu *m);
 const char *net_menu_stage_name(int stage);
+/* The stage number of list entry i (0 .. NET_MENU_STAGES-1). */
+int net_menu_stage_at(int i);
 
 /* A menu action (from the pad, or the keyboard: `keyboard` makes OK on
  * the address row join at once). NM_JOIN: the address is in join_to. */

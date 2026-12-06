@@ -1,6 +1,7 @@
 /* Gen 1 damage (checked against the game) and the fight stepping, against the
  * VS engine as mapped in the AC1Recomp fork (docs/mapping/battle-system.md). */
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <math.h>
 
@@ -137,6 +138,48 @@ int main(void) {
         b.f[0].weapon[0].aim_table = 0;
         b.f[0].ac.pitch = 0;
         b.f[1].ac.y = y;
+    }
+    {   /* The aiming guide (sight bit 1, VS 0x8004FC6C; ACG1PLUS
+         * mapping/manual-reticle.md): three dashes 300 across, 2,048 apart,
+         * the nearest 1,024 + 1,024 x step out, step 1-4 by the tick. */
+        acr_gen1_weapon *w = &b.f[0].weapon[0];
+        acr_gen1_guide g;
+        const uint32_t tc = b.tick_count;
+        EXPECT(!acr_gen1_aim_guide(&b, 0, &g));                     /* the rifle has none */
+        /* A rocket: no lock box, straight down the facing (AC 0 faces +z). */
+        w->guide = 1; w->straight = 1; w->box_w = w->box_h = w->inner_w = w->inner_h = 0;
+        b.tick_count = 0;
+        EXPECT(acr_gen1_aim_guide(&b, 0, &g) && g.step == 1 && !g.on_target);
+        EXPECT(g.dash[0][0][2] == 2048 && g.dash[0][1][2] == 2048 && g.dash[1][0][2] == 4096 && g.dash[2][0][2] == 6144);
+        EXPECT(g.dash[0][0][0] == -150 && g.dash[0][1][0] == 150 && g.dash[0][0][1] == 0 && g.dash[2][1][1] == 0);
+        b.tick_count = 3;                                           /* step 4: marched out 3,072 more */
+        EXPECT(acr_gen1_aim_guide(&b, 0, &g) && g.step == 4 && g.dash[0][0][2] == 5120 && g.dash[2][0][2] == 9216);
+        b.tick_count = 4;                                           /* and round again */
+        EXPECT(acr_gen1_aim_guide(&b, 0, &g) && g.step == 1 && g.dash[0][0][2] == 2048);
+        /* Looking up 45 degrees: the frame tilts with the view (y + is down). */
+        b.f[0].ac.pitch = 512;
+        EXPECT(acr_gen1_aim_guide(&b, 0, &g));
+        EXPECT(g.dash[0][0][1] > -1452 && g.dash[0][0][1] < -1444 && g.dash[0][0][2] > 1444 && g.dash[0][0][2] < 1452);
+        b.f[0].ac.pitch = 0;
+        /* An energy cannon's guide (box + guide): toward the target in the
+         * box, from 1,024 out along the facing; a rocket never holds one. */
+        *w = rifle(); w->guide = 1;
+        const int32_t tx = b.f[1].ac.x;
+        b.f[1].ac.x += 600 * 64;                                    /* ~11 degrees to the right */
+        EXPECT(acr_gen1_in_lock_box(&b, 0, w));
+        EXPECT(acr_gen1_aim_guide(&b, 0, &g) && g.on_target);
+        {
+            const double cx = (g.dash[2][0][0] + g.dash[2][1][0]) * 0.5, cz = (g.dash[2][0][2] + g.dash[2][1][2]) * 0.5 - 1024;
+            EXPECT(cx > 0 && fabs(cx / cz - 0.2) < 0.05);
+        }
+        w->straight = 1;
+        EXPECT(acr_gen1_aim_guide(&b, 0, &g) && !g.on_target && g.dash[2][0][0] == -150);
+        /* Missiles never draw it. */
+        w->straight = 0; w->kind = ACR_GEN1_MISSILE;
+        EXPECT(!acr_gen1_aim_guide(&b, 0, &g));
+        b.f[1].ac.x = tx;
+        *w = rifle();
+        b.tick_count = tc;
     }
     {
         /* Off to the right: + on z (hand weapons), on y with aim_y. */
@@ -419,8 +462,16 @@ int main(void) {
     b.f[0].weapons = 1; b.f[0].weapon[0] = rifle(); b.f[0].ammo[0] = 200;
     b.f[0].weapon[0].stance = 1;
     b.f[0].legs = ACR_GEN1_LEGS_TWO;
+    /* Standing, the cannon is stowed: no lock, no aim pose (owner, 2026-12-01). */
+    for (int k = 0; k < 30; ++k) acr_gen1_battle_step(&b, none, idle);
+    EXPECT(!b.f[0].locked && !b.f[0].lock_lead);
+    {
+        int16_t aim_[3];
+        EXPECT(acr_gen1_aim(&b, 0, aim_) == -1);
+    }
     acr_gen1_battle_step(&b, none, fire);
     EXPECT(shots_alive(&b) == 0 && b.f[0].kneeling);
+    EXPECT(!b.f[0].locked);   /* still going down */
     for (int k = 0; k < 12; ++k) acr_gen1_battle_step(&b, none, fire);
     EXPECT(b.f[0].ammo[0] < 200);
     b.f[0].legs = ACR_GEN1_LEGS_FOUR;
@@ -549,6 +600,76 @@ int main(void) {
         int gave_up = 0;
         for (int k = 0; k < ACR_GEN1_MAX_SHOTS; ++k) if (mb.shot[k].active && (mb.shot[k].flags & 2)) gave_up = 1;
         EXPECT(gave_up);
+        /* Launch tubes (2026-12-02): a triple (WM-PS-2's tubes, raised) leaves
+         * along each tube, 1 / 20 / 34 degrees up, from the tube's base; a dual
+         * (WM-P4001's) fans out left and right. */
+        {
+            static const int16_t ps2[3][5] = { { -63, 187, -26, 15, 0 }, { -63, 190, -29, 229, 0 }, { -63, 190, -35, 386, 0 } };
+            setup(&mb, 3000);
+            acr_gen1_weapon tw = small_missile();
+            tw.volley_a = 3; tw.max_locks = 1; tw.ignition = 10;   /* coasting: the start heading holds */
+            tw.tubes[0] = 3;
+            memcpy(tw.tube[0], ps2, sizeof ps2);
+            mb.f[0].weapons = 1; mb.f[0].weapon[0] = tw; mb.f[0].ammo[0] = 40;
+            while (mb.f[0].ammo[0] == 40) acr_gen1_battle_step(&mb, none, fire);
+            EXPECT(mb.f[0].ammo[0] == 37);
+            int seen = 0;
+            for (int k = 0; k < ACR_GEN1_MAX_SHOTS; ++k) {
+                const acr_gen1_shot *s = &mb.shot[k];
+                if (!s->active || !s->missile) continue;
+                int best = 0;
+                for (int n = 1; n < 3; ++n)
+                    if (abs(s->pitch - ps2[n][3]) < abs(s->pitch - ps2[best][3])) best = n;
+                EXPECT(abs(s->pitch - ps2[best][3]) < 40);   /* the tube, plus a quarter of the lock */
+                EXPECT(s->pitch > -40);                       /* level or climbing */
+                seen |= 1 << best;
+            }
+            EXPECT(seen == 7);
+            static const int16_t p4001[2][5] = { { -56, 185, -41, 211, -212 }, { -36, 178, -48, 211, 208 } };
+            setup(&mb, 3000);
+            tw = small_missile();
+            tw.volley_a = 2; tw.max_locks = 1; tw.ignition = 10;
+            tw.tubes[0] = 2;
+            memcpy(tw.tube[0], p4001, sizeof p4001);
+            mb.f[0].weapons = 1; mb.f[0].weapon[0] = tw; mb.f[0].ammo[0] = 40;
+            while (mb.f[0].ammo[0] == 40) acr_gen1_battle_step(&mb, none, fire);
+            int left = 0, right = 0;
+            for (int k = 0; k < ACR_GEN1_MAX_SHOTS; ++k) {
+                const acr_gen1_shot *s = &mb.shot[k];
+                if (!s->active || !s->missile) continue;
+                const int32_t d = (int32_t)((s->yaw - mb.f[0].ac.yaw + 2048) & 4095) - 2048;
+                if (d < -150) ++left;
+                if (d > 150) ++right;
+            }
+            EXPECT(left == 1 && right == 1);
+            /* The vertical missile (kind 4, WM-SMSS24): its tube, raised 45
+             * degrees with the selected launcher, stands straight up, keeps
+             * climbing until ignition (rules 29), then turns over onto the
+             * target. */
+            static const int16_t smss[1][5] = { { -49, 184, -53, 1024, -2048 } };
+            setup(&mb, 3000);
+            tw = small_missile();
+            tw.max_locks = 1; tw.ignition = 20;
+            tw.flight = (acr_gen1_flight){ 120, 160, 60, 300, 90, 1024, 4 };
+            tw.tubes[0] = 1;
+            memcpy(tw.tube[0], smss, sizeof smss);
+            mb.f[0].weapons = 1; mb.f[0].weapon[0] = tw; mb.f[0].ammo[0] = 40;
+            while (mb.f[0].ammo[0] == 40) acr_gen1_battle_step(&mb, none, fire);
+            int up = 0;
+            for (int k = 0; k < ACR_GEN1_MAX_SHOTS; ++k)
+                if (mb.shot[k].active && mb.shot[k].missile) up = mb.shot[k].pitch > 900;
+            EXPECT(up);                                   /* leaves near vertical */
+            for (int k = 0; k < 10; ++k) acr_gen1_battle_step(&mb, none, idle);
+            int still = 0;
+            for (int k = 0; k < ACR_GEN1_MAX_SHOTS; ++k)
+                if (mb.shot[k].active && mb.shot[k].missile) still = mb.shot[k].pitch > 900;
+            EXPECT(still);                                /* still climbing before it lights */
+            for (int k = 0; k < 25; ++k) acr_gen1_battle_step(&mb, none, idle);
+            int over = 0;
+            for (int k = 0; k < ACR_GEN1_MAX_SHOTS; ++k)
+                if (mb.shot[k].active && mb.shot[k].missile) over = mb.shot[k].pitch < 700;
+            EXPECT(over);                                 /* lit: turned over toward the target */
+        }
         /* SP-JAM: locks on a jammer break (5% a tick), so they rarely stack. */
         setup(&mb, 3000);
         mb.f[0].weapons = 1; mb.f[0].weapon[0] = small_missile(); mb.f[0].ammo[0] = 40;
@@ -578,6 +699,41 @@ int main(void) {
         }
         EXPECT(downed > 0 && downed < 20);
     }
+    /* The interceptor's cone follows the view tilt (VS 0x80082B70: up / down
+     * against player block +0x218), and it fires from the core's point. */
+    {
+        static acr_gen1_battle ib;
+        static acr_gen1_ac_def keen;
+        int fired[2] = { 0, 0 };
+        for (int tilt = 0; tilt < 2; ++tilt) {
+            setup(&ib, 4000);
+            keen = def;
+            keen.stats.intercept_chance = 128;
+            keen.stats.intercept_angle = 20;                     /* +-80: about 7 degrees */
+            ib.f[1].def = &keen;
+            ib.f[1].intercept_at[0] = 0; ib.f[1].intercept_at[1] = 600; ib.f[1].intercept_at[2] = 250;
+            ib.f[1].intercept_at_ok = 1;
+            ib.f[1].ac.pitch_fine = (tilt ? 340 : 0) * 256;     /* looking 30 degrees up, or level */
+            ib.f[1].ac.pitch = (int16_t)(tilt ? 340 : 0);
+            acr_gen1_shot *m = &ib.shot[0];
+            memset(m, 0, sizeof *m);
+            m->active = 1; m->missile = 1; m->owner = 0; m->target = 1; m->serial = 1;
+            m->flight = (acr_gen1_flight){ 50, 600, 80, 350, 110, 1024, 0 };
+            m->ignition = 500;
+            /* 3,000 toward player 1's foe and 1,730 up from its interceptor point (30 degrees) */
+            const int64_t dx = ib.f[0].ac.x - ib.f[1].ac.x, dz = ib.f[0].ac.z - ib.f[1].ac.z;
+            const int64_t len = (int64_t)sqrt((double)(dx / 64) * (dx / 64) + (double)(dz / 64) * (dz / 64));
+            m->x = ib.f[1].ac.x + (int32_t)(dx / 64 * 3000 / len * 64);
+            m->z = ib.f[1].ac.z + (int32_t)(dz / 64 * 3000 / len * 64);
+            m->y = ib.f[1].ac.y - (600 + 1730) * 64;
+            const uint8_t seq = ib.f[1].intercept_seq;
+            acr_gen1_battle_step(&ib, none, idle);
+            fired[tilt] = ib.f[1].intercept_seq != seq;
+            if (fired[tilt]) EXPECT(ib.f[1].intercept_from[1] == ib.f[1].ac.y - 600 * 64 ||
+                                    ib.f[1].intercept_from[1] / 64 == (ib.f[1].ac.y - 600 * 64) / 64);
+        }
+        EXPECT(!fired[0] && fired[1]);
+    }
 
     /* Round result: knock-out, double knock-out, time up on AP. */
     setup(&b, 3000);
@@ -591,8 +747,8 @@ int main(void) {
     EXPECT(acr_gen1_battle_result(&b, 0) == 3);
 
     /* Camera swing (VS 0x8008774C): toward half the target's angle at 20 a
-     * tick while it is in the sight, 3/4 at 64 while a missile flies at it,
-     * back to 0 otherwise. */
+     * tick while it is in the sight, back to 0 otherwise. The disc's 3/4 at
+     * 64 while a missile flies at it was taken out (owner, 2026-12-03). */
     {
         static acr_gen1_battle cb;
         setup(&cb, 3000);
@@ -615,7 +771,7 @@ int main(void) {
         cb.f[0].last_missile = 5;
         acr_gen1_ac_set_yaw(&cb.f[0].ac, 2048 + 600);      /* facing away: not in the sight */
         acr_gen1_battle_step(&cb, none, none_act);
-        EXPECT(cb.f[0].cam_yaw == 54);                     /* toward 3/4 of 1448, 64 a tick */
+        EXPECT(cb.f[0].cam_yaw == 0);                      /* a missile out no longer pulls the camera */
     }
 
     /* Four ACs in two teams (co-op): targets are enemies only, shots and
@@ -760,6 +916,38 @@ int main(void) {
         q.f[2].ap = 0;                                                        /* down: the lock drops */
         for (int t = 0; t < 2; ++t) acr_gen1_battle_step(&q, none4, none_act4);
         EXPECT(!q.f[0].hard_lock && acr_gen1_battle_target(&q, 0) == 3);
+        /* Missile locks spread (owner, 2026-12-01): two enemies in the box and
+         * an FCS with 4 locks: 2 on each, the main target first; after each
+         * lock the cursor is back in the centre and hidden for that tick; with
+         * every lock taken there's no cursor. */
+        SETUP4();
+        acr_gen1_ac_spawn(&q.f[3].ac, &def, 500 * 64, 3000 * 64, 2048);      /* beside 2, both in the box */
+        q.f[1].ac.x = -100000 * 64;                                           /* the teammate out of the way */
+        q.f[0].current = 1;
+        acr_gen1_battle_retarget(&q);
+        {
+            int first = -1, hidden_after_lock = 1, prev_locks = 0;
+            for (int t = 0; t < 400 && q.f[0].locks < 4; ++t) {
+                acr_gen1_battle_step(&q, none4, none_act4);
+                if (q.f[0].locks > prev_locks) {
+                    if (first < 0) first = q.f[0].lock_on[0];
+                    if (acr_gen1_battle_seek(&q, 0) != -1 || q.f[0].cursor_yaw || q.f[0].cursor_pitch) hidden_after_lock = 0;
+                    prev_locks = q.f[0].locks;
+                }
+            }
+            EXPECT(q.f[0].locks == 4);
+            EXPECT(acr_gen1_battle_locks_on(&q, 0, 2) == 2 && acr_gen1_battle_locks_on(&q, 0, 3) == 2);
+            EXPECT(first == acr_gen1_battle_target_any(&q, 0));
+            EXPECT(hidden_after_lock);
+            acr_gen1_battle_step(&q, none4, none_act4);
+            EXPECT(acr_gen1_battle_seek(&q, 0) == -1);
+            if (q.f[0].locks != 4) printf("  spread: %d locks (2: %d, 3: %d)\n", q.f[0].locks,
+                                           acr_gen1_battle_locks_on(&q, 0, 2), acr_gen1_battle_locks_on(&q, 0, 3));
+            /* one leaves the box: only its locks go */
+            q.f[3].ac.x = 100000 * 64;
+            acr_gen1_battle_step(&q, none4, none_act4);
+            EXPECT(acr_gen1_battle_locks_on(&q, 0, 3) == 0 && acr_gen1_battle_locks_on(&q, 0, 2) == 2);
+        }
         #undef SETUP4
     }
     /* Modern controls: a smaller sight that lags the facing, part-way lead,
@@ -989,6 +1177,231 @@ int main(void) {
         if (!(sb.f[0].ap < 8384)) printf("  self splash: shooter ap %d\n", sb.f[0].ap);
     }
 
+    /* Energy per shot (2026-12-01 play-test): an energy gun takes its cost
+     * from the bar each trigger, won't fire at or below it, and won't fire
+     * at all while the bar is locked (forced charging). */
+    {
+        static acr_gen1_battle eb;
+        acr_gen1_actions fire[2] = { { 1, 0, 0, 0 }, { 0 } }, na_d[2] = { { 0 }, { 0 } };
+        const acr_gen1_input none3[2] = { { 0 }, { 0 } };
+        setup(&eb, 3000);
+        eb.f[0].weapons = 1; eb.f[0].weapon[0] = rifle(); eb.f[0].ammo[0] = 200;
+        eb.f[0].weapon[0].energy = 1; eb.f[0].weapon[0].energy_per_shot = 4800;
+        eb.f[0].ac.energy = 28000;
+        acr_gen1_battle_step(&eb, none3, fire);
+        EXPECT(eb.f[0].ammo[0] == 199 && eb.f[0].ac.energy <= 28000 - 4000);
+        if (!(eb.f[0].ac.energy <= 24000)) printf("  energy shot: energy %d\n", eb.f[0].ac.energy);
+        /* forced charging: no shot */
+        setup(&eb, 3000);
+        eb.f[0].weapons = 1; eb.f[0].weapon[0] = rifle(); eb.f[0].ammo[0] = 200;
+        eb.f[0].weapon[0].energy = 1; eb.f[0].weapon[0].energy_per_shot = 4800;
+        eb.f[0].ac.energy = 20000; eb.f[0].ac.drained = 1;
+        for (int k = 0; k < 4; ++k) acr_gen1_battle_step(&eb, none3, fire);
+        EXPECT(eb.f[0].ammo[0] == 200);
+        /* not enough left: no shot */
+        eb.f[0].ac.drained = 0; eb.f[0].ac.energy = 4800;
+        acr_gen1_battle_step(&eb, none3, fire);
+        EXPECT(eb.f[0].ammo[0] == 200);
+        /* a pair (WG-XW11: two sides a trigger) with energy for one: only one comes out */
+        setup(&eb, 3000);
+        eb.f[0].weapons = 1; eb.f[0].weapon[0] = rifle(); eb.f[0].ammo[0] = 200;
+        eb.f[0].weapon[0].energy = 1; eb.f[0].weapon[0].energy_per_shot = 1000; eb.f[0].weapon[0].pellets = 2;
+        eb.f[0].ac.energy = 28000;
+        acr_gen1_battle_step(&eb, none3, fire);
+        EXPECT(shots_alive(&eb) == 2);
+        setup(&eb, 3000);
+        eb.f[0].weapons = 1; eb.f[0].weapon[0] = rifle(); eb.f[0].ammo[0] = 200;
+        eb.f[0].weapon[0].energy = 1; eb.f[0].weapon[0].energy_per_shot = 1000; eb.f[0].weapon[0].pellets = 2;
+        eb.f[0].ac.energy = 1500;
+        acr_gen1_battle_step(&eb, none3, fire);
+        EXPECT(shots_alive(&eb) == 1 && eb.f[0].ac.energy < 1000);
+        if (shots_alive(&eb) != 1) printf("  pair at low energy: %d shots\n", shots_alive(&eb));
+        /* paired weapon arms (two shots a trigger, AW-XC5500): 2 rounds at full
+         * energy, 1 when the bar covers one arm (owner's MoA clip, 2026-12-01) */
+        setup(&eb, 3000);
+        eb.f[0].weapons = 1; eb.f[0].weapon[0] = rifle(); eb.f[0].ammo[0] = 70;
+        eb.f[0].weapon[0].energy = 1; eb.f[0].weapon[0].energy_per_shot = 1000; eb.f[0].weapon[0].shots = 2;
+        eb.f[0].ac.energy = 28000;
+        acr_gen1_battle_step(&eb, none3, fire);
+        EXPECT(eb.f[0].ammo[0] == 68);
+        setup(&eb, 3000);
+        eb.f[0].weapons = 1; eb.f[0].weapon[0] = rifle(); eb.f[0].ammo[0] = 70;
+        eb.f[0].weapon[0].energy = 1; eb.f[0].weapon[0].energy_per_shot = 1000; eb.f[0].weapon[0].shots = 2;
+        eb.f[0].ac.energy = 1500;
+        acr_gen1_battle_step(&eb, none3, fire);
+        EXPECT(eb.f[0].ammo[0] == 69 && !eb.f[0].ac.drained);
+        eb.f[0].ac.drained = 0;
+        /* Paired weapons (weapon arms, 2026-12-03): the shots of a trigger
+         * leave mirrored left and right of the AC, not in a row from one
+         * point. Facing +z: right is +x. Muzzle measured 40 to the left. */
+        for (int n4 = 0; n4 < 2; ++n4) {
+            setup(&eb, 3000);
+            eb.f[0].weapons = 1; eb.f[0].weapon[0] = rifle(); eb.f[0].ammo[0] = 200;
+            eb.f[0].weapon[0].shots = (uint8_t)(n4 ? 4 : 2); eb.f[0].weapon[0].mount = ACR_GEN1_MOUNT_ARMS;
+            eb.f[0].weapon[0].muzzle[0] = -40; eb.f[0].weapon[0].muzzle[1] = 120; eb.f[0].weapon[0].muzzle_ok = 1;
+            acr_gen1_battle_step(&eb, none3, fire);
+            int left = 0, right = 0;
+            for (int k = 0; k < ACR_GEN1_MAX_SHOTS; ++k) {
+                if (!eb.shot[k].active) continue;
+                const int32_t x = (eb.shot[k].x - eb.f[0].ac.x) / 64;
+                left += x <= -15 && x >= -65; right += x >= 15 && x <= 65;   /* a step of flight in */
+            }
+            EXPECT(left == (n4 ? 2 : 1) && right == (n4 ? 2 : 1));
+            if (left != (n4 ? 2 : 1) || right != (n4 ? 2 : 1)) printf("  paired shots: %d left, %d right\n", left, right);
+        }
+        /* Alternating barrels (AW-R/4, 2026-12-03): one shot a trigger, left
+         * then right. */
+        setup(&eb, 3000);
+        eb.f[0].weapons = 1; eb.f[0].weapon[0] = rifle(); eb.f[0].ammo[0] = 200;
+        eb.f[0].weapon[0].mount = ACR_GEN1_MOUNT_ARMS; eb.f[0].weapon[0].alternate = 1; eb.f[0].weapon[0].hold = 0;
+        eb.f[0].weapon[0].interval = 0;
+        eb.f[0].weapon[0].muzzle[0] = -40; eb.f[0].weapon[0].muzzle[1] = 120; eb.f[0].weapon[0].muzzle_ok = 1;
+        {
+            int side_seen[2] = { 0, 0 };
+            for (int shot = 0; shot < 2; ++shot) {
+                acr_gen1_battle_step(&eb, none3, fire);
+                for (int k = 0; k < ACR_GEN1_MAX_SHOTS; ++k) {
+                    if (!eb.shot[k].active || eb.shot[k].travelled > 800) continue;
+                    side_seen[shot] = (eb.shot[k].x - eb.f[0].ac.x) / 64 < 0 ? -1 : 1;
+                }
+            }
+            EXPECT(side_seen[0] == -1 && side_seen[1] == 1 && eb.f[0].ammo[0] == 198);
+            if (side_seen[0] != -1 || side_seen[1] != 1) printf("  alternate: %d then %d, ammo %d\n", side_seen[0], side_seen[1], eb.f[0].ammo[0]);
+        }
+        /* AW-R/4's burst (gun fire 0x80080DF4, 2026-12-03): one press sends
+         * 6 rockets, left and right in turn, every third tick (pattern
+         * 0xAB: burst 2 x 2 + 1 more shots, gap 2), then the refire wait. */
+        setup(&eb, 3000);
+        eb.f[0].weapons = 1; eb.f[0].weapon[0] = rifle(); eb.f[0].ammo[0] = 180;
+        eb.f[0].weapon[0].mount = ACR_GEN1_MOUNT_ARMS; eb.f[0].weapon[0].alternate = 1; eb.f[0].weapon[0].hold = 0;
+        eb.f[0].weapon[0].burst = 2; eb.f[0].weapon[0].burst_gap = 2; eb.f[0].weapon[0].interval = 15;
+        eb.f[0].weapon[0].barrel[0][0] = -44; eb.f[0].weapon[0].barrel[0][1] = 120;
+        eb.f[0].weapon[0].barrel[2][0] = 44; eb.f[0].weapon[0].barrel[2][1] = 120;
+        eb.f[0].weapon[0].barrel_ok = 5;
+        {
+            int sides[8] = { 0 }, at[8] = { 0 }, got = 0;
+            uint32_t last = 0;
+            for (int st = 0; st < 40; ++st) {
+                acr_gen1_battle_step(&eb, none3, st == 0 ? fire : na_d);
+                for (int k = 0; k < ACR_GEN1_MAX_SHOTS; ++k) {
+                    if (!eb.shot[k].active || eb.shot[k].serial <= last || got >= 8) continue;
+                    last = eb.shot[k].serial;
+                    sides[got] = (eb.shot[k].x - eb.f[0].ac.x) / 64 < 0 ? -1 : 1;
+                    at[got++] = st;
+                }
+            }
+            EXPECT(got == 6 && eb.f[0].ammo[0] == 174 && !eb.f[0].burst_left);
+            EXPECT(sides[0] == -1 && sides[1] == 1 && sides[2] == -1 && sides[3] == 1 && sides[4] == -1 && sides[5] == 1);
+            EXPECT(at[1] - at[0] == 3 && at[5] - at[4] == 3);
+            if (got != 6) printf("  burst: %d shots, ammo %d\n", got, eb.f[0].ammo[0]);
+        }
+        /* The weapon's own barrels (2026-12-03): WG-XW11's two shots leave
+         * its upper and lower barrel, 12 apart, not side by side. */
+        setup(&eb, 3000);
+        eb.f[0].weapons = 1; eb.f[0].weapon[0] = rifle(); eb.f[0].ammo[0] = 70;
+        eb.f[0].weapon[0].pellets = 2;
+        eb.f[0].weapon[0].barrel[0][0] = 42; eb.f[0].weapon[0].barrel[0][1] = 172; eb.f[0].weapon[0].barrel[0][2] = 120;
+        eb.f[0].weapon[0].barrel[1][0] = 42; eb.f[0].weapon[0].barrel[1][1] = 160; eb.f[0].weapon[0].barrel[1][2] = 116;
+        eb.f[0].weapon[0].barrel_ok = 3;
+        acr_gen1_battle_step(&eb, none3, fire);
+        {
+            int32_t ys[2] = { 0, 0 }, xs[2] = { 0, 0 };
+            int n = 0;
+            for (int k = 0; k < ACR_GEN1_MAX_SHOTS && n < 2; ++k)
+                if (eb.shot[k].active) { ys[n] = eb.shot[k].y / 64; xs[n++] = (eb.shot[k].x - eb.f[0].ac.x) / 64; }
+            EXPECT(n == 2 && xs[0] == xs[1] && (ys[0] - ys[1] == 12 || ys[1] - ys[0] == 12));
+            if (n != 2 || xs[0] != xs[1]) printf("  two barrels: %d shots, x %d %d, y %d %d\n", n, (int)xs[0], (int)xs[1], (int)ys[0], (int)ys[1]);
+        }
+        /* WRR-10's mine (2026-12-03; range 0 on the disc removed it on its
+         * first step): it slides to a stop, floats, and bursts (explosion
+         * #19, the whole hit as splash) when an AC comes near. */
+        setup(&eb, 6000);
+        eb.f[0].weapons = 1; eb.f[0].weapon[0] = rifle(); eb.f[0].ammo[0] = 100;
+        eb.f[0].weapon[0].lock_ms = 0; eb.f[0].weapon[0].box_w = 0; eb.f[0].weapon[0].straight = 1;
+        eb.f[0].weapon[0].speed = 200; eb.f[0].weapon[0].range = 1100; eb.f[0].weapon[0].interval = 8; eb.f[0].weapon[0].hold = 0;
+        eb.f[0].weapon[0].attack = 2240; eb.f[0].weapon[0].impact = 59; eb.f[0].weapon[0].mine = 1;
+        acr_gen1_battle_step(&eb, none3, fire);
+        EXPECT(shots_alive(&eb) == 1 && eb.f[0].ammo[0] == 99);
+        for (int st = 0; st < 30; ++st) acr_gen1_battle_step(&eb, none3, na_d);
+        {
+            const acr_gen1_shot *mn = NULL;
+            for (int k = 0; k < ACR_GEN1_MAX_SHOTS; ++k) if (eb.shot[k].active && eb.shot[k].mine) mn = &eb.shot[k];
+            EXPECT(mn != NULL);
+            if (mn) {
+                const int32_t ahead = (mn->z - eb.f[0].ac.z) / 64;
+                EXPECT(mn->mine_speed == 0 && ahead > 900 && ahead < 1300);   /* 200 + 180 + ... + 20 */
+                if (!(ahead > 900 && ahead < 1300)) printf("  mine: stopped %d ahead\n", (int)ahead);
+                /* the other AC walks up to it: within 400 it goes off */
+                const int32_t ap1 = eb.f[1].ap;
+                eb.f[1].ac.z = mn->z + 300 * 64; eb.f[1].ac.sz = eb.f[1].ac.z;
+                acr_gen1_battle_step(&eb, none3, na_d);
+                int blast19 = 0;
+                for (int k = 0; k < ACR_GEN1_MAX_BLASTS; ++k) blast19 += eb.blast[k].active && eb.blast[k].rec == 19;
+                EXPECT(blast19 == 1 && shots_alive(&eb) == 0);
+                for (int st = 0; st < 8; ++st) acr_gen1_battle_step(&eb, none3, na_d);
+                EXPECT(eb.f[1].ap < ap1);
+                if (eb.f[1].ap >= ap1) printf("  mine: no splash damage (AP %d)\n", (int)eb.f[1].ap);
+            }
+        }
+        /* WR-RS7 (2026-12-03): a hit switches the target's FCS off for
+         * `attack` ticks (half with a NOISE CANCELER head): no gun lock. */
+        setup(&eb, 3000);
+        eb.f[0].weapons = 1; eb.f[0].weapon[0] = rifle(); eb.f[0].ammo[0] = 10;
+        eb.f[0].weapon[0].lock_ms = 0; eb.f[0].weapon[0].box_w = 0; eb.f[0].weapon[0].straight = 1;
+        eb.f[0].weapon[0].attack = 200; eb.f[0].weapon[0].jams = 1; eb.f[0].weapon[0].speed = 512; eb.f[0].weapon[0].range = 9000;
+        eb.f[1].weapons = 1; eb.f[1].weapon[0] = rifle(); eb.f[1].ammo[0] = 10;
+        eb.f[1].noise_canceler = 1;
+        acr_gen1_battle_step(&eb, none3, fire);
+        for (int st = 0; st < 12 && !eb.f[1].jam_ticks; ++st) acr_gen1_battle_step(&eb, none3, na_d);
+        EXPECT(eb.f[1].jam_ticks > 90 && eb.f[1].jam_ticks <= 100);
+        for (int st = 0; st < 40; ++st) acr_gen1_battle_step(&eb, none3, na_d);
+        EXPECT(eb.f[1].jam_ticks > 0 && !eb.f[1].locked);
+        for (int st = 0; st < 120; ++st) acr_gen1_battle_step(&eb, none3, na_d);
+        EXPECT(!eb.f[1].jam_ticks && eb.f[1].locked);
+        /* Bomb dispensers (2026-12-03): a volley of falling bombs for one
+         * round, still there steps later (range 0 on the disc removed each
+         * on its first step), and they end on the floor. */
+        setup(&eb, 3000);
+        eb.f[0].weapons = 1; eb.f[0].weapon[0] = rifle(); eb.f[0].ammo[0] = 10;
+        eb.f[0].weapon[0].lock_ms = 0; eb.f[0].weapon[0].box_w = 0; eb.f[0].weapon[0].straight = 1;
+        eb.f[0].weapon[0].speed = 70; eb.f[0].weapon[0].range = 7000; eb.f[0].weapon[0].interval = 50;
+        eb.f[0].weapon[0].dispenser = 16; eb.f[0].weapon[0].dispenser_spread = 511;
+        acr_gen1_battle_step(&eb, none3, fire);
+        EXPECT(shots_alive(&eb) == 16 && eb.f[0].ammo[0] == 9);
+        {
+            int bombs = 0;
+            for (int k = 0; k < ACR_GEN1_MAX_SHOTS; ++k) bombs += eb.shot[k].active && eb.shot[k].bomb;
+            EXPECT(bombs == 16);
+        }
+        for (int k = 0; k < 3; ++k) acr_gen1_battle_step(&eb, none3, na_d);
+        EXPECT(shots_alive(&eb) == 16);
+        for (int k = 0; k < 60; ++k) acr_gen1_battle_step(&eb, none3, na_d);
+        EXPECT(shots_alive(&eb) == 0 && eb.f[0].ammo[0] == 9);
+        /* a solid gun (no cost) still fires with the bar locked */
+        setup(&eb, 3000);
+        eb.f[0].weapons = 1; eb.f[0].weapon[0] = rifle(); eb.f[0].ammo[0] = 200;
+        eb.f[0].ac.energy = 20000; eb.f[0].ac.drained = 1;
+        acr_gen1_battle_step(&eb, none3, fire);
+        EXPECT(eb.f[0].ammo[0] == 199);
+    }
+
+    /* Timed shells (WC-GN230 / WC-IR24): touching an AC is only the burst;
+     * the blast's attack counts once (no contact hit on top). */
+    {
+        static acr_gen1_battle tb;
+        acr_gen1_actions fire[2] = { { 1, 0, 0, 0 }, { 0 } }, na3[2] = { { 0 }, { 0 } };
+        const acr_gen1_input none3[2] = { { 0 }, { 0 } };
+        setup(&tb, 1500);
+        tb.f[0].weapons = 1; tb.f[0].weapon[0] = rifle(); tb.f[0].ammo[0] = 1;
+        tb.f[0].weapon[0].attack = 3025; tb.f[0].weapon[0].timed = 1;
+        tb.f[0].weapon[0].blast_on = 1; tb.f[0].weapon[0].blast = 0;
+        for (int k = 0; k < 6; ++k) acr_gen1_battle_step(&tb, none3, fire);
+        for (int k = 0; k < 60; ++k) acr_gen1_battle_step(&tb, none3, na3);
+        const int32_t took = 8384 - tb.f[1].ap, once = acr_gen1_hit_ap(3025, 27);
+        EXPECT(took > 0 && took <= once + 1);
+        if (!(took > 0 && took <= once + 1)) printf("  timed shell: took %d, one hit %d\n", took, once);
+    }
+
     /* Blade waves (VS 0x8007EB48): LS-2001 sends one only with Human PLUS
      * and boost held; LS-1000W always sends one and has no melee hit; the
      * swing drops every lock when it ends. */
@@ -1029,7 +1442,14 @@ int main(void) {
             wb.f[0].weapons = 1; wb.f[0].weapon[0] = blade(); strcpy(wb.f[0].weapon[0].name, "LS-1000W");
             acr_gen1_battle_step(&wb, none, sw);
             for (int t = 0; t < 60; ++t) acr_gen1_battle_step(&wb, none, na2);
-            EXPECT(wb.f[1].ap_max - wb.f[1].ap == 246);
+            /* 2026-12-03: the wave bursts on the AC (record 0) and the
+             * burst adds a splash of attack / 8, so a little more than 246. */
+            const int32_t took = wb.f[1].ap_max - wb.f[1].ap, splash = acr_gen1_hit_ap(738 >> 3, wb.f[1].energy_factor);
+            EXPECT(took > 246 && took <= 246 + splash);
+            if (!(took > 246 && took <= 246 + splash)) printf("  LS-1000W wave: took %d (splash up to %d)\n", took, splash);
+            /* 2026-12-03: the burst catches the swinging AC too when it
+             * is close (400 away: inside record 0's reach), not at 3,000. */
+            EXPECT(d ? wb.f[0].ap < wb.f[0].ap_max : wb.f[0].ap == wb.f[0].ap_max);
         }
         /* Locks are dropped when the swing ends. */
         setup(&wb, 5000);
@@ -1114,6 +1534,82 @@ int main(void) {
         int32_t top_y = vb.shot[si].y;
         for (int t = 0; t < 10; ++t) { acr_gen1_battle_step(&vb, none, idle); if (vb.shot[si].y < top_y) top_y = vb.shot[si].y; }
         EXPECT(vb.shot[si].active && top_y < y_launch - 300 * 64);
+    }
+
+    /* The split missile (flight kind 3) breaks into four 6 ticks after it
+     * lights: two at its pitch, two 0x200 above it (MoA 0x8008939C: the
+     * game's -0x200 is up). None of the four may point below the parent. */
+    {
+        static acr_gen1_battle sb;
+        setup(&sb, 4000);
+        acr_gen1_weapon sm = small_missile();
+        sm.flight = (acr_gen1_flight){ 120, 160, 60, 300, 90, 1024, 3 };
+        sm.split = (acr_gen1_flight){ 50, 60, 80, 350, 110, 1024, 0 };
+        sm.ignition = 4;
+        sb.f[0].weapons = 1; sb.f[0].weapon[0] = sm; sb.f[0].ammo[0] = 40;
+        int k = 0;
+        while (!shots_alive(&sb) && k++ < 200) acr_gen1_battle_step(&sb, none, fire);
+        int si = -1;
+        for (int q = 0; q < ACR_GEN1_MAX_SHOTS; ++q) if (sb.shot[q].active && sb.shot[q].flight.kind == 3) si = q;
+        EXPECT(si >= 0);
+        int16_t parent_pitch = 0;
+        for (int t = 0; t < 30 && si >= 0 && sb.shot[si].active && sb.shot[si].flight.kind == 3; ++t) {
+            parent_pitch = sb.shot[si].pitch;
+            acr_gen1_battle_step(&sb, none, idle);
+        }
+        int kids = 0, raised = 0;
+        for (int q = 0; q < ACR_GEN1_MAX_SHOTS; ++q) {
+            const acr_gen1_shot *c = &sb.shot[q];
+            if (!c->active || !c->missile || c->flight.kind != 0) continue;
+            ++kids;
+            EXPECT(c->pitch >= parent_pitch - 2 * 110);           /* none dives (a tick's turn either way) */
+            if (c->pitch > parent_pitch + 0x200 - 2 * 110) ++raised;
+        }
+        EXPECT(kids == 4 && raised == 2);
+    }
+
+    /* Missile blasts (MoA 0x800896A0 -> 0x8008C50C): flight kinds 2-7 end
+     * in an explosion (#5, WM-AT's kind 5: #18) worth attack / 8 more;
+     * small missiles (kind 0) don't. */
+    for (int kind = 0; kind <= 5; kind += 5) {
+        static acr_gen1_battle mb;
+        setup(&mb, 3000);
+        acr_gen1_weapon mw = small_missile();
+        mw.attack = 9830; mw.impact = 64; mw.max_locks = 1;
+        if (kind == 5) mw.flight = (acr_gen1_flight){ 180, 200, 30, 100, 50, 1024, 5 };
+        mb.f[0].weapons = 1; mb.f[0].weapon[0] = mw; mb.f[0].ammo[0] = 1;
+        int rec = -1, t = 0;
+        while (t++ < 400 && mb.f[1].ap == 8384) {
+            acr_gen1_battle_step(&mb, none, t & 1 ? fire : idle);
+            for (int q = 0; q < ACR_GEN1_MAX_BLASTS; ++q) if (mb.blast[q].active) rec = mb.blast[q].rec;
+        }
+        for (int q = 0; q < 30; ++q) {
+            acr_gen1_battle_step(&mb, none, idle);
+            for (int r = 0; r < ACR_GEN1_MAX_BLASTS; ++r) if (mb.blast[r].active) rec = mb.blast[r].rec;
+        }
+        const int32_t took = 8384 - mb.f[1].ap, direct = acr_gen1_hit_ap(9830, 27);
+        if (kind == 0) EXPECT(took == direct && rec == -1);
+        else EXPECT(rec == 18 && took > direct && took <= direct + acr_gen1_hit_ap(9830 >> 3, 27) + 1);
+        if (kind && !(rec == 18 && took > direct)) printf("  missile blast kind %d: rec %d took %d direct %d\n", kind, rec, took, direct);
+    }
+
+    /* AW-XC65's blast (#11) is for walls and the floor: a hit on an AC is
+     * its plain hit, no blast (MoA 0x8008D68C). */
+    {
+        static acr_gen1_battle xb;
+        acr_gen1_actions fire2[2] = { { 1, 0, 0, 0 }, { 0 } }, na4[2] = { { 0 }, { 0 } };
+        const acr_gen1_input none4[2] = { { 0 }, { 0 } };
+        setup(&xb, 1500);
+        xb.f[0].weapons = 1; xb.f[0].weapon[0] = rifle(); xb.f[0].ammo[0] = 1;
+        xb.f[0].weapon[0].attack = 2322; xb.f[0].weapon[0].energy = 1;
+        xb.f[0].weapon[0].blast_on = 1; xb.f[0].weapon[0].blast = 11;
+        int blasts = 0;
+        for (int k = 0; k < 40; ++k) {
+            acr_gen1_battle_step(&xb, none4, k < 6 ? fire2 : na4);
+            for (int q = 0; q < ACR_GEN1_MAX_BLASTS; ++q) blasts += xb.blast[q].active;
+        }
+        EXPECT(xb.f[1].ap == 8384 - acr_gen1_hit_ap(2322, 32) && blasts == 0);
+        if (blasts) printf("  XC65 blast on an AC hit\n");
     }
 
     {   /* AC bodies: walking, then ground boosting, straight at another AC

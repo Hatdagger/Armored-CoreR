@@ -3,6 +3,7 @@
  * here is matched by eye to the original for now, not mapped from its code
  * yet. Sizes are world units (an AC stands about 212 tall), times ms. */
 #include "fx.h"
+#include "acr_gen1_eac.h"
 
 #include <SDL3/SDL.h>
 #include <math.h>
@@ -96,6 +97,23 @@ void fx_set_looks(int fighter, const fx_look *looks, int count) {
     g_look_count[fighter] = looks ? count : 0;
 }
 
+static const fx_look *g_eac_looks;
+static int g_eac_look_count;
+void fx_set_eac_looks(const fx_look *looks, int count) {
+    g_eac_looks = looks;
+    g_eac_look_count = looks ? count : 0;
+}
+/* An enemy AC's shot: its record weapon's look, else NULL. */
+static const fx_look *eac_look(const acr_gen1_battle *b, const acr_gen1_shot *s) {
+    if (!s->eac || !g_eac_looks || !b->eac || s->owner < ACR_GEN1_MAX_FIGHTERS) return NULL;
+    const acr_gen1_unit *u = &b->unit[s->owner - ACR_GEN1_MAX_FIGHTERS];
+    if (!u->eac) return NULL;
+    const int i = (int)(u->eac - b->eac) * 3 + s->weapon;
+    if (i < 0 || i >= g_eac_look_count) return NULL;
+    const fx_look *l = &g_eac_looks[i];
+    return l->family >= 0 || l->hit_flash ? l : NULL;
+}
+
 /* The weapon's look when the import has one (any family, or a hit flash
  * word: missiles have only that), else NULL. */
 static const fx_look *disc_look(int owner, int slot) {
@@ -104,13 +122,43 @@ static const fx_look *disc_look(int owner, int slot) {
     return l->family >= 0 || l->hit_flash ? l : NULL;
 }
 
+/* Blade waves' looks (VS 0x8007EB48 -> C spawner 0x8008E664): records 7
+ * (LS-2001, LS-200G, LS-3303), 11 (LS-1000W) and 6 (MOONLIGHT), all model
+ * 60 drawn rigid; built from shots.txt (light, flash and flare from "c v2"
+ * lines; older lines give the model alone). */
+static fx_look g_wave_look[3];
+static uint8_t g_wave_ok[3];
+
+/* Each blade's colour (MoA VS 0x80051DF4, 4 bytes a row, 128 = 1.0): the
+ * blade wave call 0x8007EB48 puts the row in the wave's turn (+6) and the
+ * C spawner 0x8008E664 copies it to the rigid model's colour (pool +0xD0),
+ * which the C update 0x8008E1B0 lowers by 4 a tick (0x8008E190, not below
+ * 0). Rows: 0 LS-2001, 1 LS-200G, 2 LS-3303 (all three waves), 3
+ * LS-99-MOONLIGHT, 4 LS-1000W (5 is unused). Read 2026-12-03. */
+static const uint8_t k_wave_rgb[5][3] = {
+    { 128, 64, 128 }, { 64, 128, 64 }, { 128, 128, 64 }, { 64, 64, 128 }, { 128, 64, 64 },
+};
+/* A blade's row in k_wave_rgb by its name, -1 for none. */
+static int blade_row(const char *name) {
+    static const char *const ids[5] = { "LS-2001", "LS-200G", "LS-3303", "LS-99-MOONLIGHT", "LS-1000W" };
+    if (!name) return -1;
+    for (int k = 0; k < 5; ++k) if (!SDL_strcmp(name, ids[k])) return k;
+    return -1;
+}
+/* A blade wave's look by its C record (7; 11 LS-1000W; 6 MOONLIGHT), or
+ * NULL before an import. */
+static const fx_look *wave_look(const acr_gen1_shot *s) {
+    const int w = s->wave_rec == 11 ? 1 : s->wave_rec == 6 ? 2 : 0;
+    return g_wave_ok[w] ? &g_wave_look[w] : NULL;
+}
+
 /* PS1 colours: 128 is 1.0, so a vertex colour is twice the byte, capped. */
 static uint8_t ps1(uint8_t c) { return (uint8_t)(c >= 128 ? 255 : c * 2); }
 
 /* The effect atlas (VS 0x80091A28), as acr-import wrote it to
  * fx/sprites.txt: each sprite's picture, rectangle and colour. */
 #define FX_ATLAS 297
-#define FX_TEXC 24
+#define FX_TEXC 48
 typedef struct { uint8_t ok, tex; float u, v, w, h; uint8_t r, g, b; } atlas_ent;
 static atlas_ent g_atlas[FX_ATLAS];
 static struct { char file[24]; uint32_t tex; int w, h; } g_tc[FX_TEXC];
@@ -118,21 +166,39 @@ static int g_ntc;
 static int g_atlas_ok;
 
 static uint32_t load_png(const char *path, int *w, int *h);
+/* The explosion spheres (below, before fx_draw). */
+static int g_dome_tris;
+static void dome_load(const char *dir);
+static void domes_reset(void);
+static void domes_watch(const acr_gen1_battle *b);
+static void domes_age(float dt);
+/* Missiles' and model shots' models (below, before fx_draw). */
+static void shots_load(const char *dir);
+static int  missile_flare(const acr_gen1_shot *s, uint16_t *sprite, uint16_t *size);
+static int  missile_burning(const acr_gen1_shot *s);
+static uint32_t atlas_tex(int sprite);
 
-static int tex_slot(const char *dir, const char *file) {
-    for (int i = 0; i < g_ntc; ++i) if (!SDL_strcmp(g_tc[i].file, file)) return i;
+
+/* A picture's slot, loaded once. `solid`: every texel kept (the solid
+ * faces of a missile's or shot's model), kept apart from the same picture
+ * loaded for glows. */
+static int tex_slot_ex(const char *dir, const char *file, int solid) {
+    char key[24];
+    SDL_snprintf(key, sizeof key, "%s%s", file, solid ? "*" : "");
+    for (int i = 0; i < g_ntc; ++i) if (!SDL_strcmp(g_tc[i].file, key)) return i;
     if (g_ntc >= FX_TEXC) return -1;
     char path[1024];
     SDL_snprintf(path, sizeof path, "%s/fx/%s", dir, file);
     /* smoke and debris keep every texel; the glows drop their dark halo */
-    g_trim_dark = !(SDL_strstr(file, "fx-12") || SDL_strstr(file, "fx-05") || SDL_strstr(file, "fx-29"));
+    g_trim_dark = !solid && !(SDL_strstr(file, "fx-12") || SDL_strstr(file, "fx-05") || SDL_strstr(file, "fx-29"));
     int w = 1, h = 1;
     const uint32_t t = load_png(path, &w, &h);
     if (!t) return -1;
-    SDL_strlcpy(g_tc[g_ntc].file, file, sizeof g_tc[g_ntc].file);
+    SDL_strlcpy(g_tc[g_ntc].file, key, sizeof g_tc[g_ntc].file);
     g_tc[g_ntc].tex = t; g_tc[g_ntc].w = w; g_tc[g_ntc].h = h;
     return g_ntc++;
 }
+static int tex_slot(const char *dir, const char *file) { return tex_slot_ex(dir, file, 0); }
 
 static void atlas_load(const char *dir) {
     char path[1024];
@@ -199,6 +265,8 @@ int fx_load(const char *import_dir) {
         if (!g_tex[i]) { g_tex_w[i] = g_tex_h[i] = 1; found = 0; }
     }
     if (!g_atlas_ok) atlas_load(import_dir);
+    if (!g_dome_tris) dome_load(import_dir);
+    shots_load(import_dir);
     return found;
 }
 
@@ -217,6 +285,8 @@ typedef struct part {
     float rise;           /* units a ms upward (smoke) */
     uint16_t atlas_first; /* atlas parts (sheet SH_COUNT): their frames are */
     uint8_t  atlas_count; /* atlas sprites first .. first + count - 1 */
+    uint8_t  follow;      /* > 0: rides along with fighter follow - 1 (its death blast) */
+    uint8_t  hold;        /* shown whole for its life, no fade (a one-tick billboard) */
 } part;
 
 #define FX_PARTS 1536   /* missiles' white trails are many small dots */
@@ -235,9 +305,65 @@ static struct {
     float dir[3];              /* the way it flies */
     float glow_ms;             /* B shots: time since the last trailing glow */
     uint8_t wave;              /* a blade wave (20 chips on a hit) */
+    uint8_t wave_rgb[3];       /* its blade's colour (k_wave_rgb), 128 = 1.0 */
+    uint8_t wave_rec;          /* its C record (6: MOONLIGHT, sparks and a smoke trail) */
     uint32_t serial;           /* the shot's serial when last seen */
+    int16_t ribbon;            /* its last exhaust segment (-1: none) */
 } g_seen[ACR_GEN1_MAX_SHOTS];
 static int g_seen_primed;      /* serials learnt since fx_reset */
+
+/* Missiles' exhaust ribbon (MoA missile update 0x8008907C -> 0x80088E4C ->
+ * segment spawner 0x8008B4BC, update 0x80089F6C; read 2026-12-02): every
+ * other tick the motor burns, a segment from the last one's spot to the
+ * missile, drawn with sprite 34 (the smoke cloud, flight +4), `size` wide
+ * (flight +6: 30 for the small missiles, 60 middle, 80 large), added onto the
+ * picture in grey 0x50 that loses 4 a tick (flight +0x18 / +0x1C), so it
+ * fades out over 20 ticks. Both ends drift backward every tick: the head
+ * (the missile's spot when laid) by the missile's step that tick, negated
+ * (the collision sweep 0x80088BF8 leaves the step in the vector 0x80088E4C
+ * negates), the tail (the last segment's head, one drift on) by that
+ * segment's drift, so the trail streams out behind the missile. */
+#define FX_RIBBONS 768
+#define RIBBON_SPRITE 34
+static struct { uint8_t on; uint32_t serial; float a[3], b[3], va[3], vb[3], age, width; } g_ribbon[FX_RIBBONS];
+static int g_ribbon_next;
+static float ribbon_width(int kind) {
+    /* flight table 0x80093114, +6 of each 40-byte row */
+    static const uint8_t w[13] = { 30, 60, 80, 60, 80, 80, 0, 0, 80, 30, 60, 30, 60 };
+    return kind >= 0 && kind < 13 && w[kind] ? (float)w[kind] : 30.0f;
+}
+/* A segment from `a` (or the shot's last segment's head, one drift on) to
+ * the missile at `b`, its head drifting by -step a tick. Returns its slot. */
+static int ribbon_add(int last, uint32_t serial, const float a[3], const float b[3], const float step[3], float width) {
+    float t[3], vt[3] = { 0, 0, 0 };
+    memcpy(t, a, sizeof t);
+    if (last >= 0 && last < FX_RIBBONS && g_ribbon[last].on && g_ribbon[last].serial == serial) {
+        for (int c = 0; c < 3; ++c) { vt[c] = g_ribbon[last].vb[c]; t[c] = g_ribbon[last].b[c] + vt[c]; }
+    }
+    for (int n = 0; n < FX_RIBBONS; ++n) {
+        const int i = (g_ribbon_next + n) % FX_RIBBONS;
+        if (g_ribbon[i].on) continue;
+        g_ribbon[i].on = 1;
+        g_ribbon[i].serial = serial;
+        memcpy(g_ribbon[i].a, t, sizeof t);
+        memcpy(g_ribbon[i].b, b, sizeof g_ribbon[i].b);
+        memcpy(g_ribbon[i].va, vt, sizeof vt);
+        for (int c = 0; c < 3; ++c) g_ribbon[i].vb[c] = -step[c];
+        g_ribbon[i].age = 0;
+        g_ribbon[i].width = width;
+        g_ribbon_next = (i + 1) % FX_RIBBONS;
+        return i;
+    }
+    return -1;
+}
+static void ribbons_age(float dt) {
+    const float k = dt / (1000.0f / 22.0f);   /* ticks this frame */
+    for (int i = 0; i < FX_RIBBONS; ++i) {
+        if (!g_ribbon[i].on) continue;
+        if ((g_ribbon[i].age += dt) >= 20.0f * (1000.0f / 22.0f)) { g_ribbon[i].on = 0; continue; }
+        for (int c = 0; c < 3; ++c) { g_ribbon[i].a[c] += g_ribbon[i].va[c] * k; g_ribbon[i].b[c] += g_ribbon[i].vb[c] * k; }
+    }
+}
 
 /* Debris chips (PP 0x80083BE0 -> spawner 0x80083874; ACG1PLUS
  * mapping/weapon-effects.md 7): a hit cuts `count` small triangles off
@@ -274,6 +400,13 @@ static struct {
 } g_ghost[FX_GHOSTS];
 static int32_t g_ap[ACR_GEN1_MAX_FIGHTERS];
 static uint8_t g_bhit[ACR_GEN1_MAX_FIGHTERS];   /* last blade_hit_seq seen */
+/* The missile interceptor's red line (VS 0x80082C80 / 0x80082D74 ->
+ * 0x8008A7C0): a line from the interceptor to the missile it brings down, or
+ * 5,000 long toward it on a miss, colour FA3200, shown for its tick only. */
+#define FX_ILINES 16
+static struct { uint8_t on; float a[3], b[3], ms; } g_iline[FX_ILINES];
+static uint8_t g_iseq[ACR_GEN1_MAX_FIGHTERS];
+static int g_iseq_ok;
 static int g_ap_ok;
 static fx_rig g_rig[ACR_GEN1_MAX_FIGHTERS];
 static uint8_t g_rig_ok[ACR_GEN1_MAX_FIGHTERS];
@@ -284,6 +417,12 @@ static float g_boost_ms[ACR_GEN1_MAX_FIGHTERS];   /* how long the boost has burn
 static struct { int n; float t[FX_TRAIL]; float base[FX_TRAIL][3], end[FX_TRAIL][3]; } g_trail[ACR_GEN1_MAX_FIGHTERS];
 static uint8_t g_unit_down[ACR_GEN1_MAX_UNITS];   /* each unit's down counter last seen */
 static uint64_t g_last_ns;
+/* Parts spawned while this is set (fighter + 1) move with that AC, so its
+ * death blast and fire stay on the wreck as it falls (user, 2026-11-30:
+ * they were left hanging where the AC was destroyed). */
+static uint8_t g_follow;
+static float g_feet_was[ACR_GEN1_MAX_FIGHTERS][3];
+static uint8_t g_feet_ok[ACR_GEN1_MAX_FIGHTERS];
 static float g_now_ms;          /* a running clock for flicker */
 static uint32_t g_rng = 0x9E3779B9u;
 
@@ -305,6 +444,7 @@ static part *spawn(int sheet, int frames, int blend, const float p[3], float lif
     memcpy(q->p, p, sizeof q->p);
     q->life = life; q->s0 = s0; q->s1 = s1;
     q->r = r; q->g = g; q->b = b; q->a = a;
+    q->follow = g_follow;
     return q;
 }
 
@@ -322,9 +462,14 @@ void fx_reset(void) {
     memset(g_chip, 0, sizeof g_chip);
     memset(g_boosting, 0, sizeof g_boosting);
     memset(g_trail, 0, sizeof g_trail);
+    memset(g_ribbon, 0, sizeof g_ribbon);
+    memset(g_iline, 0, sizeof g_iline);
+    g_iseq_ok = 0;
     memset(g_rig_ok, 0, sizeof g_rig_ok);
+    memset(g_feet_ok, 0, sizeof g_feet_ok);
     memset(g_seen, 0, sizeof g_seen);
     g_seen_primed = 0;
+    domes_reset();
     memset(g_ghost, 0, sizeof g_ghost);
     memset(g_unit_down, 0, sizeof g_unit_down);
     g_ap_ok = 0;
@@ -415,6 +560,22 @@ static int spark_burst(const float p[3]) {
     q->spin = rnd() * 6.283f;
     return 1;
 }
+/* MOONLIGHT's wave ending on an AC or a surface (C update 0x8008E1B0,
+ * record 6 only -> 0x8008F250 fifteen times): pool kind 6 billboards of
+ * atlas sprite 282, size 80 growing 2 a tick, colour (48, 128, 128) losing
+ * (2, 4, 4) a tick, 20 ticks, each flying its own random way: -32..31
+ * across, 1..40 up a tick (update 0x8008F1A4: no gravity, no drag). */
+static void wave_sparks(const float p[3]) {
+    if (!g_atlas_ok || !g_atlas[282].ok) return;
+    for (int n = 0; n < 15; ++n) {
+        part *q = spawn(SH_COUNT, 1, B_ADD, p, 20 * FX_TICK_MS, 80, 120, ps1(48), ps1(128), ps1(128), 255);
+        q->atlas_first = 282;
+        q->atlas_count = 1;
+        q->v[0] = (rnd() * 64.0f - 32.0f) / FX_TICK_MS;
+        q->v[1] = (1.0f + rnd() * 39.0f) / FX_TICK_MS;   /* the game's -40..-1, y down */
+        q->v[2] = (rnd() * 64.0f - 32.0f) / FX_TICK_MS;
+    }
+}
 /* A model shot's or timed shell's end (ACG1PLUS mapping/weapon-effects.md
  * 2b, 3): explosion model 0 (15 ticks, the big one: WG-PB26, AW-DC/2, the
  * timed shells) or 5 (10 ticks: WG-B2180, WR-L24, AW-XC5500, WC-01QL) as
@@ -424,6 +585,7 @@ static int spark_burst(const float p[3]) {
 static void model_blast(int k, const float p[3]) {
     const fx_look *l = g_seen[k].fl;
     if (!l || l->family != FX_FAM_MODEL) return;
+    if (g_dome_tris && (l->timed || l->blast == 0 || l->blast == 5 || l->blast == 17)) return;   /* the fight's blast draws the sphere */
     if (l->timed) {
         for (int n = 0; n < 3; ++n) explosion(p, 1.9f, n * 3 * FX_TICK_MS);
         return;
@@ -623,7 +785,10 @@ static float blade_glow_k(int k, int ms) { return blade_glow_from(ms, g_slash[k]
  * the even ticks of the lit window; past it, off. */
 static float beam_strobe(const acr_gen1_fighter *f) {
     const int tick = f->swing > 0 ? (f->swing - 1) * 22 / 1000 : 0;
-    if (tick > (f->air_swing ? 10 : 20)) return 0.0f;
+    /* The air slash (disc: ticks 0-10) was hard to see (owner, 2026-11-30):
+     * shown through tick 20 like the ground slash, and on two ticks of three. */
+    if (f->air_swing) return tick > 20 ? 0.0f : (tick % 3 == 2) ? 0.0f : 1.0f;
+    if (tick > 20) return 0.0f;
     return (tick & 1) ? 0.0f : 1.0f;
 }
 
@@ -661,55 +826,63 @@ static void ac_feet(const acr_gen1_battle *b, int k, float p[3]) {
     p[0] = (float)ac->sx / 64.0f; p[1] = -(float)ac->sy / 64.0f; p[2] = (float)ac->sz / 64.0f;
 }
 
-/* Where a shot that just ended stopped, and on what. */
+/* Where a shot that just ended stopped, and on what. The fight says which
+ * (acr_gen1_battle_shot_end): this used to guess, from how near an AC the
+ * shot was last drawn, and flashed and chipped an AC standing beside the
+ * wall that had stopped the shot (user report, 2026-12-02). A shot the
+ * fight has no note for (shot down, burnt out, split) is never a hit. */
 static void shot_ended(const acr_gen1_battle *b, int k) {
     const float *p = g_seen[k].p, *st = g_seen[k].step;
-    /* The shot may have moved one more step before it ended: look along
-     * the way it was going for an AC (the hit cylinder: radius 75, 212 tall). */
-    for (int t = 0; t < acr_gen1_battle_fighters(b); ++t) {
-        if (t == g_seen[k].owner || (g_ap_ok && g_ap[t] <= 0)) continue;
-        float feet[3];
-        ac_feet(b, t, feet);
-        const float c[3] = { feet[0], feet[1] + 106, feet[2] };
-        float a[3], d[3];
-        for (int i = 0; i < 3; ++i) { a[i] = p[i] - st[i] * 0.5f; d[i] = st[i] * 2.0f; }
-        /* A frame can be several steps long: look as far as the shot could
-         * have gone since it was last drawn (two and a half Gen 1 ticks). */
-        if (!g_seen[k].missile && g_seen[k].tick_speed > 0.0f) {
-            const float reach = g_seen[k].tick_speed * 2.5f;
-            if (reach * reach > d[0] * d[0] + d[1] * d[1] + d[2] * d[2])
-                for (int i = 0; i < 3; ++i) d[i] = g_seen[k].dir[i] * reach;
+    const acr_gen1_shot_end *e = acr_gen1_battle_shot_end(b, g_seen[k].serial);
+    float at[3] = { p[0], p[1], p[2] };                 /* where the fight ended it */
+    if (e) { at[0] = (float)e->x / 64.0f; at[1] = -(float)e->y / 64.0f; at[2] = (float)e->z / 64.0f; }
+    if (e && e->kind == ACR_GEN1_END_HIT) {
+        const int t = e->on, fighter = t < ACR_GEN1_MAX_FIGHTERS;
+        float c[3], skin = 60.0f;
+        if (fighter) {
+            ac_feet(b, t, c);
+            c[1] += 106;                                /* the middle of the hit cylinder */
+        } else {
+            const acr_gen1_unit *un = &b->unit[t - ACR_GEN1_MAX_FIGHTERS];
+            c[0] = (float)un->x / 64.0f; c[1] = -(float)un->y / 64.0f + (float)un->height * 0.5f; c[2] = (float)un->z / 64.0f;
+            skin = (float)un->half * 0.8f;
         }
+        /* The point of the last stretch flown nearest the target's middle,
+         * pulled out to its skin facing the shot (not inside it). */
+        float a[3], d[3], q[3];
+        for (int i = 0; i < 3; ++i) { a[i] = p[i] - st[i] * 0.5f; d[i] = at[i] - a[i]; }
         const float dd = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
         float u = dd > 0 ? ((c[0] - a[0]) * d[0] + (c[1] - a[1]) * d[1] + (c[2] - a[2]) * d[2]) / dd : 0;
         if (u < 0) u = 0;
         if (u > 1) u = 1;
-        float q[3];
         for (int i = 0; i < 3; ++i) q[i] = a[i] + d[i] * u;
-        const float hx = q[0] - c[0], hz = q[2] - c[2], hy = q[1] - c[1];
-        if (hx * hx + hz * hz < 140.0f * 140.0f && hy > -150.0f && hy < 170.0f) {
-            /* on the AC's skin facing the shot, not inside it */
-            const float l = sqrtf(hx * hx + hz * hz);
-            if (l > 60.0f) { q[0] = c[0] + hx * 60.0f / l; q[2] = c[2] + hz * 60.0f / l; }
-            ghost_add(k, q);
-            model_blast(k, q);
+        const float hx = q[0] - c[0], hz = q[2] - c[2];
+        const float l = sqrtf(hx * hx + hz * hz);
+        if (l > skin) { q[0] = c[0] + hx * skin / l; q[2] = c[2] + hz * skin / l; }
+        ghost_add(k, q);
+        model_blast(k, q);
+        if (g_seen[k].wave && g_seen[k].wave_rec == 6) wave_sparks(q);
+        if (fighter) {
             if (g_seen[k].wave) chips(t, q, 0x00505014u);          /* waves: 20 chips (0x800858EC) */
             else if (g_seen[k].fl && g_seen[k].fl->debris) chips(t, q, g_seen[k].fl->debris);
             else small_chips(b, k, t, q);                          /* every other hit: a few small ones */
-            if (disc_hit(k, q)) return;
-            if (g_seen[k].missile || (g_seen[k].look && g_seen[k].look->look == LOOK_ROCKET)) explosion(q, 1.0f, 0);
-            else hit_ac(q, g_seen[k].energy);
-            return;
         }
+        if (disc_hit(k, q)) return;
+        if (g_seen[k].missile || (g_seen[k].look && g_seen[k].look->look == LOOK_ROCKET)) explosion(q, 1.0f, 0);
+        else hit_ac(q, g_seen[k].energy);
+        return;
     }
+    const int wall = e && e->kind == ACR_GEN1_END_WALL;
     const int blast = g_seen[k].missile || (g_seen[k].look && g_seen[k].look->look == LOOK_ROCKET);
-    const int out = !g_seen[k].missile && g_seen[k].travelled + g_seen[k].speed >= g_seen[k].range;
+    const int out = !wall && !g_seen[k].missile && g_seen[k].travelled + g_seen[k].speed >= g_seen[k].range;
     float q[3];
-    for (int i = 0; i < 3; ++i) q[i] = p[i] + st[i] * 0.5f;
+    for (int i = 0; i < 3; ++i) q[i] = wall ? at[i] : p[i] + st[i] * 0.5f;
+    if (wall) p = q;                                    /* on the wall, not short of it or past it */
     ghost_add(k, out ? p : q);
     if (g_seen[k].fl && g_seen[k].fl->timed && out) { model_blast(k, p); return; }   /* the fuse ran out */
     if (g_seen[k].fl && g_seen[k].fl->family >= 0 && out) return;     /* out of range: just gone */
     model_blast(k, blast ? p : q);
+    if (g_seen[k].wave && g_seen[k].wave_rec == 6) wave_sparks(q);
     if (disc_hit(k, blast ? p : q)) return;                           /* a wall, the floor, shot down */
     if (blast) { explosion(p, 0.8f, 0); return; }
     if (out) return;
@@ -745,6 +918,148 @@ void fx_update(const acr_gen1_battle *b, uint64_t now_ns) {
     if (dt > 100.0f) dt = 100.0f;
     g_last_ns = now_ns;
     g_now_ms += dt;
+    domes_age(dt);
+    ribbons_age(dt);
+    for (int i = 0; i < FX_ILINES; ++i) if (g_iline[i].on && (g_iline[i].ms -= dt) <= 0) g_iline[i].on = 0;
+    for (int k = 0; k < acr_gen1_battle_fighters(b) && k < ACR_GEN1_MAX_FIGHTERS; ++k) {
+        const acr_gen1_fighter *f = &b->f[k];
+        if (g_iseq_ok && f->intercept_seq != g_iseq[k] && f->intercept_fired) {
+            for (int i = 0; i < FX_ILINES; ++i) {
+                if (g_iline[i].on) continue;
+                g_iline[i].on = 1;
+                g_iline[i].ms = 1000.0f / 22.0f;
+                for (int c = 0; c < 3; ++c) {
+                    const float sg = c == 1 ? -1.0f : 1.0f;   /* the sim's y counts down */
+                    g_iline[i].a[c] = sg * (float)f->intercept_from[c] / 64.0f;
+                    g_iline[i].b[c] = sg * (float)f->intercept_to[c] / 64.0f;
+                }
+                break;
+            }
+        }
+        g_iseq[k] = f->intercept_seq;
+    }
+    g_iseq_ok = 1;
+    domes_watch(b);
+
+    /* Wrecks that keep smoking (a mission spec's smoke_emitter; mission 15's
+     * point handler 0x800A2364): every 8th tick while the player is within
+     * 12,000, a smoke puff (0x8008CA14: life 5, size 400) and sprite 41
+     * (life 6-9, size 80). The puff here is matched by eye. */
+    {
+        static float smoke_ms[ACR_GEN1_MAX_UNITS];
+        for (int u = 0; u < b->units && u < ACR_GEN1_MAX_UNITS; ++u) {
+            const acr_gen1_unit *un = &b->unit[u];
+            if (!un->smoke) { smoke_ms[u] = 0; continue; }
+            const float dx = (float)(un->x - b->f[0].ac.x) / 64.0f, dz = (float)(un->z - b->f[0].ac.z) / 64.0f;
+            if (dx * dx + dz * dz > 12000.0f * 12000.0f) continue;
+            smoke_ms[u] += dt;
+            if (smoke_ms[u] < 8.0f * FX_TICK_MS) continue;
+            smoke_ms[u] -= 8.0f * FX_TICK_MS;
+            const float p[3] = { (float)un->x / 64.0f + (rnd() - 0.5f) * 60.0f,
+                                 -(float)un->y / 64.0f + (float)un->height * 0.5f, (float)un->z / 64.0f + (rnd() - 0.5f) * 60.0f };
+            part *q = spawn(SH_SMOKE, 1, B_SEMI, p, 1800, 120, 400, 70, 66, 62, 140);
+            q->spin = rnd() * 6.283f; q->rise = 0.12f;
+        }
+    }
+
+    /* A mission's hull pieces that broke (a spec's "hull_smoke"; mission 1's
+     * hook, 0x8008CBC0 / 0x8008D56C and the smoke of table 0x800AC0D0): small
+     * explosions, one every `small_every`th tick within `small_reach` of the
+     * piece's first point, for `small_ticks` ticks; then a large one; from
+     * then on a smoke puff from each of its points every `smoke_every`
+     * ticks. The piece itself stays (acr_gen1_breakable.stays). Sizes are
+     * matched by eye; the large one's blast isn't played. */
+    {
+        static uint32_t hull_tick;
+        const acr_gen1_mspec *sp = b->mission.run.on ? b->mission.spec : NULL;
+        const acr_gen1_mspec_run *run = &b->mission.run;
+        const acr_gen1_sections *ss = b->mission.sections;
+        if (!sp || !sp->hull.pieces || !ss) hull_tick = 0;
+        else {
+            if (run->tick < hull_tick) hull_tick = run->tick;                 /* a new mission */
+            if (run->tick - hull_tick > 44) hull_tick = run->tick - 44;       /* nothing drawn for a while: not all at once */
+            for (uint32_t t = hull_tick + 1; t <= run->tick; ++t)
+                for (int k = 0; k < sp->hull.pieces && k < ACR_GEN1_MSPEC_HULL; ++k) {
+                    if (!run->hull_broke[k] || t + 1 < run->hull_broke[k] || !sp->hull.piece[k].points) continue;
+                    const uint32_t age = t + 1 - run->hull_broke[k];          /* ticks since it broke */
+                    const acr_gen1_point *first = &ss->point[sp->hull.piece[k].point[0]];
+                    if (!first->used) continue;
+                    const float c[3] = { (float)ACR_GX(first->pos[0]), -(float)first->pos[1], (float)first->pos[2] };
+                    if (age < sp->hull.small_ticks) {
+                        if (age % sp->hull.small_every) continue;
+                        const float reach = (float)sp->hull.small_reach;
+                        const float q[3] = { c[0] + (rnd() * 2 - 1) * reach, c[1] + rnd() * reach * 0.3f,
+                                             c[2] + (rnd() * 2 - 1) * reach };
+                        explosion(q, 1.2f + rnd() * 0.5f, 0);
+                    } else if (age == sp->hull.small_ticks) {
+                        explosion(c, 4.5f, 0);
+                        for (int n = 0; n < 4; ++n) {
+                            const float q[3] = { c[0] + (rnd() * 2 - 1) * 350, c[1] + rnd() * 200, c[2] + (rnd() * 2 - 1) * 350 };
+                            explosion(q, 2.4f + rnd(), (float)(n + 1) * 90.0f);
+                        }
+                    } else if (age % sp->hull.smoke_every == 0) {
+                        for (int n = 0; n < sp->hull.piece[k].points; ++n) {
+                            const acr_gen1_point *pt = &ss->point[sp->hull.piece[k].point[n]];
+                            if (!pt->used) continue;
+                            const float q[3] = { (float)ACR_GX(pt->pos[0]) + (rnd() - 0.5f) * 60.0f, -(float)pt->pos[1],
+                                                 (float)pt->pos[2] + (rnd() - 0.5f) * 60.0f };
+                            part *m = spawn(SH_SMOKE, 1, B_SEMI, q, 1800, 120, 400, 70, 66, 62, 140);
+                            m->spin = rnd() * 6.283f; m->rise = 0.12f;
+                        }
+                    }
+                }
+            hull_tick = run->tick;
+        }
+    }
+
+    /* Smoke and burn from hits (WR-RS7, WG-FGI-00; acr_gen1_battle.h,
+     * ACR_GEN1_UNIT_BURN_SHIFT). Per step 0x8007E6A8: while smoking, one smoke
+     * sprite (0x11C + rand & 3) the size of the smaller of the unit's width
+     * and height, at its middle with +-16 jitter; while burning, one flame
+     * sprite (0x128, 0x8007E938) the same way. Looks matched by eye. */
+    {
+        static float hit_fx_ms[ACR_GEN1_MAX_UNITS];
+        for (int u = 0; u < b->units && u < ACR_GEN1_MAX_UNITS; ++u) {
+            const acr_gen1_unit *un = &b->unit[u];
+            if (!un->active || un->down || (!un->smoke_steps && !un->burn_steps)) { hit_fx_ms[u] = 0; continue; }
+            hit_fx_ms[u] += dt;
+            while (hit_fx_ms[u] >= FX_TICK_MS) {
+                hit_fx_ms[u] -= FX_TICK_MS;
+                const float w = (float)un->half * 2.0f, h = (float)un->height;
+                const float size = w < h ? w : h;
+                const float p[3] = { (float)un->x / 64.0f + (rnd() - 0.5f) * 32.0f,
+                                     -(float)un->y / 64.0f + h * 0.5f + (rnd() - 0.5f) * 32.0f,
+                                     (float)un->z / 64.0f + (rnd() - 0.5f) * 32.0f };
+                if (un->smoke_steps) {
+                    part *q = spawn(SH_SMOKE, 1, B_SEMI, p, 900, size * 0.4f, size, 90, 88, 84, 150);
+                    q->spin = rnd() * 6.283f; q->rise = 0.10f;
+                }
+                if (un->burn_steps) {
+                    part *q = spawn(SH_FIRE, 4, B_ADD, p, 300, size * 0.3f, size * 0.6f, 255, 170, 90, 230);
+                    q->rise = 0.08f;
+                }
+            }
+        }
+    }
+
+    /* Testing aid (ACR_SHOW_POINTS=1): a glow at every point the player can
+     * still use (a mission's hidden part; the part itself is drawn by
+     * main.c's draw_pickups). */
+    {
+        static int show = -1;
+        static float point_ms;
+        if (show < 0) { const char *e = SDL_getenv("ACR_SHOW_POINTS"); show = e && *e && *e != '0'; }
+        point_ms += dt;
+        if (show && point_ms >= 8.0f * FX_TICK_MS) {
+            point_ms = 0;
+            int16_t pos[8][3];
+            const int n = acr_gen1_mspec_usable_points(b, pos, 8);
+            for (int k = 0; k < n; ++k) {
+                const float p[3] = { (float)ACR_GX(pos[k][0]), -(float)pos[k][1] + 30.0f, (float)pos[k][2] };
+                spawn(SH_GLOW, 1, B_ADD, p, 8.0f * FX_TICK_MS, 90, 140, 120, 255, 160, 255);
+            }
+        }
+    }
 
     for (int k = 0; k < ACR_GEN1_MAX_SHOTS; ++k) {
         const acr_gen1_shot *s = &b->shot[k];
@@ -765,9 +1080,13 @@ void fx_update(const acr_gen1_battle *b, uint64_t now_ns) {
         float p[3];
         shot_pos(s, p);
         const acr_gen1_fighter *o = &b->f[s->owner < ACR_GEN1_MAX_FIGHTERS ? s->owner : 0];
-        const acr_gen1_weapon *w = s->weapon < o->weapons ? &o->weapon[s->weapon] : NULL;
+        /* A unit's shot: its own weapon or none (it used to borrow fighter 0's). */
+        const acr_gen1_weapon *w = s->owner < ACR_GEN1_MAX_FIGHTERS ? (s->weapon < o->weapons ? &o->weapon[s->weapon] : NULL)
+                                                                   : acr_gen1_battle_shot_weapon(b, s);
         float st[3] = { (float)s->vx / 64.0f, -(float)s->vy / 64.0f, (float)s->vz / 64.0f };
+        int new_shot = 0;
         if (!g_seen[k].on) {
+            new_shot = 1;
             g_seen[k].on = 1;
             g_seen[k].serial = s->serial;
             g_seen[k].missile = s->missile;
@@ -775,10 +1094,16 @@ void fx_update(const acr_gen1_battle *b, uint64_t now_ns) {
             g_seen[k].owner = s->owner;
             g_seen[k].look = look_of(s->owner, s->weapon, g_seen[k].energy);
             g_seen[k].range = w ? w->range : 0;
-            g_seen[k].fl = s->wave ? NULL : disc_look(s->owner, s->weapon);
+            g_seen[k].fl = s->wave ? wave_look(s) : s->eac ? eac_look(b, s) : disc_look(s->owner, s->weapon);
             g_seen[k].wave = s->wave;
+            g_seen[k].wave_rec = s->wave ? s->wave_rec : 0;
+            if (s->wave) {
+                const int row = s->owner < ACR_GEN1_MAX_FIGHTERS && w ? blade_row(w->name) : -1;
+                SDL_memcpy(g_seen[k].wave_rgb, k_wave_rgb[row < 0 ? 3 : row], 3);
+            }
             g_seen[k].tick_speed = (float)(w && w->speed > 0 ? w->speed : ACR_GEN1_UNIT_SHOT);
             g_seen[k].glow_ms = 0;
+            g_seen[k].ribbon = -1;
             g_seen[k].speed = (int32_t)sqrtf(st[0] * st[0] + st[1] * st[1] + st[2] * st[2]);
             /* It has usually moved a step already: the flash goes where it left. */
             float m[3];
@@ -798,15 +1123,56 @@ void fx_update(const acr_gen1_battle *b, uint64_t now_ns) {
                 continue;
             }
         }
+        const int prev_age = new_shot ? (int)s->age - 1 : (int)g_seen[k].age;
         g_seen[k].travelled = s->travelled;
         g_seen[k].age = s->age;
         memcpy(g_seen[k].p, p, sizeof g_seen[k].p);
-        if (!s->missile && g_seen[k].look && g_seen[k].look->look == LOOK_ROCKET) missile_trail(k, dt, 1);
+        /* MOONLIGHT's smoke trail (C update 0x8008E1B0 -> 0x8008C7FC each
+         * tick, C record 6 +0x19 / +0x1A / +0x1B): a puff of atlas sprite
+         * 295 where the wave is, size 160 growing 32 a tick, colour 72 losing
+         * 8 a tick, 4 ticks (update 0x8008C7B8). Records 7 and 11 call it
+         * with size 0 and life 0: no trail. */
+        if (s->wave && g_seen[k].wave_rec == 6 && (int)s->age != prev_age && g_atlas_ok && g_atlas[295].ok) {
+            part *q = spawn(SH_COUNT, 1, B_ADD, p, 4 * FX_TICK_MS, 160, 288, ps1(72), ps1(72), ps1(72), 255);
+            q->atlas_first = 295;
+            q->atlas_count = 1;
+        }
+        if (!s->missile && g_seen[k].look && g_seen[k].look->look == LOOK_ROCKET &&
+            !(g_seen[k].fl && g_seen[k].fl->timed)) missile_trail(k, dt, 1);   /* timed shells: their flare, no smoke */
         if (s->missile) {
             /* missiles: the heading's step for the hit test */
             const float len = sqrtf(st[0] * st[0] + st[1] * st[1] + st[2] * st[2]);
             if (len > 0) for (int i = 0; i < 3; ++i) st[i] = st[i] / len * 60.0f;
-            missile_trail(k, dt, 0);
+            /* The white line and the exhaust flares only while the motor
+             * burns (MoA missile update 0x8008907C: both hang off the same
+             * branch, not taken while coasting before ignition or after
+             * the fuel runs out, nor ever for WM-AT, flight kind 5). */
+            if (!missile_burning(s) || s->flight.kind == 5) memcpy(g_seen[k].trail, p, sizeof g_seen[k].trail);
+            else if (!atlas_tex(RIBBON_SPRITE)) missile_trail(k, dt, 0);   /* no atlas: the old dot line */
+            else if ((s->age & 1) == 0 && (int)s->age != prev_age) {
+                const float step[3] = { (float)s->vx / 64.0f, -(float)s->vy / 64.0f, (float)s->vz / 64.0f };
+                g_seen[k].ribbon = (int16_t)ribbon_add(g_seen[k].ribbon, s->serial, g_seen[k].trail, p, step,
+                                                       ribbon_width(s->flight.kind));
+                memcpy(g_seen[k].trail, p, sizeof g_seen[k].trail);
+            }
+            uint16_t sprite, size;
+            if (missile_flare(s, &sprite, &size) && g_atlas_ok && sprite < FX_ATLAS && g_atlas[sprite].ok) {
+                /* each tick the motor burns, the flight table's flare
+                 * (billboard, pool kind 2) on the missile for that tick only;
+                 * the billboard draw (0x80064C68) puts its corners `size`
+                 * either side (size x 40 / (depth / 4) pixels at H = 160),
+                 * so it is twice `size` across */
+                int n = (int)s->age - prev_age;
+                if (n > 4) n = 4;
+                const float v[3] = { (float)s->vx / 64.0f, -(float)s->vy / 64.0f, (float)s->vz / 64.0f };
+                for (int j = 0; j < n; ++j) {
+                    const float q[3] = { p[0] - v[0] * (float)j, p[1] - v[1] * (float)j, p[2] - v[2] * (float)j };
+                    part *f = spawn(SH_COUNT, 1, B_ADD, q, FX_TICK_MS, 2.0f * size, 2.0f * size, 255, 255, 255, 255);
+                    f->atlas_first = sprite;
+                    f->atlas_count = 1;
+                    f->hold = 1;
+                }
+            }
         }
         memcpy(g_seen[k].step, st, sizeof g_seen[k].step);
         {
@@ -836,7 +1202,20 @@ void fx_update(const acr_gen1_battle *b, uint64_t now_ns) {
         if (g_ap_ok && g_ap[k] > 0 && b->f[k].ap <= 0) {
             float feet[3];
             ac_feet(b, k, feet);
+            g_follow = (uint8_t)(k + 1);
             ac_blast(feet);
+            g_follow = 0;
+        }
+        {   /* how far the AC moved since last frame: its attached parts move as much */
+            float feet[3], d[3] = { 0, 0, 0 };
+            ac_feet(b, k, feet);
+            if (g_feet_ok[k]) for (int c = 0; c < 3; ++c) d[c] = feet[c] - g_feet_was[k][c];
+            if (d[0] * d[0] + d[1] * d[1] + d[2] * d[2] > 2000.0f * 2000.0f) d[0] = d[1] = d[2] = 0;   /* a reset, not movement */
+            for (int i = 0; i < FX_PARTS; ++i)
+                if (g_part[i].on && g_part[i].follow == k + 1)
+                    for (int c = 0; c < 3; ++c) g_part[i].p[c] += d[c];
+            for (int c = 0; c < 3; ++c) g_feet_was[k][c] = feet[c];
+            g_feet_ok[k] = 1;
         }
         /* A blade hit: the spark burst at the AC's middle (blade_sparks). */
         if (g_ap_ok && b->f[k].blade_hit_seq != g_bhit[k] && b->f[k].ap > 0) {
@@ -872,6 +1251,27 @@ void fx_update(const acr_gen1_battle *b, uint64_t now_ns) {
                     }
                 }
             } else burn_ms[k] = 0.0f;
+        }
+        {   /* Jammed by WR-RS7 (AC +0x3A, VS 0x8007CF28): every tick the jam
+             * lasts, one of the four purple pictures (atlas 284-287) for a
+             * tick over the AC's middle, up to 16 off on each axis, as big
+             * as the body (the smaller of its hit width and height). */
+            static float jam_ms[ACR_GEN1_MAX_FIGHTERS];
+            if (b->f[k].jam_ticks && b->f[k].ap > 0 && g_atlas_ok && g_atlas[284].ok) {
+                jam_ms[k] += dt;
+                while (jam_ms[k] >= FX_TICK_MS) {
+                    jam_ms[k] -= FX_TICK_MS;
+                    float feet[3];
+                    ac_feet(b, k, feet);
+                    const float body = b->f[k].legs == ACR_GEN1_LEGS_TWO ? 200.0f : 150.0f;
+                    const float q[3] = { feet[0] + rnd() * 32.0f - 16.0f, feet[1] + (b->f[k].legs == ACR_GEN1_LEGS_TWO ? 112.0f : 75.0f) + rnd() * 32.0f - 16.0f,
+                                         feet[2] + rnd() * 32.0f - 16.0f };
+                    part *j = spawn(SH_COUNT, 1, B_ADD, q, FX_TICK_MS, body, body, 255, 255, 255, 255);
+                    j->atlas_first = (uint16_t)(284 + (int)(rnd() * 3.999f));
+                    j->atlas_count = 1;
+                    j->hold = 1;
+                }
+            } else jam_ms[k] = 0.0f;
         }
         {   /* the booster lighting */
             const int on = boosting(&b->f[k]);
@@ -913,7 +1313,9 @@ void fx_update(const acr_gen1_battle *b, uint64_t now_ns) {
             if (!ms || !has_blade(&b->f[k]) || b->f[k].ap <= 0) g_trail[k].n = 0;
             else {
                 for (int i = 0; i < g_trail[k].n; ++i) g_trail[k].t[i] += dt;
-                if (!g_trail[k].n || g_trail[k].t[0] >= 12.0f) {
+                /* only while the beam is shown (it strobes, beam_strobe): the
+                 * trail drawn through the hidden ticks hid the flicker */
+                if ((!g_trail[k].n || g_trail[k].t[0] >= 12.0f) && beam_strobe(&b->f[k]) > 0.0f) {
                     fx_rig r;
                     rig_of(b, k, &r);
                     if (r.blade_ok) {
@@ -932,7 +1334,7 @@ void fx_update(const acr_gen1_battle *b, uint64_t now_ns) {
     /* Mission units: a blast sized to the body the tick one is destroyed. */
     for (int u = 0; u < b->units; ++u) {
         const acr_gen1_unit *un = &b->unit[u];
-        if (un->down && !g_unit_down[u] && g_ap_ok) {
+        if (un->down && !g_unit_down[u] && g_ap_ok && !un->quiet) {
             const float c[3] = { (float)un->x / 64.0f, -(float)un->y / 64.0f + un->height * 0.5f, (float)un->z / 64.0f };
             const float sz = (float)(un->half > un->height ? un->half : un->height) / 150.0f;
             explosion(c, sz < 0.6f ? 0.6f : sz > 3.0f ? 3.0f : sz, 0);
@@ -1106,7 +1508,7 @@ static void draw_atlas_parts(const float right[3], const float up[3]) {
             if (sp >= FX_ATLAS || !g_atlas[sp].ok || g_atlas[sp].tex != t) continue;
             /* the atlas colour (128 = 1.0) times the part's own */
             const atlas_ent *a = &g_atlas[sp];
-            const float k = q->atlas_count > 1 ? 1.0f : (tt > 0.6f ? (1.0f - tt) / 0.4f : 1.0f);
+            const float k = q->atlas_count > 1 || q->hold ? 1.0f : (tt > 0.6f ? (1.0f - tt) / 0.4f : 1.0f);
             billboard_atlas(q->p, q->s0 + (q->s1 - q->s0) * tt, q->spin, right, up, sp,
                             (uint8_t)(ps1(a->r) * q->r / 255), (uint8_t)(ps1(a->g) * q->g / 255),
                             (uint8_t)(ps1(a->b) * q->b / 255), (uint8_t)(q->a * k));
@@ -1145,11 +1547,14 @@ static const fx_colour k_flame_colours[] = {
     { "B-P35", { 255, 140, 60 } },
     { "B-P32", { 255, 165, 80 } },
 };
+/* Beams: each blade's wave colour (k_wave_rgb, the disc's), x 2 for 0..255.
+ * The beam and its waves are the same colour (owner, 2026-12-03). */
 static const fx_colour k_beam_colours[] = {
-    { "MOONLIGHT", { 110, 150, 255 } },  /* guess: deep blue-violet */
-    { "3303", { 255, 120, 110 } },
-    { "2006", { 120, 255, 170 } },
-    { "2001", { 130, 195, 255 } },
+    { "MOONLIGHT", { 128, 128, 255 } },  /* blue */
+    { "3303", { 255, 255, 128 } },       /* yellow */
+    { "200G", { 128, 255, 128 } },       /* green */
+    { "1000W", { 255, 128, 128 } },      /* red */
+    { "2001", { 255, 128, 255 } },       /* purple-pink */
 };
 static int colour_of(const fx_colour *t, int n, const char *name, uint8_t out[3]) {
     if (!name || !name[0]) return 0;
@@ -1171,7 +1576,450 @@ static void whiter(const uint8_t c[3], float k, uint8_t out[3]) {
     for (int i = 0; i < 3; ++i) out[i] = (uint8_t)(c[i] + (255 - c[i]) * k);
 }
 
+/* A dark blob on the floor right under each AC, as the games draw: an AC
+ * high in the air is easy to place by its shadow (user, 2026-11-29). The
+ * floor is the stage's under the AC (open floor: 0); the blob shrinks and
+ * fades as the AC climbs and is gone past ~2,500 units up. */
+static uint32_t g_shadow_tex;
+/* 32 x 32 black disc, soft edge (alpha 255 in the middle to 0 at the rim). */
+static uint32_t shadow_tex(void) {
+    if (g_shadow_tex) return g_shadow_tex;
+    static uint8_t px[32 * 32 * 4];
+    for (int y = 0; y < 32; ++y)
+        for (int x = 0; x < 32; ++x) {
+            const float dx = (x + 0.5f - 16.0f) / 16.0f, dy = (y + 0.5f - 16.0f) / 16.0f;
+            float d = sqrtf(dx * dx + dy * dy), a = d < 0.6f ? 1.0f : d < 1.0f ? (1.0f - d) / 0.4f : 0.0f;
+            uint8_t *o = &px[(y * 32 + x) * 4];
+            o[0] = o[1] = o[2] = 0; o[3] = (uint8_t)(255.0f * a);
+        }
+    g_shadow_tex = acr_render_texture(px, 32, 32, 0);
+    return g_shadow_tex;
+}
+static void draw_shadows(const acr_gen1_battle *b) {
+    for (int k = 0; k < acr_gen1_battle_fighters(b); ++k) {
+        const acr_gen1_fighter *fi = &b->f[k];
+        const acr_gen1_ac *ac = &fi->ac;
+        const int32_t gx = ac->sx / 64, gz = ac->sz / 64, feet = ac->sy / 64;
+        int32_t fy = 0;                                  /* game y, down */
+        if (b->stage && !acr_gen1_stage_floor(b->stage, gx, gz, feet - 8, &fy)) continue;
+        const float h = (float)(fy - feet);              /* height above the floor */
+        if (h < -8.0f || h > 2500.0f) continue;
+        const float t = h < 0 ? 0.0f : h / 2500.0f;
+        const float rad = 130.0f * (1.0f - 0.45f * t);
+        const uint8_t a = (uint8_t)(200.0f * (1.0f - t));
+        const float x = (float)ac->sx / 64.0f, z = (float)ac->sz / 64.0f, y = -(float)fy + 3.0f;
+        const float c[4][3] = { { x - rad, y, z - rad }, { x + rad, y, z - rad },
+                                { x + rad, y, z + rad }, { x - rad, y, z + rad } };
+        quad(c, 0, 0, 1, 1, 0, 0, 0, a);
+    }
+    if (g_n) { acr_render_mesh(g_v, g_n, shadow_tex(), ACR_MESH_SEMI); g_n = 0; }
+}
+
+/* The explosion sphere (MoA explosion table 0x8009332C, spawner 0x8008C50C,
+ * update 0x8008A33C): effect model 50 (FDAT 205), a unit sphere 4,096
+ * across textured with the fire picture, drawn additive (pool kind 4, a
+ * rigid model at a random turn). Each tick its scale grows by `growth`,
+ * which changes by `change`; its colour starts at 240 and changes by
+ * `dcol` a tick (bytes +0x22 / +0x26). The splash it carries reaches
+ * scale / 4 (the fight's acr_gen1_blast), and the sphere is drawn that
+ * size here: the draw scales the 4,096 sphere by scale / 4,096, which
+ * taken literally would be 4 x the splash; to check against the game.
+ * Records: 0 big (grenades, timed shells), 5 medium (model shots,
+ * missile flight kinds 2-4), 18 WM-AT. A timed shell's burst is three of
+ * them, three ticks apart (0x80080130); only the first hurts. */
+#define FX_DOMES 24
+#define FX_DOME_TRIS 96
+typedef struct { uint8_t tex; float p[3][3], uv[3][2]; uint8_t rgb[3]; } dome_tri;
+static dome_tri g_dome_tri[FX_DOME_TRIS];
+typedef struct { uint8_t rec; float start, growth, change, life, dcol; } dome_rec;
+static const dome_rec k_dome[4] = {
+    { 0, 100, 512, -26, 15, -15 }, { 5, 100, 400, -40, 10, -22 }, { 18, 200, 1000, -29, 20, -11 },
+    { 17, 100, 400, -40, 10, -22 },     /* MOONLIGHT's wave: #5's numbers, model 61 (blue) */
+};
+static struct { uint8_t on, kind; float p[3], age, m[9]; } g_dome[FX_DOMES];
+/* Explosion model 61 (record 17, MOONLIGHT's wave): model 50's sphere
+ * with the blue fire picture (its own palette, fx-23); -1 none. */
+static int g_dome_blue = -1;
+static struct { uint8_t active, life; } g_blast_seen[ACR_GEN1_MAX_BLASTS];
+
+static void dome_load(const char *dir) {
+    char path[1024];
+    SDL_snprintf(path, sizeof path, "%s/fx/model-50.txt", dir);
+    size_t size = 0;
+    char *txt = SDL_LoadFile(path, &size);
+    if (!txt) return;
+    g_dome_tris = 0;
+    for (char *line = txt; line && *line && g_dome_tris < FX_DOME_TRIS;) {
+        char *next = SDL_strchr(line, '\n');
+        if (next) *next++ = 0;
+        char file[24];
+        int c[15];
+        unsigned r, g, b, semi;
+        if (line[0] == 't' &&
+            SDL_sscanf(line, "t %23s %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %u %u %u %u", file,
+                       &c[0], &c[1], &c[2], &c[3], &c[4], &c[5], &c[6], &c[7], &c[8], &c[9],
+                       &c[10], &c[11], &c[12], &c[13], &c[14], &r, &g, &b, &semi) == 20) {
+            const int t = tex_slot(dir, file);
+            if (t >= 0) {
+                dome_tri *d = &g_dome_tri[g_dome_tris++];
+                d->tex = (uint8_t)t;
+                for (int j = 0; j < 3; ++j) {
+                    const int *v = c + 5 * j;
+                    d->p[j][0] = (float)v[0] / 4096.0f; d->p[j][1] = -(float)v[1] / 4096.0f; d->p[j][2] = (float)v[2] / 4096.0f;
+                    d->uv[j][0] = ((float)v[3] + 0.5f) / (float)g_tc[t].w;
+                    d->uv[j][1] = ((float)v[4] + 0.5f) / (float)g_tc[t].h;
+                }
+                d->rgb[0] = (uint8_t)r; d->rgb[1] = (uint8_t)g; d->rgb[2] = (uint8_t)b;
+            }
+        }
+        line = next;
+    }
+    SDL_free(txt);
+    g_dome_blue = -1;
+    SDL_snprintf(path, sizeof path, "%s/fx/model-61.txt", dir);
+    txt = SDL_LoadFile(path, &size);
+    for (char *line = txt; line && *line;) {
+        char *next = SDL_strchr(line, '\n');
+        if (next) *next++ = 0;
+        char file[24];
+        if (line[0] == 't' && SDL_sscanf(line, "t %23s", file) == 1) { g_dome_blue = tex_slot(dir, file); break; }
+        line = next;
+    }
+    SDL_free(txt);
+}
+
+static void dome_spawn(const float p[3], int rec, float delay_ms) {
+    if (!g_dome_tris) return;
+    int i = 0;
+    while (i < FX_DOMES && g_dome[i].on) ++i;
+    if (i == FX_DOMES) return;
+    g_dome[i].on = 1;
+    g_dome[i].kind = (uint8_t)(rec == 18 ? 2 : rec == 17 ? 3 : rec == 5 || rec == 11 || rec == 10 || rec == 19 ? 1 : 0);   /* #19 (the mine): drawn as the medium one */
+    memcpy(g_dome[i].p, p, sizeof g_dome[i].p);
+    g_dome[i].age = -delay_ms;
+    /* a random turn on all three axes, as the spawner sets */
+    const float a = rnd() * 6.2832f, b = rnd() * 6.2832f, c = rnd() * 6.2832f;
+    const float ca = cosf(a), sa = sinf(a), cb = cosf(b), sb = sinf(b), cc = cosf(c), sc = sinf(c);
+    const float m[9] = { cb * cc, -cb * sc, sb, sa * sb * cc + ca * sc, -sa * sb * sc + ca * cc, -sa * cb,
+                         -ca * sb * cc + sa * sc, ca * sb * sc + sa * cc, ca * cb };
+    memcpy(g_dome[i].m, m, sizeof m);
+}
+
+/* New blasts in the fight become spheres where they are. */
+static void domes_watch(const acr_gen1_battle *b) {
+    for (int k = 0; k < ACR_GEN1_MAX_BLASTS; ++k) {
+        const acr_gen1_blast *bl = &b->blast[k];
+        const int fresh = bl->active && (!g_blast_seen[k].active || bl->life > g_blast_seen[k].life);
+        g_blast_seen[k].active = bl->active;
+        g_blast_seen[k].life = bl->life;
+        if (!fresh) continue;
+        const float p[3] = { (float)bl->x / 64.0f, -(float)bl->y / 64.0f, (float)bl->z / 64.0f };
+        const int n = bl->burst ? bl->burst : 1;
+        for (int j = 0; j < n; ++j) dome_spawn(p, bl->rec, (float)(3 * j) * FX_TICK_MS);
+    }
+}
+
+static void domes_draw(void) {
+    for (int i = 0; i < FX_DOMES; ++i) {
+        if (!g_dome[i].on || g_dome[i].age < 0) continue;
+        const dome_rec *r = &k_dome[g_dome[i].kind];
+        const float t = g_dome[i].age / FX_TICK_MS;
+        if (t >= r->life) { g_dome[i].on = 0; continue; }
+        const float scale = r->start + r->growth * t + r->change * t * (t - 1.0f) * 0.5f;
+        const float rad = scale * 0.25f;
+        float col = 240.0f + r->dcol * t;
+        if (col < 0) col = 0;
+        const float *m = g_dome[i].m, *c = g_dome[i].p;
+        const int blue = g_dome[i].kind == 3 && g_dome_blue >= 0;
+        for (int k = 0; k < g_dome_tris; ++k) {
+            const dome_tri *d = &g_dome_tri[k];
+            if (g_n + 3 > FX_VERTS) break;
+            for (int j = 0; j < 3; ++j) {
+                const float *q = d->p[j];
+                acr_vtx *v = &g_v[g_n++];
+                v->x = c[0] + (m[0] * q[0] + m[1] * q[1] + m[2] * q[2]) * rad;
+                v->y = c[1] + (m[3] * q[0] + m[4] * q[1] + m[5] * q[2]) * rad;
+                v->z = c[2] + (m[6] * q[0] + m[7] * q[1] + m[8] * q[2]) * rad;
+                const uint8_t lv = ps1((uint8_t)(col * d->rgb[0] / 128.0f > 255 ? 255 : col * d->rgb[0] / 128.0f));
+                v->r = v->g = v->b = lv; v->a = 255;
+                v->u = d->uv[j][0]; v->v = d->uv[j][1];
+            }
+            if (k + 1 == g_dome_tris || g_dome_tri[k + 1].tex != d->tex) flush_tex(g_tc[blue ? g_dome_blue : d->tex].tex, B_ADD);
+        }
+    }
+}
+
+static void domes_age(float dt) {
+    for (int i = 0; i < FX_DOMES; ++i) if (g_dome[i].on) g_dome[i].age += dt;
+}
+
+static void domes_reset(void) {
+    memset(g_dome, 0, sizeof g_dome);
+    memset(g_blast_seen, 0, sizeof g_blast_seen);
+}
+
+/* ---- missiles' and model shots' models ----
+ *
+ * Master of Arena draws a missile as effect model 48 (FDAT 205; the flight
+ * table 0x80093114 +0x17 names it for every flight kind) and a C model
+ * shot or a timed shell as its own model (49 grenades, 53 / 54 rockets and
+ * bazookas, 56 laser cannons, 60 / 65 the two-slot energy cannons). Both
+ * kinds of draw go through the near view matrix, the view turned and
+ * scaled by a quarter (0x801A9AF0; the AC draw's near case, VS 0x80062294
+ * and 0x80062968), so a model unit is a quarter of a world unit as for the
+ * ACs: the missile body is 50 x 100 in the world. Posed models (pool kind
+ * 0: missiles, timed shells and most C shots) have no scale of their own;
+ * C records 6, 7, 11 and 12 are rigid models (kind 4) scaled by C +2 / 4,096
+ * (spawner 0x8008E6F8). A model points along its -z: the solid body at the
+ * front, the see-through flame or glow behind. Faces: solid ones lit (here
+ * a fixed light, matched by eye: the stage's own light isn't applied), the
+ * see-through ones added (semi 2), at a quarter (4) or halved (1). */
+typedef struct { uint8_t tex, semi; float p[3][3], uv[3][2]; } mesh_tri;
+#define FX_MESH_FIRST 40
+#define FX_MESH_COUNT 32
+static struct { uint8_t tried; int n; mesh_tri *t; } g_mesh[FX_MESH_COUNT];
+static char g_fx_dir[1024];
+static struct { uint8_t ok, model; uint16_t sprite, size; } g_mflight[16];
+static struct { uint8_t ok, rigid; uint16_t model, scale; } g_crec[20];
+
+static void shots_load(const char *dir) {
+    SDL_strlcpy(g_fx_dir, dir, sizeof g_fx_dir);
+    for (int i = 0; i < FX_MESH_COUNT; ++i) {          /* a new import: read again */
+        SDL_free(g_mesh[i].t);
+        g_mesh[i].t = NULL; g_mesh[i].n = 0; g_mesh[i].tried = 0;
+    }
+    memset(g_mflight, 0, sizeof g_mflight);
+    memset(g_crec, 0, sizeof g_crec);
+    memset(g_wave_look, 0, sizeof g_wave_look);
+    memset(g_wave_ok, 0, sizeof g_wave_ok);
+    char path[1100];
+    SDL_snprintf(path, sizeof path, "%s/fx/shots.txt", dir);
+    size_t size = 0;
+    char *txt = SDL_LoadFile(path, &size);
+    if (!txt) return;
+    for (char *line = txt; line && *line;) {
+        char *next = SDL_strchr(line, '\n');
+        if (next) *next++ = 0;
+        unsigned a, b, c, d;
+        if (SDL_sscanf(line, "m %u %u %u %u", &a, &b, &c, &d) == 4 && a < 16) {
+            g_mflight[a].ok = 1; g_mflight[a].model = (uint8_t)b;
+            g_mflight[a].sprite = (uint16_t)c; g_mflight[a].size = (uint16_t)d;
+        } else if (line[0] == 'c') {
+            unsigned light = 0, rgb = 0, flash = 0, blast = 255, flare = 0;
+            const int got = SDL_sscanf(line, "c %u %u %u %u %u %u %u %u %u", &a, &b, &c, &d, &light, &rgb, &flash, &blast, &flare);
+            if (got >= 4 && a < 20) {
+                g_crec[a].ok = 1; g_crec[a].model = (uint16_t)b; g_crec[a].scale = (uint16_t)c; g_crec[a].rigid = (uint8_t)(d != 0);
+                const int w = a == 7 ? 0 : a == 11 ? 1 : a == 6 ? 2 : -1;
+                if (w >= 0 && b) {
+                    fx_look *l = &g_wave_look[w];
+                    l->family = FX_FAM_MODEL;
+                    l->model = (uint16_t)b;
+                    l->width = (uint16_t)c;
+                    if (got == 9) {
+                        l->light = (uint16_t)(light > 65535 ? 65535 : light);
+                        l->light_tint[0] = (uint8_t)(rgb >> 16); l->light_tint[1] = (uint8_t)(rgb >> 8); l->light_tint[2] = (uint8_t)rgb;
+                        l->hit_flash = flash;
+                        l->flare = (uint16_t)flare;
+                    }
+                    /* The fight's own blast (acr_gen1_battle.h Blade waves)
+                     * draws the explosion: record 0, or 17 for MOONLIGHT. */
+                    l->blast = (uint8_t)(got == 9 ? blast : a == 6 ? 17 : 0);
+                    g_wave_ok[w] = 1;
+                }
+            }
+        }
+        line = next;
+    }
+    SDL_free(txt);
+}
+
+/* Effect model `slot` (fx/model-NN.txt), read on first use; NULL if the
+ * import hasn't got it. */
+static const mesh_tri *mesh_of(int slot, int *count) {
+    if (slot < FX_MESH_FIRST || slot >= FX_MESH_FIRST + FX_MESH_COUNT || !g_fx_dir[0]) return NULL;
+    const int i = slot - FX_MESH_FIRST;
+    if (!g_mesh[i].tried) {
+        g_mesh[i].tried = 1;
+        char path[1100];
+        SDL_snprintf(path, sizeof path, "%s/fx/model-%02d.txt", g_fx_dir, slot);
+        size_t size = 0;
+        char *txt = SDL_LoadFile(path, &size);
+        int cap = 0;
+        for (char *line = txt; line && *line;) {
+            char *next = SDL_strchr(line, '\n');
+            if (next) *next++ = 0;
+            char file[24];
+            int c[15];
+            unsigned r, g, b, semi;
+            if (line[0] == 't' &&
+                SDL_sscanf(line, "t %23s %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %u %u %u %u", file,
+                           &c[0], &c[1], &c[2], &c[3], &c[4], &c[5], &c[6], &c[7], &c[8], &c[9],
+                           &c[10], &c[11], &c[12], &c[13], &c[14], &r, &g, &b, &semi) == 20) {
+                const int t = tex_slot_ex(g_fx_dir, file, semi == 0);
+                if (t >= 0) {
+                    if (g_mesh[i].n == cap) {
+                        cap = cap ? cap * 2 : 64;
+                        mesh_tri *grown = SDL_realloc(g_mesh[i].t, (size_t)cap * sizeof *grown);
+                        if (!grown) break;
+                        g_mesh[i].t = grown;
+                    }
+                    mesh_tri *d = &g_mesh[i].t[g_mesh[i].n++];
+                    d->tex = (uint8_t)t;
+                    d->semi = (uint8_t)semi;
+                    for (int j = 0; j < 3; ++j) {
+                        const int *v = c + 5 * j;
+                        d->p[j][0] = (float)v[0]; d->p[j][1] = (float)v[1]; d->p[j][2] = (float)v[2];
+                        d->uv[j][0] = ((float)v[3] + 0.5f) / (float)g_tc[t].w;
+                        d->uv[j][1] = ((float)v[4] + 0.5f) / (float)g_tc[t].h;
+                    }
+                }
+            }
+            line = next;
+        }
+        SDL_free(txt);
+    }
+    *count = g_mesh[i].n;
+    return g_mesh[i].n ? g_mesh[i].t : NULL;
+}
+
+/* A missile's flight row, by its flight kind (fighters' and enemy ACs'
+ * missiles: the player's own rows; other units' seeking missiles fly by
+ * other rows and draw the common body). */
+static int missile_kind(const acr_gen1_shot *s) {
+    return (s->owner < ACR_GEN1_MAX_FIGHTERS || s->eac) && s->flight.kind < 16 ? s->flight.kind : -1;
+}
+
+/* The motor burns (MoA 0x8008907C): from ignition until the fuel runs out;
+ * the vertical missile (kind 4) from launch. */
+static int missile_burning(const acr_gen1_shot *s) {
+    if (!s->missile || s->age >= s->flight.fuel) return 0;
+    return s->age >= s->ignition || s->flight.kind == 4;
+}
+
+/* The exhaust flare it leaves each tick the motor burns: the flight table's
+ * sprite (+0x08) and size (+0x0A). WM-AT (flight kind 5) leaves none: its
+ * update skips the flare (s7 = 2 at 0x800890BC). */
+static int missile_flare(const acr_gen1_shot *s, uint16_t *sprite, uint16_t *size) {
+    const int kind = missile_kind(s);
+    if (kind < 0 || kind == 5 || !g_mflight[kind].ok || !g_mflight[kind].size || !missile_burning(s)) return 0;
+    *sprite = g_mflight[kind].sprite;
+    *size = g_mflight[kind].size;
+    return 1;
+}
+
+/* What model a shot draws as and its scale (world units a model unit);
+ * 0 for none. */
+static int shot_model(int k, const acr_gen1_shot *s, float *scale) {
+    *scale = ACR_GEN1_MODEL_SCALE;
+    if (s->missile) {
+        const int kind = missile_kind(s);
+        return kind >= 0 && g_mflight[kind].ok ? g_mflight[kind].model : 48;
+    }
+    const fx_look *l = g_seen[k].on ? g_seen[k].fl : NULL;
+    /* WRR-10's mine (spawner 0x8008D38C): effect model 63, rigid, scaled
+     * by its record's 0x500 / 4,096 on all three axes. */
+    if (s->mine) { *scale = ACR_GEN1_MODEL_SCALE * 1280.0f / 4096.0f; return 63; }
+    if (!l || l->family != FX_FAM_MODEL || !l->model) return 0;
+    for (int r = 0; r < 20; ++r)
+        if (g_crec[r].ok && g_crec[r].rigid && g_crec[r].model == l->model && g_crec[r].scale == l->width) {
+            *scale = ACR_GEN1_MODEL_SCALE * (float)l->width / 4096.0f;
+            break;
+        }
+    return l->model;
+}
+
+/* The way a shot points, in the game's space (y down). */
+static void shot_ahead(int k, const acr_gen1_shot *s, float f[3]) {
+    if (s->missile) {
+        const float yaw = (float)s->yaw * (6.2831853f / 4096.0f), pitch = (float)s->pitch * (6.2831853f / 4096.0f);
+        f[0] = sinf(yaw) * cosf(pitch); f[1] = -sinf(pitch); f[2] = cosf(yaw) * cosf(pitch);
+        return;
+    }
+    float d[3] = { (float)s->vx, (float)s->vy, (float)s->vz };
+    if (d[0] * d[0] + d[1] * d[1] + d[2] * d[2] < 1e-6f) { d[0] = g_seen[k].dir[0]; d[1] = -g_seen[k].dir[1]; d[2] = g_seen[k].dir[2]; }
+    norm(d);
+    memcpy(f, d, sizeof d);
+}
+
+/* Draws every shot model's faces of one kind: solid (pass 0) or
+ * see-through (pass 1). */
+static void shot_models_draw(const acr_gen1_battle *b, int pass) {
+    static const float k_light[3] = { 0.39f, 0.83f, 0.39f };   /* matched by eye */
+    for (int t = 0; t < g_ntc; ++t) {
+        for (int blend = 0; blend < (pass ? 2 : 1); ++blend) {
+            for (int k = 0; k < ACR_GEN1_MAX_SHOTS; ++k) {
+                const acr_gen1_shot *s = &b->shot[k];
+                if (!s->active || !g_seen[k].on) continue;
+                float scale;
+                int n = 0;
+                const mesh_tri *m = mesh_of(shot_model(k, s, &scale), &n);
+                if (!m) continue;
+                float F[3], R[3], D[3];
+                shot_ahead(k, s, F);
+                R[0] = F[2]; R[1] = 0; R[2] = -F[0];
+                if (R[0] * R[0] + R[2] * R[2] < 1e-6f) { R[0] = 1; R[2] = 0; }
+                norm(R);
+                cross(F, R, D);
+                const float c[3] = { (float)s->x / 64.0f, (float)s->y / 64.0f, (float)s->z / 64.0f };   /* game space */
+                for (int i = 0; i < n; ++i) {
+                    const mesh_tri *d = &m[i];
+                    if (d->tex != t) continue;
+                    if (pass == 0 ? d->semi != 0 : d->semi == 0 || (blend == 0) == (d->semi == 1)) continue;
+                    if (g_n + 3 > FX_VERTS) {       /* full: draw what there is */
+                        if (pass == 0) acr_render_mesh(g_v, g_n, g_tc[t].tex, ACR_MESH_PS1_TEXEL);
+                        else acr_render_mesh(g_v, g_n, g_tc[t].tex, blend ? ACR_MESH_SEMI : ACR_MESH_ADD);
+                        g_n = 0;
+                    }
+                    float w[3][3];
+                    for (int j = 0; j < 3; ++j) {
+                        const float *q = d->p[j];
+                        for (int a = 0; a < 3; ++a) w[j][a] = c[a] + (q[0] * R[a] + q[1] * D[a] - q[2] * F[a]) * scale;
+                        w[j][1] = -w[j][1];                    /* the drawn world: y up */
+                    }
+                    uint8_t lv = 255, al = 255;
+                    uint8_t tint[3] = { 255, 255, 255 };
+                    if (s->wave && g_seen[k].wave) {   /* the blade's colour, 4 down a tick */
+                        for (int c = 0; c < 3; ++c) {
+                            const int v = (int)g_seen[k].wave_rgb[c] - 4 * (int)s->age;
+                            tint[c] = ps1((uint8_t)(v > 0 ? v : 0));
+                        }
+                    }
+                    if (d->semi == 0) {
+                        const float e1[3] = { w[1][0] - w[0][0], w[1][1] - w[0][1], w[1][2] - w[0][2] };
+                        const float e2[3] = { w[2][0] - w[0][0], w[2][1] - w[0][1], w[2][2] - w[0][2] };
+                        float nr[3];
+                        cross(e1, e2, nr);
+                        norm(nr);
+                        const float sh = 0.45f + 0.55f * fabsf(nr[0] * k_light[0] + nr[1] * k_light[1] + nr[2] * k_light[2]);
+                        lv = (uint8_t)(128.0f * sh);           /* 128: the texel as it is */
+                    } else if (d->semi == 4) lv = 64;          /* screen + a quarter */
+                    else if (d->semi == 1) al = 128;           /* half and half */
+                    for (int j = 0; j < 3; ++j) {
+                        acr_vtx *v = &g_v[g_n++];
+                        v->x = w[j][0]; v->y = w[j][1]; v->z = w[j][2];
+                        v->r = (uint8_t)(lv * tint[0] / 255); v->g = (uint8_t)(lv * tint[1] / 255);
+                        v->b = (uint8_t)(lv * tint[2] / 255); v->a = al;
+                        v->u = d->uv[j][0]; v->v = d->uv[j][1];
+                    }
+                }
+            }
+            if (!g_n) continue;
+            if (pass == 0) acr_render_mesh(g_v, g_n, g_tc[t].tex, ACR_MESH_PS1_TEXEL);
+            else acr_render_mesh(g_v, g_n, g_tc[t].tex, blend ? ACR_MESH_SEMI : ACR_MESH_ADD);
+            g_n = 0;
+        }
+    }
+}
+
+/* 1 when shot k draws as its model (the stand-in streaks then stay off). */
+static int shot_has_model(int k, const acr_gen1_shot *s) {
+    float scale;
+    int n = 0;
+    return mesh_of(shot_model(k, s, &scale), &n) != NULL;
+}
+
 void fx_draw(const acr_gen1_battle *b, const float eye[3], const float fwd[3]) {
+    draw_shadows(b);
     float f[3] = { fwd[0], fwd[1], fwd[2] }, right[3], up[3];
     const float world_up[3] = { 0, 1, 0 };
     norm(f);
@@ -1180,6 +2028,7 @@ void fx_draw(const acr_gen1_battle *b, const float eye[3], const float fwd[3]) {
     cross(right, f, up);
     norm(up);
     g_n = 0;
+    shot_models_draw(b, 0);             /* missiles' and model shots' solid faces */
 
     /* Debris chips: solid triangles, lit from above by their facing (one
      * plain texel of the glow sheet's middle). */
@@ -1241,9 +2090,21 @@ void fx_draw(const acr_gen1_battle *b, const float eye[3], const float fwd[3]) {
                 if (len < 1.0f) len = 1.0f;
                 const float tail[3] = { p[0] - d[0] * len, p[1] - d[1] * len, p[2] - d[2] * len };
                 streak_atlas(tail, p, (float)l->width * 2.0f, eye, l->sprite, ps1(l->tint[0]), ps1(l->tint[1]), ps1(l->tint[2]), 255);
-            } else if (l->family == FX_FAM_BILLBOARD) {
-                const atlas_ent *a = &g_atlas[l->sprite];
-                billboard_atlas(p, (float)l->width * 2.0f, 0, right, up, l->sprite, ps1(a->r), ps1(a->g), ps1(a->b), 255);
+            } else if (l->family == FX_FAM_BILLBOARD || l->family == FX_FAM_DISPENSER) {   /* a bomb: its glow */
+                /* The flamethrower's shot is the fireball (sprites 8-19, the
+                 * flash table's kind 0) played over its flight, a frame a
+                 * step; drawn as frame 8 alone it was a small square
+                 * (community report, 2026-12-03). */
+                unsigned spr = l->sprite;
+                if (l->family == FX_FAM_BILLBOARD && spr == 8 && g_seen[k].tick_speed > 0.0f) {
+                    unsigned fr = (unsigned)((float)s->travelled / g_seen[k].tick_speed);
+                    if (fr > 11) fr = 11;
+                    if (g_atlas[8 + fr].ok && atlas_tex(8 + fr) == tex) spr = 8 + fr;
+                }
+                const atlas_ent *a = &g_atlas[spr];
+                const int own = l->family == FX_FAM_DISPENSER && (l->tint[0] | l->tint[1] | l->tint[2]);   /* X15-EX's tint */
+                billboard_atlas(p, (float)l->width * 2.0f, 0, right, up, spr, ps1(own ? l->tint[0] : a->r),
+                                ps1(own ? l->tint[1] : a->g), ps1(own ? l->tint[2] : a->b), 255);
             }
         }
         for (int i = 0; i < FX_GHOSTS; ++i) {
@@ -1253,6 +2114,34 @@ void fx_draw(const acr_gen1_battle *b, const float eye[3], const float fwd[3]) {
             streak_atlas(tail, h, g_ghost[i].width, eye, g_ghost[i].sprite, g_ghost[i].rgb[0], g_ghost[i].rgb[1], g_ghost[i].rgb[2], 255);
         }
         flush_tex(tex, B_ADD);
+    }
+
+    /* The interceptor's red lines: plain colour (one texel of the glow sheet). */
+    {
+        int any = 0;
+        for (int i = 0; i < FX_ILINES; ++i) {
+            if (!g_iline[i].on) continue;
+            any = 1;
+            const rect solid = { (float)g_tex_w[SH_GLOW] * 0.5f, (float)g_tex_h[SH_GLOW] * 0.5f, 0.0f, 0.0f };
+            streak(g_iline[i].a, g_iline[i].b, 6.0f, eye, SH_GLOW, solid, 250, 50, 0, 255);
+        }
+        if (any) flush(SH_GLOW, B_SEMI);
+    }
+
+    /* Missiles' exhaust ribbons: sprite 34 stretched along each segment,
+     * added in grey that fades over 20 ticks (see ribbon_add). */
+    {
+        const uint32_t tex = atlas_tex(RIBBON_SPRITE);
+        if (tex) {
+            for (int i = 0; i < FX_RIBBONS; ++i) {
+                if (!g_ribbon[i].on) continue;
+                const float c = 80.0f - 4.0f * g_ribbon[i].age / (1000.0f / 22.0f);
+                if (c <= 0.0f) continue;
+                const uint8_t g = ps1((uint8_t)c);
+                streak_atlas(g_ribbon[i].a, g_ribbon[i].b, g_ribbon[i].width * 2.0f, eye, RIBBON_SPRITE, g, g, g, 255);
+            }
+            flush_tex(tex, B_ADD);
+        }
     }
 
     /* The shots themselves. */
@@ -1265,6 +2154,7 @@ void fx_draw(const acr_gen1_battle *b, const float eye[3], const float fwd[3]) {
         float d[3] = { (float)s->vx, -(float)s->vy, (float)s->vz };
         const float speed = sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]) / 64.0f;
         norm(d);
+        if (shot_has_model(k, s)) continue;   /* drawn as its model */
         if (s->missile) {
             /* the rocket flame behind, nozzle at the missile */
             const float len = 70.0f * flick;
@@ -1299,7 +2189,7 @@ void fx_draw(const acr_gen1_battle *b, const float eye[3], const float fwd[3]) {
         if (!s->active) continue;
         float p[3];
         shot_pos(s, p);
-        if (s->missile) billboard(p, 26.0f * flick, 0, right, up, SH_SHOTS, k_head, 255, 240, 200, 255);
+        if (s->missile && !shot_has_model(k, s)) billboard(p, 26.0f * flick, 0, right, up, SH_SHOTS, k_head, 255, 240, 200, 255);
     }
     flush(SH_SHOTS, B_ADD);
     for (int k = 0; k < ACR_GEN1_MAX_SHOTS; ++k) {
@@ -1337,6 +2227,8 @@ void fx_draw(const acr_gen1_battle *b, const float eye[3], const float fwd[3]) {
         }
     }
     flush(SH_SHOTS, B_ADD);
+    shot_models_draw(b, 1);             /* their flames and glows */
+    domes_draw();                       /* explosion spheres */
     for (int k = 0; k < acr_gen1_battle_fighters(b); ++k) {
         if (!g_boosting[k]) continue;
         fx_rig r;
@@ -1363,6 +2255,21 @@ void fx_draw(const acr_gen1_battle *b, const float eye[3], const float fwd[3]) {
         }
     }
     flush(SH_GLOW, B_ADD);
+    /* Timed shells (WC-GN230, WC-IR24) in flight: each tick the shell update
+     * (MoA 0x80089C70 -> 0x8008A660) puts the white lens flare (sprite 35)
+     * on the shell, size 500, for that tick only, and lights the area warm
+     * white (0x8005B96C, fac896, 1600: the glow above). */
+    if (g_atlas_ok && g_atlas[35].ok) {
+        for (int k = 0; k < ACR_GEN1_MAX_SHOTS; ++k) {
+            const fx_look *fl = g_seen[k].on && b->shot[k].active ? g_seen[k].fl : NULL;
+            if (!fl || !fl->timed) continue;
+            float p[3];
+            shot_pos(&b->shot[k], p);
+            const atlas_ent *a = &g_atlas[35];
+            billboard_atlas(p, 500.0f * flick, 0, right, up, 35, ps1(a->r), ps1(a->g), ps1(a->b), 255);
+        }
+        flush_tex(g_tc[g_atlas[35].tex].tex, B_ADD);
+    }
 
     /* The blade: a light beam out of the hand along the forearm, its core
      * white, with a fading sheet over the last ~0.1 s of the slash. */

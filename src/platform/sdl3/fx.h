@@ -9,7 +9,9 @@
  * are watched the same way: the booster's flame and ignition flash, and the
  * blade's beam with its slash trail. A shot appearing is a
  * muzzle flash, a shot ending is a hit (on an AC, a wall, or nothing when it
- * ran out of range), and AP reaching zero is the AC's blast. */
+ * ran out of range; which one is the fight's own note,
+ * acr_gen1_battle_shot_end, never a guess), and AP reaching zero is the
+ * AC's blast. */
 #ifndef ACR_FX_H
 #define ACR_FX_H
 
@@ -35,7 +37,7 @@ enum { FX_FAM_NONE = -1, FX_FAM_STREAK = 0, FX_FAM_BILLBOARD = 1, FX_FAM_MODEL =
 typedef struct fx_look {
     int8_t   family;
     uint16_t sprite;          /* effect atlas index (fx/sprites.txt) */
-    uint16_t model;           /* C shots: their model id (not drawn yet) */
+    uint16_t model;           /* C shots and timed shells: their effect model (fx/model-NN.txt) */
     uint8_t  tint[3];         /* streaks: RGB, 128 = 1.0 (0,0,0: the atlas colour) */
     uint16_t width;           /* streak half-width / billboard size, world units */
     uint16_t trail;           /* streaks: ticks the tail waits at the muzzle */
@@ -64,6 +66,10 @@ void fx_set_chip_colours(int fighter, const uint8_t rgb[][3], int n);
 /* The looks of a fighter's weapons, in the fight's order (kept by pointer;
  * call again when a build changes). NULL: by type only. */
 void fx_set_looks(int fighter, const fx_look *looks, int count);
+/* Enemy ACs' record weapons (demo_units.c load_enemy_acs): record r's slot
+ * k at [r x 3 + k], the look of the player part whose shot it fires. NULL:
+ * none (their shots drawn with the stand-in). */
+void fx_set_eac_looks(const fx_look *looks, int count);
 
 /* Where a fighter's booster nozzles and blade arm are as drawn this frame
  * (world units, y up), from the posed model; the draw sets it before

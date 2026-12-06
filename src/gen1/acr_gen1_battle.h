@@ -63,6 +63,8 @@ typedef struct acr_gen1_weapon {
                              * (rnd & mask) - mask / 2 (spawners 0x8008AC30, 0x8008DEC0, 0x8008D8CC).
                              * MGs 127, hand guns 383, slugs 255, pulse 63 */
     uint8_t  straight;      /* sight bit 2 (rockets, dispensers): no aiming, straight ahead */
+    uint8_t  guide;         /* sight bit 1: the HUD's aiming guide (rockets, flamethrower, energy
+                             * back cannons, some weapon arms; acr_gen1_aim_guide) */
     uint8_t  hold;          /* post-shot hold in ticks: the firing animation, 7 + detail +4
                              * (255: none). VS 0x80054DE4: the layer-2 frame count runs to the
                              * set's base (7 in all 72 sets) + the animation number */
@@ -73,6 +75,15 @@ typedef struct acr_gen1_weapon {
     uint8_t  aim_table;
     uint8_t  aim_y;
     uint8_t  mount;         /* ACR_GEN1_MOUNT_*: which part the shots leave from */
+    /* Where it came from (2026-12-03, AI pilot training: habits are kept per
+     * weapon): its slot (acr_gen1_slot; 0 = not known) and part number. */
+    uint8_t  slot, part;
+    /* Online (2026-11-30): where this weapon fires from, measured once on
+     * the AC's standing model at the match start (the same on both PCs),
+     * used when the drawn muzzle (fighter muzzle_set) isn't fed in. The
+     * fighter's right / up / ahead in world units; muzzle_ok 0 = the stand-in. */
+    int16_t  muzzle[3];
+    uint8_t  muzzle_ok;
     int32_t  lock_range;    /* how far the sight looks: the smaller of the FCS class range and
                              * range (slot +20; 0 = range) */
     /* Missiles */
@@ -86,23 +97,94 @@ typedef struct acr_gen1_weapon {
                              * A left, B right) */
     uint8_t  ignition;      /* ticks of coasting before the motor lights */
     uint16_t spread_pitch, spread_yaw;
+    /* Launch tubes (VS 0x800815A4, 2026-12-02): each missile leaves along
+     * its own tube of the launcher model, side A then B, up to 3 a side:
+     * the base (right, up, ahead from the AC's feet, world units) and the
+     * heading (pitch up +, yaw right +, 4096 a turn, from the facing).
+     * tubes[side] 0: an older import, the stand-in (toward the target). */
+    uint8_t  tubes[2];
+    int16_t  tube[2][3][5];
+    /* 1: the tubes were measured on the AC's own posed model (the launcher's
+     * raise included); 0: the part file's two-legged bind pose. */
+    uint8_t  tubes_posed;
     uint8_t  auto_launch;   /* SP-M/AUTO: fires by itself when the locks are full */
     acr_gen1_flight flight, split;   /* split: the four a kind-3 missile breaks into */
+    /* Energy guns / cannons (2026-12-01): weapon detail +0xA, x 3 / 4 with
+     * SP-DEtq (stat-block +18). A trigger needs energy above it and the bar
+     * not locked (forced charging), then takes it - the blade's rule. */
+    uint16_t energy_per_shot;
     /* Blade */
     uint16_t charge_drain;  /* energy a swing takes (blade +0x2C) */
     /* Fire (see ACR_GEN1_BURN_* below) */
     uint8_t  burn;          /* detail +0x12 bit 0x80 (WG-FGI-00): a hit sets the target burning */
+    uint8_t  smoke;         /* detail +0x12 bit 0x40 (WR-RS7): a hit on a mission unit makes it smoke */
     uint16_t gen2_heat;     /* [Gen 2] AC2 ammo heat (0 = a Gen 1 weapon): heats a Gen 1 AC */
     /* Splash (model shots, timed shells): the explosion model the shot ends
      * in (C +0x17: 0 big, 5 medium; 255 or 0 with blast_on clear: none)
      * and whether it is a timed shell (full attack, bursts at its fuse). */
     uint8_t  blast_on, blast, timed;
+    /* Bomb dispensers (shot family E: WM-X5-AA, WM-X10, WM-X15-EX; ACG1PLUS
+     * mapping/weapon-effects.md 4): bombs a trigger (record +8; 0 = not a
+     * dispenser) and the yaw spread mask (+0x0A). Each bomb leaves level
+     * along the facing with a random yaw and a quarter of the AC's motion,
+     * falls 8 faster a step up to 500, ends on the first thing it touches
+     * and lives 100 steps (range = speed x 100). One round a trigger. */
+    uint8_t  dispenser;
+    uint16_t dispenser_spread;
+    /* Guns, fire pattern bits 0-1 = 3 with bits 4-5 set (AW-R/4): one shot
+     * a trigger, from the left and the right barrel in turn (ACG1PLUS
+     * mapping/parts-tables.md, detail +2). */
+    uint8_t  alternate;
+    /* A burst (gun fire 0x80080DF4, read 2026-12-03): a trigger starts
+     * `burst` more shots that follow by themselves (fire pattern bits 4-5;
+     * an alternating weapon: bits x 2 + 1), `burst_gap` ticks apart (bits
+     * 6-7) instead of the refire wait. AW-R/4 (pattern 0xAB): 6 rockets a
+     * trigger, left and right in turn, every 3rd tick. */
+    uint8_t  burst, burst_gap;
+    /* WRR-10's floating mine (shot family F, MoA only; ACG1PLUS
+     * mapping/weapon-effects.md 5; record 0x800928E4). */
+    uint8_t  mine;
+    /* WR-RS7 (detail +0x12 bit 0x40): a hit jams the target's FCS for
+     * `attack` ticks (half with a NOISE CANCELER head). */
+    uint8_t  jams;
+    /* The weapon's own barrels (2026-12-03): the points the game fires
+     * from (0x80078888 -> 0x8005A8D4: the weapon piece's point list, pair
+     * n = points 2n / 2n + 1, the shot starts at the first), measured on
+     * the AC's standing model with the weapon raised. Index side x 2 +
+     * pair: side 0 = A (hand; weapon arms and two-slot units: the left;
+     * a one-slot back unit: its own), 1 = B (the right). barrel_ok: a bit
+     * each. Right / up / ahead of the feet, world units. Used when the
+     * drawn barrels (fighter barrel_set) aren't fed in. */
+    int16_t  barrel[4][3];
+    uint8_t  barrel_ok;
 } acr_gen1_weapon;
+
+/* WRR-10's mine (MoA record 0x800928E4, 22 bytes): launch speed and its
+ * change a tick, trigger radius (record 100, compared with distances / 4),
+ * the bob's limit, ticks before it can be set off, its life in ticks. */
+#define ACR_GEN1_MINE_SPEED   200
+#define ACR_GEN1_MINE_SLOW    (-20)
+#define ACR_GEN1_MINE_TRIGGER 400
+#define ACR_GEN1_MINE_BOB     5
+#define ACR_GEN1_MINE_ARM     10
+#define ACR_GEN1_MINE_LIFE    200
 
 /* Burn, Gen 1's rule (VS 0x8007D038; weapon-map.md section 5, bit 0x80):
  * a hit sets 100 steps of burning at damage x 4 >> 4 AP quarters a step
  * (no defence), 6.25 x the hit's damage in all. A new hit restarts it. */
 #define ACR_GEN1_BURN_STEPS 100
+
+/* Smoke and burn on mission units (MoA missions engine, FDAT 207). The
+ * damage routine 0x8007AF00 reads the hit record's flag byte: bit 0x40 sets
+ * smoke steps = the record's attack (+2; halved only on the player,
+ * 0x8007AF70..0x8007AF98); bit 0x80 sets 100 burn steps of the hit's loss
+ * >> 4 (0x8007AFAC..0x8007AFB8). Each step (0x8007E6A8) a smoking unit gives
+ * off one puff and counts down; a burning one loses that much, no defence,
+ * and the loss goes through its hit routine like a hit with flags 0x17
+ * (0x8007E85C..0x8007EA0C). In the missions only the player's WR-RS7 (0x40)
+ * and WG-FGI-00 (0x80) carry the bits: no mission unit's or enemy AC's
+ * record does (chat 4e, all 20 modules). */
+#define ACR_GEN1_UNIT_BURN_SHIFT 4
 int32_t acr_gen1_burn_quarters(int32_t hit_damage);
 
 /* [Gen 2] heat on a Gen 1 AC (docs/research/gen2-archive.md "Heat across
@@ -157,8 +239,9 @@ uint8_t acr_gen1_cannon_kick(uint8_t base_recoil, uint16_t table_kick, uint32_t 
  * - the switch-target button moves to the next enemy inside the box, from
  *   near to far, round to the nearest again; with only one gun or missile
  *   (the blade aside) the weapon-switch button does the same.
- * A new target drops the gun lock and missile locks; a missile volley in
- * flight keeps its target. Lock-on, the blade's seek and the
+ * A new target drops the gun lock; missile locks each keep their own
+ * target and spread over the enemies in the box (2026-12-01, see
+ * missile_lock_tick); a missile volley in flight keeps its target. Lock-on, the blade's seek and the
  * missiles' homing only ever pick enemies; shots and blade hits land on
  * any AC in the way, teammates included (friendly fire). */
 
@@ -183,10 +266,20 @@ typedef struct acr_gen1_fighter {
      * feet in world units. muzzle_set = 0: the stand-in, 120 up the middle. */
     int16_t  muzzle[3];
     uint8_t  muzzle_set;
+    /* The current weapon's barrels as drawn (see acr_gen1_weapon.barrel),
+     * fed with the muzzle each frame; barrel_set: a bit each. */
+    int16_t  barrel[4][3];
+    uint8_t  barrel_set;
     /* Missiles (lock slot at player block +0x7C) */
-    uint8_t  locks;                            /* locks held on the target */
-    uint8_t  lock_count;                       /* ticks with the cursor on the target */
+    uint8_t  locks;                            /* missile locks held (any targets) */
+    uint8_t  lock_count;                       /* ticks with the cursor on the seek target */
     int16_t  cursor_yaw, cursor_pitch;         /* lock cursor, relative to the view (+0x20 / +0x22) */
+    /* Missile locks spread over several targets (owner, 2026-12-01: "missiles
+     * can spread onto multiple targets if the FCS allows it"): lock k is on
+     * target lock_on[k] (k < locks; a fighter or ACR_GEN1_UNIT id). seek1 =
+     * 1 + the target the cursor is heading for, 0 = none (cursor hidden). */
+    int8_t   lock_on[ACR_GEN1_MAX_LOCKS];
+    int8_t   seek1;
     /* Lock tones (presentation; the sim never reads them): `tones` goes up by
      * one each time the game would play its lock build-up beep, sound 46
      * (guns: every other tick while the target is in the sight but not locked,
@@ -216,8 +309,15 @@ typedef struct acr_gen1_fighter {
     uint8_t  switch_pending, switch_to;
     /* Defences */
     uint8_t  jammer;                           /* SP-JAM: missile locks on it break 5% a tick */
-    uint8_t  intercept_burst;                  /* AC +0x118: ticks left in a burst */
+    uint32_t intercept_burst;                  /* AC +0x118: the burst counter (odd: looks every tick; see intercept_tick) */
     int16_t  intercept_shot;                   /* the missile the burst is aimed at, -1 none */
+    uint8_t  intercept_fired;                  /* this tick's interceptor shot for the effects: 0 none, 1 hit, 2 miss */
+    uint8_t  intercept_seq;                    /* + 1 a shot (the effects watch it; not in the match hash) */
+    int32_t  intercept_from[3], intercept_to[3];   /* its red line (x64 units, as the ACs) */
+    int16_t  intercept_at[3];                  /* the interceptor's muzzle: right, up, ahead of the feet (world
+                                                * units, standing), measured on the core's model (point 1 of its
+                                                * point list, 0x8005A8D4); intercept_at_ok 0: the old stand-in */
+    uint8_t  intercept_at_ok;
     uint16_t hit_flash;                        /* ticks of the "HIT" blink (player block +0x24C) */
     /* Camera swing (presentation; camera record +0x2C / +0x2E, VS
      * 0x8008774C): the chase camera's pitch and yaw offsets from the view
@@ -225,6 +325,17 @@ typedef struct acr_gen1_fighter {
      * acr_gen1_camera_angles). prev = the tick before, for drawing between
      * ticks. */
     int16_t  cam_pitch, cam_yaw, cam_pitch_prev, cam_yaw_prev;
+    uint8_t  cam_level;                        /* L2+R2 pressed: no vertical swing until the next new lock */
+    uint8_t  cam_was_locked;                   /* last tick's lock, for that */
+    uint8_t  burst_left;                       /* AC +0x47 for guns: shots of a burst still to come (acr_gen1_weapon.burst);
+                                                * an alternating weapon fires from side B while it is odd */
+    /* P77-ST (AC +0x16E): this AC isn't drawn on an enemy's radar (VS radar 0x800570B4). */
+    uint8_t  stealth;
+    /* WR-RS7's jam (AC +0x3A, VS 0x8007CF28): ticks left with the FCS off -
+     * missile locks wiped every tick, no gun lock. noise_canceler: the head
+     * halves a new jam (0x800796A4). */
+    uint16_t jam_ticks;
+    uint8_t  noise_canceler;
     int16_t  last_missile;                     /* shot index of the latest missile launched (+0x1C) */
     uint8_t  team;                             /* 0 or 1 (used when battle.count is set) */
     int8_t   target;                           /* fighter aimed at, -1 none (battle.count set) */
@@ -285,6 +396,8 @@ typedef struct acr_gen1_shot {
     int32_t  x, y, z;                          /* 1/64 world units */
     int32_t  vx, vy, vz;                       /* guns: 1/64 units a step; missiles: 1/64 units a tick */
     int32_t  travelled;                        /* world units */
+    int32_t  fuse;                             /* timed shells: bursts at this distance (world units;
+                                                * 0 = at the weapon's range) */
     /* Missiles */
     uint8_t  missile, flags;                   /* bit 0 has been in the cone, bit 1 gave up */
     uint16_t yaw;                              /* heading, 4096 a turn */
@@ -296,8 +409,42 @@ typedef struct acr_gen1_shot {
     /* Blade waves (VS 0x8007EB48 -> shot spawner 0x8008E664): their own
      * hit record, speed (world units a tick) and range, not the weapon's. */
     uint8_t  wave, wave_energy, wave_impact;
+    uint8_t  wave_rec;                         /* its C record: 7, 11 (LS-1000W) or 6 (MOONLIGHT) */
     int32_t  wave_speed, wave_range;
+    /* A falling bomb (m1's helicopter; engine stepper 0x8008DD50): its fall
+     * speed, world units a tick, grows by 8 a tick up to 500. */
+    uint8_t  bomb;
+    int16_t  bomb_vy;
+    /* WRR-10's mine (update 0x8008D0A4): flies at mine_speed (world units a
+     * tick, 200 losing 20 a tick) along yaw / pitch, then floats, bobbing
+     * +-5; `age` counts its ticks (armed after 10, gone at 200). */
+    uint8_t  mine;
+    int16_t  mine_speed, mine_bob, mine_bob_step;
+    /* An enemy AC's shot (piece 3, enemy-ac.md 12.1): `weapon` is a slot of
+     * the owning unit's record and the shot flies and hits as that record
+     * weapon's player weapon (acr_gen1_battle_shot_weapon). 0: any other. */
+    uint8_t  eac;
+    /* A mission's energy streak ({"streaks"}, m14 0x800A2564 -> spawner
+     * 0x8008ECD4): its speed, reach, attack and impact are its own
+     * (wave_speed, wave_range, attack, wave_impact); it leaves from high
+     * above the map, so it needs no arming past its owner's hull. */
+    uint8_t  streak;
 } acr_gen1_shot;
+
+/* What each shot that ended in shots_step ended on, for the effects (not in
+ * the match hash; nothing in the fight reads it). The effects used to guess
+ * it from where the shot was last drawn, and showed a hit on an AC standing
+ * beside the wall that had stopped the shot (user report, 2026-12-02). A
+ * ring: the newest ACR_GEN1_SHOT_ENDS, found by the shot's serial. */
+enum { ACR_GEN1_END_GONE = 1,                  /* out of range, a fuse, the open floor */
+       ACR_GEN1_END_HIT = 2,                   /* an AC or a unit: `on` (a fighter, or ACR_GEN1_UNIT(u)) */
+       ACR_GEN1_END_WALL = 3 };                /* the stage: x, y, z is where it met it */
+#define ACR_GEN1_SHOT_ENDS 64
+typedef struct acr_gen1_shot_end {
+    uint32_t serial;                           /* the shot's (0: empty) */
+    uint8_t  kind, on;
+    int32_t  x, y, z;                          /* 1/64 world units: the wall point, else where the step ended */
+} acr_gen1_shot_end;
 
 /* Splash damage (PP explosion update 0x80081E60 -> splash 0x8007FEC8;
  * ACG1PLUS docs/research/mapping/weapon-effects.md 2c). The blast is a
@@ -306,10 +453,14 @@ typedef struct acr_gen1_shot {
  * distance < this tick's scale / 4) takes one hit, at most one a blast,
  * shooter included (user, 2026-11-28). Damage and impact x (1 - (d / 2) /
  * (falloff / 4)): model shots attack / 8, impact / 4; timed shells their
- * full record. Big (#0): 15 ticks to 1,262; medium (#5): 10 ticks to 575. */
+ * full record. Big (#0): 15 ticks to 1,262; medium (#5): 10 ticks to 575.
+ * Missiles of flight kinds 2-7 end in #5 (kind 5, WM-AT: #18, 20 ticks to
+ * about 3,700) with attack / 8 and impact / 4 (MoA 0x800896A0). */
 #define ACR_GEN1_MAX_BLASTS 16
 typedef struct acr_gen1_blast {
     uint8_t  active, owner, life, energy, impact;
+    uint8_t  smoke, burn;                      /* from the shot's weapon: units hit smoke / burn */
+    uint8_t  rec, burst;                       /* explosion record (0, 5, 17, 18, 10); fireballs drawn (timed shells 3) */
     uint16_t attack;
     int32_t  x, y, z;                          /* 1/64 world units */
     int32_t  scale, growth, change, prev, falloff;
@@ -398,7 +549,14 @@ typedef struct acr_gen1_modern_tuning {
  *   acr_gen1_battle.c, "Units". */
 #define ACR_GEN1_MAX_UNITS 64
 #define ACR_GEN1_UNIT(u)   (ACR_GEN1_MAX_FIGHTERS + (u))
-enum { ACR_GEN1_BRAIN_NONE, ACR_GEN1_BRAIN_MT, ACR_GEN1_BRAIN_TURRET };
+enum { ACR_GEN1_BRAIN_NONE, ACR_GEN1_BRAIN_MT, ACR_GEN1_BRAIN_TURRET,
+       /* From a mission spec's unit kinds (acr_gen1_unit_set_kind; ACG1PLUS
+        * missions/moa/enemy-units.md 4 and 8): */
+       ACR_GEN1_BRAIN_MT_SHORT,   /* mt-short: the small drone MT (mission 0) */
+       ACR_GEN1_BRAIN_CANNON,     /* cannon-20000: a fixed gun (mission 15's tank guns) */
+       ACR_GEN1_BRAIN_LAUNCHER,   /* launcher: a fixed missile pod (mission 15) */
+       ACR_GEN1_BRAIN_FLYER,      /* heli-gun-bomb: mission 1's helicopter (enemy-units.md 8d) */
+       ACR_GEN1_BRAIN_EAC };      /* enemy-ac: a mission's enemy AC, played from its record (enemy-ac.md) */
 /* MT states (object +74; pairs a hit swaps: 1-6, 2-8, 3-7, 4-5). */
 enum { ACR_GEN1_UNIT_IDLE, ACR_GEN1_UNIT_AHEAD, ACR_GEN1_UNIT_AHEAD_L, ACR_GEN1_UNIT_AHEAD_R,
        ACR_GEN1_UNIT_LEFT, ACR_GEN1_UNIT_RIGHT, ACR_GEN1_UNIT_BACK, ACR_GEN1_UNIT_BACK_L,
@@ -408,7 +566,7 @@ enum { ACR_GEN1_UNIT_IDLE, ACR_GEN1_UNIT_AHEAD, ACR_GEN1_UNIT_AHEAD_L, ACR_GEN1_
 #define ACR_GEN1_UNIT_FAR       2500    /* decision distances (game's measure, see .c) */
 #define ACR_GEN1_UNIT_NEAR      1000
 #define ACR_GEN1_UNIT_DOWN_TICKS 20     /* a destroyed unit stays this long (the explosion) */
-#define ACR_GEN1_UNIT_ANIMS     32      /* animations a unit's motion set may have */
+#define ACR_GEN1_UNIT_ANIMS     64      /* animations a unit's motion set may have (enemy ACs use up to 0x38) */
 
 typedef struct acr_gen1_unit {
     uint8_t  active;                           /* in the fight (0: dormant, drawn only) */
@@ -422,15 +580,69 @@ typedef struct acr_gen1_unit {
     uint16_t half, height;                     /* body box */
     int8_t   energy_n;                         /* energy defence nibble */
     uint16_t attack;                           /* its gun's attack, 0 = unarmed */
+    uint8_t  impact;                           /* its shots' impact (placement +0x1C; 0 = none) */
     uint8_t  state, state_ticks;               /* MT state and ticks left in it */
+    uint8_t  think_off;                        /* the light MT's +0x4B is not 1: it doesn't decide (the disc never clears it; tests hold a state with it) */
     uint8_t  burst, cooldown;                  /* +71 / +72 */
     int16_t  gun_yaw, gun_pitch;               /* +126 / +128: the gun off the facing */
     uint8_t  side;                             /* muzzle alternates (+272 ^ 2) */
     uint8_t  down;                             /* ticks since destroyed, 0 = alive */
+    uint8_t  quiet;                            /* it was removed, not blown up: no explosion (mission 2's drone with no floor under it) */
     int8_t   target;                           /* fighter it aims at, -1 none */
     uint8_t  hit_flash;                        /* ticks of the hit blink */
     uint8_t  record;                           /* its chunk 13 record (the script's name for it), 0 = none */
     uint8_t  wait;                             /* ACR_GEN1_WAIT_*: waiting for the map's script (active 0) */
+    /* The placement (objects.toml): its object type (= handler), map
+     * section (disc +0x0E) and flags (+0x10). */
+    uint8_t  type;
+    int16_t  section;
+    uint16_t pflags;
+    /* Placement words 15 and 16 (disc +0x1E, +0x20), which the engine
+     * copies to object +0x104 / +0x106 (0x8007EC18): per kind. arg: the
+     * light MT's shot (low byte 2 = solid, else energy), turret-b's range
+     * (m8 8,000, m10 5,000). arg2: the map point or placement a destroyed
+     * gun turns into its wreck (m15, m1). */
+    uint16_t arg, arg2;
+    /* Where the placement put it (a respawning placement, flag 0x10, comes
+     * back there: the engine doesn't write a respawner's place back to its
+     * record, 0x8007ED80). Set when a spec mission starts. */
+    int32_t  home_x, home_y, home_z;
+    uint16_t home_yaw;
+    /* Spec missions: the unit kind (ACR_GEN1_KIND_*), the rule it plays
+     * (acr_gen1_unit_set_kind), ticks since it was made, a wreck that keeps
+     * smoking (drawn by the platform). */
+    uint8_t  kind, rule, smoke;
+    /* Flyers (kind_heli; m1 type 1, handler 0x800A2D20): velocity (object
+     * +0xD4 / +0xD6 / +0xD8, 1/64 units a tick; y down), the goal's height
+     * offset from its target (+0xEE; goal_x / goal_z hold the rest), the
+     * counter the gun and the drop share (+0x47), the drop armed (+0x110)
+     * and its countdown (+0x114). */
+    int16_t  fvx, fvy, fvz;
+    int16_t  goal_y;
+    uint8_t  shared, drop_on, drop_ticks;
+    /* flyer-indoor (kind_flyer_indoor; m10 handler 0x800A2D1C): its mode
+     * (+0x110: 0 gun, 1 energy) and the mode clock (+0x114). */
+    uint8_t  fl_mode, fl_clock;
+    /* The placement's second attack pair (disc +0x1A, and +0x1D: object
+     * +0x1E / +0x21 through its record): mission 1's bombs. */
+    uint16_t attack2;
+    uint8_t  impact2;
+    /* An aim marker (ACR_GEN1_KIND_AIM_MARKER): no body. Units' pickers can
+     * choose it; shots, blasts, blades, locks, bodies and the radar pass it. */
+    uint8_t  ghost;
+    /* Frozen by its mission ({"freeze": [n]}; m14's 0x800A24F4 clears the
+     * object's five routines, +0x54 .. +0x64): it no longer thinks, moves,
+     * turns or fires; it can still be hit. */
+    uint8_t  frozen;
+    /* Smoke and burn from hits (ACR_GEN1_UNIT_BURN_SHIFT): steps of smoke
+     * left (+0x3A), burn steps left (+0x3C) and AP lost each (+0x3E). */
+    uint16_t smoke_steps, burn_steps, burn_ap;
+    uint16_t age;
+    uint16_t timer;                            /* kind rules: the wait before the next shot / volley */
+    uint8_t  los, los_timer;                   /* line of sight as last checked, ticks to the next check */
+    uint8_t  cmd;                              /* mt-short: its command (1-8 directions, 0 stand) */
+    int32_t  speed;                            /* mt-short: 1/64 units a tick */
+    int32_t  goal_x, goal_z;                   /* mt-short: its goal's offset from its target (1/64 units) */
     /* Root motion (chunk 12's motion set, stages/MM/motion-HH.toml): an MT
      * walks by its animations' tracks, ACR_GEN1_UNIT_ANIMS of them (entries
      * may be NULL). NULL: the stand-in speeds in acr_gen1_battle.c. */
@@ -438,6 +650,46 @@ typedef struct acr_gen1_unit {
     uint8_t  anim;                             /* the animation it plays (+0x6C), 0 = none / idle */
     uint16_t anim_frame, span_left;
     acr_gen1_stepper step[2];                  /* x and z of the key span it is in */
+    /* Enemy ACs (ACR_GEN1_BRAIN_EAC; ACG1PLUS enemy-ac.md 4, 5, 12.6): its
+     * record (object +0x110), the mode (+0x4B), near table (+0x13E), move
+     * set (+0x138) and weapon held (+0x13A), the clocks they were picked
+     * at (+0x4C, +0x132, +0x134; refreshes, acr_gen1_battle.c eac_now),
+     * airborne (+0x46 = 0xC0), the height goal (absolute, world units, y
+     * down) and how it was given (+0xF4: 0 beside the target, 4 a height),
+     * ticks of the crouch before a lift-off. cmd is its command (+0x4A),
+     * fvx / fvy / fvz its speed (+0xD4..), anim its animation (+0x6C). */
+    const struct acr_gen1_eac *eac;
+    uint8_t  eac_mode, eac_near, eac_set, eac_weapon, eac_air, eac_goal_kind, eac_crouch;
+    uint16_t eac_mode_t, eac_set_t, eac_weapon_t;
+    int32_t  eac_goal_y;
+    /* Its weapons (enemy-ac.md 12.2; acr_gen1_battle.c "enemy-ac weapons"):
+     * eac_weapon above is the one the think wants (+0x13A), eac_held the
+     * one it holds (+0x139, swapped when no wait runs), shots left in the
+     * burst or missiles left in the salvo (+0x47), the wait (+0x48), the
+     * lock counter and locks (+0x13B / +0x13C), ticks left of the fire
+     * animation (+0x6D), and where it aims (the arm angles +0x7E / +0x82,
+     * as a yaw / pitch off its facing; presentation). */
+    uint8_t  eac_held, eac_shots, eac_wait, eac_lock_t, eac_locks, eac_fire_t;
+    int16_t  eac_aim_yaw, eac_aim_pitch;
+    /* Being hit (enemy-ac.md 7, 12.9; acr_gen1_battle.c eac_hurt): the hit
+     * state it is in (+0x45: 0x80 knocked back on the ground, 0x81 in the
+     * air, 0 none), ticks left of the hit animation (it ends the state),
+     * and the stun counter (+0xDA: in the air no turning and no climbing
+     * while it runs). Commands issued meanwhile wait in cmd. */
+    uint8_t  eac_hit, eac_hit_t, eac_stun;
+    /* Bipeds (legs class 0, piece 5; acr_gen1_battle.c "enemy-ac bipeds"):
+     * boosting (+0x46 = 0xB0) and the landing it is busy with (+0x45 0x60
+     * / 0x61 with +0x36 bit 0x10; 0 none). */
+    uint8_t  eac_boost, eac_land, eac_stand_plays;
+    /* Waypoints (enemy-ac.md 6; "enemy-ac waypoints"): the group its
+     * handler gave it (+0x106, 0 none), the height range it flies at
+     * (+0x104) and whether that is over its own floor (+0x107), the goal
+     * point (+0x12C) and the waypoint it heads for (+0x12E), -1 none. A
+     * command toward a waypoint is goal kind 6: goal_x / goal_z (1/64,
+     * engine axes) and eac_goal_y are then the point itself. */
+    uint8_t  eac_wp_group, eac_from_floor;
+    uint16_t eac_fly;
+    int16_t  eac_goal_pt, eac_wp;
 } acr_gen1_unit;
 
 typedef struct acr_gen1_battle {
@@ -448,6 +700,8 @@ typedef struct acr_gen1_battle {
     uint8_t targeted;                          /* targets picked at least once (set by retarget) */
     acr_gen1_shot shot[ACR_GEN1_MAX_SHOTS];
     uint32_t shot_serial;                      /* last serial handed to a shot */
+    acr_gen1_shot_end shot_end[ACR_GEN1_SHOT_ENDS];
+    uint32_t shot_ends;                        /* how many were ever written (the ring's next slot) */
     acr_gen1_blast blast[ACR_GEN1_MAX_BLASTS];
     uint16_t step_ms;                          /* length of a step, for times in ms */
     /* Shots fly at the original's speed per second whatever the step rate:
@@ -469,6 +723,20 @@ typedef struct acr_gen1_battle {
      * they are, shots and missiles still fly, but nothing does damage any
      * more (a missile landing after the win, an MT still firing). */
     uint8_t over;
+    /* Gen 1 ticks the units have run (not while a mission's start holds
+     * the fight): picks whose think it is (one slot of 16 a tick). */
+    uint32_t tick_count;
+    /* The map's enemy-AC records (stages/MM/enemy-acs.toml, read by the
+     * platform with acr_gen1_eac_parse); a unit of kind enemy-ac plays the
+     * one of its object type. NULL / 0: none (enemy-ac units then keep the
+     * brain the platform gave them). */
+    const struct acr_gen1_eac *eac;
+    uint8_t eacs;
+    /* Each record weapon as the player weapon whose shot it fires, the
+     * record's own hit on it (acr_gen1_eac_shot_weapon): eacs x
+     * ACR_GEN1_EAC_WEAPONS, record r's slot k at [r x 3 + k]. NULL: enemy
+     * ACs hold their fire (an import without the parts). */
+    const acr_gen1_weapon *eac_w;
 } acr_gen1_battle;
 
 typedef struct acr_gen1_actions {
@@ -559,6 +827,14 @@ typedef struct acr_gen1_actions {
 #define ACR_GEN1_AIR_SLASH_TURN_X   4
 #define ACR_GEN1_AIR_SLASH_ATTACK_X 3
 #define ACR_GEN1_AIR_SLASH_HIT_TICK 6     /* and 7 */
+/* Air slash reach (ACG1PLUS blade.md 6b, 2026-11-30, posed from the game's
+ * own skeleton): 260 from the AC's centre on steps 6-7, whatever the
+ * blade's range; it whiffs unless the dash has brought the AC that close.
+ * The game assumes the dash matched heights; we test the height too:
+ * the target's middle within ACR_GEN1_AIR_SLASH_HIGH of ours (a guess:
+ * about a hit cylinder's height). */
+#define ACR_GEN1_AIR_SLASH_REACH    260
+#define ACR_GEN1_AIR_SLASH_HIGH     225
 #define ACR_GEN1_AIR_SLASH_SOUND_TICK 5
 #define ACR_GEN1_AIR_SLASH_FALL     256
 #define ACR_GEN1_AIR_SLASH_FALL_MAX 9600
@@ -576,14 +852,25 @@ extern const int16_t acr_gen1_blade_lunge[ACR_GEN1_BLADE_STEPS];
  * - type 4 (LS-1000W) always fires, with the blade's own hit record, and
  *   its swing has no melee hit at all.
  * Shots (table 0x80092C20): kind 7 (types 0-2) and 11 (type 4) fly 360 a
- * tick for 3,600; kind 6 (MOONLIGHT) 600 a tick for 10,000. */
+ * tick for 3,600; kind 6 (MOONLIGHT) 600 a tick for 10,000.
+ * Ends (C update 0x8008E1B0, read 2026-12-03): on an AC or a surface the
+ * wave bursts like any model shot (0x8008C50C), explosion record C +0x17:
+ * 0 (the big one) for records 7 and 11, 17 for MOONLIGHT (record 6: #5's
+ * timings, the blue sphere, model 61), carrying attack / 8 and impact / 4
+ * of the wave's hit record. Out of range it just goes. The blast hurts
+ * whoever it reaches, the swinging AC included: the spawner is passed no
+ * owner (0x8008E34C), as for every model shot (owner, 2026-12-03). */
 #define ACR_GEN1_WAVE_TICK 7
 #define ACR_GEN1_SHOW_SWING 56      /* the swing's animation */
 
 /* Missile interceptor (VS 0x800829E4): each tick, chance core +0x34 / 128
- * to look for an enemy missile within 5,000 and +- core +0x35 x 4 of the
- * facing; a find starts a 15-tick burst, and each shot of it (odd ticks)
- * has a 1 in 32 chance to destroy that missile. */
+ * to look for an enemy missile within 5,000 of the core's interceptor point
+ * (level distance; +-5,000 up or down) and +- core +0x35 x 4 of the facing
+ * sideways and of the view tilt up / down; while the counter AC +0x118 is
+ * odd it looks every tick. A find sets the counter to 15 if it was 0 and
+ * shoots: 1 in 32 destroys the missile (a red line to it), else a red line
+ * 5,000 long toward it, off by up to 16 each way. Every look counts it down
+ * (past 0 too: a 32-bit counter, as the game's). */
 #define ACR_GEN1_INTERCEPT_RANGE 5000
 #define ACR_GEN1_INTERCEPT_BURST 15
 
@@ -594,6 +881,9 @@ uint8_t acr_gen1_damage_factor(uint32_t defense, int energy, int screen);
 int32_t acr_gen1_hit_ap(uint16_t attack, uint8_t factor);
 /* Knockback level of a hit (VS 0x80079AA4): impact x 256 / (stability x 25 / 4), 0..5. */
 int acr_gen1_knockback_level(uint16_t impact, uint8_t stability);
+/* An enemy AC's hit level (missions engine 0x8007B354): impact x 256 /
+ * (its full AP x 4, kept in 16 bits), 0..5 (enemy-ac.md 12.9). */
+int acr_gen1_eac_hit_level(uint8_t impact, int32_t ap);
 
 /* Hit stagger (VS hit callback 0x80082430 / 0x80082500, read 2026-11-26;
  * ACG1PLUS docs/research/weapon-map.md section 5 and mapping/feel-diff.md
@@ -620,6 +910,8 @@ int acr_gen1_knockback_level(uint16_t impact, uint8_t stability);
 /* One step; in[] and act[] hold one entry per fighter. */
 void acr_gen1_battle_step(acr_gen1_battle *b, const acr_gen1_input in[], const acr_gen1_actions act[]);
 
+/* The battle's own random numbers, 0..32767 (b->rng; rollback carries it). */
+int32_t acr_gen1_battle_rand(acr_gen1_battle *b);
 /* Fighters in the fight (count, or 2). */
 int acr_gen1_battle_fighters(const acr_gen1_battle *b);
 /* Fighter i's team: its team field, or i in the old two-AC fight. */
@@ -630,11 +922,32 @@ int acr_gen1_battle_target(const acr_gen1_battle *b, int i);
 int acr_gen1_battle_target_any(const acr_gen1_battle *b, int i);
 /* Where target t (fighter or unit) is: its middle in world units (y down),
  * its height; 0 when there is no such target. */
+/* Missile locks (2026-12-01): how many of fighter i's locks are on target t,
+ * and the target its lock cursor is heading for (-1: none, the diamond is
+ * hidden - after a lock it goes back to the sight's centre and vanishes, as
+ * in the game). */
+int acr_gen1_battle_locks_on(const acr_gen1_battle *b, int i, int t);
+int acr_gen1_battle_seek(const acr_gen1_battle *b, int i);
 int acr_gen1_battle_target_at(const acr_gen1_battle *b, int t, int32_t mid[3], int32_t *height);
+/* What the shot with this serial ended on (NULL: still flying, ended some
+ * other way - shot down, burnt out, split - or too long ago). */
+const acr_gen1_shot_end *acr_gen1_battle_shot_end(const acr_gen1_battle *b, uint32_t serial);
 
 /* Units. Adds one (its fields set as the header says; state, gun and the
  * like start at 0); returns its number or -1 when full. */
 int acr_gen1_battle_add_unit(acr_gen1_battle *b, const acr_gen1_unit *u);
+/* Unit u plays kind `kind` (ACR_GEN1_KIND_*) of mission `slot`: sets its
+ * brain and rule. */
+void acr_gen1_unit_set_kind(acr_gen1_battle *b, int u, int slot, int kind);
+/* A mission's streak (m14's security system, 0x800A2564): one shot from
+ * `from` (game axes, world units) straight at fighter `at` (the game: its
+ * feet; ACR: half its height up, a stand-in for ACR's hit test),
+ * `speed` world units a tick, ending after `reach`; attack `attack`
+ * (solid), impact `impact`. The game's has no owner (spawner argument 0);
+ * ACR's shots need one, so unit `owner` stands in (its own side's units
+ * are then passed: a stand-in, owner decision 2026-12-03). */
+void acr_gen1_battle_streak(acr_gen1_battle *b, int owner, const int32_t from[3], int at,
+                            int32_t speed, int32_t reach, uint16_t attack, uint8_t impact);
 /* Damage a unit takes from a hit (0x8007AEA4). */
 int32_t acr_gen1_unit_damage(uint16_t attack, int energy, int8_t n);
 /* Picks every fighter's target now (the step does this itself; call it
@@ -651,6 +964,22 @@ void acr_gen1_stand_up(acr_gen1_battle *b, acr_gen1_fighter *f);
 /* Does fighter i's sight see its target for weapon w: inside the outer
  * lock box and the FCS range (lock record +0x16 bit 1)? */
 int acr_gen1_in_lock_box(const acr_gen1_battle *b, int i, const acr_gen1_weapon *w);
+/* The same for any target t (an enemy fighter or ACR_GEN1_UNIT id): each
+ * enemy in the box gets its own marker (missiles, 2026-12-01). */
+int acr_gen1_in_lock_box_of(const acr_gen1_battle *b, int i, int t, const acr_gen1_weapon *w);
+
+/* For the computer pilots (2026-12-04): would the shots of fighter i's
+ * current weapon, fired now, meet the stage before they reach its target?
+ * Each shot of a trigger is walked from where it would start (the weapon's
+ * own barrels, both sides of a paired or alternating weapon, a missile's
+ * tube) the way it would fly: a locked gun along the lock's aim (the lead
+ * point), an unlocked one, rockets and timed shells along the facing, a
+ * missile straight at the target; as far as the target is, less its hit
+ * cylinder. 1 when any of them meets the stage. 0 with no stage, no living
+ * target, and for what isn't judged: the blade, mines, falling bombs and
+ * missiles that leave straight up. Reads the fight only (no random numbers,
+ * nothing changed), so asking never alters a match. */
+int acr_gen1_battle_shot_blocked(const acr_gen1_battle *b, int i);
 
 /* What fighter i aims with (presentation only), as the game's fire routines
  * set it every tick (VS 0x80080DF4, 0x800800E4): returns the selected
@@ -660,6 +989,32 @@ int acr_gen1_in_lock_box(const acr_gen1_battle *b, int i, const acr_gen1_weapon 
  * angle off the facing (+ = to the right) while in the box, else 0.
  * Straight-firing weapons (rockets) follow the tilt only. */
 int acr_gen1_aim(const acr_gen1_battle *b, int i, int16_t aim[3]);
+
+/* The aiming guide: the manual-aim reticle of rockets and the other weapons
+ * with sight bit 1 (Phantasma VS HUD sight 0x8004FC6C, Master of Arena
+ * 0x800576E0; ACG1PLUS docs/research/mapping/manual-reticle.md). Three
+ * short dashes, GUIDE_HALF either side, GUIDE_GAP apart along the way the
+ * shot will go, that march outward GUIDE_STEP a tick and start over every
+ * 4 ticks (the dash nearest the AC is GUIDE_START + GUIDE_STEP x step out).
+ * - With a target in the weapon's lock box (energy cannons, weapon arms)
+ *   they run toward the target's middle, from GUIDE_START out along the
+ *   level facing.
+ * - Otherwise, and always for straight-firing weapons (rockets clear the
+ *   lock every tick, VS 0x80078CF8), straight down the facing at the view
+ *   tilt: where an unlocked shot goes.
+ * Returns 0 when the selected weapon has no guide (missiles never get one)
+ * or is stowed. dash[k][0] / [1] = the ends of dash k (k = 0 nearest), in
+ * world units from the AC's position (y + down, as the battle); step 1-4. */
+#define ACR_GEN1_GUIDE_HALF  150
+#define ACR_GEN1_GUIDE_GAP   2048
+#define ACR_GEN1_GUIDE_STEP  1024
+#define ACR_GEN1_GUIDE_START 1024
+typedef struct acr_gen1_guide {
+    int32_t dash[3][2][3];
+    uint8_t step;
+    uint8_t on_target;
+} acr_gen1_guide;
+int acr_gen1_aim_guide(const acr_gen1_battle *b, int i, acr_gen1_guide *g);
 
 /* The chase camera's swing (VS 0x8008774C, once a tick): its pitch / yaw
  * offsets turn toward
@@ -686,5 +1041,18 @@ int acr_gen1_battle_out_of_area(const acr_gen1_battle *b, int i);
  * whose ACs are all down loses, both teams down is a draw; out of area
  * counts as down. Time up: the higher total AP wins, equal is a draw. */
 int acr_gen1_battle_result(const acr_gen1_battle *b, int time_up);
+
+/* An enemy AC's record weapon as a weapon the battle can fire (enemy-ac.md
+ * 12.1): the player weapon `part` whose shot it is (look, speed, spread,
+ * pellets, missile flight; the platform reads it from the part file), with
+ * the record's own attack, impact and hit flags (0x20 energy, 0x40 smoke,
+ * 0x80 burn), no ammunition, and the range the record hands the shot: a
+ * gun's range + 400 (0x800A54BC), a cannon's own (0x800A4FC8). */
+struct acr_gen1_eac_weapon;
+void acr_gen1_eac_shot_weapon(const struct acr_gen1_eac_weapon *rw, const acr_gen1_weapon *part, acr_gen1_weapon *out);
+
+/* The weapon a shot flies and hits as: a fighter's, an enemy AC's record
+ * weapon (acr_gen1_shot.eac), or NULL (a plain unit shot, a blade wave). */
+const acr_gen1_weapon *acr_gen1_battle_shot_weapon(const acr_gen1_battle *b, const acr_gen1_shot *s);
 
 #endif

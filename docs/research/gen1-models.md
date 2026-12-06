@@ -45,6 +45,17 @@ No blade model was seen yet (`WEL_T` holds 5 blade textures). The second
 piece of every back unit is a single repeated point (likely a muzzle or
 launch point).
 
+**Each set has its own copy of every back unit** (found 2026-12-01). The copies
+differ by skeleton: the four-legged and caterpillar sets (e.g. 1-3, 6, 42, 43)
+model the cannons lying forward over the shoulder, the two-legged sets have them
+standing up. The owner's MoA clips agree: a quad's or tank's grenade launcher
+sits level, pointing forward, until it's selected, then tilts up with the aim
+(aim tables 3 / 4, rest 0 on these sets). Grouping all 72 sets by their back-unit
+copies gives 8 kinds (sets 55-71 hold none). `acr-import` writes the first
+set's copy as the default and every different copy to `set-NN/` beside it, with
+`variant_NN = "set-MM"` lines in `part.toml` for each set that uses it; the game
+loads the copy of the AC's own set.
+
 ### Texture entries
 
 `CORE_T`, `HEAD_T`, `ARMS_T`, `LEG_T` hold 16 versions of each part:
@@ -390,10 +401,23 @@ rotation (`0x80059AB4`); the old table's joints lose 0x20 with their
 parent's angles taken off (`0x800599AC`) and ease back into the
 animation. Aimed joints skip the cross-fade (`0x80059C88`: flags 0x50).
 
-Not done: the second layer (firing poses, table `b`, AC +0x6D), the
+The second layer (firing poses, table `b`, AC +0x6D): done 2026-12-03, `docs/feel/animations.md` "Firing layer". Not done: the
 state check that skips aiming (AC +0x45 = 0x20 / 0x21; the engine skips
 it during a blade swing), the game's lock angles (lock record +0x18 /
 +0x1A; the engine aims at the target's position).
+
+### Garage pose and the cannon tilt (2026-12-02)
+
+- **Garage AC** (menu module, FDAT 206): built from the menu models (MENU_TMD, slots 3-14: core 4, legs 6, arms 5,
+  head 3, booster 14, back units 9 / 10, hand 7, ...) by `0x80081248`, each placed by `0x80081550(.., slot, legs
+  object, parent)`. The legs object's part (+0x80 = index 0xB) decides: legs id 21 and up and a back unit 28..51
+  other than 47 get rotation x = 512 (object +0x44). The menu back models stand upright, so that is a 45 degree
+  forward lean on quads and tanks only. ACR: `demo_model_garage_pose`.
+- **Selected cannon tilt checked**: at a level aim the clamp is inside its range (parent angles 0, also kneeling:
+  z -170 only), so the pivot sits at its table rest: biped 1024, quad / tank 0, both level forward. Aim range on x
+  is -681..454 around that, weight 3416 / 3076: up to about 50 degrees up (plus the waist, about 60 in all) and
+  30 down. Near-vertical frames in play are a full look up or the deploy swing (barrel -2048 to 0 through upright).
+  The earlier note "joint 39 clamps to min at level aim" did not hold in a fresh check.
 
 ## Camera swing and the FCS box (2026-11-19)
 

@@ -1,0 +1,582 @@
+{
+ "format": "acg1-mission-spec/1",
+ "game": "moa",
+ "slot": 18,
+ "name": "Enter Factory",
+ "detail": "full",
+ "data": "moa-m18.json",
+ "module": {
+  "every_tick": "0x800A2628",
+  "init": "0x800A2550: 0x800A2550-0x800A2618: builds one box from point 0 (point record 0x801E49D8): low = centre + signed byte +0x22/+0x23/+0x24 x 256, high = centre + +0x25/+0x26/+0x27 x 256, kept at 0x800A86D4 (low x, y, z at +0/+2/+4, high at +8/+0xA/+0xC), as m10's init does. From the data: x -6,922..-4,618, y -8,746..-7,466, z 1,228..3,532 (section 33). The hook tests the player (object 0 +0x08/+0x0A/+0x0C, 0x801E7250..) strictly inside. Then 0x8005CCF0(0x170, 0x40, 0x10, 0x40, 0, 1, 1): a screen rectangle record (the fade's, `guess` from the hook writing the fade colour)",
+  "event": "0x800A2620 (stub)",
+  "results": "0x800A2548 (stub)",
+  "on_destroy": "0x800A2548 (stub)",
+  "map_setup": "0x800A2548 (stub)",
+  "note": "Module header 0x800A0DD0 (chat 4t): type 1's handler at +0x24 (0x800A1578); section types 0-2 at +0x60/+0x64/+0x68 (0x800A1CAC doors, 0x800A21B0 lifts, 0x800A2248 lift buttons); point type 0 at +0xA0 (0x800A2404). The module's own code is 0x800A1578-0x800A2A47, the shared enemy-AC library from 0x800A2A48 (enemy-ac.md table, row 18). The door code 0x800A1630-0x800A1CAB is m10's 0x800A3328 instruction for instruction (cmpfn.py, 415 instructions); 0x800A15D0 (type 1's set-up plus +0x106 = 4) is referenced by nothing in the module. State words (file values): 0x800A8644 1 (radio stage), 0x800A8648 -1 (radio clock), 0x800A864C 0 (line counter), 0x800A8650 0 (door 68 done), 0x800A8654 0 (lift 96 done), 0x800A8658 -1 (fade / end counter), 0x800A865C 0 (ACs down)"
+ },
+ "player": {
+  "start": {
+   "placement": 0,
+   "src": "guess"
+  }
+ },
+ "units": [
+  {
+   "type": 1,
+   "kind": "enemy-ac",
+   "role": "enemy",
+   "rules": "enemy-ac.md",
+   "note": "placements 4 and 5 (AP 17,000, flag 0x40: made by event door68) and 7 (AP 15,000, flag 0x200, section 20: made when its section becomes active, spec §3.3; nothing in the module reads it, so it is optional). Handler 0x800A1578: team word 0x102 (+0x36), record 0x800A80F4 (+0x110), set-up 0x800A80A8, per tick +0x60 = 0x800A62AC, animation 0 (0x80054AC8): the library's (row 18). It writes nothing to +0x104..+0x107, so they keep the placement's bytes (disc +0x1E..+0x21, all 0 on all three): no waypoints, height from the target. Type 1's parameter words are 206, 208, 64",
+   "brain": "0x800A80F4",
+   "ac": {
+    "record_offset": "0x7324",
+    "model": 206,
+    "team": 2,
+    "team_word": "0x102",
+    "state": "biped",
+    "waypoint_group": 0,
+    "fly_height_range": 0,
+    "fly_height_from": "target height",
+    "src": "code (0x800A1578) + enemy-ac.md"
+   }
+  }
+ ],
+ "gimmicks": [
+  {
+   "section": 68,
+   "kind": "door",
+   "src": "code+data",
+   "note": "one of the four panels (68-71, z 18,285..18,465) of the big door before the AC hall. The hook reads its controller's state byte (section 68 +0x2C -> +0x10, 0x801D0BDC): not 0 starts event door68. Cutscene 0 sends it command 1 (unlock, open for good) at its tick 0 and command 2 (close) at 305"
+  },
+  {
+   "sections": [
+    92,
+    93
+   ],
+   "kind": "door",
+   "src": "code+data",
+   "note": "opened for good by command 0x8201 (the controller's message routine +4, called with 0x8201 and 0) once both ACs are down and the radio is idle (event open_92_93)"
+  },
+  {
+   "section": 96,
+   "kind": "lift",
+   "src": "code+data",
+   "note": "section handler 1 (lift; ACR's lift rule was read on this map, tick 0x800A1F44). The hook reads its state byte (0x801D12DC -> +0x10): 1 starts event lift96, the way to the win"
+  },
+  {
+   "section": 58,
+   "kind": "lift",
+   "src": "data",
+   "note": "section handler 1; not read by the module's hook"
+  },
+  {
+   "section": 99,
+   "kind": "lift_button",
+   "src": "data",
+   "note": "section handler 2; its one parameter word is 78 (`?`: no section 78 has a handler on this map)"
+  },
+  {
+   "note": "36 doors, 2 lifts, 1 lift button in all (section handlers 0 / 1 / 2)"
+  }
+ ],
+ "points": [
+  {
+   "point": 0,
+   "role": "zone",
+   "src": "code+data",
+   "note": "class 248, section 33 (box 0x800A86D4, see init); event core_zone. Its event word (kind 251) is not read: the module has no handler for its point type (1)"
+  },
+  {
+   "point": 1,
+   "role": "none",
+   "src": "code+data",
+   "note": "class 248, section 57; nothing in the module reads it (no handler for type 1, the init builds only point 0's box)"
+  },
+  {
+   "points": [
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9
+   ],
+   "role": "none",
+   "src": "code+data",
+   "note": "class 0x2F (sections 33 and 37), point type 0: handler 0x800A2404, used 0x800A2280, helper 0x800A23C0 = m8's pickup code (0x800A1CB0 / 0x800A1B2C / 0x800A1C6C, cmpfn.py: same). Their events are kind 0 and the dispatcher 0x80090934 does nothing for kind 0 (0x80090954-0x80090968: kinds 1-10 only, returns 1), and +0x28 is 0 so they are never removed: touching them does nothing"
+  },
+  {
+   "point": 10,
+   "role": "cutscene",
+   "src": "code+data",
+   "note": "class 253 (-5,632, -2,500, 18,750), section 73, just past door 68: cutscene 0 puts the player there"
+  },
+  {
+   "points": [
+    17,
+    18,
+    19,
+    20,
+    21,
+    22,
+    23
+   ],
+   "role": "cutscene",
+   "src": "code+data",
+   "note": "class 253: cutscene 0's camera points (17-23) and the first look-at point (19)"
+  },
+  {
+   "points": [
+    11,
+    12,
+    13,
+    14,
+    15,
+    16
+   ],
+   "role": "none",
+   "src": "data",
+   "note": "class 253; used by neither the module nor cutscene 0"
+  }
+ ],
+ "objectives": [
+  {
+   "id": "acs",
+   "text": "Destroy the two ACs",
+   "done_when": {
+    "after_event": "acs_down"
+   }
+  },
+  {
+   "id": "core",
+   "text": "Reach the innermost sector of the Factory",
+   "done_when": {
+    "after_event": "lift96"
+   }
+  }
+ ],
+ "fail": [],
+ "events": [
+  {
+   "id": "start",
+   "when": {
+    "ticks_after_load": 0
+   },
+   "src": "code",
+   "do": [
+    {
+     "note": "engine start sequence (spec §3.1), called every pass from 0x800A2664"
+    }
+   ],
+   "note": "The hook runs only while M+0x0C (0x800A0DBC) has none of 0x381 and the player's AP (0x801E73B0) is not 0"
+  },
+  {
+   "id": "core_zone",
+   "when": {
+    "all": [
+     {
+      "player_in_box": {
+       "point": 0
+      }
+     },
+     {
+      "not": {
+       "after_event": "door68"
+      }
+     }
+    ]
+   },
+   "once": true,
+   "src": "code",
+   "do": [],
+   "note": "0x800A2698-0x800A273C: while the radio stage 0x800A8644 is 1 and the player is strictly inside point 0's box, the stage becomes 2 and the line counter 0x800A864C 0. Tested before the clock on the same pass"
+  },
+  {
+   "id": "control",
+   "when": {
+    "ticks_after_control": 0
+   },
+   "once": true,
+   "src": "code",
+   "do": [],
+   "note": "0x800A266C-0x800A2690: on the release pass (M+0x12 = 0, m12 spec) while the clock 0x800A8648 is -1 it becomes 140; it loses 1 that pass and each pass after (0x800A2740-0x800A2758). Each time it reaches 0 it is set to 140 again (0x800A27D8), so it runs out 139 passes after control and every 140 after that, for good"
+  },
+  {
+   "id": "line105",
+   "when": {
+    "all": [
+     {
+      "every": {
+       "after_event": "control",
+       "first": 139,
+       "ticks": 140
+      }
+     },
+     {
+      "not": {
+       "after_event": "core_zone"
+      }
+     },
+     {
+      "not": {
+       "after_event": "door68"
+      }
+     }
+    ]
+   },
+   "once": true,
+   "src": "code",
+   "do": [
+    {
+     "message": 105
+    }
+   ],
+   "note": "0x800A275C-0x800A27D0: when the clock runs out with stage 1 and the counter under 2: line 105 + counter, counter + 1. (an unknown voice asks why they are all here)"
+  },
+  {
+   "id": "line106",
+   "when": {
+    "all": [
+     {
+      "every": {
+       "after_event": "line105",
+       "first": 140,
+       "ticks": 140
+      }
+     },
+     {
+      "not": {
+       "after_event": "core_zone"
+      }
+     },
+     {
+      "not": {
+       "after_event": "door68"
+      }
+     }
+    ]
+   },
+   "once": true,
+   "src": "code",
+   "do": [
+    {
+     "message": 106
+    }
+   ],
+   "note": "the next run-out in stage 1. (the voice asks why they keep interfering) Then nothing more in stage 1 (counter 2)"
+  },
+  {
+   "id": "line107",
+   "when": {
+    "all": [
+     {
+      "after_event": "core_zone"
+     },
+     {
+      "every": {
+       "after_event": "control",
+       "first": 139,
+       "ticks": 140
+      }
+     },
+     {
+      "not": {
+       "after_event": "door68"
+      }
+     }
+    ]
+   },
+   "once": true,
+   "src": "code",
+   "do": [
+    {
+     "message": 107
+    }
+   ],
+   "note": "0x800A2794-0x800A27D0: when the clock runs out with stage 2 and the counter under 4: line 107 + counter. The first run-out after entering the box (1-140 ticks, by the clock's phase). (the voice lists the Corporation, the ACs, the Ravens and Nest)"
+  },
+  {
+   "id": "line108",
+   "when": {
+    "all": [
+     {
+      "every": {
+       "after_event": "line107",
+       "first": 140,
+       "ticks": 140
+      }
+     },
+     {
+      "not": {
+       "after_event": "door68"
+      }
+     }
+    ]
+   },
+   "once": true,
+   "src": "code",
+   "do": [
+    {
+     "message": 108
+    }
+   ],
+   "note": "(the voice says it made all of them)"
+  },
+  {
+   "id": "line109",
+   "when": {
+    "all": [
+     {
+      "every": {
+       "after_event": "line108",
+       "first": 140,
+       "ticks": 140
+      }
+     },
+     {
+      "not": {
+       "after_event": "door68"
+      }
+     }
+    ]
+   },
+   "once": true,
+   "src": "code",
+   "do": [
+    {
+     "message": 109
+    }
+   ],
+   "note": "(the voice gives its purpose: remaking the world and mankind)"
+  },
+  {
+   "id": "line110",
+   "when": {
+    "all": [
+     {
+      "every": {
+       "after_event": "line109",
+       "first": 140,
+       "ticks": 140
+      }
+     },
+     {
+      "not": {
+       "after_event": "door68"
+      }
+     }
+    ]
+   },
+   "once": true,
+   "src": "code",
+   "do": [
+    {
+     "message": 110
+    }
+   ],
+   "note": "(the voice calls that its duty) Then nothing more (counter 4)"
+  },
+  {
+   "id": "door68",
+   "when": {
+    "section_state": {
+     "section": 68,
+     "state": 1
+    }
+   },
+   "once": true,
+   "src": "code",
+   "do": [
+    {
+     "spawn": [
+      4,
+      5
+     ]
+    },
+    {
+     "cutscene": 0,
+     "code": "0x800"
+    }
+   ],
+   "note": "0x800A27E0-0x800A28A0: while 0x800A8650 is 0 and door 68's state byte is not 0: placements 4 and 5 made (0x8007ECEC on records 0x801E67F8 / 0x801E6824), each with 0x800A2474 (clears its object's +0x54..+0x64, not followed) after it; cutscene 0x800; camera word 0x801EAA28 = 0 and six camera halfwords copied from 0x801B3D38+0x7858.. (cosmetic); then 0x800A24CC(4) and (5) call each object's type handler again (the header +0x20 + type x 4; set-up re-run). Radio stage 3 (no more clock lines), 0x800A8650 = 1. Tested after the clock on the same pass"
+  },
+  {
+   "id": "acs_down",
+   "when": {
+    "destroyed": [
+     4,
+     5
+    ]
+   },
+   "once": true,
+   "src": "code",
+   "do": [
+    {
+     "message": 114
+    }
+   ],
+   "note": "0x800A28A8-0x800A28F0: while 0x800A865C is 0 and both records' byte +0 (0x801E67F8, 0x801E6824) is 3: line 114 (the voice says it was made to protect mankind and the world), the word becomes 1"
+  },
+  {
+   "id": "open_92_93",
+   "when": {
+    "all": [
+     {
+      "after_event": "acs_down"
+     },
+     {
+      "radio_idle": true
+     }
+    ]
+   },
+   "once": true,
+   "src": "code",
+   "do": [
+    {
+     "section_command": {
+      "sections": [
+       92,
+       93
+      ],
+      "cmd": 1
+     }
+    }
+   ],
+   "note": "0x800A28F8-0x800A2958: while the word is 1 and the message box is idle (0x80058480): command 0x8201 to sections 92 and 93 (their controllers' routine +4), the word becomes 2. Line 114 is said on the kill pass, so the doors open once it is over"
+  },
+  {
+   "id": "lift96",
+   "when": {
+    "section_state": {
+     "section": 96,
+     "state": 1
+    }
+   },
+   "once": true,
+   "src": "code",
+   "do": [
+    {
+     "hold_controls": 164
+    }
+   ],
+   "note": "0x800A2960-0x800A29AC: while 0x800A8654 is 0 and lift 96's state byte is 1: the word becomes 1, the end counter 0x800A8658 = 64, M+0x0C gets bit 0x400. The engine's pad reader then ignores the pad (0x8007F4F0-0x8007F524 clears 0x8004519C while the bit is set); nothing clears the bit, so the pad stays ignored to the end (64 + 100 ticks). Other readers of the bit (0x800793B4, 0x80083CF4, 0x800841C8, 0x800848BC, 0x80084954) not followed"
+  },
+  {
+   "id": "fade",
+   "when": {
+    "ticks_after": {
+     "event": "lift96",
+     "ticks": 32
+    }
+   },
+   "once": true,
+   "src": "code",
+   "do": [
+    {
+     "fade": {
+      "ticks": 32,
+      "to": "black"
+     }
+    }
+   ],
+   "note": "0x800A29B4-0x800A29F8: while the end counter is 0..31 the fade colour (0x801B3D38+0x6A88..+0x6A8A) is (32 - counter) x 8, held to 255, mode byte +0x6A8B = 2 (subtract, `guess` from the PlayStation's blend modes): 8 on the 33rd pass after the lift, 255 on the 64th"
+  },
+  {
+   "id": "win",
+   "when": {
+    "ticks_after": {
+     "event": "lift96",
+     "ticks": 64
+    }
+   },
+   "once": true,
+   "src": "code",
+   "do": [
+    {
+     "end": "complete",
+     "code": "0x80"
+    }
+   ],
+   "note": "0x800A29FC-0x800A2A30: on the pass the end counter is 0 (64 passes after the lift): 0x80052490(0x80) and the ending word 0x800A0DC0 = 1. No line. The engine then starts the Final Mission (after.next_mission)"
+  }
+ ],
+ "cutscenes": [
+  {
+   "n": 0,
+   "code": "0x800",
+   "flags": [
+    "camera_behind_player_after"
+   ],
+   "played_by": "door68",
+   "ticks": 410,
+   "takes": [
+    0
+   ],
+   "radio": [
+    {
+     "tick": 40,
+     "line": 111
+    },
+    {
+     "tick": 170,
+     "line": 112
+    },
+    {
+     "tick": 295,
+     "line": 113
+    }
+   ],
+   "sections": [
+    {
+     "tick": 0,
+     "section": 68,
+     "cmd": 1
+    },
+    {
+     "tick": 305,
+     "section": 68,
+     "cmd": 2
+    }
+   ],
+   "moves": [
+    {
+     "tick": 0,
+     "placement": 0,
+     "put_at_point": 10,
+     "rotation": [
+      0,
+      0,
+      0
+     ]
+    }
+   ],
+   "note": "Map block 4, cutscene 0 (chat 4t): mode 0, 5 tracks, 410 ticks. Camera track (kind 1): 1000 1, 100E 0; points 17 / 18, wait 140; 20 / 21, wait 140; 22 / 23, wait 130. Look-at track (kind 0): point 19, wait 140; placement 4, wait 140; placement 0, wait 130. Objects track: take placement 0 (the player), 1006 0x10, rotation 1002 0 0 0, animation 9 0 1 0x40, put at point 10 (1001 8000 0x0A 0), wait 410. General track: 1009 1 68 1 at 0; wait 305; 1009 1 68 2, then 1008 1 n 0xA1 for n = 68, 69, 70, 71 (the door panels' animation frame 161, as map 6's deck: not played), wait 105. A lone word 0x12 follows the first 1009 and the four 1008 (not read). Radio track: 111 at 40 (on those with too much power), 112 at 170 (on those who bring chaos), 113 at 295 (they are not part of the program). Code 0x800: the camera goes behind the player afterwards"
+  }
+ ],
+ "effects": [],
+ "raven": [],
+ "results": {
+  "extra_lines": null
+ },
+ "after": {
+  "next_mission": 19
+ },
+ "unsure": [
+  "Player start: placement 0 (guess, as on every mission).",
+  "The library routines the ACs run (biped state routine, weapons) are read in enemy-ac.md, not again here.",
+  "0x800A2474 (clears object +0x54..+0x64 after each spawn) and the set-up re-run by 0x800A24CC were not followed.",
+  "Cutscene 0's word 0x12, 1006 0x10 and the 1008 frames on sections 68-71 are not decoded.",
+  "The other readers of M+0x0C bit 0x400 (set by lift96) were not followed; only the pad reader was read.",
+  "Lift button 99's parameter word 78 names no section with a handler on this map.",
+  "No failure of its own: the module starts no clock and asks for no failed end, and the map has no area boxes (class 249), so the only way to fail is the engine's AC destroyed (COM 155, 0x200), spec §3.6. Placements 1 and 2 (type 0) are used by nothing in the module."
+ ],
+ "src": {
+  "objectives": "code",
+  "events": "code (read in full, chat 4t)",
+  "units": "code + data",
+  "points": "code + data",
+  "player": "guess"
+ }
+}

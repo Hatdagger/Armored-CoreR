@@ -61,6 +61,9 @@ void acr_render_sky(const acr_vtx *v, int count, uint32_t texture, const float e
 float acr_render_hud(int x, int y, int w, int h);
 void  acr_hud_rect(float x, float y, float w, float h, uint8_t r, uint8_t g, uint8_t b, uint8_t a, int filled);
 void  acr_hud_line(float x0, float y0, float x1, float y1, uint8_t r, uint8_t g, uint8_t b, uint8_t a);
+/* A line in the PS1's additive blend (screen + colour), `width` HUD units
+ * across (0 = a hairline): the aiming guide's dashes. */
+void  acr_hud_line_add(float x0, float y0, float x1, float y1, uint8_t r, uint8_t g, uint8_t b, float width);
 void  acr_hud_text(float x, float y, const char *text, uint8_t r, uint8_t g, uint8_t b);
 /* The same font at `size` HUD units a glyph (acr_hud_text is 8), see-through by `a`. */
 void  acr_hud_text_size(float x, float y, const char *text, float size, uint8_t r, uint8_t g, uint8_t b, uint8_t a);
@@ -83,6 +86,20 @@ uint32_t acr_render_texture(const uint8_t *rgba, int w, int h, int nearest);
 
 /* Read the frame back (RGBA, bottom row first), for tests and screenshots. */
 void acr_render_read(int w, int h, uint8_t *rgba);
+
+/* Panes (split screen hubs: two players' menus in one window). While a
+ * pane is on, the screen draws as if the pane were the whole window: give
+ * acr_render_begin / acr_render_view3d / acr_render_hud the pane's size and
+ * rects inside it; only the pane is cleared and drawn. x, y: the pane's top
+ * left in the window, in pixels; window_h: the window's height.
+ * acr_render_pane_save keeps the pane's picture (slot 0 or 1);
+ * acr_render_pane_show (pane off) draws a kept picture into a rect of the
+ * window. With no pane on, set the size again with acr_render_begin or
+ * leave it: acr_render_hud works on the last begin's window. */
+void acr_render_pane(int on, int x, int y, int w, int h, int window_h);
+void acr_render_size(int pixel_w, int pixel_h);   /* the window's size, without clearing it */
+void acr_render_pane_save(int slot);
+void acr_render_pane_show(int slot, int x, int y, int w, int h);
 
 /* Matrix helpers (column-major). */
 void acr_mat_perspective(float out[16], float fov_y_rad, float aspect, float near_z, float far_z);

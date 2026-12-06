@@ -41,13 +41,23 @@
  *    one side is down or out of the area, or the player gives up (a loss).
  *    The timer setting below stays in the save file but isn't used.
  *
- * Absent opponents (the menu module's challenge code, FDAT 206 0x800BF43C):
- * after YES to "Do you want to challenge?", an opponent who can't fight
- * (Armored-CoreR: killed in a mission) and hasn't been handled yet gives
- * "Opponent unavailable, default win.": it's marked handled and the player
- * moves up one rank with no fight. Challenging a handled one again says
- * "Opponent is unable to compete." The default win pays nothing (the game
- * pays prizes after a fight; this path skips it). */
+ * Ravens beaten in Master of Arena's missions (read from the MoA disc,
+ * 2026-11-30; docs/ARENA.md "Ravens beaten in missions"):
+ *  - A mission that kills a ranked Raven marks him (bit 1 of 0x8004B5D5 + his
+ *    rank, mission call 0x800907D0) unless the game has been finished
+ *    (0x8003EAC9). The arena list (menu FDAT 206 0x800BC1CC) skips marked
+ *    opponents: not shown, can't be challenged. No message, no win, no pay.
+ *  - Winning the game (0x800571D0, the hub opened after the ending) sets the
+ *    finished flag, marks rank 1 (Nine-Ball: gone for good) and clears the
+ *    mark on ranks 2-49. The mission never set their "beaten" bit, so they
+ *    come back unbeaten: the first win over each pays as usual.
+ *  - "Opponent unavailable, default win." (0x800BF43C) is the Arena Maker's
+ *    path for a ranker AC that fails the sortie check, not a mission rule;
+ *    Armored-CoreR has no Arena Maker, so it isn't used.
+ * Armored-CoreR keeps a hidden opponent in his place on the ladder: the
+ * "next rank up" and the sub arena's end skip him, and a win carries him up
+ * with everyone else between, so he is still above the player when he
+ * comes back. */
 #ifndef ACR_GEN1_ARENA_H
 #define ACR_GEN1_ARENA_H
 
@@ -69,9 +79,7 @@
 #define ACR_GEN1_ARENA_YOU    255   /* the player's place in holder[] */
 #define ACR_GEN1_ARENA_PRIZES 32    /* Master of Arena's 0-22, Project Phantasma's 0-8 as 23-31 */
 #define ACR_GEN1_ARENA_CREDITS_MAX 99999999
-
-/* An opponent's presence (ladder.absent[]). */
-enum { ACR_GEN1_ARENA_PRESENT = 0, ACR_GEN1_ARENA_ABSENT = 1, ACR_GEN1_ARENA_ABSENT_DONE = 2 };
+#define ACR_GEN1_ARENA_SET_PAID 2   /* set_given: the all-beaten prize given, part included */
 
 /* Leg kinds, numbered as the Ex Arenas that ask for them. */
 enum { ACR_GEN1_ARENA_LEGS_NONE = 0, ACR_GEN1_ARENA_LEGS_HUMANOID, ACR_GEN1_ARENA_LEGS_FOUR,
@@ -93,8 +101,9 @@ typedef struct acr_gen1_arena_ladder {
     uint8_t  holder[ACR_GEN1_ARENA_PLACES];       /* holder[r - 1]: disc rank at rank r, or ARENA_YOU */
     uint8_t  beaten[ACR_GEN1_ARENA_PLACES];       /* by disc rank - 1: beaten at least once */
     uint8_t  part_given[ACR_GEN1_ARENA_PLACES];   /* by disc rank - 1: its prize part was given */
- uint8_t  absent[ACR_GEN1_ARENA_PLACES];       /* by disc rank - 1: ACR_GEN1_ARENA_ABSENT_* */
-    uint8_t  set_given;                           /* Champion / Guest: the all-beaten prize was given */
+    uint8_t  hidden[ACR_GEN1_ARENA_PLACES];       /* by disc rank - 1: out of the list (beaten in a mission) */
+    uint8_t  set_given;                           /* Champion / Guest: the all-beaten prize was given
+                                                     (ACR_GEN1_ARENA_SET_PAID; 1 = by an older build) */
     uint8_t  best;                                /* the player's best rank (0 = never fought) */
     uint16_t challenges, wins, losses;            /* ARENA REPORT */
 } acr_gen1_arena_ladder;
@@ -103,6 +112,7 @@ typedef struct acr_gen1_arena {
     acr_gen1_arena_ladder a[ACR_GEN1_ARENA_COUNT];
     uint8_t timer;                                /* ACR_GEN1_ARENA_TIMER_* */
     uint8_t stage;                                /* stage id last picked, 0 = the default */
+    uint8_t moa_cleared;                          /* Master of Arena's game finished (its 0x8003EAC9) */
 } acr_gen1_arena;
 
 enum { ACR_GEN1_ARENA_TIMER_2MIN = 0, ACR_GEN1_ARENA_TIMER_5MIN, ACR_GEN1_ARENA_TIMER_NONE,
@@ -156,9 +166,16 @@ int acr_gen1_arena_is_rematch(const acr_gen1_arena *s, int a, int rank);
 /* The opponent at rank `rank` has been beaten at least once (DEFEATED). */
 int acr_gen1_arena_defeated(const acr_gen1_arena *s, int a, int rank);
 
-/* A prize part as a catalogue entry. 1 = it maps to a part (prize 22's
- * part is not in the ten part tables: 0). */
+/* A prize part as a catalogue entry. 1 = it maps to a part (all 32 do;
+ * prize 22 is the option part SP-ABS_Re). */
 int acr_gen1_arena_prize_part(int prize_id, int *cat, int *index);
+/* An index of Master of Arena's owned-parts table (0x80036FEC: heads 0-17,
+ * cores 18-28, arms 29-52, legs 53-92, generators 93-107, FCS 108-123,
+ * options 124-142 (124 + option bit), boosters 143-156, back 157-216, hand
+ * 217-242, blades 243-255) as a catalogue entry; 0 when it isn't a part
+ * (option bits from ACR_GEN1_OPTION_MAX up).
+ * What a mission's hidden part names (spec action give_part). */
+int acr_gen1_owned_part(int owned, int *cat, int *index);
 
 /* What a won fight pays. */
 typedef struct acr_gen1_arena_payout {
@@ -169,7 +186,6 @@ typedef struct acr_gen1_arena_payout {
     int     part_cat, part_index;  /* -1 when prize_id has no part */
     int     set_prize;             /* the part is Champion's / Guest's all-beaten prize */
     int     rematch;               /* a rematch: no rank change, nothing paid */
-    int     default_win;           /* the opponent was absent: no fight, no pay */
 } acr_gen1_arena_payout;
 
 /* Books a fight against rank `rank` of arena `a` (a challenge or a rematch
@@ -177,23 +193,38 @@ typedef struct acr_gen1_arena_payout {
  * (not for a rematch) and fills `out`. 1 = booked. */
 int acr_gen1_arena_result(acr_gen1_arena *s, const acr_gen1_arena_world *w, int a, int rank, int won,
                           acr_gen1_arena_payout *out);
+/* Champion's all-beaten prize (SP-ABS_Re) was booked as given by builds
+ * before 2026-12-04 without the part ever reaching the garage. For a save
+ * like that (set_given 1) it hands the part over now, once (set_given ->
+ * ACR_GEN1_ARENA_SET_PAID; Guest's flag is just moved on). 1 = a part was
+ * given (`out` says which); the caller saves the garage and the arena. */
+int acr_gen1_arena_late_prizes(acr_gen1_arena *s, const acr_gen1_arena_world *w, acr_gen1_hangar *h,
+                               acr_gen1_arena_payout *out);
 /* Pays a booked win into the garage: credits (capped), the part's copies
  * (+1, +1 more for the paired back weapons, capped at ACR_GEN1_OWN_MAX). */
 void acr_gen1_arena_pay(acr_gen1_hangar *h, const acr_gen1_arena_payout *p);
 
-/* Marks (arena, disc rank) as unable to fight (missions call this; the
- * ACR_ARENA_ABSENT test switch too). One already handled stays handled.
- * 1 = marked. */
-int acr_gen1_arena_set_absent(acr_gen1_arena *s, int a, int disc_rank);
-/* The presence of the opponent at rank `rank` (ACR_GEN1_ARENA_*; PRESENT
- * for the player or no one). */
-int acr_gen1_arena_absent_at(const acr_gen1_arena *s, int a, int rank);
-/* "Opponent unavailable, default win.": books a challenge to an absent
- * opponent at rank `rank` (one the player could challenge) as a win with
- * no money and no part, and marks it handled. 1 = booked. A handled one
- * ("Opponent is unable to compete.") can't be fought, not even as a
- * rematch: acr_gen1_arena_result refuses absent opponents. */
-int acr_gen1_arena_default_win(acr_gen1_arena *s, int a, int rank, acr_gen1_arena_payout *out);
+/* ---- Ravens beaten in missions (see the top of this file) ---- */
+
+/* Takes (arena, disc rank) out of the list (the ACR_ARENA_HIDE test switch;
+ * missions go through acr_gen1_arena_mission_kill). 1 = it is hidden now. */
+int acr_gen1_arena_hide(acr_gen1_arena *s, int a, int disc_rank);
+/* The opponent at rank `rank` is out of the list (0 for the player or no one). */
+int acr_gen1_arena_hidden_at(const acr_gen1_arena *s, int a, int rank);
+/* A mission killed the Raven of Master of Arena's main-ladder disc rank
+ * `disc_rank`: he leaves the list, unless the game is finished (then
+ * nothing happens, as on the disc). 1 = he was hidden now. */
+int acr_gen1_arena_mission_kill(acr_gen1_arena *s, int disc_rank);
+/* Master of Arena's game is finished (its Final Mission won): the finished
+ * flag is set, Nine-Ball (disc rank 1) leaves the list for good and every
+ * other hidden Raven comes back, unbeaten unless beaten in the arena before.
+ * Only the first call does anything: 1 = done now. */
+int acr_gen1_arena_game_end(acr_gen1_arena *s);
+/* The nearest rank above `rank` whose opponent is in the list (0: none). */
+int acr_gen1_arena_next_up(const acr_gen1_arena *s, int a, int rank);
+/* Master of Arena's sub arena is done for the player: no opponent in the
+ * list is left in it above them (rank 16, or only hidden ones above). */
+int acr_gen1_arena_sub_done(const acr_gen1_arena *s);
 
 /* ---- save file (plain text, arena.toml) ---- */
 #define ACR_GEN1_ARENA_FORMAT 1

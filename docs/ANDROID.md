@@ -77,13 +77,15 @@ confirm on Android's own install screen. The import and the saves are kept.
   .bin.
 - **Storage**: import, saves, Arena and Rogue Arena progress and the
   controller layout all go in the app's own folder (`SDL_GetPrefPath`).
+  DATA > SAVE LOCATION can keep the progress in a folder the player picks
+  instead, e.g. for Syncthing (docs/SAVES.md).
 - **Build**: `android/` is a Gradle project around the normal
   `CMakeLists.txt` (the game becomes `libmain.so`, SDL `libSDL3.so`); SDL's
   Java side comes from the same SDL release. The **android** job in
   `.github/workflows/build.yml` builds it with GitHub's Android SDK and NDK.
 
 Building it yourself: install the Android SDK and NDK, clone SDL
-`release-3.2.10`, copy its `android-project/gradle` and `gradlew` into
+`release-3.2.30`, copy its `android-project/gradle` and `gradlew` into
 `android/`, then `cd android && ./gradlew assembleRelease -PsdlDir=PATH_TO_SDL`.
 
 ## Not yet

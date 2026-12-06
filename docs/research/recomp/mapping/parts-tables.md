@@ -172,10 +172,10 @@ VS `0x800829E4` (arena `0x80084694`), every frame for each AC:
 
 1. If `(rand & 127) <` reaction (stat +0x0F), or a burst is running (AC +0x118, odd frames):
    look for a missile.
-2. From the interceptor joints (layout bytes 0–1, stat +0x56/+0x57), scan the 256 objects at
+2. From the core's interceptor point (layout bytes 0–1, stat +0x56/+0x57: joint 1, point 1 of the core's point list; see stat-block.md), scan the 256 objects at
    `0x801D6F6C` (228 bytes each) for an enemy missile (handler `0x8008907C`, alive) within
-   5,000 on every axis and 5,000 straight-line, and inside ±angle × 4 (stat +0x10) of the AC's
-   facing, sideways and up/down. Take the nearest.
+   5,000 on every axis and 5,000 level distance, and inside ±angle × 4 (stat +0x10): sideways from
+   the facing (AC object +0x12), up/down from the view tilt (player block +0x218). Take the nearest.
 3. Found: start a 15-frame burst (AC +0x118 = 15). Each shot has a **1 in 32** chance
    (`rand < 1024`) to be aimed at the missile and **destroy it**; otherwise it fires off with a
    random spread of up to 31 units. Shots spawn through `0x8008A7C0`.

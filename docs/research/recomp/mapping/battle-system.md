@@ -357,7 +357,9 @@ Other player-block fields used (`0x80080638`):
   `0x8008F3C8(target, 2, ac)`. After the last volley AC +0x48 = slot +35.
 - `0x800815A4` launches each missile:
   - ammo slot +16 goes −1;
-  - the start direction is the target direction plus random spread;
+  - the start point is tube n's base and the start direction the tube's own (two points of the
+    launcher piece's point list, via `0x80078888` -> `0x8005A8D4`) plus a quarter of the lock's
+    direction (+0x18 / +0x1A) plus random spread; model 6 adds 0xC0 pitch (2026-12-02);
   - the start speed is 100 plus the launcher's motion;
   - the spawner is `0x8008B070`.
 

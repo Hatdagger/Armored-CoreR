@@ -185,3 +185,41 @@ and loads them with the engine's parsers (`tests/test_custom_stage.c`).
   F7 in AC TEST still cycles through the disc's stages.
 - Mission drops, enemy placement, out-of-area boxes, see-through or no-collision
   shapes, a sky.
+
+## World mirror fix (2026-11-29)
+
+**Why:** play-testing showed mission maps as a mirror image of the discs. Master of Arena's first mission
+and Phantasma's Rescue the Allies had left and right swapped, while ACs (weapons on the correct arm) looked
+right. The importer writes every map with x = -(game x). The engine kept that x and only partly made up
+for it, so the maps (and the arenas, which are mostly symmetrical, so it didn't show) came out mirrored
+against the ACs.
+
+**What changed:** with the fix on (the standard), the engine's x is the game's x.
+- `acr_gen1_stage.h`: `acr_gen1_world_mirror` plus `ACR_GX` (engine <-> game x), `ACR_FX` (an import
+  file's x, or a constant written the old way, -> engine x) and `ACR_FYAW` (import facing -> engine facing).
+- When a map loads (`demo_stage.c`), every OBJ (visual, simple, collision, sky, far) is mirrored with its
+  faces reversed (`mirror_obj`). So are the starts, the out-of-area boxes, mission record 0's drop and the
+  hand-set mission starts. Unit positions and facings (`demo_units.c`) are mirrored too, and so is
+  map 6's big MT track (`acr_gen1_mission.c`).
+- Engine <-> game conversions no longer always negate: the collision try / floor probe and moving areas
+  (`acr_gen1_stage.c`), doors, lifts, ships and breakables (`acr_gen1_battle.c`), the moved-area draw
+  (`demo_stage.c`) and mission boxes (`acr_gen1_mission.c`).
+- No re-import needed: the import files are unchanged.
+- Armored-CoreR's own P4 spots (map 11, symmetrical) stay as they were.
+
+**Switch:** SYSTEM > SETTINGS > DISPLAY > MAP SIDE: AS ON DISC (fix, standard) or OLD MIRROR. It's saved as
+`maps_as_on_disc` in settings.toml and takes effect from the next fight (the stage is loaded again if it was
+loaded the other way round). Online it isn't used: both PCs always play AS ON DISC.
+
+**2026-11-30:** until then a copy really started on OLD MIRROR (the start values in `settings.c` were two short),
+and the setting was saved as `map_side`, 0 on every copy that had opened SETTINGS. That line is no longer read, so
+every copy is on AS ON DISC unless OLD MIRROR is picked again (CHANGELOG, "out of step at step 60 fixed").
+
+**To revert:** set MAP SIDE to OLD MIRROR, or revert the merge commit. Tests `gen1_units`, `gen1_stage`
+and `gen1_gimmick` run in the old mode (their fixtures are in old x); `gen1_stage` also checks the fix on.
+
+**Confirmed in play (2026-11-29):** MoA mission 1, Eliminate Fugitive, now matches the disc (the user found their way through it from memory on the first try).
+
+**Still to check in play:** arenas now flip too. Night City and other asymmetrical stages should now match
+the discs. Mission scripts with hand-set places (MoA maps 1, 7-10, 18 boxes) are converted through
+`ACR_GX`, so they should still trigger in the same spots.

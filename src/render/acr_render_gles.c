@@ -24,6 +24,7 @@ typedef unsigned int GLbitfield;
 typedef char GLchar;
 typedef unsigned char GLubyte;
 
+#define GL_RGB 0x1907
 #define GL_DEPTH_BUFFER_BIT 0x0100
 #define GL_COLOR_BUFFER_BIT 0x4000
 #define GL_TRIANGLES 0x0004
@@ -84,6 +85,7 @@ typedef unsigned char GLubyte;
     X(void, TexParameteri, (GLenum, GLenum, GLint)) \
     X(void, GenerateMipmap, (GLenum)) \
     X(void, ReadPixels, (GLint, GLint, GLsizei, GLsizei, GLenum, GLenum, void *)) \
+    X(void, CopyTexImage2D, (GLenum, GLint, GLenum, GLint, GLint, GLsizei, GLsizei, GLint)) \
     X(const GLubyte *, GetString, (GLenum)) \
     X(GLuint, CreateShader, (GLenum)) \
     X(void, ShaderSource, (GLuint, GLsizei, const GLchar *const *, const GLint *)) \
@@ -237,11 +239,25 @@ int acr_render_init(acr_getproc getproc) {
     return 1;
 }
 
+/* ---- Panes (split screen: each player's hub in its own part of the
+ * window; acr_render.h) ---- */
+static int g_pane_on, g_pane_x, g_pane_y, g_pane_w, g_pane_h, g_pane_win_h;
+static GLuint g_pane_tex[2];
+
+void acr_render_pane(int on, int x, int y, int w, int h, int window_h) {
+    g_pane_on = on && w > 0 && h > 0;
+    g_pane_x = x; g_pane_y = y; g_pane_w = w; g_pane_h = h; g_pane_win_h = window_h;
+}
+
 void acr_render_begin(int pixel_w, int pixel_h, uint8_t r, uint8_t g, uint8_t b) {
     g_w = pixel_w;
     g_h = pixel_h;
     glDisable(GL_SCISSOR_TEST);
     glViewport(0, 0, pixel_w, pixel_h);
+    if (g_pane_on) {   /* only this pane is cleared and drawn */
+        glScissor(g_pane_x, g_pane_win_h - (g_pane_y + g_pane_h), g_pane_w, g_pane_h);
+        glEnable(GL_SCISSOR_TEST);
+    }
     glDepthMask(1);
     glClearColor(r / 255.0f, g / 255.0f, b / 255.0f, 1.0f);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
@@ -249,7 +265,8 @@ void acr_render_begin(int pixel_w, int pixel_h, uint8_t r, uint8_t g, uint8_t b)
 
 /* Pixel rectangle with a top-left origin -> GL viewport and scissor. */
 static void set_rect(int x, int y, int w, int h) {
-    const int gy = g_h - (y + h);
+    if (g_pane_on) { x += g_pane_x; y += g_pane_y; }   /* the pane's own pixels, placed in the window */
+    const int gy = (g_pane_on ? g_pane_win_h : g_h) - (y + h);
     glViewport(x, gy, w, h);
     glScissor(x, gy, w, h);
     glEnable(GL_SCISSOR_TEST);
@@ -383,6 +400,28 @@ void acr_hud_line(float x0, float y0, float x1, float y1, uint8_t r, uint8_t g, 
     draw(GL_LINES, l, 2, 0);
 }
 
+void acr_hud_line_add(float x0, float y0, float x1, float y1, uint8_t r, uint8_t g, uint8_t b, float width) {
+    if (width <= 0.0f) {
+        const acr_vtx l[2] = { hv(x0, y0, r, g, b, 255, 0, 0), hv(x1, y1, r, g, b, 255, 0, 0) };
+        glBlendFunc(GL_SRC_ALPHA, GL_ONE);
+        draw(GL_LINES, l, 2, 0);
+        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+        return;
+    }
+    /* A band `width` across, centred on the line. */
+    float nx = y0 - y1, ny = x1 - x0;
+    const float len = sqrtf(nx * nx + ny * ny);
+    if (len <= 0.0f) return;
+    nx *= width * 0.5f / len;
+    ny *= width * 0.5f / len;
+    const acr_vtx a = hv(x0 + nx, y0 + ny, r, g, b, 255, 0, 0), c = hv(x1 + nx, y1 + ny, r, g, b, 255, 0, 0),
+                  d = hv(x1 - nx, y1 - ny, r, g, b, 255, 0, 0), e = hv(x0 - nx, y0 - ny, r, g, b, 255, 0, 0);
+    const acr_vtx q[6] = { a, c, d, a, d, e };
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE);
+    draw(GL_TRIANGLES, q, 6, 0);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+}
+
 void acr_hud_text(float x, float y, const char *text, uint8_t r, uint8_t g, uint8_t b) {
     acr_hud_text_size(x, y, text, 8.0f, r, g, b, 255);
 }
@@ -464,6 +503,30 @@ uint32_t acr_render_texture(const uint8_t *rgba, int w, int h, int nearest) {
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
     return t;
+}
+
+void acr_render_size(int pixel_w, int pixel_h) { g_w = pixel_w; g_h = pixel_h; }
+
+void acr_render_pane_save(int slot) {
+    if (!g_pane_on || slot < 0 || slot > 1) return;
+    if (!g_pane_tex[slot]) glGenTextures(1, &g_pane_tex[slot]);
+    glBindTexture(GL_TEXTURE_2D, g_pane_tex[slot]);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glCopyTexImage2D(GL_TEXTURE_2D, 0, GL_RGB, g_pane_x, g_pane_win_h - (g_pane_y + g_pane_h), g_pane_w, g_pane_h, 0);
+}
+
+void acr_render_pane_show(int slot, int x, int y, int w, int h) {
+    if (slot < 0 || slot > 1 || !g_pane_tex[slot] || w <= 0 || h <= 0) return;
+    const int was = g_pane_on;
+    g_pane_on = 0;
+    const float hw = acr_render_hud(x, y, w, h);
+    glDisable(GL_BLEND);
+    acr_hud_sprite(g_pane_tex[slot], 1, 1, 0, 1, 1, -1, 0, 0, hw, 480, 255, 255, 255, 255, ACR_HUD_ALPHA);   /* GL rows run bottom up */
+    glEnable(GL_BLEND);
+    g_pane_on = was;
 }
 
 void acr_render_read(int w, int h, uint8_t *rgba) {

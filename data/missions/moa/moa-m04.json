@@ -1,0 +1,434 @@
+{
+ "format": "acg1-mission-spec/1",
+ "game": "moa",
+ "slot": 4,
+ "name": "Recover Meteorite",
+ "detail": "full",
+ "data": "moa-m04.json",
+ "module": {
+  "every_tick": "0x800A3C14",
+  "init": "0x800A3AA4 (stub)",
+  "event": "0x800A3AAC (stub)",
+  "results": "0x800A3A9C (stub)",
+  "on_destroy": "0x800A3A9C (stub)",
+  "map_setup": "0x800A3A9C (stub)",
+  "note": "Module header 0x800A0DD0 (chat 4u): type handlers 1 0x800A294C (hover craft), 2 0x800A29EC (Regulon); section type 0 0x800A2D3C (breakable); point types 1 0x800A2E54 (sound box), 2 0x800A31D8 (area boxes). Tables 0x800A0EF0-0x800A15C7, the module's own code 0x800A15C8-0x800A3FE3, the shared enemy-AC library from 0x800A3FE4 (enemy-ac.md table, row 4). The hover's code 0x800A15C8-0x800A2A2F: stepper 0x800A15C8 and death 0x800A18AC are mission 1's helicopter's 0x800A15D8 / 0x800A1ACC instruction for instruction, its hit routine 0x800A2818 is the helicopter's 0x800A2BEC (cmpfn.py). The intro film's own hook 0x800A3AB4 and the meteorite effect 0x800A3210-0x800A3A9B: the map's extra models 72 (the meteorite, 0x800A39CC with 0x48), 73 and 75 (its debris, 0x800A35A8 / 0x800A3774; guess on which is which) are made only by them, so only in the film. State words (file values): 0x800A9CD8 0 (film clock), 0x800A9CDC 0 (intro clock), 0x800A9CE0 -1 (units-down counter), 0x800A9CE4 0 (win counter), 0x800A9CE8 -1 (line 8 counter), 0x800A9C8C 0 (pad shake flag, read by the film hook, set by nothing in the module). The init hook is a stub, so nothing resets them"
+ },
+ "player": {
+  "start": {
+   "placement": 0,
+   "src": "guess"
+  }
+ },
+ "units": [
+  {
+   "type": 1,
+   "kind": "hover-gun-shell",
+   "was": "walker-2gun",
+   "rules": "enemy-units.md §8d, read line by line in §8f (chat 4u)",
+   "role": "enemy",
+   "note": "placements 5-9 (AP 1,600; attack / impact pairs 50 / 200 from the placement). Handler 0x800A294C: state 0x800A1E08 (+0x58), think 0x800A25A8 (+0x5C), per step 0x800A2228 (+0x60), hit 0x800A2818 (+0x64); +0x47 = 20, +0x48 = 2, +0x36 = 2, +0x110 = 0, +0x16C x 4; then the think with message 0 and the state with its command. Turn speed: type 1's entry word 2 = 64 (guess on the word, as flyer-indoor)",
+   "src": "code + data"
+  },
+  {
+   "type": 2,
+   "kind": "enemy-ac",
+   "role": "enemy",
+   "note": "placement 4 (flag 0x40)",
+   "name": "Regulon",
+   "brain": "0x800A9744",
+   "ac": {
+    "record_offset": "0x8974",
+    "model": 201,
+    "team": 2,
+    "team_word": "0x102",
+    "state": "biped",
+    "waypoint_group": 0,
+    "fly_height_range": 0,
+    "fly_height_from": "target height",
+    "src": "enemy-ac.md"
+   }
+  }
+ ],
+ "gimmicks": [
+  {
+   "sections": [
+    5,
+    20,
+    30,
+    51,
+    60,
+    61,
+    70,
+    75
+   ],
+   "kind": "breakable",
+   "broken": "stays",
+   "src": "code+data",
+   "note": "Section handler 0 (set-up 0x800A2D3C, messages 0x800A2B2C, breaking 0x800A2A30) is mission 11's breakable code instruction for instruction (0x800A1C84 / 0x800A1B88, cmpfn.py). On the hook's first pass (0x800A3C9C-0x800A3D4C) these eight (table 0x800A0F40) are sent message 0x8000 with 10,000 damage (0x800A0F60) through their controller's +4. Their HP (data +0) is 0, their effects bytes are 0, so they break silently: data +0x10 is not 0 (wreck sections 2, 14, 2, 7, 8, 19, 2, 2), so each becomes its wreck: the section's model word +0x1E = data +0x10, its box from data +0x14..+0x23, its controller cleared (no more hits). \"stays\": broken, the section stays solid where it is and takes no more hits; its wreck model is a different one here (m1's hull: the same model) They are 7,500-wide ground pieces: the crater, by the look (guess). Data +0x12 (0 here) is added to a tally at 0x801F8E70 +0x24 / +0x28 (not followed)"
+  },
+  {
+   "sections": [
+    184,
+    185,
+    186,
+    187,
+    188,
+    189,
+    190,
+    191,
+    192,
+    193,
+    194,
+    204,
+    206
+   ],
+   "kind": "breakable",
+   "src": "data+code",
+   "note": "Same handler. HP 0, so any hit breaks one; data +0x10 = 0 and +0xC is not 99, so it is removed (0x80072F18). Explosion size (data +2) 10 (184-186, 189-191), 10 (187, 188, 192-194: no smoke) or 2 (204, 206); smoke puffs (data +3) 5 for 184-186 and 189-191. No stored event, no sound. The mission's hook never looks at them"
+  }
+ ],
+ "points": [
+  {
+   "points": [
+    0,
+    1,
+    2
+   ],
+   "role": "area",
+   "src": "code+data",
+   "note": "class 249 area boxes (routine 0x800A2E8C, the same 0x344-byte routine as mission 1's 0x800A56E0; chat 4g). Out of area = the engine rule (spec §3.6). Box 1's half sends message 8 to objects outside it whose +0x36 has bit 0x100; the hover's think treats 8 as an ordinary think (as the helicopter's)"
+  },
+  {
+   "points": [
+    3,
+    4
+   ],
+   "role": "none",
+   "src": "data",
+   "note": "classes 250 and 241: no handler in the module; nothing reads them"
+  },
+  {
+   "points": [
+    5,
+    6
+   ],
+   "role": "cutscene",
+   "src": "code+data",
+   "note": "class 253 markers: the intro film's hook launches the meteorite (model 72, 0x800A39CC) at film tick 150 along the line from point 6 (6,000, -20,000, 22,000) to point 5 (0, 0, -3,000)"
+  },
+  {
+   "points": [
+    7,
+    8,
+    9
+   ],
+   "role": "none",
+   "src": "data",
+   "note": "class 253 markers; the module's code does not name them (the film may: not read)"
+  },
+  {
+   "point": 10,
+   "role": "sound_box",
+   "src": "code+data",
+   "note": "class 247 (routine 0x800A2D74 -> 0x800537D4)"
+  }
+ ],
+ "objectives": [
+  {
+   "id": "units",
+   "text": "Destroy the five units",
+   "done_when": {
+    "destroyed": [
+     5,
+     6,
+     7,
+     8,
+     9
+    ]
+   }
+  },
+  {
+   "id": "regulon",
+   "text": "Destroy Regulon",
+   "done_when": {
+    "destroyed": [
+     4
+    ]
+   }
+  }
+ ],
+ "fail": [],
+ "events": [
+  {
+   "id": "intro",
+   "when": {
+    "ticks_after_load": 0
+   },
+   "once": true,
+   "src": "code",
+   "note": "0x800A3C54-0x800A3D50: on the first pass (intro clock 0x800A9CDC = 0): a screen rectangle record (0x8005CCF0(0x160, 0x80, 0x20, 0x40, 0, 4, 1): the fade's, guess), cutscene 0 with code 0x300 (number 0; 0x100 = its own hook 0x800A3AB4 every film tick; 0x200 = keep the film's last camera), then message 0x8000 (10,000 damage) to the eight breakables of the first gimmick",
+   "do": [
+    {
+     "cutscene": 0,
+     "code": "0x300",
+     "flags": [
+      "hook",
+      "keep_camera"
+     ],
+     "hook": "0x800A3AB4"
+    },
+    {
+     "break_sections": [
+      5,
+      20,
+      30,
+      51,
+      60,
+      61,
+      70,
+      75
+     ]
+    }
+   ]
+  },
+  {
+   "id": "start",
+   "when": {
+    "after_event": "intro"
+   },
+   "src": "code",
+   "do": [
+    {
+     "note": "engine start sequence (spec §3.1), called every pass from 0x800A3DD8"
+    }
+   ],
+   "note": "The hook runs only while M+0x0C (0x800A0DBC) has none of 0x381 and the player's AP (0x801E73B0) is not 0. The intro clock goes up by 1 every pass from then on (0x800A3DC4-0x800A3DD4)"
+  },
+  {
+   "id": "fade_in",
+   "when": {
+    "ticks_after_load": 1
+   },
+   "once": true,
+   "src": "code",
+   "note": "0x800A3D58-0x800A3D94: on passes 1-18 the fade value (0x801BA7C2.. = 0x801B3D38 + 0x6A88, three bytes and 1 at +0x6A8B) is (18 - clock) x 16, held to 255: from black to clear over 18 passes after the film. The same lines clear M+0x12 (0x800A0DC2) and the byte at +0x6A8C each of those passes",
+   "do": [
+    {
+     "fade": {
+      "ticks": 18,
+      "from": "black"
+     }
+    }
+   ]
+  },
+  {
+   "id": "line6",
+   "when": {
+    "ticks_after_load": 120
+   },
+   "once": true,
+   "src": "code",
+   "note": "0x800A3DA4-0x800A3DBC: intro clock 120 -> line 6 (0x80058B1C(0, 0, 6))",
+   "do": [
+    {
+     "message": 6
+    }
+   ]
+  },
+  {
+   "id": "units_down",
+   "when": {
+    "destroyed": [
+     5,
+     6,
+     7,
+     8,
+     9
+    ]
+   },
+   "once": true,
+   "src": "code",
+   "note": "0x800A3DE0-0x800A3E58: while the counter 0x800A9CE0 is -1, the five placements in table 0x800A9CA0 (5-9) are tested; when every record byte (0x801E65E8 + 44n + 0x160) is 3 the counter becomes 20. It loses 1 on that same pass (0x800A3E60-0x800A3E8C) and every pass after; at 0 line 94 is shown and it becomes -2: 19 passes after the units-down pass. The outline's line 6 here was wrong: 6 is the intro's (above)",
+   "do": []
+  },
+  {
+   "id": "line94",
+   "when": {
+    "ticks_after": {
+     "event": "units_down",
+     "ticks": 19
+    }
+   },
+   "once": true,
+   "src": "code",
+   "do": [
+    {
+     "message": 94
+    }
+   ]
+  },
+  {
+   "id": "regulon",
+   "when": {
+    "all": [
+     {
+      "after_event": "line94"
+     },
+     {
+      "radio_idle": true
+     }
+    ]
+   },
+   "once": true,
+   "src": "code",
+   "note": "0x800A3E90-0x800A3ED4: counter -2 and the radio idle (0x80058480) -> placement 4 made (0x8007ECEC on record 0x801E67F8), cutscene 1 (code 1: no flags), the line-8 counter 0x800A9CE8 = 20, the counter -3. Line 94 was shown the pass before, so this waits for it to clear",
+   "do": [
+    {
+     "spawn": [
+      4
+     ]
+    },
+    {
+     "cutscene": 1
+    }
+   ]
+  },
+  {
+   "id": "line8",
+   "when": {
+    "ticks_after": {
+     "event": "regulon",
+     "ticks": 19
+    }
+   },
+   "once": true,
+   "src": "code",
+   "note": "0x800A3ECC-0x800A3F08: set to 20 on the spawn pass, it loses 1 that same pass and each pass after; at 0 line 8, then -2: 19 passes after the spawn. On the disc the hook does not run while film 1 plays (150 ticks), so line 8 comes 19 passes after the film; skipped, 19 after the spawn",
+   "do": [
+    {
+     "message": 8
+    }
+   ]
+  },
+  {
+   "id": "win",
+   "when": {
+    "destroyed": [
+     4
+    ]
+   },
+   "once": true,
+   "src": "code",
+   "note": "0x800A3F10-0x800A3F3C: while the win counter 0x800A9CE4 is 0 and placement 4's record byte (0x801E67F8) is 3: counter 1 and Regulon marked beaten (0x800907D0(22)). On the same pass (0x800A3F74-0x800A3F7C, the increment in the branch's delay slot) it becomes 2, and it goes up by 1 each pass after",
+   "do": [
+    {
+     "raven_beaten": 22
+    }
+   ]
+  },
+  {
+   "id": "line9",
+   "when": {
+    "ticks_after": {
+     "event": "win",
+     "ticks": 9
+    }
+   },
+   "once": true,
+   "src": "code",
+   "note": "0x800A3F4C-0x800A3F6C: when the counter reads 10 at the test (9 passes after the win pass) line 9, counter 11",
+   "do": [
+    {
+     "message": 9
+    }
+   ]
+  },
+  {
+   "id": "end",
+   "when": {
+    "idle_ticks": {
+     "after_event": "line9",
+     "ticks": 9
+    }
+   },
+   "once": true,
+   "src": "code",
+   "note": "0x800A3F74-0x800A3FC8: from 11 the counter goes up only on passes where the radio is idle (0x80058480); when it reaches 20 (9 idle passes after line 9) line 153 in box 200 and the ending 0x80 (0x80052490), counter -1",
+   "do": [
+    {
+     "message": 153,
+     "box": 200
+    },
+    {
+     "end": "complete",
+     "code": "0x80"
+    }
+   ]
+  }
+ ],
+ "cutscenes": [
+  {
+   "n": 0,
+   "code": "0x300",
+   "ticks": 470,
+   "takes": [],
+   "played_by": "intro",
+   "radio": [
+    {
+     "tick": 80,
+     "line": 3
+    },
+    {
+     "tick": 270,
+     "line": 5
+    }
+   ],
+   "note": "Map block 4, cutscene 0 (chat 4u): mode 0, 4 tracks, 470 ticks. General track: 1001 0 0 0, wait 80, radio 3, waits 70 and 120, radio 5, waits 70 and 130. Its hook 0x800A3AB4 (code bit 0x100) counts the film clock 0x800A9CD8: at 150 it launches the meteorite (0x800A39CC: model 72, from point 6 toward point 5, with debris 0x800A35A8 and a hit routine 0x800A3344 that calls the damage routine 0x80089654); from 400 it fades to white ((clock - 400) x 8, held to 255). Takes no placement and commands no section. Everything its hook does is part of the film (nothing for an engine that skips it to do). An engine that skips it must show lines 3 and 5"
+  },
+  {
+   "n": 1,
+   "code": "0x1",
+   "ticks": 150,
+   "takes": [
+    4
+   ],
+   "played_by": "regulon",
+   "radio": [
+    {
+     "tick": 10,
+     "line": 7
+    }
+   ],
+   "note": "Map block 4, cutscene 1: mode 0, 4 tracks, 150 ticks. Objects track: 1005, take placement 4 (1003 4), then 1006 0 -8000 0 4000 0xC 0 0x800 ... (command 1006 is not decoded: whether it moves Regulon is not read; ACR leaves him at his placement). General track: wait 10, radio 7, wait 140. Commands no section"
+  }
+ ],
+ "effects": [],
+ "raven": [
+  {
+   "placement": 4,
+   "arena_rank": 22,
+   "name": "Regulon"
+  }
+ ],
+ "results": {
+  "extra_lines": null
+ },
+ "after": {
+  "next_mission": null
+ },
+ "unsure": [
+  "Player start: placement 0 (guess, as on every mission).",
+  "Cutscene 1's command 1006 (after taking placement 4) is not decoded: Regulon may be moved by the film.",
+  "The eight sections broken at the start become wreck sections (models 2, 14, 7, 8, 19 with their own boxes). That they are the meteorite's crater is a guess from their size and place.",
+  "The hover's turn speed: type 1's entry word 2 (64), taken as the turn as for the indoor flyer (guess on the word).",
+  "Which of models 73 / 75 is which piece of the meteorite's debris."
+ ],
+ "src": {
+  "objectives": "code",
+  "events": "code (read in full, chat 4u)",
+  "units": "code + data",
+  "points": "code + data",
+  "player": "guess"
+ }
+}

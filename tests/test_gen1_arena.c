@@ -37,7 +37,7 @@ static void make_world(void) {
     add_arena(5, 16);
     /* Prizes as on the disc: arena 0 rank 3 (entry 2) -> id 4 (arms 8),
      * rank 9 (entry 8) -> id 10 (back 17, a paired back weapon); Champion
-     * record 0 -> id 22 (no part table). */
+     * record 0 -> id 22 on the disc (SP-ABS_Re); 13 here, to tell them apart. */
     for (int i = 0; i < g_w.foes; ++i) {
         acr_gen1_rogue_foe *f = &g_foe[i];
         if (f->arena == 0 && f->rank == 3) f->prize_part = 4;
@@ -199,8 +199,19 @@ static void test_prizes(void) {
     EXPECT(q.part_cat == ACR_GEN1_CAT_BACK && q.part_index == 57);
     acr_gen1_arena_pay(&h, &q);
     EXPECT(h.owned[ACR_GEN1_CAT_BACK][57] == 1);
-    /* Prize 22 is not in the ten part tables. */
-    EXPECT(!acr_gen1_arena_prize_part(22, NULL, NULL));
+    /* Prize 22 (owned 136) is option bit 12, SP-ABS_Re (2026-12-04; was no part). */
+    EXPECT(acr_gen1_arena_prize_part(22, &q.part_cat, &q.part_index));
+    EXPECT(q.part_cat == ACR_GEN1_CAT_OPTION && q.part_index == 12);
+    acr_gen1_arena_pay(&h, &q);
+    EXPECT(h.owned[ACR_GEN1_CAT_OPTION][12] == 1);
+    /* The owned table: first and last option IDs, and the bits past ours. */
+    {
+        int oc, oi;
+        EXPECT(acr_gen1_owned_part(124, &oc, &oi) && oc == ACR_GEN1_CAT_OPTION && oi == 0);
+        EXPECT(acr_gen1_owned_part(123, &oc, &oi) && oc == ACR_GEN1_CAT_FCS && oi == 15);
+        EXPECT(!acr_gen1_owned_part(124 + ACR_GEN1_OPTION_MAX, NULL, NULL));
+        EXPECT(acr_gen1_owned_part(143, &oc, &oi) && oc == ACR_GEN1_CAT_BOOSTER && oi == 0);
+    }
     /* Other table spots from arena-prizes.md. */
     int c, i;
     EXPECT(acr_gen1_arena_prize_part(0, &c, &i) && c == ACR_GEN1_CAT_BLADE && i == 4);
@@ -262,7 +273,41 @@ static void test_leg_arena_and_champion(void) {
         if (p.prize_id >= 0) { ++parts; set = p.set_prize; EXPECT(p.prize_id == 13); }
     }
     EXPECT(fights == 15 && parts == 1 && set == 1);
-    EXPECT(s.a[5].set_given);
+    EXPECT(s.a[5].set_given == ACR_GEN1_ARENA_SET_PAID);
+}
+
+/* Champion's prize booked by an older build (set_given 1) without the part:
+ * handed over once, on load (2026-12-04). New bookings are owed nothing. */
+static void test_late_champion_prize(void) {
+    acr_gen1_arena s;
+    acr_gen1_arena_new(&s, &g_w);
+    acr_gen1_hangar h;
+    memset(&h, 0, sizeof h);
+    acr_gen1_arena_payout p;
+    EXPECT(!acr_gen1_arena_late_prizes(&s, &g_w, &h, &p));   /* nothing booked: nothing owed */
+    /* An old save: Champion done, flag 1, read back from text as old builds wrote it. */
+    s.a[5].set_given = 1;
+    static char text[16384];
+    acr_gen1_arena_write(&s, text, sizeof text);
+    acr_gen1_arena r;
+    EXPECT(acr_gen1_arena_read(&r, text));
+    EXPECT(r.a[5].set_given == 1);
+    EXPECT(acr_gen1_arena_late_prizes(&r, &g_w, &h, &p));
+    EXPECT(p.prize_id == 13 && p.part_cat == ACR_GEN1_CAT_LEGS && h.owned[ACR_GEN1_CAT_LEGS][20] == 1);
+    EXPECT(p.money == 0 && h.credits == 0);
+    EXPECT(r.a[5].set_given == ACR_GEN1_ARENA_SET_PAID);
+    EXPECT(!acr_gen1_arena_late_prizes(&r, &g_w, &h, &p));    /* once only */
+    EXPECT(h.owned[ACR_GEN1_CAT_LEGS][20] == 1);
+    /* The flag survives a save (2 stays 2). */
+    acr_gen1_arena_write(&r, text, sizeof text);
+    acr_gen1_arena r2;
+    EXPECT(acr_gen1_arena_read(&r2, text) && r2.a[5].set_given == ACR_GEN1_ARENA_SET_PAID);
+    /* Guest's flag 1 only moves on: its part always came. */
+    acr_gen1_arena g;
+    acr_gen1_arena_new(&g, &g_w);
+    g.a[6].set_given = 1;
+    EXPECT(!acr_gen1_arena_late_prizes(&g, &g_w, &h, &p));
+    EXPECT(g.a[6].set_given == ACR_GEN1_ARENA_SET_PAID);
 }
 
 static void test_save_round_trip(void) {
@@ -294,60 +339,106 @@ static void test_save_round_trip(void) {
     EXPECT(r.a[2].places == 0);
 }
 
-/* "Opponent unavailable, default win." / "Opponent is unable to compete." */
-static void test_absent_default_win(void) {
+/* Ravens beaten in Master of Arena's missions (as the MoA disc does it,
+ * docs/ARENA.md): out of the list until the game is finished, then back
+ * unbeaten (prizes paid as usual); Nine-Ball (1) leaves for good then; a
+ * mission after the end takes no one out. */
+static void test_mission_ravens(void) {
     acr_gen1_arena s;
     acr_gen1_arena_new(&s, &g_w);
-    EXPECT(acr_gen1_arena_set_absent(&s, 0, 49));
-    EXPECT(!acr_gen1_arena_set_absent(&s, 0, 50));          /* the player's place */
-    EXPECT(!acr_gen1_arena_set_absent(&s, 2, 1));           /* no such arena in the import */
-    EXPECT(acr_gen1_arena_absent_at(&s, 0, 49) == ACR_GEN1_ARENA_ABSENT);
-    EXPECT(acr_gen1_arena_absent_at(&s, 0, 48) == ACR_GEN1_ARENA_PRESENT);
-    EXPECT(acr_gen1_arena_absent_at(&s, 0, 50) == ACR_GEN1_ARENA_PRESENT);
-    /* a present opponent can't be won by default */
+    EXPECT(acr_gen1_arena_mission_kill(&s, 17));    /* a sub-arena Raven */
+    EXPECT(acr_gen1_arena_mission_kill(&s, 14));    /* a ranked one */
+    EXPECT(acr_gen1_arena_mission_kill(&s, 3));     /* one with a prize part (id 4) */
+    EXPECT(!acr_gen1_arena_mission_kill(&s, 3));    /* already out */
+    EXPECT(!acr_gen1_arena_mission_kill(&s, 50));   /* the player's place */
+    EXPECT(!acr_gen1_arena_mission_kill(&s, 0));
+    EXPECT(acr_gen1_arena_hidden_at(&s, 0, 17) && !acr_gen1_arena_hidden_at(&s, 0, 16));
+    EXPECT(!acr_gen1_arena_hidden_at(&s, 0, 50));   /* the player */
+    /* out of the list: not a challenge, not a fight, not a rematch */
     acr_gen1_arena_payout p;
-    EXPECT(!acr_gen1_arena_default_win(&s, 0, 48, &p));
-    const uint32_t c0 = s.a[0].challenges;
-    EXPECT(acr_gen1_arena_default_win(&s, 0, 49, &p));
-    EXPECT(p.won && p.default_win && p.money == 0 && p.prize_id == -1 && p.part_cat == -1);
-    EXPECT(p.old_rank == 50 && p.new_rank == 49);
-    EXPECT(acr_gen1_arena_rank(&s, 0) == 49);
-    EXPECT(acr_gen1_arena_holder(&s, 0, 50) == 49);          /* dropped below the player */
-    EXPECT(s.a[0].absent[48] == ACR_GEN1_ARENA_ABSENT_DONE);
-    EXPECT(s.a[0].challenges == c0 + 1 && s.a[0].wins == 1);
-    /* handled once: no second default win, no rematch either; marking again keeps it handled */
-    EXPECT(!acr_gen1_arena_default_win(&s, 0, 50, &p));
-    EXPECT(!acr_gen1_arena_result(&s, &g_w, 0, 50, 1, &p));
-    /* while absent and not yet handled, a fight can't be booked either */
-    EXPECT(acr_gen1_arena_set_absent(&s, 0, 48));
-    EXPECT(!acr_gen1_arena_result(&s, &g_w, 0, 48, 1, &p));
-    s.a[0].absent[47] = ACR_GEN1_ARENA_PRESENT;
-    EXPECT(acr_gen1_arena_set_absent(&s, 0, 49));
-    EXPECT(s.a[0].absent[48] == ACR_GEN1_ARENA_ABSENT_DONE);
-    /* a prize opponent absent: no part, no money (rank 3 has prize 4) */
+    EXPECT(acr_gen1_arena_can_challenge(&s, 0, 17, 0, 0) == ACR_GEN1_ARENA_REFERENCE);
+    EXPECT(!acr_gen1_arena_result(&s, &g_w, 0, 17, 1, &p));
+    /* Climb as far as the list goes: the hidden three are carried up with
+     * everyone else and end at the top, above the player. */
+    climb(&s, 0, 1);
+    EXPECT(acr_gen1_arena_rank(&s, 0) == 4);
+    EXPECT(acr_gen1_arena_next_up(&s, 0, 4) == 0);
+    int seen = 0;
+    for (int r = 1; r <= 3; ++r) {
+        const int d = acr_gen1_arena_holder(&s, 0, r);
+        EXPECT(acr_gen1_arena_hidden_at(&s, 0, r) && !s.a[0].beaten[d - 1]);
+        seen |= d == 3 ? 1 : d == 14 ? 2 : d == 17 ? 4 : 8;
+    }
+    EXPECT(seen == 7);
+    EXPECT(s.a[0].beaten[0]);                       /* Nine-Ball was beaten on the way */
+    EXPECT(!s.moa_cleared);
+    /* The game is finished: the three come back unbeaten above the player,
+     * Nine-Ball leaves the list. Only once. */
+    EXPECT(acr_gen1_arena_game_end(&s));
+    EXPECT(!acr_gen1_arena_game_end(&s));
+    EXPECT(s.moa_cleared && s.a[0].hidden[0] && !s.a[0].hidden[2] && !s.a[0].hidden[13] && !s.a[0].hidden[16]);
+    for (int r = 1; r <= s.a[0].places; ++r)
+        if (acr_gen1_arena_holder(&s, 0, r) == 1) EXPECT(acr_gen1_arena_can_challenge(&s, 0, r, 0, 0) == ACR_GEN1_ARENA_REFERENCE);
     acr_gen1_hangar h;
     memset(&h, 0, sizeof h);
-    climb(&s, 0, 16);
-    climb(&s, 0, 4);
-    EXPECT(acr_gen1_arena_rank(&s, 0) == 4);
-    const int d = acr_gen1_arena_holder(&s, 0, 3);
-    EXPECT(acr_gen1_arena_set_absent(&s, 0, d));
-    EXPECT(acr_gen1_arena_default_win(&s, 0, 3, &p));
-    acr_gen1_arena_pay(&h, &p);
-    EXPECT(h.credits == 0);
-    for (int c = 0; c < ACR_GEN1_CAT_COUNT; ++c)
-        for (int i = 0; i < ACR_GEN1_PART_MAX; ++i) EXPECT(h.owned[c][i] == 0);
-    /* saved and read back; an older save without the absent line reads as all present */
+    int part_seen = 0;
+    uint32_t money = 0;
+    for (int guard = 0; guard < 3; ++guard) {
+        EXPECT(acr_gen1_arena_can_challenge(&s, 0, acr_gen1_arena_rank(&s, 0) - 1, 0, 0) == ACR_GEN1_ARENA_OK);
+        EXPECT(acr_gen1_arena_result(&s, &g_w, 0, acr_gen1_arena_rank(&s, 0) - 1, 1, &p));
+        EXPECT(p.money > 0);                        /* a first win: paid */
+        money += p.money;
+        if (p.prize_id == 4) part_seen = 1;
+        acr_gen1_arena_pay(&h, &p);
+    }
+    EXPECT(acr_gen1_arena_rank(&s, 0) == 1);
+    EXPECT(part_seen && money == 1000u * (50 - 3) + 1000u * (50 - 14) + 1000u * (50 - 17));
+    EXPECT((uint32_t)h.credits == money);
+    /* after the end, a mission takes no one out */
+    EXPECT(!acr_gen1_arena_mission_kill(&s, 20));
+    EXPECT(!s.a[0].hidden[19]);
+    /* the test switch still can */
+    EXPECT(acr_gen1_arena_hide(&s, 0, 20) && s.a[0].hidden[19]);
+    EXPECT(!acr_gen1_arena_hide(&s, 2, 1));         /* no such arena in the import */
+    /* saved and read back */
     static char text[16384];
     acr_gen1_arena_write(&s, text, sizeof text);
     acr_gen1_arena r;
     EXPECT(acr_gen1_arena_read(&r, text));
     EXPECT(memcmp(&r, &s, sizeof r) == 0);
-    char *line = strstr(text, "absent = [");
+    /* a save from before (no hidden line): no one out; one from 2026-11-30
+     * ("absent", 2 = given a default win): read as out of the list */
+    char *line = strstr(text, "hidden = [");
     EXPECT(line != NULL);
-    if (line) line[0] = 'X';                                   /* key gone */
+    if (line) memcpy(line, "absent", 6);
+    if (line) { char *v = strstr(line, "[") + 1; v[0] = '2'; }
     EXPECT(acr_gen1_arena_read(&r, text));
-    EXPECT(r.a[0].absent[48] == 0);
+    EXPECT(r.a[0].hidden[0] == 1 && r.a[0].hidden[19] == 1 && r.a[0].hidden[1] == 0);
+    if (line) line[0] = 'X';
+    EXPECT(acr_gen1_arena_read(&r, text));
+    EXPECT(r.a[0].hidden[0] == 0 && r.a[0].hidden[19] == 0);
+}
+
+/* MoA's step from the sub arena into MoA ARENA with Ravens out of the list
+ * between: they move up above the player. */
+static void test_mission_ravens_sub_step(void) {
+    acr_gen1_arena s;
+    acr_gen1_arena_new(&s, &g_w);
+    EXPECT(acr_gen1_arena_mission_kill(&s, 16) && acr_gen1_arena_mission_kill(&s, 15));
+    climb(&s, 0, 17);
+    EXPECT(acr_gen1_arena_rank(&s, 0) == 17);
+    EXPECT(acr_gen1_arena_sub_done(&s));             /* only a hidden one above in the sub arena */
+    EXPECT(acr_gen1_arena_next_up(&s, 0, 17) == 14);
+    EXPECT(acr_gen1_arena_can_challenge(&s, 0, 14, 0, 0) == ACR_GEN1_ARENA_OK);
+    EXPECT(acr_gen1_arena_can_challenge(&s, 0, 13, 0, 0) == ACR_GEN1_ARENA_NEXT_ONLY);
+    acr_gen1_arena_payout p;
+    EXPECT(acr_gen1_arena_result(&s, &g_w, 0, 14, 1, &p));
+    EXPECT(p.new_rank == 16 && acr_gen1_arena_rank(&s, 0) == 16);
+    EXPECT(acr_gen1_arena_holder(&s, 0, 14) == 15 || acr_gen1_arena_holder(&s, 0, 14) == 16);
+    EXPECT(acr_gen1_arena_hidden_at(&s, 0, 14) && acr_gen1_arena_hidden_at(&s, 0, 15));
+    EXPECT(acr_gen1_arena_holder(&s, 0, 17) == 14);  /* the beaten one: the player's old place */
+    EXPECT(acr_gen1_arena_game_end(&s));
+    EXPECT(acr_gen1_arena_can_challenge(&s, 0, 15, 0, 0) == ACR_GEN1_ARENA_OK);   /* back, just above */
 }
 
 /* Project Phantasma's arena (9) as the main Arena: open from the start,
@@ -399,8 +490,10 @@ int main(void) {
     test_prizes();
     test_second_win_no_part();
     test_leg_arena_and_champion();
+    test_late_champion_prize();
     test_save_round_trip();
-    test_absent_default_win();
+    test_mission_ravens();
+    test_mission_ravens_sub_step();
     if (failures) { printf("%d failure(s)\n", failures); return 1; }
     printf("gen1 arena: all passed\n");
     return 0;

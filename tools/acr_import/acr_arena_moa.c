@@ -1,6 +1,7 @@
 /* Master of Arena arena opponents -> one readable TOML file each. See
  * acr_arena_moa.h for where they live on the disc. */
 #include "acr_arena_moa.h"
+#include "acr_moa_region.h"
 
 #include <errno.h>
 #include <stdio.h>
@@ -14,7 +15,9 @@
 #define acr_mkdir(p) mkdir((p), 0755)
 #endif
 
-#define MENU_BASE      0x80050DD8u
+/* US addresses; acr_moa_off() / the region's base move them for the disc
+ * imported (2026-12-04). */
+#define MENU_BASE      (acr_moa_info()->engine_base)
 #define ARENA_COUNTS   0x800D5A08u   /* opponents per arena (byte each) */
 #define ARENA_STARTS   0x800D5A14u   /* opponents in earlier arenas */
 #define ARENAS         9u            /* 0 main, 1-8 Ex Arena (9 Custom is player-made) */
@@ -73,13 +76,18 @@ static uint8_t *read_entry(const char *unpacked, unsigned k, size_t *size) {
     return read_all(path, size);
 }
 
-/* A name as a TOML string body: printable ASCII, quotes and backslashes dropped. */
+/* A name as a TOML string body: printable ASCII, quotes and backslashes
+ * dropped; on the Japanese disc its Shift-JIS as UTF-8 (2026-12-04). The
+ * Japanese names end in the game's '>' mark. */
 static void clean_name(const uint8_t *p, size_t n, char *out, size_t size) {
-    size_t o = 0;
-    for (size_t i = 0; i < n && p[i] && o + 1 < size; ++i)
-        if (p[i] >= 0x20 && p[i] < 0x7F && p[i] != '"' && p[i] != '\\') out[o++] = (char)p[i];
-    while (o && out[o - 1] == ' ') --o;
-    out[o] = '\0';
+    acr_moa_clean_text(p, n, acr_moa_region() == ACR_MOA_JP, 0, out, size);
+}
+
+/* An opponent's profile text (MENU_TIM "description 1") as a TOML string
+ * body: line breaks and other control bytes become spaces (the menu wraps
+ * it again), quotes and backslashes dropped; ends at 0, '>' or ^Z. */
+static void clean_about(const uint8_t *p, size_t n, char *out, size_t size) {
+    acr_moa_clean_text(p, n, 1, 1, out, size);
 }
 
 static int clamp100(int v) { return v < 0 ? 0 : v > 100 ? 100 : v; }
@@ -96,10 +104,11 @@ static void ai_sliders(const uint8_t *a, int s[6]) {
 }
 
 static int write_opponent(const char *path, unsigned arena, unsigned rank, unsigned entries,
-                          const uint8_t *b, const uint8_t *nm, const uint8_t *pz, const uint8_t *ai) {
+                          const uint8_t *b, const uint8_t *nm, const uint8_t *pz, const uint8_t *ai,
+                          const char *about) {
     FILE *f = fopen(path, "w");
     if (!f) return 0;
-    char pilot[32], ac[32];
+    char pilot[80], ac[80];   /* UTF-8 Japanese takes up to 3 bytes a character */
     clean_name(nm, 24, pilot, sizeof pilot);
     clean_name(nm + 24, 24, ac, sizeof ac);
     /* Record order (the game's): core, head, arms, legs, hand, blade, back
@@ -114,6 +123,7 @@ static int write_opponent(const char *path, unsigned arena, unsigned rank, unsig
     fprintf(f, "# Master of Arena arena opponent, imported from your disc by acr-import.\n");
     fprintf(f, "pilot      = \"%s\"\n", pilot);
     fprintf(f, "ac         = \"%s\"\n", ac);
+    if (about && about[0]) fprintf(f, "about      = \"%s\"   # profile text\n", about);
     fprintf(f, "arena      = %u   # 0 the main arena, 1-8 the Ex Arenas\n", arena);
     fprintf(f, "arena_name = \"%s\"\n", k_arena_name[arena]);
     fprintf(f, "rank       = %u   # 1 = the arena's top\n", rank);
@@ -142,7 +152,7 @@ int acr_export_moa_arena(const char *menu_module, const char *unpacked_dir, cons
     if (count) *count = 0;
     size_t msize = 0;
     uint8_t *m = read_all(menu_module, &msize);
-    const uint32_t oc = ARENA_COUNTS - MENU_BASE, os = ARENA_STARTS - MENU_BASE;
+    const uint32_t oc = acr_moa_engine_off(206, ARENA_COUNTS), os = acr_moa_engine_off(206, ARENA_STARTS);
     if (!m || msize < os + ARENAS) {
         free(m);
         set_err(err, err_size, "the menu module could not be read", menu_module);
@@ -176,8 +186,13 @@ int acr_export_moa_arena(const char *menu_module, const char *unpacked_dir, cons
             const uint8_t *b = bld + r * BUILD_BYTES;
             if (b[0] == 0xFF || b[1] == 0xFF) continue;   /* an unused slot has no core */
             snprintf(path, sizeof path, "%s/%02u.toml", dir, r + 1);
+            char about[1024] = "";   /* its profile text: description 1, the block's first N entries */
+            size_t nd = 0;
+            uint8_t *de = read_entry(unpacked_dir, k0 + r, &nd);
+            if (de) clean_about(de, nd, about, sizeof about);
+            free(de);
             if (!write_opponent(path, a, r + 1, cnt, b, nam + r * NAME_BYTES, prz + r * PRIZE_BYTES,
-                                ais + r * AI_BYTES)) {
+                                ais + r * AI_BYTES, about)) {
                 set_err(err, err_size, "cannot write", path);
                 ok = 0;
             }

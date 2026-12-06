@@ -15,6 +15,7 @@
 #endif
 
 #define PLACES      50u     /* 49 opponents + the player */
+#define E_ABOUT     232u   /* description 1, one entry per opponent */
 #define E_EMBLEM    282u
 #define E_BUILDS    382u
 #define E_NAMES     482u
@@ -81,13 +82,27 @@ static void clean_name(const uint8_t *p, size_t n, char *out, size_t size) {
     out[o] = '\0';
 }
 
+/* An opponent's profile text (MENU_TIM "description 1") as a TOML string
+ * body: line breaks and other control bytes become spaces (the menu wraps
+ * it again), quotes and backslashes dropped; ends at 0, '>' or ^Z. */
+static void clean_about(const uint8_t *p, size_t n, char *out, size_t size) {
+    size_t o = 0;
+    for (size_t i = 0; i < n && p[i] && p[i] != '>' && p[i] != 0x1A && o + 1 < size; ++i) {
+        const uint8_t c = p[i];
+        if (c < 0x20 || c >= 0x7F) { if (o && out[o - 1] != ' ') out[o++] = ' '; }
+        else if (c != '"' && c != '\\' && !(c == ' ' && o && out[o - 1] == ' ')) out[o++] = (char)c;
+    }
+    while (o && out[o - 1] == ' ') --o;
+    out[o] = '\0';
+}
+
 static int clamp100(int v) { return v < 0 ? 0 : v > 100 ? 100 : v; }
 
 /* Phantasma back weapon -> Master of Arena's number (see the header). */
 static int back_id(int v) { return v == 255 ? 255 : v >= 17 ? v + 1 : v; }
 
 static int write_opponent(const char *path, unsigned rank, const uint8_t *b, const char *pilot, const char *ac,
-                          const uint8_t *rw, const uint8_t *ai) {
+                          const uint8_t *rw, const uint8_t *ai, const char *about) {
     FILE *f = fopen(path, "w");
     if (!f) return 0;
     const int hand = (b[4] == 0 || b[4] == 255) ? 255 : b[4];
@@ -102,6 +117,7 @@ static int write_opponent(const char *path, unsigned rank, const uint8_t *b, con
     fprintf(f, "# Project Phantasma arena opponent, imported from your disc by acr-import.\n");
     fprintf(f, "pilot      = \"%s\"\n", pilot);
     fprintf(f, "ac         = \"%s\"\n", ac);
+    if (about && about[0]) fprintf(f, "about      = \"%s\"   # profile text\n", about);
     fprintf(f, "arena      = %u   # Armored-CoreR's main Arena (Project Phantasma's)\n", (unsigned)ACR_ARENA_PP_NUMBER);
     fprintf(f, "arena_name = \"ARENA\"\n");
     fprintf(f, "source     = \"phantasma\"\n");
@@ -152,7 +168,12 @@ int acr_export_pp_arena(const char *pp_unpacked, const char *out_dir, uint32_t *
         clean_name(nam + (2 * r) * NAME_BYTES, NAME_BYTES, pilot, sizeof pilot);
         clean_name(nam + (2 * r + 1) * NAME_BYTES, NAME_BYTES, ac, sizeof ac);
         snprintf(path, sizeof path, "%s/%02u.toml", dir, r + 1);
-        if (!write_opponent(path, r + 1, b, pilot, ac, rew + r * 8, eng + AI_OFFSET + r * AI_BYTES)) {
+        char about[256] = "";   /* its profile text */
+        size_t nd = 0;
+        uint8_t *de = read_entry(pp_unpacked, E_ABOUT + r, &nd);
+        if (de) clean_about(de, nd, about, sizeof about);
+        free(de);
+        if (!write_opponent(path, r + 1, b, pilot, ac, rew + r * 8, eng + AI_OFFSET + r * AI_BYTES, about)) {
             set_err(err, err_size, "cannot write", path);
             ok = 0;
             break;

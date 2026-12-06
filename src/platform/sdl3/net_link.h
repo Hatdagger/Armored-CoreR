@@ -30,6 +30,7 @@
 #define NET_PORT_DEFAULT 7777
 #define NET_PARTS 12   /* the 11 part slots, then the option mask */
 #define NET_NAME 20
+#define NET_PAINT 48   /* the hangar paint: 4 part groups x 4 colours x RGB (0..63) */
 
 typedef struct net_addr { uint8_t ip[4]; uint16_t port; } net_addr;
 
@@ -54,6 +55,9 @@ typedef struct net_setup {
                                      address (STUN); the guest waits longer for the host */
     int rogue;                    /* host: Rogue Arena co-op (the run is the host's) */
     const char *pilot_name;
+    uint8_t paint[NET_PAINT];     /* this player's paint (hangar colours) */
+    int build;                    /* this copy's build number (0 = a local build: not checked) */
+    int lan_hidden;               /* host: don't answer LAN searches (NETWORK > HOST > SHOW ON LAN off) */
 } net_setup;
 
 typedef struct net_match_info {
@@ -63,6 +67,7 @@ typedef struct net_match_info {
     int coop_ai, ai_preset;       /* see net_setup */
     int rogue;                    /* Rogue Arena co-op: menus and fights follow (rogue_coop.inc) */
     char pilot[2][NET_NAME + 1];
+    uint8_t paint[2][NET_PAINT];  /* each player's paint, so both PCs draw both ACs alike */
     uint32_t seed;
     int local;                    /* our player: 0 or 1 */
 } net_match_info;
@@ -136,16 +141,19 @@ int net_link_router(const net_link *l, int *ext_port);
 typedef struct net_found {
     char addr[64];            /* "192.168.1.20:7777", ready for --join */
     char name[NET_NAME + 1];  /* the host's AC */
+    char pilot[NET_NAME + 1]; /* the host's pilot (open lobbies; "" on the LAN list) */
     int stage;
     int coop_ai;              /* the host's mode: 0 VS, else co-op against that many AI */
     int rogue;                /* the host plays Rogue Arena co-op */
     int same_data;            /* its game data matches ours */
+    int same_build;           /* the same build of the game as this one (else it can't be joined) */
+    int build;                /* its build number (0 = not known) */
     int this_pc;              /* the host is another copy on this PC */
     uint32_t id;
     uint64_t seen_ms;
 } net_found;
 typedef struct net_finder net_finder;
-net_finder *net_finder_open(const char *import_dir);
+net_finder *net_finder_open(const char *import_dir, int build);
 void net_finder_close(net_finder *f);
 /* Hosts heard in the last 3 seconds (at most max); returns the count. */
 int net_finder_poll(net_finder *f, uint64_t now_ms, net_found *out, int max);

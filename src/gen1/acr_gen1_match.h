@@ -37,12 +37,20 @@ typedef struct acr_gen1_match_rules {
     acr_gen1_ai_profile ai[ACR_GEN1_MAX_FIGHTERS];
 } acr_gen1_match_rules;
 
+/* The round's start, as the original: READY with every pilot's controls
+ * held (the clock stopped), then GO as the controls come back, shown for
+ * ACR_GEN1_GO_MS more. Timings read off the user's recording of Master of
+ * Arena (2026-11-30); adjust in play. */
+#define ACR_GEN1_READY_MS 1000
+#define ACR_GEN1_GO_MS    800
+
 typedef struct acr_gen1_match {
     acr_gen1_battle b;
     uint32_t frame;         /* steps run since the match began */
     int32_t  round_ms;      /* time left in the round */
     int32_t  ko_ms;         /* since the knock-out (or leaving the area) */
     int32_t  over_ms;       /* since the round ended */
+    int32_t  live_ms;       /* since the round started (READY holds the controls, then GO) */
     uint8_t  round_over;
     uint8_t  result;        /* 1 or 2: that player won; 3: a draw */
     uint8_t  time_up;       /* the round ended on the clock */
@@ -70,5 +78,20 @@ void acr_gen1_match_step(acr_gen1_match *m, const acr_gen1_battle *start, const 
  * matches have the same hash at the same frame are still in step. Built
  * field by field, so it does not depend on pointers or padding. */
 uint32_t acr_gen1_match_hash(const acr_gen1_match *m);
+
+/* The same check split by what it covers, plus each fighter's build (stats
+ * and animations), so two machines that differ can say where: compare the
+ * two arrays and name each section that differs. */
+enum {
+    ACR_SEC_CLOCK, ACR_SEC_BATTLE, ACR_SEC_SHOTS, ACR_SEC_UNITS, ACR_SEC_MISSION,
+    ACR_SEC_P_MOVE,                         /* then per fighter (up to 4): move, weapons, AI */
+    ACR_SEC_P_WEAPONS = ACR_SEC_P_MOVE + 1,
+    ACR_SEC_P_AI = ACR_SEC_P_MOVE + 2,
+    ACR_SEC_P_BUILD = ACR_SEC_P_MOVE + 12,  /* per fighter: AC stats */
+    ACR_SEC_P_ANIM = ACR_SEC_P_BUILD + 4,   /* per fighter: animations */
+    ACR_GEN1_HASH_SECTIONS = ACR_SEC_P_ANIM + 4
+};
+void acr_gen1_match_hash_sections(const acr_gen1_match *m, uint32_t out[ACR_GEN1_HASH_SECTIONS]);
+const char *acr_gen1_match_section_name(int section, char *buf, int size);
 
 #endif

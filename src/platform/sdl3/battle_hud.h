@@ -37,11 +37,19 @@ typedef struct battle_hud_state {
     int heading;             /* the AC's facing, 4096 a turn */
     battle_hud_weapon weapon[BATTLE_HUD_MAX_WEAPONS];
     int weapons, current;
-    int radar_range;         /* 0: no radar fitted, no radar shown */
+    int radar_range;         /* 0: no radar fitted: the game's no-radar screen (square
+                                frame, centre dot), no blips */
     int enemy_dx, enemy_dz;  /* enemy minus own position, world units (engine axes) */
+    int enemy_up;            /* how far above (+) or below (-) the AC, world units */
+    /* The stage's area boxes on the radar (Phantasma 0x8004E85C): [0] the
+     * inner warning box (yellow), [1] the limit (red), as offsets from the
+     * AC (box minus own position, world units, engine axes). Shown only
+     * while area_lines (the AC inside the stage's outer box). */
+    int area_lines;
+    struct { int x0, z0, x1, z1, on; } area_box[2];
     int enemy_on_radar;
     /* Co-op: the other ACs on the radar (not the target): enemies orange, teammates light blue. */
-    struct { int dx, dz, ally; } other[BATTLE_HUD_MAX_OTHERS];
+    struct { int dx, dz, up, ally; } other[BATTLE_HUD_MAX_OTHERS];
     int others;
     unsigned messages;       /* BATTLE_HUD_MSG_* */
     int recording;           /* REC: only while the game records replay data
@@ -72,14 +80,24 @@ void battle_hud_text(float hud_w, int frame, int anchor, float x, float y, const
  * WIN, LOSE, DRAW, TIME UP. y is the top, PS1 screen lines. */
 enum { BATTLE_HUD_WIN, BATTLE_HUD_LOSE, BATTLE_HUD_DRAW, BATTLE_HUD_TIME_UP };
 void battle_hud_word(float hud_w, int frame, int word, float y, uint8_t r, uint8_t g, uint8_t b);
+/* The round's start, big and green in the middle: READY (ready = 1), else GO. */
+void battle_hud_start_word(float hud_w, int frame, int ready);
 
 /* Lock-on markers on a target (VS 0x80057B8C guns, 0x80057E8C missiles),
  * centred on (hx, hy) in HUD units: the game's brackets (guns) or bars
- * (missiles), dark green before a lock and dark red once locked, with a
+ * (missiles), dark green (the player's HUD COLOR, hud_look.h) before a lock
+ * and dark red once locked, with a
  * leader line to the distance or LOCK, and for missiles one numbered box
  * per missile locked on (up to 4). */
 void battle_hud_lock_marker(float hud_w, int frame, float hx, float hy, int missile, int locked, int distance, int locks);
 /* The missile lock cursor (VS 0x800580EC): the diamond, centred on (hx, hy). */
 void battle_hud_missile_cursor(float hud_w, int frame, float hx, float hy);
+
+/* The FCS lock sight (VS 0x800576E0): the octagon through its eight
+ * corners, HUD units, in the HUD's colour (red once `locked`). `width` 0 is
+ * the game's hairline; more fills a band that wide inside the line
+ * (hud_look_sight_width: DISPLAY > LOCK SIGHT). The outer edge is the same
+ * at every width. */
+void battle_hud_sight(const float hx[8], const float hy[8], float width, int locked);
 
 #endif

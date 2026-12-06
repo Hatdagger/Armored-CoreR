@@ -16,7 +16,52 @@ static char *load_text(const char *path) {
     return t;
 }
 
-/* start_1 = [x, y, z, facing] */
+/* World mirror fix (acr_gen1_stage.h): an import's OBJ text, written in the
+ * old engine x (= -(game x)), with every vertex and normal x turned round
+ * and every face's corners reversed (so the collision's normals keep their
+ * side). Takes `t` and returns the new text (or `t` itself when off). */
+static char *mirror_obj(char *t) {
+    if (!t || !acr_gen1_world_mirror) return t;
+    const size_t n = SDL_strlen(t);
+    char *o = SDL_malloc(n * 2 + 64), *w = o;
+    if (!o) return t;
+    for (const char *p = t; *p; ) {
+        const char *e = SDL_strchr(p, '\n');
+        const size_t len = e ? (size_t)(e - p) : SDL_strlen(p);
+        if ((p[0] == 'v' && (p[1] == ' ' || (p[1] == 'n' && p[2] == ' ')))) {
+            const size_t head = p[1] == ' ' ? 2 : 3;
+            const char *q = p + head;
+            while (*q == ' ') ++q;
+            SDL_memcpy(w, p, head); w += head;
+            if (*q == '-') ++q;                         /* -a -> a */
+            else *w++ = '-';                            /* a -> -a */
+            SDL_memcpy(w, q, len - (size_t)(q - p)); w += len - (size_t)(q - p);
+        } else if (p[0] == 'f' && p[1] == ' ') {
+            const char *tok[64]; size_t tl[64]; int k = 0;
+            for (const char *q = p + 2; q < p + len && k < 64; ) {
+                while (q < p + len && *q == ' ') ++q;
+                if (q >= p + len) break;
+                const char *b = q;
+                while (q < p + len && *q != ' ' && *q != '\r') ++q;
+                tok[k] = b; tl[k] = (size_t)(q - b); ++k;
+                if (q < p + len && *q == '\r') break;
+            }
+            *w++ = 'f';
+            for (int i = k - 1; i >= 0; --i) { *w++ = ' '; SDL_memcpy(w, tok[i], tl[i]); w += tl[i]; }
+            if (len && p[len - 1] == '\r') *w++ = '\r';
+        } else {
+            SDL_memcpy(w, p, len); w += len;
+        }
+        if (!e) break;
+        *w++ = '\n';
+        p = e + 1;
+    }
+    *w = 0;
+    SDL_free(t);
+    return o;
+}
+
+/* start_1 = [x, y, z, facing] (import x and facing -> the engine's) */
 static int read_start(const char *toml, const char *key, int32_t out[4]) {
     const char *p = SDL_strstr(toml, key);
     if (!p || !(p = SDL_strchr(p, '['))) return 0;
@@ -28,6 +73,8 @@ static int read_start(const char *toml, const char *key, int32_t out[4]) {
         p = e;
         while (*p == ',' || *p == ' ') ++p;
     }
+    out[0] = ACR_FX(out[0]);
+    out[3] = ACR_FYAW(out[3]);
     return 1;
 }
 
@@ -53,6 +100,7 @@ static uint8_t read_out_of_area(const char *toml, acr_gen1_stage_bound *out, uns
         if (k < 7 || *p != ']' || v[6] < 0 || v[6] > 7) return 0;
         ++p;
         for (int i = 0; i < 3; ++i) { out[n].lo[i] = (int32_t)v[i]; out[n].hi[i] = (int32_t)v[3 + i]; }
+        if (acr_gen1_world_mirror) { out[n].lo[0] = (int32_t)-v[3]; out[n].hi[0] = (int32_t)-v[0]; }
         out[n].bit = (uint8_t)v[6];
         ++n;
     }
@@ -308,6 +356,22 @@ static const struct { int id; uint8_t zenith[3], horizon[3], cloud[3]; float cov
     { 25, { 62, 104, 168 }, { 186, 196, 204 }, { 236, 236, 240 }, 0.45f },   /* Garden Plaza */
     { 36, { 2, 3, 8 }, { 18, 22, 40 }, { 40, 44, 62 }, 0.55f },              /* Night City */
     { 39, { 38, 86, 156 }, { 168, 192, 212 }, { 240, 242, 246 }, 0.35f },   /* Ocean Platform */
+    /* 2026-12-02: colours taken from the stages' own preview pictures (MENU_TIM 9 + id - 20) */
+    { 32, { 112, 112, 172 }, { 182, 192, 194 }, { 236, 238, 244 }, 0.30f },  /* Snow Bunkers: lavender into pale haze */
+    { 29, { 26, 46, 104 }, { 4, 26, 54 }, { 70, 110, 170 }, 0.20f },         /* Seabed: lit water above, deep blue below */
+    /* 2026-12-03: Master of Arena stages added to the lists */
+    { 20, { 0, 0, 2 }, { 4, 6, 12 }, { 0, 0, 0 }, 0.0f },                    /* Lunar Base: space */
+    { 21, { 8, 8, 19 }, { 14, 14, 28 }, { 0, 0, 0 }, 0.0f },                 /* Space Ice Floes: space */
+    { 24, { 74, 72, 46 }, { 64, 54, 38 }, { 92, 88, 62 }, 0.55f },          /* Scaffold Yard: olive overcast */
+    { 28, { 34, 24, 118 }, { 171, 46, 40 }, { 120, 40, 60 }, 0.15f },       /* Red Dusk Town: purple into red */
+    /* 2026-12-03: Project Phantasma's open stages, from their preview pictures (its MENU_TIM 52 + stage - 20) */
+    { 76, { 10, 30, 70 }, { 2, 16, 44 }, { 40, 70, 120 }, 0.15f },           /* Flooded City: under water */
+    { 77, { 110, 140, 156 }, { 222, 224, 228 }, { 246, 246, 248 }, 0.40f },  /* Castle Towers: over a sea of cloud */
+    { 78, { 100, 142, 160 }, { 196, 176, 160 }, { 236, 236, 238 }, 0.35f },  /* River Plains: pale blue, warm band */
+    { 79, { 60, 120, 196 }, { 200, 214, 228 }, { 244, 244, 248 }, 0.40f },   /* Floating Islands: clear blue */
+    { 81, { 10, 2, 0 }, { 176, 92, 10 }, { 120, 60, 20 }, 0.10f },           /* Sundown Desert: black into orange */
+    { 82, { 10, 50, 230 }, { 190, 170, 140 }, { 240, 240, 240 }, 0.15f },    /* Abandoned Factory: deep blue, tan haze */
+    { 85, { 96, 116, 130 }, { 170, 180, 190 }, { 210, 214, 220 }, 0.60f },   /* Snow Town: overcast */
 };
 
 #define DOME_R      1000.0f
@@ -415,10 +479,34 @@ static void setup_backdrop(demo_stage *s) {
 /* far.obj: built like a stage, then every batch copied into a grid of
  * tiles out to the horizon, a little under the stage so the stage's own
  * ground wins where both are. Drawn solid (the game's is see-through). */
+/* How much of the stage's own drawn floor lies at height `y` (within 20),
+ * as a share of the box round it (*lo / *hi: x, z), overlapping faces
+ * counted twice. 0 with no such faces. */
+static float floor_cover(const demo_stage *s, float y, float lo[2], float hi[2]) {
+    double area = 0;
+    lo[0] = lo[1] = 1e9f; hi[0] = hi[1] = -1e9f;
+    for (int b = -1; b < s->batches; ++b) {
+        const acr_vtx *v = b < 0 ? s->tris : s->batch[b].v;
+        const int n = b < 0 ? s->tri_count : s->batch[b].count;
+        for (int i = 0; i + 2 < n; i += 3) {
+            const acr_vtx *p = v + i;
+            if (SDL_fabsf(p[0].y - y) > 20 || SDL_fabsf(p[1].y - y) > 20 || SDL_fabsf(p[2].y - y) > 20) continue;
+            area += SDL_fabs(((double)p[1].x - p[0].x) * ((double)p[2].z - p[0].z) -
+                             ((double)p[2].x - p[0].x) * ((double)p[1].z - p[0].z)) * 0.5;
+            for (int k = 0; k < 3; ++k) {
+                lo[0] = SDL_min(lo[0], p[k].x); hi[0] = SDL_max(hi[0], p[k].x);
+                lo[1] = SDL_min(lo[1], p[k].z); hi[1] = SDL_max(hi[1], p[k].z);
+            }
+        }
+    }
+    const double box = ((double)hi[0] - lo[0]) * ((double)hi[1] - lo[1]);
+    return box > 1 ? (float)(area / box) : 0.0f;
+}
+
 static void load_far(demo_stage *s, const char *sdir) {
     char path[1200];
     SDL_snprintf(path, sizeof path, "%s/far.obj", sdir);
-    char *obj = load_text(path);
+    char *obj = mirror_obj(load_text(path));
     SDL_snprintf(path, sizeof path, "%s/far.mtl", sdir);
     char *mtl = load_text(path);
     demo_stage tmp;
@@ -432,6 +520,22 @@ static void load_far(demo_stage *s, const char *sdir) {
             }
         const float size = hi - lo;
         const int reach = size > 1000.0f ? (int)SDL_ceilf(40000.0f / size) : 0;
+        /* A far plane level with the stage's own floor (Snow Bunkers: both
+         * at 0) would be drawn over the floor's holes, the pits the ACs drop
+         * into. Where the stage's floor already covers the ground (half its
+         * box or more; Ocean Platform's sea has none), the far plane's
+         * pieces inside that box are left out: it only shows beyond the
+         * stage, as on the disc. (2026-12-02, owner's report) */
+        float far_y = 0, cut_lo[2] = { 0, 0 }, cut_hi[2] = { 0, 0 };
+        int far_n = 0, cut = 0;
+        for (int i = 0; i < tmp.batches; ++i)
+            for (int j = 0; j < tmp.batch[i].count; ++j) { far_y += tmp.batch[i].v[j].y; ++far_n; }
+        if (far_n) {
+            far_y /= (float)far_n;
+            cut = floor_cover(s, far_y, cut_lo, cut_hi) >= 0.5f;
+            if (cut) SDL_Log("stage: far plane left out inside the stage's floor (%.0f..%.0f, %.0f..%.0f)",
+                             cut_lo[0], cut_hi[0], cut_lo[1], cut_hi[1]);
+        }
         const int tiles = (2 * reach + 1) * (2 * reach + 1);
         for (int i = 0; i < tmp.batches && s->fars < 4 && reach; ++i) {
             const int n = tmp.batch[i].count;
@@ -441,13 +545,21 @@ static void load_far(demo_stage *s, const char *sdir) {
             int k = 0;
             for (int tz = -reach; tz <= reach; ++tz)
                 for (int tx = -reach; tx <= reach; ++tx)
-                    for (int j = 0; j < n; ++j) {
-                        v[k] = tmp.batch[i].v[j];
-                        v[k].x += tx * size;
-                        v[k].z += tz * size;
-                        v[k].y -= 6.0f;
-                        v[k].a = 255;
-                        ++k;
+                    for (int j = 0; j + 2 < n; j += 3) {
+                        int inside = cut;
+                        for (int c = 0; c < 3 && inside; ++c) {
+                            const float x = tmp.batch[i].v[j + c].x + tx * size, z = tmp.batch[i].v[j + c].z + tz * size;
+                            inside = x >= cut_lo[0] - 1 && x <= cut_hi[0] + 1 && z >= cut_lo[1] - 1 && z <= cut_hi[1] + 1;
+                        }
+                        if (inside) continue;
+                        for (int c = 0; c < 3; ++c) {
+                            v[k] = tmp.batch[i].v[j + c];
+                            v[k].x += tx * size;
+                            v[k].z += tz * size;
+                            v[k].y -= 6.0f;
+                            v[k].a = 255;
+                            ++k;
+                        }
                     }
             s->far[s->fars].v = v;
             s->far[s->fars].count = k;
@@ -459,17 +571,22 @@ static void load_far(demo_stage *s, const char *sdir) {
     SDL_free(obj); SDL_free(mtl);
 }
 
+int demo_stage_mirror = 1;
+
 int demo_stage_load(const char *dir, int id, demo_stage *out) {
     SDL_memset(out, 0, sizeof *out);
+    const int mirror_before = acr_gen1_world_mirror;
+    acr_gen1_world_mirror = demo_stage_mirror;   /* the setting, taken as a stage loads */
+    out->mirror = demo_stage_mirror;
     char path[1024];
     SDL_snprintf(path, sizeof path, "%s/stages/%02d/collision.obj", dir, id);
-    char *coll = load_text(path);
+    char *coll = mirror_obj(load_text(path));
     SDL_snprintf(path, sizeof path, "%s/stages/%02d/stage.toml", dir, id);
     char *toml = load_text(path);
     char sdir[1100];
     SDL_snprintf(sdir, sizeof sdir, "%s/stages/%02d", dir, id);
     SDL_snprintf(path, sizeof path, "%s/visual.obj", sdir);
-    char *vis = load_text(path);
+    char *vis = mirror_obj(load_text(path));
     SDL_snprintf(path, sizeof path, "%s/visual.mtl", sdir);
     char *mtl = load_text(path);
     int ok = coll && toml && acr_gen1_stage_parse(coll, &out->collision) &&
@@ -500,6 +617,7 @@ int demo_stage_load(const char *dir, int id, demo_stage *out) {
         for (size_t i = 0; i < sizeof k_mission_starts / sizeof k_mission_starts[0]; ++i)
             if (k_mission_starts[i].id == id) {
                 SDL_memcpy(out->start, k_mission_starts[i].start, sizeof out->start);
+                for (int k = 0; k < 2; ++k) { out->start[k][0] = ACR_FX(out->start[k][0]); out->start[k][3] = ACR_FYAW(out->start[k][3]); }
                 fixed = 1;
             }
         /* The other mission maps: the player at the map's record 0, which
@@ -508,7 +626,8 @@ int demo_stage_load(const char *dir, int id, demo_stage *out) {
          * (docs/research/gen1-stages.md, "Missions"); the target 2,500
          * ahead, facing back. Not 13 (record 0 is outside the map). Imports
          * from before 2026-11-23 have no objects.toml and keep the arena's. */
-        if (!fixed && acr_gen1_mission_map_ok(id) && id != 13) {
+        out->record0_ok = 0;
+        if (acr_gen1_mission_map_ok(id)) {
             SDL_snprintf(path, sizeof path, "%s/objects.toml", sdir);
             char *objs = load_text(path);
             const char *r0 = objs ? SDL_strstr(objs, "[[point]]\nrecord   = 0\n") : NULL;
@@ -527,12 +646,18 @@ int demo_stage_load(const char *dir, int id, demo_stage *out) {
             if (got == 3) {
                 const char *f = SDL_strstr(r0, "facing");
                 p[3] = f && (f = SDL_strchr(f, '=')) ? (int32_t)SDL_atoi(f + 1) & 4095 : 0;
+                p[0] = ACR_FX(p[0]);
+                p[3] = ACR_FYAW(p[3]);
                 const float a = (float)p[3] * (6.2831853f / 4096.0f);
-                SDL_memcpy(out->start[0], p, sizeof p);
-                out->start[1][0] = p[0] + (int32_t)(sinf(a) * 2500.0f);
-                out->start[1][1] = p[1];
-                out->start[1][2] = p[2] + (int32_t)(cosf(a) * 2500.0f);
-                out->start[1][3] = (p[3] + 2048) & 4095;
+                SDL_memcpy(out->record0, p, sizeof p);
+                out->record0_ok = 1;
+                if (!fixed && id != 13) {
+                    SDL_memcpy(out->start[0], p, sizeof p);
+                    out->start[1][0] = p[0] + (int32_t)(sinf(a) * 2500.0f);
+                    out->start[1][1] = p[1];
+                    out->start[1][2] = p[2] + (int32_t)(cosf(a) * 2500.0f);
+                    out->start[1][3] = (p[3] + 2048) & 4095;
+                }
             }
             SDL_free(objs);
         }
@@ -553,12 +678,12 @@ int demo_stage_load(const char *dir, int id, demo_stage *out) {
         demo_stage_free_draw(out);
         SDL_free(vis); SDL_free(mtl);
         SDL_snprintf(path, sizeof path, "%s/simple.obj", sdir);
-        vis = load_text(path);
+        vis = mirror_obj(load_text(path));
         SDL_snprintf(path, sizeof path, "%s/simple.mtl", sdir);
         mtl = load_text(path);
         if (!vis) {   /* the first stage import named the flat models visual.obj */
             SDL_snprintf(path, sizeof path, "%s/visual.obj", sdir);
-            vis = load_text(path);
+            vis = mirror_obj(load_text(path));
             SDL_snprintf(path, sizeof path, "%s/visual.mtl", sdir);
             mtl = load_text(path);
         }
@@ -568,7 +693,7 @@ int demo_stage_load(const char *dir, int id, demo_stage *out) {
     if (ok) {
         /* The sky: its faces built as a stage of their own, then kept. */
         SDL_snprintf(path, sizeof path, "%s/sky.obj", sdir);
-        char *sky = load_text(path);
+        char *sky = mirror_obj(load_text(path));
         SDL_snprintf(path, sizeof path, "%s/sky.mtl", sdir);
         char *sky_mtl = load_text(path);
         demo_stage tmp;
@@ -605,7 +730,10 @@ int demo_stage_load(const char *dir, int id, demo_stage *out) {
         out->half = (hx < hz ? hx : hz) * 7 / 10;
     }
     SDL_free(coll); SDL_free(toml); SDL_free(vis); SDL_free(mtl);
-    if (!ok) demo_stage_free(out);
+    if (!ok) {
+        demo_stage_free(out);
+        acr_gen1_world_mirror = mirror_before;   /* nothing loaded: the stage still in use keeps its side */
+    }
     return ok;
 }
 
@@ -656,8 +784,8 @@ void demo_stage_place_area(demo_stage *s, int area, const int32_t off[3]) {
                               off[2] - s->drawn_moved[i].off[2] };
     SDL_memcpy(s->drawn_moved[i].off, off, sizeof s->drawn_moved[i].off);
     if (!step[0] && !step[1] && !step[2]) return;
-    /* Drawn in the engine's world: x mirrored, y up. */
-    const float d[3] = { (float)-step[0], (float)-step[1], (float)step[2] };
+    /* Game-axes step -> the drawn world (engine x via ACR_GX, y up). */
+    const float d[3] = { (float)ACR_GX(step[0]), (float)-step[1], (float)step[2] };
     for (int i = 0; i < s->batches; ++i) move_vtx(s->batch[i].v, s->batch[i].area, s->batch[i].count, area, d);
     move_vtx(s->tris, s->tri_area, s->tri_count, area, d);
     move_vtx(s->semi, s->semi_area, s->semi_count, area, d);

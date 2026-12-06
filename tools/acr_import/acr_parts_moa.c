@@ -7,9 +7,11 @@
  * `raw` so nothing is lost. */
 #include "acr_gen1_fit.h"
 #include "acr_parts_moa.h"
+#include "acr_moa_region.h"
 
 #include <ctype.h>
 #include <errno.h>
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -136,9 +138,12 @@ static void write_fit(FILE *f, const char *c, uint32_t index) {
 }
 
 /* Weapon details live in separate 24-byte tables (docs/research/gen1-weapons.md). */
-#define HAND_DETAIL 0x8118Cu   /* 0x800D1F64 in the menu module */
-#define BACK_DETAIL 0x813FCu   /* 0x800D21D4 */
-#define ARMS_DETAIL 0x8100Cu   /* 0x800D1DE4: weapon arms (arms 12 and up), same layout */
+/* US offsets in the menu module; acr_moa_off() moves them for the disc
+ * imported (2026-12-04: the Japanese disc's sit 0x1290 lower). */
+#define HAND_DETAIL acr_moa_off(206, 0x8118Cu)   /* 0x800D1F64 in the menu module */
+#define BACK_DETAIL acr_moa_off(206, 0x813FCu)   /* 0x800D21D4 */
+#define ARMS_DETAIL acr_moa_off(206, 0x8100Cu)   /* 0x800D1DE4: weapon arms (arms 12 and up), same layout */
+#define TABLE_AT(tb) acr_moa_off(206, (tb)->offset)
 static const uint8_t *g_menu;
 static size_t g_menu_size;
 static uint8_t *g_vs;          /* VS engine (FDAT 209): shot speeds */
@@ -152,8 +157,10 @@ static size_t g_vs_size;
  * 2026-11-28 ids 70-89 were read from the D table (past its end), which
  * gave the dispensers wrong speeds (WM-X5-AA 100 for 70, WM-X15-EX 30752
  * for 120). */
+/* VS addresses below are the US disc's; acr_moa_engine_off() finds them on
+ * the disc imported (2026-12-04). */
 static int vs_u16(uint32_t addr, uint16_t *out) {
-    const uint32_t off = addr - 0x80050DD8u;
+    const uint32_t off = acr_moa_engine_off(209, addr);
     if (!g_vs || off + 2 > g_vs_size) return 0;
     *out = (uint16_t)(g_vs[off] | g_vs[off + 1] << 8);
     return 1;
@@ -165,7 +172,7 @@ static int vs_u32(uint32_t addr, uint32_t *out) {
     return 1;
 }
 static unsigned vs_u8(uint32_t addr) {
-    const uint32_t off = addr - 0x80050DD8u;
+    const uint32_t off = acr_moa_engine_off(209, addr);
     return g_vs && off < g_vs_size ? g_vs[off] : 0;
 }
 static int gun_speed(unsigned id, uint16_t *out) {
@@ -220,7 +227,7 @@ static void write_shot_c(FILE *f, uint32_t a) {
     uint32_t w;
     field(f, "shot_family", 2, "C model shot");
     field(f, "pellets", 1, NULL);
-    if (vs_u16(a + 6, &v)) field(f, "shot_model", v, "the shot's 3D model (not drawn yet: a sprite stands in)");
+    if (vs_u16(a + 6, &v)) field(f, "shot_model", v, "the shot's effect model (fx/model-NN.txt)");
     if (vs_u16(a + 2, &v)) field(f, "shot_width", v, "model scale");
     if (vs_u32(a + 28, &w)) field(f, "hit_flash", w, "impact flash word (0x8008B60C)");
     if (vs_u32(a + 32, &w)) field(f, "hit_debris", w, "debris word: bits 0-9 spread, 10-17 life, 18-22 chips (0x8008C164)");
@@ -253,8 +260,8 @@ static void write_shot_look(FILE *f, const uint8_t *w) {
     else if (kind == 0 && id < 70) write_shot_d(f, 0x80092824u + 24 * (id - 60), id);
     else if (kind == 0 && id < 90) {
         const uint32_t a = 0x80092910u + 28 * (id - 70);
-        field(f, "shot_family", 4, "E dispenser (behaviour not modelled yet: fires like a gun)");
-        field(f, "dispenser_pellets", vs_u8(a + 8), "bombs a trigger in the game (not used yet)");
+        field(f, "shot_family", 4, "E dispenser (a volley of falling bombs)");
+        field(f, "dispenser_pellets", vs_u8(a + 8), "bombs a trigger");
         if (vs_u32(a + 20, &x)) field(f, "hit_flash", x, "impact flash word (0x8008B60C)");
         if (vs_u32(a + 24, &x)) field(f, "hit_debris", x, "debris word: bits 0-9 spread, 10-17 life, 18-22 chips (0x8008C164)");
     } else if (kind == 0) field(f, "shot_family", 5, "F mine (not modelled)");
@@ -288,6 +295,106 @@ static void write_shot_look(FILE *f, const uint8_t *w) {
         const uint32_t lt = 0x800912B0u + 8u * id;
         if (vs_u32(0x80093114u + 40u * vs_u8(lt) + 0x20, &x)) field(f, "hit_flash", x, "impact flash word (flight +0x20)");
         if (vs_u32(0x80093114u + 40u * vs_u8(lt) + 0x24, &x)) field(f, "hit_debris", x, "debris word: bits 0-9 spread, 10-17 life, 18-22 chips (0x8008C164)");
+    }
+}
+
+/* ---- Missile launch tubes (2026-12-02) ----
+ *
+ * The launch (VS 0x800815A4) points each missile along its launcher's own
+ * tube: 0x80078888 -> 0x8005A8D4 reads two points of the launcher piece's
+ * point list (the piece record's 7th word; the muzzle joints are layout
+ * bytes 18-33, e.g. two-legged left back = node 18 / slot 4 = back-left
+ * piece 0). Point list entry 2k+1 for k = 2n, 2n+1 (8 bytes each): tube n's
+ * base at list + 8 + 32n, its tip at list + 24 + 32n. The start heading is
+ * the tube's, plus a quarter of the lock's direction to the target, plus
+ * the random spread; launcher model 6 (XCS-9900) also tilts 0xC0 up.
+ *
+ * Written per shoulder as [count, right, up, ahead, pitch, yaw, ...]:
+ * the tube base in world units from the AC's feet (bind pose, two legs:
+ * model units / 4) and its heading (one-slot back units raised 45 degrees,
+ * as selected) (4096 a turn; pitch up +, yaw right +,
+ * from the AC's facing). Model space is x left, y down, z back. */
+static char g_unpacked[1100];
+
+static uint8_t *read_set_entry(unsigned entry, size_t *size) {
+    if (!g_unpacked[0]) return NULL;
+    for (unsigned s = 0; s < 72; ++s) {
+        char path[1200];
+        snprintf(path, sizeof path, "%s/GG/P%u/PA%02u/%03u.bin", g_unpacked, s / 20, s, entry);
+        FILE *f = fopen(path, "rb");
+        if (!f) continue;
+        uint8_t *d = malloc(1u << 18);
+        const size_t n = d ? fread(d, 1, 1u << 18, f) : 0;
+        fclose(f);
+        if (d && n >= 32) { *size = n; return d; }
+        free(d);
+    }
+    return NULL;
+}
+
+static int16_t s16at(const uint8_t *p) { return (int16_t)(p[0] | p[1] << 8); }
+
+static int angle4096(double s, double c) {
+    long a = lround(atan2(s, c) * 2048.0 / 3.14159265358979323846);
+    return (int)(((a % 4096) + 4096 + 2048) % 4096 - 2048);
+}
+
+/* raise: the selected one-slot launcher's mount turn (aim tables 1 / 2:
+ * +512 about x in every set), applied to the tube's heading (the base moves
+ * a few units, left out). The game measures the AC's own posed model
+ * instead (main.c fighter_tubes); these are for when it can't. */
+static void write_tube_list(FILE *f, const char *key, unsigned entry, unsigned piece, unsigned count,
+                            int pitch_add, int raise) {
+    if (!count || count > 3) return;
+    size_t size = 0;
+    uint8_t *m = read_set_entry(entry, &size);
+    if (!m) return;
+    const uint32_t pieces = u32(m + 12);
+    const size_t rec = 0x18 + 28 * (size_t)piece;
+    int ok = piece < pieces && rec + 28 <= size;
+    const size_t list = ok ? 0x18 + (size_t)u32(m + rec + 24) : 0;
+    ok = ok && list + 24 + 32 * (size_t)(count - 1) + 6 <= size;
+    int v[3][5];
+    for (unsigned n = 0; ok && n < count; ++n) {
+        const uint8_t *b = m + list + 8 + 32 * n, *t = m + list + 24 + 32 * n;
+        const int bx = s16at(b), by = s16at(b + 2), bz = s16at(b + 4);
+        double dy = s16at(t + 2) - by, dz = s16at(t + 4) - bz;
+        if (raise) {   /* model space: y down, z back; +45 degrees about x */
+            const double c = sqrt(0.5), ry = dy * c - dz * c, rz = dy * c + dz * c;
+            dy = ry; dz = rz;
+        }
+        const double r = -(double)(s16at(t) - bx), u = -dy, a = -dz;
+        if ((r == 0 && u == 0 && a == 0) || abs(bx) > 2000 || abs(by) > 2000 || abs(bz) > 2000) { ok = 0; break; }
+        v[n][0] = (int)lround(-bx / 4.0);
+        v[n][1] = (int)lround(-by / 4.0);
+        v[n][2] = (int)lround(-bz / 4.0);
+        v[n][3] = angle4096(u, sqrt(r * r + a * a)) + pitch_add;
+        v[n][4] = angle4096(r, a);
+    }
+    if (ok) {
+        fprintf(f, "%-14s = [%u", key, count);
+        for (unsigned n = 0; n < count; ++n)
+            fprintf(f, ", %d, %d, %d, %d, %d", v[n][0], v[n][1], v[n][2], v[n][3], v[n][4]);
+        fprintf(f, "]   # tubes v2: count, then per tube: right, up, ahead, pitch, yaw (the launcher model's tubes, as selected)\n");
+    }
+    free(m);
+}
+
+/* c / index: the part; model: launcher model id; a / b: missiles per volley. */
+static void write_tubes(FILE *f, const char *c, uint32_t index, unsigned model, unsigned a, unsigned b) {
+    const int up = model == 6 ? 0xC0 : 0;   /* XCS-9900 (0x80081788) */
+    if (!strcmp(c, "back")) {
+        /* One-slot units: one set per shoulder (side A is the shoulder worn
+         * on). Two-slot units (52 and up): A left, B right. */
+        const unsigned right = index >= 52 ? b : a;
+        const int raise = index < 52;   /* two-slot units have no aim table */
+        write_tube_list(f, "tubes_left", 155 + index, 0, a, up, raise);
+        write_tube_list(f, "tubes_right", 215 + index, 0, right, up, raise);
+    } else if (!strcmp(c, "arms")) {
+        /* Weapon arms (index here counts from arms 12, as write_weapon's):
+         * the left forearm (piece 0) is A, the right (piece 4) B. */
+        write_tube_list(f, "tubes_left", 127 + 12 + index, 0, a, up, 0);
+        write_tube_list(f, "tubes_right", 127 + 12 + index, 4, b, up, 0);
     }
 }
 
@@ -350,7 +457,7 @@ static void write_weapon(FILE *f, const char *c, uint32_t index) {
     /* Missiles: the launcher table 0x800912B0 (8 bytes per model id) gives the
      * flight kind, which indexes the flight table 0x80093114 (40 bytes). */
     if (w[0] == 1) {
-        const uint32_t lt = 0x800912B0u + 8u * w[1] - 0x80050DD8u;
+        const uint32_t lt = acr_moa_engine_off(209, 0x800912B0u) + 8u * w[1];
         if (g_vs && lt + 8 <= g_vs_size) {
             const uint8_t *l = g_vs + lt;
             const unsigned kind = l[0];
@@ -382,6 +489,7 @@ static void write_weapon(FILE *f, const char *c, uint32_t index) {
                 field(f, "split_turn", turn, NULL);
                 field(f, "split_cone", cone, NULL);
             }
+            write_tubes(f, c, index, w[1], l[2], l[3]);
         }
     }
 }
@@ -485,21 +593,29 @@ static int write_part(const char *dir, const table *t, uint32_t index, const uin
  * cost) at 0x800D1AA0; bit n of an AC's option mask fits option n. Their
  * descriptions sit in reverse order from 0x80052D58, one per option 11..0;
  * option 12 is a second Balancer the shop never sells. */
-#define OPTION_TABLE      0x80CC8u   /* 0x800D1AA0 - load address 0x80050DD8 */
+#define OPTION_TABLE      acr_moa_off(206, 0x80CC8u)   /* 0x800D1AA0 - load address 0x80050DD8 */
 #define OPTION_STRIDE     44u
 #define OPTION_COUNT      13u
-#define OPTION_TEXT       0x1F80u    /* 0x80052D58 */
+/* Where the descriptions start: the menu's pointer at 0x800CDEB8 (US
+ * 0x80052D58, offset 0x1F80). Read from the disc since 2026-12-04: the
+ * Japanese disc's are Shift-JIS, ending in '>', elsewhere. */
+#define OPTION_TEXT_PTR   acr_moa_off(206, 0x7D0E0u)
 
 static int export_options(const uint8_t *data, size_t size, const char *out_dir, uint32_t *count) {
-    if (OPTION_TABLE + OPTION_COUNT * OPTION_STRIDE > size || OPTION_TEXT + 0x200 > size) return 0;
+    if (OPTION_TABLE + OPTION_COUNT * OPTION_STRIDE > size || OPTION_TEXT_PTR + 4 > size) return 0;
+    const uint32_t text_at = u32(data + OPTION_TEXT_PTR) - acr_moa_info()->engine_base;
+    if (text_at >= size || text_at + 0x200 > size) return 0;
     /* descriptions: consecutive strings, each padded to a 4-byte boundary */
-    const char *desc[12];
-    size_t at = OPTION_TEXT;
+    char desc[12][200];
+    size_t at = text_at;
     for (int i = 11; i >= 0; --i) {
-        desc[i] = (const char *)data + at;
+        const char *raw = (const char *)data + at;
         size_t len = 0;
-        while (len < 64 && desc[i][len]) ++len;
+        while (len < 64 && raw[len]) ++len;
         if (len == 0 || len == 64) return 0;
+        acr_moa_text((const uint8_t *)raw, len, desc[i], sizeof desc[i]);
+        size_t dl = strlen(desc[i]);
+        while (dl && (desc[i][dl - 1] == '>' || desc[i][dl - 1] == ' ')) desc[i][--dl] = 0;   /* JP end mark */
         at += (len + 4) & ~(size_t)3;
     }
     char dir[1100];
@@ -529,6 +645,45 @@ static int export_options(const uint8_t *data, size_t size, const char *out_dir,
     return 1;
 }
 
+/* The player weapon (hand, weapon-arm or back table) whose weapon detail
+ * has this kind (byte +0: 0 gun, 1 missile, 2 cannon) and model id (byte
+ * +1): its category, game index and name. Mission enemy ACs fire these
+ * (ACG1PLUS enemy-ac.md section 12.1). Several parts can share a model id
+ * (model 40: WG-FGI-00, AW-RF105, AW-RF120, WR-S50, WR-S100; the same shot):
+ * the one whose attack is `attack` wins, else the first of weapon arms,
+ * hand weapons, back weapons (so a mission AC's arm gun is not named after
+ * the flamethrower). */
+int acr_moa_weapon_part(const uint8_t *menu, size_t size, unsigned kind, unsigned model_id, unsigned attack,
+                        const char **category, unsigned *index, char *name, size_t name_size) {
+    int found = 0;
+    const struct { int table; uint32_t detail; unsigned from; } k_weapons[] = {
+        { 3, ARMS_DETAIL, 12 }, { 4, HAND_DETAIL, 0 }, { 5, BACK_DETAIL, 0 },
+    };
+    for (size_t k = 0; k < sizeof k_weapons / sizeof k_weapons[0]; ++k) {
+        const table *tb = &k_tables[k_weapons[k].table];
+        char got[19], type[19] = "";
+        if (TABLE_AT(tb) + tb->stride > size || !name_of(menu + TABLE_AT(tb), got) || strcmp(got, tb->first) != 0) continue;
+        for (uint32_t i = k_weapons[k].from; i < tb->count && TABLE_AT(tb) + (i + 1) * tb->stride <= size; ++i) {
+            const uint32_t d = k_weapons[k].detail + 24u * (i - k_weapons[k].from);
+            if (d + 24 > size) break;
+            const uint8_t *w = menu + d, *rec = menu + TABLE_AT(tb) + i * tb->stride;
+            if (!name_of(rec, got) || !strcmp(got, "DUMMY") || !strcmp(got, "NO WEAPON")) continue;
+            text_of(rec + 18, type);
+            if (!strcmp(type, "DUMMY PARTS")) continue;
+            if (w[6] == 0 && u16(w + 0x14) == 0 && u16(w + 8) == 0) continue;   /* radars and the like */
+            if (w[0] != kind || w[1] != model_id) continue;
+            const int same = u16(w + 0x14) == attack;
+            if (found && !same) continue;
+            if (category) *category = tb->category;
+            if (index) *index = i;
+            if (name && name_size) snprintf(name, name_size, "%s", got);
+            found = 1;
+            if (same) return 1;
+        }
+    }
+    return found;
+}
+
 int acr_export_moa_parts(const char *menu_module, const char *out_dir, uint32_t *count,
                          char *err, size_t err_size) {
     *count = 0;
@@ -540,6 +695,11 @@ int acr_export_moa_parts(const char *menu_module, const char *out_dir, uint32_t 
     fclose(f);
     g_menu = data;
     g_menu_size = size;
+    {   /* the set archives (launch tubes): .../unpacked from .../unpacked/GG/COM/FDAT/206.bin */
+        snprintf(g_unpacked, sizeof g_unpacked, "%s", menu_module);
+        char *gg = strstr(g_unpacked, "/GG/COM/FDAT/");
+        if (gg) *gg = 0; else g_unpacked[0] = 0;
+    }
     {   /* the VS engine sits next to the menu module: .../FDAT/209.bin */
         char vs_path[1200];
         snprintf(vs_path, sizeof vs_path, "%s", menu_module);
@@ -558,15 +718,15 @@ int acr_export_moa_parts(const char *menu_module, const char *out_dir, uint32_t 
     for (size_t t = 0; ok && t < sizeof k_tables / sizeof k_tables[0]; ++t) {
         const table *tb = &k_tables[t];
         char name[19];
-        if (tb->offset + tb->stride > size || !name_of(data + tb->offset, name) ||
+        if (TABLE_AT(tb) + tb->stride > size || !name_of(data + TABLE_AT(tb), name) ||
             strcmp(name, tb->first) != 0) {
             snprintf(err, err_size, "the %s table is not where Master of Arena (USA) keeps it",
                      tb->category);
             ok = 0;
             break;
         }
-        for (uint32_t i = 0; i < tb->count && tb->offset + (i + 1) * tb->stride <= size; ++i) {
-            const uint8_t *rec = data + tb->offset + i * tb->stride;
+        for (uint32_t i = 0; i < tb->count && TABLE_AT(tb) + (i + 1) * tb->stride <= size; ++i) {
+            const uint8_t *rec = data + TABLE_AT(tb) + i * tb->stride;
             char type[19] = "";
             if (!name_of(rec, name)) continue;
             text_of(rec + 18, type);
@@ -590,6 +750,7 @@ int acr_export_moa_parts(const char *menu_module, const char *out_dir, uint32_t 
         ok = 0;
     }
     g_menu = NULL;
+    g_unpacked[0] = 0;
     free(g_vs);
     g_vs = NULL;
     g_vs_size = 0;

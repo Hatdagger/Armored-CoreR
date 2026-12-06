@@ -222,6 +222,43 @@ int main(void) {
     play("2 players, one stalls", 2, 3000, 2, &lan_c, 0, 1);
     play("2 players, different data", 2, 600, 2, &lan_c, 1, 0);
 
+    /* The desync report names what differs, and only that. */
+    {
+        static acr_gen1_match_rules r0;
+        static acr_gen1_match a, b;
+        static acr_gen1_battle other;
+        static acr_gen1_ac_def def2;
+        uint32_t sa[ACR_GEN1_HASH_SECTIONS], sb[ACR_GEN1_HASH_SECTIONS];
+        acr_gen1_match_init(&a, &start, &rules);
+        acr_gen1_match_init(&b, &start, &rules);
+        acr_gen1_match_hash_sections(&a, sa);
+        acr_gen1_match_hash_sections(&b, sb);
+        EXPECT(memcmp(sa, sb, sizeof sa) == 0);
+        /* P2 built from other stats: only P2 AC STATS differs at the start. */
+        def2 = def;
+        def2.stats.thrust += 1;
+        other = start;
+        other.f[1].def = &def2;
+        acr_gen1_match_init(&b, &other, &rules);
+        acr_gen1_match_hash_sections(&b, sb);
+        int diff = 0;
+        for (int k = 0; k < ACR_GEN1_HASH_SECTIONS; ++k) diff += sa[k] != sb[k];
+        EXPECT(diff == 1 && sa[ACR_SEC_P_BUILD + 1] != sb[ACR_SEC_P_BUILD + 1]);
+        EXPECT(acr_gen1_match_hash(&a) == acr_gen1_match_hash(&b));   /* the step check can't see it yet */
+        /* P1 moved: only P1 MOVEMENT. */
+        other = start;
+        other.f[0].ac.x += 64;
+        acr_gen1_match_init(&b, &other, &rules);
+        acr_gen1_match_hash_sections(&b, sb);
+        diff = 0;
+        for (int k = 0; k < ACR_GEN1_HASH_SECTIONS; ++k) diff += sa[k] != sb[k];
+        EXPECT(diff == 1 && sa[ACR_SEC_P_MOVE] != sb[ACR_SEC_P_MOVE]);
+        char nm[32];
+        EXPECT(strcmp(acr_gen1_match_section_name(ACR_SEC_P_BUILD + 1, nm, sizeof nm), "P2 AC STATS") == 0);
+        EXPECT(strcmp(acr_gen1_match_section_name(ACR_SEC_P_WEAPONS, nm, sizeof nm), "P1 WEAPONS") == 0);
+        (void)r0;
+    }
+
     /* Bad packets change nothing. */
     {
         acr_ls *a = &M[0];

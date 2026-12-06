@@ -1,0 +1,64 @@
+name: Relay deploy
+
+# Puts relay/worker.js live on Cloudflare whenever it changes on main (and
+# by hand from the Actions tab), so the owner never has to paste code into
+# the Cloudflare dashboard again (docs/MODERATION.md, "Relay updates").
+#
+# Needs two repository secrets, made once (relay/README.md says how):
+# CLOUDFLARE_API_TOKEN (a Cloudflare API token with Workers Scripts: Edit,
+# D1: Edit and Account Settings: Read) and CLOUDFLARE_ACCOUNT_ID (the
+# 32-character code after dash.cloudflare.com/ in the address bar; needed:
+# without it wrangler stops with "Failed to automatically retrieve account
+# IDs"). Without the token this job only runs the relay's tests and says
+# so; nothing fails.
+#
+# The relay's ADMIN_KEY secret and its D1 data stay as they are: a deploy
+# only replaces the code (wrangler.toml has keep_vars).
+on:
+  push:
+    branches: [main]
+    paths: ["relay/worker.js", "relay/wrangler.toml", ".github/workflows/relay-deploy.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: relay-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Relay tests
+        run: node relay/test.mjs
+
+      - name: Deploy to Cloudflare
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
+            echo "::notice title=Relay::no CLOUDFLARE_API_TOKEN secret: not deployed (see relay/README.md, 'Updates without the dashboard')"
+            exit 0
+          fi
+          [ -n "$CLOUDFLARE_ACCOUNT_ID" ] || unset CLOUDFLARE_ACCOUNT_ID
+          cd relay
+          # the D1 database's id, looked up by name (it isn't kept in the repo)
+          id=$(npx --yes wrangler@4 d1 list --json | node -e '
+            let s = ""; process.stdin.on("data", (d) => (s += d)).on("end", () => {
+              const db = JSON.parse(s).find((d) => d.name === "acr-relay");
+              if (!db) { console.error("no D1 database called acr-relay"); process.exit(1); }
+              console.log(db.uuid || db.id || db.database_id);
+            });')
+          sed -i "s/PUT-YOUR-D1-DATABASE-ID-HERE/$id/" wrangler.toml
+          npx --yes wrangler@4 deploy
+          echo "### Relay deployed" >> "$GITHUB_STEP_SUMMARY"
+          echo "Owner page: https://acr-relay.surreal64.workers.dev/admin" >> "$GITHUB_STEP_SUMMARY"

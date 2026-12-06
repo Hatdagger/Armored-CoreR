@@ -1,0 +1,137 @@
+{
+ "format": "acg1-mission-spec/1",
+ "game": "moa",
+ "slot": 19,
+ "name": "Final Mission",
+ "detail": "outline",
+ "data": "moa-m19.json",
+ "module": {
+  "every_tick": "0x800A6B54"
+ },
+ "player": {
+  "start": {
+   "placement": 0,
+   "src": "guess"
+  }
+ },
+ "units": [
+  {
+   "type": 1,
+   "kind": "enemy-ac",
+   "role": "target",
+   "note": "placement 4 (AP 16,800, flag 0x40)",
+   "brain": "0x800AC5E8",
+   "ac": {"record_offset": "0xB818", "model": 179, "team": 2, "team_word": "0x2", "state": "biped", "waypoint_group": 0, "fly_height_range": 4000, "fly_height_from": "own floor", "src": "enemy-ac.md", "layer": "final opponent. Own state 0x800A4310, think 0x800A2684 and hit 0x800A599C routines on top of the library (not read). If all 19 other missions are complete (0x8003EACB != 0) the handler rewrites the record's movement numbers first: lift 80, max climb 10240, air 2048 / 57344, boost 1536 / 32768"}
+  }
+ ],
+ "gimmicks": [],
+ "points": [],
+ "objectives": [
+  {
+   "id": "final",
+   "text": "Defeat the final opponent",
+   "done_when": {
+    "ap_zero": 4
+   }
+  }
+ ],
+ "fail": [],
+ "events": [
+  {
+   "id": "intro",
+   "when": {
+    "ticks_after_load": 0
+   },
+   "do": [
+    {
+     "spawn": [
+      4
+     ]
+    },
+    {
+     "cutscene": 0,
+     "code": "0x200"
+    },
+    {
+     "cutscene": 1,
+     "code": "0x201"
+    },
+    {
+     "cutscene": 2,
+     "code": "0x202"
+    },
+    {
+     "cutscene": 3,
+     "code": "0x803"
+    }
+   ],
+   "once": true,
+   "src": "code",
+   "note": "intro states 0-5"
+  },
+  {
+   "id": "win",
+   "when": {
+    "ap_zero": 4
+   },
+   "do": [
+    {
+     "fade": {
+      "ticks": 40
+     }
+    },
+    {
+     "end": "complete",
+     "code": "0x80"
+    }
+   ],
+   "once": true,
+   "src": "code"
+  }
+ ],
+ "cutscenes": [
+  {
+   "n": 0,
+   "ticks": 120,
+   "takes": []
+  },
+  {
+   "n": 1,
+   "ticks": 80,
+   "takes": []
+  },
+  {
+   "n": 2,
+   "ticks": 96,
+   "takes": []
+  },
+  {
+   "n": 3,
+   "ticks": 130,
+   "takes": []
+  },
+  {
+   "n": 4,
+   "ticks": 310,
+   "takes": []
+  }
+ ],
+ "effects": [],
+ "raven": [],
+ "results": {
+  "extra_lines": null
+ },
+ "after": {
+  "next_mission": null
+ },
+ "unsure": [
+  "Outline: built from missions.md \"How each mission is won\" (every-tick hook read) and the data half; delays, radio timing and cutscene contents still to read.",
+  "Intro step order and which of the 5 cutscenes play where (cutscene 4, 310 ticks, maybe the ending)."
+ ],
+ "src": {
+  "objectives": "code",
+  "events": "code (missions.md)",
+  "units": "code (survey) + data",
+  "player": "guess"
+ }
+}

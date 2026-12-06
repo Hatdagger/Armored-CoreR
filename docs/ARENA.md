@@ -45,8 +45,6 @@ flowchart TD
     L --> R["Ladder: RANK, PILOT, CHALLENGE / REFERENCE ONLY"]
     R -- "A on an opponent above,<br/>or a DEFEATED one below" --> Q{"CHALLENGE / REMATCH ...?"}
     Q -- YES --> V["VS screen: both ACs, emblem,<br/>count 3..1, shutters"]
-    Q -- "YES, opponent absent" --> D["Opponent unavailable, default win:<br/>up one rank, no pay"]
-    D --> R
     V -- "count out / A" --> F["Fight: your garage AC vs their AC and pilot"]
     V -- B --> R
     F -- win --> W["YOU WIN: up one rank,<br/>prize money, maybe a part"]
@@ -86,8 +84,15 @@ From the AC1Recomp mapping (`docs/mapping/arena-prizes.md`,
    them all for testing.)
 4. **Giving up counts as a loss.** With no timer a draw only happens when
    both sides go down at the same moment; that counts as a loss too.
-5. **Prize 22** (Champion's) is a part outside the ten part tables; the
-   result screen says the build doesn't have it yet.
+5. **Prize 22** (Champion's, given once all 15 are beaten) is the option
+   part **SP-ABS_Re** (owned index 136 = 124 + option bit 12; ACG1PLUS
+   `content-data.md` 4a/4b). Until 2026-12-04 the owned table stopped at
+   the FCS, so the result screen said "A PART THIS BUILD DOESN'T HAVE YET"
+   and nothing was given. A save that finished Champion before then gets it
+   on its next load, with a RAVEN NET mail "CHAMPION ARENA PRIZE"
+   (`acr_gen1_arena_late_prizes`; `set_given` 1 = booked by an old build,
+   2 = given with its part). Like every prize part it is no longer sold in
+   the shop until you sell it back.
 6. **Rematches** (user, 2026-11-25): whoever you beat drops to just
    below you and is marked **DEFEATED** on the ladder. You can fight them
    again in any arena, for fun: no rank change, no money, no part (it still
@@ -114,27 +119,35 @@ no emblem, so the left box shows your AC only.
 Each opponent's emblem shows small on its ladder row and large behind its
 AC on the ladder panel and the VS screen.
 
-## Absent opponents: "Opponent unavailable, default win."
+## Ravens beaten in missions
 
-From the menu module's challenge code (FDAT 206, `0x800BF43C`; strings at
-`0x80053FE0` / `0x80054004`). After YES, an opponent who can't fight and
-hasn't been handled yet gives **"Opponent unavailable, default win."**: it
-is marked handled and you move up one rank with no fight. Challenging a
-handled one again (it sits below you, like a DEFEATED one) gives
-**"Opponent is unable to compete."**; no rematch.
+Read from the Master of Arena disc (US, 2026-11-30; menu module FDAT 206, missions engine), and played the same
+way here:
 
-| | |
-|---|---|
-| Who is absent | Armored-CoreR: opponents killed in missions (missions hook in later through `acr_gen1_arena_set_absent`) |
-| Pay | none: no prize money, no part (the game pays after a fight; this path has none) |
-| Ladder | UNAVAILABLE on the row until then; afterwards it drops below you as after a win, counts as beaten and reads UNABLE |
-| Save | `absent = [...]` per arena in `arena.toml` (by disc rank: 1 due, 2 given); older saves read as all present |
+| When | The game (MoA) | Armored-CoreR |
+|---|---|---|
+| A mission kills a ranked Raven | The mission calls `0x800907D0(rank)`: bit 1 of his byte in arena 0's flag table (`0x8004B5D5 + rank`), only while `0x8003EAC9` (game finished) is 0 | `raven_beaten` in a mission spec -> `acr_gen1_arena_mission_kill` (nothing once MoA is finished) |
+| In the arena meanwhile | The list builder (`0x800BC1CC`-`0x800BC3F4`) skips every opponent with bit 1: not shown, can't be picked, above or below you. No message, no win, no money | The row isn't shown and can't be challenged; the "next rank up" (and MoA ARENA's bottom rank from the sub arena) skips him. A win carries him up with everyone between, so he stays above you |
+| The game is finished (Final Mission won) | `0x800571D0` (the hub opened after the ending, from `0x800AC2CC`; the menu runs it only when Enter Factory is booked as won in story mode, `0x800A6F4C`. The Final Mission's win is booked on Enter Factory, docs/MISSIONS.md "Master of Arena's story"): `0x8003EAC9` = 1, bit 1 set on rank 1 (Nine-Ball, gone for good), cleared on ranks 2-49 | `acr_gen1_arena_game_end`: `moa_cleared` set, Nine-Ball (disc rank 1) out of the list, everyone else back |
+| After that | The mission never set their "beaten" bit 0, so they are back as opponents you haven't beaten: the first win pays prize money and part as usual | The same (first-win prizes as for anyone) |
+| A mission after the end | Takes no one out | The same |
 
-What makes an opponent absent in the game itself (the check just before,
-`0x8007E164`) isn't mapped yet.
+`0x8003EAC9` is written only by `0x800571D0`, so it is the **game-finished** flag (the RAM map called it
+`sub_arena_fight`; cheat lists call it "champion arena unlocked").
 
-Test switch until missions count: `ACR_ARENA_ABSENT="0:49,0:48"` marks
-(arena : disc rank) absent. Disc rank is the rank on a new game.
+**"Opponent unavailable, default win." is not a mission rule.** The challenge step (`0x800BF43C`; strings at
+`0x80053FE0` / `0x80054004`) runs that path only when `0x8003EA7D` is not 0 (the Arena Maker's modes) **and** the
+sortie check `0x8007E164` fails on the AC loaded at `0x80036FB0` (an illegal ranker). Then the opponent is marked
+beaten with no fight ("default win"), and asking again gives "Opponent is unable to compete." Normal arena play never
+reaches it. Armored-CoreR has no Arena Maker, so it isn't used (the 2026-11-30 build that gave a default win for
+mission kills was wrong; see the changelog).
+
+Save: `moa_cleared = 0/1` at the top of `arena.toml`, `hidden = [...]` per arena (by disc rank, 1 = out of the
+list). Saves with the older `absent = [...]` line read every non-zero entry as hidden; saves with neither line read
+as no one hidden.
+
+Test switch: `ACR_ARENA_HIDE="0:49,0:48"` takes (arena : disc rank) out of the list, as a mission kill does. Disc
+rank is the rank on a new game. (`ACR_ARENA_ABSENT`, its old name, still works.)
 
 ## Stages
 
@@ -162,7 +175,7 @@ leaving it completely loses the fight.
   their ACs and emblems on the ladder panel, VS screen, a real win over Top
   Cap paying 10,000 C and HD-H10, a rematch, the Humanoid Ex Arena. All 23
   prize ids resolve to the part names in AC1Recomp's `arena-prizes.md`
-  (prize 22 has no part table, as before).
+  (prize 22 had no part table then; since 2026-12-04 it is SP-ABS_Re, rule 5).
 
 ## Stage lights (2026-11-25, branch `stage-lights`)
 
@@ -196,8 +209,64 @@ the PS1's short draw distance), so it stays off.
   the sky without a hard edge. This is not the PS1's fog (that stays off);
   inside the arenas nothing is close enough to be touched by it.
 - Needs a re-import for the far planes (`far.obj`); the skies need none.
+- **Added 2026-12-02:** Snow Bunkers (lavender into a pale haze, light
+  cloud) and Seabed (lit water above, deep blue below, faint light
+  patches), coloured from each stage's own preview picture on the disc
+  (MENU_TIM entry 9 + stage - 20). Not yet seen in the game: adjust in
+  `k_backdrops` after a look.
+
+## More stages (2026-12-02)
+
+Pillar Hall (22), Dark Warehouse (26), Seabed (29) and Snow Bunkers (32)
+are in the arena's stage list and the versus stage list (both hubs'
+VERSUS offer and the network screen), owner's pick. 26 and 32 are link-cable-only stages on the disc
+(no arena or VS code). Snow Bunkers' perimeter (out of area) is read from
+its link code, so **it needs a re-import**. `test_gen1_stage` checks each
+one: starts on a floor, a two-minute computer fight stays inside, and a
+walk out of Snow Bunkers ends out of area.
+
+**2026-12-03 (owner):** every mode offers the same eight stages: the Arena, Rogue Arena (solo and co-op) and
+online / LAN versus (which also lacked Garden Plaza and Night City). Online keeps the open test floor last.
+
+**2026-12-03 (owner), later:** 18 stages in the Arena, Rogue Arena and versus, and 3 more in versus only
+(`src/platform/sdl3/stage_list.c`, one list for every mode):
+
+| | Stages |
+| --- | --- |
+| Every mode | the eight above; Master of Arena's Lunar Base (20), Scaffold Yard (24), Red Dusk Town (28); Project Phantasma's Dark Cavern (75), River Plains (78), Floating Islands (79), Abandoned Factory (82), Chrome Test Lab (84), Snow Town (85), Sundown Desert (81) |
+| Versus only | Space Ice Floes (21), Flooded City (76), Castle Towers (77) |
+
+Project Phantasma's stages are its stage number + 50 (its stage 25 = ACR 75; its mission maps are 50-66). acr-import
+writes all 20 of its fight stages (20-39 -> 70-89) from that disc alone (`acr_export_pp_fight_stages`): its own
+light sets (FDAT 200) and out-of-area boxes (its arena code at `0x800956F0`; stages outside its arena list carry a
+stale arena file, so their VS code at `0x8008F5D0`, else their link code at `0x800904B0`). An import that already
+has Phantasma gets them at the next start (refresh; probe `stages/75/stage.toml`). A stage the import lacks is
+left out of the pickers. Names (working names for 21 and 28) stay for the fight screens; **the pickers show no
+names**: the stage's preview and "3 / 18" under it, turned with LEFT / RIGHT (Rogue Arena's STAGE row notes the
+same number).
+
+**Previews at the disc picture's angle (2026-12-03, owner).** `stage_preview.c` `k_shots`: for each listed stage,
+the eye, yaw, pitch and field of view of its picture on the disc (MoA MENU_TIM 10 + id - 20, PP MENU_TIM 52 +
+its stage - 20), found by matching flat-shaded renders of the imported stage against the picture by eye. The
+preview holds that view, swaying 4 degrees each way. Approximate: adjust a row after a look in the game.
+`test_gen1_stage` (with `ACR_STAGE_DIR`) checks the new stages' starts and a computer fight; 20 and 24 start in
+the air over their floor (a drop); 21 and 77 are floors over a drop (falling ends the round out of area).
 
 ## Still to do (step 7)
 
 - Missions calling `acr_gen1_arena_set_absent` when an arena pilot dies.
 - The player's emblem on the VS screen once EDIT EMBLEM exists.
+
+## All arenas open (2026-11-29)
+
+**Why:** until progression is added, the user wants every arena playable. The MoA arenas (MoA ARENA, the
+leg arenas, the Ex Arenas) were all locked behind earlier ladders.
+
+**What changed (`src/platform/sdl3/arena.c` only):** `all_open()` is on by default. Every arena row in
+the list and the hub is OPEN, and on any ladder you can challenge any rank above you (not only the next
+one, and MoA ARENA without first topping the sub arena). Still enforced: the leg arenas need their legs,
+the AC must be complete, and below you is rematches only. The rules in `src/gen1/acr_gen1_arena.c`, the
+ranks, wins and saves are unchanged.
+
+**To revert:** run with `ACR_ARENA_LOCKS=1` for the game's locks, or revert the merge commit.
+(`ACR_ARENA_UNLOCK=1` still works and opens everything either way.)

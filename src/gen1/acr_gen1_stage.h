@@ -16,6 +16,22 @@
 
 #include <stdint.h>
 
+/* World mirror fix (2026-11-29, docs/MAPS.md "World mirror fix").
+ * Up to now the engine kept x as -(game x): mission maps came out as a
+ * mirror image of the discs' (the user, play-testing MoA mission 1 and
+ * Phantasma's Rescue the Allies), while ACs looked right. With the fix on
+ * (the standard), the engine's x is the game's x: every import file's x
+ * (written as -(game x)) and its facings are mirrored when they load, and
+ * the engine <-> game conversions stop negating. 0 = the old way
+ * (SYSTEM > SETTINGS > DISPLAY > MAP SIDE). Read when a stage loads. */
+extern int acr_gen1_world_mirror;
+/* engine x <-> game x */
+#define ACR_GX(v) (acr_gen1_world_mirror ? (v) : -(v))
+/* an import file's x (or a constant written in the old engine x) -> engine x */
+#define ACR_FX(v) (acr_gen1_world_mirror ? -(v) : (v))
+/* an import file's facing (4096 a turn; the old engine's = the game's) -> engine facing */
+#define ACR_FYAW(f) (acr_gen1_world_mirror ? ((4096 - ((f) & 4095)) & 4095) : ((f) & 4095))
+
 typedef struct acr_gen1_stage_poly {
     int32_t v[4][3];          /* corners, world units, y down */
     uint8_t corners;          /* 3 or 4 */
@@ -47,7 +63,18 @@ typedef struct acr_gen1_stage_gmodel {
 } acr_gen1_stage_gmodel;
 
 typedef struct acr_gen1_stage_area {
-    int16_t lo[3], hi[3];     /* world units, game axes */
+    /* The box a query is tested against before the area's polygons are
+     * looked at: the record's first box (file +0 / +8), which for a moving
+     * part is the room it moves in (a lift's shaft; for a ship the lane it
+     * sails, tens of thousands long). It moves with the area, so it is kept
+     * in 32 bits: as 16-bit words the far end of a ship's lane wrapped
+     * round after about 15,000 units and the ship lost its collision (map
+     * 1's cruiser, a little over halfway to the submarine; found flying
+     * the real map in chat 4i). The game itself tests the record's second,
+     * tight box (+0x18 / +0x20, FDAT 207 0x8007775C-0x800777B4), which it
+     * moves too (0x80077D8C) and which never gets that far; the import
+     * doesn't carry that box. */
+    int32_t lo[3], hi[3];     /* world units, game axes */
     int16_t centre[3];
     uint8_t quarter;
     int16_t model;            /* index into gmodel, or -1 */
@@ -124,6 +151,9 @@ void acr_gen1_stage_place_area(acr_gen1_stage *s, int area, const int32_t off[3]
 
 /* First polygon hit going from a to b: 1 and *t (0..1024 along the way). */
 int acr_gen1_stage_segment(const acr_gen1_stage *s, const int32_t a[3], const int32_t b[3], int32_t *t);
+/* The same, and the area of the polygon it hit (the importer's number, -1
+ * unknown; `area` may be NULL). */
+int acr_gen1_stage_segment_area(const acr_gen1_stage *s, const int32_t a[3], const int32_t b[3], int32_t *t, int *area);
 
 /* ---- the game's own rules (VS engine, FDAT 209; gen1-stages.md, "Walls
  * and floors"). Positions and steps in the engine's world (x mirrored
@@ -162,6 +192,13 @@ int acr_gen1_stage_move(const acr_gen1_stage *s, const int32_t pos[3], int32_t s
  * 32,767). */
 int acr_gen1_stage_floor_probe(const acr_gen1_stage *s, const int32_t pos[3], int32_t half, int32_t height,
                                uint8_t mask, int32_t *floor_y);
+/* The same, and which area that floor belongs to (the importer's number;
+ * `area` may be NULL). The missions engine keeps both on every object: its
+ * ground routine 0x8007E238 (MoA-US FDAT 207) writes the floor's height to
+ * object +0x2C and the floor's map section to +0x30 (0x7FFF and -1 with no
+ * floor within 4,096 below the feet). */
+int acr_gen1_stage_floor_probe_area(const acr_gen1_stage *s, const int32_t pos[3], int32_t half, int32_t height,
+                                    uint8_t mask, int32_t *floor_y, int *area);
 
 /* The out-of-area bits for an AC at (x, y, z): bit k set while inside a
  * box with bit k (player block +0x08). */

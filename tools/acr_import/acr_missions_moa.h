@@ -35,6 +35,19 @@
 int acr_export_moa_missions(const char *unpacked_dir, const char *out_dir, uint32_t *count,
                             char *err, size_t err_size);
 
+/* The mission radio / COM lines (FDAT 205 block 4) as <out>/radio-moa.txt,
+ * "<n> <text>" a line ('|' = a line break); acr_export_moa_missions writes
+ * it too. Mission specs show them by number. */
+int acr_export_moa_radio(const char *unpacked_dir, const char *out_dir, char *err, size_t err_size);
+/* How long each of those lines stays on screen, in ticks, as
+ * <out>/radio-ticks-moa.txt ("<n> <ticks>"), from the lines' codes and the
+ * boot program's voice lengths (<unpacked>/../disc/SLUS_010.30). Writes
+ * nothing (and returns 1) when the boot program isn't there. */
+int acr_export_moa_radio_ticks(const char *unpacked_dir, const char *out_dir, char *err, size_t err_size);
+/* Master of Arena's mail: mail-moa.toml (triggers, sender, subject, text) and
+ * mail-MM-pic-n.png, from MIS.T 386 and the entries after it. */
+int acr_export_moa_mail(const char *unpacked_dir, const char *out_dir, uint32_t *count, char *err, size_t err_size);
+
 /* Project Phantasma's 17 missions (2026-11-27), from <pp>/unpacked: the
  * same table with 64 slots (names +256, rewards +2560, engine numbers
  * +2816, a byte +2880, page records +2944). Writes <out>/missions-pp.toml

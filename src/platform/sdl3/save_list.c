@@ -1,4 +1,6 @@
 #include "save_list.h"
+#include "pref_path.h"
+#include "ui_style.h"
 
 #include <SDL3/SDL.h>
 #include <string.h>
@@ -6,11 +8,11 @@
 #include "../../gen1/acr_gen1_garage.h"
 #include "../../render/acr_render.h"
 
-#define WHITE 220, 230, 235
-#define DIM 120, 135, 145
-#define HILITE 255, 220, 120
-#define BAD 255, 90, 70
-#define GOOD 120, 220, 150
+#define WHITE UI_WHITE
+#define DIM UI_DIM
+#define HILITE UI_HILITE
+#define BAD UI_BAD
+#define GOOD UI_GOOD
 #define PANEL_W 620
 #define ROWS_SHOWN 12
 
@@ -23,7 +25,7 @@ void save_list_dir(char *out, size_t size) {
         if (slash) slash[1] = 0; else out[0] = 0;
         SDL_strlcat(out, "saves/", size);
     } else {
-        char *pref = SDL_GetPrefPath("Hatdagger", "Armored-CoreR");
+        char *pref = acr_save_path();
         SDL_snprintf(out, size, "%ssaves/", pref ? pref : "");
         SDL_free(pref);
     }
@@ -164,7 +166,6 @@ save_list_command save_list_input(save_list *s, garage_action a) {
     if (a != GA_OK) return SL_NONE;
     if (s->row == s->n) {                /* the last row */
         if (s->mode == SL_MODE_SAVE) { save_list_new_path(s, s->path, sizeof s->path); return SL_SAVE; }
-        if (s->mode == SL_MODE_P2) { save_list_new_path(s, s->path, sizeof s->path); return SL_LOAD; }   /* a new save for player 2 */
         return SL_BACK;
     }
     s->menu = 1;
@@ -172,16 +173,15 @@ save_list_command save_list_input(save_list *s, garage_action a) {
     return SL_NONE;
 }
 
-static void row_bar(float x, float y, float w) { acr_hud_rect(x - 8, y - 3, w, 14, 60, 70, 40, 255, 1); }
+static void row_bar(float x, float y, float w) { ui_select(x - 8, y - 3, w, 14); }
 
 void save_list_draw(save_list *s, float hud_w, int elapsed_ms) {
     char line[200];
     const float px = hud_w / 2 - PANEL_W / 2, x = px + 12;
-    acr_hud_text(px, 12, s->mode == SL_MODE_SAVE ? "SYSTEM  >  SAVE" : s->mode == SL_MODE_LOAD ? "SYSTEM  >  LOAD"
-                                                 : "SPLIT SCREEN  >  PLAYER 2'S SAVE", HILITE);
-    acr_hud_rect(px, 34, PANEL_W, 330, 10, 14, 20, 210, 1);
-    acr_hud_rect(px, 34, PANEL_W, 330, 70, 90, 100, 255, 0);
-    acr_hud_text(x, 46, "FILE             PILOT        AC                 CREDITS  SAVED", DIM);
+    ui_back(hud_w);
+    ui_header(hud_w, "DATA", s->mode == SL_MODE_SAVE ? "SAVE" : "LOAD", NULL);
+    ui_panel(px, 40, PANEL_W, 324);
+    acr_hud_text(x, 48, "FILE             PILOT        AC                 CREDITS  SAVED", DIM);
     const int rows = s->n + 1;
     if (s->row < s->top) s->top = s->row;
     if (s->row >= s->top + ROWS_SHOWN) s->top = s->row - ROWS_SHOWN + 1;
@@ -190,7 +190,7 @@ void save_list_draw(save_list *s, float hud_w, int elapsed_ms) {
         const int sel = r == s->row;
         if (sel) row_bar(x, y, PANEL_W - 8);
         if (r == s->n) {
-            acr_hud_text(x, y, s->mode == SL_MODE_LOAD ? "BACK" : "+ NEW SAVE", sel ? 255 : 220, sel ? 220 : 230, sel ? 120 : 235);
+            acr_hud_text(x, y, s->mode == SL_MODE_LOAD ? "BACK" : "+ NEW SAVE", sel ? 0xff : 0xe4, sel ? 0xec : 0xe0, sel ? 0xc8 : 0xd4);
             continue;
         }
         const save_list_entry *e = &s->e[r];
@@ -213,18 +213,17 @@ void save_list_draw(save_list *s, float hud_w, int elapsed_ms) {
     if (!s->n) acr_hud_text(x, y + 6, "NO SAVES YET.", DIM);
     if (s->menu) {
         const float mx = px + 140, my = 64 + (float)(s->row - s->top + 1) * 18;
-        acr_hud_rect(mx, my, 220, 14 + MENU_N * 16, 20, 26, 34, 245, 1);
-        acr_hud_rect(mx, my, 220, 14 + MENU_N * 16, 120, 150, 160, 255, 0);
+        ui_popup(mx, my, 220, 14 + MENU_N * 16);
         for (int i = 0; i < MENU_N; ++i) {
             const float iy = my + 8 + i * 16;
             if (!menu_allowed(s, i)) { acr_hud_text(mx + 12, iy, k_menu[i], 70, 80, 90); continue; }
-            if (i == s->menu_row) { acr_hud_rect(mx + 4, iy - 3, 212, 14, 60, 70, 40, 255, 1); acr_hud_text(mx + 12, iy, k_menu[i], HILITE); }
+            if (i == s->menu_row) { ui_select(mx + 4, iy - 3, 212, 14); acr_hud_text(mx + 12, iy, k_menu[i], HILITE); }
             else acr_hud_text(mx + 12, iy, k_menu[i], WHITE);
         }
     }
     acr_hud_text(px, 372, "SAVES FOLDER (COPY SAVE FILES IN OR OUT HERE):", DIM);
     acr_hud_text_size(px, 386, s->dir, 6.5f, WHITE, 255);
     acr_hud_text(px, 402, "IMPORT: DROP A .ACRSAVE FILE ON THE WINDOW.", DIM);
-    if (s->message_ms > 0) { s->message_ms -= elapsed_ms; acr_hud_text_size(px, 422, s->message, 6.5f, HILITE, 255); }
-    acr_hud_text(px, 444, "A: CHOOSE   B: BACK", DIM);
+    if (s->message_ms > 0) s->message_ms -= elapsed_ms;
+    ui_footer(hud_w, "UP/DOWN CHOOSE   A SELECT   B BACK", s->message_ms > 0 ? s->message : NULL);
 }

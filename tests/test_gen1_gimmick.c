@@ -63,6 +63,22 @@ static void test_auto_door(void) {
     EXPECT(g.door[0].state == 1 && g.door[0].offset[1] <= was);
 }
 
+/* Co-op (2026-12-01): player 2 opens a door player 1 is nowhere near, and
+ * it holds open while either player is in the way. */
+static void test_coop_door(void) {
+    acr_gen1_gimmicks g;
+    acr_gen1_gimmicks_parse(k_doors, &g);
+    int32_t move[ACR_GEN1_MAX_DOORS][3];
+    const int32_t apart[2][3] = { { 0, 0, 0 }, { 22500, 0, 24000 } };
+    const int32_t gone[2][3] = { { 0, 0, 0 }, { 0, 0, 0 } };
+    acr_gen1_gimmicks_tick_n(&g, apart, 2, 100, 212, move, NULL);
+    EXPECT(g.door[0].state == 1);
+    for (int t = 0; t < 200; ++t) acr_gen1_gimmicks_tick_n(&g, apart, 2, 100, 212, move, NULL);
+    EXPECT(g.door[0].state == 3 && g.door[0].offset[1] == -750);
+    for (int t = 0; t < 200; ++t) acr_gen1_gimmicks_tick_n(&g, gone, 2, 100, 212, move, NULL);
+    EXPECT(g.door[0].state == 0 && g.door[0].offset[1] == 0);
+}
+
 static void test_locked_pair(void) {
     acr_gen1_gimmicks g;
     acr_gen1_gimmicks_parse(k_doors, &g);
@@ -108,29 +124,53 @@ static void test_blade_hatch(void) {
     EXPECT(g.door[0].state == 1);
 }
 
-/* Map 0's generator (area 285, 3,000 HP): destroyed, it unlocks and opens
- * the locked pair 153 / 154 for good. */
+/* Map 0's generator (area 285, 3,000 HP): destroyed, its stored event (kind
+ * 1, a 2, b 153, c 160) unlocks the locked pair 153 / 154 and shows COM 160.
+ * The gates stay shut until they are used (dispatcher 0x80090990). */
 static void test_generator(void) {
     char text[1024];
-    snprintf(text, sizeof text, "%sbreakable 285 285 -2496 0 17478 450 1213 3000 1 2 153\n", k_doors);
+    snprintf(text, sizeof text, "%sbreakable 285 285 -2496 0 17478 450 1213 3000 1 2 153 -1213 0 160 0\n", k_doors);
     acr_gen1_gimmicks g;
     acr_gen1_gimmicks_parse(text, &g);
-    EXPECT(g.breakables == 1 && g.breakable[0].hp == 3000);
+    EXPECT(g.breakables == 1 && g.breakable[0].hp == 3000 && g.breakable[0].kind == 1 && g.breakable[0].line == 160);
     const int32_t miss[3] = { 0, -500, 0 }, at[3] = { -2496, -500, 17478 };
     EXPECT(!acr_gen1_gimmicks_hit(&g, miss, 100, 1000));
     EXPECT(acr_gen1_gimmicks_hit(&g, at, 100, 1000));
     acr_gen1_gimmicks_hit(&g, at, 100, 1000);
-    EXPECT(g.breakable[0].hp == 1000 && g.door[1].radio == 159);
+    EXPECT(g.breakable[0].hp == 1000 && g.door[1].radio == 159 && !g.brokes);
     acr_gen1_gimmicks_hit(&g, at, 100, 1000);
     EXPECT(g.breakable[0].hp == 0 && g.breakable[0].offset[1] != 0);
-    EXPECT(g.door[1].radio == 0 && g.door[1].state == 4 && g.door[2].state == 4);
+    EXPECT(g.door[1].radio == 0 && g.door[2].radio == 0);              /* both unlocked ... */
+    EXPECT(g.door[1].state == 0 && g.door[2].state == 0);              /* ... and still shut */
+    EXPECT(g.brokes == 1 && g.broke[0].line == 160 && g.broke[0].kind == 1);
     EXPECT(!acr_gen1_gimmicks_hit(&g, at, 100, 1000));   /* gone */
-    /* Map 2's kind: message 1 just opens (0x8200), lock or not. */
+    const int32_t gate[3] = { 2500, 0, -15000 };
+    acr_gen1_gimmicks_blade(&g, gate, 100, 212, 300, NULL);            /* used: now it opens (with its partner) */
+    EXPECT(g.door[1].state == 1 && g.door[2].state == 1);
+    /* Map 2's gate lock (a 1): the same for one gate. */
     acr_gen1_gimmicks_parse("door 72 72 0 0 2125 -1375 1000 625 12 500 159 4 74 68 0 0 0\n"
-                            "breakable 70 70 5256 2125 -6375 375 300 2000 1 1 72\n", &g);
+                            "breakable 70 70 5256 2125 -6375 375 300 2000 1 1 72 1825 2125 160 0\n", &g);
     const int32_t at2[3] = { 5256, 2000, -6375 };
     acr_gen1_gimmicks_hit(&g, at2, 100, 5000);
-    EXPECT(g.door[0].state == 1);
+    EXPECT(g.door[0].state == 0 && g.door[0].radio == 0 && g.brokes == 1 && g.broke[0].line == 160);
+    /* Map 2's production line (kind 9, b 0): breaking it calls the mission's hook with 0; no line. */
+    acr_gen1_gimmicks_parse("breakable 143 143 -3713 825 20350 1000 600 3000 9 0 0 225 825 0 0\n", &g);
+    EXPECT(g.breakables == 1 && g.breakable[0].kind == 9);
+    const int32_t at3[3] = { -3713, 500, 20350 };
+    acr_gen1_gimmicks_hit(&g, at3, 100, 2999);
+    EXPECT(!g.brokes);
+    acr_gen1_gimmicks_hit(&g, at3, 100, 1);
+    EXPECT(g.brokes == 1 && g.broke[0].kind == 9 && g.broke[0].target == 0 && g.broke[0].line == 0);
+    /* An import from before chat 4b (no line, no command): it still breaks and unlocks. */
+    acr_gen1_gimmicks_parse("door 72 72 0 0 2125 -1375 1000 625 12 500 159 4 74 68 0 0 0\n"
+                            "breakable 70 70 5256 2125 -6375 375 300 2000 1 1 72\n", &g);
+    acr_gen1_gimmicks_hit(&g, at2, 100, 5000);
+    EXPECT(g.door[0].radio == 0 && !g.brokes);
+    /* Kind 10 (a command to doors): d 1 unlocks and opens for good. */
+    acr_gen1_gimmicks_parse("door 72 72 0 0 2125 -1375 1000 625 12 500 159 4 74 68 0 0 0\n"
+                            "breakable 70 70 5256 2125 -6375 375 300 2000 10 1 72 1825 2125 0 1\n", &g);
+    acr_gen1_gimmicks_hit(&g, at2, 100, 5000);
+    EXPECT(g.door[0].state == 4 && g.door[0].radio == 0);
 }
 
 static void test_stage_move(void) {
@@ -223,10 +263,14 @@ static void test_ship_and_hull(void) {
 }
 
 int main(void) {
+    /* These fixtures are in the old engine x (= -(game x)); the world mirror
+     * fix (acr_gen1_stage.h) is checked on its own below / in test_gen1_stage. */
+    acr_gen1_world_mirror = 0;
     test_ship_and_hull();
     test_lift();
     test_parse();
     test_auto_door();
+    test_coop_door();
     test_locked_pair();
     test_blade_hatch();
     test_generator();

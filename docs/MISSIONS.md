@@ -122,6 +122,11 @@ info" marker.
 
 ## Progress toward playable missions
 
+**2026-11-30:** missions can now be played from specs (data, not code): Eliminate Fugitive and Destroy Giant Tank
+do. How it works, what is still a stand-in and how to add the others: `docs/missions/RUNNER.md`.
+**2026-12-02:** five do: Eliminate Fugitive (0), Defend Submarine (1), Destroy Berserk MTs (2), Assist MTs (12),
+Destroy Giant Tank (15).
+
 ```mermaid
 flowchart LR
     G1["1. Mission maps in engine<br/>done (no lights, sky,<br/>area boxes, water rule)"]:::done
@@ -276,11 +281,11 @@ usual income and expense report follows (reward, ammunition, repair).
 **Stand-ins (tell me if any feels wrong):**
 - MOA-00 Eliminate Fugitive: won when the Armored Car is destroyed (the game
   ends on a door near it; "permission to take him out" in the briefing).
-- MOA-01 Defend Submarine: as the game: falling into the sea fails it, and
-  so does the submarine's stern (area 56, 30,000 HP; the other two pieces
-  break too) going down, 41 ticks after it breaks (no sinking cutscene).
-  Any shot that meets the hull counts, the enemies' too. The two ships sail
-  back and forth (20 a tick) and their guns ride on them.
+- MOA-01 Defend Submarine: **no stand-in any more: played from its spec since
+  2026-12-02** (the game's rules as read on the disc; `docs/missions/RUNNER.md`,
+  "Mission 1 is full"; play-test list `docs/missions/PLAYTEST-m01.md`). The
+  old rules (fall into the sea, the hull's last piece, ships sailing back and
+  forth) remain for `ACR_MISSION_SPECS=off`.
 - MOA-03 Destroy Cannon: the jet and the AC come once four drones are down.
 - MOA-09 Recover material: after the tank-legged AC is down, get within
   1,000 of the container.
@@ -292,7 +297,35 @@ usual income and expense report follows (reward, ammunition, repair).
 
 **Unlocks (user, 2026-11-27):** every mission stays unlocked in the
 MISSIONS menu until play-testing shows they all work; the proper unlock
-structure (chapters) comes after.
+structure (chapters) comes after. **Changed 2026-12-02 (owner):** the
+MASTER OF ARENA folder follows the disc's story (below); `ACR_MISSIONS_ALL=1`
+shows every mission again for testing.
+
+## Master of Arena's story (2026-12-02, chat 4d)
+
+The MASTER OF ARENA folder lists what the disc's mission screen would offer,
+by **chapter**. All of it was read from your disc (menu module FDAT 206,
+missions engine FDAT 207, the exe); the rules and addresses are in
+`src/gen1/acr_gen1_moa_flow.h`, tests in `tests/test_gen1_moa_flow.c`.
+
+| What | How it works (disc address) |
+| --- | --- |
+| The list | a mission shows while the chapter is inside its window (the import's `offered`) and it isn't won yet; a failed one stays. Chapter 8 shows only Assist Marine Lab (`0x800942BC`) |
+| A mission won | chapter + 1, story points + 4 (`0x80093D74`). Reaching chapter 5 or 14 this way also pays 50,000 C and one part, as the PROGTECH mails say (`0x80093D98`) |
+| An arena win | over a MASTER OF ARENA opponent you never beat before: points + 2 (`0x800BBFC8`) |
+| Jumps | chapters 5-7 with 32 points -> 8; 9-12 with 54 -> 13 (after a mission or an arena fight) |
+| Arena gates | chapters 14 / 16 / 18 / 20 move on at MASTER OF ARENA rank 10 / 7 / 4 / 2. **Owner:** that rank or better counts (the disc wants it exactly, with a climbing lock ACR's arena doesn't have) |
+| Enter Factory won | the Final Mission starts at once, no report in between; neither 18 nor 19 has an income and expense report (`0x80052858`, `0x800528B8`). The result of 19 is booked on Enter Factory |
+| The end | Final Mission won -> an ending screen (stand-in: the disc fades in two pictures over 600 frames, `0x800ABE38`; which pictures isn't read yet), then the game is finished (`0x800571D0`): the arena changes (docs/ARENA.md) |
+| After the end | **Owner:** every mission, the Final Mission too, can be played again; nothing moves the story any more (the disc offers nothing after chapter 21) |
+| Flown together | a fight flown together (split screen or online co-op) doesn't chain: Enter Factory won together is booked as the finale. Flown alone it always chains, partner connected or not (`missions_set_together`; before 2026-12-02 night a connected partner was enough to switch the chain off) |
+| The list after a fight | the open folder is rebuilt once the story has moved, the cursor on the mission flown if it is still listed, on Enter Factory after the chain (`refresh_folder`) |
+| A save from before the story | no `moa_chapter` in it: settled once on load (`acr_gen1_moa_adopt`). Its game finished (`moa_cleared`): the story is finished, everything stays listed. Otherwise the story starts at its beginning: MoA completed marks move to `moa_before` (kept, not counted), failed marks go. Without this a save that had won Eliminate Fugitive showed the folder crossed out for good |
+| Mail | MoA's 20 mails from your disc arrive in MAIL as the story reaches them (`0x800A24FC`), with NEW MAIL; the two PROGTECH gift mails show their part picture. They are kept in the save, so a new game starts them again |
+
+Not taken over yet: the arena rank raised to 30 at chapter 5 and 15 at
+chapter 14, the arena's climbing lock, the guest arena at 19 missions won,
+the main-arena rank set to 1 at the end.
 
 **Original content stays as on the disc (user, 2026-11-27):** disc
 missions get no variants and no added content; variants and extras are for
@@ -305,9 +338,57 @@ fight; not checked.
 
 **Testing aids:** `ACR_MISSION=MOA-05` (or `PP-03`, `P4`) skips the
 screens and flies that mission at once; `ACR_UNITS_DOWN=1` starts with
-the units in the fight destroyed (the map's next step comes).
+the units in the fight destroyed (the map's next step comes). For a mission
+played from its spec (2026-12-02): `ACR_MISSION_WATCH=1` logs once a second
+the section the player is in, the one stood on, the feet against the floor
+and the radio line up; `ACR_UNITS_DOWN_AT=3000` destroys the enemy units in
+the fight 3 seconds after the player gets the controls (units the script
+makes after the start, which `ACR_UNITS_DOWN` misses); `ACR_BREAK_AREA=3000:56`
+breaks the breakable on game area 56 the same way; `ACR_HOLD_FOR=1500` lets
+`ACR_HOLD`'s controls go after 1.5 seconds (walk a little, then stand).
+`ACR_HOLD` takes numbers (`1,0,0,0,1` = forward and fire), not names.
 
 Project Phantasma's maps are stages 50-66 (`ACR_STAGE=50` opens one in AC
 TEST). AC1's missions use the same briefing table but a different file
 layout; not imported yet (docs/research/gen1-stages.md, "Armored Core (AC1)
 missions").
+
+## Phantasma play-test reports (2026-11-29)
+
+Fixed: a Phantasma briefing said "FROM YOUR MASTER OF ARENA DISC". It now says "FROM YOUR PROJECT
+PHANTASMA DISC" (`src/platform/sdl3/missions.c`). To undo it, put the old single line back.
+
+Still open. All 17 PP missions still use the "clear everything" stand-in, because their scripts aren't read yet:
+- **PP-00 Infiltrate Amber Base:** the mission doesn't play through. The 4 generators around the entrance
+  should be destructible, and destroying them should turn off the blue shield gate. The drop ship that
+  brings the AC never leaves. The intro movie of the drop ship coming in doesn't play (cutscenes aren't in
+  yet). The roof cannons fire like a machine gun. ACG1PLUS `stage-enemies.md` lists mission 0's family E
+  "long-range cannon" (placement type 4, ×5, attack 100) as 1 shot every 6 ticks, so a fast rate may be
+  right for that type. The heavy-shot units could be type 1 (×2, AP 6,000, attack 4,000, impact 60).
+  Match these in play.
+- **PP-01 Search and Destroy:** the spawn points are wrong. ~~Parts of the terrain float in the sky~~ (fixed
+  2026-11-29, see "Floating triangles" below), and there are black holes in the floor (stage geometry import for map 51). The heavy MT spawns stuck between objects
+  and never moves or chases the player. The tanks work as intended.
+- Next: read PP mission modules (FDAT 5×n+k) for the door/shield trigger, the drop-ship exit and the spawn
+  points, the same way MoA's were read. ACG1PLUS has only the enemy table for these, not the scripts.
+- **PP-02 Rescue the Allies:** the convoy should drive through the stage, but it stands still (no route
+  follower for PP units yet; MoA map 1's ships use one). The map feels flipped on an axis. That may be the
+  same import fault as PP-01's floating terrain, so check the PP stage/placement axis convention first,
+  since it could fix several maps at once. Enemy ACs don't boost, fly or chase. PP mission ACs run a
+  per-mission scripted brain (ACG1PLUS `stage-enemies.md` §6, family J, bytecode not decoded), and
+  that brain isn't ported.
+
+### Floating triangles (PP-01, PP-10), fixed 2026-11-29
+
+**Why:** PP-01's sky had floating triangles. They were 17 copies of one model (map 1's model 44): a single
+flat triangle, drawn 3,750 up. Every one sits on an area record with flag byte +0x29 = 0x8A whose box is a
+thin 7,500-tall plane along a tile edge (an invisible edge wall). The game doesn't draw the triangle. PP map 10
+(PP-10) has the same thing 24 times (model 14). They were never in the collision file, only in what's drawn.
+
+**What changed (`tools/acr_import/acr_stages_moa.c`):** `placeholder_face()`: a model that is one flat face,
+placed on an area flagged 0x8A, is left out of visual.obj and simple.obj. Only stages 51 and 60 change (checked
+against a full re-import of both discs: every other map's files are the same). visual.obj's header now says
+so, and `acr_import_refresh` re-writes Phantasma's maps, units and missions once when map 51's visual.obj
+lacks that note, so the user's game fixes itself on the next start.
+
+**To revert:** revert the merge commit and re-import.
