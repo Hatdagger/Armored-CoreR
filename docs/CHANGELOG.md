@@ -20,7 +20,7 @@ have video out for a second screen. Branch `android-split-screen` (PR #313), mer
 - Seen on screen (headless, PC): stacked hubs and a stacked versus in a portrait window (480x768) and in a
   landscape one with SCREENS: STACKED. Not seen: a real tablet, the video out, the turn upright.
 
-**Way back.** Revert PR #313's merge commit on main (`git revert -m 1 <merge sha>`). To keep the rest: in `split_output_rows` / the
+**Way back.** Revert PR #313's merge commit on main (`git revert -m 1 823aeed`). To keep the rest: in `split_output_rows` / the
 GC_SPLIT_SCREEN_NEXT cycling, drop the `stack` step; `split_stacked` returning 0 restores side by side everywhere.
 
 ## 2026-12-06: Mission 4 (Recover Meteorite) full; the hover craft
