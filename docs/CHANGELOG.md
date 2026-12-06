@@ -2,6 +2,31 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-06: AI pilot play-test fixes (stage 5): 1v1 only, ranker stages, SPAR / SUBMIT / challenge text
+
+**Why.** Stage 5 of the AI pilot plan (play-test fixes). A play-test at 640x480 found SPAR's "STAGES IT HAS
+FOUGHT ON" line cut off under the stage picture and too dim to read on a CRT, and nothing on SUBMIT or the
+challenge window saying which stages the pilot is limited to. Owner, 2026-12-06: the ranker fights each pair on
+a stage both pilots know (Green Silo first); and co-op fights must not teach the pilot (play there is too
+different from a normal 1v1).
+
+**Now.**
+- `main.c`: a fight is recorded for AI pilot training only when it has exactly two ACs (`nf == 2`): an Arena
+  2v2 / co-op with a partner (split screen or online) is never recorded. Rogue Arena and missions stay out as before.
+- `acr_gen1_rank.{h,c}`: `acr_gen1_rank_pair_stage` (Green Silo when both entries know it or list no stages,
+  else the lowest stage id both list that the import has, else Green Silo); the results key gains `pick`
+  (`pick = 1` line in the results file). `ranker.c` uses `pick` 1, so results from before are fought again once.
+  `arena.c` `arena_rank_prepare` picks the stage per pair (log: "rankings: A vs B on stage N").
+- `ai_pilot_pages.inc`: SPAR's note is two white lines ("ONLY STAGES IT / HAS FOUGHT ON.") inside the left
+  column; SUBMIT shows "STAGES: ..." (names that fit, then "+N MORE"; "ANY (NO STAGE DATA YET)" for older
+  fights) and its two text lines are shorter so the page still fits.
+- `arena.c`: the challenge window says "NO TIME LIMIT. ONLY STAGES IT KNOWS." when the entry has a stage list.
+- Tests: `test_gen1_rank` (pair stage cases, the `pick` key). ctest 49/49, relay 159 checks. Seen headless at
+  640x480: SPAR (1 and 6 stages), SUBMIT to a local relay, the entry's 6 stages in the challenge window, a SPAR
+  fight on Ocean Platform; `--rank-pairs` on three entries picked stages 36 and 39 where Green Silo wasn't shared.
+
+**Way back.** Revert the PR. Co-op Arena fights are recorded again; the ranker goes back to Green Silo for every
+pair and, as its key changes back, fights every pair again once. No save or relay data changes.
 ## 2026-12-06: Recoil animations finished: checked against ACG1PLUS and the disc code (no gameplay change)
 
 **Why.** Owner's showcase plan: finish the recoil (firing layer) work merged in PR #293 by matching it to the disc

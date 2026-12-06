@@ -85,7 +85,7 @@ int acr_gen1_rank_cache_read(acr_gen1_rank_cache *c, const char *text, const acr
     c->key = *key;
     c->count = 0;
     if (!text) return 0;
-    acr_gen1_rank_key got = { -1, -1, -1 };
+    acr_gen1_rank_key got = { -1, -1, -1, 0 };
     int checked = 0, ok = 0;
     for (const char *p = text; *p;) {
         const char *end = strchr(p, '\n');
@@ -99,10 +99,11 @@ int acr_gen1_rank_cache_read(acr_gen1_rank_cache *c, const char *text, const acr
             else if (sscanf(line, "rules = %d", &v) == 1) got.rules = v;
             else if (sscanf(line, "stage = %d", &v) == 1) got.stage = v;
             else if (sscanf(line, "rounds = %d", &v) == 1) got.rounds = v;
+            else if (sscanf(line, "pick = %d", &v) == 1) got.pick = v;
             else {
                 if (!checked) {
                     checked = 1;
-                    ok = got.rules == key->rules && got.stage == key->stage && got.rounds == key->rounds;
+                    ok = got.rules == key->rules && got.stage == key->stage && got.rounds == key->rounds && got.pick == key->pick;
                 }
                 char a[32], b[32];
                 int wa, wb, dr, pa, pb;
@@ -133,6 +134,7 @@ size_t acr_gen1_rank_cache_write(const acr_gen1_rank_cache *c, char *buf, size_t
     PUT("# Armored-CoreR community rankings: fight results (docs/RANKINGS.md).\n");
     PUT("# a b wins_a wins_b draws ap_a ap_b (AP %% left summed over the rounds)\n");
     PUT("rules = %d\nstage = %d\nrounds = %d\n", c->key.rules, c->key.stage, c->key.rounds);
+    if (c->key.pick) PUT("pick = %d\n", c->key.pick);
     for (int i = 0; i < c->count; ++i) {
         const acr_gen1_rank_result *r = &c->r[i];
         PUT("%s %s %d %d %d %d %d\n", r->a, r->b, r->wins_a, r->wins_b, r->draws, r->ap_a, r->ap_b);
@@ -247,4 +249,18 @@ size_t acr_gen1_rank_ranks_write(const acr_gen1_rank_row *rows, int n, char *buf
     }
     if (buf && size) buf[at < size ? at : size - 1] = 0;
     return at;
+}
+
+static int knows(const uint8_t *s, int n, int id) {
+    if (n <= 0) return 1;
+    for (int i = 0; i < n; ++i) if (s[i] == id) return 1;
+    return 0;
+}
+
+int acr_gen1_rank_pair_stage(const uint8_t *a, int na, const uint8_t *b, int nb, int deflt,
+                             const uint8_t *have) {
+    if (knows(a, na, deflt) && knows(b, nb, deflt)) return deflt;
+    for (int id = 0; id < 100; ++id)
+        if (id != deflt && (!have || have[id]) && knows(a, na, id) && knows(b, nb, id)) return id;
+    return deflt;
 }

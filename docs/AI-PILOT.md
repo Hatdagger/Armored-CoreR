@@ -226,6 +226,8 @@ or a text AI. `src/gen1/acr_gen1_profile.{h,c}`, no OS calls.
 ## Rankings
 
 Each entry flies with its own pilot (fighter 0's was the opponent's until now; both were balanced, so the same).
+Each pair fights on a stage both pilots know (owner, 2026-12-06; `acr_gen1_rank_pair_stage`): Green Silo when both
+have fought there (or list no stages), else the lowest stage both list, Green Silo if they share none.
 An entry that changes under its code (a re-submission) is fought again: the ranker keeps each code's
 fingerprint (the entry's text) in `ranker/builds.txt` and drops the old results of a code whose fingerprint
 changed. Codes it hasn't seen before keep their results.
@@ -304,9 +306,9 @@ same fights give the same pilot, bad numbers still give a valid one.
   asks OPT IN / NO THANKS; B is not an answer (asked again). NO THANKS removes the GARAGE entry; from then on
   SYSTEM shows AI PILOT TRAINING: OFF / ON (A switches it; ON brings the GARAGE entry back). Switching it off
   keeps everything recorded.
-- **Recorded:** versus (split screen; online only your own fighter) and Arena fights (Phantasma, MoA, MoA
-  Sub-Arena, Community, Ex; split screen co-op on each player's own save). Not: Rogue Arena, missions, AC TEST,
-  rankings. The HUD's REC marker shows in the recorded player's view.
+- **Recorded:** 1v1 only: versus (split screen; online only your own fighter) and Arena fights (Phantasma, MoA,
+  MoA Sub-Arena, Community, Ex). Not: co-op (an Arena fight with a partner, split screen or online; owner,
+  2026-12-06: play there is too different from a normal 1v1), Rogue Arena, missions, AC TEST, rankings. The HUD's REC marker shows in the recorded player's view.
 - **Counted (2026-12-05):** a win or a loss after at least 5 s of fighting **and engaged**: the player pressed a
   weapon or swung at least 3 times and moved (forward / back / strafe / boost) for at least 2 s
   (`acr_gen1_rec_engaged`). Was 15 s: fast-kill builds died before that and nothing was recorded. Not a draw,
@@ -333,7 +335,7 @@ same fights give the same pilot, bad numbers still give a valid one.
   number in green with a square is the one in use. When the pilot is fitted again and the picked text is no
   longer among the three, sample 1 stands and the page says "THE PILOT LEARNED MORE: NEW SAMPLES. PICK AGAIN."
 - **SUBMIT** (step 4): what will be sent (the pilot and AC names from the player's garage, the fight count, the
-  profile text in use), whether the AI build passes VS START, and a SUBMIT button (UPDATE once sent from this
+  profile text in use, STAGES: the stages it has fought on, which challengers are limited to), whether the AI build passes VS START, and a SUBMIT button (UPDATE once sent from this
   save). A opens SEND YOUR AI PILOT? (NO / YES, NO first); YES posts the entry (`/v1/arena`) and the footer
   says SENT / UPDATED or the relay's reason (a refused name: rename in the garage and submit again). The
   names come from the garage so a refused name can be fixed with RENAME; the AI build takes them too. The

@@ -55,7 +55,9 @@ static char g_pairs[ACR_GEN1_RANK_RESULTS][2][ACR_GEN1_RANK_CODE];
 
 static void path(char *out, size_t size, const char *name) { SDL_snprintf(out, size, "%s%s", R.folder, name); }
 
-static const acr_gen1_rank_key k_key = { ACR_REPLAY_RULES, RANK_STAGE, RANK_ROUNDS };
+/* pick 1 (owner, 2026-12-06): each pair on a stage both pilots know, Green
+ * Silo first; results from before it are fought again once */
+static const acr_gen1_rank_key k_key = { ACR_REPLAY_RULES, RANK_STAGE, RANK_ROUNDS, 1 };
 
 static void save_results(void) {
     static char text[ACR_GEN1_RANK_RESULTS * 48 + 512];
