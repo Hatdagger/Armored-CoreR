@@ -44,6 +44,7 @@
 #include "../../core/acr_clock.h"
 #include "pref_path.h"
 #include "save_loc.h"
+#include "split_android.h"
 #include "../../core/acr_gen1.h"
 #include "../../core/acr_pools.h"
 #include "../../core/acr_stick.h"
@@ -1447,7 +1448,33 @@ static void shot2_maybe(int w, int h, Uint64 elapsed_ms) {
     free(buf);
     if (img) SDL_DestroySurface(img);
 }
+/* Android (split_android.h): player 2's "window" is the tablet's video
+ * out, drawn through its own EGL surface; g_window2 is then this tag, and
+ * the GL calls below send it there. Elsewhere the tag is never used. */
+static char g_ext_tag;
+#define ACR_EXT_WIN ((SDL_Window *)&g_ext_tag)
+static bool gl_current(SDL_Window *w, SDL_GLContext gl) {
+    if (w == ACR_EXT_WIN) return split_android_ext_current() != 0;
+    split_android_ext_leave();   /* (SDL thinks its window never stopped being current) */
+    return SDL_GL_MakeCurrent(w, gl);
+}
+static bool gl_swap(SDL_Window *w) {
+    if (w == ACR_EXT_WIN) { split_android_ext_swap(); return true; }
+    split_android_ext_leave();
+    return SDL_GL_SwapWindow(w);
+}
+#define SDL_GL_MakeCurrent(w_, c_) gl_current((w_), (c_))
+#define SDL_GL_SwapWindow(w_) gl_swap((w_))
 static void p2_window(SDL_DisplayID on, SDL_Window *main_w, SDL_GLContext gl) {
+#ifdef SDL_PLATFORM_ANDROID
+    /* the video out: on is 1 when picked (split_outputs) */
+    (void)main_w; (void)gl;
+    split_android_ext_open(on != 0);
+    const int ready_ = on && split_android_ext_ready();
+    if (ready_ && !g_window2) { g_window2 = ACR_EXT_WIN; g_window2_on = on; }
+    if (!ready_ && g_window2) { gl_current(main_w, gl); g_window2 = NULL; g_window2_on = 0; }
+    return;
+#endif
     if (g_window2 && g_window2_on != on) {
         SDL_GL_MakeCurrent(main_w, gl);
         SDL_DestroyWindow(g_window2);
@@ -1483,6 +1510,8 @@ typedef struct split_out {
     int screens;                         /* other monitors listed */
     char screen_name[SPLIT_OUTS][48];
     int screen_pick;                     /* 0 one shared screen, k: player 2 on screen_name[k - 1] */
+    int stack;                           /* one shared screen, stacked: player 1 on top, player 2 below
+                                            (Android: the tablet turns upright) */
     int audio_outs;
     char audio_name[SPLIT_OUTS][48];
     int sound_pick;                      /* SPLIT_SOUND_... , or SPLIT_SOUND_DEVICE + k: player 2 on audio_name[k] */
@@ -1495,8 +1524,22 @@ static void split_outputs(split_out *m, SDL_Window *window) {
     const SDL_DisplayID was_screen = m->screen_pick ? g_screen_id[m->screen_pick - 1] : 0;
     const SDL_AudioDeviceID was_audio = m->sound_pick >= SPLIT_SOUND_DEVICE ? g_audio_id[m->sound_pick - SPLIT_SOUND_DEVICE] : 0;
     int n = 0;
-    SDL_DisplayID *d = SDL_GetDisplays(&n);
     m->screens = 0;
+#ifdef SDL_PLATFORM_ANDROID
+    /* SDL has one display there: the tablet's video out comes from Android
+     * itself (split_android.h), as id 1 */
+    (void)here;
+    {
+        char nm_[40];
+        if (split_android_ext_name(nm_, (int)sizeof nm_)) {
+            SDL_snprintf(m->screen_name[0], sizeof m->screen_name[0], "VIDEO OUT %s", nm_);
+            g_screen_id[m->screens++] = 1;
+        }
+    }
+    SDL_DisplayID *d = NULL;
+#else
+    SDL_DisplayID *d = SDL_GetDisplays(&n);
+#endif
     for (int i = 0; d && i < n && m->screens < SPLIT_OUTS; ++i) {
         if (d[i] == here) continue;
         const char *nm = SDL_GetDisplayName(d[i]);
@@ -1529,11 +1572,17 @@ static void split_output_rows(const split_out *m) {
     char s0[64], u0[64];
     const char *sn, *un;
     if (m->screen_pick > 0) { sn = "SCREENS: TWO"; SDL_snprintf(s0, sizeof s0, "PLAYER 2 ON %s", m->screen_name[m->screen_pick - 1]); }
-    else { sn = "SCREENS: ONE"; SDL_strlcpy(s0, "BOTH PLAYERS ON THIS SCREEN.", sizeof s0); }
+    else if (m->stack) { sn = "SCREENS: STACKED"; SDL_strlcpy(s0, "PLAYER 1 ON TOP, PLAYER 2 BELOW.", sizeof s0); }
+    else { sn = "SCREENS: ONE"; SDL_strlcpy(s0, "BOTH PLAYERS SIDE BY SIDE.", sizeof s0); }
     if (m->sound_pick == SPLIT_SOUND_SIDES) { un = "SOUND: SPLIT"; SDL_strlcpy(u0, "FIGHTS: P1 LEFT SPEAKER, P2 RIGHT.", sizeof u0); }
     else if (m->sound_pick == SPLIT_SOUND_SHARED) { un = "SOUND: SHARED"; SDL_strlcpy(u0, "FIGHTS: PLAYER 1'S SOUND, STEREO.", sizeof u0); }
     else { un = "SOUND: P2 OWN"; SDL_snprintf(u0, sizeof u0, "P2 ON %s", m->audio_name[m->sound_pick - SPLIT_SOUND_DEVICE]); }
-    garage_set_split_outputs(1, sn, s0, m->screens ? "A: NEXT SCREEN." : "NO OTHER SCREEN FOUND.", un, u0, "A: NEXT CHOICE.");
+#ifdef SDL_PLATFORM_ANDROID
+    const char *s1 = m->stack && !m->screen_pick ? "HOLD THE TABLET UPRIGHT." : "A: NEXT LAYOUT OR SCREEN.";
+#else
+    const char *s1 = "A: NEXT LAYOUT OR SCREEN.";
+#endif
+    garage_set_split_outputs(1, sn, s0, s1, un, u0, "A: NEXT CHOICE.");
 }
 static int g_split_vs;             /* a split screen VERSUS fight */
 /* AC1 workbench (ac1_workbench.h): UNLIMITED EN and HUMAN PLUS for player
@@ -2425,6 +2474,7 @@ static int g_script_only = -1;   /* script_action: only this player's actions no
 static int g_hub_pane[4];
 static bool window_size(SDL_Window *w, int *pw, int *ph) {
     if (g_hub_pane[2] > 0) { if (pw) *pw = g_hub_pane[2]; if (ph) *ph = g_hub_pane[3]; return true; }
+    if (w == ACR_EXT_WIN) return split_android_ext_size(pw, ph) != 0;   /* Android's video out */
     return SDL_GetWindowSizeInPixels(w, pw, ph);
 }
 /* Two hubs: the next message in a player's line (u32 length, bytes); 0 = none. */
@@ -2440,8 +2490,25 @@ static int hub2_in_pop(uint8_t *in, int *in_n, uint8_t *out, int cap) {
     *in_n -= 4 + n;
     return take;
 }
-/* Each player's pane: half the window's width, 4:3 or wider, centred. */
+/* Split screen stacked, player 1 on top and player 2 below: picked under
+ * MULTIPLAYER > SCREENS (ONE, STACKED), or any window taller than wide (a
+ * tablet held upright, a portrait monitor). */
+static int split_stacked(int ww, int wh) {
+    return (g_split_out.stack && !g_split_out.screen_pick) || wh > ww;
+}
+/* Each player's pane: half the window's width, 4:3 or wider, centred.
+ * Stacked: half its height, 4:3 at most as wide, the two panes meeting in
+ * the middle (the spare room above and below, or at the sides). */
 static void hub2_pane_rect(int side, int ww, int wh, int out[4]) {
+    if (split_stacked(ww, wh)) {
+        const int half = wh / 2;
+        int h = ww * 3 / 4;
+        if (h > half) h = half;
+        int w = h * 4 / 3;
+        if (w > ww) w = ww;
+        out[0] = (ww - w) / 2; out[1] = side ? half : half - h; out[2] = w; out[3] = h;
+        return;
+    }
     const int w = ww / 2;
     int h = w * 3 / 4;
     if (h > wh) h = wh;
@@ -3336,6 +3403,8 @@ int main(int argc, char **argv) {
         g_rank_go = 1;
     }
     while (running) {
+        /* Android: split screen stacked on one screen turns the tablet upright (split_android.h) */
+        split_android_upright(g_hubs2 && g_split_out.stack && !g_split_out.screen_pick && !g_net);
         g_frame_window = window;
         /* out of the fight: player 2's screen closes (two hubs: it stays while P2 SCREEN picks it) */
         if (mode != 1 && g_window2 && !g_hubs2) p2_window(0, window, gl);
@@ -5416,7 +5485,9 @@ int main(int argc, char **argv) {
             split_out *const so_ = &g_split_out;
             split_outputs(so_, window);
             if (gcmd == GC_SPLIT_SOUND_NEXT) so_->sound_pick = (so_->sound_pick + 1) % (SPLIT_SOUND_DEVICE + so_->audio_outs);
-            else if (!so_->screens) garage_say(&gui, "NO OTHER SCREEN FOUND.");
+            /* ONE (side by side) -> ONE, STACKED -> each other screen -> ONE */
+            else if (!so_->screen_pick && !so_->stack) so_->stack = 1;
+            else if (!so_->screen_pick) { so_->stack = 0; so_->screen_pick = so_->screens ? 1 : 0; }
             else so_->screen_pick = (so_->screen_pick + 1) % (so_->screens + 1);
             split_output_rows(so_);
         }
@@ -6837,9 +6908,12 @@ int main(int argc, char **argv) {
             if (pw2_ < 1 || ph2_ < 1) { pw2_ = 640; ph2_ = 360; }
             acr_render_begin(pw2_, ph2_, 18, 22, 28);
         }
-        const int ph = dual && vi == 1 ? ph2_ : ph_main;
-        const int vx = dual ? 0 : vi * pw / views;
-        const int vpw = dual ? (vi ? pw2_ : pw) : (vi + 1) * pw / views - vx;
+        /* one screen, stacked (split_stacked): player 1's view on top, player 2's below */
+        const int stack_ = !dual && views == 2 && split_stacked(pw, ph_main);
+        const int vy = stack_ ? vi * ph_main / 2 : 0;
+        const int ph = dual && vi == 1 ? ph2_ : stack_ ? (vi + 1) * ph_main / 2 - vy : ph_main;
+        const int vx = dual || stack_ ? 0 : vi * pw / views;
+        const int vpw = dual ? (vi ? pw2_ : pw) : stack_ ? pw : (vi + 1) * pw / views - vx;
         /* Rogue Arena co-op: once your AC is down, your view follows your
          * partner's for the rest of the fight. */
         const int cam_ = (g_rogue_fight == 4 || g_split_coop) && battle.count > 2 && battle.f[view].ap <= 0 && battle.f[1 - view].ap > 0
@@ -6976,7 +7050,7 @@ int main(int argc, char **argv) {
         }
         acr_fog fog = { 30000.0f, 60000.0f, 18, 22, 28 };
         if (g_stage_on) demo_stage_fog(&g_stage, &fog);   /* our backdrop's horizon haze */
-        acr_render_view3d(vx, 0, vpw, ph, proj, viewm, &fog);
+        acr_render_view3d(vx, vy, vpw, ph, proj, viewm, &fog);
 
         /* the arena (its sky first, around the eye), or the open floor's grid and walls */
         if (g_stage_on) demo_stage_draw_sky(&g_stage, sky_eye, (float)SDL_GetTicks() / 1000.0f);
@@ -7115,7 +7189,7 @@ int main(int argc, char **argv) {
         fx_draw(&battle, sky_eye, cam_fwd);   /* shots, flashes, smoke, blasts */
 
         /* HUD, on a 480-high grid as wide as this view's shape. */
-        g_vw = acr_render_hud(vx, 0, vpw, ph);
+        g_vw = acr_render_hud(vx, vy, vpw, ph);
         g_vh = 480.0f;
         const float rc_y = two_players ? 130.0f : g_vh - 80.0f;   /* right-hand column of the test readouts */
         const acr_gen1_stats *st = &ac_data[view].def.stats;
@@ -7481,7 +7555,10 @@ int main(int argc, char **argv) {
         /* Whole-screen HUD: the split line and the result. */
         const float full_w = acr_render_hud(0, 0, pw, ph);
         if (two_players || g_ai_mode) {
-            if (two_players && !g_net && split_only < 0 && !dual) acr_hud_rect(full_w / 2.0f - 1, 0, 2, 480, 0, 0, 0, 255, 1);
+            if (two_players && !g_net && split_only < 0 && !dual) {
+                if (split_stacked(pw, ph)) acr_hud_rect(0, 239, full_w, 2, 0, 0, 0, 255, 1);   /* stacked: across the middle */
+                else acr_hud_rect(full_w / 2.0f - 1, 0, 2, 480, 0, 0, 0, 255, 1);
+            }
         }
         if (g_split_note[0] && SDL_GetTicks() < g_split_note_until) {   /* split screen: someone is leaving / left */
             const float nw = (float)SDL_strlen(g_split_note) * 8.5f + 16;
@@ -7678,6 +7755,35 @@ int main(int argc, char **argv) {
                 /* Both panes from their kept pictures: with multisampling the copy
                  * can come out softer than the live drawing, and the live side
                  * changes every frame, so each pane shimmered ("dimmer"). */
+                if (split_stacked(ww_, wh_)) {
+                    /* Stacked: player 1's pane on top, player 2's below; the
+                     * spare room above, below and at the sides filled, the
+                     * names in it when there is room. */
+                    int r_[2][4];
+                    hub2_pane_rect(0, ww_, wh_, r_[0]);
+                    hub2_pane_rect(1, ww_, wh_, r_[1]);
+                    acr_render_pane_show(0, r_[0][0], r_[0][1], r_[0][2], r_[0][3]);
+                    acr_render_pane_show(1, r_[1][0], r_[1][1], r_[1][2], r_[1][3]);
+                    const int top_ = r_[0][1], bot_y_ = r_[1][1] + r_[1][3];
+                    for (int sd_ = 0; sd_ < 2; ++sd_) {
+                        if (r_[0][0] > 0) {   /* the sides (a window wider than 2:3) */
+                            const float cw_ = acr_render_hud(sd_ ? r_[0][0] + r_[0][2] : 0, 0, r_[0][0], wh_);
+                            acr_hud_rect(0, 0, cw_, 480, 0x0b, 0x0c, 0x0e, 255, 1);
+                        }
+                        const int by_ = sd_ ? bot_y_ : 0, bh_ = sd_ ? wh_ - bot_y_ : top_;
+                        if (bh_ < 1) continue;
+                        const float bw_ = acr_render_hud(0, by_, ww_, bh_);
+                        acr_hud_rect(0, 0, bw_, 480, 0x0b, 0x0c, 0x0e, 255, 1);
+                        if (bh_ < 24) continue;   /* too thin to read */
+                        char t_[64];
+                        const char *nm_ = sd_ == g_hub_side ? g_hangar.pilot_name : g_hangar2.pilot_name;
+                        SDL_snprintf(t_, sizeof t_, "PLAYER %d  %s", sd_ + 1, nm_);
+                        const float ts_ = 480.0f * SDL_min(0.4f, 32.0f / (float)bh_);   /* about 32 pixels at most */
+                        acr_hud_text_size(bw_ * 0.5f - (float)SDL_strlen(t_) * ts_ * 0.5f, 140, t_, ts_, 0xf1, 0xe6, 0xc8, 255);
+                    }
+                    tpw = ww_; tph = wh_;
+                    goto hub2_bars_done;
+                }
                 hub2_pane_rect(g_hub_side, ww_, wh_, o_);
                 acr_render_pane_show(g_hub_side, o_[0], o_[1], o_[2], o_[3]);
                 hub2_pane_rect(1 - g_hub_side, ww_, wh_, o_);
@@ -7700,6 +7806,7 @@ int main(int argc, char **argv) {
                     }
                 }
                 tpw = ww_; tph = wh_;
+            hub2_bars_done:;
             }
             if (tpw > 0 && tph > 0) ui_transition_draw(acr_render_hud(0, 0, tpw, tph), tnow);
         }

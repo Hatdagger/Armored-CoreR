@@ -2,6 +2,27 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-06: Split screen stacked (tablet upright) and video out on Android
+
+**Why.** Owner: big tablets (Galaxy Tab S4, Legion Tab) could hold the two players one above the other, and both
+have video out for a second screen. Branch `android-split-screen`, **not merged to main until the owner says so**.
+
+**Now.** Details in `docs/SPLIT-SCREEN-ANDROID.md`.
+- MULTIPLAYER > SCREENS cycles ONE (side by side) → STACKED (player 1 on top, player 2 below) → each other screen.
+  Any window taller than wide is stacked too. Hubs: 4:3 panes meeting in the middle, names in the spare room
+  above and below. Fights: full-width halves, a line across the middle.
+- Android: STACKED turns the tablet upright (`GameActivity.upright`) for the split session, landscape again after.
+- Android: the tablet's video out is listed under SCREENS as VIDEO OUT ...; player 2's view is drawn there through
+  an Android Presentation (`ExtScreen.java`) and its own EGL surface on the game's GL context (`split_android.c`).
+  In `main.c`, `g_window2` is then a tag (`ACR_EXT_WIN`) and `SDL_GL_MakeCurrent` / `SDL_GL_SwapWindow` /
+  the window size go through `gl_current` / `gl_swap` / `window_size`.
+- CMake: `split_android.c`; Android links `android` and `EGL`.
+- Seen on screen (headless, PC): stacked hubs and a stacked versus in a portrait window (480x768) and in a
+  landscape one with SCREENS: STACKED. Not seen: a real tablet, the video out, the turn upright.
+
+**Way back.** Revert the PR (or don't merge the branch). To keep the rest: in `split_output_rows` / the
+GC_SPLIT_SCREEN_NEXT cycling, drop the `stack` step; `split_stacked` returning 0 restores side by side everywhere.
+
 ## 2026-12-06: Mission 4 (Recover Meteorite) full; the hover craft
 
 **Why.** Owner: Recover Meteorite wasn't working properly; the owner's pick for chat 4u. Played from ACG1PLUS's full
