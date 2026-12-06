@@ -66,6 +66,7 @@ Every number below was read on the Master of Arena disc; the routine it comes fr
 | `turret-burst` (m5 type 1) | `ACR_GEN1_BRAIN_CANNON` | awake while a target is within 5,000 (asleep: nothing runs), sight 10,000, pitch -768..+256, turns 16; 5 shots one every 2 ticks, a cycle of 12; no sight-line test; shot 900 / 10,000 |
 | `turret-single` (m5 type 2) | `ACR_GEN1_BRAIN_CANNON` | as above, pitch -512..+256; sight line every 10 ticks; 1 shot, then 60 ticks (counted aimed or not). Its shot is a kind that isn't decoded: a plain shot at 900 stands in |
 | `flyer-indoor` (m10 type 1; m9 type 2) | `ACR_GEN1_BRAIN_FLYER` | the helicopter's flying frame (60 a tick, the same push and brake), its own distances (always at you beyond 10,000; else half the time keeps going, beyond 4,000 at you, inside 1,000 away) and move table; **hovers 128-384 above the floor** (the player's height over no floor), climbing at most 20 a tick, with the disc's swing of a few hundred; the engine's picker at any distance. Two modes, a coin flip every 101 ticks: **gun** (box 10,000, +-512 both ways, turns 32; 5 shots one every 2 ticks, then wait 10 counting twice on aim; plain shot 900 / 10,000) and **energy** (faces the player at once, the same box turning its whole body; 3 shots, then wait 30; speed 720, range 10,000: the player's B shot row 6 on the disc, a plain shot stands in). Details: "Mission 10 is full" below |
+| `hover-gun-shell` (m4 type 1) | `ACR_GEN1_BRAIN_FLYER` | the helicopter's flying frame (the same push, brake, goal roll and move table) at **120 a tick**; its own distances (always at you beyond 5,000; else half the time keeps going, beyond 2,500 at you, inside 500 away); **held 200 above the floor** (it closes 1/64 of the gap a tick, so it follows the ground); the engine's picker at any distance. **Gun**: box 4,000, level to 512 below, +-1,024, turns 32; 20 shots one a tick, then 2 aimed ticks (plain shot 900 / 4,000, the placement's first pair). **Shell**: every tick you are in its shell box (10,000, level to 512 below, +-256) takes 1 off the gun's counter; at 0 one shell 2 ticks later (plain shot 900 / 4,000, the placement's **second** pair; its own look isn't drawn), no gun meanwhile. Details: "Mission 4 is full" below |
 | `turret-b` (m8 type 2; m10) | `ACR_GEN1_BRAIN_CANNON` | its range is the placement's own value (word 15, `acr_gen1_unit.arg`: m8 8,000, m10 5,000): awake within half of it, aim box and shot reach the whole of it; pitch -708..+1,024, yaw +-2,048, turns 32 (16 back); sight line every 10 ticks; 1 shot, then 30 ticks (counted aimed or not), none in its first 20; plain shot at 700 (record `0x800A81B4`). With no value it never wakes |
 
 The aim box (range, up / down, left / right off the unit's facing) and the gun's turn rate are per kind in
@@ -220,8 +221,8 @@ misreading: the game queues.**
 - **Kinds:** `enemy-ac` (14 missions; `enemy-ac.md` §10 describes the record player; **the work list is "Enemy
   ACs: what to build" at the end**), `big-mt`,
   `turret-b` (its range is a placement field nobody has traced: ACG1PLUS live test 101), `drone-missile`, `emitter-3`, `vehicle` (routes), and
-  the three other flyers (`flyer-gun-missile`, `hover-gun-shell`, `flyer-indoor`; the helicopter's flyer brain,
-  chat 4h, is the base for them). Until a kind is played, its units keep the old MT / turret brain.
+  the last other flyer (`flyer-gun-missile`; `flyer-indoor` is played since chat 4s, `hover-gun-shell` since 4u; the
+  helicopter's flyer brain, chat 4h, is the base for them). Until a kind is played, its units keep the old MT / turret brain.
 - **Conditions:** all of the format's are played. `hook_event` only has callers in mission 2 so far (missions 7
   and 13 call the hook from route ends: the vehicles aren't played).
 - **Actions:** `keep_alive`.
@@ -261,13 +262,13 @@ misreading: the game queues.**
   (2 lost after ~18-20 s, the third ~75 s); win and fail run as above. The sandbox harness gives units the
   turret brain unless told they walk (the game does that from the model's animations, `demo_units.c`).
 
-## Why the other missions aren't full yet (m12 is full since chat 4c, m1 since chat 4i, m11 since 4m, m14 since 4q, m8 since 4r, m10 since 4s, m18 since 4t)
+## Why the other missions aren't full yet (m12 is full since chat 4c, m1 since chat 4i, m11 since 4m, m14 since 4q, m8 since 4r, m10 since 4s, m18 since 4t, m4 since 4u)
 
 | Mission | What it still needs |
 |---|---|
 | m5 | `drone-missile`, an enemy AC |
 | m13 | route vehicles (they call the hook), a flyer |
-| m3, m4, m9 | flyers and enemy ACs (`flyer-indoor`, m9's flyer, is played since chat 4s) |
+| m3, m9 | flyers and enemy ACs (`flyer-indoor`, m9's flyer, is played since chat 4s; `hover-gun-shell` since 4u) |
 | m6, m7, m16, m17, m19 | enemy ACs (m6 `big-mt`, m7 a vehicle and `emitter-3`, m17 `keep_alive`) |
 
 ## Adding a mission (chat 4)
@@ -449,6 +450,39 @@ Who sends messages 1-3 (the a7 row above, mission 12's MT): the same three engin
 when the player fires at it (not played for MTs yet).
 Not played yet: the blade (neither mission 11 AC swings one: Goldy has none, Super Bow's reach is 0; among the
 four-legged ACs only m6's Barrel swings), a kneeling biped's push, a homing missile's own messages.
+
+### Mission 4 is full (chat 4u, 2026-12-06)
+
+`data/missions/moa/moa-m04.json` is the copy of ACG1PLUS's spec (its PR #69), `detail: "full"`: Recover Meteorite.
+The runner gained three things: the kind `hover-gun-shell` (`kind_hover`, the table above), the action
+`break_sections` (a hit of 10,000 to breakables; `acr_gen1_breakable_damage`, which `acr_gen1_gimmicks_hit` now
+uses too) and the condition `idle_ticks` (passes with no line up since an event). A fade "from black" is posted
+as its own kind (`ACR_MSO_FADE_IN`).
+
+What the mission does (spec events): on the first pass the intro film (skipped: lines 3 and 5) and **eight map
+sections broken at once** (5, 20, 30, 51, 60, 61, 70, 75: on the disc they turn into their wreck pieces, the
+meteorite's crater by the look; here they stay where they are, solid, and take no more hits: `"broken":
+"stays"`); a fade from black over 18 passes; line 6 at pass 120; the five hover craft (placements 5-9) destroyed:
+line 94 19 passes later; once the radio is idle Regulon (placement 4) is made (film 1 skipped: line 7), line 8 19
+passes after him; Regulon destroyed: rank 22 beaten, line 9 9 passes later, then after 9 passes with no line up
+line 153 (box 200) and the win. Area boxes 0-2 (out of area: the engine rule). No clock, no failure of its own.
+
+**Before this, every one of the map's 21 breakable sections broke with any hit** (they have 0 HP on the disc), so a
+stray shot could make one of those eight large pieces vanish. The other 13 (small props, 184-194, 204, 206) still
+break with any hit and go, as on the disc.
+
+Flown in the sandbox on the real map (killed with the sandbox switches): the eight sections broken at tick 0; the
+hover craft settle 213 above the map's 0 (its floor is about 13 below), come in and fire; lines 3 / 5 / 6 as above;
+units down at 600: line 94 at 619, Regulon at 689 (line 7), line 8 at 708; Regulon down at 1300: rank 22, line 9 at
+1309, line 153 and the ending at 1445, DONE 100 ticks later.
+
+Stand-ins and gaps:
+- The eight crater sections keep their whole models: the wreck models (sections' model words 2, 14, 7, 8, 19 with
+  their own boxes) aren't swapped in.
+- The intro film's meteorite (model 72 and its debris, launched by the film's own hook) is film only: not shown.
+- Film 1's command 1006 (after it takes Regulon) isn't decoded: he stays at his placement.
+- The hover's shell has the plain shot's look; its heavy-hit sink, death fall, spray and sound 188 aren't played.
+- Its turn speed (64) is the type's entry word 2, taken as the turn as for the indoor flyer (`guess` on the word).
 
 ### Mission 18 is full (chat 4t, 2026-12-04)
 

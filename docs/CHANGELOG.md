@@ -2,6 +2,29 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-06: Mission 4 (Recover Meteorite) full; the hover craft
+
+**Why.** Owner: Recover Meteorite wasn't working properly; the owner's pick for chat 4u. Played from ACG1PLUS's full
+spec (its PR #69). The map's 21 breakable sections have 0 HP on the disc, so any hit broke them, and eight of them
+are large pieces around the impact site (the mission's code breaks those itself at the start into wrecks that stay).
+
+**Now.**
+- `data/missions/moa/moa-m04.json`: ACG1PLUS's full spec.
+- `acr_gen1_battle.c`: kind `hover-gun-shell` (`kind_hover`, enemy-units.md 8f): the helicopter's flying frame at
+  120 a tick, held 200 above the floor, a 4,000 gun and one shell from the placement's second attack pair;
+  `flyer_push_top` (the frame's push with its top speed as an argument).
+- `acr_gen1_gimmick.{h,c}`: `acr_gen1_breakable_damage` (one breakable's hit, now also used by
+  `acr_gen1_gimmicks_hit`; no change in what a hit does).
+- `acr_gen1_mspec.{h,c}`: kind name `hover-gun-shell`; action `break_sections` (10,000 to each, "stays" applied
+  first); condition `idle_ticks` (run field `idle[]`); fade `"from": "black"` posted as `ACR_MSO_FADE_IN`
+  (`main.c` logs it as "fade from black").
+- Tests: `test_gen1_mspec` `test_m4` (every step with its pass count, the start break, the hover's height, bursts
+  and shell); full specs 11. 49/49. Flown on the real map (sandbox).
+- `RUNNER.md` "Mission 4 is full", `PLAYTEST-m4.md`.
+
+**Way back.** Revert the PR: mission 4 is an outline again (not played by default), the hover craft keep the old
+brain.
+
 ## 2026-12-05: AI pilot: quick kills count; stages recorded; challenges only on the pilot's stages
 
 **Why.** Owner: fast time-to-kill builds ended fights before the 15 s rule, so nothing was recorded. And players

@@ -196,6 +196,38 @@ int acr_gen1_door_near(const acr_gen1_door *d, const int32_t p[3], int32_t radiu
     return (int64_t)dx * dx + (int64_t)dz * dz <= (int64_t)r * r;
 }
 
+/* Damage `damage` to breakable i (message 0x8000, the handler 0x800A2804 /
+ * m4 0x800A2B2C): returns 1 when this broke it. */
+int acr_gen1_breakable_damage(acr_gen1_gimmicks *g, int i, int32_t damage) {
+    if (i < 0 || i >= g->breakables) return 0;
+    acr_gen1_breakable *k = &g->breakable[i];
+    if (k->hp <= 0) return 0;
+    k->hp -= damage > 0 ? damage : 1;
+    if (k->hp > 0) return 0;
+    k->hp = 0;
+    /* Broken (0x800A2708): the area goes; stand-in: put far below.
+     * One that stays (map 1's hull, 0x800A50BC: swapped for a wreck
+     * record that is the same model in the same box; map 4's crater
+     * pieces, swapped for other wreck models, not drawn) is left where it
+     * is: it only takes no more hits. */
+    if (!k->stays) k->offset[1] = 30000;
+    /* Its stored event (the dispatcher 0x80090934; see the header). */
+    for (int j = 0; (k->kind == 1 || k->kind == 10) && j < k->count; ++j) {
+        const int d = acr_gen1_door_find(g, k->target + j);
+        if (d < 0) continue;
+        if (k->kind == 1) g->door[d].radio = 0;                     /* unlocked; it stays shut */
+        else if (k->cmd == 1) acr_gen1_door_unlock(g, d);
+        else acr_gen1_door_set_state(g, d, k->cmd == 2 ? 2 : 1);
+    }
+    if (g->brokes < ACR_GEN1_BROKE_MAX && (k->line || k->kind == 9)) {
+        acr_gen1_broke *o = &g->broke[g->brokes++];
+        o->kind = k->kind;
+        o->line = k->kind == 9 ? 0 : k->line;
+        o->target = k->target;
+    }
+    return 1;
+}
+
 int acr_gen1_gimmicks_hit(acr_gen1_gimmicks *g, const int32_t p[3], int32_t reach, int32_t damage) {
     int any = 0;
     for (int i = 0; i < g->breakables; ++i) {
@@ -207,28 +239,7 @@ int acr_gen1_gimmicks_hit(acr_gen1_gimmicks *g, const int32_t p[3], int32_t reac
         if (dx < -r || dx > r || dz < -r || dz > r) continue;
         if (p[1] > k->bottom + reach || p[1] < k->top - reach) continue;
         any = 1;
-        k->hp -= damage > 0 ? damage : 1;
-        if (k->hp > 0) continue;
-        k->hp = 0;
-        /* Broken (0x800A2708): the area goes; stand-in: put far below.
-         * One that stays (map 1's hull, 0x800A50BC: swapped for a wreck
-         * record that is the same model in the same box) is left where it
-         * is: it only takes no more hits. */
-        if (!k->stays) k->offset[1] = 30000;
-        /* Its stored event (the dispatcher 0x80090934; see the header). */
-        for (int j = 0; (k->kind == 1 || k->kind == 10) && j < k->count; ++j) {
-            const int d = acr_gen1_door_find(g, k->target + j);
-            if (d < 0) continue;
-            if (k->kind == 1) g->door[d].radio = 0;                     /* unlocked; it stays shut */
-            else if (k->cmd == 1) acr_gen1_door_unlock(g, d);
-            else acr_gen1_door_set_state(g, d, k->cmd == 2 ? 2 : 1);
-        }
-        if (g->brokes < ACR_GEN1_BROKE_MAX && (k->line || k->kind == 9)) {
-            acr_gen1_broke *o = &g->broke[g->brokes++];
-            o->kind = k->kind;
-            o->line = k->kind == 9 ? 0 : k->line;
-            o->target = k->target;
-        }
+        acr_gen1_breakable_damage(g, i, damage);
     }
     return any;
 }

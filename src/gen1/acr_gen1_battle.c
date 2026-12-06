@@ -3246,6 +3246,15 @@ static const kind_rule k_kind_rules[] = {
      * (shots / gap / wait here are the gun mode's, for reference). */
     { 255, 255, ACR_GEN1_KIND_FLYER_INDOOR, ACR_GEN1_BRAIN_FLYER, 0, 10000, 512, 512, 512, 32, 32,
       5, 2, 10, 0, WAIT_BOTH, 0, 10, 0, 900, 10000, 0, 0, PICK_ENGINE, 0 },
+    /* hover-gun-shell (m4 type 1; enemy-units.md 8f, read line by line in
+     * chat 4u): the gun's box (0x800A1FD4) is 4,000, pitch 0..+512 (level
+     * to below), yaw +-1,024, turning 32 (and back 32); on aim a shot every
+     * tick, 20 to the counter, then 2 aimed ticks; made with the wait at 2
+     * (handler 0x800A294C). Shot record 0x800A96B4: a plain shot, speed 900,
+     * range 4,000. Any distance (the think's picker limit is 0x7FFFFFFF),
+     * the engine's picker. Its flying and its shell: kind_hover. */
+    { 255, 255, ACR_GEN1_KIND_HOVER, ACR_GEN1_BRAIN_FLYER, 0, 4000, 0, 512, 1024, 32, 32,
+      20, 1, 2, 0, WAIT_ON_AIM, 0, 2, 0, 900, 4000, 0, 0, PICK_ENGINE, 0 },
     /* enemy-ac (enemy-ac.md): any distance (its think's picker limit is
      * 0x7FFFFFFF, m11 0x800A4230), the engine's picker. Everything else
      * comes from its record (kind_eac); its weapons aren't played yet. */
@@ -3812,24 +3821,26 @@ static void heli_drop(acr_gen1_battle *b, int ui) {
  * 0x800A1D60-0x800A1EB0, the same numbers): commands 2-9 add half a unit
  * vector (2,048 64ths) along the facing + the command's angle and cap the
  * flat speed at 3,840; anything else brakes by 128. */
-static void flyer_push(acr_gen1_unit *u, int cmd) {
+static void flyer_push_top(acr_gen1_unit *u, int cmd, int32_t top) {
     if (cmd >= 2 && cmd <= 9) {
         int32_t fx, fz;
         fwd_vec((uint16_t)((u->yaw + k_heli_angle[cmd]) & 4095), &fx, &fz);
         int32_t vx = u->fvx + fx * HELI_PUSH / 4096, vz = u->fvz + fz * HELI_PUSH / 4096;
         const int64_t l2 = (int64_t)vx * vx + (int64_t)vz * vz;
-        if (l2 > (int64_t)HELI_TOP * HELI_TOP) {
+        if (l2 > (int64_t)top * top) {
             const int64_t l = isqrt64((uint64_t)l2);
-            vx = (int32_t)(vx * HELI_TOP / l); vz = (int32_t)(vz * HELI_TOP / l);
+            vx = (int32_t)(vx * top / l); vz = (int32_t)(vz * top / l);
         }
         u->fvx = (int16_t)vx; u->fvz = (int16_t)vz;
     } else {
         int64_t l = isqrt64((uint64_t)((int64_t)u->fvx * u->fvx + (int64_t)u->fvz * u->fvz));
-        int64_t n = (l > HELI_TOP ? HELI_TOP : l) - HELI_BRAKE;
+        int64_t n = (l > top ? top : l) - HELI_BRAKE;
         if (n <= 0 || !l) u->fvx = u->fvz = 0;
         else { u->fvx = (int16_t)(u->fvx * n / l); u->fvz = (int16_t)(u->fvz * n / l); }
     }
 }
+
+static void flyer_push(acr_gen1_unit *u, int cmd) { flyer_push_top(u, cmd, HELI_TOP); }
 
 static void kind_heli(acr_gen1_battle *b, int ui, const kind_rule *k) {
     acr_gen1_unit *u = &b->unit[ui];
@@ -4045,6 +4056,114 @@ static void kind_flyer_indoor(acr_gen1_battle *b, int ui, const kind_rule *k) {
      * landing, which this think answers); how it does so was not read: a
      * stand-in puts it back on the floor with no fall speed. */
     if (floor && u->y / 64 > fy) { u->y = fy * 64; if (u->fvy > 0) u->fvy = 0; }
+}
+
+/* ---- hover-gun-shell (mission 4's type 1, model 161) ----
+ * ACG1PLUS enemy-units.md 8f, read line by line in module 4 (chat 4u):
+ * handler 0x800A294C, think 0x800A25B4, mover 0x800A1B8C, per step
+ * 0x800A2228, gun box 0x800A1FD4, shell box 0x800A2170. The helicopter's
+ * frame (its stepper, death, hit, goal roll and pick tables are the same
+ * code) with its own numbers:
+ * - Think: the engine's picker at any distance; flat 5,000 or farther ->
+ *   command 2; else half the time it keeps its command; over 2,500 -> 2,
+ *   under 500 -> 3, between -> the helicopter's weighted pick.
+ * - Mover: turns toward its goal (type 1's entry word 2 = 64; `guess` on
+ *   the word, as FIN_TURN); the flat push and brake of the frame with a top
+ *   speed of 7,680 (120 a tick); height: speed y = floor - y - 200 in 64ths
+ *   (it closes 1/64 of the gap to 200 above the floor a tick); no floor: 0.
+ * - Gun (kind rule): box 4,000, pitch 0..+512 below level, yaw +-1,024,
+ *   turning 32; on aim a wait > 0 loses 1, else an empty counter (+0x47)
+ *   is refilled to 20 with no shot, else a shot (speed 900, range 4,000,
+ *   the placement's first pair) and at 0 the wait is 2.
+ * - Shell: while not armed, every tick its target is in the shell box
+ *   (10,000; pitch 0..+512; yaw +-256) takes 1 off the same counter; the
+ *   box finding it at 0 arms the shell (+0x110 = 1, +0x114 = 1) and sets
+ *   the counter to 20. Armed: no gun; +0x114 counts to 0, then one shell
+ *   (a plain shot: speed 900, range 4,000, the placement's second pair; its
+ *   own look words not drawn) and disarmed: 2 ticks after arming.
+ * Order: aim, move, fire (as kind_heli; `guess` on the engine's order).
+ * Not played: the heavy-hit sink and the death fall (the helicopter's
+ * routines), the spray under it, sound 188, the gun pause word +0x84. */
+#define HOVER_FAR       5000
+#define HOVER_NEAR_OUT  2500
+#define HOVER_NEAR_IN    500
+#define HOVER_TURN        64    /* type 1's entry word 2 in m4 (`guess` on the word) */
+#define HOVER_TOP       7680
+#define HOVER_ABOVE      200
+#define HOVER_SHELL_ARM    1    /* +0x114 */
+#define HOVER_SHELL_SIGHT 10000
+#define HOVER_SHELL_DOWN   512
+#define HOVER_SHELL_YAW    256
+
+/* The shell box (0x800A2170): the target within 10,000, level to 512
+ * below, +-256 off its heading. */
+static int hover_shell_box(const acr_gen1_unit *u, const tview *t) {
+    int32_t m[3];
+    unit_muzzle(u, 0, m);
+    const int64_t dx = (t->x - m[0]) / 64, dy = (t->y - t->up - m[1]) / 64, dz = (t->z - m[2]) / 64;
+    uint16_t yaw;
+    int16_t pitch;
+    dir_of(dx, dy, dz, &yaw, &pitch);
+    const int32_t ry = wrap((int32_t)yaw - u->yaw);
+    return isqrt64((uint64_t)(dx * dx + dy * dy + dz * dz)) <= HOVER_SHELL_SIGHT && ry >= -HOVER_SHELL_YAW &&
+           ry <= HOVER_SHELL_YAW && pitch <= 0 && pitch >= -HOVER_SHELL_DOWN;
+}
+
+static void kind_hover(acr_gen1_battle *b, int ui, const kind_rule *k) {
+    acr_gen1_unit *u = &b->unit[ui];
+    if (!u->cmd || unit_thinks(b, ui)) flyer_think(b, ui, HOVER_FAR, HOVER_NEAR_OUT, HOVER_NEAR_IN, k_heli_pick);
+    tview tv, *t = NULL;
+    if (u->target >= 0 && view_of(b, u->target, &tv) && tv.alive) t = &tv;
+    const int aimed = unit_aim(b, u, k, t);                 /* 0x800A2238 */
+    if (t) {                                                /* toward its goal (0x8007BBAC) */
+        uint16_t yaw;
+        int16_t pitch;
+        dir_of((t->x + u->goal_x - u->x) / 64, 0, (t->z + u->goal_z - u->z) / 64, &yaw, &pitch);
+        u->yaw = (uint16_t)(turn_toward(u->yaw, wrap((int32_t)yaw - u->yaw) + u->yaw, HOVER_TURN) & 4095);
+    }
+    flyer_push_top(u, u->cmd, HOVER_TOP);                   /* 0x800A1C3C-0x800A1DC0 */
+    /* Height (0x800A1BF0-0x800A1C38): the floor under it (the sea's level
+     * first, +0x2E, when there is one). */
+    int32_t fy = 0;
+    int floor = 1;
+    if (b->stage) {
+        const int32_t pos[3] = { u->x / 64, u->y / 64, u->z / 64 };
+        floor = acr_gen1_stage_floor_probe(b->stage, pos, ACR_GEN1_STAGE_PROBE_HALF, u->height, 0, &fy);
+    }
+    if (!floor) u->fvy = 0;
+    else {
+        int32_t vy = fy - u->y / 64 - HOVER_ABOVE;
+        u->fvy = (int16_t)(vy > 32767 ? 32767 : vy < -32768 ? -32768 : vy);
+    }
+    u->px = u->x; u->py = u->y; u->pz = u->z;
+    u->x += u->fvx;
+    u->y += u->fvy;
+    u->z += u->fvz;
+    /* Gun and shell (0x800A22B8-0x800A244C). */
+    if (!u->drop_on) {
+        if (aimed) {
+            if (u->timer) --u->timer;
+            else if (!u->shared) u->shared = 20;
+            else {
+                if (u->attack) unit_launch(b, ui, k, (uint16_t)((u->yaw + u->gun_yaw) & 4095), u->gun_pitch, 0);
+                if (!--u->shared) u->timer = k->wait;
+            }
+        }
+    } else if (u->drop_ticks) --u->drop_ticks;
+    else {
+        if (u->attack2) {                                   /* record 0x800A96D4: the second pair */
+            const uint16_t a = u->attack;
+            const uint8_t im = u->impact;
+            u->attack = u->attack2; u->impact = u->impact2;
+            unit_launch(b, ui, k, (uint16_t)((u->yaw + u->gun_yaw) & 4095), u->gun_pitch, 0);
+            u->attack = a; u->impact = im;
+        }
+        u->drop_on = 0;
+    }
+    if (!u->drop_on && t && hover_shell_box(u, t)) {
+        if (!u->shared) { u->drop_on = 1; u->drop_ticks = HOVER_SHELL_ARM; u->shared = 20; }
+        else --u->shared;
+    }
 }
 
 /* ---- enemy-ac: a mission's enemy AC played from its record ----
@@ -5338,6 +5457,7 @@ static void kind_tick(acr_gen1_battle *b, int ui) {
     else if (u->brain == ACR_GEN1_BRAIN_CANNON) kind_cannon(b, ui, k);
     else if (u->brain == ACR_GEN1_BRAIN_LAUNCHER) kind_launcher(b, ui, k);
     else if (u->brain == ACR_GEN1_BRAIN_FLYER && u->kind == ACR_GEN1_KIND_FLYER_INDOOR) kind_flyer_indoor(b, ui, k);
+    else if (u->brain == ACR_GEN1_BRAIN_FLYER && u->kind == ACR_GEN1_KIND_HOVER) kind_hover(b, ui, k);
     else if (u->brain == ACR_GEN1_BRAIN_FLYER) kind_heli(b, ui, k);
     else if (u->brain == ACR_GEN1_BRAIN_EAC) kind_eac(b, ui);
 }

@@ -320,6 +320,15 @@ static int cond_key(reader *r, int k) {
         c->b = after ? 0 : (int32_t)tok_int(r, get(r, v, "ticks"), 0);
         return id;
     }
+    if (tok_is(r, k, "idle_ticks")) {
+        const int e = event_index(r, get(r, v, "after_event"));
+        if (e < 0) return new_cond(r, ACR_MSC_UNSUPPORTED);
+        id = new_cond(r, ACR_MSC_IDLE_TICKS);
+        c = &r->s->cond[id];
+        c->a = e;
+        c->b = (int32_t)tok_int(r, get(r, v, "ticks"), 0);
+        return id;
+    }
     if (tok_is(r, k, "every")) {
         const int e = event_index(r, get(r, v, "after_event"));
         if (e < 0) return new_cond(r, ACR_MSC_UNSUPPORTED);
@@ -443,11 +452,12 @@ static void action(reader *r, int i) {
     else if (HAS("fade")) {
         a->op = ACR_MSA_FADE;
         a->a = (int32_t)tok_int(r, get(r, v, "ticks"), 0);
-        const int to = get(r, v, "to");
-        a->b = to >= 0 && tok_is(r, to, "white");
+        const int to = get(r, v, "to"), from = get(r, v, "from");
+        a->b = to >= 0 && tok_is(r, to, "white") ? 1 : from >= 0 && tok_is(r, from, "black") ? 2 : 0;
     }
     else if (HAS("keep_alive")) { a->op = ACR_MSA_KEEP_ALIVE; a->a = (int32_t)tok_int(r, v, 0); }
     else if (HAS("freeze")) { a->op = ACR_MSA_FREEZE; a->first = numbers(r, v, &a->count); }
+    else if (HAS("break_sections")) { a->op = ACR_MSA_BREAK_SECTIONS; a->first = numbers(r, v, &a->count); }
     else if (HAS("streaks")) {
         /* m14 0x800A2564: from each point, shot D row `row` at the player.
          * The D table (0x80097DCC) is the engine's: only row 2 is read
@@ -484,6 +494,7 @@ static const kind_name k_kinds[] = {
     { "turret-single", ACR_GEN1_KIND_TURRET_SINGLE },
     { "turret-b", ACR_GEN1_KIND_TURRET_B },        /* enemy-units.md 8a; the range is the placement's word 15 (chat 4r) */
     { "flyer-indoor", ACR_GEN1_KIND_FLYER_INDOOR }, /* enemy-units.md 8e, read line by line in chat 4s */
+    { "hover-gun-shell", ACR_GEN1_KIND_HOVER },   /* enemy-units.md 8f, read line by line in chat 4u */
     { "mt-7000", ACR_GEN1_KIND_MT_7000 },    /* enemy-units.md 8c: the light MT, same fire rule as the platform MT brain */
     { "aim-marker", ACR_GEN1_KIND_AIM_MARKER },   /* enemy-units.md 8a, "Mission 1's own target picker" */
     { "heli-gun-bomb", ACR_GEN1_KIND_HELI },      /* enemy-units.md 8d, read again in chat 4h */
@@ -1005,6 +1016,7 @@ static int cond(acr_gen1_battle *b, int ci) {
     case ACR_MSC_TICKS_AFTER_CONTROL: return run->control_at >= 0 && run->tick - (uint32_t)run->control_at >= (uint32_t)c->a;
     case ACR_MSC_TICKS_AFTER:
         return ((run->fired >> c->a) & 1) && run->tick - run->fired_at[c->a] >= (uint32_t)c->b;
+    case ACR_MSC_IDLE_TICKS: return ((run->fired >> c->a) & 1) && run->idle[c->a] >= (uint32_t)c->b;
     case ACR_MSC_EVERY: {
         if (!((run->fired >> c->a) & 1)) return 0;
         const uint32_t d = run->tick - run->fired_at[c->a];
@@ -1240,7 +1252,7 @@ static void run_action(acr_gen1_battle *b, const acr_gen1_mspec_act *a) {
     case ACR_MSA_GIVE_PART: post(run, ACR_MSO_GIVE_PART, a->a); break;
     case ACR_MSA_RAVEN_BEATEN: post(run, ACR_MSO_RAVEN, a->a); break;
     case ACR_MSA_HOLD_CONTROLS: run->hold = (uint16_t)a->a; break;
-    case ACR_MSA_FADE: post(run, a->b ? ACR_MSO_FADE_WHITE : ACR_MSO_FADE_BLACK, a->a); break;
+    case ACR_MSA_FADE: post(run, a->b == 1 ? ACR_MSO_FADE_WHITE : a->b == 2 ? ACR_MSO_FADE_IN : ACR_MSO_FADE_BLACK, a->a); break;
     case ACR_MSA_FREEZE:
         for (int k = 0; k < a->count; ++k) {
             acr_gen1_unit *u = unit_of(b, s->num[a->first + k]);
@@ -1259,6 +1271,15 @@ static void run_action(acr_gen1_battle *b, const acr_gen1_mspec_act *a) {
         }
         break;
     }
+    case ACR_MSA_BREAK_SECTIONS:  /* m4 0x800A3C9C: message 0x8000 with 10,000 damage to each */
+        for (int k = 0; k < a->count; ++k) {
+            const int br = acr_gen1_breakable_find(&b->gim, s->num[a->first + k]);
+            if (br < 0) continue;
+            for (int j = 0; j < s->stay_count; ++j)   /* "stays" may not be set up yet on the first tick */
+                if (s->stays[j] == s->num[a->first + k]) b->gim.breakable[br].stays = 1;
+            acr_gen1_breakable_damage(&b->gim, br, ACR_GEN1_MSPEC_BREAK_DAMAGE);
+        }
+        break;
     case ACR_MSA_RESPAWN_OFF:     /* the placement's flag 0x10 cleared (m2's hook 0x800A3974) */
         for (int k = 0; k < a->count; ++k) {
             acr_gen1_unit *u = unit_of(b, s->num[a->first + k]);
@@ -1576,6 +1597,14 @@ void acr_gen1_mspec_tick(acr_gen1_battle *b) {
         run->hold = 0;
         run_actions(b, e, run->film_k);
     }
+    /* idle_ticks: passes with no line up since each event fired, counted
+     * from the pass after it (m4's ending counter, 0x800A3F80: raised
+     * only when 0x80058480 says idle, before it is tested). */
+    if (!m->end_ticks)
+        for (int e = 0; e < s->events; ++e)
+            if (((run->fired >> e) & 1) && run->fired_at[e] < run->tick && run->radio < 0 && !run->radio_waits &&
+                run->idle[e] < 0xFFFF)
+                ++run->idle[e];
     /* Every-tick hooks stop once an ending is requested (M+0x0C & 0x381). */
     if (!m->end_ticks && run->film_ev < 0)
         for (int e = 0; e < s->events; ++e) {
