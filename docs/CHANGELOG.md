@@ -53,6 +53,24 @@ no-lock path (`0x800812E8` -> `0x800811C8`), so the lower barrel's shot always f
 **Way back.** Revert PR #315's merge commit on main (`git revert -m 1 f0af217`). By hand: delete the `if (two_sides && p) { dx = bx; ... }` line in the fire code
 (both shots follow the lock again); `ACR_REPLAY_RULES` stays at 39 (never go back down).
 
+## 2026-12-06: One JOIN at the top of MULTIPLAYER for a waiting partner
+
+**Why.** Owner: when someone waits for a partner, the partner should press a single JOIN at the top of the
+MULTIPLAYER tab instead of going into ARENA or MISSIONS.
+
+**Now.**
+- `main.c`, `GC_NET_JOIN`: for an Arena fight, a mission or Rogue Arena co-op the pinned MULTIPLAYER row now says
+  READY at once (`hub_ready_req`, the same READY as the pinned listing). Before, it only opened ARENA / MISSIONS.
+  Versus was already one press. Works the same for split screen and network partners.
+- Row names: `> JOIN: ARENA` / `MISSION` / `ROGUE ARENA` / `VERSUS` (`HUB_PINS`); info "A: JOIN THEM AND START."
+- Texts: the partner notice "PARTNER WAITS: JOIN IN MULTIPLAYER"; the waiting boxes "THEY JOIN FROM THE TOP OF
+  MULTIPLAYER." (`partner_gate.c`, `rogue.c`). The pinned listings in ARENA / MISSIONS stay and still work.
+- Seen (headless, PC): split screen, P1 waits on a MoA Sub-Arena fight, P2 presses JOIN from MULTIPLAYER: the 2v2
+  starts. Online pair over 127.0.0.1, same: launched from the guest's hub, "every part the same" at the start.
+
+**Way back.** Revert this PR. Or in `GC_NET_JOIN` put back `arena_open_at(-1); mode = MODE_ARENA;` (Arena / Rogue)
+and `missions_open(); mode = MODE_MISSIONS;` (missions) in place of `hub_ready_req = 1`.
+
 ## 2026-12-06: Split screen fixes from the tablet test (solo fights in their half, the partner step on controllers)
 
 **Why.** Owner, first try on a tablet: AC TEST took the whole screen; an Arena fight with WAIT FOR PARTNER hung on the
