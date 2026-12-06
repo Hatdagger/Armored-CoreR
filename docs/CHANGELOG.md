@@ -2,6 +2,25 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-06: Split screen fixes from the tablet test (solo fights in their half, the partner step on controllers)
+
+**Why.** Owner, first try on a tablet: AC TEST took the whole screen; an Arena fight with WAIT FOR PARTNER hung on the
+pre-fight screen with no way back; after restarting, a solo fight wouldn't start.
+
+**Now.**
+- `main.c`, the two-hub block: a solo fight (AC TEST, a solo Arena fight or mission) on one screen is drawn in its
+  player's pane; the other pane keeps its hub's last picture (as before, the other player waits). Two screens
+  (SCREENS: TWO / video out) unchanged.
+- `main.c`, the ARENA / MISSIONS partner step: with two hubs every press is already the frame's own player's
+  (`PGATE_WHO`). Before, each hub's controller sat in `pads[0]` with no `pads[1]`, so `split_player_of` called every
+  controller button player 2's: A on WAIT FOR PARTNER launched a "together" fight with no partner (the hang), and
+  B / GO SOLO did nothing. Keyboards and the headless key scripts were never affected, which is why it wasn't seen.
+- Seen on screen (headless, PC): P2's AC TEST in the bottom half (480x768) and the right half (800x450), P1's solo
+  MoA Sub-Arena fight in the top half. The controller fix can't be pressed headless (no gamepads there).
+
+**Way back.** Revert this PR. Or: in the two-hub block put back `if (mode != MODE_FIGHT && !two_fight_)` (whole-
+window solo fights), and make `PGATE_WHO` plain `split_player_of(pads, (e_))`.
+
 ## 2026-12-06: Split screen stacked (tablet upright) and video out on Android
 
 **Why.** Owner: big tablets (Galaxy Tab S4, Legion Tab) could hold the two players one above the other, and both
