@@ -177,6 +177,8 @@ int main(int argc, char **argv) {
     CHECK(acr_layer_steps(&as, 0, 5.0f, lr, lp) && NEAR(lr[1][0], -57.5f));
     CHECK(acr_layer_steps(&as, 0, 9.0f, lr, lp) && NEAR(lr[1][0], -1) && NEAR(lp[1][1], 0));
     CHECK(!acr_layer_steps(&as, 1, 1.0f, lr, lp) && !acr_layer_steps(&as, -1, 1.0f, lr, lp));
+    /* a right back slot WX-ED2 / WX-C/4 asks for layer 3, which no set has: no motion */
+    CHECK(!acr_layer_steps(&as, 3, 1.0f, lr, lp));
     acr_aim_reset(&ast);
     acr_pose_play(&sk, &as, 0, 0, &pose);
     acr_aim_apply(&ast, &sk, &as, 0, level, 0.0f, &pose);                   /* aimed level: -1024, own */

@@ -27,6 +27,93 @@ different from a normal 1v1).
 
 **Way back.** Revert the PR. Co-op Arena fights are recorded again; the ranker goes back to Green Silo for every
 pair and, as its key changes back, fights every pair again once. No save or relay data changes.
+## 2026-12-06: Recoil animations finished: checked against ACG1PLUS and the disc code (no gameplay change)
+
+**Why.** Owner's showcase plan: finish the recoil (firing layer) work merged in PR #293 by matching it to the disc
+code, checked against the ACG1PLUS mapping first.
+
+**What was checked.**
+- ACG1PLUS `docs/research/mapping/back-cannons-quad-cat.md` §6 and `parts-tables.md` (weapon detail +0x04) against
+  our import and drawing: hold bytes (WG-RF35 / WG-PB26 0, WC-GN230 / WC-IR24 1, WX-ED2 / WX-C/4 2, +1 in the right
+  back slot), lengths (7 + the layer: 7 / 8 / 9 ticks), and the keys of every body family (caterpillars joint 20 at
+  tick 2, quads 45-47 / 63-65 joint 28 at tick 1, quads 6 and 40-44 empty, weapon-arm caterpillars joint 19 with the
+  mount and hinge). All match what `acr-import` writes from the disc.
+- The pose routine in the VS engine (FDAT 209, `0x80059B04`-`0x80059C40`): layer start and end flags as we play them.
+- Seen on the ASSEMBLY turntable (headless, `ACR_DBG_LAYER`): a quad (set 45) and a caterpillar (set 1) left cannon
+  kick, rest vs peak.
+
+**One gap found, documented, not changed.** WX-ED2 / WX-C/4 in the **right** back slot ask for layer 3, which no set
+has: the game reads past its three-entry table (no range check) into unrelated memory, so the original's motion
+there is undefined. Ours plays no layer for it and keeps the game's 10-tick hold. `docs/feel/animations.md` "Firing
+layer" has the details and the live check it would take.
+
+**What changed.** Docs only (`docs/feel/animations.md`) and one test line (`tests/test_model.c`: layer 3 plays no
+motion). Rules stay at the current number; online and replays are unaffected.
+
+**Way back.** Revert merge commit `bb7f07c` (PR #316; docs and a test only, nothing the game runs).
+
+## 2026-12-06: Community fixes: WG-XW11's second shot flies along the barrel (rules 39)
+
+**Why.** Left open from the third community pass (2026-12-03): with a lock, ours aimed both of WG-XW11's shots at
+the lock's lead point. In the game only the first does.
+
+**Cause (read from the disc, VS engine FDAT 209).** The gun fire code (`0x800810AC`) aims a locked shot along the
+lock (`0x80081164`), an unlocked one along the barrel's own line (`0x800811C8`, point 2 minus point 1 of the
+pair). After spawning shot 0x42 (WG-XW11) it moves to the second point pair (+2) and jumps straight into the
+no-lock path (`0x800812E8` -> `0x800811C8`), so the lower barrel's shot always flies along the barrel.
+
+**Now.**
+- `acr_gen1_battle.c` fire code: the no-lock direction (facing, tilted with the view: ours stands for the
+  barrel's line, as for every unlocked gun) is worked out every trigger; a two-sided pellet pair's second shot
+  (`two_sides && p`, only WG-XW11) takes it in place of the lock's aim. Its own pellet spread still applies. On
+  modern controls the bloom cone is not added to that second shot.
+- The computer pilots' look ahead (`acr_gen1_battle_shot_blocked`) still judges both barrels along the lock's
+  aim: the first shot is the one that goes to the target.
+- `ACR_REPLAY_RULES` 39: online play needs both sides on this build; older replays and ghosts no longer play.
+- Test: `test_gen1_battle` "two barrels" now also checks the locked first shot dips to the target while the
+  second leaves level (its start positions are read one step back along each shot's way).
+
+**Not checked:** on a real device or online; by eye in a fight.
+
+**Way back.** Revert PR #315's merge commit on main (`git revert -m 1 f0af217`). By hand: delete the `if (two_sides && p) { dx = bx; ... }` line in the fire code
+(both shots follow the lock again); `ACR_REPLAY_RULES` stays at 39 (never go back down).
+
+## 2026-12-06: One JOIN at the top of MULTIPLAYER for a waiting partner
+
+**Why.** Owner: when someone waits for a partner, the partner should press a single JOIN at the top of the
+MULTIPLAYER tab instead of going into ARENA or MISSIONS.
+
+**Now.**
+- `main.c`, `GC_NET_JOIN`: for an Arena fight, a mission or Rogue Arena co-op the pinned MULTIPLAYER row now says
+  READY at once (`hub_ready_req`, the same READY as the pinned listing). Before, it only opened ARENA / MISSIONS.
+  Versus was already one press. Works the same for split screen and network partners.
+- Row names: `> JOIN: ARENA` / `MISSION` / `ROGUE ARENA` / `VERSUS` (`HUB_PINS`); info "A: JOIN THEM AND START."
+- Texts: the partner notice "PARTNER WAITS: JOIN IN MULTIPLAYER"; the waiting boxes "THEY JOIN FROM THE TOP OF
+  MULTIPLAYER." (`partner_gate.c`, `rogue.c`). The pinned listings in ARENA / MISSIONS stay and still work.
+- Seen (headless, PC): split screen, P1 waits on a MoA Sub-Arena fight, P2 presses JOIN from MULTIPLAYER: the 2v2
+  starts. Online pair over 127.0.0.1, same: launched from the guest's hub, "every part the same" at the start.
+
+**Way back.** Revert this PR. Or in `GC_NET_JOIN` put back `arena_open_at(-1); mode = MODE_ARENA;` (Arena / Rogue)
+and `missions_open(); mode = MODE_MISSIONS;` (missions) in place of `hub_ready_req = 1`.
+
+## 2026-12-06: Split screen fixes from the tablet test (solo fights in their half, the partner step on controllers)
+
+**Why.** Owner, first try on a tablet: AC TEST took the whole screen; an Arena fight with WAIT FOR PARTNER hung on the
+pre-fight screen with no way back; after restarting, a solo fight wouldn't start.
+
+**Now.**
+- `main.c`, the two-hub block: a solo fight (AC TEST, a solo Arena fight or mission) on one screen is drawn in its
+  player's pane; the other pane keeps its hub's last picture (as before, the other player waits). Two screens
+  (SCREENS: TWO / video out) unchanged.
+- `main.c`, the ARENA / MISSIONS partner step: with two hubs every press is already the frame's own player's
+  (`PGATE_WHO`). Before, each hub's controller sat in `pads[0]` with no `pads[1]`, so `split_player_of` called every
+  controller button player 2's: A on WAIT FOR PARTNER launched a "together" fight with no partner (the hang), and
+  B / GO SOLO did nothing. Keyboards and the headless key scripts were never affected, which is why it wasn't seen.
+- Seen on screen (headless, PC): P2's AC TEST in the bottom half (480x768) and the right half (800x450), P1's solo
+  MoA Sub-Arena fight in the top half. The controller fix can't be pressed headless (no gamepads there).
+
+**Way back.** Revert this PR. Or: in the two-hub block put back `if (mode != MODE_FIGHT && !two_fight_)` (whole-
+window solo fights), and make `PGATE_WHO` plain `split_player_of(pads, (e_))`.
 
 ## 2026-12-06: Split screen stacked (tablet upright) and video out on Android
 
@@ -555,7 +642,7 @@ two-shoulder highlight by eye; WR-RS7's jam on an opponent by eye; the sounds.
 - **WG-RF35's recoil animation**: the firing animation is the game's second animation layer (AC +0x6D), which
   ours doesn't play yet for any weapon (`docs/feel/animations.md`). Its timing (the post-shot hold) is in.
 - WG-XW11's second shot: in the game it flies along the barrel even with a lock (`0x800812E8` jumps into the
-  no-lock path). Ours gives both the lock's aim.
+  no-lock path). Ours gives both the lock's aim. (Fixed 2026-12-06, rules 39.)
 
 **Way back.** Revert this change. Piece by piece: burst: `w->burst = 0` in `demo_data.c` (one rocket a trigger
 again); barrels: make `weapon_barrels` in `main.c` return 0 (the old muzzle and offsets); mine: drop the

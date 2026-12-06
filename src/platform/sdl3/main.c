@@ -3472,8 +3472,8 @@ int main(int argc, char **argv) {
                 if (g_hubs2) garage_set_partner_offer(k_ != ACR_INVITE_NONE);        \
                 arena_set_pin(k_ == ACR_INVITE_ARENA || k_ == ACR_INVITE_ROGUE ? hub_inv.theirs.label : ""); \
                 missions_set_pin(k_ == ACR_INVITE_MISSION ? hub_inv.theirs.label : ""); \
-                garage_set_partner_pin(k_ == ACR_INVITE_VERSUS ? "> VERSUS [READY]" : k_ == ACR_INVITE_ARENA || k_ == ACR_INVITE_ROGUE ? "> PARTNER: ARENA" : \
-                                       k_ == ACR_INVITE_MISSION ? "> PARTNER: MISSION" : ""); \
+                garage_set_partner_pin(k_ == ACR_INVITE_VERSUS ? "> JOIN: VERSUS" : k_ == ACR_INVITE_ARENA ? "> JOIN: ARENA" : \
+                                       k_ == ACR_INVITE_ROGUE ? "> JOIN: ROGUE ARENA" : k_ == ACR_INVITE_MISSION ? "> JOIN: MISSION" : ""); \
             } while (0)
         if (hub2_view) { pads[0] = hub2_pads[0]; pads[1] = hub2_pads[1]; hub2_view = 0; }   /* the real controllers again */
         if (!g_hubs2) g_split_flip = 0;
@@ -3584,7 +3584,10 @@ int main(int argc, char **argv) {
             int hw_ = 0, hh_ = 0;
             g_hub_pane[2] = 0;
             SDL_GetWindowSizeInPixels(window, &hw_, &hh_);
-            if (mode != MODE_FIGHT && !two_fight_) {
+            /* A solo fight (AC TEST, a solo Arena fight or mission) on one screen
+             * stays in its player's pane, the other pane keeping its hub's last
+             * picture (owner, 2026-12-06: AC TEST took the whole screen). */
+            if (!two_fight_ && (mode != MODE_FIGHT || !g_window2)) {
                 if (g_window2) {
                     SDL_Window *const tw_ = g_hub_side ? g_window2 : window;
                     SDL_GL_MakeCurrent(tw_, gl);
@@ -3719,6 +3722,12 @@ int main(int argc, char **argv) {
                 if (controls_input(&cui, ga)) { mode = 0; gui.screen = 0; }
                 continue;
             }
+            /* Who answers the partner step. Two hubs: this frame's presses are
+             * already its own player's (each hub's own controller is pads[0] then,
+             * with no pads[1], so split_player_of would call every button player
+             * 2's: A on WAIT FOR PARTNER launched a fight with no partner, B and
+             * GO SOLO did nothing; owner, 2026-12-06, on a tablet). */
+            #define PGATE_WHO(e_) (g_hubs2 ? 0 : split_player_of(pads, (e_)))
             if (mode == MODE_ARENA) {   /* the Arena's screens take all other input */
                 if (e.type == SDL_EVENT_DROP_FILE && e.drop.data && is_disc(e.drop.data)) {
                     add_phantasma(window, e.drop.data, dir);
@@ -3729,7 +3738,7 @@ int main(int argc, char **argv) {
                 if (e.type == SDL_EVENT_KEY_DOWN) ga = key_action(e.key.scancode);
                 if (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) ga = button_action(e.gbutton.button);
                 if (pgate.open) {   /* split screen: each player answers the partner step */
-                    const partner_result r_ = partner_gate_input(&pgate, split_player_of(pads, &e), ga);
+                    const partner_result r_ = partner_gate_input(&pgate, PGATE_WHO(&e), ga);
                     if (r_ != PG_NONE) pgr = r_;
                     continue;
                 }
@@ -3742,7 +3751,7 @@ int main(int argc, char **argv) {
                 if (e.type == SDL_EVENT_KEY_DOWN) ga = key_action(e.key.scancode);
                 if (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) ga = button_action(e.gbutton.button);
                 if (pgate.open) {
-                    const partner_result r_ = partner_gate_input(&pgate, split_player_of(pads, &e), ga);
+                    const partner_result r_ = partner_gate_input(&pgate, PGATE_WHO(&e), ga);
                     if (r_ != PG_NONE) pgr = r_;
                     continue;
                 }
@@ -5493,9 +5502,8 @@ int main(int argc, char **argv) {
         }
 
         HUB_PINS();   /* step 4: the partner's open offer, pinned at the top of its menu */
-        /* Step 4: READY on a pinned listing (ARENA / MISSIONS), or the hub's
-         * pinned MULTIPLAYER row (versus: READY; arena / mission: opens
-         * that menu, where the listing is). */
+        /* Step 4: READY on a pinned listing (ARENA / MISSIONS), or JOIN, the
+         * hub's pinned MULTIPLAYER row (READY on whatever the partner has open). */
         #define HUB_SAY(t_) do { if (mode == MODE_ARENA) arena_say(t_); else if (mode == MODE_MISSIONS) missions_say(t_); \
                                  else garage_say(&gui, (t_)); } while (0)
         if (SDL_getenv("ACR_HUB_LOG") && gcmd != GC_NONE) SDL_Log("hub: side %d command %d (theirs %d, mine %d, mode %d)", g_hub_side, gcmd, hub_inv.theirs.kind, hub_inv.mine.kind, mode);
@@ -5503,8 +5511,9 @@ int main(int argc, char **argv) {
             const int k_ = hub_inv.theirs.kind;
             if (k_ == ACR_INVITE_NONE) garage_say(&gui, "YOUR PARTNER HAS NOTHING OPEN.");
             else if (k_ == ACR_INVITE_VERSUS) gcmd = GC_NET_VERSUS;   /* the same as VERSUS: accepts theirs */
-            else if (k_ == ACR_INVITE_ARENA || k_ == ACR_INVITE_ROGUE) { arena_open_at(-1); mode = MODE_ARENA; }
-            else if (k_ == ACR_INVITE_MISSION) { missions_open(); mode = MODE_MISSIONS; }
+            /* owner, 2026-12-06: one JOIN at the top of MULTIPLAYER starts it;
+             * no going into ARENA / MISSIONS for the pinned listing (still there) */
+            else if (k_ == ACR_INVITE_ARENA || k_ == ACR_INVITE_ROGUE || k_ == ACR_INVITE_MISSION) hub_ready_req = 1;
             else garage_say(&gui, "THAT CAN'T BE JOINED YET.");
         }
         if (HUB_ON() && hub_ready_req) {
@@ -5618,10 +5627,8 @@ int main(int argc, char **argv) {
                 HUB_SEND(out_, on_);   /* the picker's LAUNCH */
                 if (ev_ == ACR_INVITE_EV_OFFER) {   /* step 4: a notice on any screen; READY is on the pinned listing */
                     const int k_ = hub_inv.theirs.kind;
-                    partner_notice(k_ == ACR_INVITE_VERSUS ? "PARTNER OFFERS VERSUS: SEE MULTIPLAYER" :
-                                   k_ == ACR_INVITE_ARENA || k_ == ACR_INVITE_ROGUE ? "PARTNER WAITS: SEE THE TOP OF ARENA" :
-                                   k_ == ACR_INVITE_MISSION ? "PARTNER WAITS: SEE THE TOP OF MISSIONS" :
-                                   "PARTNER WAITS");
+                    partner_notice(k_ == ACR_INVITE_VERSUS ? "PARTNER OFFERS VERSUS: JOIN IN MULTIPLAYER" :
+                                   k_ != ACR_INVITE_NONE ? "PARTNER WAITS: JOIN IN MULTIPLAYER" : "PARTNER WAITS");
                     if (k_ == ACR_INVITE_VERSUS && hub_inv.mine.kind == ACR_INVITE_VERSUS)
                         garage_say(&gui, "PARTNER WANTS VERSUS TOO: B, THEN READY ON THEIRS.");
                 }

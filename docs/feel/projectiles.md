@@ -121,7 +121,7 @@ were outside this pass; listed for a later one.
 `tests/test_gen1_battle.c`, "Projectiles pass": rifle speed 700 and life 13
 (range 8,500); WG-HG235 3 pellets for 1 round, spread inside 383 / 2 and
 different per pellet; WA-Finger 5 pellets for 5 rounds; WG-XW11 2 shots from
-both sides for 1 round; no spread mask = identical burst shots; small missile
+both sides for 1 round (the second, from the lower barrel, along the barrel even with a lock: 0x800812E8); no spread mask = identical burst shots; small missile
 turning at most 110 a tick and not past 350. The replay test's fixed fight is
 unchanged (same hash), only the rules number moved.
 

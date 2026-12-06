@@ -1305,11 +1305,18 @@ int main(void) {
         eb.f[0].weapon[0].barrel_ok = 3;
         acr_gen1_battle_step(&eb, none3, fire);
         {
-            int32_t ys[2] = { 0, 0 }, xs[2] = { 0, 0 };
+            int32_t ys[2] = { 0, 0 }, xs[2] = { 0, 0 }, vys[2] = { 0, 0 };
             int n = 0;
             for (int k = 0; k < ACR_GEN1_MAX_SHOTS && n < 2; ++k)
-                if (eb.shot[k].active) { ys[n] = eb.shot[k].y / 64; xs[n++] = (eb.shot[k].x - eb.f[0].ac.x) / 64; }
+                if (eb.shot[k].active) {   /* where it left: one step back along its way */
+                    ys[n] = (eb.shot[k].y - eb.shot[k].vy) / 64; vys[n] = eb.shot[k].vy;
+                    xs[n++] = (eb.shot[k].x - eb.f[0].ac.x) / 64;
+                }
             EXPECT(n == 2 && xs[0] == xs[1] && (ys[0] - ys[1] == 12 || ys[1] - ys[0] == 12));
+            /* The second (lower barrel) flies along the barrel even with a
+             * lock (0x800812E8 -> the no-lock path): level here, while the
+             * first follows the lock down to the target's middle. */
+            EXPECT(eb.f[0].locked && vys[0] != 0 && vys[1] == 0);
             if (n != 2 || xs[0] != xs[1]) printf("  two barrels: %d shots, x %d %d, y %d %d\n", n, (int)xs[0], (int)xs[1], (int)ys[0], (int)ys[1]);
         }
         /* WRR-10's mine (2026-12-03; range 0 on the disc removed it on its
