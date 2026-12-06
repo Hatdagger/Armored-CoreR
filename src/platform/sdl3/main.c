@@ -3584,7 +3584,10 @@ int main(int argc, char **argv) {
             int hw_ = 0, hh_ = 0;
             g_hub_pane[2] = 0;
             SDL_GetWindowSizeInPixels(window, &hw_, &hh_);
-            if (mode != MODE_FIGHT && !two_fight_) {
+            /* A solo fight (AC TEST, a solo Arena fight or mission) on one screen
+             * stays in its player's pane, the other pane keeping its hub's last
+             * picture (owner, 2026-12-06: AC TEST took the whole screen). */
+            if (!two_fight_ && (mode != MODE_FIGHT || !g_window2)) {
                 if (g_window2) {
                     SDL_Window *const tw_ = g_hub_side ? g_window2 : window;
                     SDL_GL_MakeCurrent(tw_, gl);
@@ -3719,6 +3722,12 @@ int main(int argc, char **argv) {
                 if (controls_input(&cui, ga)) { mode = 0; gui.screen = 0; }
                 continue;
             }
+            /* Who answers the partner step. Two hubs: this frame's presses are
+             * already its own player's (each hub's own controller is pads[0] then,
+             * with no pads[1], so split_player_of would call every button player
+             * 2's: A on WAIT FOR PARTNER launched a fight with no partner, B and
+             * GO SOLO did nothing; owner, 2026-12-06, on a tablet). */
+            #define PGATE_WHO(e_) (g_hubs2 ? 0 : split_player_of(pads, (e_)))
             if (mode == MODE_ARENA) {   /* the Arena's screens take all other input */
                 if (e.type == SDL_EVENT_DROP_FILE && e.drop.data && is_disc(e.drop.data)) {
                     add_phantasma(window, e.drop.data, dir);
@@ -3729,7 +3738,7 @@ int main(int argc, char **argv) {
                 if (e.type == SDL_EVENT_KEY_DOWN) ga = key_action(e.key.scancode);
                 if (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) ga = button_action(e.gbutton.button);
                 if (pgate.open) {   /* split screen: each player answers the partner step */
-                    const partner_result r_ = partner_gate_input(&pgate, split_player_of(pads, &e), ga);
+                    const partner_result r_ = partner_gate_input(&pgate, PGATE_WHO(&e), ga);
                     if (r_ != PG_NONE) pgr = r_;
                     continue;
                 }
@@ -3742,7 +3751,7 @@ int main(int argc, char **argv) {
                 if (e.type == SDL_EVENT_KEY_DOWN) ga = key_action(e.key.scancode);
                 if (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) ga = button_action(e.gbutton.button);
                 if (pgate.open) {
-                    const partner_result r_ = partner_gate_input(&pgate, split_player_of(pads, &e), ga);
+                    const partner_result r_ = partner_gate_input(&pgate, PGATE_WHO(&e), ga);
                     if (r_ != PG_NONE) pgr = r_;
                     continue;
                 }
