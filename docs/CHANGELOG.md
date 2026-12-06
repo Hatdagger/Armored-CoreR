@@ -25,7 +25,7 @@ layer" has the details and the live check it would take.
 **What changed.** Docs only (`docs/feel/animations.md`) and one test line (`tests/test_model.c`: layer 3 plays no
 motion). Rules stay at the current number; online and replays are unaffected.
 
-**Way back.** Revert this change (docs and a test only; nothing the game runs).
+**Way back.** Revert merge commit `bb7f07c` (PR #316; docs and a test only, nothing the game runs).
 
 ## 2026-12-06: Community fixes: WG-XW11's second shot flies along the barrel (rules 39)
 
