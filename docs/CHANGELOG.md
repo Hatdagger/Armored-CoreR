@@ -25,7 +25,7 @@ different from a normal 1v1).
   640x480: SPAR (1 and 6 stages), SUBMIT to a local relay, the entry's 6 stages in the challenge window, a SPAR
   fight on Ocean Platform; `--rank-pairs` on three entries picked stages 36 and 39 where Green Silo wasn't shared.
 
-**Way back.** Revert the PR. Co-op Arena fights are recorded again; the ranker goes back to Green Silo for every
+**Way back.** Revert the PR (merge commit 819cb0f, PR #318: `git revert -m 1 819cb0f`). Co-op Arena fights are recorded again; the ranker goes back to Green Silo for every
 pair and, as its key changes back, fights every pair again once. No save or relay data changes.
 ## 2026-12-06: Recoil animations finished: checked against ACG1PLUS and the disc code (no gameplay change)
 
