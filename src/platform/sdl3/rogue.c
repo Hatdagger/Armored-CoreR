@@ -1468,8 +1468,8 @@ void rogue_draw(float hud_w, int elapsed_ms) {
                 row16(lx + 24, 62 + i * 26.0f, 440, i == 1 && g_partner ? "CO-OP (WITH YOUR PARTNER)" : k_mode[i], i == R.cur, 0);
             float y = lines16(lx + 16, 156, k_mode_said[R.cur < 3 ? R.cur : 0], WHITE) + 10;
             if (R.cur == 1 && g_partner) {
-                lines16(lx + 16, y, "A: OFFER IT TO YOUR PARTNER.\nTHEY SAY READY AT THE TOP OF ARENA\nYOU ARE PLAYER 1 OF THE RUN,\nYOUR PARTNER PLAYER 2.", DIM);
-                if (g_partner_wait) partner_wait_draw(hud_w, "ROGUE ARENA CO-OP", "THEY SEE IT AT THE TOP OF ARENA.");
+                lines16(lx + 16, y, "A: OFFER IT TO YOUR PARTNER.\nTHEY JOIN IN THEIR MULTIPLAYER TAB\nYOU ARE PLAYER 1 OF THE RUN,\nYOUR PARTNER PLAYER 2.", DIM);
+                if (g_partner_wait) partner_wait_draw(hud_w, "ROGUE ARENA CO-OP", "THEY JOIN FROM THE TOP OF MULTIPLAYER.");
             } else if (R.cur == 1) {
                 lines16(lx + 16, y, "ON THIS PC, SPLIT SCREEN:\nPLAYER 1 ON THE KEYBOARD OR\nCONTROLLER 1, PLAYER 2 ON\nCONTROLLER 2.\nONLINE CO-OP COMES LATER.", DIM);
             }

@@ -49,8 +49,7 @@ void partner_wait_draw(float hud_w, const char *what, const char *where);
 void partner_gate_draw(const partner_gate *g, float hud_w) {
     if (!g->open) return;
     if (g->online && g->waiting) {   /* step 4: the waiting box */
-        partner_wait_draw(hud_w, g->what, SDL_strstr(g->what, "MISSION") ? "THEY SEE IT AT THE TOP OF MISSIONS."
-                                                                         : "THEY SEE IT AT THE TOP OF ARENA.");
+        partner_wait_draw(hud_w, g->what, "THEY JOIN FROM THE TOP OF MULTIPLAYER.");
         return;
     }
     const float w = 380, h = 132, x = hud_w / 2 - w / 2, y = 150;
