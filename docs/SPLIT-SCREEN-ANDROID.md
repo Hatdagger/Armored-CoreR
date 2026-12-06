@@ -37,6 +37,13 @@ MULTIPLAYER > SCREENS (split screen's two hubs) now cycles:
   `gl_swap` and `window_size`. Everything else (two hubs on two screens, fights) is the PC's two-window code.
 - Layout: `split_stacked`, `hub2_pane_rect`, the hub bars, and the fight's per-view rectangle (`vy`).
 
+## Fixes after the first tablet test (2026-12-06)
+
+- Solo fights (AC TEST, a solo Arena fight or mission) stay in their player's half; they used to take the whole screen.
+- The partner step (WAIT FOR PARTNER / GO SOLO) now answers to each hub's own controller. Before, every controller
+  button counted as player 2's there: A while waiting started a fight with no partner (it hung), B and GO SOLO did nothing.
+  See docs/CHANGELOG.md for the way back.
+
 ## Checked
 
 - Headless on PC: stacked hubs and a stacked versus in a portrait window (480x768, 500x800) and with SCREENS:
