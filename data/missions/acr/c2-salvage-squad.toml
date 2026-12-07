@@ -40,7 +40,7 @@ squad_paint = [5, 5, 10, 16, 14, 12, 6, 8, 22, 25, 40, 40]
 # of the 1,024 load left and 354 of the 1,241 energy left. (No back cannon:
 # an AI kneeling with one out of range waits there and never fires.)
 squad = ["Uturoa", "TAURUA", 6, 2, 0, 0, -500, 2048, "BALANCED"]        # WG-RF/5 rifle, WM-S60/4 missiles
-squad = ["Vaitape", "MATARII", 3, 18, -2500, 0, -1500, 2048, "AGGRESSOR"]   # WG-MG500 machine gun, WR-S50 rockets
+squad = ["Vaitape", "MATARII", 3, 1, -2500, 0, -1500, 2048, "AGGRESSOR"]    # WG-MG500 machine gun, WM-S40/2 missiles
 squad = ["Fare", "FETUURA", 8, 4, 2500, 0, -1500, 2048, "SNIPER"]         # WG-HG512 hand gun, WM-MVG404 vertical missiles
 
 # (enemy_damage / enemy_impact scale disc units only; the squad are full ACs

@@ -108,7 +108,7 @@ were. The guns themselves should still be present but darker and not move".
   | AC / pilot | Hand (right arm) | Right back | AI |
   |---|---|---|---|
   | Uturoa / TAURUA | WG-RF/5 rifle | WM-S60/4 missiles | BALANCED |
-  | Vaitape / MATARII | WG-MG500 machine gun | WR-S50 rockets | AGGRESSOR |
+  | Vaitape / MATARII | WG-MG500 machine gun | WM-S40/2 missiles (owner swapped out the WR-S50 rockets) | AGGRESSOR |
   | Fare / FETUURA | WG-HG512 hand gun | WM-MVG404 vertical missiles | SNIPER |
 
   Names (owner: names changed per pilot and AC, matching in theme): the ACs are the main towns of the Leeward
