@@ -115,5 +115,8 @@ void fx_light_ac(acr_lighting *l, const float at[3], const fx_light *lights, int
 /* GLOW (SETTINGS > GRAPHICS, 2026-12-07): 1 draws a soft halo round each
  * glowing effect (flashes, fireballs, energy shots, boost flames). */
 void fx_set_glow(int on);
+/* SHADOWS (SETTINGS > GRAPHICS, 2026-12-07): 1 leaves out the round shadow
+ * under each AC (main.c draws one in the AC's shape instead). */
+void fx_set_ac_shadows(int on);
 
 #endif

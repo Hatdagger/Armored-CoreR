@@ -43,6 +43,7 @@ typedef struct game_settings {
     int ac_lighting;   /* AC LIGHTING: 0 classic (one fixed light, standard), 1 disc (the stage area's own light) */
     int flash_lights;  /* FLASH LIGHTS: 0 off (standard), 1 muzzle flashes, hits and explosions light the ACs near them */
     int glow;          /* GLOW: 0 off (standard), 1 a soft halo round flashes, fire, energy shots and boost flames */
+    int shadows;       /* SHADOWS: 0 round (the disc's blob, standard), 1 in the AC's own shape */
 } game_settings;
 
 #define SETTINGS_RENDER_SCALES 4

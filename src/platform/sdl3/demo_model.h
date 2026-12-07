@@ -76,6 +76,10 @@ void demo_model_draw(const demo_model *m, int anim, unsigned tick, float x, floa
 /* From now on, draw the part kinds in `kinds` (bits 1 << ACR_PART_*) as a
  * wireframe in one colour instead of solid; 0 = all solid again. */
 void demo_model_set_wire(unsigned kinds, uint8_t r, uint8_t g, uint8_t b, uint8_t a);
+/* SHADOWS (SETTINGS > GRAPHICS, 2026-12-07): the next demo_model_draw_pose
+ * also draws the model flattened onto the floor at height floor_y (world,
+ * y up) as its shadow, black at `alpha`. Used once, then off. */
+void demo_model_shadow_next(int on, float floor_y, uint8_t alpha);
 /* The same with a pose already worked out (smooth playback, crossfades). */
 void demo_model_draw_pose(const demo_model *m, const acr_pose *pose, float x, float y, float z,
                           float yaw, float scale, const acr_lighting *light);
