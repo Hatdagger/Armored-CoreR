@@ -21,6 +21,7 @@ Survey and ranking: owner approved four upgrades on 2026-12-07, built in this or
 
 | DAMAGE SMOKE | OFF (standard), ON | An AC below half its AP trails grey smoke from its body, more often, bigger and darker the lower it gets; below about a fifth, the odd spark. Not on the disc. Added 2026-12-07. | One soft puff every 60-220 ms per damaged AC: small |
 | WATER SPLASHES | OFF (standard), ON | A splash at each step of an AC walking in water, as the disc's footsteps do, and where a shot meets the water. Added 2026-12-07. | A dozen drops and a few puffs a splash: small |
+| FIGHT INTRO | ON (standard), OFF | Arena and VS fights open with a skippable intro (a glide over the field with the match card, each AC up close, a wide shot), then READY swings the camera into place and fades the HUD in. Online: the host's. docs/FIGHT-INTRO.md. Added 2026-12-07 on the owner's ask. | Nothing in the fight; 14 s before the first round (A skips) |
 
 `settings.toml`: `ac_lighting` (0/1), `flash_lights` (0/1), `glow` (0/1), `shadows` (0/1), `contrails` (0/1),
 `landing_dust` (0/1), `boost_dust` (0/1), `damage_smoke` (0/1), `water_splashes` (0/1).

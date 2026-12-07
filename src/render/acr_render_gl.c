@@ -124,6 +124,8 @@ static void scale_set_clear(uint8_t r, uint8_t g, uint8_t b);
 static int g_w, g_h;                 /* drawable size in pixels */
 static uint32_t g_font;
 static float g_hud_w;
+/* The HUD's fade (acr_hud_fade): every alpha scaled by it while below 1. */
+static float g_hud_fade = 1.0f;
 
 int acr_render_init(acr_getproc getproc) {
     int ok = 1;
@@ -161,6 +163,7 @@ void acr_render_pane(int on, int x, int y, int w, int h, int window_h) {
 }
 
 void acr_render_begin(int pixel_w, int pixel_h, uint8_t r, uint8_t g, uint8_t b) {
+    g_hud_fade = 1.0f;
     scale_resolve();
     scale_set_clear(r, g, b);
     g_w = pixel_w;
@@ -189,6 +192,7 @@ static int g_fog_on;   /* the current 3D view has fog */
 static void scale_view3d_state(const float proj[16], const float view[16], const acr_fog *fog);
 
 void acr_render_view3d(int x, int y, int w, int h, const float proj[16], const float view[16], const acr_fog *fog) {
+    g_hud_fade = 1.0f;
     scale_resolve();
     set_rect(x, y, w, h);
     glDepthMask(1);
@@ -221,7 +225,7 @@ static void scale_view3d_state(const float proj[16], const float view[16], const
     }
 }
 
-static void draw(GLenum mode, const acr_vtx *v, int count, uint32_t texture) {
+static void draw_raw(GLenum mode, const acr_vtx *v, int count, uint32_t texture) {
     if (count <= 0) return;
     glEnableClientState(GL_VERTEX_ARRAY);
     glEnableClientState(GL_COLOR_ARRAY);
@@ -237,6 +241,20 @@ static void draw(GLenum mode, const acr_vtx *v, int count, uint32_t texture) {
         glDisableClientState(GL_TEXTURE_COORD_ARRAY);
     }
     glDrawArrays(mode, 0, count);
+}
+
+/* Every draw: while the HUD fades (acr_hud_fade below 1) a copy with the
+ * alphas scaled, a piece at a time (pieces of 1536 keep lines and
+ * triangles whole). */
+static void draw(GLenum mode, const acr_vtx *v, int count, uint32_t texture) {
+    if (g_hud_fade >= 1.0f) { draw_raw(mode, v, count, texture); return; }
+    static acr_vtx buf[6 * 256];
+    const float f = g_hud_fade > 0.0f ? g_hud_fade : 0.0f;
+    for (int at = 0; at < count; at += 6 * 256) {
+        const int n = count - at < 6 * 256 ? count - at : 6 * 256;
+        for (int i = 0; i < n; ++i) { buf[i] = v[at + i]; buf[i].a = (uint8_t)((float)v[at + i].a * f + 0.5f); }
+        draw_raw(mode, buf, n, texture);
+    }
 }
 
 /* The stretch of the 3D RESOLUTION picture (acr_render_scale.inc). */
@@ -321,6 +339,7 @@ void acr_render_sky(const acr_vtx *v, int count, uint32_t texture, const float e
 }
 
 float acr_render_hud(int x, int y, int w, int h) {
+    g_hud_fade = 1.0f;
     scale_resolve();
     set_rect(x, y, w, h);
     g_hud_w = h > 0 ? 480.0f * (float)w / (float)h : 640.0f;
@@ -335,6 +354,8 @@ float acr_render_hud(int x, int y, int w, int h) {
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     return g_hud_w;
 }
+
+void acr_hud_fade(float f) { g_hud_fade = f; }
 
 static acr_vtx hv(float x, float y, uint8_t r, uint8_t g, uint8_t b, uint8_t a, float u, float v) {
     acr_vtx o = { x, y, 0, r, g, b, a, u, v };
@@ -407,8 +428,10 @@ void acr_hud_text_size(float x, float y, const char *text, float size, uint8_t r
     for (const unsigned char *c = (const unsigned char *)text; *c && n < 6 * 256; ++c, x += size) {
         if (*c <= 32 || *c > 126) continue;
         const int gi = *c - 33;
-        const float u0 = (gi % 16) * 8 / 128.0f, v0 = (gi / 16) * 8 / 48.0f;
-        const float u1 = u0 + 8 / 128.0f, v1 = v0 + 8 / 48.0f;
+        /* (scaled up, a hair inside the glyph's cell: the edge texel can
+         * otherwise round into the next glyph and draw its first column) */
+        const float u0 = ((gi % 16) * 8 + 0.02f) / 128.0f, v0 = ((gi / 16) * 8 + 0.02f) / 48.0f;
+        const float u1 = u0 + 7.96f / 128.0f, v1 = v0 + 7.96f / 48.0f;
         q[n++] = hv(x, y, r, g, b, a, u0, v0);
         q[n++] = hv(x + size, y, r, g, b, a, u1, v0);
         q[n++] = hv(x + size, y + size, r, g, b, a, u1, v1);

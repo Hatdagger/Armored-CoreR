@@ -2,6 +2,29 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-07: Pre-fight intro (FIGHT INTRO)
+
+**Why.** Owner: a pre-fight intro like a later Armored Core's (from their recording), without the commentary and
+with slower camera moves; at READY the camera works its way into the fight angle and the HUD fades in; at GO both
+players get control together, in split screen and online.
+
+**Now.**
+- SYSTEM > SETTINGS > GRAPHICS gains FIGHT INTRO: ON (standard) / OFF. settings.toml `fight_intro`.
+- Arena and VS fights (split screen, online; first round only) open with a 14 s intro: a glide over the field with
+  the match card, each AC up close with its name, a wide shot from behind; A (or blade / switch) skips it for
+  everyone. READY then swings the camera into place and fades the HUD in; GO as before. docs/FIGHT-INTRO.md.
+- Fight rules: `acr_gen1_match_rules.intro_ms` (the round starts that far before READY, held as READY), the skip
+  read from the shared controls. `ACR_REPLAY_RULES` 39 -> 40 (with the intro off a fight is unchanged: the replay
+  test's fixed fight has the same hash). Online: the host's row, one byte added at the end of the welcome packet.
+- Renderer: `acr_hud_fade`; scaled HUD text samples a hair inside each glyph (it could show a sliver of the next one).
+- Testing aids: `ACR_NO_INTRO=1`, `ACR_INTRO_TEST=1` (with `--test`), `ACR_INTRO_AT=ms`.
+- Checked: ctest (rollback test has the intro: held controls, skip by player 2, GO, in step over a bad network);
+  headless stills at 640x480 on Red Dusk Town, Green Silo, Pillar Hall and Forest, one view and split screen.
+  Not checked: a real online pair or a pad on a real screen.
+
+**Way back.** Turn the row OFF (the fight then starts as before), or revert the PR (`git revert -m 1 <merge
+commit>`). Older builds ignore the `fight_intro` line in settings.toml. Online, both PCs need the same build anyway
+(the rules number changed).
 ## 2026-12-07: DAMAGE SMOKE and WATER SPLASHES
 
 **Why.** Owner approved two more of the offered flourishes: smoke from damaged ACs, and water splashes.

@@ -35,6 +35,12 @@ typedef struct acr_gen1_match_rules {
     int32_t  ai_half;
     uint32_t ai_seed;
     acr_gen1_ai_profile ai[ACR_GEN1_MAX_FIGHTERS];
+    /* The pre-fight intro (SYSTEM > SETTINGS > GRAPHICS > FIGHT INTRO,
+     * docs/FIGHT-INTRO.md): the first round starts this much before READY
+     * (live_ms below 0), held as READY is (no controls, no clock, no AI).
+     * A player's skip (acr_gen1_intro_skip) jumps it to READY for everyone.
+     * 0 = no intro (as before 2026-12-07). Online it is the host's. */
+    int32_t intro_ms;
 } acr_gen1_match_rules;
 
 /* The round's start, as the original: READY with every pilot's controls
@@ -43,6 +49,12 @@ typedef struct acr_gen1_match_rules {
  * Arena (2026-11-30); adjust in play. */
 #define ACR_GEN1_READY_MS 1000
 #define ACR_GEN1_GO_MS    800
+/* The pre-fight intro's length (rules.intro_ms when it is on): a stage
+ * fly-over with the match card, each AC up close, then a wide shot from
+ * behind the player (docs/FIGHT-INTRO.md). A skip waits this long first, so
+ * the button that started the fight can't skip it too. */
+#define ACR_GEN1_INTRO_MS      14000
+#define ACR_GEN1_INTRO_SKIP_MS 400
 
 typedef struct acr_gen1_match {
     acr_gen1_battle b;
@@ -50,7 +62,8 @@ typedef struct acr_gen1_match {
     int32_t  round_ms;      /* time left in the round */
     int32_t  ko_ms;         /* since the knock-out (or leaving the area) */
     int32_t  over_ms;       /* since the round ended */
-    int32_t  live_ms;       /* since the round started (READY holds the controls, then GO) */
+    int32_t  live_ms;       /* since the round started (READY holds the controls, then GO); below 0
+                               during the first round's intro (rules.intro_ms) */
     uint8_t  round_over;
     uint8_t  result;        /* 1 or 2: that player won; 3: a draw */
     uint8_t  time_up;       /* the round ended on the clock */
@@ -72,6 +85,12 @@ void acr_gen1_match_init(acr_gen1_match *m, const acr_gen1_battle *start, const 
  * two. While a round is over the controls are ignored. */
 void acr_gen1_match_step(acr_gen1_match *m, const acr_gen1_battle *start, const acr_gen1_match_rules *r,
                          const acr_gen1_input in[], const acr_gen1_actions act[]);
+
+/* A player's controls that skip the intro: A (boost) pressed anew, or the
+ * blade / weapon switch button. Read from the controls both PCs share. */
+static inline int acr_gen1_intro_skip(const acr_gen1_input *in, const acr_gen1_actions *act) {
+    return in->boost_tapped || act->blade || act->next_weapon;
+}
 
 /* A check number of everything that decides the fight (positions, speeds,
  * energy, AP, ammo, shots, random numbers, the clock). Two machines whose

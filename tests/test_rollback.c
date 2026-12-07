@@ -302,6 +302,49 @@ int main(void) {
     play("different data on purpose", 1500, 1, &home, 1);
     play("leftover tick phase", 3000, 1, &home, 2);
 
+    /* The pre-fight intro (rules.intro_ms): the first round starts that far
+     * before READY with every control held and the clock stopped; a press
+     * in its first ACR_GEN1_INTRO_SKIP_MS does nothing; player 2's A skips
+     * it to READY for both; GO hands the controls back as before. */
+    {
+        rules.intro_ms = ACR_GEN1_INTRO_MS;
+        static acr_gen1_match m;
+        acr_gen1_match_init(&m, &start, &rules);
+        EXPECT(m.live_ms == -ACR_GEN1_INTRO_MS);
+        acr_gen1_input in[2] = { { 0 } };
+        acr_gen1_actions act[2] = { { 0 } };
+        in[0].move = 1; in[0].boost = 1; act[0].fire = 1;   /* held all along: does nothing until GO */
+        const int32_t z0 = m.b.f[0].ac.z, round0 = m.round_ms;
+        in[1].boost = in[1].boost_tapped = 1;                 /* too early: not a skip */
+        acr_gen1_match_step(&m, &start, &rules, in, act);
+        EXPECT(m.live_ms < 0);
+        in[1].boost = in[1].boost_tapped = 0;
+        for (int f = 0; f < 200; ++f) acr_gen1_match_step(&m, &start, &rules, in, act);
+        EXPECT(m.live_ms < 0 && m.b.f[0].ac.z == z0 && m.round_ms == round0 && m.b.f[0].ammo[0] == 200);
+        in[1].boost = in[1].boost_tapped = 1;                 /* player 2 skips */
+        acr_gen1_match_step(&m, &start, &rules, in, act);
+        EXPECT(m.live_ms >= 0 && m.live_ms < ACR_GEN1_READY_MS);
+        in[1].boost = in[1].boost_tapped = 0;
+        while (m.live_ms < ACR_GEN1_READY_MS) acr_gen1_match_step(&m, &start, &rules, in, act);
+        EXPECT(m.b.f[0].ac.z == z0 && m.round_ms == round0);   /* READY still held them */
+        for (int f = 0; f < 60; ++f) acr_gen1_match_step(&m, &start, &rules, in, act);
+        EXPECT(m.b.f[0].ac.z != z0 && m.round_ms < round0);    /* GO: player 1 moves, the clock runs */
+        /* Untouched, it runs its whole length, then READY. */
+        acr_gen1_match_init(&m, &start, &rules);
+        memset(in, 0, sizeof in);
+        for (int f = 0; f < ACR_GEN1_INTRO_MS / 16 - 2; ++f) acr_gen1_match_step(&m, &start, &rules, in, act);
+        EXPECT(m.live_ms < 0);
+        for (int f = 0; f < 4; ++f) acr_gen1_match_step(&m, &start, &rules, in, act);
+        EXPECT(m.live_ms >= 0 && m.live_ms < ACR_GEN1_READY_MS);
+        /* Only the first round has it. */
+        EXPECT(m.round == 1);
+        /* Two machines over a bad network, someone skipping at some point:
+         * in step, and the same as a plain run. */
+        play("intro, 90 ms + jitter, 5% loss", 3000, 2, &far, 0);
+        play("intro, LAN", 3000, 0, &lan, 0);
+        rules.intro_ms = 0;
+    }
+
     if (failures) printf("%d failure(s)\n", failures);
     else printf("rollback: all passed\n");
     return failures ? 1 : 0;
