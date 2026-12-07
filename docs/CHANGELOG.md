@@ -13,6 +13,30 @@ in the blade's colour, steady through the beam's strobe. docs/GRAPHICS.md has th
 Checked: ctest 49/49; headless WG-XFwPPk shots and a blade swing, GLOW off and on.
 
 **Way back.** Revert the PR (`git revert -m 1 <merge commit>`). No save, online or rules change.
+## 2026-12-07: XCL-01's and XXL-D0's boosters sit where the disc puts them
+
+**Why.** Owner: on XCL-01 the booster sat too high, inside the core. ACR drew every booster from the XCA-00 sets'
+copy (two pods) and, for XCL / XXL cores, hid one pod and slid the other to the middle of the back
+(`demo_model_single_booster`), at the two-pod height. On the disc each body set holds its own copy of every
+booster (docs/research/gen1-models.md; ACG1PLUS `pa-archives.md` §2, "copies are per body"): the XCL-01 sets'
+copy is one booster, centred and about 50 units lower (sets 14 / 17 / 51 move the mount itself to x 0, y -572),
+its piece 1 a hidden one-triangle marker. The XCH-01 sets' copy also sits 12 units lower.
+
+**Now.**
+- `acr-import` writes each booster's per-set copies as it already did for back units (`export_variants`:
+  `models/booster/NN/set-MM/`, `variant_NN` lines in part.toml). The game's loader already picks them.
+- Older imports get the part models again on the next start (`acr_import.c`, booster 00 without `variant_`).
+- `demo_model_single_booster` leaves a copy that already has its marker alone; older imports still get the old move.
+- XXL-D0 (owner: "check the other core with a single booster"): it exists only in the XCA-00 sets (Master of Arena
+  looks cores 3 and 4 up as core 0; ACG1PLUS `pa-archives.md` MoA-only models), whose booster copies are both
+  pods, and nothing found hides one. So the disc draws both pods, mostly inside the core, their ends showing below
+  it. `demo_core_single_booster` now names XCL only; XXL-D0 draws both pods (one nozzle each when boosting).
+- Checked: ctest; headless fights with `--core 1` (booster below the core's back, not inside it) and `--core 4`
+  (both pods' ends under the core).
+
+**Way back.** Revert the PR (merge commit bbb7666, PR #326: `git revert -m 1 bbb7666`). The extra `set-MM` folders under models/booster
+are then ignored; deleting them and the `variant_` lines (or a fresh import) restores the old files exactly.
+No save, online or rules change.
 ## 2026-12-07: Boost ignition flash rides along with the AC
 
 **Why.** Owner: when a boost lights, its flash stays where it lit while the AC moves off. The hot flash at the
@@ -23,7 +47,7 @@ FLASH LIGHTS take their places from the same flash, so they lagged the same way.
 blast already does): it moves with the AC for its 120 ms. The dust kicked up on the ground stays put.
 Checked: ctest 49/49; headless Green Silo fight frame by frame with every GRAPHICS row off and with every row on.
 
-**Way back.** Revert the PR (`git revert -m 1 <merge commit>`). No save, online or rules change.
+**Way back.** Revert the PR (merge commit 6cc8609, PR #325: `git revert -m 1 6cc8609`). No save, online or rules change.
 ## 2026-12-07: SHADOWS in the AC's shape (graphics upgrade 4 of 4)
 
 **Why.** Owner approved four optional graphics upgrades (docs/GRAPHICS.md). Last: shadows in each AC's own
