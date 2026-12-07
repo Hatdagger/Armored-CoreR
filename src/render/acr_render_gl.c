@@ -28,6 +28,7 @@ typedef unsigned int GLbitfield;
 #define GL_FOG 0x0B60
 #define GL_TEXTURE_2D 0x0DE1
 #define GL_CULL_FACE 0x0B44
+#define GL_LESS 0x0201
 #define GL_LEQUAL 0x0203
 #define GL_SRC_ALPHA 0x0302
 #define GL_ONE_MINUS_SRC_ALPHA 0x0303
@@ -276,8 +277,21 @@ void acr_render_mesh(const acr_vtx *v, int count, uint32_t texture, int flags) {
         glEnable(GL_POLYGON_OFFSET_FILL);
         glPolygonOffset(-1.0f, -4.0f);
     }
+    /* SHADOW: a flattened model; each pixel darkened once (depth LESS: the
+     * second face over a pixel, at the same depth, is turned away), pulled
+     * toward the eye by a few depth steps, as a decal, so it shows over the
+     * floor it lies on even with a 16-bit depth buffer. */
+    if (flags & ACR_MESH_SHADOW) {
+        glDepthFunc(GL_LESS);
+        glEnable(GL_POLYGON_OFFSET_FILL);
+        glPolygonOffset(-2.0f, -16.0f);
+    }
     draw(GL_TRIANGLES, v, count, texture);
     if (flags & ACR_MESH_OVERLAY) glDisable(GL_POLYGON_OFFSET_FILL);
+    if (flags & ACR_MESH_SHADOW) {
+        glDisable(GL_POLYGON_OFFSET_FILL);
+        glDepthFunc(GL_LEQUAL);
+    }
     if (flags & ACR_MESH_ADD) {
         glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
         if (fogged) glEnable(GL_FOG);

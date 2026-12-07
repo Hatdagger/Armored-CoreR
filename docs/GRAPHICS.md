@@ -11,9 +11,10 @@ Survey and ranking: owner approved four upgrades on 2026-12-07, built in this or
 | --- | --- | --- | --- |
 | AC LIGHTING | CLASSIC (standard), DISC | DISC lights each AC with the light set of the stage area it stands in, as the disc's AC draw does. CLASSIC is one fixed light everywhere. | CPU only, the same work as before: none on tablets |
 | FLASH LIGHTS | OFF (standard), ON | Muzzle flashes, hits, fireballs, flares, energy glows and explosions light up the ACs near them for as long as they burn. | CPU only: one pass over the effects a view, a few sums an AC; nothing on tablets |
+| SHADOWS | ROUND (standard), AC SHAPE | AC SHAPE lays each AC's own outline on the floor under it (straight down), in place of the round shadow. | The AC's triangles drawn a second time, flat and see-through: small, a little more on tablets |
 | GLOW | OFF (standard), ON | A soft halo round flashes, fireballs, explosions, energy shots, rifle blobs and boost flames. Not on the disc. | A few more see-through squares round each effect: small, but it is extra filling, so tablets pay a little during busy moments |
 
-`settings.toml`: `ac_lighting` (0/1), `flash_lights` (0/1), `glow` (0/1).
+`settings.toml`: `ac_lighting` (0/1), `flash_lights` (0/1), `glow` (0/1), `shadows` (0/1).
 
 ## AC LIGHTING
 
@@ -84,3 +85,25 @@ Kept faint so shots, ACs and the HUD stay easy to read at 480 lines.
 the AC behind its boost flames keeps its colour.
 
 **Way back.** See docs/CHANGELOG.md, 2026-12-07 "GLOW".
+
+## SHADOWS
+
+**What the disc does.** The AC draw is followed by a shadow draw (`0x800629E0` -> `0x8005CB2C`, ACG1PLUS
+renderer.md) that works from the pose's joints (`?`, not traced). ACR draws a soft round shadow (`fx.c`
+`draw_shadows`); that stays the standard.
+
+**How (AC SHAPE).**
+- `main.c` `draw_ac`: the floor under the AC (`acr_gen1_stage_floor`, as the round one) and, within 2,500 of it,
+  `demo_model_shadow_next(1, floor + 3, alpha)`: alpha 140, fading to nothing by 2,500 up.
+- `demo_model.c` `demo_model_draw_pose`: right after the model, the same posed triangles with every point's
+  height set to the floor's, black at that alpha, drawn with `ACR_MESH_SHADOW` (new in `acr_render.h`, both back
+  ends): depth test LESS with depth writes, so overlapping faces darken a pixel once, and a decal-style polygon
+  offset (-2, -16 depth steps) so it shows over the floor with a 16-bit depth buffer too. Straight down, as the
+  disc's main stage light (set 0) falls.
+- `fx.c` `fx_set_ac_shadows(1)` leaves out the round shadows under the ACs.
+- An AC over an edge casts onto the floor height under its middle only (as the round one does).
+
+**Checked.** Headless Green Silo, AC TEST: the outline lies on the floor (seen with a test-only sideways shift, as
+the camera keeps the player's own feet below the screen's edge).
+
+**Way back.** See docs/CHANGELOG.md, 2026-12-07 "SHADOWS".

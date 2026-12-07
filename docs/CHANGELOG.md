@@ -2,6 +2,20 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-07: SHADOWS in the AC's shape (graphics upgrade 4 of 4)
+
+**Why.** Owner approved four optional graphics upgrades (docs/GRAPHICS.md). Last: shadows in each AC's own
+shape in place of the round one.
+
+**Now.**
+- SYSTEM > SETTINGS > GRAPHICS gains SHADOWS: ROUND (standard) / AC SHAPE. settings.toml `shadows`.
+- `acr_render.h` `ACR_MESH_SHADOW` (GL and GLES back ends: depth LESS, polygon offset).
+- `demo_model.{h,c}`: `demo_model_shadow_next`; `main.c` `draw_ac` sets it; `fx.c` `fx_set_ac_shadows` drops the
+  round ones.
+- Checked: ctest 49/49; headless Green Silo, the outline on the floor.
+
+**Way back.** Revert the PR (`git revert -m 1 <merge commit>`). The row goes away; the `shadows` line in
+settings.toml is ignored by older builds. No save, online or rules change.
 ## 2026-12-07: GLOW (graphics upgrade 3 of 4)
 
 **Why.** Owner approved four optional graphics upgrades (docs/GRAPHICS.md). Third: a soft glow on fire,
@@ -13,7 +27,7 @@ energy shots and boost flames (not on the disc).
   `fx_draw`.
 - Checked: ctest 49/49; a headless fight frame by frame with the row on and off.
 
-**Way back.** Revert the PR (`git revert -m 1 <merge commit>`). The row goes away; the `glow` line in
+**Way back.** Revert the PR (merge commit ac3d57d, PR #322: `git revert -m 1 ac3d57d`). The row goes away; the `glow` line in
 settings.toml is ignored by older builds. No save, online or rules change.
 ## 2026-12-07: FLASH LIGHTS (graphics upgrade 2 of 4)
 

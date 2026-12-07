@@ -633,8 +633,22 @@ int demo_model_part_reach(const demo_model *m, const acr_pose *pose, unsigned ki
     return 1;
 }
 
+/* SHADOWS (2026-12-07): the next demo_model_draw_pose also lays the model
+ * flat on the floor at `floor_y` as its shadow (straight down, as the
+ * disc's light set 0's main light falls), black at `alpha`. */
+static int g_shadow_next;
+static float g_shadow_y;
+static uint8_t g_shadow_a;
+void demo_model_shadow_next(int on, float floor_y, uint8_t alpha) {
+    g_shadow_next = on;
+    g_shadow_y = floor_y;
+    g_shadow_a = alpha;
+}
+
 void demo_model_draw_pose(const demo_model *m, const acr_pose *pose, float x, float y, float z,
                           float yaw, float scale, const acr_lighting *light) {
+    const int shadow = g_shadow_next;
+    g_shadow_next = 0;
     if (!m->ok) return;
     float mat[ACR_SKEL_MAX_NODES][12];
     acr_pose_matrices(&m->skel, pose, mat);
@@ -740,6 +754,16 @@ void demo_model_draw_pose(const demo_model *m, const acr_pose *pose, float x, fl
                                 ACR_MESH_PS1_TEXEL | (semi ? ACR_MESH_SEMI : 0) | (g == G_EMBLEM ? ACR_MESH_OVERLAY : 0));
         }
     if (wn) acr_render_lines(g_wire, wn);
+    if (shadow && n) {   /* after the model, so its own body hides the shadow under it */
+        for (int t = 0; t < n * 3; ++t) {
+            acr_vtx *o = &g_out[t];
+            o->y = g_shadow_y;
+            o->r = o->g = o->b = 0;
+            o->a = g_shadow_a;
+            o->u = o->v = 0;
+        }
+        acr_render_mesh(g_out, n * 3, 0, ACR_MESH_SHADOW);
+    }
 }
 
 /* ---- one garage model (OPTIONAL PARTS) ---- */

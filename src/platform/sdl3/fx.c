@@ -1595,8 +1595,10 @@ static uint32_t shadow_tex(void) {
     g_shadow_tex = acr_render_texture(px, 32, 32, 0);
     return g_shadow_tex;
 }
+static int g_ac_shadows;   /* SHADOWS: AC SHAPE: main.c draws them with the models (demo_model_shadow_next) */
+void fx_set_ac_shadows(int on) { g_ac_shadows = on; }
 static void draw_shadows(const acr_gen1_battle *b) {
-    for (int k = 0; k < acr_gen1_battle_fighters(b); ++k) {
+    for (int k = 0; k < acr_gen1_battle_fighters(b) && !g_ac_shadows; ++k) {
         const acr_gen1_fighter *fi = &b->f[k];
         const acr_gen1_ac *ac = &fi->ac;
         const int32_t gx = ac->sx / 64, gz = ac->sz / 64, feet = ac->sy / 64;

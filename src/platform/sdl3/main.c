@@ -906,6 +906,16 @@ static void draw_ac(int who, const acr_gen1_ac *ac, float x, float y, float z, f
         const float at[3] = { x, y + 200.0f, z };
         demo_stage_light(&g_stage, at, &g_ac_lit);
     }
+    if (g_settings.shadows) {   /* SHADOWS: AC SHAPE (2026-12-07): as fx.c's round one, by height */
+        int32_t fy = 0;                                   /* game y, down */
+        const int floor_ok = !g_stage_on || acr_gen1_stage_floor(&g_stage.collision, (int32_t)x, (int32_t)z,
+                                                                  (int32_t)-y - 8, &fy);
+        const float h = (float)fy + y;                    /* height above the floor */
+        if (floor_ok && h > -8.0f && h < 2500.0f) {
+            const float t = h < 0 ? 0.0f : h / 2500.0f;
+            demo_model_shadow_next(1, -(float)fy + 3.0f, (uint8_t)(140.0f * (1.0f - t)));
+        }
+    }
     if (g_flash_n > 0) {   /* FLASH LIGHTS: ON (2026-12-07) */
         const float at[3] = { x, y + 200.0f, z };
         fx_light_ac(&g_ac_lit, at, g_flash, g_flash_n);
@@ -913,13 +923,14 @@ static void draw_ac(int who, const acr_gen1_ac *ac, float x, float y, float z, f
     if (who == 1 && GEN2_ON() && (g_gen2 = gen2_ac_load(g_import_dir)) != NULL) {
         gen2_ac_follow(g_gen2, g_gen2_link_live ? &g_gen2_link.ac : NULL);
         gen2_ac_draw(g_gen2, x, y, z, yaw, ACR_GEN1_MODEL_SCALE, 0, &g_ac_lit);
+        demo_model_shadow_next(0, 0, 0);
         return;
     }
     float tick;
     int loop;
     g_model[who].emblem = who == g_hangar_fighter ? emblem_texture(g_hangar.emblem) : g_fight_emblem[who];
     const demo_model *m = &g_model[who];
-    if (!m->ok) { add_ac(v3(x, y, z), yaw, crouch, who); return; }
+    if (!m->ok) { demo_model_shadow_next(0, 0, 0); add_ac(v3(x, y, z), yaw, crouch, who); return; }
     acr_pose pose;
     const Uint64 now = SDL_GetTicksNS();
     if (g_look[who].wrecked && g_blend[who].ok) {   /* the wreck keeps its last drawn pose */
@@ -7267,6 +7278,7 @@ int main(int argc, char **argv) {
         flush_scene();
         if (g_stage_on) demo_stage_draw(&g_stage, 1);   /* see-through faces last */
         fx_set_glow(g_settings.glow);   /* GRAPHICS > GLOW */
+        fx_set_ac_shadows(g_settings.shadows);   /* GRAPHICS > SHADOWS: no round ones under the ACs */
         fx_draw(&battle, sky_eye, cam_fwd);   /* shots, flashes, smoke, blasts */
 
         /* HUD, on a 480-high grid as wide as this view's shape. */
