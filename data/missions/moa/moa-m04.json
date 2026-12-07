@@ -167,7 +167,7 @@
    },
    "once": true,
    "src": "code",
-   "note": "0x800A3C54-0x800A3D50: on the first pass (intro clock 0x800A9CDC = 0): a screen rectangle record (0x8005CCF0(0x160, 0x80, 0x20, 0x40, 0, 4, 1): the fade's, guess), cutscene 0 with code 0x300 (number 0; 0x100 = its own hook 0x800A3AB4 every film tick; 0x200 = keep the film's last camera), then message 0x8000 (10,000 damage) to the eight breakables of the first gimmick",
+   "note": "0x800A3C54-0x800A3D50: on the first pass (intro clock 0x800A9CDC = 0): a screen rectangle record (0x8005CCF0(0x160, 0x80, 0x20, 0x40, 0, 4, 1): the fade's, guess), cutscene 0 with code 0x300 (number 0; 0x100 = its own hook 0x800A3AB4 every film tick; 0x200 = keep the film's last camera), then message 0x8000 (10,000 damage) to the eight breakables of the first gimmick. ACR (2026-12-07, owner: the meteor never fell and left no crater): the film's meteorite is played, not skipped: its hook launches model 72 at film tick 150 from point 6 toward point 5 at 128 a tick (0x800A3AB4: the line made 128 long, 0x80014714, then 0x800A39CC), so it lands about 254 ticks later, when the hook's fade to white starts (film tick 400). Here it is seen for its last 200 ticks with the fight held (hold_controls), then the white fade, the crater, and the fade back",
    "do": [
     {
      "cutscene": 0,
@@ -179,6 +179,52 @@
      "hook": "0x800A3AB4"
     },
     {
+     "fall": {
+      "model": 72,
+      "from_point": 6,
+      "to_point": 5,
+      "speed": 128,
+      "ticks": 200
+     }
+    },
+    {
+     "hold_controls": 250
+    }
+   ]
+  },
+  {
+   "id": "impact",
+   "when": {
+    "ticks_after": {
+     "event": "intro",
+     "ticks": 200
+    }
+   },
+   "once": true,
+   "src": "code",
+   "note": "The film's hook from tick 400: the fade colour (0x801BA7C0.. = 0x801B3D38 + 0x6A88, mode byte +0x6A8B = 1, additive: white) is (clock - 400) x 8, held to 255: to white over 32 ticks as the meteorite lands",
+   "do": [
+    {
+     "fade": {
+      "ticks": 32,
+      "to": "white"
+     }
+    }
+   ]
+  },
+  {
+   "id": "crater",
+   "when": {
+    "ticks_after": {
+     "event": "intro",
+     "ticks": 232
+    }
+   },
+   "once": true,
+   "src": "code",
+   "note": "0x800A3C9C-0x800A3D4C (the hook's first pass after the film): message 0x8000 with 10,000 damage to the eight breakables, which become their wrecks (the crater, with the meteorite in it: wreck models 2, 14, 7, 8, 19). Then 0x800A3D58-0x800A3D94: on passes 1-18 the same fade register as the film's white is (18 - clock) x 16: from white to clear over 18 passes (the spec said black before 2026-12-07: mode byte 1 is the film's additive white)",
+   "do": [
+    {
      "break_sections": [
       5,
       20,
@@ -189,6 +235,12 @@
       70,
       75
      ]
+    },
+    {
+     "fade": {
+      "ticks": 18,
+      "from": "white"
+     }
     }
    ]
   },
@@ -206,30 +258,16 @@
    "note": "The hook runs only while M+0x0C (0x800A0DBC) has none of 0x381 and the player's AP (0x801E73B0) is not 0. The intro clock goes up by 1 every pass from then on (0x800A3DC4-0x800A3DD4)"
   },
   {
-   "id": "fade_in",
-   "when": {
-    "ticks_after_load": 1
-   },
-   "once": true,
-   "src": "code",
-   "note": "0x800A3D58-0x800A3D94: on passes 1-18 the fade value (0x801BA7C2.. = 0x801B3D38 + 0x6A88, three bytes and 1 at +0x6A8B) is (18 - clock) x 16, held to 255: from black to clear over 18 passes after the film. The same lines clear M+0x12 (0x800A0DC2) and the byte at +0x6A8C each of those passes",
-   "do": [
-    {
-     "fade": {
-      "ticks": 18,
-      "from": "black"
-     }
-    }
-   ]
-  },
-  {
    "id": "line6",
    "when": {
-    "ticks_after_load": 120
+    "ticks_after": {
+     "event": "crater",
+     "ticks": 120
+    }
    },
    "once": true,
    "src": "code",
-   "note": "0x800A3DA4-0x800A3DBC: intro clock 120 -> line 6 (0x80058B1C(0, 0, 6))",
+   "note": "0x800A3DA4-0x800A3DBC: intro clock 120 -> line 6 (0x80058B1C(0, 0, 6)). The intro clock counts from the first pass after the film: here from the crater",
    "do": [
     {
      "message": 6
@@ -384,7 +422,7 @@
      "line": 5
     }
    ],
-   "note": "Map block 4, cutscene 0 (chat 4u): mode 0, 4 tracks, 470 ticks. General track: 1001 0 0 0, wait 80, radio 3, waits 70 and 120, radio 5, waits 70 and 130. Its hook 0x800A3AB4 (code bit 0x100) counts the film clock 0x800A9CD8: at 150 it launches the meteorite (0x800A39CC: model 72, from point 6 toward point 5, with debris 0x800A35A8 and a hit routine 0x800A3344 that calls the damage routine 0x80089654); from 400 it fades to white ((clock - 400) x 8, held to 255). Takes no placement and commands no section. Everything its hook does is part of the film (nothing for an engine that skips it to do). An engine that skips it must show lines 3 and 5"
+   "note": "Map block 4, cutscene 0 (chat 4u): mode 0, 4 tracks, 470 ticks. General track: 1001 0 0 0, wait 80, radio 3, waits 70 and 120, radio 5, waits 70 and 130. Its hook 0x800A3AB4 (code bit 0x100) counts the film clock 0x800A9CD8: at 150 it launches the meteorite (0x800A39CC: model 72, from point 6 toward point 5, with debris 0x800A35A8 and a hit routine 0x800A3344 that calls the damage routine 0x80089654); from 400 it fades to white ((clock - 400) x 8, held to 255). Takes no placement and commands no section. Everything its hook does is part of the film (nothing for an engine that skips it to do). An engine that skips it must show lines 3 and 5. ACR plays the meteorite (the intro event's fall) instead of skipping it all"
   },
   {
    "n": 1,
@@ -400,7 +438,23 @@
      "line": 7
     }
    ],
-   "note": "Map block 4, cutscene 1: mode 0, 4 tracks, 150 ticks. Objects track: 1005, take placement 4 (1003 4), then 1006 0 -8000 0 4000 0xC 0 0x800 ... (command 1006 is not decoded: whether it moves Regulon is not read; ACR leaves him at his placement). General track: wait 10, radio 7, wait 140. Commands no section"
+   "note": "Map block 4, cutscene 1: mode 0, 4 tracks, 150 ticks. Objects track: 1005, take placement 4 (1003 4), 1006 (no operands: 0x8009268C saves every object's +6 word and sets it to -2, the film's hold on them), then 0 -8000 0 4000 (a position key: Regulon put at (-8000, 0, 4000), inside the combat area; his placement (-13,000, 0, 10,000) is outside it), C 0 0x800 0 (his rotation, facing 0x800), 9 0x30 1 0x200 (animation 0x30, the forward boost), E 0xB 100 ... (sound 11, the boost loop), A 6 ... Read in FDAT 207's interpreter 0x80091D88 (2026-12-07). Skipped, he is put there (moves). General track: wait 10, radio 7, wait 140",
+   "moves": [
+    {
+     "placement": 4,
+     "put_at": [
+      -8000,
+      0,
+      4000
+     ],
+     "rotation": [
+      0,
+      2048,
+      0
+     ]
+    }
+   ],
+   "src": "code + data"
   }
  ],
  "effects": [],
@@ -419,10 +473,10 @@
  },
  "unsure": [
   "Player start: placement 0 (guess, as on every mission).",
-  "Cutscene 1's command 1006 (after taking placement 4) is not decoded: Regulon may be moved by the film.",
   "The eight sections broken at the start become wreck sections (models 2, 14, 7, 8, 19 with their own boxes). That they are the meteorite's crater is a guess from their size and place.",
   "The hover's turn speed: type 1's entry word 2 (64), taken as the turn as for the indoor flyer (guess on the word).",
-  "Which of models 73 / 75 is which piece of the meteorite's debris."
+  "Which of models 73 / 75 is which piece of the meteorite's debris.",
+  "How long the meteorite is seen: the film shows its whole 254-tick flight; ACR shows the last 200 with the fight held (owner's call to change)."
  ],
  "src": {
   "objectives": "code",

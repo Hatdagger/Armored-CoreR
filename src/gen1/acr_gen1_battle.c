@@ -5340,6 +5340,13 @@ static void eac_biped_ground(acr_gen1_battle *b, acr_gen1_unit *u) {
         if (eac_biped_play(b, u)) eac_biped_state(u, u->cmd);
         return;
     }
+    /* Not boosting: no speed of its own (a walk moves by its animation; the
+     * landing and the stand set speed 0, 0x8007D310 / 0x800A63E0). A gun's
+     * recoil (0x800A4C38) still pushes it, and nothing here took that away:
+     * Regulon (rapid fire, m4) slid off the map in his standing pose
+     * (owner's play-test 2026-12-07). `guess`: braked as the boost brake
+     * does (record +0x1E a tick, 0x80014790). */
+    eac_brake(u, e->ground_accel, e->ground_max);
     if (eac_is_bstep(u->anim)) {                       /* walking (0x8007BCBC / 0x800A62A8) */
         eac_turn(b, u);
         if (eac_biped_play(b, u)) eac_biped_state(u, u->cmd);
@@ -5548,7 +5555,11 @@ static void gimmicks_tick(acr_gen1_battle *b) {
     if (b->moving)
         for (int i = 0; i < g->doors; ++i) acr_gen1_stage_place_area(b->moving, g->door[i].area, g->door[i].offset);
     if (b->moving)
-        for (int i = 0; i < g->breakables; ++i) acr_gen1_stage_place_area(b->moving, g->breakable[i].area, g->breakable[i].offset);
+        for (int i = 0; i < g->breakables; ++i) {
+            acr_gen1_stage_place_area(b->moving, g->breakable[i].area, g->breakable[i].offset);
+            if (g->breakable[i].has_wreck)
+                acr_gen1_stage_place_area(b->moving, g->breakable[i].wreck_area, g->breakable[i].wreck_offset);
+        }
     if (g->ships > 0) {
         /* Ships (map 1): units standing on one when the fight starts ride
          * it (stand-in for the game's link: records 10-15 are on them);

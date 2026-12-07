@@ -995,9 +995,11 @@ static void test_m18(void) {
  * (they stay, solid), and the hover craft (type 1). A made-up map: one
  * crater piece (5) and one prop (184), both 0 HP as on the disc. */
 static const char k_m4_gim[] =
-    "breakable 5 5 0 0 0 7500 125 0 0 0 0 -125 0 0 0\n"
-    "breakable 184 184 1300 -100 -1400 200 100 0 0 0 0 -200 0 0 0\n";
-static const char k_m4_pts[] = "section 0 0 -30000 -30000 -30000 30000 30000 30000 0 0 0 0\n";
+    "breakable 5 5 0 0 0 7500 125 0 0 0 0 -125 0 0 0 146\n"           /* its wreck: area 146 (2026-12-07 imports) */
+    "breakable 184 184 1300 -100 -1400 200 100 0 0 0 0 -200 0 0 0 -1\n";
+static const char k_m4_pts[] = "section 0 0 -30000 -30000 -30000 30000 30000 30000 0 0 0 0\n"
+                               "point 5 4 253 49152 0 0 0 0 -3000 0 0 0 0 0 0 0 0 0 0 0 0 0 0\n"
+                               "point 6 4 253 49152 0 0 6000 -20000 22000 0 0 0 0 0 0 0 0 0 0 0 0 0 0\n";
 static void m4_setup(void) {
     solo(0, -8000);
     EXPECT(acr_gen1_sections_parse(k_m4_pts, &secs) == 1);
@@ -1013,24 +1015,41 @@ static void test_m4(void) {
     EXPECT(acr_gen1_mspec_kind(&spec, 1, NULL) == ACR_GEN1_KIND_HOVER);
     EXPECT(acr_gen1_mspec_kind(&spec, 2, NULL) == ACR_GEN1_KIND_ENEMY_AC);
 
-    /* The intro: film 0 skipped (lines 3 and 5), the crater piece broken
-     * at once and left where it is; the prop untouched. The fade from
-     * black the tick after, line 6 at 120. */
+    /* The intro (2026-12-07): film 0's lines 3 and 5; its meteorite played:
+     * it comes down point 6 -> point 5 at 128 a tick for 200 ticks with the
+     * fight held, then the white fade (32), then the crater: the piece
+     * swapped for its wreck area (no more hits), the prop untouched, the fade
+     * back from white (18); line 6 120 passes after the crater. */
     m4_setup();
     for (int r = 5; r <= 9; ++r) { rec(r)->brain = ACR_GEN1_BRAIN_NONE; rec(r)->attack = 0; }   /* the flow only */
     EXPECT(!rec(4)->active);
-    step(1);
     const int c5 = acr_gen1_breakable_find(&b.gim, 5), p184 = acr_gen1_breakable_find(&b.gim, 184);
     EXPECT(c5 >= 0 && p184 >= 0);
-    EXPECT(b.gim.breakable[c5].hp == 0 && b.gim.breakable[c5].stays && b.gim.breakable[c5].offset[1] == 0);
-    EXPECT(b.gim.breakable[p184].hp > 0);
+    EXPECT(b.gim.breakable[c5].has_wreck && b.gim.breakable[c5].wreck_area == 146 && b.gim.breakable[c5].wreck_offset[1] == 30000);
+    EXPECT(!b.gim.breakable[p184].has_wreck);
+    step(1);
     EXPECT(said(3) && said(5));
+    {
+        float at[3], dir[3];
+        int slot = 0;
+        EXPECT(acr_gen1_mspec_fall(&b, 0.0f, at, &slot, dir) && slot == 72);
+        EXPECT(at[2] > 15000 && at[1] < -10000 && dir[1] > 0 && dir[2] < 0);   /* high, far, coming down toward point 5 */
+    }
+    while (b.mission.run.tick < 200) {
+        EXPECT(acr_gen1_mspec_frozen(&b) && b.gim.breakable[c5].hp > 0);
+        step(1);
+    }
+    step(1);
+    { float at[3], dir[3]; int slot; EXPECT(!acr_gen1_mspec_fall(&b, 0.0f, at, &slot, dir)); }   /* landed */
+    EXPECT(saw_out(ACR_MSO_FADE_WHITE, 32) && b.gim.breakable[c5].hp > 0);
+    while (b.mission.run.tick < 233) step(1);
+    EXPECT(b.gim.breakable[c5].hp == 0 && b.gim.breakable[c5].offset[1] == 30000 && b.gim.breakable[c5].wreck_offset[1] == 0);
+    EXPECT(b.gim.breakable[p184].hp > 0);
+    EXPECT(saw_out(ACR_MSO_FADE_FROM_WHITE, 18));
     { const int32_t at[3] = { 0, -60, 0 }; EXPECT(!acr_gen1_gimmicks_hit(&b.gim, at, 0, 50)); }   /* no more hits */
+    while (b.mission.run.tick < 233 + 119) { step(1); EXPECT(!said(6)); }
     step(1);
-    EXPECT(saw_out(ACR_MSO_FADE_IN, 18));
-    while (b.mission.run.tick < 120) { step(1); EXPECT(!said(6)); }
-    step(1);
-    EXPECT(said(6));
+    EXPECT(said(6) && !acr_gen1_mspec_frozen(&b));
     { const int32_t at[3] = { 1300, -150, -1400 }; EXPECT(acr_gen1_gimmicks_hit(&b.gim, at, 0, 1)); }   /* any hit */
     EXPECT(b.gim.breakable[p184].hp == 0 && b.gim.breakable[p184].offset[1] == 30000);
 
@@ -1047,6 +1066,9 @@ static void test_m4(void) {
     EXPECT(said(94) && !rec(4)->active);
     for (int t = 0; t < 4000 && !rec(4)->active; ++t) { EXPECT(said(94)); step(1); }
     EXPECT(rec(4)->active && said(7) && !said(94));
+    /* where film 1 keys him: (-8,000, 0, 4,000), facing 0x800, inside the
+     * combat area (his placement, x -13,000, is outside it) */
+    EXPECT(rec(4)->x == ACR_GX(-8000) * 64 && rec(4)->z == 4000 * 64 && rec(4)->yaw == (uint16_t)ACR_FYAW(2048));
     const uint32_t made = b.mission.run.tick;
     while (b.mission.run.tick < made + 18) { step(1); EXPECT(!said(8)); }
     step(1);

@@ -104,14 +104,84 @@ static int load_model(const char *import_dir, const char *id, const char *skin, 
 
 void demo_units_free(demo_units *u) {
     for (int i = 0; i < u->models; ++i) free_model(&u->model[i]);
+    acr_mesh_free(&u->extra);
     u->motions = 0;
     SDL_memset(u, 0, sizeof *u);
     u->map = -1;
 }
 
+/* stages/MM/extra.obj and its materials (demo_units.h). */
+static void load_extra(const char *import_dir, int map, demo_units *u) {
+    char dir[1100], path[1300];
+    SDL_snprintf(dir, sizeof dir, "%s/stages/%02d", import_dir, map);
+    SDL_snprintf(path, sizeof path, "%s/extra.mtl", dir);
+    char *t = load_text(path);
+    const int mok = t && acr_mtl_parse(t, &u->extra_mtl);
+    SDL_free(t);
+    if (!mok) return;
+    SDL_snprintf(path, sizeof path, "%s/extra.obj", dir);
+    t = load_text(path);
+    if (!t || !acr_obj_parse(t, &u->extra_mtl, &u->extra)) SDL_memset(&u->extra, 0, sizeof u->extra);
+    SDL_free(t);
+    if (!u->extra.tri_count) return;
+    for (int i = 0; i < u->extra_mtl.count; ++i) {
+        if (!u->extra_mtl.m[i].textured) continue;
+        SDL_snprintf(path, sizeof path, "%s/%s", dir, u->extra_mtl.m[i].texture);
+        u->extra_tex[i] = load_texture(path);
+    }
+}
+
+int demo_units_draw_extra(const demo_units *u, int slot, const float pos[3], const float dir[3], float spin) {
+    static acr_vtx out[3 * 1024];
+    const acr_mesh *m = &u->extra;
+    if (!m->tri_count || !m->area) return 0;
+    /* Axes: f along dir, r and up across it; the model spins about f. */
+    float up0[3] = { 0, 1, 0 };
+    if (fabsf(dir[1]) > 0.9f) { up0[0] = 1; up0[1] = 0; }
+    float r[3] = { up0[1] * dir[2] - up0[2] * dir[1], up0[2] * dir[0] - up0[0] * dir[2], up0[0] * dir[1] - up0[1] * dir[0] };
+    float rl = sqrtf(r[0] * r[0] + r[1] * r[1] + r[2] * r[2]);
+    if (rl < 1e-4f) return 0;
+    for (int k = 0; k < 3; ++k) r[k] /= rl;
+    const float up[3] = { dir[1] * r[2] - dir[2] * r[1], dir[2] * r[0] - dir[0] * r[2], dir[0] * r[1] - dir[1] * r[0] };
+    const float c = cosf(spin), sn = sinf(spin);
+    int any = 0;
+    for (int mi = 0; mi < u->extra_mtl.count || (mi == 0 && !u->extra_mtl.count); ++mi) {
+        int n = 0;
+        for (int t = 0; t < m->tri_count && n < 1024; ++t) {
+            if (m->area[t] != slot - 72 || m->material[t] != mi) continue;
+            const acr_material *mt = mi < u->extra_mtl.count ? &u->extra_mtl.m[mi] : NULL;
+            const int textured = mt && mt->textured && u->extra_tex[mi];
+            for (int j = 0; j < 3; ++j) {
+                const acr_mesh_vertex *v = &m->v[t * 3 + j];
+                /* model x / y across, z along (spun about z) */
+                const float a = v->p[0] * c - v->p[1] * sn, b = v->p[0] * sn + v->p[1] * c, z = v->p[2];
+                acr_vtx *o = &out[n * 3 + j];
+                o->x = pos[0] + r[0] * a + up[0] * b + dir[0] * z;
+                o->y = pos[1] + r[1] * a + up[1] * b + dir[1] * z;
+                o->z = pos[2] + r[2] * a + up[2] * b + dir[2] * z;
+                o->r = textured ? 128 : mt ? mt->r : 160;
+                o->g = textured ? 128 : mt ? mt->g : 160;
+                o->b = textured ? 128 : mt ? mt->b : 160;
+                o->a = 255;
+                o->u = v->uv[0];
+                o->v = 1.0f - v->uv[1];
+            }
+            ++n;
+        }
+        if (n) {
+            acr_render_mesh(out, n * 3, mi < u->extra_mtl.count && u->extra_mtl.m[mi].textured ? u->extra_tex[mi] : 0,
+                            ACR_MESH_PS1_TEXEL);
+            any = 1;
+        }
+        if (!u->extra_mtl.count) break;
+    }
+    return any;
+}
+
 int demo_units_load(const char *import_dir, int map, demo_units *u) {
     SDL_memset(u, 0, sizeof *u);
     u->map = map;
+    load_extra(import_dir, map, u);
     u->mirror = acr_gen1_world_mirror;   /* positions and facings below are read for this side */
     char path[1100];
     SDL_snprintf(path, sizeof path, "%s/stages/%02d/objects.toml", import_dir, map);

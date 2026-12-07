@@ -63,6 +63,12 @@ typedef struct demo_units {
     demo_unit_object object[DEMO_UNIT_OBJECTS];
     int motions;                        /* handlers' motion sets loaded (the battle's units point here) */
     demo_unit_motion motion[DEMO_UNIT_MODELS];
+    /* The map's extra models (stages/MM/extra.obj, imports from 2026-12-07 on):
+     * "o areaN" = model-table slot 72 + N, each around its own origin (m4's
+     * meteorite). extra.tri_count 0 = none. */
+    acr_mesh extra;
+    acr_mtl extra_mtl;
+    uint32_t extra_tex[ACR_MTL_MAX];
 } demo_units;
 
 /* Loads mission map `map`'s objects and their units; returns the number of
@@ -100,5 +106,9 @@ int  demo_units_borrow(demo_units *u, const char *import_dir, int from_map, int 
  * them, in their state's animation (MTs) or animation 0, blinking when hit
  * and gone once destroyed; the rest standing in animation 0. b may be NULL. */
 void demo_units_draw(const demo_units *u, const acr_gen1_battle *b, float tick, const acr_lighting *light);
+/* Draws extra model `slot` (72 + n) at pos (engine world, y up), turned
+ * `spin` radians about the axis `dir` points along (a unit vector, engine
+ * world). 0 when the map has no such model. */
+int  demo_units_draw_extra(const demo_units *u, int slot, const float pos[3], const float dir[3], float spin);
 
 #endif

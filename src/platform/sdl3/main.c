@@ -1174,6 +1174,10 @@ static int g_round_clock = 1;            /* 0 = no time limit (the Arena's NONE)
 static char g_intro_ac[ACR_GEN1_MAX_FIGHTERS][48], g_intro_pilot[ACR_GEN1_MAX_FIGHTERS][48];
 static const char *g_intro_mode = "";
 static int g_intro_arm;
+/* A mission spec's fade (ACR_MSO_FADE_*): to or from white / black over
+ * `ticks` mission ticks from `at`; a fade to a colour holds it until the
+ * next fade. Drawn over the whole fight screen. */
+static struct { int on, white, in; uint32_t ticks, at; } g_mfade;
 static int g_intro_had[2];   /* this view's round started with the intro: READY eases the camera and fades the HUD in */
 static float g_intro_eye[2][3], g_intro_look[2][3];   /* where the intro's camera stood last (READY eases from there) */
 static int intro_wanted(void) { return g_settings.fight_intro && !SDL_getenv("ACR_NO_INTRO"); }
@@ -6953,8 +6957,11 @@ int main(int argc, char **argv) {
                 if (g_stage_on && battle.gim.stage == g_stage.id + 1) {
                     for (int i_ = 0; i_ < battle.gim.doors; ++i_)
                         demo_stage_place_area(&g_stage, battle.gim.door[i_].area, battle.gim.door[i_].offset);
-                    for (int i_ = 0; i_ < battle.gim.breakables; ++i_)
+                    for (int i_ = 0; i_ < battle.gim.breakables; ++i_) {
                         demo_stage_place_area(&g_stage, battle.gim.breakable[i_].area, battle.gim.breakable[i_].offset);
+                        if (battle.gim.breakable[i_].has_wreck)
+                            demo_stage_place_area(&g_stage, battle.gim.breakable[i_].wreck_area, battle.gim.breakable[i_].wreck_offset);
+                    }
                     for (int i_ = 0; i_ < battle.gim.lifts; ++i_)
                         demo_stage_place_area(&g_stage, battle.gim.lift[i_].area, battle.gim.lift[i_].offset);
                     for (int i_ = 0; i_ < battle.gim.ships; ++i_)
@@ -7067,9 +7074,17 @@ int main(int argc, char **argv) {
                  * the import's yet; docs/missions/RUNNER.md). */
                 for (; seen_out != r_->out_serial; ++seen_out) {
                     static const char *const k_out_[] = { "?", "music", "sound", "fade to black", "fade to white",
-                                                          "part", "Raven beaten", "fade from black" };
+                                                          "part", "Raven beaten", "fade from black", "fade from white" };
                     const int kind_ = r_->out[seen_out % ACR_GEN1_MSPEC_OUTBOX].kind;
-                    SDL_Log("mission spec: %s %d", k_out_[kind_ < 8 ? kind_ : 0], r_->out[seen_out % ACR_GEN1_MSPEC_OUTBOX].v);
+                    SDL_Log("mission spec: %s %d", k_out_[kind_ < 9 ? kind_ : 0], r_->out[seen_out % ACR_GEN1_MSPEC_OUTBOX].v);
+                    if (kind_ == ACR_MSO_FADE_BLACK || kind_ == ACR_MSO_FADE_WHITE || kind_ == ACR_MSO_FADE_IN ||
+                        kind_ == ACR_MSO_FADE_FROM_WHITE) {   /* drawn over the fight (g_mfade) */
+                        g_mfade.on = 1;
+                        g_mfade.white = kind_ == ACR_MSO_FADE_WHITE || kind_ == ACR_MSO_FADE_FROM_WHITE;
+                        g_mfade.in = kind_ == ACR_MSO_FADE_IN || kind_ == ACR_MSO_FADE_FROM_WHITE;
+                        g_mfade.ticks = r_->out[seen_out % ACR_GEN1_MSPEC_OUTBOX].v > 0 ? r_->out[seen_out % ACR_GEN1_MSPEC_OUTBOX].v : 1;
+                        g_mfade.at = r_->tick;
+                    }
                     if (kind_ == ACR_MSO_RAVEN) arena_mission_raven(r_->out[seen_out % ACR_GEN1_MSPEC_OUTBOX].v);
                     /* A part found in the mission: yours from this moment, whatever the mission's
                      * end (the MoA disc adds it to the inventory at once and never takes it back;
@@ -7498,6 +7513,15 @@ int main(int argc, char **argv) {
                 ui_transition_busy(SDL_GetTicks());
             }
             demo_units_draw(&g_units, battle.units ? &battle : NULL, (float)SDL_GetTicksNS() / (float)ACR_GEN1_TICK_NS, &g_light);
+            {   /* a mission's "fall" (m4's meteorite coming down): its extra model on its line */
+                float fp_[3], fd_[3];
+                int slot_;
+                if (acr_gen1_mspec_fall(&battle, a, fp_, &slot_, fd_)) {
+                    const float ep_[3] = { (float)ACR_GX(fp_[0]), -fp_[1], fp_[2] },
+                                ed_[3] = { (float)ACR_GX(fd_[0]), -fd_[1], fd_[2] };
+                    demo_units_draw_extra(&g_units, slot_, ep_, ed_, (float)SDL_GetTicks() / 400.0f);
+                }
+            }
         }
         if (g_stage_on) draw_pickups(&battle);
         for (int g = -ARENA; g <= ARENA && !g_stage_on; g += 2000) {
@@ -8271,6 +8295,17 @@ int main(int argc, char **argv) {
                 }
                 tpw = ww_; tph = wh_;
             hub2_bars_done:;
+            }
+            if (g_mfade.on && (mode != MODE_FIGHT || !battle.mission.run.on || battle.mission.run.tick < g_mfade.at))
+                g_mfade.on = 0;                        /* the fight (or the mission) is over */
+            if (g_mfade.on && tpw > 0 && tph > 0) {
+                const float ft_ = (float)(battle.mission.run.tick - g_mfade.at) / (float)g_mfade.ticks;
+                const float fa_ = ft_ >= 1.0f ? (g_mfade.in ? 0.0f : 1.0f) : g_mfade.in ? 1.0f - ft_ : ft_;
+                if (fa_ <= 0.0f && g_mfade.in) g_mfade.on = 0;
+                else {
+                    const uint8_t fc_ = g_mfade.white ? 255 : 0;
+                    acr_hud_rect(0, 0, acr_render_hud(0, 0, tpw, tph), 480, fc_, fc_, fc_, (uint8_t)(fa_ * 255.0f), 1);
+                }
             }
             if (tpw > 0 && tph > 0) ui_transition_draw(acr_render_hud(0, 0, tpw, tph), tnow);
         }

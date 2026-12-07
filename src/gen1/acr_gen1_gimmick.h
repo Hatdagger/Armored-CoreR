@@ -69,6 +69,14 @@ typedef struct acr_gen1_breakable {
     uint8_t  stays;               /* broken, its area stays where it is, solid (set by a mission spec: map 1's
                                      hull pieces, whose wreck is the same model in the same box, 0x800A50BC) */
     int32_t  offset[3];           /* where its area is put (moved away once broken, unless it stays) */
+    /* Its wreck (data +0x10, the breaking routine 0x800A2A30): the area the
+     * importer added for the model it becomes (gimmicks.txt "<wreck area>"),
+     * valid when has_wreck (none: imports from before 2026-12-07). Kept far
+     * below until it breaks, then put in place while the whole area goes
+     * (map 4's crater). */
+    uint8_t  has_wreck;
+    int16_t  wreck_area;
+    int32_t  wreck_offset[3];
 } acr_gen1_breakable;
 /* A breakable that broke, for the caller: its line to show, and the
  * mission hook to call (kind 9). */
