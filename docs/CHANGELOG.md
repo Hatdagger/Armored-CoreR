@@ -15,8 +15,8 @@ Changes big enough to need a way back. Newest first.
 - Testing aid (`main.c`): `ACR_AP_PCT=N` starts player 1 at N% of its AP.
 - Checked: ctest 49/49; headless Ocean Platform, walking in the sea at 15% AP, firing into the water.
 
-**Way back.** Revert the PR (`git revert -m 1 <merge commit>`). The rows go away; older builds ignore the two
-lines in settings.toml. No save, online or rules change.
+**Way back.** Revert the PR (merge commit c7e6704, PR #331: `git revert -m 1 c7e6704`). The rows go away;
+older builds ignore the two lines in settings.toml. No save, online or rules change.
 
 ## 2026-12-07: LANDING DUST and BOOST DUST
 
