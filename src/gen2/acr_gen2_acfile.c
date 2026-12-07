@@ -106,12 +106,13 @@ int acr_gen2_acfile_parse(const char *text, acr_gen2_acfile *out)
     acr_gen2_armour *a = &out->armour;
     string_of(text, "name", out->name, sizeof out->name);
     int ok = 1;
-    /* Every AC has these eight; the rest may be empty slots. */
+    /* Every AC has these seven; the rest may be empty slots (an arena
+     * Raven on caterpillar or no-booster legs has no booster, step 3). */
     ok &= part_of(text, "head", &b->head);
     ok &= part_of(text, "core", &b->core);
     ok &= part_of(text, "arms", &b->arms);
     ok &= part_of(text, "legs", &b->legs);
-    ok &= part_of(text, "booster", &b->booster);
+    part_of(text, "booster", &b->booster);
     ok &= part_of(text, "fcs", &b->fcs);
     ok &= part_of(text, "generator", &b->generator);
     ok &= part_of(text, "radiator", &b->radiator);

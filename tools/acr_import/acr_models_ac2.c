@@ -19,6 +19,7 @@
 
 #include "acr_models_moa.h"   /* acr_write_png8 */
 #include "acr_stages_ac2.h"   /* [Gen2] the arena stages */
+#include "acr_arena_ac2.h"    /* [Gen2] the arena's Ravens (roadmap step 3) */
 
 #define AC2_PATH 1200
 #define AC2_TABLE_BYTES 32768u      /* (sector, sectors) pairs; the pair's index is the file id */
@@ -1362,6 +1363,10 @@ static void export_stages(ac2_src *a, const char *out_dir) {
 typedef struct ac2_build_def {
     const char *folder, *name;
     uint16_t head, core, arms, legs, booster, fcs, generator, radiator, weapon_r;   /* F ids */
+    /* [Gen2] arena Ravens (roadmap step 3): booster and weapon_r may be 0
+     * (none); the other slots' F ids (0 none), which only add their weight
+     * and drain: inside, extension, back right, back left, left arm. */
+    uint16_t more[5];
 } ac2_build_def;
 
 /* The test AC (2026-11-27, PR #64) first: its numbers are the compile and
@@ -1371,13 +1376,13 @@ typedef struct ac2_build_def {
  * each with a different right-arm weapon. They are not the arena's
  * Ravens (roadmap step 3 reads those off the disc). */
 static const ac2_build_def k_builds[] = {
-    { "test-ac", "TEST AC", 3400, 3420, 3430, 3469, 3500, 3520, 3544, 3562, 3700 },
-    { "acs/01-light-mg", "LIGHT MG", 3409, 3422, 3437, 3465, 3502, 3524, 3542, 3560, 3707 },
-    { "acs/02-sniper", "SNIPER", 3408, 3423, 3436, 3461, 3503, 3527, 3540, 3562, 3703 },
-    { "acs/03-heavy-bazooka", "HEAVY BAZOOKA", 3401, 3424, 3439, 3468, 3504, 3521, 3545, 3561, 3713 },
-    { "acs/04-plasma", "PLASMA RIFLE", 3406, 3421, 3432, 3462, 3505, 3526, 3546, 3564, 3721 },
-    { "acs/05-reverse-joint", "REVERSE JOINT PULSE", 3404, 3420, 3433, 3472, 3501, 3522, 3543, 3563, 3718 },
-    { "acs/06-karasawa", "KARASAWA", 3402, 3425, 3440, 3470, 3506, 3523, 3547, 3565, 3719 },
+    { "test-ac", "TEST AC", 3400, 3420, 3430, 3469, 3500, 3520, 3544, 3562, 3700, { 0 } },
+    { "acs/01-light-mg", "LIGHT MG", 3409, 3422, 3437, 3465, 3502, 3524, 3542, 3560, 3707, { 0 } },
+    { "acs/02-sniper", "SNIPER", 3408, 3423, 3436, 3461, 3503, 3527, 3540, 3562, 3703, { 0 } },
+    { "acs/03-heavy-bazooka", "HEAVY BAZOOKA", 3401, 3424, 3439, 3468, 3504, 3521, 3545, 3561, 3713, { 0 } },
+    { "acs/04-plasma", "PLASMA RIFLE", 3406, 3421, 3432, 3462, 3505, 3526, 3546, 3564, 3721, { 0 } },
+    { "acs/05-reverse-joint", "REVERSE JOINT PULSE", 3404, 3420, 3433, 3472, 3501, 3522, 3543, 3563, 3718, { 0 } },
+    { "acs/06-karasawa", "KARASAWA", 3402, 3425, 3440, 3470, 3506, 3523, 3547, 3565, 3719, { 0 } },
 };
 
 /* The B block model of shop package f (k_ranges, k-th to k-th), 0 if none. */
@@ -1404,7 +1409,7 @@ static int rec_words(ac2_src *a, uint32_t f, uint16_t *w, char *name, size_t nam
 /* build.toml: what acr_gen2_acfile_parse (src/gen2/acr_gen2_acfile.c) reads. */
 static int write_build_toml(const char *path, const ac2_build_def *d, uint16_t (*w)[AC2_REC_WORDS],
                             char (*names)[24], const uint32_t *b_ids, int nslots, double height, uint32_t drawn,
-                            int textured, int anims) {
+                            int textured, int anims, uint16_t (*mw)[AC2_REC_WORDS], char (*mnames)[24]) {
     FILE *f = fopen(path, "w");
     if (!f) return 0;
     static const char *const slot[] = { "head", "core", "arms", "legs", "booster", "fcs", "generator", "radiator", "arm_r" };
@@ -1413,10 +1418,16 @@ static int write_build_toml(const char *path, const ac2_build_def *d, uint16_t (
                "# acr-import. Every number is AC2's own, read from the parts' shop records (AC2DATA.BIN\n"
                "# F block, record words from +114); src/gen2/acr_gen2_acfile.c reads them. Gen 2 project.\n"
                "name = \"%s\"\n\n# Parts: shop package (F block id), model (B block id), name\n", d->name);
+    static const char *const more[5] = { "inside", "extension", "back_r", "back_l", "arm_l" };   /* [Gen2] Ravens */
     for (int i = 0; i < nslots; ++i)
-        fprintf(f, "shop_%-10s= %u   # model %u, %s\n", slot[i], (unsigned)(&d->head)[i], (unsigned)b_ids[i], names[i]);
+        if ((&d->head)[i]) fprintf(f, "shop_%-10s= %u   # model %u, %s\n", slot[i], (unsigned)(&d->head)[i], (unsigned)b_ids[i], names[i]);
+    for (int i = 0; i < 5; ++i)
+        if (d->more[i]) fprintf(f, "shop_%-10s= %u   # %s\n", more[i], (unsigned)d->more[i], mnames[i]);
     fprintf(f, "\n# part_<slot> = [weight, energy drain] (record w0, w1)\n");
-    for (int i = 0; i < nslots; ++i) fprintf(f, "part_%-10s= [%u, %u]\n", slot[i], (unsigned)w[i][0], (unsigned)w[i][1]);
+    for (int i = 0; i < nslots; ++i)
+        if ((&d->head)[i]) fprintf(f, "part_%-10s= [%u, %u]\n", slot[i], (unsigned)w[i][0], (unsigned)w[i][1]);
+    for (int i = 0; i < 5; ++i)
+        if (d->more[i]) fprintf(f, "part_%-10s= [%u, %u]\n", more[i], (unsigned)mw[i][0], (unsigned)mw[i][1]);
     fprintf(f, "\n# Movement and energy (acr_gen2_compile.h)\n"
                "leg_type = %u          # legs w11 low byte: 0 humanoid, 1 reverse joint, 2 four legs, 3 caterpillar, 4 hover\n"
                "jump = %u              # legs w11 high byte\nmax_weight = %u\nmoving_speed = %u\nbraking = %u\n"
@@ -1438,8 +1449,8 @@ static int write_build_toml(const char *path, const ac2_build_def *d, uint16_t (
                "core_heat_limit = %u      # core w12\nradiator_cooling = %u\nradiator_forced = %u   # radiator w7, w8\n"
                "generator_calorific = %u  # generator w10\n",
             (unsigned)L[16], (unsigned)H[12], (unsigned)C[12], (unsigned)R[7], (unsigned)R[8], (unsigned)G[10]);
-    fprintf(f, "\n# Its right-arm weapon as a Gen 1 hand part (parts/hand/gen2*, acr-import)\nhand_part = %u\n",
-            (unsigned)(GEN2_HAND_INDEX0 + (d->weapon_r - GEN2_HAND_FIRST_F)));
+    fprintf(f, "\n# Its right-arm weapon as a Gen 1 hand part (parts/hand/gen2*, acr-import), -1 none\nhand_part = %d\n",
+            d->weapon_r ? (int)(GEN2_HAND_INDEX0 + (d->weapon_r - GEN2_HAND_FIRST_F)) : -1);
     fprintf(f, "\nscale = %.1f      # AC2 units (metres) -> Gen 1 model units, the same for every Gen 2 AC\n"
                "height = %.0f     # model units, feet to top (Gen 1 world = a quarter)\n"
                "triangles = %u\ntextures = %d\nanimations = %d   # ac.glb, Gen 2 motion set\n",
@@ -1457,7 +1468,8 @@ static int export_ac(ac2_src *a, const char *out_dir, const ac2_build_def *d, ac
      * matched to its 7 boosters yet: every AC wears the test AC's (310). */
     struct { uint32_t id; const char *kind, *name; } k_test[] = {
         { b_of(d->legs), "legs", "legs" }, { b_of(d->core), "core", "core" }, { b_of(d->head), "head", "head" },
-        { b_of(d->arms), "arms", "arms" }, { 310, "booster", "booster" }, { b_of(d->weapon_r), "weapon-r", "weapon-r" },
+        { b_of(d->arms), "arms", "arms" }, { d->booster ? 310u : 0u, "booster", "booster" },
+        { d->weapon_r ? b_of(d->weapon_r) : 0u, "weapon-r", "weapon-r" },
     };
     enum { NT = sizeof k_test / sizeof k_test[0] };
     enum { T_WEAPON_SLOT = NT - 1, T_ARMS_SLOT = 3 };
@@ -1468,22 +1480,38 @@ static int export_ac(ac2_src *a, const char *out_dir, const ac2_build_def *d, ac
     uint32_t b_ids[NS];
     memset(w, 0, sizeof w);
     memset(names, 0, sizeof names);
+    /* [Gen2] the arena's Ravens: inside, extension, back units and left arm
+     * add their weight and drain; a Raven may have no booster or arm weapon */
+    uint16_t mw[5][AC2_REC_WORDS];
+    char mnames[5][24];
+    memset(mw, 0, sizeof mw);
+    memset(mnames, 0, sizeof mnames);
+    for (int i = 0; i < 5; ++i)
+        if (d->more[i] && !rec_words(a, d->more[i], mw[i], mnames[i], sizeof mnames[i])) {
+            snprintf(path, sizeof path, "%s: shop package %u", d->name, (unsigned)d->more[i]);
+            set_err(err, err_size, "Armored Core 2 AC: a part's record is missing", path);
+            return 0;
+        }
     for (int i = 0; i < NS; ++i) {
         const uint32_t f = (&d->head)[i];
-        b_ids[i] = i == 4 ? 310 : b_of(f);
+        b_ids[i] = i == 4 ? (f ? 310 : 0) : f ? b_of(f) : 0;
+        if (!f && (i == 4 || i == NS - 1)) continue;   /* no booster / no right-arm weapon */
         if (!rec_words(a, f, w[i], names[i], sizeof names[i])) {
             snprintf(path, sizeof path, "%s: shop package %u", d->name, (unsigned)f);
             set_err(err, err_size, "Armored Core 2 AC: a part's record is missing", path);
             return 0;
         }
     }
-    for (int i = 0; i < NT; ++i)
+    for (int i = 0; i < NT; ++i) {
+        if (i == 4 && !d->booster) { memset(&p[i], 0, sizeof p[i]); continue; }              /* [Gen2] none */
+        if (i == T_WEAPON_SLOT && !d->weapon_r) { memset(&p[i], 0, sizeof p[i]); continue; }
         if (!k_test[i].id || !part_load(a, k_test[i].id, k_test[i].kind, &p[i])) {
             for (int j = 0; j < i; ++j) part_free(&p[j]);
             snprintf(path, sizeof path, "%s: %s", d->name, k_test[i].name);
             set_err(err, err_size, "Armored Core 2 AC: a part model is missing", path);
             return 0;
         }
+    }
     int ok = 1;
     uint32_t start[NT + 1] = { 0 }, used = 0;
     int anims = 0, gait_ok = 0, gset = 0;
@@ -1501,7 +1529,8 @@ static int export_ac(ac2_src *a, const char *out_dir, const ac2_build_def *d, ac
             const int h = hand[3][0] < 0 ? 3 : 7;
             memcpy(off, hand[h], sizeof off);
         }
-        used += acr_ac2_model_tris(p[i].data, p[i].bytes, off, tri + used, AC2_MAX_TRIS - used, NULL, 0, NULL);
+        if (p[i].data)
+            used += acr_ac2_model_tris(p[i].data, p[i].bytes, off, tri + used, AC2_MAX_TRIS - used, NULL, 0, NULL);
         if (used > AC2_MAX_TRIS) used = AC2_MAX_TRIS;
     }
     start[NT] = used;
@@ -1547,7 +1576,7 @@ static int export_ac(ac2_src *a, const char *out_dir, const ac2_build_def *d, ac
                     (double)ACR_AC2_SCALE);
             int budget = 13;
             for (int i = 0; i < NT; ++i)
-                for (int k = -1; k < p[i].ntex; ++k) {
+                for (int k = -1; p[i].data && k < p[i].ntex; ++k) {
                     char mt[48];
                     const int tex = k >= 0 && budget > 0;
                     if (k >= 0) --budget;
@@ -1575,12 +1604,13 @@ static int export_ac(ac2_src *a, const char *out_dir, const ac2_build_def *d, ac
             g_part(g, &p[1], ac, dir, k_test[1].name, NULL, &pn[1]);          /* core */
             const int waist = pn[1].n ? pn[1].node[0] : ac;
             for (int i = 2; i < NT - 1; ++i) {
+                if (!p[i].data) continue;   /* [Gen2] no booster */
                 const int root = g_part(g, &p[i], waist, dir, k_test[i].name, i == T_ARMS_SLOT ? &hnode : NULL,
                                         &pn[i]);
                 if (pn[1].n) { g->nodes[root].t[0] = -pn[1].pos[0][0]; g->nodes[root].t[1] = pn[1].pos[0][1];
                                g->nodes[root].t[2] = pn[1].pos[0][2]; }
             }
-            g_part(g, &p[NT - 1], hnode >= 0 ? hnode : ac, dir, k_test[NT - 1].name, NULL, NULL);
+            if (p[NT - 1].data) g_part(g, &p[NT - 1], hnode >= 0 ? hnode : ac, dir, k_test[NT - 1].name, NULL, NULL);
             int lg = -1;
             const int set = gset = motion_set(p[1].f, p[3].f, p[0].f, &lg);
             float hm[3];   /* head on the set's head mount (node 12), not the head file's pivot */
@@ -1629,13 +1659,76 @@ static int export_ac(ac2_src *a, const char *out_dir, const ac2_build_def *d, ac
     }
     if (ok) {
         snprintf(path, sizeof path, "%s/build.toml", dir);
-        ok = write_build_toml(path, d, w, names, b_ids, NS, (double)(top - floor_y), drawn, textured, anims);
+        ok = write_build_toml(path, d, w, names, b_ids, NS, (double)(top - floor_y), drawn, textured, anims, mw, mnames);
     }
     for (int i = 0; i < NT; ++i) part_free(&p[i]);
     if (!ok && err && !err[0]) set_err(err, err_size, "cannot write", path);
     return ok;
 }
 
+
+/* [Gen2] The arena's Ravens (roadmap step 3): the rank table (file 2200) and
+ * each Raven's record (2200 + k, acr_arena_ac2.h), assembled like the ACs
+ * above in gen2/ac2/arena/RR-<pilot>/, with raven.toml, ai.toml (ACR's AI
+ * builder), ac2-ai.toml and emblem.png beside. A Raven whose parts can't all
+ * be built is left out (logged), the others still are. Returns how many. */
+typedef struct ac2_raven_entry { char folder[48], name[48]; } ac2_raven_entry;
+static int export_ravens(ac2_src *a, const char *out_dir, acr_ac2_tri *tri, ac2_part *p, ac2_raven_entry *list,
+                         int max) {
+    size_t n = 0;
+    uint8_t *table = src_read(a, ACR_AC2_RANK_FILE, &n);
+    static int number[ACR_AC2_RAVENS_MAX];
+    static char pilot[ACR_AC2_RAVENS_MAX][48];
+    int player = 0;
+    const int top = acr_ac2_rank_table(table, n, number, pilot, &player);
+    free(table);
+    static acr_ac2_raven r;
+    int count = 0;
+    for (int rank = 1; rank <= top && count < max; ++rank) {
+        if (!number[rank]) continue;   /* the player's starting place */
+        size_t bytes = 0;
+        uint8_t *d = src_read(a, ACR_AC2_RANK_FILE + (uint32_t)number[rank], &bytes);
+        const int ok = d && bytes > ACR_AC2_RAVEN_REC &&
+                       acr_ac2_raven_parse(d + ACR_AC2_RAVEN_REC, bytes - ACR_AC2_RAVEN_REC, &r);
+        free(d);
+        if (!ok) { fprintf(stderr, "acr-import: AC2 arena rank %d: no Raven record\n", rank); continue; }
+        snprintf(r.pilot, sizeof r.pilot, "%s", pilot[rank]);
+        r.rank = rank;
+        char slug[24];
+        size_t k = 0;
+        for (const char *c = r.pilot; *c && k + 1 < sizeof slug; ++c)
+            if (isalnum((unsigned char)*c)) slug[k++] = (char)tolower((unsigned char)*c);
+            else if (k && slug[k - 1] != '-') slug[k++] = '-';
+        while (k && slug[k - 1] == '-') --k;
+        slug[k] = 0;
+        ac2_raven_entry *e = &list[count];
+        snprintf(e->folder, sizeof e->folder, "arena/%02d-%s", rank, slug);
+        snprintf(e->name, sizeof e->name, "%d. %.24s - %.16s", rank, r.pilot, r.ac);
+        for (char *c = e->name; *c; ++c) *c = (char)toupper((unsigned char)*c);
+        const ac2_build_def def = {
+            e->folder, e->name,
+            (uint16_t)r.shop[ACR_AC2_SLOT_HEAD], (uint16_t)r.shop[ACR_AC2_SLOT_CORE], (uint16_t)r.shop[ACR_AC2_SLOT_ARMS],
+            (uint16_t)r.shop[ACR_AC2_SLOT_LEGS], (uint16_t)r.shop[ACR_AC2_SLOT_BOOSTER], (uint16_t)r.shop[ACR_AC2_SLOT_FCS],
+            (uint16_t)r.shop[ACR_AC2_SLOT_GENERATOR], (uint16_t)r.shop[ACR_AC2_SLOT_RADIATOR],
+            (uint16_t)r.shop[ACR_AC2_SLOT_ARM_R],
+            { (uint16_t)r.shop[ACR_AC2_SLOT_INSIDE], (uint16_t)r.shop[ACR_AC2_SLOT_EXTENSION],
+              (uint16_t)r.shop[ACR_AC2_SLOT_BACK_R], (uint16_t)r.shop[ACR_AC2_SLOT_BACK_L],
+              (uint16_t)r.shop[ACR_AC2_SLOT_ARM_L] },
+        };
+        char err[300] = { 0 }, dir[AC2_PATH];
+        if (!export_ac(a, out_dir, &def, tri, p, err, sizeof err)) {
+            fprintf(stderr, "acr-import: AC2 arena rank %d (%s) left out: %s\n", rank, r.pilot, err);
+            continue;
+        }
+        snprintf(dir, sizeof dir, "%s/gen2/ac2/%s", out_dir, e->folder);
+        if (!acr_ac2_raven_write(&r, top, dir)) {
+            fprintf(stderr, "acr-import: AC2 arena rank %d: cannot write in %s\n", rank, dir);
+            continue;
+        }
+        ++count;
+    }
+    return count;
+}
 
 static int export_all(ac2_src *a, const char *out_dir, uint32_t *parts, char *err, size_t err_size) {
     if (parts) *parts = 0;
@@ -1665,6 +1758,8 @@ static int export_all(ac2_src *a, const char *out_dir, uint32_t *parts, char *er
      * list GEN 2 TEST reads (gen2/ac2/acs.toml). */
     for (size_t i = 0; ok && i < sizeof k_builds / sizeof k_builds[0]; ++i)
         ok = export_ac(a, out_dir, &k_builds[i], tri, p, err, err_size);
+    static ac2_raven_entry ravens[ACR_AC2_RAVENS_MAX];
+    const int nravens = ok ? export_ravens(a, out_dir, tri, p, ravens, ACR_AC2_RAVENS_MAX) : 0;   /* [Gen2] step 3 */
     if (ok) {
         snprintf(path, sizeof path, "%s/gen2/ac2/acs.toml", out_dir);
         FILE *f = fopen(path, "w");
@@ -1674,6 +1769,9 @@ static int export_all(ac2_src *a, const char *out_dir, uint32_t *parts, char *er
                        "# ac = a folder under gen2/ac2/ (ac.glb, gait.toml, build.toml).\n");
             for (size_t i = 0; i < sizeof k_builds / sizeof k_builds[0]; ++i)
                 fprintf(f, "ac = \"%s\"\nname = \"%s\"\n", k_builds[i].folder, k_builds[i].name);
+            if (nravens) fprintf(f, "\n# The arena's Ravens, top rank first (gen2/ac2/arena, roadmap step 3)\n");
+            for (int i = 0; i < nravens; ++i)
+                fprintf(f, "ac = \"%s\"\nname = \"%s\"\n", ravens[i].folder, ravens[i].name);
             ok = fclose(f) == 0;
         }
         if (!ok) set_err(err, err_size, "cannot write", path);

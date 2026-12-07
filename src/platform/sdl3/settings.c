@@ -94,7 +94,7 @@ void settings_load(void) {
      * brain in each opponent's own disc style. A settings.toml that still has
      * those lines is ignored there, so an old ai_utility = 1 can't stick. */
     s->gen2_test = file_value(t, "gen2_test_opponent", s->gen2_test, 0, 2);
-    s->gen2_opponent = file_value(t, "gen2_opponent", s->gen2_opponent, 0, 15);
+    s->gen2_opponent = file_value(t, "gen2_opponent", s->gen2_opponent, 0, 71);   /* ACR_GEN2_ROSTER_MAX - 1 */
     /* "maps_as_on_disc", not the older "map_side": until 2026-11-30 every visit to
      * SETTINGS wrote map_side = 0 (the short list above), so that line says
      * nothing about what the player chose and is no longer read. */
