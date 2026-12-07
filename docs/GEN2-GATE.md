@@ -40,6 +40,9 @@ pilots) works behind this gate:
   your AC against the Gen 2 test AC flown by the AI, whatever SETTINGS > TEST
   OPPONENT says (main.c `g_gen2_menu`). Without an Armored Core 2 import it
   says so and stays in the hub. Later steps add AC2 stages and opponents here.
+  Since step 1 it starts on Armored Core 2's first arena stage (stage id 1150);
+  BACK + D-pad LEFT (F7) goes through the eight (1150-1157), then the open
+  floor (docs/research/gen2-stages.md).
 - **Gen 2 AI opponents (2026-12-07, roadmap step 2):** acr-import assembles AC2
   ACs from shop parts (`gen2/ac2/acs.toml` lists them). SETTINGS > TEST
   OPPONENT > GEN 2 OPPONENT picks the one GEN 2 TEST fights; it moves, drains,

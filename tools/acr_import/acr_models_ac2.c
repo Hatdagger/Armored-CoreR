@@ -18,6 +18,7 @@
 #endif
 
 #include "acr_models_moa.h"   /* acr_write_png8 */
+#include "acr_stages_ac2.h"   /* [Gen2] the arena stages */
 
 #define AC2_PATH 1200
 #define AC2_TABLE_BYTES 32768u      /* (sector, sectors) pairs; the pair's index is the file id */
@@ -1319,6 +1320,41 @@ static int g_motions(glb *g, ac2_src *a, int set, const part_nodes *pn, ac2_gait
     return made;
 }
 
+/* [Gen2] The arena's eight stages (AC2DATA.BIN 150-157) as Gen 1 stage
+ * files in <out>/gen2/ac2/stages/<id> (acr_stages_ac2.h). A stage that
+ * can't be read is left out; the parts are kept either way. */
+static void export_stages(ac2_src *a, const char *out_dir) {
+    for (unsigned id = ACR_AC2_ARENA_FIRST; id < ACR_AC2_ARENA_FIRST + ACR_AC2_ARENA_COUNT; ++id) {
+        size_t n = 0;
+        uint8_t *d = src_read(a, id, &n);
+        if (!d) continue;
+        /* The stage starts 0x8000 into the file as the disc's table (and so
+         * a split folder) has it, and runs into the next file there is
+         * (157's is 170): the stage is put together from the two. */
+        if (n > 0x8020 && le32(d + 0x18) != 0xFF0000u && le32(d + 0x8018) == 0xFF0000u) {
+            size_t nn = 0;
+            uint8_t *next = NULL;
+            for (unsigned k = id + 1; !next && k < id + 40; ++k) next = src_read(a, k, &nn);
+            const size_t extra = next ? (nn < 0x8000 ? nn : 0x8000) : 0;
+            uint8_t *st = malloc(n - 0x8000 + extra);
+            if (st) {
+                memcpy(st, d + 0x8000, n - 0x8000);
+                if (extra) memcpy(st + n - 0x8000, next, extra);
+                free(d);
+                d = st;
+                n = n - 0x8000 + extra;
+            }
+            free(next);
+        }
+        char dir[AC2_PATH], why[256] = "";
+        acr_ac2_stage_info info;
+        snprintf(dir, sizeof dir, "%s/gen2/ac2/stages/%u", out_dir, id);
+        if (!acr_ac2_stage_export(d, n, id, dir, &info, why, sizeof why))
+            fprintf(stderr, "Armored Core 2 stage %u left out: %s\n", id, why);
+        free(d);
+    }
+}
+
 /* ---- assembled ACs (Gen 2 AI opponents, roadmap step 2) ----
  * An AC is one part per slot, named by its shop package (F block id); the
  * model comes from the B block (k_ranges), the numbers from the package's
@@ -1644,6 +1680,7 @@ static int export_all(ac2_src *a, const char *out_dir, uint32_t *parts, char *er
     }
     free(tri);
     free(p);
+    if (ok) export_stages(a, out_dir);   /* [Gen2] the arena's stages (roadmap step 1) */
     return ok;
 }
 

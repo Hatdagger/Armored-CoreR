@@ -25,6 +25,24 @@ Gen 1 weapon set copied from your own AC.
 
 **Way back.** Revert this PR. Older imports keep working (only the test AC, as before).
 
+## 2026-12-07: [Gen2] Armored Core 2's eight arena stages in GEN 2 TEST
+
+**Why.** Gen 2 roadmap step 1: AC2's arena stages, from the disc, with their geometry, textures, collision and
+original lighting, playable with a Gen 1 AC.
+
+**Now.**
+- acr-import (Armored Core 2 import) also writes AC2DATA.BIN 150-157 to `gen2/ac2/stages/<file>/`
+  (`tools/acr_import/acr_stages_ac2.c`; format in `docs/research/gen2-stages.md`).
+- Gen 2 builds: stage ids 1150-1157 load them. GARAGE > GEN 2 TEST starts on the first; BACK + D-pad LEFT (F7)
+  goes to the next. AC TEST goes back to its own stage.
+- `demo_stage.c` with `ACR_GEN2`: more texture batches and sky models, extra `visual-N.obj` files, colour per point
+  for AC2 stages, fog colour behind a stage with no sky. Gen 1 stages draw as before.
+- Normal builds: no change (all behind `ACR_GEN2`; the importer only adds files under `gen2/`).
+- Checked: build and ctest with `ACR_GEN2` on, the changed files built with it off; the eight stages exported from
+  the split disc files, both starts of each on a floor.
+
+**Way back.** Revert this PR. Old imports keep working; the extra `gen2/ac2/stages` folder is ignored.
+
 ## 2026-12-07: [Gen2] Gen 2 project setup: test app, GEN 2 TEST menu, gen2 label
 
 **Why.** Roadmap step 0 for the Gen 2 project (AC2 arena and stages): the owner tests on a Retroid Pocket 5, and
