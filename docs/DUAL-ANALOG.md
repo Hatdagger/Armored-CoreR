@@ -82,8 +82,30 @@ The sim keeps two new values per AC (`walk_acc`, `look_hold`), in the
 match hash, so `ACR_REPLAY_RULES` is 20: replays from rules 19 are refused
 as "another version". Fights without sticks play exactly as in 19.
 
-Known: at a slow walk the pose steps frame by frame (an animation frame is
-held for several ticks). Smoothing it is a display change for later.
+Smooth part push (2026-12-07, `ACR_REPLAY_RULES` 42; a first try, rules 41
+/ PR #337, was reverted in PR #340): on a part push the AC used to move a
+whole walk frame on some ticks and none on others (at a half push, every
+other tick), and the pose held a frame for several ticks, so a slow walk
+looked jittery. Now:
+- each tick moves its share of the coming frame (`walk_lead`; `walk_done_x`
+  / `_z` keep what of it has moved; the tick that plays the frame adds the
+  rest, so each frame still covers exactly its own ground);
+- what is left over when a step ends leads into the next step as soon as
+  the pad has picked it (the disc's walks are made of 2-frame steps, so
+  without this every other tick caught up: #337's bug);
+- a stick length of `ACR_DUAL_MOVE_FULL` (124) or more is a full push: the
+  shaping rounds each axis down, so a full diagonal comes out about 125
+  long (#337 walked it on the part-push path, which showed its bug at full
+  tilt);
+- the renderer draws the pose part way into the frame
+  (`acr_gen1_walk_frame`, from `walk_acc` and `walk_last`), also on a new
+  animation's first frame.
+
+Measured at 60 frames a second on the disc's walk sets (a harness on
+`acr_gen1_ac_step`): a half push used to stand still on 180 of 540 frames;
+now none, with the per-frame movement as even as a full push's, and the
+pose advancing evenly. A full push (straight or diagonal) and the
+original pad play exactly as before.
 
 ## Stick shaping (`src/core/acr_stick.{h,c}`)
 
