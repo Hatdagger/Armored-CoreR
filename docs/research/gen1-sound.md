@@ -22,7 +22,7 @@ Weight 5,000 (ids 8, 9) = plays over everything else.
 
 | # | Id(s) | What | From |
 |---|---|---|---|
-| 01 | 3 | Footstep: both steps of a two-legged walk cycle, the second step of four legs and caterpillars; also the two-legged idle thump (about every 1.6 s, ../feel/sound-hud.md) | ear + code |
+| 01 | 3 | Footstep: both steps of a two-legged walk cycle, the second step of four legs and caterpillars; also MoA's two-legged idle thump (about every 1.6 s, ../feel/sound-hud.md), not played by the engine (owner's choice) | ear + code |
 | 02 | 18 | Four legs: the first step of each walk cycle, and their drive drone (loops; louder and higher with ground speed) | code |
 | 03 | 17 | Not played in fights: no fight engine's code or sound record uses id 17 | code |
 | 04 | 16 | Caterpillar treads (loops): the first step of each walk cycle, the turning sound and the drive drone | code |

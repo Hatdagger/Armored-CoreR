@@ -2,6 +2,18 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-07: Two-legged idle thump removed
+
+**Why.** Owner listened: "Idle sound is wrong. Remove it.. turning sound is fine."
+
+**Now.**
+- `sfx.c` is back to how it was before PR #338: two-legged ACs make no idle sound. Turning hums and the four-legs /
+  caterpillar drive drone are unchanged. The `ACR_SFX_LOG` clock print goes too.
+- Docs keep the disc read (docs/feel/sound-hud.md), marked as not played by the owner's choice.
+- Checked: build and ctest.
+
+**Way back.** Revert this PR to bring the thump back.
+
 ## 2026-12-07: Smooth slow walking on Dual Analog (second try)
 
 **Why.** Owner: slow Dual Analog walking looked jittery. The first try (PR #337) made it worse and broke full-tilt

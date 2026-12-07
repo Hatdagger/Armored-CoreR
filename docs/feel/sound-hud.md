@@ -81,7 +81,7 @@ one-shot): loops are #02, #04, #19, #31, #37.
 |---|---|---|---|
 | Footsteps | none | the record's two steps per walk cycle, volume 50, **on the walk animation's frames**: when the sim's frame (`ac->anim_frame`) of a walk loop (2, 4, 6, 9, 12, 15, 17, 19) reaches 5 and 12, as the game fires at frame counter = record frame + 1. Four legs and caterpillars walk in a single pose (feel/animations), and a set without a long enough track has no frames to key on: those step by distance walked, one 16-frame cycle per 16 ticks of walking pace (`acr_gen1_walk_pace`). Not while boosting, in the air or landing. | record entries 0-1, `0x8007A9E0` |
 | Turning | none | held while the AC turns (`turn_rate` not 0), volume 40: #37, caterpillars #04 | byte 0x11 |
-| Drive drone | none | four legs #02, caterpillars #04, held the whole fight at 50 + s / 128 with the pitch rise. Two-legged ACs: #01, a one-shot, so it is an **idle thump about every 1.6 s** (2026-12-07, see below) | `0x80087108` |
+| Drive drone | none | four legs #02, caterpillars #04, held the whole fight at 50 + s / 128 with the pitch rise. Two-legged ACs: #01, a one-shot, which MoA repeats as a thump about every 1.6 s (see below); **left out by the owner's choice** (added 2026-12-07, removed the same day: "idle sound is wrong") | `0x80087108` |
 | Jump take-off | none | #37 at 60 when the take-off crouch starts (caterpillars have none) | entry 3 |
 | Soft landing | #13 on every landing | #13 at 60, soft landings only | `0x80084848` |
 | Hard landing | #13 | #12 at 80, two ticks after touchdown (frame 2 of the kneel), priority 900 | entry 2 |
@@ -121,8 +121,10 @@ about 1.6 s, whether standing, walking or in the air, at the drive's volume
 boosting). Out of earshot (cut-off 8,000) the game doesn't call the play
 routine, the voice is let go, and it keys again as soon as it is heard.
 
-The engine (`sfx.c`, two-legged branch of the drive) does the same with the
-mix clock: the thump is held by its key while it sounds (volume and pitch
+**Not played (owner, 2026-12-07):** added in PR #338 and removed after the
+owner listened ("idle sound is wrong"; the turning sound is fine). The read
+above stays for reference. While it was in, the engine (`sfx.c`, two-legged
+branch of the drive) did the same with the mix clock: the thump is held by its key while it sounds (volume and pitch
 follow the drive), then nothing for 1 s + 2 ticks, then a new one. Checked
 headless on Green Silo (`--test`, `ACR_SFX_LOG=1`): `#01 loop on` at mix clock
 0, 1625, 3316, 5009, 6695, 8320 ms (the headless renderer's slow frames make

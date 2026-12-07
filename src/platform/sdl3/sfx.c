@@ -420,7 +420,7 @@ void sfx_ui_stop(int id) {
  * key, as the game's play calls with a handle (VS 0x80053284: a running
  * voice with that handle only gets its new volume and pitch). Held voices
  * are never taken for another sound. */
-static void hold_ex2(int key, int n, int on, float vol, float pan, int sixteenths, int may_start) {
+static void hold_ex(int key, int n, int on, float vol, float pan, int sixteenths) {
     key += g_side * 1000;   /* each listener's own held sounds */
     if (!g_ok || n <= 0 || n >= S_COUNT || !g_s[n].pcm) return;
     vol *= g_master;
@@ -429,12 +429,12 @@ static void hold_ex2(int key, int n, int on, float vol, float pan, int sixteenth
     for (int i = 0; i < VOICES && !v; ++i) if (g_v[i].s && g_v[i].key == key) v = &g_v[i];
     if (!on) { if (v) { v->s = NULL; v->key = 0; } }
     else {
-        if (!v && may_start) {
+        if (!v) {
             const int pick = pick_voice(0, weight_of(n));
             if (pick >= 0) {
                 v = &g_v[pick];
                 v->s = &g_s[n]; v->pos = 0; v->key = key; v->n = n; v->weight = weight_of(n); v->fade = 0;
-                if (g_log) SDL_Log("sfx #%02d loop on (clock %.0f ms)", n, (double)g_clock_ms);
+                if (g_log) SDL_Log("sfx #%02d loop on", n);
             }
         }
         if (v) {
@@ -444,7 +444,6 @@ static void hold_ex2(int key, int n, int on, float vol, float pan, int sixteenth
     }
     SDL_UnlockAudioStream(g_stream);
 }
-static void hold_ex(int key, int n, int on, float vol, float pan, int sixteenths) { hold_ex2(key, n, on, vol, pan, sixteenths, 1); }
 
 /* ---- watching the fight ---- */
 
@@ -537,8 +536,6 @@ typedef struct {
     float walk;              /* walk cycle phase, 0..1 */
     float drive;             /* the drive sound's speed (AC +0x116): toward the ground speed */
     float hard_land_ms;      /* > 0: the hard landing's thud is due at this clock */
-    float idle_end_ms;       /* two legs: the drive's thump (#01) sounds until this clock */
-    float idle_next_ms;      /* two legs: its voice is let go, and it can key again, at this clock (0 = now) */
     uint8_t anim;            /* the sim's animation and frame last update (footsteps) */
     uint8_t drive_lands;     /* four legs / caterpillars: the sim's soft-landing count */
     uint16_t anim_frame;
@@ -601,13 +598,11 @@ static void play_at_ex(int n, const float p[3], float gvol, int sixteenths, int 
 }
 static void play_at(int n, const float p[3], float gvol) { play_at_ex(n, p, gvol, 0, weight_of(n), 0); }
 
-static int hold_at2(int key, int n, int on, const float p[3], float gvol, int sixteenths, int may_start) {
+static void hold_at(int key, int n, int on, const float p[3], float gvol, int sixteenths) {
     float v = 0, pan = 0;
     if (on) place3d(p, gvol, CUT_NEAR, FADE_NEAR, &v, &pan);
-    hold_ex2(key, n, on && v > 0.0f, v, pan, sixteenths, may_start);
-    return on && v > 0.0f;
+    hold_ex(key, n, on && v > 0.0f, v, pan, sixteenths);
 }
-static void hold_at(int key, int n, int on, const float p[3], float gvol, int sixteenths) { hold_at2(key, n, on, p, gvol, sixteenths, 1); }
 
 static void ac_pos(const acr_gen1_battle *b, int k, float p[3]) {
     const acr_gen1_ac *ac = &b->f[k].ac;
@@ -870,7 +865,7 @@ static void update_one(const acr_gen1_battle *b, const sfx_listen *l, uint64_t n
          * (AC +0x116) climbs 512 a tick toward the ground boost's speed
          * (0x800858E4) and falls 256 a tick. Four legs (#02) and
          * caterpillars (#04) drone the whole fight; the two-legged sound
-         * is #01, a one-shot: a thump that comes back about every 1.6 s. */
+         * is #01, a one-shot, so it can't hold and is left out. */
         {
             const int ground_drive = alive && on_ground && (boosting || (legs != LEG_TWO && moved > 0.5f));
             const float target = ground_drive ? sqrtf((float)ac->vx * (float)ac->vx + (float)ac->vz * (float)ac->vz) : 0.0f;
@@ -879,34 +874,7 @@ static void update_one(const acr_gen1_battle *b, const sfx_listen *l, uint64_t n
             else d = SDL_max(target, d - 256.0f * ticks);
             g_was[k].drive = d;
             const int up = (int)d >> 7;
-            if (legs != LEG_TWO)
-                hold_at(KEY_DRIVE + k, legs == LEG_FOUR ? S_QUAD_STEP : S_TREADS, alive, p, (float)(50 + up), up);
-            else {
-                /* Two legs: the same call plays #01, a one-shot ending in a
-                 * "mute" block, so it thumps once and its voice sits keyed
-                 * but silent (SpuGetAllKeysStatus 3). The voice manager
-                 * (0x80052EB4, every frame) starts a VSync clock then and,
-                 * 60 VSyncs (1 s) on, keys it off and clears the handle
-                 * (0x80052FAC); a frame later the voice is free and the
-                 * next tick's call keys a new thump. So a standing (or
-                 * walking, or flying) AC thumps about every 1.6 s: the
-                 * sample, 1 s, and a tick or two of the manager. */
-                was_fighter *w2 = &g_was[k];
-                const float now = g_clock_ms;
-                int frames = 0;
-                if (!alive) { hold_at2(KEY_DRIVE + k, S_FOOTSTEP, 0, p, 0, 0, 0); w2->idle_end_ms = w2->idle_next_ms = 0; }
-                else if (now < w2->idle_end_ms) {           /* sounding: its handle moves volume and pitch */
-                    if (!hold_at2(KEY_DRIVE + k, S_FOOTSTEP, 1, p, (float)(50 + up), up, 0)) w2->idle_end_ms = w2->idle_next_ms = 0;
-                } else if (now >= w2->idle_next_ms && sfx_sample(S_FOOTSTEP, &frames)) {
-                    /* (out of earshot the game doesn't call the play routine, the
-                     * voice is let go and it keys again as soon as it is heard) */
-                    if (hold_at2(KEY_DRIVE + k, S_FOOTSTEP, 1, p, (float)(50 + up), up, 1)) {
-                        const float len = (float)frames * 1000.0f / (float)RATE / (float)pitch_rate(up);
-                        w2->idle_end_ms = now + len;
-                        w2->idle_next_ms = now + len + 1000.0f + 2.0f * TICK_MS;
-                    }
-                }
-            }
+            hold_at(KEY_DRIVE + k, legs == LEG_FOUR ? S_QUAD_STEP : S_TREADS, alive && legs != LEG_TWO, p, (float)(50 + up), up);
         }
 
         /* The boost loop: sound 11 (#31) at 80, three semitones down (-48). */
