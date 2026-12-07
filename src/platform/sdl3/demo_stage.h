@@ -7,6 +7,7 @@
 
 #include "acr_gen1_stage.h"
 #include "acr_render.h"
+#include "acr_light.h"
 
 typedef struct demo_stage {
     int ok;
@@ -51,6 +52,13 @@ typedef struct demo_stage {
     char *gimmicks;
     struct { int16_t area; int32_t off[3]; } drawn_moved[ACR_GEN1_STAGE_MOVED];
     uint8_t drawn_moveds;
+    /* lights.txt (imports from 2026-12-07 on): the disc's light sets and the
+     * set each area uses, so an AC can be lit as the stage around it is
+     * (demo_stage_light). Boxes in the engine's x (the map side applied),
+     * game y (down) and z; light_areas 0 = none. */
+    struct { int16_t llm[9], lcm[9]; uint8_t bk[3], ok; } light_set[32];
+    struct demo_stage_light_area { int32_t lo[3], hi[3]; uint8_t set; } *light_area;
+    int light_areas;
 } demo_stage;
 
 /* Loads <import_dir>/stages/<id>/; 0 (and nothing kept) if it isn't there. */
@@ -69,6 +77,14 @@ void demo_stage_draw_sky(const demo_stage *s, const float eye[3], float t);
 /* 1 and the distance haze to use when the stage has our backdrop (the far
  * planes fade into its horizon colour); 0 to keep the default. */
 int  demo_stage_fog(const demo_stage *s, acr_fog *out);
+/* SETTINGS > GRAPHICS > AC LIGHTING (2026-12-07): the light of the area
+ * nearest `pos` (engine world, y up), as the disc's AC draw (0x80062C00)
+ * lights an AC: its area's light set (light matrix, colour matrix, back
+ * colour) in acr_light's terms, assuming the AC's faces carry the same
+ * 0x404040 the stage draw lights its faces with (so an AC standing on a
+ * floor is as bright as the floor). 0 (and `out` untouched) when the
+ * import has no lights.txt. */
+int  demo_stage_light(const demo_stage *s, const float pos[3], acr_lighting *out);
 
 #endif/* SYSTEM > SETTINGS > DISPLAY > MAP SIDE (1 as on the discs); taken by the next
  * demo_stage_load into acr_gen1_world_mirror. */

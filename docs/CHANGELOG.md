@@ -2,6 +2,24 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-07: GRAPHICS page and AC LIGHTING (graphics upgrade 1 of 4)
+
+**Why.** Owner asked which graphical upgrades are possible (lighting, effects) and approved four, in order,
+each an optional setting that keeps today's look as standard (docs/GRAPHICS.md). First: the disc lights an AC
+with its stage area's light set; ACR lit every AC with one fixed light.
+
+**Now.**
+- SYSTEM > SETTINGS gains GRAPHICS (`garage.c` `M_GRAPHICS`, `GC_GRAPHICS`; `settings.c` page 3) with AC
+  LIGHTING: CLASSIC (standard) / DISC. settings.toml `ac_lighting`.
+- `acr-import` writes `stages/NN/lights.txt` (light sets + each area's set); older imports get their stages
+  again at the next start (probe `stages/39/lights.txt`).
+- `demo_stage.{h,c}`: `read_lights`, `demo_stage_light`. `main.c` `draw_ac` uses `g_ac_lit`.
+- Checked: ctest 49/49; headless fights on Green Silo and Dark Warehouse with the row on and off; the page at
+  640x480.
+
+**Way back.** Revert the PR (`git revert -m 1 <merge commit>`). The GRAPHICS entry goes away; the
+`ac_lighting` line in settings.toml and the stages' `lights.txt` are ignored by older builds. No save, online
+or rules change.
 ## 2026-12-07: Speed settings: 3D RESOLUTION, ANTI-ALIASING, FRAME RATE
 
 **Why.** Owner asked whether there was room for optimizations (Android handheld and tablets). Measured headless

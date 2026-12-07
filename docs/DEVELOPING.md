@@ -137,7 +137,8 @@ Y / Tab the next colour, A keeps, B cancels.
 
 **SYSTEM > SETTINGS > VIDEO** (fullscreen, window size, fight HUD 4:3 /
 wide, smooth or stepped animation, and for speed: 3D RESOLUTION, ANTI-ALIASING and
-FRAME RATE, see [PERFORMANCE](PERFORMANCE.md)) and **AUDIO** (fight and menu sound
+FRAME RATE, see [PERFORMANCE](PERFORMANCE.md)), **GRAPHICS** (optional lighting and
+effects, all off as standard, see [GRAPHICS](GRAPHICS.md)) and **AUDIO** (fight and menu sound
 volume) are saved in `settings.toml` beside the save.
 
 | Action | Controller | Keyboard |

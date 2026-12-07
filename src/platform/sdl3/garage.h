@@ -32,6 +32,7 @@ typedef enum garage_command {
     GC_CONTROLS,    /* SYSTEM > SETTINGS > CONTROLS: the controller mapping page */
     GC_VIDEO,       /* SYSTEM > SETTINGS > VIDEO */
     GC_AUDIO,       /* SYSTEM > SETTINGS > AUDIO */
+    GC_GRAPHICS,    /* SYSTEM > SETTINGS > GRAPHICS (2026-12-07) */
     GC_AI,          /* SYSTEM > SETTINGS > AI PILOTS */
     GC_MAIL,        /* MISSION > MAIL: the inbox (mail.c) */
     GC_UPDATES,     /* SYSTEM > SETTINGS > UPDATES (Android APK / PC desktop-latest from GitHub) */

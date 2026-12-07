@@ -21,7 +21,7 @@
  * values short of the struct, so a copy that had never had MAP SIDE changed
  * started on the old mirrored maps while SETTINGS showed "standard" as AS ON
  * DISC; two such copies fell out of step online at the first check). */
-#define SETTINGS_STANDARD { 0, 1, 0, 1, 7, 7, 7, 0, 0, 0, 1, HUD_LOOK_GREEN, HUD_LOOK_SIGHT_SMALL, 1, 0, 1, 0 }
+#define SETTINGS_STANDARD { 0, 1, 0, 1, 7, 7, 7, 0, 0, 0, 1, HUD_LOOK_GREEN, HUD_LOOK_SIGHT_SMALL, 1, 0, 1, 0, 0 }
 game_settings g_settings = SETTINGS_STANDARD;
 
 static const int k_sizes[SETTINGS_WINDOW_SIZES][2] = {
@@ -103,6 +103,7 @@ void settings_load(void) {
     s->render_scale = file_value(t, "render_scale", s->render_scale, 0, SETTINGS_RENDER_SCALES - 1);
     s->antialias = file_value(t, "anti_aliasing", s->antialias, 0, 1);
     s->frame_cap = file_value(t, "frame_rate", s->frame_cap, 0, SETTINGS_FRAME_CAPS - 1);
+    s->ac_lighting = file_value(t, "ac_lighting", s->ac_lighting, 0, 1);
 #if !ACR_GEN2
     s->gen2_test = 0;   /* release gate: Gen 2 test AC hidden */
 #endif
@@ -130,11 +131,12 @@ int settings_save(void) {
         "auto_save        = %d   # 1 the game saves by itself, 0 only DATA > SAVE writes the save\n"
         "render_scale     = %d   # 3D resolution: 0 full, 1 1080, 2 720, 3 480 lines at most (menus and HUD stay full)\n"
         "anti_aliasing    = %d   # 1 on, 0 off (from the next start)\n"
-        "frame_rate       = %d   # 0 the screen's own, 1 60 at most, 2 30 at most\n",
+        "frame_rate       = %d   # 0 the screen's own, 1 60 at most, 2 30 at most\n"
+        "ac_lighting      = %d   # 0 classic (one fixed light), 1 disc (the stage area's own light)\n",
         g_settings.fullscreen, g_settings.window, w, h, g_settings.hud_wide, g_settings.smooth_anim,
         g_settings.fx_volume, g_settings.menu_volume, g_settings.music_volume, g_settings.gen2_test,
         g_settings.world_mirror, g_settings.hud_color, g_settings.lock_sight, g_settings.autosave,
-        g_settings.render_scale, g_settings.antialias, g_settings.frame_cap);
+        g_settings.render_scale, g_settings.antialias, g_settings.frame_cap, g_settings.ac_lighting);
     return n > 0 && n < (int)sizeof text && SDL_SaveFile(path, text, (size_t)n);
 }
 
@@ -142,6 +144,8 @@ int settings_save(void) {
 
 enum { V_FULLSCREEN, V_WINDOW, V_HUD, V_HUD_COLOR, V_SIGHT, V_ANIM, V_MIRROR, V_SCALE, V_AA, V_FPS, V_COUNT };
 enum { A_FIGHT, A_MENU, A_MUSIC, A_COUNT };
+/* GRAPHICS (2026-12-07, docs/GRAPHICS.md) */
+enum { G_AC_LIGHT, G_COUNT };
 #ifndef ACR_GEN2
 #define ACR_GEN2 0
 #endif
@@ -152,8 +156,8 @@ enum { I_GEN2, I_ALL };
 #define I_COUNT (ACR_GEN2 ? I_ALL : 0)
 
 static int rows(const settings_ui *ui) {
-    return (ui->page == SETTINGS_PAGE_AI ? I_COUNT : ui->page ? A_COUNT : V_COUNT) + 2;   /* + STANDARD, BACK */
-}   /* + STANDARD, BACK */
+    return (ui->page == SETTINGS_PAGE_GRAPHICS ? G_COUNT : ui->page == SETTINGS_PAGE_AI ? I_COUNT : ui->page ? A_COUNT : V_COUNT) + 2;   /* + STANDARD, BACK */
+}
 
 void settings_open(settings_ui *ui, int page) {
     memset(ui, 0, sizeof *ui);
@@ -184,6 +188,11 @@ static void change(settings_ui *ui, int dir) {
         }
     } else if (ui->page == SETTINGS_PAGE_AI) {
         s->gen2_test = (s->gen2_test + dir + 3) % 3;
+    } else if (ui->page == SETTINGS_PAGE_GRAPHICS) {
+        switch (ui->cur) {
+        case G_AC_LIGHT: s->ac_lighting = !s->ac_lighting; break;
+        default: return;
+        }
     } else {
         int *v = ui->cur == A_FIGHT ? &s->fx_volume : ui->cur == A_MENU ? &s->menu_volume : &s->music_volume;
         *v = SDL_clamp(*v + dir, 0, 10);
@@ -208,6 +217,8 @@ int settings_input(settings_ui *ui, garage_action a) {
         const game_settings d = SETTINGS_STANDARD;
         if (ui->page == SETTINGS_PAGE_AI) {
             g_settings.gen2_test = d.gen2_test;
+        } else if (ui->page == SETTINGS_PAGE_GRAPHICS) {
+            g_settings.ac_lighting = d.ac_lighting;
         } else if (ui->page == 0) {
             g_settings.fullscreen = d.fullscreen; g_settings.window = d.window;
             g_settings.hud_wide = d.hud_wide; g_settings.smooth_anim = d.smooth_anim;
@@ -261,7 +272,7 @@ void settings_draw(settings_ui *ui, float hud_w, int elapsed_ms) {
     const float w = 460, lx = hud_w * 0.5f - w * 0.5f;
     const int n = rows(ui), values = n - 2;
     ui_back(hud_w);
-    ui_header(hud_w, "SYSTEM", ui->page == SETTINGS_PAGE_AI ? "TEST OPPONENT" : ui->page ? "SOUND" : "DISPLAY", NULL);
+    ui_header(hud_w, "SYSTEM", ui->page == SETTINGS_PAGE_GRAPHICS ? "GRAPHICS" : ui->page == SETTINGS_PAGE_AI ? "TEST OPPONENT" : ui->page ? "SOUND" : "DISPLAY", NULL);
     /* DISPLAY has 10 rows (2026-12-07): a little closer together, so the
      * HUD sample still fits above the bottom bezel at 480 lines */
     const float step = ui->page == 0 ? 20.0f : 22.0f;
@@ -270,12 +281,13 @@ void settings_draw(settings_ui *ui, float hud_w, int elapsed_ms) {
                                                   "3D RESOLUTION", "ANTI-ALIASING", "FRAME RATE" };
     static const char *const k_audio[A_COUNT] = { "FIGHT SOUNDS", "MENU SOUNDS", "MUSIC" };
     static const char *const k_ai[I_ALL] = { "TEST OPPONENT" };
+    static const char *const k_gfx[G_COUNT] = { "AC LIGHTING" };
     char line[64];
     for (int r = 0; r < n; ++r) {
         const float y = 56 + r * step;
         const int sel = r == ui->cur;
         if (sel) ui_select(lx + 8, y - 4, w - 16, 16);
-        const char *label = r < values ? (ui->page == SETTINGS_PAGE_AI ? k_ai[r] : ui->page ? k_audio[r] : k_video[r])
+        const char *label = r < values ? (ui->page == SETTINGS_PAGE_GRAPHICS ? k_gfx[r] : ui->page == SETTINGS_PAGE_AI ? k_ai[r] : ui->page ? k_audio[r] : k_video[r])
                                        : r == values ? "STANDARD SETTINGS" : "BACK";
         acr_hud_text(lx + 16, y, label, sel ? 0xff : 0xe4, sel ? 0xec : 0xe0, sel ? 0xc8 : 0xd4);
         if (r >= values) continue;
@@ -283,6 +295,14 @@ void settings_draw(settings_ui *ui, float hud_w, int elapsed_ms) {
         if (ui->page == SETTINGS_PAGE_AI) {
             SDL_snprintf(line, sizeof line, "< %s >", g_settings.gen2_test == 2 ? "GEN 2 TEST AC, AI" : g_settings.gen2_test ? "GEN 2 TEST AC, STILL" : "GEN 1");
             acr_hud_text(lx + 160, y, line, sel ? 0xff : 0xe4, sel ? 0xec : 0xe0, sel ? 0xc8 : 0xd4);
+            continue;
+        }
+        if (ui->page == SETTINGS_PAGE_GRAPHICS) {
+            switch (r) {
+            case G_AC_LIGHT: value = g_settings.ac_lighting ? "< DISC >" : "< CLASSIC >"; break;
+            default: value = ""; break;
+            }
+            acr_hud_text(lx + 220, y, value, sel ? 0xff : 0xe4, sel ? 0xec : 0xe0, sel ? 0xc8 : 0xd4);
             continue;
         }
         if (ui->page) {
@@ -327,6 +347,9 @@ void settings_draw(settings_ui *ui, float hud_w, int elapsed_ms) {
         acr_hud_text(lx + 16, fy, g_settings.gen2_test == 2 ? "AC TEST: AC2 TEST AC FLOWN BY THE AI, AC2 MOVEMENT."
                                  : g_settings.gen2_test ? "AC TEST: AC2 TEST AC AS A STILL TARGET."
                                                              : "AC TEST: THE USUAL GEN 1 OPPONENT.", HINT);
+    if (ui->page == SETTINGS_PAGE_GRAPHICS && ui->cur == G_AC_LIGHT)
+        acr_hud_text(lx + 16, fy, g_settings.ac_lighting ? "DISC: ACS TAKE THE STAGE'S OWN LIGHT, AS ON THE PS1."
+                                                         : "CLASSIC: ONE FIXED LIGHT ON THE ACS EVERYWHERE.", HINT);
     if (ui->page == 0) hud_sample(hud_w * 0.5f - 125, 40 + 50 + n * step + 10);
     if (ui->page == 0 && ui->cur == V_HUD_COLOR)
         acr_hud_text(lx + 16, fy, "HUD COLOR: IN PLACE OF THE HUD'S GREEN. RED STAYS RED.", HINT);
