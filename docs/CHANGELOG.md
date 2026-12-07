@@ -9,13 +9,14 @@ there was no way to get a Gen 2 build on it; the roadmap asks for a Gen 2 test m
 
 **Now.**
 - Android `-Pgen2` builds "ACR Gen 2" (`ACR_GEN2` on, its own package, installs beside the normal app). CI builds it
-  on every push; main publishes it on the `android-gen2-latest` release, which that app's updater reads.
+  on every push as a workflow artifact only; no release carries it (owner: not published until a substantial release).
+  Its updater doesn't update it.
 - GARAGE > GEN 2 TEST (Gen 2 builds only): AC TEST against the Gen 2 test AC, AI flown.
 - GitHub label `gen2` made and put on the earlier Gen 2 PRs. Docs: `docs/GEN2-GATE.md`.
 - Normal builds: no change (the menu entry and the test app exist only with the flag on).
 - Checked: build and ctest with `ACR_GEN2` off and on.
 
-**Way back.** Revert this PR. The `android-gen2-latest` release and tag can be deleted on GitHub.
+**Way back.** Revert this PR.
 
 ## 2026-12-07: Two-legged idle thump removed
 

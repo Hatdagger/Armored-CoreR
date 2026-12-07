@@ -193,8 +193,8 @@ jobs:
   # build installs over the last one.
   # [Gen2] The matrix's gen2 row builds the Gen 2 test app as well ("ACR Gen 2":
   # -Pgen2, ACR_GEN2 on, its own package, docs/GEN2-GATE.md). It installs
-  # beside the normal app and is published on android-gen2-latest, never on
-  # android-latest or a numbered release.
+  # beside the normal app. It is only a workflow artifact: never published on
+  # any release until the owner decides Gen 2 is ready.
   android:
     name: android (${{ matrix.variant }})
     needs: community
@@ -206,14 +206,10 @@ jobs:
             apk: armored-corer-android.apk
             artifact: armored-corer-android
             gradle_args: ''
-            release: android-latest
-            title: Android test build
           - variant: gen2
             apk: armored-corer-android-gen2.apk
             artifact: armored-corer-android-gen2
             gradle_args: -Pgen2
-            release: android-gen2-latest
-            title: Android Gen 2 test build (ACR Gen 2)
     runs-on: ubuntu-24.04
     permissions:
       contents: write   # the android-latest release (main only)
@@ -273,24 +269,21 @@ jobs:
       # The app's SYSTEM > SETTINGS > UPDATES reads this release (no GitHub
       # sign-in needed): version.txt is build number, commit, date. The APK
       # goes up first, so version.txt never names an APK that isn't there.
-      - name: Publish the ${{ matrix.release }} release
-        if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
+      - name: Publish the android-latest release
+        if: matrix.variant == 'normal' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
-          REL: ${{ matrix.release }}
-          APK: ${{ matrix.apk }}
-          TITLE: ${{ matrix.title }}
         run: |
           printf '%s\n%s\n%s\n' "$GITHUB_RUN_NUMBER" "${GITHUB_SHA::7}" "$(date -u +%Y-%m-%d)" > out/version.txt
-          git tag -f "$REL" "$GITHUB_SHA"
-          git push -f origin "refs/tags/$REL"
-          if ! gh release view "$REL" >/dev/null 2>&1; then
-            gh release create "$REL" --prerelease --title "$TITLE" \
-              --notes "Newest APK from main. The app updates itself from here (SYSTEM > SETTINGS > UPDATES)."
+          git tag -f android-latest "$GITHUB_SHA"
+          git push -f origin refs/tags/android-latest
+          if ! gh release view android-latest >/dev/null 2>&1; then
+            gh release create android-latest --prerelease --title "Android test build" \
+              --notes "Newest Android APK from main. The app updates itself from here (SYSTEM > SETTINGS > UPDATES)."
           fi
-          gh release upload "$REL" "out/$APK" --clobber
-          gh release upload "$REL" out/version.txt --clobber
-          gh release edit "$REL" --notes "Build $GITHUB_RUN_NUMBER (${GITHUB_SHA::7}), $(date -u +%Y-%m-%d). The app updates itself from here: SYSTEM > SETTINGS > UPDATES. To install by hand, download $APK on the device."
+          gh release upload android-latest out/armored-corer-android.apk --clobber
+          gh release upload android-latest out/version.txt --clobber
+          gh release edit android-latest --notes "Build $GITHUB_RUN_NUMBER (${GITHUB_SHA::7}), $(date -u +%Y-%m-%d). The app updates itself from here: SYSTEM > SETTINGS > UPDATES. To install by hand, download armored-corer-android.apk on the tablet."
 
   # A numbered release (2026-11-29): pushing a tag vX.Y.Z publishes it with
   # the Windows, Linux and Android builds of that commit. Notes come from

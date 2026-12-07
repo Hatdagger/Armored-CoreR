@@ -30,10 +30,11 @@ pilots) works behind this gate:
 - **Gen 2 test app (Android):** `./gradlew assembleRelease -Pgen2` builds
   "ACR Gen 2": `ACR_GEN2` on, package `io.github.hatdagger.armoredcorer.gen2`,
   so it installs beside the normal app with its own import and saves. CI
-  builds it on every push (artifact `armored-corer-android-gen2`) and main
-  publishes it on the `android-gen2-latest` release, which its own
-  SYSTEM > SETTINGS > UPDATES reads (Updater.java). It never goes on
-  `android-latest` or a numbered release. Import both discs in it (Master of
+  builds it on every push as the workflow artifact
+  `armored-corer-android-gen2` (Actions > the run > Artifacts; a zip with
+  the APK inside). It is **not published on any release** until the owner
+  decides Gen 2 is ready for a substantial release, so its SYSTEM > SETTINGS >
+  UPDATES only says to get a newer build from Actions (Updater.java). Import both discs in it (Master of
   Arena first, then Armored Core 2 with RE-IMPORT DISC).
 - **Gen 2 test menu:** GARAGE > GEN 2 TEST, Gen 2 builds only. AC TEST with
   your AC against the Gen 2 test AC flown by the AI, whatever SETTINGS > TEST

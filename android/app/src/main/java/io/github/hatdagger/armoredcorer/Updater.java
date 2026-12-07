@@ -34,14 +34,9 @@ public final class Updater {
     static final String BASE =
         "https://github.com/Hatdagger/Armored-CoreR/releases/download/android-latest/";
     /* [Gen2] The Gen 2 test app (package ...armoredcorer.gen2, built with
-     * -Pgen2, docs/GEN2-GATE.md) has its own release, so its updater never
-     * swaps it for the normal build. */
-    static final String GEN2_BASE =
-        "https://github.com/Hatdagger/Armored-CoreR/releases/download/android-gen2-latest/";
-
+     * -Pgen2, docs/GEN2-GATE.md) is not published on any release until the
+     * owner says so: it never updates itself, and never into the normal app. */
     static boolean gen2(Activity a) { return a.getPackageName().endsWith(".gen2"); }
-    static String base(Activity a) { return gen2(a) ? GEN2_BASE : BASE; }
-    static String apkName(Activity a) { return gen2(a) ? "armored-corer-android-gen2.apk" : "armored-corer-android.apk"; }
     static final String ACTION = "io.github.hatdagger.armoredcorer.INSTALL_RESULT";
 
     /* keep in step with UPDATE_* in update.h */
@@ -84,12 +79,13 @@ public final class Updater {
     /** Reads version.txt from the release. */
     public static void check(final Activity a) {
         if (busy()) return;
+        if (gen2(a)) { fail("ACR Gen 2 is a private test build: install a newer one from GitHub Actions."); return; }
         state = CHECKING;
         message = "";
         new Thread(new Runnable() {
             public void run() {
                 try {
-                    HttpURLConnection c = open(base(a) + "version.txt");
+                    HttpURLConnection c = open(BASE + "version.txt");
                     BufferedReader r = new BufferedReader(new InputStreamReader(c.getInputStream(), "UTF-8"));
                     final String build = r.readLine(), commit = r.readLine(), date = r.readLine();
                     r.close();
@@ -133,7 +129,7 @@ public final class Updater {
         PackageInstaller.Session session = null;
         try {
             listen(a);
-            HttpURLConnection c = open(base(a) + apkName(a));
+            HttpURLConnection c = open(BASE + "armored-corer-android.apk");
             final long size = c.getContentLength();
             PackageInstaller pi = a.getPackageManager().getPackageInstaller();
             PackageInstaller.SessionParams p =
