@@ -2,6 +2,30 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-07: Far ground: one continuous sheet past the stage's edge (no round patches or gaps)
+
+**Why.** Owner: "a longer draw distance is really great, but seeing this pattern in almost every stage kinda sucks"
+(round floor patches with dark gaps beyond the stage, e.g. mission map 15's desert).
+
+**Cause.** Every MoA `far.obj` (chunk 3; stages 3, 4, 6, 15, 20, 21, 24, 25, 32, 33, 39) is the same model: a round
+16-sided sheet 11,750 units across with a square hole in its middle. `load_far` copied it into a 9 x 9 grid out to
+the horizon, so past the stage's edge each copy showed as a round patch with a hole, with the sky colour in the gaps
+between the circles. The PS1 never draws that far, so it never showed there.
+
+**Now.** `demo_stage.c` `far_ground`: the one picture the sheet repeats (a quarter of its texture page) is cut out as a
+repeating, mipmapped texture (`acr_render_texture` mode 3, GL and GLES; power-of-two sizes only) and laid over one flat
+sheet: 4,000-unit squares from the stage's box out 40,000 units past it (all round the middle when the stage's floor
+doesn't cover it, as on Ocean Platform). Same height (6 under the far plane), same light colour, 16 units a texel
+(the stage floors' density). Squares stop at the stage's box edge, so Snow Bunkers' pits stay open. About 1,900
+triangles instead of ~12,000 for the old tiles, so it's also cheaper on Android. No new setting; draw distance and
+fog unchanged. Log line: `stage: far ground N triangles (...)`. A far.obj of another shape (more than one texture,
+a non-power-of-two picture) keeps the old tiling.
+
+**Seen** headless (MoA import) on all 11 stages, before and after from outside the stage's edge
+(project files `screens/far-ground/`). **Not checked:** a real device / CRT.
+
+**Way back.** `git revert -m 1 <this PR's merge commit>`, or make `far_ground` return 0 (the old tiles come back).
+
 ## 2026-12-07: Human PLUS blade waves start at the blade arm (rules 43)
 
 **Why.** Owner's play-test: "sword beam seems to hit offset to the right and not center ahead".
