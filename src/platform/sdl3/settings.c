@@ -21,7 +21,7 @@
  * values short of the struct, so a copy that had never had MAP SIDE changed
  * started on the old mirrored maps while SETTINGS showed "standard" as AS ON
  * DISC; two such copies fell out of step online at the first check). */
-#define SETTINGS_STANDARD { 0, 1, 0, 1, 7, 7, 7, 0, 0, 0, 1, HUD_LOOK_GREEN, HUD_LOOK_SIGHT_SMALL, 1, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }
+#define SETTINGS_STANDARD { 0, 1, 0, 1, 7, 7, 7, 0, 0, 0, 1, HUD_LOOK_GREEN, HUD_LOOK_SIGHT_SMALL, 1, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1 }
 game_settings g_settings = SETTINGS_STANDARD;
 
 static const int k_sizes[SETTINGS_WINDOW_SIZES][2] = {
@@ -112,6 +112,7 @@ void settings_load(void) {
     s->boost_dust = file_value(t, "boost_dust", s->boost_dust, 0, 1);
     s->damage_smoke = file_value(t, "damage_smoke", s->damage_smoke, 0, 1);
     s->splashes = file_value(t, "water_splashes", s->splashes, 0, 1);
+    s->fight_intro = file_value(t, "fight_intro", s->fight_intro, 0, 1);
 #if !ACR_GEN2
     s->gen2_test = 0;   /* release gate: Gen 2 test AC hidden */
 #endif
@@ -119,7 +120,7 @@ void settings_load(void) {
 }
 
 int settings_save(void) {
-    char path[1200], text[3200];
+    char path[1200], text[3600];
     file_path(path, sizeof path);
     int w, h;
     settings_window_size(g_settings.window, &w, &h);
@@ -148,13 +149,15 @@ int settings_save(void) {
         "landing_dust     = %d   # 1 a ring of dust where an AC lands (a splash on water), 0 off\n"
         "boost_dust       = %d   # 1 dust behind ground boosts and sparks on a skid stop, 0 off\n"
         "damage_smoke     = %d   # 1 smoke from ACs below half their AP, 0 off\n"
-        "water_splashes   = %d   # 1 splashes from steps in water and shots hitting it, 0 off\n",
+        "water_splashes   = %d   # 1 splashes from steps in water and shots hitting it, 0 off\n"
+        "fight_intro      = %d   # 1 a skippable intro before READY (Arena, VS), 0 straight to READY\n",
         g_settings.fullscreen, g_settings.window, w, h, g_settings.hud_wide, g_settings.smooth_anim,
         g_settings.fx_volume, g_settings.menu_volume, g_settings.music_volume, g_settings.gen2_test,
         g_settings.world_mirror, g_settings.hud_color, g_settings.lock_sight, g_settings.autosave,
         g_settings.render_scale, g_settings.antialias, g_settings.frame_cap, g_settings.ac_lighting,
         g_settings.flash_lights, g_settings.glow, g_settings.shadows, g_settings.contrails,
-        g_settings.landing_dust, g_settings.boost_dust, g_settings.damage_smoke, g_settings.splashes);
+        g_settings.landing_dust, g_settings.boost_dust, g_settings.damage_smoke, g_settings.splashes,
+        g_settings.fight_intro);
     return n > 0 && n < (int)sizeof text && SDL_SaveFile(path, text, (size_t)n);
 }
 
@@ -163,7 +166,7 @@ int settings_save(void) {
 enum { V_FULLSCREEN, V_WINDOW, V_HUD, V_HUD_COLOR, V_SIGHT, V_ANIM, V_MIRROR, V_SCALE, V_AA, V_FPS, V_COUNT };
 enum { A_FIGHT, A_MENU, A_MUSIC, A_COUNT };
 /* GRAPHICS (2026-12-07, docs/GRAPHICS.md) */
-enum { G_AC_LIGHT, G_FLASH, G_GLOW, G_SHADOW, G_CONTRAIL, G_LAND, G_BDUST, G_SMOKE, G_SPLASH, G_COUNT };
+enum { G_AC_LIGHT, G_FLASH, G_GLOW, G_SHADOW, G_CONTRAIL, G_LAND, G_BDUST, G_SMOKE, G_SPLASH, G_INTRO, G_COUNT };
 #ifndef ACR_GEN2
 #define ACR_GEN2 0
 #endif
@@ -217,6 +220,7 @@ static void change(settings_ui *ui, int dir) {
         case G_BDUST: s->boost_dust = !s->boost_dust; break;
         case G_SMOKE: s->damage_smoke = !s->damage_smoke; break;
         case G_SPLASH: s->splashes = !s->splashes; break;
+        case G_INTRO: s->fight_intro = !s->fight_intro; break;
         default: return;
         }
     } else {
@@ -253,6 +257,7 @@ int settings_input(settings_ui *ui, garage_action a) {
             g_settings.boost_dust = d.boost_dust;
             g_settings.damage_smoke = d.damage_smoke;
             g_settings.splashes = d.splashes;
+            g_settings.fight_intro = d.fight_intro;
         } else if (ui->page == 0) {
             g_settings.fullscreen = d.fullscreen; g_settings.window = d.window;
             g_settings.hud_wide = d.hud_wide; g_settings.smooth_anim = d.smooth_anim;
@@ -315,7 +320,7 @@ void settings_draw(settings_ui *ui, float hud_w, int elapsed_ms) {
                                                   "3D RESOLUTION", "ANTI-ALIASING", "FRAME RATE" };
     static const char *const k_audio[A_COUNT] = { "FIGHT SOUNDS", "MENU SOUNDS", "MUSIC" };
     static const char *const k_ai[I_ALL] = { "TEST OPPONENT" };
-    static const char *const k_gfx[G_COUNT] = { "AC LIGHTING", "FLASH LIGHTS", "GLOW", "SHADOWS", "CONTRAILS", "LANDING DUST", "BOOST DUST", "DAMAGE SMOKE", "WATER SPLASHES" };
+    static const char *const k_gfx[G_COUNT] = { "AC LIGHTING", "FLASH LIGHTS", "GLOW", "SHADOWS", "CONTRAILS", "LANDING DUST", "BOOST DUST", "DAMAGE SMOKE", "WATER SPLASHES", "FIGHT INTRO" };
     char line[64];
     for (int r = 0; r < n; ++r) {
         const float y = 56 + r * step;
@@ -342,6 +347,7 @@ void settings_draw(settings_ui *ui, float hud_w, int elapsed_ms) {
             case G_BDUST: value = g_settings.boost_dust ? "< ON >" : "< OFF >"; break;
             case G_SMOKE: value = g_settings.damage_smoke ? "< ON >" : "< OFF >"; break;
             case G_SPLASH: value = g_settings.splashes ? "< ON >" : "< OFF >"; break;
+            case G_INTRO: value = g_settings.fight_intro ? "< ON >" : "< OFF >"; break;
             default: value = ""; break;
             }
             acr_hud_text(lx + 220, y, value, sel ? 0xff : 0xe4, sel ? 0xec : 0xe0, sel ? 0xc8 : 0xd4);
@@ -409,6 +415,8 @@ void settings_draw(settings_ui *ui, float hud_w, int elapsed_ms) {
         acr_hud_text(lx + 16, fy, "ACS BELOW HALF AP TRAIL SMOKE.", HINT);
     if (ui->page == SETTINGS_PAGE_GRAPHICS && ui->cur == G_SPLASH)
         acr_hud_text(lx + 16, fy, "SPLASHES FROM STEPS AND SHOTS IN WATER.", HINT);
+    if (ui->page == SETTINGS_PAGE_GRAPHICS && ui->cur == G_INTRO)
+        acr_hud_text(lx + 16, fy, "ARENA AND VS: A SHORT INTRO BEFORE READY. A SKIPS.", HINT);
     if (ui->page == 0) hud_sample(hud_w * 0.5f - 125, 40 + 50 + n * step + 10);
     if (ui->page == 0 && ui->cur == V_HUD_COLOR)
         acr_hud_text(lx + 16, fy, "HUD COLOR: IN PLACE OF THE HUD'S GREEN. RED STAYS RED.", HINT);

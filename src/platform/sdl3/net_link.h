@@ -58,6 +58,7 @@ typedef struct net_setup {
     uint8_t paint[NET_PAINT];     /* this player's paint (hangar colours) */
     int build;                    /* this copy's build number (0 = a local build: not checked) */
     int lan_hidden;               /* host: don't answer LAN searches (NETWORK > HOST > SHOW ON LAN off) */
+    int intro;                    /* host: the pre-fight intro on (GRAPHICS > FIGHT INTRO; both PCs play the host's) */
 } net_setup;
 
 typedef struct net_match_info {
@@ -70,6 +71,7 @@ typedef struct net_match_info {
     uint8_t paint[2][NET_PAINT];  /* each player's paint, so both PCs draw both ACs alike */
     uint32_t seed;
     int local;                    /* our player: 0 or 1 */
+    int intro;                    /* the host's FIGHT INTRO: VS fights start with the intro (rules.intro_ms) */
 } net_match_info;
 
 /* Opens the socket. NULL with a message in err on failure. */

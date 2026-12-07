@@ -58,7 +58,7 @@ struct net_link {
     char name[NET_NAME + 1], pilot[NET_NAME + 1];
     uint8_t paint[NET_PAINT];
     int build;
-    int stage, delay, port_shown, coop_ai, ai_preset, rogue;
+    int stage, delay, port_shown, coop_ai, ai_preset, rogue, intro;
     char join[256];
     uint64_t start_ms, last_send_ms, last_rx_ms, last_ping_ms, last_beacon_ms;
     int got_match;               /* guest: the host's match packets have started */
@@ -342,6 +342,7 @@ net_link *net_link_open(const net_setup *s, char *err, int err_size) {
     l->delay = s->delay;
     l->coop_ai = s->coop_ai < 0 ? 0 : s->coop_ai > 2 ? 2 : s->coop_ai;
     l->ai_preset = s->ai_preset;
+    l->intro = s->intro != 0;
     l->port_shown = s->port;
     l->lag_ms = s->lag_ms; l->jitter_ms = s->jitter_ms; l->loss_pct = s->loss_pct;
     l->rng = (uint32_t)SDL_GetTicksNS() | 1u;
@@ -479,6 +480,7 @@ static void send_welcome(net_link *l, uint64_t now_ms) {
     b[n++] = (uint8_t)l->info.rogue;
     for (int p = 0; p < 2; ++p) { memcpy(b + n, l->info.pilot[p], NET_NAME); n += NET_NAME; }
     for (int p = 0; p < 2; ++p) { memcpy(b + n, l->info.paint[p], NET_PAINT); n += NET_PAINT; }
+    b[n++] = (uint8_t)l->info.intro;   /* 2026-12-07: the host's FIGHT INTRO (read when present) */
     send_to(l, &l->peer, b, n, now_ms);
 }
 
@@ -530,6 +532,7 @@ int net_link_connect(net_link *l, uint64_t now_ms, net_match_info *info, char *s
             l->info.coop_ai = l->coop_ai;
             l->info.ai_preset = l->ai_preset;
             l->info.rogue = l->rogue;
+            l->info.intro = l->intro;
             SDL_strlcpy(l->info.pilot[0], l->pilot, sizeof l->info.pilot[0]);
             l->info.seed = (uint32_t)(SDL_GetTicksNS() * 2654435761u) | 1u;
         }
@@ -635,6 +638,7 @@ int net_link_connect(net_link *l, uint64_t now_ms, net_match_info *info, char *s
                 l->info.rogue = b[n++] != 0;
                 for (int p = 0; p < 2; ++p) { memcpy(l->info.pilot[p], b + n, NET_NAME); l->info.pilot[p][NET_NAME] = 0; n += NET_NAME; }
                 for (int p = 0; p < 2; ++p) { memcpy(l->info.paint[p], b + n, NET_PAINT); n += NET_PAINT; }
+                l->info.intro = len > n ? b[n] != 0 : 0;   /* the host's FIGHT INTRO */
                 l->info.local = 1;
                 if (l->info.stage && net_stage_check(l->import_dir, l->info.stage) != stage_hash) {
                     send_simple(l, &l->peer, H_REFUSE, R_STAGE, now_ms);

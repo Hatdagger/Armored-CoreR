@@ -1,0 +1,62 @@
+/* The pre-fight intro (SYSTEM > SETTINGS > GRAPHICS > FIGHT INTRO,
+ * docs/FIGHT-INTRO.md): before READY, a slow fly-over of the stage with the
+ * match card, each AC up close with its name, then a wide shot from behind
+ * the player that READY eases down into the fight camera while the HUD
+ * fades in. Looks only: the fight's clock (acr_gen1_match live_ms below 0,
+ * rules.intro_ms) holds every control until GO, on both PCs online and on
+ * both halves of a split screen, and a skip (A) jumps everyone to READY.
+ *
+ * Shots, in ms since the intro started (ACR_GEN1_INTRO_MS long):
+ *   0     - 5000   a slow glide over the field between the ACs; the match card from 1200
+ *   5000  - 8500   this view's own AC, low and in front, drifting round it
+ *   8500  - 12000  the AC it faces, the same way mirrored
+ *   12000 - 14000  wide from high behind the own AC, sinking toward the fight camera
+ * READY (ACR_GEN1_READY_MS) then blends from wherever the intro stood (or
+ * was skipped) into the fight camera. Coordinates are the fight's drawn
+ * world (y up), as main.c's camera uses. */
+#ifndef FIGHT_INTRO_H
+#define FIGHT_INTRO_H
+
+#define FIGHT_INTRO_SHOT_OWN   5000.0f
+#define FIGHT_INTRO_SHOT_FOE   8500.0f
+#define FIGHT_INTRO_SHOT_WIDE 12000.0f
+
+typedef struct fight_intro_scene {
+    float own[3], foe[3];        /* the feet of this view's AC and of the AC it faces */
+    float own_yaw, foe_yaw;      /* facings (radians; forward is (sin, 0, cos)) */
+    /* Where the shots stand, picked by the caller so the stage doesn't block
+     * them (walls, pillars, ceilings): */
+    float fly_side;              /* the fly-over: which side of the two ACs it glides along (1 / -1) */
+    float fly_r;                 /* ... and how far out to that side, a scale (1 = the full way) */
+    float wide_ang;              /* the wide shot: radians round from straight behind the own AC */
+} fight_intro_scene;
+
+/* The eye and the point it looks at, t_ms into the intro. `follow` is a
+ * point the eye can be pulled back toward if a wall is in the way (the
+ * caller clips against the stage). */
+void fight_intro_camera(const fight_intro_scene *s, float t_ms, float eye[3], float look[3], float follow[3]);
+
+/* READY: from the intro's last eye / look to the fight camera's, k 0..1
+ * of the way (smoothed: slow out, slow in). The eye swings round `centre`
+ * (the own AC) rather than cutting straight across, so coming from a
+ * close-up in front of the AC (a skip) it goes round it, not through it. */
+void fight_intro_blend(const float centre[3], const float from_eye[3], const float from_look[3], const float to_eye[3],
+                       const float to_look[3], float k, float eye[3], float look[3]);
+
+/* 0..1 smoothed (slow at both ends). */
+float fight_intro_ease(float k);
+
+typedef struct fight_intro_card {
+    const char *mode;            /* e.g. "ARENA MATCH", "VERSUS" */
+    const char *stage;           /* the stage's name ("" none) */
+    const char *ac[2], *pilot[2];   /* [0] this view's side, [1] the side it faces ("" none) */
+    int online;                  /* the skip line says either player skips */
+} fight_intro_card;
+
+/* The intro's overlay on this view's HUD grid (hud_w x 480): thin bars top
+ * and bottom, the match card over the fly-over, the name plate on each
+ * close-up, and the skip line. Sized for a 4:3 CRT at 480 lines: nothing
+ * smaller than 12 HUD units, and long names shrink to fit the view. */
+void fight_intro_draw(float hud_w, float t_ms, const fight_intro_card *c);
+
+#endif

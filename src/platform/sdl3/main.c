@@ -75,6 +75,7 @@
 #include "music.h"
 #include "ambience.h"
 #include "battle_hud.h"
+#include "fight_intro.h"
 #include "hud_look.h"
 #include "battle_warn.h"
 #include "fx.h"
@@ -1105,6 +1106,35 @@ static void wb_nine_ball(int k, acr_gen1_fighter *f) {
 }
 static int32_t g_round_start_ms = 120000; /* a round's length (the Arena's timer can change it) */
 static int g_round_clock = 1;            /* 0 = no time limit (the Arena's NONE) */
+/* The pre-fight intro (GRAPHICS > FIGHT INTRO, fight_intro.h): the names
+ * its card and plates show, by fighter; g_intro_arm makes the next
+ * SETUP_FIGHTERS start the round that far before READY (offline; online
+ * the match's rules.intro_ms). Testing: ACR_NO_INTRO=1 turns it off. */
+static char g_intro_ac[ACR_GEN1_MAX_FIGHTERS][48], g_intro_pilot[ACR_GEN1_MAX_FIGHTERS][48];
+static const char *g_intro_mode = "";
+static int g_intro_arm;
+static int g_intro_had[2];   /* this view's round started with the intro: READY eases the camera and fades the HUD in */
+static float g_intro_eye[2][3], g_intro_look[2][3];   /* where the intro's camera stood last (READY eases from there) */
+static int intro_wanted(void) { return g_settings.fight_intro && !SDL_getenv("ACR_NO_INTRO"); }
+static void intro_name(int k, const char *ac, const char *pilot) {
+    if (k < 0 || k >= ACR_GEN1_MAX_FIGHTERS) return;
+    SDL_strlcpy(g_intro_ac[k], ac ? ac : "", sizeof g_intro_ac[k]);
+    SDL_strlcpy(g_intro_pilot[k], pilot ? pilot : "", sizeof g_intro_pilot[k]);
+}
+/* A menu fight's "AC / PILOT" (rogue_fight.name). */
+static void intro_name_pair(int k, const char *both) {
+    char ac[48];
+    SDL_strlcpy(ac, both ? both : "", sizeof ac);
+    char *cut = SDL_strstr(ac, " / ");
+    const char *pilot = cut ? cut + 3 : "";
+    char pl[48];
+    SDL_strlcpy(pl, pilot, sizeof pl);
+    if (cut) *cut = 0;
+    intro_name(k, ac, pl);
+}
+static void intro_clear_names(void) {
+    for (int k = 0; k < ACR_GEN1_MAX_FIGHTERS; ++k) intro_name(k, "", "");
+}
 /* The fight the menus set up (Rogue Arena's or the Arena's). */
 static const rogue_fight *menu_fight(void) {
     return g_rogue_fight == 5 ? ai_pilot_spar_fight() : g_rogue_fight == 3 ? missions_fight_info()
@@ -1362,6 +1392,12 @@ static void cam_push_out(const acr_gen1_stage *st, float eye[3], int32_t half, i
  * the line from the follow point to the spot stops at the first polygon
  * (0x80074FA4), then the eye's box (60 across, 100 up and down) is pushed
  * out. Render coords. */
+/* How far from a toward b (render coords) the stage leaves clear: 0..1024 (1024 all the way). */
+static int32_t intro_clear(const acr_gen1_stage *st, const float a[3], const float b[3]) {
+    const int32_t p[3] = { (int32_t)a[0], (int32_t)-a[1], (int32_t)a[2] }, q[3] = { (int32_t)b[0], (int32_t)-b[1], (int32_t)b[2] };
+    int32_t t;
+    return acr_gen1_stage_segment(st, p, q, &t) ? t : 1024;
+}
 static void cam_clip(const acr_gen1_stage *st, const float follow[3], float eye[3]) {
     const int32_t a[3] = { (int32_t)follow[0], (int32_t)-follow[1], (int32_t)follow[2] },
                   b[3] = { (int32_t)eye[0], (int32_t)-eye[1], (int32_t)eye[2] };
@@ -2737,6 +2773,7 @@ static net_link *net_open(const char *dir, const char *join, int online, int sta
     ns.online = online;
     ns.guest_port = g_net_guest_port;
     ns.lan_hidden = g_net_lan_hidden;
+    ns.intro = g_settings.fight_intro && !SDL_getenv("ACR_NO_INTRO");   /* GRAPHICS > FIGHT INTRO: the host's counts */
     g_net_host = ns.host;
     return net_link_open(&ns, err, err_size);
 }
@@ -3369,7 +3406,9 @@ int main(int argc, char **argv) {
         sfx_reset();                                                                      \
         for (int w_ = 0; w_ < ACR_GEN1_MAX_FIGHTERS; ++w_) battle_warn_reset(&g_warn[w_]);    \
         g_warn_beeps = g_warn_beeps2 = 0;                                                 \
-        round_ms = g_round_start_ms; round_over = 0; round_result = 0; ko_ms = 0; live_ms = 0; \
+        round_ms = g_round_start_ms; round_over = 0; round_result = 0; ko_ms = 0;        \
+        live_ms = g_intro_arm ? -ACR_GEN1_INTRO_MS : 0;   /* the intro (fight_intro.h) */   \
+        g_intro_arm = 0;                                                                  \
         for (int i_ = 0; i_ < 2; ++i_) {                                                  \
             const acr_gen1_ai_profile p_ = ai_profile(g_ai_mode);                         \
             acr_gen1_ai_init(&g_ai[i_], &p_, 0x1234u + (uint32_t)i_ * 977u + (uint32_t)(++g_ai_round) * 7919u); \
@@ -3428,6 +3467,14 @@ int main(int argc, char **argv) {
     int32_t round_ms = ROUND_MS, ko_ms = 0;
     int32_t live_ms = 0;   /* since the round started: READY, then GO (acr_gen1_match.h) */
     int round_over = 0, round_result = 0;
+    /* Testing aid: ACR_INTRO_TEST=1 starts the first fight (--test) with the
+     * pre-fight intro, to look at it without the menus. */
+    if (SDL_getenv("ACR_INTRO_TEST")) {
+        g_intro_arm = 1;
+        g_intro_mode = "AC TEST";
+        intro_name(0, g_hangar.ac_name, g_hangar.pilot_name);
+        intro_name(1, "TEST TARGET", "");
+    }
     SETUP_FIGHTERS();
     /* Netplay: the match as set up is every round's start; the rollback
      * session runs it from here. */
@@ -4787,6 +4834,11 @@ int main(int argc, char **argv) {
                 set_rate(&clock, def, g_tick_rate);
                 set_rate(&clock, def2, g_tick_rate);
                 if (g_split_coop) SPLIT_COOP_JOIN(af);
+                /* the intro (not for the rankings' headless fights) */
+                g_intro_arm = !rank_start_ && !g_rank && intro_wanted();
+                g_intro_mode = "ARENA MATCH";
+                intro_clear_names();
+                for (int k_ = 0; k_ < ACR_GEN1_MAX_FIGHTERS; ++k_) intro_name_pair(k_, af->name[k_]);
                 if (rank_start_) {   /* rankings: the models now, and every muzzle from the standing model (as online) */
                     refresh_model(0, dir, parts, ac_data[0].model);
                     refresh_model(1, dir, parts2, ac_data[1].model);
@@ -5217,6 +5269,11 @@ int main(int argc, char **argv) {
                 g_split_vs = 1;
                 set_rate(&clock, def, g_tick_rate);
                 set_rate(&clock, def2, g_tick_rate);
+                g_intro_arm = intro_wanted();   /* the intro (fight_intro.h) */
+                g_intro_mode = "VERSUS";
+                intro_clear_names();
+                intro_name(0, g_hangar.ac_name, g_hangar.pilot_name);
+                intro_name(1, g_hangar2.ac_name, g_hangar2.pilot_name);
                 SETUP_FIGHTERS();
                 prevs[0] = *P; prevs[1] = *T;
                 last = SDL_GetTicksNS();
@@ -5905,6 +5962,13 @@ int main(int argc, char **argv) {
                 rules.arena_half = g_stage_on ? 0 : ARENA;
                 rules.ai_half = g_stage_on ? g_stage.half : ARENA;
                 rules.ai_seed = net_info.seed;
+                if (arena_ && net_info.intro) {   /* the intro: Arena fights, the host's FIGHT INTRO */
+                    rules.intro_ms = ACR_GEN1_INTRO_MS;
+                    g_intro_mode = "ARENA MATCH";
+                    intro_clear_names();
+                    for (int k_ = 0; k_ < 2; ++k_) intro_name(k_, net_info.name[k_], net_info.pilot[k_]);
+                    for (int k_ = 2; k_ < battle.count; ++k_) intro_name_pair(k_, sf_->name[1]);
+                }
                 for (int k_ = 2; k_ < battle.count; ++k_) {
                     if (solo_ && k_ == 2) continue;
                     rules.ai_mask |= (uint8_t)(1u << k_);
@@ -6233,6 +6297,12 @@ int main(int argc, char **argv) {
                         rules.round_ms = ROUND_MS;
                         rules.next_round_ms = 5000;
                         rules.arena_half = g_stage_on ? 0 : ARENA;
+                        if (net_info.intro) {   /* the intro: the host's FIGHT INTRO, the first round */
+                            rules.intro_ms = ACR_GEN1_INTRO_MS;
+                            g_intro_mode = coop ? "ONLINE CO-OP" : "ONLINE VERSUS";
+                            intro_clear_names();
+                            for (int k_ = 0; k_ < 2; ++k_) intro_name(k_, net_info.name[k_], net_info.pilot[k_]);
+                        }
                         if (coop) {
                             rules.ai_half = g_stage_on ? g_stage.half : ARENA;
                             rules.ai_seed = net_info.seed;
@@ -6598,7 +6668,16 @@ int main(int argc, char **argv) {
             /* Two players: a two-minute round, decided as the VS engine
              * does: a knock-out settles 12 ticks after it (both down is a
              * draw); at time up the higher AP wins, equal AP is a draw. */
-            const int ready_ = !round_over && live_ms < ACR_GEN1_READY_MS;   /* READY: no controls, no clock */
+            /* The intro (fight_intro.h): either player's A (or blade / weapon
+             * switch) jumps to READY, as acr_gen1_match_step does online. */
+            if (!round_over && live_ms < 0 && live_ms >= -ACR_GEN1_INTRO_MS + ACR_GEN1_INTRO_SKIP_MS)
+                for (int k = 0; k < 2; ++k)
+                    if ((k == 0 || two_players) && (in2[k].boost_tapped || blade_pressed[k] || switch_pressed[k])) live_ms = 0;
+            /* Testing aid: ACR_INTRO_AT=ms holds the intro at that moment (pictures of one
+             * shot); past ACR_GEN1_INTRO_MS it holds READY that far in (its camera ease). */
+            if (!round_over && live_ms < ACR_GEN1_READY_MS && SDL_getenv("ACR_INTRO_AT"))
+                live_ms = -ACR_GEN1_INTRO_MS + SDL_atoi(SDL_getenv("ACR_INTRO_AT")) - battle.step_ms;
+            const int ready_ = !round_over && live_ms < ACR_GEN1_READY_MS;   /* READY (and the intro): no controls, no clock */
             if (!round_over && live_ms < ACR_GEN1_READY_MS + ACR_GEN1_GO_MS) live_ms += battle.step_ms;
             if (round_over || ready_) {
                 /* Round over: the game keeps running with every pilot's
@@ -6649,12 +6728,12 @@ int main(int argc, char **argv) {
             for (int k = 0; k < 2; ++k) {
                 const int by_ai = g_ai_mode && ((k == 1 && !two_players) || (k == 0 && g_autopilot)) &&
                                   k < acr_gen1_battle_fighters(&battle);   /* a solo mission has no fighter 1 */
-                if (!by_ai) continue;
+                if (!by_ai || live_ms < 0) continue;   /* (not during the intro: its opening starts at READY, as before) */
                 acr_gen1_ai_step(&g_ai[k], &battle, k, g_stage_on ? g_stage.half : ARENA, &in2[k], &act[k]);
                 g_in[k] = in2[k];
             }
             /* Rogue Arena co-op on this PC: the pair flies itself. */
-            for (int k = 2; (g_rogue_fight == 4 || g_split_coop) && k < acr_gen1_battle_fighters(&battle); ++k) {
+            for (int k = 2; (g_rogue_fight == 4 || g_split_coop) && live_ms >= 0 && k < acr_gen1_battle_fighters(&battle); ++k) {
                 acr_gen1_ai_step(&g_ai[k], &battle, k, g_stage_on ? g_stage.half : ARENA, &in2[k], &act[k]);
                 g_in[k] = in2[k];
             }
@@ -7146,6 +7225,81 @@ int main(int argc, char **argv) {
                     look[0] = px; look[1] = py + pivot; look[2] = pz;
                     for (int c = 0; c < 3; ++c) sky_eye[c] = eye[c];
                 }
+                /* The pre-fight intro (fight_intro.h): its shots until READY;
+                 * then READY eases from where it stood (or was skipped) into
+                 * the fight camera just worked out. */
+                {
+                    const int iv_ = view & 1;
+                    const float lt_ = (float)live_ms + (!g_paused ? a * (float)battle.step_ms : 0.0f);
+                    if (!round_over && live_ms < 0) {
+                        fight_intro_scene sc_;
+                        sc_.own[0] = px; sc_.own[1] = py; sc_.own[2] = pz;
+                        sc_.own_yaw = yaw;
+                        sc_.foe[0] = (tprev.sx + (T->sx - tprev.sx) * a) / 64.0f;
+                        sc_.foe[1] = -(tprev.sy + (T->sy - tprev.sy) * a) / 64.0f;
+                        sc_.foe[2] = (tprev.sz + (T->sz - tprev.sz) * a) / 64.0f;
+                        sc_.foe_yaw = (float)T->syaw * (6.2831853f / 4096.0f);
+                        /* Where the shots stand: picked once an intro, where the stage leaves
+                         * them a clear view (walls, pillars, ceilings). */
+                        static struct { int ok; float fly_side, fly_r, wide_ang; } pick_[2];
+                        if (!g_intro_had[iv_]) pick_[iv_].ok = 0;
+                        if (!pick_[iv_].ok) {
+                            pick_[iv_].ok = 1;
+                            pick_[iv_].fly_side = 1; pick_[iv_].fly_r = 1; pick_[iv_].wide_ang = 0;
+                            if (g_stage_on) {
+                                const acr_gen1_stage *cs_ = &g_stage.collision;
+                                static const float rs_[4] = { 1.0f, 0.6f, 0.3f, 0.0f };
+                                int32_t best_ = -1;
+                                for (int ri_ = 0; ri_ < 4 && best_ < 1024; ++ri_)
+                                    for (int ai_ = 0; ai_ < 2 && best_ < 1024; ++ai_) {
+                                        sc_.fly_side = ai_ ? -1.0f : 1.0f; sc_.fly_r = rs_[ri_]; sc_.wide_ang = 0;
+                                        int32_t worst_ = 1024;
+                                        float was_[3] = { 0, 0, 0 };
+                                        for (int ki_ = 0; ki_ < 6; ++ki_) {   /* its sight line, and its path */
+                                            float e_[3], l_[3], f_[3];
+                                            fight_intro_camera(&sc_, (float)ki_ * 990.0f, e_, l_, f_);
+                                            int32_t c_ = intro_clear(cs_, l_, e_);
+                                            if (ki_ && intro_clear(cs_, was_, e_) < 1024) c_ = 0;
+                                            if (c_ < worst_) worst_ = c_;
+                                            for (int c = 0; c < 3; ++c) was_[c] = e_[c];
+                                        }
+                                        if (worst_ > best_) { best_ = worst_; pick_[iv_].fly_side = sc_.fly_side; pick_[iv_].fly_r = sc_.fly_r; }
+                                    }
+                                static const float wa_[7] = { 0.0f, 0.5f, -0.5f, 1.0f, -1.0f, 1.5f, -1.5f };
+                                best_ = -1;
+                                for (int wi_ = 0; wi_ < 7 && best_ < 1024; ++wi_) {
+                                    sc_.fly_side = pick_[iv_].fly_side; sc_.fly_r = pick_[iv_].fly_r; sc_.wide_ang = wa_[wi_];
+                                    float e_[3], l_[3], f_[3];
+                                    fight_intro_camera(&sc_, FIGHT_INTRO_SHOT_WIDE, e_, l_, f_);
+                                    const int32_t c_ = intro_clear(cs_, f_, e_);
+                                    if (c_ > best_) { best_ = c_; pick_[iv_].wide_ang = wa_[wi_]; }
+                                }
+                            }
+                        }
+                        sc_.fly_side = pick_[iv_].fly_side; sc_.fly_r = pick_[iv_].fly_r; sc_.wide_ang = pick_[iv_].wide_ang;
+                        float fol_[3];
+                        fight_intro_camera(&sc_, lt_ + (float)ACR_GEN1_INTRO_MS, eye, look, fol_);
+                        if (g_stage_on) {
+                            const acr_gen1_stage *cs_ = &g_stage.collision;
+                            cam_clip(cs_, fol_, eye);
+                            cam_push_out(cs_, eye, 60, 60);
+                            int32_t fy_, cy_;
+                            if (acr_gen1_stage_ceiling(cs_, (int32_t)eye[0], (int32_t)eye[2], (int32_t)-fol_[1], &cy_) &&
+                                eye[1] > (float)-cy_ - 120.0f)
+                                eye[1] = (float)-cy_ - 120.0f;   /* under a roof */
+                            if (acr_gen1_stage_floor(cs_, (int32_t)eye[0], (int32_t)eye[2], (int32_t)-fol_[1], &fy_) &&
+                                eye[1] < (float)-fy_ + 40.0f)
+                                eye[1] = (float)-fy_ + 40.0f;
+                        } else if (eye[1] < 40.0f) eye[1] = 40.0f;
+                        for (int c = 0; c < 3; ++c) { g_intro_eye[iv_][c] = eye[c]; g_intro_look[iv_][c] = look[c]; sky_eye[c] = eye[c]; }
+                        g_intro_had[iv_] = 1;
+                    } else if (g_intro_had[iv_] && !round_over && live_ms < ACR_GEN1_READY_MS) {
+                        const float to_e_[3] = { eye[0], eye[1], eye[2] }, to_l_[3] = { look[0], look[1], look[2] };
+                        const float c_[3] = { px, py, pz };
+                        fight_intro_blend(c_, g_intro_eye[iv_], g_intro_look[iv_], to_e_, to_l_, lt_ / (float)ACR_GEN1_READY_MS, eye, look);
+                        for (int c = 0; c < 3; ++c) sky_eye[c] = eye[c];
+                    } else g_intro_had[iv_] = 0;
+                }
             }
             const float fwd[3] = { look[0] - eye[0], look[1] - eye[1], look[2] - eye[2] };
             const float up[3] = { 0, 1, 0 };
@@ -7305,6 +7459,11 @@ int main(int argc, char **argv) {
         /* HUD, on a 480-high grid as wide as this view's shape. */
         g_vw = acr_render_hud(vx, vy, vpw, ph);
         g_vh = 480.0f;
+        /* The intro (fight_intro.h): no HUD during its shots; READY fades it in. */
+        const int intro_now_ = !round_over && live_ms < 0;
+        const float intro_t_ = (float)live_ms + (!g_paused ? a * (float)battle.step_ms : 0.0f);
+        if (intro_now_) acr_hud_fade(0.0f);
+        else if (g_intro_had[view & 1]) acr_hud_fade(fight_intro_ease(intro_t_ / (float)ACR_GEN1_READY_MS));
         const float rc_y = two_players ? 130.0f : g_vh - 80.0f;   /* right-hand column of the test readouts */
         const acr_gen1_stats *st = &ac_data[view].def.stats;
         {
@@ -7595,8 +7754,20 @@ int main(int argc, char **argv) {
                 hs.time_ms = (two_players || g_ai_mode) && g_round_clock ? (int)round_ms : -1;
                 battle_hud_draw(&hs, g_vw, g_hud_frame);
             }
-            /* The round's start: READY while the controls are held, then GO. */
-            if (!round_over && live_ms < ACR_GEN1_READY_MS + ACR_GEN1_GO_MS)
+            acr_hud_fade(1.0f);   /* (the intro's fade: not the words over it) */
+            /* The round's start: READY while the controls are held, then GO;
+             * before them, the intro's card, names and skip line. */
+            if (intro_now_) {
+                const int fo_ = tgi >= 0 && tgi < ACR_GEN1_MAX_FIGHTERS ? tgi : 1 - view;
+                const int ow_ = view >= 0 && view < ACR_GEN1_MAX_FIGHTERS ? view : 0;
+                fight_intro_card ic_;
+                ic_.mode = g_intro_mode;
+                ic_.stage = g_stage_on ? g_stage.name : "";
+                ic_.ac[0] = g_intro_ac[ow_]; ic_.pilot[0] = g_intro_pilot[ow_];
+                ic_.ac[1] = g_intro_ac[fo_]; ic_.pilot[1] = g_intro_pilot[fo_];
+                ic_.online = g_net || two_players;
+                fight_intro_draw(g_vw, intro_t_ + (float)ACR_GEN1_INTRO_MS, &ic_);
+            } else if (!round_over && live_ms < ACR_GEN1_READY_MS + ACR_GEN1_GO_MS)
                 battle_hud_start_word(g_vw, g_hud_frame, live_ms < ACR_GEN1_READY_MS);
             /* Round over: each player's own result in their own view. */
             if (round_over) {

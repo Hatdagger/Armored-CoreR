@@ -23,6 +23,7 @@ void acr_gen1_match_init(acr_gen1_match *m, const acr_gen1_battle *start, const 
     m->b.tick_phase = 0;
     m->round_ms = r->round_ms;
     m->round = 1;
+    m->live_ms = r->intro_ms > 0 ? -r->intro_ms : 0;   /* the intro: the first round only */
     acr_gen1_battle_retarget(&m->b);
     start_ai(m, r);
 }
@@ -73,8 +74,14 @@ void acr_gen1_match_step(acr_gen1_match *m, const acr_gen1_battle *start, const 
         floor_walls(m, r->arena_half);
         return;
     }
+    if (m->live_ms < 0 && m->live_ms >= -r->intro_ms + ACR_GEN1_INTRO_SKIP_MS) {
+        /* The intro: any player's skip jumps everyone to READY (the same
+         * step on both PCs, as it comes from the shared controls). */
+        for (int k = 0; k < n && k < 2; ++k)
+            if (!(r->ai_mask >> k & 1) && acr_gen1_intro_skip(&in[k], &act[k])) { m->live_ms = 0; break; }
+    }
     if (m->live_ms < ACR_GEN1_READY_MS) {
-        /* READY: the world runs, nobody's controls (AI included), no clock. */
+        /* READY (and the intro before it): the world runs, nobody's controls (AI included), no clock. */
         m->live_ms += step;
         static const acr_gen1_input no_in[ACR_GEN1_MAX_FIGHTERS] = { { 0 } };
         static const acr_gen1_actions no_act[ACR_GEN1_MAX_FIGHTERS] = { { 0 } };

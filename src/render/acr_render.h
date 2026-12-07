@@ -62,6 +62,10 @@ void acr_render_sky(const acr_vtx *v, int count, uint32_t texture, const float e
 /* HUD over a pixel rectangle; returns the HUD grid width for that rectangle
  * (the height is always 480). */
 float acr_render_hud(int x, int y, int w, int h);
+/* Everything drawn on the HUD from here on see-through by f (0 hidden .. 1
+ * as drawn), until the next acr_render_hud / acr_render_view3d /
+ * acr_render_begin, which put it back to 1 (the fight intro's HUD fade-in). */
+void  acr_hud_fade(float f);
 void  acr_hud_rect(float x, float y, float w, float h, uint8_t r, uint8_t g, uint8_t b, uint8_t a, int filled);
 void  acr_hud_line(float x0, float y0, float x1, float y1, uint8_t r, uint8_t g, uint8_t b, uint8_t a);
 /* A line in the PS1's additive blend (screen + colour), `width` HUD units
