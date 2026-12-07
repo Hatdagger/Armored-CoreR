@@ -11,8 +11,9 @@ Survey and ranking: owner approved four upgrades on 2026-12-07, built in this or
 | --- | --- | --- | --- |
 | AC LIGHTING | CLASSIC (standard), DISC | DISC lights each AC with the light set of the stage area it stands in, as the disc's AC draw does. CLASSIC is one fixed light everywhere. | CPU only, the same work as before: none on tablets |
 | FLASH LIGHTS | OFF (standard), ON | Muzzle flashes, hits, fireballs, flares, energy glows and explosions light up the ACs near them for as long as they burn. | CPU only: one pass over the effects a view, a few sums an AC; nothing on tablets |
+| GLOW | OFF (standard), ON | A soft halo round flashes, fireballs, explosions, energy shots, rifle blobs and boost flames. Not on the disc. | A few more see-through squares round each effect: small, but it is extra filling, so tablets pay a little during busy moments |
 
-`settings.toml`: `ac_lighting` (0/1), `flash_lights` (0/1).
+`settings.toml`: `ac_lighting` (0/1), `flash_lights` (0/1), `glow` (0/1).
 
 ## AC LIGHTING
 
@@ -62,3 +63,24 @@ shells in flight (shell table +4 strength 1,600, +9 colour fac896). The falloff 
 and is unchanged otherwise.
 
 **Way back.** See docs/CHANGELOG.md, 2026-12-07 "FLASH LIGHTS".
+
+## GLOW
+
+**Not on the disc**: an addition. A full-screen bloom (blurring the bright parts of the picture) would need
+shaders the desktop back end (OpenGL 2.1, fixed function) doesn't use and a full-screen pass every frame, which
+tablets can't spare; it would also soften the stage and the HUD's 3D marks. So the glow is drawn per effect.
+
+**How.** `fx.c` `draw_halos`, the last thing `fx_draw` draws, when `fx_set_glow(1)` (`main.c` passes the row each
+frame): one 64 x 64 white falloff texture of our own (`halo_tex`, not the disc's pictures), tinted and added
+(no depth writes, no fog), one batch:
+- each of the 16 strongest `fx_lights` (flashes, fireballs, flares, energy glows, explosion spheres): 0.4 x the
+  light's reach across, 40 % of its colour;
+- energy shots and glowing billboards (the disc's look, or ENERGY / BLOB by type): 7 x the shot's width across
+  (120-600), 30 % of its colour;
+- boost flames: 130 across at each nozzle, 16 % of the flame colour (more washed the AC out from behind).
+Kept faint so shots, ACs and the HUD stay easy to read at 480 lines.
+
+**Checked.** Headless Dark Warehouse fight, 40 frames with the row on and off: halos round fireballs and shots,
+the AC behind its boost flames keeps its colour.
+
+**Way back.** See docs/CHANGELOG.md, 2026-12-07 "GLOW".

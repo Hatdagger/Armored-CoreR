@@ -2129,6 +2129,78 @@ static int shot_has_model(int k, const acr_gen1_shot *s) {
     return mesh_of(shot_model(k, s, &scale), &n) != NULL;
 }
 
+/* GLOW (SETTINGS > GRAPHICS, 2026-12-07; docs/GRAPHICS.md): a soft halo
+ * added round each glowing effect, not on the disc. One white falloff
+ * texture of our own, tinted per halo, so it never depends on the
+ * disc's pictures; drawn last of the glows, one batch. Kept faint (at most
+ * about 40 % of the effect's colour) so shots and ACs stay easy to read. */
+static int g_glow;
+static uint32_t g_halo_tex;
+void fx_set_glow(int on) { g_glow = on; }
+static uint32_t halo_tex(void) {
+    if (g_halo_tex) return g_halo_tex;
+    static uint8_t px[64 * 64 * 4];
+    for (int y = 0; y < 64; ++y)
+        for (int x = 0; x < 64; ++x) {
+            const float dx = (x + 0.5f - 32.0f) / 32.0f, dy = (y + 0.5f - 32.0f) / 32.0f;
+            float a = 1.0f - sqrtf(dx * dx + dy * dy);
+            a = a < 0.0f ? 0.0f : a * a;
+            uint8_t *o = &px[(y * 64 + x) * 4];
+            o[0] = o[1] = o[2] = 255; o[3] = (uint8_t)(255.0f * a);
+        }
+    g_halo_tex = acr_render_texture(px, 64, 64, 0);
+    return g_halo_tex;
+}
+static void halo(const float p[3], float size, const float right[3], const float up[3], float r, float g, float b) {
+    const float h = size * 0.5f;
+    const float c[4][3] = {
+        { p[0] - right[0] * h + up[0] * h, p[1] - right[1] * h + up[1] * h, p[2] - right[2] * h + up[2] * h },
+        { p[0] + right[0] * h + up[0] * h, p[1] + right[1] * h + up[1] * h, p[2] + right[2] * h + up[2] * h },
+        { p[0] + right[0] * h - up[0] * h, p[1] + right[1] * h - up[1] * h, p[2] + right[2] * h - up[2] * h },
+        { p[0] - right[0] * h - up[0] * h, p[1] - right[1] * h - up[1] * h, p[2] - right[2] * h - up[2] * h },
+    };
+    const float m = 255.0f;
+    quad(c, 0, 0, 1, 1, (uint8_t)SDL_clamp(r * m, 0, 255), (uint8_t)SDL_clamp(g * m, 0, 255),
+         (uint8_t)SDL_clamp(b * m, 0, 255), 255);
+}
+static void draw_halos(const acr_gen1_battle *b, const float right[3], const float up[3]) {
+    if (!g_glow) return;
+    const uint32_t tex = halo_tex();
+    g_n = 0;
+    fx_light l[FX_LIGHTS_MAX];
+    const int n = fx_lights(l, FX_LIGHTS_MAX);
+    for (int i = 0; i < n; ++i)   /* flashes, fireballs, flares, explosions */
+        halo(l[i].p, l[i].radius * 0.4f, right, up, l[i].rgb[0] * 0.4f, l[i].rgb[1] * 0.4f, l[i].rgb[2] * 0.4f);
+    for (int k = 0; k < ACR_GEN1_MAX_SHOTS; ++k) {   /* shots in flight: energy shots and glowing blobs */
+        const acr_gen1_shot *sh = &b->shot[k];
+        if (!sh->active || sh->missile || !g_seen[k].on) continue;
+        const fx_look *fl = g_seen[k].fl;
+        const look *lk = g_seen[k].look;
+        float rgb[3], w;
+        if (fl && fl->family >= 0) {   /* the disc's look: energy streaks and billboards */
+            if (fl->family != FX_FAM_ENERGY && fl->family != FX_FAM_BILLBOARD) continue;
+            const int tinted = fl->tint[0] | fl->tint[1] | fl->tint[2];
+            const atlas_ent *a = fl->sprite < FX_ATLAS ? &g_atlas[fl->sprite] : NULL;
+            for (int c = 0; c < 3; ++c) rgb[c] = (tinted ? ps1(fl->tint[c]) : a && a->ok ? ps1((&a->r)[c]) : 200) / 255.0f;
+            w = fl->width > 0 ? (float)fl->width : 26.0f;
+        } else if (lk && (g_seen[k].energy || lk->look == LOOK_ENERGY || lk->look == LOOK_BLOB)) {
+            rgb[0] = lk->r / 255.0f; rgb[1] = lk->g / 255.0f; rgb[2] = lk->b / 255.0f;
+            w = lk->width > 0 ? lk->width : 26.0f;
+        } else continue;
+        float p[3];
+        shot_pos(sh, p);
+        halo(p, SDL_clamp(w * 7.0f, 120.0f, 600.0f), right, up, rgb[0] * 0.3f, rgb[1] * 0.3f, rgb[2] * 0.3f);
+    }
+    for (int k = 0; k < ACR_GEN1_MAX_FIGHTERS; ++k) {   /* boost flames */
+        if (!g_boosting[k] || !g_rig_ok[k]) continue;
+        const fx_rig *r = &g_rig[k];
+        for (int q = 0; q < r->nozzles && q < 4; ++q)
+            halo(r->nozzle[q], 130.0f, right, up, r->flame[0] / 255.0f * 0.16f, r->flame[1] / 255.0f * 0.16f,
+                 r->flame[2] / 255.0f * 0.16f);
+    }
+    flush_tex(tex, B_ADD);
+}
+
 void fx_draw(const acr_gen1_battle *b, const float eye[3], const float fwd[3]) {
     draw_shadows(b);
     float f[3] = { fwd[0], fwd[1], fwd[2] }, right[3], up[3];
@@ -2430,4 +2502,5 @@ void fx_draw(const acr_gen1_battle *b, const float eye[3], const float fwd[3]) {
         billboard(r.blade_tip, 46.0f * flick, 0, right, up, SH_GLOW, all, bw[0], bw[1], bw[2], (uint8_t)(230 * g));
     }
     flush(SH_GLOW, B_ADD);
+    draw_halos(b, right, up);   /* GLOW: ON */
 }
