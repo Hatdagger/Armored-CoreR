@@ -743,11 +743,16 @@ static void rig_of(const acr_gen1_battle *b, int k, fx_rig *r) {
 
 /* A boost lighting: a hot flash at each nozzle, and dust off the floor
  * when it starts on the ground. */
-static void boost_ignite(const fx_rig *r, int on_ground, const float feet[3]) {
+/* `fighter`: the hot flash at the nozzles rides along with that AC (user,
+ * 2026-12-07: it stayed where the boost lit while the AC shot away); the
+ * dust stays on the ground where it was kicked up. */
+static void boost_ignite(const fx_rig *r, int on_ground, const float feet[3], int fighter) {
+    g_follow = (uint8_t)(fighter + 1);
     for (int n = 0; n < r->nozzles; ++n) {
         part *f = spawn(SH_FLASH, 4, B_ADD, r->nozzle[n], 120, 30, 75, 255, 215, 150, 255);
         f->spin = rnd() * 6.283f;
     }
+    g_follow = 0;
     if (on_ground)
         for (int i = 0; i < 2; ++i) {
             const float q[3] = { feet[0] + r->back[0] * (40 + i * 40) + (rnd() - 0.5f) * 30, feet[1] + 15,
@@ -1280,7 +1285,7 @@ void fx_update(const acr_gen1_battle *b, uint64_t now_ns) {
                 float feet[3];
                 rig_of(b, k, &r);
                 ac_feet(b, k, feet);
-                boost_ignite(&r, b->f[k].ac.state != ACR_GEN1_AIR, feet);
+                boost_ignite(&r, b->f[k].ac.state != ACR_GEN1_AIR, feet, k);
             }
             g_boost_ms[k] = on ? (g_boosting[k] ? g_boost_ms[k] + dt : 0.0f) : 0.0f;
             g_boosting[k] = (uint8_t)on;

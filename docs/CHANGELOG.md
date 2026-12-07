@@ -2,6 +2,17 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-07: Boost ignition flash rides along with the AC
+
+**Why.** Owner: when a boost lights, its flash stays where it lit while the AC moves off. The hot flash at the
+nozzles (`fx.c` `boost_ignite`, from before the GRAPHICS settings) was spawned at a fixed spot. GLOW's halos and
+FLASH LIGHTS take their places from the same flash, so they lagged the same way.
+
+**Now.** `boost_ignite` spawns the nozzle flash as a part that follows its fighter (`g_follow`, as an AC's death
+blast already does): it moves with the AC for its 120 ms. The dust kicked up on the ground stays put.
+Checked: ctest 49/49; headless Green Silo fight frame by frame with every GRAPHICS row off and with every row on.
+
+**Way back.** Revert the PR (`git revert -m 1 <merge commit>`). No save, online or rules change.
 ## 2026-12-07: SHADOWS in the AC's shape (graphics upgrade 4 of 4)
 
 **Why.** Owner approved four optional graphics upgrades (docs/GRAPHICS.md). Last: shadows in each AC's own
