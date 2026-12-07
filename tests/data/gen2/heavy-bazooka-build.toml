@@ -13,6 +13,7 @@ shop_fcs       = 3521   # model 0, DOX-125
 shop_generator = 3545   # model 0, HOY-B1000
 shop_radiator  = 3561   # model 0, RRX-COT-1000
 shop_arm_r     = 3713   # model 514, ZWG-BZ/S55
+shop_back_r    = 3634   # model 695, EWC-GN44-AC
 
 # part_<slot> = [weight, energy drain] (record w0, w1)
 part_head      = [378, 702]
@@ -24,6 +25,7 @@ part_fcs       = [18, 24]
 part_generator = [398, 0]
 part_radiator  = [267, 135]
 part_arm_r     = [1010, 38]
+part_back_r    = [1033, 8]
 
 # Movement and energy (acr_gen2_compile.h)
 leg_type = 0          # legs w11 low byte: 0 humanoid, 1 reverse joint, 2 four legs, 3 caterpillar, 4 hover
@@ -62,9 +64,13 @@ generator_calorific = 3500  # generator w10
 
 # Its right-arm weapon as a Gen 1 hand part (parts/hand/gen2*, acr-import)
 hand_part = 53
+# Its laser blade and back units as Gen 1 parts (parts/blade|back/gen2-ai); -1 none
+blade_part = -1
+back_l_part = -1
+back_r_part = 94
 
 scale = 83.5      # AC2 units (metres) -> Gen 1 model units, the same for every Gen 2 AC
-height = 898     # model units, feet to top (Gen 1 world = a quarter)
-triangles = 3028
-textures = 12
+height = 909     # model units, feet to top (Gen 1 world = a quarter)
+triangles = 3274
+textures = 13
 animations = 76   # ac.glb, Gen 2 motion set

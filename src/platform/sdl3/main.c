@@ -890,6 +890,11 @@ static int g_gen2_link_ok, g_gen2_link_live, g_gen2_ob;
  * before step 2) the test AC's built-in numbers stand in. */
 static acr_gen2_acfile g_gen2_file;
 static int g_gen2_file_ok;
+/* [Gen2] An arena Raven's own computer pilot (roadmap step 3): its ai.toml,
+ * ACR's AI builder's sliders made by acr-import from the Raven's AI tables
+ * on the disc. GEN 2 TEST flies it in place of BALANCED. */
+static acr_gen1_ai_profile g_gen2_ai;
+static int g_gen2_ai_ok;
 
 static void gen2_link_ready(void) {
     if (g_gen2_link_ok) return;
@@ -898,6 +903,9 @@ static void gen2_link_ready(void) {
     if ((g_gen2 = gen2_ac_load(g_import_dir)) != NULL) {
         gen2_ac_gait(g_gen2, &gait);
         g_gen2_file_ok = acr_gen2_acfile_parse(gen2_ac_build_text(g_gen2), &g_gen2_file);
+        acr_gen1_ai_preset(&g_gen2_ai, ACR_GEN1_AI_BALANCED);   /* [Gen2] step 3: a Raven's own pilot */
+        g_gen2_ai.preset = ACR_GEN1_AI_CUSTOM;
+        g_gen2_ai_ok = gen2_ac_ai_text(g_gen2) && acr_gen1_ai_parse(&g_gen2_ai, gen2_ac_ai_text(g_gen2));
     }
     acr_gen2_link_init(&g_gen2_link, &acr_gen2_tuning_ac2, g_gen2_file_ok ? &g_gen2_file.build : &acr_gen2_test_build,
                        &gait);
@@ -917,22 +925,29 @@ static void gen2_pick_opponent(void) {
     g_gen2_link.synced = 0;
 }
 
-/* [Gen2] The Gen 2 opponent fights with its own build's weapon: its AC2
- * right-arm gun, which acr-import wrote as a Gen 1 hand part. It carries
- * nothing Gen 1 (no Gen 1 blade or back units). An import from before
- * step 2 keeps the copied Gen 1 parts. */
+/* [Gen2] The Gen 2 opponent fights with its own build's weapons: its AC2
+ * right-arm gun, laser blade and back units, which acr-import wrote as
+ * Gen 1 parts. It carries nothing Gen 1: a slot its build leaves empty (or
+ * an import from before those were written) stays empty. An import from
+ * before step 2 keeps the copied Gen 1 parts. */
 static void gen2_opponent_parts(const char *dir, int p[SLOT_COUNT]) {
     if (!GEN2_ON()) return;
     gen2_link_ready();
-    if (!g_gen2_file_ok || g_gen2_file.hand_part < 0) return;
+    if (!g_gen2_file_ok) return;
     acr_gen1_weapon w_;
     fx_look lk_;
-    if (!demo_part_weapon(dir, "hand", g_gen2_file.hand_part, &w_, &lk_)) {
+    /* [Gen2] step 3: an arena Raven may have no right-arm gun (weapon arms,
+     * back weapons only): its hand stays empty, its other weapons still fit */
+    if (g_gen2_file.hand_part >= 0 && !demo_part_weapon(dir, "hand", g_gen2_file.hand_part, &w_, &lk_)) {
         SDL_Log("gen 2: no hand part %d for %s (re-import the Armored Core 2 disc)", g_gen2_file.hand_part, g_gen2_file.name);
         return;
     }
-    p[SLOT_HAND] = g_gen2_file.hand_part;
-    p[SLOT_BLADE] = p[SLOT_BACK_L] = p[SLOT_BACK_R] = 255;
+    p[SLOT_HAND] = g_gen2_file.hand_part >= 0 ? g_gen2_file.hand_part : 255;
+    static const struct { int slot; const char *cat; } k_more[3] = {
+        { SLOT_BLADE, "blade" }, { SLOT_BACK_L, "back" }, { SLOT_BACK_R, "back" } };
+    const int more[3] = { g_gen2_file.blade_part, g_gen2_file.back_l_part, g_gen2_file.back_r_part };
+    for (int i = 0; i < 3; ++i)
+        p[k_more[i].slot] = more[i] >= 0 && demo_part_weapon(dir, k_more[i].cat, more[i], &w_, &lk_) ? more[i] : 255;
 }
 
 /* [Gen 2] The opponent's own AP, defence, stability and heat (acr_gen2_body.h). */
@@ -1310,6 +1325,14 @@ static int rank_round_over(int result, const acr_gen1_battle *b, int32_t time_le
 static acr_gen1_ai_profile g_ai_file_prof;
 static int g_ai_file_ok = 0;
 
+/* [Gen2] GEN 2 TEST against an arena Raven: its own pilot flies in
+ * BALANCED's place (BACK+UP still steps through the presets). */
+static int gen2_own_pilot(int mode) {
+    if (!ACR_GEN2 || !g_gen2_menu || mode != ACR_GEN1_AI_BALANCED || !GEN2_ON()) return 0;
+    gen2_link_ready();
+    return g_gen2_ai_ok;
+}
+
 static int ai_preset_of(const char *s) {
     for (int k = 1; k < ACR_GEN1_AI_PRESETS; ++k)
         if (!SDL_strcasecmp(s, acr_gen1_ai_preset_name(k))) return k;
@@ -1320,6 +1343,7 @@ static int ai_preset_of(const char *s) {
 /* The profile a mode flies: a preset, or the file's. */
 static acr_gen1_ai_profile ai_profile(int mode) {
     acr_gen1_ai_profile p;
+    if (gen2_own_pilot(mode)) return g_gen2_ai;   /* [Gen2] an arena Raven's own pilot */
     if (mode == AI_FROM_FILE && g_ai_file_ok) return g_ai_file_prof;
     if (mode == AI_ROGUE) return g_rogue_prof;
     acr_gen1_ai_preset(&p, mode > 0 && mode < ACR_GEN1_AI_PRESETS ? mode : ACR_GEN1_AI_BALANCED);
@@ -1489,6 +1513,7 @@ static int stage_ready(int id) { return g_stage.ok && g_stage_id == id && g_stag
  * Rogue Arena, netplay) load their own stage over g_stage; AC TEST goes back to
  * this one (2026-11-30: after a mission, AC TEST opened on the mission's map). */
 static int g_test_stage = -1;
+static int g_test_stage_gen1 = -1;   /* [Gen2] AC TEST's stage while GEN 2 TEST is on an AC2 arena */
 /* On a mission map (0-19), its mission units where the map's objects stand
  * (drawn only: their mission code isn't read yet). Loaded when first drawn. */
 static demo_units g_units = { .map = -1 };
@@ -4248,8 +4273,12 @@ int main(int argc, char **argv) {
                  * the open test floor -> Green Silo (ACR_STAGE's
                  * stage, if another, goes to the open floor next). A stage
                  * the import lacks is skipped. */
-                static const int k_cycle[] = { 27, 39, 11, 6 };
-                enum { CYCLE = (int)(sizeof k_cycle / sizeof k_cycle[0]) };
+                static const int k_cycle1[] = { 27, 39, 11, 6 };
+                /* [Gen2] GEN 2 TEST: Armored Core 2's eight arenas (AC2DATA.BIN 150-157) */
+                static const int k_cycle2[] = { 1150, 1151, 1152, 1153, 1154, 1155, 1156, 1157 };
+                const int gen2_cycle = ACR_GEN2 && g_gen2_menu;
+                const int *k_cycle = gen2_cycle ? k_cycle2 : k_cycle1;
+                const int CYCLE = gen2_cycle ? (int)SDL_arraysize(k_cycle2) : (int)SDL_arraysize(k_cycle1);
                 int want_id = -1, at = CYCLE;
                 if (!g_stage_on) { want_id = k_cycle[0]; at = 0; }
                 else
@@ -4294,7 +4323,7 @@ int main(int argc, char **argv) {
             if (controls_key_pressed(&e, CK_BLADE)) blade_pressed[0] = 1;
             int toggle_two = 0;
             if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && e.key.scancode == SDL_SCANCODE_F2) toggle_two = 1;
-            int cycle_rate = 0, cycle_slot = -1, toggle_plus = 0, cycle_who = 0;
+            int cycle_rate = 0, cycle_slot = -1, toggle_plus = 0, cycle_who = 0, gen2_step = 0;
             /* The blade and the weapon switch, as mapped (CONTROLS page);
              * a trigger can be one too. Which player's controller? */
             if (!back_held && controls_event_pad(&e)) {
@@ -4316,6 +4345,14 @@ int main(int argc, char **argv) {
                 if (btn == SDL_GAMEPAD_BUTTON_SOUTH && back_held) { toggle_plus = 1; back_combo = 1; }
                 if (btn == SDL_GAMEPAD_BUTTON_LEFT_SHOULDER && back_held) { toggle_two = 1; back_combo = 1; }
                 if (btn == SDL_GAMEPAD_BUTTON_RIGHT_STICK && back_held) { g_landing_anim = !g_landing_anim; back_combo = 1; }
+                /* [Gen2] GEN 2 TEST: BACK+RB / BACK+X = next / previous AC2 opponent
+                 * (the arena's Ravens after the test builds; from the garage those
+                 * combos change no parts there) */
+                if (ACR_GEN2 && g_gen2_menu && !two_players && back_held &&
+                    (btn == SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER || btn == SDL_GAMEPAD_BUTTON_WEST)) {
+                    gen2_step = btn == SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER ? 1 : -1;
+                    cycle_slot = -1;
+                }
                 const int pad_who = !two_players ? 0 : pads[1] ? (player_of(pads, e.gbutton.which, 0) == 1) : 1;
                 if (modern_of(pad_who) && !back_held) {   /* SP-MODERN: its own fixed layout */
                     if (btn == SDL_GAMEPAD_BUTTON_LEFT_SHOULDER) cruise_on[pad_who] = !cruise_on[pad_who];   /* boost toggle */
@@ -4357,6 +4394,23 @@ int main(int argc, char **argv) {
                 set_rate(&clock, def, g_tick_rate);
                 set_rate(&clock, def2, g_tick_rate);
                 last = SDL_GetTicksNS();
+            }
+            if (ACR_GEN2 && g_gen2_menu && !two_players && e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat &&
+                (e.key.scancode == SDL_SCANCODE_RIGHTBRACKET || e.key.scancode == SDL_SCANCODE_LEFTBRACKET))
+                gen2_step = e.key.scancode == SDL_SCANCODE_RIGHTBRACKET ? 1 : -1;   /* [Gen2] ] / [ */
+            if (gen2_step) {   /* [Gen2] GEN 2 TEST: the next AC2 opponent, a fresh round */
+                gen2_roster_load(dir);
+                const int n_ = gen2_roster_count() > 0 ? gen2_roster_count() : 1;
+                g_settings.gen2_opponent = (g_settings.gen2_opponent + gen2_step + n_) % n_;
+                settings_save();
+                gen2_pick_opponent();
+                memcpy(parts2, parts, sizeof parts2);
+                gen2_opponent_parts(dir, parts2);
+                demo_load(dir, parts2, &ac_data[1], err, sizeof err);
+                set_rate(&clock, def, g_tick_rate);
+                set_rate(&clock, def2, g_tick_rate);
+                last = SDL_GetTicksNS();
+                SETUP_FIGHTERS(); prevs[0] = *P; prevs[1] = *T;
             }
             /* From the garage, player 1's parts come from the garage only. */
             if (cycle_slot >= 0 && !(cycle_slot == SLOT_BOOSTER && pp[cycle_who][SLOT_LEGS] >= 27) &&
@@ -5575,6 +5629,7 @@ int main(int argc, char **argv) {
             if (gcmd == GC_GEN2_TEST || gcmd == GC_TEST) {   /* [Gen2] a new test fight: the last GEN 2 TEST's AI goes */
                 if (g_gen2_menu_ai) g_ai_mode = 0;
                 g_gen2_menu = g_gen2_menu_ai = 0;
+                if (g_test_stage >= 1000) g_test_stage = g_test_stage_gen1;   /* [Gen2] AC TEST: back on its own stage */
             }
             if (gcmd == GC_GEN2_TEST) {   /* [Gen2] GEN 2 TEST: AC TEST below, Gen 2 test AC forced on, AI flown */
                 char p_[1200];
@@ -5585,6 +5640,14 @@ int main(int argc, char **argv) {
                 } else {
                     g_gen2_menu = 1;
                     if (!g_ai_mode) { g_ai_mode = ACR_GEN1_AI_BALANCED; g_gen2_menu_ai = 1; }
+                    /* [Gen2] on Armored Core 2's first arena (BACK+LEFT / F7: the next);
+                     * an import from before the AC2 stages: AC TEST's own stage */
+                    SDL_snprintf(p_, sizeof p_, "%s/gen2/ac2/stages/150/stage.toml", dir);
+                    if (SDL_GetPathInfo(p_, NULL)) {
+                        g_test_stage_gen1 = g_test_stage;
+                        g_test_stage = 1150;
+                    } else
+                        garage_say(&gui, "NO AC2 ARENAS IN THIS IMPORT: RE-IMPORT THE ARMORED CORE 2 DISC FOR THEM.");
                     gcmd = GC_TEST;
                 }
             }
@@ -6849,6 +6912,13 @@ int main(int argc, char **argv) {
                 g_gen2_link_live = GEN2_ON() && !g_net && battle.f[1].ap > 0 && acr_gen1_battle_fighters(&battle) > 1;
                 if (g_gen2_link_live) {
                     gen2_link_ready();
+                    /* [Gen2] the AI flies fighter 1: it overboosts by itself */
+                    if (g_ai_mode && !two_players && !g_gen2_ob && battle.f[1].target <= 0) {
+                        const float dx_ = (float)(battle.f[0].ac.x - battle.f[1].ac.x),
+                                    dz_ = (float)(battle.f[0].ac.z - battle.f[1].ac.z);
+                        g_gen2_ob = acr_gen2_link_ai_overboost(&g_gen2_link, sqrtf(dx_ * dx_ + dz_ * dz_) / ACR_GEN2_SIM_PER_UNIT,
+                                                               in2[1].move > 0);
+                    }
                     gen2_in = acr_gen2_link_input(&in2[1], g_gen2_ob);
                     g_gen2_ob = 0;
                     in2[1].move = in2[1].turn = in2[1].strafe = 0;
@@ -7937,6 +8007,7 @@ int main(int argc, char **argv) {
             TEXT(20, 88, "BACK+A (H): HUMAN PLUS  (T): STEP RATE");
             TEXT(20, 100, "BACK+LB (F2): TWO PLAYERS  BACK+R3 (F3): LANDING PAUSE GUESS/ANIMATION");
             TEXT(20, 112, "BACK+UP (F4): OPPONENT STILL / AI PRESETS  BACK+DOWN (F6): AI VS AI (WATCH)");
+            if (ACR_GEN2 && g_gen2_menu) TEXT(20, 184, "BACK+RB / BACK+X ( ] / [ ): NEXT / PREVIOUS AC2 OPPONENT");
             if (ACR_GEN2) TEXT(20, 148, !GEN2_ON() ? "BACK+L3 (F10) OR SETTINGS > TEST OPPONENT: GEN 2 TEST AC"
                           : g_gen2 ? "BACK+L3 (F10): GEN 2 AC ON (AC2 MOVEMENT, ENERGY, AP, HITS, HEAT AND WEAPON)"
                                    : "BACK+L3 (F10): NO GEN 2 TEST AC MODEL (RE-IMPORT AN ARMORED CORE 2 DISC)");
@@ -7983,6 +8054,8 @@ int main(int argc, char **argv) {
         if (!two_players && g_ai_mode && g_rogue_fight != 3 && !battle.mission.map && !battle.mission.own && !round_over) {   /* not in missions */
             char who[64];
             if (g_rogue_fight) SDL_snprintf(who, sizeof who, "%s", menu_fight()->name[1]);
+            else if (gen2_own_pilot(g_ai_mode))   /* [Gen2] an arena Raven, its own pilot */
+                SDL_snprintf(who, sizeof who, "%s%s", g_autopilot ? "AI VS AI  " : "", gen2_roster_name(gen2_roster_selected()));
             else SDL_snprintf(who, sizeof who, "%sOPPONENT: AI %s", g_autopilot ? "AI VS AI  " : "",
                               g_ai_mode == AI_FROM_FILE ? "FROM FILE" : acr_gen1_ai_preset_name(g_ai_mode));
             battle_hud_text(full_w, g_hud_frame, 0, 160.0f - 2.0f * (float)SDL_strlen(who), 42, who, 0, 255, 200, 120);

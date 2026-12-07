@@ -108,6 +108,29 @@ int main(void)
         EXPECT(f.gen2_temp_limit == 5800000 && f.gen2_cool > 2900 && f.gen2_cool < 3000 && f.gen2_cool_over > 8800 && f.gen2_cool_over < 8900);
     }
 
+    {   /* the AI's overboost: lit far off on full energy, put out up close; the charge is never called off */
+        fresh(&l, &g1, 0);
+        run(&l, &g1, none, 60, 30);
+        const int32_t full = l.stats.boost_max;
+        l.ac.energy = full;
+        EXPECT(acr_gen2_link_ai_overboost(&l, 400.0f, 1));
+        EXPECT(!acr_gen2_link_ai_overboost(&l, 400.0f, 0));     /* not going forward */
+        EXPECT(!acr_gen2_link_ai_overboost(&l, 150.0f, 1));     /* close enough already */
+        l.ac.energy = full / 2;
+        EXPECT(!acr_gen2_link_ai_overboost(&l, 400.0f, 1));     /* not enough energy */
+        l.ac.energy = full;
+        acr_gen2_input ob = acr_gen2_link_input(&fwd, 1);
+        acr_gen2_link_step(&l, &g1, &ob, 60, NULL, 20000);
+        EXPECT(l.ac.ob_charge > 0);
+        EXPECT(!acr_gen2_link_ai_overboost(&l, 400.0f, 1));     /* charging: a press would cancel it */
+        run(&l, &g1, fwd, 60, ACR_GEN2_OB_CHARGE_FRAMES + 10);
+        EXPECT(l.ac.state == ACR_GEN2_ST_OVERBOOST);
+        EXPECT(!acr_gen2_link_ai_overboost(&l, 400.0f, 1));     /* on and still far: keep going */
+        EXPECT(acr_gen2_link_ai_overboost(&l, 50.0f, 1));       /* arrived: put it out */
+        l.ac.energy = full / 5;
+        EXPECT(acr_gen2_link_ai_overboost(&l, 400.0f, 1));      /* low energy: put it out */
+    }
+
     if (failures) { printf("%d failure(s)\n", failures); return 1; }
     printf("gen2 link: ok\n");
     return 0;

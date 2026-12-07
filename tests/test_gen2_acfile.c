@@ -65,6 +65,7 @@ int main(int argc, char **argv)
         CHECK(acr_gen2_acfile_parse(t, &f));
         CHECK(!strcmp(f.name, "TEST AC"));
         CHECK(f.hand_part == 40);   /* ZWG-RF/37 */
+        CHECK(f.blade_part == -1 && f.back_l_part == -1 && f.back_r_part == -1);   /* the test AC carries no more */
         CHECK(same_build(&f.build, &acr_gen2_test_build));
         const acr_gen2_armour *A = &acr_gen2_test_armour;
         CHECK(same_armour_part(&f.armour.head, &A->head) && same_armour_part(&f.armour.core, &A->core) &&
@@ -79,12 +80,30 @@ int main(int argc, char **argv)
         CHECK(s1.weight == A->total_weight);   /* the armour's weight is the compile's */
         free(t);
     }
+    {   /* [Gen2] step 3: an arena Raven on caterpillar legs has no booster and
+         * may have no right-arm weapon; it still reads as a whole build */
+        char *t = load(dir, "test-ac-build.toml");
+        if (t) {
+            char *b = strstr(t, "part_booster");
+            if (b) b[0] = '#';                        /* drop the booster line */
+            char *h = strstr(t, "hand_part = ");
+            if (h) memcpy(h, "hand_part = -1", 14);
+            acr_gen2_acfile f;
+            CHECK(acr_gen2_acfile_parse(t, &f));
+            CHECK(!f.build.booster.present);
+            CHECK(f.hand_part == -1);
+            free(t);
+        }
+    }
     {   /* an opponent: its own numbers, so its own movement and body */
         char *t = load(dir, "heavy-bazooka-build.toml");
         acr_gen2_acfile f;
         CHECK(acr_gen2_acfile_parse(t, &f));
         CHECK(!strcmp(f.name, "HEAVY BAZOOKA"));
         CHECK(f.hand_part == 53);   /* ZWG-BZ/S55: 40 + its place among the right-arm weapons */
+        /* EWC-GN44-AC on the right back: Gen 1 back part 80 + its place among the back units */
+        CHECK(f.back_r_part == 94 && f.back_l_part == -1 && f.blade_part == -1);
+        CHECK(f.build.back_r.present && f.build.back_r.weight == 1033 && !f.build.back_l.present);
         CHECK(f.build.head.weight == 378 && f.build.core.weight == 1322 && f.build.arm_r.weight == 1010);
         CHECK(f.build.boost_power == 21000 && f.build.energy_output == 13000 && f.build.max_weight == 6518);
         CHECK(f.armour.head.ap == 1012 && f.armour.legs.def_energy == 711);
@@ -106,7 +125,7 @@ int main(int argc, char **argv)
         acr_gen2_acfile f;
         CHECK(!acr_gen2_acfile_parse("name = \"X\"\npart_head = [1, 2]\n", &f));
         CHECK(!acr_gen2_acfile_parse(NULL, &f));
-        CHECK(f.hand_part == -1);
+        CHECK(f.hand_part == -1 && f.blade_part == -1 && f.back_l_part == -1 && f.back_r_part == -1);
     }
     {   /* the list */
         char *t = load(dir, "acs.toml");

@@ -214,7 +214,7 @@ static int build_faces(demo_stage *s, const char *obj, const char *mtl_text, con
     acr_mesh mesh;
     if (!acr_obj_parse(obj, &mtl, &mesh)) return 0;
     if (!mesh.tri_count) { acr_mesh_free(&mesh); return 0; }
-    for (int i = 0; i < mtl.count && s->batches + 2 <= 32; ++i) {
+    for (int i = 0; i < mtl.count && s->batches + 2 <= DEMO_STAGE_BATCHES; ++i) {
         if (!mtl.m[i].textured) continue;
         char path[1200];
         SDL_snprintf(path, sizeof path, "%s/%s", dir, mtl.m[i].texture);
@@ -239,11 +239,21 @@ static int build_faces(demo_stage *s, const char *obj, const char *mtl_text, con
         for (int t = 0; t < mesh.tri_count; ++t) { ov += mark[t] == 1; cp += mark[t] == 2; }
         SDL_Log("stage faces: %d, lying on another face: %d, exact copies dropped: %d", mesh.tri_count, ov, cp);
     }
-    s->tris = SDL_malloc(sizeof *s->tris * (size_t)(mesh.tri_count * 3 + 3));
-    s->semi = SDL_malloc(sizeof *s->semi * (size_t)(mesh.tri_count * 3 + 3));
-    s->tri_area = SDL_malloc(sizeof(int16_t) * (size_t)(mesh.tri_count * 3 + 3));
-    s->semi_area = SDL_malloc(sizeof(int16_t) * (size_t)(mesh.tri_count * 3 + 3));
-    if (!s->tris || !s->semi || !s->tri_area || !s->semi_area) { acr_mesh_free(&mesh); return 0; }
+    /* Grown, not replaced: a Gen 2 stage's models come in several files
+     * (visual.obj, visual-1.obj, ...), each added on. Gen 1: one call. */
+    {
+        const size_t tn = (size_t)s->tri_count + (size_t)mesh.tri_count * 3 + 3;
+        const size_t sn = (size_t)s->semi_count + (size_t)mesh.tri_count * 3 + 3;
+        void *a = SDL_realloc(s->tris, sizeof *s->tris * tn);
+        if (a) s->tris = a;
+        void *b = SDL_realloc(s->semi, sizeof *s->semi * sn);
+        if (b) s->semi = b;
+        void *c = SDL_realloc(s->tri_area, sizeof(int16_t) * tn);
+        if (c) s->tri_area = c;
+        void *d = SDL_realloc(s->semi_area, sizeof(int16_t) * sn);
+        if (d) s->semi_area = d;
+        if (!a || !b || !c || !d) { SDL_free(mark); acr_mesh_free(&mesh); return 0; }
+    }
     const float L[3] = { 0.3f, 0.9f, 0.3f };
     for (int t = 0; t < mesh.tri_count; ++t) {
         const float *a = mesh.v[t * 3].p, *b = mesh.v[t * 3 + 1].p, *c = mesh.v[t * 3 + 2].p;
@@ -255,17 +265,22 @@ static int build_faces(demo_stage *s, const char *obj, const char *mtl_text, con
         const acr_material *m = mesh.material[t] < mtl.count ? &mtl.m[mesh.material[t]] : NULL;
         /* The game's light for this face, per channel (1 = the texel as it is). */
         float gl[3] = { lit, lit, lit };
-        if (mesh.has_colour && !unlit)
+        if (mesh.has_colour && (!unlit || s->smooth))   /* [Gen2] a Gen 2 sky has its own colours */
             for (int k = 0; k < 3; ++k) gl[k] = SDL_roundf(mesh.v[t * 3].c[k] * 255.0f) / 128.0f;
         const float fr = (m ? m->r : 160) * gl[0], fg = (m ? m->g : 160) * gl[1], fb = (m ? m->b : 160) * gl[2];
         const uint8_t r = (uint8_t)SDL_min(fr, 255.0f), g = (uint8_t)SDL_min(fg, 255.0f), bl = (uint8_t)SDL_min(fb, 255.0f);
         if (mark[t] == 2) continue;                    /* an exact copy of an earlier face */
+        /* [Gen2] each point its own light (the PS2 shades across a face) */
+        float pl[3][3];
+        for (int j = 0; j < 3; ++j)
+            for (int k = 0; k < 3; ++k)
+                pl[j][k] = s->smooth && mesh.has_colour ? SDL_roundf(mesh.v[t * 3 + j].c[k] * 255.0f) / 128.0f : gl[k];
         if (m && m->textured && m->kind < s->batches) {
-            uint8_t c[3];
-            for (int k = 0; k < 3; ++k) c[k] = (uint8_t)SDL_min(128.0f * gl[k] + 0.5f, 255.0f);
             const int bi = m->kind + (mark[t] ? 1 : 0);
             acr_vtx *out = s->batch[bi].v + s->batch[bi].count;
             for (int j = 0; j < 3; ++j) {
+                uint8_t c[3];
+                for (int k = 0; k < 3; ++k) c[k] = (uint8_t)SDL_min(128.0f * pl[j][k] + 0.5f, 255.0f);
                 s->batch[bi].area[s->batch[bi].count + j] = mesh.area ? mesh.area[t] : -1;
                 out[j] = vtx(mesh.v[t * 3 + j].p, c[0], c[1], c[2], s->batch[bi].semi ? 128 : 255);
                 out[j].u = mesh.v[t * 3 + j].uv[0];
@@ -278,7 +293,10 @@ static int build_faces(demo_stage *s, const char *obj, const char *mtl_text, con
         acr_vtx *out = semi ? s->semi + s->semi_count : s->tris + s->tri_count;
         int16_t *oa = semi ? s->semi_area + s->semi_count : s->tri_area + s->tri_count;
         for (int j = 0; j < 3; ++j) {
-            out[j] = vtx(mesh.v[t * 3 + j].p, r, g, bl, semi ? 40 : 255);
+            out[j] = s->smooth ? vtx(mesh.v[t * 3 + j].p, (uint8_t)SDL_min((m ? m->r : 160) * pl[j][0], 255.0f),
+                                     (uint8_t)SDL_min((m ? m->g : 160) * pl[j][1], 255.0f),
+                                     (uint8_t)SDL_min((m ? m->b : 160) * pl[j][2], 255.0f), semi ? 40 : 255)
+                               : vtx(mesh.v[t * 3 + j].p, r, g, bl, semi ? 40 : 255);
             oa[j] = mesh.area ? mesh.area[t] : -1;
         }
         if (semi) s->semi_count += 3;
@@ -670,13 +688,19 @@ int demo_stage_load(const char *dir, int id, demo_stage *out) {
     const int mirror_before = acr_gen1_world_mirror;
     acr_gen1_world_mirror = demo_stage_mirror;   /* the setting, taken as a stage loads */
     out->mirror = demo_stage_mirror;
-    char path[1024];
-    SDL_snprintf(path, sizeof path, "%s/stages/%02d/collision.obj", dir, id);
-    char *coll = mirror_obj(load_text(path));
-    SDL_snprintf(path, sizeof path, "%s/stages/%02d/stage.toml", dir, id);
-    char *toml = load_text(path);
+    char path[1200];
     char sdir[1100];
     SDL_snprintf(sdir, sizeof sdir, "%s/stages/%02d", dir, id);
+#ifdef ACR_GEN2
+    if (id >= DEMO_STAGE_AC2_BASE) {   /* [Gen2] an Armored Core 2 stage (acr_stages_ac2.c) */
+        SDL_snprintf(sdir, sizeof sdir, "%s/gen2/ac2/stages/%d", dir, id - DEMO_STAGE_AC2_BASE);
+        out->smooth = 1;
+    }
+#endif
+    SDL_snprintf(path, sizeof path, "%s/collision.obj", sdir);
+    char *coll = mirror_obj(load_text(path));
+    SDL_snprintf(path, sizeof path, "%s/stage.toml", sdir);
+    char *toml = load_text(path);
     SDL_snprintf(path, sizeof path, "%s/visual.obj", sdir);
     char *vis = mirror_obj(load_text(path));
     SDL_snprintf(path, sizeof path, "%s/visual.mtl", sdir);
@@ -766,6 +790,19 @@ int demo_stage_load(const char *dir, int id, demo_stage *out) {
     /* The textured models; imports from before 2026-11-19 (or a stage
      * without them) fall back to the flat green ones, with outlines. */
     int drawn = ok && vis && build_faces(out, vis, mtl, sdir, 0);
+#ifdef ACR_GEN2
+    /* [Gen2] the rest of an AC2 stage's models: visual-1.obj, visual-2.obj, ...
+     * (16 materials a file), added to the first's. */
+    for (int f = 1; drawn && out->smooth && f < 16; ++f) {
+        SDL_snprintf(path, sizeof path, "%s/visual-%d.obj", sdir, f);
+        char *more = mirror_obj(load_text(path));
+        if (!more) break;
+        SDL_snprintf(path, sizeof path, "%s/visual-%d.mtl", sdir, f);
+        char *more_mtl = load_text(path);
+        if (!build_faces(out, more, more_mtl, sdir, 0)) SDL_Log("stage %d: visual-%d.obj unreadable", id, f);
+        SDL_free(more); SDL_free(more_mtl);
+    }
+#endif
     if (ok && !drawn) {
         demo_stage_free_draw(out);
         SDL_free(vis); SDL_free(mtl);
@@ -790,9 +827,10 @@ int demo_stage_load(const char *dir, int id, demo_stage *out) {
         char *sky_mtl = load_text(path);
         demo_stage tmp;
         SDL_memset(&tmp, 0, sizeof tmp);
+        tmp.smooth = out->smooth;
         if (sky && build_faces(&tmp, sky, sky_mtl, sdir, 1)) {
             for (int i = 0; i < tmp.batches; ++i) {
-                if (tmp.batch[i].count && out->skies < 4) {
+                if (tmp.batch[i].count && out->skies < DEMO_STAGE_SKIES) {
                     out->sky[out->skies].v = tmp.batch[i].v;
                     out->sky[out->skies].count = tmp.batch[i].count;
                     out->sky[out->skies].texture = tmp.batch[i].texture;
@@ -809,6 +847,25 @@ int demo_stage_load(const char *dir, int id, demo_stage *out) {
         out->gimmicks = load_text(path);
         load_far(out, sdir);
         setup_backdrop(out);
+#ifdef ACR_GEN2
+        /* [Gen2] an AC2 stage without a sky model: its fog colour behind it
+         * (stage.toml fog, the PS2's FOGCOL; the sea arena's is sky blue). */
+        const char *fg = out->smooth ? SDL_strstr(toml, "\nfog = [") : NULL;
+        if (fg) {
+            int c[5] = { 0, 0, 0, 0, 0 };
+            const int got = SDL_sscanf(fg + 8, "%d, %d, %d, %d, %d", &c[0], &c[1], &c[2], &c[3], &c[4]);
+            if (got >= 3) {
+                for (int k = 0; k < 3; ++k) out->fog_rgb[k] = (uint8_t)SDL_clamp(c[k], 0, 255);
+                if (!out->skies) {
+                    SDL_memcpy(out->zenith, out->fog_rgb, 3);
+                    SDL_memcpy(out->horizon, out->fog_rgb, 3);
+                    out->backdrop = build_dome(out);
+                }
+            }
+            /* and the fog itself (imports from 2026-12-07 evening on: start, end) */
+            if (got == 5 && c[4] > c[3]) { out->fog_on = 1; out->fog_start = (float)c[3]; out->fog_end = (float)c[4]; }
+        }
+#endif
         const char *n = SDL_strstr(toml, "name = \"");
         if (n) {
             n += 8;
@@ -952,6 +1009,13 @@ int demo_stage_blue_sky(const demo_stage *s) {
 }
 
 int demo_stage_fog(const demo_stage *s, acr_fog *out) {
+    if (s->ok && s->smooth) {   /* [Gen2] an AC2 stage: its own fog, or none */
+        if (!s->fog_on) return 0;
+        out->start = s->fog_start;
+        out->end = s->fog_end;
+        out->r = s->fog_rgb[0]; out->g = s->fog_rgb[1]; out->b = s->fog_rgb[2];
+        return 1;
+    }
     if (!s->ok || !s->backdrop) return 0;
     out->start = 18000.0f;
     out->end = 39000.0f;

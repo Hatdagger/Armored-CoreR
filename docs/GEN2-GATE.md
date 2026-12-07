@@ -40,12 +40,23 @@ pilots) works behind this gate:
   your AC against the Gen 2 test AC flown by the AI, whatever SETTINGS > TEST
   OPPONENT says (main.c `g_gen2_menu`). Without an Armored Core 2 import it
   says so and stays in the hub. Later steps add AC2 stages and opponents here.
+  Since step 1 it starts on Armored Core 2's first arena stage (stage id 1150);
+  BACK + D-pad LEFT (F7) goes through the eight (1150-1157), then the open
+  floor (docs/research/gen2-stages.md).
 - **Gen 2 AI opponents (2026-12-07, roadmap step 2):** acr-import assembles AC2
   ACs from shop parts (`gen2/ac2/acs.toml` lists them). SETTINGS > TEST
   OPPONENT > GEN 2 OPPONENT picks the one GEN 2 TEST fights; it moves, drains,
-  overheats and takes hits by its own parts and fires its own AC2 arm weapon.
-  The AC2 weapons only the AI uses are in `parts/hand/gen2-ai/`: found by the
-  part search with the flag on, never listed in a shop or garage.
+  overheats and takes hits by its own parts and fires its own AC2 weapons:
+  arm weapon, laser blade and back units (since round 2), and the AI
+  overboosts (main.c, `acr_gen2_link_ai_overboost`). The AC2 weapons only the
+  AI uses are in `parts/hand/gen2-ai/`, `parts/blade/gen2-ai/` and
+  `parts/back/gen2-ai/`: found by the part search with the flag on, never
+  listed in a shop or garage. Blades and back units borrow how they fly and
+  look from a Gen 1 part of the same kind (`behave_as`, demo_data.c).
+- **AC2 arena Ravens (2026-12-07, roadmap step 3):** acr-import also builds the arena's Ravens from AC2's rank table
+  and their records (`gen2/ac2/arena`, after the test builds in `acs.toml`; docs/research/gen2-arena.md), each with
+  its own pilot for ACR's AI builder (`ai.toml`). In GEN 2 TEST, BACK + RB / BACK + X (`]` / `[`) step through the
+  opponents.
 - **Switching it on for everyone:** only after the roadmap's readiness
   checklist is signed off by the owner.
 

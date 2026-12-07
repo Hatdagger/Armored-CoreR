@@ -32,6 +32,69 @@ doesn't move or behave normally. I lost due to chasing him but he was way out of
 leftover wreck / extra files in an import are ignored by the old code. To undo only the slide fix, remove the
 `eac_brake` call at the end of `eac_biped_ground`.
 
+## 2026-12-07: [Gen2] Armored Core 2's arena Ravens as GEN 2 TEST opponents (roadmap step 3, part 1)
+
+**Why.** Roadmap step 3: the AC2 arena Ravens taken from the disc (names, ranks, builds, emblems, AI behaviour) and
+fed into ACR's AI builder.
+
+**Now (Gen 2 builds only, `ACR_GEN2`).**
+- acr-import reads AC2's rank table (AC2DATA.BIN 2200) and each Raven's record (2200 + k): 56 of the 57 Ravens are
+  built in `gen2/ac2/arena/RR-<pilot>/` (rank 13 has arms with no in-game model on the disc) with `raven.toml`
+  (pilot, AC, rank, prize, parts, paint, description), `emblem.png`, `ai.toml` and `ac2-ai.toml` (their AI tables
+  as on the disc). Format: `docs/research/gen2-arena.md`.
+- `ai.toml` is the Raven's pilot for ACR's AI builder (the six sliders and skill), a first mapping from its own
+  behaviour weights. GEN 2 TEST flies a Raven with it in place of BALANCED.
+- The Ravens follow the seven test builds in `acs.toml`, top rank first, named "RANK. PILOT - AC". GEN 2 TEST:
+  BACK + RB / BACK + X (keys `]` / `[`) go to the next / previous AC2 opponent and start a fresh round. SETTINGS >
+  TEST OPPONENT > GEN 2 OPPONENT lists them too.
+- Ravens wear and fire their own laser blades and back units (the step 2 part 2 parts). A Gen 2 AC may now have no
+  booster (caterpillar legs) or no right-arm gun (its hand stays empty); inside, extension and shields count for
+  weight and drain. Roster up to 72 ACs.
+- Normal builds: no change.
+- Checked: build and ctest with `ACR_GEN2` on and off (new test `gen2_arena`); acr-import on the AC2 split files, every
+  Raven's build and pilot read back.
+
+**Way back.** Revert this PR. Older imports keep working (the seven test builds only).
+
+## 2026-12-07: [Gen2] Gen 2 AI opponents: blades, back weapons, overboost, boosters (roadmap step 2, part 2)
+
+**Why.** Roadmap step 2, round 2: the Gen 2 opponents only had their right-arm gun, wore one booster model and
+never overboosted.
+
+**Now (Gen 2 builds only, `ACR_GEN2`).**
+- acr-import writes AC2's five laser blades and 22 back weapons (missiles, rockets, cannons) as hidden Gen 1
+  parts (`parts/blade/gen2-ai` index 10-14, `parts/back/gen2-ai` index 80-110) with AC2's own attack, ammo,
+  reload, range, heat and blade energy. How they fly, lock and look comes from a Gen 1 part of the same kind
+  (new `behave_as` key in demo_data.c: the Gen 1 part's lines the file doesn't set itself).
+- Six of the seven Gen 2 ACs now carry a blade and/or back units (the test AC is unchanged), each within AC2's
+  weight limit and energy output; they are drawn on the AC (blade on the left hand, back units on the core's
+  back mounts) and the opponent fights with them.
+- Each AC wears its own booster model (seven AC2 booster models matched to the seven boosters in order: a best
+  guess, docs/research/gen2-models.md).
+- The AI overboosts: it lights the overboost when the target is far (over 250 m) and its energy is near full,
+  and puts it out up close (under 100 m) or when energy runs low.
+- Normal builds: no change. Other leg types (heavy reverse joint, four legs, caterpillar, hover) are still not
+  animated, so no Gen 2 AC uses them yet.
+- Checked: build and ctest with `ACR_GEN2` on (new checks in `gen2_acfile` and `gen2_link`); acr-import run on the
+  AC2 split files; the blade and back parts read back through demo_data.c with a Gen 1 stand-in part.
+
+**Way back.** Revert this PR. Older imports keep working (the opponents fight with their arm gun only).
+
+## 2026-12-07: [Gen2] AC2 arenas get their own distance fog
+
+**Why.** Known gap from the AC2 arena stages: the fog numbers on the disc weren't understood, so the arenas had none.
+
+**Now.**
+- Read: the fog is a + b / depth with a, b made from a near and far distance (157: exactly 300 to 600 AC2 units).
+  acr-import writes `fog = [r, g, b, start, end]` (world units) and `fog_ab` to each AC2 stage's `stage.toml`.
+- Gen 2 builds: AC2 stages draw with that fog (154 and 157 are dark, close fog arenas; 151's sea fades to sky blue).
+  Needs a re-import of the AC2 disc. Gen 1 stages unchanged.
+- Surface classes looked at: they are bit flags found on floors and walls alike, so floors and walls stay by slope
+  (`docs/research/gen2-stages.md`).
+- Checked: build and ctest with `ACR_GEN2` on; export of all eight stages.
+
+**Way back.** Revert this PR (the stages go back to the engine's usual haze).
+
 ## 2026-12-07: [Gen2] Gen 2 AI opponents built from AC2 parts (roadmap step 2, part 1)
 
 **Why.** Roadmap step 2: full AC2 builds assembled from parts as AI-controlled opponents, with Gen 2 movement,
@@ -54,6 +117,24 @@ Gen 1 weapon set copied from your own AC.
 - Checked: build and ctest with `ACR_GEN2` on; acr-import run on the AC2 split files.
 
 **Way back.** Revert this PR. Older imports keep working (only the test AC, as before).
+
+## 2026-12-07: [Gen2] Armored Core 2's eight arena stages in GEN 2 TEST
+
+**Why.** Gen 2 roadmap step 1: AC2's arena stages, from the disc, with their geometry, textures, collision and
+original lighting, playable with a Gen 1 AC.
+
+**Now.**
+- acr-import (Armored Core 2 import) also writes AC2DATA.BIN 150-157 to `gen2/ac2/stages/<file>/`
+  (`tools/acr_import/acr_stages_ac2.c`; format in `docs/research/gen2-stages.md`).
+- Gen 2 builds: stage ids 1150-1157 load them. GARAGE > GEN 2 TEST starts on the first; BACK + D-pad LEFT (F7)
+  goes to the next. AC TEST goes back to its own stage.
+- `demo_stage.c` with `ACR_GEN2`: more texture batches and sky models, extra `visual-N.obj` files, colour per point
+  for AC2 stages, fog colour behind a stage with no sky. Gen 1 stages draw as before.
+- Normal builds: no change (all behind `ACR_GEN2`; the importer only adds files under `gen2/`).
+- Checked: build and ctest with `ACR_GEN2` on, the changed files built with it off; the eight stages exported from
+  the split disc files, both starts of each on a floor.
+
+**Way back.** Revert this PR. Old imports keep working; the extra `gen2/ac2/stages` folder is ignored.
 
 ## 2026-12-07: [Gen2] Gen 2 project setup: test app, GEN 2 TEST menu, gen2 label
 
