@@ -23,6 +23,54 @@ didn't fire, shields and cannon folding were missing, and rank 13 wasn't built.
   clips), poses drawn from ac.glb.
 
 **Way back.** Revert this PR and re-import. Older imports keep working (no `arms_part` / fold lines: no change).
+
+## 2026-12-07: [Gen2] Armored Core 2's arena: climb AC2's ladder with your Gen 1 AC (roadmap step 4)
+
+**Why.** Roadmap step 4: the AC2 rank ladder climbed by a Gen 1 player, with challenges, rewards and menus, on ACR's
+Master of Arena arena flow.
+
+**Now (Gen 2 builds only, `ACR_GEN2`).**
+- A new arena, AC2 ARENA: GARAGE > AC2 ARENA, or the last row of the ARENA list. Your garage AC starts at rank 50
+  and climbs AC2's ladder of Ravens (ranks 1-49), with the ladder, profile, challenge window, VS screen and result
+  screen the other arenas use. The Raven is drawn and fights as GEN 2 TEST's opponent does (AC2 movement, energy,
+  AP, heat, its own weapons), flown by its own pilot. Stages: the eight AC2 arenas in the challenge window.
+- AC2's own rules, read from the game's code (docs/research/gen2-arena.md "The ladder"): only the Raven just above
+  you can be challenged; a win swaps your two places; a Raven you beat can't be fought again; the first win pays
+  his prize x 100 credits into your garage. No prize parts (none on the USA disc).
+- Rank 13 (Stoic) isn't built by acr-import yet: he is kept out of the list and rank 12 is next from 14.
+- acr-import: the rank table is read the right way round (row = Raven, value = starting rank). Six Ravens were in
+  each other's ACs (17/22, 24/35, 30/34): Higher Force now flies Bipolar at rank 17, Super Sonic Laser Blade at 22,
+  and so on. Re-import the Armored Core 2 disc to get it.
+- AC2 Ravens' emblems (emblem.png) show on the VS screen and, once beaten, in EMBLEM's WON tab.
+- One player only for now: split screen and online refuse AC2 ARENA challenges with a message.
+- Normal builds: no change (the arena list and saves are the same; `ACR_GEN1_ARENA_COUNT` is 11, the AC2 arena has
+  no opponents there).
+- Checked: build and ctest with `ACR_GEN2` on and off (new `test_ac2_arena` in gen1_arena, gen2_arena updated);
+  acr-import on the AC2 split files: 56 Ravens at their right starting ranks.
+
+**Way back.** Revert this PR. Saves keep working: an arena.toml with the AC2 arena in it reads in older builds
+(arena 10 is skipped).
+
+## 2026-12-07: Our own missions from mission files; first one, C1 Warehouse Raid
+
+**Why.** Owner: "I don't think the missions are worth all the effort we're putting in. Can we generate our own
+missions using the in games maps and making up our own scenarios that tries to replicate enemy placement". Plan:
+https://claude.ai/artifact/65oXLXQFiSHTCebPwTicx5 (owner picked "Standard variant only first").
+
+**Now.**
+- New `src/gen1/acr_gen1_custom.{h,c}`: reads a mission file (`data/missions/acr/*.toml`, built into the program
+  next to the specs) and turns it into a mission spec: the units and drop of a disc mission's layout on the same map,
+  minus the placements it removes, with the file's own win and clock in place of the disc rules.
+- Specs can leave placements out (`acr_gen1_mspec.leave_out`; `demo_units.c` doesn't make them).
+- The MISSIONS list puts our missions after P4 in the ARMORED CORE [R] folder (`acr_gen1_missions_build`); the list
+  holds 64 rows (was 48). Their briefing says "ARMORED-CORER MISSION."
+- First mission, C1 Warehouse Raid (Murakumo Millennium, map 8, 24,000 C, 4:00): destroy Cavern Invasion's six
+  cannon turrets; Evil Kiss is left out. How-to and status: `docs/missions/CUSTOM.md`.
+- Testing aid `ACR_UNITS_DOWN_WAITING=1` (with `ACR_UNITS_DOWN_AT`) also destroys enemies waiting for their section.
+- The disc missions are unchanged.
+
+**Way back.** `git revert -m 1 <this PR's merge commit>` removes it all. To hide only the missions, delete the files
+in `data/missions/acr/`.
 ## 2026-12-07: Meteorite mission: the meteor falls, the crater forms, Regulon stays on the map
 
 **Why.** Owner played Recover Meteorite (MoA mission 4): "the meteor never falls or creates a crater and enemy AC
@@ -894,7 +942,6 @@ shown with the disc's own font (a later step).
 
 **Way back.** Revert the PR. US imports never read `acr_moa_region`'s JP row; deleting `region.txt` from an import
 makes refreshes treat it as US.
-
 
 ## 2026-12-04: Champion Arena's prize SP-ABS_Re is handed over
 

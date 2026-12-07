@@ -6,6 +6,7 @@
 
 #include "acr_gen1_battle.h"
 #include "acr_gen1_missions.h"
+#include "acr_gen1_custom.h"
 
 static int failures;
 #define EXPECT(c) do { if (!(c)) { printf("FAIL %s:%d %s\n", __FILE__, __LINE__, #c); ++failures; } } while (0)
@@ -20,14 +21,17 @@ static const char *k_toml =
 
 static void test_list(void) {
     static acr_gen1_mission_list l;
+    /* P4, then our own mission files (data/missions/acr, built in), then the disc's. */
+    const int own = 1 + acr_gen1_custom_count();
     EXPECT(acr_gen1_missions_build(&l, NULL) == 0);
-    EXPECT(l.count == 1 && l.m[0].own && l.m[0].playable);   /* the own mission is always there */
+    EXPECT(l.count == own && l.m[0].own && l.m[0].playable);   /* the own missions are always there */
     EXPECT(l.m[0].foe_set && l.m[0].foe_parts[ACR_GEN1_SLOT_CORE] != ACR_GEN1_NO_PART);   /* with its opponent */
+    for (int i = 1; i < own; ++i) EXPECT(l.m[i].custom && l.m[i].playable && !l.m[i].own);
     EXPECT(acr_gen1_missions_build(&l, k_toml) == 2);
-    EXPECT(l.count == 3);
-    const acr_gen1_mission_info *a = &l.m[1], *b = &l.m[2];
+    EXPECT(l.count == own + 2);
+    const acr_gen1_mission_info *a = &l.m[own], *b = &l.m[own + 1];
     EXPECT(!strcmp(a->id, "MOA-00") && !strcmp(a->name, "First Job"));
-    EXPECT(a->reward == 1200 && a->map == 0 && !a->own && a->playable && a->time_ms == 0);   /* flown on its map (2026-11-27) */
+    EXPECT(a->reward == 1200 && a->map == 0 && !a->own && !a->custom && a->playable && a->time_ms == 0);   /* flown on its map (2026-11-27) */
     EXPECT(!strcmp(a->sender, "Someone") && !strcmp(a->requester, "A \"Client\""));
     EXPECT(a->pages == 2 && !strcmp(a->page[0], "Line one\nline two") && !strcmp(a->page[1], "%0@1Word@0 here"));
     EXPECT(a->pictures == 1);
@@ -35,10 +39,10 @@ static void test_list(void) {
     /* Project Phantasma's list goes after it, ids PP-NN, maps 50-66, flown alone. */
     static const char *pp = "# pp\ngame = \"pp\"\n\n[[mission]]\nslot     = 3\nname     = \"Raid the Laboratory\"\n"
                             "reward   = 34000\nmap      = 53\npages    = [\n  \"One\",\n]\n";
-    EXPECT(acr_gen1_missions_append(&l, pp) == 1 && l.count == 4);
-    EXPECT(!strcmp(l.m[3].id, "PP-03") && l.m[3].map == 53 && l.m[3].playable && l.m[3].pages == 1);
+    EXPECT(acr_gen1_missions_append(&l, pp) == 1 && l.count == own + 3);
+    EXPECT(!strcmp(l.m[own + 2].id, "PP-03") && l.m[own + 2].map == 53 && l.m[own + 2].playable && l.m[own + 2].pages == 1);
     EXPECT(acr_gen1_mission_map_ok(53) && acr_gen1_mission_map_ok(19) && !acr_gen1_mission_map_ok(20) && !acr_gen1_mission_map_ok(67));
-    EXPECT(acr_gen1_missions_append(&l, k_toml) == 2 && !strcmp(l.m[4].id, "MOA-00"));   /* no game line: MoA ids */
+    EXPECT(acr_gen1_missions_append(&l, k_toml) == 2 && !strcmp(l.m[own + 3].id, "MOA-00"));   /* no game line: MoA ids */
 }
 
 static void test_sortie(void) {

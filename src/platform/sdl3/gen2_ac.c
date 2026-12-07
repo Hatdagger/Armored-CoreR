@@ -131,12 +131,18 @@ int gen2_roster_count(void) { return g_roster.count; }
 const char *gen2_roster_name(int i) { return i >= 0 && i < g_roster.count ? g_roster.name[i] : "TEST AC"; }
 void gen2_roster_select(int i) { g_roster_sel = i >= 0 && i < g_roster.count ? i : 0; }
 int gen2_roster_selected(void) { return g_roster_sel; }
+const char *gen2_roster_dir(int i) { return i >= 0 && i < g_roster.count ? g_roster.dir[i] : NULL; }
 
 static gen2_ac *load_dir(const char *import_dir, const char *folder);
 
 gen2_ac *gen2_ac_load(const char *import_dir) {
     if (!g_roster.count) gen2_roster_load(import_dir);
-    const int i = g_roster_sel;
+    return gen2_ac_load_index(import_dir, g_roster_sel);
+}
+
+gen2_ac *gen2_ac_load_index(const char *import_dir, int i) {
+    if (!g_roster.count) gen2_roster_load(import_dir);
+    if (i < 0 || i >= g_roster.count) return NULL;
     if (g_loaded[i] || g_tried[i]) return g_loaded[i];
     g_tried[i] = 1;
     g_loaded[i] = load_dir(import_dir, g_roster.dir[i]);
@@ -380,6 +386,28 @@ static void pose(gen2_ac *g) {
         }
     }
     for (int i = 0; i < g->nnodes; ++i) cgltf_node_transform_world(&d->nodes[i], g->world + 16 * i);
+}
+
+int gen2_ac_bounds(gen2_ac *g, float mn[3], float mx[3]) {
+    if (!g) return 0;
+    pose(g);
+    int any = 0;
+    for (int p = 0; p < g->nprim; ++p) {
+        const gen2_prim *P = &g->prim[p];
+        const float *M = g->world + 16 * P->node;
+        for (int v = 0; v < P->verts; ++v) {
+            const float *lp = P->pos + 3 * v;
+            float w[3];
+            for (int r = 0; r < 3; ++r) w[r] = (M[r] * lp[0] + M[4 + r] * lp[1] + M[8 + r] * lp[2] + M[12 + r]) * GEN2_UNIT;
+            w[0] = -w[0];
+            for (int r = 0; r < 3; ++r) {
+                if (!any || w[r] < mn[r]) mn[r] = w[r];
+                if (!any || w[r] > mx[r]) mx[r] = w[r];
+            }
+            any = 1;
+        }
+    }
+    return any;
 }
 
 void gen2_ac_draw(gen2_ac *g, float x, float y, float z, float yaw, float scale, int flash,

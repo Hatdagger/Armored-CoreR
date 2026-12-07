@@ -90,6 +90,9 @@ int  demo_units_join(demo_units *u, const char *import_dir, int map, acr_gen1_ba
  * map's sections come from the import (stages/MM/sections.txt). The spec
  * and sections stay here for the fight (the battle points to them). */
 const acr_gen1_mspec *demo_units_spec(void);
+/* The next demo_units_join plays our own mission `id` ("C1", acr_gen1_custom.h)
+ * if it is on that map; NULL or "": the map's own spec as before. */
+void demo_units_use_custom(const char *id);
 /* Radio / COM line n as the HUD shows it (missions/radio-moa.txt, the
  * game's markup taken out), or NULL. */
 const char *demo_units_radio(const char *import_dir, int n);

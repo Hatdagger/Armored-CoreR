@@ -26,8 +26,21 @@ typedef struct gen2_ac gen2_ac;
 int         gen2_roster_load(const char *import_dir);
 int         gen2_roster_count(void);
 const char *gen2_roster_name(int i);
+/* [Gen2] Entry i's folder under gen2/ac2/ ("arena/01-ares"), NULL if none. */
+const char *gen2_roster_dir(int i);
 void        gen2_roster_select(int i);
 int         gen2_roster_selected(void);
+
+/* [Gen2] An AC2 arena Raven as an arena opponent (arena.c, roadmap step 4):
+ * its Gen 1 "parts" are only this mark in slot 0 and its roster index in
+ * slot 1 (255: a Raven the import doesn't have). main.c draws and fights
+ * such an opponent as the Gen 2 AC. */
+#define GEN2_FOE_MARK 254
+/* [Gen2] Roster entry i's AC (loaded once, as gen2_ac_load), whatever is
+ * selected: the arena's pictures of its Ravens. NULL if none. */
+gen2_ac *gen2_ac_load_index(const char *import_dir, int i);
+/* Its size standing (Gen 1 model units at scale 1): min / max x, y, z. */
+int gen2_ac_bounds(gen2_ac *g, float mn[3], float mx[3]);
 
 /* The selected AC (each loads once; NULL if the import has none). Re-run
  * acr-import if an older import only has ac.obj. */

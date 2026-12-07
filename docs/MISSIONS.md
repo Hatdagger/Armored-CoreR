@@ -1,5 +1,8 @@
 # Missions (Gen 1)
 
+**Since 2026-12-07 new missions are our own, written as mission files on the existing maps:
+[missions/CUSTOM.md](missions/CUSTOM.md).** The disc missions below stay as they are.
+
 Mission design ideas, the mockup sorties, and what's still missing before
 missions run. The story they sit in: [STORY.md](STORY.md). The research
 behind the mission maps and units: `docs/research/gen1-stages.md`

@@ -1,7 +1,7 @@
 # Builds the mission specs (data/missions/<game>/*.json: research, not game
-# data) into the program as C strings: acr_gen1_mspec_builtin().
+# data) and Armored-CoreR's own mission files (data/missions/acr/*.toml) into the program as C strings: acr_gen1_mspec_builtin().
 #   cmake -DDIR=<data/missions> -DOUT=<file.c> -P acr_embed_specs.cmake
-file(GLOB_RECURSE specs RELATIVE "${DIR}" "${DIR}/*.json")
+file(GLOB_RECURSE specs RELATIVE "${DIR}" "${DIR}/*.json" "${DIR}/*.toml")
 list(SORT specs)
 set(body "/* Made by cmake/acr_embed_specs.cmake from data/missions/: don't edit. */\n#include <stddef.h>\n\n")
 set(table "")

@@ -57,6 +57,12 @@ pilots) works behind this gate:
   and their records (`gen2/ac2/arena`, after the test builds in `acs.toml`; docs/research/gen2-arena.md), each with
   its own pilot for ACR's AI builder (`ai.toml`). In GEN 2 TEST, BACK + RB / BACK + X (`]` / `[`) step through the
   opponents.
+- **AC2 ARENA (2026-12-07, roadmap step 4):** GARAGE > AC2 ARENA (or the ARENA list's last row): your Gen 1 AC
+  climbs Armored Core 2's ladder from rank 50, on the arena screens the other ladders use, with AC2's rules (the
+  rank just above only, a win swaps places, first win pays prize x 100, no rematches). Arena number 10
+  (`ACR_GEN1_ARENA_AC2`); its opponents come from `gen2/ac2/arena` (arena.c `ac2_add_foes`) and fight as GEN 2
+  TEST's opponent (main.c `g_gen2_arena`). One player only for now. Without `ACR_GEN2` it has no opponents and
+  doesn't show.
 - **Finished opponents (2026-12-07, roadmap step 2, part 3):** every leg type animates (heavy reverse joint, four
   legs, caterpillar, hover), weapon arms fire their own gun (`parts/arms/gen2-ai`, build.toml `arms_part`; main.c
   `gen2_opponent_parts`), shields are drawn, back cannons fold up unless picked (gen2_ac.c, build.toml
