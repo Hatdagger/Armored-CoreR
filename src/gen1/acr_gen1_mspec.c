@@ -1692,6 +1692,12 @@ const char *acr_gen1_mspec_builtin_name(int i) {
     return i >= 0 && i < acr_gen1_mspec_file_count ? acr_gen1_mspec_files[i].name : NULL;
 }
 
+const char *acr_gen1_mspec_builtin_at(int i, size_t *len) {
+    if (i < 0 || i >= acr_gen1_mspec_file_count) return NULL;
+    if (len) *len = acr_gen1_mspec_files[i].len;
+    return acr_gen1_mspec_files[i].text;
+}
+
 const char *acr_gen1_mspec_builtin(const char *game, int slot, size_t *len) {
     char want[24];
     const size_t g = strlen(game);

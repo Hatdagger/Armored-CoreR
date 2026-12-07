@@ -3498,6 +3498,7 @@ int main(int argc, char **argv) {
         }                                                                                 \
         /* Mission maps: their units join the fight (team 1, with the target AC; \
          * map 12's friendly units team 0, with the player). */                 \
+        demo_units_use_custom(g_rogue_fight == 3 && missions_custom() ? missions_fly_id() : NULL); \
         demo_units_join(&g_units, g_import_dir, g_stage_on && (!g_rogue_fight || (g_rogue_fight == 3 && missions_solo())) \
                         ? g_stage_id : -1, &battle,                                       \
                         g_stage_on ? &g_stage.collision : NULL);                          \
@@ -6675,14 +6676,17 @@ int main(int argc, char **argv) {
              * frame (a spec mission: after the player gets the controls) every
              * enemy unit then in the fight is destroyed, once.
              * For units a mission's script makes after the start, which
-             * ACR_UNITS_DOWN=1 misses (mission 1's three guns). */
+             * ACR_UNITS_DOWN=1 misses (mission 1's three guns).
+             * ACR_UNITS_DOWN_WAITING=1 takes the ones still waiting for their
+             * map section too (a far target of one of our own missions). */
             static int down_done;
             const char *at_ = SDL_getenv("ACR_UNITS_DOWN_AT");
             if (at_ && !down_done && SDL_GetTicks() - hold_since >= (Uint64)SDL_atoi(at_)) {
                 down_done = 1;
                 int n_ = 0;
+                const int waiting_ = SDL_getenv("ACR_UNITS_DOWN_WAITING") != NULL;
                 for (int u_ = 0; u_ < battle.units; ++u_)
-                    if (battle.unit[u_].active && !battle.unit[u_].down && (battle.unit[u_].team & 1)) {
+                    if ((battle.unit[u_].active || waiting_) && !battle.unit[u_].down && (battle.unit[u_].team & 1)) {
                         battle.unit[u_].ap = 0; battle.unit[u_].down = 1; ++n_;
                     }
                 SDL_Log("test: %d enemy units destroyed (ACR_UNITS_DOWN_AT)", n_);

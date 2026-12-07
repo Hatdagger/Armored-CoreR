@@ -3,6 +3,7 @@
 #include "demo_units.h"
 #include "acr_gen1_stage.h"
 #include "acr_gen1_eac.h"
+#include "acr_gen1_custom.h"
 #include "demo_data.h"
 
 #include <SDL3/SDL.h>
@@ -432,6 +433,8 @@ static int join_object(demo_units *u, demo_unit_object *o, int map, int motion_m
     const int skind = spec ? acr_gen1_mspec_kind(spec, o->handler > 0 ? o->handler : 0, NULL) : ACR_GEN1_KIND_UNKNOWN;
     const int marker = skind == ACR_GEN1_KIND_AIM_MARKER;
     if (!marker && (o->model < 0 || o->ap <= 0)) return -1;
+    /* Left out by one of our own missions (acr_gen1_custom.h). */
+    if (spec && o->record >= 0 && o->record < 64 && ((spec->leave_out >> o->record) & 1)) return -1;
     const demo_unit_model *m = o->model >= 0 ? &u->model[o->model] : NULL;
     acr_gen1_unit n;
     SDL_memset(&n, 0, sizeof n);
@@ -533,20 +536,34 @@ static int g_spec_on;
 const acr_gen1_mspec *demo_units_spec(void) { return g_spec_on ? &g_spec : NULL; }
 
 /* Map `map`'s spec, if it is to be played (see the header). */
+static char g_custom_id[ACR_GEN1_MISSION_ID];
+void demo_units_use_custom(const char *id) { SDL_strlcpy(g_custom_id, id ? id : "", sizeof g_custom_id); }
+
 static const acr_gen1_mspec *spec_for(const char *import_dir, int map) {
     g_spec_on = 0;
     const char *how = SDL_getenv("ACR_MISSION_SPECS");
-    if (how && !SDL_strcmp(how, "off")) return NULL;
     if (map < 0 || map >= 20) return NULL;                  /* Master of Arena's maps only, for now */
-    size_t len = 0;
-    const char *text = acr_gen1_mspec_builtin("moa", map, &len);
-    if (!text) return NULL;
     char err[128];
-    if (!acr_gen1_mspec_parse(text, len, &g_spec, err, sizeof err)) {
-        SDL_Log("mission %02d: its spec didn't read (%s); the map's own rules play", map, err);
-        return NULL;
+    /* One of our own mission files (acr_gen1_custom.h): its spec, whatever
+     * ACR_MISSION_SPECS says (it has no other rules to fall back on). */
+    acr_gen1_custom cm;
+    if (g_custom_id[0] && acr_gen1_custom_find(g_custom_id, &cm) && cm.map == map) {
+        if (!acr_gen1_custom_builtin_spec(&cm, &g_spec, err, sizeof err)) {
+            SDL_Log("mission %s: its mission file didn't make a spec (%s)", cm.id, err);
+            return NULL;
+        }
+        SDL_Log("mission %s \"%s\": our own mission on map %02d, layout %s", cm.id, cm.name, map, cm.layout);
+    } else {
+        if (how && !SDL_strcmp(how, "off")) return NULL;
+        size_t len = 0;
+        const char *text = acr_gen1_mspec_builtin("moa", map, &len);
+        if (!text) return NULL;
+        if (!acr_gen1_mspec_parse(text, len, &g_spec, err, sizeof err)) {
+            SDL_Log("mission %02d: its spec didn't read (%s); the map's own rules play", map, err);
+            return NULL;
+        }
+        if (!g_spec.full && !(how && !SDL_strcmp(how, "all"))) return NULL;
     }
-    if (!g_spec.full && !(how && !SDL_strcmp(how, "all"))) return NULL;
     char path[1100];
     SDL_snprintf(path, sizeof path, "%s/stages/%02d/sections.txt", import_dir, map);
     char *t = load_text(path);

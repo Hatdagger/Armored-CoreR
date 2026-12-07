@@ -53,11 +53,13 @@ add_library(acr_gen1 STATIC
     src/gen1/acr_gen1_rank.c
     src/gen1/acr_gen1_match.c
     src/gen1/acr_gen1_mspec.c
+    src/gen1/acr_gen1_custom.c
     src/gen1/acr_gen1_eac.c
     ${CMAKE_CURRENT_BINARY_DIR}/acr_gen1_mspec_data.c)
 target_include_directories(acr_gen1 PUBLIC src/gen1)
 # The mission specs (data/missions/): built into the program.
-file(GLOB_RECURSE ACR_MISSION_SPECS CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/data/missions/*.json)
+file(GLOB_RECURSE ACR_MISSION_SPECS CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/data/missions/*.json
+     ${CMAKE_CURRENT_SOURCE_DIR}/data/missions/*.toml)
 add_custom_command(
     OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/acr_gen1_mspec_data.c
     COMMAND ${CMAKE_COMMAND} -DDIR=${CMAKE_CURRENT_SOURCE_DIR}/data/missions
