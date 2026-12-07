@@ -6429,6 +6429,9 @@ int main(int argc, char **argv) {
             if (sw_done < 4 && sw[sw_done] >= 0 && SDL_GetTicks() >= (Uint64)sw[sw_done]) { switch_pressed[fl_] = 1; ++sw_done; }
             in2[fl_].look = (int8_t)v[6];
             if (v[5] >= 0 && !blade_done && SDL_GetTicks() >= (Uint64)v[5]) { blade_pressed[fl_] = 1; blade_done = 1; }
+            /* ACR_HOLD_MOVE_AT=8000: move, turn and strafe only from 8 s after start (rise first, then fly) */
+            const char *mv_at_ = SDL_getenv("ACR_HOLD_MOVE_AT");
+            if (mv_at_ && SDL_GetTicks() < (Uint64)SDL_atoi(mv_at_)) v[0] = v[1] = v[2] = 0;
             in2[fl_].move = (int8_t)v[0]; in2[fl_].turn = (int8_t)v[1]; in2[fl_].strafe = (int8_t)v[2];
             in2[fl_].boost = (uint8_t)v[3];
             hold_fire = v[4] == 2 ? (int)((SDL_GetTicks() / 400) & 1) : v[4];   /* 2: press and release, 0.4 s each */
@@ -6446,7 +6449,7 @@ int main(int argc, char **argv) {
          * down: boost and fire wait until each is let go once. */
         {
             static int latch[2];
-            if (!g_was_fight) latch[0] = latch[1] = 1;
+            if (!g_was_fight) latch[0] = latch[1] = SDL_getenv("ACR_HOLD") ? 0 : 1;   /* testing: ACR_HOLD's boost and fire count at once */
             g_was_fight = 1;
             for (int k = 0; k < 2; ++k) {
                 if (!latch[k]) continue;
@@ -7130,6 +7133,14 @@ int main(int argc, char **argv) {
                         cam_eye[view][1] = (float)-cy - 60.0f;
                 } else if (cam_eye[view][1] < 100.0f) cam_eye[view][1] = 100.0f;
                 for (int c = 0; c < 3; ++c) { eye[c] = cam_eye[view][c]; look[c] = cam_look[view][c]; sky_eye[c] = eye[c]; }
+                /* Testing aid: ACR_CAM_AT="x,y,z" holds the eye still there (engine
+                 * world, y up) and turns it to the AC, to watch what it leaves behind. */
+                const char *ca_ = SDL_getenv("ACR_CAM_AT");
+                if (ca_) {
+                    SDL_sscanf(ca_, "%f,%f,%f", &eye[0], &eye[1], &eye[2]);
+                    look[0] = px; look[1] = py + pivot; look[2] = pz;
+                    for (int c = 0; c < 3; ++c) sky_eye[c] = eye[c];
+                }
             }
             const float fwd[3] = { look[0] - eye[0], look[1] - eye[1], look[2] - eye[2] };
             const float up[3] = { 0, 1, 0 };
@@ -7279,6 +7290,7 @@ int main(int argc, char **argv) {
         if (g_stage_on) demo_stage_draw(&g_stage, 1);   /* see-through faces last */
         fx_set_glow(g_settings.glow);   /* GRAPHICS > GLOW */
         fx_set_ac_shadows(g_settings.shadows);   /* GRAPHICS > SHADOWS: no round ones under the ACs */
+        fx_set_contrails(g_settings.contrails && g_stage_on && demo_stage_blue_sky(&g_stage));   /* GRAPHICS > CONTRAILS */
         fx_draw(&battle, sky_eye, cam_fwd);   /* shots, flashes, smoke, blasts */
 
         /* HUD, on a 480-high grid as wide as this view's shape. */

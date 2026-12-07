@@ -14,7 +14,9 @@ Survey and ranking: owner approved four upgrades on 2026-12-07, built in this or
 | SHADOWS | ROUND (standard), AC SHAPE | AC SHAPE lays each AC's own outline on the floor under it (straight down), in place of the round shadow. | The AC's triangles drawn a second time, flat and see-through: small, a little more on tablets |
 | GLOW | OFF (standard), ON | A soft halo round flashes, fireballs, explosions, energy shots, rifle blobs and boost flames. Not on the disc. | A few more see-through squares round each effect: small, but it is extra filling, so tablets pay a little during busy moments |
 
-`settings.toml`: `ac_lighting` (0/1), `flash_lights` (0/1), `glow` (0/1), `shadows` (0/1).
+| CONTRAILS | OFF (standard), ON | Under an open blue sky, an AC boosting high and fast leaves thin white trails from its nozzles, like a plane's, that widen and fade. Not on the disc. Added 2026-12-07 on the owner's ask. | A few see-through strips an AC while it flies: small; nothing on other stages |
+
+`settings.toml`: `ac_lighting` (0/1), `flash_lights` (0/1), `glow` (0/1), `shadows` (0/1), `contrails` (0/1).
 
 ## AC LIGHTING
 
@@ -107,3 +109,31 @@ renderer.md) that works from the pose's joints (`?`, not traced). ACR draws a so
 the camera keeps the player's own feet below the screen's edge).
 
 **Way back.** See docs/CHANGELOG.md, 2026-12-07 "SHADOWS".
+
+## CONTRAILS
+
+**Not on the disc**: an addition (owner, 2026-12-07: "like the trails planes leave", only while the boosters
+run, above a height and speed).
+
+**When.** All of these at once, checked every frame for each AC:
+- the stage has an open blue sky: our backdrop with a clearly blue zenith (`demo_stage_blue_sky`: blue at
+  least 140, more than 40 above red and above green). Today: Garden Plaza, Ocean Platform, Snow Bunkers,
+  Castle Towers, River Plains, Floating Islands, Abandoned Factory. Not night, space, dusk, overcast,
+  under-water or indoor stages, nor Green Silo (the disc's own starfield);
+- the AC is boosting and in the air;
+- it is at least 400 units (about two thirds of an AC's height) above the floor it last stood on, so hops
+  and short jumps leave nothing;
+- it moves at least 40 units a tick (about 880 a second) in any direction; an air boost flies 50-60, so
+  hovering in place or drifting leaves nothing.
+
+**How.** `fx.c` `contrail` keeps, per AC and nozzle, a point every 40 units of flight for 1.4 s;
+`draw_contrails` joins them with thin strips of the shot sheet's soft capsule (its straight middle), added
+faintly (120 at most) so they whiten the sky: nothing at the nozzle, full a tenth of a second back (the line
+forms behind the AC), 30 units wide widening to about 80, fading out by 1.4 s. A new boost starts a new line.
+`main.c` passes `fx_set_contrails(row on && blue-sky stage)` each frame.
+
+**Checked.** Headless Ocean Platform: rise, then fly forward (`ACR_HOLD="1,0,0,1" ACR_HOLD_MOVE_AT=7000`), seen
+from a still camera (`ACR_CAM_AT="2200,1800,-6500"`), row on and off; and from the AC's own chase camera, where
+the line is mostly behind the AC (a faint band to its side when turning).
+
+**Way back.** See docs/CHANGELOG.md, 2026-12-07 "CONTRAILS".

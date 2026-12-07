@@ -77,6 +77,10 @@ void demo_stage_draw_sky(const demo_stage *s, const float eye[3], float t);
 /* 1 and the distance haze to use when the stage has our backdrop (the far
  * planes fade into its horizon colour); 0 to keep the default. */
 int  demo_stage_fog(const demo_stage *s, acr_fog *out);
+/* 1 for a stage under an open blue sky (our backdrop with a clearly blue
+ * zenith: Garden Plaza, Ocean Platform, Snow Bunkers, Castle Towers, River
+ * Plains, Floating Islands, Abandoned Factory), for CONTRAILS (2026-12-07). */
+int  demo_stage_blue_sky(const demo_stage *s);
 /* SETTINGS > GRAPHICS > AC LIGHTING (2026-12-07): the light of the area
  * nearest `pos` (engine world, y up), as the disc's AC draw (0x80062C00)
  * lights an AC: its area's light set (light matrix, colour matrix, back

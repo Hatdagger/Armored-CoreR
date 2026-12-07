@@ -943,6 +943,14 @@ void demo_stage_draw_sky(const demo_stage *s, const float eye[3], float t) {
     acr_render_sky(v, k, s->cloud_tex, eye);
 }
 
+int demo_stage_blue_sky(const demo_stage *s) {
+    /* Bright and blue overhead: blue at least 140 and well above red (night,
+     * space, dusk, overcast and under-water skies all fail one of these). */
+    if (!s->ok || !s->backdrop) return 0;
+    const int r = s->zenith[0], g = s->zenith[1], b = s->zenith[2];
+    return b >= 140 && b > r + 40 && b > g;
+}
+
 int demo_stage_fog(const demo_stage *s, acr_fog *out) {
     if (!s->ok || !s->backdrop) return 0;
     out->start = 18000.0f;

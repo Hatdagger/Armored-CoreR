@@ -21,7 +21,7 @@
  * values short of the struct, so a copy that had never had MAP SIDE changed
  * started on the old mirrored maps while SETTINGS showed "standard" as AS ON
  * DISC; two such copies fell out of step online at the first check). */
-#define SETTINGS_STANDARD { 0, 1, 0, 1, 7, 7, 7, 0, 0, 0, 1, HUD_LOOK_GREEN, HUD_LOOK_SIGHT_SMALL, 1, 0, 1, 0, 0, 0, 0, 0 }
+#define SETTINGS_STANDARD { 0, 1, 0, 1, 7, 7, 7, 0, 0, 0, 1, HUD_LOOK_GREEN, HUD_LOOK_SIGHT_SMALL, 1, 0, 1, 0, 0, 0, 0, 0, 0 }
 game_settings g_settings = SETTINGS_STANDARD;
 
 static const int k_sizes[SETTINGS_WINDOW_SIZES][2] = {
@@ -107,6 +107,7 @@ void settings_load(void) {
     s->flash_lights = file_value(t, "flash_lights", s->flash_lights, 0, 1);
     s->glow = file_value(t, "glow", s->glow, 0, 1);
     s->shadows = file_value(t, "shadows", s->shadows, 0, 1);
+    s->contrails = file_value(t, "contrails", s->contrails, 0, 1);
 #if !ACR_GEN2
     s->gen2_test = 0;   /* release gate: Gen 2 test AC hidden */
 #endif
@@ -114,7 +115,7 @@ void settings_load(void) {
 }
 
 int settings_save(void) {
-    char path[1200], text[2400];
+    char path[1200], text[3200];
     file_path(path, sizeof path);
     int w, h;
     settings_window_size(g_settings.window, &w, &h);
@@ -138,12 +139,13 @@ int settings_save(void) {
         "ac_lighting      = %d   # 0 classic (one fixed light), 1 disc (the stage area's own light)\n"
         "flash_lights     = %d   # 1 flashes and explosions light the ACs near them, 0 off\n"
         "glow             = %d   # 1 a soft halo round flashes, fire, energy shots and boost flames, 0 off\n"
-        "shadows          = %d   # 0 round shadows under the ACs, 1 in the AC's own shape\n",
+        "shadows          = %d   # 0 round shadows under the ACs, 1 in the AC's own shape\n"
+        "contrails        = %d   # 1 white trails behind ACs boosting high and fast under a blue sky, 0 off\n",
         g_settings.fullscreen, g_settings.window, w, h, g_settings.hud_wide, g_settings.smooth_anim,
         g_settings.fx_volume, g_settings.menu_volume, g_settings.music_volume, g_settings.gen2_test,
         g_settings.world_mirror, g_settings.hud_color, g_settings.lock_sight, g_settings.autosave,
         g_settings.render_scale, g_settings.antialias, g_settings.frame_cap, g_settings.ac_lighting,
-        g_settings.flash_lights, g_settings.glow, g_settings.shadows);
+        g_settings.flash_lights, g_settings.glow, g_settings.shadows, g_settings.contrails);
     return n > 0 && n < (int)sizeof text && SDL_SaveFile(path, text, (size_t)n);
 }
 
@@ -152,7 +154,7 @@ int settings_save(void) {
 enum { V_FULLSCREEN, V_WINDOW, V_HUD, V_HUD_COLOR, V_SIGHT, V_ANIM, V_MIRROR, V_SCALE, V_AA, V_FPS, V_COUNT };
 enum { A_FIGHT, A_MENU, A_MUSIC, A_COUNT };
 /* GRAPHICS (2026-12-07, docs/GRAPHICS.md) */
-enum { G_AC_LIGHT, G_FLASH, G_GLOW, G_SHADOW, G_COUNT };
+enum { G_AC_LIGHT, G_FLASH, G_GLOW, G_SHADOW, G_CONTRAIL, G_COUNT };
 #ifndef ACR_GEN2
 #define ACR_GEN2 0
 #endif
@@ -201,6 +203,7 @@ static void change(settings_ui *ui, int dir) {
         case G_FLASH: s->flash_lights = !s->flash_lights; break;
         case G_GLOW: s->glow = !s->glow; break;
         case G_SHADOW: s->shadows = !s->shadows; break;
+        case G_CONTRAIL: s->contrails = !s->contrails; break;
         default: return;
         }
     } else {
@@ -232,6 +235,7 @@ int settings_input(settings_ui *ui, garage_action a) {
             g_settings.flash_lights = d.flash_lights;
             g_settings.glow = d.glow;
             g_settings.shadows = d.shadows;
+            g_settings.contrails = d.contrails;
         } else if (ui->page == 0) {
             g_settings.fullscreen = d.fullscreen; g_settings.window = d.window;
             g_settings.hud_wide = d.hud_wide; g_settings.smooth_anim = d.smooth_anim;
@@ -294,7 +298,7 @@ void settings_draw(settings_ui *ui, float hud_w, int elapsed_ms) {
                                                   "3D RESOLUTION", "ANTI-ALIASING", "FRAME RATE" };
     static const char *const k_audio[A_COUNT] = { "FIGHT SOUNDS", "MENU SOUNDS", "MUSIC" };
     static const char *const k_ai[I_ALL] = { "TEST OPPONENT" };
-    static const char *const k_gfx[G_COUNT] = { "AC LIGHTING", "FLASH LIGHTS", "GLOW", "SHADOWS" };
+    static const char *const k_gfx[G_COUNT] = { "AC LIGHTING", "FLASH LIGHTS", "GLOW", "SHADOWS", "CONTRAILS" };
     char line[64];
     for (int r = 0; r < n; ++r) {
         const float y = 56 + r * step;
@@ -316,6 +320,7 @@ void settings_draw(settings_ui *ui, float hud_w, int elapsed_ms) {
             case G_FLASH: value = g_settings.flash_lights ? "< ON >" : "< OFF >"; break;
             case G_GLOW: value = g_settings.glow ? "< ON >" : "< OFF >"; break;
             case G_SHADOW: value = g_settings.shadows ? "< AC SHAPE >" : "< ROUND >"; break;
+            case G_CONTRAIL: value = g_settings.contrails ? "< ON >" : "< OFF >"; break;
             default: value = ""; break;
             }
             acr_hud_text(lx + 220, y, value, sel ? 0xff : 0xe4, sel ? 0xec : 0xe0, sel ? 0xc8 : 0xd4);
@@ -373,6 +378,8 @@ void settings_draw(settings_ui *ui, float hud_w, int elapsed_ms) {
     if (ui->page == SETTINGS_PAGE_GRAPHICS && ui->cur == G_SHADOW)
         acr_hud_text(lx + 16, fy, g_settings.shadows ? "AC SHAPE: EACH AC'S OWN OUTLINE ON THE FLOOR."
                                                      : "ROUND: A SOFT ROUND SHADOW, AS ON THE PS1.", HINT);
+    if (ui->page == SETTINGS_PAGE_GRAPHICS && ui->cur == G_CONTRAIL)
+        acr_hud_text(lx + 16, fy, "BLUE SKIES: WHITE TRAILS WHEN BOOSTING HIGH AND FAST.", HINT);
     if (ui->page == 0) hud_sample(hud_w * 0.5f - 125, 40 + 50 + n * step + 10);
     if (ui->page == 0 && ui->cur == V_HUD_COLOR)
         acr_hud_text(lx + 16, fy, "HUD COLOR: IN PLACE OF THE HUD'S GREEN. RED STAYS RED.", HINT);

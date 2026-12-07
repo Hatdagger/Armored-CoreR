@@ -118,5 +118,9 @@ void fx_set_glow(int on);
 /* SHADOWS (SETTINGS > GRAPHICS, 2026-12-07): 1 leaves out the round shadow
  * under each AC (main.c draws one in the AC's shape instead). */
 void fx_set_ac_shadows(int on);
+/* CONTRAILS (SETTINGS > GRAPHICS, 2026-12-07): 1 lets ACs boosting in the
+ * air, high and fast, leave white trails from their nozzles. main.c passes
+ * it only on blue-sky stages (demo_stage_blue_sky). */
+void fx_set_contrails(int on);
 
 #endif
