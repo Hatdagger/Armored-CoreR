@@ -2,6 +2,25 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-07: Pre-fight intro fixes (opponent first, Ocean Platform glide)
+
+**Why.** Owner play-test: on Ocean Platform the intro started below the floor and the ACs weren't visible until
+the close-ups; and the close-ups should show the opponent's AC first, then the player's, then go to the fight.
+
+**Now.**
+- Close-ups swapped: 5.0-8.5 s the opponent's AC (amber plate), 8.5-12 s the own AC; the wide shot and READY as
+  before. Split screen: each half its own opponent first.
+- Glide looks at the opponent's chest instead of the ground ahead; placement (main.c) also tries lower and higher
+  glides and wide shots, and marks down spots whose eye has stage above it when the ACs are in the open.
+- Run-time camera: the eye is pulled in toward the look point only when it or the look point is under cover, and
+  clamped to a ceiling only when the look point is under one (on Ocean Platform both used to put the eye under the
+  rig deck). Floor clamp unchanged.
+- Checked: ctest; headless stills of all 13 named stages at 1.0, 3.8 and 13.0 s, and the plate order on Ocean
+  Platform. Not checked on a real screen.
+
+**Way back.** Revert the PR (`git revert -m 1 <merge>`; the merge commit is noted below once merged). Only
+fight_intro.c/.h and the intro placement in main.c change; fight rules, replays and online are untouched.
+
 ## 2026-12-07: Pre-fight intro (FIGHT INTRO)
 
 **Why.** Owner: a pre-fight intro like a later Armored Core's (from their recording), without the commentary and

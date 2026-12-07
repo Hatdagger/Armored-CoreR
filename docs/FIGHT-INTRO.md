@@ -25,9 +25,9 @@ font, the HUD's colour), not a copy of that game's screens.
 
 | ms | Shot | On screen |
 |---|---|---|
-| 0-5000 | A slow glide over the field between the two ACs, off to one side and above them, looking ahead at the AC across it | The match card from 1.2 s to 4.85 s: mode, both names on their own lines with VS between, the stage |
-| 5000-8500 | This view's own AC, low and in front, drifting round it | Name plate: AC name, PILOT name, a tab in the HUD's colour |
-| 8500-12000 | The AC it faces, the same way mirrored | Name plate, amber tab |
+| 0-5000 | A slow glide over the field between the two ACs, off to one side and above them, looking at the AC across it (its chest, not the ground) | The match card from 1.2 s to 4.85 s: mode, both names on their own lines with VS between, the stage |
+| 5000-8500 | The opponent's AC (the one this view faces), low and in front, drifting round it | Name plate, amber tab |
+| 8500-12000 | This view's own AC, the same way mirrored | Name plate: AC name, PILOT name, a tab in the HUD's colour |
 | 12000-14000 | Wide from high behind the own AC, sinking toward the fight camera | The bars slide away over the last second |
 
 Thin black bars top and bottom and "A: SKIP" (online / split screen:
@@ -36,11 +36,17 @@ Thin black bars top and bottom and "A: SKIP" (online / split screen:
 skipped) round the own AC into the fight camera, and the HUD fades in with
 it. **GO** hands every player the controls at once, as it always did.
 
-Split screen: each half plays its own intro, own AC first. The glide and the
+Order (owner, 2026-12-07): opponent first, then the own AC, then the wide
+shot into the fight. Split screen: each half plays its own intro, its
+opponent first. The glide and the
 wide shot are placed where the stage leaves them a clear view (main.c tries
-both sides and four distances for the glide, seven angles for the wide shot,
-against the stage's collision); the eye then stays under roofs and above
-floors like the fight camera. Text is 12-24 HUD units (a 480-line grid), in
+both sides, three distances and four heights for the glide, seven angles and
+three heights for the wide shot, against the stage's collision). A spot whose
+eye has stage above it (a roof, a deck) while the ACs stand in the open loses
+points, so on Ocean Platform the glide flies over the rig deck rather than
+under it. At run time the eye is only pulled toward the look point when the
+eye or the look point is under cover, and only clamped to a ceiling when the
+look point is under one; it always stays 40 above the floor. Text is 12-24 HUD units (a 480-line grid), in
 whole units, so it reads on a 4:3 CRT at 480p; long names shrink to fit.
 
 ## How it holds the fight

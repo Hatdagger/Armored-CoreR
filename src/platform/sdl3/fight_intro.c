@@ -27,7 +27,7 @@ static void around(const float p[3], float yaw, float ang, float dist, float up,
 
 /* The fly-over: a slow glide along the ground between the two ACs, off to
  * one side and above them, from the own AC's end toward the other's,
- * looking ahead of itself at the field and the AC across it. It stays over
+ * looking at the AC across the field. It stays over
  * the ground the two starts span, inside the arena (a high orbit left
  * through the cliffs and roofs of walled stages). */
 static void fly(const fight_intro_scene *s, float k, float eye[3], float look[3]) {
@@ -38,30 +38,29 @@ static void fly(const fight_intro_scene *s, float k, float eye[3], float look[3]
     if (off < 500.0f) off = 500.0f;
     if (off > 1400.0f) off = 1400.0f;
     off *= (s->fly_r > 0.0f ? s->fly_r : 1.0f) * (s->fly_side < 0 ? -1.0f : 1.0f);
-    const float along = apart * lerp(0.08f, 0.55f, k), ahead = apart * lerp(0.55f, 0.85f, k);
+    const float along = apart * lerp(0.08f, 0.55f, k), ahead = apart * lerp(0.85f, 1.0f, k);
     eye[0] = s->own[0] + dx * along + dz * off;
-    eye[1] = lerp(s->own[1], s->foe[1], 0.3f) + lerp(560.0f, 360.0f, k);
+    eye[1] = lerp(s->own[1], s->foe[1], 0.3f) + lerp(560.0f, 360.0f, k) * (s->fly_h > 0.0f ? s->fly_h : 1.0f);
     eye[2] = s->own[2] + dz * along - dx * off;
     look[0] = s->own[0] + dx * ahead;
-    look[1] = lerp(s->own[1], s->foe[1], 0.7f) + 120.0f;
+    look[1] = s->foe[1] + 130.0f;   /* on the AC across the field (a point on the ground between could sit under a deck) */
     look[2] = s->own[2] + dz * ahead;
 }
 
 void fight_intro_camera(const fight_intro_scene *s, float t, float eye[3], float look[3], float follow[3]) {
     const float mid[3] = { (s->own[0] + s->foe[0]) * 0.5f, (s->own[1] + s->foe[1]) * 0.5f, (s->own[2] + s->foe[2]) * 0.5f };
-    if (t < FIGHT_INTRO_SHOT_OWN) {
-        /* The fly-over: round the middle of the two ACs, high, side on to
-         * the line between them, a slow drift of about 35 degrees. */
-        fly(s, t / FIGHT_INTRO_SHOT_OWN, eye, look);
+    if (t < FIGHT_INTRO_SHOT_FOE) {
+        /* The glide over the field (fly). */
+        fly(s, t / FIGHT_INTRO_SHOT_FOE, eye, look);
         for (int c = 0; c < 3; ++c) follow[c] = look[c];   /* a wall in the way: closer along the sight line */
         return;
     }
     if (t < FIGHT_INTRO_SHOT_WIDE) {
         /* A close-up: low in front of the AC, looking up at its chest, the
          * eye drifting a little round it and rising. */
-        const int own = t < FIGHT_INTRO_SHOT_FOE;
-        const float k = own ? (t - FIGHT_INTRO_SHOT_OWN) / (FIGHT_INTRO_SHOT_FOE - FIGHT_INTRO_SHOT_OWN)
-                            : (t - FIGHT_INTRO_SHOT_FOE) / (FIGHT_INTRO_SHOT_WIDE - FIGHT_INTRO_SHOT_FOE);
+        const int own = t >= FIGHT_INTRO_SHOT_OWN;   /* the opponent first, then the own AC */
+        const float k = own ? (t - FIGHT_INTRO_SHOT_OWN) / (FIGHT_INTRO_SHOT_WIDE - FIGHT_INTRO_SHOT_OWN)
+                            : (t - FIGHT_INTRO_SHOT_FOE) / (FIGHT_INTRO_SHOT_OWN - FIGHT_INTRO_SHOT_FOE);
         const float *p = own ? s->own : s->foe;
         const float yaw = own ? s->own_yaw : s->foe_yaw, side = own ? -1.0f : 1.0f;
         around(p, yaw, side * lerp(0.55f, 0.25f, k), lerp(560.0f, 480.0f, k), lerp(40.0f, 100.0f, k), eye);
@@ -74,7 +73,8 @@ void fight_intro_camera(const fight_intro_scene *s, float t, float eye[3], float
     float k = (t - FIGHT_INTRO_SHOT_WIDE) / ((float)ACR_GEN1_INTRO_MS - FIGHT_INTRO_SHOT_WIDE);
     if (k > 1.0f) k = 1.0f;
     const float e = fight_intro_ease(k) * 0.6f;
-    around(s->own, s->own_yaw, 3.14159265f + s->wide_ang * (1.0f - e), lerp(1100.0f, 325.0f, e), lerp(760.0f, 227.0f, e), eye);
+    around(s->own, s->own_yaw, 3.14159265f + s->wide_ang * (1.0f - e), lerp(1100.0f, 325.0f, e),
+           lerp(760.0f * (s->wide_h > 0.0f ? s->wide_h : 1.0f), 227.0f, e), eye);
     /* looking past the own AC toward the other (a little way, so the own AC stays in the picture) */
     float tx = mid[0] - s->own[0], tz = mid[2] - s->own[2];
     const float tl = sqrtf(tx * tx + tz * tz), reach = tl < 900.0f ? tl : 900.0f;
@@ -174,7 +174,7 @@ void fight_intro_draw(float hud_w, float t, const fight_intro_card *c) {
         }
     }
     /* The match card over the fly-over. */
-    const float ca = window_alpha(t, 1200.0f, FIGHT_INTRO_SHOT_OWN - 150.0f, 450.0f, 450.0f);
+    const float ca = window_alpha(t, 1200.0f, FIGHT_INTRO_SHOT_FOE - 150.0f, 450.0f, 450.0f);
     if (ca > 0.0f) {
         const uint8_t A = (uint8_t)(ca * 255.0f);
         const float cx = hud_w * 0.5f, room = hud_w - 40.0f;
@@ -196,8 +196,8 @@ void fight_intro_draw(float hud_w, float t, const fight_intro_card *c) {
             text_c(cx, 294.0f, line, fit(line, 14.0f, w - 20.0f), 200, 196, 180, A);
         }
     }
-    plate(hud_w, t, FIGHT_INTRO_SHOT_OWN, FIGHT_INTRO_SHOT_FOE, c->ac[0], c->pilot[0], 0);
-    plate(hud_w, t, FIGHT_INTRO_SHOT_FOE, FIGHT_INTRO_SHOT_WIDE, c->ac[1], c->pilot[1], 1);
+    plate(hud_w, t, FIGHT_INTRO_SHOT_FOE, FIGHT_INTRO_SHOT_OWN, c->ac[1], c->pilot[1], 1);
+    plate(hud_w, t, FIGHT_INTRO_SHOT_OWN, FIGHT_INTRO_SHOT_WIDE, c->ac[0], c->pilot[0], 0);
     /* The skip line, in the top bar. */
     if (t >= (float)ACR_GEN1_INTRO_SKIP_MS && t < total - 1000.0f) {
         const char *s = c->online ? "A: SKIP (EITHER PLAYER)" : "A: SKIP";

@@ -1393,10 +1393,19 @@ static void cam_push_out(const acr_gen1_stage *st, float eye[3], int32_t half, i
  * (0x80074FA4), then the eye's box (60 across, 100 up and down) is pushed
  * out. Render coords. */
 /* How far from a toward b (render coords) the stage leaves clear: 0..1024 (1024 all the way). */
+/* Tested both ways: a point inside a closed part of the stage (Ocean
+ * Platform's deck block) only meets its faces from behind on the way out. */
 static int32_t intro_clear(const acr_gen1_stage *st, const float a[3], const float b[3]) {
     const int32_t p[3] = { (int32_t)a[0], (int32_t)-a[1], (int32_t)a[2] }, q[3] = { (int32_t)b[0], (int32_t)-b[1], (int32_t)b[2] };
-    int32_t t;
-    return acr_gen1_stage_segment(st, p, q, &t) ? t : 1024;
+    int32_t t, u;
+    const int32_t there = acr_gen1_stage_segment(st, p, q, &t) ? t : 1024;
+    const int32_t back = acr_gen1_stage_segment(st, q, p, &u) ? 1024 - u : 1024;
+    return there < back ? there : back;
+}
+/* Something of the stage over the point (a roof, a deck, or the point inside a block). */
+static int intro_covered(const acr_gen1_stage *st, const float a[3]) {
+    const float sky[3] = { a[0], a[1] + 20000.0f, a[2] };
+    return intro_clear(st, a, sky) < 1024;
 }
 static void cam_clip(const acr_gen1_stage *st, const float follow[3], float eye[3]) {
     const int32_t a[3] = { (int32_t)follow[0], (int32_t)-follow[1], (int32_t)follow[2] },
@@ -7241,50 +7250,75 @@ int main(int argc, char **argv) {
                         sc_.foe_yaw = (float)T->syaw * (6.2831853f / 4096.0f);
                         /* Where the shots stand: picked once an intro, where the stage leaves
                          * them a clear view (walls, pillars, ceilings). */
-                        static struct { int ok; float fly_side, fly_r, wide_ang; } pick_[2];
+                        static struct { int ok; float fly_side, fly_r, fly_h, wide_ang, wide_h; } pick_[2];
                         if (!g_intro_had[iv_]) pick_[iv_].ok = 0;
                         if (!pick_[iv_].ok) {
                             pick_[iv_].ok = 1;
-                            pick_[iv_].fly_side = 1; pick_[iv_].fly_r = 1; pick_[iv_].wide_ang = 0;
+                            pick_[iv_].fly_side = 1; pick_[iv_].fly_r = 1; pick_[iv_].fly_h = 1;
+                            pick_[iv_].wide_ang = 0; pick_[iv_].wide_h = 1;
                             if (g_stage_on) {
+                                /* Scored by what each sample along the shot sees: the AC(s) it
+                                 * should show (chest high) and the point it looks at, with
+                                 * nothing of the stage in between, and its path open. Under a
+                                 * deck or roof (Ocean Platform) the lower heights win. */
                                 const acr_gen1_stage *cs_ = &g_stage.collision;
-                                static const float rs_[4] = { 1.0f, 0.6f, 0.3f, 0.0f };
-                                int32_t best_ = -1;
-                                for (int ri_ = 0; ri_ < 4 && best_ < 1024; ++ri_)
-                                    for (int ai_ = 0; ai_ < 2 && best_ < 1024; ++ai_) {
-                                        sc_.fly_side = ai_ ? -1.0f : 1.0f; sc_.fly_r = rs_[ri_]; sc_.wide_ang = 0;
-                                        int32_t worst_ = 1024;
-                                        float was_[3] = { 0, 0, 0 };
-                                        for (int ki_ = 0; ki_ < 6; ++ki_) {   /* its sight line, and its path */
-                                            float e_[3], l_[3], f_[3];
-                                            fight_intro_camera(&sc_, (float)ki_ * 990.0f, e_, l_, f_);
-                                            int32_t c_ = intro_clear(cs_, l_, e_);
-                                            if (ki_ && intro_clear(cs_, was_, e_) < 1024) c_ = 0;
-                                            if (c_ < worst_) worst_ = c_;
-                                            for (int c = 0; c < 3; ++c) was_[c] = e_[c];
+                                const float oc_[3] = { sc_.own[0], sc_.own[1] + 150.0f, sc_.own[2] },
+                                            fc_[3] = { sc_.foe[0], sc_.foe[1] + 150.0f, sc_.foe[2] };
+                                static const float hs_[4] = { 1.0f, 0.5f, 0.22f, 3.0f }, rs_[3] = { 1.0f, 0.6f, 0.3f };
+                                const int open_ = !intro_covered(cs_, oc_);   /* the ACs stand under open sky */
+                                int best_ = -1000;
+                                for (int hi_ = 0; hi_ < 4; ++hi_)
+                                    for (int ri_ = 0; ri_ < 3; ++ri_)
+                                        for (int ai_ = 0; ai_ < 2; ++ai_) {
+                                            sc_.fly_side = ai_ ? -1.0f : 1.0f; sc_.fly_r = rs_[ri_]; sc_.fly_h = hs_[hi_];
+                                            sc_.wide_ang = 0; sc_.wide_h = 1;
+                                            int score_ = 0;
+                                            float was_[3] = { 0, 0, 0 };
+                                            for (int ki_ = 0; ki_ < 6; ++ki_) {
+                                                float e_[3], l_[3], f_[3];
+                                                fight_intro_camera(&sc_, (float)ki_ * 990.0f, e_, l_, f_);
+                                                score_ += (intro_clear(cs_, e_, l_) >= 1024) + 2 * (intro_clear(cs_, e_, oc_) >= 1024) +
+                                                          2 * (intro_clear(cs_, e_, fc_) >= 1024);
+                                                if (ki_ && intro_clear(cs_, was_, e_) < 1024) score_ -= 3;
+                                                if (open_ && intro_covered(cs_, e_)) score_ -= 6;   /* under a deck the ACs aren't under */
+                                                for (int c = 0; c < 3; ++c) was_[c] = e_[c];
+                                            }
+                                            if (score_ > best_) {
+                                                best_ = score_;
+                                                pick_[iv_].fly_side = sc_.fly_side; pick_[iv_].fly_r = sc_.fly_r; pick_[iv_].fly_h = sc_.fly_h;
+                                            }
                                         }
-                                        if (worst_ > best_) { best_ = worst_; pick_[iv_].fly_side = sc_.fly_side; pick_[iv_].fly_r = sc_.fly_r; }
-                                    }
                                 static const float wa_[7] = { 0.0f, 0.5f, -0.5f, 1.0f, -1.0f, 1.5f, -1.5f };
-                                best_ = -1;
-                                for (int wi_ = 0; wi_ < 7 && best_ < 1024; ++wi_) {
-                                    sc_.fly_side = pick_[iv_].fly_side; sc_.fly_r = pick_[iv_].fly_r; sc_.wide_ang = wa_[wi_];
-                                    float e_[3], l_[3], f_[3];
-                                    fight_intro_camera(&sc_, FIGHT_INTRO_SHOT_WIDE, e_, l_, f_);
-                                    const int32_t c_ = intro_clear(cs_, f_, e_);
-                                    if (c_ > best_) { best_ = c_; pick_[iv_].wide_ang = wa_[wi_]; }
-                                }
+                                best_ = -1000;
+                                sc_.fly_side = pick_[iv_].fly_side; sc_.fly_r = pick_[iv_].fly_r; sc_.fly_h = pick_[iv_].fly_h;
+                                for (int hi_ = 0; hi_ < 3; ++hi_)
+                                    for (int wi_ = 0; wi_ < 7; ++wi_) {
+                                        sc_.wide_ang = wa_[wi_]; sc_.wide_h = hs_[hi_];
+                                        int score_ = 0;
+                                        for (int ki_ = 0; ki_ < 3; ++ki_) {
+                                            float e_[3], l_[3], f_[3];
+                                            fight_intro_camera(&sc_, FIGHT_INTRO_SHOT_WIDE + (float)ki_ * 990.0f, e_, l_, f_);
+                                            score_ += 2 * (intro_clear(cs_, e_, oc_) >= 1024) + (intro_clear(cs_, e_, l_) >= 1024);
+                                            if (open_ && intro_covered(cs_, e_)) score_ -= 6;
+                                        }
+                                        if (score_ > best_) { best_ = score_; pick_[iv_].wide_ang = sc_.wide_ang; pick_[iv_].wide_h = sc_.wide_h; }
+                                    }
                             }
                         }
-                        sc_.fly_side = pick_[iv_].fly_side; sc_.fly_r = pick_[iv_].fly_r; sc_.wide_ang = pick_[iv_].wide_ang;
+                        sc_.fly_side = pick_[iv_].fly_side; sc_.fly_r = pick_[iv_].fly_r; sc_.fly_h = pick_[iv_].fly_h;
+                        sc_.wide_ang = pick_[iv_].wide_ang; sc_.wide_h = pick_[iv_].wide_h;
                         float fol_[3];
                         fight_intro_camera(&sc_, lt_ + (float)ACR_GEN1_INTRO_MS, eye, look, fol_);
                         if (g_stage_on) {
                             const acr_gen1_stage *cs_ = &g_stage.collision;
-                            cam_clip(cs_, fol_, eye);
+                            /* Pulled in toward what it shows if the stage is in the way, but
+                             * not from open sky down under a deck (Ocean Platform's rig): up
+                             * there a deck between is only something in the picture. */
+                            if (intro_covered(cs_, eye) || intro_covered(cs_, fol_)) cam_clip(cs_, fol_, eye);
                             cam_push_out(cs_, eye, 60, 60);
                             int32_t fy_, cy_;
-                            if (acr_gen1_stage_ceiling(cs_, (int32_t)eye[0], (int32_t)eye[2], (int32_t)-fol_[1], &cy_) &&
+                            if (intro_covered(cs_, fol_) &&   /* (a roof over what it shows, not a deck it looks over) */
+                                acr_gen1_stage_ceiling(cs_, (int32_t)eye[0], (int32_t)eye[2], (int32_t)-fol_[1], &cy_) &&
                                 eye[1] > (float)-cy_ - 120.0f)
                                 eye[1] = (float)-cy_ - 120.0f;   /* under a roof */
                             if (acr_gen1_stage_floor(cs_, (int32_t)eye[0], (int32_t)eye[2], (int32_t)-fol_[1], &fy_) &&
