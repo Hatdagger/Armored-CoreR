@@ -282,6 +282,10 @@ static vec3 v3(float x, float y, float z) { vec3 v = { x, y, z }; return v; }
 static acr_vtx g_tris[MAX_TRIS], g_lines[MAX_LINES];
 static int g_tri_count, g_line_count;
 static acr_lighting g_light;
+/* The light the AC being drawn takes (draw_ac): g_light, or with
+ * SETTINGS > GRAPHICS > AC LIGHTING on, the light of the stage's area
+ * around it (demo_stage_light), as the disc's AC draw does. */
+static acr_lighting g_ac_lit;
 
 static acr_vtx vtx(vec3 p, const uint8_t c[3]) {
     acr_vtx o = { p.x, p.y, p.z, c[0], c[1], c[2], 255, 0, 0 };
@@ -717,7 +721,7 @@ static void draw_aimed(int who, const demo_model *m, acr_pose *pose, Uint64 now,
         }
         fx_set_rig(who, &rig);
     }
-    demo_model_draw_pose(m, pose, x, y, z, yaw, ACR_GEN1_MODEL_SCALE, &g_light);
+    demo_model_draw_pose(m, pose, x, y, z, yaw, ACR_GEN1_MODEL_SCALE, &g_ac_lit);
 }
 
 /* Missile launch tubes on fighter who's own model (2026-12-02): standing
@@ -890,10 +894,17 @@ static void gen2_fit_body(acr_gen1_fighter *f) {
     acr_gen2_body_fit(f, &body);
 }
 
+static demo_stage g_stage;   /* (defined below) */
+static int g_stage_on;      /* (same) */
 static void draw_ac(int who, const acr_gen1_ac *ac, float x, float y, float z, float yaw, float crouch) {
+    g_ac_lit = g_light;
+    if (g_settings.ac_lighting && g_stage_on) {   /* AC LIGHTING: DISC (2026-12-07) */
+        const float at[3] = { x, y + 200.0f, z };
+        demo_stage_light(&g_stage, at, &g_ac_lit);
+    }
     if (who == 1 && GEN2_ON() && (g_gen2 = gen2_ac_load(g_import_dir)) != NULL) {
         gen2_ac_follow(g_gen2, g_gen2_link_live ? &g_gen2_link.ac : NULL);
-        gen2_ac_draw(g_gen2, x, y, z, yaw, ACR_GEN1_MODEL_SCALE, 0, &g_light);
+        gen2_ac_draw(g_gen2, x, y, z, yaw, ACR_GEN1_MODEL_SCALE, 0, &g_ac_lit);
         return;
     }
     float tick;
@@ -905,7 +916,7 @@ static void draw_ac(int who, const acr_gen1_ac *ac, float x, float y, float z, f
     const Uint64 now = SDL_GetTicksNS();
     if (g_look[who].wrecked && g_blend[who].ok) {   /* the wreck keeps its last drawn pose */
         pose = g_blend[who].drawn;
-        demo_model_draw_pose(m, &pose, x, y, z, yaw, ACR_GEN1_MODEL_SCALE, &g_light);
+        demo_model_draw_pose(m, &pose, x, y, z, yaw, ACR_GEN1_MODEL_SCALE, &g_ac_lit);
         return;
     }
     const int anim = shown_anim(who, ac, m, &tick, &loop);
@@ -5408,8 +5419,8 @@ int main(int argc, char **argv) {
                 else { ac1wb_open(&wbui); mode = MODE_AC1WB; }
             }
             if (gcmd == GC_CONTROLS) { controls_open(&cui); mode = MODE_CONTROLS; }
-            if (gcmd == GC_VIDEO || gcmd == GC_AUDIO || gcmd == GC_AI) {
-                settings_open(&sui, gcmd == GC_AI ? SETTINGS_PAGE_AI : gcmd == GC_AUDIO);
+            if (gcmd == GC_VIDEO || gcmd == GC_AUDIO || gcmd == GC_AI || gcmd == GC_GRAPHICS) {
+                settings_open(&sui, gcmd == GC_GRAPHICS ? SETTINGS_PAGE_GRAPHICS : gcmd == GC_AI ? SETTINGS_PAGE_AI : gcmd == GC_AUDIO);
                 mode = MODE_SETTINGS;
             }
             if (gcmd == GC_UPDATES && update_supported()) { update_open(&uui); mode = MODE_UPDATE; }

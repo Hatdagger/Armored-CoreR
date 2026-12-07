@@ -518,6 +518,18 @@ int acr_import_refresh_notify(const char *out_dir, void (*before)(void *ctx), vo
         if (gf) { head[fread(head, 1, sizeof head - 1, gf)] = 0; fclose(gf); }
         f = strstr(head, "<event c>") ? fopen(probe, "rb") : NULL;
     }
+    if (f) {   /* 2026-12-07: imports from before the stages' lights.txt (the light set each area
+                * lights its ACs with; SETTINGS > GRAPHICS > AC LIGHTING): stages again */
+        fclose(f);
+        char sp[ACR_PATH_MAX + 32], lp[ACR_PATH_MAX + 32];
+        snprintf(sp, sizeof sp, "%s/stages/39/stage.toml", out_dir);
+        snprintf(lp, sizeof lp, "%s/stages/39/lights.txt", out_dir);
+        FILE *sf = fopen(sp, "rb"), *lf = fopen(lp, "rb");
+        const int again = sf && !lf;
+        if (sf) fclose(sf);
+        if (lf) fclose(lf);
+        f = again ? NULL : fopen(probe, "rb");
+    }
     if (!f) {
         snprintf(dir, sizeof dir, "%s/stages", out_dir);
         snprintf(probe, sizeof probe, "%s/units", out_dir);

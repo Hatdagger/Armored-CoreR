@@ -300,7 +300,7 @@ static int write_visual(const char *dir, const chunk *tmd, const area *ar, unsig
 #define LIGHT_SETS     32u
 #define LIGHT_SET_SIZE 44u
 
-typedef struct light_set { int16_t llm[9], lcm[9]; uint8_t bk[3]; } light_set;
+typedef struct light_set { int16_t llm[9], lcm[9]; uint8_t bk[3]; uint16_t fog; } light_set;
 
 /* FDAT 205's chunk 7 (Master of Arena; Project Phantasma's common block is
  * its FDAT 200, same layout, its own sets); 0 if it can't be read (stages
@@ -321,6 +321,7 @@ static unsigned read_light_sets_in(const char *unpacked_dir, unsigned fdat, ligh
                 const uint8_t *r = d + o + 4 + i * LIGHT_SET_SIZE;
                 for (int k = 0; k < 9; ++k) { out[i].llm[k] = s16(r + 2 * k); out[i].lcm[k] = s16(r + 0x14 + 2 * k); }
                 for (int k = 0; k < 3; ++k) out[i].bk[k] = r[0x26 + k];
+                out[i].fog = u16(r + 0x2A);
             }
             got = LIGHT_SETS;
         }
@@ -361,6 +362,41 @@ void acr_moa_light_face(const int16_t llm[9], const int16_t lcm[9], const uint8_
         const int32_t v = (int32_t)((((int64_t)0x40 << 4) * i >> 12) >> 4);
         out[c] = (uint8_t)(v > 255 ? 255 : v);
     }
+}
+
+/* lights.txt (imports from 2026-12-07 on): the light sets the stage's areas
+ * use, for the models standing in them. The AC draw (0x80062C00) lights an
+ * AC with its area's set (SetColorMatrix, SetBackColor, light matrix = the
+ * set's own x the AC's rotation; ACG1PLUS renderer.md), so the engine can
+ * light an AC as the stage around it is lit (SETTINGS > GRAPHICS > AC
+ * LIGHTING). Game axes (x not mirrored, y down), world units:
+ *
+ *   set <n> <light matrix: 9, a light a row, 4096 = 1> <colour matrix: 9> <back r g b> <fog>
+ *   area <minx> <miny> <minz> <maxx> <maxy> <maxz> <set>                     */
+static int write_lights(const char *dir, const area *ar, unsigned areas, const light_set *lights) {
+    char path[1200];
+    snprintf(path, sizeof path, "%s/lights.txt", dir);
+    FILE *f = fopen(path, "w");
+    if (!f) return 0;
+    fprintf(f, "# Master of Arena stage light sets (FDAT 205 chunk 7) and the set each area uses\n"
+               "# (area record +0x28). Game axes (x not mirrored, y down), world units.\n"
+               "# set: light matrix (a light a row, 4096 = 1), colour matrix, back colour, fog value.\n");
+    uint8_t used[LIGHT_SETS] = { 0 };
+    for (unsigned a = 0; a < areas; ++a)
+        if (ar[a].light < LIGHT_SETS) used[ar[a].light] = 1;
+    for (unsigned i = 0; i < LIGHT_SETS; ++i) {
+        if (!used[i]) continue;
+        const light_set *l = &lights[i];
+        fprintf(f, "set %u", i);
+        for (int k = 0; k < 9; ++k) fprintf(f, " %d", l->llm[k]);
+        for (int k = 0; k < 9; ++k) fprintf(f, " %d", l->lcm[k]);
+        fprintf(f, " %u %u %u %u\n", l->bk[0], l->bk[1], l->bk[2], l->fog);
+    }
+    for (unsigned a = 0; a < areas; ++a)
+        if (ar[a].light < LIGHT_SETS)
+            fprintf(f, "area %d %d %d %d %d %d %u\n", ar[a].min[0], ar[a].min[1], ar[a].min[2], ar[a].max[0],
+                    ar[a].max[1], ar[a].max[2], ar[a].light);
+    return fclose(f) == 0;
 }
 
 /* ---- the textured models (chunk 1) and their textures (RTIM <stage>) ----
@@ -1223,6 +1259,7 @@ static int export_one(const char *unpacked_dir, unsigned s, unsigned id, int pp,
                         &textures) ||
         !write_collision(dir, &ch[7], ar, areas, &polys) ||
         !write_collision_game(dir, &ch[7], ar, areas) ||
+        (nlights && !write_lights(dir, ar, areas, lights)) ||
         !write_toml(dir, id, &ch[13], ar, areas, tfaces ? tfaces : faces, polys, oa, noa)) {
         free(d);
         set_err(err, err_size, "cannot write the stage files in", dir);

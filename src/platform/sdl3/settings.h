@@ -4,6 +4,8 @@
  * thickness (hud_look.h), smooth or stepped animation (F5), and the speed
  * settings 3D RESOLUTION, ANTI-ALIASING and FRAME RATE. Also kept
  * here: AUTO SAVE (the hub's DATA > AUTO SAVE, garage.c).
+ * GRAPHICS: optional looks beyond the disc's (docs/GRAPHICS.md), all off
+ * as standard.
  * AUDIO: fight sounds and menu sounds, 0..10 each. TEST OPPONENT
  * (Gen 2 builds only): AC TEST's opponent (Gen 1 or the Gen 2 test AC).
  * The AI brain / style choices were taken off (2026-12-03): computer pilots
@@ -37,6 +39,8 @@ typedef struct game_settings {
     int render_scale;  /* 3D RESOLUTION: 0 full (standard), 1 1080, 2 720, 3 480 lines at most */
     int antialias;     /* ANTI-ALIASING: 1 on (standard, 4x where the driver has it), 0 off; from the next start */
     int frame_cap;     /* FRAME RATE: 0 the screen's own (standard), 1 60 at most, 2 30 at most */
+    /* GRAPHICS (2026-12-07, docs/GRAPHICS.md); looks only, the standard is the look before them: */
+    int ac_lighting;   /* AC LIGHTING: 0 classic (one fixed light, standard), 1 disc (the stage area's own light) */
 } game_settings;
 
 #define SETTINGS_RENDER_SCALES 4
@@ -47,6 +51,7 @@ int settings_render_height(int render_scale);
 int settings_frame_cap_fps(int frame_cap);
 
 #define SETTINGS_PAGE_AI 2
+#define SETTINGS_PAGE_GRAPHICS 3
 
 extern game_settings g_settings;
 
@@ -56,7 +61,7 @@ int  settings_save(void);
 void settings_window_size(int index, int *w, int *h);
 
 typedef struct settings_ui {
-    int page;          /* 0 VIDEO, 1 AUDIO, 2 TEST OPPONENT (Gen 2 builds) */
+    int page;          /* 0 VIDEO, 1 AUDIO, 2 TEST OPPONENT (Gen 2 builds), 3 GRAPHICS */
     int cur;
     int apply;         /* set when a value changed: main.c applies g_settings and clears it */
     char message[80];

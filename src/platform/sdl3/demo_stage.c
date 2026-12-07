@@ -571,6 +571,98 @@ static void load_far(demo_stage *s, const char *sdir) {
     SDL_free(obj); SDL_free(mtl);
 }
 
+/* lights.txt (acr_stages_moa.c write_lights): game axes, x not mirrored.
+ * Kept with the engine's x, as the collision is. */
+static void read_lights(const char *text, demo_stage *s) {
+    int n = 0, cap = 0;
+    for (const char *p = text; p && *p; ) {
+        const char *e = SDL_strchr(p, '\n');
+        if (!SDL_strncmp(p, "set ", 4)) {
+            long v[23];
+            int k = 0;
+            char *q = (char *)p + 4;
+            for (; k < 23; ++k) {
+                char *end;
+                v[k] = SDL_strtol(q, &end, 10);
+                if (end == q) break;
+                q = end;
+            }
+            if (k >= 22 && v[0] >= 0 && v[0] < 32) {
+                const int i = (int)v[0];
+                for (int j = 0; j < 9; ++j) { s->light_set[i].llm[j] = (int16_t)v[1 + j]; s->light_set[i].lcm[j] = (int16_t)v[10 + j]; }
+                for (int j = 0; j < 3; ++j) s->light_set[i].bk[j] = (uint8_t)SDL_clamp(v[19 + j], 0, 255);
+                s->light_set[i].ok = 1;
+            }
+        } else if (!SDL_strncmp(p, "area ", 5)) {
+            long v[7];
+            int k = 0;
+            char *q = (char *)p + 5;
+            for (; k < 7; ++k) {
+                char *end;
+                v[k] = SDL_strtol(q, &end, 10);
+                if (end == q) break;
+                q = end;
+            }
+            if (k == 7 && v[6] >= 0 && v[6] < 32) {
+                if (n == cap) {
+                    cap = cap ? cap * 2 : 64;
+                    void *grown = SDL_realloc(s->light_area, sizeof *s->light_area * (size_t)cap);
+                    if (!grown) break;
+                    s->light_area = grown;
+                }
+                struct demo_stage_light_area *a = &s->light_area[n++];
+                for (int j = 0; j < 3; ++j) { a->lo[j] = (int32_t)v[j]; a->hi[j] = (int32_t)v[3 + j]; }
+                if (!acr_gen1_world_mirror) { a->lo[0] = (int32_t)-v[3]; a->hi[0] = (int32_t)-v[0]; }
+                a->set = (uint8_t)v[6];
+            }
+        }
+        p = e ? e + 1 : NULL;
+    }
+    s->light_areas = n;
+}
+
+int demo_stage_light(const demo_stage *s, const float pos[3], acr_lighting *out) {
+    if (!s->ok || s->light_areas <= 0) return 0;
+    /* the area whose box is nearest (0 inside it); game y is down */
+    const float p[3] = { pos[0], -pos[1], pos[2] };
+    int best = -1;
+    float best_d = 0;
+    for (int i = 0; i < s->light_areas; ++i) {
+        const struct demo_stage_light_area *a = &s->light_area[i];
+        if (!s->light_set[a->set].ok) continue;
+        float d = 0;
+        for (int k = 0; k < 3; ++k) {
+            const float lo = (float)SDL_min(a->lo[k], a->hi[k]), hi = (float)SDL_max(a->lo[k], a->hi[k]);
+            const float o = p[k] < lo ? lo - p[k] : p[k] > hi ? p[k] - hi : 0.0f;
+            d += o * o;
+        }
+        if (best < 0 || d < best_d) { best = i; best_d = d; }
+    }
+    if (best < 0) return 0;
+    const int mirror = s->mirror;
+    const int16_t *llm = s->light_set[s->light_area[best].set].llm, *lcm = s->light_set[s->light_area[best].set].lcm;
+    const uint8_t *bk = s->light_set[s->light_area[best].set].bk;
+    /* GTE, per channel: i = BK x 16 + sum(LCM x lim(L . n)) / 4096 (4096 = 1), and
+     * the colour 0x40 x i / 4096, where 128 is the texel as it is. acr_light:
+     * colour = surface x (ambient + sum(light x dot)) / 128, so for a surface of
+     * 128 (the texel as it is): ambient = BK / 4, a light's channel = LCM / 64.
+     * A light row L points toward the light; acr_light wants the way it travels. */
+    out->ambient_r = (uint8_t)(bk[0] / 4);
+    out->ambient_g = (uint8_t)(bk[1] / 4);
+    out->ambient_b = (uint8_t)(bk[2] / 4);
+    out->count = 3;
+    for (int j = 0; j < 3; ++j) {
+        const int gx = llm[j * 3], gy = llm[j * 3 + 1], gz = llm[j * 3 + 2];
+        const int ex = mirror ? gx : -gx, ey = -gy, ez = gz;   /* game -> engine axes */
+        acr_light_dir *d = &out->light[j];
+        d->dx = (int16_t)-ex; d->dy = (int16_t)-ey; d->dz = (int16_t)-ez;
+        d->r = (uint8_t)SDL_clamp(lcm[0 * 3 + j] / 64, 0, 255);
+        d->g = (uint8_t)SDL_clamp(lcm[1 * 3 + j] / 64, 0, 255);
+        d->b = (uint8_t)SDL_clamp(lcm[2 * 3 + j] / 64, 0, 255);
+    }
+    return 1;
+}
+
 int demo_stage_mirror = 1;
 
 int demo_stage_load(const char *dir, int id, demo_stage *out) {
@@ -729,6 +821,12 @@ int demo_stage_load(const char *dir, int id, demo_stage *out) {
         const int32_t hx = (c->hi[0] - c->lo[0]) / 2, hz = (c->hi[2] - c->lo[2]) / 2;
         out->half = (hx < hz ? hx : hz) * 7 / 10;
     }
+    if (ok) {
+        SDL_snprintf(path, sizeof path, "%s/lights.txt", sdir);
+        char *lights = load_text(path);
+        if (lights) read_lights(lights, out);
+        SDL_free(lights);
+    }
     SDL_free(coll); SDL_free(toml); SDL_free(vis); SDL_free(mtl);
     if (!ok) {
         demo_stage_free(out);
@@ -758,6 +856,7 @@ static void demo_stage_free_draw(demo_stage *s) {
 
 void demo_stage_free(demo_stage *s) {
     SDL_free(s->gimmicks);
+    SDL_free(s->light_area);
     s->gimmicks = NULL;
     acr_gen1_stage_free(&s->collision);
     demo_stage_free_draw(s);
