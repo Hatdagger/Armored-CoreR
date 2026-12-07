@@ -2,6 +2,62 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-07: Salvage Squad all carry WG-MGA1
+
+**Why.** Owner: "the sniper rifle and handgun are locking me down and making me unable to move. let's give all 3 MG-A1".
+
+**Now.** `data/missions/acr/c2-salvage-squad.toml`: every squad hand weapon is 2 (WG-MGA1), was 6 / 3 / 8
+(WG-RF/5, WG-MG500, WG-HG512). Right backs unchanged.
+
+**Way back.** Put 6, 3, 8 back as the third value of the three `squad` lines.
+
+## 2026-12-07: Squad ACs take full damage; map 15 sky; mission fog, dust and the squad intro
+
+**Why.** Owner on Salvage Squad: "I don't think they're taking damage. Let's get the sky box fixed too and add a
+dust and fog effect so the far out space beyond the perimeter [is] better hidden", and "can we have an intro for the
+stage focusing on the 3 units ground boosting into the map in a formation then switch to the player dropping in".
+
+**Now.**
+- `acr_gen1_battle.c` `damage_by`: the missions' half damage only applies to team-0 fighters (you, a partner).
+  Mission-file squad ACs (team 1) take hits whole; before, their 50% AP plus the halved hits made each take about
+  70 rifle hits.
+- `demo_stage.c` `k_backdrops`: map 15 (mission desert) gets our made-up backdrop (it had none: dark navy). That
+  also gives it the backdrop haze (fog 18,000 to 39,000) for every mission on map 15.
+- Mission-file keys `fog = [start, end]` (`missions_fog`, applied after the stage's fog in `main.c`) and
+  `dust = true` (`fx_set_wind_dust`, `fx.c` `wind_dust`). C2: fog 7,000 to 28,000, dust on.
+- Mission-file key `intro = "squad"`: `mission_intro.c/.h` (cameras, overlay), `main.c` (squad held on forward +
+  boost, player held out of sight then dropped, skip puts everyone on their spots, radio line and height marker
+  hidden during it). C2 uses it.
+
+**Way back.** `git revert -m 1 <this PR's merge commit>`. Smaller: remove `intro`, `fog` or `dust` from
+`data/missions/acr/c2-salvage-squad.toml`; drop the `15` row from `k_backdrops`; or drop `&& t->team == 0` in
+`damage_by` to halve hits on the squad again.
+
+## 2026-12-07: Mission fence on the radar, and it holds the ACs too
+
+**Why.** Owner on Salvage Squad: "the map doesn't show the perimeter on radar". Map 15's desert has no boundary
+boxes; the mission file's `fence` (22,000) only held disc units, not ACs, and wasn't drawn.
+
+**Now.**
+- `acr_gen1_battle.c` `fighters_fence`: every AC (player, squad) past a mission's fence is put back on its edge
+  and its speed that way stopped (a wall, not out of area: no failure).
+- The radar (`main.c` HUD) draws the fence like an arena's boundary: red limit at the edge, yellow 2,000 inside,
+  for any mission file with a fence on a map without boundary boxes.
+
+**Way back.** `git revert -m 1 <this PR's merge commit>`, or remove `fence` from the mission file.
+
+## 2026-12-07: Salvage Squad's ACs at half AP and half attack
+
+**Why.** Owner after playing C2: "salvage squad is too strong. reduce their health by half and damage to half. I
+couldn't defeat any of them."
+
+**Now.** New mission-file keys `squad_ap` / `squad_damage` (percent of the squad builds' AP and weapon attack,
+default 100; applied in `main.c`'s mission sortie to fighters 1-3). C2 uses 50 / 50. The player's mission half
+damage still applies on top.
+
+**Way back.** Set `squad_ap` / `squad_damage` back to 100 (or remove them) in `data/missions/acr/c2-salvage-squad.toml`,
+or `git revert -m 1 <this PR's merge commit>`.
+
 ## 2026-12-07: Human PLUS blade waves start at the blade arm (rules 43)
 
 **Why.** Owner's play-test: "sword beam seems to hit offset to the right and not center ahead".

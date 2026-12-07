@@ -46,9 +46,22 @@ runner and unit behaviours as the disc missions (`RUNNER.md`). Code: `src/gen1/a
   as `ACR_PLAYER_AT` takes them, flown by that AI preset (BALANCED, AGGRESSOR, SNIPER, DUELIST, EVASIVE). They
   fly as fighters 1-3 (full ACs: their own parts, paint, energy and AI), no emblem, and "destroy all" needs them
   down too. A mission with a squad is flown alone for now (split screen co-op puts player 2 on fighter 1).
-  `enemy_damage` / `enemy_impact` don't apply to them; you take half damage, as in every mission.
-- `fence = 22000`: on a map with no edge walls, units are kept within that many units of the map's middle on x
-  and z (they are put back on the edge and stop going that way). 0 or left out: no fence. Not the disc's.
+  `enemy_damage` / `enemy_impact` don't apply to them; `squad_ap = 50` / `squad_damage = 50` set their AP and
+  their weapons' attack as a percent of their builds' (default 100). You take half damage, as in every mission;
+  the squad take your hits whole (until 2026-12-07 the mission half damage halved them too).
+- `intro = "squad"` (needs a squad): before you get the controls, a 10 s intro on the fight intro's clock: the
+  squad ground boosts in, in formation, from 4,900 back along a line across their facing (camera ahead and off to
+  one flank, the mission's name low on screen); a low shot as they brake on their spots (an ENEMY SQUAD plate with
+  "AC / PILOT" names); then your AC drops from 2,600 up onto your start (camera low in front, looking up). A skips
+  (everyone put on their spots); READY / GO then as in the arena. `src/platform/sdl3/mission_intro.c`, made up.
+- `fog = [start, end]`: the mission's own haze, world units from the eye, in the map's sky colour, in place of the
+  map's (map 15's backdrop alone: 18,000 to 39,000). For hiding what is past the fence; 500 <= start < end.
+- `dust = true`: sand blowing low over the ground around you (soft clouds drifting on one wind, thicker far out;
+  `fx.c` `wind_dust`). For flat open maps. Made up, not the disc's.
+- `fence = 22000`: on a map with no edge walls, units and ACs (yours and the squad's) are kept within that many
+  units of the map's middle on x and z (put back on the edge, their speed that way stopped). The radar shows it the
+  arenas' way: the edge as the red limit line, a yellow line 2,000 inside it (owner: "the map doesn't show the
+  perimeter on radar"). Reaching it is not a failure, it is a wall. 0 or left out: no fence. Not the disc's.
 - `win = "destroy targets" with `targets = [n, ...]`, or `win = "destroy all"` (every enemy placement).
 - `time = "4:00"` runs a mission clock from the moment you get the controls; at 0 the mission fails. Leave it out
   for no clock. The clock runs at the disc's 22 ticks a second.
@@ -107,9 +120,13 @@ were. The guns themselves should still be present but darker and not move".
 
   | AC / pilot | Hand (right arm) | Right back | AI |
   |---|---|---|---|
-  | M45 / TAURUA | WG-RF/5 rifle | WM-S60/4 missiles | BALANCED |
-  | Seven Sisters / MATARII | WG-MG500 machine gun | WM-S40/2 missiles (owner swapped out the WR-S50 rockets) | AGGRESSOR |
-  | Red Star F / FETUURA | WG-HG512 hand gun | WM-MVG404 vertical missiles | SNIPER |
+  | M45 / TAURUA | WG-MGA1 machine gun (was WG-RF/5 rifle) | WM-S60/4 missiles | BALANCED |
+  | Seven Sisters / MATARII | WG-MGA1 machine gun (was WG-MG500) | WM-S40/2 missiles (owner swapped out the WR-S50 rockets) | AGGRESSOR |
+  | Red Star F / FETUURA | WG-MGA1 machine gun (was WG-HG512 hand gun) | WM-MVG404 vertical missiles | SNIPER |
+
+  Owner after the next play: "the problem is the stun these units carry. the sniper rifle and handgun are locking
+  me down and making me unable to move. let's give all 3 MG-A1". All three hands are now WG-MGA1 (part 2); the
+  right backs stay varied.
 
   Names (owner: names changed per pilot and AC, matching in theme): the pilots are Tahitian star names (the
   card's pilot is STAR109): TAURUA (Venus), MATARII (the Pleiades), FETUURA (Antares). The AC names are the
@@ -122,4 +139,17 @@ were. The guns themselves should still be present but darker and not move".
 - Headless on the real map 15 (MoA import): 7 wrecks smoking; "squad of 3 enemy AC(s): M45 / TAURUA, Seven Sisters /
   MATARII, Red Star F / FETUURA"; all three close in and fight; standing still, your AP runs out in about a minute and
   the mission fails. Unit test: a team-1 AC keeps "destroy all" open until it is down.
+- Owner's first play: "salvage squad is too strong. reduce their health by half and damage to half. I couldn't
+  defeat any of them." Now `squad_ap = 50`, `squad_damage = 50` (each AC 4,227 AP instead of 8,455; every weapon's
+  attack halved, then your mission half damage on top).
+- Owner, next play: "I don't think they're taking damage." They were, at a quarter: the missions' half damage
+  (meant for you, the disc's rule) halved your hits on them too, on top of their half AP. Now hits on team-1 ACs
+  are whole: a WG-RF/5 hit takes 120 AP off M45 (was 60), about 35 hits each. The blade goes through the same
+  damage step.
+- Owner: "Let's get the sky box fixed too and add a dust and fog effect so the far out space beyond the perimeter
+  [is] better hidden." Mission maps have no sky in the import (the screen stayed dark navy). Map 15 now has our
+  backdrop like the arenas (`demo_stage.c` `k_backdrops`, made up): dusty blue overhead into a sand-coloured
+  haze, thin cloud. C2 adds `fog = [7000, 28000]` and `dust = true`. The far floor's tile pattern is handled for
+  every map in its own change (PR 363); this fog sits on top of it.
+- Owner asked for an intro: `intro = "squad"` (above).
 - Not checked: a real screen and controller, and a full win by hand.

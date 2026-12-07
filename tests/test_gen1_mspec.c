@@ -2191,6 +2191,13 @@ int main(void) {
         kill(6);
         step(2);
         EXPECT(b.mission.end_ticks && !(b.mission.flags & ACR_GEN1_MISSION_FAIL));
+        /* The fence holds the player's AC too: started past it, it is put on the edge. */
+        solo(0, 30000);
+        spec.fence = 9000;
+        acr_gen1_mission_start_spec(&b, 8, &spec, NULL);
+        step(3);
+        EXPECT(b.f[0].ac.z == 9000 * 64 && b.f[0].ac.sz <= 9000 * 64);
+        spec.fence = 0;
         /* A squad AC (an enemy fighter, team 1) keeps "destroy all" open until it is down. */
         solo(0, 0);
         add(5, 2, 20000, 0, 20000, 800, 0, 1, 0);
@@ -2229,12 +2236,19 @@ int main(void) {
                 EXPECT(p[ACR_GEN1_SLOT_CORE] == 0 && p[ACR_GEN1_SLOT_HEAD] == 3 && p[ACR_GEN1_SLOT_ARMS] == 0 &&
                        p[ACR_GEN1_SLOT_LEGS] == 0 && p[ACR_GEN1_SLOT_BACK_L] == 41 && p[ACR_GEN1_SLOT_BLADE] == 255 &&
                        p[ACR_GEN1_SLOT_FCS] == 0 && p[ACR_GEN1_SLOT_GENERATOR] == 1 && p[ACR_GEN1_SLOT_BOOSTER] == 1);
-                EXPECT(p[ACR_GEN1_SLOT_HAND] != 255 && p[ACR_GEN1_SLOT_BACK_R] != 255);
+                EXPECT(p[ACR_GEN1_SLOT_HAND] == 2 && p[ACR_GEN1_SLOT_BACK_R] != 255);   /* all WG-MGA1 (owner) */
                 for (int j = 0; j < k; ++j)
-                    EXPECT(mi.squad_parts[j][ACR_GEN1_SLOT_HAND] != p[ACR_GEN1_SLOT_HAND] &&
-                           mi.squad_parts[j][ACR_GEN1_SLOT_BACK_R] != p[ACR_GEN1_SLOT_BACK_R]);
+                    EXPECT(mi.squad_parts[j][ACR_GEN1_SLOT_BACK_R] != p[ACR_GEN1_SLOT_BACK_R]);
             }
             EXPECT(mi.squad_colours[0][2] == 10 && mi.squad_colours[3][0] == 25 && mi.squad_ai[1] == ACR_GEN1_AI_AGGRESSOR);
+            EXPECT(mi.squad_ap_pct == 50 && mi.squad_damage_pct == 50);
+            EXPECT(mi.squad_intro == 1 && mi.dust == 1 && mi.fog_start == 7000 && mi.fog_end == 28000);
+        }
+        {   /* intro, fog: only the known word, start < end */
+            static const char k_intro[] = "id = \"C6\"\nname = \"Bad\"\nmap = 15\nintro = \"flyby\"\nwin = \"destroy all\"\n";
+            EXPECT(!acr_gen1_custom_parse(k_intro, sizeof k_intro - 1, &c, err, sizeof err));
+            static const char k_fog[] = "id = \"C6\"\nname = \"Bad\"\nmap = 15\nfog = [9000, 4000]\nwin = \"destroy all\"\n";
+            EXPECT(!acr_gen1_custom_parse(k_fog, sizeof k_fog - 1, &c, err, sizeof err) && strstr(err, "fog"));
         }
         /* A squad line that can't be read is refused. */
         static const char k_bad[] = "id = \"C6\"\nname = \"Bad\"\nmap = 15\nsquad_card = [0, 3, 0, 0, 0, 255, 41, 255, 0, 1, 0, 0, 1]\n"

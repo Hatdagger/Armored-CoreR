@@ -44,6 +44,15 @@ int missions_custom(void);
  * spot (x, y, z as objects.toml writes them, facing). */
 int missions_squad(void);
 int missions_squad_spot(int k, int32_t at[4]);
+/* The squad's AP and weapon attack, percent of their builds' (mission file squad_ap / squad_damage). */
+void missions_squad_scale(int *ap_pct, int *damage_pct);
+/* 1: the flown mission file asks for the squad intro (mission_intro.h). Its name. */
+int missions_squad_intro(void);
+const char *missions_fly_name(void);
+/* The flown mission file's own haze (fog = [start, end]; 0: the stage's)
+ * and blowing sand (dust = true). */
+int missions_fog(float *start, float *end);
+int missions_dust(void);
 int missions_rule(void);
 /* The sortie is a Master of Arena mission: the player alone on its map
  * against the map's units, run by the map's script (no opponent AC). */

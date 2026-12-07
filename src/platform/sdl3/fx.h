@@ -20,6 +20,10 @@
 #include "../../gen1/acr_gen1_battle.h"
 #include "../../render/acr_light.h"
 
+/* Our own missions' blowing sand (mission file `dust = true`), in the
+ * stage's haze colour; 0 stops new clouds. */
+void fx_set_wind_dust(int on, const uint8_t rgb[3]);
+
 /* Loads the effect pictures (once); without them effects draw as plain
  * glows. 1 when the pictures were found. */
 int  fx_load(const char *import_dir);

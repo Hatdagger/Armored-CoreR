@@ -395,6 +395,18 @@ int missions_solo(void) { return !M.fly.own && acr_gen1_mission_map_ok(M.fly.map
 int missions_variant(void) { return M.fly.variant; }
 int missions_custom(void) { return M.fly.custom; }
 int missions_squad(void) { return M.fly.custom ? M.fly.squad : 0; }
+int missions_squad_intro(void) { return M.fly.custom && M.fly.squad && M.fly.squad_intro; }
+int missions_fog(float *start, float *end) {
+    if (!M.fly.custom || M.fly.fog_end <= M.fly.fog_start) return 0;
+    *start = (float)M.fly.fog_start; *end = (float)M.fly.fog_end;
+    return 1;
+}
+int missions_dust(void) { return M.fly.custom && M.fly.dust; }
+const char *missions_fly_name(void) { return M.fly.name; }
+void missions_squad_scale(int *ap_pct, int *damage_pct) {
+    *ap_pct = M.fly.custom && M.fly.squad_ap_pct ? M.fly.squad_ap_pct : 100;
+    *damage_pct = M.fly.custom && M.fly.squad_damage_pct ? M.fly.squad_damage_pct : 100;
+}
 int missions_squad_spot(int k, int32_t at[4]) {
     if (!M.fly.custom || k < 0 || k >= M.fly.squad) return 0;
     memcpy(at, M.fly.squad_at[k], sizeof M.fly.squad_at[k]);

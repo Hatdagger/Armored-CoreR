@@ -631,8 +631,9 @@ static void damage_by(acr_gen1_battle *b, int target, int attacker, uint16_t att
         if (t->ap <= 0) return;
         int32_t hit = acr_gen1_hit_ap(attack, energy ? t->energy_factor : t->shell_factor);
         if (t->gen2) hit = hit * t->gen2_damage_pct / 100;  /* [Gen 2] AC2's rate (0x13FD00) */
-        if (acr_gen1_mission_half_damage(b)) {
-            /* Missions: AP in quarters, the hit x 2 off it (VS: x 4), so
+        if (acr_gen1_mission_half_damage(b) && t->team == 0) {
+            /* Missions (the player's side only: a squad AC on team 1
+             * takes the VS hit, scaled by its own AP setting instead): AP in quarters, the hit x 2 off it (VS: x 4), so
              * half a VS hit; an odd one leaves two quarters for the next
              * (kept with the burn's, AP x 4 - carry). */
             t->burn_carry += 2 * hit;
@@ -2641,6 +2642,27 @@ static acr_gen1_input modern_input(acr_gen1_battle *b, int i, acr_gen1_input in,
     return in;
 }
 
+/* Our own missions' fence (acr_gen1_mspec.h) holds the ACs too: one past the
+ * square is put back on its edge, its speed that way stopped; the radar
+ * draws the edge as the red limit line (main.c). Not the disc's. */
+static void fence_axis(int32_t *v, int32_t *p, int32_t *s, int32_t *vel, int32_t lim) {
+    if (*v > lim) { *v = lim; if (*vel > 0) *vel = 0; }
+    else if (*v < -lim) { *v = -lim; if (*vel < 0) *vel = 0; }
+    else return;
+    if (*p > lim) *p = lim; else if (*p < -lim) *p = -lim;
+    if (*s > lim) *s = lim; else if (*s < -lim) *s = -lim;
+}
+static void fighters_fence(acr_gen1_battle *b) {
+    const int32_t f = b->mission.spec ? b->mission.spec->fence : 0;
+    if (f <= 0) return;
+    const int32_t lim = f * 64;
+    for (int i = 0; i < acr_gen1_battle_fighters(b); ++i) {
+        acr_gen1_ac *ac = &b->f[i].ac;
+        fence_axis(&ac->x, &ac->px, &ac->sx, &ac->vx, lim);
+        fence_axis(&ac->z, &ac->pz, &ac->sz, &ac->vz, lim);
+    }
+}
+
 void acr_gen1_battle_step(acr_gen1_battle *b, const acr_gen1_input in[], const acr_gen1_actions act[]) {
     const int n = acr_gen1_battle_fighters(b);
     /* Gen 1 ticks that fall in this step, and how far the shown ACs are
@@ -2704,6 +2726,7 @@ void acr_gen1_battle_step(acr_gen1_battle *b, const acr_gen1_input in[], const a
     units_step(b, ticks);
     bodies_step(b);
     ac_bodies_step(b, was);
+    fighters_fence(b);
     shots_step(b, ticks);
     for (int t = 0; t < ticks; ++t) blasts_tick(b);
 }
