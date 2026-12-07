@@ -17,6 +17,7 @@
 
 #include "acr_gen2_compile.h"
 #include "acr_gen2_body.h"
+#include "acr_gen2_fcs.h"
 
 typedef struct acr_gen2_acfile {
     char name[48];              /* shown in GEN 2 TEST, e.g. "TEST AC" */
@@ -26,6 +27,7 @@ typedef struct acr_gen2_acfile {
     int blade_part;             /* Gen 1 blade part of its laser blade, -1 none */
     int back_l_part, back_r_part;   /* Gen 1 back parts of its back units, -1 none */
     int arms_part;              /* Gen 1 weapon arms part of its weapon arms (their gun), -1 none */
+    acr_gen2_fcs fcs;           /* its FCS's lock classes (fcs.ok 0: an import from before) */
 } acr_gen2_acfile;
 
 /* Reads build.toml's text. 1 when every number the compile and the body

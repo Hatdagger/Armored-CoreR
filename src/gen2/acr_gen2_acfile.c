@@ -1,6 +1,7 @@
 /* Gen 2 AC files: see acr_gen2_acfile.h. */
 #include "acr_gen2_acfile.h"
 
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -171,6 +172,26 @@ int acr_gen2_acfile_parse(const char *text, acr_gen2_acfile *out)
         if (numbers(text, "back_l_part", &h, 1) == 1 && h >= 0 && h < 255) out->back_l_part = (int)h;
         if (numbers(text, "back_r_part", &h, 1) == 1 && h >= 0 && h < 255) out->back_r_part = (int)h;
         if (numbers(text, "arms_part", &h, 1) == 1 && h >= 12 && h < 255) out->arms_part = (int)h;
+    }
+    {   /* [Gen2] the FCS (optional: imports from before have none) */
+        acr_gen2_fcs *f = &out->fcs;
+        int n = 0;
+        for (int k = 0; k < 4; ++k) {
+            char key[16];
+            long v[6];
+            snprintf(key, sizeof key, "fcs_class_%d", k);
+            if (numbers(text, key, v, 6) != 6 || v[0] <= 0) continue;
+            f->cls[k].range_m = (int32_t)v[0];
+            f->cls[k].box_v = (int16_t)v[1];
+            f->cls[k].box_h = (int16_t)v[2];
+            f->cls[k].inner_v = (int16_t)v[3];
+            f->cls[k].inner_h = (int16_t)v[4];
+            f->cls[k].time = (int16_t)v[5];
+            ++n;
+        }
+        long m;
+        if (numbers(text, "fcs_max_locks", &m, 1) == 1 && m >= 0 && m < 256) f->max_locks = (uint8_t)m;
+        f->ok = n == 4;
     }
     return ok;
 }

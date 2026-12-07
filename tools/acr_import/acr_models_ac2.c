@@ -1105,6 +1105,9 @@ static int export_hand_weapon(ac2_src *a, const gen2_hand *h, const uint8_t *f10
                "gen2_ammo_heat = %u\ngen2_reload    = %u\ngen2_velocity  = %.0f\ngen2_range     = %.0f\n"
                "gen2_weapon_row = %u\ngen2_shop_file = %u\ngen2_model_file = %u\n",
             heat, reload, (double)vel * 100.0, (double)range, row, (unsigned)h->f_id, (unsigned)h->b_id);
+    fprintf(f, "gen2_lock_class = %u   # weapon row +8: the FCS class it locks with\n"
+               "gen2_max_locks = %u    # row +0xA (0: no lock, as rockets)\ngen2_lock_time = %u    # row +0xB, %% of the class time\n",
+            (unsigned)w[8], (unsigned)w[10], (unsigned)w[11]);
     if (fclose(f) != 0) return 0;
 
     ac2_part p;
@@ -1304,6 +1307,9 @@ static int export_back_weapon(ac2_src *a, uint32_t f_id, const uint8_t *f10, siz
                "gen2_model_file = %u\n",
             heat, reload, row, (unsigned)f_id,
             (unsigned)(arm ? 365 + (f_id - GEN2_WARMS_FIRST_F) : 601 + (f_id - GEN2_BACK_FIRST_F)));
+    fprintf(f, "gen2_lock_class = %u   # weapon row +8: the FCS class it locks with\n"
+               "gen2_max_locks = %u    # row +0xA (0: no lock, as rockets)\ngen2_lock_time = %u    # row +0xB, %% of the class time\n",
+            (unsigned)w[8], (unsigned)w[10], (unsigned)w[11]);
     return fclose(f) == 0;
 }
 
@@ -1665,11 +1671,38 @@ static int rec_words(ac2_src *a, uint32_t f, uint16_t *w, char *name, size_t nam
     return 1;
 }
 
+/* [Gen2] An FCS's four lock classes (record +0x90 + k x 16: f32 range in
+ * metres, then i16 pitch box, yaw box, inner pitch, inner yaw in degrees,
+ * then the lock time in frames). docs/research/gen2-fcs.md. */
+typedef struct ac2_fcs {
+    int ok;
+    float range[4];
+    int16_t box[4][4];
+    int16_t time[4];
+} ac2_fcs;
+static int fcs_read(ac2_src *a, uint32_t f, ac2_fcs *o) {
+    memset(o, 0, sizeof *o);
+    size_t n = 0;
+    uint8_t *pkg = src_read(a, f, &n);
+    const uint8_t *r = pkg ? join_record(pkg, n) : NULL;
+    if (r && (size_t)(r - pkg) + 0x90 + 64 <= n) {
+        for (int k = 0; k < 4; ++k) {
+            const uint8_t *c = r + 0x90 + 16 * k;
+            o->range[k] = lef(c);
+            for (int j = 0; j < 4; ++j) o->box[k][j] = (int16_t)le16(c + 4 + 2 * j);
+            o->time[k] = (int16_t)le16(c + 12);
+        }
+        o->ok = o->range[0] > 0.0f && o->range[0] < 10000.0f;
+    }
+    free(pkg);
+    return o->ok;
+}
+
 /* build.toml: what acr_gen2_acfile_parse (src/gen2/acr_gen2_acfile.c) reads. */
 static int write_build_toml(const char *path, const ac2_build_def *d, uint16_t (*w)[AC2_REC_WORDS],
                             char (*names)[24], const uint32_t *b_ids, int nslots, double height, uint32_t drawn,
                             int textured, int anims, uint16_t (*mw)[AC2_REC_WORDS], char (*mnames)[24],
-                            const int fold[2]) {
+                            const int fold[2], const ac2_fcs *fcs) {
     FILE *f = fopen(path, "w");
     if (!f) return 0;
     static const char *const slot[] = { "head", "core", "arms", "legs", "booster", "fcs", "generator", "radiator", "arm_r",
@@ -1712,6 +1745,14 @@ static int write_build_toml(const char *path, const ac2_build_def *d, uint16_t (
                "core_heat_limit = %u      # core w12\nradiator_cooling = %u\nradiator_forced = %u   # radiator w7, w8\n"
                "generator_calorific = %u  # generator w10\n",
             (unsigned)L[16], (unsigned)H[12], (unsigned)C[12], (unsigned)R[7], (unsigned)R[8], (unsigned)G[10]);
+    if (fcs && fcs->ok) {   /* [Gen2] its FCS: lock range, box and time per weapon lock class */
+        fprintf(f, "\n# FCS lock classes (record +0x90): [range m, pitch box, yaw box, inner pitch, inner yaw (degrees),\n"
+                   "# lock time (frames)]; class 0 missiles, 1 rifles / hand guns, 2 rockets / cannons, 3 the rest\n");
+        for (int k = 0; k < 4; ++k)
+            fprintf(f, "fcs_class_%d = [%.0f, %d, %d, %d, %d, %d]\n", k, (double)fcs->range[k], fcs->box[k][0],
+                    fcs->box[k][1], fcs->box[k][2], fcs->box[k][3], fcs->time[k]);
+        fprintf(f, "fcs_max_locks = %u   # FCS w8 low byte\n", (unsigned)(w[5][8] & 0xFF));
+    }
     fprintf(f, "\n# Its right-arm weapon as a Gen 1 hand part (parts/hand/gen2*, acr-import), -1 none\nhand_part = %d\n",
             d->weapon_r ? (int)(GEN2_HAND_INDEX0 + (d->weapon_r - GEN2_HAND_FIRST_F)) : -1);
     fprintf(f, "# Its laser blade and back units as Gen 1 parts (parts/blade|back/gen2-ai); -1 none\n"
@@ -2030,7 +2071,10 @@ static int export_ac(ac2_src *a, const char *out_dir, const ac2_build_def *d, ac
         snprintf(path, sizeof path, "%s/build.toml", dir);
         const int fold[2] = { back_is_cannon(a, d->back_l) ? (int)b_ids[10] : 0,
                               back_is_cannon(a, d->back_r) ? (int)b_ids[11] : 0 };
-        ok = write_build_toml(path, d, w, names, b_ids, NS, (double)(top - floor_y), drawn, textured, anims, mw, mnames, fold);
+        ac2_fcs fcs;
+        if (d->fcs) fcs_read(a, d->fcs, &fcs); else memset(&fcs, 0, sizeof fcs);
+        ok = write_build_toml(path, d, w, names, b_ids, NS, (double)(top - floor_y), drawn, textured, anims, mw, mnames, fold,
+                              &fcs);
     }
     for (int i = 0; i < NT; ++i) part_free(&p[i]);
     if (!ok && err && !err[0]) set_err(err, err_size, "cannot write", path);
