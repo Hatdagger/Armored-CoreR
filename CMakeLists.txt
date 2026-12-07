@@ -145,6 +145,12 @@ if(NOT MSVC)
     target_link_libraries(test_hud_look PRIVATE m)
 endif()
 add_test(NAME hud_look COMMAND test_hud_look)
+add_executable(test_mouse_aim tests/test_mouse_aim.c src/platform/sdl3/mouse_aim.c)
+target_include_directories(test_mouse_aim PRIVATE src/platform/sdl3)
+if(NOT MSVC)
+    target_link_libraries(test_mouse_aim PRIVATE m)
+endif()
+add_test(NAME mouse_aim COMMAND test_mouse_aim)
 add_executable(test_gen1 tests/test_gen1.c)
 target_link_libraries(test_gen1 PRIVATE acr_gen1)
 add_test(NAME gen1 COMMAND test_gen1)
@@ -359,7 +365,7 @@ if(ACR_BUILD_GAME)
     FetchContent_MakeAvailable(SDL3)
     set(ACR_GAME_SOURCES src/platform/sdl3/main.c src/platform/sdl3/demo_data.c src/platform/sdl3/demo_model.c
                    src/platform/sdl3/demo_stage.c src/platform/sdl3/demo_units.c src/platform/sdl3/gen2_ac.c src/platform/sdl3/garage.c src/platform/sdl3/hangar_scene.c src/platform/sdl3/hangar3d.c src/platform/sdl3/rogue.c src/platform/sdl3/arena.c
-                   src/platform/sdl3/ranker.c src/platform/sdl3/controls.c
+                   src/platform/sdl3/ranker.c src/platform/sdl3/controls.c src/platform/sdl3/mouse_aim.c
                    src/platform/sdl3/settings.c src/platform/sdl3/update.c src/platform/sdl3/pref_path.c src/platform/sdl3/save_loc.c src/platform/sdl3/split_android.c
                    src/platform/sdl3/battle_hud.c src/platform/sdl3/battle_warn.c src/platform/sdl3/hud_look.c src/platform/sdl3/fight_intro.c src/platform/sdl3/net_link.c
                    src/platform/sdl3/net_menu.c src/platform/sdl3/net_brief_ui.c src/platform/sdl3/net_relay.c src/platform/sdl3/net_lobby.c src/platform/sdl3/partner_gate.c src/platform/sdl3/stage_preview.c src/platform/sdl3/stage_list.c src/platform/sdl3/save_list.c

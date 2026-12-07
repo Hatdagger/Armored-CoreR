@@ -1,4 +1,5 @@
 #include "controls.h"
+#include "mouse_aim.h"
 #include "pref_path.h"
 #include "ui_style.h"
 
@@ -57,17 +58,33 @@ static const char *const k_key_key[CK_COUNT] = {
     "key_forward", "key_back", "key_turn_left", "key_turn_right", "key_strafe_left", "key_strafe_right",
     "key_boost", "key_fire", "key_switch", "key_blade", "key_target", "key_look_up", "key_look_down",
 };
-/* The test build's keyboard layout (README). */
+/* The keyboard layout (owner, 2026-12-07: WASD moves, the mouse looks):
+ * W / S walk, A / D strafe, Q / E turn, Space boost, F fire, Tab switch
+ * weapon, V blade, X switch target, Page Up / Down tilt. Before layout 2
+ * A / D turned and Q / E strafed (controls_load moves such a file over). */
 static const int k_key_default[CK_COUNT] = {
-    SDL_SCANCODE_W, SDL_SCANCODE_S, SDL_SCANCODE_A, SDL_SCANCODE_D, SDL_SCANCODE_Q, SDL_SCANCODE_E,
+    SDL_SCANCODE_W, SDL_SCANCODE_S, SDL_SCANCODE_Q, SDL_SCANCODE_E, SDL_SCANCODE_A, SDL_SCANCODE_D,
     SDL_SCANCODE_SPACE, SDL_SCANCODE_F, SDL_SCANCODE_TAB, SDL_SCANCODE_V, SDL_SCANCODE_X,
     SDL_SCANCODE_PAGEUP, SDL_SCANCODE_PAGEDOWN,
 };
 static int g_key[CK_COUNT] = {
-    SDL_SCANCODE_W, SDL_SCANCODE_S, SDL_SCANCODE_A, SDL_SCANCODE_D, SDL_SCANCODE_Q, SDL_SCANCODE_E,
+    SDL_SCANCODE_W, SDL_SCANCODE_S, SDL_SCANCODE_Q, SDL_SCANCODE_E, SDL_SCANCODE_A, SDL_SCANCODE_D,
     SDL_SCANCODE_SPACE, SDL_SCANCODE_F, SDL_SCANCODE_TAB, SDL_SCANCODE_V, SDL_SCANCODE_X,
     SDL_SCANCODE_PAGEUP, SDL_SCANCODE_PAGEDOWN,
 };
+/* Mouse buttons per keyboard action (CM_*): left fires, right swings the
+ * blade, the wheel switches weapon, the middle button switches target. */
+static const int k_mouse_default[CK_COUNT] = {
+    [CK_FIRE] = SDL_BUTTON_LEFT, [CK_BLADE] = SDL_BUTTON_RIGHT, [CK_SWITCH] = CM_WHEEL, [CK_TARGET] = SDL_BUTTON_MIDDLE,
+};
+static int g_mouse[CK_COUNT] = {
+    [CK_FIRE] = SDL_BUTTON_LEFT, [CK_BLADE] = SDL_BUTTON_RIGHT, [CK_SWITCH] = CM_WHEEL, [CK_TARGET] = SDL_BUTTON_MIDDLE,
+};
+/* MOUSE AIM on / off, MOUSE SPEED 1-10, MOUSE Y normal / inverted. */
+static int g_mouse_aim = 1, g_mouse_speed = MOUSE_AIM_SPEED_DEFAULT, g_mouse_invert;
+/* The wheel only makes presses: it can't be held. */
+static int press_action(int a) { return a == CK_SWITCH || a == CK_BLADE || a == CK_TARGET; }
+
 /* The arrow keys move and turn whatever the mapping. */
 static const int k_key_fixed[CK_COUNT] = {
     SDL_SCANCODE_UP, SDL_SCANCODE_DOWN, SDL_SCANCODE_LEFT, SDL_SCANCODE_RIGHT,
@@ -82,6 +99,7 @@ static int key_bindable(int sc) {
     switch (sc) {
     case SDL_SCANCODE_UP: case SDL_SCANCODE_DOWN: case SDL_SCANCODE_LEFT: case SDL_SCANCODE_RIGHT:
     case SDL_SCANCODE_ESCAPE: case SDL_SCANCODE_RETURN: case SDL_SCANCODE_KP_ENTER: case SDL_SCANCODE_BACKSPACE:
+    case SDL_SCANCODE_DELETE:   /* clears a row's mouse button on the CONTROLS page */
     case SDL_SCANCODE_R: case SDL_SCANCODE_T: case SDL_SCANCODE_B: case SDL_SCANCODE_G:
     case SDL_SCANCODE_C: case SDL_SCANCODE_L: case SDL_SCANCODE_H:
         return 0;
@@ -99,14 +117,75 @@ static const char *key_name(int sc) {
     return buf[0] ? buf : "?";
 }
 
+/* ---- the mouse ---- */
+
+/* Android plays by touch, which SDL also reports as a mouse: no mouse there. */
+#ifdef SDL_PLATFORM_ANDROID
+#define MOUSE_ON 0
+#else
+#define MOUSE_ON 1
+#endif
+
+static unsigned g_mouse_down;   /* buttons held (bit = SDL button), real mice only */
+static int g_grabbed;
+static SDL_Window *g_grab_win;
+static mouse_aim g_aim;
+
+static int real_mouse(SDL_MouseID which) { return MOUSE_ON && which != SDL_TOUCH_MOUSEID && which != SDL_PEN_MOUSEID; }
+
+static const char *mouse_name(int code) {
+    switch (code) {
+    case SDL_BUTTON_LEFT: return "MOUSE LEFT";
+    case SDL_BUTTON_MIDDLE: return "MOUSE MIDDLE";
+    case SDL_BUTTON_RIGHT: return "MOUSE RIGHT";
+    case SDL_BUTTON_X1: return "MOUSE 4";
+    case SDL_BUTTON_X2: return "MOUSE 5";
+    case CM_WHEEL: return "WHEEL";
+    default: return "";
+    }
+}
+
+void controls_mouse_event(const SDL_Event *e) {
+    if (e->type == SDL_EVENT_MOUSE_BUTTON_DOWN && real_mouse(e->button.which) && e->button.button < 32)
+        g_mouse_down |= 1u << e->button.button;
+    if (e->type == SDL_EVENT_MOUSE_BUTTON_UP && e->button.button < 32) g_mouse_down &= ~(1u << e->button.button);
+    if (e->type == SDL_EVENT_WINDOW_FOCUS_LOST) { g_mouse_down = 0; mouse_aim_clear(&g_aim); }
+    if (e->type == SDL_EVENT_MOUSE_MOTION && g_grabbed && real_mouse(e->motion.which))
+        mouse_aim_add(&g_aim, e->motion.xrel, e->motion.yrel, g_mouse_speed, g_mouse_invert);
+}
+
+void controls_mouse_grab(SDL_Window *w, int on) {
+    on = on && w && MOUSE_ON && g_mouse_aim && (SDL_GetWindowFlags(w) & SDL_WINDOW_INPUT_FOCUS);
+    if (on == g_grabbed && (!on || w == g_grab_win)) return;
+    if (g_grabbed && g_grab_win) SDL_SetWindowRelativeMouseMode(g_grab_win, false);
+    if (on) SDL_SetWindowRelativeMouseMode(w, true);
+    g_grabbed = on;
+    g_grab_win = on ? w : NULL;
+    mouse_aim_clear(&g_aim);
+}
+
+void controls_mouse_take(float dt, int8_t *rx, int8_t *ry) {
+    *rx = *ry = 0;
+    if (g_grabbed) mouse_aim_take(&g_aim, dt, rx, ry);
+}
+
+int controls_mouse_aim(void) { return g_mouse_aim; }
+
 int controls_key_held(int action) {
     if (action < 0 || action >= CK_COUNT) return 0;
     const bool *k = SDL_GetKeyboardState(NULL);
+    const int m = g_mouse[action];
+    if (m > CM_NONE && m < CM_WHEEL && (g_mouse_down >> m & 1)) return 1;
     return k[g_key[action]] || (k_key_fixed[action] && k[k_key_fixed[action]]);
 }
 
 int controls_key_pressed(const SDL_Event *e, int action) {
-    if (action < 0 || action >= CK_COUNT || e->type != SDL_EVENT_KEY_DOWN || e->key.repeat) return 0;
+    if (action < 0 || action >= CK_COUNT) return 0;
+    if (e->type == SDL_EVENT_MOUSE_BUTTON_DOWN)
+        return real_mouse(e->button.which) && g_mouse[action] != CM_NONE && e->button.button == g_mouse[action];
+    if (e->type == SDL_EVENT_MOUSE_WHEEL)
+        return real_mouse(e->wheel.which) && g_mouse[action] == CM_WHEEL && (e->wheel.integer_y || e->wheel.y != 0.0f);
+    if (e->type != SDL_EVENT_KEY_DOWN || e->key.repeat) return 0;
     return (int)e->key.scancode == g_key[action];
 }
 
@@ -156,6 +235,10 @@ static void file_path(char *out, size_t size) {
 void controls_defaults(void) {
     memcpy(g_bind, k_default, sizeof g_bind);
     memcpy(g_key, k_key_default, sizeof g_key);
+    memcpy(g_mouse, k_mouse_default, sizeof g_mouse);
+    g_mouse_aim = 1;
+    g_mouse_speed = MOUSE_AIM_SPEED_DEFAULT;
+    g_mouse_invert = 0;
 }
 
 /* The number after "key =" at the start of a line, or `fallback`. */
@@ -196,10 +279,38 @@ void controls_load(void) {
         const int sc = file_value(t, k_key_key[a], -1);
         if (key_bindable(sc)) key[a] = sc;
     }
+    /* Layout 1 (before the mouse): A / D turned and Q / E strafed. Left as
+     * they were on the disc's standard, they move over to WASD + Q / E. */
+    if (file_value(t, "key_layout", 1) < 2 && key[CK_TURN_L] == SDL_SCANCODE_A && key[CK_TURN_R] == SDL_SCANCODE_D &&
+        key[CK_STRAFE_L] == SDL_SCANCODE_Q && key[CK_STRAFE_R] == SDL_SCANCODE_E) {
+        key[CK_TURN_L] = SDL_SCANCODE_Q; key[CK_TURN_R] = SDL_SCANCODE_E;
+        key[CK_STRAFE_L] = SDL_SCANCODE_A; key[CK_STRAFE_R] = SDL_SCANCODE_D;
+    }
     int clash = 0;
     for (int a = 0; a < CK_COUNT; ++a)
         for (int b = 0; b < a; ++b) clash |= key[a] == key[b];
     if (!clash) memcpy(g_key, key, sizeof g_key);
+    /* Mouse buttons (files from before the mouse have none: the standard
+     * ones stay). 0 is a row with none. A button given twice keeps only
+     * its first action. */
+    int mouse[CK_COUNT];
+    memcpy(mouse, g_mouse, sizeof mouse);
+    for (int a = 0; a < CK_COUNT; ++a) {
+        char mk[48];
+        SDL_snprintf(mk, sizeof mk, "mouse_%s", k_key_key[a] + 4);
+        const int m = file_value(t, mk, -1);
+        if (m >= CM_NONE && m <= CM_WHEEL && (m != CM_WHEEL || press_action(a))) mouse[a] = m;
+    }
+    clash = 0;
+    for (int a = 0; a < CK_COUNT; ++a)
+        for (int b = 0; b < a; ++b) clash |= mouse[a] && mouse[a] == mouse[b];
+    if (!clash) memcpy(g_mouse, mouse, sizeof g_mouse);
+    g_mouse_aim = file_value(t, "mouse_aim", 1) != 0;
+    {
+        const int sp = file_value(t, "mouse_speed", MOUSE_AIM_SPEED_DEFAULT);
+        g_mouse_speed = sp < MOUSE_AIM_SPEED_MIN || sp > MOUSE_AIM_SPEED_MAX ? MOUSE_AIM_SPEED_DEFAULT : sp;
+    }
+    g_mouse_invert = file_value(t, "mouse_invert_y", 0) == 1;
     g_dual[0] = file_value(t, "sticks_p1", 0) == 1;
     g_dual[1] = file_value(t, "sticks_p2", 0) == 1;
     SDL_free(t);
@@ -216,9 +327,15 @@ int controls_save(void) {
     n += SDL_snprintf(text + n, sizeof text - (size_t)n, "# Dual Analog layout (-1 = on the sticks only).\n");
     for (int a = 0; a < CT_COUNT && n < (int)sizeof text - 80; ++a)
         n += SDL_snprintf(text + n, sizeof text - (size_t)n, DUAL_PREFIX "%s = %d   # %s\n", k_key[a], g_bind[1][a], input_name(g_bind[1][a]));
-    n += SDL_snprintf(text + n, sizeof text - (size_t)n, "# Keyboard: SDL scancodes.\n");
+    n += SDL_snprintf(text + n, sizeof text - (size_t)n, "# Keyboard: SDL scancodes (layout 2: WASD + Q / E turn).\nkey_layout = 2\n");
     for (int a = 0; a < CK_COUNT && n < (int)sizeof text - 80; ++a)
         n += SDL_snprintf(text + n, sizeof text - (size_t)n, "%s = %d   # %s\n", k_key_key[a], g_key[a], key_name(g_key[a]));
+    n += SDL_snprintf(text + n, sizeof text - (size_t)n,
+                      "# Mouse: 0 none, 1 left, 2 middle, 3 right, 4 / 5 side buttons, 6 wheel.\n");
+    for (int a = 0; a < CK_COUNT && n < (int)sizeof text - 80; ++a)
+        n += SDL_snprintf(text + n, sizeof text - (size_t)n, "mouse_%s = %d\n", k_key_key[a] + 4, g_mouse[a]);
+    n += SDL_snprintf(text + n, sizeof text - (size_t)n, "mouse_aim = %d\nmouse_speed = %d\nmouse_invert_y = %d\n",
+                      g_mouse_aim, g_mouse_speed, g_mouse_invert);
     n += SDL_snprintf(text + n, sizeof text - (size_t)n,
                       "# Sticks per player: 0 classic, 1 Dual Analog.\nsticks_p1 = %d\nsticks_p2 = %d\n", g_dual[0], g_dual[1]);
     return SDL_SaveFile(path, text, (size_t)n);
@@ -285,13 +402,14 @@ SDL_JoystickID controls_event_pad(const SDL_Event *e) {
 
 /* ---- the page ---- */
 
-/* Rows: the tab's actions, then (controller tabs) the two players' stick
- * schemes, then INPUT DISPLAY, STANDARD LAYOUT and BACK. */
-/* Tabs: 0 the CLASSIC pad layout, 1 the DUAL ANALOG pad layout, 2 the keyboard. */
+/* Rows: the tab's actions, then the controller tabs' two players' stick
+ * schemes or the keyboard tab's MOUSE AIM, MOUSE SPEED and MOUSE Y, then
+ * INPUT DISPLAY, STANDARD LAYOUT and BACK. */
+/* Tabs: 0 the CLASSIC pad layout, 1 the DUAL ANALOG pad layout, 2 the keyboard and mouse. */
 #define TABS 3
 static int kb(const controls_ui *ui) { return ui->tab == 2; }
 static int actions(const controls_ui *ui) { return kb(ui) ? CK_COUNT : CT_COUNT; }
-static int schemes(const controls_ui *ui) { return kb(ui) ? 0 : 2; }
+static int schemes(const controls_ui *ui) { return kb(ui) ? 3 : 2; }
 #define EXTRAS 3   /* INPUT DISPLAY, STANDARD LAYOUT, BACK */
 static int row_count(const controls_ui *ui) { return actions(ui) + schemes(ui) + EXTRAS; }
 
@@ -319,6 +437,20 @@ int controls_input(controls_ui *ui, garage_action a) {
     if (a == GA_CANCEL) { controls_save(); return 1; }
     if (a != GA_OK) return 0;
     if (ui->cur < actions(ui)) { ui->waiting = 1; return 0; }
+    if (kb(ui) && ui->cur < actions(ui) + schemes(ui)) {   /* the mouse's settings */
+        const int row = ui->cur - actions(ui);
+        if (row == 0) {
+            g_mouse_aim = !g_mouse_aim;
+            say(ui, g_mouse_aim ? "THE MOUSE TURNS AND TILTS THE VIEW." : "THE MOUSE ONLY CLICKS.");
+        } else if (row == 1) {
+            g_mouse_speed = g_mouse_speed >= MOUSE_AIM_SPEED_MAX ? MOUSE_AIM_SPEED_MIN : g_mouse_speed + 1;
+        } else {
+            g_mouse_invert = !g_mouse_invert;
+            say(ui, g_mouse_invert ? "MOUSE FORWARD TILTS THE VIEW DOWN." : "MOUSE FORWARD TILTS THE VIEW UP.");
+        }
+        controls_save();
+        return 0;
+    }
     if (ui->cur < actions(ui) + schemes(ui)) {   /* a player's sticks: CLASSIC <-> DUAL ANALOG */
         const int slot = ui->cur - actions(ui);
         g_dual[slot] = !g_dual[slot];
@@ -333,7 +465,10 @@ int controls_input(controls_ui *ui, garage_action a) {
         return 0;
     }
     if (ui->cur == actions(ui) + schemes(ui) + 1) {   /* STANDARD LAYOUT, for this tab only (not the stick schemes) */
-        if (kb(ui)) memcpy(g_key, k_key_default, sizeof g_key);
+        if (kb(ui)) {   /* keys and mouse buttons; the mouse's settings stay */
+            memcpy(g_key, k_key_default, sizeof g_key);
+            memcpy(g_mouse, k_mouse_default, sizeof g_mouse);
+        }
         else memcpy(g_bind[ui->tab], k_default[ui->tab], sizeof g_bind[ui->tab]);
         controls_save();
         say(ui, "BACK TO THE STANDARD LAYOUT.");
@@ -343,10 +478,39 @@ int controls_input(controls_ui *ui, garage_action a) {
     return 1;
 }
 
-/* Keyboard tab: the next key pressed. A key already in use swaps. */
+/* Keyboard tab, a mouse button (or the wheel) for row `cur`. One in use swaps. */
+static int capture_mouse(controls_ui *ui, int m) {
+    if (m == CM_WHEEL && !press_action(ui->cur)) { say(ui, "THE WHEEL CAN'T BE HELD: PICK A BUTTON."); return 1; }
+    const int old = g_mouse[ui->cur];
+    for (int a = 0; a < CK_COUNT; ++a)
+        if (a != ui->cur && g_mouse[a] == m) {
+            g_mouse[a] = old == CM_WHEEL && !press_action(a) ? CM_NONE : old;
+            char line[80];
+            SDL_snprintf(line, sizeof line, "SWAPPED: %s IS NOW %s.", k_key_action[a], g_mouse[a] ? mouse_name(g_mouse[a]) : "NO MOUSE");
+            say(ui, line);
+        }
+    g_mouse[ui->cur] = m;
+    ui->waiting = 0;
+    controls_save();
+    return 1;
+}
+
+/* Keyboard tab: the next key (or mouse button) pressed. One already in use swaps. */
 static int capture_key(controls_ui *ui, const SDL_Event *e) {
     if (e->type == SDL_EVENT_GAMEPAD_BUTTON_DOWN && e->gbutton.button == SDL_GAMEPAD_BUTTON_BACK) {
         ui->waiting = 0; say(ui, "NOT CHANGED."); return 1;
+    }
+    if (e->type == SDL_EVENT_MOUSE_BUTTON_DOWN && real_mouse(e->button.which) &&
+        e->button.button >= SDL_BUTTON_LEFT && e->button.button <= SDL_BUTTON_X2)
+        return capture_mouse(ui, e->button.button);
+    if (e->type == SDL_EVENT_MOUSE_WHEEL && real_mouse(e->wheel.which)) return capture_mouse(ui, CM_WHEEL);
+    if (e->type == SDL_EVENT_MOUSE_BUTTON_DOWN || e->type == SDL_EVENT_MOUSE_BUTTON_UP) return 1;
+    if (e->type == SDL_EVENT_KEY_DOWN && !e->key.repeat && e->key.scancode == SDL_SCANCODE_DELETE) {
+        g_mouse[ui->cur] = CM_NONE;
+        ui->waiting = 0;
+        controls_save();
+        say(ui, "NO MOUSE BUTTON FOR THIS ONE.");
+        return 1;
     }
     if (e->type != SDL_EVENT_KEY_DOWN) return e->type == SDL_EVENT_KEY_UP || e->type == SDL_EVENT_GAMEPAD_BUTTON_DOWN ||
                                               e->type == SDL_EVENT_GAMEPAD_BUTTON_UP || e->type == SDL_EVENT_GAMEPAD_AXIS_MOTION;
@@ -554,13 +718,13 @@ void controls_draw(controls_ui *ui, float hud_w, int elapsed_ms) {
     if (ui->display) { display_draw(ui, hud_w, elapsed_ms); return; }
     const float w = 460, lx = hud_w * 0.5f - w * 0.5f;
     const int rows = row_count(ui), acts = actions(ui), sch = schemes(ui);
-    const float step = kb(ui) ? 20.0f : 22.0f;
+    const float step = kb(ui) ? 18.0f : 22.0f;   /* 19 keyboard rows still end above the footer (440) */
     ui_back(hud_w);
-    static const char *const k_tabs[TABS] = { "[CLASSIC]  DUAL ANALOG   KEYS ", " CLASSIC  [DUAL ANALOG]  KEYS ",
-                                              " CLASSIC   DUAL ANALOG  [KEYS]" };
+    static const char *const k_tabs[TABS] = { "[CLASSIC]  DUAL ANALOG   KEYS+MOUSE ", " CLASSIC  [DUAL ANALOG]  KEYS+MOUSE ",
+                                              " CLASSIC   DUAL ANALOG  [KEYS+MOUSE]" };
     ui_header(hud_w, "SYSTEM", "CONTROLS", k_tabs[ui->tab]);
-    ui_panel(lx, 40, w, 60 + rows * step);
-    acr_hud_text(lx + 16, 52, kb(ui) ? "THE ARROW KEYS ALSO MOVE AND TURN (FIXED)"
+    ui_panel(lx, 40, w, (kb(ui) ? 56 : 60) + rows * step);
+    acr_hud_text(lx + 16, 52, kb(ui) ? "ARROW KEYS ALSO MOVE AND TURN. DEL: NO MOUSE"
                               : ui->tab ? "FOR DUAL ANALOG PILOTS. R3: LEVEL SIGHT (FIXED)"
                                         : "FOR CLASSIC PILOTS. D-PAD: MOVE AND TURN (FIXED)", DIM);
     for (int r = 0; r < rows; ++r) {
@@ -569,9 +733,23 @@ void controls_draw(controls_ui *ui, float hud_w, int elapsed_ms) {
         if (sel) ui_select(lx + 8, y - 4, w - 16, 16);
         if (r < acts) {
             acr_hud_text(lx + 16, y, kb(ui) ? k_key_action[r] : k_action[r], sel ? 0xff : 0xe4, sel ? 0xec : 0xe0, sel ? 0xc8 : 0xd4);
-            if (sel && ui->waiting) acr_hud_text(lx + 220, y, kb(ui) ? "PRESS A KEY..." : "PRESS A BUTTON...", BAD);
-            else acr_hud_text(lx + 220, y, kb(ui) ? key_name(g_key[r]) : input_name(g_bind[ui->tab][r]),
+            char both[48];
+            if (kb(ui)) {   /* the key, and the mouse button if it has one */
+                if (g_mouse[r]) SDL_snprintf(both, sizeof both, "%s / %s", key_name(g_key[r]), mouse_name(g_mouse[r]));
+                else SDL_strlcpy(both, key_name(g_key[r]), sizeof both);
+            }
+            if (sel && ui->waiting) acr_hud_text(lx + 200, y, kb(ui) ? "PRESS A KEY OR MOUSE..." : "PRESS A BUTTON...", BAD);
+            else acr_hud_text(lx + (kb(ui) ? 200 : 220), y, kb(ui) ? both : input_name(g_bind[ui->tab][r]),
                               sel ? 0xff : 0xe4, sel ? 0xec : 0xe0, sel ? 0xc8 : 0xd4);
+        } else if (r < acts + sch && kb(ui)) {   /* the mouse's settings */
+            static const char *const k_mrow[3] = { "MOUSE AIM", "MOUSE SPEED", "MOUSE Y" };
+            char v[24];
+            const int row = r - acts;
+            if (row == 0) SDL_strlcpy(v, g_mouse_aim ? "ON (TURN / TILT)" : "OFF", sizeof v);
+            else if (row == 1) SDL_snprintf(v, sizeof v, "%d", g_mouse_speed);
+            else SDL_strlcpy(v, g_mouse_invert ? "INVERTED" : "NORMAL", sizeof v);
+            acr_hud_text(lx + 16, y, k_mrow[row], sel ? 0xff : 0xe4, sel ? 0xec : 0xe0, sel ? 0xc8 : 0xd4);
+            acr_hud_text(lx + 200, y, v, sel ? 0xff : 0xe4, sel ? 0xec : 0xe0, sel ? 0xc8 : 0xd4);
         } else if (r < acts + sch) {
             const int slot = r - acts;
             acr_hud_text(lx + 16, y, slot ? "P2 STICKS" : "P1 STICKS", sel ? 0xff : 0xe4, sel ? 0xec : 0xe0, sel ? 0xc8 : 0xd4);
@@ -581,6 +759,7 @@ void controls_draw(controls_ui *ui, float hud_w, int elapsed_ms) {
             acr_hud_text(lx + 16, y, k_extra[r - acts - sch], sel ? 0xff : 0xe4, sel ? 0xec : 0xe0, sel ? 0xc8 : 0xd4);
         }
     }
-    ui_footer(hud_w, ui->waiting ? "BACK / ESC CANCEL" : "A CHANGE   LEFT/RIGHT TAB   B BACK",
+    ui_footer(hud_w, ui->waiting ? (kb(ui) ? "ESC CANCEL   DEL NO MOUSE BUTTON" : "BACK / ESC CANCEL")
+                                 : "A CHANGE   LEFT/RIGHT TAB   B BACK",
               ui->message_ms > 0 ? ui->message : NULL);
 }

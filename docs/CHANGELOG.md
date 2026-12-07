@@ -2,6 +2,25 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-07: Keyboard and mouse controls (mouse aim, WASD strafe)
+
+**Why.** Owner: "lets add keyboard and mouse controls so I can test on pc", then "space should be boost, click for
+weapons, wheel to swap weapons or tab. WASD for movement, tab for weapon change, mouse for look".
+
+**Now.** (docs/KEYBOARD-MOUSE.md)
+- The mouse turns the AC and tilts the view for player 1 (MOUSE AIM, on as standard). It fills Dual Analog's
+  right-stick bytes, so it is never faster than the legs' turn or AC1's look speed; the sim, rollback pad and
+  replays are unchanged.
+- Mouse buttons: left click fires, right click blade, wheel switches weapon, middle click switches target.
+- Standard keys move to WASD: A / D now strafe, Q / E turn (arrows still turn). An untouched old `controls.toml`
+  moves over on load (`key_layout = 2`).
+- CONTROLS page: the KEYBOARD tab is now KEYS+MOUSE, each action row can take a mouse button (Delete clears it),
+  plus MOUSE AIM, MOUSE SPEED (1-10) and MOUSE Y rows.
+
+**Way back.** `git revert -m 1 <this PR's merge commit>` (keys go back to A / D turn, Q / E strafe; a
+`controls.toml` saved meanwhile keeps its keys, and its `mouse_*` lines are ignored). To keep the new keys but
+stop mouse aim without code: MOUSE AIM OFF on the CONTROLS page.
+
 ## 2026-12-07: Salvage Squad's squad is built from the owner's UTUROA card (enemy ACs from builds)
 
 **Why.** Owner on C2's first squad (Enter Factory's AC from map 18): "that's a poor choice, thats one of the main
