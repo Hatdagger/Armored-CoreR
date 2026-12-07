@@ -1,6 +1,8 @@
 /* Armored-CoreR's own missions from text files. See acr_gen1_custom.h. */
 #include "acr_gen1_custom.h"
 #include "acr_gen1_mission.h"
+#include "acr_gen1_ai.h"
+#include "acr_gen1_fit.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -122,6 +124,57 @@ int acr_gen1_custom_parse(const char *text, size_t len, acr_gen1_custom *c, char
                     c->add[c->adds].facing = (uint16_t)(v[4] & 4095);
                     ++c->adds;
                 }
+                else if (!strcmp(key, "squad_card") || !strcmp(key, "squad_paint")) {
+                    int v[16];
+                    const int want = key[6] == 'c' ? 13 : 12;
+                    const int n = read_numbers(&p, le, v, 16);
+                    if (n != want) {
+                        say_err(err, err_size, want == 13 ? "squad_card needs the card's 13 build bytes"
+                                                          : "squad_paint needs 12 numbers (4 colours x RGB)", c->id);
+                        return 0;
+                    }
+                    for (int i = 0; i < n; ++i) {
+                        const int x = v[i] < 0 ? 0 : v[i] > 255 ? 255 : v[i];
+                        if (want == 13) c->squad_card[i] = (uint8_t)x;
+                        else c->squad_paint[i] = (uint8_t)(x > 63 ? 63 : x);
+                    }
+                    if (want == 13) c->have_card = 1; else c->have_paint = 1;
+                }
+                else if (!strcmp(key, "squad")) {
+                    if (c->squad >= ACR_GEN1_MISSION_SQUAD || *p != '[') {
+                        say_err(err, err_size, "squad must be [\"AC\", \"PILOT\", hand, back_right, x, y, z, facing, \"PRESET\"] (at most 3)", c->id);
+                        return 0;
+                    }
+                    acr_gen1_custom_member *m = &c->member[c->squad];
+                    p = skip_space(p + 1, le);
+                    p = skip_space(read_string(p, le, m->ac, sizeof m->ac), le);
+                    if (p < le && *p == ',') p = skip_space(p + 1, le);
+                    p = skip_space(read_string(p, le, m->pilot, sizeof m->pilot), le);
+                    long v[6] = { 0, 0, 0, 0, 0, 0 };
+                    int n = 0;
+                    while (p < le && *p != '"' && *p != ']') {
+                        if ((*p >= '0' && *p <= '9') || *p == '-') {
+                            char *q;
+                            const long x = strtol(p, &q, 10);
+                            if (n < 6) v[n++] = x;
+                            p = q;
+                        } else ++p;
+                    }
+                    char preset[16] = "BALANCED";
+                    if (p < le && *p == '"') read_string(p, le, preset, sizeof preset);
+                    m->ai = 0;
+                    for (int k = 1; k < ACR_GEN1_AI_PRESETS; ++k)
+                        if (!strcmp(preset, acr_gen1_ai_preset_name(k))) m->ai = (uint8_t)k;
+                    if (!m->ac[0] || !m->pilot[0] || n < 5 || !m->ai) {
+                        say_err(err, err_size, "squad must be [\"AC\", \"PILOT\", hand, back_right, x, y, z, facing, \"PRESET\"]", m->ac);
+                        return 0;
+                    }
+                    m->hand = (uint8_t)(v[0] < 0 || v[0] > 255 ? 255 : v[0]);
+                    m->back_r = (uint8_t)(v[1] < 0 || v[1] > 255 ? 255 : v[1]);
+                    m->x = (int32_t)v[2]; m->y = (int32_t)v[3]; m->z = (int32_t)v[4];
+                    m->facing = (uint16_t)(v[5] & 4095);
+                    ++c->squad;
+                }
                 else if (!strcmp(key, "win")) {
                     char w[24];
                     read_string(p, le, w, sizeof w);
@@ -163,6 +216,7 @@ int acr_gen1_custom_parse(const char *text, size_t len, acr_gen1_custom *c, char
         say_err(err, err_size, "add needs add_from, a Master of Arena mission map (0-19)", c->id);
         return 0;
     }
+    if (c->squad && !c->have_card) { say_err(err, err_size, "squad needs squad_card", c->id); return 0; }
     if (c->win == ACR_GEN1_CUSTOM_WIN_TARGETS && !c->targets) {
         say_err(err, err_size, "win is \"destroy targets\" but there are no targets", c->id);
         return 0;
@@ -252,6 +306,41 @@ void acr_gen1_custom_info(const acr_gen1_custom *c, acr_gen1_mission_info *m) {
     m->time_ms = (int32_t)((int64_t)c->time_ticks * 1000 / ACR_GEN1_CUSTOM_TICKS_PER_S);
     m->pages = c->pages;
     for (int k = 0; k < c->pages; ++k) memcpy(m->page[k], c->page[k], sizeof m->page[k]);
+    acr_gen1_custom_squad(c, m);
+}
+
+void acr_gen1_custom_squad(const acr_gen1_custom *c, acr_gen1_mission_info *m) {
+    m->squad = c->squad;
+    if (!c->squad) return;
+    /* The card's record order -> our slots (the card's part numbers are the
+     * game's, as ours are). A card keeps 0 for "no hand weapon" and 255 for
+     * the empty blade and back slots (moa_card_game_hand). */
+    const uint8_t *r = c->squad_card;
+    for (int k = 0; k < c->squad; ++k) {
+        uint8_t *p = m->squad_parts[k];
+        p[ACR_GEN1_SLOT_CORE] = r[0];
+        p[ACR_GEN1_SLOT_HEAD] = r[1];
+        p[ACR_GEN1_SLOT_ARMS] = r[2];
+        p[ACR_GEN1_SLOT_LEGS] = r[3];
+        p[ACR_GEN1_SLOT_HAND] = c->member[k].hand;
+        p[ACR_GEN1_SLOT_BLADE] = r[5];
+        p[ACR_GEN1_SLOT_BACK_L] = r[6];
+        p[ACR_GEN1_SLOT_BACK_R] = c->member[k].back_r;
+        p[ACR_GEN1_SLOT_FCS] = r[8];
+        p[ACR_GEN1_SLOT_GENERATOR] = r[9];
+        p[ACR_GEN1_SLOT_BOOSTER] = r[12];
+        if (r[2] >= 12 && r[2] != 255) p[ACR_GEN1_SLOT_HAND] = p[ACR_GEN1_SLOT_BLADE] = 255;   /* weapon arms */
+        m->squad_ai[k] = c->member[k].ai;
+        m->squad_at[k][0] = c->member[k].x;
+        m->squad_at[k][1] = c->member[k].y;
+        m->squad_at[k][2] = c->member[k].z;
+        m->squad_at[k][3] = c->member[k].facing;
+        snprintf(m->squad_ac[k], sizeof m->squad_ac[k], "%s", c->member[k].ac);
+        snprintf(m->squad_pilot[k], sizeof m->squad_pilot[k], "%s", c->member[k].pilot);
+    }
+    m->squad_options = (uint16_t)(r[10] | r[11] << 8);
+    for (int k = 0; k < 4; ++k)
+        for (int j = 0; j < 3; ++j) m->squad_colours[k][j] = c->have_paint ? c->squad_paint[k * 3 + j] : 32;
 }
 
 /* ---- built in ---- */

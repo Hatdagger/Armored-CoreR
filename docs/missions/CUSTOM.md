@@ -11,7 +11,7 @@ your garage AC alone on the mission map, then the usual income and expense repor
 | Id | Mission | Requester | Map | Win | Clock |
 |---|---|---|---|---|---|
 | C1 | Warehouse Raid | Murakumo Millennium | 8 (Cavern Invasion's cavern) | the 6 cannon turrets (placements 5-10) down: they hang high on the walls of the tall store hall, so look up; the 10 heavy MTs are optional and hit at half strength; Evil Kiss left out | 4:00 |
-| C2 | Salvage Squad | Murakumo Millennium | 15 (Destroy Giant Tank's desert) | destroy all: three ACs borrowed from map 18 (Enter Factory), at half strength. The giant tank is already a wreck: its 7 guns stay on it, dark, still and smoking/sparking | none |
+| C2 | Salvage Squad | Murakumo Millennium | 15 (Destroy Giant Tank's desert) | destroy all: a squad of three ACs built from the owner's AI Battle card UTUROA (Uturoa / TAURUA, Vaitape / MATARII, Fare / FETUURA), one paint, no emblem. The giant tank is already a wreck: its 7 guns stay on it, dark, still and smoking/sparking | none |
 
 ## How a mission file works
 
@@ -37,6 +37,16 @@ runner and unit behaviours as the disc missions (`RUNNER.md`). Code: `src/gen1/a
   layout (its AP, weapons and enemy-AC build from your import), put at our own spots (positions as objects.toml
   writes them: engine x, y down, z; facing 0-4095). They join as placements 50, 51 ... of type 100 + their own
   type so they never clash with this map's, keep the kind they have on their own map, and are always enemies.
+- A **squad** of up to three enemy ACs built from an AI Battle card (Raven Card Builder; ACG1PLUS
+  `moa_card.c` reads one): `squad_card = [13 numbers]` is the card's build in its own record order (core, head,
+  arms, legs, hand, blade, back left, back right, FCS, generator, options low, options high, booster),
+  `squad_paint = [12 numbers]` its paint (base, optional, detail, joint; RGB 0..64), and each
+  `squad = ["AC", "PILOT", hand, back_right, x, y, z, facing, "PRESET"]` one AC: the card's build with that hand
+  weapon and right back weapon (part numbers as the import names its files, 255 none), standing at x, y (down), z
+  as `ACR_PLAYER_AT` takes them, flown by that AI preset (BALANCED, AGGRESSOR, SNIPER, DUELIST, EVASIVE). They
+  fly as fighters 1-3 (full ACs: their own parts, paint, energy and AI), no emblem, and "destroy all" needs them
+  down too. A mission with a squad is flown alone for now (split screen co-op puts player 2 on fighter 1).
+  `enemy_damage` / `enemy_impact` don't apply to them; you take half damage, as in every mission.
 - `fence = 22000`: on a map with no edge walls, units are kept within that many units of the map's middle on x
   and z (they are put back on the edge and stop going that way). 0 or left out: no fence. Not the disc's.
 - `win = "destroy targets" with `targets = [n, ...]`, or `win = "destroy all"` (every enemy placement).
@@ -49,7 +59,7 @@ Which placements a map has: the disc mission's spec in `data/missions/moa/moa-mN
 `docs/research/gen1-stages.md` "Mission units".
 
 Not yet (later steps of the plan): enemy ACs
-from arena Ravens or AI Battle cards, waves after a count or a time, a "reach this spot" win, radio lines of our
+from arena Ravens (AI Battle cards: see `squad`), more than three enemy ACs, waves after a count or a time, a "reach this spot" win, radio lines of our
 own, and the Alternate / Altered variants (owner: Standard only first, 2026-12-07).
 
 ## Testing aids
@@ -88,10 +98,28 @@ take all 3 of them down" and "Just add in the smoke and sparking effects we adde
 were. The guns themselves should still be present but darker and not move".
 
 - Map 15's placements 4-10 (the tank's guns) are `wrecked`; the tank body is map scenery and stays as it is.
-- The squad is map 18's placements 4, 5 and 7 (enemy ACs, AP 17,000 / 17,000 / 15,000) at (-2500, 0, -1500),
-  (0, 0, -500), (2500, 0, -1500), between your start (z -11,000) and the tank, facing you. Enemies at 50 / 50.
-- `fence = 22000`: the desert floor runs 26,250 out each way and has no walls.
-- Headless on the real map 15 (MoA import): 3 units added from map 18, 7 wrecks smoking; the ACs wake, close in and
-  fight you near the start (they stayed within about 1,000 of you over 90 s). An AC placed at x 25,000 for the test was
-  inside 22,000 a second later. Smoke shows as dark grey columns over the gun domes from the start point.
+- First version (PR 358): three copies of Enter Factory's enemy AC borrowed from map 18 (`add_from`). Owner: "that's
+  a poor choice, thats one of the main villains of the series", so the squad is now built from the owner's AI
+  Battle card **UTUROA** (STAR109, format 3, checksum good): XCA-00, HD-REDEYE, AN-101, LN-1001, RZ-A0 radar on
+  the left back, COMDEX-C7, GPS-V6, B-P350, no blade, no options; its paint (dark navy base, blue detail, teal
+  joints) on all three; no emblem (owner: "Emblem should be left blank"). The card's empty right arm and right back
+  are filled, different on each (owner: "arm weapon R and back weapon R should be filled and varied"):
+
+  | AC / pilot | Hand (right arm) | Right back | AI |
+  |---|---|---|---|
+  | Uturoa / TAURUA | WG-RF/5 rifle | WM-S60/4 missiles | BALANCED |
+  | Vaitape / MATARII | WG-MG500 machine gun | WR-S50 rockets | AGGRESSOR |
+  | Fare / FETUURA | WG-HG512 hand gun | WM-MVG404 vertical missiles | SNIPER |
+
+  Names (owner: names changed per pilot and AC, matching in theme): the ACs are the main towns of the Leeward
+  Islands (Uturoa, the card's own; Vaitape on Bora Bora; Fare on Huahine), the pilots Tahitian star names (the
+  card's pilot is STAR109): TAURUA (Venus), MATARII (the Pleiades), FETUURA (Antares). Each build stays inside the
+  card frame's load and energy.
+- Not a back cannon: with WC-LN350, Fare's AI knelt about 9,500 away, out of the cannon's range, and stayed there
+  without firing for the whole fight. That is an AI habit (kneel with the cannon picked whatever the range), not
+  fixed here.
+- `fence = 22000` stays for disc units; the squad are ACs and chase you.
+- Headless on the real map 15 (MoA import): 7 wrecks smoking; "squad of 3 enemy AC(s): Uturoa / TAURUA, Vaitape /
+  MATARII, Fare / FETUURA"; all three close in and fight; standing still, your AP runs out in about a minute and
+  the mission fails. Unit test: a team-1 AC keeps "destroy all" open until it is down.
 - Not checked: a real screen and controller, and a full win by hand.

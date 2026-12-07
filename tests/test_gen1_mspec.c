@@ -10,6 +10,8 @@
 #include "acr_gen1_battle.h"
 #include "acr_gen1_mspec.h"
 #include "acr_gen1_custom.h"
+#include "acr_gen1_ai.h"
+#include "acr_gen1_fit.h"
 #include "acr_gen1_stage.h"
 
 static int failures;
@@ -2189,6 +2191,21 @@ int main(void) {
         kill(6);
         step(2);
         EXPECT(b.mission.end_ticks && !(b.mission.flags & ACR_GEN1_MISSION_FAIL));
+        /* A squad AC (an enemy fighter, team 1) keeps "destroy all" open until it is down. */
+        solo(0, 0);
+        add(5, 2, 20000, 0, 20000, 800, 0, 1, 0);
+        b.count = 2;
+        b.f[1] = b.f[0];
+        acr_gen1_ac_spawn(&b.f[1].ac, &def, ACR_GX(-20000) * 64, 20000 * 64, 2048);
+        b.f[1].team = 1;
+        acr_gen1_mission_start_spec(&b, 8, &spec, NULL);
+        step(60);
+        kill(5);
+        step(5);
+        EXPECT(!b.mission.end_ticks);
+        b.f[1].ap = 0;
+        step(2);
+        EXPECT(b.mission.end_ticks && !(b.mission.flags & ACR_GEN1_MISSION_FAIL));
         /* Every built-in mission file reads and makes a spec; C1 is Warehouse Raid. */
         for (int i = 0; i < acr_gen1_custom_count(); ++i) {
             EXPECT(acr_gen1_custom_get(i, &c));
@@ -2196,20 +2213,36 @@ int main(void) {
         }
         EXPECT(acr_gen1_custom_find("C1", &c) && c.map == 8 && c.targets == 6 && (c.leave_out >> 4 & 1));
         /* C2 Salvage Squad: map 15's tank guns wrecked (left out, drawn dark and
-         * smoking), three ACs borrowed from map 18 as types 100+, the fence. */
+         * smoking), the fence, and a squad of three ACs from the owner's UTUROA
+         * card: its build in our slots, each with its own hand and right back
+         * weapon, the card's paint, no units of its own. */
         EXPECT(acr_gen1_custom_find("C2", &c) && c.map == 15 && c.win == ACR_GEN1_CUSTOM_WIN_ALL);
-        EXPECT(c.wrecked == 0x7F0ull && c.add_from == 18 && c.adds == 3 && c.fence == 22000);
+        EXPECT(c.wrecked == 0x7F0ull && c.adds == 0 && c.fence == 22000 && c.squad == 3);
         EXPECT(acr_gen1_custom_builtin_spec(&c, &spec, err, sizeof err));
         EXPECT(spec.wrecked == 0x7F0ull && (spec.leave_out & 0x7F0ull) == 0x7F0ull && spec.fence == 22000);
         {
-            int borrowed = 0;
-            for (int i = 0; i < spec.units; ++i)
-                if (spec.unit[i].type >= ACR_GEN1_CUSTOM_ADD_TYPE) {
-                    ++borrowed;
-                    EXPECT(spec.unit[i].role != ACR_GEN1_ROLE_TARGET);
-                }
-            EXPECT(borrowed > 0);
+            static acr_gen1_mission_info mi;
+            acr_gen1_custom_info(&c, &mi);
+            EXPECT(mi.squad == 3 && !strcmp(mi.squad_ac[0], "Uturoa") && !strcmp(mi.squad_pilot[2], "FETUURA"));
+            for (int k = 0; k < 3; ++k) {
+                const uint8_t *p = mi.squad_parts[k];
+                EXPECT(p[ACR_GEN1_SLOT_CORE] == 0 && p[ACR_GEN1_SLOT_HEAD] == 3 && p[ACR_GEN1_SLOT_ARMS] == 0 &&
+                       p[ACR_GEN1_SLOT_LEGS] == 0 && p[ACR_GEN1_SLOT_BACK_L] == 41 && p[ACR_GEN1_SLOT_BLADE] == 255 &&
+                       p[ACR_GEN1_SLOT_FCS] == 0 && p[ACR_GEN1_SLOT_GENERATOR] == 1 && p[ACR_GEN1_SLOT_BOOSTER] == 1);
+                EXPECT(p[ACR_GEN1_SLOT_HAND] != 255 && p[ACR_GEN1_SLOT_BACK_R] != 255);
+                for (int j = 0; j < k; ++j)
+                    EXPECT(mi.squad_parts[j][ACR_GEN1_SLOT_HAND] != p[ACR_GEN1_SLOT_HAND] &&
+                           mi.squad_parts[j][ACR_GEN1_SLOT_BACK_R] != p[ACR_GEN1_SLOT_BACK_R]);
+            }
+            EXPECT(mi.squad_colours[0][2] == 10 && mi.squad_colours[3][0] == 25 && mi.squad_ai[1] == ACR_GEN1_AI_AGGRESSOR);
         }
+        /* A squad line that can't be read is refused. */
+        static const char k_bad[] = "id = \"C6\"\nname = \"Bad\"\nmap = 15\nsquad_card = [0, 3, 0, 0, 0, 255, 41, 255, 0, 1, 0, 0, 1]\n"
+                                    "squad = [\"A\", \"B\", 1, 2, 0, 0, 0, 0, \"NOBODY\"]\nwin = \"destroy all\"\n";
+        EXPECT(!acr_gen1_custom_parse(k_bad, sizeof k_bad - 1, &c, err, sizeof err));
+        static const char k_nocard[] = "id = \"C6\"\nname = \"Bad\"\nmap = 15\n"
+                                       "squad = [\"A\", \"B\", 1, 2, 0, 0, 0, 0, \"SNIPER\"]\nwin = \"destroy all\"\n";
+        EXPECT(!acr_gen1_custom_parse(k_nocard, sizeof k_nocard - 1, &c, err, sizeof err) && strstr(err, "squad_card"));
         /* add / wrecked / fence read from a file. */
         static const char k_add[] =
             "id = \"C7\"\nname = \"Add\"\nmap = 15\nlayout = \"MOA-15\"\nwrecked = [4, 5]\nadd_from = 18\n"

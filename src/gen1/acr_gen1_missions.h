@@ -50,6 +50,7 @@ struct acr_gen1_fighter;
 #define ACR_GEN1_MISSION_PAGES  8
 #define ACR_GEN1_MISSION_TEXT   400   /* bytes per page (the disc's longest is under 200) */
 #define ACR_GEN1_MISSION_ID     12
+#define ACR_GEN1_MISSION_SQUAD  3     /* enemy ACs of a mission file's squad (fighters 1..3) */
 
 typedef struct acr_gen1_mission_info {
     char     id[ACR_GEN1_MISSION_ID];   /* "MOA-00".."MOA-19", "PP-00".."PP-16", or Armored-CoreR's own ("P4") */
@@ -71,6 +72,17 @@ typedef struct acr_gen1_mission_info {
     uint16_t foe_options;
     uint8_t  foe_colours[4][3];
     char     foe_pilot[20], foe_ac[20];
+    /* Our mission files' squad (acr_gen1_custom.h `squad`): up to three enemy
+     * ACs flown as fighters 1..3 by their own AI presets (ACR_GEN1_AI_*), at
+     * their own spots (x, y, z as objects.toml writes them, facing), one
+     * paint and option set for all; 0 = none. */
+    uint8_t  squad;
+    uint8_t  squad_parts[ACR_GEN1_MISSION_SQUAD][ACR_GEN1_SLOT_COUNT];
+    uint16_t squad_options;
+    uint8_t  squad_colours[4][3];
+    uint8_t  squad_ai[ACR_GEN1_MISSION_SQUAD];
+    int32_t  squad_at[ACR_GEN1_MISSION_SQUAD][4];
+    char     squad_pilot[ACR_GEN1_MISSION_SQUAD][20], squad_ac[ACR_GEN1_MISSION_SQUAD][20];
     /* Variants (Armored-CoreR's own missions; docs/MISSIONS.md "Three
      * variants per mission"): how many it has (0 = just the one), and for
      * an info made by acr_gen1_mission_variant the variant it is (1..3),

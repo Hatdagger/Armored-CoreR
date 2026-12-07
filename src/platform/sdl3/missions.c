@@ -394,6 +394,12 @@ int missions_rule(void) { return M.fly.rule; }
 int missions_solo(void) { return !M.fly.own && acr_gen1_mission_map_ok(M.fly.map); }
 int missions_variant(void) { return M.fly.variant; }
 int missions_custom(void) { return M.fly.custom; }
+int missions_squad(void) { return M.fly.custom ? M.fly.squad : 0; }
+int missions_squad_spot(int k, int32_t at[4]) {
+    if (!M.fly.custom || k < 0 || k >= M.fly.squad) return 0;
+    memcpy(at, M.fly.squad_at[k], sizeof M.fly.squad_at[k]);
+    return 1;
+}
 int32_t missions_extra_ms(void) { return M.fly.extra_ms; }
 
 const char *missions_radio(int event) {
@@ -439,6 +445,15 @@ static int prepare_sortie(void) {
     SDL_snprintf(g->name[0], sizeof g->name[0], "%s / %s", M.h->ac_name, M.h->pilot_name);
     if (m->foe_ac[0]) SDL_snprintf(g->name[1], sizeof g->name[1], "%s / %s", m->foe_ac, m->foe_pilot);
     else SDL_strlcpy(g->name[1], m->foe_pilot[0] ? m->foe_pilot : "OPPONENT", sizeof g->name[1]);
+    /* A mission file's squad (acr_gen1_custom.h): enemy ACs 1..3 from the
+     * file's AI Battle card, each with its own weapons, names and pilot. */
+    for (int k = 0; m->custom && k < m->squad && k < 3; ++k) {
+        for (int s = 0; s < SLOT_COUNT; ++s) g->parts[1 + k][s] = m->squad_parts[k][s];
+        memcpy(g->colours[1 + k], m->squad_colours, sizeof g->colours[1 + k]);
+        SDL_snprintf(g->name[1 + k], sizeof g->name[1 + k], "%s / %s", m->squad_ac[k], m->squad_pilot[k]);
+        acr_gen1_ai_preset(k == 0 ? &g->ai : &g->pair_ai[k - 1], m->squad_ai[k]);
+    }
+    if (m->custom && m->squad) M.foe_options = m->squad_options;
     M.fight_row = M.cur;
     M.fly_offered = story_offers(m);
     M.chained = 0;
