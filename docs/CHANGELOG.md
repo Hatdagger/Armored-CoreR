@@ -2,6 +2,17 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-07: GLOW on laser bolts and blades
+
+**Why.** Owner: can beams and lasers glow too. GLOW put one halo at an energy shot's head only, and none on
+laser blades.
+
+**Now.** Under the same GLOW row (OFF by default, nothing changes with it off), `fx.c` `draw_halos`: three more
+halos down each ENERGY streak (laser rifles, beam cannons), fading toward the tail; five along a lit laser blade,
+in the blade's colour, steady through the beam's strobe. docs/GRAPHICS.md has the sizes.
+Checked: ctest 49/49; headless WG-XFwPPk shots and a blade swing, GLOW off and on.
+
+**Way back.** Revert the PR (`git revert -m 1 <merge commit>`). No save, online or rules change.
 ## 2026-12-07: Boost ignition flash rides along with the AC
 
 **Why.** Owner: when a boost lights, its flash stays where it lit while the AC moves off. The hot flash at the
