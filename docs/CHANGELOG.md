@@ -2,7 +2,7 @@
 
 Changes big enough to need a way back. Newest first.
 
-## 2026-12-07: CONTRAILS (preview)
+## 2026-12-07: CONTRAILS
 
 **Why.** Owner: on blue-sky stages, flying could leave a trail like a plane's, only while the boosters run,
 maybe above a height and speed.
@@ -16,7 +16,7 @@ maybe above a height and speed.
   that watches the AC.
 - Checked: ctest 49/49; headless Ocean Platform, row on and off, still camera and chase camera.
 
-**Way back.** Revert the PR (`git revert -m 1 <merge commit>`). The row goes away; older builds ignore the
+**Way back.** Revert the PR (merge commit 1f626a3, PR #328: `git revert -m 1 1f626a3`). The row goes away; older builds ignore the
 `contrails` line in settings.toml. No save, online or rules change.
 ## 2026-12-07: GLOW on laser bolts and blades
 
