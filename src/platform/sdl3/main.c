@@ -8110,6 +8110,21 @@ int main(int argc, char **argv) {
                         hs.area_box[bd->bit - 1].on = 1;
                     }
                 }
+                /* Our own missions' fence (acr_gen1_mspec.h; open maps such as
+                 * map 15 have no boundary boxes): its edge as the red limit and
+                 * a yellow line 2,000 inside it, the arenas' look. */
+                else if (battle.mission.spec && battle.mission.spec->fence > 2000) {
+                    const int32_t fe_ = battle.mission.spec->fence;
+                    hs.area_lines = 1;
+                    for (int bi = 0; bi < 2; ++bi) {
+                        const int32_t h_ = bi ? fe_ : fe_ - 2000;
+                        hs.area_box[bi].x0 = -h_ - ac.sx / 64;
+                        hs.area_box[bi].x1 = h_ - ac.sx / 64;
+                        hs.area_box[bi].z0 = -h_ - ac.sz / 64;
+                        hs.area_box[bi].z1 = h_ - ac.sz / 64;
+                        hs.area_box[bi].on = 1;
+                    }
+                }
                 /* Co-op: every other AC on the radar too, teammates in their own colour. */
                 for (int j = 0; j < nf && hs.others < BATTLE_HUD_MAX_OTHERS; ++j) {
                     if (j == view || (j == tgi && !tun) || battle.f[j].ap <= 0) continue;

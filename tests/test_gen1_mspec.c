@@ -2191,6 +2191,13 @@ int main(void) {
         kill(6);
         step(2);
         EXPECT(b.mission.end_ticks && !(b.mission.flags & ACR_GEN1_MISSION_FAIL));
+        /* The fence holds the player's AC too: started past it, it is put on the edge. */
+        solo(0, 30000);
+        spec.fence = 9000;
+        acr_gen1_mission_start_spec(&b, 8, &spec, NULL);
+        step(3);
+        EXPECT(b.f[0].ac.z == 9000 * 64 && b.f[0].ac.sz <= 9000 * 64);
+        spec.fence = 0;
         /* A squad AC (an enemy fighter, team 1) keeps "destroy all" open until it is down. */
         solo(0, 0);
         add(5, 2, 20000, 0, 20000, 800, 0, 1, 0);

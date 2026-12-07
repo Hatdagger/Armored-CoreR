@@ -2,6 +2,19 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-07: Mission fence on the radar, and it holds the ACs too
+
+**Why.** Owner on Salvage Squad: "the map doesn't show the perimeter on radar". Map 15's desert has no boundary
+boxes; the mission file's `fence` (22,000) only held disc units, not ACs, and wasn't drawn.
+
+**Now.**
+- `acr_gen1_battle.c` `fighters_fence`: every AC (player, squad) past a mission's fence is put back on its edge
+  and its speed that way stopped (a wall, not out of area: no failure).
+- The radar (`main.c` HUD) draws the fence like an arena's boundary: red limit at the edge, yellow 2,000 inside,
+  for any mission file with a fence on a map without boundary boxes.
+
+**Way back.** `git revert -m 1 <this PR's merge commit>`, or remove `fence` from the mission file.
+
 ## 2026-12-07: Salvage Squad's ACs at half AP and half attack
 
 **Why.** Owner after playing C2: "salvage squad is too strong. reduce their health by half and damage to half. I

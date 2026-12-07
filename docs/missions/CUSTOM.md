@@ -48,8 +48,10 @@ runner and unit behaviours as the disc missions (`RUNNER.md`). Code: `src/gen1/a
   down too. A mission with a squad is flown alone for now (split screen co-op puts player 2 on fighter 1).
   `enemy_damage` / `enemy_impact` don't apply to them; `squad_ap = 50` / `squad_damage = 50` set their AP and
   their weapons' attack as a percent of their builds' (default 100). You take half damage, as in every mission.
-- `fence = 22000`: on a map with no edge walls, units are kept within that many units of the map's middle on x
-  and z (they are put back on the edge and stop going that way). 0 or left out: no fence. Not the disc's.
+- `fence = 22000`: on a map with no edge walls, units and ACs (yours and the squad's) are kept within that many
+  units of the map's middle on x and z (put back on the edge, their speed that way stopped). The radar shows it the
+  arenas' way: the edge as the red limit line, a yellow line 2,000 inside it (owner: "the map doesn't show the
+  perimeter on radar"). Reaching it is not a failure, it is a wall. 0 or left out: no fence. Not the disc's.
 - `win = "destroy targets" with `targets = [n, ...]`, or `win = "destroy all"` (every enemy placement).
 - `time = "4:00"` runs a mission clock from the moment you get the controls; at 0 the mission fails. Leave it out
   for no clock. The clock runs at the disc's 22 ticks a second.
