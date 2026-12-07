@@ -1,6 +1,7 @@
 /* Mission specs: reading and playing (acr_gen1_mspec.h). */
 #include "acr_gen1_mspec.h"
 
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -453,7 +454,17 @@ static void action(reader *r, int i) {
         a->op = ACR_MSA_FADE;
         a->a = (int32_t)tok_int(r, get(r, v, "ticks"), 0);
         const int to = get(r, v, "to"), from = get(r, v, "from");
-        a->b = to >= 0 && tok_is(r, to, "white") ? 1 : from >= 0 && tok_is(r, from, "black") ? 2 : 0;
+        a->b = to >= 0 && tok_is(r, to, "white") ? 1 : from >= 0 && tok_is(r, from, "black") ? 2
+             : from >= 0 && tok_is(r, from, "white") ? 3 : 0;
+    }
+    else if (HAS("fall")) {
+        a->op = ACR_MSA_FALL;
+        a->a = (int32_t)tok_int(r, get(r, v, "model"), 72);
+        a->b = (int32_t)tok_int(r, get(r, v, "from_point"), -1);
+        a->c = (int32_t)tok_int(r, get(r, v, "to_point"), -1);
+        a->d = (int32_t)tok_int(r, get(r, v, "speed"), 128);
+        const long ticks = tok_int(r, get(r, v, "ticks"), 0);
+        a->first = (uint16_t)(ticks < 0 ? 0 : ticks > 2000 ? 2000 : ticks);
     }
     else if (HAS("keep_alive")) { a->op = ACR_MSA_KEEP_ALIVE; a->a = (int32_t)tok_int(r, v, 0); }
     else if (HAS("freeze")) { a->op = ACR_MSA_FREEZE; a->first = numbers(r, v, &a->count); }
@@ -591,7 +602,9 @@ int acr_gen1_mspec_parse(const char *json, size_t len, acr_gen1_mspec *out, char
                     ++out->cut[out->cuts].secs;
                 }
             }
-            /* "moves": {"placement", "put_at_point" | "key_to_point", "rotation"}. */
+            /* "moves": {"placement", "put_at_point" | "key_to_point" | "put_at", "rotation"}:
+             * put_at is a place of its own ([x, y, z], game axes: m4's film 1 keys Regulon to
+             * (-8000, 0, 4000) with command 0, not a point). */
             l = get(&r, k, "moves");
             out->cut[out->cuts].move_first = out->nums;
             if (l >= 0 && t[l].type == JSMN_ARRAY) {
@@ -599,10 +612,13 @@ int acr_gen1_mspec_parse(const char *json, size_t len, acr_gen1_mspec *out, char
                 for (int j = 0; j < t[l].size && out->cut[out->cuts].moves < 255; ++j, e2 = skip(&r, e2)) {
                     int pt = get(&r, e2, "put_at_point");
                     if (pt < 0) pt = get(&r, e2, "key_to_point");
-                    const int rot = get(&r, e2, "rotation");
+                    const int rot = get(&r, e2, "rotation"), at = get(&r, e2, "put_at");
+                    const int lit = at >= 0 && t[at].type == JSMN_ARRAY && t[at].size >= 3;
                     push_num(&r, tok_int(&r, get(&r, e2, "placement"), -1));
-                    push_num(&r, tok_int(&r, pt, -1));
+                    push_num(&r, lit ? ACR_GEN1_MSPEC_PUT_AT : tok_int(&r, pt, -1));
                     push_num(&r, rot >= 0 && t[rot].type == JSMN_ARRAY && t[rot].size >= 2 ? tok_int(&r, skip(&r, rot + 1), 0) & 4095 : -1);
+                    for (int c = 0, a2 = lit ? at + 1 : -1; c < 3; ++c, a2 = lit ? skip(&r, a2) : -1)
+                        push_num(&r, lit ? tok_int(&r, a2, 0) : 0);
                     ++out->cut[out->cuts].moves;
                 }
             }
@@ -1163,12 +1179,14 @@ static void cut_moves(acr_gen1_battle *b, int c) {
     const acr_gen1_mspec *s = b->mission.spec;
     const acr_gen1_sections *ss = b->mission.sections;
     for (int k = 0; k < s->cut[c].moves; ++k) {
-        const int16_t *w = &s->num[s->cut[c].move_first + 3 * k];
-        if (w[0] == 0 && ss && w[1] >= 0 && w[1] < ACR_GEN1_POINTS && ss->point[w[1]].used) {
+        const int16_t *w = &s->num[s->cut[c].move_first + ACR_GEN1_MSPEC_MOVE_NUMS * k];
+        const int lit = w[1] == ACR_GEN1_MSPEC_PUT_AT;          /* a place of its own (w[3..5]) */
+        const int has_pt = lit || (ss && w[1] >= 0 && w[1] < ACR_GEN1_POINTS && ss->point[w[1]].used);
+        if (w[0] == 0 && has_pt) {
             /* Placement 0 is the player (m18: cutscene 0 puts the player
              * past door 68 at point 10, then closes the door). Co-op
              * partners on the player's side stand 600 to the side each. */
-            const int16_t *p = ss->point[w[1]].pos;
+            const int16_t *p = lit ? &w[3] : ss->point[w[1]].pos;
             const int n = acr_gen1_battle_fighters(b);
             int put = 0;
             for (int i = 0; i < n; ++i) {
@@ -1183,8 +1201,8 @@ static void cut_moves(acr_gen1_battle *b, int c) {
             continue;
         }
         acr_gen1_unit *u = unit_of(b, w[0]);
-        if (!u || !ss || w[1] < 0 || w[1] >= ACR_GEN1_POINTS || !ss->point[w[1]].used) continue;
-        const int16_t *p = ss->point[w[1]].pos;
+        if (!u || !has_pt) continue;
+        const int16_t *p = lit ? &w[3] : ss->point[w[1]].pos;
         u->x = u->px = ACR_GX(p[0]) * 64;
         u->y = u->py = p[1] * 64;
         u->z = u->pz = p[2] * 64;
@@ -1252,7 +1270,22 @@ static void run_action(acr_gen1_battle *b, const acr_gen1_mspec_act *a) {
     case ACR_MSA_GIVE_PART: post(run, ACR_MSO_GIVE_PART, a->a); break;
     case ACR_MSA_RAVEN_BEATEN: post(run, ACR_MSO_RAVEN, a->a); break;
     case ACR_MSA_HOLD_CONTROLS: run->hold = (uint16_t)a->a; break;
-    case ACR_MSA_FADE: post(run, a->b == 1 ? ACR_MSO_FADE_WHITE : a->b == 2 ? ACR_MSO_FADE_IN : ACR_MSO_FADE_BLACK, a->a); break;
+    case ACR_MSA_FADE:
+        post(run, a->b == 1 ? ACR_MSO_FADE_WHITE : a->b == 2 ? ACR_MSO_FADE_IN : a->b == 3 ? ACR_MSO_FADE_FROM_WHITE
+                : ACR_MSO_FADE_BLACK, a->a);
+        break;
+    case ACR_MSA_FALL: {
+        const acr_gen1_sections *ss = m->sections;
+        if (!ss || a->b < 0 || a->b >= ACR_GEN1_POINTS || a->c < 0 || a->c >= ACR_GEN1_POINTS ||
+            !ss->point[a->b].used || !ss->point[a->c].used || !a->first)
+            break;
+        run->fall.on = 1;
+        run->fall.model = (uint8_t)a->a;
+        for (int k = 0; k < 3; ++k) { run->fall.from[k] = ss->point[a->b].pos[k]; run->fall.to[k] = ss->point[a->c].pos[k]; }
+        run->fall.ticks = run->fall.left = a->first;
+        run->fall.speed = a->d > 0 ? a->d : 128;
+        break;
+    }
     case ACR_MSA_FREEZE:
         for (int k = 0; k < a->count; ++k) {
             acr_gen1_unit *u = unit_of(b, s->num[a->first + k]);
@@ -1536,6 +1569,7 @@ void acr_gen1_mspec_tick(acr_gen1_battle *b) {
     }
     if (run->radio >= 0 && run->radio_left && !--run->radio_left) radio_next(m);
     if (run->hold) --run->hold;
+    if (run->fall.on && run->fall.left && !--run->fall.left) run->fall.on = 0;   /* it has landed */
     /* Respawning placements (flag 0x10) whose explosion is over come back. */
     for (int u = 0; u < b->units; ++u)
         if ((b->unit[u].pflags & ACR_GEN1_RECORD_RESPAWN) && b->unit[u].record >= 4 && b->unit[u].down && !b->unit[u].active)
@@ -1675,4 +1709,23 @@ const char *acr_gen1_mspec_builtin(const char *game, int slot, size_t *len) {
             return acr_gen1_mspec_files[i].text;
         }
     return NULL;
+}
+
+/* Where a "fall" is: on the line from its start point to its end point, speed
+ * x the ticks left short of the end (never past the start: a fall given more
+ * ticks than its line takes waits there). Heading along the line. */
+int acr_gen1_mspec_fall(const acr_gen1_battle *b, float a, float pos[3], int *slot, float dir[3]) {
+    const acr_gen1_mspec_run *run = &b->mission.run;
+    if (!run->on || !run->fall.on || !run->fall.left) return 0;
+    const float d[3] = { (float)(run->fall.from[0] - run->fall.to[0]), (float)(run->fall.from[1] - run->fall.to[1]),
+                         (float)(run->fall.from[2] - run->fall.to[2]) };
+    const float len = sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+    if (len < 1.0f) return 0;
+    float back = ((float)run->fall.left - a) * (float)run->fall.speed;
+    if (back < 0) back = 0;
+    if (back > len) back = len;
+    for (int k = 0; k < 3; ++k) pos[k] = (float)run->fall.to[k] + d[k] * back / len;
+    *slot = run->fall.model;
+    for (int k = 0; k < 3; ++k) dir[k] = -d[k] / len;
+    return 1;
 }

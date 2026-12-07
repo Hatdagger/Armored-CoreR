@@ -2,6 +2,36 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-07: Meteorite mission: the meteor falls, the crater forms, Regulon stays on the map
+
+**Why.** Owner played Recover Meteorite (MoA mission 4): "the meteor never falls or creates a crater and enemy AC
+doesn't move or behave normally. I lost due to chasing him but he was way out of bounds. also he lacks animations."
+
+**Now.**
+- Importer (`tools/acr_import/acr_stages_moa.c`): each breakable section's wreck model (disc data +0x10, box at
+  +0x14..+0x23) is exported as an extra area, kept out of sight until its section breaks. Mission maps also export
+  MoA's extra models (map file chunk 0) as `extra.obj` (map 4: the meteorite, model slot 72). An import without the
+  new `(wreck area: ` line in `gimmicks.txt` is refreshed on start (`acr_import.c`).
+- Breakables (`acr_gen1_gimmick.c`): a section with a wreck swaps to it when it breaks (drawing and collision).
+- Mission runner: new `fall` action (a model flies from one stage point to another at a set speed), `fade` from
+  white, and `put_at` in a film's moves (a placement put at a literal spot). The renderer draws the fall and the
+  mission fades (they were sent but not drawn before).
+- `moa-m04.json`: the start film's meteorite falls from point 6 to point 5 (disc film 0 hook: tick 150, speed 128),
+  white flash, the eight crater sections (5, 20, 30, 51, 60, 61, 70, 75) break into their wrecks, fade back from
+  white. Regulon's film puts him at (-8000, 0, 4000) facing 0x800 (disc cutscene 1), inside the combat area; his own
+  placement (-13000, 10000) is outside it.
+- Enemy ACs (`acr_gen1_battle.c`, all missions): a two-legged enemy AC standing or walking now brakes on the ground.
+  Gun recoil pushed him and nothing slowed him down, so a rapid-fire AC like Regulon slid off the map in his standing
+  pose and fell forever. Marked a guess in the code (the disc's brake call for this state isn't pinned yet).
+- Checked headless: the meteor falls in front of the player, the flash, a crater about 750 deep with the rock in it,
+  its walls stop the player; Regulon over two minutes stays within x -13169..5391, z -12451..5027, walking,
+  boosting and jumping with his animations (before: slid to (-22687, -18006) and fell). ctest 49/49 with updated
+  mission 4 checks. Not checked: a real screen; enemy AC boost flames, dust and sounds (not built yet).
+
+**Way back.** Revert the PR (`git revert -m 1 <merge commit>`). The importer refresh then no longer triggers;
+leftover wreck / extra files in an import are ignored by the old code. To undo only the slide fix, remove the
+`eac_brake` call at the end of `eac_biped_ground`.
+
 ## 2026-12-07: Two-legged idle thump removed
 
 **Why.** Owner listened: "Idle sound is wrong. Remove it.. turning sound is fine."
