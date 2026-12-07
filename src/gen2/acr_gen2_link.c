@@ -10,7 +10,8 @@ const acr_gen2_build acr_gen2_test_build = {
     {1, 114, 350}, {1, 1016, 1083}, {1, 1400, 1510}, {1, 3428, 2414}, {1, 204, 27}, {1, 16, 24},
     {1, 348, 0}, {1, 153, 201}, {0, 0, 0}, {0, 0, 0}, {0, 0, 0}, {0, 0, 0}, {1, 405, 6}, {0, 0, 0},
     0, 88, 7630, 162, 140, 906, 0, 0, 10, 109, 10,   /* legs */
-    2460, 20000, 3600,  9800, 4350,  9947, 34000, 4500,  0x0000, 0
+    2460, 20000, 3600,  9800, 4350,  9947, 34000, 4500,  0x0000, 0,
+    0, 6, 6, 0, 0   /* no blade; ZAN-414/SLA's swing timing (arms w15, w18) */
 };
 
 /* B 453 by the walk table (gen2-movement.md): loops of 30 units in 64 frames,
@@ -21,7 +22,8 @@ const acr_gen2_gait acr_gen2_test_gait = {
     { 30.0f / 64, 30.0f / 64, 30.0f / 64, 30.0f / 64, 30.0f / 64, 15.0f / 76, 15.0f / 76, 15.0f / 76 },
     { 1.5f, 1.5f, 1.5f, 1.5f, 1.5f, 1.0f, 1.0f, 1.0f },
     { 20, 20, 20, 20, 20, 20, 20, 20 },
-    28, 24, 52
+    28, 24, 52,
+    { 0, 0, 0, 0 }   /* blade motions: not to hand */
 };
 
 #define TWO_PI 6.2831853f
@@ -89,7 +91,8 @@ static void to_world(const acr_gen2_ac *a, int32_t w[3])
 
 static int in_air(const acr_gen2_ac *a)
 {
-    return a->state == ACR_GEN2_ST_AIR || a->state == ACR_GEN2_ST_OVERBOOST || a->state == ACR_GEN2_ST_CROUCH;
+    return a->state == ACR_GEN2_ST_AIR || a->state == ACR_GEN2_ST_OVERBOOST || a->state == ACR_GEN2_ST_CROUCH ||
+           a->state == ACR_GEN2_ST_AIR_BLADE;
 }
 
 /* The floor under the body, in AC2 units; also lets a two-step drop be
@@ -156,17 +159,41 @@ static void collide(acr_gen2_link *l, const int32_t from[3], const acr_gen1_stag
     }
 }
 
+static int swinging(const acr_gen2_ac *a)
+{
+    return a->state == ACR_GEN2_ST_BLADE || a->state == ACR_GEN2_ST_BLADE_END || a->state == ACR_GEN2_ST_AIR_BLADE;
+}
+
+/* A swing's movement is the AC2 body's own: it stops at the target's body
+ * (its radius and AC2's 7 m) instead of passing through it. A stand-in for
+ * AC2's own body collision (0x13ee38, not read). */
+static void stop_at_target(acr_gen2_link *l, const acr_gen2_target *t)
+{
+    acr_gen2_ac *a = &l->ac;
+    const float dx = a->x - t->x, dz = a->z - t->z, d = sqrtf(dx * dx + dz * dz);
+    const float rr = ACR_GEN2_AC_RADIUS + t->radius;
+    if (d >= rr || d <= 0.0f) return;
+    if (a->y < t->y - t->height || t->y < a->y - ACR_GEN2_AC_HEIGHT) return;   /* over or under it */
+    a->x = t->x + dx * rr / d;
+    a->z = t->z + dz * rr / d;
+    if (a->vx * dx + a->vz * dz < 0.0f) { a->vx = 0.0f; a->vz = 0.0f; }
+}
+
 void acr_gen2_link_step(acr_gen2_link *l, acr_gen1_ac *g1, const acr_gen2_input *in, int step_rate,
                         const acr_gen1_stage *stage, int32_t arena_half)
 {
     const int32_t one_m = (int32_t)ACR_GEN2_SIM_PER_UNIT;
     if (step_rate <= 0) step_rate = 60;
-    if (!l->synced || labs((long)(g1->x - l->last_x)) > one_m || labs((long)(g1->y - l->last_y)) > one_m ||
-        labs((long)(g1->z - l->last_z)) > one_m)
+    /* During a swing the Gen 1 battle's own lunge shifts the Gen 1 AC: the
+     * AC2 body's movement wins, so that is not a teleport. */
+    if (!l->synced || (!swinging(&l->ac) &&
+                       (labs((long)(g1->x - l->last_x)) > one_m || labs((long)(g1->y - l->last_y)) > one_m ||
+                        labs((long)(g1->z - l->last_z)) > one_m)))
         acr_gen2_link_sync(l, g1);
 
     /* 60 AC2 frames a second whatever the Gen 1 step rate. */
     if (in->overboost) l->ob_pending = 1;
+    if (in->blade) l->blade_pending = 1;
     l->frame_acc += 60;
     while (l->frame_acc >= step_rate) {
         int32_t from[3];
@@ -176,10 +203,13 @@ void acr_gen2_link_step(acr_gen2_link *l, acr_gen1_ac *g1, const acr_gen2_input 
         /* The overboost button is a press: only the first frame of it. */
         i.overboost = l->ob_pending;     /* a press: one frame */
         l->ob_pending = 0;
+        i.blade = l->blade_pending;      /* the blade button too */
+        l->blade_pending = 0;
         gy = ground_under(l, stage);
         to_world(&l->ac, from);
         acr_gen2_move_step(&l->ac, l->tuning, &l->stats, &l->gait, &i, gy);
         collide(l, from, stage, arena_half);
+        if (i.target && swinging(&l->ac)) stop_at_target(l, i.target);
         l->frames++;
     }
 
@@ -206,4 +236,18 @@ int acr_gen2_link_ai_overboost(const acr_gen2_link *l, float dist_m, int forward
     if (ac->state == ACR_GEN2_ST_OVERBOOST)
         return dist_m < ACR_GEN2_AI_OB_NEAR || ac->energy < full / 4;
     return !ac->charging && forward && dist_m > ACR_GEN2_AI_OB_FAR && ac->energy >= full - full / 5;
+}
+
+int acr_gen2_link_blade_ready(const acr_gen2_link *l)
+{
+    return acr_gen2_blade_ready(&l->ac, &l->stats);
+}
+
+void acr_gen2_link_target(acr_gen2_target *out, const acr_gen1_ac *g1)
+{
+    out->x = -(float)g1->x / ACR_GEN2_SIM_PER_UNIT;
+    out->y = (float)g1->y / ACR_GEN2_SIM_PER_UNIT;
+    out->z = -(float)g1->z / ACR_GEN2_SIM_PER_UNIT;
+    out->height = ACR_GEN2_GEN1_HEIGHT_M;
+    out->radius = ACR_GEN2_GEN1_RADIUS_M;
 }

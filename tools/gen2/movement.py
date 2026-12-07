@@ -291,10 +291,10 @@ def write_vectors(c, parts, path):
         L.append('      { %s,' % slots)
         L.append('        %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d,   /* legs */'
                  % (lg[11] & 0xff, lg[11] >> 8, lg[12], lg[13], lg[14], lg[18], lg[19], lg[20], lg[21], lg[22], lg[23]))
-        L.append('        %d, %d, %d,  %d, %d,  %d, %d, %d,  0x%04x, %d },'
+        L.append('        %d, %d, %d,  %d, %d,  %d, %d, %d,  0x%04x, %d,  0, 0, 0, 0, 0 },   /* no blade */'
                  % (co[14], co[15], co[16], bo[7], bo[8], ge[7], ge[8], ge[9], mask, pilot))
         L.append('      { %s,' % ', '.join(str(o[k]) for k in INTS))
-        L.append('        %s } },' % ', '.join(cfloat(o[k]) for k in FLOATS))
+        L.append('        %s,  0, 0, 0, 0, 0 } },' % ', '.join(cfloat(o[k]) for k in FLOATS))
     L.append('};')
     open(path, 'w').write('\n'.join(L) + '\n')
 
