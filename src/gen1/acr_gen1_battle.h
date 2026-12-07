@@ -318,6 +318,11 @@ typedef struct acr_gen1_fighter {
                                                 * units, standing), measured on the core's model (point 1 of its
                                                 * point list, 0x8005A8D4); intercept_at_ok 0: the old stand-in */
     uint8_t  intercept_at_ok;
+    int16_t  blade_at[3];                      /* the blade arm's hand: right, up, ahead of the feet (world units,
+                                                * standing, measured on the arms' model; to an 8-unit grid). The
+                                                * Human PLUS waves start there (the blade line's point A, ACG1PLUS
+                                                * mapping/blade.md 7); blade_at_ok 0: the AC's middle */
+    uint8_t  blade_at_ok;
     uint16_t hit_flash;                        /* ticks of the "HIT" blink (player block +0x24C) */
     /* Camera swing (presentation; camera record +0x2C / +0x2E, VS
      * 0x8008774C): the chase camera's pitch and yaw offsets from the view

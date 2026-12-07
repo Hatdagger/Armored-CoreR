@@ -846,6 +846,25 @@ static void fighter_intercept(int who, acr_gen1_fighter *f) {
     f->intercept_at_ok = 1;
 }
 
+/* The blade arm's hand on fighter who's standing model (animation 0, tick
+ * 0): where its Human PLUS waves start (the disc starts them at the blade
+ * line's base, ACG1PLUS mapping/blade.md 7). The same reach the beam's
+ * effect uses (side -1: the left arm), to an 8-unit grid so two kinds of
+ * machine land on the same numbers online. */
+static void fighter_blade(int who, acr_gen1_fighter *f) {
+    f->blade_at_ok = 0;
+    const demo_model *m = &g_model[who];
+    if (!m->ok) return;
+    acr_pose pose;
+    acr_pose_play(&m->skel, &m->anims, 0, 0, &pose);
+    float root[3], tip[3];
+    if (!demo_model_part_reach(m, &pose, (1u << ACR_PART_ARMS) | (1u << ACR_PART_HAND), -1, ACR_GEN1_MODEL_SCALE, root, tip))
+        return;
+    if (fabsf(tip[0]) >= 600 || fabsf(tip[2]) >= 600 || tip[1] <= -100 || tip[1] >= 600) return;
+    for (int c = 0; c < 3; ++c) f->blade_at[c] = (int16_t)(SDL_lroundf(tip[c] / 8.0f) * 8);
+    f->blade_at_ok = 1;
+}
+
 /* Online: every weapon's muzzle measured on fighter who's standing model
  * (animation 0, tick 0), into its weapon data, so the shots leave the gun on
  * both PCs alike (the drawn muzzle differs per PC and can't feed the match). */
@@ -3508,6 +3527,7 @@ int main(int argc, char **argv) {
         wb_nine_ball(i_, f_);   /* AC1 workbench: Nine-Ball's pulse rifle */            \
         fighter_tubes(i_, f_);                                                        \
         fighter_intercept(i_, f_);                                                    \
+        fighter_blade(i_, f_);                                                        \
         f_->current = 0;                                                              \
         if (i_ == 0 && SDL_getenv("ACR_AP_PCT"))     /* testing: start at N% of AP */   \
             f_->ap = f_->ap_max * SDL_clamp(SDL_atoi(SDL_getenv("ACR_AP_PCT")), 1, 100) / 100; \
