@@ -134,6 +134,12 @@ void fx_set_boost_dust(int on);
  * its AP trail grey smoke from its body, thicker and darker the lower it
  * gets, with the odd spark near the end. */
 void fx_set_damage_smoke(int on);
+/* Wrecks that smoke and spark for the whole fight (our own missions'
+ * "wrecked" placements, acr_gen1_custom.h): the DAMAGE SMOKE look at its
+ * worst, at each point (engine world, y up). Shown whatever DAMAGE SMOKE
+ * says: it is part of the mission's scene. Each point is x, y, z and the
+ * wreck's height, which sizes the puffs. 0 points: none. */
+void fx_set_wreck_points(const float (*pts)[4], int n);
 /* WATER SPLASHES (SETTINGS > GRAPHICS, 2026-12-07): 1 splashes the water
  * at each step of an AC walking in it (as the disc's footsteps do) and
  * where a shot meets the water. */

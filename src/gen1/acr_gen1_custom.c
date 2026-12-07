@@ -50,6 +50,7 @@ static int read_numbers(const char **pp, const char *e, int *out, int cap) {
 int acr_gen1_custom_parse(const char *text, size_t len, acr_gen1_custom *c, char *err, size_t err_size) {
     memset(c, 0, sizeof *c);
     c->map = -1;
+    c->add_from = -1;
     c->enemy_damage = c->enemy_impact = 100;
     if (err && err_size) err[0] = 0;
     const char *e = text + len;
@@ -78,6 +79,7 @@ int acr_gen1_custom_parse(const char *text, size_t len, acr_gen1_custom *c, char
                 else if (!strcmp(key, "reward")) c->reward = (int32_t)strtol(p, NULL, 10);
                 else if (!strcmp(key, "map")) c->map = (int16_t)strtol(p, NULL, 10);
                 else if (!strcmp(key, "start")) c->start = (uint8_t)strtol(p, NULL, 10);
+                else if (!strcmp(key, "fence")) { long v = strtol(p, NULL, 10); c->fence = v < 0 ? 0 : v > 60000 ? 60000 : (int32_t)v; }
                 else if (!strcmp(key, "enemy_damage") || !strcmp(key, "enemy_impact")) {
                     long v = strtol(p, NULL, 10);
                     v = v < 1 ? 1 : v > 200 ? 200 : v;
@@ -98,6 +100,27 @@ int acr_gen1_custom_parse(const char *text, size_t len, acr_gen1_custom *c, char
                     const int n = read_numbers(&p, le, v, 64);
                     for (int i = 0; i < n; ++i)
                         if (v[i] >= 4 && v[i] < 64) c->leave_out |= (uint64_t)1 << v[i];
+                }
+                else if (!strcmp(key, "wrecked")) {
+                    int v[64];
+                    const int n = read_numbers(&p, le, v, 64);
+                    for (int i = 0; i < n; ++i)
+                        if (v[i] >= 4 && v[i] < 64) c->wrecked |= (uint64_t)1 << v[i];
+                }
+                else if (!strcmp(key, "add_from")) c->add_from = (int16_t)strtol(p, NULL, 10);
+                else if (!strcmp(key, "add")) {
+                    int v[5] = { 0, 0, 0, 0, 0 };
+                    const int n = read_numbers(&p, le, v, 5);
+                    if (n < 4 || v[0] < 4 || v[0] > 63 || c->adds >= ACR_GEN1_CUSTOM_ADDS) {
+                        say_err(err, err_size, "add must be [placement, x, y, z, facing] (at most 8)", c->id);
+                        return 0;
+                    }
+                    c->add[c->adds].record = (uint8_t)v[0];
+                    c->add[c->adds].x = v[1];
+                    c->add[c->adds].y = v[2];
+                    c->add[c->adds].z = v[3];
+                    c->add[c->adds].facing = (uint16_t)(v[4] & 4095);
+                    ++c->adds;
                 }
                 else if (!strcmp(key, "win")) {
                     char w[24];
@@ -136,6 +159,10 @@ int acr_gen1_custom_parse(const char *text, size_t len, acr_gen1_custom *c, char
         return 0;
     }
     if (!have_win) { say_err(err, err_size, "no win", c->id); return 0; }
+    if (c->adds && (c->add_from < 0 || c->add_from >= 20)) {
+        say_err(err, err_size, "add needs add_from, a Master of Arena mission map (0-19)", c->id);
+        return 0;
+    }
     if (c->win == ACR_GEN1_CUSTOM_WIN_TARGETS && !c->targets) {
         say_err(err, err_size, "win is \"destroy targets\" but there are no targets", c->id);
         return 0;
@@ -183,9 +210,30 @@ int acr_gen1_custom_spec(const acr_gen1_custom *c, const char *base, size_t base
     out->smoke_wrecks = layout->smoke_wrecks;
     out->wreck_smoke = layout->wreck_smoke;
     if (!c->start) out->player_start = layout->player_start;
-    out->leave_out = c->leave_out;
+    /* Borrowed units play as their own map's kind (its spec's), under type
+     * 100 + their type. Which types: the platform knows the placements; the
+     * kinds of every type of that map are carried over (they are few). */
+    if (c->adds) {
+        size_t blen = 0;
+        const char *btext = acr_gen1_mspec_builtin("moa", c->add_from, &blen);
+        if (!btext || !acr_gen1_mspec_parse(btext, blen, layout, err, err_size)) {
+            if (!btext) say_err(err, err_size, "no built-in spec for add_from", c->id);
+            free(layout);
+            return 0;
+        }
+        for (int k = 0; k < layout->units && out->units < ACR_GEN1_MSPEC_UNITS; ++k) {
+            acr_gen1_mspec_unit u = layout->unit[k];
+            if (u.type >= ACR_GEN1_CUSTOM_ADD_TYPE) continue;
+            u.type = (uint8_t)(ACR_GEN1_CUSTOM_ADD_TYPE + u.type);
+            if (u.role == ACR_GEN1_ROLE_TARGET) u.role = ACR_GEN1_ROLE_ENEMY;
+            out->unit[out->units++] = u;
+        }
+    }
+    out->leave_out = c->leave_out | c->wrecked;
+    out->wrecked = c->wrecked;
     out->foe_damage = c->enemy_damage;
     out->foe_impact = c->enemy_impact;
+    out->fence = c->fence;
     snprintf(out->name, sizeof out->name, "%s", c->name);
     free(layout);
     return 1;

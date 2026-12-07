@@ -42,7 +42,8 @@ typedef struct demo_unit_object {
     int attack2;                        /* record +26 (raw word 13): the second attack (m1's bombs) */
     int arg, arg2;                      /* record +30 / +32 (raw words 15, 16): object +0x104 / +0x106 */
     int unit;                           /* its unit in the joined battle, -1 none */
-    int left_out;                       /* left out by one of our own missions: not drawn either */
+    int left_out;                       /* left out by one of our own missions: not drawn either ... */
+    int wrecked;                        /* ... unless it stands as a dark, smoking wreck ("wrecked") */
 } demo_unit_object;
 
 #define DEMO_UNIT_MOTION_KEYS 512
@@ -94,6 +95,9 @@ const acr_gen1_mspec *demo_units_spec(void);
 /* The next demo_units_join plays our own mission `id` ("C1", acr_gen1_custom.h)
  * if it is on that map; NULL or "": the map's own spec as before. */
 void demo_units_use_custom(const char *id);
+/* Draws our own missions' added units ("add", borrowed from another map). */
+void demo_units_draw_added(const acr_gen1_battle *b, float tick, const acr_lighting *light);
+#define DEMO_UNIT_WRECKS 16
 /* Radio / COM line n as the HUD shows it (missions/radio-moa.txt, the
  * game's markup taken out), or NULL. */
 const char *demo_units_radio(const char *import_dir, int n);

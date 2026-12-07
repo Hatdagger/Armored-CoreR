@@ -2195,6 +2195,28 @@ int main(void) {
             EXPECT(acr_gen1_custom_builtin_spec(&c, &spec, err, sizeof err));
         }
         EXPECT(acr_gen1_custom_find("C1", &c) && c.map == 8 && c.targets == 6 && (c.leave_out >> 4 & 1));
+        /* C2 Salvage Squad: map 15's tank guns wrecked (left out, drawn dark and
+         * smoking), three ACs borrowed from map 18 as types 100+, the fence. */
+        EXPECT(acr_gen1_custom_find("C2", &c) && c.map == 15 && c.win == ACR_GEN1_CUSTOM_WIN_ALL);
+        EXPECT(c.wrecked == 0x7F0ull && c.add_from == 18 && c.adds == 3 && c.fence == 22000);
+        EXPECT(acr_gen1_custom_builtin_spec(&c, &spec, err, sizeof err));
+        EXPECT(spec.wrecked == 0x7F0ull && (spec.leave_out & 0x7F0ull) == 0x7F0ull && spec.fence == 22000);
+        {
+            int borrowed = 0;
+            for (int i = 0; i < spec.units; ++i)
+                if (spec.unit[i].type >= ACR_GEN1_CUSTOM_ADD_TYPE) {
+                    ++borrowed;
+                    EXPECT(spec.unit[i].role != ACR_GEN1_ROLE_TARGET);
+                }
+            EXPECT(borrowed > 0);
+        }
+        /* add / wrecked / fence read from a file. */
+        static const char k_add[] =
+            "id = \"C7\"\nname = \"Add\"\nmap = 15\nlayout = \"MOA-15\"\nwrecked = [4, 5]\nadd_from = 18\n"
+            "add = [4, -2500, 0, -1500, 2048]\nfence = 9000\nwin = \"destroy all\"\n";
+        EXPECT(acr_gen1_custom_parse(k_add, sizeof k_add - 1, &c, err, sizeof err));
+        EXPECT(c.adds == 1 && c.add[0].record == 4 && c.add[0].x == -2500 && c.add[0].z == -1500 && c.add[0].facing == 2048);
+        EXPECT(c.wrecked == 0x30ull && c.fence == 9000);
     }
 
     if (failures) { printf("%d failure(s)\n", failures); return 1; }

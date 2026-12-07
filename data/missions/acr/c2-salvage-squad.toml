@@ -1,0 +1,43 @@
+# C2 Salvage Squad: Armored-CoreR's own mission (docs/missions/CUSTOM.md).
+# Owner, 2026-12-07: "Can we do 15 but make the tank already destroyed and
+# smoking. Player encounters a squad of 3 AC's and had to take all 3 of them
+# down" and "The guns themselves should still be present but darker and not
+# move", with the low-AP smoke and sparks where the guns are.
+#
+# Destroy Giant Tank's desert (map 15). The giant tank is already a wreck:
+# its seven guns stay on it, dark and dead, smoking and sparking. A squad of
+# three ACs guards the wreck: map 18's (Enter Factory) placements 4, 5 and 7,
+# standing between you and the tank.
+
+id        = "C2"
+name      = "Salvage Squad"
+requester = "Murakumo Millennium"
+map       = 15
+reward    = 42000
+
+# Map 15's placements (MOA-15): 4-10 the tank's seven guns -> wrecks.
+layout    = "MOA-15"
+wrecked   = [4, 5, 6, 7, 8, 9, 10]
+
+# The squad: [placement on map 18, x, y, z, facing] (positions as objects.toml
+# writes them; facing 2048 = toward the player's start in the south).
+add_from  = 18
+add       = [4, -2500, 0, -1500, 2048]
+add       = [5, 0, 0, -500, 2048]
+add       = [7, 2500, 0, -1500, 2048]
+
+# As for C1, the enemies hit at half the disc's strength and push half as hard.
+enemy_damage = 50
+enemy_impact = 50
+
+# The desert has no edge walls (its floor runs 26,250 out each way): the
+# squad is kept within 22,000 of the middle, inside the floor.
+fence     = 22000
+
+win       = "destroy all"
+
+pages = [
+  "Chrome has sent a squad of three ACs\nto salvage the giant tank wreck in\nthe desert. We want the wreck, not\nChrome.",
+  "Destroy @1all three ACs@0. The tank is\nalready dead: its guns won't fire.",
+  "Theater of operations: \n  Desert, giant tank wreck\nEnemy forces:\n  AC x3\nObjective: Destroy all ACs\nTime limit: none",
+]
