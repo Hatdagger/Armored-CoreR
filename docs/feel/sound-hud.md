@@ -81,7 +81,7 @@ one-shot): loops are #02, #04, #19, #31, #37.
 |---|---|---|---|
 | Footsteps | none | the record's two steps per walk cycle, volume 50, **on the walk animation's frames**: when the sim's frame (`ac->anim_frame`) of a walk loop (2, 4, 6, 9, 12, 15, 17, 19) reaches 5 and 12, as the game fires at frame counter = record frame + 1. Four legs and caterpillars walk in a single pose (feel/animations), and a set without a long enough track has no frames to key on: those step by distance walked, one 16-frame cycle per 16 ticks of walking pace (`acr_gen1_walk_pace`). Not while boosting, in the air or landing. | record entries 0-1, `0x8007A9E0` |
 | Turning | none | held while the AC turns (`turn_rate` not 0), volume 40: #37, caterpillars #04 | byte 0x11 |
-| Drive drone | none | four legs #02, caterpillars #04, held the whole fight at 50 + s / 128 with the pitch rise. Two-legged ACs' drive sound is #01, a one-shot: with a handle it can't sustain, so it's left out (call made; the game may re-key it in a way the static read can't show) | `0x80087108` |
+| Drive drone | none | four legs #02, caterpillars #04, held the whole fight at 50 + s / 128 with the pitch rise. Two-legged ACs: #01, a one-shot, so it is an **idle thump about every 1.6 s** (2026-12-07, see below) | `0x80087108` |
 | Jump take-off | none | #37 at 60 when the take-off crouch starts (caterpillars have none) | entry 3 |
 | Soft landing | #13 on every landing | #13 at 60, soft landings only | `0x80084848` |
 | Hard landing | #13 | #12 at 80, two ticks after touchdown (frame 2 of the kneel), priority 900 | entry 2 |
@@ -93,6 +93,66 @@ one-shot): loops are #02, #04, #19, #31, #37.
 | Priority | oldest non-loop voice taken | the game's voice pick: a free voice; else one playing the same sound (restarts); else the lowest-weight voice below the new sound's weight; else the sound is dropped. Held sounds are never taken. Weights from the id table: alarms 8 / 9 = 5,000; footstep, guns, boost loop 200; boost start, hard landing 900; hit 500; big explosion 600; the rest 1,000 | `0x80053154`, FDAT 205 id table +8 |
 | Pitch | none | the mixer plays a voice at any rate: note + offset / 16 semitones | play routine `0x80053284` |
 | Playback | 22,050 Hz | unchanged: 22,050 Hz | user's ear check |
+
+## The two-legged idle thump (2026-12-07)
+
+The drive routine `0x80087108` runs every tick for every AC (the object
+update `0x8007CF00` calls AC +0x60) and plays record byte 1 with handle
++0x1300. For two legs that is id 3, sample #01, a one-shot: its ADPCM ends
+with a flag-1 block ("end + mute"), so the SPU drops the envelope to 0 while
+the key stays on.
+
+- The play routine (`0x80053284`) finds the handle still on a voice and only
+  sets its volume and pitch (`0x8005348C`): no re-key while the handle lives.
+- Every frame `0x800535F4` keys off handled voices that were not played this
+  frame, then calls the voice manager `0x80052EB4`. That reads
+  SpuGetAllKeysStatus (exe `0x8001BF88`): for a voice in state 3 (key on,
+  envelope off) it stamps the VSync counter (`0x80043C74`, bumped by the
+  VBlank root-counter event set up at exe `0x80016C10`) at voice +0xC, and
+  once 60 VSyncs (1 s) have passed it keys the voice off and clears its
+  handle (`0x80052FAC`). A frame later the voice is free.
+- The next tick's drive call finds no voice with the handle and keys #01
+  again.
+
+So every two-legged AC thumps once, waits a second, and thumps again:
+sample (0.53 s at its own pitch) + 1 s + a tick or two of the manager,
+about 1.6 s, whether standing, walking or in the air, at the drive's volume
+50 + s / 128 and pitch + s / 128 sixteenths (louder and higher while ground
+boosting). Out of earshot (cut-off 8,000) the game doesn't call the play
+routine, the voice is let go, and it keys again as soon as it is heard.
+
+The engine (`sfx.c`, two-legged branch of the drive) does the same with the
+mix clock: the thump is held by its key while it sounds (volume and pitch
+follow the drive), then nothing for 1 s + 2 ticks, then a new one. Checked
+headless on Green Silo (`--test`, `ACR_SFX_LOG=1`): `#01 loop on` at mix clock
+0, 1625, 3316, 5009, 6695, 8320 ms (the headless renderer's slow frames make
+the steps coarse).
+
+### The original Armored Core (AC1 disc) for comparison
+
+Same records and the same drive and turn calls (AC1 fight engines FDAT
+202-204, loaded at `0x8004ADA0`; drive at `0x80081004`), but:
+
+- AC1's voice manager (`0x8004CF10`) has no 60-VSync release: a handled
+  one-shot keeps its voice while it's played every tick. So in AC1 the
+  two-legged drive thumps once and then stays silent: **AC1 has no repeating
+  idle thump**, MoA added it.
+- AC1's fight bank (FDAT 200) is a different set of samples, and its tones
+  are louder. Sound id -> sample (tone volume), AC1 / MoA:
+
+  | Id | What | AC1 | MoA |
+  |---|---|---|---|
+  | 3 | step, two-legged drive | v7 (127), one-shot | #01 (120), one-shot |
+  | 13 | turning hum, jump | v2 (127), loop | #37 (**56**), loop |
+  | 16 | treads | v25 (127), loop | #04 (88), loop |
+  | 18 | four-legs step / drive | v10 (127), loop | #02 (96), loop |
+  | 11 | boost loop | v5 (127), loop | #31 (64), loop |
+
+  The turning hum is the big one: MoA's tone plays it at 56 / 127, under half
+  AC1's level. That fits the owner's memory that the movement sounds were
+  more noticeable in AC1.
+- The engine plays the exported samples without the tone volume (all as
+  127), so its turning hum is already nearer AC1's level than MoA's.
 
 ## Warnings (sound and box together)
 
@@ -135,10 +195,7 @@ falls.
   while their walk is a single pose (the event compares the frame
   counter) isn't settled; the engine gives them distance-timed steps.
 - The per-set step frames (3 / 9, 4 / 14) need the set number in the AC.
-- The two-legged drive (#01 with a handle): what the voice manager
-  (`0x80052ED0`, a 60-count release) does with a held one-shot can't be
-  settled statically; one listen in the recomp (stand still: is there a
-  repeating thump?) would settle it.
+- ~~The two-legged drive~~: settled 2026-12-07, see "The two-legged idle thump".
 - Held loops stop the frame their action stops. The game's handled voices
   are released by that same manager; the exact delay isn't read.
 - Shot and hit volumes (by ear: shots 110), the missile flight loop (#19),

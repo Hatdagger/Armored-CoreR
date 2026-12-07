@@ -22,6 +22,25 @@ the walk pose held each frame for several ticks.
 
 **Way back.** Revert the PR (`git revert -m 1 <merge commit>`); replays and online then go back to rules 40.
 
+## 2026-12-07: Two-legged idle thump
+
+**Why.** Owner remembered movement sounds while idling and turning. Turning (all legs) and the four-legs /
+caterpillar drone were already in; the two-legged ACs' idle sound was left out because the static read couldn't
+say what the game does with it. Now settled from the disc code (docs/feel/sound-hud.md, "The two-legged idle thump").
+
+**Now.**
+- Two-legged ACs play sample #01 (the footstep) at the drive's volume and pitch, then wait 1 s and play it again:
+  about every 1.6 s, standing, walking or flying, as Master of Arena's voice manager does. Louder and higher while
+  ground boosting. Presentation only (`sfx.c`); fights, replays and online are untouched.
+- `ACR_SFX_LOG=1` now prints the mix clock with each held sound that starts.
+- Docs: sound-hud.md gains the voice-manager read and an AC1 comparison (AC1 has no repeating thump; its turning
+  hum is about twice as loud as MoA's).
+- Checked: ctest 49/49; headless `--test` fight on Green Silo with `ACR_SFX_LOG=1` (thump every 1.6-1.7 s of mix
+  clock). Not listened to on real speakers.
+
+**Way back.** Revert the PR (merge commit a2f50a3, PR #338: `git revert -m 1 a2f50a3`): the thump goes, nothing else
+changes.
+
 ## 2026-12-07: Pre-fight intro fixes (opponent first, Ocean Platform glide)
 
 **Why.** Owner play-test: on Ocean Platform the intro started below the floor and the ACs weren't visible until
