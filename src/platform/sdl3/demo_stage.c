@@ -850,13 +850,20 @@ int demo_stage_load(const char *dir, int id, demo_stage *out) {
 #ifdef ACR_GEN2
         /* [Gen2] an AC2 stage without a sky model: its fog colour behind it
          * (stage.toml fog, the PS2's FOGCOL; the sea arena's is sky blue). */
-        const char *fg = out->smooth && !out->skies ? SDL_strstr(toml, "\nfog = [") : NULL;
+        const char *fg = out->smooth ? SDL_strstr(toml, "\nfog = [") : NULL;
         if (fg) {
-            int c[3] = { 0, 0, 0 };
-            if (SDL_sscanf(fg + 8, "%d, %d, %d", &c[0], &c[1], &c[2]) == 3) {
-                for (int k = 0; k < 3; ++k) out->zenith[k] = out->horizon[k] = (uint8_t)SDL_clamp(c[k], 0, 255);
-                out->backdrop = build_dome(out);
+            int c[5] = { 0, 0, 0, 0, 0 };
+            const int got = SDL_sscanf(fg + 8, "%d, %d, %d, %d, %d", &c[0], &c[1], &c[2], &c[3], &c[4]);
+            if (got >= 3) {
+                for (int k = 0; k < 3; ++k) out->fog_rgb[k] = (uint8_t)SDL_clamp(c[k], 0, 255);
+                if (!out->skies) {
+                    SDL_memcpy(out->zenith, out->fog_rgb, 3);
+                    SDL_memcpy(out->horizon, out->fog_rgb, 3);
+                    out->backdrop = build_dome(out);
+                }
             }
+            /* and the fog itself (imports from 2026-12-07 evening on: start, end) */
+            if (got == 5 && c[4] > c[3]) { out->fog_on = 1; out->fog_start = (float)c[3]; out->fog_end = (float)c[4]; }
         }
 #endif
         const char *n = SDL_strstr(toml, "name = \"");
@@ -1002,7 +1009,14 @@ int demo_stage_blue_sky(const demo_stage *s) {
 }
 
 int demo_stage_fog(const demo_stage *s, acr_fog *out) {
-    if (!s->ok || !s->backdrop || s->smooth) return 0;   /* [Gen2] AC2's own fog: not yet */
+    if (s->ok && s->smooth) {   /* [Gen2] an AC2 stage: its own fog, or none */
+        if (!s->fog_on) return 0;
+        out->start = s->fog_start;
+        out->end = s->fog_end;
+        out->r = s->fog_rgb[0]; out->g = s->fog_rgb[1]; out->b = s->fog_rgb[2];
+        return 1;
+    }
+    if (!s->ok || !s->backdrop) return 0;
     out->start = 18000.0f;
     out->end = 39000.0f;
     out->r = s->horizon[0];
