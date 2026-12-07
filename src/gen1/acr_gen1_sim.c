@@ -123,7 +123,6 @@ static void set_anim(acr_gen1_ac *ac, uint8_t anim) {
     ac->anim = anim;
     ac->anim_frame = 0;
     ac->span_left = 0;
-    ac->walk_done_x = ac->walk_done_z = 0;
 }
 
 static int walking(const acr_gen1_ac *ac) {
@@ -245,7 +244,6 @@ static void walk_pick(acr_gen1_ac *ac, const acr_gen1_ac_def *def, acr_gen1_inpu
         const int32_t sn = acr_gen1_sin(a), cs = acr_gen1_cos(a);
         const int32_t wx = shift_down(-cs * d[0] - sn * d[2], 12);
         const int32_t wz = shift_down(sn * d[0] - cs * d[2], 12);
-        ac->walk_done_x = ac->walk_done_z = 0;     /* a new span: nothing of it moved yet */
         acr_gen1_stepper_init(&ac->step[0], (int)frames, shift_down(wx, 2));
         acr_gen1_stepper_init(&ac->step[1], (int)frames, shift_down(d[1], 2));
         acr_gen1_stepper_init(&ac->step[2], (int)frames, shift_down(wz, 2));
@@ -256,57 +254,21 @@ static void walk_pick(acr_gen1_ac *ac, const acr_gen1_ac_def *def, acr_gen1_inpu
 /* One tick of the step under way. Returns 1 when no step is left: this
  * one has ended, or there was none (standing, or a walk with no track). */
 static int walk_step(acr_gen1_ac *ac, int32_t *mx, int32_t *mz, int speed) {
-    if (!ac->span_left) { ac->walk_acc = 0; ac->walk_done_x = ac->walk_done_z = 0; ac->walk_last = 127; return 1; }
-    /* Dual Analog: a frame plays each time the speed adds up to 127. On
-     * the ticks in between the AC already moves its share of the coming
-     * frame (speed / 127 of it), so a part push glides instead of moving
-     * a whole frame on some ticks and none on others. Each frame still
-     * moves exactly its own distance in total: the tick that plays it
-     * adds what is left of it. A full push is unchanged. */
+    if (!ac->span_left) { ac->walk_acc = 0; return 1; }
+    /* Dual Analog: a frame plays each time the speed adds up to 127. */
     if (speed < 127) {
-        ac->walk_last = (uint8_t)speed;
-        const int acc = ac->walk_acc + speed;
-        if (acc < 127) {
-            acr_gen1_stepper sx = ac->step[0], sz = ac->step[2];
-            const int32_t fx = acr_gen1_stepper_next(&sx) * 64, fz = acr_gen1_stepper_next(&sz) * 64;
-            const int32_t tx = fx * acc / 127, tz = fz * acc / 127;
-            *mx += tx - ac->walk_done_x;
-            *mz += tz - ac->walk_done_z;
-            ac->walk_done_x = tx;
-            ac->walk_done_z = tz;
-            ac->walk_acc = (uint8_t)acc;
-            return 0;
-        }
-        ac->walk_acc = (uint8_t)(acc - 127);
+        ac->walk_acc = (uint8_t)(ac->walk_acc + speed);
+        if (ac->walk_acc < 127) return 0;
+        ac->walk_acc = (uint8_t)(ac->walk_acc - 127);
     } else {
         ac->walk_acc = 0;
-        ac->walk_last = 127;
     }
-    *mx += acr_gen1_stepper_next(&ac->step[0]) * 64 - ac->walk_done_x;
+    *mx += acr_gen1_stepper_next(&ac->step[0]) * 64;
     (void)acr_gen1_stepper_next(&ac->step[1]);
-    *mz += acr_gen1_stepper_next(&ac->step[2]) * 64 - ac->walk_done_z;
-    ac->walk_done_x = ac->walk_done_z = 0;
+    *mz += acr_gen1_stepper_next(&ac->step[2]) * 64;
     ac->anim_frame++;
     ac->span_left--;
-    if (ac->span_left && ac->walk_acc) {        /* the part push left over: into the next frame now */
-        acr_gen1_stepper sx = ac->step[0], sz = ac->step[2];
-        ac->walk_done_x = acr_gen1_stepper_next(&sx) * 64 * ac->walk_acc / 127;
-        ac->walk_done_z = acr_gen1_stepper_next(&sz) * 64 * ac->walk_acc / 127;
-        *mx += ac->walk_done_x;
-        *mz += ac->walk_done_z;
-    }
     return !ac->span_left;
-}
-
-/* The walk animation's place to draw, in frames: as acr_gen1_tick_fraction
- * moves the AC from the previous tick to the latest, the pose moves through
- * the share of a frame the latest tick played (all of one on a full push). */
-float acr_gen1_walk_frame(const acr_gen1_ac *ac) {
-    if (!ac->anim_frame) return 0.0f;
-    const int last = ac->walk_last ? ac->walk_last : 127;
-    const float now = (float)ac->anim_frame * 127.0f + (float)ac->walk_acc;
-    const float t = now - (float)last * (1.0f - acr_gen1_tick_fraction(ac));
-    return t > 0.0f ? t / 127.0f : 0.0f;
 }
 
 /* --- Two-legged ground boost (see ACR_GEN1_GB_* in the header). --- */

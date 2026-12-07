@@ -168,7 +168,7 @@ static void walk(const acr_gen1_match *m, hash_ctx *c) {
         H(a->gb_my2); H(a->gb_cut); H(a->gb_vy); H(a->land_drift); H(a->air_dir); H(a->turn_spot); H(a->liftoff);
         H(a->soft_stand);
         H(a->phase);
-        H(a->walk_acc); H(a->look_hold); H(a->walk_done_x); H(a->walk_done_z);
+        H(a->walk_acc); H(a->look_hold);
         for (int s = 0; s < 3; ++s) {
             const acr_gen1_stepper *st = &a->step[s];
             H(st->step); H(st->step_alt); H(st->counter); H(st->dec); H(st->frames);
