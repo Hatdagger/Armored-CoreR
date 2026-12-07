@@ -425,8 +425,6 @@ static uint32_t f_of(uint32_t id) {
     return 0;
 }
 
-/* The test AC (2026-11-27): a complete standard biped, drawn and checked. */
-enum { T_CORE = 301, T_HEAD = 332, T_ARMS = 352, T_LEGS = 390, T_BOOSTER = 310, T_WEAPON = 501 };
 
 /* A part read in: model bytes and the textures of its package. */
 typedef struct ac2_part {
@@ -868,11 +866,32 @@ static int export_part(const ac2_part *p, const char *out_dir, acr_ac2_tri *tri)
  * AC2's real distances and rhythm. Firing look, sound, sight and lock come
  * from the type ("RIFLE" = WG-RF35's behaviour) until Gen 2's own are mapped. */
 
-/* Game index in the Gen 1 hand table: past every Gen 1 / Phantasma hand part. */
+/* Game index in the Gen 1 hand table: past every Gen 1 / Phantasma hand part.
+ * Every AC2 right-arm weapon (F 3700-3724, models B 501-525) is written, at
+ * 40 + its place in the shop. ZWG-RF/37 (40) goes in parts/hand/gen2, as
+ * before: the Gen 2 test app's shop and garage show it. The others are for
+ * the Gen 2 AI opponents (roadmap step 2) and go in parts/hand/gen2-ai,
+ * which the shop, garage and rosters never list (demo_data.c). */
 typedef struct gen2_hand { uint16_t b_id, f_id; uint8_t game_index; } gen2_hand;
-static const gen2_hand k_gen2_hand[] = {
-    { 501, 3700, 40 },   /* ZWG-RF/37, AC2's standard rifle */
+#define GEN2_HAND_FIRST_F 3700
+#define GEN2_HAND_COUNT   25
+#define GEN2_HAND_INDEX0  40
+
+/* How the shots look until Gen 2's own effects are mapped: the Gen 1 hand
+ * part of the same kind (its shot_*, hit_* and pellets lines, demo_data.c
+ * look_as). By the shop type of the AC2 weapon. */
+static const struct { const char *type, *look; } k_gen2_look[] = {
+    { "RIFLE", "WG-RF35" }, { "SNIPER RIFLE", "WG-RF/5" }, { "MACHINE GUN", "WG-MGA1" },
+    { "HAND GUN", "WG-HG512" }, { "BAZOOKA", "WG-B2120" }, { "SPRED BAZOOKA", "WG-B2120" },
+    { "SHOT GUN", "WG-RF35" }, { "PULSE RIFLE", "WG-XP1000" }, { "LASER RIFLE", "WG-1-KARASAWA" },
+    { "ENERGY MACHINGUN", "WG-MG500/E" }, { "PLASMA RIFLE", "WG-XC4" }, { "HAND GRENADE", "WG-PB26" },
+    { "HAND ROCKET", "WG-B2120" }, { "FLAMETHROWER", "WG-FG99" },
 };
+static const char *gen2_look_of(const char *type) {
+    for (size_t i = 0; i < sizeof k_gen2_look / sizeof k_gen2_look[0]; ++i)
+        if (!strcmp(type, k_gen2_look[i].type)) return k_gen2_look[i].look;
+    return "WG-RF35";
+}
 
 #define AC2_WEAPON_ROWS  0x280b0u   /* file 10: 0x80 bytes per row (tools/gen2/weapons.py) */
 #define AC2_BALLISTICS   0x180b0u   /* file 10: 0x100 bytes per projectile */
@@ -991,7 +1010,7 @@ static int write_hand_model(const char *dir, const char *obj_name, const acr_ac2
 
 /* One weapon: stats from its shop record and file 10, model from the B block. */
 static int export_hand_weapon(ac2_src *a, const gen2_hand *h, const uint8_t *f10, size_t f10_n, const char *out_dir,
-                              acr_ac2_tri *tri) {
+                              const char *sub, acr_ac2_tri *tri) {
     size_t pn = 0;
     uint8_t *pkg = src_read(a, h->f_id, &pn);
     const uint8_t *r = pkg ? join_record(pkg, pn) : NULL;
@@ -1011,6 +1030,7 @@ static int export_hand_weapon(ac2_src *a, const gen2_hand *h, const uint8_t *f10
     const size_t bo = AC2_BALLISTICS + 0x100u * proj;
     if (bo + 0x2C > f10_n) return 1;
     const float vel = lef(f10 + bo + 0x24), range = lef(f10 + bo + 0x28);   /* AC2 units a frame; AC2 units */
+    const unsigned pellets = le16(f10 + bo + 4) >= 1 && le16(f10 + bo + 4) <= 16 ? le16(f10 + bo + 4) : 1u;
 
     /* Conversions (same real distance and time). */
     const double per_step = AC2_FPS / GEN1_STEPS;                     /* AC2 frames in one Gen 1 step */
@@ -1026,7 +1046,7 @@ static int export_hand_weapon(ac2_src *a, const gen2_hand *h, const uint8_t *f10
     if (wait < 0) wait = 0;
 
     char dir[AC2_PATH], path[AC2_PATH];
-    snprintf(dir, sizeof dir, "%s/parts/hand/gen2", out_dir);
+    snprintf(dir, sizeof dir, "%s/parts/hand/%s", out_dir, sub);
     if (!make_dirs(dir)) return 0;
     name_slug(name, file_name, sizeof file_name);
     snprintf(path, sizeof path, "%s/%03u-%s.toml", dir, (unsigned)h->game_index, file_name);
@@ -1041,7 +1061,7 @@ static int export_hand_weapon(ac2_src *a, const gen2_hand *h, const uint8_t *f10
     fprintf(f, "price          = %u\nweight         = %u\nenergy_drain   = %u\n", (unsigned)price, weight, drain);
     fprintf(f, "attack         = %u\nammo           = %u\n", attack, ammo);
     fprintf(f, "range          = %ld   # AC2 %.0f x %.3f\n", range_w, (double)range, AC2_TO_WORLD);
-    fprintf(f, "lock_class     = 0   # as WG-RF35\nenergy_damage  = %u\n", energy);
+    fprintf(f, "lock_class     = 0   # aims and locks as WG-RF35\nenergy_damage  = %u\n", energy);
     fprintf(f, "energy_per_shot = %u\nammo_price     = %u\nsalvo          = 1\n", energy ? ammo_price : 0u,
             energy ? 0u : ammo_price);
     fprintf(f, "fire_interval  = %ld   # AC2 reload %u frames = %ld Gen 1 steps a shot\n", wait, reload, cadence);
@@ -1049,10 +1069,17 @@ static int export_hand_weapon(ac2_src *a, const gen2_hand *h, const uint8_t *f10
             energy ? 0x27u : 0x17u, impact);
     fprintf(f, "type_id        = 6   # RIFLE\nkind           = 0\nmodel_id       = 0\nfire_pattern   = 0\n"
                "firing_anim    = 0\npost_shot_hold = %d\nsight          = 1\n", hold);
+    /* Shotguns and the spread bazooka: AC2's projectiles a shot (ballistics
+     * +4). Written before look_as so the borrowed part's pellets line
+     * doesn't win. The spread is not decoded yet: a guess. */
+    if (pellets > 1)
+        fprintf(f, "pellets        = %u   # AC2 projectiles a shot\nshot_spread    = 96   # not decoded yet: a guess\n",
+                pellets);
     /* How the shots look (shot_family ... hit_flash) is not mapped for Gen 2
      * yet: borrow the Gen 1 part's of the same kind (demo_data.c look_as).
      * Without it the shots were FX_FAM_NONE: invisible, no FCS box. */
-    fprintf(f, "look_as        = \"WG-RF35\"   # shot look from this Gen 1 hand part\n");
+    fprintf(f, "look_as        = \"%s\"   # shot look from this Gen 1 hand part (AC2 type %s)\n",
+            gen2_look_of(type), type);
     fprintf(f, "shot_speed     = %ld   # AC2 velocity %.0f\n", speed_w, (double)vel * 100.0);
     fprintf(f, "\n[gen2]   # AC2's raw numbers, kept for Gen 2 rules (heat, Gen 2 vs Gen 2)\n"
                "gen2_ammo_heat = %u\ngen2_reload    = %u\ngen2_velocity  = %.0f\ngen2_range     = %.0f\n"
@@ -1099,8 +1126,9 @@ static int export_hand_weapons(ac2_src *a, const char *out_dir, acr_ac2_tri *tri
     uint8_t *f10 = src_read(a, 10, &n);
     if (!f10) return 1;
     int ok = 1;
-    for (size_t i = 0; ok && i < sizeof k_gen2_hand / sizeof k_gen2_hand[0]; ++i) {
-        ok = export_hand_weapon(a, &k_gen2_hand[i], f10, n, out_dir, tri);
+    for (int i = 0; ok && i < GEN2_HAND_COUNT; ++i) {
+        const gen2_hand h = { (uint16_t)(501 + i), (uint16_t)(GEN2_HAND_FIRST_F + i), (uint8_t)(GEN2_HAND_INDEX0 + i) };
+        ok = export_hand_weapon(a, &h, f10, n, out_dir, i == 0 ? "gen2" : "gen2-ai", tri);
         if (ok && count) ++*count;
     }
     free(f10);
@@ -1227,7 +1255,11 @@ static int g_motions(glb *g, ac2_src *a, int set, const part_nodes *pn, ac2_gait
         const int m = (int)r - 1;
         const size_t o = st + rel;
         if (!rel || o + 0x10 > total) continue;
-        if ((b[o + 8] | b[o + 9] << 8) != 33) continue;          /* biped sets only (for now) */
+        {   /* biped sets only (for now): 33 nodes (heavy humanoid) or 32 (the other humanoids and light
+             * reverse joint: the same layout without node 32, and node 31 unused) */
+            const int nodes_ = b[o + 8] | b[o + 9] << 8;
+            if (nodes_ != 33 && nodes_ != 32) continue;
+        }
         if (m == 0) { const int c = clip_keys(b, total, o, 1, k, MAXK); if (c) memcpy(rest_c, k[0].pos, 12); }
         if (gait && m < 76) {
             gait->frames[m] = (uint16_t)(b[o + 0xc] | b[o + 0xd] << 8);
@@ -1287,57 +1319,149 @@ static int g_motions(glb *g, ac2_src *a, int set, const part_nodes *pn, ac2_gait
     return made;
 }
 
-static int export_all(ac2_src *a, const char *out_dir, uint32_t *parts, char *err, size_t err_size) {
-    if (parts) *parts = 0;
-    acr_ac2_tri *tri = malloc(sizeof *tri * AC2_MAX_TRIS);
-    ac2_part *p = calloc(8, sizeof *p);
-    if (!tri || !p) { free(tri); free(p); set_err(err, err_size, "out of memory", NULL); return 0; }
+/* ---- assembled ACs (Gen 2 AI opponents, roadmap step 2) ----
+ * An AC is one part per slot, named by its shop package (F block id); the
+ * model comes from the B block (k_ranges), the numbers from the package's
+ * record (gen2-archive.md, "Parts record stat fields"). */
+typedef struct ac2_build_def {
+    const char *folder, *name;
+    uint16_t head, core, arms, legs, booster, fcs, generator, radiator, weapon_r;   /* F ids */
+} ac2_build_def;
+
+/* The test AC (2026-11-27, PR #64) first: its numbers are the compile and
+ * body tests' (acr_gen2_test_build, acr_gen2_test_armour). The others are
+ * whole AC2 builds of shop parts on two legs (the leg kinds AC2's biped
+ * motion sets animate: humanoid light, mid, heavy and light reverse joint),
+ * each with a different right-arm weapon. They are not the arena's
+ * Ravens (roadmap step 3 reads those off the disc). */
+static const ac2_build_def k_builds[] = {
+    { "test-ac", "TEST AC", 3400, 3420, 3430, 3469, 3500, 3520, 3544, 3562, 3700 },
+    { "acs/01-light-mg", "LIGHT MG", 3409, 3422, 3437, 3465, 3502, 3524, 3542, 3560, 3707 },
+    { "acs/02-sniper", "SNIPER", 3408, 3423, 3436, 3461, 3503, 3527, 3540, 3562, 3703 },
+    { "acs/03-heavy-bazooka", "HEAVY BAZOOKA", 3401, 3424, 3439, 3468, 3504, 3521, 3545, 3561, 3713 },
+    { "acs/04-plasma", "PLASMA RIFLE", 3406, 3421, 3432, 3462, 3505, 3526, 3546, 3564, 3721 },
+    { "acs/05-reverse-joint", "REVERSE JOINT PULSE", 3404, 3420, 3433, 3472, 3501, 3522, 3543, 3563, 3718 },
+    { "acs/06-karasawa", "KARASAWA", 3402, 3425, 3440, 3470, 3506, 3523, 3547, 3565, 3719 },
+};
+
+/* The B block model of shop package f (k_ranges, k-th to k-th), 0 if none. */
+static uint32_t b_of(uint32_t f) {
+    for (size_t r = 0; r < sizeof k_ranges / sizeof k_ranges[0]; ++r)
+        if (k_ranges[r].f && f >= k_ranges[r].f && f - k_ranges[r].f <= (uint32_t)(k_ranges[r].last - k_ranges[r].first))
+            return k_ranges[r].first + (f - k_ranges[r].f);
+    return 0;
+}
+
+/* The u16 words of package f's record from +114 (w0 = weight, w1 = drain ...). */
+#define AC2_REC_WORDS 32
+static int rec_words(ac2_src *a, uint32_t f, uint16_t *w, char *name, size_t name_size) {
+    size_t n = 0;
+    uint8_t *pkg = src_read(a, f, &n);
+    const uint8_t *r = pkg ? join_record(pkg, n) : NULL;
+    if (!r || (size_t)(r - pkg) + 114 + 2 * AC2_REC_WORDS > n) { free(pkg); return 0; }
+    for (int i = 0; i < AC2_REC_WORDS; ++i) w[i] = le16(r + 114 + 2 * i);
+    if (name && name_size >= 19) rec_text(r, 18, name);
+    free(pkg);
+    return 1;
+}
+
+/* build.toml: what acr_gen2_acfile_parse (src/gen2/acr_gen2_acfile.c) reads. */
+static int write_build_toml(const char *path, const ac2_build_def *d, uint16_t (*w)[AC2_REC_WORDS],
+                            char (*names)[24], const uint32_t *b_ids, int nslots, double height, uint32_t drawn,
+                            int textured, int anims) {
+    FILE *f = fopen(path, "w");
+    if (!f) return 0;
+    static const char *const slot[] = { "head", "core", "arms", "legs", "booster", "fcs", "generator", "radiator", "arm_r" };
+    const uint16_t *H = w[0], *C = w[1], *L = w[3], *B = w[4], *G = w[6], *R = w[7];
+    fprintf(f, "# Armored Core 2 AC for Armored-CoreR's Gen 2 AI opponents, imported from your disc by\n"
+               "# acr-import. Every number is AC2's own, read from the parts' shop records (AC2DATA.BIN\n"
+               "# F block, record words from +114); src/gen2/acr_gen2_acfile.c reads them. Gen 2 project.\n"
+               "name = \"%s\"\n\n# Parts: shop package (F block id), model (B block id), name\n", d->name);
+    for (int i = 0; i < nslots; ++i)
+        fprintf(f, "shop_%-10s= %u   # model %u, %s\n", slot[i], (unsigned)(&d->head)[i], (unsigned)b_ids[i], names[i]);
+    fprintf(f, "\n# part_<slot> = [weight, energy drain] (record w0, w1)\n");
+    for (int i = 0; i < nslots; ++i) fprintf(f, "part_%-10s= [%u, %u]\n", slot[i], (unsigned)w[i][0], (unsigned)w[i][1]);
+    fprintf(f, "\n# Movement and energy (acr_gen2_compile.h)\n"
+               "leg_type = %u          # legs w11 low byte: 0 humanoid, 1 reverse joint, 2 four legs, 3 caterpillar, 4 hover\n"
+               "jump = %u              # legs w11 high byte\nmax_weight = %u\nmoving_speed = %u\nbraking = %u\n"
+               "stationary_drain = %u\nleg_boost_power = %u\nleg_boost_drain = %u\nturn_accel = %u\nturning = %u\n"
+               "cano_turn_accel = %u\n",
+            (unsigned)(L[11] & 0xFF), (unsigned)(L[11] >> 8), (unsigned)L[12], (unsigned)L[13], (unsigned)L[14],
+            (unsigned)L[18], (unsigned)L[19], (unsigned)L[20], (unsigned)L[21], (unsigned)L[22], (unsigned)L[23]);
+    fprintf(f, "ob_power = %u\nob_start_drain = %u\nob_drain = %u   # core w14-w16\n"
+               "boost_power = %u\nboost_drain = %u   # booster w7, w8\n"
+               "energy_output = %u\nmax_charge = %u\nred_zone = %u   # generator w7-w9\n"
+               "option_mask = 0\npilot_kind = 0\n",
+            (unsigned)C[14], (unsigned)C[15], (unsigned)C[16], (unsigned)B[7], (unsigned)B[8], (unsigned)G[7],
+            (unsigned)G[8], (unsigned)G[9]);
+    fprintf(f, "\n# What a hit does (acr_gen2_body.h): [AP, shell defence, energy defence] (w7-w9)\n");
+    static const char *const arm[4] = { "head", "core", "arms", "legs" };
+    for (int i = 0; i < 4; ++i)
+        fprintf(f, "armour_%s = [%u, %u, %u]\n", arm[i], (unsigned)w[i][7], (unsigned)w[i][8], (unsigned)w[i][9]);
+    fprintf(f, "legs_def_stability = %u   # legs w16\nhead_auto_balancer = %u   # head w12\n"
+               "core_heat_limit = %u      # core w12\nradiator_cooling = %u\nradiator_forced = %u   # radiator w7, w8\n"
+               "generator_calorific = %u  # generator w10\n",
+            (unsigned)L[16], (unsigned)H[12], (unsigned)C[12], (unsigned)R[7], (unsigned)R[8], (unsigned)G[10]);
+    fprintf(f, "\n# Its right-arm weapon as a Gen 1 hand part (parts/hand/gen2*, acr-import)\nhand_part = %u\n",
+            (unsigned)(GEN2_HAND_INDEX0 + (d->weapon_r - GEN2_HAND_FIRST_F)));
+    fprintf(f, "\nscale = %.1f      # AC2 units (metres) -> Gen 1 model units, the same for every Gen 2 AC\n"
+               "height = %.0f     # model units, feet to top (Gen 1 world = a quarter)\n"
+               "triangles = %u\ntextures = %d\nanimations = %d   # ac.glb, Gen 2 motion set\n",
+            (double)ACR_AC2_SCALE, height, (unsigned)drawn, textured, anims);
+    return fclose(f) == 0;
+}
+
+/* One assembled AC in gen2/ac2/<d->folder>/: ac.obj (+ mtl, pngs), ac.glb
+ * with its motions, gait.toml and build.toml. */
+static int export_ac(ac2_src *a, const char *out_dir, const ac2_build_def *d, acr_ac2_tri *tri, ac2_part *p,
+                     char *err, size_t err_size) {
     char path[AC2_PATH];
-    int ok = 1;
-    for (size_t r = 0; ok && r < sizeof k_ranges / sizeof k_ranges[0]; ++r)
-        for (uint32_t id = k_ranges[r].first; ok && id <= k_ranges[r].last; ++id) {
-            if (!part_load(a, id, k_ranges[r].kind, &p[0])) continue;
-            ok = export_part(&p[0], out_dir, tri);
-            if (!ok) snprintf(path, sizeof path, "%s/gen2/ac2/parts/%s/%04u", out_dir, k_ranges[r].kind, (unsigned)id);
-            else if (parts) ++*parts;
-            part_free(&p[0]);
-        }
-    if (!ok) { free(tri); free(p); set_err(err, err_size, "cannot write", path); return 0; }
-
-    /* Gen 2 hand weapons for the Gen 1 garage (parts/hand/gen2, models/hand). */
-    if (!export_hand_weapons(a, out_dir, tri, NULL)) {
-        free(tri); free(p);
-        set_err(err, err_size, "cannot write the Gen 2 hand weapons in", out_dir);
-        return 0;
-    }
-
-    /* The test AC: every part at its own place (AC2 stores them assembled),
-     * the arm weapon on the right hand. */
-    static const struct { uint16_t id; const char *kind, *name; } k_test[] = {
-        { T_LEGS, "legs", "legs" }, { T_CORE, "core", "core" }, { T_HEAD, "head", "head" },
-        { T_ARMS, "arms", "arms" }, { T_BOOSTER, "booster", "booster" }, { T_WEAPON, "weapon-r", "weapon-r" },
+    /* Models: legs, core, head, arms, booster, weapon (the order the skeleton
+     * code below expects). AC2's 16 booster models (B 310-325) are not
+     * matched to its 7 boosters yet: every AC wears the test AC's (310). */
+    struct { uint32_t id; const char *kind, *name; } k_test[] = {
+        { b_of(d->legs), "legs", "legs" }, { b_of(d->core), "core", "core" }, { b_of(d->head), "head", "head" },
+        { b_of(d->arms), "arms", "arms" }, { 310, "booster", "booster" }, { b_of(d->weapon_r), "weapon-r", "weapon-r" },
     };
     enum { NT = sizeof k_test / sizeof k_test[0] };
-    for (int i = 0; i < NT; ++i)
-        if (!part_load(a, k_test[i].id, k_test[i].kind, &p[i])) {
-            for (int j = 0; j < i; ++j) part_free(&p[j]);
-            free(tri); free(p);
-            set_err(err, err_size, "Armored Core 2 test AC: a part is missing", k_test[i].name);
+    enum { T_WEAPON_SLOT = NT - 1, T_ARMS_SLOT = 3 };
+    /* Stats: head core arms legs booster fcs generator radiator arm_r */
+    enum { NS = 9 };
+    uint16_t w[NS][AC2_REC_WORDS];
+    char names[NS][24];
+    uint32_t b_ids[NS];
+    memset(w, 0, sizeof w);
+    memset(names, 0, sizeof names);
+    for (int i = 0; i < NS; ++i) {
+        const uint32_t f = (&d->head)[i];
+        b_ids[i] = i == 4 ? 310 : b_of(f);
+        if (!rec_words(a, f, w[i], names[i], sizeof names[i])) {
+            snprintf(path, sizeof path, "%s: shop package %u", d->name, (unsigned)f);
+            set_err(err, err_size, "Armored Core 2 AC: a part's record is missing", path);
             return 0;
         }
+    }
+    for (int i = 0; i < NT; ++i)
+        if (!k_test[i].id || !part_load(a, k_test[i].id, k_test[i].kind, &p[i])) {
+            for (int j = 0; j < i; ++j) part_free(&p[j]);
+            snprintf(path, sizeof path, "%s: %s", d->name, k_test[i].name);
+            set_err(err, err_size, "Armored Core 2 AC: a part model is missing", path);
+            return 0;
+        }
+    int ok = 1;
     uint32_t start[NT + 1] = { 0 }, used = 0;
     int anims = 0, gait_ok = 0, gset = 0;
     static ac2_gait gait;
     memset(&gait, 0, sizeof gait);
     float hand[AC2_MAX_MESHES][3];
     int arm_meshes = 0;
-    acr_ac2_model_tris(p[3].data, p[3].bytes, NULL, NULL, 0, hand, AC2_MAX_MESHES, &arm_meshes);
+    acr_ac2_model_tris(p[T_ARMS_SLOT].data, p[T_ARMS_SLOT].bytes, NULL, NULL, 0, hand, AC2_MAX_MESHES, &arm_meshes);
     for (int i = 0; i < NT; ++i) {
         start[i] = used;
         /* Hand weapons sit at the origin: put them on the right hand, the
          * arms' last joint on the -x side (Gen 1's right is -x). */
         float off[3] = { 0, 0, 0 };
-        if (k_test[i].id == T_WEAPON && arm_meshes >= 8) {
+        if (i == T_WEAPON_SLOT && arm_meshes >= 8) {
             const int h = hand[3][0] < 0 ? 3 : 7;
             memcpy(off, hand[h], sizeof off);
         }
@@ -1355,7 +1479,7 @@ static int export_all(ac2_src *a, const char *out_dir, uint32_t *parts, char *er
         for (int c = 0; c < 3; ++c) if (tri[t].p[c][1] > top) top = tri[t].p[c][1];
     }
     char dir[AC2_PATH];
-    snprintf(dir, sizeof dir, "%s/gen2/ac2/test-ac", out_dir);
+    snprintf(dir, sizeof dir, "%s/gen2/ac2/%s", out_dir, d->folder);
     snprintf(path, sizeof path, "%s", dir);
     ok = make_dirs(dir);
     /* Textures: <part>-K.png beside ac.obj; a material each (the renderer's
@@ -1402,7 +1526,7 @@ static int export_all(ac2_src *a, const char *out_dir, uint32_t *parts, char *er
         glb *g = g_new();
         ok = g != NULL;
         if (ok) {
-            const int ac = g_node(g, -1, "ac2_test_ac");
+            const int ac = g_node(g, -1, "ac2_ac");
             g->nodes[ac].t[1] = -floor_y / ACR_AC2_SCALE;
             /* Skeleton for animation (tools/gen2/skeleton.py): legs and core at the AC's root,
              * head, arms and booster hang off the core's first mesh (the waist), so they follow
@@ -1415,7 +1539,7 @@ static int export_all(ac2_src *a, const char *out_dir, uint32_t *parts, char *er
             g_part(g, &p[1], ac, dir, k_test[1].name, NULL, &pn[1]);          /* core */
             const int waist = pn[1].n ? pn[1].node[0] : ac;
             for (int i = 2; i < NT - 1; ++i) {
-                const int root = g_part(g, &p[i], waist, dir, k_test[i].name, k_test[i].id == T_ARMS ? &hnode : NULL,
+                const int root = g_part(g, &p[i], waist, dir, k_test[i].name, i == T_ARMS_SLOT ? &hnode : NULL,
                                         &pn[i]);
                 if (pn[1].n) { g->nodes[root].t[0] = -pn[1].pos[0][0]; g->nodes[root].t[1] = pn[1].pos[0][1];
                                g->nodes[root].t[2] = pn[1].pos[0][2]; }
@@ -1428,7 +1552,10 @@ static int export_all(ac2_src *a, const char *out_dir, uint32_t *parts, char *er
                 float *t = g->nodes[pn[2].node[0]].t;
                 t[0] = pn[1].pos[0][0] + hm[0]; t[1] = -(pn[1].pos[0][1] + hm[1]); t[2] = -(pn[1].pos[0][2] + hm[2]);
             }
-            if (set && lg <= 2) {
+            /* Biped motion sets: humanoid (legs groups 0-2) and light reverse
+             * joint (4) share the node layout (33 or 32 nodes); heavy reverse
+             * joint (3, 34 nodes) and the others are not mapped yet. */
+            if (set && (lg <= 2 || lg == 4)) {
                 const part_nodes slots[3] = { pn[0], pn[1], pn[3] };
                 gait_ok = 1;
                 anims = g_motions(g, a, set, slots, &gait);
@@ -1444,10 +1571,10 @@ static int export_all(ac2_src *a, const char *out_dir, uint32_t *parts, char *er
         FILE *gf = fopen(path, "w");
         ok = gf != NULL;
         if (ok) {
-            fprintf(gf, "# Armored Core 2 test AC's gait, from motion set B %d (Gen 2 project).\n"
+            fprintf(gf, "# Armored Core 2 AC's gait (%s), from motion set B %d (Gen 2 project).\n"
                         "# Per direction 0-7: walk start 1 + 2d, walk loop 2 + 2d; frames and how far\n"
                         "# the root moves over the clip (AC2 units, 1 = 1 m). Speed = loop_dist / loop_frames.\n"
-                        "motion_set = %d\n", gset, gset);
+                        "motion_set = %d\n", d->name, gset, gset);
             const char *const keys[4] = { "start_frames", "start_dist", "loop_frames", "loop_dist" };
             for (int q = 0; q < 4; ++q) {
                 fprintf(gf, "%-13s= [", keys[q]);
@@ -1466,25 +1593,57 @@ static int export_all(ac2_src *a, const char *out_dir, uint32_t *parts, char *er
     }
     if (ok) {
         snprintf(path, sizeof path, "%s/build.toml", dir);
-        FILE *b = fopen(path, "w");
-        ok = b != NULL;
-        if (ok) {
-            fprintf(b, "# Armored Core 2 test AC (AC2DATA.BIN file ids; shop packages in brackets)\n"
-                       "core = %d      # [%u]\nhead = %d      # [%u]\narms = %d      # [%u]\nlegs = %d      # [%u]\n"
-                       "booster = %d   # (no package texture)\nweapon_r = %d  # [%u]\n"
-                       "scale = %.1f      # AC2 units -> Gen 1 model units (same height as a Gen 1 AC)\n"
-                       "height = %.0f     # model units, feet to top (Gen 1 world = a quarter)\n"
-                       "triangles = %u\ntextures = %d\nanimations = %d   # ac.glb, Gen 2 motion set\n",
-                    T_CORE, (unsigned)p[1].f, T_HEAD, (unsigned)p[2].f, T_ARMS, (unsigned)p[3].f, T_LEGS,
-                    (unsigned)p[0].f, T_BOOSTER, T_WEAPON, (unsigned)p[5].f, (double)ACR_AC2_SCALE,
-                    (double)(top - floor_y), (unsigned)drawn, textured, anims);
-            ok = fclose(b) == 0;
-        }
+        ok = write_build_toml(path, d, w, names, b_ids, NS, (double)(top - floor_y), drawn, textured, anims);
     }
     for (int i = 0; i < NT; ++i) part_free(&p[i]);
-    free(p);
-    free(tri);
     if (!ok && err && !err[0]) set_err(err, err_size, "cannot write", path);
+    return ok;
+}
+
+
+static int export_all(ac2_src *a, const char *out_dir, uint32_t *parts, char *err, size_t err_size) {
+    if (parts) *parts = 0;
+    acr_ac2_tri *tri = malloc(sizeof *tri * AC2_MAX_TRIS);
+    ac2_part *p = calloc(8, sizeof *p);
+    if (!tri || !p) { free(tri); free(p); set_err(err, err_size, "out of memory", NULL); return 0; }
+    char path[AC2_PATH];
+    int ok = 1;
+    for (size_t r = 0; ok && r < sizeof k_ranges / sizeof k_ranges[0]; ++r)
+        for (uint32_t id = k_ranges[r].first; ok && id <= k_ranges[r].last; ++id) {
+            if (!part_load(a, id, k_ranges[r].kind, &p[0])) continue;
+            ok = export_part(&p[0], out_dir, tri);
+            if (!ok) snprintf(path, sizeof path, "%s/gen2/ac2/parts/%s/%04u", out_dir, k_ranges[r].kind, (unsigned)id);
+            else if (parts) ++*parts;
+            part_free(&p[0]);
+        }
+    if (!ok) { free(tri); free(p); set_err(err, err_size, "cannot write", path); return 0; }
+
+    /* Gen 2 hand weapons for the Gen 1 garage (parts/hand/gen2, models/hand). */
+    if (!export_hand_weapons(a, out_dir, tri, NULL)) {
+        free(tri); free(p);
+        set_err(err, err_size, "cannot write the Gen 2 hand weapons in", out_dir);
+        return 0;
+    }
+
+    /* The assembled ACs: the test AC, then the Gen 2 AI opponents, and the
+     * list GEN 2 TEST reads (gen2/ac2/acs.toml). */
+    for (size_t i = 0; ok && i < sizeof k_builds / sizeof k_builds[0]; ++i)
+        ok = export_ac(a, out_dir, &k_builds[i], tri, p, err, err_size);
+    if (ok) {
+        snprintf(path, sizeof path, "%s/gen2/ac2/acs.toml", out_dir);
+        FILE *f = fopen(path, "w");
+        ok = f != NULL;
+        if (ok) {
+            fprintf(f, "# Armored Core 2 ACs for GEN 2 TEST, in the order it lists them (acr-import, Gen 2 project).\n"
+                       "# ac = a folder under gen2/ac2/ (ac.glb, gait.toml, build.toml).\n");
+            for (size_t i = 0; i < sizeof k_builds / sizeof k_builds[0]; ++i)
+                fprintf(f, "ac = \"%s\"\nname = \"%s\"\n", k_builds[i].folder, k_builds[i].name);
+            ok = fclose(f) == 0;
+        }
+        if (!ok) set_err(err, err_size, "cannot write", path);
+    }
+    free(tri);
+    free(p);
     return ok;
 }
 

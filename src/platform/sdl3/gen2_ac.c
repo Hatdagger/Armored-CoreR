@@ -8,6 +8,7 @@
 
 #include "acr_render.h"
 #include "acr_gen2_move.h"
+#include "acr_gen2_acfile.h"
 #include "../../model/acr_png.h"
 
 /* glb units -> Gen 1 model space (tools/acr_import/acr_models_ac2.h ACR_AC2_SCALE) */
@@ -52,7 +53,8 @@ struct gen2_ac {
     int have_last;
     int idle, walk, jump;
     int driven;                    /* gen2_ac_follow picks the clip */
-    char *gait_toml;               /* test-ac/gait.toml (acr-import), or NULL */
+    char *gait_toml;               /* <folder>/gait.toml (acr-import), or NULL */
+    char *build_toml;              /* <folder>/build.toml: its parts' numbers (acr_gen2_acfile.h), or NULL */
 };
 
 static acr_vtx g_out[GEN2_MAX_VERTS];
@@ -86,25 +88,70 @@ static float *read_floats(cgltf_accessor *a, int comps, float **at) {
     return o;
 }
 
-gen2_ac *gen2_ac_load(const char *import_dir) {
-    static gen2_ac *cached;
-    static int tried;
-    if (cached || tried) return cached;
-    tried = 1;
+/* [Gen2] The ACs acr-import assembled (gen2/ac2/acs.toml): GEN 2 TEST's
+ * opponents. An import from before them has only test-ac. Each is loaded
+ * once and kept (the renderer has no way to free a texture). */
+static acr_gen2_roster g_roster;
+static int g_roster_sel;
+static gen2_ac *g_loaded[ACR_GEN2_ROSTER_MAX];
+static uint8_t g_tried[ACR_GEN2_ROSTER_MAX];
+
+int gen2_roster_load(const char *import_dir) {
     char path[1200];
-    SDL_snprintf(path, sizeof path, "%s/gen2/ac2/test-ac/ac.glb", import_dir);
+    SDL_snprintf(path, sizeof path, "%s/gen2/ac2/acs.toml", import_dir);
+    char *t = SDL_LoadFile(path, NULL);
+    acr_gen2_roster r;
+    if (!t || !acr_gen2_roster_parse(t, &r)) {
+        SDL_memset(&r, 0, sizeof r);
+        r.count = 1;
+        SDL_strlcpy(r.dir[0], "test-ac", sizeof r.dir[0]);
+        SDL_strlcpy(r.name[0], "TEST AC", sizeof r.name[0]);
+    }
+    SDL_free(t);
+    for (int i = 0; i < ACR_GEN2_ROSTER_MAX; ++i)   /* a re-import may have changed the list: look again */
+        if (i >= r.count || i >= g_roster.count || SDL_strcmp(r.dir[i], g_roster.dir[i])) {
+            if (g_loaded[i]) gen2_ac_free(g_loaded[i]);
+            g_loaded[i] = NULL;
+            g_tried[i] = 0;
+        } else if (!g_loaded[i]) g_tried[i] = 0;
+    g_roster = r;
+    if (g_roster_sel >= g_roster.count) g_roster_sel = 0;
+    return g_roster.count;
+}
+
+int gen2_roster_count(void) { return g_roster.count; }
+const char *gen2_roster_name(int i) { return i >= 0 && i < g_roster.count ? g_roster.name[i] : "TEST AC"; }
+void gen2_roster_select(int i) { g_roster_sel = i >= 0 && i < g_roster.count ? i : 0; }
+int gen2_roster_selected(void) { return g_roster_sel; }
+
+static gen2_ac *load_dir(const char *import_dir, const char *folder);
+
+gen2_ac *gen2_ac_load(const char *import_dir) {
+    if (!g_roster.count) gen2_roster_load(import_dir);
+    const int i = g_roster_sel;
+    if (g_loaded[i] || g_tried[i]) return g_loaded[i];
+    g_tried[i] = 1;
+    g_loaded[i] = load_dir(import_dir, g_roster.dir[i]);
+    return g_loaded[i];
+}
+
+static gen2_ac *load_dir(const char *import_dir, const char *folder) {
+    char path[1200];
+    SDL_snprintf(path, sizeof path, "%s/gen2/ac2/%s/ac.glb", import_dir, folder);
     cgltf_options opt;
     SDL_memset(&opt, 0, sizeof opt);
     cgltf_data *d = NULL;
     if (cgltf_parse_file(&opt, path, &d) != cgltf_result_success || cgltf_load_buffers(&opt, d, path) != cgltf_result_success) {
-        SDL_Log("gen 2: no test AC at %s (re-run acr-import on an Armored Core 2 disc)", path);
+        SDL_Log("gen 2: no AC at %s (re-run acr-import on an Armored Core 2 disc)", path);
         if (d) cgltf_free(d);
         return NULL;
     }
     gen2_ac *g = SDL_calloc(1, sizeof *g);
     g->data = d;
-    SDL_snprintf(path, sizeof path, "%s/gen2/ac2/test-ac/gait.toml", import_dir);
+    SDL_snprintf(path, sizeof path, "%s/gen2/ac2/%s/gait.toml", import_dir, folder);
     g->gait_toml = SDL_LoadFile(path, NULL);
+    SDL_snprintf(path, sizeof path, "%s/gen2/ac2/%s/build.toml", import_dir, folder);
+    g->build_toml = SDL_LoadFile(path, NULL);
     g->nnodes = (int)d->nodes_count;
     g->rest = SDL_calloc((size_t)g->nnodes, 7 * sizeof(float));
     g->world = SDL_calloc((size_t)g->nnodes, 16 * sizeof(float));
@@ -201,8 +248,8 @@ gen2_ac *gen2_ac_load(const char *import_dir) {
     g->walk = find_clip(g, "02_");
     g->jump = find_clip(g, "37_");
     g->cur = g->idle;
-    SDL_Log("gen 2: test AC loaded from ac.glb: %d primitives, %d textures, %d clips", g->nprim, g->ntex, g->nclip);
-    cached = g;
+    SDL_Log("gen 2: AC %s loaded from ac.glb: %d primitives, %d textures, %d clips", folder, g->nprim, g->ntex,
+            g->nclip);
     return g;
 }
 
@@ -212,6 +259,7 @@ void gen2_ac_free(gen2_ac *g) {
     SDL_free(g->prim); SDL_free(g->track); SDL_free(g->clip);
     SDL_free(g->rest); SDL_free(g->world); SDL_free(g->keybuf);
     SDL_free(g->gait_toml);
+    SDL_free(g->build_toml);
     SDL_free(g);
 }
 
@@ -445,3 +493,5 @@ void gen2_ac_status(const gen2_ac *g, char *out, int size) {
                  C ? (double)C->length : 0.0, g->nclip, g->forced ? "LOCKED" : g->driven ? "BY STATE" : "AUTO");
     for (char *q = out; *q; ++q) if (*q >= 'a' && *q <= 'z') *q = (char)(*q - 32);
 }
+
+const char *gen2_ac_build_text(const gen2_ac *g) { return g ? g->build_toml : NULL; }

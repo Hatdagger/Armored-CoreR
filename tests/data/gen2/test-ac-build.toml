@@ -1,0 +1,70 @@
+# Armored Core 2 AC for Armored-CoreR's Gen 2 AI opponents, imported from your disc by
+# acr-import. Every number is AC2's own, read from the parts' shop records (AC2DATA.BIN
+# F block, record words from +114); src/gen2/acr_gen2_acfile.c reads them. Gen 2 project.
+name = "TEST AC"
+
+# Parts: shop package (F block id), model (B block id), name
+shop_head      = 3400   # model 332, ZHD-GE/OHR
+shop_core      = 3420   # model 301, ZCX-F/ROOK
+shop_arms      = 3430   # model 352, ZAN-414/SLA
+shop_legs      = 3469   # model 390, ELN-STVM
+shop_booster   = 3500   # model 310, EBT-GE
+shop_fcs       = 3520   # model 0, DOX-105
+shop_generator = 3544   # model 0, HOY-B999
+shop_radiator  = 3562   # model 0, RBG-CM6
+shop_arm_r     = 3700   # model 501, ZWG-RF/37
+
+# part_<slot> = [weight, energy drain] (record w0, w1)
+part_head      = [114, 350]
+part_core      = [1016, 1083]
+part_arms      = [1400, 1510]
+part_legs      = [3428, 2414]
+part_booster   = [204, 27]
+part_fcs       = [16, 24]
+part_generator = [348, 0]
+part_radiator  = [153, 201]
+part_arm_r     = [405, 6]
+
+# Movement and energy (acr_gen2_compile.h)
+leg_type = 0          # legs w11 low byte: 0 humanoid, 1 reverse joint, 2 four legs, 3 caterpillar, 4 hover
+jump = 88              # legs w11 high byte
+max_weight = 7630
+moving_speed = 162
+braking = 140
+stationary_drain = 906
+leg_boost_power = 0
+leg_boost_drain = 0
+turn_accel = 10
+turning = 109
+cano_turn_accel = 10
+ob_power = 2460
+ob_start_drain = 20000
+ob_drain = 3600   # core w14-w16
+boost_power = 9800
+boost_drain = 4350   # booster w7, w8
+energy_output = 9947
+max_charge = 34000
+red_zone = 4500   # generator w7-w9
+option_mask = 0
+pilot_kind = 0
+
+# What a hit does (acr_gen2_body.h): [AP, shell defence, energy defence] (w7-w9)
+armour_head = [745, 155, 145]
+armour_core = [2870, 542, 548]
+armour_arms = [1702, 226, 389]
+armour_legs = [3828, 754, 656]
+legs_def_stability = 2998   # legs w16
+head_auto_balancer = 240   # head w12
+core_heat_limit = 580      # core w12
+radiator_cooling = 6672
+radiator_forced = 5976   # radiator w7, w8
+generator_calorific = 3760  # generator w10
+
+# Its right-arm weapon as a Gen 1 hand part (parts/hand/gen2*, acr-import)
+hand_part = 40
+
+scale = 83.5      # AC2 units (metres) -> Gen 1 model units, the same for every Gen 2 AC
+height = 848     # model units, feet to top (Gen 1 world = a quarter)
+triangles = 2825
+textures = 12
+animations = 76   # ac.glb, Gen 2 motion set

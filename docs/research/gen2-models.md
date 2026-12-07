@@ -98,7 +98,55 @@ right hand. `<import>/gen2/ac2/test-ac/` (`ac.obj`, `ac.mtl`, its PNGs,
 `<import>/gen2/ac2/parts/<kind>/` (`NNNN.obj`, `.mtl`, `-K.png`, `.glb`).
 AC TEST draws it textured (PS2 modulate: texel x vertex colour x 2).
 
+## Gen 2 AI opponents (2026-12-07, roadmap step 2)
+
+acr-import assembles more ACs the same way (`k_builds` in
+`acr_models_ac2.c`), each named by its parts' shop packages (F ids): the
+model from the B block (k-th package = k-th model), the numbers from the
+package records. Folders `gen2/ac2/acs/NN-<name>/`, listed with the test AC
+in `gen2/ac2/acs.toml`. `build.toml` now holds every number the compile
+(`acr_gen2_compile.h`) and the body (`acr_gen2_body.h`) read, and the Gen 1
+hand part of the right-arm weapon; `src/gen2/acr_gen2_acfile.c` reads it.
+
+| Folder | Head, core, arms, legs | Booster, FCS, generator, radiator | Weapon |
+|---|---|---|---|
+| test-ac | ZHD-GE/OHR, ZCX-F/ROOK, ZAN-414/SLA, ELN-STVM | EBT-GE, DOX-105, HOY-B999, RBG-CM6 | ZWG-RF/37 |
+| 01-light-mg | ZHD-2000/SV, ECL-ONE, ZAN-303/S, ZLN-EK1/SRRT | ZBT-H4/T, DOX-ALM, GR-XR/15000, RPS-MER/SA | ZWG-AR/K |
+| 02-sniper | ZHD-MO/EGRET, ZCL-XA/2, EAN-02-BG, ZLN-XA1/FA | EBT-V55, VERTEX-124/EE, GPS-VA, RBG-CM6 | ZWG-SRF/8 |
+| 03-heavy-bazooka | EHD-GN-92, ZCH-GR/1, ZAN-707/E, ZLN-2A/GR | ZBT-Z1/ARTERE, DOX-125, HOY-B1000, RRX-COT-1000 | ZWG-BZ/S55 |
+| 04-plasma | ZHD-8008/S, ECM-XR00, EAN-CEX, ELN-2002AT | ZBT-GEX/3000, LODD-BLAZER, GPS-BVX/10, RPS-MER/A3 | ZWG-HC-IR/K99 |
+| 05-reverse-joint | ZHD-06/RW, ZCX-F/ROOK, ZAN-616/AUR, ZLB-3322/OP | EBT-GE2100, DOX-PG2, GR-XR/SEED, RPS-MB/MKD | ZWG-XP/400 |
+| 06-karasawa | EHD-NIGHTEYE, ECH-D4, EAN-MWZ, ZLN-9001/A | EBT-GR4300, LODD-8, HOY-BV2500, RRX-COT-1550 | KARASAWA-MK2 |
+
+These are not AC2's arena Ravens (roadmap step 3 reads those off the disc).
+Only two-legged ACs whose motion sets are mapped: humanoid light, mid and
+heavy, and light reverse joint. Those sets have 33 nodes (heavy humanoid) or
+32 (the same layout without node 32, the ground track, and with node 31, the
+leg back piece, unused), so the biped node map covers them. Heavy reverse
+joint (34 nodes), four legs (36), caterpillar (30) and hover (36) still
+need mapping.
+
+Open: AC2 has 16 booster models (B 310-325, sizes in pairs) for 7 boosters
+(F 3500-3506); which is which is not known, so every AC wears B 310. The
+compile still uses each AC's own booster numbers.
+
+The right-arm weapons (all 25, F 3700-3724 = B 501-525) are written as Gen 1
+hand parts at 40 + k with AC2's numbers; their shots borrow the look of the
+Gen 1 hand part of the same type (rifle WG-RF35, sniper WG-RF/5, machine
+gun WG-MGA1, hand gun WG-HG512, bazookas and hand rocket WG-B2120, pulse
+WG-XP1000, laser WG-1-KARASAWA, energy machine gun WG-MG500/E, plasma WG-XC4,
+grenade WG-PB26, flamethrower WG-FG99). Shotguns and the spread bazooka fire
+AC2's projectiles a shot (ballistics +4); their spread is a guess.
+
 ## Size against Gen 1
+
+**Step 2 (2026-12-07):** every Gen 2 AC is drawn at the same metre scale,
+x83.5 (1 AC2 metre = 20.875 Gen 1 world units), so a heavy AC2 build stands
+taller than a light one, as in AC2 (the seven above: 9.8 to 10.8 m). No
+evidence yet for another Gen 1 to Gen 2 size ratio: gen2-movement.md,
+"Scale", finds walk, boost and rise speeds agree within about 10% at this
+scale.
+
 
 Not settled. What we have:
 

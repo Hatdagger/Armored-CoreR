@@ -90,7 +90,13 @@ static const char *const k_category[SLOT_COUNT] = {
 #endif
 /* Release gate (CMake ACR_GEN2): imported Gen 2 parts (parts/<cat>/gen2/,
  * e.g. the AC2 rifle) are skipped so they never show in shops or garages. */
-static int gen2_hidden(const char *fname) { return !ACR_GEN2 && SDL_strcmp(fname, "gen2") == 0; }
+static int gen2_hidden(const char *fname) {
+    return !ACR_GEN2 && (SDL_strcmp(fname, "gen2") == 0 || SDL_strcmp(fname, "gen2-ai") == 0);
+}
+/* [Gen2] parts/<cat>/gen2-ai/: AC2 weapons acr-import writes for the Gen 2
+ * AI opponents only (roadmap step 2). The part search finds them (Gen 2
+ * builds), but no shop, garage or part list ever shows them. */
+static int listing_hidden(const char *fname) { return gen2_hidden(fname) || SDL_strcmp(fname, "gen2-ai") == 0; }
 
 /* Finds parts/<category>/.../NNN-*.toml for a game index, looking into
  * sub-folders (arms/regular, legs/humanoid...) itself so it works the same
@@ -843,7 +849,7 @@ static SDL_EnumerationResult SDLCALL catalog_cb(void *user, const char *dirname,
     SDL_PathInfo info;
     if (!SDL_GetPathInfo(path, &info)) return SDL_ENUM_CONTINUE;
     if (info.type == SDL_PATHTYPE_DIRECTORY) {
-        if (w->depth < 3 && !gen2_hidden(fname)) { ++w->depth; SDL_EnumerateDirectory(path, catalog_cb, w); --w->depth; }
+        if (w->depth < 3 && !listing_hidden(fname)) { ++w->depth; SDL_EnumerateDirectory(path, catalog_cb, w); --w->depth; }
     } else if (SDL_strstr(fname, ".toml")) {
         catalog_file(w, path);
     }
@@ -959,7 +965,7 @@ static SDL_EnumerationResult SDLCALL roster_cb(void *user, const char *dirname, 
     SDL_PathInfo info;
     if (!SDL_GetPathInfo(path, &info)) return SDL_ENUM_CONTINUE;
     if (info.type == SDL_PATHTYPE_DIRECTORY) {
-        if (w->depth < 1 && !gen2_hidden(fname)) { ++w->depth; SDL_EnumerateDirectory(path, roster_cb, w); --w->depth; }
+        if (w->depth < 1 && !listing_hidden(fname)) { ++w->depth; SDL_EnumerateDirectory(path, roster_cb, w); --w->depth; }
     } else if (w->depth == 1 && SDL_strstr(fname, ".toml")) {
         roster_file(w, path);
     }
