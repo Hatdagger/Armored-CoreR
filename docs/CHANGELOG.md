@@ -2,6 +2,15 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-07: Salvage Squad all carry WG-MGA1
+
+**Why.** Owner: "the sniper rifle and handgun are locking me down and making me unable to move. let's give all 3 MG-A1".
+
+**Now.** `data/missions/acr/c2-salvage-squad.toml`: every squad hand weapon is 2 (WG-MGA1), was 6 / 3 / 8
+(WG-RF/5, WG-MG500, WG-HG512). Right backs unchanged.
+
+**Way back.** Put 6, 3, 8 back as the third value of the three `squad` lines.
+
 ## 2026-12-07: Squad ACs take full damage; map 15 sky; mission fog, dust and the squad intro
 
 **Why.** Owner on Salvage Squad: "I don't think they're taking damage. Let's get the sky box fixed too and add a

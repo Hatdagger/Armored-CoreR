@@ -120,9 +120,13 @@ were. The guns themselves should still be present but darker and not move".
 
   | AC / pilot | Hand (right arm) | Right back | AI |
   |---|---|---|---|
-  | M45 / TAURUA | WG-RF/5 rifle | WM-S60/4 missiles | BALANCED |
-  | Seven Sisters / MATARII | WG-MG500 machine gun | WM-S40/2 missiles (owner swapped out the WR-S50 rockets) | AGGRESSOR |
-  | Red Star F / FETUURA | WG-HG512 hand gun | WM-MVG404 vertical missiles | SNIPER |
+  | M45 / TAURUA | WG-MGA1 machine gun (was WG-RF/5 rifle) | WM-S60/4 missiles | BALANCED |
+  | Seven Sisters / MATARII | WG-MGA1 machine gun (was WG-MG500) | WM-S40/2 missiles (owner swapped out the WR-S50 rockets) | AGGRESSOR |
+  | Red Star F / FETUURA | WG-MGA1 machine gun (was WG-HG512 hand gun) | WM-MVG404 vertical missiles | SNIPER |
+
+  Owner after the next play: "the problem is the stun these units carry. the sniper rifle and handgun are locking
+  me down and making me unable to move. let's give all 3 MG-A1". All three hands are now WG-MGA1 (part 2); the
+  right backs stay varied.
 
   Names (owner: names changed per pilot and AC, matching in theme): the pilots are Tahitian star names (the
   card's pilot is STAR109): TAURUA (Venus), MATARII (the Pleiades), FETUURA (Antares). The AC names are the

@@ -2236,10 +2236,9 @@ int main(void) {
                 EXPECT(p[ACR_GEN1_SLOT_CORE] == 0 && p[ACR_GEN1_SLOT_HEAD] == 3 && p[ACR_GEN1_SLOT_ARMS] == 0 &&
                        p[ACR_GEN1_SLOT_LEGS] == 0 && p[ACR_GEN1_SLOT_BACK_L] == 41 && p[ACR_GEN1_SLOT_BLADE] == 255 &&
                        p[ACR_GEN1_SLOT_FCS] == 0 && p[ACR_GEN1_SLOT_GENERATOR] == 1 && p[ACR_GEN1_SLOT_BOOSTER] == 1);
-                EXPECT(p[ACR_GEN1_SLOT_HAND] != 255 && p[ACR_GEN1_SLOT_BACK_R] != 255);
+                EXPECT(p[ACR_GEN1_SLOT_HAND] == 2 && p[ACR_GEN1_SLOT_BACK_R] != 255);   /* all WG-MGA1 (owner) */
                 for (int j = 0; j < k; ++j)
-                    EXPECT(mi.squad_parts[j][ACR_GEN1_SLOT_HAND] != p[ACR_GEN1_SLOT_HAND] &&
-                           mi.squad_parts[j][ACR_GEN1_SLOT_BACK_R] != p[ACR_GEN1_SLOT_BACK_R]);
+                    EXPECT(mi.squad_parts[j][ACR_GEN1_SLOT_BACK_R] != p[ACR_GEN1_SLOT_BACK_R]);
             }
             EXPECT(mi.squad_colours[0][2] == 10 && mi.squad_colours[3][0] == 25 && mi.squad_ai[1] == ACR_GEN1_AI_AGGRESSOR);
             EXPECT(mi.squad_ap_pct == 50 && mi.squad_damage_pct == 50);
