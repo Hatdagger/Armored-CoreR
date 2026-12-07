@@ -30,9 +30,9 @@ static void text_of(const uint8_t *p, size_t max, char *out, size_t size) {
     out[n] = 0;
 }
 
-int acr_ac2_rank_table(const uint8_t *data, size_t bytes, int number[ACR_AC2_RAVENS_MAX],
+int acr_ac2_rank_table(const uint8_t *data, size_t bytes, int start[ACR_AC2_RAVENS_MAX],
                        char pilot[ACR_AC2_RAVENS_MAX][48], int *player_rank) {
-    memset(number, 0, sizeof(int) * ACR_AC2_RAVENS_MAX);
+    memset(start, 0, sizeof(int) * ACR_AC2_RAVENS_MAX);
     memset(pilot, 0, 48 * ACR_AC2_RAVENS_MAX);
     if (player_rank) *player_rank = 0;
     if (!data || bytes < 64 * 2) return 0;
@@ -40,17 +40,23 @@ int acr_ac2_rank_table(const uint8_t *data, size_t bytes, int number[ACR_AC2_RAV
     int top = 0;
     for (int r = 1; r < ACR_AC2_RAVENS_MAX && (size_t)(r + 1) * 64 <= bytes; ++r) {
         const uint8_t *row = data + 64 * r;
-        const uint32_t k = le32(row + 0x30);
-        if (!row[0] && !k) {                     /* the player's starting place, or the end */
+        const uint32_t k = le32(row + 0x30);     /* Raven r's starting rank */
+        if (!row[0] && !k) {                     /* no Raven r (50, beside the player's start), or the end */
             if (r == (player_rank ? *player_rank : 0)) { top = r; continue; }
             break;
         }
         if (k == 0 || k >= ACR_AC2_RAVENS_MAX || le32(row + 0x34) || le32(row + 0x38)) break;
-        number[r] = (int)k;
+        start[r] = (int)k;
         text_of(row, 0x30, pilot[r], 48);
         top = r;
     }
     return top;
+}
+
+int acr_ac2_raven_at(const int start[ACR_AC2_RAVENS_MAX], int top, int rank) {
+    for (int k = 1; k <= top && k < ACR_AC2_RAVENS_MAX; ++k)
+        if (start[k] == rank) return k;
+    return 0;
 }
 
 /* The shop (F block) categories in the game's slot order, and their first id

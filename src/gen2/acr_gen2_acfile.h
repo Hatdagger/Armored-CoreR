@@ -25,6 +25,7 @@ typedef struct acr_gen2_acfile {
     int hand_part;              /* Gen 1 hand part index of the right-arm weapon, -1 none */
     int blade_part;             /* Gen 1 blade part of its laser blade, -1 none */
     int back_l_part, back_r_part;   /* Gen 1 back parts of its back units, -1 none */
+    int arms_part;              /* Gen 1 weapon arms part of its weapon arms (their gun), -1 none */
 } acr_gen2_acfile;
 
 /* Reads build.toml's text. 1 when every number the compile and the body

@@ -5,7 +5,7 @@
 
 static const char *const k_name[ACR_GEN1_ARENA_COUNT] = {
     "MoA ARENA", "HUMANOID LEGS", "FOUR LEGS", "REVERSE JOINT", "CATERPILLAR",
-    "CHAMPION", "GUEST", "FROMSOFT", "MASTER", "PP ARENA",
+    "CHAMPION", "GUEST", "FROMSOFT", "MASTER", "PP ARENA", "AC2 ARENA",
 };
 
 const char *acr_gen1_arena_name(int arena) {
@@ -152,6 +152,7 @@ int acr_gen1_arena_defeated(const acr_gen1_arena *s, int a, int rank) {
 }
 
 int acr_gen1_arena_is_rematch(const acr_gen1_arena *s, int a, int rank) {
+    if (a == ACR_GEN1_ARENA_AC2) return 0;   /* [Gen2] AC2: a beaten Raven can't be fought again */
     const int me = acr_gen1_arena_rank(s, a);
     return me && rank > me && acr_gen1_arena_defeated(s, a, rank);
 }
@@ -179,6 +180,7 @@ acr_gen1_arena_why acr_gen1_arena_open(const acr_gen1_arena *s, int a) {
     if (a < 0 || a >= ACR_GEN1_ARENA_COUNT || !s->a[a].places) return ACR_GEN1_ARENA_NO_DATA;
     const int main_best = s->a[ACR_GEN1_ARENA_MOA].best;
     if (a == ACR_GEN1_ARENA_PP) return ACR_GEN1_ARENA_OK;
+    if (a == ACR_GEN1_ARENA_AC2) return ACR_GEN1_ARENA_OK;   /* [Gen2] open whenever its Ravens are imported */
     if (a == ACR_GEN1_ARENA_MOA)
         return !s->a[ACR_GEN1_ARENA_PP].places || topped(s, ACR_GEN1_ARENA_PP) ? ACR_GEN1_ARENA_OK : ACR_GEN1_ARENA_LOCKED;
     if (a <= 4) return main_best && main_best <= ACR_GEN1_ARENA_RANKED ? ACR_GEN1_ARENA_OK : ACR_GEN1_ARENA_LOCKED;
@@ -249,6 +251,12 @@ static int climb(acr_gen1_arena_ladder *l, int a, int rank, int me) {
         memcpy(&l->holder[rank - 1], seg, (size_t)n);
         if (!l->best || to < l->best) l->best = (uint8_t)to;
         return to;
+    }
+    if (a == ACR_GEN1_ARENA_AC2) {   /* [Gen2] AC2 (SLUS 0x253958): the two swap places */
+        l->holder[me - 1] = l->holder[rank - 1];
+        l->holder[rank - 1] = ACR_GEN1_ARENA_YOU;
+        if (!l->best || rank < l->best) l->best = (uint8_t)rank;
+        return rank;
     }
     return move_up(l, rank, me);
 }

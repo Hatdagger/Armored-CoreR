@@ -46,7 +46,7 @@
 
 struct acr_gen1_fighter;
 
-#define ACR_GEN1_MISSIONS_MAX   48   /* P4, MoA's 20, Project Phantasma's 17 */
+#define ACR_GEN1_MISSIONS_MAX   64   /* P4, our own (data/missions/acr), MoA's 20, Project Phantasma's 17 */
 #define ACR_GEN1_MISSION_PAGES  8
 #define ACR_GEN1_MISSION_TEXT   400   /* bytes per page (the disc's longest is under 200) */
 #define ACR_GEN1_MISSION_ID     12
@@ -58,6 +58,8 @@ typedef struct acr_gen1_mission_info {
     int32_t  reward;
     int16_t  map;                       /* mission map 0-19 (MoA), 50-66 (Project Phantasma) */
     uint8_t  own;                       /* Armored-CoreR's own mission (not from the disc) */
+    uint8_t  custom;                    /* one of our mission files (acr_gen1_custom.h): flown like a disc
+                                         * mission on its map, by its own spec */
     uint8_t  playable;                  /* the engine can run it today */
     int32_t  time_ms;                   /* own missions: the time limit; 0 none */
     uint8_t  pages, pictures;

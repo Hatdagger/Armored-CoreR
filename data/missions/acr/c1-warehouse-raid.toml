@@ -1,0 +1,28 @@
+# C1 Warehouse Raid: Armored-CoreR's own mission (docs/missions/CUSTOM.md).
+# Murakumo hits a Chrome weapons store in the old cavern. It is played on
+# Cavern Invasion's map with that mission's enemies where the disc puts them,
+# less Evil Kiss.
+
+id        = "C1"
+name      = "Warehouse Raid"
+requester = "Murakumo Millennium"
+map       = 8
+reward    = 24000
+time      = "4:00"
+
+# Enemies: Cavern Invasion's (MOA-08). Its placements on map 8:
+#   4      Evil Kiss (enemy AC)            -> left out
+#   5-10   cannon turrets guarding the store (the targets)
+#   11-20  heavy MTs                       -> optional
+layout    = "MOA-08"
+remove    = [4]
+
+# Won when every target is down; failed when the clock runs out.
+win       = "destroy targets"
+targets   = [5, 6, 7, 8, 9, 10]
+
+pages = [
+  "Chrome keeps a weapons store in the\nold cavern network. We want it out\nof action.",
+  "Destroy the @1six cannon turrets@0 that\nguard the store. The MTs on patrol\ndon't count, so avoid them if you\ncan. Finish within @1four minutes@0.",
+  "Theater of operations: \n  Chrome store (cavern)\nEnemy forces:\n  Cannon turret x6\n  MT x10\nObjective: Destroy turrets\nTime limit: 4:00",
+]

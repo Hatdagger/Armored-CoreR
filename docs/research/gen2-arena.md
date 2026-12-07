@@ -10,11 +10,13 @@ The files are read where the table puts them (the D block's global shift is 0, a
 
 | File | What |
 |---|---|
-| 2200 | The rank table: 64-byte rows. Row 0 is the player: a Japanese name, and at +0x30 a u32 = **the player's starting rank, 50**. Row r (1..58) is rank r: the pilot's name (ASCII, up to 0x30 bytes; Japanese bytes may follow its NUL) and at +0x30 a u32 = the Raven's number k. Row 50 is empty (the player's place). |
+| 2200 | The rank table: 64-byte rows. Row 0 is the player: a Japanese name, and at +0x30 a u32 = **the player's starting rank, 50**. Row k (1..58) is **Raven k**: the pilot's name (ASCII, up to 0x30 bytes; Japanese bytes may follow its NUL) and at +0x30 a u32 = **the rank Raven k starts at**. Row 50 is empty (there is no Raven 50). Most Ravens start at their own number; Ravens 17/22, 24/35 and 30/34 start in each other's places (2026-12-07, step 4: read from the game's code, below; step 3 had it the other way round, which put those six pilots in each other's ACs). |
 | 2200 + k | Raven k's file (k = 1..58, about 1.1-1.5 MB). Its record starts **0x8000** in. Raven 50's file exists but no rank uses it. |
 | 2301-2358 | Copies of the emblems (the same pixels as in the Ravens' files). Not needed. |
 
-Ranks 1-49 are above the player's start and 51-58 below it.
+Ranks 1-49 are above the player's start and 51-58 below it. The record files check the reading: Raven 17's record
+(file 2217) is AC Laser Blade, whose description ("isn't traveling at breakneck speeds") is Super Sonic's, row 17's
+name; it starts at rank 22.
 
 ## Raven record (Raven k's file + 0x8000)
 
@@ -48,8 +50,8 @@ For every rank, `gen2/ac2/arena/RR-<pilot>/` (RR = rank):
 
 `gen2/ac2/acs.toml` lists the Ravens after the seven test builds, top rank first, named "RANK. PILOT - AC".
 
-Left out on the USA disc: rank 13 (Stoic, ANESTHETIC): its arms (EAW-S604, the 23rd arm) have no in-game model in the B
-block (22 arm models for 23 arms, gen2-models.md), so 56 of 57 Ravens are built.
+Rank 13 (Stoic, ANESTHETIC) was left out until step 2 part 3: its arms (EAW-S604) are B 373, found by the arm
+models' textures (gen2-models.md). All 57 Ravens are built.
 
 ## Into ACR's AI builder (first mapping)
 
@@ -72,10 +74,40 @@ each situation row's weight is counted for what its behaviour's name says it doe
 GEN 2 TEST flies a Raven with this pilot where it would fly BALANCED. The feel pass (step 5) replaces the mapping once
 the AI code is traced and compared on PCSX2.
 
+## The ladder (roadmap step 4, 2026-12-07)
+
+Read from the arena code in SLUS_200.14 (USA), disassembled with llvm-objdump (`--mcpu=mips3`; EE-only opcodes show
+as unknown). The arena's state is a block at 0x3B8C80: +0x00 the player's credits, +0x14 (s16) the player's rank,
++0x120 + k one flag byte per Raven (bit 0: beaten), +0x170 + k each Raven's current rank (k = 0 is the player).
+
+- **Start** (0x253958, argument 1): loads the rank table (game file id 0x897) and copies row k's +0x30 byte into
+  +0x170 + k; row 0's goes to the player's rank (50).
+- **The list** (0x253F98-0x254240): ranks 1 to **50** in order (80 when the byte at +0x16 is set; what sets it was
+  not found, so the normal list stops at the player's starting rank and Ravens 51-58 never show). Each row gets a
+  status: 3 for a beaten Raven, else 1, and after the loop **2 (challengeable) for the rank just above the player
+  only**. The challenge handler (0x2564A8) only goes on for status 2.
+- **A win** (0x253958, argument 0, after the fight with bit 0 set): if the Raven's rank is above the player's, **the
+  two swap**: the player takes his rank, he takes the player's old one. Nobody else moves. Then the ranks are packed
+  to 1..N with no gaps (a no-op for the table as shipped). Going from 2 to 1 also counts a number at +0x18.
+- **Pay** (0x253BD8): for a win, credits += the record's prize (+0xA2) **x 100** (EE `mult` at 0x253C18), capped at
+  9,999,999; if the record's s16 at **+0xA0** isn't -1 the game gives that part (category = value / 100, index =
+  value % 100). No Raven on the USA disc has one (all -1). When a beaten Raven's record is loaded (0x256404), its
+  prize and part are zeroed: **only the first win pays**.
+- Not found yet: how AC2 picks the stage for an arena fight (record +0xA7 is copied to +0x296 when a fight is set
+  up; its meaning is unknown), and what the rank tiers at 0x25621C (ranks 1, 2, 5, 10, 20, 30, 40) pick (a menu
+  picture).
+
+In ACR this is `ACR_GEN1_ARENA_AC2` (src/gen1/acr_gen1_arena.h): the same arena flow as Master of Arena's ladders
+(list, profile, challenge window, VS screen, result), with AC2's rules where they differ: the swap, no rematches,
+the prize x 100. The challenge window offers the AC2 arena stages; the stage rule above is still open. A Raven the
+import can't build (rank 13) is kept out of the list and the next one up is challenged instead.
+
 ## Open
 
 - The four situation tables' triggers, the +0x400 blocks, the general values, the two bytes at +0xA6.
-- Shields, inside parts, extensions and optional parts are counted for weight but not fitted or used. Weapon arms'
-  own guns are not fired yet: those Ravens fight with their back weapons (and blade).
+- Inside parts, extensions and optional parts are counted for weight but not fitted or used. Shields are drawn but
+  don't block yet. Weapon arms fire their own gun (step 2, part 3).
 - Paint is read but not applied to the model; the emblem is written but not drawn.
-- Stage choice and rewards per rank (the roadmap's open question): not in the record; still to look for.
+- Stage choice per fight (the roadmap's open question): not traced yet (see "The ladder"). Rewards: prize money x 100
+  on the first win; prize parts exist in the format (+0xA0) but none on the USA disc.
+- The byte at +0x16 of the arena block that lists all 80 places (and lets every rank be challenged).
