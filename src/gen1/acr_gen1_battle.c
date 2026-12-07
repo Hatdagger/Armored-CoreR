@@ -624,7 +624,7 @@ static void damage_by(acr_gen1_battle *b, int target, int attacker, uint16_t att
         if (u->ap <= 0 || u->down) return;
         u->ap -= acr_gen1_unit_damage(attack, energy, u->energy_n);
         u->hit_flash = 8;
-        if (u->ap <= 0) { u->ap = 0; u->down = 1; }
+        if (u->ap <= 0) { u->ap = 0; u->down = (uint8_t)!u->keep; }
         else unit_hit_turn(u);                          /* event 5: the MT turns its step around */
     } else {
         acr_gen1_fighter *t = &b->f[target];
@@ -3052,7 +3052,7 @@ static void unit_tick(acr_gen1_battle *b, int ui) {
         if (++u->down >= ACR_GEN1_UNIT_DOWN_TICKS) u->active = 0;
         return;
     }
-    if (u->frozen) return;                               /* its routines cleared ({"freeze"}): it stands */
+    if (u->frozen || (u->keep && u->ap <= 0)) return;   /* its routines cleared ({"freeze"}, kept alive at 0): it stands */
     if (u->age < 0xFFFF) ++u->age;
     /* 0x8007E6A8: smoke counts down (the platform draws a puff a step);
      * a burn takes its AP straight off and goes through the unit's hit

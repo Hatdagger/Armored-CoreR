@@ -1106,6 +1106,165 @@ static void test_m4(void) {
     EXPECT(shells >= 1);
 }
 
+/* Mission 17 (Defend Laboratory) from its full spec (chat 4v): three waves
+ * of two ACs, each wave's gate line twice (60 radio-idle passes apart),
+ * then Hustler One: "Why are you here?" when first hit, and at AP 0 he
+ * stays standing (keep_alive), the ending film is skipped (line 76, the
+ * player at point 0, Hustler at point 1), COM 153 and the win. */
+static const char k_m17_pts[] =
+    "section 0 0 -30000 -30000 -30000 30000 30000 30000 0 0 0 0\n"
+    "point 0 0 253 0 0 0 1000 0 2000 0 0 0 0 0 0 0 0 0 0 0 0 0 0\n"
+    "point 1 0 253 0 0 0 3000 0 4000 0 0 0 0 0 0 0 0 0 0 0 0 0 0\n";
+static void m17_setup(void) {
+    solo(0, -8000);
+    EXPECT(acr_gen1_sections_parse(k_m17_pts, &secs) == 1);
+    add(4, 1, -2000, 0, 6000, 5000, 0, 0, 0);
+    add(5, 1, -1000, 0, 6000, 5000, 0, 0, 0);
+    for (int r = 6; r <= 9; ++r) add(r, 1, 1000 * (r - 6), 0, 7000, 5000, 0, 0, 0x2C0);
+    add(10, 2, 0, 0, 9000, 18000, 0, 0, 0x2C0);
+    acr_gen1_mission_start_spec(&b, 17, &spec, &secs);
+}
+/* Steps until line n shows (at most 4000); returns the steps taken. */
+static int steps_until(int line) {
+    int t = 0;
+    while (t < 4000 && !said(line)) { step(1); ++t; }
+    return t;
+}
+static void test_m17(void) {
+    EXPECT(load(17) && spec.full && !spec.no_start && spec.notes == 0);
+    EXPECT(acr_gen1_mspec_kind(&spec, 1, NULL) == ACR_GEN1_KIND_ENEMY_AC);
+    EXPECT(acr_gen1_mspec_kind(&spec, 2, NULL) == ACR_GEN1_KIND_ENEMY_AC);
+    EXPECT(spec.unit[0].wp_recs == 6 && spec.num[spec.unit[0].wp_first] == 4 && spec.num[spec.unit[0].wp_first + 1] == 3);
+
+    m17_setup();
+    EXPECT(!rec(6)->active && !rec(10)->active);          /* flag 0x40: made by the hook */
+    EXPECT(rec(10)->keep && !rec(4)->keep);
+    /* Wave 1: Gate Three's line, then again 60 radio-idle passes later. */
+    steps_until(73);
+    EXPECT(said(73) && b.mission.run.tick > 60);
+    until_quiet();
+    { const int t = steps_until(73); EXPECT(t >= 59 && t <= 61); }
+    until_quiet();
+    step(300);
+    EXPECT(!said(73) && !said(71));                       /* twice only */
+
+    /* Wave 1 down: 6 / 7 made, Gate One's line twice. */
+    kill(4); kill(5);
+    step(1);
+    EXPECT(rec(6)->active && rec(7)->active && !rec(8)->active);
+    { const int t = steps_until(71); EXPECT(t >= 59 && t <= 61); }
+    until_quiet();
+    { const int t = steps_until(71); EXPECT(t >= 59 && t <= 61); }
+
+    /* Wave 2 down while its line is due: the line is dropped, wave 3 made,
+     * Gate Two's line. */
+    until_quiet();
+    step(30);
+    kill(6); kill(7);
+    step(1);
+    EXPECT(rec(8)->active && rec(9)->active);
+    { const int t = steps_until(72); EXPECT(t >= 59 && t <= 61); }
+    EXPECT(!said(71));
+
+    /* Wave 3 down: Hustler One made, Gate Four's line once. */
+    until_quiet();
+    kill(8); kill(9);
+    step(1);
+    acr_gen1_unit *h = rec(10);
+    EXPECT(h->active && !said(75));
+    h->brain = ACR_GEN1_BRAIN_NONE; h->attack = 0;        /* the flow only */
+    { const int t = steps_until(74); EXPECT(t >= 59 && t <= 61); }
+    until_quiet();
+    step(400);
+    EXPECT(!said(74) && !said(72));
+
+    /* First hit: line 75. */
+    h->ap -= 500;
+    step(1);
+    EXPECT(said(75));
+    until_quiet();
+
+    /* AP 0: he stands (not destroyed, no explosion), frozen; film 0
+     * skipped: the player at point 0, him at point 1, line 76; then COM
+     * 153 and the win. */
+    h->ap = 0;
+    step(1);
+    EXPECT(h->active && !h->down && h->frozen);
+    EXPECT(b.f[0].ac.x == ACR_GX(1000) * 64 && b.f[0].ac.z == 2000 * 64);
+    EXPECT(h->x == ACR_GX(3000) * 64 && h->z == 4000 * 64);
+    EXPECT(said(76));
+    for (int t = 0; t < 2000 && !said(153); ++t) step(1);
+    EXPECT(said(153) && b.mission.end_ticks && !(b.mission.flags & ACR_GEN1_MISSION_FAIL));
+    step(101);
+    EXPECT(b.mission.result == ACR_GEN1_MISSION_DONE);
+    EXPECT(h->active && !h->down);
+
+    /* The player down: the mission has no failure of its own; the script
+     * stops (the battle's loss ends it): the next wave never comes. */
+    m17_setup();
+    step(100);
+    b.f[0].ap = 0;
+    kill(4); kill(5);
+    step(300);
+    EXPECT(acr_gen1_mission_players_down(&b) && !rec(6)->active && !b.mission.end_ticks);
+}
+
+/* Mission 9 (Enter Abandoned Mine) from its full spec (chat 4v): line 45,
+ * The Wolf's lines once the player is in point 3's box, the gate (door
+ * 169) unlocked when he is down, line 48 when it opens, the container. */
+static const char k_m9_pts[] =
+    "section 0 0 -30000 -30000 -30000 30000 30000 30000 0 0 0 0\n"
+    "point 1 0 51 0 32 32 0 0 600 5 153 0 0 0 0 1 0 0 0 0 0 0 0\n"
+    "point 3 0 248 49220 0 0 5000 0 0 246 252 246 10 4 10 0 0 0 0 0 0 0 0\n";
+static const char k_m9_gim[] =
+    "door 169 169 0 0 0 9000 500 750 6 500 159 3 0 0 1 0 0\n";
+static void m9_setup(void) {
+    solo(0, -8000);
+    EXPECT(acr_gen1_sections_parse(k_m9_pts, &secs) == 1);
+    add(4, 3, 0, 0, 7000, 18000, 0, 0, 0x200);
+    acr_gen1_gimmicks_parse(k_m9_gim, &b.gim);
+    acr_gen1_mission_start_spec(&b, 9, &spec, &secs);
+}
+static void m9_put(int32_t gx, int32_t gy, int32_t gz) {
+    b.f[0].ac.x = ACR_GX(gx) * 64; b.f[0].ac.y = gy * 64; b.f[0].ac.z = gz * 64;
+}
+static void test_m9(void) {
+    EXPECT(load(9) && spec.full && !spec.no_start && spec.notes == 0);
+    EXPECT(acr_gen1_mspec_kind(&spec, 3, NULL) == ACR_GEN1_KIND_ENEMY_AC);
+    EXPECT(acr_gen1_mspec_kind(&spec, 2, NULL) == ACR_GEN1_KIND_FLYER_INDOOR);
+
+    m9_setup();
+    rec(4)->brain = ACR_GEN1_BRAIN_NONE;                  /* the flow only */
+    step(36 + 19);                                        /* ticks 0-54 */
+    EXPECT(!said(45));
+    step(1);
+    EXPECT(said(45));
+    until_quiet();
+    /* Into point 3's box: 46 19 passes later, 47 139. */
+    m9_put(5000, -100, 0);
+    step(1);
+    m9_put(0, 0, -8000);
+    step(18);
+    EXPECT(!said(46));
+    step(1);
+    EXPECT(said(46));
+    for (int t = 0; t < 119; ++t) { step(1); EXPECT(!said(47)); }
+    step(1);
+    EXPECT(said(47));
+    /* The gate stays locked until The Wolf is down; then rank 14, unlocked. */
+    const int d = acr_gen1_door_find(&b.gim, 169);
+    EXPECT(d >= 0 && b.gim.door[d].radio == 159);
+    kill(4);
+    step(1);
+    EXPECT(saw_out(ACR_MSO_RAVEN, 14) && b.gim.door[d].radio == 0);
+    until_quiet();
+    acr_gen1_door_set_state(&b.gim, d, 1);
+    step(19);
+    EXPECT(!said(48));
+    step(1);
+    EXPECT(said(48) && !b.mission.end_ticks);
+}
+
 int main(void) {
     acr_gen1_world_mirror = 1;
     memset(&def, 0, sizeof def);
@@ -1125,7 +1284,7 @@ int main(void) {
             EXPECT(!strcmp(spec.note[k], "skip:cutscene hook") || !strcmp(spec.note[k], "fx:map_sprites") ||
                    !strcmp(spec.note[k], "fx:solid_props") || !strcmp(spec.note[k], "fx:hull_smoke"));
     }
-    EXPECT(full == 11);                                  /* 0, 15, (chat 4b) 2, (chat 4c) 12, (chat 4i) 1, (chat 4m) 11, (chat 4q) 14, (chat 4r) 8, (chat 4s) 10, (chat 4t) 18, (chat 4u) 4 */
+    EXPECT(full == 13);                                  /* 0, 15, (chat 4b) 2, (chat 4c) 12, (chat 4i) 1, (chat 4m) 11, (chat 4q) 14, (chat 4r) 8, (chat 4s) 10, (chat 4t) 18, (chat 4u) 4, (chat 4v) 17, 9 */
     EXPECT(load(0) && spec.full && spec.events == 4 && spec.player_start == 0);
     EXPECT(acr_gen1_mspec_kind(&spec, 2, NULL) == ACR_GEN1_KIND_MT_SHORT);
     EXPECT(load(15) && spec.full && spec.smoke_wrecks);
@@ -2102,6 +2261,8 @@ int main(void) {
     test_m10();
     test_m18();
     test_m4();
+    test_m17();
+    test_m9();
 
     if (failures) { printf("%d failure(s)\n", failures); return 1; }
     printf("gen1 mspec: all passed\n");

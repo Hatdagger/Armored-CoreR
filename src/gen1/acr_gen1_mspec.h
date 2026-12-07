@@ -125,6 +125,9 @@ enum {
      * passes since (from the next) had no radio line up (m4's ending
      * counter 0x800A9CE4, raised only when 0x80058480 says idle). */
     ACR_MSC_IDLE_TICKS,
+    /* {"damaged": n}: placement n is made and its AP is below its
+     * placement's AP (m17 0x800A1FB8: object +0x168 != record +0x1A). */
+    ACR_MSC_DAMAGED,
     ACR_MSC_UNSUPPORTED        /* never holds (a condition the runner doesn't know) */
 };
 /* Actions (mission-spec.md 2.4). */
@@ -184,6 +187,11 @@ typedef struct acr_gen1_mspec_unit {
      * "fly_height_from": "own floor" (+0x107 = 1). */
     uint8_t  wp_group, from_floor;
     uint16_t fly;
+    /* "waypoint_group" as an object {"placement": group, ...} (m17: the
+     * handler picks the group by the placement the AC came from): num[]
+     * pairs placement, group from wp_first; wp_group is then 0. */
+    uint16_t wp_first;
+    uint8_t  wp_recs;
 } acr_gen1_mspec_unit;
 
 typedef struct acr_gen1_mspec {
