@@ -9,6 +9,7 @@
 
 #include "acr_gen1_battle.h"
 #include "acr_gen1_mspec.h"
+#include "acr_gen1_custom.h"
 #include "acr_gen1_stage.h"
 
 static int failures;
@@ -1137,7 +1138,7 @@ int main(void) {
     acr_gen1_motion_from_stats(&def.stats, &def.motion);
 
     /* ---- every built-in spec reads; the checker's list of what isn't played ---- */
-    EXPECT(acr_gen1_mspec_builtin_count() == 20);
+    EXPECT(acr_gen1_mspec_builtin_count() == 20 + acr_gen1_custom_count());   /* + our own mission files */
     int full = 0;
     for (int i = 0; i < 20; ++i) {
         EXPECT(load(i));
@@ -2124,6 +2125,76 @@ int main(void) {
     test_m10();
     test_m18();
     test_m4();
+
+    /* ---- Our own missions (acr_gen1_custom.h): a file read, its spec made from a disc layout ---- */
+    {
+        static acr_gen1_custom c;
+        char err[128];
+        static const char k_file[] =
+            "# a test mission\nid = \"C9\"\nname = \"Test Raid\"\nrequester = \"Someone\"\nmap = 8\n"
+            "reward = 1000\ntime = \"0:10\"\nlayout = \"MOA-08\"\nremove = [4, 2]\n"
+            "win = \"destroy targets\"\ntargets = [5, 6]\npages = [\n  \"One\\ntwo\",\n  \"Three\",\n]\n";
+        EXPECT(acr_gen1_custom_parse(k_file, sizeof k_file - 1, &c, err, sizeof err));
+        EXPECT(!strcmp(c.id, "C9") && c.map == 8 && c.reward == 1000 && c.time_ticks == 10 * 22);
+        EXPECT(c.leave_out == ((uint64_t)1 << 4));            /* 2 is below the enemies' 4: ignored */
+        EXPECT(c.win == ACR_GEN1_CUSTOM_WIN_TARGETS && c.targets == 2 && c.target[1] == 6);
+        EXPECT(c.pages == 2 && !strcmp(c.page[0], "One\ntwo"));
+        /* Files that can't be flown say why. */
+        EXPECT(!acr_gen1_custom_parse("id = \"X\"\nname = \"X\"\nmap = 30\nwin = \"destroy all\"\n", strlen("id = \"X\"\nname = \"X\"\nmap = 30\nwin = \"destroy all\"\n"), &c, err, sizeof err));
+        EXPECT(!acr_gen1_custom_parse("id = \"X\"\nname = \"X\"\nmap = 8\n", strlen("id = \"X\"\nname = \"X\"\nmap = 8\n"), &c, err, sizeof err) && strstr(err, "no win"));
+        EXPECT(!acr_gen1_custom_parse("id = \"X\"\nname = \"X\"\nmap = 8\nlayout = \"MOA-09\"\nwin = \"destroy all\"\n", strlen("id = \"X\"\nname = \"X\"\nmap = 8\nlayout = \"MOA-09\"\nwin = \"destroy all\"\n"), &c, err, sizeof err));
+        /* Its spec: map 8's unit kinds, its own two events, Evil Kiss left out. */
+        EXPECT(acr_gen1_custom_parse(k_file, sizeof k_file - 1, &c, err, sizeof err));
+        EXPECT(acr_gen1_custom_builtin_spec(&c, &spec, err, sizeof err));
+        EXPECT(spec.slot == 8 && spec.full && spec.events == 2 && spec.leave_out == ((uint64_t)1 << 4));
+        EXPECT(acr_gen1_mspec_kind(&spec, 2, NULL) == ACR_GEN1_KIND_TURRET_B);
+        EXPECT(!strcmp(spec.name, "Test Raid"));
+        /* Won when both targets are down (the clock stopped), not before. */
+        solo(0, 0);
+        add(5, 2, 20000, 0, 20000, 800, 0, 1, 0);
+        add(6, 2, -20000, 0, 20000, 800, 0, 1, 0);
+        add(7, 2, 0, 0, 30000, 800, 0, 1, 0);
+        acr_gen1_mission_start_spec(&b, 8, &spec, NULL);
+        while (b.mission.run.control_at < 0) step(1);
+        step(2);
+        EXPECT(b.mission.clock > 0);
+        kill(5);
+        step(5);
+        EXPECT(!b.mission.end_ticks);
+        kill(6);
+        step(2);
+        EXPECT(b.mission.end_ticks && !(b.mission.flags & ACR_GEN1_MISSION_FAIL) && b.mission.clock == 0);
+        for (int t = 0; t < 100; ++t) acr_gen1_mission_tick(&b);
+        EXPECT(b.mission.result == ACR_GEN1_MISSION_DONE);
+        /* Failed when the clock runs out first. */
+        solo(0, 0);
+        add(5, 2, 20000, 0, 20000, 800, 0, 1, 0);
+        add(6, 2, -20000, 0, 20000, 800, 0, 1, 0);
+        acr_gen1_mission_start_spec(&b, 8, &spec, NULL);
+        for (int t = 0; t < 400 && !b.mission.end_ticks; ++t) step(1);
+        EXPECT(b.mission.end_ticks && (b.mission.flags & ACR_GEN1_MISSION_FAIL));
+        /* "destroy all": every placement made (and not left out) down. */
+        static const char k_all[] = "id = \"C8\"\nname = \"All\"\nmap = 8\nwin = \"destroy all\"\n";
+        EXPECT(acr_gen1_custom_parse(k_all, sizeof k_all - 1, &c, err, sizeof err) && !c.time_ticks);
+        EXPECT(acr_gen1_custom_builtin_spec(&c, &spec, err, sizeof err) && spec.events == 1);
+        solo(0, 0);
+        add(5, 2, 20000, 0, 20000, 800, 0, 1, 0);
+        add(6, 2, -20000, 0, 20000, 800, 0, 1, 0);
+        acr_gen1_mission_start_spec(&b, 8, &spec, NULL);
+        step(60);
+        kill(5);
+        step(5);
+        EXPECT(!b.mission.end_ticks);
+        kill(6);
+        step(2);
+        EXPECT(b.mission.end_ticks && !(b.mission.flags & ACR_GEN1_MISSION_FAIL));
+        /* Every built-in mission file reads and makes a spec; C1 is Warehouse Raid. */
+        for (int i = 0; i < acr_gen1_custom_count(); ++i) {
+            EXPECT(acr_gen1_custom_get(i, &c));
+            EXPECT(acr_gen1_custom_builtin_spec(&c, &spec, err, sizeof err));
+        }
+        EXPECT(acr_gen1_custom_find("C1", &c) && c.map == 8 && c.targets == 6 && (c.leave_out >> 4 & 1));
+    }
 
     if (failures) { printf("%d failure(s)\n", failures); return 1; }
     printf("gen1 mspec: all passed\n");

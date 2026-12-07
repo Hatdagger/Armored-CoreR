@@ -43,6 +43,30 @@ static void g2_sincos(float a, float *s, float *c)
     *c = MUL(sign, ADD(MUL(p, x2), 1.0f));
 }
 
+/* atan2(y, x) the same way: odd polynomial on [0, 1] (good to 1e-5), then
+ * the octant. */
+static float g2_atan2(float y, float x)
+{
+    static const float AK[6] = { -0.0117212f, 0.05265332f, -0.11643287f, 0.19354346f, -0.33262347f, 0.99997726f };
+    float ax = fabsf(x), ay = fabsf(y), a, t, t2, p;
+    int i;
+    if (ax == 0.0f && ay == 0.0f) return 0.0f;
+    t = ax > ay ? DIV(ay, ax) : DIV(ax, ay);
+    t2 = MUL(t, t);
+    for (p = AK[0], i = 1; i < 6; i++) p = ADD(MUL(p, t2), AK[i]);
+    a = MUL(p, t);
+    if (ay > ax) a = SUB(G2_HALF_PI, a);
+    if (x < 0.0f) a = SUB(G2_PI, a);
+    return y < 0.0f ? -a : a;
+}
+
+static float wrap_pi(float a)
+{
+    while (a > G2_PI) a = SUB(a, G2_TWO_PI);
+    while (a < -G2_PI) a = ADD(a, G2_TWO_PI);
+    return a;
+}
+
 int acr_gen2_dir(const acr_gen2_input *in)
 {
     if (in->forward) {
@@ -162,6 +186,14 @@ static void rise(acr_gen2_ac *ac, const acr_gen2_stats *s)
 {
     float v = SUB(ac->vy, s->flyup_accel);
     if (v < -s->flyup_maxspd) v = -s->flyup_maxspd;
+    ac->vy = v;
+}
+
+/* 0x143858 as the blade calls it: accel and limit given (up is negative). */
+static void rise_by(acr_gen2_ac *ac, float accel, float top)
+{
+    float v = SUB(ac->vy, accel);
+    if (v < -top) v = -top;
     ac->vy = v;
 }
 
@@ -366,6 +398,234 @@ static void st_overboost(acr_gen2_ac *ac, const acr_gen2_tuning *t, const acr_ge
     else fall(ac, t->gravity, t->fall_maxspd);
 }
 
+
+/* ---- the laser blade (states 11-13) ----
+ * Read from SLUS_200.14 (docs/research/gen2-movement.md, "The blade"). The
+ * hit itself (the blade's line test on motion frames) is the battle's. */
+
+/* The swing's motion-frame windows by leg kind (AC +0x94 -> 0x3c8b80 +
+ * kind x 0x32, words +0x2a / +0x2c on the ground, +0x2e / +0x30 in the
+ * air): hits from the first - 1 up to the second, then the swing winds down. */
+static const uint8_t BLADE_WIN[4][4] = {
+    { 10, 15, 12, 15 }, { 10, 12, 12, 14 }, { 10, 12, 12, 14 }, { 10, 14, 12, 14 } };
+#define BLADE_STOP_FRAME 19     /* the lunge stops dead on motion frame 19 */
+#define BLADE_END_FRAMES 121    /* the last part waits for the motion, at most this */
+#define BLADE_FALLBACK_FRAMES 60
+
+static void set_substate(acr_gen2_ac *ac, int sub)
+{
+    ac->substate = (uint8_t)sub;
+    ac->changed = 1;
+}
+
+static int blade_motion_frames(const acr_gen2_gait *g, int motion)
+{
+    int i = motion == 49 ? 0 : motion == 66 ? 1 : motion == 50 ? 2 : 3;
+    return g->blade_frames[i] ? g->blade_frames[i] : BLADE_FALLBACK_FRAMES;
+}
+
+/* 0x156618: turn yaw toward want by at most max. */
+static void face(acr_gen2_ac *ac, float want, float max)
+{
+    float d = wrap_pi(SUB(want, ac->yaw));
+    if (d > max) d = max;
+    if (d < -max) d = -max;
+    ac->yaw = wrap_pi(ADD(ac->yaw, d));
+}
+
+/* Ground swing homing (0x13cac4): face the target at the top turn speed. */
+static void blade_face(acr_gen2_ac *ac, const acr_gen2_stats *s, const acr_gen2_target *tg)
+{
+    if (!tg) return;
+    face(ac, wrap_pi(ADD(g2_atan2(SUB(tg->x, ac->x), SUB(tg->z, ac->z)), G2_PI)), s->turn_maxspd);
+}
+
+/* 0x13c708 */
+static void st_blade(acr_gen2_ac *ac, const acr_gen2_stats *s, const acr_gen2_gait *g, const acr_gen2_input *in)
+{
+    const uint8_t *win = BLADE_WIN[s->leg_kind & 3];
+    const int f = ac->motion_frame;
+    switch (ac->substate) {
+    case 0:
+        ac->blade_motion = 49;
+        ac->pending = ACR_GEN2_ST_BLADE_END;
+        ac->blade_second = 0;
+        /* fall through */
+    case 1:
+        brake(ac, s->dash_brake);
+        if (ac->state_frame == s->blade_lunge_frame) {   /* the lunge: straight ahead, once */
+            float sn, cs;
+            g2_sincos(ac->yaw, &sn, &cs);
+            ac->vx = MUL(-sn, ACR_GEN2_BLADE_SPD0);
+            ac->vz = MUL(-cs, ACR_GEN2_BLADE_SPD0);
+            ac->vy = 0.0f;
+            set_substate(ac, 2);
+            if (!ac->blade_second) ac->blade_wait = s->blade_wait;
+        }
+        break;
+    case 2:
+        if (f >= win[1]) set_substate(ac, 3);
+        else if (f >= win[0] && !in->forward) brake(ac, ACR_GEN2_BLADE_BRK);   /* forward held: full speed */
+        break;
+    case 3:
+        if (!in->forward) brake(ac, ACR_GEN2_BLADE_BRK);
+        if (f < BLADE_STOP_FRAME) break;
+        ac->vx = ac->vy = ac->vz = 0.0f;
+        if (!ac->blade_second && ac->pending == ACR_GEN2_ST_BLADE && spend(ac, s->blade_cost)) {
+            ac->blade_motion = 66;          /* pressed again during the swing: the second one */
+            ac->motion_frame = -1;
+            ac->blade_second = 1;
+            ac->pending = 0;
+            ac->state_frame = 0;
+            set_substate(ac, 1);
+        } else {
+            ac->state_frame = 0;
+            set_substate(ac, 4);
+        }
+        break;
+    default:
+        if (ac->state_frame >= BLADE_END_FRAMES || f >= blade_motion_frames(g, ac->blade_motion))
+            set_state(ac, ACR_GEN2_ST_BLADE_END);
+        break;
+    }
+    ac->events = 0;
+    blade_face(ac, s, in->target);
+}
+
+/* 0x13cc30: 8 frames with no control, then the standing rules; standing
+ * again by frame 40. */
+static void st_blade_end(acr_gen2_ac *ac, const acr_gen2_stats *s)
+{
+    if (ac->state_frame < 8) ac->events = 0;
+    if (ac->state_frame >= 40) set_state(ac, ACR_GEN2_ST_STAND);
+    else if (s->leg_kind == ACR_GEN2_LEGS_HOVER) brake(ac, MUL(s->flymv_accel, 0.25f));
+}
+
+/* The air slash's flight (0x13cf80). With a target: aim at where it will
+ * be (5 passes at the air top speed), stop short of it by both radii, and
+ * fly there at up to the air top speed on each axis; climb or drop to its
+ * height. Without one: the booster rises, otherwise it falls. */
+static void air_blade_fly(acr_gen2_ac *ac, const acr_gen2_tuning *t, const acr_gen2_stats *s,
+                          const acr_gen2_input *in)
+{
+    const acr_gen2_target *tg = in->target;
+    if (tg) {
+        const float own_y = SUB(ac->y, MUL(ACR_GEN2_AC_HEIGHT, 0.5f));
+        const float mid[3] = { tg->x, SUB(tg->y, ADD(0.4f, MUL(tg->height, 0.5f))), tg->z };
+        float vel[3] = { 0, 0, 0 }, pred[3], dx, dz, dy, a, sn, cs, off, top = s->flymv_maxspd;
+        int i;
+        if (ac->aim_prev_ok)
+            for (i = 0; i < 3; i++) vel[i] = SUB(mid[i], ac->aim_prev[i]);
+        for (i = 0; i < 3; i++) { ac->aim_prev[i] = mid[i]; pred[i] = mid[i]; }
+        ac->aim_prev_ok = 1;
+        for (i = 0; i < 5; i++) {   /* 0x159da0 */
+            float ex = SUB(pred[0], ac->x), ey = SUB(pred[1], own_y), ez = SUB(pred[2], ac->z);
+            float k = DIV(g2_sqrt(ADD(ADD(MUL(ex, ex), MUL(ey, ey)), MUL(ez, ez))), top);
+            int j;
+            for (j = 0; j < 3; j++) pred[j] = ADD(mid[j], MUL(vel[j], k));
+        }
+        a = g2_atan2(SUB(pred[0], ac->x), SUB(pred[2], ac->z));
+        face(ac, wrap_pi(ADD(a, G2_PI)), s->turn_maxspd);
+        g2_sincos(a, &sn, &cs);
+        off = MUL(ADD(ACR_GEN2_AC_RADIUS, tg->radius), 1.05f);
+        dx = SUB(SUB(pred[0], MUL(sn, off)), ac->x);
+        dz = SUB(SUB(pred[2], MUL(cs, off)), ac->z);
+        ac->vx = dx > top ? top : dx < -top ? -top : dx;
+        ac->vz = dz > top ? top : dz < -top ? -top : dz;
+        dy = SUB(pred[1], own_y);
+        if (t->gravity < dy) fall(ac, t->gravity, t->fall_maxspd < dy ? t->fall_maxspd : dy);
+        else if (dy < MUL(-s->flyup_accel, 4.0f)) rise_by(ac, MUL(s->flyup_accel, 4.0f), s->flyup_maxspd);
+        else ac->vy = dy;
+        return;
+    }
+    ac->aim_prev_ok = 0;
+    if (!ac->charging && in->boost) rise(ac, s);
+    else fall(ac, t->gravity, t->fall_maxspd);
+    brake(ac, MUL(s->flymv_accel, 0.25f));
+}
+
+/* 0x13cc90 */
+static void st_air_blade(acr_gen2_ac *ac, const acr_gen2_tuning *t, const acr_gen2_stats *s,
+                         const acr_gen2_gait *g, const acr_gen2_input *in)
+{
+    const uint8_t *win = BLADE_WIN[s->leg_kind & 3];
+    const int f = ac->motion_frame;
+    switch (ac->substate) {
+    case 0:
+        ac->blade_motion = 50;
+        ac->pending = ACR_GEN2_ST_AIR;
+        ac->blade_second = 0;
+        set_substate(ac, 1);
+        /* fall through */
+    case 1:
+        if (ac->state_frame == s->blade_air_frame) {
+            set_substate(ac, 2);
+            if (!ac->blade_second) ac->blade_wait = s->blade_wait;
+        }
+        break;
+    case 2:
+        if (f >= win[3]) set_substate(ac, 3);
+        break;
+    case 3:
+        if (f < BLADE_STOP_FRAME) break;
+        if (!ac->blade_second && ac->pending == ACR_GEN2_ST_AIR_BLADE && spend(ac, s->blade_cost)) {
+            ac->blade_motion = 67;
+            ac->motion_frame = -1;
+            ac->blade_second = 1;
+            ac->pending = ACR_GEN2_ST_AIR;
+            ac->state_frame = 0;
+            set_substate(ac, 1);
+        } else {
+            set_substate(ac, 4);
+        }
+        break;
+    default:
+        if (f >= blade_motion_frames(g, ac->blade_motion)) set_state(ac, ACR_GEN2_ST_AIR);
+        break;
+    }
+    ac->events = 0;
+    if (ac->state == ACR_GEN2_ST_AIR_BLADE) air_blade_fly(ac, t, s, in);
+}
+
+int acr_gen2_blade_ready(const acr_gen2_ac *ac, const acr_gen2_stats *s)
+{
+    if (!s->has_blade || ac->charging || ac->energy <= s->blade_cost || ac->blade_wait > 0) return 0;
+    switch (ac->state) {
+    case ACR_GEN2_ST_CROUCH: case ACR_GEN2_ST_HARD_LAND: case ACR_GEN2_ST_BLADE_END:
+    case ACR_GEN2_ST_BLADE: case ACR_GEN2_ST_AIR_BLADE:
+        return 0;
+    case ACR_GEN2_ST_LAND:   /* only caterpillar and four legs swing out of a landing */
+        return s->leg_kind == ACR_GEN2_LEGS_CATERPILLAR || s->leg_kind == ACR_GEN2_LEGS_FOUR;
+    default:
+        return 1;
+    }
+}
+
+/* The blade button (0x13f9d8 -> 0x13fb38, then the state's own entry):
+ * looked at before the other buttons, and only while the state takes
+ * buttons, so never during a swing. (A press during a swing would ask for a
+ * second one, 0x13cc20 / 0x13d2d8, but the swing turns the buttons off
+ * unless the build has the flag at +0x7a0 bit 19, which no AC here has.)
+ * 1 = a swing started. */
+static int blade_press(acr_gen2_ac *ac, const acr_gen2_stats *s, const acr_gen2_input *in, float ground_y)
+{
+    int air;
+    if (!acr_gen2_blade_ready(ac, s)) return 0;
+    air = ac->state == ACR_GEN2_ST_AIR;
+    if (ac->state == ACR_GEN2_ST_OVERBOOST)          /* 0x13dfd0: by the height over the ground */
+        air = !(SUB(ground_y, ac->y) < 0.1f);
+    if (!spend(ac, s->blade_cost)) return 0;
+    if (air) {
+        if (in->boost) rise(ac, s);                   /* 0x13c2b4 */
+        set_state(ac, ACR_GEN2_ST_AIR_BLADE);
+        ac->aim_prev_ok = 0;
+    } else {
+        set_state(ac, ACR_GEN2_ST_BLADE);
+    }
+    ac->motion_frame = -1;
+    return 1;
+}
+
 /* ---- events: what the held buttons do in each state (0x13fc08) ---- */
 
 enum { EV_BOOST, EV_BOOST_ONLY, EV_DIR, EV_TURN, EV_NONE };
@@ -456,6 +716,12 @@ static void events(acr_gen2_ac *ac, const acr_gen2_tuning *t, const acr_gen2_sta
         /* The booster lifts; without it (or run dry) gravity pulls. Never both. */
         if (pick_event(ac, in, dir, 1, 0) == EV_BOOST) rise(ac, s);
         else fall(ac, t->gravity, t->fall_maxspd);
+        break;
+    case ACR_GEN2_ST_BLADE_END:      /* 0x3c8020 state 12: the standing rules */
+        ev = pick_event(ac, in, dir, 1, !hover);
+        if (ev == EV_BOOST) ev_ground_boost(ac, s, dir);
+        else if (ev == EV_BOOST_ONLY) try_crouch(ac, s, dir);
+        else if (ev == EV_DIR) set_state(ac, walk_to);
         break;
     case ACR_GEN2_ST_LAND:
         ev = pick_event(ac, in, dir, !two, !two && !hover);
@@ -567,10 +833,12 @@ void acr_gen2_move_step(acr_gen2_ac *ac, const acr_gen2_tuning *t, const acr_gen
     float px = ac->x, pz = ac->z, moved, speed;
 
     overboost_switch(ac, s, in, ground_y);
+    if (ac->blade_wait > 0) ac->blade_wait--;      /* 0x138b8c, before the frame */
 
     /* The state's own frame, then what the buttons ask of it (0x13f8d8). */
     ac->events = 1;
     ac->changed = 0;
+    ac->motion_frame++;
     switch (ac->state) {
     case ACR_GEN2_ST_STAND:      st_stand(ac, s); break;
     case ACR_GEN2_ST_WALK_START: if (two) st_walk_start(ac, s, g, dir); else st_glide(ac, s, in, dir); break;
@@ -583,9 +851,12 @@ void acr_gen2_move_step(acr_gen2_ac *ac, const acr_gen2_tuning *t, const acr_gen
     case ACR_GEN2_ST_LAND:       st_land(ac, s, g, in); break;
     case ACR_GEN2_ST_HARD_LAND:  st_hard_land(ac, s, g); break;
     case ACR_GEN2_ST_OVERBOOST:  st_overboost(ac, t, s, in, dir); break;
+    case ACR_GEN2_ST_BLADE:      st_blade(ac, s, g, in); break;
+    case ACR_GEN2_ST_BLADE_END:  st_blade_end(ac, s); break;
+    case ACR_GEN2_ST_AIR_BLADE:  st_air_blade(ac, t, s, g, in); break;
     default:                     set_state(ac, ACR_GEN2_ST_STAND); break;
     }
-    if (ac->events) events(ac, t, s, in, dir);
+    if (ac->events && !(in->blade && blade_press(ac, s, in, ground_y))) events(ac, t, s, in, dir);
     if (!ac->changed) ac->state_frame++;
 
     /* Move, and meet the ground. */
@@ -597,12 +868,14 @@ void acr_gen2_move_step(acr_gen2_ac *ac, const acr_gen2_tuning *t, const acr_gen
         if (ac->state == ACR_GEN2_ST_AIR && ac->vy >= 0.0f) touch_down(ac, t, s);
         if (ac->vy > 0.0f) ac->vy = 0.0f;
     } else if (ac->state != ACR_GEN2_ST_AIR && ac->state != ACR_GEN2_ST_OVERBOOST
-               && ac->state != ACR_GEN2_ST_CROUCH && ac->y < SUB(ground_y, G2_EPS)) {
+               && ac->state != ACR_GEN2_ST_CROUCH && ac->state != ACR_GEN2_ST_AIR_BLADE
+               && ac->state != ACR_GEN2_ST_BLADE && ac->y < SUB(ground_y, G2_EPS)) {
         set_state(ac, ACR_GEN2_ST_AIR);     /* the ground fell away */
     }
 
     /* Gravity for every state that does not handle its own (0x1391b0). */
-    if (ac->state != ACR_GEN2_ST_AIR && ac->state != ACR_GEN2_ST_OVERBOOST && ac->state != ACR_GEN2_ST_CROUCH)
+    if (ac->state != ACR_GEN2_ST_AIR && ac->state != ACR_GEN2_ST_OVERBOOST && ac->state != ACR_GEN2_ST_CROUCH
+        && ac->state != ACR_GEN2_ST_AIR_BLADE)
         fall(ac, t->gravity, t->fall_maxspd);
 
     energy(ac, s, in);

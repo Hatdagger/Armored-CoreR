@@ -48,6 +48,7 @@ enum {
     M_AR_MOA_HEAD,            /* ARENA > MASTER OF ARENA: a heading over its three arenas, not chosen */
     M_GRAPHICS,               /* SYSTEM > GRAPHICS: optional looks (2026-12-07, docs/GRAPHICS.md) */
     M_GEN2_TEST,              /* [Gen2] GARAGE > GEN 2 TEST, Gen 2 builds only (docs/GEN2-GATE.md) */
+    M_GEN2_ARENA,             /* [Gen2] GARAGE > AC2 ARENA: Armored Core 2's ladder (arena.c), Gen 2 builds only */
     M_COUNT
 };
 static const char *const k_menu[M_COUNT] = {
@@ -64,7 +65,8 @@ static const char *const k_menu[M_COUNT] = {
     "SAVE LOCATION",
     "ARMORED CORE", "MASTER OF ARENA",
     "GRAPHICS",
-    "GEN 2 TEST"
+    "GEN 2 TEST",
+    "AC2 ARENA"
 };
 /* An entry's name as shown: AUTO SAVE carries its setting. */
 static char g_pin_name[64];   /* garage_set_partner_pin: the MULTIPLAYER column's pinned row */
@@ -100,6 +102,7 @@ static const char *const k_menu_info[M_COUNT][2] = {
     [M_GRAPHICS] = { "OPTIONAL LIGHTING AND EFFECTS.", "STANDARD: AS BEFORE." },
     [M_AI] = { "AC TEST'S OPPONENT:", "GEN 1 OR AN AC2 AC." },
     [M_GEN2_TEST] = { "GEN 2 TEST: YOUR AC AGAINST", "AN AC2 AC, FLOWN BY THE AI." },
+    [M_GEN2_ARENA] = { "ARMORED CORE 2'S ARENA: CLIMB", "ITS RANKS FROM 50 WITH YOUR AC." },
     [M_UPDATES] = { "LOOK FOR A NEWER VERSION.", "" },
     [M_SAVELOC] = { "KEEP SAVES IN A FOLDER YOU PICK,", "E.G. ONE SYNCTHING SHARES." },
     [M_REIMPORT] = { "IMPORT A DISC AGAIN.", "SAVES ARE KEPT." },
@@ -126,7 +129,7 @@ static const char *const k_menu_info[M_COUNT][2] = {
 /* The hangar menu's columns, left to right; GARAGE is in focus at the start. */
 enum { X_SYSTEM, X_DATA, X_VERSUS, X_ARENA, X_GARAGE, X_MISSION, X_COLS };
 static const char *const k_col_name[X_COLS] = { "SYSTEM", "DATA", "MULTIPLAYER", "ARENA", "GARAGE", "MISSION" };
-#define X_ROWS_MAX 8
+#define X_ROWS_MAX 9   /* [Gen2] 9: GARAGE in Gen 2 builds (GEN 2 TEST, AC2 ARENA, AI PILOT) */
 /* Hub entries whose content isn't there yet are crossed out and do
  * nothing when pressed (user, 2026-11-27). */
 static int g_linked;            /* garage_set_linked */
@@ -139,6 +142,7 @@ static int item_available(int id) {
     case M_AR_MOA: return arena_hub_available(2);
     case M_AR_COMM: return arena_hub_available(ARENA_ROW_COMMUNITY);
     case M_AR_EX: return arena_hub_available(ARENA_ROW_EX);
+    case M_GEN2_ARENA: return arena_hub_available(ARENA_ROW_AC2);
     case M_AR_AC1: return ac1wb_on();   /* reference only, unless the AC1 workbench is on (ac1_workbench.h) */
     default: return 1;
     }
@@ -159,7 +163,7 @@ static const int k_col_items[X_COLS][X_ROWS_MAX + 1] = {   /* -1 ends a column *
     /* owner, 2026-12-04: Community first, then the games in order, Master of Arena's three under its heading */
     { M_AR_COMM, M_AR_AC1, M_AR_PP, M_AR_MOA_HEAD, M_AR_MOA, M_AR_MOA_SUB, M_AR_EX, M_ROGUE, -1 },
 #if ACR_GEN2   /* [Gen2] GEN 2 TEST under AC TEST, Gen 2 builds only */
-    { M_ASSEMBLY, M_COLOR, M_EMBLEM, M_SHOP, M_PERFORMANCE, M_TEST, M_GEN2_TEST, -1 },
+    { M_ASSEMBLY, M_COLOR, M_EMBLEM, M_SHOP, M_PERFORMANCE, M_TEST, M_GEN2_TEST, M_GEN2_ARENA, -1 },
 #else
     { M_ASSEMBLY, M_COLOR, M_EMBLEM, M_SHOP, M_PERFORMANCE, M_TEST, -1 },   /* optional parts: ASSEMBLY's tab */
 #endif
@@ -581,6 +585,7 @@ static garage_command choose(garage_ui *ui, garage_data *d, int id, int *err) {
         case M_AR_MOA: ui->arena_row = 2; return GC_ARENA;
         case M_AR_COMM: ui->arena_row = ARENA_ROW_COMMUNITY; return GC_ARENA;
         case M_AR_EX: ui->arena_row = ARENA_ROW_EX; return GC_ARENA;
+        case M_GEN2_ARENA: ui->arena_row = ARENA_ROW_AC2; return GC_ARENA;   /* [Gen2] */
         case M_AR_AC1: return GC_AC1_WORKBENCH;   /* only reached when the workbench is on */
         case M_MISSIONS: return GC_MISSIONS;
         case M_MAIL: return GC_MAIL;

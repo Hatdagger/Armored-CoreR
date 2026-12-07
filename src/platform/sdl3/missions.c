@@ -393,6 +393,7 @@ uint16_t missions_foe_options(void) { return M.foe_options; }
 int missions_rule(void) { return M.fly.rule; }
 int missions_solo(void) { return !M.fly.own && acr_gen1_mission_map_ok(M.fly.map); }
 int missions_variant(void) { return M.fly.variant; }
+int missions_custom(void) { return M.fly.custom; }
 int32_t missions_extra_ms(void) { return M.fly.extra_ms; }
 
 const char *missions_radio(int event) {
@@ -878,6 +879,7 @@ static void draw_brief(float hud_w) {
                          acr_gen1_mission_variant_name(m->briefed ? m->briefed : 1));
             acr_hud_text(x, y, line, DIM);
         }
+        else if (m->custom) acr_hud_text(x, y, "ARMORED-CORER MISSION.", DIM);
         else {
             acr_hud_text(x, y, SDL_strncmp(m->id, "PP-", 3) == 0 ? "FROM YOUR PROJECT PHANTASMA DISC."
                                                          : "FROM YOUR MASTER OF ARENA DISC.", DIM);

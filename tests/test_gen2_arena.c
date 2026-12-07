@@ -31,20 +31,26 @@ static void row(int s, int j, int id, int weight) {
 }
 
 int main(void) {
-    /* rank table: the player starts at rank 3; ranks 1, 2 and 4 are Ravens 7, 5 and 9 */
+    /* rank table: row k is Raven k and the rank it starts at (SLUS 0x253958).
+     * The player starts at rank 3; Raven 1 starts at 2, Raven 2 at 1 (swapped,
+     * as Ravens 17 and 22 are on the disc), no Raven 3, Raven 4 at 4. */
     memcpy(table, "\x83v", 2);
     put32(table + 0x30, 3);
-    memcpy(table + 64 * 1, "Top Dog", 7);         put32(table + 64 * 1 + 0x30, 7);
-    memcpy(table + 64 * 2, "Falcon\x87\x5b\x00", 9); put32(table + 64 * 2 + 0x30, 5);
-    memcpy(table + 64 * 4, "Last", 4);            put32(table + 64 * 4 + 0x30, 9);
+    memcpy(table + 64 * 1, "Top Dog", 7);         put32(table + 64 * 1 + 0x30, 2);
+    memcpy(table + 64 * 2, "Falcon\x87\x5b\x00", 9); put32(table + 64 * 2 + 0x30, 1);
+    memcpy(table + 64 * 4, "Last", 4);            put32(table + 64 * 4 + 0x30, 4);
     int number[ACR_AC2_RAVENS_MAX], player = 0;
     static char pilot[ACR_AC2_RAVENS_MAX][48];
     const int top = acr_ac2_rank_table(table, sizeof table, number, pilot, &player);
     CHECK(top == 4);
     CHECK(player == 3);
-    CHECK(number[1] == 7 && number[2] == 5 && number[3] == 0 && number[4] == 9);
+    CHECK(number[1] == 2 && number[2] == 1 && number[3] == 0 && number[4] == 4);
     CHECK(!strcmp(pilot[1], "Top Dog"));
     CHECK(!strcmp(pilot[2], "Falcon VIII"));
+    CHECK(acr_ac2_raven_at(number, top, 1) == 2);   /* rank 1: Falcon VIII, Raven 2 */
+    CHECK(acr_ac2_raven_at(number, top, 2) == 1);
+    CHECK(acr_ac2_raven_at(number, top, 3) == 0);   /* the player's place */
+    CHECK(acr_ac2_raven_at(number, top, 4) == 4);
 
     /* a Raven: tank legs (no booster), a blade, grenade launcher on the right */
     memcpy(rec, "Test Tank\0junk", 14);

@@ -54,6 +54,7 @@ int arena_read_text(const char *text);
  * menu's ARENA items). */
 #define ARENA_ROW_COMMUNITY 3
 #define ARENA_ROW_EX        4
+#define ARENA_ROW_AC2       12   /* [Gen2] AC2 ARENA, Gen 2 builds only (GARAGE > AC2 ARENA) */
 void arena_open_at(int row);
 int arena_hub_available(int row);
 /* After arena_open_at: whether to open the disc picker for Phantasma (once). */
@@ -114,6 +115,13 @@ int arena_fight_paint(uint8_t out[4][4][3]);
 /* The Community Arena's builds for MAIL's COMMUNITY ARENA thread (mail.h). */
 struct mail_community;
 const struct mail_community *arena_mail_community(void);
+/* [Gen2] The fight in arena_fight_info() is against an Armored Core 2 Raven
+ * (the AC2 ARENA): its index in the Gen 2 roster (gen2_roster_*, acs.toml),
+ * else -1. main.c then fights it as GEN 2 TEST does. */
+int arena_fight_gen2(void);
+/* [Gen2] Whether the AC2 ARENA can be fought now: one player on this PC only
+ * (main.c sets it each frame; not in split screen, two hubs or online). */
+void arena_set_gen2_ok(int ok);
 /* 1: the opponent's energy never over-discharges (Nine-Ball). */
 int arena_fight_no_overdrain(void);
 /* The fight is over: 1 won, 2 lost, 3 draw (a loss). Books the result and

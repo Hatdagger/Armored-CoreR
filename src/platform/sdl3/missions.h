@@ -37,6 +37,8 @@ uint16_t missions_foe_options(void);
 /* The sortie's variant (1..3) and its rule for the battle (ACR_GEN1_OWN_*,
  * acr_gen1_mission_start_own), and the time a late arrival adds (ms). */
 int missions_variant(void);
+/* The sortie is one of our own mission files (acr_gen1_custom.h). */
+int missions_custom(void);
 int missions_rule(void);
 /* The sortie is a Master of Arena mission: the player alone on its map
  * against the map's units, run by the map's script (no opponent AC). */
