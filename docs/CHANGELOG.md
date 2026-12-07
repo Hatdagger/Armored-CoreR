@@ -2,6 +2,21 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-07: [Gen2] AC2 arenas get their own distance fog
+
+**Why.** Known gap from the AC2 arena stages: the fog numbers on the disc weren't understood, so the arenas had none.
+
+**Now.**
+- Read: the fog is a + b / depth with a, b made from a near and far distance (157: exactly 300 to 600 AC2 units).
+  acr-import writes `fog = [r, g, b, start, end]` (world units) and `fog_ab` to each AC2 stage's `stage.toml`.
+- Gen 2 builds: AC2 stages draw with that fog (154 and 157 are dark, close fog arenas; 151's sea fades to sky blue).
+  Needs a re-import of the AC2 disc. Gen 1 stages unchanged.
+- Surface classes looked at: they are bit flags found on floors and walls alike, so floors and walls stay by slope
+  (`docs/research/gen2-stages.md`).
+- Checked: build and ctest with `ACR_GEN2` on; export of all eight stages.
+
+**Way back.** Revert this PR (the stages go back to the engine's usual haze).
+
 ## 2026-12-07: [Gen2] Gen 2 AI opponents built from AC2 parts (roadmap step 2, part 1)
 
 **Why.** Roadmap step 2: full AC2 builds assembled from parts as AI-controlled opponents, with Gen 2 movement,

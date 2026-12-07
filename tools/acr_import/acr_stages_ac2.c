@@ -754,9 +754,14 @@ int acr_ac2_stage_export(const uint8_t *data, size_t bytes, unsigned file_id, co
             }
             fprintf(f, "]\n");
             /* The fog most of the nodes use: its colour (the PS2's FOGCOL, also
-             * the colour behind the stage where it has no sky) and where it
-             * starts and is full. The fog value is a + b / depth (255 = none,
-             * 0 = all fog), so none up to b / (255 - a) and all at b / -a. */
+             * the colour behind the stage where it has no sky) and its
+             * distances. The fog value is a + b / depth (255 = none, 0 = all
+             * fog): a = -255 N / (F - N) and b = 255 N F / (F - N) for a fog
+             * from N (none) to F (all), in AC2 units (157: 300 to 600 gives
+             * exactly its -255, 153,000). The engine's fog is a straight line
+             * from fog_start to fog_end: N to F; where a >= 0 the fog never
+             * gets full (152, 155), so the line is drawn out to reach the
+             * game's amount at the far corner of the outer bound. */
             int best = -1, best_n = 0;
             for (uint32_t i = 1; i < nodes; ++i) {
                 int n = 0;
@@ -767,10 +772,19 @@ int acr_ac2_stage_export(const uint8_t *data, size_t bytes, unsigned file_id, co
                 const uint8_t *g = data + best;
                 const float fa = lef(g + 24), fb = lef(g + 28);
                 if (fa < 255.0f && fb > 0.0f) {
-                    const float near = fb / (255.0f - fa), far = fa < 0 ? fb / -fa : near * 8.0f;
-                    fprintf(f, "# fog: colour r g b, then none up to / all from (world units)\n"
-                               "fog = [%u, %u, %u, %ld, %ld]\n", le32(g) & 255, le32(g + 4) & 255, le32(g + 8) & 255,
-                            lroundf(near * WORLD), lroundf(far * WORLD));
+                    const float near = fb / (255.0f - fa);
+                    float far;
+                    if (fa < 0) far = fb / -fa;
+                    else {
+                        const float *hi = b[2], *lo = b[3];
+                        const float dx = hi[0] - lo[0], dy = hi[1] - lo[1], dz = hi[2] - lo[2];
+                        const float reach = sqrtf(dx * dx + dy * dy + dz * dz);
+                        const float amount = reach > near ? 1.0f - (fa + fb / reach) / 255.0f : 0.0f;
+                        far = amount > 0.01f ? near + (reach - near) / amount : near * 100.0f;
+                    }
+                    fprintf(f, "# fog: colour r g b, then none up to / all from (world units); the disc's a, b\n"
+                               "fog = [%u, %u, %u, %ld, %ld]\nfog_ab = [%.4f, %.4f]\n", le32(g) & 255, le32(g + 4) & 255,
+                            le32(g + 8) & 255, lroundf(near * WORLD), lroundf(far * WORLD), (double)fa, (double)fb);
                 }
             }
             if (fclose(f) != 0) { ok = 0; set_err(err, err_size, "cannot write", path); }
