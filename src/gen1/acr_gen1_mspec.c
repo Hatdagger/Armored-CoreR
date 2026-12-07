@@ -1,7 +1,6 @@
 /* Mission specs: reading and playing (acr_gen1_mspec.h). */
 #include "acr_gen1_mspec.h"
 
-#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -1719,7 +1718,14 @@ int acr_gen1_mspec_fall(const acr_gen1_battle *b, float a, float pos[3], int *sl
     if (!run->on || !run->fall.on || !run->fall.left) return 0;
     const float d[3] = { (float)(run->fall.from[0] - run->fall.to[0]), (float)(run->fall.from[1] - run->fall.to[1]),
                          (float)(run->fall.from[2] - run->fall.to[2]) };
-    const float len = sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+    /* Integer square root (the gen1 library links no maths library). */
+    uint64_t v = 0, len_i = 0;
+    for (int k = 0; k < 3; ++k) v += (uint64_t)((int64_t)d[k] * (int64_t)d[k]);
+    for (uint64_t bit = (uint64_t)1 << 62; bit; bit >>= 2) {
+        if (v >= len_i + bit) { v -= len_i + bit; len_i = (len_i >> 1) + bit; }
+        else len_i >>= 1;
+    }
+    const float len = (float)len_i;
     if (len < 1.0f) return 0;
     float back = ((float)run->fall.left - a) * (float)run->fall.speed;
     if (back < 0) back = 0;
