@@ -8,8 +8,8 @@
  *
  * Shots, in ms since the intro started (ACR_GEN1_INTRO_MS long):
  *   0     - 5000   a slow glide over the field between the ACs; the match card from 1200
- *   5000  - 8500   this view's own AC, low and in front, drifting round it
- *   8500  - 12000  the AC it faces, the same way mirrored
+ *   5000  - 8500   the AC this view faces, low and in front, drifting round it
+ *   8500  - 12000  this view's own AC, the same way mirrored
  *   12000 - 14000  wide from high behind the own AC, sinking toward the fight camera
  * READY (ACR_GEN1_READY_MS) then blends from wherever the intro stood (or
  * was skipped) into the fight camera. Coordinates are the fight's drawn
@@ -17,8 +17,8 @@
 #ifndef FIGHT_INTRO_H
 #define FIGHT_INTRO_H
 
-#define FIGHT_INTRO_SHOT_OWN   5000.0f
-#define FIGHT_INTRO_SHOT_FOE   8500.0f
+#define FIGHT_INTRO_SHOT_FOE   5000.0f   /* the opponent's close-up first (owner, 2026-12-07) */
+#define FIGHT_INTRO_SHOT_OWN   8500.0f   /* then the player's own */
 #define FIGHT_INTRO_SHOT_WIDE 12000.0f
 
 typedef struct fight_intro_scene {
@@ -28,7 +28,9 @@ typedef struct fight_intro_scene {
      * them (walls, pillars, ceilings): */
     float fly_side;              /* the fly-over: which side of the two ACs it glides along (1 / -1) */
     float fly_r;                 /* ... and how far out to that side, a scale (1 = the full way) */
+    float fly_h;                 /* ... and how high, a scale (1 = the full height; lower under roofs) */
     float wide_ang;              /* the wide shot: radians round from straight behind the own AC */
+    float wide_h;                /* ... and how high it starts, a scale (1 = the full height) */
 } fight_intro_scene;
 
 /* The eye and the point it looks at, t_ms into the intro. `follow` is a
@@ -49,7 +51,7 @@ float fight_intro_ease(float k);
 typedef struct fight_intro_card {
     const char *mode;            /* e.g. "ARENA MATCH", "VERSUS" */
     const char *stage;           /* the stage's name ("" none) */
-    const char *ac[2], *pilot[2];   /* [0] this view's side, [1] the side it faces ("" none) */
+    const char *ac[2], *pilot[2];   /* [0] this view's side, [1] the side it faces ("" none); [1]'s plate shows first */
     int online;                  /* the skip line says either player skips */
 } fight_intro_card;
 
