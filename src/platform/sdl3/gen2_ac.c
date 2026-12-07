@@ -15,6 +15,7 @@
 #define GEN2_UNIT 83.5f
 #define GEN2_MAX_VERTS (8192 * 3)
 #define GEN2_MAX_TEX 32
+#define GEN2_FOLD_RAD 1.3f   /* [Gen2] a stowed back cannon's barrel: ~75 degrees up (a look, not from the disc) */
 
 typedef struct gen2_prim {
     int node, verts, tex;          /* tex: index into tex[] or -1 */
@@ -56,9 +57,15 @@ struct gen2_ac {
     char *gait_toml;               /* <folder>/gait.toml (acr-import), or NULL */
     char *build_toml;              /* <folder>/build.toml: its parts' numbers (acr_gen2_acfile.h), or NULL */
     char *ai_toml;                 /* [Gen2] <folder>/ai.toml: an arena Raven's pilot (acr_gen1_ai_parse), or NULL */
+    /* [Gen2] Back cannons (build.toml fold_back_l / _r): the barrel node
+     * (its meshes past mesh 0) folds up while the cannon is not the picked weapon. */
+    int fold_node[2];              /* the cannon's base mesh (back_<B id>_mesh0), -1 none */
+    float fold[2];                 /* 0 out (firing pose) .. 1 folded */
+    int back_ready;                /* bit 0 left, bit 1 right: gen2_ac_back_ready */
 };
 
 static acr_vtx g_out[GEN2_MAX_VERTS];
+static int gait_list(const char *t, const char *key, float *v, int max);
 
 static uint32_t png_texture(const uint8_t *data, size_t size) {
     acr_image img;
@@ -124,12 +131,18 @@ int gen2_roster_count(void) { return g_roster.count; }
 const char *gen2_roster_name(int i) { return i >= 0 && i < g_roster.count ? g_roster.name[i] : "TEST AC"; }
 void gen2_roster_select(int i) { g_roster_sel = i >= 0 && i < g_roster.count ? i : 0; }
 int gen2_roster_selected(void) { return g_roster_sel; }
+const char *gen2_roster_dir(int i) { return i >= 0 && i < g_roster.count ? g_roster.dir[i] : NULL; }
 
 static gen2_ac *load_dir(const char *import_dir, const char *folder);
 
 gen2_ac *gen2_ac_load(const char *import_dir) {
     if (!g_roster.count) gen2_roster_load(import_dir);
-    const int i = g_roster_sel;
+    return gen2_ac_load_index(import_dir, g_roster_sel);
+}
+
+gen2_ac *gen2_ac_load_index(const char *import_dir, int i) {
+    if (!g_roster.count) gen2_roster_load(import_dir);
+    if (i < 0 || i >= g_roster.count) return NULL;
     if (g_loaded[i] || g_tried[i]) return g_loaded[i];
     g_tried[i] = 1;
     g_loaded[i] = load_dir(import_dir, g_roster.dir[i]);
@@ -251,6 +264,21 @@ static gen2_ac *load_dir(const char *import_dir, const char *folder) {
     g->walk = find_clip(g, "02_");
     g->jump = find_clip(g, "37_");
     g->cur = g->idle;
+    /* Back cannons' barrels: the meshes hung on back_<B id>_mesh0 (mesh 1
+     * and up; some models split the barrel, as 0693's muzzle block and
+     * tube, or 0694's three tubes). Single-mesh cannons don't fold. Start
+     * folded. */
+    for (int side = 0; side < 2; ++side) {
+        float b = 0;
+        g->fold_node[side] = -1;
+        g->fold[side] = 1;
+        if (!g->build_toml || gait_list(g->build_toml, side ? "fold_back_r" : "fold_back_l", &b, 1) != 1 || b <= 0) continue;
+        char want[32];
+        SDL_snprintf(want, sizeof want, "back_%04d_mesh0", (int)b);
+        for (cgltf_size i = 0; i < d->nodes_count; ++i)
+            if (d->nodes[i].name && !SDL_strcmp(d->nodes[i].name, want) && d->nodes[i].children_count)
+                g->fold_node[side] = (int)i;
+    }
     SDL_Log("gen 2: AC %s loaded from ac.glb: %d primitives, %d textures, %d clips", folder, g->nprim, g->ntex,
             g->nclip);
     return g;
@@ -333,7 +361,53 @@ static void pose(gen2_ac *g) {
             sample(T, g->time, T->path == 1 ? d->nodes[T->node].translation : d->nodes[T->node].rotation);
         }
     }
+    /* Folded back cannons: the barrel meshes turned up together about
+     * mesh 1's mount (pitch, model +z forward to +y up), as AC2 stows a
+     * cannon that isn't picked. */
+    for (int side = 0; side < 2; ++side) {
+        if (g->fold_node[side] < 0 || g->fold[side] <= 0) continue;
+        const cgltf_node *base = &d->nodes[g->fold_node[side]];
+        const float h = -0.5f * GEN2_FOLD_RAD * g->fold[side], sn = sinf(h), cs = cosf(h);
+        const float *pv = NULL;   /* the pivot: the first barrel mesh's mount */
+        for (cgltf_size c = 0; c < base->children_count; ++c) {
+            cgltf_node *n = base->children[c];
+            if (!n->mesh || (n->name && SDL_strstr(n->name, "_marker"))) continue;
+            if (!pv) pv = g->rest + 7 * (int)(n - d->nodes);
+            float *t = n->translation, *q = n->rotation;
+            const float dy = t[1] - pv[1], dz = t[2] - pv[2];   /* t = pivot + rx * (t - pivot) */
+            const float ca = cs * cs - sn * sn, sa = 2 * sn * cs;   /* the full angle */
+            t[1] = pv[1] + dy * ca - dz * sa;
+            t[2] = pv[2] + dy * sa + dz * ca;
+            const float x = q[0], y = q[1], z = q[2], w = q[3];   /* q = rx * q */
+            q[0] = cs * x + sn * w;
+            q[1] = cs * y - sn * z;
+            q[2] = cs * z + sn * y;
+            q[3] = cs * w - sn * x;
+        }
+    }
     for (int i = 0; i < g->nnodes; ++i) cgltf_node_transform_world(&d->nodes[i], g->world + 16 * i);
+}
+
+int gen2_ac_bounds(gen2_ac *g, float mn[3], float mx[3]) {
+    if (!g) return 0;
+    pose(g);
+    int any = 0;
+    for (int p = 0; p < g->nprim; ++p) {
+        const gen2_prim *P = &g->prim[p];
+        const float *M = g->world + 16 * P->node;
+        for (int v = 0; v < P->verts; ++v) {
+            const float *lp = P->pos + 3 * v;
+            float w[3];
+            for (int r = 0; r < 3; ++r) w[r] = (M[r] * lp[0] + M[4 + r] * lp[1] + M[8 + r] * lp[2] + M[12 + r]) * GEN2_UNIT;
+            w[0] = -w[0];
+            for (int r = 0; r < 3; ++r) {
+                if (!any || w[r] < mn[r]) mn[r] = w[r];
+                if (!any || w[r] > mx[r]) mx[r] = w[r];
+            }
+            any = 1;
+        }
+    }
+    return any;
 }
 
 void gen2_ac_draw(gen2_ac *g, float x, float y, float z, float yaw, float scale, int flash,
@@ -351,6 +425,10 @@ void gen2_ac_draw(gen2_ac *g, float x, float y, float z, float yaw, float scale,
             if (C->loop) g->time = fmodf(g->time, C->length);
             else if (g->time > C->length) g->time = C->length;
         }
+    }
+    for (int side = 0; side < 2; ++side) {   /* about a quarter second to fold or unfold */
+        const float to = (g->back_ready >> side) & 1 ? 0.0f : 1.0f, step = dt * 4.0f;
+        g->fold[side] = g->fold[side] < to ? SDL_min(to, g->fold[side] + step) : SDL_max(to, g->fold[side] - step);
     }
     pose(g);
     const float s = sinf(yaw), c = cosf(yaw), k = GEN2_UNIT * scale;
@@ -407,6 +485,8 @@ static int motion_of_state(const acr_gen2_ac *ac) {
     case ACR_GEN2_ST_LAND:       return 38;
     case ACR_GEN2_ST_HARD_LAND:  return 51;
     case ACR_GEN2_ST_OVERBOOST:  return d == ACR_GEN2_DIR_L ? 64 : d == ACR_GEN2_DIR_R ? 65 : 63;
+    case ACR_GEN2_ST_BLADE:                                  /* 49 / 66 ground, 50 / 67 air */
+    case ACR_GEN2_ST_AIR_BLADE:  return ac->blade_motion ? ac->blade_motion : 49;
     default:                     return 47;
     }
 }
@@ -471,9 +551,19 @@ static int gait_from_toml(const char *t, acr_gen2_gait *out) {
     return 1;
 }
 
+/* The blade's swing lengths (motions 49, 66, 50, 67): the swing's last part
+ * waits for them. */
+static void blade_frames(const gen2_ac *g, acr_gen2_gait *out) {
+    static const int k[4] = { 49, 66, 50, 67 };
+    for (int i = 0; i < 4; ++i) {
+        const int f = clip_frames(g, k[i]);
+        if (f > 0) out->blade_frames[i] = (uint8_t)SDL_min(f, 255);
+    }
+}
+
 int gen2_ac_gait(const gen2_ac *g, acr_gen2_gait *out) {
     if (!g) return 0;
-    if (gait_from_toml(g->gait_toml, out)) return 1;
+    if (gait_from_toml(g->gait_toml, out)) { blade_frames(g, out); return 1; }
     /* Older imports: clip lengths only, B 453's distances. */
     acr_gen2_gait t = *out;
     for (int d = 0; d < 8; ++d) {
@@ -486,6 +576,7 @@ int gen2_ac_gait(const gen2_ac *g, acr_gen2_gait *out) {
     if ((f = clip_frames(g, 35)) > 0) t.crouch_frames = (uint8_t)f;
     if ((f = clip_frames(g, 38)) > 0) t.land_frames = (uint8_t)f;
     if ((f = clip_frames(g, 51)) > 0) t.hard_land_frames = (uint8_t)f;
+    blade_frames(g, &t);
     *out = t;
     return 1;
 }
@@ -497,6 +588,8 @@ void gen2_ac_status(const gen2_ac *g, char *out, int size) {
                  C ? (double)C->length : 0.0, g->nclip, g->forced ? "LOCKED" : g->driven ? "BY STATE" : "AUTO");
     for (char *q = out; *q; ++q) if (*q >= 'a' && *q <= 'z') *q = (char)(*q - 32);
 }
+
+void gen2_ac_back_ready(gen2_ac *g, int sides) { if (g) g->back_ready = sides; }
 
 const char *gen2_ac_build_text(const gen2_ac *g) { return g ? g->build_toml : NULL; }
 const char *gen2_ac_ai_text(const gen2_ac *g) { return g ? g->ai_toml : NULL; }

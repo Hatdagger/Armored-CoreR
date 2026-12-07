@@ -38,6 +38,7 @@ typedef struct acr_gen2_link {
     int32_t last_x, last_y, last_z;   /* where the link last put the Gen 1 AC */
     uint8_t synced;
     uint8_t ob_pending;     /* overboost pressed, not yet given to an AC2 frame */
+    uint8_t blade_pending;  /* blade pressed, not yet given to an AC2 frame */
     int32_t frames;         /* AC2 frames run since the last sync */
 } acr_gen2_link;
 
@@ -75,6 +76,18 @@ void acr_gen2_link_step(acr_gen2_link *l, acr_gen1_ac *g1, const acr_gen2_input 
 #define ACR_GEN2_AI_OB_FAR  250.0f
 #define ACR_GEN2_AI_OB_NEAR 100.0f
 int acr_gen2_link_ai_overboost(const acr_gen2_link *l, float dist_m, int forward);
+
+/* The blade (gen2-movement.md, "The blade"). The battle owns the swing's
+ * hit; the AC2 body owns its movement: the wind-up, the lunge at 3 m a
+ * frame (648 km/h) and the air slash's flight at the target. So a swing
+ * starts in both or in neither: the caller asks blade_ready before letting
+ * the Gen 1 battle start one, then presses in->blade for the AC2 body on
+ * the step it started. in->target = the locked target (acr_gen2_link_target),
+ * NULL for none; it must live until acr_gen2_link_step returns. */
+int acr_gen2_link_blade_ready(const acr_gen2_link *l);
+#define ACR_GEN2_GEN1_HEIGHT_M (212.0f / ACR_GEN2_WORLD_PER_UNIT)   /* a Gen 1 AC, feet to top */
+#define ACR_GEN2_GEN1_RADIUS_M (100.0f / ACR_GEN2_WORLD_PER_UNIT)   /* its body (a two-legged hit cylinder) */
+void acr_gen2_link_target(acr_gen2_target *out, const acr_gen1_ac *g1);
 
 /* For the test HUD: speed in km/h as AC2's HUD shows it. */
 float acr_gen2_link_kmh(const acr_gen2_link *l);

@@ -131,6 +131,38 @@ int main(void)
         EXPECT(acr_gen2_link_ai_overboost(&l, 400.0f, 1));      /* low energy: put it out */
     }
 
+    {   /* [Gen2] the blade: the AC2 body lunges at a Gen 1 AC 30 m ahead and
+         * stops at its body, and the Gen 1 battle's own lunge shifting the
+         * Gen 1 AC during the swing is not taken for a teleport */
+        fresh(&l, &g1, 0);
+        acr_gen2_build b = acr_gen2_test_build;
+        b.has_blade = 1;
+        b.blade_cost = 2050;
+        b.blade_wait = 38;
+        acr_gen2_link_init(&l, &acr_gen2_tuning_ac2, &b, &acr_gen2_test_gait);
+        run(&l, &g1, none, 60, 2);
+        acr_gen1_ac foe;
+        memset(&foe, 0, sizeof foe);
+        foe.z = (int32_t)(30.0f * ACR_GEN2_SIM_PER_UNIT);   /* Gen 1 forward is +z */
+        acr_gen2_target t;
+        acr_gen2_link_target(&t, &foe);
+        EXPECT(acr_gen2_link_blade_ready(&l));
+        acr_gen2_input i = acr_gen2_link_input(&fwd, 0);
+        i.target = &t;
+        i.blade = 1;
+        acr_gen2_link_step(&l, &g1, &i, 60, NULL, 20000);
+        EXPECT(l.ac.state == ACR_GEN2_ST_BLADE);
+        i.blade = 0;
+        for (int k = 0; k < 40; ++k) {
+            g1.z += 5000;                                   /* the Gen 1 lunge's shift */
+            acr_gen2_link_step(&l, &g1, &i, 60, NULL, 20000);
+        }
+        const float gap = (float)(foe.z - g1.z) / ACR_GEN2_SIM_PER_UNIT;
+        EXPECT(l.ac.state == ACR_GEN2_ST_BLADE || l.ac.state == ACR_GEN2_ST_BLADE_END);
+        EXPECT(gap > ACR_GEN2_AC_RADIUS + t.radius - 0.01f && gap < 12.5f);   /* at its body, not through it */
+        EXPECT(!acr_gen2_link_blade_ready(&l));
+    }
+
     if (failures) { printf("%d failure(s)\n", failures); return 1; }
     printf("gen2 link: ok\n");
     return 0;

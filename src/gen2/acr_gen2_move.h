@@ -4,9 +4,11 @@
  * numbers and what is still unconfirmed are in docs/research/gen2-movement.md.
  *
  * What is here: standing, walking, turning, ground boost and its slide,
- * jumping, flying, landing, overboost and energy, for all four leg kinds, on
- * a ground plane the caller supplies. What is not: blade lunges, kneeling to
- * fire, hit reactions, walls (the battle and the stage own those).
+ * jumping, flying, landing, overboost, energy and the laser blade's swing
+ * (the ground lunge, the air slash's homing flight, the recovery), for all
+ * four leg kinds, on a ground plane the caller supplies. What is not:
+ * kneeling to fire, hit reactions, the blade's hit itself, walls (the
+ * battle and the stage own those).
  *
  * Axes are the game's: y points down (up is negative, the ground at
  * ground_y), an AC at yaw 0 faces -z, +x is its left. Units as in
@@ -30,6 +32,9 @@ enum {
     ACR_GEN2_ST_AIR = 8,
     ACR_GEN2_ST_LAND = 9,
     ACR_GEN2_ST_HARD_LAND = 10,
+    ACR_GEN2_ST_BLADE = 11,      /* ground swing: wind-up, lunge (0x13c708) */
+    ACR_GEN2_ST_BLADE_END = 12,  /* after a swing: 8 frames locked, back to standing by 40 (0x13cc30) */
+    ACR_GEN2_ST_AIR_BLADE = 13,  /* air slash: flies at the target (0x13cc90) */
     ACR_GEN2_ST_OVERBOOST = 16
 };
 
@@ -41,11 +46,21 @@ enum {
     ACR_GEN2_DIR_NONE = 8
 };
 
+/* What the AC has locked (unit +0x130), for the blade's homing. Game axes
+ * and units; position = the feet. */
+typedef struct acr_gen2_target {
+    float x, y, z;
+    float height;           /* its height (unit +0xc30 of an AC2 AC) */
+    float radius;           /* its body's radius (unit +0xc34 of an AC2 AC: 7) */
+} acr_gen2_target;
+
 typedef struct acr_gen2_input {
     uint8_t forward, back, left, right;   /* move and strafe */
     int8_t  turn;                         /* +1 / -1: the game's two turn buttons */
     uint8_t boost;                        /* booster button held */
     uint8_t overboost;                    /* overboost button pressed this frame */
+    uint8_t blade;                        /* left-arm (blade) button pressed this frame */
+    const acr_gen2_target *target;        /* the locked target, NULL none */
 } acr_gen2_input;
 
 /* What the AC's motion set (AC2 B 421-492) decides: two-legged ACs walk at
@@ -58,6 +73,7 @@ typedef struct acr_gen2_gait {
     uint8_t crouch_frames;          /* motion 35: jump take-off */
     uint8_t land_frames;            /* motion 38 */
     uint8_t hard_land_frames;       /* motion 51 */
+    uint8_t blade_frames[4];        /* motions 49, 66 (ground swing, second swing), 50, 67 (air) */
 } acr_gen2_gait;
 
 typedef struct acr_gen2_ac {
@@ -74,12 +90,27 @@ typedef struct acr_gen2_ac {
     int32_t dash_coast;     /* ground boost: frames since it was let go */
     int32_t ob_charge;      /* overboost: frames into the charge, 0 = not charging */
     float   speed_shown;    /* the HUD's smoothed speed (x 216 = km/h) */
+    int32_t blade_wait;     /* frames before the next swing may start (unit +0xc82) */
+    int32_t motion_frame;   /* frames into the swing's motion (unit +0xc48 -> +0x1bc) */
+    uint8_t blade_second;   /* this is the second swing of a pair (unit +0xd08) */
+    uint8_t blade_motion;   /* the swing's motion: 49, 66, 50 or 67 (unit +0xd0c) */
+    float   aim_prev[3];    /* the target's middle last frame: its velocity (unit +0x160) */
+    uint8_t aim_prev_ok;
     uint8_t events;         /* scratch: this frame's inputs may change the state */
     uint8_t changed;        /* scratch: the state or substate changed this frame */
 } acr_gen2_ac;
 
 #define ACR_GEN2_KMH_PER_SPEED 216.0f   /* HUD: speed x 60 x 60 x 60 x 10 / 1000, shown / 10 */
 #define ACR_GEN2_OB_CHARGE_FRAMES 90    /* overboost: button to ignition */
+#define ACR_GEN2_BLADE_SPD0 3.0f        /* the ground lunge's speed, every AC (compiled +0x480) */
+#define ACR_GEN2_BLADE_BRK  0.3f        /* its braking once let go (compiled +0x484) */
+#define ACR_GEN2_AC_RADIUS  7.0f        /* every AC2 AC's radius (unit +0xc34, 0x141568) */
+#define ACR_GEN2_AC_HEIGHT  10.2f       /* the test AC's height, metres (unit +0xc30 is per AC) */
+
+/* Can a swing start now (0x13fb38)? The blade's own rules: the AC has a
+ * blade, is not charging, has more energy than a swing costs, the last
+ * lunge's wait is over, and its state allows one. */
+int acr_gen2_blade_ready(const acr_gen2_ac *ac, const acr_gen2_stats *s);
 
 /* A full-energy AC standing at the origin. */
 void acr_gen2_move_init(acr_gen2_ac *ac, const acr_gen2_stats *s);

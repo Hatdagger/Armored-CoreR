@@ -67,6 +67,14 @@ blade_part = -1
 back_l_part = -1
 back_r_part = -1
 
+# The blade: the ground swing lunges on frame blade_lunge_frame (arms w15), the air slash's
+# hits start on blade_air_frame (arms w18); a swing costs blade_cost energy (blade w8) and
+# the next can't start for blade_wait frames after a lunge (blade w10)
+blade_lunge_frame = 6
+blade_air_frame = 6
+blade_cost = 0
+blade_wait = 0
+
 scale = 83.5      # AC2 units (metres) -> Gen 1 model units, the same for every Gen 2 AC
 height = 848     # model units, feet to top (Gen 1 world = a quarter)
 triangles = 2825

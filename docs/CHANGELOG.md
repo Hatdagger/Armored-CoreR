@@ -17,6 +17,76 @@ move" and "Enemy MTs are also really strong and have have heavy impact".
 
 **Way back.** `git revert -m 1 <this PR's merge commit>`; or set `enemy_damage` / `enemy_impact` back to 100 in
 `data/missions/acr/c1-warehouse-raid.toml`.
+## 2026-12-07: [Gen2] Gen 2 opponents lunge with the blade by AC2's rules
+
+**Why.** Shared-engine work in the Gen 2 roadmap: the blade's lunge. A Gen 2 AI opponent's swing moved the Gen 1
+way (the Gen 1 lunge dragged the AC2 body along, re-syncing it every step), not AC2's.
+
+**Now (Gen 2 builds only, `ACR_GEN2`).**
+- The AC2 body does the swing (`acr_gen2_move.c`, states 11-13, read from SLUS_200.14; `gen2-movement.md`, "The
+  blade"): a wind-up to the arms' own lunge frame, then straight ahead at 3 m a frame (648 km/h), braking from
+  motion frame 10 unless forward is held, dead stop on frame 19, the recovery (8 frames locked). It turns to a locked
+  target at its top turn speed. The air slash flies at where the target will be, at up to the air top speed, and
+  drops or climbs to its height.
+- AC2's rules decide whether a swing starts (energy above the blade's cost, the wait after a lunge, the state); the
+  Gen 1 battle swings with it and still owns the hit. The lunge stops at the target's body.
+- acr-import writes each AC's swing timing (arms w15, w18) and its blade's cost and wait (w8, w10) into
+  `build.toml`. Older imports: frame 7 and no AC2 cost or wait.
+- The Gen 2 model plays its swing motions (49, 50).
+- Normal builds: no change.
+- Checked: build and ctest (51) with `ACR_GEN2` on; new blade tests in `gen2_move` and `gen2_link`; acr-import on the
+  AC2 split files. Not play-tested.
+
+**Way back.** Revert this PR.
+
+## 2026-12-07: [Gen2] Finished AC2 opponents: every leg type, weapon arms, shields, cannon fold, Stoic (roadmap step 2, part 3)
+
+**Why.** The rest of roadmap step 2: the AC2 opponents on non-two-legged legs stood still, ten Ravens' weapon arms
+didn't fire, shields and cannon folding were missing, and rank 13 wasn't built.
+
+**Now (Gen 2 builds only, `ACR_GEN2`).**
+- Motion fix for every Gen 2 AC: a motion key's second word is the frames to the next key, not its frame, so every
+  clip stopped after two keys. Walks, boosts and turns now play in full.
+- Heavy reverse joint, four-legged, caterpillar and hover legs are animated (their node maps and leg parents) and
+  stand on the floor.
+- Weapon arms (EAW-MG-03, EAW-BZD, EAW-DC10, ZAW-XP/T9, ZAW-SPLASH, ZAW-LC/NPM, EAW-H801, EAW-S604) are their right
+  B models (365-373, by texture) and fire their own AC2 gun as a Gen 1 weapon arm (`parts/arms/gen2-ai`,
+  `arms_part`).
+- Rank 13 Stoic is built (its arms are B 373): all 57 Ravens.
+- Shields are drawn on the left arm (they don't block yet).
+- Back cannons fold their barrel up unless they are the picked weapon (a stand-in: AC2's own fold isn't decoded).
+- Normal builds: no change.
+- Checked: build and ctest with `ACR_GEN2` on and off; acr-import on the AC2 split files (57 Ravens, every leg type's
+  clips), poses drawn from ac.glb.
+
+**Way back.** Revert this PR and re-import. Older imports keep working (no `arms_part` / fold lines: no change).
+
+## 2026-12-07: [Gen2] Armored Core 2's arena: climb AC2's ladder with your Gen 1 AC (roadmap step 4)
+
+**Why.** Roadmap step 4: the AC2 rank ladder climbed by a Gen 1 player, with challenges, rewards and menus, on ACR's
+Master of Arena arena flow.
+
+**Now (Gen 2 builds only, `ACR_GEN2`).**
+- A new arena, AC2 ARENA: GARAGE > AC2 ARENA, or the last row of the ARENA list. Your garage AC starts at rank 50
+  and climbs AC2's ladder of Ravens (ranks 1-49), with the ladder, profile, challenge window, VS screen and result
+  screen the other arenas use. The Raven is drawn and fights as GEN 2 TEST's opponent does (AC2 movement, energy,
+  AP, heat, its own weapons), flown by its own pilot. Stages: the eight AC2 arenas in the challenge window.
+- AC2's own rules, read from the game's code (docs/research/gen2-arena.md "The ladder"): only the Raven just above
+  you can be challenged; a win swaps your two places; a Raven you beat can't be fought again; the first win pays
+  his prize x 100 credits into your garage. No prize parts (none on the USA disc).
+- Rank 13 (Stoic) isn't built by acr-import yet: he is kept out of the list and rank 12 is next from 14.
+- acr-import: the rank table is read the right way round (row = Raven, value = starting rank). Six Ravens were in
+  each other's ACs (17/22, 24/35, 30/34): Higher Force now flies Bipolar at rank 17, Super Sonic Laser Blade at 22,
+  and so on. Re-import the Armored Core 2 disc to get it.
+- AC2 Ravens' emblems (emblem.png) show on the VS screen and, once beaten, in EMBLEM's WON tab.
+- One player only for now: split screen and online refuse AC2 ARENA challenges with a message.
+- Normal builds: no change (the arena list and saves are the same; `ACR_GEN1_ARENA_COUNT` is 11, the AC2 arena has
+  no opponents there).
+- Checked: build and ctest with `ACR_GEN2` on and off (new `test_ac2_arena` in gen1_arena, gen2_arena updated);
+  acr-import on the AC2 split files: 56 Ravens at their right starting ranks.
+
+**Way back.** Revert this PR. Saves keep working: an arena.toml with the AC2 arena in it reads in older builds
+(arena 10 is skipped).
 
 ## 2026-12-07: Our own missions from mission files; first one, C1 Warehouse Raid
 
@@ -38,7 +108,6 @@ https://claude.ai/artifact/65oXLXQFiSHTCebPwTicx5 (owner picked "Standard varian
 
 **Way back.** `git revert -m 1 <this PR's merge commit>` removes it all. To hide only the missions, delete the files
 in `data/missions/acr/`.
-
 ## 2026-12-07: Meteorite mission: the meteor falls, the crater forms, Regulon stays on the map
 
 **Why.** Owner played Recover Meteorite (MoA mission 4): "the meteor never falls or creates a crater and enemy AC
@@ -910,7 +979,6 @@ shown with the disc's own font (a later step).
 
 **Way back.** Revert the PR. US imports never read `acr_moa_region`'s JP row; deleting `region.txt` from an import
 makes refreshes treat it as US.
-
 
 ## 2026-12-04: Champion Arena's prize SP-ABS_Re is handed over
 
