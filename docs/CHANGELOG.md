@@ -2,6 +2,20 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-07: Human PLUS blade waves start at the blade arm (rules 43)
+
+**Why.** Owner's play-test: "sword beam seems to hit offset to the right and not center ahead".
+
+**Now.** The waves started at the *selected weapon's* muzzle (`muzzle_at`), so with a right-hand gun selected they
+flew off to the right of the AC. The disc starts them at the blade line's base (ACG1PLUS `mapping/blade.md` 7: point A,
+pb +0x38) and flies them flat along the facing. New fighter field `blade_at` (the left arm's hand on the standing
+model, `fighter_blade` in `main.c`, 8-unit grid so online PCs agree; the match hash takes it); `wave_origin` in
+`acr_gen1_battle.c` uses it, or the AC's middle when no model is loaded. So a wave now runs straight ahead from the
+blade arm, slightly left of centre, as on the disc. Mouse aim plays no part (the wave follows the facing).
+`ACR_REPLAY_RULES` 43 (older replays don't play on this build). Test: `test_gen1_battle` "wave starts at the blade arm".
+
+**Way back.** `git revert -m 1 <this PR's merge commit>` (rules go back to 42).
+
 ## 2026-12-07: Keyboard and mouse controls (mouse aim, WASD strafe)
 
 **Why.** Owner: "lets add keyboard and mouse controls so I can test on pc", then "space should be boost, click for
