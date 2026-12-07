@@ -14,7 +14,7 @@ shape in place of the round one.
   round ones.
 - Checked: ctest 49/49; headless Green Silo, the outline on the floor.
 
-**Way back.** Revert the PR (`git revert -m 1 <merge commit>`). The row goes away; the `shadows` line in
+**Way back.** Revert the PR (merge commit 46547aa, PR #323: `git revert -m 1 46547aa`). The row goes away; the `shadows` line in
 settings.toml is ignored by older builds. No save, online or rules change.
 ## 2026-12-07: GLOW (graphics upgrade 3 of 4)
 
