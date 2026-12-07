@@ -196,6 +196,7 @@ jobs:
   # beside the normal app and is published on android-gen2-latest, never on
   # android-latest or a numbered release.
   android:
+    name: android (${{ matrix.variant }})
     needs: community
     strategy:
       fail-fast: false
