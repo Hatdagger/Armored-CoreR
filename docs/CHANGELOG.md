@@ -24,7 +24,7 @@ anti-aliasing switch and a frame rate cap.
   screen and hub at 480P drawn right; 640x480 settings page fits; FRAME RATE 30 and 60 cap on the timer path.
   The swap-interval path (60 on a 120 Hz screen, 30 on 60 Hz) can't run headless: check on the Retroid / tablet.
 
-**Way back.** Revert the PR (`git revert -m 1 <merge commit>`). The three rows go away; settings.toml lines for
+**Way back.** Revert the PR (merge commit 2ec1738, PR #319: `git revert -m 1 2ec1738`). The three rows go away; settings.toml lines for
 them are ignored by older builds. No save, online or rules change.
 ## 2026-12-06: AI pilot play-test fixes (stage 5): 1v1 only, ranker stages, SPAR / SUBMIT / challenge text
 
