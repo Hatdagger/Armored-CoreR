@@ -136,7 +136,8 @@ up / down picks R, G or B, left / right changes it (LB / RB by 2),
 Y / Tab the next colour, A keeps, B cancels.
 
 **SYSTEM > SETTINGS > VIDEO** (fullscreen, window size, fight HUD 4:3 /
-wide, smooth or stepped animation) and **AUDIO** (fight and menu sound
+wide, smooth or stepped animation, and for speed: 3D RESOLUTION, ANTI-ALIASING and
+FRAME RATE, see [PERFORMANCE](PERFORMANCE.md)) and **AUDIO** (fight and menu sound
 volume) are saved in `settings.toml` beside the save.
 
 | Action | Controller | Keyboard |

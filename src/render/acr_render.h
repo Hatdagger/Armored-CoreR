@@ -84,6 +84,19 @@ void  acr_hud_sprite_turned(uint32_t texture, int tex_w, int tex_h, float u, flo
  * up close with mipmaps further off (no shimmer in the distance). */
 uint32_t acr_render_texture(const uint8_t *rgba, int w, int h, int nearest);
 
+/* 3D RESOLUTION (2026-12-07): acr_render_view3d_scaled draws like
+ * acr_render_view3d, but when max_h (acr_render_set_scale; 0 = off) is
+ * smaller than the view's height, into a picture max_h pixels high that is
+ * stretched over the view once the 3D is done (at the next acr_render_hud,
+ * view3d, begin, read, pane save or acr_render_flush). For the big views
+ * only (a fight, the hangar): the picture starts as acr_render_begin's
+ * colour, so whatever was drawn under the view first is covered. Without
+ * framebuffer support in the driver it is plain acr_render_view3d. Call
+ * acr_render_flush before showing the frame. */
+void acr_render_set_scale(int max_h);
+void acr_render_view3d_scaled(int x, int y, int w, int h, const float proj[16], const float view[16], const acr_fog *fog);
+void acr_render_flush(void);
+
 /* Read the frame back (RGBA, bottom row first), for tests and screenshots. */
 void acr_render_read(int w, int h, uint8_t *rgba);
 
