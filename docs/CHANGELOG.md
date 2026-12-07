@@ -21,7 +21,7 @@ the close-ups; and the close-ups should show the opponent's AC first, then the p
   on all 13), and the plate order on Ocean
   Platform. Not checked on a real screen.
 
-**Way back.** Revert the PR (`git revert -m 1 <merge>`; the merge commit is noted below once merged). Only
+**Way back.** Revert the PR (merge commit e56e46b, PR #335: `git revert -m 1 e56e46b`). Only
 fight_intro.c/.h and the intro placement in main.c change; fight rules, replays and online are untouched.
 
 ## 2026-12-07: Pre-fight intro (FIGHT INTRO)
