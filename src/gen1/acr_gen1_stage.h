@@ -200,6 +200,16 @@ int acr_gen1_stage_floor_probe(const acr_gen1_stage *s, const int32_t pos[3], in
 int acr_gen1_stage_floor_probe_area(const acr_gen1_stage *s, const int32_t pos[3], int32_t half, int32_t height,
                                     uint8_t mask, int32_t *floor_y, int *area);
 
+/* The water at the AC (the game's AC +0x2E, VS 0x80074B44 / MoA
+ * 0x8007C964; ACG1PLUS mapping/ambient-sound.md 3): the highest "flag 1"
+ * (class bit 0) surface in the same columns, from the top of the AC to
+ * 4,096 below the feet. ACs pass through it (ACR_GEN1_STAGE_AC_MASK), so
+ * the AC is in the water when *water_y lies between its top and its feet.
+ * 0 when none (the game's 0x7FFF). Used only for effects (GRAPHICS >
+ * LANDING DUST's splash). */
+int acr_gen1_stage_water_probe(const acr_gen1_stage *s, const int32_t pos[3], int32_t half, int32_t height,
+                               int32_t *water_y);
+
 /* The out-of-area bits for an AC at (x, y, z): bit k set while inside a
  * box with bit k (player block +0x08). */
 uint8_t acr_gen1_stage_area_bits(const acr_gen1_stage *s, int32_t x, int32_t y, int32_t z);

@@ -6432,6 +6432,9 @@ int main(int argc, char **argv) {
             /* ACR_HOLD_MOVE_AT=8000: move, turn and strafe only from 8 s after start (rise first, then fly) */
             const char *mv_at_ = SDL_getenv("ACR_HOLD_MOVE_AT");
             if (mv_at_ && SDL_GetTicks() < (Uint64)SDL_atoi(mv_at_)) v[0] = v[1] = v[2] = 0;
+            /* ACR_HOLD_BOOST_AT=4000: the booster only from 4 s after start (walk first: a ground boost) */
+            const char *bo_at_ = SDL_getenv("ACR_HOLD_BOOST_AT");
+            if (bo_at_ && SDL_GetTicks() < (Uint64)SDL_atoi(bo_at_)) v[3] = 0;
             in2[fl_].move = (int8_t)v[0]; in2[fl_].turn = (int8_t)v[1]; in2[fl_].strafe = (int8_t)v[2];
             in2[fl_].boost = (uint8_t)v[3];
             hold_fire = v[4] == 2 ? (int)((SDL_GetTicks() / 400) & 1) : v[4];   /* 2: press and release, 0.4 s each */
@@ -7291,6 +7294,8 @@ int main(int argc, char **argv) {
         fx_set_glow(g_settings.glow);   /* GRAPHICS > GLOW */
         fx_set_ac_shadows(g_settings.shadows);   /* GRAPHICS > SHADOWS: no round ones under the ACs */
         fx_set_contrails(g_settings.contrails && g_stage_on && demo_stage_blue_sky(&g_stage));   /* GRAPHICS > CONTRAILS */
+        fx_set_landing_dust(g_settings.landing_dust);                                            /* GRAPHICS > LANDING DUST */
+        fx_set_boost_dust(g_settings.boost_dust);                                                /* GRAPHICS > BOOST DUST */
         fx_draw(&battle, sky_eye, cam_fwd);   /* shots, flashes, smoke, blasts */
 
         /* HUD, on a 480-high grid as wide as this view's shape. */

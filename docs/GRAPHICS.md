@@ -16,7 +16,11 @@ Survey and ranking: owner approved four upgrades on 2026-12-07, built in this or
 
 | CONTRAILS | OFF (standard), ON | Under an open blue sky, an AC boosting high and fast leaves thin white trails from its nozzles, like a plane's, that widen and fade. Not on the disc. Added 2026-12-07 on the owner's ask. | A few see-through strips an AC while it flies: small; nothing on other stages |
 
-`settings.toml`: `ac_lighting` (0/1), `flash_lights` (0/1), `glow` (0/1), `shadows` (0/1), `contrails` (0/1).
+| LANDING DUST | OFF (standard), ON | A ring of dust where an AC lands, bigger the harder it lands; in water a splash at the surface (white burst, drops and spray). Not on the disc. Added 2026-12-07 on the owner's ask. | 6-16 soft puffs (and up to 26 drops in water) a landing: small |
+| BOOST DUST | OFF (standard), ON | Dust kicked up behind an AC boosting along the ground (spray in water), and sparks from its feet while it skids to a stop after a two-legged ground boost. Not on the disc. Added 2026-12-07. | About 30 soft puffs an AC while it ground-boosts: small, some extra filling on tablets |
+
+`settings.toml`: `ac_lighting` (0/1), `flash_lights` (0/1), `glow` (0/1), `shadows` (0/1), `contrails` (0/1),
+`landing_dust` (0/1), `boost_dust` (0/1).
 
 ## AC LIGHTING
 
@@ -142,3 +146,36 @@ from a still camera (`ACR_CAM_AT="2200,1800,-6500"`), row on and off; and from t
 the line is mostly behind the AC (a faint band to its side when turning).
 
 **Way back.** See docs/CHANGELOG.md, 2026-12-07 "CONTRAILS".
+
+## LANDING DUST and BOOST DUST
+
+**Not on the disc**: additions (owner, 2026-12-07: landing dust, "the same for landing in water changing
+material to water"; ground-boost dust, which they thought the game had). What the disc has, and stays as it
+was with both rows off: two dust puffs when a boost lights on the ground (`fx.c` `boost_ignite`).
+
+**Water.** The stage's own: "flag 1" collision floors (class bit 0 of the polygon's second corner word), the
+surface the game keeps as the AC's water height (AC +0x2E, VS 0x80074B44, MoA 0x8007C964; ACG1PLUS
+mapping/ambient-sound.md 3 and stages.md 5a). ACs pass through it (`ACR_GEN1_STAGE_AC_MASK`).
+`acr_gen1_stage_water_probe` finds the highest one in the AC's columns; the AC is in water when it lies
+between the AC's feet and the top of its 212-high body. In the Master of Arena import that is the sea round
+Ocean Platform (39, about 60 deep where the ACs start), and also a 25-deep layer on Snow Bunkers (32), where
+the disc's own footsteps splash too, so the splash there reads as snow. Effects only: the fight is untouched.
+
+**LANDING DUST.** When an AC goes from the air to the ground (`fx.c` `ground_fx`): `hard` = the fall speed at
+touchdown over the game's hard-landing speed (4,481), held to 0.3-1.6. Dry: 6 + 6 x hard soft puffs in a ring
+at the feet, drifting out, 110-190 across, 0.7-1.1 s. Water: the same ring as white-blue spray at the surface,
+10 + 10 x hard drops thrown up that fall back (the only effect parts with gravity), and a white burst.
+
+**BOOST DUST.** While an AC boosts on the ground at 12+ units a tick, or slides to a stop after a two-legged
+ground boost (`ACR_GEN1_GB_SLIDE`, 6+ units a tick): two puffs a tick (45 ms) behind the feet, spread across
+and in height, left behind (spray and the odd drop in water). While sliding on dry ground, sparks off both
+feet every 30 ms, thrown forward and up, falling.
+
+**Puffs.** A soft round cloud made at load (`SH_PUFF`, `puff_texture`): the disc's smoke picture (fx-12) is a
+tall band meant for columns and showed as hard squares when used for puffs.
+
+**Checked.** Headless, still camera (`ACR_CAM_AT`): Green Silo jump and landing (`ACR_HOLD="0,0,0,1"
+ACR_HOLD_FOR=3800`), ground boost and slide (`ACR_HOLD="1,0,0,1" ACR_HOLD_BOOST_AT=5000 ACR_HOLD_FOR=5600`,
+new aid: the booster only from that many ms); Ocean Platform jump and splash. Not yet seen on a real screen.
+
+**Way back.** See docs/CHANGELOG.md, 2026-12-07 "LANDING DUST and BOOST DUST".
