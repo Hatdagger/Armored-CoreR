@@ -62,6 +62,10 @@ generator_calorific = 3760  # generator w10
 
 # Its right-arm weapon as a Gen 1 hand part (parts/hand/gen2*, acr-import)
 hand_part = 40
+# Its laser blade and back units as Gen 1 parts (parts/blade|back/gen2-ai); -1 none
+blade_part = -1
+back_l_part = -1
+back_r_part = -1
 
 scale = 83.5      # AC2 units (metres) -> Gen 1 model units, the same for every Gen 2 AC
 height = 848     # model units, feet to top (Gen 1 world = a quarter)

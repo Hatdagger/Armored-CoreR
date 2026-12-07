@@ -106,17 +106,21 @@ model from the B block (k-th package = k-th model), the numbers from the
 package records. Folders `gen2/ac2/acs/NN-<name>/`, listed with the test AC
 in `gen2/ac2/acs.toml`. `build.toml` now holds every number the compile
 (`acr_gen2_compile.h`) and the body (`acr_gen2_body.h`) read, and the Gen 1
-hand part of the right-arm weapon; `src/gen2/acr_gen2_acfile.c` reads it.
+Gen 1 parts of its weapons (hand_part, blade_part, back_l_part,
+back_r_part); `src/gen2/acr_gen2_acfile.c` reads it.
 
-| Folder | Head, core, arms, legs | Booster, FCS, generator, radiator | Weapon |
+| Folder | Head, core, arms, legs | Booster, FCS, generator, radiator | Weapons (right, left, back L, back R) |
 |---|---|---|---|
 | test-ac | ZHD-GE/OHR, ZCX-F/ROOK, ZAN-414/SLA, ELN-STVM | EBT-GE, DOX-105, HOY-B999, RBG-CM6 | ZWG-RF/37 |
-| 01-light-mg | ZHD-2000/SV, ECL-ONE, ZAN-303/S, ZLN-EK1/SRRT | ZBT-H4/T, DOX-ALM, GR-XR/15000, RPS-MER/SA | ZWG-AR/K |
-| 02-sniper | ZHD-MO/EGRET, ZCL-XA/2, EAN-02-BG, ZLN-XA1/FA | EBT-V55, VERTEX-124/EE, GPS-VA, RBG-CM6 | ZWG-SRF/8 |
-| 03-heavy-bazooka | EHD-GN-92, ZCH-GR/1, ZAN-707/E, ZLN-2A/GR | ZBT-Z1/ARTERE, DOX-125, HOY-B1000, RRX-COT-1000 | ZWG-BZ/S55 |
-| 04-plasma | ZHD-8008/S, ECM-XR00, EAN-CEX, ELN-2002AT | ZBT-GEX/3000, LODD-BLAZER, GPS-BVX/10, RPS-MER/A3 | ZWG-HC-IR/K99 |
-| 05-reverse-joint | ZHD-06/RW, ZCX-F/ROOK, ZAN-616/AUR, ZLB-3322/OP | EBT-GE2100, DOX-PG2, GR-XR/SEED, RPS-MB/MKD | ZWG-XP/400 |
-| 06-karasawa | EHD-NIGHTEYE, ECH-D4, EAN-MWZ, ZLN-9001/A | EBT-GR4300, LODD-8, HOY-BV2500, RRX-COT-1550 | KARASAWA-MK2 |
+| 01-light-mg | ZHD-2000/SV, ECL-ONE, ZAN-303/S, ZLN-EK1/SRRT | ZBT-H4/T, DOX-ALM, GR-XR/15000, RPS-MER/SA | ZWG-AR/K, ELS-2772, EWM-S612, - |
+| 02-sniper | ZHD-MO/EGRET, ZCL-XA/2, EAN-02-BG, ZLN-XA1/FA | EBT-V55, VERTEX-124/EE, GPS-VA, RBG-CM6 | ZWG-SRF/8, -, ZWR-S/60, ZWR-S/60 |
+| 03-heavy-bazooka | EHD-GN-92, ZCH-GR/1, ZAN-707/E, ZLN-2A/GR | ZBT-Z1/ARTERE, DOX-125, HOY-B1000, RRX-COT-1000 | ZWG-BZ/S55, -, -, EWC-GN44-AC |
+| 04-plasma | ZHD-8008/S, ECM-XR00, EAN-CEX, ELN-2002AT | ZBT-GEX/3000, LODD-BLAZER, GPS-BVX/10, RPS-MER/A3 | ZWG-HC-IR/K99, ELS-3443, EWM-S602, - |
+| 05-reverse-joint | ZHD-06/RW, ZCX-F/ROOK, ZAN-616/AUR, ZLB-3322/OP | EBT-GE2100, DOX-PG2, GR-XR/SEED, RPS-MB/MKD | ZWG-XP/400, ZLS-400/SL, ZWM-LD2/1DA x2 |
+| 06-karasawa | EHD-NIGHTEYE, ECH-D4, EAN-MWZ, ZLN-9001/A | EBT-GR4300, LODD-8, HOY-BV2500, RRX-COT-1550 | KARASAWA-MK2, ZLS-T/100, ZWM-M24/1MU, EWM-S602 |
+
+Each AC is under AC2's weight limit (everything but the legs against the
+legs' limit) and its generator's output.
 
 These are not AC2's arena Ravens (roadmap step 3 reads those off the disc).
 Only two-legged ACs whose motion sets are mapped: humanoid light, mid and
@@ -126,9 +130,28 @@ leg back piece, unused), so the biped node map covers them. Heavy reverse
 joint (34 nodes), four legs (36), caterpillar (30) and hover (36) still
 need mapping.
 
-Open: AC2 has 16 booster models (B 310-325, sizes in pairs) for 7 boosters
-(F 3500-3506); which is which is not known, so every AC wears B 310. The
-compile still uses each AC's own booster numbers.
+Boosters (2026-12-07): B 310-325 hold seven different models, some stored
+more than once (310-314 are one model, then 315/316, 317/318, 319/320,
+321/322, 323/324 are pairs, 325 is alone): seven models for the seven
+boosters (F 3500-3506). No record names a booster's model, so they are
+matched in order (EBT-GE 310, EBT-GE2100 315, ZBT-H4/T 317, EBT-V55 319,
+ZBT-Z1/ARTERE 321, ZBT-GEX/3000 323, EBT-GR4300 325). A best guess, to check
+against AC2's garage; boosters are still untextured.
+
+Left-arm parts: F 3730-3734 are the five laser blades (ELS-2772, ELS-3443,
+ZLS-400/SL, ZLS-T/100, LS-MOONLIGHT) = B 561-565 (ELS-2772 and ELS-3443 share
+a model), F 3735-3738 the shields = B 566-569. Blade record words (from
++114): w0 weight, w1 drain, w8 energy a swing, w12 attack. A blade sits on
+the arms' last mesh on +x (the left hand). Shields are not used yet.
+
+Back units: F 3620-3651 = B 601-632 (the left-side model) and F 3660-3691 =
+B 681-712 (the same unit for the right side). Weapon rows 64-81 and 82-87
+(the EWX/ZWX ones); 3638-3644 are magazines and radars, 3651 the stealth unit.
+They are stored at 0, barrels forward. On the AC they go on the core's two
+back mount markers (core mesh 0's markers off the centre line, +x the left),
+as stored: how AC2 folds a cannon when it is not in use is not decoded (the
+motion set's nodes 10 / 11 are static 50-degree mounts that put the barrels
+through the body, so they are not used).
 
 The right-arm weapons (all 25, F 3700-3724 = B 501-525) are written as Gen 1
 hand parts at 40 + k with AC2's numbers; their shots borrow the look of the

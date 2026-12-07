@@ -417,7 +417,8 @@ typedef struct ac2_range { const char *kind; uint16_t first, last, f; } ac2_rang
 static const ac2_range k_ranges[] = {
     { "core", 301, 306, 3420 }, { "booster", 310, 325, 0 }, { "head", 332, 342, 3400 }, { "head", 351, 351, 3411 },
     { "arms", 352, 373, 3430 }, { "legs", 381, 411, 3460 }, { "weapon-r", 501, 525, 3700 },
-    { "weapon-l", 561, 569, 3730 }, { "back", 601, 632, 3620 }, { "extension", 761, 768, 3600 },
+    { "weapon-l", 561, 569, 3730 }, { "back", 601, 632, 3620 }, { "back", 681, 712, 3660 },
+    { "extension", 761, 768, 3600 },
 };
 
 static uint32_t f_of(uint32_t id) {
@@ -1136,6 +1137,164 @@ static int export_hand_weapons(ac2_src *a, const char *out_dir, acr_ac2_tri *tri
     return ok;
 }
 
+/* ---- back units and blades as Gen 1 parts (Gen 2 AI opponents, roadmap step 2) ----
+ * AC2's back weapons (F 3620-3651) and laser blades (F 3730-3734) as hidden
+ * Gen 1 parts in parts/back/gen2-ai and parts/blade/gen2-ai, so a Gen 2
+ * opponent fires and swings them with the Gen 1 battle code. AC2's own
+ * numbers (attack, ammo, reload, range, heat, blade energy); how they fly,
+ * lock and look is a Gen 1 part's of the same kind (behave_as: every line of
+ * that part the file doesn't set itself, demo_data.c). No Gen 1 model is
+ * written: the opponent is drawn as its AC2 model (ac.glb carries them). */
+#define AC2_REC_WORDS 32
+#define GEN2_BACK_FIRST_F  3620
+#define GEN2_BACK_COUNT    32
+#define GEN2_BACK_INDEX0   80    /* past Master of Arena's 60 back parts */
+#define GEN2_BACK_R_F      3660  /* the right-side model's package: F 3660 + k for F 3620 + k */
+#define GEN2_BLADE_FIRST_F 3730
+#define GEN2_BLADE_COUNT   5
+#define GEN2_BLADE_INDEX0  10    /* past Master of Arena's 6 blades */
+
+static const struct { const char *type, *as; } k_gen2_back_as[] = {
+    { "SMALL MISSILE", "WM-S40/1" }, { "MULTI MISSILE", "WM-X201" }, { "VERTICAL MISSILE", "WM-MVG404" },
+    { "MIDDLE MISSILE", "WM-MVG404" }, { "DUAL MISSILE", "WM-P4001" }, { "LARGE MISSILE", "WM-L201" }, { "PURSUIT MISSILE", "WM-MVG404" },
+    { "SMALL ROCKET", "WR-S50" }, { "TRIPLE ROCKET", "WR-M50" }, { "LARGE ROCKET", "WR-L24" },
+    { "ECM ROCKET", "WR-RS7" }, { "CHAIN GUN", "WC-CN35" }, { "LASER CANNON", "WC-01QL" },
+    { "GRENADE LAUNCHER", "WC-GN230" }, { "PLASMA CANNON", "WC-XC8000" }, { "LINEAR GUN", "WC-LN350" },
+    { "PULSE CANNON", "WC-XP4000" },
+};
+
+/* The B model of a blade's package: the five blades (F 3730-3734) are
+ * B 561-565, k-th to k-th (the shields, F 3735-3738, are 566-569; ELS-2772
+ * and ELS-3443 share one model). */
+static uint32_t blade_b_of(uint32_t f) {
+    return f >= GEN2_BLADE_FIRST_F && f < GEN2_BLADE_FIRST_F + GEN2_BLADE_COUNT ? 561 + (f - GEN2_BLADE_FIRST_F) : 0;
+}
+
+static int gen2_back_index(uint32_t f) { return GEN2_BACK_INDEX0 + (int)(f - GEN2_BACK_FIRST_F); }
+static int gen2_blade_index(uint32_t f) { return GEN2_BLADE_INDEX0 + (int)(f - GEN2_BLADE_FIRST_F); }
+
+static FILE *open_gen2_part(const char *out_dir, const char *cat, int index, const char *name) {
+    char dir[AC2_PATH], path[AC2_PATH], slug[40];
+    snprintf(dir, sizeof dir, "%s/parts/%s/gen2-ai", out_dir, cat);
+    if (!make_dirs(dir)) return NULL;
+    name_slug(name, slug, sizeof slug);
+    snprintf(path, sizeof path, "%s/%03d-%s.toml", dir, index, slug);
+    return fopen(path, "wb");
+}
+
+/* One back unit; 1 when written or not a weapon (skipped), 0 on a write error. */
+static int export_back_weapon(ac2_src *a, uint32_t f_id, const uint8_t *f10, size_t f10_n, const char *out_dir) {
+    size_t pn = 0;
+    uint8_t *pkg = src_read(a, f_id, &pn);
+    const uint8_t *r = pkg ? join_record(pkg, pn) : NULL;
+    if (!r) { free(pkg); return 1; }
+    char name[24], type[24];
+    rec_text(r, 18, name);
+    rec_text(r + 18, 18, type);
+    const uint32_t price = le32(r + 36);
+    const unsigned weight = le16(r + 114), drain = le16(r + 116), row = le16(r + 132);
+    free(pkg);
+    const char *as = NULL;
+    for (size_t i = 0; i < sizeof k_gen2_back_as / sizeof k_gen2_back_as[0]; ++i)
+        if (!strcmp(type, k_gen2_back_as[i].type)) as = k_gen2_back_as[i].as;
+    const size_t wo = AC2_WEAPON_ROWS + 0x80u * row;
+    if (!as || !name[0] || row == 0 || row > 127 || wo + 0x80 > f10_n) return 1;   /* stealth, orbit: not yet */
+    const uint8_t *w = f10 + wo;
+    const unsigned proj = le16(w) >> 8, ammo = le16(w + 4), ammo_price = le16(w + 6), locks = le16(w + 10) & 0xFF;
+    const unsigned reload = le16(w + 16) & 0xFF, energy = (le16(w + 24) & 0x20) != 0, attack = le16(w + 26),
+                   heat = le16(w + 28), impact = le16(w + 30);
+    const size_t bo = AC2_BALLISTICS + 0x100u * proj;
+    if (bo + 0x2C > f10_n) return 1;
+    const unsigned kind = le16(f10 + bo);   /* 1 / 13 homing missile, 2 shell */
+    const int missile = kind == 1 || kind == 13;
+    const float vel = lef(f10 + bo + 0x24), range = lef(f10 + bo + 0x28);   /* missiles: +0x28 lock range */
+    const unsigned pellets = le16(f10 + bo + 4) >= 1 && le16(f10 + bo + 4) <= 16 ? le16(f10 + bo + 4) : 1u;
+    const double per_step = AC2_FPS / GEN1_STEPS;
+    long cadence = lround(reload / per_step);
+    if (cadence < 1) cadence = 1;
+    const int index = gen2_back_index(f_id);
+    FILE *f = open_gen2_part(out_dir, "back", index, name);
+    if (!f) return 0;
+    fprintf(f, "# Armored Core 2 back unit as a Gen 1 back part (Gen 2 AI opponents), imported from your\n"
+               "# disc by acr-import. AC2's own numbers; how it flies, locks and looks is %s's\n"
+               "# (behave_as). Gen 2 project.\n"
+               "name           = \"%s\"\ncategory       = \"back\"\ntype           = \"%s\"\n"
+               "generation     = \"gen2\"\nsource         = \"Armored Core 2\"\ngame_index     = %d\n",
+            as, name, type, index);
+    fprintf(f, "price          = %u\nweight         = %u\nenergy_drain   = %u\n", (unsigned)price, weight, drain);
+    fprintf(f, "attack         = %u\nammo           = %u\n", attack, ammo);
+    fprintf(f, "range          = %ld   # AC2 %s %.0f x %.3f\n", lround(range * AC2_TO_WORLD),
+            missile ? "lock range" : "range", (double)range, AC2_TO_WORLD);
+    fprintf(f, "energy_damage  = %u\nenergy_per_shot = %u\nammo_price     = %u\nammo_flags     = %u\n", energy,
+            energy ? ammo_price : 0u, energy ? 0u : ammo_price, energy ? 0x27u : 0x17u);
+    fprintf(f, "impact         = %u\n", impact);
+    if (missile && locks) fprintf(f, "salvo          = %u   # AC2 most locks\n", locks);
+    /* The firing animation and its hold don't apply: the opponent is drawn
+     * as its AC2 model. Refire = AC2's reload. */
+    fprintf(f, "post_shot_hold = 255\nfiring_anim    = 255\n"
+               "fire_interval  = %ld   # AC2 reload %u frames = %ld Gen 1 steps a shot\n",
+            cadence > 1 ? cadence - 1 : 0, reload, cadence);
+    if (!missile) {
+        fprintf(f, "shot_speed     = %ld   # AC2 velocity %.0f\n", lround(vel * AC2_TO_WORLD * per_step), (double)vel * 100.0);
+        if (pellets > 1)
+            fprintf(f, "pellets        = %u   # AC2 projectiles a shot\nshot_spread    = 96   # not decoded yet: a guess\n",
+                    pellets);
+    }
+    fprintf(f, "behave_as      = \"%s\"   # every other line from this Gen 1 back part (AC2 type %s)\n", as, type);
+    fprintf(f, "\n[gen2]\ngen2_ammo_heat = %u\ngen2_reload    = %u\ngen2_weapon_row = %u\ngen2_shop_file = %u\n"
+               "gen2_model_file = %u\n",
+            heat, reload, row, (unsigned)f_id, (unsigned)(601 + (f_id - GEN2_BACK_FIRST_F)));
+    return fclose(f) == 0;
+}
+
+/* One laser blade (record words: w8 swing energy, w12 attack). */
+static int export_blade(ac2_src *a, uint32_t f_id, const char *out_dir) {
+    uint16_t w[AC2_REC_WORDS];
+    char name[24], type[24];
+    size_t pn = 0;
+    uint8_t *pkg = src_read(a, f_id, &pn);
+    const uint8_t *r = pkg ? join_record(pkg, pn) : NULL;
+    if (!r || (size_t)(r - pkg) + 114 + 2 * AC2_REC_WORDS > pn) { free(pkg); return 1; }
+    rec_text(r, 18, name);
+    rec_text(r + 18, 18, type);
+    const uint32_t price = le32(r + 36);
+    for (int i = 0; i < AC2_REC_WORDS; ++i) w[i] = le16(r + 114 + 2 * i);
+    free(pkg);
+    if (strcmp(type, "LASER BLADE") != 0 || !w[12]) return 1;
+    static const struct { const char *name, *as; } k_as[] = {
+        { "ELS-2772", "LS-2001" }, { "ELS-3443", "LS-200G" }, { "ZLS-400/SL", "LS-3303" },
+        { "ZLS-T/100", "LS-1000W" }, { "LS-MOONLIGHT", "LS-99-MOONLIGHT" },
+    };
+    const char *as = "LS-2001";
+    for (size_t i = 0; i < sizeof k_as / sizeof k_as[0]; ++i) if (!strcmp(name, k_as[i].name)) as = k_as[i].as;
+    const int index = gen2_blade_index(f_id);
+    FILE *f = open_gen2_part(out_dir, "blade", index, name);
+    if (!f) return 0;
+    fprintf(f, "# Armored Core 2 laser blade as a Gen 1 blade (Gen 2 AI opponents), imported from your disc\n"
+               "# by acr-import. AC2's attack and swing energy; the swing and its look are %s's\n"
+               "# (behave_as). Gen 2 project.\n"
+               "name           = \"%s\"\ncategory       = \"blade\"\ntype           = \"%s\"\n"
+               "generation     = \"gen2\"\nsource         = \"Armored Core 2\"\ngame_index     = %d\n",
+            as, name, type, index);
+    fprintf(f, "price          = %u\nweight         = %u\nenergy_drain   = %u\n", (unsigned)price, (unsigned)w[0],
+            (unsigned)w[1]);
+    fprintf(f, "attack         = %u   # record w12\ncharge_drain   = %u   # record w8, energy a swing\nhit_flags      = 32\n",
+            (unsigned)w[12], (unsigned)w[8]);
+    fprintf(f, "behave_as      = \"%s\"\n\n[gen2]\ngen2_shop_file = %u\ngen2_model_file = %u\n", as, (unsigned)f_id,
+            (unsigned)blade_b_of(f_id));
+    return fclose(f) == 0;
+}
+
+static int export_back_and_blades(ac2_src *a, const char *out_dir) {
+    size_t n = 0;
+    uint8_t *f10 = src_read(a, 10, &n);
+    int ok = 1;
+    for (int i = 0; ok && f10 && i < GEN2_BACK_COUNT; ++i) ok = export_back_weapon(a, GEN2_BACK_FIRST_F + i, f10, n, out_dir);
+    free(f10);
+    for (int i = 0; ok && i < GEN2_BLADE_COUNT; ++i) ok = export_blade(a, GEN2_BLADE_FIRST_F + i, out_dir);
+    return ok;
+}
+
 /* ---- motion (Gen 2; docs/research/gen2-archive.md "Motion", tools/gen2/skeleton.py) ----
  * Set file = 421 + 24 x core group + 8 x arms group + legs group (groups by shop F id,
  * tools/gen2/motion_sets.py). The bank starts 0x8000 into the set file and runs into the
@@ -1362,22 +1521,25 @@ static void export_stages(ac2_src *a, const char *out_dir) {
 typedef struct ac2_build_def {
     const char *folder, *name;
     uint16_t head, core, arms, legs, booster, fcs, generator, radiator, weapon_r;   /* F ids */
+    uint16_t weapon_l, back_l, back_r;   /* F ids, 0 = none: a laser blade, back units (F 3620-) */
 } ac2_build_def;
 
 /* The test AC (2026-11-27, PR #64) first: its numbers are the compile and
  * body tests' (acr_gen2_test_build, acr_gen2_test_armour). The others are
  * whole AC2 builds of shop parts on two legs (the leg kinds AC2's biped
  * motion sets animate: humanoid light, mid, heavy and light reverse joint),
- * each with a different right-arm weapon. They are not the arena's
+ * each with a different right-arm weapon, and (2026-12-07) laser blades and
+ * back units, each AC under AC2's weight limit (load without the legs) and
+ * energy output. They are not the arena's
  * Ravens (roadmap step 3 reads those off the disc). */
 static const ac2_build_def k_builds[] = {
-    { "test-ac", "TEST AC", 3400, 3420, 3430, 3469, 3500, 3520, 3544, 3562, 3700 },
-    { "acs/01-light-mg", "LIGHT MG", 3409, 3422, 3437, 3465, 3502, 3524, 3542, 3560, 3707 },
-    { "acs/02-sniper", "SNIPER", 3408, 3423, 3436, 3461, 3503, 3527, 3540, 3562, 3703 },
-    { "acs/03-heavy-bazooka", "HEAVY BAZOOKA", 3401, 3424, 3439, 3468, 3504, 3521, 3545, 3561, 3713 },
-    { "acs/04-plasma", "PLASMA RIFLE", 3406, 3421, 3432, 3462, 3505, 3526, 3546, 3564, 3721 },
-    { "acs/05-reverse-joint", "REVERSE JOINT PULSE", 3404, 3420, 3433, 3472, 3501, 3522, 3543, 3563, 3718 },
-    { "acs/06-karasawa", "KARASAWA", 3402, 3425, 3440, 3470, 3506, 3523, 3547, 3565, 3719 },
+    { "test-ac", "TEST AC", 3400, 3420, 3430, 3469, 3500, 3520, 3544, 3562, 3700, 0, 0, 0 },
+    { "acs/01-light-mg", "LIGHT MG", 3409, 3422, 3437, 3465, 3502, 3524, 3542, 3560, 3707, 3730, 3622, 0 },
+    { "acs/02-sniper", "SNIPER", 3408, 3423, 3436, 3461, 3503, 3527, 3540, 3562, 3703, 0, 3628, 3628 },
+    { "acs/03-heavy-bazooka", "HEAVY BAZOOKA", 3401, 3424, 3439, 3468, 3504, 3521, 3545, 3561, 3713, 0, 0, 3634 },
+    { "acs/04-plasma", "PLASMA RIFLE", 3406, 3421, 3432, 3462, 3505, 3526, 3546, 3564, 3721, 3731, 3620, 0 },
+    { "acs/05-reverse-joint", "REVERSE JOINT PULSE", 3404, 3420, 3433, 3472, 3501, 3522, 3543, 3563, 3718, 3732, 3626, 3626 },
+    { "acs/06-karasawa", "KARASAWA", 3402, 3425, 3440, 3470, 3506, 3523, 3547, 3565, 3719, 3733, 3623, 3620 },
 };
 
 /* The B block model of shop package f (k_ranges, k-th to k-th), 0 if none. */
@@ -1388,8 +1550,21 @@ static uint32_t b_of(uint32_t f) {
     return 0;
 }
 
+/* The booster model of booster package f (F 3500-3506). B 310-325 hold
+ * seven different models, some stored more than once (310-314 are one
+ * model, then pairs 315/316 ... 323/324, then 325 alone): seven models for
+ * the seven boosters. Nothing on the disc names a booster's model, so they
+ * are matched in order, the first model (the plainest) to the starting
+ * booster EBT-GE (a best guess, docs/research/gen2-models.md). */
+static uint32_t booster_b_of(uint32_t f) {
+    static const uint16_t k[7] = { 310, 315, 317, 319, 321, 323, 325 };
+    return f >= 3500 && f <= 3506 ? k[f - 3500] : 310;
+}
+
 /* The u16 words of package f's record from +114 (w0 = weight, w1 = drain ...). */
+#ifndef AC2_REC_WORDS
 #define AC2_REC_WORDS 32
+#endif
 static int rec_words(ac2_src *a, uint32_t f, uint16_t *w, char *name, size_t name_size) {
     size_t n = 0;
     uint8_t *pkg = src_read(a, f, &n);
@@ -1407,16 +1582,19 @@ static int write_build_toml(const char *path, const ac2_build_def *d, uint16_t (
                             int textured, int anims) {
     FILE *f = fopen(path, "w");
     if (!f) return 0;
-    static const char *const slot[] = { "head", "core", "arms", "legs", "booster", "fcs", "generator", "radiator", "arm_r" };
+    static const char *const slot[] = { "head", "core", "arms", "legs", "booster", "fcs", "generator", "radiator", "arm_r",
+                                        "arm_l", "back_l", "back_r" };
     const uint16_t *H = w[0], *C = w[1], *L = w[3], *B = w[4], *G = w[6], *R = w[7];
     fprintf(f, "# Armored Core 2 AC for Armored-CoreR's Gen 2 AI opponents, imported from your disc by\n"
                "# acr-import. Every number is AC2's own, read from the parts' shop records (AC2DATA.BIN\n"
                "# F block, record words from +114); src/gen2/acr_gen2_acfile.c reads them. Gen 2 project.\n"
                "name = \"%s\"\n\n# Parts: shop package (F block id), model (B block id), name\n", d->name);
     for (int i = 0; i < nslots; ++i)
-        fprintf(f, "shop_%-10s= %u   # model %u, %s\n", slot[i], (unsigned)(&d->head)[i], (unsigned)b_ids[i], names[i]);
+        if ((&d->head)[i])
+            fprintf(f, "shop_%-10s= %u   # model %u, %s\n", slot[i], (unsigned)(&d->head)[i], (unsigned)b_ids[i], names[i]);
     fprintf(f, "\n# part_<slot> = [weight, energy drain] (record w0, w1)\n");
-    for (int i = 0; i < nslots; ++i) fprintf(f, "part_%-10s= [%u, %u]\n", slot[i], (unsigned)w[i][0], (unsigned)w[i][1]);
+    for (int i = 0; i < nslots; ++i)
+        if ((&d->head)[i]) fprintf(f, "part_%-10s= [%u, %u]\n", slot[i], (unsigned)w[i][0], (unsigned)w[i][1]);
     fprintf(f, "\n# Movement and energy (acr_gen2_compile.h)\n"
                "leg_type = %u          # legs w11 low byte: 0 humanoid, 1 reverse joint, 2 four legs, 3 caterpillar, 4 hover\n"
                "jump = %u              # legs w11 high byte\nmax_weight = %u\nmoving_speed = %u\nbraking = %u\n"
@@ -1440,6 +1618,10 @@ static int write_build_toml(const char *path, const ac2_build_def *d, uint16_t (
             (unsigned)L[16], (unsigned)H[12], (unsigned)C[12], (unsigned)R[7], (unsigned)R[8], (unsigned)G[10]);
     fprintf(f, "\n# Its right-arm weapon as a Gen 1 hand part (parts/hand/gen2*, acr-import)\nhand_part = %u\n",
             (unsigned)(GEN2_HAND_INDEX0 + (d->weapon_r - GEN2_HAND_FIRST_F)));
+    fprintf(f, "# Its laser blade and back units as Gen 1 parts (parts/blade|back/gen2-ai); -1 none\n"
+               "blade_part = %d\nback_l_part = %d\nback_r_part = %d\n",
+            d->weapon_l ? gen2_blade_index(d->weapon_l) : -1, d->back_l ? gen2_back_index(d->back_l) : -1,
+            d->back_r ? gen2_back_index(d->back_r) : -1);
     fprintf(f, "\nscale = %.1f      # AC2 units (metres) -> Gen 1 model units, the same for every Gen 2 AC\n"
                "height = %.0f     # model units, feet to top (Gen 1 world = a quarter)\n"
                "triangles = %u\ntextures = %d\nanimations = %d   # ac.glb, Gen 2 motion set\n",
@@ -1453,16 +1635,19 @@ static int export_ac(ac2_src *a, const char *out_dir, const ac2_build_def *d, ac
                      char *err, size_t err_size) {
     char path[AC2_PATH];
     /* Models: legs, core, head, arms, booster, weapon (the order the skeleton
-     * code below expects). AC2's 16 booster models (B 310-325) are not
-     * matched to its 7 boosters yet: every AC wears the test AC's (310). */
+     * code below expects). Boosters: booster_b_of. */
     struct { uint32_t id; const char *kind, *name; } k_test[] = {
         { b_of(d->legs), "legs", "legs" }, { b_of(d->core), "core", "core" }, { b_of(d->head), "head", "head" },
-        { b_of(d->arms), "arms", "arms" }, { 310, "booster", "booster" }, { b_of(d->weapon_r), "weapon-r", "weapon-r" },
+        { b_of(d->arms), "arms", "arms" }, { booster_b_of(d->booster), "booster", "booster" }, { b_of(d->weapon_r), "weapon-r", "weapon-r" },
+        /* optional (0 = none): the left-arm blade, the back units (right: its own model, F 3660 + k) */
+        { blade_b_of(d->weapon_l), "weapon-l", "weapon-l" },
+        { d->back_l ? b_of(d->back_l) : 0, "back", "back-l" },
+        { d->back_r ? b_of(d->back_r - GEN2_BACK_FIRST_F + GEN2_BACK_R_F) : 0, "back", "back-r" },
     };
     enum { NT = sizeof k_test / sizeof k_test[0] };
-    enum { T_WEAPON_SLOT = NT - 1, T_ARMS_SLOT = 3 };
-    /* Stats: head core arms legs booster fcs generator radiator arm_r */
-    enum { NS = 9 };
+    enum { T_WEAPON_SLOT = 5, T_ARMS_SLOT = 3, T_BLADE_SLOT = 6, T_BACK_L_SLOT = 7, T_BACK_R_SLOT = 8 };
+    /* Stats: head core arms legs booster fcs generator radiator arm_r arm_l back_l back_r */
+    enum { NS = 12 };
     uint16_t w[NS][AC2_REC_WORDS];
     char names[NS][24];
     uint32_t b_ids[NS];
@@ -1470,7 +1655,8 @@ static int export_ac(ac2_src *a, const char *out_dir, const ac2_build_def *d, ac
     memset(names, 0, sizeof names);
     for (int i = 0; i < NS; ++i) {
         const uint32_t f = (&d->head)[i];
-        b_ids[i] = i == 4 ? 310 : b_of(f);
+        b_ids[i] = i == 4 ? booster_b_of(f) : i >= 9 ? k_test[T_BLADE_SLOT + (i - 9)].id : b_of(f);
+        if (!f && i >= 9) continue;   /* an empty optional slot */
         if (!rec_words(a, f, w[i], names[i], sizeof names[i])) {
             snprintf(path, sizeof path, "%s: shop package %u", d->name, (unsigned)f);
             set_err(err, err_size, "Armored Core 2 AC: a part's record is missing", path);
@@ -1478,7 +1664,8 @@ static int export_ac(ac2_src *a, const char *out_dir, const ac2_build_def *d, ac
         }
     }
     for (int i = 0; i < NT; ++i)
-        if (!k_test[i].id || !part_load(a, k_test[i].id, k_test[i].kind, &p[i])) {
+        if (i >= T_BLADE_SLOT && !(&d->head)[9 + (i - T_BLADE_SLOT)]) memset(&p[i], 0, sizeof p[i]);   /* none */
+        else if (!k_test[i].id || !part_load(a, k_test[i].id, k_test[i].kind, &p[i])) {
             for (int j = 0; j < i; ++j) part_free(&p[j]);
             snprintf(path, sizeof path, "%s: %s", d->name, k_test[i].name);
             set_err(err, err_size, "Armored Core 2 AC: a part model is missing", path);
@@ -1492,17 +1679,37 @@ static int export_ac(ac2_src *a, const char *out_dir, const ac2_build_def *d, ac
     float hand[AC2_MAX_MESHES][3];
     int arm_meshes = 0;
     acr_ac2_model_tris(p[T_ARMS_SLOT].data, p[T_ARMS_SLOT].bytes, NULL, NULL, 0, hand, AC2_MAX_MESHES, &arm_meshes);
+    /* Back units sit at the origin too: they go on the core's two mount
+     * markers on its back (core mesh 0's markers off the centre line, +x
+     * the left), as they are stored: barrels forward, as AC2 shows them
+     * deployed. How AC2 folds them when not in use is not decoded. */
+    float mount[2][3];
+    int mount_ok[2] = { 0, 0 };
     for (int i = 0; i < NT; ++i) {
         start[i] = used;
-        /* Hand weapons sit at the origin: put them on the right hand, the
-         * arms' last joint on the -x side (Gen 1's right is -x). */
+        if (!p[i].data) continue;   /* an empty optional slot */
+        /* Hand weapons sit at the origin: put them on the hands, the arms'
+         * last joint on the -x side (Gen 1's right is -x), the blade on +x. */
         float off[3] = { 0, 0, 0 };
-        if (i == T_WEAPON_SLOT && arm_meshes >= 8) {
-            const int h = hand[3][0] < 0 ? 3 : 7;
-            memcpy(off, hand[h], sizeof off);
+        if ((i == T_WEAPON_SLOT || i == T_BLADE_SLOT) && arm_meshes >= 8) {
+            const int right = hand[3][0] < 0 ? 3 : 7;
+            memcpy(off, hand[i == T_WEAPON_SLOT ? right : 10 - right], sizeof off);
         }
+        const uint32_t first = used;
         used += acr_ac2_model_tris(p[i].data, p[i].bytes, off, tri + used, AC2_MAX_TRIS - used, NULL, 0, NULL);
         if (used > AC2_MAX_TRIS) used = AC2_MAX_TRIS;
+        if (i == 1)   /* the core: find its back mounts */
+            for (uint32_t t = first; t < used; ++t) {
+                if (!tri[t].marker || tri[t].mesh != 0) continue;
+                float c[3];
+                for (int k = 0; k < 3; ++k) c[k] = (tri[t].p[0][k] + tri[t].p[1][k] + tri[t].p[2][k]) / 3;
+                const int side = c[0] > 0.5f * ACR_AC2_SCALE ? 0 : c[0] < -0.5f * ACR_AC2_SCALE ? 1 : -1;
+                if (side >= 0 && c[2] < 0 && !mount_ok[side]) { memcpy(mount[side], c, sizeof c); mount_ok[side] = 1; }
+            }
+        const int s = i - T_BACK_L_SLOT;
+        if (s >= 0 && s < 2 && mount_ok[s])
+            for (uint32_t t = first; t < used; ++t)
+                for (int c = 0; c < 3; ++c) for (int k = 0; k < 3; ++k) tri[t].p[c][k] += mount[s][k];
     }
     start[NT] = used;
     float floor_y = 1e9f, top = -1e9f;
@@ -1574,13 +1781,30 @@ static int export_ac(ac2_src *a, const char *out_dir, const ac2_build_def *d, ac
             g_part(g, &p[0], ac, dir, k_test[0].name, NULL, &pn[0]);          /* legs */
             g_part(g, &p[1], ac, dir, k_test[1].name, NULL, &pn[1]);          /* core */
             const int waist = pn[1].n ? pn[1].node[0] : ac;
-            for (int i = 2; i < NT - 1; ++i) {
+            for (int i = 2; i < T_WEAPON_SLOT; ++i) {
                 const int root = g_part(g, &p[i], waist, dir, k_test[i].name, i == T_ARMS_SLOT ? &hnode : NULL,
                                         &pn[i]);
                 if (pn[1].n) { g->nodes[root].t[0] = -pn[1].pos[0][0]; g->nodes[root].t[1] = pn[1].pos[0][1];
                                g->nodes[root].t[2] = pn[1].pos[0][2]; }
             }
-            g_part(g, &p[NT - 1], hnode >= 0 ? hnode : ac, dir, k_test[NT - 1].name, NULL, NULL);
+            g_part(g, &p[T_WEAPON_SLOT], hnode >= 0 ? hnode : ac, dir, k_test[T_WEAPON_SLOT].name, NULL, NULL);
+            if (p[T_BLADE_SLOT].data) {   /* the blade on the left hand: the arms' last mesh on +x */
+                int lnode = -1;
+                for (int m = 0; m < pn[T_ARMS_SLOT].n; ++m) if (pn[T_ARMS_SLOT].pos[m][0] > 0) lnode = pn[T_ARMS_SLOT].node[m];
+                g_part(g, &p[T_BLADE_SLOT], lnode >= 0 ? lnode : ac, dir, k_test[T_BLADE_SLOT].name, NULL, NULL);
+            }
+            for (int s = 0; s < 2; ++s) {   /* back units on the waist, at the core's mounts */
+                ac2_part *bp = &p[T_BACK_L_SLOT + s];
+                if (!bp->data) continue;
+                part_nodes bn;
+                memset(&bn, 0, sizeof bn);
+                const int root = g_part(g, bp, waist, dir, k_test[T_BACK_L_SLOT + s].name, NULL, &bn);
+                if (!pn[1].n || !bn.n || !mount_ok[s]) continue;
+                g->nodes[root].t[0] = -pn[1].pos[0][0]; g->nodes[root].t[1] = pn[1].pos[0][1];
+                g->nodes[root].t[2] = pn[1].pos[0][2];
+                gnode *m0 = &g->nodes[bn.node[0]];   /* the unit's first mesh is at its origin */
+                for (int c = 0; c < 3; ++c) m0->t[c] = mount[s][c] / ACR_AC2_SCALE;   /* same axes as the glTF */
+            }
             int lg = -1;
             const int set = gset = motion_set(p[1].f, p[3].f, p[0].f, &lg);
             float hm[3];   /* head on the set's head mount (node 12), not the head file's pivot */
@@ -1640,7 +1864,7 @@ static int export_ac(ac2_src *a, const char *out_dir, const ac2_build_def *d, ac
 static int export_all(ac2_src *a, const char *out_dir, uint32_t *parts, char *err, size_t err_size) {
     if (parts) *parts = 0;
     acr_ac2_tri *tri = malloc(sizeof *tri * AC2_MAX_TRIS);
-    ac2_part *p = calloc(8, sizeof *p);
+    ac2_part *p = calloc(12, sizeof *p);
     if (!tri || !p) { free(tri); free(p); set_err(err, err_size, "out of memory", NULL); return 0; }
     char path[AC2_PATH];
     int ok = 1;
@@ -1654,8 +1878,9 @@ static int export_all(ac2_src *a, const char *out_dir, uint32_t *parts, char *er
         }
     if (!ok) { free(tri); free(p); set_err(err, err_size, "cannot write", path); return 0; }
 
-    /* Gen 2 hand weapons for the Gen 1 garage (parts/hand/gen2, models/hand). */
-    if (!export_hand_weapons(a, out_dir, tri, NULL)) {
+    /* Gen 2 hand weapons for the Gen 1 garage (parts/hand/gen2, models/hand),
+     * back units and blades for the AI opponents (parts/back|blade/gen2-ai). */
+    if (!export_hand_weapons(a, out_dir, tri, NULL) || !export_back_and_blades(a, out_dir)) {
         free(tri); free(p);
         set_err(err, err_size, "cannot write the Gen 2 hand weapons in", out_dir);
         return 0;

@@ -100,7 +100,7 @@ static int armour_of(const char *t, const char *key, acr_gen2_armour_part *a)
 int acr_gen2_acfile_parse(const char *text, acr_gen2_acfile *out)
 {
     memset(out, 0, sizeof *out);
-    out->hand_part = -1;
+    out->hand_part = out->blade_part = out->back_l_part = out->back_r_part = -1;
     if (!text) return 0;
     acr_gen2_build *b = &out->build;
     acr_gen2_armour *a = &out->armour;
@@ -157,6 +157,9 @@ int acr_gen2_acfile_parse(const char *text, acr_gen2_acfile *out)
     {
         long h;
         if (numbers(text, "hand_part", &h, 1) == 1 && h >= 0 && h < 255) out->hand_part = (int)h;
+        if (numbers(text, "blade_part", &h, 1) == 1 && h >= 0 && h < 255) out->blade_part = (int)h;
+        if (numbers(text, "back_l_part", &h, 1) == 1 && h >= 0 && h < 255) out->back_l_part = (int)h;
+        if (numbers(text, "back_r_part", &h, 1) == 1 && h >= 0 && h < 255) out->back_r_part = (int)h;
     }
     return ok;
 }

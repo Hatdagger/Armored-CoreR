@@ -46,9 +46,13 @@ pilots) works behind this gate:
 - **Gen 2 AI opponents (2026-12-07, roadmap step 2):** acr-import assembles AC2
   ACs from shop parts (`gen2/ac2/acs.toml` lists them). SETTINGS > TEST
   OPPONENT > GEN 2 OPPONENT picks the one GEN 2 TEST fights; it moves, drains,
-  overheats and takes hits by its own parts and fires its own AC2 arm weapon.
-  The AC2 weapons only the AI uses are in `parts/hand/gen2-ai/`: found by the
-  part search with the flag on, never listed in a shop or garage.
+  overheats and takes hits by its own parts and fires its own AC2 weapons:
+  arm weapon, laser blade and back units (since round 2), and the AI
+  overboosts (main.c, `acr_gen2_link_ai_overboost`). The AC2 weapons only the
+  AI uses are in `parts/hand/gen2-ai/`, `parts/blade/gen2-ai/` and
+  `parts/back/gen2-ai/`: found by the part search with the flag on, never
+  listed in a shop or garage. Blades and back units borrow how they fly and
+  look from a Gen 1 part of the same kind (`behave_as`, demo_data.c).
 - **Switching it on for everyone:** only after the roadmap's readiness
   checklist is signed off by the owner.
 

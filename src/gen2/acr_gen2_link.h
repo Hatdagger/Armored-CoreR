@@ -65,6 +65,17 @@ acr_gen2_input acr_gen2_link_input(const acr_gen1_input *in, int overboost);
 void acr_gen2_link_step(acr_gen2_link *l, acr_gen1_ac *g1, const acr_gen2_input *in, int step_rate,
                         const acr_gen1_stage *stage, int32_t arena_half);
 
+/* The AI pilot's overboost (Gen 1 pilots have no button for it). 1 = press
+ * the button this step: to light it when the target is far (beyond
+ * ACR_GEN2_AI_OB_FAR metres), the pilot is going forward and the energy is
+ * near full; to put it out again when the target is close (within
+ * ACR_GEN2_AI_OB_NEAR) or the energy is low. Never while it is charging
+ * (a press would call the charge off) or after it ran dry. dist_m: to the
+ * target, metres; forward: the pilot is moving forward this step. */
+#define ACR_GEN2_AI_OB_FAR  250.0f
+#define ACR_GEN2_AI_OB_NEAR 100.0f
+int acr_gen2_link_ai_overboost(const acr_gen2_link *l, float dist_m, int forward);
+
 /* For the test HUD: speed in km/h as AC2's HUD shows it. */
 float acr_gen2_link_kmh(const acr_gen2_link *l);
 
