@@ -2,6 +2,26 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-07: Smooth slow walking on Dual Analog
+
+**Why.** Owner: slow movement with the dual analog sticks looked really jittery. On a part push the sim moved a
+whole walk frame on some ticks and nothing on others (a half push: every other tick, about 11 times a second), and
+the walk pose held each frame for several ticks.
+
+**Now.**
+- `walk_step` (src/gen1/acr_gen1_sim.c): on a part push every tick moves its share (push / 127) of the coming walk
+  frame; the tick that plays the frame adds what is left, so each frame covers exactly the same ground as before
+  and the walk's speed is unchanged. New AC fields `walk_done_x`, `walk_done_z` (in the match hash), `walk_last`.
+- Renderer (`shown_anim` in main.c): the walk pose is drawn part way into its frame (`acr_gen1_walk_frame`), so the
+  legs move every frame instead of stepping.
+- A full push, the d-pad, Classic pads, AI and fight rules are untouched (tests check a full push walks exactly as
+  the button). `ACR_REPLAY_RULES` 40 -> 41 (the replay test's fixed fight plays the same; only its hash takes the
+  new fields). Online: both players need this build.
+- Checked: ctest 49/49 with a new gen1_sim check (a half push moves on every tick of a step, never more than a full
+  push's frame); game build compiles. Not checked: play on a real pad (owner to play-test).
+
+**Way back.** Revert the PR (`git revert -m 1 <merge commit>`); replays and online then go back to rules 40.
+
 ## 2026-12-07: Two-legged idle thump
 
 **Why.** Owner remembered movement sounds while idling and turning. Turning (all legs) and the four-legs /

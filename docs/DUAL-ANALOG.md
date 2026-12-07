@@ -82,8 +82,15 @@ The sim keeps two new values per AC (`walk_acc`, `look_hold`), in the
 match hash, so `ACR_REPLAY_RULES` is 20: replays from rules 19 are refused
 as "another version". Fights without sticks play exactly as in 19.
 
-Known: at a slow walk the pose steps frame by frame (an animation frame is
-held for several ticks). Smoothing it is a display change for later.
+Smooth part push (2026-12-07, `ACR_REPLAY_RULES` 41): on a part push the
+AC used to move a whole walk frame on some ticks and none on others (at a
+half push, every other tick), and the pose held a frame for several ticks,
+so a slow walk looked jittery. Now each tick moves its share of the coming
+frame (`walk_done_x` / `_z` keep what of it has moved; the tick that plays
+the frame adds the rest, so each frame still covers exactly its own ground),
+and the renderer draws the pose part way into the frame
+(`acr_gen1_walk_frame`, from `walk_acc` and `walk_last`). A full push and
+the original pad play exactly as before.
 
 ## Stick shaping (`src/core/acr_stick.{h,c}`)
 
