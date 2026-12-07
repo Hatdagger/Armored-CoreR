@@ -2,7 +2,7 @@
 
 Changes big enough to need a way back. Newest first.
 
-## 2026-12-07: XCL-01's booster sits where the disc puts it
+## 2026-12-07: XCL-01's and XXL-D0's boosters sit where the disc puts them
 
 **Why.** Owner: on XCL-01 the booster sat too high, inside the core. ACR drew every booster from the XCA-00 sets'
 copy (two pods) and, for XCL / XXL cores, hid one pod and slid the other to the middle of the back
@@ -15,9 +15,13 @@ its piece 1 a hidden one-triangle marker. The XCH-01 sets' copy also sits 12 uni
 - `acr-import` writes each booster's per-set copies as it already did for back units (`export_variants`:
   `models/booster/NN/set-MM/`, `variant_NN` lines in part.toml). The game's loader already picks them.
 - Older imports get the part models again on the next start (`acr_import.c`, booster 00 without `variant_`).
-- `demo_model_single_booster` leaves a copy that already has its marker alone; older imports and XXL-D0 (drawn in
-  the XCA-00 sets, two-pod copy) still get the old move.
-- Checked: ctest; headless fight with `--core 1`, the booster now below the core's back, not inside it.
+- `demo_model_single_booster` leaves a copy that already has its marker alone; older imports still get the old move.
+- XXL-D0 (owner: "check the other core with a single booster"): it exists only in the XCA-00 sets (Master of Arena
+  looks cores 3 and 4 up as core 0; ACG1PLUS `pa-archives.md` MoA-only models), whose booster copies are both
+  pods, and nothing found hides one. So the disc draws both pods, mostly inside the core, their ends showing below
+  it. `demo_core_single_booster` now names XCL only; XXL-D0 draws both pods (one nozzle each when boosting).
+- Checked: ctest; headless fights with `--core 1` (booster below the core's back, not inside it) and `--core 4`
+  (both pods' ends under the core).
 
 **Way back.** Revert the PR (`git revert -m 1 <merge commit>`). The extra `set-MM` folders under models/booster
 are then ignored; deleting them and the `variant_` lines (or a fresh import) restores the old files exactly.

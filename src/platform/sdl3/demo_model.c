@@ -230,7 +230,10 @@ void demo_model_garage_pose(const demo_model *m, acr_pose *pose) {
 }
 
 int demo_core_single_booster(const char *name) {
-    return name && (!SDL_strncasecmp(name, "XCL", 3) || !SDL_strncasecmp(name, "XXL", 3));
+    /* XCL-01 only (2026-12-07). XXL-D0 is drawn in the XCA-00 sets
+     * (Master of Arena looks cores 3 and 4 up as core 0), whose booster
+     * copies are both pods: the disc draws both, mostly inside its core. */
+    return name && !SDL_strncasecmp(name, "XCL", 3);
 }
 
 int demo_model_part_box(const demo_model *m, const acr_pose *pose, unsigned kinds, int side, float scale,
@@ -249,8 +252,7 @@ void demo_model_single_booster(demo_model *m) {
     if (!m->ok || !p->present || p->pieces < 2) return;
     /* The set's own copy already is one booster (XCL-01 sets: piece 1 a
      * hidden marker, piece 0 centred and lower; acr-import 2026-12-07):
-     * draw it as the disc does. Older imports and XXL-D0 (drawn in the
-     * XCA-00 sets, two-pod copy) still take the move below. */
+     * draw it as the disc does. Older imports still take the move below. */
     for (int k = 1; k < p->pieces; ++k) if (p->marker[k]) return;
     for (int k = 1; k < p->pieces; ++k) p->marker[k] = 1;   /* the other pod: not drawn */
     /* Measured, not worked out from the skeleton: piece 0's place in the
