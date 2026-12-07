@@ -1,5 +1,5 @@
-/* Gen 2: the Armored Core 2 test AC that acr-import writes from an AC2 disc
- * (<import>/gen2/ac2/test-ac/ac.glb; tools/acr_import/acr_models_ac2.c),
+/* Gen 2: the Armored Core 2 ACs that acr-import writes from an AC2 disc
+ * (<import>/gen2/ac2/<folder>/ac.glb; tools/acr_import/acr_models_ac2.c),
  * drawn in AC TEST in place of the opponent's Gen 1 model. Since the Gen 2
  * movement wiring it also moves as an AC2 AC (acr_gen2_link.h, main.c);
  * stats for hits, AP and the AI are still its Gen 1 build's.
@@ -19,9 +19,21 @@
 
 typedef struct gen2_ac gen2_ac;
 
-/* The test AC (loads once per import folder; NULL if the import has none).
- * Re-run acr-import if an older import only has ac.obj. */
+/* [Gen2] The ACs acr-import assembled from AC2 parts (roadmap step 2):
+ * <import>/gen2/ac2/acs.toml lists them, the test AC first. An import from
+ * before them has only the test AC. gen2_roster_load reads the list (again
+ * after a re-import); gen2_roster_select picks the one gen2_ac_load loads. */
+int         gen2_roster_load(const char *import_dir);
+int         gen2_roster_count(void);
+const char *gen2_roster_name(int i);
+void        gen2_roster_select(int i);
+int         gen2_roster_selected(void);
+
+/* The selected AC (each loads once; NULL if the import has none). Re-run
+ * acr-import if an older import only has ac.obj. */
 gen2_ac *gen2_ac_load(const char *import_dir);
+/* Its build.toml text (acr_gen2_acfile_parse), NULL if the import has none. */
+const char *gen2_ac_build_text(const gen2_ac *g);
 void     gen2_ac_free(gen2_ac *g);
 /* At world x, y (feet), z, turned by yaw, as demo_model_draw_pose draws a
  * Gen 1 AC (`scale` = ACR_GEN1_MODEL_SCALE). `flash`: hit blink. */

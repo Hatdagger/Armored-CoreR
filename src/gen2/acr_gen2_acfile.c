@@ -1,0 +1,193 @@
+/* Gen 2 AC files: see acr_gen2_acfile.h. */
+#include "acr_gen2_acfile.h"
+
+#include <stdlib.h>
+#include <string.h>
+
+/* The value text of `key = ...` on its own line, or NULL. */
+static const char *value_of(const char *t, const char *key)
+{
+    const size_t kl = strlen(key);
+    for (const char *p = t; p && *p; ) {
+        while (*p == ' ' || *p == '\t') ++p;
+        if (!strncmp(p, key, kl) && (p[kl] == ' ' || p[kl] == '=' || p[kl] == '\t')) {
+            const char *q = p + kl;
+            while (*q == ' ' || *q == '\t') ++q;
+            if (*q == '=') {
+                ++q;
+                while (*q == ' ' || *q == '\t') ++q;
+                return q;
+            }
+        }
+        p = strchr(p, '\n');
+        if (p) ++p;
+    }
+    return NULL;
+}
+
+/* Up to max numbers of `key = n` or `key = [a, b, c]`; how many were read. */
+static int numbers(const char *t, const char *key, long *v, int max)
+{
+    const char *q = value_of(t, key);
+    if (!q) return 0;
+    const int list = *q == '[';
+    if (list) ++q;
+    int n = 0;
+    while (n < max) {
+        char *e;
+        const long x = strtol(q, &e, 0);
+        if (e == q) break;
+        v[n++] = x;
+        q = e;
+        while (*q == ' ' || *q == ',') ++q;
+        if (!list) break;
+    }
+    return n;
+}
+
+static int u16_of(const char *t, const char *key, uint16_t *out)
+{
+    long v;
+    if (numbers(t, key, &v, 1) != 1 || v < 0 || v > 65535) return 0;
+    *out = (uint16_t)v;
+    return 1;
+}
+
+static int u8_of(const char *t, const char *key, uint8_t *out)
+{
+    long v;
+    if (numbers(t, key, &v, 1) != 1 || v < 0 || v > 255) return 0;
+    *out = (uint8_t)v;
+    return 1;
+}
+
+static void string_of(const char *t, const char *key, char *out, size_t size)
+{
+    const char *q = value_of(t, key);
+    if (!q || *q != '"' || !size) return;
+    ++q;
+    size_t n = 0;
+    while (*q && *q != '"' && *q != '\n' && n + 1 < size) out[n++] = *q++;
+    out[n] = 0;
+}
+
+/* `part_<slot> = [weight, energy drain]`: 1 if there (the part is fitted). */
+static int part_of(const char *t, const char *slot, acr_gen2_part *p)
+{
+    char key[32];
+    long v[2];
+    strcpy(key, "part_");
+    strncat(key, slot, sizeof key - 6);
+    memset(p, 0, sizeof *p);
+    if (numbers(t, key, v, 2) != 2 || v[0] < 0 || v[0] > 65535 || v[1] < 0 || v[1] > 65535) return 0;
+    p->present = 1;
+    p->weight = (uint16_t)v[0];
+    p->energy_drain = (uint16_t)v[1];
+    return 1;
+}
+
+static int armour_of(const char *t, const char *key, acr_gen2_armour_part *a)
+{
+    long v[3];
+    if (numbers(t, key, v, 3) != 3) return 0;
+    for (int i = 0; i < 3; ++i) if (v[i] < 0 || v[i] > 65535) return 0;
+    a->ap = (uint16_t)v[0];
+    a->def_shell = (uint16_t)v[1];
+    a->def_energy = (uint16_t)v[2];
+    return 1;
+}
+
+int acr_gen2_acfile_parse(const char *text, acr_gen2_acfile *out)
+{
+    memset(out, 0, sizeof *out);
+    out->hand_part = -1;
+    if (!text) return 0;
+    acr_gen2_build *b = &out->build;
+    acr_gen2_armour *a = &out->armour;
+    string_of(text, "name", out->name, sizeof out->name);
+    int ok = 1;
+    /* Every AC has these eight; the rest may be empty slots. */
+    ok &= part_of(text, "head", &b->head);
+    ok &= part_of(text, "core", &b->core);
+    ok &= part_of(text, "arms", &b->arms);
+    ok &= part_of(text, "legs", &b->legs);
+    ok &= part_of(text, "booster", &b->booster);
+    ok &= part_of(text, "fcs", &b->fcs);
+    ok &= part_of(text, "generator", &b->generator);
+    ok &= part_of(text, "radiator", &b->radiator);
+    part_of(text, "inside", &b->inside);
+    part_of(text, "extension", &b->extension);
+    part_of(text, "back_l", &b->back_l);
+    part_of(text, "back_r", &b->back_r);
+    part_of(text, "arm_r", &b->arm_r);
+    part_of(text, "arm_l", &b->arm_l);
+
+    ok &= u8_of(text, "leg_type", &b->leg_type);
+    ok &= u8_of(text, "jump", &b->jump);
+    ok &= u16_of(text, "max_weight", &b->max_weight);
+    ok &= u16_of(text, "moving_speed", &b->moving_speed);
+    ok &= u16_of(text, "braking", &b->braking);
+    ok &= u16_of(text, "stationary_drain", &b->stationary_drain);
+    ok &= u16_of(text, "leg_boost_power", &b->leg_boost_power);
+    ok &= u16_of(text, "leg_boost_drain", &b->leg_boost_drain);
+    ok &= u16_of(text, "turn_accel", &b->turn_accel);
+    ok &= u16_of(text, "turning", &b->turning);
+    ok &= u16_of(text, "cano_turn_accel", &b->cano_turn_accel);
+    ok &= u16_of(text, "ob_power", &b->ob_power);
+    ok &= u16_of(text, "ob_start_drain", &b->ob_start_drain);
+    ok &= u16_of(text, "ob_drain", &b->ob_drain);
+    ok &= u16_of(text, "boost_power", &b->boost_power);
+    ok &= u16_of(text, "boost_drain", &b->boost_drain);
+    ok &= u16_of(text, "energy_output", &b->energy_output);
+    ok &= u16_of(text, "max_charge", &b->max_charge);
+    ok &= u16_of(text, "red_zone", &b->red_zone);
+    u16_of(text, "option_mask", &b->option_mask);
+    u8_of(text, "pilot_kind", &b->pilot_kind);
+
+    ok &= armour_of(text, "armour_head", &a->head);
+    ok &= armour_of(text, "armour_core", &a->core);
+    ok &= armour_of(text, "armour_arms", &a->arms);
+    ok &= armour_of(text, "armour_legs", &a->legs);
+    ok &= u16_of(text, "legs_def_stability", &a->legs_def_stability);
+    ok &= u16_of(text, "head_auto_balancer", &a->head_auto_balancer);
+    ok &= u16_of(text, "core_heat_limit", &a->core_heat_limit);
+    ok &= u16_of(text, "radiator_cooling", &a->radiator_cooling);
+    ok &= u16_of(text, "radiator_forced", &a->radiator_forced);
+    ok &= u16_of(text, "generator_calorific", &a->generator_calorific);
+    {
+        long h;
+        if (numbers(text, "hand_part", &h, 1) == 1 && h >= 0 && h < 255) out->hand_part = (int)h;
+    }
+    return ok;
+}
+
+int acr_gen2_roster_parse(const char *text, acr_gen2_roster *out)
+{
+    memset(out, 0, sizeof *out);
+    if (!text) return 0;
+    for (const char *p = text; p && *p; ) {
+        while (*p == ' ' || *p == '\t') ++p;
+        const char *line_end = strchr(p, '\n');
+        const size_t len = line_end ? (size_t)(line_end - p) : strlen(p);
+        char line[160];
+        const size_t n = len < sizeof line - 1 ? len : sizeof line - 1;
+        memcpy(line, p, n);
+        line[n] = 0;
+        if (!strncmp(line, "ac ", 3) || !strncmp(line, "ac=", 3)) {
+            if (out->count < ACR_GEN2_ROSTER_MAX) {
+                string_of(line, "ac", out->dir[out->count], sizeof out->dir[0]);
+                /* Folders are under gen2/ac2/: no way out of it. */
+                if (out->dir[out->count][0] && !strstr(out->dir[out->count], "..") && out->dir[out->count][0] != '/')
+                    ++out->count;
+                else
+                    out->dir[out->count][0] = 0;
+            }
+        } else if (out->count && (!strncmp(line, "name ", 5) || !strncmp(line, "name=", 5))) {
+            string_of(line, "name", out->name[out->count - 1], sizeof out->name[0]);
+        }
+        p = line_end ? line_end + 1 : NULL;
+    }
+    for (int i = 0; i < out->count; ++i)
+        if (!out->name[i][0]) strncpy(out->name[i], out->dir[i], sizeof out->name[i] - 1);
+    return out->count;
+}

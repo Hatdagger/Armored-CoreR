@@ -9,9 +9,9 @@ With it OFF:
 - SETTINGS has no TEST OPPONENT entry (with Gen 2 ON it's its own page, the
   old AI PILOTS slot, 2026-12-03); a saved
   `gen2_test_opponent` is read as 0 (settings.c).
-- Imported Gen 2 parts in `parts/<category>/gen2/` (the AC2 rifle from
-  acr-import) are skipped by the part search, catalog/shop, Rogue info and
-  roster walks (demo_data.c, `gen2_hidden`).
+- Imported Gen 2 parts in `parts/<category>/gen2/` and `gen2-ai/` (the AC2
+  weapons from acr-import) are skipped by the part search, catalog/shop, Rogue
+  info and roster walks (demo_data.c, `gen2_hidden`).
 
 Nothing is deleted: the Gen 2 code, tests and the importer are unchanged.
 Gen 2 testing: configure with `-DACR_GEN2=ON`.
@@ -39,6 +39,12 @@ pilots) works behind this gate:
   your AC against the Gen 2 test AC flown by the AI, whatever SETTINGS > TEST
   OPPONENT says (main.c `g_gen2_menu`). Without an Armored Core 2 import it
   says so and stays in the hub. Later steps add AC2 stages and opponents here.
+- **Gen 2 AI opponents (2026-12-07, roadmap step 2):** acr-import assembles AC2
+  ACs from shop parts (`gen2/ac2/acs.toml` lists them). SETTINGS > TEST
+  OPPONENT > GEN 2 OPPONENT picks the one GEN 2 TEST fights; it moves, drains,
+  overheats and takes hits by its own parts and fires its own AC2 arm weapon.
+  The AC2 weapons only the AI uses are in `parts/hand/gen2-ai/`: found by the
+  part search with the flag on, never listed in a shop or garage.
 - **Switching it on for everyone:** only after the roadmap's readiness
   checklist is signed off by the owner.
 
