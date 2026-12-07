@@ -42,6 +42,7 @@ typedef struct demo_unit_object {
     int attack2;                        /* record +26 (raw word 13): the second attack (m1's bombs) */
     int arg, arg2;                      /* record +30 / +32 (raw words 15, 16): object +0x104 / +0x106 */
     int unit;                           /* its unit in the joined battle, -1 none */
+    int left_out;                       /* left out by one of our own missions: not drawn either */
 } demo_unit_object;
 
 #define DEMO_UNIT_MOTION_KEYS 512

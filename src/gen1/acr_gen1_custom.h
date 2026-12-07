@@ -41,6 +41,7 @@ typedef struct acr_gen1_custom {
     uint8_t  win;                           /* ACR_GEN1_CUSTOM_WIN_* */
     uint8_t  targets;
     uint8_t  target[ACR_GEN1_CUSTOM_TARGETS];
+    uint8_t  enemy_damage, enemy_impact;     /* percent of the disc's (default 100) */
     uint8_t  pages;
     char     page[ACR_GEN1_MISSION_PAGES][ACR_GEN1_MISSION_TEXT];
 } acr_gen1_custom;

@@ -12,10 +12,17 @@ time      = "4:00"
 
 # Enemies: Cavern Invasion's (MOA-08). Its placements on map 8:
 #   4      Evil Kiss (enemy AC)            -> left out
-#   5-10   cannon turrets guarding the store (the targets)
+#   5-10   cannon turrets guarding the store (the targets): they hang
+#          high on the walls of the tall hall past the start, two rows of three
 #   11-20  heavy MTs                       -> optional
 layout    = "MOA-08"
 remove    = [4]
+
+# The MTs hit as hard as on the disc unless toned down here: percent of the
+# disc's attack and of how hard their hits push you (owner, 2026-12-07: "Enemy
+# MTs are also really strong and have heavy impact").
+enemy_damage = 50
+enemy_impact = 50
 
 # Won when every target is down; failed when the clock runs out.
 win       = "destroy targets"
@@ -23,6 +30,6 @@ targets   = [5, 6, 7, 8, 9, 10]
 
 pages = [
   "Chrome keeps a weapons store in the\nold cavern network. We want it out\nof action.",
-  "Destroy the @1six cannon turrets@0 that\nguard the store. The MTs on patrol\ndon't count, so avoid them if you\ncan. Finish within @1four minutes@0.",
+  "Destroy the @1six cannon turrets@0 that\nguard the store. They hang @1high on\nthe walls@0 of the store hall: look up.\nThe MTs on patrol don't count, so\navoid them if you can. Finish within\n@1four minutes@0.",
   "Theater of operations: \n  Chrome store (cavern)\nEnemy forces:\n  Cannon turret x6\n  MT x10\nObjective: Destroy turrets\nTime limit: 4:00",
 ]

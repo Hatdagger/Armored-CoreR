@@ -50,6 +50,7 @@ static int read_numbers(const char **pp, const char *e, int *out, int cap) {
 int acr_gen1_custom_parse(const char *text, size_t len, acr_gen1_custom *c, char *err, size_t err_size) {
     memset(c, 0, sizeof *c);
     c->map = -1;
+    c->enemy_damage = c->enemy_impact = 100;
     if (err && err_size) err[0] = 0;
     const char *e = text + len;
     while (e > text && e[-1] == 0) --e;   /* built-in texts end in a 0 */
@@ -77,6 +78,12 @@ int acr_gen1_custom_parse(const char *text, size_t len, acr_gen1_custom *c, char
                 else if (!strcmp(key, "reward")) c->reward = (int32_t)strtol(p, NULL, 10);
                 else if (!strcmp(key, "map")) c->map = (int16_t)strtol(p, NULL, 10);
                 else if (!strcmp(key, "start")) c->start = (uint8_t)strtol(p, NULL, 10);
+                else if (!strcmp(key, "enemy_damage") || !strcmp(key, "enemy_impact")) {
+                    long v = strtol(p, NULL, 10);
+                    v = v < 1 ? 1 : v > 200 ? 200 : v;
+                    if (key[6] == 'd') c->enemy_damage = (uint8_t)v;
+                    else c->enemy_impact = (uint8_t)v;
+                }
                 else if (!strcmp(key, "time")) {
                     char t[16];
                     read_string(p, le, t, sizeof t);
@@ -177,6 +184,8 @@ int acr_gen1_custom_spec(const acr_gen1_custom *c, const char *base, size_t base
     out->wreck_smoke = layout->wreck_smoke;
     if (!c->start) out->player_start = layout->player_start;
     out->leave_out = c->leave_out;
+    out->foe_damage = c->enemy_damage;
+    out->foe_impact = c->enemy_impact;
     snprintf(out->name, sizeof out->name, "%s", c->name);
     free(layout);
     return 1;

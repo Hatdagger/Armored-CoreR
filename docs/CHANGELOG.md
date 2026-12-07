@@ -2,6 +2,22 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-07: Warehouse Raid fixes after the first play (turrets, leftover Evil Kiss, MT strength)
+
+**Why.** Owner: "I don't think the cannons spawned. Also there's an ac on the map that is not tangible and doesn't
+move" and "Enemy MTs are also really strong and have have heavy impact".
+
+**Now.**
+- Placements a mission file leaves out are not drawn either (`demo_units.c`, `left_out`): Evil Kiss is gone.
+- New mission-file settings `enemy_damage` / `enemy_impact` (percent of the disc's; `acr_gen1_mspec.foe_damage` /
+  `foe_impact`), applied when units join: unit attacks and impacts, enemy-AC weapons and blades. C1 uses 50 / 50.
+  Disc missions are unchanged (their specs leave them at 0 = 100%).
+- C1's briefing says the turrets hang high on the store hall's walls (they were there and firing, above the view).
+- Testing aids: `ACR_PLAYER_AT` / `ACR_PLAYER_FACING` (start somewhere else in a mission), `ACR_MISSION_WATCH_UNITS`.
+
+**Way back.** `git revert -m 1 <this PR's merge commit>`; or set `enemy_damage` / `enemy_impact` back to 100 in
+`data/missions/acr/c1-warehouse-raid.toml`.
+
 ## 2026-12-07: Our own missions from mission files; first one, C1 Warehouse Raid
 
 **Why.** Owner: "I don't think the missions are worth all the effort we're putting in. Can we generate our own

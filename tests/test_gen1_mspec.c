@@ -2133,7 +2133,7 @@ int main(void) {
         static const char k_file[] =
             "# a test mission\nid = \"C9\"\nname = \"Test Raid\"\nrequester = \"Someone\"\nmap = 8\n"
             "reward = 1000\ntime = \"0:10\"\nlayout = \"MOA-08\"\nremove = [4, 2]\n"
-            "win = \"destroy targets\"\ntargets = [5, 6]\npages = [\n  \"One\\ntwo\",\n  \"Three\",\n]\n";
+            "win = \"destroy targets\"\ntargets = [5, 6]\nenemy_damage = 50\npages = [\n  \"One\\ntwo\",\n  \"Three\",\n]\n";
         EXPECT(acr_gen1_custom_parse(k_file, sizeof k_file - 1, &c, err, sizeof err));
         EXPECT(!strcmp(c.id, "C9") && c.map == 8 && c.reward == 1000 && c.time_ticks == 10 * 22);
         EXPECT(c.leave_out == ((uint64_t)1 << 4));            /* 2 is below the enemies' 4: ignored */
@@ -2149,6 +2149,7 @@ int main(void) {
         EXPECT(spec.slot == 8 && spec.full && spec.events == 2 && spec.leave_out == ((uint64_t)1 << 4));
         EXPECT(acr_gen1_mspec_kind(&spec, 2, NULL) == ACR_GEN1_KIND_TURRET_B);
         EXPECT(!strcmp(spec.name, "Test Raid"));
+        EXPECT(spec.foe_damage == 50 && spec.foe_impact == 100);   /* toned down; impact left as the disc's */
         /* Won when both targets are down (the clock stopped), not before. */
         solo(0, 0);
         add(5, 2, 20000, 0, 20000, 800, 0, 1, 0);
