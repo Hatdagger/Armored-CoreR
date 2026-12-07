@@ -22,8 +22,8 @@ players get control together, in split screen and online.
   headless stills at 640x480 on Red Dusk Town, Green Silo, Pillar Hall and Forest, one view and split screen.
   Not checked: a real online pair or a pad on a real screen.
 
-**Way back.** Turn the row OFF (the fight then starts as before), or revert the PR (`git revert -m 1 <merge
-commit>`). Older builds ignore the `fight_intro` line in settings.toml. Online, both PCs need the same build anyway
+**Way back.** Turn the row OFF (the fight then starts as before), or revert the PR (merge commit 9aa8c84, PR #333:
+`git revert -m 1 9aa8c84`). Older builds ignore the `fight_intro` line in settings.toml. Online, both PCs need the same build anyway
 (the rules number changed).
 ## 2026-12-07: DAMAGE SMOKE and WATER SPLASHES
 
