@@ -55,6 +55,7 @@ struct gen2_ac {
     int driven;                    /* gen2_ac_follow picks the clip */
     char *gait_toml;               /* <folder>/gait.toml (acr-import), or NULL */
     char *build_toml;              /* <folder>/build.toml: its parts' numbers (acr_gen2_acfile.h), or NULL */
+    char *ai_toml;                 /* [Gen2] <folder>/ai.toml: an arena Raven's pilot (acr_gen1_ai_parse), or NULL */
 };
 
 static acr_vtx g_out[GEN2_MAX_VERTS];
@@ -152,6 +153,8 @@ static gen2_ac *load_dir(const char *import_dir, const char *folder) {
     g->gait_toml = SDL_LoadFile(path, NULL);
     SDL_snprintf(path, sizeof path, "%s/gen2/ac2/%s/build.toml", import_dir, folder);
     g->build_toml = SDL_LoadFile(path, NULL);
+    SDL_snprintf(path, sizeof path, "%s/gen2/ac2/%s/ai.toml", import_dir, folder);
+    g->ai_toml = SDL_LoadFile(path, NULL);   /* [Gen2] step 3: only the arena's Ravens have one */
     g->nnodes = (int)d->nodes_count;
     g->rest = SDL_calloc((size_t)g->nnodes, 7 * sizeof(float));
     g->world = SDL_calloc((size_t)g->nnodes, 16 * sizeof(float));
@@ -260,6 +263,7 @@ void gen2_ac_free(gen2_ac *g) {
     SDL_free(g->rest); SDL_free(g->world); SDL_free(g->keybuf);
     SDL_free(g->gait_toml);
     SDL_free(g->build_toml);
+    SDL_free(g->ai_toml);
     SDL_free(g);
 }
 
@@ -495,3 +499,4 @@ void gen2_ac_status(const gen2_ac *g, char *out, int size) {
 }
 
 const char *gen2_ac_build_text(const gen2_ac *g) { return g ? g->build_toml : NULL; }
+const char *gen2_ac_ai_text(const gen2_ac *g) { return g ? g->ai_toml : NULL; }

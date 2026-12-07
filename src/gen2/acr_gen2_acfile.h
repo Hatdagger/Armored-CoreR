@@ -19,7 +19,7 @@
 #include "acr_gen2_body.h"
 
 typedef struct acr_gen2_acfile {
-    char name[40];              /* shown in GEN 2 TEST, e.g. "TEST AC" */
+    char name[48];              /* shown in GEN 2 TEST, e.g. "TEST AC" */
     acr_gen2_build build;
     acr_gen2_armour armour;     /* total_weight 0: the caller sets it from the compile */
     int hand_part;              /* Gen 1 hand part index of the right-arm weapon, -1 none */
@@ -33,11 +33,11 @@ int acr_gen2_acfile_parse(const char *text, acr_gen2_acfile *out);
 
 /* acs.toml: one `ac = "folder"` line per AC, folders under gen2/ac2/, in
  * the order GEN 2 TEST lists them; `name = "..."` lines follow each. */
-#define ACR_GEN2_ROSTER_MAX 16
+#define ACR_GEN2_ROSTER_MAX 72   /* the seven test builds, then the AC2 arena's Ravens (step 3) */
 typedef struct acr_gen2_roster {
     int count;
     char dir[ACR_GEN2_ROSTER_MAX][48];
-    char name[ACR_GEN2_ROSTER_MAX][40];
+    char name[ACR_GEN2_ROSTER_MAX][48];
 } acr_gen2_roster;
 int acr_gen2_roster_parse(const char *text, acr_gen2_roster *out);
 

@@ -34,6 +34,10 @@ int         gen2_roster_selected(void);
 gen2_ac *gen2_ac_load(const char *import_dir);
 /* Its build.toml text (acr_gen2_acfile_parse), NULL if the import has none. */
 const char *gen2_ac_build_text(const gen2_ac *g);
+/* [Gen2] Its ai.toml text: an arena Raven's computer pilot for ACR's AI
+ * builder (acr_gen1_ai_parse), made by acr-import from the Raven's own AI
+ * tables (roadmap step 3). NULL for the test builds. */
+const char *gen2_ac_ai_text(const gen2_ac *g);
 void     gen2_ac_free(gen2_ac *g);
 /* At world x, y (feet), z, turned by yaw, as demo_model_draw_pose draws a
  * Gen 1 AC (`scale` = ACR_GEN1_MODEL_SCALE). `flash`: hit blink. */

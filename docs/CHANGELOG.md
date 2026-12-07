@@ -2,6 +2,30 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-07: [Gen2] Armored Core 2's arena Ravens as GEN 2 TEST opponents (roadmap step 3, part 1)
+
+**Why.** Roadmap step 3: the AC2 arena Ravens taken from the disc (names, ranks, builds, emblems, AI behaviour) and
+fed into ACR's AI builder.
+
+**Now (Gen 2 builds only, `ACR_GEN2`).**
+- acr-import reads AC2's rank table (AC2DATA.BIN 2200) and each Raven's record (2200 + k): 56 of the 57 Ravens are
+  built in `gen2/ac2/arena/RR-<pilot>/` (rank 13 has arms with no in-game model on the disc) with `raven.toml`
+  (pilot, AC, rank, prize, parts, paint, description), `emblem.png`, `ai.toml` and `ac2-ai.toml` (their AI tables
+  as on the disc). Format: `docs/research/gen2-arena.md`.
+- `ai.toml` is the Raven's pilot for ACR's AI builder (the six sliders and skill), a first mapping from its own
+  behaviour weights. GEN 2 TEST flies a Raven with it in place of BALANCED.
+- The Ravens follow the seven test builds in `acs.toml`, top rank first, named "RANK. PILOT - AC". GEN 2 TEST:
+  BACK + RB / BACK + X (keys `]` / `[`) go to the next / previous AC2 opponent and start a fresh round. SETTINGS >
+  TEST OPPONENT > GEN 2 OPPONENT lists them too.
+- Ravens wear and fire their own laser blades and back units (the step 2 part 2 parts). A Gen 2 AC may now have no
+  booster (caterpillar legs) or no right-arm gun (its hand stays empty); inside, extension and shields count for
+  weight and drain. Roster up to 72 ACs.
+- Normal builds: no change.
+- Checked: build and ctest with `ACR_GEN2` on and off (new test `gen2_arena`); acr-import on the AC2 split files, every
+  Raven's build and pilot read back.
+
+**Way back.** Revert this PR. Older imports keep working (the seven test builds only).
+
 ## 2026-12-07: [Gen2] Gen 2 AI opponents: blades, back weapons, overboost, boosters (roadmap step 2, part 2)
 
 **Why.** Roadmap step 2, round 2: the Gen 2 opponents only had their right-arm gun, wore one booster model and
