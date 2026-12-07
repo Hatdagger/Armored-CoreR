@@ -6,8 +6,14 @@
 #
 # Destroy Giant Tank's desert (map 15). The giant tank is already a wreck:
 # its seven guns stay on it, dark and dead, smoking and sparking. A squad of
-# three ACs guards the wreck: map 18's (Enter Factory) placements 4, 5 and 7,
-# standing between you and the tank.
+# three ACs guards the wreck, built from the owner's AI Battle card UTUROA
+# (STAR109, Raven Card Builder format 3; owner, 2026-12-07: "I want this to be
+# the base of 3 units who share the same paint scheme. no emblem required",
+# "arm weapon R and back weapon R should be filled and varied from one
+# another", names changed per pilot and AC but matching in theme).
+# Names: the pilots are Tahitian star names (the card's pilot is STAR109):
+# TAURUA (Venus), MATARII (the Pleiades), FETUURA (Antares); the AC names are
+# the owner's picks (2026-12-07): M45, Seven Sisters and Red Star F.
 
 id        = "C2"
 name      = "Salvage Squad"
@@ -19,25 +25,35 @@ reward    = 42000
 layout    = "MOA-15"
 wrecked   = [4, 5, 6, 7, 8, 9, 10]
 
-# The squad: [placement on map 18, x, y, z, facing] (positions as objects.toml
-# writes them; facing 2048 = toward the player's start in the south).
-add_from  = 18
-add       = [4, -2500, 0, -1500, 2048]
-add       = [5, 0, 0, -500, 2048]
-add       = [7, 2500, 0, -1500, 2048]
+# The card's build, in its own record order (core, head, arms, legs, hand,
+# blade, back L, back R, FCS, generator, options lo, options hi, booster):
+# XCA-00, HD-REDEYE, AN-101, LN-1001, no hand weapon, no blade, RZ-A0 radar,
+# nothing on the right back, COMDEX-C7, GPS-V6, no options, B-P350.
+squad_card  = [0, 3, 0, 0, 0, 255, 41, 255, 0, 1, 0, 0, 1]
+# The card's paint (one scheme on every section): base, optional, detail,
+# joint RGB, 0..64 as the garage sliders. No emblem.
+squad_paint = [5, 5, 10, 16, 14, 12, 6, 8, 22, 25, 40, 40]
+# ["AC", "PILOT", hand weapon, right back weapon, x, y, z, facing, "AI"]
+# (x, y down, z as ACR_PLAYER_AT and the mission watch log; facing 2048 =
+# toward your start in the south). Each fits the card's frame: at most 944
+# of the 1,024 load left and 354 of the 1,241 energy left. (No back cannon:
+# an AI kneeling with one out of range waits there and never fires.)
+squad = ["M45", "TAURUA", 6, 2, 0, 0, -500, 2048, "BALANCED"]        # WG-RF/5 rifle, WM-S60/4 missiles
+squad = ["Seven Sisters", "MATARII", 3, 1, -2500, 0, -1500, 2048, "AGGRESSOR"]    # WG-MG500 machine gun, WM-S40/2 missiles
+squad = ["Red Star F", "FETUURA", 8, 4, 2500, 0, -1500, 2048, "SNIPER"]         # WG-HG512 hand gun, WM-MVG404 vertical missiles
 
-# As for C1, the enemies hit at half the disc's strength and push half as hard.
-enemy_damage = 50
-enemy_impact = 50
+# (enemy_damage / enemy_impact scale disc units only; the squad are full ACs
+# and, as in every mission, you take half damage from them.)
 
-# The desert has no edge walls (its floor runs 26,250 out each way): the
-# squad is kept within 22,000 of the middle, inside the floor.
+# The desert has no edge walls (its floor runs 26,250 out each way): disc
+# units would be kept within 22,000 of the middle. The squad are ACs, not
+# units: they keep after you rather than wander.
 fence     = 22000
 
 win       = "destroy all"
 
 pages = [
-  "Chrome has sent a squad of three ACs\nto salvage the giant tank wreck in\nthe desert. We want the wreck, not\nChrome.",
+  "A Raven squad hired by Chrome has\ncome to salvage the giant tank wreck\nin the desert. We want the wreck,\nnot Chrome.",
   "Destroy @1all three ACs@0. The tank is\nalready dead: its guns won't fire.",
   "Theater of operations: \n  Desert, giant tank wreck\nEnemy forces:\n  AC x3\nObjective: Destroy all ACs\nTime limit: none",
 ]

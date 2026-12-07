@@ -1044,6 +1044,10 @@ static int cond(acr_gen1_battle *b, int ci) {
     case ACR_MSC_LEFT_BELOW: {
         int left = 0;
         for (int u = 0; u < b->units; ++u) left += b->unit[u].record >= 4 && !b->unit[u].ghost && !gone(b, b->unit[u].record);
+        /* Enemy ACs flown as fighters (our mission files' squad) count too. A
+         * disc mission is flown alone (one fighter) or with player 2 (team 0). */
+        for (int i = 1; i < acr_gen1_battle_fighters(b); ++i)
+            left += acr_gen1_battle_team(b, i) == 1 && b->f[i].ap > 0;
         return c->op == ACR_MSC_ALL_DESTROYED ? left == 0 : left < c->a;
     }
     case ACR_MSC_AP_ZERO: {

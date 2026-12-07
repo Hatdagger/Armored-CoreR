@@ -2,6 +2,26 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-07: Salvage Squad's squad is built from the owner's UTUROA card (enemy ACs from builds)
+
+**Why.** Owner on C2's first squad (Enter Factory's AC from map 18): "that's a poor choice, thats one of the main
+villains of the series. I want this to be the base of 3 units who share the same paint scheme. no emblem required",
+with arm weapon R and back weapon R filled and varied, and themed names.
+
+**Now.**
+- Mission files can bring a **squad** of up to three enemy ACs from an AI Battle card: `squad_card`, `squad_paint`,
+  `squad = [...]` (`acr_gen1_custom.c`; docs/missions/CUSTOM.md). They fly as fighters 1-3 (`main.c` mission
+  sortie: `missions_squad`, each with its own AI preset, spot and paint, no emblem); `all_destroyed`
+  (`acr_gen1_mspec.c`) counts team-1 fighters still standing. Such a mission is flown alone for now (the partner
+  gate says "THIS MISSION IS FLOWN ALONE FOR NOW.").
+- C2 Salvage Squad: M45 / TAURUA, Seven Sisters / MATARII, Red Star F / FETUURA, the UTUROA card's build and paint with
+  different hand and right back weapons; the map 18 borrowed units are gone from C2 (`add_from` / `add` stay in
+  the format).
+- `ACR_MISSION_WATCH_UNITS` also logs each enemy AC (team, AP, place, target, weapon, kneeling, energy).
+
+**Way back.** `git revert -m 1 <this PR's merge commit>` (C2 goes back to the three map 18 units); disc missions
+never have a squad, so nothing else changes.
+
 ## 2026-12-07: C2 Salvage Squad (wrecked tank, three-AC squad) and new mission-file keys
 
 **Why.** Owner: "Can we do 15 but make the tank already destroyed and smoking. Player encounters a squad of 3 AC's

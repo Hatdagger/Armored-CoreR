@@ -31,6 +31,13 @@
 
 enum { ACR_GEN1_CUSTOM_WIN_ALL, ACR_GEN1_CUSTOM_WIN_TARGETS };
 
+typedef struct acr_gen1_custom_member {
+    char     ac[20], pilot[20];
+    uint8_t  hand, back_r, ai;             /* part numbers (255 none); ACR_GEN1_AI_* preset */
+    int32_t  x, y, z;
+    uint16_t facing;
+} acr_gen1_custom_member;
+
 typedef struct acr_gen1_custom {
     char     id[ACR_GEN1_MISSION_ID];       /* "C1" */
     char     name[40];
@@ -54,6 +61,21 @@ typedef struct acr_gen1_custom {
     uint8_t  target[ACR_GEN1_CUSTOM_TARGETS];
     uint8_t  enemy_damage, enemy_impact;     /* percent of the disc's (default 100) */
     int32_t  fence;                          /* `fence = N`: units stay within N of the middle (0 = none) */
+    /* A squad of enemy ACs built from an AI Battle card (Raven Card Builder):
+     * `squad_card = [13 bytes]` is the card's build in its record order (core,
+     * head, arms, legs, hand, blade, back left, back right, FCS, generator,
+     * options low, options high, booster; 0 / 255 = none as the card has
+     * them), `squad_paint = [12]` its paint (base, optional, detail, joint
+     * RGB, 0..64), and each `squad = ["AC", "PILOT", hand, back_right, x, y,
+     * z, facing, "PRESET"]` one AC of it: the card's build with that hand
+     * weapon and right back weapon (255 none), at that spot, flown by that
+     * AI preset (BALANCED, AGGRESSOR, SNIPER, DUELIST, EVASIVE). No emblem.
+     * They are fighters 1..3 and "destroy all" needs them down too. */
+    uint8_t  squad_card[13];
+    uint8_t  squad_paint[12];
+    uint8_t  have_card, have_paint;
+    uint8_t  squad;
+    acr_gen1_custom_member member[ACR_GEN1_MISSION_SQUAD];
     uint8_t  pages;
     char     page[ACR_GEN1_MISSION_PAGES][ACR_GEN1_MISSION_TEXT];
 } acr_gen1_custom;
@@ -68,6 +90,8 @@ int acr_gen1_custom_spec(const acr_gen1_custom *c, const char *base, size_t base
 
 /* Its row on the MISSIONS screen (the ARMORED CORE [R] folder). */
 void acr_gen1_custom_info(const acr_gen1_custom *c, acr_gen1_mission_info *out);
+/* Its squad into a mission row (part of _info): parts by slot, paint, spots. */
+void acr_gen1_custom_squad(const acr_gen1_custom *c, acr_gen1_mission_info *out);
 
 /* The built-in mission files: how many, and file i read (0 if it doesn't). */
 int acr_gen1_custom_count(void);

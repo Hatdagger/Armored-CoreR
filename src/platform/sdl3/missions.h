@@ -39,6 +39,11 @@ uint16_t missions_foe_options(void);
 int missions_variant(void);
 /* The sortie is one of our own mission files (acr_gen1_custom.h). */
 int missions_custom(void);
+/* The flown mission file's squad: how many enemy ACs (fighters 1..n, their
+ * builds, paint, names and AI in missions_fight_info()), and squad AC k's
+ * spot (x, y, z as objects.toml writes them, facing). */
+int missions_squad(void);
+int missions_squad_spot(int k, int32_t at[4]);
 int missions_rule(void);
 /* The sortie is a Master of Arena mission: the player alone on its map
  * against the map's units, run by the map's script (no opponent AC). */

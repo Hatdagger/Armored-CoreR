@@ -5141,6 +5141,9 @@ int main(int argc, char **argv) {
                 /* P4 Altered swaps its opponent mid-fight outside the match: not on rollback yet */
                 if (pgate.online && !g_hubs2 && missions_rule() == ACR_GEN1_OWN_P4_ALTERED)   /* (two hubs: a local fight) */
                     SDL_strlcpy(pgate.blocked, "THIS VARIANT CAN'T BE FLOWN ONLINE YET.", sizeof pgate.blocked);
+                /* A mission file's squad flies as fighters 1..3: no room for player 2 yet */
+                if (missions_squad())
+                    SDL_strlcpy(pgate.blocked, "THIS MISSION IS FLOWN ALONE FOR NOW.", sizeof pgate.blocked);
             }
             if (pgr == PG_TOGETHER || pgr == PG_SOLO) { missions_go(); mcmd = MC_SORTIE; }
             if (mcmd == MC_LEAVE) { mode = 0; gui.screen = 0; g_split_coop = 0; }
@@ -5178,11 +5181,38 @@ int main(int argc, char **argv) {
                 set_rate(&clock, def, g_tick_rate);
                 set_rate(&clock, def2, g_tick_rate);
                 if (g_split_coop) SPLIT_COOP_JOIN(mf);
+                /* A mission file's squad (acr_gen1_custom.h): enemy ACs flown as
+                 * fighters 1..3, each by its own AI preset, at its own spot.
+                 * Not with split screen co-op yet (player 2 is fighter 1). */
+                const int squad_ = g_split_coop ? 0 : missions_squad();
+                for (int k = 2; k <= squad_; ++k) {
+                    memcpy(parts_ai[k - 2], mf->parts[k], sizeof parts_ai[k - 2]);
+                    demo_load(dir, parts_ai[k - 2], &ac_data[k], err, sizeof err);
+                    g_plus_ai[k - 2] = 0;
+                    set_rate(&clock, &ac_data[k].def, g_tick_rate);
+                    ac_data[k].def.stage = g_stage_on ? &g_stage.collision : NULL;
+                }
+                for (int k = 1; k <= squad_; ++k) { g_paint_on[k] = 1; memcpy(g_paint[k], mf->colours[k], sizeof g_paint[k]); }
                 /* A Master of Arena mission (2026-11-27): the player alone on
                  * the map (count 1), against its units, by its script. */
                 const int solo_ = missions_solo();
-                if (solo_ && !g_split_coop) { battle.count = 1; battle.f[0].team = 0; }
+                if (solo_ && !g_split_coop) { battle.count = (uint8_t)(1 + squad_); battle.f[0].team = 0; }
                 SETUP_FIGHTERS();
+                if (squad_) {
+                    for (int k = 1; k <= squad_; ++k) {
+                        battle.f[k].team = 1;
+                        int32_t at_[4];
+                        if (missions_squad_spot(k - 1, at_))
+                            spot_spawn(&battle.f[k].ac, &ac_data[k].def,
+                                       &(acr_gen1_mission_spot){ at_[0], at_[1], at_[2], (uint16_t)at_[3] });
+                        if (k == 1) acr_gen1_ai_init(&g_ai[1], &mf->ai, 0x5a5au + (uint32_t)(++g_ai_round) * 7919u);
+                        else acr_gen1_ai_init(&g_ai[k], &mf->pair_ai[k - 2], 0x5a5au + (uint32_t)k * 977u + (uint32_t)(++g_ai_round) * 7919u);
+                        prevs[k] = battle.f[k].ac;
+                    }
+                    acr_gen1_battle_retarget(&battle);
+                    SDL_Log("missions: squad of %d enemy AC(s): %s, %s, %s", squad_, mf->name[1],
+                            squad_ > 1 ? mf->name[2] : "-", squad_ > 2 ? mf->name[3] : "-");
+                }
                 if (g_split_coop) {
                     battle.mission.foe = 2;
                     if (missions_rule() == ACR_GEN1_OWN_P4_ALTERNATE && g_stage_on) {
@@ -5198,7 +5228,7 @@ int main(int argc, char **argv) {
                     acr_gen1_battle_retarget(&battle);
                     SPLIT_COOP_AI();
                 }
-                if (solo_) {
+                if (solo_ && !squad_) {
                     /* No opponent AC: fighter 1 (split co-op: the opponent's
                      * fighter 2) is put out of the fight, far under the map. */
                     const int gone_ = g_split_coop ? 2 : 1;
@@ -6974,7 +7004,8 @@ int main(int argc, char **argv) {
                 g_in[k] = in2[k];
             }
             /* Rogue Arena co-op on this PC: the pair flies itself. */
-            for (int k = 2; (g_rogue_fight == 4 || g_split_coop) && live_ms >= 0 && k < acr_gen1_battle_fighters(&battle); ++k) {
+            for (int k = 2; (g_rogue_fight == 4 || g_split_coop || (g_rogue_fight == 3 && missions_squad())) && live_ms >= 0 &&
+                            k < acr_gen1_battle_fighters(&battle); ++k) {
                 acr_gen1_ai_step(&g_ai[k], &battle, k, g_stage_on ? g_stage.half : ARENA, &in2[k], &act[k]);
                 g_in[k] = in2[k];
             }
@@ -7166,6 +7197,11 @@ int main(int argc, char **argv) {
                                         (int)ACR_GX(un_->x / 64), (int)(un_->y / 64), (int)(un_->z / 64), un_->target);
                             }
                         SDL_Log("  player AP %d", (int)battle.f[0].ap);
+                        for (int k_ = 1; k_ < acr_gen1_battle_fighters(&battle); ++k_)   /* a mission file's squad */
+                            SDL_Log("  AC %d: team %d AP %d at %d %d %d target %d weapon %d kneeling %d energy %d", k_,
+                                    acr_gen1_battle_team(&battle, k_), (int)battle.f[k_].ap, (int)(battle.f[k_].ac.sx / 64),
+                                    (int)(battle.f[k_].ac.sy / 64), (int)(battle.f[k_].ac.sz / 64), battle.f[k_].target,
+                                    battle.f[k_].current, battle.f[k_].kneeling, (int)battle.f[k_].ac.energy);
                     }
                 }
                 if (r_->radio_serial != seen_radio) {
