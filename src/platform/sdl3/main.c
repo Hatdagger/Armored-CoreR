@@ -398,7 +398,7 @@ static int g_hangar_fighter;   /* which fighter flies the garage's AC (online: y
 static uint32_t g_fight_emblem[ACR_GEN1_MAX_FIGHTERS];
 
 static char g_part_names[ACR_GEN1_CAT_COUNT][ACR_GEN1_PART_MAX][24];   /* tentative; set at start, below */
-/* XCL / XXL cores: one centred booster (demo_model_single_booster). */
+/* XCL-01 cores: one centred booster (demo_model_single_booster). */
 static int core_single_booster(const int parts[SLOT_COUNT]) {
     const int c = parts[SLOT_CORE];
     return c >= 0 && c < ACR_GEN1_PART_MAX && demo_core_single_booster(g_part_names[ACR_GEN1_CAT_CORE][c]);

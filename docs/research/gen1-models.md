@@ -279,6 +279,13 @@ hang it under a root joint), so the hips floated above the head; 57 of the
 72 sets had some piece off (boosters 44 / -47, arms 10-70, the caterpillar
 core 20). Weapon arms also draw no hand weapon.
 
+**Per-set booster copies (2026-12-07).** Each set's archive holds its own copy of every booster (entries
+81 + i). Measured on the user's disc (booster 00, against set 0's copy): XCL-01 sets hold a one-booster copy,
+piece 0 centred and about 50 units lower, piece 1 a hidden one-triangle marker (sets 14 / 17 / 51 put node 20
+itself at x 0, y -572 / -575; set 7 keeps the node and moves the vertices); XCH-01 sets' pods sit 12 lower;
+sets 48 / 51 / 54 move pod 1 to x -49, sets 63 / 65 hang the pods on nodes 18 / 19 at x 40. acr-import writes
+them as variants (as for back units), so ACR draws each set's own copy.
+
 ## Blending and which pose shows (2026-11-19)
 
 Read from the VS engine (FDAT 209, loaded at `0x80050DD8`) in a static
