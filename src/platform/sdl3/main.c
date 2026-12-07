@@ -960,6 +960,16 @@ static void gen2_fit_body(acr_gen1_fighter *f) {
     acr_gen2_body_fit(f, &body);
 }
 
+/* [Gen 2] Its own FCS on its own AC2 weapons: AC2's lock range, sight box,
+ * missile lock time and most locks (acr_gen2_fcs.h). Gen 1 weapons, and an
+ * import from before (no FCS lines), keep the Gen 1 FCS's. */
+static void gen2_fit_fcs(acr_gen1_fighter *f, const demo_ac *d) {
+    gen2_link_ready();
+    if (!g_gen2_file_ok || !g_gen2_file.fcs.ok) return;
+    for (int i = 0; i < f->weapons && i < d->weapons; ++i)
+        acr_gen2_fcs_apply(&g_gen2_file.fcs, &d->gen2_lock[i], &f->weapon[i]);
+}
+
 static demo_stage g_stage;   /* (defined below) */
 static int g_stage_on;      /* (same) */
 static void draw_ac(int who, const acr_gen1_ac *ac, float x, float y, float z, float yaw, float crouch) {
@@ -3437,7 +3447,7 @@ int main(int argc, char **argv) {
         d_->def.no_overdrain = (uint8_t)(i_ == 1 && g_rogue_fight == 2 && arena_fight_no_overdrain()); \
         d_->def.cruise_pct = (uint8_t)(f_->legs == ACR_GEN1_LEGS_TWO ? ACR_GEN1_CRUISE_PCT \
                                        : ACR_GEN1_CRUISE_HEAVY_PCT);                    \
-        if (i_ == 1 && GEN2_ON() && !g_net) gen2_fit_body(f_);   /* [Gen 2] its own AP and hits */ \
+        if (i_ == 1 && GEN2_ON() && !g_net) { gen2_fit_body(f_); gen2_fit_fcs(f_, d_); }   /* [Gen 2] its own AP, hits, FCS */ \
     } while (0)
     #define SETUP_FIGHTERS() do {                                                         \
         battle.gim.stage = 0;   /* the map's moving parts read afresh, all shut (a retry kept the last fight's) */ \

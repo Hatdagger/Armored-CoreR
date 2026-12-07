@@ -2,6 +2,22 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-07: [Gen2] Gen 2 opponents lock on with their own AC2 FCS
+
+**Why.** Shared engine work from the Gen 2 roadmap: lock-on range. A Gen 2 opponent locked on with the Gen 1 FCS its
+build copied from the player, so its range and sight box were Gen 1's, not its AC2 FCS's.
+
+**Now.**
+- acr-import writes each Gen 2 AC's FCS lock classes (`fcs_class_0..3`, `fcs_max_locks`) into its `build.toml`, and
+  each AC2 weapon's lock class, most locks and lock time (`gen2_lock_class`, `gen2_max_locks`, `gen2_lock_time`)
+  into its part's `[gen2]` section. Format: `docs/research/gen2-fcs.md`.
+- `src/gen2/acr_gen2_fcs.c`, applied to fighter 1 when it is a Gen 2 opponent (`main.c` `gen2_fit_fcs`): lock range
+  = min(FCS class range, the weapon's range), the sight boxes from the FCS's degrees, missile lock time and most
+  locks. AC2 rockets and the flamethrower never lock. Gen 1 ACs and weapons are unchanged.
+- Needs a fresh Armored Core 2 import (RE-IMPORT DISC); an older import keeps the Gen 1 FCS.
+
+**Way back.** Remove the `gen2_fit_fcs` call in `SETUP_FIGHTER`.
+
 ## 2026-12-07: Meteorite mission: the meteor falls, the crater forms, Regulon stays on the map
 
 **Why.** Owner played Recover Meteorite (MoA mission 4): "the meteor never falls or creates a crater and enemy AC

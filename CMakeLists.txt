@@ -150,7 +150,8 @@ add_executable(test_gen2_move tests/test_gen2_move.c)
 target_link_libraries(test_gen2_move PRIVATE acr_gen2)
 add_test(NAME gen2_move COMMAND test_gen2_move)
 # Gen 2 body in the Gen 1 battle (units, axes, stage).
-add_library(acr_gen2_link STATIC src/gen2/acr_gen2_link.c src/gen2/acr_gen2_body.c src/gen2/acr_gen2_acfile.c)
+add_library(acr_gen2_link STATIC src/gen2/acr_gen2_link.c src/gen2/acr_gen2_body.c src/gen2/acr_gen2_acfile.c
+            src/gen2/acr_gen2_fcs.c)
 target_link_libraries(acr_gen2_link PUBLIC acr_gen2 acr_gen1)
 add_executable(test_gen2_link tests/test_gen2_link.c)
 target_link_libraries(test_gen2_link PRIVATE acr_gen2_link)
@@ -158,6 +159,10 @@ add_test(NAME gen2_link COMMAND test_gen2_link)
 add_executable(test_gen2_acfile tests/test_gen2_acfile.c)
 target_link_libraries(test_gen2_acfile PRIVATE acr_gen2_link)
 add_test(NAME gen2_acfile COMMAND test_gen2_acfile ${CMAKE_CURRENT_SOURCE_DIR}/tests/data/gen2)
+# [Gen2] AC2's FCS (lock range, box, lock time) on a Gen 2 opponent's weapons.
+add_executable(test_gen2_fcs tests/test_gen2_fcs.c)
+target_link_libraries(test_gen2_fcs PRIVATE acr_gen2_link)
+add_test(NAME gen2_fcs COMMAND test_gen2_fcs)
 # [Gen2] The AC2 arena roster reader (roadmap step 3), on made-up records.
 add_executable(test_gen2_arena tests/test_gen2_arena.c)
 target_link_libraries(test_gen2_arena PRIVATE acr_import_lib)

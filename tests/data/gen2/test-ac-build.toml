@@ -60,6 +60,14 @@ radiator_cooling = 6672
 radiator_forced = 5976   # radiator w7, w8
 generator_calorific = 3760  # generator w10
 
+# FCS lock classes (record +0x90): [range m, pitch box, yaw box, inner pitch, inner yaw (degrees),
+# lock time (frames)]; class 0 missiles, 1 rifles / hand guns, 2 rockets / cannons, 3 the rest
+fcs_class_0 = [380, 17, 17, 15, 15, 66]
+fcs_class_1 = [275, 21, 21, 17, 17, 36]
+fcs_class_2 = [405, 8, 8, 6, 6, 22]
+fcs_class_3 = [380, 15, 15, 11, 11, 36]
+fcs_max_locks = 5   # FCS w8 low byte
+
 # Its right-arm weapon as a Gen 1 hand part (parts/hand/gen2*, acr-import)
 hand_part = 40
 # Its laser blade and back units as Gen 1 parts (parts/blade|back/gen2-ai); -1 none

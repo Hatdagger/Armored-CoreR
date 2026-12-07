@@ -65,6 +65,7 @@ int main(int argc, char **argv)
         CHECK(acr_gen2_acfile_parse(t, &f));
         CHECK(!strcmp(f.name, "TEST AC"));
         CHECK(f.hand_part == 40);   /* ZWG-RF/37 */
+        CHECK(f.fcs.ok && f.fcs.max_locks == 5 && f.fcs.cls[1].range_m == 275 && f.fcs.cls[3].inner_h == 11);   /* DOX-105 */
         CHECK(f.blade_part == -1 && f.back_l_part == -1 && f.back_r_part == -1);   /* the test AC carries no more */
         CHECK(same_build(&f.build, &acr_gen2_test_build));
         const acr_gen2_armour *A = &acr_gen2_test_armour;
@@ -100,6 +101,7 @@ int main(int argc, char **argv)
         acr_gen2_acfile f;
         CHECK(acr_gen2_acfile_parse(t, &f));
         CHECK(!strcmp(f.name, "HEAVY BAZOOKA"));
+        CHECK(!f.fcs.ok);   /* written before the FCS lines */
         CHECK(f.hand_part == 53);   /* ZWG-BZ/S55: 40 + its place among the right-arm weapons */
         /* EWC-GN44-AC on the right back: Gen 1 back part 80 + its place among the back units */
         CHECK(f.back_r_part == 94 && f.back_l_part == -1 && f.blade_part == -1);

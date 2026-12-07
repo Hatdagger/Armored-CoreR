@@ -7,6 +7,7 @@
 #include "../../gen1/acr_gen1_garage.h"
 #include "../../gen1/acr_gen1_rogue.h"
 #include "fx.h"
+#include "../../gen2/acr_gen2_fcs.h"
 
 #define DEMO_MAX_KEYS 4096
 
@@ -27,6 +28,9 @@ typedef struct demo_ac {
     int weapons;
     char weapon_type[ACR_GEN1_MAX_WEAPONS][24];   /* the HUD's name for it: RIFLE, SMALL MISSILE, ... */
     fx_look look[ACR_GEN1_MAX_WEAPONS];           /* how its shots are drawn (presentation only) */
+    /* [Gen2] an AC2 weapon's lock class, most locks and lock time (its part's [gen2]
+     * lines; lock_class -1 = a Gen 1 weapon). A Gen 2 opponent's FCS uses them. */
+    acr_gen2_weapon_lock gen2_lock[ACR_GEN1_MAX_WEAPONS];
     int32_t radar_range;   /* head or back radar unit's range; 0 = no radar */
     uint8_t stealth;          /* a P77-ST on the back: not drawn on an enemy's radar */
     uint8_t noise_canceler;   /* the head's NOISE CANCELER: halves WR-RS7's jam */
