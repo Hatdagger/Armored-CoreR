@@ -2,6 +2,23 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-07: LANDING DUST and BOOST DUST
+
+**Why.** Owner: dust on landing, a splash instead when landing in water; dust (and sparks) on ground boosts.
+
+**Now.**
+- SYSTEM > SETTINGS > GRAPHICS gains LANDING DUST and BOOST DUST: OFF (standard) / ON. settings.toml
+  `landing_dust`, `boost_dust`.
+- `acr_gen1_stage.{h,c}`: `acr_gen1_stage_water_probe` (the floor probe's column search, flag-1 surfaces
+  only; the floor probe itself unchanged, now sharing `probe_column`).
+- `fx.{h,c}`: `fx_set_landing_dust`, `fx_set_boost_dust`, `ground_fx`, `landing_fx`; parts gain `grav`; a
+  generated soft puff sheet `SH_PUFF`. `main.c` passes the rows. Rules and numbers: docs/GRAPHICS.md.
+- Testing aid (`main.c`): `ACR_HOLD_BOOST_AT=ms` holds `ACR_HOLD`'s booster back until then.
+- Checked: ctest; headless Green Silo landing / ground boost / slide and Ocean Platform splash.
+
+**Way back.** Revert the PR (`git revert -m 1 <merge commit>`). The rows go away; older builds ignore the two
+lines in settings.toml. No save, online or rules change.
+
 ## 2026-12-07: CONTRAILS
 
 **Why.** Owner: on blue-sky stages, flying could leave a trail like a plane's, only while the boosters run,

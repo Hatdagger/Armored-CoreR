@@ -599,8 +599,11 @@ int acr_gen1_stage_floor_probe(const acr_gen1_stage *s, const int32_t pos[3], in
     return acr_gen1_stage_floor_probe_area(s, pos, half, height, mask, floor_y, NULL);
 }
 
-int acr_gen1_stage_floor_probe_area(const acr_gen1_stage *s, const int32_t pos[3], int32_t half, int32_t height,
-                                    uint8_t mask, int32_t *floor_y, int *area) {
+/* want 0: every class but `mask`'s, and a floor above the feet counts as at
+ * the feet; want != 0: only floors with a class bit in `want`, kept where
+ * they are (the water probe). */
+static int probe_column(const acr_gen1_stage *s, const int32_t pos[3], int32_t half, int32_t height,
+                        uint8_t mask, uint8_t want, int32_t *floor_y, int *area) {
     if (!s->areas) return 0;
     const int32_t gp[3] = { ACR_GX(pos[0]), pos[1], pos[2] };
     int32_t lo[3], hi[3];
@@ -628,6 +631,7 @@ int acr_gen1_stage_floor_probe_area(const acr_gen1_stage *s, const int32_t pos[3
             const acr_gen1_stage_gpoly *g = &m->p[pi];
             if (g->n[1] <= 0) continue;                       /* floors only */
             if ((g->c[1] & 7) & mask) continue;
+            if (want && !((g->c[1] & 7) & want)) continue;
             if (!poly_box_meets(m, g, mlo, mhi)) continue;
             /* The four corner columns (0x80075DD8 -> 0x80075B58). */
             for (int c = 0; c < 4; ++c) {
@@ -641,10 +645,20 @@ int acr_gen1_stage_floor_probe_area(const acr_gen1_stage *s, const int32_t pos[3
         }
     }
     if (!found) return 0;
-    if (best < pos[1]) best = pos[1];
+    if (!want && best < pos[1]) best = pos[1];
     *floor_y = best;
     if (area) *area = best_area;
     return 1;
+}
+
+int acr_gen1_stage_floor_probe_area(const acr_gen1_stage *s, const int32_t pos[3], int32_t half, int32_t height,
+                                    uint8_t mask, int32_t *floor_y, int *area) {
+    return probe_column(s, pos, half, height, mask, 0, floor_y, area);
+}
+
+int acr_gen1_stage_water_probe(const acr_gen1_stage *s, const int32_t pos[3], int32_t half, int32_t height,
+                               int32_t *water_y) {
+    return probe_column(s, pos, half, height, 0, 1, water_y, NULL);
 }
 
 /* ---- out of area ---- */

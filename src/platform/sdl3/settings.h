@@ -45,6 +45,8 @@ typedef struct game_settings {
     int glow;          /* GLOW: 0 off (standard), 1 a soft halo round flashes, fire, energy shots and boost flames */
     int shadows;       /* SHADOWS: 0 round (the disc's blob, standard), 1 in the AC's own shape */
     int contrails;     /* CONTRAILS: 0 off (standard), 1 white trails behind ACs boosting high and fast under a blue sky */
+    int landing_dust;  /* LANDING DUST: 0 off (standard), 1 a ring of dust where an AC lands (a splash on water) */
+    int boost_dust;    /* BOOST DUST: 0 off (standard), 1 dust behind ground boosts and sparks on a skid stop */
 } game_settings;
 
 #define SETTINGS_RENDER_SCALES 4

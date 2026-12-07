@@ -3,6 +3,7 @@
  * here is matched by eye to the original for now, not mapped from its code
  * yet. Sizes are world units (an AC stands about 212 tall), times ms. */
 #include "fx.h"
+#include "../../gen1/acr_gen1_stage.h"
 #include "acr_gen1_eac.h"
 
 #include <SDL3/SDL.h>
@@ -25,9 +26,10 @@ enum {
     SH_SMOKE,      /* 12: smoke cloud */
     SH_SHOTS,      /* 15: shot sprites (grey, tinted when drawn) */
     SH_GLOW,       /* 24: round glow (energy) */
+    SH_PUFF,       /* not on the disc: a soft round cloud made here (LANDING / BOOST DUST) */
     SH_COUNT
 };
-static const uint8_t k_sheet_file[SH_COUNT] = { 0, 3, 4, 5, 6, 8, 11, 12, 15, 24 };
+static const uint8_t k_sheet_file[SH_COUNT] = { 0, 3, 4, 5, 6, 8, 11, 12, 15, 24, 255 };
 static uint32_t g_tex[SH_COUNT];
 static int g_tex_w[SH_COUNT], g_tex_h[SH_COUNT];
 
@@ -254,10 +256,37 @@ static uint32_t load_png(const char *path, int *w, int *h) {
     return tex;
 }
 
+/* SH_PUFF: white, opaque in the middle and fading to nothing at the
+ * edge, a little lumpy. The disc's smoke picture (fx-12) is a tall band
+ * meant for columns, and its squares show when it is used as a puff. */
+static uint32_t puff_texture(int *w, int *h) {
+    enum { N = 64 };
+    static uint8_t rgba[N * N * 4];
+    uint32_t seed = 0x1234567u;
+    float bump[8];
+    for (int i = 0; i < 8; ++i) { seed = seed * 1664525u + 1013904223u; bump[i] = (float)(seed >> 8) / 16777216.0f; }
+    for (int y = 0; y < N; ++y)
+        for (int x = 0; x < N; ++x) {
+            const float dx = (x + 0.5f) / (N * 0.5f) - 1.0f, dy = (y + 0.5f) / (N * 0.5f) - 1.0f;
+            const float a = atan2f(dy, dx), d = sqrtf(dx * dx + dy * dy);
+            const float edge = 0.82f + 0.12f * (bump[(int)((a + 3.1416f) / 6.2832f * 8.0f) & 7] - 0.5f) * 2.0f * 0.5f
+                               + 0.05f * sinf(a * 5.0f + bump[0] * 6.0f);
+            float k = 1.0f - d / edge;
+            k = k <= 0 ? 0 : k > 1 ? 1 : k;
+            k = k * k * (3.0f - 2.0f * k);
+            uint8_t *c = rgba + 4 * (y * N + x);
+            c[0] = c[1] = c[2] = (uint8_t)(225 + 30 * k);
+            c[3] = (uint8_t)(255 * k);
+        }
+    *w = *h = N;
+    return acr_render_texture(rgba, N, N, 0);
+}
+
 int fx_load(const char *import_dir) {
     int found = 1;
     for (int i = 0; i < SH_COUNT; ++i) {
         if (g_tex[i]) continue;
+        if (k_sheet_file[i] == 255) { g_tex[i] = puff_texture(&g_tex_w[i], &g_tex_h[i]); continue; }
         char path[1024];
         SDL_snprintf(path, sizeof path, "%s/fx/fx-%02u.png", import_dir, (unsigned)k_sheet_file[i]);
         g_trim_dark = i != SH_DEBRIS && i != SH_SMOKE;
@@ -283,6 +312,7 @@ typedef struct part {
     float loop_ms;        /* > 0: frames cycle this fast instead of playing once */
     float spin;           /* turn of the picture (smoke, fireballs) */
     float rise;           /* units a ms upward (smoke) */
+    float grav;           /* units a ms, a ms, downward (water drops, skid sparks) */
     uint16_t atlas_first; /* atlas parts (sheet SH_COUNT): their frames are */
     uint8_t  atlas_count; /* atlas sprites first .. first + count - 1 */
     uint8_t  follow;      /* > 0: rides along with fighter follow - 1 (its death blast) */
@@ -424,6 +454,12 @@ static struct {
     float p[4][CON_PTS][3], age[4][CON_PTS];
     uint8_t cut[4][CON_PTS];      /* 1: no line from this point to the older one */
 } g_con[ACR_GEN1_MAX_FIGHTERS];
+/* LANDING DUST / BOOST DUST: per fighter, in the air last frame, and the
+ * time toward the next dust puff and skid spark. */
+static struct {
+    uint8_t ok, was_air;
+    float dust_ms, skid_ms;
+} g_ground[ACR_GEN1_MAX_FIGHTERS];
 static uint8_t g_unit_down[ACR_GEN1_MAX_UNITS];   /* each unit's down counter last seen */
 static uint64_t g_last_ns;
 /* Parts spawned while this is set (fighter + 1) move with that AC, so its
@@ -472,6 +508,7 @@ void fx_reset(void) {
     memset(g_boosting, 0, sizeof g_boosting);
     memset(g_trail, 0, sizeof g_trail);
     memset(g_con, 0, sizeof g_con);
+    memset(g_ground, 0, sizeof g_ground);
     memset(g_ribbon, 0, sizeof g_ribbon);
     memset(g_iline, 0, sizeof g_iline);
     g_iseq_ok = 0;
@@ -1000,6 +1037,138 @@ static void draw_contrails(const float eye[3]) {
             }
 }
 
+/* LANDING DUST and BOOST DUST (SETTINGS > GRAPHICS, 2026-12-07;
+ * docs/GRAPHICS.md): not on the disc, matched by eye. The disc's only
+ * ground dust is the two puffs when a boost lights on the ground
+ * (boost_ignite), which stay as they were. Water is the stage's own: the
+ * "flag 1" surfaces ACs pass through (acr_gen1_stage_water_probe; ACG1PLUS
+ * mapping/ambient-sound.md 3). */
+static int g_land_dust, g_boost_dust;
+void fx_set_landing_dust(int on) { g_land_dust = on; }
+void fx_set_boost_dust(int on) { g_boost_dust = on; }
+
+/* The water surface the AC stands in (world, y up), or 0 when it is on dry
+ * ground: water between its feet and the top of its body (212 high). */
+static int in_water(const acr_gen1_battle *b, int k, float *surface) {
+    if (!b->stage) return 0;
+    const acr_gen1_ac *ac = &b->f[k].ac;
+    const int32_t pos[3] = { ac->x / 64, ac->y / 64, ac->z / 64 };
+    int32_t wy;
+    if (!acr_gen1_stage_water_probe(b->stage, pos, ACR_GEN1_STAGE_PROBE_HALF, ACR_GEN1_STAGE_BOX_HEIGHT, &wy)) return 0;
+    if (wy > pos[1] + 8 || wy < pos[1] - ACR_GEN1_STAGE_BOX_HEIGHT) return 0;
+    *surface = -(float)wy;
+    return 1;
+}
+
+/* One dust cloud on the ground at p, drifting along v (units a ms). */
+static void dust_puff(const float p[3], const float v[3], float life, float s0, float s1, uint8_t a) {
+    part *d = spawn(SH_PUFF, 1, B_SEMI, p, life, s0, s1, 165, 158, 145, a);
+    d->spin = rnd() * 6.283f; d->rise = 0.02f;
+    if (v) memcpy(d->v, v, sizeof d->v);
+}
+
+/* White water thrown up at p: a drop that arcs and falls back. */
+static void water_drop(const float p[3], float up, float out, float ang, float size) {
+    part *w = spawn(SH_GLOW, 1, B_ADD, p, 520 + rnd() * 260, size, size * 0.5f, 170, 205, 235, 190);
+    w->v[0] = cosf(ang) * out; w->v[1] = up; w->v[2] = sinf(ang) * out;
+    w->grav = 0.0016f;
+}
+
+/* Spray / mist on the water's surface at p, drifting along v. */
+static void water_mist(const float p[3], const float v[3], float life, float s0, float s1, uint8_t a) {
+    part *m = spawn(SH_PUFF, 1, B_SEMI, p, life, s0, s1, 215, 232, 245, a);
+    m->spin = rnd() * 6.283f; m->rise = 0.04f;
+    if (v) memcpy(m->v, v, sizeof m->v);
+}
+
+/* A touchdown: `hard` 0.3 (a hop) .. 1.6 (a long fall), 1 the game's hard
+ * landing (ACR_GEN1_LAND_HARD_VY). */
+static void landing_fx(const float feet[3], float hard, int water, float surface) {
+    const int n = 6 + (int)(hard * 6.0f);
+    const float a0 = rnd() * 6.283f;
+    for (int i = 0; i < n; ++i) {
+        const float a = a0 + (float)i * 6.283f / (float)n + (rnd() - 0.5f) * 0.3f;
+        const float sp = (0.10f + 0.10f * hard) * (0.8f + rnd() * 0.4f);
+        const float v[3] = { cosf(a) * sp, 0.0f, sinf(a) * sp };
+        if (water) {
+            const float q[3] = { feet[0] + cosf(a) * 40, surface + 30 + 15 * hard, feet[2] + sinf(a) * 40 };
+            water_mist(q, v, 700 + 250 * hard, 50, 110 + 50 * hard, (uint8_t)(140 + 60 * SDL_min(hard, 1.0f)));
+        } else {
+            const float q[3] = { feet[0] + cosf(a) * 35, feet[1] + 30 + 15 * hard, feet[2] + sinf(a) * 35 };
+            dust_puff(q, v, 700 + 250 * hard, 50, 110 + 50 * hard, (uint8_t)(120 + 60 * SDL_min(hard, 1.0f)));
+        }
+    }
+    if (!water) return;
+    /* the splash: a crown of drops round the feet and a white burst */
+    const int drops = 10 + (int)(hard * 10.0f);
+    for (int i = 0; i < drops; ++i) {
+        const float a = rnd() * 6.283f, r = 30 + rnd() * 40;
+        const float q[3] = { feet[0] + cosf(a) * r, surface + 4, feet[2] + sinf(a) * r };
+        water_drop(q, (0.40f + rnd() * 0.30f) * (0.7f + 0.3f * hard), 0.06f + rnd() * 0.08f, a, 14 + rnd() * 8);
+    }
+    const float c[3] = { feet[0], surface + 70, feet[2] };
+    part *w = spawn(SH_PUFF, 1, B_SEMI, c, 480, 70, 170 + 50 * hard, 235, 245, 255, 200);
+    w->spin = rnd() * 6.283f; w->rise = 0.12f;
+}
+
+static void ground_fx(const acr_gen1_battle *b, int k, float dt, int boosting_now) {
+    const acr_gen1_fighter *f = &b->f[k];
+    const acr_gen1_ac *ac = &f->ac;
+    const int air = ac->state == ACR_GEN1_AIR;
+    float feet[3], surface = 0.0f;
+    ac_feet(b, k, feet);
+    if (g_land_dust && g_ground[k].ok && g_ground[k].was_air && !air && g_ap_ok && f->ap > 0) {
+        const float hard = SDL_clamp((float)ac->vy_at_touchdown / (float)ACR_GEN1_LAND_HARD_VY, 0.3f, 1.6f);
+        const int water = in_water(b, k, &surface);
+        landing_fx(feet, hard, water, surface);
+    }
+    g_ground[k].was_air = (uint8_t)air;
+    g_ground[k].ok = 1;
+    if (!g_boost_dust || air || f->ap <= 0 || !g_ap_ok) { g_ground[k].dust_ms = g_ground[k].skid_ms = 0; return; }
+    /* world units a tick along the ground */
+    const float speed = sqrtf((float)ac->vx * (float)ac->vx + (float)ac->vz * (float)ac->vz) / 64.0f;
+    const float dir[2] = { speed > 0.01f ? (float)ac->vx / 64.0f / speed : 0.0f, speed > 0.01f ? (float)ac->vz / 64.0f / speed : 0.0f };
+    const int skid = ac->gb == ACR_GEN1_GB_SLIDE && speed >= 6.0f;
+    const int dusting = (boosting_now && speed >= 12.0f) || skid;
+    if (!dusting) { g_ground[k].dust_ms = g_ground[k].skid_ms = 0; return; }
+    const int water = in_water(b, k, &surface);
+    g_ground[k].dust_ms += dt;
+    while (g_ground[k].dust_ms >= 45.0f) {   /* about a Gen 1 tick */
+        g_ground[k].dust_ms -= 45.0f;
+        for (int i = 0; i < 2; ++i) {
+            const float side = (rnd() - 0.5f) * 70.0f, lift = 18.0f + rnd() * 26.0f;
+            const float q[3] = { feet[0] - dir[0] * (30 + rnd() * 40) - dir[1] * side, (water ? surface : feet[1]) + lift,
+                                 feet[2] - dir[1] * (30 + rnd() * 30) + dir[0] * side };
+            /* kicked back a little against the way it goes, then left behind */
+            const float v[3] = { -dir[0] * 0.05f + (rnd() - 0.5f) * 0.04f, 0.0f, -dir[1] * 0.05f + (rnd() - 0.5f) * 0.04f };
+            const float grow = 100.0f + rnd() * 60.0f;
+            if (water) water_mist(q, v, 800, 40, grow, 130);
+            else dust_puff(q, v, 800, 40, grow, skid ? 130 : 110);
+        }
+        if (water && rnd() < 0.6f) {
+            const float q[3] = { feet[0] - dir[0] * 40, surface + 4, feet[2] - dir[1] * 40 };
+            water_drop(q, 0.20f + rnd() * 0.15f, 0.04f + rnd() * 0.05f, atan2f(-dir[1], -dir[0]) + (rnd() - 0.5f) * 1.4f, 14);
+        }
+    }
+    if (!skid || water) { g_ground[k].skid_ms = 0; return; }
+    /* skidding to a stop: sparks off both feet, thrown forward and up */
+    g_ground[k].skid_ms += dt;
+    while (g_ground[k].skid_ms >= 30.0f) {
+        g_ground[k].skid_ms -= 30.0f;
+        for (int s2 = -1; s2 <= 1; s2 += 2) {
+            const float q[3] = { feet[0] - dir[1] * 30.0f * (float)s2 + dir[0] * 10, feet[1] + 6,
+                                 feet[2] + dir[0] * 30.0f * (float)s2 + dir[1] * 10 };
+            part *c = spawn(SH_SPARKS, 2, B_ADD, q, 160, 40, 60, 255, 215, 150, 255);
+            c->spin = rnd() * 6.283f;
+            const float out = 0.25f + rnd() * 0.2f;
+            c->v[0] = dir[0] * out + (rnd() - 0.5f) * 0.12f;
+            c->v[1] = 0.10f + rnd() * 0.15f;
+            c->v[2] = dir[1] * out + (rnd() - 0.5f) * 0.12f;
+            c->grav = 0.0015f;
+        }
+    }
+}
+
 void fx_update(const acr_gen1_battle *b, uint64_t now_ns) {
     float dt = g_last_ns ? (float)(now_ns - g_last_ns) / 1e6f : 0.0f;
     if (dt > 100.0f) dt = 100.0f;
@@ -1372,6 +1541,7 @@ void fx_update(const acr_gen1_battle *b, uint64_t now_ns) {
             g_boost_ms[k] = on ? (g_boosting[k] ? g_boost_ms[k] + dt : 0.0f) : 0.0f;
             g_boosting[k] = (uint8_t)on;
             contrail(b, k, dt, on);   /* GRAPHICS > CONTRAILS */
+            ground_fx(b, k, dt, on);  /* GRAPHICS > LANDING DUST, BOOST DUST */
         }
         {   /* the beam follows the arm: lit on the slash, out once it drops */
             const int ms = b->f[k].swing;
@@ -1446,6 +1616,7 @@ void fx_update(const acr_gen1_battle *b, uint64_t now_ns) {
         q->age += dt;
         if (q->age >= q->life) { q->on = 0; continue; }
         if (q->age < 0) continue;
+        q->v[1] -= q->grav * dt;
         for (int c = 0; c < 3; ++c) q->p[c] += q->v[c] * dt;
         q->p[1] += q->rise * dt;
     }

@@ -122,5 +122,13 @@ void fx_set_ac_shadows(int on);
  * air, high and fast, leave white trails from their nozzles. main.c passes
  * it only on blue-sky stages (demo_stage_blue_sky). */
 void fx_set_contrails(int on);
+/* LANDING DUST (SETTINGS > GRAPHICS, 2026-12-07): 1 kicks up a ring of
+ * dust where an AC lands, bigger the harder it lands; in water (the
+ * stage's "flag 1" surfaces) a splash at the water's surface instead. */
+void fx_set_landing_dust(int on);
+/* BOOST DUST (SETTINGS > GRAPHICS, 2026-12-07): 1 leaves dust behind an
+ * AC boosting along the ground (spray in water) and throws sparks from
+ * its feet while it skids to a stop after a ground boost. */
+void fx_set_boost_dust(int on);
 
 #endif

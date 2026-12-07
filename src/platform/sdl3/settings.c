@@ -21,7 +21,7 @@
  * values short of the struct, so a copy that had never had MAP SIDE changed
  * started on the old mirrored maps while SETTINGS showed "standard" as AS ON
  * DISC; two such copies fell out of step online at the first check). */
-#define SETTINGS_STANDARD { 0, 1, 0, 1, 7, 7, 7, 0, 0, 0, 1, HUD_LOOK_GREEN, HUD_LOOK_SIGHT_SMALL, 1, 0, 1, 0, 0, 0, 0, 0, 0 }
+#define SETTINGS_STANDARD { 0, 1, 0, 1, 7, 7, 7, 0, 0, 0, 1, HUD_LOOK_GREEN, HUD_LOOK_SIGHT_SMALL, 1, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0 }
 game_settings g_settings = SETTINGS_STANDARD;
 
 static const int k_sizes[SETTINGS_WINDOW_SIZES][2] = {
@@ -108,6 +108,8 @@ void settings_load(void) {
     s->glow = file_value(t, "glow", s->glow, 0, 1);
     s->shadows = file_value(t, "shadows", s->shadows, 0, 1);
     s->contrails = file_value(t, "contrails", s->contrails, 0, 1);
+    s->landing_dust = file_value(t, "landing_dust", s->landing_dust, 0, 1);
+    s->boost_dust = file_value(t, "boost_dust", s->boost_dust, 0, 1);
 #if !ACR_GEN2
     s->gen2_test = 0;   /* release gate: Gen 2 test AC hidden */
 #endif
@@ -140,12 +142,15 @@ int settings_save(void) {
         "flash_lights     = %d   # 1 flashes and explosions light the ACs near them, 0 off\n"
         "glow             = %d   # 1 a soft halo round flashes, fire, energy shots and boost flames, 0 off\n"
         "shadows          = %d   # 0 round shadows under the ACs, 1 in the AC's own shape\n"
-        "contrails        = %d   # 1 white trails behind ACs boosting high and fast under a blue sky, 0 off\n",
+        "contrails        = %d   # 1 white trails behind ACs boosting high and fast under a blue sky, 0 off\n"
+        "landing_dust     = %d   # 1 a ring of dust where an AC lands (a splash on water), 0 off\n"
+        "boost_dust       = %d   # 1 dust behind ground boosts and sparks on a skid stop, 0 off\n",
         g_settings.fullscreen, g_settings.window, w, h, g_settings.hud_wide, g_settings.smooth_anim,
         g_settings.fx_volume, g_settings.menu_volume, g_settings.music_volume, g_settings.gen2_test,
         g_settings.world_mirror, g_settings.hud_color, g_settings.lock_sight, g_settings.autosave,
         g_settings.render_scale, g_settings.antialias, g_settings.frame_cap, g_settings.ac_lighting,
-        g_settings.flash_lights, g_settings.glow, g_settings.shadows, g_settings.contrails);
+        g_settings.flash_lights, g_settings.glow, g_settings.shadows, g_settings.contrails,
+        g_settings.landing_dust, g_settings.boost_dust);
     return n > 0 && n < (int)sizeof text && SDL_SaveFile(path, text, (size_t)n);
 }
 
@@ -154,7 +159,7 @@ int settings_save(void) {
 enum { V_FULLSCREEN, V_WINDOW, V_HUD, V_HUD_COLOR, V_SIGHT, V_ANIM, V_MIRROR, V_SCALE, V_AA, V_FPS, V_COUNT };
 enum { A_FIGHT, A_MENU, A_MUSIC, A_COUNT };
 /* GRAPHICS (2026-12-07, docs/GRAPHICS.md) */
-enum { G_AC_LIGHT, G_FLASH, G_GLOW, G_SHADOW, G_CONTRAIL, G_COUNT };
+enum { G_AC_LIGHT, G_FLASH, G_GLOW, G_SHADOW, G_CONTRAIL, G_LAND, G_BDUST, G_COUNT };
 #ifndef ACR_GEN2
 #define ACR_GEN2 0
 #endif
@@ -204,6 +209,8 @@ static void change(settings_ui *ui, int dir) {
         case G_GLOW: s->glow = !s->glow; break;
         case G_SHADOW: s->shadows = !s->shadows; break;
         case G_CONTRAIL: s->contrails = !s->contrails; break;
+        case G_LAND: s->landing_dust = !s->landing_dust; break;
+        case G_BDUST: s->boost_dust = !s->boost_dust; break;
         default: return;
         }
     } else {
@@ -236,6 +243,8 @@ int settings_input(settings_ui *ui, garage_action a) {
             g_settings.glow = d.glow;
             g_settings.shadows = d.shadows;
             g_settings.contrails = d.contrails;
+            g_settings.landing_dust = d.landing_dust;
+            g_settings.boost_dust = d.boost_dust;
         } else if (ui->page == 0) {
             g_settings.fullscreen = d.fullscreen; g_settings.window = d.window;
             g_settings.hud_wide = d.hud_wide; g_settings.smooth_anim = d.smooth_anim;
@@ -298,7 +307,7 @@ void settings_draw(settings_ui *ui, float hud_w, int elapsed_ms) {
                                                   "3D RESOLUTION", "ANTI-ALIASING", "FRAME RATE" };
     static const char *const k_audio[A_COUNT] = { "FIGHT SOUNDS", "MENU SOUNDS", "MUSIC" };
     static const char *const k_ai[I_ALL] = { "TEST OPPONENT" };
-    static const char *const k_gfx[G_COUNT] = { "AC LIGHTING", "FLASH LIGHTS", "GLOW", "SHADOWS", "CONTRAILS" };
+    static const char *const k_gfx[G_COUNT] = { "AC LIGHTING", "FLASH LIGHTS", "GLOW", "SHADOWS", "CONTRAILS", "LANDING DUST", "BOOST DUST" };
     char line[64];
     for (int r = 0; r < n; ++r) {
         const float y = 56 + r * step;
@@ -321,6 +330,8 @@ void settings_draw(settings_ui *ui, float hud_w, int elapsed_ms) {
             case G_GLOW: value = g_settings.glow ? "< ON >" : "< OFF >"; break;
             case G_SHADOW: value = g_settings.shadows ? "< AC SHAPE >" : "< ROUND >"; break;
             case G_CONTRAIL: value = g_settings.contrails ? "< ON >" : "< OFF >"; break;
+            case G_LAND: value = g_settings.landing_dust ? "< ON >" : "< OFF >"; break;
+            case G_BDUST: value = g_settings.boost_dust ? "< ON >" : "< OFF >"; break;
             default: value = ""; break;
             }
             acr_hud_text(lx + 220, y, value, sel ? 0xff : 0xe4, sel ? 0xec : 0xe0, sel ? 0xc8 : 0xd4);
@@ -380,6 +391,10 @@ void settings_draw(settings_ui *ui, float hud_w, int elapsed_ms) {
                                                      : "ROUND: A SOFT ROUND SHADOW, AS ON THE PS1.", HINT);
     if (ui->page == SETTINGS_PAGE_GRAPHICS && ui->cur == G_CONTRAIL)
         acr_hud_text(lx + 16, fy, "BLUE SKIES: WHITE TRAILS WHEN BOOSTING HIGH AND FAST.", HINT);
+    if (ui->page == SETTINGS_PAGE_GRAPHICS && ui->cur == G_LAND)
+        acr_hud_text(lx + 16, fy, "DUST WHERE AN AC LANDS. A SPLASH ON WATER.", HINT);
+    if (ui->page == SETTINGS_PAGE_GRAPHICS && ui->cur == G_BDUST)
+        acr_hud_text(lx + 16, fy, "DUST BEHIND GROUND BOOSTS, SPARKS ON A SKID STOP.", HINT);
     if (ui->page == 0) hud_sample(hud_w * 0.5f - 125, 40 + 50 + n * step + 10);
     if (ui->page == 0 && ui->cur == V_HUD_COLOR)
         acr_hud_text(lx + 16, fy, "HUD COLOR: IN PLACE OF THE HUD'S GREEN. RED STAYS RED.", HINT);
