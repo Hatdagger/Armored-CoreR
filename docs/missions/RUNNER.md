@@ -45,8 +45,8 @@ A spec is played when its `"detail"` is `"full"`. Switch with the environment va
   quarters and takes damage x 2; VS takes x 4). VS fights are unchanged. ACR's own P4 mission is unchanged.
 - **Thinking:** every mission enemy thinks once every 16 ticks, in turn by its slot (the map 6 MT too, now).
 - **Radio lines** show on the HUD (the game's words from your disc, markup removed), one at a time, each for as
-  long as the game keeps its box up; lines said meanwhile wait their turn (see "Radio" below). Sounds, music and
-  fades are logged only (see "Not done").
+  long as the game keeps its box up; lines said meanwhile wait their turn (see "Radio" below). Sounds and music are
+  logged only (see "Not done"); fades are drawn as a full-screen black or white wash (2026-12-07).
 
 ## Unit kinds played so far
 
@@ -206,7 +206,7 @@ misreading: the game queues.**
   boot program) give every line about 3 seconds.
 - Smoke and burn on units (chat 4e): your WR-RS7 makes a unit smoke, your WG-FGI-00 sets it burning (100 steps of
   1/16 of the hit, no defence). No enemy carries either in MoA's missions.
-- Sounds, music and fades are logged only; **parts are given** (pickups) and **Ravens are hidden** (PR #171).
+- Sounds and music are logged only (fades are drawn since 2026-12-07); **parts are given** (pickups) and **Ravens are hidden** (PR #171).
 - Wrecks that keep smoking (m15) are drawn as a grey puff every 8 ticks (matched by eye).
 - m14's streaks (chat 4q): the game's have no shooter and can hit anything; ACR's shots need one, so they count as
   Hercules's (the first enemy placement): they pass the enemy's own units. They are drawn as plain enemy shots
@@ -466,6 +466,14 @@ meteorite's crater by the look; here they stay where they are, solid, and take n
 line 94 19 passes later; once the radio is idle Regulon (placement 4) is made (film 1 skipped: line 7), line 8 19
 passes after him; Regulon destroyed: rank 22 beaten, line 9 9 passes later, then after 9 passes with no line up
 line 153 (box 200) and the win. Area boxes 0-2 (out of area: the engine rule). No clock, no failure of its own.
+
+**2026-12-07 (owner play-test: no meteor, no crater, Regulon off the map).** The eight sections now swap to their
+disc wreck models when broken (the importer exports each wreck as an extra area, `gimmicks.txt`'s last field), which
+makes the crater. New action `{"fall":{"model","from_point","to_point","speed","ticks"}}` flies an extra map model
+(MoA map chunk 0, `extra.obj`; slot 72 = the meteorite) between two stage points: the intro drops it from point 6
+to point 5 at 128 a pass (film 0's hook at film tick 150), then a fade to white over 32, the crater breaks, and a
+fade from white (`"from":"white"`, the disc's post-film fade uses the additive register) over 18. Film moves take
+`"put_at":[x,y,z]` for a literal spot: Regulon's film 1 puts him at (-8000, 0, 4000) facing 0x800.
 
 **Before this, every one of the map's 21 breakable sections broke with any hit** (they have 0 HP on the disc), so a
 stray shot could make one of those eight large pieces vanish. The other 13 (small props, 184-194, 204, 206) still
