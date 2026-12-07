@@ -2,6 +2,28 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-07: [Gen2] Finished AC2 opponents: every leg type, weapon arms, shields, cannon fold, Stoic (roadmap step 2, part 3)
+
+**Why.** The rest of roadmap step 2: the AC2 opponents on non-two-legged legs stood still, ten Ravens' weapon arms
+didn't fire, shields and cannon folding were missing, and rank 13 wasn't built.
+
+**Now (Gen 2 builds only, `ACR_GEN2`).**
+- Motion fix for every Gen 2 AC: a motion key's second word is the frames to the next key, not its frame, so every
+  clip stopped after two keys. Walks, boosts and turns now play in full.
+- Heavy reverse joint, four-legged, caterpillar and hover legs are animated (their node maps and leg parents) and
+  stand on the floor.
+- Weapon arms (EAW-MG-03, EAW-BZD, EAW-DC10, ZAW-XP/T9, ZAW-SPLASH, ZAW-LC/NPM, EAW-H801, EAW-S604) are their right
+  B models (365-373, by texture) and fire their own AC2 gun as a Gen 1 weapon arm (`parts/arms/gen2-ai`,
+  `arms_part`).
+- Rank 13 Stoic is built (its arms are B 373): all 57 Ravens.
+- Shields are drawn on the left arm (they don't block yet).
+- Back cannons fold their barrel up unless they are the picked weapon (a stand-in: AC2's own fold isn't decoded).
+- Normal builds: no change.
+- Checked: build and ctest with `ACR_GEN2` on and off; acr-import on the AC2 split files (57 Ravens, every leg type's
+  clips), poses drawn from ac.glb.
+
+**Way back.** Revert this PR and re-import. Older imports keep working (no `arms_part` / fold lines: no change).
+
 ## 2026-12-07: [Gen2] Armored Core 2's arena: climb AC2's ladder with your Gen 1 AC (roadmap step 4)
 
 **Why.** Roadmap step 4: the AC2 rank ladder climbed by a Gen 1 player, with challenges, rewards and menus, on ACR's

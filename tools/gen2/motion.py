@@ -40,7 +40,7 @@ def keys(b, o, rec):
         frame, nxt = struct.unpack_from('<HH', b, p)
         pos = struct.unpack_from('<3f', b, p + 0x10); rot = struct.unpack_from('<3f', b, p + 0x40)
         out.append((frame, pos, rot))
-        if nxt == 0xffff or nxt <= frame or len(out) > 1000: break
+        if nxt == 0xffff or nxt == 0 or len(out) > 1000: break   # nxt = frames to the next key
         p += 0x80
     return out
 
