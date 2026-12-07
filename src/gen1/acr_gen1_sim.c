@@ -92,6 +92,7 @@ static int dual_walk_speed(acr_gen1_input in) {
     if (!dual(in) || (!in.move && !in.strafe)) return 127;
     const int len = stick_length(in.stick_lx, in.stick_ly);
     if (!len) return 127;                       /* the d-pad on a Dual Analog pad */
+    if (len >= ACR_DUAL_MOVE_FULL) return 127;   /* a full push, diagonals included */
     const int lo = 127 * ACR_DUAL_MOVE_MIN_PCT / 100;
     return len < lo ? lo : len;
 }
@@ -123,6 +124,7 @@ static void set_anim(acr_gen1_ac *ac, uint8_t anim) {
     ac->anim = anim;
     ac->anim_frame = 0;
     ac->span_left = 0;
+    ac->walk_done_x = ac->walk_done_z = 0;
 }
 
 static int walking(const acr_gen1_ac *ac) {
@@ -244,6 +246,7 @@ static void walk_pick(acr_gen1_ac *ac, const acr_gen1_ac_def *def, acr_gen1_inpu
         const int32_t sn = acr_gen1_sin(a), cs = acr_gen1_cos(a);
         const int32_t wx = shift_down(-cs * d[0] - sn * d[2], 12);
         const int32_t wz = shift_down(sn * d[0] - cs * d[2], 12);
+        ac->walk_done_x = ac->walk_done_z = 0;     /* a new span: nothing of it moved yet */
         acr_gen1_stepper_init(&ac->step[0], (int)frames, shift_down(wx, 2));
         acr_gen1_stepper_init(&ac->step[1], (int)frames, shift_down(d[1], 2));
         acr_gen1_stepper_init(&ac->step[2], (int)frames, shift_down(wz, 2));
@@ -251,24 +254,66 @@ static void walk_pick(acr_gen1_ac *ac, const acr_gen1_ac_def *def, acr_gen1_inpu
     }
 }
 
+/* Dual Analog: moves the AC to (walk_acc / 127) of the way through the
+ * coming frame of the step, from what of that frame it has moved already
+ * (walk_done_x / _z). The tick that plays the frame adds the rest, so each
+ * frame still covers exactly its own ground. */
+static void walk_lead(acr_gen1_ac *ac, int32_t *mx, int32_t *mz) {
+    if (!ac->span_left || !ac->walk_acc) return;
+    acr_gen1_stepper sx = ac->step[0], sz = ac->step[2];
+    const int32_t tx = acr_gen1_stepper_next(&sx) * 64 * ac->walk_acc / 127;
+    const int32_t tz = acr_gen1_stepper_next(&sz) * 64 * ac->walk_acc / 127;
+    *mx += tx - ac->walk_done_x;
+    *mz += tz - ac->walk_done_z;
+    ac->walk_done_x = tx;
+    ac->walk_done_z = tz;
+}
+
 /* One tick of the step under way. Returns 1 when no step is left: this
- * one has ended, or there was none (standing, or a walk with no track). */
+ * one has ended, or there was none (standing, or a walk with no track).
+ * Dual Analog: a frame plays each time the speed adds up to 127; on the
+ * ticks in between (and with what is left over after a frame) the AC
+ * already moves its share of the coming frame (walk_lead), so a part push
+ * glides instead of moving a whole frame on some ticks and none on others.
+ * A step that ends with some left over leads into the next step once the
+ * pad has picked it (the caller runs walk_lead after walk_pick). */
 static int walk_step(acr_gen1_ac *ac, int32_t *mx, int32_t *mz, int speed) {
-    if (!ac->span_left) { ac->walk_acc = 0; return 1; }
-    /* Dual Analog: a frame plays each time the speed adds up to 127. */
+    if (!ac->span_left) { ac->walk_acc = 0; ac->walk_done_x = ac->walk_done_z = 0; ac->walk_last = 127; return 1; }
     if (speed < 127) {
-        ac->walk_acc = (uint8_t)(ac->walk_acc + speed);
-        if (ac->walk_acc < 127) return 0;
-        ac->walk_acc = (uint8_t)(ac->walk_acc - 127);
+        ac->walk_last = (uint8_t)speed;
+        const int acc = ac->walk_acc + speed;
+        if (acc < 127) {
+            ac->walk_acc = (uint8_t)acc;
+            walk_lead(ac, mx, mz);
+            return 0;
+        }
+        ac->walk_acc = (uint8_t)(acc - 127);
     } else {
         ac->walk_acc = 0;
+        ac->walk_last = 127;
     }
-    *mx += acr_gen1_stepper_next(&ac->step[0]) * 64;
+    *mx += acr_gen1_stepper_next(&ac->step[0]) * 64 - ac->walk_done_x;
     (void)acr_gen1_stepper_next(&ac->step[1]);
-    *mz += acr_gen1_stepper_next(&ac->step[2]) * 64;
+    *mz += acr_gen1_stepper_next(&ac->step[2]) * 64 - ac->walk_done_z;
+    ac->walk_done_x = ac->walk_done_z = 0;
     ac->anim_frame++;
     ac->span_left--;
+    walk_lead(ac, mx, mz);
     return !ac->span_left;
+}
+
+/* The walk animation's place to draw, in frames: as acr_gen1_tick_fraction
+ * moves the AC from the previous tick to the latest, the pose moves through
+ * the share of a frame the latest tick played (all of one on a full push). */
+float acr_gen1_walk_frame(const acr_gen1_ac *ac) {
+    /* Frames played so far, counting the share of the coming one (all
+     * whole on a full push), moved back by what the latest tick played
+     * for the part of it not shown yet. A full push: anim_frame - 1 +
+     * the tick fraction, as before. */
+    const int last = ac->walk_last ? ac->walk_last : 127;
+    const float now = (float)ac->anim_frame * 127.0f + (float)ac->walk_acc;
+    const float t = now - (float)last * (1.0f - acr_gen1_tick_fraction(ac));
+    return t > 0.0f ? t / 127.0f : 0.0f;
 }
 
 /* --- Two-legged ground boost (see ACR_GEN1_GB_* in the header). --- */
@@ -1150,6 +1195,8 @@ void acr_gen1_ac_tick(acr_gen1_ac *ac, const acr_gen1_ac_def *def, acr_gen1_inpu
                 } else {
                     walk_pick(ac, def, pad, soft_cancel, legged);
                     if (spot_reversed && ac->turn_spot) ac->span_left = ACR_GEN1_GB_TICKS;   /* a state just entered */
+                    if (walking(ac)) walk_lead(ac, &mx, &mz);   /* Dual Analog: what was left over leads into the new step */
+                    else ac->walk_acc = 0;
                 }
                 ac->soft_stand = 0;             /* one state check after the landing */
             }

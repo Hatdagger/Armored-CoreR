@@ -749,6 +749,50 @@ int main(void) {
         acr_gen1_ac_spawn(&b, &d, 0, 0, 0);
         for (int i = 0; i < 40; ++i) acr_gen1_ac_step(&b, &d, half);
         EXPECT(b.z > a.z * 40 / 100 && b.z < a.z * 60 / 100);
+        /* A part push glides: once walking, every tick moves about its
+         * share of a full push's tick (no ticks standing still, no catch-up
+         * ticks across a step's end), checked tick by tick. */
+        {
+            acr_gen1_ac c;
+            acr_gen1_ac_spawn(&c, &d, 0, 0, 0);
+            int32_t max_full = 0, min_full = 1 << 30;
+            for (int i = 0; i < 40; ++i) {
+                const int32_t cz = c.z;
+                acr_gen1_ac_step(&c, &d, full);
+                const int32_t m = cz > c.z ? cz - c.z : c.z - cz;
+                if (i >= 8 && m > max_full) max_full = m;
+                if (i >= 8 && m < min_full) min_full = m;
+            }
+            int uneven = 0;
+            for (int sp = 40; sp <= 120; sp += 8) {
+                acr_gen1_input part = k_fwd;
+                part.stick_ly = (int8_t)sp;
+                acr_gen1_ac_spawn(&b, &d, 0, 0, 0);
+                for (int i = 0; i < 60; ++i) {
+                    const int32_t bz = b.z;
+                    acr_gen1_ac_step(&b, &d, part);
+                    const int32_t m = bz > b.z ? bz - b.z : b.z - bz;
+                    if (i >= 12 && (m * 100 < min_full * sp * 80 / 127 || m * 100 > max_full * sp * 120 / 127)) ++uneven;
+                }
+            }
+            EXPECT(max_full > 0 && uneven == 0);
+            acr_gen1_ac_spawn(&b, &d, 0, 0, 0);
+            for (int i = 0; i < 60; ++i) acr_gen1_ac_step(&b, &d, half);
+            EXPECT(b.walk_last == 64);
+        }
+        /* A full diagonal push (the shaping rounds it to about 125 long)
+         * walks exactly as the buttons. */
+        {
+            acr_gen1_input dbtn = k_fwd, dstick = k_fwd;
+            dbtn.strafe = dstick.strafe = 1;
+            dstick.stick_lx = 89; dstick.stick_ly = 89;
+            acr_gen1_ac_spawn(&a, &d, 0, 0, 0);
+            acr_gen1_ac_spawn(&b, &d, 0, 0, 0);
+            for (int i = 0; i < 40; ++i) { acr_gen1_ac_step(&a, &d, dbtn); acr_gen1_ac_step(&b, &d, dstick); }
+            EXPECT(same(&a, &b));
+            acr_gen1_ac_spawn(&a, &d, 0, 0, 0);   /* the straight full push again, for the checks below */
+            for (int i = 0; i < 40; ++i) acr_gen1_ac_step(&a, &d, k_fwd);
+        }
         /* The slowest push still walks, at the floor speed. */
         acr_gen1_input tiny = k_fwd;
         tiny.stick_ly = 1;

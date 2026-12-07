@@ -2,6 +2,31 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-07: Smooth slow walking on Dual Analog (second try)
+
+**Why.** Owner: slow Dual Analog walking looked jittery. The first try (PR #337) made it worse and broke full-tilt
+diagonals, and was reverted (PR #340, merge 70dddd1). Cause of the jitter: on a part push the sim moved a whole walk
+frame on some ticks and nothing on others, and the pose froze between. #337's bugs: the disc's walks are 2-frame
+steps, and what was left over at each step's end was not moved until a catch-up tick (uneven every other tick); and a
+full diagonal push (stick length ~125 after shaping) went down that part-push path.
+
+**Now.**
+- `walk_step` / new `walk_lead` (src/gen1/acr_gen1_sim.c): each tick of a part push moves its share of the coming
+  frame, and the leftover at a step's end leads into the next step once the pad has picked it. Each frame still
+  covers exactly its own ground; the walk's speed is unchanged.
+- `ACR_DUAL_MOVE_FULL` 124: a stick length from 124 up is a full push (full diagonals walk exactly as the buttons).
+- Renderer: the walk pose is drawn part way into its frame (`acr_gen1_walk_frame`), also on a new animation's first
+  frame.
+- AC fields `walk_done_x`, `walk_done_z` (in the match hash), `walk_last`. `ACR_REPLAY_RULES` 40 -> 42 (41 was #337;
+  41 builds can't meet this one online).
+- Checked frame by frame at 60 fps on the disc's walk sets (harness on `acr_gen1_ac_step`): half push, quarter push,
+  half diagonal, strafe and back: no frames standing still (was 1 in 3 at a half push), per-frame movement as even as
+  a full push's, pose advancing evenly; full straight and full diagonal identical to before. ctest 49/49 with new
+  gen1_sim checks (every tick of pushes 40..120 moves its share, a full diagonal stick walks exactly as the buttons;
+  both fail on #337's code). Not checked: a real pad (owner to play-test).
+
+**Way back.** Revert the PR (`git revert -m 1 <merge commit>`); replays and online go back to rules 40.
+
 ## 2026-12-07: Reverted "Smooth slow walking on Dual Analog" (PR #337)
 
 **Why.** Owner play-test: slow analog walking got worse, and diagonals became jittery at full tilt (a full diagonal
