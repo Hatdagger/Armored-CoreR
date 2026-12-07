@@ -38,13 +38,20 @@ static void fly(const fight_intro_scene *s, float k, float eye[3], float look[3]
     if (off < 500.0f) off = 500.0f;
     if (off > 1400.0f) off = 1400.0f;
     off *= (s->fly_r > 0.0f ? s->fly_r : 1.0f) * (s->fly_side < 0 ? -1.0f : 1.0f);
-    const float along = apart * lerp(0.08f, 0.55f, k), ahead = apart * lerp(0.85f, 1.0f, k);
+    /* On a big field the glide ends a set way short of the AC across it, so
+     * that AC is big enough to see (Ocean Platform: 19000 apart). */
+    float span = apart * 0.47f, end = apart - (apart * 0.45f < 2400.0f ? apart * 0.45f : 2400.0f);
+    if (span > 3000.0f) span = 3000.0f;
+    const float along = lerp(end - span, end, k), ahead = apart * lerp(0.85f, 1.0f, k);
     eye[0] = s->own[0] + dx * along + dz * off;
     eye[1] = lerp(s->own[1], s->foe[1], 0.3f) + lerp(560.0f, 360.0f, k) * (s->fly_h > 0.0f ? s->fly_h : 1.0f);
     eye[2] = s->own[2] + dz * along - dx * off;
     look[0] = s->own[0] + dx * ahead;
     look[1] = s->foe[1] + 130.0f;   /* on the AC across the field (a point on the ground between could sit under a deck) */
     look[2] = s->own[2] + dz * ahead;
+    /* aim a little above it, so the AC sits a little low in the picture, below the match card */
+    const float hx = look[0] - eye[0], hz = look[2] - eye[2];
+    look[1] += 0.06f * sqrtf(hx * hx + hz * hz);
 }
 
 void fight_intro_camera(const fight_intro_scene *s, float t, float eye[3], float look[3], float follow[3]) {
@@ -173,27 +180,28 @@ void fight_intro_draw(float hud_w, float t, const fight_intro_card *c) {
             acr_hud_rect(0, 480.0f - bh, hud_w, bh, 0, 0, 0, 255, 1);
         }
     }
-    /* The match card over the fly-over. */
+    /* The match card over the fly-over, in the upper part of the picture so
+     * the AC the glide looks at (mid-screen, a little low) stays in view. */
     const float ca = window_alpha(t, 1200.0f, FIGHT_INTRO_SHOT_FOE - 150.0f, 450.0f, 450.0f);
     if (ca > 0.0f) {
         const uint8_t A = (uint8_t)(ca * 255.0f);
         const float cx = hud_w * 0.5f, room = hud_w - 40.0f;
         const float w = room < 520.0f ? room : 520.0f;
-        acr_hud_rect(cx - w * 0.5f, 150.0f, w, 170.0f, 0, 0, 0, (uint8_t)(ca * 140.0f), 1);
-        acr_hud_rect(cx - w * 0.5f, 150.0f, w, 2.0f, 230, 150, 40, A, 1);
-        acr_hud_rect(cx - w * 0.5f, 318.0f, w, 2.0f, 230, 150, 40, A, 1);
+        acr_hud_rect(cx - w * 0.5f, 50.0f, w, 170.0f, 0, 0, 0, (uint8_t)(ca * 140.0f), 1);
+        acr_hud_rect(cx - w * 0.5f, 50.0f, w, 2.0f, 230, 150, 40, A, 1);
+        acr_hud_rect(cx - w * 0.5f, 218.0f, w, 2.0f, 230, 150, 40, A, 1);
         const char *mode = c->mode && c->mode[0] ? c->mode : "MATCH";
-        text_c(cx, 164.0f, mode, fit(mode, 20.0f, w - 20.0f), 230, 150, 40, A);
+        text_c(cx, 64.0f, mode, fit(mode, 20.0f, w - 20.0f), 230, 150, 40, A);
         const char *l = c->ac[0] && c->ac[0][0] ? c->ac[0] : c->pilot[0] && c->pilot[0][0] ? c->pilot[0] : "YOU";
         const char *r = c->ac[1] && c->ac[1][0] ? c->ac[1] : c->pilot[1] && c->pilot[1][0] ? c->pilot[1] : "OPPONENT";
         /* the two names on their own lines, VS between: long names still fit a narrow view */
-        text_c(cx, 200.0f, l, fit(l, 24.0f, w - 20.0f), 240, 236, 220, A);
-        text_c(cx, 232.0f, "VS", 20.0f, 230, 150, 40, A);
-        text_c(cx, 260.0f, r, fit(r, 24.0f, w - 20.0f), 240, 236, 220, A);
+        text_c(cx, 100.0f, l, fit(l, 24.0f, w - 20.0f), 240, 236, 220, A);
+        text_c(cx, 132.0f, "VS", 20.0f, 230, 150, 40, A);
+        text_c(cx, 160.0f, r, fit(r, 24.0f, w - 20.0f), 240, 236, 220, A);
         if (c->stage && c->stage[0]) {
             char line[64];
             SDL_snprintf(line, sizeof line, "STAGE  %s", c->stage);
-            text_c(cx, 294.0f, line, fit(line, 14.0f, w - 20.0f), 200, 196, 180, A);
+            text_c(cx, 194.0f, line, fit(line, 14.0f, w - 20.0f), 200, 196, 180, A);
         }
     }
     plate(hud_w, t, FIGHT_INTRO_SHOT_FOE, FIGHT_INTRO_SHOT_OWN, c->ac[1], c->pilot[1], 1);

@@ -25,7 +25,7 @@ font, the HUD's colour), not a copy of that game's screens.
 
 | ms | Shot | On screen |
 |---|---|---|
-| 0-5000 | A slow glide over the field between the two ACs, off to one side and above them, looking at the AC across it (its chest, not the ground) | The match card from 1.2 s to 4.85 s: mode, both names on their own lines with VS between, the stage |
+| 0-5000 | A slow glide over the field between the two ACs, off to one side and above them, looking at the AC across it, which sits a little below mid-screen. On a big field (Ocean Platform, 19000 apart) the glide covers only the last 3000 units, ending 2400 short of that AC, so it is big enough to see | The match card (upper part of the picture, clear of the AC) from 1.2 s to 4.85 s: mode, both names on their own lines with VS between, the stage |
 | 5000-8500 | The opponent's AC (the one this view faces), low and in front, drifting round it | Name plate, amber tab |
 | 8500-12000 | This view's own AC, the same way mirrored | Name plate: AC name, PILOT name, a tab in the HUD's colour |
 | 12000-14000 | Wide from high behind the own AC, sinking toward the fight camera | The bars slide away over the last second |
