@@ -1,0 +1,16 @@
+# Armored Core 2 ACs for GEN 2 TEST, in the order it lists them (acr-import, Gen 2 project).
+# ac = a folder under gen2/ac2/ (ac.glb, gait.toml, build.toml).
+ac = "test-ac"
+name = "TEST AC"
+ac = "acs/01-light-mg"
+name = "LIGHT MG"
+ac = "acs/02-sniper"
+name = "SNIPER"
+ac = "acs/03-heavy-bazooka"
+name = "HEAVY BAZOOKA"
+ac = "acs/04-plasma"
+name = "PLASMA RIFLE"
+ac = "acs/05-reverse-joint"
+name = "REVERSE JOINT PULSE"
+ac = "acs/06-karasawa"
+name = "KARASAWA"

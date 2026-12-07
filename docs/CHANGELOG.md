@@ -2,6 +2,29 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-07: [Gen2] Gen 2 AI opponents built from AC2 parts (roadmap step 2, part 1)
+
+**Why.** Roadmap step 2: full AC2 builds assembled from parts as AI-controlled opponents, with Gen 2 movement,
+energy, heat and weapons. Until now there was one hard-wired test AC, with its numbers typed into the code and a
+Gen 1 weapon set copied from your own AC.
+
+**Now (Gen 2 builds only, `ACR_GEN2`).**
+- acr-import assembles seven AC2 ACs from shop parts (`gen2/ac2/test-ac`, `gen2/ac2/acs/NN-*`, listed in
+  `gen2/ac2/acs.toml`): model, motions, gait, and a `build.toml` with every number the Gen 2 rules read, taken from the
+  parts' records on the disc. The test AC read this way gives exactly the hand-typed test numbers (new test
+  `gen2_acfile`).
+- Motions now also load for mid and light humanoid legs and light reverse-joint legs (their motion sets have 32
+  nodes in the same layout).
+- All 25 AC2 right-arm weapons are written as Gen 1 hand parts (index 40-64). ZWG-RF/37 stays in `parts/hand/gen2`;
+  the others go in `parts/hand/gen2-ai`, which no shop, garage or list shows.
+- SETTINGS > TEST OPPONENT > GEN 2 OPPONENT picks the AC GEN 2 TEST fights. That AC moves, drains energy, overheats
+  and takes hits by its own parts, and fires its own AC2 arm weapon (no Gen 1 blade or back units).
+- Every Gen 2 AC uses the same metre scale (x83.5: 1 m = 20.875 Gen 1 world units), so their heights differ as in AC2.
+- Normal builds: no change.
+- Checked: build and ctest with `ACR_GEN2` on; acr-import run on the AC2 split files.
+
+**Way back.** Revert this PR. Older imports keep working (only the test AC, as before).
+
 ## 2026-12-07: [Gen2] Armored Core 2's eight arena stages in GEN 2 TEST
 
 **Why.** Gen 2 roadmap step 1: AC2's arena stages, from the disc, with their geometry, textures, collision and

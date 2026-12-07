@@ -52,6 +52,9 @@ typedef struct game_settings {
     /* FIGHT INTRO (2026-12-07, docs/FIGHT-INTRO.md): 1 (standard) a skippable intro (a glide, the match card,
        close-ups) before READY in Arena and VS fights (online: the host's), 0 straight to READY as before */
     int fight_intro;
+    /* [Gen 2] GEN 2 OPPONENT (roadmap step 2): which AC2 AC GEN 2 TEST fights, an index into the
+       import's gen2/ac2/acs.toml (gen2_ac.h; 0 the test AC) */
+    int gen2_opponent;
 } game_settings;
 
 #define SETTINGS_RENDER_SCALES 4
