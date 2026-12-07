@@ -2848,6 +2848,19 @@ static void unit_decide(acr_gen1_battle *b, acr_gen1_unit *u, int64_t measure) {
     u->state_ticks = UNIT_STEP_TICKS;
 }
 
+/* Our own missions on open maps (acr_gen1_mspec.h fence): a unit that got
+ * past the square is put back on its edge and stops going that way, so an
+ * enemy AC knocked or boosting away can't leave the desert. Not the disc's. */
+static void unit_fence(const acr_gen1_battle *b, acr_gen1_unit *u) {
+    const int32_t f = b->mission.spec ? b->mission.spec->fence : 0;
+    if (f <= 0) return;
+    const int64_t lim = (int64_t)f * 64;
+    if (u->x > lim) { u->x = (int32_t)lim; if (u->fvx > 0) u->fvx = 0; }
+    if (u->x < -lim) { u->x = (int32_t)-lim; if (u->fvx < 0) u->fvx = 0; }
+    if (u->z > lim) { u->z = (int32_t)lim; if (u->fvz > 0) u->fvz = 0; }
+    if (u->z < -lim) { u->z = (int32_t)-lim; if (u->fvz < 0) u->fvz = 0; }
+}
+
 /* Moves it (dx, dz) world units: the stage stops it at walls (the game's
  * box move) and it won't step off its floor; either turns an MT's step
  * around (the walk routines' message 5: the move came up short, engine
@@ -2873,6 +2886,7 @@ static int unit_move(acr_gen1_battle *b, acr_gen1_unit *u, int32_t dx, int32_t d
     }
     u->x += step[0] * 64;
     u->z += step[2] * 64;
+    unit_fence(b, u);
     return stopped;
 }
 
@@ -3924,6 +3938,7 @@ static void kind_heli(acr_gen1_battle *b, int ui, const kind_rule *k) {
     u->x += u->fvx;
     u->y += u->fvy;
     u->z += u->fvz;
+    unit_fence(b, u);
     /* Gun and drop (0x800A26AC-0x800A2820). */
     if (u->drop_on) {
         if (!u->drop_ticks) { heli_drop(b, ui); u->drop_on = 0; }
@@ -4088,6 +4103,7 @@ static void kind_flyer_indoor(acr_gen1_battle *b, int ui, const kind_rule *k) {
     u->x += u->fvx;
     u->y += u->fvy;
     u->z += u->fvz;
+    unit_fence(b, u);
     /* The engine stops objects on the floor (it sends them message 4, the
      * landing, which this think answers); how it does so was not read: a
      * stand-in puts it back on the floor with no fall speed. */
@@ -4175,6 +4191,7 @@ static void kind_hover(acr_gen1_battle *b, int ui, const kind_rule *k) {
     u->x += u->fvx;
     u->y += u->fvy;
     u->z += u->fvz;
+    unit_fence(b, u);
     /* Gun and shell (0x800A22B8-0x800A244C). */
     if (!u->drop_on) {
         if (aimed) {
@@ -5430,6 +5447,7 @@ static void kind_eac(acr_gen1_battle *b, int ui) {
     }
     u->x += step[0] * 64;
     u->z += step[2] * 64;
+    unit_fence(b, u);
     u->y += u->fvy;
     int32_t fy;
     const int floor = eac_floor(b, u, &fy);

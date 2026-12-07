@@ -2,6 +2,22 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-07: C2 Salvage Squad (wrecked tank, three-AC squad) and new mission-file keys
+
+**Why.** Owner: "Can we do 15 but make the tank already destroyed and smoking. Player encounters a squad of 3 AC's
+and had to take all 3 of them down", with the low-AP smoke and sparks where the guns were and the guns "darker and
+not move".
+
+**Now.**
+- New mission `data/missions/acr/c2-salvage-squad.toml` (listed after C1 in ARMORED CORE [R]).
+- New mission-file keys (`acr_gen1_custom.c`, docs/missions/CUSTOM.md): `wrecked` (left out of the fight, drawn at
+  2/5 brightness, smoke and sparks from `fx.c` `wreck_smoke`), `add_from` / `add` (units borrowed from another
+  map's layout, joined by `demo_units.c` `join_added` as placements 50+ of type 100+), `fence` (`acr_gen1_mspec.fence`,
+  `acr_gen1_battle.c` `unit_fence` after every unit move; 0 = off, so disc missions are unchanged).
+
+**Way back.** `git revert -m 1 <this PR's merge commit>`; or delete `c2-salvage-squad.toml` to drop only the mission
+(the new keys do nothing in a file that doesn't use them).
+
 ## 2026-12-07: Warehouse Raid fixes after the first play (turrets, leftover Evil Kiss, MT strength)
 
 **Why.** Owner: "I don't think the cannons spawned. Also there's an ac on the map that is not tangible and doesn't

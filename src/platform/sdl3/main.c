@@ -7629,6 +7629,7 @@ int main(int argc, char **argv) {
                 ui_transition_busy(SDL_GetTicks());
             }
             demo_units_draw(&g_units, battle.units ? &battle : NULL, (float)SDL_GetTicksNS() / (float)ACR_GEN1_TICK_NS, &g_light);
+            if (battle.units) demo_units_draw_added(&battle, (float)SDL_GetTicksNS() / (float)ACR_GEN1_TICK_NS, &g_light);
             {   /* a mission's "fall" (m4's meteorite coming down): its extra model on its line */
                 float fp_[3], fd_[3];
                 int slot_;

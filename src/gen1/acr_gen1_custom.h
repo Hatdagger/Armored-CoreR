@@ -24,6 +24,9 @@
 #include "acr_gen1_mspec.h"
 
 #define ACR_GEN1_CUSTOM_TARGETS 60
+#define ACR_GEN1_CUSTOM_ADDS    8
+#define ACR_GEN1_CUSTOM_ADD_FIRST 50   /* added units are placements 50, 51, ... */
+#define ACR_GEN1_CUSTOM_ADD_TYPE  100  /* ... of object type 100 + their own map's type */
 #define ACR_GEN1_CUSTOM_TICKS_PER_S 22   /* the mission clock's rate (MoA: 3:00 = 3,960) */
 
 enum { ACR_GEN1_CUSTOM_WIN_ALL, ACR_GEN1_CUSTOM_WIN_TARGETS };
@@ -38,10 +41,19 @@ typedef struct acr_gen1_custom {
     uint8_t  start;                         /* the player's drop: a placement (0 = the disc's) */
     uint32_t time_ticks;                    /* 0 = no clock */
     uint64_t leave_out;                     /* placements (bit n) that are not made */
+    uint64_t wrecked;                       /* placements left standing as smoking wrecks (not made either) */
+    /* Units borrowed from another mission map (`add_from`), each one of its
+     * placements put at a spot of ours (`add = [placement, x, y, z, facing]`,
+     * as objects.toml writes positions). They join as placements 50, 51 ...
+     * of type 100 + their own type, so they don't clash with this map's. */
+    int16_t  add_from;                      /* -1 none */
+    uint8_t  adds;
+    struct { uint8_t record; int32_t x, y, z; uint16_t facing; } add[ACR_GEN1_CUSTOM_ADDS];
     uint8_t  win;                           /* ACR_GEN1_CUSTOM_WIN_* */
     uint8_t  targets;
     uint8_t  target[ACR_GEN1_CUSTOM_TARGETS];
     uint8_t  enemy_damage, enemy_impact;     /* percent of the disc's (default 100) */
+    int32_t  fence;                          /* `fence = N`: units stay within N of the middle (0 = none) */
     uint8_t  pages;
     char     page[ACR_GEN1_MISSION_PAGES][ACR_GEN1_MISSION_TEXT];
 } acr_gen1_custom;

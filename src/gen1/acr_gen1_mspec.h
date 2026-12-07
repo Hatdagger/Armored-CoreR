@@ -290,9 +290,14 @@ typedef struct acr_gen1_mspec {
      * Like a placement the import couldn't make, one left out counts as
      * destroyed. */
     uint64_t leave_out;
+    uint64_t wrecked;          /* of those, the ones drawn as dark, smoking wrecks (acr_gen1_custom.h) */
     /* Our own missions: the enemies' attack and impact, percent of the disc's
      * (0 = 100: the disc's own). Applied when the units join (demo_units.c). */
     uint8_t  foe_damage, foe_impact;
+    /* Our own missions on open maps: units are kept within this many world
+     * units of the map's middle on x and z (a square), 0 = no fence. The
+     * map 15 desert has no edge walls (acr_gen1_battle.c unit_fence). */
+    int32_t  fence;
 } acr_gen1_mspec;
 #define ACR_GEN1_MSPEC_LINES 250   /* radio / COM lines (FDAT 205 block 4) */
 

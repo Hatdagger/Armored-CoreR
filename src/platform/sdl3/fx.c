@@ -1236,6 +1236,39 @@ static void water_steps(const acr_gen1_battle *b, int k, int boosting_now, float
     small_splash(q, surface, 0.8f);
 }
 
+#define FX_WRECKS 16
+static float g_wreck_pt[FX_WRECKS][4], g_wreck_ms[FX_WRECKS];
+static int g_wrecks;
+void fx_set_wreck_points(const float (*pts)[4], int n) {
+    g_wrecks = n < 0 ? 0 : n > FX_WRECKS ? FX_WRECKS : n;
+    for (int i = 0; i < g_wrecks; ++i) {
+        for (int c = 0; c < 4; ++c) g_wreck_pt[i][c] = pts[i][c];
+        g_wreck_ms[i] = (float)i * 37.0f;   /* not all puffing on the same frame */
+    }
+}
+/* As damage_smoke at no AP left: a dark puff every 60-90 ms, sparks now and
+ * then, but sized to the wreck (pts[i][3], its body height): an AC-sized
+ * puff on a 300-tall gun dome of the map 15 tank was a wisp you could not
+ * see from the fight. */
+static void wreck_smoke(float dt) {
+    for (int i = 0; i < g_wrecks; ++i) {
+        g_wreck_ms[i] += dt;
+        const float every = 60.0f + 30.0f * (float)(i & 1);
+        while (g_wreck_ms[i] >= every) {
+            g_wreck_ms[i] -= every;
+            const float h = g_wreck_pt[i][3] < 150.0f ? 150.0f : g_wreck_pt[i][3];
+            const float q[3] = { g_wreck_pt[i][0] + (rnd() - 0.5f) * h * 0.3f, g_wreck_pt[i][1] + rnd() * h * 0.15f,
+                                 g_wreck_pt[i][2] + (rnd() - 0.5f) * h * 0.3f };
+            part *m = spawn(SH_PUFF, 1, B_SEMI, q, 2400, h * 0.4f, h * 2.2f, 50, 47, 44, 220);
+            m->spin = rnd() * 6.283f; m->rise = 0.09f * h / 150.0f;
+            if (rnd() < 0.25f) {
+                part *c = spawn(SH_SPARKS, 2, B_ADD, q, 160, h * 0.25f, h * 0.4f, 255, 210, 140, 255);
+                c->spin = rnd() * 6.283f;
+            }
+        }
+    }
+}
+
 static void damage_smoke(const acr_gen1_battle *b, int k, float dt) {
     const acr_gen1_fighter *f = &b->f[k];
     if (!g_dmg_smoke || !g_ap_ok || f->ap <= 0 || f->ap_max <= 0 || 2 * f->ap >= f->ap_max) { g_ground[k].smoke_ms = 0; return; }
@@ -1271,6 +1304,7 @@ void fx_update(const acr_gen1_battle *b, uint64_t now_ns) {
     domes_age(dt);
     ribbons_age(dt);
     for (int i = 0; i < FX_ILINES; ++i) if (g_iline[i].on && (g_iline[i].ms -= dt) <= 0) g_iline[i].on = 0;
+    wreck_smoke(dt);   /* our own missions' wrecks */
     for (int k = 0; k < acr_gen1_battle_fighters(b) && k < ACR_GEN1_MAX_FIGHTERS; ++k) {
         const acr_gen1_fighter *f = &b->f[k];
         if (g_iseq_ok && f->intercept_seq != g_iseq[k] && f->intercept_fired) {
