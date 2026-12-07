@@ -2223,7 +2223,7 @@ int main(void) {
         {
             static acr_gen1_mission_info mi;
             acr_gen1_custom_info(&c, &mi);
-            EXPECT(mi.squad == 3 && !strcmp(mi.squad_ac[0], "Uturoa") && !strcmp(mi.squad_pilot[2], "FETUURA"));
+            EXPECT(mi.squad == 3 && !strcmp(mi.squad_ac[0], "M45") && !strcmp(mi.squad_ac[1], "Seven Sisters") && !strcmp(mi.squad_pilot[2], "FETUURA"));
             for (int k = 0; k < 3; ++k) {
                 const uint8_t *p = mi.squad_parts[k];
                 EXPECT(p[ACR_GEN1_SLOT_CORE] == 0 && p[ACR_GEN1_SLOT_HEAD] == 3 && p[ACR_GEN1_SLOT_ARMS] == 0 &&

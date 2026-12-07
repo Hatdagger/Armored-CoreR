@@ -14,7 +14,7 @@ with arm weapon R and back weapon R filled and varied, and themed names.
   sortie: `missions_squad`, each with its own AI preset, spot and paint, no emblem); `all_destroyed`
   (`acr_gen1_mspec.c`) counts team-1 fighters still standing. Such a mission is flown alone for now (the partner
   gate says "THIS MISSION IS FLOWN ALONE FOR NOW.").
-- C2 Salvage Squad: Uturoa / TAURUA, Vaitape / MATARII, Fare / FETUURA, the UTUROA card's build and paint with
+- C2 Salvage Squad: M45 / TAURUA, Seven Sisters / MATARII, Red Star F / FETUURA, the UTUROA card's build and paint with
   different hand and right back weapons; the map 18 borrowed units are gone from C2 (`add_from` / `add` stay in
   the format).
 - `ACR_MISSION_WATCH_UNITS` also logs each enemy AC (team, AP, place, target, weapon, kneeling, energy).

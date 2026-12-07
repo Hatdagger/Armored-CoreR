@@ -11,7 +11,7 @@ your garage AC alone on the mission map, then the usual income and expense repor
 | Id | Mission | Requester | Map | Win | Clock |
 |---|---|---|---|---|---|
 | C1 | Warehouse Raid | Murakumo Millennium | 8 (Cavern Invasion's cavern) | the 6 cannon turrets (placements 5-10) down: they hang high on the walls of the tall store hall, so look up; the 10 heavy MTs are optional and hit at half strength; Evil Kiss left out | 4:00 |
-| C2 | Salvage Squad | Murakumo Millennium | 15 (Destroy Giant Tank's desert) | destroy all: a squad of three ACs built from the owner's AI Battle card UTUROA (Uturoa / TAURUA, Vaitape / MATARII, Fare / FETUURA), one paint, no emblem. The giant tank is already a wreck: its 7 guns stay on it, dark, still and smoking/sparking | none |
+| C2 | Salvage Squad | Murakumo Millennium | 15 (Destroy Giant Tank's desert) | destroy all: a squad of three ACs built from the owner's AI Battle card UTUROA (M45 / TAURUA, Seven Sisters / MATARII, Red Star F / FETUURA), one paint, no emblem. The giant tank is already a wreck: its 7 guns stay on it, dark, still and smoking/sparking | none |
 
 ## How a mission file works
 
@@ -107,19 +107,19 @@ were. The guns themselves should still be present but darker and not move".
 
   | AC / pilot | Hand (right arm) | Right back | AI |
   |---|---|---|---|
-  | Uturoa / TAURUA | WG-RF/5 rifle | WM-S60/4 missiles | BALANCED |
-  | Vaitape / MATARII | WG-MG500 machine gun | WM-S40/2 missiles (owner swapped out the WR-S50 rockets) | AGGRESSOR |
-  | Fare / FETUURA | WG-HG512 hand gun | WM-MVG404 vertical missiles | SNIPER |
+  | M45 / TAURUA | WG-RF/5 rifle | WM-S60/4 missiles | BALANCED |
+  | Seven Sisters / MATARII | WG-MG500 machine gun | WM-S40/2 missiles (owner swapped out the WR-S50 rockets) | AGGRESSOR |
+  | Red Star F / FETUURA | WG-HG512 hand gun | WM-MVG404 vertical missiles | SNIPER |
 
-  Names (owner: names changed per pilot and AC, matching in theme): the ACs are the main towns of the Leeward
-  Islands (Uturoa, the card's own; Vaitape on Bora Bora; Fare on Huahine), the pilots Tahitian star names (the
-  card's pilot is STAR109): TAURUA (Venus), MATARII (the Pleiades), FETUURA (Antares). Each build stays inside the
+  Names (owner: names changed per pilot and AC, matching in theme): the pilots are Tahitian star names (the
+  card's pilot is STAR109): TAURUA (Venus), MATARII (the Pleiades), FETUURA (Antares). The AC names are the
+  owner's picks: M45, Seven Sisters, Red Star F (first tried: Uturoa, Vaitape, Fare). Each build stays inside the
   card frame's load and energy.
-- Not a back cannon: with WC-LN350, Fare's AI knelt about 9,500 away, out of the cannon's range, and stayed there
+- Not a back cannon: with WC-LN350, Red Star F's AI knelt about 9,500 away, out of the cannon's range, and stayed there
   without firing for the whole fight. That is an AI habit (kneel with the cannon picked whatever the range), not
   fixed here.
 - `fence = 22000` stays for disc units; the squad are ACs and chase you.
-- Headless on the real map 15 (MoA import): 7 wrecks smoking; "squad of 3 enemy AC(s): Uturoa / TAURUA, Vaitape /
-  MATARII, Fare / FETUURA"; all three close in and fight; standing still, your AP runs out in about a minute and
+- Headless on the real map 15 (MoA import): 7 wrecks smoking; "squad of 3 enemy AC(s): M45 / TAURUA, Seven Sisters /
+  MATARII, Red Star F / FETUURA"; all three close in and fight; standing still, your AP runs out in about a minute and
   the mission fails. Unit test: a team-1 AC keeps "destroy all" open until it is down.
 - Not checked: a real screen and controller, and a full win by hand.

@@ -11,10 +11,9 @@
 # the base of 3 units who share the same paint scheme. no emblem required",
 # "arm weapon R and back weapon R should be filled and varied from one
 # another", names changed per pilot and AC but matching in theme).
-# Names: the ACs are the main towns of the Leeward Islands (Uturoa on
-# Raiatea, the card's own; Vaitape on Bora Bora, the card's picture; Fare on
-# Huahine), the pilots Tahitian star names (the card's pilot is STAR109):
-# TAURUA (Venus), MATARII (the Pleiades), FETUURA (Antares).
+# Names: the pilots are Tahitian star names (the card's pilot is STAR109):
+# TAURUA (Venus), MATARII (the Pleiades), FETUURA (Antares); the AC names are
+# the owner's picks (2026-12-07): M45, Seven Sisters and Red Star F.
 
 id        = "C2"
 name      = "Salvage Squad"
@@ -39,9 +38,9 @@ squad_paint = [5, 5, 10, 16, 14, 12, 6, 8, 22, 25, 40, 40]
 # toward your start in the south). Each fits the card's frame: at most 944
 # of the 1,024 load left and 354 of the 1,241 energy left. (No back cannon:
 # an AI kneeling with one out of range waits there and never fires.)
-squad = ["Uturoa", "TAURUA", 6, 2, 0, 0, -500, 2048, "BALANCED"]        # WG-RF/5 rifle, WM-S60/4 missiles
-squad = ["Vaitape", "MATARII", 3, 1, -2500, 0, -1500, 2048, "AGGRESSOR"]    # WG-MG500 machine gun, WM-S40/2 missiles
-squad = ["Fare", "FETUURA", 8, 4, 2500, 0, -1500, 2048, "SNIPER"]         # WG-HG512 hand gun, WM-MVG404 vertical missiles
+squad = ["M45", "TAURUA", 6, 2, 0, 0, -500, 2048, "BALANCED"]        # WG-RF/5 rifle, WM-S60/4 missiles
+squad = ["Seven Sisters", "MATARII", 3, 1, -2500, 0, -1500, 2048, "AGGRESSOR"]    # WG-MG500 machine gun, WM-S40/2 missiles
+squad = ["Red Star F", "FETUURA", 8, 4, 2500, 0, -1500, 2048, "SNIPER"]         # WG-HG512 hand gun, WM-MVG404 vertical missiles
 
 # (enemy_damage / enemy_impact scale disc units only; the squad are full ACs
 # and, as in every mission, you take half damage from them.)
