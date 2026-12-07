@@ -2,6 +2,30 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-07: Speed settings: 3D RESOLUTION, ANTI-ALIASING, FRAME RATE
+
+**Why.** Owner asked whether there was room for optimizations (Android handheld and tablets). Measured headless
+(docs/PERFORMANCE.md): game code is about 0.3 ms a frame; the cost is filling pixels (3x the pixels, about 3x
+slower; 4x anti-aliasing off, about 2x faster). Owner approved the top three: lower 3D resolution, an
+anti-aliasing switch and a frame rate cap.
+
+**Now.**
+- SYSTEM > SETTINGS > DISPLAY gains 3D RESOLUTION (FULL / 1080P / 720P / 480P), ANTI-ALIASING (ON / OFF, from the
+  next start) and FRAME RATE (SCREEN'S OWN / 60 / 30). Standard values keep the game as before. The page's rows are
+  20 px apart (were 22) so the HUD sample still fits at 480 lines, and the hint line under the rows is the footer's
+  yellow (the grey could hardly be read on the panel).
+- `src/render/acr_render_scale.inc` (new, both back ends), `acr_render.h`: `acr_render_set_scale`,
+  `acr_render_view3d_scaled`, `acr_render_flush`. `main.c`: the fight views and the hangar use the scaled view;
+  `gl_swap` flushes; MSAA is asked for only with ANTI-ALIASING on; `frame_pace` replaces the `ACR_FPS` block
+  (the env var still wins) and keeps a steady average when a frame runs late.
+- `settings.{h,c}`: `render_scale`, `antialias`, `frame_cap` (settings.toml `render_scale`, `anti_aliasing`,
+  `frame_rate`); older settings files read as the standard values.
+- Checked: ctest 49/49. Headless at 1280x720: fight 15 fps at FULL, 43 at 480P (HUD sharp, picture checked), split
+  screen and hub at 480P drawn right; 640x480 settings page fits; FRAME RATE 30 and 60 cap on the timer path.
+  The swap-interval path (60 on a 120 Hz screen, 30 on 60 Hz) can't run headless: check on the Retroid / tablet.
+
+**Way back.** Revert the PR (`git revert -m 1 <merge commit>`). The three rows go away; settings.toml lines for
+them are ignored by older builds. No save, online or rules change.
 ## 2026-12-06: AI pilot play-test fixes (stage 5): 1v1 only, ranker stages, SPAR / SUBMIT / challenge text
 
 **Why.** Stage 5 of the AI pilot plan (play-test fixes). A play-test at 640x480 found SPAR's "STAGES IT HAS

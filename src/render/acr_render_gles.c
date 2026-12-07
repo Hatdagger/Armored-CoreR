@@ -112,6 +112,11 @@ typedef unsigned char GLubyte;
 GL_FUNCS(DECLARE)
 #undef DECLARE
 
+/* 3D RESOLUTION (acr_render_scale.inc, included further down) */
+static void scale_load(acr_getproc getproc);
+static void scale_resolve(void);
+static void scale_set_clear(uint8_t r, uint8_t g, uint8_t b);
+
 /* One shader for everything. GLSL ES 1.00, which GLES 2 and 3 both run.
  * The fixed-function steps it stands in for, in GL's order:
  *   texture env MODULATE  rgba = texel x vertex colour
@@ -189,6 +194,7 @@ int acr_render_init(acr_getproc getproc) {
     GL_FUNCS(LOAD)
 #undef LOAD
     if (!ok) return 0;
+    scale_load(getproc);   /* optional: 3D RESOLUTION (acr_render_scale.inc) */
     const char *ver = (const char *)glGetString(GL_VERSION);
     g_es3 = ver && strstr(ver, "OpenGL ES ") && ver[10] >= '3';
     const GLuint vs = compile(GL_VERTEX_SHADER, k_vs), fs = compile(GL_FRAGMENT_SHADER, k_fs);
@@ -250,6 +256,8 @@ void acr_render_pane(int on, int x, int y, int w, int h, int window_h) {
 }
 
 void acr_render_begin(int pixel_w, int pixel_h, uint8_t r, uint8_t g, uint8_t b) {
+    scale_resolve();
+    scale_set_clear(r, g, b);
     g_w = pixel_w;
     g_h = pixel_h;
     glDisable(GL_SCISSOR_TEST);
@@ -272,10 +280,17 @@ static void set_rect(int x, int y, int w, int h) {
     glEnable(GL_SCISSOR_TEST);
 }
 
+static void scale_view3d_state(const float proj[16], const float view[16], const acr_fog *fog);
+
 void acr_render_view3d(int x, int y, int w, int h, const float proj[16], const float view[16], const acr_fog *fog) {
+    scale_resolve();
     set_rect(x, y, w, h);
     glDepthMask(1);
     glClear(GL_DEPTH_BUFFER_BIT);
+    scale_view3d_state(proj, view, fog);
+}
+
+static void scale_view3d_state(const float proj[16], const float view[16], const acr_fog *fog) {
     memcpy(g_proj, proj, sizeof g_proj);
     memcpy(g_mv, view, sizeof g_mv);
     glEnable(GL_DEPTH_TEST);
@@ -310,6 +325,19 @@ static void draw(GLenum mode, const acr_vtx *v, int count, uint32_t texture) {
     glVertexAttribPointer(A_UV, 2, GL_FLOAT, 0, sizeof(acr_vtx), &v->u);
     glDrawArrays(mode, 0, count);
 }
+
+/* The stretch of the 3D RESOLUTION picture (acr_render_scale.inc). */
+static void scale_blit_state(void) {
+    identity(g_proj);
+    identity(g_mv);
+    g_fog_on = g_fog_enabled = 0;
+    g_scale = 1.0f;
+    g_alpha_ref = -1.0f;
+    glDisable(GL_DEPTH_TEST);
+    glDisable(GL_BLEND);
+}
+
+#include "acr_render_scale.inc"
 
 void acr_render_tris(const acr_vtx *v, int count, uint32_t texture) { draw(GL_TRIANGLES, v, count, texture); }
 void acr_render_lines(const acr_vtx *v, int count) { draw(GL_LINES, v, count, 0); }
@@ -358,6 +386,7 @@ void acr_render_sky(const acr_vtx *v, int count, uint32_t texture, const float e
 }
 
 float acr_render_hud(int x, int y, int w, int h) {
+    scale_resolve();
     set_rect(x, y, w, h);
     g_hud_w = h > 0 ? 480.0f * (float)w / (float)h : 640.0f;
     /* glOrtho(0, hud_w, 480, 0, -1, 1) */
@@ -508,6 +537,7 @@ uint32_t acr_render_texture(const uint8_t *rgba, int w, int h, int nearest) {
 void acr_render_size(int pixel_w, int pixel_h) { g_w = pixel_w; g_h = pixel_h; }
 
 void acr_render_pane_save(int slot) {
+    scale_resolve();
     if (!g_pane_on || slot < 0 || slot > 1) return;
     if (!g_pane_tex[slot]) glGenTextures(1, &g_pane_tex[slot]);
     glBindTexture(GL_TEXTURE_2D, g_pane_tex[slot]);
@@ -530,6 +560,7 @@ void acr_render_pane_show(int slot, int x, int y, int w, int h) {
 }
 
 void acr_render_read(int w, int h, uint8_t *rgba) {
+    scale_resolve();
     glDisable(GL_SCISSOR_TEST);
     glReadPixels(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
 }

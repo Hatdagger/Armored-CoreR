@@ -115,6 +115,11 @@ typedef unsigned int GLbitfield;
 GL_FUNCS(DECLARE)
 #undef DECLARE
 
+/* 3D RESOLUTION (acr_render_scale.inc, included further down) */
+static void scale_load(acr_getproc getproc);
+static void scale_resolve(void);
+static void scale_set_clear(uint8_t r, uint8_t g, uint8_t b);
+
 static int g_w, g_h;                 /* drawable size in pixels */
 static uint32_t g_font;
 static float g_hud_w;
@@ -126,6 +131,7 @@ int acr_render_init(acr_getproc getproc) {
     GL_FUNCS(LOAD)
 #undef LOAD
     if (!ok) return 0;
+    scale_load(getproc);   /* optional: 3D RESOLUTION (acr_render_scale.inc) */
     /* font atlas: 16 x 6 glyphs of 8x8, white with alpha */
     static uint8_t px[128 * 48 * 4];
     memset(px, 0, sizeof px);
@@ -154,6 +160,8 @@ void acr_render_pane(int on, int x, int y, int w, int h, int window_h) {
 }
 
 void acr_render_begin(int pixel_w, int pixel_h, uint8_t r, uint8_t g, uint8_t b) {
+    scale_resolve();
+    scale_set_clear(r, g, b);
     g_w = pixel_w;
     g_h = pixel_h;
     glDisable(GL_SCISSOR_TEST);
@@ -177,9 +185,17 @@ static void set_rect(int x, int y, int w, int h) {
 
 static int g_fog_on;   /* the current 3D view has fog */
 
+static void scale_view3d_state(const float proj[16], const float view[16], const acr_fog *fog);
+
 void acr_render_view3d(int x, int y, int w, int h, const float proj[16], const float view[16], const acr_fog *fog) {
+    scale_resolve();
     set_rect(x, y, w, h);
+    glDepthMask(1);
     glClear(GL_DEPTH_BUFFER_BIT);
+    scale_view3d_state(proj, view, fog);
+}
+
+static void scale_view3d_state(const float proj[16], const float view[16], const acr_fog *fog) {
     glMatrixMode(GL_PROJECTION);
     glLoadMatrixf(proj);
     glMatrixMode(GL_MODELVIEW);
@@ -221,6 +237,20 @@ static void draw(GLenum mode, const acr_vtx *v, int count, uint32_t texture) {
     }
     glDrawArrays(mode, 0, count);
 }
+
+/* The stretch of the 3D RESOLUTION picture (acr_render_scale.inc). */
+static void scale_blit_state(void) {
+    glMatrixMode(GL_PROJECTION);
+    glLoadIdentity();
+    glMatrixMode(GL_MODELVIEW);
+    glLoadIdentity();
+    glDisable(GL_DEPTH_TEST);
+    glDisable(GL_FOG);
+    glDisable(GL_BLEND);
+    glDisable(GL_ALPHA_TEST);
+}
+
+#include "acr_render_scale.inc"
 
 void acr_render_tris(const acr_vtx *v, int count, uint32_t texture) { draw(GL_TRIANGLES, v, count, texture); }
 void acr_render_lines(const acr_vtx *v, int count) { draw(GL_LINES, v, count, 0); }
@@ -277,6 +307,7 @@ void acr_render_sky(const acr_vtx *v, int count, uint32_t texture, const float e
 }
 
 float acr_render_hud(int x, int y, int w, int h) {
+    scale_resolve();
     set_rect(x, y, w, h);
     g_hud_w = h > 0 ? 480.0f * (float)w / (float)h : 640.0f;
     glMatrixMode(GL_PROJECTION);
@@ -434,6 +465,7 @@ uint32_t acr_render_texture(const uint8_t *rgba, int w, int h, int nearest) {
 void acr_render_size(int pixel_w, int pixel_h) { g_w = pixel_w; g_h = pixel_h; }
 
 void acr_render_pane_save(int slot) {
+    scale_resolve();
     if (!g_pane_on || slot < 0 || slot > 1) return;
     if (!g_pane_tex[slot]) glGenTextures(1, &g_pane_tex[slot]);
     glBindTexture(GL_TEXTURE_2D, g_pane_tex[slot]);
@@ -456,6 +488,7 @@ void acr_render_pane_show(int slot, int x, int y, int w, int h) {
 }
 
 void acr_render_read(int w, int h, uint8_t *rgba) {
+    scale_resolve();
     glDisable(GL_SCISSOR_TEST);
     glReadPixels(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
 }

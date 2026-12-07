@@ -1,7 +1,8 @@
 /* SYSTEM > SETTINGS > VIDEO and AUDIO, kept in settings.toml beside the
  * save. VIDEO: fullscreen or a window, the window's size, the fight HUD's
  * frame (4:3 or wide; F9 in a fight), its colour and the lock sight's
- * thickness (hud_look.h) and smooth or stepped animation (F5). Also kept
+ * thickness (hud_look.h), smooth or stepped animation (F5), and the speed
+ * settings 3D RESOLUTION, ANTI-ALIASING and FRAME RATE. Also kept
  * here: AUTO SAVE (the hub's DATA > AUTO SAVE, garage.c).
  * AUDIO: fight sounds and menu sounds, 0..10 each. TEST OPPONENT
  * (Gen 2 builds only): AC TEST's opponent (Gen 1 or the Gen 2 test AC).
@@ -32,7 +33,18 @@ typedef struct game_settings {
     int hud_color;     /* HUD_LOOK_*: what the fight HUD draws in place of green (0 green, the standard) */
     int lock_sight;    /* HUD_LOOK_SIGHT_*: 0 small (the game's hairline), 1 medium, 2 large (thicker inward) */
     int autosave;      /* 1 the game saves by itself (standard); 0 only DATA > SAVE writes the save */
+    /* Speed (2026-12-07, docs/PERFORMANCE.md); looks only, never what happens in a fight: */
+    int render_scale;  /* 3D RESOLUTION: 0 full (standard), 1 1080, 2 720, 3 480 lines at most */
+    int antialias;     /* ANTI-ALIASING: 1 on (standard, 4x where the driver has it), 0 off; from the next start */
+    int frame_cap;     /* FRAME RATE: 0 the screen's own (standard), 1 60 at most, 2 30 at most */
 } game_settings;
+
+#define SETTINGS_RENDER_SCALES 4
+#define SETTINGS_FRAME_CAPS 3
+/* The 3D's height at most for settings.render_scale (0 = full size). */
+int settings_render_height(int render_scale);
+/* Frames a second at most for settings.frame_cap (0 = the screen's own). */
+int settings_frame_cap_fps(int frame_cap);
 
 #define SETTINGS_PAGE_AI 2
 

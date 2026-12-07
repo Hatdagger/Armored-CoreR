@@ -1459,11 +1459,55 @@ static bool gl_current(SDL_Window *w, SDL_GLContext gl) {
     return SDL_GL_MakeCurrent(w, gl);
 }
 static bool gl_swap(SDL_Window *w) {
+    acr_render_flush();   /* a 3D RESOLUTION picture still waiting to be stretched over its view */
     if (w == ACR_EXT_WIN) { split_android_ext_swap(); return true; }
     split_android_ext_leave();
     return SDL_GL_SwapWindow(w);
 }
 #define SDL_GL_MakeCurrent(w_, c_) gl_current((w_), (c_))
+
+/* FRAME RATE (SYSTEM > SETTINGS > DISPLAY, 2026-12-07): at most 60 or 30
+ * frames a second, called once a frame after the frame is shown. Only how
+ * often the picture is drawn changes: the fight still steps 22 times a
+ * second by the clock, so online play and the rules are untouched. Where
+ * the screen's refresh is a whole multiple of the cap (60 on 120 Hz, 30 on
+ * 60 Hz) the driver waits that many refreshes (smooth); a screen at or
+ * under the cap needs nothing; otherwise a timer waits. ACR_FPS=N (a
+ * testing aid: two copies on one slow machine, or a window without vsync)
+ * wins over the setting. */
+static void frame_pace(SDL_Window *win) {
+    static int env_cap = -1, interval = 1, refused;
+    static Uint64 frame_due;
+    if (env_cap < 0) env_cap = SDL_getenv("ACR_FPS") ? SDL_atoi(SDL_getenv("ACR_FPS")) : 0;
+    /* the ranker's fights run flat out: the setting is not for them */
+    const int cap = env_cap > 0 ? env_cap : g_rank || g_ranker ? 0 : settings_frame_cap_fps(g_settings.frame_cap);
+    int want = 1, timer = 0;
+    if (cap > 0) {
+        const SDL_DisplayMode *dm = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(win));
+        const float hz = dm ? dm->refresh_rate : 0.0f;
+        if (hz <= 0.0f) timer = 1;
+        else if (hz > (float)cap * 1.05f) {
+            const int k = (int)(hz / (float)cap + 0.5f);
+            if (k >= 2 && SDL_fabsf(hz / (float)k - (float)cap) <= (float)cap * 0.05f && !(refused & (1 << (k & 15)))) want = k;
+            else timer = 1;
+        }
+    }
+    if (want != interval) {
+        if (SDL_GL_SetSwapInterval(want)) interval = want;
+        else {   /* the driver won't wait more than one refresh: the timer does it */
+            refused |= 1 << (want & 15);
+            if (interval != 1) { SDL_GL_SetSwapInterval(1); interval = 1; }
+            timer = cap > 0;
+        }
+    }
+    if (!timer) { frame_due = 0; return; }
+    const Uint64 now = SDL_GetTicksNS(), step = 1000000000ull / (Uint64)cap;
+    /* each frame's slot follows the last one's, so a slow frame is made up
+     * by the next (an average of `cap`); more than a frame behind, start over */
+    if (!frame_due || now > frame_due + step) frame_due = now;
+    else if (frame_due > now) SDL_DelayNS(frame_due - now);
+    frame_due += step;
+}
 #define SDL_GL_SwapWindow(w_) gl_swap((w_))
 static void p2_window(SDL_DisplayID on, SDL_Window *main_w, SDL_GLContext gl) {
 #ifdef SDL_PLATFORM_ANDROID
@@ -2137,7 +2181,7 @@ static void draw_hangar_ac(int ph, float hud_w, unsigned ms) {
     acr_mat_look(viewm, eye, fwd, up);
     for (int k = 0; k < 4; ++k) viewm[4 * k] = -viewm[4 * k];
     const acr_fog fog = { 1.6f * height, 9.0f * height, 12, 13, 16 };
-    acr_render_view3d(0, 0, w, h, proj, viewm, &fog);
+    acr_render_view3d_scaled(0, 0, w, h, proj, viewm, &fog);   /* 3D RESOLUTION applies */
     hangar3d_solid(height, half_w, ms);
     const float bob = sinf((float)ms / 4000.0f * 6.2831853f) * height * 0.004f;
     g_model[0].emblem = emblem_texture(g_hangar.emblem);
@@ -2716,11 +2760,13 @@ int main(int argc, char **argv) {
 #else
     SDL_WindowFlags wflags = SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY;
 #endif
-    SDL_GL_SetAttribute(SDL_GL_MULTISAMPLEBUFFERS, 1);
-    SDL_GL_SetAttribute(SDL_GL_MULTISAMPLESAMPLES, 4);
     /* SETTINGS > VIDEO picks the window's size and fullscreen; ACR_WINDOW=WxH
      * wins over it (screenshots at other shapes). */
     settings_load();
+    /* ANTI-ALIASING (2026-12-07): off asks for no multisampling at all; it
+     * is chosen with the window, so a change applies from the next start */
+    SDL_GL_SetAttribute(SDL_GL_MULTISAMPLEBUFFERS, g_settings.antialias ? 1 : 0);
+    SDL_GL_SetAttribute(SDL_GL_MULTISAMPLESAMPLES, g_settings.antialias ? 4 : 0);
     acr_gen1_ai_set_options(ACR_GEN1_BRAIN_ORIGINAL, ACR_GEN1_STYLE_NATIVE);
     int win_w = 1280, win_h = 720;
     settings_window_size(g_settings.window, &win_w, &win_h);
@@ -2761,6 +2807,7 @@ int main(int argc, char **argv) {
         return 1;
     }
     SDL_GL_SetSwapInterval(1);
+    acr_render_set_scale(settings_render_height(g_settings.render_scale));   /* 3D RESOLUTION */
     if (g_settings.fullscreen && !window_env && !g_ranker && !g_rank) SDL_SetWindowFullscreen(window, true);
     acr_light_default(&g_light);
     SDL_Gamepad *pad = open_first_gamepad();
@@ -5058,6 +5105,7 @@ int main(int argc, char **argv) {
                 g_smooth_anim = g_settings.smooth_anim;
                 demo_stage_mirror = g_settings.world_mirror;
                 hud_look_set_color(g_settings.hud_color);
+                acr_render_set_scale(settings_render_height(g_settings.render_scale));
                 sfx_set_volume((float)g_settings.fx_volume / 10.0f, (float)g_settings.menu_volume / 10.0f);
                 ambience_set_volume((float)g_settings.fx_volume / 10.0f);
                 music_set_volume((float)g_settings.music_volume / 10.0f);
@@ -7061,7 +7109,7 @@ int main(int argc, char **argv) {
         }
         acr_fog fog = { 30000.0f, 60000.0f, 18, 22, 28 };
         if (g_stage_on) demo_stage_fog(&g_stage, &fog);   /* our backdrop's horizon haze */
-        acr_render_view3d(vx, vy, vpw, ph, proj, viewm, &fog);
+        acr_render_view3d_scaled(vx, vy, vpw, ph, proj, viewm, &fog);   /* 3D RESOLUTION applies */
 
         /* the arena (its sky first, around the eye), or the open floor's grid and walls */
         if (g_stage_on) demo_stage_draw_sky(&g_stage, sky_eye, (float)SDL_GetTicks() / 1000.0f);
@@ -7847,18 +7895,7 @@ int main(int argc, char **argv) {
         }
         SDL_GL_SwapWindow(g_frame_window);
         if (g_frame_window != window) SDL_GL_MakeCurrent(window, gl);   /* (player 2's solo fight on their screen) */
-        {   /* Testing aid: ACR_FPS=30 caps the frame rate (two copies on one
-             * slow machine, or a window without vsync, would otherwise run
-             * flat out and starve each other). */
-            static int fps_cap = -1;
-            static Uint64 frame_due;
-            if (fps_cap < 0) fps_cap = SDL_getenv("ACR_FPS") ? SDL_atoi(SDL_getenv("ACR_FPS")) : 0;
-            if (fps_cap > 0) {
-                const Uint64 now_fc = SDL_GetTicksNS(), step_fc = 1000000000ull / (Uint64)fps_cap;
-                if (frame_due > now_fc) SDL_DelayNS(frame_due - now_fc);
-                frame_due = (frame_due > now_fc ? frame_due : now_fc) + step_fc;
-            }
-        }
+        frame_pace(window);   /* FRAME RATE (and the ACR_FPS testing aid) */
     }
 
     if (net && g_net) {
