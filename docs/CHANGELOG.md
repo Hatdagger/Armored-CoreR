@@ -18,6 +18,17 @@ maybe above a height and speed.
 
 **Way back.** Revert the PR (`git revert -m 1 <merge commit>`). The row goes away; older builds ignore the
 `contrails` line in settings.toml. No save, online or rules change.
+## 2026-12-07: GLOW on laser bolts and blades
+
+**Why.** Owner: can beams and lasers glow too. GLOW put one halo at an energy shot's head only, and none on
+laser blades.
+
+**Now.** Under the same GLOW row (OFF by default, nothing changes with it off), `fx.c` `draw_halos`: three more
+halos down each ENERGY streak (laser rifles, beam cannons), fading toward the tail; five along a lit laser blade,
+in the blade's colour, steady through the beam's strobe. docs/GRAPHICS.md has the sizes.
+Checked: ctest 49/49; headless WG-XFwPPk shots and a blade swing, GLOW off and on.
+
+**Way back.** Revert the PR (merge commit a310cf3, PR #327: `git revert -m 1 a310cf3`). No save, online or rules change.
 ## 2026-12-07: XCL-01's and XXL-D0's boosters sit where the disc puts them
 
 **Why.** Owner: on XCL-01 the booster sat too high, inside the core. ACR drew every booster from the XCA-00 sets'
@@ -39,7 +50,7 @@ its piece 1 a hidden one-triangle marker. The XCH-01 sets' copy also sits 12 uni
 - Checked: ctest; headless fights with `--core 1` (booster below the core's back, not inside it) and `--core 4`
   (both pods' ends under the core).
 
-**Way back.** Revert the PR (`git revert -m 1 <merge commit>`). The extra `set-MM` folders under models/booster
+**Way back.** Revert the PR (merge commit bbb7666, PR #326: `git revert -m 1 bbb7666`). The extra `set-MM` folders under models/booster
 are then ignored; deleting them and the `variant_` lines (or a fresh import) restores the old files exactly.
 No save, online or rules change.
 ## 2026-12-07: Boost ignition flash rides along with the AC

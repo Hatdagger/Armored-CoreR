@@ -2279,7 +2279,41 @@ static void draw_halos(const acr_gen1_battle *b, const float right[3], const flo
         } else continue;
         float p[3];
         shot_pos(sh, p);
-        halo(p, SDL_clamp(w * 7.0f, 120.0f, 600.0f), right, up, rgb[0] * 0.3f, rgb[1] * 0.3f, rgb[2] * 0.3f);
+        const float size = SDL_clamp(w * 7.0f, 120.0f, 600.0f);
+        halo(p, size, right, up, rgb[0] * 0.3f, rgb[1] * 0.3f, rgb[2] * 0.3f);
+        /* Laser and beam bolts (energy streaks, 2026-12-07): the glow runs
+         * down the streak too, smaller and fainter toward its tail. */
+        if (fl && fl->family == FX_FAM_ENERGY) {
+            float len = (float)(fl->trail ? fl->trail : 1) * g_seen[k].tick_speed;
+            if ((float)sh->travelled < len) len = (float)sh->travelled;
+            const float *d = g_seen[k].dir;
+            for (int i = 1; i <= 3 && len > size * 0.25f; ++i) {
+                const float t = (float)i / 3.0f, q[3] = { p[0] - d[0] * len * t, p[1] - d[1] * len * t, p[2] - d[2] * len * t };
+                const float c = 0.24f * (1.0f - t * 0.6f);
+                halo(q, size * (1.0f - t * 0.35f), right, up, rgb[0] * c, rgb[1] * c, rgb[2] * c);
+            }
+        }
+    }
+    /* Laser blades (2026-12-07): a steady glow along the lit beam, in the
+     * blade's colour. Not strobed with the beam, so it reads as one soft
+     * light on a CRT rather than a flicker. */
+    for (int k = 0; k < acr_gen1_battle_fighters(b); ++k) {
+        const acr_gen1_fighter *f = &b->f[k];
+        const float g = f->ap > 0 && has_blade(f) ? blade_glow_k(k, f->swing) : 0.0f;
+        if (g <= 0.0f) continue;
+        fx_rig r;
+        rig_of(b, k, &r);
+        if (!r.blade_ok) continue;
+        float base[3], end[3];
+        blade_line(b, k, &r, base, end);
+        uint8_t bc[3];
+        rig_colour(r.beam, 130, 195, 255, bc);
+        const float c = 0.22f * g / 255.0f;
+        for (int i = 0; i <= 4; ++i) {
+            const float t = (float)i / 4.0f, q[3] = { base[0] + (end[0] - base[0]) * t, base[1] + (end[1] - base[1]) * t,
+                                                     base[2] + (end[2] - base[2]) * t };
+            halo(q, 150.0f, right, up, bc[0] * c, bc[1] * c, bc[2] * c);
+        }
     }
     for (int k = 0; k < ACR_GEN1_MAX_FIGHTERS; ++k) {   /* boost flames */
         if (!g_boosting[k] || !g_rig_ok[k]) continue;

@@ -12,7 +12,7 @@ Survey and ranking: owner approved four upgrades on 2026-12-07, built in this or
 | AC LIGHTING | CLASSIC (standard), DISC | DISC lights each AC with the light set of the stage area it stands in, as the disc's AC draw does. CLASSIC is one fixed light everywhere. | CPU only, the same work as before: none on tablets |
 | FLASH LIGHTS | OFF (standard), ON | Muzzle flashes, hits, fireballs, flares, energy glows and explosions light up the ACs near them for as long as they burn. | CPU only: one pass over the effects a view, a few sums an AC; nothing on tablets |
 | SHADOWS | ROUND (standard), AC SHAPE | AC SHAPE lays each AC's own outline on the floor under it (straight down), in place of the round shadow. | The AC's triangles drawn a second time, flat and see-through: small, a little more on tablets |
-| GLOW | OFF (standard), ON | A soft halo round flashes, fireballs, explosions, energy shots, rifle blobs and boost flames. Not on the disc. | A few more see-through squares round each effect: small, but it is extra filling, so tablets pay a little during busy moments |
+| GLOW | OFF (standard), ON | A soft halo round flashes, fireballs, explosions, energy shots (down the length of laser and beam bolts), rifle blobs, laser blades and boost flames. Not on the disc. | A few more see-through squares round each effect: small, but it is extra filling, so tablets pay a little during busy moments |
 
 | CONTRAILS | OFF (standard), ON | Under an open blue sky, an AC boosting high and fast leaves thin white trails from its nozzles, like a plane's, that widen and fade. Not on the disc. Added 2026-12-07 on the owner's ask. | A few see-through strips an AC while it flies: small; nothing on other stages |
 
@@ -81,12 +81,17 @@ frame): one 64 x 64 white falloff texture of our own (`halo_tex`, not the disc's
 - energy shots and glowing billboards (the disc's look, or ENERGY / BLOB by type): 7 x the shot's width across
   (120-600), 30 % of its colour;
 - boost flames: 130 across at each nozzle, 16 % of the flame colour (more washed the AC out from behind).
+- laser and beam bolts (the disc's ENERGY streaks, 2026-12-07): three more halos down the streak, smaller and
+  fainter toward the tail (24 % of the colour at most);
+- laser blades (2026-12-07): five halos along the lit beam, 150 across, 22 % of the blade's colour, following
+  the beam's fade in and out but not its every-other-tick strobe, so it reads as one steady soft light.
 Kept faint so shots, ACs and the HUD stay easy to read at 480 lines.
 
 **Checked.** Headless Dark Warehouse fight, 40 frames with the row on and off: halos round fireballs and shots,
-the AC behind its boost flames keeps its colour.
+the AC behind its boost flames keeps its colour. Bolts and blades: headless test fights with WG-XFwPPk
+(`--hand 17`, `ACR_HOLD="0,0,0,0,2"`) and a blade swing (`ACR_HOLD="0,0,0,0,0,6200"`, `ACR_DIST=400`).
 
-**Way back.** See docs/CHANGELOG.md, 2026-12-07 "GLOW".
+**Way back.** See docs/CHANGELOG.md, 2026-12-07 "GLOW" and "GLOW on laser bolts and blades".
 
 ## SHADOWS
 
