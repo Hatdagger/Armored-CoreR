@@ -822,12 +822,29 @@ static int wave_type(const acr_gen1_weapon *w) {
 }
 
 /* One blade wave shot along yaw `dir` (see ACR_GEN1_WAVE_TICK). */
+/* Where fighter i's waves start (1/64 world units): the blade arm's hand
+ * (blade_at, the blade line's point A on the disc), else the AC's middle at
+ * the stand-in muzzle height. Until 2026-12-07 this was the selected
+ * weapon's muzzle, so with a right-hand gun selected the waves flew off to
+ * the right of the AC (owner's play-test). */
+static void wave_origin(const acr_gen1_battle *b, int i, int32_t m[3]) {
+    const acr_gen1_fighter *f = &b->f[i];
+    const acr_gen1_ac *me = &f->ac;
+    const int32_t r = f->blade_at_ok ? f->blade_at[0] : 0, u = f->blade_at_ok ? f->blade_at[1] : 120,
+                  a = f->blade_at_ok ? f->blade_at[2] : 0;
+    int32_t fx, fz;
+    fwd_vec(me->yaw, &fx, &fz);
+    m[0] = me->x + (int32_t)(((int64_t)r * fz + (int64_t)a * fx) * 64 / 4096);
+    m[1] = me->y - u * 64;
+    m[2] = me->z + (int32_t)(((int64_t)a * fz - (int64_t)r * fx) * 64 / 4096);
+}
+
 static void spawn_wave(acr_gen1_battle *b, int i, int blade, uint16_t dir, uint16_t attack, uint8_t impact,
                        int energy, int32_t speed, int32_t range, uint8_t rec) {
     acr_gen1_shot *s = free_shot(b);
     if (!s) return;
     int32_t m[3], fx, fz;
-    muzzle_at(b, i, m);
+    wave_origin(b, i, m);
     fwd_vec(dir, &fx, &fz);
     const int32_t sp = per_step(b, speed);
     s->active = 1;
