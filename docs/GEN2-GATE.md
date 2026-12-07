@@ -57,6 +57,10 @@ pilots) works behind this gate:
   and their records (`gen2/ac2/arena`, after the test builds in `acs.toml`; docs/research/gen2-arena.md), each with
   its own pilot for ACR's AI builder (`ai.toml`). In GEN 2 TEST, BACK + RB / BACK + X (`]` / `[`) step through the
   opponents.
+- **Finished opponents (2026-12-07, roadmap step 2, part 3):** every leg type animates (heavy reverse joint, four
+  legs, caterpillar, hover), weapon arms fire their own gun (`parts/arms/gen2-ai`, build.toml `arms_part`; main.c
+  `gen2_opponent_parts`), shields are drawn, back cannons fold up unless picked (gen2_ac.c, build.toml
+  `fold_back_l/_r`) and rank 13 Stoic is built (docs/research/gen2-models.md).
 - **Switching it on for everyone:** only after the roadmap's readiness
   checklist is signed off by the owner.
 

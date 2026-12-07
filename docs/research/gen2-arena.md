@@ -48,8 +48,8 @@ For every rank, `gen2/ac2/arena/RR-<pilot>/` (RR = rank):
 
 `gen2/ac2/acs.toml` lists the Ravens after the seven test builds, top rank first, named "RANK. PILOT - AC".
 
-Left out on the USA disc: rank 13 (Stoic, ANESTHETIC): its arms (EAW-S604, the 23rd arm) have no in-game model in the B
-block (22 arm models for 23 arms, gen2-models.md), so 56 of 57 Ravens are built.
+Rank 13 (Stoic, ANESTHETIC) was left out until step 2 part 3: its arms (EAW-S604) are B 373, found by the arm
+models' textures (gen2-models.md). All 57 Ravens are built.
 
 ## Into ACR's AI builder (first mapping)
 
@@ -75,7 +75,7 @@ the AI code is traced and compared on PCSX2.
 ## Open
 
 - The four situation tables' triggers, the +0x400 blocks, the general values, the two bytes at +0xA6.
-- Shields, inside parts, extensions and optional parts are counted for weight but not fitted or used. Weapon arms'
-  own guns are not fired yet: those Ravens fight with their back weapons (and blade).
+- Inside parts, extensions and optional parts are counted for weight but not fitted or used. Shields are drawn but
+  don't block yet. Weapon arms fire their own gun (step 2, part 3).
 - Paint is read but not applied to the model; the emblem is written but not drawn.
 - Stage choice and rewards per rank (the roadmap's open question): not in the record; still to look for.

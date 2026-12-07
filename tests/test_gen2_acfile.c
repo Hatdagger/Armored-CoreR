@@ -126,6 +126,22 @@ int main(int argc, char **argv)
         CHECK(!acr_gen2_acfile_parse("name = \"X\"\npart_head = [1, 2]\n", &f));
         CHECK(!acr_gen2_acfile_parse(NULL, &f));
         CHECK(f.hand_part == -1 && f.blade_part == -1 && f.back_l_part == -1 && f.back_r_part == -1);
+        CHECK(f.arms_part == -1);
+    }
+    {   /* [Gen2] weapon arms (EAW-MG-03 ...): a Gen 1 weapon arms part, 12 and up */
+        char *t = load(dir, "heavy-bazooka-build.toml");
+        if (t) {
+            const size_t n = strlen(t);
+            char *u = malloc(n + 64);
+            acr_gen2_acfile f;
+            snprintf(u, n + 64, "%sarms_part = 41\n", t);
+            CHECK(acr_gen2_acfile_parse(u, &f) && f.arms_part == 41);
+            snprintf(u, n + 64, "%sarms_part = 3\n", t);   /* not a weapon arms index: ignored */
+            CHECK(acr_gen2_acfile_parse(u, &f) && f.arms_part == -1);
+            CHECK(acr_gen2_acfile_parse(t, &f) && f.arms_part == -1);   /* an older file has no line */
+            free(u);
+            free(t);
+        }
     }
     {   /* the list */
         char *t = load(dir, "acs.toml");

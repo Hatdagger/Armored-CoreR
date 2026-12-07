@@ -948,6 +948,12 @@ static void gen2_opponent_parts(const char *dir, int p[SLOT_COUNT]) {
     const int more[3] = { g_gen2_file.blade_part, g_gen2_file.back_l_part, g_gen2_file.back_r_part };
     for (int i = 0; i < 3; ++i)
         p[k_more[i].slot] = more[i] >= 0 && demo_part_weapon(dir, k_more[i].cat, more[i], &w_, &lk_) ? more[i] : 255;
+    /* Weapon arms: the arms are its gun (Gen 1 arms 12 and up), no hand or
+     * blade. Otherwise never a Gen 1 weapon arm copied from your AC. */
+    if (g_gen2_file.arms_part >= 0 && demo_part_weapon(dir, "arms", g_gen2_file.arms_part, &w_, &lk_)) {
+        p[SLOT_ARMS] = g_gen2_file.arms_part;
+        p[SLOT_HAND] = p[SLOT_BLADE] = 255;
+    } else if (p[SLOT_ARMS] >= 12) p[SLOT_ARMS] = 0;
 }
 
 /* [Gen 2] The opponent's own AP, defence, stability and heat (acr_gen2_body.h). */
@@ -7619,6 +7625,11 @@ int main(int argc, char **argv) {
          * own model, so a downed co-op player saw their AC laid over the
          * partner they were watching). */
         g_flash_n = g_settings.flash_lights ? fx_lights(g_flash, 8) : 0;
+        if (GEN2_ON() && g_gen2 && nf > 1) {   /* [Gen2] the picked back cannon is out, the other folds (gen2_ac.h) */
+            const acr_gen1_fighter *f1_ = &battle.f[1];
+            const int s_ = f1_->current < f1_->weapons ? f1_->weapon[f1_->current].slot : -1;
+            gen2_ac_back_ready(g_gen2, s_ == SLOT_BACK_L ? 1 : s_ == SLOT_BACK_R ? 2 : 0);
+        }
         draw_ac(cam_, &ac, px, py, pz, yaw, crouch);
         const float tx = (tprev.sx + (T->sx - tprev.sx) * a) / 64.0f, ty = -(tprev.sy + (T->sy - tprev.sy) * a) / 64.0f,
                     tz = (tprev.sz + (T->sz - tprev.sz) * a) / 64.0f;
