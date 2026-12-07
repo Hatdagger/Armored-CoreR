@@ -1443,6 +1443,7 @@ static int stage_ready(int id) { return g_stage.ok && g_stage_id == id && g_stag
  * Rogue Arena, netplay) load their own stage over g_stage; AC TEST goes back to
  * this one (2026-11-30: after a mission, AC TEST opened on the mission's map). */
 static int g_test_stage = -1;
+static int g_test_stage_gen1 = -1;   /* [Gen2] AC TEST's stage while GEN 2 TEST is on an AC2 arena */
 /* On a mission map (0-19), its mission units where the map's objects stand
  * (drawn only: their mission code isn't read yet). Loaded when first drawn. */
 static demo_units g_units = { .map = -1 };
@@ -4202,8 +4203,12 @@ int main(int argc, char **argv) {
                  * the open test floor -> Green Silo (ACR_STAGE's
                  * stage, if another, goes to the open floor next). A stage
                  * the import lacks is skipped. */
-                static const int k_cycle[] = { 27, 39, 11, 6 };
-                enum { CYCLE = (int)(sizeof k_cycle / sizeof k_cycle[0]) };
+                static const int k_cycle1[] = { 27, 39, 11, 6 };
+                /* [Gen2] GEN 2 TEST: Armored Core 2's eight arenas (AC2DATA.BIN 150-157) */
+                static const int k_cycle2[] = { 1150, 1151, 1152, 1153, 1154, 1155, 1156, 1157 };
+                const int gen2_cycle = ACR_GEN2 && g_gen2_menu;
+                const int *k_cycle = gen2_cycle ? k_cycle2 : k_cycle1;
+                const int CYCLE = gen2_cycle ? (int)SDL_arraysize(k_cycle2) : (int)SDL_arraysize(k_cycle1);
                 int want_id = -1, at = CYCLE;
                 if (!g_stage_on) { want_id = k_cycle[0]; at = 0; }
                 else
@@ -5526,6 +5531,7 @@ int main(int argc, char **argv) {
             if (gcmd == GC_GEN2_TEST || gcmd == GC_TEST) {   /* [Gen2] a new test fight: the last GEN 2 TEST's AI goes */
                 if (g_gen2_menu_ai) g_ai_mode = 0;
                 g_gen2_menu = g_gen2_menu_ai = 0;
+                if (g_test_stage >= 1000) g_test_stage = g_test_stage_gen1;   /* [Gen2] AC TEST: back on its own stage */
             }
             if (gcmd == GC_GEN2_TEST) {   /* [Gen2] GEN 2 TEST: AC TEST below, Gen 2 test AC forced on, AI flown */
                 char p_[1200];
@@ -5536,6 +5542,14 @@ int main(int argc, char **argv) {
                 } else {
                     g_gen2_menu = 1;
                     if (!g_ai_mode) { g_ai_mode = ACR_GEN1_AI_BALANCED; g_gen2_menu_ai = 1; }
+                    /* [Gen2] on Armored Core 2's first arena (BACK+LEFT / F7: the next);
+                     * an import from before the AC2 stages: AC TEST's own stage */
+                    SDL_snprintf(p_, sizeof p_, "%s/gen2/ac2/stages/150/stage.toml", dir);
+                    if (SDL_GetPathInfo(p_, NULL)) {
+                        g_test_stage_gen1 = g_test_stage;
+                        g_test_stage = 1150;
+                    } else
+                        garage_say(&gui, "NO AC2 ARENAS IN THIS IMPORT: RE-IMPORT THE ARMORED CORE 2 DISC FOR THEM.");
                     gcmd = GC_TEST;
                 }
             }

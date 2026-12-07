@@ -1,0 +1,820 @@
+/* [Gen2] Armored Core 2 arena stages (roadmap step 1). Format notes:
+ * docs/research/gen2-stages.md; research script tools/gen2/stage.py. */
+#include "acr_stages_ac2.h"
+
+#include <errno.h>
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#ifdef _WIN32
+#include <direct.h>
+#define st2_mkdir(p) _mkdir(p)
+#else
+#include <sys/stat.h>
+#define st2_mkdir(p) mkdir((p), 0755)
+#endif
+
+#include "acr_models_ac2.h"   /* ACR_AC2_SCALE */
+#include "acr_models_moa.h"   /* acr_write_png8 */
+
+/* AC2 units -> Gen 1 world units (a model unit is a quarter of a world unit). */
+#define WORLD (ACR_AC2_SCALE / 4.0f)
+#define ST2_PATH 1300
+#define MAX_NODES 4096
+#define MAX_OBJECTS 1024
+#define MAX_TEX 256
+#define MAX_MESHES 64
+/* Materials a visual file holds: the engine reads 16 a file (ACR_MTL_MAX),
+ * the first file's first one being the untextured faces' "flat". */
+#define TEX_PER_FILE 15
+/* An object this big (AC2 units, its box's half diagonal) is a sky dome or
+ * cloud layer: drawn around the eye, as Gen 1 stages' skies are. */
+#define SKY_RADIUS 8000.0f
+/* The sky's size once scaled to fit inside the engine's far plane (40,000). */
+#define SKY_FIT 30000.0f
+
+static uint32_t le32(const uint8_t *p) { return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; }
+static uint64_t le64(const uint8_t *p) { return (uint64_t)le32(p) | (uint64_t)le32(p + 4) << 32; }
+static float lef(const uint8_t *p) { uint32_t u = le32(p); float f; memcpy(&f, &u, 4); return f; }
+
+static void set_err(char *err, size_t n, const char *msg, const char *detail) {
+    if (err && n) snprintf(err, n, "%s%s%s", msg, detail ? ": " : "", detail ? detail : "");
+}
+
+static int make_dirs(const char *path) {
+    char buf[ST2_PATH];
+    const size_t len = strlen(path);
+    if (len >= sizeof buf) return 0;
+    memcpy(buf, path, len + 1);
+    for (size_t i = 1; i <= len; ++i)
+        if (buf[i] == '/' || buf[i] == '\\' || buf[i] == '\0') {
+            const char saved = buf[i];
+            buf[i] = '\0';
+            if (st2_mkdir(buf) != 0 && errno != EEXIST) return 0;
+            buf[i] = saved;
+        }
+    return 1;
+}
+
+/* ---- the file ---- */
+
+/* A placement (header +0x210, 0x80 each): pos, rot (radians, x y z), scale,
+ * each x y z 1; then the object id at +0x30. Node 0 is always empty. */
+typedef struct node {
+    float pos[3], rot[3], scl[3], R[9];
+    uint32_t id;
+    int obj;                  /* index into the objects, -1 none */
+    int light_map, light_unit; /* light set offsets (A: the map's, B: probably the units'), -1 none */
+    int fog;                   /* its fog (record +0x1c, + 0x10): u32 r, g, b, 128, 0, 0, then f32 a, b; -1 none */
+} node;
+
+/* An object: a part-style model, its collision block, then a tail block. */
+typedef struct object {
+    uint32_t model, size, coll;   /* offsets in the file (coll 0: none) */
+    float radius;                 /* its box's half diagonal, AC2 units */
+    uint32_t tris; int textured;   /* triangle count and whether any strip is textured */
+} object;
+
+typedef struct tex {
+    uint64_t tex0;
+    unsigned w, h;
+    const uint8_t *pix, *pal;
+    unsigned bpp, semi, used;
+    int out;                      /* its number in the output (texture-NN.png), -1 unused */
+} tex;
+
+typedef struct stage2 {
+    const uint8_t *d;
+    size_t n;
+    unsigned id;
+    uint32_t nodes;
+    node *node;
+    object *obj;
+    int objs;
+    tex *tex;
+    int texs;
+} stage2;
+
+/* R = Rz Ry Rx, as the part models' meshes (acr_models_ac2.c euler). */
+static void euler(const float r[3], float R[9]) {
+    const float cx = cosf(r[0]), sx = sinf(r[0]), cy = cosf(r[1]), sy = sinf(r[1]), cz = cosf(r[2]), sz = sinf(r[2]);
+    R[0] = cz * cy; R[1] = cz * sy * sx - sz * cx; R[2] = cz * sy * cx + sz * sx;
+    R[3] = sz * cy; R[4] = sz * sy * sx + cz * cx; R[5] = sz * sy * cx - cz * sx;
+    R[6] = -sy;     R[7] = cy * sx;                R[8] = cy * cx;
+}
+
+static int is_model(const stage2 *s, size_t o, uint32_t limit) {
+    if (o + 16 > s->n || o + 16 > limit) return 0;
+    const uint32_t cnt = le32(s->d + o), size = le32(s->d + o + 4);
+    return cnt > 0 && cnt < MAX_MESHES && le32(s->d + o + 8) == 0xFFFFFFFFu && le32(s->d + o + 12) == 0 &&
+           size >= 0x40 && size < 0x200000 && o + size <= limit;
+}
+
+/* ---- strips ---- */
+
+typedef struct tri {
+    float p[3][3], n[3][3], uv[3][2], c[3][3];
+    uint64_t tex0;            /* 0: untextured */
+} tri;
+
+/* Every triangle of a model, in its own space (AC2 units, y down), each
+ * mesh at its place. Returns the count (all of them; at most `max` kept). */
+static uint32_t model_tris(const stage2 *s, const object *ob, tri *out, uint32_t max) {
+    const uint8_t *m = s->d + ob->model;
+    const uint32_t cnt = le32(m), size = ob->size;
+    const size_t blocks = 16u + 16u * cnt;
+    if (blocks + 0x50u * cnt > size) return 0;
+    uint32_t count = 0;
+    for (uint32_t k = 0; k < cnt; ++k) {
+        float at[3];
+        for (int i = 0; i < 3; ++i) at[i] = lef(m + blocks + 0x50u * k + 4u * i);
+        size_t o = le32(m + 16 + 16u * k + 4);
+        size_t end = k + 1 < cnt ? le32(m + 16 + 16u * (k + 1) + 4) : size;
+        if (end > size) end = size;
+        uint64_t tex0 = 0;
+        while (o + 4 <= end) {
+            const uint32_t w = le32(m + o);
+            const uint32_t cmd = (w >> 24) & 0x7F, addr = w & 0x3FF;
+            const uint32_t num = ((w >> 16) & 0xFF) ? ((w >> 16) & 0xFF) : 256;
+            if (cmd != 0x6C || o + 4 + 16u * num > size) { o += 4; continue; }
+            const uint8_t *q = m + o + 4;
+            if (addr == 256) {   /* GIF A+D: register 0x06 (TEX0_1) picks the strips' texture */
+                for (uint32_t i = 1; i < num; ++i)
+                    if (le64(q + 16u * i + 8) == 0x06) tex0 = le64(q + 16u * i);
+                o += 4 + 16u * num;
+                continue;
+            }
+            const uint64_t tag = le64(q);
+            const uint32_t nloop = (uint32_t)(tag & 0x7FFF), prim = (uint32_t)(tag >> 47) & 0x7FF;
+            if (num < 5 || !nloop || (num - 1) % nloop || (num - 1) / nloop < 4) { o += 4 + 16u * num; continue; }
+            const uint32_t stride = (num - 1) / nloop, type = prim & 7;
+            const uint64_t t0 = (prim & 0x10) ? tex0 : 0;    /* TME off: untextured */
+            const uint8_t *v0 = q + 16;
+            const uint32_t step = type == 3 ? 3 : 1;
+            for (uint32_t i = 0; i + 2 < nloop; i += step) {
+                uint32_t c3[3] = { i, i + 1, i + 2 };
+                if (type == 5) { c3[0] = 0; }                       /* fan */
+                else if (type == 4 && (i & 1)) { c3[0] = i + 1; c3[1] = i; }
+                else if (type != 3 && type != 4) continue;          /* points / lines */
+                tri t;
+                memset(&t, 0, sizeof t);
+                t.tex0 = t0;
+                for (int c = 0; c < 3; ++c) {
+                    const uint8_t *v = v0 + 16u * stride * c3[c];
+                    for (int j = 0; j < 3; ++j) {
+                        t.p[c][j] = lef(v + 4u * j) + at[j];
+                        t.n[c][j] = lef(v + 16 + 4u * j);
+                        t.c[c][j] = lef(v + 48 + 4u * j);
+                    }
+                    t.uv[c][0] = lef(v + 32);
+                    t.uv[c][1] = lef(v + 36);
+                }
+                if (out && count < max) out[count] = t;
+                ++count;
+            }
+            o += 4 + 16u * num;
+        }
+    }
+    return count;
+}
+
+/* ---- light sets ----
+ * 0x70 bytes (at a record's pointer + 0x10): three qwords whose columns are
+ * the three lights' directions (toward the light, AC2 axes), three qwords of
+ * light colours (one a light), the ambient colour. Lit colour = vertex
+ * colour x (ambient + sum(colour x max(0, n . L))), 128 = the texel as is. */
+typedef struct lightset { float L[3][3], C[3][3], amb[3]; } lightset;
+
+static int read_light(const stage2 *s, int off, lightset *l) {
+    if (off < 0 || (size_t)off + 0x70 > s->n) return 0;
+    const uint8_t *p = s->d + off;
+    for (int k = 0; k < 3; ++k)
+        for (int j = 0; j < 3; ++j) l->L[j][k] = lef(p + 16 * k + 4 * j);
+    for (int j = 0; j < 3; ++j)
+        for (int c = 0; c < 3; ++c) l->C[j][c] = lef(p + 48 + 16 * j + 4 * c);
+    for (int c = 0; c < 3; ++c) l->amb[c] = lef(p + 96 + 4 * c);
+    for (int k = 0; k < 3; ++k)
+        for (int j = 0; j < 3; ++j)
+            if (!isfinite(l->L[j][k]) || !isfinite(l->C[j][k]) || fabsf(l->C[j][k]) > 16) return 0;
+    return 1;
+}
+
+static const lightset k_default_light = {
+    { { 0.0f, -0.707f, -0.707f }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { { 1, 1, 1 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    { 0.35f, 0.35f, 0.35f },
+};
+
+static void light_vertex(const lightset *l, const float n[3], const float vc[3], float out[3]) {
+    float in[3];
+    for (int j = 0; j < 3; ++j) {
+        const float d = n[0] * l->L[j][0] + n[1] * l->L[j][1] + n[2] * l->L[j][2];
+        in[j] = d > 0 ? d : 0;
+    }
+    for (int c = 0; c < 3; ++c) {
+        float v = l->amb[c];
+        for (int j = 0; j < 3; ++j) v += l->C[j][c] * in[j];
+        if (v < 0) v = 0;
+        v *= vc[c];
+        out[c] = v > 255 ? 255 : v;
+    }
+}
+
+/* The per-node records (0x40 each): the node's bounding sphere, its fog
+ * pointer at +0x1c, light set pointers at +0x20 (A) and +0x28 (B), then
+ * 0 0 0 1.0. Found by that pattern; pointers + 0x10 = file offsets. */
+static void find_lights(stage2 *s, uint32_t from, uint32_t to) {
+    for (uint32_t i = 0; i < s->nodes; ++i) s->node[i].light_map = s->node[i].light_unit = s->node[i].fog = -1;
+    if (s->nodes < 2) return;
+    const uint32_t check = s->nodes - 1 < 3 ? s->nodes - 1 : 3;
+    for (size_t base = from; base + 0x40u * s->nodes <= to && base + 0x40u * s->nodes <= s->n; base += 16) {
+        int ok = 1;
+        for (uint32_t j = 1; j <= check && ok; ++j) {
+            const uint8_t *r = s->d + base + 0x40u * j;
+            const uint32_t a = le32(r + 0x20), b = le32(r + 0x28);
+            ok = a && b && !(a & 15) && !(b & 15) && a + 0x80u <= s->n && b + 0x80u <= s->n && !le32(r + 0x2C) &&
+                 !le32(r + 0x30) && !le32(r + 0x34) && !le32(r + 0x38) && le32(r + 0x3C) == 0x3F800000u;
+        }
+        if (!ok) continue;
+        for (uint32_t j = 1; j < s->nodes; ++j) {
+            const uint8_t *r = s->d + base + 0x40u * j;
+            const uint32_t a = le32(r + 0x20), b = le32(r + 0x28);
+            if (a && a + 0x80u <= s->n) s->node[j].light_map = (int)(a + 0x10);
+            if (b && b + 0x80u <= s->n) s->node[j].light_unit = (int)(b + 0x10);
+            const uint32_t fg = le32(r + 0x1C);
+            if (fg && !(fg & 15) && fg + 0x30u <= s->n) s->node[j].fog = (int)(fg + 0x10);
+        }
+        return;
+    }
+}
+
+/* ---- textures (the directory at header +8: u32 size, u32 count, offsets at +0x10, 16 apart) ---- */
+
+static void read_textures(stage2 *s, uint32_t dir) {
+    s->texs = 0;
+    if ((size_t)dir + 16 > s->n) return;
+    const uint32_t count = le32(s->d + dir + 4);
+    for (uint32_t k = 0; k < count && s->texs < MAX_TEX; ++k) {
+        if ((size_t)dir + 0x10 + 16u * k + 4 > s->n) break;
+        const size_t o = (size_t)dir + le32(s->d + dir + 0x10 + 16u * k);
+        if (o + 0x20 > s->n) continue;
+        const uint8_t *h = s->d + o;
+        const uint32_t tot = le32(h), pix = le32(h + 4);
+        if (le32(h + 12) || !pix || (pix & (pix - 1)) || !(pix < tot && tot <= pix + 0x1000)) continue;
+        const uint64_t t0 = le64(h + 16);
+        const unsigned psm = (unsigned)(t0 >> 20) & 0x3F;
+        const unsigned w = 1u << ((t0 >> 26) & 0xF), hh = 1u << ((t0 >> 30) & 0xF);
+        if (psm != 0x13 && psm != 0x14) continue;
+        const unsigned bpp = psm == 0x13 ? 8 : 4;
+        const size_t pal_bytes = bpp == 8 ? 1024 : 64;
+        if ((size_t)w * hh * bpp / 8 != pix || o + 0x20 + pix + pal_bytes > s->n) continue;
+        tex *t = &s->tex[s->texs++];
+        memset(t, 0, sizeof *t);
+        t->tex0 = t0; t->w = w; t->h = hh; t->bpp = bpp;
+        t->pix = h + 0x20; t->pal = h + 0x20 + pix;
+        t->out = -1;
+        /* See-through when some alpha is neither 0 nor full (glows, glass):
+         * drawn 50/50 by the engine; 0 / full only is a cut-out. */
+        for (unsigned i = 0; i < (bpp == 8 ? 256u : 16u); ++i) {
+            const unsigned a = t->pal[4 * i + 3];
+            if (a > 0 && a < 0x80) t->semi = 1;
+        }
+    }
+}
+
+static int tex_of(const stage2 *s, uint64_t tex0) {
+    if (!tex0) return -1;
+    for (int i = 0; i < s->texs; ++i) if (s->tex[i].tex0 == tex0) return i;
+    return -1;
+}
+
+static int write_tex(const char *path, const tex *t) {
+    uint8_t rgb[256 * 3], alpha[256];
+    memset(rgb, 0, sizeof rgb);
+    memset(alpha, 255, sizeof alpha);
+    const unsigned colours = t->bpp == 8 ? 256u : 16u;
+    for (unsigned i = 0; i < colours; ++i) {
+        /* 8-bit palettes: the PS2's CSM1 row swap (index bits 3 and 4) */
+        const unsigned src = t->bpp == 8 ? ((i & 0xE7) | ((i & 0x08) << 1) | ((i & 0x10) >> 1)) : i;
+        memcpy(rgb + 3 * i, t->pal + 4 * src, 3);
+        const unsigned a = t->pal[4 * src + 3] * 2u;
+        alpha[i] = (uint8_t)(a > 255 ? 255 : a);
+    }
+    uint8_t *idx = malloc((size_t)t->w * t->h);
+    if (!idx) return 0;
+    for (size_t i = 0; i < (size_t)t->w * t->h; ++i)
+        idx[i] = t->bpp == 8 ? t->pix[i] : (uint8_t)((i & 1) ? t->pix[i / 2] >> 4 : t->pix[i / 2] & 0x0F);
+    const int ok = acr_write_png8(path, t->w, t->h, idx, rgb, alpha);
+    free(idx);
+    return ok;
+}
+
+/* ---- output ---- */
+
+/* AC2 world (y down) -> the import's OBJ space: x = -(game x), y up, z = game z. */
+static void to_obj(const float a[3], float k, float o[3]) {
+    o[0] = -a[0] * WORLD * k;
+    o[1] = -a[1] * WORLD * k;
+    o[2] = a[2] * WORLD * k;
+}
+
+static void place(const node *nd, const float v[3], float out[3]) {
+    const float s[3] = { v[0] * nd->scl[0], v[1] * nd->scl[1], v[2] * nd->scl[2] };
+    for (int i = 0; i < 3; ++i) out[i] = nd->R[3 * i] * s[0] + nd->R[3 * i + 1] * s[1] + nd->R[3 * i + 2] * s[2] + nd->pos[i];
+}
+
+static void turn(const node *nd, const float v[3], float out[3]) {
+    float len = 0;
+    for (int i = 0; i < 3; ++i) {
+        out[i] = nd->R[3 * i] * v[0] + nd->R[3 * i + 1] * v[1] + nd->R[3 * i + 2] * v[2];
+        len += out[i] * out[i];
+    }
+    len = sqrtf(len);
+    if (len > 1e-6f) for (int i = 0; i < 3; ++i) out[i] /= len;
+}
+
+static int is_sky(const stage2 *s, const node *nd) {
+    if (nd->obj < 0) return 0;
+    float sc = fabsf(nd->scl[0]);
+    if (fabsf(nd->scl[1]) > sc) sc = fabsf(nd->scl[1]);
+    if (fabsf(nd->scl[2]) > sc) sc = fabsf(nd->scl[2]);
+    return s->obj[nd->obj].radius * sc >= SKY_RADIUS;
+}
+
+static int drawn(const stage2 *s, const node *nd) {
+    if (nd->obj < 0 || !nd->id) return 0;
+    if (nd->scl[0] == 0 && nd->scl[1] == 0 && nd->scl[2] == 0) return 0;
+    const object *ob = &s->obj[nd->obj];
+    return !(ob->tris <= 1 && !ob->textured);     /* one untextured triangle: a locator */
+}
+
+typedef struct vis_out {
+    FILE *f;
+    uint32_t v, faces;
+    char cur[16];
+} vis_out;
+
+/* One triangle: its own three points, each with the colour the stage's
+ * light gives it, then its texture corners. */
+static void put_tri(vis_out *o, const float p[3][3], const float col[3][3], const float uv[3][2], const char *mtl) {
+    if (strcmp(o->cur, mtl)) { fprintf(o->f, "usemtl %s\n", mtl); snprintf(o->cur, sizeof o->cur, "%s", mtl); }
+    for (int c = 0; c < 3; ++c)
+        fprintf(o->f, "v %.2f %.2f %.2f %.4f %.4f %.4f\n", p[c][0], p[c][1], p[c][2], col[c][0] / 255.0f, col[c][1] / 255.0f,
+                col[c][2] / 255.0f);
+    for (int c = 0; c < 3; ++c) fprintf(o->f, "vt %.5f %.5f\n", uv[c][0], 1.0f - uv[c][1]);
+    fprintf(o->f, "f %u/%u %u/%u %u/%u\n", o->v + 1, o->v + 1, o->v + 2, o->v + 2, o->v + 3, o->v + 3);
+    o->v += 3;
+    ++o->faces;
+}
+
+/* The faces of node `nd` whose texture goes in file `file` (sky, file -1:
+ * the sky file, scaled by k, in its own colours). Flat objects (decals) are lifted a little off what
+ * they lie on. */
+static void put_node(const stage2 *s, const node *nd, tri *t, uint32_t nt, int file, float k, vis_out *o) {
+    lightset ls;
+    if (!read_light(s, nd->light_map, &ls)) ls = k_default_light;
+    const object *ob = &s->obj[nd->obj];
+    /* decals: an object with no thickness, raised 0.05 (a world unit) */
+    float lo = 1e30f, hi = -1e30f;
+    for (uint32_t i = 0; i < nt; ++i) for (int c = 0; c < 3; ++c) { lo = fminf(lo, t[i].p[c][1]); hi = fmaxf(hi, t[i].p[c][1]); }
+    const float lift = nt && hi - lo < 0.01f && ob->radius < 200.0f ? -0.05f : 0.0f;
+    for (uint32_t i = 0; i < nt; ++i) {
+        const int ti = tex_of(s, t[i].tex0);
+        const int want = ti < 0 ? 0 : s->tex[ti].out / TEX_PER_FILE;
+        if (file >= 0 && want != file) continue;
+        char mtl[16];
+        if (ti < 0) snprintf(mtl, sizeof mtl, "flat");
+        else snprintf(mtl, sizeof mtl, "t%02d%s", s->tex[ti].out, s->tex[ti].semi ? "-semi" : "");
+        float p[3][3], col[3][3], w[3], n[3];
+        float nsum[3] = { 0, 0, 0 };
+        for (int c = 0; c < 3; ++c) {
+            float v[3] = { t[i].p[c][0], t[i].p[c][1] + lift, t[i].p[c][2] };
+            place(nd, v, w);
+            to_obj(w, k, p[c]);
+            turn(nd, t[i].n[c], n);
+            if (file < 0) memcpy(col[c], t[i].c[c], sizeof col[c]);   /* the sky: its own colours, unlit */
+            else light_vertex(&ls, n, t[i].c[c], col[c]);
+            nsum[0] -= n[0]; nsum[1] -= n[1]; nsum[2] += n[2];     /* the normal in OBJ space */
+        }
+        /* Wound to face the way its normals point (counter-clockwise from the front). */
+        const float a[3] = { p[1][0] - p[0][0], p[1][1] - p[0][1], p[1][2] - p[0][2] };
+        const float b[3] = { p[2][0] - p[0][0], p[2][1] - p[0][1], p[2][2] - p[0][2] };
+        const float cr[3] = { a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0] };
+        const float area = cr[0] * cr[0] + cr[1] * cr[1] + cr[2] * cr[2];
+        if (area < 1e-6f) continue;                                 /* strip joins */
+        float uv[3][2];
+        memcpy(uv, t[i].uv, sizeof uv);
+        if (cr[0] * nsum[0] + cr[1] * nsum[1] + cr[2] * nsum[2] < 0) {
+            float tp[3], tc[3], tu[2];
+            memcpy(tp, p[1], sizeof tp); memcpy(p[1], p[2], sizeof tp); memcpy(p[2], tp, sizeof tp);
+            memcpy(tc, col[1], sizeof tc); memcpy(col[1], col[2], sizeof tc); memcpy(col[2], tc, sizeof tc);
+            memcpy(tu, uv[1], sizeof tu); memcpy(uv[1], uv[2], sizeof tu); memcpy(uv[2], tu, sizeof tu);
+        }
+        put_tri(o, (const float (*)[3])p, (const float (*)[3])col, (const float (*)[2])uv, mtl);
+    }
+}
+
+static int write_mtl(const char *path, const stage2 *s, int file, int sky, const uint8_t *used_sky) {
+    FILE *f = fopen(path, "w");
+    if (!f) return 0;
+    fprintf(f, "# Armored Core 2 stage %u: texture-NN.png from the stage's own textures.\n", s->id);
+    if (file == 0 || sky) fprintf(f, "newmtl flat\nKd 0.5020 0.5020 0.5020\n");
+    for (int i = 0; i < s->texs; ++i) {
+        const tex *t = &s->tex[i];
+        if (t->out < 0) continue;
+        if (sky ? !used_sky[i] : t->out / TEX_PER_FILE != file) continue;
+        fprintf(f, "newmtl t%02d%s\nmap_Kd texture-%02d.png\n", t->out, t->semi ? "-semi" : "", t->out);
+        if (t->semi) fprintf(f, "d 0.5\n");
+    }
+    return fclose(f) == 0;
+}
+
+int acr_ac2_stage_export(const uint8_t *data, size_t bytes, unsigned file_id, const char *dir,
+                         acr_ac2_stage_info *info, char *err, size_t err_size) {
+    acr_ac2_stage_info dummy;
+    if (!info) info = &dummy;
+    memset(info, 0, sizeof *info);
+    if (!data || bytes < 0x400) { set_err(err, err_size, "Armored Core 2 stage file too short", NULL); return 0; }
+    stage2 s;
+    memset(&s, 0, sizeof s);
+    s.d = data;
+    s.id = file_id;
+    s.n = bytes;
+    const uint32_t total = le32(data), tdir = le32(data + 8), nodes = le32(data + 0x10);
+    if (total > 0x400 && total < s.n) s.n = total;
+    if (le32(data + 0x18) != 0xFF0000u || !nodes || nodes > MAX_NODES || 0x210u + 0x80u * nodes > s.n || tdir >= s.n) {
+        set_err(err, err_size, "not an Armored Core 2 stage file", NULL);
+        return 0;
+    }
+    s.nodes = nodes;
+    s.node = calloc(nodes, sizeof *s.node);
+    s.obj = calloc(MAX_OBJECTS, sizeof *s.obj);
+    s.tex = calloc(MAX_TEX, sizeof *s.tex);
+    tri *t = malloc(sizeof *t * 65536);
+    if (!s.node || !s.obj || !s.tex || !t) {
+        free(s.node); free(s.obj); free(s.tex); free(t);
+        set_err(err, err_size, "out of memory", NULL);
+        return 0;
+    }
+    int ok = 1;
+    char path[ST2_PATH];
+
+    /* Nodes. */
+    for (uint32_t i = 0; i < nodes; ++i) {
+        const uint8_t *r = data + 0x210 + 0x80u * i;
+        node *nd = &s.node[i];
+        for (int k = 0; k < 3; ++k) {
+            nd->pos[k] = lef(r + 4 * k);
+            nd->rot[k] = lef(r + 16 + 4 * k);
+            nd->scl[k] = lef(r + 32 + 4 * k);
+            if (!isfinite(nd->pos[k])) nd->pos[k] = 0;
+            if (!isfinite(nd->rot[k])) nd->rot[k] = 0;
+            if (!isfinite(nd->scl[k])) nd->scl[k] = 0;
+        }
+        nd->id = le32(r + 0x30);
+        nd->obj = -1;
+        euler(nd->rot, nd->R);
+    }
+
+    /* Objects: from the first model after the nodes, one after another. */
+    const uint32_t table_end = 0x210u + 0x80u * nodes;
+    size_t o = table_end;
+    while (o + 16 <= tdir && !is_model(&s, o, tdir)) o += 16;
+    const uint32_t first_obj = (uint32_t)o;
+    while (o + 16 <= tdir && s.objs < MAX_OBJECTS && is_model(&s, o, tdir)) {
+        object *ob = &s.obj[s.objs++];
+        ob->model = (uint32_t)o;
+        ob->size = le32(data + o + 4);
+        size_t e = o + ob->size;
+        if (e + 24 <= tdir && le32(data + e + 4) == 0x20 && le32(data + e) < 10000) {
+            const uint32_t vo = le32(data + e + 8), vn = le32(data + e + 12) & 0xFFFF;
+            const uint32_t no = le32(data + e + 16), nn = le32(data + e + 20) & 0xFFFF;
+            const size_t ce = e + (vo + 16u * vn > no + 16u * nn ? vo + 16u * vn : no + 16u * nn);
+            if (ce <= tdir) { ob->coll = (uint32_t)e; e = ce; }
+        }
+        if (e + 8 <= tdir && le32(data + e + 4) == ob->size && le32(data + e) > 0 && le32(data + e) < 0x100000)
+            e += le32(data + e);                                    /* the tail block */
+        while (e + 16 <= tdir && !le32(data + e) && !le32(data + e + 4) && !le32(data + e + 8) && !le32(data + e + 12)) e += 16;
+        /* its size and whether it is drawn */
+        const uint32_t nt = model_tris(&s, ob, t, 65536);
+        float lo[3] = { 1e30f, 1e30f, 1e30f }, hi[3] = { -1e30f, -1e30f, -1e30f };
+        for (uint32_t i = 0; i < nt && i < 65536; ++i) {
+            if (t[i].tex0) ob->textured = 1;
+            for (int c = 0; c < 3; ++c)
+                for (int k = 0; k < 3; ++k) { lo[k] = fminf(lo[k], t[i].p[c][k]); hi[k] = fmaxf(hi[k], t[i].p[c][k]); }
+        }
+        ob->tris = nt;
+        if (nt) ob->radius = 0.5f * sqrtf((hi[0] - lo[0]) * (hi[0] - lo[0]) + (hi[1] - lo[1]) * (hi[1] - lo[1]) +
+                                          (hi[2] - lo[2]) * (hi[2] - lo[2]));
+        o = e;
+    }
+    if (!s.objs) { ok = 0; set_err(err, err_size, "no models in the Armored Core 2 stage file", NULL); }
+
+    /* Object k = the k-th distinct node id (not 0) in the order the nodes
+     * first use them; a stage can hold one more object, never placed. */
+    if (ok) {
+        int next = 0;
+        for (uint32_t i = 1; i < nodes; ++i) {
+            node *nd = &s.node[i];
+            if (!nd->id) continue;
+            int found = -1;
+            for (uint32_t j = 1; j < i && found < 0; ++j) if (s.node[j].id == nd->id) found = s.node[j].obj;
+            if (found < 0 && next < s.objs) found = next++;
+            nd->obj = found;
+        }
+        find_lights(&s, table_end, first_obj);
+        read_textures(&s, tdir);
+        info->nodes = nodes; info->objects = (uint32_t)s.objs; info->textures = (uint32_t)s.texs;
+    }
+
+    /* Textures the drawn faces use, numbered in that order; the sky's too. */
+    static uint8_t used_sky[MAX_TEX];
+    memset(used_sky, 0, sizeof used_sky);
+    int outs = 0;
+    float sky_reach = 0;
+    if (ok) {
+        if (!make_dirs(dir)) { ok = 0; set_err(err, err_size, "cannot make", dir); }
+        for (uint32_t i = 1; ok && i < nodes; ++i) {
+            const node *nd = &s.node[i];
+            if (!drawn(&s, nd)) continue;
+            const int sky = is_sky(&s, nd);
+            if (sky) {
+                float sc = fmaxf(fabsf(nd->scl[0]), fmaxf(fabsf(nd->scl[1]), fabsf(nd->scl[2])));
+                const float r = sqrtf(nd->pos[0] * nd->pos[0] + nd->pos[1] * nd->pos[1] + nd->pos[2] * nd->pos[2]) +
+                                s.obj[nd->obj].radius * sc;
+                if (r > sky_reach) sky_reach = r;
+            }
+            const uint32_t nt = model_tris(&s, &s.obj[nd->obj], t, 65536);
+            for (uint32_t k = 0; k < nt && k < 65536; ++k) {
+                const int ti = tex_of(&s, t[k].tex0);
+                if (ti < 0) continue;
+                if (s.tex[ti].out < 0) s.tex[ti].out = outs++;
+                if (sky) used_sky[ti] = 1;
+            }
+        }
+        for (int i = 0; ok && i < s.texs; ++i) {
+            if (s.tex[i].out < 0) continue;
+            snprintf(path, sizeof path, "%s/texture-%02d.png", dir, s.tex[i].out);
+            if (!write_tex(path, &s.tex[i])) { ok = 0; set_err(err, err_size, "cannot write", path); }
+        }
+    }
+
+    /* visual.obj (textures 0-14 and the untextured faces), visual-1.obj
+     * (15-29)... : the engine reads 16 materials a file. */
+    const int files = outs ? (outs + TEX_PER_FILE - 1) / TEX_PER_FILE : 1;
+    for (int file = 0; ok && file < files; ++file) {
+        char base[32];
+        if (file) snprintf(base, sizeof base, "visual-%d", file);
+        else snprintf(base, sizeof base, "visual");
+        snprintf(path, sizeof path, "%s/%s.mtl", dir, base);
+        if (!write_mtl(path, &s, file, 0, used_sky)) { ok = 0; set_err(err, err_size, "cannot write", path); break; }
+        snprintf(path, sizeof path, "%s/%s.obj", dir, base);
+        vis_out vo;
+        memset(&vo, 0, sizeof vo);
+        if (!(vo.f = fopen(path, "w"))) { ok = 0; set_err(err, err_size, "cannot write", path); break; }
+        fprintf(vo.f, "# Armored Core 2 arena stage (AC2DATA.BIN file %u), its models placed by the\n"
+                      "# stage's nodes (file +0x210). Engine world: x = -(game x), y up = -(game y),\n"
+                      "# z = game z; world units (%.4f a unit of AC2's). Each face has its own points,\n"
+                      "# coloured as the stage's light sets light it (r g b x 255, 128 = the texel as is).\n"
+                      "mtllib %s.mtl\n", s.id, (double)WORLD, base);
+        for (uint32_t i = 1; i < nodes; ++i) {
+            const node *nd = &s.node[i];
+            if (!drawn(&s, nd) || is_sky(&s, nd)) continue;
+            const uint32_t nt = model_tris(&s, &s.obj[nd->obj], t, 65536);
+            fprintf(vo.f, "o node%u-object%d\n", (unsigned)i, nd->obj);
+            put_node(&s, nd, t, nt < 65536 ? nt : 65536, file, 1.0f, &vo);
+        }
+        info->faces += vo.faces;
+        if (fclose(vo.f) != 0) { ok = 0; set_err(err, err_size, "cannot write", path); }
+    }
+    for (int file = files; ok && file < files + 8; ++file) {   /* an older import's extra files */
+        snprintf(path, sizeof path, "%s/visual-%d.obj", dir, file);
+        remove(path);
+    }
+
+    /* sky.obj: the domes and cloud layers, scaled to fit the far plane. */
+    if (ok) {
+        snprintf(path, sizeof path, "%s/sky.obj", dir);
+        remove(path);
+        if (sky_reach > 0) {
+            const float k = SKY_FIT / (sky_reach * WORLD);
+            snprintf(path, sizeof path, "%s/sky.mtl", dir);
+            if (!write_mtl(path, &s, 0, 1, used_sky)) { ok = 0; set_err(err, err_size, "cannot write", path); }
+            snprintf(path, sizeof path, "%s/sky.obj", dir);
+            vis_out vo;
+            memset(&vo, 0, sizeof vo);
+            if (ok && !(vo.f = fopen(path, "w"))) { ok = 0; set_err(err, err_size, "cannot write", path); }
+            if (ok) {
+                fprintf(vo.f, "# Armored Core 2 stage %u: its sky domes and cloud layers, around the origin,\n"
+                              "# scaled by %.6f to fit the engine's far plane (drawn around the eye).\n"
+                              "mtllib sky.mtl\n", s.id, (double)k);
+                for (uint32_t i = 1; i < nodes; ++i) {
+                    const node *nd = &s.node[i];
+                    if (!drawn(&s, nd) || !is_sky(&s, nd)) continue;
+                    const uint32_t nt = model_tris(&s, &s.obj[nd->obj], t, 65536);
+                    fprintf(vo.f, "o node%u-object%d\n", (unsigned)i, nd->obj);
+                    put_node(&s, nd, t, nt < 65536 ? nt : 65536, -1, k, &vo);
+                }
+                info->sky_faces = vo.faces;
+                if (fclose(vo.f) != 0) { ok = 0; set_err(err, err_size, "cannot write", path); }
+            }
+        }
+    }
+
+    /* collision.obj: each object's collision polygons, placed by its nodes,
+     * corners put in order round the edge. Polygons of five or six corners are cut into a fan of triangles; each
+     * is wound to face the way the game's normal for it points. */
+    if (ok) {
+        snprintf(path, sizeof path, "%s/collision.obj", dir);
+        FILE *f = fopen(path, "w");
+        if (!f) { ok = 0; set_err(err, err_size, "cannot write", path); }
+        uint32_t base = 1, polys = 0;
+        if (f) {
+            fprintf(f, "# Armored Core 2 arena stage (AC2DATA.BIN file %u) collision: every object's\n"
+                       "# collision block placed by the stage's nodes. Engine world: x = -(game x),\n"
+                       "# y up = -(game y), z = game z; world units.\n", s.id);
+            for (uint32_t i = 1; i < nodes; ++i) {
+                const node *nd = &s.node[i];
+                if (nd->obj < 0 || !nd->id || is_sky(&s, nd)) continue;
+                if (nd->scl[0] == 0 && nd->scl[1] == 0 && nd->scl[2] == 0) continue;
+                const object *ob = &s.obj[nd->obj];
+                if (!ob->coll) continue;
+                const uint8_t *c = data + ob->coll;
+                const uint32_t np = le32(c), vo = le32(c + 8), vn = le32(c + 12) & 0xFFFF;
+                const uint32_t no = le32(c + 16), nn = le32(c + 20) & 0xFFFF;
+                fprintf(f, "o area%u-model%d\n", (unsigned)i, nd->obj);
+                for (uint32_t v = 0; v < vn; ++v) {
+                    float a[3], w[3], q[3];
+                    for (int k = 0; k < 3; ++k) a[k] = lef(c + vo + 16u * v + 4u * k);
+                    place(nd, a, w);
+                    to_obj(w, 1.0f, q);
+                    fprintf(f, "v %.2f %.2f %.2f\n", q[0], q[1], q[2]);
+                }
+                size_t pr = 0x20;
+                for (uint32_t p = 0; p < np; ++p) {
+                    if (ob->coll + pr + 0x20 > tdir) break;
+                    const uint32_t corners = le32(c + pr) & 0xFFFF;
+                    if (corners < 3 || corners > 16 || ob->coll + pr + 0x20 + 16u * corners > tdir) break;
+                    uint32_t vi[16], ni = 0;
+                    int bad = 0;
+                    for (uint32_t k = 0; k < corners; ++k) {
+                        vi[k] = le32(c + pr + 0x20 + 16u * k);
+                        if (vi[k] >= vn) bad = 1;
+                        if (!k) ni = le32(c + pr + 0x20 + 4);
+                    }
+                    pr += 0x20 + 16u * corners;
+                    if (bad) continue;
+                    {   /* The disc lists the corners in strip order (0 1 3 2 round a
+                         * quad): round the edge it's 0 2 4 ... then ... 5 3 1. */
+                        uint32_t lp[16], m = 0;
+                        for (uint32_t k = 0; k < corners; k += 2) lp[m++] = vi[k];
+                        for (uint32_t k = (corners - 1) | 1u; k >= 1 && k < corners + 1; k -= 2)
+                            if (k < corners) lp[m++] = vi[k];
+                        memcpy(vi, lp, sizeof(uint32_t) * corners);
+                    }
+                    /* The game's normal for it, in OBJ space; the corners' own winding there. */
+                    float gn[3] = { 0, 0, 0 }, on[3] = { 0, 0, 0 };
+                    if (ni < nn) {
+                        float a[3], w[3];
+                        for (int k = 0; k < 3; ++k) a[k] = lef(c + no + 16u * ni + 4u * k);
+                        turn(nd, a, w);
+                        gn[0] = -w[0]; gn[1] = -w[1]; gn[2] = w[2];
+                    }
+                    float P[16][3];
+                    for (uint32_t k = 0; k < corners; ++k) {
+                        float a[3], w[3];
+                        for (int j = 0; j < 3; ++j) a[j] = lef(c + vo + 16u * vi[k] + 4u * j);
+                        place(nd, a, w);
+                        to_obj(w, 1.0f, P[k]);
+                    }
+                    for (uint32_t k = 0; k < corners; ++k) {   /* Newell */
+                        const float *a = P[k], *b = P[(k + 1) % corners];
+                        on[0] += (a[1] - b[1]) * (a[2] + b[2]);
+                        on[1] += (a[2] - b[2]) * (a[0] + b[0]);
+                        on[2] += (a[0] - b[0]) * (a[1] + b[1]);
+                    }
+                    const int flip = gn[0] * on[0] + gn[1] * on[1] + gn[2] * on[2] < 0;
+                    uint32_t ord[16];
+                    for (uint32_t k = 0; k < corners; ++k) ord[k] = flip ? vi[corners - 1 - k] : vi[k];
+                    if (corners <= 4) {
+                        fprintf(f, "f");
+                        for (uint32_t k = 0; k < corners; ++k) fprintf(f, " %u", base + ord[k]);
+                        fprintf(f, "\n");
+                        ++polys;
+                    } else
+                        for (uint32_t k = 1; k + 1 < corners; ++k) {
+                            fprintf(f, "f %u %u %u\n", base + ord[0], base + ord[k], base + ord[k + 1]);
+                            ++polys;
+                        }
+                }
+                base += vn;
+            }
+            info->collision_polygons = polys;
+            if (fclose(f) != 0) { ok = 0; set_err(err, err_size, "cannot write", path); }
+        }
+    }
+
+    /* stage.toml: the two start points and the out-of-area boxes (header +0x180). */
+    if (ok) {
+        float b[4][3], st[2][3], yaw[2];
+        for (int i = 0; i < 4; ++i) for (int k = 0; k < 3; ++k) b[i][k] = lef(data + 0x180 + 16 * i + 4 * k);
+        for (int i = 0; i < 2; ++i) for (int k = 0; k < 3; ++k) st[i][k] = lef(data + 0x1C0 + 16 * i + 4 * k);
+        yaw[0] = lef(data + 0x1E0);
+        yaw[1] = lef(data + 0x1E4);
+        snprintf(path, sizeof path, "%s/stage.toml", dir);
+        FILE *f = fopen(path, "w");
+        if (!f) { ok = 0; set_err(err, err_size, "cannot write", path); }
+        else {
+            const unsigned arena = file_id >= ACR_AC2_ARENA_FIRST && file_id < ACR_AC2_ARENA_FIRST + ACR_AC2_ARENA_COUNT
+                                       ? file_id - ACR_AC2_ARENA_FIRST + 1 : 0;
+            fprintf(f, "# Armored Core 2 arena stage (AC2DATA.BIN file %u). Engine world units\n"
+                       "# (%.4f a unit of AC2's); y is down as in the game, x mirrored (x = -(game x)).\n",
+                    file_id, (double)WORLD);
+            fprintf(f, "id = %u\nname = \"AC2 ARENA %u\"\nkind = \"arena\"\ngeneration = 2\n", file_id, arena);
+            fprintf(f, "visual_faces = %u\nsky_faces = %u\ncollision_polygons = %u\nnodes = %u\nobjects = %u\n",
+                    info->faces, info->sky_faces, info->collision_polygons, nodes, (unsigned)s.objs);
+            /* Starts: x, y, z, facing (4,096 a turn). AC2's yaw t faces
+             * (-sin t, -cos t) in x, z; the import's facing f faces
+             * (sin f, cos f) in its mirrored x: f = half a turn - t. */
+            for (int i = 0; i < 2; ++i) {
+                long f4 = lroundf(2048.0f - yaw[i] * (4096.0f / 6.2831853f));
+                f4 = ((f4 % 4096) + 4096) % 4096;
+                fprintf(f, "start_%d = [%ld, %ld, %ld, %ld]\n", i + 1, lroundf(-st[i][0] * WORLD), lroundf(st[i][1] * WORLD),
+                        lroundf(st[i][2] * WORLD), f4);
+            }
+            /* Out of area (as Gen 1's: inside box 0 and outside boxes 1 and
+             * 2): box 0 everywhere, box 1 the inner bound (past it, a
+             * warning), box 2 the outer one (past it, out). Import x. */
+            fprintf(f, "out_of_area = [\n  [-2000000, -2000000, -2000000, 2000000, 2000000, 2000000, 0],\n");
+            for (int i = 0; i < 2; ++i) {
+                const float *hi = b[2 * i], *lo = b[2 * i + 1];
+                fprintf(f, "  [%ld, %ld, %ld, %ld, %ld, %ld, %d],\n", lroundf(-hi[0] * WORLD), lroundf(lo[1] * WORLD),
+                        lroundf(lo[2] * WORLD), lroundf(-lo[0] * WORLD), lroundf(hi[1] * WORLD), lroundf(hi[2] * WORLD), i + 1);
+            }
+            fprintf(f, "]\n");
+            /* The fog most of the nodes use: its colour (the PS2's FOGCOL, also
+             * the colour behind the stage where it has no sky) and where it
+             * starts and is full. The fog value is a + b / depth (255 = none,
+             * 0 = all fog), so none up to b / (255 - a) and all at b / -a. */
+            int best = -1, best_n = 0;
+            for (uint32_t i = 1; i < nodes; ++i) {
+                int n = 0;
+                for (uint32_t j = 1; j < nodes; ++j) n += s.node[j].fog == s.node[i].fog;
+                if (s.node[i].fog >= 0 && n > best_n) { best = s.node[i].fog; best_n = n; }
+            }
+            if (best >= 0) {
+                const uint8_t *g = data + best;
+                const float fa = lef(g + 24), fb = lef(g + 28);
+                if (fa < 255.0f && fb > 0.0f) {
+                    const float near = fb / (255.0f - fa), far = fa < 0 ? fb / -fa : near * 8.0f;
+                    fprintf(f, "# fog: colour r g b, then none up to / all from (world units)\n"
+                               "fog = [%u, %u, %u, %ld, %ld]\n", le32(g) & 255, le32(g + 4) & 255, le32(g + 8) & 255,
+                            lroundf(near * WORLD), lroundf(far * WORLD));
+                }
+            }
+            if (fclose(f) != 0) { ok = 0; set_err(err, err_size, "cannot write", path); }
+        }
+    }
+
+    /* lights.txt: the set the units are lit with (node 1's B), over the
+     * whole stage. Gen 1's numbers: a light a row (toward it, 4,096 = 1),
+     * colours (8,192 = the texel as is), back colour (512 = 1, at most 255). */
+    if (ok) {
+        lightset ls;
+        int from = -1;
+        for (uint32_t i = 1; i < nodes && from < 0; ++i) if (s.node[i].light_unit >= 0) from = s.node[i].light_unit;
+        snprintf(path, sizeof path, "%s/lights.txt", dir);
+        remove(path);
+        if (from >= 0 && read_light(&s, from, &ls)) {
+            FILE *f = fopen(path, "w");
+            if (!f) { ok = 0; set_err(err, err_size, "cannot write", path); }
+            else {
+                fprintf(f, "# Armored Core 2 stage %u: the light set its nodes give units (record +0x28),\n"
+                           "# in Gen 1's numbers. Game axes (x not mirrored, y down), world units.\n", s.id);
+                fprintf(f, "set 0");
+                for (int j = 0; j < 3; ++j)
+                    for (int k = 0; k < 3; ++k) fprintf(f, " %ld", lroundf(ls.L[j][k] * 4096.0f));
+                for (int c = 0; c < 3; ++c)
+                    for (int j = 0; j < 3; ++j) {
+                        long v = lroundf(ls.C[j][c] * 8192.0f);
+                        fprintf(f, " %ld", v > 32767 ? 32767L : v < 0 ? 0L : v);
+                    }
+                for (int c = 0; c < 3; ++c) {
+                    long v = lroundf(ls.amb[c] * 512.0f);
+                    fprintf(f, " %ld", v > 255 ? 255L : v < 0 ? 0L : v);
+                }
+                fprintf(f, " 0\n");
+                float ob[2][3];
+                for (int i = 0; i < 2; ++i) for (int k = 0; k < 3; ++k) ob[i][k] = lef(data + 0x1A0 + 16 * i + 4 * k);
+                fprintf(f, "area %ld %ld %ld %ld %ld %ld 0\n", lroundf(ob[1][0] * WORLD), lroundf(ob[1][1] * WORLD),
+                        lroundf(ob[1][2] * WORLD), lroundf(ob[0][0] * WORLD), lroundf(ob[0][1] * WORLD),
+                        lroundf(ob[0][2] * WORLD));
+                if (fclose(f) != 0) { ok = 0; set_err(err, err_size, "cannot write", path); }
+            }
+        }
+    }
+
+    free(s.node); free(s.obj); free(s.tex); free(t);
+    return ok;
+}
