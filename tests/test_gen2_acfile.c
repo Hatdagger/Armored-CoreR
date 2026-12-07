@@ -80,6 +80,21 @@ int main(int argc, char **argv)
         CHECK(s1.weight == A->total_weight);   /* the armour's weight is the compile's */
         free(t);
     }
+    {   /* [Gen2] step 3: an arena Raven on caterpillar legs has no booster and
+         * may have no right-arm weapon; it still reads as a whole build */
+        char *t = load(dir, "test-ac-build.toml");
+        if (t) {
+            char *b = strstr(t, "part_booster");
+            if (b) b[0] = '#';                        /* drop the booster line */
+            char *h = strstr(t, "hand_part = ");
+            if (h) memcpy(h, "hand_part = -1", 14);
+            acr_gen2_acfile f;
+            CHECK(acr_gen2_acfile_parse(t, &f));
+            CHECK(!f.build.booster.present);
+            CHECK(f.hand_part == -1);
+            free(t);
+        }
+    }
     {   /* an opponent: its own numbers, so its own movement and body */
         char *t = load(dir, "heavy-bazooka-build.toml");
         acr_gen2_acfile f;

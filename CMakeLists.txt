@@ -108,6 +108,7 @@ add_library(acr_import_lib STATIC
     tools/acr_import/acr_models_moa.c
     tools/acr_import/acr_models_ac2.c
     tools/acr_import/acr_stages_ac2.c
+    tools/acr_import/acr_arena_ac2.c
     tools/acr_import/acr_stages_moa.c
     tools/acr_import/acr_units_moa.c
     tools/acr_import/acr_enemy_ac_moa.c
@@ -157,6 +158,10 @@ add_test(NAME gen2_link COMMAND test_gen2_link)
 add_executable(test_gen2_acfile tests/test_gen2_acfile.c)
 target_link_libraries(test_gen2_acfile PRIVATE acr_gen2_link)
 add_test(NAME gen2_acfile COMMAND test_gen2_acfile ${CMAKE_CURRENT_SOURCE_DIR}/tests/data/gen2)
+# [Gen2] The AC2 arena roster reader (roadmap step 3), on made-up records.
+add_executable(test_gen2_arena tests/test_gen2_arena.c)
+target_link_libraries(test_gen2_arena PRIVATE acr_import_lib)
+add_test(NAME gen2_arena COMMAND test_gen2_arena)
 add_executable(test_gen1_fit tests/test_gen1_fit.c)
 target_link_libraries(test_gen1_fit PRIVATE acr_gen1)
 add_test(NAME gen1_fit COMMAND test_gen1_fit)
