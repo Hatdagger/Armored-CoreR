@@ -407,6 +407,8 @@ static int motion_of_state(const acr_gen2_ac *ac) {
     case ACR_GEN2_ST_LAND:       return 38;
     case ACR_GEN2_ST_HARD_LAND:  return 51;
     case ACR_GEN2_ST_OVERBOOST:  return d == ACR_GEN2_DIR_L ? 64 : d == ACR_GEN2_DIR_R ? 65 : 63;
+    case ACR_GEN2_ST_BLADE:                                  /* 49 / 66 ground, 50 / 67 air */
+    case ACR_GEN2_ST_AIR_BLADE:  return ac->blade_motion ? ac->blade_motion : 49;
     default:                     return 47;
     }
 }
@@ -471,9 +473,19 @@ static int gait_from_toml(const char *t, acr_gen2_gait *out) {
     return 1;
 }
 
+/* The blade's swing lengths (motions 49, 66, 50, 67): the swing's last part
+ * waits for them. */
+static void blade_frames(const gen2_ac *g, acr_gen2_gait *out) {
+    static const int k[4] = { 49, 66, 50, 67 };
+    for (int i = 0; i < 4; ++i) {
+        const int f = clip_frames(g, k[i]);
+        if (f > 0) out->blade_frames[i] = (uint8_t)SDL_min(f, 255);
+    }
+}
+
 int gen2_ac_gait(const gen2_ac *g, acr_gen2_gait *out) {
     if (!g) return 0;
-    if (gait_from_toml(g->gait_toml, out)) return 1;
+    if (gait_from_toml(g->gait_toml, out)) { blade_frames(g, out); return 1; }
     /* Older imports: clip lengths only, B 453's distances. */
     acr_gen2_gait t = *out;
     for (int d = 0; d < 8; ++d) {
@@ -486,6 +498,7 @@ int gen2_ac_gait(const gen2_ac *g, acr_gen2_gait *out) {
     if ((f = clip_frames(g, 35)) > 0) t.crouch_frames = (uint8_t)f;
     if ((f = clip_frames(g, 38)) > 0) t.land_frames = (uint8_t)f;
     if ((f = clip_frames(g, 51)) > 0) t.hard_land_frames = (uint8_t)f;
+    blade_frames(g, &t);
     *out = t;
     return 1;
 }

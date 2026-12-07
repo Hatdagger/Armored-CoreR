@@ -2,6 +2,28 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-07: [Gen2] Gen 2 opponents lunge with the blade by AC2's rules
+
+**Why.** Shared-engine work in the Gen 2 roadmap: the blade's lunge. A Gen 2 AI opponent's swing moved the Gen 1
+way (the Gen 1 lunge dragged the AC2 body along, re-syncing it every step), not AC2's.
+
+**Now (Gen 2 builds only, `ACR_GEN2`).**
+- The AC2 body does the swing (`acr_gen2_move.c`, states 11-13, read from SLUS_200.14; `gen2-movement.md`, "The
+  blade"): a wind-up to the arms' own lunge frame, then straight ahead at 3 m a frame (648 km/h), braking from
+  motion frame 10 unless forward is held, dead stop on frame 19, the recovery (8 frames locked). It turns to a locked
+  target at its top turn speed. The air slash flies at where the target will be, at up to the air top speed, and
+  drops or climbs to its height.
+- AC2's rules decide whether a swing starts (energy above the blade's cost, the wait after a lunge, the state); the
+  Gen 1 battle swings with it and still owns the hit. The lunge stops at the target's body.
+- acr-import writes each AC's swing timing (arms w15, w18) and its blade's cost and wait (w8, w10) into
+  `build.toml`. Older imports: frame 7 and no AC2 cost or wait.
+- The Gen 2 model plays its swing motions (49, 50).
+- Normal builds: no change.
+- Checked: build and ctest (51) with `ACR_GEN2` on; new blade tests in `gen2_move` and `gen2_link`; acr-import on the
+  AC2 split files. Not play-tested.
+
+**Way back.** Revert this PR.
+
 ## 2026-12-07: [Gen2] Armored Core 2's arena Ravens as GEN 2 TEST opponents (roadmap step 3, part 1)
 
 **Why.** Roadmap step 3: the AC2 arena Ravens taken from the disc (names, ranks, builds, emblems, AI behaviour) and

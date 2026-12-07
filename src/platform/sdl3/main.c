@@ -6922,6 +6922,11 @@ int main(int argc, char **argv) {
                 } else g_gen2_link.synced = 0;   /* back on: start from where Gen 1 left it */
                 /* AI pilot training: what the player saw and pressed (ai_pilot.h) */
                 ai_pilot_fight_step(&battle, in2, act, battle.step_ms, !(round_over || ready_), g_stage_on ? g_stage.half : ARENA);
+                /* [Gen2] the blade: a swing starts by AC2's rules (energy, the
+                 * wait after a lunge, the state) or not at all; the AC2 body
+                 * then does the wind-up and the lunge, the battle the hit. */
+                if (g_gen2_link_live && act[1].blade && !acr_gen2_link_blade_ready(&g_gen2_link)) act[1].blade = 0;
+                const uint16_t gen2_swing0_ = battle.f[1].swing;
                 acr_gen1_battle_step(&battle, in2, act);
                 if (g_rank) ++g_rank_steps;
                 /* AC1 workbench: UNLIMITED EN for player 1, never while recorded */
@@ -6929,9 +6934,17 @@ int main(int argc, char **argv) {
                     battle.f[0].ac.energy = battle.f[0].def->stats.energy_capacity;
                     battle.f[0].ac.drained = 0;
                 }
-                if (g_gen2_link_live)
+                if (g_gen2_link_live) {
+                    acr_gen2_target gen2_tg_;
+                    const int tgi_ = acr_gen1_battle_target(&battle, 1);
+                    gen2_in.blade = (uint8_t)(!gen2_swing0_ && battle.f[1].swing);
+                    if (tgi_ >= 0 && tgi_ < acr_gen1_battle_fighters(&battle)) {   /* locked on an AC */
+                        acr_gen2_link_target(&gen2_tg_, &battle.f[tgi_].ac);
+                        gen2_in.target = &gen2_tg_;
+                    }
                     acr_gen2_link_step(&g_gen2_link, &battle.f[1].ac, &gen2_in, g_tick_rate > 0 ? g_tick_rate : 22,
                                        battle.stage, g_stage_on ? g_stage.half : ARENA);
+                }
                 /* Effects watch every step, not only every frame: a fast shot
                  * (WG-RF/E, 2,700 a tick) can be born and hit between two
                  * frames. Presentation only. (Online, rollback steps the

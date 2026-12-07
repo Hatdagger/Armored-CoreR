@@ -332,6 +332,70 @@ whose use is not traced: probably a body or camera height.
 - Tested by `tests/test_gen2_link.c` (axes, 101 km/h walk, 22 vs 60 steps, jump, arena
   edge, re-sync). **Not yet played in the running game.**
 
+## The blade
+
+States 11 (ground swing), 12 (after it) and 13 (air slash), read from SLUS_200.14 on
+2026-12-07 (handlers `0x13c708`, `0x13cc30`, `0x13cc90`; state tables `0x3c8020` cat/four
+legs, `0x3c8368` two legs, `0x3c86d8` hover, 10 words a state: +4 frame handler, +8 exit,
++0x1c the blade button's entry). Ported in `acr_gen2_move.c`; not yet seen in the game.
+
+**Starting a swing** (`0x13f9d8` -> `0x13fb38`): the blade button is looked at before the
+other buttons, and only while the state takes buttons. It needs a blade (left-arm kind 0 or
+1: a blade; blade arms such as ZAW-2/SAMURAI too), not charging, energy **above** the cost,
+the wait after the last lunge over (unit +0xc82, counts down every frame), and not state 14.
+Then the state's own entry: standing, walking, turning, ground boost, slide (and landing on
+caterpillar or four legs) -> ground swing; air -> air slash (the booster held rises once
+first); overboost -> ground or air by height (0.1 over the ground); jump squat, hard landing,
+state 12 -> nothing. The entry pays the cost (`0x13ec60`).
+
+| Value | Where | Source |
+| --- | --- | --- |
+| cost | AC +0x434 | blade w8 (ELS-2772: 2050); blade arms w22 |
+| wait after a lunge | AC +0x144 | blade w10 (ELS-2772: 38 frames); blade arms w24 |
+| ground lunge frame | AC +0x140 | **arms** w15 (3-10, most 6-7) |
+| air slash hit frame | AC +0x142 | arms w18 |
+| lunge speed, braking | `blade_spd0` 3.0, `blade_brk` 0.3 | every AC |
+| hit windows | AC +0x94 -> `0x3c8b80` + leg kind x 0x32, +0x2a..+0x30 | two legs 10-15 ground, 12-15 air; caterpillar, four legs 10-12 / 12-14; hover 10-14 / 12-14 |
+
+**Ground swing (11)**, motion 49 (32 frames on the motion sets checked):
+1. Until the arms' lunge frame: brake by `dash_brake`.
+2. On it: velocity = straight ahead x 3.0 (648 km/h), vertical 0; the wait starts.
+3. Up to motion frame 10 (the window's start) nothing slows it. From there, forward **not**
+   held brakes 0.3 a frame; held, it keeps 3.0. From frame 15 (the window's end) the same.
+4. Motion frame 19: dead stop. Then the motion plays out (at most 121 frames) and state 12.
+5. Every frame, a locked target (unit +0x130 with flag 2) turns the AC toward it at the top
+   turn speed. The lunge's direction is set once, at its frame.
+
+So, two legs, no target: about 20 m with forward let go, about 36 m with it held.
+
+**After (12)**: no buttons for 8 frames, then the standing rules; standing again at frame 40.
+
+**Air slash (13)**, motion 50: no lunge of its own. Every frame, with a locked target, it
+aims at where the target will be (`0x159da0`: 5 passes at `flymv_maxspd`; the target's
+velocity is its middle's move since last frame, unit +0x160), turns toward it at the top turn
+speed, and sets the horizontal velocity to the gap to a point short of it by both radii x
+1.05 (every AC2 AC: 7 m, unit +0xc34), each axis held to +-`flymv_maxspd`. Vertically, to the
+target's middle (its height / 2 + 0.4 up): falling if below (at most `fall_maxspd`, or the gap),
+rising at 4 x `flyup_accel` if more than that above, else exactly the gap. No target: the
+booster rises, otherwise it falls, and it brakes by `flymv_accel` / 4. Gravity is its own.
+After the window (motion frame 15) and frame 19, the motion plays out, then the air state.
+
+**A second swing** (motions 66, 67) needs a press during the swing, but a swing switches the
+buttons off unless the build has +0x7a0 bit 19 (not an AC2 shop part). The port keeps the
+code; nothing reaches it.
+
+**In Armored-CoreR** (`acr_gen2_link`): the Gen 1 battle still owns the swing's hit (its
+reach and timing). A Gen 2 AI opponent's swing starts in both or neither: main.c refuses the
+Gen 1 swing when `acr_gen2_link_blade_ready` says no, and presses the AC2 blade on the step the
+Gen 1 one started, with its lock as the target. The Gen 1 lunge's own shift is ignored during
+the swing (the AC2 body's movement wins), and the lunge stops at the target's body (7 m plus
+its radius; AC2's own body collision, `0x13ee38`, is not read). Before this, the Gen 1 lunge
+dragged the AC2 body along (each shift over a metre re-synced it, standing), so a Gen 2
+opponent lunged Gen 1's way.
+
+Not done: the hit on AC2's frames and reach, the swing's heat (`0x13ecb0`), the energy rules
+inside a swing, AC2's own blade sounds and trails.
+
 ## Unconfirmed
 
 Read from code but not run, in the emulator or the game:
@@ -345,8 +409,8 @@ Read from code but not run, in the emulator or the game:
 - **The move itself** (position += velocity, walls, slopes) is inside the collision
   code (`0x13ee38`), not read. The HUD formula implies position moves by velocity each
   frame.
-- States 2 (idle), 11-13 (blade), 14-15 (kneel), 17-19 (hit, destroyed) are outside
-  this pass.
+- States 2 (idle), 14-15 (kneel), 17-19 (hit, destroyed) are outside this pass (the
+  blade, 11-13, is above).
 
 Numbers a recording of AC2's HUD can confirm (any build: `movement.py SLUS_200.14
 --parts P.json --build "..."`):
@@ -365,8 +429,8 @@ Numbers a recording of AC2's HUD can confirm (any build: `movement.py SLUS_200.1
 - **Motion 35** is the jump take-off squat (state 7), not "walk stop".
 - **States 11 and 13** are the blade on the ground and in the air (entered by the
   left-arm action, cost `boost_blade_sub`, use `blade_spd0` / `blade_brk`), so motions
-  49 then 66 and 50 then 67 are blade swings, not overboost. State 12 shares their exit
-  handler: probably the blade's recovery.
+  49 then 66 and 50 then 67 are blade swings, not overboost. State 12 is the swing's
+  recovery (see "The blade").
 - **State 16** is the overboost (it reads `oboost_spd0`, `oboost_acc`, `oboost_maxspd`
   and drains `oboost_sub`), so motions 63-65 are overboost poses (forward, left, right),
   not blade swings.

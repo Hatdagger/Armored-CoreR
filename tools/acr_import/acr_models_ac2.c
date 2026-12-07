@@ -1633,6 +1633,15 @@ static int write_build_toml(const char *path, const ac2_build_def *d, uint16_t (
                "blade_part = %d\nback_l_part = %d\nback_r_part = %d\n",
             d->weapon_l ? gen2_blade_index(d->weapon_l) : -1, d->back_l ? gen2_back_index(d->back_l) : -1,
             d->back_r ? gen2_back_index(d->back_r) : -1);
+    /* [Gen2] the blade's timing (arms w15 / w18) and its cost and wait
+     * (blade w8 / w10), as the AC setup reads them (SLUS_200.14 0x145780,
+     * 0x1458f8; docs/research/gen2-movement.md "The blade") */
+    fprintf(f, "# The blade: the ground swing lunges on frame blade_lunge_frame (arms w15), the air slash's\n"
+               "# hits start on blade_air_frame (arms w18); a swing costs blade_cost energy (blade w8) and\n"
+               "# the next can't start for blade_wait frames after a lunge (blade w10)\n"
+               "blade_lunge_frame = %u\nblade_air_frame = %u\nblade_cost = %u\nblade_wait = %u\n",
+            (unsigned)w[2][15], (unsigned)w[2][18], d->weapon_l ? (unsigned)w[9][8] : 0u,
+            d->weapon_l ? (unsigned)w[9][10] : 0u);
     fprintf(f, "\nscale = %.1f      # AC2 units (metres) -> Gen 1 model units, the same for every Gen 2 AC\n"
                "height = %.0f     # model units, feet to top (Gen 1 world = a quarter)\n"
                "triangles = %u\ntextures = %d\nanimations = %d   # ac.glb, Gen 2 motion set\n",

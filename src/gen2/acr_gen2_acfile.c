@@ -144,6 +144,14 @@ int acr_gen2_acfile_parse(const char *text, acr_gen2_acfile *out)
     ok &= u16_of(text, "red_zone", &b->red_zone);
     u16_of(text, "option_mask", &b->option_mask);
     u8_of(text, "pilot_kind", &b->pilot_kind);
+    /* The blade's timing and cost (imports from 2026-12-07 on; before them
+     * the arms' usual 7 and 7, and no AC2 cost or wait). */
+    b->blade_lunge_frame = 7;
+    b->blade_air_frame = 7;
+    u8_of(text, "blade_lunge_frame", &b->blade_lunge_frame);
+    u8_of(text, "blade_air_frame", &b->blade_air_frame);
+    u16_of(text, "blade_cost", &b->blade_cost);
+    u16_of(text, "blade_wait", &b->blade_wait);
 
     ok &= armour_of(text, "armour_head", &a->head);
     ok &= armour_of(text, "armour_core", &a->core);
@@ -159,6 +167,7 @@ int acr_gen2_acfile_parse(const char *text, acr_gen2_acfile *out)
         long h;
         if (numbers(text, "hand_part", &h, 1) == 1 && h >= 0 && h < 255) out->hand_part = (int)h;
         if (numbers(text, "blade_part", &h, 1) == 1 && h >= 0 && h < 255) out->blade_part = (int)h;
+        b->has_blade = out->blade_part >= 0;
         if (numbers(text, "back_l_part", &h, 1) == 1 && h >= 0 && h < 255) out->back_l_part = (int)h;
         if (numbers(text, "back_r_part", &h, 1) == 1 && h >= 0 && h < 255) out->back_r_part = (int)h;
     }

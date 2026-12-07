@@ -132,6 +132,14 @@ void acr_gen2_compile(const acr_gen2_tuning *t, const acr_gen2_build *b, acr_gen
 
     out->jumpspd = g2_div(g2_mul((float)b->jump, t->jump_rate), 100.0f);    /* 0x145a74 */
 
+    /* 0x145780 / 0x1458f8: the blade's timing comes from the arms, its cost
+     * and wait from the blade. */
+    out->has_blade = b->has_blade;
+    out->blade_lunge_frame = b->blade_lunge_frame;
+    out->blade_air_frame = b->blade_air_frame;
+    out->blade_cost = b->blade_cost;
+    out->blade_wait = b->blade_wait;
+
     /* 0x1468c8: energy. Refill is what the generator has left over. */
     sub = (int32_t)g2_mul(t->boostsub_rate, (float)charge_drain);
     if (sub <= 0) sub = 1;
