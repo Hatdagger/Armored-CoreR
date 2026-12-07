@@ -148,12 +148,20 @@ static SDL_EnumerationResult SDLCALL named_cb(void *user, const char *dirname, c
 }
 
 /* look_as = "NAME": a part (Gen 2) with no shot look of its own takes the
- * shot_*, hit_* and pellets lines of that part of the same category. */
+ * shot_*, hit_* and pellets lines of that part of the same category.
+ * behave_as = "NAME" (Gen 2 back units and blades, roadmap step 2): every
+ * line of that part is added after the file's own, so what the file sets
+ * wins (find_key takes the first) and the rest (missile flight, tubes,
+ * stance, firing layer, shot look) is the Gen 1 part's. */
 static char *borrow_look(const char *import_dir, int slot, char *t) {
     const char *e = t + strlen(t);
-    if (find_key(t, e, "shot_family")) return t;
     char name[64], suffix[80], dir[1024];
-    get_string(t, e, "look_as", name, sizeof name);
+    get_string(t, e, "behave_as", name, sizeof name);
+    const int whole = name[0] != 0;
+    if (!whole) {
+        if (find_key(t, e, "shot_family")) return t;
+        get_string(t, e, "look_as", name, sizeof name);
+    }
     if (!name[0]) return t;
     for (char *q = name; *q; ++q) if (!SDL_isalnum((unsigned char)*q) && *q != '-' && *q != '.') *q = '_';
     SDL_snprintf(suffix, sizeof suffix, "%s.toml", name);
@@ -173,7 +181,7 @@ static char *borrow_look(const char *import_dir, int slot, char *t) {
     for (const char *p = src; *p; ) {
         const char *le = SDL_strchr(p, '\n');
         const size_t len = le ? (size_t)(le - p) + 1 : strlen(p);
-        if (!SDL_strncmp(p, "shot_", 5) || !SDL_strncmp(p, "hit_", 4) || !SDL_strncmp(p, "pellets", 7)) {
+        if (whole || !SDL_strncmp(p, "shot_", 5) || !SDL_strncmp(p, "hit_", 4) || !SDL_strncmp(p, "pellets", 7)) {
             memcpy(out + n, p, len);
             n += len;
         }

@@ -917,10 +917,11 @@ static void gen2_pick_opponent(void) {
     g_gen2_link.synced = 0;
 }
 
-/* [Gen2] The Gen 2 opponent fights with its own build's weapon: its AC2
- * right-arm gun, which acr-import wrote as a Gen 1 hand part. It carries
- * nothing Gen 1 (no Gen 1 blade or back units). An import from before
- * step 2 keeps the copied Gen 1 parts. */
+/* [Gen2] The Gen 2 opponent fights with its own build's weapons: its AC2
+ * right-arm gun, laser blade and back units, which acr-import wrote as
+ * Gen 1 parts. It carries nothing Gen 1: a slot its build leaves empty (or
+ * an import from before those were written) stays empty. An import from
+ * before step 2 keeps the copied Gen 1 parts. */
 static void gen2_opponent_parts(const char *dir, int p[SLOT_COUNT]) {
     if (!GEN2_ON()) return;
     gen2_link_ready();
@@ -932,7 +933,11 @@ static void gen2_opponent_parts(const char *dir, int p[SLOT_COUNT]) {
         return;
     }
     p[SLOT_HAND] = g_gen2_file.hand_part;
-    p[SLOT_BLADE] = p[SLOT_BACK_L] = p[SLOT_BACK_R] = 255;
+    static const struct { int slot; const char *cat; } k_more[3] = {
+        { SLOT_BLADE, "blade" }, { SLOT_BACK_L, "back" }, { SLOT_BACK_R, "back" } };
+    const int more[3] = { g_gen2_file.blade_part, g_gen2_file.back_l_part, g_gen2_file.back_r_part };
+    for (int i = 0; i < 3; ++i)
+        p[k_more[i].slot] = more[i] >= 0 && demo_part_weapon(dir, k_more[i].cat, more[i], &w_, &lk_) ? more[i] : 255;
 }
 
 /* [Gen 2] The opponent's own AP, defence, stability and heat (acr_gen2_body.h). */
@@ -6859,6 +6864,13 @@ int main(int argc, char **argv) {
                 g_gen2_link_live = GEN2_ON() && !g_net && battle.f[1].ap > 0 && acr_gen1_battle_fighters(&battle) > 1;
                 if (g_gen2_link_live) {
                     gen2_link_ready();
+                    /* [Gen2] the AI flies fighter 1: it overboosts by itself */
+                    if (g_ai_mode && !two_players && !g_gen2_ob && battle.f[1].target <= 0) {
+                        const float dx_ = (float)(battle.f[0].ac.x - battle.f[1].ac.x),
+                                    dz_ = (float)(battle.f[0].ac.z - battle.f[1].ac.z);
+                        g_gen2_ob = acr_gen2_link_ai_overboost(&g_gen2_link, sqrtf(dx_ * dx_ + dz_ * dz_) / ACR_GEN2_SIM_PER_UNIT,
+                                                               in2[1].move > 0);
+                    }
                     gen2_in = acr_gen2_link_input(&in2[1], g_gen2_ob);
                     g_gen2_ob = 0;
                     in2[1].move = in2[1].turn = in2[1].strafe = 0;

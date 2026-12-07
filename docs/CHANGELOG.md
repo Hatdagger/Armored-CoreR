@@ -2,6 +2,30 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-07: [Gen2] Gen 2 AI opponents: blades, back weapons, overboost, boosters (roadmap step 2, part 2)
+
+**Why.** Roadmap step 2, round 2: the Gen 2 opponents only had their right-arm gun, wore one booster model and
+never overboosted.
+
+**Now (Gen 2 builds only, `ACR_GEN2`).**
+- acr-import writes AC2's five laser blades and 22 back weapons (missiles, rockets, cannons) as hidden Gen 1
+  parts (`parts/blade/gen2-ai` index 10-14, `parts/back/gen2-ai` index 80-110) with AC2's own attack, ammo,
+  reload, range, heat and blade energy. How they fly, lock and look comes from a Gen 1 part of the same kind
+  (new `behave_as` key in demo_data.c: the Gen 1 part's lines the file doesn't set itself).
+- Six of the seven Gen 2 ACs now carry a blade and/or back units (the test AC is unchanged), each within AC2's
+  weight limit and energy output; they are drawn on the AC (blade on the left hand, back units on the core's
+  back mounts) and the opponent fights with them.
+- Each AC wears its own booster model (seven AC2 booster models matched to the seven boosters in order: a best
+  guess, docs/research/gen2-models.md).
+- The AI overboosts: it lights the overboost when the target is far (over 250 m) and its energy is near full,
+  and puts it out up close (under 100 m) or when energy runs low.
+- Normal builds: no change. Other leg types (heavy reverse joint, four legs, caterpillar, hover) are still not
+  animated, so no Gen 2 AC uses them yet.
+- Checked: build and ctest with `ACR_GEN2` on (new checks in `gen2_acfile` and `gen2_link`); acr-import run on the
+  AC2 split files; the blade and back parts read back through demo_data.c with a Gen 1 stand-in part.
+
+**Way back.** Revert this PR. Older imports keep working (the opponents fight with their arm gun only).
+
 ## 2026-12-07: [Gen2] Gen 2 AI opponents built from AC2 parts (roadmap step 2, part 1)
 
 **Why.** Roadmap step 2: full AC2 builds assembled from parts as AI-controlled opponents, with Gen 2 movement,

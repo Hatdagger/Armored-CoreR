@@ -197,3 +197,13 @@ float acr_gen2_link_kmh(const acr_gen2_link *l)
 {
     return l->ac.speed_shown * ACR_GEN2_KMH_PER_SPEED;
 }
+
+int acr_gen2_link_ai_overboost(const acr_gen2_link *l, float dist_m, int forward)
+{
+    const acr_gen2_ac *ac = &l->ac;
+    const int32_t full = l->stats.boost_max;
+    if (full <= 0 || l->ob_pending || ac->ob_charge) return 0;
+    if (ac->state == ACR_GEN2_ST_OVERBOOST)
+        return dist_m < ACR_GEN2_AI_OB_NEAR || ac->energy < full / 4;
+    return !ac->charging && forward && dist_m > ACR_GEN2_AI_OB_FAR && ac->energy >= full - full / 5;
+}
