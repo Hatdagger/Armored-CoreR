@@ -1269,6 +1269,39 @@ static void wreck_smoke(float dt) {
     }
 }
 
+/* Our own missions' blowing sand (mission file `dust = true`; made up, not
+ * from the disc): wide, faint sand-coloured clouds low over the ground all
+ * round the player, drifting with one wind, thickest far out so the
+ * distance melts into haze. Puffs sit at the player's feet height: it is
+ * meant for flat open maps (map 15's desert). */
+static int g_dust_on;
+static uint8_t g_dust_rgb[3];
+static float g_dust_ms;
+void fx_set_wind_dust(int on, const uint8_t rgb[3]) {
+    g_dust_on = on;
+    if (on && rgb) memcpy(g_dust_rgb, rgb, 3);
+}
+#define DUST_EVERY_MS 45.0f
+static void wind_dust(const acr_gen1_battle *b, float dt) {
+    if (!g_dust_on || acr_gen1_battle_fighters(b) < 1) { g_dust_ms = 0; return; }
+    g_dust_ms += dt;
+    float feet[3];
+    ac_feet(b, 0, feet);
+    while (g_dust_ms >= DUST_EVERY_MS) {
+        g_dust_ms -= DUST_EVERY_MS;
+        const float a = rnd() * 6.2831853f, r = 700.0f + rnd() * rnd() * 10000.0f;
+        const float far = r / 10700.0f;                        /* 0 near .. 1 far: bigger, thicker */
+        const float q[3] = { feet[0] + SDL_cosf(a) * r, feet[1] + 20.0f + rnd() * 90.0f, feet[2] + SDL_sinf(a) * r };
+        /* halfway between the haze and sand (210, 165, 100), so a cloud shows against both */
+        part *d = spawn(SH_PUFF, 1, B_SEMI, q, 5200.0f, 300.0f + 600.0f * far, 1200.0f + 2600.0f * far,
+                        (uint8_t)((g_dust_rgb[0] + 210) / 2), (uint8_t)((g_dust_rgb[1] + 165) / 2), (uint8_t)((g_dust_rgb[2] + 100) / 2),
+                        (uint8_t)(70 + 60 * far));
+        d->spin = rnd() * 6.283f;
+        d->v[0] = 0.55f + rnd() * 0.2f; d->v[2] = 0.18f + rnd() * 0.1f;   /* the wind, units a ms */
+        d->rise = 0.01f;
+    }
+}
+
 static void damage_smoke(const acr_gen1_battle *b, int k, float dt) {
     const acr_gen1_fighter *f = &b->f[k];
     if (!g_dmg_smoke || !g_ap_ok || f->ap <= 0 || f->ap_max <= 0 || 2 * f->ap >= f->ap_max) { g_ground[k].smoke_ms = 0; return; }
@@ -1305,6 +1338,7 @@ void fx_update(const acr_gen1_battle *b, uint64_t now_ns) {
     ribbons_age(dt);
     for (int i = 0; i < FX_ILINES; ++i) if (g_iline[i].on && (g_iline[i].ms -= dt) <= 0) g_iline[i].on = 0;
     wreck_smoke(dt);   /* our own missions' wrecks */
+    wind_dust(b, dt);  /* and their blowing sand */
     for (int k = 0; k < acr_gen1_battle_fighters(b) && k < ACR_GEN1_MAX_FIGHTERS; ++k) {
         const acr_gen1_fighter *f = &b->f[k];
         if (g_iseq_ok && f->intercept_seq != g_iseq[k] && f->intercept_fired) {

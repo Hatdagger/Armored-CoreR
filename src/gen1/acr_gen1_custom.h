@@ -74,6 +74,13 @@ typedef struct acr_gen1_custom {
     uint8_t  squad_card[13];
     uint8_t  squad_paint[12];
     uint8_t  have_card, have_paint;
+    /* `fog = [start, end]`: the mission's own haze (world units from the
+     * eye, the stage's sky colour), in place of the stage's; 0 = the
+     * stage's. `dust = true`: sand blowing low over the ground. */
+    int32_t  fog_start, fog_end;
+    uint8_t  dust;
+    uint8_t  squad_intro;                    /* `intro = "squad"`: the squad boosts in, then you drop in (mission_intro.h) */
+    uint8_t  squad_ap, squad_damage;         /* `squad_ap` / `squad_damage`: percent of the build's AP and attack (default 100) */
     uint8_t  squad;
     acr_gen1_custom_member member[ACR_GEN1_MISSION_SQUAD];
     uint8_t  pages;

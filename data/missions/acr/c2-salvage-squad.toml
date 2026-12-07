@@ -38,17 +38,29 @@ squad_paint = [5, 5, 10, 16, 14, 12, 6, 8, 22, 25, 40, 40]
 # toward your start in the south). Each fits the card's frame: at most 944
 # of the 1,024 load left and 354 of the 1,241 energy left. (No back cannon:
 # an AI kneeling with one out of range waits there and never fires.)
-squad = ["M45", "TAURUA", 6, 2, 0, 0, -500, 2048, "BALANCED"]        # WG-RF/5 rifle, WM-S60/4 missiles
-squad = ["Seven Sisters", "MATARII", 3, 1, -2500, 0, -1500, 2048, "AGGRESSOR"]    # WG-MG500 machine gun, WM-S40/2 missiles
-squad = ["Red Star F", "FETUURA", 8, 4, 2500, 0, -1500, 2048, "SNIPER"]         # WG-HG512 hand gun, WM-MVG404 vertical missiles
+squad = ["M45", "TAURUA", 2, 2, 0, 0, -500, 2048, "BALANCED"]        # WG-MGA1 machine gun, WM-S60/4 missiles
+squad = ["Seven Sisters", "MATARII", 2, 1, -2500, 0, -1500, 2048, "AGGRESSOR"]    # WG-MGA1 machine gun, WM-S40/2 missiles
+squad = ["Red Star F", "FETUURA", 2, 4, 2500, 0, -1500, 2048, "SNIPER"]         # WG-MGA1 machine gun, WM-MVG404 vertical missiles
 
-# (enemy_damage / enemy_impact scale disc units only; the squad are full ACs
-# and, as in every mission, you take half damage from them.)
+# Owner after playing (2026-12-07): "salvage squad is too strong. reduce
+# their health by half and damage to half. I couldn't defeat any of them."
+# Half their builds' AP and half their weapons' attack; on top of that, as in
+# every mission, you take half damage. (enemy_damage / enemy_impact are for
+# disc units only.)
+squad_ap     = 50
+squad_damage = 50
 
 # The desert has no edge walls (its floor runs 26,250 out each way): disc
 # units would be kept within 22,000 of the middle. The squad are ACs, not
 # units: they keep after you rather than wander.
 fence     = 22000
+fog       = [7000, 28000]   # desert haze: the open sand past the fence fades out
+dust      = true            # sand blowing over the ground
+
+# The intro (owner, 2026-12-07): "the 3 units ground boosting into the map in
+# a formation then switch to the player dropping in to the desert before
+# taking control". GRAPHICS > FIGHT INTRO off, or A, skips it.
+intro     = "squad"
 
 win       = "destroy all"
 

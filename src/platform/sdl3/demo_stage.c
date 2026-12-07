@@ -389,6 +389,9 @@ static const struct { int id; uint8_t zenith[3], horizon[3], cloud[3]; float cov
     { 79, { 60, 120, 196 }, { 200, 214, 228 }, { 244, 244, 248 }, 0.40f },   /* Floating Islands: clear blue */
     { 81, { 10, 2, 0 }, { 176, 92, 10 }, { 120, 60, 20 }, 0.10f },           /* Sundown Desert: black into orange */
     { 82, { 10, 50, 230 }, { 190, 170, 140 }, { 240, 240, 240 }, 0.15f },    /* Abandoned Factory: deep blue, tan haze */
+    /* 2026-12-07: mission maps have no sky on the disc import (the screen
+     * cleared dark behind them); our own missions' maps get one too. */
+    { 15, { 92, 128, 170 }, { 214, 188, 146 }, { 232, 222, 204 }, 0.15f },  /* Desert (map 15, C2): dusty blue into sand haze */
     { 85, { 96, 116, 130 }, { 170, 180, 190 }, { 210, 214, 220 }, 0.60f },   /* Snow Town: overcast */
 };
 
