@@ -312,6 +312,11 @@ typedef struct acr_gen1_ac {
      * stick has been held at its edge for the look ramp (1/256 game ticks). */
     uint8_t  walk_acc;
     uint16_t look_hold;
+    /* Dual Analog: how much of the coming frame's move the walk has made
+     * already (x and z, 1/64 units), and the share of a frame the latest
+     * tick played (127: a whole one), for drawing the pose. */
+    int32_t  walk_done_x, walk_done_z;
+    uint8_t  walk_last;
     /* Ticks between steps (acr_gen1_ac_step): counts toward the next tick
      * in gen1_rate units out of step_rate. */
     uint16_t phase;
@@ -327,6 +332,10 @@ typedef struct acr_gen1_ac {
 /* How far the shown state is from the previous tick to the latest, 0..1
  * (1 when a tick runs every step). */
 float acr_gen1_tick_fraction(const acr_gen1_ac *ac);
+
+/* The walking animation's frame to draw (fractional): the frames played,
+ * moved back by what the latest tick played times (1 - tick fraction). */
+float acr_gen1_walk_frame(const acr_gen1_ac *ac);
 
 void acr_gen1_ac_spawn(acr_gen1_ac *ac, const acr_gen1_ac_def *def, int32_t x, int32_t z, uint16_t yaw);
 

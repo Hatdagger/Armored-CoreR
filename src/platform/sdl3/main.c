@@ -581,7 +581,7 @@ static int shown_anim(int who, const acr_gen1_ac *ac, const demo_model *m, float
          * at any step rate; draw the frame the shown position is in (plus
          * how far into it), so the legs match the ground. */
         g_pose[who].shown = want;
-        float t = ac->anim_frame ? (float)ac->anim_frame - 1.0f + acr_gen1_tick_fraction(ac) : 0.0f;
+        float t = acr_gen1_walk_frame(ac);
         const acr_anim *a = &m->anims.anim[want];
         if (*loop && a->frames) {
             unsigned total = 0;

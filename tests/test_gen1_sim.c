@@ -749,6 +749,31 @@ int main(void) {
         acr_gen1_ac_spawn(&b, &d, 0, 0, 0);
         for (int i = 0; i < 40; ++i) acr_gen1_ac_step(&b, &d, half);
         EXPECT(b.z > a.z * 40 / 100 && b.z < a.z * 60 / 100);
+        /* A part push glides: once walking, every tick moves (no ticks
+         * standing still between frames), and no tick moves more than a
+         * full push's frame. */
+        {
+            acr_gen1_ac_spawn(&b, &d, 0, 0, 0);
+            int still = 0, moved = 0, big = 0;
+            int32_t z0 = b.z, max_full = 0;
+            acr_gen1_ac c;
+            acr_gen1_ac_spawn(&c, &d, 0, 0, 0);
+            for (int i = 0; i < 40; ++i) {
+                const int32_t cz = c.z;
+                acr_gen1_ac_step(&c, &d, full);
+                const int32_t dz = c.z - cz;
+                if ((dz < 0 ? -dz : dz) > max_full) max_full = dz < 0 ? -dz : dz;
+            }
+            for (int i = 0; i < 40; ++i) {
+                acr_gen1_ac_step(&b, &d, half);
+                const int32_t dz = b.z - z0;
+                z0 = b.z;
+                if (b.span_left && b.anim_frame > 1 && b.anim != ACR_GEN1_ANIM_IDLE) { if (dz) ++moved; else ++still; }
+                if ((dz < 0 ? -dz : dz) > max_full) big = 1;
+            }
+            EXPECT(moved > 10 && still == 0 && !big);
+            EXPECT(b.walk_last == 64);
+        }
         /* The slowest push still walks, at the floor speed. */
         acr_gen1_input tiny = k_fwd;
         tiny.stick_ly = 1;
