@@ -1,0 +1,70 @@
+/* Armored-CoreR's own missions, written as short text files (owner's plan,
+ * 2026-12-07: "generate our own missions using the in game maps and making
+ * up our own scenarios that tries to replicate enemy placement").
+ *
+ * A mission file (a .toml file in data/missions/acr, built into the program) names a
+ * mission map, the disc mission whose enemy layout it starts from, the
+ * placements it leaves out, what wins it and an optional clock. It is turned
+ * into an ordinary mission spec (acr_gen1_mspec.h) so it plays on the same
+ * runner, unit kinds and rules as the disc missions:
+ * - the units and the player's drop come from the layout's spec (their kinds
+ *   are what make them move and shoot as on the disc);
+ * - the layout's own events (its radio, cutscenes, pickups, win and fail) are
+ *   dropped; the file's win and clock replace them.
+ * The how-to for writing one: docs/missions/CUSTOM.md.
+ *
+ * No operating-system calls. */
+#ifndef ACR_GEN1_CUSTOM_H
+#define ACR_GEN1_CUSTOM_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#include "acr_gen1_missions.h"
+#include "acr_gen1_mspec.h"
+
+#define ACR_GEN1_CUSTOM_TARGETS 60
+#define ACR_GEN1_CUSTOM_TICKS_PER_S 22   /* the mission clock's rate (MoA: 3:00 = 3,960) */
+
+enum { ACR_GEN1_CUSTOM_WIN_ALL, ACR_GEN1_CUSTOM_WIN_TARGETS };
+
+typedef struct acr_gen1_custom {
+    char     id[ACR_GEN1_MISSION_ID];       /* "C1" */
+    char     name[40];
+    char     requester[40];
+    int32_t  reward;
+    int16_t  map;                           /* mission map 0-19 */
+    char     layout[12];                    /* "MOA-08": the spec its units and drop come from */
+    uint8_t  start;                         /* the player's drop: a placement (0 = the disc's) */
+    uint32_t time_ticks;                    /* 0 = no clock */
+    uint64_t leave_out;                     /* placements (bit n) that are not made */
+    uint8_t  win;                           /* ACR_GEN1_CUSTOM_WIN_* */
+    uint8_t  targets;
+    uint8_t  target[ACR_GEN1_CUSTOM_TARGETS];
+    uint8_t  pages;
+    char     page[ACR_GEN1_MISSION_PAGES][ACR_GEN1_MISSION_TEXT];
+} acr_gen1_custom;
+
+/* Reads a mission file. 0 with a reason in `err` when it can't be flown. */
+int acr_gen1_custom_parse(const char *text, size_t len, acr_gen1_custom *out, char *err, size_t err_size);
+
+/* The spec it plays as: `base` is its layout's spec text (the built-in
+ * moa-mNN). 0 with a reason in `err` on failure. */
+int acr_gen1_custom_spec(const acr_gen1_custom *c, const char *base, size_t base_len, acr_gen1_mspec *out,
+                         char *err, size_t err_size);
+
+/* Its row on the MISSIONS screen (the ARMORED CORE [R] folder). */
+void acr_gen1_custom_info(const acr_gen1_custom *c, acr_gen1_mission_info *out);
+
+/* The built-in mission files: how many, and file i read (0 if it doesn't). */
+int acr_gen1_custom_count(void);
+int acr_gen1_custom_get(int i, acr_gen1_custom *out);
+/* The built-in mission with this id ("C1"), read; 0 none. */
+int acr_gen1_custom_find(const char *id, acr_gen1_custom *out);
+/* Its spec, from the built-in layout spec; 0 on failure (logged in err). */
+int acr_gen1_custom_builtin_spec(const acr_gen1_custom *c, acr_gen1_mspec *out, char *err, size_t err_size);
+
+/* Adds every built-in mission file to the list (after P4). Returns how many. */
+int acr_gen1_custom_add_all(acr_gen1_mission_list *list);
+
+#endif

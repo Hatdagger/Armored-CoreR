@@ -3,6 +3,7 @@
 #include "acr_gen1_missions.h"
 #include "acr_gen1_mission.h"
 #include "acr_gen1_battle.h"
+#include "acr_gen1_custom.h"
 
 #include <stdarg.h>
 #include <stdio.h>
@@ -164,6 +165,7 @@ static const char *read_string(const char *p, char *out, size_t cap) {
 int acr_gen1_missions_build(acr_gen1_mission_list *list, const char *toml) {
     memset(list, 0, sizeof *list);
     add_own(list);
+    acr_gen1_custom_add_all(list);   /* our mission files (data/missions/acr) */
     return toml ? acr_gen1_missions_append(list, toml) : 0;
 }
 

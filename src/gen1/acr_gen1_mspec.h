@@ -285,6 +285,11 @@ typedef struct acr_gen1_mspec {
      * player's import (missions/radio-ticks-moa.txt; the platform sets it
      * after parsing). NULL, or 0 for a line: the RADIO_TICKS stand-in. */
     const uint16_t *line_ticks;
+    /* Placements (bit n) that are never made: an Armored-CoreR mission that
+     * starts from a disc layout and leaves some of it out (acr_gen1_custom.h).
+     * Like a placement the import couldn't make, one left out counts as
+     * destroyed. */
+    uint64_t leave_out;
 } acr_gen1_mspec;
 #define ACR_GEN1_MSPEC_LINES 250   /* radio / COM lines (FDAT 205 block 4) */
 
@@ -298,6 +303,7 @@ int acr_gen1_mspec_kind(const acr_gen1_mspec *s, int type, int *role);
 const char *acr_gen1_mspec_builtin(const char *game, int slot, size_t *len);
 int acr_gen1_mspec_builtin_count(void);
 const char *acr_gen1_mspec_builtin_name(int i);   /* "moa-m00" ... */
+const char *acr_gen1_mspec_builtin_at(int i, size_t *len);   /* file i's text */
 
 /* ---- The runner's state (in the battle: acr_gen1_mission.run) ---- */
 #define ACR_GEN1_MSPEC_OUTBOX 8
