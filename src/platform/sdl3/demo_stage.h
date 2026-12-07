@@ -55,6 +55,7 @@ typedef struct demo_stage {
     uint32_t cloud_tex;
     int textured;                   /* 1: the textured models; 0: the flat green ones */
     int smooth;                     /* [Gen2] colour each point (Gouraud, as the PS2 does), not each face */
+    int fog_on; float fog_start, fog_end; uint8_t fog_rgb[3];   /* [Gen2] the AC2 stage's own fog (stage.toml fog) */
     int32_t half;                   /* half width of a square inside the walls, for the AI */
     /* The stage's own out-of-area boxes (stage.toml out_of_area, imports
      * from 2026-11-25 on), also put in collision.bound when loaded; kept
