@@ -16,5 +16,32 @@ With it OFF:
 Nothing is deleted: the Gen 2 code, tests and the importer are unchanged.
 Gen 2 testing: configure with `-DACR_GEN2=ON`.
 
+## The Gen 2 project's setup (2026-12-07, roadmap step 0)
+
+The owner's Gen 2 roadmap (Armored Core 2's arena and stages, then Gen 2
+pilots) works behind this gate:
+
+- **Build flag:** `ACR_GEN2` above is the roadmap's `GEN2` flag. Every Gen 2
+  change goes in behind it; normal builds don't change.
+- **PR marking:** every Gen 2 PR has the title prefix `[Gen2]` and the GitHub
+  label `gen2`. The earlier Gen 2 PRs (#64, #65, #81, #83, #85-#87, #91, #95,
+  #97, #98, #100, #101, #118) carry the label too.
+- **Merging:** Gen 2 PRs merge into main behind the flag; no long-running branch.
+- **Gen 2 test app (Android):** `./gradlew assembleRelease -Pgen2` builds
+  "ACR Gen 2": `ACR_GEN2` on, package `io.github.hatdagger.armoredcorer.gen2`,
+  so it installs beside the normal app with its own import and saves. CI
+  builds it on every push as the workflow artifact
+  `armored-corer-android-gen2` (Actions > the run > Artifacts; a zip with
+  the APK inside). It is **not published on any release** until the owner
+  decides Gen 2 is ready for a substantial release, so its SYSTEM > SETTINGS >
+  UPDATES only says to get a newer build from Actions (Updater.java). Import both discs in it (Master of
+  Arena first, then Armored Core 2 with RE-IMPORT DISC).
+- **Gen 2 test menu:** GARAGE > GEN 2 TEST, Gen 2 builds only. AC TEST with
+  your AC against the Gen 2 test AC flown by the AI, whatever SETTINGS > TEST
+  OPPONENT says (main.c `g_gen2_menu`). Without an Armored Core 2 import it
+  says so and stays in the hub. Later steps add AC2 stages and opponents here.
+- **Switching it on for everyone:** only after the roadmap's readiness
+  checklist is signed off by the owner.
+
 Revert: remove the `ACR_GEN2` option in CMakeLists.txt and the `ACR_GEN2`
 checks in main.c, settings.c and demo_data.c (or just default the option ON).

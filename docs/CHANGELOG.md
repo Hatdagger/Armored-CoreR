@@ -2,6 +2,22 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-07: [Gen2] Gen 2 project setup: test app, GEN 2 TEST menu, gen2 label
+
+**Why.** Roadmap step 0 for the Gen 2 project (AC2 arena and stages): the owner tests on a Retroid Pocket 5, and
+there was no way to get a Gen 2 build on it; the roadmap asks for a Gen 2 test menu behind the flag.
+
+**Now.**
+- Android `-Pgen2` builds "ACR Gen 2" (`ACR_GEN2` on, its own package, installs beside the normal app). CI builds it
+  on every push as a workflow artifact only; no release carries it (owner: not published until a substantial release).
+  Its updater doesn't update it.
+- GARAGE > GEN 2 TEST (Gen 2 builds only): AC TEST against the Gen 2 test AC, AI flown.
+- GitHub label `gen2` made and put on the earlier Gen 2 PRs. Docs: `docs/GEN2-GATE.md`.
+- Normal builds: no change (the menu entry and the test app exist only with the flag on).
+- Checked: build and ctest with `ACR_GEN2` off and on.
+
+**Way back.** Revert this PR.
+
 ## 2026-12-07: Two-legged idle thump removed
 
 **Why.** Owner listened: "Idle sound is wrong. Remove it.. turning sound is fine."

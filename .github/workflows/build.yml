@@ -191,8 +191,25 @@ jobs:
   # Android: an APK for tablets and phones (arm64), installed directly
   # (docs/ANDROID.md). Signed with the repo's fixed test key so each new
   # build installs over the last one.
+  # [Gen2] The matrix's gen2 row builds the Gen 2 test app as well ("ACR Gen 2":
+  # -Pgen2, ACR_GEN2 on, its own package, docs/GEN2-GATE.md). It installs
+  # beside the normal app. It is only a workflow artifact: never published on
+  # any release until the owner decides Gen 2 is ready.
   android:
+    name: android (${{ matrix.variant }})
     needs: community
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - variant: normal
+            apk: armored-corer-android.apk
+            artifact: armored-corer-android
+            gradle_args: ''
+          - variant: gen2
+            apk: armored-corer-android-gen2.apk
+            artifact: armored-corer-android-gen2
+            gradle_args: -Pgen2
     runs-on: ubuntu-24.04
     permissions:
       contents: write   # the android-latest release (main only)
@@ -220,17 +237,17 @@ jobs:
         run: |
           export ACR_NDK_VERSION="$(basename "$ANDROID_NDK_LATEST_HOME")"
           echo "NDK $ACR_NDK_VERSION"
-          ./gradlew --no-daemon assembleRelease -PsdlDir="$RUNNER_TEMP/SDL"
+          ./gradlew --no-daemon assembleRelease -PsdlDir="$RUNNER_TEMP/SDL" ${{ matrix.gradle_args }}
 
       - name: Collect
         run: |
           mkdir -p out
-          cp android/app/build/outputs/apk/release/app-release.apk out/armored-corer-android.apk
+          cp android/app/build/outputs/apk/release/app-release.apk out/${{ matrix.apk }}
           cp docs/ANDROID.md out/
 
       - name: Check the APK
         run: |
-          apk=out/armored-corer-android.apk
+          apk=out/${{ matrix.apk }}
           unzip -l "$apk" | tee apk.txt
           grep -q 'lib/arm64-v8a/libmain.so' apk.txt
           grep -q 'lib/arm64-v8a/libSDL3.so' apk.txt
@@ -246,14 +263,14 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: armored-corer-android
+          name: ${{ matrix.artifact }}
           path: out/
 
       # The app's SYSTEM > SETTINGS > UPDATES reads this release (no GitHub
       # sign-in needed): version.txt is build number, commit, date. The APK
       # goes up first, so version.txt never names an APK that isn't there.
       - name: Publish the android-latest release
-        if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
+        if: matrix.variant == 'normal' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
