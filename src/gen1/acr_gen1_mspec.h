@@ -136,7 +136,13 @@ enum {
     ACR_MSA_FADE, ACR_MSA_KEEP_ALIVE,
     ACR_MSA_FREEZE,            /* {"freeze": [n...]}: placement n stops (acr_gen1_unit.frozen; m14 0x800A24F4) */
     ACR_MSA_STREAKS,           /* {"streaks": {...}}: points num[first..] fire at the player (acr_gen1_battle_streak) */
-    ACR_MSA_BREAK_SECTIONS     /* {"break_sections": [s...]}: a hit of 10,000 to each breakable (m4 0x800A3C9C) */
+    ACR_MSA_BREAK_SECTIONS,    /* {"break_sections": [s...]}: a hit of 10,000 to each breakable (m4 0x800A3C9C) */
+    /* {"fall": {"model", "from_point", "to_point", "speed", "ticks"}}: one of the map's
+     * extra models (slot 72 + n) flies from a point toward another at speed world units
+     * a tick and reaches it `ticks` later (m4's meteorite, its film's hook 0x800A3AB4 ->
+     * 0x800A39CC: 128 a tick along point 6 -> point 5). Played, not skipped: a stand-in
+     * for the film (acr_gen1_mspec_fall). a model, b from, c to, d speed, first ticks. */
+    ACR_MSA_FALL
 };
 typedef struct acr_gen1_mspec_cond {
     uint8_t  op, count;        /* ALL / ANY: `count` children from kid[first]; NOT: kid[first] */
@@ -215,11 +221,14 @@ typedef struct acr_gen1_mspec {
      * 3.8): the placements they take (num[first..]), their radio lines
      * (num[] pairs tick, line from radio_first) and their map section
      * commands (num[] triples tick, section, cmd from sec_first).
-     * "moves" (its objects track): num[] triples placement, point, yaw
-     * (the game's rotation y, -1 none) from move_first; skipped, each
-     * placement ends at its last move's point. "hook_does": what the
+     * "moves" (its objects track): num[] sixes placement, point, yaw
+     * (the game's rotation y, -1 none), x, y, z from move_first; point
+     * ACR_GEN1_MSPEC_PUT_AT: the place x, y, z ("put_at", game axes) instead
+     * of a point. Skipped, each placement ends at its last move's place. "hook_does": what the
      * cutscene's own hook does on its ticks, actions act[hook_first..];
      * skipped, they run at once. */
+#define ACR_GEN1_MSPEC_MOVE_NUMS 6
+#define ACR_GEN1_MSPEC_PUT_AT    (-2)
     struct { uint8_t n, count, radios, secs, moves, hook_acts; uint16_t first, ticks, radio_first, sec_first, move_first, hook_first; } cut[ACR_GEN1_MSPEC_CUTS];
     uint8_t  cuts;
     /* "player": {"start": {"rides_lift": n}}: the player starts on lift n
@@ -294,7 +303,9 @@ const char *acr_gen1_mspec_builtin_name(int i);   /* "moa-m00" ... */
 #define ACR_GEN1_MSPEC_OUTBOX 8
 #define ACR_GEN1_MSPEC_RADIO_QUEUE 8   /* the game's message boxes (8 x 0x14 at 0x800AE5D8) */
 enum { ACR_MSO_MUSIC = 1, ACR_MSO_SOUND, ACR_MSO_FADE_BLACK, ACR_MSO_FADE_WHITE, ACR_MSO_GIVE_PART, ACR_MSO_RAVEN,
-       ACR_MSO_FADE_IN /* from black to clear (m4's fade after its film, 0x800A3D58) */ };
+       ACR_MSO_FADE_IN, /* from black to clear */
+       ACR_MSO_FADE_FROM_WHITE /* from white to clear (m4's fade after its film, 0x800A3D58: the same
+                                * additive fade, mode byte 1, that the film's hook takes to white) */ };
 typedef struct acr_gen1_mspec_run {
     uint8_t  on;               /* a spec runs this mission */
     uint8_t  frozen;           /* the start sequence holds the fight */
@@ -335,9 +346,17 @@ typedef struct acr_gen1_mspec_run {
      * out[k % OUTBOX]; out_serial counts them. */
     struct { uint8_t kind; int16_t v; } out[ACR_GEN1_MSPEC_OUTBOX];
     uint16_t out_serial;
+    /* A "fall" in flight (ACR_MSA_FALL): extra model slot `model`, from
+     * `from` to `to` (game axes), `left` of `ticks` ticks to go; 0 = none. */
+    struct { uint8_t on, model; int16_t from[3], to[3]; uint16_t ticks, left; int32_t speed; } fall;
     uint8_t  gim_ready;        /* acr_gen1_mspec_gimmicks has set the map's moving parts up */
     uint8_t  steer;            /* the steering's state byte (m1 0x800AC144): 0, then 1..`after` */
 } acr_gen1_mspec_run;
+
+/* A "fall" in flight: 1 with the extra model's slot (72 + n), where it is
+ * (game axes, y down; `a` = the step between two ticks, 0..1, for smooth
+ * drawing) and the way it flies (a unit vector, game axes); 0 none. */
+int acr_gen1_mspec_fall(const struct acr_gen1_battle *b, float a, float pos[3], int *slot, float dir[3]);
 
 /* Ticks a radio line stays when its own length isn't known (no
  * line_ticks: an import from before 2026-12-02, or the tests). The game's

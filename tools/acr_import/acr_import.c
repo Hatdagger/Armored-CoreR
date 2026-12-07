@@ -530,6 +530,16 @@ int acr_import_refresh_notify(const char *out_dir, void (*before)(void *ctx), vo
         if (lf) fclose(lf);
         f = again ? NULL : fopen(probe, "rb");
     }
+    if (f) {   /* 2026-12-07: imports from before the breakables' wrecks (map 4's crater: the
+                * eight ground pieces the meteorite breaks become their wreck models) have no
+                * "(wreck area: " note in gimmicks.txt: stages again */
+        fclose(f);
+        char gpath[ACR_PATH_MAX + 32], head[4096] = "";
+        snprintf(gpath, sizeof gpath, "%s/stages/04/gimmicks.txt", out_dir);
+        FILE *gf = fopen(gpath, "rb");
+        if (gf) { head[fread(head, 1, sizeof head - 1, gf)] = 0; fclose(gf); }
+        f = !head[0] || strstr(head, "(wreck area: ") ? fopen(probe, "rb") : NULL;
+    }
     if (!f) {
         snprintf(dir, sizeof dir, "%s/stages", out_dir);
         snprintf(probe, sizeof probe, "%s/units", out_dir);
