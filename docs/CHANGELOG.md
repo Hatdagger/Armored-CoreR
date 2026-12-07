@@ -31,6 +31,7 @@ doesn't move or behave normally. I lost due to chasing him but he was way out of
 **Way back.** Revert the PR (`git revert -m 1 <merge commit>`). The importer refresh then no longer triggers;
 leftover wreck / extra files in an import are ignored by the old code. To undo only the slide fix, remove the
 `eac_brake` call at the end of `eac_biped_ground`.
+
 ## 2026-12-07: [Gen2] Gen 2 AI opponents built from AC2 parts (roadmap step 2, part 1)
 
 **Why.** Roadmap step 2: full AC2 builds assembled from parts as AI-controlled opponents, with Gen 2 movement,
