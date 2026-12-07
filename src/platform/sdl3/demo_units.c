@@ -365,7 +365,7 @@ static void draw_object(const demo_unit_model *m, const demo_unit_object *o, con
 void demo_units_draw(const demo_units *u, const acr_gen1_battle *b, float tick, const acr_lighting *light) {
     for (int i = 0; i < u->objects; ++i) {
         const demo_unit_object *o = &u->object[i];
-        if (o->model < 0) continue;
+        if (o->model < 0 || o->left_out) continue;
         const acr_gen1_unit *un = b && o->unit >= 0 && o->unit < b->units ? &b->unit[o->unit] : NULL;
         /* destroyed: the explosion takes its place; waiting for the script:
          * drawn only if already made (map 6's big MT under the sea, climbing) */
@@ -425,6 +425,13 @@ static const acr_gen1_root_track *const *unit_motion(demo_units *u, const char *
 /* Object o into battle b, with map `map`'s script rules (-1 none) and
  * motion sets from `motion_map`. Returns its unit, -1 when left out (no
  * model or AP, or not on a floor: *dormant counts those). */
+/* A value at `pct` percent (0 = 100: unchanged), never past 65,535. */
+static int foe_scale(int v, int pct) {
+    if (!pct || pct == 100) return v;
+    const long r = (long)v * pct / 100;
+    return r > 65535 ? 65535 : (int)r;
+}
+
 static int join_object(demo_units *u, demo_unit_object *o, int map, int motion_map, const char *import_dir,
                        acr_gen1_battle *b, const acr_gen1_stage *stage, int *dormant, const acr_gen1_mspec *spec) {
     o->unit = -1;
@@ -432,9 +439,11 @@ static int join_object(demo_units *u, demo_unit_object *o, int map, int motion_m
      * still joins: units aim at it (acr_gen1_mspec.h, aim-marker). */
     const int skind = spec ? acr_gen1_mspec_kind(spec, o->handler > 0 ? o->handler : 0, NULL) : ACR_GEN1_KIND_UNKNOWN;
     const int marker = skind == ACR_GEN1_KIND_AIM_MARKER;
+    /* Left out by one of our own missions (acr_gen1_custom.h): not made and
+     * not drawn (an object with no unit is otherwise drawn as scenery). */
+    o->left_out = spec && o->record >= 0 && o->record < 64 && ((spec->leave_out >> o->record) & 1);
+    if (o->left_out) return -1;
     if (!marker && (o->model < 0 || o->ap <= 0)) return -1;
-    /* Left out by one of our own missions (acr_gen1_custom.h). */
-    if (spec && o->record >= 0 && o->record < 64 && ((spec->leave_out >> o->record) & 1)) return -1;
     const demo_unit_model *m = o->model >= 0 ? &u->model[o->model] : NULL;
     acr_gen1_unit n;
     SDL_memset(&n, 0, sizeof n);
@@ -469,6 +478,12 @@ static int join_object(demo_units *u, demo_unit_object *o, int map, int motion_m
     n.arg2 = (uint16_t)o->arg2;
     n.attack2 = (uint16_t)o->attack2;
     n.impact2 = (uint8_t)o->impact2;
+    if (spec && (spec->foe_damage || spec->foe_impact) && n.team) {   /* our own missions' tone-down */
+        n.attack = (uint16_t)foe_scale(n.attack, spec->foe_damage);
+        n.attack2 = (uint16_t)foe_scale(n.attack2, spec->foe_damage);
+        n.impact = (uint8_t)foe_scale(n.impact, spec->foe_impact);
+        n.impact2 = (uint8_t)foe_scale(n.impact2, spec->foe_impact);
+    }
     /* MTs walk by their motion set; an enemy AC times its crouch by it (acr_gen1_battle.c, enemy-ac). */
     if ((n.brain == ACR_GEN1_BRAIN_MT || skind == ACR_GEN1_KIND_ENEMY_AC) && o->handler > 0)
         n.motion = unit_motion(u, import_dir, motion_map, o->handler);
@@ -488,7 +503,7 @@ static acr_gen1_eac g_eac[ACR_GEN1_EAC_MAX];
 static acr_gen1_weapon g_eac_w[ACR_GEN1_EAC_MAX * ACR_GEN1_EAC_WEAPONS];
 static fx_look g_eac_look[ACR_GEN1_EAC_MAX * ACR_GEN1_EAC_WEAPONS];
 
-static void load_enemy_acs(const char *import_dir, int map, acr_gen1_battle *b) {
+static void load_enemy_acs(const char *import_dir, int map, acr_gen1_battle *b, const acr_gen1_mspec *spec) {
     b->eac = NULL;
     b->eacs = 0;
     b->eac_w = NULL;
@@ -501,6 +516,7 @@ static void load_enemy_acs(const char *import_dir, int map, acr_gen1_battle *b) 
     const int n = acr_gen1_eac_parse(t, len, g_eac, ACR_GEN1_EAC_MAX);
     SDL_free(t);
     if (n <= 0) return;
+    for (int r = 0; spec && r < n; ++r) g_eac[r].blade_attack = (uint16_t)foe_scale(g_eac[r].blade_attack, spec->foe_damage);
     b->eac = g_eac;
     b->eacs = (uint8_t)n;
     /* The weapons: each from the player part the import names. One whose
@@ -521,6 +537,11 @@ static void load_enemy_acs(const char *import_dir, int map, acr_gen1_battle *b) 
                 continue;
             }
             acr_gen1_eac_shot_weapon(rw, &part, &g_eac_w[r * ACR_GEN1_EAC_WEAPONS + k]);
+            if (spec) {   /* our own missions can tone the enemies down (acr_gen1_custom.h) */
+                acr_gen1_weapon *sw = &g_eac_w[r * ACR_GEN1_EAC_WEAPONS + k];
+                sw->attack = (uint16_t)foe_scale(sw->attack, spec->foe_damage);
+                sw->impact = (uint8_t)foe_scale(sw->impact, spec->foe_impact);
+            }
             ++armed;
         }
     if (armed) {
@@ -638,7 +659,7 @@ const char *demo_units_radio(const char *import_dir, int n) {
 int demo_units_join(demo_units *u, const char *import_dir, int map, acr_gen1_battle *b, const acr_gen1_stage *stage) {
     b->units = 0;
     SDL_memset(b->unit, 0, sizeof b->unit);
-    for (int i = 0; i < u->objects; ++i) u->object[i].unit = -1;
+    for (int i = 0; i < u->objects; ++i) u->object[i].unit = -1, u->object[i].left_out = 0;
     acr_gen1_mission_start(b, -1);
     if (!acr_gen1_mission_map_ok(map)) return 0;
     if (u->map != map || u->mirror != acr_gen1_world_mirror) {
@@ -647,7 +668,7 @@ int demo_units_join(demo_units *u, const char *import_dir, int map, acr_gen1_bat
     }
     int dormant = 0;
     const acr_gen1_mspec *spec = spec_for(import_dir, map);   /* first: its aim markers join too */
-    if (spec) load_enemy_acs(import_dir, map, b);
+    if (spec) load_enemy_acs(import_dir, map, b, spec);
     else { b->eac = NULL; b->eacs = 0; }
     for (int i = 0; i < u->objects; ++i) join_object(u, &u->object[i], map, map, import_dir, b, stage, &dormant, spec);
     if (spec) acr_gen1_mission_start_spec(b, map, spec, g_sections.count ? &g_sections : NULL);

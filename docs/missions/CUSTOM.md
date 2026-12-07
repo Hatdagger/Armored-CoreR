@@ -10,7 +10,7 @@ your garage AC alone on the mission map, then the usual income and expense repor
 
 | Id | Mission | Requester | Map | Win | Clock |
 |---|---|---|---|---|---|
-| C1 | Warehouse Raid | Murakumo Millennium | 8 (Cavern Invasion's cavern) | the 6 cannon turrets (placements 5-10) down; the 10 heavy MTs are optional; Evil Kiss left out | 4:00 |
+| C1 | Warehouse Raid | Murakumo Millennium | 8 (Cavern Invasion's cavern) | the 6 cannon turrets (placements 5-10) down: they hang high on the walls of the tall store hall, so look up; the 10 heavy MTs are optional and hit at half strength; Evil Kiss left out | 4:00 |
 
 ## How a mission file works
 
@@ -27,7 +27,9 @@ runner and unit behaviours as the disc missions (`RUNNER.md`). Code: `src/gen1/a
   enemies appearing as you reach their map section, AC destroyed = failed).
 - `remove = [n, ...]` leaves placements out (enemy placements are numbered from 4). A left-out placement counts as
   destroyed.
-- `win = "destroy targets"` with `targets = [n, ...]`, or `win = "destroy all"` (every enemy placement).
+- `enemy_damage = 50` / `enemy_impact = 50`: the enemies' attack, and how hard their hits push you, as a percent of
+  the disc's (default 100). Applies to every enemy of the mission, enemy-AC-bodied MTs' guns and blades included.
+- `win = "destroy targets" with `targets = [n, ...]`, or `win = "destroy all"` (every enemy placement).
 - `time = "4:00"` runs a mission clock from the moment you get the controls; at 0 the mission fails. Leave it out
   for no clock. The clock runs at the disc's 22 ticks a second.
 - `pages = [...]`: the briefing, one string per page, `\n` for a new line, `@1 ... @0` for highlighted words. Keep a
@@ -45,7 +47,20 @@ own, and the Alternate / Altered variants (owner: Standard only first, 2026-12-0
 - `ACR_MISSION=C1` flies it straight away.
 - `ACR_UNITS_DOWN_AT=600 ACR_UNITS_DOWN_WAITING=1` destroys every enemy 0.6 s after you get the controls,
   including the ones still waiting for their map section (C1's turrets are far away): the win and the report follow.
-- `ACR_MISSION_WATCH=1` logs where you are once a second, as for the disc missions.
+- `ACR_MISSION_WATCH=1` logs where you are once a second, as for the disc missions; with
+  `ACR_MISSION_WATCH_UNITS=1` also every unit (placement, awake, down, AP, place, target) and your AP.
+- `ACR_PLAYER_AT="x,y,z"` (game x, y down, z) and `ACR_PLAYER_FACING=n` start you somewhere else on the map, e.g.
+  `ACR_PLAYER_AT="-2500,-6000,6000"` in C1's store hall under the turrets.
+
+## Owner's first play (2026-12-07) and the fixes
+
+- "I don't think the cannons spawned": they do (all six wake and fire), but they hang about 3,600 above the floor of
+  the store hall, above the view. Kept where the disc has them; the briefing now says to look up for them.
+- "There's an AC on the map that is not tangible and doesn't move": Evil Kiss was left out of the fight but still
+  drawn as scenery. Left-out placements are no longer drawn.
+- "Enemy MTs are also really strong and have heavy impact": they fire the disc's numbers (machine gun attack 528,
+  impact 4, a 1,500 blade). New `enemy_damage` / `enemy_impact`; C1 uses 50 / 50. Headless, standing by the start
+  MTs: each hit took 148 AP instead of 296.
 
 ## Checked (2026-12-07)
 

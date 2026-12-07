@@ -3519,6 +3519,14 @@ int main(int argc, char **argv) {
                         ? g_stage_id : -1, &battle,                                       \
                         g_stage_on ? &g_stage.collision : NULL);                          \
         mission_hidden_parts(&battle);                                                    \
+        /* Testing aid: ACR_PLAYER_AT="x,y,z" (engine x, y down, z) starts the      \
+         * player there in a mission (to look at far units of a map). */          \
+        if (g_rogue_fight == 3 && SDL_getenv("ACR_PLAYER_AT")) {                          \
+            int xyz_[3] = { 0, 0, 0 };                                                    \
+            char *q_ = (char *)SDL_getenv("ACR_PLAYER_AT");                               \
+            for (int k_ = 0; k_ < 3; ++k_) { xyz_[k_] = (int)SDL_strtol(q_, &q_, 10); if (*q_ == ',') ++q_; } \
+            spot_spawn(P, def, &(acr_gen1_mission_spot){ xyz_[0], xyz_[1], xyz_[2], (uint16_t)(SDL_getenv("ACR_PLAYER_FACING") ? SDL_atoi(SDL_getenv("ACR_PLAYER_FACING")) : 0) }); \
+        }                                                                                 \
         /* A spec whose player starts on a lift (m1, rides_lift): placement 0, \
          * on the lift inside the hull; the skipped intro raises it (mspec). */ \
         if (g_stage_on && demo_units_spec() && demo_units_spec()->rides_lift >= 0 &&     \
@@ -7149,6 +7157,15 @@ int main(int argc, char **argv) {
                                 (unsigned)r_->tick, r_->player_section, found_ ? on_ : -1,
                                 (int)ACR_GX(a_->x / 64), (int)(a_->y / 64), (int)(a_->z / 64),
                                 found_ ? "" : "none ", found_ ? (int)fy_ : 0, r_->radio);
+                        /* and each enemy unit: placement, active, down, AP, where, target */
+                        if (SDL_getenv("ACR_MISSION_WATCH_UNITS"))
+                            for (int u_ = 0; u_ < battle.units; ++u_) {
+                                const acr_gen1_unit *un_ = &battle.unit[u_];
+                                SDL_Log("  unit %d: placement %d type %d active %d wait %d down %d ap %d at %d %d %d target %d",
+                                        u_, un_->record, un_->type, un_->active, un_->wait, un_->down, (int)un_->ap,
+                                        (int)ACR_GX(un_->x / 64), (int)(un_->y / 64), (int)(un_->z / 64), un_->target);
+                            }
+                        SDL_Log("  player AP %d", (int)battle.f[0].ap);
                     }
                 }
                 if (r_->radio_serial != seen_radio) {

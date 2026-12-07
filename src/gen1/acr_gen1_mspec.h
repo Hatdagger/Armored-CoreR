@@ -290,6 +290,9 @@ typedef struct acr_gen1_mspec {
      * Like a placement the import couldn't make, one left out counts as
      * destroyed. */
     uint64_t leave_out;
+    /* Our own missions: the enemies' attack and impact, percent of the disc's
+     * (0 = 100: the disc's own). Applied when the units join (demo_units.c). */
+    uint8_t  foe_damage, foe_impact;
 } acr_gen1_mspec;
 #define ACR_GEN1_MSPEC_LINES 250   /* radio / COM lines (FDAT 205 block 4) */
 
