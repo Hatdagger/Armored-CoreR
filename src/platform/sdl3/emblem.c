@@ -7,6 +7,8 @@
 
 #include "../../model/acr_png.h"
 #include "../../render/acr_render.h"
+#include "../../gen1/acr_gen1_arena.h"
+#include "gen2_ac.h"
 
 static char g_import[1024];
 
@@ -147,8 +149,49 @@ static int arena_path(int arena, int rank, char *path, size_t size) {
     return 1;
 }
 
+/* [Gen2] An AC2 ARENA Raven's emblem: the 128 x 128 emblem.png acr-import
+ * wrote in gen2/ac2/arena/RR-<pilot>/ (RR = his starting rank, the arena's
+ * disc rank), as 64 x 64 RGBA (each 2 x 2 block averaged). 1 on success.
+ * (gen2_roster_load has run: the arena reads the roster first.) */
+static int ac2_emblem_64(int rank, uint8_t px[64 * 64 * 4]) {
+    /* the folder acs.toml lists for that rank (a re-import may leave an older
+     * import's folder of the same number beside it) */
+    char want[16], path[1400];
+    SDL_snprintf(want, sizeof want, "arena/%02d-", rank);
+    const char *dir = NULL;
+    for (int i = 0; i < gen2_roster_count() && !dir; ++i) {
+        const char *d_ = gen2_roster_dir(i);
+        if (d_ && !SDL_strncmp(d_, want, SDL_strlen(want))) dir = d_;
+    }
+    if (!dir) return 0;
+    SDL_snprintf(path, sizeof path, "%s/gen2/ac2/%s/emblem.png", g_import, dir);
+    size_t n = 0;
+    uint8_t *d = SDL_LoadFile(path, &n);
+    if (!d) return 0;
+    acr_image img;
+    const int ok = acr_png_decode(d, n, &img) && img.w == 128 && img.h == 128;
+    SDL_free(d);
+    if (!ok) { if (img.pixels) acr_image_free(&img); return 0; }
+    for (int y = 0; y < 64; ++y)
+        for (int x = 0; x < 64; ++x)
+            for (int c = 0; c < 4; ++c) {
+                int sum = 0;
+                for (int k = 0; k < 4; ++k) {
+                    const int i = (2 * y + k / 2) * 128 + 2 * x + k % 2;
+                    sum += img.indexed ? img.palette[img.pixels[i]][c] : img.pixels[4 * i + c];
+                }
+                px[4 * (y * 64 + x) + c] = (uint8_t)(sum / 4);
+            }
+    acr_image_free(&img);
+    return 1;
+}
+
 static uint32_t arena_load(int arena, int rank) {
     char path[1400];
+    if (arena == ACR_GEN1_ARENA_AC2) {   /* [Gen2] */
+        static uint8_t px[64 * 64 * 4];
+        return ac2_emblem_64(rank, px) ? upload_64(px) : 0;
+    }
     return arena_path(arena, rank, path, sizeof path) ? load_tim_block(path, 0, 0, 0) : 0;
 }
 
@@ -233,6 +276,8 @@ int emblem_pixels(const char *id, uint8_t *rgba) {
         const int s = n % 16;
         return read_tim_block(path, (s % 4) * 64, (s / 4) * 64, s, rgba) ? 64 * 64 : 0;
     }
+    if (id[0] == 'a' && id[1] == ':' && SDL_sscanf(id + 2, "%d:%d", &a, &r) == 2 && a == ACR_GEN1_ARENA_AC2)
+        return ac2_emblem_64(r, rgba) ? 64 * 64 : 0;   /* [Gen2] */
     if (id[0] == 'a' && id[1] == ':' && SDL_sscanf(id + 2, "%d:%d", &a, &r) == 2)
         return arena_path(a, r, path, sizeof path) && read_tim_block(path, 0, 0, 0, rgba) ? 64 * 64 : 0;
     if (id[0] == 'u' && id[1] == ':') return user_read(id + 2, rgba) ? EMBLEM_SIZE * EMBLEM_SIZE : 0;

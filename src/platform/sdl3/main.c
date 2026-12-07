@@ -879,7 +879,11 @@ static int g_rogue_fight;   /* (defined below) */
  * with the Gen 2 test AC on whatever SETTINGS > TEST OPPONENT says, flown by
  * the AI. g_gen2_menu_ai: the AI was switched on by it (off again after). */
 static int g_gen2_menu, g_gen2_menu_ai;
-#define GEN2_ON() (ACR_GEN2 && (g_gen2_menu || (g_gen2_on ^ (g_settings.gen2_test != 0))) && !g_rogue_fight)
+/* [Gen2] An AC2 ARENA fight (arena.c, roadmap step 4): the arena's opponent
+ * is an AC2 Raven, fought as GEN 2 TEST fights its opponent. */
+static int g_gen2_arena;
+#define GEN2_ON() (ACR_GEN2 && (((g_gen2_menu || (g_gen2_on ^ (g_settings.gen2_test != 0))) && !g_rogue_fight) || \
+                                (g_gen2_arena && g_rogue_fight == 2)))
 /* Gen 2 movement (acr_gen2_link.h): while the Gen 2 test AC is on, the
  * opponent moves by Armored Core 2's rules, 60 frames a second, whatever
  * the step rate; Gen 1 still runs its hits, AP and AI. */
@@ -2492,8 +2496,51 @@ static void rogue_draw_part(int cat, int index, float x, float y, float w, float
     acr_render_hud(0, 0, g_screen_pw, g_screen_ph);   /* back to the HUD for the text after it */
 }
 
+/* [Gen2] An AC2 ARENA Raven's picture (parts: GEN2_FOE_MARK, roster index):
+ * its AC2 AC standing, in rogue_draw_ac's camera. */
+static void gen2_draw_portrait(int index, float x, float y, float w, float h, float frac, float yaw, int lying,
+                               float shade) {
+    gen2_ac *g = ACR_GEN2 ? gen2_ac_load_index(g_import_dir, index) : NULL;
+    float mn[3], mx[3];
+    if (!g || g_screen_ph < 1 || !gen2_ac_bounds(g, mn, mx)) return;
+    const float s = (float)g_screen_ph / 480.0f;
+    const int px = (int)(x * s), py = (int)(y * s), pw = (int)(w * s), ph = (int)(h * s);
+    if (pw < 4 || ph < 4) return;
+    const float tall = mx[1] - mn[1], wide = mx[0] - mn[0] > mx[2] - mn[2] ? mx[0] - mn[0] : mx[2] - mn[2];
+    const float fov = (g_portrait_profile ? 22.0f : 30.0f) * 3.14159265f / 180.0f, aspect = (float)pw / (float)ph;
+    float proj[16], viewm[16], eye[3], fwd[3] = { 0, 0, 1 }, up[3] = { 0, 1, 0 };
+    if (!lying) {
+        const float shown = tall * (g_portrait_profile ? 1.02f : frac * 1.04f);
+        const float cy = g_portrait_profile ? (mn[1] + mx[1]) * 0.5f : mx[1] + tall * 0.03f - shown * 0.5f;
+        const float dist = shown * 0.5f / SDL_tanf(fov * 0.5f) + wide * (g_portrait_profile ? 0.25f : 0.5f);
+        eye[0] = 0; eye[1] = cy; eye[2] = -dist;
+    } else {
+        const float across = tall * 1.06f / aspect;
+        const float dist = (across > wide ? across : wide) * 0.5f / SDL_tanf(fov * 0.5f) + wide * 0.5f;
+        eye[0] = 0; eye[1] = (mn[1] + mx[1]) * 0.5f; eye[2] = -dist;
+        up[0] = 1; up[1] = 0;
+    }
+    acr_mat_perspective(proj, fov, aspect, 20.0f, 40000.0f);
+    acr_mat_look(viewm, eye, fwd, up);
+    for (int i = 0; i < 4; ++i) viewm[4 * i] = -viewm[4 * i];
+    acr_render_view3d(px, py, pw, ph, proj, viewm, NULL);
+    acr_lighting l = g_light;
+    if (shade < 1.0f) {
+        l.ambient_r = (uint8_t)(l.ambient_r * shade); l.ambient_g = (uint8_t)(l.ambient_g * shade); l.ambient_b = (uint8_t)(l.ambient_b * shade);
+        for (int i = 0; i < l.count && i < 3; ++i) {
+            l.light[i].r = (uint8_t)(l.light[i].r * shade); l.light[i].g = (uint8_t)(l.light[i].g * shade); l.light[i].b = (uint8_t)(l.light[i].b * shade);
+        }
+    }
+    gen2_ac_draw(g, 0, 0, 0, 3.14159265f + yaw, 1.0f, 0, &l);
+    acr_render_hud(0, 0, g_screen_pw, g_screen_ph);
+}
+
 static void rogue_draw_ac(const int parts[SLOT_COUNT], const uint8_t colours[4][3], float x, float y, float w, float h,
                           float frac, float yaw, int lying, float shade) {
+    if (parts[0] == GEN2_FOE_MARK) {   /* [Gen2] an AC2 ARENA Raven */
+        if (parts[1] >= 0 && parts[1] < 255) gen2_draw_portrait(parts[1], x, y, w, h, frac, yaw, lying, shade);
+        return;
+    }
     int k = -1, oldest = 0;
     for (int i = 0; i < PORTRAITS && k < 0; ++i)
         if (g_portrait[i].used && !memcmp(g_portrait[i].parts, parts, sizeof g_portrait[i].parts) &&
@@ -4749,6 +4796,7 @@ int main(int argc, char **argv) {
                 } else rogue_fight_over(res_);
                 const int was_spar_ = g_rogue_fight == 5;
                 g_rogue_fight = 0;
+                g_gen2_arena = 0;   /* [Gen2] */
                 g_round_start_ms = ROUND_MS; g_round_clock = 1;
                 g_ai_mode = 0; g_autopilot = 0; g_plus2 = 0; human_plus = 0;
                 g_paint_on[0] = g_paint_on[1] = 0;
@@ -4817,6 +4865,7 @@ int main(int argc, char **argv) {
         if (mode == MODE_ARENA || mode == MODE_MISSIONS) {
             /* Split screen co-op: confirming a fight asks about player 2 first. */
             arena_partner_gate((g_split_session || HUB_ON()) && !g_net);
+            arena_set_gen2_ok(!g_split_session && !HUB_ON() && !g_net && !g_hubs2);   /* [Gen2] AC2 ARENA: one player */
             missions_partner_gate((g_split_session || HUB_ON()) && !g_net);
             if (pgate.open && pgate.online) {
                 /* Online: only this PC's player answers here; the partner's yes is their JOIN. */
@@ -4914,9 +4963,11 @@ int main(int argc, char **argv) {
                  * flown by its own pilot, on the stage and with the timer
                  * picked on the ARENA screen. */
                 const rogue_fight *af = arena_fight_info();
+                const int g2_ = ACR_GEN2 && !rank_start_ ? arena_fight_gen2() : -1;   /* [Gen2] an AC2 ARENA Raven */
                 memcpy(g_fight_emblem, af->emblem, sizeof af->emblem);
                 LOAD_PLAYER_BUILD(af->parts[0]);
-                memcpy(parts2, af->parts[1], sizeof parts2);
+                /* [Gen2] an AC2 Raven stands on your own Gen 1 build underneath, as in GEN 2 TEST */
+                memcpy(parts2, af->parts[g2_ >= 0 ? 0 : 1], sizeof parts2);
                 demo_load(dir, parts2, &ac_data[1], err, sizeof err);
                 /* the opponent's own colours; the player's AC keeps its CHANGE COLOR paint */
                 g_paint_on[0] = 0;
@@ -4951,6 +5002,21 @@ int main(int argc, char **argv) {
                 g_round_clock = limit_ > 0;
                 g_round_start_ms = limit_ > 0 ? limit_ : ROUND_MS;
                 g_rogue_fight = 2;
+                g_gen2_arena = g2_ >= 0;
+                if (g_gen2_arena) {
+                    /* [Gen2] AC2 ARENA: the Raven moves, drains, overheats and takes
+                     * hits as its AC2 self, fires its own AC2 weapons, and its own
+                     * pilot (ai.toml, in af->ai) flies it */
+                    gen2_roster_load(dir);
+                    gen2_roster_select(g2_);
+                    g_gen2 = gen2_ac_load(dir);
+                    g_gen2_link_ok = 0;
+                    g_gen2_link.synced = 0;
+                    gen2_opponent_parts(dir, parts2);
+                    demo_load(dir, parts2, &ac_data[1], err, sizeof err);
+                    g_paint_on[1] = 0;
+                    SDL_Log("arena: AC2 ARENA fight against %s", gen2_roster_name(g2_));
+                }
                 set_rate(&clock, def, g_tick_rate);
                 set_rate(&clock, def2, g_tick_rate);
                 if (g_split_coop) SPLIT_COOP_JOIN(af);
@@ -7979,7 +8045,7 @@ int main(int argc, char **argv) {
                                 draw ? 240 : won ? 120 : 255, draw ? 240 : won ? 230 : 80, draw ? 240 : won ? 255 : 60);
             }
         }
-        if (GEN2_ON() && !two_players && !g_net) {
+        if (GEN2_ON() && !two_players && !g_net && !g_rogue_fight) {
             /* [Gen 2] readout (no keyboard needed, e.g. handhelds): the opponent's
              * AC2 motion and state, and the frame rate. */
             static Uint64 fps_t0;

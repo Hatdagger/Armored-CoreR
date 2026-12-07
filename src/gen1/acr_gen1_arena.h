@@ -71,9 +71,25 @@
  * Arena (user, 2026-11-27: the normal Arena is Phantasma's; Master of
  * Arena's ladders stay as Ex Arenas). Master of Arena keeps the low numbers
  * so saves and Rogue Arena runs made before stay as they are. */
-#define ACR_GEN1_ARENA_COUNT  10
+#define ACR_GEN1_ARENA_COUNT  11
 #define ACR_GEN1_ARENA_MOA    0     /* Master of Arena's main ladder (ranked + sub arena) */
 #define ACR_GEN1_ARENA_PP     9     /* Project Phantasma's: the main Arena */
+/* [Gen2] Armored Core 2's arena (roadmap step 4, 2026-12-07): a Gen 1 player
+ * climbs AC2's ladder of Gen 2 Ravens. Only ACR_GEN2 builds give it opponents
+ * (arena.c); elsewhere it has no places and nothing shows. Its rules, from
+ * the AC2 disc (SLUS_200.14, docs/research/gen2-arena.md "The ladder"):
+ *  - 50 places shown, the player starting at 50 (the rank table's ranks
+ *    51-58 are never listed in the normal arena: its list stops at 50);
+ *  - only the Raven just above can be challenged (menu 0x254088: status 2
+ *    for rank - 1 only); a beaten Raven can't be fought again (status 3);
+ *  - a win swaps the two places (0x253958): the player takes the Raven's
+ *    rank, the Raven takes the player's old one; nobody else moves;
+ *  - the first win over a Raven pays its prize x 100 (0x253bd8; a Raven
+ *    already beaten has its prize zeroed when loaded, 0x256404); its prize
+ *    part (record +0xA0) is none for every Raven on the USA disc.
+ * A Raven the import couldn't build (rank 13 for now) is kept out of the list
+ * (hidden): the next one up is challenged in his place. */
+#define ACR_GEN1_ARENA_AC2    10
 #define ACR_GEN1_ARENA_PLACES 50    /* the most places in one arena (arena 0) */
 #define ACR_GEN1_ARENA_RANKED 15    /* arena 0: ranks 1-15 ranked, the rest the sub arena */
 #define ACR_GEN1_ARENA_YOU    255   /* the player's place in holder[] */

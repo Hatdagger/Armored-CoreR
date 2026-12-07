@@ -2,6 +2,33 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-07: [Gen2] Armored Core 2's arena: climb AC2's ladder with your Gen 1 AC (roadmap step 4)
+
+**Why.** Roadmap step 4: the AC2 rank ladder climbed by a Gen 1 player, with challenges, rewards and menus, on ACR's
+Master of Arena arena flow.
+
+**Now (Gen 2 builds only, `ACR_GEN2`).**
+- A new arena, AC2 ARENA: GARAGE > AC2 ARENA, or the last row of the ARENA list. Your garage AC starts at rank 50
+  and climbs AC2's ladder of Ravens (ranks 1-49), with the ladder, profile, challenge window, VS screen and result
+  screen the other arenas use. The Raven is drawn and fights as GEN 2 TEST's opponent does (AC2 movement, energy,
+  AP, heat, its own weapons), flown by its own pilot. Stages: the eight AC2 arenas in the challenge window.
+- AC2's own rules, read from the game's code (docs/research/gen2-arena.md "The ladder"): only the Raven just above
+  you can be challenged; a win swaps your two places; a Raven you beat can't be fought again; the first win pays
+  his prize x 100 credits into your garage. No prize parts (none on the USA disc).
+- Rank 13 (Stoic) isn't built by acr-import yet: he is kept out of the list and rank 12 is next from 14.
+- acr-import: the rank table is read the right way round (row = Raven, value = starting rank). Six Ravens were in
+  each other's ACs (17/22, 24/35, 30/34): Higher Force now flies Bipolar at rank 17, Super Sonic Laser Blade at 22,
+  and so on. Re-import the Armored Core 2 disc to get it.
+- AC2 Ravens' emblems (emblem.png) show on the VS screen and, once beaten, in EMBLEM's WON tab.
+- One player only for now: split screen and online refuse AC2 ARENA challenges with a message.
+- Normal builds: no change (the arena list and saves are the same; `ACR_GEN1_ARENA_COUNT` is 11, the AC2 arena has
+  no opponents there).
+- Checked: build and ctest with `ACR_GEN2` on and off (new `test_ac2_arena` in gen1_arena, gen2_arena updated);
+  acr-import on the AC2 split files: 56 Ravens at their right starting ranks.
+
+**Way back.** Revert this PR. Saves keep working: an arena.toml with the AC2 arena in it reads in older builds
+(arena 10 is skipped).
+
 ## 2026-12-07: Our own missions from mission files; first one, C1 Warehouse Raid
 
 **Why.** Owner: "I don't think the missions are worth all the effort we're putting in. Can we generate our own
@@ -22,7 +49,6 @@ https://claude.ai/artifact/65oXLXQFiSHTCebPwTicx5 (owner picked "Standard varian
 
 **Way back.** `git revert -m 1 <this PR's merge commit>` removes it all. To hide only the missions, delete the files
 in `data/missions/acr/`.
-
 ## 2026-12-07: Meteorite mission: the meteor falls, the crater forms, Regulon stays on the map
 
 **Why.** Owner played Recover Meteorite (MoA mission 4): "the meteor never falls or creates a crater and enemy AC
@@ -894,7 +920,6 @@ shown with the disc's own font (a later step).
 
 **Way back.** Revert the PR. US imports never read `acr_moa_region`'s JP row; deleting `region.txt` from an import
 makes refreshes treat it as US.
-
 
 ## 2026-12-04: Champion Arena's prize SP-ABS_Re is handed over
 
