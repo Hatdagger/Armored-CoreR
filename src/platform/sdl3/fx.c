@@ -1753,6 +1753,117 @@ static void domes_age(float dt) {
     for (int i = 0; i < FX_DOMES; ++i) if (g_dome[i].on) g_dome[i].age += dt;
 }
 
+/* FLASH LIGHTS (SETTINGS > GRAPHICS, 2026-12-07; docs/GRAPHICS.md): the
+ * effects that light their surroundings on the disc, as points of light.
+ * The disc keeps up to 16 area lights a frame (0x8005B96C, list
+ * 0x801ADC70): muzzle lights (unit +0x150), the impact flash word's light
+ * colour (bits 10-12), timed shells in flight (strength +4, colour +9); its
+ * falloff and the lamp table (0x800A40A8) are not traced, so the reach and
+ * strength here are matched by eye from the flash's own size and colour.
+ * Taken from what is being drawn: hot glows, fireballs, flares, energy
+ * glows, fire and the explosion spheres. */
+static float light_base(const part *q, float rgb[3]) {
+    static const float warm[3] = { 1.0f, 0.75f, 0.5f }, fire[3] = { 1.0f, 0.6f, 0.3f };
+    const float *b = NULL;
+    switch (q->sheet) {
+    case SH_FLASH: b = warm; break;
+    case SH_BALL_GROW: case SH_BALL_FADE: case SH_FIRE: b = fire; break;
+    case SH_FLARE: case SH_GLOW: case SH_SPARKS: b = warm; break;
+    case SH_COUNT: {   /* atlas: the flash word's kinds (k_flash_kind) and the flares */
+        const int a = q->atlas_first;
+        if (a >= 8 && a <= 19) b = fire;
+        else if ((a >= 20 && a <= 31) || a == 35 || a == 36) b = warm;
+        else if (a == 37) { static const float blue[3] = { 0.45f, 0.6f, 1.0f }; b = blue; }
+        else if (a == 38) { static const float mag[3] = { 1.0f, 0.45f, 1.0f }; b = mag; }
+        break;
+    }
+    default: break;
+    }
+    if (!b) return 0;
+    for (int c = 0; c < 3; ++c) rgb[c] = b[c];
+    return 1;
+}
+
+int fx_lights(fx_light *out, int max) {
+    int n = 0;
+    float score[FX_LIGHTS_MAX];
+    if (max > FX_LIGHTS_MAX) max = FX_LIGHTS_MAX;
+    #define FX_PUT(L, S) do { \
+        int at_ = n < max ? n++ : -1; \
+        if (at_ < 0) { int lo_ = 0; for (int j_ = 1; j_ < max; ++j_) if (score[j_] < score[lo_]) lo_ = j_; \
+                       if (score[lo_] < (S)) at_ = lo_; } \
+        if (at_ >= 0) { out[at_] = (L); score[at_] = (S); } \
+    } while (0)
+    for (int i = 0; i < FX_PARTS; ++i) {
+        const part *q = &g_part[i];
+        if (!q->on || q->age < 0 || q->blend != B_ADD) continue;
+        float base[3];
+        if (!light_base(q, base)) continue;
+        const float t = q->life > 0 ? q->age / q->life : 1.0f;
+        const float k = q->hold ? 1.0f : 1.0f - t;
+        const float size = q->s0 + (q->s1 - q->s0) * t;
+        if (k <= 0.02f || size < 20.0f) continue;
+        float tint[3] = { q->r / 255.0f, q->g / 255.0f, q->b / 255.0f };
+        if (q->sheet == SH_COUNT && q->atlas_first < FX_ATLAS && g_atlas[q->atlas_first].ok) {
+            const atlas_ent *a = &g_atlas[q->atlas_first];
+            tint[0] *= ps1(a->r) / 255.0f; tint[1] *= ps1(a->g) / 255.0f; tint[2] *= ps1(a->b) / 255.0f;
+        }
+        fx_light l;
+        memcpy(l.p, q->p, sizeof l.p);
+        l.radius = SDL_clamp(size * 5.0f, 300.0f, 4000.0f);
+        const float s = k * q->a / 255.0f;
+        for (int c = 0; c < 3; ++c) l.rgb[c] = base[c] * (0.35f + 0.65f * tint[c]) * s;
+        FX_PUT(l, s * l.radius);
+    }
+    for (int i = 0; i < FX_DOMES; ++i) {
+        if (!g_dome[i].on || g_dome[i].age < 0) continue;
+        const dome_rec *r = &k_dome[g_dome[i].kind];
+        const float t = g_dome[i].age / FX_TICK_MS;
+        if (t >= r->life) continue;
+        const float rad = (r->start + r->growth * t + r->change * t * (t - 1.0f) * 0.5f) * 0.25f;
+        const float k = 1.0f - t / r->life;
+        fx_light l;
+        memcpy(l.p, g_dome[i].p, sizeof l.p);
+        l.radius = SDL_clamp(rad * 6.0f, 600.0f, 6000.0f);
+        if (g_dome[i].kind == 3) { l.rgb[0] = 0.45f * k; l.rgb[1] = 0.6f * k; l.rgb[2] = 1.0f * k; }
+        else { l.rgb[0] = 1.0f * k; l.rgb[1] = 0.6f * k; l.rgb[2] = 0.3f * k; }
+        FX_PUT(l, 2.0f * k * l.radius);
+    }
+    #undef FX_PUT
+    return n;
+}
+
+void fx_light_ac(acr_lighting *l, const float at[3], const fx_light *lights, int n) {
+    if (!l || n <= 0 || l->count >= ACR_LIGHTS_MAX) return;
+    float sum[3] = { 0, 0, 0 }, dir[3] = { 0, 0, 0 };
+    for (int i = 0; i < n; ++i) {
+        const fx_light *f = &lights[i];
+        const float d[3] = { at[0] - f->p[0], at[1] - f->p[1], at[2] - f->p[2] };
+        const float dist = sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+        if (dist >= f->radius) continue;
+        float w = 1.0f - dist / f->radius;
+        w *= w;
+        for (int c = 0; c < 3; ++c) sum[c] += f->rgb[c] * w;
+        const float s = w * (f->rgb[0] + f->rgb[1] + f->rgb[2]) / (dist > 1.0f ? dist : 1.0f);
+        for (int c = 0; c < 3; ++c) dir[c] += d[c] * s;   /* the way the light travels, to the AC */
+    }
+    if (sum[0] + sum[1] + sum[2] <= 0.01f) return;
+    const float len = sqrtf(dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2]);
+    acr_light_dir *o = &l->light[l->count++];
+    if (len > 0.0001f) {
+        o->dx = (int16_t)(dir[0] / len * 4096.0f); o->dy = (int16_t)(dir[1] / len * 4096.0f); o->dz = (int16_t)(dir[2] / len * 4096.0f);
+    } else {   /* inside the flash: from above */
+        o->dx = 0; o->dy = -4096; o->dz = 0;
+    }
+    /* 128 = full strength on a face turned to it (120: matched by eye, 2026-12-07, so a
+     * green AC turns warm but keeps its colour); a little wraps round as ambient */
+    const int ch[3] = { (int)(sum[0] * 120.0f), (int)(sum[1] * 120.0f), (int)(sum[2] * 120.0f) };
+    o->r = (uint8_t)SDL_clamp(ch[0], 0, 255); o->g = (uint8_t)SDL_clamp(ch[1], 0, 255); o->b = (uint8_t)SDL_clamp(ch[2], 0, 255);
+    l->ambient_r = (uint8_t)SDL_min(255, l->ambient_r + ch[0] / 5);
+    l->ambient_g = (uint8_t)SDL_min(255, l->ambient_g + ch[1] / 5);
+    l->ambient_b = (uint8_t)SDL_min(255, l->ambient_b + ch[2] / 5);
+}
+
 static void domes_reset(void) {
     memset(g_dome, 0, sizeof g_dome);
     memset(g_blast_seen, 0, sizeof g_blast_seen);

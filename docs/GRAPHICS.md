@@ -10,8 +10,9 @@ Survey and ranking: owner approved four upgrades on 2026-12-07, built in this or
 | Row | Values | What it does | Cost |
 | --- | --- | --- | --- |
 | AC LIGHTING | CLASSIC (standard), DISC | DISC lights each AC with the light set of the stage area it stands in, as the disc's AC draw does. CLASSIC is one fixed light everywhere. | CPU only, the same work as before: none on tablets |
+| FLASH LIGHTS | OFF (standard), ON | Muzzle flashes, hits, fireballs, flares, energy glows and explosions light up the ACs near them for as long as they burn. | CPU only: one pass over the effects a view, a few sums an AC; nothing on tablets |
 
-`settings.toml`: `ac_lighting` (0/1).
+`settings.toml`: `ac_lighting` (0/1), `flash_lights` (0/1).
 
 ## AC LIGHTING
 
@@ -38,3 +39,26 @@ AC's rotation. The stages already used those sets (docs/research/gen1-stages.md,
 dimmer) with the row on and off; the GRAPHICS page at 640x480.
 
 **Way back.** See docs/CHANGELOG.md, 2026-12-07 "AC LIGHTING".
+
+## FLASH LIGHTS
+
+**What the disc does.** Each frame the disc gathers up to 16 area lights (`0x8005B96C`, list `0x801ADC70`) and
+the object draw lights models with them through a per-corner lamp table (`0x800A40A8`). Known sources: unit muzzle
+lights (unit +0x150: 15, colour 180, 160, 140), the impact flash word's light colour (bits 10-12), and timed
+shells in flight (shell table +4 strength 1,600, +9 colour fac896). The falloff and the lamp table are not traced.
+
+**How.**
+- `fx.c` `fx_lights`: the effects being drawn as points of light, the strongest 8: additive hot glows, fireballs,
+  fire, flares, energy glows, sparks and the flash word's atlas sprites (warm, fire, blue or magenta by kind,
+  times the sprite's tint), and the explosion spheres. Reach = 5 x the sprite's size (300-4,000; spheres 6 x
+  their radius, 600-6,000); strength fades with the effect.
+- `fx_light_ac`: their sum at a point (falloff (1 - d / reach) squared) as one extra directional light from the
+  flashes toward the AC, x 120 (matched by eye: a green AC turns warm but keeps its colour), plus a fifth of it
+  as ambient. `acr_light.h` now has room for 4 lights (`ACR_LIGHTS_MAX`): the stage's 3 and this one.
+- `main.c`: `g_flash` is taken just before a view's ACs are drawn, `draw_ac` adds it to `g_ac_lit`. Works with
+  AC LIGHTING either way. The stage's faces keep their baked light (not lit by flashes).
+
+**Checked.** A headless Dark Warehouse fight, 40 frames in a row: the AC warms when shots and explosions are near
+and is unchanged otherwise.
+
+**Way back.** See docs/CHANGELOG.md, 2026-12-07 "FLASH LIGHTS".

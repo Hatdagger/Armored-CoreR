@@ -41,6 +41,7 @@ typedef struct game_settings {
     int frame_cap;     /* FRAME RATE: 0 the screen's own (standard), 1 60 at most, 2 30 at most */
     /* GRAPHICS (2026-12-07, docs/GRAPHICS.md); looks only, the standard is the look before them: */
     int ac_lighting;   /* AC LIGHTING: 0 classic (one fixed light, standard), 1 disc (the stage area's own light) */
+    int flash_lights;  /* FLASH LIGHTS: 0 off (standard), 1 muzzle flashes, hits and explosions light the ACs near them */
 } game_settings;
 
 #define SETTINGS_RENDER_SCALES 4

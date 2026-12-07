@@ -1,5 +1,6 @@
 /* Lighting as the PS1 did it, on the CPU: an ambient colour plus up to
- * three directional lights, worked out per vertex (or per face) and
+ * three directional lights (a fourth slot carries SETTINGS > GRAPHICS >
+ * FLASH LIGHTS, 2026-12-07), worked out per vertex (or per face) and
  * multiplied with the surface colour, in integers like the GTE's
  * normal-colour operations. No global illumination or shadows, so the look
  * stays the original's and every platform shows the same result. Stage
@@ -10,6 +11,8 @@
 
 #include <stdint.h>
 
+#define ACR_LIGHTS_MAX 4
+
 typedef struct acr_light_dir {
     int16_t dx, dy, dz;      /* direction the light travels, length 4096 */
     uint8_t r, g, b;         /* 0..255; 128 = full strength like the GTE's 1.0 */
@@ -18,7 +21,7 @@ typedef struct acr_light_dir {
 typedef struct acr_lighting {
     uint8_t ambient_r, ambient_g, ambient_b;
     uint8_t count;
-    acr_light_dir light[3];
+    acr_light_dir light[ACR_LIGHTS_MAX];
 } acr_lighting;
 
 /* Lit colour for a surface colour and a unit normal (x 4096). */
