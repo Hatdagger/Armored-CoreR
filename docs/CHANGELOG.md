@@ -18,7 +18,8 @@ say what the game does with it. Now settled from the disc code (docs/feel/sound-
 - Checked: ctest 49/49; headless `--test` fight on Green Silo with `ACR_SFX_LOG=1` (thump every 1.6-1.7 s of mix
   clock). Not listened to on real speakers.
 
-**Way back.** Revert the PR (`git revert -m 1 <merge commit>`): the thump goes, nothing else changes.
+**Way back.** Revert the PR (merge commit a2f50a3, PR #338: `git revert -m 1 a2f50a3`): the thump goes, nothing else
+changes.
 
 ## 2026-12-07: Pre-fight intro fixes (opponent first, Ocean Platform glide)
 
