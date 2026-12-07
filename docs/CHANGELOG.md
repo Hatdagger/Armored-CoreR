@@ -48,6 +48,7 @@ damage still applies on top.
 
 **Way back.** Set `squad_ap` / `squad_damage` back to 100 (or remove them) in `data/missions/acr/c2-salvage-squad.toml`,
 or `git revert -m 1 <this PR's merge commit>`.
+
 ## 2026-12-07: Human PLUS blade waves start at the blade arm (rules 43)
 
 **Why.** Owner's play-test: "sword beam seems to hit offset to the right and not center ahead".
