@@ -5,7 +5,7 @@
 void acr_light_color(const acr_lighting *l, int32_t nx, int32_t ny, int32_t nz,
                      uint8_t r, uint8_t g, uint8_t b, uint8_t out[3]) {
     int32_t ir = l->ambient_r, ig = l->ambient_g, ib = l->ambient_b;
-    for (int i = 0; i < l->count && i < 3; ++i) {
+    for (int i = 0; i < l->count && i < ACR_LIGHTS_MAX; ++i) {
         const acr_light_dir *d = &l->light[i];
         int32_t dot = -(d->dx * nx + d->dy * ny + d->dz * nz) / 4096;
         if (dot <= 0) continue;

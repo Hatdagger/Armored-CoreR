@@ -286,6 +286,10 @@ static acr_lighting g_light;
  * SETTINGS > GRAPHICS > AC LIGHTING on, the light of the stage's area
  * around it (demo_stage_light), as the disc's AC draw does. */
 static acr_lighting g_ac_lit;
+/* FLASH LIGHTS (2026-12-07): this view's flashes as points of light,
+ * taken just before the fight's ACs are drawn (0 elsewhere). */
+static fx_light g_flash[8];
+static int g_flash_n;
 
 static acr_vtx vtx(vec3 p, const uint8_t c[3]) {
     acr_vtx o = { p.x, p.y, p.z, c[0], c[1], c[2], 255, 0, 0 };
@@ -901,6 +905,10 @@ static void draw_ac(int who, const acr_gen1_ac *ac, float x, float y, float z, f
     if (g_settings.ac_lighting && g_stage_on) {   /* AC LIGHTING: DISC (2026-12-07) */
         const float at[3] = { x, y + 200.0f, z };
         demo_stage_light(&g_stage, at, &g_ac_lit);
+    }
+    if (g_flash_n > 0) {   /* FLASH LIGHTS: ON (2026-12-07) */
+        const float at[3] = { x, y + 200.0f, z };
+        fx_light_ac(&g_ac_lit, at, g_flash, g_flash_n);
     }
     if (who == 1 && GEN2_ON() && (g_gen2 = gen2_ac_load(g_import_dir)) != NULL) {
         gen2_ac_follow(g_gen2, g_gen2_link_live ? &g_gen2_link.ac : NULL);
@@ -7230,6 +7238,7 @@ int main(int argc, char **argv) {
         /* The AC the camera follows (2026-12-01: was drawn with this view's
          * own model, so a downed co-op player saw their AC laid over the
          * partner they were watching). */
+        g_flash_n = g_settings.flash_lights ? fx_lights(g_flash, 8) : 0;
         draw_ac(cam_, &ac, px, py, pz, yaw, crouch);
         const float tx = (tprev.sx + (T->sx - tprev.sx) * a) / 64.0f, ty = -(tprev.sy + (T->sy - tprev.sy) * a) / 64.0f,
                     tz = (tprev.sz + (T->sz - tprev.sz) * a) / 64.0f;
@@ -7247,6 +7256,7 @@ int main(int argc, char **argv) {
             draw_ac(j, o, ox[j], oy[j], oz[j], ((float)op.syaw + odyaw * a) * (6.2831853f / 4096.0f),
                     (battle.f[j].kneeling || battle.f[j].stand_ms > 0) ? 150.0f : 0.0f);
         }
+        g_flash_n = 0;
         {   /* height marker, down to the floor under the AC */
             float ground = 0;
             int32_t fy;

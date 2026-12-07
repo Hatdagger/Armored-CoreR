@@ -18,6 +18,7 @@
 #include <stdint.h>
 
 #include "../../gen1/acr_gen1_battle.h"
+#include "../../render/acr_light.h"
 
 /* Loads the effect pictures (once); without them effects draw as plain
  * glows. 1 when the pictures were found. */
@@ -100,5 +101,16 @@ void fx_update(const acr_gen1_battle *b, uint64_t now_ns);
  * scene and the stage's see-through faces). `eye` is the camera position
  * and `fwd` the way it looks, both in the drawn world (y up). */
 void fx_draw(const acr_gen1_battle *b, const float eye[3], const float fwd[3]);
+
+/* FLASH LIGHTS (SETTINGS > GRAPHICS, 2026-12-07; docs/GRAPHICS.md): the
+ * flashes, fireballs and glows on screen as points of light (world, y up),
+ * the strongest `max` (at most FX_LIGHTS_MAX). rgb is 0..1 at the centre,
+ * fading to nothing at `radius`. */
+#define FX_LIGHTS_MAX 16
+typedef struct fx_light { float p[3], radius, rgb[3]; } fx_light;
+int  fx_lights(fx_light *out, int max);
+/* Adds those lights' sum at `at` to `l` as one more directional light (and
+ * a little ambient): nothing when `l` has no free slot or none reach. */
+void fx_light_ac(acr_lighting *l, const float at[3], const fx_light *lights, int n);
 
 #endif

@@ -2,6 +2,20 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-07: FLASH LIGHTS (graphics upgrade 2 of 4)
+
+**Why.** Owner approved four optional graphics upgrades (docs/GRAPHICS.md). Second: on the disc, muzzle
+flashes, shells and explosions light the models near them (area lights `0x8005B96C`); ACR drew the flash only.
+
+**Now.**
+- SYSTEM > SETTINGS > GRAPHICS gains FLASH LIGHTS: OFF (standard) / ON. settings.toml `flash_lights`.
+- `fx.{h,c}`: `fx_lights` (the effects on screen as points of light), `fx_light_ac` (their sum on an AC as one
+  more light). `acr_light.h`: 4 light slots (`ACR_LIGHTS_MAX`, was 3).
+- `main.c`: `g_flash` taken before a view's ACs, added in `draw_ac`.
+- Checked: ctest 49/49; a headless fight frame by frame with the row on.
+
+**Way back.** Revert the PR (`git revert -m 1 <merge commit>`). The row goes away; the `flash_lights` line in
+settings.toml is ignored by older builds. No save, online or rules change.
 ## 2026-12-07: GRAPHICS page and AC LIGHTING (graphics upgrade 1 of 4)
 
 **Why.** Owner asked which graphical upgrades are possible (lighting, effects) and approved four, in order,
@@ -17,7 +31,7 @@ with its stage area's light set; ACR lit every AC with one fixed light.
 - Checked: ctest 49/49; headless fights on Green Silo and Dark Warehouse with the row on and off; the page at
   640x480.
 
-**Way back.** Revert the PR (`git revert -m 1 <merge commit>`). The GRAPHICS entry goes away; the
+**Way back.** Revert the PR (merge commit 8b58c4a, PR #320: `git revert -m 1 8b58c4a`). The GRAPHICS entry goes away; the
 `ac_lighting` line in settings.toml and the stages' `lights.txt` are ignored by older builds. No save, online
 or rules change.
 ## 2026-12-07: Speed settings: 3D RESOLUTION, ANTI-ALIASING, FRAME RATE
