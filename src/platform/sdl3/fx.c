@@ -415,6 +415,15 @@ static float g_boost_ms[ACR_GEN1_MAX_FIGHTERS];   /* how long the boost has burn
 /* The blade's slash trail: the beam's last few spots, newest first. */
 #define FX_TRAIL 10
 static struct { int n; float t[FX_TRAIL]; float base[FX_TRAIL][3], end[FX_TRAIL][3]; } g_trail[ACR_GEN1_MAX_FIGHTERS];
+/* CONTRAILS: per fighter, the floor it last stood on, each nozzle's last puff (contrail). */
+#define CON_PTS 40
+static struct {
+    float ground;                 /* the floor it last stood on */
+    int on_ms;                    /* how long the line has been laid (fade in) */
+    int n[4];                     /* per nozzle: points, newest first */
+    float p[4][CON_PTS][3], age[4][CON_PTS];
+    uint8_t cut[4][CON_PTS];      /* 1: no line from this point to the older one */
+} g_con[ACR_GEN1_MAX_FIGHTERS];
 static uint8_t g_unit_down[ACR_GEN1_MAX_UNITS];   /* each unit's down counter last seen */
 static uint64_t g_last_ns;
 /* Parts spawned while this is set (fighter + 1) move with that AC, so its
@@ -462,6 +471,7 @@ void fx_reset(void) {
     memset(g_chip, 0, sizeof g_chip);
     memset(g_boosting, 0, sizeof g_boosting);
     memset(g_trail, 0, sizeof g_trail);
+    memset(g_con, 0, sizeof g_con);
     memset(g_ribbon, 0, sizeof g_ribbon);
     memset(g_iline, 0, sizeof g_iline);
     g_iseq_ok = 0;
@@ -918,6 +928,78 @@ static void missile_trail(int k, float dt, int smoke) {
     if (n) memcpy(t, p, sizeof g_seen[k].trail);
 }
 
+/* CONTRAILS (SETTINGS > GRAPHICS, 2026-12-07; docs/GRAPHICS.md): not on
+ * the disc. On stages with an open blue sky (demo_stage_blue_sky), an AC
+ * boosting in the air high and fast enough leaves thin white lines from its
+ * nozzles, like a plane's, that widen and fade. The owner's picture: only
+ * while the boosters run, above a height and a speed. */
+static int g_contrails;
+void fx_set_contrails(int on) { g_contrails = on; }
+#define CONTRAIL_HEIGHT 400.0f    /* above where the AC last stood: about two thirds of an AC's height */
+#define CONTRAIL_SPEED  40.0f     /* world units a tick (about 880 a second): an air boost flies 50-60 */
+#define CONTRAIL_GAP    40.0f     /* a new point every 40 units of flight */
+#define CONTRAIL_LIFE   1400.0f   /* ms a point lasts: the line is about 1.4 s of flight long */
+static void contrail(const acr_gen1_battle *b, int k, float dt, int on) {
+    float feet[3];
+    ac_feet(b, k, feet);
+    const acr_gen1_ac *ac = &b->f[k].ac;
+    if (ac->state != ACR_GEN1_AIR) g_con[k].ground = feet[1];
+    /* world units a tick, any direction (the fight's own velocity) */
+    const float speed = sqrtf((float)ac->vx * (float)ac->vx + (float)ac->vy * (float)ac->vy + (float)ac->vz * (float)ac->vz) / 64.0f;
+    for (int q = 0; q < 4; ++q) {   /* age the line; old points drop off */
+        for (int i = 0; i < g_con[k].n[q]; ++i) g_con[k].age[q][i] += dt;
+        while (g_con[k].n[q] && g_con[k].age[q][g_con[k].n[q] - 1] > CONTRAIL_LIFE) --g_con[k].n[q];
+    }
+    const int want = g_contrails && on && g_ap_ok && ac->state == ACR_GEN1_AIR &&
+                     feet[1] - g_con[k].ground >= CONTRAIL_HEIGHT && speed >= CONTRAIL_SPEED;
+    if (!want) { g_con[k].on_ms = 0; return; }
+    fx_rig r;
+    rig_of(b, k, &r);
+    const int nn = r.nozzles < 4 ? r.nozzles : 4;
+    for (int q = 0; q < nn; ++q) {
+        const float *p = r.nozzle[q];
+        int *n = &g_con[k].n[q];
+        const int fresh = !g_con[k].on_ms || !*n;
+        if (!fresh) {
+            const float *t = g_con[k].p[q][0];
+            const float dx = p[0] - t[0], dy = p[1] - t[1], dz = p[2] - t[2];
+            if (dx * dx + dy * dy + dz * dz < CONTRAIL_GAP * CONTRAIL_GAP) continue;
+        }
+        if (*n == CON_PTS) --*n;
+        memmove(g_con[k].p[q][1], g_con[k].p[q][0], sizeof g_con[k].p[q][0] * (size_t)*n);
+        memmove(&g_con[k].age[q][1], &g_con[k].age[q][0], sizeof g_con[k].age[q][0] * (size_t)*n);
+        memmove(&g_con[k].cut[q][1], &g_con[k].cut[q][0], sizeof g_con[k].cut[q][0] * (size_t)*n);
+        memcpy(g_con[k].p[q][0], p, sizeof g_con[k].p[q][0]);
+        g_con[k].age[q][0] = 0.0f;
+        g_con[k].cut[q][0] = 0;
+        if (fresh && *n) g_con[k].cut[q][0] = 1;   /* a new line: not joined to the last one */
+        ++*n;
+    }
+    g_con[k].on_ms += (int)dt + 1;
+}
+static void streak(const float tail[3], const float head[3], float width, const float eye[3],
+                   int sheet, rect r, uint8_t cr, uint8_t cg, uint8_t cb, uint8_t ca);
+/* The lines, as thin white ribbons that widen and fade with age, added
+ * faintly so they whiten the sky behind them. */
+static void draw_contrails(const float eye[3]) {
+    for (int k = 0; k < ACR_GEN1_MAX_FIGHTERS; ++k)
+        for (int q = 0; q < 4; ++q)
+            for (int i = 0; i + 1 < g_con[k].n[q]; ++i) {
+                if (g_con[k].cut[q][i]) continue;
+                const float age = g_con[k].age[q][i + 1];
+                const float fade = 1.0f - age / CONTRAIL_LIFE;
+                if (fade <= 0.0f) continue;
+                /* condensing: nothing at the nozzle, full a tenth of a second
+                 * back, so the line forms behind the AC, not on it */
+                const float form = SDL_clamp((g_con[k].age[q][i] - 20.0f) / 100.0f, 0.0f, 1.0f);
+                const uint8_t c = (uint8_t)(120.0f * fade * form);
+                if (!c) continue;
+                static const rect k_mid = { 160, 20, 32, 24 };   /* the capsule's straight middle: no round ends */
+                streak(g_con[k].p[q][i + 1], g_con[k].p[q][i], 30.0f + age * 0.035f, eye, SH_SHOTS, k_mid, c, c,
+                       (uint8_t)SDL_min(255, c + 6), 255);
+            }
+}
+
 void fx_update(const acr_gen1_battle *b, uint64_t now_ns) {
     float dt = g_last_ns ? (float)(now_ns - g_last_ns) / 1e6f : 0.0f;
     if (dt > 100.0f) dt = 100.0f;
@@ -1289,6 +1371,7 @@ void fx_update(const acr_gen1_battle *b, uint64_t now_ns) {
             }
             g_boost_ms[k] = on ? (g_boosting[k] ? g_boost_ms[k] + dt : 0.0f) : 0.0f;
             g_boosting[k] = (uint8_t)on;
+            contrail(b, k, dt, on);   /* GRAPHICS > CONTRAILS */
         }
         {   /* the beam follows the arm: lit on the slash, out once it drops */
             const int ms = b->f[k].swing;
@@ -2495,6 +2578,7 @@ void fx_draw(const acr_gen1_battle *b, const float eye[3], const float fwd[3]) {
         flush_tex(g_tc[g_atlas[35].tex].tex, B_ADD);
     }
 
+    draw_contrails(eye);   /* GRAPHICS > CONTRAILS (same sheet and blend as the beam below) */
     /* The blade: a light beam out of the hand along the forearm, its core
      * white, with a fading sheet over the last ~0.1 s of the slash. */
     for (int k = 0; k < acr_gen1_battle_fighters(b); ++k) {

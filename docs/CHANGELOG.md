@@ -2,6 +2,22 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-07: CONTRAILS (preview)
+
+**Why.** Owner: on blue-sky stages, flying could leave a trail like a plane's, only while the boosters run,
+maybe above a height and speed.
+
+**Now.**
+- SYSTEM > SETTINGS > GRAPHICS gains CONTRAILS: OFF (standard) / ON. settings.toml `contrails`.
+- `fx.{h,c}`: `fx_set_contrails`, `contrail`, `draw_contrails`; `demo_stage.{h,c}`: `demo_stage_blue_sky`;
+  `main.c` passes the row (blue-sky stages only). Rules and numbers: docs/GRAPHICS.md "CONTRAILS".
+- Testing aids (`main.c`): `ACR_HOLD`'s boost and fire count from the first frame (no let-go needed);
+  `ACR_HOLD_MOVE_AT=ms` holds move / turn / strafe back until then; `ACR_CAM_AT="x,y,z"` a still camera
+  that watches the AC.
+- Checked: ctest 49/49; headless Ocean Platform, row on and off, still camera and chase camera.
+
+**Way back.** Revert the PR (`git revert -m 1 <merge commit>`). The row goes away; older builds ignore the
+`contrails` line in settings.toml. No save, online or rules change.
 ## 2026-12-07: GLOW on laser bolts and blades
 
 **Why.** Owner: can beams and lasers glow too. GLOW put one halo at an energy shot's head only, and none on
@@ -12,7 +28,7 @@ halos down each ENERGY streak (laser rifles, beam cannons), fading toward the ta
 in the blade's colour, steady through the beam's strobe. docs/GRAPHICS.md has the sizes.
 Checked: ctest 49/49; headless WG-XFwPPk shots and a blade swing, GLOW off and on.
 
-**Way back.** Revert the PR (`git revert -m 1 <merge commit>`). No save, online or rules change.
+**Way back.** Revert the PR (merge commit a310cf3, PR #327: `git revert -m 1 a310cf3`). No save, online or rules change.
 ## 2026-12-07: XCL-01's and XXL-D0's boosters sit where the disc puts them
 
 **Why.** Owner: on XCL-01 the booster sat too high, inside the core. ACR drew every booster from the XCA-00 sets'
