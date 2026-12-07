@@ -65,7 +65,7 @@ int main(int argc, char **argv) {
             fprintf(stderr, "acr-import: %s\n", err);
             rc = 1;
         } else {
-            printf("Armored Core 2 (split files): %u part models and the test AC are in %s/gen2/ac2.\n",
+            printf("Armored Core 2 (split files): %u part models, the test AC and the Gen 2 AI opponents are in %s/gen2/ac2.\n",
                    (unsigned)parts, out_dir);
         }
     } else if (!acr_import_disc(argv[1], out_dir, &stats, err, sizeof err)) {
@@ -93,7 +93,7 @@ int main(int argc, char **argv) {
             printf("That was Armored Core (AC1): its Raven ranking (%u Ravens) is in %s/ac1.\n",
                    (unsigned)stats.ac1_ravens, out_dir);
         if (stats.ac2_parts)
-            printf("That was Armored Core 2: %u part models and the test AC are in %s/gen2/ac2.\n",
+            printf("That was Armored Core 2: %u part models, the test AC and the Gen 2 AI opponents are in %s/gen2/ac2.\n",
                    (unsigned)stats.ac2_parts, out_dir);
         if (stats.opponents)
             printf("Wrote %u arena opponents in %s/arena.\n", (unsigned)stats.opponents, out_dir);

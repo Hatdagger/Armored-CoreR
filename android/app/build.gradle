@@ -6,6 +6,10 @@ plugins {
 // side (SDLActivity and friends) goes into the APK. Pass -PsdlDir=PATH.
 def sdlDir = project.findProperty('sdlDir') ?: System.getenv('SDL_DIR')
 if (!sdlDir) throw new GradleException('Pass -PsdlDir=<SDL source folder> (SDL release-3.2.30)')
+// [Gen2] -Pgen2: the Gen 2 test app (docs/GEN2-GATE.md). CMake's ACR_GEN2 is
+// on, and it is a separate app ("ACR Gen 2", its own package) that installs
+// beside the normal one and updates from its own release.
+def gen2 = project.hasProperty('gen2')
 
 android {
     namespace = 'io.github.hatdagger.armoredcorer'
@@ -13,7 +17,8 @@ android {
     if (System.getenv('ACR_NDK_VERSION')) ndkVersion System.getenv('ACR_NDK_VERSION')
 
     defaultConfig {
-        applicationId 'io.github.hatdagger.armoredcorer'
+        applicationId gen2 ? 'io.github.hatdagger.armoredcorer.gen2' : 'io.github.hatdagger.armoredcorer'
+        resValue 'string', 'app_name', gen2 ? 'ACR Gen 2' : 'Armored-CoreR'
         minSdk 21
         targetSdk 35
         // each GitHub build counts up, so a new APK installs over the old one
@@ -22,7 +27,8 @@ android {
         versionName "0.1-test.${System.getenv('GITHUB_RUN_NUMBER') ?: '1'} ${(System.getenv('GITHUB_SHA') ?: 'local').take(7)}"
         externalNativeBuild {
             cmake {
-                arguments '-DACR_BUILD_GAME=ON', "-DFETCHCONTENT_SOURCE_DIR_SDL3=${sdlDir}", '-DANDROID_STL=c++_static'
+                arguments '-DACR_BUILD_GAME=ON', "-DFETCHCONTENT_SOURCE_DIR_SDL3=${sdlDir}", '-DANDROID_STL=c++_static',
+                          "-DACR_GEN2=${gen2 ? 'ON' : 'OFF'}"
                 targets 'armored-corer'
             }
         }

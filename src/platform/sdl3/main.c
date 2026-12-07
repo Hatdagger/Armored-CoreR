@@ -58,6 +58,7 @@
 #include "gen2_ac.h"
 #include "acr_gen2_link.h"
 #include "acr_gen2_body.h"
+#include "acr_gen2_acfile.h"
 #include "../../model/acr_aim.h"
 #include "garage.h"
 #include "rogue.h"
@@ -874,25 +875,70 @@ static int g_rogue_fight;   /* (defined below) */
 #ifndef ACR_GEN2
 #define ACR_GEN2 0   /* release gate (CMake ACR_GEN2): Gen 2 test content hidden */
 #endif
-#define GEN2_ON() (ACR_GEN2 && (g_gen2_on ^ (g_settings.gen2_test != 0)) && !g_rogue_fight)
+/* [Gen2] GARAGE > GEN 2 TEST (Gen 2 test menu, docs/GEN2-GATE.md): AC TEST
+ * with the Gen 2 test AC on whatever SETTINGS > TEST OPPONENT says, flown by
+ * the AI. g_gen2_menu_ai: the AI was switched on by it (off again after). */
+static int g_gen2_menu, g_gen2_menu_ai;
+#define GEN2_ON() (ACR_GEN2 && (g_gen2_menu || (g_gen2_on ^ (g_settings.gen2_test != 0))) && !g_rogue_fight)
 /* Gen 2 movement (acr_gen2_link.h): while the Gen 2 test AC is on, the
  * opponent moves by Armored Core 2's rules, 60 frames a second, whatever
  * the step rate; Gen 1 still runs its hits, AP and AI. */
 static acr_gen2_link g_gen2_link;
 static int g_gen2_link_ok, g_gen2_link_live, g_gen2_ob;
+/* [Gen2] The opponent's AC2 build (roadmap step 2): its parts' numbers from
+ * the import's build.toml (acr_gen2_acfile.h). Without one (an import from
+ * before step 2) the test AC's built-in numbers stand in. */
+static acr_gen2_acfile g_gen2_file;
+static int g_gen2_file_ok;
 
 static void gen2_link_ready(void) {
     if (g_gen2_link_ok) return;
     acr_gen2_gait gait = acr_gen2_test_gait;
-    if (g_gen2 || (g_gen2 = gen2_ac_load(g_import_dir)) != NULL) gen2_ac_gait(g_gen2, &gait);
-    acr_gen2_link_init(&g_gen2_link, &acr_gen2_tuning_ac2, &acr_gen2_test_build, &gait);
+    g_gen2_file_ok = 0;
+    if ((g_gen2 = gen2_ac_load(g_import_dir)) != NULL) {
+        gen2_ac_gait(g_gen2, &gait);
+        g_gen2_file_ok = acr_gen2_acfile_parse(gen2_ac_build_text(g_gen2), &g_gen2_file);
+    }
+    acr_gen2_link_init(&g_gen2_link, &acr_gen2_tuning_ac2, g_gen2_file_ok ? &g_gen2_file.build : &acr_gen2_test_build,
+                       &gait);
+    if (g_gen2_file_ok)
+        SDL_Log("gen 2: opponent %s: %d weight, %.0f km/h ground boost, %d energy", g_gen2_file.name,
+                (int)g_gen2_link.stats.weight, (double)(g_gen2_link.stats.dash_maxspd * 216.0f), (int)g_gen2_link.stats.boost_max);
     g_gen2_link_ok = 1;
 }
 
-/* [Gen 2] The test AC's own AP, defence, stability and heat (acr_gen2_body.h). */
+/* [Gen2] GEN 2 TEST's opponent: SETTINGS > TEST OPPONENT > GEN 2 OPPONENT,
+ * from the ACs the import assembled. Read afresh at each test fight. */
+static void gen2_pick_opponent(void) {
+    gen2_roster_load(g_import_dir);
+    gen2_roster_select(g_settings.gen2_opponent);
+    g_gen2 = gen2_ac_load(g_import_dir);
+    g_gen2_link_ok = 0;
+    g_gen2_link.synced = 0;
+}
+
+/* [Gen2] The Gen 2 opponent fights with its own build's weapon: its AC2
+ * right-arm gun, which acr-import wrote as a Gen 1 hand part. It carries
+ * nothing Gen 1 (no Gen 1 blade or back units). An import from before
+ * step 2 keeps the copied Gen 1 parts. */
+static void gen2_opponent_parts(const char *dir, int p[SLOT_COUNT]) {
+    if (!GEN2_ON()) return;
+    gen2_link_ready();
+    if (!g_gen2_file_ok || g_gen2_file.hand_part < 0) return;
+    acr_gen1_weapon w_;
+    fx_look lk_;
+    if (!demo_part_weapon(dir, "hand", g_gen2_file.hand_part, &w_, &lk_)) {
+        SDL_Log("gen 2: no hand part %d for %s (re-import the Armored Core 2 disc)", g_gen2_file.hand_part, g_gen2_file.name);
+        return;
+    }
+    p[SLOT_HAND] = g_gen2_file.hand_part;
+    p[SLOT_BLADE] = p[SLOT_BACK_L] = p[SLOT_BACK_R] = 255;
+}
+
+/* [Gen 2] The opponent's own AP, defence, stability and heat (acr_gen2_body.h). */
 static void gen2_fit_body(acr_gen1_fighter *f) {
     gen2_link_ready();
-    acr_gen2_armour a = acr_gen2_test_armour;
+    acr_gen2_armour a = g_gen2_file_ok ? g_gen2_file.armour : acr_gen2_test_armour;
     a.total_weight = g_gen2_link.stats.weight;
     acr_gen2_body body;
     acr_gen2_body_compute(&a, &body);
@@ -4319,6 +4365,7 @@ int main(int argc, char **argv) {
                 next_part(dir, pp[cycle_who], cycle_slot, &ac_data[cycle_who]);
                 if (!two_players) {
                     memcpy(parts2, parts, sizeof parts2);
+                    gen2_opponent_parts(dir, parts2);   /* [Gen2] its own AC2 weapon */
                     demo_load(dir, parts2, &ac_data[1], err, sizeof err);
                 }
                 set_rate(&clock, def, g_tick_rate);
@@ -4407,13 +4454,18 @@ int main(int argc, char **argv) {
             hangar_parts(parts);
             demo_load(dir, parts, &ac_data[0], err, sizeof err);
             memcpy(parts2, parts, sizeof parts2);
+            gen2_opponent_parts(dir, parts2);   /* [Gen2] its own AC2 weapon */
             demo_load(dir, parts2, &ac_data[1], err, sizeof err);
             set_rate(&clock, def, g_tick_rate);
             set_rate(&clock, def2, g_tick_rate);
             SETUP_FIGHTERS();
             prevs[0] = *P; prevs[1] = *T;
         }
-        if (to_garage) { mode = 0; gui.screen = 0; }
+        if (to_garage) {
+            mode = 0; gui.screen = 0;
+            if (g_gen2_menu_ai) g_ai_mode = 0;   /* [Gen2] leaving GEN 2 TEST: AC TEST as the settings say again */
+            g_gen2_menu = g_gen2_menu_ai = 0;
+        }
         gdata.have_pad = pads[0] != NULL || pads[1] != NULL;
         /* ---- Rogue Arena (rogue.c): its screens, its fights ---- */
         /* Split screen co-op: player 2 (their own save's AC) joins as fighter
@@ -5511,6 +5563,7 @@ int main(int argc, char **argv) {
             }
             if (gcmd == GC_CONTROLS) { controls_open(&cui); mode = MODE_CONTROLS; }
             if (gcmd == GC_VIDEO || gcmd == GC_AUDIO || gcmd == GC_AI || gcmd == GC_GRAPHICS) {
+                if (ACR_GEN2 && gcmd == GC_AI) gen2_roster_load(dir);   /* [Gen2] GEN 2 OPPONENT's names */
                 settings_open(&sui, gcmd == GC_GRAPHICS ? SETTINGS_PAGE_GRAPHICS : gcmd == GC_AI ? SETTINGS_PAGE_AI : gcmd == GC_AUDIO);
                 mode = MODE_SETTINGS;
             }
@@ -5519,6 +5572,22 @@ int main(int argc, char **argv) {
             if (gcmd == GC_REIMPORT) { disc_pick_open(window); g_reimport_picking = 1; }
             if (gcmd == GC_EMBLEM_PICK) { disc_pick_open(window); g_emblem_picking = 1; }
             if (gcmd == GC_QUIT) running = 0;
+            if (gcmd == GC_GEN2_TEST || gcmd == GC_TEST) {   /* [Gen2] a new test fight: the last GEN 2 TEST's AI goes */
+                if (g_gen2_menu_ai) g_ai_mode = 0;
+                g_gen2_menu = g_gen2_menu_ai = 0;
+            }
+            if (gcmd == GC_GEN2_TEST) {   /* [Gen2] GEN 2 TEST: AC TEST below, Gen 2 test AC forced on, AI flown */
+                char p_[1200];
+                SDL_snprintf(p_, sizeof p_, "%s/gen2/ac2/test-ac/ac.glb", dir);
+                if (!ACR_GEN2 || !SDL_GetPathInfo(p_, NULL)) {
+                    garage_say(&gui, "NO GEN 2 DATA: IMPORT THE ARMORED CORE 2 DISC (SYSTEM > RE-IMPORT DISC).");
+                    gcmd = GC_NONE;
+                } else {
+                    g_gen2_menu = 1;
+                    if (!g_ai_mode) { g_ai_mode = ACR_GEN1_AI_BALANCED; g_gen2_menu_ai = 1; }
+                    gcmd = GC_TEST;
+                }
+            }
             if (gcmd == GC_SPLIT || gcmd == GC_LAN || gcmd == GC_ONLINE || gcmd == GC_NETWORK || gcmd == GC_TEST)
                 memset(g_fight_emblem, 0, sizeof g_fight_emblem);   /* only the Arena's / Rogue Arena's opponents wear one */
             if (gcmd == GC_SPLIT) {
@@ -5627,7 +5696,9 @@ int main(int argc, char **argv) {
                 /* [Gen 2] TEST OPPONENT: GEN 2 TEST AC, AI: the computer pilot flies it
                  * (else AC TEST's target stands still until BACK+UP / F4). */
                 if (ACR_GEN2 && g_settings.gen2_test == 2 && !g_ai_mode) g_ai_mode = ACR_GEN1_AI_BALANCED;
+                if (ACR_GEN2) gen2_pick_opponent();   /* [Gen2] SETTINGS > TEST OPPONENT > GEN 2 OPPONENT */
                 memcpy(parts2, parts, sizeof parts2);
+                gen2_opponent_parts(dir, parts2);     /* [Gen2] its own AC2 weapon */
                 demo_load(dir, parts2, &ac_data[1], err, sizeof err);
                 set_rate(&clock, def, g_tick_rate);
                 set_rate(&clock, def2, g_tick_rate);
@@ -7845,7 +7916,8 @@ int main(int argc, char **argv) {
             if (fps_now - fps_t0 >= 1000000000ull) { fps_shown = fps_frames; fps_frames = 0; fps_t0 = fps_now; }
             char st[96], ln[160];
             gen2_ac_status(g_gen2, st, sizeof st);
-            SDL_snprintf(ln, sizeof ln, "GEN2 %s  ST %d  %.0f KM/H  FPS %d", st, g_gen2_link_live ? g_gen2_link.ac.state : -1,
+            SDL_snprintf(ln, sizeof ln, "GEN2 %s  %s  ST %d  %.0f KM/H  FPS %d", gen2_roster_name(gen2_roster_selected()), st,
+                         g_gen2_link_live ? g_gen2_link.ac.state : -1,
                          g_gen2_link_live ? (double)acr_gen2_link_kmh(&g_gen2_link) : 0.0, fps_shown);
             acr_hud_rect(12, g_vh - 22, g_vw - 24, 12, 0, 0, 0, 160, 1);
             TEXT(16, g_vh - 20, ln);
@@ -7866,7 +7938,7 @@ int main(int argc, char **argv) {
             TEXT(20, 100, "BACK+LB (F2): TWO PLAYERS  BACK+R3 (F3): LANDING PAUSE GUESS/ANIMATION");
             TEXT(20, 112, "BACK+UP (F4): OPPONENT STILL / AI PRESETS  BACK+DOWN (F6): AI VS AI (WATCH)");
             if (ACR_GEN2) TEXT(20, 148, !GEN2_ON() ? "BACK+L3 (F10) OR SETTINGS > TEST OPPONENT: GEN 2 TEST AC"
-                          : g_gen2 ? "BACK+L3 (F10): GEN 2 TEST AC ON (AC2 MOVEMENT, AP, HITS AND HEAT)"
+                          : g_gen2 ? "BACK+L3 (F10): GEN 2 AC ON (AC2 MOVEMENT, ENERGY, AP, HITS, HEAT AND WEAPON)"
                                    : "BACK+L3 (F10): NO GEN 2 TEST AC MODEL (RE-IMPORT AN ARMORED CORE 2 DISC)");
             if (GEN2_ON() && g_gen2_link_live) {
                 char line[96];

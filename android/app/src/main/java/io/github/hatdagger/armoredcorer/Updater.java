@@ -33,6 +33,10 @@ import java.net.URL;
 public final class Updater {
     static final String BASE =
         "https://github.com/Hatdagger/Armored-CoreR/releases/download/android-latest/";
+    /* [Gen2] The Gen 2 test app (package ...armoredcorer.gen2, built with
+     * -Pgen2, docs/GEN2-GATE.md) is not published on any release until the
+     * owner says so: it never updates itself, and never into the normal app. */
+    static boolean gen2(Activity a) { return a.getPackageName().endsWith(".gen2"); }
     static final String ACTION = "io.github.hatdagger.armoredcorer.INSTALL_RESULT";
 
     /* keep in step with UPDATE_* in update.h */
@@ -75,6 +79,7 @@ public final class Updater {
     /** Reads version.txt from the release. */
     public static void check(final Activity a) {
         if (busy()) return;
+        if (gen2(a)) { fail("ACR Gen 2 is a private test build: install a newer one from GitHub Actions."); return; }
         state = CHECKING;
         message = "";
         new Thread(new Runnable() {
