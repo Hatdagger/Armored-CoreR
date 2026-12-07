@@ -47,7 +47,17 @@ runner and unit behaviours as the disc missions (`RUNNER.md`). Code: `src/gen1/a
   fly as fighters 1-3 (full ACs: their own parts, paint, energy and AI), no emblem, and "destroy all" needs them
   down too. A mission with a squad is flown alone for now (split screen co-op puts player 2 on fighter 1).
   `enemy_damage` / `enemy_impact` don't apply to them; `squad_ap = 50` / `squad_damage = 50` set their AP and
-  their weapons' attack as a percent of their builds' (default 100). You take half damage, as in every mission.
+  their weapons' attack as a percent of their builds' (default 100). You take half damage, as in every mission;
+  the squad take your hits whole (until 2026-12-07 the mission half damage halved them too).
+- `intro = "squad"` (needs a squad): before you get the controls, a 10 s intro on the fight intro's clock: the
+  squad ground boosts in, in formation, from 4,900 back along a line across their facing (camera ahead and off to
+  one flank, the mission's name low on screen); a low shot as they brake on their spots (an ENEMY SQUAD plate with
+  "AC / PILOT" names); then your AC drops from 2,600 up onto your start (camera low in front, looking up). A skips
+  (everyone put on their spots); READY / GO then as in the arena. `src/platform/sdl3/mission_intro.c`, made up.
+- `fog = [start, end]`: the mission's own haze, world units from the eye, in the map's sky colour, in place of the
+  map's (map 15's backdrop alone: 18,000 to 39,000). For hiding what is past the fence; 500 <= start < end.
+- `dust = true`: sand blowing low over the ground around you (soft clouds drifting on one wind, thicker far out;
+  `fx.c` `wind_dust`). For flat open maps. Made up, not the disc's.
 - `fence = 22000`: on a map with no edge walls, units and ACs (yours and the squad's) are kept within that many
   units of the map's middle on x and z (put back on the edge, their speed that way stopped). The radar shows it the
   arenas' way: the edge as the red limit line, a yellow line 2,000 inside it (owner: "the map doesn't show the
@@ -128,4 +138,14 @@ were. The guns themselves should still be present but darker and not move".
 - Owner's first play: "salvage squad is too strong. reduce their health by half and damage to half. I couldn't
   defeat any of them." Now `squad_ap = 50`, `squad_damage = 50` (each AC 4,227 AP instead of 8,455; every weapon's
   attack halved, then your mission half damage on top).
+- Owner, next play: "I don't think they're taking damage." They were, at a quarter: the missions' half damage
+  (meant for you, the disc's rule) halved your hits on them too, on top of their half AP. Now hits on team-1 ACs
+  are whole: a WG-RF/5 hit takes 120 AP off M45 (was 60), about 35 hits each. The blade goes through the same
+  damage step.
+- Owner: "Let's get the sky box fixed too and add a dust and fog effect so the far out space beyond the perimeter
+  [is] better hidden." Mission maps have no sky in the import (the screen stayed dark navy). Map 15 now has our
+  backdrop like the arenas (`demo_stage.c` `k_backdrops`, made up): dusty blue overhead into a sand-coloured
+  haze, thin cloud. C2 adds `fog = [7000, 28000]` and `dust = true`. The far floor's tile pattern is handled for
+  every map in its own change (PR 363); this fog sits on top of it.
+- Owner asked for an intro: `intro = "squad"` (above).
 - Not checked: a real screen and controller, and a full win by hand.

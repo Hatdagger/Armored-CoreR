@@ -83,6 +83,22 @@ int acr_gen1_custom_parse(const char *text, size_t len, acr_gen1_custom *c, char
                 else if (!strcmp(key, "map")) c->map = (int16_t)strtol(p, NULL, 10);
                 else if (!strcmp(key, "start")) c->start = (uint8_t)strtol(p, NULL, 10);
                 else if (!strcmp(key, "fence")) { long v = strtol(p, NULL, 10); c->fence = v < 0 ? 0 : v > 60000 ? 60000 : (int32_t)v; }
+                else if (!strcmp(key, "intro")) {
+                    char w[16];
+                    read_string(p, le, w, sizeof w);
+                    if (strcmp(w, "squad")) { say_err(err, err_size, "intro must be \"squad\"", w); return 0; }
+                    c->squad_intro = 1;
+                }
+                else if (!strcmp(key, "fog")) {   /* fog = [start, end], world units from the eye */
+                    char *q;
+                    if (*p == '[') ++p;
+                    const long a = strtol(p, &q, 10);
+                    while (q < le && (*q == ',' || *q == ' ')) ++q;
+                    const long z = strtol(q, NULL, 10);
+                    if (a < 500 || z <= a || z > 200000) { say_err(err, err_size, "fog needs [start, end], 500 <= start < end", ""); return 0; }
+                    c->fog_start = (int32_t)a; c->fog_end = (int32_t)z;
+                }
+                else if (!strcmp(key, "dust")) c->dust = !strncmp(p, "true", 4);
                 else if (!strcmp(key, "squad_ap") || !strcmp(key, "squad_damage")) {
                     long v = strtol(p, NULL, 10);
                     v = v < 1 ? 1 : v > 200 ? 200 : v;
@@ -310,6 +326,9 @@ void acr_gen1_custom_info(const acr_gen1_custom *c, acr_gen1_mission_info *m) {
     m->offered[0] = m->offered[1] = -1;
     m->playable = 1;
     m->custom = 1;
+    m->fog_start = c->fog_start;
+    m->fog_end = c->fog_end;
+    m->dust = c->dust;
     m->time_ms = (int32_t)((int64_t)c->time_ticks * 1000 / ACR_GEN1_CUSTOM_TICKS_PER_S);
     m->pages = c->pages;
     for (int k = 0; k < c->pages; ++k) memcpy(m->page[k], c->page[k], sizeof m->page[k]);
@@ -347,6 +366,7 @@ void acr_gen1_custom_squad(const acr_gen1_custom *c, acr_gen1_mission_info *m) {
     }
     m->squad_options = (uint16_t)(r[10] | r[11] << 8);
     m->squad_ap_pct = c->squad_ap;
+    m->squad_intro = c->squad_intro;
     m->squad_damage_pct = c->squad_damage;
     for (int k = 0; k < 4; ++k)
         for (int j = 0; j < 3; ++j) m->squad_colours[k][j] = c->have_paint ? c->squad_paint[k * 3 + j] : 32;

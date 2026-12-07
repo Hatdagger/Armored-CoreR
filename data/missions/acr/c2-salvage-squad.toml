@@ -54,6 +54,13 @@ squad_damage = 50
 # units would be kept within 22,000 of the middle. The squad are ACs, not
 # units: they keep after you rather than wander.
 fence     = 22000
+fog       = [7000, 28000]   # desert haze: the open sand past the fence fades out
+dust      = true            # sand blowing over the ground
+
+# The intro (owner, 2026-12-07): "the 3 units ground boosting into the map in
+# a formation then switch to the player dropping in to the desert before
+# taking control". GRAPHICS > FIGHT INTRO off, or A, skips it.
+intro     = "squad"
 
 win       = "destroy all"
 

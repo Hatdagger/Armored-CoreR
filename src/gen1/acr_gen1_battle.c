@@ -631,8 +631,9 @@ static void damage_by(acr_gen1_battle *b, int target, int attacker, uint16_t att
         if (t->ap <= 0) return;
         int32_t hit = acr_gen1_hit_ap(attack, energy ? t->energy_factor : t->shell_factor);
         if (t->gen2) hit = hit * t->gen2_damage_pct / 100;  /* [Gen 2] AC2's rate (0x13FD00) */
-        if (acr_gen1_mission_half_damage(b)) {
-            /* Missions: AP in quarters, the hit x 2 off it (VS: x 4), so
+        if (acr_gen1_mission_half_damage(b) && t->team == 0) {
+            /* Missions (the player's side only: a squad AC on team 1
+             * takes the VS hit, scaled by its own AP setting instead): AP in quarters, the hit x 2 off it (VS: x 4), so
              * half a VS hit; an odd one leaves two quarters for the next
              * (kept with the burn's, AP x 4 - carry). */
             t->burn_carry += 2 * hit;

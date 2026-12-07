@@ -2,6 +2,28 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-07: Squad ACs take full damage; map 15 sky; mission fog, dust and the squad intro
+
+**Why.** Owner on Salvage Squad: "I don't think they're taking damage. Let's get the sky box fixed too and add a
+dust and fog effect so the far out space beyond the perimeter [is] better hidden", and "can we have an intro for the
+stage focusing on the 3 units ground boosting into the map in a formation then switch to the player dropping in".
+
+**Now.**
+- `acr_gen1_battle.c` `damage_by`: the missions' half damage only applies to team-0 fighters (you, a partner).
+  Mission-file squad ACs (team 1) take hits whole; before, their 50% AP plus the halved hits made each take about
+  70 rifle hits.
+- `demo_stage.c` `k_backdrops`: map 15 (mission desert) gets our made-up backdrop (it had none: dark navy). That
+  also gives it the backdrop haze (fog 18,000 to 39,000) for every mission on map 15.
+- Mission-file keys `fog = [start, end]` (`missions_fog`, applied after the stage's fog in `main.c`) and
+  `dust = true` (`fx_set_wind_dust`, `fx.c` `wind_dust`). C2: fog 7,000 to 28,000, dust on.
+- Mission-file key `intro = "squad"`: `mission_intro.c/.h` (cameras, overlay), `main.c` (squad held on forward +
+  boost, player held out of sight then dropped, skip puts everyone on their spots, radio line and height marker
+  hidden during it). C2 uses it.
+
+**Way back.** `git revert -m 1 <this PR's merge commit>`. Smaller: remove `intro`, `fog` or `dust` from
+`data/missions/acr/c2-salvage-squad.toml`; drop the `15` row from `k_backdrops`; or drop `&& t->team == 0` in
+`damage_by` to halve hits on the squad again.
+
 ## 2026-12-07: Mission fence on the radar, and it holds the ACs too
 
 **Why.** Owner on Salvage Squad: "the map doesn't show the perimeter on radar". Map 15's desert has no boundary

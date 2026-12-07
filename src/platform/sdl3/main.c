@@ -77,6 +77,7 @@
 #include "ambience.h"
 #include "battle_hud.h"
 #include "fight_intro.h"
+#include "mission_intro.h"
 #include "hud_look.h"
 #include "battle_warn.h"
 #include "fx.h"
@@ -1227,6 +1228,16 @@ static int g_intro_arm;
 static struct { int on, white, in; uint32_t ticks, at; } g_mfade;
 static int g_intro_had[2];   /* this view's round started with the intro: READY eases the camera and fades the HUD in */
 static float g_intro_eye[2][3], g_intro_look[2][3];   /* where the intro's camera stood last (READY eases from there) */
+/* A mission file's squad intro (mission_intro.h) on the intro's clock: on,
+ * where each squad AC and the player end up, whether the player was let
+ * fall yet, and the intro's last moment (a skip respawns them all there). */
+static struct {
+    int on, squad, dropped;
+    uint16_t run;              /* the squad's facing on its run in */
+    acr_gen1_mission_spot stop[3], own;
+    float last_t;
+} g_mintro;
+#define MISSION_INTRO_RUN 4900   /* world units the squad covers boosting in (measured headless on map 15) */
 static int intro_wanted(void) { return g_settings.fight_intro && !SDL_getenv("ACR_NO_INTRO"); }
 static void intro_name(int k, const char *ac, const char *pilot) {
     if (k < 0 || k >= ACR_GEN1_MAX_FIGHTERS) return;
@@ -5249,6 +5260,37 @@ int main(int argc, char **argv) {
                         prevs[k] = battle.f[k].ac;
                     }
                     acr_gen1_battle_retarget(&battle);
+                    /* The squad intro (mission_intro.h): the squad starts a run back
+                     * along its facing and boosts in; the player waits out of sight. */
+                    g_mintro.on = 0;
+                    if (missions_squad_intro() && intro_wanted()) {
+                        g_mintro.on = 1; g_mintro.squad = squad_; g_mintro.dropped = 0; g_mintro.last_t = 0;
+                        g_mintro.own = (acr_gen1_mission_spot){ P->x / 64, P->y / 64, P->z / 64, P->yaw };
+                        /* The run comes in across their facing, from their left (map 15: not
+                         * through the tank behind them), the formation turned with it: they
+                         * arrive at their spots turned a quarter round the squad's middle,
+                         * and the AI turns them to you after. */
+                        const uint16_t f0_ = battle.f[1].ac.yaw;
+                        g_mintro.run = (uint16_t)((f0_ + 1024) & 4095);
+                        int64_t cx_ = 0, cz_ = 0;
+                        for (int k = 1; k <= squad_; ++k) { cx_ += battle.f[k].ac.x / 64; cz_ += battle.f[k].ac.z / 64; }
+                        cx_ /= squad_; cz_ /= squad_;
+                        const int32_t s0_ = acr_gen1_sin(f0_), c0_ = acr_gen1_cos(f0_), s1_ = acr_gen1_sin(g_mintro.run), c1_ = acr_gen1_cos(g_mintro.run);
+                        for (int k = 1; k <= squad_; ++k) {
+                            const acr_gen1_ac *a_ = &battle.f[k].ac;
+                            const int64_t dx_ = a_->x / 64 - cx_, dz_ = a_->z / 64 - cz_;
+                            const int64_t lr_ = (dx_ * c0_ - dz_ * s0_) / 4096, lf_ = (dx_ * s0_ + dz_ * c0_) / 4096;   /* right, forward */
+                            acr_gen1_mission_spot st_ = { (int32_t)(cx_ + (lr_ * c1_ + lf_ * s1_) / 4096), a_->y / 64,
+                                                          (int32_t)(cz_ + (-lr_ * s1_ + lf_ * c1_) / 4096), g_mintro.run };
+                            g_mintro.stop[k - 1] = st_;
+                            SDL_strlcpy(g_intro_ac[k], mf->name[k], sizeof g_intro_ac[k]);   /* "AC / PILOT" on the plate */
+                            st_.x -= (int32_t)((int64_t)MISSION_INTRO_RUN * s1_ / 4096);
+                            st_.z -= (int32_t)((int64_t)MISSION_INTRO_RUN * c1_ / 4096);
+                            spot_spawn(&battle.f[k].ac, &ac_data[k].def, &st_);
+                            prevs[k] = battle.f[k].ac;
+                        }
+                        live_ms = -MISSION_INTRO_MS;
+                    }
                     SDL_Log("missions: squad of %d enemy AC(s): %s, %s, %s", squad_, mf->name[1],
                             squad_ > 1 ? mf->name[2] : "-", squad_ > 2 ? mf->name[3] : "-");
                 }
@@ -7096,6 +7138,35 @@ int main(int argc, char **argv) {
                  * then does the wind-up and the lunge, the battle the hit. */
                 if (g_gen2_link_live && act[1].blade && !acr_gen2_link_blade_ready(&g_gen2_link)) act[1].blade = 0;
                 const uint16_t gen2_swing0_ = battle.f[1].swing;
+                /* A mission file's squad intro (mission_intro.h): the squad boosts in on
+                 * held inputs, the player is held out of sight, then let fall; at the
+                 * end (or a skip) everyone is put on their own spot. */
+                if (g_mintro.on) {
+                    if (!round_over && live_ms < 0) {
+                        const float t_ = (float)(live_ms + MISSION_INTRO_MS);
+                        g_mintro.last_t = t_;
+                        for (int k = 1; k <= g_mintro.squad && t_ < MISSION_INTRO_BOOST_MS; ++k) {
+                            in2[k].move = 1; in2[k].boost = 1;
+                        }
+                        if (t_ < MISSION_INTRO_DROP_MS) {   /* out of sight, far over its start */
+                            P->x = P->px = P->sx = g_mintro.own.x * 64;
+                            P->z = P->pz = P->sz = g_mintro.own.z * 64;
+                            P->y = P->py = P->sy = (g_mintro.own.y - 40000) * 64;
+                            P->vx = P->vy = P->vz = 0;
+                        } else if (!g_mintro.dropped) {
+                            acr_gen1_mission_spot up_ = g_mintro.own;
+                            up_.y -= MISSION_INTRO_DROP_HEIGHT;
+                            spot_spawn(P, def, &up_);
+                            g_mintro.dropped = 1;
+                        }
+                    } else {
+                        if (g_mintro.last_t < (float)MISSION_INTRO_MS - 200.0f) {   /* skipped: everyone on their spot */
+                            spot_spawn(P, def, &g_mintro.own);
+                            for (int k = 1; k <= g_mintro.squad; ++k) spot_spawn(&battle.f[k].ac, &ac_data[k].def, &g_mintro.stop[k - 1]);
+                        }
+                        g_mintro.on = 0;
+                    }
+                }
                 acr_gen1_battle_step(&battle, in2, act);
                 if (g_rank) ++g_rank_steps;
                 /* AC1 workbench: UNLIMITED EN for player 1, never while recorded */
@@ -7395,6 +7466,7 @@ int main(int argc, char **argv) {
                 fx_set_weapons(k, (const char (*)[24])ac_data[k].weapon_type, ac_data[k].weapons);
                 fx_set_looks(k, ac_data[k].look, ac_data[k].weapons);
             }
+            fx_set_wind_dust(g_stage_on && g_rogue_fight == 3 && missions_dust(), g_stage.horizon);   /* mission file dust = true */
             fx_update(&battle, SDL_GetTicksNS());
         }
         {   /* fight sounds: the same, heard from your own AC (player 1 on a shared screen) */
@@ -7588,7 +7660,35 @@ int main(int argc, char **argv) {
                 {
                     const int iv_ = view & 1;
                     const float lt_ = (float)live_ms + (!g_paused ? a * (float)battle.step_ms : 0.0f);
-                    if (!round_over && live_ms < 0) {
+                    if (!round_over && live_ms < 0 && g_mintro.on) {
+                        /* A mission file's squad intro (mission_intro.h). */
+                        mission_intro_scene ms_;
+                        SDL_zero(ms_);
+                        ms_.squad = g_mintro.squad;
+                        for (int k = 0; k < g_mintro.squad; ++k) {
+                            const acr_gen1_ac *q_ = &battle.f[1 + k].ac, *qp_ = &prevs[1 + k];
+                            ms_.ac[k][0] = (qp_->sx + (q_->sx - qp_->sx) * a) / 64.0f;
+                            ms_.ac[k][1] = -(qp_->sy + (q_->sy - qp_->sy) * a) / 64.0f;
+                            ms_.ac[k][2] = (qp_->sz + (q_->sz - qp_->sz) * a) / 64.0f;
+                            ms_.stop[0] += (float)g_mintro.stop[k].x / (float)g_mintro.squad;
+                            ms_.stop[1] += (float)-g_mintro.stop[k].y / (float)g_mintro.squad;
+                            ms_.stop[2] += (float)g_mintro.stop[k].z / (float)g_mintro.squad;
+                        }
+                        ms_.yaw = (float)g_mintro.run * (6.2831853f / 4096.0f);
+                        ms_.own[0] = px; ms_.own[1] = py; ms_.own[2] = pz;
+                        ms_.own_ground[0] = (float)g_mintro.own.x; ms_.own_ground[1] = (float)-g_mintro.own.y;
+                        ms_.own_ground[2] = (float)g_mintro.own.z;
+                        ms_.own_yaw = (float)g_mintro.own.facing * (6.2831853f / 4096.0f);
+                        mission_intro_camera(&ms_, lt_ + (float)MISSION_INTRO_MS, eye, look);
+                        if (g_stage_on) {
+                            int32_t fy_;
+                            if (acr_gen1_stage_floor(&g_stage.collision, (int32_t)eye[0], (int32_t)eye[2], (int32_t)-eye[1] + 2000, &fy_) &&
+                                eye[1] < (float)-fy_ + 60.0f)
+                                eye[1] = (float)-fy_ + 60.0f;   /* above the dunes */
+                        }
+                        for (int c = 0; c < 3; ++c) { g_intro_eye[iv_][c] = eye[c]; g_intro_look[iv_][c] = look[c]; sky_eye[c] = eye[c]; }
+                        g_intro_had[iv_] = 1;
+                    } else if (!round_over && live_ms < 0) {
                         fight_intro_scene sc_;
                         sc_.own[0] = px; sc_.own[1] = py; sc_.own[2] = pz;
                         sc_.own_yaw = yaw;
@@ -7691,6 +7791,7 @@ int main(int argc, char **argv) {
         }
         acr_fog fog = { 30000.0f, 60000.0f, 18, 22, 28 };
         if (g_stage_on) demo_stage_fog(&g_stage, &fog);   /* our backdrop's horizon haze */
+        if (g_stage_on && g_rogue_fight == 3) missions_fog(&fog.start, &fog.end);   /* our mission file's own (fog = [..]) */
         acr_render_view3d_scaled(vx, vy, vpw, ph, proj, viewm, &fog);   /* 3D RESOLUTION applies */
 
         /* the arena (its sky first, around the eye), or the open floor's grid and walls */
@@ -7840,7 +7941,8 @@ int main(int argc, char **argv) {
             int32_t fy;
             if (g_stage_on && acr_gen1_stage_floor(&g_stage.collision, (int32_t)px, (int32_t)pz, (int32_t)-py - 120, &fy))
                 ground = (float)-fy;
-            if (py > ground + 1.0f) line3(v3(px, ground, pz), v3(px, py, pz), 230, 160, 40);
+            if (py > ground + 1.0f && !(g_mintro.on && live_ms < 0))   /* (not over the squad intro's drop) */
+                line3(v3(px, ground, pz), v3(px, py, pz), 230, 160, 40);
         }
         flush_scene();
         if (g_stage_on) demo_stage_draw(&g_stage, 1);   /* see-through faces last */
@@ -8169,7 +8271,10 @@ int main(int argc, char **argv) {
             acr_hud_fade(1.0f);   /* (the intro's fade: not the words over it) */
             /* The round's start: READY while the controls are held, then GO;
              * before them, the intro's card, names and skip line. */
-            if (intro_now_) {
+            if (intro_now_ && g_mintro.on) {
+                const char *nm_[3] = { g_intro_ac[1], g_intro_ac[2], g_intro_ac[3] };
+                mission_intro_draw(g_vw, intro_t_ + (float)MISSION_INTRO_MS, missions_fly_name(), nm_, g_mintro.squad);
+            } else if (intro_now_) {
                 const int fo_ = tgi >= 0 && tgi < ACR_GEN1_MAX_FIGHTERS ? tgi : 1 - view;
                 const int ow_ = view >= 0 && view < ACR_GEN1_MAX_FIGHTERS ? view : 0;
                 fight_intro_card ic_;
@@ -8273,7 +8378,8 @@ int main(int argc, char **argv) {
                               g_ai_mode == AI_FROM_FILE ? "FROM FILE" : acr_gen1_ai_preset_name(g_ai_mode));
             battle_hud_text(full_w, g_hud_frame, 0, 160.0f - 2.0f * (float)SDL_strlen(who), 42, who, 0, 255, 200, 120);
         }
-        if ((g_rogue_fight == 3 || battle.mission.run.on) && !round_over && SDL_GetTicks() < g_radio_until) {   /* a mission's radio */
+        if ((g_rogue_fight == 3 || battle.mission.run.on) && !round_over && SDL_GetTicks() < g_radio_until &&
+            !(g_mintro.on && live_ms < 0)) {   /* a mission's radio (not over the squad intro's titles) */
             /* Long lines (the spec missions' radio) split at a space near the middle. */
             const size_t len_ = SDL_strlen(g_radio);
             if (len_ <= 72) battle_hud_text(full_w, g_hud_frame, 0, 160.0f - 2.0f * (float)len_, 196, g_radio, 0, 140, 230, 255);
