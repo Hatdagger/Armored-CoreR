@@ -5229,8 +5229,17 @@ int main(int argc, char **argv) {
                 if (solo_ && !g_split_coop) { battle.count = (uint8_t)(1 + squad_); battle.f[0].team = 0; }
                 SETUP_FIGHTERS();
                 if (squad_) {
+                    int sq_ap_ = 100, sq_dmg_ = 100;
+                    missions_squad_scale(&sq_ap_, &sq_dmg_);
                     for (int k = 1; k <= squad_; ++k) {
                         battle.f[k].team = 1;
+                        /* the mission file's toning down (owner, C2: "reduce their health by half and damage to half") */
+                        battle.f[k].ap = battle.f[k].ap_max = (int32_t)((int64_t)battle.f[k].ap_max * sq_ap_ / 100);
+                        if (battle.f[k].ap < 1) battle.f[k].ap = battle.f[k].ap_max = 1;
+                        for (int w_ = 0; w_ < battle.f[k].weapons; ++w_) {
+                            const int a_ = battle.f[k].weapon[w_].attack * sq_dmg_ / 100;
+                            battle.f[k].weapon[w_].attack = (uint16_t)(a_ < 1 ? 1 : a_ > 65535 ? 65535 : a_);
+                        }
                         int32_t at_[4];
                         if (missions_squad_spot(k - 1, at_))
                             spot_spawn(&battle.f[k].ac, &ac_data[k].def,

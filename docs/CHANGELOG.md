@@ -2,6 +2,18 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-07: Salvage Squad's ACs at half AP and half attack
+
+**Why.** Owner after playing C2: "salvage squad is too strong. reduce their health by half and damage to half. I
+couldn't defeat any of them."
+
+**Now.** New mission-file keys `squad_ap` / `squad_damage` (percent of the squad builds' AP and weapon attack,
+default 100; applied in `main.c`'s mission sortie to fighters 1-3). C2 uses 50 / 50. The player's mission half
+damage still applies on top.
+
+**Way back.** Set `squad_ap` / `squad_damage` back to 100 (or remove them) in `data/missions/acr/c2-salvage-squad.toml`,
+or `git revert -m 1 <this PR's merge commit>`.
+
 ## 2026-12-07: Keyboard and mouse controls (mouse aim, WASD strafe)
 
 **Why.** Owner: "lets add keyboard and mouse controls so I can test on pc", then "space should be boost, click for

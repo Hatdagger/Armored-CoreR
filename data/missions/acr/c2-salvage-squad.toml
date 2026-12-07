@@ -42,8 +42,13 @@ squad = ["M45", "TAURUA", 6, 2, 0, 0, -500, 2048, "BALANCED"]        # WG-RF/5 r
 squad = ["Seven Sisters", "MATARII", 3, 1, -2500, 0, -1500, 2048, "AGGRESSOR"]    # WG-MG500 machine gun, WM-S40/2 missiles
 squad = ["Red Star F", "FETUURA", 8, 4, 2500, 0, -1500, 2048, "SNIPER"]         # WG-HG512 hand gun, WM-MVG404 vertical missiles
 
-# (enemy_damage / enemy_impact scale disc units only; the squad are full ACs
-# and, as in every mission, you take half damage from them.)
+# Owner after playing (2026-12-07): "salvage squad is too strong. reduce
+# their health by half and damage to half. I couldn't defeat any of them."
+# Half their builds' AP and half their weapons' attack; on top of that, as in
+# every mission, you take half damage. (enemy_damage / enemy_impact are for
+# disc units only.)
+squad_ap     = 50
+squad_damage = 50
 
 # The desert has no edge walls (its floor runs 26,250 out each way): disc
 # units would be kept within 22,000 of the middle. The squad are ACs, not

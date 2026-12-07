@@ -74,6 +74,7 @@ typedef struct acr_gen1_custom {
     uint8_t  squad_card[13];
     uint8_t  squad_paint[12];
     uint8_t  have_card, have_paint;
+    uint8_t  squad_ap, squad_damage;         /* `squad_ap` / `squad_damage`: percent of the build's AP and attack (default 100) */
     uint8_t  squad;
     acr_gen1_custom_member member[ACR_GEN1_MISSION_SQUAD];
     uint8_t  pages;

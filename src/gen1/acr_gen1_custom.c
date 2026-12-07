@@ -54,6 +54,7 @@ int acr_gen1_custom_parse(const char *text, size_t len, acr_gen1_custom *c, char
     c->map = -1;
     c->add_from = -1;
     c->enemy_damage = c->enemy_impact = 100;
+    c->squad_ap = c->squad_damage = 100;
     if (err && err_size) err[0] = 0;
     const char *e = text + len;
     while (e > text && e[-1] == 0) --e;   /* built-in texts end in a 0 */
@@ -82,6 +83,12 @@ int acr_gen1_custom_parse(const char *text, size_t len, acr_gen1_custom *c, char
                 else if (!strcmp(key, "map")) c->map = (int16_t)strtol(p, NULL, 10);
                 else if (!strcmp(key, "start")) c->start = (uint8_t)strtol(p, NULL, 10);
                 else if (!strcmp(key, "fence")) { long v = strtol(p, NULL, 10); c->fence = v < 0 ? 0 : v > 60000 ? 60000 : (int32_t)v; }
+                else if (!strcmp(key, "squad_ap") || !strcmp(key, "squad_damage")) {
+                    long v = strtol(p, NULL, 10);
+                    v = v < 1 ? 1 : v > 200 ? 200 : v;
+                    if (key[6] == 'a') c->squad_ap = (uint8_t)v;
+                    else c->squad_damage = (uint8_t)v;
+                }
                 else if (!strcmp(key, "enemy_damage") || !strcmp(key, "enemy_impact")) {
                     long v = strtol(p, NULL, 10);
                     v = v < 1 ? 1 : v > 200 ? 200 : v;
@@ -339,6 +346,8 @@ void acr_gen1_custom_squad(const acr_gen1_custom *c, acr_gen1_mission_info *m) {
         snprintf(m->squad_pilot[k], sizeof m->squad_pilot[k], "%s", c->member[k].pilot);
     }
     m->squad_options = (uint16_t)(r[10] | r[11] << 8);
+    m->squad_ap_pct = c->squad_ap;
+    m->squad_damage_pct = c->squad_damage;
     for (int k = 0; k < 4; ++k)
         for (int j = 0; j < 3; ++j) m->squad_colours[k][j] = c->have_paint ? c->squad_paint[k * 3 + j] : 32;
 }

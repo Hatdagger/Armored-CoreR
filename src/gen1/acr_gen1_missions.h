@@ -79,6 +79,7 @@ typedef struct acr_gen1_mission_info {
     uint8_t  squad;
     uint8_t  squad_parts[ACR_GEN1_MISSION_SQUAD][ACR_GEN1_SLOT_COUNT];
     uint16_t squad_options;
+    uint8_t  squad_ap_pct, squad_damage_pct;   /* their AP and weapons' attack, percent of the build's (100 = as built) */
     uint8_t  squad_colours[4][3];
     uint8_t  squad_ai[ACR_GEN1_MISSION_SQUAD];
     int32_t  squad_at[ACR_GEN1_MISSION_SQUAD][4];

@@ -44,6 +44,8 @@ int missions_custom(void);
  * spot (x, y, z as objects.toml writes them, facing). */
 int missions_squad(void);
 int missions_squad_spot(int k, int32_t at[4]);
+/* The squad's AP and weapon attack, percent of their builds' (mission file squad_ap / squad_damage). */
+void missions_squad_scale(int *ap_pct, int *damage_pct);
 int missions_rule(void);
 /* The sortie is a Master of Arena mission: the player alone on its map
  * against the map's units, run by the map's script (no opponent AC). */

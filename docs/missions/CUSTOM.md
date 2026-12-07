@@ -46,7 +46,8 @@ runner and unit behaviours as the disc missions (`RUNNER.md`). Code: `src/gen1/a
   as `ACR_PLAYER_AT` takes them, flown by that AI preset (BALANCED, AGGRESSOR, SNIPER, DUELIST, EVASIVE). They
   fly as fighters 1-3 (full ACs: their own parts, paint, energy and AI), no emblem, and "destroy all" needs them
   down too. A mission with a squad is flown alone for now (split screen co-op puts player 2 on fighter 1).
-  `enemy_damage` / `enemy_impact` don't apply to them; you take half damage, as in every mission.
+  `enemy_damage` / `enemy_impact` don't apply to them; `squad_ap = 50` / `squad_damage = 50` set their AP and
+  their weapons' attack as a percent of their builds' (default 100). You take half damage, as in every mission.
 - `fence = 22000`: on a map with no edge walls, units are kept within that many units of the map's middle on x
   and z (they are put back on the edge and stop going that way). 0 or left out: no fence. Not the disc's.
 - `win = "destroy targets" with `targets = [n, ...]`, or `win = "destroy all"` (every enemy placement).
@@ -122,4 +123,7 @@ were. The guns themselves should still be present but darker and not move".
 - Headless on the real map 15 (MoA import): 7 wrecks smoking; "squad of 3 enemy AC(s): M45 / TAURUA, Seven Sisters /
   MATARII, Red Star F / FETUURA"; all three close in and fight; standing still, your AP runs out in about a minute and
   the mission fails. Unit test: a team-1 AC keeps "destroy all" open until it is down.
+- Owner's first play: "salvage squad is too strong. reduce their health by half and damage to half. I couldn't
+  defeat any of them." Now `squad_ap = 50`, `squad_damage = 50` (each AC 4,227 AP instead of 8,455; every weapon's
+  attack halved, then your mission half damage on top).
 - Not checked: a real screen and controller, and a full win by hand.
