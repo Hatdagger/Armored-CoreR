@@ -154,7 +154,34 @@ static int8_t strafe_pick(int slot, int left, int right) {
     return (int8_t)(right - left);
 }
 
+static acr_gen1_input read_pads(SDL_Gamepad *pad, int keyboard, int slot);
+
+/* MOUSE AIM (docs/KEYBOARD-MOUSE.md): set by a fight frame that wants the
+ * mouse (player 1 flying, not paused, not SP-MODERN); the next frame's
+ * controls_mouse_grab holds the pointer then, and gives it back otherwise. */
+static int g_mouse_frame;
+
+/* The keyboard player's mouse: it turns and tilts the view as Dual
+ * Analog's right stick would (the same bytes, so replays and netplay keep
+ * it), unless a key, the d-pad or a stick already turns / tilts. */
+static void mouse_apply(acr_gen1_input *in) {
+    static Uint64 last;
+    const Uint64 now = SDL_GetTicksNS();
+    const float dt = last ? (float)(now - last) / 1e9f : 1.0f / 60.0f;
+    last = now;
+    int8_t rx, ry;
+    controls_mouse_take(dt, &rx, &ry);
+    if (rx && !in->turn) { in->turn = (int8_t)(rx > 0 ? 1 : -1); in->stick_rx = rx; }
+    if (ry && !in->look) { in->look = (int8_t)(ry > 0 ? 1 : -1); in->stick_ry = ry; }
+}
+
 static acr_gen1_input read_input(SDL_Gamepad *pad, int keyboard, int slot) {
+    acr_gen1_input in = read_pads(pad, keyboard, slot);
+    if (keyboard) mouse_apply(&in);
+    return in;
+}
+
+static acr_gen1_input read_pads(SDL_Gamepad *pad, int keyboard, int slot) {
     acr_gen1_input in = { 0 };
     int str_l = 0, str_r = 0;
     if (keyboard) {
@@ -3902,8 +3929,11 @@ int main(int argc, char **argv) {
         if (mode == MODE_FIGHT && round_over) { if (!result_since) result_since = SDL_GetTicks(); }
         else result_since = 0;
         const int result_locked = result_since && SDL_GetTicks() - result_since < RESULT_LOCK_MS;
+        controls_mouse_grab(window, g_mouse_frame);   /* MOUSE AIM: held while last frame was flying */
+        g_mouse_frame = 0;
         while (HUB2_POLL(&e)) {
             if (e.type == SDL_EVENT_QUIT) running = 0;
+            controls_mouse_event(&e);
             if (e.type == SDL_EVENT_GAMEPAD_ADDED) {
                 const int taken = (pads[0] && SDL_GetGamepadID(pads[0]) == e.gdevice.which) ||
                                   (pads[1] && SDL_GetGamepadID(pads[1]) == e.gdevice.which);
@@ -6698,6 +6728,7 @@ int main(int argc, char **argv) {
         SDL_zeroa(in2);
         /* Online this PC's player is slot 0 here, whichever player it is. */
         const int mod[2] = { g_net ? modern_of(net_info.local) : modern_of(0), !g_net && modern_of(1) };
+        if (!g_paused && !round_over && !mod[fl_]) g_mouse_frame = 1;   /* the keyboard player's mouse aims */
         in2[0] = mod[0] ? read_modern(ctl[0], cruise_on[0]) : read_input(ctl[0], !fl_, fl_);
         in2[1] = !two_players ? (acr_gen1_input){ 0 } : mod[1] ? read_modern(ctl[1], cruise_on[1]) : read_input(ctl[1], fl_, !fl_);
         for (int k = 0; k < 2; ++k) {
