@@ -1898,22 +1898,26 @@ static int export_ravens(ac2_src *a, const char *out_dir, acr_ac2_tri *tri, ac2_
                          int max) {
     size_t n = 0;
     uint8_t *table = src_read(a, ACR_AC2_RANK_FILE, &n);
-    static int number[ACR_AC2_RAVENS_MAX];
+    static int start[ACR_AC2_RAVENS_MAX];
     static char pilot[ACR_AC2_RAVENS_MAX][48];
     int player = 0;
-    const int top = acr_ac2_rank_table(table, n, number, pilot, &player);
+    const int top = acr_ac2_rank_table(table, n, start, pilot, &player);
     free(table);
     static acr_ac2_raven r;
     int count = 0;
+    /* By starting rank: row k of the table is Raven k (its name, file 2200 + k)
+     * and gives the rank it starts at (acr_arena_ac2.h). */
     for (int rank = 1; rank <= top && count < max; ++rank) {
-        if (!number[rank]) continue;   /* the player's starting place */
+        const int raven = acr_ac2_raven_at(start, top, rank);
+        if (!raven) continue;   /* the player's starting place */
         size_t bytes = 0;
-        uint8_t *d = src_read(a, ACR_AC2_RANK_FILE + (uint32_t)number[rank], &bytes);
+        uint8_t *d = src_read(a, ACR_AC2_RANK_FILE + (uint32_t)raven, &bytes);
         const int ok = d && bytes > ACR_AC2_RAVEN_REC &&
                        acr_ac2_raven_parse(d + ACR_AC2_RAVEN_REC, bytes - ACR_AC2_RAVEN_REC, &r);
         free(d);
         if (!ok) { fprintf(stderr, "acr-import: AC2 arena rank %d: no Raven record\n", rank); continue; }
-        snprintf(r.pilot, sizeof r.pilot, "%s", pilot[rank]);
+        snprintf(r.pilot, sizeof r.pilot, "%s", pilot[raven]);
+        r.number = raven;
         r.rank = rank;
         char slug[24];
         size_t k = 0;

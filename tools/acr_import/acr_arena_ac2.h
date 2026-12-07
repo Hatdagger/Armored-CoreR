@@ -2,9 +2,12 @@
  * roadmap step 3, 2026-12-07). Format notes: docs/research/gen2-arena.md.
  *
  *   file 2200        the rank table: 64-byte rows, row 0 the player (its
- *                    u32 at +0x30 = the player's starting rank, 50), row r
- *                    the Raven at rank r: pilot name (0x30 bytes), u32 at
- *                    +0x30 = the Raven's number k. Rank 50 is the player's.
+ *                    u32 at +0x30 = the player's starting rank, 50), row k
+ *                    Raven k: pilot name (0x30 bytes), u32 at +0x30 = the
+ *                    Raven's STARTING RANK (the game's arena code at SLUS
+ *                    0x253958 copies it to its rank-by-Raven table). It is k
+ *                    for most, but Ravens 17/22, 24/35 and 30/34 start in
+ *                    each other's places. Row 50 is empty (no Raven 50).
  *   file 2200 + k    Raven k's file; its record is 0x8000 in:
  *       +0x00  AC name (16 bytes)
  *       +0x30  14 x u16: the parts, one per slot, as the game numbers them
@@ -60,7 +63,7 @@ typedef struct acr_ac2_sit_row {
 
 typedef struct acr_ac2_raven {
     int      number;                    /* k: file 2200 + k */
-    int      rank;                      /* 1 = top */
+    int      rank;                      /* its starting rank, 1 = top (rank table row k) */
     char     pilot[48], ac[20];
     uint16_t part[ACR_AC2_SLOTS];       /* game part numbers (slot x 100 + index), 0xFFFF none */
     uint16_t optional_mask;
@@ -80,11 +83,15 @@ typedef struct acr_ac2_raven {
     uint8_t  emblem_rgb[256 * 3], emblem_alpha[256];
 } acr_ac2_raven;
 
-/* The rank table (file 2200's bytes): for each rank 1..max-1, the Raven
- * number there (0 = the player's start / empty) and the pilot name.
- * Returns the highest rank read. */
-int acr_ac2_rank_table(const uint8_t *data, size_t bytes, int number[ACR_AC2_RAVENS_MAX],
+/* The rank table (file 2200's bytes): for each Raven k = 1..max-1, its
+ * starting rank (start[k], 0 = no Raven k) and its pilot name. Returns the
+ * highest k read. (Until 2026-12-07 this was read the other way round, row
+ * = rank and value = Raven, which put six pilots in the wrong AC.) */
+int acr_ac2_rank_table(const uint8_t *data, size_t bytes, int start[ACR_AC2_RAVENS_MAX],
                        char pilot[ACR_AC2_RAVENS_MAX][48], int *player_rank);
+/* The Raven starting at `rank` (start[] from acr_ac2_rank_table, k = 1..top),
+ * 0 none (the player's place). */
+int acr_ac2_raven_at(const int start[ACR_AC2_RAVENS_MAX], int top, int rank);
 
 /* Raven k's record (rec = its file's bytes + ACR_AC2_RAVEN_REC). 1 if it
  * looks like one (an AC name and a head, core, arms and legs). */
