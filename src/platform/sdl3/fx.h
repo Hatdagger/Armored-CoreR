@@ -112,5 +112,8 @@ int  fx_lights(fx_light *out, int max);
 /* Adds those lights' sum at `at` to `l` as one more directional light (and
  * a little ambient): nothing when `l` has no free slot or none reach. */
 void fx_light_ac(acr_lighting *l, const float at[3], const fx_light *lights, int n);
+/* GLOW (SETTINGS > GRAPHICS, 2026-12-07): 1 draws a soft halo round each
+ * glowing effect (flashes, fireballs, energy shots, boost flames). */
+void fx_set_glow(int on);
 
 #endif

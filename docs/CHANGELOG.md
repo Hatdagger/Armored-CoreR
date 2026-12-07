@@ -2,6 +2,19 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-07: GLOW (graphics upgrade 3 of 4)
+
+**Why.** Owner approved four optional graphics upgrades (docs/GRAPHICS.md). Third: a soft glow on fire,
+energy shots and boost flames (not on the disc).
+
+**Now.**
+- SYSTEM > SETTINGS > GRAPHICS gains GLOW: OFF (standard) / ON. settings.toml `glow`.
+- `fx.{h,c}`: `fx_set_glow`, `halo_tex`, `halo`, `draw_halos` (end of `fx_draw`). `main.c` sets it before
+  `fx_draw`.
+- Checked: ctest 49/49; a headless fight frame by frame with the row on and off.
+
+**Way back.** Revert the PR (`git revert -m 1 <merge commit>`). The row goes away; the `glow` line in
+settings.toml is ignored by older builds. No save, online or rules change.
 ## 2026-12-07: FLASH LIGHTS (graphics upgrade 2 of 4)
 
 **Why.** Owner approved four optional graphics upgrades (docs/GRAPHICS.md). Second: on the disc, muzzle
@@ -14,7 +27,7 @@ flashes, shells and explosions light the models near them (area lights `0x8005B9
 - `main.c`: `g_flash` taken before a view's ACs, added in `draw_ac`.
 - Checked: ctest 49/49; a headless fight frame by frame with the row on.
 
-**Way back.** Revert the PR (`git revert -m 1 <merge commit>`). The row goes away; the `flash_lights` line in
+**Way back.** Revert the PR (merge commit 97765bb, PR #321: `git revert -m 1 97765bb`). The row goes away; the `flash_lights` line in
 settings.toml is ignored by older builds. No save, online or rules change.
 ## 2026-12-07: GRAPHICS page and AC LIGHTING (graphics upgrade 1 of 4)
 

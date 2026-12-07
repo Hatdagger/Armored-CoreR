@@ -7266,6 +7266,7 @@ int main(int argc, char **argv) {
         }
         flush_scene();
         if (g_stage_on) demo_stage_draw(&g_stage, 1);   /* see-through faces last */
+        fx_set_glow(g_settings.glow);   /* GRAPHICS > GLOW */
         fx_draw(&battle, sky_eye, cam_fwd);   /* shots, flashes, smoke, blasts */
 
         /* HUD, on a 480-high grid as wide as this view's shape. */
