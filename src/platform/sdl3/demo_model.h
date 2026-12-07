@@ -63,7 +63,9 @@ int  demo_model_load_paint(const char *import_dir, int set, const int parts[SLOT
 void demo_model_free(demo_model *m);
 /* Cores with one centred booster (XCL, XXL: user, 2026-11-28): the
  * skeleton still has both booster mounts, so draw only booster piece 0 and
- * move it to the middle of the back. The flames follow (one nozzle). */
+ * move it to the middle of the back. The flames follow (one nozzle).
+ * Imports from 2026-12-07 carry the XCL-01 sets' own one-booster copy
+ * (models/booster/NN/set-MM): then nothing is moved. */
 void demo_model_single_booster(demo_model *m);
 /* 1 for a core name (as the parts list has it) that takes one booster. */
 int  demo_core_single_booster(const char *core_name);

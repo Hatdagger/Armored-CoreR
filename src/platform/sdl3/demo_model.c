@@ -247,6 +247,11 @@ static int booster_centre(const demo_model *m, const acr_pose *pose, float *x) {
 void demo_model_single_booster(demo_model *m) {
     demo_part_model *p = &m->part[ACR_PART_BOOSTER];
     if (!m->ok || !p->present || p->pieces < 2) return;
+    /* The set's own copy already is one booster (XCL-01 sets: piece 1 a
+     * hidden marker, piece 0 centred and lower; acr-import 2026-12-07):
+     * draw it as the disc does. Older imports and XXL-D0 (drawn in the
+     * XCA-00 sets, two-pod copy) still take the move below. */
+    for (int k = 1; k < p->pieces; ++k) if (p->marker[k]) return;
     for (int k = 1; k < p->pieces; ++k) p->marker[k] = 1;   /* the other pod: not drawn */
     /* Measured, not worked out from the skeleton: piece 0's place in the
      * standing pose, then again nudged 1 unit, gives how far a shift moves

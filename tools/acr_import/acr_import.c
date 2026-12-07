@@ -564,6 +564,19 @@ int acr_import_refresh_notify(const char *out_dir, void (*before)(void *ctx), vo
             if (begin() && acr_export_moa_models(menu, unpacked, dir, &parts, &sets, err, sizeof err)) done |= 128;
         }
     }
+    /* 2026-12-07: the XCL-01 sets' own one-booster copy (boosters' part.toml
+     * gains variant_NN lines): imports whose booster 00 has none get the part
+     * models again. */
+    snprintf(probe, sizeof probe, "%s/models/booster/00/part.toml", out_dir);
+    {
+        char head[4096] = "";
+        if ((f = fopen(probe, "rb"))) { head[fread(head, 1, sizeof head - 1, f)] = 0; fclose(f); f = NULL; }
+        if (head[0] && !strstr(head, "\nvariant_")) {
+            uint32_t parts = 0, sets = 0;
+            snprintf(dir, sizeof dir, "%s/models", out_dir);
+            if (begin() && acr_export_moa_models(menu, unpacked, dir, &parts, &sets, err, sizeof err)) done |= 128;
+        }
+    }
     /* 2026-12-01: the explosion sphere (and the other effect models) from
      * FDAT 205: imports without fx/model-50.txt get the effect pictures
      * again, which writes them. */

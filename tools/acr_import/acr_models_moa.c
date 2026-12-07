@@ -920,7 +920,10 @@ static int export_part(out_ctx *c, const cat_info *cat, unsigned index, const se
     const int tex_ok = ok && write_texture(c, cat, index, dir);
     static part_variants var;
     var.n = 0;
-    if (ok && (cat->role == ACR_MOA_BACK_LEFT || cat->role == ACR_MOA_BACK_RIGHT)) {
+    /* Boosters too (2026-12-07): each core's sets hold their own copy; the
+     * XCL-01 sets' is one centred booster, lower on the back (its piece 1 a
+     * hidden marker), the XCH-01 sets' sit a little lower. */
+    if (ok && (cat->role == ACR_MOA_BACK_LEFT || cat->role == ACR_MOA_BACK_RIGHT || cat->role == ACR_MOA_BOOSTER)) {
         int joint[16][3];
         for (unsigned p = 0; p < pieces; ++p) for (int k = 0; k < 3; ++k) joint[p][k] = -offset[p][k];
         ok = export_variants(c, cat, index, sets, src, dir, pieces, joint, &var);
