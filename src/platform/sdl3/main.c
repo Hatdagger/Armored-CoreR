@@ -3298,6 +3298,8 @@ int main(int argc, char **argv) {
         fighter_tubes(i_, f_);                                                        \
         fighter_intercept(i_, f_);                                                    \
         f_->current = 0;                                                              \
+        if (i_ == 0 && SDL_getenv("ACR_AP_PCT"))     /* testing: start at N% of AP */   \
+            f_->ap = f_->ap_max * SDL_clamp(SDL_atoi(SDL_getenv("ACR_AP_PCT")), 1, 100) / 100; \
         if (i_ == 0 && SDL_getenv("ACR_WEAPON") &&    /* testing: start on weapon N */  \
             SDL_atoi(SDL_getenv("ACR_WEAPON")) < f_->weapons)                           \
             f_->current = (uint8_t)SDL_atoi(SDL_getenv("ACR_WEAPON"));                  \
@@ -7296,6 +7298,8 @@ int main(int argc, char **argv) {
         fx_set_contrails(g_settings.contrails && g_stage_on && demo_stage_blue_sky(&g_stage));   /* GRAPHICS > CONTRAILS */
         fx_set_landing_dust(g_settings.landing_dust);                                            /* GRAPHICS > LANDING DUST */
         fx_set_boost_dust(g_settings.boost_dust);                                                /* GRAPHICS > BOOST DUST */
+        fx_set_damage_smoke(g_settings.damage_smoke);                                            /* GRAPHICS > DAMAGE SMOKE */
+        fx_set_water_splashes(g_settings.splashes);                                              /* GRAPHICS > WATER SPLASHES */
         fx_draw(&battle, sky_eye, cam_fwd);   /* shots, flashes, smoke, blasts */
 
         /* HUD, on a 480-high grid as wide as this view's shape. */

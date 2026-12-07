@@ -47,6 +47,8 @@ typedef struct game_settings {
     int contrails;     /* CONTRAILS: 0 off (standard), 1 white trails behind ACs boosting high and fast under a blue sky */
     int landing_dust;  /* LANDING DUST: 0 off (standard), 1 a ring of dust where an AC lands (a splash on water) */
     int boost_dust;    /* BOOST DUST: 0 off (standard), 1 dust behind ground boosts and sparks on a skid stop */
+    int damage_smoke;  /* DAMAGE SMOKE: 0 off (standard), 1 smoke from ACs below half their AP */
+    int splashes;      /* WATER SPLASHES: 0 off (standard), 1 splashes from steps in water and shots hitting it */
 } game_settings;
 
 #define SETTINGS_RENDER_SCALES 4

@@ -459,7 +459,13 @@ static struct {
 static struct {
     uint8_t ok, was_air;
     float dust_ms, skid_ms;
+    float walked;                 /* WATER SPLASHES: units walked in water since the last step */
+    uint8_t foot;                 /* which foot splashes next */
+    float smoke_ms;               /* DAMAGE SMOKE: time toward the next puff */
 } g_ground[ACR_GEN1_MAX_FIGHTERS];
+static int g_dmg_smoke, g_splashes;
+void fx_set_damage_smoke(int on) { g_dmg_smoke = on; }
+void fx_set_water_splashes(int on) { g_splashes = on; }
 static uint8_t g_unit_down[ACR_GEN1_MAX_UNITS];   /* each unit's down counter last seen */
 static uint64_t g_last_ns;
 /* Parts spawned while this is set (fighter + 1) move with that AC, so its
@@ -883,6 +889,7 @@ static void ac_feet(const acr_gen1_battle *b, int k, float p[3]) {
  * shot was last drawn, and flashed and chipped an AC standing beside the
  * wall that had stopped the shot (user report, 2026-12-02). A shot the
  * fight has no note for (shot down, burnt out, split) is never a hit. */
+static void shot_water(const acr_gen1_battle *b, const float at[3]);
 static void shot_ended(const acr_gen1_battle *b, int k) {
     const float *p = g_seen[k].p, *st = g_seen[k].step;
     const acr_gen1_shot_end *e = acr_gen1_battle_shot_end(b, g_seen[k].serial);
@@ -930,6 +937,7 @@ static void shot_ended(const acr_gen1_battle *b, int k) {
     float q[3];
     for (int i = 0; i < 3; ++i) q[i] = wall ? at[i] : p[i] + st[i] * 0.5f;
     if (wall) p = q;                                    /* on the wall, not short of it or past it */
+    if (wall && g_splashes) shot_water(b, q);           /* GRAPHICS > WATER SPLASHES */
     ghost_add(k, out ? p : q);
     if (g_seen[k].fl && g_seen[k].fl->timed && out) { model_blast(k, p); return; }   /* the fuse ran out */
     if (g_seen[k].fl && g_seen[k].fl->family >= 0 && out) return;     /* out of range: just gone */
@@ -1165,6 +1173,92 @@ static void ground_fx(const acr_gen1_battle *b, int k, float dt, int boosting_no
             c->v[1] = 0.10f + rnd() * 0.15f;
             c->v[2] = dir[1] * out + (rnd() - 0.5f) * 0.12f;
             c->grav = 0.0015f;
+        }
+    }
+}
+
+/* WATER SPLASHES (SETTINGS > GRAPHICS, 2026-12-07; docs/GRAPHICS.md). The
+ * disc splashes each footstep of an AC standing in water (effect 40 and
+ * stage sound 65 at the foot, at water level: VS 0x80075D5C, MoA
+ * 0x8007DE50) and puts a ring where a shot lands on water (ACG1PLUS
+ * mapping/ambient-sound.md 3, weapon-effects.md). Effect 40's picture and
+ * the ring are not mapped: drawn here like the landing splash, smaller.
+ * Steps are counted by distance walked (one every 85 units, feet in turn),
+ * not on the walk animation's frames as the disc does. No sound yet. */
+static void small_splash(const float at[3], float surface, float scale) {
+    const int drops = 8 + (int)(6.0f * scale);
+    for (int i = 0; i < drops; ++i) {
+        const float a = rnd() * 6.283f, r = rnd() * 20.0f * scale;
+        const float q[3] = { at[0] + cosf(a) * r, surface + 4, at[2] + sinf(a) * r };
+        water_drop(q, (0.30f + rnd() * 0.25f) * (0.6f + 0.4f * scale), 0.03f + rnd() * 0.06f, a, 12 + rnd() * 8);
+    }
+    for (int i = 0; i < 3; ++i) {
+        const float a = rnd() * 6.283f;
+        const float q[3] = { at[0] + cosf(a) * 15.0f, surface + 25, at[2] + sinf(a) * 15.0f };
+        const float v[3] = { cosf(a) * 0.08f * scale, 0.0f, sinf(a) * 0.08f * scale };
+        water_mist(q, v, 600, 40 * scale, 110 * scale, 160);
+    }
+    const float c[3] = { at[0], surface + 40 * scale, at[2] };
+    part *w = spawn(SH_PUFF, 1, B_SEMI, c, 380, 40 * scale, 100 * scale, 235, 245, 255, 180);
+    w->spin = rnd() * 6.283f; w->rise = 0.10f;
+}
+
+static void shot_water(const acr_gen1_battle *b, const float at[3]) {
+    if (!b->stage) return;
+    /* the water over (or at) where the shot met the stage, at most 400 down */
+    const int32_t pos[3] = { (int32_t)at[0], (int32_t)-at[1], (int32_t)at[2] };
+    int32_t wy;
+    if (!acr_gen1_stage_water_probe(b->stage, pos, 4, 400, &wy)) return;
+    const float surface = -(float)wy;
+    if (at[1] > surface + 12.0f || at[1] < surface - 400.0f) return;
+    small_splash(at, surface, 1.2f);
+}
+
+static void water_steps(const acr_gen1_battle *b, int k, int boosting_now, float dt) {
+    const acr_gen1_fighter *f = &b->f[k];
+    const acr_gen1_ac *ac = &f->ac;
+    float feet[3], surface;
+    const int walking = g_splashes && g_ap_ok && f->ap > 0 && !boosting_now &&
+                        (ac->state == ACR_GEN1_GROUND || ac->state == ACR_GEN1_CROUCH);
+    if (!walking || !in_water(b, k, &surface)) { g_ground[k].walked = 0; return; }
+    /* world units a tick along the ground, walked over dt */
+    const float speed = sqrtf((float)ac->vx * (float)ac->vx + (float)ac->vz * (float)ac->vz) / 64.0f;
+    if (speed < 1.0f) return;
+    g_ground[k].walked += speed * dt / FX_TICK_MS;
+    if (g_ground[k].walked < 85.0f) return;
+    g_ground[k].walked = 0;
+    fx_rig r;
+    rig_of(b, k, &r);
+    ac_feet(b, k, feet);
+    const float side = g_ground[k].foot ? 35.0f : -35.0f;   /* across: the back vector turned a quarter */
+    g_ground[k].foot ^= 1;
+    const float q[3] = { feet[0] - r.back[2] * side - r.back[0] * 20.0f, surface, feet[2] + r.back[0] * side - r.back[2] * 20.0f };
+    small_splash(q, surface, 0.8f);
+}
+
+static void damage_smoke(const acr_gen1_battle *b, int k, float dt) {
+    const acr_gen1_fighter *f = &b->f[k];
+    if (!g_dmg_smoke || !g_ap_ok || f->ap <= 0 || f->ap_max <= 0 || 2 * f->ap >= f->ap_max) { g_ground[k].smoke_ms = 0; return; }
+    const float frac = (float)f->ap / (float)f->ap_max;   /* 0 .. 0.5 */
+    const float hurt = 1.0f - frac * 2.0f;                 /* 0 at half AP .. 1 at none */
+    const float every = 220.0f - 160.0f * hurt;            /* ms between puffs */
+    g_ground[k].smoke_ms += dt;
+    while (g_ground[k].smoke_ms >= every) {
+        g_ground[k].smoke_ms -= every;
+        fx_rig r;
+        rig_of(b, k, &r);
+        float feet[3];
+        ac_feet(b, k, feet);
+        const float body = f->legs == ACR_GEN1_LEGS_TWO ? 150.0f : 110.0f;
+        const float q[3] = { feet[0] + r.back[0] * 25 + (rnd() - 0.5f) * 40, feet[1] + body + rnd() * 40,
+                             feet[2] + r.back[2] * 25 + (rnd() - 0.5f) * 40 };
+        const uint8_t grey = (uint8_t)(100 - 50 * hurt);
+        part *m = spawn(SH_PUFF, 1, B_SEMI, q, 1200 + 600 * hurt, 40, 150 + 90 * hurt, grey, (uint8_t)(grey - 3), (uint8_t)(grey - 6),
+                        (uint8_t)(150 + 60 * hurt));
+        m->spin = rnd() * 6.283f; m->rise = 0.06f + 0.03f * hurt;
+        if (hurt > 0.6f && rnd() < 0.15f) {
+            part *c = spawn(SH_SPARKS, 2, B_ADD, q, 140, 35, 55, 255, 210, 140, 255);
+            c->spin = rnd() * 6.283f;
         }
     }
 }
@@ -1542,6 +1636,8 @@ void fx_update(const acr_gen1_battle *b, uint64_t now_ns) {
             g_boosting[k] = (uint8_t)on;
             contrail(b, k, dt, on);   /* GRAPHICS > CONTRAILS */
             ground_fx(b, k, dt, on);  /* GRAPHICS > LANDING DUST, BOOST DUST */
+            water_steps(b, k, on, dt);   /* GRAPHICS > WATER SPLASHES */
+            damage_smoke(b, k, dt);   /* GRAPHICS > DAMAGE SMOKE */
         }
         {   /* the beam follows the arm: lit on the slash, out once it drops */
             const int ms = b->f[k].swing;

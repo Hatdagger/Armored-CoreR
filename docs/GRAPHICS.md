@@ -19,8 +19,11 @@ Survey and ranking: owner approved four upgrades on 2026-12-07, built in this or
 | LANDING DUST | OFF (standard), ON | A ring of dust where an AC lands, bigger the harder it lands; in water a splash at the surface (white burst, drops and spray). Not on the disc. Added 2026-12-07 on the owner's ask. | 6-16 soft puffs (and up to 26 drops in water) a landing: small |
 | BOOST DUST | OFF (standard), ON | Dust kicked up behind an AC boosting along the ground (spray in water), and sparks from its feet while it skids to a stop after a two-legged ground boost. Not on the disc. Added 2026-12-07. | About 30 soft puffs an AC while it ground-boosts: small, some extra filling on tablets |
 
+| DAMAGE SMOKE | OFF (standard), ON | An AC below half its AP trails grey smoke from its body, more often, bigger and darker the lower it gets; below about a fifth, the odd spark. Not on the disc. Added 2026-12-07. | One soft puff every 60-220 ms per damaged AC: small |
+| WATER SPLASHES | OFF (standard), ON | A splash at each step of an AC walking in water, as the disc's footsteps do, and where a shot meets the water. Added 2026-12-07. | A dozen drops and a few puffs a splash: small |
+
 `settings.toml`: `ac_lighting` (0/1), `flash_lights` (0/1), `glow` (0/1), `shadows` (0/1), `contrails` (0/1),
-`landing_dust` (0/1), `boost_dust` (0/1).
+`landing_dust` (0/1), `boost_dust` (0/1), `damage_smoke` (0/1), `water_splashes` (0/1).
 
 ## AC LIGHTING
 
@@ -179,3 +182,30 @@ ACR_HOLD_FOR=3800`), ground boost and slide (`ACR_HOLD="1,0,0,1" ACR_HOLD_BOOST_
 new aid: the booster only from that many ms); Ocean Platform jump and splash. Not yet seen on a real screen.
 
 **Way back.** See docs/CHANGELOG.md, 2026-12-07 "LANDING DUST and BOOST DUST".
+
+## DAMAGE SMOKE
+
+**Not on the disc** (the disc's damaged ACs only burn when a burn weapon hits them; that stays as it was).
+`fx.c` `damage_smoke`: below half its AP an AC puts out a soft puff (`SH_PUFF`) from its upper body, a little
+behind, every 220 ms at half AP down to 60 ms near none; puffs rise and are left behind as it moves, so a
+moving AC trails a line of smoke. Grey 100 at half AP to 50 near none, 150-240 across, 1.2-1.8 s. Below about
+a fifth of the AP, a spark now and then. Stops when the AC is destroyed (its own fire and smoke take over).
+
+**Way back.** See docs/CHANGELOG.md, 2026-12-07 "DAMAGE SMOKE and WATER SPLASHES".
+
+## WATER SPLASHES
+
+**On the disc, drawn our way.** The disc splashes each footstep of an AC standing in water (effect 40 and
+stage sound 65 at the foot, at water level: VS 0x80075D5C, MoA 0x8007DE50) and a shot that lands on water gets
+sound 65 and a ring (ACG1PLUS mapping/ambient-sound.md 3). Effect 40's picture and the ring are not mapped, so
+the splash is drawn like LANDING DUST's, smaller: drops thrown up that fall back, a few spray puffs and a white
+burst. Water is found as in "LANDING DUST and BOOST DUST" above.
+
+- Steps (`water_steps`): while the AC walks on the ground in water (not boosting: BOOST DUST has the spray
+  then), one splash every 85 units walked, at the left and right foot in turn. The disc times them on the walk
+  animation's step frames; counting distance is close and works for every leg type.
+- Shots (`shot_water`): a shot that ends on the stage with water over that spot (up to 400 below the surface,
+  so shots that pass through the water to the bed count) splashes at the surface, as well as its usual hit.
+- No sound yet: stage sound 65 is in the stage banks, not in our sound set.
+
+**Way back.** See docs/CHANGELOG.md, 2026-12-07 "DAMAGE SMOKE and WATER SPLASHES".

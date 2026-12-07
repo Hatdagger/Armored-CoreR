@@ -130,5 +130,13 @@ void fx_set_landing_dust(int on);
  * AC boosting along the ground (spray in water) and throws sparks from
  * its feet while it skids to a stop after a ground boost. */
 void fx_set_boost_dust(int on);
+/* DAMAGE SMOKE (SETTINGS > GRAPHICS, 2026-12-07): 1 lets an AC below half
+ * its AP trail grey smoke from its body, thicker and darker the lower it
+ * gets, with the odd spark near the end. */
+void fx_set_damage_smoke(int on);
+/* WATER SPLASHES (SETTINGS > GRAPHICS, 2026-12-07): 1 splashes the water
+ * at each step of an AC walking in it (as the disc's footsteps do) and
+ * where a shot meets the water. */
+void fx_set_water_splashes(int on);
 
 #endif

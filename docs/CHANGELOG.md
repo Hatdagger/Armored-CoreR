@@ -2,6 +2,22 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-07: DAMAGE SMOKE and WATER SPLASHES
+
+**Why.** Owner approved two more of the offered flourishes: smoke from damaged ACs, and water splashes.
+
+**Now.**
+- SYSTEM > SETTINGS > GRAPHICS gains DAMAGE SMOKE and WATER SPLASHES: OFF (standard) / ON. settings.toml
+  `damage_smoke`, `water_splashes`.
+- `fx.{h,c}`: `fx_set_damage_smoke`, `fx_set_water_splashes`, `damage_smoke`, `water_steps`, `shot_water`,
+  `small_splash`; `shot_ended` calls `shot_water` for shots that end on the stage. `main.c` passes the rows.
+  Rules and numbers: docs/GRAPHICS.md.
+- Testing aid (`main.c`): `ACR_AP_PCT=N` starts player 1 at N% of its AP.
+- Checked: ctest 49/49; headless Ocean Platform, walking in the sea at 15% AP, firing into the water.
+
+**Way back.** Revert the PR (`git revert -m 1 <merge commit>`). The rows go away; older builds ignore the two
+lines in settings.toml. No save, online or rules change.
+
 ## 2026-12-07: LANDING DUST and BOOST DUST
 
 **Why.** Owner: dust on landing, a splash instead when landing in water; dust (and sparks) on ground boosts.
@@ -14,10 +30,10 @@ Changes big enough to need a way back. Newest first.
 - `fx.{h,c}`: `fx_set_landing_dust`, `fx_set_boost_dust`, `ground_fx`, `landing_fx`; parts gain `grav`; a
   generated soft puff sheet `SH_PUFF`. `main.c` passes the rows. Rules and numbers: docs/GRAPHICS.md.
 - Testing aid (`main.c`): `ACR_HOLD_BOOST_AT=ms` holds `ACR_HOLD`'s booster back until then.
-- Checked: ctest; headless Green Silo landing / ground boost / slide and Ocean Platform splash.
+- Checked: ctest 49/49; headless Green Silo landing / ground boost / slide and Ocean Platform splash.
 
-**Way back.** Revert the PR (`git revert -m 1 <merge commit>`). The rows go away; older builds ignore the two
-lines in settings.toml. No save, online or rules change.
+**Way back.** Revert the PR (merge commit 58327c6, PR #330: `git revert -m 1 58327c6`). The rows go away;
+older builds ignore the two lines in settings.toml. No save, online or rules change.
 
 ## 2026-12-07: CONTRAILS
 
