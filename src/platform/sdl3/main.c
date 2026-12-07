@@ -874,7 +874,11 @@ static int g_rogue_fight;   /* (defined below) */
 #ifndef ACR_GEN2
 #define ACR_GEN2 0   /* release gate (CMake ACR_GEN2): Gen 2 test content hidden */
 #endif
-#define GEN2_ON() (ACR_GEN2 && (g_gen2_on ^ (g_settings.gen2_test != 0)) && !g_rogue_fight)
+/* [Gen2] GARAGE > GEN 2 TEST (Gen 2 test menu, docs/GEN2-GATE.md): AC TEST
+ * with the Gen 2 test AC on whatever SETTINGS > TEST OPPONENT says, flown by
+ * the AI. g_gen2_menu_ai: the AI was switched on by it (off again after). */
+static int g_gen2_menu, g_gen2_menu_ai;
+#define GEN2_ON() (ACR_GEN2 && (g_gen2_menu || (g_gen2_on ^ (g_settings.gen2_test != 0))) && !g_rogue_fight)
 /* Gen 2 movement (acr_gen2_link.h): while the Gen 2 test AC is on, the
  * opponent moves by Armored Core 2's rules, 60 frames a second, whatever
  * the step rate; Gen 1 still runs its hits, AP and AI. */
@@ -4409,7 +4413,11 @@ int main(int argc, char **argv) {
             SETUP_FIGHTERS();
             prevs[0] = *P; prevs[1] = *T;
         }
-        if (to_garage) { mode = 0; gui.screen = 0; }
+        if (to_garage) {
+            mode = 0; gui.screen = 0;
+            if (g_gen2_menu_ai) g_ai_mode = 0;   /* [Gen2] leaving GEN 2 TEST: AC TEST as the settings say again */
+            g_gen2_menu = g_gen2_menu_ai = 0;
+        }
         gdata.have_pad = pads[0] != NULL || pads[1] != NULL;
         /* ---- Rogue Arena (rogue.c): its screens, its fights ---- */
         /* Split screen co-op: player 2 (their own save's AC) joins as fighter
@@ -5515,6 +5523,22 @@ int main(int argc, char **argv) {
             if (gcmd == GC_REIMPORT) { disc_pick_open(window); g_reimport_picking = 1; }
             if (gcmd == GC_EMBLEM_PICK) { disc_pick_open(window); g_emblem_picking = 1; }
             if (gcmd == GC_QUIT) running = 0;
+            if (gcmd == GC_GEN2_TEST || gcmd == GC_TEST) {   /* [Gen2] a new test fight: the last GEN 2 TEST's AI goes */
+                if (g_gen2_menu_ai) g_ai_mode = 0;
+                g_gen2_menu = g_gen2_menu_ai = 0;
+            }
+            if (gcmd == GC_GEN2_TEST) {   /* [Gen2] GEN 2 TEST: AC TEST below, Gen 2 test AC forced on, AI flown */
+                char p_[1200];
+                SDL_snprintf(p_, sizeof p_, "%s/gen2/ac2/test-ac/ac.glb", dir);
+                if (!ACR_GEN2 || !SDL_GetPathInfo(p_, NULL)) {
+                    garage_say(&gui, "NO GEN 2 DATA: IMPORT THE ARMORED CORE 2 DISC (SYSTEM > RE-IMPORT DISC).");
+                    gcmd = GC_NONE;
+                } else {
+                    g_gen2_menu = 1;
+                    if (!g_ai_mode) { g_ai_mode = ACR_GEN1_AI_BALANCED; g_gen2_menu_ai = 1; }
+                    gcmd = GC_TEST;
+                }
+            }
             if (gcmd == GC_SPLIT || gcmd == GC_LAN || gcmd == GC_ONLINE || gcmd == GC_NETWORK || gcmd == GC_TEST)
                 memset(g_fight_emblem, 0, sizeof g_fight_emblem);   /* only the Arena's / Rogue Arena's opponents wear one */
             if (gcmd == GC_SPLIT) {
