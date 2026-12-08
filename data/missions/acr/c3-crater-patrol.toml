@@ -9,7 +9,7 @@ name      = "Crater Patrol"
 requester = "Chrome"
 map       = 4
 reward    = 20000
-time      = "3:00"
+time      = "8:00"
 
 # MOA-04's placements on map 4:
 #   4     Regulon (enemy AC)            -> left out (series pilot)
@@ -25,6 +25,6 @@ win       = "destroy all"
 
 pages = [
   "Murakumo gunships have taken over\nthe old meteor basin. They shoot at\nanyone who comes near our survey\nsites.",
-  "Destroy @1all five gunships@0. They\nhover over the ruins around the\ncrater, spread out wide. Finish\nwithin @1three minutes@0.",
-  "Theater of operations: \n  Meteor basin\nEnemy forces:\n  Hover gunship x5\nObjective: Destroy all\nTime limit: 3:00",
+  "Destroy @1all five gunships@0. They\nhover over the ruins around the\ncrater, spread out wide. Finish\nwithin @1eight minutes@0.",
+  "Theater of operations: \n  Meteor basin\nEnemy forces:\n  Hover gunship x5\nObjective: Destroy all\nTime limit: 8:00",
 ]

@@ -8,7 +8,7 @@ name      = "Fortress Breach"
 requester = "Murakumo Millennium"
 map       = 5
 reward    = 32000
-time      = "4:00"
+time      = "8:00"
 
 # MOA-05's placements on map 5:
 #   4      the fort's core block (prop, AP 20,000) -> left out
@@ -27,6 +27,6 @@ targets   = [6, 7, 8, 9, 10, 11, 12, 13, 14]
 
 pages = [
   "Chrome holds a small walled fort on\nthe grey plain. Our ground force\nmoves in once its guns are silent.",
-  "Destroy the fort's @1nine gun\nturrets@0, on its walls and in its\nyard. Some only fire when they can\nsee you: use the walls for cover.\nFinish within @1four minutes@0.",
-  "Theater of operations: \n  Chrome fort (plain)\nEnemy forces:\n  Gun turret x9\nObjective: Destroy turrets\nTime limit: 4:00",
+  "Destroy the fort's @1nine gun\nturrets@0, on its walls and in its\nyard. Some only fire when they can\nsee you: use the walls for cover.\nFinish within @1eight minutes@0.",
+  "Theater of operations: \n  Chrome fort (plain)\nEnemy forces:\n  Gun turret x9\nObjective: Destroy turrets\nTime limit: 8:00",
 ]

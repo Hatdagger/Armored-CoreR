@@ -8,7 +8,7 @@ name      = "Warehouse Raid"
 requester = "Murakumo Millennium"
 map       = 8
 reward    = 24000
-time      = "4:00"
+time      = "8:00"
 
 # Enemies: Cavern Invasion's (MOA-08). Its placements on map 8:
 #   4      Evil Kiss (enemy AC)            -> left out
@@ -30,6 +30,6 @@ targets   = [5, 6, 7, 8, 9, 10]
 
 pages = [
   "Chrome keeps a weapons store in the\nold cavern network. We want it out\nof action.",
-  "Destroy the @1six cannon turrets@0 that\nguard the store. They hang @1high on\nthe walls@0 of the store hall: look up.\nThe MTs on patrol don't count, so\navoid them if you can. Finish within\n@1four minutes@0.",
-  "Theater of operations: \n  Chrome store (cavern)\nEnemy forces:\n  Cannon turret x6\n  MT x10\nObjective: Destroy turrets\nTime limit: 4:00",
+  "Destroy the @1six cannon turrets@0 that\nguard the store. They hang @1high on\nthe walls@0 of the store hall: look up.\nThe MTs on patrol don't count, so\navoid them if you can. Finish within\n@1eight minutes@0.",
+  "Theater of operations: \n  Chrome store (cavern)\nEnemy forces:\n  Cannon turret x6\n  MT x10\nObjective: Destroy turrets\nTime limit: 8:00",
 ]

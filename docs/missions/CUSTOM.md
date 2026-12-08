@@ -10,18 +10,21 @@ your garage AC alone on the mission map, then the usual income and expense repor
 
 | Id | Mission | Requester | Map | Win | Clock |
 |---|---|---|---|---|---|
-| C1 | Warehouse Raid | Murakumo Millennium | 8 (Cavern Invasion's cavern) | the 6 cannon turrets (placements 5-10) down: they hang high on the walls of the tall store hall, so look up; the 10 heavy MTs are optional and hit at half strength; Evil Kiss left out | 4:00 |
-| C2 | Salvage Squad | Murakumo Millennium | 15 (Destroy Giant Tank's desert) | destroy all: a squad of three ACs built from the owner's AI Battle card UTUROA (M45 / TAURUA, Seven Sisters / MATARII, Red Star F / FETUURA), one paint, no emblem. The giant tank is already a wreck: its 7 guns stay on it, dark, still and smoking/sparking | none |
-| C3 | Crater Patrol | Chrome | 4 (Recover Meteorite's basin) | destroy all: MOA-04's five hover gunships; Regulon left out | 3:00 |
-| C4 | Fortress Breach | Murakumo Millennium | 5 (Enemy Fortress's plain) | the fort's nine turrets (6-14); Stalker, the core block and the missile drones left out | 4:00 |
-| C5 | Seabed Sweep | Murakumo Millennium | 6 (Assist Marine Lab's sea floor) | destroy all: the five MTs (7-11); Barrel, Fritz's unit and the big MT (it rises only on the disc's script) left out | 3:30 |
-| C6 | Compound Sweep | Chrome | 7 (Retrieve Secret Files's ground) | the five guard units on MT bodies (6-8, 11, 13); Lucky Hopper, the armored car (its route is the disc's script) and the cutscene prop left out; emitters optional | 4:00 |
-| C7 | Causeway Blockade | Murakumo Millennium | 13 (Assault Transports's water) | MTs 7 and 10 and flyers 11-14 (8 and 9 stand on nothing in ACR's map and drop out); trucks optional; flyover left out | 3:30 |
-| C8 | Trench Run | Murakumo Millennium | 50 (PP Infiltrate Amber Base's desert) | destroy all: 9 MTs and 5 flyers of map 9 (Enter Abandoned Mine) where PP has its trench units | 5:00 |
-| C9 | Ruins Patrol | Chrome | 51 (PP Search and Destroy's ruins) | destroy all: 6 MTs and 1 AC-bodied unit of map 16 (Eliminate Intruders), 3 + 1 where PP has its units, 3 more between the ruins | 3:30 |
-| C10 | Valley Air Patrol | Murakumo Millennium | 54 (PP Disrupt Shipping Lanes's valley) | destroy all: 10 flyers of map 10 (Board Spaceship) where PP has its flyers and, 1,500 up, its MTs | 4:00 |
-| C11 | Base Lockdown | Chrome | 62 (PP Disrupt Military Units's grassland) | destroy all: 10 security MTs of map 0 (Eliminate Fugitive) on PP's unit spots | 4:00 |
-| C12 | Moat Fortress | Murakumo Millennium | 65 (PP Intercept Enemy Units's moat fortress) | destroy all: 8 MTs and 4 AC-bodied units of map 16 on PP's unit spots | 5:00 |
+| C1 | Warehouse Raid | Murakumo Millennium | 8 (Cavern Invasion's cavern) | the 6 cannon turrets (placements 5-10) down: they hang high on the walls of the tall store hall, so look up; the 10 heavy MTs are optional and hit at half strength; Evil Kiss left out | 8:00 |
+| C2 | Salvage Squad | Murakumo Millennium | 15 (Destroy Giant Tank's desert) | destroy all: a squad of three ACs built from the owner's AI Battle card UTUROA (M45 / TAURUA, Seven Sisters / MATARII, Red Star F / FETUURA), one paint, no emblem. The giant tank is already a wreck: its 7 guns stay on it, dark, still and smoking/sparking | 8:00 |
+| C3 | Crater Patrol | Chrome | 4 (Recover Meteorite's basin) | destroy all: MOA-04's five hover gunships; Regulon left out | 8:00 |
+| C4 | Fortress Breach | Murakumo Millennium | 5 (Enemy Fortress's plain) | the fort's nine turrets (6-14); Stalker, the core block and the missile drones left out | 8:00 |
+| C5 | Seabed Sweep | Murakumo Millennium | 6 (Assist Marine Lab's sea floor) | destroy all: the five MTs (7-11); Barrel, Fritz's unit and the big MT (it rises only on the disc's script) left out | 8:00 |
+| C6 | Compound Sweep | Chrome | 7 (Retrieve Secret Files's ground) | the five guard units on MT bodies (6-8, 11, 13); Lucky Hopper, the armored car (its route is the disc's script) and the cutscene prop left out; emitters optional | 8:00 |
+| C7 | Causeway Blockade | Murakumo Millennium | 13 (Assault Transports's water) | MTs 7 and 10 and flyers 11-14 (8 and 9 stand on nothing in ACR's map and drop out); trucks optional; flyover left out | 8:00 |
+| C8 | Trench Run | Murakumo Millennium | 50 (PP Infiltrate Amber Base's desert) | destroy all: 9 MTs and 5 flyers of map 9 (Enter Abandoned Mine) where PP has its trench units | 8:00 |
+| C9 | Ruins Patrol | Chrome | 51 (PP Search and Destroy's ruins) | destroy all: 6 MTs and 1 AC-bodied unit of map 16 (Eliminate Intruders), 3 + 1 where PP has its units, 3 more between the ruins | 8:00 |
+| C10 | Valley Air Patrol | Murakumo Millennium | 54 (PP Disrupt Shipping Lanes's valley) | destroy all: 10 flyers of map 10 (Board Spaceship) where PP has its flyers and, 1,500 up, its MTs | 8:00 |
+| C11 | Base Lockdown | Chrome | 62 (PP Disrupt Military Units's grassland) | destroy all: 10 security MTs of map 0 (Eliminate Fugitive) on PP's unit spots | 8:00 |
+| C12 | Moat Fortress | Murakumo Millennium | 65 (PP Intercept Enemy Units's moat fortress) | destroy all: 8 MTs and 4 AC-bodied units of map 16 on PP's unit spots | 8:00 |
+
+Every mission has an 8:00 clock (owner, 2026-12-08: "Let's start all the missions with 8 minutes time"; until then
+C1 4:00, C2 none, C3-C12 3:00 to 5:00).
 
 ## How a mission file works
 

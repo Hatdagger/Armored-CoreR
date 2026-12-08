@@ -11,7 +11,7 @@ name      = "Base Lockdown"
 requester = "Chrome"
 map       = 62
 reward    = 26000
-time      = "4:00"
+time      = "8:00"
 layout    = "none"
 fence     = 25500
 add_from  = 0
@@ -32,6 +32,6 @@ win       = "destroy all"
 
 pages = [
   "Murakumo has locked down the base on\nthe grassland with security MTs.\nWe want it open again.",
-  "Destroy @1all ten MTs@0 around the\nbase and the pad. They are light\nbut many, and they come at you\nquickly. Finish within @1four\nminutes@0.",
-  "Theater of operations: \n  Grassland base\nEnemy forces:\n  Security MT x10\nObjective: Destroy all\nTime limit: 4:00",
+  "Destroy @1all ten MTs@0 around the\nbase and the pad. They are light\nbut many, and they come at you\nquickly. Finish within @1eight minutes@0.",
+  "Theater of operations: \n  Grassland base\nEnemy forces:\n  Security MT x10\nObjective: Destroy all\nTime limit: 8:00",
 ]

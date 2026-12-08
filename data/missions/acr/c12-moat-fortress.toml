@@ -11,7 +11,7 @@ name      = "Moat Fortress"
 requester = "Murakumo Millennium"
 map       = 65
 reward    = 34000
-time      = "5:00"
+time      = "8:00"
 layout    = "none"
 fence     = 25500
 add_from  = 16
@@ -34,6 +34,6 @@ win       = "destroy all"
 
 pages = [
   "Chrome holds the square fortress\ninside the moat ring. Its garrison\nis spread from the walls out to\nthe grass.",
-  "Destroy @1the whole garrison@0: eight\nMTs on the corners and out on the\nfour points, four AC-bodied units\nby the moat. Finish within @1five\nminutes@0.",
-  "Theater of operations: \n  Moat fortress\nEnemy forces:\n  MT x8\n  AC-bodied unit x4\nObjective: Destroy all\nTime limit: 5:00",
+  "Destroy @1the whole garrison@0: eight\nMTs on the corners and out on the\nfour points, four AC-bodied units\nby the moat.\nFinish within @1eight minutes@0.",
+  "Theater of operations: \n  Moat fortress\nEnemy forces:\n  MT x8\n  AC-bodied unit x4\nObjective: Destroy all\nTime limit: 8:00",
 ]

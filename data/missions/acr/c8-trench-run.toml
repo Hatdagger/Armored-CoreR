@@ -11,7 +11,7 @@ name      = "Trench Run"
 requester = "Murakumo Millennium"
 map       = 50
 reward    = 30000
-time      = "5:00"
+time      = "8:00"
 layout    = "none"
 fence     = 25500
 add_from  = 9
@@ -36,6 +36,6 @@ win       = "destroy all"
 
 pages = [
   "Chrome guards the trench that runs\ndown to Amber Base. Our convoy uses\nthat trench tonight.",
-  "Clear @1every MT@0 in the trench and\n@1every flyer@0 over it. The trench\nruns down past the base: work your\nway along it. Finish within @1five\nminutes@0.",
-  "Theater of operations: \n  Amber Base trench\nEnemy forces:\n  MT x9\n  Flyer x5\nObjective: Destroy all\nTime limit: 5:00",
+  "Clear @1every MT@0 in the trench and\n@1every flyer@0 over it. The trench\nruns down past the base: work your\nway along it.\nFinish within @1eight minutes@0.",
+  "Theater of operations: \n  Amber Base trench\nEnemy forces:\n  MT x9\n  Flyer x5\nObjective: Destroy all\nTime limit: 8:00",
 ]

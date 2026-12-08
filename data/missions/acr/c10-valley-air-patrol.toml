@@ -10,7 +10,7 @@ name      = "Valley Air Patrol"
 requester = "Murakumo Millennium"
 map       = 54
 reward    = 28000
-time      = "4:00"
+time      = "8:00"
 layout    = "none"
 fence     = 26000
 add_from  = 10
@@ -31,6 +31,6 @@ win       = "destroy all"
 
 pages = [
   "Chrome flyers patrol the river\nvalley. Our boats can't move on the\nriver while they're up.",
-  "Shoot down @1all ten flyers@0. They\nhunt in the open: use the tree\nlines and the cliffs for cover.\nFinish within @1four minutes@0.",
-  "Theater of operations: \n  River valley\nEnemy forces:\n  Flyer x10\nObjective: Destroy all\nTime limit: 4:00",
+  "Shoot down @1all ten flyers@0. They\nhunt in the open: use the tree\nlines and the cliffs for cover.\nFinish within @1eight minutes@0.",
+  "Theater of operations: \n  River valley\nEnemy forces:\n  Flyer x10\nObjective: Destroy all\nTime limit: 8:00",
 ]

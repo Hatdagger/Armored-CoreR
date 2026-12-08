@@ -8,7 +8,7 @@ name      = "Causeway Blockade"
 requester = "Murakumo Millennium"
 map       = 13
 reward    = 30000
-time      = "3:30"
+time      = "8:00"
 
 # MOA-13's placements on map 13:
 #   4-6    trucks on the causeway      -> optional (don't count)
@@ -28,6 +28,6 @@ targets   = [7, 10, 11, 12, 13, 14]
 
 pages = [
   "Chrome is holding the island base at\nthe end of the long causeway. Our\nboats land as soon as its guards are\ngone.",
-  "Destroy the @1two MTs@0 by the causeway\nand the @1four flyers@0 out by the\nisland. The trucks on the causeway\ndon't count. Finish within @1three\nminutes thirty@0.",
-  "Theater of operations: \n  Island base (causeway)\nEnemy forces:\n  MT x2\n  Flyer x4\nObjective: Destroy guards\nTime limit: 3:30",
+  "Destroy the @1two MTs@0 by the causeway\nand the @1four flyers@0 out by the\nisland. The trucks on the causeway\ndon't count.\nFinish within @1eight minutes@0.",
+  "Theater of operations: \n  Island base (causeway)\nEnemy forces:\n  MT x2\n  Flyer x4\nObjective: Destroy guards\nTime limit: 8:00",
 ]
