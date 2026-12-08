@@ -79,6 +79,9 @@ typedef struct acr_gen1_custom {
      * stage's. `dust = true`: sand blowing low over the ground. */
     int32_t  fog_start, fog_end;
     uint8_t  dust;
+    /* `music = 39`: the disc's XA song (BGM file x 16 + channel, 0..63) played
+     * through the mission, from the fight's start (-1 / left out: silent). */
+    int16_t  music;
     uint8_t  squad_intro;                    /* `intro = "squad"`: the squad boosts in, then you drop in (mission_intro.h) */
     uint8_t  squad_ap, squad_damage;         /* `squad_ap` / `squad_damage`: percent of the build's AP and attack (default 100) */
     uint8_t  squad;

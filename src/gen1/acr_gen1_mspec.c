@@ -1580,7 +1580,7 @@ void acr_gen1_mspec_tick(acr_gen1_battle *b) {
     if (!run->on || !s) return;
     /* Start sequence (0x8009105C). The start's COM line has rank 0
      * (0x800910EC..0x80091104: 0x80058B1C(0, 0, 151)). */
-    if (!s->no_start) {
+    if (!s->no_start && !run->skip_start) {
         if (run->tick == 0) { run->frozen = 1; say(m, ACR_GEN1_MSPEC_START_LINE, 0); }
         if (run->tick == ACR_GEN1_MSPEC_START_SOUND) post(run, ACR_MSO_SOUND, ACR_GEN1_MSPEC_SOUND_START);
         if (run->tick == ACR_GEN1_MSPEC_START_TICKS) { run->frozen = 0; run->control_at = (int32_t)run->tick; }

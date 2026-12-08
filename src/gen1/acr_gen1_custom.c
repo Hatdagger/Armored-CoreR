@@ -51,6 +51,7 @@ static int read_numbers(const char **pp, const char *e, int *out, int cap) {
 
 int acr_gen1_custom_parse(const char *text, size_t len, acr_gen1_custom *c, char *err, size_t err_size) {
     memset(c, 0, sizeof *c);
+    c->music = -1;
     c->map = -1;
     c->add_from = -1;
     c->enemy_damage = c->enemy_impact = 100;
@@ -99,6 +100,11 @@ int acr_gen1_custom_parse(const char *text, size_t len, acr_gen1_custom *c, char
                     c->fog_start = (int32_t)a; c->fog_end = (int32_t)z;
                 }
                 else if (!strcmp(key, "dust")) c->dust = !strncmp(p, "true", 4);
+                else if (!strcmp(key, "music")) {
+                    const long v = strtol(p, NULL, 10);
+                    if (v < 0 || v > 63) { say_err(err, err_size, "music must be an XA song, 0-63", c->id); return 0; }
+                    c->music = (int16_t)v;
+                }
                 else if (!strcmp(key, "squad_ap") || !strcmp(key, "squad_damage")) {
                     long v = strtol(p, NULL, 10);
                     v = v < 1 ? 1 : v > 200 ? 200 : v;
@@ -329,6 +335,7 @@ void acr_gen1_custom_info(const acr_gen1_custom *c, acr_gen1_mission_info *m) {
     m->fog_start = c->fog_start;
     m->fog_end = c->fog_end;
     m->dust = c->dust;
+    m->music = c->music;
     m->time_ms = (int32_t)((int64_t)c->time_ticks * 1000 / ACR_GEN1_CUSTOM_TICKS_PER_S);
     m->pages = c->pages;
     for (int k = 0; k < c->pages; ++k) memcpy(m->page[k], c->page[k], sizeof m->page[k]);
