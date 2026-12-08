@@ -46,7 +46,7 @@ enum {
     M_SAVELOC,                /* DATA > SAVE LOCATION, Android only (2026-12-04; save_loc.h) */
     M_AR_AC1,                 /* ARENA > ARMORED CORE: AC1's Raven ranking, crossed out for now (docs/ARENA-AC1.md) */
     M_AR_MOA_HEAD,            /* ARENA > MASTER OF ARENA: a heading over its three arenas, not chosen */
-    M_GRAPHICS,               /* SYSTEM > GRAPHICS: optional looks (2026-12-07, docs/GRAPHICS.md) */
+    M_GRAPHICS,               /* SYSTEM > GRAPHICS: VISUALS and FIGHT INTRO (2026-12-07, one VISUALS row 2026-12-08, docs/GRAPHICS.md) */
     M_GEN2_TEST,              /* [Gen2] GARAGE > GEN 2 TEST, Gen 2 builds only (docs/GEN2-GATE.md) */
     M_GEN2_ARENA,             /* [Gen2] GARAGE > AC2 ARENA: Armored Core 2's ladder (arena.c), Gen 2 builds only */
     M_COUNT
@@ -99,7 +99,7 @@ static const char *const k_menu_info[M_COUNT][2] = {
     [M_CONTROLS] = { "CONTROLLER AND KEY LAYOUTS.", "" },
     [M_VIDEO] = { "RESOLUTION AND FILTERS.", "" },
     [M_AUDIO] = { "MUSIC, FIGHT AND MENU VOLUME.", "" },
-    [M_GRAPHICS] = { "OPTIONAL LIGHTING AND EFFECTS.", "STANDARD: AS BEFORE." },
+    [M_GRAPHICS] = { "VISUALS: UPGRADED OR ORIGINAL.", "AND THE FIGHT INTRO." },
     [M_AI] = { "AC TEST'S OPPONENT:", "GEN 1 OR AN AC2 AC." },
     [M_GEN2_TEST] = { "GEN 2 TEST: YOUR AC AGAINST", "AN AC2 AC, FLOWN BY THE AI." },
     [M_GEN2_ARENA] = { "ARMORED CORE 2'S ARENA: CLIMB", "ITS RANKS FROM 50 WITH YOUR AC." },

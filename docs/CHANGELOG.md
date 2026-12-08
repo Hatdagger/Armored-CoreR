@@ -2,6 +2,29 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-08: VISUALS (one GRAPHICS row, the upgrades on as standard)
+
+**Why.** Owner: "let's make these the default settings so people see the upgrades. if they have little cost just
+make it a whole original or upgraded visuals toggle and remove individual settings".
+
+**Now.** SYSTEM > SETTINGS > GRAPHICS has VISUALS (**UPGRADED as standard**, or ORIGINAL) and FIGHT INTRO. The ten
+look rows (AC LIGHTING, FLASH LIGHTS, GLOW, SHADOWS, CONTRAILS, LANDING DUST, BOOST DUST, DAMAGE SMOKE, WATER
+SPLASHES, HEAT HAZE) are gone; VISUALS turns them all on or off. Measured cost and the reasons: docs/GRAPHICS.md
+"VISUALS".
+- `settings.h` / `settings.c`: field `visuals`, `settings_visuals()`; `SETTINGS_STANDARD` with named fields and
+  every look on; `settings.toml` key `visuals`; the old per-look keys are no longer read (an old file loads as
+  UPGRADED, everything else kept) or written; the page, its hints.
+- `garage.c`: the GRAPHICS entry's info lines.
+- `main.c`, `fx.c`, the renderers: unchanged (they read the same fields).
+
+**Way back.**
+- A player: VISUALS > ORIGINAL (the exact old picture).
+- Old look as the standard, keeping one row: in `settings.c` `SETTINGS_STANDARD`, set `.visuals` and the ten look
+  fields to 0.
+- Separate rows again, or one look out of the bundle: `git revert -m 1 <this PR's merge commit>` (rows and keys come
+  back; files saved meanwhile have no per-look lines, so those rows start at their old OFF standard), or take that
+  field out of `settings_visuals()` and give it a row as before.
+
 ## 2026-12-08: HEAT HAZE (shimmer behind boosters and at energy barrels)
 
 **Why.** Owner: "Let's add some heat distortion effects around the boosters and around the barrels when firing
