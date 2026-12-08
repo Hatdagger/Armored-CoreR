@@ -476,6 +476,11 @@ int acr_gen1_mspec_usable_points(const struct acr_gen1_battle *b, int16_t pos[][
 /* Bits of the area boxes (class 249) holding game-axes point p: bit n =
  * inside box n. Bits exactly 1 = out of area (the mission fails). */
 int acr_gen1_mspec_area_bits(const struct acr_gen1_battle *b, const int32_t p[3]);
+/* The mission's area box for `bit` (class 249, b[6] == bit), game axes: 1
+ * with lo / hi filled, 0 when the map has none. Box 1 is the warning line,
+ * box 2 the limit: past it (inside only box 0) is out of area. Drawn on the
+ * radar (owner, 2026-12-08: the perimeter didn't match where you fail). */
+int acr_gen1_mspec_area_box(const struct acr_gen1_battle *b, int bit, int32_t lo[3], int32_t hi[3]);
 int acr_gen1_mspec_pickup_at(const struct acr_gen1_battle *b, int k, int16_t pos[3]);
 
 #endif

@@ -20,6 +20,10 @@
 #include "../../gen1/acr_gen1_battle.h"
 #include "../../render/acr_light.h"
 
+/* Fighters (bit k) whose wreck keeps the no-AP smoke and sparks once down
+ * (our missions' squad); 0 none. Shown whatever GRAPHICS > DAMAGE SMOKE says. */
+void fx_set_down_smoke(unsigned fighter_bits);
+
 /* Our own missions' blowing sand (mission file `dust = true`), in the
  * stage's haze colour; 0 stops new clouds. */
 void fx_set_wind_dust(int on, const uint8_t rgb[3]);

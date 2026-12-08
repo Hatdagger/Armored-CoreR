@@ -2224,9 +2224,9 @@ int main(void) {
          * card: its build in our slots, each with its own hand and right back
          * weapon, the card's paint, no units of its own. */
         EXPECT(acr_gen1_custom_find("C2", &c) && c.map == 15 && c.win == ACR_GEN1_CUSTOM_WIN_ALL);
-        EXPECT(c.wrecked == 0x7F0ull && c.adds == 0 && c.fence == 22000 && c.squad == 3);
+        EXPECT(c.wrecked == 0x7F0ull && c.adds == 0 && c.fence == 14300 && c.squad == 3);
         EXPECT(acr_gen1_custom_builtin_spec(&c, &spec, err, sizeof err));
-        EXPECT(spec.wrecked == 0x7F0ull && (spec.leave_out & 0x7F0ull) == 0x7F0ull && spec.fence == 22000);
+        EXPECT(spec.wrecked == 0x7F0ull && (spec.leave_out & 0x7F0ull) == 0x7F0ull && spec.fence == 14300);
         {
             static acr_gen1_mission_info mi;
             acr_gen1_custom_info(&c, &mi);

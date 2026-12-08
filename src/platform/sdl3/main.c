@@ -5266,6 +5266,7 @@ int main(int argc, char **argv) {
                         battle.f[k].team = 1;
                         /* the mission file's toning down (owner, C2: "reduce their health by half and damage to half") */
                         battle.f[k].ap = battle.f[k].ap_max = (int32_t)((int64_t)battle.f[k].ap_max * sq_ap_ / 100);
+                        if (SDL_getenv("ACR_SQUAD_AP")) battle.f[k].ap = SDL_atoi(SDL_getenv("ACR_SQUAD_AP"));   /* testing aid: squad AP at start */
                         if (battle.f[k].ap < 1) battle.f[k].ap = battle.f[k].ap_max = 1;
                         for (int w_ = 0; w_ < battle.f[k].weapons; ++w_) {
                             const int a_ = battle.f[k].weapon[w_].attack * sq_dmg_ / 100;
@@ -7487,6 +7488,7 @@ int main(int argc, char **argv) {
                 fx_set_looks(k, ac_data[k].look, ac_data[k].weapons);
             }
             fx_set_wind_dust(g_stage_on && g_rogue_fight == 3 && missions_dust(), g_stage.horizon);   /* mission file dust = true */
+            fx_set_down_smoke(g_rogue_fight == 3 && missions_squad() ? ((1u << (1 + missions_squad())) - 2u) : 0u);   /* downed squad ACs keep smoking */
             fx_update(&battle, SDL_GetTicksNS());
         }
         {   /* fight sounds: the same, heard from your own AC (player 1 on a shared screen) */
@@ -7705,6 +7707,10 @@ int main(int argc, char **argv) {
                             if (acr_gen1_stage_floor(&g_stage.collision, (int32_t)eye[0], (int32_t)eye[2], (int32_t)-eye[1] + 2000, &fy_) &&
                                 eye[1] < (float)-fy_ + 60.0f)
                                 eye[1] = (float)-fy_ + 60.0f;   /* above the dunes */
+                            /* Never inside the map 15 tank or behind it (owner, 2026-12-08: "intro
+                             * clips through the tank a bit"): the eye is pulled in toward what it
+                             * looks at, to the first face between, then its box pushed out. */
+                            cam_clip(&g_stage.collision, look, eye);
                         }
                         for (int c = 0; c < 3; ++c) { g_intro_eye[iv_][c] = eye[c]; g_intro_look[iv_][c] = look[c]; sky_eye[c] = eye[c]; }
                         g_intro_had[iv_] = 1;
@@ -8232,12 +8238,34 @@ int main(int argc, char **argv) {
                         hs.area_box[bd->bit - 1].on = 1;
                     }
                 }
+                /* A mission map's own area boxes (class 249 points: 1 the
+                 * warning line, 2 the limit; past it is out of area and the
+                 * mission fails), while inside box 0. Map 15's desert has
+                 * these but no stage boundary boxes (owner, 2026-12-08: the
+                 * radar's perimeter "doesn't match actual fencing"). */
+                else if (battle.mission.run.on && battle.mission.sections &&
+                         acr_gen1_mspec_area_box(&battle, 2, (int32_t[3]){ 0, 0, 0 }, (int32_t[3]){ 0, 0, 0 })) {
+                    const int32_t gp_[3] = { ACR_GX(ac.sx / 64), ac.sy / 64, ac.sz / 64 };
+                    hs.area_lines = (acr_gen1_mspec_area_bits(&battle, gp_) & 1) != 0;
+                    hs.area_far = hs.area_lines;
+                    for (int bi = 0; bi < 2; ++bi) {
+                        int32_t lo_[3], hi_[3];
+                        if (!acr_gen1_mspec_area_box(&battle, bi + 1, lo_, hi_)) continue;
+                        const int32_t xa_ = ACR_GX(lo_[0]), xb_ = ACR_GX(hi_[0]);
+                        hs.area_box[bi].x0 = (xa_ < xb_ ? xa_ : xb_) - ac.sx / 64;
+                        hs.area_box[bi].x1 = (xa_ < xb_ ? xb_ : xa_) - ac.sx / 64;
+                        hs.area_box[bi].z0 = lo_[2] - ac.sz / 64;
+                        hs.area_box[bi].z1 = hi_[2] - ac.sz / 64;
+                        hs.area_box[bi].on = 1;
+                    }
+                }
                 /* Our own missions' fence (acr_gen1_mspec.h; open maps such as
                  * map 15 have no boundary boxes): its edge as the red limit and
                  * a yellow line 2,000 inside it, the arenas' look. */
                 else if (battle.mission.spec && battle.mission.spec->fence > 2000) {
                     const int32_t fe_ = battle.mission.spec->fence;
                     hs.area_lines = 1;
+                    hs.area_far = 1;   /* out of range: arcs on the rim toward it (owner: perimeter "still not showing") */
                     for (int bi = 0; bi < 2; ++bi) {
                         const int32_t h_ = bi ? fe_ : fe_ - 2000;
                         hs.area_box[bi].x0 = -h_ - ac.sx / 64;

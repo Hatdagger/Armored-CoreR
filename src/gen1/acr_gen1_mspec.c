@@ -1558,6 +1558,21 @@ int acr_gen1_mspec_area_bits(const acr_gen1_battle *b, const int32_t p[3]) {
     return bits;
 }
 
+int acr_gen1_mspec_area_box(const acr_gen1_battle *b, int bit, int32_t lo[3], int32_t hi[3]) {
+    const acr_gen1_mission *m = &b->mission;
+    if (!m->sections) return 0;
+    for (int i = 0; i < ACR_GEN1_POINTS; ++i) {
+        const acr_gen1_point *pt = &m->sections->point[i];
+        if (!pt->used || pt->cls != ACR_GEN1_POINT_AREA || pt->b[6] != bit) continue;
+        for (int a = 0; a < 3; ++a) {
+            lo[a] = (int16_t)(uint16_t)(pt->pos[a] + (int8_t)pt->b[a] * 256);
+            hi[a] = (int16_t)(uint16_t)(pt->pos[a] + (int8_t)pt->b[a + 3] * 256);
+        }
+        return 1;
+    }
+    return 0;
+}
+
 void acr_gen1_mspec_tick(acr_gen1_battle *b) {
     acr_gen1_mission *m = &b->mission;
     acr_gen1_mspec_run *run = &m->run;

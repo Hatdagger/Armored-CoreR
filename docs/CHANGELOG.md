@@ -26,6 +26,27 @@ a non-power-of-two picture) keeps the old tiling.
 
 **Way back.** `git revert -m 1 <this PR's merge commit>`, or make `far_ground` return 0 (the old tiles come back).
 
+## 2026-12-08: Radar backing and fence arcs; downed squad keeps smoking; intro camera kept out of the tank
+
+**Why.** Owner on Salvage Squad: "mission perimeter still not showing on radar", "intro clips through the tank a
+bit", "when Salvage Squad are downed let's keep the smoke and sparks running on downed units".
+
+**Now.**
+- `battle_hud.c`: a black box at alpha 170 under the radar screen in **every fight** (the additive screen went
+  pale over bright skies). For a mission fence (`area_far`), each side past the radar's range is a short arc on
+  the rim toward it.
+- `fx.c` `fx_set_down_smoke`: fighters in the mask keep the no-AP smoke and sparks once down; `main.c` sets it
+  for the squad (fighters 1-3) in our missions, whatever DAMAGE SMOKE says.
+- `acr_gen1_mspec_area_box` + `main.c` radar: a mission map's own area boxes (class 249: 1 warning, 2 limit) are
+  drawn on the radar for any spec mission that has them (disc missions too), before the fence. C2's `fence` is
+  14,300 (was 22,000), just inside box 2, so it holds you instead of the mission failing "Out of area".
+- `main.c`: the mission intro camera goes through `cam_clip` (eye pulled in toward its look point at the first
+  map face). New testing aid `ACR_SQUAD_AP`.
+
+**Way back.** `git revert -m 1 <this PR's merge commit>`. Smaller: put C2's `fence` back to 22000; remove the
+mission-box branch of the radar in `main.c`; remove the backing `box(R, 260, 56, ...)` in
+`battle_hud.c` if the radar looks too dark on night stages; set `fx_set_down_smoke(0)` in `main.c`.
+
 ## 2026-12-07: Salvage Squad all carry WG-MGA1
 
 **Why.** Owner: "the sniper rifle and handgun are locking me down and making me unable to move. let's give all 3 MG-A1".
