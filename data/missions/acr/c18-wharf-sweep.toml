@@ -1,0 +1,34 @@
+# C18 Wharf Sweep: Armored-CoreR's own mission (docs/missions/CUSTOM.md).
+# Owner, 2026-12-08: missions on the open AC1 maps (all but 19, 21 and 47).
+# Armored Core (AC1) map 117 (Guard Wharf Warehouse's quay: a yard of warehouses
+# with the sea on two sides). Master of Arena's Eliminate Intruders units (map
+# 16): MTs where AC1's ground units stand between the warehouses, two
+# AC-bodied units in the yard.
+
+id        = "C18"
+name      = "Wharf Sweep"
+requester = "Chrome"
+map       = 117
+reward    = 28000
+time      = "8:00"
+layout    = "none"
+fence     = 25500
+add_from  = 16
+add = [4, -4622, 0, -5399, 727]
+add = [4, 5120, 0, -4480, 3370]
+add = [4, 9856, 0, -4480, 3215]
+add = [4, 0, 0, 9824, 1985]
+add = [4, 6816, 0, 11872, 2290]
+add = [4, 11040, 0, 10144, 2478]
+add = [5, -6000, 0, -6000, 732]
+add = [5, 12000, 0, 0, 2921]
+
+enemy_damage = 50
+enemy_impact = 50
+win       = "destroy all"
+
+pages = [
+  "Murakumo has landed on the wharf\nand is taking over our warehouses.\nPush them back into the sea.",
+  "Destroy @1all the units@0 on the\nwharf: six MTs between the\nwarehouses and two AC-bodied\nunits in the yard. Finish within\n@1eight minutes@0.",
+  "Theater of operations: \n  Wharf\nEnemy forces:\n  MT x6\n  AC-bodied unit x2\nObjective: Destroy all\nTime limit: 8:00",
+]

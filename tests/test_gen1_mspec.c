@@ -2197,6 +2197,12 @@ int main(void) {
         acr_gen1_mission_start_spec(&b, 8, &spec, NULL);
         step(3);
         EXPECT(b.f[0].ac.z == 9000 * 64 && b.f[0].ac.sz <= 9000 * 64);
+        /* ... and an AC fallen 16,000 below the map (map 133's roads, nothing
+         * under them) is lost: its AP goes to 0, so the mission fails. */
+        EXPECT(b.f[0].ap > 0);
+        b.f[0].ac.y = b.f[0].ac.py = b.f[0].ac.sy = 17000 * 64;
+        step(1);
+        EXPECT(b.f[0].ap == 0);
         spec.fence = 0;
         /* A squad AC (an enemy fighter, team 1) keeps "destroy all" open until it is down. */
         solo(0, 0);
@@ -2219,11 +2225,11 @@ int main(void) {
             EXPECT(acr_gen1_custom_builtin_spec(&c, &spec, err, sizeof err));
         }
         EXPECT(acr_gen1_custom_find("C1", &c) && c.map == 8 && c.targets == 6 && (c.leave_out >> 4 & 1));
-        /* Listed by number (C2 before C10), C1..C12 (owner, 2026-12-08: maps 4-7, 13 and
-         * Project Phantasma's 50, 51, 54, 62, 65). */
-        EXPECT(acr_gen1_custom_count() == 12);
+        /* Listed by number (C2 before C10), C1..C25 (owner, 2026-12-08: maps 4-7, 13,
+         * Project Phantasma's 50, 51, 54, 62, 65 and the open AC1 maps C13-C25). */
+        EXPECT(acr_gen1_custom_count() == 25);
         for (int i = 0; i < acr_gen1_custom_count(); ++i) {
-            char want[8];
+            char want[16];
             snprintf(want, sizeof want, "C%d", i + 1);
             EXPECT(acr_gen1_custom_get(i, &c) && !strcmp(c.id, want));
             EXPECT(c.time_ticks == 8 * 60 * 22);   /* owner, 2026-12-08: every mission 8:00 */
@@ -2232,9 +2238,12 @@ int main(void) {
          * for their section: the script that makes them is dropped. */
         EXPECT(acr_gen1_custom_find("C7", &c) && acr_gen1_custom_builtin_spec(&c, &spec, err, sizeof err) && spec.no_late);
         /* A Project Phantasma map: no layout, every own placement left out, the
-         * enemies borrowed (C11: ten of map 0's security MTs on map 62). */
-        EXPECT(acr_gen1_custom_find("C11", &c) && c.map == 62 && !strcmp(c.layout, "none") && c.add_from == 0 && c.adds == 10);
+         * enemies borrowed (C11: eight of map 0's security MTs on map 62). */
+        EXPECT(acr_gen1_custom_find("C11", &c) && c.map == 62 && !strcmp(c.layout, "none") && c.add_from == 0 && c.adds == 8);
         EXPECT(acr_gen1_custom_builtin_spec(&c, &spec, err, sizeof err) && spec.leave_out == ~0ull && spec.slot == 62);
+        /* An AC1 map (C21: map 133's elevated roads, map 9's MTs and flyers). */
+        EXPECT(acr_gen1_custom_find("C21", &c) && c.map == 133 && !strcmp(c.layout, "none") && c.add_from == 9 && c.adds == 10);
+        EXPECT(acr_gen1_custom_builtin_spec(&c, &spec, err, sizeof err) && spec.leave_out == ~0ull && spec.slot == 133);
         {
             static const char k_ppl[] = "id = \"C6\"\nname = \"Bad\"\nmap = 62\nlayout = \"MOA-02\"\nwin = \"destroy all\"\n";
             EXPECT(!acr_gen1_custom_parse(k_ppl, sizeof k_ppl - 1, &c, err, sizeof err) && strstr(err, "layout"));
@@ -2243,8 +2252,10 @@ int main(void) {
             static const char k_map[] = "id = \"C6\"\nname = \"Bad\"\nmap = 30\nwin = \"destroy all\"\n";
             EXPECT(!acr_gen1_custom_parse(k_map, sizeof k_map - 1, &c, err, sizeof err) && strstr(err, "map"));
             /* Armored Core's (AC1) maps (stages 101-160, 2026-12-08) take mission files as PP's
-             * do; slots without files (116) and the garage test (100) don't. */
-            EXPECT(acr_gen1_mission_own_map_ok(108) && acr_gen1_mission_own_map_ok(160) && !acr_gen1_mission_map_ok(108));
+             * do; slots without files (116) and the garage test (100) don't. Since the AC1
+             * missions (C13-C25) they are mission maps for the fight too (units, spec). */
+            EXPECT(acr_gen1_mission_own_map_ok(108) && acr_gen1_mission_own_map_ok(160) && acr_gen1_mission_map_ok(108));
+            EXPECT(acr_gen1_mission_has_script(133) && !acr_gen1_mission_map_ok(116));
             EXPECT(!acr_gen1_mission_own_map_ok(116) && !acr_gen1_mission_own_map_ok(100) && !acr_gen1_mission_own_map_ok(150));
         }
         /* C2 Salvage Squad: map 15's tank guns wrecked (left out, drawn dark and

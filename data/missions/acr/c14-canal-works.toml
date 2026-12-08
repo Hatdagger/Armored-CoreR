@@ -1,0 +1,34 @@
+# C14 Canal Works: Armored-CoreR's own mission (docs/missions/CUSTOM.md).
+# Owner, 2026-12-08: missions on the open AC1 maps (all but 19, 21 and 47).
+# Armored Core (AC1) map 106 (Secret Factory Recon's grid of factory blocks with
+# a canal across one end). Master of Arena's Enter Abandoned Mine units (map 9):
+# MTs where AC1's ground units patrol the blocks, flyers over the canal corner
+# where AC1 keeps its own.
+
+id        = "C14"
+name      = "Canal Works"
+requester = "Murakumo Millennium"
+map       = 106
+reward    = 28000
+time      = "8:00"
+layout    = "none"
+fence     = 25500
+add_from  = 9
+add = [5, -5197, -597, 7341, 1867]
+add = [5, 9788, -579, 9070, 2370]
+add = [5, 4653, -572, 11511, 2199]
+add = [5, 9718, -574, -5945, 2839]
+add = [5, -9718, -592, 7125, 1716]
+add = [6, 12841, -3040, -12890, 3227]
+add = [6, 15500, -2579, -15500, 3301]
+add = [6, 10000, -2629, -17000, 3473]
+
+enemy_damage = 50
+enemy_impact = 50
+win       = "destroy all"
+
+pages = [
+  "Chrome is running a factory in\nthe block grid by the canal. We\nwant it shut down for good.",
+  "Destroy @1all the units@0 guarding\nthe factory: five MTs between\nthe blocks and three flyers over\nthe canal corner. Finish within\n@1eight minutes@0.",
+  "Theater of operations: \n  Factory blocks\nEnemy forces:\n  MT x5\n  Flyer x3\nObjective: Destroy all\nTime limit: 8:00",
+]

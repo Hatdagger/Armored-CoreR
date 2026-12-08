@@ -1,0 +1,35 @@
+# C17 Gas Plant: Armored-CoreR's own mission (docs/missions/CUSTOM.md).
+# Owner, 2026-12-08: missions on the open AC1 maps (all but 19, 21 and 47).
+# Armored Core (AC1) map 112 (Stop Gas Exposure's grass field, a ring of pipes
+# and bunkers round a central plant). Master of Arena's short MTs (map 0) spread
+# round the field where AC1 keeps its own units.
+
+id        = "C17"
+name      = "Gas Plant"
+requester = "Murakumo Millennium"
+map       = 112
+reward    = 26000
+time      = "8:00"
+layout    = "none"
+fence     = 25500
+add_from  = 0
+add = [6, 5327, 0, 19886, 2258]
+add = [6, 12507, 0, 17342, 2519]
+add = [6, -10145, 70, -10146, 423]
+add = [6, -17501, 0, 22459, 1585]
+add = [6, -17014, 0, -17515, 449]
+add = [6, -5426, 0, -17422, 159]
+add = [6, 12424, 0, 12974, 2631]
+add = [6, -4704, 0, 16500, 1854]
+add = [6, 4128, -26, 7700, 2526]
+add = [6, -24000, 0, -13000, 642]
+
+enemy_damage = 50
+enemy_impact = 50
+win       = "destroy all"
+
+pages = [
+  "Chrome MTs are holding the gas\nplant. If they open the valves\nthe whole field goes up.",
+  "Destroy @1all ten MTs@0 around the\nplant before they get to the\nvalves. Finish within\n@1eight minutes@0.",
+  "Theater of operations: \n  Gas plant\nEnemy forces:\n  MT x10\nObjective: Destroy all\nTime limit: 8:00",
+]
