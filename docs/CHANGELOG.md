@@ -2,6 +2,26 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-08: HEAT HAZE (shimmer behind boosters and at energy barrels)
+
+**Why.** Owner: "Let's add some heat distortion effects around the boosters and around the barrels when firing
+energy weapons".
+
+**Now.** New row SYSTEM > SETTINGS > GRAPHICS > HEAT HAZE, **OFF as standard** (`heat_haze` in settings.toml), so
+nothing changes until it is turned on. With it on, the air shimmers behind a burning booster and at the barrel of an
+energy weapon just fired. How it works and what was checked: docs/GRAPHICS.md "HEAT HAZE".
+- `src/render/acr_render_haze.inc` (new, included by both back ends): `acr_render_haze` (declared in
+  `acr_render.h`): copy the screen box round the spots, draw it back over small wavy grids.
+- `acr_render_gl.c` / `acr_render_gles.c`: load `glCopyTexSubImage2D` and `glGetIntegerv`; the GL back end keeps
+  the 3D view's matrices; the GLES one resolves a 4x window with `glBlitFramebuffer` (GLES 3), else leaves the haze
+  out.
+- `fx.c` / `fx.h`: `fx_haze` (the spots), booster heat per AC, barrel puffs per energy shot.
+- `main.c`: after `fx_draw`, before the HUD, only with the row on. `settings.c` / `settings.h`: the row, its hint,
+  the file key.
+
+**Way back.** Turn the row OFF (the old picture exactly: nothing is copied or drawn). To take it out of the code,
+`git revert -m 1 <this PR's merge commit>`; an old settings.toml line `heat_haze = 1` is then simply ignored.
+
 ## 2026-12-08: C26 Tank Breaker, the giant tank with its guns firing
 
 **Why.** Owner: "let's do the original mission salvage squad is made from. add cannons and missile launchers that

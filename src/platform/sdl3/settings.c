@@ -22,7 +22,7 @@
  * values short of the struct, so a copy that had never had MAP SIDE changed
  * started on the old mirrored maps while SETTINGS showed "standard" as AS ON
  * DISC; two such copies fell out of step online at the first check). */
-#define SETTINGS_STANDARD { 0, 1, 0, 1, 7, 7, 7, 0, 0, 0, 1, HUD_LOOK_GREEN, HUD_LOOK_SIGHT_SMALL, 1, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0 }
+#define SETTINGS_STANDARD { 0, 1, 0, 1, 7, 7, 7, 0, 0, 0, 1, HUD_LOOK_GREEN, HUD_LOOK_SIGHT_SMALL, 1, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0 }
 game_settings g_settings = SETTINGS_STANDARD;
 
 static const int k_sizes[SETTINGS_WINDOW_SIZES][2] = {
@@ -114,6 +114,7 @@ void settings_load(void) {
     s->boost_dust = file_value(t, "boost_dust", s->boost_dust, 0, 1);
     s->damage_smoke = file_value(t, "damage_smoke", s->damage_smoke, 0, 1);
     s->splashes = file_value(t, "water_splashes", s->splashes, 0, 1);
+    s->heat_haze = file_value(t, "heat_haze", s->heat_haze, 0, 1);
     s->fight_intro = file_value(t, "fight_intro", s->fight_intro, 0, 1);
 #if !ACR_GEN2
     s->gen2_test = 0;   /* release gate: Gen 2 test AC hidden */
@@ -153,6 +154,7 @@ int settings_save(void) {
         "boost_dust       = %d   # 1 dust behind ground boosts and sparks on a skid stop, 0 off\n"
         "damage_smoke     = %d   # 1 smoke from ACs below half their AP, 0 off\n"
         "water_splashes   = %d   # 1 splashes from steps in water and shots hitting it, 0 off\n"
+        "heat_haze        = %d   # 1 hot air shimmers behind boosters and at energy weapons' barrels, 0 off\n"
         "fight_intro      = %d   # 1 a skippable intro before READY (Arena, VS), 0 straight to READY\n"
         "gen2_opponent    = %d   # GEN 2 TEST's AC2 opponent: its place in the import's gen2/ac2/acs.toml (0 the test AC)\n",
         g_settings.fullscreen, g_settings.window, w, h, g_settings.hud_wide, g_settings.smooth_anim,
@@ -161,7 +163,7 @@ int settings_save(void) {
         g_settings.render_scale, g_settings.antialias, g_settings.frame_cap, g_settings.ac_lighting,
         g_settings.flash_lights, g_settings.glow, g_settings.shadows, g_settings.contrails,
         g_settings.landing_dust, g_settings.boost_dust, g_settings.damage_smoke, g_settings.splashes,
-        g_settings.fight_intro, g_settings.gen2_opponent);
+        g_settings.heat_haze, g_settings.fight_intro, g_settings.gen2_opponent);
     return n > 0 && n < (int)sizeof text && SDL_SaveFile(path, text, (size_t)n);
 }
 
@@ -170,7 +172,7 @@ int settings_save(void) {
 enum { V_FULLSCREEN, V_WINDOW, V_HUD, V_HUD_COLOR, V_SIGHT, V_ANIM, V_MIRROR, V_SCALE, V_AA, V_FPS, V_COUNT };
 enum { A_FIGHT, A_MENU, A_MUSIC, A_COUNT };
 /* GRAPHICS (2026-12-07, docs/GRAPHICS.md) */
-enum { G_AC_LIGHT, G_FLASH, G_GLOW, G_SHADOW, G_CONTRAIL, G_LAND, G_BDUST, G_SMOKE, G_SPLASH, G_INTRO, G_COUNT };
+enum { G_AC_LIGHT, G_FLASH, G_GLOW, G_SHADOW, G_CONTRAIL, G_LAND, G_BDUST, G_SMOKE, G_SPLASH, G_HAZE, G_INTRO, G_COUNT };
 #ifndef ACR_GEN2
 #define ACR_GEN2 0
 #endif
@@ -229,6 +231,7 @@ static void change(settings_ui *ui, int dir) {
         case G_BDUST: s->boost_dust = !s->boost_dust; break;
         case G_SMOKE: s->damage_smoke = !s->damage_smoke; break;
         case G_SPLASH: s->splashes = !s->splashes; break;
+        case G_HAZE: s->heat_haze = !s->heat_haze; break;
         case G_INTRO: s->fight_intro = !s->fight_intro; break;
         default: return;
         }
@@ -267,6 +270,7 @@ int settings_input(settings_ui *ui, garage_action a) {
             g_settings.boost_dust = d.boost_dust;
             g_settings.damage_smoke = d.damage_smoke;
             g_settings.splashes = d.splashes;
+            g_settings.heat_haze = d.heat_haze;
             g_settings.fight_intro = d.fight_intro;
         } else if (ui->page == 0) {
             g_settings.fullscreen = d.fullscreen; g_settings.window = d.window;
@@ -330,7 +334,7 @@ void settings_draw(settings_ui *ui, float hud_w, int elapsed_ms) {
                                                   "3D RESOLUTION", "ANTI-ALIASING", "FRAME RATE" };
     static const char *const k_audio[A_COUNT] = { "FIGHT SOUNDS", "MENU SOUNDS", "MUSIC" };
     static const char *const k_ai[I_ALL] = { "TEST OPPONENT", "GEN 2 OPPONENT" };
-    static const char *const k_gfx[G_COUNT] = { "AC LIGHTING", "FLASH LIGHTS", "GLOW", "SHADOWS", "CONTRAILS", "LANDING DUST", "BOOST DUST", "DAMAGE SMOKE", "WATER SPLASHES", "FIGHT INTRO" };
+    static const char *const k_gfx[G_COUNT] = { "AC LIGHTING", "FLASH LIGHTS", "GLOW", "SHADOWS", "CONTRAILS", "LANDING DUST", "BOOST DUST", "DAMAGE SMOKE", "WATER SPLASHES", "HEAT HAZE", "FIGHT INTRO" };
     char line[64];
     for (int r = 0; r < n; ++r) {
         const float y = 56 + r * step;
@@ -358,6 +362,7 @@ void settings_draw(settings_ui *ui, float hud_w, int elapsed_ms) {
             case G_BDUST: value = g_settings.boost_dust ? "< ON >" : "< OFF >"; break;
             case G_SMOKE: value = g_settings.damage_smoke ? "< ON >" : "< OFF >"; break;
             case G_SPLASH: value = g_settings.splashes ? "< ON >" : "< OFF >"; break;
+            case G_HAZE: value = g_settings.heat_haze ? "< ON >" : "< OFF >"; break;
             case G_INTRO: value = g_settings.fight_intro ? "< ON >" : "< OFF >"; break;
             default: value = ""; break;
             }
@@ -429,6 +434,8 @@ void settings_draw(settings_ui *ui, float hud_w, int elapsed_ms) {
         acr_hud_text(lx + 16, fy, "ACS BELOW HALF AP TRAIL SMOKE.", HINT);
     if (ui->page == SETTINGS_PAGE_GRAPHICS && ui->cur == G_SPLASH)
         acr_hud_text(lx + 16, fy, "SPLASHES FROM STEPS AND SHOTS IN WATER.", HINT);
+    if (ui->page == SETTINGS_PAGE_GRAPHICS && ui->cur == G_HAZE)
+        acr_hud_text(lx + 16, fy, "HOT AIR SHIMMERS BEHIND BOOSTERS AND ENERGY GUNS.", HINT);
     if (ui->page == SETTINGS_PAGE_GRAPHICS && ui->cur == G_INTRO)
         acr_hud_text(lx + 16, fy, "ARENA AND VS: A SHORT INTRO BEFORE READY. A SKIPS.", HINT);
     if (ui->page == 0) hud_sample(hud_w * 0.5f - 125, 40 + 50 + n * step + 10);

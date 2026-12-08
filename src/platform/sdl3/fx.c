@@ -441,6 +441,13 @@ static int g_ap_ok;
 static fx_rig g_rig[ACR_GEN1_MAX_FIGHTERS];
 static uint8_t g_rig_ok[ACR_GEN1_MAX_FIGHTERS];
 static uint8_t g_boosting[ACR_GEN1_MAX_FIGHTERS];
+/* HEAT HAZE: how hot the air behind each AC's booster is (0..1): up over
+ * 0.15 s as it lights, down over 0.5 s once it stops. */
+static float g_heat[ACR_GEN1_MAX_FIGHTERS];
+/* HEAT HAZE at the barrels: hot air left where an energy weapon fired,
+ * riding along with the AC that fired it (offset from its feet). */
+#define FX_HEAT_PUFFS 16
+static struct { uint8_t on; uint8_t owner; float off[3], age, seed; } g_heat_puff[FX_HEAT_PUFFS];
 static float g_boost_ms[ACR_GEN1_MAX_FIGHTERS];   /* how long the boost has burned (ignition flare) */
 /* The blade's slash trail: the beam's last few spots, newest first. */
 #define FX_TRAIL 10
@@ -512,6 +519,8 @@ void fx_reset(void) {
     memset(g_part, 0, sizeof g_part);
     memset(g_chip, 0, sizeof g_chip);
     memset(g_boosting, 0, sizeof g_boosting);
+    memset(g_heat, 0, sizeof g_heat);
+    memset(g_heat_puff, 0, sizeof g_heat_puff);
     memset(g_trail, 0, sizeof g_trail);
     memset(g_con, 0, sizeof g_con);
     memset(g_ground, 0, sizeof g_ground);
@@ -1363,6 +1372,35 @@ static void damage_smoke(const acr_gen1_battle *b, int k, float dt) {
     }
 }
 
+/* HEAT HAZE: hot air at a barrel that just fired an energy shot. A weapon
+ * firing fast (pulse guns) keeps one puff going rather than piling them up. */
+#define HEAT_PUFF_MS 450.0f
+static void heat_puff(const acr_gen1_battle *b, int owner, const float at[3]) {
+    float feet[3];
+    ac_feet(b, owner, feet);
+    const float off[3] = { at[0] - feet[0], at[1] - feet[1], at[2] - feet[2] };
+    int slot = -1;
+    for (int i = 0; i < FX_HEAT_PUFFS; ++i) {
+        if (!g_heat_puff[i].on) { if (slot < 0) slot = i; continue; }
+        const float *o = g_heat_puff[i].off;
+        const float d2 = (o[0] - off[0]) * (o[0] - off[0]) + (o[1] - off[1]) * (o[1] - off[1]) + (o[2] - off[2]) * (o[2] - off[2]);
+        if (g_heat_puff[i].owner == owner && d2 < 60.0f * 60.0f && g_heat_puff[i].age < 200.0f) {
+            memcpy(g_heat_puff[i].off, off, sizeof off);
+            g_heat_puff[i].age = 0.0f;
+            return;
+        }
+    }
+    if (slot < 0) {   /* full: take the oldest */
+        slot = 0;
+        for (int i = 1; i < FX_HEAT_PUFFS; ++i) if (g_heat_puff[i].age > g_heat_puff[slot].age) slot = i;
+    }
+    g_heat_puff[slot].on = 1;
+    g_heat_puff[slot].owner = (uint8_t)owner;
+    memcpy(g_heat_puff[slot].off, off, sizeof off);
+    g_heat_puff[slot].age = 0.0f;
+    g_heat_puff[slot].seed = rnd() * 6.283f;
+}
+
 void fx_update(const acr_gen1_battle *b, uint64_t now_ns) {
     float dt = g_last_ns ? (float)(now_ns - g_last_ns) / 1e6f : 0.0f;
     if (dt > 100.0f) dt = 100.0f;
@@ -1372,6 +1410,12 @@ void fx_update(const acr_gen1_battle *b, uint64_t now_ns) {
     ribbons_age(dt);
     for (int i = 0; i < FX_ILINES; ++i) if (g_iline[i].on && (g_iline[i].ms -= dt) <= 0) g_iline[i].on = 0;
     wreck_smoke(dt);   /* our own missions' wrecks */
+    for (int i = 0; i < FX_HEAT_PUFFS; ++i)   /* HEAT HAZE at the barrels: rises and fades */
+        if (g_heat_puff[i].on) {
+            g_heat_puff[i].age += dt;
+            g_heat_puff[i].off[1] += dt * 0.12f;
+            if (g_heat_puff[i].age >= HEAT_PUFF_MS) g_heat_puff[i].on = 0;
+        }
     wind_dust(b, dt);  /* and their blowing sand */
     for (int k = 0; k < acr_gen1_battle_fighters(b) && k < ACR_GEN1_MAX_FIGHTERS; ++k) {
         const acr_gen1_fighter *f = &b->f[k];
@@ -1562,6 +1606,15 @@ void fx_update(const acr_gen1_battle *b, uint64_t now_ns) {
             const float back = s->missile ? 0.0f : 1.0f;
             for (int i = 0; i < 3; ++i) m[i] = p[i] - st[i] * back;
             muzzle(m, g_seen[k].energy, s->missile);
+            if (g_seen[k].energy && !s->missile && !s->wave && s->owner < acr_gen1_battle_fighters(b)) {
+                /* HEAT HAZE at the barrel: back down the shot's path by all
+                 * it has flown (a fast bolt can be a few steps out already
+                 * when first drawn) */
+                const float sl = sqrtf(st[0] * st[0] + st[1] * st[1] + st[2] * st[2]);
+                float o[3];
+                for (int i = 0; i < 3; ++i) o[i] = sl > 1e-4f ? p[i] - st[i] / sl * (float)s->travelled : m[i];
+                heat_puff(b, s->owner, o);
+            }
             memcpy(g_seen[k].trail, p, sizeof g_seen[k].trail);
             if (unseen) {
                 g_seen[k].travelled = s->travelled;
@@ -1735,6 +1788,7 @@ void fx_update(const acr_gen1_battle *b, uint64_t now_ns) {
                 boost_ignite(&r, b->f[k].ac.state != ACR_GEN1_AIR, feet, k);
             }
             g_boost_ms[k] = on ? (g_boosting[k] ? g_boost_ms[k] + dt : 0.0f) : 0.0f;
+            g_heat[k] = on ? SDL_min(1.0f, g_heat[k] + dt / 150.0f) : SDL_max(0.0f, g_heat[k] - dt / 500.0f);
             g_boosting[k] = (uint8_t)on;
             contrail(b, k, dt, on);   /* GRAPHICS > CONTRAILS */
             ground_fx(b, k, dt, on);  /* GRAPHICS > LANDING DUST, BOOST DUST */
@@ -2997,4 +3051,52 @@ void fx_draw(const acr_gen1_battle *b, const float eye[3], const float fwd[3]) {
     }
     flush(SH_GLOW, B_ADD);
     draw_halos(b, right, up);   /* GLOW: ON */
+}
+
+/* HEAT HAZE (SETTINGS > GRAPHICS, 2026-12-08; docs/GRAPHICS.md). Not on
+ * the disc. Per AC boosting: a spot just behind each nozzle, in the
+ * plume's way (back and a little down, as the flames go), and one larger,
+ * fainter spot further back where the nozzles' air meets. Per energy shot
+ * fired: a spot at the barrel that grows, rises and fades. */
+int fx_haze(const acr_gen1_battle *b, acr_haze *out, int max) {
+    int n = 0;
+    const int nf = acr_gen1_battle_fighters(b);
+    for (int k = 0; k < nf && k < ACR_GEN1_MAX_FIGHTERS && n < max; ++k) {
+        const float heat = g_heat[k];
+        if (heat <= 0.0f || !g_rig_ok[k]) continue;
+        const fx_rig *r = &g_rig[k];
+        if (r->nozzles <= 0) continue;
+        float d[3] = { r->back[0], -0.35f, r->back[2] };
+        norm(d);
+        const float lit = g_boosting[k] && g_boost_ms[k] < 120.0f ? 1.0f + 0.4f * (1.0f - g_boost_ms[k] / 120.0f) : 1.0f;
+        float mid[3] = { 0, 0, 0 };
+        for (int q = 0; q < r->nozzles && q < 4; ++q) {
+            for (int c = 0; c < 3; ++c) mid[c] += r->nozzle[q][c] / (float)SDL_min(r->nozzles, 4);
+            if (n >= max) break;
+            acr_haze *h = &out[n++];
+            for (int c = 0; c < 3; ++c) h->p[c] = r->nozzle[q][c] + d[c] * 55.0f;
+            h->radius = 70.0f * lit;
+            h->strength = heat;
+            h->seed = (float)(k * 4 + q) * 1.37f;
+        }
+        if (n < max) {
+            acr_haze *h = &out[n++];
+            for (int c = 0; c < 3; ++c) h->p[c] = mid[c] + d[c] * 150.0f;
+            h->radius = 100.0f;
+            h->strength = heat * 0.45f;
+            h->seed = (float)k * 2.9f + 0.7f;
+        }
+    }
+    for (int i = 0; i < FX_HEAT_PUFFS && n < max; ++i) {
+        if (!g_heat_puff[i].on || g_heat_puff[i].owner >= nf) continue;
+        const float t = g_heat_puff[i].age / HEAT_PUFF_MS;
+        float feet[3];
+        ac_feet(b, g_heat_puff[i].owner, feet);
+        acr_haze *h = &out[n++];
+        for (int c = 0; c < 3; ++c) h->p[c] = feet[c] + g_heat_puff[i].off[c];
+        h->radius = 40.0f + 35.0f * t;
+        h->strength = (1.0f - t) * (1.0f - t);
+        h->seed = g_heat_puff[i].seed;
+    }
+    return n;
 }

@@ -8048,6 +8048,11 @@ int main(int argc, char **argv) {
         fx_set_damage_smoke(g_settings.damage_smoke);                                            /* GRAPHICS > DAMAGE SMOKE */
         fx_set_water_splashes(g_settings.splashes);                                              /* GRAPHICS > WATER SPLASHES */
         fx_draw(&battle, sky_eye, cam_fwd);   /* shots, flashes, smoke, blasts */
+        if (g_settings.heat_haze) {   /* GRAPHICS > HEAT HAZE: last in the 3D, so the HUD is never bent */
+            acr_haze hz[ACR_HAZE_MAX];
+            const int nh = fx_haze(&battle, hz, ACR_HAZE_MAX);
+            acr_render_haze(hz, nh, (float)(SDL_GetTicksNS() % 1000000000000ull) / 1e9f);
+        }
 
         /* HUD, on a 480-high grid as wide as this view's shape. */
         g_vw = acr_render_hud(vx, vy, vpw, ph);
