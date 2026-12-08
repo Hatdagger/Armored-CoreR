@@ -97,6 +97,10 @@ int  demo_stage_fog(const demo_stage *s, acr_fog *out);
  * zenith: Garden Plaza, Ocean Platform, Snow Bunkers, Castle Towers, River
  * Plains, Floating Islands, Abandoned Factory), for CONTRAILS (2026-12-07). */
 int  demo_stage_blue_sky(const demo_stage *s);
+/* 1 for a desert stage (map 15, the C2 mission desert; Sundown Desert, 81):
+ * trails there are black smoke instead of white (fx_set_desert; owner,
+ * 2026-12-08). */
+int  demo_stage_desert(const demo_stage *s);
 /* SETTINGS > GRAPHICS > AC LIGHTING (2026-12-07): the light of the area
  * nearest `pos` (engine world, y up), as the disc's AC draw (0x80062C00)
  * lights an AC: its area's light set (light matrix, colour matrix, back

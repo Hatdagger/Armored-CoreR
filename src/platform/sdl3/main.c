@@ -7974,7 +7974,11 @@ int main(int argc, char **argv) {
         if (g_stage_on) demo_stage_draw(&g_stage, 1);   /* see-through faces last */
         fx_set_glow(g_settings.glow);   /* GRAPHICS > GLOW */
         fx_set_ac_shadows(g_settings.shadows);   /* GRAPHICS > SHADOWS: no round ones under the ACs */
-        fx_set_contrails(g_settings.contrails && g_stage_on && demo_stage_blue_sky(&g_stage));   /* GRAPHICS > CONTRAILS */
+        {   /* GRAPHICS > CONTRAILS: white under a blue sky, black smoke on desert stages */
+            const int desert = g_stage_on && demo_stage_desert(&g_stage);
+            fx_set_contrails(g_settings.contrails && g_stage_on && (desert || demo_stage_blue_sky(&g_stage)));
+            fx_set_desert(desert);   /* black smoke trails (owner, 2026-12-08) */
+        }
         fx_set_landing_dust(g_settings.landing_dust);                                            /* GRAPHICS > LANDING DUST */
         fx_set_boost_dust(g_settings.boost_dust);                                                /* GRAPHICS > BOOST DUST */
         fx_set_damage_smoke(g_settings.damage_smoke);                                            /* GRAPHICS > DAMAGE SMOKE */

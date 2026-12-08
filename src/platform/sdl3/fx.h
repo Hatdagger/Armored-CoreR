@@ -130,6 +130,10 @@ void fx_set_ac_shadows(int on);
  * air, high and fast, leave white trails from their nozzles. main.c passes
  * it only on blue-sky stages (demo_stage_blue_sky). */
 void fx_set_contrails(int on);
+/* 1 on desert stages (demo_stage_desert; owner 2026-12-08): missile and
+ * rocket trails, and CONTRAILS when that row is on, are black smoke puffs
+ * instead of white lines and grey smoke. */
+void fx_set_desert(int on);
 /* LANDING DUST (SETTINGS > GRAPHICS, 2026-12-07): 1 kicks up a ring of
  * dust where an AC lands, bigger the harder it lands; in water (the
  * stage's "flag 1" surfaces) a splash at the water's surface instead. */

@@ -143,7 +143,12 @@ run, above a height and speed).
 `draw_contrails` joins them with thin strips of the shot sheet's soft capsule (its straight middle), added
 faintly (120 at most) so they whiten the sky: nothing at the nozzle, full a tenth of a second back (the line
 forms behind the AC), 30 units wide widening to about 80, fading out by 1.4 s. A new boost starts a new line.
-`main.c` passes `fx_set_contrails(row on && blue-sky stage)` each frame.
+`main.c` passes `fx_set_contrails(row on && (blue-sky or desert stage))` each frame.
+
+**Desert stages** (owner, 2026-12-08: "black and smokey instead of white"; `demo_stage_desert`: map 15 and
+Sundown Desert, 81): `fx_set_desert` swaps the white lines for dark exhaust puffs (SH_PUFF, colour 14,13,12,
+growing 60 to about 540 over 1.4-2 s, drifting up), one every 60 units along the path. Missile ribbons and rocket
+smoke there are small black puffs too (`missile_trail`), whether or not this row is on.
 
 **Checked.** Headless Ocean Platform: rise, then fly forward (`ACR_HOLD="1,0,0,1" ACR_HOLD_MOVE_AT=7000`), seen
 from a still camera (`ACR_CAM_AT="2200,1800,-6500"`), row on and off; and from the AC's own chase camera, where
