@@ -98,6 +98,11 @@ int acr_gen1_mission_map_ok(int map) {
     return (map >= 0 && map < 20) || (map >= ACR_GEN1_PP_MAP_BASE && map < ACR_GEN1_PP_MAP_BASE + ACR_GEN1_PP_MAPS);
 }
 
+int acr_gen1_mission_own_map_ok(int map) {
+    const int m = map - ACR_GEN1_AC1_MAP_BASE;   /* AC1 slots 1-49 but 16 / 29 / 39 (no files), and 60 */
+    return acr_gen1_mission_map_ok(map) || (m >= 1 && m <= 49 && m != 16 && m != 29 && m != 39) || m == 60;
+}
+
 int acr_gen1_mission_has_script(int map) { return acr_gen1_mission_map_ok(map); }
 
 int acr_gen1_mission_team(int map, int record) {

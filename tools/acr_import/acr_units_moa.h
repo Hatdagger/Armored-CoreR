@@ -29,5 +29,9 @@
  * stages/50-66/objects.toml. */
 int acr_export_moa_units(const char *unpacked_dir, const char *pp_unpacked_dir, const char *units_dir,
                          const char *stages_dir, uint32_t *units_out, char *err, size_t err_size);
+/* The same with Armored Core's (AC1) archives too (2026-12-08, may be NULL): its mission maps'
+ * units join after Phantasma's and their objects are written as stages/101-160/objects.toml. */
+int acr_export_gen1_units(const char *unpacked_dir, const char *pp_unpacked_dir, const char *ac1_unpacked_dir,
+                          const char *units_dir, const char *stages_dir, uint32_t *units_out, char *err, size_t err_size);
 
 #endif

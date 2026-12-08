@@ -73,6 +73,11 @@ typedef struct acr_gen1_mission {
  * imported as stages 50-66 (2026-11-27). */
 #define ACR_GEN1_PP_MAP_BASE 50
 #define ACR_GEN1_PP_MAPS     17
+/* A map Armored-CoreR's own mission files may use: a mission map above, or one of
+ * Armored Core's (AC1) mission maps, imported as stages 101-160 (2026-12-08; no AC1
+ * mission plays on them, so they are not mission maps for the rest of the game). */
+#define ACR_GEN1_AC1_MAP_BASE 100
+int acr_gen1_mission_own_map_ok(int map);
 int acr_gen1_mission_map_ok(int map);
 /* 1 if map `map` has a script here (since 2026-11-27: all 20;
  * docs/research/gen1-stages.md "Mission scripts, all maps"). */
