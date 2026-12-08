@@ -1007,6 +1007,10 @@ static void gen2_opponent_parts(const char *dir, int p[SLOT_COUNT]) {
     } else if (p[SLOT_ARMS] >= 12) p[SLOT_ARMS] = 0;
 }
 
+/* The next screen change into the main menu is the end of a mission: the
+ * hub opens with its own transition (ui_style.h, 3). */
+static int g_hub_open_next;
+
 /* [Gen 2] The opponent's own AP, defence, stability and heat (acr_gen2_body.h). */
 static void gen2_fit_body(acr_gen1_fighter *f) {
     gen2_link_ready();
@@ -1251,12 +1255,12 @@ static float g_intro_eye[2][3], g_intro_look[2][3];   /* where the intro's camer
  * where each squad AC and the player end up, whether the player was let
  * fall yet, and the intro's last moment (a skip respawns them all there). */
 static struct {
-    int on, squad, dropped;
-    uint16_t run;              /* the squad's facing on its run in */
+    int on, squad, dropped, moved;
+    uint16_t run;              /* the squad's facing on its run past */
     acr_gen1_mission_spot stop[3], own;
+    acr_gen1_mission_spot far[3], end[3];   /* put out at the cut / on a skip, facing the player */
     float last_t;
 } g_mintro;
-#define MISSION_INTRO_RUN 4900   /* world units the squad covers boosting in (measured headless on map 15) */
 static int intro_wanted(void) { return g_settings.fight_intro && !SDL_getenv("ACR_NO_INTRO"); }
 static void intro_name(int k, const char *ac, const char *pilot) {
     if (k < 0 || k >= ACR_GEN1_MAX_FIGHTERS) return;
@@ -5209,7 +5213,11 @@ int main(int argc, char **argv) {
                     SDL_strlcpy(pgate.blocked, "THIS MISSION IS FLOWN ALONE FOR NOW.", sizeof pgate.blocked);
             }
             if (pgr == PG_TOGETHER || pgr == PG_SOLO) { missions_go(); mcmd = MC_SORTIE; }
-            if (mcmd == MC_LEAVE) { mode = 0; gui.screen = 0; g_split_coop = 0; }
+            if (mcmd == MC_NONE && missions_take_home_now()) mcmd = MC_LEAVE;   /* a mission without a report: home */
+            if (mcmd == MC_LEAVE) {
+                mode = 0; gui.screen = 0; g_split_coop = 0;
+                if (missions_take_home_open()) g_hub_open_next = 1;   /* after a mission: the hub's opening */
+            }
             if (mcmd == MC_NONE && !g_split_coop && missions_take_chain()) mcmd = MC_SORTIE;   /* MoA: 18 won -> 19 */
             if (mcmd == MC_SORTIE) {
                 /* The garage's AC on the mission map against the mission's
@@ -5299,6 +5307,20 @@ int main(int argc, char **argv) {
                         for (int k = 1; k <= squad_; ++k) { cx_ += battle.f[k].ac.x / 64; cz_ += battle.f[k].ac.z / 64; }
                         cx_ /= squad_; cz_ /= squad_;
                         const int32_t s0_ = acr_gen1_sin(f0_), c0_ = acr_gen1_cos(f0_), s1_ = acr_gen1_sin(g_mintro.run), c1_ = acr_gen1_cos(g_mintro.run);
+                        /* Phase B (owner, 2026-12-08: "when player takes control they should
+                         * still be approaching from off field"): at the cut to the player's drop
+                         * the squad is put out on a line toward the player, turned 40 degrees
+                         * from the way to their spots toward the side they came from (map 15:
+                         * clear of the tank north of the spots), still boosting. */
+                        const int32_t ox_ = P->x / 64, oz_ = P->z / 64;
+                        const float bx0_ = (float)(cx_ - ox_), bz0_ = (float)(cz_ - oz_);
+                        const float bl_ = SDL_sqrtf(bx0_ * bx0_ + bz0_ * bz0_) > 1.0f ? SDL_sqrtf(bx0_ * bx0_ + bz0_ * bz0_) : 1.0f;
+                        const float rs_ = (float)-s1_ / 4096.0f, rc_ = (float)-c1_ / 4096.0f;   /* toward where they came from */
+                        const float side_ = (bx0_ * rc_ - bz0_ * rs_) > 0 ? -1.0f : 1.0f;      /* turn toward that side */
+                        const float an_ = 0.70f * side_;
+                        const float bx_ = (bx0_ * SDL_cosf(an_) + bz0_ * SDL_sinf(an_)) / bl_, bz_ = (-bx0_ * SDL_sinf(an_) + bz0_ * SDL_cosf(an_)) / bl_;
+                        const uint16_t face_b_ = (uint16_t)((int)(SDL_atan2f(-bx_, -bz_) * (4096.0f / 6.2831853f)) & 4095);   /* toward the player */
+                        const int32_t sb_ = acr_gen1_sin(face_b_), cb_ = acr_gen1_cos(face_b_);
                         for (int k = 1; k <= squad_; ++k) {
                             const acr_gen1_ac *a_ = &battle.f[k].ac;
                             const int64_t dx_ = a_->x / 64 - cx_, dz_ = a_->z / 64 - cz_;
@@ -5306,12 +5328,33 @@ int main(int argc, char **argv) {
                             acr_gen1_mission_spot st_ = { (int32_t)(cx_ + (lr_ * c1_ + lf_ * s1_) / 4096), a_->y / 64,
                                                           (int32_t)(cz_ + (-lr_ * s1_ + lf_ * c1_) / 4096), g_mintro.run };
                             g_mintro.stop[k - 1] = st_;
+                            for (int w_ = 0; w_ < 2; ++w_) {   /* the formation turned to face the player */
+                                const float dist_ = w_ ? (float)MISSION_INTRO_RUN_END : (float)MISSION_INTRO_RUN_B;
+                                acr_gen1_mission_spot b_ = { (int32_t)((float)ox_ + bx_ * dist_ + (float)((lr_ * cb_ + lf_ * sb_) / 4096)), a_->y / 64,
+                                                             (int32_t)((float)oz_ + bz_ * dist_ + (float)((-lr_ * sb_ + lf_ * cb_) / 4096)), face_b_ };
+                                int32_t fy_;
+                                if (g_stage_on && acr_gen1_stage_floor(&g_stage.collision, b_.x, b_.z, -30000, &fy_)) b_.y = fy_;   /* on the dunes */
+                                if (w_) g_mintro.end[k - 1] = b_; else g_mintro.far[k - 1] = b_;
+                            }
                             SDL_strlcpy(g_intro_ac[k], mf->name[k], sizeof g_intro_ac[k]);   /* "AC / PILOT" on the plate */
-                            st_.x -= (int32_t)((int64_t)MISSION_INTRO_RUN * s1_ / 4096);
-                            st_.z -= (int32_t)((int64_t)MISSION_INTRO_RUN * c1_ / 4096);
+                            st_.x -= (int32_t)((int64_t)MISSION_INTRO_RUN_A * s1_ / 4096);
+                            st_.z -= (int32_t)((int64_t)MISSION_INTRO_RUN_A * c1_ / 4096);
+                            {   /* on the sand there: above it, held boost is a climb */
+                                int32_t fy_;
+                                if (g_stage_on && acr_gen1_stage_floor(&g_stage.collision, st_.x, st_.z, -30000, &fy_)) st_.y = fy_;
+                            }
                             spot_spawn(&battle.f[k].ac, &ac_data[k].def, &st_);
                             prevs[k] = battle.f[k].ac;
                         }
+                        g_mintro.moved = 0;
+                        /* The player lands facing where they come from: the fight camera (and
+                         * the last shot's ease into it) looks out at them closing in. */
+                        g_mintro.own.facing = (uint16_t)((face_b_ + 2048) & 4095);
+                        /* The intro is the start: the disc's start sequence (its freeze held
+                         * the squad still for the first 1.6 s) doesn't run; the controls
+                         * come at the intro's end (control_at, the mission clock's start). */
+                        battle.mission.run.frozen = 0;
+                        battle.mission.run.skip_start = 1;
                         live_ms = -MISSION_INTRO_MS;
                     }
                     SDL_Log("missions: squad of %d enemy AC(s): %s, %s, %s", squad_, mf->name[1],
@@ -7175,9 +7218,15 @@ int main(int argc, char **argv) {
                     if (!round_over && live_ms < 0) {
                         const float t_ = (float)(live_ms + MISSION_INTRO_MS);
                         g_mintro.last_t = t_;
-                        for (int k = 1; k <= g_mintro.squad && t_ < MISSION_INTRO_BOOST_MS; ++k) {
+                        for (int k = 1; k <= g_mintro.squad; ++k) {   /* boosting the whole intro, never running dry */
                             in2[k].move = 1; in2[k].boost = 1;
+                            if (battle.f[k].def) { battle.f[k].ac.energy = battle.f[k].def->stats.energy_capacity; battle.f[k].ac.drained = 0; }
+                            if (t_ >= MISSION_INTRO_DROP_MS && !g_mintro.moved)   /* the cut: out on the line toward the player */
+                                spot_spawn(&battle.f[k].ac, &ac_data[k].def, &g_mintro.far[k - 1]);
+                            if (t_ >= MISSION_INTRO_DROP_MS && t_ < MISSION_INTRO_DROP_MS + 150.0f)
+                                in2[k].boost = 0;   /* let go a moment: a boost needs a fresh press after the re-place */
                         }
+                        if (t_ >= MISSION_INTRO_DROP_MS) g_mintro.moved = 1;
                         if (t_ < MISSION_INTRO_DROP_MS) {   /* out of sight, far over its start */
                             P->x = P->px = P->sx = g_mintro.own.x * 64;
                             P->z = P->pz = P->sz = g_mintro.own.z * 64;
@@ -7190,11 +7239,14 @@ int main(int argc, char **argv) {
                             g_mintro.dropped = 1;
                         }
                     } else {
-                        if (g_mintro.last_t < (float)MISSION_INTRO_MS - 200.0f) {   /* skipped: everyone on their spot */
+                        if (g_mintro.last_t < (float)MISSION_INTRO_MS - 200.0f) {   /* skipped: as the intro would end */
                             spot_spawn(P, def, &g_mintro.own);
-                            for (int k = 1; k <= g_mintro.squad; ++k) spot_spawn(&battle.f[k].ac, &ac_data[k].def, &g_mintro.stop[k - 1]);
+                            for (int k = 1; k <= g_mintro.squad; ++k) spot_spawn(&battle.f[k].ac, &ac_data[k].def, &g_mintro.end[k - 1]);
                         }
                         g_mintro.on = 0;
+                        /* No READY / GO (the arena's): the controls now (owner, 2026-12-08). */
+                        if (!round_over) live_ms = ACR_GEN1_READY_MS + ACR_GEN1_GO_MS;
+                        if (battle.mission.run.control_at < 0) battle.mission.run.control_at = (int32_t)battle.mission.run.tick;
                     }
                 }
                 acr_gen1_battle_step(&battle, in2, act);
@@ -7710,6 +7762,7 @@ int main(int argc, char **argv) {
                         ms_.own_ground[0] = (float)g_mintro.own.x; ms_.own_ground[1] = (float)-g_mintro.own.y;
                         ms_.own_ground[2] = (float)g_mintro.own.z;
                         ms_.own_yaw = (float)g_mintro.own.facing * (6.2831853f / 4096.0f);
+                        for (int c = 0; c < 3; ++c) { ms_.fight_eye[c] = eye[c]; ms_.fight_look[c] = look[c]; }
                         mission_intro_camera(&ms_, lt_ + (float)MISSION_INTRO_MS, eye, look);
                         if (g_stage_on) {
                             int32_t fy_;
@@ -8547,6 +8600,11 @@ int main(int argc, char **argv) {
                     g_round_start_ms = ROUND_MS; g_round_clock = 1;
                 }
                 if (card_ == 1 && arena_take_quick()) card_ = -1;   /* arena RETRY / NEXT: straight in (2026-11-30) */
+                if (card_ == 0 && mode == 0 && g_hub_open_next && !g_hubs2) {   /* back home after a mission */
+                    card_ = 3;
+                    SDL_Log("missions: back to the main menu, the hub opens");
+                }
+                g_hub_open_next = 0;
                 if (shown_mode != -1 && card_ >= 0 && !(g_hubs2 && !card_))   /* the card both ways between the hub and a fight */
                     ui_transition_start(card_, tnow);   /* every loading card stops the music (owner, 2026-11-30) */
                 shown_mode = screen_;   /* (two hubs: no fade between menu pages, it would cover both players) */
@@ -8562,6 +8620,10 @@ int main(int argc, char **argv) {
                 fight_song_done = 1;
                 if (g_rogue_fight == 2 && arena_fight_song() >= 0) music_play(arena_fight_song());
                 else if (g_rogue_fight != 3) music_play(music_fight_song(SDL_rand_bits()));
+                else if (missions_music() >= 0) {   /* a mission file's song (C2: the giant tank's) */
+                    SDL_Log("missions: song %d", missions_music());
+                    music_play(missions_music());
+                }
                 if (g_stage_on) ambience_start(g_stage_id);
             }
             /* Victory or loss: the song fades out and the stage's own sound

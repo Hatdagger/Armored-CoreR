@@ -81,6 +81,7 @@ typedef struct acr_gen1_mission_info {
     uint16_t squad_options;
     int32_t  fog_start, fog_end;              /* our mission files' own haze (0: the stage's) */
     uint8_t  dust;                            /* our mission files: sand blowing over the ground */
+    int16_t  music;                           /* our mission files: the XA song through the fight, -1 none */
     uint8_t  squad_intro;                     /* the squad intro before control (mission_intro.h) */
     uint8_t  squad_ap_pct, squad_damage_pct;   /* their AP and weapons' attack, percent of the build's (100 = as built) */
     uint8_t  squad_colours[4][3];

@@ -108,6 +108,14 @@ void missions_use_player(int who);
 void missions_set_pin(const char *label);
 void missions_say(const char *t);   /* a line in the footer */
 void missions_partner_gate(int on);   /* split screen: confirming a sortie returns MC_PARTNER */
+/* After a mission (owner, 2026-12-08): back to the main menu, not the list.
+ * take_home_now: 1 once when a mission with no report just ended (leave now);
+ * take_home_open: 1 once when the leave just made ends a mission (the hub
+ * opens with ui_transition_start(3)). */
+int missions_take_home_now(void);
+/* The flown mission file's `music` (an XA song id for music_play), -1 none. */
+int missions_music(void);
+int missions_take_home_open(void);
 void missions_go(void);               /* after MC_PARTNER: the sortie goes ahead (start it as MC_SORTIE) */   /* split screen: player 1's / player 2's record */
 
 #endif

@@ -100,6 +100,16 @@ void missions_use_player(int who) {
 
 static acr_gen1_mission_record g_record;
 
+/* After a mission the player goes back to the main menu, not the mission
+ * list (owner, 2026-12-08: "completing a mission should take the player back
+ * to the main hub menu and not back into mission select menu. there should be
+ * some hub opening transition"). g_home_now: a mission without a report just
+ * ended, leave at once; g_home_open: this leave is the end of a mission, so
+ * the hub opens with its own transition (ui_transition_start 3). */
+static int g_home_now, g_home_open;
+int missions_take_home_now(void) { const int h = g_home_now; g_home_now = 0; if (h) g_home_open = 1; return h; }
+int missions_take_home_open(void) { const int h = g_home_open; g_home_open = 0; return h; }
+
 /* Which folder a mission belongs to, by its id. */
 static int folder_of(const acr_gen1_mission_info *m) {
     if (m->own) return MF_ACR;
@@ -402,6 +412,7 @@ int missions_fog(float *start, float *end) {
     return 1;
 }
 int missions_dust(void) { return M.fly.custom && M.fly.dust; }
+int missions_music(void) { return M.fly.custom ? M.fly.music : -1; }
 const char *missions_fly_name(void) { return M.fly.name; }
 void missions_squad_scale(int *ap_pct, int *damage_pct) {
     *ap_pct = M.fly.custom && M.fly.squad_ap_pct ? M.fly.squad_ap_pct : 100;
@@ -559,6 +570,7 @@ int missions_fight_over(int result, int32_t ap_left, int32_t ap_max, int32_t amm
         M.screen = MS_REPORT;
     }
     if (M.screen != MS_ENDING) missions_mail_check();
+    if (M.screen == MS_LIST) g_home_now = 1;   /* no report to show: straight back to the main menu */
     refresh_folder(back_to);
     M.chained = 0;
     return 1;
@@ -694,13 +706,14 @@ static missions_command input(garage_action a) {
         M.screen = MS_LIST;
         return MC_SORTIE;
     case MS_ENDING:
-        if (a == GA_OK && M.ending_ms >= ENDING_MIN_MS) ending_done();
+        if (a == GA_OK && M.ending_ms >= ENDING_MIN_MS) { ending_done(); g_home_open = 1; return MC_LEAVE; }
         return MC_NONE;
     case MS_REPORT:
         if (a != GA_OK && a != GA_CANCEL) return MC_NONE;
         if (M.report_ms < 46 * 1000 / 30) { M.report_ms = 46 * 1000 / 30; M.snd = -3; return MC_NONE; }   /* show it all */
         M.screen = MS_LIST;
-        return MC_NONE;
+        g_home_open = 1;
+        return MC_LEAVE;   /* back to the main menu (owner, 2026-12-08), not the mission list */
     }
     return MC_NONE;
 }

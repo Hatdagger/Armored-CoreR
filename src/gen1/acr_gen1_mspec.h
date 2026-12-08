@@ -323,6 +323,7 @@ enum { ACR_MSO_MUSIC = 1, ACR_MSO_SOUND, ACR_MSO_FADE_BLACK, ACR_MSO_FADE_WHITE,
 typedef struct acr_gen1_mspec_run {
     uint8_t  on;               /* a spec runs this mission */
     uint8_t  frozen;           /* the start sequence holds the fight */
+    uint8_t  skip_start;       /* our missions' squad intro is the start: no start sequence (main.c sets control_at) */
     uint32_t tick;             /* ticks since the mission's first */
     int32_t  control_at;       /* the tick the start sequence let go, -1 not yet */
     uint32_t fired;            /* events that have fired */

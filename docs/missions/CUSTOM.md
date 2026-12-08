@@ -49,11 +49,25 @@ runner and unit behaviours as the disc missions (`RUNNER.md`). Code: `src/gen1/a
   `enemy_damage` / `enemy_impact` don't apply to them; `squad_ap = 50` / `squad_damage = 50` set their AP and
   their weapons' attack as a percent of their builds' (default 100). You take half damage, as in every mission;
   the squad take your hits whole (until 2026-12-07 the mission half damage halved them too).
-- `intro = "squad"` (needs a squad): before you get the controls, a 10 s intro on the fight intro's clock: the
-  squad ground boosts in, in formation, from 4,900 back along a line across their facing (camera ahead and off to
-  one flank, the mission's name low on screen); a low shot as they brake on their spots (an ENEMY SQUAD plate with
-  "AC / PILOT" names); then your AC drops from 2,600 up onto your start (camera low in front, looking up). A skips
-  (everyone put on their spots); READY / GO then as in the arena. `src/platform/sdl3/mission_intro.c`, made up.
+- `intro = "squad"` (needs a squad): before you get the controls, a 9.4 s intro of its own (none of the arena's
+  shots, no READY swing, no READY / GO): from black onto the squad already ground boosting in formation (camera
+  alongside; the mission's name), a low camera planted beside their path as they boost past (ENEMY SQUAD plate with
+  "AC / PILOT" names), your AC dropping from 2,600 up onto your start (turned to face where they will come from),
+  then over your shoulder toward them closing in from far out, easing straight into the fight camera. You get the
+  controls with the squad still about 9,600 away and coming; the AI takes them from there. Off screen at the cut to
+  your drop they are put 17,000 out on a line toward you (turned 40 degrees off the way to their spots, toward the
+  side they came from, clear of map 15's tank), still boosting; their energy is kept full through the intro. The
+  disc's start sequence (whose freeze held them still for the first 1.6 s) doesn't run: the mission's controls
+  (and clock) start at the intro's end. A skips: everyone is put where the intro would end.
+  `src/platform/sdl3/mission_intro.c`, made up. Owner, 2026-12-08: "their intro should show them already boosting
+  and when player takes control they should still be approaching from off field. don't recycle arena camera intros
+  for missions. should be a unique intro for the mission".
+- `music = 39`: the disc's XA song (BGM file x 16 + channel, 0-63) played through the mission from the fight's
+  start, fading at the end like a fight song. Left out: silent. C2 has 39, Destroy Giant Tank's (MOA-15 spec;
+  ACG1PLUS sound-map.md §7). Needs an import with the music.
+- After a mission (any result) the income and expense report, then the **main menu**, not the mission list (owner,
+  2026-12-08). The hub opens like a monitor powering on (a bright line, the picture opening from it, RAVEN NET //
+  HUB; 1.1 s, `ui_style.c` `hub_open_draw`); a mission with no report goes straight there.
 - `fog = [start, end]`: the mission's own haze, world units from the eye, in the map's sky colour, in place of the
   map's (map 15's backdrop alone: 18,000 to 39,000). For hiding what is past the fence; 500 <= start < end.
 - `dust = true`: sand blowing low over the ground around you (soft clouds drifting on one wind, thicker far out;

@@ -2,6 +2,33 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-08: Missions return to the main menu; Salvage Squad's song; a squad intro of its own
+
+**Why.** Owner: "completing a mission should take the player back to the main hub menu and not back into mission
+select menu. there should be some hub opening transition or something. Add the music from the giant tank mission to
+salvage squad", and on the intro: "their intro should show them already boosting and when player takes control they
+should still be approaching from off field. don't recycle arena camera intros for missions. should be a unique intro
+for the mission".
+
+**Now.**
+- After a mission's report (OK / B) you are on the main menu, not MISSIONS; a mission without a report (and the MoA
+  ending) goes there too. The hub opens with a new transition (`ui_transition_start(3)`: a CRT power-on, 1.1 s,
+  input held meanwhile). `missions.c` `g_home_now` / `g_home_open`, `main.c` `g_hub_open_next`.
+- Mission files take `music = N` (XA song 0-63); C2 plays 39, Destroy Giant Tank's, from the fight's start.
+- The squad intro (`mission_intro.{h,c}`, main.c `g_mintro`) is rebuilt: 9.4 s, squad boosting from the first frame,
+  new shots (alongside, planted fly-by, your drop, over the shoulder), squad put 17,000 out toward you at the cut and
+  about 9,600 away at the controls; no READY / GO and no arena READY swing (the controls come at the intro's end);
+  you land facing them. Their first 1.6 s standstill was the disc start sequence's freeze: with the intro on it is
+  skipped (`acr_gen1_mspec_run.skip_start`), and `control_at` is set at the intro's end.
+
+**Seen** headless on C2: hub opening frames, the intro's frames (project files `screens/custom-missions/hub-opening.png`,
+`squad-intro-v2.png`), the squad's positions logged through the intro. ctest 53/53. The song: `missions: song 39`
+in the log (the container import has no music).
+**Not checked:** a real screen and controller; the song by ear.
+
+**Way back.** `git revert -m 1 <this PR's merge commit>`. Pieces: back to the mission list = in `missions.c` input
+`MS_REPORT` return `MC_NONE` and drop `g_home_now`; no song = delete `music` from c2-salvage-squad.toml.
+
 ## 2026-12-08: Desert stages: black smoke trails instead of white
 
 **Why.** Owner: "On desert maps can we make the trails black and smokey instead of white".

@@ -64,6 +64,7 @@ void ui_select(float x, float y, float w, float h) {
                               * was a fixed 2 s, before that 4 s) */
 #define SLOW_FRAME_MS 100    /* a frame this slow under the card was loading (models, textures, units) */
 #define CARD_OUT_MS 300      /* the card fading off the screen */
+#define HUB_OPEN_MS 1100   /* the hub's opening after a mission (owner, 2026-12-08) */
 #define HOLD_FRAMES 8    /* and at least this many frames drawn under it: the
                           * first frames can be slow (models, textures), and
                           * the time alone could run out on them */
@@ -131,12 +132,58 @@ int ui_transition_holding(uint64_t now_ms) {
 
 int ui_transition_input_blocked(uint64_t now_ms) {
     if (!g_on || !g_fight) return 0;
+    if (g_fight == 3) return now_ms - g_start_ms < HUB_OPEN_MS;
     return g_frames < HOLD_FRAMES || now_ms - g_start_ms < card_hold() + CARD_OUT_MS;
+}
+
+/* The hub's opening after a mission (owner, 2026-12-08: "completing a mission
+ * should take the player back to the main hub menu ... there should be some hub
+ * opening transition"). Made up, in the garage's CRT look: the monitor
+ * powers on. A thin bright line grows out from the middle (0-250 ms), the
+ * picture opens up and down from it (250-650), a RAVEN NET // HUB plate
+ * holds in the middle while it opens, then the tint and scanlines fade off
+ * (to 1,100). Drawn over the hub, which is already running underneath. */
+static void hub_open_draw(float hud_w, uint64_t t) {
+    if (t >= HUB_OPEN_MS) { g_on = 0; return; }
+    const float cy = 240.0f;
+    float open = t < 250 ? 0.0f : t < 650 ? (float)(t - 250) / 400.0f : 1.0f;
+    open = open * open * (3.0f - 2.0f * open);              /* ease in and out */
+    const float half = 240.0f * open;                       /* how far the picture reaches from the middle */
+    if (half < 240.0f) {                                    /* the dark tube above and below */
+        acr_hud_rect(0, 0, hud_w, cy - half, 0, 0, 0, 255, 1);
+        acr_hud_rect(0, cy + half, hud_w, 480 - (cy + half), 0, 0, 0, 255, 1);
+    }
+    /* the line: grows from a dot to the full width, then rides the opening edges */
+    const float lw = t < 250 ? hud_w * (float)t / 250.0f : hud_w;
+    const uint8_t la = t < 650 ? 255 : t < 900 ? (uint8_t)(255 - 255 * (t - 650) / 250) : 0;
+    if (la) {
+        if (half < 1.0f) acr_hud_rect(hud_w * 0.5f - lw * 0.5f, cy - 1, lw, 3, 0xf1, 0xe6, 0xc8, la, 1);
+        else {
+            acr_hud_rect(0, cy - half - 1, hud_w, 2, 0xf1, 0xe6, 0xc8, la, 1);
+            acr_hud_rect(0, cy + half - 1, hud_w, 2, 0xf1, 0xe6, 0xc8, la, 1);
+        }
+    }
+    /* the picture's cold tint and scanlines while it warms up */
+    const uint8_t ta = t < 650 ? 110 : (uint8_t)(110 - 110 * (t - 650) / (HUB_OPEN_MS - 650));
+    if (ta && half >= 1.0f) {
+        acr_hud_rect(0, cy - half, hud_w, half * 2, 0x10, 0x18, 0x20, ta, 1);
+        for (float y = cy - half; y < cy + half; y += 4) acr_hud_rect(0, y, hud_w, 1, 0, 0, 0, (uint8_t)(ta / 2), 1);
+    }
+    /* the plate (240..900 ms) */
+    if (t >= 240 && t < 900) {
+        const uint8_t a = t < 340 ? (uint8_t)(255 * (t - 240) / 100) : t < 780 ? 255 : (uint8_t)(255 - 255 * (t - 780) / 120);
+        const float cw = 220, ch = 34, cx = hud_w * 0.5f - cw * 0.5f, py = cy - ch * 0.5f;
+        acr_hud_rect(cx, py, cw, ch, 0x16, 0x18, 0x1c, a, 1);
+        acr_hud_rect(cx, py, cw, ch, 0x8d, 0x9a, 0xa3, a, 0);
+        acr_hud_rect(cx, py, 4, ch, 0xd8, 0x32, 0x2a, a, 1);
+        acr_hud_text_size(cx + 18, py + 11, "RAVEN NET // HUB", 12, 0xf1, 0xe6, 0xc8, a);
+    }
 }
 
 void ui_transition_draw(float hud_w, uint64_t now_ms) {
     if (!g_on) return;
     uint64_t t = now_ms - g_start_ms;
+    if (g_fight == 3) { hub_open_draw(hud_w, t); return; }
     if (!g_fight) {
         if (t >= FADE_MS) { g_on = 0; return; }
         acr_hud_rect(0, 0, hud_w, 480, 0, 0, 0, (uint8_t)(255 - 255 * t / FADE_MS), 1);

@@ -2243,12 +2243,17 @@ int main(void) {
             EXPECT(mi.squad_colours[0][2] == 10 && mi.squad_colours[3][0] == 25 && mi.squad_ai[1] == ACR_GEN1_AI_AGGRESSOR);
             EXPECT(mi.squad_ap_pct == 50 && mi.squad_damage_pct == 50);
             EXPECT(mi.squad_intro == 1 && mi.dust == 1 && mi.fog_start == 7000 && mi.fog_end == 28000);
+            EXPECT(mi.music == 39);   /* the giant tank mission's song (owner, 2026-12-08) */
         }
         {   /* intro, fog: only the known word, start < end */
             static const char k_intro[] = "id = \"C6\"\nname = \"Bad\"\nmap = 15\nintro = \"flyby\"\nwin = \"destroy all\"\n";
             EXPECT(!acr_gen1_custom_parse(k_intro, sizeof k_intro - 1, &c, err, sizeof err));
             static const char k_fog[] = "id = \"C6\"\nname = \"Bad\"\nmap = 15\nfog = [9000, 4000]\nwin = \"destroy all\"\n";
             EXPECT(!acr_gen1_custom_parse(k_fog, sizeof k_fog - 1, &c, err, sizeof err) && strstr(err, "fog"));
+            static const char k_mus[] = "id = \"C6\"\nname = \"Bad\"\nmap = 15\nmusic = 64\nwin = \"destroy all\"\n";
+            EXPECT(!acr_gen1_custom_parse(k_mus, sizeof k_mus - 1, &c, err, sizeof err) && strstr(err, "music"));
+            static const char k_none[] = "id = \"C6\"\nname = \"Quiet\"\nmap = 15\nwin = \"destroy all\"\n";
+            EXPECT(acr_gen1_custom_parse(k_none, sizeof k_none - 1, &c, err, sizeof err) && c.music == -1);
         }
         /* A squad line that can't be read is refused. */
         static const char k_bad[] = "id = \"C6\"\nname = \"Bad\"\nmap = 15\nsquad_card = [0, 3, 0, 0, 0, 255, 41, 255, 0, 1, 0, 0, 1]\n"

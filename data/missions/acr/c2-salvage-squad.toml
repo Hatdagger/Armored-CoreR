@@ -58,6 +58,7 @@ squad_damage = 50
 fence     = 14300
 fog       = [7000, 28000]   # desert haze: the open sand past the fence fades out
 dust      = true            # sand blowing over the ground
+music     = 39              # the disc's Destroy Giant Tank song (MOA-15 spec "music": 39, BGM02 channel 7; owner, 2026-12-08)
 
 # The intro (owner, 2026-12-07): "the 3 units ground boosting into the map in
 # a formation then switch to the player dropping in to the desert before
