@@ -8238,6 +8238,27 @@ int main(int argc, char **argv) {
                         hs.area_box[bd->bit - 1].on = 1;
                     }
                 }
+                /* A mission map's own area boxes (class 249 points: 1 the
+                 * warning line, 2 the limit; past it is out of area and the
+                 * mission fails), while inside box 0. Map 15's desert has
+                 * these but no stage boundary boxes (owner, 2026-12-08: the
+                 * radar's perimeter "doesn't match actual fencing"). */
+                else if (battle.mission.run.on && battle.mission.sections &&
+                         acr_gen1_mspec_area_box(&battle, 2, (int32_t[3]){ 0, 0, 0 }, (int32_t[3]){ 0, 0, 0 })) {
+                    const int32_t gp_[3] = { ACR_GX(ac.sx / 64), ac.sy / 64, ac.sz / 64 };
+                    hs.area_lines = (acr_gen1_mspec_area_bits(&battle, gp_) & 1) != 0;
+                    hs.area_far = hs.area_lines;
+                    for (int bi = 0; bi < 2; ++bi) {
+                        int32_t lo_[3], hi_[3];
+                        if (!acr_gen1_mspec_area_box(&battle, bi + 1, lo_, hi_)) continue;
+                        const int32_t xa_ = ACR_GX(lo_[0]), xb_ = ACR_GX(hi_[0]);
+                        hs.area_box[bi].x0 = (xa_ < xb_ ? xa_ : xb_) - ac.sx / 64;
+                        hs.area_box[bi].x1 = (xa_ < xb_ ? xb_ : xa_) - ac.sx / 64;
+                        hs.area_box[bi].z0 = lo_[2] - ac.sz / 64;
+                        hs.area_box[bi].z1 = hi_[2] - ac.sz / 64;
+                        hs.area_box[bi].on = 1;
+                    }
+                }
                 /* Our own missions' fence (acr_gen1_mspec.h; open maps such as
                  * map 15 have no boundary boxes): its edge as the red limit and
                  * a yellow line 2,000 inside it, the arenas' look. */

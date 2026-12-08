@@ -50,10 +50,12 @@ squad = ["Red Star F", "FETUURA", 2, 4, 2500, 0, -1500, 2048, "SNIPER"]         
 squad_ap     = 50
 squad_damage = 50
 
-# The desert has no edge walls (its floor runs 26,250 out each way): disc
-# units would be kept within 22,000 of the middle. The squad are ACs, not
-# units: they keep after you rather than wander.
-fence     = 22000
+# The desert has no edge walls (its floor runs 26,250 out each way). The
+# map's own mission area (its class 249 boxes, on the radar) fails you past
+# about 14,340 out (box 2; box 1, the yellow warning line, at about 11,500),
+# so the fence holds everyone just inside that red line: a wall, not a
+# failure (owner, 2026-12-08: the radar perimeter didn't match; it was 22,000).
+fence     = 14300
 fog       = [7000, 28000]   # desert haze: the open sand past the fence fades out
 dust      = true            # sand blowing over the ground
 

@@ -58,7 +58,7 @@ runner and unit behaviours as the disc missions (`RUNNER.md`). Code: `src/gen1/a
   map's (map 15's backdrop alone: 18,000 to 39,000). For hiding what is past the fence; 500 <= start < end.
 - `dust = true`: sand blowing low over the ground around you (soft clouds drifting on one wind, thicker far out;
   `fx.c` `wind_dust`). For flat open maps. Made up, not the disc's.
-- `fence = 22000`: on a map with no edge walls, units and ACs (yours and the squad's) are kept within that many
+- `fence = 14300`: on a map with no edge walls, units and ACs (yours and the squad's) are kept within that many
   units of the map's middle on x and z (put back on the edge, their speed that way stopped). The radar shows it the
   arenas' way: the edge as the red limit line, a yellow line 2,000 inside it (owner: "the map doesn't show the
   perimeter on radar"). Reaching it is not a failure, it is a wall. 0 or left out: no fence. Not the disc's.
@@ -137,7 +137,7 @@ were. The guns themselves should still be present but darker and not move".
 - Not a back cannon: with WC-LN350, Red Star F's AI knelt about 9,500 away, out of the cannon's range, and stayed there
   without firing for the whole fight. That is an AI habit (kneel with the cannon picked whatever the range), not
   fixed here.
-- `fence = 22000` stays for disc units; the squad are ACs and chase you.
+- `fence` was 22,000, now 14,300 (see below): just inside the map's own mission area.
 - Headless on the real map 15 (MoA import): 7 wrecks smoking; "squad of 3 enemy AC(s): M45 / TAURUA, Seven Sisters /
   MATARII, Red Star F / FETUURA"; all three close in and fight; standing still, your AP runs out in about a minute and
   the mission fails. Unit test: a team-1 AC keeps "destroy all" open until it is down.
@@ -165,4 +165,9 @@ were. The guns themselves should still be present but darker and not move".
     radar screen washed out to pale yellow. Now a dark backing sits under the radar screen (every fight), and each
     fence side out of range shows as a short yellow arc on the radar's rim toward it (dim, full yellow within
     twice the range).
+  - Then: "ah so the perimeter shows on radar but doesn't match actual fencing". The map has its own mission
+    area (class 249 points, the disc's): box 1 about ±11,500 (warning), box 2 about ±14,340 (limit; past it is
+    "Out of area" and the mission fails), well inside our 22,000 fence. The radar now draws a mission map's own
+    boxes (yellow 1, red 2) whenever it has them (also on the disc missions), in place of the fence's; C2's fence
+    is 14,300, so you are held just inside the red line instead of failing.
 - Not checked: a real screen and controller, and a full win by hand.
