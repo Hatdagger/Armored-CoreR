@@ -55,6 +55,7 @@ int acr_gen1_custom_parse(const char *text, size_t len, acr_gen1_custom *c, char
     c->map = -1;
     c->add_from = -1;
     c->enemy_damage = c->enemy_impact = 100;
+    c->enemy_reach = 100;
     c->squad_ap = c->squad_damage = 100;
     if (err && err_size) err[0] = 0;
     const char *e = text + len;
@@ -116,6 +117,10 @@ int acr_gen1_custom_parse(const char *text, size_t len, acr_gen1_custom *c, char
                     v = v < 1 ? 1 : v > 200 ? 200 : v;
                     if (key[6] == 'd') c->enemy_damage = (uint8_t)v;
                     else c->enemy_impact = (uint8_t)v;
+                }
+                else if (!strcmp(key, "enemy_reach")) {
+                    long v = strtol(p, NULL, 10);
+                    c->enemy_reach = (uint8_t)(v < 100 ? 100 : v > 250 ? 250 : v);
                 }
                 else if (!strcmp(key, "time")) {
                     char t[16];
@@ -330,6 +335,7 @@ int acr_gen1_custom_spec(const acr_gen1_custom *c, const char *base, size_t base
     out->no_late = 1;   /* the layout's script is dropped: nothing else would make its late units */
     out->foe_damage = c->enemy_damage;
     out->foe_impact = c->enemy_impact;
+    out->foe_reach = c->enemy_reach;
     out->fence = c->fence;
     snprintf(out->name, sizeof out->name, "%s", c->name);
     free(layout);

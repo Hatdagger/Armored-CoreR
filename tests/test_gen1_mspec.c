@@ -2225,9 +2225,9 @@ int main(void) {
             EXPECT(acr_gen1_custom_builtin_spec(&c, &spec, err, sizeof err));
         }
         EXPECT(acr_gen1_custom_find("C1", &c) && c.map == 8 && c.targets == 6 && (c.leave_out >> 4 & 1));
-        /* Listed by number (C2 before C10), C1..C25 (owner, 2026-12-08: maps 4-7, 13,
+        /* Listed by number (C2 before C10), C1..C26 (owner, 2026-12-08: maps 4-7, 13, 15 (C26),
          * Project Phantasma's 50, 51, 54, 62, 65 and the open AC1 maps C13-C25). */
-        EXPECT(acr_gen1_custom_count() == 25);
+        EXPECT(acr_gen1_custom_count() == 26);
         for (int i = 0; i < acr_gen1_custom_count(); ++i) {
             char want[16];
             snprintf(want, sizeof want, "C%d", i + 1);
@@ -2241,6 +2241,10 @@ int main(void) {
          * enemies borrowed (C11: eight of map 0's security MTs on map 62). */
         EXPECT(acr_gen1_custom_find("C11", &c) && c.map == 62 && !strcmp(c.layout, "none") && c.add_from == 0 && c.adds == 8);
         EXPECT(acr_gen1_custom_builtin_spec(&c, &spec, err, sizeof err) && spec.leave_out == ~0ull && spec.slot == 62);
+        /* C26 Tank Breaker (2026-12-08): MOA-15's guns, picking targets at twice the range. */
+        EXPECT(acr_gen1_custom_find("C26", &c) && c.map == 15 && c.enemy_reach == 200 && c.enemy_damage == 50);
+        EXPECT(acr_gen1_custom_builtin_spec(&c, &spec, err, sizeof err) && spec.foe_reach == 200 && spec.slot == 15);
+        EXPECT(acr_gen1_custom_find("C1", &c) && c.enemy_reach == 100);
         /* An AC1 map (C21: map 133's elevated roads, map 9's MTs and flyers). */
         EXPECT(acr_gen1_custom_find("C21", &c) && c.map == 133 && !strcmp(c.layout, "none") && c.add_from == 9 && c.adds == 10);
         EXPECT(acr_gen1_custom_builtin_spec(&c, &spec, err, sizeof err) && spec.leave_out == ~0ull && spec.slot == 133);

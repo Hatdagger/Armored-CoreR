@@ -296,6 +296,10 @@ typedef struct acr_gen1_mspec {
     /* Our own missions: the enemies' attack and impact, percent of the disc's
      * (0 = 100: the disc's own). Applied when the units join (demo_units.c). */
     uint8_t  foe_damage, foe_impact;
+    /* Our own missions: how far the enemies pick a target, percent of the
+     * disc's (0 = 100). C26 (2026-12-08): the giant tank's guns at 200, the
+     * ranges ACG1PLUS's moa-m15 notes give (15,000 / 20,000 / 25,000). */
+    uint8_t  foe_reach;
     /* Our own missions on open maps: units are kept within this many world
      * units of the map's middle on x and z (a square), 0 = no fence. The
      * map 15 desert has no edge walls (acr_gen1_battle.c unit_fence). */
