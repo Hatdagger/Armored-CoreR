@@ -1302,10 +1302,17 @@ static void wind_dust(const acr_gen1_battle *b, float dt) {
     }
 }
 
+/* Fighters whose wreck keeps smoking once down (bit k; our missions' squad,
+ * owner 2026-12-08: "when Salvage Squad are downed let's keep the smoke and
+ * sparks running on downed units"). */
+static unsigned g_down_smoke;
+void fx_set_down_smoke(unsigned fighter_bits) { g_down_smoke = fighter_bits; }
+
 static void damage_smoke(const acr_gen1_battle *b, int k, float dt) {
     const acr_gen1_fighter *f = &b->f[k];
-    if (!g_dmg_smoke || !g_ap_ok || f->ap <= 0 || f->ap_max <= 0 || 2 * f->ap >= f->ap_max) { g_ground[k].smoke_ms = 0; return; }
-    const float frac = (float)f->ap / (float)f->ap_max;   /* 0 .. 0.5 */
+    const int wreck = f->ap <= 0 && ((g_down_smoke >> k) & 1u);   /* a downed squad AC: as at no AP left, for good (DAMAGE SMOKE on or off, as the tank's wrecks) */
+    if ((!g_dmg_smoke && !wreck) || !g_ap_ok || (f->ap <= 0 && !wreck) || f->ap_max <= 0 || 2 * f->ap >= f->ap_max) { g_ground[k].smoke_ms = 0; return; }
+    const float frac = f->ap > 0 ? (float)f->ap / (float)f->ap_max : 0.0f;   /* 0 .. 0.5 */
     const float hurt = 1.0f - frac * 2.0f;                 /* 0 at half AP .. 1 at none */
     const float every = 220.0f - 160.0f * hurt;            /* ms between puffs */
     g_ground[k].smoke_ms += dt;
@@ -1322,7 +1329,7 @@ static void damage_smoke(const acr_gen1_battle *b, int k, float dt) {
         part *m = spawn(SH_PUFF, 1, B_SEMI, q, 1200 + 600 * hurt, 40, 150 + 90 * hurt, grey, (uint8_t)(grey - 3), (uint8_t)(grey - 6),
                         (uint8_t)(150 + 60 * hurt));
         m->spin = rnd() * 6.283f; m->rise = 0.06f + 0.03f * hurt;
-        if (hurt > 0.6f && rnd() < 0.15f) {
+        if (hurt > 0.6f && rnd() < (wreck ? 0.3f : 0.15f)) {
             part *c = spawn(SH_SPARKS, 2, B_ADD, q, 140, 35, 55, 255, 210, 140, 255);
             c->spin = rnd() * 6.283f;
         }

@@ -84,6 +84,8 @@ own, and the Alternate / Altered variants (owner: Standard only first, 2026-12-0
   `ACR_MISSION_WATCH_UNITS=1` also every unit (placement, awake, down, AP, place, target) and your AP.
 - `ACR_PLAYER_AT="x,y,z"` (game x, y down, z) and `ACR_PLAYER_FACING=n` start you somewhere else on the map, e.g.
   `ACR_PLAYER_AT="-2500,-6000,6000"` in C1's store hall under the turrets.
+- `ACR_SQUAD_AP=100` starts every squad AC on that AP (a few hits down them). `--ai-vs-ai` does nothing in a
+  mission (the sortie turns the autopilot off); `ACR_HOLD=0,0,0,0,1` holds fire instead.
 
 ## Owner's first play (2026-12-07) and the fixes
 
@@ -152,4 +154,15 @@ were. The guns themselves should still be present but darker and not move".
   haze, thin cloud. C2 adds `fog = [7000, 28000]` and `dust = true`. The far floor's tile pattern is handled for
   every map in its own change (PR 363); this fog sits on top of it.
 - Owner asked for an intro: `intro = "squad"` (above).
+- Owner's play on main (2026-12-08): "map works much better now for the custom mission. intro clips through the
+  tank a bit. when Salvage Squad are downed let's keep the smoke and sparks running on downed units", and
+  "mission perimeter still not showing on radar".
+  - The intro's eye is now kept on the near side of any map face between it and what it looks at (the arena
+    camera's `cam_clip`), so it can't sit in or behind the tank.
+  - A downed squad AC keeps the no-AP damage smoke and sparks (sparks twice as often) for the rest of the
+    mission, with GRAPHICS > DAMAGE SMOKE on or off (`fx_set_down_smoke`).
+  - Radar: the fence lines were only drawn within the radar's range, and over the new bright sky the additive
+    radar screen washed out to pale yellow. Now a dark backing sits under the radar screen (every fight), and each
+    fence side out of range shows as a short yellow arc on the radar's rim toward it (dim, full yellow within
+    twice the range).
 - Not checked: a real screen and controller, and a full win by hand.
