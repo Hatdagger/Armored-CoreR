@@ -1,0 +1,32 @@
+# C4 Fortress Breach: Armored-CoreR's own mission (docs/missions/CUSTOM.md).
+# Owner, 2026-12-08: missions on maps 04-07, 13 and five PP maps. Made-up
+# scenario on Enemy Fortress's plain (map 5): knock out the walled fort's
+# guns so a ground force can move in.
+
+id        = "C4"
+name      = "Fortress Breach"
+requester = "Murakumo Millennium"
+map       = 5
+reward    = 32000
+time      = "4:00"
+
+# MOA-05's placements on map 5:
+#   4      the fort's core block (prop, AP 20,000) -> left out
+#   5      Stalker (enemy AC)                     -> left out (series pilot)
+#   6-9    single-shot gun turrets (the targets)
+#   10-14  burst turrets (the targets)
+#   15-22  missile drones, the disc's reinforcements -> left out
+layout    = "MOA-05"
+remove    = [4, 5, 15, 16, 17, 18, 19, 20, 21, 22]
+
+enemy_damage = 50
+enemy_impact = 50
+
+win       = "destroy targets"
+targets   = [6, 7, 8, 9, 10, 11, 12, 13, 14]
+
+pages = [
+  "Chrome holds a small walled fort on\nthe grey plain. Our ground force\nmoves in once its guns are silent.",
+  "Destroy the fort's @1nine gun\nturrets@0, on its walls and in its\nyard. Some only fire when they can\nsee you: use the walls for cover.\nFinish within @1four minutes@0.",
+  "Theater of operations: \n  Chrome fort (plain)\nEnemy forces:\n  Gun turret x9\nObjective: Destroy turrets\nTime limit: 4:00",
+]

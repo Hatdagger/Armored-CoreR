@@ -2219,6 +2219,29 @@ int main(void) {
             EXPECT(acr_gen1_custom_builtin_spec(&c, &spec, err, sizeof err));
         }
         EXPECT(acr_gen1_custom_find("C1", &c) && c.map == 8 && c.targets == 6 && (c.leave_out >> 4 & 1));
+        /* Listed by number (C2 before C10), C1..C12 (owner, 2026-12-08: maps 4-7, 13 and
+         * Project Phantasma's 50, 51, 54, 62, 65). */
+        EXPECT(acr_gen1_custom_count() == 12);
+        for (int i = 0; i < acr_gen1_custom_count(); ++i) {
+            char want[8];
+            snprintf(want, sizeof want, "C%d", i + 1);
+            EXPECT(acr_gen1_custom_get(i, &c) && !strcmp(c.id, want));
+        }
+        /* Every mission file leaves the layout's late units (reinforcements) to wait
+         * for their section: the script that makes them is dropped. */
+        EXPECT(acr_gen1_custom_find("C7", &c) && acr_gen1_custom_builtin_spec(&c, &spec, err, sizeof err) && spec.no_late);
+        /* A Project Phantasma map: no layout, every own placement left out, the
+         * enemies borrowed (C11: ten of map 0's security MTs on map 62). */
+        EXPECT(acr_gen1_custom_find("C11", &c) && c.map == 62 && !strcmp(c.layout, "none") && c.add_from == 0 && c.adds == 10);
+        EXPECT(acr_gen1_custom_builtin_spec(&c, &spec, err, sizeof err) && spec.leave_out == ~0ull && spec.slot == 62);
+        {
+            static const char k_ppl[] = "id = \"C6\"\nname = \"Bad\"\nmap = 62\nlayout = \"MOA-02\"\nwin = \"destroy all\"\n";
+            EXPECT(!acr_gen1_custom_parse(k_ppl, sizeof k_ppl - 1, &c, err, sizeof err) && strstr(err, "layout"));
+            static const char k_ppe[] = "id = \"C6\"\nname = \"Bad\"\nmap = 62\nwin = \"destroy all\"\n";
+            EXPECT(!acr_gen1_custom_parse(k_ppe, sizeof k_ppe - 1, &c, err, sizeof err) && strstr(err, "enemies"));
+            static const char k_map[] = "id = \"C6\"\nname = \"Bad\"\nmap = 30\nwin = \"destroy all\"\n";
+            EXPECT(!acr_gen1_custom_parse(k_map, sizeof k_map - 1, &c, err, sizeof err) && strstr(err, "map"));
+        }
         /* C2 Salvage Squad: map 15's tank guns wrecked (left out, drawn dark and
          * smoking), the fence, and a squad of three ACs from the owner's UTUROA
          * card: its build in our slots, each with its own hand and right back

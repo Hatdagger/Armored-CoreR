@@ -433,6 +433,10 @@ static int foe_scale(int v, int pct) {
     return r > 65535 ? 65535 : (int)r;
 }
 
+/* The mission file being flown (acr_gen1_custom.h), if any. */
+static acr_gen1_custom g_custom;
+static int g_custom_on;
+
 static int join_object(demo_units *u, demo_unit_object *o, int map, int motion_map, const char *import_dir,
                        acr_gen1_battle *b, const acr_gen1_stage *stage, int *dormant, const acr_gen1_mspec *spec) {
     o->unit = -1;
@@ -505,10 +509,6 @@ static acr_gen1_eac g_eac[ACR_GEN1_EAC_MAX];
 static acr_gen1_weapon g_eac_w[ACR_GEN1_EAC_MAX * ACR_GEN1_EAC_WEAPONS];
 static fx_look g_eac_look[ACR_GEN1_EAC_MAX * ACR_GEN1_EAC_WEAPONS];
 
-/* The mission file being flown (acr_gen1_custom.h), if any. */
-static acr_gen1_custom g_custom;
-static int g_custom_on;
-
 /* One map's enemy-AC records into g_eac from `at` on; their types + type_add. */
 static int read_enemy_acs(const char *import_dir, int map, int at, int type_add) {
     char path[1100];
@@ -580,7 +580,9 @@ static const acr_gen1_mspec *spec_for(const char *import_dir, int map) {
     g_spec_on = 0;
     g_custom_on = 0;
     const char *how = SDL_getenv("ACR_MISSION_SPECS");
-    if (map < 0 || map >= 20) return NULL;                  /* Master of Arena's maps only, for now */
+    /* Master of Arena's maps; Project Phantasma's only for our mission files */
+    if (map < 0 || (map >= 20 && !(g_custom_id[0] && acr_gen1_custom_find(g_custom_id, &g_custom) && g_custom.map == map)))
+        return NULL;
     char err[128];
     /* One of our own mission files (acr_gen1_custom.h): its spec, whatever
      * ACR_MISSION_SPECS says (it has no other rules to fall back on). */

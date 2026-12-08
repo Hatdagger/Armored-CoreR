@@ -1,0 +1,30 @@
+# C3 Crater Patrol: Armored-CoreR's own mission (docs/missions/CUSTOM.md).
+# Owner, 2026-12-08: "lets make missions with maps: 04 / 05 / 06/ 07 / 13 /
+# 50 / 51 / 54 / 62 / 65". Made-up scenario on Recover Meteorite's desert
+# basin (map 4): the meteor's crater is long cold, and a gunship patrol
+# keeps scavengers off the ruins around it.
+
+id        = "C3"
+name      = "Crater Patrol"
+requester = "Chrome"
+map       = 4
+reward    = 20000
+time      = "3:00"
+
+# MOA-04's placements on map 4:
+#   4     Regulon (enemy AC)            -> left out (series pilot)
+#   5-9   hover gunships around the basin (AP 1,600)
+layout    = "MOA-04"
+remove    = [4]
+
+# Softer than the disc (our missions' rule since C1).
+enemy_damage = 50
+enemy_impact = 50
+
+win       = "destroy all"
+
+pages = [
+  "Murakumo gunships have taken over\nthe old meteor basin. They shoot at\nanyone who comes near our survey\nsites.",
+  "Destroy @1all five gunships@0. They\nhover over the ruins around the\ncrater, spread out wide. Finish\nwithin @1three minutes@0.",
+  "Theater of operations: \n  Meteor basin\nEnemy forces:\n  Hover gunship x5\nObjective: Destroy all\nTime limit: 3:00",
+]

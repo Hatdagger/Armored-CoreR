@@ -2,6 +2,30 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-08: Ten new missions (C3-C12), five on Project Phantasma's maps
+
+**Why.** Owner: "lets make missions with maps: 04 / 05 / 06/ 07 / 13 / 50 / 51 / 54 / 62 / 65".
+
+**Now.**
+- Mission files C3-C7 on Master of Arena maps 4, 5, 6, 7, 13 (each map's own disc enemies, series pilots left out,
+  enemy damage / impact 50) and C8-C12 on Project Phantasma maps 50, 51, 54, 62, 65 (Master of Arena units put on
+  PP's own unit spots). Table and notes: docs/missions/CUSTOM.md.
+- Mission files may use PP maps: `layout = "none"` (every own placement left out); `demo_units.c` `spec_for`
+  takes a mission file on maps 50-66. Greyed without the PP import.
+- `add` takes up to 14 units (was 8).
+- A layout's late units (flag 0x40) wait for their section in our missions (`acr_gen1_mspec.no_late`) instead of
+  never appearing.
+- Mission files listed by number (`acr_gen1_custom.c` `custom_file`).
+
+**Seen** headless on the MoA and PP imports: every mission launches, its enemies join and wake (C3 gunships, C4
+turrets, C5 MTs, C7 flyers waiting for their section, C8-C12 borrowed units moving and firing); C11 first had 16
+MTs and took 6,800 AP in 40 s standing still: now 10. Shots of C8, C11, C12 in project files
+`screens/custom-missions/pp-missions.png`. Tests: listing order, C7 `no_late`, C11's PP spec, bad PP files refused.
+**Not checked:** any mission played through to its end by hand; the time limits are guesses.
+
+**Way back.** `git revert -m 1 <this PR's merge commit>`, or delete single `data/missions/acr/cN-*.toml` files
+(re-run cmake so the build drops them).
+
 ## 2026-12-08: Missions return to the main menu; Salvage Squad's song; a squad intro of its own
 
 **Why.** Owner: "completing a mission should take the player back to the main hub menu and not back into mission

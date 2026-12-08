@@ -12,6 +12,16 @@ your garage AC alone on the mission map, then the usual income and expense repor
 |---|---|---|---|---|---|
 | C1 | Warehouse Raid | Murakumo Millennium | 8 (Cavern Invasion's cavern) | the 6 cannon turrets (placements 5-10) down: they hang high on the walls of the tall store hall, so look up; the 10 heavy MTs are optional and hit at half strength; Evil Kiss left out | 4:00 |
 | C2 | Salvage Squad | Murakumo Millennium | 15 (Destroy Giant Tank's desert) | destroy all: a squad of three ACs built from the owner's AI Battle card UTUROA (M45 / TAURUA, Seven Sisters / MATARII, Red Star F / FETUURA), one paint, no emblem. The giant tank is already a wreck: its 7 guns stay on it, dark, still and smoking/sparking | none |
+| C3 | Crater Patrol | Chrome | 4 (Recover Meteorite's basin) | destroy all: MOA-04's five hover gunships; Regulon left out | 3:00 |
+| C4 | Fortress Breach | Murakumo Millennium | 5 (Enemy Fortress's plain) | the fort's nine turrets (6-14); Stalker, the core block and the missile drones left out | 4:00 |
+| C5 | Seabed Sweep | Murakumo Millennium | 6 (Assist Marine Lab's sea floor) | destroy all: the five MTs (7-11); Barrel, Fritz's unit and the big MT (it rises only on the disc's script) left out | 3:30 |
+| C6 | Compound Sweep | Chrome | 7 (Retrieve Secret Files's ground) | the five guard units on MT bodies (6-8, 11, 13); Lucky Hopper, the armored car (its route is the disc's script) and the cutscene prop left out; emitters optional | 4:00 |
+| C7 | Causeway Blockade | Murakumo Millennium | 13 (Assault Transports's water) | MTs 7 and 10 and flyers 11-14 (8 and 9 stand on nothing in ACR's map and drop out); trucks optional; flyover left out | 3:30 |
+| C8 | Trench Run | Murakumo Millennium | 50 (PP Infiltrate Amber Base's desert) | destroy all: 9 MTs and 5 flyers of map 9 (Enter Abandoned Mine) where PP has its trench units | 5:00 |
+| C9 | Ruins Patrol | Chrome | 51 (PP Search and Destroy's ruins) | destroy all: 6 MTs and 1 AC-bodied unit of map 16 (Eliminate Intruders), 3 + 1 where PP has its units, 3 more between the ruins | 3:30 |
+| C10 | Valley Air Patrol | Murakumo Millennium | 54 (PP Disrupt Shipping Lanes's valley) | destroy all: 10 flyers of map 10 (Board Spaceship) where PP has its flyers and, 1,500 up, its MTs | 4:00 |
+| C11 | Base Lockdown | Chrome | 62 (PP Disrupt Military Units's grassland) | destroy all: 10 security MTs of map 0 (Eliminate Fugitive) on PP's unit spots | 4:00 |
+| C12 | Moat Fortress | Murakumo Millennium | 65 (PP Intercept Enemy Units's moat fortress) | destroy all: 8 MTs and 4 AC-bodied units of map 16 on PP's unit spots | 5:00 |
 
 ## How a mission file works
 
@@ -33,7 +43,7 @@ runner and unit behaviours as the disc missions (`RUNNER.md`). Code: `src/gen1/a
 - `wrecked = [n, ...]`: placements left out of the fight but still drawn, darkened to 2/5 and never moving, with
   the low-AP smoke and sparks (DAMAGE SMOKE's worst) rising from their top for the whole mission, whatever the
   DAMAGE SMOKE setting. The puffs are sized to the placement (`fx_set_wreck_points`). Wrecks count as destroyed.
-- `add_from = 18` with up to 8 `add = [placement, x, y, z, facing]`: units borrowed from another mission map's
+- `add_from = 18` with up to 14 `add = [placement, x, y, z, facing]` (placements 50-63; was 8 until 2026-12-08): units borrowed from another mission map's
   layout (its AP, weapons and enemy-AC build from your import), put at our own spots (positions as objects.toml
   writes them: engine x, y down, z; facing 0-4095). They join as placements 50, 51 ... of type 100 + their own
   type so they never clash with this map's, keep the kind they have on their own map, and are always enemies.
@@ -84,6 +94,22 @@ runner and unit behaviours as the disc missions (`RUNNER.md`). Code: `src/gen1/a
 
 Which placements a map has: the disc mission's spec in `data/missions/moa/moa-mNN.json` ("units" notes) and
 `docs/research/gen1-stages.md` "Mission units".
+
+- **Project Phantasma maps** (2026-12-08, map 50-66, owner: "lets make missions with maps: 04 / 05 / 06/ 07 / 13 /
+  50 / 51 / 54 / 62 / 65"): ACR doesn't play PP's own mission units yet (no specs for them), so a file on a PP map
+  takes `layout = "none"` (the default there): every placement of the map is left out, and the enemies come from
+  `add` (Master of Arena units, put where PP's mission has its units to keep its placement style) and / or `squad`.
+  The player starts on the map's own start. PP maps have no mission area boxes or sections in the import: give a
+  `fence` (C8-C12: 25,500 or 26,000, inside the maps' about +-26,000 edges); every unit is made at the start. Such a
+  mission shows greyed without Project Phantasma imported (no `stages/NN/stage.toml`).
+- Borrowed units that **work** on another map (headless, 2026-12-08): mt-short (maps 0, 9), mt-7000 and the
+  AC-bodied intruders (map 16), flyer-indoor (maps 9, 10), hover gunships (map 4). Turrets (map 5's, map 10's
+  turret-b) are made but never pick a target off their own map, and map 13's flyers didn't move: not used.
+- **Late units** (the disc's reinforcements, flag 0x40, made by the layout's script): since the script is dropped,
+  they now wait for their map section like the rest (`acr_gen1_mspec.no_late`; until 2026-12-08 they never came,
+  so C7's flyers could not be destroyed). Units the disc moves or raises by script (map 6's big MT, map 7's
+  armored car) stay put: leave them out.
+- Missions are listed by their number (C2 before C10).
 
 Not yet (later steps of the plan): enemy ACs
 from arena Ravens (AI Battle cards: see `squad`), more than three enemy ACs, waves after a count or a time, a "reach this spot" win, radio lines of our

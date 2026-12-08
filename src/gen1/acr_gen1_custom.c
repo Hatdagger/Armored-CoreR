@@ -143,7 +143,7 @@ int acr_gen1_custom_parse(const char *text, size_t len, acr_gen1_custom *c, char
                     int v[5] = { 0, 0, 0, 0, 0 };
                     const int n = read_numbers(&p, le, v, 5);
                     if (n < 4 || v[0] < 4 || v[0] > 63 || c->adds >= ACR_GEN1_CUSTOM_ADDS) {
-                        say_err(err, err_size, "add must be [placement, x, y, z, facing] (at most 8)", c->id);
+                        say_err(err, err_size, "add must be [placement, x, y, z, facing] (at most 14)", c->id);
                         return 0;
                     }
                     c->add[c->adds].record = (uint8_t)v[0];
@@ -231,12 +231,23 @@ int acr_gen1_custom_parse(const char *text, size_t len, acr_gen1_custom *c, char
         line = next ? next + 1 : e;
     }
     if (!c->id[0] || !c->name[0]) { say_err(err, err_size, "no id or name", NULL); return 0; }
-    if (!acr_gen1_mission_map_ok(c->map) || c->map >= 20) {
-        say_err(err, err_size, "map must be a Master of Arena mission map (0-19)", c->id);
+    if (!acr_gen1_mission_map_ok(c->map)) {
+        say_err(err, err_size, "map must be a mission map (Master of Arena 0-19, Project Phantasma 50-66)", c->id);
         return 0;
     }
-    if (!c->layout[0]) snprintf(c->layout, sizeof c->layout, "MOA-%02d", c->map);
-    if (strncmp(c->layout, "MOA-", 4) || atoi(c->layout + 4) != c->map) {
+    /* Project Phantasma's maps have no disc mission ACR can play (their units'
+     * rules aren't read): no layout, every own placement left out; the enemies
+     * come from `add` (Master of Arena units at our spots) and `squad`. */
+    if (!c->layout[0]) snprintf(c->layout, sizeof c->layout, c->map >= 20 ? "none" : "MOA-%02d", c->map);
+    if (c->map >= 20 && strcmp(c->layout, "none")) {
+        say_err(err, err_size, "a Project Phantasma map takes no layout (layout = \"none\")", c->layout);
+        return 0;
+    }
+    if (c->map >= 20 && !c->adds && !c->squad) {
+        say_err(err, err_size, "layout \"none\" needs enemies: add or squad", c->id);
+        return 0;
+    }
+    if (strcmp(c->layout, "none") && (strncmp(c->layout, "MOA-", 4) || atoi(c->layout + 4) != c->map)) {
         say_err(err, err_size, "layout must be the same map's Master of Arena mission", c->layout);
         return 0;
     }
@@ -258,7 +269,9 @@ int acr_gen1_custom_spec(const acr_gen1_custom *c, const char *base, size_t base
     /* The layout's spec: its units' kinds and the player's drop. */
     acr_gen1_mspec *layout = malloc(sizeof *layout);
     if (!layout) return 0;
-    if (!base || !acr_gen1_mspec_parse(base, base_len, layout, err, err_size)) {
+    const int none = !strcmp(c->layout, "none");
+    if (none) memset(layout, 0, sizeof *layout);   /* no units of the map's own; the stage's start */
+    else if (!base || !acr_gen1_mspec_parse(base, base_len, layout, err, err_size)) {
         if (!base) say_err(err, err_size, "no built-in spec for the layout", c->layout);
         free(layout);
         return 0;
@@ -312,8 +325,9 @@ int acr_gen1_custom_spec(const acr_gen1_custom *c, const char *base, size_t base
             out->unit[out->units++] = u;
         }
     }
-    out->leave_out = c->leave_out | c->wrecked;
+    out->leave_out = none ? ~(uint64_t)0 : c->leave_out | c->wrecked;   /* "none": every own placement out */
     out->wrecked = c->wrecked;
+    out->no_late = 1;   /* the layout's script is dropped: nothing else would make its late units */
     out->foe_damage = c->enemy_damage;
     out->foe_impact = c->enemy_impact;
     out->fence = c->fence;
@@ -382,14 +396,21 @@ void acr_gen1_custom_squad(const acr_gen1_custom *c, acr_gen1_mission_info *m) {
 /* ---- built in ---- */
 
 static int custom_file(int i) {
-    /* Built-in files named c<number>-...: the mission files. */
-    int seen = 0;
-    for (int k = 0; k < acr_gen1_mspec_builtin_count(); ++k) {
-        const char *n = acr_gen1_mspec_builtin_name(k);
-        if (!n || n[0] != 'c' || n[1] < '0' || n[1] > '9') continue;
-        if (seen++ == i) return k;
+    /* Built-in files named c<number>-...: the mission files, by their number
+     * (c2 before c10; the build lists them by name). */
+    int seen = 0, last = -1;
+    for (;;) {
+        int best = -1, best_n = 0;
+        for (int k = 0; k < acr_gen1_mspec_builtin_count(); ++k) {
+            const char *n = acr_gen1_mspec_builtin_name(k);
+            if (!n || n[0] != 'c' || n[1] < '0' || n[1] > '9') continue;
+            const int num = atoi(n + 1);
+            if (num > last && (best < 0 || num < best_n)) { best = k; best_n = num; }
+        }
+        if (best < 0) return -1;
+        if (seen++ == i) return best;
+        last = best_n;
     }
-    return -1;
 }
 
 int acr_gen1_custom_count(void) {
@@ -413,7 +434,7 @@ int acr_gen1_custom_find(const char *id, acr_gen1_custom *out) {
 
 int acr_gen1_custom_builtin_spec(const acr_gen1_custom *c, acr_gen1_mspec *out, char *err, size_t err_size) {
     size_t len = 0;
-    const char *base = acr_gen1_mspec_builtin("moa", c->map, &len);
+    const char *base = c->map < 20 ? acr_gen1_mspec_builtin("moa", c->map, &len) : NULL;
     return acr_gen1_custom_spec(c, base, len, out, err, err_size);
 }
 

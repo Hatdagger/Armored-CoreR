@@ -1,0 +1,33 @@
+# C7 Causeway Blockade: Armored-CoreR's own mission (docs/missions/CUSTOM.md).
+# Owner, 2026-12-08: missions on maps 04-07, 13 and five PP maps. Made-up
+# scenario on Assault Transports's water (map 13): clear the guards off the
+# island base so our boats can land; the trucks on the causeway are theirs.
+
+id        = "C7"
+name      = "Causeway Blockade"
+requester = "Murakumo Millennium"
+map       = 13
+reward    = 30000
+time      = "3:30"
+
+# MOA-13's placements on map 13:
+#   4-6    trucks on the causeway      -> optional (don't count)
+#   7, 10  MTs (the targets; 8 and 9 stand on nothing ACR's map has, so they
+#          are left out by the game itself)
+#   11-14  gun / missile flyers out by the island (the targets; the disc's
+#          reinforcements, here waiting for their map section like the rest)
+#   15     the disc's flyover          -> left out
+layout    = "MOA-13"
+remove    = [15]
+
+enemy_damage = 50
+enemy_impact = 50
+
+win       = "destroy targets"
+targets   = [7, 10, 11, 12, 13, 14]
+
+pages = [
+  "Chrome is holding the island base at\nthe end of the long causeway. Our\nboats land as soon as its guards are\ngone.",
+  "Destroy the @1two MTs@0 by the causeway\nand the @1four flyers@0 out by the\nisland. The trucks on the causeway\ndon't count. Finish within @1three\nminutes thirty@0.",
+  "Theater of operations: \n  Island base (causeway)\nEnemy forces:\n  MT x2\n  Flyer x4\nObjective: Destroy guards\nTime limit: 3:30",
+]

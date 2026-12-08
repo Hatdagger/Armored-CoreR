@@ -290,6 +290,8 @@ typedef struct acr_gen1_mspec {
      * Like a placement the import couldn't make, one left out counts as
      * destroyed. */
     uint64_t leave_out;
+    uint8_t  no_late;          /* our mission files: placements the script makes later (flag 0x40, the
+                                  disc's reinforcements) are made like the rest (C7's flyers, 2026-12-08) */
     uint64_t wrecked;          /* of those, the ones drawn as dark, smoking wrecks (acr_gen1_custom.h) */
     /* Our own missions: the enemies' attack and impact, percent of the disc's
      * (0 = 100: the disc's own). Applied when the units join (demo_units.c). */

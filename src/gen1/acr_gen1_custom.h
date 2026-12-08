@@ -24,7 +24,7 @@
 #include "acr_gen1_mspec.h"
 
 #define ACR_GEN1_CUSTOM_TARGETS 60
-#define ACR_GEN1_CUSTOM_ADDS    8
+#define ACR_GEN1_CUSTOM_ADDS    14   /* placements 50-63: the mission's placement bit masks are 64 wide */
 #define ACR_GEN1_CUSTOM_ADD_FIRST 50   /* added units are placements 50, 51, ... */
 #define ACR_GEN1_CUSTOM_ADD_TYPE  100  /* ... of object type 100 + their own map's type */
 #define ACR_GEN1_CUSTOM_TICKS_PER_S 22   /* the mission clock's rate (MoA: 3:00 = 3,960) */
@@ -44,7 +44,7 @@ typedef struct acr_gen1_custom {
     char     requester[40];
     int32_t  reward;
     int16_t  map;                           /* mission map 0-19 */
-    char     layout[12];                    /* "MOA-08": the spec its units and drop come from */
+    char     layout[12];                    /* "MOA-08": the spec its units and drop come from; "none" (PP maps): no own units */
     uint8_t  start;                         /* the player's drop: a placement (0 = the disc's) */
     uint32_t time_ticks;                    /* 0 = no clock */
     uint64_t leave_out;                     /* placements (bit n) that are not made */
