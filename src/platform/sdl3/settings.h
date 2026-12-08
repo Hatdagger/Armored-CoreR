@@ -49,6 +49,7 @@ typedef struct game_settings {
     int boost_dust;    /* BOOST DUST: 0 off (standard), 1 dust behind ground boosts and sparks on a skid stop */
     int damage_smoke;  /* DAMAGE SMOKE: 0 off (standard), 1 smoke from ACs below half their AP */
     int splashes;      /* WATER SPLASHES: 0 off (standard), 1 splashes from steps in water and shots hitting it */
+    int heat_haze;     /* HEAT HAZE (2026-12-08): 0 off (standard), 1 hot air shimmers behind boosters and at energy barrels */
     /* FIGHT INTRO (2026-12-07, docs/FIGHT-INTRO.md): 1 (standard) a skippable intro (a glide, the match card,
        close-ups) before READY in Arena and VS fights (online: the host's), 0 straight to READY as before */
     int fight_intro;

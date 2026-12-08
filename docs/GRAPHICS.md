@@ -21,10 +21,11 @@ Survey and ranking: owner approved four upgrades on 2026-12-07, built in this or
 
 | DAMAGE SMOKE | OFF (standard), ON | An AC below half its AP trails grey smoke from its body, more often, bigger and darker the lower it gets; below about a fifth, the odd spark. Not on the disc. Added 2026-12-07. | One soft puff every 60-220 ms per damaged AC: small |
 | WATER SPLASHES | OFF (standard), ON | A splash at each step of an AC walking in water, as the disc's footsteps do, and where a shot meets the water. Added 2026-12-07. | A dozen drops and a few puffs a splash: small |
+| HEAT HAZE | OFF (standard), ON | Hot air shimmers behind a burning booster (fades in as it lights, lingers half a second after) and at the barrel of an energy weapon just fired (laser and pulse rifles, energy arm guns; rises and fades in about half a second). The bend is at most about 2.5 pixels at 480 lines and never touches the HUD. Not on the disc. Added 2026-12-08 on the owner's ask. | One copy of the screen box round the spots and a small grid per spot (up to 24): measured no fps change headless at 640x480; nothing while nothing is hot |
 | FIGHT INTRO | ON (standard), OFF | Arena and VS fights open with a skippable intro (a glide over the field with the match card, each AC up close, a wide shot), then READY swings the camera into place and fades the HUD in. Online: the host's. docs/FIGHT-INTRO.md. Added 2026-12-07 on the owner's ask. | Nothing in the fight; 14 s before the first round (A skips) |
 
 `settings.toml`: `ac_lighting` (0/1), `flash_lights` (0/1), `glow` (0/1), `shadows` (0/1), `contrails` (0/1),
-`landing_dust` (0/1), `boost_dust` (0/1), `damage_smoke` (0/1), `water_splashes` (0/1).
+`landing_dust` (0/1), `boost_dust` (0/1), `damage_smoke` (0/1), `water_splashes` (0/1), `heat_haze` (0/1).
 
 ## AC LIGHTING
 
@@ -215,3 +216,42 @@ burst. Water is found as in "LANDING DUST and BOOST DUST" above.
 - No sound yet: stage sound 65 is in the stage banks, not in our sound set.
 
 **Way back.** See docs/CHANGELOG.md, 2026-12-07 "DAMAGE SMOKE and WATER SPLASHES".
+
+## HEAT HAZE
+
+**Not on the disc**: an addition (owner, 2026-12-08: "heat distortion effects around the boosters and around the
+barrels when firing energy weapons"). Earlier advice was against it because the desktop back end has no shaders;
+this way needs none.
+
+**Where.** `fx.c` `fx_haze` lists the spots each frame (at most `ACR_HAZE_MAX`, 24):
+- each AC whose booster burns: a spot 55 units behind each nozzle, in the plume's way (back and a little down, as the
+  flames go), 70 across-radius (a little larger for the first 0.12 s as it lights), and one fainter, wider spot
+  (100, 45 %) 150 units further back where the nozzles' air meets. Heat rises over 0.15 s when the boost lights and
+  falls over 0.5 s after it stops (`g_heat`).
+- each energy shot fired by an AC (the weapon's `energy` flag; not missiles, not blade waves): a spot at the barrel,
+  found by going back down the shot's path by all it has flown (a fast bolt can be steps out when first seen). It
+  rides along with the AC that fired, rises 0.12 units a ms, grows from 40 to 75 and fades out over 0.45 s. A gun
+  firing fast keeps one spot alive instead of piling them up (16 at most).
+
+**How (both back ends, `src/render/acr_render_haze.inc`).** `acr_render_haze`, called by `main.c` right after
+`fx_draw` and before the HUD when the row is on:
+1. each spot is projected with the view's matrices; spots behind the eye, off screen or under 4 pixels are left out;
+   a spot right at the camera is capped at 0.22 of the view's height across-radius.
+2. the screen box round all the spots (plus a margin) is copied into one texture the view's size
+   (`glCopyTexSubImage2D`; one copy a frame, never more than the box).
+3. per spot a 6 x 6 grid is drawn back over it with that copy, its texture corners nudged by two slow crossing sine
+   waves (the vertical one drifting up). Nudge: 6 % of the spot's size, at most 2.5 pixels at 480 lines (scaled with
+   the view's height), times the spot's strength. Both the nudge and the grid's alpha go to nothing at its rim, so
+   no edge shows. Depth tested at the spot's own depth (no writes): a wall in front of the AC hides it.
+- GLES: a 4x window (ANTI-ALIASING on) can't be copied from on GLES 3, so the box is resolved into the texture with
+  `glBlitFramebuffer` in the window's own colour format. If the driver turns that down once, the haze stays off on
+  that device (never a wrong picture). With ANTI-ALIASING off or 3D RESOLUTION in use it is the plain copy.
+- Looks only: nothing in the fight reads it, so online partners with different settings stay in step.
+
+**Checked.** Headless (llvmpipe) AC TEST with WG-XFwPPk (`--hand 17`, `ACR_HOLD="1,0,0,1,2"`, `ACR_DIST=1500`):
+with a test-only tint and a 5x bend the spots sit behind the nozzles and at the rifle's barrel, round and edgeless,
+on desktop GL and on the GLES build (ANTI-ALIASING on and off). At the real strength the bend is a faint ripple.
+15 s of boosting and firing at 640x480: 383 / 413 frames with the row off, 416 / 469 with it on (no cost beyond
+noise). Not seen on a real screen or a tablet yet.
+
+**Way back.** See docs/CHANGELOG.md, 2026-12-08 "HEAT HAZE".

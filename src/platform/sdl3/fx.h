@@ -19,6 +19,7 @@
 
 #include "../../gen1/acr_gen1_battle.h"
 #include "../../render/acr_light.h"
+#include "../../render/acr_render.h"
 
 /* Fighters (bit k) whose wreck keeps the no-AP smoke and sparks once down
  * (our missions' squad); 0 none. Shown whatever GRAPHICS > DAMAGE SMOKE says. */
@@ -156,5 +157,12 @@ void fx_set_wreck_points(const float (*pts)[4], int n);
  * at each step of an AC walking in it (as the disc's footsteps do) and
  * where a shot meets the water. */
 void fx_set_water_splashes(int on);
+/* HEAT HAZE (SETTINGS > GRAPHICS, 2026-12-08): the spots where hot air
+ * shimmers this frame, for acr_render_haze: behind each burning booster
+ * (fading in as it lights, lingering a moment after it stops) and at the
+ * barrel of each energy weapon just fired (rising and fading in about half
+ * a second). Watched whatever the row says, like every effect; main.c
+ * draws them only with the row on. Returns how many (at most `max`). */
+int fx_haze(const acr_gen1_battle *b, acr_haze *out, int max);
 
 #endif
