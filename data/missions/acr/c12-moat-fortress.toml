@@ -1,0 +1,39 @@
+# C12 Moat Fortress: Armored-CoreR's own mission (docs/missions/CUSTOM.md).
+# Owner, 2026-12-08: missions on maps 04-07, 13, 50, 51, 54, 62, 65. Project
+# Phantasma map 65 (Intercept Enemy Units's square fortress in a moat ring).
+# Master of Arena's Eliminate Intruders units (map 16) stand where PP's
+# mission has its units: MTs on the fortress corners (5-8) and out at the
+# four points (17-20); AC-bodied units on the near half of the ring (9, 10,
+# 15, 16), on the ground.
+
+id        = "C12"
+name      = "Moat Fortress"
+requester = "Murakumo Millennium"
+map       = 65
+reward    = 34000
+time      = "5:00"
+layout    = "none"
+fence     = 25500
+add_from  = 16
+add = [4, 6304, 0, -6269, 2451]
+add = [4, 6304, 0, 6317, 2195]
+add = [4, -6196, 0, 6317, 1774]
+add = [4, -6196, 0, -6269, 1430]
+add = [4, 22628, 0, 134, 2720]
+add = [4, -107, 0, 22635, 2007]
+add = [4, -22531, 0, -48, 1323]
+add = [4, -4, 0, -22266, 133]
+add = [5, 7658, 0, -19837, 3684]
+add = [5, -7446, 0, -19837, 584]
+add = [5, 18666, 0, -7549, 2893]
+add = [5, 18666, 0, 7555, 2503]
+
+enemy_damage = 50
+enemy_impact = 50
+win       = "destroy all"
+
+pages = [
+  "Chrome holds the square fortress\ninside the moat ring. Its garrison\nis spread from the walls out to\nthe grass.",
+  "Destroy @1the whole garrison@0: eight\nMTs on the corners and out on the\nfour points, four AC-bodied units\nby the moat. Finish within @1five\nminutes@0.",
+  "Theater of operations: \n  Moat fortress\nEnemy forces:\n  MT x8\n  AC-bodied unit x4\nObjective: Destroy all\nTime limit: 5:00",
+]

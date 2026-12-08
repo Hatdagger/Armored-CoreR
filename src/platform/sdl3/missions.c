@@ -344,6 +344,16 @@ void missions_init(const char *import_dir, acr_gen1_hangar *hangar, const acr_ge
     t = SDL_LoadFile(path, NULL);
     if (t) SDL_Log("missions: %d Project Phantasma missions", acr_gen1_missions_append(&M.list, t));
     SDL_free(t);
+    /* Our mission files on Project Phantasma's maps fly only with that disc
+     * imported (its maps under stages/50..66); without it they show greyed. */
+    for (int i = 0; i < M.list.count; ++i) {
+        acr_gen1_mission_info *m = &M.list.m[i];
+        if (!m->custom || m->map < 20) continue;
+        SDL_snprintf(path, sizeof path, "%s/stages/%02d/stage.toml", import_dir, m->map);
+        SDL_IOStream *f = SDL_IOFromFile(path, "rb");
+        if (f) SDL_CloseIO(f);
+        else m->playable = 0;
+    }
     for (int k = 0; k < 3; ++k) {
         SDL_snprintf(path, sizeof path, "%s/missions/report-%d.png", import_dir, 63 + k);
         M.report[k] = load_png(path);

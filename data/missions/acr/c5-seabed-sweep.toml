@@ -1,0 +1,31 @@
+# C5 Seabed Sweep: Armored-CoreR's own mission (docs/missions/CUSTOM.md).
+# Owner, 2026-12-08: missions on maps 04-07, 13 and five PP maps. Made-up
+# scenario on Assist Marine Lab's sea floor (map 6): MTs have dug in around
+# the lab platform.
+
+id        = "C5"
+name      = "Seabed Sweep"
+requester = "Murakumo Millennium"
+map       = 6
+reward    = 28000
+time      = "3:30"
+
+# MOA-06's placements on map 6:
+#   4     Barrel (enemy AC, the disc's ally) -> left out (series pilot)
+#   5     Fritz's unit (prop)               -> left out
+#   6     big MT (AP 18,000)             -> left out (it rises from the sea on
+#         the disc's script only; with the script dropped it never would)
+#   7-11  MTs (AP 5,000)
+layout    = "MOA-06"
+remove    = [4, 5, 6]
+
+enemy_damage = 50
+enemy_impact = 50
+
+win       = "destroy all"
+
+pages = [
+  "Chrome MTs have dug in around the\nmarine lab on the sea floor. The\nlab's staff can't get out.",
+  "Destroy @1all five MTs@0 around the\nlab. Movement is slow under water:\nkeep your boost for getting out of\ntheir fire. Finish within @1three\nminutes thirty@0.",
+  "Theater of operations: \n  Marine lab (sea floor)\nEnemy forces:\n  MT x5\nObjective: Destroy all\nTime limit: 3:30",
+]

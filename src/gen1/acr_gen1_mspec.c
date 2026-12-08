@@ -1389,7 +1389,9 @@ void acr_gen1_mspec_start(acr_gen1_battle *b, const acr_gen1_mspec *spec, const 
             if (un->ap <= 0) un->ap = un->ap_max = 1;   /* its AP 0 on the disc; it is never hit */
         }
         un->active = 0;
-        un->wait = (un->pflags & ACR_GEN1_RECORD_LATE) ? ACR_GEN1_WAIT_HIDDEN : ACR_GEN1_WAIT_SECTION;
+        /* (our mission files drop the layout's script, which is what makes the
+         * late ones: there they wait for their section like the rest) */
+        un->wait = (un->pflags & ACR_GEN1_RECORD_LATE) && !spec->no_late ? ACR_GEN1_WAIT_HIDDEN : ACR_GEN1_WAIT_SECTION;
         un->home_x = un->x; un->home_y = un->y; un->home_z = un->z;
         un->home_yaw = un->yaw;
     }

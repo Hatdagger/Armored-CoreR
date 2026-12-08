@@ -1,0 +1,41 @@
+# C8 Trench Run: Armored-CoreR's own mission (docs/missions/CUSTOM.md).
+# Owner, 2026-12-08: "lets make missions with maps: 04 / 05 / 06/ 07 / 13 /
+# 50 / 51 / 54 / 62 / 65". Project Phantasma map 50 (Infiltrate Amber Base's
+# desert, the base at the end of a long road, a trench down one side). PP's
+# own units aren't played by ACR yet, so Master of Arena's Enter Abandoned
+# Mine units (map 9) stand where PP's mission has its own: MTs down the
+# trench (PP placements 5-12, 23; 13 left out: 14 adds at most), flyers over it (19-22, 24).
+
+id        = "C8"
+name      = "Trench Run"
+requester = "Murakumo Millennium"
+map       = 50
+reward    = 30000
+time      = "5:00"
+layout    = "none"
+fence     = 25500
+add_from  = 9
+add = [6, -15600, 8212, 5900, 236]
+add = [6, -14500, 8212, 5900, 183]
+add = [6, -14500, 11212, 300, 127]
+add = [6, -15600, 11212, 300, 166]
+add = [6, -14500, 14212, -5350, 97]
+add = [6, -15600, 14212, -5350, 127]
+add = [6, -14500, 17212, -11000, 78]
+add = [6, -15600, 17212, -11000, 102]
+add = [6, -14500, 20212, -16500, 66]
+add = [5, -14493, 5500, 12468, 364]
+add = [5, -15573, 5500, 12468, 446]
+add = [5, -15116, 13000, -2532, 129]
+add = [5, -15128, 19000, -13799, 84]
+add = [5, -14958, 21352, -17616, 72]
+
+enemy_damage = 50
+enemy_impact = 50
+win       = "destroy all"
+
+pages = [
+  "Chrome guards the trench that runs\ndown to Amber Base. Our convoy uses\nthat trench tonight.",
+  "Clear @1every MT@0 in the trench and\n@1every flyer@0 over it. The trench\nruns down past the base: work your\nway along it. Finish within @1five\nminutes@0.",
+  "Theater of operations: \n  Amber Base trench\nEnemy forces:\n  MT x9\n  Flyer x5\nObjective: Destroy all\nTime limit: 5:00",
+]
