@@ -486,15 +486,17 @@ uint32_t acr_render_texture(const uint8_t *rgba, int w, int h, int nearest) {
     /* nearest 2: crisp up close, mipmapped further off (no shimmer on
      * floors far away); a few levels only, so a texture page's neighbouring
      * pictures barely bleed into each other. */
-    if (nearest == 2) {
+    /* nearest 3: one picture repeating across its faces (GL_REPEAT), with
+     * every mipmap level (nothing beside it to bleed in): the far ground. */
+    if (nearest >= 2) {
         glTexParameteri(GL_TEXTURE_2D, GL_GENERATE_MIPMAP, 1);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 3);
+        if (nearest == 2) glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 3);
     }
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER,
-                    nearest == 2 ? GL_NEAREST_MIPMAP_LINEAR : nearest ? GL_NEAREST : GL_LINEAR);
+                    nearest >= 2 ? GL_NEAREST_MIPMAP_LINEAR : nearest ? GL_NEAREST : GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, nearest ? GL_NEAREST : GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, nearest == 3 ? GL_REPEAT : GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, nearest == 3 ? GL_REPEAT : GL_CLAMP_TO_EDGE);
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
     return t;
 }

@@ -53,6 +53,7 @@ typedef unsigned char GLubyte;
 #define GL_TEXTURE_MAX_LEVEL 0x813D
 #define GL_POLYGON_OFFSET_FILL 0x8037
 #define GL_CLAMP_TO_EDGE 0x812F
+#define GL_REPEAT 0x2901
 #define GL_UNPACK_ALIGNMENT 0x0CF5
 #define GL_PACK_ALIGNMENT 0x0D05
 #define GL_VERSION 0x1F02
@@ -559,16 +560,18 @@ uint32_t acr_render_texture(const uint8_t *rgba, int w, int h, int nearest) {
      * floors far away); a few levels only, so a texture page's neighbouring
      * pictures barely bleed into each other. GLES 2 can only mipmap
      * power-of-two textures; others stay crisp. */
-    int mip = nearest == 2 && (g_es3 || (pow2(w) && pow2(h)));
+    /* nearest 3: repeating (GL_REPEAT, every mipmap level): the far ground.
+     * GLES 2 repeats power-of-two textures only; the caller makes sure. */
+    int mip = nearest >= 2 && (g_es3 || (pow2(w) && pow2(h)));
     if (mip) {
-        if (g_es3) glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 3);
+        if (g_es3 && nearest == 2) glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 3);
         glGenerateMipmap(GL_TEXTURE_2D);
     }
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER,
                     mip ? GL_NEAREST_MIPMAP_LINEAR : nearest ? GL_NEAREST : GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, nearest ? GL_NEAREST : GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, nearest == 3 ? GL_REPEAT : GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, nearest == 3 ? GL_REPEAT : GL_CLAMP_TO_EDGE);
     return t;
 }
 

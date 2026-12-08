@@ -197,7 +197,10 @@ the PS1's short draw distance), so it stays off.
   The engine tiles them out to the horizon just under the stage, lit like
   the stage's floors, so the sea and the grass reach the sky instead of
   stopping at the stage's edge. (How the game itself places them isn't
-  read yet.)
+  read yet.) Since 2026-12-07 the sheet (a round model with a hole, the
+  same on every stage) isn't copied as it is: its repeating picture is
+  laid over one flat sheet past the stage's edge, so no round patches or
+  gaps show far off (CHANGELOG 2026-12-07, "Far ground").
 - **Skies (our own, not from the disc):** Ocean Platform and Garden Plaza
   get a daytime gradient (blue overhead, pale haze at the horizon) with
   drifting clouds high up; Night City (black in the game) a dark navy

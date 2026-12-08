@@ -88,7 +88,8 @@ void  acr_hud_sprite_turned(uint32_t texture, int tex_w, int tex_h, float u, flo
                             int blend, int turns);
 
 /* Textures: RGBA8 pixels. `nearest` 1 keeps the sharp PS1 look; 2 is that
- * up close with mipmaps further off (no shimmer in the distance). */
+ * up close with mipmaps further off (no shimmer in the distance); 3 is 2
+ * repeating (GL_REPEAT; power-of-two sizes only, for GLES 2). */
 uint32_t acr_render_texture(const uint8_t *rgba, int w, int h, int nearest);
 
 /* 3D RESOLUTION (2026-12-07): acr_render_view3d_scaled draws like
