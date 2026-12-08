@@ -418,6 +418,12 @@ int acr_import_refresh_notify(const char *out_dir, void (*before)(void *ctx), vo
     snprintf(dir, sizeof dir, "%s/sfx", out_dir);
     if (!(f = fopen(probe, "rb")) && begin() && make_dirs(dir, 1) && acr_export_moa_menu_sfx(unpacked, dir, err, sizeof err)) done |= 1;
     if (f) fclose(f);
+    /* The fight's own sounds (boost, shots, hits; sfx.c loads NN.wav): an
+     * import missing them had silent fights (owner, 2026-12-08: no sound in
+     * arena or missions). Written again whenever 01.wav is not there. */
+    snprintf(probe, sizeof probe, "%s/sfx/01.wav", out_dir);
+    if (!(f = fopen(probe, "rb")) && begin() && make_dirs(dir, 1) && acr_export_moa_sfx(unpacked, dir, err, sizeof err)) done |= 1;
+    if (f) fclose(f);
     snprintf(probe, sizeof probe, "%s/arena/00-arena/01-emblem.tim", out_dir);
     snprintf(dir, sizeof dir, "%s/arena", out_dir);
     uint32_t n = 0;
