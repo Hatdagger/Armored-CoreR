@@ -2,6 +2,14 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-08: Every mission of ours on an 8:00 clock
+
+**Why.** Owner: "Let's start all the missions with 8 minutes time".
+
+**Now.** C1-C12 all have `time = "8:00"` (C2 had no clock; the rest 3:00 to 5:00), briefings say eight minutes.
+
+**Way back.** `git revert -m 1 <this PR's merge commit>` (the old times are in that diff).
+
 ## 2026-12-08: Ten new missions (C3-C12), five on Project Phantasma's maps
 
 **Why.** Owner: "lets make missions with maps: 04 / 05 / 06/ 07 / 13 / 50 / 51 / 54 / 62 / 65".

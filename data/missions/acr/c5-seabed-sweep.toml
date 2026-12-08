@@ -8,7 +8,7 @@ name      = "Seabed Sweep"
 requester = "Murakumo Millennium"
 map       = 6
 reward    = 28000
-time      = "3:30"
+time      = "8:00"
 
 # MOA-06's placements on map 6:
 #   4     Barrel (enemy AC, the disc's ally) -> left out (series pilot)
@@ -26,6 +26,6 @@ win       = "destroy all"
 
 pages = [
   "Chrome MTs have dug in around the\nmarine lab on the sea floor. The\nlab's staff can't get out.",
-  "Destroy @1all five MTs@0 around the\nlab. Movement is slow under water:\nkeep your boost for getting out of\ntheir fire. Finish within @1three\nminutes thirty@0.",
-  "Theater of operations: \n  Marine lab (sea floor)\nEnemy forces:\n  MT x5\nObjective: Destroy all\nTime limit: 3:30",
+  "Destroy @1all five MTs@0 around the\nlab. Movement is slow under water:\nkeep your boost for getting out of\ntheir fire.\nFinish within @1eight minutes@0.",
+  "Theater of operations: \n  Marine lab (sea floor)\nEnemy forces:\n  MT x5\nObjective: Destroy all\nTime limit: 8:00",
 ]

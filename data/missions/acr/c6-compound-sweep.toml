@@ -9,7 +9,7 @@ name      = "Compound Sweep"
 requester = "Chrome"
 map       = 7
 reward    = 26000
-time      = "4:00"
+time      = "8:00"
 
 # MOA-07's placements on map 7:
 #   4      Lucky Hopper (enemy AC)      -> left out (series pilot)
@@ -29,6 +29,6 @@ targets   = [6, 7, 8, 11, 13]
 
 pages = [
   "Murakumo guard units hold the\nsunken compound and the corridors\nunder it. We want the compound\nclear.",
-  "Destroy @1all five guard units@0. They\nstand their ground and turn to\nfire, and some are down in the\ncorridors. Finish within @1four\nminutes@0.",
-  "Theater of operations: \n  Murakumo compound\nEnemy forces:\n  Guard unit x5\nObjective: Destroy guards\nTime limit: 4:00",
+  "Destroy @1all five guard units@0. They\nstand their ground and turn to\nfire, and some are down in the\ncorridors.\nFinish within @1eight minutes@0.",
+  "Theater of operations: \n  Murakumo compound\nEnemy forces:\n  Guard unit x5\nObjective: Destroy guards\nTime limit: 8:00",
 ]

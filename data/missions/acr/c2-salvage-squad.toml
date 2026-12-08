@@ -20,6 +20,7 @@ name      = "Salvage Squad"
 requester = "Murakumo Millennium"
 map       = 15
 reward    = 42000
+time      = "8:00"   # owner, 2026-12-08: "start all the missions with 8 minutes time"
 
 # Map 15's placements (MOA-15): 4-10 the tank's seven guns -> wrecks.
 layout    = "MOA-15"
@@ -70,5 +71,5 @@ win       = "destroy all"
 pages = [
   "A Raven squad hired by Chrome has\ncome to salvage the giant tank wreck\nin the desert. We want the wreck,\nnot Chrome.",
   "Destroy @1all three ACs@0. The tank is\nalready dead: its guns won't fire.",
-  "Theater of operations: \n  Desert, giant tank wreck\nEnemy forces:\n  AC x3\nObjective: Destroy all ACs\nTime limit: none",
+  "Theater of operations: \n  Desert, giant tank wreck\nEnemy forces:\n  AC x3\nObjective: Destroy all ACs\nTime limit: 8:00",
 ]

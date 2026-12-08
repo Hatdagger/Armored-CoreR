@@ -10,7 +10,7 @@ name      = "Ruins Patrol"
 requester = "Chrome"
 map       = 51
 reward    = 24000
-time      = "3:30"
+time      = "8:00"
 layout    = "none"
 fence     = 25500
 add_from  = 16
@@ -29,6 +29,6 @@ win       = "destroy all"
 
 pages = [
   "Murakumo units patrol the ruins on\nthe pale desert. Our survey team\ncan't get in while they're there.",
-  "Destroy @1all the units@0 in the ruins:\nsix MTs and one AC-bodied unit,\nspread south of your drop. Finish\nwithin @1three minutes thirty@0.",
-  "Theater of operations: \n  Desert ruins\nEnemy forces:\n  MT x6\n  AC-bodied unit x1\nObjective: Destroy all\nTime limit: 3:30",
+  "Destroy @1all the units@0 in the ruins:\nsix MTs and one AC-bodied unit,\nspread south of your drop. Finish\nwithin @1eight minutes@0.",
+  "Theater of operations: \n  Desert ruins\nEnemy forces:\n  MT x6\n  AC-bodied unit x1\nObjective: Destroy all\nTime limit: 8:00",
 ]

@@ -2226,6 +2226,7 @@ int main(void) {
             char want[8];
             snprintf(want, sizeof want, "C%d", i + 1);
             EXPECT(acr_gen1_custom_get(i, &c) && !strcmp(c.id, want));
+            EXPECT(c.time_ticks == 8 * 60 * 22);   /* owner, 2026-12-08: every mission 8:00 */
         }
         /* Every mission file leaves the layout's late units (reinforcements) to wait
          * for their section: the script that makes them is dropped. */
