@@ -2242,6 +2242,10 @@ int main(void) {
             EXPECT(!acr_gen1_custom_parse(k_ppe, sizeof k_ppe - 1, &c, err, sizeof err) && strstr(err, "enemies"));
             static const char k_map[] = "id = \"C6\"\nname = \"Bad\"\nmap = 30\nwin = \"destroy all\"\n";
             EXPECT(!acr_gen1_custom_parse(k_map, sizeof k_map - 1, &c, err, sizeof err) && strstr(err, "map"));
+            /* Armored Core's (AC1) maps (stages 101-160, 2026-12-08) take mission files as PP's
+             * do; slots without files (116) and the garage test (100) don't. */
+            EXPECT(acr_gen1_mission_own_map_ok(108) && acr_gen1_mission_own_map_ok(160) && !acr_gen1_mission_map_ok(108));
+            EXPECT(!acr_gen1_mission_own_map_ok(116) && !acr_gen1_mission_own_map_ok(100) && !acr_gen1_mission_own_map_ok(150));
         }
         /* C2 Salvage Squad: map 15's tank guns wrecked (left out, drawn dark and
          * smoking), the fence, and a squad of three ACs from the owner's UTUROA

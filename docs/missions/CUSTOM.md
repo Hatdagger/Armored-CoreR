@@ -105,6 +105,10 @@ Which placements a map has: the disc mission's spec in `data/missions/moa/moa-mN
   The player starts on the map's own start. PP maps have no mission area boxes or sections in the import: give a
   `fence` (C8-C12: 25,500 or 26,000, inside the maps' about +-26,000 edges); every unit is made at the start. Such a
   mission shows greyed without Project Phantasma imported (no `stages/NN/stage.toml`).
+- **Armored Core (AC1) maps** (2026-12-08, maps 101-160 = 100 + AC1 mission slot, imported from the AC1 disc):
+  the same as PP maps (Phantasma's map layout; `layout = "none"`, `add` / `squad`, a `fence`, greyed without the AC1
+  import). Previews with each map's size and edges: https://claude.ai/artifact/43PPD1JfanFSAvnVfcDcVE. Owner's picks
+  for missions (open maps): 102, 106, 108, 111, 112, 117, 123, 126, 133, 134, 136, 137, 140.
 - Borrowed units that **work** on another map (headless, 2026-12-08): mt-short (maps 0, 9), mt-7000 and the
   AC-bodied intruders (map 16), flyer-indoor (maps 9, 10), hover gunships (map 4). Turrets (map 5's, map 10's
   turret-b) are made but never pick a target off their own map, and map 13's flyers didn't move: not used.

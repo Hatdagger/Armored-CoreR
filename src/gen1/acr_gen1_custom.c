@@ -231,8 +231,8 @@ int acr_gen1_custom_parse(const char *text, size_t len, acr_gen1_custom *c, char
         line = next ? next + 1 : e;
     }
     if (!c->id[0] || !c->name[0]) { say_err(err, err_size, "no id or name", NULL); return 0; }
-    if (!acr_gen1_mission_map_ok(c->map)) {
-        say_err(err, err_size, "map must be a mission map (Master of Arena 0-19, Project Phantasma 50-66)", c->id);
+    if (!acr_gen1_mission_own_map_ok(c->map)) {
+        say_err(err, err_size, "map must be a mission map (Master of Arena 0-19, Project Phantasma 50-66, Armored Core 101-160)", c->id);
         return 0;
     }
     /* Project Phantasma's maps have no disc mission ACR can play (their units'

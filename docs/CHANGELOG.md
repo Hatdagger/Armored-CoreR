@@ -2,6 +2,30 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-08: Armored Core (AC1) mission maps in the import (stages 101-160)
+
+**Why.** Owner, after the map previews (https://claude.ai/artifact/43PPD1JfanFSAvnVfcDcVE): "Can we look at the
+maps from AC 1?", then picked the open ones (AC1 maps 2, 6, 8, 11, 12, 17, 23, 26, 33, 34, 36, 37, 40) for our own
+missions.
+
+**Now.**
+- acr-import keeps AC1's `GG/COM/RTIM.T` too (it already kept FDAT.T for the ranking) and writes AC1's 47 mission maps
+  as stages 101-160 (stage = 100 + AC1 mission slot; 16, 29, 39 have no files, 0 the garage test is left out, 60 is
+  the second AC Battle map). AC1's maps are in Phantasma's layout, so `export_one` reads them as a PP map (pp = 2:
+  FDAT 2s+1, RTIM s, no arena code, so no out-of-area boxes). Lit with MoA's light sets, like PP's mission maps.
+- Their units and object records (`stages/1NN/objects.toml`) are exported after MoA's and PP's (U-numbers of
+  those stay put; `acr_export_gen1_units`, MAX_UNITS 384).
+- The start-up refresh converts them once when the import has AC1's RTIM.T and no stage 101. **An AC1 disc imported
+  before this change has no RTIM.T: import the AC1 disc again.** Imports without AC1 see no change.
+- Mission files may use maps 101-160 (`acr_gen1_mission_own_map_ok`); like PP maps they have no area boxes or
+  sections, so give a `fence`. No AC1 mission is playable: only our own mission files use these maps.
+
+**Seen** headless: all 47 maps convert from the AC1 disc pack, the unit list grows from 75 to 132, MoA and PP stages
+unchanged; stage 108 (Guard Freight Train's desert) loads in GARAGE > TEST; all 53 tests pass.
+
+**Way back.** `git revert -m 1 <this PR's merge commit>`; delete `stages/101`-`160` from the import if wanted
+(nothing else reads them).
+
 ## 2026-12-08: Every mission of ours on an 8:00 clock
 
 **Why.** Owner: "Let's start all the missions with 8 minutes time".

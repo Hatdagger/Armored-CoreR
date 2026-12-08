@@ -32,10 +32,10 @@
 #define acr_mkdir(p) mkdir((p), 0755)
 #endif
 
-#define MAPS        (ACR_PP_STAGE_BASE + ACR_PP_STAGE_MAPS)   /* 0-19 MoA, 50-66 Project Phantasma (2026-11-27) */
+#define MAPS        (ACR_AC1_STAGE_BASE + ACR_AC1_STAGE_LAST_SLOT + 1u)   /* 0-19 MoA, 50-66 Project Phantasma (2026-11-27), 101-160 AC1 (2026-12-08) */
 #define CHUNKS      14u
 #define POINT_SIZE  40u
-#define MAX_UNITS   128u
+#define MAX_UNITS   384u   /* MoA + PP about 70, AC1's maps add more */
 #define MAX_USES    64u
 #define MAX_SLOTS   64u
 #define MAX_NODES   64u
@@ -739,7 +739,10 @@ static int write_objects(const map_file *m, const unit *units, unsigned map, con
     FILE *f = fopen(path, "wb");
     if (!f) return 0;
     const chunk *c = &m->ch[13];
-    if (map >= ACR_PP_STAGE_BASE)
+    if (map > ACR_AC1_STAGE_BASE)
+        fprintf(f, "# Armored Core (AC1) mission %u, imported as map %u (its FDAT %u chunk 13).\n",
+                map - ACR_AC1_STAGE_BASE, map, 2 * (map - ACR_AC1_STAGE_BASE) + 1);
+    else if (map >= ACR_PP_STAGE_BASE)
         fprintf(f, "# Project Phantasma mission %u, imported as map %u (its FDAT %u chunk 13).\n",
                 map - ACR_PP_STAGE_BASE, map, 5 * (map - ACR_PP_STAGE_BASE) + 4);
     fprintf(f, "# Master of Arena mission map %u: its object records (FDAT %u chunk 13,\n"
@@ -795,6 +798,11 @@ static int write_objects(const map_file *m, const unit *units, unsigned map, con
 
 int acr_export_moa_units(const char *unpacked_dir, const char *pp_unpacked_dir, const char *units_dir,
                          const char *stages_dir, uint32_t *units_out, char *err, size_t err_size) {
+    return acr_export_gen1_units(unpacked_dir, pp_unpacked_dir, NULL, units_dir, stages_dir, units_out, err, err_size);
+}
+
+int acr_export_gen1_units(const char *unpacked_dir, const char *pp_unpacked_dir, const char *ac1_unpacked_dir,
+                          const char *units_dir, const char *stages_dir, uint32_t *units_out, char *err, size_t err_size) {
     *units_out = 0;
     map_file *maps = calloc(MAPS, sizeof *maps);
     unit *units = calloc(MAX_UNITS, sizeof *units);
@@ -803,13 +811,16 @@ int acr_export_moa_units(const char *unpacked_dir, const char *pp_unpacked_dir, 
     if (!ok) set_err(err, err_size, "out of memory", NULL);
     for (unsigned s = 0; ok && s < MAPS; ++s) {
         map_file *m = &maps[s];
-        const int pp = s >= ACR_PP_STAGE_BASE;
+        const int ac1 = s > ACR_AC1_STAGE_BASE;
+        const int pp = ac1 || s >= ACR_PP_STAGE_BASE;   /* AC1's maps are in Phantasma's layout */
         if (!pp && s >= 20) continue;
-        if (pp && !pp_unpacked_dir) continue;
-        m->unpacked = pp ? pp_unpacked_dir : unpacked_dir;
-        m->rtim = pp ? s - ACR_PP_STAGE_BASE : s;
+        if (!ac1 && pp && s >= ACR_PP_STAGE_BASE + ACR_PP_STAGE_MAPS) continue;
+        if (ac1 && (!ac1_unpacked_dir || !acr_ac1_slot_has_map(s - ACR_AC1_STAGE_BASE))) continue;
+        if (!ac1 && pp && !pp_unpacked_dir) continue;
+        m->unpacked = ac1 ? ac1_unpacked_dir : pp ? pp_unpacked_dir : unpacked_dir;
+        m->rtim = ac1 ? s - ACR_AC1_STAGE_BASE : pp ? s - ACR_PP_STAGE_BASE : s;
         char path[1200];
-        snprintf(path, sizeof path, "%s/GG/COM/FDAT/%03u.bin", m->unpacked, 5 * m->rtim + 4);
+        snprintf(path, sizeof path, "%s/GG/COM/FDAT/%03u.bin", m->unpacked, ac1 ? 2 * m->rtim + 1 : 5 * m->rtim + 4);
         m->data = read_all(path, &m->size);
         if (!m->data) continue;                           /* not on this import: skipped */
         if (pp) {   /* Phantasma's maps lack MoA's first chunk: an empty one lines them up */

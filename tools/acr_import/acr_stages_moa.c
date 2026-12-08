@@ -1229,11 +1229,14 @@ static int write_gimmicks(const char *dir, const chunk *c8, const uint8_t *code,
  * Phantasma's mission maps lack Master of Arena's first chunk (an 80-byte
  * header): `pp` adds an empty one so the chunks line up (2026-11-27).
  * Returns 1 written, 0 failed (err set), -1 not there. */
+/* pp: 0 Master of Arena, 1 Project Phantasma, 2 Armored Core (AC1, 2026-12-08: its mission
+ * maps are FDAT 2s+1 in Phantasma's layout, textures RTIM s; no arena code, so no
+ * out-of-area boxes are read for them). */
 static int export_one(const char *unpacked_dir, unsigned s, unsigned id, int pp, const char *out_dir,
                       const light_set *lights, unsigned nlights, char *err, size_t err_size) {
     static area ar[AREAS];
     char path[1200];
-    snprintf(path, sizeof path, "%s/GG/COM/FDAT/%03u.bin", unpacked_dir, s * 5 + 4);
+    snprintf(path, sizeof path, "%s/GG/COM/FDAT/%03u.bin", unpacked_dir, pp == 2 ? s * 2 + 1 : s * 5 + 4);
     size_t size = 0;
     uint8_t *d = read_all(path, &size);
     if (!d) return -1;
@@ -1255,7 +1258,7 @@ static int export_one(const char *unpacked_dir, unsigned s, unsigned id, int pp,
     uint32_t faces = 0, polys = 0, tfaces = 0, textures = 0;
     oa_box oa[8];
     unsigned noa = 0;
-    {
+    if (pp != 2) {
         char cpath[1200];
         snprintf(cpath, sizeof cpath, "%s/GG/COM/FDAT/%03u.bin", unpacked_dir, s * 5 + 2);
         size_t cn = 0;
@@ -1450,6 +1453,20 @@ unsigned acr_moa_vram_texel(const acr_moa_vram *v, unsigned tpage, unsigned clut
 int acr_moa_vram_write_page(const char *path, const acr_moa_vram *v, unsigned tpage, unsigned clut) {
     const tex_key k = { (uint16_t)(tpage & 0x1FF), (uint16_t)clut, 0 };
     return write_page(path, v, k);
+}
+
+int acr_export_ac1_mission_stages(const char *ac1_unpacked_dir, const char *moa_unpacked_dir, const char *out_dir,
+                                  uint32_t *stages, char *err, size_t err_size) {
+    *stages = 0;
+    static light_set lights[LIGHT_SETS];
+    const unsigned nlights = read_light_sets(moa_unpacked_dir, lights);   /* as Phantasma's mission maps */
+    for (unsigned m = 1; m <= ACR_AC1_STAGE_LAST_SLOT; ++m) {
+        if (!acr_ac1_slot_has_map(m)) continue;
+        const int r = export_one(ac1_unpacked_dir, m, ACR_AC1_STAGE_BASE + m, 2, out_dir, lights, nlights, err, err_size);
+        if (!r) return 0;
+        if (r > 0) ++*stages;
+    }
+    return 1;
 }
 
 int acr_export_pp_fight_stages(const char *pp_unpacked_dir, const char *out_dir, uint32_t *stages,
