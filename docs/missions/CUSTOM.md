@@ -20,8 +20,21 @@ your garage AC alone on the mission map, then the usual income and expense repor
 | C8 | Trench Run | Murakumo Millennium | 50 (PP Infiltrate Amber Base's desert) | destroy all: 9 MTs and 5 flyers of map 9 (Enter Abandoned Mine) where PP has its trench units | 8:00 |
 | C9 | Ruins Patrol | Chrome | 51 (PP Search and Destroy's ruins) | destroy all: 6 MTs and 1 AC-bodied unit of map 16 (Eliminate Intruders), 3 + 1 where PP has its units, 3 more between the ruins | 8:00 |
 | C10 | Valley Air Patrol | Murakumo Millennium | 54 (PP Disrupt Shipping Lanes's valley) | destroy all: 10 flyers of map 10 (Board Spaceship) where PP has its flyers and, 1,500 up, its MTs | 8:00 |
-| C11 | Base Lockdown | Chrome | 62 (PP Disrupt Military Units's grassland) | destroy all: 10 security MTs of map 0 (Eliminate Fugitive) on PP's unit spots | 8:00 |
+| C11 | Base Lockdown | Chrome | 62 (PP Disrupt Military Units's grassland) | destroy all: 8 security MTs of map 0 (Eliminate Fugitive) on PP's unit spots (10 until 2026-12-08) | 8:00 |
 | C12 | Moat Fortress | Murakumo Millennium | 65 (PP Intercept Enemy Units's moat fortress) | destroy all: 8 MTs and 4 AC-bodied units of map 16 on PP's unit spots | 8:00 |
+| C13 | Island Battery | Chrome | 102 (AC1 Remove Gun Emplacement's gun islands) | destroy all: 8 MTs of map 16 on the middle and corner islands where AC1 has its guns, 2 AC-bodied units in the water | 8:00 |
+| C14 | Canal Works | Murakumo Millennium | 106 (AC1 Secret Factory Recon's factory blocks) | destroy all: 5 MTs of map 9 on AC1's ground-unit spots, 3 flyers over the canal corner | 8:00 |
+| C15 | Rail Yard | Chrome | 108 (AC1 Guard Freight Train's desert railway) | destroy all: 8 hover gunships of map 4 on AC1's flyer spots and along the line | 8:00 |
+| C16 | Airfield Defense | Murakumo Millennium | 111 (AC1 Guard Airplane's airfield) | destroy all: 6 flyers of map 10 coming from the north edge (spread out), where AC1's raiders come from | 8:00 |
+| C17 | Gas Plant | Murakumo Millennium | 112 (AC1 Stop Gas Exposure's field and plant) | destroy all: 10 short MTs of map 0 round the field on AC1's unit spots | 8:00 |
+| C18 | Wharf Sweep | Chrome | 117 (AC1 Guard Wharf Warehouse's quay) | destroy all: 6 MTs of map 16 between the warehouses (AC1's spots), 2 AC-bodied units in the yard | 8:00 |
+| C19 | Walled Yard | Murakumo Millennium | 123 (AC1 Chrome Uprising's walled yard) | destroy all: 3 AC-bodied units of map 16 where AC1's big units stand, 5 MTs round the walls | 8:00 |
+| C20 | Sunken Fort | Chrome | 126 (AC1 Destroy Plane Computer's star fort) | destroy all: 5 MTs of map 16 in the fort's middle (AC1's guards), 3 AC-bodied units on the rim | 8:00 |
+| C21 | Highway Patrol | Murakumo Millennium | 133 (AC1 Rescue Transport Truck's elevated roads) | destroy all: 5 MTs of map 9 on AC1's road spots, 5 flyers over the roads. No ground under the roads | 8:00 |
+| C22 | Bridge Strikers | Chrome | 134 (AC1 Eliminate Strikers's causeway) | destroy all: 5 MTs of map 16 on the bridge where AC1's strikers stand, 2 AC-bodied units further north | 8:00 |
+| C23 | Dune Gang | Murakumo Millennium | 136 (AC1 Stop Gang's dunes) | destroy all: 3 AC-bodied units and 5 MTs of map 16 where AC1's gang stands | 8:00 |
+| C24 | Oil Rig | Chrome | 137 (AC1 Reclaim Oil Facility's rig) | destroy all: 5 MTs of map 9 on the rig's decks (AC1's spots), 4 flyers round it | 8:00 |
+| C25 | Factory Gate | Murakumo Millennium | 140 (AC1 Guard Factory Entrance's factory blocks) | destroy all: 7 MTs of map 16 by the canal, 2 AC-bodied units at the gate (AC1's spots) | 8:00 |
 
 Every mission has an 8:00 clock (owner, 2026-12-08: "Let's start all the missions with 8 minutes time"; until then
 C1 4:00, C2 none, C3-C12 3:00 to 5:00).
@@ -48,7 +61,9 @@ runner and unit behaviours as the disc missions (`RUNNER.md`). Code: `src/gen1/a
   DAMAGE SMOKE setting. The puffs are sized to the placement (`fx_set_wreck_points`). Wrecks count as destroyed.
 - `add_from = 18` with up to 14 `add = [placement, x, y, z, facing]` (placements 50-63; was 8 until 2026-12-08): units borrowed from another mission map's
   layout (its AP, weapons and enemy-AC build from your import), put at our own spots (positions as objects.toml
-  writes them: engine x, y down, z; facing 0-4095). They join as placements 50, 51 ... of type 100 + their own
+  writes them: x, y down, z; facing 0-4095; mirrored with MAP SIDE as the map's own placements are, since
+  2026-12-08). For a height, take the floor the game's own probe finds there (`acr_gen1_stage_floor_probe` on the
+  stage's collision.txt): a walking unit more than 50 above a floor, or below one, is left out. They join as placements 50, 51 ... of type 100 + their own
   type so they never clash with this map's, keep the kind they have on their own map, and are always enemies.
 - A **squad** of up to three enemy ACs built from an AI Battle card (Raven Card Builder; ACG1PLUS
   `moa_card.c` reads one): `squad_card = [13 numbers]` is the card's build in its own record order (core, head,
@@ -109,6 +124,11 @@ Which placements a map has: the disc mission's spec in `data/missions/moa/moa-mN
   the same as PP maps (Phantasma's map layout; `layout = "none"`, `add` / `squad`, a `fence`, greyed without the AC1
   import). Previews with each map's size and edges: https://claude.ai/artifact/43PPD1JfanFSAvnVfcDcVE. Owner's picks
   for missions (open maps): 102, 106, 108, 111, 112, 117, 123, 126, 133, 134, 136, 137, 140.
+  Those are C13-C25 (owner: "I like all the open maps except 19, 21 and 47 from ac1"). Each puts Master of Arena
+  units where AC1's own mission has its units (its `stages/1NN/objects.toml`), at the floor's height there (the
+  highest floor the game's probe finds in `collision.txt`; the rig's decks by their height; `collision.obj` is
+  not the same and misled the first try), facing the player's drop. The player
+  drops where AC1's mission does (record 0). Map 133's roads have no ground under them: falling off is falling out.
 - Borrowed units that **work** on another map (headless, 2026-12-08): mt-short (maps 0, 9), mt-7000 and the
   AC-bodied intruders (map 16), flyer-indoor (maps 9, 10), hover gunships (map 4). Turrets (map 5's, map 10's
   turret-b) are made but never pick a target off their own map, and map 13's flyers didn't move: not used.

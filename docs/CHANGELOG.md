@@ -2,6 +2,36 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-08: Thirteen missions of ours on the AC1 maps (C13-C25)
+
+**Why.** Owner, after the AC1 maps came in: "I like all the open maps except 19, 21 and 47 from ac1" (maps 102,
+106, 108, 111, 112, 117, 123, 126, 133, 134, 136, 137, 140).
+
+**Now.**
+- `data/missions/acr/c13-*.toml` to `c25-*.toml`: one mission on each of those maps, built like the PP-map ones
+  (`layout = "none"`, Master of Arena units borrowed with `add_from` / `add`, a 25,500 or 26,000 fence, 8:00,
+  enemy damage and impact 50 %). The units stand where AC1's own mission has its units, at the floor there. List
+  and notes: docs/missions/CUSTOM.md.
+- `acr_gen1_mission_map_ok` counts AC1's map slots (101-160, as `acr_gen1_mission_own_map_ok` already did). Before,
+  a mission file on an AC1 map passed the file check but the fight treated the map as an arena: no enemies were made
+  and the mission spec never ran (no win, no clock end). PP maps were already in.
+- `add` positions and facings now go through `ACR_FX` / `ACR_FYAW` like every import file's (demo_units.c): with
+  MAP SIDE on (the standard) the map's own placements are mirrored to the disc's side as they load, but our adds
+  weren't, so each stood at the mirror image of its spot. C8-C12 (PP maps) now stand where their files say too;
+  on the AC1 maps several adds had come out over water or off the floor and were left out.
+- A fenced mission's AC that falls 16,000 below the map (`ACR_GEN1_FENCE_FALL`, acr_gen1_battle.c) is lost (AP 0, so
+  the mission fails to the report). Map 133's roads (C21) stand over nothing: off the edge, the AC fell forever.
+- C11 Base Lockdown: 8 security MTs instead of 10 (the two nearest the drop dropped): with the adds on their
+  right side, ten took an idle AC from 8,384 AP to 740 in about 30 s headless.
+
+**Seen** headless: C8-C25 each make every unit (none left out) and are won ("Combat system disengaged") once their
+units are down (ACR_UNITS_DOWN_AT); an idle AC keeps at least about 3,400 AP after 45 s on every new one but C24
+(about 2,400); off C21's roads the AC falls, is lost and the report follows; all 53 tests pass. Not played on a
+real screen.
+
+**Way back.** `git revert -m 1 <this PR's merge commit>`. To drop only some missions, delete their `.toml` files
+(and `build/acr_gen1_mspec_data.c` so the build embeds the list again).
+
 ## 2026-12-08: Armored Core (AC1) mission maps in the import (stages 101-160)
 
 **Why.** Owner, after the map previews (https://claude.ai/artifact/43PPD1JfanFSAvnVfcDcVE): "Can we look at the

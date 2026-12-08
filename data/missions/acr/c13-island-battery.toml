@@ -1,0 +1,36 @@
+# C13 Island Battery: Armored-CoreR's own mission (docs/missions/CUSTOM.md).
+# Owner, 2026-12-08: missions on the open AC1 maps (all but 19, 21 and 47).
+# Armored Core (AC1) map 102 (Remove Gun Emplacement's shallow water, five gun
+# islands). Master of Arena's Eliminate Intruders units (map 16) stand where AC1's
+# guns stood: MTs on the middle island (its four big guns) and the four corner
+# islands, two AC-bodied units wading between them.
+
+id        = "C13"
+name      = "Island Battery"
+requester = "Chrome"
+map       = 102
+reward    = 26000
+time      = "8:00"
+layout    = "none"
+fence     = 25500
+add_from  = 16
+add = [4, 1511, -651, 1508, 2140]
+add = [4, -1498, -651, 1513, 1961]
+add = [4, -1504, -651, -1510, 1927]
+add = [4, 1507, -651, -1498, 2175]
+add = [4, 14127, -551, 14109, 2402]
+add = [4, 14114, -551, -14147, 3285]
+add = [4, -14113, -551, -14136, 810]
+add = [4, -14124, -551, 14108, 1695]
+add = [5, 7000, -176, 6000, 2328]
+add = [5, -7000, -176, -2000, 1553]
+
+enemy_damage = 50
+enemy_impact = 50
+win       = "destroy all"
+
+pages = [
+  "Murakumo has dug in on the gun\nislands in the shallows. Their\nbatteries cover our supply route.",
+  "Destroy @1all the units@0 on the\nislands: four MTs in the middle,\none on each corner island and two\nAC-bodied units in the water.\nFinish within @1eight minutes@0.",
+  "Theater of operations: \n  Gun islands\nEnemy forces:\n  MT x8\n  AC-bodied unit x2\nObjective: Destroy all\nTime limit: 8:00",
+]

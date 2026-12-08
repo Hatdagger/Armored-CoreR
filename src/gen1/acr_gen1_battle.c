@@ -2642,6 +2642,7 @@ static acr_gen1_input modern_input(acr_gen1_battle *b, int i, acr_gen1_input in,
     return in;
 }
 
+#define ACR_GEN1_FENCE_FALL 16000
 /* Our own missions' fence (acr_gen1_mspec.h) holds the ACs too: one past the
  * square is put back on its edge, its speed that way stopped; the radar
  * draws the edge as the red limit line (main.c). Not the disc's. */
@@ -2660,6 +2661,10 @@ static void fighters_fence(acr_gen1_battle *b) {
         acr_gen1_ac *ac = &b->f[i].ac;
         fence_axis(&ac->x, &ac->px, &ac->sx, &ac->vx, lim);
         fence_axis(&ac->z, &ac->pz, &ac->sz, &ac->vz, lim);
+        /* A fall with nothing under it (map 133's roads stand over nothing,
+         * 2026-12-08): 16,000 below the map's zero the AC is lost, as if
+         * destroyed, so the mission fails instead of falling forever. */
+        if (ac->y > ACR_GEN1_FENCE_FALL * 64 && b->f[i].ap > 0) b->f[i].ap = 0;
     }
 }
 

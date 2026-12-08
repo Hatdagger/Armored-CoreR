@@ -94,14 +94,16 @@ static const map6_key k_map6_climb[] = {
 #define MAP12_FAIL_WAIT    19   /* 20, counted down the tick it is set */
 #define MAP12_RADIO_TICKS  66   /* stand-in: radio 59, about 3 seconds */
 
+/* AC1's mission maps (2026-12-08) count too: our own missions on them load
+ * their units and run their spec through the same paths as a PP map's
+ * (until then a mission on map 101-160 started with no enemies and no spec). */
 int acr_gen1_mission_map_ok(int map) {
-    return (map >= 0 && map < 20) || (map >= ACR_GEN1_PP_MAP_BASE && map < ACR_GEN1_PP_MAP_BASE + ACR_GEN1_PP_MAPS);
+    const int m = map - ACR_GEN1_AC1_MAP_BASE;   /* AC1 slots 1-49 but 16 / 29 / 39 (no files), and 60 */
+    return (map >= 0 && map < 20) || (map >= ACR_GEN1_PP_MAP_BASE && map < ACR_GEN1_PP_MAP_BASE + ACR_GEN1_PP_MAPS) ||
+           (m >= 1 && m <= 49 && m != 16 && m != 29 && m != 39) || m == 60;
 }
 
-int acr_gen1_mission_own_map_ok(int map) {
-    const int m = map - ACR_GEN1_AC1_MAP_BASE;   /* AC1 slots 1-49 but 16 / 29 / 39 (no files), and 60 */
-    return acr_gen1_mission_map_ok(map) || (m >= 1 && m <= 49 && m != 16 && m != 29 && m != 39) || m == 60;
-}
+int acr_gen1_mission_own_map_ok(int map) { return acr_gen1_mission_map_ok(map); }
 
 int acr_gen1_mission_has_script(int map) { return acr_gen1_mission_map_ok(map); }
 

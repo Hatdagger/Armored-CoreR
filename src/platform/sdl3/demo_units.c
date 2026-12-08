@@ -705,10 +705,13 @@ static void join_added(const char *import_dir, acr_gen1_battle *b, const acr_gen
         }
         demo_unit_object *o = &u->object[u->objects++];
         *o = *from_o;
-        o->pos[0] = (float)g_custom.add[k].x;
+        /* objects.toml's x and facing, so mirrored with MAP SIDE on (the standard) as
+         * the map's own placements are (2026-12-08: they weren't, so every add stood
+         * at the mirror image of its spot, off the floor on the AC1 maps' edges) */
+        o->pos[0] = (float)ACR_FX(g_custom.add[k].x);
         o->pos[1] = -(float)g_custom.add[k].y;
         o->pos[2] = (float)g_custom.add[k].z;
-        o->yaw = (float)g_custom.add[k].facing * (6.2831853f / 4096.0f);
+        o->yaw = (float)ACR_FYAW(g_custom.add[k].facing) * (6.2831853f / 4096.0f);
         o->flags = 0;   /* no "made later by the script" */
         const int ui = join_object(u, o, -1, from, import_dir, b, stage, &dormant, NULL);
         if (ui < 0) continue;

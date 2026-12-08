@@ -1,0 +1,33 @@
+# C15 Rail Yard: Armored-CoreR's own mission (docs/missions/CUSTOM.md).
+# Owner, 2026-12-08: missions on the open AC1 maps (all but 19, 21 and 47).
+# Armored Core (AC1) map 108 (Guard Freight Train's desert, a railway across it
+# and two long warehouses). Master of Arena's hover gunships (map 4) where AC1's
+# flyers come in, and along the line where its train stands.
+
+id        = "C15"
+name      = "Rail Yard"
+requester = "Chrome"
+map       = 108
+reward    = 26000
+time      = "8:00"
+layout    = "none"
+fence     = 25500
+add_from  = 4
+add = [5, -8320, 0, -5888, 575]
+add = [5, 2752, 0, -9216, 4062]
+add = [5, 8049, 0, 15072, 2340]
+add = [5, -15492, 0, 1467, 978]
+add = [5, -18000, 0, -2000, 874]
+add = [5, -10000, 0, 2000, 986]
+add = [5, 10000, 0, -2000, 3423]
+add = [5, 18000, 0, 2000, 3101]
+
+enemy_damage = 50
+enemy_impact = 50
+win       = "destroy all"
+
+pages = [
+  "Murakumo gunships are sitting on\nthe desert railway. Our freight\ncan't run until the line is clear.",
+  "Destroy @1all eight hover gunships@0\nalong the line and around the\nwarehouses. Finish within\n@1eight minutes@0.",
+  "Theater of operations: \n  Desert railway\nEnemy forces:\n  Hover gunship x8\nObjective: Destroy all\nTime limit: 8:00",
+]

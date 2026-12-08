@@ -1,0 +1,31 @@
+# C16 Airfield Defense: Armored-CoreR's own mission (docs/missions/CUSTOM.md).
+# Owner, 2026-12-08: missions on the open AC1 maps (all but 19, 21 and 47).
+# Armored Core (AC1) map 111 (Guard Airplane's grass airfield, a runway and a
+# hangar). Master of Arena's Board Spaceship flyers (map 10) come in from the
+# north edge where AC1's raiders come from, spread out.
+
+id        = "C16"
+name      = "Airfield Defense"
+requester = "Murakumo Millennium"
+map       = 111
+reward    = 28000
+time      = "8:00"
+layout    = "none"
+fence     = 26000
+add_from  = 10
+add = [6, 160, -3000, 24000, 2010]
+add = [6, -12000, -3000, 23000, 1722]
+add = [6, 12000, -3000, 23000, 2302]
+add = [6, -20000, -2500, 18000, 1510]
+add = [6, 20000, -2500, 18000, 2530]
+add = [6, 0, -2000, 14000, 1979]
+
+enemy_damage = 50
+enemy_impact = 50
+win       = "destroy all"
+
+pages = [
+  "A raid is coming in over the\nnorth edge of our airfield. The\ntransport on the runway has to\nget away.",
+  "Destroy @1all six flyers@0 before\nthey reach the hangar. Finish\nwithin @1eight minutes@0.",
+  "Theater of operations: \n  Airfield\nEnemy forces:\n  Flyer x6\nObjective: Destroy all\nTime limit: 8:00",
+]
