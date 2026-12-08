@@ -949,6 +949,13 @@ static void shot_ended(const acr_gen1_battle *b, int k) {
     hit_wall(q, g_seen[k].energy);
 }
 
+/* Desert stages (owner, 2026-12-08: "On desert maps can we make the
+ * trails black and smokey instead of white"): missile and rocket trails,
+ * and CONTRAILS, become dark smoke puffs. Not on the disc. main.c passes
+ * demo_stage_desert each frame. */
+static int g_desert;
+void fx_set_desert(int on) { g_desert = on; }
+
 /* Behind a missile: a thin, clear white line (user, 2026-11-26: not
  * smoke), dots of glow close together that thin out and fade where they
  * are. Rockets keep their smoke puffs. */
@@ -957,13 +964,16 @@ static void missile_trail(int k, float dt, int smoke) {
     float *t = g_seen[k].trail, *p = g_seen[k].p;
     const float dx = p[0] - t[0], dy = p[1] - t[1], dz = p[2] - t[2];
     const float len = sqrtf(dx * dx + dy * dy + dz * dz);
-    const float gap = smoke ? 45.0f : 20.0f;
+    const float gap = smoke || g_desert ? 45.0f : 20.0f;
     int n = (int)(len / gap);
-    if (n > (smoke ? 8 : 24)) n = smoke ? 8 : 24;
+    if (n > (smoke || g_desert ? 8 : 24)) n = smoke || g_desert ? 8 : 24;
     for (int i = 1; i <= n; ++i) {
         const float u = (float)i / (float)(n);
         const float q[3] = { t[0] + dx * u, t[1] + dy * u, t[2] + dz * u };
-        if (smoke) {
+        if (g_desert) {   /* desert: black smoke, missiles and rockets alike */
+            part *s = spawn(SH_PUFF, 1, B_SEMI, q, 900 + rnd() * 400, 35, 170 + rnd() * 50, 26, 24, 22, 215);
+            s->spin = rnd() * 6.283f; s->rise = 0.03f;
+        } else if (smoke) {
             part *s = spawn(SH_SMOKE, 1, B_SEMI, q, 650 + rnd() * 200, 22, 75, 185, 185, 185, 130);
             s->spin = rnd() * 6.283f; s->rise = 0.035f;
         } else {
@@ -980,6 +990,7 @@ static void missile_trail(int k, float dt, int smoke) {
  * while the boosters run, above a height and a speed. */
 static int g_contrails;
 void fx_set_contrails(int on) { g_contrails = on; }
+#define CONTRAIL_SMOKE_GAP 60.0f  /* smoke: a puff every 60 units (fewer, bigger than the white points) */
 #define CONTRAIL_HEIGHT 400.0f    /* above where the AC last stood: about two thirds of an AC's height */
 #define CONTRAIL_SPEED  40.0f     /* world units a tick (about 880 a second): an air boost flies 50-60 */
 #define CONTRAIL_GAP    40.0f     /* a new point every 40 units of flight */
@@ -1008,7 +1019,22 @@ static void contrail(const acr_gen1_battle *b, int k, float dt, int on) {
         if (!fresh) {
             const float *t = g_con[k].p[q][0];
             const float dx = p[0] - t[0], dy = p[1] - t[1], dz = p[2] - t[2];
-            if (dx * dx + dy * dy + dz * dz < CONTRAIL_GAP * CONTRAIL_GAP) continue;
+            const float gap = g_desert ? CONTRAIL_SMOKE_GAP : CONTRAIL_GAP;
+            if (dx * dx + dy * dy + dz * dz < gap * gap) continue;
+        }
+        if (g_desert) {   /* desert: dark puffs from the last point to here (filled in on slow frames), no white line */
+            const float *t = fresh ? p : g_con[k].p[q][0];
+            const float d[3] = { p[0] - t[0], p[1] - t[1], p[2] - t[2] };
+            int m_n = (int)(sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]) / CONTRAIL_SMOKE_GAP);
+            if (m_n < 1) m_n = 1;
+            if (m_n > 12) m_n = 12;
+            for (int j = 1; j <= m_n; ++j) {
+                const float u = (float)j / (float)m_n;
+                const float c[3] = { t[0] + d[0] * u, t[1] + d[1] * u, t[2] + d[2] * u };
+                part *m = spawn(SH_PUFF, 1, B_SEMI, c, CONTRAIL_LIFE + rnd() * 600.0f, 60.0f, 480.0f + rnd() * 120.0f,
+                                14, 13, 12, 205);
+                m->spin = rnd() * 6.283f; m->rise = 0.03f;
+            }
         }
         if (*n == CON_PTS) --*n;
         memmove(g_con[k].p[q][1], g_con[k].p[q][0], sizeof g_con[k].p[q][0] * (size_t)*n);
@@ -1027,6 +1053,7 @@ static void streak(const float tail[3], const float head[3], float width, const 
 /* The lines, as thin white ribbons that widen and fade with age, added
  * faintly so they whiten the sky behind them. */
 static void draw_contrails(const float eye[3]) {
+    if (g_desert) return;   /* desert: the puffs are ordinary particles */
     for (int k = 0; k < ACR_GEN1_MAX_FIGHTERS; ++k)
         for (int q = 0; q < 4; ++q)
             for (int i = 0; i + 1 < g_con[k].n[q]; ++i) {
@@ -1566,7 +1593,7 @@ void fx_update(const acr_gen1_battle *b, uint64_t now_ns) {
              * branch, not taken while coasting before ignition or after
              * the fuel runs out, nor ever for WM-AT, flight kind 5). */
             if (!missile_burning(s) || s->flight.kind == 5) memcpy(g_seen[k].trail, p, sizeof g_seen[k].trail);
-            else if (!atlas_tex(RIBBON_SPRITE)) missile_trail(k, dt, 0);   /* no atlas: the old dot line */
+            else if (g_desert || !atlas_tex(RIBBON_SPRITE)) missile_trail(k, dt, 0);   /* desert: black smoke; no atlas: the old dot line */
             else if ((s->age & 1) == 0 && (int)s->age != prev_age) {
                 const float step[3] = { (float)s->vx / 64.0f, -(float)s->vy / 64.0f, (float)s->vz / 64.0f };
                 g_seen[k].ribbon = (int16_t)ribbon_add(g_seen[k].ribbon, s->serial, g_seen[k].trail, p, step,

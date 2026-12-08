@@ -1126,6 +1126,10 @@ int demo_stage_blue_sky(const demo_stage *s) {
     return b >= 140 && b > r + 40 && b > g;
 }
 
+int demo_stage_desert(const demo_stage *s) {
+    return s->ok && (s->id == 15 || s->id == 81);
+}
+
 int demo_stage_fog(const demo_stage *s, acr_fog *out) {
     if (s->ok && s->smooth) {   /* [Gen2] an AC2 stage: its own fog, or none */
         if (!s->fog_on) return 0;

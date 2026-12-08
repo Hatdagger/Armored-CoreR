@@ -2,6 +2,23 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-08: Desert stages: black smoke trails instead of white
+
+**Why.** Owner: "On desert maps can we make the trails black and smokey instead of white".
+
+**Now.** On desert stages (`demo_stage_desert`: map 15, the Salvage Squad desert, and Sundown Desert, 81):
+- CONTRAILS (when the row is on) are dark exhaust puffs that swell and drift up instead of thin white lines. They
+  now also show on Sundown Desert (its dusk sky isn't "blue", so it had none). Same height/speed rules; a puff every
+  60 units of flight, filled in along the path on slow frames.
+- Missile exhaust (the disc's white ribbon) and rocket smoke are small black puffs too, for every AC and enemy.
+- Other stages unchanged. `fx.{h,c}` `fx_set_desert` / `g_desert`; `main.c` passes it each frame. No new setting,
+  no save, online or rules change. Details: docs/GRAPHICS.md "CONTRAILS".
+
+**Seen** headless on C2 (map 15), still and chase camera (project files `screens/desert-smoke/`).
+**Not checked:** Sundown Desert, a real device / CRT.
+
+**Way back.** `git revert -m 1 <this PR's merge commit>`, or make `demo_stage_desert` return 0 (white trails come back).
+
 ## 2026-12-07: Far ground: one continuous sheet past the stage's edge (no round patches or gaps)
 
 **Why.** Owner: "a longer draw distance is really great, but seeing this pattern in almost every stage kinda sucks"
