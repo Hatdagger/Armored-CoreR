@@ -60,6 +60,7 @@ typedef struct acr_gen1_custom {
     uint8_t  targets;
     uint8_t  target[ACR_GEN1_CUSTOM_TARGETS];
     uint8_t  enemy_damage, enemy_impact;     /* percent of the disc's (default 100) */
+    uint8_t  enemy_reach;                    /* `enemy_reach = 200`: target pick range, percent (100-300) */
     int32_t  fence;                          /* `fence = N`: units stay within N of the middle (0 = none) */
     /* A squad of enemy ACs built from an AI Battle card (Raven Card Builder):
      * `squad_card = [13 bytes]` is the card's build in its record order (core,

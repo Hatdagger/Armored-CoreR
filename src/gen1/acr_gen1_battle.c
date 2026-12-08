@@ -3434,6 +3434,8 @@ static int unit_pick(const acr_gen1_battle *b, int ui, int32_t wake) {
     const acr_gen1_unit *u = &b->unit[ui];
     const int n = acr_gen1_battle_fighters(b);
     const int m1 = u->rule < KIND_RULES && k_kind_rules[u->rule].picker == PICK_M1;
+    if (wake && b->mission.spec && b->mission.spec->foe_reach > 100)   /* our missions' enemy_reach */
+        wake = (int32_t)((int64_t)wake * b->mission.spec->foe_reach / 100);
     int mates = 0;
     for (int k = 0; k < b->units; ++k)
         if (b->unit[k].active && (b->unit[k].team & 1) == (u->team & 1)) ++mates;

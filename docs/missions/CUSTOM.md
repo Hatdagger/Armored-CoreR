@@ -35,6 +35,7 @@ your garage AC alone on the mission map, then the usual income and expense repor
 | C23 | Dune Gang | Murakumo Millennium | 136 (AC1 Stop Gang's dunes) | destroy all: 3 AC-bodied units and 5 MTs of map 16 where AC1's gang stands | 8:00 |
 | C24 | Oil Rig | Chrome | 137 (AC1 Reclaim Oil Facility's rig) | destroy all: 5 MTs of map 9 on the rig's decks (AC1's spots), 4 flyers round it | 8:00 |
 | C25 | Factory Gate | Murakumo Millennium | 140 (AC1 Guard Factory Entrance's factory blocks) | destroy all: 7 MTs of map 16 by the canal, 2 AC-bodied units at the gate (AC1's spots) | 8:00 |
+| C26 | Tank Breaker | Murakumo Millennium | 15 (Destroy Giant Tank's desert, before C2) | destroy all: the giant tank's 7 guns (4 main cannons, 2 heavy guns, the missile pod), alive and firing; `enemy_reach = 200` so they open up from the drop | 8:00 |
 
 Every mission has an 8:00 clock (owner, 2026-12-08: "Let's start all the missions with 8 minutes time"; until then
 C1 4:00, C2 none, C3-C12 3:00 to 5:00).
@@ -54,6 +55,10 @@ runner and unit behaviours as the disc missions (`RUNNER.md`). Code: `src/gen1/a
   enemies appearing as you reach their map section, AC destroyed = failed).
 - `remove = [n, ...]` leaves placements out (enemy placements are numbered from 4). A left-out placement counts as
   destroyed.
+- `enemy_reach = 200` (2026-12-08, C26): how far every enemy picks a target, as a percent of the disc's (100-250,
+  default 100). The giant tank's guns pick within 7,500 (main cannons), 10,000 (heavy guns) and 12,500 (missile pod)
+  by ACR's reading of the disc code, so on the disc mission they only fire once you're close; 200 gives the 15,000 /
+  20,000 / 25,000 that ACG1PLUS's moa-m15 notes list.
 - `enemy_damage = 50` / `enemy_impact = 50`: the enemies' attack, and how hard their hits push you, as a percent of
   the disc's (default 100). Applies to every enemy of the mission, enemy-AC-bodied MTs' guns and blades included.
 - `wrecked = [n, ...]`: placements left out of the fight but still drawn, darkened to 2/5 and never moving, with

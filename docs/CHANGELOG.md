@@ -2,6 +2,26 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-08: C26 Tank Breaker, the giant tank with its guns firing
+
+**Why.** Owner: "let's do the original mission salvage squad is made from. add cannons and missile launchers that
+are functional".
+
+**Now.**
+- `data/missions/acr/c26-tank-breaker.toml`: Master of Arena's Destroy Giant Tank (map 15, layout MOA-15) as one of
+  ours: the seven guns are the targets, 8:00, enemy damage and impact 50 %, the giant tank song (39), C2's fence,
+  haze and dust.
+- New mission key `enemy_reach` (percent, 100-250; spec `foe_reach`, used in `unit_pick`, acr_gen1_battle.c). The
+  tank's guns pick a target only within 7,500 / 10,000 / 12,500, so from the drop (about 15,000 to 18,000 away) none
+  of them fired, and they fell quiet again whenever a hit pushed you back. C26 sets 200 (15,000 / 20,000 / 25,000, as
+  ACG1PLUS's moa-m15 notes give). The disc mission (MOA-15) and every other mission are unchanged (0 = 100).
+
+**Seen** headless: at the drop, idle, the heavy gun and the missile pod pick you at once and an AC loses about 2,700
+AP in 55 s (MOA-15 from the same spot: no shot at all); won once the seven guns are down; tests pass. Screenshot:
+project files screens/custom-missions/c26-tank-breaker.png. Not played on a real screen.
+
+**Way back.** `git revert -m 1 <this PR's merge commit>`, or delete the .toml (and build/acr_gen1_mspec_data.c).
+
 ## 2026-12-08: Thirteen missions of ours on the AC1 maps (C13-C25)
 
 **Why.** Owner, after the AC1 maps came in: "I like all the open maps except 19, 21 and 47 from ac1" (maps 102,
