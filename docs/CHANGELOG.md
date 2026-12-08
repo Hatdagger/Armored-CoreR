@@ -43,6 +43,25 @@ a non-power-of-two picture) keeps the old tiling.
 
 **Way back.** `git revert -m 1 <this PR's merge commit>`, or make `far_ground` return 0 (the old tiles come back).
 
+## 2026-12-08: Missions end the disc's way (no result words, fade to black); fight sounds restored on refresh
+
+**Why.** Owner: "during missions as they resolve do not show win text. missions should fa[d]e to black after radio
+transmission that has something like "ending combat mode" ... the players controls are locked and everything in
+stage continues to run as AC returns to neutral state with gun lowered." And: no sound in missions or the arena.
+
+**Now.**
+- `main.c`, menu missions (`g_rogue_fight == 3`): from the ending request (`mission.end_ticks`: COM 153 "Battle
+  over. Combat system disengaged." on a win, COM 158 / 157 on a failure) every pilot's controls are let go, the
+  stage and units run on, the player side's gun aim is dropped (`g_aim_table = -1`: the animation's own lowered
+  pose). Once decided: no WIN / LOSE word, no MISSION ACCOMPLISHED / ENTER TO GO ON; a 1.5 s fade to black
+  (`MISSION_FADE_MS`), then the debrief at 2.6 s (`MISSION_END_MS`, was 4 s).
+- `acr_import.c` refresh: the fight's sounds (`sfx/NN.wav`) are exported again when `sfx/01.wav` is missing
+  (before, a refresh only made the menu clicks, so an import without them had silent fights).
+- Testing aid: `ACR_UNITS_DOWN_AT` also downs a mission's squad ACs.
+
+**Way back.** `git revert -m 1 <this PR's merge commit>`. Smaller: drop `|| mission_ending_` from the input reset,
+or the `g_rogue_fight != 3` conditions on the two result texts in `main.c`.
+
 ## 2026-12-08: Radar backing and fence arcs; downed squad keeps smoking; intro camera kept out of the tank
 
 **Why.** Owner on Salvage Squad: "mission perimeter still not showing on radar", "intro clips through the tank a

@@ -1284,6 +1284,8 @@ static const rogue_fight *menu_fight(void) {
 }
 static acr_gen1_ai g_ai[ACR_GEN1_MAX_FIGHTERS];
 static unsigned g_ai_round = 0;
+#define MISSION_FADE_MS 1500   /* a mission's end: the fade to black after it is decided */
+#define MISSION_END_MS  2600   /* ... and on to the debrief (black for the last 1.1 s) */
 static int g_autopilot = 0;              /* player 1 flown by the AI too (AI against AI) */
 
 /* Community rankings (docs/RANKINGS.md): --rank-fight A B or --rank-pairs
@@ -4689,7 +4691,7 @@ int main(int argc, char **argv) {
         }
         if (mode == 1 && g_rogue_fight) {
             if (round_over && !rogue_over_at) rogue_over_at = SDL_GetTicks();
-            if (round_over && SDL_GetTicks() - rogue_over_at > 4000) rogue_done = 1;
+            if (round_over && SDL_GetTicks() - rogue_over_at > (g_rogue_fight == 3 ? MISSION_END_MS : 4000)) rogue_done = 1;
             /* Testing aid: ACR_ROGUE_AUTOWIN=1 counts every menu fight (Rogue
              * Arena, Arena, missions) as won a moment after it starts
              * (headless screen tests); =lose as lost. ACR_AUTOEND_MS sets the
@@ -6846,6 +6848,8 @@ int main(int argc, char **argv) {
                     if ((battle.unit[u_].active || waiting_) && !battle.unit[u_].down && (battle.unit[u_].team & 1)) {
                         battle.unit[u_].ap = 0; battle.unit[u_].down = 1; ++n_;
                     }
+                for (int k_ = 1; k_ < acr_gen1_battle_fighters(&battle); ++k_)   /* and a mission's squad ACs */
+                    if (g_rogue_fight == 3 && acr_gen1_battle_team(&battle, k_) == 1 && battle.f[k_].ap > 0) { battle.f[k_].ap = 0; ++n_; }
                 SDL_Log("test: %d enemy units destroyed (ACR_UNITS_DOWN_AT)", n_);
             }
             /* Testing aid: ACR_BREAK_AREA="5000:56": 5 s in (counted the same way)
@@ -7112,7 +7116,12 @@ int main(int argc, char **argv) {
                 acr_gen1_ai_step(&g_ai[k], &battle, k, g_stage_on ? g_stage.half : ARENA, &in2[k], &act[k]);
                 g_in[k] = in2[k];
             }
-            if (round_over || ready_) {
+            /* A mission's ending (owner, 2026-12-08): from the request (the
+             * radio's "Battle over. Combat system disengaged.", COM 153, or
+             * the failure line) every pilot's controls are let go while the
+             * stage runs on, the guns lowered (below), then the fade. */
+            const int mission_ending_ = g_rogue_fight == 3 && battle.mission.end_ticks;
+            if (round_over || ready_ || mission_ending_) {
                 SDL_memset(in2, 0, sizeof in2);
                 SDL_memset(act, 0, sizeof act);
                 SDL_memset(g_in, 0, sizeof g_in);
@@ -7904,6 +7913,8 @@ int main(int argc, char **argv) {
                 g_look[k].layer_since = (uint16_t)(g_look[k].layer_hold > fl->hold_left ? g_look[k].layer_hold - fl->hold_left : 0);
             }
             g_aim_table[k] = acr_gen1_aim(&battle, k, g_aim[k]);
+            if (g_rogue_fight == 3 && (battle.mission.end_ticks || round_over) && acr_gen1_battle_team(&battle, k) == 0)
+                g_aim_table[k] = -1;   /* the mission's ending: the gun lowered to the animation's own pose */
             /* The muzzle drawn last frame feeds the battle's shots and lock. */
             acr_gen1_fighter *fk = &battle.f[k];
             const acr_gen1_weapon *wk = fk->weapons && fk->current < fk->weapons ? &fk->weapon[fk->current] : NULL;
@@ -8339,7 +8350,7 @@ int main(int argc, char **argv) {
             } else if (!round_over && live_ms < ACR_GEN1_READY_MS + ACR_GEN1_GO_MS)
                 battle_hud_start_word(g_vw, g_hud_frame, live_ms < ACR_GEN1_READY_MS);
             /* Round over: each player's own result in their own view. */
-            if (round_over) {
+            if (round_over && g_rogue_fight != 3) {   /* (missions: no words, the fade to black instead) */
                 const int won = round_result == 1 + acr_gen1_battle_team(&battle, view), draw = round_result == 3;
                 battle_hud_word(g_vw, g_hud_frame, draw ? BATTLE_HUD_DRAW : won ? BATTLE_HUD_WIN : BATTLE_HUD_LOSE, 70,
                                 draw ? 240 : won ? 120 : 255, draw ? 240 : won ? 230 : 80, draw ? 240 : won ? 255 : 60);
@@ -8462,7 +8473,7 @@ int main(int argc, char **argv) {
             }
             battle_hud_text(full_w, g_hud_frame, 0, 160.0f - 2.0f * 30.0f, 160, "A / ENTER: CHOOSE  START / ESC: BACK", 0, 140, 160, 170);
         }
-        if (round_over) {
+        if (round_over && g_rogue_fight != 3) {
             /* The result itself is in each player's view; here, how it ended. */
             /* Only when a clock actually ran out (2026-12-01: fights with no
              * time limit - Arena, Rogue Arena, online co-op - start at 0 ms
@@ -8676,6 +8687,14 @@ int main(int argc, char **argv) {
                 else {
                     const uint8_t fc_ = g_mfade.white ? 255 : 0;
                     acr_hud_rect(0, 0, acr_render_hud(0, 0, tpw, tph), 480, fc_, fc_, fc_, (uint8_t)(fa_ * 255.0f), 1);
+                }
+            }
+            {   /* A mission's end: a fade to black once it is decided (no result words), then the
+                 * debrief (rogue_over_at, MISSION_END_MS). Owner, 2026-12-08. */
+                if (mode == MODE_FIGHT && g_rogue_fight == 3 && round_over && rogue_over_at && tpw > 0 && tph > 0) {
+                    const Uint64 since_ = SDL_GetTicks() - rogue_over_at;
+                    const float k_ = since_ >= MISSION_FADE_MS ? 1.0f : (float)since_ / (float)MISSION_FADE_MS;
+                    acr_hud_rect(0, 0, acr_render_hud(0, 0, tpw, tph), 480, 0, 0, 0, (uint8_t)(k_ * 255.0f), 1);
                 }
             }
             if (tpw > 0 && tph > 0) ui_transition_draw(acr_render_hud(0, 0, tpw, tph), tnow);
