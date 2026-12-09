@@ -26,6 +26,7 @@ enemy_impact = 50
 enemy_reach  = 200
 
 win       = "destroy all"
+ai        = "disc"            # the disc original (Destroy Giant Tank): its guns keep the disc brain
 
 pages = [
   "Chrome's giant tank is crossing\nthe desert toward our plant. It\ncarries six cannons and a missile\npod, and all of them work.",

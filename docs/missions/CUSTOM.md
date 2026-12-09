@@ -69,6 +69,25 @@ runner and unit behaviours as the disc missions (`RUNNER.md`). Code: `src/gen1/a
   2026-12-08). For a height, take the floor the game's own probe finds there (`acr_gen1_stage_floor_probe` on the
   stage's collision.txt): a walking unit more than 50 above a floor, or below one, is left out. They join as placements 50, 51 ... of type 100 + their own
   type so they never clash with this map's, keep the kind they have on their own map, and are always enemies.
+- `unit = ["50:3", x, y, z, facing, ap]` (2026-12-09): one unit from **any** disc's roster (Master of Arena maps
+  0-19, Project Phantasma 50-66, Armored Core 101-160), named by the map and object type its disc places it with
+  (the roster page's ids; `src/gen1/acr_gen1_roster_data.c`). Its model, size, AP and attack are that map's first
+  placement of that type in your import; `ap` (6th number, optional) overrides the AP. Position and facing as `add`
+  takes them; a ground unit is put on the floor under the spot (looked for from 3,000 above), a flyer or hover
+  keeps the y you give. Shares the 14 places (50-63) with `add`; up to 4 different source maps a mission. Always
+  plays our own enemy AI (below). Needs that disc imported, else the line is skipped with a log line.
+- `ai = "ours"` (default) or `ai = "disc"` (2026-12-09): who drives the enemy units. **Ours**: every armed unit
+  (layout, `add` and `unit` alike) plays one shared enemy AI written for Armored-CoreR (`acr_gen1_battle.c`,
+  "Our enemy AI"), by its roster class (walker, heavy, glider, vehicle, flyer, hover, turret, creature) and weapon
+  (gun, machine gun, cannon, missile, energy, gun + missiles, melee): it keeps to its weapon's range band (closes in
+  when far, backs off when too close, strafes in between), checks its line of sight, fires in bursts with pauses,
+  flyers circle at 1,400-2,600 above the floor and hovers at 250-600, turrets turn and wake within their range.
+  Walks play the unit's own disc animations: each way's walk is the animation whose root motion (the import's
+  stages/MM/motion-HH.toml) goes farthest that way; AC-bodied units without a motion set use the enemy-AC walks
+  (2 forward, 15 back, 9 left, 12 right). Walkers follow the floor up kerbs (160) and down ledges (600). Props and
+  unarmed units (trucks, carriers, targets) keep their disc kind. **Disc**: the disc's own unit kinds, as before
+  (C26 Tank Breaker keeps them: it is the disc mission with its guns working). Energy weapons fire solid shots for
+  now.
 - A **squad** of up to three enemy ACs built from an AI Battle card (Raven Card Builder; ACG1PLUS
   `moa_card.c` reads one): `squad_card = [13 numbers]` is the card's build in its own record order (core, head,
   arms, legs, hand, blade, back left, back right, FCS, generator, options low, options high, booster),

@@ -2,6 +2,36 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-09: Our own enemy AI for every mission unit; units from all three discs (`unit` lines)
+
+**Why.** Owner: "instead of importing the units as is, let's get their animations to display properly but use our
+own logic for the units. Armored Core in general didn't have the best enemy AI". Phantasma's and Armored Core's
+units were models only (no ACR behaviour), and the disc kinds only work on their own maps.
+
+**Now.**
+- Unit roster in code (`src/gen1/acr_gen1_roster.{h,c}`, `acr_gen1_roster_data.c`, generated from the roster page's
+  data): 244 rows, one per (map, object type) a unit model is placed with on any disc, each with a class and weapon.
+- One shared enemy AI (`acr_gen1_battle.c`, "Our enemy AI", brain `ACR_GEN1_BRAIN_OURS`): range bands per weapon,
+  sight-line checks, bursts, missiles (row 4 of the seeking missiles), circling flyers, hovers, turning turrets,
+  vehicles. Walk animations picked from each unit's disc motion set (`ours_pick_anims`), root motion when the track
+  goes that way. Walkers step up 160 / down 600 (`ours_move`; the disc's 50 froze a unit on a rail).
+- Our mission files use it by default (`acr_gen1_mspec.ours_ai`; `acr_gen1_unit_set_kind` hands armed units over
+  after the disc kind is set). Key `ai = "disc"` keeps the disc kinds; C26 Tank Breaker sets it.
+- Key `unit = ["50:3", x, y, z, facing, ap]`: any disc's unit by roster id (`demo_units.c join_unit_lines`).
+  `add_from` may now name a Phantasma or Armored Core map when the AI is ours.
+- `ACR_MISSION_WATCH_UNITS` also logs brain, animation, move and the picked walks.
+
+**Checked.** All 54 test programs pass (new `test_gen1_ours`: roster, `unit`/`ai` parsing, a walker closes in and
+hits, a turret turns and fires without moving, a flyer holds 1,000-3,000 up, a prop stays a prop). Headless on
+map 04 with a test mission (not shipped) of PP spider MT, moth sniper, pop-up turret, AC1 chicken walkers, jet
+drone, pylon turret and MoA light MT: all joined, walkers walk with their disc walks (PP/AC1 2/15/9/12, MoA light MT
+2/13/9/11 from its motion set), flyers hold height, the player was hit (8,384 -> 6,753 AP in ~15 s idle). C1 and
+C13 run under the new AI. Not checked: a real screen and controller, balance.
+
+**Way back.** `git revert -m 1 <this PR's merge commit>`. Per mission: `ai = "disc"` in its file. Everywhere
+without a revert: make `out->ours_ai = !c->disc_ai;` in `acr_gen1_custom.c` read `out->ours_ai = 0;` (then `unit`
+lines get the plain MT / turret brain). Saves are not touched.
+
 ## 2026-12-09: Our missions after the owner's play-test (turrets, flyers, waves, C3/C4/C5/C7/C12, C8 dropped)
 
 **Why.** Owner's play-test of the mission files: turrets don't turn and carry a red triangle on the barrel; units

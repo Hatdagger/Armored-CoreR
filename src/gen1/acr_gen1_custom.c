@@ -1,5 +1,6 @@
 /* Armored-CoreR's own missions from text files. See acr_gen1_custom.h. */
 #include "acr_gen1_custom.h"
+#include "acr_gen1_roster.h"
 #include "acr_gen1_mission.h"
 #include "acr_gen1_ai.h"
 #include "acr_gen1_fit.h"
@@ -37,6 +38,23 @@ static int read_numbers(const char **pp, const char *e, int *out, int cap) {
     int n = 0;
     if (p >= e || *p != '[') return 0;
     ++p;
+    while (p < e && *p != ']') {
+        if ((*p >= '0' && *p <= '9') || *p == '-') {
+            char *q;
+            const long v = strtol(p, &q, 10);
+            if (n < cap) out[n++] = (int)v;
+            p = q;
+        } else ++p;
+    }
+    *pp = p < e ? p + 1 : p;
+    return n;
+}
+
+/* Numbers from p up to the closing ']' (the rest of an array whose first
+ * item was a string); returns how many were stored. */
+static int read_numbers_on(const char **pp, const char *e, int *out, int cap) {
+    const char *p = *pp;
+    int n = 0;
     while (p < e && *p != ']') {
         if ((*p >= '0' && *p <= '9') || *p == '-') {
             char *q;
@@ -144,6 +162,36 @@ int acr_gen1_custom_parse(const char *text, size_t len, acr_gen1_custom *c, char
                     const int n = read_numbers(&p, le, v, 64);
                     for (int i = 0; i < n; ++i)
                         if (v[i] >= 4 && v[i] < 64) c->wrecked |= (uint64_t)1 << v[i];
+                }
+                else if (!strcmp(key, "ai")) {
+                    char v[12] = "";
+                    read_string(p, le, v, sizeof v);
+                    if (strcmp(v, "disc") && strcmp(v, "ours")) { say_err(err, err_size, "ai must be \"ours\" or \"disc\"", c->id); return 0; }
+                    c->disc_ai = !strcmp(v, "disc");
+                }
+                else if (!strcmp(key, "unit")) {
+                    /* unit = ["50:3", x, y, z, facing, ap] */
+                    char id[16] = "";
+                    const char *q = p < le && *p == '[' ? skip_space(p + 1, le) : p;
+                    q = read_string(q, le, id, sizeof id);
+                    int um = 0, ut = 0;
+                    int v[5] = { 0, 0, 0, 0, 0 };
+                    const char *r = q;
+                    const int n = read_numbers_on(&r, le, v, 5);
+                    if (!acr_gen1_roster_parse_id(id, &um, &ut) || n < 3 || c->adds >= ACR_GEN1_CUSTOM_ADDS) {
+                        say_err(err, err_size, "unit must be [\"map:type\", x, y, z, facing, ap] (at most 14 with add)", c->id);
+                        return 0;
+                    }
+                    c->add[c->adds].record = 0;
+                    c->add[c->adds].src = 2;
+                    c->add[c->adds].umap = (uint8_t)um;
+                    c->add[c->adds].utype = (uint8_t)ut;
+                    c->add[c->adds].x = v[0];
+                    c->add[c->adds].y = v[1];
+                    c->add[c->adds].z = v[2];
+                    c->add[c->adds].facing = (uint16_t)(v[3] & 4095);
+                    c->add[c->adds].ap = v[4] > 0 ? v[4] : 0;
+                    ++c->adds;
                 }
                 else if (!strcmp(key, "add_from")) c->add_from = (int16_t)strtol(p, NULL, 10);
                 else if (!strcmp(key, "add_from2")) c->add_from2 = (int16_t)strtol(p, NULL, 10);
@@ -296,10 +344,19 @@ int acr_gen1_custom_parse(const char *text, size_t len, acr_gen1_custom *c, char
     }
     if (!have_win) { say_err(err, err_size, "no win", c->id); return 0; }
     for (int k = 0; k < c->adds; ++k) {
+        if (c->add[k].src == 2) {
+            if (!acr_gen1_roster_find(c->add[k].umap, c->add[k].utype)) {
+                say_err(err, err_size, "unit: no such unit in the roster (map:type as its disc places it)", c->id);
+                return 0;
+            }
+            continue;
+        }
         const int from = c->add[k].src ? c->add_from2 : c->add_from;
-        if (from < 0 || from >= 20) {
-            say_err(err, err_size, c->add[k].src ? "add2 needs add_from2, a Master of Arena mission map (0-19)"
-                                                  : "add needs add_from, a Master of Arena mission map (0-19)", c->id);
+        /* Any disc's mission map; Phantasma's and Armored Core's units only
+         * move under our enemy AI (they have no disc kind here). */
+        if (!(from >= 0 && from < 20) && (c->disc_ai || !acr_gen1_roster_map_known(from))) {
+            say_err(err, err_size, c->add[k].src ? "add2 needs add_from2, a mission map (0-19, or 50-66 / 101-160 with our AI)"
+                                                  : "add needs add_from, a mission map (0-19, or 50-66 / 101-160 with our AI)", c->id);
             return 0;
         }
     }
@@ -401,6 +458,7 @@ int acr_gen1_custom_spec(const acr_gen1_custom *c, const char *base, size_t base
         if (!any) continue;
         const int from = src ? c->add_from2 : c->add_from;
         const int type_add = src ? ACR_GEN1_CUSTOM_ADD_TYPE2 : ACR_GEN1_CUSTOM_ADD_TYPE;
+        if (from >= 20) continue;   /* Phantasma / Armored Core: no disc spec (our enemy AI plays them) */
         size_t blen = 0;
         const char *btext = acr_gen1_mspec_builtin("moa", from, &blen);
         if (!btext || !acr_gen1_mspec_parse(btext, blen, layout, err, err_size)) {
@@ -424,6 +482,7 @@ int acr_gen1_custom_spec(const acr_gen1_custom *c, const char *base, size_t base
     out->foe_reach = c->enemy_reach;
     out->fence = c->fence;
     out->ours = 1;
+    out->ours_ai = !c->disc_ai;
     out->allies = c->allies;
     out->later = c->later;
     for (int w = 0; w < c->waves; ++w) out->later |= c->wave[w];

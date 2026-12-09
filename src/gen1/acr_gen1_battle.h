@@ -561,7 +561,8 @@ enum { ACR_GEN1_BRAIN_NONE, ACR_GEN1_BRAIN_MT, ACR_GEN1_BRAIN_TURRET,
        ACR_GEN1_BRAIN_CANNON,     /* cannon-20000: a fixed gun (mission 15's tank guns) */
        ACR_GEN1_BRAIN_LAUNCHER,   /* launcher: a fixed missile pod (mission 15) */
        ACR_GEN1_BRAIN_FLYER,      /* heli-gun-bomb: mission 1's helicopter (enemy-units.md 8d) */
-       ACR_GEN1_BRAIN_EAC };      /* enemy-ac: a mission's enemy AC, played from its record (enemy-ac.md) */
+       ACR_GEN1_BRAIN_EAC,        /* enemy-ac: a mission's enemy AC, played from its record (enemy-ac.md) */
+       ACR_GEN1_BRAIN_OURS };     /* our own enemy AI (acr_gen1_battle.c "our enemy AI"; our mission files) */
 /* MT states (object +74; pairs a hit swaps: 1-6, 2-8, 3-7, 4-5). */
 enum { ACR_GEN1_UNIT_IDLE, ACR_GEN1_UNIT_AHEAD, ACR_GEN1_UNIT_AHEAD_L, ACR_GEN1_UNIT_AHEAD_R,
        ACR_GEN1_UNIT_LEFT, ACR_GEN1_UNIT_RIGHT, ACR_GEN1_UNIT_BACK, ACR_GEN1_UNIT_BACK_L,
@@ -696,6 +697,20 @@ typedef struct acr_gen1_unit {
     uint8_t  eac_wp_group, eac_from_floor;
     uint16_t eac_fly;
     int16_t  eac_goal_pt, eac_wp;
+    /* Our own enemy AI (ACR_GEN1_BRAIN_OURS; acr_gen1_battle.c "our enemy
+     * AI", acr_gen1_roster.h). The platform fills src_map / src_type (the
+     * map and object type its disc placed it with: its roster row) and
+     * anims (its model's animations with frames). The rest is the AI's:
+     * class and weapon (ACR_GEN1_OURS_* / ACR_GEN1_OWPN_*), the way it is
+     * moving (OURS_MOVE_*), its sidestep side, ticks to its next decision,
+     * bursts fired since its last missile pair, the animation it plays for
+     * standing / forward / back / left / right and the world units a tick
+     * each moves it when the motion set has no track for it. */
+    uint8_t  src_map, src_type, anims;
+    uint8_t  o_cls, o_wpn, o_move, o_side, o_ticks, o_bursts, o_volley;
+    uint8_t  o_anim[5];
+    uint8_t  o_speed[5];
+    int16_t  o_alt;                            /* flyers: height over the ground they keep (world units) */
 } acr_gen1_unit;
 
 typedef struct acr_gen1_battle {
@@ -949,6 +964,11 @@ int acr_gen1_battle_add_unit(acr_gen1_battle *b, const acr_gen1_unit *u);
 /* Unit u plays kind `kind` (ACR_GEN1_KIND_*) of mission `slot`: sets its
  * brain and rule. */
 void acr_gen1_unit_set_kind(acr_gen1_battle *b, int u, int slot, int kind);
+/* Unit u plays our own enemy AI by its roster row (src_map / src_type):
+ * 1 when it does (0: no row, or unarmed: it keeps what it had). Our
+ * mission files call it for every unit unless the file says ai = "disc"
+ * (acr_gen1_unit_set_kind does, when the mission's spec has ours_ai). */
+int acr_gen1_unit_set_ours(acr_gen1_battle *b, int u);
 /* A mission's streak (m14's security system, 0x800A2564): one shot from
  * `from` (game axes, world units) straight at fighter `at` (the game: its
  * feet; ACR: half its height up, a stand-in for ACR's hit test),
