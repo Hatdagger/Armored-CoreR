@@ -100,7 +100,8 @@ static const map6_key k_map6_climb[] = {
 int acr_gen1_mission_map_ok(int map) {
     const int m = map - ACR_GEN1_AC1_MAP_BASE;   /* AC1 slots 1-49 but 16 / 29 / 39 (no files), and 60 */
     return (map >= 0 && map < 20) || (map >= ACR_GEN1_PP_MAP_BASE && map < ACR_GEN1_PP_MAP_BASE + ACR_GEN1_PP_MAPS) ||
-           (m >= 1 && m <= 49 && m != 16 && m != 29 && m != 39) || m == 60;
+           (m >= 1 && m <= 49 && m != 16 && m != 29 && m != 39) || m == 60 ||
+           (map >= ACR_GEN1_OWN_MAP_FIRST && map <= ACR_GEN1_OWN_MAP_LAST);
 }
 
 int acr_gen1_mission_own_map_ok(int map) { return acr_gen1_mission_map_ok(map); }

@@ -1,0 +1,18 @@
+# Armored-CoreR map 175: Moat Citadel (fortress). docs/maps/KITBASH.md.
+# Built at import time from PP map 65 (Intercept Enemy Units' moat fortress):
+# the whole fortress, ring road and cross roads, with a copy of its keep
+# standing as a bastion in each corner of the field.
+id      = 175
+version = 1
+name    = "Moat Citadel"
+# the whole fortress but its plain grass (model 16, back in last) and the
+# rock in the corners (models 20-23), where the bastions stand
+copy    = [65, -30000, -30000, 30000, 30000, 0, 0, 0, 0, 16, 20, 21, 22, 23]
+# the keep (3 x 3 tiles) as a bastion in each corner, facing the middle
+copy    = [65, -3750, -3750, 3750, 3750, -18750, -18750, 0]
+copy    = [65, -3750, -3750, 3750, 3750, 18750, -18750, 1]
+copy    = [65, -3750, -3750, 3750, 3750, 18750, 18750, 2]
+copy    = [65, -3750, -3750, 3750, 3750, -18750, 18750, 3]
+fill    = [65, 102, -24375, -24375, 24375, 24375, 3750, 0]
+drop    = [0, 0, -22000, 0]
+area    = [-24500, -24500, 24500, 24500]
