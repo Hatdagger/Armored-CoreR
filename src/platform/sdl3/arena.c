@@ -945,7 +945,9 @@ static acr_gen1_arena_why why_at(int rank) {
         if (rank < 1 || rank > places || rank == me) return ACR_GEN1_ARENA_REFERENCE;
         if (acr_gen1_arena_hidden_at(&A.s, A.v.arena, rank)) return ACR_GEN1_ARENA_REFERENCE;   /* out of the list */
         if (rank > me) {   /* (none in the AC2 arena: acr_gen1_arena_is_rematch) */
-            if (!acr_gen1_arena_is_rematch(&A.s, A.v.arena, rank)) return ACR_GEN1_ARENA_REFERENCE;
+            /* a rematch, or a MoA sub-arena opponent left unbeaten below you */
+            if (!acr_gen1_arena_is_rematch(&A.s, A.v.arena, rank) && !acr_gen1_arena_is_sub_left(&A.s, A.v.arena, rank))
+                return ACR_GEN1_ARENA_REFERENCE;
         } else if (acr_gen1_arena_is_sub(A.v.arena, rank)) {
             /* the sub arena: open challenges */
         } else if (acr_gen1_arena_is_sub(A.v.arena, me)) {
@@ -1220,6 +1222,12 @@ static int next_rank(void) {
         for (int r = retry_rank() - 1; r >= 1; --r)
             if (r != me && why_at(r) == ACR_GEN1_ARENA_OK) return r;
         return 0;
+    }
+    if (!acr_gen1_arena_is_sub(A.v.arena, me) && acr_gen1_arena_is_sub(A.v.arena, A.v.fight_rank)) {
+        /* a sub-arena opponent left behind below you: the next one there not beaten yet */
+        const int places = A.s.a[A.v.arena].places;
+        for (int r = ACR_GEN1_ARENA_RANKED + 1; r <= places; ++r)
+            if (acr_gen1_arena_is_sub_left(&A.s, A.v.arena, r) && why_at(r) == ACR_GEN1_ARENA_OK) return r;
     }
     if (acr_gen1_arena_is_sub(A.v.arena, me)) {
         const int places = A.s.a[A.v.arena].places;
@@ -1779,7 +1787,9 @@ static void draw_pick(float hud_w) {
                 else acr_hud_text(x, y, line, DIM);
             }
             const int me = acr_gen1_arena_rank(&A.s, ar);
-            const int sub_done = i == ROW_MOA_SUB && me <= ACR_GEN1_ARENA_RANKED + 1;
+            int sub_done = i == ROW_MOA_SUB && me <= ACR_GEN1_ARENA_RANKED + 1;
+            for (int r = ACR_GEN1_ARENA_RANKED + 1; sub_done && r <= A.s.a[ar].places; ++r)
+                if (acr_gen1_arena_is_sub_left(&A.s, ar, r)) sub_done = 0;   /* some left unbeaten below you */
             if (A.s.a[ar].places) {
                 if (i == ROW_MOA) {
                     if (me <= ACR_GEN1_ARENA_RANKED) SDL_snprintf(line, sizeof line, "%d / %d", me, ACR_GEN1_ARENA_RANKED);
@@ -1792,7 +1802,7 @@ static void draw_pick(float hud_w) {
                 text_right(x + w - 120, y, line, open ? 220 : 120, open ? 230 : 135, open ? 235 : 145);
             }
             const char *st = why == ACR_GEN1_ARENA_NO_DATA ? "NO DATA" : !open ? "LOCKED"
-                           : sub_done ? "CLEARED" : me == 1 ? "CHAMPION" : "OPEN";
+                           : sub_done ? "CLEARED" : i == ROW_MOA_SUB ? "OPEN" : me == 1 ? "CHAMPION" : "OPEN";
             if (open) text_right(x + w, y, st, GOOD); else text_right(x + w, y, st, DIM);
         } else {
             acr_hud_text(x, y, "BACK", sel ? 0xff : 0xe4, sel ? 0xec : 0xe0, sel ? 0xc8 : 0xd4);
