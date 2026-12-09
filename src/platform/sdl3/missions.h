@@ -78,6 +78,13 @@ int missions_challenger(void);
  * the report into the garage and books the record; returns 1 (the garage
  * changed: save it). */
 int missions_fight_over(int result, int32_t ap_left, int32_t ap_max, int32_t ammo_cost, int bonus);
+/* Enemies downed by the player's side in the fight that just ended (before
+ * missions_fight_over): our mission files' kill_pay is paid on them. */
+void missions_set_kills(int kills);
+/* The mission being flown is dropped in from the sky (`intro = "drop"`). */
+int missions_drop_intro(void);
+/* The mission file's own start (`start_at`): 1 and the spot, or 0. */
+int missions_start_at(int32_t at[4]);
 void missions_settle_other(acr_gen1_hangar *h, int result, int32_t ap_left, int32_t ap_max, int32_t ammo_cost, int bonus);
 
 /* Master of Arena's story (2026-12-02): Enter Factory won starts the Final

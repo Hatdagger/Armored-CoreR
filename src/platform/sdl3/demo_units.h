@@ -24,6 +24,7 @@ typedef struct demo_unit_model {
     acr_anim_set anims;
     acr_mtl mtl;
     uint32_t texture[ACR_MTL_MAX];      /* per material, 0 = flat colour */
+    uint8_t hidden[ACR_MTL_MAX];        /* per material: a marker, never drawn (demo_units.c load_model) */
     int pieces;
     acr_mesh piece[DEMO_UNIT_PIECES];
 } demo_unit_model;

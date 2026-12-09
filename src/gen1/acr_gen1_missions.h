@@ -83,6 +83,10 @@ typedef struct acr_gen1_mission_info {
     uint8_t  dust;                            /* our mission files: sand blowing over the ground */
     int16_t  music;                           /* our mission files: the XA song through the fight, -1 none */
     uint8_t  squad_intro;                     /* the squad intro before control (mission_intro.h) */
+    uint8_t  drop_intro;                      /* our mission files' `intro = "drop"`: dropped in from the sky (mission_intro.h) */
+    int32_t  kill_pay;                        /* our mission files: credits per enemy you down (the report's special addition) */
+    uint8_t  start_on;                        /* our mission files' `start_at`: the player starts at start_at (game x, y down, z, facing) */
+    int32_t  start_at[4];
     uint8_t  squad_ap_pct, squad_damage_pct;   /* their AP and weapons' attack, percent of the build's (100 = as built) */
     uint8_t  squad_colours[4][3];
     uint8_t  squad_ai[ACR_GEN1_MISSION_SQUAD];

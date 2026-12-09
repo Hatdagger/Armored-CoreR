@@ -2226,14 +2226,63 @@ int main(void) {
         }
         EXPECT(acr_gen1_custom_find("C1", &c) && c.map == 8 && c.targets == 6 && (c.leave_out >> 4 & 1));
         /* Listed by number (C2 before C10), C1..C26 (owner, 2026-12-08: maps 4-7, 13, 15 (C26),
-         * Project Phantasma's 50, 51, 54, 62, 65 and the open AC1 maps C13-C25). */
-        EXPECT(acr_gen1_custom_count() == 26);
+         * Project Phantasma's 50, 51, 54, 62, 65 and the open AC1 maps C13-C25), less C8
+         * Trench Run (dropped 2026-12-09: its base's shield door never opens). */
+        EXPECT(acr_gen1_custom_count() == 25);
         for (int i = 0; i < acr_gen1_custom_count(); ++i) {
             char want[16];
-            snprintf(want, sizeof want, "C%d", i + 1);
+            snprintf(want, sizeof want, "C%d", i + 1 + (i >= 7));
             EXPECT(acr_gen1_custom_get(i, &c) && !strcmp(c.id, want));
             EXPECT(c.time_ticks == 8 * 60 * 22);   /* owner, 2026-12-08: every mission 8:00 */
         }
+        EXPECT(!acr_gen1_custom_find("C8", &c));
+        /* 2026-12-09 keys: waves, allies, what you defend, pay per kill, own start, drop. */
+        static const char k_waves[] =
+            "id = \"C90\"\nname = \"Waves\"\nmap = 8\nwin = \"destroy all\"\nkill_pay = 1500\n"
+            "allies = [9]\ndefend = [9]\nwave = [6]\nwave = [7]\nstart_at = [100, -200, 300, 1024]\nintro = \"drop\"\n";
+        EXPECT(acr_gen1_custom_parse(k_waves, sizeof k_waves - 1, &c, err, sizeof err));
+        EXPECT(c.kill_pay == 1500 && c.waves == 2 && c.drop_intro && c.start_on && c.start_at[2] == 300 && c.start_at[3] == 1024);
+        EXPECT(acr_gen1_custom_builtin_spec(&c, &spec, err, sizeof err));
+        EXPECT(spec.ours && (spec.allies >> 9 & 1) && (spec.later >> 6 & 1) && (spec.later >> 7 & 1) && !(spec.later >> 5 & 1));
+        solo(0, 0);
+        add(5, 2, 20000, 0, 20000, 800, 0, 1, 0);
+        add(6, 2, -20000, 0, 20000, 800, 0, 1, 0);
+        add(7, 2, 0, 0, 30000, 800, 0, 1, 0);
+        add(9, 2, 0, 0, 5000, 800, 0, 1, 0);
+        acr_gen1_mission_start_spec(&b, 8, &spec, NULL);
+        while (b.mission.run.control_at < 0) step(1);
+        step(60);
+        EXPECT(rec(9)->team == 0 && rec(6)->wait == ACR_GEN1_WAIT_HIDDEN && rec(7)->wait == ACR_GEN1_WAIT_HIDDEN);
+        kill(5);
+        step(3);
+        EXPECT(rec(6)->wait != ACR_GEN1_WAIT_HIDDEN && rec(7)->wait == ACR_GEN1_WAIT_HIDDEN);   /* wave 1 in, wave 2 held */
+        kill(6);
+        step(3);
+        EXPECT(rec(7)->wait != ACR_GEN1_WAIT_HIDDEN && !b.mission.end_ticks);
+        kill(7);
+        step(2);
+        EXPECT(b.mission.end_ticks && !(b.mission.flags & ACR_GEN1_MISSION_FAIL));   /* the ally doesn't hold the win back */
+        /* ... and losing what you defend fails it. */
+        solo(0, 0);
+        add(5, 2, 20000, 0, 20000, 800, 0, 1, 0);
+        add(9, 2, 0, 0, 5000, 800, 0, 1, 0);
+        acr_gen1_mission_start_spec(&b, 8, &spec, NULL);
+        while (b.mission.run.control_at < 0) step(1);
+        step(5);
+        kill(9);
+        step(2);
+        EXPECT(b.mission.end_ticks && (b.mission.flags & ACR_GEN1_MISSION_FAIL));
+        /* Kills: a unit's last hit decides who downed it; only fighters of that side count. */
+        rec(5)->down = 1; rec(5)->hit_by = 0;
+        EXPECT(acr_gen1_battle_fighter_kills(&b, 0) == 1);
+        rec(5)->hit_by = ACR_GEN1_UNIT(1);
+        EXPECT(acr_gen1_battle_fighter_kills(&b, 0) == 0);
+        /* C3: the crater broken from the start, two gunships at a time; C5: the redesign. */
+        EXPECT(acr_gen1_custom_find("C3", &c) && c.break_secs == 7 && c.keep_secs == 1 && c.waves == 2);
+        EXPECT(acr_gen1_custom_find("C5", &c) && c.kill_pay == 2000 && c.waves == 3 && (c.defend >> 59 & 1) &&
+               (c.allies >> 4 & 1) && c.add_from == 16 && c.add_from2 == 5);
+        EXPECT(acr_gen1_custom_builtin_spec(&c, &spec, err, sizeof err) && acr_gen1_mspec_kind(&spec, 122, NULL) == ACR_GEN1_KIND_TURRET_SINGLE);
+        EXPECT(acr_gen1_custom_find("C4", &c) && c.drop_intro && c.start_on);
         /* Every mission file leaves the layout's late units (reinforcements) to wait
          * for their section: the script that makes them is dropped. */
         EXPECT(acr_gen1_custom_find("C7", &c) && acr_gen1_custom_builtin_spec(&c, &spec, err, sizeof err) && spec.no_late);
