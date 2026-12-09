@@ -624,6 +624,7 @@ static void damage_by(acr_gen1_battle *b, int target, int attacker, uint16_t att
         if (u->ap <= 0 || u->down) return;
         u->ap -= acr_gen1_unit_damage(attack, energy, u->energy_n);
         u->hit_flash = 8;
+        if (attacker >= 0) u->hit_by = (int16_t)attacker;
         if (u->ap <= 0) { u->ap = 0; u->down = 1; }
         else unit_hit_turn(u);                          /* event 5: the MT turns its step around */
     } else {
@@ -2859,6 +2860,16 @@ static void unit_hit_turn(acr_gen1_unit *u) {
     if (u->brain == ACR_GEN1_BRAIN_MT && u->state < 11) u->state = k_unit_swap[u->state];
 }
 
+int acr_gen1_battle_fighter_kills(const acr_gen1_battle *b, int team) {
+    int n = 0;
+    for (int k = 0; k < b->units; ++k) {
+        const acr_gen1_unit *u = &b->unit[k];
+        if (!u->down || u->quiet || (u->team & 1) == (team & 1) || u->hit_by < 0 || is_unit(u->hit_by)) continue;
+        n += u->hit_by < acr_gen1_battle_fighters(b) && acr_gen1_battle_team(b, u->hit_by) == team;
+    }
+    return n;
+}
+
 int acr_gen1_battle_add_unit(acr_gen1_battle *b, const acr_gen1_unit *u) {
     if (b->units >= ACR_GEN1_MAX_UNITS) return -1;
     acr_gen1_unit *n = &b->unit[b->units];
@@ -2871,6 +2882,7 @@ int acr_gen1_battle_add_unit(acr_gen1_battle *b, const acr_gen1_unit *u) {
     n->gun_yaw = n->gun_pitch = 0;
     n->down = 0;
     n->target = -1;
+    n->hit_by = -1;
     n->turn = 0;
     n->anim = 0;
     n->anim_frame = n->span_left = 0;
@@ -3697,6 +3709,30 @@ static void short_think(acr_gen1_battle *b, int ui, const kind_rule *k) {
     }
 }
 
+/* Our own missions (acr_gen1_mspec.ours): a flying unit is never left under
+ * the ground. The disc's flyers look for their floor only from their top
+ * down (the floor probe, 4,096 below the feet), which is enough in the
+ * rooms and basins they were made for; on our open maps with hills, river
+ * cuts and holes in the map's floor test they flew into a slope, lost the
+ * ground above their top and sank on to whatever lay under the map (owner's
+ * play-test, 2026-12-09: units "phase through the ground", "stuck below the
+ * ground"). Here the column is looked at from 6,000 above the unit, and one
+ * that is under the highest floor found there is put back on it, its fall
+ * stopped. Not the disc's (a map with a roof over open ground would put it
+ * on the roof; our missions' flyers are on open maps). */
+#define OURS_LOOK_UP 6000
+static void ours_above_ground(const acr_gen1_battle *b, acr_gen1_unit *u) {
+    if (!b->stage || !b->mission.spec || !b->mission.spec->ours) return;
+    /* The probe counts a floor above where it starts as at its start, so
+     * it starts half way up and reaches 1,096 below the feet. */
+    const int32_t pos[3] = { u->x / 64, u->y / 64 - OURS_LOOK_UP / 2, u->z / 64 };
+    int32_t fy = 0;
+    if (!acr_gen1_stage_floor_probe(b->stage, pos, ACR_GEN1_STAGE_PROBE_HALF, OURS_LOOK_UP / 2, 0, &fy)) return;
+    if (fy >= u->y / 64) return;                                /* on or above it */
+    u->y = fy * 64;
+    if (u->fvy > 0) u->fvy = 0;
+}
+
 static void kind_mt_short(acr_gen1_battle *b, int ui, const kind_rule *k) {
     acr_gen1_unit *u = &b->unit[ui];
     const int bk = k->kind == ACR_GEN1_KIND_MT_SHORT_B;
@@ -3986,6 +4022,7 @@ static void kind_heli(acr_gen1_battle *b, int ui, const kind_rule *k) {
     u->y += u->fvy;
     u->z += u->fvz;
     unit_fence(b, u);
+    ours_above_ground(b, u);
     /* Gun and drop (0x800A26AC-0x800A2820). */
     if (u->drop_on) {
         if (!u->drop_ticks) { heli_drop(b, ui); u->drop_on = 0; }
@@ -4151,6 +4188,7 @@ static void kind_flyer_indoor(acr_gen1_battle *b, int ui, const kind_rule *k) {
     u->y += u->fvy;
     u->z += u->fvz;
     unit_fence(b, u);
+    ours_above_ground(b, u);
     /* The engine stops objects on the floor (it sends them message 4, the
      * landing, which this think answers); how it does so was not read: a
      * stand-in puts it back on the floor with no fall speed. */
@@ -4239,6 +4277,7 @@ static void kind_hover(acr_gen1_battle *b, int ui, const kind_rule *k) {
     u->y += u->fvy;
     u->z += u->fvz;
     unit_fence(b, u);
+    ours_above_ground(b, u);
     /* Gun and shell (0x800A22B8-0x800A244C). */
     if (!u->drop_on) {
         if (aimed) {

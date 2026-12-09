@@ -2,6 +2,54 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-09: Our missions after the owner's play-test (turrets, flyers, waves, C3/C4/C5/C7/C12, C8 dropped)
+
+**Why.** Owner's play-test of the mission files: turrets don't turn and carry a red triangle on the barrel; units
+sink under the ground (Crater Patrol, Valley Air Patrol, Trench Run); MTs in Compound Sweep and the heavy MT have no
+animations; Crater Patrol's crater appears bit by bit with gaps; Seabed Sweep too easy; Fortress Breach starts you
+beside a turret; Causeway Blockade's flyers and trucks are out of reach; Moat Fortress's enemies too spread out;
+Trench Run's base door never opens (also on the original map): "maybe we should drop this map".
+
+**Now.**
+- Shared, all missions (`demo_units.c`): the flat pure-red triangles on armed units' guns (rgb-FF0000/FF0001, the
+  guns' aim markers: U15, U19, U20, U23, U27, U31 and PP's U48, U67, U72) are no longer drawn (a guess from their
+  shape: the disc's own test that skips them was not found). Fixed guns (brain CANNON: turret-burst, turret-single,
+  turret-b, the cannons) are drawn facing their aim (`yaw + gun_yaw`; ACG1PLUS enemy-units.md 8a "the whole unit
+  turns"). Enemy-AC units on unit bodies (map 7's guards U24, map 8/16's heavy MT U26) play the animation their AC
+  routines pick (`un->anim`), as MTs already did.
+- Our missions only (`acr_gen1_mspec.ours`, `acr_gen1_battle.c ours_above_ground`): heli, indoor flyer and hover
+  gunship are put back on the highest floor within 3,000 above them when they end a tick under it. The disc's
+  floor test only looks from the unit's top down, so on open maps they flew into a slope and sank under the map.
+- Mission file keys (docs/missions/CUSTOM.md): `wave`, `later`, `allies`, `defend`, `kill_pay`, `start_at`,
+  `intro = "drop"`, `break_sections`, `keep_sections`, `add_from2` / `add2`, an `add`'s 6th number (AP). New spec
+  condition `field_left_le`, action `harden`; "destroy all" no longer waits for our files' allies; units added on
+  a Master of Arena map are made at the start (their own map's section number meant nothing here). Battle:
+  `acr_gen1_unit.hit_by`, `acr_gen1_battle_fighter_kills`; the report's special addition pays `kill_pay`.
+- C3 Crater Patrol: the crater broken from the start (seven of MOA-04's eight sections; section 60's wreck piece
+  leaves a hole, so it stays whole and takes no hits); the gunships come 2, 2, 1.
+- C4 Fortress Breach: dropped in from 2,600 up onto the plain south of the fort, out of every turret's wake.
+- C5 Seabed Sweep, redone: defend the lab's gun (map 5's turret, 20,000 AP, idle), Barrel on your side, the five
+  MTs, then 4 + 4 of map 16's MTs, then one of its AC-bodied intruders; 12,000 C + 2,000 C per enemy you down.
+- C7 Causeway Blockade: the trucks and map 13's flyers (past the area limit, never moving) left out; four more map
+  13 MTs and two map 4 hover gunships inside the area.
+- C12 Moat Fortress: three battalions (an AC-bodied unit leading three MTs) one behind another on the south road,
+  marching on the fortress over its only bridge.
+- C8 Trench Run removed (the shield door is the map's own and can't be opened here). The others keep their ids.
+- Testing aids: `ACR_UNITS_DOWN_EVERY=ms` (waves in turn, kills as the player's); `ACR_MISSION_WATCH` logs the
+  map's area boxes once.
+
+**Checked.** All 53 test programs pass (new: waves, allies, defend, kills, the new keys, C3/C4/C5). Headless on the
+real maps: C3 crater whole from the start and 2-2-1 waves to MISSION ACCOMPLISHED; C4 drop lands at the new start,
+no fire taken; C5 14 kills paid 28,000 C, the gun at 15,578 AP of 20,000 after the waves with an idle player (at
+6,000 AP it fell in wave 2: hence 20,000); C7 all 8 enemies made inside the area; C10 flyers stay over the ground;
+C12 the column comes up the road and over the bridge (two AC-bodied units dropped into the moat and climbed out).
+Not checked: a real screen and controller.
+
+**Way back.** `git revert -m 1 <this PR's merge commit>` (brings back C8 and the old files). Pieces alone: the red
+triangles, `hidden[]` in `demo_units.c load_model`; turret facing, the `gy` line in `draw_object`; animations, the
+EAC lines in `state_anim`; flyers, the three `ours_above_ground` calls. Saves are not touched (mission records are
+by id; a C8 record stays in the save, unused).
+
 ## 2026-12-09: MoA SUB-ARENA still playable after MoA ARENA is done
 
 **Why.** Owner: "I completed moa main arena before doing sub arena and now sub arena broke. Can't challenge anyone

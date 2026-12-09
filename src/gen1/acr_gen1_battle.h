@@ -594,6 +594,7 @@ typedef struct acr_gen1_unit {
     uint8_t  down;                             /* ticks since destroyed, 0 = alive */
     uint8_t  quiet;                            /* it was removed, not blown up: no explosion (mission 2's drone with no floor under it) */
     int8_t   target;                           /* fighter it aims at, -1 none */
+    int16_t  hit_by;                           /* who hit it last (a fighter, or a unit id), -1 none: the one that downs it scores the kill */
     uint8_t  hit_flash;                        /* ticks of the hit blink */
     uint8_t  record;                           /* its chunk 13 record (the script's name for it), 0 = none */
     uint8_t  wait;                             /* ACR_GEN1_WAIT_*: waiting for the map's script (active 0) */
@@ -921,6 +922,10 @@ int32_t acr_gen1_battle_rand(acr_gen1_battle *b);
 int acr_gen1_battle_fighters(const acr_gen1_battle *b);
 /* Fighter i's team: its team field, or i in the old two-AC fight. */
 int acr_gen1_battle_team(const acr_gen1_battle *b, int i);
+/* Units of the other side downed by a fighter of team `team` (the last hit
+ * on each was that fighter's): our mission files' pay per kill
+ * (acr_gen1_custom.h kill_pay). Kills by allied units don't count. */
+int acr_gen1_battle_fighter_kills(const acr_gen1_battle *b, int team);
 /* Fighter i's target, -1 none (or a unit: see _target_any). */
 int acr_gen1_battle_target(const acr_gen1_battle *b, int i);
 /* The same, units included: a fighter, ACR_GEN1_UNIT(u), or -1. */

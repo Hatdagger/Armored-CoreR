@@ -17,6 +17,23 @@ time      = "8:00"
 layout    = "MOA-04"
 remove    = [4]
 
+# Owner's play-test, 2026-12-09: "the meteor site didn't load initially but
+# did over time ... gaps in the floor and enemies got stuck below the ground".
+# The crater is eight breakable map sections that the disc breaks after its
+# meteor film (MOA-04 event "crater"); with the layout's script dropped they
+# stood unbroken (0 HP) and broke one by one as shots hit them. Broken from
+# the start now, as after the disc's film.
+# All but section 60: its wreck piece (model 8) leaves a hole in the ground
+# where it lies, and the crater looks whole without it. It is kept whole and
+# takes no hits, so no stray shot opens that hole either.
+break_sections = [5, 20, 30, 51, 61, 70, 75]
+keep_sections  = [60]
+
+# "Flying units are annoying and should be used only a couple at a time":
+# two gunships, then two more once those are down, then the last one.
+wave      = [7, 8]
+wave      = [9]
+
 # Softer than the disc (our missions' rule since C1).
 enemy_damage = 50
 enemy_impact = 50
@@ -25,6 +42,6 @@ win       = "destroy all"
 
 pages = [
   "Murakumo gunships have taken over\nthe old meteor basin. They shoot at\nanyone who comes near our survey\nsites.",
-  "Destroy @1all five gunships@0. They\nhover over the ruins around the\ncrater, spread out wide. Finish\nwithin @1eight minutes@0.",
+  "Destroy @1all five gunships@0. They\ncome two at a time: once a pair is\ndown, the next one moves in.\nFinish within @1eight minutes@0.",
   "Theater of operations: \n  Meteor basin\nEnemy forces:\n  Hover gunship x5\nObjective: Destroy all\nTime limit: 8:00",
 ]

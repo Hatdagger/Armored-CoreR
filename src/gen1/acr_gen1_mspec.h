@@ -125,6 +125,10 @@ enum {
      * passes since (from the next) had no radio line up (m4's ending
      * counter 0x800A9CE4, raised only when 0x80058480 says idle). */
     ACR_MSC_IDLE_TICKS,
+    /* {"field_left_le": n}: our mission files' waves (acr_gen1_custom.h):
+     * at most n enemies are on the field: enemy-side units (team 1) still up
+     * that aren't held back for a later wave, and squad ACs still up. */
+    ACR_MSC_FIELD_LEFT_LE,
     ACR_MSC_UNSUPPORTED        /* never holds (a condition the runner doesn't know) */
 };
 /* Actions (mission-spec.md 2.4). */
@@ -137,6 +141,7 @@ enum {
     ACR_MSA_FREEZE,            /* {"freeze": [n...]}: placement n stops (acr_gen1_unit.frozen; m14 0x800A24F4) */
     ACR_MSA_STREAKS,           /* {"streaks": {...}}: points num[first..] fire at the player (acr_gen1_battle_streak) */
     ACR_MSA_BREAK_SECTIONS,    /* {"break_sections": [s...]}: a hit of 10,000 to each breakable (m4 0x800A3C9C) */
+    ACR_MSA_HARDEN,            /* {"harden": [s...]}: our mission files: those breakables take no more hits (stay whole) */
     /* {"fall": {"model", "from_point", "to_point", "speed", "ticks"}}: one of the map's
      * extra models (slot 72 + n) flies from a point toward another at speed world units
      * a tick and reaches it `ticks` later (m4's meteorite, its film's hook 0x800A3AB4 ->
@@ -304,6 +309,14 @@ typedef struct acr_gen1_mspec {
      * units of the map's middle on x and z (a square), 0 = no fence. The
      * map 15 desert has no edge walls (acr_gen1_battle.c unit_fence). */
     int32_t  fence;
+    /* An Armored-CoreR mission file made this spec (acr_gen1_custom.c): the
+     * rules that are ours and not the disc's switch on with it (flyers kept
+     * above the ground, acr_gen1_battle.c ours_above_ground). */
+    uint8_t  ours;
+    /* Our mission files: placements (bit n) on the player's side (team 0;
+     * `allies`), and placements held back until an event spawns them
+     * (`later` and the waves; they are not made at their section). */
+    uint64_t allies, later;
 } acr_gen1_mspec;
 #define ACR_GEN1_MSPEC_LINES 250   /* radio / COM lines (FDAT 205 block 4) */
 

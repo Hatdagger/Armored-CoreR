@@ -307,6 +307,7 @@ static int cond_key(reader *r, int k) {
     SIMPLE("radio_showing", ACR_MSC_RADIO_SHOWING)
     SIMPLE("hook_event", ACR_MSC_HOOK_EVENT)
     SIMPLE("player_on_floor", ACR_MSC_PLAYER_ON_FLOOR)
+    SIMPLE("field_left_le", ACR_MSC_FIELD_LEFT_LE)
 #undef SIMPLE
     if (tok_is(r, k, "all_destroyed")) return new_cond(r, ACR_MSC_ALL_DESTROYED);
     if (tok_is(r, k, "radio_idle")) return new_cond(r, ACR_MSC_RADIO_IDLE);
@@ -468,6 +469,7 @@ static void action(reader *r, int i) {
     else if (HAS("keep_alive")) { a->op = ACR_MSA_KEEP_ALIVE; a->a = (int32_t)tok_int(r, v, 0); }
     else if (HAS("freeze")) { a->op = ACR_MSA_FREEZE; a->first = numbers(r, v, &a->count); }
     else if (HAS("break_sections")) { a->op = ACR_MSA_BREAK_SECTIONS; a->first = numbers(r, v, &a->count); }
+    else if (HAS("harden")) { a->op = ACR_MSA_HARDEN; a->first = numbers(r, v, &a->count); }
     else if (HAS("streaks")) {
         /* m14 0x800A2564: from each point, shot D row `row` at the player.
          * The D table (0x80097DCC) is the engine's: only row 2 is read
@@ -1043,12 +1045,25 @@ static int cond(acr_gen1_battle *b, int ci) {
     case ACR_MSC_ALL_DESTROYED:
     case ACR_MSC_LEFT_BELOW: {
         int left = 0;
-        for (int u = 0; u < b->units; ++u) left += b->unit[u].record >= 4 && !b->unit[u].ghost && !gone(b, b->unit[u].record);
+        for (int u = 0; u < b->units; ++u)
+            left += b->unit[u].record >= 4 && !b->unit[u].ghost && !gone(b, b->unit[u].record) &&
+                    !(s->ours && b->unit[u].team == 0);   /* our files' allies don't hold the win back */
         /* Enemy ACs flown as fighters (our mission files' squad) count too. A
          * disc mission is flown alone (one fighter) or with player 2 (team 0). */
         for (int i = 1; i < acr_gen1_battle_fighters(b); ++i)
             left += acr_gen1_battle_team(b, i) == 1 && b->f[i].ap > 0;
         return c->op == ACR_MSC_ALL_DESTROYED ? left == 0 : left < c->a;
+    }
+    case ACR_MSC_FIELD_LEFT_LE: {
+        int left = 0;
+        for (int u = 0; u < b->units; ++u) {
+            const acr_gen1_unit *un = &b->unit[u];
+            left += un->record >= 4 && !un->ghost && (un->team & 1) && un->wait != ACR_GEN1_WAIT_HIDDEN &&
+                    !gone(b, un->record);
+        }
+        for (int i = 1; i < acr_gen1_battle_fighters(b); ++i)
+            left += acr_gen1_battle_team(b, i) == 1 && b->f[i].ap > 0;
+        return left <= c->a;
     }
     case ACR_MSC_AP_ZERO: {
         const acr_gen1_unit *u = unit_of(b, c->a);
@@ -1316,6 +1331,12 @@ static void run_action(acr_gen1_battle *b, const acr_gen1_mspec_act *a) {
             acr_gen1_breakable_damage(&b->gim, br, ACR_GEN1_MSPEC_BREAK_DAMAGE);
         }
         break;
+    case ACR_MSA_HARDEN:          /* not the disc's: a breakable at 0 HP takes no more hits and isn't broken */
+        for (int k = 0; k < a->count; ++k) {
+            const int br = acr_gen1_breakable_find(&b->gim, s->num[a->first + k]);
+            if (br >= 0) b->gim.breakable[br].hp = 0;
+        }
+        break;
     case ACR_MSA_RESPAWN_OFF:     /* the placement's flag 0x10 cleared (m2's hook 0x800A3974) */
         for (int k = 0; k < a->count; ++k) {
             acr_gen1_unit *u = unit_of(b, s->num[a->first + k]);
@@ -1381,7 +1402,7 @@ void acr_gen1_mspec_start(acr_gen1_battle *b, const acr_gen1_mspec *spec, const 
         un->kind = (uint8_t)acr_gen1_mspec_kind(spec, un->type, &role);
         acr_gen1_unit_set_kind(b, u, spec->slot, un->kind);
         eac_handler_fields(spec, un);
-        if (role == ACR_GEN1_ROLE_ALLY) un->team = 0;
+        if (role == ACR_GEN1_ROLE_ALLY || (un->record < 64 && ((spec->allies >> un->record) & 1))) un->team = 0;
         if (un->kind == ACR_GEN1_KIND_AIM_MARKER) {
             un->ghost = 1;
             un->brain = ACR_GEN1_BRAIN_NONE;
@@ -1391,7 +1412,13 @@ void acr_gen1_mspec_start(acr_gen1_battle *b, const acr_gen1_mspec *spec, const 
         un->active = 0;
         /* (our mission files drop the layout's script, which is what makes the
          * late ones: there they wait for their section like the rest) */
-        un->wait = (un->pflags & ACR_GEN1_RECORD_LATE) && !spec->no_late ? ACR_GEN1_WAIT_HIDDEN : ACR_GEN1_WAIT_SECTION;
+        un->wait = ((un->pflags & ACR_GEN1_RECORD_LATE) && !spec->no_late) ||
+                           (un->record < 64 && ((spec->later >> un->record) & 1))
+                       ? ACR_GEN1_WAIT_HIDDEN : ACR_GEN1_WAIT_SECTION;
+        /* Our files' units borrowed from another map (placements 50-63) carry
+         * that map's section number, which means nothing here: they are made
+         * at the start (as on the maps with no sections). */
+        if (spec->ours && un->record >= 50 && un->wait == ACR_GEN1_WAIT_SECTION) spawn(un);
         un->home_x = un->x; un->home_y = un->y; un->home_z = un->z;
         un->home_yaw = un->yaw;
     }
