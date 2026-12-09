@@ -2,6 +2,33 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-09: MoA SUB-ARENA still playable after MoA ARENA is done
+
+**Why.** Owner: "I completed moa main arena before doing sub arena and now sub arena broke. Can't challenge anyone
+else except the person on the bottom of the list who was originally on main arena".
+
+**Cause.** With every arena open, MoA ARENA's rank 15 can be challenged from anywhere in the sub arena. That win
+puts you at rank 15 and the beaten pilot at your old sub-arena place (the bottom). Everyone still in the sub arena is
+then below you, and below you only rematches (opponents already beaten) were allowed, so the 34 unbeaten pilots
+were REFERENCE ONLY and only the beaten main-arena pilot at the bottom could be fought. (Hustler One dropping to rank
+2 is not the cause: nothing overflows. On the disc, winning the game (`0x800571D0`) takes him out of the list and
+sets your arena 0 rank to 1; Armored-CoreR's `acr_gen1_arena_game_end` takes him out but leaves your rank as it is.)
+
+**Now.** A MoA sub-arena pilot below you who hasn't been beaten yet can be challenged. A win pays his prize money
+and part (first win), marks him DEFEATED and moves nobody; after that he is a rematch as before. The disc does the
+same with a sub-arena win: its result handler (`0x800BBEA8`, menu module FDAT 206) changes arena 0's rank only
+below rank 16. Saves already in this state work again on their next load; nothing in the save file changes.
+- `acr_gen1_arena.c/.h`: `acr_gen1_arena_is_sub_left`; `acr_gen1_arena_can_challenge` and `acr_gen1_arena_result`
+  allow that fight (no rank change).
+- `arena.c` (platform): `why_at` allows it; NEXT after such a win offers the next unbeaten pilot there; the MoA
+  SUB-ARENA row says OPEN (not CLEARED) while any are left.
+- `tests/test_gen1_arena.c`: `test_sub_left_behind` (the owner's path, the fights, a save round trip).
+- Checked headless with a save in the owner's state: every sub-arena pilot shows CLG, a won fight paid 10,000 and
+  left the player at rank 1 with the ladder unchanged.
+
+**Way back.** `git revert -m 1 <this PR's merge commit>`. Saves made meanwhile load fine either way (only `beaten`
+flags were added by the new fights).
+
 ## 2026-12-08: VISUALS (one GRAPHICS row, the upgrades on as standard)
 
 **Why.** Owner: "let's make these the default settings so people see the upgrades. if they have little cost just

@@ -157,6 +157,13 @@ int acr_gen1_arena_is_rematch(const acr_gen1_arena *s, int a, int rank) {
     return me && rank > me && acr_gen1_arena_defeated(s, a, rank);
 }
 
+int acr_gen1_arena_is_sub_left(const acr_gen1_arena *s, int a, int rank) {
+    if (a != ACR_GEN1_ARENA_MOA || !acr_gen1_arena_is_sub(a, rank)) return 0;
+    const int me = acr_gen1_arena_rank(s, a);
+    return me && rank > me && acr_gen1_arena_holder(s, a, rank) && !acr_gen1_arena_defeated(s, a, rank) &&
+           !acr_gen1_arena_hidden_at(s, a, rank);
+}
+
 /* ---- what may be fought ---- */
 
 const char *acr_gen1_arena_why_text(acr_gen1_arena_why why) {
@@ -197,8 +204,10 @@ acr_gen1_arena_why acr_gen1_arena_can_challenge(const acr_gen1_arena *s, int a, 
     if (rank < 1 || rank > l->places || rank == me) return ACR_GEN1_ARENA_REFERENCE;
     if (acr_gen1_arena_hidden_at(s, a, rank)) return ACR_GEN1_ARENA_REFERENCE;   /* out of the list */
     if (rank > me) {
-        /* below: only a rematch of someone already beaten */
-        if (!acr_gen1_arena_is_rematch(s, a, rank)) return ACR_GEN1_ARENA_REFERENCE;
+        /* below: a rematch of someone already beaten, or a MoA sub-arena
+         * opponent not beaten yet (left behind by going up into MoA ARENA) */
+        if (!acr_gen1_arena_is_rematch(s, a, rank) && !acr_gen1_arena_is_sub_left(s, a, rank))
+            return ACR_GEN1_ARENA_REFERENCE;
     } else if (!acr_gen1_arena_is_sub(a, rank) && a == ACR_GEN1_ARENA_MOA && !acr_gen1_arena_sub_done(s)) {
         return ACR_GEN1_ARENA_SUB_FIRST;
     } else if (!acr_gen1_arena_is_sub(a, rank) && rank != acr_gen1_arena_next_up(s, a, me)) {
@@ -270,7 +279,8 @@ int acr_gen1_arena_result(acr_gen1_arena *s, const acr_gen1_arena_world *w, int 
     acr_gen1_arena_ladder *l = &s->a[a];
     const int me = acr_gen1_arena_rank(s, a);
     if (!me || rank < 1 || rank == me || rank > l->places) return 0;
-    const int rematch = rank > me;
+    const int left = acr_gen1_arena_is_sub_left(s, a, rank);   /* a sub-arena win: no rank change */
+    const int rematch = rank > me && !left;
     if (rematch && !acr_gen1_arena_is_rematch(s, a, rank)) return 0;
     const int foe_rank = l->holder[rank - 1];
     if (l->hidden[foe_rank - 1]) return 0;    /* out of the list: can't be fought */
@@ -290,7 +300,7 @@ int acr_gen1_arena_result(acr_gen1_arena *s, const acr_gen1_arena_world *w, int 
         if (out) *out = p;
         return 1;
     }
-    p.new_rank = climb(l, a, rank, me);
+    p.new_rank = left ? me : climb(l, a, rank, me);
     const int first = !l->beaten[foe_rank - 1];
     p.money = f && first ? f->prize_money : 0;   /* the first win over it only */
     l->beaten[foe_rank - 1] = 1;
