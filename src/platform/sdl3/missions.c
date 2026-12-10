@@ -950,8 +950,9 @@ static void draw_brief(float hud_w) {
             acr_hud_text(x, y, "ARMORED-CORER MISSION.", DIM);
             /* greyed: its map isn't in this import (missions_init); say which disc */
             if (!m->playable)
-                acr_hud_text(x, y + 16, m->map >= ACR_GEN1_AC1_MAP_BASE ? "NEEDS YOUR ARMORED CORE DISC IMPORTED (ITS MAPS)."
-                                                                        : "NEEDS YOUR PROJECT PHANTASMA DISC IMPORTED.", BAD);
+                acr_hud_text(x, y + 16, m->map >= ACR_GEN1_OWN_MAP_FIRST ? "NEEDS ITS MAP'S DISC IMPORTED (AC OR PP)."
+                                        : m->map >= ACR_GEN1_AC1_MAP_BASE ? "NEEDS YOUR ARMORED CORE DISC IMPORTED (ITS MAPS)."
+                                                                          : "NEEDS YOUR PROJECT PHANTASMA DISC IMPORTED.", BAD);
         }
         else {
             acr_hud_text(x, y, SDL_strncmp(m->id, "PP-", 3) == 0 ? "FROM YOUR PROJECT PHANTASMA DISC."

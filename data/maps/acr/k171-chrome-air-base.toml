@@ -1,0 +1,22 @@
+# Armored-CoreR map 171: Chrome Air Base (indoor airfield). docs/maps/KITBASH.md.
+# Built at import time from Master of Arena map 14 (Attack Chrome HQ's hangar
+# hall): its loading-bay end at both ends, 15 rows of the hall in between,
+# so the runway runs about 45,000 under one roof.
+id      = 171
+version = 1
+name    = "Chrome Air Base"
+# north end: the bays and the corridor behind them
+copy    = [14, -2500, 2500, 2500, 6000, 0, 21750, 0]
+# south end: the same, turned round
+copy    = [14, -2500, 2500, 2500, 6000, 0, -21750, 2]
+# the hall between: its two kinds of row (z -2500 and z 0), one after the other
+copy    = [14, -2500, -2500, 2500, 0, 0, -16250, 0]
+copy    = [14, -2500, -2500, 2500, 0, 0, -11250, 0]
+copy    = [14, -2500, -2500, 2500, 0, 0, -6250, 0]
+copy    = [14, -2500, -2500, 2500, 0, 0, -1250, 0]
+copy    = [14, -2500, -2500, 2500, 0, 0, 3750, 0]
+copy    = [14, -2500, -2500, 2500, 0, 0, 8750, 0]
+copy    = [14, -2500, -2500, 2500, 0, 0, 13750, 0]
+copy    = [14, -2500, -2500, 2500, -2500, 0, 17500, 0]
+drop    = [0, 0, -16000, 0]
+area    = [-3700, -23000, 3700, 23000]

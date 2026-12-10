@@ -1,0 +1,32 @@
+# C29 Freight Yard: Armored-CoreR's own mission (docs/missions/CUSTOM.md).
+# Owner, 2026-12-09: new single-player maps of similar themes from the current stages.
+# Map 172: Freight Yard (four blocks of sheds round a cross of roads), made from AC1 map 117. Eliminate
+# Intruders MTs (map 16) between the sheds, AC-bodied units on the roads.
+
+id        = "C29"
+name      = "Freight Yard"
+requester = "Murakumo Millennium"
+map       = 172
+reward    = 28000
+time      = "8:00"
+layout    = "none"
+fence     = 20000
+add_from  = 16
+add = [4, 11000, 0, 1000, 2390]
+add = [4, -10000, 0, 4000, 1770]
+add = [4, 6000, 0, -14000, 2689]
+add = [4, -6000, 0, -6000, 1746]
+add = [4, 15000, 0, 15000, 2326]
+add = [4, -15000, 0, 15000, 1770]
+add = [5, 0, 0, 8000, 2048]
+add = [5, 0, 0, -8000, 2048]
+
+enemy_damage = 50
+enemy_impact = 50
+win       = "destroy all"
+
+pages = [
+  "Chrome is moving freight out of\nthe yard by the water. Stop them\nbefore the ships come in.",
+  "Destroy @1all the units@0 in the yard:\nsix MTs between the sheds and two\nAC-bodied units on the roads.\nFinish within @1eight minutes@0.",
+  "Theater of operations: \n  Freight Yard\nEnemy forces:\n  MT x6\n  AC-bodied unit x2\nObjective: Destroy all\nTime limit: 8:00",
+]

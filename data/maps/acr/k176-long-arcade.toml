@@ -1,0 +1,27 @@
+# Armored-CoreR map 176: Long Arcade (indoor city). docs/maps/KITBASH.md.
+# Built at import time from AC1 maps 135 (Stop Security MTs' covered street)
+# and 128 (Attack Urban Center's T-junction): one covered street about
+# 135,000 long, up the west side, across the top and down the east side.
+id      = 176
+version = 1
+name    = "Long Arcade"
+# west street: 135's straight rows (z -20000..10000), 13 + 6 of them
+copy    = [135, -12500, -20000, -7500, 10000, -22500, -12500, 0]
+copy    = [135, -12500, -20000, -7500, -7500, -22500, 11250, 0]
+# east street, the same
+copy    = [135, -12500, -20000, -7500, 10000, 22500, -12500, 0]
+copy    = [135, -12500, -20000, -7500, -7500, 22500, 11250, 0]
+# the corners: 128's T-junction, turned so the side street faces the other one
+copy    = [128, -12500, 0, -7500, 5000, -22500, 22500, 0]
+copy    = [128, -12500, 0, -7500, 5000, 22500, 22500, 2]
+# the street across the top: 128's side street, 7 + 7 + 1 tiles
+copy    = [128, -5000, 0, 10000, 5000, -10000, 22500, 0]
+copy    = [128, -5000, 0, 10000, 5000, 7500, 22500, 0]
+copy    = [128, -5000, 0, -5000, 5000, 17500, 22500, 0]
+# end walls: 135's north end above both corners, its south end at both feet
+copy    = [135, -12500, 12500, -7500, 12500, -22500, 27500, 0]
+copy    = [135, -12500, 12500, -7500, 12500, 22500, 27500, 0]
+copy    = [135, -12500, -22500, -7500, -22500, -22500, -30000, 0]
+copy    = [135, -12500, -22500, -7500, -22500, 22500, -30000, 0]
+drop    = [-22500, 0, -27000, 0]
+area    = [-26500, -31500, 26500, 29000]

@@ -10,11 +10,32 @@ Changes big enough to need a way back. Newest first.
 lacks them. The briefing didn't say so.
 
 **Now.** A greyed mission of ours shows "NEEDS YOUR ARMORED CORE DISC IMPORTED (ITS MAPS)." or "NEEDS YOUR
-PROJECT PHANTASMA DISC IMPORTED." under "ARMORED-CORER MISSION." in its briefing (`missions.c`). Nothing else changed.
+PROJECT PHANTASMA DISC IMPORTED." (our own maps 170-189, built from either disc's tiles at import: "NEEDS ITS MAP'S DISC
+IMPORTED (AC OR PP).") under "ARMORED-CORER MISSION." in its briefing (`missions.c`). Nothing else changed.
 
 **Checked.** Builds; all tests pass. Headless with an import without Armored Core's maps: C13 is not playable.
 
 **Way back.** Remove the `if (!m->playable)` line under `m->custom` in `missions.c`'s briefing.
+
+## 2026-12-09: Armored-CoreR's own maps (170-176) and missions C27-C33
+
+**Why.** Owner: "Using the current stages we use as a template, can you generate new maps of similar theme?
+Warehouses, airfields and fortresses for more single player maps"; "Can we get a long corridor type indoor city map
+too".
+
+**Now.** On start the game puts seven new maps together from the tiles of the imported MoA, PP and AC1 mission maps
+(each tile brings its own textures, collision and lights), by recipes in `data/maps/acr/`: Hangar Row, Chrome Air
+Base, Freight Yard, Warehouse District, Twin Bastions, Moat Citadel, Long Arcade (stages 170-176). One mission each,
+C27-C33, in MISSIONS > ARMORED CORE [R]. Nothing from the discs is in the repository. Details, recipe format:
+docs/maps/KITBASH.md.
+- `tools/acr_import/acr_kitbash.{h,c}` (new), called from `acr_import_refresh` (bit 32768, mail line in `mail.c`).
+- `cmake/acr_embed_specs.cmake`: `SYM` / `COUNT` parameters; CMake embeds `data/maps/acr/*.toml`.
+- `src/gen1/acr_gen1_mission.{h,c}`: 170-189 are maps our own missions may use.
+- `tools/maps/acr_kitbash_main.c` (`acr-kitbash`), `tests/test_kitbash.c`; `tests/test_gen1_mspec.c` counts 32 (with C8 dropped).
+- `data/missions/acr/c27-*.toml` ... `c33-*.toml`; docs/missions/CUSTOM.md table.
+
+**Way back.** `git revert -m 1 <this PR's merge commit>`; built stages left in imports are unused. One map: delete
+its recipe and mission file. docs/maps/KITBASH.md "Way back".
 
 ## 2026-12-09: Our own enemy AI for every mission unit; units from all three discs (`unit` lines)
 
