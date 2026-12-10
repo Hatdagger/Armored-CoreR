@@ -1,0 +1,31 @@
+# C28 Hangar Hall: Armored-CoreR's own mission (docs/missions/CUSTOM.md).
+# Owner, 2026-12-09: new single-player maps of similar themes from the current stages.
+# Map 171: Chrome Air Base (Chrome HQ's hangar hall, lengthened), made from MoA map 14. Eliminate Intruders
+# MTs (map 16) along the runway, two AC-bodied units at the far bays.
+
+id        = "C28"
+name      = "Hangar Hall"
+requester = "Chrome"
+map       = 171
+reward    = 30000
+time      = "8:00"
+layout    = "none"
+fence     = 23000
+add_from  = 16
+add = [4, 2000, -25, -8000, 2208]
+add = [4, -2000, -25, -3000, 1948]
+add = [4, 2000, -25, 2500, 2118]
+add = [4, -2000, -25, 8000, 1994]
+add = [4, 2000, -25, 13000, 2093]
+add = [5, 1500, -25, 18000, 2077]
+add = [5, -1500, -25, 18000, 2019]
+
+enemy_damage = 50
+enemy_impact = 50
+win       = "destroy all"
+
+pages = [
+  "Murakumo units have taken our air\nbase hall. Clear the runway so our\ntransports can land.",
+  "Destroy @1all the units@0 in the hall:\nfive MTs on the runway and two\nAC-bodied units at the far bays.\nFinish within @1eight minutes@0.",
+  "Theater of operations: \n  Chrome Air Base\nEnemy forces:\n  MT x5\n  AC-bodied unit x2\nObjective: Destroy all\nTime limit: 8:00",
+]

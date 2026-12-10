@@ -1,0 +1,30 @@
+# C27 Runway Raid: Armored-CoreR's own mission (docs/missions/CUSTOM.md).
+# Owner, 2026-12-09: new single-player maps of similar themes from the current stages.
+# Map 170: Hangar Row (two runways, two hangars), made from AC1 map 111. Board Spaceship flyers (map 10)
+# over both runways and the hangars.
+
+id        = "C27"
+name      = "Runway Raid"
+requester = "Murakumo Millennium"
+map       = 170
+reward    = 28000
+time      = "8:00"
+layout    = "none"
+fence     = 24000
+add_from  = 10
+add = [6, 15000, -2500, 15000, 2048]
+add = [6, 7500, -3000, 2500, 1784]
+add = [6, 15000, -2000, -5000, 2048]
+add = [6, -15000, -2500, 10000, 1477]
+add = [6, -7500, -3000, -7500, 1234]
+add = [6, -15000, -2000, -15000, 1024]
+
+enemy_damage = 50
+enemy_impact = 50
+win       = "destroy all"
+
+pages = [
+  "Flyers are strafing our hangars at\nthe twin runways. Every aircraft\nthere is a target.",
+  "Destroy @1all six flyers@0 over the\nrunways. Finish within @1eight\nminutes@0.",
+  "Theater of operations: \n  Hangar Row\nEnemy forces:\n  Flyer x6\nObjective: Destroy all\nTime limit: 8:00",
+]
