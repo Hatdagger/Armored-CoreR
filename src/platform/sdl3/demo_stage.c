@@ -208,6 +208,57 @@ static void find_overlays(const acr_mesh *mesh, uint8_t *mark) {
     SDL_free(box);
 }
 
+/* Armored Core's maps (101-160) keep a few of their pieces parked high up
+ * in a far corner or edge of the map, by themselves, which the disc never
+ * shows where the player can see them (owner, 2026-12-10: "floating X in
+ * the sky", "another floating sky chunk"). Not drawn here: an area of the
+ * visual model that is wholly more than PARKED_UP above the ground, more
+ * than PARKED_OUT out from the middle, and touches no other area.
+ * Ours, a guess at the disc's rule (found headless: map 123 area 328,
+ * 117's 89-97, 136's 49, 137's 56, ...). Collision is not changed. */
+#define PARKED_UP  9000.0f
+#define PARKED_OUT 20000.0f
+#define PARKED_GAP 300.0f
+static int g_build_ac1;
+static void drop_parked_areas(const acr_mesh *mesh, uint8_t *mark) {
+    if (!mesh->area) return;
+    int top = -1;
+    for (int t = 0; t < mesh->tri_count; ++t) if (mesh->area[t] > top) top = mesh->area[t];
+    if (top < 0) return;
+    float (*box)[6] = SDL_malloc(sizeof *box * (size_t)(top + 1));
+    uint8_t *has = SDL_calloc((size_t)top + 1, 1);
+    if (!box || !has) { SDL_free(box); SDL_free(has); return; }
+    for (int t = 0; t < mesh->tri_count; ++t) {
+        const int a = mesh->area[t];
+        if (a < 0) continue;
+        for (int j = 0; j < 3; ++j) {
+            const float *p = mesh->v[t * 3 + j].p;
+            if (!has[a]) { has[a] = 1; for (int k = 0; k < 3; ++k) box[a][k] = box[a][k + 3] = p[k]; }
+            for (int k = 0; k < 3; ++k) { box[a][k] = SDL_min(box[a][k], p[k]); box[a][k + 3] = SDL_max(box[a][k + 3], p[k]); }
+        }
+    }
+    int dropped = 0;
+    for (int a = 0; a <= top; ++a) {
+        if (!has[a] || box[a][1] < PARKED_UP) continue;            /* obj y is up */
+        const float cx = (box[a][0] + box[a][3]) / 2, cz = (box[a][2] + box[a][5]) / 2;
+        if (SDL_fabsf(cx) < PARKED_OUT && SDL_fabsf(cz) < PARKED_OUT) continue;
+        int alone = 1;
+        for (int b = 0; b <= top && alone; ++b) {
+            if (b == a || !has[b]) continue;
+            int touch = 1;
+            for (int k = 0; k < 3; ++k)
+                if (box[b][k] > box[a][k + 3] + PARKED_GAP || box[b][k + 3] < box[a][k] - PARKED_GAP) touch = 0;
+            if (touch) alone = 0;
+        }
+        if (!alone) continue;
+        for (int t = 0; t < mesh->tri_count; ++t) if (mesh->area[t] == a) mark[t] = 2;
+        ++dropped;
+    }
+    if (dropped) SDL_Log("stage: %d parked area(s) high in a far corner not drawn", dropped);
+    SDL_free(box);
+    SDL_free(has);
+}
+
 static int build_faces(demo_stage *s, const char *obj, const char *mtl_text, const char *dir, int unlit) {
     acr_mtl mtl;
     if (!acr_mtl_parse(mtl_text ? mtl_text : "", &mtl)) return 0;
@@ -234,6 +285,7 @@ static int build_faces(demo_stage *s, const char *obj, const char *mtl_text, con
     uint8_t *mark = SDL_calloc((size_t)mesh.tri_count + 1, 1);
     if (!mark) { acr_mesh_free(&mesh); return 0; }
     find_overlays(&mesh, mark);
+    if (g_build_ac1) drop_parked_areas(&mesh, mark);
     {
         int ov = 0, cp = 0;
         for (int t = 0; t < mesh.tri_count; ++t) { ov += mark[t] == 1; cp += mark[t] == 2; }
@@ -393,6 +445,10 @@ static const struct { int id; uint8_t zenith[3], horizon[3], cloud[3]; float cov
      * cleared dark behind them); our own missions' maps get one too. */
     { 15, { 92, 128, 170 }, { 214, 188, 146 }, { 232, 222, 204 }, 0.15f },  /* Desert (map 15, C2): dusty blue into sand haze */
     { 85, { 96, 116, 130 }, { 170, 180, 190 }, { 210, 214, 220 }, 0.60f },   /* Snow Town: overcast */
+    /* 2026-12-10, owner's play-test of our missions on Armored Core's maps */
+    { 102, { 38, 86, 156 }, { 168, 192, 212 }, { 240, 242, 246 }, 0.35f },  /* Island Battery (C13): Ocean Platform's sky */
+    { 106, { 70, 78, 88 }, { 128, 132, 136 }, { 170, 172, 176 }, 0.70f },    /* Canal Works (C14): grey overcast, its fog */
+    { 136, { 118, 120, 118 }, { 204, 170, 120 }, { 220, 196, 160 }, 0.50f }, /* Dune Gang (C23): dusty sky into a sand haze */
 };
 
 #define DOME_R      1000.0f
@@ -907,7 +963,9 @@ int demo_stage_load(const char *dir, int id, demo_stage *out) {
     }
     /* The textured models; imports from before 2026-11-19 (or a stage
      * without them) fall back to the flat green ones, with outlines. */
+    g_build_ac1 = id >= ACR_GEN1_AC1_MAP_BASE && id < ACR_GEN1_AC1_MAP_BASE + 61;
     int drawn = ok && vis && build_faces(out, vis, mtl, sdir, 0);
+    g_build_ac1 = 0;
 #ifdef ACR_GEN2
     /* [Gen2] the rest of an AC2 stage's models: visual-1.obj, visual-2.obj, ...
      * (16 materials a file), added to the first's. */

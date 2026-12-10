@@ -11,7 +11,13 @@ map       = 136
 reward    = 30000
 time      = "8:00"
 layout    = "none"
+# Owner's play-test, 2026-12-10: "Dune Gang has the potential to be a fun map,
+# noticed another floating object way out in the sky. this map needs a sky box
+# and some sandstorm type effect or desert fog." Sky: the desert one (map 15's
+# colours, demo_stage.c k_backdrops); a close sand haze and blowing dust.
 fence     = 25500
+fog       = [2500, 14000]
+dust      = true
 add_from  = 16
 add = [5, -6248, -95, -6063, 1049]
 add = [5, -10099, -219, -5400, 1074]

@@ -12,16 +12,22 @@ map       = 106
 reward    = 28000
 time      = "8:00"
 layout    = "none"
-fence     = 25500
+# Owner's play-test, 2026-12-10: "Map limit is much further out than maps
+# own geometry. should add fog on this stage. enemies frozen in air and don't
+# move." Map 9's record 5 is its indoor flyer and 6 its glider MT: the two
+# were the wrong way round (gliders hung in the air). Swapped; the fence pulled
+# in round the blocks and fog over the far ones.
+fence     = 16000
+fog       = [5000, 20000]
 add_from  = 9
-add = [5, -5197, -597, 7341, 1867]
-add = [5, 9788, -579, 9070, 2370]
-add = [5, 4653, -572, 11511, 2199]
-add = [5, 9718, -574, -5945, 2839]
-add = [5, -9718, -592, 7125, 1716]
-add = [6, 12841, -3040, -12890, 3227]
-add = [6, 15500, -2579, -15500, 3301]
-add = [6, 10000, -2629, -17000, 3473]
+add = [6, -5197, -597, 7341, 1867]
+add = [6, 9788, -579, 9070, 2370]
+add = [6, 4653, -572, 11511, 2199]
+add = [6, 9718, -574, -5945, 2839]
+add = [6, -9718, -592, 7125, 1716]
+add = [5, 12841, -3040, -12890, 3227]
+add = [5, 15500, -2579, -15500, 3301]
+add = [5, 10000, -2629, -17000, 3473]
 
 enemy_damage = 50
 enemy_impact = 50

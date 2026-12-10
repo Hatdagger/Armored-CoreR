@@ -2,6 +2,47 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-10: Our missions after the owner's second play-test
+
+**Why.** Owner's second play-test of our missions on Armored Core's maps (with a video): sky chunks floating far
+out, enemies frozen in the air or stuck on decks, Island Battery's enemies scattered and its sky missing, Canal
+Works' limit far past its geometry, Gas Plant and Highway Patrol broken ("drop this map", "remove this map"), Walled
+Yard to become a defence with allies against waves, Sunken Fort to become Crash Site, Dune Gang to get a sky and a
+sandstorm, the gun raised again after a mission's end, the camera to come level at the end, and AC-bodied MTs that
+"twitch from time to time".
+
+**Now.**
+- Armored Core's maps (101-160): areas wholly 9,000+ up, 20,000+ out and touching no other area aren't drawn
+  (`demo_stage.c drop_parked_areas`; e.g. 123's area 328, the "floating X"). Collision unchanged. A guess at why
+  the disc never shows them.
+- A mission's end: the gun stays down and the controls stay let go from the result until the round is over (there
+  were ~12 ticks between `end_ticks` running out and `round_over`, in which the gun came up again), and the chase
+  camera's pitch goes to level (`main.c`, `mission_ending_`, the aim table, `th_units`).
+- Our AI's units: a ground unit placed in the air lands on the floor under it, up to 8,000 down
+  (`ours_spawn_on_ground`, `OURS_SPAWN_DOWN`); its walk switches are eased over 240 ms in the drawing
+  (`demo_units.c draw_object`, our AI and enemy-AC brains only).
+- Mission key `capture = [x, z, radius]` and spec condition `player_near` (C20).
+- Skies (`k_backdrops`): 102 Ocean Platform's, 106 grey overcast, 136 dusty desert.
+- Missions: C17 Gas Plant and C21 Highway Patrol removed. C13 two groups (second as a wave). C14 map 9's records
+  5 and 6 were the wrong way round (gliders hung in the air): swapped; fence 16,000, fog. C19 our AC-bodied unit
+  and 2 map-5 burst turrets as allies against 3 waves ending in 3 AC-bodied units. C20 renamed Crash Site: drop
+  in south of the fort, clear the guards and a wave, reach the wreck. C23 fog 2,500-14,000 and dust. C24 records
+  swapped as C14, the top-deck pair moved to the water. Docs in `docs/missions/CUSTOM.md`.
+
+**Checked.** All 55 test programs pass (mission ids now skip 8, 17, 21). Headless: C14 and C24 flyers fly and
+gliders walk; C19 allies fight, the waves come in turn and it ends accomplished; C20 doesn't end with the field
+clear and you far off, ends accomplished at the wreck; skies on C13, C14, C23; map 123 logs one parked area left
+out. Not checked on a real screen: the twitch fix, the end camera, the ground texturing on Walled Yard (not
+changed: its ground is a coarse base plus detail faces laid on it; looked at headless, no cause found).
+
+**Way back.**
+- Parked areas: remove `drop_parked_areas` and the `g_build_ac1` lines in `demo_stage.c`.
+- Mission end: drop `|| battle.mission.result` from `mission_ending_` and the aim table line, and the `th_units = 0`
+  line, in `main.c`.
+- Units in the air: in `ours_spawn_on_ground` probe `OURS_SPAWN_UP` only and return when `fy >= u->y / 64`.
+- Twitch: remove the blend block after `acr_pose_play_smooth` in `demo_units.c draw_object`.
+- Missions: restore the files from git (`git checkout <before> -- data/missions/acr`).
+
 ## 2026-12-10: Sharing missions by code (mission builder stage 4)
 
 **Why.** Owner: missions made in the builder should be shareable and playable on any platform.
