@@ -8,6 +8,7 @@
 
 #include "../../gen1/acr_gen1_mission.h"
 #include "../../gen1/acr_gen1_custom.h"
+#include "../../gen1/acr_gen1_stage.h"
 #include "pref_path.h"
 #include "acr_kitbash.h"
 #include "../../gen1/acr_gen1_arena.h"
@@ -612,6 +613,22 @@ int missions_drop_intro(void) { return M.fly.drop_intro; }
 int missions_start_at(int32_t at[4]) {
     if (!M.fly.start_on) return 0;
     for (int i = 0; i < 4; ++i) at[i] = M.fly.start_at[i];
+    return 1;
+}
+
+int missions_perimeter_apply(struct acr_gen1_stage *s) {
+    const acr_gen1_mission_info *m = &M.fly;
+    if (!m->custom || !m->perims || !s) return 0;
+    s->bounds = 0;
+    for (int k = 0; k < m->perims && s->bounds + 3 <= ACR_GEN1_STAGE_BOUNDS; ++k) {
+        const int32_t *q = m->perim[k];
+        acr_gen1_stage_bound *b = &s->bound[s->bounds];
+        b[0] = (acr_gen1_stage_bound){ { -32000, q[4], -32000 }, { 32000, q[5], 32000 }, 0 };
+        b[1] = (acr_gen1_stage_bound){ { q[0], q[4], q[1] }, { q[2], q[5], q[3] }, 1 };
+        b[2] = (acr_gen1_stage_bound){ { q[0] - 1500, q[4], q[1] - 1500 }, { q[2] + 1500, q[5], q[3] + 1500 }, 2 };
+        s->bounds = (uint8_t)(s->bounds + 3);
+    }
+    SDL_Log("mission %s: its own perimeter, %d box(es)", m->id, m->perims);
     return 1;
 }
 

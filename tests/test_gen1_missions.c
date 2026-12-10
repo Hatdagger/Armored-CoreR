@@ -235,6 +235,16 @@ static void test_user_missions(void) {
     EXPECT(acr_gen1_missions_build(&l, NULL) == 0 && l.count == own + 2);
     EXPECT(l.m[own].user && l.m[own].custom && !strcmp(l.m[own].id, id) && l.m[own + 1].user);
     for (int i = 0; i < own; ++i) EXPECT(!l.m[i].user);
+    /* perimeter lines (2026-12-10): corners in any order, heights optional */
+    {
+        const char *pm = "id = \"T9\"\nname = \"P\"\nmap = 4\nlayout = \"MOA-04\"\nwin = \"destroy all\"\n"
+                         "perimeter = [500, 400, -500, -400]\nperimeter = [0, 0, 100, 100, 200, -3000]\n";
+        EXPECT(acr_gen1_custom_parse(pm, strlen(pm), &c, err, sizeof err) && c.perims == 2);
+        EXPECT(c.perim[0][0] == -500 && c.perim[0][2] == 500 && c.perim[0][1] == -400 && c.perim[0][4] == -32000 && c.perim[0][5] == 32000);
+        EXPECT(c.perim[1][4] == -3000 && c.perim[1][5] == 200);
+        const char *bad_pm = "id = \"T9\"\nname = \"P\"\nmap = 4\nlayout = \"MOA-04\"\nwin = \"destroy all\"\nperimeter = [1, 2, 3]\n";
+        EXPECT(!acr_gen1_custom_parse(bad_pm, strlen(bad_pm), &c, err, sizeof err));
+    }
     acr_gen1_custom_user_clear();
     EXPECT(acr_gen1_custom_user_count() == 0 && !acr_gen1_custom_find(id, &c));
     /* Room for everything: P4, ours, MoA's 20, Project Phantasma's 17 and a full MY MISSIONS. */
