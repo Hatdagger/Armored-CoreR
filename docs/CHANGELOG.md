@@ -2,6 +2,21 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-10: Greyed missions say which disc they need
+
+**Why.** Owner: "there's a lot of missions greyed out still". Our missions on Armored Core's maps (C13-C25, maps
+101-160) and Project Phantasma's maps (C9-C12) are greyed when that disc's maps aren't in the import
+(`missions_init`); Armored Core's maps only come in since PR 370 (2026-12-08), so an older import of that disc
+lacks them. The briefing didn't say so.
+
+**Now.** A greyed mission of ours shows "NEEDS YOUR ARMORED CORE DISC IMPORTED (ITS MAPS)." or "NEEDS YOUR
+PROJECT PHANTASMA DISC IMPORTED." (our own maps 170-189, built from either disc's tiles at import: "NEEDS ITS MAP'S DISC
+IMPORTED (AC OR PP).") under "ARMORED-CORER MISSION." in its briefing (`missions.c`). Nothing else changed.
+
+**Checked.** Builds; all tests pass. Headless with an import without Armored Core's maps: C13 is not playable.
+
+**Way back.** Remove the `if (!m->playable)` line under `m->custom` in `missions.c`'s briefing.
+
 ## 2026-12-10: Our ground units start on the floor (Causeway units in the ground)
 
 **Why.** Owner after PR 377/378: "causeway is spawning a couple units in the ground still". Two of C7's added MTs
