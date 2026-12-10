@@ -168,22 +168,38 @@ ZLS-400/SL, ZLS-T/100, LS-MOONLIGHT) = B 561-565 (ELS-2772 and ELS-3443 share
 a model), F 3735-3738 the shields = B 566-569. Blade record words (from
 +114): w0 weight, w1 drain, w8 energy a swing, w12 attack. A blade sits on
 the arms' last mesh on +x (the left hand). Shields (step 2, part 3) are drawn
-there the same way; what they do (blocking) is not decoded, so they only add
-weight and drain.
+there the same way; what they do is in gen2-archive.md "Shields" (2026-12-10).
 
 Back units: F 3620-3651 = B 601-632 (the left-side model) and F 3660-3691 =
 B 681-712 (the same unit for the right side). Weapon rows 64-81 and 82-87
 (the EWX/ZWX ones); 3638-3644 are magazines and radars, 3651 the stealth unit.
 They are stored at 0, barrels forward. On the AC they go on the core's two
 back mount markers (core mesh 0's markers off the centre line, +x the left),
-as stored. How AC2 folds a cannon when it is not in use is not decoded (the
-motion set's nodes 10 / 11 are static 50-degree mounts that put the barrels
-through the body, so they are not used). Since step 2 part 3 a stand-in:
-build.toml `fold_back_l` / `fold_back_r` name the back cannons (record type
-CHAIN GUN, LASER CANNON, GRENADE LAUNCHER, PLASMA CANNON, LINEAR GUN, PULSE
-CANNON), and gen2_ac.c turns their barrel meshes (mesh 1 and up, together
-about mesh 1's mount) 75 degrees up unless that cannon is the picked
-weapon, a quarter second each way. One-mesh cannons don't fold.
+as stored. (The motion set's nodes 10 / 11 are children of nodes 7 / 8, the
+forearms, 60 degrees at rest: not the back mounts. Corrected 2026-12-10.)
+
+How AC2 folds a cannon (2026-12-10): each back unit has its own motion bank,
+B 641 + k for the left unit B 601 + k and B 721 + k for the right B 681 + k
+(u32 count, then 16-byte rows from +0x10: row 0 empty, row r = motion r - 1,
+u32 number, u32 offset). Motion 0 is the rest pose; the weapon row's byte
+0x12 (1) is the deploy clip and 0x13 (2) the stow clip, played on the back
+model object (AC +0xC50 / +0xC54) by `0x1482E0` / `0x1481D0`, a clip the bank
+doesn't have skipped. Laser (3633), plasma (3635) and pulse (3637) cannons
+rest with node 1 (the barrel) at -180 degrees about x, folded back, and
+deploy to 0 over 40 frames; laser and plasma stow over 40, the pulse cannon
+has no stow clip (it stays out once used). The grenade launcher (3634) is the
+same with no stow (its 60-frame clip has the barrel out by frame 40). The
+chain gun (3632) has no motions and the linear gun (3636) only opens its
+sides 45 degrees: neither folds. Missile launchers animate too (base and
+hatches); not used yet.
+
+acr-import reads the bank (`back_fold_read`) and writes `fold_back_l/_r` only
+for a unit that folds, with `fold_angle_*` (radians, rest - deployed: -pi),
+`fold_frames_*` (40) and `fold_stow_*`. gen2_ac.c turns the barrel meshes
+(mesh 1 and up, together about mesh 1's mount: the models have more meshes
+than the clips have nodes) by that angle while the cannon isn't the picked
+weapon, over that time, and leaves a unit with no stow out once deployed.
+Imports from before keep the old stand-in (75 degrees up, a quarter second).
 
 Weapon arms (step 2, part 3): their gun is weapon row = record word 21
 (+156; MG-03 127, BZD 128, DC10 129, XP/T9 130, SPLASH 131, LC/NPM 132,

@@ -55,7 +55,11 @@ What acr-import reads from AC2DATA.BIN to build the eight AC2 arena stages
   what a polygon stops (units, shots, the camera ...); which bit is which
   is not found yet (the poly loops at 0x14bd48-0x14e5xx test only the
   object's +2 & 2 and the corners' +8 / +10 / +12, not the class). Floors and
-  walls stay by slope, as Gen 1's stand-in rules.
+  walls stay by slope, as Gen 1's stand-in rules. 2026-12-10: looked again
+  for code reading the class (an andi of 0x2000 / 0x10 / 0x8 after a shift
+  by 16 or a halfword load of +2 across SLUS_200.14): only controller input
+  code matched (`0x1ED00C`). The game has water sounds (waterland, watermove,
+  splash), so a class may mean water; not confirmed. Still unresolved.
 - Texture directory: u32 size, u32 count, offsets (16 bytes apart from
   +0x10) to part-style textures (PSM 0x13 / 0x14, alpha x 2).
 

@@ -2,6 +2,31 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-10: [Gen2] AC2 gun lock and sight speed, shields, the real back-cannon fold
+
+**Why.** Gen 2 project leftovers: AC2's gun lock time, sight speed and 0.64 box factor, shields, the back-cannon
+fold (a stand-in until now) and the stage collision classes, all from the disc.
+
+**Now.** Behind `ACR_GEN2`, for Gen 2 opponents only (docs/research/gen2-fcs.md, gen2-archive.md "Shields",
+gen2-models.md):
+- Guns lock at once in the FCS's inner box and lead the target more the longer it stays there (once every FCS
+  "sight" frames, at most the shell's / FCS's precision); missiles' lock cursor moves at the FCS's sight speed.
+- The 0.64 box factor is AC2's Hard difficulty, for the human player only: nothing to do for AI opponents.
+- Arena Ravens with a shield (8 of 57) raise it with the left-arm button (the AI: ACR's own rule), pay its energy
+  each frame, and a hit from the front within its angles takes the shield's defence, no stagger, less heat. The
+  shield doesn't move on the model yet.
+- Back laser, plasma, pulse cannons and grenade launchers fold back 180 degrees over 40 frames as AC2's motion
+  banks have it; pulse and grenade stay out once used; the chain gun and linear gun don't fold.
+- Stage collision classes: still not found in AC2's code (gen2-stages.md).
+
+Needs RE-IMPORT DISC for AC2. Gen 1 plays as before.
+
+**Checked.** Builds with and without `ACR_GEN2`; all 56 tests pass, with new checks in `test_gen1_battle`,
+`test_gen2_move`, `test_gen2_fcs`, `test_gen2_acfile`; acr-import on the split AC2 files writes the new lines
+(8 shields, 18 folding cannons). Not checked: on a device.
+
+**Way back.** `git revert -m 1 <this PR's merge commit>`. Older imports keep the old behaviour.
+
 ## 2026-12-10: Controller vibration on hits (SOUND > VIBRATION)
 
 **Why.** The next-release list had "vibration on" as a standard for the MoA build; ACR had no controller vibration at all.

@@ -628,6 +628,8 @@ int demo_load(const char *import_dir, const int parts[SLOT_COUNT], demo_ac *out,
                 lk->lock_class = (int8_t)(cls >= 0 && cls <= 3 ? cls : -1);
                 lk->max_locks = (uint8_t)(most < 0 ? 0 : most > 255 ? 255 : most);
                 lk->time_pct = (uint8_t)(pct < 0 ? 0 : pct > 255 ? 255 : pct);
+                const long lead = get_int(t, e, "gen2_lead_max", 0);   /* its shell's most lead refinements */
+                lk->lead_max = (uint8_t)(lead < 0 ? 0 : lead > 255 ? 255 : lead);
             }
             ++out->weapons;
         }

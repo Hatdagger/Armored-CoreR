@@ -78,6 +78,9 @@ typedef struct acr_gen2_build {
     uint8_t  blade_air_frame;   /* arms w18 (AC +0x142): the air slash's hits start this frame */
     uint16_t blade_cost;        /* blade w8 (AC +0x434): energy a swing takes */
     uint16_t blade_wait;        /* blade w10 (AC +0x144): frames from a lunge to the next swing */
+    /* [Gen2] 2026-12-10: a left-arm shield's energy (shield w8; 0 = none).
+     * Raised, it takes 0.048 x this a frame (SLUS_200.14 0x139C50). */
+    uint16_t shield_energy;
 } acr_gen2_build;
 
 /* The compiled block (AC +0x410..+0x490; the names are the game's own
@@ -104,6 +107,7 @@ typedef struct acr_gen2_stats {
     float jumpspd;                      /* take-off speed */
     /* the laser blade (acr_gen2_build) */
     int32_t has_blade, blade_lunge_frame, blade_air_frame, blade_cost, blade_wait;
+    int32_t shield_drain;               /* a raised shield's energy a frame, 0 = no shield */
 } acr_gen2_stats;
 
 /* The tuning values the compile and the movement read. AC2's and Another

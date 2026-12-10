@@ -42,6 +42,21 @@ void acr_gen2_body_compute(const acr_gen2_armour *a, acr_gen2_body *out)
         out->cool_over = fmaxf(0.0f, 1.2f * Q - 0.01f * G);
     }
     out->heat_limit = (float)a->core_heat_limit;
+    out->shield = 0;
+    out->shield_shell_factor = out->shield_energy_factor = 0;
+    out->shield_heat = out->shield_pitch = out->shield_yaw = 0;
+    if (a->shield.heat_def) {   /* [Gen2] 0x140028 */
+        const int ds = a->head.def_shell + a->core.def_shell + a->arms.def_shell + a->legs.def_shell;
+        const int de = a->head.def_energy + a->core.def_energy + a->arms.def_energy + a->legs.def_energy;
+        out->shield = 1;
+        out->shield_shell_factor = factor(ds + a->shield.def_shell);
+        out->shield_energy_factor = factor(de + a->shield.def_energy);
+        const float h = clampf(1.0f + (375.0f / (float)a->shield.heat_def - 1.0f) * 0.9f, 0.85f, 1.2f) * 0.8f;
+        out->shield_heat = (uint16_t)lroundf(h * 1000.0f);
+        /* degrees, the whole width -> half of it in 4096 units a turn */
+        out->shield_pitch = (uint16_t)lround(a->shield.pitch * 2048.0 / 360.0);
+        out->shield_yaw = (uint16_t)lround(a->shield.yaw * 2048.0 / 360.0);
+    }
 }
 
 void acr_gen2_body_fit(acr_gen1_fighter *f, const acr_gen2_body *b)
@@ -59,4 +74,11 @@ void acr_gen2_body_fit(acr_gen1_fighter *f, const acr_gen2_body *b)
     f->gen2_cool = (int32_t)lroundf(b->cool * 10000.0f);
     f->gen2_cool_over = (int32_t)lroundf(b->cool_over * 10000.0f);
     f->heat = 0;   /* the Gen 1 stand-in gauge is not used on a Gen 2 body */
+    f->gen2_shield = b->shield;
+    f->gen2_shield_up = f->gen2_blocking = 0;
+    f->gen2_shield_shell = b->shield_shell_factor;
+    f->gen2_shield_energy = b->shield_energy_factor;
+    f->gen2_shield_heat = b->shield_heat;
+    f->gen2_shield_pitch = b->shield_pitch;
+    f->gen2_shield_yaw = b->shield_yaw;
 }
