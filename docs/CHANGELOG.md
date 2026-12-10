@@ -16,6 +16,7 @@ IMPORTED (AC OR PP).") under "ARMORED-CORER MISSION." in its briefing (`missions
 **Checked.** Builds; all tests pass. Headless with an import without Armored Core's maps: C13 is not playable.
 
 **Way back.** Remove the `if (!m->playable)` line under `m->custom` in `missions.c`'s briefing.
+
 ## 2026-12-10: Our ground units start on the floor (Causeway units in the ground)
 
 **Why.** Owner after PR 377/378: "causeway is spawning a couple units in the ground still". Two of C7's added MTs
