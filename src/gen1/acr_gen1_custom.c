@@ -202,6 +202,12 @@ int acr_gen1_custom_parse(const char *text, size_t len, acr_gen1_custom *c, char
                     c->start_at[3] &= 4095;
                     c->start_on = 1;
                 }
+                else if (!strcmp(key, "capture")) {
+                    int v[3] = { 0, 0, 0 };
+                    if (read_numbers(&p, le, v, 3) < 3 || v[2] <= 0) { say_err(err, err_size, "capture must be [x, z, radius]", c->id); return 0; }
+                    for (int i = 0; i < 3; ++i) c->capture[i] = v[i];
+                    c->capture_on = 1;
+                }
                 else if (!strcmp(key, "kill_pay")) { const long v = strtol(p, NULL, 10); c->kill_pay = v < 0 ? 0 : v > 100000 ? 100000 : (int32_t)v; }
                 else if (!strcmp(key, "allies") || !strcmp(key, "defend") || !strcmp(key, "later") || !strcmp(key, "wave")) {
                     int v[64];
@@ -430,12 +436,15 @@ int acr_gen1_custom_spec(const acr_gen1_custom *c, const char *base, size_t base
                       "]},\"once\":true,\"do\":[{\"stop_timer\":true},{\"end\":\"failed\"}]},");
     }
     o += snprintf(json + o, sizeof json - (size_t)o, "{\"id\":\"win\",\"when\":");
+    if (c->capture_on) o += snprintf(json + o, sizeof json - (size_t)o, "{\"all\":[{\"player_near\":{\"x\":%d,\"z\":%d,\"r\":%d}},",
+                                     (int)c->capture[0], (int)c->capture[1], (int)c->capture[2]);
     if (c->win == ACR_GEN1_CUSTOM_WIN_ALL) o += snprintf(json + o, sizeof json - (size_t)o, "{\"all_destroyed\":true}");
     else {
         o += snprintf(json + o, sizeof json - (size_t)o, "{\"destroyed\":[");
         for (int i = 0; i < c->targets; ++i) o += snprintf(json + o, sizeof json - (size_t)o, "%s%d", i ? "," : "", c->target[i]);
         o += snprintf(json + o, sizeof json - (size_t)o, "]}");
     }
+    if (c->capture_on) o += snprintf(json + o, sizeof json - (size_t)o, "]}");
     o += snprintf(json + o, sizeof json - (size_t)o,
                   ",\"once\":true,\"do\":[{\"stop_timer\":true},{\"message\":153,\"box\":200},{\"end\":\"complete\"}]}]}");
     if (o >= (int)sizeof json) { say_err(err, err_size, "too many targets", c->id); free(layout); return 0; }

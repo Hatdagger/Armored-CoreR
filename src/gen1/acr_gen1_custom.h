@@ -94,6 +94,11 @@ typedef struct acr_gen1_custom {
      * game x, y down, z), in place of the layout's. */
     uint8_t  start_on;
     int32_t  start_at[4];
+    /* `capture = [x, z, radius]` (game axes, as start_at): the win also
+     * needs the player within radius of (x, z) (2026-12-10, C20 Crash Site:
+     * clear the guards, then reach the downed ship). */
+    uint8_t  capture_on;
+    int32_t  capture[3];
     uint8_t  win;                           /* ACR_GEN1_CUSTOM_WIN_* */
     uint8_t  targets;
     uint8_t  target[ACR_GEN1_CUSTOM_TARGETS];

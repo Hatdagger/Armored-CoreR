@@ -7197,7 +7197,10 @@ int main(int argc, char **argv) {
              * radio's "Battle over. Combat system disengaged.", COM 153, or
              * the failure line) every pilot's controls are let go while the
              * stage runs on, the guns lowered (below), then the fade. */
-            const int mission_ending_ = g_rogue_fight == 3 && battle.mission.end_ticks;
+            /* (and after: the result is set when end_ticks runs out, the
+             * round over some 12 ticks later; in between the gun came up
+             * again and dropped, owner 2026-12-10) */
+            const int mission_ending_ = g_rogue_fight == 3 && (battle.mission.end_ticks || battle.mission.result);
             if (round_over || ready_ || mission_ending_) {
                 SDL_memset(in2, 0, sizeof in2);
                 SDL_memset(act, 0, sizeof act);
@@ -7694,6 +7697,9 @@ int main(int argc, char **argv) {
             const float cam_p = cf->cam_pitch_prev + (cf->cam_pitch - cf->cam_pitch_prev) * ct,
                         cam_y = cf->cam_yaw_prev + (float)(((cf->cam_yaw - cf->cam_yaw_prev + 2048) & 4095) - 2048) * ct;
             float th_units = (float)prev.pitch + (float)(ac.pitch - prev.pitch) * a + cam_p;
+            /* A mission's ending, controls let go: the camera comes level
+             * (owner, 2026-12-10; ours, the eye's easing below smooths it). */
+            if (g_rogue_fight == 3 && (battle.mission.end_ticks || battle.mission.result || round_over)) th_units = 0;
             if (th_units > ACR_GEN1_CAM_PITCH_MAX) th_units = ACR_GEN1_CAM_PITCH_MAX;
             if (th_units < -ACR_GEN1_CAM_PITCH_MAX) th_units = -ACR_GEN1_CAM_PITCH_MAX;
             const float th = th_units * (6.2831853f / 4096.0f);
@@ -8007,7 +8013,8 @@ int main(int argc, char **argv) {
                 g_look[k].layer_since = (uint16_t)(g_look[k].layer_hold > fl->hold_left ? g_look[k].layer_hold - fl->hold_left : 0);
             }
             g_aim_table[k] = acr_gen1_aim(&battle, k, g_aim[k]);
-            if (g_rogue_fight == 3 && (battle.mission.end_ticks || round_over) && acr_gen1_battle_team(&battle, k) == 0)
+            if (g_rogue_fight == 3 && (battle.mission.end_ticks || battle.mission.result || round_over) &&
+                acr_gen1_battle_team(&battle, k) == 0)
                 g_aim_table[k] = -1;   /* the mission's ending: the gun lowered to the animation's own pose */
             /* The muzzle drawn last frame feeds the battle's shots and lock. */
             acr_gen1_fighter *fk = &battle.f[k];

@@ -2228,16 +2228,18 @@ int main(void) {
         /* Listed by number (C2 before C10), C1..C26 (owner, 2026-12-08: maps 4-7, 13, 15 (C26),
          * Project Phantasma's 50, 51, 54, 62, 65 and the open AC1 maps C13-C25), less C8
          * Trench Run (dropped 2026-12-09: its base's shield door never opens), then C27-C33
-         * on Armored-CoreR's own maps 170-176 (2026-12-09, docs/maps/KITBASH.md). */
-        EXPECT(acr_gen1_custom_count() == 32);
+         * on Armored-CoreR's own maps 170-176 (2026-12-09, docs/maps/KITBASH.md). Less C17
+         * Gas Plant and C21 Highway Patrol (owner's play-test, 2026-12-10: dropped). */
+        EXPECT(acr_gen1_custom_count() == 30);
         EXPECT(acr_gen1_custom_find("C33", &c) && c.map == 176 && c.adds == 11);
-        for (int i = 0; i < acr_gen1_custom_count(); ++i) {
+        for (int i = 0, n = 0; i < acr_gen1_custom_count(); ++i) {
             char want[16];
-            snprintf(want, sizeof want, "C%d", i + 1 + (i >= 7));
+            do ++n; while (n == 8 || n == 17 || n == 21);
+            snprintf(want, sizeof want, "C%d", n);
             EXPECT(acr_gen1_custom_get(i, &c) && !strcmp(c.id, want));
             EXPECT(c.time_ticks == 8 * 60 * 22);   /* owner, 2026-12-08: every mission 8:00 */
         }
-        EXPECT(!acr_gen1_custom_find("C8", &c));
+        EXPECT(!acr_gen1_custom_find("C8", &c) && !acr_gen1_custom_find("C17", &c) && !acr_gen1_custom_find("C21", &c));
         /* 2026-12-09 keys: waves, allies, what you defend, pay per kill, own start, drop. */
         static const char k_waves[] =
             "id = \"C90\"\nname = \"Waves\"\nmap = 8\nwin = \"destroy all\"\nkill_pay = 1500\n"
@@ -2292,13 +2294,20 @@ int main(void) {
          * enemies borrowed (C11: eight of map 0's security MTs on map 62). */
         EXPECT(acr_gen1_custom_find("C11", &c) && c.map == 62 && !strcmp(c.layout, "none") && c.add_from == 0 && c.adds == 8);
         EXPECT(acr_gen1_custom_builtin_spec(&c, &spec, err, sizeof err) && spec.leave_out == ~0ull && spec.slot == 62);
+        /* 2026-12-10: capture (C20 Crash Site): the win also needs the player near the spot. */
+        EXPECT(acr_gen1_custom_find("C20", &c) && !strcmp(c.name, "Crash Site") && c.capture_on && c.capture[2] == 1800);
+        EXPECT(acr_gen1_custom_builtin_spec(&c, &spec, err, sizeof err));
+        {
+            static const char k_bad[] = "id = \"C91\"\nname = \"Bad\"\nmap = 8\nwin = \"destroy all\"\ncapture = [0, 0]\n";
+            EXPECT(!acr_gen1_custom_parse(k_bad, sizeof k_bad - 1, &c, err, sizeof err) && strstr(err, "capture"));
+        }
         /* C26 Tank Breaker (2026-12-08): MOA-15's guns, picking targets at twice the range. */
         EXPECT(acr_gen1_custom_find("C26", &c) && c.map == 15 && c.enemy_reach == 200 && c.enemy_damage == 50);
         EXPECT(acr_gen1_custom_builtin_spec(&c, &spec, err, sizeof err) && spec.foe_reach == 200 && spec.slot == 15);
         EXPECT(acr_gen1_custom_find("C1", &c) && c.enemy_reach == 100);
-        /* An AC1 map (C21: map 133's elevated roads, map 9's MTs and flyers). */
-        EXPECT(acr_gen1_custom_find("C21", &c) && c.map == 133 && !strcmp(c.layout, "none") && c.add_from == 9 && c.adds == 10);
-        EXPECT(acr_gen1_custom_builtin_spec(&c, &spec, err, sizeof err) && spec.leave_out == ~0ull && spec.slot == 133);
+        /* An AC1 map (C22: map 134's bridges). */
+        EXPECT(acr_gen1_custom_find("C22", &c) && c.map == 134 && !strcmp(c.layout, "none"));
+        EXPECT(acr_gen1_custom_builtin_spec(&c, &spec, err, sizeof err) && spec.leave_out == ~0ull && spec.slot == 134);
         {
             static const char k_ppl[] = "id = \"C6\"\nname = \"Bad\"\nmap = 62\nlayout = \"MOA-02\"\nwin = \"destroy all\"\n";
             EXPECT(!acr_gen1_custom_parse(k_ppl, sizeof k_ppl - 1, &c, err, sizeof err) && strstr(err, "layout"));

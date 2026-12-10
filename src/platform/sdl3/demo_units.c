@@ -325,6 +325,25 @@ static void draw_object(const demo_unit_model *m, const demo_unit_object *o, con
                               ? loop_tick(&m->anims, an, (float)un->anim_frame + (tick - floorf(tick)))
                               : loop_tick(&m->anims, an, tick);
     acr_pose_play_smooth(&m->skel, &m->anims, an, at_tick, 1, &pose);
+    /* Our enemy AI (and enemy-AC bodies) switch walks as they think: the
+     * new one started from its first frame in one step, so a walking AC
+     * body snapped from one stride to another (owner, 2026-12-10: "AC body
+     * MT's have a weird twitch move they do from time to time"). The
+     * last pose drawn eases into the new walk over UNIT_BLEND_MS. Ours. */
+    if (un && (un->brain == ACR_GEN1_BRAIN_OURS || un->brain == ACR_GEN1_BRAIN_EAC)) {
+        enum { UNIT_BLEND_MS = 240, BLEND_SLOTS = 64 };
+        static struct { const acr_gen1_unit *u; int an; Uint64 since; acr_pose last, from; } bl[BLEND_SLOTS];
+        const size_t slot = ((uintptr_t)un / sizeof *un) % BLEND_SLOTS;
+        const Uint64 now = SDL_GetTicks();
+        if (bl[slot].u != un) { bl[slot].u = un; bl[slot].an = an; bl[slot].since = 0; }
+        else if (bl[slot].an != an) { bl[slot].from = bl[slot].last; bl[slot].an = an; bl[slot].since = now ? now : 1; }
+        if (bl[slot].since) {
+            const Uint64 el = now - bl[slot].since;
+            if (el >= UNIT_BLEND_MS) bl[slot].since = 0;
+            else acr_pose_mix(&m->skel, &bl[slot].from, &pose, (float)el / (float)UNIT_BLEND_MS, &pose);
+        }
+        bl[slot].last = pose;
+    }
     demo_unit_object at = *o;
     if (un) {                                       /* where the battle has it */
         at.pos[0] = (float)un->x / 64.0f;

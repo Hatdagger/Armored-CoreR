@@ -21,18 +21,16 @@ your garage AC alone on the mission map, then the usual income and expense repor
 | C10 | Valley Air Patrol | Murakumo Millennium | 54 (PP Disrupt Shipping Lanes's valley) | destroy all: 10 flyers of map 10 (Board Spaceship) where PP has its flyers and, 1,500 up, its MTs | 8:00 |
 | C11 | Base Lockdown | Chrome | 62 (PP Disrupt Military Units's grassland) | destroy all: 8 security MTs of map 0 (Eliminate Fugitive) on PP's unit spots (10 until 2026-12-08) | 8:00 |
 | C12 | Moat Fortress | Murakumo Millennium | 65 (PP Intercept Enemy Units's moat fortress) | destroy all: three battalions of map 16's units (an AC-bodied unit leading three MTs) marching up the south road to the moat's bridge | 8:00 |
-| C13 | Island Battery | Chrome | 102 (AC1 Remove Gun Emplacement's gun islands) | destroy all: 8 MTs of map 16 on the middle and corner islands where AC1 has its guns, 2 AC-bodied units in the water | 8:00 |
-| C14 | Canal Works | Murakumo Millennium | 106 (AC1 Secret Factory Recon's factory blocks) | destroy all: 5 MTs of map 9 on AC1's ground-unit spots, 3 flyers over the canal corner | 8:00 |
+| C13 | Island Battery | Chrome | 102 (AC1 Remove Gun Emplacement's gun islands) | destroy all, two groups of map 16: an AC-bodied leader and 4 MTs on the middle island, then (wave) a leader and 3 MTs on a corner island. Ocean Platform's sky (2026-12-10) | 8:00 |
+| C14 | Canal Works | Murakumo Millennium | 106 (AC1 Secret Factory Recon's factory blocks) | destroy all: 5 glider MTs of map 9 (record 6) on AC1's ground-unit spots, 3 flyers (record 5) over the canal corner. Fence 16,000, grey sky, fog (2026-12-10) | 8:00 |
 | C15 | Rail Yard | Chrome | 108 (AC1 Guard Freight Train's desert railway) | destroy all: 8 hover gunships of map 4 on AC1's flyer spots and along the line | 8:00 |
 | C16 | Airfield Defense | Murakumo Millennium | 111 (AC1 Guard Airplane's airfield) | destroy all: 6 flyers of map 10 coming from the north edge (spread out), where AC1's raiders come from | 8:00 |
-| C17 | Gas Plant | Murakumo Millennium | 112 (AC1 Stop Gas Exposure's field and plant) | destroy all: 10 short MTs of map 0 round the field on AC1's unit spots | 8:00 |
 | C18 | Wharf Sweep | Chrome | 117 (AC1 Guard Wharf Warehouse's quay) | destroy all: 6 MTs of map 16 between the warehouses (AC1's spots), 2 AC-bodied units in the yard | 8:00 |
-| C19 | Walled Yard | Murakumo Millennium | 123 (AC1 Chrome Uprising's walled yard) | destroy all: 3 AC-bodied units of map 16 where AC1's big units stand, 5 MTs round the walls | 8:00 |
-| C20 | Sunken Fort | Chrome | 126 (AC1 Destroy Plane Computer's star fort) | destroy all: 5 MTs of map 16 in the fort's middle (AC1's guards), 3 AC-bodied units on the rim | 8:00 |
-| C21 | Highway Patrol | Murakumo Millennium | 133 (AC1 Rescue Transport Truck's elevated roads) | destroy all: 5 MTs of map 9 on AC1's road spots, 5 flyers over the roads. No ground under the roads | 8:00 |
+| C19 | Walled Yard | Murakumo Millennium | 123 (AC1 Chrome Uprising's walled yard) | destroy all with help: our AC-bodied unit (12,000 AP) and 2 burst turrets of map 5 by your start; 3 MTs, then 4 MTs, then 3 AC-bodied units of map 16 (waves, 2026-12-10) | 8:00 |
+| C20 | Crash Site | Chrome | 126 (AC1 Destroy Plane Computer's star fort and downed plane) | destroy all and reach the wreck (`capture`): you drop in south of the fort; 5 MTs round the wreck, 2 AC-bodied units on the rim, then (wave) 2 MTs and an AC-bodied unit. Was Sunken Fort until 2026-12-10 | 8:00 |
 | C22 | Bridge Strikers | Chrome | 134 (AC1 Eliminate Strikers's causeway) | destroy all: 5 MTs of map 16 on the bridge where AC1's strikers stand, 2 AC-bodied units further north | 8:00 |
-| C23 | Dune Gang | Murakumo Millennium | 136 (AC1 Stop Gang's dunes) | destroy all: 3 AC-bodied units and 5 MTs of map 16 where AC1's gang stands | 8:00 |
-| C24 | Oil Rig | Chrome | 137 (AC1 Reclaim Oil Facility's rig) | destroy all: 5 MTs of map 9 on the rig's decks (AC1's spots), 4 flyers round it | 8:00 |
+| C23 | Dune Gang | Murakumo Millennium | 136 (AC1 Stop Gang's dunes) | destroy all: 3 AC-bodied units and 5 MTs of map 16 where AC1's gang stands. Desert sky, sand haze (fog 2,500-14,000) and blowing dust (2026-12-10) | 8:00 |
+| C24 | Oil Rig | Chrome | 137 (AC1 Reclaim Oil Facility's rig) | destroy all: 5 glider MTs of map 9 (record 6), on and round the rig, 4 flyers (record 5) round it | 8:00 |
 | C25 | Factory Gate | Murakumo Millennium | 140 (AC1 Guard Factory Entrance's factory blocks) | destroy all: 7 MTs of map 16 by the canal, 2 AC-bodied units at the gate (AC1's spots) | 8:00 |
 | C26 | Tank Breaker | Murakumo Millennium | 15 (Destroy Giant Tank's desert, before C2) | destroy all: the giant tank's 7 guns (4 main cannons, 2 heavy guns, the missile pod), alive and firing; `enemy_reach = 200` so they open up from the drop | 8:00 |
 | C27 | Runway Raid | Murakumo Millennium | 170 (our Hangar Row: two runways, two hangars) | destroy all: 6 flyers of map 10 over the runways and hangars | 8:00 |
@@ -149,6 +147,8 @@ runner and unit behaviours as the disc missions (`RUNNER.md`). Code: `src/gen1/a
   - `kill_pay = 2000`: that many credits for every enemy you down yourself (the last hit on it was yours; your
     allies' kills pay nothing), paid on a success as the report's special addition.
   - `start_at = [x, y, z, facing]`: your start (game x, y down, z, as `ACR_PLAYER_AT`), in place of the layout's.
+  - `capture = [x, z, radius]` (2026-12-10, C20): the win also needs you within `radius` of (x, z) (game axes, as
+    `start_at`, any height): clear the field, then reach the spot. Spec condition `player_near`.
     `intro = "drop"`: you start 2,600 above it and fall in (no drop ship is drawn: there is no model for one).
   - `break_sections = [s, ...]`: breakable map sections broken at the start (C3: map 4's crater, which the disc
     breaks after its film); `keep_sections = [s, ...]`: breakables that never break.
@@ -160,6 +160,12 @@ runner and unit behaviours as the disc missions (`RUNNER.md`). Code: `src/gen1/a
   ground when they end up under it (CHANGELOG 2026-12-09).
 - C8 Trench Run was removed on 2026-12-09 (owner: "Entering the facility isn't possible due to shield door staying
   active (problem for the original map too.) maybe we should drop this map"); the other missions keep their ids.
+- C17 Gas Plant and C21 Highway Patrol were removed on 2026-12-10 (owner's second play-test: Gas Plant's gates
+  never open and its units stood on top and in the floor; Highway Patrol's units came in above the stage and out of
+  bounds, its bounds badly placed). Their files are in git history (`git log --diff-filter=D -- data/missions/acr`).
+- Shared fixes on 2026-12-10 (every mission): a ground unit of ours placed in the air lands on the floor under it;
+  walk switches blend (AC bodies twitched); Armored Core maps' pieces parked high in a far corner aren't drawn
+  (`demo_stage.c drop_parked_areas`); at a mission's end the gun stays down and the camera comes level.
 - `time = "4:00"` runs a mission clock from the moment you get the controls; at 0 the mission fails. Leave it out
   for no clock. The clock runs at the disc's 22 ticks a second.
 - `pages = [...]`: the briefing, one string per page, `\n` for a new line, `@1 ... @0` for highlighted words. Keep a
