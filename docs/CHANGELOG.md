@@ -2,6 +2,27 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-10: ACR Mission Builder: a separate Windows program that makes MY MISSIONS files (stage 2)
+
+**Why.** Owner: "Let's make a mission builder tool that anyone can use and share", "I would like it to sit next to the
+PC versions exe as a separate app. It would use what the user already provided with their disc imports."
+
+**Now.**
+- New program `acr-mission-builder` (`tools/mission_builder/main.c`, CMake target, packed into the desktop zip and
+  tar by `build.yml`). It reads the game's import and shows a mission map from above, drawn as in a fight. The
+  player places roster units (any imported disc's, up to 14) and their own start, names the mission, writes a
+  briefing, sets time and reward, and saves a mission file into the game's MY MISSIONS folder. OPEN edits a saved
+  one again.
+- Docs: `docs/missions/BUILDER.md`.
+- The game itself is unchanged.
+
+**Checked.** Headless on the MoA import: map 4 drawn from above, clicks put units under the cursor, the saved file
+reads back with OPEN at the same spots, and the game lists TEST RAID under MY MISSIONS and flies it with all 3 units
+joined on a floor. A 640x480 window fits the panel. Not checked: a real Windows PC and mouse, other maps' framing.
+
+**Way back.** `git revert -m 1 <this PR's merge commit>`. The game doesn't need the builder: files it made keep
+playing.
+
 ## 2026-12-10: MY MISSIONS: player-made mission files (mission builder, stage 1)
 
 **Why.** Owner: "Let's make a mission builder tool that anyone can use and share." The owner picked a separate
