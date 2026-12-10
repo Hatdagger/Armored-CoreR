@@ -295,6 +295,56 @@ int acr_gen1_custom_parse(const char *text, size_t len, acr_gen1_custom *c, char
                     m->facing = (uint16_t)(v[5] & 4095);
                     ++c->squad;
                 }
+                else if (!strcmp(key, "ac_unit")) {
+                    /* ac_unit = ["AC", "PILOT", hand, back_right, x, y, z, facing, "TACTIC", group] */
+                    const char *bad = "ac_unit must be [\"AC\", \"PILOT\", hand, back_right, x, y, z, facing, \"TACTIC\", group]"
+                                      " (at most 10, and 14 with add and unit)";
+                    if (c->acus >= ACR_GEN1_CUSTOM_ACUS || c->adds >= ACR_GEN1_CUSTOM_ADDS || *p != '[') {
+                        say_err(err, err_size, bad, c->id);
+                        return 0;
+                    }
+                    const int a = c->acus;
+                    p = skip_space(p + 1, le);
+                    p = skip_space(read_string(p, le, c->acu[a].ac, sizeof c->acu[a].ac), le);
+                    if (p < le && *p == ',') p = skip_space(p + 1, le);
+                    p = skip_space(read_string(p, le, c->acu[a].pilot, sizeof c->acu[a].pilot), le);
+                    long v[6] = { 0, 0, 0, 0, 0, 0 };
+                    int n = 0;
+                    while (p < le && *p != '"' && *p != ']') {
+                        if ((*p >= '0' && *p <= '9') || *p == '-') {
+                            char *q;
+                            const long x = strtol(p, &q, 10);
+                            if (n < 6) v[n++] = x;
+                            p = q;
+                        } else ++p;
+                    }
+                    char tactic[16] = "BALANCED";
+                    if (p < le && *p == '"') p = read_string(p, le, tactic, sizeof tactic);
+                    long group = 0;
+                    while (p < le && *p != ']' && !(*p >= '0' && *p <= '9')) ++p;
+                    if (p < le && *p >= '0' && *p <= '9') group = strtol(p, NULL, 10);
+                    const int t = acr_gen1_acu_tactic(tactic);
+                    if (!c->acu[a].ac[0] || n < 5 || t < 0 || group < 0 || group > 9) {
+                        say_err(err, err_size, t < 0 ? "ac_unit tactic must be BALANCED, RUSH, SNIPER, FLANK or COVER" : bad,
+                                c->acu[a].ac);
+                        return 0;
+                    }
+                    c->acu[a].hand = (uint8_t)(v[0] < 0 || v[0] > 255 ? 255 : v[0]);
+                    c->acu[a].back_r = (uint8_t)(v[1] < 0 || v[1] > 255 ? 255 : v[1]);
+                    c->acu[a].tactic = (uint8_t)t;
+                    c->acu[a].group = (uint8_t)group;
+                    c->add[c->adds].record = 0;
+                    c->add[c->adds].src = ACR_GEN1_CUSTOM_ADD_ACU;
+                    c->add[c->adds].umap = (uint8_t)a;
+                    c->add[c->adds].utype = 0;
+                    c->add[c->adds].x = (int32_t)v[2];
+                    c->add[c->adds].y = (int32_t)v[3];
+                    c->add[c->adds].z = (int32_t)v[4];
+                    c->add[c->adds].facing = (uint16_t)(v[5] & 4095);
+                    c->add[c->adds].ap = 0;
+                    ++c->adds;
+                    ++c->acus;
+                }
                 else if (!strcmp(key, "win")) {
                     char w[24];
                     read_string(p, le, w, sizeof w);
@@ -344,6 +394,7 @@ int acr_gen1_custom_parse(const char *text, size_t len, acr_gen1_custom *c, char
     }
     if (!have_win) { say_err(err, err_size, "no win", c->id); return 0; }
     for (int k = 0; k < c->adds; ++k) {
+        if (c->add[k].src == ACR_GEN1_CUSTOM_ADD_ACU) continue;   /* ac_unit: the card's build */
         if (c->add[k].src == 2) {
             if (!acr_gen1_roster_find(c->add[k].umap, c->add[k].utype)) {
                 say_err(err, err_size, "unit: no such unit in the roster (map:type as its disc places it)", c->id);
@@ -360,6 +411,7 @@ int acr_gen1_custom_parse(const char *text, size_t len, acr_gen1_custom *c, char
             return 0;
         }
     }
+    if (c->acus && !c->have_card) { say_err(err, err_size, "ac_unit needs squad_card", c->id); return 0; }
     if (c->squad && !c->have_card) { say_err(err, err_size, "squad needs squad_card", c->id); return 0; }
     if (c->win == ACR_GEN1_CUSTOM_WIN_TARGETS && !c->targets) {
         say_err(err, err_size, "win is \"destroy targets\" but there are no targets", c->id);
@@ -515,6 +567,28 @@ void acr_gen1_custom_info(const acr_gen1_custom *c, acr_gen1_mission_info *m) {
     acr_gen1_custom_squad(c, m);
 }
 
+/* The squad card's build with this hand and right back weapon, by slot. */
+static void card_parts(const acr_gen1_custom *c, uint8_t hand, uint8_t back_r, uint8_t p[ACR_GEN1_SLOT_COUNT]) {
+    const uint8_t *r = c->squad_card;
+    p[ACR_GEN1_SLOT_CORE] = r[0];
+    p[ACR_GEN1_SLOT_HEAD] = r[1];
+    p[ACR_GEN1_SLOT_ARMS] = r[2];
+    p[ACR_GEN1_SLOT_LEGS] = r[3];
+    p[ACR_GEN1_SLOT_HAND] = hand;
+    p[ACR_GEN1_SLOT_BLADE] = r[5];
+    p[ACR_GEN1_SLOT_BACK_L] = r[6];
+    p[ACR_GEN1_SLOT_BACK_R] = back_r;
+    p[ACR_GEN1_SLOT_FCS] = r[8];
+    p[ACR_GEN1_SLOT_GENERATOR] = r[9];
+    p[ACR_GEN1_SLOT_BOOSTER] = r[12];
+    if (r[2] >= 12 && r[2] != 255) p[ACR_GEN1_SLOT_HAND] = p[ACR_GEN1_SLOT_BLADE] = 255;   /* weapon arms */
+}
+
+void acr_gen1_custom_acu_parts(const acr_gen1_custom *c, int a, uint8_t parts[ACR_GEN1_SLOT_COUNT]) {
+    if (a < 0 || a >= c->acus) { memset(parts, 255, ACR_GEN1_SLOT_COUNT); return; }
+    card_parts(c, c->acu[a].hand, c->acu[a].back_r, parts);
+}
+
 void acr_gen1_custom_squad(const acr_gen1_custom *c, acr_gen1_mission_info *m) {
     m->squad = c->squad;
     if (!c->squad) return;
@@ -523,19 +597,7 @@ void acr_gen1_custom_squad(const acr_gen1_custom *c, acr_gen1_mission_info *m) {
      * the empty blade and back slots (moa_card_game_hand). */
     const uint8_t *r = c->squad_card;
     for (int k = 0; k < c->squad; ++k) {
-        uint8_t *p = m->squad_parts[k];
-        p[ACR_GEN1_SLOT_CORE] = r[0];
-        p[ACR_GEN1_SLOT_HEAD] = r[1];
-        p[ACR_GEN1_SLOT_ARMS] = r[2];
-        p[ACR_GEN1_SLOT_LEGS] = r[3];
-        p[ACR_GEN1_SLOT_HAND] = c->member[k].hand;
-        p[ACR_GEN1_SLOT_BLADE] = r[5];
-        p[ACR_GEN1_SLOT_BACK_L] = r[6];
-        p[ACR_GEN1_SLOT_BACK_R] = c->member[k].back_r;
-        p[ACR_GEN1_SLOT_FCS] = r[8];
-        p[ACR_GEN1_SLOT_GENERATOR] = r[9];
-        p[ACR_GEN1_SLOT_BOOSTER] = r[12];
-        if (r[2] >= 12 && r[2] != 255) p[ACR_GEN1_SLOT_HAND] = p[ACR_GEN1_SLOT_BLADE] = 255;   /* weapon arms */
+        card_parts(c, c->member[k].hand, c->member[k].back_r, m->squad_parts[k]);
         m->squad_ai[k] = c->member[k].ai;
         m->squad_at[k][0] = c->member[k].x;
         m->squad_at[k][1] = c->member[k].y;

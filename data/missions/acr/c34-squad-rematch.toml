@@ -1,0 +1,47 @@
+# C34 Squad Rematch: Armored-CoreR's own mission (docs/missions/CUSTOM.md).
+# Owner, 2026-12-10: "Let's look into stream lining the process to convert
+# AC's into AC bodied units into single player ... Our first test should be
+# replacing Salvage Squad. run it as a "2nd encounter" rematch type mission
+# on another field and I can compare how it plays by playing both versions."
+#
+# The same three ACs as C2 Salvage Squad (the owner's AI Battle card
+# UTUROA, same paint, same hand and back weapons), but as AC units
+# (`ac_unit`, acr_gen1_battle.c "AC units") in place of the squad's full
+# fighters, on the meteor basin (map 4, Recover Meteorite's; the meteor
+# hasn't fallen here, so no crater). C2 stays as it was, to compare.
+# One group with its own plan: M45 leads and keeps mid range, Seven Sisters
+# rushes in at close range, Red Star F covers from behind M45.
+
+id        = "C34"
+name      = "Squad Rematch"
+requester = "Murakumo Millennium"
+map       = 4
+reward    = 46000
+time      = "8:00"
+
+# Map 4's own placements (MOA-04: Regulon's AC and the gunships) all out:
+# only the squad is here.
+layout    = "MOA-04"
+remove    = [4, 5, 6, 7, 8, 9]
+
+# The card's build and paint, as C2 (UTUROA).
+squad_card  = [0, 3, 0, 0, 0, 255, 41, 255, 0, 1, 0, 0, 1]
+squad_paint = [5, 5, 10, 16, 14, 12, 6, 8, 22, 25, 40, 40]
+# ["AC", "PILOT", hand weapon, right back weapon, x, y, z, facing, "TACTIC", group]
+# (x, y down, z as `add`; facing 2048 = toward your start in the south).
+# Each is placement 50, 51, 52 in this order.
+ac_unit = ["M45", "TAURUA", 2, 2, 0, 0, 1000, 2048, "BALANCED", 1]             # WG-MGA1 machine gun, WM-S60/4 missiles
+ac_unit = ["Seven Sisters", "MATARII", 2, 1, -2500, 0, 0, 2048, "RUSH", 1]     # WG-MGA1 machine gun, WM-S40/2 missiles
+ac_unit = ["Red Star F", "FETUURA", 2, 4, 2500, 0, 0, 2048, "COVER", 1]        # WG-MGA1 machine gun, WM-MVG404 vertical missiles
+
+# As C2 after the owner's first play: half their AP and half their damage.
+squad_ap     = 50
+squad_damage = 50
+
+win       = "destroy all"
+
+pages = [
+  "The Raven squad from the giant tank\nwreck is back. Chrome hired them\nagain, to clear our survey team out\nof the meteor basin.",
+  "Destroy @1all three ACs@0. They work\ntogether this time: one presses in\nclose while the others hang back.",
+  "Theater of operations: \n  Meteor basin\nEnemy forces:\n  AC x3\nObjective: Destroy all ACs\nTime limit: 8:00",
+]

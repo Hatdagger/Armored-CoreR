@@ -711,7 +711,37 @@ typedef struct acr_gen1_unit {
     uint8_t  o_anim[5];
     uint8_t  o_speed[5];
     int16_t  o_alt;                            /* flyers: height over the ground they keep (world units) */
+    /* AC units (acr_gen1_battle.c "AC units"; a mission file's `ac_unit`
+     * lines, 2026-12-10): an AC build played as a unit, with its own AP, its
+     * hand and back weapons and its tactic, drawn by the platform with the
+     * build's own model (acu = 1 + its look, 0: not an AC unit). The
+     * platform fills the build's numbers (a_*) before
+     * acr_gen1_unit_set_acu; the rest is the AI's. */
+    uint8_t  acu;
+    uint8_t  a_tactic, a_group;                /* ACR_GEN1_ACU_* and its group (0 = on its own) */
+    uint8_t  a_hand, a_back;                   /* the hand / back weapon as ACR_GEN1_OWPN_* (NONE: none) */
+    uint16_t a_hand_attack, a_back_attack;
+    uint8_t  a_hand_impact, a_back_impact;
+    uint8_t  a_walk, a_boost;                  /* world units a tick: walking, ground boosting */
+    uint8_t  a_pose;                           /* what it is doing, for its look (ACR_GEN1_ACU_POSE_*) */
+    uint8_t  a_air, a_burst, a_volley, a_dodge;
+    int16_t  a_vx, a_vz, a_vy;                 /* its speed, world units a tick (y down) */
+    uint16_t a_hand_timer, a_back_timer, a_think;
+    int32_t  a_goal_x, a_goal_z;               /* where it is heading (world units) */
 } acr_gen1_unit;
+
+/* AC units' tactics (a mission file's `ac_unit = [..., "TACTIC", group]`).
+ * Members of one group share their leader's target (the first of the group
+ * still standing); see acr_gen1_battle.c "AC units" for each. */
+enum { ACR_GEN1_ACU_BALANCED, ACR_GEN1_ACU_RUSH, ACR_GEN1_ACU_SNIPER, ACR_GEN1_ACU_FLANK, ACR_GEN1_ACU_COVER,
+       ACR_GEN1_ACU_TACTICS };
+/* An AC unit's look: the AC animation the platform plays for it. */
+enum { ACR_GEN1_ACU_POSE_STAND, ACR_GEN1_ACU_POSE_WALK_FWD, ACR_GEN1_ACU_POSE_WALK_BACK, ACR_GEN1_ACU_POSE_WALK_LEFT,
+       ACR_GEN1_ACU_POSE_WALK_RIGHT, ACR_GEN1_ACU_POSE_BOOST_FWD, ACR_GEN1_ACU_POSE_BOOST_BACK,
+       ACR_GEN1_ACU_POSE_BOOST_LEFT, ACR_GEN1_ACU_POSE_BOOST_RIGHT, ACR_GEN1_ACU_POSE_AIR };
+/* "BALANCED", "RUSH", ... -> ACR_GEN1_ACU_*; -1 for none. */
+int acr_gen1_acu_tactic(const char *name);
+const char *acr_gen1_acu_tactic_name(int tactic);
 
 typedef struct acr_gen1_battle {
     acr_gen1_fighter f[ACR_GEN1_MAX_FIGHTERS];
@@ -969,6 +999,10 @@ void acr_gen1_unit_set_kind(acr_gen1_battle *b, int u, int slot, int kind);
  * mission files call it for every unit unless the file says ai = "disc"
  * (acr_gen1_unit_set_kind does, when the mission's spec has ours_ai). */
 int acr_gen1_unit_set_ours(acr_gen1_battle *b, int u);
+/* Unit u plays as an AC unit (its acu and a_* build numbers set): its AI
+ * starts afresh. Called again by acr_gen1_unit_set_kind (mission start,
+ * respawn), which leaves AC units to it. */
+void acr_gen1_unit_set_acu(acr_gen1_battle *b, int u);
 /* A mission's streak (m14's security system, 0x800A2564): one shot from
  * `from` (game axes, world units) straight at fighter `at` (the game: its
  * feet; ACR: half its height up, a stand-in for ACR's hit test),

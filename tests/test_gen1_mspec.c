@@ -13,6 +13,7 @@
 #include "acr_gen1_ai.h"
 #include "acr_gen1_fit.h"
 #include "acr_gen1_stage.h"
+#include "acr_gen1_roster.h"
 
 static int failures;
 #define EXPECT(c) do { if (!(c)) { printf("FAIL %s:%d %s\n", __FILE__, __LINE__, #c); ++failures; } } while (0)
@@ -2227,11 +2228,12 @@ int main(void) {
         EXPECT(acr_gen1_custom_find("C1", &c) && c.map == 8 && c.targets == 6 && (c.leave_out >> 4 & 1));
         /* Listed by number (C2 before C10), C1..C26 (owner, 2026-12-08: maps 4-7, 13, 15 (C26),
          * Project Phantasma's 50, 51, 54, 62, 65 and the open AC1 maps C13-C25), less C8
-         * Trench Run (dropped 2026-12-09: its base's shield door never opens). */
-        EXPECT(acr_gen1_custom_count() == 25);
+         * Trench Run (dropped 2026-12-09: its base's shield door never opens), then C34
+         * Squad Rematch (2026-12-10: AC units; C27-C33 are taken by the own-maps work). */
+        EXPECT(acr_gen1_custom_count() == 26);
         for (int i = 0; i < acr_gen1_custom_count(); ++i) {
             char want[16];
-            snprintf(want, sizeof want, "C%d", i + 1 + (i >= 7));
+            snprintf(want, sizeof want, "C%d", i == 25 ? 34 : i + 1 + (i >= 7));
             EXPECT(acr_gen1_custom_get(i, &c) && !strcmp(c.id, want));
             EXPECT(c.time_ticks == 8 * 60 * 22);   /* owner, 2026-12-08: every mission 8:00 */
         }
@@ -2361,6 +2363,56 @@ int main(void) {
         EXPECT(acr_gen1_custom_parse(k_add, sizeof k_add - 1, &c, err, sizeof err));
         EXPECT(c.adds == 1 && c.add[0].record == 4 && c.add[0].x == -2500 && c.add[0].z == -1500 && c.add[0].facing == 2048);
         EXPECT(c.wrecked == 0x30ull && c.fence == 9000);
+        /* AC units (2026-12-10): C34 Squad Rematch is C2's squad as `ac_unit`
+         * lines, placements 50-52, one group with three tactics. */
+        EXPECT(acr_gen1_custom_find("C34", &c) && c.map == 4 && c.acus == 3 && c.adds == 3 && c.squad == 0);
+        EXPECT(c.add[1].src == ACR_GEN1_CUSTOM_ADD_ACU && c.add[1].umap == 1 && c.add[1].x == -2500);
+        EXPECT(!strcmp(c.acu[1].ac, "Seven Sisters") && c.acu[1].tactic == ACR_GEN1_ACU_RUSH && c.acu[1].group == 1);
+        EXPECT(c.acu[2].tactic == ACR_GEN1_ACU_COVER && c.acu[0].tactic == ACR_GEN1_ACU_BALANCED);
+        EXPECT(acr_gen1_custom_builtin_spec(&c, &spec, err, sizeof err));
+        {
+            uint8_t p[ACR_GEN1_SLOT_COUNT];
+            acr_gen1_custom_acu_parts(&c, 2, p);
+            EXPECT(p[ACR_GEN1_SLOT_HEAD] == 3 && p[ACR_GEN1_SLOT_BACK_L] == 41 && p[ACR_GEN1_SLOT_HAND] == 2 && p[ACR_GEN1_SLOT_BACK_R] == 4);
+        }
+        {
+            static const char k_tac[] = "id = \"C6\"\nname = \"Bad\"\nmap = 15\nsquad_card = [0, 3, 0, 0, 0, 255, 41, 255, 0, 1, 0, 0, 1]\n"
+                                        "ac_unit = [\"A\", \"B\", 2, 2, 0, 0, 0, 0, \"CHARGE\", 1]\nwin = \"destroy all\"\n";
+            EXPECT(!acr_gen1_custom_parse(k_tac, sizeof k_tac - 1, &c, err, sizeof err) && strstr(err, "tactic"));
+            static const char k_nc[] = "id = \"C6\"\nname = \"Bad\"\nmap = 15\n"
+                                       "ac_unit = [\"A\", \"B\", 2, 2, 0, 0, 0, 0, \"RUSH\", 1]\nwin = \"destroy all\"\n";
+            EXPECT(!acr_gen1_custom_parse(k_nc, sizeof k_nc - 1, &c, err, sizeof err) && strstr(err, "squad_card"));
+        }
+        {   /* In the fight: a rusher closes in and fires; its group mate takes the
+             * leader's target; a mission start or respawn keeps them AC units. */
+            EXPECT(acr_gen1_custom_find("C34", &c) && acr_gen1_custom_builtin_spec(&c, &spec, err, sizeof err));
+            solo(0, -8000);
+            for (int k = 0; k < 2; ++k) {
+                const int ui = add(50 + k, ACR_GEN1_CUSTOM_UNIT_TYPE, k ? 2500 : 0, 0, 0, 15000, 0, 0, 0);
+                acr_gen1_unit *u = &b.unit[ui];
+                u->acu = (uint8_t)(1 + k);
+                u->a_tactic = k ? ACR_GEN1_ACU_RUSH : ACR_GEN1_ACU_BALANCED;
+                u->a_group = 1;
+                u->a_hand = ACR_GEN1_OWPN_MG;
+                u->a_hand_attack = 40;
+                u->a_back = ACR_GEN1_OWPN_MISSILE;
+                u->a_back_attack = 400;
+                u->a_walk = 34;
+                u->a_boost = 75;
+                u->yaw = 2048;
+                acr_gen1_unit_set_acu(&b, ui);
+            }
+            acr_gen1_mission_start_spec(&b, 4, &spec, NULL);
+            EXPECT(rec(50)->acu == 1 && rec(51)->brain == ACR_GEN1_BRAIN_OURS && rec(51)->a_tactic == ACR_GEN1_ACU_RUSH);
+            while (b.mission.run.control_at < 0) step(1);
+            const int32_t ap0 = b.f[0].ap;
+            step(22 * 20);
+            const acr_gen1_unit *r = rec(51);
+            const int64_t dx = (r->x - b.f[0].ac.x) / 64, dz = (r->z - b.f[0].ac.z) / 64;
+            EXPECT(dx * dx + dz * dz < 2600ll * 2600ll);              /* the rusher came in close (from 8,400) */
+            EXPECT(b.f[0].ap < ap0);                                    /* and hit */
+            EXPECT(rec(51)->target == rec(50)->target && rec(50)->target == 0);   /* the group's target */
+        }
     }
 
     if (failures) { printf("%d failure(s)\n", failures); return 1; }

@@ -6,6 +6,8 @@
 #include "acr_gen1_custom.h"
 #include "acr_gen1_roster.h"
 #include "demo_data.h"
+#include "demo_model.h"
+#include "acr_gen1_pose.h"
 
 #include <SDL3/SDL.h>
 #include <math.h>
@@ -848,10 +850,166 @@ static void join_unit_lines(const char *import_dir, acr_gen1_battle *b, const ac
     }
 }
 
+
+/* ---- AC units (`ac_unit` lines; acr_gen1_battle.c "AC units") ----
+ * Each is the squad card's build with its own hand and right back weapon:
+ * its model (the build's parts in the card's paint) is loaded here and
+ * drawn where the battle has the unit, in the AC animation of what it is
+ * doing; its AP, weapons and speeds come from the build (demo_load):
+ * - AP: the build's, made a unit's (a unit takes a shot's whole attack,
+ *   an AC about attack x shell factor x 2 / 3 / 64 of it), x squad_ap %;
+ * - hand weapon: an energy gun, a machine gun (refire 3 ticks or less, or
+ *   MG in its name) or
+ *   a gun; right back weapon: missiles, or anything else as a cannon; the
+ *   attack and impact are the parts', x squad_damage % (the impact
+ *   too: three ACs' fire at full impact pushed a player standing still
+ *   out of the area in ten seconds);
+ * - walking pace and ground boost top speed: the build's. */
+static demo_model g_acu_model[ACR_GEN1_CUSTOM_ACUS];
+static int g_acu_parts[ACR_GEN1_CUSTOM_ACUS][SLOT_COUNT];
+static uint8_t g_acu_paint[ACR_GEN1_CUSTOM_ACUS][4][3];
+static int g_acu_set[ACR_GEN1_CUSTOM_ACUS] = { -1, -1, -1, -1, -1, -1, -1, -1, -1, -1 };
+
+static uint8_t acu_hand_kind(const acr_gen1_weapon *w) {
+    if (w->kind == ACR_GEN1_BLADE) return ACR_GEN1_OWPN_NONE;
+    if (w->kind == ACR_GEN1_MISSILE) return ACR_GEN1_OWPN_MISSILE;
+    if (w->energy) return ACR_GEN1_OWPN_ENERGY;
+    return w->interval <= 3 || SDL_strstr(w->name, "MG") ? ACR_GEN1_OWPN_MG : ACR_GEN1_OWPN_GUN;
+}
+
+static uint16_t acu_pct(int v, int pct) {
+    const long r = (long)v * (pct ? pct : 100) / 100;
+    return (uint16_t)(r < 1 ? 1 : r > 65535 ? 65535 : r);
+}
+
+static void join_acu_lines(const char *import_dir, acr_gen1_battle *b, const acr_gen1_stage *stage) {
+    int joined = 0;
+    for (int k = 0; k < g_custom.adds; ++k) {
+        if (g_custom.add[k].src != ACR_GEN1_CUSTOM_ADD_ACU) continue;
+        const int a = g_custom.add[k].umap;
+        uint8_t p8[ACR_GEN1_SLOT_COUNT];
+        acr_gen1_custom_acu_parts(&g_custom, a, p8);
+        int parts[SLOT_COUNT];
+        for (int s = 0; s < SLOT_COUNT; ++s) parts[s] = p8[s];
+        static demo_ac d;
+        char err[160];
+        if (!demo_load(import_dir, parts, &d, err, sizeof err)) {
+            SDL_Log("mission %s: ac_unit %s left out (%s)", g_custom.id, g_custom.acu[a].ac, err);
+            continue;
+        }
+        /* the model, kept while the build and paint stay the same */
+        uint8_t paint[4][3];
+        for (int c = 0; c < 4; ++c)
+            for (int j = 0; j < 3; ++j) {
+                const int v = g_custom.have_paint ? g_custom.squad_paint[c * 3 + j] : 32;
+                paint[c][j] = (uint8_t)(v > 63 ? 63 : v);
+            }
+        const int set = demo_pick_model(import_dir, parts);
+        if (g_acu_set[a] != set || SDL_memcmp(g_acu_parts[a], parts, sizeof parts) ||
+            SDL_memcmp(g_acu_paint[a], paint, sizeof paint)) {
+            demo_model_free(&g_acu_model[a]);
+            if (set >= 0) demo_model_load(import_dir, set, parts, (const uint8_t (*)[3])paint, &g_acu_model[a]);
+            g_acu_set[a] = set;
+            SDL_memcpy(g_acu_parts[a], parts, sizeof parts);
+            SDL_memcpy(g_acu_paint[a], paint, sizeof paint);
+        }
+        acr_gen1_unit n;
+        SDL_memset(&n, 0, sizeof n);
+        int32_t x = ACR_FX(g_custom.add[k].x), y = g_custom.add[k].y, z = g_custom.add[k].z;
+        if (stage) {   /* on the floor under the spot */
+            const int32_t pos[3] = { x, y - 3000, z };
+            int32_t fy = 0;
+            if (acr_gen1_stage_floor_probe(stage, pos, ACR_GEN1_STAGE_PROBE_HALF, 0, ACR_GEN1_STAGE_AC_MASK, &fy)) y = fy;
+        }
+        n.x = x * 64; n.y = y * 64; n.z = z * 64;
+        n.px = n.x; n.py = n.y; n.pz = n.z;
+        n.yaw = (uint16_t)(ACR_FYAW(g_custom.add[k].facing) & 4095);
+        n.half = 90;
+        n.height = ACR_GEN1_STAGE_BOX_HEIGHT;
+        n.record = (uint8_t)(ACR_GEN1_CUSTOM_ADD_FIRST + k);
+        n.type = ACR_GEN1_CUSTOM_UNIT_TYPE;
+        n.team = 1;
+        n.active = 1;
+        n.wait = ACR_GEN1_WAIT_NONE;
+        const int shell = d.shell_factor ? d.shell_factor : 30;
+        const int64_t ap = (int64_t)d.ap * 96 / shell * (g_custom.squad_ap ? g_custom.squad_ap : 100) / 100;
+        n.ap = n.ap_max = (int32_t)(ap < 1 ? 1 : ap > 2000000 ? 2000000 : ap);
+        n.energy_n = 0;
+        n.brain = ACR_GEN1_BRAIN_OURS;
+        n.acu = (uint8_t)(1 + a);
+        n.a_tactic = g_custom.acu[a].tactic;
+        n.a_group = g_custom.acu[a].group;
+        const int dmg = g_custom.squad_damage;
+        acr_gen1_weapon w;
+        fx_look look;
+        n.a_hand = n.a_back = ACR_GEN1_OWPN_NONE;
+        if (p8[ACR_GEN1_SLOT_HAND] != 255 && demo_part_weapon(import_dir, "hand", p8[ACR_GEN1_SLOT_HAND], &w, &look)) {
+            n.a_hand = acu_hand_kind(&w);
+            n.a_hand_attack = acu_pct(w.attack, dmg);
+            n.a_hand_impact = (uint8_t)(acu_pct(w.impact, dmg) > 255 ? 255 : acu_pct(w.impact, dmg));
+        }
+        if (p8[ACR_GEN1_SLOT_BACK_R] != 255 && demo_part_weapon(import_dir, "back", p8[ACR_GEN1_SLOT_BACK_R], &w, &look) &&
+            w.kind != ACR_GEN1_BLADE) {
+            n.a_back = w.kind == ACR_GEN1_MISSILE ? ACR_GEN1_OWPN_MISSILE : ACR_GEN1_OWPN_CANNON;
+            n.a_back_attack = acu_pct(w.attack, dmg);
+            n.a_back_impact = (uint8_t)(acu_pct(w.impact, dmg) > 255 ? 255 : acu_pct(w.impact, dmg));
+        }
+        const int32_t walk = acr_gen1_walk_pace(&d.def) / 64, boost = d.def.motion.boost_max / 64;
+        n.a_walk = (uint8_t)(walk < 12 ? 12 : walk > 60 ? 60 : walk);
+        n.a_boost = (uint8_t)(boost < n.a_walk ? n.a_walk : boost > ACR_GEN1_AXIS_STEP_MAX ? ACR_GEN1_AXIS_STEP_MAX : boost);
+        const int ui = acr_gen1_battle_add_unit(b, &n);
+        if (ui < 0) continue;
+        acr_gen1_unit_set_acu(b, ui);
+        SDL_Log("mission %s: ac_unit %s / %s (placement %d): %s, group %d, AP %d (build %d), hand %d (%d, impact %d), "
+                "back %d (%d, impact %d), walk %d boost %d", g_custom.id, g_custom.acu[a].ac, g_custom.acu[a].pilot, n.record,
+                acr_gen1_acu_tactic_name(n.a_tactic), n.a_group, n.ap, d.ap, n.a_hand, n.a_hand_attack, n.a_hand_impact,
+                n.a_back, n.a_back_attack, n.a_back_impact, n.a_walk, n.a_boost);
+        ++joined;
+    }
+    if (joined) SDL_Log("mission %s: %d AC unit(s)", g_custom.id, joined);
+}
+
+/* The AC animation for what an AC unit is doing (a boost pose the set
+ * lacks: its walk that way). */
+static int acu_anim(const demo_model *m, uint8_t pose) {
+    static const uint8_t k_anim[] = {
+        [ACR_GEN1_ACU_POSE_STAND] = ACR_GEN1_ANIM_IDLE,          [ACR_GEN1_ACU_POSE_WALK_FWD] = ACR_GEN1_ANIM_WALK,
+        [ACR_GEN1_ACU_POSE_WALK_BACK] = ACR_GEN1_ANIM_BACK,      [ACR_GEN1_ACU_POSE_WALK_LEFT] = ACR_GEN1_ANIM_STRAFE_L,
+        [ACR_GEN1_ACU_POSE_WALK_RIGHT] = ACR_GEN1_ANIM_STRAFE_R, [ACR_GEN1_ACU_POSE_BOOST_FWD] = ACR_GEN1_SHOW_BOOST_FWD,
+        [ACR_GEN1_ACU_POSE_BOOST_BACK] = ACR_GEN1_SHOW_BOOST_BACK, [ACR_GEN1_ACU_POSE_BOOST_LEFT] = ACR_GEN1_SHOW_BOOST_LEFT,
+        [ACR_GEN1_ACU_POSE_BOOST_RIGHT] = ACR_GEN1_SHOW_BOOST_RIGHT, [ACR_GEN1_ACU_POSE_AIR] = ACR_GEN1_SHOW_AIR,
+    };
+    int an = pose < sizeof k_anim ? k_anim[pose] : 0;
+    if (!m->anims.anim[an].frames && pose >= ACR_GEN1_ACU_POSE_BOOST_FWD && pose <= ACR_GEN1_ACU_POSE_BOOST_RIGHT)
+        an = k_anim[pose - 4];
+    if (!m->anims.anim[an].frames && pose == ACR_GEN1_ACU_POSE_AIR) an = ACR_GEN1_ANIM_JUMP;
+    return m->anims.anim[an].frames ? an : 0;
+}
+
+static void draw_acus(const acr_gen1_battle *b, float tick, const acr_lighting *light) {
+    const float frac = tick - floorf(tick);
+    for (int ui = 0; b && ui < b->units; ++ui) {
+        const acr_gen1_unit *un = &b->unit[ui];
+        if (!un->acu || un->acu > ACR_GEN1_CUSTOM_ACUS || un->down || !un->active) continue;
+        const demo_model *m = &g_acu_model[un->acu - 1];
+        if (!m->ok) continue;
+        const int an = acu_anim(m, un->a_pose);
+        const int loop = un->a_pose != ACR_GEN1_ACU_POSE_AIR;
+        acr_pose pose;
+        acr_pose_play_smooth(&m->skel, &m->anims, an, loop ? loop_tick(&m->anims, an, (float)un->anim_frame + frac)
+                                                           : (float)un->anim_frame + frac, loop, &pose);
+        const float x = ((float)un->px + (float)(un->x - un->px) * frac) / 64.0f;
+        const float y = -((float)un->py + (float)(un->y - un->py) * frac) / 64.0f;
+        const float z = ((float)un->pz + (float)(un->z - un->pz) * frac) / 64.0f;
+        demo_model_draw_pose(m, &pose, x, y, z, (float)un->yaw * (6.2831853f / 4096.0f), ACR_GEN1_MODEL_SCALE, light);
+    }
+}
+
 static void join_added(const char *import_dir, acr_gen1_battle *b, const acr_gen1_stage *stage) {
     join_added_from(import_dir, b, stage, 0);
     join_added_from(import_dir, b, stage, 1);
     join_unit_lines(import_dir, b, stage);
+    join_acu_lines(import_dir, b, stage);
 }
 
 void demo_units_draw_added(const acr_gen1_battle *b, float tick, const acr_lighting *light) {
@@ -859,6 +1017,7 @@ void demo_units_draw_added(const acr_gen1_battle *b, float tick, const acr_light
     if (g_added2.objects) demo_units_draw(&g_added2, b, tick, light);
     for (int i = 0; i < UNIT_SOURCES; ++i)
         if (g_usrc[i].map >= 0 && g_usrc[i].objects) demo_units_draw(&g_usrc[i], b, tick, light);
+    draw_acus(b, tick, light);
 }
 
 int demo_units_join(demo_units *u, const char *import_dir, int map, acr_gen1_battle *b, const acr_gen1_stage *stage) {
