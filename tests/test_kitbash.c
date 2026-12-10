@@ -150,6 +150,30 @@ int main(int argc, char **argv) {
     static const char missing[] = "id = 171\nname = \"y\"\ncopy = [99, 0, 0, 0, 0, 0, 0, 0]\ndrop = [0, 0, 0, 0]\n";
     CHECK(acr_kitbash_build(missing, sizeof missing - 1, stages, err, sizeof err) == -1);
 
+    /* a player mission file's own map (kit_ lines): its recipe, built once
+     * into a player stage, then left alone until the lines change */
+    {
+        static const char mission[] =
+            "name = \"Mine\"\nmap = 190\n"
+            "kit_name = \"My Yard\"\n"
+            "kit_copy = [101, -1250, -1250, 3750, 1250, 1250, 10000, 2]\n"
+            "  kit_drop = [0, 0, -2500, 0]\n"
+            "kit_id = 5\nunit = [\"16:2\", 0, 0, 0, 0]\n";
+        static char r[4096];
+        const size_t n = acr_kitbash_player_recipe(mission, sizeof mission - 1, 195, r, sizeof r);
+        CHECK(n > 0 && !strncmp(r, "id = 195\nversion = ", 19));
+        CHECK(strstr(r, "\nname = \"My Yard\"\ncopy = [101,") && strstr(r, "\ndrop = [0, 0, -2500, 0]\n"));
+        CHECK(!strstr(r, "unit") && !strstr(r, "id = 5") && !strstr(r, "Player map"));
+        CHECK(acr_kitbash_player_recipe("name = \"x\"\n", 11, 195, r, sizeof r) == 0);
+        CHECK(acr_kitbash_player_build(mission, sizeof mission - 1, 195, stages, err, sizeof err) == 1);
+        CHECK(acr_kitbash_player_build(mission, sizeof mission - 1, 195, stages, err, sizeof err) == 2);   /* already built */
+        static char changed[sizeof mission + 8];
+        memcpy(changed, mission, sizeof mission);
+        changed[strstr(changed, "10000") - changed] = '2';   /* moved: built again */
+        CHECK(acr_kitbash_player_build(changed, sizeof mission - 1, 195, stages, err, sizeof err) == 1);
+        CHECK(acr_kitbash_player_build("name = \"x\"\n", 11, 195, stages, err, sizeof err) == -2);
+    }
+
     if (!fails) printf("kitbash: ok\n");
     return fails ? 1 : 0;
 }

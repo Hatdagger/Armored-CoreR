@@ -421,8 +421,8 @@ static int parse_recipe(const char *text, size_t len, recipe *r, char *err, size
         }
         p = e < end ? e + 1 : end;
     }
-    if (r->id < ACR_KITBASH_FIRST || r->id > ACR_KITBASH_LAST || !r->ops || !r->has_drop) {
-        set_err(err, err_size, "recipe needs an id 170-189, a drop and at least one copy / fill / tile:", r->name);
+    if (r->id < ACR_KITBASH_FIRST || r->id > ACR_KITBASH_PLAYER_LAST || !r->ops || !r->has_drop) {
+        set_err(err, err_size, "recipe needs an id 170-209, a drop and at least one copy / fill / tile:", r->name);
         return 0;
     }
     return 1;
@@ -853,4 +853,62 @@ int acr_kitbash_build_all(const char *stages_dir, int force, int *failed, char *
         else if (got == 0 && failed) ++*failed;
     }
     return built;
+}
+
+/* ---- player maps (mission files' kit_ lines) ---- */
+
+size_t acr_kitbash_player_recipe(const char *mission, size_t len, int id, char *out, size_t cap) {
+    if (!cap) return 0;
+    const char *end = mission + len;
+    size_t o = 0, body = 0;
+    uint32_t h = 2166136261u;
+    /* the kit_ lines first (hashed), the id and version go before them */
+    char *lines = malloc(cap);
+    if (!lines) return 0;
+    int named = 0;
+    for (const char *p = mission; p < end; ) {
+        const char *e = memchr(p, '\n', (size_t)(end - p));
+        if (!e) e = end;
+        const char *q = p;
+        while (q < e && (*q == ' ' || *q == '\t')) ++q;
+        if (e - q > 4 && !strncmp(q, "kit_", 4)) {
+            q += 4;
+            size_t n = (size_t)(e - q);
+            while (n && (q[n - 1] == '\r' || q[n - 1] == ' ')) --n;
+            if (!strncmp(q, "id", 2) || !strncmp(q, "version", 7)) { p = e < end ? e + 1 : end; continue; }   /* ours */
+            if (!strncmp(q, "name", 4)) named = 1;
+            if (body + n + 2 > cap) { free(lines); return 0; }
+            memcpy(lines + body, q, n);
+            lines[body + n] = '\n';
+            for (size_t k = 0; k < n; ++k) h = (h ^ (unsigned char)q[k]) * 16777619u;
+            body += n + 1;
+        }
+        p = e < end ? e + 1 : end;
+    }
+    if (!body) { free(lines); out[0] = 0; return 0; }
+    const int head = snprintf(out, cap, "id = %d\nversion = %u\n%s", id, (unsigned)(h % 1000000000u),
+                              named ? "" : "name = \"Player map\"\n");
+    if (head < 0 || (size_t)head + body + 1 > cap) { free(lines); return 0; }
+    o = (size_t)head;
+    memcpy(out + o, lines, body);
+    o += body;
+    out[o] = 0;
+    free(lines);
+    return o;
+}
+
+int acr_kitbash_player_build(const char *mission, size_t len, int id, const char *stages_dir, char *err, size_t err_size) {
+    static char text[65536];
+    const size_t n = acr_kitbash_player_recipe(mission, len, id, text, sizeof text);
+    if (!n) { set_err(err, err_size, "no kit_ lines", ""); return -2; }
+    static recipe r;
+    if (!parse_recipe(text, n, &r, err, err_size)) return 0;
+    char path[KB_PATH], want[48];
+    snprintf(path, sizeof path, "%s/%02d/stage.toml", stages_dir, id);
+    snprintf(want, sizeof want, "kitbash = \"k%d v%d\"", r.id, r.version);
+    char *have = read_text(path, NULL);
+    const int fresh = have && strstr(have, want);
+    free(have);
+    if (fresh) return 2;
+    return acr_kitbash_build(text, n, stages_dir, err, err_size);
 }
