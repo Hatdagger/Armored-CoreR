@@ -8,6 +8,8 @@ A tiny web service on Cloudflare's free plan, the same kind as Carnage Heart ReC
 - **Shared builds.** GARAGE > ASSEMBLY > BUILDS: UPLOAD gives a short code (like `K7QX-M2PD`); anyone can IMPORT
   the build with it. Re-uploading the same build replaces the older copy (same player + same build id).
   The owner can list the newest uploads for the Community Arena (step 7).
+- **Shared missions.** The mission builder's SHARE gives a code the same way; the game's MY MISSIONS folder fetches it
+  (`/v1/missions`, docs/missions/SHARING.md). Missions never appear in the Community Arena.
 
 **It never carries a match.** Fights still go straight from one player's PC to the other's (peer to peer), so
 the relay adds no lag and sees no game data. Builds hold part numbers, colours and names only, never disc data.

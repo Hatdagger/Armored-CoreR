@@ -39,6 +39,8 @@ player who plays it needs the same discs in their own import.
 - **SAVE** (Ctrl+S): checked as the game will read it, then written as `<name>.toml`. Saving again writes the same
   file. **NEW** starts over. **OPEN** opens the next file in the folder that the builder can edit, meaning one made
   of `unit` lines and `start_at` (hand-made files with squads, waves or `add` lines are skipped: use a text editor).
+- **SHARE**: saves, then sends the file to the relay and shows its code (also copied). Anyone types the code in the
+  game under MISSION SELECT > MY MISSIONS > X. Sharing the same file again keeps the code. See [SHARING.md](SHARING.md).
 
 ## Your own map (MAP mode)
 
@@ -115,11 +117,10 @@ a floor.
 ## Code
 
 `tools/mission_builder/main.c` (one file; the map pieces call `acr_kitbash_build`), with the game's `demo_stage.c` (the map drawn as in a fight),
-`pref_path.c` (the game's folder), `acr_gen1` (roster, mission file reading for the check) and the renderer.
+`pref_path.c` (the game's folder), `net_relay.c` (SHARE), `acr_gen1` (roster, mission file reading for the check) and the renderer.
 CMake target `acr-mission-builder` (not Android). Packed by `.github/workflows/build.yml` Collect.
 
 ## Next
 
-- Sharing by code through the relay.
 - Triggers: waves, areas, keys and doors (stage 4). Also allies, defend, targets, AC units and groups.
 - Unit models drawn on the map instead of markers, a tilted view, and heights for flyers.

@@ -4117,6 +4117,7 @@ int main(int argc, char **argv) {
             }
             if (mode == MODE_MISSIONS) {   /* the MISSIONS screens take all other input */
                 garage_action ga = GA_NONE;
+                if (e.type == SDL_EVENT_KEY_DOWN && !pgate.open && missions_key((int)e.key.scancode)) continue;   /* typing a share code */
                 if (e.type == SDL_EVENT_KEY_DOWN) ga = key_action(e.key.scancode);
                 if (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) ga = button_action(e.gbutton.button);
                 if (pgate.open) {
