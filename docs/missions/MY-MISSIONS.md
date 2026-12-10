@@ -67,7 +67,6 @@ A file that can't be flown is left out of the list. The reason goes in the log, 
 
 ## Next stages
 
-2. The builder app (Windows): a top-down view of an imported map, placing units from the roster, the start point,
-   saving to this folder.
+2. The builder app (Windows): built 2026-12-10, see [BUILDER.md](BUILDER.md).
 3. Sharing by code through the relay, as builds are shared.
 4. Triggers (areas, keys and doors), briefing editing.
