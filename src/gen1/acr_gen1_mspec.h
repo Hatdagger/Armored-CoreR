@@ -313,6 +313,10 @@ typedef struct acr_gen1_mspec {
      * rules that are ours and not the disc's switch on with it (flyers kept
      * above the ground, acr_gen1_battle.c ours_above_ground). */
     uint8_t  ours;
+    /* Our mission files: every unit plays our own enemy AI
+     * (acr_gen1_unit_set_ours) unless the file says ai = "disc" (then
+     * the disc's kinds, as before 2026-12-09). */
+    uint8_t  ours_ai;
     /* Our mission files: placements (bit n) on the player's side (team 0;
      * `allies`), and placements held back until an event spawns them
      * (`later` and the waves; they are not made at their section). */

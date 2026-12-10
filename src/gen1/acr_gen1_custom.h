@@ -26,6 +26,7 @@
 #define ACR_GEN1_CUSTOM_TARGETS 60
 #define ACR_GEN1_CUSTOM_ADDS    14   /* placements 50-63: the mission's placement bit masks are 64 wide */
 #define ACR_GEN1_CUSTOM_ADD_FIRST 50   /* added units are placements 50, 51, ... */
+#define ACR_GEN1_CUSTOM_UNIT_TYPE 200   /* `unit` lines: a type no disc kind rule names (our enemy AI plays them) */
 #define ACR_GEN1_CUSTOM_ADD_TYPE  100  /* ... of object type 100 + their own map's type */
 #define ACR_GEN1_CUSTOM_ADD_TYPE2 120  /* ... or 120 + it, borrowed from add_from2 (`add2`) */
 #define ACR_GEN1_CUSTOM_WAVES     4
@@ -58,7 +59,13 @@ typedef struct acr_gen1_custom {
      * of type 100 + their own type, so they don't clash with this map's. */
     int16_t  add_from;                      /* -1 none */
     uint8_t  adds;
-    struct { uint8_t record, src; int32_t x, y, z; uint16_t facing; int32_t ap; } add[ACR_GEN1_CUSTOM_ADDS];   /* ap: 6th number, 0 = its own */
+    struct { uint8_t record, src; int32_t x, y, z; uint16_t facing; int32_t ap; uint8_t umap, utype; } add[ACR_GEN1_CUSTOM_ADDS];   /* ap: 6th number, 0 = its own */
+    /* `unit = ["50:3", x, y, z, facing, ap]` lines (src 2; 2026-12-09): a
+     * unit of the roster (acr_gen1_roster.h) by the map and object type its
+     * disc places it with, any disc's (Master of Arena 0-19, Phantasma 50-66,
+     * Armored Core 101-160): its model, AP and attack are its first
+     * placement of that type there. They share the 14 places with `add`
+     * and play our own enemy AI (they have no disc kind here). */
     /* A second map to borrow from (`add_from2`, `add2 = [...]` lines, src 1):
      * its units join as type 120 + their type. The 14 places are shared. */
     int16_t  add_from2;                     /* -1 none */
@@ -118,6 +125,9 @@ typedef struct acr_gen1_custom {
     uint8_t  squad_ap, squad_damage;         /* `squad_ap` / `squad_damage`: percent of the build's AP and attack (default 100) */
     uint8_t  squad;
     acr_gen1_custom_member member[ACR_GEN1_MISSION_SQUAD];
+    /* `ai = "disc"`: the units play their disc's own kinds (as before
+     * 2026-12-09), not our enemy AI; `unit` lines then stand still. */
+    uint8_t  disc_ai;
     uint8_t  pages;
     char     page[ACR_GEN1_MISSION_PAGES][ACR_GEN1_MISSION_TEXT];
 } acr_gen1_custom;

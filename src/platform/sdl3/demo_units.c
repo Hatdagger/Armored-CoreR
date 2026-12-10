@@ -4,6 +4,7 @@
 #include "acr_gen1_stage.h"
 #include "acr_gen1_eac.h"
 #include "acr_gen1_custom.h"
+#include "acr_gen1_roster.h"
 #include "demo_data.h"
 
 #include <SDL3/SDL.h>
@@ -302,6 +303,10 @@ static int state_anim(const demo_unit_model *m, const acr_gen1_unit *un) {
      * ACG1PLUS enemy-ac.md 5). Until 2026-12-09 only MTs were animated here
      * and these slid around stiff (owner: "MT's in compound sweep lack
      * animations"). */
+    /* Our enemy AI: the walk it picked from the unit's own animations
+     * (acr_gen1_battle.c ours_pick_anims), at the frame it is on. */
+    if (un && un->brain == ACR_GEN1_BRAIN_OURS)
+        return un->anim < ACR_ANIM_MAX && m->anims.anim[un->anim].frames ? un->anim : 0;
     if (un && un->brain == ACR_GEN1_BRAIN_EAC)
         return un->anim < ACR_ANIM_MAX && m->anims.anim[un->anim].frames ? un->anim : 0;
     if (!un || un->brain != ACR_GEN1_BRAIN_MT || un->state > 10) return 0;
@@ -315,7 +320,8 @@ static void draw_object(const demo_unit_model *m, const demo_unit_object *o, con
     const int an = state_anim(m, un);
     /* walking by its motion set: the frame the battle is on, so the feet
      * match the ground it covers */
-    const float at_tick = un && (un->motion || un->brain == ACR_GEN1_BRAIN_EAC) && un->anim == an && an
+    const float at_tick = un && (un->motion || un->brain == ACR_GEN1_BRAIN_EAC || un->brain == ACR_GEN1_BRAIN_OURS) &&
+                                  un->anim == an && an
                               ? loop_tick(&m->anims, an, (float)un->anim_frame + (tick - floorf(tick)))
                               : loop_tick(&m->anims, an, tick);
     acr_pose_play_smooth(&m->skel, &m->anims, an, at_tick, 1, &pose);
@@ -462,6 +468,8 @@ static int foe_scale(int v, int pct) {
 /* The mission file being flown (acr_gen1_custom.h), if any. */
 static acr_gen1_custom g_custom;
 static int g_custom_on;
+/* One of our mission files is flown with our enemy AI (not ai = "disc"). */
+static int spec_ours_ai(void) { return g_custom_on && !g_custom.disc_ai; }
 
 static int join_object(demo_units *u, demo_unit_object *o, int map, int motion_map, const char *import_dir,
                        acr_gen1_battle *b, const acr_gen1_stage *stage, int *dormant, const acr_gen1_mspec *spec) {
@@ -487,7 +495,11 @@ static int join_object(demo_units *u, demo_unit_object *o, int map, int motion_m
     n.wait = (uint8_t)(map >= 0 ? acr_gen1_mission_wait_flags(map, o->record, (unsigned)o->flags) : ACR_GEN1_WAIT_NONE);
     int anims = 0;
     for (int k = 0; m && k < ACR_ANIM_MAX; ++k) anims += m->anims.anim[k].frames > 0;
-    const int walker = anims >= 10 && skind != ACR_GEN1_KIND_HELI && skind != ACR_GEN1_KIND_FLYER_INDOOR;   /* an MT walks; turrets, aircraft and drones stay where placed */
+    /* Our enemy AI's roster (acr_gen1_roster.h): flyers it plays don't need a floor */
+    const acr_gen1_roster_row *ro = o->handler > 0 ? acr_gen1_roster_find(motion_map, o->handler) : NULL;
+    const int ro_air = ro && (ro->cls == ACR_GEN1_OURS_FLYER || ro->cls == ACR_GEN1_OURS_HOVER || ro->cls == ACR_GEN1_OURS_TURRET);
+    const int walker = anims >= 10 && skind != ACR_GEN1_KIND_HELI && skind != ACR_GEN1_KIND_FLYER_INDOOR &&
+                       !(ro_air && spec_ours_ai());   /* an MT walks; turrets, aircraft and drones stay where placed */
     if (stage && !n.wait && walker) {   /* standing on something? (map 6's big MT waits under the sea for its script) */
         const int32_t pos[3] = { x, y, z };
         int32_t fy = 0;
@@ -516,9 +528,14 @@ static int join_object(demo_units *u, demo_unit_object *o, int map, int motion_m
         n.impact = (uint8_t)foe_scale(n.impact, spec->foe_impact);
         n.impact2 = (uint8_t)foe_scale(n.impact2, spec->foe_impact);
     }
-    /* MTs walk by their motion set; an enemy AC times its crouch by it (acr_gen1_battle.c, enemy-ac). */
-    if ((n.brain == ACR_GEN1_BRAIN_MT || skind == ACR_GEN1_KIND_ENEMY_AC) && o->handler > 0)
+    /* MTs walk by their motion set; an enemy AC times its crouch by it (acr_gen1_battle.c, enemy-ac);
+     * our enemy AI picks every unit's walks from it (acr_gen1_battle.c ours_pick_anims). */
+    if ((n.brain == ACR_GEN1_BRAIN_MT || skind == ACR_GEN1_KIND_ENEMY_AC || spec_ours_ai()) && o->handler > 0)
         n.motion = unit_motion(u, import_dir, motion_map, o->handler);
+    /* its roster row (our enemy AI): the map and type its disc placed it with */
+    n.src_map = (uint8_t)(motion_map >= 0 && motion_map < 256 ? motion_map : 0);
+    n.src_type = (uint8_t)(o->handler > 0 && o->handler < 256 ? o->handler : 0);
+    n.anims = (uint8_t)(anims > 255 ? 255 : anims);
     o->unit = acr_gen1_battle_add_unit(b, &n);
     return o->unit;
 }
@@ -760,14 +777,88 @@ static void join_added_from(const char *import_dir, acr_gen1_battle *b, const ac
     SDL_Log("mission %s: %d unit(s) added from map %02d, %d left out (not on a floor)", g_custom.id, joined, from, dormant);
 }
 
+/* Our mission files' `unit = ["50:3", x, y, z, facing, ap]` lines (src 2):
+ * a roster unit by the map and type its disc places it with, any disc's.
+ * Its model, box, AP and attack are that map's first placement of that type;
+ * a walker is put on the floor under the given spot (from 3,000 above). Up to
+ * UNIT_SOURCES different maps a mission. */
+#define UNIT_SOURCES 4
+static demo_units g_usrc[UNIT_SOURCES] = { { .map = -1 }, { .map = -1 }, { .map = -1 }, { .map = -1 } };
+static demo_unit_object g_usrc_obj[UNIT_SOURCES][DEMO_UNIT_OBJECTS];
+static int g_usrc_n[UNIT_SOURCES];
+
+static void join_unit_lines(const char *import_dir, acr_gen1_battle *b, const acr_gen1_stage *stage) {
+    int maps[UNIT_SOURCES], nmaps = 0;
+    for (int k = 0; k < g_custom.adds; ++k) {
+        if (g_custom.add[k].src != 2) continue;
+        int have = 0;
+        for (int i = 0; i < nmaps; ++i) have |= maps[i] == g_custom.add[k].umap;
+        if (!have && nmaps < UNIT_SOURCES) maps[nmaps++] = g_custom.add[k].umap;
+        else if (!have) SDL_Log("mission %s: units from more than %d maps; map %d's left out", g_custom.id, UNIT_SOURCES,
+                                g_custom.add[k].umap);
+    }
+    for (int i = 0; i < nmaps; ++i) {
+        demo_units *u = &g_usrc[i];
+        const int from = maps[i];
+        if (u->map != DEMO_UNITS_BORROWED + from || u->mirror != acr_gen1_world_mirror) {
+            demo_units_free(u);
+            demo_units_load(import_dir, from, u);
+            u->map = DEMO_UNITS_BORROWED + from;
+            g_usrc_n[i] = u->objects;
+            SDL_memcpy(g_usrc_obj[i], u->object, sizeof(demo_unit_object) * (size_t)u->objects);
+        }
+        int joined = 0, dormant = 0;
+        u->objects = 0;
+        for (int k = 0; k < g_custom.adds && u->objects < DEMO_UNIT_OBJECTS; ++k) {
+            if (g_custom.add[k].src != 2 || g_custom.add[k].umap != from) continue;
+            const demo_unit_object *from_o = NULL;
+            for (int j = 0; j < g_usrc_n[i] && !from_o; ++j)
+                if (g_usrc_obj[i][j].handler == g_custom.add[k].utype && g_usrc_obj[i][j].model >= 0 && g_usrc_obj[i][j].ap > 0)
+                    from_o = &g_usrc_obj[i][j];
+            if (!from_o) {
+                SDL_Log("mission %s: unit %d:%d not in the import (re-import that disc)", g_custom.id, from,
+                        g_custom.add[k].utype);
+                continue;
+            }
+            demo_unit_object *o = &u->object[u->objects++];
+            *o = *from_o;
+            int32_t gy = g_custom.add[k].y;
+            const acr_gen1_roster_row *ro = acr_gen1_roster_find(from, g_custom.add[k].utype);
+            const int air = ro && (ro->cls == ACR_GEN1_OURS_FLYER || ro->cls == ACR_GEN1_OURS_HOVER);
+            if (stage && !air) {   /* on the floor under the spot */
+                const int32_t pos[3] = { ACR_FX(g_custom.add[k].x), gy - 3000, g_custom.add[k].z };
+                int32_t fy = 0;
+                if (acr_gen1_stage_floor_probe(stage, pos, ACR_GEN1_STAGE_PROBE_HALF, 0, ACR_GEN1_STAGE_AC_MASK, &fy)) gy = fy;
+            }
+            o->pos[0] = (float)ACR_FX(g_custom.add[k].x);
+            o->pos[1] = -(float)gy;
+            o->pos[2] = (float)g_custom.add[k].z;
+            o->yaw = (float)ACR_FYAW(g_custom.add[k].facing) * (6.2831853f / 4096.0f);
+            o->flags = 0;
+            o->record = ACR_GEN1_CUSTOM_ADD_FIRST + k;
+            const int ui = join_object(u, o, -1, from, import_dir, b, stage, &dormant, NULL);
+            if (ui < 0) continue;
+            b->unit[ui].record = (uint8_t)(ACR_GEN1_CUSTOM_ADD_FIRST + k);
+            b->unit[ui].type = ACR_GEN1_CUSTOM_UNIT_TYPE;   /* no disc kind: our enemy AI plays it */
+            if (g_custom.add[k].ap > 0) b->unit[ui].ap = b->unit[ui].ap_max = g_custom.add[k].ap;
+            ++joined;
+        }
+        u->drawn = u->objects;
+        SDL_Log("mission %s: %d unit(s) of map %d, %d left out (not on a floor)", g_custom.id, joined, from, dormant);
+    }
+}
+
 static void join_added(const char *import_dir, acr_gen1_battle *b, const acr_gen1_stage *stage) {
     join_added_from(import_dir, b, stage, 0);
     join_added_from(import_dir, b, stage, 1);
+    join_unit_lines(import_dir, b, stage);
 }
 
 void demo_units_draw_added(const acr_gen1_battle *b, float tick, const acr_lighting *light) {
     if (g_added.objects) demo_units_draw(&g_added, b, tick, light);
     if (g_added2.objects) demo_units_draw(&g_added2, b, tick, light);
+    for (int i = 0; i < UNIT_SOURCES; ++i)
+        if (g_usrc[i].map >= 0 && g_usrc[i].objects) demo_units_draw(&g_usrc[i], b, tick, light);
 }
 
 int demo_units_join(demo_units *u, const char *import_dir, int map, acr_gen1_battle *b, const acr_gen1_stage *stage) {
@@ -775,6 +866,7 @@ int demo_units_join(demo_units *u, const char *import_dir, int map, acr_gen1_bat
     SDL_memset(b->unit, 0, sizeof b->unit);
     for (int i = 0; i < u->objects; ++i) u->object[i].unit = -1, u->object[i].left_out = u->object[i].wrecked = 0;
     g_added.objects = g_added2.objects = 0;   /* our own missions' extras: none until they join below */
+    for (int i = 0; i < UNIT_SOURCES; ++i) g_usrc[i].objects = 0;
     fx_set_wreck_points(NULL, 0);
     acr_gen1_mission_start(b, -1);
     if (!acr_gen1_mission_map_ok(map)) return 0;
