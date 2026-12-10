@@ -456,6 +456,10 @@ if(ACR_BUILD_GAME)
         target_compile_definitions(acr-mission-builder PRIVATE "ACR_RELAY_URL=\"${ACR_RELAY_URL}\"")
         target_include_directories(acr-mission-builder PRIVATE src/platform/sdl3 src/gen1)
         target_link_libraries(acr-mission-builder PRIVATE acr_import_lib acr_gen1 acr_model acr_light acr_render_gl acr_core ${ACR_SDL_TARGET})
+        # the sample missions next to it (copied into MY MISSIONS once, docs/missions/examples)
+        add_custom_command(TARGET acr-mission-builder POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_SOURCE_DIR}/docs/missions/examples
+                    $<TARGET_FILE_DIR:acr-mission-builder>/mission-examples)
         if(NOT MSVC)
             target_link_libraries(acr-mission-builder PRIVATE m)
         endif()

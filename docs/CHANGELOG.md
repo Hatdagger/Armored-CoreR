@@ -16,10 +16,19 @@ builder, making sure it works right and is fully featured for the community to s
 - Builder: DOOR tool (key 6): click a door to lock / unlock it, click the ground for a key; a key placed while a
   door is locked adds "WHEN KEY PICKED UP, THEN OPEN DOORS". Doors the disc locks are marked DISC LOCK.
 - Tests: `test_gen1_gimmick` (own lock, partners, unlock then it opens), `test_gen1_missions` (key / lock / open lines).
+- Sample mission (owner: "Can you give me a sample map using the builder so I have a template for reference?"):
+  `docs/missions/examples/sample-plant-lockdown.toml` + README (how each part was made), packed as
+  `mission-examples/` next to the builder (build.yml Collect, CMake post-build) and copied into MY MISSIONS once
+  (`copy_examples`, names kept in `builder-examples.txt`).
+- Builder fixes found making it: on maps with a roof over the start (map 2's halls) clicks landed on the roof,
+  1,250 over the floor; the view now starts cut under the roof over your start and clicks start at the cut. The cut
+  can go below 0 (levels under the ground). Doors list only pieces that move (map 2's still "message" pieces were
+  shown as doors). Script command `look X Z`.
 
 **Checked.** ctest 55/55. Headless builder on map 2: locked door 88, dropped a key (trigger added), saved, NEW,
 OPEN, saved: the same file. Headless game: the key showed floating ahead of the start; with it at the start the radio
-said "Key picked up." then "Door unlocked.".
+said "Key picked up." then "Door unlocked.". The sample: 10 units all on a floor, walking into the locked west bay
+door said "Locked. Find the key.", starting at the key: "Key picked up.", "Door unlocked.", the drones' line.
 
 **Way back.** `git revert <this PR's merge commit>`. Files with `key` / `lock` lines still load (unknown keys are
 skipped); their `"key"` / `"open"` triggers then fail to load, so remove those lines.

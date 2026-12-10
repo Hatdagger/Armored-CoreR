@@ -62,7 +62,11 @@ player who plays it needs the same discs in their own import.
 - **DROP IN**: you start high above your start and fall in (`intro = "drop"`; no drop ship is drawn yet).
 - **Undo / redo**: Ctrl+Z / Ctrl+Y (or Ctrl+Shift+Z), 64 steps, for every change: units, roles, start, areas,
   name, numbers and map pieces. A drag is one step. MAP mode's UNDO button is the same undo.
-- View: right or middle drag pans, WASD or the arrow keys pan, the wheel zooms.
+- View: right or middle drag pans, WASD or the arrow keys pan, the wheel zooms. `,` / `.` lower / raise the view cut
+  (what is above it isn't drawn or clicked): on maps with a roof over your start it starts just under that roof
+  (2026-12-10: before, map 2's units went on its hall roof). Lower it to reach a level further down.
+- **Sample**: SAMPLE PLANT LOCKDOWN comes with the builder (put in MY MISSIONS the first time it starts; OPEN it).
+  It uses every part: see [examples/README.md](examples/README.md).
 - **NAME**, **BRIEFING**: click and type. Enter or Esc finishes. The briefing becomes page 1. Page 2 is the usual
   summary (map, enemy count, objective, time limit).
 - **TIME** (`-` `+`: 30 s steps, down to none), **REWARD** (1,000 C steps). WIN shows "destroy all" or "targets".
@@ -136,7 +140,7 @@ the discs), `start_at` in the engine's axes, as the game reads each (`demo_units
 `ACR_BUILDER_SCRIPT` runs commands and exits, separated by `;`: `map N`, `unit M:T` (pick it in the list),
 `click X Y` (HUD units, 480 high), `tool unit|start|pick`, `mode map|mission`, `view src|yours`, `source N`,
 `drag X0 Y0 X1 Y1`, `rturn`, `undo`, `tool trig|door`, `trig new|pick N|when N|do N|secs N|after N|unit N|key N|door N|text ...`,
-`lock AREA` (the door with that game area), `key X Y Z`, `cut N`, `mouse X Y`, `heights TOP LOW` (the picked area; 99999 = any), `turn N` (4096 a turn), `zoom F`, `name ...`,
+`lock AREA` (the door with that game area), `key X Y Z`, `look X Z` (the view's middle), `cut N`, `mouse X Y`, `heights TOP LOW` (the picked area; 99999 = any), `turn N` (4096 a turn), `zoom F`, `name ...`,
 `brief ...`, `save`, `open`, `new`, `shot file.bmp`. Example, as checked 2026-12-10 on the MoA import:
 
 ```

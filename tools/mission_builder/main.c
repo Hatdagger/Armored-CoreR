@@ -138,7 +138,7 @@ static int g_drag;              /* moving the picked one with the left button */
 static int g_pan;               /* panning with the right / middle button */
 static float g_cam[3];          /* the point looked at: engine x, world y up, z */
 static float g_dist = 20000.0f; /* zoom: the view shows 2 x tan 20 degrees x this, top to bottom */
-static float g_cut[2];          /* per view (yours/mission, disc map): the cut height (world y up), 0 = above everything */
+static float g_cut[2];          /* per view (yours/mission, disc map): the cut height (world y up), 0 = above everything; below 0 for levels under the ground */
 static char g_status[160];
 static Uint64 g_status_ms;
 enum { EDIT_NONE, EDIT_NAME, EDIT_BRIEF, EDIT_SAY };
@@ -230,6 +230,14 @@ static int pick_ground(float hx, float hy, int32_t out[3]) {
         const float *m = g_inv;
         const float w = m[3] * nx + m[7] * ny + m[11] * z + m[15];
         for (int i = 0; i < 3; ++i) p[k][i] = (m[i] * nx + m[4 + i] * ny + m[8 + i] * z + m[12 + i]) / w;
+    }
+    /* the view cut under a roof: the ray starts at the cut, so a click lands
+     * on the floor drawn there, not on the roof above it (2026-12-10: units
+     * put in map 2's halls stood on their roof, 1,250 up) */
+    const float cut = g_cut[g_mode == MODE_MAP && g_view_src ? 1 : 0];
+    if (cut != 0 && p[0][1] > cut && p[1][1] < cut) {
+        const float f = (cut - p[0][1]) / (p[1][1] - p[0][1]);
+        for (int i = 0; i < 3; ++i) p[0][i] += (p[1][i] - p[0][i]) * f;
     }
     /* collision axes: y down */
     const int32_t a[3] = { (int32_t)p[0][0], (int32_t)-p[0][1], (int32_t)p[0][2] };
@@ -333,6 +341,14 @@ static void frame_stage(const demo_stage *st) {
     }
     const int v = st == &g_src ? 1 : 0;
     g_cut[v] = found >= 3 ? roof - 100.0f : 0.0f;
+    /* a roof over the player's start (map 2's halls: roof 1,250 over the
+     * floor): cut under it, so what you see and click is the start's level */
+    if (st->record0_ok) {
+        int32_t fy, cy;
+        if (acr_gen1_stage_floor(c, st->record0[0], st->record0[2], st->record0[1] - 200, &fy) &&
+            acr_gen1_stage_ceiling(c, st->record0[0], st->record0[2], fy - 300, &cy) && (float)-cy - 100.0f > (float)-fy)
+            g_cut[v] = (float)-cy - 100.0f;
+    }
 }
 
 static acr_gen1_sections g_area_pts;   /* the mission map's event points (its area boxes) */
@@ -387,6 +403,8 @@ static void load_doors(int map) {
     SDL_free(t);
 }
 /* The `lock` entry that covers door d (its own area or one it moves with), or -1. */
+/* A door that moves (the map's lists also hold still pieces that only pass messages on). */
+static int door_moves(int d) { return d >= 0 && d < g_gim.doors && g_gim.door[d].speed && g_gim.door[d].distance; }
 static int lock_of(int d) {
     if (d < 0 || d >= g_gim.doors) return -1;
     for (int k = 0; k < M.locks; ++k) {
@@ -1159,7 +1177,7 @@ static int door_at(float hx, float hy) {
     float bd = 12.0f * 12.0f;
     for (int d = 0; d < g_gim.doors; ++d) {
         const float w[3] = { (float)g_gim.door[d].centre[0], (float)-g_gim.door[d].centre[1], (float)g_gim.door[d].centre[2] };
-        if (near_hud(w, hx, hy, &bd)) best = d;
+        if (door_moves(d) && near_hud(w, hx, hy, &bd)) best = d;
     }
     return best;
 }
@@ -1795,7 +1813,7 @@ static void draw(void) {
          * at the cut height: everything above it (roofs, upper levels) is
          * left out of the picture. */
         const float top = show_ok ? (float)-show->collision.lo[1] + 200.0f : 2000.0f;
-        const float cut = g_cut[src_view] > 0 ? SDL_min(g_cut[src_view], top) : top;
+        const float cut = g_cut[src_view] != 0 ? SDL_min(g_cut[src_view], top) : top;
         const float eye[3] = { g_cam[0], cut, g_cam[2] };
         const float fwd[3] = { 0.0f, -1.0f, 0.0001f }, up[3] = { 0.0f, 0.0f, 1.0f };
         const float hh = g_dist * SDL_tanf(20.0f * 3.14159265f / 180.0f), hw = hh * (float)g_vw / (float)(g_vh ? g_vh : 1);
@@ -1882,7 +1900,7 @@ static void draw(void) {
             const acr_gen1_door *dr = &g_gim.door[d];
             const float w[3] = { (float)dr->centre[0], (float)-dr->centre[1], (float)dr->centre[2] };
             float sx, sy;
-            if (!to_hud(w, &sx, &sy)) continue;
+            if (!door_moves(d) || !to_hud(w, &sx, &sy)) continue;
             const int k = lock_of(d), sel = g_sel == -40 - d;
             acr_hud_rect(sx - 4, sy - 4, 8, 8, 0, 0, 0, 170, 1);
             if (k >= 0) acr_hud_rect(sx - 4, sy - 4, 8, 8, 0xff, 0x5a, 0x4e, 255, 0);
@@ -2142,9 +2160,10 @@ static void cut_by(float by) {
     const int ok = v ? g_src_ok : g_stage_ok;
     if (!ok) return;
     const float top = (float)-st->collision.lo[1] + 200.0f, bottom = (float)-st->collision.hi[1];
-    float c = g_cut[v] > 0 ? SDL_min(g_cut[v], top) : top;
+    float c = g_cut[v] != 0 ? SDL_min(g_cut[v], top) : top;
     c += by;
     if (c >= top) c = 0;   /* above everything */
+    else if (c > -1.0f && c < 1.0f) c = -1.0f;   /* (0 means none) */
     else if (c < bottom + 200.0f) c = bottom + 200.0f;
     g_cut[v] = c;
     if (c) say("VIEW CUT AT HEIGHT %d (, AND . MOVE IT)", (int)c);
@@ -2254,6 +2273,11 @@ static void run_script(SDL_Window *w, const char *script) {
         else if (!SDL_strncmp(cmd, "brief ", 6)) SDL_strlcpy(M.brief, cmd + 6, sizeof M.brief);
         else if (!SDL_strncmp(cmd, "turn ", 5)) turn_sel(SDL_atoi(cmd + 5));
         else if (!SDL_strncmp(cmd, "zoom ", 5)) g_dist *= (float)SDL_atof(cmd + 5);
+        else if (!SDL_strncmp(cmd, "look ", 5)) {   /* the view's middle: engine x z */
+            char *e = (char *)cmd + 5;
+            g_cam[0] = (float)SDL_strtol(e, &e, 10);
+            g_cam[2] = (float)SDL_strtol(e, &e, 10);
+        }
         else if (!SDL_strncmp(cmd, "mode ", 5)) set_mode(!SDL_strcmp(cmd + 5, "map") ? MODE_MAP : MODE_MISSION);
         else if (!SDL_strncmp(cmd, "view ", 5)) set_view(!SDL_strcmp(cmd + 5, "src"));
         else if (!SDL_strncmp(cmd, "source ", 7)) { const int i = map_index(SDL_atoi(cmd + 7)); if (i >= 0) load_source(i, 1); }
@@ -2319,6 +2343,44 @@ static void run_script(SDL_Window *w, const char *script) {
     }
 }
 
+/* The sample missions packed next to the builder (mission-examples/,
+ * from docs/missions/examples) go into MY MISSIONS once each: a name in
+ * builder-examples.txt is not copied again, so a deleted sample stays
+ * deleted. */
+static void copy_examples(void) {
+    const char *base = SDL_GetBasePath();
+    char dir[1200], list_path[1200];
+    SDL_snprintf(dir, sizeof dir, "%smission-examples", base ? base : "");
+    SDL_snprintf(list_path, sizeof list_path, "%sbuilder-examples.txt", g_pref);
+    int n = 0;
+    char **names = SDL_GlobDirectory(dir, "*.toml", SDL_GLOB_CASEINSENSITIVE, &n);
+    if (!names) return;
+    size_t got = 0;
+    char *list = SDL_LoadFile(list_path, &got);
+    char add[4096] = "";
+    for (int i = 0; i < n; ++i) {
+        char line[300];
+        SDL_snprintf(line, sizeof line, "%s\n", names[i]);
+        if (list && SDL_strstr(list, line)) continue;
+        char from[1500], to[1500];
+        SDL_snprintf(from, sizeof from, "%s/%s", dir, names[i]);
+        SDL_snprintf(to, sizeof to, "%s/%s", g_missions_dir, names[i]);
+        SDL_PathInfo info;
+        size_t len = 0;
+        void *t = SDL_GetPathInfo(to, &info) ? NULL : SDL_LoadFile(from, &len);
+        if (t && SDL_SaveFile(to, t, len)) SDL_Log("builder: sample mission %s put in MY MISSIONS", names[i]);
+        SDL_free(t);
+        SDL_strlcat(add, line, sizeof add);
+    }
+    if (add[0]) {
+        char all[8192];
+        SDL_snprintf(all, sizeof all, "%s%s", list ? list : "", add);
+        SDL_SaveFile(list_path, all, SDL_strlen(all));
+    }
+    SDL_free(list);
+    SDL_free(names);
+}
+
 static void *gl_proc(const char *name) {
     SDL_FunctionPointer f = SDL_GL_GetProcAddress(name);
     void *p;
@@ -2339,6 +2401,7 @@ int main(int argc, char **argv) {
     SDL_strlcpy(g_pref, pref ? pref : "", sizeof g_pref);
     SDL_free(pref);
     SDL_CreateDirectory(g_missions_dir);
+    copy_examples();
 
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 2);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 1);
