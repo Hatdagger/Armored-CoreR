@@ -2,6 +2,38 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-10: AC units (`ac_unit`): AC builds as mission units, in groups with tactics; C34 Squad Rematch
+
+**Why.** Owner: "Let's look into stream lining the process to convert AC's into AC bodied units into single player.
+accurately depicting an AC isn't as important in a mission format ... If we can have a convincing enough AC-body
+enemy, it might be good enough. Our first test should be replacing Salvage Squad. run it as a "2nd encounter"
+rematch type mission on another field", and "I want missions where I can fight several AC groups or pairs with their
+own strategies built into the gameplay". A mission could only have 3 enemy ACs (fighters 1-3, solo only).
+
+**Now.**
+- Key `ac_unit = ["AC", "PILOT", hand, back_right, x, y, z, facing, "TACTIC", group]` (`acr_gen1_custom.{h,c}`):
+  the squad card's build as a unit, up to 10 a mission (sharing the 14 added places), in co-op too.
+- `demo_units.c join_acu_lines`: AP, weapons, walk and boost speeds from the build (`demo_load`), the build's model
+  in the card's paint, drawn in the AC animation of what it does (`draw_acus`).
+- `acr_gen1_battle.c` "AC units" (`acu_tick`, brain `ACR_GEN1_BRAIN_OURS` with `unit.acu` set): faces its target,
+  walks / ground boosts to its tactic's spot, dodges, hops walls, falls under gravity; hand bursts and back
+  missile pairs / cannon shots. Tactics BALANCED, RUSH, SNIPER, FLANK, COVER; groups share their leader's target.
+  `acr_gen1_unit_set_kind` leaves AC units to `acr_gen1_unit_set_acu`.
+- C34 Squad Rematch (`data/missions/acr/c34-squad-rematch.toml`): C2's three ACs as AC units on map 4. C2 unchanged.
+- Docs: `docs/missions/CUSTOM.md` (the key, tactics, C34 row).
+
+**Checked.** All 54 test programs pass (`test_gen1_mspec`: C34 reads, its parts, bad tactic / no card refused, a
+rusher closes from 8,400 to under 2,600 and hits, group mates share the leader's target). Headless C34 on map 4
+(MoA import): the three join (AP 15,031 each from the build's 8,455 at 50 %), drawn with the card's model and paint,
+walk, boost and hop; after ~35 s of the player's rifle M45 was at 11,325; the rusher held ~1,200 off, M45 ~3,000,
+Red Star F ~5,000 behind; all down -> "Battle over" and the report. C2 still flies its squad of 3 fighters. Seen: a
+player who stands still is pushed back by the hits (even at half impact) and out of map 4's area in about 30 s.
+Not checked: a real screen and controller, balance against C2, co-op.
+
+**Way back.** `git revert -m 1 <this PR's merge commit>`. Only the mission: delete
+`data/missions/acr/c34-squad-rematch.toml` and its lines in `tests/test_gen1_mspec.c` (count back to 32). Saves are
+not touched.
+
 ## 2026-12-10: Greyed missions say which disc they need
 
 **Why.** Owner: "there's a lot of missions greyed out still". Our missions on Armored Core's maps (C13-C25, maps

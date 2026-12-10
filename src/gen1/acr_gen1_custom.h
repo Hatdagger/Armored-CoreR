@@ -30,6 +30,8 @@
 #define ACR_GEN1_CUSTOM_ADD_TYPE  100  /* ... of object type 100 + their own map's type */
 #define ACR_GEN1_CUSTOM_ADD_TYPE2 120  /* ... or 120 + it, borrowed from add_from2 (`add2`) */
 #define ACR_GEN1_CUSTOM_WAVES     4
+#define ACR_GEN1_CUSTOM_ACUS      10   /* `ac_unit` lines (they take places among the 14 too) */
+#define ACR_GEN1_CUSTOM_ADD_ACU   3    /* add[].src of an `ac_unit` line; its umap is its acu[] index */
 #define ACR_GEN1_CUSTOM_BREAKS    16
 #define ACR_GEN1_CUSTOM_TICKS_PER_S 22   /* the mission clock's rate (MoA: 3:00 = 3,960) */
 
@@ -125,6 +127,17 @@ typedef struct acr_gen1_custom {
     uint8_t  squad_ap, squad_damage;         /* `squad_ap` / `squad_damage`: percent of the build's AP and attack (default 100) */
     uint8_t  squad;
     acr_gen1_custom_member member[ACR_GEN1_MISSION_SQUAD];
+    /* AC units (2026-12-10): `ac_unit = ["AC", "PILOT", hand, back_right, x,
+     * y, z, facing, "TACTIC", group]` is one AC of the squad card's build
+     * (squad_card / squad_paint, as `squad`), with that hand and right back
+     * weapon, played as a unit (acr_gen1_battle.c "AC units"): many can
+     * fight at once, alone or in co-op. TACTIC is BALANCED, RUSH, SNIPER,
+     * FLANK or COVER; members of one group (1-9; 0 = none) fight together.
+     * Each is placement 50 + its place among the `add` / `unit` /
+     * `ac_unit` lines, so allies / later / wave / targets can name it.
+     * squad_ap / squad_damage tone them down as the squad. */
+    uint8_t  acus;
+    struct { char ac[20], pilot[20]; uint8_t hand, back_r, tactic, group; } acu[ACR_GEN1_CUSTOM_ACUS];
     /* `ai = "disc"`: the units play their disc's own kinds (as before
      * 2026-12-09), not our enemy AI; `unit` lines then stand still. */
     uint8_t  disc_ai;
@@ -144,6 +157,8 @@ int acr_gen1_custom_spec(const acr_gen1_custom *c, const char *base, size_t base
 void acr_gen1_custom_info(const acr_gen1_custom *c, acr_gen1_mission_info *out);
 /* Its squad into a mission row (part of _info): parts by slot, paint, spots. */
 void acr_gen1_custom_squad(const acr_gen1_custom *c, acr_gen1_mission_info *out);
+/* Its `ac_unit` line a's build (the squad card with its hand and right back weapon), by slot. */
+void acr_gen1_custom_acu_parts(const acr_gen1_custom *c, int a, uint8_t parts[ACR_GEN1_SLOT_COUNT]);
 
 /* The built-in mission files: how many, and file i read (0 if it doesn't). */
 int acr_gen1_custom_count(void);
