@@ -46,7 +46,7 @@
 
 struct acr_gen1_fighter;
 
-#define ACR_GEN1_MISSIONS_MAX   64   /* P4, our own (data/missions/acr), MoA's 20, Project Phantasma's 17 */
+#define ACR_GEN1_MISSIONS_MAX   224  /* P4, our own (data/missions/acr), the player's (MY MISSIONS, up to 96), MoA's 20, Project Phantasma's 17 */
 #define ACR_GEN1_MISSION_PAGES  8
 #define ACR_GEN1_MISSION_TEXT   400   /* bytes per page (the disc's longest is under 200) */
 #define ACR_GEN1_MISSION_ID     12
@@ -61,6 +61,7 @@ typedef struct acr_gen1_mission_info {
     uint8_t  own;                       /* Armored-CoreR's own mission (not from the disc) */
     uint8_t  custom;                    /* one of our mission files (acr_gen1_custom.h): flown like a disc
                                          * mission on its map, by its own spec */
+    uint8_t  user;                      /* a player mission file (MY MISSIONS folder; acr_gen1_custom.h) */
     uint8_t  playable;                  /* the engine can run it today */
     int32_t  time_ms;                   /* own missions: the time limit; 0 none */
     uint8_t  pages, pictures;
@@ -180,7 +181,7 @@ void acr_gen1_mission_settle(acr_gen1_hangar *h, acr_gen1_mission_report *r, int
                              int32_t addition, int32_t ammo_cost, int32_t repair_cost, int32_t deduction);
 
 /* ---- record of missions played ---- */
-#define ACR_GEN1_MISSION_RECORD_MAX 48
+#define ACR_GEN1_MISSION_RECORD_MAX 224
 #define ACR_GEN1_MISSION_COUNT_CAP  999
 enum { ACR_GEN1_MISSION_DONE_BIT = 2, ACR_GEN1_MISSION_FAILED_BIT = 4 };   /* the game's T+20 bits */
 /* ACR's own bit: a Master of Arena mission won before its story was in the

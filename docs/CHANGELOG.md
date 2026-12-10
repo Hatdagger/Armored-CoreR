@@ -2,6 +2,33 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-10: MY MISSIONS: player-made mission files (mission builder, stage 1)
+
+**Why.** Owner: "Let's make a mission builder tool that anyone can use and share." The owner picked a separate
+Windows builder app next to the game, reading the player's disc import, with the missions it makes playable on
+every platform. The game first has to play mission files that aren't built into the program.
+
+**Now.**
+- Every `.toml` file in the `missions` folder of the game's folder is read at start (`missions.c load_user_missions`,
+  `acr_gen1_custom_user_add`), in the format of `docs/missions/CUSTOM.md`. Each gets the id `U-` + a hash of its
+  file name (its own `id` is replaced and may be left out). A file that doesn't read is left out, with the reason
+  in the log.
+- MAIN MENU > MISSIONS has a fifth folder, **MY MISSIONS**, listing them. With the cursor on it, the folder screen
+  shows where the files go.
+- `ACR_GEN1_MISSIONS_MAX` 64 -> 224 and `ACR_GEN1_MISSION_RECORD_MAX` 48 -> 224. The old 64 was already too small
+  for P4 + our 34 + MoA's 20 + PP's 17, so Project Phantasma's last missions were cut from the list, and the
+  completed / failed record stopped at 48 missions.
+- Docs: `docs/missions/MY-MISSIONS.md`.
+
+**Checked.** All 55 test programs pass (`test_gen1_missions` `test_user_missions`: a file with no id reads, same
+name refused, broken file refused, a file saying `id = "C1"` doesn't replace our C1, list order and `user` flag).
+Headless with the MoA import: the folder is made, a broken file is logged and left out, MY MISSIONS shows 1 with
+the folder path, its list shows the mission, and A ... A flies it on map 4 ("mission U-a6ec6a66 "Test Raid": our
+own mission on map 04"). Not checked: Windows and Android folders on a real device.
+
+**Way back.** `git revert -m 1 <this PR's merge commit>`. Players' files in the `missions` folder are left alone
+and simply no longer listed. Save files keep working either way (the record is a list of ids).
+
 ## 2026-12-10: AC units (`ac_unit`): AC builds as mission units, in groups with tactics; C34 Squad Rematch
 
 **Why.** Owner: "Let's look into stream lining the process to convert AC's into AC bodied units into single player.

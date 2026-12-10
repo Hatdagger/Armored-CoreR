@@ -647,7 +647,66 @@ int acr_gen1_custom_get(int i, acr_gen1_custom *out) {
     return t && acr_gen1_custom_parse(t, len, out, NULL, 0);
 }
 
+/* ---- the player's own (MY MISSIONS) ---- */
+
+static struct { char *text; size_t len; } g_user[ACR_GEN1_CUSTOM_USER_MAX];
+static int g_users;
+
+void acr_gen1_custom_user_clear(void) {
+    for (int i = 0; i < g_users; ++i) free(g_user[i].text);
+    memset(g_user, 0, sizeof g_user);
+    g_users = 0;
+}
+
+void acr_gen1_custom_user_id(const char *file_name, char out[ACR_GEN1_MISSION_ID]) {
+    uint32_t h = 2166136261u;   /* FNV-1a of the name, letters folded to lower case */
+    for (const char *p = file_name; p && *p; ++p) {
+        const unsigned char ch = (unsigned char)*p;
+        h = (h ^ (ch >= 'A' && ch <= 'Z' ? ch + 32u : ch)) * 16777619u;
+    }
+    snprintf(out, ACR_GEN1_MISSION_ID, "U-%08x", (unsigned)h);
+}
+
+int acr_gen1_custom_user_add(const char *file_name, const char *text, size_t len, char *err, size_t err_size) {
+    if (err && err_size) err[0] = 0;
+    if (g_users >= ACR_GEN1_CUSTOM_USER_MAX) { say_err(err, err_size, "too many player missions", file_name); return 0; }
+    while (len && text[len - 1] == 0) --len;
+    char id[ACR_GEN1_MISSION_ID];
+    acr_gen1_custom_user_id(file_name, id);
+    for (int i = 0; i < g_users; ++i) {
+        acr_gen1_custom o;
+        if (acr_gen1_custom_parse(g_user[i].text, g_user[i].len, &o, NULL, 0) && !strcmp(o.id, id)) {
+            say_err(err, err_size, "a mission file of the same name is already in", file_name);
+            return 0;
+        }
+    }
+    /* The file's text with its id line added at the end (the last id wins). */
+    char line[48];
+    const int n = snprintf(line, sizeof line, "\nid = \"%s\"\n", id);
+    char *t = malloc(len + (size_t)n + 1);
+    if (!t) { say_err(err, err_size, "out of memory", file_name); return 0; }
+    memcpy(t, text, len);
+    memcpy(t + len, line, (size_t)n + 1);
+    acr_gen1_custom c;
+    if (!acr_gen1_custom_parse(t, len + (size_t)n, &c, err, err_size)) { free(t); return 0; }
+    g_user[g_users].text = t;
+    g_user[g_users].len = len + (size_t)n;
+    ++g_users;
+    return 1;
+}
+
+int acr_gen1_custom_user_count(void) { return g_users; }
+
+static int user_get(int i, acr_gen1_custom *out) {
+    return i >= 0 && i < g_users && acr_gen1_custom_parse(g_user[i].text, g_user[i].len, out, NULL, 0);
+}
+
 int acr_gen1_custom_find(const char *id, acr_gen1_custom *out) {
+    if (id[0] == 'U' && id[1] == '-') {
+        for (int i = 0; i < g_users; ++i)
+            if (user_get(i, out) && !strcmp(out->id, id)) return 1;
+        return 0;
+    }
     for (int i = 0; custom_file(i) >= 0; ++i)
         if (acr_gen1_custom_get(i, out) && !strcmp(out->id, id)) return 1;
     return 0;
@@ -665,6 +724,12 @@ int acr_gen1_custom_add_all(acr_gen1_mission_list *list) {
     for (int i = 0; custom_file(i) >= 0 && list->count < ACR_GEN1_MISSIONS_MAX; ++i)
         if (acr_gen1_custom_get(i, &c)) {
             acr_gen1_custom_info(&c, &list->m[list->count++]);
+            ++added;
+        }
+    for (int i = 0; i < g_users && list->count < ACR_GEN1_MISSIONS_MAX; ++i)
+        if (user_get(i, &c)) {
+            acr_gen1_custom_info(&c, &list->m[list->count]);
+            list->m[list->count++].user = 1;
             ++added;
         }
     return added;
