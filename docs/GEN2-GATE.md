@@ -9,12 +9,66 @@ With it OFF:
 - SETTINGS has no TEST OPPONENT entry (with Gen 2 ON it's its own page, the
   old AI PILOTS slot, 2026-12-03); a saved
   `gen2_test_opponent` is read as 0 (settings.c).
-- Imported Gen 2 parts in `parts/<category>/gen2/` (the AC2 rifle from
-  acr-import) are skipped by the part search, catalog/shop, Rogue info and
-  roster walks (demo_data.c, `gen2_hidden`).
+- Imported Gen 2 parts in `parts/<category>/gen2/` and `gen2-ai/` (the AC2
+  weapons from acr-import) are skipped by the part search, catalog/shop, Rogue
+  info and roster walks (demo_data.c, `gen2_hidden`).
 
 Nothing is deleted: the Gen 2 code, tests and the importer are unchanged.
 Gen 2 testing: configure with `-DACR_GEN2=ON`.
+
+## The Gen 2 project's setup (2026-12-07, roadmap step 0)
+
+The owner's Gen 2 roadmap (Armored Core 2's arena and stages, then Gen 2
+pilots) works behind this gate:
+
+- **Build flag:** `ACR_GEN2` above is the roadmap's `GEN2` flag. Every Gen 2
+  change goes in behind it; normal builds don't change.
+- **PR marking:** every Gen 2 PR has the title prefix `[Gen2]` and the GitHub
+  label `gen2`. The earlier Gen 2 PRs (#64, #65, #81, #83, #85-#87, #91, #95,
+  #97, #98, #100, #101, #118) carry the label too.
+- **Merging:** Gen 2 PRs merge into main behind the flag; no long-running branch.
+- **Gen 2 test app (Android):** `./gradlew assembleRelease -Pgen2` builds
+  "ACR Gen 2": `ACR_GEN2` on, package `io.github.hatdagger.armoredcorer.gen2`,
+  so it installs beside the normal app with its own import and saves. CI
+  builds it on every push as the workflow artifact
+  `armored-corer-android-gen2` (Actions > the run > Artifacts; a zip with
+  the APK inside). It is **not published on any release** until the owner
+  decides Gen 2 is ready for a substantial release, so its SYSTEM > SETTINGS >
+  UPDATES only says to get a newer build from Actions (Updater.java). Import both discs in it (Master of
+  Arena first, then Armored Core 2 with RE-IMPORT DISC).
+- **Gen 2 test menu:** GARAGE > GEN 2 TEST, Gen 2 builds only. AC TEST with
+  your AC against the Gen 2 test AC flown by the AI, whatever SETTINGS > TEST
+  OPPONENT says (main.c `g_gen2_menu`). Without an Armored Core 2 import it
+  says so and stays in the hub. Later steps add AC2 stages and opponents here.
+  Since step 1 it starts on Armored Core 2's first arena stage (stage id 1150);
+  BACK + D-pad LEFT (F7) goes through the eight (1150-1157), then the open
+  floor (docs/research/gen2-stages.md).
+- **Gen 2 AI opponents (2026-12-07, roadmap step 2):** acr-import assembles AC2
+  ACs from shop parts (`gen2/ac2/acs.toml` lists them). SETTINGS > TEST
+  OPPONENT > GEN 2 OPPONENT picks the one GEN 2 TEST fights; it moves, drains,
+  overheats and takes hits by its own parts and fires its own AC2 weapons:
+  arm weapon, laser blade and back units (since round 2), and the AI
+  overboosts (main.c, `acr_gen2_link_ai_overboost`). The AC2 weapons only the
+  AI uses are in `parts/hand/gen2-ai/`, `parts/blade/gen2-ai/` and
+  `parts/back/gen2-ai/`: found by the part search with the flag on, never
+  listed in a shop or garage. Blades and back units borrow how they fly and
+  look from a Gen 1 part of the same kind (`behave_as`, demo_data.c).
+- **AC2 arena Ravens (2026-12-07, roadmap step 3):** acr-import also builds the arena's Ravens from AC2's rank table
+  and their records (`gen2/ac2/arena`, after the test builds in `acs.toml`; docs/research/gen2-arena.md), each with
+  its own pilot for ACR's AI builder (`ai.toml`). In GEN 2 TEST, BACK + RB / BACK + X (`]` / `[`) step through the
+  opponents.
+- **AC2 ARENA (2026-12-07, roadmap step 4):** GARAGE > AC2 ARENA (or the ARENA list's last row): your Gen 1 AC
+  climbs Armored Core 2's ladder from rank 50, on the arena screens the other ladders use, with AC2's rules (the
+  rank just above only, a win swaps places, first win pays prize x 100, no rematches). Arena number 10
+  (`ACR_GEN1_ARENA_AC2`); its opponents come from `gen2/ac2/arena` (arena.c `ac2_add_foes`) and fight as GEN 2
+  TEST's opponent (main.c `g_gen2_arena`). One player only for now. Without `ACR_GEN2` it has no opponents and
+  doesn't show.
+- **Finished opponents (2026-12-07, roadmap step 2, part 3):** every leg type animates (heavy reverse joint, four
+  legs, caterpillar, hover), weapon arms fire their own gun (`parts/arms/gen2-ai`, build.toml `arms_part`; main.c
+  `gen2_opponent_parts`), shields are drawn, back cannons fold up unless picked (gen2_ac.c, build.toml
+  `fold_back_l/_r`) and rank 13 Stoic is built (docs/research/gen2-models.md).
+- **Switching it on for everyone:** only after the roadmap's readiness
+  checklist is signed off by the owner.
 
 Revert: remove the `ACR_GEN2` option in CMakeLists.txt and the `ACR_GEN2`
 checks in main.c, settings.c and demo_data.c (or just default the option ON).

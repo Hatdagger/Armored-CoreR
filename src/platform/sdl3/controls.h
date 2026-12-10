@@ -1,11 +1,15 @@
-/* Controller and keyboard mapping: which pad button and which key does
- * what in a fight, changeable on the CONTROLS page (SYSTEM > SETTINGS) and
- * kept in controls.toml beside the save. Pad: moving and turning stay on
- * the left stick and d-pad; Start and Back stay the game's own (reset,
- * menus, the test build's Back + button combinations). Keyboard: every
- * fight action has one key; the arrow keys always move and turn too, and
- * Esc, Enter, Backspace, the F and number keys and the test build's letter
- * keys (R, T, B, G, C, L, H) keep their jobs. Menus are not remapped. */
+/* Controller, keyboard and mouse mapping: which pad button, key and mouse
+ * button does what in a fight, changeable on the CONTROLS page (SYSTEM >
+ * SETTINGS) and kept in controls.toml beside the save. Pad: moving and
+ * turning stay on the left stick and d-pad; Start and Back stay the game's
+ * own (reset, menus, the test build's Back + button combinations).
+ * Keyboard: every fight action has one key and may have one mouse button
+ * too (or the wheel, for the press actions); the arrow keys always move and
+ * turn too, and Esc, Enter, Backspace, Delete, the F and number keys and
+ * the test build's letter keys (R, T, B, G, C, L, H) keep their jobs.
+ * MOUSE AIM (owner, 2026-12-07): the mouse turns and tilts the view for
+ * player 1, as Dual Analog's right stick (mouse_aim.h, docs/KEYBOARD-MOUSE.md).
+ * Menus are not remapped. */
 #ifndef CONTROLS_H
 #define CONTROLS_H
 
@@ -34,6 +38,21 @@ int controls_key_held(int action);
 /* This event presses the key (a key going down, not a repeat). */
 int controls_key_pressed(const SDL_Event *e, int action);
 
+/* ---- the mouse (player 1, with the keyboard) ---- */
+/* Mouse bindings: 0 none, 1-5 SDL's buttons (left, middle, right, X1, X2),
+ * 6 the wheel (either way; press actions only). */
+#define CM_NONE  0
+#define CM_WHEEL 6
+/* Every event goes here first (buttons held, aim movement). */
+void controls_mouse_event(const SDL_Event *e);
+/* Once a frame: `on` while a fight wants the mouse (player 1 flying,
+ * not paused): with MOUSE AIM on, the pointer is hidden and held in the
+ * window, off it is given back and anything stored is dropped. */
+void controls_mouse_grab(SDL_Window *w, int on);
+/* Once a fight frame: the aim pushes (mouse_aim.h), 0 when not grabbed. */
+void controls_mouse_take(float dt, int8_t *rx, int8_t *ry);
+int  controls_mouse_aim(void);
+
 void controls_load(void);
 int  controls_save(void);
 void controls_defaults(void);
@@ -58,7 +77,7 @@ SDL_JoystickID controls_event_pad(const SDL_Event *e);
 
 /* ---- the CONTROLS page ---- */
 typedef struct controls_ui {
-    int tab;                   /* 0 controller CLASSIC, 1 controller DUAL ANALOG, 2 keyboard */
+    int tab;                   /* 0 controller CLASSIC, 1 controller DUAL ANALOG, 2 keyboard and mouse */
     int cur;
     int waiting;               /* waiting for a button (or key) for row `cur` */
     char message[80];

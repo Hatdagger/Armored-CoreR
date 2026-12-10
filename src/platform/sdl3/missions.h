@@ -27,6 +27,12 @@ void missions_init(const char *import_dir, acr_gen1_hangar *hangar, const acr_ge
 void missions_open(void);
 missions_command missions_input(garage_action a);
 void missions_draw(float hud_w, int elapsed_ms);
+/* A key (SDL scancode) while MY MISSIONS' share-code keyboard is up: typed
+ * into the code; 1 if taken (main.c then skips its own mapping). */
+int missions_key(int scancode);
+/* The flown mission file's own radio line k (its k-th trigger's "say"
+ * text), NULL if none (mission builder triggers). */
+const char *missions_own_line(int k);
 
 /* The sortie to start: the player's AC and the opponent (mission P4: the
  * Nest examiner), the mission map, and the time limit in ms (0 none). */
@@ -37,6 +43,22 @@ uint16_t missions_foe_options(void);
 /* The sortie's variant (1..3) and its rule for the battle (ACR_GEN1_OWN_*,
  * acr_gen1_mission_start_own), and the time a late arrival adds (ms). */
 int missions_variant(void);
+/* The sortie is one of our own mission files (acr_gen1_custom.h). */
+int missions_custom(void);
+/* The flown mission file's squad: how many enemy ACs (fighters 1..n, their
+ * builds, paint, names and AI in missions_fight_info()), and squad AC k's
+ * spot (x, y, z as objects.toml writes them, facing). */
+int missions_squad(void);
+int missions_squad_spot(int k, int32_t at[4]);
+/* The squad's AP and weapon attack, percent of their builds' (mission file squad_ap / squad_damage). */
+void missions_squad_scale(int *ap_pct, int *damage_pct);
+/* 1: the flown mission file asks for the squad intro (mission_intro.h). Its name. */
+int missions_squad_intro(void);
+const char *missions_fly_name(void);
+/* The flown mission file's own haze (fog = [start, end]; 0: the stage's)
+ * and blowing sand (dust = true). */
+int missions_fog(float *start, float *end);
+int missions_dust(void);
 int missions_rule(void);
 /* The sortie is a Master of Arena mission: the player alone on its map
  * against the map's units, run by the map's script (no opponent AC). */
@@ -62,6 +84,20 @@ int missions_challenger(void);
  * the report into the garage and books the record; returns 1 (the garage
  * changed: save it). */
 int missions_fight_over(int result, int32_t ap_left, int32_t ap_max, int32_t ammo_cost, int bonus);
+/* Enemies downed by the player's side in the fight that just ended (before
+ * missions_fight_over): our mission files' kill_pay is paid on them. */
+void missions_set_kills(int kills);
+/* The mission being flown is dropped in from the sky (`intro = "drop"`). */
+int missions_drop_intro(void);
+/* The mission file's own start (`start_at`): 1 and the spot, or 0. */
+int missions_start_at(int32_t at[4]);
+/* The mission file's `perimeter` lines (2026-12-10) put into the stage's
+ * out-of-area boxes, in place of its own (stage.toml): for each, the rule's
+ * whole-level box limited to its heights, the box itself (warning past it)
+ * and 1,500 wider (out of area past it). 0 when the mission has none (the
+ * boxes are left as they are). */
+struct acr_gen1_stage;
+int missions_perimeter_apply(struct acr_gen1_stage *s);
 void missions_settle_other(acr_gen1_hangar *h, int result, int32_t ap_left, int32_t ap_max, int32_t ammo_cost, int bonus);
 
 /* Master of Arena's story (2026-12-02): Enter Factory won starts the Final
@@ -92,6 +128,14 @@ void missions_use_player(int who);
 void missions_set_pin(const char *label);
 void missions_say(const char *t);   /* a line in the footer */
 void missions_partner_gate(int on);   /* split screen: confirming a sortie returns MC_PARTNER */
+/* After a mission (owner, 2026-12-08): back to the main menu, not the list.
+ * take_home_now: 1 once when a mission with no report just ended (leave now);
+ * take_home_open: 1 once when the leave just made ends a mission (the hub
+ * opens with ui_transition_start(3)). */
+int missions_take_home_now(void);
+/* The flown mission file's `music` (an XA song id for music_play), -1 none. */
+int missions_music(void);
+int missions_take_home_open(void);
 void missions_go(void);               /* after MC_PARTNER: the sortie goes ahead (start it as MC_SORTIE) */   /* split screen: player 1's / player 2's record */
 
 #endif

@@ -63,8 +63,13 @@ right weapons 3700, left weapons 3730, back units 3620, extensions 3600.
 Checked by the TEX0 values (each category's models use the TEX0s its
 packages hold). Two gaps: boosters use a TEX0 (…9e80) that is in none of
 3500-3506, so they stay untextured; arms have 23 packages (14 with three
-textures, 9 with two) but 22 models (13 and 9), so one of 3430-3443 has no
-model here and arms 352-364 may show a neighbour's textures.
+textures, 9 with two) but 22 models (13 and 9). Since 2026-12-07 (step 2,
+part 3) the split follows the textures: B 352-364 (the arms' third TEX0)
+are the 14 arm units F 3430-3443 (13 models: the last, EAN-MHKS, is drawn
+with B 364, VISE's, a guess), and B 365-373 (only the two TEX0s every arm
+shares) are the 9 weapon arms F 3444-3452 (ZAW-2/SAMURAI, EAW-MG-03, EAW-BZD,
+EAW-DC10, ZAW-XP/T9, ZAW-SPLASH, ZAW-LC/NPM, EAW-H801, EAW-S604) in order.
+So EAW-S604 (rank 13 Stoic's arms) is B 373.
 
 ## Textures
 
@@ -98,7 +103,113 @@ right hand. `<import>/gen2/ac2/test-ac/` (`ac.obj`, `ac.mtl`, its PNGs,
 `<import>/gen2/ac2/parts/<kind>/` (`NNNN.obj`, `.mtl`, `-K.png`, `.glb`).
 AC TEST draws it textured (PS2 modulate: texel x vertex colour x 2).
 
+## Gen 2 AI opponents (2026-12-07, roadmap step 2)
+
+acr-import assembles more ACs the same way (`k_builds` in
+`acr_models_ac2.c`), each named by its parts' shop packages (F ids): the
+model from the B block (k-th package = k-th model), the numbers from the
+package records. Folders `gen2/ac2/acs/NN-<name>/`, listed with the test AC
+in `gen2/ac2/acs.toml`. `build.toml` now holds every number the compile
+(`acr_gen2_compile.h`) and the body (`acr_gen2_body.h`) read, and the Gen 1
+Gen 1 parts of its weapons (hand_part, blade_part, back_l_part,
+back_r_part); `src/gen2/acr_gen2_acfile.c` reads it.
+
+| Folder | Head, core, arms, legs | Booster, FCS, generator, radiator | Weapons (right, left, back L, back R) |
+|---|---|---|---|
+| test-ac | ZHD-GE/OHR, ZCX-F/ROOK, ZAN-414/SLA, ELN-STVM | EBT-GE, DOX-105, HOY-B999, RBG-CM6 | ZWG-RF/37 |
+| 01-light-mg | ZHD-2000/SV, ECL-ONE, ZAN-303/S, ZLN-EK1/SRRT | ZBT-H4/T, DOX-ALM, GR-XR/15000, RPS-MER/SA | ZWG-AR/K, ELS-2772, EWM-S612, - |
+| 02-sniper | ZHD-MO/EGRET, ZCL-XA/2, EAN-02-BG, ZLN-XA1/FA | EBT-V55, VERTEX-124/EE, GPS-VA, RBG-CM6 | ZWG-SRF/8, -, ZWR-S/60, ZWR-S/60 |
+| 03-heavy-bazooka | EHD-GN-92, ZCH-GR/1, ZAN-707/E, ZLN-2A/GR | ZBT-Z1/ARTERE, DOX-125, HOY-B1000, RRX-COT-1000 | ZWG-BZ/S55, -, -, EWC-GN44-AC |
+| 04-plasma | ZHD-8008/S, ECM-XR00, EAN-CEX, ELN-2002AT | ZBT-GEX/3000, LODD-BLAZER, GPS-BVX/10, RPS-MER/A3 | ZWG-HC-IR/K99, ELS-3443, EWM-S602, - |
+| 05-reverse-joint | ZHD-06/RW, ZCX-F/ROOK, ZAN-616/AUR, ZLB-3322/OP | EBT-GE2100, DOX-PG2, GR-XR/SEED, RPS-MB/MKD | ZWG-XP/400, ZLS-400/SL, ZWM-LD2/1DA x2 |
+| 06-karasawa | EHD-NIGHTEYE, ECH-D4, EAN-MWZ, ZLN-9001/A | EBT-GR4300, LODD-8, HOY-BV2500, RRX-COT-1550 | KARASAWA-MK2, ZLS-T/100, ZWM-M24/1MU, EWM-S602 |
+
+Each AC is under AC2's weight limit (everything but the legs against the
+legs' limit) and its generator's output.
+
+These are not AC2's arena Ravens (roadmap step 3 reads those off the disc).
+Humanoid light, mid and heavy, and light reverse joint motion sets have 33
+nodes (heavy humanoid) or 32 (the same layout without node 32, the ground
+track, and with node 31, the leg back piece, unused), so the biped node map
+covers them. Since step 2 part 3 the other legs are mapped too: heavy
+reverse joint (legs group 3, 34 nodes), four legs (5, 36), caterpillar (6,
+30) and hover (7, 36). Their first 12 nodes (centre, waist, head, arms) are
+the bipeds'; legs mesh m is driven by node 22 + m. Leg mesh parents (none
+are stored; checked against the nodes' rest offsets):
+
+| Legs | Meshes | Parent of mesh 0..n |
+|---|---|---|
+| heavy reverse joint | 11 | -1 0 1 2 3 3 0 6 7 8 8 |
+| four legs | 13 | -1 0 1 2 0 4 5 0 7 8 0 10 11 |
+| caterpillar | 7 | -1 0 0 0 0 0 0 |
+| hover | 13 | -1 0 1 1 0 4 0 0 7 7 0 10 0 |
+
+Parts are stored assembled at biped height, so on these legs the waist sits
+on legs mesh 0 (the OBJ shifts everything above the legs by the difference);
+in ac.glb four legs, heavy reverse joint and caterpillar put legs mesh 0 and
+the waist at the motion set's centre (node 1 at rest), so spread legs reach
+the floor. Hover keeps the parts' height (its set's centre floats 2.9 m up).
+
+Motion keys (fixed 2026-12-07): each 0x80-byte key starts u16 frame, then
+u16 = frames to the next key (0xffff on the last), not the next key's frame.
+Clips read before this stopped after their second key (since PR #345), so
+walks looked stiff.
+
+Boosters (2026-12-07): B 310-325 hold seven different models, some stored
+more than once (310-314 are one model, then 315/316, 317/318, 319/320,
+321/322, 323/324 are pairs, 325 is alone): seven models for the seven
+boosters (F 3500-3506). No record names a booster's model, so they are
+matched in order (EBT-GE 310, EBT-GE2100 315, ZBT-H4/T 317, EBT-V55 319,
+ZBT-Z1/ARTERE 321, ZBT-GEX/3000 323, EBT-GR4300 325). A best guess, to check
+against AC2's garage; boosters are still untextured.
+
+Left-arm parts: F 3730-3734 are the five laser blades (ELS-2772, ELS-3443,
+ZLS-400/SL, ZLS-T/100, LS-MOONLIGHT) = B 561-565 (ELS-2772 and ELS-3443 share
+a model), F 3735-3738 the shields = B 566-569. Blade record words (from
++114): w0 weight, w1 drain, w8 energy a swing, w12 attack. A blade sits on
+the arms' last mesh on +x (the left hand). Shields (step 2, part 3) are drawn
+there the same way; what they do (blocking) is not decoded, so they only add
+weight and drain.
+
+Back units: F 3620-3651 = B 601-632 (the left-side model) and F 3660-3691 =
+B 681-712 (the same unit for the right side). Weapon rows 64-81 and 82-87
+(the EWX/ZWX ones); 3638-3644 are magazines and radars, 3651 the stealth unit.
+They are stored at 0, barrels forward. On the AC they go on the core's two
+back mount markers (core mesh 0's markers off the centre line, +x the left),
+as stored. How AC2 folds a cannon when it is not in use is not decoded (the
+motion set's nodes 10 / 11 are static 50-degree mounts that put the barrels
+through the body, so they are not used). Since step 2 part 3 a stand-in:
+build.toml `fold_back_l` / `fold_back_r` name the back cannons (record type
+CHAIN GUN, LASER CANNON, GRENADE LAUNCHER, PLASMA CANNON, LINEAR GUN, PULSE
+CANNON), and gen2_ac.c turns their barrel meshes (mesh 1 and up, together
+about mesh 1's mount) 75 degrees up unless that cannon is the picked
+weapon, a quarter second each way. One-mesh cannons don't fold.
+
+Weapon arms (step 2, part 3): their gun is weapon row = record word 21
+(+156; MG-03 127, BZD 128, DC10 129, XP/T9 130, SPLASH 131, LC/NPM 132,
+S604 133, H801 134). They are written as Gen 1 weapon arms (arms index 12
+and up are the gun there) at 40 + k in `parts/arms/gen2-ai`, borrowing a
+Gen 1 weapon arm's look (MG-03 AW-MG25/2, BZD AW-RF105, DC10 AW-DC/2,
+XP/T9 and SPLASH AW-XC65, LC/NPM AW-XC5500, H801 AW-30/3, S604 AW-S60/2);
+build.toml `arms_part`. ZAW-2/SAMURAI (a blade arm, no row) is left out.
+
+The right-arm weapons (all 25, F 3700-3724 = B 501-525) are written as Gen 1
+hand parts at 40 + k with AC2's numbers; their shots borrow the look of the
+Gen 1 hand part of the same type (rifle WG-RF35, sniper WG-RF/5, machine
+gun WG-MGA1, hand gun WG-HG512, bazookas and hand rocket WG-B2120, pulse
+WG-XP1000, laser WG-1-KARASAWA, energy machine gun WG-MG500/E, plasma WG-XC4,
+grenade WG-PB26, flamethrower WG-FG99). Shotguns and the spread bazooka fire
+AC2's projectiles a shot (ballistics +4); their spread is a guess.
+
 ## Size against Gen 1
+
+**Step 2 (2026-12-07):** every Gen 2 AC is drawn at the same metre scale,
+x83.5 (1 AC2 metre = 20.875 Gen 1 world units), so a heavy AC2 build stands
+taller than a light one, as in AC2 (the seven above: 9.8 to 10.8 m). No
+evidence yet for another Gen 1 to Gen 2 size ratio: gen2-movement.md,
+"Scale", finds walk, boost and rise speeds agree within about 10% at this
+scale.
+
 
 Not settled. What we have:
 

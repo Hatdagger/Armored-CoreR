@@ -25,7 +25,7 @@
 | ✅ **Master of Arena** (USA, disc 1) | **Required.** Rip it as a `.bin` (plus `.cue` on PC). |
 | ➕ **Project Phantasma** (USA) | Optional. Adds its arena and 17 missions. |
 | 💾 **About 1 GB free** | Android needs about 1 GB more while it imports. |
-| 🎮 **A controller** | Recommended. Keyboard works on PC. Android has no touch controls yet. |
+| 🎮 **A controller** | Recommended. Keyboard and mouse work on PC. Android has no touch controls yet. |
 
 ## ⬇️ Download
 
@@ -177,7 +177,10 @@ If the game shows a different version, update under **SYSTEM → SETTINGS → UP
 <details>
 <summary><b>Can I play with a keyboard?</b></summary>
 
-Yes, on PC. A controller is recommended.
+Yes, on PC, with keyboard and mouse: **W / S** walk, **A / D** strafe, the **mouse** turns and tilts the view,
+**Space** boosts (hold to rise), **left click** fires, **right click** swings the blade, the **mouse wheel** or **Tab**
+switches weapon, **middle click** or **X** switches target, **Q / E** also turn. **Esc** pauses (and frees the mouse).
+Change any of it under **SYSTEM → SETTINGS → CONTROLS → KEYS+MOUSE**. A controller is still recommended.
 </details>
 
 <details>

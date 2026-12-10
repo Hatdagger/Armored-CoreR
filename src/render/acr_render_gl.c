@@ -106,6 +106,8 @@ typedef unsigned int GLbitfield;
     X(void, TexParameteri, (GLenum, GLenum, GLint)) \
     X(void, ReadPixels, (GLint, GLint, GLsizei, GLsizei, GLenum, GLenum, void *)) \
     X(void, CopyTexImage2D, (GLenum, GLint, GLenum, GLint, GLint, GLsizei, GLsizei, GLint)) \
+    X(void, CopyTexSubImage2D, (GLenum, GLint, GLint, GLint, GLint, GLint, GLsizei, GLsizei)) \
+    X(void, GetIntegerv, (GLenum, GLint *)) \
     X(void, ShadeModel, (GLenum)) \
     X(void, TexEnvi, (GLenum, GLenum, GLint)) \
     X(void, TexEnvf, (GLenum, GLenum, GLfloat)) \
@@ -200,7 +202,11 @@ void acr_render_view3d(int x, int y, int w, int h, const float proj[16], const f
     scale_view3d_state(proj, view, fog);
 }
 
+static float g_view_proj[16], g_view_mv[16];   /* the 3D view's matrices (HEAT HAZE projects with them) */
+
 static void scale_view3d_state(const float proj[16], const float view[16], const acr_fog *fog) {
+    memcpy(g_view_proj, proj, sizeof g_view_proj);
+    memcpy(g_view_mv, view, sizeof g_view_mv);
     glMatrixMode(GL_PROJECTION);
     glLoadMatrixf(proj);
     glMatrixMode(GL_MODELVIEW);
@@ -270,6 +276,34 @@ static void scale_blit_state(void) {
 }
 
 #include "acr_render_scale.inc"
+
+/* HEAT HAZE (acr_render_haze.inc): the grid comes in normalised device
+ * coordinates, so both matrices are identity while it draws. */
+static void haze_matrices(float proj[16], float mv[16]) {
+    memcpy(proj, g_view_proj, sizeof g_view_proj);
+    memcpy(mv, g_view_mv, sizeof g_view_mv);
+}
+static void haze_state_begin(void) {
+    glMatrixMode(GL_PROJECTION);
+    glPushMatrix();
+    glLoadIdentity();
+    glMatrixMode(GL_MODELVIEW);
+    glPushMatrix();
+    glLoadIdentity();
+    if (g_fog_on) glDisable(GL_FOG);
+    glDepthMask(0);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+}
+static void haze_state_end(void) {
+    glMatrixMode(GL_PROJECTION);
+    glPopMatrix();
+    glMatrixMode(GL_MODELVIEW);
+    glPopMatrix();
+    if (g_fog_on) glEnable(GL_FOG);
+    glDepthMask(1);
+}
+
+#include "acr_render_haze.inc"
 
 void acr_render_tris(const acr_vtx *v, int count, uint32_t texture) { draw(GL_TRIANGLES, v, count, texture); }
 void acr_render_lines(const acr_vtx *v, int count) { draw(GL_LINES, v, count, 0); }
@@ -486,15 +520,17 @@ uint32_t acr_render_texture(const uint8_t *rgba, int w, int h, int nearest) {
     /* nearest 2: crisp up close, mipmapped further off (no shimmer on
      * floors far away); a few levels only, so a texture page's neighbouring
      * pictures barely bleed into each other. */
-    if (nearest == 2) {
+    /* nearest 3: one picture repeating across its faces (GL_REPEAT), with
+     * every mipmap level (nothing beside it to bleed in): the far ground. */
+    if (nearest >= 2) {
         glTexParameteri(GL_TEXTURE_2D, GL_GENERATE_MIPMAP, 1);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 3);
+        if (nearest == 2) glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 3);
     }
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER,
-                    nearest == 2 ? GL_NEAREST_MIPMAP_LINEAR : nearest ? GL_NEAREST : GL_LINEAR);
+                    nearest >= 2 ? GL_NEAREST_MIPMAP_LINEAR : nearest ? GL_NEAREST : GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, nearest ? GL_NEAREST : GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, nearest == 3 ? GL_REPEAT : GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, nearest == 3 ? GL_REPEAT : GL_CLAMP_TO_EDGE);
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
     return t;
 }

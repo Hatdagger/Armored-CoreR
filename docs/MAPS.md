@@ -1,5 +1,8 @@
 # Making maps in Tinkercad
 
+(Armored-CoreR's own mission maps 170-176, put together from the disc maps' tiles at import time, are a
+different thing: docs/maps/KITBASH.md.)
+
 Build the map in Tinkercad, export it, drag the zip onto
 `play-tinkercad-map.bat` and the game opens on it in AC TEST. Shapes and
 colours carry over. Every shape you can see is solid: ACs stand on it, run

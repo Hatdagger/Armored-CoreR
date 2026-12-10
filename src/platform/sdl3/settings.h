@@ -4,8 +4,9 @@
  * thickness (hud_look.h), smooth or stepped animation (F5), and the speed
  * settings 3D RESOLUTION, ANTI-ALIASING and FRAME RATE. Also kept
  * here: AUTO SAVE (the hub's DATA > AUTO SAVE, garage.c).
- * GRAPHICS: optional looks beyond the disc's (docs/GRAPHICS.md), all off
- * as standard, and FIGHT INTRO (on as standard; docs/FIGHT-INTRO.md).
+ * GRAPHICS: VISUALS (UPGRADED as standard, 2026-12-08: every look beyond
+ * the disc's on; ORIGINAL turns them all off; docs/GRAPHICS.md) and FIGHT
+ * INTRO (on as standard; docs/FIGHT-INTRO.md).
  * AUDIO: fight sounds and menu sounds, 0..10 each. TEST OPPONENT
  * (Gen 2 builds only): AC TEST's opponent (Gen 1 or the Gen 2 test AC).
  * The AI brain / style choices were taken off (2026-12-03): computer pilots
@@ -39,19 +40,26 @@ typedef struct game_settings {
     int render_scale;  /* 3D RESOLUTION: 0 full (standard), 1 1080, 2 720, 3 480 lines at most */
     int antialias;     /* ANTI-ALIASING: 1 on (standard, 4x where the driver has it), 0 off; from the next start */
     int frame_cap;     /* FRAME RATE: 0 the screen's own (standard), 1 60 at most, 2 30 at most */
-    /* GRAPHICS (2026-12-07, docs/GRAPHICS.md); looks only, the standard is the look before them: */
-    int ac_lighting;   /* AC LIGHTING: 0 classic (one fixed light, standard), 1 disc (the stage area's own light) */
-    int flash_lights;  /* FLASH LIGHTS: 0 off (standard), 1 muzzle flashes, hits and explosions light the ACs near them */
-    int glow;          /* GLOW: 0 off (standard), 1 a soft halo round flashes, fire, energy shots and boost flames */
-    int shadows;       /* SHADOWS: 0 round (the disc's blob, standard), 1 in the AC's own shape */
-    int contrails;     /* CONTRAILS: 0 off (standard), 1 white trails behind ACs boosting high and fast under a blue sky */
-    int landing_dust;  /* LANDING DUST: 0 off (standard), 1 a ring of dust where an AC lands (a splash on water) */
-    int boost_dust;    /* BOOST DUST: 0 off (standard), 1 dust behind ground boosts and sparks on a skid stop */
-    int damage_smoke;  /* DAMAGE SMOKE: 0 off (standard), 1 smoke from ACs below half their AP */
-    int splashes;      /* WATER SPLASHES: 0 off (standard), 1 splashes from steps in water and shots hitting it */
+    /* GRAPHICS (2026-12-07, docs/GRAPHICS.md); looks only. Since 2026-12-08 one row, VISUALS, sets them
+       all (settings_visuals): 1 UPGRADED (standard) every one on, 0 ORIGINAL every one off (the look before them).
+       The fields below follow it; they are no longer settings of their own. */
+    int visuals;
+    int ac_lighting;   /* AC LIGHTING: 0 classic (one fixed light), 1 disc (the stage area's own light) */
+    int flash_lights;  /* FLASH LIGHTS: 1 muzzle flashes, hits and explosions light the ACs near them */
+    int glow;          /* GLOW: 1 a soft halo round flashes, fire, energy shots and boost flames */
+    int shadows;       /* SHADOWS: 0 round (the disc's blob), 1 in the AC's own shape */
+    int contrails;     /* CONTRAILS: 1 white trails behind ACs boosting high and fast under a blue sky */
+    int landing_dust;  /* LANDING DUST: 1 a ring of dust where an AC lands (a splash on water) */
+    int boost_dust;    /* BOOST DUST: 1 dust behind ground boosts and sparks on a skid stop */
+    int damage_smoke;  /* DAMAGE SMOKE: 1 smoke from ACs below half their AP */
+    int splashes;      /* WATER SPLASHES: 1 splashes from steps in water and shots hitting it */
+    int heat_haze;     /* HEAT HAZE (2026-12-08): 1 hot air shimmers behind boosters and at energy barrels */
     /* FIGHT INTRO (2026-12-07, docs/FIGHT-INTRO.md): 1 (standard) a skippable intro (a glide, the match card,
        close-ups) before READY in Arena and VS fights (online: the host's), 0 straight to READY as before */
     int fight_intro;
+    /* [Gen 2] GEN 2 OPPONENT (roadmap step 2): which AC2 AC GEN 2 TEST fights, an index into the
+       import's gen2/ac2/acs.toml (gen2_ac.h; 0 the test AC) */
+    int gen2_opponent;
 } game_settings;
 
 #define SETTINGS_RENDER_SCALES 4
@@ -67,6 +75,8 @@ int settings_frame_cap_fps(int frame_cap);
 extern game_settings g_settings;
 
 void settings_defaults(void);
+/* VISUALS: sets every upgrade field from g_settings.visuals. */
+void settings_visuals(void);
 void settings_load(void);
 int  settings_save(void);
 void settings_window_size(int index, int *w, int *h);

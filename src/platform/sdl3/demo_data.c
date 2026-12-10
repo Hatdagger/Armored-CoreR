@@ -90,7 +90,13 @@ static const char *const k_category[SLOT_COUNT] = {
 #endif
 /* Release gate (CMake ACR_GEN2): imported Gen 2 parts (parts/<cat>/gen2/,
  * e.g. the AC2 rifle) are skipped so they never show in shops or garages. */
-static int gen2_hidden(const char *fname) { return !ACR_GEN2 && SDL_strcmp(fname, "gen2") == 0; }
+static int gen2_hidden(const char *fname) {
+    return !ACR_GEN2 && (SDL_strcmp(fname, "gen2") == 0 || SDL_strcmp(fname, "gen2-ai") == 0);
+}
+/* [Gen2] parts/<cat>/gen2-ai/: AC2 weapons acr-import writes for the Gen 2
+ * AI opponents only (roadmap step 2). The part search finds them (Gen 2
+ * builds), but no shop, garage or part list ever shows them. */
+static int listing_hidden(const char *fname) { return gen2_hidden(fname) || SDL_strcmp(fname, "gen2-ai") == 0; }
 
 /* Finds parts/<category>/.../NNN-*.toml for a game index, looking into
  * sub-folders (arms/regular, legs/humanoid...) itself so it works the same
@@ -142,12 +148,20 @@ static SDL_EnumerationResult SDLCALL named_cb(void *user, const char *dirname, c
 }
 
 /* look_as = "NAME": a part (Gen 2) with no shot look of its own takes the
- * shot_*, hit_* and pellets lines of that part of the same category. */
+ * shot_*, hit_* and pellets lines of that part of the same category.
+ * behave_as = "NAME" (Gen 2 back units and blades, roadmap step 2): every
+ * line of that part is added after the file's own, so what the file sets
+ * wins (find_key takes the first) and the rest (missile flight, tubes,
+ * stance, firing layer, shot look) is the Gen 1 part's. */
 static char *borrow_look(const char *import_dir, int slot, char *t) {
     const char *e = t + strlen(t);
-    if (find_key(t, e, "shot_family")) return t;
     char name[64], suffix[80], dir[1024];
-    get_string(t, e, "look_as", name, sizeof name);
+    get_string(t, e, "behave_as", name, sizeof name);
+    const int whole = name[0] != 0;
+    if (!whole) {
+        if (find_key(t, e, "shot_family")) return t;
+        get_string(t, e, "look_as", name, sizeof name);
+    }
     if (!name[0]) return t;
     for (char *q = name; *q; ++q) if (!SDL_isalnum((unsigned char)*q) && *q != '-' && *q != '.') *q = '_';
     SDL_snprintf(suffix, sizeof suffix, "%s.toml", name);
@@ -167,7 +181,7 @@ static char *borrow_look(const char *import_dir, int slot, char *t) {
     for (const char *p = src; *p; ) {
         const char *le = SDL_strchr(p, '\n');
         const size_t len = le ? (size_t)(le - p) + 1 : strlen(p);
-        if (!SDL_strncmp(p, "shot_", 5) || !SDL_strncmp(p, "hit_", 4) || !SDL_strncmp(p, "pellets", 7)) {
+        if (whole || !SDL_strncmp(p, "shot_", 5) || !SDL_strncmp(p, "hit_", 4) || !SDL_strncmp(p, "pellets", 7)) {
             memcpy(out + n, p, len);
             n += len;
         }
@@ -607,6 +621,14 @@ int demo_load(const char *import_dir, const int parts[SLOT_COUNT], demo_ac *out,
             SDL_strlcpy(out->weapon_type[out->weapons], ptype[0] && SDL_strcmp(ptype, "ARM UNIT") ? ptype : out->names[s],
                         sizeof out->weapon_type[out->weapons]);
             read_weapon(s, parts[s], t, e, out->names[s], w, &out->look[out->weapons]);
+            {   /* [Gen2] its AC2 lock (acr_gen2_fcs.h); -1 when the part has none */
+                acr_gen2_weapon_lock *lk = &out->gen2_lock[out->weapons];
+                const long cls = get_int(t, e, "gen2_lock_class", -1), most = get_int(t, e, "gen2_max_locks", 0),
+                           pct = get_int(t, e, "gen2_lock_time", 0);
+                lk->lock_class = (int8_t)(cls >= 0 && cls <= 3 ? cls : -1);
+                lk->max_locks = (uint8_t)(most < 0 ? 0 : most > 255 ? 255 : most);
+                lk->time_pct = (uint8_t)(pct < 0 ? 0 : pct > 255 ? 255 : pct);
+            }
             ++out->weapons;
         }
         SDL_free(t);
@@ -629,6 +651,9 @@ int demo_load(const char *import_dir, const int parts[SLOT_COUNT], demo_ac *out,
             const fx_look tl = out->look[j];
             out->look[j] = out->look[j + 1];
             out->look[j + 1] = tl;
+            const acr_gen2_weapon_lock tk = out->gen2_lock[j];
+            out->gen2_lock[j] = out->gen2_lock[j + 1];
+            out->gen2_lock[j + 1] = tk;
         }
         break;                                   /* one blade */
     }
@@ -843,7 +868,7 @@ static SDL_EnumerationResult SDLCALL catalog_cb(void *user, const char *dirname,
     SDL_PathInfo info;
     if (!SDL_GetPathInfo(path, &info)) return SDL_ENUM_CONTINUE;
     if (info.type == SDL_PATHTYPE_DIRECTORY) {
-        if (w->depth < 3 && !gen2_hidden(fname)) { ++w->depth; SDL_EnumerateDirectory(path, catalog_cb, w); --w->depth; }
+        if (w->depth < 3 && !listing_hidden(fname)) { ++w->depth; SDL_EnumerateDirectory(path, catalog_cb, w); --w->depth; }
     } else if (SDL_strstr(fname, ".toml")) {
         catalog_file(w, path);
     }
@@ -959,7 +984,7 @@ static SDL_EnumerationResult SDLCALL roster_cb(void *user, const char *dirname, 
     SDL_PathInfo info;
     if (!SDL_GetPathInfo(path, &info)) return SDL_ENUM_CONTINUE;
     if (info.type == SDL_PATHTYPE_DIRECTORY) {
-        if (w->depth < 1 && !gen2_hidden(fname)) { ++w->depth; SDL_EnumerateDirectory(path, roster_cb, w); --w->depth; }
+        if (w->depth < 1 && !listing_hidden(fname)) { ++w->depth; SDL_EnumerateDirectory(path, roster_cb, w); --w->depth; }
     } else if (w->depth == 1 && SDL_strstr(fname, ".toml")) {
         roster_file(w, path);
     }

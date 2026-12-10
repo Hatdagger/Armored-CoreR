@@ -44,6 +44,11 @@ void acr_gen1_gimmicks_parse(const char *text, acr_gen1_gimmicks *out) {
                 if (ok2) q = num(q, e, &c, &ok2);
                 if (ok2) q = num(q, e, &d, &ok2);
                 if (ok2) { k->line = (uint8_t)c; k->cmd = (uint8_t)d; }
+                long w = -1;                                /* its wreck area (imports from 2026-12-07 on) */
+                if (ok2) q = num(q, e, &w, &ok2);
+                k->has_wreck = ok2 && w >= 0 && w < 32768;
+                k->wreck_area = (int16_t)(k->has_wreck ? w : 0);
+                if (k->has_wreck) k->wreck_offset[1] = 30000;   /* out of sight until it breaks */
             }
         } else if (e - p > 5 && !strncmp(p, "lift ", 5)) {
             long v[18];
@@ -210,7 +215,10 @@ int acr_gen1_breakable_damage(acr_gen1_gimmicks *g, int i, int32_t damage) {
      * record that is the same model in the same box; map 4's crater
      * pieces, swapped for other wreck models, not drawn) is left where it
      * is: it only takes no more hits. */
-    if (!k->stays) k->offset[1] = 30000;
+    if (k->has_wreck) {                    /* swapped for its wreck model (m4's crater) */
+        k->offset[1] = 30000;
+        k->wreck_offset[0] = k->wreck_offset[1] = k->wreck_offset[2] = 0;
+    } else if (!k->stays) k->offset[1] = 30000;
     /* Its stored event (the dispatcher 0x80090934; see the header). */
     for (int j = 0; (k->kind == 1 || k->kind == 10) && j < k->count; ++j) {
         const int d = acr_gen1_door_find(g, k->target + j);

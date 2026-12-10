@@ -9,6 +9,19 @@
 #include "acr_render.h"
 #include "acr_light.h"
 
+/* [Gen2] Armored Core 2's arenas have up to ~60 textures (and so 2 batches
+ * each) and several sky models; Gen 1's stages fit in 32 and 4. */
+#ifdef ACR_GEN2
+#define DEMO_STAGE_BATCHES 128
+#define DEMO_STAGE_SKIES   16
+#else
+#define DEMO_STAGE_BATCHES 32
+#define DEMO_STAGE_SKIES   4
+#endif
+/* [Gen2] Armored Core 2 stages: ids from 1000 (1000 + the AC2DATA.BIN file),
+ * read from <import>/gen2/ac2/stages/<file>/. */
+#define DEMO_STAGE_AC2_BASE 1000
+
 typedef struct demo_stage {
     int ok;
     int id;
@@ -23,11 +36,11 @@ typedef struct demo_stage {
     /* Textured faces, two batches per texture (the game's texture pages):
      * the faces, then those lying over another face in the same plane
      * (drawn pulled toward the eye so they don't flicker through it). */
-    struct { acr_vtx *v; int16_t *area; int count; uint32_t texture; uint8_t semi, overlay; } batch[32];
+    struct { acr_vtx *v; int16_t *area; int count; uint32_t texture; uint8_t semi, overlay; } batch[DEMO_STAGE_BATCHES];
     int16_t *tri_area, *semi_area;  /* the area each vertex of tris / semi belongs to (-1 none) */
     int batches;
     /* The sky (sky.obj, imports from 2026-11-19 on): drawn around the eye. */
-    struct { acr_vtx *v; int count; uint32_t texture; } sky[4];
+    struct { acr_vtx *v; int count; uint32_t texture; } sky[DEMO_STAGE_SKIES];
     int skies;
     /* The far plane (far.obj, chunk 3: Ocean Platform's sea, Garden Plaza's
      * grass), tiled out to the horizon just under the stage. */
@@ -41,6 +54,8 @@ typedef struct demo_stage {
     acr_vtx *dome; int dome_count;
     uint32_t cloud_tex;
     int textured;                   /* 1: the textured models; 0: the flat green ones */
+    int smooth;                     /* [Gen2] colour each point (Gouraud, as the PS2 does), not each face */
+    int fog_on; float fog_start, fog_end; uint8_t fog_rgb[3];   /* [Gen2] the AC2 stage's own fog (stage.toml fog) */
     int32_t half;                   /* half width of a square inside the walls, for the AI */
     /* The stage's own out-of-area boxes (stage.toml out_of_area, imports
      * from 2026-11-25 on), also put in collision.bound when loaded; kept
@@ -61,7 +76,8 @@ typedef struct demo_stage {
     int light_areas;
 } demo_stage;
 
-/* Loads <import_dir>/stages/<id>/; 0 (and nothing kept) if it isn't there. */
+/* Loads <import_dir>/stages/<id>/ (Gen 2 builds: ids from DEMO_STAGE_AC2_BASE
+ * from <import_dir>/gen2/ac2/stages/); 0 (and nothing kept) if it isn't there. */
 int  demo_stage_load(const char *import_dir, int id, demo_stage *out);
 void demo_stage_free(demo_stage *s);
 /* Draws area `area` `off` from where the disc puts it (game axes: x not
@@ -81,6 +97,10 @@ int  demo_stage_fog(const demo_stage *s, acr_fog *out);
  * zenith: Garden Plaza, Ocean Platform, Snow Bunkers, Castle Towers, River
  * Plains, Floating Islands, Abandoned Factory), for CONTRAILS (2026-12-07). */
 int  demo_stage_blue_sky(const demo_stage *s);
+/* 1 for a desert stage (map 15, the C2 mission desert; Sundown Desert, 81):
+ * trails there are black smoke instead of white (fx_set_desert; owner,
+ * 2026-12-08). */
+int  demo_stage_desert(const demo_stage *s);
 /* SETTINGS > GRAPHICS > AC LIGHTING (2026-12-07): the light of the area
  * nearest `pos` (engine world, y up), as the disc's AC draw (0x80062C00)
  * lights an AC: its area's light set (light matrix, colour matrix, back

@@ -441,6 +441,13 @@ static int g_ap_ok;
 static fx_rig g_rig[ACR_GEN1_MAX_FIGHTERS];
 static uint8_t g_rig_ok[ACR_GEN1_MAX_FIGHTERS];
 static uint8_t g_boosting[ACR_GEN1_MAX_FIGHTERS];
+/* HEAT HAZE: how hot the air behind each AC's booster is (0..1): up over
+ * 0.15 s as it lights, down over 0.5 s once it stops. */
+static float g_heat[ACR_GEN1_MAX_FIGHTERS];
+/* HEAT HAZE at the barrels: hot air left where an energy weapon fired,
+ * riding along with the AC that fired it (offset from its feet). */
+#define FX_HEAT_PUFFS 16
+static struct { uint8_t on; uint8_t owner; float off[3], age, seed; } g_heat_puff[FX_HEAT_PUFFS];
 static float g_boost_ms[ACR_GEN1_MAX_FIGHTERS];   /* how long the boost has burned (ignition flare) */
 /* The blade's slash trail: the beam's last few spots, newest first. */
 #define FX_TRAIL 10
@@ -512,6 +519,8 @@ void fx_reset(void) {
     memset(g_part, 0, sizeof g_part);
     memset(g_chip, 0, sizeof g_chip);
     memset(g_boosting, 0, sizeof g_boosting);
+    memset(g_heat, 0, sizeof g_heat);
+    memset(g_heat_puff, 0, sizeof g_heat_puff);
     memset(g_trail, 0, sizeof g_trail);
     memset(g_con, 0, sizeof g_con);
     memset(g_ground, 0, sizeof g_ground);
@@ -949,6 +958,13 @@ static void shot_ended(const acr_gen1_battle *b, int k) {
     hit_wall(q, g_seen[k].energy);
 }
 
+/* Desert stages (owner, 2026-12-08: "On desert maps can we make the
+ * trails black and smokey instead of white"): missile and rocket trails,
+ * and CONTRAILS, become dark smoke puffs. Not on the disc. main.c passes
+ * demo_stage_desert each frame. */
+static int g_desert;
+void fx_set_desert(int on) { g_desert = on; }
+
 /* Behind a missile: a thin, clear white line (user, 2026-11-26: not
  * smoke), dots of glow close together that thin out and fade where they
  * are. Rockets keep their smoke puffs. */
@@ -957,13 +973,16 @@ static void missile_trail(int k, float dt, int smoke) {
     float *t = g_seen[k].trail, *p = g_seen[k].p;
     const float dx = p[0] - t[0], dy = p[1] - t[1], dz = p[2] - t[2];
     const float len = sqrtf(dx * dx + dy * dy + dz * dz);
-    const float gap = smoke ? 45.0f : 20.0f;
+    const float gap = smoke || g_desert ? 45.0f : 20.0f;
     int n = (int)(len / gap);
-    if (n > (smoke ? 8 : 24)) n = smoke ? 8 : 24;
+    if (n > (smoke || g_desert ? 8 : 24)) n = smoke || g_desert ? 8 : 24;
     for (int i = 1; i <= n; ++i) {
         const float u = (float)i / (float)(n);
         const float q[3] = { t[0] + dx * u, t[1] + dy * u, t[2] + dz * u };
-        if (smoke) {
+        if (g_desert) {   /* desert: black smoke, missiles and rockets alike */
+            part *s = spawn(SH_PUFF, 1, B_SEMI, q, 900 + rnd() * 400, 35, 170 + rnd() * 50, 26, 24, 22, 215);
+            s->spin = rnd() * 6.283f; s->rise = 0.03f;
+        } else if (smoke) {
             part *s = spawn(SH_SMOKE, 1, B_SEMI, q, 650 + rnd() * 200, 22, 75, 185, 185, 185, 130);
             s->spin = rnd() * 6.283f; s->rise = 0.035f;
         } else {
@@ -980,6 +999,7 @@ static void missile_trail(int k, float dt, int smoke) {
  * while the boosters run, above a height and a speed. */
 static int g_contrails;
 void fx_set_contrails(int on) { g_contrails = on; }
+#define CONTRAIL_SMOKE_GAP 60.0f  /* smoke: a puff every 60 units (fewer, bigger than the white points) */
 #define CONTRAIL_HEIGHT 400.0f    /* above where the AC last stood: about two thirds of an AC's height */
 #define CONTRAIL_SPEED  40.0f     /* world units a tick (about 880 a second): an air boost flies 50-60 */
 #define CONTRAIL_GAP    40.0f     /* a new point every 40 units of flight */
@@ -1008,7 +1028,22 @@ static void contrail(const acr_gen1_battle *b, int k, float dt, int on) {
         if (!fresh) {
             const float *t = g_con[k].p[q][0];
             const float dx = p[0] - t[0], dy = p[1] - t[1], dz = p[2] - t[2];
-            if (dx * dx + dy * dy + dz * dz < CONTRAIL_GAP * CONTRAIL_GAP) continue;
+            const float gap = g_desert ? CONTRAIL_SMOKE_GAP : CONTRAIL_GAP;
+            if (dx * dx + dy * dy + dz * dz < gap * gap) continue;
+        }
+        if (g_desert) {   /* desert: dark puffs from the last point to here (filled in on slow frames), no white line */
+            const float *t = fresh ? p : g_con[k].p[q][0];
+            const float d[3] = { p[0] - t[0], p[1] - t[1], p[2] - t[2] };
+            int m_n = (int)(sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]) / CONTRAIL_SMOKE_GAP);
+            if (m_n < 1) m_n = 1;
+            if (m_n > 12) m_n = 12;
+            for (int j = 1; j <= m_n; ++j) {
+                const float u = (float)j / (float)m_n;
+                const float c[3] = { t[0] + d[0] * u, t[1] + d[1] * u, t[2] + d[2] * u };
+                part *m = spawn(SH_PUFF, 1, B_SEMI, c, CONTRAIL_LIFE + rnd() * 600.0f, 60.0f, 480.0f + rnd() * 120.0f,
+                                14, 13, 12, 205);
+                m->spin = rnd() * 6.283f; m->rise = 0.03f;
+            }
         }
         if (*n == CON_PTS) --*n;
         memmove(g_con[k].p[q][1], g_con[k].p[q][0], sizeof g_con[k].p[q][0] * (size_t)*n);
@@ -1027,6 +1062,7 @@ static void streak(const float tail[3], const float head[3], float width, const 
 /* The lines, as thin white ribbons that widen and fade with age, added
  * faintly so they whiten the sky behind them. */
 static void draw_contrails(const float eye[3]) {
+    if (g_desert) return;   /* desert: the puffs are ordinary particles */
     for (int k = 0; k < ACR_GEN1_MAX_FIGHTERS; ++k)
         for (int q = 0; q < 4; ++q)
             for (int i = 0; i + 1 < g_con[k].n[q]; ++i) {
@@ -1236,10 +1272,83 @@ static void water_steps(const acr_gen1_battle *b, int k, int boosting_now, float
     small_splash(q, surface, 0.8f);
 }
 
+#define FX_WRECKS 16
+static float g_wreck_pt[FX_WRECKS][4], g_wreck_ms[FX_WRECKS];
+static int g_wrecks;
+void fx_set_wreck_points(const float (*pts)[4], int n) {
+    g_wrecks = n < 0 ? 0 : n > FX_WRECKS ? FX_WRECKS : n;
+    for (int i = 0; i < g_wrecks; ++i) {
+        for (int c = 0; c < 4; ++c) g_wreck_pt[i][c] = pts[i][c];
+        g_wreck_ms[i] = (float)i * 37.0f;   /* not all puffing on the same frame */
+    }
+}
+/* As damage_smoke at no AP left: a dark puff every 60-90 ms, sparks now and
+ * then, but sized to the wreck (pts[i][3], its body height): an AC-sized
+ * puff on a 300-tall gun dome of the map 15 tank was a wisp you could not
+ * see from the fight. */
+static void wreck_smoke(float dt) {
+    for (int i = 0; i < g_wrecks; ++i) {
+        g_wreck_ms[i] += dt;
+        const float every = 60.0f + 30.0f * (float)(i & 1);
+        while (g_wreck_ms[i] >= every) {
+            g_wreck_ms[i] -= every;
+            const float h = g_wreck_pt[i][3] < 150.0f ? 150.0f : g_wreck_pt[i][3];
+            const float q[3] = { g_wreck_pt[i][0] + (rnd() - 0.5f) * h * 0.3f, g_wreck_pt[i][1] + rnd() * h * 0.15f,
+                                 g_wreck_pt[i][2] + (rnd() - 0.5f) * h * 0.3f };
+            part *m = spawn(SH_PUFF, 1, B_SEMI, q, 2400, h * 0.4f, h * 2.2f, 50, 47, 44, 220);
+            m->spin = rnd() * 6.283f; m->rise = 0.09f * h / 150.0f;
+            if (rnd() < 0.25f) {
+                part *c = spawn(SH_SPARKS, 2, B_ADD, q, 160, h * 0.25f, h * 0.4f, 255, 210, 140, 255);
+                c->spin = rnd() * 6.283f;
+            }
+        }
+    }
+}
+
+/* Our own missions' blowing sand (mission file `dust = true`; made up, not
+ * from the disc): wide, faint sand-coloured clouds low over the ground all
+ * round the player, drifting with one wind, thickest far out so the
+ * distance melts into haze. Puffs sit at the player's feet height: it is
+ * meant for flat open maps (map 15's desert). */
+static int g_dust_on;
+static uint8_t g_dust_rgb[3];
+static float g_dust_ms;
+void fx_set_wind_dust(int on, const uint8_t rgb[3]) {
+    g_dust_on = on;
+    if (on && rgb) memcpy(g_dust_rgb, rgb, 3);
+}
+#define DUST_EVERY_MS 45.0f
+static void wind_dust(const acr_gen1_battle *b, float dt) {
+    if (!g_dust_on || acr_gen1_battle_fighters(b) < 1) { g_dust_ms = 0; return; }
+    g_dust_ms += dt;
+    float feet[3];
+    ac_feet(b, 0, feet);
+    while (g_dust_ms >= DUST_EVERY_MS) {
+        g_dust_ms -= DUST_EVERY_MS;
+        const float a = rnd() * 6.2831853f, r = 700.0f + rnd() * rnd() * 10000.0f;
+        const float far = r / 10700.0f;                        /* 0 near .. 1 far: bigger, thicker */
+        const float q[3] = { feet[0] + SDL_cosf(a) * r, feet[1] + 20.0f + rnd() * 90.0f, feet[2] + SDL_sinf(a) * r };
+        /* halfway between the haze and sand (210, 165, 100), so a cloud shows against both */
+        part *d = spawn(SH_PUFF, 1, B_SEMI, q, 5200.0f, 300.0f + 600.0f * far, 1200.0f + 2600.0f * far,
+                        (uint8_t)((g_dust_rgb[0] + 210) / 2), (uint8_t)((g_dust_rgb[1] + 165) / 2), (uint8_t)((g_dust_rgb[2] + 100) / 2),
+                        (uint8_t)(70 + 60 * far));
+        d->spin = rnd() * 6.283f;
+        d->v[0] = 0.55f + rnd() * 0.2f; d->v[2] = 0.18f + rnd() * 0.1f;   /* the wind, units a ms */
+        d->rise = 0.01f;
+    }
+}
+
+/* Fighters whose wreck keeps smoking once down (bit k; our missions' squad,
+ * owner 2026-12-08: "when Salvage Squad are downed let's keep the smoke and
+ * sparks running on downed units"). */
+static unsigned g_down_smoke;
+void fx_set_down_smoke(unsigned fighter_bits) { g_down_smoke = fighter_bits; }
+
 static void damage_smoke(const acr_gen1_battle *b, int k, float dt) {
     const acr_gen1_fighter *f = &b->f[k];
-    if (!g_dmg_smoke || !g_ap_ok || f->ap <= 0 || f->ap_max <= 0 || 2 * f->ap >= f->ap_max) { g_ground[k].smoke_ms = 0; return; }
-    const float frac = (float)f->ap / (float)f->ap_max;   /* 0 .. 0.5 */
+    const int wreck = f->ap <= 0 && ((g_down_smoke >> k) & 1u);   /* a downed squad AC: as at no AP left, for good (DAMAGE SMOKE on or off, as the tank's wrecks) */
+    if ((!g_dmg_smoke && !wreck) || !g_ap_ok || (f->ap <= 0 && !wreck) || f->ap_max <= 0 || 2 * f->ap >= f->ap_max) { g_ground[k].smoke_ms = 0; return; }
+    const float frac = f->ap > 0 ? (float)f->ap / (float)f->ap_max : 0.0f;   /* 0 .. 0.5 */
     const float hurt = 1.0f - frac * 2.0f;                 /* 0 at half AP .. 1 at none */
     const float every = 220.0f - 160.0f * hurt;            /* ms between puffs */
     g_ground[k].smoke_ms += dt;
@@ -1256,11 +1365,40 @@ static void damage_smoke(const acr_gen1_battle *b, int k, float dt) {
         part *m = spawn(SH_PUFF, 1, B_SEMI, q, 1200 + 600 * hurt, 40, 150 + 90 * hurt, grey, (uint8_t)(grey - 3), (uint8_t)(grey - 6),
                         (uint8_t)(150 + 60 * hurt));
         m->spin = rnd() * 6.283f; m->rise = 0.06f + 0.03f * hurt;
-        if (hurt > 0.6f && rnd() < 0.15f) {
+        if (hurt > 0.6f && rnd() < (wreck ? 0.3f : 0.15f)) {
             part *c = spawn(SH_SPARKS, 2, B_ADD, q, 140, 35, 55, 255, 210, 140, 255);
             c->spin = rnd() * 6.283f;
         }
     }
+}
+
+/* HEAT HAZE: hot air at a barrel that just fired an energy shot. A weapon
+ * firing fast (pulse guns) keeps one puff going rather than piling them up. */
+#define HEAT_PUFF_MS 450.0f
+static void heat_puff(const acr_gen1_battle *b, int owner, const float at[3]) {
+    float feet[3];
+    ac_feet(b, owner, feet);
+    const float off[3] = { at[0] - feet[0], at[1] - feet[1], at[2] - feet[2] };
+    int slot = -1;
+    for (int i = 0; i < FX_HEAT_PUFFS; ++i) {
+        if (!g_heat_puff[i].on) { if (slot < 0) slot = i; continue; }
+        const float *o = g_heat_puff[i].off;
+        const float d2 = (o[0] - off[0]) * (o[0] - off[0]) + (o[1] - off[1]) * (o[1] - off[1]) + (o[2] - off[2]) * (o[2] - off[2]);
+        if (g_heat_puff[i].owner == owner && d2 < 60.0f * 60.0f && g_heat_puff[i].age < 200.0f) {
+            memcpy(g_heat_puff[i].off, off, sizeof off);
+            g_heat_puff[i].age = 0.0f;
+            return;
+        }
+    }
+    if (slot < 0) {   /* full: take the oldest */
+        slot = 0;
+        for (int i = 1; i < FX_HEAT_PUFFS; ++i) if (g_heat_puff[i].age > g_heat_puff[slot].age) slot = i;
+    }
+    g_heat_puff[slot].on = 1;
+    g_heat_puff[slot].owner = (uint8_t)owner;
+    memcpy(g_heat_puff[slot].off, off, sizeof off);
+    g_heat_puff[slot].age = 0.0f;
+    g_heat_puff[slot].seed = rnd() * 6.283f;
 }
 
 void fx_update(const acr_gen1_battle *b, uint64_t now_ns) {
@@ -1271,6 +1409,14 @@ void fx_update(const acr_gen1_battle *b, uint64_t now_ns) {
     domes_age(dt);
     ribbons_age(dt);
     for (int i = 0; i < FX_ILINES; ++i) if (g_iline[i].on && (g_iline[i].ms -= dt) <= 0) g_iline[i].on = 0;
+    wreck_smoke(dt);   /* our own missions' wrecks */
+    for (int i = 0; i < FX_HEAT_PUFFS; ++i)   /* HEAT HAZE at the barrels: rises and fades */
+        if (g_heat_puff[i].on) {
+            g_heat_puff[i].age += dt;
+            g_heat_puff[i].off[1] += dt * 0.12f;
+            if (g_heat_puff[i].age >= HEAT_PUFF_MS) g_heat_puff[i].on = 0;
+        }
+    wind_dust(b, dt);  /* and their blowing sand */
     for (int k = 0; k < acr_gen1_battle_fighters(b) && k < ACR_GEN1_MAX_FIGHTERS; ++k) {
         const acr_gen1_fighter *f = &b->f[k];
         if (g_iseq_ok && f->intercept_seq != g_iseq[k] && f->intercept_fired) {
@@ -1460,6 +1606,15 @@ void fx_update(const acr_gen1_battle *b, uint64_t now_ns) {
             const float back = s->missile ? 0.0f : 1.0f;
             for (int i = 0; i < 3; ++i) m[i] = p[i] - st[i] * back;
             muzzle(m, g_seen[k].energy, s->missile);
+            if (g_seen[k].energy && !s->missile && !s->wave && s->owner < acr_gen1_battle_fighters(b)) {
+                /* HEAT HAZE at the barrel: back down the shot's path by all
+                 * it has flown (a fast bolt can be a few steps out already
+                 * when first drawn) */
+                const float sl = sqrtf(st[0] * st[0] + st[1] * st[1] + st[2] * st[2]);
+                float o[3];
+                for (int i = 0; i < 3; ++i) o[i] = sl > 1e-4f ? p[i] - st[i] / sl * (float)s->travelled : m[i];
+                heat_puff(b, s->owner, o);
+            }
             memcpy(g_seen[k].trail, p, sizeof g_seen[k].trail);
             if (unseen) {
                 g_seen[k].travelled = s->travelled;
@@ -1498,7 +1653,7 @@ void fx_update(const acr_gen1_battle *b, uint64_t now_ns) {
              * branch, not taken while coasting before ignition or after
              * the fuel runs out, nor ever for WM-AT, flight kind 5). */
             if (!missile_burning(s) || s->flight.kind == 5) memcpy(g_seen[k].trail, p, sizeof g_seen[k].trail);
-            else if (!atlas_tex(RIBBON_SPRITE)) missile_trail(k, dt, 0);   /* no atlas: the old dot line */
+            else if (g_desert || !atlas_tex(RIBBON_SPRITE)) missile_trail(k, dt, 0);   /* desert: black smoke; no atlas: the old dot line */
             else if ((s->age & 1) == 0 && (int)s->age != prev_age) {
                 const float step[3] = { (float)s->vx / 64.0f, -(float)s->vy / 64.0f, (float)s->vz / 64.0f };
                 g_seen[k].ribbon = (int16_t)ribbon_add(g_seen[k].ribbon, s->serial, g_seen[k].trail, p, step,
@@ -1633,6 +1788,7 @@ void fx_update(const acr_gen1_battle *b, uint64_t now_ns) {
                 boost_ignite(&r, b->f[k].ac.state != ACR_GEN1_AIR, feet, k);
             }
             g_boost_ms[k] = on ? (g_boosting[k] ? g_boost_ms[k] + dt : 0.0f) : 0.0f;
+            g_heat[k] = on ? SDL_min(1.0f, g_heat[k] + dt / 150.0f) : SDL_max(0.0f, g_heat[k] - dt / 500.0f);
             g_boosting[k] = (uint8_t)on;
             contrail(b, k, dt, on);   /* GRAPHICS > CONTRAILS */
             ground_fx(b, k, dt, on);  /* GRAPHICS > LANDING DUST, BOOST DUST */
@@ -2895,4 +3051,52 @@ void fx_draw(const acr_gen1_battle *b, const float eye[3], const float fwd[3]) {
     }
     flush(SH_GLOW, B_ADD);
     draw_halos(b, right, up);   /* GLOW: ON */
+}
+
+/* HEAT HAZE (SETTINGS > GRAPHICS, 2026-12-08; docs/GRAPHICS.md). Not on
+ * the disc. Per AC boosting: a spot just behind each nozzle, in the
+ * plume's way (back and a little down, as the flames go), and one larger,
+ * fainter spot further back where the nozzles' air meets. Per energy shot
+ * fired: a spot at the barrel that grows, rises and fades. */
+int fx_haze(const acr_gen1_battle *b, acr_haze *out, int max) {
+    int n = 0;
+    const int nf = acr_gen1_battle_fighters(b);
+    for (int k = 0; k < nf && k < ACR_GEN1_MAX_FIGHTERS && n < max; ++k) {
+        const float heat = g_heat[k];
+        if (heat <= 0.0f || !g_rig_ok[k]) continue;
+        const fx_rig *r = &g_rig[k];
+        if (r->nozzles <= 0) continue;
+        float d[3] = { r->back[0], -0.35f, r->back[2] };
+        norm(d);
+        const float lit = g_boosting[k] && g_boost_ms[k] < 120.0f ? 1.0f + 0.4f * (1.0f - g_boost_ms[k] / 120.0f) : 1.0f;
+        float mid[3] = { 0, 0, 0 };
+        for (int q = 0; q < r->nozzles && q < 4; ++q) {
+            for (int c = 0; c < 3; ++c) mid[c] += r->nozzle[q][c] / (float)SDL_min(r->nozzles, 4);
+            if (n >= max) break;
+            acr_haze *h = &out[n++];
+            for (int c = 0; c < 3; ++c) h->p[c] = r->nozzle[q][c] + d[c] * 55.0f;
+            h->radius = 70.0f * lit;
+            h->strength = heat;
+            h->seed = (float)(k * 4 + q) * 1.37f;
+        }
+        if (n < max) {
+            acr_haze *h = &out[n++];
+            for (int c = 0; c < 3; ++c) h->p[c] = mid[c] + d[c] * 150.0f;
+            h->radius = 100.0f;
+            h->strength = heat * 0.45f;
+            h->seed = (float)k * 2.9f + 0.7f;
+        }
+    }
+    for (int i = 0; i < FX_HEAT_PUFFS && n < max; ++i) {
+        if (!g_heat_puff[i].on || g_heat_puff[i].owner >= nf) continue;
+        const float t = g_heat_puff[i].age / HEAT_PUFF_MS;
+        float feet[3];
+        ac_feet(b, g_heat_puff[i].owner, feet);
+        acr_haze *h = &out[n++];
+        for (int c = 0; c < 3; ++c) h->p[c] = feet[c] + g_heat_puff[i].off[c];
+        h->radius = 40.0f + 35.0f * t;
+        h->strength = (1.0f - t) * (1.0f - t);
+        h->seed = g_heat_puff[i].seed;
+    }
+    return n;
 }

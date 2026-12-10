@@ -1,0 +1,32 @@
+# C31 Bastion Siege: Armored-CoreR's own mission (docs/missions/CUSTOM.md).
+# Owner, 2026-12-09: new single-player maps of similar themes from the current stages.
+# Map 174: Twin Bastions (two moated forts side by side), made from PP map 65. Eliminate Intruders MTs
+# (map 16) and an AC-bodied unit in each fort's yard.
+
+id        = "C31"
+name      = "Bastion Siege"
+requester = "Murakumo Millennium"
+map       = 174
+reward    = 30000
+time      = "8:00"
+layout    = "none"
+fence     = 24000
+add_from  = 16
+add = [4, 14000, 0, 2000, 2417]
+add = [4, 8000, 0, -3000, 2335]
+add = [4, 12000, 0, 5000, 2340]
+add = [5, 11250, -1500, -1500, 2404]
+add = [4, -14000, 0, -2000, 1617]
+add = [4, -8000, 0, 3000, 1830]
+add = [4, -12000, 0, -5000, 1608]
+add = [5, -11250, -1500, 1500, 1734]
+
+enemy_damage = 50
+enemy_impact = 50
+win       = "destroy all"
+
+pages = [
+  "Two forts hold the pass. Break\nboth garrisons and the road is\nours.",
+  "Destroy @1all the units@0 in the two\nforts: three MTs and one AC-bodied\nunit in each. Finish within\n@1eight minutes@0.",
+  "Theater of operations: \n  Twin Bastions\nEnemy forces:\n  MT x6\n  AC-bodied unit x2\nObjective: Destroy all\nTime limit: 8:00",
+]

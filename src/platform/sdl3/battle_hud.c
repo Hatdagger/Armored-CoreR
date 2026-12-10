@@ -310,6 +310,11 @@ void battle_hud_draw(const battle_hud_state *s, float hud_w, int frame) {
         box(R, fx0, fy0, 1, fy1 - fy0, HUD(100, 255, 170), 220, ACR_HUD_ALPHA);
         box(R, fx1, fy0, 1, fy1 - fy0, HUD(100, 255, 170), 220, ACR_HUD_ALPHA);
         }
+        /* Ours: a dark backing under the additive radar screen. Over a bright
+         * sky (map 15's sand haze) the screen added up to pale yellow and its
+         * lines and blips were lost (owner, 2026-12-08: perimeter "still not
+         * showing on radar"). Over a dark sky it changes nothing. */
+        box(R, 260, 56, 48, 48, 0, 0, 0, 170, ACR_HUD_ALPHA);
         if (s->radar_range > 0) {   /* no radar: the no-radar screen below instead */
             if (g_ready) spr(R, g_layer[0], 160, 16, 48, 48, 260, 56, HUD(64, 120, 24), 255, ACR_HUD_ADD);
             else box(R, 260, 56, 48, 48, HUD(64, 120, 24), 255, ACR_HUD_ADD);
@@ -340,6 +345,23 @@ void battle_hud_draw(const battle_hud_state *s, float hud_w, int frame) {
                 for (int c = 0; c < 4; ++c) radar_xy(cx[c], cz[c], sn, cs, k, &px[c], &py[c]);
                 for (int c = 0; c < 4; ++c)
                     radar_line(px[c], py[c], px[(c + 1) & 3], py[(c + 1) & 3], k_line[bi][0], k_line[bi][1], k_line[bi][2]);
+            }
+        }
+        if (s->area_far && s->area_lines && s->area_box[1].on) {
+            /* Each fence side out of range: a 36-degree arc on the rim (radius
+             * 22) toward it, dim yellow, full yellow within twice the range. */
+            const int d[4] = { -s->area_box[1].x0, s->area_box[1].x1, -s->area_box[1].z0, s->area_box[1].z1 };
+            const int dir[4][2] = { { -1, 0 }, { 1, 0 }, { 0, -1 }, { 0, 1 } };
+            for (int side = 0; side < 4; ++side) {
+                if ((float)d[side] <= range * 0.97f) continue;   /* the line itself is on the radar */
+                float bx, by;
+                radar_xy(dir[side][0] * 1000, dir[side][1] * 1000, sn, cs, 1.0f, &bx, &by);
+                const float c0 = SDL_atan2f(by, bx);
+                const uint8_t lit = (float)d[side] < range * 2.0f ? 200 : 110;
+                for (int i = -6; i <= 6; ++i) {
+                    const float t = c0 + (float)i * (3.0f * 3.14159265f / 180.0f);
+                    box(R, SDL_floorf(284 + 22.0f * SDL_cosf(t)), SDL_floorf(80 + 22.0f * SDL_sinf(t)), 1, 1, lit, lit, 0, 255, ACR_HUD_ALPHA);
+                }
             }
         }
         if (!has_radar) {

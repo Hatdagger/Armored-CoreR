@@ -53,6 +53,7 @@ typedef unsigned char GLubyte;
 #define GL_TEXTURE_MAX_LEVEL 0x813D
 #define GL_POLYGON_OFFSET_FILL 0x8037
 #define GL_CLAMP_TO_EDGE 0x812F
+#define GL_REPEAT 0x2901
 #define GL_UNPACK_ALIGNMENT 0x0CF5
 #define GL_PACK_ALIGNMENT 0x0D05
 #define GL_VERSION 0x1F02
@@ -87,6 +88,8 @@ typedef unsigned char GLubyte;
     X(void, GenerateMipmap, (GLenum)) \
     X(void, ReadPixels, (GLint, GLint, GLsizei, GLsizei, GLenum, GLenum, void *)) \
     X(void, CopyTexImage2D, (GLenum, GLint, GLenum, GLint, GLint, GLsizei, GLsizei, GLint)) \
+    X(void, CopyTexSubImage2D, (GLenum, GLint, GLint, GLint, GLint, GLint, GLsizei, GLsizei)) \
+    X(void, GetIntegerv, (GLenum, GLint *)) \
     X(const GLubyte *, GetString, (GLenum)) \
     X(GLuint, CreateShader, (GLenum)) \
     X(void, ShaderSource, (GLuint, GLsizei, const GLchar *const *, const GLint *)) \
@@ -115,6 +118,7 @@ GL_FUNCS(DECLARE)
 
 /* 3D RESOLUTION (acr_render_scale.inc, included further down) */
 static void scale_load(acr_getproc getproc);
+static void haze_load(acr_getproc getproc);
 static void scale_resolve(void);
 static void scale_set_clear(uint8_t r, uint8_t g, uint8_t b);
 
@@ -198,6 +202,7 @@ int acr_render_init(acr_getproc getproc) {
     scale_load(getproc);   /* optional: 3D RESOLUTION (acr_render_scale.inc) */
     const char *ver = (const char *)glGetString(GL_VERSION);
     g_es3 = ver && strstr(ver, "OpenGL ES ") && ver[10] >= '3';
+    haze_load(getproc);    /* optional: HEAT HAZE's copy from a 4x window */
     const GLuint vs = compile(GL_VERTEX_SHADER, k_vs), fs = compile(GL_FRAGMENT_SHADER, k_fs);
     if (!vs || !fs) return 0;
     g_prog = glCreateProgram();
@@ -358,6 +363,103 @@ static void scale_blit_state(void) {
 }
 
 #include "acr_render_scale.inc"
+
+/* HEAT HAZE (acr_render_haze.inc): the grid comes in normalised device
+ * coordinates, so both matrices are identity while it draws. GLES 3 can't
+ * copy from a multisampled window: left out there (ANTI-ALIASING on)
+ * unless 3D RESOLUTION's picture is in use. */
+static float g_haze_saved[2][16];
+static int g_haze_fog;
+static void haze_matrices(float proj[16], float mv[16]) {
+    memcpy(proj, g_proj, sizeof g_proj);
+    memcpy(mv, g_mv, sizeof g_mv);
+}
+static void haze_state_begin(void) {
+    memcpy(g_haze_saved[0], g_proj, sizeof g_proj);
+    memcpy(g_haze_saved[1], g_mv, sizeof g_mv);
+    identity(g_proj);
+    identity(g_mv);
+    g_haze_fog = g_fog_enabled;
+    g_fog_enabled = 0;
+    glDepthMask(0);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+}
+static void haze_state_end(void) {
+    memcpy(g_proj, g_haze_saved[0], sizeof g_proj);
+    memcpy(g_mv, g_haze_saved[1], sizeof g_mv);
+    g_fog_enabled = g_haze_fog;
+    glDepthMask(1);
+}
+
+#define ACR_HAZE_CUSTOM_GRAB
+static int haze_grab(const GLint vp[4], int x, int y, int w, int h);
+#include "acr_render_haze.inc"
+
+/* The haze's copy of the picture. A plain copy where the 3D is single
+ * sampled (ANTI-ALIASING off, or 3D RESOLUTION's picture). A 4x window
+ * (ANTI-ALIASING on, the standard) can't be copied from on GLES 3, so the
+ * box is resolved into the haze texture with a blit (GLES 3 only; the
+ * texture takes the window's own colour format, which a resolve needs).
+ * If the driver turns that down once, the haze stays off on this device
+ * rather than show a wrong picture. */
+#define GL_SAMPLE_BUFFERS 0x80A8
+#define GL_READ_FRAMEBUFFER 0x8CA8
+#define GL_DRAW_FRAMEBUFFER 0x8CA9
+#define GL_RED_BITS 0x0D52
+#define GL_ALPHA_BITS 0x0D55
+#define GL_RGB8 0x8051
+#define GL_RGBA8 0x8058
+#define GL_RGB565 0x8D62
+#define GL_UNSIGNED_SHORT_5_6_5 0x8363
+#define GL_NO_ERROR 0
+typedef void (GLAPI_ENTRY *pfn_BlitFramebuffer)(GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLbitfield, GLenum);
+typedef GLenum (GLAPI_ENTRY *pfn_GetError)(void);
+static pfn_BlitFramebuffer glBlitFramebuffer;
+static pfn_GetError glGetError;
+static GLuint g_haze_fb;
+static int g_haze_blit;        /* 0 not tried, 1 works, -1 can't */
+
+static void haze_load(acr_getproc getproc) {
+    void *p = g_es3 ? getproc("glBlitFramebuffer") : NULL;
+    memcpy(&glBlitFramebuffer, &p, sizeof p);
+    p = getproc("glGetError");
+    memcpy(&glGetError, &p, sizeof p);
+    if (!glBlitFramebuffer || !glGetError || !g_fb_ok) g_haze_blit = -1;
+}
+
+static int haze_grab(const GLint vp[4], int x, int y, int w, int h) {
+    GLint sb = 0;
+    if (!g_fb_on) glGetIntegerv(GL_SAMPLE_BUFFERS, &sb);
+    if (sb <= 0) {
+        haze_tex_size(vp[2], vp[3], GL_RGB, GL_RGB, GL_UNSIGNED_BYTE);
+        g_haze_ox = g_haze_oy = 0;
+        glCopyTexSubImage2D(GL_TEXTURE_2D, 0, x, y, vp[0] + x, vp[1] + y, w, h);
+        return 1;
+    }
+    if (g_haze_blit < 0) return 0;
+    /* a resolve must land on the same pixels it reads: the texture is as
+     * big as the window up to the view's far corner */
+    const int tw = vp[0] + vp[2], th = vp[1] + vp[3];
+    GLint red = 8, alpha = 0;
+    glGetIntegerv(GL_RED_BITS, &red);
+    glGetIntegerv(GL_ALPHA_BITS, &alpha);
+    while (glGetError() != GL_NO_ERROR) {}
+    if (alpha > 0) haze_tex_size(tw, th, GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE);
+    else if (red <= 5) haze_tex_size(tw, th, GL_RGB565, GL_RGB, GL_UNSIGNED_SHORT_5_6_5);
+    else haze_tex_size(tw, th, GL_RGB8, GL_RGB, GL_UNSIGNED_BYTE);
+    g_haze_ox = vp[0]; g_haze_oy = vp[1];
+    if (!g_haze_fb) glGenFramebuffers(1, &g_haze_fb);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, g_haze_fb);
+    glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, g_haze_tex, 0);
+    glDisable(GL_SCISSOR_TEST);   /* the blit is cut by the scissor too */
+    const int ax = vp[0] + x, ay = vp[1] + y;
+    glBlitFramebuffer(ax, ay, ax + w, ay + h, ax, ay, ax + w, ay + h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+    glEnable(GL_SCISSOR_TEST);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+    if (glGetError() != GL_NO_ERROR) { g_haze_blit = -1; return 0; }
+    g_haze_blit = 1;
+    return 1;
+}
 
 void acr_render_tris(const acr_vtx *v, int count, uint32_t texture) { draw(GL_TRIANGLES, v, count, texture); }
 void acr_render_lines(const acr_vtx *v, int count) { draw(GL_LINES, v, count, 0); }
@@ -559,16 +661,18 @@ uint32_t acr_render_texture(const uint8_t *rgba, int w, int h, int nearest) {
      * floors far away); a few levels only, so a texture page's neighbouring
      * pictures barely bleed into each other. GLES 2 can only mipmap
      * power-of-two textures; others stay crisp. */
-    int mip = nearest == 2 && (g_es3 || (pow2(w) && pow2(h)));
+    /* nearest 3: repeating (GL_REPEAT, every mipmap level): the far ground.
+     * GLES 2 repeats power-of-two textures only; the caller makes sure. */
+    int mip = nearest >= 2 && (g_es3 || (pow2(w) && pow2(h)));
     if (mip) {
-        if (g_es3) glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 3);
+        if (g_es3 && nearest == 2) glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 3);
         glGenerateMipmap(GL_TEXTURE_2D);
     }
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER,
                     mip ? GL_NEAREST_MIPMAP_LINEAR : nearest ? GL_NEAREST : GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, nearest ? GL_NEAREST : GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, nearest == 3 ? GL_REPEAT : GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, nearest == 3 ? GL_REPEAT : GL_CLAMP_TO_EDGE);
     return t;
 }
 

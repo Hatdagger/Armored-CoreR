@@ -1,5 +1,8 @@
 # Missions (Gen 1)
 
+**Since 2026-12-07 new missions are our own, written as mission files on the existing maps:
+[missions/CUSTOM.md](missions/CUSTOM.md).** The disc missions below stay as they are.
+
 Mission design ideas, the mockup sorties, and what's still missing before
 missions run. The story they sit in: [STORY.md](STORY.md). The research
 behind the mission maps and units: `docs/research/gen1-stages.md`
@@ -349,9 +352,9 @@ breaks the breakable on game area 56 the same way; `ACR_HOLD_FOR=1500` lets
 `ACR_HOLD` takes numbers (`1,0,0,0,1` = forward and fire), not names.
 
 Project Phantasma's maps are stages 50-66 (`ACR_STAGE=50` opens one in AC
-TEST). AC1's missions use the same briefing table but a different file
-layout; not imported yet (docs/research/gen1-stages.md, "Armored Core (AC1)
-missions").
+TEST). AC1's mission maps are stages 101-160 (100 + its mission slot, from
+2026-12-08), for our own missions only: no AC1 mission plays yet
+(docs/research/gen1-stages.md, "Armored Core (AC1) missions").
 
 ## Phantasma play-test reports (2026-11-29)
 

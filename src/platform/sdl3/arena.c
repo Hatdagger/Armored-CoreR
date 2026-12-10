@@ -19,6 +19,12 @@
 #include "sfx.h"
 #include "vs_screen.h"
 #include "net_relay.h"
+#include "gen2_ac.h"
+#include "../../gen1/acr_gen1_ai.h"
+
+#ifndef ACR_GEN2
+#define ACR_GEN2 0
+#endif
 
 #define WHITE UI_WHITE
 #define DIM UI_DIM
@@ -48,7 +54,10 @@ extern const char *const acr_community_list;
 static struct {
     int ok;
     char import_dir[1024];
-    acr_gen1_rogue_foe roster[ACR_GEN1_ROGUE_ROSTER];
+    acr_gen1_rogue_foe roster[ACR_GEN1_ROGUE_ROSTER + ACR_GEN1_ARENA_PLACES];   /* [Gen2] + the AC2 arena's */
+    uint8_t ac2_absent[ACR_GEN1_ARENA_PLACES];   /* [Gen2] by disc rank: a Raven this import couldn't build */
+    int gen2_ok;                         /* [Gen2] the AC2 arena can be fought now (one player, on this PC) */
+    int ac2_ids[8], nac2, ac2_at;        /* [Gen2] the AC2 arena stages this import has (1150-1157), the one picked */
     acr_gen1_arena_world w;
     acr_gen1_arena s;
     acr_gen1_hangar *h;
@@ -434,6 +443,7 @@ static void load(void) {
 }
 
 static const char *part_name(int cat, int index);
+static void ac2_hide_absent(void);
 
 int arena_late_prizes(void) {
     acr_gen1_arena_payout p;
@@ -456,6 +466,7 @@ int arena_read_text(const char *text) {
     A.s = s;
     acr_gen1_arena_sync(&A.s, &A.w);
     save();
+    ac2_hide_absent();
     return 1;
 }
 
@@ -499,6 +510,11 @@ static int ask_now(void) {
 }
 
 static const char *stage_name(int id) {
+    if (id >= 1150 && id <= 1157) {   /* [Gen2] Armored Core 2's arenas (stage ids 1000 + file) */
+        static char n_[24];
+        SDL_snprintf(n_, sizeof n_, "AC2 ARENA %d", id - 1149);
+        return n_;
+    }
     return stage_list_name(id);
     return "STAGE";
 }
@@ -649,6 +665,170 @@ const mail_community *arena_mail_community(void) {
     return &k;
 }
 
+/* ---- [Gen2] Armored Core 2's arena (roadmap step 4) ----
+ * Its Ravens are the ones acr-import built in gen2/ac2/arena/RR-<pilot>/
+ * (raven.toml, ai.toml; docs/research/gen2-arena.md), listed in acs.toml.
+ * Each becomes an arena opponent of ACR_GEN1_ARENA_AC2 at its starting rank
+ * (1-49, the player starts at 50), flown by its own pilot (ai.toml). Its
+ * "parts" only say which Gen 2 AC it is (GEN2_FOE_MARK, roster index):
+ * main.c draws and fights it as GEN 2 TEST does. A rank the import has no
+ * Raven for (13, Stoic, for now) gets a stand-in that is kept out of the
+ * list, so the ladder still has its 50 places. Gen 2 builds only. */
+#define AC2_PLACES 50
+
+static const char *toml_str(const char *t, const char *key, char *out, size_t size) {
+    out[0] = 0;
+    const size_t n = SDL_strlen(key);
+    for (const char *p = t; p && *p; p = SDL_strchr(p, '\n'), p = p ? p + 1 : NULL) {
+        if (SDL_strncmp(p, key, n) || (p[n] != ' ' && p[n] != '=')) continue;
+        const char *q = SDL_strchr(p, '"');
+        const char *e = SDL_strchr(p, '\n');
+        if (!q || (e && q > e)) return NULL;
+        ++q;
+        size_t k = 0;
+        while (*q && *q != '"' && *q != '\n' && k + 1 < size) out[k++] = *q++;
+        out[k] = 0;
+        return out;
+    }
+    return NULL;
+}
+
+static long toml_num(const char *t, const char *key, long fallback) {
+    const size_t n = SDL_strlen(key);
+    for (const char *p = t; p && *p; p = SDL_strchr(p, '\n'), p = p ? p + 1 : NULL) {
+        if (SDL_strncmp(p, key, n) || (p[n] != ' ' && p[n] != '=')) continue;
+        const char *q = p + n;
+        while (*q == ' ' || *q == '=') ++q;
+        return *q >= '0' && *q <= '9' ? SDL_strtol(q, NULL, 10) : fallback;
+    }
+    return fallback;
+}
+
+/* raven.toml's about = """...""": the lines joined with spaces, upper case
+ * (the arena's font). */
+static void toml_about(const char *t, char *out, size_t size) {
+    out[0] = 0;
+    const char *p = SDL_strstr(t, "about = \"\"\"");
+    if (!p) return;
+    p += 11;
+    const char *e = SDL_strstr(p, "\"\"\"");
+    size_t k = 0;
+    int space = 1;
+    for (; *p && p != e && k + 1 < size; ++p) {
+        const char c = *p == '\n' || *p == '\r' || *p == '\t' ? ' ' : *p;
+        if (c == ' ') { if (!space) out[k++] = ' '; space = 1; continue; }
+        out[k++] = (char)SDL_toupper((unsigned char)c);
+        space = 0;
+    }
+    while (k && out[k - 1] == ' ') --k;
+    out[k] = 0;
+}
+
+static int ac2_add_foes(acr_gen1_rogue_foe *out, int max) {
+    SDL_zeroa(A.ac2_absent);
+    if (!ACR_GEN2 || max < AC2_PLACES - 1) return 0;
+    uint8_t have[AC2_PLACES];
+    SDL_zeroa(have);
+    int n = 0;
+    const int count = gen2_roster_load(A.import_dir);
+    for (int i = 0; i < count && i < 255; ++i) {
+        const char *dir = gen2_roster_dir(i);
+        if (!dir || SDL_strncmp(dir, "arena/", 6)) continue;
+        char path[1400];
+        SDL_snprintf(path, sizeof path, "%s/gen2/ac2/%s/raven.toml", A.import_dir, dir);
+        char *t = SDL_LoadFile(path, NULL);
+        if (!t) continue;
+        const long rank = toml_num(t, "rank", 0);
+        if (rank < 1 || rank >= AC2_PLACES || have[rank]) { SDL_free(t); continue; }
+        acr_gen1_rogue_foe *f = &out[n++];
+        SDL_zerop(f);
+        f->arena = ACR_GEN1_ARENA_AC2;
+        f->rank = (uint8_t)rank;
+        f->entries = AC2_PLACES;
+        for (int k = 0; k < ACR_GEN1_SLOT_COUNT; ++k) f->parts[k] = ACR_GEN1_NO_PART;
+        f->parts[0] = GEN2_FOE_MARK;
+        f->parts[1] = (uint8_t)i;
+        for (int c = 0; c < 4; ++c) f->colours[c][0] = f->colours[c][1] = f->colours[c][2] = 128;
+        char s_[64];
+        toml_str(t, "pilot", s_, sizeof s_);
+        SDL_strlcpy(f->pilot, s_, sizeof f->pilot);
+        toml_str(t, "ac", s_, sizeof s_);
+        SDL_strlcpy(f->ac, s_, sizeof f->ac);
+        for (char *c = f->pilot; *c; ++c) *c = (char)SDL_toupper((unsigned char)*c);
+        for (char *c = f->ac; *c; ++c) *c = (char)SDL_toupper((unsigned char)*c);
+        /* AC2 pays its prize x 100 on the first win (SLUS 0x253bd8) */
+        f->prize_money = (uint32_t)toml_num(t, "prize", 0) * 100u;
+        f->prize_part = 255;   /* record +0xA0: none on the USA disc */
+        toml_about(t, f->about, sizeof f->about);
+        SDL_free(t);
+        acr_gen1_ai_preset(&f->ai, ACR_GEN1_AI_BALANCED);   /* its own pilot when ai.toml reads */
+        SDL_snprintf(path, sizeof path, "%s/gen2/ac2/%s/ai.toml", A.import_dir, dir);
+        char *ai = SDL_LoadFile(path, NULL);
+        if (ai) {
+            acr_gen1_ai_profile p_ = f->ai;
+            p_.preset = ACR_GEN1_AI_CUSTOM;
+            if (acr_gen1_ai_parse(&p_, ai)) f->ai = p_;
+            SDL_free(ai);
+        }
+        f->ai.rebel = 0;   /* no Human PLUS */
+        have[rank] = 1;
+    }
+    if (!n) return 0;
+    for (int r = 1; r < AC2_PLACES && n < max; ++r) {   /* stand-ins, out of the list */
+        if (have[r]) continue;
+        acr_gen1_rogue_foe *f = &out[n++];
+        SDL_zerop(f);
+        f->arena = ACR_GEN1_ARENA_AC2;
+        f->rank = (uint8_t)r;
+        f->entries = AC2_PLACES;
+        for (int k = 0; k < ACR_GEN1_SLOT_COUNT; ++k) f->parts[k] = ACR_GEN1_NO_PART;
+        f->parts[0] = GEN2_FOE_MARK;
+        f->parts[1] = 255;
+        f->prize_part = 255;
+        SDL_strlcpy(f->pilot, "?", sizeof f->pilot);
+        A.ac2_absent[r] = 1;
+        SDL_Log("arena: AC2 arena rank %d has no Raven in this import: kept out of the list", r);
+    }
+    return n;
+}
+
+/* After the standings are read: a Raven the import couldn't build is out of
+ * the list, one it has is in (a re-import may have added him). */
+static void ac2_hide_absent(void) {
+    acr_gen1_arena_ladder *l = &A.s.a[ACR_GEN1_ARENA_AC2];
+    int changed = 0;
+    for (int d = 1; d < l->places && d < AC2_PLACES; ++d)
+        if (l->hidden[d - 1] != A.ac2_absent[d]) { l->hidden[d - 1] = A.ac2_absent[d]; changed = 1; }
+    if (changed) save();
+}
+
+static void read_roster(void) {
+    A.w.foe = A.roster;
+    A.w.foes = demo_rogue_roster(A.import_dir, A.roster, ACR_GEN1_ROGUE_ROSTER, A.names);
+    nineball_fix();
+    A.w.foes += ac2_add_foes(A.roster + A.w.foes, (int)SDL_arraysize(A.roster) - A.w.foes);   /* [Gen2] */
+    A.nac2 = 0;   /* [Gen2] the AC2 arena's stages: AC2DATA files 150-157, as GEN 2 TEST */
+    for (int f = 150; ACR_GEN2 && f <= 157; ++f) {
+        char path[1300];
+        SDL_snprintf(path, sizeof path, "%s/gen2/ac2/stages/%d/stage.toml", A.import_dir, f);
+        if (SDL_GetPathInfo(path, NULL)) A.ac2_ids[A.nac2++] = 1000 + f;
+    }
+    if (A.ac2_at >= A.nac2) A.ac2_at = 0;
+}
+
+static int any_arena(void) {
+    return A.s.a[ACR_GEN1_ARENA_MOA].places > 0 || A.s.a[ACR_GEN1_ARENA_PP].places > 0 ||
+           A.s.a[ACR_GEN1_ARENA_AC2].places > 0;
+}
+
+int arena_fight_gen2(void) {
+    if (!ACR_GEN2 || A.v.fight_arena != ACR_GEN1_ARENA_AC2) return -1;
+    const acr_gen1_rogue_foe *f = fight_foe();
+    return f && f->parts[0] == GEN2_FOE_MARK && f->parts[1] != 255 ? f->parts[1] : -1;
+}
+
+void arena_set_gen2_ok(int ok) { A.gen2_ok = ok; }
+
 int arena_init(const char *import_dir, acr_gen1_hangar *hangar, const acr_gen1_catalog *cat,
                char names[ACR_GEN1_CAT_COUNT][ACR_GEN1_PART_MAX][24]) {
     SDL_strlcpy(A.import_dir, import_dir, sizeof A.import_dir);
@@ -656,9 +836,7 @@ int arena_init(const char *import_dir, acr_gen1_hangar *hangar, const acr_gen1_c
     A.cat = cat;
     A.names = names;
     SDL_zero(A.w);
-    A.w.foe = A.roster;
-    A.w.foes = demo_rogue_roster(import_dir, A.roster, ACR_GEN1_ROGUE_ROSTER, names);
-    nineball_fix();
+    read_roster();
     A.w.cat = cat;
     /* Leg kinds for the Ex Arenas: caterpillars from 27, four legs 21-26
      * (as the fight sorts them), reverse joints by name (LB-), the rest
@@ -673,25 +851,27 @@ int arena_init(const char *import_dir, acr_gen1_hangar *hangar, const acr_gen1_c
     A.nstages = 0;
     for (int i = 0; i < NSTAGE; ++i) if (stage_exists(stage_list_fight[i])) A.stages[A.nstages++] = i;
     load();
+    ac2_hide_absent();
     hide_from_env();
     comm_load();
-    A.ok = A.s.a[ACR_GEN1_ARENA_MOA].places > 0 || A.s.a[ACR_GEN1_ARENA_PP].places > 0;
+    A.ok = any_arena();
     A.v.screen = AS_PICK;
     return A.ok;
 }
 
 int arena_reload(void) {
-    A.w.foes = demo_rogue_roster(A.import_dir, A.roster, ACR_GEN1_ROGUE_ROSTER, A.names);
-    nineball_fix();
+    read_roster();
     load();
+    ac2_hide_absent();
     comm_load();
-    A.ok = A.s.a[ACR_GEN1_ARENA_MOA].places > 0 || A.s.a[ACR_GEN1_ARENA_PP].places > 0;
+    A.ok = any_arena();
     return A.ok;
 }
 
 void arena_new_game(void) {
     acr_gen1_arena_new(&A.s, &A.w);
     save();
+    ac2_hide_absent();
     SDL_zero(A.crec);
     comm_save();
 }
@@ -711,7 +891,7 @@ void arena_open_at(int row) {
     A.v.only = 0;
     A.v.cur = 0;
     if (row < 0 || row > ACR_GEN1_ARENA_COUNT + 1) return;
-    if (row >= ARENA_ROW_EX) { A.v.only = 2; A.v.cur = ARENA_ROW_EX; return; }
+    if (row >= ARENA_ROW_EX && !(ACR_GEN2 && row == ARENA_ROW_AC2)) { A.v.only = 2; A.v.cur = ARENA_ROW_EX; return; }
     A.v.cur = row;
     /* Locked, or no data yet: stay on the list on that row, saying why. */
     const int e = enter_row(row);
@@ -764,8 +944,10 @@ static acr_gen1_arena_why why_at(int rank) {
         const int me = acr_gen1_arena_rank(&A.s, A.v.arena), places = A.s.a[A.v.arena].places;
         if (rank < 1 || rank > places || rank == me) return ACR_GEN1_ARENA_REFERENCE;
         if (acr_gen1_arena_hidden_at(&A.s, A.v.arena, rank)) return ACR_GEN1_ARENA_REFERENCE;   /* out of the list */
-        if (rank > me) {
-            if (!acr_gen1_arena_is_rematch(&A.s, A.v.arena, rank)) return ACR_GEN1_ARENA_REFERENCE;
+        if (rank > me) {   /* (none in the AC2 arena: acr_gen1_arena_is_rematch) */
+            /* a rematch, or a MoA sub-arena opponent left unbeaten below you */
+            if (!acr_gen1_arena_is_rematch(&A.s, A.v.arena, rank) && !acr_gen1_arena_is_sub_left(&A.s, A.v.arena, rank))
+                return ACR_GEN1_ARENA_REFERENCE;
         } else if (acr_gen1_arena_is_sub(A.v.arena, rank)) {
             /* the sub arena: open challenges */
         } else if (acr_gen1_arena_is_sub(A.v.arena, me)) {
@@ -889,6 +1071,7 @@ static int prepare_fight(int rank) {
     g->plus[1] = f->ai.rebel;
     g->ai = f->ai;
     g->stage = f->arena == ACR_GEN1_ARENA_MOA && f->rank == 1 ? g_nineball_stage : stage_now();   /* (community: arena 255) */
+    if (f->arena == ACR_GEN1_ARENA_AC2 && A.nac2) g->stage = A.ac2_ids[A.ac2_at];   /* [Gen2] an AC2 arena stage */
     SDL_snprintf(g->name[0], sizeof g->name[0], "%s / %s", A.h->ac_name, A.h->pilot_name);
     foe_name(f, g->name[1], sizeof g->name[1]);
     A.v.fight_arena = A.v.arena;
@@ -959,7 +1142,7 @@ const char *arena_rank_code(int i) { return i >= 0 && i < A.comm.count ? A.comm.
 int arena_fight_kind(void) {
     const int a = A.v.fight_arena;
     if (is_comm(a)) return 2;
-    return a == ACR_GEN1_ARENA_MOA || a == ACR_GEN1_ARENA_PP ? 1 : 3;
+    return a == ACR_GEN1_ARENA_MOA || a == ACR_GEN1_ARENA_PP || a == ACR_GEN1_ARENA_AC2 ? 1 : 3;
 }
 uint32_t arena_rank_fp(int i) { return i >= 0 && i < A.comm.count ? A.comm.e[i].fp : 0; }
 
@@ -972,6 +1155,7 @@ const acr_gen1_rogue_foe *arena_find_ac(const char *ac) {
 static const char *section_title(int a, int sub) {
     if (is_comm(a)) return "COMMUNITY ARENA";
     if (a == ACR_GEN1_ARENA_PP) return "PP ARENA";
+    if (a == ACR_GEN1_ARENA_AC2) return "AC2 ARENA";
     if (a == ACR_GEN1_ARENA_MOA) return sub ? "MoA SUB-ARENA" : "MoA ARENA";
     return "EX ARENA";
 }
@@ -987,6 +1171,7 @@ static void vs_start(void) {
     SDL_snprintf(A.v.vs_right, sizeof A.v.vs_right, "%s",
                  is_comm(a) ? "PLAYERS' BUILDS"
                  : a == ACR_GEN1_ARENA_PP ? "PROJECT PHANTASMA" : a == ACR_GEN1_ARENA_MOA ? "MASTER OF ARENA"
+                 : a == ACR_GEN1_ARENA_AC2 ? "ARMORED CORE 2"
                                                                  : acr_gen1_arena_name(a));
     vs_setup s;
     SDL_zero(s);
@@ -1038,6 +1223,12 @@ static int next_rank(void) {
             if (r != me && why_at(r) == ACR_GEN1_ARENA_OK) return r;
         return 0;
     }
+    if (!acr_gen1_arena_is_sub(A.v.arena, me) && acr_gen1_arena_is_sub(A.v.arena, A.v.fight_rank)) {
+        /* a sub-arena opponent left behind below you: the next one there not beaten yet */
+        const int places = A.s.a[A.v.arena].places;
+        for (int r = ACR_GEN1_ARENA_RANKED + 1; r <= places; ++r)
+            if (acr_gen1_arena_is_sub_left(&A.s, A.v.arena, r) && why_at(r) == ACR_GEN1_ARENA_OK) return r;
+    }
     if (acr_gen1_arena_is_sub(A.v.arena, me)) {
         const int places = A.s.a[A.v.arena].places;
         for (int r = ACR_GEN1_ARENA_RANKED + 1; r <= places; ++r)
@@ -1054,7 +1245,8 @@ static int next_rank(void) {
 static int result_items(int out[3]) {
     int n = 0;
     out[n++] = RI_END;
-    if (retry_rank()) out[n++] = RI_RETRY;
+    /* (the AC2 arena: no rematch of a Raven you beat, so RETRY only after a loss) */
+    if (retry_rank() && (A.v.arena != ACR_GEN1_ARENA_AC2 || why_at(retry_rank()) == ACR_GEN1_ARENA_OK)) out[n++] = RI_RETRY;
     if (A.v.pay.won) out[n++] = RI_NEXT;   /* shown greyed when there is no one left */
     return n;
 }
@@ -1135,7 +1327,7 @@ void arena_swap_player(void) {
     g_swapped ^= 1;
 }
 
-void arena_reset_ladder(void) { acr_gen1_arena_new(&A.s, &A.w); save(); }
+void arena_reset_ladder(void) { acr_gen1_arena_new(&A.s, &A.w); save(); ac2_hide_absent(); }
 
 /* The partner's result of an Arena fight together (split screen co-op with
  * player 2's ladder swapped in, or the partner's PC online), against foe
@@ -1245,15 +1437,29 @@ static int step(int cur, int n, garage_action a) {
 /* No match timer: an Arena fight goes on until one side is down or out of
  * the area, or the player gives up (a loss) (user, 2026-11-25). */
 /* (the stage is picked in the challenge window: user, 2026-11-27) */
-enum { PR_ARENAS = ACR_GEN1_ARENA_COUNT + 2, PR_BACK = PR_ARENAS, PR_COUNT };
-enum { ROW_PP = 0, ROW_MOA_SUB = 1, ROW_MOA = 2, ROW_COMM = ARENA_ROW_COMMUNITY, ROW_EX = ARENA_ROW_EX };
+enum { ROW_PP = 0, ROW_MOA_SUB = 1, ROW_MOA = 2, ROW_COMM = ARENA_ROW_COMMUNITY, ROW_EX = ARENA_ROW_EX,
+       ROW_EX_END = ROW_EX + 8,
+       ROW_AC2 = ROW_EX_END,                              /* [Gen2] AC2 ARENA, last: Gen 2 builds only */
+       PR_ARENAS = ROW_AC2 + (ACR_GEN2 ? 1 : 0), PR_BACK = PR_ARENAS, PR_COUNT };
 /* The pick list's first row: the Ex-only list starts at the Ex Arenas. */
 static int pick_first(void) { return A.v.only == 2 ? ROW_EX : 0; }
+/* [Gen2] The Ex-only list leaves out the AC2 ARENA row. */
+static int row_shown(int row) { return !(ACR_GEN2 && row == ROW_AC2 && A.v.only == 2); }
+static int pick_step(int cur, garage_action a) {
+    const int first = pick_first(), n = PR_COUNT - first;
+    int c = cur;
+    for (int k = 0; k < n; ++k) {
+        c = first + step(c - first, n, a);
+        if (row_shown(c)) break;
+    }
+    return c;
+}
 
 /* The list's rows: PP ARENA (Project Phantasma's, the main one), then
  * Master of Arena's main ladder as its two sections, MoA SUB-ARENA (the
  * unranked 16-50) and MoA ARENA (ranked 1-15), then its Ex Arenas. */
 static int row_arena(int row) {
+    if (ACR_GEN2 && row == ROW_AC2) return ACR_GEN1_ARENA_AC2;
     if (row == ROW_PP) return ACR_GEN1_ARENA_PP;
     if (row <= ROW_MOA) return ACR_GEN1_ARENA_MOA;
     if (row == ROW_COMM) return ARENA_COMM;
@@ -1261,6 +1467,7 @@ static int row_arena(int row) {
 }
 static int row_page(int row) { return row == ROW_MOA_SUB ? 1 : 0; }
 static int arena_row(int a, int page) {
+    if (a == ACR_GEN1_ARENA_AC2) return ROW_AC2;
     if (a == ACR_GEN1_ARENA_PP) return ROW_PP;
     if (a == ACR_GEN1_ARENA_MOA) return page ? ROW_MOA_SUB : ROW_MOA;
     if (is_comm(a)) return ROW_COMM;
@@ -1309,8 +1516,9 @@ static int enter_row(int row) {
 int arena_hub_available(int row) {
     if (!A.ok) return 0;
     if (row == ROW_COMM) return A.comm.count > 0 || relay_url()[0];   /* opening it fetches the list */
+    if (ACR_GEN2 && row == ROW_AC2) return A.s.a[ACR_GEN1_ARENA_AC2].places > 0;
     if (row >= ROW_EX) {
-        for (int r = ROW_EX; r < PR_ARENAS; ++r)
+        for (int r = ROW_EX; r < ROW_EX_END; ++r)
             if (row_open(r) == ACR_GEN1_ARENA_OK && A.s.a[row_arena(r)].places) return 1;
         return 0;
     }
@@ -1319,6 +1527,10 @@ int arena_hub_available(int row) {
 }
 
 static void cycle_stage(int dir) {   /* through the challenge window's stages (A.ask) */
+    if (A.v.arena == ACR_GEN1_ARENA_AC2) {   /* [Gen2] through the AC2 arenas */
+        if (A.nac2) A.ac2_at = (A.ac2_at + dir + A.nac2) % A.nac2;
+        return;
+    }
     if (!A.nask) { say("RE-IMPORT YOUR DISC: NO STAGES FOUND."); return; }
     int i = 0;
     for (int k = 0; k < A.nask; ++k) if (stage_list_fight[A.ask[k]] == ask_now()) i = k;
@@ -1336,7 +1548,7 @@ static arena_command input(garage_action a) {
     switch (A.v.screen) {
     case AS_PICK:
         if (!A.ok) { if (a == GA_OK || a == GA_CANCEL) return AC_LEAVE; return AC_NONE; }
-        A.v.cur = pick_first() + step(A.v.cur - pick_first(), PR_COUNT - pick_first(), a);
+        A.v.cur = pick_step(A.v.cur, a);
         if (a == GA_CANCEL) return AC_LEAVE;
         if (a != GA_OK) return AC_NONE;
         if (A.v.cur == PR_BACK) return AC_LEAVE;
@@ -1387,6 +1599,13 @@ static arena_command input(garage_action a) {
         const acr_gen1_arena_why why = why_at(rank);
         if (!fightable(rank)) { A.v.snd = -3; return AC_NONE; }   /* not available yet: nothing happens */
         if (why != ACR_GEN1_ARENA_OK) { say(acr_gen1_arena_why_text(why)); return AC_NONE; }
+        if (A.v.arena == ACR_GEN1_ARENA_AC2) {   /* [Gen2] */
+            if (!A.gen2_ok) { say("THE AC2 ARENA IS ONE PLAYER ONLY FOR NOW."); return AC_NONE; }
+            if (!A.nac2) { say("NO AC2 ARENAS IN THIS IMPORT: RE-IMPORT THE ARMORED CORE 2 DISC."); return AC_NONE; }
+            A.v.ask = 0;
+            A.v.screen = AS_ASK;   /* the stage: one of the AC2 arenas (cycle_stage) */
+            return AC_NONE;
+        }
         if (!A.nstages) { say("RE-IMPORT YOUR DISC: NO STAGES FOUND."); return AC_NONE; }
         if (!ask_stages(rank)) { say("THIS PILOT HAS ONLY FOUGHT ON STAGES YOUR IMPORT DOESN'T HAVE."); return AC_NONE; }
         A.s.stage = (uint8_t)ask_now();   /* (not saved: only a pick in the window is remembered) */
@@ -1432,6 +1651,11 @@ static arena_command input(garage_action a) {
                 say("OPPONENT IS UNABLE TO COMPETE."); A.v.err = 1; return AC_NONE;
             }
             A.v.fight.stage = stage;
+            if (A.v.arena == ACR_GEN1_ARENA_AC2) {   /* [Gen2] the same AC2 arena again */
+                A.v.screen = AS_LADDER;
+                A.v.quick = 1;
+                return AC_FIGHT;
+            }
             /* NEXT in the Community Arena: the next AI pilot may not have
              * fought on this stage; then its first stage (2026-12-05) */
             if (!ask_stages(rank)) { say("THIS PILOT HAS ONLY FOUGHT ON STAGES YOUR IMPORT DOESN'T HAVE."); A.v.err = 1; return AC_NONE; }
@@ -1518,13 +1742,16 @@ static void draw_pick(float hud_w) {
         return;
     }
     const float x = 40, w = 520;
-    const int first = pick_first(), shown = PR_COUNT - first;
+    const int first = pick_first();
+    int shown = 0;
+    for (int i = first; i < PR_COUNT; ++i) shown += row_shown(i);
     panel(x - 16, 56, w + 32, 20 * shown + 40);
     acr_hud_text(x, 64, first ? "EX ARENA" : "ARENA", DIM);
     text_right(x + w - 120, 64, "RANK", DIM);
     text_right(x + w, 64, "STATUS", DIM);
-    for (int i = first; i < PR_COUNT; ++i) {
-        const float y = 86 + 20.0f * (float)(i - first) + (i >= PR_BACK ? 10 : 0);
+    for (int i = first, at = 0; i < PR_COUNT; ++i) {
+        if (!row_shown(i)) continue;
+        const float y = 86 + 20.0f * (float)(at++) + (i >= PR_BACK ? 10 : 0);
         const int sel = A.v.cur == i;
         if (sel) row_bar(x, y, w + 12);
         char line[64];
@@ -1551,7 +1778,7 @@ static void draw_pick(float hud_w) {
                 text_right(x + w, y, "A: ADD PROJECT PHANTASMA DISC", sel ? 255 : 150, sel ? 220 : 160, sel ? 120 : 170);
                 continue;
             }
-            if (ar == ACR_GEN1_ARENA_PP || ar == ACR_GEN1_ARENA_MOA) {
+            if (ar == ACR_GEN1_ARENA_PP || ar == ACR_GEN1_ARENA_MOA || ar == ACR_GEN1_ARENA_AC2) {
                 if (open) acr_hud_text(x, y, name, sel ? 0xff : 0xe4, sel ? 0xec : 0xe0, sel ? 0xc8 : 0xd4);
                 else acr_hud_text(x, y, name, DIM);
             } else {
@@ -1560,7 +1787,9 @@ static void draw_pick(float hud_w) {
                 else acr_hud_text(x, y, line, DIM);
             }
             const int me = acr_gen1_arena_rank(&A.s, ar);
-            const int sub_done = i == ROW_MOA_SUB && me <= ACR_GEN1_ARENA_RANKED + 1;
+            int sub_done = i == ROW_MOA_SUB && me <= ACR_GEN1_ARENA_RANKED + 1;
+            for (int r = ACR_GEN1_ARENA_RANKED + 1; sub_done && r <= A.s.a[ar].places; ++r)
+                if (acr_gen1_arena_is_sub_left(&A.s, ar, r)) sub_done = 0;   /* some left unbeaten below you */
             if (A.s.a[ar].places) {
                 if (i == ROW_MOA) {
                     if (me <= ACR_GEN1_ARENA_RANKED) SDL_snprintf(line, sizeof line, "%d / %d", me, ACR_GEN1_ARENA_RANKED);
@@ -1573,7 +1802,7 @@ static void draw_pick(float hud_w) {
                 text_right(x + w - 120, y, line, open ? 220 : 120, open ? 230 : 135, open ? 235 : 145);
             }
             const char *st = why == ACR_GEN1_ARENA_NO_DATA ? "NO DATA" : !open ? "LOCKED"
-                           : sub_done ? "CLEARED" : me == 1 ? "CHAMPION" : "OPEN";
+                           : sub_done ? "CLEARED" : i == ROW_MOA_SUB ? "OPEN" : me == 1 ? "CHAMPION" : "OPEN";
             if (open) text_right(x + w, y, st, GOOD); else text_right(x + w, y, st, DIM);
         } else {
             acr_hud_text(x, y, "BACK", sel ? 0xff : 0xe4, sel ? 0xec : 0xe0, sel ? 0xc8 : 0xd4);
@@ -1581,7 +1810,7 @@ static void draw_pick(float hud_w) {
     }
     /* ARENA REPORT for the row under the cursor. */
     if (A.v.cur == ROW_COMM) {
-        const float ry = 86 + 20.0f * (PR_COUNT - pick_first()) + 30;
+        const float ry = 86 + 20.0f * (float)shown + 30;
         panel(x - 16, ry, w + 32, 50);
         char line[96];
         const acr_gen1_community_record *r = &A.crec;
@@ -1593,7 +1822,7 @@ static void draw_pick(float hud_w) {
         acr_hud_text(x, ry + 26, line, DIM);
     } else if (A.v.cur < PR_ARENAS && A.s.a[row_arena(A.v.cur)].places) {
         const acr_gen1_arena_ladder *l = &A.s.a[row_arena(A.v.cur)];
-        const float ry = 86 + 20.0f * (PR_COUNT - pick_first()) + 30;
+        const float ry = 86 + 20.0f * (float)shown + 30;
         panel(x - 16, ry, w + 32, 50);
         char line[96];
         const int pct = l->challenges ? l->wins * 100 / l->challenges : 0;
@@ -1612,7 +1841,7 @@ static void draw_pick(float hud_w) {
 
 static void ladder_title(char *title, size_t size) {
     if (is_comm(A.v.arena)) { SDL_snprintf(title, size, "COMMUNITY ARENA"); return; }
-    if (A.v.arena == ACR_GEN1_ARENA_PP || A.v.arena == ACR_GEN1_ARENA_MOA)
+    if (A.v.arena == ACR_GEN1_ARENA_PP || A.v.arena == ACR_GEN1_ARENA_MOA || A.v.arena == ACR_GEN1_ARENA_AC2)
         SDL_snprintf(title, size, "%s", section_title(A.v.arena, A.v.page));
     else SDL_snprintf(title, size, "EX ARENA  -  %s", acr_gen1_arena_name(A.v.arena));
 }
@@ -1836,9 +2065,15 @@ static void draw_ask(float hud_w, int elapsed_ms) {
     acr_hud_text(x + 24, y + 32, only ? "NO TIME LIMIT. ONLY STAGES IT KNOWS." : "NO TIME LIMIT", DIM);
     /* the stage select in place of YES / NO: no names, the preview and its
      * place in the list (owner, 2026-12-03) */
-    int at = 0;
-    for (int k = 0; k < A.nask; ++k) if (stage_list_fight[A.ask[k]] == ask_now()) at = k;
-    stage_list_pick_draw(ask_now(), at, A.nask, x + w * 0.5f - pvw * 0.5f, y + 52, pvw, pvh, 1);
+    if (A.v.arena == ACR_GEN1_ARENA_AC2) {   /* [Gen2] the AC2 arenas, with their names */
+        const int id = A.nac2 ? A.ac2_ids[A.ac2_at] : -1;
+        stage_list_pick_draw(id, A.ac2_at, A.nac2, x + w * 0.5f - pvw * 0.5f, y + 52, pvw, pvh, 1);
+        if (A.nac2) text_right(x + w - 24, y + 32, stage_name(id), WHITE);
+    } else {
+        int at = 0;
+        for (int k = 0; k < A.nask; ++k) if (stage_list_fight[A.ask[k]] == ask_now()) at = k;
+        stage_list_pick_draw(ask_now(), at, A.nask, x + w * 0.5f - pvw * 0.5f, y + 52, pvw, pvh, 1);
+    }
     static const char k_keys[] = "A: FIGHT   B: BACK   LEFT/RIGHT: STAGE";
     acr_hud_text(x + w * 0.5f - 4.0f * (float)(sizeof k_keys - 1), y + h - 24, k_keys, DIM);
 }

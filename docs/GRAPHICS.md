@@ -1,11 +1,58 @@
 # Graphics options
 
-SYSTEM > SETTINGS > GRAPHICS holds optional looks. Every row's standard value is the look the game had before
-it, so nothing changes until a player turns a row on. Looks only: none of them changes what happens in a fight,
-so two players with different settings stay in step online. Target: readable on a 4:3 CRT at 480 lines; cost
-noted for Android tablets, which are already held back by their graphics chips (docs/PERFORMANCE.md).
+SYSTEM > SETTINGS > GRAPHICS has two rows since 2026-12-08: **VISUALS** (UPGRADED, the standard, or ORIGINAL) and
+**FIGHT INTRO**. VISUALS turns every look below on or off together; they are no longer rows of their own. Looks
+only: none of them changes what happens in a fight, so two players with different settings stay in step online.
+Target: readable on a 4:3 CRT at 480 lines; cost noted for Android tablets, which are already held back by their
+graphics chips (docs/PERFORMANCE.md).
+
+## VISUALS (one row, UPGRADED as standard; 2026-12-08)
+
+**Why.** Owner, 2026-12-08, with a screenshot of every row turned on: "let's make these the default settings so
+people see the upgrades. if they have little cost just make it a whole original or upgraded visuals toggle and remove
+individual settings".
+
+**What it sets.** UPGRADED: AC LIGHTING DISC, FLASH LIGHTS, GLOW, SHADOWS AC SHAPE, CONTRAILS, LANDING DUST, BOOST
+DUST, DAMAGE SMOKE, WATER SPLASHES, HEAT HAZE, all on. ORIGINAL: all off (one fixed light, round shadows, no extra
+effects: the game's look before 2026-12-07). FIGHT INTRO stays its own row: it is not a look but a 14 s sequence
+before the first round, online it is the host's choice, and some players will want it off while keeping the looks.
+
+**Cost, measured** headless (Mesa's software renderer, one core, 640x480 with 4x anti-aliasing, `--test --ai-vs-ai`,
+a 30 s window from 9 s in, same build with a local frame counter in `gl_swap`), both renderers: desktop OpenGL and
+the OpenGL ES one Android uses (`-DACR_RENDER_GLES=ON`). Frames a second, ORIGINAL -> UPGRADED:
+
+| Stage | OpenGL | OpenGL ES (Android path) |
+| --- | --- | --- |
+| Ocean Platform (39: sky, sea, few effects) | 32.0 -> 29.4 (+2.7 ms a frame) | 25.8 -> 25.1 (+1.0 ms) |
+| Desert (15: busy, dust, black smoke) | 37.4 -> 31.9 (+4.6 ms) | 29.5 -> 25.7 (+5.0 ms) |
+
+One look at a time on the desert, OpenGL ES (the busiest case): GLOW +2.9 ms, HEAT HAZE +1.9, LANDING DUST +1.5,
+BOOST DUST +1.3, SHADOWS +1.3, DAMAGE SMOKE +0.8, FLASH LIGHTS and AC LIGHTING about nothing (CPU only). Repeat runs
+of the same setting differ by up to 2 fps, so single numbers under about 1.5 ms are within noise. No single look
+stands out: the cost is spread over the see-through effects (fill), and the software renderer exaggerates fill, so a
+real graphics chip pays less. Hence one row. If a slow machine needs speed, DISPLAY's 3D RESOLUTION and ANTI-ALIASING
+gain far more (docs/PERFORMANCE.md). Original Xbox: not measured (its build is still only a core smoke test,
+docs/ROADMAP.md); GLOW is the first look to give its own row again if it turns out costly there or on a tablet.
+
+**Old settings files.** `settings.toml` now has `visuals` (0/1). The older lines (`ac_lighting`, `flash_lights`,
+`glow`, `shadows`, `contrails`, `landing_dust`, `boost_dust`, `damage_smoke`, `water_splashes`, `heat_haze`) are
+ignored: every visit to SETTINGS used to write them all as 0, so they say nothing about a player's choice. A file
+from before loads as UPGRADED with every other setting (FIGHT INTRO included) kept, and the next save writes
+`visuals` in their place. Headless tests: `visuals = 0` in an `ACR_SETTINGS` file for the old look.
+
+**How.** `settings.c`: `SETTINGS_STANDARD` (now named fields) has `visuals = 1` and every look on;
+`settings_visuals()` copies `visuals` into the ten fields after loading, on the row and on STANDARD SETTINGS.
+`main.c` still reads the ten fields, unchanged. `garage.c`: the GRAPHICS entry's two info lines.
+
+**Checked.** Headless: an old settings.toml with every look 0 and FIGHT INTRO 0 opens the page as VISUALS UPGRADED,
+FIGHT INTRO OFF, other values kept; RIGHT on VISUALS shows ORIGINAL and saves `visuals = 0`. Page at 640x480:
+project files `screens/visuals-toggle/`.
+
+**Way back.** See docs/CHANGELOG.md, 2026-12-08 "VISUALS".
 
 Survey and ranking: owner approved four upgrades on 2026-12-07, built in this order, one PR each.
+
+The looks VISUALS sets (until 2026-12-08 each was its own row with the first value as standard):
 
 | Row | Values | What it does | Cost |
 | --- | --- | --- | --- |
@@ -21,10 +68,11 @@ Survey and ranking: owner approved four upgrades on 2026-12-07, built in this or
 
 | DAMAGE SMOKE | OFF (standard), ON | An AC below half its AP trails grey smoke from its body, more often, bigger and darker the lower it gets; below about a fifth, the odd spark. Not on the disc. Added 2026-12-07. | One soft puff every 60-220 ms per damaged AC: small |
 | WATER SPLASHES | OFF (standard), ON | A splash at each step of an AC walking in water, as the disc's footsteps do, and where a shot meets the water. Added 2026-12-07. | A dozen drops and a few puffs a splash: small |
+| HEAT HAZE | OFF (standard), ON | Hot air shimmers behind a burning booster (fades in as it lights, lingers half a second after) and at the barrel of an energy weapon just fired (laser and pulse rifles, energy arm guns; rises and fades in about half a second). The bend is at most about 2.5 pixels at 480 lines and never touches the HUD. Not on the disc. Added 2026-12-08 on the owner's ask. | One copy of the screen box round the spots and a small grid per spot (up to 24): measured no fps change headless at 640x480; nothing while nothing is hot |
 | FIGHT INTRO | ON (standard), OFF | Arena and VS fights open with a skippable intro (a glide over the field with the match card, each AC up close, a wide shot), then READY swings the camera into place and fades the HUD in. Online: the host's. docs/FIGHT-INTRO.md. Added 2026-12-07 on the owner's ask. | Nothing in the fight; 14 s before the first round (A skips) |
 
-`settings.toml`: `ac_lighting` (0/1), `flash_lights` (0/1), `glow` (0/1), `shadows` (0/1), `contrails` (0/1),
-`landing_dust` (0/1), `boost_dust` (0/1), `damage_smoke` (0/1), `water_splashes` (0/1).
+`settings.toml`: `visuals` (0/1) since 2026-12-08. The older per-look keys (`ac_lighting` ... `heat_haze`) are no
+longer read.
 
 ## AC LIGHTING
 
@@ -143,7 +191,12 @@ run, above a height and speed).
 `draw_contrails` joins them with thin strips of the shot sheet's soft capsule (its straight middle), added
 faintly (120 at most) so they whiten the sky: nothing at the nozzle, full a tenth of a second back (the line
 forms behind the AC), 30 units wide widening to about 80, fading out by 1.4 s. A new boost starts a new line.
-`main.c` passes `fx_set_contrails(row on && blue-sky stage)` each frame.
+`main.c` passes `fx_set_contrails(row on && (blue-sky or desert stage))` each frame.
+
+**Desert stages** (owner, 2026-12-08: "black and smokey instead of white"; `demo_stage_desert`: map 15 and
+Sundown Desert, 81): `fx_set_desert` swaps the white lines for dark exhaust puffs (SH_PUFF, colour 14,13,12,
+growing 60 to about 540 over 1.4-2 s, drifting up), one every 60 units along the path. Missile ribbons and rocket
+smoke there are small black puffs too (`missile_trail`), whether or not this row is on.
 
 **Checked.** Headless Ocean Platform: rise, then fly forward (`ACR_HOLD="1,0,0,1" ACR_HOLD_MOVE_AT=7000`), seen
 from a still camera (`ACR_CAM_AT="2200,1800,-6500"`), row on and off; and from the AC's own chase camera, where
@@ -210,3 +263,42 @@ burst. Water is found as in "LANDING DUST and BOOST DUST" above.
 - No sound yet: stage sound 65 is in the stage banks, not in our sound set.
 
 **Way back.** See docs/CHANGELOG.md, 2026-12-07 "DAMAGE SMOKE and WATER SPLASHES".
+
+## HEAT HAZE
+
+**Not on the disc**: an addition (owner, 2026-12-08: "heat distortion effects around the boosters and around the
+barrels when firing energy weapons"). Earlier advice was against it because the desktop back end has no shaders;
+this way needs none.
+
+**Where.** `fx.c` `fx_haze` lists the spots each frame (at most `ACR_HAZE_MAX`, 24):
+- each AC whose booster burns: a spot 55 units behind each nozzle, in the plume's way (back and a little down, as the
+  flames go), 70 across-radius (a little larger for the first 0.12 s as it lights), and one fainter, wider spot
+  (100, 45 %) 150 units further back where the nozzles' air meets. Heat rises over 0.15 s when the boost lights and
+  falls over 0.5 s after it stops (`g_heat`).
+- each energy shot fired by an AC (the weapon's `energy` flag; not missiles, not blade waves): a spot at the barrel,
+  found by going back down the shot's path by all it has flown (a fast bolt can be steps out when first seen). It
+  rides along with the AC that fired, rises 0.12 units a ms, grows from 40 to 75 and fades out over 0.45 s. A gun
+  firing fast keeps one spot alive instead of piling them up (16 at most).
+
+**How (both back ends, `src/render/acr_render_haze.inc`).** `acr_render_haze`, called by `main.c` right after
+`fx_draw` and before the HUD when the row is on:
+1. each spot is projected with the view's matrices; spots behind the eye, off screen or under 4 pixels are left out;
+   a spot right at the camera is capped at 0.22 of the view's height across-radius.
+2. the screen box round all the spots (plus a margin) is copied into one texture the view's size
+   (`glCopyTexSubImage2D`; one copy a frame, never more than the box).
+3. per spot a 6 x 6 grid is drawn back over it with that copy, its texture corners nudged by two slow crossing sine
+   waves (the vertical one drifting up). Nudge: 6 % of the spot's size, at most 2.5 pixels at 480 lines (scaled with
+   the view's height), times the spot's strength. Both the nudge and the grid's alpha go to nothing at its rim, so
+   no edge shows. Depth tested at the spot's own depth (no writes): a wall in front of the AC hides it.
+- GLES: a 4x window (ANTI-ALIASING on) can't be copied from on GLES 3, so the box is resolved into the texture with
+  `glBlitFramebuffer` in the window's own colour format. If the driver turns that down once, the haze stays off on
+  that device (never a wrong picture). With ANTI-ALIASING off or 3D RESOLUTION in use it is the plain copy.
+- Looks only: nothing in the fight reads it, so online partners with different settings stay in step.
+
+**Checked.** Headless (llvmpipe) AC TEST with WG-XFwPPk (`--hand 17`, `ACR_HOLD="1,0,0,1,2"`, `ACR_DIST=1500`):
+with a test-only tint and a 5x bend the spots sit behind the nozzles and at the rifle's barrel, round and edgeless,
+on desktop GL and on the GLES build (ANTI-ALIASING on and off). At the real strength the bend is a faint ripple.
+15 s of boosting and firing at 640x480: 383 / 413 frames with the row off, 416 / 469 with it on (no cost beyond
+noise). Not seen on a real screen or a tablet yet.
+
+**Way back.** See docs/CHANGELOG.md, 2026-12-08 "HEAT HAZE".

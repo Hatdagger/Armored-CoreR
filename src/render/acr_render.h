@@ -59,6 +59,20 @@ void acr_render_mesh(const acr_vtx *v, int count, uint32_t texture, int flags);
  * acr_render_view3d, before the stage. */
 void acr_render_sky(const acr_vtx *v, int count, uint32_t texture, const float eye[3]);
 
+/* HEAT HAZE (2026-12-08, SETTINGS > GRAPHICS; docs/GRAPHICS.md): the
+ * picture shimmers round each spot (world, y up) as if seen through hot
+ * air. Call inside the 3D view, after everything in it is drawn and
+ * before the HUD (so the HUD is never bent). The back end copies only the
+ * screen box round the spots (one copy a frame) and draws it back over a
+ * small wavy grid per spot, faded out at the edge; the bend is at most
+ * about 2.5 pixels at 480 lines, scaled with the view's height. Spots
+ * behind something solid are hidden by it (depth tested at the spot).
+ * strength 0..1; seed keeps neighbouring spots from waving in step. Up to
+ * ACR_HAZE_MAX spots; time_s a running clock in seconds. */
+#define ACR_HAZE_MAX 24
+typedef struct acr_haze { float p[3], radius, strength, seed; } acr_haze;
+void acr_render_haze(const acr_haze *spots, int count, float time_s);
+
 /* HUD over a pixel rectangle; returns the HUD grid width for that rectangle
  * (the height is always 480). */
 float acr_render_hud(int x, int y, int w, int h);
@@ -88,7 +102,8 @@ void  acr_hud_sprite_turned(uint32_t texture, int tex_w, int tex_h, float u, flo
                             int blend, int turns);
 
 /* Textures: RGBA8 pixels. `nearest` 1 keeps the sharp PS1 look; 2 is that
- * up close with mipmaps further off (no shimmer in the distance). */
+ * up close with mipmaps further off (no shimmer in the distance); 3 is 2
+ * repeating (GL_REPEAT; power-of-two sizes only, for GLES 2). */
 uint32_t acr_render_texture(const uint8_t *rgba, int w, int h, int nearest);
 
 /* 3D RESOLUTION (2026-12-07): acr_render_view3d_scaled draws like

@@ -63,6 +63,7 @@ From the AC1Recomp mapping (`docs/mapping/arena-prizes.md`,
 | Main arena | 50 places: ranks 1-15 the **ranked** list (**MoA ARENA**), 16-50 the **sub arena** (**MoA SUB-ARENA**), each its own row in the ARENA list; Project Phantasma's is **PP ARENA** |
 | Sub arena | in the game each opponent is beaten once and can't be fought again; here they can, as a rematch (below) |
 | Ranked list | opens at the top of the sub arena (rank 16) |
+| Sub arena left behind (2026-12-09) | going up into MoA ARENA from the sub arena (every arena open) leaves its unbeaten opponents below you. They stay open challenges: a win pays as a first win and marks them DEFEATED, and **nobody moves** (as on the disc, where a sub-arena win never moves the rank: the result handler `0x800BBEA8` changes arena 0's rank only below 16). Beaten ones are rematches as before |
 | Winning | ranked ladders (MoA ARENA, PP ARENA, the Ex Arenas): only the rank **just above you** can be challenged (others: CHALLENGE THE RANK JUST ABOVE YOU.); the **MoA SUB-ARENA** is unranked: anyone above you in it, in any order. A win moves you **up one rank** |
 | Prize money | the first win over an opponent only (user, 2026-11-24); credits cap at 99,999,999 |
 | Prize parts | 23 parts on the disc; the part goes into the garage (+1 copy, +1 more for paired back weapons) |
@@ -197,7 +198,10 @@ the PS1's short draw distance), so it stays off.
   The engine tiles them out to the horizon just under the stage, lit like
   the stage's floors, so the sea and the grass reach the sky instead of
   stopping at the stage's edge. (How the game itself places them isn't
-  read yet.)
+  read yet.) Since 2026-12-07 the sheet (a round model with a hole, the
+  same on every stage) isn't copied as it is: its repeating picture is
+  laid over one flat sheet past the stage's edge, so no round patches or
+  gaps show far off (CHANGELOG 2026-12-07, "Far ground").
 - **Skies (our own, not from the disc):** Ocean Platform and Garden Plaza
   get a daytime gradient (blue overhead, pale haze at the horizon) with
   drifting clouds high up; Night City (black in the game) a dark navy

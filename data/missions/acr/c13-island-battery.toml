@@ -1,0 +1,41 @@
+# C13 Island Battery: Armored-CoreR's own mission (docs/missions/CUSTOM.md).
+# Owner, 2026-12-08: missions on the open AC1 maps (all but 19, 21 and 47).
+# Armored Core (AC1) map 102 (Remove Gun Emplacement's shallow water, five gun
+# islands). Master of Arena's Eliminate Intruders units (map 16) stand where AC1's
+# guns stood: MTs on the middle island (its four big guns) and the four corner
+# islands, two AC-bodied units wading between them.
+
+id        = "C13"
+name      = "Island Battery"
+requester = "Chrome"
+map       = 102
+reward    = 26000
+time      = "8:00"
+layout    = "none"
+fence     = 25500
+# Owner's play-test, 2026-12-10: "Island battery is missing the skybox from
+# ocean platform. Enemies should spawn in groups instead of randomly
+# scattered." Two groups, each an AC-bodied leader with its MTs: the first on
+# the middle island, the second on a corner island, coming in once the
+# first is down. The sky is Ocean Platform's (demo_stage.c k_backdrops).
+add_from  = 16
+add = [4, 1511, -651, 1508, 2140]
+add = [4, -1498, -651, 1513, 1961]
+add = [4, -1504, -651, -1510, 1927]
+add = [4, 1507, -651, -1498, 2175]
+add = [5, 0, -551, -1800, 2048]
+add = [4, 14127, -551, 14109, 2402]
+add = [4, 13500, -551, 13600, 2402]
+add = [4, 14700, -551, 13600, 2402]
+add = [5, 14100, -551, 13000, 2402]
+wave      = [55, 56, 57, 58]
+
+enemy_damage = 50
+enemy_impact = 50
+win       = "destroy all"
+
+pages = [
+  "Murakumo has dug in on the gun\nislands in the shallows. Their\nbatteries cover our supply route.",
+  "Destroy @1both groups@0: an AC-bodied\nleader and four MTs on the middle\nisland, then a second group on a\ncorner island. Finish within\n@1eight minutes@0.",
+  "Theater of operations: \n  Gun islands\nEnemy forces:\n  MT x7\n  AC-bodied unit x2\nObjective: Destroy all\nTime limit: 8:00",
+]

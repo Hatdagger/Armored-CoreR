@@ -128,6 +128,14 @@ enum {
     /* {"damaged": n}: placement n is made and its AP is below its
      * placement's AP (m17 0x800A1FB8: object +0x168 != record +0x1A). */
     ACR_MSC_DAMAGED,
+    /* {"field_left_le": n}: our mission files' waves (acr_gen1_custom.h):
+     * at most n enemies are on the field: enemy-side units (team 1) still up
+     * that aren't held back for a later wave, and squad ACs still up. */
+    ACR_MSC_FIELD_LEFT_LE,
+    /* {"player_near": {"x", "z", "r"}}: the player within r of (x, z), game
+     * axes, any height (ours: our mission files' capture key, C20). */
+    ACR_MSC_PLAYER_NEAR,
+    ACR_MSC_PLAYER_IN_AREA,    /* our mission files' triggers: x0 <= x <= x1, z0 <= z <= z1 (game axes, any height) */
     ACR_MSC_UNSUPPORTED        /* never holds (a condition the runner doesn't know) */
 };
 /* Actions (mission-spec.md 2.4). */
@@ -139,12 +147,19 @@ enum {
     ACR_MSA_FADE, ACR_MSA_KEEP_ALIVE,
     ACR_MSA_FREEZE,            /* {"freeze": [n...]}: placement n stops (acr_gen1_unit.frozen; m14 0x800A24F4) */
     ACR_MSA_STREAKS,           /* {"streaks": {...}}: points num[first..] fire at the player (acr_gen1_battle_streak) */
-    ACR_MSA_BREAK_SECTIONS     /* {"break_sections": [s...]}: a hit of 10,000 to each breakable (m4 0x800A3C9C) */
+    ACR_MSA_BREAK_SECTIONS,    /* {"break_sections": [s...]}: a hit of 10,000 to each breakable (m4 0x800A3C9C) */
+    ACR_MSA_HARDEN,            /* {"harden": [s...]}: our mission files: those breakables take no more hits (stay whole) */
+    /* {"fall": {"model", "from_point", "to_point", "speed", "ticks"}}: one of the map's
+     * extra models (slot 72 + n) flies from a point toward another at speed world units
+     * a tick and reaches it `ticks` later (m4's meteorite, its film's hook 0x800A3AB4 ->
+     * 0x800A39CC: 128 a tick along point 6 -> point 5). Played, not skipped: a stand-in
+     * for the film (acr_gen1_mspec_fall). a model, b from, c to, d speed, first ticks. */
+    ACR_MSA_FALL
 };
 typedef struct acr_gen1_mspec_cond {
     uint8_t  op, count;        /* ALL / ANY: `count` children from kid[first]; NOT: kid[first] */
     uint16_t first;            /* children (kid[]) or a number list (num[]) */
-    int32_t  a, b, c;
+    int32_t  a, b, c, d;       /* player_in_area: x0, z0, x1, z1 */
 } acr_gen1_mspec_cond;
 typedef struct acr_gen1_mspec_act {
     uint8_t  op, count;
@@ -223,11 +238,14 @@ typedef struct acr_gen1_mspec {
      * 3.8): the placements they take (num[first..]), their radio lines
      * (num[] pairs tick, line from radio_first) and their map section
      * commands (num[] triples tick, section, cmd from sec_first).
-     * "moves" (its objects track): num[] triples placement, point, yaw
-     * (the game's rotation y, -1 none) from move_first; skipped, each
-     * placement ends at its last move's point. "hook_does": what the
+     * "moves" (its objects track): num[] sixes placement, point, yaw
+     * (the game's rotation y, -1 none), x, y, z from move_first; point
+     * ACR_GEN1_MSPEC_PUT_AT: the place x, y, z ("put_at", game axes) instead
+     * of a point. Skipped, each placement ends at its last move's place. "hook_does": what the
      * cutscene's own hook does on its ticks, actions act[hook_first..];
      * skipped, they run at once. */
+#define ACR_GEN1_MSPEC_MOVE_NUMS 6
+#define ACR_GEN1_MSPEC_PUT_AT    (-2)
     struct { uint8_t n, count, radios, secs, moves, hook_acts; uint16_t first, ticks, radio_first, sec_first, move_first, hook_first; } cut[ACR_GEN1_MSPEC_CUTS];
     uint8_t  cuts;
     /* "player": {"start": {"rides_lift": n}}: the player starts on lift n
@@ -284,6 +302,37 @@ typedef struct acr_gen1_mspec {
      * player's import (missions/radio-ticks-moa.txt; the platform sets it
      * after parsing). NULL, or 0 for a line: the RADIO_TICKS stand-in. */
     const uint16_t *line_ticks;
+    /* Placements (bit n) that are never made: an Armored-CoreR mission that
+     * starts from a disc layout and leaves some of it out (acr_gen1_custom.h).
+     * Like a placement the import couldn't make, one left out counts as
+     * destroyed. */
+    uint64_t leave_out;
+    uint8_t  no_late;          /* our mission files: placements the script makes later (flag 0x40, the
+                                  disc's reinforcements) are made like the rest (C7's flyers, 2026-12-08) */
+    uint64_t wrecked;          /* of those, the ones drawn as dark, smoking wrecks (acr_gen1_custom.h) */
+    /* Our own missions: the enemies' attack and impact, percent of the disc's
+     * (0 = 100: the disc's own). Applied when the units join (demo_units.c). */
+    uint8_t  foe_damage, foe_impact;
+    /* Our own missions: how far the enemies pick a target, percent of the
+     * disc's (0 = 100). C26 (2026-12-08): the giant tank's guns at 200, the
+     * ranges ACG1PLUS's moa-m15 notes give (15,000 / 20,000 / 25,000). */
+    uint8_t  foe_reach;
+    /* Our own missions on open maps: units are kept within this many world
+     * units of the map's middle on x and z (a square), 0 = no fence. The
+     * map 15 desert has no edge walls (acr_gen1_battle.c unit_fence). */
+    int32_t  fence;
+    /* An Armored-CoreR mission file made this spec (acr_gen1_custom.c): the
+     * rules that are ours and not the disc's switch on with it (flyers kept
+     * above the ground, acr_gen1_battle.c ours_above_ground). */
+    uint8_t  ours;
+    /* Our mission files: every unit plays our own enemy AI
+     * (acr_gen1_unit_set_ours) unless the file says ai = "disc" (then
+     * the disc's kinds, as before 2026-12-09). */
+    uint8_t  ours_ai;
+    /* Our mission files: placements (bit n) on the player's side (team 0;
+     * `allies`), and placements held back until an event spawns them
+     * (`later` and the waves; they are not made at their section). */
+    uint64_t allies, later;
 } acr_gen1_mspec;
 #define ACR_GEN1_MSPEC_LINES 250   /* radio / COM lines (FDAT 205 block 4) */
 
@@ -297,15 +346,19 @@ int acr_gen1_mspec_kind(const acr_gen1_mspec *s, int type, int *role);
 const char *acr_gen1_mspec_builtin(const char *game, int slot, size_t *len);
 int acr_gen1_mspec_builtin_count(void);
 const char *acr_gen1_mspec_builtin_name(int i);   /* "moa-m00" ... */
+const char *acr_gen1_mspec_builtin_at(int i, size_t *len);   /* file i's text */
 
 /* ---- The runner's state (in the battle: acr_gen1_mission.run) ---- */
 #define ACR_GEN1_MSPEC_OUTBOX 8
 #define ACR_GEN1_MSPEC_RADIO_QUEUE 8   /* the game's message boxes (8 x 0x14 at 0x800AE5D8) */
 enum { ACR_MSO_MUSIC = 1, ACR_MSO_SOUND, ACR_MSO_FADE_BLACK, ACR_MSO_FADE_WHITE, ACR_MSO_GIVE_PART, ACR_MSO_RAVEN,
-       ACR_MSO_FADE_IN /* from black to clear (m4's fade after its film, 0x800A3D58) */ };
+       ACR_MSO_FADE_IN, /* from black to clear */
+       ACR_MSO_FADE_FROM_WHITE /* from white to clear (m4's fade after its film, 0x800A3D58: the same
+                                * additive fade, mode byte 1, that the film's hook takes to white) */ };
 typedef struct acr_gen1_mspec_run {
     uint8_t  on;               /* a spec runs this mission */
     uint8_t  frozen;           /* the start sequence holds the fight */
+    uint8_t  skip_start;       /* our missions' squad intro is the start: no start sequence (main.c sets control_at) */
     uint32_t tick;             /* ticks since the mission's first */
     int32_t  control_at;       /* the tick the start sequence let go, -1 not yet */
     uint32_t fired;            /* events that have fired */
@@ -343,9 +396,17 @@ typedef struct acr_gen1_mspec_run {
      * out[k % OUTBOX]; out_serial counts them. */
     struct { uint8_t kind; int16_t v; } out[ACR_GEN1_MSPEC_OUTBOX];
     uint16_t out_serial;
+    /* A "fall" in flight (ACR_MSA_FALL): extra model slot `model`, from
+     * `from` to `to` (game axes), `left` of `ticks` ticks to go; 0 = none. */
+    struct { uint8_t on, model; int16_t from[3], to[3]; uint16_t ticks, left; int32_t speed; } fall;
     uint8_t  gim_ready;        /* acr_gen1_mspec_gimmicks has set the map's moving parts up */
     uint8_t  steer;            /* the steering's state byte (m1 0x800AC144): 0, then 1..`after` */
 } acr_gen1_mspec_run;
+
+/* A "fall" in flight: 1 with the extra model's slot (72 + n), where it is
+ * (game axes, y down; `a` = the step between two ticks, 0..1, for smooth
+ * drawing) and the way it flies (a unit vector, game axes); 0 none. */
+int acr_gen1_mspec_fall(const struct acr_gen1_battle *b, float a, float pos[3], int *slot, float dir[3]);
 
 /* Ticks a radio line stays when its own length isn't known (no
  * line_ticks: an import from before 2026-12-02, or the tests). The game's
@@ -451,6 +512,11 @@ int acr_gen1_mspec_usable_points(const struct acr_gen1_battle *b, int16_t pos[][
 /* Bits of the area boxes (class 249) holding game-axes point p: bit n =
  * inside box n. Bits exactly 1 = out of area (the mission fails). */
 int acr_gen1_mspec_area_bits(const struct acr_gen1_battle *b, const int32_t p[3]);
+/* The mission's area box for `bit` (class 249, b[6] == bit), game axes: 1
+ * with lo / hi filled, 0 when the map has none. Box 1 is the warning line,
+ * box 2 the limit: past it (inside only box 0) is out of area. Drawn on the
+ * radar (owner, 2026-12-08: the perimeter didn't match where you fail). */
+int acr_gen1_mspec_area_box(const struct acr_gen1_battle *b, int bit, int32_t lo[3], int32_t hi[3]);
 int acr_gen1_mspec_pickup_at(const struct acr_gen1_battle *b, int k, int16_t pos[3]);
 
 #endif

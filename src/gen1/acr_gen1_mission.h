@@ -67,12 +67,27 @@ typedef struct acr_gen1_mission {
     const acr_gen1_mspec *spec;
     const acr_gen1_sections *sections;
     acr_gen1_mspec_run run;
+    /* 1 when the mission file draws its own play area (`perimeter`, mission
+     * builder 2026-12-10): the map's mission-spec area boxes then neither
+     * fail the mission nor show on the radar; the stage boxes made from the
+     * perimeter do (missions.c missions_perimeter_apply). */
+    uint8_t  own_area;
 } acr_gen1_mission;
 
 /* Mission maps: Master of Arena's 0-19 and Project Phantasma's 17,
  * imported as stages 50-66 (2026-11-27). */
 #define ACR_GEN1_PP_MAP_BASE 50
 #define ACR_GEN1_PP_MAPS     17
+/* A map Armored-CoreR's own mission files may use: a mission map above, or one of
+ * Armored Core's (AC1) mission maps, imported as stages 101-160 (2026-12-08; no AC1
+ * mission plays on them, so they are not mission maps for the rest of the game). */
+#define ACR_GEN1_AC1_MAP_BASE 100
+/* Armored-CoreR's own maps (2026-12-09): stages 170-189, put together at import time
+ * from the mission maps' tiles (tools/acr_import/acr_kitbash.h, docs/maps/KITBASH.md).
+ * Like the AC1 maps: for our own missions only, no disc mission plays on them. */
+#define ACR_GEN1_OWN_MAP_FIRST 170
+#define ACR_GEN1_OWN_MAP_LAST  209   /* 170-189 ours (data/maps/acr), 190-209 players' (mission files' kit_ lines) */
+int acr_gen1_mission_own_map_ok(int map);
 int acr_gen1_mission_map_ok(int map);
 /* 1 if map `map` has a script here (since 2026-11-27: all 20;
  * docs/research/gen1-stages.md "Mission scripts, all maps"). */

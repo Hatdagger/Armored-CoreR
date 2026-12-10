@@ -19,6 +19,15 @@
 
 #include "../../gen1/acr_gen1_battle.h"
 #include "../../render/acr_light.h"
+#include "../../render/acr_render.h"
+
+/* Fighters (bit k) whose wreck keeps the no-AP smoke and sparks once down
+ * (our missions' squad); 0 none. Shown whatever GRAPHICS > DAMAGE SMOKE says. */
+void fx_set_down_smoke(unsigned fighter_bits);
+
+/* Our own missions' blowing sand (mission file `dust = true`), in the
+ * stage's haze colour; 0 stops new clouds. */
+void fx_set_wind_dust(int on, const uint8_t rgb[3]);
 
 /* Loads the effect pictures (once); without them effects draw as plain
  * glows. 1 when the pictures were found. */
@@ -122,6 +131,10 @@ void fx_set_ac_shadows(int on);
  * air, high and fast, leave white trails from their nozzles. main.c passes
  * it only on blue-sky stages (demo_stage_blue_sky). */
 void fx_set_contrails(int on);
+/* 1 on desert stages (demo_stage_desert; owner 2026-12-08): missile and
+ * rocket trails, and CONTRAILS when that row is on, are black smoke puffs
+ * instead of white lines and grey smoke. */
+void fx_set_desert(int on);
 /* LANDING DUST (SETTINGS > GRAPHICS, 2026-12-07): 1 kicks up a ring of
  * dust where an AC lands, bigger the harder it lands; in water (the
  * stage's "flag 1" surfaces) a splash at the water's surface instead. */
@@ -134,9 +147,22 @@ void fx_set_boost_dust(int on);
  * its AP trail grey smoke from its body, thicker and darker the lower it
  * gets, with the odd spark near the end. */
 void fx_set_damage_smoke(int on);
+/* Wrecks that smoke and spark for the whole fight (our own missions'
+ * "wrecked" placements, acr_gen1_custom.h): the DAMAGE SMOKE look at its
+ * worst, at each point (engine world, y up). Shown whatever DAMAGE SMOKE
+ * says: it is part of the mission's scene. Each point is x, y, z and the
+ * wreck's height, which sizes the puffs. 0 points: none. */
+void fx_set_wreck_points(const float (*pts)[4], int n);
 /* WATER SPLASHES (SETTINGS > GRAPHICS, 2026-12-07): 1 splashes the water
  * at each step of an AC walking in it (as the disc's footsteps do) and
  * where a shot meets the water. */
 void fx_set_water_splashes(int on);
+/* HEAT HAZE (SETTINGS > GRAPHICS, 2026-12-08): the spots where hot air
+ * shimmers this frame, for acr_render_haze: behind each burning booster
+ * (fading in as it lights, lingering a moment after it stops) and at the
+ * barrel of each energy weapon just fired (rising and fading in about half
+ * a second). Watched whatever the row says, like every effect; main.c
+ * draws them only with the row on. Returns how many (at most `max`). */
+int fx_haze(const acr_gen1_battle *b, acr_haze *out, int max);
 
 #endif

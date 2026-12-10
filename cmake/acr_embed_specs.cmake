@@ -1,9 +1,16 @@
 # Builds the mission specs (data/missions/<game>/*.json: research, not game
-# data) into the program as C strings: acr_gen1_mspec_builtin().
+# data) and Armored-CoreR's own mission files (data/missions/acr/*.toml) into the program as C strings: acr_gen1_mspec_builtin().
 #   cmake -DDIR=<data/missions> -DOUT=<file.c> -P acr_embed_specs.cmake
-file(GLOB_RECURSE specs RELATIVE "${DIR}" "${DIR}/*.json")
+# Also data/maps/acr/*.toml (the map recipes): -DSYM=acr_kitbash_files -DCOUNT=acr_kitbash_file_count.
+if(NOT SYM)
+    set(SYM acr_gen1_mspec_files)
+endif()
+if(NOT COUNT)
+    set(COUNT acr_gen1_mspec_file_count)
+endif()
+file(GLOB_RECURSE specs RELATIVE "${DIR}" "${DIR}/*.json" "${DIR}/*.toml")
 list(SORT specs)
-set(body "/* Made by cmake/acr_embed_specs.cmake from data/missions/: don't edit. */\n#include <stddef.h>\n\n")
+set(body "/* Made by cmake/acr_embed_specs.cmake from ${DIR}: don't edit. */\n#include <stddef.h>\n\n")
 set(table "")
 set(n 0)
 foreach(rel IN LISTS specs)
@@ -17,7 +24,7 @@ foreach(rel IN LISTS specs)
     string(APPEND table "    { \"${name}\", (const char *)spec_${n}, ${bytes} },\n")
     math(EXPR n "${n} + 1")
 endforeach()
-string(APPEND body "\nconst struct { const char *name; const char *text; size_t len; } acr_gen1_mspec_files[] = {\n${table}    { NULL, NULL, 0 }\n};\nconst int acr_gen1_mspec_file_count = ${n};\n")
+string(APPEND body "\nconst struct { const char *name; const char *text; size_t len; } ${SYM}[] = {\n${table}    { NULL, NULL, 0 }\n};\nconst int ${COUNT} = ${n};\n")
 file(WRITE "${OUT}.tmp" "${body}")
 file(COPY_FILE "${OUT}.tmp" "${OUT}" ONLY_IF_DIFFERENT)
 file(REMOVE "${OUT}.tmp")

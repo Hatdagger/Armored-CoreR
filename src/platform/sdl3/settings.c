@@ -3,6 +3,7 @@
 #include "battle_hud.h"
 #include "hud_look.h"
 #include "ui_style.h"
+#include "gen2_ac.h"
 
 #include <SDL3/SDL.h>
 
@@ -21,7 +22,12 @@
  * values short of the struct, so a copy that had never had MAP SIDE changed
  * started on the old mirrored maps while SETTINGS showed "standard" as AS ON
  * DISC; two such copies fell out of step online at the first check). */
-#define SETTINGS_STANDARD { 0, 1, 0, 1, 7, 7, 7, 0, 0, 0, 1, HUD_LOOK_GREEN, HUD_LOOK_SIGHT_SMALL, 1, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1 }
+/* 2026-12-08: VISUALS UPGRADED (every GRAPHICS look on) is the standard, owner's ask. */
+#define SETTINGS_STANDARD { .fullscreen = 0, .window = 1, .hud_wide = 0, .smooth_anim = 1,                       \
+    .fx_volume = 7, .menu_volume = 7, .music_volume = 7, .world_mirror = 1,                                      \
+    .hud_color = HUD_LOOK_GREEN, .lock_sight = HUD_LOOK_SIGHT_SMALL, .autosave = 1, .antialias = 1,              \
+    .visuals = 1, .ac_lighting = 1, .flash_lights = 1, .glow = 1, .shadows = 1, .contrails = 1,                  \
+    .landing_dust = 1, .boost_dust = 1, .damage_smoke = 1, .splashes = 1, .heat_haze = 1, .fight_intro = 1 }
 game_settings g_settings = SETTINGS_STANDARD;
 
 static const int k_sizes[SETTINGS_WINDOW_SIZES][2] = {
@@ -43,6 +49,16 @@ int settings_render_height(int render_scale) {
 
 int settings_frame_cap_fps(int frame_cap) {
     return frame_cap >= 0 && frame_cap < SETTINGS_FRAME_CAPS ? k_cap_fps[frame_cap] : 0;
+}
+
+/* VISUALS (2026-12-08): one row for every look beyond the disc's. To give
+ * one of them its own row again (say one turns out costly on some machine),
+ * take it out of this list and back into the page (docs/GRAPHICS.md). */
+void settings_visuals(void) {
+    game_settings *s = &g_settings;
+    const int v = s->visuals ? 1 : 0;
+    s->ac_lighting = s->flash_lights = s->glow = s->shadows = s->contrails = v;
+    s->landing_dust = s->boost_dust = s->damage_smoke = s->splashes = s->heat_haze = v;
 }
 
 void settings_defaults(void) {
@@ -93,6 +109,7 @@ void settings_load(void) {
      * brain in each opponent's own disc style. A settings.toml that still has
      * those lines is ignored there, so an old ai_utility = 1 can't stick. */
     s->gen2_test = file_value(t, "gen2_test_opponent", s->gen2_test, 0, 2);
+    s->gen2_opponent = file_value(t, "gen2_opponent", s->gen2_opponent, 0, 71);   /* ACR_GEN2_ROSTER_MAX - 1 */
     /* "maps_as_on_disc", not the older "map_side": until 2026-11-30 every visit to
      * SETTINGS wrote map_side = 0 (the short list above), so that line says
      * nothing about what the player chose and is no longer read. */
@@ -103,20 +120,19 @@ void settings_load(void) {
     s->render_scale = file_value(t, "render_scale", s->render_scale, 0, SETTINGS_RENDER_SCALES - 1);
     s->antialias = file_value(t, "anti_aliasing", s->antialias, 0, 1);
     s->frame_cap = file_value(t, "frame_rate", s->frame_cap, 0, SETTINGS_FRAME_CAPS - 1);
-    s->ac_lighting = file_value(t, "ac_lighting", s->ac_lighting, 0, 1);
-    s->flash_lights = file_value(t, "flash_lights", s->flash_lights, 0, 1);
-    s->glow = file_value(t, "glow", s->glow, 0, 1);
-    s->shadows = file_value(t, "shadows", s->shadows, 0, 1);
-    s->contrails = file_value(t, "contrails", s->contrails, 0, 1);
-    s->landing_dust = file_value(t, "landing_dust", s->landing_dust, 0, 1);
-    s->boost_dust = file_value(t, "boost_dust", s->boost_dust, 0, 1);
-    s->damage_smoke = file_value(t, "damage_smoke", s->damage_smoke, 0, 1);
-    s->splashes = file_value(t, "water_splashes", s->splashes, 0, 1);
+    /* VISUALS (2026-12-08). The older one-a-look lines (ac_lighting, glow,
+     * shadows, ... heat_haze) are no longer read: every visit to SETTINGS
+     * wrote them all as 0 while 0 was the standard, so they say nothing about
+     * what the player chose, and reading them would keep almost every older
+     * copy on the original look. Such a file loads as UPGRADED. */
+    s->visuals = file_value(t, "visuals", s->visuals, 0, 1);
     s->fight_intro = file_value(t, "fight_intro", s->fight_intro, 0, 1);
 #if !ACR_GEN2
     s->gen2_test = 0;   /* release gate: Gen 2 test AC hidden */
+    s->gen2_opponent = 0;
 #endif
     SDL_free(t);
+    settings_visuals();
 }
 
 int settings_save(void) {
@@ -141,23 +157,13 @@ int settings_save(void) {
         "render_scale     = %d   # 3D resolution: 0 full, 1 1080, 2 720, 3 480 lines at most (menus and HUD stay full)\n"
         "anti_aliasing    = %d   # 1 on, 0 off (from the next start)\n"
         "frame_rate       = %d   # 0 the screen's own, 1 60 at most, 2 30 at most\n"
-        "ac_lighting      = %d   # 0 classic (one fixed light), 1 disc (the stage area's own light)\n"
-        "flash_lights     = %d   # 1 flashes and explosions light the ACs near them, 0 off\n"
-        "glow             = %d   # 1 a soft halo round flashes, fire, energy shots and boost flames, 0 off\n"
-        "shadows          = %d   # 0 round shadows under the ACs, 1 in the AC's own shape\n"
-        "contrails        = %d   # 1 white trails behind ACs boosting high and fast under a blue sky, 0 off\n"
-        "landing_dust     = %d   # 1 a ring of dust where an AC lands (a splash on water), 0 off\n"
-        "boost_dust       = %d   # 1 dust behind ground boosts and sparks on a skid stop, 0 off\n"
-        "damage_smoke     = %d   # 1 smoke from ACs below half their AP, 0 off\n"
-        "water_splashes   = %d   # 1 splashes from steps in water and shots hitting it, 0 off\n"
-        "fight_intro      = %d   # 1 a skippable intro before READY (Arena, VS), 0 straight to READY\n",
+        "visuals          = %d   # 1 upgraded (disc lighting, flash lights, glow, AC shadows, contrails, dust, smoke, splashes, heat haze), 0 original (none of them)\n"
+        "fight_intro      = %d   # 1 a skippable intro before READY (Arena, VS), 0 straight to READY\n"
+        "gen2_opponent    = %d   # GEN 2 TEST's AC2 opponent: its place in the import's gen2/ac2/acs.toml (0 the test AC)\n",
         g_settings.fullscreen, g_settings.window, w, h, g_settings.hud_wide, g_settings.smooth_anim,
         g_settings.fx_volume, g_settings.menu_volume, g_settings.music_volume, g_settings.gen2_test,
         g_settings.world_mirror, g_settings.hud_color, g_settings.lock_sight, g_settings.autosave,
-        g_settings.render_scale, g_settings.antialias, g_settings.frame_cap, g_settings.ac_lighting,
-        g_settings.flash_lights, g_settings.glow, g_settings.shadows, g_settings.contrails,
-        g_settings.landing_dust, g_settings.boost_dust, g_settings.damage_smoke, g_settings.splashes,
-        g_settings.fight_intro);
+        g_settings.render_scale, g_settings.antialias, g_settings.frame_cap, g_settings.visuals, g_settings.fight_intro, g_settings.gen2_opponent);
     return n > 0 && n < (int)sizeof text && SDL_SaveFile(path, text, (size_t)n);
 }
 
@@ -165,15 +171,15 @@ int settings_save(void) {
 
 enum { V_FULLSCREEN, V_WINDOW, V_HUD, V_HUD_COLOR, V_SIGHT, V_ANIM, V_MIRROR, V_SCALE, V_AA, V_FPS, V_COUNT };
 enum { A_FIGHT, A_MENU, A_MUSIC, A_COUNT };
-/* GRAPHICS (2026-12-07, docs/GRAPHICS.md) */
-enum { G_AC_LIGHT, G_FLASH, G_GLOW, G_SHADOW, G_CONTRAIL, G_LAND, G_BDUST, G_SMOKE, G_SPLASH, G_INTRO, G_COUNT };
+/* GRAPHICS (2026-12-07, docs/GRAPHICS.md; one VISUALS row since 2026-12-08) */
+enum { G_VISUALS, G_INTRO, G_COUNT };
 #ifndef ACR_GEN2
 #define ACR_GEN2 0
 #endif
 /* Page 2 (SETTINGS_PAGE_AI): AI BRAIN and AI STYLE were taken off
  * (2026-12-03); what's left is TEST OPPONENT (Gen 2 test AC), only with the
  * ACR_GEN2 build option. Gen 1 builds don't list the page at all (garage.c). */
-enum { I_GEN2, I_ALL };
+enum { I_GEN2, I_GEN2_AC, I_ALL };   /* [Gen2] TEST OPPONENT, GEN 2 OPPONENT (roadmap step 2) */
 #define I_COUNT (ACR_GEN2 ? I_ALL : 0)
 
 static int rows(const settings_ui *ui) {
@@ -208,18 +214,15 @@ static void change(settings_ui *ui, int dir) {
         default: return;
         }
     } else if (ui->page == SETTINGS_PAGE_AI) {
-        s->gen2_test = (s->gen2_test + dir + 3) % 3;
+        if (ui->cur == I_GEN2_AC) {
+            const int n = gen2_roster_count() > 0 ? gen2_roster_count() : 1;
+            s->gen2_opponent = (s->gen2_opponent + dir + n) % n;
+        } else {
+            s->gen2_test = (s->gen2_test + dir + 3) % 3;
+        }
     } else if (ui->page == SETTINGS_PAGE_GRAPHICS) {
         switch (ui->cur) {
-        case G_AC_LIGHT: s->ac_lighting = !s->ac_lighting; break;
-        case G_FLASH: s->flash_lights = !s->flash_lights; break;
-        case G_GLOW: s->glow = !s->glow; break;
-        case G_SHADOW: s->shadows = !s->shadows; break;
-        case G_CONTRAIL: s->contrails = !s->contrails; break;
-        case G_LAND: s->landing_dust = !s->landing_dust; break;
-        case G_BDUST: s->boost_dust = !s->boost_dust; break;
-        case G_SMOKE: s->damage_smoke = !s->damage_smoke; break;
-        case G_SPLASH: s->splashes = !s->splashes; break;
+        case G_VISUALS: s->visuals = !s->visuals; settings_visuals(); break;
         case G_INTRO: s->fight_intro = !s->fight_intro; break;
         default: return;
         }
@@ -247,16 +250,10 @@ int settings_input(settings_ui *ui, garage_action a) {
         const game_settings d = SETTINGS_STANDARD;
         if (ui->page == SETTINGS_PAGE_AI) {
             g_settings.gen2_test = d.gen2_test;
+            g_settings.gen2_opponent = d.gen2_opponent;
         } else if (ui->page == SETTINGS_PAGE_GRAPHICS) {
-            g_settings.ac_lighting = d.ac_lighting;
-            g_settings.flash_lights = d.flash_lights;
-            g_settings.glow = d.glow;
-            g_settings.shadows = d.shadows;
-            g_settings.contrails = d.contrails;
-            g_settings.landing_dust = d.landing_dust;
-            g_settings.boost_dust = d.boost_dust;
-            g_settings.damage_smoke = d.damage_smoke;
-            g_settings.splashes = d.splashes;
+            g_settings.visuals = d.visuals;
+            settings_visuals();
             g_settings.fight_intro = d.fight_intro;
         } else if (ui->page == 0) {
             g_settings.fullscreen = d.fullscreen; g_settings.window = d.window;
@@ -319,8 +316,8 @@ void settings_draw(settings_ui *ui, float hud_w, int elapsed_ms) {
     static const char *const k_video[V_COUNT] = { "DISPLAY", "WINDOW SIZE", "FIGHT HUD", "HUD COLOR", "LOCK SIGHT", "ANIMATION", "MAP SIDE",
                                                   "3D RESOLUTION", "ANTI-ALIASING", "FRAME RATE" };
     static const char *const k_audio[A_COUNT] = { "FIGHT SOUNDS", "MENU SOUNDS", "MUSIC" };
-    static const char *const k_ai[I_ALL] = { "TEST OPPONENT" };
-    static const char *const k_gfx[G_COUNT] = { "AC LIGHTING", "FLASH LIGHTS", "GLOW", "SHADOWS", "CONTRAILS", "LANDING DUST", "BOOST DUST", "DAMAGE SMOKE", "WATER SPLASHES", "FIGHT INTRO" };
+    static const char *const k_ai[I_ALL] = { "TEST OPPONENT", "GEN 2 OPPONENT" };
+    static const char *const k_gfx[G_COUNT] = { "VISUALS", "FIGHT INTRO" };
     char line[64];
     for (int r = 0; r < n; ++r) {
         const float y = 56 + r * step;
@@ -332,21 +329,14 @@ void settings_draw(settings_ui *ui, float hud_w, int elapsed_ms) {
         if (r >= values) continue;
         const char *value = line;
         if (ui->page == SETTINGS_PAGE_AI) {
-            SDL_snprintf(line, sizeof line, "< %s >", g_settings.gen2_test == 2 ? "GEN 2 TEST AC, AI" : g_settings.gen2_test ? "GEN 2 TEST AC, STILL" : "GEN 1");
+            if (r == I_GEN2_AC) SDL_snprintf(line, sizeof line, "< %s >", gen2_roster_name(g_settings.gen2_opponent));
+            else SDL_snprintf(line, sizeof line, "< %s >", g_settings.gen2_test == 2 ? "GEN 2 TEST AC, AI" : g_settings.gen2_test ? "GEN 2 TEST AC, STILL" : "GEN 1");
             acr_hud_text(lx + 160, y, line, sel ? 0xff : 0xe4, sel ? 0xec : 0xe0, sel ? 0xc8 : 0xd4);
             continue;
         }
         if (ui->page == SETTINGS_PAGE_GRAPHICS) {
             switch (r) {
-            case G_AC_LIGHT: value = g_settings.ac_lighting ? "< DISC >" : "< CLASSIC >"; break;
-            case G_FLASH: value = g_settings.flash_lights ? "< ON >" : "< OFF >"; break;
-            case G_GLOW: value = g_settings.glow ? "< ON >" : "< OFF >"; break;
-            case G_SHADOW: value = g_settings.shadows ? "< AC SHAPE >" : "< ROUND >"; break;
-            case G_CONTRAIL: value = g_settings.contrails ? "< ON >" : "< OFF >"; break;
-            case G_LAND: value = g_settings.landing_dust ? "< ON >" : "< OFF >"; break;
-            case G_BDUST: value = g_settings.boost_dust ? "< ON >" : "< OFF >"; break;
-            case G_SMOKE: value = g_settings.damage_smoke ? "< ON >" : "< OFF >"; break;
-            case G_SPLASH: value = g_settings.splashes ? "< ON >" : "< OFF >"; break;
+            case G_VISUALS: value = g_settings.visuals ? "< UPGRADED >" : "< ORIGINAL >"; break;
             case G_INTRO: value = g_settings.fight_intro ? "< ON >" : "< OFF >"; break;
             default: value = ""; break;
             }
@@ -391,30 +381,21 @@ void settings_draw(settings_ui *ui, float hud_w, int elapsed_ms) {
     }
     const float fy = 56 + n * step + 6;
     ui_footer(hud_w, "UP/DOWN CHOOSE   LEFT/RIGHT CHANGE   B BACK (SAVED)", ui->message_ms > 0 ? ui->message : NULL);
+    if (ui->page == SETTINGS_PAGE_AI && ui->cur == I_GEN2_AC && I_COUNT)
+        acr_hud_text(lx + 16, fy, gen2_roster_count() > 1 ? "GEN 2 TEST AND THE GEN 2 TEST AC: WHICH AC2 BUILD YOU FIGHT."
+                                                          : "ONLY THE TEST AC: RE-IMPORT THE ARMORED CORE 2 DISC FOR MORE.", HINT);
     if (ui->page == SETTINGS_PAGE_AI && ui->cur == I_GEN2 && I_COUNT)
         acr_hud_text(lx + 16, fy, g_settings.gen2_test == 2 ? "AC TEST: AC2 TEST AC FLOWN BY THE AI, AC2 MOVEMENT."
                                  : g_settings.gen2_test ? "AC TEST: AC2 TEST AC AS A STILL TARGET."
                                                              : "AC TEST: THE USUAL GEN 1 OPPONENT.", HINT);
-    if (ui->page == SETTINGS_PAGE_GRAPHICS && ui->cur == G_AC_LIGHT)
-        acr_hud_text(lx + 16, fy, g_settings.ac_lighting ? "DISC: ACS TAKE THE STAGE'S OWN LIGHT, AS ON THE PS1."
-                                                         : "CLASSIC: ONE FIXED LIGHT ON THE ACS EVERYWHERE.", HINT);
-    if (ui->page == SETTINGS_PAGE_GRAPHICS && ui->cur == G_FLASH)
-        acr_hud_text(lx + 16, fy, "FLASHES AND EXPLOSIONS LIGHT UP THE ACS NEAR THEM.", HINT);
-    if (ui->page == SETTINGS_PAGE_GRAPHICS && ui->cur == G_GLOW)
-        acr_hud_text(lx + 16, fy, "SOFT GLOW ON FIRE AND SHOTS. COSTS SOME SPEED.", HINT);
-    if (ui->page == SETTINGS_PAGE_GRAPHICS && ui->cur == G_SHADOW)
-        acr_hud_text(lx + 16, fy, g_settings.shadows ? "AC SHAPE: EACH AC'S OWN OUTLINE ON THE FLOOR."
-                                                     : "ROUND: A SOFT ROUND SHADOW, AS ON THE PS1.", HINT);
-    if (ui->page == SETTINGS_PAGE_GRAPHICS && ui->cur == G_CONTRAIL)
-        acr_hud_text(lx + 16, fy, "BLUE SKIES: WHITE TRAILS WHEN BOOSTING HIGH AND FAST.", HINT);
-    if (ui->page == SETTINGS_PAGE_GRAPHICS && ui->cur == G_LAND)
-        acr_hud_text(lx + 16, fy, "DUST WHERE AN AC LANDS. A SPLASH ON WATER.", HINT);
-    if (ui->page == SETTINGS_PAGE_GRAPHICS && ui->cur == G_BDUST)
-        acr_hud_text(lx + 16, fy, "DUST BEHIND GROUND BOOSTS, SPARKS ON A SKID STOP.", HINT);
-    if (ui->page == SETTINGS_PAGE_GRAPHICS && ui->cur == G_SMOKE)
-        acr_hud_text(lx + 16, fy, "ACS BELOW HALF AP TRAIL SMOKE.", HINT);
-    if (ui->page == SETTINGS_PAGE_GRAPHICS && ui->cur == G_SPLASH)
-        acr_hud_text(lx + 16, fy, "SPLASHES FROM STEPS AND SHOTS IN WATER.", HINT);
+    if (ui->page == SETTINGS_PAGE_GRAPHICS && ui->cur == G_VISUALS) {
+        if (g_settings.visuals) {
+            acr_hud_text(lx + 16, fy, "UPGRADED: STAGE LIGHT ON ACS, FLASH LIGHTS, GLOW,", HINT);
+            acr_hud_text(lx + 16, fy + 14, "AC SHADOWS, CONTRAILS, DUST, SMOKE, SPLASHES, HAZE.", HINT);
+        } else {
+            acr_hud_text(lx + 16, fy, "ORIGINAL: NO EXTRA EFFECTS, ROUND SHADOWS, ONE LIGHT.", HINT);
+        }
+    }
     if (ui->page == SETTINGS_PAGE_GRAPHICS && ui->cur == G_INTRO)
         acr_hud_text(lx + 16, fy, "ARENA AND VS: A SHORT INTRO BEFORE READY. A SKIPS.", HINT);
     if (ui->page == 0) hud_sample(hud_w * 0.5f - 125, 40 + 50 + n * step + 10);

@@ -20,7 +20,8 @@ static const acr_gen2_gait k_gait = {
     { 0.6f, 0.59962f, 0.59962f, 0.6f, 0.6f, 0.3f, 0.29935f, 0.29935f },
     { 1.5f, 1.414f, 1.414f, 1.5f, 1.5f, 1.0f, 1.131f, 1.131f },
     { 16, 16, 16, 16, 16, 16, 16, 16 },
-    26, 18, 52
+    26, 18, 52,
+    { 0, 0, 0, 0 }   /* blade motions: not to hand */
 };
 
 static const acr_gen2_tuning *T = &acr_gen2_tuning_ac2;
@@ -362,6 +363,128 @@ static unsigned script_hash(const acr_gen2_stats *s)
     return h;
 }
 
+/* The blade (gen2-movement.md, "The blade"): an ELS-2772 on ZAN-414/SLA arms. */
+static acr_gen2_stats with_blade(const acr_gen2_stats *s)
+{
+    acr_gen2_stats b = *s;
+    b.has_blade = 1;
+    b.blade_lunge_frame = 6;
+    b.blade_air_frame = 6;
+    b.blade_cost = 2050;
+    b.blade_wait = 38;
+    return b;
+}
+
+static acr_gen2_input in_blade(void) { acr_gen2_input i = in_none(); i.blade = 1; return i; }
+
+/* Standing, no stick: the swing costs its energy, waits for the arms'
+ * frame, then lunges straight ahead at 3 m a frame (648 km/h); let go of
+ * forward, it brakes from motion frame 10, stops dead on 19; the recovery
+ * locks the AC for 8 frames and stands it up by 40. */
+static void test_blade_ground(const acr_gen2_stats *s0)
+{
+    acr_gen2_stats s = with_blade(s0);
+    acr_gen2_ac ac;
+    acr_gen2_input none = in_none(), b = in_blade();
+    int i, lunge_at = -1;
+    float top = 0.0f;
+    acr_gen2_move_init(&ac, &s);
+    EXPECT(acr_gen2_blade_ready(&ac, &s));
+    acr_gen2_move_step(&ac, T, &s, &k_gait, &b, 0.0f);
+    EXPECT(ac.state == ACR_GEN2_ST_BLADE);
+    EXPECT(ac.energy <= s.boost_max - 2050 + s.boost_add);   /* paid, then the frame's refill */
+    for (i = 1; i < 40 && ac.state == ACR_GEN2_ST_BLADE; i++) {
+        acr_gen2_move_step(&ac, T, &s, &k_gait, &none, 0.0f);
+        if (lunge_at < 0 && ground_speed(&ac) > 1.0f) lunge_at = i;
+        if (ground_speed(&ac) > top) top = ground_speed(&ac);
+        if (i == 15) EXPECT(ground_speed(&ac) < 3.0f);   /* braking by then */
+    }
+    EXPECT(lunge_at == 7);          /* frame 6 of the state: the step after the press */
+    EXPECT(NEAR(top, 3.0f, 0.001f));
+    EXPECT(ac.z < -15.0f && ac.z > -30.0f);   /* forward is -z */
+    EXPECT(NEAR(ac.x, 0.0f, 0.01f));
+    EXPECT(ground_speed(&ac) == 0.0f);
+    EXPECT(ac.blade_wait > 0);      /* no new swing yet */
+    EXPECT(!acr_gen2_blade_ready(&ac, &s));
+    run(&ac, &s, none, 200);
+    EXPECT(ac.state == ACR_GEN2_ST_STAND);
+    EXPECT(acr_gen2_blade_ready(&ac, &s));
+}
+
+/* Forward held: no braking, the lunge carries on at full speed. */
+static void test_blade_forward(const acr_gen2_stats *s0)
+{
+    acr_gen2_stats s = with_blade(s0);
+    acr_gen2_ac a, c;
+    acr_gen2_input b = in_blade(), f = in_fwd(), none = in_none();
+    acr_gen2_move_init(&a, &s);
+    acr_gen2_move_init(&c, &s);
+    acr_gen2_move_step(&a, T, &s, &k_gait, &b, 0.0f);
+    b.forward = 1;
+    acr_gen2_move_step(&c, T, &s, &k_gait, &b, 0.0f);
+    EXPECT(c.state == ACR_GEN2_ST_BLADE);
+    run(&a, &s, none, 30);
+    run(&c, &s, f, 30);
+    EXPECT(c.z < a.z - 5.0f);
+    EXPECT(c.z < -30.0f);
+}
+
+/* No swing without the energy, or with no blade. */
+static void test_blade_refused(const acr_gen2_stats *s0)
+{
+    acr_gen2_stats s = with_blade(s0), none_s = *s0;
+    acr_gen2_ac ac;
+    acr_gen2_input b = in_blade();
+    acr_gen2_move_init(&ac, &s);
+    ac.energy = 2050;               /* needs more than the cost */
+    acr_gen2_move_step(&ac, T, &s, &k_gait, &b, 0.0f);
+    EXPECT(ac.state != ACR_GEN2_ST_BLADE);
+    acr_gen2_move_init(&ac, &none_s);
+    acr_gen2_move_step(&ac, T, &none_s, &k_gait, &b, 0.0f);
+    EXPECT(ac.state != ACR_GEN2_ST_BLADE);
+}
+
+/* A locked target to the side: the swing turns to face it at the top
+ * turn speed, and the lunge goes its way. */
+static void test_blade_homing(const acr_gen2_stats *s0)
+{
+    acr_gen2_stats s = with_blade(s0);
+    acr_gen2_ac ac;
+    acr_gen2_target t = { -20.0f, 0.0f, -20.0f, 10.0f, 4.8f };   /* ahead and to the right (+x is the left) */
+    acr_gen2_input b = in_blade(), none = in_none();
+    b.target = none.target = &t;
+    acr_gen2_move_init(&ac, &s);
+    acr_gen2_move_step(&ac, T, &s, &k_gait, &b, 0.0f);
+    run(&ac, &s, none, 30);
+    EXPECT(ac.yaw < -0.05f || ac.yaw > 0.05f);  /* turned */
+    EXPECT(ac.x < -1.0f);                       /* moved toward the target's side */
+}
+
+/* The air slash flies at the target: at most the air top speed on each
+ * axis, and down to its height. */
+static void test_air_blade(const acr_gen2_stats *s0)
+{
+    acr_gen2_stats s = with_blade(s0);
+    acr_gen2_ac ac;
+    acr_gen2_target t = { 0.0f, 0.0f, -80.0f, 10.0f, 4.8f };
+    acr_gen2_input b = in_blade(), none = in_none();
+    int i;
+    b.target = none.target = &t;
+    acr_gen2_move_init(&ac, &s);
+    ac.y = -30.0f;
+    ac.state = ACR_GEN2_ST_AIR;
+    acr_gen2_move_step(&ac, T, &s, &k_gait, &b, 0.0f);
+    EXPECT(ac.state == ACR_GEN2_ST_AIR_BLADE);
+    for (i = 0; i < 10; i++) {
+        acr_gen2_move_step(&ac, T, &s, &k_gait, &none, 0.0f);
+        EXPECT(fabsf(ac.vx) <= s.flymv_maxspd + 1e-5f && fabsf(ac.vz) <= s.flymv_maxspd + 1e-5f);
+    }
+    EXPECT(ac.z < -5.0f);           /* toward it */
+    EXPECT(ac.vy > 0.0f);           /* dropping to its height */
+    run(&ac, &s, none, 200);
+    EXPECT(ac.state != ACR_GEN2_ST_AIR_BLADE);
+}
+
 int main(void)
 {
     acr_gen2_stats s;
@@ -380,6 +503,11 @@ int main(void)
     test_overboost(&s);
     test_caterpillar();
     test_hover();
+    test_blade_ground(&s);
+    test_blade_forward(&s);
+    test_blade_refused(&s);
+    test_blade_homing(&s);
+    test_air_blade(&s);
     EXPECT(script_hash(&s) == script_hash(&s));
     if (failures) {
         printf("%d failure(s)\n", failures);

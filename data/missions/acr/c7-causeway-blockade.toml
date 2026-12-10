@@ -1,0 +1,52 @@
+# C7 Causeway Blockade: Armored-CoreR's own mission (docs/missions/CUSTOM.md).
+# Owner, 2026-12-08: missions on maps 04-07, 13 and five PP maps. Made-up
+# scenario on Assault Transports's water (map 13): clear the guards off the
+# island base so our boats can land; the trucks on the causeway are theirs.
+
+id        = "C7"
+name      = "Causeway Blockade"
+requester = "Murakumo Millennium"
+map       = 13
+reward    = 30000
+time      = "8:00"
+
+# MOA-13's placements on map 13:
+#   4-6    trucks on the causeway      -> left out
+#   7, 10  MTs (targets; 8 and 9 stand on nothing in ACR's map and drop out)
+#   11-14  gun / missile flyers        -> left out
+#   15     the disc's flyover          -> left out
+# Owner's play-test, 2026-12-09: "units on map that don't move ... a few
+# flying units spawn in the NE corner and don't move into the play area. I
+# have to stand at the edge of the perimeter and shoot them. Same with 3
+# transports on the bridge. last unit was too far for my handgun to reach."
+# The trucks (z 19,000-21,000) and the flyers (x 15,300, z 19,000-21,700)
+# stand past the map's area limit (box 2: z up to 16,676); the trucks only
+# drive on the disc's script and map 13's flyers never move in ACR. All left
+# out. In their place, inside the area: four more of map 13's own MTs as the
+# blockade line by the causeway's end and round the island, and two of map
+# 4's hover gunships (which do move off their own map) over the water.
+# Owner, 2026-12-10: "causeway is spawning a couple units in the ground
+# still". Placements 50 and 53 land on the island's 250-high ground (adds
+# are mirrored with the map), not at the y below; the game now lifts a
+# ground unit of ours on to a floor up to 600 above its feet at its start.
+layout    = "MOA-13"
+remove    = [4, 5, 6, 11, 12, 13, 14, 15]
+add_from  = 13
+add = [7, -1500, 0, 6000, 2048]
+add = [7, 1500, 0, 6000, 2048]
+add = [7, -2000, -273, -4000, 0]
+add = [7, -1000, -154, 2000, 1024]
+add_from2 = 4
+add2 = [5, -4000, -600, 8000, 2048]
+add2 = [5, 4000, -600, 8000, 2048]
+
+enemy_damage = 50
+enemy_impact = 50
+
+win       = "destroy all"
+
+pages = [
+  "Chrome is holding the island base at\nthe end of the long causeway. Our\nboats land as soon as its guards are\ngone.",
+  "Destroy the @1six MTs@0 holding the\ncauseway's end and the island,\nand the @1two gunships@0 over the\nwater.\nFinish within @1eight minutes@0.",
+  "Theater of operations: \n  Island base (causeway)\nEnemy forces:\n  MT x6\n  Gunship x2\nObjective: Destroy all\nTime limit: 8:00",
+]

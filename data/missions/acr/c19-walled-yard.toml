@@ -1,0 +1,52 @@
+# C19 Walled Yard: Armored-CoreR's own mission (docs/missions/CUSTOM.md).
+# Owner, 2026-12-08: missions on the open AC1 maps (all but 19, 21 and 47).
+# Armored Core (AC1) map 123 (Chrome Uprising's walled square yard of rubble
+# inside a sand border). Master of Arena's Eliminate Intruders units (map 16):
+# AC-bodied units where AC1's three big units stand, MTs in the yard's corners.
+
+id        = "C19"
+name      = "Walled Yard"
+requester = "Murakumo Millennium"
+map       = 123
+reward    = 30000
+time      = "8:00"
+layout    = "none"
+fence     = 25500
+# Owner's play-test, 2026-12-10: "Let's modify this mission so the player has
+# Ally AC and ally turrets and they are fighting waves of incoming enemies
+# ending with multiple enemy AC body units." Placements (50 on):
+#   50      our AC-bodied unit (map 16 record 5) by the player's start, 12,000 AP
+#   51-53   the first enemies in the yard: three MTs (map 16 record 4)
+#   54-57   wave 1: four more MTs from the far side
+#   58-60   wave 2, the last: three AC-bodied units
+#   61, 62  our burst turrets (map 5 record 10, add2) either side of the gate
+# Waves come in once the field is clear. "Full" ACs as allies need the AC
+# units of PR 379; an AC-bodied unit stands in for now.
+add_from  = 16
+add = [5, 0, 0, -6200, 0, 12000]
+add = [4, 4000, 0, 5500, 2048]
+add = [4, 0, 0, 7000, 2048]
+add = [4, -4000, 0, 5500, 2048]
+add = [4, 6000, 0, 8500, 2048]
+add = [4, 2000, 0, 9000, 2048]
+add = [4, -2000, 0, 9000, 2048]
+add = [4, -6000, 0, 8500, 2048]
+add = [5, 4000, 0, 8500, 2048]
+add = [5, 0, 0, 9500, 2048]
+add = [5, -4000, 0, 8500, 2048]
+add_from2 = 5
+add2 = [10, 2500, 0, -5200, 0, 8000]
+add2 = [10, -2500, 0, -5200, 0, 8000]
+allies    = [50, 61, 62]
+wave      = [54, 55, 56, 57]
+wave      = [58, 59, 60]
+
+enemy_damage = 50
+enemy_impact = 50
+win       = "destroy all"
+
+pages = [
+  "Armed workers are pushing into\nour rubble yard with heavy units.\nHold it with our unit and the\ntwo gun turrets at the gate.",
+  "They come in waves: @1MTs first@0,\nthen more MTs, then @1three\nAC-bodied units@0. Destroy them\nall within @1eight minutes@0.",
+  "Theater of operations: \n  Walled yard\nAllies:\n  AC-bodied unit x1\n  Turret x2\nEnemy forces:\n  MT x7\n  AC-bodied unit x3\nObjective: Destroy all\nTime limit: 8:00",
+]

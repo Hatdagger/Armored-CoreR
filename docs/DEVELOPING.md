@@ -109,12 +109,17 @@ The controller buttons for boost, fire, switch weapon, blade, strafe and
 view tilt can be changed on **SYSTEM > SETTINGS > CONTROLS** (pick a row, then
 press the button you want; a button already in use swaps places). Moving
 and turning stay on the left stick / d-pad; Start and Back keep their jobs.
-Left / right on that page switches to the **KEYBOARD** tab, where every
+Left / right on that page switches to the **KEYS+MOUSE** tab, where every
 key in the table below (moving and turning included) can be changed the
-same way; the arrow keys always move and turn, and Esc, Enter, Backspace,
-the F and number keys and the test keys (R, T, B, G, C, L, H) keep their
-jobs. Both mappings are saved in `controls.toml` beside the save. The
-keyboard column below is the standard layout.
+same way, and each row can also take a mouse button (click it while the
+row waits; Delete clears it; the wheel only on switch weapon, blade and
+switch target). The arrow keys always move and turn, and Esc, Enter,
+Backspace, Delete, the F and number keys and the test keys (R, T, B, G, C,
+L, H) keep their jobs. **MOUSE AIM** (on as standard) lets the mouse turn
+the AC and tilt the view, **MOUSE SPEED** (1-10) and **MOUSE Y** (normal /
+inverted) tune it: see `docs/KEYBOARD-MOUSE.md`. Both mappings are saved
+in `controls.toml` beside the save. The keyboard column below is the
+standard layout.
 
 **P1 STICKS / P2 STICKS** on the controller tab pick each player's stick
 scheme: **CLASSIC** (as below, as on the disc) or **DUAL ANALOG**: the left
@@ -144,11 +149,11 @@ volume) are saved in `settings.toml` beside the save.
 | Action | Controller | Keyboard |
 | --- | --- | --- |
 | Walk forward / back | left stick or d-pad up / down | W / S |
-| Turn | left stick or d-pad left / right | A / D |
-| Strafe | LB / RB (or right stick) | Q / E |
+| Turn | left stick or d-pad left / right | mouse left / right, Q / E, arrow keys |
+| Strafe | LB / RB (or right stick) | A / D |
 | Boost (with a direction) / rise (alone) | A or RT | Space |
-| Fire | X | F |
-| Switch weapon (rifle, missile, blade) | Y | Tab |
+| Fire | X | left click or F |
+| Switch weapon (rifle, missile, blade) | Y | mouse wheel or Tab |
 | Next booster / generator / back weapon / legs | Back + X / Y / B / RB | B / G / C / L |
 | Human PLUS on/off | Back + A | H |
 | Two players, split screen | Back + LB | F2 |
@@ -157,9 +162,9 @@ volume) are saved in `settings.toml` beside the save.
 | Test boundary for out of area (on / off) | Back + d-pad right | F8 |
 | AI against AI (player 1 on autopilot, to watch) | Back + d-pad down | F6 |
 | Landing pause: guess / landing animation's length (test) | Back + R3 | F3 |
-| Switch target (2+ enemies in the sight; with one gun or missile, weapon switch does it too) | Back (tap) | X |
-| Tilt the view up / down (both: level) | LT / RT | Page Up / Page Down |
-| Blade (its own button) | B | V |
+| Switch target (2+ enemies in the sight; with one gun or missile, weapon switch does it too) | Back (tap) | middle click or X |
+| Tilt the view up / down (both: level) | LT / RT | mouse forward / back, Page Up / Page Down |
+| Blade (its own button) | B | right click or V |
 | Change step rate (22, 30, 45, 60 steps a second; same game pace) | | T |
 | Reset | Start | R |
 | Hide help | | F1 |

@@ -480,6 +480,118 @@ static void test_phantasma(void) {
     memcpy(g_foe, save_foe, sizeof g_foe);
 }
 
+/* [Gen2] Armored Core 2's arena (roadmap step 4; rules in acr_gen1_arena.h,
+ * read off the AC2 disc's arena code): the next rank only, a win swaps the
+ * two places, no rematches, the prize on the first win; a Raven missing from
+ * the import is out of the list and the next one up is fought instead. */
+static void test_ac2_arena(void) {
+    static acr_gen1_rogue_foe save_foe[200];
+    const acr_gen1_arena_world save_w = g_w;
+    memcpy(save_foe, g_foe, sizeof g_foe);
+    add_arena(ACR_GEN1_ARENA_AC2, 50);
+    acr_gen1_arena s;
+    acr_gen1_arena_new(&s, &g_w);
+    const int a = ACR_GEN1_ARENA_AC2;
+    EXPECT(s.a[a].places == 50);
+    EXPECT(!strcmp(acr_gen1_arena_name(a), "AC2 ARENA"));
+    EXPECT(acr_gen1_arena_open(&s, a) == ACR_GEN1_ARENA_OK);   /* open from the start */
+    EXPECT(acr_gen1_arena_rank(&s, a) == 50);
+    EXPECT(acr_gen1_arena_can_challenge(&s, a, 49, 0, 0) == ACR_GEN1_ARENA_OK);
+    EXPECT(acr_gen1_arena_can_challenge(&s, a, 48, 0, 0) == ACR_GEN1_ARENA_NEXT_ONLY);
+    /* a loss: nothing moves */
+    acr_gen1_arena_payout p;
+    EXPECT(acr_gen1_arena_result(&s, &g_w, a, 49, 0, &p) && !p.won && acr_gen1_arena_rank(&s, a) == 50);
+    /* a win: the two swap places, the prize is paid */
+    EXPECT(acr_gen1_arena_result(&s, &g_w, a, 49, 1, &p) && p.won && p.new_rank == 49 && p.money == 1000);
+    EXPECT(acr_gen1_arena_holder(&s, a, 50) == 49);
+    EXPECT(acr_gen1_arena_defeated(&s, a, 50));
+    /* no rematch of a beaten Raven below */
+    EXPECT(!acr_gen1_arena_is_rematch(&s, a, 50));
+    EXPECT(acr_gen1_arena_can_challenge(&s, a, 50, 0, 0) == ACR_GEN1_ARENA_REFERENCE);
+    EXPECT(!acr_gen1_arena_result(&s, &g_w, a, 50, 1, &p));
+    /* rank 13 missing from the import: out of the list, 12 is next from 14 */
+    acr_gen1_arena_hide(&s, a, 13);
+    climb(&s, a, 14);
+    EXPECT(acr_gen1_arena_rank(&s, a) == 14);
+    EXPECT(acr_gen1_arena_can_challenge(&s, a, 13, 0, 0) == ACR_GEN1_ARENA_REFERENCE);
+    EXPECT(acr_gen1_arena_can_challenge(&s, a, 12, 0, 0) == ACR_GEN1_ARENA_OK);
+    EXPECT(acr_gen1_arena_result(&s, &g_w, a, 12, 1, &p) && p.new_rank == 12);
+    EXPECT(acr_gen1_arena_holder(&s, a, 13) == 13);   /* he stays where he was */
+    EXPECT(acr_gen1_arena_holder(&s, a, 14) == 12);   /* the beaten one takes your old place */
+    climb(&s, a, 1);
+    EXPECT(acr_gen1_arena_rank(&s, a) == 1 && s.a[a].best == 1);
+    /* every place still holds one opponent, and the standings round-trip */
+    static char text[40000];
+    acr_gen1_arena_write(&s, text, sizeof text);
+    acr_gen1_arena r;
+    EXPECT(acr_gen1_arena_read(&r, text) && acr_gen1_arena_rank(&r, a) == 1 && r.a[a].hidden[12]);
+    /* an older save (no AC2 arena) gets a fresh one */
+    acr_gen1_arena old;
+    acr_gen1_arena_new(&old, &save_w);
+    acr_gen1_arena_write(&old, text, sizeof text);
+    EXPECT(acr_gen1_arena_read(&r, text) && r.a[a].places == 0);
+    EXPECT(acr_gen1_arena_sync(&r, &g_w) >= 1 && r.a[a].places == 50 && acr_gen1_arena_rank(&r, a) == 50);
+    g_w = save_w;
+    memcpy(g_foe, save_foe, sizeof g_foe);
+}
+
+/* The owner's save (2026-12-09): MoA ARENA climbed to the top straight from
+ * the sub arena's bottom (every arena open: the platform lets rank 15 be
+ * challenged from anywhere in the sub arena). The sub arena's 34 unbeaten
+ * opponents end up below the player; they must stay open challenges. */
+static void test_sub_left_behind(void) {
+    acr_gen1_arena s;
+    acr_gen1_arena_new(&s, &g_w);
+    acr_gen1_arena_payout p;
+    EXPECT(acr_gen1_arena_result(&s, &g_w, 0, 15, 1, &p));   /* the step from 50 into rank 15 */
+    EXPECT(acr_gen1_arena_rank(&s, 0) == 15 && acr_gen1_arena_holder(&s, 0, 50) == 15);
+    for (int guard = 0; guard < 20 && acr_gen1_arena_rank(&s, 0) > 1; ++guard)
+        EXPECT(acr_gen1_arena_result(&s, &g_w, 0, acr_gen1_arena_rank(&s, 0) - 1, 1, NULL));
+    EXPECT(acr_gen1_arena_rank(&s, 0) == 1);
+    /* The broken state as reported: ranks 16-49 unbeaten, 50 the main-arena pilot. */
+    for (int r = 16; r <= 49; ++r) {
+        EXPECT(!acr_gen1_arena_defeated(&s, 0, r));
+        EXPECT(acr_gen1_arena_is_sub_left(&s, 0, r));
+        EXPECT(!acr_gen1_arena_is_rematch(&s, 0, r));
+        EXPECT(acr_gen1_arena_can_challenge(&s, 0, r, 0, 0) == ACR_GEN1_ARENA_OK);
+    }
+    EXPECT(!acr_gen1_arena_is_sub_left(&s, 0, 50) && acr_gen1_arena_is_rematch(&s, 0, 50));
+    EXPECT(!acr_gen1_arena_is_sub_left(&s, 0, 10));          /* MoA ARENA below you: rematches only */
+    EXPECT(acr_gen1_arena_can_challenge(&s, 0, 30, 0, ACR_GEN1_FAIL_WEIGHT) == ACR_GEN1_ARENA_INCOMPLETE);
+    /* A loss: counted, nothing moves. */
+    const acr_gen1_arena_ladder before = s.a[0];
+    EXPECT(acr_gen1_arena_result(&s, &g_w, 0, 30, 0, &p));
+    EXPECT(!p.won && !p.rematch && s.a[0].losses == before.losses + 1);
+    /* A win: first-win money, DEFEATED, nobody moves. */
+    const int disc = acr_gen1_arena_holder(&s, 0, 30);
+    EXPECT(acr_gen1_arena_result(&s, &g_w, 0, 30, 1, &p));
+    EXPECT(p.won && !p.rematch && p.old_rank == 1 && p.new_rank == 1);
+    EXPECT(p.money == 1000u * (unsigned)(50 - disc));
+    EXPECT(memcmp(s.a[0].holder, before.holder, sizeof before.holder) == 0);
+    EXPECT(s.a[0].best == 1 && acr_gen1_arena_rank(&s, 0) == 1);
+    EXPECT(acr_gen1_arena_defeated(&s, 0, 30) && acr_gen1_arena_is_rematch(&s, 0, 30));
+    EXPECT(!acr_gen1_arena_is_sub_left(&s, 0, 30));
+    /* Again: a rematch now, nothing paid. */
+    EXPECT(acr_gen1_arena_result(&s, &g_w, 0, 30, 1, &p));
+    EXPECT(p.rematch && p.money == 0);
+    /* A sub-arena Raven out of the list (a mission) can't be fought. */
+    EXPECT(acr_gen1_arena_hide(&s, 0, acr_gen1_arena_holder(&s, 0, 20)));
+    EXPECT(!acr_gen1_arena_is_sub_left(&s, 0, 20));
+    EXPECT(acr_gen1_arena_can_challenge(&s, 0, 20, 0, 0) == ACR_GEN1_ARENA_REFERENCE);
+    EXPECT(!acr_gen1_arena_result(&s, &g_w, 0, 20, 1, &p));
+    /* All the rest beaten: every sub-arena opponent DEFEATED, still one ladder. */
+    for (int r = 16; r <= 49; ++r)
+        if (acr_gen1_arena_is_sub_left(&s, 0, r)) EXPECT(acr_gen1_arena_result(&s, &g_w, 0, r, 1, NULL));
+    for (int r = 16; r <= 50; ++r) EXPECT(!acr_gen1_arena_is_sub_left(&s, 0, r));
+    EXPECT(acr_gen1_arena_rank(&s, 0) == 1);
+    /* The save keeps it (a reload of such a save recovers with no change to the file). */
+    char buf[8192];
+    EXPECT(acr_gen1_arena_write(&s, buf, sizeof buf) < sizeof buf);
+    acr_gen1_arena t;
+    acr_gen1_arena_new(&t, &g_w);
+    EXPECT(acr_gen1_arena_read(&t, buf) && memcmp(&t.a[0], &s.a[0], sizeof s.a[0]) == 0);
+}
+
 int main(void) {
     make_world();
     test_phantasma();
@@ -494,6 +606,8 @@ int main(void) {
     test_save_round_trip();
     test_mission_ravens();
     test_mission_ravens_sub_step();
+    test_sub_left_behind();
+    test_ac2_arena();
     if (failures) { printf("%d failure(s)\n", failures); return 1; }
     printf("gen1 arena: all passed\n");
     return 0;

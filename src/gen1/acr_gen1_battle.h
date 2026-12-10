@@ -318,6 +318,11 @@ typedef struct acr_gen1_fighter {
                                                 * units, standing), measured on the core's model (point 1 of its
                                                 * point list, 0x8005A8D4); intercept_at_ok 0: the old stand-in */
     uint8_t  intercept_at_ok;
+    int16_t  blade_at[3];                      /* the blade arm's hand: right, up, ahead of the feet (world units,
+                                                * standing, measured on the arms' model; to an 8-unit grid). The
+                                                * Human PLUS waves start there (the blade line's point A, ACG1PLUS
+                                                * mapping/blade.md 7); blade_at_ok 0: the AC's middle */
+    uint8_t  blade_at_ok;
     uint16_t hit_flash;                        /* ticks of the "HIT" blink (player block +0x24C) */
     /* Camera swing (presentation; camera record +0x2C / +0x2E, VS
      * 0x8008774C): the chase camera's pitch and yaw offsets from the view
@@ -556,7 +561,8 @@ enum { ACR_GEN1_BRAIN_NONE, ACR_GEN1_BRAIN_MT, ACR_GEN1_BRAIN_TURRET,
        ACR_GEN1_BRAIN_CANNON,     /* cannon-20000: a fixed gun (mission 15's tank guns) */
        ACR_GEN1_BRAIN_LAUNCHER,   /* launcher: a fixed missile pod (mission 15) */
        ACR_GEN1_BRAIN_FLYER,      /* heli-gun-bomb: mission 1's helicopter (enemy-units.md 8d) */
-       ACR_GEN1_BRAIN_EAC };      /* enemy-ac: a mission's enemy AC, played from its record (enemy-ac.md) */
+       ACR_GEN1_BRAIN_EAC,        /* enemy-ac: a mission's enemy AC, played from its record (enemy-ac.md) */
+       ACR_GEN1_BRAIN_OURS };     /* our own enemy AI (acr_gen1_battle.c "our enemy AI"; our mission files) */
 /* MT states (object +74; pairs a hit swaps: 1-6, 2-8, 3-7, 4-5). */
 enum { ACR_GEN1_UNIT_IDLE, ACR_GEN1_UNIT_AHEAD, ACR_GEN1_UNIT_AHEAD_L, ACR_GEN1_UNIT_AHEAD_R,
        ACR_GEN1_UNIT_LEFT, ACR_GEN1_UNIT_RIGHT, ACR_GEN1_UNIT_BACK, ACR_GEN1_UNIT_BACK_L,
@@ -589,6 +595,7 @@ typedef struct acr_gen1_unit {
     uint8_t  down;                             /* ticks since destroyed, 0 = alive */
     uint8_t  quiet;                            /* it was removed, not blown up: no explosion (mission 2's drone with no floor under it) */
     int8_t   target;                           /* fighter it aims at, -1 none */
+    int16_t  hit_by;                           /* who hit it last (a fighter, or a unit id), -1 none: the one that downs it scores the kill */
     uint8_t  hit_flash;                        /* ticks of the hit blink */
     uint8_t  record;                           /* its chunk 13 record (the script's name for it), 0 = none */
     uint8_t  wait;                             /* ACR_GEN1_WAIT_*: waiting for the map's script (active 0) */
@@ -694,7 +701,51 @@ typedef struct acr_gen1_unit {
     uint8_t  eac_wp_group, eac_from_floor;
     uint16_t eac_fly;
     int16_t  eac_goal_pt, eac_wp;
+    /* Our own enemy AI (ACR_GEN1_BRAIN_OURS; acr_gen1_battle.c "our enemy
+     * AI", acr_gen1_roster.h). The platform fills src_map / src_type (the
+     * map and object type its disc placed it with: its roster row) and
+     * anims (its model's animations with frames). The rest is the AI's:
+     * class and weapon (ACR_GEN1_OURS_* / ACR_GEN1_OWPN_*), the way it is
+     * moving (OURS_MOVE_*), its sidestep side, ticks to its next decision,
+     * bursts fired since its last missile pair, the animation it plays for
+     * standing / forward / back / left / right and the world units a tick
+     * each moves it when the motion set has no track for it. */
+    uint8_t  src_map, src_type, anims;
+    uint8_t  o_cls, o_wpn, o_move, o_side, o_ticks, o_bursts, o_volley;
+    uint8_t  o_anim[5];
+    uint8_t  o_speed[5];
+    int16_t  o_alt;                            /* flyers: height over the ground they keep (world units) */
+    /* AC units (acr_gen1_battle.c "AC units"; a mission file's `ac_unit`
+     * lines, 2026-12-10): an AC build played as a unit, with its own AP, its
+     * hand and back weapons and its tactic, drawn by the platform with the
+     * build's own model (acu = 1 + its look, 0: not an AC unit). The
+     * platform fills the build's numbers (a_*) before
+     * acr_gen1_unit_set_acu; the rest is the AI's. */
+    uint8_t  acu;
+    uint8_t  a_tactic, a_group;                /* ACR_GEN1_ACU_* and its group (0 = on its own) */
+    uint8_t  a_hand, a_back;                   /* the hand / back weapon as ACR_GEN1_OWPN_* (NONE: none) */
+    uint16_t a_hand_attack, a_back_attack;
+    uint8_t  a_hand_impact, a_back_impact;
+    uint8_t  a_walk, a_boost;                  /* world units a tick: walking, ground boosting */
+    uint8_t  a_pose;                           /* what it is doing, for its look (ACR_GEN1_ACU_POSE_*) */
+    uint8_t  a_air, a_burst, a_volley, a_dodge;
+    int16_t  a_vx, a_vz, a_vy;                 /* its speed, world units a tick (y down) */
+    uint16_t a_hand_timer, a_back_timer, a_think;
+    int32_t  a_goal_x, a_goal_z;               /* where it is heading (world units) */
 } acr_gen1_unit;
+
+/* AC units' tactics (a mission file's `ac_unit = [..., "TACTIC", group]`).
+ * Members of one group share their leader's target (the first of the group
+ * still standing); see acr_gen1_battle.c "AC units" for each. */
+enum { ACR_GEN1_ACU_BALANCED, ACR_GEN1_ACU_RUSH, ACR_GEN1_ACU_SNIPER, ACR_GEN1_ACU_FLANK, ACR_GEN1_ACU_COVER,
+       ACR_GEN1_ACU_TACTICS };
+/* An AC unit's look: the AC animation the platform plays for it. */
+enum { ACR_GEN1_ACU_POSE_STAND, ACR_GEN1_ACU_POSE_WALK_FWD, ACR_GEN1_ACU_POSE_WALK_BACK, ACR_GEN1_ACU_POSE_WALK_LEFT,
+       ACR_GEN1_ACU_POSE_WALK_RIGHT, ACR_GEN1_ACU_POSE_BOOST_FWD, ACR_GEN1_ACU_POSE_BOOST_BACK,
+       ACR_GEN1_ACU_POSE_BOOST_LEFT, ACR_GEN1_ACU_POSE_BOOST_RIGHT, ACR_GEN1_ACU_POSE_AIR };
+/* "BALANCED", "RUSH", ... -> ACR_GEN1_ACU_*; -1 for none. */
+int acr_gen1_acu_tactic(const char *name);
+const char *acr_gen1_acu_tactic_name(int tactic);
 
 typedef struct acr_gen1_battle {
     acr_gen1_fighter f[ACR_GEN1_MAX_FIGHTERS];
@@ -920,6 +971,10 @@ int32_t acr_gen1_battle_rand(acr_gen1_battle *b);
 int acr_gen1_battle_fighters(const acr_gen1_battle *b);
 /* Fighter i's team: its team field, or i in the old two-AC fight. */
 int acr_gen1_battle_team(const acr_gen1_battle *b, int i);
+/* Units of the other side downed by a fighter of team `team` (the last hit
+ * on each was that fighter's): our mission files' pay per kill
+ * (acr_gen1_custom.h kill_pay). Kills by allied units don't count. */
+int acr_gen1_battle_fighter_kills(const acr_gen1_battle *b, int team);
 /* Fighter i's target, -1 none (or a unit: see _target_any). */
 int acr_gen1_battle_target(const acr_gen1_battle *b, int i);
 /* The same, units included: a fighter, ACR_GEN1_UNIT(u), or -1. */
@@ -943,6 +998,15 @@ int acr_gen1_battle_add_unit(acr_gen1_battle *b, const acr_gen1_unit *u);
 /* Unit u plays kind `kind` (ACR_GEN1_KIND_*) of mission `slot`: sets its
  * brain and rule. */
 void acr_gen1_unit_set_kind(acr_gen1_battle *b, int u, int slot, int kind);
+/* Unit u plays our own enemy AI by its roster row (src_map / src_type):
+ * 1 when it does (0: no row, or unarmed: it keeps what it had). Our
+ * mission files call it for every unit unless the file says ai = "disc"
+ * (acr_gen1_unit_set_kind does, when the mission's spec has ours_ai). */
+int acr_gen1_unit_set_ours(acr_gen1_battle *b, int u);
+/* Unit u plays as an AC unit (its acu and a_* build numbers set): its AI
+ * starts afresh. Called again by acr_gen1_unit_set_kind (mission start,
+ * respawn), which leaves AC units to it. */
+void acr_gen1_unit_set_acu(acr_gen1_battle *b, int u);
 /* A mission's streak (m14's security system, 0x800A2564): one shot from
  * `from` (game axes, world units) straight at fighter `at` (the game: its
  * feet; ACR: half its height up, a stand-in for ACR's hit test),

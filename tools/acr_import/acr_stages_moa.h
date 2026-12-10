@@ -30,6 +30,19 @@ int acr_export_moa_stages(const char *unpacked_dir, const char *out_dir, uint32_
 int acr_export_pp_mission_stages(const char *pp_unpacked_dir, const char *moa_unpacked_dir, const char *out_dir,
                                  uint32_t *stages, char *err, size_t err_size);
 
+/* Armored Core's (AC1) mission maps (2026-12-08): FDAT 2m+1 (Phantasma's map layout) and
+ * RTIM m from <ac1>/unpacked, written as stages ACR_AC1_STAGE_BASE + m (101-160; slot 0,
+ * the garage test, is left out). Slots 16, 29 and 39 have no files on the disc; 50-59 are
+ * not missions; 60 is the second AC Battle map. Lit with Master of Arena's light sets.
+ * Not played as AC1 missions: they are maps for Armored-CoreR's own missions. */
+#define ACR_AC1_STAGE_BASE 100u
+#define ACR_AC1_STAGE_LAST_SLOT 60u
+static inline int acr_ac1_slot_has_map(unsigned m) {
+    return (m >= 1 && m <= 49 && m != 16 && m != 29 && m != 39) || m == 60;
+}
+int acr_export_ac1_mission_stages(const char *ac1_unpacked_dir, const char *moa_unpacked_dir, const char *out_dir,
+                                  uint32_t *stages, char *err, size_t err_size);
+
 /* Project Phantasma's fight stages 20-39 (2026-12-03; arena, VS and link
  * stages), from <pp>/unpacked alone: FDAT 5s+4 (no first chunk), RTIM s,
  * its own light sets (FDAT 200) and out-of-area boxes (its arena code,

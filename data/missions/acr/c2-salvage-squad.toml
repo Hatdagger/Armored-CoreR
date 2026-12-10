@@ -1,0 +1,75 @@
+# C2 Salvage Squad: Armored-CoreR's own mission (docs/missions/CUSTOM.md).
+# Owner, 2026-12-07: "Can we do 15 but make the tank already destroyed and
+# smoking. Player encounters a squad of 3 AC's and had to take all 3 of them
+# down" and "The guns themselves should still be present but darker and not
+# move", with the low-AP smoke and sparks where the guns are.
+#
+# Destroy Giant Tank's desert (map 15). The giant tank is already a wreck:
+# its seven guns stay on it, dark and dead, smoking and sparking. A squad of
+# three ACs guards the wreck, built from the owner's AI Battle card UTUROA
+# (STAR109, Raven Card Builder format 3; owner, 2026-12-07: "I want this to be
+# the base of 3 units who share the same paint scheme. no emblem required",
+# "arm weapon R and back weapon R should be filled and varied from one
+# another", names changed per pilot and AC but matching in theme).
+# Names: the pilots are Tahitian star names (the card's pilot is STAR109):
+# TAURUA (Venus), MATARII (the Pleiades), FETUURA (Antares); the AC names are
+# the owner's picks (2026-12-07): M45, Seven Sisters and Red Star F.
+
+id        = "C2"
+name      = "Salvage Squad"
+requester = "Murakumo Millennium"
+map       = 15
+reward    = 42000
+time      = "8:00"   # owner, 2026-12-08: "start all the missions with 8 minutes time"
+
+# Map 15's placements (MOA-15): 4-10 the tank's seven guns -> wrecks.
+layout    = "MOA-15"
+wrecked   = [4, 5, 6, 7, 8, 9, 10]
+
+# The card's build, in its own record order (core, head, arms, legs, hand,
+# blade, back L, back R, FCS, generator, options lo, options hi, booster):
+# XCA-00, HD-REDEYE, AN-101, LN-1001, no hand weapon, no blade, RZ-A0 radar,
+# nothing on the right back, COMDEX-C7, GPS-V6, no options, B-P350.
+squad_card  = [0, 3, 0, 0, 0, 255, 41, 255, 0, 1, 0, 0, 1]
+# The card's paint (one scheme on every section): base, optional, detail,
+# joint RGB, 0..64 as the garage sliders. No emblem.
+squad_paint = [5, 5, 10, 16, 14, 12, 6, 8, 22, 25, 40, 40]
+# ["AC", "PILOT", hand weapon, right back weapon, x, y, z, facing, "AI"]
+# (x, y down, z as ACR_PLAYER_AT and the mission watch log; facing 2048 =
+# toward your start in the south). Each fits the card's frame: at most 944
+# of the 1,024 load left and 354 of the 1,241 energy left. (No back cannon:
+# an AI kneeling with one out of range waits there and never fires.)
+squad = ["M45", "TAURUA", 2, 2, 0, 0, -500, 2048, "BALANCED"]        # WG-MGA1 machine gun, WM-S60/4 missiles
+squad = ["Seven Sisters", "MATARII", 2, 1, -2500, 0, -1500, 2048, "AGGRESSOR"]    # WG-MGA1 machine gun, WM-S40/2 missiles
+squad = ["Red Star F", "FETUURA", 2, 4, 2500, 0, -1500, 2048, "SNIPER"]         # WG-MGA1 machine gun, WM-MVG404 vertical missiles
+
+# Owner after playing (2026-12-07): "salvage squad is too strong. reduce
+# their health by half and damage to half. I couldn't defeat any of them."
+# Half their builds' AP and half their weapons' attack; on top of that, as in
+# every mission, you take half damage. (enemy_damage / enemy_impact are for
+# disc units only.)
+squad_ap     = 50
+squad_damage = 50
+
+# The desert has no edge walls (its floor runs 26,250 out each way). The
+# map's own mission area (its class 249 boxes, on the radar) fails you past
+# about 14,340 out (box 2; box 1, the yellow warning line, at about 11,500),
+# so the fence holds everyone just inside that red line: a wall, not a
+# failure (owner, 2026-12-08: the radar perimeter didn't match; it was 22,000).
+fence     = 14300
+fog       = [7000, 28000]   # desert haze: the open sand past the fence fades out
+dust      = true            # sand blowing over the ground
+music     = 39              # the disc's Destroy Giant Tank song (MOA-15 spec "music": 39, BGM02 channel 7; owner, 2026-12-08)
+
+# The intro (owner, 2026-12-07): "the 3 units ground boosting into the map in
+# a formation then switch to the player dropping in to the desert before
+# taking control". GRAPHICS > FIGHT INTRO off, or A, skips it.
+intro     = "squad"
+
+win       = "destroy all"
+
+pages = [
+  "A Raven squad hired by Chrome has\ncome to salvage the giant tank wreck\nin the desert. We want the wreck,\nnot Chrome.",
+  "Destroy @1all three ACs@0. The tank is\nalready dead: its guns won't fire.",
+  "Theater of operations: \n  Desert, giant tank wreck\nEnemy forces:\n  AC x3\nObjective: Destroy all ACs\nTime limit: 8:00",
+]

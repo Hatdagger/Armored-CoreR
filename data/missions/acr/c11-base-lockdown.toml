@@ -1,0 +1,37 @@
+# C11 Base Lockdown: Armored-CoreR's own mission (docs/missions/CUSTOM.md).
+# Owner, 2026-12-08: missions on maps 04-07, 13, 50, 51, 54, 62, 65. Project
+# Phantasma map 62 (Disrupt Military Units's grassland, an H-shaped base and
+# a pad). Master of Arena's Eliminate Fugitive security MTs (map 0) stand
+# where PP's mission has its units, on the ground: its MTs and big units
+# (7, 12-16) and four of its flyers' spots (4-6, 8). Sixteen were too many:
+# headless, standing still, they took 6,800 AP in 40 s. Ten were too many once
+# adds stood on the right side of the map (2026-12-08): the two nearest the
+# drop are gone.
+
+id        = "C11"
+name      = "Base Lockdown"
+requester = "Chrome"
+map       = 62
+reward    = 26000
+time      = "8:00"
+layout    = "none"
+fence     = 25500
+add_from  = 0
+add = [6, 4569, 0, 1152, 3036]
+add = [6, 128, 0, 10852, 2242]
+add = [6, 8570, 0, 10500, 2614]
+add = [6, -841, 0, 20459, 2118]
+add = [6, -20467, 0, 7659, 1269]
+add = [6, 11328, 0, 0, 3106]
+add = [6, 2009, 0, 4940, 2614]
+add = [6, 9726, 0, 12912, 2574]
+
+enemy_damage = 50
+enemy_impact = 50
+win       = "destroy all"
+
+pages = [
+  "Murakumo has locked down the base on\nthe grassland with security MTs.\nWe want it open again.",
+  "Destroy @1all eight MTs@0 around the\nbase and the pad. They are light\nbut many, and they come at you\nquickly. Finish within @1eight minutes@0.",
+  "Theater of operations: \n  Grassland base\nEnemy forces:\n  Security MT x8\nObjective: Destroy all\nTime limit: 8:00",
+]

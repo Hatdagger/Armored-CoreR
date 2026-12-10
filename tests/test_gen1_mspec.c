@@ -9,7 +9,11 @@
 
 #include "acr_gen1_battle.h"
 #include "acr_gen1_mspec.h"
+#include "acr_gen1_custom.h"
+#include "acr_gen1_ai.h"
+#include "acr_gen1_fit.h"
 #include "acr_gen1_stage.h"
+#include "acr_gen1_roster.h"
 
 static int failures;
 #define EXPECT(c) do { if (!(c)) { printf("FAIL %s:%d %s\n", __FILE__, __LINE__, #c); ++failures; } } while (0)
@@ -995,9 +999,11 @@ static void test_m18(void) {
  * (they stay, solid), and the hover craft (type 1). A made-up map: one
  * crater piece (5) and one prop (184), both 0 HP as on the disc. */
 static const char k_m4_gim[] =
-    "breakable 5 5 0 0 0 7500 125 0 0 0 0 -125 0 0 0\n"
-    "breakable 184 184 1300 -100 -1400 200 100 0 0 0 0 -200 0 0 0\n";
-static const char k_m4_pts[] = "section 0 0 -30000 -30000 -30000 30000 30000 30000 0 0 0 0\n";
+    "breakable 5 5 0 0 0 7500 125 0 0 0 0 -125 0 0 0 146\n"           /* its wreck: area 146 (2026-12-07 imports) */
+    "breakable 184 184 1300 -100 -1400 200 100 0 0 0 0 -200 0 0 0 -1\n";
+static const char k_m4_pts[] = "section 0 0 -30000 -30000 -30000 30000 30000 30000 0 0 0 0\n"
+                               "point 5 4 253 49152 0 0 0 0 -3000 0 0 0 0 0 0 0 0 0 0 0 0 0 0\n"
+                               "point 6 4 253 49152 0 0 6000 -20000 22000 0 0 0 0 0 0 0 0 0 0 0 0 0 0\n";
 static void m4_setup(void) {
     solo(0, -8000);
     EXPECT(acr_gen1_sections_parse(k_m4_pts, &secs) == 1);
@@ -1013,24 +1019,41 @@ static void test_m4(void) {
     EXPECT(acr_gen1_mspec_kind(&spec, 1, NULL) == ACR_GEN1_KIND_HOVER);
     EXPECT(acr_gen1_mspec_kind(&spec, 2, NULL) == ACR_GEN1_KIND_ENEMY_AC);
 
-    /* The intro: film 0 skipped (lines 3 and 5), the crater piece broken
-     * at once and left where it is; the prop untouched. The fade from
-     * black the tick after, line 6 at 120. */
+    /* The intro (2026-12-07): film 0's lines 3 and 5; its meteorite played:
+     * it comes down point 6 -> point 5 at 128 a tick for 200 ticks with the
+     * fight held, then the white fade (32), then the crater: the piece
+     * swapped for its wreck area (no more hits), the prop untouched, the fade
+     * back from white (18); line 6 120 passes after the crater. */
     m4_setup();
     for (int r = 5; r <= 9; ++r) { rec(r)->brain = ACR_GEN1_BRAIN_NONE; rec(r)->attack = 0; }   /* the flow only */
     EXPECT(!rec(4)->active);
-    step(1);
     const int c5 = acr_gen1_breakable_find(&b.gim, 5), p184 = acr_gen1_breakable_find(&b.gim, 184);
     EXPECT(c5 >= 0 && p184 >= 0);
-    EXPECT(b.gim.breakable[c5].hp == 0 && b.gim.breakable[c5].stays && b.gim.breakable[c5].offset[1] == 0);
-    EXPECT(b.gim.breakable[p184].hp > 0);
+    EXPECT(b.gim.breakable[c5].has_wreck && b.gim.breakable[c5].wreck_area == 146 && b.gim.breakable[c5].wreck_offset[1] == 30000);
+    EXPECT(!b.gim.breakable[p184].has_wreck);
+    step(1);
     EXPECT(said(3) && said(5));
+    {
+        float at[3], dir[3];
+        int slot = 0;
+        EXPECT(acr_gen1_mspec_fall(&b, 0.0f, at, &slot, dir) && slot == 72);
+        EXPECT(at[2] > 15000 && at[1] < -10000 && dir[1] > 0 && dir[2] < 0);   /* high, far, coming down toward point 5 */
+    }
+    while (b.mission.run.tick < 200) {
+        EXPECT(acr_gen1_mspec_frozen(&b) && b.gim.breakable[c5].hp > 0);
+        step(1);
+    }
+    step(1);
+    { float at[3], dir[3]; int slot; EXPECT(!acr_gen1_mspec_fall(&b, 0.0f, at, &slot, dir)); }   /* landed */
+    EXPECT(saw_out(ACR_MSO_FADE_WHITE, 32) && b.gim.breakable[c5].hp > 0);
+    while (b.mission.run.tick < 233) step(1);
+    EXPECT(b.gim.breakable[c5].hp == 0 && b.gim.breakable[c5].offset[1] == 30000 && b.gim.breakable[c5].wreck_offset[1] == 0);
+    EXPECT(b.gim.breakable[p184].hp > 0);
+    EXPECT(saw_out(ACR_MSO_FADE_FROM_WHITE, 18));
     { const int32_t at[3] = { 0, -60, 0 }; EXPECT(!acr_gen1_gimmicks_hit(&b.gim, at, 0, 50)); }   /* no more hits */
+    while (b.mission.run.tick < 233 + 119) { step(1); EXPECT(!said(6)); }
     step(1);
-    EXPECT(saw_out(ACR_MSO_FADE_IN, 18));
-    while (b.mission.run.tick < 120) { step(1); EXPECT(!said(6)); }
-    step(1);
-    EXPECT(said(6));
+    EXPECT(said(6) && !acr_gen1_mspec_frozen(&b));
     { const int32_t at[3] = { 1300, -150, -1400 }; EXPECT(acr_gen1_gimmicks_hit(&b.gim, at, 0, 1)); }   /* any hit */
     EXPECT(b.gim.breakable[p184].hp == 0 && b.gim.breakable[p184].offset[1] == 30000);
 
@@ -1047,6 +1070,9 @@ static void test_m4(void) {
     EXPECT(said(94) && !rec(4)->active);
     for (int t = 0; t < 4000 && !rec(4)->active; ++t) { EXPECT(said(94)); step(1); }
     EXPECT(rec(4)->active && said(7) && !said(94));
+    /* where film 1 keys him: (-8,000, 0, 4,000), facing 0x800, inside the
+     * combat area (his placement, x -13,000, is outside it) */
+    EXPECT(rec(4)->x == ACR_GX(-8000) * 64 && rec(4)->z == 4000 * 64 && rec(4)->yaw == (uint16_t)ACR_FYAW(2048));
     const uint32_t made = b.mission.run.tick;
     while (b.mission.run.tick < made + 18) { step(1); EXPECT(!said(8)); }
     step(1);
@@ -1274,7 +1300,7 @@ int main(void) {
     acr_gen1_motion_from_stats(&def.stats, &def.motion);
 
     /* ---- every built-in spec reads; the checker's list of what isn't played ---- */
-    EXPECT(acr_gen1_mspec_builtin_count() == 20);
+    EXPECT(acr_gen1_mspec_builtin_count() == 20 + acr_gen1_custom_count());   /* + our own mission files */
     int full = 0;
     for (int i = 0; i < 20; ++i) {
         EXPECT(load(i));
@@ -2263,6 +2289,303 @@ int main(void) {
     test_m4();
     test_m17();
     test_m9();
+
+    /* ---- Our own missions (acr_gen1_custom.h): a file read, its spec made from a disc layout ---- */
+    {
+        static acr_gen1_custom c;
+        char err[128];
+        static const char k_file[] =
+            "# a test mission\nid = \"C9\"\nname = \"Test Raid\"\nrequester = \"Someone\"\nmap = 8\n"
+            "reward = 1000\ntime = \"0:10\"\nlayout = \"MOA-08\"\nremove = [4, 2]\n"
+            "win = \"destroy targets\"\ntargets = [5, 6]\nenemy_damage = 50\npages = [\n  \"One\\ntwo\",\n  \"Three\",\n]\n";
+        EXPECT(acr_gen1_custom_parse(k_file, sizeof k_file - 1, &c, err, sizeof err));
+        EXPECT(!strcmp(c.id, "C9") && c.map == 8 && c.reward == 1000 && c.time_ticks == 10 * 22);
+        EXPECT(c.leave_out == ((uint64_t)1 << 4));            /* 2 is below the enemies' 4: ignored */
+        EXPECT(c.win == ACR_GEN1_CUSTOM_WIN_TARGETS && c.targets == 2 && c.target[1] == 6);
+        EXPECT(c.pages == 2 && !strcmp(c.page[0], "One\ntwo"));
+        /* Files that can't be flown say why. */
+        EXPECT(!acr_gen1_custom_parse("id = \"X\"\nname = \"X\"\nmap = 30\nwin = \"destroy all\"\n", strlen("id = \"X\"\nname = \"X\"\nmap = 30\nwin = \"destroy all\"\n"), &c, err, sizeof err));
+        EXPECT(!acr_gen1_custom_parse("id = \"X\"\nname = \"X\"\nmap = 8\n", strlen("id = \"X\"\nname = \"X\"\nmap = 8\n"), &c, err, sizeof err) && strstr(err, "no win"));
+        EXPECT(!acr_gen1_custom_parse("id = \"X\"\nname = \"X\"\nmap = 8\nlayout = \"MOA-09\"\nwin = \"destroy all\"\n", strlen("id = \"X\"\nname = \"X\"\nmap = 8\nlayout = \"MOA-09\"\nwin = \"destroy all\"\n"), &c, err, sizeof err));
+        /* Its spec: map 8's unit kinds, its own two events, Evil Kiss left out. */
+        EXPECT(acr_gen1_custom_parse(k_file, sizeof k_file - 1, &c, err, sizeof err));
+        EXPECT(acr_gen1_custom_builtin_spec(&c, &spec, err, sizeof err));
+        EXPECT(spec.slot == 8 && spec.full && spec.events == 2 && spec.leave_out == ((uint64_t)1 << 4));
+        EXPECT(acr_gen1_mspec_kind(&spec, 2, NULL) == ACR_GEN1_KIND_TURRET_B);
+        EXPECT(!strcmp(spec.name, "Test Raid"));
+        EXPECT(spec.foe_damage == 50 && spec.foe_impact == 100);   /* toned down; impact left as the disc's */
+        /* Won when both targets are down (the clock stopped), not before. */
+        solo(0, 0);
+        add(5, 2, 20000, 0, 20000, 800, 0, 1, 0);
+        add(6, 2, -20000, 0, 20000, 800, 0, 1, 0);
+        add(7, 2, 0, 0, 30000, 800, 0, 1, 0);
+        acr_gen1_mission_start_spec(&b, 8, &spec, NULL);
+        while (b.mission.run.control_at < 0) step(1);
+        step(2);
+        EXPECT(b.mission.clock > 0);
+        kill(5);
+        step(5);
+        EXPECT(!b.mission.end_ticks);
+        kill(6);
+        step(2);
+        EXPECT(b.mission.end_ticks && !(b.mission.flags & ACR_GEN1_MISSION_FAIL) && b.mission.clock == 0);
+        for (int t = 0; t < 100; ++t) acr_gen1_mission_tick(&b);
+        EXPECT(b.mission.result == ACR_GEN1_MISSION_DONE);
+        /* Failed when the clock runs out first. */
+        solo(0, 0);
+        add(5, 2, 20000, 0, 20000, 800, 0, 1, 0);
+        add(6, 2, -20000, 0, 20000, 800, 0, 1, 0);
+        acr_gen1_mission_start_spec(&b, 8, &spec, NULL);
+        for (int t = 0; t < 400 && !b.mission.end_ticks; ++t) step(1);
+        EXPECT(b.mission.end_ticks && (b.mission.flags & ACR_GEN1_MISSION_FAIL));
+        /* "destroy all": every placement made (and not left out) down. */
+        static const char k_all[] = "id = \"C8\"\nname = \"All\"\nmap = 8\nwin = \"destroy all\"\n";
+        EXPECT(acr_gen1_custom_parse(k_all, sizeof k_all - 1, &c, err, sizeof err) && !c.time_ticks);
+        EXPECT(acr_gen1_custom_builtin_spec(&c, &spec, err, sizeof err) && spec.events == 1);
+        solo(0, 0);
+        add(5, 2, 20000, 0, 20000, 800, 0, 1, 0);
+        add(6, 2, -20000, 0, 20000, 800, 0, 1, 0);
+        acr_gen1_mission_start_spec(&b, 8, &spec, NULL);
+        step(60);
+        kill(5);
+        step(5);
+        EXPECT(!b.mission.end_ticks);
+        kill(6);
+        step(2);
+        EXPECT(b.mission.end_ticks && !(b.mission.flags & ACR_GEN1_MISSION_FAIL));
+        /* The fence holds the player's AC too: started past it, it is put on the edge. */
+        solo(0, 30000);
+        spec.fence = 9000;
+        acr_gen1_mission_start_spec(&b, 8, &spec, NULL);
+        step(3);
+        EXPECT(b.f[0].ac.z == 9000 * 64 && b.f[0].ac.sz <= 9000 * 64);
+        /* ... and an AC fallen 16,000 below the map (map 133's roads, nothing
+         * under them) is lost: its AP goes to 0, so the mission fails. */
+        EXPECT(b.f[0].ap > 0);
+        b.f[0].ac.y = b.f[0].ac.py = b.f[0].ac.sy = 17000 * 64;
+        step(1);
+        EXPECT(b.f[0].ap == 0);
+        spec.fence = 0;
+        /* A squad AC (an enemy fighter, team 1) keeps "destroy all" open until it is down. */
+        solo(0, 0);
+        add(5, 2, 20000, 0, 20000, 800, 0, 1, 0);
+        b.count = 2;
+        b.f[1] = b.f[0];
+        acr_gen1_ac_spawn(&b.f[1].ac, &def, ACR_GX(-20000) * 64, 20000 * 64, 2048);
+        b.f[1].team = 1;
+        acr_gen1_mission_start_spec(&b, 8, &spec, NULL);
+        step(60);
+        kill(5);
+        step(5);
+        EXPECT(!b.mission.end_ticks);
+        b.f[1].ap = 0;
+        step(2);
+        EXPECT(b.mission.end_ticks && !(b.mission.flags & ACR_GEN1_MISSION_FAIL));
+        /* Every built-in mission file reads and makes a spec; C1 is Warehouse Raid. */
+        for (int i = 0; i < acr_gen1_custom_count(); ++i) {
+            EXPECT(acr_gen1_custom_get(i, &c));
+            EXPECT(acr_gen1_custom_builtin_spec(&c, &spec, err, sizeof err));
+        }
+        EXPECT(acr_gen1_custom_find("C1", &c) && c.map == 8 && c.targets == 6 && (c.leave_out >> 4 & 1));
+        /* Listed by number (C2 before C10), C1..C26 (owner, 2026-12-08: maps 4-7, 13, 15 (C26),
+         * Project Phantasma's 50, 51, 54, 62, 65 and the open AC1 maps C13-C25), less C8
+         * Trench Run (dropped 2026-12-09: its base's shield door never opens), then C27-C33
+         * on Armored-CoreR's own maps 170-176 (2026-12-09, docs/maps/KITBASH.md) and C34
+         * Squad Rematch (2026-12-10: AC units). Less C17 Gas Plant and C21 Highway Patrol
+         * (owner's play-test, 2026-12-10: dropped). */
+        EXPECT(acr_gen1_custom_count() == 31);
+        EXPECT(acr_gen1_custom_find("C33", &c) && c.map == 176 && c.adds == 11);
+        for (int i = 0, n = 0; i < acr_gen1_custom_count(); ++i) {
+            char want[16];
+            do ++n; while (n == 8 || n == 17 || n == 21);
+            snprintf(want, sizeof want, "C%d", n);
+            EXPECT(acr_gen1_custom_get(i, &c) && !strcmp(c.id, want));
+            EXPECT(c.time_ticks == 8 * 60 * 22);   /* owner, 2026-12-08: every mission 8:00 */
+        }
+        EXPECT(!acr_gen1_custom_find("C8", &c) && !acr_gen1_custom_find("C17", &c) && !acr_gen1_custom_find("C21", &c));
+        /* 2026-12-09 keys: waves, allies, what you defend, pay per kill, own start, drop. */
+        static const char k_waves[] =
+            "id = \"C90\"\nname = \"Waves\"\nmap = 8\nwin = \"destroy all\"\nkill_pay = 1500\n"
+            "allies = [9]\ndefend = [9]\nwave = [6]\nwave = [7]\nstart_at = [100, -200, 300, 1024]\nintro = \"drop\"\n";
+        EXPECT(acr_gen1_custom_parse(k_waves, sizeof k_waves - 1, &c, err, sizeof err));
+        EXPECT(c.kill_pay == 1500 && c.waves == 2 && c.drop_intro && c.start_on && c.start_at[2] == 300 && c.start_at[3] == 1024);
+        EXPECT(acr_gen1_custom_builtin_spec(&c, &spec, err, sizeof err));
+        EXPECT(spec.ours && (spec.allies >> 9 & 1) && (spec.later >> 6 & 1) && (spec.later >> 7 & 1) && !(spec.later >> 5 & 1));
+        solo(0, 0);
+        add(5, 2, 20000, 0, 20000, 800, 0, 1, 0);
+        add(6, 2, -20000, 0, 20000, 800, 0, 1, 0);
+        add(7, 2, 0, 0, 30000, 800, 0, 1, 0);
+        add(9, 2, 0, 0, 5000, 800, 0, 1, 0);
+        acr_gen1_mission_start_spec(&b, 8, &spec, NULL);
+        while (b.mission.run.control_at < 0) step(1);
+        step(60);
+        EXPECT(rec(9)->team == 0 && rec(6)->wait == ACR_GEN1_WAIT_HIDDEN && rec(7)->wait == ACR_GEN1_WAIT_HIDDEN);
+        kill(5);
+        step(3);
+        EXPECT(rec(6)->wait != ACR_GEN1_WAIT_HIDDEN && rec(7)->wait == ACR_GEN1_WAIT_HIDDEN);   /* wave 1 in, wave 2 held */
+        kill(6);
+        step(3);
+        EXPECT(rec(7)->wait != ACR_GEN1_WAIT_HIDDEN && !b.mission.end_ticks);
+        kill(7);
+        step(2);
+        EXPECT(b.mission.end_ticks && !(b.mission.flags & ACR_GEN1_MISSION_FAIL));   /* the ally doesn't hold the win back */
+        /* ... and losing what you defend fails it. */
+        solo(0, 0);
+        add(5, 2, 20000, 0, 20000, 800, 0, 1, 0);
+        add(9, 2, 0, 0, 5000, 800, 0, 1, 0);
+        acr_gen1_mission_start_spec(&b, 8, &spec, NULL);
+        while (b.mission.run.control_at < 0) step(1);
+        step(5);
+        kill(9);
+        step(2);
+        EXPECT(b.mission.end_ticks && (b.mission.flags & ACR_GEN1_MISSION_FAIL));
+        /* Kills: a unit's last hit decides who downed it; only fighters of that side count. */
+        rec(5)->down = 1; rec(5)->hit_by = 0;
+        EXPECT(acr_gen1_battle_fighter_kills(&b, 0) == 1);
+        rec(5)->hit_by = ACR_GEN1_UNIT(1);
+        EXPECT(acr_gen1_battle_fighter_kills(&b, 0) == 0);
+        /* C3: the crater broken from the start, two gunships at a time; C5: the redesign. */
+        EXPECT(acr_gen1_custom_find("C3", &c) && c.break_secs == 7 && c.keep_secs == 1 && c.waves == 2);
+        EXPECT(acr_gen1_custom_find("C5", &c) && c.kill_pay == 2000 && c.waves == 3 && (c.defend >> 59 & 1) &&
+               (c.allies >> 4 & 1) && c.add_from == 16 && c.add_from2 == 5);
+        EXPECT(acr_gen1_custom_builtin_spec(&c, &spec, err, sizeof err) && acr_gen1_mspec_kind(&spec, 122, NULL) == ACR_GEN1_KIND_TURRET_SINGLE);
+        EXPECT(acr_gen1_custom_find("C4", &c) && c.drop_intro && c.start_on);
+        /* Every mission file leaves the layout's late units (reinforcements) to wait
+         * for their section: the script that makes them is dropped. */
+        EXPECT(acr_gen1_custom_find("C7", &c) && acr_gen1_custom_builtin_spec(&c, &spec, err, sizeof err) && spec.no_late);
+        /* A Project Phantasma map: no layout, every own placement left out, the
+         * enemies borrowed (C11: eight of map 0's security MTs on map 62). */
+        EXPECT(acr_gen1_custom_find("C11", &c) && c.map == 62 && !strcmp(c.layout, "none") && c.add_from == 0 && c.adds == 8);
+        EXPECT(acr_gen1_custom_builtin_spec(&c, &spec, err, sizeof err) && spec.leave_out == ~0ull && spec.slot == 62);
+        /* 2026-12-10: capture (C20 Crash Site): the win also needs the player near the spot. */
+        EXPECT(acr_gen1_custom_find("C20", &c) && !strcmp(c.name, "Crash Site") && c.capture_on && c.capture[2] == 1800);
+        EXPECT(acr_gen1_custom_builtin_spec(&c, &spec, err, sizeof err));
+        {
+            static const char k_bad[] = "id = \"C91\"\nname = \"Bad\"\nmap = 8\nwin = \"destroy all\"\ncapture = [0, 0]\n";
+            EXPECT(!acr_gen1_custom_parse(k_bad, sizeof k_bad - 1, &c, err, sizeof err) && strstr(err, "capture"));
+        }
+        /* C26 Tank Breaker (2026-12-08): MOA-15's guns, picking targets at twice the range. */
+        EXPECT(acr_gen1_custom_find("C26", &c) && c.map == 15 && c.enemy_reach == 200 && c.enemy_damage == 50);
+        EXPECT(acr_gen1_custom_builtin_spec(&c, &spec, err, sizeof err) && spec.foe_reach == 200 && spec.slot == 15);
+        EXPECT(acr_gen1_custom_find("C1", &c) && c.enemy_reach == 100);
+        /* An AC1 map (C22: map 134's bridges). */
+        EXPECT(acr_gen1_custom_find("C22", &c) && c.map == 134 && !strcmp(c.layout, "none"));
+        EXPECT(acr_gen1_custom_builtin_spec(&c, &spec, err, sizeof err) && spec.leave_out == ~0ull && spec.slot == 134);
+        {
+            static const char k_ppl[] = "id = \"C6\"\nname = \"Bad\"\nmap = 62\nlayout = \"MOA-02\"\nwin = \"destroy all\"\n";
+            EXPECT(!acr_gen1_custom_parse(k_ppl, sizeof k_ppl - 1, &c, err, sizeof err) && strstr(err, "layout"));
+            static const char k_ppe[] = "id = \"C6\"\nname = \"Bad\"\nmap = 62\nwin = \"destroy all\"\n";
+            EXPECT(!acr_gen1_custom_parse(k_ppe, sizeof k_ppe - 1, &c, err, sizeof err) && strstr(err, "enemies"));
+            static const char k_map[] = "id = \"C6\"\nname = \"Bad\"\nmap = 30\nwin = \"destroy all\"\n";
+            EXPECT(!acr_gen1_custom_parse(k_map, sizeof k_map - 1, &c, err, sizeof err) && strstr(err, "map"));
+            /* Armored Core's (AC1) maps (stages 101-160, 2026-12-08) take mission files as PP's
+             * do; slots without files (116) and the garage test (100) don't. Since the AC1
+             * missions (C13-C25) they are mission maps for the fight too (units, spec). */
+            EXPECT(acr_gen1_mission_own_map_ok(108) && acr_gen1_mission_own_map_ok(160) && acr_gen1_mission_map_ok(108));
+            EXPECT(acr_gen1_mission_has_script(133) && !acr_gen1_mission_map_ok(116));
+            EXPECT(!acr_gen1_mission_own_map_ok(116) && !acr_gen1_mission_own_map_ok(100) && !acr_gen1_mission_own_map_ok(150));
+        }
+        /* C2 Salvage Squad: map 15's tank guns wrecked (left out, drawn dark and
+         * smoking), the fence, and a squad of three ACs from the owner's UTUROA
+         * card: its build in our slots, each with its own hand and right back
+         * weapon, the card's paint, no units of its own. */
+        EXPECT(acr_gen1_custom_find("C2", &c) && c.map == 15 && c.win == ACR_GEN1_CUSTOM_WIN_ALL);
+        EXPECT(c.wrecked == 0x7F0ull && c.adds == 0 && c.fence == 14300 && c.squad == 3);
+        EXPECT(acr_gen1_custom_builtin_spec(&c, &spec, err, sizeof err));
+        EXPECT(spec.wrecked == 0x7F0ull && (spec.leave_out & 0x7F0ull) == 0x7F0ull && spec.fence == 14300);
+        {
+            static acr_gen1_mission_info mi;
+            acr_gen1_custom_info(&c, &mi);
+            EXPECT(mi.squad == 3 && !strcmp(mi.squad_ac[0], "M45") && !strcmp(mi.squad_ac[1], "Seven Sisters") && !strcmp(mi.squad_pilot[2], "FETUURA"));
+            for (int k = 0; k < 3; ++k) {
+                const uint8_t *p = mi.squad_parts[k];
+                EXPECT(p[ACR_GEN1_SLOT_CORE] == 0 && p[ACR_GEN1_SLOT_HEAD] == 3 && p[ACR_GEN1_SLOT_ARMS] == 0 &&
+                       p[ACR_GEN1_SLOT_LEGS] == 0 && p[ACR_GEN1_SLOT_BACK_L] == 41 && p[ACR_GEN1_SLOT_BLADE] == 255 &&
+                       p[ACR_GEN1_SLOT_FCS] == 0 && p[ACR_GEN1_SLOT_GENERATOR] == 1 && p[ACR_GEN1_SLOT_BOOSTER] == 1);
+                EXPECT(p[ACR_GEN1_SLOT_HAND] == 2 && p[ACR_GEN1_SLOT_BACK_R] != 255);   /* all WG-MGA1 (owner) */
+                for (int j = 0; j < k; ++j)
+                    EXPECT(mi.squad_parts[j][ACR_GEN1_SLOT_BACK_R] != p[ACR_GEN1_SLOT_BACK_R]);
+            }
+            EXPECT(mi.squad_colours[0][2] == 10 && mi.squad_colours[3][0] == 25 && mi.squad_ai[1] == ACR_GEN1_AI_AGGRESSOR);
+            EXPECT(mi.squad_ap_pct == 50 && mi.squad_damage_pct == 50);
+            EXPECT(mi.squad_intro == 1 && mi.dust == 1 && mi.fog_start == 7000 && mi.fog_end == 28000);
+            EXPECT(mi.music == 39);   /* the giant tank mission's song (owner, 2026-12-08) */
+        }
+        {   /* intro, fog: only the known word, start < end */
+            static const char k_intro[] = "id = \"C6\"\nname = \"Bad\"\nmap = 15\nintro = \"flyby\"\nwin = \"destroy all\"\n";
+            EXPECT(!acr_gen1_custom_parse(k_intro, sizeof k_intro - 1, &c, err, sizeof err));
+            static const char k_fog[] = "id = \"C6\"\nname = \"Bad\"\nmap = 15\nfog = [9000, 4000]\nwin = \"destroy all\"\n";
+            EXPECT(!acr_gen1_custom_parse(k_fog, sizeof k_fog - 1, &c, err, sizeof err) && strstr(err, "fog"));
+            static const char k_mus[] = "id = \"C6\"\nname = \"Bad\"\nmap = 15\nmusic = 64\nwin = \"destroy all\"\n";
+            EXPECT(!acr_gen1_custom_parse(k_mus, sizeof k_mus - 1, &c, err, sizeof err) && strstr(err, "music"));
+            static const char k_none[] = "id = \"C6\"\nname = \"Quiet\"\nmap = 15\nwin = \"destroy all\"\n";
+            EXPECT(acr_gen1_custom_parse(k_none, sizeof k_none - 1, &c, err, sizeof err) && c.music == -1);
+        }
+        /* A squad line that can't be read is refused. */
+        static const char k_bad[] = "id = \"C6\"\nname = \"Bad\"\nmap = 15\nsquad_card = [0, 3, 0, 0, 0, 255, 41, 255, 0, 1, 0, 0, 1]\n"
+                                    "squad = [\"A\", \"B\", 1, 2, 0, 0, 0, 0, \"NOBODY\"]\nwin = \"destroy all\"\n";
+        EXPECT(!acr_gen1_custom_parse(k_bad, sizeof k_bad - 1, &c, err, sizeof err));
+        static const char k_nocard[] = "id = \"C6\"\nname = \"Bad\"\nmap = 15\n"
+                                       "squad = [\"A\", \"B\", 1, 2, 0, 0, 0, 0, \"SNIPER\"]\nwin = \"destroy all\"\n";
+        EXPECT(!acr_gen1_custom_parse(k_nocard, sizeof k_nocard - 1, &c, err, sizeof err) && strstr(err, "squad_card"));
+        /* add / wrecked / fence read from a file. */
+        static const char k_add[] =
+            "id = \"C7\"\nname = \"Add\"\nmap = 15\nlayout = \"MOA-15\"\nwrecked = [4, 5]\nadd_from = 18\n"
+            "add = [4, -2500, 0, -1500, 2048]\nfence = 9000\nwin = \"destroy all\"\n";
+        EXPECT(acr_gen1_custom_parse(k_add, sizeof k_add - 1, &c, err, sizeof err));
+        EXPECT(c.adds == 1 && c.add[0].record == 4 && c.add[0].x == -2500 && c.add[0].z == -1500 && c.add[0].facing == 2048);
+        EXPECT(c.wrecked == 0x30ull && c.fence == 9000);
+        /* AC units (2026-12-10): C34 Squad Rematch is C2's squad as `ac_unit`
+         * lines, placements 50-52, one group with three tactics. */
+        EXPECT(acr_gen1_custom_find("C34", &c) && c.map == 4 && c.acus == 3 && c.adds == 3 && c.squad == 0);
+        EXPECT(c.add[1].src == ACR_GEN1_CUSTOM_ADD_ACU && c.add[1].umap == 1 && c.add[1].x == -2500);
+        EXPECT(!strcmp(c.acu[1].ac, "Seven Sisters") && c.acu[1].tactic == ACR_GEN1_ACU_RUSH && c.acu[1].group == 1);
+        EXPECT(c.acu[2].tactic == ACR_GEN1_ACU_COVER && c.acu[0].tactic == ACR_GEN1_ACU_BALANCED);
+        EXPECT(acr_gen1_custom_builtin_spec(&c, &spec, err, sizeof err));
+        {
+            uint8_t p[ACR_GEN1_SLOT_COUNT];
+            acr_gen1_custom_acu_parts(&c, 2, p);
+            EXPECT(p[ACR_GEN1_SLOT_HEAD] == 3 && p[ACR_GEN1_SLOT_BACK_L] == 41 && p[ACR_GEN1_SLOT_HAND] == 2 && p[ACR_GEN1_SLOT_BACK_R] == 4);
+        }
+        {
+            static const char k_tac[] = "id = \"C6\"\nname = \"Bad\"\nmap = 15\nsquad_card = [0, 3, 0, 0, 0, 255, 41, 255, 0, 1, 0, 0, 1]\n"
+                                        "ac_unit = [\"A\", \"B\", 2, 2, 0, 0, 0, 0, \"CHARGE\", 1]\nwin = \"destroy all\"\n";
+            EXPECT(!acr_gen1_custom_parse(k_tac, sizeof k_tac - 1, &c, err, sizeof err) && strstr(err, "tactic"));
+            static const char k_nc[] = "id = \"C6\"\nname = \"Bad\"\nmap = 15\n"
+                                       "ac_unit = [\"A\", \"B\", 2, 2, 0, 0, 0, 0, \"RUSH\", 1]\nwin = \"destroy all\"\n";
+            EXPECT(!acr_gen1_custom_parse(k_nc, sizeof k_nc - 1, &c, err, sizeof err) && strstr(err, "squad_card"));
+        }
+        {   /* In the fight: a rusher closes in and fires; its group mate takes the
+             * leader's target; a mission start or respawn keeps them AC units. */
+            EXPECT(acr_gen1_custom_find("C34", &c) && acr_gen1_custom_builtin_spec(&c, &spec, err, sizeof err));
+            solo(0, -8000);
+            for (int k = 0; k < 2; ++k) {
+                const int ui = add(50 + k, ACR_GEN1_CUSTOM_UNIT_TYPE, k ? 2500 : 0, 0, 0, 15000, 0, 0, 0);
+                acr_gen1_unit *u = &b.unit[ui];
+                u->acu = (uint8_t)(1 + k);
+                u->a_tactic = k ? ACR_GEN1_ACU_RUSH : ACR_GEN1_ACU_BALANCED;
+                u->a_group = 1;
+                u->a_hand = ACR_GEN1_OWPN_MG;
+                u->a_hand_attack = 40;
+                u->a_back = ACR_GEN1_OWPN_MISSILE;
+                u->a_back_attack = 400;
+                u->a_walk = 34;
+                u->a_boost = 75;
+                u->yaw = 2048;
+                acr_gen1_unit_set_acu(&b, ui);
+            }
+            acr_gen1_mission_start_spec(&b, 4, &spec, NULL);
+            EXPECT(rec(50)->acu == 1 && rec(51)->brain == ACR_GEN1_BRAIN_OURS && rec(51)->a_tactic == ACR_GEN1_ACU_RUSH);
+            while (b.mission.run.control_at < 0) step(1);
+            const int32_t ap0 = b.f[0].ap;
+            step(22 * 20);
+            const acr_gen1_unit *r = rec(51);
+            const int64_t dx = (r->x - b.f[0].ac.x) / 64, dz = (r->z - b.f[0].ac.z) / 64;
+            EXPECT(dx * dx + dz * dz < 2600ll * 2600ll);              /* the rusher came in close (from 8,400) */
+            EXPECT(b.f[0].ap < ap0);                                    /* and hit */
+            EXPECT(rec(51)->target == rec(50)->target && rec(50)->target == 0);   /* the group's target */
+        }
+    }
 
     if (failures) { printf("%d failure(s)\n", failures); return 1; }
     printf("gen1 mspec: all passed\n");

@@ -1,0 +1,72 @@
+# C5 Seabed Sweep: Armored-CoreR's own mission (docs/missions/CUSTOM.md).
+# Owner, 2026-12-08: missions on maps 04-07, 13 and five PP maps. Made-up
+# scenario on Assist Marine Lab's sea floor (map 6): the lab platform under
+# attack.
+#
+# Redesigned 2026-12-09 (owner's play-test: "mission is far too easy and
+# simple. maybe have a defense target and a designated assistant. earnings
+# are based on how many kills player makes making it a little competitive.
+# start with the initial MT units and then 2 reinforcement waves and an
+# enemy AC after waves"):
+# - defend the lab's last gun (a map 5 turret, idle: its loader is jammed);
+#   the mission fails if it is destroyed;
+# - Barrel, the disc's own ally on this map (MOA-06 placement 4), fights on
+#   your side;
+# - the five MTs, then four MTs, then four more, then an enemy AC (one of
+#   map 16's AC-bodied intruders), each wave once the field is clear;
+# - pay: a small reward plus 2,000 C for every enemy you down yourself
+#   (Barrel's kills pay nothing).
+
+id        = "C5"
+name      = "Seabed Sweep"
+requester = "Murakumo Millennium"
+map       = 6
+reward    = 12000
+kill_pay  = 2000
+time      = "8:00"
+
+# MOA-06's placements on map 6:
+#   4     Barrel (enemy-AC record, the disc's ally) -> on your side
+#   5     Fritz's unit (prop)               -> left out
+#   6     big MT (AP 18,000)                -> left out (it rises from the sea
+#         on the disc's script only)
+#   7-11  MTs (AP 5,000): the first wave
+layout    = "MOA-06"
+remove    = [5, 6]
+allies    = [4]
+
+# Added units (placements 50-63). From map 16 (Eliminate Intruders): its
+# MT (record 4, the same mt-7000 kind as map 6's) and an AC-bodied intruder
+# (record 5, an enemy-AC record). On the lab deck (y -500), at its edges.
+add_from  = 16
+add = [4, 5500, -500, 0, 3072]
+add = [4, -5500, -500, 0, 1024]
+add = [4, 0, -500, 5500, 2048]
+add = [4, 0, -500, -5500, 0]
+add = [4, 4200, -500, 4200, 2560]
+add = [4, -4200, -500, -4200, 512]
+add = [4, 4200, -500, -4200, 3584]
+add = [4, -4200, -500, 4200, 1536]
+add = [5, 0, -500, 5800, 2048]
+# What you defend (placement 59): map 5's single-shot turret, on your side,
+# 20,000 AP. Off its own map it never picks a target: it just stands there.
+add_from2 = 5
+add2 = [6, 800, -500, -800, 0, 20000]
+allies    = [59]
+defend    = [59]
+
+wave      = [50, 51, 52, 53]
+wave      = [54, 55, 56, 57]
+wave      = [58]
+
+enemy_damage = 50
+enemy_impact = 50
+
+win       = "destroy all"
+
+pages = [
+  "Chrome is attacking the marine lab\non the sea floor. Its last gun is\njammed: keep it standing until\nthe attack is beaten off.",
+  "@1Defend the lab's gun@0 in the\nmiddle of the deck. MTs come in\nthree waves, then an AC. Barrel\nfights on your side.",
+  "Pay: a small fee, plus @12,000 C\nfor every enemy you down@0\nyourself. Barrel's kills don't\npay. Finish within @1eight minutes@0.",
+  "Theater of operations: \n  Marine lab (sea floor)\nEnemy forces:\n  MT x13, AC x1\nObjective: Defend the gun\nTime limit: 8:00",
+]

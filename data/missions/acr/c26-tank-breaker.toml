@@ -1,0 +1,35 @@
+# C26 Tank Breaker: Armored-CoreR's own mission (docs/missions/CUSTOM.md).
+# Owner, 2026-12-08: "let's do the original mission salvage squad is made
+# from. add cannons and missile launchers that are functional". Master of
+# Arena's Destroy Giant Tank (map 15, MOA-15) before C2: the tank is alive
+# and its seven guns fire. Its four main cannons (4, 8, 9, 10), the two
+# heavy guns (5, 6) and the missile pod (7) pick a target at twice the
+# ranges ACR reads from the disc code (7,500 / 10,000 / 12,500 -> 15,000 /
+# 20,000 / 25,000, the ranges ACG1PLUS's moa-m15 notes give), so they open
+# up as you come in instead of only when you're under the hull.
+
+id        = "C26"
+name      = "Tank Breaker"
+requester = "Murakumo Millennium"
+map       = 15
+reward    = 38000
+time      = "8:00"
+layout    = "MOA-15"
+
+fence     = 14300
+fog       = [7000, 28000]   # the same desert haze as C2
+dust      = true
+music     = 39              # the disc's Destroy Giant Tank song
+
+enemy_damage = 50
+enemy_impact = 50
+enemy_reach  = 200
+
+win       = "destroy all"
+ai        = "disc"            # the disc original (Destroy Giant Tank): its guns keep the disc brain
+
+pages = [
+  "Chrome's giant tank is crossing\nthe desert toward our plant. It\ncarries six cannons and a missile\npod, and all of them work.",
+  "Destroy @1all seven guns@0 on the tank:\nfour main cannons, two heavy guns\nand the missile pod. Finish within\n@1eight minutes@0.",
+  "Theater of operations: \n  Desert, giant tank\nEnemy forces:\n  Tank guns x7\nObjective: Destroy all guns\nTime limit: 8:00",
+]

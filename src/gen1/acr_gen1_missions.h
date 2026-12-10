@@ -46,10 +46,12 @@
 
 struct acr_gen1_fighter;
 
-#define ACR_GEN1_MISSIONS_MAX   48   /* P4, MoA's 20, Project Phantasma's 17 */
+#define ACR_GEN1_MISSIONS_MAX   224  /* P4, our own (data/missions/acr), the player's (MY MISSIONS, up to 96), MoA's 20, Project Phantasma's 17 */
 #define ACR_GEN1_MISSION_PAGES  8
 #define ACR_GEN1_MISSION_TEXT   400   /* bytes per page (the disc's longest is under 200) */
 #define ACR_GEN1_MISSION_ID     12
+#define ACR_GEN1_MISSION_PERIMS 5     /* a mission file's `perimeter` boxes (3 out-of-area boxes each) */
+#define ACR_GEN1_MISSION_SQUAD  3     /* enemy ACs of a mission file's squad (fighters 1..3) */
 
 typedef struct acr_gen1_mission_info {
     char     id[ACR_GEN1_MISSION_ID];   /* "MOA-00".."MOA-19", "PP-00".."PP-16", or Armored-CoreR's own ("P4") */
@@ -58,6 +60,9 @@ typedef struct acr_gen1_mission_info {
     int32_t  reward;
     int16_t  map;                       /* mission map 0-19 (MoA), 50-66 (Project Phantasma) */
     uint8_t  own;                       /* Armored-CoreR's own mission (not from the disc) */
+    uint8_t  custom;                    /* one of our mission files (acr_gen1_custom.h): flown like a disc
+                                         * mission on its map, by its own spec */
+    uint8_t  user;                      /* a player mission file (MY MISSIONS folder; acr_gen1_custom.h) */
     uint8_t  playable;                  /* the engine can run it today */
     int32_t  time_ms;                   /* own missions: the time limit; 0 none */
     uint8_t  pages, pictures;
@@ -69,6 +74,28 @@ typedef struct acr_gen1_mission_info {
     uint16_t foe_options;
     uint8_t  foe_colours[4][3];
     char     foe_pilot[20], foe_ac[20];
+    /* Our mission files' squad (acr_gen1_custom.h `squad`): up to three enemy
+     * ACs flown as fighters 1..3 by their own AI presets (ACR_GEN1_AI_*), at
+     * their own spots (x, y, z as objects.toml writes them, facing), one
+     * paint and option set for all; 0 = none. */
+    uint8_t  squad;
+    uint8_t  squad_parts[ACR_GEN1_MISSION_SQUAD][ACR_GEN1_SLOT_COUNT];
+    uint16_t squad_options;
+    int32_t  fog_start, fog_end;              /* our mission files' own haze (0: the stage's) */
+    uint8_t  dust;                            /* our mission files: sand blowing over the ground */
+    int16_t  music;                           /* our mission files: the XA song through the fight, -1 none */
+    uint8_t  squad_intro;                     /* the squad intro before control (mission_intro.h) */
+    uint8_t  drop_intro;                      /* our mission files' `intro = "drop"`: dropped in from the sky (mission_intro.h) */
+    int32_t  kill_pay;                        /* our mission files: credits per enemy you down (the report's special addition) */
+    uint8_t  perims;                          /* our mission files' `perimeter` lines (acr_gen1_custom.h) */
+    int32_t  perim[ACR_GEN1_MISSION_PERIMS][6];
+    uint8_t  start_on;                        /* our mission files' `start_at`: the player starts at start_at (game x, y down, z, facing) */
+    int32_t  start_at[4];
+    uint8_t  squad_ap_pct, squad_damage_pct;   /* their AP and weapons' attack, percent of the build's (100 = as built) */
+    uint8_t  squad_colours[4][3];
+    uint8_t  squad_ai[ACR_GEN1_MISSION_SQUAD];
+    int32_t  squad_at[ACR_GEN1_MISSION_SQUAD][4];
+    char     squad_pilot[ACR_GEN1_MISSION_SQUAD][20], squad_ac[ACR_GEN1_MISSION_SQUAD][20];
     /* Variants (Armored-CoreR's own missions; docs/MISSIONS.md "Three
      * variants per mission"): how many it has (0 = just the one), and for
      * an info made by acr_gen1_mission_variant the variant it is (1..3),
@@ -157,7 +184,7 @@ void acr_gen1_mission_settle(acr_gen1_hangar *h, acr_gen1_mission_report *r, int
                              int32_t addition, int32_t ammo_cost, int32_t repair_cost, int32_t deduction);
 
 /* ---- record of missions played ---- */
-#define ACR_GEN1_MISSION_RECORD_MAX 48
+#define ACR_GEN1_MISSION_RECORD_MAX 224
 #define ACR_GEN1_MISSION_COUNT_CAP  999
 enum { ACR_GEN1_MISSION_DONE_BIT = 2, ACR_GEN1_MISSION_FAILED_BIT = 4 };   /* the game's T+20 bits */
 /* ACR's own bit: a Master of Arena mission won before its story was in the

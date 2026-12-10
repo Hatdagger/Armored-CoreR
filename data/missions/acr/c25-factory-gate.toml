@@ -1,0 +1,34 @@
+# C25 Factory Gate: Armored-CoreR's own mission (docs/missions/CUSTOM.md).
+# Owner, 2026-12-08: missions on the open AC1 maps (all but 19, 21 and 47).
+# Armored Core (AC1) map 140 (Guard Factory Entrance's grid of factory blocks,
+# a canal at one end). Master of Arena's Eliminate Intruders units (map 16):
+# MTs where AC1's attackers group by the canal, AC-bodied units at the gate.
+
+id        = "C25"
+name      = "Factory Gate"
+requester = "Murakumo Millennium"
+map       = 140
+reward    = 28000
+time      = "8:00"
+layout    = "none"
+fence     = 25500
+add_from  = 16
+add = [4, -17665, -612, -11486, 957]
+add = [4, -15314, -598, -11524, 945]
+add = [4, -13417, -537, -11524, 933]
+add = [4, -17210, -601, -12775, 906]
+add = [4, -15314, -570, -12812, 890]
+add = [4, -12736, -582, -12775, 865]
+add = [4, -12053, -605, -12737, 858]
+add = [5, -2811, -598, 13484, 1979]
+add = [5, -5163, -590, 12232, 1907]
+
+enemy_damage = 50
+enemy_impact = 50
+win       = "destroy all"
+
+pages = [
+  "Chrome is massing at the canal\nend of the factory grid. Stop\nthem before they reach the\ngate.",
+  "Destroy @1all the units@0: seven\nMTs by the canal and two\nAC-bodied units at the gate.\nFinish within @1eight minutes@0.",
+  "Theater of operations: \n  Factory gate\nEnemy forces:\n  MT x7\n  AC-bodied unit x2\nObjective: Destroy all\nTime limit: 8:00",
+]

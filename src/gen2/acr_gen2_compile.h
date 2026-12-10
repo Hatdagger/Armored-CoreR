@@ -71,6 +71,13 @@ typedef struct acr_gen2_build {
     uint16_t option_mask;
     uint8_t  pilot_kind;        /* AC +0x71: 0 for a player; 5 and up (some enemy pilots)
                                    boost at half cost and refill twice as fast */
+    /* The laser blade (0x145780, 0x1458f8): a left-arm blade, or blade arms
+     * (ZAW-2/SAMURAI). has_blade 0 = none (a shield, an empty left arm). */
+    uint8_t  has_blade;
+    uint8_t  blade_lunge_frame; /* arms w15 (AC +0x140): the ground swing lunges this frame */
+    uint8_t  blade_air_frame;   /* arms w18 (AC +0x142): the air slash's hits start this frame */
+    uint16_t blade_cost;        /* blade w8 (AC +0x434): energy a swing takes */
+    uint16_t blade_wait;        /* blade w10 (AC +0x144): frames from a lunge to the next swing */
 } acr_gen2_build;
 
 /* The compiled block (AC +0x410..+0x490; the names are the game's own
@@ -95,6 +102,8 @@ typedef struct acr_gen2_stats {
     float turn_maxspd, turn_accel;
     float canoturn_maxspd, canoturn_accel;
     float jumpspd;                      /* take-off speed */
+    /* the laser blade (acr_gen2_build) */
+    int32_t has_blade, blade_lunge_frame, blade_air_frame, blade_cost, blade_wait;
 } acr_gen2_stats;
 
 /* The tuning values the compile and the movement read. AC2's and Another

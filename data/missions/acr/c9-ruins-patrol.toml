@@ -1,0 +1,34 @@
+# C9 Ruins Patrol: Armored-CoreR's own mission (docs/missions/CUSTOM.md).
+# Owner, 2026-12-08: missions on maps 04-07, 13, 50, 51, 54, 62, 65. Project
+# Phantasma map 51 (Search and Destroy's pale desert with ruins and a walled
+# yard). Master of Arena's Eliminate Intruders units (map 16) stand where PP's
+# mission has its own (placement 4: an AC-bodied unit; 5, 6, 8: MTs), with
+# four more MTs of our own between the ruins.
+
+id        = "C9"
+name      = "Ruins Patrol"
+requester = "Chrome"
+map       = 51
+reward    = 24000
+time      = "8:00"
+layout    = "none"
+fence     = 25500
+add_from  = 16
+add = [5, -10369, 0, -6790, 336]
+add = [4, 4606, 0, -4861, 3660]
+add = [4, -4506, 0, -7912, 50]
+add = [4, 2510, 0, -9164, 3841]
+add = [4, -7500, 0, -1500, 346]
+add = [4, 1000, 0, -1000, 3696]
+add = [4, -12500, 0, -11000, 328]
+add = [4, 6500, 0, -11500, 3748]
+
+enemy_damage = 50
+enemy_impact = 50
+win       = "destroy all"
+
+pages = [
+  "Murakumo units patrol the ruins on\nthe pale desert. Our survey team\ncan't get in while they're there.",
+  "Destroy @1all the units@0 in the ruins:\nsix MTs and one AC-bodied unit,\nspread south of your drop. Finish\nwithin @1eight minutes@0.",
+  "Theater of operations: \n  Desert ruins\nEnemy forces:\n  MT x6\n  AC-bodied unit x1\nObjective: Destroy all\nTime limit: 8:00",
+]

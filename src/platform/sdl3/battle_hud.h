@@ -47,6 +47,10 @@ typedef struct battle_hud_state {
      * while area_lines (the AC inside the stage's outer box). */
     int area_lines;
     struct { int x0, z0, x1, z1, on; } area_box[2];
+    /* Our missions' fence (ours, not the disc's): a side of the limit box
+     * [1] past the radar's range shows as a short arc on the radar's rim
+     * in its direction, so the perimeter is on the radar from anywhere. */
+    int area_far;
     int enemy_on_radar;
     /* Co-op: the other ACs on the radar (not the target): enemies orange, teammates light blue. */
     struct { int dx, dz, up, ally; } other[BATTLE_HUD_MAX_OTHERS];

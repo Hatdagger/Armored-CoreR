@@ -1,5 +1,5 @@
-/* Gen 2: the Armored Core 2 test AC that acr-import writes from an AC2 disc
- * (<import>/gen2/ac2/test-ac/ac.glb; tools/acr_import/acr_models_ac2.c),
+/* Gen 2: the Armored Core 2 ACs that acr-import writes from an AC2 disc
+ * (<import>/gen2/ac2/<folder>/ac.glb; tools/acr_import/acr_models_ac2.c),
  * drawn in AC TEST in place of the opponent's Gen 1 model. Since the Gen 2
  * movement wiring it also moves as an AC2 AC (acr_gen2_link.h, main.c);
  * stats for hits, AP and the AI are still its Gen 1 build's.
@@ -19,9 +19,38 @@
 
 typedef struct gen2_ac gen2_ac;
 
-/* The test AC (loads once per import folder; NULL if the import has none).
- * Re-run acr-import if an older import only has ac.obj. */
+/* [Gen2] The ACs acr-import assembled from AC2 parts (roadmap step 2):
+ * <import>/gen2/ac2/acs.toml lists them, the test AC first. An import from
+ * before them has only the test AC. gen2_roster_load reads the list (again
+ * after a re-import); gen2_roster_select picks the one gen2_ac_load loads. */
+int         gen2_roster_load(const char *import_dir);
+int         gen2_roster_count(void);
+const char *gen2_roster_name(int i);
+/* [Gen2] Entry i's folder under gen2/ac2/ ("arena/01-ares"), NULL if none. */
+const char *gen2_roster_dir(int i);
+void        gen2_roster_select(int i);
+int         gen2_roster_selected(void);
+
+/* [Gen2] An AC2 arena Raven as an arena opponent (arena.c, roadmap step 4):
+ * its Gen 1 "parts" are only this mark in slot 0 and its roster index in
+ * slot 1 (255: a Raven the import doesn't have). main.c draws and fights
+ * such an opponent as the Gen 2 AC. */
+#define GEN2_FOE_MARK 254
+/* [Gen2] Roster entry i's AC (loaded once, as gen2_ac_load), whatever is
+ * selected: the arena's pictures of its Ravens. NULL if none. */
+gen2_ac *gen2_ac_load_index(const char *import_dir, int i);
+/* Its size standing (Gen 1 model units at scale 1): min / max x, y, z. */
+int gen2_ac_bounds(gen2_ac *g, float mn[3], float mx[3]);
+
+/* The selected AC (each loads once; NULL if the import has none). Re-run
+ * acr-import if an older import only has ac.obj. */
 gen2_ac *gen2_ac_load(const char *import_dir);
+/* Its build.toml text (acr_gen2_acfile_parse), NULL if the import has none. */
+const char *gen2_ac_build_text(const gen2_ac *g);
+/* [Gen2] Its ai.toml text: an arena Raven's computer pilot for ACR's AI
+ * builder (acr_gen1_ai_parse), made by acr-import from the Raven's own AI
+ * tables (roadmap step 3). NULL for the test builds. */
+const char *gen2_ac_ai_text(const gen2_ac *g);
 void     gen2_ac_free(gen2_ac *g);
 /* At world x, y (feet), z, turned by yaw, as demo_model_draw_pose draws a
  * Gen 1 AC (`scale` = ACR_GEN1_MODEL_SCALE). `flash`: hit blink. */
@@ -45,6 +74,9 @@ void gen2_ac_follow(gen2_ac *g, const struct acr_gen2_ac *ac);
  * 1.5 for a start). 0 if the import has no walk clips (*out unchanged). */
 struct acr_gen2_gait;
 int  gen2_ac_gait(const gen2_ac *g, struct acr_gen2_gait *out);
+/* [Gen2] Which back cannons are out (bit 0 left, bit 1 right): the
+ * picked weapon. The others' barrels fold up (build.toml fold_back_l/_r). */
+void gen2_ac_back_ready(gen2_ac *g, int sides);
 /* One line for the on-screen readout: clip, its time, clips loaded, who picks. */
 void gen2_ac_status(const gen2_ac *g, char *out, int size);
 

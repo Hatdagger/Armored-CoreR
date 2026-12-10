@@ -1,0 +1,36 @@
+# C10 Valley Air Patrol: Armored-CoreR's own mission (docs/missions/CUSTOM.md).
+# Owner, 2026-12-08: missions on maps 04-07, 13, 50, 51, 54, 62, 65. Project
+# Phantasma map 54 (Disrupt Shipping Lanes's wooded valley, river and roads,
+# cliffs round the edge). Master of Arena's Board Spaceship flyers (map 10)
+# stand where PP's mission has its units: its four flyers (3, 8, 9, 15) and,
+# lifted 1,500 off the ground, its MTs (10-13, 16, 17).
+
+id        = "C10"
+name      = "Valley Air Patrol"
+requester = "Murakumo Millennium"
+map       = 54
+reward    = 28000
+time      = "8:00"
+layout    = "none"
+fence     = 26000
+add_from  = 10
+add = [6, 30224, -5000, 17520, 2669]
+add = [6, 1424, -5000, 32112, 2065]
+add = [6, -29296, -4608, 6512, 1237]
+add = [6, 1778, -3000, 20623, 2082]
+add = [6, 5065, -1500, 7328, 2304]
+add = [6, 15087, -1500, -5308, 3148]
+add = [6, -12402, -1500, 7402, 1483]
+add = [6, 13205, -1500, 10574, 2523]
+add = [6, -10227, -1500, 7600, 1549]
+add = [6, 12459, -1500, 14965, 2420]
+
+enemy_damage = 50
+enemy_impact = 50
+win       = "destroy all"
+
+pages = [
+  "Chrome flyers patrol the river\nvalley. Our boats can't move on the\nriver while they're up.",
+  "Shoot down @1all ten flyers@0. They\nhunt in the open: use the tree\nlines and the cliffs for cover.\nFinish within @1eight minutes@0.",
+  "Theater of operations: \n  River valley\nEnemy forces:\n  Flyer x10\nObjective: Destroy all\nTime limit: 8:00",
+]

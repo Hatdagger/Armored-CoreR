@@ -21,6 +21,1034 @@ Changes big enough to need a way back. Newest first.
 
 **Way back.** Revert this PR, or `ACR_MISSION_SPECS=off` for the old hand-written rules.
 
+## 2026-12-10: Mission triggers (game and mission builder)
+
+**Why.** Owner: "keys / door triggers or wave triggers etc", then "Let's focus on the mission builder, making sure it
+works right and is fully featured for the community to start using" and "Ok go".
+
+**Now.**
+- Mission files take `trigger = ["when", a, b, c, d, "do", ...]` lines (up to 8, each fires once): when you enter a
+  box, after some seconds, when the field is clear, some seconds after another trigger, or when a unit is
+  destroyed; then a radio line, units held with `later` brought in, a win or a fail. Read and checked in
+  `acr_gen1_custom.c`, played as mission-spec events (`t0`..) with a new `player_in_area` condition in
+  `acr_gen1_mspec.c`. Their radio lines are numbers 1000+ that `main.c` takes from `missions_own_line`.
+- Builder: TRIG tool (key 5): drag a box or add another kind, set WHEN / THEN, type the line; units can be ON TRIG
+  1-4 (held for that trigger). Saved and opened again as `later` / `trigger` lines; SAVE checks them.
+- Test: `test_gen1_missions` reads a file with four triggers and refuses five broken lines.
+
+**Checked.** ctest 55/55. Headless builder: a mission with area, time and after triggers saved, NEW, OPEN, saved
+again: the same lines. Headless game: flying into the box brought the held unit in; the TIME and AFTER lines showed
+in the radio box ("Enemy reinforcements are coming, Raven.", then "Second line, two seconds later."); the
+builder-made mission ended DONE.
+
+**Way back.** `git revert <this PR's merge commit>`. Files with `trigger` lines still load: the lines are skipped
+(unknown keys are), so held `later` units then never come in.
+
+## 2026-12-10: Mission builder polish: unit roles, undo/redo, safe saving, play area shown
+
+**Why.** Owner: "Let's focus on the mission builder, making sure it works right and is fully featured for the
+community to start using".
+
+**Now.**
+- Builder (`tools/mission_builder/main.c`): each unit has a part (ENEMY, ALLY, PROTECT, TARGET, WAVE 1-4), written
+  as `allies` / `defend` / `targets` (+ `win = "destroy targets"`) / `wave` lines and read back by OPEN; DROP IN
+  (`intro = "drop"`); undo / redo of every change (64 steps, state compared after each input); saving through a
+  `.saving` file then a rename; NEW / OPEN / closing warn about unsaved changes; the map's play area (its mission
+  area boxes from sections.txt, and stage boxes) drawn in red, spots outside it marked OUT! and named on SAVE.
+- Game fix: a mission's drawn `perimeter` now also turns off the map's mission-spec area boxes (fail rule and
+  radar lines): `acr_gen1_mission.own_area`, set in `main.c` from `missions_perimeter_apply`, read in
+  `acr_gen1_mspec.c`. Before, a perimeter on a Master of Arena map still failed you at the disc's edge.
+
+**Checked.** ctest 55/55. Headless builder: 4 units given ALLY / TARGET / WAVE 1 / PROTECT, saved, undo / redo,
+NEW, OPEN, saved again: the same file. Headless game: that mission (start inside the area) ended DONE once the
+target went down; a start outside map 4's area was marked OUT! in the builder (the game fails it "Out of area");
+the same start with a perimeter around it flew and ended DONE.
+
+**Way back.** `git revert -m 1 <this PR's merge commit>`. Files saved with roles keep working in the game (the keys
+were already there); only the builder's OPEN of them and the perimeter fix go.
+
+## 2026-12-10: Our missions after the owner's second play-test
+
+**Why.** Owner's second play-test of our missions on Armored Core's maps (with a video): sky chunks floating far
+out, enemies frozen in the air or stuck on decks, Island Battery's enemies scattered and its sky missing, Canal
+Works' limit far past its geometry, Gas Plant and Highway Patrol broken ("drop this map", "remove this map"), Walled
+Yard to become a defence with allies against waves, Sunken Fort to become Crash Site, Dune Gang to get a sky and a
+sandstorm, the gun raised again after a mission's end, the camera to come level at the end, and AC-bodied MTs that
+"twitch from time to time".
+
+**Now.**
+- Armored Core's maps (101-160): areas wholly 9,000+ up, 20,000+ out and touching no other area aren't drawn
+  (`demo_stage.c drop_parked_areas`; e.g. 123's area 328, the "floating X"). Collision unchanged. A guess at why
+  the disc never shows them.
+- A mission's end: the gun stays down and the controls stay let go from the result until the round is over (there
+  were ~12 ticks between `end_ticks` running out and `round_over`, in which the gun came up again), and the chase
+  camera's pitch goes to level (`main.c`, `mission_ending_`, the aim table, `th_units`).
+- Our AI's units: a ground unit placed in the air lands on the floor under it, up to 8,000 down
+  (`ours_spawn_on_ground`, `OURS_SPAWN_DOWN`); its walk switches are eased over 240 ms in the drawing
+  (`demo_units.c draw_object`, our AI and enemy-AC brains only).
+- Mission key `capture = [x, z, radius]` and spec condition `player_near` (C20).
+- Skies (`k_backdrops`): 102 Ocean Platform's, 106 grey overcast, 136 dusty desert.
+- Missions: C17 Gas Plant and C21 Highway Patrol removed. C13 two groups (second as a wave). C14 map 9's records
+  5 and 6 were the wrong way round (gliders hung in the air): swapped; fence 16,000, fog. C19 our AC-bodied unit
+  and 2 map-5 burst turrets as allies against 3 waves ending in 3 AC-bodied units. C20 renamed Crash Site: drop
+  in south of the fort, clear the guards and a wave, reach the wreck. C23 fog 2,500-14,000 and dust. C24 records
+  swapped as C14, the top-deck pair moved to the water. Docs in `docs/missions/CUSTOM.md`.
+
+**Checked.** All 55 test programs pass (mission ids now skip 8, 17, 21). Headless: C14 and C24 flyers fly and
+gliders walk; C19 allies fight, the waves come in turn and it ends accomplished; C20 doesn't end with the field
+clear and you far off, ends accomplished at the wreck; skies on C13, C14, C23; map 123 logs one parked area left
+out. Not checked on a real screen: the twitch fix, the end camera, the ground texturing on Walled Yard (not
+changed: its ground is a coarse base plus detail faces laid on it; looked at headless, no cause found).
+
+**Way back.**
+- Parked areas: remove `drop_parked_areas` and the `g_build_ac1` lines in `demo_stage.c`.
+- Mission end: drop `|| battle.mission.result` from `mission_ending_` and the aim table line, and the `th_units = 0`
+  line, in `main.c`.
+- Units in the air: in `ours_spawn_on_ground` probe `OURS_SPAWN_UP` only and return when `fy >= u->y / 64`.
+- Twitch: remove the blend block after `acr_pose_play_smooth` in `demo_units.c draw_object`.
+- Missions: restore the files from git (`git checkout <before> -- data/missions/acr`).
+
+## 2026-12-10: Sharing missions by code (mission builder stage 4)
+
+**Why.** Owner: missions made in the builder should be shareable and playable on any platform.
+
+**Now.**
+- Relay (`relay/worker.js`): `POST /v1/missions`, `GET /v1/missions/<code>`, `POST /v1/missions/<code>/report`.
+  Missions are builds-table rows of kind `mission` (32 KB max), with the builds' limits, bans and word filter; never in
+  the Community Arena and never served as builds. The owner's page marks them MISSION.
+- Builder: SHARE button (saves, uploads, shows and copies the code; the same file keeps its code). Links `net_relay.c`.
+- Game: MY MISSIONS opens even when empty; X / Square there opens a code keyboard (letters, keyboard typing, paste),
+  fetches the mission, saves it as `shared-<CODE>.toml` and re-reads the list (`missions.c build_list`).
+- `acr_gen1_custom_share_write` / `_share_file` / `acr_gen1_custom_user_check`. Docs: `docs/missions/SHARING.md`.
+
+**Checked.** `node relay/test.mjs` (175 checks, new mission section), `test_gen1_missions` (`test_share`). Headless
+against the local relay: the builder shared a mission and got the same code on a second share; the game, driven by
+`ACR_KEYS` through the code keyboard, fetched a shared mission, saved it and listed it ("GOT SQUAD REMATCH").
+Not checked: a real Windows PC or Android device, the live relay (it deploys on merge).
+
+**Way back.** `git revert -m 1 <this PR's merge commit>`. The relay redeploys without the missions routes (stored
+missions stay in its database, unserved); `shared-*.toml` files players fetched stay in MY MISSIONS and keep working.
+
+## 2026-12-10: Mission builder: your own maps from pieces of disc maps, and drawn perimeters (stage 3)
+
+**Why.** Owner: "Can we split the original maps into tiles and make it so we can copy and paste sections of maps
+together?", "I imagine it would small together like Lego or blocks".
+
+**Now.**
+- Builder MAP mode (`tools/mission_builder/main.c`): a disc map's tiles drawn as outlines; drag a box to copy them;
+  paste onto your map, snapped to the tiles' grid, turned with R, raised with [ ]; undo, clear. The view is now a plan
+  (orthographic) with a cut height (, .) so roofs and upper floors can be left out of the picture.
+- The mission file carries the map as `kit_` recipe lines. `tools/acr_import/acr_kitbash.{h,c}`:
+  `acr_kitbash_player_recipe`, `acr_kitbash_player_build`, ids 190-209 allowed. `missions.c load_user_missions`
+  builds each file's map into stages 190-208 and flies the mission there. `ACR_GEN1_OWN_MAP_LAST` 189 -> 209.
+- Perimeters (owner: "being able to draw the perimeter for the stages is important. Many underground stages only
+  have the perimeter enforced in the upper levels"): mission key `perimeter = [x0, z0, x1, z1, top, bottom]`, up to
+  5 (`acr_gen1_custom.c`), turned into out-of-area boxes at the fight's start in place of the map's own
+  (`missions.c missions_perimeter_apply`, hooked in `main.c` next to `start_at`); `ACR_GEN1_STAGE_BOUNDS` 8 -> 16.
+  Builder AREA tool: drag a box, set its TOP / LOW heights.
+- Docs: `docs/missions/BUILDER.md` "Your own map" and AREA, `docs/maps/KITBASH.md` "Player maps".
+
+**Checked.** `test_kitbash`: recipe from kit_ lines (other lines and kit_id ignored), built once, left alone when
+unchanged, built again when a line changes. Headless: a map of two Chrome HQ hall sections and a Recover Meteorite
+patch, built in the builder; the game built it as stage 190, flew the mission there with both units on a floor and
+drew the stitched floors (they flickered where the test pieces overlapped, hence the new overlap warning).
+Perimeter: `test_gen1_missions` reads the key; headless on map 4, a start outside the drawn area failed the mission
+at once (Out of area), and the same area limited to heights 1,000-3,000 above the floor left the fight running.
+Not checked: a real Windows PC, maps from AC1 / PP pieces, skies (a player map has none yet).
+
+**Way back.** `git revert -m 1 <this PR's merge commit>`. Mission files with kit_ lines then fail to read (map 190
+is no mission map), and are left out of MY MISSIONS; the stages 190-209 stay in imports, unused. `perimeter` lines
+are then ignored (the map's own boxes hold).
+
+## 2026-12-10: ACR Mission Builder: a separate Windows program that makes MY MISSIONS files (stage 2)
+
+**Why.** Owner: "Let's make a mission builder tool that anyone can use and share", "I would like it to sit next to the
+PC versions exe as a separate app. It would use what the user already provided with their disc imports."
+
+**Now.**
+- New program `acr-mission-builder` (`tools/mission_builder/main.c`, CMake target, packed into the desktop zip and
+  tar by `build.yml`). It reads the game's import and shows a mission map from above, drawn as in a fight. The
+  player places roster units (any imported disc's, up to 14) and their own start, names the mission, writes a
+  briefing, sets time and reward, and saves a mission file into the game's MY MISSIONS folder. OPEN edits a saved
+  one again.
+- Docs: `docs/missions/BUILDER.md`.
+- The game itself is unchanged.
+
+**Checked.** Headless on the MoA import: map 4 drawn from above, clicks put units under the cursor, the saved file
+reads back with OPEN at the same spots, and the game lists TEST RAID under MY MISSIONS and flies it with all 3 units
+joined on a floor. A 640x480 window fits the panel. Not checked: a real Windows PC and mouse, other maps' framing.
+
+**Way back.** `git revert -m 1 <this PR's merge commit>`. The game doesn't need the builder: files it made keep
+playing.
+
+## 2026-12-10: MY MISSIONS: player-made mission files (mission builder, stage 1)
+
+**Why.** Owner: "Let's make a mission builder tool that anyone can use and share." The owner picked a separate
+Windows builder app next to the game, reading the player's disc import, with the missions it makes playable on
+every platform. The game first has to play mission files that aren't built into the program.
+
+**Now.**
+- Every `.toml` file in the `missions` folder of the game's folder is read at start (`missions.c load_user_missions`,
+  `acr_gen1_custom_user_add`), in the format of `docs/missions/CUSTOM.md`. Each gets the id `U-` + a hash of its
+  file name (its own `id` is replaced and may be left out). A file that doesn't read is left out, with the reason
+  in the log.
+- MAIN MENU > MISSIONS has a fifth folder, **MY MISSIONS**, listing them. With the cursor on it, the folder screen
+  shows where the files go.
+- `ACR_GEN1_MISSIONS_MAX` 64 -> 224 and `ACR_GEN1_MISSION_RECORD_MAX` 48 -> 224. The old 64 was already too small
+  for P4 + our 34 + MoA's 20 + PP's 17, so Project Phantasma's last missions were cut from the list, and the
+  completed / failed record stopped at 48 missions.
+- Docs: `docs/missions/MY-MISSIONS.md`.
+
+**Checked.** All 55 test programs pass (`test_gen1_missions` `test_user_missions`: a file with no id reads, same
+name refused, broken file refused, a file saying `id = "C1"` doesn't replace our C1, list order and `user` flag).
+Headless with the MoA import: the folder is made, a broken file is logged and left out, MY MISSIONS shows 1 with
+the folder path, its list shows the mission, and A ... A flies it on map 4 ("mission U-a6ec6a66 "Test Raid": our
+own mission on map 04"). Not checked: Windows and Android folders on a real device.
+
+**Way back.** `git revert -m 1 <this PR's merge commit>`. Players' files in the `missions` folder are left alone
+and simply no longer listed. Save files keep working either way (the record is a list of ids).
+
+## 2026-12-10: AC units (`ac_unit`): AC builds as mission units, in groups with tactics; C34 Squad Rematch
+
+**Why.** Owner: "Let's look into stream lining the process to convert AC's into AC bodied units into single player.
+accurately depicting an AC isn't as important in a mission format ... If we can have a convincing enough AC-body
+enemy, it might be good enough. Our first test should be replacing Salvage Squad. run it as a "2nd encounter"
+rematch type mission on another field", and "I want missions where I can fight several AC groups or pairs with their
+own strategies built into the gameplay". A mission could only have 3 enemy ACs (fighters 1-3, solo only).
+
+**Now.**
+- Key `ac_unit = ["AC", "PILOT", hand, back_right, x, y, z, facing, "TACTIC", group]` (`acr_gen1_custom.{h,c}`):
+  the squad card's build as a unit, up to 10 a mission (sharing the 14 added places), in co-op too.
+- `demo_units.c join_acu_lines`: AP, weapons, walk and boost speeds from the build (`demo_load`), the build's model
+  in the card's paint, drawn in the AC animation of what it does (`draw_acus`).
+- `acr_gen1_battle.c` "AC units" (`acu_tick`, brain `ACR_GEN1_BRAIN_OURS` with `unit.acu` set): faces its target,
+  walks / ground boosts to its tactic's spot, dodges, hops walls, falls under gravity; hand bursts and back
+  missile pairs / cannon shots. Tactics BALANCED, RUSH, SNIPER, FLANK, COVER; groups share their leader's target.
+  `acr_gen1_unit_set_kind` leaves AC units to `acr_gen1_unit_set_acu`.
+- C34 Squad Rematch (`data/missions/acr/c34-squad-rematch.toml`): C2's three ACs as AC units on map 4. C2 unchanged.
+- Docs: `docs/missions/CUSTOM.md` (the key, tactics, C34 row).
+
+**Checked.** All 54 test programs pass (`test_gen1_mspec`: C34 reads, its parts, bad tactic / no card refused, a
+rusher closes from 8,400 to under 2,600 and hits, group mates share the leader's target). Headless C34 on map 4
+(MoA import): the three join (AP 15,031 each from the build's 8,455 at 50 %), drawn with the card's model and paint,
+walk, boost and hop; after ~35 s of the player's rifle M45 was at 11,325; the rusher held ~1,200 off, M45 ~3,000,
+Red Star F ~5,000 behind; all down -> "Battle over" and the report. C2 still flies its squad of 3 fighters. Seen: a
+player who stands still is pushed back by the hits (even at half impact) and out of map 4's area in about 30 s.
+Not checked: a real screen and controller, balance against C2, co-op.
+
+**Way back.** `git revert -m 1 <this PR's merge commit>`. Only the mission: delete
+`data/missions/acr/c34-squad-rematch.toml` and its lines in `tests/test_gen1_mspec.c` (count back to 32). Saves are
+not touched.
+
+## 2026-12-10: Greyed missions say which disc they need
+
+**Why.** Owner: "there's a lot of missions greyed out still". Our missions on Armored Core's maps (C13-C25, maps
+101-160) and Project Phantasma's maps (C9-C12) are greyed when that disc's maps aren't in the import
+(`missions_init`); Armored Core's maps only come in since PR 370 (2026-12-08), so an older import of that disc
+lacks them. The briefing didn't say so.
+
+**Now.** A greyed mission of ours shows "NEEDS YOUR ARMORED CORE DISC IMPORTED (ITS MAPS)." or "NEEDS YOUR
+PROJECT PHANTASMA DISC IMPORTED." (our own maps 170-189, built from either disc's tiles at import: "NEEDS ITS MAP'S DISC
+IMPORTED (AC OR PP).") under "ARMORED-CORER MISSION." in its briefing (`missions.c`). Nothing else changed.
+
+**Checked.** Builds; all tests pass. Headless with an import without Armored Core's maps: C13 is not playable.
+
+**Way back.** Remove the `if (!m->playable)` line under `m->custom` in `missions.c`'s briefing.
+
+## 2026-12-10: Our ground units start on the floor (Causeway units in the ground)
+
+**Why.** Owner after PR 377/378: "causeway is spawning a couple units in the ground still". Two of C7's added MTs
+(placements 50 and 53) land on the island's ground at y -250 (adds are mirrored with the map), but the file gave
+y 0 / -154, so they stood 100-250 inside it, and our AI's walkers won't climb more than 160 (`ours_move`).
+
+**Now.** `acr_gen1_battle.c ours_spawn_on_ground`, called at the end of `acr_gen1_unit_set_ours`: a ground unit of
+ours (not flyers, hovers or turrets) with a floor up to 600 above its feet is put on it at its start. Higher floors
+(a bridge or roof over it) are left alone. C7's file has a note only; its numbers are unchanged.
+
+**Checked.** All 54 test programs pass. Headless C7: placements 50 and 53 start at -250 on the island's ground
+(before: 0 and -154); the other units are where they were. Not checked on a real screen.
+
+**Way back.** Remove the `ours_spawn_on_ground(b, u);` call in `acr_gen1_unit_set_ours` (and the function).
+
+## 2026-12-09: Armored-CoreR's own maps (170-176) and missions C27-C33
+
+**Why.** Owner: "Using the current stages we use as a template, can you generate new maps of similar theme?
+Warehouses, airfields and fortresses for more single player maps"; "Can we get a long corridor type indoor city map
+too".
+
+**Now.** On start the game puts seven new maps together from the tiles of the imported MoA, PP and AC1 mission maps
+(each tile brings its own textures, collision and lights), by recipes in `data/maps/acr/`: Hangar Row, Chrome Air
+Base, Freight Yard, Warehouse District, Twin Bastions, Moat Citadel, Long Arcade (stages 170-176). One mission each,
+C27-C33, in MISSIONS > ARMORED CORE [R]. Nothing from the discs is in the repository. Details, recipe format:
+docs/maps/KITBASH.md.
+- `tools/acr_import/acr_kitbash.{h,c}` (new), called from `acr_import_refresh` (bit 32768, mail line in `mail.c`).
+- `cmake/acr_embed_specs.cmake`: `SYM` / `COUNT` parameters; CMake embeds `data/maps/acr/*.toml`.
+- `src/gen1/acr_gen1_mission.{h,c}`: 170-189 are maps our own missions may use.
+- `tools/maps/acr_kitbash_main.c` (`acr-kitbash`), `tests/test_kitbash.c`; `tests/test_gen1_mspec.c` counts 32 (with C8 dropped).
+- `data/missions/acr/c27-*.toml` ... `c33-*.toml`; docs/missions/CUSTOM.md table.
+
+**Way back.** `git revert -m 1 <this PR's merge commit>`; built stages left in imports are unused. One map: delete
+its recipe and mission file. docs/maps/KITBASH.md "Way back".
+
+## 2026-12-09: Our own enemy AI for every mission unit; units from all three discs (`unit` lines)
+
+**Why.** Owner: "instead of importing the units as is, let's get their animations to display properly but use our
+own logic for the units. Armored Core in general didn't have the best enemy AI". Phantasma's and Armored Core's
+units were models only (no ACR behaviour), and the disc kinds only work on their own maps.
+
+**Now.**
+- Unit roster in code (`src/gen1/acr_gen1_roster.{h,c}`, `acr_gen1_roster_data.c`, generated from the roster page's
+  data): 244 rows, one per (map, object type) a unit model is placed with on any disc, each with a class and weapon.
+- One shared enemy AI (`acr_gen1_battle.c`, "Our enemy AI", brain `ACR_GEN1_BRAIN_OURS`): range bands per weapon,
+  sight-line checks, bursts, missiles (row 4 of the seeking missiles), circling flyers, hovers, turning turrets,
+  vehicles. Walk animations picked from each unit's disc motion set (`ours_pick_anims`), root motion when the track
+  goes that way. Walkers step up 160 / down 600 (`ours_move`; the disc's 50 froze a unit on a rail).
+- Our mission files use it by default (`acr_gen1_mspec.ours_ai`; `acr_gen1_unit_set_kind` hands armed units over
+  after the disc kind is set). Key `ai = "disc"` keeps the disc kinds; C26 Tank Breaker sets it.
+- Key `unit = ["50:3", x, y, z, facing, ap]`: any disc's unit by roster id (`demo_units.c join_unit_lines`).
+  `add_from` may now name a Phantasma or Armored Core map when the AI is ours.
+- `ACR_MISSION_WATCH_UNITS` also logs brain, animation, move and the picked walks.
+
+**Checked.** All 54 test programs pass (new `test_gen1_ours`: roster, `unit`/`ai` parsing, a walker closes in and
+hits, a turret turns and fires without moving, a flyer holds 1,000-3,000 up, a prop stays a prop). Headless on
+map 04 with a test mission (not shipped) of PP spider MT, moth sniper, pop-up turret, AC1 chicken walkers, jet
+drone, pylon turret and MoA light MT: all joined, walkers walk with their disc walks (PP/AC1 2/15/9/12, MoA light MT
+2/13/9/11 from its motion set), flyers hold height, the player was hit (8,384 -> 6,753 AP in ~15 s idle). C1 and
+C13 run under the new AI. Not checked: a real screen and controller, balance.
+
+**Way back.** `git revert -m 1 <this PR's merge commit>`. Per mission: `ai = "disc"` in its file. Everywhere
+without a revert: make `out->ours_ai = !c->disc_ai;` in `acr_gen1_custom.c` read `out->ours_ai = 0;` (then `unit`
+lines get the plain MT / turret brain). Saves are not touched.
+
+## 2026-12-09: Our missions after the owner's play-test (turrets, flyers, waves, C3/C4/C5/C7/C12, C8 dropped)
+
+**Why.** Owner's play-test of the mission files: turrets don't turn and carry a red triangle on the barrel; units
+sink under the ground (Crater Patrol, Valley Air Patrol, Trench Run); MTs in Compound Sweep and the heavy MT have no
+animations; Crater Patrol's crater appears bit by bit with gaps; Seabed Sweep too easy; Fortress Breach starts you
+beside a turret; Causeway Blockade's flyers and trucks are out of reach; Moat Fortress's enemies too spread out;
+Trench Run's base door never opens (also on the original map): "maybe we should drop this map".
+
+**Now.**
+- Shared, all missions (`demo_units.c`): the flat pure-red triangles on armed units' guns (rgb-FF0000/FF0001, the
+  guns' aim markers: U15, U19, U20, U23, U27, U31 and PP's U48, U67, U72) are no longer drawn (a guess from their
+  shape: the disc's own test that skips them was not found). Fixed guns (brain CANNON: turret-burst, turret-single,
+  turret-b, the cannons) are drawn facing their aim (`yaw + gun_yaw`; ACG1PLUS enemy-units.md 8a "the whole unit
+  turns"). Enemy-AC units on unit bodies (map 7's guards U24, map 8/16's heavy MT U26) play the animation their AC
+  routines pick (`un->anim`), as MTs already did.
+- Our missions only (`acr_gen1_mspec.ours`, `acr_gen1_battle.c ours_above_ground`): heli, indoor flyer and hover
+  gunship are put back on the highest floor within 3,000 above them when they end a tick under it. The disc's
+  floor test only looks from the unit's top down, so on open maps they flew into a slope and sank under the map.
+- Mission file keys (docs/missions/CUSTOM.md): `wave`, `later`, `allies`, `defend`, `kill_pay`, `start_at`,
+  `intro = "drop"`, `break_sections`, `keep_sections`, `add_from2` / `add2`, an `add`'s 6th number (AP). New spec
+  condition `field_left_le`, action `harden`; "destroy all" no longer waits for our files' allies; units added on
+  a Master of Arena map are made at the start (their own map's section number meant nothing here). Battle:
+  `acr_gen1_unit.hit_by`, `acr_gen1_battle_fighter_kills`; the report's special addition pays `kill_pay`.
+- C3 Crater Patrol: the crater broken from the start (seven of MOA-04's eight sections; section 60's wreck piece
+  leaves a hole, so it stays whole and takes no hits); the gunships come 2, 2, 1.
+- C4 Fortress Breach: dropped in from 2,600 up onto the plain south of the fort, out of every turret's wake.
+- C5 Seabed Sweep, redone: defend the lab's gun (map 5's turret, 20,000 AP, idle), Barrel on your side, the five
+  MTs, then 4 + 4 of map 16's MTs, then one of its AC-bodied intruders; 12,000 C + 2,000 C per enemy you down.
+- C7 Causeway Blockade: the trucks and map 13's flyers (past the area limit, never moving) left out; four more map
+  13 MTs and two map 4 hover gunships inside the area.
+- C12 Moat Fortress: three battalions (an AC-bodied unit leading three MTs) one behind another on the south road,
+  marching on the fortress over its only bridge.
+- C8 Trench Run removed (the shield door is the map's own and can't be opened here). The others keep their ids.
+- Testing aids: `ACR_UNITS_DOWN_EVERY=ms` (waves in turn, kills as the player's); `ACR_MISSION_WATCH` logs the
+  map's area boxes once.
+
+**Checked.** All 53 test programs pass (new: waves, allies, defend, kills, the new keys, C3/C4/C5). Headless on the
+real maps: C3 crater whole from the start and 2-2-1 waves to MISSION ACCOMPLISHED; C4 drop lands at the new start,
+no fire taken; C5 14 kills paid 28,000 C, the gun at 15,578 AP of 20,000 after the waves with an idle player (at
+6,000 AP it fell in wave 2: hence 20,000); C7 all 8 enemies made inside the area; C10 flyers stay over the ground;
+C12 the column comes up the road and over the bridge (two AC-bodied units dropped into the moat and climbed out).
+Not checked: a real screen and controller.
+
+**Way back.** `git revert -m 1 <this PR's merge commit>` (brings back C8 and the old files). Pieces alone: the red
+triangles, `hidden[]` in `demo_units.c load_model`; turret facing, the `gy` line in `draw_object`; animations, the
+EAC lines in `state_anim`; flyers, the three `ours_above_ground` calls. Saves are not touched (mission records are
+by id; a C8 record stays in the save, unused).
+
+## 2026-12-09: MoA SUB-ARENA still playable after MoA ARENA is done
+
+**Why.** Owner: "I completed moa main arena before doing sub arena and now sub arena broke. Can't challenge anyone
+else except the person on the bottom of the list who was originally on main arena".
+
+**Cause.** With every arena open, MoA ARENA's rank 15 can be challenged from anywhere in the sub arena. That win
+puts you at rank 15 and the beaten pilot at your old sub-arena place (the bottom). Everyone still in the sub arena is
+then below you, and below you only rematches (opponents already beaten) were allowed, so the 34 unbeaten pilots
+were REFERENCE ONLY and only the beaten main-arena pilot at the bottom could be fought. (Hustler One dropping to rank
+2 is not the cause: nothing overflows. On the disc, winning the game (`0x800571D0`) takes him out of the list and
+sets your arena 0 rank to 1; Armored-CoreR's `acr_gen1_arena_game_end` takes him out but leaves your rank as it is.)
+
+**Now.** A MoA sub-arena pilot below you who hasn't been beaten yet can be challenged. A win pays his prize money
+and part (first win), marks him DEFEATED and moves nobody; after that he is a rematch as before. The disc does the
+same with a sub-arena win: its result handler (`0x800BBEA8`, menu module FDAT 206) changes arena 0's rank only
+below rank 16. Saves already in this state work again on their next load; nothing in the save file changes.
+- `acr_gen1_arena.c/.h`: `acr_gen1_arena_is_sub_left`; `acr_gen1_arena_can_challenge` and `acr_gen1_arena_result`
+  allow that fight (no rank change).
+- `arena.c` (platform): `why_at` allows it; NEXT after such a win offers the next unbeaten pilot there; the MoA
+  SUB-ARENA row says OPEN (not CLEARED) while any are left.
+- `tests/test_gen1_arena.c`: `test_sub_left_behind` (the owner's path, the fights, a save round trip).
+- Checked headless with a save in the owner's state: every sub-arena pilot shows CLG, a won fight paid 10,000 and
+  left the player at rank 1 with the ladder unchanged.
+
+**Way back.** `git revert -m 1 <this PR's merge commit>`. Saves made meanwhile load fine either way (only `beaten`
+flags were added by the new fights).
+
+## 2026-12-08: VISUALS (one GRAPHICS row, the upgrades on as standard)
+
+**Why.** Owner: "let's make these the default settings so people see the upgrades. if they have little cost just
+make it a whole original or upgraded visuals toggle and remove individual settings".
+
+**Now.** SYSTEM > SETTINGS > GRAPHICS has VISUALS (**UPGRADED as standard**, or ORIGINAL) and FIGHT INTRO. The ten
+look rows (AC LIGHTING, FLASH LIGHTS, GLOW, SHADOWS, CONTRAILS, LANDING DUST, BOOST DUST, DAMAGE SMOKE, WATER
+SPLASHES, HEAT HAZE) are gone; VISUALS turns them all on or off. Measured cost and the reasons: docs/GRAPHICS.md
+"VISUALS".
+- `settings.h` / `settings.c`: field `visuals`, `settings_visuals()`; `SETTINGS_STANDARD` with named fields and
+  every look on; `settings.toml` key `visuals`; the old per-look keys are no longer read (an old file loads as
+  UPGRADED, everything else kept) or written; the page, its hints.
+- `garage.c`: the GRAPHICS entry's info lines.
+- `main.c`, `fx.c`, the renderers: unchanged (they read the same fields).
+
+**Way back.**
+- A player: VISUALS > ORIGINAL (the exact old picture).
+- Old look as the standard, keeping one row: in `settings.c` `SETTINGS_STANDARD`, set `.visuals` and the ten look
+  fields to 0.
+- Separate rows again, or one look out of the bundle: `git revert -m 1 <this PR's merge commit>` (rows and keys come
+  back; files saved meanwhile have no per-look lines, so those rows start at their old OFF standard), or take that
+  field out of `settings_visuals()` and give it a row as before.
+
+## 2026-12-08: HEAT HAZE (shimmer behind boosters and at energy barrels)
+
+**Why.** Owner: "Let's add some heat distortion effects around the boosters and around the barrels when firing
+energy weapons".
+
+**Now.** New row SYSTEM > SETTINGS > GRAPHICS > HEAT HAZE, **OFF as standard** (`heat_haze` in settings.toml), so
+nothing changes until it is turned on. With it on, the air shimmers behind a burning booster and at the barrel of an
+energy weapon just fired. How it works and what was checked: docs/GRAPHICS.md "HEAT HAZE".
+- `src/render/acr_render_haze.inc` (new, included by both back ends): `acr_render_haze` (declared in
+  `acr_render.h`): copy the screen box round the spots, draw it back over small wavy grids.
+- `acr_render_gl.c` / `acr_render_gles.c`: load `glCopyTexSubImage2D` and `glGetIntegerv`; the GL back end keeps
+  the 3D view's matrices; the GLES one resolves a 4x window with `glBlitFramebuffer` (GLES 3), else leaves the haze
+  out.
+- `fx.c` / `fx.h`: `fx_haze` (the spots), booster heat per AC, barrel puffs per energy shot.
+- `main.c`: after `fx_draw`, before the HUD, only with the row on. `settings.c` / `settings.h`: the row, its hint,
+  the file key.
+
+**Way back.** Turn the row OFF (the old picture exactly: nothing is copied or drawn). To take it out of the code,
+`git revert -m 1 <this PR's merge commit>`; an old settings.toml line `heat_haze = 1` is then simply ignored.
+
+## 2026-12-08: C26 Tank Breaker, the giant tank with its guns firing
+
+**Why.** Owner: "let's do the original mission salvage squad is made from. add cannons and missile launchers that
+are functional".
+
+**Now.**
+- `data/missions/acr/c26-tank-breaker.toml`: Master of Arena's Destroy Giant Tank (map 15, layout MOA-15) as one of
+  ours: the seven guns are the targets, 8:00, enemy damage and impact 50 %, the giant tank song (39), C2's fence,
+  haze and dust.
+- New mission key `enemy_reach` (percent, 100-250; spec `foe_reach`, used in `unit_pick`, acr_gen1_battle.c). The
+  tank's guns pick a target only within 7,500 / 10,000 / 12,500, so from the drop (about 15,000 to 18,000 away) none
+  of them fired, and they fell quiet again whenever a hit pushed you back. C26 sets 200 (15,000 / 20,000 / 25,000, as
+  ACG1PLUS's moa-m15 notes give). The disc mission (MOA-15) and every other mission are unchanged (0 = 100).
+
+**Seen** headless: at the drop, idle, the heavy gun and the missile pod pick you at once and an AC loses about 2,700
+AP in 55 s (MOA-15 from the same spot: no shot at all); won once the seven guns are down; tests pass. Screenshot:
+project files screens/custom-missions/c26-tank-breaker.png. Not played on a real screen.
+
+**Way back.** `git revert -m 1 <this PR's merge commit>`, or delete the .toml (and build/acr_gen1_mspec_data.c).
+
+## 2026-12-08: Thirteen missions of ours on the AC1 maps (C13-C25)
+
+**Why.** Owner, after the AC1 maps came in: "I like all the open maps except 19, 21 and 47 from ac1" (maps 102,
+106, 108, 111, 112, 117, 123, 126, 133, 134, 136, 137, 140).
+
+**Now.**
+- `data/missions/acr/c13-*.toml` to `c25-*.toml`: one mission on each of those maps, built like the PP-map ones
+  (`layout = "none"`, Master of Arena units borrowed with `add_from` / `add`, a 25,500 or 26,000 fence, 8:00,
+  enemy damage and impact 50 %). The units stand where AC1's own mission has its units, at the floor there. List
+  and notes: docs/missions/CUSTOM.md.
+- `acr_gen1_mission_map_ok` counts AC1's map slots (101-160, as `acr_gen1_mission_own_map_ok` already did). Before,
+  a mission file on an AC1 map passed the file check but the fight treated the map as an arena: no enemies were made
+  and the mission spec never ran (no win, no clock end). PP maps were already in.
+- `add` positions and facings now go through `ACR_FX` / `ACR_FYAW` like every import file's (demo_units.c): with
+  MAP SIDE on (the standard) the map's own placements are mirrored to the disc's side as they load, but our adds
+  weren't, so each stood at the mirror image of its spot. C8-C12 (PP maps) now stand where their files say too;
+  on the AC1 maps several adds had come out over water or off the floor and were left out.
+- A fenced mission's AC that falls 16,000 below the map (`ACR_GEN1_FENCE_FALL`, acr_gen1_battle.c) is lost (AP 0, so
+  the mission fails to the report). Map 133's roads (C21) stand over nothing: off the edge, the AC fell forever.
+- C11 Base Lockdown: 8 security MTs instead of 10 (the two nearest the drop dropped): with the adds on their
+  right side, ten took an idle AC from 8,384 AP to 740 in about 30 s headless.
+
+**Seen** headless: C8-C25 each make every unit (none left out) and are won ("Combat system disengaged") once their
+units are down (ACR_UNITS_DOWN_AT); an idle AC keeps at least about 3,400 AP after 45 s on every new one but C24
+(about 2,400); off C21's roads the AC falls, is lost and the report follows; all 53 tests pass. Not played on a
+real screen.
+
+**Way back.** `git revert -m 1 <this PR's merge commit>`. To drop only some missions, delete their `.toml` files
+(and `build/acr_gen1_mspec_data.c` so the build embeds the list again).
+
+## 2026-12-08: Armored Core (AC1) mission maps in the import (stages 101-160)
+
+**Why.** Owner, after the map previews (https://claude.ai/artifact/43PPD1JfanFSAvnVfcDcVE): "Can we look at the
+maps from AC 1?", then picked the open ones (AC1 maps 2, 6, 8, 11, 12, 17, 23, 26, 33, 34, 36, 37, 40) for our own
+missions.
+
+**Now.**
+- acr-import keeps AC1's `GG/COM/RTIM.T` too (it already kept FDAT.T for the ranking) and writes AC1's 47 mission maps
+  as stages 101-160 (stage = 100 + AC1 mission slot; 16, 29, 39 have no files, 0 the garage test is left out, 60 is
+  the second AC Battle map). AC1's maps are in Phantasma's layout, so `export_one` reads them as a PP map (pp = 2:
+  FDAT 2s+1, RTIM s, no arena code, so no out-of-area boxes). Lit with MoA's light sets, like PP's mission maps.
+- Their units and object records (`stages/1NN/objects.toml`) are exported after MoA's and PP's (U-numbers of
+  those stay put; `acr_export_gen1_units`, MAX_UNITS 384).
+- The start-up refresh converts them once when the import has AC1's RTIM.T and no stage 101. **An AC1 disc imported
+  before this change has no RTIM.T: import the AC1 disc again.** Imports without AC1 see no change.
+- Mission files may use maps 101-160 (`acr_gen1_mission_own_map_ok`); like PP maps they have no area boxes or
+  sections, so give a `fence`. No AC1 mission is playable: only our own mission files use these maps.
+
+**Seen** headless: all 47 maps convert from the AC1 disc pack, the unit list grows from 75 to 132, MoA and PP stages
+unchanged; stage 108 (Guard Freight Train's desert) loads in GARAGE > TEST; all 53 tests pass.
+
+**Way back.** `git revert -m 1 <this PR's merge commit>`; delete `stages/101`-`160` from the import if wanted
+(nothing else reads them).
+
+## 2026-12-08: Every mission of ours on an 8:00 clock
+
+**Why.** Owner: "Let's start all the missions with 8 minutes time".
+
+**Now.** C1-C12 all have `time = "8:00"` (C2 had no clock; the rest 3:00 to 5:00), briefings say eight minutes.
+
+**Way back.** `git revert -m 1 <this PR's merge commit>` (the old times are in that diff).
+
+## 2026-12-08: Ten new missions (C3-C12), five on Project Phantasma's maps
+
+**Why.** Owner: "lets make missions with maps: 04 / 05 / 06/ 07 / 13 / 50 / 51 / 54 / 62 / 65".
+
+**Now.**
+- Mission files C3-C7 on Master of Arena maps 4, 5, 6, 7, 13 (each map's own disc enemies, series pilots left out,
+  enemy damage / impact 50) and C8-C12 on Project Phantasma maps 50, 51, 54, 62, 65 (Master of Arena units put on
+  PP's own unit spots). Table and notes: docs/missions/CUSTOM.md.
+- Mission files may use PP maps: `layout = "none"` (every own placement left out); `demo_units.c` `spec_for`
+  takes a mission file on maps 50-66. Greyed without the PP import.
+- `add` takes up to 14 units (was 8).
+- A layout's late units (flag 0x40) wait for their section in our missions (`acr_gen1_mspec.no_late`) instead of
+  never appearing.
+- Mission files listed by number (`acr_gen1_custom.c` `custom_file`).
+
+**Seen** headless on the MoA and PP imports: every mission launches, its enemies join and wake (C3 gunships, C4
+turrets, C5 MTs, C7 flyers waiting for their section, C8-C12 borrowed units moving and firing); C11 first had 16
+MTs and took 6,800 AP in 40 s standing still: now 10. Shots of C8, C11, C12 in project files
+`screens/custom-missions/pp-missions.png`. Tests: listing order, C7 `no_late`, C11's PP spec, bad PP files refused.
+**Not checked:** any mission played through to its end by hand; the time limits are guesses.
+
+**Way back.** `git revert -m 1 <this PR's merge commit>`, or delete single `data/missions/acr/cN-*.toml` files
+(re-run cmake so the build drops them).
+
+## 2026-12-08: Missions return to the main menu; Salvage Squad's song; a squad intro of its own
+
+**Why.** Owner: "completing a mission should take the player back to the main hub menu and not back into mission
+select menu. there should be some hub opening transition or something. Add the music from the giant tank mission to
+salvage squad", and on the intro: "their intro should show them already boosting and when player takes control they
+should still be approaching from off field. don't recycle arena camera intros for missions. should be a unique intro
+for the mission".
+
+**Now.**
+- After a mission's report (OK / B) you are on the main menu, not MISSIONS; a mission without a report (and the MoA
+  ending) goes there too. The hub opens with a new transition (`ui_transition_start(3)`: a CRT power-on, 1.1 s,
+  input held meanwhile). `missions.c` `g_home_now` / `g_home_open`, `main.c` `g_hub_open_next`.
+- Mission files take `music = N` (XA song 0-63); C2 plays 39, Destroy Giant Tank's, from the fight's start.
+- The squad intro (`mission_intro.{h,c}`, main.c `g_mintro`) is rebuilt: 9.4 s, squad boosting from the first frame,
+  new shots (alongside, planted fly-by, your drop, over the shoulder), squad put 17,000 out toward you at the cut and
+  about 9,600 away at the controls; no READY / GO and no arena READY swing (the controls come at the intro's end);
+  you land facing them. Their first 1.6 s standstill was the disc start sequence's freeze: with the intro on it is
+  skipped (`acr_gen1_mspec_run.skip_start`), and `control_at` is set at the intro's end.
+
+**Seen** headless on C2: hub opening frames, the intro's frames (project files `screens/custom-missions/hub-opening.png`,
+`squad-intro-v2.png`), the squad's positions logged through the intro. ctest 53/53. The song: `missions: song 39`
+in the log (the container import has no music).
+**Not checked:** a real screen and controller; the song by ear.
+
+**Way back.** `git revert -m 1 <this PR's merge commit>`. Pieces: back to the mission list = in `missions.c` input
+`MS_REPORT` return `MC_NONE` and drop `g_home_now`; no song = delete `music` from c2-salvage-squad.toml.
+
+## 2026-12-08: Desert stages: black smoke trails instead of white
+
+**Why.** Owner: "On desert maps can we make the trails black and smokey instead of white".
+
+**Now.** On desert stages (`demo_stage_desert`: map 15, the Salvage Squad desert, and Sundown Desert, 81):
+- CONTRAILS (when the row is on) are dark exhaust puffs that swell and drift up instead of thin white lines. They
+  now also show on Sundown Desert (its dusk sky isn't "blue", so it had none). Same height/speed rules; a puff every
+  60 units of flight, filled in along the path on slow frames.
+- Missile exhaust (the disc's white ribbon) and rocket smoke are small black puffs too, for every AC and enemy.
+- Other stages unchanged. `fx.{h,c}` `fx_set_desert` / `g_desert`; `main.c` passes it each frame. No new setting,
+  no save, online or rules change. Details: docs/GRAPHICS.md "CONTRAILS".
+
+**Seen** headless on C2 (map 15), still and chase camera (project files `screens/desert-smoke/`).
+**Not checked:** Sundown Desert, a real device / CRT.
+
+**Way back.** `git revert -m 1 <this PR's merge commit>`, or make `demo_stage_desert` return 0 (white trails come back).
+
+## 2026-12-07: Far ground: one continuous sheet past the stage's edge (no round patches or gaps)
+
+**Why.** Owner: "a longer draw distance is really great, but seeing this pattern in almost every stage kinda sucks"
+(round floor patches with dark gaps beyond the stage, e.g. mission map 15's desert).
+
+**Cause.** Every MoA `far.obj` (chunk 3; stages 3, 4, 6, 15, 20, 21, 24, 25, 32, 33, 39) is the same model: a round
+16-sided sheet 11,750 units across with a square hole in its middle. `load_far` copied it into a 9 x 9 grid out to
+the horizon, so past the stage's edge each copy showed as a round patch with a hole, with the sky colour in the gaps
+between the circles. The PS1 never draws that far, so it never showed there.
+
+**Now.** `demo_stage.c` `far_ground`: the one picture the sheet repeats (a quarter of its texture page) is cut out as a
+repeating, mipmapped texture (`acr_render_texture` mode 3, GL and GLES; power-of-two sizes only) and laid over one flat
+sheet: 4,000-unit squares from the stage's box out 40,000 units past it (all round the middle when the stage's floor
+doesn't cover it, as on Ocean Platform). Same height (6 under the far plane), same light colour, 16 units a texel
+(the stage floors' density). Squares stop at the stage's box edge, so Snow Bunkers' pits stay open. About 1,900
+triangles instead of ~12,000 for the old tiles, so it's also cheaper on Android. No new setting; draw distance and
+fog unchanged. Log line: `stage: far ground N triangles (...)`. A far.obj of another shape (more than one texture,
+a non-power-of-two picture) keeps the old tiling.
+
+**Seen** headless (MoA import) on all 11 stages, before and after from outside the stage's edge
+(project files `screens/far-ground/`). **Not checked:** a real device / CRT.
+
+**Way back.** `git revert -m 1 <this PR's merge commit>`, or make `far_ground` return 0 (the old tiles come back).
+
+## 2026-12-08: Missions end the disc's way (no result words, fade to black); fight sounds restored on refresh
+
+**Why.** Owner: "during missions as they resolve do not show win text. missions should fa[d]e to black after radio
+transmission that has something like "ending combat mode" ... the players controls are locked and everything in
+stage continues to run as AC returns to neutral state with gun lowered." And: no sound in missions or the arena.
+
+**Now.**
+- `main.c`, menu missions (`g_rogue_fight == 3`): from the ending request (`mission.end_ticks`: COM 153 "Battle
+  over. Combat system disengaged." on a win, COM 158 / 157 on a failure) every pilot's controls are let go, the
+  stage and units run on, the player side's gun aim is dropped (`g_aim_table = -1`: the animation's own lowered
+  pose). Once decided: no WIN / LOSE word, no MISSION ACCOMPLISHED / ENTER TO GO ON; a 1.5 s fade to black
+  (`MISSION_FADE_MS`), then the debrief at 2.6 s (`MISSION_END_MS`, was 4 s).
+- `acr_import.c` refresh: the fight's sounds (`sfx/NN.wav`) are exported again when `sfx/01.wav` is missing
+  (before, a refresh only made the menu clicks, so an import without them had silent fights).
+- Testing aid: `ACR_UNITS_DOWN_AT` also downs a mission's squad ACs.
+
+**Way back.** `git revert -m 1 <this PR's merge commit>`. Smaller: drop `|| mission_ending_` from the input reset,
+or the `g_rogue_fight != 3` conditions on the two result texts in `main.c`.
+
+## 2026-12-08: Radar backing and fence arcs; downed squad keeps smoking; intro camera kept out of the tank
+
+**Why.** Owner on Salvage Squad: "mission perimeter still not showing on radar", "intro clips through the tank a
+bit", "when Salvage Squad are downed let's keep the smoke and sparks running on downed units".
+
+**Now.**
+- `battle_hud.c`: a black box at alpha 170 under the radar screen in **every fight** (the additive screen went
+  pale over bright skies). For a mission fence (`area_far`), each side past the radar's range is a short arc on
+  the rim toward it.
+- `fx.c` `fx_set_down_smoke`: fighters in the mask keep the no-AP smoke and sparks once down; `main.c` sets it
+  for the squad (fighters 1-3) in our missions, whatever DAMAGE SMOKE says.
+- `acr_gen1_mspec_area_box` + `main.c` radar: a mission map's own area boxes (class 249: 1 warning, 2 limit) are
+  drawn on the radar for any spec mission that has them (disc missions too), before the fence. C2's `fence` is
+  14,300 (was 22,000), just inside box 2, so it holds you instead of the mission failing "Out of area".
+- `main.c`: the mission intro camera goes through `cam_clip` (eye pulled in toward its look point at the first
+  map face). New testing aid `ACR_SQUAD_AP`.
+
+**Way back.** `git revert -m 1 <this PR's merge commit>`. Smaller: put C2's `fence` back to 22000; remove the
+mission-box branch of the radar in `main.c`; remove the backing `box(R, 260, 56, ...)` in
+`battle_hud.c` if the radar looks too dark on night stages; set `fx_set_down_smoke(0)` in `main.c`.
+
+## 2026-12-07: Salvage Squad all carry WG-MGA1
+
+**Why.** Owner: "the sniper rifle and handgun are locking me down and making me unable to move. let's give all 3 MG-A1".
+
+**Now.** `data/missions/acr/c2-salvage-squad.toml`: every squad hand weapon is 2 (WG-MGA1), was 6 / 3 / 8
+(WG-RF/5, WG-MG500, WG-HG512). Right backs unchanged.
+
+**Way back.** Put 6, 3, 8 back as the third value of the three `squad` lines.
+
+## 2026-12-07: Squad ACs take full damage; map 15 sky; mission fog, dust and the squad intro
+
+**Why.** Owner on Salvage Squad: "I don't think they're taking damage. Let's get the sky box fixed too and add a
+dust and fog effect so the far out space beyond the perimeter [is] better hidden", and "can we have an intro for the
+stage focusing on the 3 units ground boosting into the map in a formation then switch to the player dropping in".
+
+**Now.**
+- `acr_gen1_battle.c` `damage_by`: the missions' half damage only applies to team-0 fighters (you, a partner).
+  Mission-file squad ACs (team 1) take hits whole; before, their 50% AP plus the halved hits made each take about
+  70 rifle hits.
+- `demo_stage.c` `k_backdrops`: map 15 (mission desert) gets our made-up backdrop (it had none: dark navy). That
+  also gives it the backdrop haze (fog 18,000 to 39,000) for every mission on map 15.
+- Mission-file keys `fog = [start, end]` (`missions_fog`, applied after the stage's fog in `main.c`) and
+  `dust = true` (`fx_set_wind_dust`, `fx.c` `wind_dust`). C2: fog 7,000 to 28,000, dust on.
+- Mission-file key `intro = "squad"`: `mission_intro.c/.h` (cameras, overlay), `main.c` (squad held on forward +
+  boost, player held out of sight then dropped, skip puts everyone on their spots, radio line and height marker
+  hidden during it). C2 uses it.
+
+**Way back.** `git revert -m 1 <this PR's merge commit>`. Smaller: remove `intro`, `fog` or `dust` from
+`data/missions/acr/c2-salvage-squad.toml`; drop the `15` row from `k_backdrops`; or drop `&& t->team == 0` in
+`damage_by` to halve hits on the squad again.
+
+## 2026-12-07: Mission fence on the radar, and it holds the ACs too
+
+**Why.** Owner on Salvage Squad: "the map doesn't show the perimeter on radar". Map 15's desert has no boundary
+boxes; the mission file's `fence` (22,000) only held disc units, not ACs, and wasn't drawn.
+
+**Now.**
+- `acr_gen1_battle.c` `fighters_fence`: every AC (player, squad) past a mission's fence is put back on its edge
+  and its speed that way stopped (a wall, not out of area: no failure).
+- The radar (`main.c` HUD) draws the fence like an arena's boundary: red limit at the edge, yellow 2,000 inside,
+  for any mission file with a fence on a map without boundary boxes.
+
+**Way back.** `git revert -m 1 <this PR's merge commit>`, or remove `fence` from the mission file.
+
+## 2026-12-07: Salvage Squad's ACs at half AP and half attack
+
+**Why.** Owner after playing C2: "salvage squad is too strong. reduce their health by half and damage to half. I
+couldn't defeat any of them."
+
+**Now.** New mission-file keys `squad_ap` / `squad_damage` (percent of the squad builds' AP and weapon attack,
+default 100; applied in `main.c`'s mission sortie to fighters 1-3). C2 uses 50 / 50. The player's mission half
+damage still applies on top.
+
+**Way back.** Set `squad_ap` / `squad_damage` back to 100 (or remove them) in `data/missions/acr/c2-salvage-squad.toml`,
+or `git revert -m 1 <this PR's merge commit>`.
+
+## 2026-12-07: Human PLUS blade waves start at the blade arm (rules 43)
+
+**Why.** Owner's play-test: "sword beam seems to hit offset to the right and not center ahead".
+
+**Now.** The waves started at the *selected weapon's* muzzle (`muzzle_at`), so with a right-hand gun selected they
+flew off to the right of the AC. The disc starts them at the blade line's base (ACG1PLUS `mapping/blade.md` 7: point A,
+pb +0x38) and flies them flat along the facing. New fighter field `blade_at` (the left arm's hand on the standing
+model, `fighter_blade` in `main.c`, 8-unit grid so online PCs agree; the match hash takes it); `wave_origin` in
+`acr_gen1_battle.c` uses it, or the AC's middle when no model is loaded. So a wave now runs straight ahead from the
+blade arm, slightly left of centre, as on the disc. Mouse aim plays no part (the wave follows the facing).
+`ACR_REPLAY_RULES` 43 (older replays don't play on this build). Test: `test_gen1_battle` "wave starts at the blade arm".
+
+**Way back.** `git revert -m 1 <this PR's merge commit>` (rules go back to 42).
+
+## 2026-12-07: Keyboard and mouse controls (mouse aim, WASD strafe)
+
+**Why.** Owner: "lets add keyboard and mouse controls so I can test on pc", then "space should be boost, click for
+weapons, wheel to swap weapons or tab. WASD for movement, tab for weapon change, mouse for look".
+
+**Now.** (docs/KEYBOARD-MOUSE.md)
+- The mouse turns the AC and tilts the view for player 1 (MOUSE AIM, on as standard). It fills Dual Analog's
+  right-stick bytes, so it is never faster than the legs' turn or AC1's look speed; the sim, rollback pad and
+  replays are unchanged.
+- Mouse buttons: left click fires, right click blade, wheel switches weapon, middle click switches target.
+- Standard keys move to WASD: A / D now strafe, Q / E turn (arrows still turn). An untouched old `controls.toml`
+  moves over on load (`key_layout = 2`).
+- CONTROLS page: the KEYBOARD tab is now KEYS+MOUSE, each action row can take a mouse button (Delete clears it),
+  plus MOUSE AIM, MOUSE SPEED (1-10) and MOUSE Y rows.
+
+**Way back.** `git revert -m 1 <this PR's merge commit>` (keys go back to A / D turn, Q / E strafe; a
+`controls.toml` saved meanwhile keeps its keys, and its `mouse_*` lines are ignored). To keep the new keys but
+stop mouse aim without code: MOUSE AIM OFF on the CONTROLS page.
+
+## 2026-12-07: Salvage Squad's squad is built from the owner's UTUROA card (enemy ACs from builds)
+
+**Why.** Owner on C2's first squad (Enter Factory's AC from map 18): "that's a poor choice, thats one of the main
+villains of the series. I want this to be the base of 3 units who share the same paint scheme. no emblem required",
+with arm weapon R and back weapon R filled and varied, and themed names.
+
+**Now.**
+- Mission files can bring a **squad** of up to three enemy ACs from an AI Battle card: `squad_card`, `squad_paint`,
+  `squad = [...]` (`acr_gen1_custom.c`; docs/missions/CUSTOM.md). They fly as fighters 1-3 (`main.c` mission
+  sortie: `missions_squad`, each with its own AI preset, spot and paint, no emblem); `all_destroyed`
+  (`acr_gen1_mspec.c`) counts team-1 fighters still standing. Such a mission is flown alone for now (the partner
+  gate says "THIS MISSION IS FLOWN ALONE FOR NOW.").
+- C2 Salvage Squad: M45 / TAURUA, Seven Sisters / MATARII, Red Star F / FETUURA, the UTUROA card's build and paint with
+  different hand and right back weapons; the map 18 borrowed units are gone from C2 (`add_from` / `add` stay in
+  the format).
+- `ACR_MISSION_WATCH_UNITS` also logs each enemy AC (team, AP, place, target, weapon, kneeling, energy).
+
+**Way back.** `git revert -m 1 <this PR's merge commit>` (C2 goes back to the three map 18 units); disc missions
+never have a squad, so nothing else changes.
+
+## 2026-12-07: C2 Salvage Squad (wrecked tank, three-AC squad) and new mission-file keys
+
+**Why.** Owner: "Can we do 15 but make the tank already destroyed and smoking. Player encounters a squad of 3 AC's
+and had to take all 3 of them down", with the low-AP smoke and sparks where the guns were and the guns "darker and
+not move".
+
+**Now.**
+- New mission `data/missions/acr/c2-salvage-squad.toml` (listed after C1 in ARMORED CORE [R]).
+- New mission-file keys (`acr_gen1_custom.c`, docs/missions/CUSTOM.md): `wrecked` (left out of the fight, drawn at
+  2/5 brightness, smoke and sparks from `fx.c` `wreck_smoke`), `add_from` / `add` (units borrowed from another
+  map's layout, joined by `demo_units.c` `join_added` as placements 50+ of type 100+), `fence` (`acr_gen1_mspec.fence`,
+  `acr_gen1_battle.c` `unit_fence` after every unit move; 0 = off, so disc missions are unchanged).
+
+**Way back.** `git revert -m 1 <this PR's merge commit>`; or delete `c2-salvage-squad.toml` to drop only the mission
+(the new keys do nothing in a file that doesn't use them).
+
+## 2026-12-07: Warehouse Raid fixes after the first play (turrets, leftover Evil Kiss, MT strength)
+
+**Why.** Owner: "I don't think the cannons spawned. Also there's an ac on the map that is not tangible and doesn't
+move" and "Enemy MTs are also really strong and have have heavy impact".
+
+**Now.**
+- Placements a mission file leaves out are not drawn either (`demo_units.c`, `left_out`): Evil Kiss is gone.
+- New mission-file settings `enemy_damage` / `enemy_impact` (percent of the disc's; `acr_gen1_mspec.foe_damage` /
+  `foe_impact`), applied when units join: unit attacks and impacts, enemy-AC weapons and blades. C1 uses 50 / 50.
+  Disc missions are unchanged (their specs leave them at 0 = 100%).
+- C1's briefing says the turrets hang high on the store hall's walls (they were there and firing, above the view).
+- Testing aids: `ACR_PLAYER_AT` / `ACR_PLAYER_FACING` (start somewhere else in a mission), `ACR_MISSION_WATCH_UNITS`.
+
+**Way back.** `git revert -m 1 <this PR's merge commit>`; or set `enemy_damage` / `enemy_impact` back to 100 in
+`data/missions/acr/c1-warehouse-raid.toml`.
+## 2026-12-07: [Gen2] Gen 2 opponents lock on with their own AC2 FCS
+
+**Why.** Shared engine work from the Gen 2 roadmap: lock-on range. A Gen 2 opponent locked on with the Gen 1 FCS its
+build copied from the player, so its range and sight box were Gen 1's, not its AC2 FCS's.
+
+**Now.**
+- acr-import writes each Gen 2 AC's FCS lock classes (`fcs_class_0..3`, `fcs_max_locks`) into its `build.toml`, and
+  each AC2 weapon's lock class, most locks and lock time (`gen2_lock_class`, `gen2_max_locks`, `gen2_lock_time`)
+  into its part's `[gen2]` section. Format: `docs/research/gen2-fcs.md`.
+- `src/gen2/acr_gen2_fcs.c`, applied to fighter 1 when it is a Gen 2 opponent (`main.c` `gen2_fit_fcs`): lock range
+  = min(FCS class range, the weapon's range), the sight boxes from the FCS's degrees, missile lock time and most
+  locks. AC2 rockets and the flamethrower never lock. Gen 1 ACs and weapons are unchanged.
+- Needs a fresh Armored Core 2 import (RE-IMPORT DISC); an older import keeps the Gen 1 FCS.
+
+**Way back.** Remove the `gen2_fit_fcs` call in `SETUP_FIGHTER`.
+
+## 2026-12-07: [Gen2] Gen 2 opponents lunge with the blade by AC2's rules
+
+**Why.** Shared-engine work in the Gen 2 roadmap: the blade's lunge. A Gen 2 AI opponent's swing moved the Gen 1
+way (the Gen 1 lunge dragged the AC2 body along, re-syncing it every step), not AC2's.
+
+**Now (Gen 2 builds only, `ACR_GEN2`).**
+- The AC2 body does the swing (`acr_gen2_move.c`, states 11-13, read from SLUS_200.14; `gen2-movement.md`, "The
+  blade"): a wind-up to the arms' own lunge frame, then straight ahead at 3 m a frame (648 km/h), braking from
+  motion frame 10 unless forward is held, dead stop on frame 19, the recovery (8 frames locked). It turns to a locked
+  target at its top turn speed. The air slash flies at where the target will be, at up to the air top speed, and
+  drops or climbs to its height.
+- AC2's rules decide whether a swing starts (energy above the blade's cost, the wait after a lunge, the state); the
+  Gen 1 battle swings with it and still owns the hit. The lunge stops at the target's body.
+- acr-import writes each AC's swing timing (arms w15, w18) and its blade's cost and wait (w8, w10) into
+  `build.toml`. Older imports: frame 7 and no AC2 cost or wait.
+- The Gen 2 model plays its swing motions (49, 50).
+- Normal builds: no change.
+- Checked: build and ctest (51) with `ACR_GEN2` on; new blade tests in `gen2_move` and `gen2_link`; acr-import on the
+  AC2 split files. Not play-tested.
+
+**Way back.** Revert this PR.
+
+## 2026-12-07: [Gen2] Finished AC2 opponents: every leg type, weapon arms, shields, cannon fold, Stoic (roadmap step 2, part 3)
+
+**Why.** The rest of roadmap step 2: the AC2 opponents on non-two-legged legs stood still, ten Ravens' weapon arms
+didn't fire, shields and cannon folding were missing, and rank 13 wasn't built.
+
+**Now (Gen 2 builds only, `ACR_GEN2`).**
+- Motion fix for every Gen 2 AC: a motion key's second word is the frames to the next key, not its frame, so every
+  clip stopped after two keys. Walks, boosts and turns now play in full.
+- Heavy reverse joint, four-legged, caterpillar and hover legs are animated (their node maps and leg parents) and
+  stand on the floor.
+- Weapon arms (EAW-MG-03, EAW-BZD, EAW-DC10, ZAW-XP/T9, ZAW-SPLASH, ZAW-LC/NPM, EAW-H801, EAW-S604) are their right
+  B models (365-373, by texture) and fire their own AC2 gun as a Gen 1 weapon arm (`parts/arms/gen2-ai`,
+  `arms_part`).
+- Rank 13 Stoic is built (its arms are B 373): all 57 Ravens.
+- Shields are drawn on the left arm (they don't block yet).
+- Back cannons fold their barrel up unless they are the picked weapon (a stand-in: AC2's own fold isn't decoded).
+- Normal builds: no change.
+- Checked: build and ctest with `ACR_GEN2` on and off; acr-import on the AC2 split files (57 Ravens, every leg type's
+  clips), poses drawn from ac.glb.
+
+**Way back.** Revert this PR and re-import. Older imports keep working (no `arms_part` / fold lines: no change).
+
+## 2026-12-07: [Gen2] Armored Core 2's arena: climb AC2's ladder with your Gen 1 AC (roadmap step 4)
+
+**Why.** Roadmap step 4: the AC2 rank ladder climbed by a Gen 1 player, with challenges, rewards and menus, on ACR's
+Master of Arena arena flow.
+
+**Now (Gen 2 builds only, `ACR_GEN2`).**
+- A new arena, AC2 ARENA: GARAGE > AC2 ARENA, or the last row of the ARENA list. Your garage AC starts at rank 50
+  and climbs AC2's ladder of Ravens (ranks 1-49), with the ladder, profile, challenge window, VS screen and result
+  screen the other arenas use. The Raven is drawn and fights as GEN 2 TEST's opponent does (AC2 movement, energy,
+  AP, heat, its own weapons), flown by its own pilot. Stages: the eight AC2 arenas in the challenge window.
+- AC2's own rules, read from the game's code (docs/research/gen2-arena.md "The ladder"): only the Raven just above
+  you can be challenged; a win swaps your two places; a Raven you beat can't be fought again; the first win pays
+  his prize x 100 credits into your garage. No prize parts (none on the USA disc).
+- Rank 13 (Stoic) isn't built by acr-import yet: he is kept out of the list and rank 12 is next from 14.
+- acr-import: the rank table is read the right way round (row = Raven, value = starting rank). Six Ravens were in
+  each other's ACs (17/22, 24/35, 30/34): Higher Force now flies Bipolar at rank 17, Super Sonic Laser Blade at 22,
+  and so on. Re-import the Armored Core 2 disc to get it.
+- AC2 Ravens' emblems (emblem.png) show on the VS screen and, once beaten, in EMBLEM's WON tab.
+- One player only for now: split screen and online refuse AC2 ARENA challenges with a message.
+- Normal builds: no change (the arena list and saves are the same; `ACR_GEN1_ARENA_COUNT` is 11, the AC2 arena has
+  no opponents there).
+- Checked: build and ctest with `ACR_GEN2` on and off (new `test_ac2_arena` in gen1_arena, gen2_arena updated);
+  acr-import on the AC2 split files: 56 Ravens at their right starting ranks.
+
+**Way back.** Revert this PR. Saves keep working: an arena.toml with the AC2 arena in it reads in older builds
+(arena 10 is skipped).
+
+## 2026-12-07: Our own missions from mission files; first one, C1 Warehouse Raid
+
+**Why.** Owner: "I don't think the missions are worth all the effort we're putting in. Can we generate our own
+missions using the in games maps and making up our own scenarios that tries to replicate enemy placement". Plan:
+https://claude.ai/artifact/65oXLXQFiSHTCebPwTicx5 (owner picked "Standard variant only first").
+
+**Now.**
+- New `src/gen1/acr_gen1_custom.{h,c}`: reads a mission file (`data/missions/acr/*.toml`, built into the program
+  next to the specs) and turns it into a mission spec: the units and drop of a disc mission's layout on the same map,
+  minus the placements it removes, with the file's own win and clock in place of the disc rules.
+- Specs can leave placements out (`acr_gen1_mspec.leave_out`; `demo_units.c` doesn't make them).
+- The MISSIONS list puts our missions after P4 in the ARMORED CORE [R] folder (`acr_gen1_missions_build`); the list
+  holds 64 rows (was 48). Their briefing says "ARMORED-CORER MISSION."
+- First mission, C1 Warehouse Raid (Murakumo Millennium, map 8, 24,000 C, 4:00): destroy Cavern Invasion's six
+  cannon turrets; Evil Kiss is left out. How-to and status: `docs/missions/CUSTOM.md`.
+- Testing aid `ACR_UNITS_DOWN_WAITING=1` (with `ACR_UNITS_DOWN_AT`) also destroys enemies waiting for their section.
+- The disc missions are unchanged.
+
+**Way back.** `git revert -m 1 <this PR's merge commit>` removes it all. To hide only the missions, delete the files
+in `data/missions/acr/`.
+## 2026-12-07: Meteorite mission: the meteor falls, the crater forms, Regulon stays on the map
+
+**Why.** Owner played Recover Meteorite (MoA mission 4): "the meteor never falls or creates a crater and enemy AC
+doesn't move or behave normally. I lost due to chasing him but he was way out of bounds. also he lacks animations."
+
+**Now.**
+- Importer (`tools/acr_import/acr_stages_moa.c`): each breakable section's wreck model (disc data +0x10, box at
+  +0x14..+0x23) is exported as an extra area, kept out of sight until its section breaks. Mission maps also export
+  MoA's extra models (map file chunk 0) as `extra.obj` (map 4: the meteorite, model slot 72). An import without the
+  new `(wreck area: ` line in `gimmicks.txt` is refreshed on start (`acr_import.c`).
+- Breakables (`acr_gen1_gimmick.c`): a section with a wreck swaps to it when it breaks (drawing and collision).
+- Mission runner: new `fall` action (a model flies from one stage point to another at a set speed), `fade` from
+  white, and `put_at` in a film's moves (a placement put at a literal spot). The renderer draws the fall and the
+  mission fades (they were sent but not drawn before).
+- `moa-m04.json`: the start film's meteorite falls from point 6 to point 5 (disc film 0 hook: tick 150, speed 128),
+  white flash, the eight crater sections (5, 20, 30, 51, 60, 61, 70, 75) break into their wrecks, fade back from
+  white. Regulon's film puts him at (-8000, 0, 4000) facing 0x800 (disc cutscene 1), inside the combat area; his own
+  placement (-13000, 10000) is outside it.
+- Enemy ACs (`acr_gen1_battle.c`, all missions): a two-legged enemy AC standing or walking now brakes on the ground.
+  Gun recoil pushed him and nothing slowed him down, so a rapid-fire AC like Regulon slid off the map in his standing
+  pose and fell forever. Marked a guess in the code (the disc's brake call for this state isn't pinned yet).
+- Checked headless: the meteor falls in front of the player, the flash, a crater about 750 deep with the rock in it,
+  its walls stop the player; Regulon over two minutes stays within x -13169..5391, z -12451..5027, walking,
+  boosting and jumping with his animations (before: slid to (-22687, -18006) and fell). ctest 49/49 with updated
+  mission 4 checks. Not checked: a real screen; enemy AC boost flames, dust and sounds (not built yet).
+
+**Way back.** Revert the PR (`git revert -m 1 <merge commit>`). The importer refresh then no longer triggers;
+leftover wreck / extra files in an import are ignored by the old code. To undo only the slide fix, remove the
+`eac_brake` call at the end of `eac_biped_ground`.
+
+## 2026-12-07: [Gen2] Armored Core 2's arena Ravens as GEN 2 TEST opponents (roadmap step 3, part 1)
+
+**Why.** Roadmap step 3: the AC2 arena Ravens taken from the disc (names, ranks, builds, emblems, AI behaviour) and
+fed into ACR's AI builder.
+
+**Now (Gen 2 builds only, `ACR_GEN2`).**
+- acr-import reads AC2's rank table (AC2DATA.BIN 2200) and each Raven's record (2200 + k): 56 of the 57 Ravens are
+  built in `gen2/ac2/arena/RR-<pilot>/` (rank 13 has arms with no in-game model on the disc) with `raven.toml`
+  (pilot, AC, rank, prize, parts, paint, description), `emblem.png`, `ai.toml` and `ac2-ai.toml` (their AI tables
+  as on the disc). Format: `docs/research/gen2-arena.md`.
+- `ai.toml` is the Raven's pilot for ACR's AI builder (the six sliders and skill), a first mapping from its own
+  behaviour weights. GEN 2 TEST flies a Raven with it in place of BALANCED.
+- The Ravens follow the seven test builds in `acs.toml`, top rank first, named "RANK. PILOT - AC". GEN 2 TEST:
+  BACK + RB / BACK + X (keys `]` / `[`) go to the next / previous AC2 opponent and start a fresh round. SETTINGS >
+  TEST OPPONENT > GEN 2 OPPONENT lists them too.
+- Ravens wear and fire their own laser blades and back units (the step 2 part 2 parts). A Gen 2 AC may now have no
+  booster (caterpillar legs) or no right-arm gun (its hand stays empty); inside, extension and shields count for
+  weight and drain. Roster up to 72 ACs.
+- Normal builds: no change.
+- Checked: build and ctest with `ACR_GEN2` on and off (new test `gen2_arena`); acr-import on the AC2 split files, every
+  Raven's build and pilot read back.
+
+**Way back.** Revert this PR. Older imports keep working (the seven test builds only).
+
+## 2026-12-07: [Gen2] Gen 2 AI opponents: blades, back weapons, overboost, boosters (roadmap step 2, part 2)
+
+**Why.** Roadmap step 2, round 2: the Gen 2 opponents only had their right-arm gun, wore one booster model and
+never overboosted.
+
+**Now (Gen 2 builds only, `ACR_GEN2`).**
+- acr-import writes AC2's five laser blades and 22 back weapons (missiles, rockets, cannons) as hidden Gen 1
+  parts (`parts/blade/gen2-ai` index 10-14, `parts/back/gen2-ai` index 80-110) with AC2's own attack, ammo,
+  reload, range, heat and blade energy. How they fly, lock and look comes from a Gen 1 part of the same kind
+  (new `behave_as` key in demo_data.c: the Gen 1 part's lines the file doesn't set itself).
+- Six of the seven Gen 2 ACs now carry a blade and/or back units (the test AC is unchanged), each within AC2's
+  weight limit and energy output; they are drawn on the AC (blade on the left hand, back units on the core's
+  back mounts) and the opponent fights with them.
+- Each AC wears its own booster model (seven AC2 booster models matched to the seven boosters in order: a best
+  guess, docs/research/gen2-models.md).
+- The AI overboosts: it lights the overboost when the target is far (over 250 m) and its energy is near full,
+  and puts it out up close (under 100 m) or when energy runs low.
+- Normal builds: no change. Other leg types (heavy reverse joint, four legs, caterpillar, hover) are still not
+  animated, so no Gen 2 AC uses them yet.
+- Checked: build and ctest with `ACR_GEN2` on (new checks in `gen2_acfile` and `gen2_link`); acr-import run on the
+  AC2 split files; the blade and back parts read back through demo_data.c with a Gen 1 stand-in part.
+
+**Way back.** Revert this PR. Older imports keep working (the opponents fight with their arm gun only).
+
+## 2026-12-07: [Gen2] AC2 arenas get their own distance fog
+
+**Why.** Known gap from the AC2 arena stages: the fog numbers on the disc weren't understood, so the arenas had none.
+
+**Now.**
+- Read: the fog is a + b / depth with a, b made from a near and far distance (157: exactly 300 to 600 AC2 units).
+  acr-import writes `fog = [r, g, b, start, end]` (world units) and `fog_ab` to each AC2 stage's `stage.toml`.
+- Gen 2 builds: AC2 stages draw with that fog (154 and 157 are dark, close fog arenas; 151's sea fades to sky blue).
+  Needs a re-import of the AC2 disc. Gen 1 stages unchanged.
+- Surface classes looked at: they are bit flags found on floors and walls alike, so floors and walls stay by slope
+  (`docs/research/gen2-stages.md`).
+- Checked: build and ctest with `ACR_GEN2` on; export of all eight stages.
+
+**Way back.** Revert this PR (the stages go back to the engine's usual haze).
+
+## 2026-12-07: [Gen2] Gen 2 AI opponents built from AC2 parts (roadmap step 2, part 1)
+
+**Why.** Roadmap step 2: full AC2 builds assembled from parts as AI-controlled opponents, with Gen 2 movement,
+energy, heat and weapons. Until now there was one hard-wired test AC, with its numbers typed into the code and a
+Gen 1 weapon set copied from your own AC.
+
+**Now (Gen 2 builds only, `ACR_GEN2`).**
+- acr-import assembles seven AC2 ACs from shop parts (`gen2/ac2/test-ac`, `gen2/ac2/acs/NN-*`, listed in
+  `gen2/ac2/acs.toml`): model, motions, gait, and a `build.toml` with every number the Gen 2 rules read, taken from the
+  parts' records on the disc. The test AC read this way gives exactly the hand-typed test numbers (new test
+  `gen2_acfile`).
+- Motions now also load for mid and light humanoid legs and light reverse-joint legs (their motion sets have 32
+  nodes in the same layout).
+- All 25 AC2 right-arm weapons are written as Gen 1 hand parts (index 40-64). ZWG-RF/37 stays in `parts/hand/gen2`;
+  the others go in `parts/hand/gen2-ai`, which no shop, garage or list shows.
+- SETTINGS > TEST OPPONENT > GEN 2 OPPONENT picks the AC GEN 2 TEST fights. That AC moves, drains energy, overheats
+  and takes hits by its own parts, and fires its own AC2 arm weapon (no Gen 1 blade or back units).
+- Every Gen 2 AC uses the same metre scale (x83.5: 1 m = 20.875 Gen 1 world units), so their heights differ as in AC2.
+- Normal builds: no change.
+- Checked: build and ctest with `ACR_GEN2` on; acr-import run on the AC2 split files.
+
+**Way back.** Revert this PR. Older imports keep working (only the test AC, as before).
+
+## 2026-12-07: [Gen2] Armored Core 2's eight arena stages in GEN 2 TEST
+
+**Why.** Gen 2 roadmap step 1: AC2's arena stages, from the disc, with their geometry, textures, collision and
+original lighting, playable with a Gen 1 AC.
+
+**Now.**
+- acr-import (Armored Core 2 import) also writes AC2DATA.BIN 150-157 to `gen2/ac2/stages/<file>/`
+  (`tools/acr_import/acr_stages_ac2.c`; format in `docs/research/gen2-stages.md`).
+- Gen 2 builds: stage ids 1150-1157 load them. GARAGE > GEN 2 TEST starts on the first; BACK + D-pad LEFT (F7)
+  goes to the next. AC TEST goes back to its own stage.
+- `demo_stage.c` with `ACR_GEN2`: more texture batches and sky models, extra `visual-N.obj` files, colour per point
+  for AC2 stages, fog colour behind a stage with no sky. Gen 1 stages draw as before.
+- Normal builds: no change (all behind `ACR_GEN2`; the importer only adds files under `gen2/`).
+- Checked: build and ctest with `ACR_GEN2` on, the changed files built with it off; the eight stages exported from
+  the split disc files, both starts of each on a floor.
+
+**Way back.** Revert this PR. Old imports keep working; the extra `gen2/ac2/stages` folder is ignored.
+
+## 2026-12-07: [Gen2] Gen 2 project setup: test app, GEN 2 TEST menu, gen2 label
+
+**Why.** Roadmap step 0 for the Gen 2 project (AC2 arena and stages): the owner tests on a Retroid Pocket 5, and
+there was no way to get a Gen 2 build on it; the roadmap asks for a Gen 2 test menu behind the flag.
+
+**Now.**
+- Android `-Pgen2` builds "ACR Gen 2" (`ACR_GEN2` on, its own package, installs beside the normal app). CI builds it
+  on every push as a workflow artifact only; no release carries it (owner: not published until a substantial release).
+  Its updater doesn't update it.
+- GARAGE > GEN 2 TEST (Gen 2 builds only): AC TEST against the Gen 2 test AC, AI flown.
+- GitHub label `gen2` made and put on the earlier Gen 2 PRs. Docs: `docs/GEN2-GATE.md`.
+- Normal builds: no change (the menu entry and the test app exist only with the flag on).
+- Checked: build and ctest with `ACR_GEN2` off and on.
+
+**Way back.** Revert this PR.
+
 ## 2026-12-07: Two-legged idle thump removed
 
 **Why.** Owner listened: "Idle sound is wrong. Remove it.. turning sound is fine."
@@ -742,7 +1770,6 @@ shown with the disc's own font (a later step).
 
 **Way back.** Revert the PR. US imports never read `acr_moa_region`'s JP row; deleting `region.txt` from an import
 makes refreshes treat it as US.
-
 
 ## 2026-12-04: Champion Arena's prize SP-ABS_Re is handed over
 

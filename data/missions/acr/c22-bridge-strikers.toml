@@ -1,0 +1,32 @@
+# C22 Bridge Strikers: Armored-CoreR's own mission (docs/missions/CUSTOM.md).
+# Owner, 2026-12-08: missions on the open AC1 maps (all but 19, 21 and 47).
+# Armored Core (AC1) map 134 (Eliminate Strikers' long causeway across open
+# water). Master of Arena's Eliminate Intruders units (map 16) on the bridge
+# where AC1's strikers stand, and two AC-bodied units further along it.
+
+id        = "C22"
+name      = "Bridge Strikers"
+requester = "Chrome"
+map       = 134
+reward    = 28000
+time      = "8:00"
+layout    = "none"
+fence     = 25500
+add_from  = 16
+add = [4, 52, -1625, -5600, 2059]
+add = [4, 61, -1625, 13000, 2050]
+add = [4, -63, -1625, 8500, 2046]
+add = [4, 299, -1625, 12003, 2057]
+add = [4, -294, -1625, -4904, 2007]
+add = [5, 0, -1625, 18000, 2048]
+add = [5, 0, -1625, 22000, 2048]
+
+enemy_damage = 50
+enemy_impact = 50
+win       = "destroy all"
+
+pages = [
+  "A Murakumo strike team has cut\nthe causeway. Clear the bridge\nfrom end to end.",
+  "Destroy @1all the units@0 on the\nbridge: five MTs and two\nAC-bodied units further north.\nFinish within @1eight minutes@0.",
+  "Theater of operations: \n  Causeway\nEnemy forces:\n  MT x5\n  AC-bodied unit x2\nObjective: Destroy all\nTime limit: 8:00",
+]

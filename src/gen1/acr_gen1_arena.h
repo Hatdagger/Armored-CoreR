@@ -29,6 +29,10 @@
  *  - The beaten opponent drops to just below the player; the ones between
  *    move up one (so the sub arena never strands the player). Beating the
  *    one just above means taking its place.
+ *  - The sub arena left behind (2026-12-09): going up into MoA ARENA
+ *    from the sub arena (every arena open) leaves the sub arena's unbeaten
+ *    opponents below the player. They stay open challenges: a win pays and
+ *    marks them DEFEATED, with no rank change (acr_gen1_arena_is_sub_left).
  *  - Rematches (user, 2026-11-25): a beaten ("DEFEATED") opponent below
  *    the player can be fought again, in any arena, for fun only: no rank
  *    change, no money, no part. It still counts in the ARENA REPORT.
@@ -71,9 +75,25 @@
  * Arena (user, 2026-11-27: the normal Arena is Phantasma's; Master of
  * Arena's ladders stay as Ex Arenas). Master of Arena keeps the low numbers
  * so saves and Rogue Arena runs made before stay as they are. */
-#define ACR_GEN1_ARENA_COUNT  10
+#define ACR_GEN1_ARENA_COUNT  11
 #define ACR_GEN1_ARENA_MOA    0     /* Master of Arena's main ladder (ranked + sub arena) */
 #define ACR_GEN1_ARENA_PP     9     /* Project Phantasma's: the main Arena */
+/* [Gen2] Armored Core 2's arena (roadmap step 4, 2026-12-07): a Gen 1 player
+ * climbs AC2's ladder of Gen 2 Ravens. Only ACR_GEN2 builds give it opponents
+ * (arena.c); elsewhere it has no places and nothing shows. Its rules, from
+ * the AC2 disc (SLUS_200.14, docs/research/gen2-arena.md "The ladder"):
+ *  - 50 places shown, the player starting at 50 (the rank table's ranks
+ *    51-58 are never listed in the normal arena: its list stops at 50);
+ *  - only the Raven just above can be challenged (menu 0x254088: status 2
+ *    for rank - 1 only); a beaten Raven can't be fought again (status 3);
+ *  - a win swaps the two places (0x253958): the player takes the Raven's
+ *    rank, the Raven takes the player's old one; nobody else moves;
+ *  - the first win over a Raven pays its prize x 100 (0x253bd8; a Raven
+ *    already beaten has its prize zeroed when loaded, 0x256404); its prize
+ *    part (record +0xA0) is none for every Raven on the USA disc.
+ * A Raven the import couldn't build (rank 13 for now) is kept out of the list
+ * (hidden): the next one up is challenged in his place. */
+#define ACR_GEN1_ARENA_AC2    10
 #define ACR_GEN1_ARENA_PLACES 50    /* the most places in one arena (arena 0) */
 #define ACR_GEN1_ARENA_RANKED 15    /* arena 0: ranks 1-15 ranked, the rest the sub arena */
 #define ACR_GEN1_ARENA_YOU    255   /* the player's place in holder[] */
@@ -163,6 +183,13 @@ acr_gen1_arena_why acr_gen1_arena_can_challenge(const acr_gen1_arena *s, int a, 
 /* A fight against rank `rank` would be a rematch: an opponent below the
  * player that has been beaten before (no rank change, no prize). */
 int acr_gen1_arena_is_rematch(const acr_gen1_arena *s, int a, int rank);
+/* Master of Arena's sub arena, after the player went up into MoA ARENA
+ * before beating everyone in it (2026-12-09): an opponent there below the
+ * player, not beaten yet and in the list. He can still be challenged; a
+ * win pays as a first win and marks him DEFEATED, and nobody moves (on the
+ * disc a sub-arena win never moves the rank either: 0x800BBEA8 changes it
+ * only below rank 16). */
+int acr_gen1_arena_is_sub_left(const acr_gen1_arena *s, int a, int rank);
 /* The opponent at rank `rank` has been beaten at least once (DEFEATED). */
 int acr_gen1_arena_defeated(const acr_gen1_arena *s, int a, int rank);
 

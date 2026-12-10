@@ -24,6 +24,7 @@ typedef struct demo_unit_model {
     acr_anim_set anims;
     acr_mtl mtl;
     uint32_t texture[ACR_MTL_MAX];      /* per material, 0 = flat colour */
+    uint8_t hidden[ACR_MTL_MAX];        /* per material: a marker, never drawn (demo_units.c load_model) */
     int pieces;
     acr_mesh piece[DEMO_UNIT_PIECES];
 } demo_unit_model;
@@ -42,6 +43,8 @@ typedef struct demo_unit_object {
     int attack2;                        /* record +26 (raw word 13): the second attack (m1's bombs) */
     int arg, arg2;                      /* record +30 / +32 (raw words 15, 16): object +0x104 / +0x106 */
     int unit;                           /* its unit in the joined battle, -1 none */
+    int left_out;                       /* left out by one of our own missions: not drawn either ... */
+    int wrecked;                        /* ... unless it stands as a dark, smoking wreck ("wrecked") */
 } demo_unit_object;
 
 #define DEMO_UNIT_MOTION_KEYS 512
@@ -63,6 +66,12 @@ typedef struct demo_units {
     demo_unit_object object[DEMO_UNIT_OBJECTS];
     int motions;                        /* handlers' motion sets loaded (the battle's units point here) */
     demo_unit_motion motion[DEMO_UNIT_MODELS];
+    /* The map's extra models (stages/MM/extra.obj, imports from 2026-12-07 on):
+     * "o areaN" = model-table slot 72 + N, each around its own origin (m4's
+     * meteorite). extra.tri_count 0 = none. */
+    acr_mesh extra;
+    acr_mtl extra_mtl;
+    uint32_t extra_tex[ACR_MTL_MAX];
 } demo_units;
 
 /* Loads mission map `map`'s objects and their units; returns the number of
@@ -84,6 +93,12 @@ int  demo_units_join(demo_units *u, const char *import_dir, int map, acr_gen1_ba
  * map's sections come from the import (stages/MM/sections.txt). The spec
  * and sections stay here for the fight (the battle points to them). */
 const acr_gen1_mspec *demo_units_spec(void);
+/* The next demo_units_join plays our own mission `id` ("C1", acr_gen1_custom.h)
+ * if it is on that map; NULL or "": the map's own spec as before. */
+void demo_units_use_custom(const char *id);
+/* Draws our own missions' added units ("add", borrowed from another map). */
+void demo_units_draw_added(const acr_gen1_battle *b, float tick, const acr_lighting *light);
+#define DEMO_UNIT_WRECKS 16
 /* Radio / COM line n as the HUD shows it (missions/radio-moa.txt, the
  * game's markup taken out), or NULL. */
 const char *demo_units_radio(const char *import_dir, int n);
@@ -100,5 +115,9 @@ int  demo_units_borrow(demo_units *u, const char *import_dir, int from_map, int 
  * them, in their state's animation (MTs) or animation 0, blinking when hit
  * and gone once destroyed; the rest standing in animation 0. b may be NULL. */
 void demo_units_draw(const demo_units *u, const acr_gen1_battle *b, float tick, const acr_lighting *light);
+/* Draws extra model `slot` (72 + n) at pos (engine world, y up), turned
+ * `spin` radians about the axis `dir` points along (a unit vector, engine
+ * world). 0 when the map has no such model. */
+int  demo_units_draw_extra(const demo_units *u, int slot, const float pos[3], const float dir[3], float spin);
 
 #endif
