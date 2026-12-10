@@ -24,7 +24,7 @@
  * DISC; two such copies fell out of step online at the first check). */
 /* 2026-12-08: VISUALS UPGRADED (every GRAPHICS look on) is the standard, owner's ask. */
 #define SETTINGS_STANDARD { .fullscreen = 0, .window = 1, .hud_wide = 0, .smooth_anim = 1,                       \
-    .fx_volume = 7, .menu_volume = 7, .music_volume = 7, .world_mirror = 1,                                      \
+    .fx_volume = 7, .menu_volume = 7, .music_volume = 7, .vibration = 7, .world_mirror = 1,                                      \
     .hud_color = HUD_LOOK_GREEN, .lock_sight = HUD_LOOK_SIGHT_SMALL, .autosave = 1, .antialias = 1,              \
     .visuals = 1, .ac_lighting = 1, .flash_lights = 1, .glow = 1, .shadows = 1, .contrails = 1,                  \
     .landing_dust = 1, .boost_dust = 1, .damage_smoke = 1, .splashes = 1, .heat_haze = 1, .fight_intro = 1 }
@@ -117,6 +117,7 @@ void settings_load(void) {
     s->hud_color = file_value(t, "hud_color", s->hud_color, 0, HUD_LOOK_COLORS - 1);
     s->lock_sight = file_value(t, "lock_sight", s->lock_sight, 0, HUD_LOOK_SIGHTS - 1);
     s->autosave = file_value(t, "auto_save", s->autosave, 0, 1);
+    s->vibration = file_value(t, "vibration", s->vibration, 0, 10);
     s->render_scale = file_value(t, "render_scale", s->render_scale, 0, SETTINGS_RENDER_SCALES - 1);
     s->antialias = file_value(t, "anti_aliasing", s->antialias, 0, 1);
     s->frame_cap = file_value(t, "frame_rate", s->frame_cap, 0, SETTINGS_FRAME_CAPS - 1);
@@ -149,6 +150,7 @@ int settings_save(void) {
         "fight_volume     = %d   # 0..10\n"
         "menu_volume      = %d   # 0..10\n"
         "music_volume     = %d   # 0..10\n"
+        "vibration        = %d   # controller shake on hits: 0 off .. 10\n"
         "gen2_test_opponent = %d # AC TEST opponent: 0 Gen 1, 1 AC2 test AC still, 2 AC2 test AC with AI (Gen 2)\n"
         "maps_as_on_disc  = %d   # 1 maps as on the discs (standard), 0 the old mirrored maps (before 2026-11-29)\n"
         "hud_color        = %d   # fight HUD colour in place of green: 0 green, 1 cyan, 2 blue, 3 purple, 4 pink, 5 white\n"
@@ -161,7 +163,7 @@ int settings_save(void) {
         "fight_intro      = %d   # 1 a skippable intro before READY (Arena, VS), 0 straight to READY\n"
         "gen2_opponent    = %d   # GEN 2 TEST's AC2 opponent: its place in the import's gen2/ac2/acs.toml (0 the test AC)\n",
         g_settings.fullscreen, g_settings.window, w, h, g_settings.hud_wide, g_settings.smooth_anim,
-        g_settings.fx_volume, g_settings.menu_volume, g_settings.music_volume, g_settings.gen2_test,
+        g_settings.fx_volume, g_settings.menu_volume, g_settings.music_volume, g_settings.vibration, g_settings.gen2_test,
         g_settings.world_mirror, g_settings.hud_color, g_settings.lock_sight, g_settings.autosave,
         g_settings.render_scale, g_settings.antialias, g_settings.frame_cap, g_settings.visuals, g_settings.fight_intro, g_settings.gen2_opponent);
     return n > 0 && n < (int)sizeof text && SDL_SaveFile(path, text, (size_t)n);
@@ -170,7 +172,7 @@ int settings_save(void) {
 /* ---- the page ---- */
 
 enum { V_FULLSCREEN, V_WINDOW, V_HUD, V_HUD_COLOR, V_SIGHT, V_ANIM, V_MIRROR, V_SCALE, V_AA, V_FPS, V_COUNT };
-enum { A_FIGHT, A_MENU, A_MUSIC, A_COUNT };
+enum { A_FIGHT, A_MENU, A_MUSIC, A_VIBRATION, A_COUNT };
 /* GRAPHICS (2026-12-07, docs/GRAPHICS.md; one VISUALS row since 2026-12-08) */
 enum { G_VISUALS, G_INTRO, G_COUNT };
 #ifndef ACR_GEN2
@@ -227,7 +229,7 @@ static void change(settings_ui *ui, int dir) {
         default: return;
         }
     } else {
-        int *v = ui->cur == A_FIGHT ? &s->fx_volume : ui->cur == A_MENU ? &s->menu_volume : &s->music_volume;
+        int *v = ui->cur == A_FIGHT ? &s->fx_volume : ui->cur == A_MENU ? &s->menu_volume : ui->cur == A_MUSIC ? &s->music_volume : &s->vibration;
         *v = SDL_clamp(*v + dir, 0, 10);
     }
     ui->apply = 1;
@@ -264,6 +266,7 @@ int settings_input(settings_ui *ui, garage_action a) {
             g_settings.frame_cap = d.frame_cap;
         } else {
             g_settings.fx_volume = d.fx_volume; g_settings.menu_volume = d.menu_volume; g_settings.music_volume = d.music_volume;
+            g_settings.vibration = d.vibration;
         }
         ui->apply = 1;
         settings_save();
@@ -315,7 +318,7 @@ void settings_draw(settings_ui *ui, float hud_w, int elapsed_ms) {
     ui_panel(lx, 40, w, 50 + n * step);
     static const char *const k_video[V_COUNT] = { "DISPLAY", "WINDOW SIZE", "FIGHT HUD", "HUD COLOR", "LOCK SIGHT", "ANIMATION", "MAP SIDE",
                                                   "3D RESOLUTION", "ANTI-ALIASING", "FRAME RATE" };
-    static const char *const k_audio[A_COUNT] = { "FIGHT SOUNDS", "MENU SOUNDS", "MUSIC" };
+    static const char *const k_audio[A_COUNT] = { "FIGHT SOUNDS", "MENU SOUNDS", "MUSIC", "VIBRATION" };
     static const char *const k_ai[I_ALL] = { "TEST OPPONENT", "GEN 2 OPPONENT" };
     static const char *const k_gfx[G_COUNT] = { "VISUALS", "FIGHT INTRO" };
     char line[64];
@@ -344,7 +347,7 @@ void settings_draw(settings_ui *ui, float hud_w, int elapsed_ms) {
             continue;
         }
         if (ui->page) {
-            const int v = r == A_FIGHT ? g_settings.fx_volume : r == A_MENU ? g_settings.menu_volume : g_settings.music_volume;
+            const int v = r == A_FIGHT ? g_settings.fx_volume : r == A_MENU ? g_settings.menu_volume : r == A_MUSIC ? g_settings.music_volume : g_settings.vibration;
             bar(lx + 220, y - 1, v, sel);
             SDL_snprintf(line, sizeof line, "%2d", v);
             acr_hud_text(lx + 352, y, line, sel ? 0xff : 0xe4, sel ? 0xec : 0xe0, sel ? 0xc8 : 0xd4);

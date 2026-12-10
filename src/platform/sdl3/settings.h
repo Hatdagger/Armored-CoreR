@@ -7,7 +7,7 @@
  * GRAPHICS: VISUALS (UPGRADED as standard, 2026-12-08: every look beyond
  * the disc's on; ORIGINAL turns them all off; docs/GRAPHICS.md) and FIGHT
  * INTRO (on as standard; docs/FIGHT-INTRO.md).
- * AUDIO: fight sounds and menu sounds, 0..10 each. TEST OPPONENT
+ * AUDIO: fight sounds, menu sounds, music and controller VIBRATION, 0..10 each. TEST OPPONENT
  * (Gen 2 builds only): AC TEST's opponent (Gen 1 or the Gen 2 test AC).
  * The AI brain / style choices were taken off (2026-12-03): computer pilots
  * fly the original AI in each opponent's own style; docs/AI.md. Changes apply at once;
@@ -27,6 +27,7 @@ typedef struct game_settings {
     int fx_volume;     /* 0..10 */
     int menu_volume;   /* 0..10 */
     int music_volume;  /* 0..10 (2026-11-30) */
+    int vibration;     /* SOUND > VIBRATION: controller shake on hits, 0 (off)..10, 7 standard (2026-12-10; rumble.h) */
     int ai_utility;    /* always 0 (2026-12-03: no longer a setting, not read or written) */
     int ai_style;      /* always 0, ACR_GEN1_STYLE_NATIVE (same) */
     int gen2_test;     /* [Gen 2] AC TEST's opponent: 0 its Gen 1 AC, 1 the Armored Core 2 test AC standing

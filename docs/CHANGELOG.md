@@ -2,6 +2,19 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-10: Controller vibration on hits (SOUND > VIBRATION)
+
+**Why.** The next-release list had "vibration on" as a standard for the MoA build; ACR had no controller vibration at all.
+
+**Now.** `src/platform/sdl3/rumble.{h,c}` (no OS calls): a controller shakes when its player's AC loses AP, harder and longer
+for bigger hits (a twentieth of full AP or more is a full shake), a long shake when the AC goes down. SYSTEM > SETTINGS >
+SOUND has a new VIBRATION row, 0 (off) to 10, 7 as standard (`vibration` in settings.toml). Offline fights only (one or two
+players on one PC); online fights don't shake yet. Presentation only, never changes the fight.
+
+**Checked.** Builds; all 56 tests pass, including the new `test_rumble`. Not checked: a real controller.
+
+**Way back.** `git revert -m 1 <this PR's merge commit>`. Older settings files load with vibration 7.
+
 ## 2026-12-10: AC units (`ac_unit`): AC builds as mission units, in groups with tactics; C34 Squad Rematch
 
 **Why.** Owner: "Let's look into stream lining the process to convert AC's into AC bodied units into single player.
