@@ -2,6 +2,29 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-10: Mission builder polish: unit roles, undo/redo, safe saving, play area shown
+
+**Why.** Owner: "Let's focus on the mission builder, making sure it works right and is fully featured for the
+community to start using".
+
+**Now.**
+- Builder (`tools/mission_builder/main.c`): each unit has a part (ENEMY, ALLY, PROTECT, TARGET, WAVE 1-4), written
+  as `allies` / `defend` / `targets` (+ `win = "destroy targets"`) / `wave` lines and read back by OPEN; DROP IN
+  (`intro = "drop"`); undo / redo of every change (64 steps, state compared after each input); saving through a
+  `.saving` file then a rename; NEW / OPEN / closing warn about unsaved changes; the map's play area (its mission
+  area boxes from sections.txt, and stage boxes) drawn in red, spots outside it marked OUT! and named on SAVE.
+- Game fix: a mission's drawn `perimeter` now also turns off the map's mission-spec area boxes (fail rule and
+  radar lines): `acr_gen1_mission.own_area`, set in `main.c` from `missions_perimeter_apply`, read in
+  `acr_gen1_mspec.c`. Before, a perimeter on a Master of Arena map still failed you at the disc's edge.
+
+**Checked.** ctest 55/55. Headless builder: 4 units given ALLY / TARGET / WAVE 1 / PROTECT, saved, undo / redo,
+NEW, OPEN, saved again: the same file. Headless game: that mission (start inside the area) ended DONE once the
+target went down; a start outside map 4's area was marked OUT! in the builder (the game fails it "Out of area");
+the same start with a perimeter around it flew and ended DONE.
+
+**Way back.** `git revert -m 1 <this PR's merge commit>`. Files saved with roles keep working in the game (the keys
+were already there); only the builder's OPEN of them and the perimeter fix go.
+
 ## 2026-12-10: Sharing missions by code (mission builder stage 4)
 
 **Why.** Owner: missions made in the builder should be shareable and playable on any platform.

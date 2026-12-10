@@ -3594,7 +3594,7 @@ int main(int argc, char **argv) {
                 /* the map's own out-of-area boxes, or the file's perimeter */         \
                 SDL_memcpy(g_stage.collision.bound, g_stage.own_bound, sizeof g_stage.collision.bound); \
                 g_stage.collision.bounds = g_stage.own_bounds;                            \
-                missions_perimeter_apply(&g_stage.collision);                             \
+                battle.mission.own_area = missions_perimeter_apply(&g_stage.collision) > 0; \
             }                                                                             \
             if (g_rogue_fight == 3 && missions_custom() && missions_start_at(at_))        \
                 spot_spawn(P, def, &(acr_gen1_mission_spot){ at_[0], at_[1], at_[2], (uint16_t)at_[3] }); \
@@ -8364,7 +8364,7 @@ int main(int argc, char **argv) {
                  * mission fails), while inside box 0. Map 15's desert has
                  * these but no stage boundary boxes (owner, 2026-12-08: the
                  * radar's perimeter "doesn't match actual fencing"). */
-                else if (battle.mission.run.on && battle.mission.sections &&
+                else if (battle.mission.run.on && battle.mission.sections && !battle.mission.own_area &&
                          acr_gen1_mspec_area_box(&battle, 2, (int32_t[3]){ 0, 0, 0 }, (int32_t[3]){ 0, 0, 0 })) {
                     const int32_t gp_[3] = { ACR_GX(ac.sx / 64), ac.sy / 64, ac.sz / 64 };
                     hs.area_lines = (acr_gen1_mspec_area_bits(&battle, gp_) & 1) != 0;

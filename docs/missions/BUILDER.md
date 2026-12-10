@@ -17,28 +17,40 @@ player who plays it needs the same discs in their own import.
 
 - **MAP** `<` `>` (or Page Up / Page Down): every mission map in the import. That covers Master of Arena 0-19,
   Project Phantasma 50-66, Armored Core 101-160 and our own 170-189, each named after its disc mission. The view is
-  the map from straight above, as the game draws it. The orange box is the mission area: outside it the game says
-  "Out of area".
+  the map from straight above, as the game draws it. The red PLAY AREA box is the map's own mission area: past it
+  the game says "Out of area" and the mission fails at once. A unit or your start outside it is marked **OUT!**, and
+  SAVE says so (2026-12-10; the start of a test mission past it failed in 2 s).
 - **UNIT** (key 1): pick a unit in the list, then left click on the map to place it. The list is the roster of every
   disc you imported. Grey rows are unarmed (they stand still). A mission takes up to 14 units. Units face your start
   when placed. Flyers are placed 1,200 above the ground.
 - **START** (key 2): left click puts your start there. A new mission starts at the map's own player spot.
 - **AREA** (key 3): drag a box to make a play area (a `perimeter`). Past the box the game warns, and 1,500 further
   it is "Out of area" (the mission fails), as on the disc maps. Up to 5 areas, used together in place of the map's
-  own (the orange box). Click inside an area to pick it. Its **TOP** and **LOW** (`-` `+`, 500 steps, ANY = no
+  own (the red PLAY AREA box: since 2026-12-10 a drawn area really replaces it, on Master of Arena maps too). Click inside an area to pick it. Its **TOP** and **LOW** (`-` `+`, 500 steps, ANY = no
   limit) set the heights the rule holds between, so a map can enforce its edge on an upper level and leave a lower
   level free, as many underground disc maps do (owner: "Many underground stages only have the perimeter enforced
   in the upper levels and ours should be able to do that too"). Delete removes it.
 - **PICK** (key 4): left click picks a unit or your start without placing anything. In any tool, clicking a marker
   picks it, and dragging moves it.
 - Picked: **Q** / **E** turn it by an eighth, **Delete** removes it, **Esc** lets go.
+- **IS ...** (a picked unit's part, click to change): **ENEMY** (fights you; "destroy all" means these),
+  **ALLY** (on your side; blue), **PROTECT** (an ally that must survive: if it is destroyed the mission fails),
+  **TARGET** (gold: with any target the win becomes "destroy the targets", other enemies needn't go down),
+  **WAVE 1-4** (purple: held back, each wave comes in once the field is clear, in order). Written as the game's
+  `allies`, `defend`, `targets` and `wave` lines; the briefing's summary page counts enemies, friends and targets.
+- **DROP IN**: you start high above your start and fall in (`intro = "drop"`; no drop ship is drawn yet).
+- **Undo / redo**: Ctrl+Z / Ctrl+Y (or Ctrl+Shift+Z), 64 steps, for every change: units, roles, start, areas,
+  name, numbers and map pieces. A drag is one step. MAP mode's UNDO button is the same undo.
 - View: right or middle drag pans, WASD or the arrow keys pan, the wheel zooms.
 - **NAME**, **BRIEFING**: click and type. Enter or Esc finishes. The briefing becomes page 1. Page 2 is the usual
   summary (map, enemy count, objective, time limit).
-- **TIME** (`-` `+`: 30 s steps, down to none), **REWARD** (1,000 C steps). The win is "destroy all" for now.
+- **TIME** (`-` `+`: 30 s steps, down to none), **REWARD** (1,000 C steps). WIN shows "destroy all" or "targets".
 - **SAVE** (Ctrl+S): checked as the game will read it, then written as `<name>.toml`. Saving again writes the same
-  file. **NEW** starts over. **OPEN** opens the next file in the folder that the builder can edit, meaning one made
-  of `unit` lines and `start_at` (hand-made files with squads, waves or `add` lines are skipped: use a text editor).
+  file. It is written whole beside the old one first (`.saving`) and then put in its place, so a crash or a full
+  disk never leaves half a file. **NEW** starts over. **OPEN** opens the next file in the folder that the builder
+  can edit, meaning one made of `unit` lines, their parts and `start_at` (hand-made files with squads, `later` or
+  `add` lines are skipped: use a text editor). With changes not saved, NEW and OPEN ask for a second press, and
+  closing the window asks Save / Don't save / Cancel.
 - **SHARE**: saves, then sends the file to the relay and shows its code (also copied). Anyone types the code in the
   game under MISSION SELECT > MY MISSIONS > X. Sharing the same file again keeps the code. See [SHARING.md](SHARING.md).
 

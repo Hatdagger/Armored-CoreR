@@ -32,6 +32,7 @@
 #include "../../gen1/acr_gen1_stage.h"
 #include "acr_kitbash.h"
 #include "net_relay.h"
+#include "../../gen1/acr_gen1_mspec.h"
 
 #define WHITE 0xe4, 0xe0, 0xd4
 #define DIM 0x8f, 0x8a, 0x80
@@ -52,9 +53,14 @@ typedef struct placed {
     int map, type;              /* the roster's id, "map:type" */
     int32_t x, y, z;            /* engine world (MAP SIDE as on the discs), y down */
     int yaw;                    /* engine facing, 4096 a turn */
+    int role;                   /* ROLE_*: what it is in the mission */
 } placed;
+/* A unit's part in the mission (written as allies / defend / targets / wave
+ * lines naming its placement, 50 + its place in the file). */
+enum { ROLE_ENEMY, ROLE_ALLY, ROLE_PROTECT, ROLE_TARGET, ROLE_WAVE1, ROLE_WAVE2, ROLE_WAVE3, ROLE_WAVE4, ROLE_COUNT };
+static const char *const k_role_name[ROLE_COUNT] = { "ENEMY", "ALLY", "PROTECT", "TARGET", "WAVE 1", "WAVE 2", "WAVE 3", "WAVE 4" };
 
-static struct {
+typedef struct mission_t {
     int map;                    /* -1 none yet */
     placed u[MAX_UNITS];
     int units;
@@ -66,9 +72,11 @@ static struct {
     int reward;
     int perims;                 /* `perimeter` boxes: x0, z0, x1, z1, top, bottom (engine, y down) */
     int32_t perim[ACR_GEN1_MISSION_PERIMS][6];
+    int drop_in;                /* intro = "drop": you fall in from the sky onto your start */
     char file[256];             /* the file it was opened from / saved as ("" = new) */
     int dirty;
-} M;
+} mission_t;
+static mission_t M;
 
 static int own_map(void) { return M.map == ACR_KITBASH_BUILDER_ID; }
 
@@ -308,6 +316,47 @@ static void frame_stage(const demo_stage *st) {
     g_cut[v] = found >= 3 ? roof - 100.0f : 0.0f;
 }
 
+static acr_gen1_sections g_area_pts;   /* the mission map's event points (its area boxes) */
+static void load_area_points(int map) {
+    SDL_memset(&g_area_pts, 0, sizeof g_area_pts);
+    if (map < 0 || map >= ACR_GEN1_OWN_MAP_FIRST) return;
+    char path[1200];
+    SDL_snprintf(path, sizeof path, "%s/stages/%02d/sections.txt", g_import, map);
+    char *t = SDL_LoadFile(path, NULL);
+    if (t) acr_gen1_sections_parse(t, &g_area_pts);
+    SDL_free(t);
+}
+
+/* 1 when a spot is outside the play area: your drawn areas if any, else
+ * the map's own out-of-area boxes (in the game a fighter there loses at
+ * once: "Out of area. Combat halted."). Heights are left to the game. */
+static int outside_area(int32_t x, int32_t y, int32_t z) {
+    if (M.perims) {
+        for (int k = 0; k < M.perims; ++k)
+            if (x >= M.perim[k][0] && x <= M.perim[k][2] && z >= M.perim[k][1] && z <= M.perim[k][3]) return 0;
+        return 1;
+    }
+    if (!g_stage_ok) return 0;
+    if (g_stage.collision.bounds && (acr_gen1_stage_area_bits(&g_stage.collision, x, y, z) & 7) == 1) return 1;
+    /* the map's mission area boxes (sections.txt class 249 points): a
+     * mission there fails "Out of area" past box 2 (acr_gen1_mspec.c) */
+    int bits = 0, any = 0;
+    for (int i = 0; i < ACR_GEN1_POINTS; ++i) {
+        const acr_gen1_point *pt = &g_area_pts.point[i];
+        if (!pt->used || pt->cls != ACR_GEN1_POINT_AREA || pt->b[6] > 7) continue;
+        const int32_t p[3] = { x, y, z };
+        int in = 1;
+        any = 1;
+        for (int a = 0; a < 3 && in; ++a) {
+            const int16_t lo = (int16_t)(uint16_t)(pt->pos[a] + (int8_t)pt->b[a] * 256);
+            const int16_t hi = (int16_t)(uint16_t)(pt->pos[a] + (int8_t)pt->b[a + 3] * 256);
+            in = p[a] >= lo && p[a] <= hi;
+        }
+        if (in) bits |= 1 << pt->b[6];
+    }
+    return any && (bits & 7) == 1;
+}
+
 static void load_map_keep(int idx, int keep_start);
 static void load_map(int idx) { load_map_keep(idx, 0); }
 static void load_map_keep(int idx, int keep_start) {
@@ -316,6 +365,7 @@ static void load_map_keep(int idx, int keep_start) {
     g_map_cur = idx;
     M.map = g_maps[idx].id;
     g_stage_ok = demo_stage_load(g_import, M.map, &g_stage);
+    load_area_points(M.map);
     if (!g_stage_ok) { say("MAP %d WOULD NOT LOAD: RE-IMPORT YOUR DISC", M.map); return; }
     frame_stage(&g_stage);
     if (!keep_start) M.start_on = 0;   /* another map's start means nothing here */
@@ -442,6 +492,7 @@ static int rebuild_own_map(int reframe) {
     if (g_stage_ok) demo_stage_free(&g_stage);
     M.map = ACR_KITBASH_BUILDER_ID;
     g_map_cur = -1;
+    load_area_points(-1);
     g_stage_ok = demo_stage_load(g_import, M.map, &g_stage);
     if (!g_stage_ok) { say("YOUR MAP WOULD NOT LOAD"); return 0; }
     if (reframe) frame_stage(&g_stage);
@@ -582,6 +633,86 @@ static void undo_piece(void) {
     else { if (g_stage_ok) demo_stage_free(&g_stage); g_stage_ok = 0; say("YOUR MAP IS EMPTY"); }
 }
 
+/* ---- undo / redo (Ctrl+Z, Ctrl+Y): every change to the mission or your
+ * map is a step. The state is compared after each input; a change pushes
+ * the state before it (drags count once, when let go). ---- */
+#define HISTORY 64
+typedef struct snap { mission_t m; piece pieces[MAX_PIECES]; int pieces_n; } snap;
+static snap g_undo[HISTORY], g_redo[HISTORY], g_now;
+static int g_undos, g_redos, g_history_on;
+static void snap_take(snap *o) {
+    SDL_memset(o, 0, sizeof *o);
+    o->m = M;
+    o->m.dirty = 0;
+    SDL_memset(o->m.file, 0, sizeof o->m.file);   /* (the file name isn't an edit) */
+    o->pieces_n = g_piece_count;
+    SDL_memcpy(o->pieces, g_pieces, sizeof g_pieces[0] * (size_t)g_piece_count);
+}
+static void history_reset(void) { g_undos = g_redos = 0; snap_take(&g_now); g_history_on = 1; }
+/* After each input: a change becomes an undo step. */
+static void history_note(void) {
+    if (!g_history_on) return;
+    static snap cur;
+    snap_take(&cur);
+    if (!SDL_memcmp(&cur, &g_now, sizeof cur)) return;
+    if (g_undos == HISTORY) { SDL_memmove(g_undo, g_undo + 1, sizeof g_undo[0] * (HISTORY - 1)); --g_undos; }
+    g_undo[g_undos++] = g_now;
+    g_now = cur;
+    g_redos = 0;
+}
+static int rebuild_own_map(int reframe);
+static void load_map_keep(int idx, int keep_start);
+static int map_index(int id);
+static void snap_put(const snap *o) {
+    const int map_was = M.map, pieces_changed = o->pieces_n != g_piece_count ||
+        SDL_memcmp(o->pieces, g_pieces, sizeof g_pieces[0] * (size_t)g_piece_count);
+    char file[sizeof M.file];
+    SDL_strlcpy(file, M.file, sizeof file);
+    M = o->m;
+    SDL_strlcpy(M.file, file, sizeof M.file);
+    g_piece_count = o->pieces_n;
+    SDL_memcpy(g_pieces, o->pieces, sizeof g_pieces[0] * (size_t)g_piece_count);
+    if (M.map == ACR_KITBASH_BUILDER_ID) {
+        if (pieces_changed || map_was != M.map) {
+            if (g_piece_count) rebuild_own_map(0);
+            else { if (g_stage_ok) demo_stage_free(&g_stage); g_stage_ok = 0; }
+        }
+    } else if (map_was != M.map && M.map >= 0) {
+        load_map_keep(map_index(M.map), 1);
+        M = o->m;   /* (loading may move the start) */
+        SDL_strlcpy(M.file, file, sizeof M.file);
+    }
+    M.dirty = 1;
+    g_sel = -1;
+}
+static void history_undo(void) {
+    if (!g_undos) { say("NOTHING TO UNDO"); return; }
+    if (g_redos < HISTORY) g_redo[g_redos++] = g_now;
+    g_now = g_undo[--g_undos];
+    snap_put(&g_now);
+    say("UNDONE (%d MORE)", g_undos);
+}
+static void history_redo(void) {
+    if (!g_redos) { say("NOTHING TO REDO"); return; }
+    if (g_undos < HISTORY) g_undo[g_undos++] = g_now;
+    g_now = g_redo[--g_redos];
+    snap_put(&g_now);
+    say("REDONE");
+}
+
+/* NEW / OPEN / closing with changes not saved: the first press warns, a
+ * second within 4 s goes ahead. 1 = go ahead. */
+static int sure_to_drop(const char *what) {
+    static Uint64 warned;
+    static const char *warned_for;
+    if (!M.dirty || !M.units) return 1;
+    if (warned_for == what && SDL_GetTicks() - warned < 4000) { warned_for = NULL; return 1; }
+    warned = SDL_GetTicks();
+    warned_for = what;
+    say("NOT SAVED! PRESS %s AGAIN TO DROP YOUR CHANGES (OR SAVE FIRST)", what);
+    return 0;
+}
+
 static size_t write_mission(char *buf, size_t cap) {
     size_t n = 0;
 #define PUT(...) do { if (n < cap) n += (size_t)SDL_snprintf(buf + n, cap - n, __VA_ARGS__); } while (0)
@@ -592,7 +723,10 @@ static size_t write_mission(char *buf, size_t cap) {
     PUT("\"\nrequester = \"Player\"\nmap       = %d\nlayout    = \"none\"\n", own_map() ? ACR_KITBASH_PLAYER_FIRST : M.map);
     PUT("reward    = %d\n", M.reward);
     if (M.time_s) PUT("time      = \"%d:%02d\"\n", M.time_s / 60, M.time_s % 60);
-    PUT("win       = \"destroy all\"\n");
+    int targets = 0;
+    for (int i = 0; i < M.units; ++i) targets += M.u[i].role == ROLE_TARGET;
+    PUT("win       = \"%s\"\n", targets ? "destroy targets" : "destroy all");
+    if (M.drop_in) PUT("intro     = \"drop\"\n");
     if (M.start_on) PUT("start_at  = [%d, %d, %d, %d]\n", (int)M.start[0], (int)M.start[1], (int)M.start[2], M.start[3] & 4095);
     for (int k = 0; k < M.perims; ++k)
         PUT("perimeter = [%d, %d, %d, %d, %d, %d]\n", (int)M.perim[k][0], (int)M.perim[k][1], (int)M.perim[k][2], (int)M.perim[k][3],
@@ -609,18 +743,46 @@ static size_t write_mission(char *buf, size_t cap) {
          * discs), its facing the import's too (acr_gen1_stage.h ACR_FX / ACR_FYAW) */
         const int fx = -(int)u->x, ff = (4096 - (u->yaw & 4095)) & 4095;
         const acr_gen1_roster_row *r = row_of(u->map, u->type);
-        PUT("unit = [\"%d:%d\", %d, %d, %d, %d]   # %s\n", u->map, u->type, fx, (int)u->y, (int)u->z, ff, r ? r->name : "?");
+        PUT("unit = [\"%d:%d\", %d, %d, %d, %d]   # %d %s, %s\n", u->map, u->type, fx, (int)u->y, (int)u->z, ff,
+            50 + i, r ? r->name : "?", k_role_name[u->role]);
+    }
+    /* their parts: each list names placements (50 + the unit's place above) */
+    {
+        static const struct { const char *key; int lo, hi; } k_lists[] = {
+            { "allies", ROLE_ALLY, ROLE_PROTECT }, { "defend", ROLE_PROTECT, ROLE_PROTECT }, { "targets", ROLE_TARGET, ROLE_TARGET },
+            { "wave", ROLE_WAVE1, ROLE_WAVE1 }, { "wave", ROLE_WAVE2, ROLE_WAVE2 }, { "wave", ROLE_WAVE3, ROLE_WAVE3 }, { "wave", ROLE_WAVE4, ROLE_WAVE4 },
+        };
+        int said = 0;
+        for (size_t k = 0; k < sizeof k_lists / sizeof k_lists[0]; ++k) {
+            int any = 0;
+            for (int i = 0; i < M.units; ++i) {
+                if (M.u[i].role < k_lists[k].lo || M.u[i].role > k_lists[k].hi) continue;
+                if (!said++) PUT("\n# allies / defend (lost = mission failed) / targets / waves (each once the field is clear)\n");
+                if (any++) PUT(", %d", 50 + i);
+                else PUT("%s = [%d", k_lists[k].key, 50 + i);
+            }
+            if (any) PUT("]\n");
+        }
     }
     /* the briefing: the player's words, then the usual summary page */
     char theater[64];
     if (own_map()) SDL_strlcpy(theater, "Player-made map", sizeof theater);
     else SDL_snprintf(theater, sizeof theater, "%s map %d", disc_of(M.map), M.map);
     char text[BRIEF_MAX * 2], w[BRIEF_MAX * 2];
-    SDL_strlcpy(text, M.brief[0] ? M.brief : "Destroy all enemy units.", sizeof text);
+    SDL_strlcpy(text, M.brief[0] ? M.brief : targets ? "Destroy the targets." : "Destroy all enemy units.", sizeof text);
     wrap(text, w, sizeof w, 32);
     PUT("\npages = [\n  \"");
     if (n < cap) put_escaped(buf, cap, &n, w);
-    PUT("\",\n  \"Theater of operations: \\n  %s\\nEnemy forces:\\n  Units x%d\\nObjective: Destroy all\\n", theater, M.units);
+    int foes = 0, friends = 0, protect = 0;
+    for (int i = 0; i < M.units; ++i) {
+        foes += M.u[i].role == ROLE_ENEMY || M.u[i].role == ROLE_TARGET || M.u[i].role >= ROLE_WAVE1;
+        friends += M.u[i].role == ROLE_ALLY || M.u[i].role == ROLE_PROTECT;
+        protect += M.u[i].role == ROLE_PROTECT;
+    }
+    PUT("\",\n  \"Theater of operations: \\n  %s\\nEnemy forces:\\n  Units x%d\\n", theater, foes);
+    if (friends) PUT("Friendly forces:\\n  Units x%d\\n", friends);
+    PUT("Objective: %s\\n", targets ? "Destroy the targets" : "Destroy all");
+    if (protect) PUT("  Protect: %d unit%s\\n", protect, protect > 1 ? "s" : "");
     if (M.time_s) PUT("Time limit: %d:%02d", M.time_s / 60, M.time_s % 60);
     else PUT("Time limit: none");
     PUT("\",\n]\n");
@@ -653,9 +815,22 @@ static void save_mission(void) {
         }
     }
     SDL_snprintf(path, sizeof path, "%s/%s", g_missions_dir, M.file);
-    if (!SDL_SaveFile(path, buf, n)) { say("COULD NOT WRITE %s", M.file); M.file[0] = 0; return; }
+    /* written whole beside it first, then put in its place: a crash or a full
+     * disk while saving never leaves half a file (the old one stays) */
+    char tmp[1420];
+    SDL_snprintf(tmp, sizeof tmp, "%s.saving", path);
+    if (!SDL_SaveFile(tmp, buf, n)) { SDL_RemovePath(tmp); say("COULD NOT WRITE %s (DISK FULL?)", M.file); return; }
+    if (!SDL_RenamePath(tmp, path)) {
+        if (!SDL_SaveFile(path, buf, n)) { say("COULD NOT WRITE %s", M.file); return; }
+        SDL_RemovePath(tmp);
+    }
     M.dirty = 0;
-    say("SAVED %s: IN THE GAME, MISSIONS > MY MISSIONS", M.file);
+    int out = 0;
+    for (int i = 0; i < M.units; ++i) out += M.u[i].role <= ROLE_PROTECT && outside_area(M.u[i].x, M.u[i].y, M.u[i].z);
+    if (M.start_on && outside_area(M.start[0], M.start[1], M.start[2]))
+        say("SAVED %s, BUT YOUR START IS OUT OF THE PLAY AREA: YOU WOULD LOSE AT ONCE", M.file);
+    else if (out) say("SAVED %s. %d UNIT%s OUTSIDE THE PLAY AREA (MARKED OUT!)", M.file, out, out > 1 ? "S" : "");
+    else say("SAVED %s: IN THE GAME, MISSIONS > MY MISSIONS", M.file);
 }
 
 /* SHARE (mission builder stage 4, docs/missions/SHARING.md): the saved
@@ -776,7 +951,7 @@ static void open_next(void) {
         char id[ACR_GEN1_MISSION_ID];
         acr_gen1_custom_user_id(names[i], id);
         if (!acr_gen1_custom_find(id, &c)) continue;
-        int editable = !c.squad && !c.acus && c.waves == 0 && (map_index(c.map) >= 0 || found_n);
+        int editable = !c.squad && !c.acus && !c.later && (map_index(c.map) >= 0 || found_n);
         for (int k = 0; k < c.adds && editable; ++k) editable = c.add[k].src == 2;
         if (!editable) continue;
         SDL_memset(&M, 0, sizeof M);
@@ -796,7 +971,14 @@ static void open_next(void) {
             u->y = c.add[k].y;
             u->z = c.add[k].z;
             u->yaw = (4096 - (c.add[k].facing & 4095)) & 4095;
+            const uint64_t bit = 1ull << (50 + k);
+            u->role = ROLE_ENEMY;
+            for (int w = 0; w < c.waves && w < 4; ++w) if (c.wave[w] & bit) u->role = ROLE_WAVE1 + w;
+            if (c.allies & bit) u->role = ROLE_ALLY;
+            if (c.defend & bit) u->role = ROLE_PROTECT;
+            for (int t = 0; t < c.targets; ++t) if (c.target[t] == 50 + k && c.win == ACR_GEN1_CUSTOM_WIN_TARGETS) u->role = ROLE_TARGET;
         }
+        M.drop_in = c.drop_intro;
         if (c.pages) {   /* the first page back as one line */
             SDL_strlcpy(M.brief, c.page[0], sizeof M.brief);
             for (char *q = M.brief; *q; ++q) if (*q == '\n') *q = ' ';
@@ -810,6 +992,7 @@ static void open_next(void) {
         g_sel = -1;
         acr_gen1_custom_user_clear();
         SDL_free(names);
+        history_reset();
         say("OPENED %s", M.file);
         return;
     }
@@ -859,6 +1042,19 @@ static void place_unit(const int32_t at[3]) {
     say("%s PLACED (%d/%d)", r->name, M.units, MAX_UNITS);
 }
 
+/* The picked unit's part: ENEMY, ALLY, PROTECT, TARGET, WAVE 1-4 in turn. */
+static void cycle_role(int by) {
+    if (g_sel < 0 || g_sel >= M.units) { say("PICK A UNIT FIRST"); return; }
+    placed *u = &M.u[g_sel];
+    u->role = (u->role + by + ROLE_COUNT) % ROLE_COUNT;
+    M.dirty = 1;
+    static const char *const k_says[ROLE_COUNT] = {
+        "ENEMY: FIGHTS YOU; DESTROY ALL OF THEM", "ALLY: FIGHTS ON YOUR SIDE", "PROTECT: AN ALLY; IF IT IS DESTROYED THE MISSION FAILS",
+        "TARGET: DESTROY THE TARGETS TO WIN (OTHERS NEEDN'T BE)", "WAVE 1: COMES IN ONCE THE FIELD IS CLEAR", "WAVE 2: COMES IN AFTER WAVE 1",
+        "WAVE 3: COMES IN AFTER WAVE 2", "WAVE 4: COMES IN AFTER WAVE 3" };
+    say("%d %s", g_sel + 1, k_says[u->role]);
+}
+
 static void delete_sel(void) {
     if (g_sel <= -10 && -10 - g_sel < M.perims) {
         for (int i = -10 - g_sel; i + 1 < M.perims; ++i) SDL_memcpy(M.perim[i], M.perim[i + 1], sizeof M.perim[i]);
@@ -887,7 +1083,7 @@ static int g_btns;
 enum { B_MAP_PREV = 1, B_MAP_NEXT, B_TOOL_PLACE, B_TOOL_START, B_TOOL_SELECT, B_ROW0, B_NAME = 40, B_BRIEF,
        B_TIME_DN, B_TIME_UP, B_PAY_DN, B_PAY_UP, B_SAVE, B_NEW, B_OPEN, B_DELETE, B_LIST_UP, B_LIST_DN,
        B_MODE_MISSION, B_MODE_MAP, B_SRC_PREV, B_SRC_NEXT, B_VIEW_SRC, B_VIEW_YOURS, B_CLIP_TURN, B_CLIP_DN, B_CLIP_UP,
-       B_UNDO, B_CLEAR, B_TOOL_AREA, B_PTOP_DN, B_PTOP_UP, B_PLOW_DN, B_PLOW_UP, B_SHARE };
+       B_UNDO, B_CLEAR, B_TOOL_AREA, B_PTOP_DN, B_PTOP_UP, B_PLOW_DN, B_PLOW_UP, B_SHARE, B_ROLE, B_DROP, B_REDO };
 
 static void add_btn(float x, float y, float w, float h, int id) {
     if (g_btns < 64) g_btn[g_btns++] = (button){ x, y, w, h, id };
@@ -975,10 +1171,13 @@ static void draw_panel(void) {
         const acr_gen1_roster_row *r = row_of(M.u[g_sel].map, M.u[g_sel].type);
         SDL_snprintf(line, sizeof line, "%d: %s", g_sel + 1, r ? r->name : "?");
         clip_copy(c, sizeof c, line, (int)(w / 8));
+        clip_copy(c, sizeof c, line, (int)((w - 60) / 8));
         text(l, y, c, GOLD);
-        button_box(l + w - 56, y + 10, 56, 14, "DELETE", 0, B_DELETE);
+        button_box(l + w - 56, y - 2, 56, 12, "DELETE", 0, B_DELETE);
         SDL_snprintf(line, sizeof line, "FACING %d", (M.u[g_sel].yaw & 4095) * 360 / 4096);
-        text(l, y + 13, line, DIM);
+        text(l, y + 15, line, DIM);
+        text(l + w - 132, y + 15, "IS", DIM);
+        button_box(l + w - 112, y + 12, 112, 14, k_role_name[M.u[g_sel].role], M.u[g_sel].role != ROLE_ENEMY, B_ROLE);
     } else if (g_sel == -2) {
         text(l, y, "YOUR START", GOLD);
         SDL_snprintf(line, sizeof line, "FACING %d", (M.start[3] & 4095) * 360 / 4096);
@@ -1045,7 +1244,12 @@ static void draw_panel(void) {
     button_box(l + w - 40, y, 18, 14, "-", 0, B_PAY_DN);
     button_box(l + w - 18, y, 18, 14, "+", 0, B_PAY_UP);
     y += 18;
-    text(l, y + 3, "WIN: DESTROY ALL", DIM);
+    {
+        int targets = 0;
+        for (int i = 0; i < M.units; ++i) targets += M.u[i].role == ROLE_TARGET;
+        text(l, y + 3, targets ? "WIN: TARGETS" : "WIN: DESTROY ALL", DIM);
+        button_box(l + w - 64, y, 64, 14, "DROP IN", M.drop_in, B_DROP);
+    }
     y += 18;
     draw_bottom(l, y, w);
 }
@@ -1124,9 +1328,11 @@ static void draw_map_panel(float l, float y, float w) {
     draw_bottom(l, y, w);
 }
 
-static void draw_marker(float sx, float sy, float yaw, int kind, int sel, int num) {
-    /* kind 0 enemy unit, 1 still unit, 2 your start */
-    const uint8_t r = kind == 2 ? 0x8c : kind == 1 ? 0x9a : 0xff, g = kind == 2 ? 0xe0 : kind == 1 ? 0x9a : 0x5a, b = kind == 2 ? 0x9a : kind == 1 ? 0x9a : 0x4e;
+static void draw_marker(float sx, float sy, float yaw, int kind, int sel, const char *label) {
+    /* kind 0 enemy unit, 1 still unit, 2 your start, 3 ally, 4 target, 5 wave */
+    static const uint8_t k_col[6][3] = { { 0xff, 0x5a, 0x4e }, { 0x9a, 0x9a, 0x9a }, { 0x8c, 0xe0, 0x9a },
+                                         { 0x6a, 0xb4, 0xff }, { 0xff, 0xd0, 0x60 }, { 0xd2, 0x8c, 0xff } };
+    const uint8_t r = k_col[kind][0], g = k_col[kind][1], b = k_col[kind][2];
     const float rad = kind == 2 ? 9.0f : 7.0f;
     /* a dark disc under it so it reads on any ground, then the ring */
     acr_hud_rect(sx - rad * 0.7f, sy - rad * 0.7f, rad * 1.4f, rad * 1.4f, 0, 0, 0, 170, 1);
@@ -1143,9 +1349,8 @@ static void draw_marker(float sx, float sy, float yaw, int kind, int sel, int nu
     const float dx = SDL_sinf(yaw), dy = -SDL_cosf(yaw);
     acr_hud_line_add(sx, sy, sx + dx * rad * 2.2f, sy + dy * rad * 2.2f, r, g, b, 1.5f);
     if (sel) acr_hud_rect(sx - rad - 3, sy - rad - 3, rad * 2 + 6, rad * 2 + 6, GOLD, 255, 0);
-    char t[8];
-    if (kind == 2) SDL_strlcpy(t, "START", sizeof t);
-    else SDL_snprintf(t, sizeof t, "%d", num);
+    char t[24];
+    SDL_strlcpy(t, label, sizeof t);
     acr_hud_text(sx + rad + 3, sy - rad - 5, t, 0, 0, 0);
     acr_hud_text(sx + rad + 2, sy - rad - 6, t, r, g, b);
 }
@@ -1279,6 +1484,25 @@ static void draw(void) {
                 acr_hud_text(sx + 3, sy + 3, t, 0x8c, 0xe0, 0x9a);
             }
         }
+        /* the map's own play area (no drawn areas): its limit in red; past it is out of area */
+        if (!M.perims) {
+            int shown = 0;
+            for (int i = 0; i < ACR_GEN1_POINTS; ++i) {
+                const acr_gen1_point *pt = &g_area_pts.point[i];
+                if (!pt->used || pt->cls != ACR_GEN1_POINT_AREA || pt->b[6] != 2) continue;
+                const float x0 = (float)(int16_t)(uint16_t)(pt->pos[0] + (int8_t)pt->b[0] * 256), z0 = (float)(int16_t)(uint16_t)(pt->pos[2] + (int8_t)pt->b[2] * 256);
+                const float x1 = (float)(int16_t)(uint16_t)(pt->pos[0] + (int8_t)pt->b[3] * 256), z1 = (float)(int16_t)(uint16_t)(pt->pos[2] + (int8_t)pt->b[5] * 256);
+                world_box(x0, z0, x1, z1, g_cam[1], 0xff, 0x5a, 0x4e, 200);
+                float sx, sy;
+                const float m[3] = { x0, g_cam[1], z1 };
+                if (!shown++ && to_hud(m, &sx, &sy)) acr_hud_text(sx + 3, sy + 3, "PLAY AREA", 0xff, 0x5a, 0x4e);
+            }
+            for (int i = 0; i < g_stage.collision.bounds && g_stage_ok; ++i) {
+                const acr_gen1_stage_bound *bb = &g_stage.collision.bound[i];
+                if (bb->bit != 1 && bb->bit != 2) continue;
+                world_box((float)bb->lo[0], (float)bb->lo[2], (float)bb->hi[0], (float)bb->hi[2], g_cam[1], 0xff, 0x5a, 0x4e, 120);
+            }
+        }
         if (g_area_drag) world_box((float)g_sel_a[0], (float)g_sel_a[2], (float)g_sel_b[0], (float)g_sel_b[2], g_cam[1], 0xff, 0xff, 0xff, 255);
         for (int i = 0; i < M.units; ++i) {
             const placed *u = &M.u[i];
@@ -1286,12 +1510,17 @@ static void draw(void) {
             float sx, sy;
             if (!to_hud(w, &sx, &sy)) continue;
             const acr_gen1_roster_row *r = row_of(u->map, u->type);
-            draw_marker(sx, sy, (float)u->yaw * 6.2831853f / 4096.0f, r && r->weapon == ACR_GEN1_OWPN_NONE ? 1 : 0, g_sel == i, i + 1);
+            static const char *const k_tag[ROLE_COUNT] = { "", " ALLY", " PROTECT", " TARGET", " W1", " W2", " W3", " W4" };
+            static const int k_kind[ROLE_COUNT] = { 0, 3, 3, 4, 5, 5, 5, 5 };
+            char tag[16];
+            SDL_snprintf(tag, sizeof tag, "%d%s%s", i + 1, k_tag[u->role], outside_area(u->x, u->y, u->z) ? " OUT!" : "");
+            const int kind = u->role == ROLE_ENEMY && r && r->weapon == ACR_GEN1_OWPN_NONE ? 1 : k_kind[u->role];
+            draw_marker(sx, sy, (float)u->yaw * 6.2831853f / 4096.0f, kind, g_sel == i, tag);
         }
         if (M.start_on) {
             const float w[3] = { (float)M.start[0], (float)-M.start[1], (float)M.start[2] };
             float sx, sy;
-            if (to_hud(w, &sx, &sy)) draw_marker(sx, sy, (float)M.start[3] * 6.2831853f / 4096.0f, 2, g_sel == -2, 0);
+            if (to_hud(w, &sx, &sy)) draw_marker(sx, sy, (float)M.start[3] * 6.2831853f / 4096.0f, 2, g_sel == -2, outside_area(M.start[0], M.start[1], M.start[2]) ? "START OUT!" : "START");
         }
         /* the spot under the mouse */
         int32_t at[3];
@@ -1344,9 +1573,12 @@ static void press_button(int id) {
     case B_PAY_UP: M.reward = SDL_min(500000, M.reward + 1000); M.dirty = 1; break;
     case B_SAVE: save_mission(); break;
     case B_SHARE: share_mission(); break;
-    case B_NEW: new_mission(); say("NEW MISSION"); break;
-    case B_OPEN: open_next(); break;
+    case B_NEW: if (sure_to_drop("NEW")) { new_mission(); history_reset(); say("NEW MISSION"); } break;
+    case B_OPEN: if (sure_to_drop("OPEN")) open_next(); break;
     case B_DELETE: delete_sel(); break;
+    case B_ROLE: cycle_role(1); break;
+    case B_DROP: M.drop_in = !M.drop_in; M.dirty = 1; say(M.drop_in ? "DROP IN: YOU FALL IN FROM THE SKY ONTO YOUR START" : "DROP IN OFF: YOU START ON THE GROUND"); break;
+    case B_REDO: history_redo(); break;
     case B_MODE_MISSION: set_mode(MODE_MISSION); break;
     case B_MODE_MAP: set_mode(MODE_MAP); break;
     case B_SRC_PREV: load_source(g_src_cur - 1, -1); break;
@@ -1356,7 +1588,7 @@ static void press_button(int id) {
     case B_CLIP_TURN: g_clip.turns = (g_clip.turns + 1) & 3; break;
     case B_CLIP_DN: g_clip.dy += 250; break;
     case B_CLIP_UP: g_clip.dy -= 250; break;
-    case B_UNDO: undo_piece(); break;
+    case B_UNDO: history_undo(); break;
     case B_TOOL_AREA: g_tool = TOOL_AREA; break;
     case B_PTOP_DN: case B_PTOP_UP: case B_PLOW_DN: case B_PLOW_UP: {
         if (g_sel > -10 || -10 - g_sel >= M.perims) break;
@@ -1439,7 +1671,7 @@ static void mouse_down(int button, float hx, float hy) {
         M.start_on = 1;
         g_sel = -2;
         M.dirty = 1;
-        say("YOUR START SET");
+        say(outside_area(M.start[0], M.start[1], M.start[2]) ? "START SET, BUT OUT OF THE PLAY AREA: YOU WOULD LOSE AT ONCE" : "YOUR START SET");
     } else g_sel = -1;
 }
 
@@ -1496,7 +1728,9 @@ static void key_down(SDL_Keycode k, SDL_Keymod mod) {
         return;
     }
     if ((mod & SDL_KMOD_CTRL) && k == SDLK_S) { save_mission(); return; }
-    if ((mod & SDL_KMOD_CTRL) && k == SDLK_Z) { if (g_mode == MODE_MAP) undo_piece(); return; }
+    if ((mod & SDL_KMOD_CTRL) && k == SDLK_Z && (mod & SDL_KMOD_SHIFT)) { history_redo(); return; }
+    if ((mod & SDL_KMOD_CTRL) && k == SDLK_Z) { history_undo(); return; }
+    if ((mod & SDL_KMOD_CTRL) && k == SDLK_Y) { history_redo(); return; }
     if (k == SDLK_TAB) { if (g_mode == MODE_MAP) set_view(!g_view_src); return; }
     if (k == SDLK_M) { set_mode(g_mode == MODE_MAP ? MODE_MISSION : MODE_MAP); return; }
     if (k == SDLK_COMMA || k == SDLK_PERIOD) { cut_by(k == SDLK_COMMA ? -500.0f : 500.0f); return; }
@@ -1554,6 +1788,7 @@ static void run_script(SDL_Window *w, const char *script) {
     char *save_ctx = NULL;
     for (char *cmd = SDL_strtok_r(buf, ";", &save_ctx); cmd; cmd = SDL_strtok_r(NULL, ";", &save_ctx)) {
         while (*cmd == ' ') ++cmd;
+        history_note();
         draw();   /* the matrices for clicks */
         if (!SDL_strncmp(cmd, "map ", 4)) { const int i = map_index(SDL_atoi(cmd + 4)); if (i >= 0) load_map(i); }
         else if (!SDL_strncmp(cmd, "unit ", 5)) {
@@ -1595,7 +1830,11 @@ static void run_script(SDL_Window *w, const char *script) {
             g_drag = g_pan = 0;
         }
         else if (!SDL_strcmp(cmd, "rturn")) g_clip.turns = (g_clip.turns + 1) & 3;
-        else if (!SDL_strcmp(cmd, "undo")) undo_piece();
+        else if (!SDL_strcmp(cmd, "undo")) history_undo();
+        else if (!SDL_strcmp(cmd, "redo")) history_redo();
+        else if (!SDL_strncmp(cmd, "role ", 5)) { if (g_sel >= 0 && g_sel < M.units) { M.u[g_sel].role = SDL_clamp(SDL_atoi(cmd + 5), 0, ROLE_COUNT - 1); M.dirty = 1; } }
+        else if (!SDL_strcmp(cmd, "drop")) M.drop_in = !M.drop_in;
+        else if (!SDL_strncmp(cmd, "pick ", 5)) { const int k = SDL_atoi(cmd + 5) - 1; if (k >= 0 && k < M.units) g_sel = k; }
         else if (!SDL_strncmp(cmd, "cut ", 4)) cut_by((float)SDL_atof(cmd + 4));
         else if (!SDL_strncmp(cmd, "mouse ", 6)) SDL_sscanf(cmd + 6, "%f %f", &g_mx, &g_my);
         else if (!SDL_strcmp(cmd, "save")) save_mission();
@@ -1604,7 +1843,7 @@ static void run_script(SDL_Window *w, const char *script) {
             for (int k = 0; k < 400 && g_share; ++k) { SDL_Delay(50); share_poll(); }
         }
         else if (!SDL_strcmp(cmd, "open")) open_next();
-        else if (!SDL_strcmp(cmd, "new")) new_mission();
+        else if (!SDL_strcmp(cmd, "new")) { new_mission(); history_reset(); }
         else if (!SDL_strncmp(cmd, "shot ", 5)) {
             draw();
             uint8_t *px = SDL_malloc((size_t)g_pw * (size_t)g_ph * 4);
@@ -1662,6 +1901,7 @@ int main(int argc, char **argv) {
     SDL_GL_SetSwapInterval(1);
     find_maps();
     new_mission();
+    history_reset();
     if (!g_map_count) say("NO MISSION MAPS IN %s", g_import);
     else say("MISSIONS ARE SAVED IN %s", g_missions_dir);
     SDL_StartTextInput(win);
@@ -1681,7 +1921,19 @@ int main(int argc, char **argv) {
             float pd = 1.0f;   /* window points -> pixels */
             { int wpx, wpt, h_; SDL_GetWindowSizeInPixels(win, &wpx, &h_); SDL_GetWindowSize(win, &wpt, &h_); if (wpt > 0) pd = (float)wpx / (float)wpt; }
             switch (e.type) {
-            case SDL_EVENT_QUIT: running = 0; break;
+            case SDL_EVENT_QUIT:
+                if (M.dirty && M.units) {   /* changes not saved: ask */
+                    const SDL_MessageBoxButtonData bt[3] = {
+                        { SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 1, "Save" }, { 0, 2, "Don't save" },
+                        { SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, "Cancel" } };
+                    const SDL_MessageBoxData box = { SDL_MESSAGEBOX_WARNING, win, "ACR Mission Builder",
+                                                     "This mission has changes that aren't saved.", 3, bt, NULL };
+                    int got = 0;
+                    if (!SDL_ShowMessageBox(&box, &got)) got = 0;
+                    if (got == 1) { save_mission(); if (!M.dirty) running = 0; }
+                    else if (got == 2) running = 0;
+                } else running = 0;
+                break;
             case SDL_EVENT_MOUSE_BUTTON_DOWN: mouse_down(e.button.button, e.button.x * pd * s, e.button.y * pd * s); break;
             case SDL_EVENT_MOUSE_BUTTON_UP:
                 if (g_sel_drag) { take_selection(); g_sel_drag = 0; }
@@ -1701,6 +1953,7 @@ int main(int argc, char **argv) {
             case SDL_EVENT_TEXT_INPUT: text_input(e.text.text); break;
             default: break;
             }
+            if (!g_drag && !g_sel_drag && !g_area_drag) history_note();   /* (a drag is one step, when let go) */
         }
         const Uint64 now = SDL_GetTicks();
         pan_keys((float)(now - last) / 1000.0f);

@@ -67,6 +67,11 @@ typedef struct acr_gen1_mission {
     const acr_gen1_mspec *spec;
     const acr_gen1_sections *sections;
     acr_gen1_mspec_run run;
+    /* 1 when the mission file draws its own play area (`perimeter`, mission
+     * builder 2026-12-10): the map's mission-spec area boxes then neither
+     * fail the mission nor show on the radar; the stage boxes made from the
+     * perimeter do (missions.c missions_perimeter_apply). */
+    uint8_t  own_area;
 } acr_gen1_mission;
 
 /* Mission maps: Master of Arena's 0-19 and Project Phantasma's 17,

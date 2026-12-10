@@ -1717,7 +1717,7 @@ void acr_gen1_mspec_tick(acr_gen1_battle *b) {
      * ending is asked for (M+0x10, 0x80052630). So a mission's own rule
      * wins: mission 1's sea (height past 256 is also under boxes 1 and 2)
      * ends with its COM 158, not with "Out of area". */
-    if (!m->end_ticks && !run->frozen) {
+    if (!m->end_ticks && !run->frozen && !m->own_area) {
         int32_t p[3];
         if (player_at(b, p) && (acr_gen1_mspec_area_bits(b, p) & 7) == 1) {
             say(m, ACR_GEN1_MSPEC_OUT_LINE, 0);
