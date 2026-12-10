@@ -129,6 +129,9 @@ enum {
      * at most n enemies are on the field: enemy-side units (team 1) still up
      * that aren't held back for a later wave, and squad ACs still up. */
     ACR_MSC_FIELD_LEFT_LE,
+    /* {"player_near": {"x", "z", "r"}}: the player within r of (x, z), game
+     * axes, any height (ours: our mission files' capture key, C20). */
+    ACR_MSC_PLAYER_NEAR,
     ACR_MSC_UNSUPPORTED        /* never holds (a condition the runner doesn't know) */
 };
 /* Actions (mission-spec.md 2.4). */

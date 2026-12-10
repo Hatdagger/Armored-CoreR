@@ -356,6 +356,13 @@ static int cond_key(reader *r, int k) {
         if (p >= 0 && p < ACR_GEN1_POINTS) r->s->usable[p >> 5] |= 1u << (p & 31);
         return id;
     }
+    if (tok_is(r, k, "player_near")) {
+        id = new_cond(r, ACR_MSC_PLAYER_NEAR);
+        r->s->cond[id].a = (int32_t)tok_int(r, get(r, v, "x"), 0);
+        r->s->cond[id].b = (int32_t)tok_int(r, get(r, v, "z"), 0);
+        r->s->cond[id].c = (int32_t)tok_int(r, get(r, v, "r"), 0);
+        return id;
+    }
     if (tok_is(r, k, "player_in_box") || tok_is(r, k, "point_gone")) {
         const int box = tok_is(r, k, "player_in_box");
         id = new_cond(r, box ? ACR_MSC_PLAYER_IN_BOX : ACR_MSC_POINT_GONE);
@@ -1094,6 +1101,12 @@ static int cond(acr_gen1_battle *b, int ci) {
     case ACR_MSC_PLAYER_BELOW_Y: {
         int32_t p[3];
         return player_at(b, p) && p[1] > c->a;
+    }
+    case ACR_MSC_PLAYER_NEAR: {
+        int32_t p[3];
+        if (!player_at(b, p)) return 0;
+        const int64_t dx = p[0] - c->a, dz = p[2] - c->b;
+        return dx * dx + dz * dz <= (int64_t)c->c * c->c;
     }
     case ACR_MSC_PLAYER_IN_BOX: {
         /* The box the init hook builds from a point: pos + signed bytes x 256 (16-bit, as the game).
