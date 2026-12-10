@@ -641,6 +641,10 @@ typedef struct acr_gen1_unit {
      * object's five routines, +0x54 .. +0x64): it no longer thinks, moves,
      * turns or fires; it can still be hit. */
     uint8_t  frozen;
+    /* Kept at AP 0 by its mission ({"keep_alive": n}; m17 sets +0x49 =
+     * 255 and clears its routines): at AP 0 it doesn't go down or
+     * explode, it stands; nothing hurts it any more. */
+    uint8_t  keep;
     /* Smoke and burn from hits (ACR_GEN1_UNIT_BURN_SHIFT): steps of smoke
      * left (+0x3A), burn steps left (+0x3C) and AP lost each (+0x3E). */
     uint16_t smoke_steps, burn_steps, burn_ap;
