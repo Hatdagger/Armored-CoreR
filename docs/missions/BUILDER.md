@@ -23,7 +23,13 @@ player who plays it needs the same discs in their own import.
   disc you imported. Grey rows are unarmed (they stand still). A mission takes up to 14 units. Units face your start
   when placed. Flyers are placed 1,200 above the ground.
 - **START** (key 2): left click puts your start there. A new mission starts at the map's own player spot.
-- **PICK** (key 3): left click picks a unit or your start without placing anything. In any tool, clicking a marker
+- **AREA** (key 3): drag a box to make a play area (a `perimeter`). Past the box the game warns, and 1,500 further
+  it is "Out of area" (the mission fails), as on the disc maps. Up to 5 areas, used together in place of the map's
+  own (the orange box). Click inside an area to pick it. Its **TOP** and **LOW** (`-` `+`, 500 steps, ANY = no
+  limit) set the heights the rule holds between, so a map can enforce its edge on an upper level and leave a lower
+  level free, as many underground disc maps do (owner: "Many underground stages only have the perimeter enforced
+  in the upper levels and ours should be able to do that too"). Delete removes it.
+- **PICK** (key 4): left click picks a unit or your start without placing anything. In any tool, clicking a marker
   picks it, and dragging moves it.
 - Picked: **Q** / **E** turn it by an eighth, **Delete** removes it, **Esc** lets go.
 - View: right or middle drag pans, WASD or the arrow keys pan, the wheel zooms.
@@ -33,6 +39,37 @@ player who plays it needs the same discs in their own import.
 - **SAVE** (Ctrl+S): checked as the game will read it, then written as `<name>.toml`. Saving again writes the same
   file. **NEW** starts over. **OPEN** opens the next file in the folder that the builder can edit, meaning one made
   of `unit` lines and `start_at` (hand-made files with squads, waves or `add` lines are skipped: use a text editor).
+
+## Your own map (MAP mode)
+
+Added 2026-12-10. Owner: "Can we split the original maps into tiles and make it so we can copy and paste sections of
+maps together?", "I imagine it would small together like Lego or blocks".
+
+The **MAP** tab (or **M**) puts pieces of disc maps together into a map of your own:
+
+- **DISC MAP** view (**Tab** switches views): pick a disc map with **COPY FROM** `<` `>` (Page Up / Page Down). Its
+  tiles (the map's own building blocks, each a model with its walls and floors) are drawn as blue outlines with a dot
+  in the middle. Drag a box: every tile whose middle is in it turns gold, and letting go copies them. A tile much
+  bigger than the box (a whole-map ground) is left out.
+- **YOUR MAP** view: the copy follows the mouse as a gold box, its front marked. Its corner snaps to the copied
+  tiles' own grid (GRID, the smallest tile's size), so pieces from the same map fit edge to edge like blocks. **R**
+  turns it a quarter, **[** **]** lower and raise it 250. Click pastes it; the map is built and shown at once.
+  **Ctrl+Z** / UNDO takes the last piece off, CLEAR all. A paste that overlaps an earlier piece is kept, with a
+  warning: floors there flicker in the game.
+- The first piece moves your start onto it. Back in MISSION mode the map reads YOUR MAP (N PIECES); place units as
+  on any map.
+- **,** and **.** lower and raise the view's cut height (both modes). Everything above it is left out of the picture,
+  so you can see under roofs and into lower floors. Indoor maps start cut just under their roof.
+- The view is a plan (no perspective), so what lines up on screen lines up in the game.
+
+Limits (the map builder's, docs/maps/KITBASH.md): pieces from at most 4 disc maps, 16 textures in all, everything
+within +-32,767 of the middle, 48 pieces. Past a limit the paste is refused, with the reason.
+
+In the file the map is kitbash recipe lines, each with `kit_` in front (`kit_copy = [...]`, `kit_drop`, `kit_area`,
+`kit_name`), and `map = 190` as a place holder. When the game reads MY MISSIONS it builds each such map from the
+player's own import into stages 190-208, in file order, and points the mission at it. A map is built again only when
+its lines change (the stage's stamp carries a hash of them). If the player lacks a disc it needs, the mission shows
+greyed. The builder itself builds into stage 209 while you work.
 
 ## What it writes
 
@@ -50,6 +87,11 @@ unit = ["16:2", 757, -13, -5239, 3505]   # Light MT
 pages = [ "...", "Theater of operations: ..." ]
 ```
 
+`perimeter = [x0, z0, x1, z1, top, bottom]` (engine x and z, y down; top and bottom left out = any height): the
+game (`missions.c missions_perimeter_apply`, at the fight's start) turns each into three out-of-area boxes (the
+level between those heights, the box, the box 1,500 wider), in place of the stage's own. `ACR_GEN1_STAGE_BOUNDS` went
+from 8 to 16 for them.
+
 Positions: `unit` x and facing as the import's `objects.toml` writes them (minus the engine's x, with MAP SIDE as on
 the discs), `start_at` in the engine's axes, as the game reads each (`demo_units.c` `ACR_FX` / `ACR_FYAW`, `main.c`
 `missions_start_at`). The builder keeps everything in engine axes and converts only when writing and reading.
@@ -57,7 +99,8 @@ the discs), `start_at` in the engine's axes, as the game reads each (`demo_units
 ## Testing without a screen
 
 `ACR_BUILDER_SCRIPT` runs commands and exits, separated by `;`: `map N`, `unit M:T` (pick it in the list),
-`click X Y` (HUD units, 480 high), `tool unit|start|pick`, `turn N` (4096 a turn), `zoom F`, `name ...`,
+`click X Y` (HUD units, 480 high), `tool unit|start|pick`, `mode map|mission`, `view src|yours`, `source N`,
+`drag X0 Y0 X1 Y1`, `rturn`, `undo`, `cut N`, `mouse X Y`, `heights TOP LOW` (the picked area; 99999 = any), `turn N` (4096 a turn), `zoom F`, `name ...`,
 `brief ...`, `save`, `open`, `new`, `shot file.bmp`. Example, as checked 2026-12-10 on the MoA import:
 
 ```
@@ -71,12 +114,12 @@ a floor.
 
 ## Code
 
-`tools/mission_builder/main.c` (one file), with the game's `demo_stage.c` (the map drawn as in a fight),
+`tools/mission_builder/main.c` (one file; the map pieces call `acr_kitbash_build`), with the game's `demo_stage.c` (the map drawn as in a fight),
 `pref_path.c` (the game's folder), `acr_gen1` (roster, mission file reading for the check) and the renderer.
 CMake target `acr-mission-builder` (not Android). Packed by `.github/workflows/build.yml` Collect.
 
 ## Next
 
-- Sharing by code through the relay (stage 3).
+- Sharing by code through the relay.
 - Triggers: waves, areas, keys and doors (stage 4). Also allies, defend, targets, AC units and groups.
 - Unit models drawn on the map instead of markers, a tilted view, and heights for flyers.

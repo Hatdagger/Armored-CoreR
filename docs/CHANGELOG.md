@@ -2,6 +2,37 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-10: Mission builder: your own maps from pieces of disc maps, and drawn perimeters (stage 3)
+
+**Why.** Owner: "Can we split the original maps into tiles and make it so we can copy and paste sections of maps
+together?", "I imagine it would small together like Lego or blocks".
+
+**Now.**
+- Builder MAP mode (`tools/mission_builder/main.c`): a disc map's tiles drawn as outlines; drag a box to copy them;
+  paste onto your map, snapped to the tiles' grid, turned with R, raised with [ ]; undo, clear. The view is now a plan
+  (orthographic) with a cut height (, .) so roofs and upper floors can be left out of the picture.
+- The mission file carries the map as `kit_` recipe lines. `tools/acr_import/acr_kitbash.{h,c}`:
+  `acr_kitbash_player_recipe`, `acr_kitbash_player_build`, ids 190-209 allowed. `missions.c load_user_missions`
+  builds each file's map into stages 190-208 and flies the mission there. `ACR_GEN1_OWN_MAP_LAST` 189 -> 209.
+- Perimeters (owner: "being able to draw the perimeter for the stages is important. Many underground stages only
+  have the perimeter enforced in the upper levels"): mission key `perimeter = [x0, z0, x1, z1, top, bottom]`, up to
+  5 (`acr_gen1_custom.c`), turned into out-of-area boxes at the fight's start in place of the map's own
+  (`missions.c missions_perimeter_apply`, hooked in `main.c` next to `start_at`); `ACR_GEN1_STAGE_BOUNDS` 8 -> 16.
+  Builder AREA tool: drag a box, set its TOP / LOW heights.
+- Docs: `docs/missions/BUILDER.md` "Your own map" and AREA, `docs/maps/KITBASH.md` "Player maps".
+
+**Checked.** `test_kitbash`: recipe from kit_ lines (other lines and kit_id ignored), built once, left alone when
+unchanged, built again when a line changes. Headless: a map of two Chrome HQ hall sections and a Recover Meteorite
+patch, built in the builder; the game built it as stage 190, flew the mission there with both units on a floor and
+drew the stitched floors (they flickered where the test pieces overlapped, hence the new overlap warning).
+Perimeter: `test_gen1_missions` reads the key; headless on map 4, a start outside the drawn area failed the mission
+at once (Out of area), and the same area limited to heights 1,000-3,000 above the floor left the fight running.
+Not checked: a real Windows PC, maps from AC1 / PP pieces, skies (a player map has none yet).
+
+**Way back.** `git revert -m 1 <this PR's merge commit>`. Mission files with kit_ lines then fail to read (map 190
+is no mission map), and are left out of MY MISSIONS; the stages 190-209 stay in imports, unused. `perimeter` lines
+are then ignored (the map's own boxes hold).
+
 ## 2026-12-10: ACR Mission Builder: a separate Windows program that makes MY MISSIONS files (stage 2)
 
 **Why.** Owner: "Let's make a mission builder tool that anyone can use and share", "I would like it to sit next to the

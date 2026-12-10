@@ -30,6 +30,7 @@
 #include "../../gen1/acr_gen1_missions.h"
 #include "../../gen1/acr_gen1_roster.h"
 #include "../../gen1/acr_gen1_stage.h"
+#include "acr_kitbash.h"
 
 #define WHITE 0xe4, 0xe0, 0xd4
 #define DIM 0x8f, 0x8a, 0x80
@@ -41,7 +42,7 @@
 #define PANEL_W 236.0f          /* the right-hand panel, HUD units (480 high) */
 #define MAX_UNITS ACR_GEN1_CUSTOM_ADDS
 #define MAX_MAPS 128
-#define LIST_ROWS 11
+#define LIST_ROWS 10
 #define BRIEF_MAX 240
 
 /* ---- the mission being made ---- */
@@ -62,9 +63,13 @@ static struct {
     char brief[BRIEF_MAX];
     int time_s;                 /* 0 = no clock */
     int reward;
+    int perims;                 /* `perimeter` boxes: x0, z0, x1, z1, top, bottom (engine, y down) */
+    int32_t perim[ACR_GEN1_MISSION_PERIMS][6];
     char file[256];             /* the file it was opened from / saved as ("" = new) */
     int dirty;
 } M;
+
+static int own_map(void) { return M.map == ACR_KITBASH_BUILDER_ID; }
 
 /* ---- the program's state ---- */
 
@@ -74,15 +79,34 @@ static struct { int id; char label[48]; } g_maps[MAX_MAPS];
 static int g_map_count, g_map_cur = -1;
 static int g_roster_ok[512];    /* roster rows whose map is in this import */
 static int g_rows[512], g_row_count, g_row_cur, g_row_top;
-static demo_stage g_stage;
+static demo_stage g_stage;     /* the mission's map (your own map: stage ACR_KITBASH_BUILDER_ID) */
 static int g_stage_ok;
-enum { TOOL_PLACE, TOOL_START, TOOL_SELECT };
+static demo_stage g_src;       /* MAP mode: the disc map pieces are copied from */
+static int g_src_ok, g_src_cur = -1;
+enum { MODE_MISSION, MODE_MAP };
+static int g_mode = MODE_MISSION;
+static int g_view_src;          /* MAP mode: looking at the source map (1) or yours (0) */
+static float g_saved_cam[2][4]; /* each view's camera: x, y, z, distance */
+/* Your own map (docs/missions/BUILDER.md "Your own map"): pieces of disc
+ * maps, each a kitbash `copy` (docs/maps/KITBASH.md). */
+#define MAX_PIECES 48
+typedef struct piece { int src; int32_t box[4]; int32_t to[2]; int turns, dy; int left_out[8], left_outs; } piece;
+static piece g_pieces[MAX_PIECES];
+static int g_piece_count;
+static piece g_clip;            /* the copied section, ready to paste */
+static int g_clip_on;
+static int g_clip_grid = 2500;  /* its tiles' size: pastes snap to it */
+static int g_sel_drag;          /* drawing the copy box on the source map */
+static int32_t g_sel_a[3], g_sel_b[3];
+static int g_area_drag;         /* drawing a perimeter box (AREA tool) */
+enum { TOOL_PLACE, TOOL_START, TOOL_SELECT, TOOL_AREA };
 static int g_tool = TOOL_PLACE;
 static int g_sel = -1;          /* the picked unit, -1 none; -2 the start */
 static int g_drag;              /* moving the picked one with the left button */
 static int g_pan;               /* panning with the right / middle button */
 static float g_cam[3];          /* the point looked at: engine x, world y up, z */
-static float g_dist = 20000.0f; /* the eye's height over it */
+static float g_dist = 20000.0f; /* zoom: the view shows 2 x tan 20 degrees x this, top to bottom */
+static float g_cut[2];          /* per view (yours/mission, disc map): the cut height (world y up), 0 = above everything */
 static char g_status[160];
 static Uint64 g_status_ms;
 enum { EDIT_NONE, EDIT_NAME, EDIT_BRIEF };
@@ -163,7 +187,8 @@ static int to_hud(const float w[3], float *hx, float *hy) {
 
 /* The map under a HUD point: 1 and the spot (engine x, y down, z). */
 static int pick_ground(float hx, float hy, int32_t out[3]) {
-    if (!g_stage_ok) return 0;
+    const demo_stage *st = g_mode == MODE_MAP && g_view_src ? &g_src : &g_stage;
+    const int ok = g_mode == MODE_MAP && g_view_src ? g_src_ok : g_mode == MODE_MAP ? g_stage_ok && own_map() : g_stage_ok;
     const float s = (float)g_ph / 480.0f;
     const float px = hx * s, py = hy * s;
     const float nx = (px - (float)g_vx) / (float)g_vw * 2.0f - 1.0f, ny = 1.0f - (py - (float)g_vy) / (float)g_vh * 2.0f;
@@ -178,12 +203,12 @@ static int pick_ground(float hx, float hy, int32_t out[3]) {
     const int32_t a[3] = { (int32_t)p[0][0], (int32_t)-p[0][1], (int32_t)p[0][2] };
     const int32_t b[3] = { (int32_t)p[1][0], (int32_t)-p[1][1], (int32_t)p[1][2] };
     int32_t t;
-    if (acr_gen1_stage_segment(&g_stage.collision, a, b, &t)) {
+    if (ok && acr_gen1_stage_segment(&st->collision, a, b, &t)) {
         out[0] = a[0] + (int32_t)((int64_t)(b[0] - a[0]) * t / 1024);
         out[1] = a[1] + (int32_t)((int64_t)(b[1] - a[1]) * t / 1024);
         out[2] = a[2] + (int32_t)((int64_t)(b[2] - a[2]) * t / 1024);
         int32_t fy;
-        if (acr_gen1_stage_floor(&g_stage.collision, out[0], out[2], out[1] - 40, &fy)) out[1] = fy;
+        if (acr_gen1_stage_floor(&st->collision, out[0], out[2], out[1] - 40, &fy)) out[1] = fy;
         return 1;
     }
     /* nothing hit: the level of the look point */
@@ -246,34 +271,49 @@ static void find_maps(void) {
 
 static const acr_gen1_roster_row *row_of(int map, int type) { return acr_gen1_roster_find(map, type); }
 
-static void frame_map(void) {
-    const acr_gen1_stage *c = &g_stage.collision;
+static void frame_stage(const demo_stage *st) {
+    const acr_gen1_stage *c = &st->collision;
     float cx = ((float)c->lo[0] + (float)c->hi[0]) * 0.5f, cz = ((float)c->lo[2] + (float)c->hi[2]) * 0.5f;
     float ext = SDL_max((float)(c->hi[0] - c->lo[0]), (float)(c->hi[2] - c->lo[2])) * 0.5f;
     /* the mission area box (box 2) when the map has one: the playable part */
-    if (g_stage.own_bounds >= 2) {
-        const acr_gen1_stage_bound *b = &g_stage.own_bound[1];
+    if (st->own_bounds >= 2) {
+        const acr_gen1_stage_bound *b = &st->own_bound[1];
         cx = ((float)b->lo[0] + (float)b->hi[0]) * 0.5f;
         cz = ((float)b->lo[2] + (float)b->hi[2]) * 0.5f;
         ext = SDL_max((float)(b->hi[0] - b->lo[0]), (float)(b->hi[2] - b->lo[2])) * 0.5f;
     }
-    if (ext < 3000) ext = 3000;
+    if (ext < 6000) ext = 6000;
     if (ext > 40000) ext = 40000;
     g_cam[0] = cx;
     g_cam[2] = cz;
     int32_t fy;
     g_cam[1] = acr_gen1_stage_floor(c, (int32_t)cx, (int32_t)cz, c->hi[1], &fy) ? (float)-fy : 0.0f;
     g_dist = ext * 2.6f;
+    /* indoors (a ceiling over most of the middle): cut just under it */
+    int found = 0;
+    float roof = 0;
+    for (int i = 0; i < 5; ++i) {
+        const float a = (float)i * 1.5707963f, rr = i ? ext * 0.4f : 0.0f;
+        int32_t cy, fy2;
+        const int32_t x = (int32_t)(cx + SDL_sinf(a) * rr), z = (int32_t)(cz + SDL_cosf(a) * rr);
+        if (!acr_gen1_stage_floor(c, x, z, c->hi[1], &fy2)) continue;
+        if (acr_gen1_stage_ceiling(c, x, z, fy2 - 300, &cy)) { ++found; if (!roof || (float)-cy < roof) roof = (float)-cy; }
+    }
+    const int v = st == &g_src ? 1 : 0;
+    g_cut[v] = found >= 3 ? roof - 100.0f : 0.0f;
 }
 
-static void load_map(int idx) {
+static void load_map_keep(int idx, int keep_start);
+static void load_map(int idx) { load_map_keep(idx, 0); }
+static void load_map_keep(int idx, int keep_start) {
     if (idx < 0 || idx >= g_map_count) return;
     if (g_stage_ok) demo_stage_free(&g_stage);
     g_map_cur = idx;
     M.map = g_maps[idx].id;
     g_stage_ok = demo_stage_load(g_import, M.map, &g_stage);
     if (!g_stage_ok) { say("MAP %d WOULD NOT LOAD: RE-IMPORT YOUR DISC", M.map); return; }
-    frame_map();
+    frame_stage(&g_stage);
+    if (!keep_start) M.start_on = 0;   /* another map's start means nothing here */
     if (!M.start_on && g_stage.record0_ok) {
         for (int i = 0; i < 4; ++i) M.start[i] = g_stage.record0[i];
         M.start_on = 1;
@@ -288,6 +328,7 @@ static int map_index(int id) {
 
 static void new_mission(void) {
     SDL_memset(&M, 0, sizeof M);
+    g_piece_count = 0;
     M.map = -1;
     SDL_strlcpy(M.name, "NEW MISSION", sizeof M.name);
     M.time_s = 8 * 60;
@@ -339,6 +380,203 @@ static void wrap(const char *in, char *out, size_t cap, int width) {
     out[o] = 0;
 }
 
+
+/* ---- your own map (MAP mode) ---- */
+
+
+/* A piece's box once pasted (x0, z0, x1, z1): turned about its middle, the
+ * middle moved to `to` (kitbash `copy`). */
+static void piece_out_box(const piece *pc, float out[4]) {
+    const float w = (float)(pc->box[2] - pc->box[0]), d = (float)(pc->box[3] - pc->box[1]);
+    const float hw = (pc->turns & 1 ? d : w) * 0.5f, hd = (pc->turns & 1 ? w : d) * 0.5f;
+    out[0] = (float)pc->to[0] - hw; out[1] = (float)pc->to[1] - hd;
+    out[2] = (float)pc->to[0] + hw; out[3] = (float)pc->to[1] + hd;
+}
+
+/* The recipe lines, each after `prefix` ("kit_" in a mission file). */
+static size_t kit_lines(char *buf, size_t cap, const char *prefix) {
+    size_t n = 0;
+#define KPUT(...) do { if (n < cap) n += (size_t)SDL_snprintf(buf + n, cap - n, __VA_ARGS__); } while (0)
+    KPUT("%sname = \"", prefix);
+    if (n < cap) put_escaped(buf, cap, &n, M.name[0] ? M.name : "Player map");
+    KPUT("\"\n");
+    float lo[2] = { 1e9f, 1e9f }, hi[2] = { -1e9f, -1e9f };
+    for (int i = 0; i < g_piece_count; ++i) {
+        const piece *pc = &g_pieces[i];
+        KPUT("%scopy = [%d, %d, %d, %d, %d, %d, %d, %d, %d", prefix, pc->src, (int)pc->box[0], (int)pc->box[1], (int)pc->box[2],
+             (int)pc->box[3], (int)pc->to[0], (int)pc->to[1], pc->turns & 3, pc->dy);
+        for (int k = 0; k < pc->left_outs; ++k) KPUT(", %d", pc->left_out[k]);
+        KPUT("]\n");
+        float b[4];
+        piece_out_box(pc, b);
+        if (b[0] < lo[0]) lo[0] = b[0];
+        if (b[1] < lo[1]) lo[1] = b[1];
+        if (b[2] > hi[0]) hi[0] = b[2];
+        if (b[3] > hi[1]) hi[1] = b[3];
+    }
+    int32_t d[4] = { 0, 0, 0, 0 };
+    if (M.start_on) for (int k = 0; k < 4; ++k) d[k] = M.start[k];
+    else if (g_piece_count) { d[0] = g_pieces[0].to[0]; d[2] = g_pieces[0].to[1]; }
+    KPUT("%sdrop = [%d, %d, %d, %d]\n", prefix, (int)d[0], (int)d[1], (int)d[2], (int)(d[3] & 4095));
+    if (g_piece_count) KPUT("%sarea = [%d, %d, %d, %d]\n", prefix, (int)lo[0], (int)lo[1], (int)hi[0], (int)hi[1]);
+#undef KPUT
+    return n;
+}
+
+/* Builds your map into the builder's stage and shows it (camera kept).
+ * 0 with the reason said when the recipe can't be built. */
+static int rebuild_own_map(int reframe) {
+    static int version;
+    char text[16384];
+    int n = SDL_snprintf(text, sizeof text, "id = %d\nversion = %d\n", ACR_KITBASH_BUILDER_ID, ++version);
+    n += (int)kit_lines(text + n, sizeof text - (size_t)n, "");
+    char stages[1200], err[256];
+    SDL_snprintf(stages, sizeof stages, "%s/stages", g_import);
+    const int got = acr_kitbash_build(text, (size_t)n, stages, err, sizeof err);
+    if (got != 1) { say("MAP NOT BUILT: %s", got == -1 ? "A SOURCE MAP IS MISSING" : err); return 0; }
+    if (g_stage_ok) demo_stage_free(&g_stage);
+    M.map = ACR_KITBASH_BUILDER_ID;
+    g_map_cur = -1;
+    g_stage_ok = demo_stage_load(g_import, M.map, &g_stage);
+    if (!g_stage_ok) { say("YOUR MAP WOULD NOT LOAD"); return 0; }
+    if (reframe) frame_stage(&g_stage);
+    return 1;
+}
+
+static void load_source(int idx, int dir) {
+    /* disc maps only (our own and players' are made of them) */
+    if (g_map_count <= 0) return;
+    if (dir == 0) dir = 1;
+    for (int tries = 0; tries < g_map_count; ++tries) {
+        idx = (idx % g_map_count + g_map_count) % g_map_count;
+        if (g_maps[idx].id < ACR_GEN1_OWN_MAP_FIRST) break;
+        idx += dir;
+    }
+    if (g_maps[idx].id >= ACR_GEN1_OWN_MAP_FIRST) return;
+    if (g_src_ok) demo_stage_free(&g_src);
+    g_src_cur = idx;
+    g_src_ok = demo_stage_load(g_import, g_maps[idx].id, &g_src);
+    if (!g_src_ok) { say("MAP %d WOULD NOT LOAD", g_maps[idx].id); return; }
+    if (g_view_src) frame_stage(&g_src);
+    else {   /* framed for when it is looked at */
+        const float c0 = g_cam[0], c1 = g_cam[1], c2 = g_cam[2], d = g_dist;
+        frame_stage(&g_src);
+        g_saved_cam[1][0] = g_cam[0]; g_saved_cam[1][1] = g_cam[1]; g_saved_cam[1][2] = g_cam[2]; g_saved_cam[1][3] = g_dist;
+        g_cam[0] = c0; g_cam[1] = c1; g_cam[2] = c2; g_dist = d;
+    }
+}
+
+static void set_view(int src) {
+    if (src == g_view_src) return;
+    float *mine = g_saved_cam[g_view_src], *other = g_saved_cam[src];
+    mine[0] = g_cam[0]; mine[1] = g_cam[1]; mine[2] = g_cam[2]; mine[3] = g_dist;
+    g_view_src = src;
+    if (other[3] > 0) { g_cam[0] = other[0]; g_cam[1] = other[1]; g_cam[2] = other[2]; g_dist = other[3]; }
+    else if (src && g_src_ok) frame_stage(&g_src);
+}
+
+static void set_mode(int mode) {
+    if (mode == g_mode) return;
+    if (mode == MODE_MISSION) set_view(0);
+    g_mode = mode;
+    g_sel = -1;
+    if (mode == MODE_MAP && !g_src_ok) load_source(g_map_cur >= 0 ? g_map_cur : 0, 1);
+    if (mode == MODE_MAP && g_piece_count && !own_map()) rebuild_own_map(1);   /* back to your map */
+    if (mode == MODE_MAP && !g_piece_count) set_view(1);
+}
+
+/* The source map's areas whose centre is in the drawn box: the clipboard.
+ * The box becomes their outline; an area much bigger than the drawn box
+ * (a whole-map ground) is left out by its model, unless a picked area
+ * shares the model. */
+static void take_selection(void) {
+    const int32_t x0 = SDL_min(g_sel_a[0], g_sel_b[0]), x1 = SDL_max(g_sel_a[0], g_sel_b[0]);
+    const int32_t z0 = SDL_min(g_sel_a[2], g_sel_b[2]), z1 = SDL_max(g_sel_a[2], g_sel_b[2]);
+    if (!g_src_ok || x1 - x0 < 100 || z1 - z0 < 100) return;
+    const acr_gen1_stage *c = &g_src.collision;
+    piece pc;
+    SDL_memset(&pc, 0, sizeof pc);
+    pc.src = g_maps[g_src_cur].id;
+    int32_t lo[2] = { INT32_MAX, INT32_MAX }, hi[2] = { INT32_MIN, INT32_MIN };
+    int taken = 0, grid = 0;
+    static uint8_t big_model[4096], small_model[4096];
+    SDL_memset(big_model, 0, sizeof big_model);
+    SDL_memset(small_model, 0, sizeof small_model);
+    for (uint32_t i = 0; i < c->areas; ++i) {
+        const acr_gen1_stage_area *a = &c->area[i];
+        if (a->centre[0] < x0 || a->centre[0] > x1 || a->centre[2] < z0 || a->centre[2] > z1) continue;
+        const int32_t w = a->hi[0] - a->lo[0], d = a->hi[2] - a->lo[2];
+        const int m = a->model >= 0 && a->model < 4096 ? a->model : -1;
+        if (w > (x1 - x0) * 2 && d > (z1 - z0) * 2) { if (m >= 0) big_model[m] = 1; continue; }
+        if (m >= 0) small_model[m] = 1;
+        lo[0] = SDL_min(lo[0], a->lo[0]); lo[1] = SDL_min(lo[1], a->lo[2]);
+        hi[0] = SDL_max(hi[0], a->hi[0]); hi[1] = SDL_max(hi[1], a->hi[2]);
+        const int g = (int)SDL_min(w, d);
+        if (g >= 500 && (!grid || g < grid)) grid = g;
+        ++taken;
+    }
+    if (!taken) { say("NO MAP TILES IN THAT BOX: DRAW IT OVER THE TILES' MIDDLES"); return; }
+    for (int m = 0; m < 4096 && pc.left_outs < 8; ++m)
+        if (big_model[m] && !small_model[m]) pc.left_out[pc.left_outs++] = m;
+    /* the box: the taken tiles' outline */
+    pc.box[0] = lo[0]; pc.box[1] = lo[1]; pc.box[2] = hi[0]; pc.box[3] = hi[1];
+    g_clip = pc;
+    g_clip_on = 1;
+    g_clip_grid = grid ? (grid + 125) / 250 * 250 : 2500;
+    say("COPIED %d TILES (%d x %d). R TURNS IT. CLICK ON YOUR MAP TO PASTE", taken, (int)(hi[0] - lo[0]), (int)(hi[1] - lo[1]));
+    set_view(0);
+}
+
+/* Where the clipboard lands for a spot on your map: its corner snapped to
+ * its tile grid, so pieces fit together like blocks. */
+static void clip_target(const int32_t at[3], int32_t to[2]) {
+    piece t = g_clip;
+    t.to[0] = at[0]; t.to[1] = at[2];
+    float b[4];
+    piece_out_box(&t, b);
+    const float g = (float)g_clip_grid;
+    const float sx = SDL_floorf(b[0] / g + 0.5f) * g - b[0], sz = SDL_floorf(b[1] / g + 0.5f) * g - b[1];
+    to[0] = (int32_t)((float)at[0] + sx);
+    to[1] = (int32_t)((float)at[2] + sz);
+}
+
+static void paste_at(const int32_t at[3]) {
+    if (!g_clip_on) { say("COPY A SECTION FROM A DISC MAP FIRST (SOURCE VIEW)"); return; }
+    if (g_piece_count >= MAX_PIECES) { say("%d PIECES IS THE MOST", MAX_PIECES); return; }
+    piece pc = g_clip;
+    clip_target(at, pc.to);
+    const int first = !g_piece_count;
+    g_pieces[g_piece_count++] = pc;
+    if (first) {   /* your start on the first piece (a disc map's start means nothing here) */
+        M.start[0] = pc.to[0]; M.start[1] = 0; M.start[2] = pc.to[1]; M.start[3] = 0;
+        M.start_on = 1;
+    }
+    if (!rebuild_own_map(first)) { --g_piece_count; if (g_piece_count) rebuild_own_map(0); return; }
+    if (first) {   /* the start onto the floor that is there now */
+        int32_t fy;
+        if (acr_gen1_stage_floor(&g_stage.collision, M.start[0], M.start[2], -1500, &fy)) M.start[1] = fy;   /* the ground, not a roof */
+    }
+    M.dirty = 1;
+    /* overlapping floors flicker in the game: say so */
+    float nb[4];
+    piece_out_box(&pc, nb);
+    for (int i = 0; i + 1 < g_piece_count; ++i) {
+        float ob[4];
+        piece_out_box(&g_pieces[i], ob);
+        const float ox = SDL_min(nb[2], ob[2]) - SDL_max(nb[0], ob[0]), oz = SDL_min(nb[3], ob[3]) - SDL_max(nb[1], ob[1]);
+        if (ox > 100 && oz > 100) { say("PIECE %d OVERLAPS PIECE %d: FLOORS THERE WILL FLICKER (CTRL+Z TAKES IT OFF)", g_piece_count, i + 1); return; }
+    }
+    say("PIECE %d PASTED", g_piece_count);
+}
+
+static void undo_piece(void) {
+    if (!g_piece_count) return;
+    --g_piece_count;
+    M.dirty = 1;
+    if (g_piece_count) rebuild_own_map(0);
+    else { if (g_stage_ok) demo_stage_free(&g_stage); g_stage_ok = 0; say("YOUR MAP IS EMPTY"); }
+}
+
 static size_t write_mission(char *buf, size_t cap) {
     size_t n = 0;
 #define PUT(...) do { if (n < cap) n += (size_t)SDL_snprintf(buf + n, cap - n, __VA_ARGS__); } while (0)
@@ -346,11 +584,19 @@ static size_t write_mission(char *buf, size_t cap) {
     PUT("# Holds no disc data: the player needs the discs of its map and units in their own import.\n\n");
     PUT("name      = \"");
     if (n < cap) put_escaped(buf, cap, &n, M.name);
-    PUT("\"\nrequester = \"Player\"\nmap       = %d\nlayout    = \"none\"\n", M.map);
+    PUT("\"\nrequester = \"Player\"\nmap       = %d\nlayout    = \"none\"\n", own_map() ? ACR_KITBASH_PLAYER_FIRST : M.map);
     PUT("reward    = %d\n", M.reward);
     if (M.time_s) PUT("time      = \"%d:%02d\"\n", M.time_s / 60, M.time_s % 60);
     PUT("win       = \"destroy all\"\n");
     if (M.start_on) PUT("start_at  = [%d, %d, %d, %d]\n", (int)M.start[0], (int)M.start[1], (int)M.start[2], M.start[3] & 4095);
+    for (int k = 0; k < M.perims; ++k)
+        PUT("perimeter = [%d, %d, %d, %d, %d, %d]\n", (int)M.perim[k][0], (int)M.perim[k][1], (int)M.perim[k][2], (int)M.perim[k][3],
+            (int)M.perim[k][4], (int)M.perim[k][5]);
+    if (own_map() && g_piece_count) {
+        PUT("\n# Your own map: pieces of disc maps (kitbash recipe lines, docs/maps/KITBASH.md). The game builds\n"
+            "# it from the player's own import; `map` above is only a place holder.\n");
+        if (n < cap) n += kit_lines(buf + n, cap - n, "kit_");
+    }
     PUT("\n# unit = [\"map:type\", x, y, z, facing]: x and facing as the import's objects.toml writes them\n");
     for (int i = 0; i < M.units; ++i) {
         const placed *u = &M.u[i];
@@ -361,12 +607,15 @@ static size_t write_mission(char *buf, size_t cap) {
         PUT("unit = [\"%d:%d\", %d, %d, %d, %d]   # %s\n", u->map, u->type, fx, (int)u->y, (int)u->z, ff, r ? r->name : "?");
     }
     /* the briefing: the player's words, then the usual summary page */
+    char theater[64];
+    if (own_map()) SDL_strlcpy(theater, "Player-made map", sizeof theater);
+    else SDL_snprintf(theater, sizeof theater, "%s map %d", disc_of(M.map), M.map);
     char text[BRIEF_MAX * 2], w[BRIEF_MAX * 2];
     SDL_strlcpy(text, M.brief[0] ? M.brief : "Destroy all enemy units.", sizeof text);
     wrap(text, w, sizeof w, 32);
     PUT("\npages = [\n  \"");
     if (n < cap) put_escaped(buf, cap, &n, w);
-    PUT("\",\n  \"Theater of operations: \\n  %s map %d\\nEnemy forces:\\n  Units x%d\\nObjective: Destroy all\\n", disc_of(M.map), M.map, M.units);
+    PUT("\",\n  \"Theater of operations: \\n  %s\\nEnemy forces:\\n  Units x%d\\nObjective: Destroy all\\n", theater, M.units);
     if (M.time_s) PUT("Time limit: %d:%02d", M.time_s / 60, M.time_s % 60);
     else PUT("Time limit: none");
     PUT("\",\n]\n");
@@ -417,6 +666,40 @@ static void open_next(void) {
         size_t len = 0;
         char *t = SDL_LoadFile(path, &len);
         if (!t) continue;
+        /* its own map's pieces (kit_copy lines) */
+        static piece found[MAX_PIECES];
+        int found_n = 0;
+        for (const char *q = t; q && *q; ) {
+            while (*q == ' ' || *q == '\t') ++q;
+            if (!SDL_strncmp(q, "kit_copy", 8) && found_n < MAX_PIECES) {
+                const char *b = SDL_strchr(q, '[');
+                const char *nl = SDL_strchr(q, '\n');
+                if (b && (!nl || b < nl)) {
+                    long v[18];
+                    int nv = 0;
+                    char *e = (char *)b + 1;
+                    while (nv < 18) {
+                        const long x = SDL_strtol(e, &e, 10);
+                        v[nv++] = x;
+                        while (*e == ' ') ++e;
+                        if (*e != ',') break;
+                        ++e;
+                    }
+                    if (nv >= 8) {
+                        piece *pc = &found[found_n++];
+                        SDL_memset(pc, 0, sizeof *pc);
+                        pc->src = (int)v[0];
+                        for (int k = 0; k < 4; ++k) pc->box[k] = (int32_t)v[1 + k];
+                        pc->to[0] = (int32_t)v[5]; pc->to[1] = (int32_t)v[6];
+                        pc->turns = (int)v[7] & 3;
+                        pc->dy = nv > 8 ? (int)v[8] : 0;
+                        for (int k = 9; k < nv && pc->left_outs < 8; ++k) pc->left_out[pc->left_outs++] = (int)v[k];
+                    }
+                }
+            }
+            q = SDL_strchr(q, '\n');
+            if (q) ++q;
+        }
         static acr_gen1_custom c;
         char err[200];
         acr_gen1_custom_user_clear();
@@ -426,7 +709,7 @@ static void open_next(void) {
         char id[ACR_GEN1_MISSION_ID];
         acr_gen1_custom_user_id(names[i], id);
         if (!acr_gen1_custom_find(id, &c)) continue;
-        int editable = !c.squad && !c.acus && c.waves == 0 && map_index(c.map) >= 0;
+        int editable = !c.squad && !c.acus && c.waves == 0 && (map_index(c.map) >= 0 || found_n);
         for (int k = 0; k < c.adds && editable; ++k) editable = c.add[k].src == 2;
         if (!editable) continue;
         SDL_memset(&M, 0, sizeof M);
@@ -435,6 +718,8 @@ static void open_next(void) {
         M.reward = c.reward;
         M.time_s = (int)(c.time_ticks / ACR_GEN1_CUSTOM_TICKS_PER_S);
         M.start_on = c.start_on;
+        M.perims = c.perims;
+        SDL_memcpy(M.perim, c.perim, sizeof M.perim);
         for (int k = 0; k < 4; ++k) M.start[k] = c.start_at[k];
         for (int k = 0; k < c.adds && k < MAX_UNITS; ++k) {
             placed *u = &M.u[M.units++];
@@ -450,7 +735,10 @@ static void open_next(void) {
             for (char *q = M.brief; *q; ++q) if (*q == '\n') *q = ' ';
         }
         const int keep = M.start_on;
-        load_map(map_index(c.map));
+        g_piece_count = found_n;
+        SDL_memcpy(g_pieces, found, sizeof found[0] * (size_t)found_n);
+        if (found_n) rebuild_own_map(1);
+        else load_map_keep(map_index(c.map), 1);
         M.start_on = keep || M.start_on;
         g_sel = -1;
         acr_gen1_custom_user_clear();
@@ -505,6 +793,13 @@ static void place_unit(const int32_t at[3]) {
 }
 
 static void delete_sel(void) {
+    if (g_sel <= -10 && -10 - g_sel < M.perims) {
+        for (int i = -10 - g_sel; i + 1 < M.perims; ++i) SDL_memcpy(M.perim[i], M.perim[i + 1], sizeof M.perim[i]);
+        --M.perims;
+        g_sel = -1;
+        M.dirty = 1;
+        return;
+    }
     if (g_sel < 0 || g_sel >= M.units) return;
     for (int i = g_sel; i + 1 < M.units; ++i) M.u[i] = M.u[i + 1];
     --M.units;
@@ -523,7 +818,9 @@ typedef struct button { float x, y, w, h; int id; } button;
 static button g_btn[64];
 static int g_btns;
 enum { B_MAP_PREV = 1, B_MAP_NEXT, B_TOOL_PLACE, B_TOOL_START, B_TOOL_SELECT, B_ROW0, B_NAME = 40, B_BRIEF,
-       B_TIME_DN, B_TIME_UP, B_PAY_DN, B_PAY_UP, B_SAVE, B_NEW, B_OPEN, B_DELETE, B_LIST_UP, B_LIST_DN };
+       B_TIME_DN, B_TIME_UP, B_PAY_DN, B_PAY_UP, B_SAVE, B_NEW, B_OPEN, B_DELETE, B_LIST_UP, B_LIST_DN,
+       B_MODE_MISSION, B_MODE_MAP, B_SRC_PREV, B_SRC_NEXT, B_VIEW_SRC, B_VIEW_YOURS, B_CLIP_TURN, B_CLIP_DN, B_CLIP_UP,
+       B_UNDO, B_CLEAR, B_TOOL_AREA, B_PTOP_DN, B_PTOP_UP, B_PLOW_DN, B_PLOW_UP };
 
 static void add_btn(float x, float y, float w, float h, int id) {
     if (g_btns < 64) g_btn[g_btns++] = (button){ x, y, w, h, id };
@@ -552,6 +849,9 @@ static void clip_copy(char *out, size_t cap, const char *s, int max_chars) {
     SDL_snprintf(out, cap, "%.*s..", max_chars - 2, s);
 }
 
+static void draw_map_panel(float l, float y, float w);
+static void draw_bottom(float l, float y, float w);
+
 static void draw_panel(void) {
     g_btns = 0;
     const float x = g_hud_w - PANEL_W, w = PANEL_W - 12, l = x + 6;
@@ -560,20 +860,26 @@ static void draw_panel(void) {
     char line[96], c[64];
     float y = 8;
     text(l, y, "ACR MISSION BUILDER", GOLD);
-    y += 16;
+    y += 14;
+    button_box(l, y, (w - 4) / 2, 16, "MISSION", g_mode == MODE_MISSION, B_MODE_MISSION);
+    button_box(l + (w - 4) / 2 + 4, y, (w - 4) / 2, 16, "MAP", g_mode == MODE_MAP, B_MODE_MAP);
+    y += 22;
+    if (g_mode == MODE_MAP) { draw_map_panel(l, y, w); return; }
     /* map */
     text(l, y, "MAP", DIM);
     y += 11;
     button_box(l, y, 18, 16, "<", 0, B_MAP_PREV);
     button_box(l + w - 18, y, 18, 16, ">", 0, B_MAP_NEXT);
-    clip_copy(c, sizeof c, g_map_cur >= 0 ? g_maps[g_map_cur].label : "NO MAPS IN THE IMPORT", (int)((w - 44) / 8));
+    SDL_snprintf(line, sizeof line, "YOUR MAP (%d PIECES)", g_piece_count);
+    clip_copy(c, sizeof c, own_map() ? line : g_map_cur >= 0 ? g_maps[g_map_cur].label : "NO MAPS IN THE IMPORT", (int)((w - 44) / 8));
     text(l + 22, y + 4, c, WHITE);
     y += 22;
     /* tools */
-    const float tw = (w - 8) / 3.0f;
+    const float tw = (w - 12) / 4.0f;
     button_box(l, y, tw, 16, "UNIT", g_tool == TOOL_PLACE, B_TOOL_PLACE);
     button_box(l + tw + 4, y, tw, 16, "START", g_tool == TOOL_START, B_TOOL_START);
-    button_box(l + 2 * (tw + 4), y, tw, 16, "PICK", g_tool == TOOL_SELECT, B_TOOL_SELECT);
+    button_box(l + 2 * (tw + 4), y, tw, 16, "AREA", g_tool == TOOL_AREA, B_TOOL_AREA);
+    button_box(l + 3 * (tw + 4), y, tw, 16, "PICK", g_tool == TOOL_SELECT, B_TOOL_SELECT);
     y += 22;
     /* the unit list */
     SDL_snprintf(line, sizeof line, "UNITS %d/%d", M.units, MAX_UNITS);
@@ -610,6 +916,28 @@ static void draw_panel(void) {
         text(l, y, "YOUR START", GOLD);
         SDL_snprintf(line, sizeof line, "FACING %d", (M.start[3] & 4095) * 360 / 4096);
         text(l, y + 13, line, DIM);
+    } else if (g_sel <= -10 && -10 - g_sel < M.perims) {
+        const int k = -10 - g_sel;
+        const int32_t *q = M.perim[k];
+        SDL_snprintf(line, sizeof line, "AREA %d (OUT OF AREA PAST IT)", k + 1);
+        clip_copy(c, sizeof c, line, (int)((w - 60) / 8));
+        text(l, y, c, GOLD);
+        button_box(l + w - 56, y - 2, 56, 12, "DELETE", 0, B_DELETE);
+        char tv[16], lv[16];
+        if (q[4] <= -32000) SDL_strlcpy(tv, "ANY", sizeof tv); else SDL_snprintf(tv, sizeof tv, "%d", (int)-q[4]);
+        if (q[5] >= 32000) SDL_strlcpy(lv, "ANY", sizeof lv); else SDL_snprintf(lv, sizeof lv, "%d", (int)-q[5]);
+        SDL_snprintf(line, sizeof line, "TOP %s", tv);
+        text(l, y + 14, line, DIM);
+        button_box(l + w / 2 - 40, y + 12, 18, 12, "-", 0, B_PTOP_DN);
+        button_box(l + w / 2 - 20, y + 12, 18, 12, "+", 0, B_PTOP_UP);
+        SDL_snprintf(line, sizeof line, "LOW %s", lv);
+        text(l + w / 2 + 2, y + 14, line, DIM);
+        button_box(l + w - 38, y + 12, 18, 12, "-", 0, B_PLOW_DN);
+        button_box(l + w - 18, y + 12, 18, 12, "+", 0, B_PLOW_UP);
+    } else if (g_tool == TOOL_AREA) {
+        text(l, y, "DRAG A BOX: THE PLAY AREA", WHITE);
+        SDL_snprintf(line, sizeof line, "%d/%d. NONE: THE MAP'S OWN", M.perims, ACR_GEN1_MISSION_PERIMS);
+        text(l, y + 12, line, DIM);
     } else text(l, y, "NOTHING PICKED", DIM);
     y += 30;
     /* mission */
@@ -652,6 +980,11 @@ static void draw_panel(void) {
     y += 18;
     text(l, y + 3, "WIN: DESTROY ALL", DIM);
     y += 18;
+    draw_bottom(l, y, w);
+}
+
+static void draw_bottom(float l, float y, float w) {
+    char c[64];
     const float bw = (w - 8) / 3.0f;
     button_box(l, y, bw, 18, "NEW", 0, B_NEW);
     button_box(l + bw + 4, y, bw, 18, "OPEN", 0, B_OPEN);
@@ -659,6 +992,63 @@ static void draw_panel(void) {
     y += 24;
     clip_copy(c, sizeof c, M.file[0] ? M.file : "(NOT SAVED YET)", (int)(w / 8));
     text(l, y, c, DIM);
+}
+
+/* MAP mode: copy sections of disc maps and paste them into your own. */
+static void draw_map_panel(float l, float y, float w) {
+    char line[96], c[64];
+    text(l, y, "COPY FROM", DIM);
+    y += 11;
+    button_box(l, y, 18, 16, "<", 0, B_SRC_PREV);
+    button_box(l + w - 18, y, 18, 16, ">", 0, B_SRC_NEXT);
+    clip_copy(c, sizeof c, g_src_cur >= 0 ? g_maps[g_src_cur].label : "-", (int)((w - 44) / 8));
+    text(l + 22, y + 4, c, WHITE);
+    y += 22;
+    button_box(l, y, (w - 4) / 2, 16, "DISC MAP", g_view_src, B_VIEW_SRC);
+    button_box(l + (w - 4) / 2 + 4, y, (w - 4) / 2, 16, "YOUR MAP", !g_view_src, B_VIEW_YOURS);
+    y += 24;
+    if (g_view_src) {
+        text(l, y, "DRAG A BOX OVER THE TILES", WHITE);
+        text(l, y + 11, "TO COPY. A TILE IS TAKEN", DIM);
+        text(l, y + 22, "WHEN ITS MIDDLE IS IN THE", DIM);
+        text(l, y + 33, "BOX. TAB: SWITCH VIEW", DIM);
+    } else {
+        text(l, y, "CLICK TO PASTE THE COPY.", WHITE);
+        text(l, y + 11, "IT SNAPS TO ITS TILE GRID", DIM);
+        text(l, y + 22, "R: TURN  [ ]: HEIGHT", DIM);
+        text(l, y + 33, "CTRL+Z: TAKE THE LAST OFF", DIM);
+    }
+    y += 50;
+    text(l, y, "COPIED", DIM);
+    y += 11;
+    if (g_clip_on) {
+        SDL_snprintf(line, sizeof line, "%s %d: %d x %d", disc_of(g_clip.src), g_clip.src, (int)(g_clip.box[2] - g_clip.box[0]),
+                     (int)(g_clip.box[3] - g_clip.box[1]));
+        text(l, y, line, WHITE);
+        SDL_snprintf(line, sizeof line, "TURN %d  HEIGHT %d", (g_clip.turns & 3) * 90, -g_clip.dy);
+        text(l, y + 11, line, DIM);
+        button_box(l + w - 60, y + 22, 18, 14, "R", 0, B_CLIP_TURN);
+        button_box(l + w - 40, y + 22, 18, 14, "-", 0, B_CLIP_DN);
+        button_box(l + w - 18, y + 22, 18, 14, "+", 0, B_CLIP_UP);
+        SDL_snprintf(line, sizeof line, "GRID %d", g_clip_grid);
+        text(l, y + 25, line, DIM);
+    } else text(l, y, "NOTHING YET", DIM);
+    y += 44;
+    SDL_snprintf(line, sizeof line, "YOUR MAP: %d PIECES", g_piece_count);
+    text(l, y, line, WHITE);
+    y += 12;
+    for (int k = SDL_max(0, g_piece_count - 6); k < g_piece_count; ++k) {
+        const piece *pc = &g_pieces[k];
+        SDL_snprintf(line, sizeof line, "%d %s %d AT %d,%d T%d", k + 1, disc_of(pc->src), pc->src, (int)pc->to[0], (int)pc->to[1], pc->turns & 3);
+        clip_copy(c, sizeof c, line, (int)(w / 8));
+        text(l, y, c, DIM);
+        y += 10;
+    }
+    y = SDL_max(y + 4, 372.0f);
+    button_box(l, y, (w - 4) / 2, 16, "UNDO", 0, B_UNDO);
+    button_box(l + (w - 4) / 2 + 4, y, (w - 4) / 2, 16, "CLEAR", 0, B_CLEAR);
+    y += 26;
+    draw_bottom(l, y, w);
 }
 
 static void draw_marker(float sx, float sy, float yaw, int kind, int sel, int num) {
@@ -687,28 +1077,110 @@ static void draw_marker(float sx, float sy, float yaw, int kind, int sel, int nu
     acr_hud_text(sx + rad + 2, sy - rad - 6, t, r, g, b);
 }
 
+static void world_line(float ax, float az, float bx, float bz, float y, uint8_t r, uint8_t g, uint8_t b, uint8_t a) {
+    const float p[3] = { ax, y, az }, q[3] = { bx, y, bz };
+    float sx, sy, tx, ty;
+    if (to_hud(p, &sx, &sy) && to_hud(q, &tx, &ty)) acr_hud_line(sx, sy, tx, ty, r, g, b, a);
+}
+static void world_box(float x0, float z0, float x1, float z1, float y, uint8_t r, uint8_t g, uint8_t b, uint8_t a) {
+    world_line(x0, z0, x1, z0, y, r, g, b, a);
+    world_line(x1, z0, x1, z1, y, r, g, b, a);
+    world_line(x1, z1, x0, z1, y, r, g, b, a);
+    world_line(x0, z1, x0, z0, y, r, g, b, a);
+}
+
+/* The disc map's tiles (its areas) as outlines; the ones the drawn box
+ * takes in gold; the box itself. */
+static void draw_source_overlay(void) {
+    if (!g_src_ok) return;
+    const acr_gen1_stage *c = &g_src.collision;
+    const float y = g_cam[1];
+    int32_t x0 = 0, x1 = 0, z0 = 0, z1 = 0;
+    if (g_sel_drag) {
+        x0 = SDL_min(g_sel_a[0], g_sel_b[0]); x1 = SDL_max(g_sel_a[0], g_sel_b[0]);
+        z0 = SDL_min(g_sel_a[2], g_sel_b[2]); z1 = SDL_max(g_sel_a[2], g_sel_b[2]);
+    }
+    for (uint32_t i = 0; i < c->areas; ++i) {
+        const acr_gen1_stage_area *a = &c->area[i];
+        const int in = g_sel_drag && a->centre[0] >= x0 && a->centre[0] <= x1 && a->centre[2] >= z0 && a->centre[2] <= z1 &&
+                       !((a->hi[0] - a->lo[0]) > (x1 - x0) * 2 && (a->hi[2] - a->lo[2]) > (z1 - z0) * 2);
+        if (in) world_box((float)a->lo[0], (float)a->lo[2], (float)a->hi[0], (float)a->hi[2], y, GOLD, 255);
+        else world_box((float)a->lo[0], (float)a->lo[2], (float)a->hi[0], (float)a->hi[2], y, 0x40, 0xc0, 0xff, 90);
+        float sx, sy;
+        const float m[3] = { (float)a->centre[0], y, (float)a->centre[2] };
+        if (to_hud(m, &sx, &sy)) acr_hud_rect(sx - 1, sy - 1, 2, 2, 0x40, 0xc0, 0xff, 200, 1);
+    }
+    if (g_sel_drag) world_box((float)x0, (float)z0, (float)x1, (float)z1, y, 0xff, 0xff, 0xff, 255);
+}
+
+/* Your map: the pieces' outlines, and where the copy would land. */
+static void draw_yours_overlay(void) {
+    const float y = g_cam[1];
+    for (int i = 0; i < g_piece_count; ++i) {
+        float b[4];
+        piece_out_box(&g_pieces[i], b);
+        world_box(b[0], b[1], b[2], b[3], y, 0x40, 0xc0, 0xff, 120);
+    }
+    int32_t at[3];
+    if (g_clip_on && g_mx < g_hud_w - PANEL_W && pick_ground(g_mx, g_my, at)) {
+        piece t = g_clip;
+        clip_target(at, t.to);
+        float b[4];
+        piece_out_box(&t, b);
+        world_box(b[0], b[1], b[2], b[3], y, GOLD, 255);
+        /* its front: the copied box's +z side, turned */
+        float fx = 0, fz = 0;
+        switch (t.turns & 3) { case 0: fz = 1; break; case 1: fx = -1; break; case 2: fz = -1; break; default: fx = 1; break; }
+        const float mx = (float)t.to[0], mz = (float)t.to[1], hw = (b[2] - b[0]) * 0.5f, hd = (b[3] - b[1]) * 0.5f;
+        world_line(mx, mz, mx + fx * hw, mz + fz * hd, y, GOLD, 255);
+    }
+    /* a grid where there is no map yet */
+    if (!(g_stage_ok && own_map())) {
+        const float g = (float)g_clip_grid * 2.0f;
+        for (int k = -10; k <= 10; ++k) {
+            world_line((float)k * g, -10 * g, (float)k * g, 10 * g, y, 0x40, 0x48, 0x50, 255);
+            world_line(-10 * g, (float)k * g, 10 * g, (float)k * g, y, 0x40, 0x48, 0x50, 255);
+        }
+    }
+}
+
 static void draw(void) {
     acr_render_begin(g_pw, g_ph, 10, 12, 16);
     const float s = (float)g_ph / 480.0f;
     g_hud_w = (float)g_pw / s;
     g_vx = 0; g_vy = 0; g_vw = (int)((g_hud_w - PANEL_W) * s); g_vh = g_ph;
-    if (g_stage_ok && g_vw > 8) {
-        const float eye[3] = { g_cam[0], g_cam[1] + g_dist, g_cam[2] };
-        /* straight down, +z to the top of the view, +x to the right */
+    const int src_view = g_mode == MODE_MAP && g_view_src;
+    const demo_stage *show = src_view ? &g_src : &g_stage;
+    const int show_ok = src_view ? g_src_ok : g_mode == MODE_MAP ? g_stage_ok && own_map() : g_stage_ok;
+    {
+        /* Straight down, +z to the top of the view, +x to the right, with no
+         * perspective (a plan: pieces line up as they will fit). The eye sits
+         * at the cut height: everything above it (roofs, upper levels) is
+         * left out of the picture. */
+        const float top = show_ok ? (float)-show->collision.lo[1] + 200.0f : 2000.0f;
+        const float cut = g_cut[src_view] > 0 ? SDL_min(g_cut[src_view], top) : top;
+        const float eye[3] = { g_cam[0], cut, g_cam[2] };
         const float fwd[3] = { 0.0f, -1.0f, 0.0001f }, up[3] = { 0.0f, 0.0f, 1.0f };
-        acr_mat_perspective(g_proj, 40.0f * 3.14159265f / 180.0f, (float)g_vw / (float)g_vh, 50.0f, g_dist + 60000.0f);
+        const float hh = g_dist * SDL_tanf(20.0f * 3.14159265f / 180.0f), hw = hh * (float)g_vw / (float)(g_vh ? g_vh : 1);
+        const float nz = 1.0f, fz = 120000.0f;
+        SDL_memset(g_proj, 0, sizeof g_proj);
+        g_proj[0] = 1.0f / hw; g_proj[5] = 1.0f / hh; g_proj[10] = -2.0f / (fz - nz); g_proj[14] = -(fz + nz) / (fz - nz); g_proj[15] = 1.0f;
         acr_mat_look(g_view, eye, fwd, up);
         for (int k = 0; k < 4; ++k) g_view[4 * k] = -g_view[4 * k];   /* as the game's view */
         float pv[16];
         mat_mul(pv, g_proj, g_view);
         mat_inv(g_inv, pv);
-        acr_fog fog = { 200000.0f, 300000.0f, 10, 12, 16 };
-        acr_render_view3d(g_vx, g_vy, g_vw, g_vh, g_proj, g_view, &fog);
-        demo_stage_draw(&g_stage, 0);
-        demo_stage_draw(&g_stage, 1);
+        acr_fog fog = { 400000.0f, 500000.0f, 10, 12, 16 };
+        if (show_ok && g_vw > 8) {
+            acr_render_view3d(g_vx, g_vy, g_vw, g_vh, g_proj, g_view, &fog);
+            demo_stage_draw(show, 0);
+            demo_stage_draw(show, 1);
+        }
     }
     acr_render_hud(0, 0, g_pw, g_ph);
-    if (g_stage_ok) {
+    if (src_view) draw_source_overlay();
+    else if (g_mode == MODE_MAP) draw_yours_overlay();
+    if (show_ok && !src_view) {
         /* the mission area (box 2: outside it is "Out of area") */
         if (g_stage.own_bounds >= 2) {
             const acr_gen1_stage_bound *bb = &g_stage.own_bound[1];
@@ -720,6 +1192,21 @@ static void draw(void) {
                 if (to_hud(cs[k], &ax, &ay) && to_hud(cs[(k + 1) & 3], &bx, &by)) acr_hud_line(ax, ay, bx, by, 0xff, 0xb0, 0x40, 200);
             }
         }
+        /* the mission's own areas: the box (warning past it), out of area 1,500 further */
+        for (int k = 0; k < M.perims && g_mode == MODE_MISSION; ++k) {
+            const int32_t *q = M.perim[k];
+            const int sel = g_sel == -10 - k;
+            world_box((float)q[0], (float)q[1], (float)q[2], (float)q[3], g_cam[1], sel ? 0xff : 0x8c, sel ? 0xd0 : 0xe0, sel ? 0x60 : 0x9a, 255);
+            world_box((float)q[0] - 1500, (float)q[1] - 1500, (float)q[2] + 1500, (float)q[3] + 1500, g_cam[1], 0xff, 0x5a, 0x4e, 150);
+            float sx, sy;
+            const float m[3] = { (float)q[0], g_cam[1], (float)q[3] };
+            if (to_hud(m, &sx, &sy)) {
+                char t[16];
+                SDL_snprintf(t, sizeof t, "AREA %d", k + 1);
+                acr_hud_text(sx + 3, sy + 3, t, 0x8c, 0xe0, 0x9a);
+            }
+        }
+        if (g_area_drag) world_box((float)g_sel_a[0], (float)g_sel_a[2], (float)g_sel_b[0], (float)g_sel_b[2], g_cam[1], 0xff, 0xff, 0xff, 255);
         for (int i = 0; i < M.units; ++i) {
             const placed *u = &M.u[i];
             const float w[3] = { (float)u->x, (float)-u->y, (float)u->z };
@@ -740,13 +1227,16 @@ static void draw(void) {
             SDL_snprintf(t, sizeof t, "X %d  Z %d  FLOOR %d", (int)at[0], (int)at[2], (int)-at[1]);
             acr_hud_text(8, 8, t, DIM);
         }
-    } else {
+    } else if (!src_view && g_mode == MODE_MAP) {
+        acr_hud_text(20, 200, "YOUR MAP IS EMPTY: COPY A SECTION FROM A DISC MAP", WHITE);
+        acr_hud_text(20, 214, "(DISC MAP VIEW, DRAG A BOX), THEN CLICK HERE TO PASTE", DIM);
+    } else if (!show_ok) {
         acr_hud_text(20, 200, "NO MAP: THE BUILDER NEEDS THE GAME'S DISC IMPORT", BAD);
         acr_hud_text(20, 214, "(THE \"import\" FOLDER NEXT TO THE GAME)", DIM);
     }
     /* hints and the message line */
     acr_hud_rect(0, 452, g_hud_w - PANEL_W, 28, 0x16, 0x19, 0x1e, 230, 1);
-    acr_hud_text(8, 456, "L: PLACE/DRAG  R: PAN  WHEEL: ZOOM  Q/E: TURN  DEL", DIM);
+    acr_hud_text(8, 456, g_mode == MODE_MAP ? "L: COPY/PASTE  R: PAN  WHEEL: ZOOM  TAB: VIEW" : "L: PLACE/DRAG  R: PAN  WHEEL: ZOOM  Q/E: TURN  DEL", DIM);
     if (g_status[0] && SDL_GetTicks() - g_status_ms < 8000) acr_hud_text(8, 468, g_status, GOOD);
     draw_panel();
 }
@@ -783,7 +1273,51 @@ static void press_button(int id) {
     case B_NEW: new_mission(); say("NEW MISSION"); break;
     case B_OPEN: open_next(); break;
     case B_DELETE: delete_sel(); break;
+    case B_MODE_MISSION: set_mode(MODE_MISSION); break;
+    case B_MODE_MAP: set_mode(MODE_MAP); break;
+    case B_SRC_PREV: load_source(g_src_cur - 1, -1); break;
+    case B_SRC_NEXT: load_source(g_src_cur + 1, 1); break;
+    case B_VIEW_SRC: set_view(1); break;
+    case B_VIEW_YOURS: set_view(0); break;
+    case B_CLIP_TURN: g_clip.turns = (g_clip.turns + 1) & 3; break;
+    case B_CLIP_DN: g_clip.dy += 250; break;
+    case B_CLIP_UP: g_clip.dy -= 250; break;
+    case B_UNDO: undo_piece(); break;
+    case B_TOOL_AREA: g_tool = TOOL_AREA; break;
+    case B_PTOP_DN: case B_PTOP_UP: case B_PLOW_DN: case B_PLOW_UP: {
+        if (g_sel > -10 || -10 - g_sel >= M.perims) break;
+        int32_t *q = M.perim[-10 - g_sel];
+        const int top = id == B_PTOP_DN || id == B_PTOP_UP, up = id == B_PTOP_UP || id == B_PLOW_UP;
+        int32_t *v = top ? &q[4] : &q[5];
+        /* heights up = -y; from ANY the first step starts at the map's top / bottom */
+        int32_t h = top ? (*v <= -32000 ? (g_stage_ok ? -g_stage.collision.lo[1] : 5000) : -*v)
+                        : (*v >= 32000 ? (g_stage_ok ? -g_stage.collision.hi[1] : -5000) : -*v);
+        h += up ? 500 : -500;
+        h = h / 500 * 500;
+        if (top && h >= 32000) *v = -32000;
+        else if (!top && h <= -32000) *v = 32000;
+        else *v = -h;
+        if (q[4] > q[5]) { const int32_t t = q[4]; q[4] = q[5]; q[5] = t; }
+        M.dirty = 1;
+        break;
     }
+    case B_CLEAR: while (g_piece_count) undo_piece(); break;
+    }
+}
+
+/* The drawn box becomes a perimeter (any height). */
+static void take_area(void) {
+    g_area_drag = 0;
+    const int32_t x0 = SDL_min(g_sel_a[0], g_sel_b[0]), x1 = SDL_max(g_sel_a[0], g_sel_b[0]);
+    const int32_t z0 = SDL_min(g_sel_a[2], g_sel_b[2]), z1 = SDL_max(g_sel_a[2], g_sel_b[2]);
+    if (x1 - x0 < 1000 || z1 - z0 < 1000) { say("DRAG A BIGGER BOX FOR THE AREA"); return; }
+    if (M.perims >= ACR_GEN1_MISSION_PERIMS) return;
+    int32_t *q = M.perim[M.perims];
+    q[0] = x0 / 250 * 250; q[1] = z0 / 250 * 250; q[2] = x1 / 250 * 250; q[3] = z1 / 250 * 250;
+    q[4] = -32000; q[5] = 32000;
+    g_sel = -10 - M.perims++;
+    M.dirty = 1;
+    say("AREA %d: OUT OF AREA 1,500 PAST IT. SET ITS HEIGHTS IN THE PANEL", M.perims);
 }
 
 static void mouse_down(int button, float hx, float hy) {
@@ -798,6 +1332,29 @@ static void mouse_down(int button, float hx, float hy) {
     }
     g_edit = EDIT_NONE;
     if (button != SDL_BUTTON_LEFT) { g_pan = 1; return; }
+    if (g_mode == MODE_MAP) {
+        int32_t at[3];
+        if (!pick_ground(hx, hy, at)) return;
+        if (g_view_src) { g_sel_drag = 1; SDL_memcpy(g_sel_a, at, sizeof g_sel_a); SDL_memcpy(g_sel_b, at, sizeof g_sel_b); }
+        else paste_at(at);
+        return;
+    }
+    if (g_tool == TOOL_AREA) {
+        int32_t at[3];
+        /* inside an area: pick it; else start a new one */
+        if (pick_ground(hx, hy, at)) {
+            for (int k = M.perims - 1; k >= 0; --k)
+                if (at[0] >= M.perim[k][0] && at[0] <= M.perim[k][2] && at[2] >= M.perim[k][1] && at[2] <= M.perim[k][3]) {
+                    g_sel = -10 - k;
+                    return;
+                }
+            if (M.perims >= ACR_GEN1_MISSION_PERIMS) { say("%d AREAS IS THE MOST", ACR_GEN1_MISSION_PERIMS); return; }
+            g_area_drag = 1;
+            SDL_memcpy(g_sel_a, at, sizeof g_sel_a);
+            SDL_memcpy(g_sel_b, at, sizeof g_sel_b);
+        }
+        return;
+    }
     const int hit = unit_at(hx, hy);
     if (hit != -1) { g_sel = hit; g_drag = 1; return; }
     int32_t at[3];
@@ -821,6 +1378,11 @@ static void mouse_move(float hx, float hy, float dxp, float dyp) {
         g_cam[2] += dyp * per;
         return;
     }
+    if (g_sel_drag || g_area_drag) {
+        int32_t at[3];
+        if (pick_ground(hx, hy, at)) SDL_memcpy(g_sel_b, at, sizeof g_sel_b);
+        return;
+    }
     if (g_drag) {
         int32_t at[3];
         if (!pick_ground(hx, hy, at)) return;
@@ -836,6 +1398,22 @@ static void mouse_move(float hx, float hy, float dxp, float dyp) {
     }
 }
 
+/* The cut height: lower it to see under roofs and into lower levels. */
+static void cut_by(float by) {
+    const int v = g_mode == MODE_MAP && g_view_src;
+    const demo_stage *st = v ? &g_src : &g_stage;
+    const int ok = v ? g_src_ok : g_stage_ok;
+    if (!ok) return;
+    const float top = (float)-st->collision.lo[1] + 200.0f, bottom = (float)-st->collision.hi[1];
+    float c = g_cut[v] > 0 ? SDL_min(g_cut[v], top) : top;
+    c += by;
+    if (c >= top) c = 0;   /* above everything */
+    else if (c < bottom + 200.0f) c = bottom + 200.0f;
+    g_cut[v] = c;
+    if (c) say("VIEW CUT AT HEIGHT %d (, AND . MOVE IT)", (int)c);
+    else say("VIEW CUT OFF: EVERYTHING SHOWN");
+}
+
 static void key_down(SDL_Keycode k, SDL_Keymod mod) {
     if (g_edit != EDIT_NONE) {
         char *buf = g_edit == EDIT_NAME ? M.name : M.brief;
@@ -844,13 +1422,26 @@ static void key_down(SDL_Keycode k, SDL_Keymod mod) {
         return;
     }
     if ((mod & SDL_KMOD_CTRL) && k == SDLK_S) { save_mission(); return; }
+    if ((mod & SDL_KMOD_CTRL) && k == SDLK_Z) { if (g_mode == MODE_MAP) undo_piece(); return; }
+    if (k == SDLK_TAB) { if (g_mode == MODE_MAP) set_view(!g_view_src); return; }
+    if (k == SDLK_M) { set_mode(g_mode == MODE_MAP ? MODE_MISSION : MODE_MAP); return; }
+    if (k == SDLK_COMMA || k == SDLK_PERIOD) { cut_by(k == SDLK_COMMA ? -500.0f : 500.0f); return; }
+    if (g_mode == MODE_MAP) {
+        if (k == SDLK_R) g_clip.turns = (g_clip.turns + 1) & 3;
+        else if (k == SDLK_LEFTBRACKET) g_clip.dy += 250;
+        else if (k == SDLK_RIGHTBRACKET) g_clip.dy -= 250;
+        else if (k == SDLK_PAGEUP) load_source(g_src_cur - 1, -1);
+        else if (k == SDLK_PAGEDOWN) load_source(g_src_cur + 1, 1);
+        return;
+    }
     switch (k) {
     case SDLK_DELETE: case SDLK_BACKSPACE: delete_sel(); break;
     case SDLK_Q: turn_sel(-512); break;
     case SDLK_E: turn_sel(512); break;
     case SDLK_1: g_tool = TOOL_PLACE; break;
     case SDLK_2: g_tool = TOOL_START; break;
-    case SDLK_3: g_tool = TOOL_SELECT; break;
+    case SDLK_3: g_tool = TOOL_AREA; break;
+    case SDLK_4: g_tool = TOOL_SELECT; break;
     case SDLK_ESCAPE: g_sel = -1; break;
     case SDLK_PAGEUP: press_button(B_MAP_PREV); break;
     case SDLK_PAGEDOWN: press_button(B_MAP_NEXT); break;
@@ -905,11 +1496,34 @@ static void run_script(SDL_Window *w, const char *script) {
             mouse_down(SDL_BUTTON_LEFT, x, y);
             g_drag = g_pan = 0;
         }
-        else if (!SDL_strncmp(cmd, "tool ", 5)) g_tool = !SDL_strcmp(cmd + 5, "start") ? TOOL_START : !SDL_strcmp(cmd + 5, "pick") ? TOOL_SELECT : TOOL_PLACE;
+        else if (!SDL_strncmp(cmd, "tool ", 5)) g_tool = !SDL_strcmp(cmd + 5, "start") ? TOOL_START : !SDL_strcmp(cmd + 5, "pick") ? TOOL_SELECT
+                                                       : !SDL_strcmp(cmd + 5, "area") ? TOOL_AREA : TOOL_PLACE;
+        else if (!SDL_strncmp(cmd, "heights ", 8) && g_sel <= -10 && -10 - g_sel < M.perims) {
+            int top = 0, low = 0;   /* heights up; 99999 = any */
+            SDL_sscanf(cmd + 8, "%d %d", &top, &low);
+            M.perim[-10 - g_sel][4] = top >= 99999 ? -32000 : -top;
+            M.perim[-10 - g_sel][5] = low >= 99999 ? 32000 : -low;
+        }
         else if (!SDL_strncmp(cmd, "name ", 5)) SDL_strlcpy(M.name, cmd + 5, sizeof M.name);
         else if (!SDL_strncmp(cmd, "brief ", 6)) SDL_strlcpy(M.brief, cmd + 6, sizeof M.brief);
         else if (!SDL_strncmp(cmd, "turn ", 5)) turn_sel(SDL_atoi(cmd + 5));
         else if (!SDL_strncmp(cmd, "zoom ", 5)) g_dist *= (float)SDL_atof(cmd + 5);
+        else if (!SDL_strncmp(cmd, "mode ", 5)) set_mode(!SDL_strcmp(cmd + 5, "map") ? MODE_MAP : MODE_MISSION);
+        else if (!SDL_strncmp(cmd, "view ", 5)) set_view(!SDL_strcmp(cmd + 5, "src"));
+        else if (!SDL_strncmp(cmd, "source ", 7)) { const int i = map_index(SDL_atoi(cmd + 7)); if (i >= 0) load_source(i, 1); }
+        else if (!SDL_strncmp(cmd, "drag ", 5)) {
+            float x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+            SDL_sscanf(cmd + 5, "%f %f %f %f", &x0, &y0, &x1, &y1);
+            mouse_down(SDL_BUTTON_LEFT, x0, y0);
+            mouse_move(x1, y1, 0, 0);
+            if (g_sel_drag) { take_selection(); g_sel_drag = 0; }
+            if (g_area_drag) take_area();
+            g_drag = g_pan = 0;
+        }
+        else if (!SDL_strcmp(cmd, "rturn")) g_clip.turns = (g_clip.turns + 1) & 3;
+        else if (!SDL_strcmp(cmd, "undo")) undo_piece();
+        else if (!SDL_strncmp(cmd, "cut ", 4)) cut_by((float)SDL_atof(cmd + 4));
+        else if (!SDL_strncmp(cmd, "mouse ", 6)) SDL_sscanf(cmd + 6, "%f %f", &g_mx, &g_my);
         else if (!SDL_strcmp(cmd, "save")) save_mission();
         else if (!SDL_strcmp(cmd, "open")) open_next();
         else if (!SDL_strcmp(cmd, "new")) new_mission();
@@ -989,7 +1603,11 @@ int main(int argc, char **argv) {
             switch (e.type) {
             case SDL_EVENT_QUIT: running = 0; break;
             case SDL_EVENT_MOUSE_BUTTON_DOWN: mouse_down(e.button.button, e.button.x * pd * s, e.button.y * pd * s); break;
-            case SDL_EVENT_MOUSE_BUTTON_UP: g_drag = 0; g_pan = 0; break;
+            case SDL_EVENT_MOUSE_BUTTON_UP:
+                if (g_sel_drag) { take_selection(); g_sel_drag = 0; }
+                if (g_area_drag) take_area();
+                g_drag = 0; g_pan = 0;
+                break;
             case SDL_EVENT_MOUSE_MOTION: mouse_move(e.motion.x * pd * s, e.motion.y * pd * s, e.motion.xrel * pd, e.motion.yrel * pd); break;
             case SDL_EVENT_MOUSE_WHEEL:
                 if (g_mx >= g_hud_w - PANEL_W) {

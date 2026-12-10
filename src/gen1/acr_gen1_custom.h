@@ -96,6 +96,12 @@ typedef struct acr_gen1_custom {
      * game x, y down, z), in place of the layout's. */
     uint8_t  start_on;
     int32_t  start_at[4];
+    /* `perimeter = [x0, z0, x1, z1, top, bottom]` (2026-12-10, mission
+     * builder): the play area, engine x, z and y down; the out-of-area rule
+     * holds only between top and bottom (a lower level can be left free).
+     * Up to ACR_GEN1_MISSION_PERIMS lines, in place of the map's own boxes. */
+    uint8_t  perims;
+    int32_t  perim[ACR_GEN1_MISSION_PERIMS][6];
     uint8_t  win;                           /* ACR_GEN1_CUSTOM_WIN_* */
     uint8_t  targets;
     uint8_t  target[ACR_GEN1_CUSTOM_TARGETS];
