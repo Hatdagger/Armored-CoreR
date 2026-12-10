@@ -1,0 +1,14 @@
+# Armored-CoreR map 170: Hangar Row (airfield). docs/maps/KITBASH.md.
+# Built at import time from AC1 map 111 (Guard Airplane's airfield): its
+# runway strip twice, side by side, the second turned round, on its grass.
+id      = 170
+version = 1
+name    = "Hangar Row"
+sky     = 111
+# copy = [stage, x0, z0, x1, z1, to x, to z, quarter turns, dy]   (game axes)
+copy    = [111, -11250, -18750, 3750, 18750, -11250, 0, 0]
+copy    = [111, -11250, -18750, 3750, 18750, 11250, 0, 2]
+# fill = [stage, area, x0, z0, x1, z1, step, quarter turns]
+fill    = [111, 15, -22500, -22500, 22500, 22500, 7500, 0]
+drop    = [-9500, 0, -16500, 0]
+area    = [-25000, -25000, 25000, 25000]

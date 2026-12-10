@@ -1,0 +1,32 @@
+# C32 Citadel Storm: Armored-CoreR's own mission (docs/missions/CUSTOM.md).
+# Owner, 2026-12-09: new single-player maps of similar themes from the current stages.
+# Map 175: Moat Citadel (the moat fortress with a bastion in each corner), made from PP map 65.
+# AC-bodied units (map 16) on the four bastions, MTs in the fort's yard.
+
+id        = "C32"
+name      = "Citadel Storm"
+requester = "Chrome"
+map       = 175
+reward    = 32000
+time      = "8:00"
+layout    = "none"
+fence     = 24000
+add_from  = 16
+add = [5, 18750, -1500, -18750, 2960]
+add = [5, -18750, -1500, -18750, 1136]
+add = [5, -18750, -1500, 18750, 1767]
+add = [5, 18750, -1500, 18750, 2329]
+add = [4, 4000, 0, 4000, 2148]
+add = [4, -4000, 0, 4000, 1948]
+add = [4, 4000, 0, -4000, 2191]
+add = [4, -4000, 0, -4000, 1905]
+
+enemy_damage = 50
+enemy_impact = 50
+win       = "destroy all"
+
+pages = [
+  "The citadel's corner bastions\ncover every road in. Take them\nout, then storm the keep.",
+  "Destroy @1all the units@0: four\nAC-bodied units on the bastions\nand four MTs inside the walls.\nFinish within @1eight minutes@0.",
+  "Theater of operations: \n  Moat Citadel\nEnemy forces:\n  AC-bodied unit x4\n  MT x4\nObjective: Destroy all\nTime limit: 8:00",
+]

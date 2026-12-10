@@ -1,0 +1,32 @@
+# C30 Warehouse District: Armored-CoreR's own mission (docs/missions/CUSTOM.md).
+# Owner, 2026-12-09: new single-player maps of similar themes from the current stages.
+# Map 173: Warehouse District (Detachment's covered city with freight sheds), made from PP map 64 and
+# AC1 map 117. Eliminate Intruders MTs (map 16) by the sheds.
+
+id        = "C30"
+name      = "Warehouse District"
+requester = "Chrome"
+map       = 173
+reward    = 30000
+time      = "8:00"
+layout    = "none"
+fence     = 25000
+add_from  = 16
+add = [4, 11000, 0, 7000, 2860]
+add = [4, -11000, 0, 7000, 1420]
+add = [4, 11000, 0, -7000, 3428]
+add = [4, -11000, 0, -7000, 440]
+add = [4, 0, 0, 12000, 2285]
+add = [4, 0, 0, -12000, 3923]
+add = [5, 4000, 0, 18000, 2344]
+add = [5, -6000, 0, 16000, 1946]
+
+enemy_damage = 50
+enemy_impact = 50
+win       = "destroy all"
+
+pages = [
+  "Raiders are hiding among the\nfreight sheds under the city roof.\nRoot them out.",
+  "Destroy @1all the units@0: six MTs by\nthe sheds and two AC-bodied units\nfurther in. Finish within @1eight\nminutes@0.",
+  "Theater of operations: \n  Warehouse District\nEnemy forces:\n  MT x6\n  AC-bodied unit x2\nObjective: Destroy all\nTime limit: 8:00",
+]

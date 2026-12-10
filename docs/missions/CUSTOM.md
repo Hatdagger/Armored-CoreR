@@ -35,10 +35,22 @@ your garage AC alone on the mission map, then the usual income and expense repor
 | C24 | Oil Rig | Chrome | 137 (AC1 Reclaim Oil Facility's rig) | destroy all: 5 MTs of map 9 on the rig's decks (AC1's spots), 4 flyers round it | 8:00 |
 | C25 | Factory Gate | Murakumo Millennium | 140 (AC1 Guard Factory Entrance's factory blocks) | destroy all: 7 MTs of map 16 by the canal, 2 AC-bodied units at the gate (AC1's spots) | 8:00 |
 | C26 | Tank Breaker | Murakumo Millennium | 15 (Destroy Giant Tank's desert, before C2) | destroy all: the giant tank's 7 guns (4 main cannons, 2 heavy guns, the missile pod), alive and firing; `enemy_reach = 200` so they open up from the drop | 8:00 |
+| C27 | Runway Raid | Murakumo Millennium | 170 (our Hangar Row: two runways, two hangars) | destroy all: 6 flyers of map 10 over the runways and hangars | 8:00 |
+| C28 | Hangar Hall | Chrome | 171 (our Chrome Air Base: Chrome HQ's hall, lengthened) | destroy all: 5 MTs of map 16 on the runway, 2 AC-bodied units at the far bays | 8:00 |
+| C29 | Freight Yard | Murakumo Millennium | 172 (our Freight Yard: four blocks of sheds by the water) | destroy all: 6 MTs of map 16 between the sheds, 2 AC-bodied units on the roads | 8:00 |
+| C30 | Warehouse District | Chrome | 173 (our Warehouse District: PP 64's covered city with freight sheds) | destroy all: 6 MTs of map 16 by the sheds, 2 AC-bodied units further in | 8:00 |
+| C31 | Bastion Siege | Murakumo Millennium | 174 (our Twin Bastions: two moated forts) | destroy all: in each fort 3 MTs of map 16 and an AC-bodied unit on the keep's top | 8:00 |
+| C32 | Citadel Storm | Chrome | 175 (our Moat Citadel: the moat fortress with four corner bastions) | destroy all: 4 AC-bodied units of map 16 on the bastions' tops, 4 MTs inside the walls | 8:00 |
+| C33 | Arcade Ambush | Murakumo Millennium | 176 (our Long Arcade: one covered street up, across and down) | destroy all: 11 short MTs of map 0 all along the street | 8:00 |
 | C34 | Squad Rematch | Murakumo Millennium | 4 (Recover Meteorite's basin, no crater) | destroy all: C2's three ACs (M45 / TAURUA, Seven Sisters / MATARII, Red Star F / FETUURA, same card, paint and weapons) as AC units in one group: M45 leads at mid range (BALANCED), Seven Sisters rushes in (RUSH), Red Star F covers from behind M45 (COVER); `squad_ap` / `squad_damage` 50 as C2. The owner's "2nd encounter" to compare with C2 | 8:00 |
 
 Every mission has an 8:00 clock (owner, 2026-12-08: "Let's start all the missions with 8 minutes time"; until then
 C1 4:00, C2 none, C3-C12 3:00 to 5:00).
+
+C27-C33 (2026-12-09) fly on Armored-CoreR's own maps, stages 170-176, which the game puts together from the
+disc maps' tiles on start (`docs/maps/KITBASH.md`). Like the AC1 maps: `layout = "none"`, `add`, a `fence`, greyed
+until the maps are built (MoA, PP and AC1 all imported). Units stand at the floor the game's probe finds (C31 and
+C32's AC-bodied units on the keeps' and bastions' tops, 1,500 up).
 
 ## How a mission file works
 

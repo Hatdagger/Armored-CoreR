@@ -2228,12 +2228,14 @@ int main(void) {
         EXPECT(acr_gen1_custom_find("C1", &c) && c.map == 8 && c.targets == 6 && (c.leave_out >> 4 & 1));
         /* Listed by number (C2 before C10), C1..C26 (owner, 2026-12-08: maps 4-7, 13, 15 (C26),
          * Project Phantasma's 50, 51, 54, 62, 65 and the open AC1 maps C13-C25), less C8
-         * Trench Run (dropped 2026-12-09: its base's shield door never opens), then C34
-         * Squad Rematch (2026-12-10: AC units; C27-C33 are taken by the own-maps work). */
-        EXPECT(acr_gen1_custom_count() == 26);
+         * Trench Run (dropped 2026-12-09: its base's shield door never opens), then C27-C33
+         * on Armored-CoreR's own maps 170-176 (2026-12-09, docs/maps/KITBASH.md) and C34
+         * Squad Rematch (2026-12-10: AC units). */
+        EXPECT(acr_gen1_custom_count() == 33);
+        EXPECT(acr_gen1_custom_find("C33", &c) && c.map == 176 && c.adds == 11);
         for (int i = 0; i < acr_gen1_custom_count(); ++i) {
             char want[16];
-            snprintf(want, sizeof want, "C%d", i == 25 ? 34 : i + 1 + (i >= 7));
+            snprintf(want, sizeof want, "C%d", i + 1 + (i >= 7));
             EXPECT(acr_gen1_custom_get(i, &c) && !strcmp(c.id, want));
             EXPECT(c.time_ticks == 8 * 60 * 22);   /* owner, 2026-12-08: every mission 8:00 */
         }

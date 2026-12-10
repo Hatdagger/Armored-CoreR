@@ -1,0 +1,18 @@
+# Armored-CoreR map 172: Freight Yard (warehouses). docs/maps/KITBASH.md.
+# Built at import time from AC1 map 117 (Guard Wharf Warehouse's quay): its
+# block of sheds four times round a cross of open roads, water past the yard.
+id      = 172
+version = 1
+name    = "Freight Yard"
+copy    = [117, -13750, -1250, 3750, 16250, -10000, 10000, 0]
+copy    = [117, -13750, -1250, 3750, 16250, 10000, 10000, 1]
+copy    = [117, -13750, -1250, 3750, 16250, -10000, -10000, 3]
+copy    = [117, -13750, -1250, 3750, 16250, 10000, -10000, 2]
+# water round the quay, then the yard's ground everywhere else
+fill    = [117, 14, -27500, 22500, 27500, 27500, 2500, 0]
+fill    = [117, 14, 22500, -27500, 27500, 20000, 2500, 0]
+fill    = [117, 14, -27500, -27500, -22500, 20000, 2500, 0]
+fill    = [117, 14, -20000, -27500, 20000, -22500, 2500, 0]
+fill    = [117, 0, -20000, -20000, 20000, 20000, 2500, 0]
+drop    = [0, 0, -18000, 0]
+area    = [-20500, -20500, 20500, 20500]

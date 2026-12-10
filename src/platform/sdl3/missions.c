@@ -344,8 +344,11 @@ void missions_init(const char *import_dir, acr_gen1_hangar *hangar, const acr_ge
     t = SDL_LoadFile(path, NULL);
     if (t) SDL_Log("missions: %d Project Phantasma missions", acr_gen1_missions_append(&M.list, t));
     SDL_free(t);
-    /* Our mission files on Project Phantasma's maps fly only with that disc
-     * imported (its maps under stages/50..66); without it they show greyed. */
+    /* Our mission files on Project Phantasma's or Armored Core's maps fly
+     * only with that disc imported (its maps under stages/50..66 or
+     * stages/101..160); without it they show greyed, and the briefing says
+     * which disc. Armored Core's maps came in 2026-12-08 (PR 370): an import
+     * of that disc from before then has to be done again. */
     for (int i = 0; i < M.list.count; ++i) {
         acr_gen1_mission_info *m = &M.list.m[i];
         if (!m->custom || m->map < 20) continue;
@@ -943,7 +946,14 @@ static void draw_brief(float hud_w) {
                          acr_gen1_mission_variant_name(m->briefed ? m->briefed : 1));
             acr_hud_text(x, y, line, DIM);
         }
-        else if (m->custom) acr_hud_text(x, y, "ARMORED-CORER MISSION.", DIM);
+        else if (m->custom) {
+            acr_hud_text(x, y, "ARMORED-CORER MISSION.", DIM);
+            /* greyed: its map isn't in this import (missions_init); say which disc */
+            if (!m->playable)
+                acr_hud_text(x, y + 16, m->map >= ACR_GEN1_OWN_MAP_FIRST ? "NEEDS ITS MAP'S DISC IMPORTED (AC OR PP)."
+                                        : m->map >= ACR_GEN1_AC1_MAP_BASE ? "NEEDS YOUR ARMORED CORE DISC IMPORTED (ITS MAPS)."
+                                                                          : "NEEDS YOUR PROJECT PHANTASMA DISC IMPORTED.", BAD);
+        }
         else {
             acr_hud_text(x, y, SDL_strncmp(m->id, "PP-", 3) == 0 ? "FROM YOUR PROJECT PHANTASMA DISC."
                                                          : "FROM YOUR MASTER OF ARENA DISC.", DIM);

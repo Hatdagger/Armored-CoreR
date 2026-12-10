@@ -31,8 +31,58 @@ player who stands still is pushed back by the hits (even at half impact) and out
 Not checked: a real screen and controller, balance against C2, co-op.
 
 **Way back.** `git revert -m 1 <this PR's merge commit>`. Only the mission: delete
-`data/missions/acr/c34-squad-rematch.toml` and its lines in `tests/test_gen1_mspec.c` (count back to 25). Saves are
+`data/missions/acr/c34-squad-rematch.toml` and its lines in `tests/test_gen1_mspec.c` (count back to 32). Saves are
 not touched.
+
+## 2026-12-10: Greyed missions say which disc they need
+
+**Why.** Owner: "there's a lot of missions greyed out still". Our missions on Armored Core's maps (C13-C25, maps
+101-160) and Project Phantasma's maps (C9-C12) are greyed when that disc's maps aren't in the import
+(`missions_init`); Armored Core's maps only come in since PR 370 (2026-12-08), so an older import of that disc
+lacks them. The briefing didn't say so.
+
+**Now.** A greyed mission of ours shows "NEEDS YOUR ARMORED CORE DISC IMPORTED (ITS MAPS)." or "NEEDS YOUR
+PROJECT PHANTASMA DISC IMPORTED." (our own maps 170-189, built from either disc's tiles at import: "NEEDS ITS MAP'S DISC
+IMPORTED (AC OR PP).") under "ARMORED-CORER MISSION." in its briefing (`missions.c`). Nothing else changed.
+
+**Checked.** Builds; all tests pass. Headless with an import without Armored Core's maps: C13 is not playable.
+
+**Way back.** Remove the `if (!m->playable)` line under `m->custom` in `missions.c`'s briefing.
+
+## 2026-12-10: Our ground units start on the floor (Causeway units in the ground)
+
+**Why.** Owner after PR 377/378: "causeway is spawning a couple units in the ground still". Two of C7's added MTs
+(placements 50 and 53) land on the island's ground at y -250 (adds are mirrored with the map), but the file gave
+y 0 / -154, so they stood 100-250 inside it, and our AI's walkers won't climb more than 160 (`ours_move`).
+
+**Now.** `acr_gen1_battle.c ours_spawn_on_ground`, called at the end of `acr_gen1_unit_set_ours`: a ground unit of
+ours (not flyers, hovers or turrets) with a floor up to 600 above its feet is put on it at its start. Higher floors
+(a bridge or roof over it) are left alone. C7's file has a note only; its numbers are unchanged.
+
+**Checked.** All 54 test programs pass. Headless C7: placements 50 and 53 start at -250 on the island's ground
+(before: 0 and -154); the other units are where they were. Not checked on a real screen.
+
+**Way back.** Remove the `ours_spawn_on_ground(b, u);` call in `acr_gen1_unit_set_ours` (and the function).
+
+## 2026-12-09: Armored-CoreR's own maps (170-176) and missions C27-C33
+
+**Why.** Owner: "Using the current stages we use as a template, can you generate new maps of similar theme?
+Warehouses, airfields and fortresses for more single player maps"; "Can we get a long corridor type indoor city map
+too".
+
+**Now.** On start the game puts seven new maps together from the tiles of the imported MoA, PP and AC1 mission maps
+(each tile brings its own textures, collision and lights), by recipes in `data/maps/acr/`: Hangar Row, Chrome Air
+Base, Freight Yard, Warehouse District, Twin Bastions, Moat Citadel, Long Arcade (stages 170-176). One mission each,
+C27-C33, in MISSIONS > ARMORED CORE [R]. Nothing from the discs is in the repository. Details, recipe format:
+docs/maps/KITBASH.md.
+- `tools/acr_import/acr_kitbash.{h,c}` (new), called from `acr_import_refresh` (bit 32768, mail line in `mail.c`).
+- `cmake/acr_embed_specs.cmake`: `SYM` / `COUNT` parameters; CMake embeds `data/maps/acr/*.toml`.
+- `src/gen1/acr_gen1_mission.{h,c}`: 170-189 are maps our own missions may use.
+- `tools/maps/acr_kitbash_main.c` (`acr-kitbash`), `tests/test_kitbash.c`; `tests/test_gen1_mspec.c` counts 32 (with C8 dropped).
+- `data/missions/acr/c27-*.toml` ... `c33-*.toml`; docs/missions/CUSTOM.md table.
+
+**Way back.** `git revert -m 1 <this PR's merge commit>`; built stages left in imports are unused. One map: delete
+its recipe and mission file. docs/maps/KITBASH.md "Way back".
 
 ## 2026-12-09: Our own enemy AI for every mission unit; units from all three discs (`unit` lines)
 
