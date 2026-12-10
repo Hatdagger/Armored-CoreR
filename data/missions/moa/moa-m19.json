@@ -3,10 +3,17 @@
  "game": "moa",
  "slot": 19,
  "name": "Final Mission",
- "detail": "outline",
+ "detail": "full",
  "data": "moa-m19.json",
  "module": {
-  "every_tick": "0x800A6B54"
+  "every_tick": "0x800A6B54",
+  "init": "0x800A6ACC (stub)",
+  "event": "0x800A6B4C (stub)",
+  "results": "0x800A6AC4 (stub)",
+  "on_destroy": "0x800A6AC4 (stub)",
+  "map_setup": "0x800A6AC4 (stub)",
+  "note": "Module FDAT 95 (2026-12-07). Header 0x800A0DD0: type 1 at +0x24 (0x800A5CDC), section handlers 0 / 1 at +0x60 / +0x64 (0x800A641C = m18's door code, 0x800A6920 = m18's lift code; both compared, only addresses differ). Helpers 0x800A69F0(n) freeze and 0x800A6A48(n) type handler again (as m7's). The intro is a state machine: state 0x800ACBD0 (0 in the file), counter 0x800ACBD4 (0), jump table 0x800A1618 (states 0-5). 0x800ACBD8 is a smoke seed.",
+  "hook_gate": "The hook runs only while M+0x0C has none of 0x381 and the player's AP is not 0. It never calls the start sequence 0x8009105C: while the intro state is 0 or more it holds M+0x12 at 0xFFFF every pass (fight frozen)."
  },
  "player": {
   "start": {
@@ -19,12 +26,43 @@
    "type": 1,
    "kind": "enemy-ac",
    "role": "target",
-   "note": "placement 4 (AP 16,800, flag 0x40)",
+   "note": "placement 4 (AP 16,800, flags 0x3C0): made and frozen on the first pass, given its routines back when the intro ends",
    "brain": "0x800AC5E8",
-   "ac": {"record_offset": "0xB818", "model": 179, "team": 2, "team_word": "0x2", "state": "biped", "waypoint_group": 0, "fly_height_range": 4000, "fly_height_from": "own floor", "src": "enemy-ac.md", "layer": "final opponent. Own state 0x800A4310, think 0x800A2684 and hit 0x800A599C routines on top of the library (not read). If all 19 other missions are complete (0x8003EACB != 0) the handler rewrites the record's movement numbers first: lift 80, max climb 10240, air 2048 / 57344, boost 1536 / 32768"}
+   "ac": {
+    "record_offset": "0xB818",
+    "model": 179,
+    "team": 2,
+    "team_word": "0x2",
+    "state": "biped",
+    "waypoint_group": 0,
+    "fly_height_range": 4000,
+    "fly_height_from": "own floor",
+    "src": "enemy-ac.md",
+    "layer": "final opponent. Own state 0x800A4310, think 0x800A2684 and hit 0x800A599C routines on top of the library (not read). If all 19 other missions are complete (0x8003EACB != 0) the handler rewrites the record's movement numbers first: lift 80, max climb 10240, air 2048 / 57344, boost 1536 / 32768"
+   }
   }
  ],
- "gimmicks": [],
+ "gimmicks": [
+  {
+   "sections": [
+    221
+   ],
+   "kind": "lift",
+   "handler": 1,
+   "note": "m18's lift code. The player comes down on it during the intro; the hook copies its controller's +0x16 into +0x12 on the first pass, waits until +0x12 equals its params' +4 (the lift has arrived), and 30 passes after that blows it up (sound 6, smoke, an explosion, then 0x80072F18 removes the section): there is no way back up",
+   "src": "code"
+  },
+  {
+   "sections": [
+    226,
+    227
+   ],
+   "kind": "door",
+   "handler": 0,
+   "note": "m18's door code. When the lift arrives the hook sends both command 0x8202 (close) through their controller routine; 30 passes later it sets their locked-line byte (params +6) to 159 (the 'cannot unlock gate' line)",
+   "src": "code (0x800A6C98-0x800A6CD4, 0x800A6D20-0x800A6D3C)"
+  }
+ ],
  "points": [],
  "objectives": [
   {
@@ -38,7 +76,7 @@
  "fail": [],
  "events": [
   {
-   "id": "intro",
+   "id": "intro0",
    "when": {
     "ticks_after_load": 0
    },
@@ -49,36 +87,244 @@
      ]
     },
     {
-     "cutscene": 0,
-     "code": "0x200"
+     "freeze": [
+      4
+     ]
     },
     {
-     "cutscene": 1,
-     "code": "0x201"
-    },
-    {
-     "cutscene": 2,
-     "code": "0x202"
-    },
-    {
-     "cutscene": 3,
-     "code": "0x803"
+     "note": "lift 221: controller +0x12 = +0x16; camera +0x2C / +0x2E = 0; byte 0x801BA72C = 0; M+0x0C |= 0x2400; state 1"
     }
    ],
    "once": true,
    "src": "code",
-   "note": "intro states 0-5"
+   "note": "0x800A6BD0-0x800A6C2C (state 0)"
   },
   {
-   "id": "win",
+   "id": "cut0",
+   "when": {
+    "ticks_after": {
+     "event": "intro0",
+     "ticks": 120
+    }
+   },
+   "do": [
+    {
+     "cutscene": 0,
+     "code": "0x200"
+    }
+   ],
+   "once": true,
+   "src": "code",
+   "note": "state 1: the counter gains 1 a pass; cutscene 0 at 120"
+  },
+  {
+   "id": "cut1",
+   "when": {
+    "ticks_after": {
+     "event": "intro0",
+     "ticks": 180
+    }
+   },
+   "do": [
+    {
+     "cutscene": 1,
+     "code": "0x201"
+    }
+   ],
+   "once": true,
+   "src": "code",
+   "note": "at 180 (counted on passes; the cutscenes hold the fight, so this is 180 passes of the hook)"
+  },
+  {
+   "id": "cut2",
+   "when": {
+    "ticks_after": {
+     "event": "intro0",
+     "ticks": 340
+    }
+   },
+   "do": [
+    {
+     "cutscene": 2,
+     "code": "0x202"
+    }
+   ],
+   "once": true,
+   "src": "code",
+   "note": "at 340"
+  },
+  {
+   "id": "lift_down",
+   "when": {
+    "all": [
+     {
+      "after_event": "intro0"
+     },
+     {
+      "note": "lift 221's controller +0x12 equals its params +4"
+     }
+    ]
+   },
+   "do": [
+    {
+     "section_command": {
+      "sections": [
+       226,
+       227
+      ],
+      "cmd": 2
+     }
+    },
+    {
+     "note": "counter 0, state 2"
+    }
+   ],
+   "once": true,
+   "src": "code",
+   "note": "0x800A6C80-0x800A6CEC: tested every pass of state 1, so it can come before or after the cutscenes"
+  },
+  {
+   "id": "lift_blown",
+   "when": {
+    "ticks_after": {
+     "event": "lift_down",
+     "ticks": 30
+    }
+   },
+   "do": [
+    {
+     "note": "doors 226 / 227 locked-line byte = 159"
+    },
+    {
+     "sound": {
+      "id": 6,
+      "at_section": 221
+     }
+    },
+    {
+     "note": "smoke puffs and an explosion at the lift"
+    },
+    {
+     "note": "lift section 221 removed (0x80072F18)"
+    },
+    {
+     "note": "counter 0, state 3"
+    }
+   ],
+   "once": true,
+   "src": "code",
+   "note": "0x800A6CF0-0x800A6DB8 (state 2)"
+  },
+  {
+   "id": "cut3",
+   "when": {
+    "ticks_after": {
+     "event": "lift_blown",
+     "ticks": 120
+    }
+   },
+   "do": [
+    {
+     "cutscene": 3,
+     "code": "0x803"
+    },
+    {
+     "note": "state 4"
+    }
+   ],
+   "once": true,
+   "src": "code",
+   "note": "0x800A6DBC-0x800A6DEC (state 3)"
+  },
+  {
+   "id": "wait_radio",
+   "when": {
+    "all": [
+     {
+      "after_event": "cut3"
+     },
+     {
+      "radio_idle": true
+     }
+    ]
+   },
+   "do": [
+    {
+     "note": "state 5, counter 0"
+    }
+   ],
+   "once": true,
+   "src": "code",
+   "note": "0x800A6DF0 (state 4)"
+  },
+  {
+   "id": "control",
+   "when": {
+    "ticks_after": {
+     "event": "wait_radio",
+     "ticks": 20
+    }
+   },
+   "do": [
+    {
+     "note": "M+0x12 = 0, byte 0x801BA72C = 1, M+0x0C bits 0x2400 cleared: the fight starts"
+    },
+    {
+     "note": "placement 4: type handler run again (it fights)"
+    },
+    {
+     "note": "state -1, counter -32"
+    }
+   ],
+   "once": true,
+   "src": "code",
+   "note": "0x800A6E14-0x800A6E6C (state 5)"
+  },
+  {
+   "id": "boss_zero",
    "when": {
     "ap_zero": 4
    },
    "do": [
     {
+     "note": "from here the counter gains 1 a pass (it is -32 at control)"
+    }
+   ],
+   "once": false,
+   "src": "code",
+   "note": "0x800A6E74-0x800A6EB4: state -1 and placement 4's object AP (+0x168) is 0"
+  },
+  {
+   "id": "fade",
+   "when": {
+    "ticks_after": {
+     "event": "boss_zero",
+     "ticks": 32
+    }
+   },
+   "do": [
+    {
      "fade": {
-      "ticks": 40
+      "ticks": 40,
+      "to": "black"
      }
+    }
+   ],
+   "once": true,
+   "src": "code",
+   "note": "0x800A6EBC-0x800A6EF0: while the counter is above 0 the fade bytes = counter x 8, held to 255, mode 2"
+  },
+  {
+   "id": "win",
+   "when": {
+    "ticks_after": {
+     "event": "boss_zero",
+     "ticks": 72
+    }
+   },
+   "do": [
+    {
+     "note": "M+0x10 = 1"
     },
     {
      "end": "complete",
@@ -86,34 +332,45 @@
     }
    ],
    "once": true,
-   "src": "code"
+   "src": "code",
+   "note": "0x800A6F08-0x800A6F20: the counter reaches 40. No line 153"
   }
  ],
  "cutscenes": [
   {
    "n": 0,
+   "code": "0x200",
+   "played_by": "cut0",
    "ticks": 120,
    "takes": []
   },
   {
    "n": 1,
+   "code": "0x201",
+   "played_by": "cut1",
    "ticks": 80,
    "takes": []
   },
   {
    "n": 2,
+   "code": "0x202",
+   "played_by": "cut2",
    "ticks": 96,
    "takes": []
   },
   {
    "n": 3,
+   "code": "0x803",
+   "played_by": "cut3",
    "ticks": 130,
    "takes": []
   },
   {
    "n": 4,
+   "played_by": null,
    "ticks": 310,
-   "takes": []
+   "takes": [],
+   "note": "not played by the module (the ending after the mission, guess)"
   }
  ],
  "effects": [],
@@ -125,13 +382,18 @@
   "next_mission": null
  },
  "unsure": [
-  "Outline: built from missions.md \"How each mission is won\" (every-tick hook read) and the data half; delays, radio timing and cutscene contents still to read.",
-  "Intro step order and which of the 5 cutscenes play where (cutscene 4, 310 ticks, maybe the ending)."
+  "Player start: placement 0 (guess); the player comes down on lift 221 during the intro.",
+  "Whether the boss is kept alive at AP 0 (its own hit routine 0x800A599C, not read) or dies; the hook only reads its AP.",
+  "Cutscene 4 (310 ticks) is not played by the module.",
+  "The intro counter runs on hook passes; with cutscenes holding the fight the real-time gaps are longer than the numbers.",
+  "The boss's own state / think / hit routines (0x800A4310, 0x800A2684, 0x800A599C) not read."
  ],
  "src": {
   "objectives": "code",
-  "events": "code (missions.md)",
-  "units": "code (survey) + data",
+  "events": "code (read in full, 2026-12-07)",
+  "units": "code + data",
   "player": "guess"
- }
+ },
+ "start_sequence": false,
+ "start_sequence_src": "code: no jal 0x8009105C in module 95 (spec section 3.1); the intro below freezes and releases the fight itself, with no line 151"
 }

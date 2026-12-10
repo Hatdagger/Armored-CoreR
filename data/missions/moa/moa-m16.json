@@ -3,10 +3,17 @@
  "game": "moa",
  "slot": 16,
  "name": "Eliminate Intruders",
- "detail": "outline",
+ "detail": "full",
  "data": "moa-m16.json",
  "module": {
-  "every_tick": "0x800A3B24"
+  "every_tick": "0x800A3B24",
+  "init": "0x800A3ABC",
+  "event": "0x800A3B1C (stub)",
+  "results": "0x800A3AB4 (stub)",
+  "on_destroy": "0x800A3AB4 (stub)",
+  "map_setup": "0x800A3AB4 (stub)",
+  "note": "Module FDAT 80 (2026-12-07). Header 0x800A0DD0: types 1-4 at +0x24..+0x30 (0x800A1700, 0x800A2560, 0x800A263C, 0x800A26F4), section handlers 0-3 at +0x60..+0x6C (0x800A2DA4 = m18's door code, 0x800A32A8 = m18's lift code, 0x800A3340 = m7's switch code with routine 0x800A2FC4, 0x800A3684 = m11's breakable code with routine 0x800A3474; all compared, only addresses differ). Helpers 0x800A36BC(n) freeze and 0x800A3714(n) type handler again are m7's 0x800A4670 / 0x800A46C8 byte for byte; 0x800A3790(s) removes map section s (type -1, its box set to 0x7FFF, controller cleared, flag word +0x30 |= 0x1000). State words (file values): 0x800A9F48 smoke seed, 0x800A9F4C Nine-Ball made 0, 0x800A9F50 win clock -1, 0x800A9F54 line clock -1.",
+  "hook_gate": "The hook runs only while M+0x0C has none of 0x381 and the player's AP is not 0. It calls the start sequence 0x8009105C every pass."
  },
  "player": {
   "start": {
@@ -22,35 +29,145 @@
    "note": "placement 30 (flag 0x40)",
    "name": "Nine-Ball",
    "brain": "0x800A99F8",
-   "ac": {"record_offset": "0x8C28", "model": 206, "team": 2, "team_word": "0x102", "state": "biped", "waypoint_group": 0, "fly_height_range": 0, "fly_height_from": "target height", "src": "enemy-ac.md"}
+   "ac": {
+    "record_offset": "0x8C28",
+    "model": 206,
+    "team": 2,
+    "team_word": "0x102",
+    "state": "biped",
+    "waypoint_group": 0,
+    "fly_height_range": 0,
+    "fly_height_from": "target height",
+    "src": "enemy-ac.md"
+   }
   },
   {
    "type": 1,
    "kind": "enemy-ac",
    "role": "enemy",
-   "note": "type 1 placements (AP 5,000), the intruders",
+   "note": "type 1 placements 5, 8, 12, 14, 15, 18 (AP 5,000), units with MT bodies run by the AC library. 5 and 8 are flag 0x40: made by the ambush switches",
    "brain": "0x800A9408",
-   "ac": {"record_offset": "0x8638", "model": 166, "team": 2, "team_word": "0x2", "state": "biped", "waypoint_group": 0, "fly_height_range": 0, "fly_height_from": "target height", "src": "enemy-ac.md", "layer": "six units with MT bodies (model 166) run by the AC library"}
+   "ac": {
+    "record_offset": "0x8638",
+    "model": 166,
+    "team": 2,
+    "team_word": "0x2",
+    "state": "biped",
+    "waypoint_group": 0,
+    "fly_height_range": 0,
+    "fly_height_from": "target height",
+    "src": "enemy-ac.md",
+    "layer": "six units with MT bodies (model 166) run by the AC library"
+   }
   },
   {
    "type": 2,
    "kind": "mt-7000",
    "rules": "enemy-units.md §8c",
    "role": "enemy",
-   "note": "type 2 placements"
+   "note": "type 2 placements 4, 6, 7, 9-11, 13, 21-23 (AP 5,000). 4, 6, 7 and 9-11 are flag 0x40: 4, 6 and 7 made by the ambush switches; 9-11 (flags 0x2C0) made by nothing in the module"
   },
   {
    "type": 4,
    "kind": "prop",
    "role": "prop",
-   "note": "placement 16 (flag 0x40)"
+   "note": "placement 16 (flags 0xC0, no AP): made by nothing in the module (a cutscene prop, guess)"
   }
  ],
  "gimmicks": [
   {
-   "section": 24,
+   "sections": [
+    24
+   ],
    "kind": "door",
+   "handler": 0,
    "note": "opening it brings Nine-Ball"
+  },
+  {
+   "sections": [
+    4,
+    5,
+    6,
+    7,
+    25,
+    94,
+    95
+   ],
+   "kind": "door",
+   "handler": 0,
+   "src": "data"
+  },
+  {
+   "sections": [
+    32,
+    33,
+    36,
+    38
+   ],
+   "kind": "lift",
+   "handler": 1,
+   "src": "code + data"
+  },
+  {
+   "sections": [
+    20,
+    39
+   ],
+   "kind": "switch",
+   "handler": 2,
+   "note": "m7's switch: using it works the section its link names (a lift's call button, guess)",
+   "src": "code"
+  },
+  {
+   "sections": [
+    31,
+    37
+   ],
+   "kind": "ambush_switch",
+   "handler": 2,
+   "note": "Init gives these two the routine 0x800A38B8: used by the player (message 0x8100), it first does the plain switch's job (0x800A3818), then, if its wall section still stands (31: section 30; 37: section 35): makes placements 4 and 5 (switch 31) or 6, 7 and 8 (switch 37) and clears their flag 0x40, plays sound 6 at the wall, puffs smoke (0x8008CBC0), an explosion (0x8008D56C) and removes the wall (0x800A3790). So pressing either switch blows a wall open and lets out the MTs behind it",
+   "src": "code (0x800A38B8-0x800A3A90)"
+  },
+  {
+   "sections": [
+    40,
+    41,
+    42,
+    43,
+    44,
+    45,
+    46,
+    47,
+    48,
+    49,
+    50,
+    51,
+    52,
+    53,
+    54,
+    55,
+    56,
+    57,
+    58,
+    59,
+    60,
+    61,
+    62,
+    63,
+    65,
+    66,
+    67,
+    68,
+    69,
+    72,
+    73,
+    74,
+    75
+   ],
+   "kind": "breakable",
+   "handler": 3,
+   "note": "m11's breakable code",
+   "src": "code + data"
   }
  ],
  "points": [],
@@ -68,11 +185,67 @@
  "fail": [],
  "events": [
   {
+   "id": "line_clock",
+   "when": {
+    "ticks_after_control": 0
+   },
+   "do": [
+    {
+     "note": "line clock 0x800A9F54 = 400"
+    }
+   ],
+   "once": true,
+   "src": "code",
+   "note": "0x800A3B64-0x800A3B8C: the clock is -1 and M+0x12 is 0 (the release pass)"
+  },
+  {
+   "id": "line64",
+   "when": {
+    "ticks_after_control": 19
+   },
+   "do": [
+    {
+     "message": 64
+    }
+   ],
+   "once": true,
+   "src": "code",
+   "note": "0x800A3B94-0x800A3BC0: the clock loses 1 a pass; at 380. Elan: Nine-Ball is near her"
+  },
+  {
+   "id": "line65",
+   "when": {
+    "ticks_after_control": 139
+   },
+   "do": [
+    {
+     "message": 65
+    }
+   ],
+   "once": true,
+   "src": "code",
+   "note": "at 260"
+  },
+  {
+   "id": "line66",
+   "when": {
+    "ticks_after_control": 259
+   },
+   "do": [
+    {
+     "message": 66
+    }
+   ],
+   "once": true,
+   "src": "code",
+   "note": "at 140; clock -2. Elan: he is waiting for you"
+  },
+  {
    "id": "door",
    "when": {
     "section_state": {
      "section": 24,
-     "state": 1
+     "state": "not 0"
     }
    },
    "do": [
@@ -82,16 +255,27 @@
      ]
     },
     {
+     "freeze": [
+      30
+     ]
+    },
+    {
      "cutscene": 0,
      "code": "0x1200"
+    },
+    {
+     "note": "placement 30: type handler run again (it fights)"
+    },
+    {
+     "note": "camera reset"
     }
    ],
    "once": true,
    "src": "code",
-   "note": "COM 64-66"
+   "note": "0x800A3C0C-0x800A3CA0: door 24's controller state byte (+0x10) not 0, while 0x800A9F4C is 0. No line here: lines 64-66 are on the clock above, not tied to the door"
   },
   {
-   "id": "win",
+   "id": "nineball_down",
    "when": {
     "destroyed": [
      30
@@ -99,10 +283,59 @@
    },
    "do": [
     {
+     "note": "win clock 0x800A9F50 = 300"
+    }
+   ],
+   "once": true,
+   "src": "code",
+   "note": "0x800A3CA8-0x800A3CCC. No Raven call (Nine-Ball is not in the arena list here)"
+  },
+  {
+   "id": "line69",
+   "when": {
+    "ticks_after": {
+     "event": "nineball_down",
+     "ticks": 40
+    }
+   },
+   "do": [
+    {
      "message": 69
-    },
+    }
+   ],
+   "once": true,
+   "src": "code",
+   "note": "the clock loses 1 a pass; at 260. Elan: the rest have pulled back"
+  },
+  {
+   "id": "line70",
+   "when": {
+    "ticks_after": {
+     "event": "nineball_down",
+     "ticks": 160
+    }
+   },
+   "do": [
     {
      "message": 70
+    }
+   ],
+   "once": true,
+   "src": "code",
+   "note": "at 140"
+  },
+  {
+   "id": "win",
+   "when": {
+    "ticks_after": {
+     "event": "nineball_down",
+     "ticks": 300
+    }
+   },
+   "do": [
+    {
+     "message": 153,
+     "box": 200
     },
     {
      "end": "complete",
@@ -110,16 +343,19 @@
     }
    ],
    "once": true,
-   "src": "code"
+   "src": "code",
+   "note": "0x800A3D28-0x800A3D48: at 0"
   }
  ],
  "cutscenes": [
   {
    "n": 0,
-   "ticks": 280,
+   "code": "0x1200",
+   "played_by": "door",
    "takes": [
-    0
-   ]
+    30
+   ],
+   "note": "Nine-Ball's entrance; commands not decoded"
   }
  ],
  "effects": [],
@@ -131,14 +367,17 @@
   "next_mission": null
  },
  "unsure": [
-  "Outline: built from missions.md \"How each mission is won\" (every-tick hook read) and the data half; delays, radio timing and cutscene contents still to read.",
-  "Other intruders are optional in code though the briefing says destroy all.",
-  "Nine-Ball has no arena rank call."
+  "Player start: placement 0 (guess).",
+  "The other intruders are optional in the code though the briefing says to destroy all; nothing tests them.",
+  "Placements 9-11 and 16 are made by nothing in the module (a cutscene may; not decoded).",
+  "Init's screen rectangle record and the plain switch routine 0x800A3818 not followed.",
+  "Cutscene 0's length and commands not checked (the data half lists none for this map)."
  ],
  "src": {
   "objectives": "code",
-  "events": "code (missions.md)",
-  "units": "code (survey) + data",
+  "events": "code (read in full, 2026-12-07)",
+  "units": "code + data",
   "player": "guess"
- }
+ },
+ "init_does": "0x800A3ABC: one screen rectangle record (0x8005CCF0(0x204, 0x140, 4, 64) with 0, 1, 1), and the message routine of switches 31 and 37 replaced by this mission's 0x800A38B8 (the ambush switches, below)"
 }
