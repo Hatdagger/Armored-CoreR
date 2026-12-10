@@ -81,6 +81,7 @@
 #include "mission_intro.h"
 #include "hud_look.h"
 #include "battle_warn.h"
+#include "rumble.h"
 #include "fx.h"
 #include "sfx.h"
 #include "rogue_sound.h"
@@ -7295,6 +7296,16 @@ int main(int argc, char **argv) {
                     }
                 }
                 acr_gen1_battle_step(&battle, in2, act);
+                {   /* VIBRATION (rumble.h): each player's controller shakes when their AC loses AP */
+                    static int32_t rumble_ap_[2];
+                    for (int k_ = 0; k_ < 2; ++k_) {
+                        const int32_t ap_ = battle.f[k_].ap;
+                        SDL_Gamepad *const p_ = (k_ == 0 || two_players) ? ctl[k_] : NULL;
+                        const rumble_out r_ = rumble_for_hit(rumble_ap_[k_], ap_, battle.f[k_].ap_max, g_settings.vibration);
+                        if (p_ && r_.ms && !ai_pilot_recording(k_)) SDL_RumbleGamepad(p_, r_.low, r_.high, r_.ms);
+                        rumble_ap_[k_] = ap_;
+                    }
+                }
                 if (g_rank) ++g_rank_steps;
                 /* AC1 workbench: UNLIMITED EN for player 1, never while recorded */
                 if (ac1wb_unlimited_en() && wb_extras_ok() && !ai_pilot_recording(0) && battle.f[0].def) {
