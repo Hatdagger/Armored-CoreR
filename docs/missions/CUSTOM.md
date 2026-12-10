@@ -7,6 +7,8 @@ placement"). Plan and the first five concepts: https://claude.ai/artifact/65oXLX
 
 They are listed in MAIN MENU > MISSIONS > **ARMORED CORE [R]**, after P4 Qualifier. Each flies like a disc mission:
 your garage AC alone on the mission map, then the usual income and expense report.
+Players can keep their own mission files in the game folder too (MISSIONS > MY MISSIONS): see
+[MY-MISSIONS.md](MY-MISSIONS.md).
 
 | Id | Mission | Requester | Map | Win | Clock |
 |---|---|---|---|---|---|

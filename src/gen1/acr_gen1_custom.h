@@ -163,12 +163,29 @@ void acr_gen1_custom_acu_parts(const acr_gen1_custom *c, int a, uint8_t parts[AC
 /* The built-in mission files: how many, and file i read (0 if it doesn't). */
 int acr_gen1_custom_count(void);
 int acr_gen1_custom_get(int i, acr_gen1_custom *out);
-/* The built-in mission with this id ("C1"), read; 0 none. */
+/* The mission with this id ("C1", or a player mission's "U-..."), read; 0 none. */
 int acr_gen1_custom_find(const char *id, acr_gen1_custom *out);
 /* Its spec, from the built-in layout spec; 0 on failure (logged in err). */
 int acr_gen1_custom_builtin_spec(const acr_gen1_custom *c, acr_gen1_mspec *out, char *err, size_t err_size);
 
-/* Adds every built-in mission file to the list (after P4). Returns how many. */
+/* Adds every built-in mission file to the list (after P4), then the
+ * player's own (below). Returns how many. */
 int acr_gen1_custom_add_all(acr_gen1_mission_list *list);
+
+/* Player missions (2026-12-10, mission builder stage 1): mission files the
+ * player keeps in the game's MY MISSIONS folder (missions.c reads them),
+ * in the same format as the built-in ones (docs/missions/CUSTOM.md). Their
+ * own `id` is replaced by "U-" and 8 hex digits of the file's name, so two
+ * players' files never clash with ours or each other's; `id` may be left
+ * out. They are listed in the MY MISSIONS folder (info.user). */
+#define ACR_GEN1_CUSTOM_USER_MAX 96
+/* Forgets every player mission. */
+void acr_gen1_custom_user_clear(void);
+/* Adds one: `file_name` (no folder) and its text. 1 if it reads as a
+ * mission; 0 with the reason in `err` (it is not added). */
+int acr_gen1_custom_user_add(const char *file_name, const char *text, size_t len, char *err, size_t err_size);
+int acr_gen1_custom_user_count(void);
+/* The id a player mission file of this name gets ("U-1a2b3c4d"). */
+void acr_gen1_custom_user_id(const char *file_name, char out[ACR_GEN1_MISSION_ID]);
 
 #endif
