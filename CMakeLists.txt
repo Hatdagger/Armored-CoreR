@@ -121,13 +121,26 @@ add_library(acr_import_lib STATIC
     tools/acr_import/acr_arena_moa.c
     tools/acr_import/acr_arena_pp.c
     tools/acr_import/acr_missions_moa.c
-    tools/acr_import/acr_moa_region.c)
+    tools/acr_import/acr_moa_region.c
+    tools/acr_import/acr_kitbash.c
+    ${CMAKE_CURRENT_BINARY_DIR}/acr_kitbash_data.c)
 target_include_directories(acr_import_lib PUBLIC tools/acr_import)
 target_link_libraries(acr_import_lib PUBLIC acr_gen1)
 if(NOT MSVC)
     target_link_libraries(acr_import_lib PUBLIC m)
 endif()
+# Armored-CoreR's own maps (data/maps/acr/*.toml, built from the disc maps' tiles at import time).
+file(GLOB ACR_MAP_RECIPES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/data/maps/acr/*.toml)
+add_custom_command(
+    OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/acr_kitbash_data.c
+    COMMAND ${CMAKE_COMMAND} -DDIR=${CMAKE_CURRENT_SOURCE_DIR}/data/maps/acr -DSYM=acr_kitbash_files
+            -DCOUNT=acr_kitbash_file_count
+            -DOUT=${CMAKE_CURRENT_BINARY_DIR}/acr_kitbash_data.c -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/acr_embed_specs.cmake
+    DEPENDS ${ACR_MAP_RECIPES} ${CMAKE_CURRENT_SOURCE_DIR}/cmake/acr_embed_specs.cmake
+    COMMENT "Building the map recipes in")
 add_executable(acr-import tools/acr_import/main.c)
+add_executable(acr-kitbash tools/maps/acr_kitbash_main.c)
+target_link_libraries(acr-kitbash PRIVATE acr_import_lib)
 target_link_libraries(acr-import PRIVATE acr_import_lib)
 
 enable_testing()
@@ -249,6 +262,9 @@ if(NOT MSVC)
 endif()
 add_test(NAME gen1_shot_path COMMAND test_gen1_shot_path)
 # Maps made in Tinkercad (tools/maps, docs/MAPS.md): needs Python 3 for the converter.
+add_executable(test_kitbash tests/test_kitbash.c)
+target_link_libraries(test_kitbash PRIVATE acr_import_lib)
+add_test(NAME kitbash COMMAND test_kitbash ${CMAKE_CURRENT_BINARY_DIR}/kitbash-test)
 add_executable(test_custom_stage tests/test_custom_stage.c)
 target_link_libraries(test_custom_stage PRIVATE acr_gen1 acr_model)
 find_package(Python3 COMPONENTS Interpreter QUIET)

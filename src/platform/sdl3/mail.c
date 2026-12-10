@@ -271,6 +271,7 @@ void mail_disc_update(int bits) {
         { 4096, "BLADE WAVE LOOKS" },
         { 8192, "WEAPON BARRELS" },
         { 16384, "WEAPON RECOIL ANIMATIONS" },
+        { 32768, "ARMORED CORE [R] MISSION MAPS" },
     };
     char body[BODY_MAX];
     SDL_strlcpy(body, "THIS UPDATE READ MORE FROM YOUR DISC\nON START. ADDED:\n\n", sizeof body);

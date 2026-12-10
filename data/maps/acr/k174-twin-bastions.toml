@@ -1,0 +1,11 @@
+# Armored-CoreR map 174: Twin Bastions (fortress). docs/maps/KITBASH.md.
+# Built at import time from PP map 65 (Intercept Enemy Units' moat fortress):
+# its walled fort and moat twice, side by side on one field of grass.
+id      = 174
+version = 1
+name    = "Twin Bastions"
+copy    = [65, -11250, -11250, 11250, 11250, -11250, 0, 0]
+copy    = [65, -11250, -11250, 11250, 11250, 11250, 0, 2]
+fill    = [65, 102, -24375, -24375, 24375, 24375, 3750, 0]
+drop    = [0, 0, -20000, 0]
+area    = [-24500, -24500, 24500, 24500]

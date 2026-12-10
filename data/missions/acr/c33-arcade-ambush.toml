@@ -1,0 +1,35 @@
+# C33 Arcade Ambush: Armored-CoreR's own mission (docs/missions/CUSTOM.md).
+# Owner, 2026-12-09: new single-player maps of similar themes from the current stages.
+# Map 176: Long Arcade (one covered street up, across and down), made from AC1 maps 135 and 128.
+# Eliminate Fugitive's security MTs (map 0) all along the street.
+
+id        = "C33"
+name      = "Arcade Ambush"
+requester = "Murakumo Millennium"
+map       = 176
+reward    = 30000
+time      = "8:00"
+layout    = "none"
+fence     = 30000
+add_from  = 0
+add = [6, 22500, -32, -12000, 2048]
+add = [6, 21500, -37, -2000, 2022]
+add = [6, 23500, -37, 8000, 2067]
+add = [6, 22500, -32, 17000, 2048]
+add = [6, 12000, -32, 22500, 1912]
+add = [6, 0, -37, 23500, 1775]
+add = [6, -12000, -37, 21500, 1645]
+add = [6, -22500, -32, 15000, 1514]
+add = [6, -21500, -37, 2000, 1404]
+add = [6, -23500, -37, -12000, 1229]
+add = [6, -22500, -32, -25000, 1053]
+
+enemy_damage = 50
+enemy_impact = 50
+win       = "destroy all"
+
+pages = [
+  "Security MTs have shut the long\narcade. Fight your way through\nthe whole street.",
+  "Destroy @1all eleven MTs@0 along the\narcade, up the west side, across\nthe top and down the east side.\nFinish within @1eight minutes@0.",
+  "Theater of operations: \n  Long Arcade\nEnemy forces:\n  MT x11\nObjective: Destroy all\nTime limit: 8:00",
+]

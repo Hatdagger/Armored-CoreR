@@ -11,6 +11,7 @@
 #include "acr_arena_moa.h"
 #include "acr_arena_pp.h"
 #include "acr_ac1_ranking.h"
+#include "acr_kitbash.h"
 #include "acr_missions_moa.h"
 #include "acr_models_ac2.h"
 #include "acr_moa_region.h"
@@ -773,6 +774,15 @@ int acr_import_refresh_notify(const char *out_dir, void (*before)(void *ctx), vo
             fclose(f); f = NULL;
             if (begin() && acr_export_moa_enemy_acs(unpacked, dir, &acs, err, sizeof err)) done |= 64;
         }
+    }
+    /* 2026-12-09: Armored-CoreR's own maps (data/maps/acr, stages 170-189),
+     * put together from the mission maps' tiles written above; built again
+     * whenever a recipe's version changes (acr_kitbash.h). */
+    snprintf(dir, sizeof dir, "%s/stages", out_dir);
+    if (acr_kitbash_stale(dir) && begin()) {
+        int failed = 0;
+        if (acr_kitbash_build_all(dir, 0, &failed, err, sizeof err) > 0) done |= 32768;
+        if (failed) fprintf(stderr, "acr-import: %d own map(s) not built: %s\n", failed, err);
     }
     g_refresh_before = NULL;
     return done;

@@ -2227,8 +2227,10 @@ int main(void) {
         EXPECT(acr_gen1_custom_find("C1", &c) && c.map == 8 && c.targets == 6 && (c.leave_out >> 4 & 1));
         /* Listed by number (C2 before C10), C1..C26 (owner, 2026-12-08: maps 4-7, 13, 15 (C26),
          * Project Phantasma's 50, 51, 54, 62, 65 and the open AC1 maps C13-C25), less C8
-         * Trench Run (dropped 2026-12-09: its base's shield door never opens). */
-        EXPECT(acr_gen1_custom_count() == 25);
+         * Trench Run (dropped 2026-12-09: its base's shield door never opens), then C27-C33
+         * on Armored-CoreR's own maps 170-176 (2026-12-09, docs/maps/KITBASH.md). */
+        EXPECT(acr_gen1_custom_count() == 32);
+        EXPECT(acr_gen1_custom_find("C33", &c) && c.map == 176 && c.adds == 11);
         for (int i = 0; i < acr_gen1_custom_count(); ++i) {
             char want[16];
             snprintf(want, sizeof want, "C%d", i + 1 + (i >= 7));
