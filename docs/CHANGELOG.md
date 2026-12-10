@@ -2,6 +2,29 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-10: Mission triggers (game and mission builder)
+
+**Why.** Owner: "keys / door triggers or wave triggers etc", then "Let's focus on the mission builder, making sure it
+works right and is fully featured for the community to start using" and "Ok go".
+
+**Now.**
+- Mission files take `trigger = ["when", a, b, c, d, "do", ...]` lines (up to 8, each fires once): when you enter a
+  box, after some seconds, when the field is clear, some seconds after another trigger, or when a unit is
+  destroyed; then a radio line, units held with `later` brought in, a win or a fail. Read and checked in
+  `acr_gen1_custom.c`, played as mission-spec events (`t0`..) with a new `player_in_area` condition in
+  `acr_gen1_mspec.c`. Their radio lines are numbers 1000+ that `main.c` takes from `missions_own_line`.
+- Builder: TRIG tool (key 5): drag a box or add another kind, set WHEN / THEN, type the line; units can be ON TRIG
+  1-4 (held for that trigger). Saved and opened again as `later` / `trigger` lines; SAVE checks them.
+- Test: `test_gen1_missions` reads a file with four triggers and refuses five broken lines.
+
+**Checked.** ctest 55/55. Headless builder: a mission with area, time and after triggers saved, NEW, OPEN, saved
+again: the same lines. Headless game: flying into the box brought the held unit in; the TIME and AFTER lines showed
+in the radio box ("Enemy reinforcements are coming, Raven.", then "Second line, two seconds later."); the
+builder-made mission ended DONE.
+
+**Way back.** `git revert <this PR's merge commit>`. Files with `trigger` lines still load: the lines are skipped
+(unknown keys are), so held `later` units then never come in.
+
 ## 2026-12-10: Mission builder polish: unit roles, undo/redo, safe saving, play area shown
 
 **Why.** Owner: "Let's focus on the mission builder, making sure it works right and is fully featured for the

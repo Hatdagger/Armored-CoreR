@@ -278,7 +278,39 @@ static void test_share(void) {
     EXPECT(!acr_gen1_custom_user_check("name = \"Broken\"\nmap = 4\n", 24, err, sizeof err) && err[0]);
 }
 
+/* Trigger lines (mission builder, 2026-12-10). */
+static void test_triggers(void) {
+    static acr_gen1_custom tm;
+    char err[200];
+    const char *ok = "id = \"T1\"\nname = \"Trig\"\nmap = 4\nlayout = \"MOA-04\"\nwin = \"destroy all\"\n"
+                     "unit = [\"50:3\", 100, 0, 2000, 0]\nunit = [\"50:3\", 200, 0, 2000, 0]\nlater = [51]\n"
+                     "trigger = [\"area\", 500, 900, -500, -900, \"spawn\", 51]\n"
+                     "trigger = [\"time\", 10, 0, 0, 0, \"say\", \"Hello, Raven.\"]\n"
+                     "trigger = [\"after\", 2, 2, 0, 0, \"say\", \"Two seconds on.\"]\n"
+                     "trigger = [\"destroyed\", 50, 0, 0, 0, \"win\"]\n";
+    EXPECT(acr_gen1_custom_parse(ok, strlen(ok), &tm, err, sizeof err));
+    EXPECT(tm.trigs == 4 && tm.trig[0].when == ACR_GEN1_TRIG_AREA && tm.trig[0].act == ACR_GEN1_TRIG_SPAWN);
+    EXPECT(tm.trig[0].v[0] == -500 && tm.trig[0].v[2] == 500 && tm.trig[0].n == 1 && tm.trig[0].list[0] == 51);
+    EXPECT(tm.trig[1].when == ACR_GEN1_TRIG_TIME && !strcmp(tm.trig[1].say, "Hello, Raven."));
+    EXPECT(tm.trig[2].when == ACR_GEN1_TRIG_AFTER && tm.trig[3].act == ACR_GEN1_TRIG_WIN);
+    const char *bad[] = {
+        "trigger = [\"area\", 1, 2, 3, \"say\", \"x\"]\n",           /* area needs 4 numbers */
+        "trigger = [\"after\", 2, 1, 0, 0, \"say\", \"x\"]\n",        /* after itself */
+        "trigger = [\"time\", 5, 0, 0, 0, \"say\"]\n",                  /* no words */
+        "trigger = [\"time\", 5, 0, 0, 0, \"spawn\"]\n",                /* nothing to bring in */
+        "trigger = [\"soon\", 5, 0, 0, 0, \"win\"]\n",                  /* no such kind */
+    };
+    char text[600];
+    for (size_t i = 0; i < sizeof bad / sizeof bad[0]; ++i) {
+        snprintf(text, sizeof text, "id = \"T2\"\nname = \"Bad\"\nmap = 4\nlayout = \"MOA-04\"\nwin = \"destroy all\"\n"
+                 "unit = [\"50:3\", 100, 0, 2000, 0]\n%s", bad[i]);
+        err[0] = 0;
+        EXPECT(!acr_gen1_custom_parse(text, strlen(text), &tm, err, sizeof err) && strstr(err, "trigger"));
+    }
+}
+
 int main(void) {
+    test_triggers();
     test_share();
     test_user_missions();
     test_variants();

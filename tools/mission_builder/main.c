@@ -57,8 +57,17 @@ typedef struct placed {
 } placed;
 /* A unit's part in the mission (written as allies / defend / targets / wave
  * lines naming its placement, 50 + its place in the file). */
-enum { ROLE_ENEMY, ROLE_ALLY, ROLE_PROTECT, ROLE_TARGET, ROLE_WAVE1, ROLE_WAVE2, ROLE_WAVE3, ROLE_WAVE4, ROLE_COUNT };
-static const char *const k_role_name[ROLE_COUNT] = { "ENEMY", "ALLY", "PROTECT", "TARGET", "WAVE 1", "WAVE 2", "WAVE 3", "WAVE 4" };
+enum { ROLE_ENEMY, ROLE_ALLY, ROLE_PROTECT, ROLE_TARGET, ROLE_WAVE1, ROLE_WAVE2, ROLE_WAVE3, ROLE_WAVE4,
+       ROLE_HELD1, ROLE_HELD2, ROLE_HELD3, ROLE_HELD4, ROLE_COUNT };
+static const char *const k_role_name[ROLE_COUNT] = { "ENEMY", "ALLY", "PROTECT", "TARGET", "WAVE 1", "WAVE 2", "WAVE 3", "WAVE 4",
+                                                     "ON TRIG 1", "ON TRIG 2", "ON TRIG 3", "ON TRIG 4" };
+/* Triggers (acr_gen1_custom.h ACR_GEN1_TRIG_*): when, then what. */
+#define MAX_TRIGS ACR_GEN1_CUSTOM_TRIGGERS
+enum { TW_AREA, TW_TIME, TW_CLEAR, TW_AFTER, TW_DESTROYED, TW_COUNT };
+enum { TD_SAY, TD_SPAWN, TD_WIN, TD_FAIL, TD_COUNT };
+static const char *const k_when_name[TW_COUNT] = { "ENTER AREA", "TIME", "FIELD CLEAR", "AFTER", "DESTROYED" };
+static const char *const k_do_name[TD_COUNT] = { "SAY", "BRING IN", "WIN", "FAIL" };
+typedef struct trig_t { int when, act; int32_t box[4]; int secs, after, unit; char text[ACR_GEN1_CUSTOM_SAY]; } trig_t;
 
 typedef struct mission_t {
     int map;                    /* -1 none yet */
@@ -73,6 +82,8 @@ typedef struct mission_t {
     int perims;                 /* `perimeter` boxes: x0, z0, x1, z1, top, bottom (engine, y down) */
     int32_t perim[ACR_GEN1_MISSION_PERIMS][6];
     int drop_in;                /* intro = "drop": you fall in from the sky onto your start */
+    int trigs;
+    trig_t trig[MAX_TRIGS];
     char file[256];             /* the file it was opened from / saved as ("" = new) */
     int dirty;
 } mission_t;
@@ -112,7 +123,7 @@ static int g_clip_grid = 2500;  /* its tiles' size: pastes snap to it */
 static int g_sel_drag;          /* drawing the copy box on the source map */
 static int32_t g_sel_a[3], g_sel_b[3];
 static int g_area_drag;         /* drawing a perimeter box (AREA tool) */
-enum { TOOL_PLACE, TOOL_START, TOOL_SELECT, TOOL_AREA };
+enum { TOOL_PLACE, TOOL_START, TOOL_SELECT, TOOL_AREA, TOOL_TRIG };
 static int g_tool = TOOL_PLACE;
 static int g_sel = -1;          /* the picked unit, -1 none; -2 the start */
 static int g_drag;              /* moving the picked one with the left button */
@@ -122,7 +133,7 @@ static float g_dist = 20000.0f; /* zoom: the view shows 2 x tan 20 degrees x thi
 static float g_cut[2];          /* per view (yours/mission, disc map): the cut height (world y up), 0 = above everything */
 static char g_status[160];
 static Uint64 g_status_ms;
-enum { EDIT_NONE, EDIT_NAME, EDIT_BRIEF };
+enum { EDIT_NONE, EDIT_NAME, EDIT_BRIEF, EDIT_SAY };
 static int g_edit;
 static int g_pw = 1280, g_ph = 720;
 static float g_hud_w = 853.0f;
@@ -763,6 +774,32 @@ static size_t write_mission(char *buf, size_t cap) {
             }
             if (any) PUT("]\n");
         }
+        /* units held for a trigger */
+        int any = 0;
+        for (int i = 0; i < M.units; ++i)
+            if (M.u[i].role >= ROLE_HELD1) { if (any++) PUT(", %d", 50 + i); else PUT("later = [%d", 50 + i); }
+        if (any) PUT("]\n");
+    }
+    /* triggers: ["WHEN", a, b, c, d, "DO", ...] (acr_gen1_custom.h) */
+    if (M.trigs) PUT("\n# triggers: [\"when\", a, b, c, d, \"do\", ...], each fires once\n");
+    for (int t = 0; t < M.trigs; ++t) {
+        const trig_t *g = &M.trig[t];
+        static const char *const k_w[TW_COUNT] = { "area", "time", "clear", "after", "destroyed" };
+        int32_t v[4] = { 0, 0, 0, 0 };
+        if (g->when == TW_AREA) SDL_memcpy(v, g->box, sizeof v);
+        else if (g->when == TW_TIME) v[0] = g->secs;
+        else if (g->when == TW_AFTER) { v[0] = g->secs; v[1] = g->after; }
+        else if (g->when == TW_DESTROYED) v[0] = 50 + g->unit;
+        PUT("trigger = [\"%s\", %d, %d, %d, %d, ", k_w[g->when], (int)v[0], (int)v[1], (int)v[2], (int)v[3]);
+        if (g->act == TD_SAY) {
+            PUT("\"say\", \"");
+            if (n < cap) put_escaped(buf, cap, &n, g->text[0] ? g->text : "...");
+            PUT("\"]\n");
+        } else if (g->act == TD_SPAWN) {
+            PUT("\"spawn\"");
+            for (int i = 0; i < M.units; ++i) if (t < 4 && M.u[i].role == ROLE_HELD1 + t) PUT(", %d", 50 + i);
+            PUT("]\n");
+        } else PUT("\"%s\"]\n", g->act == TD_WIN ? "win" : "fail");
     }
     /* the briefing: the player's words, then the usual summary page */
     char theater[64];
@@ -793,6 +830,14 @@ static size_t write_mission(char *buf, size_t cap) {
 static void save_mission(void) {
     if (M.map < 0) { say("PICK A MAP FIRST"); return; }
     if (!M.units) { say("PUT AT LEAST ONE UNIT ON THE MAP"); return; }
+    for (int t = 0; t < M.trigs; ++t) {
+        int held = 0;
+        for (int i = 0; i < M.units; ++i) held += t < 4 && M.u[i].role == ROLE_HELD1 + t;
+        if (M.trig[t].act == TD_SPAWN && t >= 4) { say("NOT SAVED: ONLY TRIGGERS 1-4 CAN BRING IN UNITS (T%d)", t + 1); return; }
+        if (M.trig[t].act == TD_SPAWN && !held) { say("NOT SAVED: T%d BRINGS IN NOBODY. MAKE SOME UNITS \"ON TRIG %d\"", t + 1, t + 1); return; }
+        if (M.trig[t].when == TW_AFTER && (M.trig[t].after < 1 || M.trig[t].after > t)) { say("NOT SAVED: T%d MUST COME AFTER AN EARLIER TRIGGER", t + 1); return; }
+        if (M.trig[t].when == TW_DESTROYED && M.trig[t].unit >= M.units) { say("NOT SAVED: T%d WAITS FOR A UNIT THAT ISN'T THERE", t + 1); return; }
+    }
     static char buf[16384];
     const size_t n = write_mission(buf, sizeof buf);
     /* checked as the game will read it */
@@ -951,7 +996,7 @@ static void open_next(void) {
         char id[ACR_GEN1_MISSION_ID];
         acr_gen1_custom_user_id(names[i], id);
         if (!acr_gen1_custom_find(id, &c)) continue;
-        int editable = !c.squad && !c.acus && !c.later && (map_index(c.map) >= 0 || found_n);
+        int editable = !c.squad && !c.acus && (map_index(c.map) >= 0 || found_n);
         for (int k = 0; k < c.adds && editable; ++k) editable = c.add[k].src == 2;
         if (!editable) continue;
         SDL_memset(&M, 0, sizeof M);
@@ -974,11 +1019,30 @@ static void open_next(void) {
             const uint64_t bit = 1ull << (50 + k);
             u->role = ROLE_ENEMY;
             for (int w = 0; w < c.waves && w < 4; ++w) if (c.wave[w] & bit) u->role = ROLE_WAVE1 + w;
+            if (c.later & bit) {   /* held for a trigger: the first spawn trigger naming it */
+                u->role = ROLE_HELD1;
+                for (int t = c.trigs - 1; t >= 0; --t)
+                    for (int j = 0; j < c.trig[t].n; ++j)
+                        if (c.trig[t].act == ACR_GEN1_TRIG_SPAWN && c.trig[t].list[j] == 50 + k && t < 4) u->role = ROLE_HELD1 + t;
+            }
             if (c.allies & bit) u->role = ROLE_ALLY;
             if (c.defend & bit) u->role = ROLE_PROTECT;
             for (int t = 0; t < c.targets; ++t) if (c.target[t] == 50 + k && c.win == ACR_GEN1_CUSTOM_WIN_TARGETS) u->role = ROLE_TARGET;
         }
         M.drop_in = c.drop_intro;
+        M.trigs = SDL_min((int)c.trigs, MAX_TRIGS);
+        for (int t = 0; t < M.trigs; ++t) {
+            trig_t *g = &M.trig[t];
+            const int32_t *v = c.trig[t].v;
+            g->when = c.trig[t].when;   /* (same order as TW_*) */
+            g->act = c.trig[t].act == ACR_GEN1_TRIG_SAY ? TD_SAY : c.trig[t].act == ACR_GEN1_TRIG_SPAWN ? TD_SPAWN
+                   : c.trig[t].act == ACR_GEN1_TRIG_WIN ? TD_WIN : TD_FAIL;
+            if (g->when == TW_AREA) SDL_memcpy(g->box, v, sizeof g->box);
+            if (g->when == TW_TIME || g->when == TW_AFTER) g->secs = (int)v[0];
+            if (g->when == TW_AFTER) g->after = (int)v[1];
+            if (g->when == TW_DESTROYED) g->unit = SDL_max(0, (int)v[0] - 50);
+            SDL_strlcpy(g->text, c.trig[t].say, sizeof g->text);
+        }
         if (c.pages) {   /* the first page back as one line */
             SDL_strlcpy(M.brief, c.page[0], sizeof M.brief);
             for (char *q = M.brief; *q; ++q) if (*q == '\n') *q = ' ';
@@ -1051,11 +1115,27 @@ static void cycle_role(int by) {
     static const char *const k_says[ROLE_COUNT] = {
         "ENEMY: FIGHTS YOU; DESTROY ALL OF THEM", "ALLY: FIGHTS ON YOUR SIDE", "PROTECT: AN ALLY; IF IT IS DESTROYED THE MISSION FAILS",
         "TARGET: DESTROY THE TARGETS TO WIN (OTHERS NEEDN'T BE)", "WAVE 1: COMES IN ONCE THE FIELD IS CLEAR", "WAVE 2: COMES IN AFTER WAVE 1",
-        "WAVE 3: COMES IN AFTER WAVE 2", "WAVE 4: COMES IN AFTER WAVE 3" };
+        "WAVE 3: COMES IN AFTER WAVE 2", "WAVE 4: COMES IN AFTER WAVE 3",
+        "ON TRIG 1: WAITS UNSEEN UNTIL TRIGGER 1 BRINGS IT IN", "ON TRIG 2: WAITS FOR TRIGGER 2", "ON TRIG 3: WAITS FOR TRIGGER 3",
+        "ON TRIG 4: WAITS FOR TRIGGER 4" };
     say("%d %s", g_sel + 1, k_says[u->role]);
 }
 
 static void delete_sel(void) {
+    if (g_sel <= -20 && -20 - g_sel < M.trigs) {   /* a trigger: the later ones move up */
+        const int t = -20 - g_sel;
+        for (int i = t; i + 1 < M.trigs; ++i) M.trig[i] = M.trig[i + 1];
+        --M.trigs;
+        for (int i = 0; i < M.trigs; ++i)
+            if (M.trig[i].when == TW_AFTER && M.trig[i].after > t) --M.trig[i].after;
+        for (int i = 0; i < M.units; ++i) {   /* units held for it wait for none now; later ones follow their trigger */
+            if (t < 4 && M.u[i].role == ROLE_HELD1 + t) M.u[i].role = ROLE_ENEMY;
+            else if (M.u[i].role > ROLE_HELD1 + t && M.u[i].role >= ROLE_HELD1) --M.u[i].role;
+        }
+        g_sel = -1;
+        M.dirty = 1;
+        return;
+    }
     if (g_sel <= -10 && -10 - g_sel < M.perims) {
         for (int i = -10 - g_sel; i + 1 < M.perims; ++i) SDL_memcpy(M.perim[i], M.perim[i + 1], sizeof M.perim[i]);
         --M.perims;
@@ -1066,6 +1146,8 @@ static void delete_sel(void) {
     if (g_sel < 0 || g_sel >= M.units) return;
     for (int i = g_sel; i + 1 < M.units; ++i) M.u[i] = M.u[i + 1];
     --M.units;
+    for (int t = 0; t < M.trigs; ++t)   /* "unit N is down" follows its unit */
+        if (M.trig[t].when == TW_DESTROYED && M.trig[t].unit > g_sel) --M.trig[t].unit;
     g_sel = -1;
     M.dirty = 1;
 }
@@ -1083,7 +1165,57 @@ static int g_btns;
 enum { B_MAP_PREV = 1, B_MAP_NEXT, B_TOOL_PLACE, B_TOOL_START, B_TOOL_SELECT, B_ROW0, B_NAME = 40, B_BRIEF,
        B_TIME_DN, B_TIME_UP, B_PAY_DN, B_PAY_UP, B_SAVE, B_NEW, B_OPEN, B_DELETE, B_LIST_UP, B_LIST_DN,
        B_MODE_MISSION, B_MODE_MAP, B_SRC_PREV, B_SRC_NEXT, B_VIEW_SRC, B_VIEW_YOURS, B_CLIP_TURN, B_CLIP_DN, B_CLIP_UP,
-       B_UNDO, B_CLEAR, B_TOOL_AREA, B_PTOP_DN, B_PTOP_UP, B_PLOW_DN, B_PLOW_UP, B_SHARE, B_ROLE, B_DROP, B_REDO };
+       B_UNDO, B_CLEAR, B_TOOL_AREA, B_PTOP_DN, B_PTOP_UP, B_PLOW_DN, B_PLOW_UP, B_SHARE, B_ROLE, B_DROP, B_REDO,
+       B_TOOL_TRIG, B_TRIG_NEW, B_TW, B_TD, B_TV_DN, B_TV_UP, B_TV2_DN, B_TV2_UP, B_TSAY };
+
+/* A new trigger (box: ENTER AREA; none: TIME, 10 s), picked. */
+static void new_trigger(const int32_t *box) {
+    if (M.trigs >= MAX_TRIGS) { say("%d TRIGGERS IS THE MOST", MAX_TRIGS); return; }
+    trig_t *g = &M.trig[M.trigs];
+    SDL_memset(g, 0, sizeof *g);
+    if (box) { g->when = TW_AREA; SDL_memcpy(g->box, box, sizeof g->box); }
+    else { g->when = TW_TIME; g->secs = 10; }
+    g->act = TD_SAY;
+    g->after = M.trigs;   /* (the one before, if it comes to AFTER) */
+    g_sel = -20 - M.trigs++;
+    M.dirty = 1;
+    say("TRIGGER %d: SET WHEN AND THEN IN THE PANEL", M.trigs);
+}
+static void take_trigger_box(void) {
+    g_area_drag = 0;
+    const int32_t x0 = SDL_min(g_sel_a[0], g_sel_b[0]), x1 = SDL_max(g_sel_a[0], g_sel_b[0]);
+    const int32_t z0 = SDL_min(g_sel_a[2], g_sel_b[2]), z1 = SDL_max(g_sel_a[2], g_sel_b[2]);
+    if (x1 - x0 < 500 || z1 - z0 < 500) { say("DRAG A BIGGER BOX FOR THE TRIGGER"); return; }
+    const int32_t b[4] = { x0 / 100 * 100, z0 / 100 * 100, x1 / 100 * 100, z1 / 100 * 100 };
+    new_trigger(b);
+}
+/* The picked trigger's settings, from the panel's buttons. */
+static void trig_button(int id) {
+    const int t = -20 - g_sel;
+    if (t < 0 || t >= M.trigs) return;
+    trig_t *g = &M.trig[t];
+    switch (id) {
+    case B_TW:
+        g->when = (g->when + 1) % TW_COUNT;
+        if (g->when == TW_AREA && g->box[2] <= g->box[0]) g->when = TW_TIME;   /* (a box comes from dragging one) */
+        if (g->when == TW_AFTER && t == 0) g->when = TW_DESTROYED;            /* (nothing before the first) */
+        if (g->when == TW_AFTER) g->after = SDL_clamp(g->after, 1, t);
+        break;
+    case B_TD: g->act = (g->act + 1) % TD_COUNT; break;
+    case B_TV_DN: case B_TV_UP: {
+        const int by = id == B_TV_UP ? 1 : -1;
+        if (g->when == TW_DESTROYED) g->unit = SDL_clamp(g->unit + by, 0, SDL_max(0, M.units - 1));
+        else g->secs = SDL_clamp(g->secs + by * 5, 0, 900);
+        break;
+    }
+    case B_TV2_DN: g->after = SDL_max(1, g->after - 1); break;
+    case B_TV2_UP: g->after = SDL_min(t, g->after + 1); break;
+    case B_TSAY: g_edit = EDIT_SAY; return;
+    default: return;
+    }
+    M.dirty = 1;
+}
+
 
 static void add_btn(float x, float y, float w, float h, int id) {
     if (g_btns < 64) g_btn[g_btns++] = (button){ x, y, w, h, id };
@@ -1114,6 +1246,7 @@ static void clip_copy(char *out, size_t cap, const char *s, int max_chars) {
 
 static void draw_map_panel(float l, float y, float w);
 static void draw_bottom(float l, float y, float w);
+static void draw_trig_panel(float l, float y, float w, int t);
 
 static void draw_panel(void) {
     g_btns = 0;
@@ -1138,11 +1271,12 @@ static void draw_panel(void) {
     text(l + 22, y + 4, c, WHITE);
     y += 22;
     /* tools */
-    const float tw = (w - 12) / 4.0f;
+    const float tw = (w - 12) / 5.0f;
     button_box(l, y, tw, 16, "UNIT", g_tool == TOOL_PLACE, B_TOOL_PLACE);
-    button_box(l + tw + 4, y, tw, 16, "START", g_tool == TOOL_START, B_TOOL_START);
-    button_box(l + 2 * (tw + 4), y, tw, 16, "AREA", g_tool == TOOL_AREA, B_TOOL_AREA);
-    button_box(l + 3 * (tw + 4), y, tw, 16, "PICK", g_tool == TOOL_SELECT, B_TOOL_SELECT);
+    button_box(l + (tw + 3), y, tw, 16, "START", g_tool == TOOL_START, B_TOOL_START);
+    button_box(l + 2 * (tw + 3), y, tw, 16, "AREA", g_tool == TOOL_AREA, B_TOOL_AREA);
+    button_box(l + 3 * (tw + 3), y, tw, 16, "TRIG", g_tool == TOOL_TRIG, B_TOOL_TRIG);
+    button_box(l + 4 * (tw + 3), y, tw, 16, "PICK", g_tool == TOOL_SELECT, B_TOOL_SELECT);
     y += 22;
     /* the unit list */
     SDL_snprintf(line, sizeof line, "UNITS %d/%d", M.units, MAX_UNITS);
@@ -1200,12 +1334,23 @@ static void draw_panel(void) {
         text(l + w / 2 + 2, y + 14, line, DIM);
         button_box(l + w - 38, y + 12, 18, 12, "-", 0, B_PLOW_DN);
         button_box(l + w - 18, y + 12, 18, 12, "+", 0, B_PLOW_UP);
+    } else if (g_sel <= -20 && -20 - g_sel < M.trigs) {
+        SDL_snprintf(line, sizeof line, "TRIGGER %d", -20 - g_sel + 1);
+        text(l, y, line, GOLD);
+        button_box(l + w - 56, y - 2, 56, 12, "DELETE", 0, B_DELETE);
+        text(l, y + 15, "FIRES ONCE. EDIT IT BELOW", DIM);
+    } else if (g_tool == TOOL_TRIG) {
+        text(l, y, "DRAG A BOX: WHEN YOU GET THERE", WHITE);
+        SDL_snprintf(line, sizeof line, "%d/%d", M.trigs, MAX_TRIGS);
+        text(l, y + 14, line, DIM);
+        button_box(l + w - 96, y + 11, 96, 14, "+ OTHER KIND", 0, B_TRIG_NEW);
     } else if (g_tool == TOOL_AREA) {
         text(l, y, "DRAG A BOX: THE PLAY AREA", WHITE);
         SDL_snprintf(line, sizeof line, "%d/%d. NONE: THE MAP'S OWN", M.perims, ACR_GEN1_MISSION_PERIMS);
         text(l, y + 12, line, DIM);
     } else text(l, y, "NOTHING PICKED", DIM);
     y += 30;
+    if (g_sel <= -20 && -20 - g_sel < M.trigs) { draw_trig_panel(l, y, w, -20 - g_sel); return; }
     /* mission */
     text(l, y, "NAME", DIM);
     y += 11;
@@ -1252,6 +1397,60 @@ static void draw_panel(void) {
     }
     y += 18;
     draw_bottom(l, y, w);
+}
+
+/* The picked trigger, in place of the mission's name and briefing. */
+static void draw_trig_panel(float l, float y, float w, int t) {
+    trig_t *g = &M.trig[t];
+    char line[96], c[64];
+    text(l, y + 3, "WHEN", DIM);
+    button_box(l + 44, y, w - 44, 14, k_when_name[g->when], 1, B_TW);
+    y += 18;
+    if (g->when == TW_TIME) SDL_snprintf(line, sizeof line, "%d S AFTER THE START", g->secs);
+    else if (g->when == TW_AFTER) SDL_snprintf(line, sizeof line, "T%d, THEN %d S", g->after, g->secs);
+    else if (g->when == TW_DESTROYED) SDL_snprintf(line, sizeof line, "UNIT %d IS DOWN", g->unit + 1);
+    else if (g->when == TW_AREA) SDL_strlcpy(line, "YOU ENTER ITS BOX (MAP)", sizeof line);
+    else SDL_strlcpy(line, "NO ENEMY LEFT", sizeof line);
+    text(l, y + 3, line, WHITE);
+    if (g->when == TW_TIME || g->when == TW_AFTER || g->when == TW_DESTROYED) {
+        button_box(l + w - 40, y, 18, 14, "-", 0, B_TV_DN);
+        button_box(l + w - 18, y, 18, 14, "+", 0, B_TV_UP);
+    }
+    if (g->when == TW_AFTER) {
+        y += 18;
+        text(l, y + 3, "WHICH TRIGGER", DIM);
+        button_box(l + w - 40, y, 18, 14, "-", 0, B_TV2_DN);
+        button_box(l + w - 18, y, 18, 14, "+", 0, B_TV2_UP);
+    }
+    y += 22;
+    text(l, y + 3, "THEN", DIM);
+    button_box(l + 44, y, w - 44, 14, k_do_name[g->act], 1, B_TD);
+    y += 18;
+    if (g->act == TD_SAY) {
+        text(l, y, "RADIO LINE (CLICK, TYPE)", DIM);
+        y += 11;
+        acr_hud_rect(l, y, w, 34, 0x0e, 0x10, 0x13, 255, 1);
+        acr_hud_rect(l, y, w, 34, g_edit == EDIT_SAY ? 0xff : 0x6a, g_edit == EDIT_SAY ? 0xd0 : 0x66, g_edit == EDIT_SAY ? 0x60 : 0x5e, 255, 0);
+        char b[ACR_GEN1_CUSTOM_SAY + 2], wr[ACR_GEN1_CUSTOM_SAY * 2];
+        SDL_snprintf(b, sizeof b, "%s%s", g->text, g_edit == EDIT_SAY && (SDL_GetTicks() / 400) % 2 ? "_" : "");
+        wrap(b, wr, sizeof wr, (int)((w - 6) / 8));
+        const char *lines[16];
+        int nl = 0;
+        lines[nl++] = wr;
+        for (char *q = wr; *q && nl < 16; ++q) if (*q == '\n') { *q = 0; lines[nl++] = q + 1; }
+        for (int k = nl > 3 ? nl - 3 : 0, row = 0; k < nl; ++k, ++row) text(l + 3, y + 3 + 10.0f * (float)row, lines[k], WHITE);
+        add_btn(l, y, w, 34, B_TSAY);
+    } else if (g->act == TD_SPAWN) {
+        int held = 0;
+        for (int i = 0; i < M.units; ++i) held += t < 4 && M.u[i].role == ROLE_HELD1 + t;
+        if (t >= 4) SDL_strlcpy(line, "ONLY TRIGGERS 1-4 CAN", sizeof line);
+        else if (held) SDL_snprintf(line, sizeof line, "%d UNIT%s MARKED ON TRIG %d", held, held > 1 ? "S" : "", t + 1);
+        else SDL_snprintf(line, sizeof line, "MAKE UNITS \"ON TRIG %d\" FIRST", t + 1);
+        clip_copy(c, sizeof c, line, (int)(w / 8));
+        if (held && t < 4) text(l, y, c, WHITE); else text(l, y, c, BAD);
+        text(l, y + 12, "(THEY WAIT UNSEEN UNTIL THEN)", DIM);
+    } else text(l, y, g->act == TD_WIN ? "MISSION ACCOMPLISHED" : "MISSION FAILED", WHITE);
+    text(l, 440, "ESC: BACK TO THE MISSION", DIM);
 }
 
 static void draw_bottom(float l, float y, float w) {
@@ -1504,14 +1703,28 @@ static void draw(void) {
             }
         }
         if (g_area_drag) world_box((float)g_sel_a[0], (float)g_sel_a[2], (float)g_sel_b[0], (float)g_sel_b[2], g_cam[1], 0xff, 0xff, 0xff, 255);
+        /* area triggers: cyan boxes, T1.. */
+        for (int k = 0; k < M.trigs; ++k) {
+            const trig_t *g = &M.trig[k];
+            if (g->when != TW_AREA) continue;
+            const int sel = g_sel == -20 - k;
+            world_box((float)g->box[0], (float)g->box[1], (float)g->box[2], (float)g->box[3], g_cam[1], sel ? 0xff : 0x40, sel ? 0xd0 : 0xe0, sel ? 0x60 : 0xe0, 230);
+            float sx, sy;
+            const float m[3] = { (float)g->box[0], g_cam[1], (float)g->box[3] };
+            if (to_hud(m, &sx, &sy)) {
+                char t[40];
+                SDL_snprintf(t, sizeof t, "T%d %s", k + 1, k_do_name[g->act]);
+                acr_hud_text(sx + 3, sy + 3, t, 0x40, 0xe0, 0xe0);
+            }
+        }
         for (int i = 0; i < M.units; ++i) {
             const placed *u = &M.u[i];
             const float w[3] = { (float)u->x, (float)-u->y, (float)u->z };
             float sx, sy;
             if (!to_hud(w, &sx, &sy)) continue;
             const acr_gen1_roster_row *r = row_of(u->map, u->type);
-            static const char *const k_tag[ROLE_COUNT] = { "", " ALLY", " PROTECT", " TARGET", " W1", " W2", " W3", " W4" };
-            static const int k_kind[ROLE_COUNT] = { 0, 3, 3, 4, 5, 5, 5, 5 };
+            static const char *const k_tag[ROLE_COUNT] = { "", " ALLY", " PROTECT", " TARGET", " W1", " W2", " W3", " W4", " T1", " T2", " T3", " T4" };
+            static const int k_kind[ROLE_COUNT] = { 0, 3, 3, 4, 5, 5, 5, 5, 5, 5, 5, 5 };
             char tag[16];
             SDL_snprintf(tag, sizeof tag, "%d%s%s", i + 1, k_tag[u->role], outside_area(u->x, u->y, u->z) ? " OUT!" : "");
             const int kind = u->role == ROLE_ENEMY && r && r->weapon == ACR_GEN1_OWPN_NONE ? 1 : k_kind[u->role];
@@ -1577,6 +1790,9 @@ static void press_button(int id) {
     case B_OPEN: if (sure_to_drop("OPEN")) open_next(); break;
     case B_DELETE: delete_sel(); break;
     case B_ROLE: cycle_role(1); break;
+    case B_TOOL_TRIG: g_tool = TOOL_TRIG; break;
+    case B_TRIG_NEW: new_trigger(NULL); break;
+    case B_TW: case B_TD: case B_TV_DN: case B_TV_UP: case B_TV2_DN: case B_TV2_UP: case B_TSAY: trig_button(id); break;
     case B_DROP: M.drop_in = !M.drop_in; M.dirty = 1; say(M.drop_in ? "DROP IN: YOU FALL IN FROM THE SKY ONTO YOUR START" : "DROP IN OFF: YOU START ON THE GROUND"); break;
     case B_REDO: history_redo(); break;
     case B_MODE_MISSION: set_mode(MODE_MISSION); break;
@@ -1643,6 +1859,21 @@ static void mouse_down(int button, float hx, float hy) {
         if (!pick_ground(hx, hy, at)) return;
         if (g_view_src) { g_sel_drag = 1; SDL_memcpy(g_sel_a, at, sizeof g_sel_a); SDL_memcpy(g_sel_b, at, sizeof g_sel_b); }
         else paste_at(at);
+        return;
+    }
+    if (g_tool == TOOL_TRIG) {
+        int32_t at[3];
+        if (pick_ground(hx, hy, at)) {
+            for (int k = M.trigs - 1; k >= 0; --k)   /* inside a trigger's box: pick it */
+                if (M.trig[k].when == TW_AREA && at[0] >= M.trig[k].box[0] && at[0] <= M.trig[k].box[2] && at[2] >= M.trig[k].box[1] && at[2] <= M.trig[k].box[3]) {
+                    g_sel = -20 - k;
+                    return;
+                }
+            if (M.trigs >= MAX_TRIGS) { say("%d TRIGGERS IS THE MOST", MAX_TRIGS); return; }
+            g_area_drag = 2;
+            SDL_memcpy(g_sel_a, at, sizeof g_sel_a);
+            SDL_memcpy(g_sel_b, at, sizeof g_sel_b);
+        }
         return;
     }
     if (g_tool == TOOL_AREA) {
@@ -1722,7 +1953,9 @@ static void cut_by(float by) {
 
 static void key_down(SDL_Keycode k, SDL_Keymod mod) {
     if (g_edit != EDIT_NONE) {
-        char *buf = g_edit == EDIT_NAME ? M.name : M.brief;
+        const int t = -20 - g_sel;
+        if (g_edit == EDIT_SAY && (t < 0 || t >= M.trigs)) { g_edit = EDIT_NONE; return; }
+        char *buf = g_edit == EDIT_NAME ? M.name : g_edit == EDIT_SAY ? M.trig[t].text : M.brief;
         if (k == SDLK_BACKSPACE) { const size_t n = SDL_strlen(buf); if (n) buf[n - 1] = 0; M.dirty = 1; }
         else if (k == SDLK_RETURN || k == SDLK_ESCAPE || k == SDLK_TAB) g_edit = EDIT_NONE;
         return;
@@ -1750,6 +1983,7 @@ static void key_down(SDL_Keycode k, SDL_Keymod mod) {
     case SDLK_2: g_tool = TOOL_START; break;
     case SDLK_3: g_tool = TOOL_AREA; break;
     case SDLK_4: g_tool = TOOL_SELECT; break;
+    case SDLK_5: g_tool = TOOL_TRIG; break;
     case SDLK_ESCAPE: g_sel = -1; break;
     case SDLK_PAGEUP: press_button(B_MAP_PREV); break;
     case SDLK_PAGEDOWN: press_button(B_MAP_NEXT); break;
@@ -1759,8 +1993,10 @@ static void key_down(SDL_Keycode k, SDL_Keymod mod) {
 
 static void text_input(const char *t) {
     if (g_edit == EDIT_NONE) return;
-    char *buf = g_edit == EDIT_NAME ? M.name : M.brief;
-    const size_t cap = g_edit == EDIT_NAME ? sizeof M.name : sizeof M.brief;
+    const int tg = -20 - g_sel;
+    if (g_edit == EDIT_SAY && (tg < 0 || tg >= M.trigs)) { g_edit = EDIT_NONE; return; }
+    char *buf = g_edit == EDIT_NAME ? M.name : g_edit == EDIT_SAY ? M.trig[tg].text : M.brief;
+    const size_t cap = g_edit == EDIT_NAME ? sizeof M.name : g_edit == EDIT_SAY ? sizeof M.trig[0].text : sizeof M.brief;
     for (; *t; ++t) {
         char c = *t;
         if ((unsigned char)c < 32 || (unsigned char)c > 126 || c == '"' || c == '\\' || c == '@' || c == '%') continue;
@@ -1806,7 +2042,7 @@ static void run_script(SDL_Window *w, const char *script) {
             g_drag = g_pan = 0;
         }
         else if (!SDL_strncmp(cmd, "tool ", 5)) g_tool = !SDL_strcmp(cmd + 5, "start") ? TOOL_START : !SDL_strcmp(cmd + 5, "pick") ? TOOL_SELECT
-                                                       : !SDL_strcmp(cmd + 5, "area") ? TOOL_AREA : TOOL_PLACE;
+                                                       : !SDL_strcmp(cmd + 5, "area") ? TOOL_AREA : !SDL_strcmp(cmd + 5, "trig") ? TOOL_TRIG : TOOL_PLACE;
         else if (!SDL_strncmp(cmd, "heights ", 8) && g_sel <= -10 && -10 - g_sel < M.perims) {
             int top = 0, low = 0;   /* heights up; 99999 = any */
             SDL_sscanf(cmd + 8, "%d %d", &top, &low);
@@ -1826,7 +2062,8 @@ static void run_script(SDL_Window *w, const char *script) {
             mouse_down(SDL_BUTTON_LEFT, x0, y0);
             mouse_move(x1, y1, 0, 0);
             if (g_sel_drag) { take_selection(); g_sel_drag = 0; }
-            if (g_area_drag) take_area();
+            if (g_area_drag == 2) take_trigger_box();
+            else if (g_area_drag) take_area();
             g_drag = g_pan = 0;
         }
         else if (!SDL_strcmp(cmd, "rturn")) g_clip.turns = (g_clip.turns + 1) & 3;
@@ -1834,6 +2071,14 @@ static void run_script(SDL_Window *w, const char *script) {
         else if (!SDL_strcmp(cmd, "redo")) history_redo();
         else if (!SDL_strncmp(cmd, "role ", 5)) { if (g_sel >= 0 && g_sel < M.units) { M.u[g_sel].role = SDL_clamp(SDL_atoi(cmd + 5), 0, ROLE_COUNT - 1); M.dirty = 1; } }
         else if (!SDL_strcmp(cmd, "drop")) M.drop_in = !M.drop_in;
+        else if (!SDL_strcmp(cmd, "trig new")) new_trigger(NULL);
+        else if (!SDL_strncmp(cmd, "trig pick ", 10)) { const int k = SDL_atoi(cmd + 10) - 1; if (k >= 0 && k < M.trigs) g_sel = -20 - k; }
+        else if (!SDL_strncmp(cmd, "trig when ", 10) && g_sel <= -20 && -20 - g_sel < M.trigs) { M.trig[-20 - g_sel].when = SDL_clamp(SDL_atoi(cmd + 10), 0, TW_COUNT - 1); M.dirty = 1; }
+        else if (!SDL_strncmp(cmd, "trig do ", 8) && g_sel <= -20 && -20 - g_sel < M.trigs) { M.trig[-20 - g_sel].act = SDL_clamp(SDL_atoi(cmd + 8), 0, TD_COUNT - 1); M.dirty = 1; }
+        else if (!SDL_strncmp(cmd, "trig secs ", 10) && g_sel <= -20 && -20 - g_sel < M.trigs) M.trig[-20 - g_sel].secs = SDL_atoi(cmd + 10);
+        else if (!SDL_strncmp(cmd, "trig after ", 11) && g_sel <= -20 && -20 - g_sel < M.trigs) M.trig[-20 - g_sel].after = SDL_atoi(cmd + 11);
+        else if (!SDL_strncmp(cmd, "trig unit ", 10) && g_sel <= -20 && -20 - g_sel < M.trigs) M.trig[-20 - g_sel].unit = SDL_atoi(cmd + 10) - 1;
+        else if (!SDL_strncmp(cmd, "trig text ", 10) && g_sel <= -20 && -20 - g_sel < M.trigs) SDL_strlcpy(M.trig[-20 - g_sel].text, cmd + 10, sizeof M.trig[0].text);
         else if (!SDL_strncmp(cmd, "pick ", 5)) { const int k = SDL_atoi(cmd + 5) - 1; if (k >= 0 && k < M.units) g_sel = k; }
         else if (!SDL_strncmp(cmd, "cut ", 4)) cut_by((float)SDL_atof(cmd + 4));
         else if (!SDL_strncmp(cmd, "mouse ", 6)) SDL_sscanf(cmd + 6, "%f %f", &g_mx, &g_my);
@@ -1937,7 +2182,8 @@ int main(int argc, char **argv) {
             case SDL_EVENT_MOUSE_BUTTON_DOWN: mouse_down(e.button.button, e.button.x * pd * s, e.button.y * pd * s); break;
             case SDL_EVENT_MOUSE_BUTTON_UP:
                 if (g_sel_drag) { take_selection(); g_sel_drag = 0; }
-                if (g_area_drag) take_area();
+                if (g_area_drag == 2) take_trigger_box();
+                else if (g_area_drag) take_area();
                 g_drag = 0; g_pan = 0;
                 break;
             case SDL_EVENT_MOUSE_MOTION: mouse_move(e.motion.x * pd * s, e.motion.y * pd * s, e.motion.xrel * pd, e.motion.yrel * pd); break;

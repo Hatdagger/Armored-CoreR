@@ -173,6 +173,16 @@ runner and unit behaviours as the disc missions (`RUNNER.md`). Code: `src/gen1/a
   - `capture = [x, z, radius]` (2026-12-10, C20): the win also needs you within `radius` of (x, z) (game axes, as
     `start_at`, any height): clear the field, then reach the spot. Spec condition `player_near`.
     `intro = "drop"`: you start 2,600 above it and fall in (no drop ship is drawn: there is no model for one).
+  - `trigger = ["when", a, b, c, d, "do", ...]` (2026-12-10, mission builder; up to 8, each fires once, in file
+    order as events `t0`..`t7` before the win event):
+    - when: `"area", x0, z0, x1, z1` (you inside that box, game axes as `start_at`, any height: spec condition
+      `player_in_area`); `"time", secs, 0, 0, 0` (after you get the controls); `"clear", 0, 0, 0, 0` (no enemy
+      left, 2 s in at the earliest); `"after", secs, n, 0, 0` (secs after trigger n fired, n counts from 1 and must
+      be an earlier line); `"destroyed", p, 0, 0, 0` (placement p is down).
+    - do: `"spawn", p, ...` (placements held with `later`); `"say", "words"` (a radio line, up to 95 letters;
+      radio number 1000 + the trigger's index, `ACR_GEN1_CUSTOM_LINE_BASE`); `"win"`; `"fail"`.
+    - Code: `acr_gen1_custom.c` (read and checked, events in `acr_gen1_custom_spec`), `acr_gen1_mspec.c`
+      (`player_in_area`), `missions_own_line` in `missions.c` (the words, for `main.c`'s radio box).
   - `break_sections = [s, ...]`: breakable map sections broken at the start (C3: map 4's crater, which the disc
     breaks after its film); `keep_sections = [s, ...]`: breakables that never break.
   - `add_from2 = 5` with `add2 = [...]` lines: a second map to borrow from (its units are type 120 + theirs); the 14

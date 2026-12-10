@@ -30,13 +30,25 @@ player who plays it needs the same discs in their own import.
   limit) set the heights the rule holds between, so a map can enforce its edge on an upper level and leave a lower
   level free, as many underground disc maps do (owner: "Many underground stages only have the perimeter enforced
   in the upper levels and ours should be able to do that too"). Delete removes it.
+- **TRIG** (key 5, 2026-12-10): triggers, up to 8, each fires once. Drag a box on the map for an ENTER AREA
+  trigger, or press **+ OTHER KIND** for one of another kind. Click inside a cyan box (or press its button) to pick
+  it; the panel under the map then shows:
+  - **WHEN**: ENTER AREA (you fly into the box, any height), TIME (seconds after you get the controls), FIELD CLEAR
+    (no enemy left), AFTER (seconds after another trigger fired; pick which with WHICH TRIGGER) or DESTROYED (a
+    unit you pick goes down).
+  - **THEN**: SAY (a radio line you type, shown in the radio box), BRING IN (units held for it appear: give a unit
+    the part ON TRIG 1-4 and it waits for trigger 1-4), WIN or FAIL (the mission ends).
+  Delete removes the picked trigger (later triggers move up a number). SAVE checks that a BRING IN trigger has units
+  held for it, an AFTER points at an earlier trigger, and a DESTROYED unit still exists. Owner: "keys / door
+  triggers or wave triggers etc". Keys and doors are the next step.
 - **PICK** (key 4): left click picks a unit or your start without placing anything. In any tool, clicking a marker
   picks it, and dragging moves it.
 - Picked: **Q** / **E** turn it by an eighth, **Delete** removes it, **Esc** lets go.
 - **IS ...** (a picked unit's part, click to change): **ENEMY** (fights you; "destroy all" means these),
   **ALLY** (on your side; blue), **PROTECT** (an ally that must survive: if it is destroyed the mission fails),
   **TARGET** (gold: with any target the win becomes "destroy the targets", other enemies needn't go down),
-  **WAVE 1-4** (purple: held back, each wave comes in once the field is clear, in order). Written as the game's
+  **WAVE 1-4** (purple: held back, each wave comes in once the field is clear, in order), **ON TRIG 1-4** (held
+  back until trigger 1-4 brings it in; written as `later`). Written as the game's
   `allies`, `defend`, `targets` and `wave` lines; the briefing's summary page counts enemies, friends and targets.
 - **DROP IN**: you start high above your start and fall in (`intro = "drop"`; no drop ship is drawn yet).
 - **Undo / redo**: Ctrl+Z / Ctrl+Y (or Ctrl+Shift+Z), 64 steps, for every change: units, roles, start, areas,
@@ -48,8 +60,8 @@ player who plays it needs the same discs in their own import.
 - **SAVE** (Ctrl+S): checked as the game will read it, then written as `<name>.toml`. Saving again writes the same
   file. It is written whole beside the old one first (`.saving`) and then put in its place, so a crash or a full
   disk never leaves half a file. **NEW** starts over. **OPEN** opens the next file in the folder that the builder
-  can edit, meaning one made of `unit` lines, their parts and `start_at` (hand-made files with squads, `later` or
-  `add` lines are skipped: use a text editor). With changes not saved, NEW and OPEN ask for a second press, and
+  can edit, meaning one made of `unit` lines, their parts, `start_at`, `later` and `trigger` lines (hand-made files with
+  squads, AC units or `add` lines are skipped: use a text editor). With changes not saved, NEW and OPEN ask for a second press, and
   closing the window asks Save / Don't save / Cancel.
 - **SHARE**: saves, then sends the file to the relay and shows its code (also copied). Anyone types the code in the
   game under MISSION SELECT > MY MISSIONS > X. Sharing the same file again keeps the code. See [SHARING.md](SHARING.md).
@@ -134,5 +146,5 @@ CMake target `acr-mission-builder` (not Android). Packed by `.github/workflows/b
 
 ## Next
 
-- Triggers: waves, areas, keys and doors (stage 4). Also allies, defend, targets, AC units and groups.
+- Keys and doors (stage 4, after triggers). AC units and groups.
 - Unit models drawn on the map instead of markers, a tilted view, and heights for flyers.
