@@ -31,6 +31,7 @@
 #include "../../gen1/acr_gen1_roster.h"
 #include "../../gen1/acr_gen1_stage.h"
 #include "acr_kitbash.h"
+#include "net_relay.h"
 
 #define WHITE 0xe4, 0xe0, 0xd4
 #define DIM 0x8f, 0x8a, 0x80
@@ -75,6 +76,10 @@ static int own_map(void) { return M.map == ACR_KITBASH_BUILDER_ID; }
 
 static const char *g_import = "";
 static char g_missions_dir[1100];
+static char g_pref[1100];           /* the game's own folder (the builder's player id is kept there) */
+static relay_req *g_share;          /* SHARE's upload while it runs */
+static char g_share_code[16];       /* the code it got */
+static char g_share_file[256];       /* ... for this file */
 static struct { int id; char label[48]; } g_maps[MAX_MAPS];
 static int g_map_count, g_map_cur = -1;
 static int g_roster_ok[512];    /* roster rows whose map is in this import */
@@ -653,6 +658,68 @@ static void save_mission(void) {
     say("SAVED %s: IN THE GAME, MISSIONS > MY MISSIONS", M.file);
 }
 
+/* SHARE (mission builder stage 4, docs/missions/SHARING.md): the saved
+ * file goes to the relay, which answers with a code anyone types in the
+ * game (MISSIONS > MY MISSIONS > X). The same file shared again keeps its
+ * code. Only the file goes: names, positions, map recipes; no disc data. */
+static void share_player(char out[17]) {
+    char path[1200];
+    SDL_snprintf(path, sizeof path, "%sbuilder-player.txt", g_pref);
+    size_t n = 0;
+    char *t = SDL_LoadFile(path, &n);
+    out[0] = 0;
+    if (t && n >= 16) SDL_strlcpy(out, t, 17);
+    SDL_free(t);
+    for (int i = 0; i < 16; ++i)
+        if (!SDL_isxdigit((unsigned char)out[i])) { out[0] = 0; break; }
+    if (out[0]) return;
+    SDL_snprintf(out, 17, "%08x%08x", (unsigned)SDL_rand_bits(), (unsigned)(SDL_rand_bits() ^ (Uint32)SDL_GetTicksNS()));
+    SDL_SaveFile(path, out, 16);
+}
+static void share_mission(void) {
+    if (g_share) { say("STILL SHARING..."); return; }
+    if (M.dirty || !M.file[0]) save_mission();
+    if (M.dirty || !M.file[0]) return;   /* (save said why) */
+    if (!relay_url()[0]) { say("THIS BUILD HAS NO SHARING SERVER"); return; }
+    char path[1400];
+    SDL_snprintf(path, sizeof path, "%s/%s", g_missions_dir, M.file);
+    size_t len = 0;
+    char *t = SDL_LoadFile(path, &len);
+    if (!t) { say("COULD NOT READ %s", M.file); return; }
+    char player[17];
+    share_player(player);
+    static char body[ACR_GEN1_CUSTOM_SHARE_MAX + 128];
+    const size_t n = acr_gen1_custom_share_write(player, M.file, t, len, body, sizeof body);
+    SDL_free(t);
+    if (!n) { say("TOO BIG TO SHARE (32 KB AT MOST)"); return; }
+    g_share = relay_start("POST", "/v1/missions", body, NULL);
+    g_share_code[0] = 0;
+    say(g_share ? "SHARING %s..." : "COULD NOT START THE CONNECTION", M.file);
+}
+/* Each frame: the relay's answer. */
+static void share_poll(void) {
+    int status;
+    const char *body;
+    if (!g_share || !relay_done(g_share, &status, &body)) return;
+    char code[16] = "", why[64] = "", again[4] = "";
+    relay_value(body, "code", code, sizeof code);
+    relay_value(body, "error", why, sizeof why);
+    relay_value(body, "replaced", again, sizeof again);
+    for (char *c = why; *c; ++c) *c = (char)SDL_toupper((unsigned char)*c);
+    if (status == 200 && code[0]) {
+        SDL_strlcpy(g_share_code, code, sizeof g_share_code);
+        SDL_SetClipboardText(code);
+        SDL_strlcpy(g_share_file, M.file, sizeof g_share_file);
+        say("CODE %s COPIED%s. GAME: MY MISSIONS > X", code, again[0] == '1' ? " (SAME AS BEFORE)" : "");
+    } else if (status == 0) say("COULD NOT REACH THE SHARING SERVER");
+    else if (status == 429) say("TOO MANY UPLOADS TODAY. TRY TOMORROW");
+    else if (status == 403 && SDL_strstr(why, "NAME NOT ALLOWED")) say("A WORD IN THE MISSION ISN'T ALLOWED: CHANGE ITS NAME OR TEXT");
+    else if (status == 403) say("SHARING FROM THIS PC IS BLOCKED");
+    else say("THE SERVER REFUSED IT (%d%s%s)", status, why[0] ? ": " : "", why);
+    relay_free(g_share);
+    g_share = NULL;
+}
+
 /* OPEN: the next mission file in the folder the builder can edit (only
  * `unit` lines and start_at; a file with other enemy lines is skipped). */
 static void open_next(void) {
@@ -820,7 +887,7 @@ static int g_btns;
 enum { B_MAP_PREV = 1, B_MAP_NEXT, B_TOOL_PLACE, B_TOOL_START, B_TOOL_SELECT, B_ROW0, B_NAME = 40, B_BRIEF,
        B_TIME_DN, B_TIME_UP, B_PAY_DN, B_PAY_UP, B_SAVE, B_NEW, B_OPEN, B_DELETE, B_LIST_UP, B_LIST_DN,
        B_MODE_MISSION, B_MODE_MAP, B_SRC_PREV, B_SRC_NEXT, B_VIEW_SRC, B_VIEW_YOURS, B_CLIP_TURN, B_CLIP_DN, B_CLIP_UP,
-       B_UNDO, B_CLEAR, B_TOOL_AREA, B_PTOP_DN, B_PTOP_UP, B_PLOW_DN, B_PLOW_UP };
+       B_UNDO, B_CLEAR, B_TOOL_AREA, B_PTOP_DN, B_PTOP_UP, B_PLOW_DN, B_PLOW_UP, B_SHARE };
 
 static void add_btn(float x, float y, float w, float h, int id) {
     if (g_btns < 64) g_btn[g_btns++] = (button){ x, y, w, h, id };
@@ -989,6 +1056,12 @@ static void draw_bottom(float l, float y, float w) {
     button_box(l, y, bw, 18, "NEW", 0, B_NEW);
     button_box(l + bw + 4, y, bw, 18, "OPEN", 0, B_OPEN);
     button_box(l + 2 * (bw + 4), y, bw, 18, M.dirty ? "SAVE*" : "SAVE", M.dirty, B_SAVE);
+    y += 22;
+    button_box(l, y, bw, 18, g_share ? "..." : "SHARE", 0, B_SHARE);
+    if (g_share_code[0] && !SDL_strcmp(g_share_file, M.file)) {
+        SDL_snprintf(c, sizeof c, "CODE %s", g_share_code);
+        text(l + bw + 8, y + 5, c, GOOD);
+    }
     y += 24;
     clip_copy(c, sizeof c, M.file[0] ? M.file : "(NOT SAVED YET)", (int)(w / 8));
     text(l, y, c, DIM);
@@ -1270,6 +1343,7 @@ static void press_button(int id) {
     case B_PAY_DN: M.reward = SDL_max(0, M.reward - 1000); M.dirty = 1; break;
     case B_PAY_UP: M.reward = SDL_min(500000, M.reward + 1000); M.dirty = 1; break;
     case B_SAVE: save_mission(); break;
+    case B_SHARE: share_mission(); break;
     case B_NEW: new_mission(); say("NEW MISSION"); break;
     case B_OPEN: open_next(); break;
     case B_DELETE: delete_sel(); break;
@@ -1525,6 +1599,10 @@ static void run_script(SDL_Window *w, const char *script) {
         else if (!SDL_strncmp(cmd, "cut ", 4)) cut_by((float)SDL_atof(cmd + 4));
         else if (!SDL_strncmp(cmd, "mouse ", 6)) SDL_sscanf(cmd + 6, "%f %f", &g_mx, &g_my);
         else if (!SDL_strcmp(cmd, "save")) save_mission();
+        else if (!SDL_strcmp(cmd, "share")) {   /* waits for the answer (up to 20 s) */
+            share_mission();
+            for (int k = 0; k < 400 && g_share; ++k) { SDL_Delay(50); share_poll(); }
+        }
         else if (!SDL_strcmp(cmd, "open")) open_next();
         else if (!SDL_strcmp(cmd, "new")) new_mission();
         else if (!SDL_strncmp(cmd, "shot ", 5)) {
@@ -1564,6 +1642,7 @@ int main(int argc, char **argv) {
     /* the game's MY MISSIONS folder (missions.c load_user_missions) */
     char *pref = acr_pref_path();
     SDL_snprintf(g_missions_dir, sizeof g_missions_dir, "%smissions", pref ? pref : "");
+    SDL_strlcpy(g_pref, pref ? pref : "", sizeof g_pref);
     SDL_free(pref);
     SDL_CreateDirectory(g_missions_dir);
 
@@ -1596,6 +1675,7 @@ int main(int argc, char **argv) {
     Uint64 last = SDL_GetTicks();
     for (int running = 1; running; ) {
         SDL_Event e;
+        share_poll();
         while (SDL_PollEvent(&e)) {
             const float s = 480.0f / (float)(g_ph ? g_ph : 480);
             float pd = 1.0f;   /* window points -> pixels */

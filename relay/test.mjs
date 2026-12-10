@@ -360,4 +360,30 @@ ok(kv(r.text).code === ac1 && !(await listCodes()).includes(ac1), 'a re-submitte
 // The game's own reader still takes the list (shared builds and entries together).
 ok((await call('GET', '/v1/community')).text.split('%%\n').every((e) => !e.trim() || e.includes('ACRBUILD 1')), 'every entry still carries its build for older games');
 
+// Shared missions (docs/missions/SHARING.md): their own code, never a build, never in the arena.
+const mis = (player, file, name) => `ACRMISSION 1\nplayer = "${player}"\nfile = "${file}"\n%%\nid = "x"\nname = "${name}"\nmap = 4\nplayer_spec = "not a player id"\n`;
+r = await call('POST', '/v1/missions', { body: mis('abcdabcdabcdabcd', '1f2e', 'SAND RUN') });
+ok(r.status === 200, 'upload a mission');
+const mc = kv(r.text).code;
+r = await call('GET', '/v1/missions/' + mc.toLowerCase());
+ok(r.status === 200 && r.text.startsWith('ACRMISSION 1') && r.text.includes('name = "SAND RUN"'), 'download a mission');
+ok(!r.text.includes('abcdabcdabcdabcd') && r.text.includes('player_spec'), "the player id is left out, the mission file isn't touched");
+ok((await call('GET', '/v1/builds/' + mc)).status === 404, 'a mission is not a build');
+ok(!(await call('GET', '/v1/community')).text.includes(mc), 'missions are not in the arena');
+r = await call('POST', '/v1/missions', { body: mis('abcdabcdabcdabcd', '1f2e', 'SAND RUN 2') });
+ok(kv(r.text).code === mc && kv(r.text).replaced === '1', 'same player + file: replaced, same code');
+ok((await call('GET', '/v1/missions/' + mc)).text.includes('SAND RUN 2'), 'the newer mission is served');
+r = await call('POST', '/v1/missions', { body: mis('abcdabcdabcdabcd', '9999', 'OTHER FILE') });
+ok(kv(r.text).code !== mc, 'another file: a new code');
+ok((await call('GET', '/v1/missions/' + c1)).status === 404, 'a build is not a mission');
+ok((await call('POST', '/v1/missions', { body: 'ACRMISSION 1\nplayer = "abcdabcdabcdabcd"\nfile = "1"\nname = "X"\n' })).status === 400, 'no %% line');
+ok((await call('POST', '/v1/missions', { body: 'ACRMISSION 1\n%%\nname = "X"\n' })).status === 400, 'no player');
+ok((await call('POST', '/v1/missions', { body: mis('abcdabcdabcdabcd', '2', 'X') + '#'.repeat(33000) })).status === 413, 'mission too big');
+ok((await call('POST', '/v1/missions', { body: mis('abcdabcdabcdabcd', '3', 'FUCK RUN') })).status === 403, 'word filter on missions');
+ok((await call('POST', '/v1/missions/' + mc + '/report', { body: 'why=test\n' })).status === 200, 'report a mission');
+a = (await adm('GET', 'builds/' + mc)).j;
+ok(a.kind === 'mission' && a.ac === 'SAND RUN 2', 'the owner sees it as a mission, by name');
+await adm('POST', `builds/${mc}/hide`);
+ok((await call('GET', '/v1/missions/' + mc)).status === 404, 'owner takes a mission down');
+
 console.log(`relay: all ${checks} checks pass`);

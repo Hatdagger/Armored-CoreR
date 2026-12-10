@@ -251,7 +251,35 @@ static void test_user_missions(void) {
     EXPECT(own + 20 + 17 + ACR_GEN1_CUSTOM_USER_MAX <= ACR_GEN1_MISSIONS_MAX);
 }
 
+/* Sharing by code (2026-12-10, mission builder stage 4): what goes to the
+ * relay and what comes back, read back to the same mission file. */
+static void test_share(void) {
+    static char buf[ACR_GEN1_CUSTOM_SHARE_MAX + 64];
+    char err[200];
+    const char *ok = "name = \"My Raid\"\nmap = 4\nlayout = \"MOA-04\"\nwin = \"destroy all\"\n"
+                     "unit = [\"50:3\", 100, 0, 2000, 0]";
+    size_t n = acr_gen1_custom_share_write("0123456789abcdef", "Raid.toml", ok, strlen(ok), buf, sizeof buf);
+    EXPECT(n > strlen(ok) && !strncmp(buf, "ACRMISSION 1\nplayer = \"0123456789abcdef\"\nfile = \"", 49));
+    EXPECT(strstr(buf, "\n%%\nname = \"My Raid\"") && buf[n - 1] == '\n' && strlen(buf) == n);
+    static char again[ACR_GEN1_CUSTOM_SHARE_MAX + 64];
+    EXPECT(acr_gen1_custom_share_write("0123456789ABCDEF", "raid.toml", ok, strlen(ok), again, sizeof again)
+           && !strcmp(strstr(buf, "file ="), strstr(again, "file =")));   /* the same file: the same hash, any case */
+    EXPECT(!acr_gen1_custom_share_write("0123", "raid.toml", ok, strlen(ok), buf, sizeof buf));   /* not a player id */
+    EXPECT(!acr_gen1_custom_share_write("0123456789abcdef", "raid.toml", "name = \"\x01\"", 10, buf, sizeof buf));
+    EXPECT(!acr_gen1_custom_share_write("0123456789abcdef", "raid.toml", ok, strlen(ok), buf, 40));   /* doesn't fit */
+    /* back from the relay (its player line left out), Windows line ends too */
+    const char *got = "ACRMISSION 1\r\nfile = \"1a2b3c4d\"\r\n%%\r\nname = \"My Raid\"\nmap = 4\n";
+    size_t len = 0;
+    const char *f = acr_gen1_custom_share_file(got, strlen(got), &len);
+    EXPECT(f && len == strlen("name = \"My Raid\"\nmap = 4\n") && !strncmp(f, "name =", 6));
+    EXPECT(!acr_gen1_custom_share_file("ACRBUILD 1\n%%\nname = \"x\"\n", 25, &len));
+    EXPECT(!acr_gen1_custom_share_file("ACRMISSION 1\nname = \"x\"\n", 25, &len));
+    EXPECT(acr_gen1_custom_user_check(ok, strlen(ok), err, sizeof err));
+    EXPECT(!acr_gen1_custom_user_check("name = \"Broken\"\nmap = 4\n", 24, err, sizeof err) && err[0]);
+}
+
 int main(void) {
+    test_share();
     test_user_missions();
     test_variants();
     test_own_rules();

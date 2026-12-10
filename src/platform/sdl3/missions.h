@@ -27,6 +27,9 @@ void missions_init(const char *import_dir, acr_gen1_hangar *hangar, const acr_ge
 void missions_open(void);
 missions_command missions_input(garage_action a);
 void missions_draw(float hud_w, int elapsed_ms);
+/* A key (SDL scancode) while MY MISSIONS' share-code keyboard is up: typed
+ * into the code; 1 if taken (main.c then skips its own mapping). */
+int missions_key(int scancode);
 
 /* The sortie to start: the player's AC and the opponent (mission P4: the
  * Nest examiner), the mission map, and the time limit in ms (0 none). */
