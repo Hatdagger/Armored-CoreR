@@ -16,11 +16,116 @@ docs/maps/KITBASH.md.
 - `tools/acr_import/acr_kitbash.{h,c}` (new), called from `acr_import_refresh` (bit 32768, mail line in `mail.c`).
 - `cmake/acr_embed_specs.cmake`: `SYM` / `COUNT` parameters; CMake embeds `data/maps/acr/*.toml`.
 - `src/gen1/acr_gen1_mission.{h,c}`: 170-189 are maps our own missions may use.
-- `tools/maps/acr_kitbash_main.c` (`acr-kitbash`), `tests/test_kitbash.c`; `tests/test_gen1_mspec.c` counts 33.
+- `tools/maps/acr_kitbash_main.c` (`acr-kitbash`), `tests/test_kitbash.c`; `tests/test_gen1_mspec.c` counts 32 (with C8 dropped).
 - `data/missions/acr/c27-*.toml` ... `c33-*.toml`; docs/missions/CUSTOM.md table.
 
 **Way back.** `git revert -m 1 <this PR's merge commit>`; built stages left in imports are unused. One map: delete
 its recipe and mission file. docs/maps/KITBASH.md "Way back".
+
+## 2026-12-09: Our own enemy AI for every mission unit; units from all three discs (`unit` lines)
+
+**Why.** Owner: "instead of importing the units as is, let's get their animations to display properly but use our
+own logic for the units. Armored Core in general didn't have the best enemy AI". Phantasma's and Armored Core's
+units were models only (no ACR behaviour), and the disc kinds only work on their own maps.
+
+**Now.**
+- Unit roster in code (`src/gen1/acr_gen1_roster.{h,c}`, `acr_gen1_roster_data.c`, generated from the roster page's
+  data): 244 rows, one per (map, object type) a unit model is placed with on any disc, each with a class and weapon.
+- One shared enemy AI (`acr_gen1_battle.c`, "Our enemy AI", brain `ACR_GEN1_BRAIN_OURS`): range bands per weapon,
+  sight-line checks, bursts, missiles (row 4 of the seeking missiles), circling flyers, hovers, turning turrets,
+  vehicles. Walk animations picked from each unit's disc motion set (`ours_pick_anims`), root motion when the track
+  goes that way. Walkers step up 160 / down 600 (`ours_move`; the disc's 50 froze a unit on a rail).
+- Our mission files use it by default (`acr_gen1_mspec.ours_ai`; `acr_gen1_unit_set_kind` hands armed units over
+  after the disc kind is set). Key `ai = "disc"` keeps the disc kinds; C26 Tank Breaker sets it.
+- Key `unit = ["50:3", x, y, z, facing, ap]`: any disc's unit by roster id (`demo_units.c join_unit_lines`).
+  `add_from` may now name a Phantasma or Armored Core map when the AI is ours.
+- `ACR_MISSION_WATCH_UNITS` also logs brain, animation, move and the picked walks.
+
+**Checked.** All 54 test programs pass (new `test_gen1_ours`: roster, `unit`/`ai` parsing, a walker closes in and
+hits, a turret turns and fires without moving, a flyer holds 1,000-3,000 up, a prop stays a prop). Headless on
+map 04 with a test mission (not shipped) of PP spider MT, moth sniper, pop-up turret, AC1 chicken walkers, jet
+drone, pylon turret and MoA light MT: all joined, walkers walk with their disc walks (PP/AC1 2/15/9/12, MoA light MT
+2/13/9/11 from its motion set), flyers hold height, the player was hit (8,384 -> 6,753 AP in ~15 s idle). C1 and
+C13 run under the new AI. Not checked: a real screen and controller, balance.
+
+**Way back.** `git revert -m 1 <this PR's merge commit>`. Per mission: `ai = "disc"` in its file. Everywhere
+without a revert: make `out->ours_ai = !c->disc_ai;` in `acr_gen1_custom.c` read `out->ours_ai = 0;` (then `unit`
+lines get the plain MT / turret brain). Saves are not touched.
+
+## 2026-12-09: Our missions after the owner's play-test (turrets, flyers, waves, C3/C4/C5/C7/C12, C8 dropped)
+
+**Why.** Owner's play-test of the mission files: turrets don't turn and carry a red triangle on the barrel; units
+sink under the ground (Crater Patrol, Valley Air Patrol, Trench Run); MTs in Compound Sweep and the heavy MT have no
+animations; Crater Patrol's crater appears bit by bit with gaps; Seabed Sweep too easy; Fortress Breach starts you
+beside a turret; Causeway Blockade's flyers and trucks are out of reach; Moat Fortress's enemies too spread out;
+Trench Run's base door never opens (also on the original map): "maybe we should drop this map".
+
+**Now.**
+- Shared, all missions (`demo_units.c`): the flat pure-red triangles on armed units' guns (rgb-FF0000/FF0001, the
+  guns' aim markers: U15, U19, U20, U23, U27, U31 and PP's U48, U67, U72) are no longer drawn (a guess from their
+  shape: the disc's own test that skips them was not found). Fixed guns (brain CANNON: turret-burst, turret-single,
+  turret-b, the cannons) are drawn facing their aim (`yaw + gun_yaw`; ACG1PLUS enemy-units.md 8a "the whole unit
+  turns"). Enemy-AC units on unit bodies (map 7's guards U24, map 8/16's heavy MT U26) play the animation their AC
+  routines pick (`un->anim`), as MTs already did.
+- Our missions only (`acr_gen1_mspec.ours`, `acr_gen1_battle.c ours_above_ground`): heli, indoor flyer and hover
+  gunship are put back on the highest floor within 3,000 above them when they end a tick under it. The disc's
+  floor test only looks from the unit's top down, so on open maps they flew into a slope and sank under the map.
+- Mission file keys (docs/missions/CUSTOM.md): `wave`, `later`, `allies`, `defend`, `kill_pay`, `start_at`,
+  `intro = "drop"`, `break_sections`, `keep_sections`, `add_from2` / `add2`, an `add`'s 6th number (AP). New spec
+  condition `field_left_le`, action `harden`; "destroy all" no longer waits for our files' allies; units added on
+  a Master of Arena map are made at the start (their own map's section number meant nothing here). Battle:
+  `acr_gen1_unit.hit_by`, `acr_gen1_battle_fighter_kills`; the report's special addition pays `kill_pay`.
+- C3 Crater Patrol: the crater broken from the start (seven of MOA-04's eight sections; section 60's wreck piece
+  leaves a hole, so it stays whole and takes no hits); the gunships come 2, 2, 1.
+- C4 Fortress Breach: dropped in from 2,600 up onto the plain south of the fort, out of every turret's wake.
+- C5 Seabed Sweep, redone: defend the lab's gun (map 5's turret, 20,000 AP, idle), Barrel on your side, the five
+  MTs, then 4 + 4 of map 16's MTs, then one of its AC-bodied intruders; 12,000 C + 2,000 C per enemy you down.
+- C7 Causeway Blockade: the trucks and map 13's flyers (past the area limit, never moving) left out; four more map
+  13 MTs and two map 4 hover gunships inside the area.
+- C12 Moat Fortress: three battalions (an AC-bodied unit leading three MTs) one behind another on the south road,
+  marching on the fortress over its only bridge.
+- C8 Trench Run removed (the shield door is the map's own and can't be opened here). The others keep their ids.
+- Testing aids: `ACR_UNITS_DOWN_EVERY=ms` (waves in turn, kills as the player's); `ACR_MISSION_WATCH` logs the
+  map's area boxes once.
+
+**Checked.** All 53 test programs pass (new: waves, allies, defend, kills, the new keys, C3/C4/C5). Headless on the
+real maps: C3 crater whole from the start and 2-2-1 waves to MISSION ACCOMPLISHED; C4 drop lands at the new start,
+no fire taken; C5 14 kills paid 28,000 C, the gun at 15,578 AP of 20,000 after the waves with an idle player (at
+6,000 AP it fell in wave 2: hence 20,000); C7 all 8 enemies made inside the area; C10 flyers stay over the ground;
+C12 the column comes up the road and over the bridge (two AC-bodied units dropped into the moat and climbed out).
+Not checked: a real screen and controller.
+
+**Way back.** `git revert -m 1 <this PR's merge commit>` (brings back C8 and the old files). Pieces alone: the red
+triangles, `hidden[]` in `demo_units.c load_model`; turret facing, the `gy` line in `draw_object`; animations, the
+EAC lines in `state_anim`; flyers, the three `ours_above_ground` calls. Saves are not touched (mission records are
+by id; a C8 record stays in the save, unused).
+
+## 2026-12-09: MoA SUB-ARENA still playable after MoA ARENA is done
+
+**Why.** Owner: "I completed moa main arena before doing sub arena and now sub arena broke. Can't challenge anyone
+else except the person on the bottom of the list who was originally on main arena".
+
+**Cause.** With every arena open, MoA ARENA's rank 15 can be challenged from anywhere in the sub arena. That win
+puts you at rank 15 and the beaten pilot at your old sub-arena place (the bottom). Everyone still in the sub arena is
+then below you, and below you only rematches (opponents already beaten) were allowed, so the 34 unbeaten pilots
+were REFERENCE ONLY and only the beaten main-arena pilot at the bottom could be fought. (Hustler One dropping to rank
+2 is not the cause: nothing overflows. On the disc, winning the game (`0x800571D0`) takes him out of the list and
+sets your arena 0 rank to 1; Armored-CoreR's `acr_gen1_arena_game_end` takes him out but leaves your rank as it is.)
+
+**Now.** A MoA sub-arena pilot below you who hasn't been beaten yet can be challenged. A win pays his prize money
+and part (first win), marks him DEFEATED and moves nobody; after that he is a rematch as before. The disc does the
+same with a sub-arena win: its result handler (`0x800BBEA8`, menu module FDAT 206) changes arena 0's rank only
+below rank 16. Saves already in this state work again on their next load; nothing in the save file changes.
+- `acr_gen1_arena.c/.h`: `acr_gen1_arena_is_sub_left`; `acr_gen1_arena_can_challenge` and `acr_gen1_arena_result`
+  allow that fight (no rank change).
+- `arena.c` (platform): `why_at` allows it; NEXT after such a win offers the next unbeaten pilot there; the MoA
+  SUB-ARENA row says OPEN (not CLEARED) while any are left.
+- `tests/test_gen1_arena.c`: `test_sub_left_behind` (the owner's path, the fights, a save round trip).
+- Checked headless with a save in the owner's state: every sub-arena pilot shows CLG, a won fight paid 10,000 and
+  left the player at rank 1 with the ladder unchanged.
+
+**Way back.** `git revert -m 1 <this PR's merge commit>`. Saves made meanwhile load fine either way (only `beaten`
+flags were added by the new fights).
 
 ## 2026-12-08: VISUALS (one GRAPHICS row, the upgrades on as standard)
 

@@ -528,6 +528,15 @@ int missions_launch_variant(const char *id, int variant) {
 
 const char *missions_fly_id(void) { return M.fly.id; }
 
+static int g_kills;
+void missions_set_kills(int kills) { g_kills = kills < 0 ? 0 : kills; }
+int missions_drop_intro(void) { return M.fly.drop_intro; }
+int missions_start_at(int32_t at[4]) {
+    if (!M.fly.start_on) return 0;
+    for (int i = 0; i < 4; ++i) at[i] = M.fly.start_at[i];
+    return 1;
+}
+
 int missions_fight_over(int result, int32_t ap_left, int32_t ap_max, int32_t ammo_cost, int bonus) {
     const acr_gen1_mission_info *m = &M.fly;
     const int success = result == 1;
@@ -545,8 +554,13 @@ int missions_fight_over(int result, int32_t ap_left, int32_t ap_max, int32_t amm
         const int32_t price = M.h && M.cat ? acr_gen1_mission_ac_price(M.h, M.cat) : 0;
         const int32_t repair = acr_gen1_mission_repair_cost(ap_max, ap_left, price);
         /* A variant's bonus is its special addition (success only, as the game's). */
-        if (M.h) acr_gen1_mission_settle(M.h, &M.rep, success, m->reward, bonus ? m->bonus : 0, ammo_cost, repair, 0);
+        /* Our mission files' pay per kill (kill_pay): the special addition,
+         * on a success as the game's own additions are. */
+        const int32_t kill_pay = m->kill_pay > 0 ? m->kill_pay * g_kills : 0;
+        if (kill_pay) SDL_Log("missions: %s: %d kill(s) x %d C = %d C special addition", m->id, g_kills, (int)m->kill_pay, (int)kill_pay);
+        if (M.h) acr_gen1_mission_settle(M.h, &M.rep, success, m->reward, (bonus ? m->bonus : 0) + kill_pay, ammo_cost, repair, 0);
     }
+    g_kills = 0;
     /* The Final Mission after Enter Factory is booked on Enter Factory (the
      * menu's T+0 is still 18). */
     const char *booked = M.chained ? "MOA-18" : m->id;

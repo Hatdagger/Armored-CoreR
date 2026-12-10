@@ -54,6 +54,8 @@ add_library(acr_gen1 STATIC
     src/gen1/acr_gen1_match.c
     src/gen1/acr_gen1_mspec.c
     src/gen1/acr_gen1_custom.c
+    src/gen1/acr_gen1_roster.c
+    src/gen1/acr_gen1_roster_data.c
     src/gen1/acr_gen1_eac.c
     ${CMAKE_CURRENT_BINARY_DIR}/acr_gen1_mspec_data.c)
 target_include_directories(acr_gen1 PUBLIC src/gen1)
@@ -225,6 +227,12 @@ if(NOT MSVC)
     target_link_libraries(test_gen1_units PRIVATE m)
 endif()
 add_test(NAME gen1_units COMMAND test_gen1_units)
+add_executable(test_gen1_ours tests/test_gen1_ours.c)
+target_link_libraries(test_gen1_ours PRIVATE acr_gen1)
+if(NOT MSVC)
+    target_link_libraries(test_gen1_ours PRIVATE m)
+endif()
+add_test(NAME gen1_ours COMMAND test_gen1_ours)
 add_executable(test_gen1_eac tests/test_gen1_eac.c)
 target_link_libraries(test_gen1_eac PRIVATE acr_gen1)
 if(NOT MSVC)

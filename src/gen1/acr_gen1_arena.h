@@ -29,6 +29,10 @@
  *  - The beaten opponent drops to just below the player; the ones between
  *    move up one (so the sub arena never strands the player). Beating the
  *    one just above means taking its place.
+ *  - The sub arena left behind (2026-12-09): going up into MoA ARENA
+ *    from the sub arena (every arena open) leaves the sub arena's unbeaten
+ *    opponents below the player. They stay open challenges: a win pays and
+ *    marks them DEFEATED, with no rank change (acr_gen1_arena_is_sub_left).
  *  - Rematches (user, 2026-11-25): a beaten ("DEFEATED") opponent below
  *    the player can be fought again, in any arena, for fun only: no rank
  *    change, no money, no part. It still counts in the ARENA REPORT.
@@ -179,6 +183,13 @@ acr_gen1_arena_why acr_gen1_arena_can_challenge(const acr_gen1_arena *s, int a, 
 /* A fight against rank `rank` would be a rematch: an opponent below the
  * player that has been beaten before (no rank change, no prize). */
 int acr_gen1_arena_is_rematch(const acr_gen1_arena *s, int a, int rank);
+/* Master of Arena's sub arena, after the player went up into MoA ARENA
+ * before beating everyone in it (2026-12-09): an opponent there below the
+ * player, not beaten yet and in the list. He can still be challenged; a
+ * win pays as a first win and marks him DEFEATED, and nobody moves (on the
+ * disc a sub-arena win never moves the rank either: 0x800BBEA8 changes it
+ * only below rank 16). */
+int acr_gen1_arena_is_sub_left(const acr_gen1_arena *s, int a, int rank);
 /* The opponent at rank `rank` has been beaten at least once (DEFEATED). */
 int acr_gen1_arena_defeated(const acr_gen1_arena *s, int a, int rank);
 

@@ -12,16 +12,15 @@ your garage AC alone on the mission map, then the usual income and expense repor
 |---|---|---|---|---|---|
 | C1 | Warehouse Raid | Murakumo Millennium | 8 (Cavern Invasion's cavern) | the 6 cannon turrets (placements 5-10) down: they hang high on the walls of the tall store hall, so look up; the 10 heavy MTs are optional and hit at half strength; Evil Kiss left out | 8:00 |
 | C2 | Salvage Squad | Murakumo Millennium | 15 (Destroy Giant Tank's desert) | destroy all: a squad of three ACs built from the owner's AI Battle card UTUROA (M45 / TAURUA, Seven Sisters / MATARII, Red Star F / FETUURA), one paint, no emblem. The giant tank is already a wreck: its 7 guns stay on it, dark, still and smoking/sparking | 8:00 |
-| C3 | Crater Patrol | Chrome | 4 (Recover Meteorite's basin) | destroy all: MOA-04's five hover gunships; Regulon left out | 8:00 |
-| C4 | Fortress Breach | Murakumo Millennium | 5 (Enemy Fortress's plain) | the fort's nine turrets (6-14); Stalker, the core block and the missile drones left out | 8:00 |
-| C5 | Seabed Sweep | Murakumo Millennium | 6 (Assist Marine Lab's sea floor) | destroy all: the five MTs (7-11); Barrel, Fritz's unit and the big MT (it rises only on the disc's script) left out | 8:00 |
+| C3 | Crater Patrol | Chrome | 4 (Recover Meteorite's basin) | destroy all: MOA-04's five hover gunships, 2 at a time (waves 2, 2, 1); the crater broken from the start; Regulon left out | 8:00 |
+| C4 | Fortress Breach | Murakumo Millennium | 5 (Enemy Fortress's plain) | the fort's nine turrets (6-14); you drop in from the sky south of the fort, out of their reach; Stalker, the core block and the missile drones left out | 8:00 |
+| C5 | Seabed Sweep | Murakumo Millennium | 6 (Assist Marine Lab's sea floor) | destroy all and keep the lab's gun (placement 59, map 5's turret, idle) standing: the five MTs, then 4 + 4 of map 16's MTs, then one of its AC-bodied intruders; Barrel fights on your side; 12,000 C plus 2,000 C per enemy you down | 8:00 |
 | C6 | Compound Sweep | Chrome | 7 (Retrieve Secret Files's ground) | the five guard units on MT bodies (6-8, 11, 13); Lucky Hopper, the armored car (its route is the disc's script) and the cutscene prop left out; emitters optional | 8:00 |
-| C7 | Causeway Blockade | Murakumo Millennium | 13 (Assault Transports's water) | MTs 7 and 10 and flyers 11-14 (8 and 9 stand on nothing in ACR's map and drop out); trucks optional; flyover left out | 8:00 |
-| C8 | Trench Run | Murakumo Millennium | 50 (PP Infiltrate Amber Base's desert) | destroy all: 9 MTs and 5 flyers of map 9 (Enter Abandoned Mine) where PP has its trench units | 8:00 |
+| C7 | Causeway Blockade | Murakumo Millennium | 13 (Assault Transports's water) | destroy all: MTs 7 and 10, four more of map 13's MTs (8 and 9 stand on nothing in ACR's map and drop out) and two of map 4's hover gunships; the trucks and map 13's flyers (past the area limit) left out | 8:00 |
 | C9 | Ruins Patrol | Chrome | 51 (PP Search and Destroy's ruins) | destroy all: 6 MTs and 1 AC-bodied unit of map 16 (Eliminate Intruders), 3 + 1 where PP has its units, 3 more between the ruins | 8:00 |
 | C10 | Valley Air Patrol | Murakumo Millennium | 54 (PP Disrupt Shipping Lanes's valley) | destroy all: 10 flyers of map 10 (Board Spaceship) where PP has its flyers and, 1,500 up, its MTs | 8:00 |
 | C11 | Base Lockdown | Chrome | 62 (PP Disrupt Military Units's grassland) | destroy all: 8 security MTs of map 0 (Eliminate Fugitive) on PP's unit spots (10 until 2026-12-08) | 8:00 |
-| C12 | Moat Fortress | Murakumo Millennium | 65 (PP Intercept Enemy Units's moat fortress) | destroy all: 8 MTs and 4 AC-bodied units of map 16 on PP's unit spots | 8:00 |
+| C12 | Moat Fortress | Murakumo Millennium | 65 (PP Intercept Enemy Units's moat fortress) | destroy all: three battalions of map 16's units (an AC-bodied unit leading three MTs) marching up the south road to the moat's bridge | 8:00 |
 | C13 | Island Battery | Chrome | 102 (AC1 Remove Gun Emplacement's gun islands) | destroy all: 8 MTs of map 16 on the middle and corner islands where AC1 has its guns, 2 AC-bodied units in the water | 8:00 |
 | C14 | Canal Works | Murakumo Millennium | 106 (AC1 Secret Factory Recon's factory blocks) | destroy all: 5 MTs of map 9 on AC1's ground-unit spots, 3 flyers over the canal corner | 8:00 |
 | C15 | Rail Yard | Chrome | 108 (AC1 Guard Freight Train's desert railway) | destroy all: 8 hover gunships of map 4 on AC1's flyer spots and along the line | 8:00 |
@@ -82,6 +81,25 @@ runner and unit behaviours as the disc missions (`RUNNER.md`). Code: `src/gen1/a
   2026-12-08). For a height, take the floor the game's own probe finds there (`acr_gen1_stage_floor_probe` on the
   stage's collision.txt): a walking unit more than 50 above a floor, or below one, is left out. They join as placements 50, 51 ... of type 100 + their own
   type so they never clash with this map's, keep the kind they have on their own map, and are always enemies.
+- `unit = ["50:3", x, y, z, facing, ap]` (2026-12-09): one unit from **any** disc's roster (Master of Arena maps
+  0-19, Project Phantasma 50-66, Armored Core 101-160), named by the map and object type its disc places it with
+  (the roster page's ids; `src/gen1/acr_gen1_roster_data.c`). Its model, size, AP and attack are that map's first
+  placement of that type in your import; `ap` (6th number, optional) overrides the AP. Position and facing as `add`
+  takes them; a ground unit is put on the floor under the spot (looked for from 3,000 above), a flyer or hover
+  keeps the y you give. Shares the 14 places (50-63) with `add`; up to 4 different source maps a mission. Always
+  plays our own enemy AI (below). Needs that disc imported, else the line is skipped with a log line.
+- `ai = "ours"` (default) or `ai = "disc"` (2026-12-09): who drives the enemy units. **Ours**: every armed unit
+  (layout, `add` and `unit` alike) plays one shared enemy AI written for Armored-CoreR (`acr_gen1_battle.c`,
+  "Our enemy AI"), by its roster class (walker, heavy, glider, vehicle, flyer, hover, turret, creature) and weapon
+  (gun, machine gun, cannon, missile, energy, gun + missiles, melee): it keeps to its weapon's range band (closes in
+  when far, backs off when too close, strafes in between), checks its line of sight, fires in bursts with pauses,
+  flyers circle at 1,400-2,600 above the floor and hovers at 250-600, turrets turn and wake within their range.
+  Walks play the unit's own disc animations: each way's walk is the animation whose root motion (the import's
+  stages/MM/motion-HH.toml) goes farthest that way; AC-bodied units without a motion set use the enemy-AC walks
+  (2 forward, 15 back, 9 left, 12 right). Walkers follow the floor up kerbs (160) and down ledges (600). Props and
+  unarmed units (trucks, carriers, targets) keep their disc kind. **Disc**: the disc's own unit kinds, as before
+  (C26 Tank Breaker keeps them: it is the disc mission with its guns working). Energy weapons fire solid shots for
+  now.
 - A **squad** of up to three enemy ACs built from an AI Battle card (Raven Card Builder; ACG1PLUS
   `moa_card.c` reads one): `squad_card = [13 numbers]` is the card's build in its own record order (core, head,
   arms, legs, hand, blade, back left, back right, FCS, generator, options low, options high, booster),
@@ -122,6 +140,26 @@ runner and unit behaviours as the disc missions (`RUNNER.md`). Code: `src/gen1/a
   arenas' way: the edge as the red limit line, a yellow line 2,000 inside it (owner: "the map doesn't show the
   perimeter on radar"). Reaching it is not a failure, it is a wall. 0 or left out: no fence. Not the disc's.
 - `win = "destroy targets" with `targets = [n, ...]`, or `win = "destroy all"` (every enemy placement).
+- Since 2026-12-09 (owner's play-test):
+  - `wave = [n, ...]` (up to 4 lines): those placements are held back and come in, in the lines' order, each once no
+    enemy is left on the field (2 s into the fight at the earliest). `later = [n, ...]` holds placements back with no
+    rule of its own (for a `{"spawn"}` of your own). Wave units appear at their spots: put them out of view.
+  - `allies = [n, ...]`: placements on your side (team 0): they fight the enemies and the enemies go for them;
+    "destroy all" doesn't wait for them. `defend = [n, ...]`: the mission fails when any one of them is destroyed.
+  - `kill_pay = 2000`: that many credits for every enemy you down yourself (the last hit on it was yours; your
+    allies' kills pay nothing), paid on a success as the report's special addition.
+  - `start_at = [x, y, z, facing]`: your start (game x, y down, z, as `ACR_PLAYER_AT`), in place of the layout's.
+    `intro = "drop"`: you start 2,600 above it and fall in (no drop ship is drawn: there is no model for one).
+  - `break_sections = [s, ...]`: breakable map sections broken at the start (C3: map 4's crater, which the disc
+    breaks after its film); `keep_sections = [s, ...]`: breakables that never break.
+  - `add_from2 = 5` with `add2 = [...]` lines: a second map to borrow from (its units are type 120 + theirs); the 14
+    places are shared with `add`. A 6th number on an `add` / `add2` sets its AP.
+  - Units added on a Master of Arena map are made at the start (their own map's section number means nothing here).
+- Shared fixes the same day (every mission): the guns' red aim-marker triangles aren't drawn, fixed guns are drawn
+  facing their aim, enemy-AC units on unit bodies are animated, and in our missions flying units are put back on the
+  ground when they end up under it (CHANGELOG 2026-12-09).
+- C8 Trench Run was removed on 2026-12-09 (owner: "Entering the facility isn't possible due to shield door staying
+  active (problem for the original map too.) maybe we should drop this map"); the other missions keep their ids.
 - `time = "4:00"` runs a mission clock from the moment you get the controls; at 0 the mission fails. Leave it out
   for no clock. The clock runs at the disc's 22 ticks a second.
 - `pages = [...]`: the briefing, one string per page, `\n` for a new line, `@1 ... @0` for highlighted words. Keep a
@@ -162,6 +200,8 @@ own, and the Alternate / Altered variants (owner: Standard only first, 2026-12-0
 ## Testing aids
 
 - `ACR_MISSION=C1` flies it straight away.
+- `ACR_UNITS_DOWN_EVERY=4000`: every 4 s the enemies then in the fight go down as by your hand: waves come in turn and
+  `kill_pay` counts them. `ACR_MISSION_WATCH=1` also logs the map's area boxes once (game x).
 - `ACR_UNITS_DOWN_AT=600 ACR_UNITS_DOWN_WAITING=1` destroys every enemy 0.6 s after you get the controls,
   including the ones still waiting for their map section (C1's turrets are far away): the win and the report follow.
 - `ACR_MISSION_WATCH=1` logs where you are once a second, as for the disc missions; with

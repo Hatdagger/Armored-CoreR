@@ -1,5 +1,6 @@
 /* Armored-CoreR's own missions from text files. See acr_gen1_custom.h. */
 #include "acr_gen1_custom.h"
+#include "acr_gen1_roster.h"
 #include "acr_gen1_mission.h"
 #include "acr_gen1_ai.h"
 #include "acr_gen1_fit.h"
@@ -49,11 +50,29 @@ static int read_numbers(const char **pp, const char *e, int *out, int cap) {
     return n;
 }
 
+/* Numbers from p up to the closing ']' (the rest of an array whose first
+ * item was a string); returns how many were stored. */
+static int read_numbers_on(const char **pp, const char *e, int *out, int cap) {
+    const char *p = *pp;
+    int n = 0;
+    while (p < e && *p != ']') {
+        if ((*p >= '0' && *p <= '9') || *p == '-') {
+            char *q;
+            const long v = strtol(p, &q, 10);
+            if (n < cap) out[n++] = (int)v;
+            p = q;
+        } else ++p;
+    }
+    *pp = p < e ? p + 1 : p;
+    return n;
+}
+
 int acr_gen1_custom_parse(const char *text, size_t len, acr_gen1_custom *c, char *err, size_t err_size) {
     memset(c, 0, sizeof *c);
     c->music = -1;
     c->map = -1;
     c->add_from = -1;
+    c->add_from2 = -1;
     c->enemy_damage = c->enemy_impact = 100;
     c->enemy_reach = 100;
     c->squad_ap = c->squad_damage = 100;
@@ -88,8 +107,9 @@ int acr_gen1_custom_parse(const char *text, size_t len, acr_gen1_custom *c, char
                 else if (!strcmp(key, "intro")) {
                     char w[16];
                     read_string(p, le, w, sizeof w);
-                    if (strcmp(w, "squad")) { say_err(err, err_size, "intro must be \"squad\"", w); return 0; }
-                    c->squad_intro = 1;
+                    if (!strcmp(w, "drop")) c->drop_intro = 1;
+                    else if (!strcmp(w, "squad")) c->squad_intro = 1;
+                    else { say_err(err, err_size, "intro must be \"squad\" or \"drop\"", w); return 0; }
                 }
                 else if (!strcmp(key, "fog")) {   /* fog = [start, end], world units from the eye */
                     char *q;
@@ -143,19 +163,85 @@ int acr_gen1_custom_parse(const char *text, size_t len, acr_gen1_custom *c, char
                     for (int i = 0; i < n; ++i)
                         if (v[i] >= 4 && v[i] < 64) c->wrecked |= (uint64_t)1 << v[i];
                 }
-                else if (!strcmp(key, "add_from")) c->add_from = (int16_t)strtol(p, NULL, 10);
-                else if (!strcmp(key, "add")) {
+                else if (!strcmp(key, "ai")) {
+                    char v[12] = "";
+                    read_string(p, le, v, sizeof v);
+                    if (strcmp(v, "disc") && strcmp(v, "ours")) { say_err(err, err_size, "ai must be \"ours\" or \"disc\"", c->id); return 0; }
+                    c->disc_ai = !strcmp(v, "disc");
+                }
+                else if (!strcmp(key, "unit")) {
+                    /* unit = ["50:3", x, y, z, facing, ap] */
+                    char id[16] = "";
+                    const char *q = p < le && *p == '[' ? skip_space(p + 1, le) : p;
+                    q = read_string(q, le, id, sizeof id);
+                    int um = 0, ut = 0;
                     int v[5] = { 0, 0, 0, 0, 0 };
-                    const int n = read_numbers(&p, le, v, 5);
+                    const char *r = q;
+                    const int n = read_numbers_on(&r, le, v, 5);
+                    if (!acr_gen1_roster_parse_id(id, &um, &ut) || n < 3 || c->adds >= ACR_GEN1_CUSTOM_ADDS) {
+                        say_err(err, err_size, "unit must be [\"map:type\", x, y, z, facing, ap] (at most 14 with add)", c->id);
+                        return 0;
+                    }
+                    c->add[c->adds].record = 0;
+                    c->add[c->adds].src = 2;
+                    c->add[c->adds].umap = (uint8_t)um;
+                    c->add[c->adds].utype = (uint8_t)ut;
+                    c->add[c->adds].x = v[0];
+                    c->add[c->adds].y = v[1];
+                    c->add[c->adds].z = v[2];
+                    c->add[c->adds].facing = (uint16_t)(v[3] & 4095);
+                    c->add[c->adds].ap = v[4] > 0 ? v[4] : 0;
+                    ++c->adds;
+                }
+                else if (!strcmp(key, "add_from")) c->add_from = (int16_t)strtol(p, NULL, 10);
+                else if (!strcmp(key, "add_from2")) c->add_from2 = (int16_t)strtol(p, NULL, 10);
+                else if (!strcmp(key, "start_at")) {
+                    int v[4] = { 0, 0, 0, 0 };
+                    if (read_numbers(&p, le, v, 4) < 3) { say_err(err, err_size, "start_at must be [x, y, z, facing]", c->id); return 0; }
+                    for (int i = 0; i < 4; ++i) c->start_at[i] = v[i];
+                    c->start_at[3] &= 4095;
+                    c->start_on = 1;
+                }
+                else if (!strcmp(key, "kill_pay")) { const long v = strtol(p, NULL, 10); c->kill_pay = v < 0 ? 0 : v > 100000 ? 100000 : (int32_t)v; }
+                else if (!strcmp(key, "allies") || !strcmp(key, "defend") || !strcmp(key, "later") || !strcmp(key, "wave")) {
+                    int v[64];
+                    const int n = read_numbers(&p, le, v, 64);
+                    uint64_t bits = 0;
+                    for (int i = 0; i < n; ++i)
+                        if (v[i] >= 4 && v[i] < 64) bits |= (uint64_t)1 << v[i];
+                    if (key[0] == 'a') c->allies |= bits;
+                    else if (key[0] == 'd') c->defend |= bits;
+                    else if (key[0] == 'l') c->later |= bits;
+                    else {
+                        if (c->waves >= ACR_GEN1_CUSTOM_WAVES || !bits) {
+                            say_err(err, err_size, "wave must list placements (at most 4 waves)", c->id);
+                            return 0;
+                        }
+                        c->wave[c->waves++] = bits;
+                    }
+                }
+                else if (!strcmp(key, "break_sections") || !strcmp(key, "keep_sections")) {
+                    int v[ACR_GEN1_CUSTOM_BREAKS];
+                    const int n = read_numbers(&p, le, v, ACR_GEN1_CUSTOM_BREAKS);
+                    for (int i = 0; i < n; ++i) {
+                        if (key[0] == 'b') c->break_sec[c->break_secs++] = (int16_t)v[i];
+                        else c->keep_sec[c->keep_secs++] = (int16_t)v[i];
+                    }
+                }
+                else if (!strcmp(key, "add") || !strcmp(key, "add2")) {
+                    int v[6] = { 0, 0, 0, 0, 0, 0 };
+                    const int n = read_numbers(&p, le, v, 6);
                     if (n < 4 || v[0] < 4 || v[0] > 63 || c->adds >= ACR_GEN1_CUSTOM_ADDS) {
                         say_err(err, err_size, "add must be [placement, x, y, z, facing] (at most 14)", c->id);
                         return 0;
                     }
                     c->add[c->adds].record = (uint8_t)v[0];
+                    c->add[c->adds].src = key[3] == '2';
                     c->add[c->adds].x = v[1];
                     c->add[c->adds].y = v[2];
                     c->add[c->adds].z = v[3];
                     c->add[c->adds].facing = (uint16_t)(v[4] & 4095);
+                    c->add[c->adds].ap = v[5] > 0 ? v[5] : 0;
                     ++c->adds;
                 }
                 else if (!strcmp(key, "squad_card") || !strcmp(key, "squad_paint")) {
@@ -257,9 +343,22 @@ int acr_gen1_custom_parse(const char *text, size_t len, acr_gen1_custom *c, char
         return 0;
     }
     if (!have_win) { say_err(err, err_size, "no win", c->id); return 0; }
-    if (c->adds && (c->add_from < 0 || c->add_from >= 20)) {
-        say_err(err, err_size, "add needs add_from, a Master of Arena mission map (0-19)", c->id);
-        return 0;
+    for (int k = 0; k < c->adds; ++k) {
+        if (c->add[k].src == 2) {
+            if (!acr_gen1_roster_find(c->add[k].umap, c->add[k].utype)) {
+                say_err(err, err_size, "unit: no such unit in the roster (map:type as its disc places it)", c->id);
+                return 0;
+            }
+            continue;
+        }
+        const int from = c->add[k].src ? c->add_from2 : c->add_from;
+        /* Any disc's mission map; Phantasma's and Armored Core's units only
+         * move under our enemy AI (they have no disc kind here). */
+        if (!(from >= 0 && from < 20) && (c->disc_ai || !acr_gen1_roster_map_known(from))) {
+            say_err(err, err_size, c->add[k].src ? "add2 needs add_from2, a mission map (0-19, or 50-66 / 101-160 with our AI)"
+                                                  : "add needs add_from, a mission map (0-19, or 50-66 / 101-160 with our AI)", c->id);
+            return 0;
+        }
     }
     if (c->squad && !c->have_card) { say_err(err, err_size, "squad needs squad_card", c->id); return 0; }
     if (c->win == ACR_GEN1_CUSTOM_WIN_TARGETS && !c->targets) {
@@ -285,7 +384,7 @@ int acr_gen1_custom_spec(const acr_gen1_custom *c, const char *base, size_t base
      * player gets the controls (a failure at 0, as MoA's clocks), and the
      * win. COM line 153 is the disc's "objective complete" line (box 200),
      * as MoA's wins say it. */
-    char json[1024];
+    static char json[4096];
     int o = snprintf(json, sizeof json,
                      "{\"format\":\"acg1-mission-spec/1\",\"game\":\"acr\",\"slot\":%d,\"name\":\"%s\","
                      "\"detail\":\"full\",\"player\":{\"start\":{\"placement\":%d}},\"events\":[",
@@ -294,6 +393,42 @@ int acr_gen1_custom_spec(const acr_gen1_custom *c, const char *base, size_t base
         o += snprintf(json + o, sizeof json - (size_t)o,
                       "{\"id\":\"clock\",\"when\":{\"ticks_after_control\":0},\"once\":true,"
                       "\"do\":[{\"start_timer\":{\"ticks\":%u,\"code\":256}}]},", (unsigned)c->time_ticks);
+    /* Breakable sections broken from the start (C3: map 4's crater). */
+    if (c->break_secs || c->keep_secs) {
+        o += snprintf(json + o, sizeof json - (size_t)o,
+                      "{\"id\":\"broken\",\"when\":{\"ticks_after_load\":0},\"once\":true,\"do\":[{\"break_sections\":[");
+        for (int i = 0; i < c->break_secs; ++i) o += snprintf(json + o, sizeof json - (size_t)o, "%s%d", i ? "," : "", c->break_sec[i]);
+        o += snprintf(json + o, sizeof json - (size_t)o, "]},{\"harden\":[");
+        for (int i = 0; i < c->keep_secs; ++i) o += snprintf(json + o, sizeof json - (size_t)o, "%s%d", i ? "," : "", c->keep_sec[i]);
+        o += snprintf(json + o, sizeof json - (size_t)o, "]}]},");
+    }
+    /* Waves: each once no enemy is left on the field (and after the wave
+     * before it), 2 s into the fight at the earliest. COM line 151 ("enemy
+     * reinforcements approaching" on the disc's list `guess`: the line MoA
+     * missions say as their late units come) is not used: the radar shows
+     * them. */
+    for (int w = 0; w < c->waves; ++w) {
+        o += snprintf(json + o, sizeof json - (size_t)o, "{\"id\":\"wave%d\",\"when\":{\"all\":[", w);
+        if (w) o += snprintf(json + o, sizeof json - (size_t)o, "{\"after_event\":\"wave%d\"},", w - 1);
+        else o += snprintf(json + o, sizeof json - (size_t)o, "{\"ticks_after_control\":44},");
+        o += snprintf(json + o, sizeof json - (size_t)o, "{\"field_left_le\":0}]},\"once\":true,\"do\":[{\"spawn\":[");
+        int first = 1;
+        for (int n = 4; n < 64; ++n)
+            if ((c->wave[w] >> n) & 1) { o += snprintf(json + o, sizeof json - (size_t)o, "%s%d", first ? "" : ",", n); first = 0; }
+        o += snprintf(json + o, sizeof json - (size_t)o, "]}]},");
+    }
+    /* What you defend: any one of them down fails the mission. */
+    if (c->defend) {
+        o += snprintf(json + o, sizeof json - (size_t)o, "{\"id\":\"lost\",\"when\":{\"any\":[");
+        int first = 1;
+        for (int n = 4; n < 64; ++n)
+            if ((c->defend >> n) & 1) {
+                o += snprintf(json + o, sizeof json - (size_t)o, "%s{\"destroyed\":[%d]}", first ? "" : ",", n);
+                first = 0;
+            }
+        o += snprintf(json + o, sizeof json - (size_t)o,
+                      "]},\"once\":true,\"do\":[{\"stop_timer\":true},{\"end\":\"failed\"}]},");
+    }
     o += snprintf(json + o, sizeof json - (size_t)o, "{\"id\":\"win\",\"when\":");
     if (c->win == ACR_GEN1_CUSTOM_WIN_ALL) o += snprintf(json + o, sizeof json - (size_t)o, "{\"all_destroyed\":true}");
     else {
@@ -308,15 +443,24 @@ int acr_gen1_custom_spec(const acr_gen1_custom *c, const char *base, size_t base
     memcpy(out->unit, layout->unit, sizeof out->unit);
     out->units = layout->units;
     out->no_start = layout->no_start;
+    /* the layout's breakables that stay where they are once broken (map 4's crater) */
+    out->stay_count = layout->stay_count;
+    memcpy(out->stays, layout->stays, sizeof out->stays);
     out->smoke_wrecks = layout->smoke_wrecks;
     out->wreck_smoke = layout->wreck_smoke;
     if (!c->start) out->player_start = layout->player_start;
     /* Borrowed units play as their own map's kind (its spec's), under type
      * 100 + their type. Which types: the platform knows the placements; the
      * kinds of every type of that map are carried over (they are few). */
-    if (c->adds) {
+    for (int src = 0; src < 2; ++src) {
+        int any = 0;
+        for (int k = 0; k < c->adds; ++k) any |= c->add[k].src == src;
+        if (!any) continue;
+        const int from = src ? c->add_from2 : c->add_from;
+        const int type_add = src ? ACR_GEN1_CUSTOM_ADD_TYPE2 : ACR_GEN1_CUSTOM_ADD_TYPE;
+        if (from >= 20) continue;   /* Phantasma / Armored Core: no disc spec (our enemy AI plays them) */
         size_t blen = 0;
-        const char *btext = acr_gen1_mspec_builtin("moa", c->add_from, &blen);
+        const char *btext = acr_gen1_mspec_builtin("moa", from, &blen);
         if (!btext || !acr_gen1_mspec_parse(btext, blen, layout, err, err_size)) {
             if (!btext) say_err(err, err_size, "no built-in spec for add_from", c->id);
             free(layout);
@@ -325,7 +469,7 @@ int acr_gen1_custom_spec(const acr_gen1_custom *c, const char *base, size_t base
         for (int k = 0; k < layout->units && out->units < ACR_GEN1_MSPEC_UNITS; ++k) {
             acr_gen1_mspec_unit u = layout->unit[k];
             if (u.type >= ACR_GEN1_CUSTOM_ADD_TYPE) continue;
-            u.type = (uint8_t)(ACR_GEN1_CUSTOM_ADD_TYPE + u.type);
+            u.type = (uint8_t)(type_add + u.type);
             if (u.role == ACR_GEN1_ROLE_TARGET) u.role = ACR_GEN1_ROLE_ENEMY;
             out->unit[out->units++] = u;
         }
@@ -337,6 +481,11 @@ int acr_gen1_custom_spec(const acr_gen1_custom *c, const char *base, size_t base
     out->foe_impact = c->enemy_impact;
     out->foe_reach = c->enemy_reach;
     out->fence = c->fence;
+    out->ours = 1;
+    out->ours_ai = !c->disc_ai;
+    out->allies = c->allies;
+    out->later = c->later;
+    for (int w = 0; w < c->waves; ++w) out->later |= c->wave[w];
     snprintf(out->name, sizeof out->name, "%s", c->name);
     free(layout);
     return 1;
@@ -356,6 +505,10 @@ void acr_gen1_custom_info(const acr_gen1_custom *c, acr_gen1_mission_info *m) {
     m->fog_end = c->fog_end;
     m->dust = c->dust;
     m->music = c->music;
+    m->drop_intro = c->drop_intro;
+    m->kill_pay = c->kill_pay;
+    m->start_on = c->start_on;
+    for (int i = 0; i < 4; ++i) m->start_at[i] = c->start_at[i];
     m->time_ms = (int32_t)((int64_t)c->time_ticks * 1000 / ACR_GEN1_CUSTOM_TICKS_PER_S);
     m->pages = c->pages;
     for (int k = 0; k < c->pages; ++k) memcpy(m->page[k], c->page[k], sizeof m->page[k]);

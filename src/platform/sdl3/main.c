@@ -3583,6 +3583,20 @@ int main(int argc, char **argv) {
                         ? g_stage_id : -1, &battle,                                       \
                         g_stage_on ? &g_stage.collision : NULL);                          \
         mission_hidden_parts(&battle);                                                    \
+        /* A mission file's own start (`start_at`), and its drop from the sky  \
+         * (`intro = "drop"`: owner, 2026-12-09, Fortress Breach: "If we can   \
+         * use a drop ship deploy ... that could be a better approach"). The   \
+         * AC starts DROP_HEIGHT above its start and falls once the fight runs; \
+         * no drop ship is drawn (there is no model for one). */               \
+        {                                                                                 \
+            int32_t at_[4];                                                               \
+            if (g_rogue_fight == 3 && missions_custom() && missions_start_at(at_))        \
+                spot_spawn(P, def, &(acr_gen1_mission_spot){ at_[0], at_[1], at_[2], (uint16_t)at_[3] }); \
+            if (g_rogue_fight == 3 && missions_custom() && missions_drop_intro() && !SDL_getenv("ACR_PLAYER_AT")) { \
+                P->y -= MISSION_INTRO_DROP_HEIGHT * 64;                                   \
+                P->py = P->sy = P->y;                                                     \
+            }                                                                             \
+        }                                                                                 \
         /* Testing aid: ACR_PLAYER_AT="x,y,z" (engine x, y down, z) starts the      \
          * player there in a mission (to look at far units of a map). */          \
         if (g_rogue_fight == 3 && SDL_getenv("ACR_PLAYER_AT")) {                          \
@@ -4782,6 +4796,7 @@ int main(int argc, char **argv) {
                     if (!booked_) SDL_strlcpy(note_, "PARTNER LEFT: THE FIGHT DOESN'T COUNT.", sizeof note_);
                     else if (!arena_) {
                         missions_set_together(1);
+                        missions_set_kills(acr_gen1_battle_fighter_kills(&battle, 0));
                         if (missions_fight_over(res_, battle.f[me_].ap, battle.f[me_].ap_max,
                                                 acr_gen1_mission_ammo_cost(&battle.f[me_]), bonus_)) hangar_autosave();
                         hangar_touched();
@@ -4853,6 +4868,7 @@ int main(int argc, char **argv) {
                     /* The income and expense report: the player's AP and the
                      * rounds fired are what the bill is figured from. */
                     missions_set_together(coop_);
+                    missions_set_kills(acr_gen1_battle_fighter_kills(&battle, 0));
                     if (missions_fight_over(res1_, coop_ && g_split_left[0] ? g_split_quit_ap[0] : battle.f[0].ap, battle.f[0].ap_max,
                                             acr_gen1_mission_ammo_cost(&battle.f[0]), bonus_))
                         hangar_autosave();
@@ -6895,6 +6911,24 @@ int main(int argc, char **argv) {
                     if (g_rogue_fight == 3 && acr_gen1_battle_team(&battle, k_) == 1 && battle.f[k_].ap > 0) { battle.f[k_].ap = 0; ++n_; }
                 SDL_Log("test: %d enemy units destroyed (ACR_UNITS_DOWN_AT)", n_);
             }
+            /* Testing aid: ACR_UNITS_DOWN_EVERY=4000: every 4 s the enemy units
+             * then in the fight (made, not waiting) are destroyed as by the
+             * player's hand (their last hit the player's), so our mission
+             * files' waves come in turn and kill_pay counts them. */
+            static Uint64 down_next;
+            const char *ev_ = SDL_getenv("ACR_UNITS_DOWN_EVERY");
+            if (ev_ && SDL_atoi(ev_) > 0) {
+                if (!down_next || down_next < hold_since) down_next = hold_since + (Uint64)SDL_atoi(ev_);
+                if (SDL_GetTicks() >= down_next) {
+                    down_next = SDL_GetTicks() + (Uint64)SDL_atoi(ev_);
+                    int n_ = 0;
+                    for (int u_ = 0; u_ < battle.units; ++u_)
+                        if (battle.unit[u_].active && !battle.unit[u_].down && (battle.unit[u_].team & 1)) {
+                            battle.unit[u_].ap = 0; battle.unit[u_].down = 1; battle.unit[u_].hit_by = 0; ++n_;
+                        }
+                    if (n_) SDL_Log("test: %d enemy units destroyed (ACR_UNITS_DOWN_EVERY)", n_);
+                }
+            }
             /* Testing aid: ACR_BREAK_AREA="5000:56": 5 s in (counted the same way)
              * the breakable on game area 56 takes a hit of all its points, through
              * the game's own hit path, so what follows a break can be watched
@@ -7372,6 +7406,13 @@ int main(int argc, char **argv) {
                     if (r_->tick < watch_last) watch_at = 0;   /* a new mission */
                     watch_last = r_->tick;
                     if (watch && r_->tick >= watch_at) {
+                        if (!watch_at)   /* the map's area boxes once (game x as ACR_PLAYER_AT takes it) */
+                            for (int bi_ = 1; bi_ <= 2; ++bi_) {
+                                int32_t lo_[3], hi_[3];
+                                if (acr_gen1_mspec_area_box(&battle, bi_, lo_, hi_))
+                                    SDL_Log("mission watch: area box %d x %d..%d, z %d..%d", bi_, (int)lo_[0], (int)hi_[0],
+                                            (int)lo_[2], (int)hi_[2]);
+                            }
                         watch_at = r_->tick + 22;
                         const acr_gen1_ac *a_ = &battle.f[0].ac;
                         int32_t fy_ = 0;
@@ -7385,9 +7426,9 @@ int main(int argc, char **argv) {
                         if (SDL_getenv("ACR_MISSION_WATCH_UNITS"))
                             for (int u_ = 0; u_ < battle.units; ++u_) {
                                 const acr_gen1_unit *un_ = &battle.unit[u_];
-                                SDL_Log("  unit %d: placement %d type %d active %d wait %d down %d ap %d at %d %d %d target %d",
+                                SDL_Log("  unit %d: placement %d type %d active %d wait %d down %d ap %d at %d %d %d target %d brain %d anim %d mv %d oa %d %d %d %d mot %d",
                                         u_, un_->record, un_->type, un_->active, un_->wait, un_->down, (int)un_->ap,
-                                        (int)ACR_GX(un_->x / 64), (int)(un_->y / 64), (int)(un_->z / 64), un_->target);
+                                        (int)ACR_GX(un_->x / 64), (int)(un_->y / 64), (int)(un_->z / 64), un_->target, un_->brain, un_->anim, un_->o_move, un_->o_anim[1], un_->o_anim[2], un_->o_anim[3], un_->o_anim[4], un_->motion != NULL);
                             }
                         SDL_Log("  player AP %d", (int)battle.f[0].ap);
                         for (int k_ = 1; k_ < acr_gen1_battle_fighters(&battle); ++k_)   /* a mission file's squad */
