@@ -2,6 +2,21 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-10: Our ground units start on the floor (Causeway units in the ground)
+
+**Why.** Owner after PR 377/378: "causeway is spawning a couple units in the ground still". Two of C7's added MTs
+(placements 50 and 53) land on the island's ground at y -250 (adds are mirrored with the map), but the file gave
+y 0 / -154, so they stood 100-250 inside it, and our AI's walkers won't climb more than 160 (`ours_move`).
+
+**Now.** `acr_gen1_battle.c ours_spawn_on_ground`, called at the end of `acr_gen1_unit_set_ours`: a ground unit of
+ours (not flyers, hovers or turrets) with a floor up to 600 above its feet is put on it at its start. Higher floors
+(a bridge or roof over it) are left alone. C7's file has a note only; its numbers are unchanged.
+
+**Checked.** All 54 test programs pass. Headless C7: placements 50 and 53 start at -250 on the island's ground
+(before: 0 and -154); the other units are where they were. Not checked on a real screen.
+
+**Way back.** Remove the `ours_spawn_on_ground(b, u);` call in `acr_gen1_unit_set_ours` (and the function).
+
 ## 2026-12-09: Our own enemy AI for every mission unit; units from all three discs (`unit` lines)
 
 **Why.** Owner: "instead of importing the units as is, let's get their animations to display properly but use our
