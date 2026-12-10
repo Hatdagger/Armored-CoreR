@@ -33,6 +33,8 @@ int missions_key(int scancode);
 /* The flown mission file's own radio line k (its k-th trigger's "say"
  * text), NULL if none (mission builder triggers). */
 const char *missions_own_line(int k);
+/* The flown mission file's `key` spots (game axes); the count. */
+int missions_own_keys(int32_t pos[][3], int max);
 
 /* The sortie to start: the player's AC and the opponent (mission P4: the
  * Nest examiner), the mission map, and the time limit in ms (0 none). */

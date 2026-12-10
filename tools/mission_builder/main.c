@@ -26,6 +26,7 @@
 #include "demo_stage.h"
 #include "pref_path.h"
 #include "../../gen1/acr_gen1_custom.h"
+#include "../../gen1/acr_gen1_gimmick.h"
 #include "../../gen1/acr_gen1_mission.h"
 #include "../../gen1/acr_gen1_missions.h"
 #include "../../gen1/acr_gen1_roster.h"
@@ -63,11 +64,14 @@ static const char *const k_role_name[ROLE_COUNT] = { "ENEMY", "ALLY", "PROTECT",
                                                      "ON TRIG 1", "ON TRIG 2", "ON TRIG 3", "ON TRIG 4" };
 /* Triggers (acr_gen1_custom.h ACR_GEN1_TRIG_*): when, then what. */
 #define MAX_TRIGS ACR_GEN1_CUSTOM_TRIGGERS
-enum { TW_AREA, TW_TIME, TW_CLEAR, TW_AFTER, TW_DESTROYED, TW_COUNT };
-enum { TD_SAY, TD_SPAWN, TD_WIN, TD_FAIL, TD_COUNT };
-static const char *const k_when_name[TW_COUNT] = { "ENTER AREA", "TIME", "FIELD CLEAR", "AFTER", "DESTROYED" };
-static const char *const k_do_name[TD_COUNT] = { "SAY", "BRING IN", "WIN", "FAIL" };
-typedef struct trig_t { int when, act; int32_t box[4]; int secs, after, unit; char text[ACR_GEN1_CUSTOM_SAY]; } trig_t;
+enum { TW_AREA, TW_TIME, TW_CLEAR, TW_AFTER, TW_DESTROYED, TW_KEY, TW_COUNT };
+enum { TD_SAY, TD_SPAWN, TD_WIN, TD_FAIL, TD_OPEN, TD_COUNT };
+static const char *const k_when_name[TW_COUNT] = { "ENTER AREA", "TIME", "FIELD CLEAR", "AFTER", "DESTROYED", "KEY PICKED UP" };
+static const char *const k_do_name[TD_COUNT] = { "SAY", "BRING IN", "WIN", "FAIL", "OPEN DOORS" };
+/* key: TW_KEY's key (0-3); door: TD_OPEN's doors (0 every locked one, n the n-th lock) */
+typedef struct trig_t { int when, act; int32_t box[4]; int secs, after, unit, key, door; char text[ACR_GEN1_CUSTOM_SAY]; } trig_t;
+#define MAX_KEYS  ACR_GEN1_CUSTOM_KEYS
+#define MAX_LOCKS ACR_GEN1_CUSTOM_LOCKS
 
 typedef struct mission_t {
     int map;                    /* -1 none yet */
@@ -84,6 +88,10 @@ typedef struct mission_t {
     int drop_in;                /* intro = "drop": you fall in from the sky onto your start */
     int trigs;
     trig_t trig[MAX_TRIGS];
+    int keys;                   /* `key` lines: engine x, y down, z */
+    int32_t key[MAX_KEYS][3];
+    int locks;                  /* `lock`: door game areas locked at the start */
+    int lock[MAX_LOCKS];
     char file[256];             /* the file it was opened from / saved as ("" = new) */
     int dirty;
 } mission_t;
@@ -123,7 +131,7 @@ static int g_clip_grid = 2500;  /* its tiles' size: pastes snap to it */
 static int g_sel_drag;          /* drawing the copy box on the source map */
 static int32_t g_sel_a[3], g_sel_b[3];
 static int g_area_drag;         /* drawing a perimeter box (AREA tool) */
-enum { TOOL_PLACE, TOOL_START, TOOL_SELECT, TOOL_AREA, TOOL_TRIG };
+enum { TOOL_PLACE, TOOL_START, TOOL_SELECT, TOOL_AREA, TOOL_TRIG, TOOL_DOOR };
 static int g_tool = TOOL_PLACE;
 static int g_sel = -1;          /* the picked unit, -1 none; -2 the start */
 static int g_drag;              /* moving the picked one with the left button */
@@ -368,6 +376,28 @@ static int outside_area(int32_t x, int32_t y, int32_t z) {
     return any && (bits & 7) == 1;
 }
 
+/* The map's doors (stages/NN/gimmicks.txt, as the game reads them). */
+static acr_gen1_gimmicks g_gim;
+static void load_doors(int map) {
+    SDL_memset(&g_gim, 0, sizeof g_gim);
+    char path[1200];
+    SDL_snprintf(path, sizeof path, "%s/stages/%02d/gimmicks.txt", g_import, map);
+    char *t = SDL_LoadFile(path, NULL);
+    if (t) acr_gen1_gimmicks_parse(t, &g_gim);
+    SDL_free(t);
+}
+/* The `lock` entry that covers door d (its own area or one it moves with), or -1. */
+static int lock_of(int d) {
+    if (d < 0 || d >= g_gim.doors) return -1;
+    for (int k = 0; k < M.locks; ++k) {
+        if (M.lock[k] == g_gim.door[d].game_area) return k;
+        const int o = acr_gen1_door_find(&g_gim, M.lock[k]);
+        for (int j = 0; o >= 0 && j < g_gim.door[o].partners; ++j)
+            if (g_gim.door[o].partner[j] == g_gim.door[d].area) return k;
+    }
+    return -1;
+}
+
 static void load_map_keep(int idx, int keep_start);
 static void load_map(int idx) { load_map_keep(idx, 0); }
 static void load_map_keep(int idx, int keep_start) {
@@ -377,6 +407,8 @@ static void load_map_keep(int idx, int keep_start) {
     M.map = g_maps[idx].id;
     g_stage_ok = demo_stage_load(g_import, M.map, &g_stage);
     load_area_points(M.map);
+    load_doors(M.map);
+    if (!keep_start) M.locks = 0;   /* another map's doors */
     if (!g_stage_ok) { say("MAP %d WOULD NOT LOAD: RE-IMPORT YOUR DISC", M.map); return; }
     frame_stage(&g_stage);
     if (!keep_start) M.start_on = 0;   /* another map's start means nothing here */
@@ -780,16 +812,22 @@ static size_t write_mission(char *buf, size_t cap) {
             if (M.u[i].role >= ROLE_HELD1) { if (any++) PUT(", %d", 50 + i); else PUT("later = [%d", 50 + i); }
         if (any) PUT("]\n");
     }
+    /* keys to pick up, doors locked at the start */
+    if (M.keys || M.locks) PUT("\n# keys (fly into one to pick it up) and doors locked at the start (door areas)\n");
+    for (int k = 0; k < M.keys; ++k) PUT("key = [%d, %d, %d]\n", (int)M.key[k][0], (int)M.key[k][1], (int)M.key[k][2]);
+    for (int k = 0; k < M.locks; ++k) PUT(k ? ", %d" : "lock = [%d", M.lock[k]);
+    if (M.locks) PUT("]\n");
     /* triggers: ["WHEN", a, b, c, d, "DO", ...] (acr_gen1_custom.h) */
     if (M.trigs) PUT("\n# triggers: [\"when\", a, b, c, d, \"do\", ...], each fires once\n");
     for (int t = 0; t < M.trigs; ++t) {
         const trig_t *g = &M.trig[t];
-        static const char *const k_w[TW_COUNT] = { "area", "time", "clear", "after", "destroyed" };
+        static const char *const k_w[TW_COUNT] = { "area", "time", "clear", "after", "destroyed", "key" };
         int32_t v[4] = { 0, 0, 0, 0 };
         if (g->when == TW_AREA) SDL_memcpy(v, g->box, sizeof v);
         else if (g->when == TW_TIME) v[0] = g->secs;
         else if (g->when == TW_AFTER) { v[0] = g->secs; v[1] = g->after; }
         else if (g->when == TW_DESTROYED) v[0] = 50 + g->unit;
+        else if (g->when == TW_KEY) v[0] = g->key + 1;
         PUT("trigger = [\"%s\", %d, %d, %d, %d, ", k_w[g->when], (int)v[0], (int)v[1], (int)v[2], (int)v[3]);
         if (g->act == TD_SAY) {
             PUT("\"say\", \"");
@@ -798,6 +836,10 @@ static size_t write_mission(char *buf, size_t cap) {
         } else if (g->act == TD_SPAWN) {
             PUT("\"spawn\"");
             for (int i = 0; i < M.units; ++i) if (t < 4 && M.u[i].role == ROLE_HELD1 + t) PUT(", %d", 50 + i);
+            PUT("]\n");
+        } else if (g->act == TD_OPEN) {
+            PUT("\"open\"");
+            for (int k = 0; k < M.locks; ++k) if (!g->door || g->door == k + 1) PUT(", %d", M.lock[k]);
             PUT("]\n");
         } else PUT("\"%s\"]\n", g->act == TD_WIN ? "win" : "fail");
     }
@@ -837,6 +879,8 @@ static void save_mission(void) {
         if (M.trig[t].act == TD_SPAWN && !held) { say("NOT SAVED: T%d BRINGS IN NOBODY. MAKE SOME UNITS \"ON TRIG %d\"", t + 1, t + 1); return; }
         if (M.trig[t].when == TW_AFTER && (M.trig[t].after < 1 || M.trig[t].after > t)) { say("NOT SAVED: T%d MUST COME AFTER AN EARLIER TRIGGER", t + 1); return; }
         if (M.trig[t].when == TW_DESTROYED && M.trig[t].unit >= M.units) { say("NOT SAVED: T%d WAITS FOR A UNIT THAT ISN'T THERE", t + 1); return; }
+        if (M.trig[t].when == TW_KEY && M.trig[t].key >= M.keys) { say("NOT SAVED: T%d WAITS FOR KEY %d, WHICH ISN'T THERE", t + 1, M.trig[t].key + 1); return; }
+        if (M.trig[t].act == TD_OPEN && (!M.locks || M.trig[t].door > M.locks)) { say("NOT SAVED: T%d OPENS NO LOCKED DOOR. LOCK ONE (DOOR TOOL)", t + 1); return; }
     }
     static char buf[16384];
     const size_t n = write_mission(buf, sizeof buf);
@@ -1030,13 +1074,20 @@ static void open_next(void) {
             for (int t = 0; t < c.targets; ++t) if (c.target[t] == 50 + k && c.win == ACR_GEN1_CUSTOM_WIN_TARGETS) u->role = ROLE_TARGET;
         }
         M.drop_in = c.drop_intro;
+        M.keys = SDL_min((int)c.keys, MAX_KEYS);
+        for (int k = 0; k < M.keys; ++k) for (int i = 0; i < 3; ++i) M.key[k][i] = c.key[k][i];
+        M.locks = SDL_min((int)c.locks, MAX_LOCKS);
+        for (int k = 0; k < M.locks; ++k) M.lock[k] = c.lock[k];
         M.trigs = SDL_min((int)c.trigs, MAX_TRIGS);
         for (int t = 0; t < M.trigs; ++t) {
             trig_t *g = &M.trig[t];
             const int32_t *v = c.trig[t].v;
             g->when = c.trig[t].when;   /* (same order as TW_*) */
             g->act = c.trig[t].act == ACR_GEN1_TRIG_SAY ? TD_SAY : c.trig[t].act == ACR_GEN1_TRIG_SPAWN ? TD_SPAWN
-                   : c.trig[t].act == ACR_GEN1_TRIG_WIN ? TD_WIN : TD_FAIL;
+                   : c.trig[t].act == ACR_GEN1_TRIG_WIN ? TD_WIN : c.trig[t].act == ACR_GEN1_TRIG_OPEN ? TD_OPEN : TD_FAIL;
+            if (g->when == TW_KEY) g->key = SDL_max(0, (int)v[0] - 1);
+            if (g->act == TD_OPEN && c.trig[t].n && c.trig[t].n < c.locks)   /* not every lock: the one it names */
+                for (int k = 0; k < c.locks; ++k) if (c.lock[k] == c.trig[t].list[0]) g->door = k + 1;
             if (g->when == TW_AREA) SDL_memcpy(g->box, v, sizeof g->box);
             if (g->when == TW_TIME || g->when == TW_AFTER) g->secs = (int)v[0];
             if (g->when == TW_AFTER) g->after = (int)v[1];
@@ -1085,6 +1136,67 @@ static int unit_at(float hx, float hy) {
     return best;
 }
 
+/* Keys and doors (DOOR tool): the one under the mouse, -1 none. */
+static int near_hud(const float w[3], float hx, float hy, float *bd) {
+    float sx, sy;
+    if (!to_hud(w, &sx, &sy)) return 0;
+    const float d = (sx - hx) * (sx - hx) + (sy - hy) * (sy - hy);
+    if (d >= *bd) return 0;
+    *bd = d;
+    return 1;
+}
+static int key_at(float hx, float hy) {
+    int best = -1;
+    float bd = 12.0f * 12.0f;
+    for (int k = 0; k < M.keys; ++k) {
+        const float w[3] = { (float)M.key[k][0], (float)-M.key[k][1], (float)M.key[k][2] };
+        if (near_hud(w, hx, hy, &bd)) best = k;
+    }
+    return best;
+}
+static int door_at(float hx, float hy) {
+    int best = -1;
+    float bd = 12.0f * 12.0f;
+    for (int d = 0; d < g_gim.doors; ++d) {
+        const float w[3] = { (float)g_gim.door[d].centre[0], (float)-g_gim.door[d].centre[1], (float)g_gim.door[d].centre[2] };
+        if (near_hud(w, hx, hy, &bd)) best = d;
+    }
+    return best;
+}
+static void toggle_lock(int d) {
+    if (d < 0 || d >= g_gim.doors) return;
+    const int k = lock_of(d);
+    if (k >= 0) {
+        for (int i = k; i + 1 < M.locks; ++i) M.lock[i] = M.lock[i + 1];
+        --M.locks;
+        for (int t = 0; t < M.trigs; ++t)   /* "open lock n" follows its lock */
+            if (M.trig[t].act == TD_OPEN && M.trig[t].door > k + 1) --M.trig[t].door;
+            else if (M.trig[t].act == TD_OPEN && M.trig[t].door == k + 1) M.trig[t].door = 0;
+        say("DOOR UNLOCKED: IT OPENS AS THE MAP'S DOORS DO");
+    } else {
+        if (M.locks >= MAX_LOCKS) { say("%d LOCKED DOORS IS THE MOST", MAX_LOCKS); return; }
+        M.lock[M.locks++] = g_gim.door[d].game_area;
+        say(M.keys ? "DOOR LOCKED (LOCK %d). A \"KEY PICKED UP\" TRIGGER CAN OPEN IT" : "DOOR LOCKED (LOCK %d). NOW CLICK THE GROUND TO DROP A KEY", M.locks);
+    }
+    M.dirty = 1;
+}
+static void place_key(const int32_t at[3]) {
+    if (M.keys >= MAX_KEYS) { say("%d KEYS IS THE MOST", MAX_KEYS); return; }
+    const int k = M.keys++;
+    for (int i = 0; i < 3; ++i) M.key[k][i] = at[i];
+    g_sel = -30 - k;
+    M.dirty = 1;
+    /* the usual use: picking it up opens the locked doors */
+    if (M.locks && M.trigs < MAX_TRIGS) {
+        trig_t *g = &M.trig[M.trigs++];
+        SDL_memset(g, 0, sizeof *g);
+        g->when = TW_KEY;
+        g->key = k;
+        g->act = TD_OPEN;
+        say("KEY %d PLACED. TRIGGER %d ADDED: WHEN IT IS PICKED UP, THE LOCKED DOORS OPEN", k + 1, M.trigs);
+    } else say("KEY %d PLACED. LOCK A DOOR (CLICK IT) AND ADD A \"KEY PICKED UP\" TRIGGER", k + 1);
+}
+
 static void place_unit(const int32_t at[3]) {
     if (M.units >= MAX_UNITS) { say("%d UNITS IS THE MOST A MISSION FILE TAKES", MAX_UNITS); return; }
     if (g_row_cur < 0 || g_row_cur >= g_row_count) { say("PICK A UNIT IN THE LIST"); return; }
@@ -1122,6 +1234,17 @@ static void cycle_role(int by) {
 }
 
 static void delete_sel(void) {
+    if (g_sel <= -30 && g_sel > -30 - M.keys) {   /* a key: later keys move up */
+        const int k = -30 - g_sel;
+        for (int i = k; i + 1 < M.keys; ++i) SDL_memcpy(M.key[i], M.key[i + 1], sizeof M.key[i]);
+        --M.keys;
+        for (int t = 0; t < M.trigs; ++t)
+            if (M.trig[t].when == TW_KEY && M.trig[t].key > k) --M.trig[t].key;
+        g_sel = -1;
+        M.dirty = 1;
+        return;
+    }
+    if (g_sel <= -40) { toggle_lock(-40 - g_sel); return; }
     if (g_sel <= -20 && -20 - g_sel < M.trigs) {   /* a trigger: the later ones move up */
         const int t = -20 - g_sel;
         for (int i = t; i + 1 < M.trigs; ++i) M.trig[i] = M.trig[i + 1];
@@ -1166,7 +1289,7 @@ enum { B_MAP_PREV = 1, B_MAP_NEXT, B_TOOL_PLACE, B_TOOL_START, B_TOOL_SELECT, B_
        B_TIME_DN, B_TIME_UP, B_PAY_DN, B_PAY_UP, B_SAVE, B_NEW, B_OPEN, B_DELETE, B_LIST_UP, B_LIST_DN,
        B_MODE_MISSION, B_MODE_MAP, B_SRC_PREV, B_SRC_NEXT, B_VIEW_SRC, B_VIEW_YOURS, B_CLIP_TURN, B_CLIP_DN, B_CLIP_UP,
        B_UNDO, B_CLEAR, B_TOOL_AREA, B_PTOP_DN, B_PTOP_UP, B_PLOW_DN, B_PLOW_UP, B_SHARE, B_ROLE, B_DROP, B_REDO,
-       B_TOOL_TRIG, B_TRIG_NEW, B_TW, B_TD, B_TV_DN, B_TV_UP, B_TV2_DN, B_TV2_UP, B_TSAY };
+       B_TOOL_TRIG, B_TRIG_NEW, B_TW, B_TD, B_TV_DN, B_TV_UP, B_TV2_DN, B_TV2_UP, B_TSAY, B_TOOL_DOOR, B_TO_DN, B_TO_UP, B_LOCK };
 
 /* A new trigger (box: ENTER AREA; none: TIME, 10 s), picked. */
 static void new_trigger(const int32_t *box) {
@@ -1205,12 +1328,15 @@ static void trig_button(int id) {
     case B_TV_DN: case B_TV_UP: {
         const int by = id == B_TV_UP ? 1 : -1;
         if (g->when == TW_DESTROYED) g->unit = SDL_clamp(g->unit + by, 0, SDL_max(0, M.units - 1));
+        else if (g->when == TW_KEY) g->key = SDL_clamp(g->key + by, 0, SDL_max(0, M.keys - 1));
         else g->secs = SDL_clamp(g->secs + by * 5, 0, 900);
         break;
     }
     case B_TV2_DN: g->after = SDL_max(1, g->after - 1); break;
     case B_TV2_UP: g->after = SDL_min(t, g->after + 1); break;
     case B_TSAY: g_edit = EDIT_SAY; return;
+    case B_TO_DN: g->door = SDL_max(0, g->door - 1); break;
+    case B_TO_UP: g->door = SDL_min(M.locks, g->door + 1); break;
     default: return;
     }
     M.dirty = 1;
@@ -1271,12 +1397,20 @@ static void draw_panel(void) {
     text(l + 22, y + 4, c, WHITE);
     y += 22;
     /* tools */
-    const float tw = (w - 12) / 5.0f;
-    button_box(l, y, tw, 16, "UNIT", g_tool == TOOL_PLACE, B_TOOL_PLACE);
-    button_box(l + (tw + 3), y, tw, 16, "START", g_tool == TOOL_START, B_TOOL_START);
-    button_box(l + 2 * (tw + 3), y, tw, 16, "AREA", g_tool == TOOL_AREA, B_TOOL_AREA);
-    button_box(l + 3 * (tw + 3), y, tw, 16, "TRIG", g_tool == TOOL_TRIG, B_TOOL_TRIG);
-    button_box(l + 4 * (tw + 3), y, tw, 16, "PICK", g_tool == TOOL_SELECT, B_TOOL_SELECT);
+    {   /* six tools: each as wide as its name, the room left shared out */
+        static const char *const k_tools[6] = { "UNIT", "START", "AREA", "TRIG", "DOOR", "PICK" };
+        static const int k_tool_id[6] = { TOOL_PLACE, TOOL_START, TOOL_AREA, TOOL_TRIG, TOOL_DOOR, TOOL_SELECT };
+        static const int k_tool_btn[6] = { B_TOOL_PLACE, B_TOOL_START, B_TOOL_AREA, B_TOOL_TRIG, B_TOOL_DOOR, B_TOOL_SELECT };
+        float names = 0;
+        for (int k = 0; k < 6; ++k) names += 8.0f * (float)SDL_strlen(k_tools[k]);
+        const float pad = (w - 10 - names) / 6.0f;
+        float tx = l;
+        for (int k = 0; k < 6; ++k) {
+            const float bw = 8.0f * (float)SDL_strlen(k_tools[k]) + pad;
+            button_box(tx, y, bw, 16, k_tools[k], g_tool == k_tool_id[k], k_tool_btn[k]);
+            tx += bw + 2;
+        }
+    }
     y += 22;
     /* the unit list */
     SDL_snprintf(line, sizeof line, "UNITS %d/%d", M.units, MAX_UNITS);
@@ -1339,6 +1473,22 @@ static void draw_panel(void) {
         text(l, y, line, GOLD);
         button_box(l + w - 56, y - 2, 56, 12, "DELETE", 0, B_DELETE);
         text(l, y + 15, "FIRES ONCE. EDIT IT BELOW", DIM);
+    } else if (g_sel <= -30 && g_sel > -30 - M.keys) {
+        SDL_snprintf(line, sizeof line, "KEY %d", -30 - g_sel + 1);
+        text(l, y, line, GOLD);
+        button_box(l + w - 56, y - 2, 56, 12, "DELETE", 0, B_DELETE);
+        text(l, y + 15, "FLY INTO IT TO PICK IT UP", DIM);
+    } else if (g_sel <= -40 && -40 - g_sel < g_gim.doors) {
+        const int d = -40 - g_sel, k = lock_of(d);
+        SDL_snprintf(line, sizeof line, "DOOR (AREA %d)", g_gim.door[d].game_area);
+        text(l, y, line, GOLD);
+        if (k >= 0) SDL_snprintf(line, sizeof line, "LOCKED (LOCK %d)", k + 1);
+        button_box(l + w - 96, y + 11, 96, 14, k >= 0 ? "UNLOCK" : "LOCK", k >= 0, B_LOCK);
+        text(l, y + 14, k >= 0 ? line : g_gim.door[d].radio ? "LOCKED ON THE DISC" : "OPENS AS USUAL", DIM);
+    } else if (g_tool == TOOL_DOOR) {
+        text(l, y, "CLICK A DOOR: LOCK / UNLOCK IT", WHITE);
+        SDL_snprintf(line, sizeof line, "GROUND: A KEY (%d/%d)", M.keys, MAX_KEYS);
+        text(l, y + 12, line, DIM);
     } else if (g_tool == TOOL_TRIG) {
         text(l, y, "DRAG A BOX: WHEN YOU GET THERE", WHITE);
         SDL_snprintf(line, sizeof line, "%d/%d", M.trigs, MAX_TRIGS);
@@ -1410,9 +1560,10 @@ static void draw_trig_panel(float l, float y, float w, int t) {
     else if (g->when == TW_AFTER) SDL_snprintf(line, sizeof line, "T%d, THEN %d S", g->after, g->secs);
     else if (g->when == TW_DESTROYED) SDL_snprintf(line, sizeof line, "UNIT %d IS DOWN", g->unit + 1);
     else if (g->when == TW_AREA) SDL_strlcpy(line, "YOU ENTER ITS BOX (MAP)", sizeof line);
+    else if (g->when == TW_KEY) SDL_snprintf(line, sizeof line, M.keys ? "KEY %d" : "PLACE A KEY (DOOR TOOL)", g->key + 1);
     else SDL_strlcpy(line, "NO ENEMY LEFT", sizeof line);
     text(l, y + 3, line, WHITE);
-    if (g->when == TW_TIME || g->when == TW_AFTER || g->when == TW_DESTROYED) {
+    if (g->when == TW_TIME || g->when == TW_AFTER || g->when == TW_DESTROYED || g->when == TW_KEY) {
         button_box(l + w - 40, y, 18, 14, "-", 0, B_TV_DN);
         button_box(l + w - 18, y, 18, 14, "+", 0, B_TV_UP);
     }
@@ -1449,6 +1600,15 @@ static void draw_trig_panel(float l, float y, float w, int t) {
         clip_copy(c, sizeof c, line, (int)(w / 8));
         if (held && t < 4) text(l, y, c, WHITE); else text(l, y, c, BAD);
         text(l, y + 12, "(THEY WAIT UNSEEN UNTIL THEN)", DIM);
+    } else if (g->act == TD_OPEN) {
+        if (!M.locks) SDL_strlcpy(line, "LOCK A DOOR FIRST (DOOR TOOL)", sizeof line);
+        else if (!g->door) SDL_snprintf(line, sizeof line, "ALL %d LOCKED DOOR%s", M.locks, M.locks > 1 ? "S" : "");
+        else SDL_snprintf(line, sizeof line, "LOCK %d ONLY", g->door);
+        clip_copy(c, sizeof c, line, (int)((w - 44) / 8));
+        if (M.locks && g->door <= M.locks) text(l, y + 3, c, WHITE); else text(l, y + 3, c, BAD);
+        button_box(l + w - 40, y, 18, 14, "-", 0, B_TO_DN);
+        button_box(l + w - 18, y, 18, 14, "+", 0, B_TO_UP);
+        text(l, y + 18, "(THEY OPEN WHEN RUN INTO)", DIM);
     } else text(l, y, g->act == TD_WIN ? "MISSION ACCOMPLISHED" : "MISSION FAILED", WHITE);
     text(l, 440, "ESC: BACK TO THE MISSION", DIM);
 }
@@ -1717,6 +1877,32 @@ static void draw(void) {
                 acr_hud_text(sx + 3, sy + 3, t, 0x40, 0xe0, 0xe0);
             }
         }
+        /* doors: small squares, red with LOCK n when locked; keys gold */
+        for (int d = 0; d < g_gim.doors && g_mode == MODE_MISSION; ++d) {
+            const acr_gen1_door *dr = &g_gim.door[d];
+            const float w[3] = { (float)dr->centre[0], (float)-dr->centre[1], (float)dr->centre[2] };
+            float sx, sy;
+            if (!to_hud(w, &sx, &sy)) continue;
+            const int k = lock_of(d), sel = g_sel == -40 - d;
+            acr_hud_rect(sx - 4, sy - 4, 8, 8, 0, 0, 0, 170, 1);
+            if (k >= 0) acr_hud_rect(sx - 4, sy - 4, 8, 8, 0xff, 0x5a, 0x4e, 255, 0);
+            else acr_hud_rect(sx - 4, sy - 4, 8, 8, 0xb0, 0xa8, 0x98, 200, 0);
+            if (sel) acr_hud_rect(sx - 7, sy - 7, 14, 14, GOLD, 255, 0);
+            if (k >= 0 || g_tool == TOOL_DOOR || dr->radio) {
+                char t[16];
+                /* (a door the disc locks stays locked in our missions unless its lock is broken or a trigger opens it) */
+                if (k >= 0) SDL_snprintf(t, sizeof t, "LOCK %d", k + 1); else SDL_strlcpy(t, dr->radio ? "DISC LOCK" : "DOOR", sizeof t);
+                if (k >= 0) acr_hud_text(sx + 6, sy - 4, t, 0xff, 0x5a, 0x4e); else acr_hud_text(sx + 6, sy - 4, t, 0xb0, 0xa8, 0x98);
+            }
+        }
+        for (int k = 0; k < M.keys; ++k) {
+            const float w[3] = { (float)M.key[k][0], (float)-M.key[k][1], (float)M.key[k][2] };
+            float sx, sy;
+            if (!to_hud(w, &sx, &sy)) continue;
+            char t[16];
+            SDL_snprintf(t, sizeof t, "KEY %d%s", k + 1, outside_area(M.key[k][0], M.key[k][1], M.key[k][2]) ? " OUT!" : "");
+            draw_marker(sx, sy, 0.0f, 4, g_sel == -30 - k, t);
+        }
         for (int i = 0; i < M.units; ++i) {
             const placed *u = &M.u[i];
             const float w[3] = { (float)u->x, (float)-u->y, (float)u->z };
@@ -1791,8 +1977,10 @@ static void press_button(int id) {
     case B_DELETE: delete_sel(); break;
     case B_ROLE: cycle_role(1); break;
     case B_TOOL_TRIG: g_tool = TOOL_TRIG; break;
+    case B_TOOL_DOOR: g_tool = TOOL_DOOR; if (!g_gim.doors) say("THIS MAP HAS NO DOORS. KEYS CAN STILL BE PLACED (A TRIGGER CAN USE THEM)"); break;
+    case B_LOCK: if (g_sel <= -40) toggle_lock(-40 - g_sel); break;
     case B_TRIG_NEW: new_trigger(NULL); break;
-    case B_TW: case B_TD: case B_TV_DN: case B_TV_UP: case B_TV2_DN: case B_TV2_UP: case B_TSAY: trig_button(id); break;
+    case B_TW: case B_TD: case B_TV_DN: case B_TV_UP: case B_TV2_DN: case B_TV2_UP: case B_TSAY: case B_TO_DN: case B_TO_UP: trig_button(id); break;
     case B_DROP: M.drop_in = !M.drop_in; M.dirty = 1; say(M.drop_in ? "DROP IN: YOU FALL IN FROM THE SKY ONTO YOUR START" : "DROP IN OFF: YOU START ON THE GROUND"); break;
     case B_REDO: history_redo(); break;
     case B_MODE_MISSION: set_mode(MODE_MISSION); break;
@@ -1892,6 +2080,15 @@ static void mouse_down(int button, float hx, float hy) {
         }
         return;
     }
+    if (g_tool == TOOL_DOOR) {
+        const int k = key_at(hx, hy);
+        if (k >= 0) { g_sel = -30 - k; g_drag = 1; return; }
+        const int d = door_at(hx, hy);
+        if (d >= 0) { g_sel = -40 - d; toggle_lock(d); return; }
+        int32_t at[3];
+        if (pick_ground(hx, hy, at)) place_key(at);
+        return;
+    }
     const int hit = unit_at(hx, hy);
     if (hit != -1) { g_sel = hit; g_drag = 1; return; }
     int32_t at[3];
@@ -1930,6 +2127,9 @@ static void mouse_move(float hx, float hy, float dxp, float dyp) {
             M.dirty = 1;
         } else if (g_sel == -2) {
             M.start[0] = at[0]; M.start[1] = at[1]; M.start[2] = at[2];
+            M.dirty = 1;
+        } else if (g_sel <= -30 && g_sel > -30 - M.keys) {
+            for (int i = 0; i < 3; ++i) M.key[-30 - g_sel][i] = at[i];
             M.dirty = 1;
         }
     }
@@ -1984,6 +2184,7 @@ static void key_down(SDL_Keycode k, SDL_Keymod mod) {
     case SDLK_3: g_tool = TOOL_AREA; break;
     case SDLK_4: g_tool = TOOL_SELECT; break;
     case SDLK_5: g_tool = TOOL_TRIG; break;
+    case SDLK_6: press_button(B_TOOL_DOOR); break;
     case SDLK_ESCAPE: g_sel = -1; break;
     case SDLK_PAGEUP: press_button(B_MAP_PREV); break;
     case SDLK_PAGEDOWN: press_button(B_MAP_NEXT); break;
@@ -2042,7 +2243,7 @@ static void run_script(SDL_Window *w, const char *script) {
             g_drag = g_pan = 0;
         }
         else if (!SDL_strncmp(cmd, "tool ", 5)) g_tool = !SDL_strcmp(cmd + 5, "start") ? TOOL_START : !SDL_strcmp(cmd + 5, "pick") ? TOOL_SELECT
-                                                       : !SDL_strcmp(cmd + 5, "area") ? TOOL_AREA : !SDL_strcmp(cmd + 5, "trig") ? TOOL_TRIG : TOOL_PLACE;
+                                                       : !SDL_strcmp(cmd + 5, "area") ? TOOL_AREA : !SDL_strcmp(cmd + 5, "trig") ? TOOL_TRIG : !SDL_strcmp(cmd + 5, "door") ? TOOL_DOOR : TOOL_PLACE;
         else if (!SDL_strncmp(cmd, "heights ", 8) && g_sel <= -10 && -10 - g_sel < M.perims) {
             int top = 0, low = 0;   /* heights up; 99999 = any */
             SDL_sscanf(cmd + 8, "%d %d", &top, &low);
@@ -2072,6 +2273,15 @@ static void run_script(SDL_Window *w, const char *script) {
         else if (!SDL_strncmp(cmd, "role ", 5)) { if (g_sel >= 0 && g_sel < M.units) { M.u[g_sel].role = SDL_clamp(SDL_atoi(cmd + 5), 0, ROLE_COUNT - 1); M.dirty = 1; } }
         else if (!SDL_strcmp(cmd, "drop")) M.drop_in = !M.drop_in;
         else if (!SDL_strcmp(cmd, "trig new")) new_trigger(NULL);
+        else if (!SDL_strncmp(cmd, "lock ", 5)) { const int d = acr_gen1_door_find(&g_gim, SDL_atoi(cmd + 5)); if (d >= 0) toggle_lock(d); else say("NO DOOR %s", cmd + 5); }
+        else if (!SDL_strncmp(cmd, "key ", 4)) {
+            int32_t at[3] = { 0, 0, 0 };
+            char *e = (char *)cmd + 4;
+            for (int i = 0; i < 3; ++i) at[i] = (int32_t)SDL_strtol(e, &e, 10);
+            place_key(at);
+        }
+        else if (!SDL_strncmp(cmd, "trig key ", 9) && g_sel <= -20 && -20 - g_sel < M.trigs) M.trig[-20 - g_sel].key = SDL_atoi(cmd + 9) - 1;
+        else if (!SDL_strncmp(cmd, "trig door ", 10) && g_sel <= -20 && -20 - g_sel < M.trigs) M.trig[-20 - g_sel].door = SDL_atoi(cmd + 10);
         else if (!SDL_strncmp(cmd, "trig pick ", 10)) { const int k = SDL_atoi(cmd + 10) - 1; if (k >= 0 && k < M.trigs) g_sel = -20 - k; }
         else if (!SDL_strncmp(cmd, "trig when ", 10) && g_sel <= -20 && -20 - g_sel < M.trigs) { M.trig[-20 - g_sel].when = SDL_clamp(SDL_atoi(cmd + 10), 0, TW_COUNT - 1); M.dirty = 1; }
         else if (!SDL_strncmp(cmd, "trig do ", 8) && g_sel <= -20 && -20 - g_sel < M.trigs) { M.trig[-20 - g_sel].act = SDL_clamp(SDL_atoi(cmd + 8), 0, TD_COUNT - 1); M.dirty = 1; }

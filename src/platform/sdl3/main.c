@@ -2394,6 +2394,31 @@ static void draw_pickups(const acr_gen1_battle *b) {
     }
 }
 
+/* Our mission files' keys (`key` lines, mission builder): until picked up
+ * (spec flag "key<n>"), a part model (option chip 00, the import's own)
+ * spinning and bobbing at the spot, KEY_SIZE across, so it reads as an item
+ * to fly into. */
+#define KEY_SIZE 420.0f
+static void draw_keys(const acr_gen1_battle *b) {
+    static demo_object obj;
+    static int tried;
+    int32_t pos[ACR_GEN1_CUSTOM_KEYS][3];
+    if (!b->mission.run.on || !b->mission.spec) return;
+    const int n = missions_own_keys(pos, ACR_GEN1_CUSTOM_KEYS);
+    if (!n) return;
+    if (!tried) { tried = 1; if (!demo_object_load(g_import_dir, "option", 0, &obj)) obj.ok = 0; }
+    if (!obj.ok) return;
+    const float t = (float)SDL_GetTicks() * 0.001f;
+    for (int k = 0; k < n; ++k) {
+        char flag[8];
+        SDL_snprintf(flag, sizeof flag, "key%d", k);
+        if (acr_gen1_mspec_flag(b, flag)) continue;
+        const float bob = 60.0f * sinf(t * 2.5f + (float)k);
+        demo_object_draw_at(&obj, KEY_SIZE, t * 1.6f, 0.0f, (float)ACR_GX(pos[k][0]), -(float)pos[k][1] + KEY_SIZE + bob,
+                            (float)pos[k][2], &g_light);
+    }
+}
+
 /* The hangar main menu: the room in 3D around the player's own AC
  * (hangar3d.c), from a low camera looking up at it, the AC standing on
  * its gantry with a slight idle bob. Lens-shifted so the AC stands above
@@ -7962,6 +7987,7 @@ int main(int argc, char **argv) {
             }
         }
         if (g_stage_on) draw_pickups(&battle);
+        if (g_stage_on) draw_keys(&battle);
         for (int g = -ARENA; g <= ARENA && !g_stage_on; g += 2000) {
             line3(v3((float)g, 0, (float)-ARENA), v3((float)g, 0, (float)ARENA), 52, 70, 76);
             line3(v3((float)-ARENA, 0, (float)g), v3((float)ARENA, 0, (float)g), 52, 70, 76);

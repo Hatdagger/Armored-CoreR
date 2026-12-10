@@ -25,7 +25,8 @@ typedef struct acr_gen1_door {
     int16_t  size_xz, size_y;     /* the near test's reach (+22, +24) */
     uint16_t speed;               /* units a tick (data +0) */
     int16_t  distance;            /* how far it moves (data +2) */
-    uint8_t  radio;               /* data +6: radio line while locked (0: not locked) */
+    uint16_t radio;               /* data +6: radio line while locked (0: not locked; our mission files
+                                   * lock doors with their own line numbers, 1000+) */
     uint8_t  axis;                /* data +7: 0-3 sideways (+ quarter), 4 up */
     uint8_t  sound_open, sound_close, stays_open, opens_near;   /* data +8..+11 */
     uint8_t  partners;
@@ -172,6 +173,10 @@ void acr_gen1_gimmicks_parse(const char *text, acr_gen1_gimmicks *out);
 
 /* Index of the door on game area `game_area`, or -1. */
 int  acr_gen1_door_find(const acr_gen1_gimmicks *g, int game_area);
+/* Our mission files: the door with that game area and the pieces moving
+ * with it get locked line `radio` (0 unlocks: it opens when run into).
+ * The number of doors changed. */
+int  acr_gen1_door_lock(acr_gen1_gimmicks *g, int game_area, int radio);
 
 /* The state change 0x800A1F84: the door and its other pieces get state s;
  * 4 also unlocks it. */

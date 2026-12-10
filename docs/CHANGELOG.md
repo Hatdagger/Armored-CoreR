@@ -2,6 +2,28 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-10: Mission keys and locked doors (game and mission builder)
+
+**Why.** Owner: "Player spawns set and keys / door triggers or wave triggers etc", then "Let's focus on the mission
+builder, making sure it works right and is fully featured for the community to start using".
+
+**Now.**
+- Mission files: `key = [x, y, z]` (up to 4: drawn floating and spinning, picked up by flying into it), `lock = [door
+  areas]` (locked at the start, "Locked. Find the key."), trigger WHEN `"key", n` and DO `"open", areas`.
+- Game: `acr_gen1_door_lock` (a door and its partner pieces get a locked line, 0 unlocks), spec actions `lock` and
+  `unlock` with `"pieces"`, `acr_gen1_mspec_flag`; `acr_gen1_door.radio` widened to 16 bits for our line numbers
+  (1008-1010); `missions_own_keys` + `draw_keys` in `main.c`.
+- Builder: DOOR tool (key 6): click a door to lock / unlock it, click the ground for a key; a key placed while a
+  door is locked adds "WHEN KEY PICKED UP, THEN OPEN DOORS". Doors the disc locks are marked DISC LOCK.
+- Tests: `test_gen1_gimmick` (own lock, partners, unlock then it opens), `test_gen1_missions` (key / lock / open lines).
+
+**Checked.** ctest 55/55. Headless builder on map 2: locked door 88, dropped a key (trigger added), saved, NEW,
+OPEN, saved: the same file. Headless game: the key showed floating ahead of the start; with it at the start the radio
+said "Key picked up." then "Door unlocked.".
+
+**Way back.** `git revert <this PR's merge commit>`. Files with `key` / `lock` lines still load (unknown keys are
+skipped); their `"key"` / `"open"` triggers then fail to load, so remove those lines.
+
 ## 2026-12-10: Mission triggers (game and mission builder)
 
 **Why.** Owner: "keys / door triggers or wave triggers etc", then "Let's focus on the mission builder, making sure it
