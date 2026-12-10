@@ -30,6 +30,8 @@
 #define ACR_GEN1_CUSTOM_ADD_TYPE  100  /* ... of object type 100 + their own map's type */
 #define ACR_GEN1_CUSTOM_ADD_TYPE2 120  /* ... or 120 + it, borrowed from add_from2 (`add2`) */
 #define ACR_GEN1_CUSTOM_WAVES     4
+#define ACR_GEN1_CUSTOM_ACUS      10   /* `ac_unit` lines (they take places among the 14 too) */
+#define ACR_GEN1_CUSTOM_ADD_ACU   3    /* add[].src of an `ac_unit` line; its umap is its acu[] index */
 #define ACR_GEN1_CUSTOM_BREAKS    16
 #define ACR_GEN1_CUSTOM_TICKS_PER_S 22   /* the mission clock's rate (MoA: 3:00 = 3,960) */
 
@@ -99,6 +101,12 @@ typedef struct acr_gen1_custom {
      * clear the guards, then reach the downed ship). */
     uint8_t  capture_on;
     int32_t  capture[3];
+    /* `perimeter = [x0, z0, x1, z1, top, bottom]` (2026-12-10, mission
+     * builder): the play area, engine x, z and y down; the out-of-area rule
+     * holds only between top and bottom (a lower level can be left free).
+     * Up to ACR_GEN1_MISSION_PERIMS lines, in place of the map's own boxes. */
+    uint8_t  perims;
+    int32_t  perim[ACR_GEN1_MISSION_PERIMS][6];
     uint8_t  win;                           /* ACR_GEN1_CUSTOM_WIN_* */
     uint8_t  targets;
     uint8_t  target[ACR_GEN1_CUSTOM_TARGETS];
@@ -130,6 +138,17 @@ typedef struct acr_gen1_custom {
     uint8_t  squad_ap, squad_damage;         /* `squad_ap` / `squad_damage`: percent of the build's AP and attack (default 100) */
     uint8_t  squad;
     acr_gen1_custom_member member[ACR_GEN1_MISSION_SQUAD];
+    /* AC units (2026-12-10): `ac_unit = ["AC", "PILOT", hand, back_right, x,
+     * y, z, facing, "TACTIC", group]` is one AC of the squad card's build
+     * (squad_card / squad_paint, as `squad`), with that hand and right back
+     * weapon, played as a unit (acr_gen1_battle.c "AC units"): many can
+     * fight at once, alone or in co-op. TACTIC is BALANCED, RUSH, SNIPER,
+     * FLANK or COVER; members of one group (1-9; 0 = none) fight together.
+     * Each is placement 50 + its place among the `add` / `unit` /
+     * `ac_unit` lines, so allies / later / wave / targets can name it.
+     * squad_ap / squad_damage tone them down as the squad. */
+    uint8_t  acus;
+    struct { char ac[20], pilot[20]; uint8_t hand, back_r, tactic, group; } acu[ACR_GEN1_CUSTOM_ACUS];
     /* `ai = "disc"`: the units play their disc's own kinds (as before
      * 2026-12-09), not our enemy AI; `unit` lines then stand still. */
     uint8_t  disc_ai;
@@ -149,16 +168,35 @@ int acr_gen1_custom_spec(const acr_gen1_custom *c, const char *base, size_t base
 void acr_gen1_custom_info(const acr_gen1_custom *c, acr_gen1_mission_info *out);
 /* Its squad into a mission row (part of _info): parts by slot, paint, spots. */
 void acr_gen1_custom_squad(const acr_gen1_custom *c, acr_gen1_mission_info *out);
+/* Its `ac_unit` line a's build (the squad card with its hand and right back weapon), by slot. */
+void acr_gen1_custom_acu_parts(const acr_gen1_custom *c, int a, uint8_t parts[ACR_GEN1_SLOT_COUNT]);
 
 /* The built-in mission files: how many, and file i read (0 if it doesn't). */
 int acr_gen1_custom_count(void);
 int acr_gen1_custom_get(int i, acr_gen1_custom *out);
-/* The built-in mission with this id ("C1"), read; 0 none. */
+/* The mission with this id ("C1", or a player mission's "U-..."), read; 0 none. */
 int acr_gen1_custom_find(const char *id, acr_gen1_custom *out);
 /* Its spec, from the built-in layout spec; 0 on failure (logged in err). */
 int acr_gen1_custom_builtin_spec(const acr_gen1_custom *c, acr_gen1_mspec *out, char *err, size_t err_size);
 
-/* Adds every built-in mission file to the list (after P4). Returns how many. */
+/* Adds every built-in mission file to the list (after P4), then the
+ * player's own (below). Returns how many. */
 int acr_gen1_custom_add_all(acr_gen1_mission_list *list);
+
+/* Player missions (2026-12-10, mission builder stage 1): mission files the
+ * player keeps in the game's MY MISSIONS folder (missions.c reads them),
+ * in the same format as the built-in ones (docs/missions/CUSTOM.md). Their
+ * own `id` is replaced by "U-" and 8 hex digits of the file's name, so two
+ * players' files never clash with ours or each other's; `id` may be left
+ * out. They are listed in the MY MISSIONS folder (info.user). */
+#define ACR_GEN1_CUSTOM_USER_MAX 96
+/* Forgets every player mission. */
+void acr_gen1_custom_user_clear(void);
+/* Adds one: `file_name` (no folder) and its text. 1 if it reads as a
+ * mission; 0 with the reason in `err` (it is not added). */
+int acr_gen1_custom_user_add(const char *file_name, const char *text, size_t len, char *err, size_t err_size);
+int acr_gen1_custom_user_count(void);
+/* The id a player mission file of this name gets ("U-1a2b3c4d"). */
+void acr_gen1_custom_user_id(const char *file_name, char out[ACR_GEN1_MISSION_ID]);
 
 #endif

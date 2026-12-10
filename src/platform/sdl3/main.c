@@ -3590,6 +3590,12 @@ int main(int argc, char **argv) {
          * no drop ship is drawn (there is no model for one). */               \
         {                                                                                 \
             int32_t at_[4];                                                               \
+            if (g_rogue_fight == 3 && missions_custom() && g_stage_on) {                  \
+                /* the map's own out-of-area boxes, or the file's perimeter */         \
+                SDL_memcpy(g_stage.collision.bound, g_stage.own_bound, sizeof g_stage.collision.bound); \
+                g_stage.collision.bounds = g_stage.own_bounds;                            \
+                missions_perimeter_apply(&g_stage.collision);                             \
+            }                                                                             \
             if (g_rogue_fight == 3 && missions_custom() && missions_start_at(at_))        \
                 spot_spawn(P, def, &(acr_gen1_mission_spot){ at_[0], at_[1], at_[2], (uint16_t)at_[3] }); \
             if (g_rogue_fight == 3 && missions_custom() && missions_drop_intro() && !SDL_getenv("ACR_PLAYER_AT")) { \

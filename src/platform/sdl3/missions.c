@@ -7,6 +7,10 @@
 #include <string.h>
 
 #include "../../gen1/acr_gen1_mission.h"
+#include "../../gen1/acr_gen1_custom.h"
+#include "../../gen1/acr_gen1_stage.h"
+#include "pref_path.h"
+#include "acr_kitbash.h"
 #include "../../gen1/acr_gen1_arena.h"
 #include "../../model/acr_png.h"
 #include "../../render/acr_render.h"
@@ -23,9 +27,9 @@
 enum { MS_LIST, MS_BRIEF, MS_ASK, MS_REPORT, MS_FOLDERS, MS_ENDING };
 
 /* The list's folders, one per game the missions come from (2026-11-29). */
-enum { MF_AC1, MF_PP, MF_MOA, MF_ACR, MF_COUNT };
+enum { MF_AC1, MF_PP, MF_MOA, MF_ACR, MF_USER, MF_COUNT };
 static const char *const k_folder_name[MF_COUNT] = {
-    "ARMORED CORE", "PROJECT PHANTASMA", "MASTER OF ARENA", "ARMORED CORE [R]",
+    "ARMORED CORE", "PROJECT PHANTASMA", "MASTER OF ARENA", "ARMORED CORE [R]", "MY MISSIONS",
 };
 
 #define LIST_ROWS 14
@@ -112,6 +116,7 @@ int missions_take_home_open(void) { const int h = g_home_open; g_home_open = 0; 
 
 /* Which folder a mission belongs to, by its id. */
 static int folder_of(const acr_gen1_mission_info *m) {
+    if (m->user) return MF_USER;   /* the player's mission files (load_user_missions) */
     if (m->own) return MF_ACR;
     if (!SDL_strncmp(m->id, "PP-", 3)) return MF_PP;
     if (!SDL_strncmp(m->id, "MOA-", 4)) return MF_MOA;
@@ -330,6 +335,76 @@ int missions_arena_done(int moa_rank, int first_win) {
 
 /* ---- setup ---- */
 
+/* The player's own mission files (2026-12-10, mission builder stage 1;
+ * docs/missions/MY-MISSIONS.md): every .toml file in the "missions" folder
+ * of the game's folder (acr_pref_path), made if missing. They are listed in
+ * the MY MISSIONS folder; a file that doesn't read is left out, with the
+ * reason in the log. */
+static int name_order(const void *a, const void *b) {
+    return SDL_strcasecmp(*(const char *const *)a, *(const char *const *)b);
+}
+/* 1 when a line of the file starts with kit_ (its own map). */
+static int has_kit_line(const char *t) {
+    for (const char *p = t; p && *p; ) {
+        while (*p == ' ' || *p == '\t') ++p;
+        if (!SDL_strncmp(p, "kit_", 4)) return 1;
+        p = SDL_strchr(p, '\n');
+        if (p) ++p;
+    }
+    return 0;
+}
+static char g_user_dir[1100];   /* that folder, shown on the folder screen */
+static void load_user_missions(const char *import_dir) {
+    acr_gen1_custom_user_clear();
+    char *base = acr_pref_path();
+    if (!base) return;
+    char *dir = g_user_dir;
+    SDL_snprintf(g_user_dir, sizeof g_user_dir, "%smissions", base);
+    SDL_free(base);
+    SDL_CreateDirectory(dir);
+    int n = 0;
+    char **names = SDL_GlobDirectory(dir, "*.toml", SDL_GLOB_CASEINSENSITIVE, &n);
+    if (!names) return;
+    SDL_qsort(names, (size_t)n, sizeof *names, name_order);
+    int ok = 0, slot = ACR_KITBASH_PLAYER_FIRST;
+    char stages[1200];
+    SDL_snprintf(stages, sizeof stages, "%s/stages", import_dir);
+    for (int i = 0; i < n; ++i) {
+        char path[1400], err[200];
+        SDL_snprintf(path, sizeof path, "%s/%s", g_user_dir, names[i]);
+        size_t len = 0;
+        char *t = SDL_LoadFile(path, &len);
+        if (!t) continue;
+        if (len > 256 * 1024) { SDL_Log("missions: %s: too big for a mission file", names[i]); SDL_free(t); continue; }
+        /* Its own map (kit_ lines, docs/missions/BUILDER.md): built from this
+         * import's disc maps into the next player map stage, and the file
+         * flown there (its map line put last, so it wins). Without the
+         * source discs the map isn't built and the mission shows greyed. */
+        char *use = t;
+        size_t use_len = len;
+        if (has_kit_line(t)) {
+            {
+                if (slot >= ACR_KITBASH_BUILDER_ID) { SDL_Log("missions: %s left out: too many missions with their own map", names[i]); SDL_free(t); continue; }
+                const int got = acr_kitbash_player_build(t, len, slot, stages, err, sizeof err);
+                if (got == 0) { SDL_Log("missions: %s left out: its map: %s", names[i], err); SDL_free(t); continue; }
+                if (got == 1) SDL_Log("missions: %s: its map built as stage %d", names[i], slot);
+                if (got == -1) SDL_Log("missions: %s: its map needs a disc this import lacks", names[i]);
+                use = SDL_malloc(len + 32);
+                if (!use) { SDL_free(t); continue; }
+                SDL_memcpy(use, t, len);
+                use_len = len + (size_t)SDL_snprintf(use + len, 32, "\nmap = %d\n", slot);
+                ++slot;
+            }
+        }
+        if (acr_gen1_custom_user_add(names[i], use, use_len, err, sizeof err)) ++ok;
+        else SDL_Log("missions: %s left out: %s", names[i], err);
+        if (use != t) SDL_free(use);
+        SDL_free(t);
+    }
+    SDL_free(names);
+    if (n) SDL_Log("missions: %d of %d player mission files in %s", ok, n, dir);
+}
+
 void missions_init(const char *import_dir, acr_gen1_hangar *hangar, const acr_gen1_catalog *cat) {
     SDL_strlcpy(M.import_dir, import_dir, sizeof M.import_dir);
     M.h = hangar;
@@ -337,6 +412,7 @@ void missions_init(const char *import_dir, acr_gen1_hangar *hangar, const acr_ge
     char path[1300];
     SDL_snprintf(path, sizeof path, "%s/missions/missions.toml", import_dir);
     char *t = SDL_LoadFile(path, NULL);
+    load_user_missions(import_dir);
     M.moa = acr_gen1_missions_build(&M.list, t);
     SDL_free(t);
     /* Project Phantasma's missions (2026-11-27), after MoA's. */
@@ -537,6 +613,22 @@ int missions_drop_intro(void) { return M.fly.drop_intro; }
 int missions_start_at(int32_t at[4]) {
     if (!M.fly.start_on) return 0;
     for (int i = 0; i < 4; ++i) at[i] = M.fly.start_at[i];
+    return 1;
+}
+
+int missions_perimeter_apply(struct acr_gen1_stage *s) {
+    const acr_gen1_mission_info *m = &M.fly;
+    if (!m->custom || !m->perims || !s) return 0;
+    s->bounds = 0;
+    for (int k = 0; k < m->perims && s->bounds + 3 <= ACR_GEN1_STAGE_BOUNDS; ++k) {
+        const int32_t *q = m->perim[k];
+        acr_gen1_stage_bound *b = &s->bound[s->bounds];
+        b[0] = (acr_gen1_stage_bound){ { -32000, q[4], -32000 }, { 32000, q[5], 32000 }, 0 };
+        b[1] = (acr_gen1_stage_bound){ { q[0], q[4], q[1] }, { q[2], q[5], q[3] }, 1 };
+        b[2] = (acr_gen1_stage_bound){ { q[0] - 1500, q[4], q[1] - 1500 }, { q[2] + 1500, q[5], q[3] + 1500 }, 2 };
+        s->bounds = (uint8_t)(s->bounds + 3);
+    }
+    SDL_Log("mission %s: its own perimeter, %d box(es)", m->id, m->perims);
     return 1;
 }
 
@@ -832,6 +924,15 @@ static void draw_folders(float hud_w) {
         SDL_snprintf(c, sizeof c, "%d", n);
         text_right(x + w, y, n ? c : "-", r, g, b);
     }
+    if (M.fcur == MF_USER && g_user_dir[0]) {   /* where the player's mission files go (the end, if it is long) */
+        const float y = 78 + 22.0f * (float)MF_COUNT + 12;
+        const size_t room = (size_t)SDL_max(12.0f, w / 8.0f), len = SDL_strlen(g_user_dir);
+        char line[160];
+        if (len <= room) SDL_strlcpy(line, g_user_dir, sizeof line);
+        else SDL_snprintf(line, sizeof line, "...%s", g_user_dir + len - (room - 3));
+        acr_hud_text(x, y, "MISSION FILES GO IN THIS FOLDER:", DIM);
+        acr_hud_text(x, y + 16, line, DIM);
+    }
     hints("UP/DOWN: CHOOSE   A: OPEN   B: BACK");
 }
 
@@ -883,7 +984,8 @@ static void draw_list(float hud_w) {
     SDL_snprintf(line, sizeof line, "MISSION REPORT   SORTIES %u   SUCCESS %u (%d%%)   FAILURE %u (%d%%)",
                  g_record.sorties, g_record.successes, pct, g_record.failures, g_record.sorties ? 100 - pct : 0);
     acr_hud_text(x, ry + 10, line, WHITE);
-    if (!M.moa) acr_hud_text(x, ry + 26, "NO MASTER OF ARENA MISSIONS IN THIS IMPORT: RE-IMPORT YOUR DISC.", DIM);
+    if (M.folder == MF_USER) acr_hud_text(x, ry + 26, "PLAYER-MADE MISSIONS: MISSION FILES ARE IN YOUR MISSIONS FOLDER.", DIM);
+    else if (!M.moa) acr_hud_text(x, ry + 26, "NO MASTER OF ARENA MISSIONS IN THIS IMPORT: RE-IMPORT YOUR DISC.", DIM);
     else acr_hud_text(x, ry + 26, "MASTER OF ARENA'S 20 MISSIONS ARE FROM YOUR DISC.", DIM);
     hints("UP/DOWN: CHOOSE   A: BRIEFING   TAB / TRIANGLE: READ ANY BRIEFING   B: BACK");
 }

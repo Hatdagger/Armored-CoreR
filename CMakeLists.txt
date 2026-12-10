@@ -448,6 +448,15 @@ if(ACR_BUILD_GAME)
     set(ACR_RELAY_URL "https://acr-relay.surreal64.workers.dev" CACHE STRING "Armored-CoreR relay address")
     target_compile_definitions(armored-corer PRIVATE "ACR_RELAY_URL=\"${ACR_RELAY_URL}\"")
     if(NOT ANDROID)
+        # The ACR Mission Builder (docs/missions/BUILDER.md): a separate program
+        # next to the game that makes MY MISSIONS files from the disc import.
+        add_executable(acr-mission-builder WIN32 tools/mission_builder/main.c src/platform/sdl3/demo_stage.c
+                       src/platform/sdl3/pref_path.c)
+        target_include_directories(acr-mission-builder PRIVATE src/platform/sdl3 src/gen1)
+        target_link_libraries(acr-mission-builder PRIVATE acr_import_lib acr_gen1 acr_model acr_light acr_render_gl acr_core ${ACR_SDL_TARGET})
+        if(NOT MSVC)
+            target_link_libraries(acr-mission-builder PRIVATE m)
+        endif()
         # The ACR Ranker's launcher (docs/RANKINGS.md): starts the game with --ranker.
         add_executable(acr-ranker WIN32 tools/ranker/main.c)
         target_link_libraries(acr-ranker PRIVATE ${ACR_SDL_TARGET})

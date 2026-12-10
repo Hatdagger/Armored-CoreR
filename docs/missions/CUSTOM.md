@@ -7,6 +7,9 @@ placement"). Plan and the first five concepts: https://claude.ai/artifact/65oXLX
 
 They are listed in MAIN MENU > MISSIONS > **ARMORED CORE [R]**, after P4 Qualifier. Each flies like a disc mission:
 your garage AC alone on the mission map, then the usual income and expense report.
+Players can keep their own mission files in the game folder too (MISSIONS > MY MISSIONS): see
+[MY-MISSIONS.md](MY-MISSIONS.md). Since 2026-12-10 any mission file can also say `perimeter = [x0, z0, x1, z1, top,
+bottom]` (up to 5; [BUILDER.md](BUILDER.md)).
 
 | Id | Mission | Requester | Map | Win | Clock |
 |---|---|---|---|---|---|
@@ -40,6 +43,7 @@ your garage AC alone on the mission map, then the usual income and expense repor
 | C31 | Bastion Siege | Murakumo Millennium | 174 (our Twin Bastions: two moated forts) | destroy all: in each fort 3 MTs of map 16 and an AC-bodied unit on the keep's top | 8:00 |
 | C32 | Citadel Storm | Chrome | 175 (our Moat Citadel: the moat fortress with four corner bastions) | destroy all: 4 AC-bodied units of map 16 on the bastions' tops, 4 MTs inside the walls | 8:00 |
 | C33 | Arcade Ambush | Murakumo Millennium | 176 (our Long Arcade: one covered street up, across and down) | destroy all: 11 short MTs of map 0 all along the street | 8:00 |
+| C34 | Squad Rematch | Murakumo Millennium | 4 (Recover Meteorite's basin, no crater) | destroy all: C2's three ACs (M45 / TAURUA, Seven Sisters / MATARII, Red Star F / FETUURA, same card, paint and weapons) as AC units in one group: M45 leads at mid range (BALANCED), Seven Sisters rushes in (RUSH), Red Star F covers from behind M45 (COVER); `squad_ap` / `squad_damage` 50 as C2. The owner's "2nd encounter" to compare with C2 | 8:00 |
 
 Every mission has an 8:00 clock (owner, 2026-12-08: "Let's start all the missions with 8 minutes time"; until then
 C1 4:00, C2 none, C3-C12 3:00 to 5:00).
@@ -110,6 +114,25 @@ runner and unit behaviours as the disc missions (`RUNNER.md`). Code: `src/gen1/a
   `enemy_damage` / `enemy_impact` don't apply to them; `squad_ap = 50` / `squad_damage = 50` set their AP and
   their weapons' attack as a percent of their builds' (default 100). You take half damage, as in every mission;
   the squad take your hits whole (until 2026-12-07 the mission half damage halved them too).
+- **AC units** (2026-12-10): `ac_unit = ["AC", "PILOT", hand, back_right, x, y, z, facing, "TACTIC", group]` is one
+  AC of the squad card's build (`squad_card` / `squad_paint`, as `squad`, with that hand and right back weapon) played
+  as a **unit**, not a fighter: lighter (no energy gauge, weight, lock build-up or part-exact moves), so a mission can
+  have up to 10 (they share the 14 places with `add` / `unit`: placement 50 + its place among those lines, so
+  `allies`, `later`, `wave` and `targets` can name it), alone or in split screen co-op. It is drawn with the build's
+  own model in the card's paint, playing the AC animations of what it does (stand, walk, ground boost each way, in
+  the air). From the build (`demo_units.c join_acu_lines`): its AP (made a unit's: the build's AP x 96 / its shell
+  factor, so your shots take it down about as fast as the same AC as a fighter; x `squad_ap` %), walking pace and
+  ground boost top speed, the hand weapon as an energy gun, machine gun or gun, the right back weapon as missile
+  pairs or a cannon, attack and impact the parts' x `squad_damage` %. It always faces its target, walks or ground
+  boosts to the spot its tactic picks (every 16-31 ticks), dodges with short sideways boosts and hops over walls.
+  TACTIC: **BALANCED** keeps 1,800-4,500 off and circles; **RUSH** closes to 500-1,600 and dodges often;
+  **SNIPER** keeps 4,500-8,000 and hardly moves; **FLANK** works round to its target's side (in a group each
+  flanker takes the other side from the one before: a pair closes in as a pincer); **COVER** keeps behind its
+  group's leader, 3,500-6,500 off the target. `group` 1-9 (0 none): members fight their leader's target (the first
+  of the group still standing picks). Numbers in `acr_gen1_battle.c` "AC units" (`k_acu_band`), made up. Owner,
+  2026-12-10: "If we can have a convincing enough AC-body enemy, it might be good enough" and "I want missions where
+  I can fight several AC groups or pairs with their own strategies". Their shots are drawn as unit shots, not the
+  parts' own looks; no boost flames yet.
 - `intro = "squad"` (needs a squad): before you get the controls, a 9.4 s intro of its own (none of the arena's
   shots, no READY swing, no READY / GO): from black onto the squad already ground boosting in formation (camera
   alongside; the mission's name), a low camera planted beside their path as they boost past (ENEMY SQUAD plate with
@@ -200,7 +223,7 @@ Which placements a map has: the disc mission's spec in `data/missions/moa/moa-mN
 - Missions are listed by their number (C2 before C10).
 
 Not yet (later steps of the plan): enemy ACs
-from arena Ravens (AI Battle cards: see `squad`), more than three enemy ACs, waves after a count or a time, a "reach this spot" win, radio lines of our
+from arena Ravens (AI Battle cards: see `squad`; more than three as AC units: `ac_unit`), waves after a count or a time, a "reach this spot" win, radio lines of our
 own, and the Alternate / Altered variants (owner: Standard only first, 2026-12-07).
 
 ## Testing aids
