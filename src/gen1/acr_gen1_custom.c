@@ -718,6 +718,67 @@ int acr_gen1_custom_user_add(const char *file_name, const char *text, size_t len
 
 int acr_gen1_custom_user_count(void) { return g_users; }
 
+/* ---- sharing by code (docs/missions/SHARING.md) ---- */
+
+static uint32_t name_hash(const char *file_name) {
+    uint32_t h = 2166136261u;
+    for (const char *p = file_name; p && *p; ++p) {
+        const unsigned char ch = (unsigned char)*p;
+        h = (h ^ (ch >= 'A' && ch <= 'Z' ? ch + 32u : ch)) * 16777619u;
+    }
+    return h;
+}
+
+size_t acr_gen1_custom_share_write(const char *player, const char *file_name, const char *text, size_t len,
+                                   char *out, size_t cap) {
+    if (!player || strlen(player) != 16 || !out || !cap) return 0;
+    for (int i = 0; i < 16; ++i) {
+        const char c = player[i];
+        if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F'))) return 0;
+    }
+    while (len && text[len - 1] == 0) --len;
+    const int n = snprintf(out, cap, "ACRMISSION 1\nplayer = \"%s\"\nfile = \"%08x\"\n%%%%\n", player, (unsigned)name_hash(file_name));
+    if (n < 0 || (size_t)n + len + 2 > cap || (size_t)n + len + 1 > ACR_GEN1_CUSTOM_SHARE_MAX) { out[0] = 0; return 0; }
+    for (size_t i = 0; i < len; ++i) {
+        const unsigned char c = (unsigned char)text[i];
+        out[n + i] = (char)c;
+        if (c < 32 && c != '\n' && c != '\r' && c != '\t') { out[0] = 0; return 0; }   /* the relay refuses those */
+    }
+    size_t t = (size_t)n + len;
+    if (!len || out[t - 1] != '\n') out[t++] = '\n';
+    out[t] = 0;
+    return t;
+}
+
+const char *acr_gen1_custom_share_file(const char *body, size_t body_len, size_t *len) {
+    if (len) *len = 0;
+    if (!body || body_len < 16 || strncmp(body, "ACRMISSION 1", 12) || (body[12] != '\n' && body[12] != '\r')) return NULL;
+    for (size_t i = 12; i + 3 < body_len; ++i) {
+        if (body[i] != '\n' || body[i + 1] != '%' || body[i + 2] != '%') continue;
+        size_t k = i + 3;
+        if (k < body_len && body[k] == '\r') ++k;
+        if (k >= body_len || body[k] != '\n') continue;
+        if (len) *len = body_len - (k + 1);
+        return body + k + 1;
+    }
+    return NULL;
+}
+
+int acr_gen1_custom_user_check(const char *text, size_t len, char *err, size_t err_size) {
+    if (err && err_size) err[0] = 0;
+    while (len && text[len - 1] == 0) --len;
+    static const char line[] = "\nid = \"U-00000000\"\n";
+    char *t = malloc(len + sizeof line);
+    if (!t) { say_err(err, err_size, "out of memory", "the mission"); return 0; }
+    memcpy(t, text, len);
+    memcpy(t + len, line, sizeof line);
+    acr_gen1_custom *c = malloc(sizeof *c);
+    const int ok = c && acr_gen1_custom_parse(t, len + sizeof line - 1, c, err, err_size);
+    free(c);
+    free(t);
+    return ok;
+}
+
 static int user_get(int i, acr_gen1_custom *out) {
     return i >= 0 && i < g_users && acr_gen1_custom_parse(g_user[i].text, g_user[i].len, out, NULL, 0);
 }

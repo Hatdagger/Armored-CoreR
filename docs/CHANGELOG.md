@@ -43,6 +43,27 @@ changed: its ground is a coarse base plus detail faces laid on it; looked at hea
 - Twitch: remove the blend block after `acr_pose_play_smooth` in `demo_units.c draw_object`.
 - Missions: restore the files from git (`git checkout <before> -- data/missions/acr`).
 
+## 2026-12-10: Sharing missions by code (mission builder stage 4)
+
+**Why.** Owner: missions made in the builder should be shareable and playable on any platform.
+
+**Now.**
+- Relay (`relay/worker.js`): `POST /v1/missions`, `GET /v1/missions/<code>`, `POST /v1/missions/<code>/report`.
+  Missions are builds-table rows of kind `mission` (32 KB max), with the builds' limits, bans and word filter; never in
+  the Community Arena and never served as builds. The owner's page marks them MISSION.
+- Builder: SHARE button (saves, uploads, shows and copies the code; the same file keeps its code). Links `net_relay.c`.
+- Game: MY MISSIONS opens even when empty; X / Square there opens a code keyboard (letters, keyboard typing, paste),
+  fetches the mission, saves it as `shared-<CODE>.toml` and re-reads the list (`missions.c build_list`).
+- `acr_gen1_custom_share_write` / `_share_file` / `acr_gen1_custom_user_check`. Docs: `docs/missions/SHARING.md`.
+
+**Checked.** `node relay/test.mjs` (175 checks, new mission section), `test_gen1_missions` (`test_share`). Headless
+against the local relay: the builder shared a mission and got the same code on a second share; the game, driven by
+`ACR_KEYS` through the code keyboard, fetched a shared mission, saved it and listed it ("GOT SQUAD REMATCH").
+Not checked: a real Windows PC or Android device, the live relay (it deploys on merge).
+
+**Way back.** `git revert -m 1 <this PR's merge commit>`. The relay redeploys without the missions routes (stored
+missions stay in its database, unserved); `shared-*.toml` files players fetched stay in MY MISSIONS and keep working.
+
 ## 2026-12-10: Mission builder: your own maps from pieces of disc maps, and drawn perimeters (stage 3)
 
 **Why.** Owner: "Can we split the original maps into tiles and make it so we can copy and paste sections of maps

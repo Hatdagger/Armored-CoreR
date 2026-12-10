@@ -199,4 +199,25 @@ int acr_gen1_custom_user_count(void);
 /* The id a player mission file of this name gets ("U-1a2b3c4d"). */
 void acr_gen1_custom_user_id(const char *file_name, char out[ACR_GEN1_MISSION_ID]);
 
+/* Sharing a player mission by code (mission builder stage 4,
+ * docs/missions/SHARING.md). What the relay keeps (POST /v1/missions):
+ *   ACRMISSION 1
+ *   player = "<16 hex>"      the sharer's own id (the relay keeps only a hash)
+ *   file = "<8 hex>"         a hash of the file's name: the same file shared
+ *   %%                       again keeps its code
+ *   <the mission file as it is>
+ * The file carries names, positions and map recipes only, never disc data.
+ * Writes that into out (a NUL-terminated text); its length, 0 if it doesn't
+ * fit or the player id isn't 16 hex digits. */
+#define ACR_GEN1_CUSTOM_SHARE_MAX 32768   /* the relay's limit (relay/worker.js MAX_MISSION) */
+size_t acr_gen1_custom_share_write(const char *player, const char *file_name, const char *text, size_t len,
+                                   char *out, size_t cap);
+/* The mission file in a shared mission as the relay sends it back (the
+ * header checked and skipped), NULL if it isn't one; *len its length. */
+const char *acr_gen1_custom_share_file(const char *body, size_t body_len, size_t *len);
+/* 1 if `text` reads as a mission file the MY MISSIONS folder would take
+ * (an id is added for the check, as acr_gen1_custom_user_add does); 0 with
+ * the reason in err. */
+int acr_gen1_custom_user_check(const char *text, size_t len, char *err, size_t err_size);
+
 #endif

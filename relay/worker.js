@@ -11,6 +11,8 @@
  *  2. SHARED BUILDS. A garage build uploaded as a small text file gets a
  *     short code (K7QX-M2PD) that anyone can download it with. Builds carry
  *     part numbers, colours and names only, never data from the discs.
+ *     Missions from the mission builder are shared the same way (/v1/missions):
+ *     text files of positions, names and map recipes, never data from the discs.
  *
  * No accounts. Creating a lobby gives a secret key; only its holder can keep
  * the lobby alive, read who wants to join, or close it.
@@ -54,6 +56,13 @@
  *          (older games skip every '#' line before the first entry).
  *   POST   /v1/builds/<code>/report       body: why=<short reason> -> ok=1 (one report per home per build;
  *          REPORT LIMIT different homes hide it until the owner looks)
+ *   POST   /v1/missions                   body: a shared mission (docs/missions/SHARING.md), at most 32 KB:
+ *          "ACRMISSION 1", `player = "<16 hex>"`, `file = "<hex>"` (a hash of its file name), a "%%"
+ *          line, then the mission file -> code=K7QX-M2PD. The same player and file again replaces it
+ *          and keeps its code (replaced=1). Missions are kind 'mission' in the builds table: never in
+ *          the Community Arena, never served as a build. The word filter and bans apply as for builds.
+ *   GET    /v1/missions/<code>            -> the shared mission as uploaded (404 if unknown or taken down)
+ *   POST   /v1/missions/<code>/report     body: why=<short reason> -> ok=1 (as a build's report)
  *   POST   /v1/arena                      body: a Community Arena entry (AI pilot training, docs/AI-PILOT.md):
  *          "ACRARENA 1", the player id, the formats, the fight count, the picked profile lines, the
  *          trained pilot ([pilot]) and the build (ACRBUILD) -> code=K7QX-M2PD (replaced=1 for a new one
@@ -82,7 +91,8 @@ const JOIN_ALIVE_MS = 60 * 1000;
 const MAX_LIST = 50;
 const MAX_LOBBIES_PER_IP = 3;          // a PC can't flood the list
 const MAX_BUILD = 4096;
-const MAX_ARENA_ENTRY = 8192;                   // build + pilot (about 2 KB in practice)
+const MAX_ARENA_ENTRY = 8192;
+const MAX_MISSION = 32768;                      // a shared mission: its file (kit_ lines, units, briefing), no disc data                   // build + pilot (about 2 KB in practice)
 const ARENA_MIN_FIGHTS = 10;
 const ARENA_STAGES = 32;                        // an entry lists at most this many stages (ACR_GEN1_ARENA_STAGES)                    // AI pilot training: a pilot needs 10 recorded fights
 const MAX_BUILDS_PER_IP_DAY = 100;
@@ -501,7 +511,7 @@ async function communityList(db) {
   const out = [], codes = new Set();
   for (const r of rows) {
     if (!inArena(r, st, words)) continue;
-    if (r.kind === 'share') continue;   // shared since step 4 (2026-12-03): importable by code, never in the arena
+    if (r.kind === 'share' || r.kind === 'mission') continue;   // shared since step 4 (2026-12-03): importable by code, never in the arena
     if (r.kind !== 'arena' && r.player_hash && entered.has(r.player_hash)) continue;   // the player's AI pilot entry stands for them
     out.push('code=' + r.code + '\n' + stripPlayer(r.body).replace(/\n*$/, '\n'));
     codes.add(r.code);
@@ -586,8 +596,8 @@ function adminRow(r, st, words, reports, banned, entered) {
   else if (st.approval && !r.approved && r.created >= st.approval_since) status = 'waiting';
   const fm = /^\s*fights\s*=\s*(\d+)/m.exec(r.body);
   return {
-    kind: r.kind === 'arena' ? 'arena' : 'share', fights: r.kind === 'arena' && fm ? Number(fm[1]) : 0,
-    code: r.code, ac: names.ac_name || '', pilot: names.pilot_name || '', emblem: names.emblem || '',
+    kind: r.kind === 'arena' ? 'arena' : r.kind === 'mission' ? 'mission' : 'share', fights: r.kind === 'arena' && fm ? Number(fm[1]) : 0,
+    code: r.code, ac: names.ac_name || (r.kind === 'mission' ? names.name || 'MISSION' : ''), pilot: names.pilot_name || '', emblem: names.emblem || '',
     parts: pm ? pm[1].trim() : '', created: r.created, fetched: r.fetched, hidden: r.hidden ? 1 : 0, why: r.why || '',
     approved: r.approved ? 1 : 0, reports: reports || 0, filtered: hit ? hit.word : '', banned: banned ? 1 : 0, status,
     renamed: (() => { try { const x = r.renamed ? JSON.parse(r.renamed) : null; return x ? { was_ac: x.was_ac, was_pilot: x.was_pilot } : null; } catch (e) { return null; } })(),
@@ -875,6 +885,66 @@ async function handle(request, env) {
     return fail(500, 'relay error');
   }
 
+  // ---- shared missions (the mission builder, docs/missions/SHARING.md) ----
+  if (p[1] === 'missions') {
+    if (p.length === 2 && request.method === 'POST') {
+      const body = (await request.text()).replace(/\r\n/g, '\n');
+      if (!body.length || body.length > MAX_MISSION) return fail(413, 'mission too big');
+      const cut = body.indexOf('\n%%\n');
+      if (!/^ACRMISSION 1\n/.test(body) || cut < 0) return fail(400, 'not a mission');
+      const head = body.slice(0, cut), file = body.slice(cut + 4);
+      if (!/^\s*name\s*=/m.test(file)) return fail(400, 'not a mission');
+      if (/[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(body)) return fail(400, 'not a mission');
+      const pm = /^player\s*=\s*"?([0-9a-fA-F]{16})"?\s*$/m.exec(head);
+      const fm = /^file\s*=\s*"?([0-9a-fA-F]{1,16})"?\s*$/m.exec(head);
+      if (!pm || !fm) return fail(400, 'not a mission');
+      const n = await db.prepare('SELECT COUNT(*) AS n FROM builds WHERE ip = ? AND created > ?').bind(ip, now - 24 * 3600 * 1000).first();
+      if (n && n.n >= MAX_BUILDS_PER_IP_DAY) return fail(429, 'too many uploads today');
+      await db.prepare('DELETE FROM builds WHERE fetched < ?').bind(now - BUILD_KEEP_MS).run();
+      const playerHash = await sha256(pm[1].toLowerCase());
+      const fileId = 'm:' + fm[1].toLowerCase();   // (never a build's number)
+      if (await isBanned(db, playerHash, ip, now)) return fail(403, 'uploads blocked');
+      const st = await getSettings(db);
+      if (filterHit(file, parseWords(st.words))) return fail(403, 'name not allowed');
+      const old = await db.prepare("SELECT code FROM builds WHERE player_hash = ? AND build_id = ? AND kind = 'mission'").bind(playerHash, fileId).first();
+      if (old) {
+        // (one the owner took down stays down)
+        await db.prepare('UPDATE builds SET body = ?, ip = ?, created = ?, fetched = ?, approved = 0 WHERE code = ?')
+          .bind(body, ip, now, now, old.code).run();
+        return text('code=' + old.code + '\nreplaced=1\n');
+      }
+      for (let tries = 0; tries < 5; tries++) {
+        const code = randomCode();
+        if (await db.prepare('SELECT 1 AS x FROM builds WHERE code = ?').bind(code).first()) continue;
+        await db.prepare("INSERT INTO builds (code, body, ip, created, fetched, player_hash, build_id, kind) VALUES (?,?,?,?,?,?,?,'mission')")
+          .bind(code, body, ip, now, now, playerHash, fileId).run();
+        return text('code=' + code + '\n');
+      }
+      return fail(500, 'relay error');
+    }
+    if (p.length === 3 && request.method === 'GET') {
+      const code = normaliseCode(p[2]);
+      if (!code) return fail(404, 'no such mission');
+      const row = await db.prepare('SELECT body, hidden, kind FROM builds WHERE code = ?').bind(code).first();
+      if (!row || row.kind !== 'mission') return fail(404, 'no such mission');
+      const cut = row.body.indexOf('\n%%\n');
+      if (row.hidden || filterHit(row.body.slice(cut + 4), parseWords((await getSettings(db)).words))) return fail(404, 'removed');
+      await db.prepare('UPDATE builds SET fetched = ? WHERE code = ?').bind(now, code).run();
+      return text(stripPlayer(row.body.slice(0, cut)) + row.body.slice(cut));   // (the player id only from the header)
+    }
+    if (p.length === 4 && p[3] === 'report' && request.method === 'POST') {
+      const code = normaliseCode(p[2]);
+      const row = code && await db.prepare('SELECT kind FROM builds WHERE code = ?').bind(code).first();
+      if (!row || row.kind !== 'mission') return fail(404, 'no such mission');
+      const f = parseLines(await request.text());
+      const r = await reportBuild(db, code, ip, f.why, now);
+      if (r === 'gone') return fail(404, 'no such mission');
+      if (r === 'busy') return fail(429, 'too many reports today');
+      return text('ok=1\n');
+    }
+    return fail(404, 'not found');
+  }
+
   // ---- shared builds ----
   if (p[1] === 'builds') {
     if (p.length === 2 && request.method === 'POST') {
@@ -924,7 +994,7 @@ async function handle(request, env) {
       if (!code) return fail(404, 'no such build');
       const row = await db.prepare('SELECT body, hidden, kind FROM builds WHERE code = ?').bind(code).first();
       if (!row) return fail(404, 'no such build');
-      if (row.kind === 'arena') return fail(404, 'no such build');   // AI pilot entries have no share code
+      if (row.kind === 'arena' || row.kind === 'mission') return fail(404, 'no such build');   // AI pilot entries have no share code; missions use /v1/missions
       if (row.hidden || filterHit(row.body, parseWords((await getSettings(db)).words))) return fail(404, 'removed');
       await db.prepare('UPDATE builds SET fetched = ? WHERE code = ?').bind(now, code).run();
       return text(row.body);
@@ -1041,6 +1111,7 @@ function card(b){
   var st=STATUS[b.status]||["?",""];
   var meta=el("div",{cls:"meta"},[el("span",{},["Code ",el("b",{text:b.code})]),el("span",{text:"Uploaded "+ago(b.created)}),
     b.kind==="arena"?el("span",{text:"AI PILOT ("+b.fights+" fights)"}):null,
+    b.kind==="mission"?el("span",{text:"MISSION"}):null,
     b.emblem?el("span",{text:"Emblem "+b.emblem}):null,
     b.reports?el("span",{cls:"warn",text:b.reports+" report"+(b.reports>1?"s":"")}):null,
     b.hidden?el("span",{text:"Taken down "+(WHY[b.why]||"")}):null,
