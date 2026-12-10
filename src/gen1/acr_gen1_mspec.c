@@ -356,6 +356,21 @@ static int cond_key(reader *r, int k) {
         if (p >= 0 && p < ACR_GEN1_POINTS) r->s->usable[p >> 5] |= 1u << (p & 31);
         return id;
     }
+    if (tok_is(r, k, "player_near")) {
+        id = new_cond(r, ACR_MSC_PLAYER_NEAR);
+        r->s->cond[id].a = (int32_t)tok_int(r, get(r, v, "x"), 0);
+        r->s->cond[id].b = (int32_t)tok_int(r, get(r, v, "z"), 0);
+        r->s->cond[id].c = (int32_t)tok_int(r, get(r, v, "r"), 0);
+        return id;
+    }
+    if (tok_is(r, k, "player_in_area")) {
+        id = new_cond(r, ACR_MSC_PLAYER_IN_AREA);
+        r->s->cond[id].a = (int32_t)tok_int(r, get(r, v, "x0"), 0);
+        r->s->cond[id].b = (int32_t)tok_int(r, get(r, v, "z0"), 0);
+        r->s->cond[id].c = (int32_t)tok_int(r, get(r, v, "x1"), 0);
+        r->s->cond[id].d = (int32_t)tok_int(r, get(r, v, "z1"), 0);
+        return id;
+    }
     if (tok_is(r, k, "player_in_box") || tok_is(r, k, "point_gone")) {
         const int box = tok_is(r, k, "player_in_box");
         id = new_cond(r, box ? ACR_MSC_PLAYER_IN_BOX : ACR_MSC_POINT_GONE);
@@ -1095,6 +1110,17 @@ static int cond(acr_gen1_battle *b, int ci) {
         int32_t p[3];
         return player_at(b, p) && p[1] > c->a;
     }
+    case ACR_MSC_PLAYER_NEAR: {
+        int32_t p[3];
+        if (!player_at(b, p)) return 0;
+        const int64_t dx = p[0] - c->a, dz = p[2] - c->b;
+        return dx * dx + dz * dz <= (int64_t)c->c * c->c;
+    }
+    case ACR_MSC_PLAYER_IN_AREA: {
+        int32_t p[3];
+        if (!player_at(b, p)) return 0;
+        return p[0] >= c->a && p[0] <= c->c && p[2] >= c->b && p[2] <= c->d;
+    }
     case ACR_MSC_PLAYER_IN_BOX: {
         /* The box the init hook builds from a point: pos + signed bytes x 256 (16-bit, as the game).
          * Strictly inside: low < p < high on each axis (slt both ways: m8 0x800A235C-0x800A23C8,
@@ -1717,7 +1743,7 @@ void acr_gen1_mspec_tick(acr_gen1_battle *b) {
      * ending is asked for (M+0x10, 0x80052630). So a mission's own rule
      * wins: mission 1's sea (height past 256 is also under boxes 1 and 2)
      * ends with its COM 158, not with "Out of area". */
-    if (!m->end_ticks && !run->frozen) {
+    if (!m->end_ticks && !run->frozen && !m->own_area) {
         int32_t p[3];
         if (player_at(b, p) && (acr_gen1_mspec_area_bits(b, p) & 7) == 1) {
             say(m, ACR_GEN1_MSPEC_OUT_LINE, 0);

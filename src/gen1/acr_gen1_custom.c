@@ -195,12 +195,72 @@ int acr_gen1_custom_parse(const char *text, size_t len, acr_gen1_custom *c, char
                 }
                 else if (!strcmp(key, "add_from")) c->add_from = (int16_t)strtol(p, NULL, 10);
                 else if (!strcmp(key, "add_from2")) c->add_from2 = (int16_t)strtol(p, NULL, 10);
+                else if (!strcmp(key, "trigger")) {
+                    /* trigger = ["WHEN", a, b, c, d, "DO", list... or "text"] */
+                    if (c->trigs >= ACR_GEN1_CUSTOM_TRIGGERS) { say_err(err, err_size, "at most 8 trigger lines", c->id); return 0; }
+                    char tok[2][16] = { "", "" };
+                    int nums[2][16], nn[2] = { 0, 0 }, ns = 0;
+                    char text[ACR_GEN1_CUSTOM_SAY] = "";
+                    const char *q = p < le && *p == '[' ? p + 1 : le;
+                    while (q < le && *q != ']') {
+                        if (*q == '"') {
+                            char t[ACR_GEN1_CUSTOM_SAY];
+                            q = read_string(q, le, t, sizeof t);
+                            if (ns < 2) snprintf(tok[ns++], sizeof tok[0], "%.15s", t);
+                            else snprintf(text, sizeof text, "%s", t);
+                        } else if ((*q >= '0' && *q <= '9') || *q == '-') {
+                            char *z;
+                            const long v = strtol(q, &z, 10);
+                            if (ns >= 1 && nn[ns - 1] < 16) nums[ns - 1][nn[ns - 1]++] = (int)v;
+                            q = z;
+                        } else ++q;
+                    }
+                    static const char *const k_when[] = { "area", "time", "clear", "after", "destroyed" };
+                    static const char *const k_do[] = { "spawn", "say", "win", "fail" };
+                    int w = -1, d = -1;
+                    for (int i = 0; i < 5; ++i) if (!strcmp(tok[0], k_when[i])) w = i;
+                    for (int i = 0; i < 4; ++i) if (!strcmp(tok[1], k_do[i])) d = i;
+                    const int t = c->trigs;
+                    if (w < 0 || d < 0 || (w == ACR_GEN1_TRIG_AREA && nn[0] < 4) || (w == ACR_GEN1_TRIG_AFTER && (nn[0] < 2 || nums[0][1] < 1 || nums[0][1] > t))
+                        || (d == ACR_GEN1_TRIG_SAY && !text[0]) || (d == ACR_GEN1_TRIG_SPAWN && !nn[1])) {
+                        say_err(err, err_size, "trigger must be [\"area|time|clear|after|destroyed\", a, b, c, d, \"spawn|say|win|fail\", ...]", c->id);
+                        return 0;
+                    }
+                    c->trig[t].when = (uint8_t)w;
+                    c->trig[t].act = (uint8_t)d;
+                    for (int i = 0; i < 4; ++i) c->trig[t].v[i] = i < nn[0] ? nums[0][i] : 0;
+                    if (w == ACR_GEN1_TRIG_AREA) {   /* corners in any order */
+                        if (c->trig[t].v[0] > c->trig[t].v[2]) { const int32_t x = c->trig[t].v[0]; c->trig[t].v[0] = c->trig[t].v[2]; c->trig[t].v[2] = x; }
+                        if (c->trig[t].v[1] > c->trig[t].v[3]) { const int32_t x = c->trig[t].v[1]; c->trig[t].v[1] = c->trig[t].v[3]; c->trig[t].v[3] = x; }
+                    }
+                    c->trig[t].n = 0;
+                    for (int i = 0; i < nn[1] && c->trig[t].n < 12; ++i)
+                        if (nums[1][i] >= 4 && nums[1][i] < 64) c->trig[t].list[c->trig[t].n++] = (uint8_t)nums[1][i];
+                    snprintf(c->trig[t].say, sizeof c->trig[t].say, "%s", text);
+                    ++c->trigs;
+                }
+                else if (!strcmp(key, "perimeter")) {
+                    int v[6] = { 0, 0, 0, 0, -32000, 32000 };
+                    const int got = read_numbers(&p, le, v, 6);
+                    if (got != 4 && got != 6) { say_err(err, err_size, "perimeter must be [x0, z0, x1, z1] or [x0, z0, x1, z1, top, bottom]", c->id); return 0; }
+                    if (c->perims >= ACR_GEN1_MISSION_PERIMS) { say_err(err, err_size, "at most 5 perimeter lines", c->id); return 0; }
+                    int32_t *q = c->perim[c->perims++];
+                    q[0] = v[0] < v[2] ? v[0] : v[2]; q[2] = v[0] < v[2] ? v[2] : v[0];
+                    q[1] = v[1] < v[3] ? v[1] : v[3]; q[3] = v[1] < v[3] ? v[3] : v[1];
+                    q[4] = v[4] < v[5] ? v[4] : v[5]; q[5] = v[4] < v[5] ? v[5] : v[4];
+                }
                 else if (!strcmp(key, "start_at")) {
                     int v[4] = { 0, 0, 0, 0 };
                     if (read_numbers(&p, le, v, 4) < 3) { say_err(err, err_size, "start_at must be [x, y, z, facing]", c->id); return 0; }
                     for (int i = 0; i < 4; ++i) c->start_at[i] = v[i];
                     c->start_at[3] &= 4095;
                     c->start_on = 1;
+                }
+                else if (!strcmp(key, "capture")) {
+                    int v[3] = { 0, 0, 0 };
+                    if (read_numbers(&p, le, v, 3) < 3 || v[2] <= 0) { say_err(err, err_size, "capture must be [x, z, radius]", c->id); return 0; }
+                    for (int i = 0; i < 3; ++i) c->capture[i] = v[i];
+                    c->capture_on = 1;
                 }
                 else if (!strcmp(key, "kill_pay")) { const long v = strtol(p, NULL, 10); c->kill_pay = v < 0 ? 0 : v > 100000 ? 100000 : (int32_t)v; }
                 else if (!strcmp(key, "allies") || !strcmp(key, "defend") || !strcmp(key, "later") || !strcmp(key, "wave")) {
@@ -373,7 +433,7 @@ int acr_gen1_custom_parse(const char *text, size_t len, acr_gen1_custom *c, char
     }
     if (!c->id[0] || !c->name[0]) { say_err(err, err_size, "no id or name", NULL); return 0; }
     if (!acr_gen1_mission_own_map_ok(c->map)) {
-        say_err(err, err_size, "map must be a mission map (Master of Arena 0-19, Project Phantasma 50-66, Armored Core 101-160, our own 170-189)", c->id);
+        say_err(err, err_size, "map must be a mission map (Master of Arena 0-19, Project Phantasma 50-66, Armored Core 101-160, our own 170-209)", c->id);
         return 0;
     }
     /* Project Phantasma's maps have no disc mission ACR can play (their units'
@@ -481,13 +541,63 @@ int acr_gen1_custom_spec(const acr_gen1_custom *c, const char *base, size_t base
         o += snprintf(json + o, sizeof json - (size_t)o,
                       "]},\"once\":true,\"do\":[{\"stop_timer\":true},{\"end\":\"failed\"}]},");
     }
+    /* The file's triggers (mission builder): one event each, "t0".. */
+    for (int t = 0; t < c->trigs; ++t) {
+        const int32_t *v = c->trig[t].v;
+        o += snprintf(json + o, sizeof json - (size_t)o, "{\"id\":\"t%d\",\"when\":", t);
+        switch (c->trig[t].when) {
+        case ACR_GEN1_TRIG_AREA:
+            o += snprintf(json + o, sizeof json - (size_t)o, "{\"player_in_area\":{\"x0\":%d,\"z0\":%d,\"x1\":%d,\"z1\":%d}}",
+                          (int)v[0], (int)v[1], (int)v[2], (int)v[3]);
+            break;
+        case ACR_GEN1_TRIG_TIME:
+            o += snprintf(json + o, sizeof json - (size_t)o, "{\"ticks_after_control\":%d}", (int)(v[0] * ACR_GEN1_CUSTOM_TICKS_PER_S));
+            break;
+        case ACR_GEN1_TRIG_CLEAR:
+            o += snprintf(json + o, sizeof json - (size_t)o, "{\"all\":[{\"ticks_after_control\":44},{\"field_left_le\":0}]}");
+            break;
+        case ACR_GEN1_TRIG_AFTER:
+            o += snprintf(json + o, sizeof json - (size_t)o, "{\"ticks_after\":{\"event\":\"t%d\",\"ticks\":%d}}", (int)v[1] - 1,
+                          (int)(v[0] * ACR_GEN1_CUSTOM_TICKS_PER_S));
+            break;
+        default: {   /* destroyed */
+            o += snprintf(json + o, sizeof json - (size_t)o, "{\"destroyed\":[");
+            int first = 1;
+            for (int i = 0; i < 4; ++i)
+                if (v[i] >= 4 && v[i] < 64) { o += snprintf(json + o, sizeof json - (size_t)o, "%s%d", first ? "" : ",", (int)v[i]); first = 0; }
+            o += snprintf(json + o, sizeof json - (size_t)o, "]}");
+            break;
+        }
+        }
+        o += snprintf(json + o, sizeof json - (size_t)o, ",\"once\":true,\"do\":[");
+        switch (c->trig[t].act) {
+        case ACR_GEN1_TRIG_SPAWN:
+            o += snprintf(json + o, sizeof json - (size_t)o, "{\"spawn\":[");
+            for (int i = 0; i < c->trig[t].n; ++i) o += snprintf(json + o, sizeof json - (size_t)o, "%s%d", i ? "," : "", c->trig[t].list[i]);
+            o += snprintf(json + o, sizeof json - (size_t)o, "]}");
+            break;
+        case ACR_GEN1_TRIG_SAY:
+            o += snprintf(json + o, sizeof json - (size_t)o, "{\"message\":%d,\"box\":0}", ACR_GEN1_CUSTOM_LINE_BASE + t);
+            break;
+        case ACR_GEN1_TRIG_WIN:
+            o += snprintf(json + o, sizeof json - (size_t)o, "{\"stop_timer\":true},{\"message\":153,\"box\":200},{\"end\":\"complete\"}");
+            break;
+        default:
+            o += snprintf(json + o, sizeof json - (size_t)o, "{\"stop_timer\":true},{\"end\":\"failed\"}");
+            break;
+        }
+        o += snprintf(json + o, sizeof json - (size_t)o, "]},");
+    }
     o += snprintf(json + o, sizeof json - (size_t)o, "{\"id\":\"win\",\"when\":");
+    if (c->capture_on) o += snprintf(json + o, sizeof json - (size_t)o, "{\"all\":[{\"player_near\":{\"x\":%d,\"z\":%d,\"r\":%d}},",
+                                     (int)c->capture[0], (int)c->capture[1], (int)c->capture[2]);
     if (c->win == ACR_GEN1_CUSTOM_WIN_ALL) o += snprintf(json + o, sizeof json - (size_t)o, "{\"all_destroyed\":true}");
     else {
         o += snprintf(json + o, sizeof json - (size_t)o, "{\"destroyed\":[");
         for (int i = 0; i < c->targets; ++i) o += snprintf(json + o, sizeof json - (size_t)o, "%s%d", i ? "," : "", c->target[i]);
         o += snprintf(json + o, sizeof json - (size_t)o, "]}");
     }
+    if (c->capture_on) o += snprintf(json + o, sizeof json - (size_t)o, "]}");
     o += snprintf(json + o, sizeof json - (size_t)o,
                   ",\"once\":true,\"do\":[{\"stop_timer\":true},{\"message\":153,\"box\":200},{\"end\":\"complete\"}]}]}");
     if (o >= (int)sizeof json) { say_err(err, err_size, "too many targets", c->id); free(layout); return 0; }
@@ -561,6 +671,8 @@ void acr_gen1_custom_info(const acr_gen1_custom *c, acr_gen1_mission_info *m) {
     m->kill_pay = c->kill_pay;
     m->start_on = c->start_on;
     for (int i = 0; i < 4; ++i) m->start_at[i] = c->start_at[i];
+    m->perims = c->perims;
+    memcpy(m->perim, c->perim, sizeof m->perim);
     m->time_ms = (int32_t)((int64_t)c->time_ticks * 1000 / ACR_GEN1_CUSTOM_TICKS_PER_S);
     m->pages = c->pages;
     for (int k = 0; k < c->pages; ++k) memcpy(m->page[k], c->page[k], sizeof m->page[k]);
@@ -647,7 +759,127 @@ int acr_gen1_custom_get(int i, acr_gen1_custom *out) {
     return t && acr_gen1_custom_parse(t, len, out, NULL, 0);
 }
 
+/* ---- the player's own (MY MISSIONS) ---- */
+
+static struct { char *text; size_t len; } g_user[ACR_GEN1_CUSTOM_USER_MAX];
+static int g_users;
+
+void acr_gen1_custom_user_clear(void) {
+    for (int i = 0; i < g_users; ++i) free(g_user[i].text);
+    memset(g_user, 0, sizeof g_user);
+    g_users = 0;
+}
+
+void acr_gen1_custom_user_id(const char *file_name, char out[ACR_GEN1_MISSION_ID]) {
+    uint32_t h = 2166136261u;   /* FNV-1a of the name, letters folded to lower case */
+    for (const char *p = file_name; p && *p; ++p) {
+        const unsigned char ch = (unsigned char)*p;
+        h = (h ^ (ch >= 'A' && ch <= 'Z' ? ch + 32u : ch)) * 16777619u;
+    }
+    snprintf(out, ACR_GEN1_MISSION_ID, "U-%08x", (unsigned)h);
+}
+
+int acr_gen1_custom_user_add(const char *file_name, const char *text, size_t len, char *err, size_t err_size) {
+    if (err && err_size) err[0] = 0;
+    if (g_users >= ACR_GEN1_CUSTOM_USER_MAX) { say_err(err, err_size, "too many player missions", file_name); return 0; }
+    while (len && text[len - 1] == 0) --len;
+    char id[ACR_GEN1_MISSION_ID];
+    acr_gen1_custom_user_id(file_name, id);
+    for (int i = 0; i < g_users; ++i) {
+        acr_gen1_custom o;
+        if (acr_gen1_custom_parse(g_user[i].text, g_user[i].len, &o, NULL, 0) && !strcmp(o.id, id)) {
+            say_err(err, err_size, "a mission file of the same name is already in", file_name);
+            return 0;
+        }
+    }
+    /* The file's text with its id line added at the end (the last id wins). */
+    char line[48];
+    const int n = snprintf(line, sizeof line, "\nid = \"%s\"\n", id);
+    char *t = malloc(len + (size_t)n + 1);
+    if (!t) { say_err(err, err_size, "out of memory", file_name); return 0; }
+    memcpy(t, text, len);
+    memcpy(t + len, line, (size_t)n + 1);
+    acr_gen1_custom c;
+    if (!acr_gen1_custom_parse(t, len + (size_t)n, &c, err, err_size)) { free(t); return 0; }
+    g_user[g_users].text = t;
+    g_user[g_users].len = len + (size_t)n;
+    ++g_users;
+    return 1;
+}
+
+int acr_gen1_custom_user_count(void) { return g_users; }
+
+/* ---- sharing by code (docs/missions/SHARING.md) ---- */
+
+static uint32_t name_hash(const char *file_name) {
+    uint32_t h = 2166136261u;
+    for (const char *p = file_name; p && *p; ++p) {
+        const unsigned char ch = (unsigned char)*p;
+        h = (h ^ (ch >= 'A' && ch <= 'Z' ? ch + 32u : ch)) * 16777619u;
+    }
+    return h;
+}
+
+size_t acr_gen1_custom_share_write(const char *player, const char *file_name, const char *text, size_t len,
+                                   char *out, size_t cap) {
+    if (!player || strlen(player) != 16 || !out || !cap) return 0;
+    for (int i = 0; i < 16; ++i) {
+        const char c = player[i];
+        if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F'))) return 0;
+    }
+    while (len && text[len - 1] == 0) --len;
+    const int n = snprintf(out, cap, "ACRMISSION 1\nplayer = \"%s\"\nfile = \"%08x\"\n%%%%\n", player, (unsigned)name_hash(file_name));
+    if (n < 0 || (size_t)n + len + 2 > cap || (size_t)n + len + 1 > ACR_GEN1_CUSTOM_SHARE_MAX) { out[0] = 0; return 0; }
+    for (size_t i = 0; i < len; ++i) {
+        const unsigned char c = (unsigned char)text[i];
+        out[n + i] = (char)c;
+        if (c < 32 && c != '\n' && c != '\r' && c != '\t') { out[0] = 0; return 0; }   /* the relay refuses those */
+    }
+    size_t t = (size_t)n + len;
+    if (!len || out[t - 1] != '\n') out[t++] = '\n';
+    out[t] = 0;
+    return t;
+}
+
+const char *acr_gen1_custom_share_file(const char *body, size_t body_len, size_t *len) {
+    if (len) *len = 0;
+    if (!body || body_len < 16 || strncmp(body, "ACRMISSION 1", 12) || (body[12] != '\n' && body[12] != '\r')) return NULL;
+    for (size_t i = 12; i + 3 < body_len; ++i) {
+        if (body[i] != '\n' || body[i + 1] != '%' || body[i + 2] != '%') continue;
+        size_t k = i + 3;
+        if (k < body_len && body[k] == '\r') ++k;
+        if (k >= body_len || body[k] != '\n') continue;
+        if (len) *len = body_len - (k + 1);
+        return body + k + 1;
+    }
+    return NULL;
+}
+
+int acr_gen1_custom_user_check(const char *text, size_t len, char *err, size_t err_size) {
+    if (err && err_size) err[0] = 0;
+    while (len && text[len - 1] == 0) --len;
+    static const char line[] = "\nid = \"U-00000000\"\n";
+    char *t = malloc(len + sizeof line);
+    if (!t) { say_err(err, err_size, "out of memory", "the mission"); return 0; }
+    memcpy(t, text, len);
+    memcpy(t + len, line, sizeof line);
+    acr_gen1_custom *c = malloc(sizeof *c);
+    const int ok = c && acr_gen1_custom_parse(t, len + sizeof line - 1, c, err, err_size);
+    free(c);
+    free(t);
+    return ok;
+}
+
+static int user_get(int i, acr_gen1_custom *out) {
+    return i >= 0 && i < g_users && acr_gen1_custom_parse(g_user[i].text, g_user[i].len, out, NULL, 0);
+}
+
 int acr_gen1_custom_find(const char *id, acr_gen1_custom *out) {
+    if (id[0] == 'U' && id[1] == '-') {
+        for (int i = 0; i < g_users; ++i)
+            if (user_get(i, out) && !strcmp(out->id, id)) return 1;
+        return 0;
+    }
     for (int i = 0; custom_file(i) >= 0; ++i)
         if (acr_gen1_custom_get(i, out) && !strcmp(out->id, id)) return 1;
     return 0;
@@ -665,6 +897,12 @@ int acr_gen1_custom_add_all(acr_gen1_mission_list *list) {
     for (int i = 0; custom_file(i) >= 0 && list->count < ACR_GEN1_MISSIONS_MAX; ++i)
         if (acr_gen1_custom_get(i, &c)) {
             acr_gen1_custom_info(&c, &list->m[list->count++]);
+            ++added;
+        }
+    for (int i = 0; i < g_users && list->count < ACR_GEN1_MISSIONS_MAX; ++i)
+        if (user_get(i, &c)) {
+            acr_gen1_custom_info(&c, &list->m[list->count]);
+            list->m[list->count++].user = 1;
             ++added;
         }
     return added;

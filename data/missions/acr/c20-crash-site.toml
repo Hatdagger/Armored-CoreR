@@ -1,0 +1,46 @@
+# C20 Crash Site: Armored-CoreR's own mission (docs/missions/CUSTOM.md).
+# Owner, 2026-12-08: missions on the open AC1 maps (all but 19, 21 and 47).
+# Armored Core (AC1) map 126 (Destroy Plane Computer's desert, a sunken
+# star-shaped fort in the middle with the downed plane). Master of Arena's
+# Eliminate Intruders units (map 16).
+# Owner's play-test, 2026-12-10: "Sunken Fort should be called crash site.
+# Player should start outside of it and try to capture downed ship." Was
+# Sunken Fort (guards only). Now: you start out in the sand south of the fort
+# (start_at), its guards hold the wreck (MTs round it where AC1's five stand,
+# AC-bodied units on the rim) and a second group comes out once they are
+# down; the mission is won when they are all down and you reach the wreck
+# (capture, 1,800 round the middle).
+
+id        = "C20"
+name      = "Crash Site"
+requester = "Chrome"
+map       = 126
+reward    = 32000
+time      = "8:00"
+layout    = "none"
+fence     = 25500
+start_at  = [0, 0, -19000, 0]
+intro     = "drop"
+capture   = [0, 0, 1800]
+add_from  = 16
+add = [4, 1241, 0, -23, 2182]
+add = [4, -260, 0, -1371, 2046]
+add = [4, -1353, 0, -637, 1938]
+add = [4, -619, 0, 97, 2014]
+add = [4, 703, 0, 783, 2125]
+add = [5, 6000, 0, -6000, 2048]
+add = [5, -6000, 0, -6000, 2048]
+add = [4, 5000, 0, 6000, 2048]
+add = [4, -5000, 0, 6000, 2048]
+add = [5, 0, 0, 7000, 2048]
+wave      = [57, 58, 59]
+
+enemy_damage = 50
+enemy_impact = 50
+win       = "destroy all"
+
+pages = [
+  "One of Murakumo's transports came\ndown in the old fort in the\ndesert. We want what's aboard\nbefore they get it out.",
+  "Clear @1the guards@0 round the wreck\nand on the fort's rim, and the\ngroup that comes after them. Then\n@1reach the wreck@0 to secure it.\nFinish within @1eight minutes@0.",
+  "Theater of operations: \n  Crash site\nEnemy forces:\n  MT x7\n  AC-bodied unit x3\nObjective: Clear the guards,\n  reach the wreck\nTime limit: 8:00",
+]

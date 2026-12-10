@@ -210,7 +210,109 @@ static void test_own_rules(void) {
     EXPECT(acr_gen1_battle_result(&b, 0) == 3);
 }
 
+/* Player mission files (MY MISSIONS, 2026-12-10). */
+static void test_user_missions(void) {
+    static acr_gen1_mission_list l;
+    static acr_gen1_custom c;
+    char err[200], id[ACR_GEN1_MISSION_ID], id2[ACR_GEN1_MISSION_ID];
+    const char *ok = "name = \"My Raid\"\nmap = 4\nlayout = \"MOA-04\"\nwin = \"destroy all\"\n"
+                     "unit = [\"50:3\", 100, 0, 2000, 0]\n";
+    const char *bad = "name = \"Broken\"\nmap = 4\n";
+    acr_gen1_custom_user_clear();
+    const int own = 1 + acr_gen1_custom_count();
+    EXPECT(acr_gen1_custom_user_add("raid.toml", ok, strlen(ok), err, sizeof err));   /* no id line needed */
+    EXPECT(!acr_gen1_custom_user_add("RAID.toml", ok, strlen(ok), err, sizeof err) && err[0]);   /* same name */
+    EXPECT(!acr_gen1_custom_user_add("broken.toml", bad, strlen(bad), err, sizeof err) && err[0]);
+    const char *with_id = "id = \"C1\"\nname = \"Not ours\"\nmap = 4\nlayout = \"MOA-04\"\nwin = \"destroy all\"\n";
+    EXPECT(acr_gen1_custom_user_add("c1.toml", with_id, strlen(with_id), err, sizeof err));
+    EXPECT(acr_gen1_custom_user_count() == 2);
+    acr_gen1_custom_user_id("raid.toml", id);
+    acr_gen1_custom_user_id("c1.toml", id2);
+    EXPECT(!strncmp(id, "U-", 2) && strlen(id) == 10 && strcmp(id, id2));
+    EXPECT(acr_gen1_custom_find(id, &c) && !strcmp(c.name, "My Raid") && c.map == 4);
+    EXPECT(acr_gen1_custom_find(id2, &c) && !strcmp(c.id, id2));   /* its own id "C1" is replaced */
+    EXPECT(acr_gen1_custom_find("C1", &c) && strcmp(c.name, "Not ours"));   /* ours stays ours */
+    EXPECT(acr_gen1_missions_build(&l, NULL) == 0 && l.count == own + 2);
+    EXPECT(l.m[own].user && l.m[own].custom && !strcmp(l.m[own].id, id) && l.m[own + 1].user);
+    for (int i = 0; i < own; ++i) EXPECT(!l.m[i].user);
+    /* perimeter lines (2026-12-10): corners in any order, heights optional */
+    {
+        const char *pm = "id = \"T9\"\nname = \"P\"\nmap = 4\nlayout = \"MOA-04\"\nwin = \"destroy all\"\n"
+                         "perimeter = [500, 400, -500, -400]\nperimeter = [0, 0, 100, 100, 200, -3000]\n";
+        EXPECT(acr_gen1_custom_parse(pm, strlen(pm), &c, err, sizeof err) && c.perims == 2);
+        EXPECT(c.perim[0][0] == -500 && c.perim[0][2] == 500 && c.perim[0][1] == -400 && c.perim[0][4] == -32000 && c.perim[0][5] == 32000);
+        EXPECT(c.perim[1][4] == -3000 && c.perim[1][5] == 200);
+        const char *bad_pm = "id = \"T9\"\nname = \"P\"\nmap = 4\nlayout = \"MOA-04\"\nwin = \"destroy all\"\nperimeter = [1, 2, 3]\n";
+        EXPECT(!acr_gen1_custom_parse(bad_pm, strlen(bad_pm), &c, err, sizeof err));
+    }
+    acr_gen1_custom_user_clear();
+    EXPECT(acr_gen1_custom_user_count() == 0 && !acr_gen1_custom_find(id, &c));
+    /* Room for everything: P4, ours, MoA's 20, Project Phantasma's 17 and a full MY MISSIONS. */
+    EXPECT(own + 20 + 17 + ACR_GEN1_CUSTOM_USER_MAX <= ACR_GEN1_MISSIONS_MAX);
+}
+
+/* Sharing by code (2026-12-10, mission builder stage 4): what goes to the
+ * relay and what comes back, read back to the same mission file. */
+static void test_share(void) {
+    static char buf[ACR_GEN1_CUSTOM_SHARE_MAX + 64];
+    char err[200];
+    const char *ok = "name = \"My Raid\"\nmap = 4\nlayout = \"MOA-04\"\nwin = \"destroy all\"\n"
+                     "unit = [\"50:3\", 100, 0, 2000, 0]";
+    size_t n = acr_gen1_custom_share_write("0123456789abcdef", "Raid.toml", ok, strlen(ok), buf, sizeof buf);
+    EXPECT(n > strlen(ok) && !strncmp(buf, "ACRMISSION 1\nplayer = \"0123456789abcdef\"\nfile = \"", 49));
+    EXPECT(strstr(buf, "\n%%\nname = \"My Raid\"") && buf[n - 1] == '\n' && strlen(buf) == n);
+    static char again[ACR_GEN1_CUSTOM_SHARE_MAX + 64];
+    EXPECT(acr_gen1_custom_share_write("0123456789ABCDEF", "raid.toml", ok, strlen(ok), again, sizeof again)
+           && !strcmp(strstr(buf, "file ="), strstr(again, "file =")));   /* the same file: the same hash, any case */
+    EXPECT(!acr_gen1_custom_share_write("0123", "raid.toml", ok, strlen(ok), buf, sizeof buf));   /* not a player id */
+    EXPECT(!acr_gen1_custom_share_write("0123456789abcdef", "raid.toml", "name = \"\x01\"", 10, buf, sizeof buf));
+    EXPECT(!acr_gen1_custom_share_write("0123456789abcdef", "raid.toml", ok, strlen(ok), buf, 40));   /* doesn't fit */
+    /* back from the relay (its player line left out), Windows line ends too */
+    const char *got = "ACRMISSION 1\r\nfile = \"1a2b3c4d\"\r\n%%\r\nname = \"My Raid\"\nmap = 4\n";
+    size_t len = 0;
+    const char *f = acr_gen1_custom_share_file(got, strlen(got), &len);
+    EXPECT(f && len == strlen("name = \"My Raid\"\nmap = 4\n") && !strncmp(f, "name =", 6));
+    EXPECT(!acr_gen1_custom_share_file("ACRBUILD 1\n%%\nname = \"x\"\n", 25, &len));
+    EXPECT(!acr_gen1_custom_share_file("ACRMISSION 1\nname = \"x\"\n", 25, &len));
+    EXPECT(acr_gen1_custom_user_check(ok, strlen(ok), err, sizeof err));
+    EXPECT(!acr_gen1_custom_user_check("name = \"Broken\"\nmap = 4\n", 24, err, sizeof err) && err[0]);
+}
+
+/* Trigger lines (mission builder, 2026-12-10). */
+static void test_triggers(void) {
+    static acr_gen1_custom tm;
+    char err[200];
+    const char *ok = "id = \"T1\"\nname = \"Trig\"\nmap = 4\nlayout = \"MOA-04\"\nwin = \"destroy all\"\n"
+                     "unit = [\"50:3\", 100, 0, 2000, 0]\nunit = [\"50:3\", 200, 0, 2000, 0]\nlater = [51]\n"
+                     "trigger = [\"area\", 500, 900, -500, -900, \"spawn\", 51]\n"
+                     "trigger = [\"time\", 10, 0, 0, 0, \"say\", \"Hello, Raven.\"]\n"
+                     "trigger = [\"after\", 2, 2, 0, 0, \"say\", \"Two seconds on.\"]\n"
+                     "trigger = [\"destroyed\", 50, 0, 0, 0, \"win\"]\n";
+    EXPECT(acr_gen1_custom_parse(ok, strlen(ok), &tm, err, sizeof err));
+    EXPECT(tm.trigs == 4 && tm.trig[0].when == ACR_GEN1_TRIG_AREA && tm.trig[0].act == ACR_GEN1_TRIG_SPAWN);
+    EXPECT(tm.trig[0].v[0] == -500 && tm.trig[0].v[2] == 500 && tm.trig[0].n == 1 && tm.trig[0].list[0] == 51);
+    EXPECT(tm.trig[1].when == ACR_GEN1_TRIG_TIME && !strcmp(tm.trig[1].say, "Hello, Raven."));
+    EXPECT(tm.trig[2].when == ACR_GEN1_TRIG_AFTER && tm.trig[3].act == ACR_GEN1_TRIG_WIN);
+    const char *bad[] = {
+        "trigger = [\"area\", 1, 2, 3, \"say\", \"x\"]\n",           /* area needs 4 numbers */
+        "trigger = [\"after\", 2, 1, 0, 0, \"say\", \"x\"]\n",        /* after itself */
+        "trigger = [\"time\", 5, 0, 0, 0, \"say\"]\n",                  /* no words */
+        "trigger = [\"time\", 5, 0, 0, 0, \"spawn\"]\n",                /* nothing to bring in */
+        "trigger = [\"soon\", 5, 0, 0, 0, \"win\"]\n",                  /* no such kind */
+    };
+    char text[600];
+    for (size_t i = 0; i < sizeof bad / sizeof bad[0]; ++i) {
+        snprintf(text, sizeof text, "id = \"T2\"\nname = \"Bad\"\nmap = 4\nlayout = \"MOA-04\"\nwin = \"destroy all\"\n"
+                 "unit = [\"50:3\", 100, 0, 2000, 0]\n%s", bad[i]);
+        err[0] = 0;
+        EXPECT(!acr_gen1_custom_parse(text, strlen(text), &tm, err, sizeof err) && strstr(err, "trigger"));
+    }
+}
+
 int main(void) {
+    test_triggers();
+    test_share();
+    test_user_missions();
     test_variants();
     test_own_rules();
     test_list();

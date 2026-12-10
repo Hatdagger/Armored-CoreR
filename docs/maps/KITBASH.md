@@ -84,6 +84,14 @@ carried over.
 Tools used to design them (outside the repo): `map-previews/render_map.py` in the project files draws a stage from
 above (pitch 90: `render_map.py <stage dir> out.png 900 900 180 90`); a grid of tile centres helps place `copy` boxes.
 
+## Player maps (190-209)
+
+Since 2026-12-10 a player's mission file can carry a recipe as `kit_` lines (made by the ACR Mission Builder,
+docs/missions/BUILDER.md). `acr_kitbash_player_recipe` turns them into a recipe for stage 190-208 (its version a
+hash of the lines) and `acr_kitbash_player_build` builds it when the stage's stamp differs. The game does this for
+MY MISSIONS files as it reads them (`missions.c load_user_missions`); the builder uses 209 for its preview.
+`ACR_GEN1_OWN_MAP_LAST` went from 189 to 209 so the missions accept those maps.
+
 ## Code
 
 - `tools/acr_import/acr_kitbash.{h,c}`: reads source stages, the recipe, writes the stage. `acr_kitbash_stale`,

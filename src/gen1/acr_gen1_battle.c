@@ -5727,17 +5727,22 @@ static void ours_pick_anims(acr_gen1_unit *u) {
  * on the other side of a mirrored map, or under water, stands inside the
  * ground: ours_move won't climb more than OURS_STEP_UP, so it stayed there
  * (owner, 2026-12-10, Causeway: "spawning a couple units in the ground").
- * At its start, a floor up to OURS_SPAWN_UP above its feet is where it
- * stands. Ours, not the disc's; higher than that (a bridge or a roof over
+ * At its start, a floor up to OURS_SPAWN_UP above its feet (or the first
+ * one below it) is where it stands. Ours, not the disc's; higher than that (a bridge or a roof over
  * it) is left alone. */
 #define OURS_SPAWN_UP 600
+#define OURS_SPAWN_DOWN 8000
 static void ours_spawn_on_ground(const acr_gen1_battle *b, acr_gen1_unit *u) {
     if (!b->stage) return;
     if (u->o_cls == ACR_GEN1_OURS_FLYER || u->o_cls == ACR_GEN1_OURS_HOVER || u->o_cls == ACR_GEN1_OURS_TURRET) return;
     const int32_t pos[3] = { u->x / 64, u->y / 64 - OURS_SPAWN_UP, u->z / 64 };
     int32_t fy = 0;
-    if (!acr_gen1_stage_floor_probe(b->stage, pos, ACR_GEN1_STAGE_PROBE_HALF, OURS_SPAWN_UP, ACR_GEN1_STAGE_AC_MASK, &fy)) return;
-    if (fy >= u->y / 64) return;                                /* on or above it */
+    /* And one put in the air (owner, 2026-12-10, Canal Works / Oil Rig:
+     * "enemies frozen in air and don't move", gliders placed as flyers):
+     * down on the first floor under it, up to OURS_SPAWN_DOWN below. */
+    if (!acr_gen1_stage_floor_probe(b->stage, pos, ACR_GEN1_STAGE_PROBE_HALF, OURS_SPAWN_UP + OURS_SPAWN_DOWN,
+                                    ACR_GEN1_STAGE_AC_MASK, &fy)) return;
+    if (fy == u->y / 64) return;                                /* on it */
     u->y = fy * 64;
 }
 

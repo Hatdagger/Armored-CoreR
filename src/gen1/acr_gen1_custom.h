@@ -30,6 +30,21 @@
 #define ACR_GEN1_CUSTOM_ADD_TYPE  100  /* ... of object type 100 + their own map's type */
 #define ACR_GEN1_CUSTOM_ADD_TYPE2 120  /* ... or 120 + it, borrowed from add_from2 (`add2`) */
 #define ACR_GEN1_CUSTOM_WAVES     4
+/* Triggers (2026-12-10, mission builder): `trigger = ["WHEN", a, b, c, d, "DO", ...]`
+ * WHEN: "area" (you enter the box x0, z0, x1, z1: a b c d, as start_at's axes,
+ * any height), "time" (a seconds after you get the controls), "clear" (no
+ * enemy left on the field), "after" (a seconds after trigger number b fired,
+ * 1 = the file's first trigger line; only an earlier one), "destroyed"
+ * (placements a, b, c, d, those from 4 up, are all down).
+ * DO: "spawn" then placements (held back with `later`), "say" then a
+ * "text" (a radio line of the mission's own), "win", "fail". Each fires once. */
+#define ACR_GEN1_CUSTOM_TRIGGERS  8
+#define ACR_GEN1_CUSTOM_SAY       96
+enum { ACR_GEN1_TRIG_AREA, ACR_GEN1_TRIG_TIME, ACR_GEN1_TRIG_CLEAR, ACR_GEN1_TRIG_AFTER, ACR_GEN1_TRIG_DESTROYED };
+enum { ACR_GEN1_TRIG_SPAWN, ACR_GEN1_TRIG_SAY, ACR_GEN1_TRIG_WIN, ACR_GEN1_TRIG_FAIL };
+/* A mission's own radio lines are spec lines from this number (main.c shows
+ * them from the mission file: missions_own_line). */
+#define ACR_GEN1_CUSTOM_LINE_BASE 1000
 #define ACR_GEN1_CUSTOM_ACUS      10   /* `ac_unit` lines (they take places among the 14 too) */
 #define ACR_GEN1_CUSTOM_ADD_ACU   3    /* add[].src of an `ac_unit` line; its umap is its acu[] index */
 #define ACR_GEN1_CUSTOM_BREAKS    16
@@ -91,11 +106,24 @@ typedef struct acr_gen1_custom {
     int16_t  break_sec[ACR_GEN1_CUSTOM_BREAKS];
     int16_t  keep_sec[ACR_GEN1_CUSTOM_BREAKS];   /* `keep_sections`: breakables that never break */
     int32_t  kill_pay;
+    uint8_t  trigs;
+    struct { uint8_t when, act, n; int32_t v[4]; uint8_t list[12]; char say[ACR_GEN1_CUSTOM_SAY]; } trig[ACR_GEN1_CUSTOM_TRIGGERS];
     uint8_t  drop_intro;
     /* `start_at = [x, y, z, facing]`: your start (as ACR_PLAYER_AT takes it:
      * game x, y down, z), in place of the layout's. */
     uint8_t  start_on;
     int32_t  start_at[4];
+    /* `capture = [x, z, radius]` (game axes, as start_at): the win also
+     * needs the player within radius of (x, z) (2026-12-10, C20 Crash Site:
+     * clear the guards, then reach the downed ship). */
+    uint8_t  capture_on;
+    int32_t  capture[3];
+    /* `perimeter = [x0, z0, x1, z1, top, bottom]` (2026-12-10, mission
+     * builder): the play area, engine x, z and y down; the out-of-area rule
+     * holds only between top and bottom (a lower level can be left free).
+     * Up to ACR_GEN1_MISSION_PERIMS lines, in place of the map's own boxes. */
+    uint8_t  perims;
+    int32_t  perim[ACR_GEN1_MISSION_PERIMS][6];
     uint8_t  win;                           /* ACR_GEN1_CUSTOM_WIN_* */
     uint8_t  targets;
     uint8_t  target[ACR_GEN1_CUSTOM_TARGETS];
@@ -163,12 +191,50 @@ void acr_gen1_custom_acu_parts(const acr_gen1_custom *c, int a, uint8_t parts[AC
 /* The built-in mission files: how many, and file i read (0 if it doesn't). */
 int acr_gen1_custom_count(void);
 int acr_gen1_custom_get(int i, acr_gen1_custom *out);
-/* The built-in mission with this id ("C1"), read; 0 none. */
+/* The mission with this id ("C1", or a player mission's "U-..."), read; 0 none. */
 int acr_gen1_custom_find(const char *id, acr_gen1_custom *out);
 /* Its spec, from the built-in layout spec; 0 on failure (logged in err). */
 int acr_gen1_custom_builtin_spec(const acr_gen1_custom *c, acr_gen1_mspec *out, char *err, size_t err_size);
 
-/* Adds every built-in mission file to the list (after P4). Returns how many. */
+/* Adds every built-in mission file to the list (after P4), then the
+ * player's own (below). Returns how many. */
 int acr_gen1_custom_add_all(acr_gen1_mission_list *list);
+
+/* Player missions (2026-12-10, mission builder stage 1): mission files the
+ * player keeps in the game's MY MISSIONS folder (missions.c reads them),
+ * in the same format as the built-in ones (docs/missions/CUSTOM.md). Their
+ * own `id` is replaced by "U-" and 8 hex digits of the file's name, so two
+ * players' files never clash with ours or each other's; `id` may be left
+ * out. They are listed in the MY MISSIONS folder (info.user). */
+#define ACR_GEN1_CUSTOM_USER_MAX 96
+/* Forgets every player mission. */
+void acr_gen1_custom_user_clear(void);
+/* Adds one: `file_name` (no folder) and its text. 1 if it reads as a
+ * mission; 0 with the reason in `err` (it is not added). */
+int acr_gen1_custom_user_add(const char *file_name, const char *text, size_t len, char *err, size_t err_size);
+int acr_gen1_custom_user_count(void);
+/* The id a player mission file of this name gets ("U-1a2b3c4d"). */
+void acr_gen1_custom_user_id(const char *file_name, char out[ACR_GEN1_MISSION_ID]);
+
+/* Sharing a player mission by code (mission builder stage 4,
+ * docs/missions/SHARING.md). What the relay keeps (POST /v1/missions):
+ *   ACRMISSION 1
+ *   player = "<16 hex>"      the sharer's own id (the relay keeps only a hash)
+ *   file = "<8 hex>"         a hash of the file's name: the same file shared
+ *   %%                       again keeps its code
+ *   <the mission file as it is>
+ * The file carries names, positions and map recipes only, never disc data.
+ * Writes that into out (a NUL-terminated text); its length, 0 if it doesn't
+ * fit or the player id isn't 16 hex digits. */
+#define ACR_GEN1_CUSTOM_SHARE_MAX 32768   /* the relay's limit (relay/worker.js MAX_MISSION) */
+size_t acr_gen1_custom_share_write(const char *player, const char *file_name, const char *text, size_t len,
+                                   char *out, size_t cap);
+/* The mission file in a shared mission as the relay sends it back (the
+ * header checked and skipped), NULL if it isn't one; *len its length. */
+const char *acr_gen1_custom_share_file(const char *body, size_t body_len, size_t *len);
+/* 1 if `text` reads as a mission file the MY MISSIONS folder would take
+ * (an id is added for the check, as acr_gen1_custom_user_add does); 0 with
+ * the reason in err. */
+int acr_gen1_custom_user_check(const char *text, size_t len, char *err, size_t err_size);
 
 #endif

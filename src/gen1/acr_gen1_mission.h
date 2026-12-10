@@ -67,6 +67,11 @@ typedef struct acr_gen1_mission {
     const acr_gen1_mspec *spec;
     const acr_gen1_sections *sections;
     acr_gen1_mspec_run run;
+    /* 1 when the mission file draws its own play area (`perimeter`, mission
+     * builder 2026-12-10): the map's mission-spec area boxes then neither
+     * fail the mission nor show on the radar; the stage boxes made from the
+     * perimeter do (missions.c missions_perimeter_apply). */
+    uint8_t  own_area;
 } acr_gen1_mission;
 
 /* Mission maps: Master of Arena's 0-19 and Project Phantasma's 17,
@@ -81,7 +86,7 @@ typedef struct acr_gen1_mission {
  * from the mission maps' tiles (tools/acr_import/acr_kitbash.h, docs/maps/KITBASH.md).
  * Like the AC1 maps: for our own missions only, no disc mission plays on them. */
 #define ACR_GEN1_OWN_MAP_FIRST 170
-#define ACR_GEN1_OWN_MAP_LAST  189
+#define ACR_GEN1_OWN_MAP_LAST  209   /* 170-189 ours (data/maps/acr), 190-209 players' (mission files' kit_ lines) */
 int acr_gen1_mission_own_map_ok(int map);
 int acr_gen1_mission_map_ok(int map);
 /* 1 if map `map` has a script here (since 2026-11-27: all 20;

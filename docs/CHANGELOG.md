@@ -15,6 +15,193 @@ players on one PC); online fights don't shake yet. Presentation only, never chan
 
 **Way back.** `git revert -m 1 <this PR's merge commit>`. Older settings files load with vibration 7.
 
+## 2026-12-10: Mission triggers (game and mission builder)
+
+**Why.** Owner: "keys / door triggers or wave triggers etc", then "Let's focus on the mission builder, making sure it
+works right and is fully featured for the community to start using" and "Ok go".
+
+**Now.**
+- Mission files take `trigger = ["when", a, b, c, d, "do", ...]` lines (up to 8, each fires once): when you enter a
+  box, after some seconds, when the field is clear, some seconds after another trigger, or when a unit is
+  destroyed; then a radio line, units held with `later` brought in, a win or a fail. Read and checked in
+  `acr_gen1_custom.c`, played as mission-spec events (`t0`..) with a new `player_in_area` condition in
+  `acr_gen1_mspec.c`. Their radio lines are numbers 1000+ that `main.c` takes from `missions_own_line`.
+- Builder: TRIG tool (key 5): drag a box or add another kind, set WHEN / THEN, type the line; units can be ON TRIG
+  1-4 (held for that trigger). Saved and opened again as `later` / `trigger` lines; SAVE checks them.
+- Test: `test_gen1_missions` reads a file with four triggers and refuses five broken lines.
+
+**Checked.** ctest 55/55. Headless builder: a mission with area, time and after triggers saved, NEW, OPEN, saved
+again: the same lines. Headless game: flying into the box brought the held unit in; the TIME and AFTER lines showed
+in the radio box ("Enemy reinforcements are coming, Raven.", then "Second line, two seconds later."); the
+builder-made mission ended DONE.
+
+**Way back.** `git revert <this PR's merge commit>`. Files with `trigger` lines still load: the lines are skipped
+(unknown keys are), so held `later` units then never come in.
+
+## 2026-12-10: Mission builder polish: unit roles, undo/redo, safe saving, play area shown
+
+**Why.** Owner: "Let's focus on the mission builder, making sure it works right and is fully featured for the
+community to start using".
+
+**Now.**
+- Builder (`tools/mission_builder/main.c`): each unit has a part (ENEMY, ALLY, PROTECT, TARGET, WAVE 1-4), written
+  as `allies` / `defend` / `targets` (+ `win = "destroy targets"`) / `wave` lines and read back by OPEN; DROP IN
+  (`intro = "drop"`); undo / redo of every change (64 steps, state compared after each input); saving through a
+  `.saving` file then a rename; NEW / OPEN / closing warn about unsaved changes; the map's play area (its mission
+  area boxes from sections.txt, and stage boxes) drawn in red, spots outside it marked OUT! and named on SAVE.
+- Game fix: a mission's drawn `perimeter` now also turns off the map's mission-spec area boxes (fail rule and
+  radar lines): `acr_gen1_mission.own_area`, set in `main.c` from `missions_perimeter_apply`, read in
+  `acr_gen1_mspec.c`. Before, a perimeter on a Master of Arena map still failed you at the disc's edge.
+
+**Checked.** ctest 55/55. Headless builder: 4 units given ALLY / TARGET / WAVE 1 / PROTECT, saved, undo / redo,
+NEW, OPEN, saved again: the same file. Headless game: that mission (start inside the area) ended DONE once the
+target went down; a start outside map 4's area was marked OUT! in the builder (the game fails it "Out of area");
+the same start with a perimeter around it flew and ended DONE.
+
+**Way back.** `git revert -m 1 <this PR's merge commit>`. Files saved with roles keep working in the game (the keys
+were already there); only the builder's OPEN of them and the perimeter fix go.
+
+## 2026-12-10: Our missions after the owner's second play-test
+
+**Why.** Owner's second play-test of our missions on Armored Core's maps (with a video): sky chunks floating far
+out, enemies frozen in the air or stuck on decks, Island Battery's enemies scattered and its sky missing, Canal
+Works' limit far past its geometry, Gas Plant and Highway Patrol broken ("drop this map", "remove this map"), Walled
+Yard to become a defence with allies against waves, Sunken Fort to become Crash Site, Dune Gang to get a sky and a
+sandstorm, the gun raised again after a mission's end, the camera to come level at the end, and AC-bodied MTs that
+"twitch from time to time".
+
+**Now.**
+- Armored Core's maps (101-160): areas wholly 9,000+ up, 20,000+ out and touching no other area aren't drawn
+  (`demo_stage.c drop_parked_areas`; e.g. 123's area 328, the "floating X"). Collision unchanged. A guess at why
+  the disc never shows them.
+- A mission's end: the gun stays down and the controls stay let go from the result until the round is over (there
+  were ~12 ticks between `end_ticks` running out and `round_over`, in which the gun came up again), and the chase
+  camera's pitch goes to level (`main.c`, `mission_ending_`, the aim table, `th_units`).
+- Our AI's units: a ground unit placed in the air lands on the floor under it, up to 8,000 down
+  (`ours_spawn_on_ground`, `OURS_SPAWN_DOWN`); its walk switches are eased over 240 ms in the drawing
+  (`demo_units.c draw_object`, our AI and enemy-AC brains only).
+- Mission key `capture = [x, z, radius]` and spec condition `player_near` (C20).
+- Skies (`k_backdrops`): 102 Ocean Platform's, 106 grey overcast, 136 dusty desert.
+- Missions: C17 Gas Plant and C21 Highway Patrol removed. C13 two groups (second as a wave). C14 map 9's records
+  5 and 6 were the wrong way round (gliders hung in the air): swapped; fence 16,000, fog. C19 our AC-bodied unit
+  and 2 map-5 burst turrets as allies against 3 waves ending in 3 AC-bodied units. C20 renamed Crash Site: drop
+  in south of the fort, clear the guards and a wave, reach the wreck. C23 fog 2,500-14,000 and dust. C24 records
+  swapped as C14, the top-deck pair moved to the water. Docs in `docs/missions/CUSTOM.md`.
+
+**Checked.** All 55 test programs pass (mission ids now skip 8, 17, 21). Headless: C14 and C24 flyers fly and
+gliders walk; C19 allies fight, the waves come in turn and it ends accomplished; C20 doesn't end with the field
+clear and you far off, ends accomplished at the wreck; skies on C13, C14, C23; map 123 logs one parked area left
+out. Not checked on a real screen: the twitch fix, the end camera, the ground texturing on Walled Yard (not
+changed: its ground is a coarse base plus detail faces laid on it; looked at headless, no cause found).
+
+**Way back.**
+- Parked areas: remove `drop_parked_areas` and the `g_build_ac1` lines in `demo_stage.c`.
+- Mission end: drop `|| battle.mission.result` from `mission_ending_` and the aim table line, and the `th_units = 0`
+  line, in `main.c`.
+- Units in the air: in `ours_spawn_on_ground` probe `OURS_SPAWN_UP` only and return when `fy >= u->y / 64`.
+- Twitch: remove the blend block after `acr_pose_play_smooth` in `demo_units.c draw_object`.
+- Missions: restore the files from git (`git checkout <before> -- data/missions/acr`).
+
+## 2026-12-10: Sharing missions by code (mission builder stage 4)
+
+**Why.** Owner: missions made in the builder should be shareable and playable on any platform.
+
+**Now.**
+- Relay (`relay/worker.js`): `POST /v1/missions`, `GET /v1/missions/<code>`, `POST /v1/missions/<code>/report`.
+  Missions are builds-table rows of kind `mission` (32 KB max), with the builds' limits, bans and word filter; never in
+  the Community Arena and never served as builds. The owner's page marks them MISSION.
+- Builder: SHARE button (saves, uploads, shows and copies the code; the same file keeps its code). Links `net_relay.c`.
+- Game: MY MISSIONS opens even when empty; X / Square there opens a code keyboard (letters, keyboard typing, paste),
+  fetches the mission, saves it as `shared-<CODE>.toml` and re-reads the list (`missions.c build_list`).
+- `acr_gen1_custom_share_write` / `_share_file` / `acr_gen1_custom_user_check`. Docs: `docs/missions/SHARING.md`.
+
+**Checked.** `node relay/test.mjs` (175 checks, new mission section), `test_gen1_missions` (`test_share`). Headless
+against the local relay: the builder shared a mission and got the same code on a second share; the game, driven by
+`ACR_KEYS` through the code keyboard, fetched a shared mission, saved it and listed it ("GOT SQUAD REMATCH").
+Not checked: a real Windows PC or Android device, the live relay (it deploys on merge).
+
+**Way back.** `git revert -m 1 <this PR's merge commit>`. The relay redeploys without the missions routes (stored
+missions stay in its database, unserved); `shared-*.toml` files players fetched stay in MY MISSIONS and keep working.
+
+## 2026-12-10: Mission builder: your own maps from pieces of disc maps, and drawn perimeters (stage 3)
+
+**Why.** Owner: "Can we split the original maps into tiles and make it so we can copy and paste sections of maps
+together?", "I imagine it would small together like Lego or blocks".
+
+**Now.**
+- Builder MAP mode (`tools/mission_builder/main.c`): a disc map's tiles drawn as outlines; drag a box to copy them;
+  paste onto your map, snapped to the tiles' grid, turned with R, raised with [ ]; undo, clear. The view is now a plan
+  (orthographic) with a cut height (, .) so roofs and upper floors can be left out of the picture.
+- The mission file carries the map as `kit_` recipe lines. `tools/acr_import/acr_kitbash.{h,c}`:
+  `acr_kitbash_player_recipe`, `acr_kitbash_player_build`, ids 190-209 allowed. `missions.c load_user_missions`
+  builds each file's map into stages 190-208 and flies the mission there. `ACR_GEN1_OWN_MAP_LAST` 189 -> 209.
+- Perimeters (owner: "being able to draw the perimeter for the stages is important. Many underground stages only
+  have the perimeter enforced in the upper levels"): mission key `perimeter = [x0, z0, x1, z1, top, bottom]`, up to
+  5 (`acr_gen1_custom.c`), turned into out-of-area boxes at the fight's start in place of the map's own
+  (`missions.c missions_perimeter_apply`, hooked in `main.c` next to `start_at`); `ACR_GEN1_STAGE_BOUNDS` 8 -> 16.
+  Builder AREA tool: drag a box, set its TOP / LOW heights.
+- Docs: `docs/missions/BUILDER.md` "Your own map" and AREA, `docs/maps/KITBASH.md` "Player maps".
+
+**Checked.** `test_kitbash`: recipe from kit_ lines (other lines and kit_id ignored), built once, left alone when
+unchanged, built again when a line changes. Headless: a map of two Chrome HQ hall sections and a Recover Meteorite
+patch, built in the builder; the game built it as stage 190, flew the mission there with both units on a floor and
+drew the stitched floors (they flickered where the test pieces overlapped, hence the new overlap warning).
+Perimeter: `test_gen1_missions` reads the key; headless on map 4, a start outside the drawn area failed the mission
+at once (Out of area), and the same area limited to heights 1,000-3,000 above the floor left the fight running.
+Not checked: a real Windows PC, maps from AC1 / PP pieces, skies (a player map has none yet).
+
+**Way back.** `git revert -m 1 <this PR's merge commit>`. Mission files with kit_ lines then fail to read (map 190
+is no mission map), and are left out of MY MISSIONS; the stages 190-209 stay in imports, unused. `perimeter` lines
+are then ignored (the map's own boxes hold).
+
+## 2026-12-10: ACR Mission Builder: a separate Windows program that makes MY MISSIONS files (stage 2)
+
+**Why.** Owner: "Let's make a mission builder tool that anyone can use and share", "I would like it to sit next to the
+PC versions exe as a separate app. It would use what the user already provided with their disc imports."
+
+**Now.**
+- New program `acr-mission-builder` (`tools/mission_builder/main.c`, CMake target, packed into the desktop zip and
+  tar by `build.yml`). It reads the game's import and shows a mission map from above, drawn as in a fight. The
+  player places roster units (any imported disc's, up to 14) and their own start, names the mission, writes a
+  briefing, sets time and reward, and saves a mission file into the game's MY MISSIONS folder. OPEN edits a saved
+  one again.
+- Docs: `docs/missions/BUILDER.md`.
+- The game itself is unchanged.
+
+**Checked.** Headless on the MoA import: map 4 drawn from above, clicks put units under the cursor, the saved file
+reads back with OPEN at the same spots, and the game lists TEST RAID under MY MISSIONS and flies it with all 3 units
+joined on a floor. A 640x480 window fits the panel. Not checked: a real Windows PC and mouse, other maps' framing.
+
+**Way back.** `git revert -m 1 <this PR's merge commit>`. The game doesn't need the builder: files it made keep
+playing.
+
+## 2026-12-10: MY MISSIONS: player-made mission files (mission builder, stage 1)
+
+**Why.** Owner: "Let's make a mission builder tool that anyone can use and share." The owner picked a separate
+Windows builder app next to the game, reading the player's disc import, with the missions it makes playable on
+every platform. The game first has to play mission files that aren't built into the program.
+
+**Now.**
+- Every `.toml` file in the `missions` folder of the game's folder is read at start (`missions.c load_user_missions`,
+  `acr_gen1_custom_user_add`), in the format of `docs/missions/CUSTOM.md`. Each gets the id `U-` + a hash of its
+  file name (its own `id` is replaced and may be left out). A file that doesn't read is left out, with the reason
+  in the log.
+- MAIN MENU > MISSIONS has a fifth folder, **MY MISSIONS**, listing them. With the cursor on it, the folder screen
+  shows where the files go.
+- `ACR_GEN1_MISSIONS_MAX` 64 -> 224 and `ACR_GEN1_MISSION_RECORD_MAX` 48 -> 224. The old 64 was already too small
+  for P4 + our 34 + MoA's 20 + PP's 17, so Project Phantasma's last missions were cut from the list, and the
+  completed / failed record stopped at 48 missions.
+- Docs: `docs/missions/MY-MISSIONS.md`.
+
+**Checked.** All 55 test programs pass (`test_gen1_missions` `test_user_missions`: a file with no id reads, same
+name refused, broken file refused, a file saying `id = "C1"` doesn't replace our C1, list order and `user` flag).
+Headless with the MoA import: the folder is made, a broken file is logged and left out, MY MISSIONS shows 1 with
+the folder path, its list shows the mission, and A ... A flies it on map 4 ("mission U-a6ec6a66 "Test Raid": our
+own mission on map 04"). Not checked: Windows and Android folders on a real device.
+
+**Way back.** `git revert -m 1 <this PR's merge commit>`. Players' files in the `missions` folder are left alone
+and simply no longer listed. Save files keep working either way (the record is a list of ids).
+
 ## 2026-12-10: AC units (`ac_unit`): AC builds as mission units, in groups with tactics; C34 Squad Rematch
 
 **Why.** Owner: "Let's look into stream lining the process to convert AC's into AC bodied units into single player.

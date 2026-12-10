@@ -27,6 +27,12 @@ void missions_init(const char *import_dir, acr_gen1_hangar *hangar, const acr_ge
 void missions_open(void);
 missions_command missions_input(garage_action a);
 void missions_draw(float hud_w, int elapsed_ms);
+/* A key (SDL scancode) while MY MISSIONS' share-code keyboard is up: typed
+ * into the code; 1 if taken (main.c then skips its own mapping). */
+int missions_key(int scancode);
+/* The flown mission file's own radio line k (its k-th trigger's "say"
+ * text), NULL if none (mission builder triggers). */
+const char *missions_own_line(int k);
 
 /* The sortie to start: the player's AC and the opponent (mission P4: the
  * Nest examiner), the mission map, and the time limit in ms (0 none). */
@@ -85,6 +91,13 @@ void missions_set_kills(int kills);
 int missions_drop_intro(void);
 /* The mission file's own start (`start_at`): 1 and the spot, or 0. */
 int missions_start_at(int32_t at[4]);
+/* The mission file's `perimeter` lines (2026-12-10) put into the stage's
+ * out-of-area boxes, in place of its own (stage.toml): for each, the rule's
+ * whole-level box limited to its heights, the box itself (warning past it)
+ * and 1,500 wider (out of area past it). 0 when the mission has none (the
+ * boxes are left as they are). */
+struct acr_gen1_stage;
+int missions_perimeter_apply(struct acr_gen1_stage *s);
 void missions_settle_other(acr_gen1_hangar *h, int result, int32_t ap_left, int32_t ap_max, int32_t ammo_cost, int bonus);
 
 /* Master of Arena's story (2026-12-02): Enter Factory won starts the Final
