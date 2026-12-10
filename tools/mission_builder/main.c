@@ -18,6 +18,7 @@
  * wheel: zoom) and keys (WASD / arrows pan, Q / E turn the picked unit,
  * Delete removes it, Ctrl+S saves). */
 #include <SDL3/SDL.h>
+#include <SDL3/SDL_main.h>   /* WinMain on Windows */
 #include <math.h>
 #include <string.h>
 
