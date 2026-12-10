@@ -691,6 +691,17 @@ int missions_start_at(int32_t at[4]) {
     return 1;
 }
 
+const char *missions_own_line(int k) {
+    static acr_gen1_custom c;
+    static char id[ACR_GEN1_MISSION_ID];
+    if (!M.fly.custom) return NULL;
+    if (SDL_strcmp(id, M.fly.id)) {
+        if (!acr_gen1_custom_find(M.fly.id, &c)) return NULL;
+        SDL_strlcpy(id, M.fly.id, sizeof id);
+    }
+    return k >= 0 && k < c.trigs && c.trig[k].say[0] ? c.trig[k].say : NULL;
+}
+
 int missions_perimeter_apply(struct acr_gen1_stage *s) {
     const acr_gen1_mission_info *m = &M.fly;
     if (!m->custom || !m->perims || !s) return 0;

@@ -49,6 +49,7 @@
 #include "../../core/acr_pools.h"
 #include "../../core/acr_stick.h"
 #include "demo_data.h"
+#include "../../gen1/acr_gen1_custom.h"
 #include "../../gen1/acr_gen1_pose.h"
 #include "../../gen1/acr_gen1_ai.h"
 #include "../../gen1/acr_gen1_arena.h"
@@ -7451,7 +7452,8 @@ int main(int argc, char **argv) {
                 if (r_->radio_serial != seen_radio) {
                     seen_radio = r_->radio_serial;
                     if (r_->radio >= 0) {
-                        const char *line_ = demo_units_radio(g_import_dir, r_->radio);
+                        const char *line_ = r_->radio >= ACR_GEN1_CUSTOM_LINE_BASE ? missions_own_line(r_->radio - ACR_GEN1_CUSTOM_LINE_BASE)
+                                                                                   : demo_units_radio(g_import_dir, r_->radio);
                         char num_[24];
                         SDL_snprintf(num_, sizeof num_, "(radio line %d)", r_->radio);
                         g_radio_until = 0;

@@ -132,6 +132,7 @@ enum {
     /* {"player_near": {"x", "z", "r"}}: the player within r of (x, z), game
      * axes, any height (ours: our mission files' capture key, C20). */
     ACR_MSC_PLAYER_NEAR,
+    ACR_MSC_PLAYER_IN_AREA,    /* our mission files' triggers: x0 <= x <= x1, z0 <= z <= z1 (game axes, any height) */
     ACR_MSC_UNSUPPORTED        /* never holds (a condition the runner doesn't know) */
 };
 /* Actions (mission-spec.md 2.4). */
@@ -155,7 +156,7 @@ enum {
 typedef struct acr_gen1_mspec_cond {
     uint8_t  op, count;        /* ALL / ANY: `count` children from kid[first]; NOT: kid[first] */
     uint16_t first;            /* children (kid[]) or a number list (num[]) */
-    int32_t  a, b, c;
+    int32_t  a, b, c, d;       /* player_in_area: x0, z0, x1, z1 */
 } acr_gen1_mspec_cond;
 typedef struct acr_gen1_mspec_act {
     uint8_t  op, count;

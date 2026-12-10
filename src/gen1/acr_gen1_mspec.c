@@ -363,6 +363,14 @@ static int cond_key(reader *r, int k) {
         r->s->cond[id].c = (int32_t)tok_int(r, get(r, v, "r"), 0);
         return id;
     }
+    if (tok_is(r, k, "player_in_area")) {
+        id = new_cond(r, ACR_MSC_PLAYER_IN_AREA);
+        r->s->cond[id].a = (int32_t)tok_int(r, get(r, v, "x0"), 0);
+        r->s->cond[id].b = (int32_t)tok_int(r, get(r, v, "z0"), 0);
+        r->s->cond[id].c = (int32_t)tok_int(r, get(r, v, "x1"), 0);
+        r->s->cond[id].d = (int32_t)tok_int(r, get(r, v, "z1"), 0);
+        return id;
+    }
     if (tok_is(r, k, "player_in_box") || tok_is(r, k, "point_gone")) {
         const int box = tok_is(r, k, "player_in_box");
         id = new_cond(r, box ? ACR_MSC_PLAYER_IN_BOX : ACR_MSC_POINT_GONE);
@@ -1107,6 +1115,11 @@ static int cond(acr_gen1_battle *b, int ci) {
         if (!player_at(b, p)) return 0;
         const int64_t dx = p[0] - c->a, dz = p[2] - c->b;
         return dx * dx + dz * dz <= (int64_t)c->c * c->c;
+    }
+    case ACR_MSC_PLAYER_IN_AREA: {
+        int32_t p[3];
+        if (!player_at(b, p)) return 0;
+        return p[0] >= c->a && p[0] <= c->c && p[2] >= c->b && p[2] <= c->d;
     }
     case ACR_MSC_PLAYER_IN_BOX: {
         /* The box the init hook builds from a point: pos + signed bytes x 256 (16-bit, as the game).

@@ -30,6 +30,9 @@ void missions_draw(float hud_w, int elapsed_ms);
 /* A key (SDL scancode) while MY MISSIONS' share-code keyboard is up: typed
  * into the code; 1 if taken (main.c then skips its own mapping). */
 int missions_key(int scancode);
+/* The flown mission file's own radio line k (its k-th trigger's "say"
+ * text), NULL if none (mission builder triggers). */
+const char *missions_own_line(int k);
 
 /* The sortie to start: the player's AC and the opponent (mission P4: the
  * Nest examiner), the mission map, and the time limit in ms (0 none). */

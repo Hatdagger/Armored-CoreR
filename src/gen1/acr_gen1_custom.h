@@ -30,6 +30,21 @@
 #define ACR_GEN1_CUSTOM_ADD_TYPE  100  /* ... of object type 100 + their own map's type */
 #define ACR_GEN1_CUSTOM_ADD_TYPE2 120  /* ... or 120 + it, borrowed from add_from2 (`add2`) */
 #define ACR_GEN1_CUSTOM_WAVES     4
+/* Triggers (2026-12-10, mission builder): `trigger = ["WHEN", a, b, c, d, "DO", ...]`
+ * WHEN: "area" (you enter the box x0, z0, x1, z1: a b c d, as start_at's axes,
+ * any height), "time" (a seconds after you get the controls), "clear" (no
+ * enemy left on the field), "after" (a seconds after trigger number b fired,
+ * 1 = the file's first trigger line; only an earlier one), "destroyed"
+ * (placements a, b, c, d, those from 4 up, are all down).
+ * DO: "spawn" then placements (held back with `later`), "say" then a
+ * "text" (a radio line of the mission's own), "win", "fail". Each fires once. */
+#define ACR_GEN1_CUSTOM_TRIGGERS  8
+#define ACR_GEN1_CUSTOM_SAY       96
+enum { ACR_GEN1_TRIG_AREA, ACR_GEN1_TRIG_TIME, ACR_GEN1_TRIG_CLEAR, ACR_GEN1_TRIG_AFTER, ACR_GEN1_TRIG_DESTROYED };
+enum { ACR_GEN1_TRIG_SPAWN, ACR_GEN1_TRIG_SAY, ACR_GEN1_TRIG_WIN, ACR_GEN1_TRIG_FAIL };
+/* A mission's own radio lines are spec lines from this number (main.c shows
+ * them from the mission file: missions_own_line). */
+#define ACR_GEN1_CUSTOM_LINE_BASE 1000
 #define ACR_GEN1_CUSTOM_ACUS      10   /* `ac_unit` lines (they take places among the 14 too) */
 #define ACR_GEN1_CUSTOM_ADD_ACU   3    /* add[].src of an `ac_unit` line; its umap is its acu[] index */
 #define ACR_GEN1_CUSTOM_BREAKS    16
@@ -91,6 +106,8 @@ typedef struct acr_gen1_custom {
     int16_t  break_sec[ACR_GEN1_CUSTOM_BREAKS];
     int16_t  keep_sec[ACR_GEN1_CUSTOM_BREAKS];   /* `keep_sections`: breakables that never break */
     int32_t  kill_pay;
+    uint8_t  trigs;
+    struct { uint8_t when, act, n; int32_t v[4]; uint8_t list[12]; char say[ACR_GEN1_CUSTOM_SAY]; } trig[ACR_GEN1_CUSTOM_TRIGGERS];
     uint8_t  drop_intro;
     /* `start_at = [x, y, z, facing]`: your start (as ACR_PLAYER_AT takes it:
      * game x, y down, z), in place of the layout's. */
