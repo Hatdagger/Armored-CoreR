@@ -453,7 +453,7 @@ if(ACR_BUILD_GAME)
         add_executable(acr-mission-builder WIN32 tools/mission_builder/main.c src/platform/sdl3/demo_stage.c
                        src/platform/sdl3/pref_path.c)
         target_include_directories(acr-mission-builder PRIVATE src/platform/sdl3 src/gen1)
-        target_link_libraries(acr-mission-builder PRIVATE acr_gen1 acr_model acr_light acr_render_gl acr_core ${ACR_SDL_TARGET})
+        target_link_libraries(acr-mission-builder PRIVATE acr_import_lib acr_gen1 acr_model acr_light acr_render_gl acr_core ${ACR_SDL_TARGET})
         if(NOT MSVC)
             target_link_libraries(acr-mission-builder PRIVATE m)
         endif()

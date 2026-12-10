@@ -81,7 +81,7 @@ typedef struct acr_gen1_mission {
  * from the mission maps' tiles (tools/acr_import/acr_kitbash.h, docs/maps/KITBASH.md).
  * Like the AC1 maps: for our own missions only, no disc mission plays on them. */
 #define ACR_GEN1_OWN_MAP_FIRST 170
-#define ACR_GEN1_OWN_MAP_LAST  189
+#define ACR_GEN1_OWN_MAP_LAST  209   /* 170-189 ours (data/maps/acr), 190-209 players' (mission files' kit_ lines) */
 int acr_gen1_mission_own_map_ok(int map);
 int acr_gen1_mission_map_ok(int map);
 /* 1 if map `map` has a script here (since 2026-11-27: all 20;

@@ -2,6 +2,29 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-10: Mission builder: your own maps from pieces of disc maps (stage 3)
+
+**Why.** Owner: "Can we split the original maps into tiles and make it so we can copy and paste sections of maps
+together?", "I imagine it would small together like Lego or blocks".
+
+**Now.**
+- Builder MAP mode (`tools/mission_builder/main.c`): a disc map's tiles drawn as outlines; drag a box to copy them;
+  paste onto your map, snapped to the tiles' grid, turned with R, raised with [ ]; undo, clear. The view is now a plan
+  (orthographic) with a cut height (, .) so roofs and upper floors can be left out of the picture.
+- The mission file carries the map as `kit_` recipe lines. `tools/acr_import/acr_kitbash.{h,c}`:
+  `acr_kitbash_player_recipe`, `acr_kitbash_player_build`, ids 190-209 allowed. `missions.c load_user_missions`
+  builds each file's map into stages 190-208 and flies the mission there. `ACR_GEN1_OWN_MAP_LAST` 189 -> 209.
+- Docs: `docs/missions/BUILDER.md` "Your own map", `docs/maps/KITBASH.md` "Player maps".
+
+**Checked.** `test_kitbash`: recipe from kit_ lines (other lines and kit_id ignored), built once, left alone when
+unchanged, built again when a line changes. Headless: a map of two Chrome HQ hall sections and a Recover Meteorite
+patch, built in the builder; the game built it as stage 190, flew the mission there with both units on a floor and
+drew the stitched floors (they flickered where the test pieces overlapped, hence the new overlap warning).
+Not checked: a real Windows PC, maps from AC1 / PP pieces, skies (a player map has none yet).
+
+**Way back.** `git revert -m 1 <this PR's merge commit>`. Mission files with kit_ lines then fail to read (map 190
+is no mission map), and are left out of MY MISSIONS; the stages 190-209 stay in imports, unused.
+
 ## 2026-12-10: ACR Mission Builder: a separate Windows program that makes MY MISSIONS files (stage 2)
 
 **Why.** Owner: "Let's make a mission builder tool that anyone can use and share", "I would like it to sit next to the
