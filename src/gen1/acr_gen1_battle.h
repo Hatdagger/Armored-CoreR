@@ -125,6 +125,11 @@ typedef struct acr_gen1_weapon {
      * gen2_cursor: the missile cursor's speed in angle units a step. */
     uint8_t  gen2_sight, gen2_lead_max;
     uint16_t gen2_cursor;
+    /* [Gen 2] AC2's reload in frames (weapon row byte 0x10; 0 = a Gen 1
+     * weapon). On a Gen 2 AC the refire wait is counted in AC2 frames, so
+     * the cadence matches AC2's over time instead of rounding to whole
+     * steps (feel pass, 2026-12-10). */
+    uint8_t  gen2_reload;
     /* Splash (model shots, timed shells): the explosion model the shot ends
      * in (C +0x17: 0 big, 5 medium; 255 or 0 with blast_on clear: none)
      * and whether it is a timed shell (full attack, bursts at its fuse). */
@@ -382,13 +387,23 @@ typedef struct acr_gen1_fighter {
     /* [Gen 2] An Armored Core 2 body in the fight (acr_gen2_body_fit sets
      * these; gen2 = 0: a Gen 1 AC, none of them used). Hits on it take AC2's
      * rules (docs/research/gen2-archive.md "What a hit does"): damage x
-     * gen2_damage_pct / 100 (360: AC2's VS rate), stagger frames = impact x
+     * gen2_damage_pct / 100 (171: AC2's arena rate), stagger frames = impact x
      * 40.96 / gen2_stability (at most 60), AC2 temperature cooled by its own
      * radiator, and above the core's limit an overheat of -2 AP a frame until
      * it has cooled to 0. Temperatures and cooling in 1/10000ths; the battle
      * runs ACR_GEN2_FRAMES_X1000 / 1000 AC2 frames a step. */
     uint8_t  gen2, gen2_overheat, gen2_stability;
     uint16_t gen2_damage_pct;
+    uint16_t gen2_heat_pct;                    /* hit heat rate: 100 arena / story, 260 VS */
+    /* [Gen 2] The AC2 energy bar (feel pass, 2026-12-10): with
+     * gen2_energy_on the caller copies the AC2 body's energy, its full bar
+     * and its charging flag in before each step; AC2 energy weapons then
+     * pay from it by AC2's rule (SLUS_200.14 0x13EC60: not charging and
+     * energy >= the cost), the cost is added to gen2_en_spent for the
+     * caller to take off the body, and the AI sees this bar. */
+    uint8_t  gen2_energy_on, gen2_charging;
+    int32_t  gen2_energy, gen2_energy_max, gen2_en_spent;
+    int32_t  gen2_reload_carry;                /* thousandths of a frame the last refire was short */
     int32_t  gen2_temp, gen2_temp_limit, gen2_cool, gen2_cool_over;
     int32_t  gen2_frame_acc;                   /* thousandths of a frame owed */
     /* [Gen 2] A left-arm shield (acr_gen2_body.h): gen2_shield_up is set

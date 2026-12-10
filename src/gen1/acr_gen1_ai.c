@@ -218,6 +218,11 @@ void acr_gen1_ai_look(const acr_gen1_battle *b, int me, int32_t arena_half, acr_
     v->energy = a->energy;
     v->energy_max = f->def ? f->def->stats.energy_capacity : 0;
     v->drained = a->drained;
+    if (f->gen2_energy_on) {   /* [Gen 2] an AC2 body: its own AC2 bar */
+        v->energy = f->gen2_energy;
+        v->energy_max = f->gen2_energy_max;
+        v->drained = f->gen2_charging;
+    }
     v->ap = f->ap; v->ap_max = f->ap_max;
     v->legs = f->legs; v->human_plus = f->human_plus; v->kneeling = f->kneeling;
     v->weapons = f->weapons; v->current = f->current;

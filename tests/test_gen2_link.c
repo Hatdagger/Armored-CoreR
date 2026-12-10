@@ -104,7 +104,7 @@ int main(void)
         acr_gen1_fighter f;
         memset(&f, 0, sizeof f);
         acr_gen2_body_fit(&f, &b);
-        EXPECT(f.gen2 && f.ap == 9145 && f.ap_max == 9145 && f.gen2_damage_pct == 360);
+        EXPECT(f.gen2 && f.ap == 9145 && f.ap_max == 9145 && f.gen2_damage_pct == 171 && f.gen2_heat_pct == 100);
         EXPECT(f.gen2_temp_limit == 5800000 && f.gen2_cool > 2900 && f.gen2_cool < 3000 && f.gen2_cool_over > 8800 && f.gen2_cool_over < 8900);
     }
 
