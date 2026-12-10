@@ -25,6 +25,10 @@ time      = "8:00"
 # out. In their place, inside the area: four more of map 13's own MTs as the
 # blockade line by the causeway's end and round the island, and two of map
 # 4's hover gunships (which do move off their own map) over the water.
+# Owner, 2026-12-10: "causeway is spawning a couple units in the ground
+# still". Placements 50 and 53 land on the island's 250-high ground (adds
+# are mirrored with the map), not at the y below; the game now lifts a
+# ground unit of ours on to a floor up to 600 above its feet at its start.
 layout    = "MOA-13"
 remove    = [4, 5, 6, 11, 12, 13, 14, 15]
 add_from  = 13
