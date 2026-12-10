@@ -59,7 +59,8 @@ typedef struct acr_gen2_input {
     int8_t  turn;                         /* +1 / -1: the game's two turn buttons */
     uint8_t boost;                        /* booster button held */
     uint8_t overboost;                    /* overboost button pressed this frame */
-    uint8_t blade;                        /* left-arm (blade) button pressed this frame */
+    uint8_t blade;                        /* left-arm (blade) button pressed this frame; with a
+                                           * shield: raise / lower it */
     const acr_gen2_target *target;        /* the locked target, NULL none */
 } acr_gen2_input;
 
@@ -98,6 +99,7 @@ typedef struct acr_gen2_ac {
     uint8_t aim_prev_ok;
     uint8_t events;         /* scratch: this frame's inputs may change the state */
     uint8_t changed;        /* scratch: the state or substate changed this frame */
+    uint8_t shield_up;      /* [Gen2] a left-arm shield is raised (unit +0x19) */
 } acr_gen2_ac;
 
 #define ACR_GEN2_KMH_PER_SPEED 216.0f   /* HUD: speed x 60 x 60 x 60 x 10 / 1000, shown / 10 */
@@ -111,6 +113,11 @@ typedef struct acr_gen2_ac {
  * blade, is not charging, has more energy than a swing costs, the last
  * lunge's wait is over, and its state allows one. */
 int acr_gen2_blade_ready(const acr_gen2_ac *ac, const acr_gen2_stats *s);
+
+/* [Gen2] The left-arm button with a shield (0x13DCB0): raised, it lowers;
+ * lowered, it is raised if the AC is not charging, no blade wait runs and
+ * there is more energy than a frame of its drain. Nothing without a shield. */
+void acr_gen2_shield_press(acr_gen2_ac *ac, const acr_gen2_stats *s);
 
 /* A full-energy AC standing at the origin. */
 void acr_gen2_move_init(acr_gen2_ac *ac, const acr_gen2_stats *s);

@@ -15,7 +15,10 @@
 #define GEN2_UNIT 83.5f
 #define GEN2_MAX_VERTS (8192 * 3)
 #define GEN2_MAX_TEX 32
-#define GEN2_FOLD_RAD 1.3f   /* [Gen2] a stowed back cannon's barrel: ~75 degrees up (a look, not from the disc) */
+/* [Gen2] A stowed back cannon's barrel when the import has no fold from the
+ * disc (before 2026-12-10): ~75 degrees up, a look. The disc's own (the
+ * unit's motion bank, build.toml fold_angle_l/_r) is -180: folded back. */
+#define GEN2_FOLD_RAD 1.3f
 
 typedef struct gen2_prim {
     int node, verts, tex;          /* tex: index into tex[] or -1 */
@@ -61,6 +64,10 @@ struct gen2_ac {
      * (its meshes past mesh 0) folds up while the cannon is not the picked weapon. */
     int fold_node[2];              /* the cannon's base mesh (back_<B id>_mesh0), -1 none */
     float fold[2];                 /* 0 out (firing pose) .. 1 folded */
+    float fold_rad[2];             /* folded: its turn about x (radians; the disc's, or -GEN2_FOLD_RAD) */
+    float fold_rate[2];            /* of fold a second: 60 / the deploy clip's frames */
+    uint8_t fold_stow[2];          /* 0: AC2 has no stow clip, it stays out once deployed */
+    uint8_t fold_out[2];           /* it has been deployed */
     int back_ready;                /* bit 0 left, bit 1 right: gen2_ac_back_ready */
 };
 
@@ -272,7 +279,20 @@ static gen2_ac *load_dir(const char *import_dir, const char *folder) {
         float b = 0;
         g->fold_node[side] = -1;
         g->fold[side] = 1;
+        g->fold_rad[side] = -GEN2_FOLD_RAD;
+        g->fold_rate[side] = 4.0f;   /* the stand-in: a quarter second */
+        g->fold_stow[side] = 1;
+        g->fold_out[side] = 0;
         if (!g->build_toml || gait_list(g->build_toml, side ? "fold_back_r" : "fold_back_l", &b, 1) != 1 || b <= 0) continue;
+        {   /* [Gen2] the disc's fold (acr-import's back_fold_read) */
+            float v = 0;
+            if (gait_list(g->build_toml, side ? "fold_angle_r" : "fold_angle_l", &v, 1) == 1 && v != 0.0f) {
+                g->fold_rad[side] = v;
+                if (gait_list(g->build_toml, side ? "fold_frames_r" : "fold_frames_l", &v, 1) == 1 && v > 0.0f)
+                    g->fold_rate[side] = 60.0f / v;
+                if (gait_list(g->build_toml, side ? "fold_stow_r" : "fold_stow_l", &v, 1) == 1) g->fold_stow[side] = v != 0.0f;
+            }
+        }
         char want[32];
         SDL_snprintf(want, sizeof want, "back_%04d_mesh0", (int)b);
         for (cgltf_size i = 0; i < d->nodes_count; ++i)
@@ -367,7 +387,7 @@ static void pose(gen2_ac *g) {
     for (int side = 0; side < 2; ++side) {
         if (g->fold_node[side] < 0 || g->fold[side] <= 0) continue;
         const cgltf_node *base = &d->nodes[g->fold_node[side]];
-        const float h = -0.5f * GEN2_FOLD_RAD * g->fold[side], sn = sinf(h), cs = cosf(h);
+        const float h = 0.5f * g->fold_rad[side] * g->fold[side], sn = sinf(h), cs = cosf(h);
         const float *pv = NULL;   /* the pivot: the first barrel mesh's mount */
         for (cgltf_size c = 0; c < base->children_count; ++c) {
             cgltf_node *n = base->children[c];
@@ -426,8 +446,10 @@ void gen2_ac_draw(gen2_ac *g, float x, float y, float z, float yaw, float scale,
             else if (g->time > C->length) g->time = C->length;
         }
     }
-    for (int side = 0; side < 2; ++side) {   /* about a quarter second to fold or unfold */
-        const float to = (g->back_ready >> side) & 1 ? 0.0f : 1.0f, step = dt * 4.0f;
+    for (int side = 0; side < 2; ++side) {   /* AC2's deploy / stow clip time (40 frames), or the stand-in's */
+        if (g->fold[side] <= 0.0f) g->fold_out[side] = 1;
+        const int out = ((g->back_ready >> side) & 1) || (!g->fold_stow[side] && g->fold_out[side]);
+        const float to = out ? 0.0f : 1.0f, step = dt * g->fold_rate[side];
         g->fold[side] = g->fold[side] < to ? SDL_min(to, g->fold[side] + step) : SDL_max(to, g->fold[side] - step);
     }
     pose(g);

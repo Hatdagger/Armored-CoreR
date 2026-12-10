@@ -173,6 +173,18 @@ int acr_gen2_acfile_parse(const char *text, acr_gen2_acfile *out)
         if (numbers(text, "back_r_part", &h, 1) == 1 && h >= 0 && h < 255) out->back_r_part = (int)h;
         if (numbers(text, "arms_part", &h, 1) == 1 && h >= 12 && h < 255) out->arms_part = (int)h;
     }
+    {   /* [Gen2] 2026-12-10: a left-arm shield (optional): [w8 energy, w17 heat
+         * defence, w23 shell defence, w24 energy defence, w26 pitch, w27 yaw] */
+        long v[6];
+        if (numbers(text, "shield", v, 6) == 6 && v[0] > 0 && v[1] > 0) {
+            b->shield_energy = (uint16_t)(v[0] > 65535 ? 65535 : v[0]);
+            a->shield.heat_def = (uint16_t)v[1];
+            a->shield.def_shell = (uint16_t)(v[2] < 0 ? 0 : v[2]);
+            a->shield.def_energy = (uint16_t)(v[3] < 0 ? 0 : v[3]);
+            a->shield.pitch = (uint16_t)(v[4] < 0 ? 0 : v[4] > 360 ? 360 : v[4]);
+            a->shield.yaw = (uint16_t)(v[5] < 0 ? 0 : v[5] > 360 ? 360 : v[5]);
+        }
+    }
     {   /* [Gen2] the FCS (optional: imports from before have none) */
         acr_gen2_fcs *f = &out->fcs;
         int n = 0;
@@ -191,6 +203,9 @@ int acr_gen2_acfile_parse(const char *text, acr_gen2_acfile *out)
         }
         long m;
         if (numbers(text, "fcs_max_locks", &m, 1) == 1 && m >= 0 && m < 256) f->max_locks = (uint8_t)m;
+        /* 2026-12-10: AC2's own lock rules (acr_gen2_fcs.h); 0 = Gen 1's */
+        if (numbers(text, "fcs_sight", &m, 1) == 1 && m > 0 && m < 256) f->sight = (uint8_t)m;
+        if (numbers(text, "fcs_precision", &m, 1) == 1 && m >= 0 && m < 256) f->precision = (uint8_t)m;
         f->ok = n == 4;
     }
     return ok;

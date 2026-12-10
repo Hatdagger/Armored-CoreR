@@ -139,6 +139,8 @@ void acr_gen2_compile(const acr_gen2_tuning *t, const acr_gen2_build *b, acr_gen
     out->blade_air_frame = b->blade_air_frame;
     out->blade_cost = b->blade_cost;
     out->blade_wait = b->blade_wait;
+    /* [Gen2] a raised shield's drain: w8 x 0.048, truncated (0x139C50) */
+    out->shield_drain = b->shield_energy ? (int32_t)g2_mul((float)b->shield_energy, 0.048f) : 0;
 
     /* 0x1468c8: energy. Refill is what the generator has left over. */
     sub = (int32_t)g2_mul(t->boostsub_rate, (float)charge_drain);

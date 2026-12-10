@@ -32,12 +32,18 @@ typedef struct acr_gen2_fcs {
     int ok;                       /* 0: the build has no FCS lines (an import from before) */
     acr_gen2_fcs_class cls[4];    /* 0 missiles, 1 rifles / hand guns, 2 rockets / cannons, 3 the rest */
     uint8_t max_locks;            /* FCS w8 low byte */
+    /* [Gen2] 2026-12-10 (SLUS_200.14 0x147670, 0x157FB8, 0x158638): the
+     * FCS's "sight" (w8 high byte) and "precision" (w9). 0: an import from
+     * before, the weapons keep Gen 1's lock rules. */
+    uint8_t sight;                /* guns: AC2 frames per lead refinement; missiles: cursor speed */
+    uint8_t precision;            /* guns: most lead refinements */
 } acr_gen2_fcs;
 
 typedef struct acr_gen2_weapon_lock {
     int8_t  lock_class;           /* -1: not a Gen 2 weapon (left as Gen 1 set it) */
     uint8_t max_locks;            /* 0: never locks */
     uint8_t time_pct;             /* lock time, % of the class time (missiles) */
+    uint8_t lead_max;             /* its shell's most lead refinements (ballistics +0x22); 0 unknown */
 } acr_gen2_weapon_lock;
 
 /* 1 metre in Gen 1 world units (ACR_AC2_SCALE / 4). */
@@ -46,10 +52,18 @@ typedef struct acr_gen2_weapon_lock {
 /* AC2 degrees -> Gen 1 angle units (4096 a turn). */
 int32_t acr_gen2_fcs_angle(int degrees);
 
+/* AC2's missile cursor: sight x 0.2 / 256 radians a frame (0x156618), in
+ * Gen 1 angle units a step (4096 a turn, ACR_GEN2_FRAMES_X1000 frames).
+ * At least 1. */
+int32_t acr_gen2_fcs_cursor_speed(uint8_t sight);
+
 /* Puts the FCS class's range, boxes and missile lock time and the most
  * locks on w. Nothing when fcs isn't ok, lk is not a Gen 2 weapon or w is
  * a blade. A weapon that never locks in AC2 gets no box (Gen 1's "no
- * lock"). Returns 1 when w changed. */
+ * lock"). With fcs->sight set, w also gets gen2_sight, gen2_cursor and gen2_lead_max
+ * (the smaller of the shell's and the FCS precision): the battle then runs
+ * AC2's gun lock (at once in the inner box, the lead refined every sight
+ * frames) and AC2's missile cursor. Returns 1 when w changed. */
 int acr_gen2_fcs_apply(const acr_gen2_fcs *fcs, const acr_gen2_weapon_lock *lk, acr_gen1_weapon *w);
 
 #endif

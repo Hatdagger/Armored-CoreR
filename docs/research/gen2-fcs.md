@@ -45,10 +45,59 @@ acr-import writes the four classes and the most locks into each Gen 2 AC's `buil
 
 Gen 1 ACs and Gen 1 weapons are not touched.
 
+### Sight, precision and AC2's own lock rules (2026-12-10)
+
+From SLUS_200.14 (USA). The weapon slot's lock record (slot +0x34, built by `0x147670`):
+
+| Offset | What |
+|---|---|
+| +0 | row byte 0 (lock type, %5 picks the routine from the table at `0x3C9D80`: 0, 2, 4 single-target gun `0x157FB8`; 1 missile multi-lock `0x158638`; 3 none) |
+| +4 | lock range |
+| +8 / +0xC | outer box; +0x10 / +0x14 inner box (degrees x pi / 180 x factor x option) |
+| +0x18 | FCS record byte 0x83 (w8 high byte, **sight**) x option f6 (gp-0x40e8: 0.75 with option bit 10) |
+| +0x1A | min(row locks, FCS locks) |
+| +0x1C | class time x row byte 0xB / 100 x f6 (0 on guns: row byte 0xB is 0) |
+
+Slot +0x16 = min(ballistics[row byte 1] +0x22 (u16: 1-8; rifles 3, machine guns 2-4), FCS w9 (**precision**, 4-8)).
+
+**Guns** (`0x157FB8`): the target is found by range and the outer box. In the inner box a counter (+0xC) goes up
+every frame (to 0x4000) and the lock flag 0x8 is set **at once** (sound 0x1D): AC2's guns have no lock time. The
+lead is refined min(counter / sight, slot +0x16) times, each `t = distance / bullet speed; aim = target + velocity x t`
+(0 times: straight at the target). Outside the inner box the counter is reset. So the sight byte is frames per lead
+refinement for guns: a bigger byte, a slower lead.
+
+**Missiles** (`0x158638`, cursor step `0x156618`): the cursor turns toward the target by sight x 0.2 (gp-0x7614) / 256
+radians a frame on both axes. While it is within 0.1 radian of the target on both, the target's counter (+0xA) goes
+up; past +0x1C it is a lock. Jamming (AC +0xC92, `0x139BA8`) scales +0x18 by 1 + c92 / 7ac.
+
+| FCS | sight | precision | locks |
+|---|---|---|---|
+| DOX-105 | 65 | 8 | 5 |
+| DOX-125 | 52 | 8 | 2 |
+| DOX-PG2 | 50 | 6 | 12 |
+| LODD-8 | 30 | 6 | 2 |
+| DOX-ALM | 50 | 4 | 4 |
+| VERTEX-750/W | 62 | 6 | 6 |
+| LODD-BLAZER | 30 | 8 | 12 |
+| VERTEX-124/EE | 60 | 4 | 8 |
+| LODD-QHT | 45 | 5 | 12 |
+| DOX-ELENA | 42 | 8 | 2 |
+
+**The 0.64 box factor is Hard difficulty.** It is the pilot record's +0x60 flag (table at `0x3B8C80`, 0x290 per AC),
+toggled in the menu "Select game difficulty and controller vibration settings" (`0x242104`, item 0) and kept across a
+new game (`0x102450`). With it set the spec builder (`0x1452A0`) puts 0.64 in gp-0x410c (boxes x 0.64), the player
+takes damage x 2.0 (p1_damagerate) instead of x 1.71, and `0x171154` skips the rank / hit-rate evaluation. Only record
+0 (the human) can have it: AI opponents always use factor 1, so nothing changes for them in ACR.
+
+In ACR (2026-12-10): acr-import writes `fcs_sight` / `fcs_precision` into build.toml and `gen2_lead_max` (ballistics
++0x22) into each Gen 2 weapon part's `[gen2]`. `acr_gen2_fcs_apply` gives the opponent's weapons `gen2_sight`,
+`gen2_lead_max` (the smaller of the two) and `gen2_cursor` (sight x 0.2 / 256 rad a frame in 4096-a-turn units a
+Gen 1 step: sight x 1.389). The battle then runs, for those weapons only: guns lock the first step in the inner
+box and refine the lead every `sight` frames (steps x 2.727); missiles move the cursor at `gen2_cursor` and count
+lock steps within 65 units (0.1 radian) of the target. Weapons from an import before this (no `fcs_sight`) keep
+Gen 1's rules.
+
 ## Unsure
 
 - Whether AC2's box is the angle either side (taken so) or the full width.
-- The 0.64 box factor: which pilots have the flag (player or AI). Not applied.
-- Guns keep Gen 1's lock build-up (from the Gen 1 FCS the opponent's build copies); AC2's gun lock time
-  (class time, the row percentage is 0 on guns) isn't used yet.
-- Sight speed (record w8 high byte) isn't used: the missile cursor keeps the Gen 1 FCS value's speed.
+- AC2's jamming slowdown of the sight (1 + c92 / 7ac) isn't used: ACR's jam (WR-RS7) wipes locks as Gen 1's does.

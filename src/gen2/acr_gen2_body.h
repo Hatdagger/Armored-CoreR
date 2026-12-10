@@ -38,6 +38,10 @@ typedef struct acr_gen2_armour {
     uint16_t radiator_forced;             /* radiator w8 */
     uint16_t generator_calorific;         /* generator w10 */
     int32_t  total_weight;                /* acr_gen2_stats.weight */
+    /* [Gen2] 2026-12-10: a left-arm shield (F 3735-3738; heat_def 0 = none):
+     * w17 heat defence, w23 shell and w24 energy defence, w26 / w27 the
+     * pitch and yaw it covers (degrees, all of it, centred on the facing). */
+    struct { uint16_t heat_def, def_shell, def_energy, pitch, yaw; } shield;
 } acr_gen2_armour;
 
 typedef struct acr_gen2_body {
@@ -46,6 +50,14 @@ typedef struct acr_gen2_body {
     uint8_t stability;                    /* 32..255 */
     float   heat_limit;                   /* temperature */
     float   cool, cool_over;              /* temperature a frame */
+    /* [Gen2] A raised shield's block (SLUS_200.14 0x140028): a hit whose
+     * point is within shield_pitch / shield_yaw (Gen 1 angle units, each
+     * side) of the facing takes the defence factors with the shield's
+     * defence added to the frame's (same formula), stability 255, and heat
+     * x shield_heat / 1000 = clamp(1 + (375 / w17 - 1) x 0.9, 0.85, 1.2)
+     * x 0.8. shield 0: none. */
+    uint8_t shield, shield_shell_factor, shield_energy_factor;
+    uint16_t shield_heat, shield_pitch, shield_yaw;
 } acr_gen2_body;
 
 /* The test AC's armour (ZHD-GE/OHR, ZCX-F/ROOK, ZAN-414/SLA, ELN-STVM,

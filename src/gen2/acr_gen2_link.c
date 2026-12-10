@@ -238,6 +238,15 @@ int acr_gen2_link_ai_overboost(const acr_gen2_link *l, float dist_m, int forward
     return !ac->charging && forward && dist_m > ACR_GEN2_AI_OB_FAR && ac->energy >= full - full / 5;
 }
 
+int acr_gen2_link_ai_shield(const acr_gen2_link *l, float dist_m)
+{
+    const acr_gen2_ac *ac = &l->ac;
+    const int32_t full = l->stats.boost_max;
+    if (!l->stats.shield_drain || full <= 0 || l->blade_pending) return 0;
+    if (ac->shield_up) return dist_m > ACR_GEN2_AI_SHIELD_FAR || ac->energy < full / 4;
+    return !ac->charging && dist_m < ACR_GEN2_AI_SHIELD_NEAR && ac->energy >= full / 2;
+}
+
 int acr_gen2_link_blade_ready(const acr_gen2_link *l)
 {
     return acr_gen2_blade_ready(&l->ac, &l->stats);

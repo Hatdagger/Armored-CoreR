@@ -77,6 +77,15 @@ void acr_gen2_link_step(acr_gen2_link *l, acr_gen1_ac *g1, const acr_gen2_input 
 #define ACR_GEN2_AI_OB_NEAR 100.0f
 int acr_gen2_link_ai_overboost(const acr_gen2_link *l, float dist_m, int forward);
 
+/* [Gen2] The AI pilot's shield (2026-12-10). AC2's own pilots' shield
+ * rule is not decoded, so this is ACR's: raise it when the target is
+ * nearer than ACR_GEN2_AI_SHIELD_NEAR metres with at least half the energy
+ * left; lower it past ACR_GEN2_AI_SHIELD_FAR or below a quarter. 1 = press
+ * the left-arm button now. 0 without a shield. */
+#define ACR_GEN2_AI_SHIELD_NEAR 150.0f
+#define ACR_GEN2_AI_SHIELD_FAR  220.0f
+int acr_gen2_link_ai_shield(const acr_gen2_link *l, float dist_m);
+
 /* The blade (gen2-movement.md, "The blade"). The battle owns the swing's
  * hit; the AC2 body owns its movement: the wind-up, the lunge at 3 m a
  * frame (648 km/h) and the air slash's flight at the target. So a swing

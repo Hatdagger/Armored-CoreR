@@ -119,6 +119,12 @@ typedef struct acr_gen1_weapon {
     uint8_t  burn;          /* detail +0x12 bit 0x80 (WG-FGI-00): a hit sets the target burning */
     uint8_t  smoke;         /* detail +0x12 bit 0x40 (WR-RS7): a hit on a mission unit makes it smoke */
     uint16_t gen2_heat;     /* [Gen 2] AC2 ammo heat (0 = a Gen 1 weapon): heats a Gen 1 AC */
+    /* [Gen 2] AC2's lock rules (acr_gen2_fcs_apply; 0 = Gen 1's): the FCS
+     * sight (guns: frames per lead refinement, lock at once in the inner
+     * box; missiles: cursor speed) and the most lead refinements;
+     * gen2_cursor: the missile cursor's speed in angle units a step. */
+    uint8_t  gen2_sight, gen2_lead_max;
+    uint16_t gen2_cursor;
     /* Splash (model shots, timed shells): the explosion model the shot ends
      * in (C +0x17: 0 big, 5 medium; 255 or 0 with blast_on clear: none)
      * and whether it is a timed shell (full attack, bursts at its fuse). */
@@ -385,10 +391,23 @@ typedef struct acr_gen1_fighter {
     uint16_t gen2_damage_pct;
     int32_t  gen2_temp, gen2_temp_limit, gen2_cool, gen2_cool_over;
     int32_t  gen2_frame_acc;                   /* thousandths of a frame owed */
+    /* [Gen 2] A left-arm shield (acr_gen2_body.h): gen2_shield_up is set
+     * each step from the AC2 movement; a hit coming from within
+     * gen2_shield_pitch / _yaw of the facing (angle units, each side) is
+     * blocked: the shield's defence factors, stability 255, heat x
+     * gen2_shield_heat / 1000. gen2_blocking: scratch, the hit in progress
+     * is blocked. gen2_blocks counts blocks (presentation). */
+    uint8_t  gen2_shield, gen2_shield_up, gen2_blocking;
+    uint8_t  gen2_shield_shell, gen2_shield_energy;
+    uint16_t gen2_shield_heat, gen2_shield_pitch, gen2_shield_yaw;
+    uint16_t gen2_blocks;
 } acr_gen1_fighter;
 
 /* [Gen 2] AC2 frames in one Gen 1 step, x 1000 (60 / 22.003). */
 #define ACR_GEN2_FRAMES_X1000 2727
+/* [Gen 2] AC2's missile cursor counts lock frames within 0.1 radian of the
+ * target on both axes (SLUS_200.14 0x158638): in angle units (4096 a turn). */
+#define ACR_GEN2_CURSOR_WINDOW 65
 #define ACR_GEN2_STAGGER_MAX  60   /* frames (0x1404F8) */
 #define ACR_GEN2_OVERHEAT_AP  2    /* AP a frame (overheat_damage) */
 

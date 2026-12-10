@@ -1696,6 +1696,58 @@ int main(void) {
         for (int t = 0; t < 80; ++t) acr_gen1_battle_step(&c, none, idle);
         EXPECT(c.f[1].heat == 0);
     }
+    {   /* [Gen 2] A raised shield (SLUS_200.14 0x140028): a shot from the
+         * front within its pitch / yaw takes the shield's defence factor;
+         * turned away, or lowered, the body's. */
+        static acr_gen1_battle c;
+        for (int k = 0; k < 3; ++k) {   /* 0 up, facing; 1 up, turned away; 2 down */
+            setup(&c, 3000);
+            c.f[0].weapons = 1; c.f[0].weapon[0] = rifle(); c.f[0].ammo[0] = 200;
+            acr_gen1_fighter *t = &c.f[1];
+            t->gen2 = 1; t->gen2_damage_pct = 100; t->gen2_stability = 100;
+            t->gen2_shield = 1; t->gen2_shield_up = (uint8_t)(k != 2);
+            t->gen2_shield_shell = 10; t->gen2_shield_energy = 12;
+            t->gen2_shield_pitch = 410; t->gen2_shield_yaw = 421;   /* EES-255S: 72 x 74 degrees */
+            t->gen2_shield_heat = 789;
+            if (k == 1) t->ac.yaw = 0;                               /* its back to the shooter */
+            int n = 0;
+            while (t->ap == t->ap_max && n++ < 400) acr_gen1_battle_step(&c, none, fire);
+            const int32_t hit = t->ap_max - t->ap;
+            EXPECT(hit == (k == 0 ? acr_gen1_hit_ap(218, 10) : acr_gen1_hit_ap(218, 27)));
+            EXPECT(t->gen2_blocks == (k == 0) && !t->gen2_blocking);
+        }
+    }
+    {   /* [Gen 2] AC2's gun lock (0x157FB8): locked the first step in the
+         * inner box, even on a target moving fast, aiming straight at it;
+         * the lead is refined once every FCS sight frames (65 here: from
+         * the 24th step, 2.727 frames a step), at most gen2_lead_max times. */
+        static acr_gen1_battle c;
+        setup(&c, 3000);
+        c.f[0].weapons = 1; c.f[0].weapon[0] = rifle(); c.f[0].ammo[0] = 0;
+        acr_gen1_weapon *w = &c.f[0].weapon[0];
+        w->box_w = w->box_h = w->inner_w = w->inner_h = 1000;   /* keep it in the box */
+        w->gen2_sight = 65; w->gen2_lead_max = 3;
+        acr_gen1_input mv[2];
+        memset(mv, 0, sizeof mv);
+        mv[1].strafe = 1; mv[1].boost = 1;
+        int locked_from = -1, early_err = 0, late_err = 4096;
+        for (int t = 0; t < 34; ++t) {
+            c.f[1].ac.energy = 28000;
+            acr_gen1_battle_step(&c, mv, idle);
+            if (c.f[0].locked && locked_from < 0) locked_from = t;
+            const double dx = (c.f[1].ac.x - c.f[0].ac.x) / 64.0, dz = (c.f[1].ac.z - c.f[0].ac.z) / 64.0;
+            int direct = (int)lround(atan2(dx, dz) * 4096.0 / (2.0 * 3.14159265358979)) & 4095;
+            int err = ((int)c.f[0].lead_yaw - direct) & 4095;
+            if (err > 2048) err -= 4096;
+            if (err < 0) err = -err;
+            if (t >= 2 && t <= 21 && err > early_err) early_err = err;
+            if (t >= 26 && err < late_err) late_err = err;
+        }
+        EXPECT(locked_from == 0);
+        EXPECT(early_err <= 12);      /* no lead yet: straight at it */
+        EXPECT(late_err >= 30);       /* led */
+        if (early_err > 12 || late_err < 30) printf("  gen2 lead: early %d late %d\n", early_err, late_err);
+    }
     /* Projectiles pass (docs/feel/projectiles.md), values from the ACG1PLUS
      * mapping (weapon-map.md, battle-system.md) and the shot tables. */
     {

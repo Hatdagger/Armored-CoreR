@@ -587,6 +587,14 @@ static void st_air_blade(acr_gen2_ac *ac, const acr_gen2_tuning *t, const acr_ge
     if (ac->state == ACR_GEN2_ST_AIR_BLADE) air_blade_fly(ac, t, s, in);
 }
 
+void acr_gen2_shield_press(acr_gen2_ac *ac, const acr_gen2_stats *s)
+{
+    if (!s->shield_drain) return;
+    if (ac->shield_up) { ac->shield_up = 0; return; }
+    if (ac->charging || ac->blade_wait > 0 || ac->energy <= s->shield_drain) return;
+    ac->shield_up = 1;
+}
+
 int acr_gen2_blade_ready(const acr_gen2_ac *ac, const acr_gen2_stats *s)
 {
     if (!s->has_blade || ac->charging || ac->energy <= s->blade_cost || ac->blade_wait > 0) return 0;
@@ -763,6 +771,11 @@ static void energy(acr_gen2_ac *ac, const acr_gen2_stats *s, const acr_gen2_inpu
 {
     int32_t drain = drain_now(ac, s, in);
     int32_t refill = drain ? 0 : refill_now(ac, s);
+    /* [Gen2] a raised shield: lowered while charging or a blade wait runs
+     * (0x139234); otherwise its drain is added on top, the refill kept
+     * (0x139C50). */
+    if (ac->shield_up && (ac->charging || ac->blade_wait > 0 || !s->shield_drain)) ac->shield_up = 0;
+    if (ac->shield_up) drain += s->shield_drain;
     if (ac->charging) {
         refill = half(refill);
         drain = 0;
@@ -856,6 +869,7 @@ void acr_gen2_move_step(acr_gen2_ac *ac, const acr_gen2_tuning *t, const acr_gen
     case ACR_GEN2_ST_AIR_BLADE:  st_air_blade(ac, t, s, g, in); break;
     default:                     set_state(ac, ACR_GEN2_ST_STAND); break;
     }
+    if (ac->events && in->blade && s->shield_drain) acr_gen2_shield_press(ac, s);   /* [Gen2] a shield's arm */
     if (ac->events && !(in->blade && blade_press(ac, s, in, ground_y))) events(ac, t, s, in, dir);
     if (!ac->changed) ac->state_frame++;
 
