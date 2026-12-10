@@ -63,6 +63,8 @@ static struct {
     char brief[BRIEF_MAX];
     int time_s;                 /* 0 = no clock */
     int reward;
+    int perims;                 /* `perimeter` boxes: x0, z0, x1, z1, top, bottom (engine, y down) */
+    int32_t perim[ACR_GEN1_MISSION_PERIMS][6];
     char file[256];             /* the file it was opened from / saved as ("" = new) */
     int dirty;
 } M;
@@ -96,7 +98,8 @@ static int g_clip_on;
 static int g_clip_grid = 2500;  /* its tiles' size: pastes snap to it */
 static int g_sel_drag;          /* drawing the copy box on the source map */
 static int32_t g_sel_a[3], g_sel_b[3];
-enum { TOOL_PLACE, TOOL_START, TOOL_SELECT };
+static int g_area_drag;         /* drawing a perimeter box (AREA tool) */
+enum { TOOL_PLACE, TOOL_START, TOOL_SELECT, TOOL_AREA };
 static int g_tool = TOOL_PLACE;
 static int g_sel = -1;          /* the picked unit, -1 none; -2 the start */
 static int g_drag;              /* moving the picked one with the left button */
@@ -300,7 +303,9 @@ static void frame_stage(const demo_stage *st) {
     g_cut[v] = found >= 3 ? roof - 100.0f : 0.0f;
 }
 
-static void load_map(int idx) {
+static void load_map_keep(int idx, int keep_start);
+static void load_map(int idx) { load_map_keep(idx, 0); }
+static void load_map_keep(int idx, int keep_start) {
     if (idx < 0 || idx >= g_map_count) return;
     if (g_stage_ok) demo_stage_free(&g_stage);
     g_map_cur = idx;
@@ -308,6 +313,7 @@ static void load_map(int idx) {
     g_stage_ok = demo_stage_load(g_import, M.map, &g_stage);
     if (!g_stage_ok) { say("MAP %d WOULD NOT LOAD: RE-IMPORT YOUR DISC", M.map); return; }
     frame_stage(&g_stage);
+    if (!keep_start) M.start_on = 0;   /* another map's start means nothing here */
     if (!M.start_on && g_stage.record0_ok) {
         for (int i = 0; i < 4; ++i) M.start[i] = g_stage.record0[i];
         M.start_on = 1;
@@ -583,6 +589,9 @@ static size_t write_mission(char *buf, size_t cap) {
     if (M.time_s) PUT("time      = \"%d:%02d\"\n", M.time_s / 60, M.time_s % 60);
     PUT("win       = \"destroy all\"\n");
     if (M.start_on) PUT("start_at  = [%d, %d, %d, %d]\n", (int)M.start[0], (int)M.start[1], (int)M.start[2], M.start[3] & 4095);
+    for (int k = 0; k < M.perims; ++k)
+        PUT("perimeter = [%d, %d, %d, %d, %d, %d]\n", (int)M.perim[k][0], (int)M.perim[k][1], (int)M.perim[k][2], (int)M.perim[k][3],
+            (int)M.perim[k][4], (int)M.perim[k][5]);
     if (own_map() && g_piece_count) {
         PUT("\n# Your own map: pieces of disc maps (kitbash recipe lines, docs/maps/KITBASH.md). The game builds\n"
             "# it from the player's own import; `map` above is only a place holder.\n");
@@ -709,6 +718,8 @@ static void open_next(void) {
         M.reward = c.reward;
         M.time_s = (int)(c.time_ticks / ACR_GEN1_CUSTOM_TICKS_PER_S);
         M.start_on = c.start_on;
+        M.perims = c.perims;
+        SDL_memcpy(M.perim, c.perim, sizeof M.perim);
         for (int k = 0; k < 4; ++k) M.start[k] = c.start_at[k];
         for (int k = 0; k < c.adds && k < MAX_UNITS; ++k) {
             placed *u = &M.u[M.units++];
@@ -727,7 +738,7 @@ static void open_next(void) {
         g_piece_count = found_n;
         SDL_memcpy(g_pieces, found, sizeof found[0] * (size_t)found_n);
         if (found_n) rebuild_own_map(1);
-        else load_map(map_index(c.map));
+        else load_map_keep(map_index(c.map), 1);
         M.start_on = keep || M.start_on;
         g_sel = -1;
         acr_gen1_custom_user_clear();
@@ -782,6 +793,13 @@ static void place_unit(const int32_t at[3]) {
 }
 
 static void delete_sel(void) {
+    if (g_sel <= -10 && -10 - g_sel < M.perims) {
+        for (int i = -10 - g_sel; i + 1 < M.perims; ++i) SDL_memcpy(M.perim[i], M.perim[i + 1], sizeof M.perim[i]);
+        --M.perims;
+        g_sel = -1;
+        M.dirty = 1;
+        return;
+    }
     if (g_sel < 0 || g_sel >= M.units) return;
     for (int i = g_sel; i + 1 < M.units; ++i) M.u[i] = M.u[i + 1];
     --M.units;
@@ -802,7 +820,7 @@ static int g_btns;
 enum { B_MAP_PREV = 1, B_MAP_NEXT, B_TOOL_PLACE, B_TOOL_START, B_TOOL_SELECT, B_ROW0, B_NAME = 40, B_BRIEF,
        B_TIME_DN, B_TIME_UP, B_PAY_DN, B_PAY_UP, B_SAVE, B_NEW, B_OPEN, B_DELETE, B_LIST_UP, B_LIST_DN,
        B_MODE_MISSION, B_MODE_MAP, B_SRC_PREV, B_SRC_NEXT, B_VIEW_SRC, B_VIEW_YOURS, B_CLIP_TURN, B_CLIP_DN, B_CLIP_UP,
-       B_UNDO, B_CLEAR };
+       B_UNDO, B_CLEAR, B_TOOL_AREA, B_PTOP_DN, B_PTOP_UP, B_PLOW_DN, B_PLOW_UP };
 
 static void add_btn(float x, float y, float w, float h, int id) {
     if (g_btns < 64) g_btn[g_btns++] = (button){ x, y, w, h, id };
@@ -857,10 +875,11 @@ static void draw_panel(void) {
     text(l + 22, y + 4, c, WHITE);
     y += 22;
     /* tools */
-    const float tw = (w - 8) / 3.0f;
+    const float tw = (w - 12) / 4.0f;
     button_box(l, y, tw, 16, "UNIT", g_tool == TOOL_PLACE, B_TOOL_PLACE);
     button_box(l + tw + 4, y, tw, 16, "START", g_tool == TOOL_START, B_TOOL_START);
-    button_box(l + 2 * (tw + 4), y, tw, 16, "PICK", g_tool == TOOL_SELECT, B_TOOL_SELECT);
+    button_box(l + 2 * (tw + 4), y, tw, 16, "AREA", g_tool == TOOL_AREA, B_TOOL_AREA);
+    button_box(l + 3 * (tw + 4), y, tw, 16, "PICK", g_tool == TOOL_SELECT, B_TOOL_SELECT);
     y += 22;
     /* the unit list */
     SDL_snprintf(line, sizeof line, "UNITS %d/%d", M.units, MAX_UNITS);
@@ -897,6 +916,28 @@ static void draw_panel(void) {
         text(l, y, "YOUR START", GOLD);
         SDL_snprintf(line, sizeof line, "FACING %d", (M.start[3] & 4095) * 360 / 4096);
         text(l, y + 13, line, DIM);
+    } else if (g_sel <= -10 && -10 - g_sel < M.perims) {
+        const int k = -10 - g_sel;
+        const int32_t *q = M.perim[k];
+        SDL_snprintf(line, sizeof line, "AREA %d (OUT OF AREA PAST IT)", k + 1);
+        clip_copy(c, sizeof c, line, (int)((w - 60) / 8));
+        text(l, y, c, GOLD);
+        button_box(l + w - 56, y - 2, 56, 12, "DELETE", 0, B_DELETE);
+        char tv[16], lv[16];
+        if (q[4] <= -32000) SDL_strlcpy(tv, "ANY", sizeof tv); else SDL_snprintf(tv, sizeof tv, "%d", (int)-q[4]);
+        if (q[5] >= 32000) SDL_strlcpy(lv, "ANY", sizeof lv); else SDL_snprintf(lv, sizeof lv, "%d", (int)-q[5]);
+        SDL_snprintf(line, sizeof line, "TOP %s", tv);
+        text(l, y + 14, line, DIM);
+        button_box(l + w / 2 - 40, y + 12, 18, 12, "-", 0, B_PTOP_DN);
+        button_box(l + w / 2 - 20, y + 12, 18, 12, "+", 0, B_PTOP_UP);
+        SDL_snprintf(line, sizeof line, "LOW %s", lv);
+        text(l + w / 2 + 2, y + 14, line, DIM);
+        button_box(l + w - 38, y + 12, 18, 12, "-", 0, B_PLOW_DN);
+        button_box(l + w - 18, y + 12, 18, 12, "+", 0, B_PLOW_UP);
+    } else if (g_tool == TOOL_AREA) {
+        text(l, y, "DRAG A BOX: THE PLAY AREA", WHITE);
+        SDL_snprintf(line, sizeof line, "%d/%d. NONE: THE MAP'S OWN", M.perims, ACR_GEN1_MISSION_PERIMS);
+        text(l, y + 12, line, DIM);
     } else text(l, y, "NOTHING PICKED", DIM);
     y += 30;
     /* mission */
@@ -1151,6 +1192,21 @@ static void draw(void) {
                 if (to_hud(cs[k], &ax, &ay) && to_hud(cs[(k + 1) & 3], &bx, &by)) acr_hud_line(ax, ay, bx, by, 0xff, 0xb0, 0x40, 200);
             }
         }
+        /* the mission's own areas: the box (warning past it), out of area 1,500 further */
+        for (int k = 0; k < M.perims && g_mode == MODE_MISSION; ++k) {
+            const int32_t *q = M.perim[k];
+            const int sel = g_sel == -10 - k;
+            world_box((float)q[0], (float)q[1], (float)q[2], (float)q[3], g_cam[1], sel ? 0xff : 0x8c, sel ? 0xd0 : 0xe0, sel ? 0x60 : 0x9a, 255);
+            world_box((float)q[0] - 1500, (float)q[1] - 1500, (float)q[2] + 1500, (float)q[3] + 1500, g_cam[1], 0xff, 0x5a, 0x4e, 150);
+            float sx, sy;
+            const float m[3] = { (float)q[0], g_cam[1], (float)q[3] };
+            if (to_hud(m, &sx, &sy)) {
+                char t[16];
+                SDL_snprintf(t, sizeof t, "AREA %d", k + 1);
+                acr_hud_text(sx + 3, sy + 3, t, 0x8c, 0xe0, 0x9a);
+            }
+        }
+        if (g_area_drag) world_box((float)g_sel_a[0], (float)g_sel_a[2], (float)g_sel_b[0], (float)g_sel_b[2], g_cam[1], 0xff, 0xff, 0xff, 255);
         for (int i = 0; i < M.units; ++i) {
             const placed *u = &M.u[i];
             const float w[3] = { (float)u->x, (float)-u->y, (float)u->z };
@@ -1227,8 +1283,41 @@ static void press_button(int id) {
     case B_CLIP_DN: g_clip.dy += 250; break;
     case B_CLIP_UP: g_clip.dy -= 250; break;
     case B_UNDO: undo_piece(); break;
+    case B_TOOL_AREA: g_tool = TOOL_AREA; break;
+    case B_PTOP_DN: case B_PTOP_UP: case B_PLOW_DN: case B_PLOW_UP: {
+        if (g_sel > -10 || -10 - g_sel >= M.perims) break;
+        int32_t *q = M.perim[-10 - g_sel];
+        const int top = id == B_PTOP_DN || id == B_PTOP_UP, up = id == B_PTOP_UP || id == B_PLOW_UP;
+        int32_t *v = top ? &q[4] : &q[5];
+        /* heights up = -y; from ANY the first step starts at the map's top / bottom */
+        int32_t h = top ? (*v <= -32000 ? (g_stage_ok ? -g_stage.collision.lo[1] : 5000) : -*v)
+                        : (*v >= 32000 ? (g_stage_ok ? -g_stage.collision.hi[1] : -5000) : -*v);
+        h += up ? 500 : -500;
+        h = h / 500 * 500;
+        if (top && h >= 32000) *v = -32000;
+        else if (!top && h <= -32000) *v = 32000;
+        else *v = -h;
+        if (q[4] > q[5]) { const int32_t t = q[4]; q[4] = q[5]; q[5] = t; }
+        M.dirty = 1;
+        break;
+    }
     case B_CLEAR: while (g_piece_count) undo_piece(); break;
     }
+}
+
+/* The drawn box becomes a perimeter (any height). */
+static void take_area(void) {
+    g_area_drag = 0;
+    const int32_t x0 = SDL_min(g_sel_a[0], g_sel_b[0]), x1 = SDL_max(g_sel_a[0], g_sel_b[0]);
+    const int32_t z0 = SDL_min(g_sel_a[2], g_sel_b[2]), z1 = SDL_max(g_sel_a[2], g_sel_b[2]);
+    if (x1 - x0 < 1000 || z1 - z0 < 1000) { say("DRAG A BIGGER BOX FOR THE AREA"); return; }
+    if (M.perims >= ACR_GEN1_MISSION_PERIMS) return;
+    int32_t *q = M.perim[M.perims];
+    q[0] = x0 / 250 * 250; q[1] = z0 / 250 * 250; q[2] = x1 / 250 * 250; q[3] = z1 / 250 * 250;
+    q[4] = -32000; q[5] = 32000;
+    g_sel = -10 - M.perims++;
+    M.dirty = 1;
+    say("AREA %d: OUT OF AREA 1,500 PAST IT. SET ITS HEIGHTS IN THE PANEL", M.perims);
 }
 
 static void mouse_down(int button, float hx, float hy) {
@@ -1248,6 +1337,22 @@ static void mouse_down(int button, float hx, float hy) {
         if (!pick_ground(hx, hy, at)) return;
         if (g_view_src) { g_sel_drag = 1; SDL_memcpy(g_sel_a, at, sizeof g_sel_a); SDL_memcpy(g_sel_b, at, sizeof g_sel_b); }
         else paste_at(at);
+        return;
+    }
+    if (g_tool == TOOL_AREA) {
+        int32_t at[3];
+        /* inside an area: pick it; else start a new one */
+        if (pick_ground(hx, hy, at)) {
+            for (int k = M.perims - 1; k >= 0; --k)
+                if (at[0] >= M.perim[k][0] && at[0] <= M.perim[k][2] && at[2] >= M.perim[k][1] && at[2] <= M.perim[k][3]) {
+                    g_sel = -10 - k;
+                    return;
+                }
+            if (M.perims >= ACR_GEN1_MISSION_PERIMS) { say("%d AREAS IS THE MOST", ACR_GEN1_MISSION_PERIMS); return; }
+            g_area_drag = 1;
+            SDL_memcpy(g_sel_a, at, sizeof g_sel_a);
+            SDL_memcpy(g_sel_b, at, sizeof g_sel_b);
+        }
         return;
     }
     const int hit = unit_at(hx, hy);
@@ -1273,7 +1378,7 @@ static void mouse_move(float hx, float hy, float dxp, float dyp) {
         g_cam[2] += dyp * per;
         return;
     }
-    if (g_sel_drag) {
+    if (g_sel_drag || g_area_drag) {
         int32_t at[3];
         if (pick_ground(hx, hy, at)) SDL_memcpy(g_sel_b, at, sizeof g_sel_b);
         return;
@@ -1335,7 +1440,8 @@ static void key_down(SDL_Keycode k, SDL_Keymod mod) {
     case SDLK_E: turn_sel(512); break;
     case SDLK_1: g_tool = TOOL_PLACE; break;
     case SDLK_2: g_tool = TOOL_START; break;
-    case SDLK_3: g_tool = TOOL_SELECT; break;
+    case SDLK_3: g_tool = TOOL_AREA; break;
+    case SDLK_4: g_tool = TOOL_SELECT; break;
     case SDLK_ESCAPE: g_sel = -1; break;
     case SDLK_PAGEUP: press_button(B_MAP_PREV); break;
     case SDLK_PAGEDOWN: press_button(B_MAP_NEXT); break;
@@ -1390,7 +1496,14 @@ static void run_script(SDL_Window *w, const char *script) {
             mouse_down(SDL_BUTTON_LEFT, x, y);
             g_drag = g_pan = 0;
         }
-        else if (!SDL_strncmp(cmd, "tool ", 5)) g_tool = !SDL_strcmp(cmd + 5, "start") ? TOOL_START : !SDL_strcmp(cmd + 5, "pick") ? TOOL_SELECT : TOOL_PLACE;
+        else if (!SDL_strncmp(cmd, "tool ", 5)) g_tool = !SDL_strcmp(cmd + 5, "start") ? TOOL_START : !SDL_strcmp(cmd + 5, "pick") ? TOOL_SELECT
+                                                       : !SDL_strcmp(cmd + 5, "area") ? TOOL_AREA : TOOL_PLACE;
+        else if (!SDL_strncmp(cmd, "heights ", 8) && g_sel <= -10 && -10 - g_sel < M.perims) {
+            int top = 0, low = 0;   /* heights up; 99999 = any */
+            SDL_sscanf(cmd + 8, "%d %d", &top, &low);
+            M.perim[-10 - g_sel][4] = top >= 99999 ? -32000 : -top;
+            M.perim[-10 - g_sel][5] = low >= 99999 ? 32000 : -low;
+        }
         else if (!SDL_strncmp(cmd, "name ", 5)) SDL_strlcpy(M.name, cmd + 5, sizeof M.name);
         else if (!SDL_strncmp(cmd, "brief ", 6)) SDL_strlcpy(M.brief, cmd + 6, sizeof M.brief);
         else if (!SDL_strncmp(cmd, "turn ", 5)) turn_sel(SDL_atoi(cmd + 5));
@@ -1404,6 +1517,7 @@ static void run_script(SDL_Window *w, const char *script) {
             mouse_down(SDL_BUTTON_LEFT, x0, y0);
             mouse_move(x1, y1, 0, 0);
             if (g_sel_drag) { take_selection(); g_sel_drag = 0; }
+            if (g_area_drag) take_area();
             g_drag = g_pan = 0;
         }
         else if (!SDL_strcmp(cmd, "rturn")) g_clip.turns = (g_clip.turns + 1) & 3;
@@ -1491,6 +1605,7 @@ int main(int argc, char **argv) {
             case SDL_EVENT_MOUSE_BUTTON_DOWN: mouse_down(e.button.button, e.button.x * pd * s, e.button.y * pd * s); break;
             case SDL_EVENT_MOUSE_BUTTON_UP:
                 if (g_sel_drag) { take_selection(); g_sel_drag = 0; }
+                if (g_area_drag) take_area();
                 g_drag = 0; g_pan = 0;
                 break;
             case SDL_EVENT_MOUSE_MOTION: mouse_move(e.motion.x * pd * s, e.motion.y * pd * s, e.motion.xrel * pd, e.motion.yrel * pd); break;

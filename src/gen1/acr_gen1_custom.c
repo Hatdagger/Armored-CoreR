@@ -195,6 +195,16 @@ int acr_gen1_custom_parse(const char *text, size_t len, acr_gen1_custom *c, char
                 }
                 else if (!strcmp(key, "add_from")) c->add_from = (int16_t)strtol(p, NULL, 10);
                 else if (!strcmp(key, "add_from2")) c->add_from2 = (int16_t)strtol(p, NULL, 10);
+                else if (!strcmp(key, "perimeter")) {
+                    int v[6] = { 0, 0, 0, 0, -32000, 32000 };
+                    const int got = read_numbers(&p, le, v, 6);
+                    if (got != 4 && got != 6) { say_err(err, err_size, "perimeter must be [x0, z0, x1, z1] or [x0, z0, x1, z1, top, bottom]", c->id); return 0; }
+                    if (c->perims >= ACR_GEN1_MISSION_PERIMS) { say_err(err, err_size, "at most 5 perimeter lines", c->id); return 0; }
+                    int32_t *q = c->perim[c->perims++];
+                    q[0] = v[0] < v[2] ? v[0] : v[2]; q[2] = v[0] < v[2] ? v[2] : v[0];
+                    q[1] = v[1] < v[3] ? v[1] : v[3]; q[3] = v[1] < v[3] ? v[3] : v[1];
+                    q[4] = v[4] < v[5] ? v[4] : v[5]; q[5] = v[4] < v[5] ? v[5] : v[4];
+                }
                 else if (!strcmp(key, "start_at")) {
                     int v[4] = { 0, 0, 0, 0 };
                     if (read_numbers(&p, le, v, 4) < 3) { say_err(err, err_size, "start_at must be [x, y, z, facing]", c->id); return 0; }
@@ -561,6 +571,8 @@ void acr_gen1_custom_info(const acr_gen1_custom *c, acr_gen1_mission_info *m) {
     m->kill_pay = c->kill_pay;
     m->start_on = c->start_on;
     for (int i = 0; i < 4; ++i) m->start_at[i] = c->start_at[i];
+    m->perims = c->perims;
+    memcpy(m->perim, c->perim, sizeof m->perim);
     m->time_ms = (int32_t)((int64_t)c->time_ticks * 1000 / ACR_GEN1_CUSTOM_TICKS_PER_S);
     m->pages = c->pages;
     for (int k = 0; k < c->pages; ++k) memcpy(m->page[k], c->page[k], sizeof m->page[k]);
