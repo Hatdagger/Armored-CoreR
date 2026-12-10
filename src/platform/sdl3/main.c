@@ -7303,7 +7303,21 @@ int main(int argc, char **argv) {
                         if (battle.mission.run.control_at < 0) battle.mission.run.control_at = (int32_t)battle.mission.run.tick;
                     }
                 }
+                /* [Gen2] its AC2 energy bar: AC2 energy weapons pay from it
+                 * and the AI reads it (feel pass; the Gen 1 bar was used) */
+                battle.f[1].gen2_energy_on = (uint8_t)g_gen2_link_live;
+                if (g_gen2_link_live) {
+                    battle.f[1].gen2_energy = g_gen2_link.ac.energy;
+                    battle.f[1].gen2_energy_max = g_gen2_link.stats.boost_max;
+                    battle.f[1].gen2_charging = g_gen2_link.ac.charging;
+                    battle.f[1].gen2_en_spent = 0;
+                }
                 acr_gen1_battle_step(&battle, in2, act);
+                if (g_gen2_link_live && battle.f[1].gen2_en_spent) {
+                    g_gen2_link.ac.energy -= battle.f[1].gen2_en_spent;
+                    if (g_gen2_link.ac.energy < 0) g_gen2_link.ac.energy = 0;
+                    battle.f[1].gen2_en_spent = 0;
+                }
                 {   /* VIBRATION (rumble.h): each player's controller shakes when their AC loses AP */
                     static int32_t rumble_ap_[2];
                     for (int k_ = 0; k_ < 2; ++k_) {

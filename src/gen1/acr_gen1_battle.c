@@ -548,6 +548,8 @@ int32_t acr_gen1_burn_quarters(int32_t hit_damage) {
     return hit_damage > 0 ? hit_damage * 4 >> 4 : 0;
 }
 
+static uint16_t refire_wait(acr_gen1_fighter *f, const acr_gen1_weapon *w, uint32_t base, uint32_t hold);
+
 int32_t acr_gen1_gen2_heat_gain(uint16_t gen2_heat) {
     return (int32_t)gen2_heat * 624 / 10;               /* x 0.24 x 2.6, in hundredths */
 }
@@ -602,7 +604,9 @@ static void weapon_hit(acr_gen1_battle *b, int target, int attacker, const acr_g
     int ignite = w->burn;
     if (t->gen2) {                                      /* [Gen 2] AC2 heat: x 0.24 more while overheated */
         if (w->gen2_heat) {
-            int32_t add = acr_gen1_gen2_heat_gain(w->gen2_heat) * 100;   /* 1/10000ths */
+            /* heat x 0.24 x the rate (0x13ECB0: p1_heatrate 1.0 outside VS,
+             * vs_heatrate 2.6 in VS), in 1/10000ths */
+            int32_t add = (int32_t)w->gen2_heat * 24 * (t->gen2_heat_pct ? t->gen2_heat_pct : 100);
             if (t->gen2_blocking) add = (int32_t)((int64_t)add * t->gen2_shield_heat / 1000);   /* the shield's share */
             t->gen2_temp += t->gen2_overheat ? add * 24 / 100 : add;
             if (!t->gen2_overheat && t->gen2_temp > t->gen2_temp_limit) t->gen2_overheat = 1;
@@ -1472,7 +1476,7 @@ static void missile_fire_tick(acr_gen1_battle *b, int i, int wi, int fire) {
             }
             eac_shot_at(b, i, vt, 2);                  /* message 2 after a launch (0x80083338) */
             if (f->locks) --f->locks;
-            if (!f->volley_ticks) { f->cooldown = (uint16_t)(w->interval + 1); f->locks = 0; }   /* + 1: as guns (VS 0x800818F0) */
+            if (!f->volley_ticks) { f->cooldown = refire_wait(f, w, w->interval + 1u, 0); f->locks = 0; }   /* + 1: as guns (VS 0x800818F0) */
         }
         return;
     }
@@ -1660,8 +1664,19 @@ static void fighter_tick(acr_gen1_battle *b, int i, int fire) {
  * rule; no_overdrain opponents go down to 1). Paired weapons (WG-XW11's two
  * sides, multi-shot triggers) pay shot by shot, so with energy for only one
  * the second doesn't come out (owner, 2026-12-01). */
+/* [Gen 2] Can an AC2 body pay this shot from its AC2 bar (0x13EC60)? */
+static int gen2_can_pay(const acr_gen1_fighter *f, const acr_gen1_weapon *w) {
+    return !f->gen2_charging && f->gen2_energy >= (int32_t)w->energy_per_shot;
+}
+
 static int pay_shot(acr_gen1_fighter *f, const acr_gen1_weapon *w) {
     const int32_t cost = (int32_t)w->energy_per_shot;
+    if (f->gen2_energy_on) {                            /* [Gen 2] from the AC2 bar */
+        if (!gen2_can_pay(f, w)) return 0;
+        f->gen2_energy -= cost;
+        f->gen2_en_spent += cost;
+        return 1;
+    }
     if (f->ac.drained || (f->ac.energy <= cost && !f->def->no_overdrain)) return 0;
     f->ac.energy = f->ac.energy > cost ? f->ac.energy - cost : 1;
     return 1;
@@ -2003,7 +2018,8 @@ static void fighter_step(acr_gen1_battle *b, int i, acr_gen1_actions a, int tick
     /* Energy per shot (2026-12-01; play-test: energy weapons cost nothing
      * and kept firing in forced charging). Like the blade: the bar not
      * locked and energy strictly above the cost; taken shot by shot below. */
-    if (w->energy_per_shot && (f->ac.drained || (f->ac.energy <= (int32_t)w->energy_per_shot && !f->def->no_overdrain)))
+    if (w->energy_per_shot && (f->gen2_energy_on ? !gen2_can_pay(f, w)   /* [Gen 2] the AC2 bar */
+                               : (f->ac.drained || (f->ac.energy <= (int32_t)w->energy_per_shot && !f->def->no_overdrain))))
         return;
     if (!acr_gen1_stance_ok(f)) return;
     if (f->swing || f->recover_ms || f->stagger) return;
@@ -2124,9 +2140,24 @@ static void fighter_step(acr_gen1_battle *b, int i, acr_gen1_actions a, int tick
      * other tick, 11 a second). Ours counts down before the fire test,
      * hence the + 1. */
     f->cooldown = (uint16_t)((f->burst_left ? w->burst_gap : w->interval) + 1);   /* in a burst: the gap (0x80081538) */
+    if (!f->burst_left) f->cooldown = refire_wait(f, w, f->cooldown, w->hold);   /* [Gen 2] AC2 frames */
     if (f->modern && w->straight)                    /* modern rockets: far slower to refire */
         f->cooldown = (uint16_t)(w->interval * MT(b, rocket_rof_pct, ROCKET_ROF_PCT) / 100u + 1);
     f->hold_left = w->hold;
+}
+
+/* [Gen 2] The refire wait of an AC2 weapon on an AC2 body, in steps: its
+ * reload is AC2 frames (0x149BF0), ACR_GEN2_FRAMES_X1000 / 1000 to a step;
+ * the part of a step left over is carried to the next shot, so the shots
+ * come at AC2's rate over time (a 3-frame gun: 1, 1, 2 steps ... not 1).
+ * hold: the steps the firing pose takes first. Gen 1: base, unchanged. */
+static uint16_t refire_wait(acr_gen1_fighter *f, const acr_gen1_weapon *w, uint32_t base, uint32_t hold) {
+    if (!f->gen2 || !w->gen2_reload) return (uint16_t)base;
+    const int32_t owed = (int32_t)w->gen2_reload * 1000 + f->gen2_reload_carry;
+    int32_t steps = owed / ACR_GEN2_FRAMES_X1000;
+    f->gen2_reload_carry = owed - steps * ACR_GEN2_FRAMES_X1000;
+    steps -= (int32_t)hold;
+    return (uint16_t)(steps < 1 ? 1 : steps);
 }
 
 /* Does the segment p0 -> p1 pass through the AC's cylinder (feet at fy)?
@@ -5455,6 +5486,7 @@ void acr_gen1_eac_shot_weapon(const acr_gen1_eac_weapon *rw, const acr_gen1_weap
     out->ammo = 0;
     out->energy_per_shot = 0;
     out->gen2_heat = 0;
+    out->gen2_reload = 0;
     if (rw->kind == 0 || rw->kind == 0x80) out->range = rw->range + 400;
     else if (rw->kind == 2) out->range = rw->range;
 }

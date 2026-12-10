@@ -1717,6 +1717,64 @@ int main(void) {
             EXPECT(t->gen2_blocks == (k == 0) && !t->gen2_blocking);
         }
     }
+    {   /* [Gen 2] Feel pass (2026-12-10). An AC2 body's energy weapon pays
+         * from its AC2 bar (0x13EC60: not charging, energy >= the cost) and
+         * leaves the Gen 1 bar alone. */
+        static acr_gen1_battle c;
+        setup(&c, 3000);
+        c.f[1].weapons = 1; c.f[1].weapon[0] = rifle(); c.f[1].ammo[0] = 50;
+        c.f[1].weapon[0].energy = 1; c.f[1].weapon[0].energy_per_shot = 3280;   /* KARASAWA-MK2 */
+        c.f[1].gen2 = 1; c.f[1].gen2_damage_pct = 171;
+        c.f[1].gen2_energy_on = 1; c.f[1].gen2_energy = 3280; c.f[1].gen2_energy_max = 30000;
+        c.f[1].ac.energy = 100;                                   /* the Gen 1 bar: not used */
+        const acr_gen1_actions f1[2] = { { 0 }, { 1, 0, 0, 0 } };
+        acr_gen1_battle_step(&c, none, f1);
+        EXPECT(c.f[1].ammo[0] == 49 && c.f[1].gen2_energy == 0 && c.f[1].gen2_en_spent == 3280);
+        for (int k = 0; k < 40; ++k) acr_gen1_battle_step(&c, none, f1);   /* empty: no more */
+        EXPECT(c.f[1].ammo[0] == 49);
+        c.f[1].gen2_energy = 30000; c.f[1].gen2_charging = 1;      /* charging: none either */
+        for (int k = 0; k < 40; ++k) acr_gen1_battle_step(&c, none, f1);
+        EXPECT(c.f[1].ammo[0] == 49);
+    }
+    {   /* [Gen 2] An AC2 weapon on an AC2 body refires by its reload in AC2
+         * frames, the part of a step carried over: AR/K (3 frames) fires
+         * 20 times a second, not 22; RF/37 (33 frames) every 12.1 steps. */
+        static const struct { uint8_t reload; int shots; } k_rl[] = { { 3, 440 }, { 33, 40 }, { 5, 264 } };
+        for (unsigned r = 0; r < sizeof k_rl / sizeof k_rl[0]; ++r) {
+            static acr_gen1_battle c;
+            setup(&c, 3000);
+            c.f[1].weapons = 1; c.f[1].weapon[0] = rifle(); c.f[1].ammo[0] = 2000;
+            c.f[1].weapon[0].interval = 0; c.f[1].weapon[0].hold = 0; c.f[1].weapon[0].lock_ms = 0;
+            c.f[1].weapon[0].gen2_reload = k_rl[r].reload;
+            c.f[1].gen2 = 1; c.f[1].gen2_damage_pct = 171;
+            c.f[0].ap = c.f[0].ap_max = 1000000;
+            const acr_gen1_actions f1[2] = { { 0 }, { 1, 0, 0, 0 } };
+            for (int k = 0; k < 484; ++k) acr_gen1_battle_step(&c, none, f1);   /* 22 seconds: 1320 frames */
+            const int shots = 2000 - c.f[1].ammo[0];
+            EXPECT(shots >= k_rl[r].shots - 1 && shots <= k_rl[r].shots + 1);
+            if (shots < k_rl[r].shots - 1 || shots > k_rl[r].shots + 1)
+                printf("  gen2 reload %u: %d shots in 1320 frames\n", k_rl[r].reload, shots);
+        }
+    }
+    {   /* [Gen 2] Hit heat on an AC2 body at the arena rate: ZWG-RF/37 (heat
+         * 91) adds 91 x 0.24 = 21.84 temperature, 2.6 x that in VS. */
+        for (int vs = 0; vs < 2; ++vs) {
+            static acr_gen1_battle c;
+            setup(&c, 3000);
+            c.f[0].weapons = 1; c.f[0].weapon[0] = rifle(); c.f[0].ammo[0] = 200;
+            c.f[0].weapon[0].gen2_heat = 91;
+            acr_gen1_fighter *t = &c.f[1];
+            t->gen2 = 1; t->gen2_damage_pct = 171; t->gen2_heat_pct = (uint16_t)(vs ? 260 : 100);
+            t->gen2_stability = 100; t->gen2_temp_limit = 100000000;
+            int n = 0;
+            while (t->ap == t->ap_max && n++ < 400) acr_gen1_battle_step(&c, none, fire);
+            const int32_t hit = t->ap_max - t->ap;
+            EXPECT(hit == acr_gen1_hit_ap(218, 27) * 171 / 100);
+            const int32_t want = vs ? 567840 : 218400;   /* 1/10000ths, before a step's cooling */
+            EXPECT(t->gen2_temp <= want && t->gen2_temp > want - 20000);
+            if (!(t->gen2_temp <= want && t->gen2_temp > want - 20000)) printf("  gen2 heat %d: %d\n", vs, t->gen2_temp);
+        }
+    }
     {   /* [Gen 2] AC2's gun lock (0x157FB8): locked the first step in the
          * inner box, even on a target moving fast, aiming straight at it;
          * the lead is refined once every FCS sight frames (65 here: from
