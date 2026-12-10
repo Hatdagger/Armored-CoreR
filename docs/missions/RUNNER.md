@@ -262,14 +262,14 @@ misreading: the game queues.**
   (2 lost after ~18-20 s, the third ~75 s); win and fail run as above. The sandbox harness gives units the
   turret brain unless told they walk (the game does that from the model's animations, `demo_units.c`).
 
-## Why the other missions aren't full yet (m12 is full since chat 4c, m1 since chat 4i, m11 since 4m, m14 since 4q, m8 since 4r, m10 since 4s, m18 since 4t, m4 since 4u)
+## Why the other missions aren't full yet (m12 is full since chat 4c, m1 since chat 4i, m11 since 4m, m14 since 4q, m8 since 4r, m10 since 4s, m18 since 4t, m4 since 4u, m17 and m9 since 4v)
 
 | Mission | What it still needs |
 |---|---|
 | m5 | `drone-missile`, an enemy AC |
 | m13 | route vehicles (they call the hook), a flyer |
-| m3, m9 | flyers and enemy ACs (`flyer-indoor`, m9's flyer, is played since chat 4s; `hover-gun-shell` since 4u) |
-| m6, m7, m16, m17, m19 | enemy ACs (m6 `big-mt`, m7 a vehicle and `emitter-3`, m17 `keep_alive`) |
+| m3 | flyers and enemy ACs (`flyer-indoor`, m9's flyer, is played since chat 4s; `hover-gun-shell` since 4u) |
+| m6, m7, m16, m19 | enemy ACs (m6 `big-mt`, m7 a vehicle and `emitter-3`) |
 
 ## Adding a mission (chat 4)
 
@@ -741,3 +741,18 @@ roster for `raven_beaten` (rank 24 Super Bow, rank 28 Goldy: **both are marked o
 The stand-in shots above can become the real ones: the class-7 shot of mission 15's heavy guns, mission 1's
 cannons and `turret-single` is the player's **timed shell** (the grenade type), the indoor flyers' energy weapon
 is a **B shot**, and `emitter-3`'s shot is the **mine** (ACG1PLUS `enemy-units.md` §9, §10).
+
+## Missions 17 and 9 are full (chat 4v, 2026-12-07)
+
+- **m17 Defend Laboratory:** placements 4-5, 6-7, 8-9 come in three waves; each AC walks to its gate's waypoint
+  (`"waypoint_group": {"4": 3, "5": 3, "6": 1, ...}`: a group per placement, read into `wp_first` / `wp_recs`).
+  Each wave's gate line twice, counted on radio-idle passes (`idle_ticks`), dropped once the wave is down. Hustler
+  One (10) after wave 3: line 75 on his first hit (`{"damaged": n}`: made, AP below its placement's AP), and at
+  AP 0 he stands (`{"keep_alive": n}`: any placement a keep_alive names gets `acr_gen1_unit.keep` when made, so
+  the hit that takes him to 0 doesn't put him down; the action itself re-applies it). Then freeze, film 0 skipped,
+  COM 153, win. No failure of its own (the gates aren't checked, as on the disc).
+  Stand-in: the attackers' move / hold record swap (m7's guards) is not played.
+- **m9 Enter Abandoned Mine:** nothing new in the runner: line 45, The Wolf's lines in point 3's box, rank 14 and
+  door 169 unlocked when he is down, line 48 when it opens, the container wins. The lift (section 142) runs on the
+  import's lift rules; its own handler was not read.
+- Neither was flown on the real map in chat 4v: play-test lists `PLAYTEST-m17.md`, `PLAYTEST-m9.md`.

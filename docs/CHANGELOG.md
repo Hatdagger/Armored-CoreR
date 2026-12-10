@@ -2,6 +2,25 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-07: Missions 17 (Defend Laboratory) and 9 (Enter Abandoned Mine) played from their specs
+
+**Why.** Owner: build m17 and m9 from the full specs read in ACG1PLUS PR #70.
+
+**Now.**
+- Both specs copied from ACG1PLUS (`detail: "full"`); 13 of 20 MoA missions now play from specs.
+- m17: three waves of two ACs, each sent to its own gate (`waypoint_group` can now be given per placement); each
+  gate's warning line twice, 60 radio-idle passes apart, dropped once that wave is down; then Hustler One. His
+  first hit says "Why are you here?" (new condition `damaged`). At AP 0 he stays standing (new: `keep_alive`, unit
+  field `keep`: no explosion, no more damage), the ending film is skipped (line 76, player and Hustler moved), COM
+  153, win. The ACR copy of the spec adds the second lines of waves 2 and 3 and uses `idle_ticks` for the line
+  clock (the code's numbers; ACG1PLUS's copy had them only in notes).
+- m9 needed no new runner code; it now plays from its spec instead of the hand-written rules.
+- `test_m17`, `test_m9`; full count 13; 49/49.
+- Not flown on the real maps yet (no disc data in this build). Stand-in: m17's attackers always use their move
+  record (the disc swaps to a hold record now and then, as mission 7's guards; the import has no hold record).
+
+**Way back.** Revert this PR, or `ACR_MISSION_SPECS=off` for the old hand-written rules.
+
 ## 2026-12-10: Mission triggers (game and mission builder)
 
 **Why.** Owner: "keys / door triggers or wave triggers etc", then "Let's focus on the mission builder, making sure it

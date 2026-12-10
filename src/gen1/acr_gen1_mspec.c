@@ -307,6 +307,7 @@ static int cond_key(reader *r, int k) {
     SIMPLE("radio_showing", ACR_MSC_RADIO_SHOWING)
     SIMPLE("hook_event", ACR_MSC_HOOK_EVENT)
     SIMPLE("player_on_floor", ACR_MSC_PLAYER_ON_FLOOR)
+    SIMPLE("damaged", ACR_MSC_DAMAGED)
     SIMPLE("field_left_le", ACR_MSC_FIELD_LEFT_LE)
 #undef SIMPLE
     if (tok_is(r, k, "all_destroyed")) return new_cond(r, ACR_MSC_ALL_DESTROYED);
@@ -509,7 +510,6 @@ static void action(reader *r, int i) {
         a->op = ACR_MSA_NOTE;
     }
 #undef HAS
-    if (a->op == ACR_MSA_KEEP_ALIVE) note(r, "act:", "keep_alive");
     ++s->acts;
 }
 
@@ -579,7 +579,17 @@ int acr_gen1_mspec_parse(const char *json, size_t len, acr_gen1_mspec *out, char
             u->wreck = (uint8_t)(wr >= 0 && tok_is(&r, wr, "placement"));
             const int ac = get(&r, k, "ac");
             if (ac >= 0) {
-                u->wp_group = (uint8_t)tok_int(&r, get(&r, ac, "waypoint_group"), 0);
+                const int wg = get(&r, ac, "waypoint_group");
+                u->wp_group = (uint8_t)tok_int(&r, wg, 0);
+                u->wp_first = out->nums;
+                if (wg >= 0 && t[wg].type == JSMN_OBJECT) {   /* by placement (m17) */
+                    int e2 = wg + 1;
+                    for (int j = 0; j < t[wg].size && u->wp_recs < 64; ++j, e2 = skip(&r, e2 + 1)) {
+                        push_num(&r, tok_int(&r, e2, -1));
+                        push_num(&r, tok_int(&r, e2 + 1, 0));
+                        ++u->wp_recs;
+                    }
+                }
                 u->fly = (uint16_t)tok_int(&r, get(&r, ac, "fly_height_range"), 0);
                 const int from = get(&r, ac, "fly_height_from");
                 u->from_floor = (uint8_t)(from >= 0 && tok_is(&r, from, "own floor"));
@@ -825,6 +835,14 @@ int acr_gen1_mspec_kind(const acr_gen1_mspec *s, int type, int *role) {
     return ACR_GEN1_KIND_UNKNOWN;
 }
 
+/* A placement some {"keep_alive": n} names stands at AP 0 from the
+ * start (m17: the hook sets +0x49 = 255 the pass his AP reaches 0, before
+ * the engine can take him away; acr_gen1_unit.keep). */
+static void keep_alive_field(const acr_gen1_mspec *s, acr_gen1_unit *u) {
+    for (int k = 0; k < s->acts; ++k)
+        if (s->act[k].op == ACR_MSA_KEEP_ALIVE && s->act[k].a == u->record) u->keep = 1;
+}
+
 /* An enemy AC's handler sets these after the library's set-up (m14
  * 0x800A15B4-0x800A15C4), so its first think runs without them. */
 static void eac_handler_fields(const acr_gen1_mspec *s, acr_gen1_unit *u) {
@@ -833,6 +851,9 @@ static void eac_handler_fields(const acr_gen1_mspec *s, acr_gen1_unit *u) {
         if (s->unit[k].type == u->type) {
             u->eac_fly = s->unit[k].fly;
             u->eac_wp_group = s->unit[k].wp_group;
+            for (int j = 0; j < s->unit[k].wp_recs; ++j)
+                if (s->num[s->unit[k].wp_first + 2 * j] == u->record)
+                    u->eac_wp_group = (uint8_t)s->num[s->unit[k].wp_first + 2 * j + 1];
             u->eac_from_floor = s->unit[k].from_floor;
             return;
         }
@@ -873,6 +894,7 @@ static void respawn(acr_gen1_battle *b, int ui) {
     u->wait = ACR_GEN1_WAIT_SECTION;
     acr_gen1_unit_set_kind(b, ui, b->mission.spec->slot, u->kind);
     eac_handler_fields(b->mission.spec, u);
+    keep_alive_field(b->mission.spec, u);
 }
 
 /* Watcher points (class 0xF4): gone once everything they watch is. */
@@ -1083,6 +1105,10 @@ static int cond(acr_gen1_battle *b, int ci) {
     case ACR_MSC_AP_ZERO: {
         const acr_gen1_unit *u = unit_of(b, c->a);
         return u && u->active && u->ap <= 0;
+    }
+    case ACR_MSC_DAMAGED: {
+        const acr_gen1_unit *u = unit_of(b, c->a);
+        return u && u->active && u->wait == ACR_GEN1_WAIT_NONE && u->ap < u->ap_max;
     }
     case ACR_MSC_SECTION_STATE: {
         const int d = acr_gen1_door_find(&b->gim, c->a);
@@ -1318,6 +1344,11 @@ static void run_action(acr_gen1_battle *b, const acr_gen1_mspec_act *a) {
         post(run, a->b == 1 ? ACR_MSO_FADE_WHITE : a->b == 2 ? ACR_MSO_FADE_IN : a->b == 3 ? ACR_MSO_FADE_FROM_WHITE
                 : ACR_MSO_FADE_BLACK, a->a);
         break;
+    case ACR_MSA_KEEP_ALIVE: {   /* m17 0x800A2018: +0x49 = 255 (set from the start: keep_alive_field) */
+        acr_gen1_unit *u = unit_of(b, a->a);
+        if (u) { u->keep = 1; if (u->ap <= 0) u->down = 0; }
+        break;
+    }
     case ACR_MSA_FALL: {
         const acr_gen1_sections *ss = m->sections;
         if (!ss || a->b < 0 || a->b >= ACR_GEN1_POINTS || a->c < 0 || a->c >= ACR_GEN1_POINTS ||
@@ -1428,6 +1459,7 @@ void acr_gen1_mspec_start(acr_gen1_battle *b, const acr_gen1_mspec *spec, const 
         un->kind = (uint8_t)acr_gen1_mspec_kind(spec, un->type, &role);
         acr_gen1_unit_set_kind(b, u, spec->slot, un->kind);
         eac_handler_fields(spec, un);
+        keep_alive_field(spec, un);
         if (role == ACR_GEN1_ROLE_ALLY || (un->record < 64 && ((spec->allies >> un->record) & 1))) un->team = 0;
         if (un->kind == ACR_GEN1_KIND_AIM_MARKER) {
             un->ghost = 1;

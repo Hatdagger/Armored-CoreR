@@ -3,10 +3,17 @@
  "game": "moa",
  "slot": 17,
  "name": "Defend Laboratory",
- "detail": "outline",
+ "detail": "full",
  "data": "moa-m17.json",
  "module": {
-  "every_tick": "0x800A1DAC"
+  "every_tick": "0x800A1DAC",
+  "init": "0x800A1D9C (stub)",
+  "event": "0x800A1DA4 (stub)",
+  "results": "0x800A1D94 (stub)",
+  "on_destroy": "0x800A1D94 (stub)",
+  "map_setup": "0x800A1D94 (stub)",
+  "note": "Module FDAT 85 (chat 4u, 2026-12-06). Header 0x800A0DD0: type 1 at +0x24 (0x800A1A30), type 2 at +0x28 (0x800A1CC8), type 3 at +0x2C (0x800A1D28); no section or point handlers. The module's own code is 0x800A1550-0x800A20CF, the shared enemy-AC library from 0x800A20D0 (enemy-ac.md table, row 17). 0x800A1550 / 0x800A15AC / 0x800A1604 are three small state setters (0x8007B598 / 0x8007B684 / 0x8007B6FC with a placement-record argument), 0x800A165C the type-1 message handler (picks a walk with rand(500)-250 offsets, as m7's guards), 0x800A1898 type 1's per-tick, 0x800A1D3C(n) clears placement n's object +0x54..+0x64 (its five routines: frozen). 0x800A1C70 is a copy of type 2's handler that nothing references. State words (file values): 0x800A8748 wave table (4,5 / 6,7 / 8,9), 0x800A8760 gate lines (73, 71, 72, 74), 0x800A8770 wave 0, 0x800A8774 lines left 2, 0x800A8778 line clock 60, 0x800A877C Hustler hit line shown 0, 0x800A8780 win done 0.",
+  "hook_gate": "The hook runs only while M+0x0C (0x800A0DBC) has none of 0x381 and the player's AP (0x801E73B0) is not 0, as m10 / m18. It calls the start sequence 0x8009105C every pass."
  },
  "player": {
   "start": {
@@ -19,28 +26,107 @@
    "type": 1,
    "kind": "enemy-ac",
    "role": "enemy",
-   "note": "placements 4-9, three waves of two (list 0x800A8748)",
+   "note": "placements 4-9, three waves of two (wave table 0x800A8748). AP 5,000 each. 4/5 start on the map (section 233); 6/7 (section 227) and 8/9 (section 225) are flag 0x40, made by the hook",
    "brain": "0x800A7CC0",
-   "ac": {"record_offset": "0x6EF0", "model": 178, "team": 2, "team_word": "0x2", "state": "biped", "waypoint_group": "2, 3 or 4 by placement", "fly_height_range": 0, "fly_height_from": "target height", "src": "enemy-ac.md", "layer": "gate attackers with MT bodies. Per-tick 0x800A1898 swaps between two records like mission 7 type 4 (hold record 0x800A777C); the handler picks the waypoint group (2, 3 or 4) from the placement the unit came from"}
+   "ac": {
+    "record_offset": "0x6EF0",
+    "model": 178,
+    "team": 2,
+    "team_word": "0x2",
+    "state": "biped",
+    "waypoint_group": {
+     "4": 3,
+     "5": 3,
+     "6": 1,
+     "7": 1,
+     "8": 2,
+     "9": 2
+    },
+    "fly_height_range": 0,
+    "fly_height_from": "target height",
+    "src": "code (0x800A1A30)",
+    "layer": "Handler 0x800A1A30: team word 2, record 0x800A7CC0, library set-up 0x800A7730, per-tick 0x800A1898, +0x170 / +0x174 / +0x108 = 0. Waypoint group (+0x106) by the placement record it came from (0x801E6748 + 44n, byte +1 = object slot, byte +0 = 1): placements 4-5 group 3, 6-7 group 1, 8-9 group 2 (and 10 group 4, unused: 10 is type 2). Group n is gate n's waypoint (points 6 / 4 / 5 / 7 for groups 3 / 1 / 2 / 4, event2 kind = group), so each wave walks to the gate its warning line names. Per-tick 0x800A1898 is m7's guard swap: every 10 / 20 passes (+0x108 countdown) a record on the move (0x800A7CC0) has a 71% chance to switch to the hold record 0x800A777C, the hold record a 21% chance to switch back; while +0x174 is set the AC turns toward the player 64 a pass (0x800136E0) and, on the move record, when its +0x170 count runs out it sends itself message 6 (0x800A165C). Then the library per-tick 0x800A5934."
+   }
   },
   {
    "type": 2,
    "kind": "enemy-ac",
    "role": "target",
-   "note": "placement 10 (flag 0x40)",
+   "note": "placement 10 (flags 0x2C0: made by the hook), AP 18,000, section 238 by Gate Four",
    "name": "Hustler One",
    "brain": "0x800A8204",
-   "ac": {"record_offset": "0x7434", "model": 206, "team": 2, "team_word": "0x102", "state": "biped", "waypoint_group": 4, "fly_height_range": 0, "fly_height_from": "target height", "src": "enemy-ac.md"}
+   "ac": {
+    "record_offset": "0x7434",
+    "model": 206,
+    "team": 2,
+    "team_word": "0x102",
+    "state": "biped",
+    "waypoint_group": 4,
+    "fly_height_range": 0,
+    "fly_height_from": "target height",
+    "src": "code (0x800A1CC8)",
+    "layer": "Handler 0x800A1CC8: team word 0x102, record 0x800A8204, library set-up, animation 0, per-tick = the library's 0x800A5934 (no swap), +0x106 = 4"
+   }
   },
   {
    "type": 3,
    "kind": "prop",
    "role": "prop",
-   "note": "placements 11-13"
+   "note": "placements 11-13, model 999 (no model), one at each of gates One, Two and Three (sections 227, 225, 237; none at Gate Four). Handler 0x800A1D28: +0x36 = 1 (the player's team), +0x32 = 1, +0x16E = 1; no routines, AP 0. Likely what the attackers' picker aims at besides the player, as m1's aim markers (guess, not followed)"
   }
  ],
  "gimmicks": [],
- "points": [],
+ "points": [
+  {
+   "n": 4,
+   "role": "waypoint",
+   "group": 1,
+   "gate": 1,
+   "section": 227,
+   "note": "class 248, box, goal kind 250 (event1)"
+  },
+  {
+   "n": 5,
+   "role": "waypoint",
+   "group": 2,
+   "gate": 2,
+   "section": 225
+  },
+  {
+   "n": 6,
+   "role": "waypoint",
+   "group": 3,
+   "gate": 3,
+   "section": 237
+  },
+  {
+   "n": 7,
+   "role": "waypoint",
+   "group": 4,
+   "gate": 4,
+   "section": 238
+  },
+  {
+   "n": 0,
+   "role": "cutscene",
+   "note": "ending cutscene: the player is put here"
+  },
+  {
+   "n": 1,
+   "role": "cutscene",
+   "note": "ending cutscene: Hustler One is put here"
+  },
+  {
+   "n": 8,
+   "role": "cutscene",
+   "note": "ending cutscene camera, first 50 ticks"
+  },
+  {
+   "n": 9,
+   "role": "cutscene",
+   "note": "ending cutscene camera, last 100 ticks"
+  }
+ ],
  "objectives": [
   {
    "id": "waves",
@@ -58,14 +144,86 @@
   },
   {
    "id": "hustler",
-   "text": "Defeat Hustler One",
+   "text": "Bring Hustler One's AP to 0",
    "done_when": {
     "ap_zero": 10
    }
   }
  ],
- "fail": [],
+ "fail": [
+  {
+   "note": "None of its own: no clock, no gate checks, no failed end. Only the engine's AC destroyed (COM 155, 0x200), spec §3.6. The briefing's 'defend all gates' is not enforced"
+  }
+ ],
  "events": [
+  {
+   "id": "begin",
+   "when": {
+    "ticks_after_load": 0
+   },
+   "do": [],
+   "once": true,
+   "src": "code",
+   "note": "ACR copy (chat 4v): the hook's first pass; the line clock starts at 60 (file value 0x800A8778) and lines left at 2"
+  },
+  {
+   "id": "line_w1_a",
+   "when": {
+    "all": [
+     {
+      "idle_ticks": {
+       "after_event": "begin",
+       "ticks": 60
+      }
+     },
+     {
+      "not": {
+       "destroyed": [
+        4,
+        5
+       ]
+      }
+     }
+    ]
+   },
+   "do": [
+    {
+     "message": 73
+    }
+   ],
+   "once": true,
+   "src": "code",
+   "note": "Gate Three, first time. ACR copy (chat 4v): the line clock 0x800A8778 counts down only on radio-idle passes, so 'idle_ticks' 60 after the previous step; 'not destroyed' = the wave word moved on, so the old gate's line is dropped"
+  },
+  {
+   "id": "line_w1_b",
+   "when": {
+    "all": [
+     {
+      "idle_ticks": {
+       "after_event": "line_w1_a",
+       "ticks": 60
+      }
+     },
+     {
+      "not": {
+       "destroyed": [
+        4,
+        5
+       ]
+      }
+     }
+    ]
+   },
+   "do": [
+    {
+     "message": 73
+    }
+   ],
+   "once": true,
+   "src": "code",
+   "note": "Gate Three again (lines left 2)"
+  },
   {
    "id": "wave2",
    "when": {
@@ -83,7 +241,66 @@
     }
    ],
    "once": true,
-   "src": "code"
+   "src": "code",
+   "note": "0x800A1E04-0x800A1F08: both records of the current pair at 3 (destroyed): wave +1, the next pair made (0x8007ECEC), line clock 60, lines left 2"
+  },
+  {
+   "id": "line_w2",
+   "when": {
+    "all": [
+     {
+      "idle_ticks": {
+       "after_event": "wave2",
+       "ticks": 60
+      }
+     },
+     {
+      "not": {
+       "destroyed": [
+        6,
+        7
+       ]
+      }
+     }
+    ]
+   },
+   "do": [
+    {
+     "message": 71
+    }
+   ],
+   "once": true,
+   "src": "code",
+   "note": "Gate One"
+  },
+  {
+   "id": "line_w2_b",
+   "when": {
+    "all": [
+     {
+      "idle_ticks": {
+       "after_event": "line_w2",
+       "ticks": 60
+      }
+     },
+     {
+      "not": {
+       "destroyed": [
+        6,
+        7
+       ]
+      }
+     }
+    ]
+   },
+   "do": [
+    {
+     "message": 71
+    }
+   ],
+   "once": true,
+   "src": "code",
+   "note": "Gate One again (lines left 2: 0x800A1F08 sets it for each wave)"
   },
   {
    "id": "wave3",
@@ -105,6 +322,64 @@
    "src": "code"
   },
   {
+   "id": "line_w3",
+   "when": {
+    "all": [
+     {
+      "idle_ticks": {
+       "after_event": "wave3",
+       "ticks": 60
+      }
+     },
+     {
+      "not": {
+       "destroyed": [
+        8,
+        9
+       ]
+      }
+     }
+    ]
+   },
+   "do": [
+    {
+     "message": 72
+    }
+   ],
+   "once": true,
+   "src": "code",
+   "note": "Gate Two"
+  },
+  {
+   "id": "line_w3_b",
+   "when": {
+    "all": [
+     {
+      "idle_ticks": {
+       "after_event": "line_w3",
+       "ticks": 60
+      }
+     },
+     {
+      "not": {
+       "destroyed": [
+        8,
+        9
+       ]
+      }
+     }
+    ]
+   },
+   "do": [
+    {
+     "message": 72
+    }
+   ],
+   "once": true,
+   "src": "code",
+   "note": "Gate Two again"
+  },
+  {
    "id": "hustler",
    "when": {
     "destroyed": [
@@ -121,7 +396,42 @@
    ],
    "once": true,
    "src": "code",
-   "note": "gate lines 73 / 71 / 72 / 74; COM 75 on his first hit"
+   "note": "wave becomes 3: placement record 0x801E6900 (10) made"
+  },
+  {
+   "id": "line_hustler",
+   "when": {
+    "all": [
+     {
+      "idle_ticks": {
+       "after_event": "hustler",
+       "ticks": 60
+      }
+     }
+    ]
+   },
+   "do": [
+    {
+     "message": 74
+    }
+   ],
+   "once": true,
+   "src": "code",
+   "note": "Gate Four, once only: showing it sets the wave word to 4, which ends the wave and line logic"
+  },
+  {
+   "id": "hustler_hit",
+   "when": {
+    "damaged": 10
+   },
+   "do": [
+    {
+     "message": 75
+    }
+   ],
+   "once": true,
+   "src": "code",
+   "note": "0x800A1FB8-0x800A2014, checked from wave 3 on: 'Why are you here?' ACR copy (chat 4v): condition 'damaged' (made, AP below its placement's AP)"
   },
   {
    "id": "win",
@@ -133,8 +443,17 @@
      "keep_alive": 10
     },
     {
+     "freeze": [
+      10
+     ]
+    },
+    {
      "cutscene": 0,
      "code": "0x800"
+    },
+    {
+     "message": 153,
+     "box": 200
     },
     {
      "end": "complete",
@@ -142,17 +461,42 @@
     }
    ],
    "once": true,
-   "src": "code"
+   "src": "code",
+   "note": "0x800A2018-0x800A20B0: his +0x49 = 255, 0x800A1D3C(10) clears his routines, cutscene 0x800, camera word 0x801EAA28 = 0 and six camera halfwords copied from 0x801B3D38+0x7858.. (cosmetic, as m18), COM 153, end 0x80, win word 1"
   }
  ],
  "cutscenes": [
   {
    "n": 0,
+   "code": "0x800",
+   "flags": [
+    "camera_behind_player_after"
+   ],
+   "played_by": "win",
    "ticks": 150,
    "takes": [
     0,
     10
-   ]
+   ],
+   "radio": [
+    {
+     "tick": 2,
+     "line": 76
+    }
+   ],
+   "moves": [
+    {
+     "tick": 0,
+     "placement": 0,
+     "put_at_point": 0
+    },
+    {
+     "tick": 0,
+     "placement": 10,
+     "put_at_point": 1
+    }
+   ],
+   "note": "Map block 4, cutscene 0 (chat 4u): mode 0, 6 tracks, 150 ticks. Camera (kind 1): 100E 0, 1000 1, at point 8, wait 50; at point 9, wait 100. Look-at (kind 0): 100D 1 3 0 0 0, wait 50; 100D 0 0 0 -400 0, wait 100 (not decoded). General: wait 2, radio 1004 76 ('You are too powerful... modification is necessary.'), wait 55 + 93. Objects: 1005, take placement 0, put at point 0, 1002 8002 2 0, animation 9 0 0 0, wait 150. Objects: take placement 10, put at point 1, animation 0, 1002 8002 2 0, wait 10, animation 0x30 0 0x80 twice 10 apart, then E B 78 2710 7530, FFE0 50, 0 A 3 FF (not decoded). General: 1006 0x10 0x13, wait 150."
   }
  ],
  "effects": [],
@@ -164,14 +508,20 @@
   "next_mission": null
  },
  "unsure": [
-  "Outline: built from missions.md \"How each mission is won\" (every-tick hook read) and the data half; delays, radio timing and cutscene contents still to read.",
-  "No gate-lost failure exists in the code despite the briefing.",
-  "Waves 2-3 are flag 0x40 placements spawned by the module (spawn calls not pinned)."
+  "Player start: placement 0 (guess, as on every mission).",
+  "Each wave's gate line plays twice (lines left = 2 per wave); read so, odd enough to watch for (live test 117).",
+  "The line clock counts only radio-idle passes, so 'ticks_after' 60 is a floor, not exact.",
+  "Placements 11-13 (no-model props on the player's team at gates 1-3): taken to be aim targets, not followed into the picker.",
+  "Cutscene 0's 1002 8002, 100D, E / FFE0 / 0 A 3 FF and 1006 commands not decoded.",
+  "When the wave word is 3 the 'both destroyed' check reads table entry 3 (73, 71: past the placement table); harmless on the disc, an engine copy should skip it.",
+  "The library routines the ACs run are in enemy-ac.md, not read again here.",
+  "ACR copy (chat 4v): the type-1 move / hold record swap (m7's guard swap, hold record 0x800A777C) is not played: the attackers always use the move record (the import has no hold record yet)."
  ],
  "src": {
   "objectives": "code",
-  "events": "code (missions.md)",
-  "units": "code (survey) + data",
+  "events": "code (read in full, chat 4u)",
+  "units": "code + data",
+  "points": "data (waypoint groups from code)",
   "player": "guess"
  }
 }
