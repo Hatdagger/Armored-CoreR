@@ -31,6 +31,8 @@ typedef struct acr_gen1_flight {
     uint16_t turn;      /* most the heading turns a tick, 4096 a turn */
     uint16_t cone;      /* gives up once the target leaves +- this after being inside */
     uint8_t  kind;      /* 3 splits into four, 5 and 11 never give up */
+    uint8_t  lead;      /* aim-ahead passes toward where the target will be (flight +0x14,
+                         * 0x80088F60 -> 0x800155DC); 0 = straight at it */
 } acr_gen1_flight;
 
 typedef struct acr_gen1_weapon {
