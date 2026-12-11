@@ -149,6 +149,8 @@ enum {
     ACR_MSA_STREAKS,           /* {"streaks": {...}}: points num[first..] fire at the player (acr_gen1_battle_streak) */
     ACR_MSA_BREAK_SECTIONS,    /* {"break_sections": [s...]}: a hit of 10,000 to each breakable (m4 0x800A3C9C) */
     ACR_MSA_HARDEN,            /* {"harden": [s...]}: our mission files: those breakables take no more hits (stay whole) */
+    ACR_MSA_LOCK,              /* {"lock": {"sections", "message"}}: our mission files: those doors (and the pieces
+                                * moving with them) locked, `message` their line when run into */
     /* {"fall": {"model", "from_point", "to_point", "speed", "ticks"}}: one of the map's
      * extra models (slot 72 + n) flies from a point toward another at speed world units
      * a tick and reaches it `ticks` later (m4's meteorite, its film's hook 0x800A3AB4 ->
@@ -428,6 +430,8 @@ void acr_gen1_mspec_start(struct acr_gen1_battle *b, const acr_gen1_mspec *spec,
 /* One game tick (the battle calls it through acr_gen1_mission_tick). */
 void acr_gen1_mspec_tick(struct acr_gen1_battle *b);
 /* A radio / COM line shown by the map itself (a locked door's line). */
+/* Flag `name` of the running spec is set (0 when it has none). */
+int acr_gen1_mspec_flag(const struct acr_gen1_battle *b, const char *name);
 void acr_gen1_mspec_radio(struct acr_gen1_battle *b, int line, int box);
 
 /* The floor under fighter `fighter`, as the missions engine keeps it on

@@ -215,15 +215,16 @@ int acr_gen1_custom_parse(const char *text, size_t len, acr_gen1_custom *c, char
                             q = z;
                         } else ++q;
                     }
-                    static const char *const k_when[] = { "area", "time", "clear", "after", "destroyed" };
-                    static const char *const k_do[] = { "spawn", "say", "win", "fail" };
+                    static const char *const k_when[] = { "area", "time", "clear", "after", "destroyed", "key" };
+                    static const char *const k_do[] = { "spawn", "say", "win", "fail", "open" };
                     int w = -1, d = -1;
-                    for (int i = 0; i < 5; ++i) if (!strcmp(tok[0], k_when[i])) w = i;
-                    for (int i = 0; i < 4; ++i) if (!strcmp(tok[1], k_do[i])) d = i;
+                    for (int i = 0; i < 6; ++i) if (!strcmp(tok[0], k_when[i])) w = i;
+                    for (int i = 0; i < 5; ++i) if (!strcmp(tok[1], k_do[i])) d = i;
                     const int t = c->trigs;
                     if (w < 0 || d < 0 || (w == ACR_GEN1_TRIG_AREA && nn[0] < 4) || (w == ACR_GEN1_TRIG_AFTER && (nn[0] < 2 || nums[0][1] < 1 || nums[0][1] > t))
-                        || (d == ACR_GEN1_TRIG_SAY && !text[0]) || (d == ACR_GEN1_TRIG_SPAWN && !nn[1])) {
-                        say_err(err, err_size, "trigger must be [\"area|time|clear|after|destroyed\", a, b, c, d, \"spawn|say|win|fail\", ...]", c->id);
+                        || (d == ACR_GEN1_TRIG_SAY && !text[0]) || ((d == ACR_GEN1_TRIG_SPAWN || d == ACR_GEN1_TRIG_OPEN) && !nn[1])
+                        || (w == ACR_GEN1_TRIG_KEY && (nn[0] < 1 || nums[0][0] < 1 || nums[0][0] > ACR_GEN1_CUSTOM_KEYS))) {
+                        say_err(err, err_size, "trigger must be [\"area|time|clear|after|destroyed|key\", a, b, c, d, \"spawn|say|win|fail|open\", ...]", c->id);
                         return 0;
                     }
                     c->trig[t].when = (uint8_t)w;
@@ -235,9 +236,23 @@ int acr_gen1_custom_parse(const char *text, size_t len, acr_gen1_custom *c, char
                     }
                     c->trig[t].n = 0;
                     for (int i = 0; i < nn[1] && c->trig[t].n < 12; ++i)
-                        if (nums[1][i] >= 4 && nums[1][i] < 64) c->trig[t].list[c->trig[t].n++] = (uint8_t)nums[1][i];
+                        if (d == ACR_GEN1_TRIG_OPEN ? nums[1][i] >= 0 && nums[1][i] < 4096 : nums[1][i] >= 4 && nums[1][i] < 64)
+                            c->trig[t].list[c->trig[t].n++] = (int16_t)nums[1][i];
                     snprintf(c->trig[t].say, sizeof c->trig[t].say, "%s", text);
                     ++c->trigs;
+                }
+                else if (!strcmp(key, "key")) {
+                    int v[3] = { 0, 0, 0 };
+                    if (read_numbers(&p, le, v, 3) < 3) { say_err(err, err_size, "key must be [x, y, z]", c->id); return 0; }
+                    if (c->keys >= ACR_GEN1_CUSTOM_KEYS) { say_err(err, err_size, "at most 4 key lines", c->id); return 0; }
+                    for (int i = 0; i < 3; ++i) c->key[c->keys][i] = v[i];
+                    ++c->keys;
+                }
+                else if (!strcmp(key, "lock")) {
+                    int v[ACR_GEN1_CUSTOM_LOCKS];
+                    const int got = read_numbers(&p, le, v, ACR_GEN1_CUSTOM_LOCKS);
+                    for (int i = 0; i < got && c->locks < ACR_GEN1_CUSTOM_LOCKS; ++i)
+                        if (v[i] >= 0 && v[i] < 4096) c->lock[c->locks++] = (int16_t)v[i];
                 }
                 else if (!strcmp(key, "perimeter")) {
                     int v[6] = { 0, 0, 0, 0, -32000, 32000 };
@@ -432,6 +447,11 @@ int acr_gen1_custom_parse(const char *text, size_t len, acr_gen1_custom *c, char
         line = next ? next + 1 : e;
     }
     if (!c->id[0] || !c->name[0]) { say_err(err, err_size, "no id or name", NULL); return 0; }
+    for (int t = 0; t < c->trigs; ++t)
+        if (c->trig[t].when == ACR_GEN1_TRIG_KEY && c->trig[t].v[0] > c->keys) {
+            say_err(err, err_size, "a \"key\" trigger names a key line the file doesn't have", c->id);
+            return 0;
+        }
     if (!acr_gen1_mission_own_map_ok(c->map)) {
         say_err(err, err_size, "map must be a mission map (Master of Arena 0-19, Project Phantasma 50-66, Armored Core 101-160, our own 170-209)", c->id);
         return 0;
@@ -541,6 +561,20 @@ int acr_gen1_custom_spec(const acr_gen1_custom *c, const char *base, size_t base
         o += snprintf(json + o, sizeof json - (size_t)o,
                       "]},\"once\":true,\"do\":[{\"stop_timer\":true},{\"end\":\"failed\"}]},");
     }
+    /* Keys and locked doors (mission builder): doors locked at load, each
+     * key an event of its own ("k0"..) that sets flag "key<n>" (main.c
+     * stops drawing it; "key" triggers wait for it). */
+    if (c->locks) {
+        o += snprintf(json + o, sizeof json - (size_t)o, "{\"id\":\"locks\",\"when\":{\"ticks_after_load\":0},\"once\":true,"
+                      "\"do\":[{\"lock\":{\"message\":%d,\"sections\":[", ACR_GEN1_CUSTOM_LINE_LOCKED);
+        for (int i = 0; i < c->locks; ++i) o += snprintf(json + o, sizeof json - (size_t)o, "%s%d", i ? "," : "", c->lock[i]);
+        o += snprintf(json + o, sizeof json - (size_t)o, "]}}]},");
+    }
+    for (int k = 0; k < c->keys; ++k)
+        o += snprintf(json + o, sizeof json - (size_t)o,
+                      "{\"id\":\"k%d\",\"when\":{\"player_near\":{\"x\":%d,\"z\":%d,\"r\":%d}},\"once\":true,"
+                      "\"do\":[{\"set_flag\":\"key%d\"},{\"message\":%d,\"box\":0}]},",
+                      k, (int)c->key[k][0], (int)c->key[k][2], ACR_GEN1_CUSTOM_KEY_REACH, k, ACR_GEN1_CUSTOM_LINE_KEY);
     /* The file's triggers (mission builder): one event each, "t0".. */
     for (int t = 0; t < c->trigs; ++t) {
         const int32_t *v = c->trig[t].v;
@@ -559,6 +593,9 @@ int acr_gen1_custom_spec(const acr_gen1_custom *c, const char *base, size_t base
         case ACR_GEN1_TRIG_AFTER:
             o += snprintf(json + o, sizeof json - (size_t)o, "{\"ticks_after\":{\"event\":\"t%d\",\"ticks\":%d}}", (int)v[1] - 1,
                           (int)(v[0] * ACR_GEN1_CUSTOM_TICKS_PER_S));
+            break;
+        case ACR_GEN1_TRIG_KEY:
+            o += snprintf(json + o, sizeof json - (size_t)o, "{\"flag\":\"key%d\"}", (int)v[0] - 1);
             break;
         default: {   /* destroyed */
             o += snprintf(json + o, sizeof json - (size_t)o, "{\"destroyed\":[");
@@ -581,6 +618,12 @@ int acr_gen1_custom_spec(const acr_gen1_custom *c, const char *base, size_t base
             break;
         case ACR_GEN1_TRIG_WIN:
             o += snprintf(json + o, sizeof json - (size_t)o, "{\"stop_timer\":true},{\"message\":153,\"box\":200},{\"end\":\"complete\"}");
+            break;
+        case ACR_GEN1_TRIG_OPEN:
+            o += snprintf(json + o, sizeof json - (size_t)o, "{\"unlock\":{\"pieces\":true,\"message\":%d,\"sections\":[",
+                          ACR_GEN1_CUSTOM_LINE_UNLOCKED);
+            for (int i = 0; i < c->trig[t].n; ++i) o += snprintf(json + o, sizeof json - (size_t)o, "%s%d", i ? "," : "", c->trig[t].list[i]);
+            o += snprintf(json + o, sizeof json - (size_t)o, "]}}");
             break;
         default:
             o += snprintf(json + o, sizeof json - (size_t)o, "{\"stop_timer\":true},{\"end\":\"failed\"}");

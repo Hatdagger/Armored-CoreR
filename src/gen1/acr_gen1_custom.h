@@ -37,11 +37,25 @@
  * 1 = the file's first trigger line; only an earlier one), "destroyed"
  * (placements a, b, c, d, those from 4 up, are all down).
  * DO: "spawn" then placements (held back with `later`), "say" then a
- * "text" (a radio line of the mission's own), "win", "fail". Each fires once. */
+ * "text" (a radio line of the mission's own), "win", "fail". Each fires once.
+ * Keys and doors (2026-12-10): WHEN "key", k (key line k, from 1, picked
+ * up); DO "open" then door game areas (unlocked with the pieces moving with
+ * them; locked ones open when run into). `key = [x, y, z]` lines (up to 4)
+ * are picked up by flying within ACR_GEN1_CUSTOM_KEY_REACH of them;
+ * `lock = [area, ...]` locks doors at the start. */
 #define ACR_GEN1_CUSTOM_TRIGGERS  8
 #define ACR_GEN1_CUSTOM_SAY       96
-enum { ACR_GEN1_TRIG_AREA, ACR_GEN1_TRIG_TIME, ACR_GEN1_TRIG_CLEAR, ACR_GEN1_TRIG_AFTER, ACR_GEN1_TRIG_DESTROYED };
-enum { ACR_GEN1_TRIG_SPAWN, ACR_GEN1_TRIG_SAY, ACR_GEN1_TRIG_WIN, ACR_GEN1_TRIG_FAIL };
+enum { ACR_GEN1_TRIG_AREA, ACR_GEN1_TRIG_TIME, ACR_GEN1_TRIG_CLEAR, ACR_GEN1_TRIG_AFTER, ACR_GEN1_TRIG_DESTROYED,
+       ACR_GEN1_TRIG_KEY };
+enum { ACR_GEN1_TRIG_SPAWN, ACR_GEN1_TRIG_SAY, ACR_GEN1_TRIG_WIN, ACR_GEN1_TRIG_FAIL, ACR_GEN1_TRIG_OPEN };
+#define ACR_GEN1_CUSTOM_KEYS      4
+#define ACR_GEN1_CUSTOM_LOCKS     16
+#define ACR_GEN1_CUSTOM_KEY_REACH 700
+/* Lines of their own after the triggers' (missions_own_line): a locked door
+ * run into, a key picked up, a door unlocked. */
+#define ACR_GEN1_CUSTOM_LINE_LOCKED   (ACR_GEN1_CUSTOM_LINE_BASE + ACR_GEN1_CUSTOM_TRIGGERS)
+#define ACR_GEN1_CUSTOM_LINE_KEY      (ACR_GEN1_CUSTOM_LINE_LOCKED + 1)
+#define ACR_GEN1_CUSTOM_LINE_UNLOCKED (ACR_GEN1_CUSTOM_LINE_LOCKED + 2)
 /* A mission's own radio lines are spec lines from this number (main.c shows
  * them from the mission file: missions_own_line). */
 #define ACR_GEN1_CUSTOM_LINE_BASE 1000
@@ -107,7 +121,10 @@ typedef struct acr_gen1_custom {
     int16_t  keep_sec[ACR_GEN1_CUSTOM_BREAKS];   /* `keep_sections`: breakables that never break */
     int32_t  kill_pay;
     uint8_t  trigs;
-    struct { uint8_t when, act, n; int32_t v[4]; uint8_t list[12]; char say[ACR_GEN1_CUSTOM_SAY]; } trig[ACR_GEN1_CUSTOM_TRIGGERS];
+    struct { uint8_t when, act, n; int32_t v[4]; int16_t list[12]; char say[ACR_GEN1_CUSTOM_SAY]; } trig[ACR_GEN1_CUSTOM_TRIGGERS];
+    uint8_t  keys, locks;
+    int32_t  key[ACR_GEN1_CUSTOM_KEYS][3];   /* game axes, as start_at */
+    int16_t  lock[ACR_GEN1_CUSTOM_LOCKS];    /* door game areas locked at the start */
     uint8_t  drop_intro;
     /* `start_at = [x, y, z, facing]`: your start (as ACR_PLAYER_AT takes it:
      * game x, y down, z), in place of the layout's. */

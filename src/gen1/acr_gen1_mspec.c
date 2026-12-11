@@ -456,6 +456,12 @@ static void action(reader *r, int i) {
         a->op = ACR_MSA_UNLOCK;
         a->first = numbers(r, get(r, v, "sections"), &a->count);
         a->a = (int32_t)tok_int(r, get(r, v, "message"), 0);
+        a->b = get(r, v, "pieces") >= 0;   /* our mission files: the pieces moving with it too */
+    }
+    else if (HAS("lock")) {
+        a->op = ACR_MSA_LOCK;
+        a->first = numbers(r, get(r, v, "sections"), &a->count);
+        a->a = (int32_t)tok_int(r, get(r, v, "message"), 1);
     }
     else if (HAS("section_command")) {
         a->op = ACR_MSA_SECTION_COMMAND;
@@ -1328,8 +1334,12 @@ static void run_action(acr_gen1_battle *b, const acr_gen1_mspec_act *a) {
         for (int k = 0; k < a->count; ++k) {
             const int d = acr_gen1_door_find(&b->gim, s->num[a->first + k]);
             if (d >= 0) b->gim.door[d].radio = 0;   /* the locked line cleared: the door works */
+            if (a->b) acr_gen1_door_lock(&b->gim, s->num[a->first + k], 0);   /* "pieces": the parts moving with it too */
         }
         if (a->a) say(m, a->a, 0);
+        break;
+    case ACR_MSA_LOCK:
+        for (int k = 0; k < a->count; ++k) acr_gen1_door_lock(&b->gim, s->num[a->first + k], a->a);
         break;
     case ACR_MSA_SECTION_COMMAND:
         for (int k = 0; k < a->count; ++k) section_cmd(b, s->num[a->first + k], a->a, 0);
@@ -1532,6 +1542,14 @@ void acr_gen1_mspec_gimmicks(acr_gen1_battle *b) {
     const int32_t r = (int32_t)(((int64_t)(acr_gen1_battle_rand(b) + acr_gen1_battle_rand(b) - 0x8000) * s->steer.jitter) >> 15);
     const int16_t push = (int16_t)(tx < cx + r ? -s->steer.push : s->steer.push);
     for (int k = 0; k < ships; ++k) g->ship[ship[k]].acc[0] = push;   /* data +6 */
+}
+
+int acr_gen1_mspec_flag(const acr_gen1_battle *b, const char *name) {
+    const acr_gen1_mission *m = &b->mission;
+    if (!m->run.on || !m->spec) return 0;
+    for (int k = 0; k < m->spec->flags; ++k)
+        if (!strcmp(m->spec->flag[k], name)) return (m->run.flags >> k) & 1;
+    return 0;
 }
 
 void acr_gen1_mspec_radio(acr_gen1_battle *b, int line, int box) {

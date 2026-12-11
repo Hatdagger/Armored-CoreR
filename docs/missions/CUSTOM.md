@@ -183,6 +183,14 @@ runner and unit behaviours as the disc missions (`RUNNER.md`). Code: `src/gen1/a
       radio number 1000 + the trigger's index, `ACR_GEN1_CUSTOM_LINE_BASE`); `"win"`; `"fail"`.
     - Code: `acr_gen1_custom.c` (read and checked, events in `acr_gen1_custom_spec`), `acr_gen1_mspec.c`
       (`player_in_area`), `missions_own_line` in `missions.c` (the words, for `main.c`'s radio box).
+    - Keys and doors (2026-12-10): when `"key", k, 0, 0, 0` (key line k, from 1, picked up: spec flag `key<k-1>`);
+      do `"open", area, ...` (door game areas, as in the map's gimmicks.txt: unlocked with the pieces that move with
+      them, spec action `unlock` with `"pieces"`; they open when run into; line "Door unlocked.").
+  - `key = [x, y, z]` (up to 4, game axes as `start_at`): drawn as the import's option part 00, spinning, until you
+    fly within 700 of it on x/z (event `k<n>`: flag `key<n>`, line "Key picked up."). `lock = [area, ...]` (up to
+    16): those doors and the pieces moving with them are locked at load (spec action `lock`); run into one and it
+    says "Locked. Find the key." (or "This door is locked." with no keys). Our lines are numbers 1008-1010
+    (`ACR_GEN1_CUSTOM_LINE_LOCKED` ..), so a door's locked line is 16-bit now (`acr_gen1_door.radio`).
   - `break_sections = [s, ...]`: breakable map sections broken at the start (C3: map 4's crater, which the disc
     breaks after its film); `keep_sections = [s, ...]`: breakables that never break.
   - `add_from2 = 5` with `add2 = [...]` lines: a second map to borrow from (its units are type 120 + theirs); the 14

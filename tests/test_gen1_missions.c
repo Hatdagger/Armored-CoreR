@@ -293,6 +293,16 @@ static void test_triggers(void) {
     EXPECT(tm.trig[0].v[0] == -500 && tm.trig[0].v[2] == 500 && tm.trig[0].n == 1 && tm.trig[0].list[0] == 51);
     EXPECT(tm.trig[1].when == ACR_GEN1_TRIG_TIME && !strcmp(tm.trig[1].say, "Hello, Raven."));
     EXPECT(tm.trig[2].when == ACR_GEN1_TRIG_AFTER && tm.trig[3].act == ACR_GEN1_TRIG_WIN);
+    /* keys and doors */
+    const char *keys = "id = \"T3\"\nname = \"Keys\"\nmap = 2\nwin = \"destroy all\"\n"
+                       "unit = [\"50:3\", 100, 0, 2000, 0]\nlock = [88, 141]\n"
+                       "trigger = [\"key\", 1, 0, 0, 0, \"open\", 88, 141]\nkey = [-3250, 0, -9900]\n";
+    EXPECT(acr_gen1_custom_parse(keys, strlen(keys), &tm, err, sizeof err));
+    EXPECT(tm.keys == 1 && tm.key[0][2] == -9900 && tm.locks == 2 && tm.lock[1] == 141);
+    EXPECT(tm.trig[0].when == ACR_GEN1_TRIG_KEY && tm.trig[0].act == ACR_GEN1_TRIG_OPEN && tm.trig[0].n == 2 && tm.trig[0].list[1] == 141);
+    const char *nokey = "id = \"T4\"\nname = \"No key\"\nmap = 2\nwin = \"destroy all\"\n"
+                        "unit = [\"50:3\", 100, 0, 2000, 0]\ntrigger = [\"key\", 1, 0, 0, 0, \"win\"]\n";
+    EXPECT(!acr_gen1_custom_parse(nokey, strlen(nokey), &tm, err, sizeof err) && strstr(err, "key"));
     const char *bad[] = {
         "trigger = [\"area\", 1, 2, 3, \"say\", \"x\"]\n",           /* area needs 4 numbers */
         "trigger = [\"after\", 2, 1, 0, 0, \"say\", \"x\"]\n",        /* after itself */

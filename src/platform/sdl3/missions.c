@@ -691,15 +691,35 @@ int missions_start_at(int32_t at[4]) {
     return 1;
 }
 
-const char *missions_own_line(int k) {
+/* The mission file being flown (read once a mission). */
+static const acr_gen1_custom *own_file(void) {
     static acr_gen1_custom c;
     static char id[ACR_GEN1_MISSION_ID];
     if (!M.fly.custom) return NULL;
     if (SDL_strcmp(id, M.fly.id)) {
+        id[0] = 0;
         if (!acr_gen1_custom_find(M.fly.id, &c)) return NULL;
         SDL_strlcpy(id, M.fly.id, sizeof id);
     }
-    return k >= 0 && k < c.trigs && c.trig[k].say[0] ? c.trig[k].say : NULL;
+    return &c;
+}
+
+const char *missions_own_line(int k) {
+    const acr_gen1_custom *c = own_file();
+    if (!c) return NULL;
+    const int more = k - ACR_GEN1_CUSTOM_TRIGGERS;
+    if (more == 0) return c->keys ? "Locked. Find the key." : "This door is locked.";
+    if (more == 1) return "Key picked up.";
+    if (more == 2) return "Door unlocked.";
+    return k >= 0 && k < c->trigs && c->trig[k].say[0] ? c->trig[k].say : NULL;
+}
+
+int missions_own_keys(int32_t pos[][3], int max) {
+    const acr_gen1_custom *c = own_file();
+    int n = 0;
+    for (int k = 0; c && k < c->keys && n < max; ++k, ++n)
+        for (int i = 0; i < 3; ++i) pos[n][i] = c->key[k][i];
+    return n;
 }
 
 int missions_perimeter_apply(struct acr_gen1_stage *s) {
