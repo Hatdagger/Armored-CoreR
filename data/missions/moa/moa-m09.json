@@ -3,10 +3,18 @@
  "game": "moa",
  "slot": 9,
  "name": "Enter Abandoned Mine",
- "detail": "outline",
+ "detail": "full",
  "data": "moa-m09.json",
  "module": {
-  "every_tick": "0x800A4C3C"
+  "every_tick": "0x800A4C3C",
+  "init": "0x800A4B00",
+  "event": "0x800A4C34 (stub)",
+  "results": "0x800A4AF8 (stub)",
+  "on_destroy": "0x800A4AF8 (stub)",
+  "map_setup": "0x800A4AF8 (stub)",
+  "init_note": "0x800A4B00-0x800A4C30: two boxes, from point 3 (record 0x801E4A74) to 0x800ABB68 and from point 4 (0x801E4AA8) to 0x800ABB78 (low = centre + signed byte +0x22/+0x23/+0x24 x 256, high = centre + +0x25/+0x26/+0x27 x 256, as m10 / m18). Only point 3's box is read by the hook; point 4's is read by nothing in the module",
+  "hook_gate": "The hook runs only while M+0x0C (0x800A0DBC) has none of 0x381 and the player's AP (0x801E73B0) is not 0; it calls the start sequence 0x8009105C every pass",
+  "note": "Module FDAT 45 (chat 4u, 2026-12-06). Header: types 1 / 2 / 3 at 0x800A23D4 (mt-short) / 0x800A3BB8 (flyer-indoor) / 0x800A3C60 (The Wolf); section handler 0 0x800A4330 (doors), 1 0x800A4834 (lift), point handler 0 0x800A4A88 (pickup: point removed at set-up unless both its byte pairs +0x22/+0x24 and +0x2A/+0x2C pass 0x800A4A44, which for kind 7 checks the found-part flags 0x80036FEC[+n] / [+0x100+n]; else a controller with routine 0x800A4904, the shared pickup code). The shared enemy-AC library starts at 0x800A4EA0 (enemy-ac.md row 9). State words (file values): 0x800ABAE4 -1 (opening line clock), 0x800ABAE8 -1 (Wolf line clock), 0x800ABAEC -1 (door line clock), 0x800ABAF0 0 (Wolf marked)"
  },
  "player": {
   "start": {
@@ -19,10 +27,21 @@
    "type": 3,
    "kind": "enemy-ac",
    "role": "enemy",
-   "note": "placement 4",
+   "note": "placement 4 (flags 0x200), AP 18,000, section 132 in front of door 169",
    "name": "The Wolf",
    "brain": "0x800AB594",
-   "ac": {"record_offset": "0xA7C4", "model": 208, "team": 2, "team_word": "0x102", "state": "glider", "waypoint_group": 1, "fly_height_range": 0, "fly_height_from": "target height", "src": "enemy-ac.md"}
+   "ac": {
+    "record_offset": "0xA7C4",
+    "model": 208,
+    "team": 2,
+    "team_word": "0x102",
+    "state": "glider",
+    "waypoint_group": 1,
+    "fly_height_range": 0,
+    "fly_height_from": "target height",
+    "src": "code (0x800A3C60)",
+    "layer": "Handler 0x800A3C60: team word 0x102, record 0x800AB594, the library's glider set-up 0x800AB420 (routines +0x58 0x800AA5D4, +0x5C 0x800A6EA8, +0x60 0x800AB38C, +0x64 0x800A8B60), +0x106 = 1 (waypoint group 1: point 0, section 129), start animation 2"
+   }
   },
   {
    "type": 1,
@@ -43,7 +62,17 @@
   {
    "section": 169,
    "kind": "door",
-   "note": "locked until The Wolf is down"
+   "note": "handler 0, params: locked line 159 ('Cannot unlock gate'), sounds 0x49 / 0x44, stays open, opened by use (not automatic). Unlocked when The Wolf is destroyed (its controller's +6 cleared: section 169 +0x38 → +6)"
+  },
+  {
+   "section": 0,
+   "kind": "door",
+   "note": "handler 0, locked line 161 ('Gate does not move'), never unlocked: the entrance behind the start"
+  },
+  {
+   "section": 142,
+   "kind": "lift",
+   "note": "handler 1 (0x800A4834), params 30, 48170, 57338, 0, 18246, 72; not read"
   }
  ],
  "points": [
@@ -60,14 +89,30 @@
      "code": "0x80"
     }
    ],
-   "note": "the container: event kind 5 = message 153 + complete",
-   "src": "code + data (the point's stored event; mission 2's pickup code 0x800A326C / 0x800A30E8, the same in missions 8, 9, 12, 18)"
+   "note": "class 51, section 167 behind door 169. Event 1 kind 5 (message 153 + complete, no part); +0x28 = 1, so used once then removed",
+   "src": "code + data (point handler 0x800A4A88 / 0x800A4904, the shared pickup code)"
+  },
+  {
+   "point": 0,
+   "role": "waypoint",
+   "group": 1,
+   "note": "The Wolf's only waypoint (class 248, section 129)"
+  },
+  {
+   "point": 3,
+   "role": "zone",
+   "note": "box (-64..11,968, 18,176..28,672, -6,144..5,376), section 125: entering it starts The Wolf's lines"
+  },
+  {
+   "point": 4,
+   "role": "zone",
+   "note": "box built by init, used by nothing (section 138, before door 169)"
   }
  ],
  "objectives": [
   {
    "id": "wolf",
-   "text": "Destroy The Wolf",
+   "text": "Destroy The Wolf (opens the gate)",
    "done_when": {
     "destroyed": [
      4
@@ -82,8 +127,72 @@
    }
   }
  ],
- "fail": [],
+ "fail": [
+  {
+   "note": "None of its own: only the engine's AC destroyed (COM 155, 0x200)"
+  }
+ ],
  "events": [
+  {
+   "id": "line45",
+   "when": {
+    "ticks_after_control": 19
+   },
+   "do": [
+    {
+     "message": 45
+    }
+   ],
+   "once": true,
+   "src": "code",
+   "note": "0x800A4C7C-0x800A4CD8: on the release pass (word -1, M+0x12 = 0) the word becomes 200 and loses 1 every pass; line 45 when it reaches 180"
+  },
+  {
+   "id": "wolf_zone",
+   "when": {
+    "player_in_box": {
+     "point": 3
+    }
+   },
+   "do": [],
+   "once": true,
+   "src": "code",
+   "note": "0x800A4CE0-0x800A4D80: player strictly inside point 3's box (0x800ABB68) → word 300, -1 a pass"
+  },
+  {
+   "id": "line46",
+   "when": {
+    "ticks_after": {
+     "event": "wolf_zone",
+     "ticks": 19
+    }
+   },
+   "do": [
+    {
+     "message": 46
+    }
+   ],
+   "once": true,
+   "src": "code",
+   "note": "at 280: 'AC verified as The Wolf, ranked 14th'"
+  },
+  {
+   "id": "line47",
+   "when": {
+    "ticks_after": {
+     "event": "wolf_zone",
+     "ticks": 139
+    }
+   },
+   "do": [
+    {
+     "message": 47
+    }
+   ],
+   "once": true,
+   "src": "code",
+   "note": "at 160, then the word is -2 (done): 'he's guarding the door'"
+  },
   {
    "id": "wolf_down",
    "when": {
@@ -96,11 +205,16 @@
      "raven_beaten": 14
     },
     {
-     "note": "clear door 169's locked byte"
+     "unlock": {
+      "sections": [
+       169
+      ]
+     }
     }
    ],
    "once": true,
-   "src": "code"
+   "src": "code",
+   "note": "0x800A4DE0-0x800A4E20: placement 4's record byte 3 → 0x800907D0(14), section 169's lock byte (+0x38 → +6) = 0, word 1. No line"
   },
   {
    "id": "door",
@@ -110,18 +224,32 @@
      "state": 1
     }
    },
+   "do": [],
+   "once": true,
+   "src": "code",
+   "note": "0x800A4E28-0x800A4E54: door 169's state byte (+0x2C → +0x10) not 0 → word 200"
+  },
+  {
+   "id": "line48",
+   "when": {
+    "ticks_after": {
+     "event": "door",
+     "ticks": 19
+    }
+   },
    "do": [
     {
      "message": 48
     }
    ],
    "once": true,
-   "src": "code"
+   "src": "code",
+   "note": "at 180, word -2: 'Your target is that container'"
   },
   {
    "id": "win",
    "when": {
-    "point_gone": 1
+    "point_used": 1
    },
    "do": [
     {
@@ -148,13 +276,17 @@
   "next_mission": null
  },
  "unsure": [
-  "Outline: built from missions.md \"How each mission is won\" (every-tick hook read) and the data half; delays, radio timing and cutscene contents still to read.",
-  "No end call in the module itself: the win is the container point's event."
+  "Player start: placement 0 (guess, as on every mission).",
+  "Placement 4's set-up 0x800AB420 is the library's; its routines are read in enemy-ac.md, not here.",
+  "The lift (section 142, handler 0x800A4834) was not read; its params are listed.",
+  "Point 4's box (init) is read by nothing in the module.",
+  "The two clocks count every pass (not radio-idle passes), so lines may queue behind other radio."
  ],
  "src": {
   "objectives": "code",
-  "events": "code (missions.md)",
-  "units": "code (survey) + data",
+  "events": "code (read in full, chat 4u)",
+  "units": "code + data",
+  "points": "code + data",
   "player": "guess"
  }
 }

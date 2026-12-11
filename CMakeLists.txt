@@ -155,6 +155,8 @@ endif()
 add_test(NAME stick COMMAND test_stick)
 add_executable(test_battle_warn tests/test_battle_warn.c src/platform/sdl3/battle_warn.c)
 add_test(NAME battle_warn COMMAND test_battle_warn)
+add_executable(test_rumble tests/test_rumble.c src/platform/sdl3/rumble.c)
+add_test(NAME rumble COMMAND test_rumble)
 add_executable(test_hud_look tests/test_hud_look.c src/platform/sdl3/hud_look.c)
 if(NOT MSVC)
     target_link_libraries(test_hud_look PRIVATE m)
@@ -391,7 +393,7 @@ if(ACR_BUILD_GAME)
                    src/platform/sdl3/demo_stage.c src/platform/sdl3/demo_units.c src/platform/sdl3/gen2_ac.c src/platform/sdl3/garage.c src/platform/sdl3/hangar_scene.c src/platform/sdl3/hangar3d.c src/platform/sdl3/rogue.c src/platform/sdl3/arena.c
                    src/platform/sdl3/ranker.c src/platform/sdl3/controls.c src/platform/sdl3/mouse_aim.c
                    src/platform/sdl3/settings.c src/platform/sdl3/update.c src/platform/sdl3/pref_path.c src/platform/sdl3/save_loc.c src/platform/sdl3/split_android.c
-                   src/platform/sdl3/battle_hud.c src/platform/sdl3/battle_warn.c src/platform/sdl3/hud_look.c src/platform/sdl3/fight_intro.c src/platform/sdl3/mission_intro.c src/platform/sdl3/net_link.c
+                   src/platform/sdl3/battle_hud.c src/platform/sdl3/battle_warn.c src/platform/sdl3/rumble.c src/platform/sdl3/hud_look.c src/platform/sdl3/fight_intro.c src/platform/sdl3/mission_intro.c src/platform/sdl3/net_link.c
                    src/platform/sdl3/net_menu.c src/platform/sdl3/net_brief_ui.c src/platform/sdl3/net_relay.c src/platform/sdl3/net_lobby.c src/platform/sdl3/partner_gate.c src/platform/sdl3/stage_preview.c src/platform/sdl3/stage_list.c src/platform/sdl3/save_list.c
                    src/platform/sdl3/fx.c src/platform/sdl3/sfx.c src/platform/sdl3/music.c src/platform/sdl3/menu_song.c src/platform/sdl3/ambience.c src/platform/sdl3/rogue_sound.c
                    src/platform/sdl3/disc_pick.c

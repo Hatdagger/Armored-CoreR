@@ -81,6 +81,7 @@
 #include "mission_intro.h"
 #include "hud_look.h"
 #include "battle_warn.h"
+#include "rumble.h"
 #include "fx.h"
 #include "sfx.h"
 #include "rogue_sound.h"
@@ -7279,6 +7280,14 @@ int main(int argc, char **argv) {
                 /* [Gen2] the blade: a swing starts by AC2's rules (energy, the
                  * wait after a lunge, the state) or not at all; the AC2 body
                  * then does the wind-up and the lunge, the battle the hit. */
+                /* [Gen2] a shield's arm: the same button raises and lowers it
+                 * (no blade then); the AI's by ACR's own rule (acr_gen2_link.h) */
+                int gen2_shield_press_ = g_gen2_link_live && g_gen2_link.stats.shield_drain && act[1].blade;
+                if (g_gen2_link_live && g_gen2_link.stats.shield_drain && g_ai_mode && !two_players) {
+                    const float dx_ = (float)(battle.f[0].ac.x - battle.f[1].ac.x),
+                                dz_ = (float)(battle.f[0].ac.z - battle.f[1].ac.z);
+                    gen2_shield_press_ = acr_gen2_link_ai_shield(&g_gen2_link, sqrtf(dx_ * dx_ + dz_ * dz_) / ACR_GEN2_SIM_PER_UNIT);
+                }
                 if (g_gen2_link_live && act[1].blade && !acr_gen2_link_blade_ready(&g_gen2_link)) act[1].blade = 0;
                 const uint16_t gen2_swing0_ = battle.f[1].swing;
                 /* A mission file's squad intro (mission_intro.h): the squad boosts in on
@@ -7320,6 +7329,16 @@ int main(int argc, char **argv) {
                     }
                 }
                 acr_gen1_battle_step(&battle, in2, act);
+                {   /* VIBRATION (rumble.h): each player's controller shakes when their AC loses AP */
+                    static int32_t rumble_ap_[2];
+                    for (int k_ = 0; k_ < 2; ++k_) {
+                        const int32_t ap_ = battle.f[k_].ap;
+                        SDL_Gamepad *const p_ = (k_ == 0 || two_players) ? ctl[k_] : NULL;
+                        const rumble_out r_ = rumble_for_hit(rumble_ap_[k_], ap_, battle.f[k_].ap_max, g_settings.vibration);
+                        if (p_ && r_.ms && !ai_pilot_recording(k_)) SDL_RumbleGamepad(p_, r_.low, r_.high, r_.ms);
+                        rumble_ap_[k_] = ap_;
+                    }
+                }
                 if (g_rank) ++g_rank_steps;
                 /* AC1 workbench: UNLIMITED EN for player 1, never while recorded */
                 if (ac1wb_unlimited_en() && wb_extras_ok() && !ai_pilot_recording(0) && battle.f[0].def) {
@@ -7329,13 +7348,14 @@ int main(int argc, char **argv) {
                 if (g_gen2_link_live) {
                     acr_gen2_target gen2_tg_;
                     const int tgi_ = acr_gen1_battle_target(&battle, 1);
-                    gen2_in.blade = (uint8_t)(!gen2_swing0_ && battle.f[1].swing);
+                    gen2_in.blade = (uint8_t)((!gen2_swing0_ && battle.f[1].swing) || gen2_shield_press_);
                     if (tgi_ >= 0 && tgi_ < acr_gen1_battle_fighters(&battle)) {   /* locked on an AC */
                         acr_gen2_link_target(&gen2_tg_, &battle.f[tgi_].ac);
                         gen2_in.target = &gen2_tg_;
                     }
                     acr_gen2_link_step(&g_gen2_link, &battle.f[1].ac, &gen2_in, g_tick_rate > 0 ? g_tick_rate : 22,
                                        battle.stage, g_stage_on ? g_stage.half : ARENA);
+                    battle.f[1].gen2_shield_up = g_gen2_link.ac.shield_up;   /* [Gen2] the battle blocks with it */
                 }
                 /* Effects watch every step, not only every frame: a fast shot
                  * (WG-RF/E, 2,700 a tick) can be born and hit between two

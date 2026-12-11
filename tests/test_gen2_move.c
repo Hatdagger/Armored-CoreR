@@ -485,6 +485,58 @@ static void test_air_blade(const acr_gen2_stats *s0)
     EXPECT(ac.state != ACR_GEN2_ST_AIR_BLADE);
 }
 
+/* [Gen2] A shield (EES-255S, w8 2880): the left-arm button raises and
+ * lowers it; raised it takes trunc(2880 x 0.048) = 138 energy a frame on
+ * top, the refill kept (SLUS_200.14 0x13DCB0, 0x139C50, 0x139234). */
+static void test_shield(void)
+{
+    acr_gen2_build bb = GEN2_VECTORS[0].b;
+    acr_gen2_stats s;
+    acr_gen2_ac ac, plain;
+    acr_gen2_input none = in_none(), b = in_blade();
+    bb.shield_energy = 2880;
+    acr_gen2_compile(T, &bb, &s);
+    EXPECT(s.shield_drain == 138);
+    EXPECT(!s.has_blade);
+    acr_gen2_move_init(&ac, &s);
+    acr_gen2_move_step(&ac, T, &s, &k_gait, &b, 0.0f);
+    EXPECT(ac.shield_up);
+    EXPECT(ac.state == ACR_GEN2_ST_STAND);      /* no swing: the arm holds a shield */
+    plain = ac;
+    plain.shield_up = 0;
+    ac.energy = plain.energy = s.boost_redarea + 20000;
+    acr_gen2_move_step(&ac, T, &s, &k_gait, &none, 0.0f);
+    acr_gen2_move_step(&plain, T, &s, &k_gait, &none, 0.0f);
+    EXPECT(plain.energy - ac.energy == 138);    /* standing refill kept, the drain on top */
+    acr_gen2_move_step(&ac, T, &s, &k_gait, &b, 0.0f);
+    EXPECT(!ac.shield_up);                       /* pressed again: lowered */
+    ac.charging = 1;
+    acr_gen2_move_step(&ac, T, &s, &k_gait, &b, 0.0f);
+    EXPECT(!ac.shield_up);                       /* not while charging */
+    ac.charging = 0;
+    ac.energy = 100;
+    acr_gen2_move_step(&ac, T, &s, &k_gait, &b, 0.0f);
+    EXPECT(!ac.shield_up);                       /* not with a frame's drain or less */
+    {   /* raised, then running dry: charging lowers it */
+        acr_gen2_ac d;
+        acr_gen2_move_init(&d, &s);
+        acr_gen2_move_step(&d, T, &s, &k_gait, &b, 0.0f);
+        EXPECT(d.shield_up);
+        d.charging = 1;
+        acr_gen2_move_step(&d, T, &s, &k_gait, &none, 0.0f);
+        EXPECT(!d.shield_up);
+    }
+    {   /* without a shield the button does nothing to it */
+        acr_gen2_stats n;
+        acr_gen2_compile(T, &GEN2_VECTORS[0].b, &n);
+        EXPECT(n.shield_drain == 0);
+        acr_gen2_ac d;
+        acr_gen2_move_init(&d, &n);
+        acr_gen2_move_step(&d, T, &n, &k_gait, &b, 0.0f);
+        EXPECT(!d.shield_up);
+    }
+}
+
 int main(void)
 {
     acr_gen2_stats s;
@@ -508,6 +560,7 @@ int main(void)
     test_blade_refused(&s);
     test_blade_homing(&s);
     test_air_blade(&s);
+    test_shield();
     EXPECT(script_hash(&s) == script_hash(&s));
     if (failures) {
         printf("%d failure(s)\n", failures);

@@ -154,6 +154,30 @@ int main(int argc, char **argv)
         free(t);
         CHECK(acr_gen2_roster_parse("ac = \"../x\"\nac = \"/abs\"\nac = \"ok\"\n", &r) == 1 && !strcmp(r.name[0], "ok"));
     }
+    {   /* [Gen2] 2026-12-10: a shield line (EES-255S) on the test AC's armour */
+        acr_gen2_acfile sf;
+        memset(&sf, 0, sizeof sf);
+        acr_gen2_acfile_parse("shield = [2880, 381, 206, 212, 72, 74]\n", &sf);
+        CHECK(sf.build.shield_energy == 2880);
+        CHECK(sf.armour.shield.heat_def == 381 && sf.armour.shield.def_shell == 206 && sf.armour.shield.def_energy == 212);
+        CHECK(sf.armour.shield.pitch == 72 && sf.armour.shield.yaw == 74);
+        acr_gen2_armour a = acr_gen2_test_armour;
+        a.shield = sf.armour.shield;
+        acr_gen2_body body;
+        acr_gen2_body_compute(&a, &body);
+        CHECK(body.shield == 1);
+        CHECK(body.shell_factor == 33 && body.shield_shell_factor == 29);    /* 1677 -> 1883 */
+        CHECK(body.energy_factor == 32 && body.shield_energy_factor == 28);  /* 1738 -> 1950 */
+        CHECK(body.shield_heat == 789);       /* (1 + (375 / 381 - 1) x 0.9) x 0.8 */
+        CHECK(body.shield_pitch == 410 && body.shield_yaw == 421);   /* 36, 37 degrees each side */
+        acr_gen2_body plain;
+        acr_gen2_body_compute(&acr_gen2_test_armour, &plain);
+        CHECK(plain.shield == 0);
+        static acr_gen1_fighter f;
+        memset(&f, 0, sizeof f);
+        acr_gen2_body_fit(&f, &body);
+        CHECK(f.gen2_shield == 1 && f.gen2_shield_shell == 29 && f.gen2_shield_heat == 789 && !f.gen2_shield_up);
+    }
     printf(fails ? "gen2_acfile: %d FAILED\n" : "gen2_acfile: all passed\n", fails);
     return fails != 0;
 }

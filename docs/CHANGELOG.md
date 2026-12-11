@@ -33,6 +33,63 @@ door said "Locked. Find the key.", starting at the key: "Key picked up.", "Door 
 **Way back.** `git revert <this PR's merge commit>`. Files with `key` / `lock` lines still load (unknown keys are
 skipped); their `"key"` / `"open"` triggers then fail to load, so remove those lines.
 
+## 2026-12-10: [Gen2] AC2 gun lock and sight speed, shields, the real back-cannon fold
+
+**Why.** Gen 2 project leftovers: AC2's gun lock time, sight speed and 0.64 box factor, shields, the back-cannon
+fold (a stand-in until now) and the stage collision classes, all from the disc.
+
+**Now.** Behind `ACR_GEN2`, for Gen 2 opponents only (docs/research/gen2-fcs.md, gen2-archive.md "Shields",
+gen2-models.md):
+- Guns lock at once in the FCS's inner box and lead the target more the longer it stays there (once every FCS
+  "sight" frames, at most the shell's / FCS's precision); missiles' lock cursor moves at the FCS's sight speed.
+- The 0.64 box factor is AC2's Hard difficulty, for the human player only: nothing to do for AI opponents.
+- Arena Ravens with a shield (8 of 57) raise it with the left-arm button (the AI: ACR's own rule), pay its energy
+  each frame, and a hit from the front within its angles takes the shield's defence, no stagger, less heat. The
+  shield doesn't move on the model yet.
+- Back laser, plasma, pulse cannons and grenade launchers fold back 180 degrees over 40 frames as AC2's motion
+  banks have it; pulse and grenade stay out once used; the chain gun and linear gun don't fold.
+- Stage collision classes: still not found in AC2's code (gen2-stages.md).
+
+Needs RE-IMPORT DISC for AC2. Gen 1 plays as before.
+
+**Checked.** Builds with and without `ACR_GEN2`; all 56 tests pass, with new checks in `test_gen1_battle`,
+`test_gen2_move`, `test_gen2_fcs`, `test_gen2_acfile`; acr-import on the split AC2 files writes the new lines
+(8 shields, 18 folding cannons). Not checked: on a device.
+
+**Way back.** `git revert -m 1 <this PR's merge commit>`. Older imports keep the old behaviour.
+
+## 2026-12-10: Controller vibration on hits (SOUND > VIBRATION)
+
+**Why.** The next-release list had "vibration on" as a standard for the MoA build; ACR had no controller vibration at all.
+
+**Now.** `src/platform/sdl3/rumble.{h,c}` (no OS calls): a controller shakes when its player's AC loses AP, harder and longer
+for bigger hits (a twentieth of full AP or more is a full shake), a long shake when the AC goes down. SYSTEM > SETTINGS >
+SOUND has a new VIBRATION row, 0 (off) to 10, 7 as standard (`vibration` in settings.toml). Offline fights only (one or two
+players on one PC); online fights don't shake yet. Presentation only, never changes the fight.
+
+**Checked.** Builds; all 56 tests pass, including the new `test_rumble`. Not checked: a real controller.
+
+**Way back.** `git revert -m 1 <this PR's merge commit>`. Older settings files load with vibration 7.
+
+## 2026-12-07: Missions 17 (Defend Laboratory) and 9 (Enter Abandoned Mine) played from their specs
+
+**Why.** Owner: build m17 and m9 from the full specs read in ACG1PLUS PR #70.
+
+**Now.**
+- Both specs copied from ACG1PLUS (`detail: "full"`); 13 of 20 MoA missions now play from specs.
+- m17: three waves of two ACs, each sent to its own gate (`waypoint_group` can now be given per placement); each
+  gate's warning line twice, 60 radio-idle passes apart, dropped once that wave is down; then Hustler One. His
+  first hit says "Why are you here?" (new condition `damaged`). At AP 0 he stays standing (new: `keep_alive`, unit
+  field `keep`: no explosion, no more damage), the ending film is skipped (line 76, player and Hustler moved), COM
+  153, win. The ACR copy of the spec adds the second lines of waves 2 and 3 and uses `idle_ticks` for the line
+  clock (the code's numbers; ACG1PLUS's copy had them only in notes).
+- m9 needed no new runner code; it now plays from its spec instead of the hand-written rules.
+- `test_m17`, `test_m9`; full count 13; 49/49.
+- Not flown on the real maps yet (no disc data in this build). Stand-in: m17's attackers always use their move
+  record (the disc swaps to a hold record now and then, as mission 7's guards; the import has no hold record).
+
+**Way back.** Revert this PR, or `ACR_MISSION_SPECS=off` for the old hand-written rules.
+
 ## 2026-12-10: Mission triggers (game and mission builder)
 
 **Why.** Owner: "keys / door triggers or wave triggers etc", then "Let's focus on the mission builder, making sure it

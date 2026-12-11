@@ -10,6 +10,13 @@ int32_t acr_gen2_fcs_angle(int degrees)
     return (int32_t)(a > 1024 ? 1024 : a);
 }
 
+int32_t acr_gen2_fcs_cursor_speed(uint8_t sight)
+{
+    /* rad a frame x frames a step x units a radian */
+    const long v = lround(sight * 0.2 / 256.0 * (ACR_GEN2_FRAMES_X1000 / 1000.0) * 4096.0 / (2.0 * 3.14159265358979));
+    return (int32_t)(v < 1 ? 1 : v);
+}
+
 static uint16_t angle_u16(int degrees) { return (uint16_t)acr_gen2_fcs_angle(degrees); }
 
 int acr_gen2_fcs_apply(const acr_gen2_fcs *fcs, const acr_gen2_weapon_lock *lk, acr_gen1_weapon *w)
@@ -40,5 +47,12 @@ int acr_gen2_fcs_apply(const acr_gen2_fcs *fcs, const acr_gen2_weapon_lock *lk, 
     unsigned most = lk->max_locks;
     if (fcs->max_locks && most > fcs->max_locks) most = fcs->max_locks;
     if (w->kind == ACR_GEN1_MISSILE) w->max_locks = (uint8_t)most;
+    if (fcs->sight) {   /* AC2's own lock rules (0x147670: slot +0x16 = min(shell, precision)) */
+        w->gen2_sight = fcs->sight;
+        w->gen2_cursor = (uint16_t)acr_gen2_fcs_cursor_speed(fcs->sight);
+        unsigned lead = fcs->precision;
+        if (lk->lead_max && lk->lead_max < lead) lead = lk->lead_max;
+        w->gen2_lead_max = (uint8_t)lead;
+    }
     return 1;
 }

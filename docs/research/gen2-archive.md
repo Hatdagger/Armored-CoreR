@@ -294,7 +294,8 @@ shop weapon). Other slot fields: +0xB reload = row byte 0x10 (w8 low), +0x28 rec
 2. **Heat** `0x13ECB0`: AC +0xDA4 (incoming heat) += w14 x AC +0xBD8 (0.5 when AC spec byte +0x71 >= 3,
    else 1; byte not identified) x cooling_heatrate 0.24 *if already overheated* x **p1_heatrate 1.0 / vs_heatrate 2.6**.
 3. **Damage** `0x13FD00` (same shape as Gen 1): `attack x factor >> 6 x 2 / 3`, then x **vs_damagerate 3.6** in VS,
-   x p1_damagerate 2.0 for the player, x 1.71 (0x4293A8) for others. Factor (`0x146C98`/`0x146D40`) =
+   x p1_damagerate 2.0 for the player in **Hard** difficulty only (pilot record +0x60; see gen2-fcs.md), else
+   x 1.71 (0x4293A8), every AI opponent included. Factor (`0x146C98`/`0x146D40`) =
    45 - (sum of head+core+arms+legs defence - 1066) / 50, clamped 1-45.
 4. **Jammer** (flag 0x40): AC +0xC8C = attack x 0.8 frames (ECM rocket: 168 = 2.8 s), halved by AC +0x7AA bit 2
    (noise canceler?), max 1200.
@@ -316,6 +317,36 @@ No energy drain on the target was found in this path.
   impact x 0.64 x 64 / stab = **impact x 40.96 / stab**. Same formula, same 32-255 stability byte. Differences: Gen 1
   caps at 5 and counts 22 steps/s (max ~0.23 s busy), Gen 2 caps at 60 and counts 60 frames/s (max 1 s). So w15
   really is Gen 1 impact; small impacts stun less in Gen 2 (RF/37: 0 frames on a standard AC), big ones longer.
+
+### Shields (2026-12-10)
+
+A shield is a left-arm part of type 2 (spec +0x402, `0x146FB8`), F 3735-3738. Record words (from +114):
+
+| Shield | w8 energy | w17 heat def | w23 shell def | w24 energy def | w26 pitch | w27 yaw |
+|---|---|---|---|---|---|---|
+| EES-255S | 2880 | 381 | 206 | 212 | 72 | 74 |
+| EES-777LAR | 3030 | 650 | 322 | 284 | 72 | 74 |
+| ZES-500/SU | 3400 | 310 | 333 | 362 | 90 | 88 |
+| ZES-99/MIRROR | 3250 | 370 | 428 | 477 | 64 | 92 |
+
+- **Raise / lower** (`0x13DCB0`, from the left-arm button `0x13FB38`): raised, a press lowers it. Lowered, it is
+  raised only if the AC is not charging (AC +0x10 bit 4), the blade wait (+0xEA) is 0 and there is more energy than
+  a frame's drain; AC +0x19 = 1 and an arm motion plays (motion 19, table `0x4298C8` +0xC0 / +0xC4: 23, 250). It is
+  also lowered by charging or a blade wait (`0x139234`) and by firing some weapons (slot flag 0x40000, `0x14A1CC`).
+- **Drain**: trunc(0.048 x w8) a frame while raised (138, 145, 163, 156), added to the frame's drain in `0x139C50`
+  even while standing refill happens; the red zone quarters it with the rest.
+- **Block** (`0x140028`): from the AC's middle (height +0xC30 x 0.5) to the hit point: pitch = atan2(-y, horizontal),
+  yaw = atan2(x, z) against the facing. Blocked if |pitch| <= w26 / 2 and |yaw| <= w27 / 2 degrees. Then the
+  defence factors use the frame's defence sums + w23 (shell) / + w24 (energy) through the same 45 - (sum - 1066) / 50,
+  stability 255 (almost no stagger), flag 0x400 on +0x16, and heat x clamp(1 + (375 / w17 - 1) x 0.9, 0.85, 1.2) x 0.8
+  (constants `0x42931C`-`0x42932C`). w9 x 0.016 truncates to 0 (no heat from the shield). w25 isn't used here.
+- AC2's own pilots' shield rule isn't decoded.
+
+In ACR: acr-import writes `shield = [w8, w17, w23, w24, w26, w27]` into an arena Raven's build.toml;
+`acr_gen2_move` raises / lowers and drains it, `acr_gen2_body` works out the shield's factors, and the battle
+blocks a hit coming from within the box (the direction the shot came from, the blade's swinging AC, the blast's
+middle). The AI raises it by ACR's own rule (`acr_gen2_link_ai_shield`: target nearer than 150 m with half the
+energy left; lowered past 220 m or below a quarter). The arm motion isn't played yet: the shield doesn't move.
 
 ### Heat (`0x139F20`, every frame)
 - Incoming heat H (AC +0xDA4) turns into temperature T (AC +0xA0): add = min(H x heat2temperature 0.24,

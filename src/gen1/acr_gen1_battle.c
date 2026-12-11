@@ -554,6 +554,29 @@ int32_t acr_gen1_gen2_heat_gain(uint16_t gen2_heat) {
 
 static void damage_by(acr_gen1_battle *b, int target, int attacker, uint16_t attack, int energy);
 
+/* [Gen 2] A raised shield (SLUS_200.14 0x140028): does the hit coming from
+ * (hx, hy, hz) (world, from the target toward where it came from) land
+ * within the shield's pitch and yaw of the target's facing? Sets
+ * gen2_blocking for the hit in progress (damage_by, weapon_hit and
+ * stagger_hit read it); gen2_end_block clears it. */
+static void gen2_block(acr_gen1_battle *b, int target, int64_t hx, int64_t hy, int64_t hz) {
+    if (is_unit(target) || target >= ACR_GEN1_MAX_FIGHTERS) return;
+    acr_gen1_fighter *t = &b->f[target];
+    t->gen2_blocking = 0;
+    if (!t->gen2 || !t->gen2_shield || !t->gen2_shield_up || t->ap <= 0 || (!hx && !hy && !hz)) return;
+    uint16_t yaw;
+    int16_t pitch;
+    dir_of(hx, hy, hz, &yaw, &pitch);
+    const int32_t dy = wrap((int32_t)yaw - (int32_t)t->ac.yaw);
+    if ((pitch < 0 ? -pitch : pitch) > t->gen2_shield_pitch || (dy < 0 ? -dy : dy) > t->gen2_shield_yaw) return;
+    t->gen2_blocking = 1;
+    ++t->gen2_blocks;
+}
+
+static void gen2_end_block(acr_gen1_battle *b, int target) {
+    if (!is_unit(target) && target < ACR_GEN1_MAX_FIGHTERS) b->f[target].gen2_blocking = 0;
+}
+
 /* A shot or blade hit with its fire effects: Gen 1 burn, [Gen 2] heat. */
 static void weapon_hit(acr_gen1_battle *b, int target, int attacker, const acr_gen1_weapon *w,
                        uint16_t attack, int energy) {
@@ -579,7 +602,8 @@ static void weapon_hit(acr_gen1_battle *b, int target, int attacker, const acr_g
     int ignite = w->burn;
     if (t->gen2) {                                      /* [Gen 2] AC2 heat: x 0.24 more while overheated */
         if (w->gen2_heat) {
-            const int32_t add = acr_gen1_gen2_heat_gain(w->gen2_heat) * 100;   /* 1/10000ths */
+            int32_t add = acr_gen1_gen2_heat_gain(w->gen2_heat) * 100;   /* 1/10000ths */
+            if (t->gen2_blocking) add = (int32_t)((int64_t)add * t->gen2_shield_heat / 1000);   /* the shield's share */
             t->gen2_temp += t->gen2_overheat ? add * 24 / 100 : add;
             if (!t->gen2_overheat && t->gen2_temp > t->gen2_temp_limit) t->gen2_overheat = 1;
         }
@@ -626,12 +650,14 @@ static void damage_by(acr_gen1_battle *b, int target, int attacker, uint16_t att
         u->ap -= acr_gen1_unit_damage(attack, energy, u->energy_n);
         u->hit_flash = 8;
         if (attacker >= 0) u->hit_by = (int16_t)attacker;
-        if (u->ap <= 0) { u->ap = 0; u->down = 1; }
+        if (u->ap <= 0) { u->ap = 0; u->down = (uint8_t)!u->keep; }
         else unit_hit_turn(u);                          /* event 5: the MT turns its step around */
     } else {
         acr_gen1_fighter *t = &b->f[target];
         if (t->ap <= 0) return;
-        int32_t hit = acr_gen1_hit_ap(attack, energy ? t->energy_factor : t->shell_factor);
+        int32_t hit = t->gen2_blocking   /* [Gen 2] a raised shield took it (0x140028) */
+                          ? acr_gen1_hit_ap(attack, energy ? t->gen2_shield_energy : t->gen2_shield_shell)
+                          : acr_gen1_hit_ap(attack, energy ? t->energy_factor : t->shell_factor);
         if (t->gen2) hit = hit * t->gen2_damage_pct / 100;  /* [Gen 2] AC2's rate (0x13FD00) */
         if (acr_gen1_mission_half_damage(b) && t->team == 0) {
             /* Missions (the player's side only: a squad AC on team 1
@@ -656,7 +682,8 @@ static void stagger_hit(acr_gen1_battle *b, int target, uint8_t impact, int64_t 
     if (t->ap <= 0 || !t->def) return;
     int level;
     if (t->gen2) {                                      /* [Gen 2] frames = impact x 0.64 x 64 / stability */
-        int32_t frames = t->gen2_stability ? (int32_t)impact * 4096 / (100 * t->gen2_stability) : 0;
+        const int32_t st = t->gen2_blocking ? 255 : t->gen2_stability;   /* a shield block: 255 */
+        int32_t frames = st ? (int32_t)impact * 4096 / (100 * st) : 0;
         if (frames > ACR_GEN2_STAGGER_MAX) frames = ACR_GEN2_STAGGER_MAX;
         level = (frames * 1000 + ACR_GEN2_FRAMES_X1000 / 2) / ACR_GEN2_FRAMES_X1000;   /* in Gen 1 steps */
     } else level = acr_gen1_knockback_level(impact, t->def->stats.stability);
@@ -1031,6 +1058,7 @@ static void blade_step(acr_gen1_battle *b, int i, int blade, int pressed) {
                 const int32_t dy = (it->y - me->y) / 64;
                 if ((dy < 0 ? -dy : dy) > ACR_GEN1_AIR_SLASH_HIGH) continue;
             }
+            gen2_block(b, j, -dx, (me->y - it->y) / 64, -dz);   /* [Gen 2] from the swinging AC */
             damage_by(b, j, i, attack, w->energy);
             ++f->swing_hits;
             ++b->f[j].blade_hit_seq;
@@ -1038,6 +1066,7 @@ static void blade_step(acr_gen1_battle *b, int i, int blade, int pressed) {
             int32_t kx = f->lunge_x, kz = f->lunge_z;
             if (!kx && !kz) fwd_vec(me->yaw, &kx, &kz);
             stagger_hit(b, j, w->impact, kx, kz);
+            gen2_end_block(b, j);
             acr_gen1_ac_shift(it, kx * ACR_GEN1_BLADE_KNOCK * 64 / 4096, kz * ACR_GEN1_BLADE_KNOCK * 64 / 4096);
         }
         {   /* A breakable area within the blade's reach ahead (map 0's generator). */
@@ -1384,12 +1413,23 @@ static void missile_lock_tick(acr_gen1_battle *b, int i, const acr_gen1_weapon *
     if (!(f->tone_tick++ & 3)) ++f->tones;                 /* the locking beep, every 4th tick */
     int32_t ry, rp;
     (void)sight_angles_to(b, i, s, &ry, &rp);              /* the target's middle, off the view */
-    const int32_t sp = w->lock_value * 3 / 16 > 0 ? w->lock_value * 3 / 16 : 1;
-    f->cursor_yaw = (int16_t)turn_toward(f->cursor_yaw, ry, sp);
-    f->cursor_pitch = (int16_t)turn_toward(f->cursor_pitch, rp, sp);
-    if (f->cursor_yaw != ry || f->cursor_pitch != rp) return;
+    if (w->gen2_sight) {
+        /* [Gen 2] AC2's cursor (SLUS_200.14 0x158638): FCS sight x 0.2 / 256
+         * radians a frame, and lock frames count while it is within 0.1
+         * radian of the target on both axes, not only exactly on it. */
+        const int32_t sp = w->gen2_cursor ? w->gen2_cursor : 1;
+        f->cursor_yaw = (int16_t)turn_toward(f->cursor_yaw, ry, sp);
+        f->cursor_pitch = (int16_t)turn_toward(f->cursor_pitch, rp, sp);
+        const int32_t dy = f->cursor_yaw - ry, dp = f->cursor_pitch - rp;
+        if (dy > ACR_GEN2_CURSOR_WINDOW || dy < -ACR_GEN2_CURSOR_WINDOW || dp > ACR_GEN2_CURSOR_WINDOW || dp < -ACR_GEN2_CURSOR_WINDOW) return;
+    } else {
+        const int32_t sp = w->lock_value * 3 / 16 > 0 ? w->lock_value * 3 / 16 : 1;
+        f->cursor_yaw = (int16_t)turn_toward(f->cursor_yaw, ry, sp);
+        f->cursor_pitch = (int16_t)turn_toward(f->cursor_pitch, rp, sp);
+        if (f->cursor_yaw != ry || f->cursor_pitch != rp) return;
+    }
     unsigned need = w->lock_ticks;
-    if (f->modern) { need = need * MT(b, missile_pct, MISSILE_PCT) / 100u; if (need > 254) need = 254; }
+    if (f->modern && !w->gen2_sight) { need = need * MT(b, missile_pct, MISSILE_PCT) / 100u; if (need > 254) need = 254; }
     if (++f->lock_count > need) {
         f->lock_on[f->locks++] = (int8_t)s;
         f->lock_count = 0;
@@ -1647,6 +1687,26 @@ static void gun_lock_tick(acr_gen1_battle *b, int i, const acr_gen1_weapon *w) {
     const int64_t mx = m[0] / 64, my = m[1] / 64, mz = m[2] / 64;
     const uint32_t speed = isqrt64((uint64_t)(vx * vx + vy * vy + vz * vz));
     const uint32_t dist = isqrt64((uint64_t)((px - mx) * (px - mx) + (py - my) * (py - my) + (pz - mz) * (pz - mz)));
+    if (w->gen2_sight) {
+        /* [Gen 2] AC2's gun lock (SLUS_200.14 0x157FB8): locked at once in
+         * the inner box; the frames there (counted to 0x4000) refine the
+         * lead once every FCS sight frames, at most gen2_lead_max times
+         * (each: where the target will be when a shot gets there). */
+        if (f->lock_lead < 0x4000) ++f->lock_lead;
+        const uint32_t frames = (uint32_t)f->lock_lead * ACR_GEN2_FRAMES_X1000 / 1000u;
+        uint32_t n = frames / w->gen2_sight;
+        if (n > w->gen2_lead_max) n = w->gen2_lead_max;
+        const int64_t shot = w->speed > 0 ? w->speed : 700;
+        int64_t ax = px, ay = py, az = pz;
+        while (n-- > 0) {
+            const int64_t d = isqrt64((uint64_t)((ax - mx) * (ax - mx) + (ay - my) * (ay - my) + (az - mz) * (az - mz)));
+            const int64_t k = d / shot;
+            ax = px + vx * k; ay = py + vy * k; az = pz + vz * k;
+        }
+        dir_of(ax - mx, ay - my, az - mz, &f->lead_yaw, &f->lead_pitch);
+        f->locked = 1;
+        return;
+    }
     const int32_t need = (int32_t)(((int64_t)(speed * w->lock_value >> 8) * dist) >> 15);
     if ((int16_t)(need - f->lock_wait) > 0) {       /* still waiting */
         ++f->lock_wait;
@@ -2240,6 +2300,7 @@ static void blasts_tick(acr_gen1_battle *b) {
             if (f < 0) f = 0;
             const uint16_t attack = (uint16_t)(bl->attack * f / 4096);
             const uint8_t impact = (uint8_t)(bl->impact * f / 4096);
+            if (!unit) gen2_block(b, t, -dx, -dy, -dz);   /* [Gen 2] toward the blast's middle */
             if (attack) {
                 if (unit && (bl->smoke || bl->burn)) {
                     acr_gen1_weapon fx = { 0 };
@@ -2248,6 +2309,7 @@ static void blasts_tick(acr_gen1_battle *b) {
                 } else damage_by(b, t, bl->owner, attack, bl->energy);
             }
             if (!unit && impact) stagger_hit(b, t, impact, dx * 64, dz * 64);
+            if (!unit) gen2_end_block(b, t);
             if (unit && impact) eac_hurt(b, t, impact, dx, dy, dz);
         }
     }
@@ -2416,15 +2478,19 @@ static void shots_step(acr_gen1_battle *b, int ticks) {
         if (hits_ac && hits_wall) {
             /* How far along the way the AC's middle is, against the wall. */
             if (target_t <= wall_t && contact) {
+                gen2_block(b, target, -(int64_t)s->vx, -(int64_t)s->vy, -(int64_t)s->vz);   /* [Gen 2] back along the shot */
                 weapon_hit(b, target, s->owner, w, attack, energy);
                 stagger_hit(b, target, impact, s->vx, s->vz);
+                gen2_end_block(b, target);
                 eac_hurt(b, target, impact, s->vx, s->vy, s->vz);
             }
             s->active = 0;
         } else if (hits_ac) {
             if (contact) {
+                gen2_block(b, target, -(int64_t)s->vx, -(int64_t)s->vy, -(int64_t)s->vz);   /* [Gen 2] back along the shot */
                 weapon_hit(b, target, s->owner, w, attack, energy);
                 stagger_hit(b, target, impact, s->vx, s->vz);
+                gen2_end_block(b, target);
                 eac_hurt(b, target, impact, s->vx, s->vy, s->vz);
             }
             s->active = 0;
@@ -3124,7 +3190,7 @@ static void unit_tick(acr_gen1_battle *b, int ui) {
         if (++u->down >= ACR_GEN1_UNIT_DOWN_TICKS) u->active = 0;
         return;
     }
-    if (u->frozen) return;                               /* its routines cleared ({"freeze"}): it stands */
+    if (u->frozen || (u->keep && u->ap <= 0)) return;   /* its routines cleared ({"freeze"}, kept alive at 0): it stands */
     if (u->age < 0xFFFF) ++u->age;
     /* 0x8007E6A8: smoke counts down (the platform draws a puff a step);
      * a burn takes its AP straight off and goes through the unit's hit

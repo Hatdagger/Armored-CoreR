@@ -1108,6 +1108,8 @@ static int export_hand_weapon(ac2_src *a, const gen2_hand *h, const uint8_t *f10
     fprintf(f, "gen2_lock_class = %u   # weapon row +8: the FCS class it locks with\n"
                "gen2_max_locks = %u    # row +0xA (0: no lock, as rockets)\ngen2_lock_time = %u    # row +0xB, %% of the class time\n",
             (unsigned)w[8], (unsigned)w[10], (unsigned)w[11]);
+    fprintf(f, "gen2_lead_max = %u     # its shell's most lead refinements (ballistics +0x22)\n",
+            le16(f10 + bo + 0x22) > 255 ? 255u : (unsigned)le16(f10 + bo + 0x22));
     if (fclose(f) != 0) return 0;
 
     ac2_part p;
@@ -1310,6 +1312,8 @@ static int export_back_weapon(ac2_src *a, uint32_t f_id, const uint8_t *f10, siz
     fprintf(f, "gen2_lock_class = %u   # weapon row +8: the FCS class it locks with\n"
                "gen2_max_locks = %u    # row +0xA (0: no lock, as rockets)\ngen2_lock_time = %u    # row +0xB, %% of the class time\n",
             (unsigned)w[8], (unsigned)w[10], (unsigned)w[11]);
+    fprintf(f, "gen2_lead_max = %u     # its shell's most lead refinements (ballistics +0x22)\n",
+            le16(f10 + bo + 0x22) > 255 ? 255u : (unsigned)le16(f10 + bo + 0x22));
     return fclose(f) == 0;
 }
 
@@ -1428,6 +1432,55 @@ static int clip_keys(const uint8_t *b, size_t n, size_t o, int k, ac2_key *out, 
     }
     return c;
 }
+
+/* [Gen2] 2026-12-10: a back unit's own motion bank (B model id + 40: left
+ * B 641 + k, right B 721 + k) holds how AC2 deploys and stows it: u32
+ * count, then 16-byte rows from +0x10 (row 0 empty, row r = motion r - 1:
+ * u32 number, u32 offset); motion 0 is the rest pose, the weapon row's
+ * byte 0x12 the deploy clip and 0x13 the stow clip (0x1482E0 / 0x1481D0
+ * skip a clip the bank doesn't have). Cannons rest with node 1 (the
+ * barrel) at -180 degrees about x (folded back) and deploy it to 0 over
+ * 40 frames. 1 when node 1 turns more than a quarter turn between the
+ * rest and the deployed pose: its angle (radians, rest - out), the frames the
+ * deploy takes, and whether a stow clip folds it again. */
+typedef struct ac2_fold { int ok, stow, frames; float angle; } ac2_fold;
+static int back_fold_read(ac2_src *a, uint32_t model_b, unsigned deploy, unsigned stow, ac2_fold *out) {
+    memset(out, 0, sizeof *out);
+    if (!model_b) return 0;
+    size_t n0 = 0, n1 = 0;
+    uint8_t *f0 = src_read(a, model_b + 40, &n0), *f1 = f0 ? src_read(a, model_b + 41, &n1) : NULL;
+    if (!f0) return 0;
+    uint8_t *b = malloc(n0 + n1 + 1);
+    if (!b) { free(f0); free(f1); return 0; }
+    memcpy(b, f0, n0);
+    if (f1) memcpy(b + n0, f1, n1);   /* a bank can run on into the next file */
+    const size_t n = n0 + n1;
+    free(f0);
+    free(f1);
+    const uint32_t count = n >= 4 ? le32(b) : 0;
+    ac2_key k0[8], k1[16];
+    int ok = 0;
+    if (count > deploy + 1 && count < 64 && 0x10 + 16u * count <= n) {
+        const uint32_t o0 = le32(b + 0x10 + 16 + 4), o1 = le32(b + 0x10 + 16 * (deploy + 1) + 4);
+        const int c0 = o0 && o0 < n ? clip_keys(b, n, o0, 1, k0, 8) : 0;
+        const int c1 = o1 && o1 < n ? clip_keys(b, n, o1, 1, k1, 16) : 0;
+        if (c0 > 0 && c1 > 0) {
+            const float rest = k0[0].rot[0], to = k1[c1 - 1].rot[0];
+            int at = c1 - 1;   /* the first key at the deployed angle */
+            while (at > 0 && fabsf(k1[at - 1].rot[0] - to) < 1e-3f) --at;
+            out->angle = rest - to;
+            out->frames = (int)lroundf(k1[at].t * 60.0f);
+            out->stow = count > stow + 1;
+            /* a fold: half a turn and more (the linear gun only opens its
+             * sides 45 degrees, its other nodes: not a fold) */
+            ok = fabsf(out->angle) > 1.5708f && out->frames > 0;
+        }
+    }
+    free(b);
+    out->ok = ok;
+    return ok;
+}
+
 
 /* Biped (legs groups 0-2, 33 nodes): motion node -> test-AC glTF node. Part slots:
  * 0 legs, 1 core; mesh index. Node 1 (centre) moves the legs' and core's first meshes,
@@ -1702,7 +1755,7 @@ static int fcs_read(ac2_src *a, uint32_t f, ac2_fcs *o) {
 static int write_build_toml(const char *path, const ac2_build_def *d, uint16_t (*w)[AC2_REC_WORDS],
                             char (*names)[24], const uint32_t *b_ids, int nslots, double height, uint32_t drawn,
                             int textured, int anims, uint16_t (*mw)[AC2_REC_WORDS], char (*mnames)[24],
-                            const int fold[2], const ac2_fcs *fcs) {
+                            const int fold[2], const ac2_fold *fd, const ac2_fcs *fcs) {
     FILE *f = fopen(path, "w");
     if (!f) return 0;
     static const char *const slot[] = { "head", "core", "arms", "legs", "booster", "fcs", "generator", "radiator", "arm_r",
@@ -1752,6 +1805,20 @@ static int write_build_toml(const char *path, const ac2_build_def *d, uint16_t (
             fprintf(f, "fcs_class_%d = [%.0f, %d, %d, %d, %d, %d]\n", k, (double)fcs->range[k], fcs->box[k][0],
                     fcs->box[k][1], fcs->box[k][2], fcs->box[k][3], fcs->time[k]);
         fprintf(f, "fcs_max_locks = %u   # FCS w8 low byte\n", (unsigned)(w[5][8] & 0xFF));
+        /* [Gen2] 2026-12-10: AC2's gun lead and missile cursor (SLUS_200.14
+         * 0x147670 lock record +0x18 and slot +0x16; docs/research/gen2-fcs.md) */
+        fprintf(f, "fcs_sight = %u       # FCS w8 high byte: guns refine the lead every this many frames,\n"
+                   "                     # the missile cursor moves sight x 0.2 / 256 radians a frame\n"
+                   "fcs_precision = %u   # FCS w9: the most lead refinements\n",
+                (unsigned)(w[5][8] >> 8), (unsigned)w[5][9]);
+    }
+    if (d->more[2] >= 3735 && d->more[2] <= 3738) {   /* [Gen2] 2026-12-10: its shield (F 3735-3738) */
+        const uint16_t *S = mw[2];
+        fprintf(f, "\n# Its shield (%s): [energy w8 (x 0.048 a frame raised), heat defence w17, shell defence w23,\n"
+                   "# energy defence w24, pitch w26, yaw w27 (degrees it covers)] (SLUS_200.14 0x13DCB0, 0x140028)\n"
+                   "shield = [%u, %u, %u, %u, %u, %u]\n",
+                mnames[2], (unsigned)S[8], (unsigned)S[17], (unsigned)S[23], (unsigned)S[24], (unsigned)S[26],
+                (unsigned)S[27]);
     }
     fprintf(f, "\n# Its right-arm weapon as a Gen 1 hand part (parts/hand/gen2*, acr-import), -1 none\nhand_part = %d\n",
             d->weapon_r ? (int)(GEN2_HAND_INDEX0 + (d->weapon_r - GEN2_HAND_FIRST_F)) : -1);
@@ -1777,6 +1844,13 @@ static int write_build_toml(const char *path, const ac2_build_def *d, uint16_t (
      * (src/platform/sdl3/gen2_ac.c); 0 none. */
     fprintf(f, "fold_back_l = %d   # back cannon models whose barrel folds away (B id), 0 none\nfold_back_r = %d\n",
             fold[0], fold[1]);
+    /* [Gen2] 2026-12-10: the fold from the unit's own motion bank (back_fold_read) */
+    for (int side = 0; side < 2; ++side)
+        if (fold[side] && fd[side].ok)
+            fprintf(f, "fold_angle_%c = %.4f   # radians about x, rest - deployed (motion bank B %d)\n"
+                       "fold_frames_%c = %d     # frames the deploy clip takes\nfold_stow_%c = %d       # 1: a stow clip folds it again\n",
+                    side ? 'r' : 'l', (double)fd[side].angle, fold[side] + 40, side ? 'r' : 'l', fd[side].frames,
+                    side ? 'r' : 'l', fd[side].stow);
     fprintf(f, "\nscale = %.1f      # AC2 units (metres) -> Gen 1 model units, the same for every Gen 2 AC\n"
                "height = %.0f     # model units, feet to top (Gen 1 world = a quarter)\n"
                "triangles = %u\ntextures = %d\nanimations = %d   # ac.glb, Gen 2 motion set\n",
@@ -2069,12 +2143,28 @@ static int export_ac(ac2_src *a, const char *out_dir, const ac2_build_def *d, ac
     }
     if (ok) {
         snprintf(path, sizeof path, "%s/build.toml", dir);
-        const int fold[2] = { back_is_cannon(a, d->back_l) ? (int)b_ids[10] : 0,
-                              back_is_cannon(a, d->back_r) ? (int)b_ids[11] : 0 };
+        /* [Gen2] 2026-12-10: only a unit whose own motion bank folds it
+         * (laser, grenade, plasma and pulse cannons; the chain gun has no
+         * motions and the linear gun only opens its sides) */
+        ac2_fold fd[2];
+        int fold[2] = { 0, 0 };
+        {
+            size_t n10 = 0;
+            uint8_t *f10 = src_read(a, 10, &n10);
+            const uint32_t back[2] = { d->back_l, d->back_r };
+            for (int side = 0; side < 2; ++side) {
+                memset(&fd[side], 0, sizeof fd[side]);
+                if (!back_is_cannon(a, back[side])) continue;
+                const size_t wo = AC2_WEAPON_ROWS + 0x80u * w[10 + side][9];
+                const unsigned dep = f10 && wo + 0x80 <= n10 ? f10[wo + 0x12] : 1u, st = f10 && wo + 0x80 <= n10 ? f10[wo + 0x13] : 2u;
+                if (back_fold_read(a, b_ids[10 + side], dep, st, &fd[side])) fold[side] = (int)b_ids[10 + side];
+            }
+            free(f10);
+        }
         ac2_fcs fcs;
         if (d->fcs) fcs_read(a, d->fcs, &fcs); else memset(&fcs, 0, sizeof fcs);
         ok = write_build_toml(path, d, w, names, b_ids, NS, (double)(top - floor_y), drawn, textured, anims, mw, mnames, fold,
-                              &fcs);
+                              fd, &fcs);
     }
     for (int i = 0; i < NT; ++i) part_free(&p[i]);
     if (!ok && err && !err[0]) set_err(err, err_size, "cannot write", path);
