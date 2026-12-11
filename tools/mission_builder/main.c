@@ -135,7 +135,14 @@ enum { TOOL_PLACE, TOOL_START, TOOL_SELECT, TOOL_AREA, TOOL_TRIG, TOOL_DOOR };
 static int g_tool = TOOL_PLACE;
 static int g_sel = -1;          /* the picked unit, -1 none; -2 the start */
 static int g_drag;              /* moving the picked one with the left button */
-static int g_pan;               /* panning with the right / middle button */
+static int g_pan;               /* panning with the right button (2: turning the view, the middle button) */
+/* The view (owner, 2026-12-11: "map builder is hard to navigate and see the
+ * depth"): a plan (straight down, no perspective) or 3D (tilted, with
+ * perspective), turned by g_yaw (0: +z up the screen) in both; floors
+ * shaded by height (lower is darker) when g_shade. */
+static int g_3d;
+static float g_yaw, g_tilt = 0.85f;   /* radians; tilt: 3D's look down from level */
+static int g_shade = 1;
 static float g_cam[3];          /* the point looked at: engine x, world y up, z */
 static float g_dist = 20000.0f; /* zoom: the view shows 2 x tan 20 degrees x this, top to bottom */
 static float g_cut[2];          /* per view (yours/mission, disc map): the cut height (world y up), 0 = above everything; below 0 for levels under the ground */
@@ -1307,7 +1314,8 @@ enum { B_MAP_PREV = 1, B_MAP_NEXT, B_TOOL_PLACE, B_TOOL_START, B_TOOL_SELECT, B_
        B_TIME_DN, B_TIME_UP, B_PAY_DN, B_PAY_UP, B_SAVE, B_NEW, B_OPEN, B_DELETE, B_LIST_UP, B_LIST_DN,
        B_MODE_MISSION, B_MODE_MAP, B_SRC_PREV, B_SRC_NEXT, B_VIEW_SRC, B_VIEW_YOURS, B_CLIP_TURN, B_CLIP_DN, B_CLIP_UP,
        B_UNDO, B_CLEAR, B_TOOL_AREA, B_PTOP_DN, B_PTOP_UP, B_PLOW_DN, B_PLOW_UP, B_SHARE, B_ROLE, B_DROP, B_REDO,
-       B_TOOL_TRIG, B_TRIG_NEW, B_TW, B_TD, B_TV_DN, B_TV_UP, B_TV2_DN, B_TV2_UP, B_TSAY, B_TOOL_DOOR, B_TO_DN, B_TO_UP, B_LOCK };
+       B_TOOL_TRIG, B_TRIG_NEW, B_TW, B_TD, B_TV_DN, B_TV_UP, B_TV2_DN, B_TV2_UP, B_TSAY, B_TOOL_DOOR, B_TO_DN, B_TO_UP, B_LOCK,
+       B_V3D, B_VTURN_L, B_VTURN_R, B_VRESET, B_LVL_DN, B_LVL_UP, B_SHADE };
 
 /* A new trigger (box: ENTER AREA; none: TIME, 10 s), picked. */
 static void new_trigger(const int32_t *box) {
@@ -1799,6 +1807,111 @@ static void draw_yours_overlay(void) {
     }
 }
 
+/* The map drawn without what lies over the cut (a face all above it: roofs,
+ * upper floors), so the 3D view sees into a level as the plan does, and
+ * with each point darkened by its height (the map's bottom at 45%, the top
+ * or the cut at 100%): lower floors read as lower. Copies kept until the
+ * map, the cut or the shading changes. */
+static struct {
+    const acr_vtx *key; int batches; float cut; int shade;
+    acr_vtx *v[DEMO_STAGE_BATCHES]; int n[DEMO_STAGE_BATCHES];
+    acr_vtx *tris, *semi; int tri_n, semi_n;
+} g_cc;
+static int cut_copy(const acr_vtx *src, int count, acr_vtx **dst, float cut, float lo, float span, int shade) {
+    SDL_free(*dst);
+    *dst = count > 0 ? (acr_vtx *)SDL_malloc(sizeof(acr_vtx) * (size_t)count) : NULL;
+    if (!*dst) return 0;
+    int n = 0;
+    for (int i = 0; i + 2 < count; i += 3) {
+        const float low = SDL_min(src[i].y, SDL_min(src[i + 1].y, src[i + 2].y));
+        if (low > cut + 1.0f) continue;   /* all of it over the cut */
+        for (int k = 0; k < 3; ++k) {
+            acr_vtx w = src[i + k];
+            if (shade) {
+                const float f = 0.45f + 0.55f * SDL_clamp((w.y - lo) / span, 0.0f, 1.0f);
+                w.r = (uint8_t)((float)w.r * f); w.g = (uint8_t)((float)w.g * f); w.b = (uint8_t)((float)w.b * f);
+            }
+            (*dst)[n++] = w;
+        }
+    }
+    return n;
+}
+static void draw_stage_cut(const demo_stage *st, float cut) {
+    if (!st->ok) return;
+    const acr_vtx *key = st->batches ? st->batch[0].v : st->tris;
+    if (g_cc.key != key || g_cc.batches != st->batches || g_cc.cut != cut || g_cc.shade != g_shade) {
+        const float lo = (float)-st->collision.hi[1], top = SDL_min(cut, (float)-st->collision.lo[1]);
+        const float span = SDL_max(top - lo, 500.0f);
+        for (int i = 0; i < st->batches; ++i) g_cc.n[i] = cut_copy(st->batch[i].v, st->batch[i].count, &g_cc.v[i], cut, lo, span, g_shade);
+        g_cc.tri_n = cut_copy(st->tris, st->tri_count, &g_cc.tris, cut, lo, span, g_shade);
+        g_cc.semi_n = cut_copy(st->semi, st->semi_count, &g_cc.semi, cut, lo, span, g_shade);
+        g_cc.key = key; g_cc.batches = st->batches; g_cc.cut = cut; g_cc.shade = g_shade;
+    }
+    for (int i = 0; i < st->fars; ++i) acr_render_mesh(st->far[i].v, st->far[i].count, st->far[i].texture, ACR_MESH_PS1_TEXEL);
+    for (int i = 0; i < st->batches; ++i)
+        if (g_cc.n[i] && !st->batch[i].semi)
+            acr_render_mesh(g_cc.v[i], g_cc.n[i], st->batch[i].texture, ACR_MESH_PS1_TEXEL | (st->batch[i].overlay ? ACR_MESH_OVERLAY : 0));
+    if (g_cc.tri_n) acr_render_mesh(g_cc.tris, g_cc.tri_n, 0, 0);
+    if (st->edge_count) acr_render_lines(st->edges, st->edge_count);
+    for (int i = 0; i < st->batches; ++i)
+        if (g_cc.n[i] && st->batch[i].semi)
+            acr_render_mesh(g_cc.v[i], g_cc.n[i], st->batch[i].texture,
+                            ACR_MESH_PS1_TEXEL | ACR_MESH_SEMI | (st->batch[i].overlay ? ACR_MESH_OVERLAY : 0));
+    if (g_cc.semi_n) acr_render_mesh(g_cc.semi, g_cc.semi_n, 0, ACR_MESH_SEMI);
+}
+
+/* The view's buttons, over the map's top left: PLAN / 3D, turn, back to the
+ * start of the view, the level (the cut: what is above it isn't drawn or
+ * clicked) and height shading. Readable at 640x480. */
+static void cut_by(float by);
+static void frame_stage(const demo_stage *st);
+static void draw_view_bar(void) {
+    const int v = g_mode == MODE_MAP && g_view_src;
+    float x = 6;
+    const float y = 6;
+    acr_hud_rect(2, 2, 384, 20, 0x16, 0x19, 0x1e, 210, 1);
+    button_box(x, y, 28, 14, g_3d ? "3D" : "TOP", 1, B_V3D); x += 31;
+    button_box(x, y, 18, 14, "<", 0, B_VTURN_L); x += 20;
+    button_box(x, y, 18, 14, ">", 0, B_VTURN_R); x += 21;
+    button_box(x, y, 48, 14, "RESET", 0, B_VRESET); x += 54;
+    char t[32];
+    if (g_cut[v] != 0) SDL_snprintf(t, sizeof t, "LEVEL %d", (int)g_cut[v]); else SDL_strlcpy(t, "LEVEL ALL", sizeof t);
+    acr_hud_text(x, y + 3, t, g_cut[v] != 0 ? 0xff : 0x8f, g_cut[v] != 0 ? 0xd0 : 0x8a, g_cut[v] != 0 ? 0x60 : 0x80);
+    x += 8.0f * 11.0f;
+    button_box(x, y, 18, 14, "-", 0, B_LVL_DN); x += 20;
+    button_box(x, y, 18, 14, "+", 0, B_LVL_UP); x += 24;
+    button_box(x, y, 48, 14, "SHADE", g_shade, B_SHADE);
+}
+static void view_button(int id) {
+    switch (id) {
+    case B_V3D:
+        g_3d = !g_3d;
+        say(g_3d ? "3D VIEW: MIDDLE DRAG OR Z X R F TURN AND TILT IT, V FOR THE TOP VIEW" : "TOP VIEW: CLICKS LAND WHERE THEY LOOK");
+        break;
+    case B_VTURN_L: g_yaw -= 3.14159265f / 4.0f; break;
+    case B_VTURN_R: g_yaw += 3.14159265f / 4.0f; break;
+    case B_VRESET: {
+        const int v = g_mode == MODE_MAP && g_view_src;
+        g_yaw = 0; g_tilt = 0.85f;
+        if (v ? g_src_ok : g_stage_ok) frame_stage(v ? &g_src : &g_stage);
+        say("VIEW RESET: THE MAP FROM ABOVE, ITS START LEVEL");
+        break;
+    }
+    case B_LVL_DN: cut_by(-500.0f); break;
+    case B_LVL_UP: cut_by(500.0f); break;
+    case B_SHADE: g_shade = !g_shade; say(g_shade ? "HEIGHT SHADING ON: LOWER IS DARKER" : "HEIGHT SHADING OFF"); break;
+    default: break;
+    }
+}
+
+/* A marker's facing on the screen (any view): engine yaw 0 = +z. */
+static float screen_yaw(const float w[3], float yaw) {
+    const float q[3] = { w[0] + SDL_sinf(yaw) * 400.0f, w[1], w[2] + SDL_cosf(yaw) * 400.0f };
+    float ax, ay, bx, by;
+    if (!to_hud(w, &ax, &ay) || !to_hud(q, &bx, &by)) return yaw;
+    return SDL_atan2f(bx - ax, -(by - ay));
+}
+
 static void draw(void) {
     acr_render_begin(g_pw, g_ph, 10, 12, 16);
     const float s = (float)g_ph / 480.0f;
@@ -1814,13 +1927,24 @@ static void draw(void) {
          * left out of the picture. */
         const float top = show_ok ? (float)-show->collision.lo[1] + 200.0f : 2000.0f;
         const float cut = g_cut[src_view] != 0 ? SDL_min(g_cut[src_view], top) : top;
-        const float eye[3] = { g_cam[0], cut, g_cam[2] };
-        const float fwd[3] = { 0.0f, -1.0f, 0.0001f }, up[3] = { 0.0f, 0.0f, 1.0f };
-        const float hh = g_dist * SDL_tanf(20.0f * 3.14159265f / 180.0f), hw = hh * (float)g_vw / (float)(g_vh ? g_vh : 1);
-        const float nz = 1.0f, fz = 120000.0f;
-        SDL_memset(g_proj, 0, sizeof g_proj);
-        g_proj[0] = 1.0f / hw; g_proj[5] = 1.0f / hh; g_proj[10] = -2.0f / (fz - nz); g_proj[14] = -(fz + nz) / (fz - nz); g_proj[15] = 1.0f;
-        acr_mat_look(g_view, eye, fwd, up);
+        const float sy = SDL_sinf(g_yaw), cy = SDL_cosf(g_yaw);
+        if (!g_3d) {
+            const float eye[3] = { g_cam[0], cut, g_cam[2] };
+            const float fwd[3] = { 0.0f, -1.0f, 0.0001f }, up[3] = { sy, 0.0f, cy };
+            const float hh = g_dist * SDL_tanf(20.0f * 3.14159265f / 180.0f), hw = hh * (float)g_vw / (float)(g_vh ? g_vh : 1);
+            const float nz = 1.0f, fz = 120000.0f;
+            SDL_memset(g_proj, 0, sizeof g_proj);
+            g_proj[0] = 1.0f / hw; g_proj[5] = 1.0f / hh; g_proj[10] = -2.0f / (fz - nz); g_proj[14] = -(fz + nz) / (fz - nz); g_proj[15] = 1.0f;
+            acr_mat_look(g_view, eye, fwd, up);
+        } else {
+            /* from behind and above the look point (at the cut's level when there is one) */
+            const float ty = g_cut[src_view] != 0 ? SDL_min(g_cam[1], cut) : g_cam[1];
+            const float ct = SDL_cosf(g_tilt), st = SDL_sinf(g_tilt);
+            const float eye[3] = { g_cam[0] - sy * ct * g_dist, ty + st * g_dist, g_cam[2] - cy * ct * g_dist };
+            const float fwd[3] = { sy * ct, -st, cy * ct }, up[3] = { 0.0f, 1.0f, 0.0f };
+            acr_mat_perspective(g_proj, 40.0f * 3.14159265f / 180.0f, (float)g_vw / (float)(g_vh ? g_vh : 1), 50.0f, 300000.0f);
+            acr_mat_look(g_view, eye, fwd, up);
+        }
         for (int k = 0; k < 4; ++k) g_view[4 * k] = -g_view[4 * k];   /* as the game's view */
         float pv[16];
         mat_mul(pv, g_proj, g_view);
@@ -1828,8 +1952,7 @@ static void draw(void) {
         acr_fog fog = { 400000.0f, 500000.0f, 10, 12, 16 };
         if (show_ok && g_vw > 8) {
             acr_render_view3d(g_vx, g_vy, g_vw, g_vh, g_proj, g_view, &fog);
-            demo_stage_draw(show, 0);
-            demo_stage_draw(show, 1);
+            draw_stage_cut(show, g_cut[src_view] != 0 ? cut : 1e9f);
         }
     }
     acr_render_hud(0, 0, g_pw, g_ph);
@@ -1932,19 +2055,19 @@ static void draw(void) {
             char tag[16];
             SDL_snprintf(tag, sizeof tag, "%d%s%s", i + 1, k_tag[u->role], outside_area(u->x, u->y, u->z) ? " OUT!" : "");
             const int kind = u->role == ROLE_ENEMY && r && r->weapon == ACR_GEN1_OWPN_NONE ? 1 : k_kind[u->role];
-            draw_marker(sx, sy, (float)u->yaw * 6.2831853f / 4096.0f, kind, g_sel == i, tag);
+            draw_marker(sx, sy, screen_yaw(w, (float)u->yaw * 6.2831853f / 4096.0f), kind, g_sel == i, tag);
         }
         if (M.start_on) {
             const float w[3] = { (float)M.start[0], (float)-M.start[1], (float)M.start[2] };
             float sx, sy;
-            if (to_hud(w, &sx, &sy)) draw_marker(sx, sy, (float)M.start[3] * 6.2831853f / 4096.0f, 2, g_sel == -2, outside_area(M.start[0], M.start[1], M.start[2]) ? "START OUT!" : "START");
+            if (to_hud(w, &sx, &sy)) draw_marker(sx, sy, screen_yaw(w, (float)M.start[3] * 6.2831853f / 4096.0f), 2, g_sel == -2, outside_area(M.start[0], M.start[1], M.start[2]) ? "START OUT!" : "START");
         }
         /* the spot under the mouse */
         int32_t at[3];
         if (g_mx < g_hud_w - PANEL_W && pick_ground(g_mx, g_my, at)) {
             char t[64];
             SDL_snprintf(t, sizeof t, "X %d  Z %d  FLOOR %d", (int)at[0], (int)at[2], (int)-at[1]);
-            acr_hud_text(8, 8, t, DIM);
+            acr_hud_text(8, 26, t, DIM);
         }
     } else if (!src_view && g_mode == MODE_MAP) {
         acr_hud_text(20, 200, "YOUR MAP IS EMPTY: COPY A SECTION FROM A DISC MAP", WHITE);
@@ -1955,9 +2078,10 @@ static void draw(void) {
     }
     /* hints and the message line */
     acr_hud_rect(0, 452, g_hud_w - PANEL_W, 28, 0x16, 0x19, 0x1e, 230, 1);
-    acr_hud_text(8, 456, g_mode == MODE_MAP ? "L: COPY/PASTE  R: PAN  WHEEL: ZOOM  TAB: VIEW" : "L: PLACE/DRAG  R: PAN  WHEEL: ZOOM  Q/E: TURN  DEL", DIM);
+    acr_hud_text(8, 456, g_mode == MODE_MAP ? "L: COPY/PASTE  R: PAN  WHEEL: ZOOM  TAB: VIEW" : "L:PLACE R:PAN MID:TURN VIEW WHEEL:ZOOM V:3D", DIM);
     if (g_status[0] && SDL_GetTicks() - g_status_ms < 8000) acr_hud_text(8, 468, g_status, GOOD);
     draw_panel();
+    draw_view_bar();
 }
 
 /* ---- input ---- */
@@ -2059,7 +2183,11 @@ static void mouse_down(int button, float hx, float hy) {
         return;
     }
     g_edit = EDIT_NONE;
-    if (button != SDL_BUTTON_LEFT) { g_pan = 1; return; }
+    if (button == SDL_BUTTON_LEFT) {
+        const int vb = btn_at(hx, hy);
+        if (vb >= B_V3D && vb <= B_SHADE) { view_button(vb); return; }
+    }
+    if (button != SDL_BUTTON_LEFT) { g_pan = button == SDL_BUTTON_MIDDLE ? 2 : 1; return; }
     if (g_mode == MODE_MAP) {
         int32_t at[3];
         if (!pick_ground(hx, hy, at)) return;
@@ -2123,11 +2251,17 @@ static void mouse_down(int button, float hx, float hy) {
 
 static void mouse_move(float hx, float hy, float dxp, float dyp) {
     g_mx = hx; g_my = hy;
+    if (g_pan == 2) {   /* turn and tilt the view */
+        g_yaw += dxp * 0.006f;
+        if (g_3d) g_tilt = SDL_clamp(g_tilt + dyp * 0.005f, 0.25f, 1.55f);
+        return;
+    }
     if (g_pan) {
-        /* world units per pixel at the look point's level */
+        /* world units per pixel at the look point's level, along the view's turn */
         const float per = 2.0f * g_dist * SDL_tanf(20.0f * 3.14159265f / 180.0f) / (float)g_vh;
-        g_cam[0] -= dxp * per;
-        g_cam[2] += dyp * per;
+        const float sy = SDL_sinf(g_yaw), cy = SDL_cosf(g_yaw);
+        g_cam[0] -= dxp * per * cy - dyp * per * sy;
+        g_cam[2] += dxp * per * sy + dyp * per * cy;
         return;
     }
     if (g_sel_drag || g_area_drag) {
@@ -2184,6 +2318,12 @@ static void key_down(SDL_Keycode k, SDL_Keymod mod) {
     if ((mod & SDL_KMOD_CTRL) && k == SDLK_Z) { history_undo(); return; }
     if ((mod & SDL_KMOD_CTRL) && k == SDLK_Y) { history_redo(); return; }
     if (k == SDLK_TAB) { if (g_mode == MODE_MAP) set_view(!g_view_src); return; }
+    if (k == SDLK_V) { view_button(B_V3D); return; }
+    if (k == SDLK_Z) { view_button(B_VTURN_L); return; }
+    if (k == SDLK_X) { view_button(B_VTURN_R); return; }
+    if (k == SDLK_HOME) { view_button(B_VRESET); return; }
+    if (k == SDLK_PAGEUP && (mod & SDL_KMOD_SHIFT)) { cut_by(500.0f); return; }
+    if (k == SDLK_PAGEDOWN && (mod & SDL_KMOD_SHIFT)) { cut_by(-500.0f); return; }
     if (k == SDLK_M) { set_mode(g_mode == MODE_MAP ? MODE_MISSION : MODE_MAP); return; }
     if (k == SDLK_COMMA || k == SDLK_PERIOD) { cut_by(k == SDLK_COMMA ? -500.0f : 500.0f); return; }
     if (g_mode == MODE_MAP) {
@@ -2205,6 +2345,8 @@ static void key_down(SDL_Keycode k, SDL_Keymod mod) {
     case SDLK_5: g_tool = TOOL_TRIG; break;
     case SDLK_6: press_button(B_TOOL_DOOR); break;
     case SDLK_ESCAPE: g_sel = -1; break;
+    case SDLK_R: if (g_3d) g_tilt = SDL_min(g_tilt + 0.15f, 1.55f); break;
+    case SDLK_F: if (g_3d) g_tilt = SDL_max(g_tilt - 0.15f, 0.25f); break;
     case SDLK_PAGEUP: press_button(B_MAP_PREV); break;
     case SDLK_PAGEDOWN: press_button(B_MAP_NEXT); break;
     default: break;
@@ -2230,10 +2372,14 @@ static void pan_keys(float dt) {
     const bool *ks = SDL_GetKeyboardState(NULL);
     if (g_edit != EDIT_NONE) return;
     const float sp = g_dist * 0.8f * dt;
-    if (ks[SDL_SCANCODE_A] || ks[SDL_SCANCODE_LEFT]) g_cam[0] -= sp;
-    if (ks[SDL_SCANCODE_D] || ks[SDL_SCANCODE_RIGHT]) g_cam[0] += sp;
-    if (ks[SDL_SCANCODE_W] || ks[SDL_SCANCODE_UP]) g_cam[2] += sp;
-    if (ks[SDL_SCANCODE_S] || ks[SDL_SCANCODE_DOWN]) g_cam[2] -= sp;
+    float rx = 0, fw = 0;
+    if (ks[SDL_SCANCODE_A] || ks[SDL_SCANCODE_LEFT]) rx -= sp;
+    if (ks[SDL_SCANCODE_D] || ks[SDL_SCANCODE_RIGHT]) rx += sp;
+    if (ks[SDL_SCANCODE_W] || ks[SDL_SCANCODE_UP]) fw += sp;
+    if (ks[SDL_SCANCODE_S] || ks[SDL_SCANCODE_DOWN]) fw -= sp;
+    const float sy = SDL_sinf(g_yaw), cy = SDL_cosf(g_yaw);   /* along the view's turn (+z up at 0) */
+    g_cam[0] += rx * cy + fw * sy;
+    g_cam[2] += -rx * sy + fw * cy;
 }
 
 /* Testing aid (no screen): ACR_BUILDER_SCRIPT="map 4;row 3;click 200 240;
@@ -2273,6 +2419,10 @@ static void run_script(SDL_Window *w, const char *script) {
         else if (!SDL_strncmp(cmd, "brief ", 6)) SDL_strlcpy(M.brief, cmd + 6, sizeof M.brief);
         else if (!SDL_strncmp(cmd, "turn ", 5)) turn_sel(SDL_atoi(cmd + 5));
         else if (!SDL_strncmp(cmd, "zoom ", 5)) g_dist *= (float)SDL_atof(cmd + 5);
+        else if (!SDL_strcmp(cmd, "3d")) g_3d = !g_3d;
+        else if (!SDL_strncmp(cmd, "yaw ", 4)) g_yaw = (float)SDL_atof(cmd + 4) * 3.14159265f / 180.0f;
+        else if (!SDL_strncmp(cmd, "tilt ", 5)) g_tilt = SDL_clamp((float)SDL_atof(cmd + 5) * 3.14159265f / 180.0f, 0.25f, 1.55f);
+        else if (!SDL_strcmp(cmd, "shade")) g_shade = !g_shade;
         else if (!SDL_strncmp(cmd, "look ", 5)) {   /* the view's middle: engine x z */
             char *e = (char *)cmd + 5;
             g_cam[0] = (float)SDL_strtol(e, &e, 10);

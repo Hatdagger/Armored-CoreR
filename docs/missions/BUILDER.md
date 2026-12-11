@@ -62,9 +62,17 @@ player who plays it needs the same discs in their own import.
 - **DROP IN**: you start high above your start and fall in (`intro = "drop"`; no drop ship is drawn yet).
 - **Undo / redo**: Ctrl+Z / Ctrl+Y (or Ctrl+Shift+Z), 64 steps, for every change: units, roles, start, areas,
   name, numbers and map pieces. A drag is one step. MAP mode's UNDO button is the same undo.
-- View: right or middle drag pans, WASD or the arrow keys pan, the wheel zooms. `,` / `.` lower / raise the view cut
-  (what is above it isn't drawn or clicked): on maps with a roof over your start it starts just under that roof
-  (2026-12-10: before, map 2's units went on its hall roof). Lower it to reach a level further down.
+- **View** (2026-12-11, owner: "map builder is hard to navigate and see the depth"). The bar over the map's top left:
+  - **TOP / 3D** (key V): the plan from straight above, or a tilted 3D view with perspective. Clicking places
+    things in both.
+  - **<** **>** (keys Z / X): turn the view by an eighth. Middle drag turns it freely (and tilts it in 3D; keys R / F
+    tilt too).
+  - **RESET** (Home): back to the whole map from above, at its start level.
+  - **LEVEL - +** (or `,` `.`, Shift+Page Up / Down): the cut, 500 at a time. What lies above it isn't drawn or
+    clicked, so you can see into a level and place things on its floor. On maps with a roof over your start it
+    starts just under that roof (2026-12-10: before, map 2's units went on its hall roof). LEVEL ALL: nothing cut.
+  - **SHADE**: floors darker the lower they are (the map's bottom at 45%), so heights read in the top view too.
+  - Right drag or WASD / the arrow keys pan (along the view's turn), the wheel zooms.
 - **Sample**: SAMPLE PLANT LOCKDOWN comes with the builder (put in MY MISSIONS the first time it starts; OPEN it).
   It uses every part: see [examples/README.md](examples/README.md).
 - **NAME**, **BRIEFING**: click and type. Enter or Esc finishes. The briefing becomes page 1. Page 2 is the usual
@@ -140,7 +148,7 @@ the discs), `start_at` in the engine's axes, as the game reads each (`demo_units
 `ACR_BUILDER_SCRIPT` runs commands and exits, separated by `;`: `map N`, `unit M:T` (pick it in the list),
 `click X Y` (HUD units, 480 high), `tool unit|start|pick`, `mode map|mission`, `view src|yours`, `source N`,
 `drag X0 Y0 X1 Y1`, `rturn`, `undo`, `tool trig|door`, `trig new|pick N|when N|do N|secs N|after N|unit N|key N|door N|text ...`,
-`lock AREA` (the door with that game area), `key X Y Z`, `look X Z` (the view's middle), `cut N`, `mouse X Y`, `heights TOP LOW` (the picked area; 99999 = any), `turn N` (4096 a turn), `zoom F`, `name ...`,
+`lock AREA` (the door with that game area), `key X Y Z`, `look X Z` (the view's middle), `3d`, `yaw DEG`, `tilt DEG`, `shade`, `cut N`, `mouse X Y`, `heights TOP LOW` (the picked area; 99999 = any), `turn N` (4096 a turn), `zoom F`, `name ...`,
 `brief ...`, `save`, `open`, `new`, `shot file.bmp`. Example, as checked 2026-12-10 on the MoA import:
 
 ```

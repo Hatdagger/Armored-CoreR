@@ -2,6 +2,22 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-11: Mission builder view: 3D, turning, levels, height shading
+
+**Why.** Owner: "map builder is hard to navigate and see the depth".
+
+**Now.** `tools/mission_builder/main.c`: a view bar over the map (readable at 640x480): TOP / 3D (V; 3D is a tilted
+perspective view, clicks still land on the floor under the mouse), turn by an eighth (< > or Z / X; middle drag
+turns and tilts, R / F tilt), RESET (Home), LEVEL - + (the cut, shown as a number; was only the `,` `.` keys) and
+SHADE (floors darker the lower they are). The cut now also works in 3D: faces wholly above it are left out of a copy
+of the map's meshes (`draw_stage_cut`, rebuilt when the map, cut or shading changes); markers' facing arrows follow
+the view's turn; right drag and WASD pan along the turned view. Script commands `3d`, `yaw`, `tilt`, `shade`.
+
+**Checked.** Headless at 640x480 on the sample: top view, 3D turned 30 degrees and tilted 45, and 3D cut at -350
+(the start hall gone, the bays and tunnels under it shown); a 3D readout under a marker gave its spot within 250.
+
+**Way back.** `git revert <this PR's merge commit>`: the plan-only view comes back; mission files don't change.
+
 ## 2026-12-10: Mission keys and locked doors (game and mission builder)
 
 **Why.** Owner: "Player spawns set and keys / door triggers or wave triggers etc", then "Let's focus on the mission
