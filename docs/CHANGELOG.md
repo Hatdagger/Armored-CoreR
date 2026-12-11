@@ -50,7 +50,7 @@ hits a target 3,000 away. `test_gen1_pilot`: the fight fingerprints are new (mis
 equal sliders). `test_gen1_trainer`: the flyer's strafe comes back 60 of 80 (was 68). `test_replay`: rules 44, the
 fixed fight's hash unchanged.
 
-**Way back.** `git revert <this PR's merge commit>` (rules back to 43). One part alone: the lead: `missile_aim` back to
+**Way back.** `git revert cf4c89b` (PR #395; rules back to 43). One part alone: the lead: `missile_aim` back to
 `dir_of` at the target's middle (or set `lead = 0`); the vertical missile: put back the rules 29 block (yaw only,
 speed turned with the heading); the launch: `me->vy` in full; the fall: `ACR_GEN1_GRAVITY` before ignition.
 
