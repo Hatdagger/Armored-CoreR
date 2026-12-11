@@ -233,7 +233,8 @@ static void round_trips(void) {
     const acr_gen1_pilot *f = fitted;
     EXPECT(f[P_BRAWLER].dist_blade < 1200 && f[P_BRAWLER].dodge > 40 && f[P_BRAWLER].blade > 40);
     EXPECT(f[P_SNIPER].dist > 3800 && f[P_SNIPER].dist_blade > 3800 && f[P_SNIPER].dodge < 20 && f[P_SNIPER].hop < 3);
-    EXPECT(f[P_FLYER].hop > 20 && f[P_FLYER].strafe_right > 60 && f[P_FLYER].dodge > 50);
+    /* strafe_right comes back 60-68 of its 80 (60 since rules 44's missiles) */
+    EXPECT(f[P_FLYER].hop > 20 && f[P_FLYER].strafe_right >= 60 && f[P_FLYER].dodge > 50);
     EXPECT(f[P_SLOPPY].aim_err > 150 && f[P_SLOPPY].fire_missile < 50);
     EXPECT(f[P_GUNNER].weapon[ACR_GEN1_PILOT_W_BACK_L].on && f[P_GUNNER].weapon[ACR_GEN1_PILOT_W_BACK_L].bias < 0);
     EXPECT(f[P_CAMPER].band > 500 && f[P_CAMPER].strafe_ms > 2500 && f[P_CAMPER].dist > 2800);

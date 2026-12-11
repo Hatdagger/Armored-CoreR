@@ -2,6 +2,58 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-11: Missiles lead their target; the vertical missile comes back down (rules 44)
+
+**Why.** Owner: "WM-L201 keeps crashing into the ground", "missiles with multi lock that shoot forward still have a
+tendency to hit the ground", "WM-SS24 vertical missiles when close don't come back down ... they just fly across",
+"our missile defense is too strong and shoots down too many missiles".
+
+**Checked against the disc** (MoA VS engine, FDAT 209):
+- Homing aims ahead (`0x80088F60` -> `0x800155DC`): the target's middle moved on by its last step times the steps
+  the missile needs to get there at top speed, worked out flight +0x14 times over (kind 0: 1, kind 1: 2, kinds 2-5,
+  11, 12: 3, kind 9: 0). Ours aimed at where the target was, so missiles chased a moving AC and swung past it into
+  the floor.
+- The vertical missile before ignition (`0x80089168` -> `0x8008951C`, mover `0x80088BF8` with thrust 0): its heading
+  turns toward the target (yaw and pitch) at the flight's rate, while it keeps flying the way it was launched (up).
+  Rules 29 held its pitch straight up, so at ignition it still pointed at the sky, climbed on to ~5,000 above the
+  floor and turned over so wide that it left its cone (gave up) and flew across the arena.
+- Launch (`0x800815A4`, `0x800816F0`): the missile takes the AC's sideways motion but only a quarter of its rise or
+  fall (ours took all of it: a falling AC threw its missiles at the floor).
+- Unlit and burnt-out missiles (`0x8008922C`): fall 8 faster a tick (ours 4 before ignition), capped at the top speed.
+- The interceptor (`0x800829E4`, and the arena engine's `0x80084694`): already matches line for line (chance core
+  +0x34 / 128 a tick, range 5,000, cone core +0x35 x 4, 1 in 32 shots destroys the missile). Not changed.
+
+**Now.**
+- `acr_gen1_battle.c`: `missile_aim` (the lead), `coast_tick`; `missile_tick` kind 4 turns its heading only;
+  `launch_from_tube` / `launch_missile` take `me->vy / 4`.
+- `acr_gen1_flight.lead` (new); `acr-import` writes `lead` / `split_lead` (flight +0x14); imports without it get
+  the part files again on the next start (probe: WM-PS-2's file). Imports from before this read lead 0 (as before).
+- `fx.c`: the vertical missile is drawn along its way (up) until ignition, not along its turning heading.
+- `ACR_REPLAY_RULES` 44: online play needs both sides on this build; older replays and ghosts don't play; the
+  Ranker starts its results afresh.
+
+**Seen** (headless `--rank-pairs`, 5 missile builds against a rifle build, best of 5, Green Silo / Lunar Base,
+counted with test code not in this change), before -> after:
+
+| | hit | ended on the stage without coming within 600 of the target |
+|---|---|---|
+| small missiles (kind 0: S60/4, S60/6, MVG802) | 18 % / 14 % -> 25 % / 26 % | 41 % / 42 % -> 31 % / 28 % |
+| kind 1 | 20 % / 20 % -> 43 % / 42 % | 12 % / 9 % -> 2 % / 12 % |
+| WM-L201 (kind 2) | 25 % / 19 % -> 44 % / 38 % | 14 % / 11 % -> 3 % / 9 % |
+| WM-SMSS24 (kind 4) | 0 % / 0 % -> 3 % / 6 % | 90 % / 88 % -> 0 % / 0 % |
+
+WM-SMSS24 now passes a median ~260 from the target's middle and lands beside it (vertical missiles are slow to
+bend: thrust 60 a tick against a top speed of 300). Missiles shot down: 6-19 % of each kind, before and after.
+
+**Tests.** ctest 56/56. `test_gen1_battle`: the vertical missile rises as launched with its nose turning down, then
+hits a target 3,000 away. `test_gen1_pilot`: the fight fingerprints are new (missiles fly differently; pilots still
+equal sliders). `test_gen1_trainer`: the flyer's strafe comes back 60 of 80 (was 68). `test_replay`: rules 44, the
+fixed fight's hash unchanged.
+
+**Way back.** `git revert <this PR's merge commit>` (rules back to 43). One part alone: the lead: `missile_aim` back to
+`dir_of` at the target's middle (or set `lead = 0`); the vertical missile: put back the rules 29 block (yaw only,
+speed turned with the heading); the launch: `me->vy` in full; the fall: `ACR_GEN1_GRAVITY` before ignition.
+
 ## 2026-12-11: Mission builder view: 3D, turning, levels, height shading
 
 **Why.** Owner: "map builder is hard to navigate and see the depth".

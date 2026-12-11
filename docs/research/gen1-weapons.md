@@ -198,10 +198,15 @@ id as first thought; `acr-import` now follows the launcher table):
 | 5 | 180 | 200 | 30 | 100 | 50 | +-90 |
 | 11 | 250 | 300 | 30 | 100 | 60 | +-135 |
 
-Each tick: before ignition it coasts under gravity. Kind 4 (WM-SMSS24,
-the vertical missile, ignition 20) doesn't: it flies along its heading, 8
-faster a tick up to its top speed, turning toward the target (with lead,
-`0x80088F60`) at its turn rate (`0x80089168` -> `0x8008951C`). Missiles
+Each tick: before ignition it coasts, falling 8 faster a tick (capped at
+its top speed; `0x8008922C`). Kind 4 (WM-SMSS24, the vertical missile,
+ignition 20) doesn't: nothing pushes it (thrust 0 to the mover
+`0x80088BF8`), so it keeps its launch speed and way (up), while its heading
+turns toward the target at its turn rate (`0x80089168` -> `0x8008951C`);
+at ignition it already points at the target (re-read 2026-12-11). Homing
+aims ahead (`0x80088F60` -> `0x800155DC`): the target's middle moved on by
+its last step times distance / top speed, flight +0x14 passes (0-3;
+`acr-import` writes it as `lead`). Missiles
 leave along the launcher's own tubes (`0x800815A4` -> `0x80078888` ->
 `0x8005A8D4`, read 2026-12-02): tube n is two points of the launcher
 piece's point list (base list + 8 + 32n, tip list + 24 + 32n); the start
@@ -216,7 +221,7 @@ the cone, leaving it makes the missile **give up for good** (it flies on,
 wobbling now and then); kinds 5 and 11 never give up. After the fuel the
 nose drops. Kind 3 splits into four kind-0 missiles 6 ticks after
 ignition. Launch: along the tube (above), at 100 plus the
-launcher's own motion. So missiles can now be dodged by making one
+launcher's own motion (its rise or fall only a quarter, `0x800816F0`). So missiles can now be dodged by making one
 overshoot, as in the game; before, they homed forever.
 
 ## Missile interceptor (core +0x34 / +0x35, VS `0x800829E4`)

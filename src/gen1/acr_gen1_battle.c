@@ -1162,7 +1162,7 @@ static int launch_from_tube(acr_gen1_battle *b, int i, int wi, int sd, int n, in
     int32_t ux, uy, uz;
     vec_of(s->yaw, s->pitch, &ux, &uy, &uz);
     s->vx = ux * 100 * 64 / 4096 + me->vx;
-    s->vy = uy * 100 * 64 / 4096 + me->vy;
+    s->vy = uy * 100 * 64 / 4096 + me->vy / 4;              /* the AC's rise or fall, a quarter (0x800816F0) */
     s->vz = uz * 100 * 64 / 4096 + me->vz;
     s->flight = w->flight;
     s->ignition = w->ignition;
@@ -1213,11 +1213,35 @@ static void launch_missile(acr_gen1_battle *b, int i, int wi, int32_t side, int3
     int32_t ux, uy, uz;
     vec_of(s->yaw, s->pitch, &ux, &uy, &uz);
     s->vx = ux * 100 * 64 / 4096 + me->vx;
-    s->vy = uy * 100 * 64 / 4096 + me->vy;
+    s->vy = uy * 100 * 64 / 4096 + me->vy / 4;              /* the AC's rise or fall, a quarter (0x800816F0) */
     s->vz = uz * 100 * 64 / 4096 + me->vz;
     s->flight = w->flight;
     s->ignition = w->ignition;
     s->split = w->flight.kind == 3 ? 6 : 0;
+}
+
+/* Where a missile homes (0x80088F60 -> 0x800155DC): the target's middle,
+ * moved on by the target's last step times the steps the missile needs to
+ * get there at its top speed, worked out flight.lead times over (each pass
+ * from the last guess; 0: straight at it). Without it (until 2026-12-11)
+ * missiles chased a moving target's present spot and swung past it. */
+static void missile_aim(const acr_gen1_shot *s, const tview *t, const acr_gen1_flight *fl, uint16_t *yaw, int16_t *pitch) {
+    const int32_t mx = s->x / 64, my = s->y / 64, mz = s->z / 64;
+    const int32_t tx = t->x / 64, ty = (t->y - t->up) / 64, tz = t->z / 64;
+    const int32_t vx = t->x / 64 - t->px / 64, vy = t->y / 64 - t->py / 64, vz = t->z / 64 - t->pz / 64;
+    int32_t ax = tx, ay = ty, az = tz;
+    for (int k = 0; k < fl->lead && fl->top; ++k) {
+        const int64_t dx = ax - mx, dy = ay - my, dz = az - mz;
+        const int32_t steps = (int32_t)(isqrt64((uint64_t)(dx * dx + dy * dy + dz * dz)) / fl->top);
+        ax = tx + vx * steps; ay = ty + vy * steps; az = tz + vz * steps;
+    }
+    dir_of(ax - mx, ay - my, az - mz, yaw, pitch);
+}
+
+/* Unlit or burnt out (0x8008922C): falls 8 faster a tick, to the top speed. */
+static void coast_tick(acr_gen1_shot *s, const acr_gen1_flight *fl) {
+    s->vy += 8 * 64;
+    if (s->vy > (int32_t)fl->top * 64) s->vy = (int32_t)fl->top * 64;
 }
 
 /* One Gen 1 tick of a missile's guidance (VS update 0x8008907C). */
@@ -1230,29 +1254,28 @@ static void missile_tick(acr_gen1_battle *b, int k) {
     if (s->age >= fl->life) { s->active = 0; return; }
     uint16_t tyaw = s->yaw;
     int16_t tpitch = s->pitch;
-    if (alive) dir_of((t.x - s->x) / 64, (t.y - t.up - s->y) / 64, (t.z - s->z) / 64, &tyaw, &tpitch);
+    if (alive) missile_aim(s, &t, fl, &tyaw, &tpitch);
     if (s->age < s->ignition) {
         if (fl->kind == 4) {
             /* The vertical missile (0x80089168 -> 0x8008951C) before
-             * ignition: it doesn't fall, and gains no speed (the move call
-             * gets a speed add of 0 on this path; ours added 8 a step until
-             * 2026-12-03, which is what carried the straight climb into
-             * Green Silo's ceiling). The code turns it toward the target at
-             * the flight's rate, but played that way it levels off within a
-             * few steps and "barely rises" (owner, 2026-12-03), unlike the
-             * owner's clip of the game: the tube's straight-up angle is most
-             * likely stored in a way the static read misses. So: it swings
-             * round to face the target (yaw) but keeps climbing (pitch held)
-             * until ignition, then homing tips it over onto the target.
-             * Rules 29; docs/CHANGELOG.md has the way back. */
-            if (alive) s->yaw = (uint16_t)(turn_toward(s->yaw, tyaw, fl->turn) & 4095);
-            const int64_t sp = isqrt64((uint64_t)((int64_t)s->vx * s->vx + (int64_t)s->vy * s->vy + (int64_t)s->vz * s->vz));
-            int32_t ux, uy, uz;
-            vec_of(s->yaw, s->pitch, &ux, &uy, &uz);
-            s->vx = (int32_t)(ux * sp / 4096); s->vy = (int32_t)(uy * sp / 4096); s->vz = (int32_t)(uz * sp / 4096);
+             * ignition: its heading turns toward the target at the flight's
+             * rate (yaw and pitch), but nothing pushes it: the move call gets
+             * a thrust of 0 on this path, so it keeps the speed and way it
+             * was launched with (straight up), neither falling nor gaining
+             * speed. At ignition the heading already points at the target and
+             * the first thrusts bend it down onto it. Rules 29 held the pitch
+             * up instead (an earlier try had turned the speed with the
+             * heading, so it "barely rose"), and the missile then had to
+             * turn over at full speed after ignition: from close by it
+             * overshot, left its cone and flew on across the arena (owner,
+             * 2026-12-11). Rules 44; docs/CHANGELOG.md has the way back. */
+            if (alive) {
+                s->yaw = (uint16_t)(turn_toward(s->yaw, tyaw, fl->turn) & 4095);
+                s->pitch = (int16_t)wrap(turn_toward(s->pitch, tpitch, fl->turn));
+            }
             return;
         }
-        s->vy += ACR_GEN1_GRAVITY;                           /* coasting, unlit */
+        coast_tick(s, fl);                                   /* unlit */
         return;
     }
     if (s->split && s->age == s->ignition + s->split) {    /* kind 3: four kind-0 missiles */
@@ -1282,7 +1305,7 @@ static void missile_tick(acr_gen1_battle *b, int k) {
     }
     if (s->age >= fl->fuel) {                                /* burnt out: the nose drops */
         s->pitch = (int16_t)turn_toward(s->pitch, -1024, 16);
-        s->vy += 8 * 64;
+        coast_tick(s, fl);
         return;
     }
     if (fl->kind == 5 || fl->kind == 11) s->flags &= (uint8_t)~2u;

@@ -534,6 +534,7 @@ static void read_weapon(int s, int part_no, const char *t, const char *e, const 
             fl->life = (uint16_t)get_int(t, e, "life", 60);
             fl->turn = (uint16_t)get_int(t, e, "turn", 110);
             fl->cone = (uint16_t)get_int(t, e, "cone", 1024);
+            fl->lead = (uint8_t)get_int(t, e, "lead", 0);           /* imports before 2026-12-11: none */
             acr_gen1_flight *sp = &w->split;
             sp->kind = 0;
             sp->top = (uint16_t)get_int(t, e, "split_top", 350);
@@ -542,6 +543,7 @@ static void read_weapon(int s, int part_no, const char *t, const char *e, const 
             sp->life = (uint16_t)get_int(t, e, "split_life", 60);
             sp->turn = (uint16_t)get_int(t, e, "split_turn", 110);
             sp->cone = (uint16_t)get_int(t, e, "split_cone", 1024);
+            sp->lead = (uint8_t)get_int(t, e, "split_lead", 0);
         }
     }
 }

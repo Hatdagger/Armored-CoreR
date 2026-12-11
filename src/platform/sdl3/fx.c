@@ -2554,7 +2554,9 @@ static int shot_model(int k, const acr_gen1_shot *s, float *scale) {
 
 /* The way a shot points, in the game's space (y down). */
 static void shot_ahead(int k, const acr_gen1_shot *s, float f[3]) {
-    if (s->missile) {
+    /* The vertical missile before ignition turns its heading toward the
+     * target while still rising as launched: drawn along its way up. */
+    if (s->missile && !(s->flight.kind == 4 && s->age < s->ignition)) {
         const float yaw = (float)s->yaw * (6.2831853f / 4096.0f), pitch = (float)s->pitch * (6.2831853f / 4096.0f);
         f[0] = sinf(yaw) * cosf(pitch); f[1] = -sinf(pitch); f[2] = cosf(yaw) * cosf(pitch);
         return;
