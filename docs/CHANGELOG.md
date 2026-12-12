@@ -20,7 +20,7 @@ docs/FACTIONS.md.
 - New `src/gen1/acr_gen1_faction.{h,c}` (also in the Xbox Makefile); tests in `test_gen1_missions`.
 - Test aids `ACR_ALLEGIANCE=<side>|ask`.
 
-**Way back.** Revert this PR. Saves keep an `allegiance` line that older builds ignore. To undo only the two Nest
+**Way back.** `git revert 7e52172` (PR #400). Saves keep an `allegiance` line that older builds ignore. To undo only the two Nest
 jobs, set their `requester` back to "Murakumo Millennium".
 
 ## 2026-12-12: Big matches online: the 16-PC link and the match in the game (big matches, step 3b)
