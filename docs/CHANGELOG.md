@@ -21,7 +21,7 @@ seasons from the new year, Independents get bigger rewards but higher repair and
 - The list's requester column shows a side's short name (MURAKUMO, CHROME, NEST): the full name ran into the
   reward.
 
-**Way back.** Revert this PR. Offline the game already plays without the board (no bonuses); the relay's new
+**Way back.** `git revert 2d8a124` (PR #402). Offline the game already plays without the board (no bonuses); the relay's new
 columns are harmless. Only the numbers: `ACR_FACTION_INDEPENDENT_PAY` / `_COST` in `acr_gen1_faction.h`, the
 points and bonus rules in `warBoard` (relay/worker.js).
 
