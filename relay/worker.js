@@ -812,8 +812,9 @@ async function warPoints(db, season, now) {
   const days = Math.floor((Math.min(now, season.end) - season.start) / (24 * 3600 * 1000));
   for (let d = 0; d <= days; d++) { const x = drift(season.id, d); pts.murakumo += x; pts.chrome -= x; }
   const banned = 'player_hash NOT IN (SELECT player_hash FROM bans WHERE player_hash IS NOT NULL)';
-  const rows = (await db.prepare(`SELECT side, client, against, at FROM results WHERE cleared = 1 AND at >= ? AND at < ?
-    AND (client = 'murakumo' OR client = 'chrome') AND ${banned}`).bind(season.start, Math.min(now, season.end)).all()).results || [];
+  // (at <= now: a result sent in the same millisecond as this read counts)
+  const rows = (await db.prepare(`SELECT side, client, against, at FROM results WHERE cleared = 1 AND at >= ? AND at <= ? AND at < ?
+    AND (client = 'murakumo' OR client = 'chrome') AND ${banned}`).bind(season.start, now, season.end).all()).results || [];
   let nest = 0;
   for (const r of rows) {
     const w = Math.pow(0.5, (Math.min(now, season.end) - r.at) / WAR_HALF_LIFE_MS);
