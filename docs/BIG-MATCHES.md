@@ -9,13 +9,47 @@ up to 3 or 4" "Per side". Inspired by NineBreaker PC's 16-AC Versus.
 | Step | What | State |
 | --- | --- | --- |
 | 1 | Missions hold 30 ACs (AC units); C35 Thirty ACs | done, PR 396 |
-| 2 | The fight engine holds 16 real ACs on up to 16 teams (free-for-all too); `--big` test fights | this PR |
-| 3 | Host-runs-the-game online mode: one PC runs the fight, up to 15 others send their controls and get the state | next |
+| 2 | The fight engine holds 16 real ACs on up to 16 teams (free-for-all too); `--big` test fights | done, PR 397 |
+| 3 | Host-runs-the-game online mode: the engine part (`src/net/acr_hostrun.{h,c}`) and its tests | this PR |
+| 3b | ... hooked into the game: the NETWORK screen, sockets, the HUD | next |
 | 4 | A 16-player lobby on the NETWORK screen and the relay | after 3 |
 | 5 | Co-op missions and versus missions (squads up to 4 a side) online | after 4 |
 
 Rollback (`docs/NETPLAY.md`) stays the 1v1 / 2-player co-op mode, and lockstep (`docs/LOCKSTEP.md`) stays a 2-4
 machine LAN mode (`ACR_LS_PLAYERS` is 4): neither works well past a few players, so 16 players need step 3.
+
+## Host-run netplay (step 3)
+
+`src/net/acr_hostrun.{h,c}`, no sockets or clocks (as the rollback and lockstep code). The host decides and
+never waits:
+
+- Each step the host takes every guest's pad if it came in time, else their last one (held controls kept; a
+  press that came late is used at the next step), runs the step, and sends every guest the pads it used.
+- Every guest runs the same match from those pads (the fight is deterministic), so all machines end with the
+  host's fight. To show its own controls at once, a guest runs ahead of the host's pads by guessing (its own
+  real pads, everyone else's held), as rollback does, each frame.
+- A guest's clock is kept a little ahead of the host's (`acr_hr_adjust`: hold back a frame or run an extra
+  step), so its pads reach the host before their step; on a link where they still come late the guest aims
+  earlier (up to 12 steps).
+- A step's pads go out as only the ones that changed since the step before, so 16 players cost little.
+- A player who leaves is flown by the AI (`rules.ai[p]`) from the next step on every machine (the host's pads
+  carry the AI mask). AI seats can also be filled from the start (`rules.ai_mask`).
+- Desync check every 60 steps: the host sends its hash, a guest compares and reports a mismatch.
+- `acr_gen1_match_rules.human_mask` (new): the fighters whose controls are used; the host-run mode sets it so
+  players 2-15 are people too (0 keeps the old rule).
+
+From `tests/test_hostrun.c` (60 steps a second; "late" = steps the host ran with a guess for a guest):
+
+| Link | Players | Late at the host | Host upload | Each guest's upload |
+| --- | --- | --- | --- | --- |
+| LAN | 16 | 0.5% | 0.7 Mbit/s | 15 kbit/s |
+| 40 ms, 2% loss | 16 | 1.3% | 1.8 Mbit/s | 30 kbit/s |
+| 90 ms, 5% loss | 16 | 4% | 3.8 Mbit/s | 57 kbit/s |
+| 150 ms, 10% loss | 16 | 14% | 5.9 Mbit/s | 89 kbit/s |
+
+Every guest ends with the host's match in every case, and a guest with different data is caught at the first
+check. A guest re-runs about as many steps a frame as its round trip is long; a 16-AC step costs about
+0.09 ms on Green Silo (measured with `--big 16`), so 12 steps are about 1 ms a frame on a PC.
 
 ## Limits (as of step 2)
 

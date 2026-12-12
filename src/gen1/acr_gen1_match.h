@@ -32,6 +32,11 @@ typedef struct acr_gen1_match_rules {
      * half-width the pilots steer by (0 = arena_half). ai_seed: their random
      * numbers (both machines must use the same). */
     uint16_t ai_mask;        /* uint8_t before 2026-12-12 (16 fighters) */
+    /* Fighters flown by a player's controls (bit k: in[k] is used). 0 = the
+     * old rule: fighters 0 and 1 only once there is an AI (co-op), every
+     * fighter without one. The host-run mode sets it (2026-12-12, big
+     * matches: players 2-15 are people too). */
+    uint16_t human_mask;
     int32_t  ai_half;
     uint32_t ai_seed;
     acr_gen1_ai_profile ai[ACR_GEN1_MAX_FIGHTERS];
