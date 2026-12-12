@@ -10,9 +10,9 @@ up to 3 or 4" "Per side". Inspired by NineBreaker PC's 16-AC Versus.
 | --- | --- | --- |
 | 1 | Missions hold 30 ACs (AC units); C35 Thirty ACs | done, PR 396 |
 | 2 | The fight engine holds 16 real ACs on up to 16 teams (free-for-all too); `--big` test fights | done, PR 397 |
-| 3 | Host-runs-the-game online mode: the engine part (`src/net/acr_hostrun.{h,c}`) and its tests | this PR |
-| 3b | ... hooked into the game: the NETWORK screen, sockets, the HUD | next |
-| 4 | A 16-player lobby on the NETWORK screen and the relay | after 3 |
+| 3 | Host-runs-the-game online mode: the engine part (`src/net/acr_hostrun.{h,c}`) and its tests | done, PR 398 |
+| 3b | ... hooked into the game: a 16-PC link and lobby (`net_party`), the match, the HUD, NETWORK screen rows | this PR |
+| 4 | Big matches on the online lobby list and briefing codes (the relay), so no port forward is needed | later |
 | 5 | Co-op missions and versus missions (squads up to 4 a side) online | after 4 |
 
 Rollback (`docs/NETPLAY.md`) stays the 1v1 / 2-player co-op mode, and lockstep (`docs/LOCKSTEP.md`) stays a 2-4
@@ -50,6 +50,46 @@ From `tests/test_hostrun.c` (60 steps a second; "late" = steps the host ran with
 Every guest ends with the host's match in every case, and a guest with different data is caught at the first
 check. A guest re-runs about as many steps a frame as its round trip is long; a 16-AC step costs about
 0.09 ms on Green Silo (measured with `--big 16`), so 12 steps are about 1 ms a frame on a PC.
+
+## The big match link (step 3b)
+
+`src/platform/sdl3/net_party.{h,c}`: one UDP port (7779, so a 1v1 host can run beside it), the host and up
+to 15 guests. Guests talk only to the host.
+
+- Lobby (packets start `ACRP`): a guest sends JOIN four times a second (data check, build, its AC, names,
+  paint). The host answers with SEAT (the guest's seat, players, ACs, teams, stage and its data check) and, while
+  the guest lacks it, the whole roster (one ENTRY per seat). A guest with other data, another build, a full or
+  started match is refused with the reason. Seats are numbered in join order; one who leaves the lobby (or is
+  quiet for 5 s) is taken out.
+- Start: the host fixes the roster and a random seed. Each guest starts once it holds the final roster; the host
+  once every guest has said so, or after 5 s with the missing ones flown by the AI from the first step.
+- Match (`main.c`, `g_party`): seat k flies fighter k (the host is 0), the AI fills the seats after the players
+  with copies of the players' builds in turn (in the game's AI colours), fighter k on team k % teams in a ring
+  (`big_spawn`). 2-minute rounds, 5 s between them, the round's text says which team took it. Each player's
+  SP-MODERN option and paint travel with their build.
+- A guest that goes quiet for 5 s (or says goodbye) is flown by the AI on every PC; the HUD says how many left.
+  The host leaving ends it for the guests ("THE HOST LEFT"). Desync and lost-host notices as in 1v1.
+- No AI pilot training data is recorded in big matches (only normal 1v1 counts).
+
+Start one from MULTIPLAYER > NETWORK: HOST has a BIG MATCH part (ACS 2-16 with the AI in the empty seats, TEAMS
+2-16 or FREE-FOR-ALL, STAGE, HOST A BIG MATCH); JOIN has JOIN A BIG MATCH AT THIS ADDRESS (type the host's
+address first). Over the internet the host forwards UDP port 7779 to their PC (no lobby list or briefing codes
+for big matches yet). Or from the command line:
+
+```
+armored-corer <import> --party-host [port] --party-acs 16 --teams 4 --stage 27    (A / Enter starts)
+armored-corer <import> --party-join 192.168.1.20[:7779]
+```
+
+`--party-acs N` is how many ACs the match has (players + AI, 2-16), `--teams T` 2-16 (16 = free-for-all).
+Testing: `ACR_PARTY_START=N` on the host starts once N players are in; `ACR_NET_MENU=1` opens the NETWORK screen at once; `--net-lag MS` / `--net-loss PCT` fake a
+bad link; `--guest-port` picks a guest's port.
+
+Checked with no screen on 2026-12-12: host + 2 guests on one PC, 8 ACs on 4 teams on Green Silo, 27 desync
+checks in a row in step on both guests; when the guests closed, the host's AI took their seats. Then 4 copies,
+16 ACs free-for-all on Ocean Platform, two guests with 40 ms fake lag (one with 3% loss), one guest leaving after
+15 s: 43 checks in step on every guest, no memory errors (address sanitizer build). And a host started from the
+NETWORK screen with a guest joining.
 
 ## Limits (as of step 2)
 
