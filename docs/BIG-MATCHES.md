@@ -71,7 +71,10 @@ to 15 guests. Guests talk only to the host.
   The host leaving ends it for the guests ("THE HOST LEFT"). Desync and lost-host notices as in 1v1.
 - No AI pilot training data is recorded in big matches (only normal 1v1 counts).
 
-Start one (no NETWORK screen entry yet):
+Start one from MULTIPLAYER > NETWORK: HOST has a BIG MATCH part (ACS 2-16 with the AI in the empty seats, TEAMS
+2-16 or FREE-FOR-ALL, STAGE, HOST A BIG MATCH); JOIN has JOIN A BIG MATCH AT THIS ADDRESS (type the host's
+address first). Over the internet the host forwards UDP port 7779 to their PC (no lobby list or briefing codes
+for big matches yet). Or from the command line:
 
 ```
 armored-corer <import> --party-host [port] --party-acs 16 --teams 4 --stage 27    (A / Enter starts)
@@ -79,11 +82,14 @@ armored-corer <import> --party-join 192.168.1.20[:7779]
 ```
 
 `--party-acs N` is how many ACs the match has (players + AI, 2-16), `--teams T` 2-16 (16 = free-for-all).
-Testing: `ACR_PARTY_START=N` on the host starts once N players are in; `--net-lag MS` / `--net-loss PCT` fake a
+Testing: `ACR_PARTY_START=N` on the host starts once N players are in; `ACR_NET_MENU=1` opens the NETWORK screen at once; `--net-lag MS` / `--net-loss PCT` fake a
 bad link; `--guest-port` picks a guest's port.
 
 Checked with no screen on 2026-12-12: host + 2 guests on one PC, 8 ACs on 4 teams on Green Silo, 27 desync
-checks in a row in step on both guests; when the guests closed, the host's AI took their seats.
+checks in a row in step on both guests; when the guests closed, the host's AI took their seats. Then 4 copies,
+16 ACs free-for-all on Ocean Platform, two guests with 40 ms fake lag (one with 3% loss), one guest leaving after
+15 s: 43 checks in step on every guest, no memory errors (address sanitizer build). And a host started from the
+NETWORK screen with a guest joining.
 
 ## Limits (as of step 2)
 

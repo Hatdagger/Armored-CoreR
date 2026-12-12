@@ -27,7 +27,8 @@ static const char k_keys[] = "0123456789.:";
 /* Rows per tab. */
 enum { ROW_LIST = 0,          /* LOBBIES: ROW_LIST + i, the i-th merged entry */
        ROW_SHOW_LAN = 100, ROW_SHOW_LIST, ROW_SHOW_CODE, ROW_DELAY, ROW_START,   /* HOST */
-       ROW_ADDRESS = 200, ROW_BRIEF,                                              /* JOIN */
+       ROW_BIG_ACS, ROW_BIG_TEAMS, ROW_BIG_STAGE, ROW_BIG_START,                 /* HOST: a big match */
+       ROW_ADDRESS = 200, ROW_BRIEF, ROW_BIG_JOIN,                                /* JOIN */
        ROW_BACK = 300 };
 #define ROW_IDS (NET_MENU_LIST + 8)
 
@@ -38,8 +39,9 @@ static int row_list(const net_menu *m, int *ids) {
     } else if (m->tab == NET_TAB_HOST) {
         ids[n++] = ROW_SHOW_LAN; ids[n++] = ROW_SHOW_LIST; ids[n++] = ROW_SHOW_CODE;
         ids[n++] = ROW_DELAY; ids[n++] = ROW_START;
+        ids[n++] = ROW_BIG_ACS; ids[n++] = ROW_BIG_TEAMS; ids[n++] = ROW_BIG_STAGE; ids[n++] = ROW_BIG_START;
     } else {
-        ids[n++] = ROW_ADDRESS; ids[n++] = ROW_BRIEF;
+        ids[n++] = ROW_ADDRESS; ids[n++] = ROW_BIG_JOIN; ids[n++] = ROW_BRIEF;
     }
     ids[n++] = ROW_BACK;
     return n;
@@ -77,6 +79,8 @@ void net_menu_init(net_menu *m) {
     m->delay = 1;
     m->host_lan = m->host_list = m->host_code = 1;
     m->ai_preset = ACR_GEN1_AI_BALANCED;
+    m->big_acs = 8;
+    m->big_teams = 2;
     for (int i = 0; i < NET_MENU_STAGES; ++i) m->stage_ok[i] = 1;
     m->picker = 0;
 }
@@ -128,6 +132,13 @@ net_menu_command net_menu_input(net_menu *m, garage_action a, int keyboard, char
         if (r == ROW_SHOW_LAN) m->host_lan = !m->host_lan;
         if (r == ROW_SHOW_LIST) m->host_list = !m->host_list;
         if (r == ROW_SHOW_CODE) m->host_code = !m->host_code;
+        if (r == ROW_BIG_ACS) m->big_acs = 2 + (m->big_acs - 2 + d + 15) % 15;        /* 2..16 */
+        if (r == ROW_BIG_TEAMS) m->big_teams = 2 + (m->big_teams - 2 + d + 15) % 15;  /* 2..16 */
+        if (r == ROW_BIG_STAGE)
+            for (int i = 0; i < NET_MENU_STAGES; ++i) {                           /* the next stage this import has */
+                m->stage_pick = (m->stage_pick + d + NET_MENU_STAGES) % NET_MENU_STAGES;
+                if (m->stage_ok[m->stage_pick]) break;
+            }
         if (addr_row) m->picker = (m->picker + d + KEYS) % KEYS;
         return NM_NONE;
     }
@@ -143,6 +154,15 @@ net_menu_command net_menu_input(net_menu *m, garage_action a, int keyboard, char
     if (r == ROW_DELAY) { m->delay = (m->delay + 1) % 5; return NM_NONE; }
     if (r == ROW_START) return net_menu_host_online(m) ? NM_HOST_ONLINE : NM_HOST;
     if (r == ROW_BRIEF) return NM_JOIN_BRIEF;
+    if (r == ROW_BIG_ACS) { m->big_acs = m->big_acs >= 16 ? 2 : m->big_acs + 1; return NM_NONE; }
+    if (r == ROW_BIG_TEAMS) { m->big_teams = m->big_teams >= 16 ? 2 : m->big_teams + 1; return NM_NONE; }
+    if (r == ROW_BIG_STAGE) return net_menu_input(m, GA_RIGHT, keyboard, join_to, join_size);
+    if (r == ROW_BIG_START) return NM_PARTY_HOST;
+    if (r == ROW_BIG_JOIN) {
+        if (!m->address[0]) { net_menu_say(m, "TYPE THE HOST'S ADDRESS ABOVE FIRST (LIKE 192.168.1.20)."); return NM_NONE; }
+        SDL_strlcpy(join_to, m->address, (size_t)join_size);
+        return NM_PARTY_JOIN;
+    }
     if (r >= ROW_LIST && r < ROW_LIST + m->list_n) {
         const net_found *g = &m->list[r - ROW_LIST];
         if (!g->same_build) {   /* another build would fall out of step: both must update */
@@ -260,7 +280,16 @@ void net_menu_draw(net_menu *m, float hud_w, int elapsed_ms) {
                      m->delay == 0 ? "(INSTANT)" : m->delay == 1 ? "(DEFAULT)" : "(STEADIER)");
         row_text(x, y, r == ROW_DELAY, line); y += 26;
         row_text(x, y, r == ROW_START, "START HOSTING"); y += 18;
-        acr_hud_text(x, y, "NO GAME TYPE HERE: PICK WHAT TO PLAY IN THE HUB.", DIM); y += 18;
+        acr_hud_text(x, y, "NO GAME TYPE HERE: PICK WHAT TO PLAY IN THE HUB.", DIM); y += 22;
+        acr_hud_text(x, y, "BIG MATCH  (UP TO 16 PCS, DIRECT IP, PORT 7779)", DIM); y += 16;
+        SDL_snprintf(line, sizeof line, "ACS                  < %d >  (AI FILLS EMPTY SEATS)", m->big_acs);
+        row_text(x, y, r == ROW_BIG_ACS, line); y += 18;
+        if (m->big_teams >= 16) SDL_snprintf(line, sizeof line, "TEAMS                < FREE-FOR-ALL >");
+        else SDL_snprintf(line, sizeof line, "TEAMS                < %d >", m->big_teams);
+        row_text(x, y, r == ROW_BIG_TEAMS, line); y += 18;
+        SDL_snprintf(line, sizeof line, "STAGE                < %s >", net_menu_stage_name(net_menu_stage(m)));
+        row_text(x, y, r == ROW_BIG_STAGE, line); y += 18;
+        row_text(x, y, r == ROW_BIG_START, "HOST A BIG MATCH"); y += 18;
     } else {
         addr_sel = r == ROW_ADDRESS;
         acr_hud_text(x, y, "DIRECT IP", DIM); y += 16;
@@ -280,6 +309,7 @@ void net_menu_draw(net_menu *m, float hud_w, int elapsed_ms) {
             }
             y += 18;
         }
+        row_text(x, y, r == ROW_BIG_JOIN, "JOIN A BIG MATCH AT THIS ADDRESS"); y += 18;
         y += 12;
         acr_hud_text(x, y, "OVER THE INTERNET", DIM); y += 16;
         row_text(x, y, r == ROW_BRIEF, "ENTER A BRIEFING CODE"); y += 18;

@@ -6087,6 +6087,10 @@ int main(int argc, char **argv) {
                     gcmd = GC_TEST;
                 }
             }
+            {   /* testing: ACR_NET_MENU=1 opens MULTIPLAYER > NETWORK at once */
+                static int net_menu_once_;
+                if (!net_menu_once_ && SDL_getenv("ACR_NET_MENU")) { net_menu_once_ = 1; gcmd = GC_NETWORK; }
+            }
             if (gcmd == GC_SPLIT || gcmd == GC_LAN || gcmd == GC_ONLINE || gcmd == GC_NETWORK || gcmd == GC_TEST)
                 memset(g_fight_emblem, 0, sizeof g_fight_emblem);   /* only the Arena's / Rogue Arena's opponents wear one */
             if (gcmd == GC_SPLIT) {
@@ -6633,6 +6637,17 @@ int main(int argc, char **argv) {
                     if (net) lobby_join_begin(nmenu.join_lobby);
                     SDL_Log("netplay: joining lobby %08x at %s", (unsigned)nmenu.join_lobby, brief_join);
                     mode = net ? 3 : 4;
+                }
+                if (c == NM_PARTY_HOST || c == NM_PARTY_JOIN) {   /* a big match (net_party.h) */
+                    int own[SLOT_COUNT];
+                    hangar_parts(own);
+                    net_status[0] = 0;
+                    g_party_acs = nmenu.big_acs;
+                    g_big_teams = nmenu.big_teams;
+                    party = party_open(dir, c == NM_PARTY_JOIN ? join_to : NULL, net_menu_stage(&nmenu), own, net_status,
+                                       sizeof net_status);
+                    net_open_ms = now_ms;
+                    mode = party ? 3 : 4;
                 }
                 if (c == NM_HOST || c == NM_JOIN || c == NM_HOST_ONLINE) {
                     int own[SLOT_COUNT];

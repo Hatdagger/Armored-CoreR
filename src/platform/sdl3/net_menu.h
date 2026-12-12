@@ -6,6 +6,8 @@
  *   HOST     how people can find you (show on LAN, public online list,
  *            briefing code; direct IP always works), input delay, START.
  *   JOIN     type an address (direct IP) or enter a briefing code.
+ * Big matches (2026-12-12, docs/BIG-MATCHES.md): HOST has a BIG MATCH part
+ * (ACs, teams, stage, HOST A BIG MATCH); JOIN joins one at the address.
  * No game type or stage is picked here any more: once connected, each
  * player has their own hub and picks what to play there.
  * Controller first (the address has an on-screen picker); the keyboard can
@@ -26,7 +28,9 @@ typedef enum net_menu_command {
     NM_NONE, NM_HOST, NM_JOIN, NM_BACK,
     NM_HOST_ONLINE,              /* host over the internet: show a mission briefing */
     NM_JOIN_BRIEF,               /* join over the internet: enter a mission briefing */
-    NM_JOIN_LOBBY                /* join an open lobby: address in join_to, lobby in join_lobby */
+    NM_JOIN_LOBBY,               /* join an open lobby: address in join_to, lobby in join_lobby */
+    NM_PARTY_HOST,               /* host a big match (net_party.h): big_acs, big_teams, the stage pick */
+    NM_PARTY_JOIN                /* join a big match: address in join_to */
 } net_menu_command;
 
 /* Kept for old callers: the screen is always everything now. */
@@ -47,6 +51,8 @@ typedef struct net_menu {
     int coop_ai;                     /* mode: 0 VS (1v1), 1 or 2: co-op against that many AI ACs,
                                         NET_MODE_ROGUE: Rogue Arena co-op (your run) */
     int ai_preset;                   /* co-op: the AI's style (ACR_GEN1_AI_BALANCED ...) */
+    int big_acs;                     /* big match: ACs in it, players + AI (2..16) */
+    int big_teams;                   /* big match: teams (2..16; 16 = free-for-all) */
     char address[64];                /* join by address */
     int picker;                      /* address picker: which key */
     net_found found[NET_MENU_FOUND];
