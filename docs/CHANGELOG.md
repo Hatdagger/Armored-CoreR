@@ -2,6 +2,21 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-12: Host-run netplay for up to 16 players, engine part (big matches, step 3)
+
+**Why.** Owner: "16 for real players" online ("4-5mbps upload is easy, let's do it"). Rollback and lockstep don't
+hold up past a few players (docs/BIG-MATCHES.md).
+
+**Now.**
+- New `src/net/acr_hostrun.{h,c}` (in `acr_net`): the host runs the match and sends the pads it used; guests run
+  the same match and guess ahead to show their own controls at once; players who leave are flown by the AI.
+  No sockets yet: the NETWORK screen and the link come in the next PR.
+- New `acr_gen1_match_rules.human_mask`: the fighters flown by players' controls (0 = the old rule, so every
+  existing mode plays as before).
+- New test `tests/test_hostrun.c` (about a minute): 2-16 machines over simulated links, all end in step.
+
+**Way back.** Revert this PR. Nothing in the game uses the new mode yet.
+
 ## 2026-12-12: The fight engine holds 16 ACs on up to 16 teams (big matches, step 2)
 
 **Why.** Owner: "Increase player count to 16 for real players". The engine first; the online mode for 16 players
