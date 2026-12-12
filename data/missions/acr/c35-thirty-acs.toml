@@ -10,7 +10,7 @@
 
 id        = "C35"
 name      = "Thirty ACs"
-requester = "Murakumo Millennium"
+requester = "Raven's Nest"   # a Nest job (docs/FACTIONS.md, 2026-12-12; was Murakumo Millennium)
 map       = 15
 reward    = 60000
 time      = "8:00"

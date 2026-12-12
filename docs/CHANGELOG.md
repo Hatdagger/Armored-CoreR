@@ -2,6 +2,27 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-12: Factions, stage 1: pick a side, missions sorted by side
+
+**Why.** Owner: "When the game starts, I want players to pick a faction or an allegiance ... Murakumo, Chrome, or
+the Nest, or they could be independent. And I would like for the game to sort missions". Plan and decisions:
+docs/FACTIONS.md.
+
+**Now.**
+- New ALLEGIANCE page over the main menu the first time it opens on a save with no side (`allegiance.c`, hooked
+  in `main.c` next to the NEW MAIL notice). The pick is saved as `allegiance = "..."` in the save's `[missions]`
+  section.
+- MISSIONS lists: a side colour tag before each requester, your side's jobs first, LEFT / RIGHT shows one client's
+  jobs, the side line under MISSION REPORT (it replaces the Master of Arena note outside the MASTER OF ARENA
+  folder). The page count moved next to the MISSION heading.
+- Mission files: new optional key `against`. C23 Dune Gang and C35 Thirty ACs: requester Murakumo Millennium ->
+  Raven's Nest.
+- New `src/gen1/acr_gen1_faction.{h,c}` (also in the Xbox Makefile); tests in `test_gen1_missions`.
+- Test aids `ACR_ALLEGIANCE=<side>|ask`.
+
+**Way back.** Revert this PR. Saves keep an `allegiance` line that older builds ignore. To undo only the two Nest
+jobs, set their `requester` back to "Murakumo Millennium".
+
 ## 2026-12-12: Big matches online: the 16-PC link and the match in the game (big matches, step 3b)
 
 **Why.** Owner: "16 for real players" online. Step 3 built the host-run engine; this puts it in the game.

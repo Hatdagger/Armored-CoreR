@@ -9,6 +9,7 @@
 #include "../../gen1/acr_gen1_mission.h"
 #include "../../gen1/acr_gen1_custom.h"
 #include "../../gen1/acr_gen1_stage.h"
+#include "../../gen1/acr_gen1_faction.h"
 #include "pref_path.h"
 #include "acr_kitbash.h"
 #include "../../gen1/acr_gen1_arena.h"
@@ -67,6 +68,8 @@ static struct missions_state {
     int folder, fcur;                       /* the open folder; the folder screen's cursor */
     int vis[ACR_GEN1_MISSIONS_MAX], nvis;   /* the open folder's rows (list indices), in order */
     int pos;                                /* the cursor within vis (M.cur = vis[pos]) */
+    int view;                               /* LEFT / RIGHT: 0 your side's jobs first, else only that client's
+                                             * jobs (ACR_FACTION_MURAKUMO..NEST; docs/FACTIONS.md) */
     char pin[48];                           /* the partner's offer, pinned on the folders and the list */
     int pin_on;                             /* the cursor is on it */
     /* Master of Arena's story (acr_gen1_moa_flow.h). The tables and mail
@@ -164,11 +167,31 @@ static int folder_count(int f) {
     for (int i = 0; i < M.list.count; ++i) n += folder_of(&M.list.m[i]) == f && listed(&M.list.m[i]);
     return n;
 }
+/* Factions (owner, 2026-12-12; docs/FACTIONS.md): the list puts the
+ * pilot's own side's jobs first (a stable sort, so each group keeps the
+ * folder's order), or with LEFT / RIGHT shows one client's jobs only. */
+static int client_of(int row) { return acr_faction_of_client(M.list.m[row].requester); }
+static void faction_order(void) {
+    if (M.view) {
+        int n = 0;
+        for (int k = 0; k < M.nvis; ++k) if (client_of(M.vis[k]) == M.view) M.vis[n++] = M.vis[k];
+        M.nvis = n;
+        return;
+    }
+    const int side = g_record.allegiance;
+    int out[ACR_GEN1_MISSIONS_MAX], n = 0;
+    for (int o = 0; o < 3; ++o)
+        for (int k = 0; k < M.nvis; ++k)
+            if (acr_faction_list_order(side, client_of(M.vis[k])) == o) out[n++] = M.vis[k];
+    SDL_memcpy(M.vis, out, sizeof(int) * (size_t)n);
+    M.nvis = n;
+}
 static void open_folder(int f) {
     M.folder = f;
     M.nvis = 0;
     for (int i = 0; i < M.list.count; ++i)
         if (folder_of(&M.list.m[i]) == f && listed(&M.list.m[i])) M.vis[M.nvis++] = i;
+    faction_order();
     M.pos = M.top = 0;
     M.cur = M.nvis ? M.vis[0] : 0;
 }
@@ -322,6 +345,7 @@ int missions_take_save(void) { const int d = g_record_dirty; g_record_dirty = 0;
 /* main.c adopted a save from before the story (acr_gen1_moa_adopt): the
  * record changed, so it is saved like a read mail is. */
 void missions_story_adopted(void) { g_record_dirty = 1; }
+void missions_record_changed(void) { g_record_dirty = 1; }
 
 /* Delivers the story's due mail (0x800A24FC); NEW MAIL for the newest. */
 int missions_mail_check(void) {
@@ -949,6 +973,11 @@ static missions_command input(garage_action a) {
             return MC_NONE;
         }
         if (a == GA_CANCEL) { M.screen = MS_FOLDERS; return MC_NONE; }
+        if (a == GA_LEFT || a == GA_RIGHT) {   /* which client's jobs: your side first, Murakumo, Chrome, the Nest */
+            M.view = (M.view + (a == GA_RIGHT ? 1 : 3)) % 4;
+            open_folder(M.folder);
+            return MC_NONE;
+        }
         if (a == GA_EXTRA && M.folder == MF_USER) { code_open(); return MC_NONE; }
         if (!M.nvis) return MC_NONE;
         /* Triangle / Tab reads a briefing that can't be flown yet. */
@@ -1121,7 +1150,7 @@ static void draw_list(float hud_w) {
     const float x = 40, w = SDL_max(560.0f, SDL_min(hud_w - 80.0f, 760.0f));
     panel(x - 16, 48, w + 32, 34 + 22.0f * LIST_ROWS);
     acr_hud_text(x, 56, "MISSION", DIM);
-    acr_hud_text(x + 236, 56, "REQUESTER", DIM);
+    acr_hud_text(x + 252, 56, "REQUESTER", DIM);
     text_right(x + w - 136, 56, "REWARD", DIM);
     text_right(x + w, 56, "STATUS", DIM);
     for (int i = 0; i < LIST_ROWS && M.top + i < M.nvis; ++i) {
@@ -1140,8 +1169,16 @@ static void draw_list(float hud_w) {
                       b = m->playable ? (sel ? 120 : 235) : 145;
         acr_hud_text(x, y, line, r, g, b);
         upper(m->requester[0] ? m->requester : "-", rq, sizeof rq);
-        rq[w >= 700 ? 26 : 18] = 0;
-        acr_hud_text(x + 236, y, rq, m->playable ? 220 : 120, m->playable ? 230 : 135, m->playable ? 235 : 145);
+        rq[w >= 700 ? 24 : 16] = 0;
+        {   /* the client's side: a colour tag (docs/FACTIONS.md) */
+            const int cf = acr_faction_of_client(m->requester);
+            if (cf) {
+                uint8_t fc[3];
+                acr_faction_colour(cf, fc);
+                acr_hud_rect(x + 236, y + 1, 9, 9, fc[0], fc[1], fc[2], 255, 1);
+            }
+        }
+        acr_hud_text(x + 252, y, rq, m->playable ? 220 : 120, m->playable ? 230 : 135, m->playable ? 235 : 145);
         char c[24];
         num(m->reward, c, sizeof c);
         SDL_snprintf(line, sizeof line, "%s C", c);
@@ -1153,7 +1190,7 @@ static void draw_list(float hud_w) {
     if (M.nvis > LIST_ROWS) {
         char line[32];
         SDL_snprintf(line, sizeof line, "%d-%d / %d", M.top + 1, SDL_min(M.top + LIST_ROWS, M.nvis), M.nvis);
-        text_right(x + w - 136 - 120, 56, line, DIM);
+        acr_hud_text(x + 84, 56, line, DIM);   /* after MISSION (the REQUESTER column moved right for the side tags) */
     }
     /* MISSION REPORT, as the game's SYSTEM screen gives it: Failure % is
      * 100 - Success %. */
@@ -1164,12 +1201,24 @@ static void draw_list(float hud_w) {
     SDL_snprintf(line, sizeof line, "MISSION REPORT   SORTIES %u   SUCCESS %u (%d%%)   FAILURE %u (%d%%)",
                  g_record.sorties, g_record.successes, pct, g_record.failures, g_record.sorties ? 100 - pct : 0);
     acr_hud_text(x, ry + 10, line, WHITE);
-    if (M.folder == MF_USER && !M.nvis) acr_hud_text(x, 78, "NO MISSIONS HERE YET. X / SQUARE: GET ONE BY ITS SHARE CODE.", DIM);
+    if (M.view && !M.nvis) acr_hud_text(x, 78, "NO JOBS FROM THIS CLIENT HERE. LEFT / RIGHT: ANOTHER CLIENT.", DIM);
+    if (M.folder == MF_USER && !M.nvis && !M.view) acr_hud_text(x, 78, "NO MISSIONS HERE YET. X / SQUARE: GET ONE BY ITS SHARE CODE.", DIM);
     if (M.folder == MF_USER) acr_hud_text(x, ry + 26, "PLAYER-MADE MISSIONS. X / SQUARE: GET ONE BY ITS SHARE CODE.", DIM);
-    else if (!M.moa) acr_hud_text(x, ry + 26, "NO MASTER OF ARENA MISSIONS IN THIS IMPORT: RE-IMPORT YOUR DISC.", DIM);
-    else acr_hud_text(x, ry + 26, "MASTER OF ARENA'S 20 MISSIONS ARE FROM YOUR DISC.", DIM);
-    hints(M.folder == MF_USER ? "UP/DOWN: CHOOSE   A: BRIEFING   X: GET BY CODE   B: BACK"
-                              : "UP/DOWN: CHOOSE   A: BRIEFING   TAB / TRIANGLE: READ ANY BRIEFING   B: BACK");
+    else if (M.folder == MF_MOA && !M.moa) acr_hud_text(x, ry + 26, "NO MASTER OF ARENA MISSIONS IN THIS IMPORT: RE-IMPORT YOUR DISC.", DIM);
+    else if (M.folder == MF_MOA) acr_hud_text(x, ry + 26, "MASTER OF ARENA'S 20 MISSIONS ARE FROM YOUR DISC.", DIM);
+    else {   /* your side, and which jobs are shown (LEFT / RIGHT; docs/FACTIONS.md) */
+        char side[96];
+        const int al = g_record.allegiance;
+        SDL_snprintf(side, sizeof side, "YOUR SIDE: %s     SHOWING: %s%s", al ? acr_faction_name(al) : "NONE",
+                     M.view ? acr_faction_short(M.view) : al && al != ACR_FACTION_INDEPENDENT ? "YOUR SIDE FIRST" : "ALL",
+                     M.view ? " JOBS" : "");
+        uint8_t fc[3];
+        acr_faction_colour(al, fc);
+        acr_hud_rect(x, ry + 27, 9, 9, fc[0], fc[1], fc[2], 255, 1);
+        acr_hud_text(x + 16, ry + 26, side, WHITE);
+    }
+    hints(M.folder == MF_USER ? "UP/DOWN: CHOOSE   LEFT/RIGHT: CLIENT   A: BRIEFING   X: GET BY CODE   B: BACK"
+                              : "UP/DOWN: CHOOSE   LEFT/RIGHT: CLIENT   A: BRIEFING   TRIANGLE: READ ANY   B: BACK");
 }
 
 /* Text in lines that fit w (8 px a letter), split at spaces. */
