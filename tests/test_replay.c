@@ -568,7 +568,7 @@ int main(int argc, char **argv) {
         acr_replay_rec_step(&rec, none);                    /* ignored */
         EXPECT(rec.failed && acr_replay_rec_end_match(&rec, &m) == 0);
         acr_replay_info bad = vs_info;
-        bad.tracks = 5;
+        bad.tracks = ACR_REPLAY_TRACKS + 1;   /* 5 when fights held 4 ACs */
         EXPECT(!acr_replay_rec_begin(&rec, file_b, CAP, &bad, NULL, 0));
     }
 

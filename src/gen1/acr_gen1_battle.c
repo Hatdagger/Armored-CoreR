@@ -182,7 +182,16 @@ int acr_gen1_battle_team(const acr_gen1_battle *b, int i) {
      * read past the fighters for a unit's missile (the interceptor's and the
      * AI's own-side test). */
     if (i >= ACR_GEN1_MAX_FIGHTERS) return i - ACR_GEN1_MAX_FIGHTERS < ACR_GEN1_MAX_UNITS ? b->unit[i - ACR_GEN1_MAX_FIGHTERS].team & 1 : 1;
-    return b->count ? (b->f[i].team & 1) : i;
+    return b->count ? (b->f[i].team % ACR_GEN1_MAX_TEAMS) : i;   /* & 1 before 2026-12-12 */
+}
+
+int acr_gen1_battle_teams(const acr_gen1_battle *b) {
+    int t = 2;
+    for (int i = 0; i < acr_gen1_battle_fighters(b); ++i) {
+        const int k = acr_gen1_battle_team(b, i) + 1;
+        if (k > t) t = k;
+    }
+    return t;
 }
 
 /* ---- targets: fighters 0..3, units ACR_GEN1_UNIT(u) ---- */
@@ -2311,14 +2320,14 @@ static void blasts_tick(acr_gen1_battle *b) {
             if (!view_of(b, t, &v) || !v.alive) continue;
             const int unit = is_unit(t);
             if (unit && b->unit[t - ACR_GEN1_MAX_FIGHTERS].ghost) continue;   /* aim markers: no body */
-            if (unit ? (bl->umask[(t - ACR_GEN1_MAX_FIGHTERS) >> 6] >> ((t - ACR_GEN1_MAX_FIGHTERS) & 63)) & 1 : (bl->fmask >> t) & 1) continue;
+            if (unit ? (bl->umask[(t - ACR_GEN1_MAX_FIGHTERS) >> 6] >> ((t - ACR_GEN1_MAX_FIGHTERS) & 63)) & 1 : (bl->fmask >> t) & 1u) continue;
             int64_t up = v.up / 64;
             if (!unit) up = ac_height(&b->f[t]) / 2;
             const int64_t dx = v.x / 64 - cx, dy = v.y / 64 - up - cy, dz = v.z / 64 - cz;
             const int64_t d = isqrt64((uint64_t)(dx * dx + dy * dy + dz * dz));
             if (d < r_in || d >= r_out) continue;
             if (unit) bl->umask[(t - ACR_GEN1_MAX_FIGHTERS) >> 6] |= 1ull << ((t - ACR_GEN1_MAX_FIGHTERS) & 63);
-            else bl->fmask |= (uint8_t)(1u << t);
+            else bl->fmask |= (uint16_t)(1u << t);
             int64_t f = R > 0 ? 4096 - (d / 2) * 4096 / R : 4096;
             if (f < 0) f = 0;
             const uint16_t attack = (uint16_t)(bl->attack * f / 4096);
@@ -2864,8 +2873,19 @@ int acr_gen1_battle_result(const acr_gen1_battle *b, int time_up) {
         }
         return p_ap > b->f[fo].ap ? 1 : b->f[fo].ap > p_ap ? 2 : 3;
     }
-    int standing[2] = { 0, 0 }, members[2] = { 0, 0 };
-    int64_t ap[2] = { 0, 0 };
+    /* Any number of teams (2026-12-12): seen from team 0. */
+    const int w = acr_gen1_battle_winner(b, time_up);
+    return w == ACR_GEN1_FIGHTING ? 0 : w == ACR_GEN1_DRAW ? 3 : w == 0 ? 1 : 2;
+}
+
+int acr_gen1_battle_winner(const acr_gen1_battle *b, int time_up) {
+    const int n = acr_gen1_battle_fighters(b);
+    if (b->mission.own) {   /* our own missions: two sides (acr_gen1_battle_result) */
+        const int r = acr_gen1_battle_result(b, time_up);
+        return r == 0 ? ACR_GEN1_FIGHTING : r == 3 ? ACR_GEN1_DRAW : r - 1;
+    }
+    int standing[ACR_GEN1_MAX_TEAMS] = { 0 }, members[ACR_GEN1_MAX_TEAMS] = { 0 };
+    int64_t ap[ACR_GEN1_MAX_TEAMS] = { 0 };
     for (int i = 0; i < n; ++i) {
         const int t = acr_gen1_battle_team(b, i);
         ++members[t];
@@ -2875,7 +2895,7 @@ int acr_gen1_battle_result(const acr_gen1_battle *b, int time_up) {
      * mission is won when every enemy target is down (ACs and units), and
      * a side of units alone still counts (no AC on it). Dormant units
      * (not active) wait for the script and don't count; a map with a script
- * (acr_gen1_mission.h) is won by its objective instead. Time-up AP stays
+     * (acr_gen1_mission.h) is won by its objective instead. Time-up AP stays
      * the ACs' (units keep theirs in other units). */
     for (int u = 0; u < b->units; ++u) {
         const acr_gen1_unit *un = &b->unit[u];
@@ -2885,18 +2905,37 @@ int acr_gen1_battle_result(const acr_gen1_battle *b, int time_up) {
         if (!members[t]) ++members[t];
         if (un->ap > 0 && !un->down) ++standing[t];
     }
-    const int down0 = members[0] && !standing[0], down1 = members[1] && !standing[1];
+    const int down0 = members[0] && !standing[0];
     /* A map with a script: its objective wins it (map 6: the big MT, the
      * tank AC is a bonus), whatever else stands; the player's side down
      * still loses, and so does the script's "failed" (map 12: the friendly
      * units all lost). */
     if (b->mission.map) {
-        if (down0) return 2;
-        return b->mission.result == ACR_GEN1_MISSION_DONE ? 1 : b->mission.result == ACR_GEN1_MISSION_FAILED ? 2 : 0;
+        if (down0) return 1;
+        return b->mission.result == ACR_GEN1_MISSION_DONE ? 0 : b->mission.result == ACR_GEN1_MISSION_FAILED ? 1
+                                                                                                         : ACR_GEN1_FIGHTING;
     }
-    if (down0 || down1) return down0 && down1 ? 3 : down0 ? 2 : 1;
-    if (!time_up) return 0;
-    return ap[0] > ap[1] ? 1 : ap[1] > ap[0] ? 2 : 3;
+    /* Knock-out: the teams with members still standing. One left wins; none
+     * left (the last ones down at once) is a draw. */
+    int alive = 0, last = -1, sides = 0;
+    for (int t = 0; t < ACR_GEN1_MAX_TEAMS; ++t) {
+        if (!members[t]) continue;
+        ++sides;
+        if (standing[t]) { ++alive; last = t; }
+    }
+    if (sides >= 2 && alive <= 1) return alive ? last : ACR_GEN1_DRAW;
+    if (sides == 1 && !alive) {   /* the only side there is down (a mission's units not in yet): it lost */
+        for (int t = 0; t < ACR_GEN1_MAX_TEAMS; ++t) if (members[t]) return t ? 0 : 1;
+    }
+    if (!time_up) return ACR_GEN1_FIGHTING;
+    /* Time up: the highest AP among the teams still standing. */
+    int best = -1, tie = 0;
+    for (int t = 0; t < ACR_GEN1_MAX_TEAMS; ++t) {
+        if (!members[t] || !standing[t]) continue;
+        if (best < 0 || ap[t] > ap[best]) { best = t; tie = 0; }
+        else if (ap[t] == ap[best]) tie = 1;
+    }
+    return best < 0 || tie ? ACR_GEN1_DRAW : best;
 }
 
 /* ---- Units ----

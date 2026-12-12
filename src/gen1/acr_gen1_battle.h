@@ -234,7 +234,10 @@ uint8_t acr_gen1_cannon_kick(uint8_t base_recoil, uint16_t table_kick, uint32_t 
 #define ACR_GEN1_MAX_WEAPONS 4   /* arm weapon, back left, back right, blade */
 #define ACR_GEN1_MAX_SHOTS   384   /* 128 before 2026-12-12 (crowded missions) */
 #define ACR_GEN1_MAX_LOCKS   6     /* locks on one target (lock slot +0x26) */
-#define ACR_GEN1_MAX_FIGHTERS 4
+#define ACR_GEN1_MAX_FIGHTERS 16   /* 4 before 2026-12-12 (big matches: up to 16 real ACs) */
+/* Fighters' teams: 0..ACR_GEN1_MAX_TEAMS - 1 (two teams before 2026-12-12;
+ * free-for-all gives each AC its own). Units are on team 0 (your side) or 1. */
+#define ACR_GEN1_MAX_TEAMS    16
 
 /* Teams and targets (ours; the game has only two ACs). battle.count = 0 is
  * the old two-AC fight: fighter i is team i and always aims at 1 - i. With
@@ -350,7 +353,7 @@ typedef struct acr_gen1_fighter {
     uint16_t jam_ticks;
     uint8_t  noise_canceler;
     int16_t  last_missile;                     /* shot index of the latest missile launched (+0x1C) */
-    uint8_t  team;                             /* 0 or 1 (used when battle.count is set) */
+    uint8_t  team;                             /* 0..ACR_GEN1_MAX_TEAMS - 1 (used when battle.count is set) */
     int8_t   target;                           /* fighter aimed at, -1 none (battle.count set) */
     /* Modern controls (SP-MODERN fitted; see ACR_GEN1_MODERN_* below) */
     uint8_t  modern;
@@ -490,7 +493,7 @@ typedef struct acr_gen1_blast {
     uint16_t attack;
     int32_t  x, y, z;                          /* 1/64 world units */
     int32_t  scale, growth, change, prev, falloff;
-    uint8_t  fmask;                            /* fighters already hit */
+    uint16_t fmask;                            /* fighters already hit (bit i; ACR_GEN1_MAX_FIGHTERS <= 16) */
     uint64_t umask[2];                         /* units already hit (bit u; ACR_GEN1_MAX_UNITS <= 128) */
 } acr_gen1_blast;
 
@@ -1133,6 +1136,17 @@ int acr_gen1_battle_out_of_area(const acr_gen1_battle *b, int i);
  * whose ACs are all down loses, both teams down is a draw; out of area
  * counts as down. Time up: the higher total AP wins, equal is a draw. */
 int acr_gen1_battle_result(const acr_gen1_battle *b, int time_up);
+/* The same for any number of teams (2026-12-12, big matches): the team that
+ * won (0..ACR_GEN1_MAX_TEAMS - 1), ACR_GEN1_FIGHTING, or ACR_GEN1_DRAW. The
+ * last team with an AC standing wins; all down at once is a draw; time up:
+ * the highest total AP. acr_gen1_battle_result is this seen from team 0
+ * (1 team 0 won, 2 another team won, 3 a draw); with two teams both read
+ * the same as before. */
+#define ACR_GEN1_FIGHTING (-1)
+#define ACR_GEN1_DRAW     (-2)
+int acr_gen1_battle_winner(const acr_gen1_battle *b, int time_up);
+/* How many teams the fighters are on (the highest team + 1, at least 2). */
+int acr_gen1_battle_teams(const acr_gen1_battle *b);
 
 /* An enemy AC's record weapon as a weapon the battle can fire (enemy-ac.md
  * 12.1): the player weapon `part` whose shot it is (look, speed, spread,
