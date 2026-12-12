@@ -386,4 +386,28 @@ ok(a.kind === 'mission' && a.ac === 'SAND RUN 2', 'the owner sees it as a missio
 await adm('POST', `builds/${mc}/hide`);
 ok((await call('GET', '/v1/missions/' + mc)).status === 404, 'owner takes a mission down');
 
+// ---- mission results and standings (factions, docs/FACTIONS.md) ----
+const res = (o) => Object.entries(Object.assign({ player: '0123456789abcdef', mission: 'C12', side: 'chrome', cleared: 1,
+  time_ms: 95000, ap_pct: 60, pilot: 'Hatdagger' }, o)).map(([k, v]) => `${k}=${v}`).join('\n');
+ok((await call('POST', '/v1/results', { body: res({}), ip: '7.7.7.1' })).text === 'ok=1\n', 'a result');
+ok((await call('POST', '/v1/results', { body: res({ player: 'aaaaaaaaaaaaaaaa', side: 'murakumo', time_ms: 80000, pilot: 'Fast' }), ip: '7.7.7.2' })).status === 200, 'a faster one');
+ok((await call('POST', '/v1/results', { body: res({ player: 'bbbbbbbbbbbbbbbb', side: 'nest', cleared: 0, time_ms: 30000, ap_pct: 0 }), ip: '7.7.7.3' })).status === 200, 'a failure');
+ok((await call('POST', '/v1/results', { body: res({ time_ms: 90000 }), ip: '7.7.7.1' })).status === 200, 'own better time');
+ok((await call('POST', '/v1/results', { body: res({ mission: 'U-1234abcd' }) })).status === 400, 'player missions never count');
+ok((await call('POST', '/v1/results', { body: res({ mission: 'MOA-03' }) })).status === 400, 'disc missions never count');
+ok((await call('POST', '/v1/results', { body: res({ side: 'wednesday' }) })).status === 400, 'only the four sides');
+ok((await call('POST', '/v1/results', { body: res({ time_ms: 200 }) })).status === 400, 'too fast to be real');
+ok((await call('POST', '/v1/results', { body: res({ ap_pct: 0 }) })).status === 400, 'a clear with no AP left');
+ok((await call('POST', '/v1/results', { body: res({ time_ms: 5000 }) })).status === 400, 'a clear in 5 s is not real');
+ok((await call('POST', '/v1/results', { body: res({ player: 'nothex' }) })).status === 400, 'no player id');
+for (let i = 0; i < 3; i++) await call('POST', '/v1/results', { body: res({}), ip: '7.7.7.1' });
+ok((await call('POST', '/v1/results', { body: res({}), ip: '7.7.7.1' })).status === 429, 'five a mission a day');
+r = await call('GET', '/v1/results/c12');
+const st = r.text.trim().split('\n');
+ok(st[0] === 'attempts 7' && st[1] === 'clears 6', 'attempts and clears');
+ok(st.includes('side chrome 5 5') && st.includes('side nest 1 0') && st.includes('side murakumo 1 1') && st.includes('side independent 0 0'), 'per side');
+const best = st.filter((l) => l.startsWith('best '));
+ok(best.length === 2 && best[0] === 'best 80000 murakumo FAST' && best[1] === 'best 90000 chrome HATDAGGER', 'each player\'s best, fastest first');
+ok((await call('GET', '/v1/results/U-1')).status === 404, 'no standings for player missions');
+
 console.log(`relay: all ${checks} checks pass`);

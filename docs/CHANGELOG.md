@@ -2,6 +2,24 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-12: Factions, stage 2: mission results online and a STANDINGS page
+
+**Why.** Owner: "I would also like the missions to have an online ranking of who's succeeding and who's not doing
+so great". docs/FACTIONS.md.
+
+**Now.**
+- Relay: new table `results`, `POST /v1/results` and `GET /v1/results/<mission>`, with checks and daily limits.
+  It deploys with main (relay-deploy.yml); the table is made on first use.
+- Game: a result is queued after every mission shipped with the game when the pilot has a side
+  (`src/platform/sdl3/results.c`, `results-queue.txt` in the pref folder), sent in the background, retried when
+  offline. `missions_set_time` gives it the time taken. The save's player id is made on the first result if the
+  save had none (as a first build upload does).
+- MISSIONS: X on a mission opens STANDINGS (clear rate, by side, 10 fastest clears). The list's hint shows
+  X: STANDINGS in place of TRIANGLE: READ ANY (Triangle still reads any briefing).
+
+**Way back.** Revert this PR. The relay keeps the `results` table (harmless; `DROP TABLE results` in the D1 console
+removes it). Delete `results-queue.txt` from the pref folder to drop unsent results.
+
 ## 2026-12-12: Factions, stage 1: pick a side, missions sorted by side
 
 **Why.** Owner: "When the game starts, I want players to pick a faction or an allegiance ... Murakumo, Chrome, or

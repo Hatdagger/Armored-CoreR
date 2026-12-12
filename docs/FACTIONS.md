@@ -20,7 +20,7 @@ decisions: project doc "Factions and the corporate war: plan" (https://claude.ai
 ## Stages
 
 1. **Done (this change).** The ALLEGIANCE page, the side in the save, the mission list sorted by side.
-2. Relay results and per-mission standings (clear rate, best times, rate per side), with limits and checks.
+2. **Done.** Relay results and per-mission standings (clear rate, best times, rate per side), with limits and checks.
 3. The war board: monthly seasons, points fading, pay changes, offered missions changing, Nest hire rates,
    Independent rules.
 4. Faction parts and RAID missions; the per-side arenas; defection missions and debt.
@@ -44,7 +44,26 @@ decisions: project doc "Factions and the corporate war: plan" (https://claude.ai
 - **Code**: `src/gen1/acr_gen1_faction.{h,c}` (names, save words, client to side, rivals, list order);
   `acr_gen1_mission_record.allegiance`; `acr_gen1_mission_info.against`.
 
+## Stage 2: online mission standings
+
+- **Results**: when a mission shipped with the game (P4, C<n>) ends, the game queues a result: player id (the save's,
+  as for shared builds), mission, side, cleared or failed, time taken, AP left in percent, pilot name. The queue is
+  `results-queue.txt` in the pref folder and is sent in the background (`src/platform/sdl3/results.c`); with no
+  answer it tries again a minute later, so results made offline go later. No result is sent without a side or for
+  MY MISSIONS / disc missions.
+- **Relay** (`relay/worker.js`, table `results`): `POST /v1/results`, `GET /v1/results/<mission>` (format at the top
+  of the file). Checks: only `P4` / `C<n>`, the four sides, times 1-3600 s, a clear takes 10 s or more and leaves AP,
+  5 results a player and mission a day, 200 a home a day, banned players refused, pilot names through the word
+  filter. Standings leave banned players out.
+- **STANDINGS** page: X on a mission in the list (not in MY MISSIONS, where X gets a mission by code). The client,
+  attempts, clears and clear rate, the same by side with a bar, and the 10 fastest clears (one per pilot) with the
+  pilot's side. All-time for now; the monthly seasons come with the war board (stage 3).
+- Admin tools for results (zero a player) are in stage 5; banning a player on the admin page already hides their
+  results.
+
 ### Test aids
 
 - `ACR_ALLEGIANCE=murakumo|chrome|nest|independent`: a save with no side gets that one, no page.
 - With a key script (`ACR_KEYS`) the page is skipped (old scripts keep working); `ACR_ALLEGIANCE=ask` shows it.
+- A local relay: `node relay/dev_server.mjs 8787` and `ACR_RELAY=http://127.0.0.1:8787`. Auto-wins
+  (`ACR_ROGUE_AUTOWIN`) clear in under 10 s, so the relay refuses those results (the game drops them).
