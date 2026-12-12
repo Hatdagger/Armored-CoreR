@@ -27,7 +27,7 @@ typedef int sock_t;
 #  define close_sock close
 #endif
 
-#define VERSION 1
+#define VERSION 2   /* 2: the co-op mission's id in SEAT (2026-12-12) */
 enum { P_JOIN = 1, P_SEAT = 2, P_ENTRY = 3, P_REFUSE = 4, P_LEAVE = 5 };
 enum { R_DATA = 1, R_BUILD = 2, R_FULL = 3, R_STARTED = 4 };
 
@@ -67,6 +67,7 @@ struct net_party {
     /* the roster (host: decides; guest: as the host says) */
     member m[NET_PARTY_SEATS];
     int players, fighters, teams, stage;
+    char mission[NET_PARTY_MISSION];
     uint32_t ver;
     int started;
     uint32_t seed;
@@ -235,6 +236,7 @@ static void send_seat(net_party *p, int seat, uint64_t now_ms) {
     put32(b + n, p->stage_check); n += 4;
     b[n++] = (uint8_t)p->started;
     put32(b + n, p->seed); n += 4;
+    memcpy(b + n, p->mission, NET_PARTY_MISSION); n += NET_PARTY_MISSION;
     send_to(p, &g->addr, b, n, now_ms);
     if (g->have_ver == p->ver) return;
     for (int k = 0; k < p->players; ++k) {
@@ -322,7 +324,7 @@ static void guest_packet(net_party *p, const uint8_t *b, int len, uint64_t now_m
         p->state = NET_FAILED;
         return;
     }
-    if (b[5] == P_SEAT && len >= 25) {
+    if (b[5] == P_SEAT && len >= 25 + NET_PARTY_MISSION) {
         const uint32_t ver = get32(b + 6);
         if (ver != p->ver) p->have = 0;
         p->ver = ver;
@@ -343,6 +345,8 @@ static void guest_packet(net_party *p, const uint8_t *b, int len, uint64_t now_m
         }
         p->started = b[20];
         p->seed = get32(b + 21);
+        memcpy(p->mission, b + 25, NET_PARTY_MISSION);
+        p->mission[NET_PARTY_MISSION - 1] = 0;
         return;
     }
     if (b[5] == P_ENTRY && len >= 11 + MEMBER_BYTES) {
@@ -382,6 +386,7 @@ net_party *net_party_open(const net_party_setup *s, char *err, int err_size) {
         p->teams = SDL_clamp(s->teams, 2, NET_PARTY_SEATS);
         p->stage = s->stage > 0 ? s->stage : 0;
         p->stage_check = p->stage > 0 ? net_stage_check(s->import_dir, p->stage) : 0;
+        if (s->mission) SDL_strlcpy(p->mission, s->mission, sizeof p->mission);
         p->players = 1;
         p->m[0] = p->me;
         p->ver = 1;
@@ -450,6 +455,7 @@ static void fill_info(const net_party *p, net_party_info *info, uint16_t missing
     info->teams = p->teams;
     info->stage = p->stage;
     info->local = p->seat;
+    SDL_strlcpy(info->mission, p->mission, sizeof info->mission);
     info->seed = p->seed;
     info->missing = missing;
     for (int k = 0; k < p->players; ++k) {
@@ -458,6 +464,15 @@ static void fill_info(const net_party *p, net_party_info *info, uint16_t missing
         SDL_strlcpy(info->pilot[k], p->m[k].pilot, sizeof info->pilot[k]);
         memcpy(info->paint[k], p->m[k].paint, NET_PAINT);
     }
+}
+
+/* "PLAYERS 2 OF 8  (THE AI FLIES 6)  TEAMS 4", or a co-op mission's line. */
+static void match_line(const net_party *p, char *out, int size) {
+    if (p->mission[0])
+        SDL_snprintf(out, (size_t)size, "CO-OP MISSION %s  PLAYERS %d OF %d", p->mission, p->players, p->fighters);
+    else
+        SDL_snprintf(out, (size_t)size, "PLAYERS %d OF %d  (THE AI FLIES %d)  TEAMS %d", p->players, p->fighters,
+                     p->fighters - p->players, p->teams);
 }
 
 static void roster_text(const net_party *p, char *out, int size) {
@@ -499,8 +514,9 @@ int net_party_lobby(net_party *p, uint64_t now_ms, int start, net_party_info *in
                 ++p->ver;   /* the final roster: every guest says it holds it */
                 p->start_ms = now_ms;
                 for (int k = 1; k < p->players; ++k) send_seat(p, k, now_ms);
-                SDL_Log("party: starting with %d players and %d AI (%d teams), stage %d", p->players, p->fighters - p->players,
-                        p->teams, p->stage);
+                if (p->mission[0]) SDL_Log("party: starting co-op mission %s with %d players", p->mission, p->players);
+                else SDL_Log("party: starting with %d players and %d AI (%d teams), stage %d", p->players, p->fighters - p->players,
+                             p->teams, p->stage);
             }
         }
         if (p->started) {
@@ -517,11 +533,10 @@ int net_party_lobby(net_party *p, uint64_t now_ms, int start, net_party_info *in
             SDL_snprintf(status, (size_t)status_size, "STARTING...\n\nWAITING FOR EVERY PC TO LOAD.");
             return NET_CONNECTING;
         }
-        char addr[64];
+        char addr[64], ml[96];
         net_local_address(addr, sizeof addr);
-        SDL_snprintf(status, (size_t)status_size,
-                     "HOSTING A BIG MATCH\nYOUR ADDRESS: %s:%d\n\nPLAYERS %d OF %d  (THE AI FLIES %d)  TEAMS %d\n\n",
-                     addr[0] ? addr : "?", p->port, p->players, p->fighters, p->fighters - p->players, p->teams);
+        match_line(p, ml, sizeof ml);
+        SDL_snprintf(status, (size_t)status_size, "HOSTING A BIG MATCH\nYOUR ADDRESS: %s:%d\n\n%s\n\n", addr[0] ? addr : "?", p->port, ml);
         roster_text(p, status, status_size);
         SDL_strlcat(status, p->players >= 2 ? "\nA / ENTER: START    B / ESC: CANCEL" : "\nWAITING FOR PLAYERS...    B / ESC: CANCEL",
                     (size_t)status_size);
@@ -548,8 +563,9 @@ int net_party_lobby(net_party *p, uint64_t now_ms, int start, net_party_info *in
     }
     if (p->seat <= 0) SDL_snprintf(status, (size_t)status_size, "JOINING THE BIG MATCH AT %s...", p->join);
     else {
-        SDL_snprintf(status, (size_t)status_size, "IN THE BIG MATCH LOBBY  (SEAT %d)\n\nPLAYERS %d OF %d  (THE AI FLIES %d)  TEAMS %d\n\n",
-                     p->seat + 1, p->players, p->fighters, p->fighters - p->players, p->teams);
+        char ml[96];
+        match_line(p, ml, sizeof ml);
+        SDL_snprintf(status, (size_t)status_size, "IN THE BIG MATCH LOBBY  (SEAT %d)\n\n%s\n\n", p->seat + 1, ml);
         if (p->have == whole) roster_text(p, status, status_size);
         SDL_strlcat(status, p->started ? "\nSTARTING..." : "\nWAITING FOR THE HOST TO START.    B / ESC: LEAVE", (size_t)status_size);
     }

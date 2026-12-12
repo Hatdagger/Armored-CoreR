@@ -8,7 +8,8 @@
  *                         parts, AC name, pilot name, paint, and the roster
  *                         version it holds whole. Sent 4 times a second.
  *   host  -> guest SEAT   the guest's seat, players, fighters, teams, stage,
- *                         roster version, started + random seed
+ *                         roster version, started + random seed, and the
+ *                         co-op mission's id ("" versus)
  *                  ENTRY  one seat's build, names and paint (only while the
  *                         guest lacks this roster version)
  *                  REFUSE with a reason (other game data, other build,
@@ -33,7 +34,8 @@
 #include "net_link.h"   /* NET_PARTS, NET_NAME, NET_PAINT, NET_CONNECTING ..., net_data_check */
 
 #define NET_PARTY_SEATS   16     /* = ACR_GEN1_MAX_FIGHTERS */
-#define NET_PARTY_PORT    7779   /* its own port, so a big match and a 1v1 host can share a PC */
+#define NET_PARTY_PORT    7779
+#define NET_PARTY_MISSION 8      /* a mission id with its end ("C35") */   /* its own port, so a big match and a 1v1 host can share a PC */
 
 typedef struct net_party net_party;
 
@@ -50,6 +52,8 @@ typedef struct net_party_setup {
     int stage;                    /* host: the stage (0: the open test floor) */
     int fighters;                 /* host: ACs in the match, players + AI (2..16; players beyond it are refused) */
     int teams;                    /* host: 2..16 (fighter k is on team k % teams) */
+    const char *mission;          /* host: a co-op mission's id ("C35"; NULL / "": a versus match). The
+                                     players are one side, the mission's enemies the other; no AI fill. */
     int lag_ms, loss_pct;         /* testing */
 } net_party_setup;
 
@@ -57,6 +61,7 @@ typedef struct net_party_info {
     int players;                  /* machines in the match (seats 0 .. players-1) */
     int fighters;                 /* ACs: players, then the AI's */
     int teams, stage;
+    char mission[NET_PARTY_MISSION];   /* "" a versus match, else the co-op mission's id */
     int local;                    /* our seat */
     uint32_t seed;
     uint16_t missing;             /* host: seats whose PC never said it had started (the AI flies them) */

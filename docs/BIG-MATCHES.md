@@ -13,7 +13,8 @@ up to 3 or 4" "Per side". Inspired by NineBreaker PC's 16-AC Versus.
 | 3 | Host-runs-the-game online mode: the engine part (`src/net/acr_hostrun.{h,c}`) and its tests | done, PR 398 |
 | 3b | ... hooked into the game: a 16-PC link and lobby (`net_party`), the match, the HUD, NETWORK screen rows | this PR |
 | 4 | Big matches on the online lobby list and briefing codes (the relay), so no port forward is needed | later |
-| 5 | Co-op missions and versus missions (squads up to 4 a side) online | after 4 |
+| 5 | Co-op missions online: up to 4 players against one of our own missions | this PR |
+| 5b | Versus missions online (squads up to 4 a side) | next |
 
 Rollback (`docs/NETPLAY.md`) stays the 1v1 / 2-player co-op mode, and lockstep (`docs/LOCKSTEP.md`) stays a 2-4
 machine LAN mode (`ACR_LS_PLAYERS` is 4): neither works well past a few players, so 16 players need step 3.
@@ -90,6 +91,26 @@ checks in a row in step on both guests; when the guests closed, the host's AI to
 16 ACs free-for-all on Ocean Platform, two guests with 40 ms fake lag (one with 3% loss), one guest leaving after
 15 s: 43 checks in step on every guest, no memory errors (address sanitizer build). And a host started from the
 NETWORK screen with a guest joining.
+
+## Co-op missions in a big match (step 5)
+
+NETWORK > HOST > BIG MATCH > MODE picks VERSUS or one of our own missions (C1...; they are built into the game,
+so every PC has them). PLAYERS is then 2-4 (`NET_MENU_COOP_MAX`), and teams and stage come from the mission.
+Command line: `--party-host --party-mission C2 --party-acs 3`.
+
+- Every PC prepares the same sortie (`missions_launch_variant(id, 1)`: variant 1) and builds the fight: players
+  are fighters 0..n-1 on team 0 (player 1 on the mission's start, the others in a row beside them, 700 apart),
+  the mission's squad (enemy ACs) fighters n.. on team 1 on their own spots, toned down by `squad_ap` /
+  `squad_damage`, each flown by its own AI from the match rules. The map's units, `ac_unit`s, waves and
+  triggers run inside the match as in a solo sortie.
+- One try (no next round); the mission's time limit is the round clock. No pay or save changes: nothing is
+  booked, Esc leaves. The squad intro is skipped online.
+- The lobby says "CO-OP MISSION C2  PLAYERS 2 OF 4". `net_party` version 2 (the id travels in SEAT): older
+  copies can't join newer hosts.
+
+Checked with no screen on 2026-12-12: 3 copies on C2 Salvage Squad (3 players + 3 squad ACs on map 15), 14-15
+checks in step; 2 copies on C35 Thirty ACs (29 units) with 40 ms fake lag, 28 checks in step. Headless runs need
+`ACR_FAST_CARD=1` there, or software GL's slow frames hold the loading card.
 
 ## Limits (as of step 2)
 

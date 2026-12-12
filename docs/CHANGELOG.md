@@ -23,6 +23,21 @@ docs/FACTIONS.md.
 **Way back.** `git revert 7e52172` (PR #400). Saves keep an `allegiance` line that older builds ignore. To undo only the two Nest
 jobs, set their `requester` back to "Murakumo Millennium".
 
+## 2026-12-12: Co-op missions in big matches (big matches, step 5)
+
+**Why.** Owner: "I want to add coop or 2v2 missions" ... "squads of up to 3 or 4".
+
+**Now.**
+- NETWORK > HOST > BIG MATCH has a MODE row: VERSUS or one of our own missions; PLAYERS 2-4 for a mission.
+  `--party-mission ID` does the same from the command line.
+- A big match with a mission: every player on team 0 at the mission's start, the mission's squad, units and
+  script as in a solo sortie, run by the host-run match. Flown once, nothing booked to the save.
+- `net_party` packets are version 2 (the mission id in SEAT).
+- docs/BIG-MATCHES.md: "Co-op missions in a big match (step 5)".
+
+**Way back.** Revert this PR. Versus big matches and every offline mission are as before (the sortie-end code
+only skips big matches).
+
 ## 2026-12-12: Big matches online: the 16-PC link and the match in the game (big matches, step 3b)
 
 **Why.** Owner: "16 for real players" online. Step 3 built the host-run engine; this puts it in the game.
