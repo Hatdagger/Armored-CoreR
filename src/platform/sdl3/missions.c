@@ -19,6 +19,7 @@
 #include "mail.h"
 #include "sfx.h"
 #include "net_relay.h"
+#include "results.h"
 
 #define WHITE UI_WHITE
 #define DIM UI_DIM
@@ -28,7 +29,8 @@
 
 enum { MS_LIST, MS_BRIEF, MS_ASK, MS_REPORT, MS_FOLDERS, MS_ENDING,
        MS_CODE,    /* MY MISSIONS: typing a share code (docs/missions/SHARING.md) */
-       MS_GET };   /* ... and fetching it from the relay */
+       MS_GET,     /* ... and fetching it from the relay */
+       MS_STAND }; /* a mission's online standings (factions, docs/FACTIONS.md) */
 
 /* The list's folders, one per game the missions come from (2026-11-29). */
 enum { MF_AC1, MF_PP, MF_MOA, MF_ACR, MF_USER, MF_COUNT };
@@ -708,6 +710,9 @@ const char *missions_fly_id(void) { return M.fly.id; }
 
 static int g_kills;
 void missions_set_kills(int kills) { g_kills = kills < 0 ? 0 : kills; }
+static int g_time_ms;   /* how long the mission took (0 unknown), for its online result */
+void missions_set_time(int ms) { g_time_ms = ms > 0 ? ms : 0; }
+static results_standings g_stand;
 int missions_drop_intro(void) { return M.fly.drop_intro; }
 int missions_start_at(int32_t at[4]) {
     if (!M.fly.start_on) return 0;
@@ -786,6 +791,12 @@ int missions_fight_over(int result, int32_t ap_left, int32_t ap_max, int32_t amm
         if (M.h) acr_gen1_mission_settle(M.h, &M.rep, success, m->reward, (bonus ? m->bonus : 0) + kill_pay, ammo_cost, repair, 0);
     }
     g_kills = 0;
+    /* The online standings (factions stage 2): missions shipped with the
+     * game only (results_add skips the rest), with the pilot's side. */
+    if ((m->own || m->custom) && !m->user && g_record.allegiance)
+        results_add(m->id, g_record.allegiance, success, g_time_ms, ap_max > 0 ? (int)((int64_t)SDL_max(ap_left, 0) * 100 / ap_max) : 0,
+                    M.h ? M.h->pilot_name : "");
+    g_time_ms = 0;
     /* The Final Mission after Enter Factory is booked on Enter Factory (the
      * menu's T+0 is still 18). */
     const char *booked = M.chained ? "MOA-18" : m->id;
@@ -979,6 +990,11 @@ static missions_command input(garage_action a) {
             return MC_NONE;
         }
         if (a == GA_EXTRA && M.folder == MF_USER) { code_open(); return MC_NONE; }
+        if (a == GA_EXTRA && M.nvis) {   /* the mission's online standings */
+            results_standings_start(&g_stand, m->id);
+            M.screen = MS_STAND;
+            return MC_NONE;
+        }
         if (!M.nvis) return MC_NONE;
         /* Triangle / Tab reads a briefing that can't be flown yet. */
         if (a == GA_INFO || (a == GA_OK && m->playable)) {
@@ -1016,6 +1032,9 @@ static missions_command input(garage_action a) {
         if (g_gate) return MC_PARTNER;   /* (missions_go once player 2 is settled) */
         M.screen = MS_LIST;
         return MC_SORTIE;
+    case MS_STAND:
+        if (a == GA_CANCEL || a == GA_OK || a == GA_EXTRA) M.screen = MS_LIST;
+        return MC_NONE;
     case MS_CODE: code_input(a); return MC_NONE;
     case MS_GET:
         if ((a == GA_OK || a == GA_CANCEL) && !g_get) M.screen = g_get_ok ? MS_LIST : MS_CODE;
@@ -1218,7 +1237,78 @@ static void draw_list(float hud_w) {
         acr_hud_text(x + 16, ry + 26, side, WHITE);
     }
     hints(M.folder == MF_USER ? "UP/DOWN: CHOOSE   LEFT/RIGHT: CLIENT   A: BRIEFING   X: GET BY CODE   B: BACK"
-                              : "UP/DOWN: CHOOSE   LEFT/RIGHT: CLIENT   A: BRIEFING   TRIANGLE: READ ANY   B: BACK");
+                              : "UP/DOWN: CHOOSE   LEFT/RIGHT: CLIENT   A: BRIEFING   X: STANDINGS   B: BACK");
+}
+
+/* A mission's online standings (factions stage 2, docs/FACTIONS.md): the
+ * clear rate, by side, and the fastest clears. Two columns, 8-unit text,
+ * inside 640 x 480. */
+static void draw_standings(float hud_w) {
+    results_standings_poll(&g_stand);
+    header(hud_w, "STANDINGS");
+    const acr_gen1_mission_info *m = &M.list.m[M.cur];
+    const float x = 40, w = SDL_max(560.0f, SDL_min(hud_w - 80.0f, 760.0f));
+    panel(x - 16, 48, w + 32, 380);
+    char line[96], name[48];
+    upper(m->name, name, sizeof name);
+    SDL_snprintf(line, sizeof line, "%s  %s", m->id, name);
+    acr_hud_text_size(x, 60, line, 13, WHITE, 255);
+    uint8_t fc[3];
+    const int client = acr_faction_of_client(m->requester);
+    acr_faction_colour(client, fc);
+    acr_hud_rect(x, 87, 9, 9, fc[0], fc[1], fc[2], 255, client != 0);
+    upper(m->requester[0] ? m->requester : "-", name, sizeof name);
+    SDL_snprintf(line, sizeof line, "CLIENT: %s", name);
+    acr_hud_text(x + 16, 86, line, WHITE);
+    const float y0 = 116;
+    if (g_stand.state != 2) {
+        acr_hud_text(x, y0, g_stand.state == 1 ? "ASKING THE RELAY..."
+                            : (m->own || m->custom) && !m->user ? "NO ANSWER FROM THE RELAY. TRY AGAIN LATER."
+                                                                : "ONLY MISSIONS THAT COME WITH THE GAME HAVE STANDINGS.", WHITE);
+        hints("B: BACK");
+        return;
+    }
+    const int pct = g_stand.attempts ? g_stand.clears * 100 / g_stand.attempts : 0;
+    SDL_snprintf(line, sizeof line, "ATTEMPTS %d   CLEARS %d   CLEAR RATE %d%%", g_stand.attempts, g_stand.clears, pct);
+    acr_hud_text(x, y0, line, WHITE);
+    /* left: by side, with a bar for the clear rate (white labels: the dim
+     * grey doesn't read on this panel on a CRT) */
+    const float ly = y0 + 34;
+    acr_hud_text(x, ly, "BY SIDE", HILITE);
+    text_right(x + 140, ly, "TRIES", HILITE);
+    text_right(x + 262, ly, "CLEARS", HILITE);
+    for (int f = 1; f < ACR_FACTION_COUNT; ++f) {
+        const float y = ly + 22.0f * (float)f;
+        acr_faction_colour(f, fc);
+        acr_hud_rect(x, y + 1, 9, 9, fc[0], fc[1], fc[2], 255, 1);
+        acr_hud_text(x + 16, y, acr_faction_short(f), WHITE);
+        const int n = g_stand.side_attempts[f], c = g_stand.side_clears[f];
+        const int r = n ? c * 100 / n : 0;
+        SDL_snprintf(line, sizeof line, "%d", n);
+        text_right(x + 140, y, line, WHITE);
+        acr_hud_rect(x + 150, y + 2, 64, 7, 60, 60, 60, 255, 1);
+        if (n) acr_hud_rect(x + 150, y + 2, 0.64f * (float)r, 7, fc[0], fc[1], fc[2], 255, 1);
+        SDL_snprintf(line, sizeof line, n ? "%d%%" : "-", r);
+        text_right(x + 262, y, line, WHITE);
+    }
+    if (g_record.allegiance) {
+        SDL_snprintf(line, sizeof line, "YOU FLY FOR %s.", acr_faction_short(g_record.allegiance));
+        acr_hud_text(x, ly + 22.0f * ACR_FACTION_COUNT + 10, line, WHITE);
+    }
+    /* right: the fastest clears, one per pilot */
+    const float rx = x + 290;
+    acr_hud_text(rx, ly, "FASTEST CLEARS", HILITE);
+    if (!g_stand.nbest) acr_hud_text(rx, ly + 22, "NO CLEARS YET.", WHITE);
+    for (int i = 0; i < g_stand.nbest; ++i) {
+        const float y = ly + 22 + 22.0f * (float)i;
+        const int t = g_stand.best[i].time_ms;
+        SDL_snprintf(line, sizeof line, "%2d  %d:%02d.%d", i + 1, t / 60000, (t / 1000) % 60, (t / 100) % 10);
+        acr_hud_text(rx, y, line, i == 0 ? 255 : 0xe4, i == 0 ? 236 : 0xe0, i == 0 ? 120 : 0xd4);
+        acr_faction_colour(g_stand.best[i].side, fc);
+        acr_hud_rect(rx + 100, y + 1, 9, 9, fc[0], fc[1], fc[2], 255, 1);
+        acr_hud_text(rx + 116, y, g_stand.best[i].pilot, WHITE);
+    }
+    hints("B: BACK");
 }
 
 /* Text in lines that fit w (8 px a letter), split at spaces. */
@@ -1445,6 +1535,7 @@ void missions_draw(float hud_w, int elapsed_ms) {
     case MS_FOLDERS: draw_folders(hud_w); partner_pin_draw(hud_w, M.pin, M.pin_on); break;
     case MS_LIST: draw_list(hud_w); partner_pin_draw(hud_w, M.pin, M.pin_on); break;
     case MS_CODE: case MS_GET: code_poll(); draw_code(hud_w); break;
+    case MS_STAND: draw_standings(hud_w); break;
     case MS_BRIEF: case MS_ASK: draw_brief(hud_w); break;
     case MS_REPORT: draw_report(hud_w, elapsed_ms); break;
     }
