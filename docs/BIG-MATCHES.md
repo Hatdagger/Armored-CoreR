@@ -11,8 +11,8 @@ up to 3 or 4" "Per side". Inspired by NineBreaker PC's 16-AC Versus.
 | 1 | Missions hold 30 ACs (AC units); C35 Thirty ACs | done, PR 396 |
 | 2 | The fight engine holds 16 real ACs on up to 16 teams (free-for-all too); `--big` test fights | done, PR 397 |
 | 3 | Host-runs-the-game online mode: the engine part (`src/net/acr_hostrun.{h,c}`) and its tests | done, PR 398 |
-| 3b | ... hooked into the game: a 16-PC link and lobby (`net_party`), the match, the HUD; started from the command line | this PR |
-| 4 | A 16-player lobby on the NETWORK screen and the relay | after 3 |
+| 3b | ... hooked into the game: a 16-PC link and lobby (`net_party`), the match, the HUD, NETWORK screen rows | this PR |
+| 4 | Big matches on the online lobby list and briefing codes (the relay), so no port forward is needed | later |
 | 5 | Co-op missions and versus missions (squads up to 4 a side) online | after 4 |
 
 Rollback (`docs/NETPLAY.md`) stays the 1v1 / 2-player co-op mode, and lockstep (`docs/LOCKSTEP.md`) stays a 2-4
