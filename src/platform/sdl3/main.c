@@ -125,6 +125,7 @@ static int g_big, g_big_teams;            /* testing: --big N [--teams T]: N ACs
 static int g_party_cmd;                   /* 1 host, 2 join (command line) */
 static const char *g_party_join;
 static int g_party_port, g_party_acs = 16;
+static char g_party_mission[NET_PARTY_MISSION];   /* host: --party-mission ID / NETWORK's MODE: a co-op mission ("" versus) */
 static int g_party;                       /* 1 while in a big online match (with g_net) */
 static int g_net_coop;                    /* host: --coop N, co-op against N AI ACs (0 = VS) */
 static int g_net_online;                  /* --host-online / --join-brief: over the internet with briefing codes */
@@ -1518,6 +1519,7 @@ static int parse_args(int argc, char **argv, const char **dir, int parts[SLOT_CO
             continue;
         }
         if (!strcmp(argv[i], "--party-join") && i + 1 < argc) { g_party_cmd = 2; g_party_join = argv[++i]; g_direct_test = 1; continue; }
+        if (!strcmp(argv[i], "--party-mission") && i + 1 < argc) { SDL_strlcpy(g_party_mission, argv[++i], sizeof g_party_mission); continue; }
         if (!strcmp(argv[i], "--party-acs") && i + 1 < argc) { const int n_ = atoi(argv[++i]); g_party_acs = SDL_clamp(n_, 2, ACR_GEN1_MAX_FIGHTERS); continue; }
         if (!strcmp(argv[i], "--teams") && i + 1 < argc) { const int t_ = atoi(argv[++i]); g_big_teams = SDL_clamp(t_, 2, ACR_GEN1_MAX_TEAMS); continue; }
         if (!strcmp(argv[i], "--rogue-coop")) { g_net_coop = NET_MODE_ROGUE; continue; }   /* host Rogue Arena co-op */
@@ -3090,6 +3092,12 @@ static net_party *party_open(const char *dir, const char *join, int stage, const
     ps.ac_name = g_hangar.ac_name;
     ps.pilot_name = g_hangar.pilot_name;
     memcpy(ps.paint, g_hangar.paint, sizeof ps.paint);
+    ps.mission = g_party_mission;
+    if (ps.host && g_party_mission[0]) {   /* a co-op mission: its own map; at most 4 players, no AI fill */
+        if (missions_launch_variant(g_party_mission, 1) && missions_fight_info()) stage = missions_fight_info()->stage;
+        else { SDL_snprintf(err, (size_t)err_size, "MISSION %s CAN'T BE FLOWN HERE.", g_party_mission); return NULL; }
+        if (g_party_acs > NET_MENU_COOP_MAX) g_party_acs = NET_MENU_COOP_MAX;
+    }
     ps.stage = stage;
     ps.fighters = g_party_acs;
     ps.teams = g_big_teams ? g_big_teams : 2;
@@ -3565,6 +3573,16 @@ int main(int argc, char **argv) {
     static uint16_t party_dropped;            /* host: seats handed to the AI (left or silent) */
     _Static_assert(SLOT_COUNT + 1 == NET_PARTS, "the network sends every part slot and the options");
     net_menu_init(&nmenu);
+    /* Big match co-op: our own mission files (the same in every build, so
+     * every PC has them; acr_gen1_custom.h). */
+    for (int i = 0; i < acr_gen1_custom_count() && nmenu.big_missions < NET_MENU_MISSIONS; ++i) {
+        static acr_gen1_custom c_;
+        if (!acr_gen1_custom_get(i, &c_)) continue;
+        const int k_ = nmenu.big_missions++;
+        SDL_strlcpy(nmenu.big_mission_id[k_], c_.id, sizeof nmenu.big_mission_id[k_]);
+        SDL_strlcpy(nmenu.big_mission_name[k_], c_.name, sizeof nmenu.big_mission_name[k_]);
+        for (char *q_ = nmenu.big_mission_name[k_]; *q_; ++q_) *q_ = (char)SDL_toupper((unsigned char)*q_);
+    }
     if (g_net_cmd == 2 && g_net_brief) {
         acr_brief b;
         net_addr a;
@@ -4862,7 +4880,7 @@ int main(int argc, char **argv) {
             mode = MODE_ARENA;
             g_rank_go = 1;
         }
-        if (mode == 1 && g_rogue_fight) {
+        if (mode == 1 && g_rogue_fight && !g_party) {   /* (a big match's co-op mission: no sortie to settle; Esc leaves) */
             if (round_over && !rogue_over_at) rogue_over_at = SDL_GetTicks();
             if (round_over && SDL_GetTicks() - rogue_over_at > (g_rogue_fight == 3 ? MISSION_END_MS : 4000)) rogue_done = 1;
             /* Testing aid: ACR_ROGUE_AUTOWIN=1 counts every menu fight (Rogue
@@ -6651,6 +6669,7 @@ int main(int argc, char **argv) {
                     net_status[0] = 0;
                     g_party_acs = nmenu.big_acs;
                     g_big_teams = nmenu.big_teams;
+                    SDL_strlcpy(g_party_mission, nmenu.big_mode ? nmenu.big_mission_id[nmenu.big_mode - 1] : "", sizeof g_party_mission);
                     party = party_open(dir, c == NM_PARTY_JOIN ? join_to : NULL, net_menu_stage(&nmenu), own, net_status,
                                        sizeof net_status);
                     net_open_ms = now_ms;
@@ -6788,12 +6807,32 @@ int main(int argc, char **argv) {
                      * fills the seats after the players with copies of their
                      * builds in turn. Teams: fighter k on team k % teams
                      * (big_spawn). No AI pilot training here (only 1v1 counts). */
-                    const int nf_ = pinfo.fighters, np_ = pinfo.players;
-                    SDL_Log("party: match started, you are player %d of %d (%d ACs, %d teams), stage %d", pinfo.local + 1, np_, nf_,
-                            pinfo.teams, pinfo.stage);
+                    const int np_ = pinfo.players;
+                    /* A co-op mission (pinfo.mission): the players together against
+                     * the mission's map, units and squad (enemy ACs, fighters np_..). */
+                    const int mis_ = pinfo.mission[0] && missions_launch_variant(pinfo.mission, 1) && missions_solo();
+                    if (pinfo.mission[0] && !mis_) SDL_Log("party: mission %s can't be flown here: a versus match instead", pinfo.mission);
+                    const rogue_fight *mf_ = mis_ ? missions_fight_info() : NULL;
+                    const int sq_ = mis_ ? missions_squad() : 0;
+                    const int nf_ = mis_ ? np_ + sq_ : pinfo.fighters;
+                    if (mis_) pinfo.stage = mf_->stage;
+                    SDL_Log("party: match started, you are player %d of %d (%d ACs, %d teams), stage %d%s%s", pinfo.local + 1, np_, nf_,
+                            pinfo.teams, pinfo.stage, mis_ ? ", co-op mission " : "", mis_ ? pinfo.mission : "");
+                    SDL_zeroa(g_paint_on);
+                    SDL_zero(g_fight_emblem);
                     for (int k = 0; k < nf_; ++k) {
-                        const int src_ = k < np_ ? k : (k - np_) % np_;
                         int *dst_ = k == 0 ? parts : k == 1 ? parts2 : parts_ai[k - 2];
+                        if (mis_ && k >= np_) {   /* the mission's squad AC k - np_ + 1, in its own colours */
+                            const int j_ = k - np_ + 1;
+                            for (int i = 0; i < SLOT_COUNT; ++i) dst_[i] = mf_->parts[j_][i];
+                            g_options[k] = missions_foe_options();
+                            demo_load(dir, dst_, &ac_data[k], err, sizeof err);
+                            g_net_paint_on[k] = 0;
+                            g_paint_on[k] = 1;
+                            memcpy(g_paint[k], mf_->colours[j_], sizeof g_paint[k]);
+                            continue;
+                        }
+                        const int src_ = k < np_ ? k : (k - np_) % np_;
                         for (int i = 0; i < SLOT_COUNT; ++i) dst_[i] = pinfo.parts[src_][i];
                         g_options[k] = k < np_ ? (uint16_t)pinfo.parts[k][SLOT_COUNT] : 0;
                         demo_load(dir, dst_, &ac_data[k], err, sizeof err);
@@ -6801,7 +6840,7 @@ int main(int argc, char **argv) {
                         g_net_paint_on[k] = k < np_;   /* the AI's: the game's own AI colours */
                     }
                     battle.count = (uint8_t)nf_;
-                    g_big = nf_;
+                    g_big = mis_ ? 0 : nf_;   /* (a mission places its own) */
                     g_big_teams = pinfo.teams;
                     fight_world(1);
                     if (pinfo.stage > 0 && !stage_ready(pinfo.stage)) {
@@ -6815,10 +6854,16 @@ int main(int argc, char **argv) {
                     g_stage_on = pinfo.stage > 0 && stage_ready(pinfo.stage);
                     g_tick_rate = 60;
                     g_ai_mode = 0; g_autopilot = 0; human_plus = 0;
-                    g_rogue_fight = 0;
+                    g_rogue_fight = mis_ ? 3 : 0;
                     g_plus2 = 0; SDL_zeroa(g_plus_ai);
                     g_landing_anim = 0; show_help = 0;
                     g_round_clock = 1; g_round_start_ms = ROUND_MS;
+                    if (mis_) {
+                        const int32_t limit_ = missions_round_ms();
+                        g_round_clock = limit_ > 0;
+                        g_round_start_ms = limit_ > 0 ? limit_ : ROUND_MS;
+                        g_mintro.on = 0;   /* no squad intro online */
+                    }
                     two_players = 1;
                     g_net = 1;
                     g_party = 1;
@@ -6843,6 +6888,39 @@ int main(int argc, char **argv) {
                     battle.step_rate = def->step_rate;
                     battle.gen1_rate = def->gen1_rate;
                     SETUP_FIGHTERS();
+                    if (mis_) {
+                        /* the players on the mission's start (player 1 there, the others
+                         * in a row beside them), the squad on its own spots, toned down
+                         * as the mission file says */
+                        const acr_gen1_ac p0_ = battle.f[0].ac;
+                        const uint16_t yaw_ = p0_.yaw;
+                        for (int k = 1; k < np_; ++k) {
+                            const int32_t side_ = (k & 1 ? 1 : -1) * ((k + 1) / 2) * 700;
+                            acr_gen1_mission_spot sp_ = { p0_.x / 64 + (int32_t)((int64_t)side_ * acr_gen1_cos(yaw_) / 4096), p0_.y / 64,
+                                                          p0_.z / 64 - (int32_t)((int64_t)side_ * acr_gen1_sin(yaw_) / 4096), yaw_ };
+                            int32_t fy_;
+                            if (g_stage_on && acr_gen1_stage_floor(&g_stage.collision, sp_.x, sp_.z, sp_.y - 2000, &fy_)) sp_.y = fy_;
+                            spot_spawn(&battle.f[k].ac, &ac_data[k].def, &sp_);
+                        }
+                        int sq_ap_ = 100, sq_dmg_ = 100;
+                        missions_squad_scale(&sq_ap_, &sq_dmg_);
+                        for (int k = 0; k < nf_; ++k) {
+                            battle.f[k].team = (uint8_t)(k >= np_);
+                            if (k < np_) continue;
+                            acr_gen1_fighter *f_ = &battle.f[k];
+                            f_->ap = f_->ap_max = (int32_t)((int64_t)f_->ap_max * sq_ap_ / 100);
+                            if (f_->ap < 1) f_->ap = f_->ap_max = 1;
+                            for (int w_ = 0; w_ < f_->weapons; ++w_) {
+                                const int a_ = f_->weapon[w_].attack * sq_dmg_ / 100;
+                                f_->weapon[w_].attack = (uint16_t)(a_ < 1 ? 1 : a_ > 65535 ? 65535 : a_);
+                            }
+                            int32_t at_[4];
+                            if (missions_squad_spot(k - np_, at_))
+                                spot_spawn(&f_->ac, &ac_data[k].def, &(acr_gen1_mission_spot){ at_[0], at_[1], at_[2], (uint16_t)at_[3] });
+                        }
+                        battle.mission.foe = (uint8_t)(sq_ ? np_ : 0);
+                        acr_gen1_battle_retarget(&battle);
+                    }
                     NET_CLEAN_START();
                     if (SDL_getenv("ACR_NET_TEST_DESYNC")) battle.f[1].ap -= 7;   /* testing: see the desync notice */
                     net_start = battle;
@@ -6850,14 +6928,15 @@ int main(int argc, char **argv) {
                     net_start.tick_phase = 0;
                     acr_gen1_match_rules rules;
                     SDL_zero(rules);
-                    rules.round_ms = ROUND_MS;
-                    rules.next_round_ms = 5000;
+                    rules.round_ms = mis_ ? (g_round_clock ? g_round_start_ms : 0) : ROUND_MS;
+                    rules.next_round_ms = mis_ ? 0 : 5000;   /* a mission is flown once */
                     rules.arena_half = g_stage_on ? 0 : ARENA;
                     rules.ai_half = g_stage_on ? g_stage.half : ARENA;
                     rules.ai_seed = pinfo.seed;
                     rules.human_mask = (uint16_t)((1u << np_) - 1u);
                     for (int k = 0; k < nf_; ++k) {
                         acr_gen1_ai_preset(&rules.ai[k], ACR_GEN1_AI_BALANCED);   /* who flies a player who leaves too */
+                        if (mis_ && k >= np_) rules.ai[k] = k == np_ ? mf_->ai : mf_->pair_ai[k - np_ - 1];   /* the squad's own AI */
                         if (k >= np_) rules.ai_mask |= (uint16_t)(1u << k);
                     }
                     acr_hr_init(&party_hr, np_, pinfo.local, &net_start, &rules);
@@ -7985,7 +8064,8 @@ int main(int argc, char **argv) {
                 fx_set_looks(k, ac_data[k].look, ac_data[k].weapons);
             }
             fx_set_wind_dust(g_stage_on && g_rogue_fight == 3 && missions_dust(), g_stage.horizon);   /* mission file dust = true */
-            fx_set_down_smoke(g_rogue_fight == 3 && missions_squad() ? ((1u << (1 + missions_squad())) - 2u) : 0u);   /* downed squad ACs keep smoking */
+            fx_set_down_smoke(g_rogue_fight == 3 && missions_squad()
+                              ? (g_party ? ((1u << missions_squad()) - 1u) << pinfo.players : (1u << (1 + missions_squad())) - 2u) : 0u);   /* downed squad ACs keep smoking */
             fx_update(&battle, SDL_GetTicksNS());
         }
         {   /* fight sounds: the same, heard from your own AC (player 1 on a shared screen) */
