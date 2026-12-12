@@ -44,6 +44,7 @@ bottom]` (up to 5; [BUILDER.md](BUILDER.md)).
 | C32 | Citadel Storm | Chrome | 175 (our Moat Citadel: the moat fortress with four corner bastions) | destroy all: 4 AC-bodied units of map 16 on the bastions' tops, 4 MTs inside the walls | 8:00 |
 | C33 | Arcade Ambush | Murakumo Millennium | 176 (our Long Arcade: one covered street up, across and down) | destroy all: 11 short MTs of map 0 all along the street | 8:00 |
 | C34 | Squad Rematch | Murakumo Millennium | 4 (Recover Meteorite's basin, no crater) | destroy all: C2's three ACs (M45 / TAURUA, Seven Sisters / MATARII, Red Star F / FETUURA, same card, paint and weapons) as AC units in one group: M45 leads at mid range (BALANCED), Seven Sisters rushes in (RUSH), Red Star F covers from behind M45 (COVER); `squad_ap` / `squad_damage` 50 as C2. The owner's "2nd encounter" to compare with C2 | 8:00 |
+| C35 | Thirty ACs | Murakumo Millennium | 15 (Destroy Giant Tank's desert, the tank's guns wrecked) | destroy all: 30 ACs in one fight. You and five allied AC units (blue, `ally_paint`, placements 50-54) against 24 raider AC units (red) in four groups of six (55-78) with mixed tactics; `squad_ap` 40, `squad_damage` 35 so the fight lasts. The first big battle (owner, 2026-12-12: "30 for in mission") | 8:00 |
 
 Every mission has an 8:00 clock (owner, 2026-12-08: "Let's start all the missions with 8 minutes time"; until then
 C1 4:00, C2 none, C3-C12 3:00 to 5:00).
@@ -77,7 +78,7 @@ runner and unit behaviours as the disc missions (`RUNNER.md`). Code: `src/gen1/a
 - `wrecked = [n, ...]`: placements left out of the fight but still drawn, darkened to 2/5 and never moving, with
   the low-AP smoke and sparks (DAMAGE SMOKE's worst) rising from their top for the whole mission, whatever the
   DAMAGE SMOKE setting. The puffs are sized to the placement (`fx_set_wreck_points`). Wrecks count as destroyed.
-- `add_from = 18` with up to 14 `add = [placement, x, y, z, facing]` (placements 50-63; was 8 until 2026-12-08): units borrowed from another mission map's
+- `add_from = 18` with up to 46 `add = [placement, x, y, z, facing]` (placements 50-95; was 14, 50-63, until 2026-12-12 and 8 until 2026-12-08): units borrowed from another mission map's
   layout (its AP, weapons and enemy-AC build from your import), put at our own spots (positions as objects.toml
   writes them: x, y down, z; facing 0-4095; mirrored with MAP SIDE as the map's own placements are, since
   2026-12-08). For a height, take the floor the game's own probe finds there (`acr_gen1_stage_floor_probe` on the
@@ -88,7 +89,7 @@ runner and unit behaviours as the disc missions (`RUNNER.md`). Code: `src/gen1/a
   (the roster page's ids; `src/gen1/acr_gen1_roster_data.c`). Its model, size, AP and attack are that map's first
   placement of that type in your import; `ap` (6th number, optional) overrides the AP. Position and facing as `add`
   takes them; a ground unit is put on the floor under the spot (looked for from 3,000 above), a flyer or hover
-  keeps the y you give. Shares the 14 places (50-63) with `add`; up to 4 different source maps a mission. Always
+  keeps the y you give. Shares the 46 places (50-95) with `add`; up to 4 different source maps a mission. Always
   plays our own enemy AI (below). Needs that disc imported, else the line is skipped with a log line.
 - `ai = "ours"` (default) or `ai = "disc"` (2026-12-09): who drives the enemy units. **Ours**: every armed unit
   (layout, `add` and `unit` alike) plays one shared enemy AI written for Armored-CoreR (`acr_gen1_battle.c`,
@@ -114,10 +115,12 @@ runner and unit behaviours as the disc missions (`RUNNER.md`). Code: `src/gen1/a
   `enemy_damage` / `enemy_impact` don't apply to them; `squad_ap = 50` / `squad_damage = 50` set their AP and
   their weapons' attack as a percent of their builds' (default 100). You take half damage, as in every mission;
   the squad take your hits whole (until 2026-12-07 the mission half damage halved them too).
+- `ally_paint = [12 numbers]` (2026-12-12): the paint of the `ac_unit` lines that `allies` names (same layout as
+  `squad_paint`), so your side doesn't wear the enemies' colours. Without it every AC unit wears `squad_paint`.
 - **AC units** (2026-12-10): `ac_unit = ["AC", "PILOT", hand, back_right, x, y, z, facing, "TACTIC", group]` is one
   AC of the squad card's build (`squad_card` / `squad_paint`, as `squad`, with that hand and right back weapon) played
   as a **unit**, not a fighter: lighter (no energy gauge, weight, lock build-up or part-exact moves), so a mission can
-  have up to 10 (they share the 14 places with `add` / `unit`: placement 50 + its place among those lines, so
+  have up to 30 (10 until 2026-12-12; they share the 46 places with `add` / `unit`: placement 50 + its place among those lines, so
   `allies`, `later`, `wave` and `targets` can name it), alone or in split screen co-op. It is drawn with the build's
   own model in the card's paint, playing the AC animations of what it does (stand, walk, ground boost each way, in
   the air). From the build (`demo_units.c join_acu_lines`): its AP (made a unit's: the build's AP x 96 / its shell
@@ -193,7 +196,7 @@ runner and unit behaviours as the disc missions (`RUNNER.md`). Code: `src/gen1/a
     (`ACR_GEN1_CUSTOM_LINE_LOCKED` ..), so a door's locked line is 16-bit now (`acr_gen1_door.radio`).
   - `break_sections = [s, ...]`: breakable map sections broken at the start (C3: map 4's crater, which the disc
     breaks after its film); `keep_sections = [s, ...]`: breakables that never break.
-  - `add_from2 = 5` with `add2 = [...]` lines: a second map to borrow from (its units are type 120 + theirs); the 14
+  - `add_from2 = 5` with `add2 = [...]` lines: a second map to borrow from (its units are type 120 + theirs); the 46
     places are shared with `add`. A 6th number on an `add` / `add2` sets its AP.
   - Units added on a Master of Arena map are made at the start (their own map's section number means nothing here).
 - Shared fixes the same day (every mission): the guns' red aim-marker triangles aren't drawn, fixed guns are drawn

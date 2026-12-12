@@ -24,7 +24,7 @@
 #include "acr_gen1_mspec.h"
 
 #define ACR_GEN1_CUSTOM_TARGETS 60
-#define ACR_GEN1_CUSTOM_ADDS    14   /* placements 50-63: the mission's placement bit masks are 64 wide */
+#define ACR_GEN1_CUSTOM_ADDS    46   /* placements 50-95 (was 14, 50-63, before 2026-12-12's 128-wide placement sets) */
 #define ACR_GEN1_CUSTOM_ADD_FIRST 50   /* added units are placements 50, 51, ... */
 #define ACR_GEN1_CUSTOM_UNIT_TYPE 200   /* `unit` lines: a type no disc kind rule names (our enemy AI plays them) */
 #define ACR_GEN1_CUSTOM_ADD_TYPE  100  /* ... of object type 100 + their own map's type */
@@ -59,7 +59,7 @@ enum { ACR_GEN1_TRIG_SPAWN, ACR_GEN1_TRIG_SAY, ACR_GEN1_TRIG_WIN, ACR_GEN1_TRIG_
 /* A mission's own radio lines are spec lines from this number (main.c shows
  * them from the mission file: missions_own_line). */
 #define ACR_GEN1_CUSTOM_LINE_BASE 1000
-#define ACR_GEN1_CUSTOM_ACUS      10   /* `ac_unit` lines (they take places among the 14 too) */
+#define ACR_GEN1_CUSTOM_ACUS      30   /* `ac_unit` lines (they take places among the adds too; was 10 before 2026-12-12) */
 #define ACR_GEN1_CUSTOM_ADD_ACU   3    /* add[].src of an `ac_unit` line; its umap is its acu[] index */
 #define ACR_GEN1_CUSTOM_BREAKS    16
 #define ACR_GEN1_CUSTOM_TICKS_PER_S 22   /* the mission clock's rate (MoA: 3:00 = 3,960) */
@@ -82,8 +82,8 @@ typedef struct acr_gen1_custom {
     char     layout[12];                    /* "MOA-08": the spec its units and drop come from; "none" (PP maps): no own units */
     uint8_t  start;                         /* the player's drop: a placement (0 = the disc's) */
     uint32_t time_ticks;                    /* 0 = no clock */
-    uint64_t leave_out;                     /* placements (bit n) that are not made */
-    uint64_t wrecked;                       /* placements left standing as smoking wrecks (not made either) */
+    acr_gen1_pset leave_out;                /* placements (bit n) that are not made */
+    acr_gen1_pset wrecked;                  /* placements left standing as smoking wrecks (not made either) */
     /* Units borrowed from another mission map (`add_from`), each one of its
      * placements put at a spot of ours (`add = [placement, x, y, z, facing]`,
      * as objects.toml writes positions). They join as placements 50, 51 ...
@@ -95,10 +95,10 @@ typedef struct acr_gen1_custom {
      * unit of the roster (acr_gen1_roster.h) by the map and object type its
      * disc places it with, any disc's (Master of Arena 0-19, Phantasma 50-66,
      * Armored Core 101-160): its model, AP and attack are its first
-     * placement of that type there. They share the 14 places with `add`
+     * placement of that type there. They share the ACR_GEN1_CUSTOM_ADDS places with `add`
      * and play our own enemy AI (they have no disc kind here). */
     /* A second map to borrow from (`add_from2`, `add2 = [...]` lines, src 1):
-     * its units join as type 120 + their type. The 14 places are shared. */
+     * its units join as type 120 + their type. The ACR_GEN1_CUSTOM_ADDS places are shared. */
     int16_t  add_from2;                     /* -1 none */
     /* 2026-12-09 (owner's play-test asks; docs/missions/CUSTOM.md):
      * - `allies = [n...]`: placements on your side (team 0): they fight the
@@ -113,9 +113,9 @@ typedef struct acr_gen1_custom {
      * - `kill_pay = N`: N credits for every enemy you down yourself (your
      *   allies' kills pay nothing), paid as the report's special addition;
      * - `intro = "drop"`: you are dropped in from the sky onto your start. */
-    uint64_t allies, defend, later;
+    acr_gen1_pset allies, defend, later;
     uint8_t  waves;
-    uint64_t wave[ACR_GEN1_CUSTOM_WAVES];
+    acr_gen1_pset wave[ACR_GEN1_CUSTOM_WAVES];
     uint8_t  break_secs, keep_secs;
     int16_t  break_sec[ACR_GEN1_CUSTOM_BREAKS];
     int16_t  keep_sec[ACR_GEN1_CUSTOM_BREAKS];   /* `keep_sections`: breakables that never break */
@@ -160,6 +160,11 @@ typedef struct acr_gen1_custom {
     uint8_t  squad_card[13];
     uint8_t  squad_paint[12];
     uint8_t  have_card, have_paint;
+    /* `ally_paint = [12]` (2026-12-12, big battles): the paint of the
+     * `ac_unit` lines listed in `allies`, so your side doesn't wear the
+     * enemies' colours (squad_paint stays the enemies'). */
+    uint8_t  ally_paint[12];
+    uint8_t  have_ally_paint;
     /* `fog = [start, end]`: the mission's own haze (world units from the
      * eye, the stage's sky colour), in place of the stage's; 0 = the
      * stage's. `dust = true`: sand blowing low over the ground. */

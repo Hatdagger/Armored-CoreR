@@ -35,6 +35,23 @@
 
 struct acr_gen1_battle;
 
+/* ---- Placement sets (2026-12-12, bigger missions) ----
+ * A set of placements by number (bit n = placement n). Placements 0-49 are
+ * the map's own, 50 and up our files' added units (acr_gen1_custom.h). Was
+ * one uint64_t (placements 0-63, 14 added units); two words now so a
+ * mission can add up to ACR_GEN1_CUSTOM_ADDS units (30 AC units and more). */
+#define ACR_GEN1_PLACEMENTS 128
+typedef struct acr_gen1_pset { uint64_t w[2]; } acr_gen1_pset;
+static inline int acr_gen1_pset_has(const acr_gen1_pset *s, int n) {
+    return n >= 0 && n < ACR_GEN1_PLACEMENTS && ((s->w[n >> 6] >> (n & 63)) & 1);
+}
+static inline void acr_gen1_pset_add(acr_gen1_pset *s, int n) {
+    if (n >= 0 && n < ACR_GEN1_PLACEMENTS) s->w[n >> 6] |= (uint64_t)1 << (n & 63);
+}
+static inline void acr_gen1_pset_or(acr_gen1_pset *s, acr_gen1_pset o) { s->w[0] |= o.w[0]; s->w[1] |= o.w[1]; }
+static inline int acr_gen1_pset_any(acr_gen1_pset s) { return (s.w[0] | s.w[1]) != 0; }
+static inline acr_gen1_pset acr_gen1_pset_all(void) { acr_gen1_pset s = { { ~(uint64_t)0, ~(uint64_t)0 } }; return s; }
+
 /* ---- Map sections (acr-import's stages/MM/sections.txt) ----
  * The mission map's block 7 records (52 bytes, 512 of them): a box, flags
  * (file +0x28) and a list of links. Which section the player is in and
@@ -308,10 +325,10 @@ typedef struct acr_gen1_mspec {
      * starts from a disc layout and leaves some of it out (acr_gen1_custom.h).
      * Like a placement the import couldn't make, one left out counts as
      * destroyed. */
-    uint64_t leave_out;
+    acr_gen1_pset leave_out;
     uint8_t  no_late;          /* our mission files: placements the script makes later (flag 0x40, the
                                   disc's reinforcements) are made like the rest (C7's flyers, 2026-12-08) */
-    uint64_t wrecked;          /* of those, the ones drawn as dark, smoking wrecks (acr_gen1_custom.h) */
+    acr_gen1_pset wrecked;     /* of those, the ones drawn as dark, smoking wrecks (acr_gen1_custom.h) */
     /* Our own missions: the enemies' attack and impact, percent of the disc's
      * (0 = 100: the disc's own). Applied when the units join (demo_units.c). */
     uint8_t  foe_damage, foe_impact;
@@ -334,7 +351,7 @@ typedef struct acr_gen1_mspec {
     /* Our mission files: placements (bit n) on the player's side (team 0;
      * `allies`), and placements held back until an event spawns them
      * (`later` and the waves; they are not made at their section). */
-    uint64_t allies, later;
+    acr_gen1_pset allies, later;
 } acr_gen1_mspec;
 #define ACR_GEN1_MSPEC_LINES 250   /* radio / COM lines (FDAT 205 block 4) */
 

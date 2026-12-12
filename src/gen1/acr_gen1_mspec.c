@@ -1470,7 +1470,7 @@ void acr_gen1_mspec_start(acr_gen1_battle *b, const acr_gen1_mspec *spec, const 
         acr_gen1_unit_set_kind(b, u, spec->slot, un->kind);
         eac_handler_fields(spec, un);
         keep_alive_field(spec, un);
-        if (role == ACR_GEN1_ROLE_ALLY || (un->record < 64 && ((spec->allies >> un->record) & 1))) un->team = 0;
+        if (role == ACR_GEN1_ROLE_ALLY || acr_gen1_pset_has(&spec->allies, un->record)) un->team = 0;
         if (un->kind == ACR_GEN1_KIND_AIM_MARKER) {
             un->ghost = 1;
             un->brain = ACR_GEN1_BRAIN_NONE;
@@ -1481,7 +1481,7 @@ void acr_gen1_mspec_start(acr_gen1_battle *b, const acr_gen1_mspec *spec, const 
         /* (our mission files drop the layout's script, which is what makes the
          * late ones: there they wait for their section like the rest) */
         un->wait = ((un->pflags & ACR_GEN1_RECORD_LATE) && !spec->no_late) ||
-                           (un->record < 64 && ((spec->later >> un->record) & 1))
+                           acr_gen1_pset_has(&spec->later, un->record)
                        ? ACR_GEN1_WAIT_HIDDEN : ACR_GEN1_WAIT_SECTION;
         /* Our files' units borrowed from another map (placements 50-63) carry
          * that map's section number, which means nothing here: they are made

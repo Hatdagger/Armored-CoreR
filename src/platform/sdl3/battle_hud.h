@@ -22,7 +22,7 @@ enum { BATTLE_HUD_MSG_HIT = 1, BATTLE_HUD_MSG_DAMAGED = 2, BATTLE_HUD_MSG_LEAVIN
 #define BATTLE_HUD_BAR 157
 
 #define BATTLE_HUD_MAX_WEAPONS 4
-#define BATTLE_HUD_MAX_OTHERS 72   /* co-op ACs and mission units */
+#define BATTLE_HUD_MAX_OTHERS 112  /* co-op ACs and mission units (72 before 2026-12-12) */
 
 typedef struct battle_hud_weapon {
     const char *name;

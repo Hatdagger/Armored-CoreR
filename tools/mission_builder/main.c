@@ -1085,17 +1085,17 @@ static void open_next(void) {
             u->y = c.add[k].y;
             u->z = c.add[k].z;
             u->yaw = (4096 - (c.add[k].facing & 4095)) & 4095;
-            const uint64_t bit = 1ull << (50 + k);
+            const int bit = 50 + k;
             u->role = ROLE_ENEMY;
-            for (int w = 0; w < c.waves && w < 4; ++w) if (c.wave[w] & bit) u->role = ROLE_WAVE1 + w;
-            if (c.later & bit) {   /* held for a trigger: the first spawn trigger naming it */
+            for (int w = 0; w < c.waves && w < 4; ++w) if (acr_gen1_pset_has(&c.wave[w], bit)) u->role = ROLE_WAVE1 + w;
+            if (acr_gen1_pset_has(&c.later, bit)) {   /* held for a trigger: the first spawn trigger naming it */
                 u->role = ROLE_HELD1;
                 for (int t = c.trigs - 1; t >= 0; --t)
                     for (int j = 0; j < c.trig[t].n; ++j)
                         if (c.trig[t].act == ACR_GEN1_TRIG_SPAWN && c.trig[t].list[j] == 50 + k && t < 4) u->role = ROLE_HELD1 + t;
             }
-            if (c.allies & bit) u->role = ROLE_ALLY;
-            if (c.defend & bit) u->role = ROLE_PROTECT;
+            if (acr_gen1_pset_has(&c.allies, bit)) u->role = ROLE_ALLY;
+            if (acr_gen1_pset_has(&c.defend, bit)) u->role = ROLE_PROTECT;
             for (int t = 0; t < c.targets; ++t) if (c.target[t] == 50 + k && c.win == ACR_GEN1_CUSTOM_WIN_TARGETS) u->role = ROLE_TARGET;
         }
         M.drop_in = c.drop_intro;

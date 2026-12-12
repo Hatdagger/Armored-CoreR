@@ -232,7 +232,7 @@ enum { ACR_GEN1_LEGS_TWO, ACR_GEN1_LEGS_FOUR, ACR_GEN1_LEGS_TRACKS };
 uint8_t acr_gen1_cannon_kick(uint8_t base_recoil, uint16_t table_kick, uint32_t stability, uint32_t carried_weight);
 
 #define ACR_GEN1_MAX_WEAPONS 4   /* arm weapon, back left, back right, blade */
-#define ACR_GEN1_MAX_SHOTS   128
+#define ACR_GEN1_MAX_SHOTS   384   /* 128 before 2026-12-12 (crowded missions) */
 #define ACR_GEN1_MAX_LOCKS   6     /* locks on one target (lock slot +0x26) */
 #define ACR_GEN1_MAX_FIGHTERS 4
 
@@ -482,7 +482,7 @@ typedef struct acr_gen1_shot_end {
  * full record. Big (#0): 15 ticks to 1,262; medium (#5): 10 ticks to 575.
  * Missiles of flight kinds 2-7 end in #5 (kind 5, WM-AT: #18, 20 ticks to
  * about 3,700) with attack / 8 and impact / 4 (MoA 0x800896A0). */
-#define ACR_GEN1_MAX_BLASTS 16
+#define ACR_GEN1_MAX_BLASTS 48   /* 16 before 2026-12-12 */
 typedef struct acr_gen1_blast {
     uint8_t  active, owner, life, energy, impact;
     uint8_t  smoke, burn;                      /* from the shot's weapon: units hit smoke / burn */
@@ -491,7 +491,7 @@ typedef struct acr_gen1_blast {
     int32_t  x, y, z;                          /* 1/64 world units */
     int32_t  scale, growth, change, prev, falloff;
     uint8_t  fmask;                            /* fighters already hit */
-    uint64_t umask;                            /* units already hit */
+    uint64_t umask[2];                         /* units already hit (bit u; ACR_GEN1_MAX_UNITS <= 128) */
 } acr_gen1_blast;
 
 /* ---- Modern controls (the SP-MODERN option) ----
@@ -573,8 +573,11 @@ typedef struct acr_gen1_modern_tuning {
  * - Body: chunk 12 entry +0 (half width, either side) and +2 (height).
  * - MT brain (map 6 code 0x800A3A9C / 0x800A38B4 / 0x800A3430): see
  *   acr_gen1_battle.c, "Units". */
-#define ACR_GEN1_MAX_UNITS 64
+#define ACR_GEN1_MAX_UNITS 96   /* 64 before 2026-12-12 (missions with up to 30 AC units) */
 #define ACR_GEN1_UNIT(u)   (ACR_GEN1_MAX_FIGHTERS + (u))
+/* Targets are kept in int8_t (fighter or unit number) and blasts mark units
+ * hit in 128 bits: the fighters and units together must stay under 128. */
+typedef char acr_gen1_targets_fit[(ACR_GEN1_MAX_FIGHTERS + ACR_GEN1_MAX_UNITS <= 127) ? 1 : -1];
 enum { ACR_GEN1_BRAIN_NONE, ACR_GEN1_BRAIN_MT, ACR_GEN1_BRAIN_TURRET,
        /* From a mission spec's unit kinds (acr_gen1_unit_set_kind; ACG1PLUS
         * missions/moa/enemy-units.md 4 and 8): */
