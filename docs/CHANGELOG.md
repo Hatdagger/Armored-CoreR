@@ -2,6 +2,23 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-12: Big matches online: the 16-PC link and the match in the game (big matches, step 3b)
+
+**Why.** Owner: "16 for real players" online. Step 3 built the host-run engine; this puts it in the game.
+
+**Now.**
+- New `src/platform/sdl3/net_party.{h,c}`: a UDP link for one host and up to 15 guests (port 7779): lobby,
+  roster, refusals (other data / build, full, started), start, then the host-run packets.
+- `main.c`: `--party-host [port]` / `--party-join ADDR` (with `--party-acs N`, `--teams T`, `--stage N`) open a
+  BIG MATCH lobby; A starts it. Seat k flies fighter k, the AI fills the rest; quiet or departed guests are
+  flown by the AI. Its own HUD lines (team that took the round, players left, desync / host lost).
+- Arrays that held 2 per player now hold 16 where a big match reaches them: `g_options`, `g_net_paint(_on)`,
+  the chase camera's per-view state, and `g_plus_ai` (was `[2]` and read past its end in `--big` fights).
+- docs/BIG-MATCHES.md: "The big match link (step 3b)".
+
+**Way back.** Revert this PR. 1v1 netplay (`net_link`, rollback) is untouched apart from the arrays above
+growing; nothing starts a big match without the new command-line options.
+
 ## 2026-12-12: Host-run netplay for up to 16 players, engine part (big matches, step 3)
 
 **Why.** Owner: "16 for real players" online ("4-5mbps upload is easy, let's do it"). Rollback and lockstep don't
