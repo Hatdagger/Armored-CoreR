@@ -344,6 +344,26 @@ static void test_factions(void) {
     EXPECT(acr_faction_list_order(ACR_FACTION_CHROME, ACR_FACTION_MURAKUMO) == 1);
     EXPECT(acr_faction_list_order(ACR_FACTION_CHROME, ACR_FACTION_NONE) == 2);
     EXPECT(acr_faction_list_order(ACR_FACTION_INDEPENDENT, ACR_FACTION_NEST) == acr_faction_list_order(ACR_FACTION_INDEPENDENT, ACR_FACTION_CHROME));
+    /* the war board (stage 3) */
+    acr_faction_war w;
+    EXPECT(acr_faction_war_parse(&w, "season 2027-01\nstarts 2027-01-01\nends 2027-02-01\njobs 12\nnest_jobs 3\n"
+                                     "side murakumo 80 40 15\nside chrome 120 60 0\nlast 2026-12 chrome\n"));
+    EXPECT(!strcmp(w.season, "2027-01") && w.jobs == 12 && w.nest_jobs == 3 && w.last_winner == ACR_FACTION_CHROME);
+    EXPECT(w.share[ACR_FACTION_MURAKUMO] == 40 && w.bonus[ACR_FACTION_MURAKUMO] == 15 && w.bonus[ACR_FACTION_CHROME] == 0);
+    EXPECT(acr_faction_losing(&w) == ACR_FACTION_MURAKUMO);
+    EXPECT(acr_faction_pay(&w, ACR_FACTION_CHROME, ACR_FACTION_MURAKUMO, 10000) == 11500);    /* the loser pays more */
+    EXPECT(acr_faction_pay(&w, ACR_FACTION_CHROME, ACR_FACTION_CHROME, 10000) == 10000);
+    EXPECT(acr_faction_pay(&w, ACR_FACTION_NEST, ACR_FACTION_NEST, 10000) == 11500);          /* the Nest follows the money */
+    EXPECT(acr_faction_pay(&w, ACR_FACTION_INDEPENDENT, ACR_FACTION_MURAKUMO, 10000) == 14375);
+    EXPECT(acr_faction_pay(NULL, ACR_FACTION_INDEPENDENT, ACR_FACTION_CHROME, 10000) == 12500);   /* offline: no war bonus */
+    EXPECT(acr_faction_cost(ACR_FACTION_INDEPENDENT, 1000) == 1500 && acr_faction_cost(ACR_FACTION_NEST, 1000) == 1000);
+    EXPECT(acr_faction_war_aid(&w, ACR_FACTION_INDEPENDENT, ACR_FACTION_MURAKUMO));
+    EXPECT(!acr_faction_war_aid(&w, ACR_FACTION_INDEPENDENT, ACR_FACTION_CHROME) && !acr_faction_war_aid(&w, ACR_FACTION_NEST, ACR_FACTION_MURAKUMO));
+    EXPECT(acr_faction_list_order_war(&w, ACR_FACTION_INDEPENDENT, ACR_FACTION_MURAKUMO) <
+           acr_faction_list_order_war(&w, ACR_FACTION_INDEPENDENT, ACR_FACTION_CHROME));
+    EXPECT(!acr_faction_war_parse(&w, "error=not found\n") && acr_faction_losing(&w) == ACR_FACTION_NONE);
+    w.share[ACR_FACTION_MURAKUMO] = 1;   /* a big bonus is capped */
+    EXPECT(acr_faction_war_parse(&w, "season preseason\nside murakumo 1 2 90\nside chrome 99 98 0\n") && w.bonus[ACR_FACTION_MURAKUMO] == ACR_FACTION_BONUS_MAX);
     static acr_gen1_mission_list l;
     acr_gen1_missions_build(&l, NULL);
     int sides[ACR_FACTION_COUNT] = { 0 };

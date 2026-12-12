@@ -83,6 +83,9 @@
  *          time_ms=<0 unknown, else 1000..3600000; a clear 10000 or more> ap_pct=<0..100> pilot=<name> -> ok=1
  *          Only missions shipped with the game count (P4, C<n>). At most RESULTS_PER_MISSION_DAY a
  *          player and mission a day, RESULTS_PER_IP_DAY a home; banned players' results are refused.
+ *   GET    /v1/war                        the war board: season <id|preseason> / starts / ends / jobs N /
+ *          nest_jobs N / side <murakumo|chrome> <points> <share %> <pay bonus %> / last <season> <winner>
+ *          (results may carry client=<side> and against=<murakumo|chrome> for it)
  *   GET    /v1/results/<mission>          that mission's standings, "key value" lines:
  *          attempts N / clears N / side <key> <attempts> <clears> (one per side) /
  *          best <time_ms> <side> <pilot> (each player's fastest clear, fastest first, at most 10)
@@ -147,7 +150,9 @@ const LATER_COLUMNS = ['ALTER TABLE builds ADD COLUMN player_hash TEXT', 'ALTER 
   // kind (2026-12-03, AI pilot training): 'arena' = a Community Arena entry (one per player, no share
   // code); 'share' = a build shared since step 4 (code only, never in the arena); NULL = a build shared
   // before it (stays in the arena until its player submits an entry or re-uploads it, or the owner removes it)
-  'ALTER TABLE builds ADD COLUMN kind TEXT'];
+  'ALTER TABLE builds ADD COLUMN kind TEXT',
+  // factions stage 3 (2026-12-12): whose job a result was and whose interests it hurt (the war board)
+  'ALTER TABLE results ADD COLUMN client TEXT', 'ALTER TABLE results ADD COLUMN against TEXT'];
 let schemaReady = false;
 async function ensureSchema(db) {
   if (schemaReady) return;
@@ -778,6 +783,65 @@ async function ownLobby(db, request, id) {
   return 'ok';
 }
 
+/* The war board (factions stage 3, docs/FACTIONS.md). Monthly seasons from
+ * January 2027 (owner); before that a PRESEASON trial from December 2026.
+ * Points this season: a cleared corp job gives its client 10 (20 when an
+ * Independent flew it: WAR AID) and takes 5 from the side it hurt; each
+ * point fades by half every 7 days. Both corps start the season on 100 and
+ * drift a little each day by themselves (the same drift for everyone, from
+ * the season and the day), so the war moves with few players too. The
+ * losing corp pays a bonus on its jobs: 1.5 x how far its share is under
+ * half, at most 40 %. */
+const WAR_FIRST_SEASON = Date.UTC(2027, 0, 1);
+const WAR_PRESEASON = Date.UTC(2026, 11, 1);
+const WAR_HALF_LIFE_MS = 7 * 24 * 3600 * 1000;
+function seasonOf(t) {
+  const d = new Date(t);
+  if (t < WAR_FIRST_SEASON) return { id: 'preseason', start: WAR_PRESEASON, end: WAR_FIRST_SEASON };
+  const start = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1);
+  const end = Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1);
+  return { id: `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`, start, end };
+}
+function drift(seasonId, day) {   // -10..10, the same everywhere
+  let h = 2166136261;
+  for (const c of seasonId + ':' + day) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619) >>> 0; }
+  return (h % 21) - 10;
+}
+async function warPoints(db, season, now) {
+  const pts = { murakumo: 100, chrome: 100 };
+  const days = Math.floor((Math.min(now, season.end) - season.start) / (24 * 3600 * 1000));
+  for (let d = 0; d <= days; d++) { const x = drift(season.id, d); pts.murakumo += x; pts.chrome -= x; }
+  const banned = 'player_hash NOT IN (SELECT player_hash FROM bans WHERE player_hash IS NOT NULL)';
+  const rows = (await db.prepare(`SELECT side, client, against, at FROM results WHERE cleared = 1 AND at >= ? AND at < ?
+    AND (client = 'murakumo' OR client = 'chrome') AND ${banned}`).bind(season.start, Math.min(now, season.end)).all()).results || [];
+  let nest = 0;
+  for (const r of rows) {
+    const w = Math.pow(0.5, (Math.min(now, season.end) - r.at) / WAR_HALF_LIFE_MS);
+    pts[r.client] += (r.side === 'independent' ? 20 : 10) * w;
+    if (r.against === 'murakumo' || r.against === 'chrome') pts[r.against] -= 5 * w;
+    if (r.side === 'nest') nest++;
+  }
+  pts.murakumo = Math.max(1, pts.murakumo); pts.chrome = Math.max(1, pts.chrome);
+  return { pts, nest, jobs: rows.length };
+}
+async function warBoard(db, now) {
+  const season = seasonOf(now);
+  const { pts, nest, jobs } = await warPoints(db, season, now);
+  const sum = pts.murakumo + pts.chrome;
+  const share = { murakumo: Math.round(pts.murakumo * 100 / sum) };
+  share.chrome = 100 - share.murakumo;
+  const bonus = (k) => Math.max(0, Math.min(40, Math.round((50 - share[k]) * 1.5)));
+  const lines = [`season ${season.id}`, `starts ${new Date(season.start).toISOString().slice(0, 10)}`,
+    `ends ${new Date(season.end).toISOString().slice(0, 10)}`, `jobs ${jobs}`, `nest_jobs ${nest}`];
+  for (const k of ['murakumo', 'chrome']) lines.push(`side ${k} ${Math.round(pts[k])} ${share[k]} ${bonus(k)}`);
+  if (season.start >= WAR_FIRST_SEASON + 1) {   // last month's winner (from February 2027)
+    const last = seasonOf(season.start - 1);
+    const lp = (await warPoints(db, last, last.end)).pts;
+    lines.push(`last ${last.id} ${lp.murakumo >= lp.chrome ? 'murakumo' : 'chrome'}`);
+  }
+  return lines.join('\n') + '\n';
+}
+
 /* Mission results (factions stage 2). Sanity checks and limits first: the game
  * can be modified, so nothing here is trusted beyond what it can't hurt. */
 async function handleResults(request, db, p, ip, now) {
@@ -803,10 +867,12 @@ async function handleResults(request, db, p, ip, now) {
     if (a && a.n >= RESULTS_PER_MISSION_DAY) return fail(429, 'enough results today');
     const b = await db.prepare('SELECT COUNT(*) AS n FROM results WHERE ip = ? AND at > ?').bind(ip, day).first();
     if (b && b.n >= RESULTS_PER_IP_DAY) return fail(429, 'enough results today');
+    const client = RESULT_SIDES.includes(f.client) && f.client !== 'independent' ? f.client : null;
+    const against = (f.against === 'murakumo' || f.against === 'chrome') && f.against !== client ? f.against : null;
     let pilot = cleanName(f.pilot) || 'RAVEN';
     if (filterHit('pilot = "' + pilot + '"', parseWords((await getSettings(db)).words))) pilot = 'RAVEN';
-    await db.prepare('INSERT INTO results (mission, player_hash, ip, side, cleared, time_ms, ap_pct, pilot, at) VALUES (?,?,?,?,?,?,?,?,?)')
-      .bind(mission, playerHash, ip, f.side, Number(f.cleared), time, ap, pilot, now).run();
+    await db.prepare('INSERT INTO results (mission, player_hash, ip, side, cleared, time_ms, ap_pct, pilot, at, client, against) VALUES (?,?,?,?,?,?,?,?,?,?,?)')
+      .bind(mission, playerHash, ip, f.side, Number(f.cleared), time, ap, pilot, now, client, against).run();
     return text('ok=1\n');
   }
   if (p.length === 3 && request.method === 'GET') {
@@ -861,6 +927,7 @@ async function handle(request, env) {
 
   // ---- mission results and standings (factions, docs/FACTIONS.md) ----
   if (p[1] === 'results') return handleResults(request, db, p, ip, now);
+  if (p[1] === 'war' && p.length === 2 && request.method === 'GET') return text(await warBoard(db, now));
 
   // ---- lobbies ----
   if (p[1] === 'lobbies') {

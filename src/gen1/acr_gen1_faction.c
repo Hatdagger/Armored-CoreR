@@ -1,6 +1,8 @@
 #include "acr_gen1_faction.h"
 
 #include <ctype.h>
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 static const char *const k_name[ACR_FACTION_COUNT] = { "", "MURAKUMO MILLENNIUM", "CHROME", "RAVEN'S NEST", "INDEPENDENT" };
@@ -61,4 +63,73 @@ int acr_faction_list_order(int side, int client) {
     if (client == side) return 0;
     if (client != ACR_FACTION_NONE) return 1;
     return 2;
+}
+
+/* ---- the war board ---- */
+
+int acr_faction_war_parse(acr_faction_war *w, const char *text) {
+    memset(w, 0, sizeof *w);
+    int got = 0;
+    for (const char *line = text; line && *line; ) {
+        const char *nl = strchr(line, '\n');
+        char l[96];
+        const size_t n = nl ? (size_t)(nl - line) : strlen(line);
+        snprintf(l, sizeof l, "%.*s", (int)(n < sizeof l - 1 ? n : sizeof l - 1), line);
+        char key[16] = "", a[16] = "", b[16] = "", c[16] = "", d[16] = "";
+        const int f = sscanf(l, "%15s %15s %15s %15s %15s", key, a, b, c, d);
+        if (f >= 2 && !strcmp(key, "season")) { snprintf(w->season, sizeof w->season, "%s", a); got = 1; }
+        else if (f >= 2 && !strcmp(key, "starts")) snprintf(w->starts, sizeof w->starts, "%s", a);
+        else if (f >= 2 && !strcmp(key, "ends")) snprintf(w->ends, sizeof w->ends, "%s", a);
+        else if (f >= 2 && !strcmp(key, "jobs")) w->jobs = atoi(a);
+        else if (f >= 2 && !strcmp(key, "nest_jobs")) w->nest_jobs = atoi(a);
+        else if (f >= 5 && !strcmp(key, "side")) {
+            const int s = acr_faction_from_key(a);
+            if (s == ACR_FACTION_MURAKUMO || s == ACR_FACTION_CHROME) {
+                const int bo = atoi(d);
+                w->points[s] = atoi(b);
+                w->share[s] = atoi(c);
+                w->bonus[s] = bo < 0 ? 0 : bo > ACR_FACTION_BONUS_MAX ? ACR_FACTION_BONUS_MAX : bo;
+            }
+        } else if (f >= 3 && !strcmp(key, "last")) {
+            snprintf(w->last_season, sizeof w->last_season, "%s", a);
+            w->last_winner = acr_faction_from_key(b);
+        }
+        line = nl ? nl + 1 : NULL;
+    }
+    w->ok = got && (w->share[ACR_FACTION_MURAKUMO] || w->share[ACR_FACTION_CHROME]);
+    return w->ok;
+}
+
+int acr_faction_losing(const acr_faction_war *w) {
+    if (!w || !w->ok) return ACR_FACTION_NONE;
+    const int m = w->share[ACR_FACTION_MURAKUMO], c = w->share[ACR_FACTION_CHROME];
+    return m < c ? ACR_FACTION_MURAKUMO : c < m ? ACR_FACTION_CHROME : ACR_FACTION_NONE;
+}
+
+int32_t acr_faction_pay(const acr_faction_war *w, int side, int client, int32_t reward) {
+    int bonus = 0;
+    if (w && w->ok) {
+        if (client == ACR_FACTION_MURAKUMO || client == ACR_FACTION_CHROME) bonus = w->bonus[client];
+        else if (client == ACR_FACTION_NEST)
+            bonus = w->bonus[ACR_FACTION_MURAKUMO] > w->bonus[ACR_FACTION_CHROME] ? w->bonus[ACR_FACTION_MURAKUMO] : w->bonus[ACR_FACTION_CHROME];
+    }
+    int64_t r = (int64_t)reward * (100 + bonus) / 100;
+    if (side == ACR_FACTION_INDEPENDENT) r = r * ACR_FACTION_INDEPENDENT_PAY / 100;
+    return (int32_t)(r > 9999999 ? 9999999 : r);
+}
+
+int32_t acr_faction_cost(int side, int32_t cost) {
+    if (side != ACR_FACTION_INDEPENDENT) return cost;
+    const int64_t c = (int64_t)cost * ACR_FACTION_INDEPENDENT_COST / 100;
+    return (int32_t)(c > 9999999 ? 9999999 : c < -9999999 ? -9999999 : c);
+}
+
+int acr_faction_war_aid(const acr_faction_war *w, int side, int client) {
+    return side == ACR_FACTION_INDEPENDENT && client != ACR_FACTION_NONE && client == acr_faction_losing(w);
+}
+
+int acr_faction_list_order_war(const acr_faction_war *w, int side, int client) {
+    if (side != ACR_FACTION_INDEPENDENT) return acr_faction_list_order(side, client);
+    if (acr_faction_war_aid(w, side, client)) return 0;
+    return client == ACR_FACTION_NONE ? 2 : 1;
 }

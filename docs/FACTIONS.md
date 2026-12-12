@@ -21,8 +21,10 @@ decisions: project doc "Factions and the corporate war: plan" (https://claude.ai
 
 1. **Done (this change).** The ALLEGIANCE page, the side in the save, the mission list sorted by side.
 2. **Done.** Relay results and per-mission standings (clear rate, best times, rate per side), with limits and checks.
-3. The war board: monthly seasons, points fading, pay changes, offered missions changing, Nest hire rates,
-   Independent rules.
+3. **Done.** The war board: monthly seasons, points fading, pay changes, Nest hire rates, Independents' pay,
+   costs and WAR AID order.
+3b. Offered missions changing with the war; Independents' hard versions and hunters; Nest betrayals; corp escorts.
+   These need mission content (variants per side) and are next.
 4. Faction parts and RAID missions; the per-side arenas; defection missions and debt.
 5. Mission builder fields, admin tools, the player guide.
 
@@ -60,6 +62,21 @@ decisions: project doc "Factions and the corporate war: plan" (https://claude.ai
   pilot's side. All-time for now; the monthly seasons come with the war board (stage 3).
 - Admin tools for results (zero a player) are in stage 5; banning a player on the admin page already hides their
   results.
+
+## Stage 3: the war board
+
+- **Relay** `GET /v1/war`: monthly seasons (season 1 = January 2027); until then a PRESEASON trial counting from
+  1 December 2026. A cleared Murakumo or Chrome job gives its client 10 points (20 when an Independent flew it:
+  WAR AID) and takes 5 from the side it hurt (`against`, by default the other corp). Points fade by half every
+  7 days. Both corps start each season on 100 and drift up to 10 points a day by themselves (the same for
+  everyone), so the line moves with few players. The corp behind pays a bonus on its jobs: 1.5 x how far its
+  share is under 50%, at most 40%.
+- **Pay** (`acr_faction_pay`): the client's bonus; a Nest job pays the bigger corp bonus (the Nest follows the
+  money); Independents get +25% on every job and pay +50% for repairs and ammunition (`acr_faction_cost`). Shown in
+  the list, the briefing and the report. Offline: no bonus.
+- **Independents' list**: the losing corp's jobs first, marked WAR AID in the status column.
+- **WAR BOARD** (X on the MISSIONS folders): the season, the two corps as one bar pulled each way, points, the pay
+  bonus, Nest jobs, last season's winner, and what it means for your side.
 
 ### Test aids
 
