@@ -31,7 +31,7 @@ typedef struct acr_gen1_match_rules {
      * the same pilots and rollback replays them. ai_half: the arena
      * half-width the pilots steer by (0 = arena_half). ai_seed: their random
      * numbers (both machines must use the same). */
-    uint8_t  ai_mask;
+    uint16_t ai_mask;        /* uint8_t before 2026-12-12 (16 fighters) */
     int32_t  ai_half;
     uint32_t ai_seed;
     acr_gen1_ai_profile ai[ACR_GEN1_MAX_FIGHTERS];

@@ -114,6 +114,7 @@ static int g_net_delay = 1;               /* input delay in steps (host decides)
 static int g_net_lag, g_net_jitter, g_net_loss;   /* testing: fake bad connection */
 static int g_test_boundary;               /* AC TEST: F8's test boundary in place of the stage's own boxes */
 static int g_net_stage = -1;              /* host: --stage N (-1: ACR_STAGE or Green Silo) */
+static int g_big, g_big_teams;            /* testing: --big N [--teams T]: N ACs (3-16) on T teams, all AI but you (2026-12-12) */
 static int g_net_coop;                    /* host: --coop N, co-op against N AI ACs (0 = VS) */
 static int g_net_online;                  /* --host-online / --join-brief: over the internet with briefing codes */
 static const char *g_net_brief;           /* --join-brief "TEXT": player 1's briefing */
@@ -397,14 +398,19 @@ static void add_ac(vec3 p, float yaw, float crouch, int enemy) {
 /* Each player's model, reloaded when their build changes. Player 2 gets
  * its own colours (made-up numbers, 0..63 per channel) so the two differ. */
 static demo_model g_model[ACR_GEN1_MAX_FIGHTERS];
-static int g_model_parts[ACR_GEN1_MAX_FIGHTERS][SLOT_COUNT], g_model_set[ACR_GEN1_MAX_FIGHTERS] = { -1, -1, -1, -1 };
+static int g_model_parts[ACR_GEN1_MAX_FIGHTERS][SLOT_COUNT], g_model_set[ACR_GEN1_MAX_FIGHTERS];   /* -1 each: fighters_arrays_init */
 static const uint8_t k_colours_p2[4][3] = { { 46, 12, 10 }, { 18, 18, 20 }, { 52, 44, 16 }, { 10, 10, 12 } };
 /* Co-op's computer ACs (fighters 2 and 3): dark grey and red, made-up too. */
 static const uint8_t k_colours_ai[4][3] = { { 22, 22, 24 }, { 40, 8, 8 }, { 34, 34, 36 }, { 8, 8, 10 } };
 
 /* Aiming (acr_aim.h): each player's aim table and angles, set from the
  * battle before drawing, and the eased joints. */
-static int g_aim_table[ACR_GEN1_MAX_FIGHTERS] = { -1, -1, -1, -1 };
+static int g_aim_table[ACR_GEN1_MAX_FIGHTERS];   /* -1 each: fighters_arrays_init */
+/* The per-fighter tables that start at -1 (they had { -1, -1, -1, -1 } with
+ * four fighters; 16 since 2026-12-12). Called once at the start of main. */
+static void fighters_arrays_init(void) {
+    for (int k = 0; k < ACR_GEN1_MAX_FIGHTERS; ++k) g_model_set[k] = g_aim_table[k] = -1;
+}
 /* Where each AC's current weapon fires from, as drawn (see draw_aimed). */
 static unsigned g_muzzle_parts[ACR_GEN1_MAX_FIGHTERS];
 static struct { int ok; float p[3]; } g_muzzle[ACR_GEN1_MAX_FIGHTERS];
@@ -1487,6 +1493,14 @@ static int parse_args(int argc, char **argv, const char **dir, int parts[SLOT_CO
         if (!strcmp(argv[i], "--readback") && i + 1 < argc) { g_net_readback = argv[++i]; continue; }
         if (!strcmp(argv[i], "--net-delay") && i + 1 < argc) { g_net_delay = atoi(argv[++i]); continue; }
         if (!strcmp(argv[i], "--coop") && i + 1 < argc) { g_net_coop = atoi(argv[++i]); continue; }
+        if (!strcmp(argv[i], "--big") && i + 1 < argc) {   /* testing: a big fight straight away */
+            const int n_ = atoi(argv[++i]);   /* (SDL_clamp reads its argument more than once) */
+            g_big = SDL_clamp(n_, 3, ACR_GEN1_MAX_FIGHTERS);
+            g_direct_test = 1;
+            if (!g_ai_mode) g_ai_mode = 1;
+            continue;
+        }
+        if (!strcmp(argv[i], "--teams") && i + 1 < argc) { const int t_ = atoi(argv[++i]); g_big_teams = SDL_clamp(t_, 2, ACR_GEN1_MAX_TEAMS); continue; }
         if (!strcmp(argv[i], "--rogue-coop")) { g_net_coop = NET_MODE_ROGUE; continue; }   /* host Rogue Arena co-op */
         if (!strcmp(argv[i], "--net-lag") && i + 1 < argc) { g_net_lag = atoi(argv[++i]); continue; }
         if (!strcmp(argv[i], "--net-jitter") && i + 1 < argc) { g_net_jitter = atoi(argv[++i]); continue; }
@@ -1921,6 +1935,32 @@ static void coop_spawn(acr_gen1_battle *b) {
             acr_gen1_ac_spawn(&f->ac, f->def, (x + dx) * 64, (z + dz) * 64, yaw);
             f->ac.y = f->ac.py = f->ac.sy = y * 64;
         }
+    }
+}
+/* A big fight (--big): fighter k on team k % teams (free-for-all when
+ * teams = N), all on a ring round the middle of the stage (between its two
+ * starts) or of the open floor, facing in; teammates next to each other. */
+static void big_spawn(acr_gen1_battle *b) {
+    const int n = acr_gen1_battle_fighters(b);
+    const int teams = g_big_teams ? g_big_teams : 2;
+    int32_t cx = 0, cy = 0, cz = 0, r = 3000;
+    if (g_stage_on) {
+        const int32_t *a = g_stage.start[0], *c = g_stage.start[1];
+        cx = (a[0] + c[0]) / 2; cy = a[1]; cz = (a[2] + c[2]) / 2;
+        const int64_t dx = a[0] - c[0], dz = a[2] - c[2];
+        int64_t d = 0;
+        while (d * d < dx * dx + dz * dz) d += 64;
+        r = (int32_t)(d / 2 > 1500 ? d / 2 : 1500);
+    }
+    for (int i = 0; i < n; ++i) {
+        b->f[i].team = (uint8_t)(i % teams);
+        /* teammates side by side: order the ring by team, then member */
+        const int slot = (i % teams) * ((n + teams - 1) / teams) + i / teams;
+        const uint16_t ang = (uint16_t)(slot * 4096 / n);
+        const int32_t x = cx - (int32_t)((int64_t)r * acr_gen1_sin(ang) / 4096);
+        const int32_t z = cz - (int32_t)((int64_t)r * acr_gen1_cos(ang) / 4096);
+        acr_gen1_ac_spawn(&b->f[i].ac, b->f[i].def, x * 64, z * 64, ang);
+        b->f[i].ac.y = b->f[i].ac.py = b->f[i].ac.sy = cy * 64;
     }
 }
 static acr_gen1_catalog g_catalog;
@@ -3016,6 +3056,7 @@ static net_link *net_open(const char *dir, const char *join, int online, int sta
 }
 
 int main(int argc, char **argv) {
+    fighters_arrays_init();
     void *block = malloc(ACR_POOLS_TOTAL_BYTES);
     acr_pools pools;
     if (!block || !acr_pools_init(&pools, block, ACR_POOLS_TOTAL_BYTES)) return 1;
@@ -3119,7 +3160,7 @@ int main(int argc, char **argv) {
     /* A disc given on the command line (or dropped on the program) is
      * imported next to the program first. */
     static demo_ac ac_data[ACR_GEN1_MAX_FIGHTERS];   /* each AC's build; large, so off the stack */
-    static int parts_ai[2][SLOT_COUNT];             /* co-op: the computer ACs' builds (fighters 2, 3) */
+    static int parts_ai[ACR_GEN1_MAX_FIGHTERS - 2][SLOT_COUNT];   /* the computer ACs' builds (fighters 2 and up; 2, 3 until 2026-12-12) */
     int parts2[SLOT_COUNT];
     char err[1024] = "";
     if (is_disc(dir)) {
@@ -3530,7 +3571,8 @@ int main(int argc, char **argv) {
     /* Player 2 starts with the same build; each player can change theirs. */
     memcpy(parts2, parts, sizeof parts2);
     demo_load(dir, parts2, &ac_data[1], err, sizeof err);
-    int *const pp[ACR_GEN1_MAX_FIGHTERS] = { parts, parts2, parts_ai[0], parts_ai[1] };
+    int *pp[ACR_GEN1_MAX_FIGHTERS] = { parts, parts2 };
+    for (int k = 2; k < ACR_GEN1_MAX_FIGHTERS; ++k) pp[k] = parts_ai[k - 2];
     acr_gen1_ac_def *def = &ac_data[0].def;
     acr_gen1_ac_def *def2 = &ac_data[1].def;
 
@@ -3597,7 +3639,8 @@ int main(int argc, char **argv) {
         battle.gim.stage = 0;   /* the map's moving parts read afresh, all shut (a retry kept the last fight's) */ \
         for (int i_ = 0; i_ < acr_gen1_battle_fighters(&battle); ++i_) SETUP_FIGHTER(i_); \
         battle.targeted = 0;                                                              \
-        if (battle.count > 2) coop_spawn(&battle);                                        \
+        if (g_big) big_spawn(&battle);                                                    \
+        else if (battle.count > 2) coop_spawn(&battle);                                   \
         else if (g_stage_on) { stage_spawn(P, def, 0); stage_spawn(T, def2, 1); }         \
         else {                                                                            \
             acr_gen1_ac_spawn(P, def, 0, -2500 * 64, 0);                                  \
@@ -3676,7 +3719,7 @@ int main(int argc, char **argv) {
         round_ms = g_round_start_ms; round_over = 0; round_result = 0; ko_ms = 0;        \
         live_ms = g_intro_arm ? -ACR_GEN1_INTRO_MS : 0;   /* the intro (fight_intro.h) */   \
         g_intro_arm = 0;                                                                  \
-        for (int i_ = 0; i_ < 2; ++i_) {                                                  \
+        for (int i_ = 0; i_ < (g_big ? acr_gen1_battle_fighters(&battle) : 2); ++i_) {    \
             const acr_gen1_ai_profile p_ = ai_profile(g_ai_mode);                         \
             acr_gen1_ai_init(&g_ai[i_], &p_, 0x1234u + (uint32_t)i_ * 977u + (uint32_t)(++g_ai_round) * 7919u); \
         }                                                                                 \
@@ -3741,6 +3784,14 @@ int main(int argc, char **argv) {
         g_intro_mode = "AC TEST";
         intro_name(0, g_hangar.ac_name, g_hangar.pilot_name);
         intro_name(1, "TEST TARGET", "");
+    }
+    if (g_big) {   /* testing: --big N, every AC the same build as yours */
+        battle.count = (uint8_t)g_big;
+        for (int k = 2; k < g_big; ++k) {
+            memcpy(parts_ai[k - 2], parts, sizeof parts_ai[k - 2]);
+            demo_load(dir, parts_ai[k - 2], &ac_data[k], err, sizeof err);
+        }
+        SDL_Log("big fight: %d ACs on %d teams", g_big, g_big_teams ? g_big_teams : 2);
     }
     SETUP_FIGHTERS();
     /* Netplay: the match as set up is every round's start; the rollback
@@ -5165,7 +5216,7 @@ int main(int argc, char **argv) {
                 g_intro_arm = !rank_start_ && !g_rank && intro_wanted();
                 g_intro_mode = "ARENA MATCH";
                 intro_clear_names();
-                for (int k_ = 0; k_ < ACR_GEN1_MAX_FIGHTERS; ++k_) intro_name_pair(k_, af->name[k_]);
+                for (int k_ = 0; k_ < 4; ++k_) intro_name_pair(k_, af->name[k_]);   /* rogue_fight holds 4 */
                 if (rank_start_) {   /* rankings: the models now, and every muzzle from the standing model (as online) */
                     refresh_model(0, dir, parts, ac_data[0].model);
                     refresh_model(1, dir, parts2, ac_data[1].model);
@@ -5532,7 +5583,8 @@ int main(int argc, char **argv) {
                         demo_load(dir, parts_ai[k], &ac_data[2 + k], err, sizeof err);
                         g_plus_ai[k] = rf->plus[2 + k];
                     }
-                    for (int k = 0; k < ACR_GEN1_MAX_FIGHTERS; ++k) {
+                    for (int k = 0; k < ACR_GEN1_MAX_FIGHTERS; ++k) g_paint_on[k] = 0;
+                    for (int k = 0; k < 4; ++k) {   /* rogue_fight holds 4 */
                         g_paint_on[k] = k < (rf->fighters == 4 ? 4 : 2);
                         memcpy(g_paint[k], rf->colours[k], sizeof g_paint[k]);
                     }
@@ -5577,7 +5629,7 @@ int main(int argc, char **argv) {
                     rules.ai_half = g_stage_on ? g_stage.half : ARENA;
                     rules.ai_seed = rf->net_seed;
                     for (int k = 2; k < battle.count; ++k) {
-                        rules.ai_mask |= (uint8_t)(1u << k);
+                        rules.ai_mask |= (uint16_t)(1u << k);
                         rules.ai[k] = rf->pair_ai[k - 2];
                     }
                     acr_rb_init(&net_rb, rf->net_local, rf->net_delay, &net_start, &rules);
@@ -6436,7 +6488,7 @@ int main(int argc, char **argv) {
                 }
                 for (int k_ = 2; k_ < battle.count; ++k_) {
                     if (solo_ && k_ == 2) continue;
-                    rules.ai_mask |= (uint8_t)(1u << k_);
+                    rules.ai_mask |= (uint16_t)(1u << k_);
                     rules.ai[k_] = ai_profile(arena_ ? AI_ROGUE : ACR_GEN1_AI_BALANCED);
                 }
                 acr_rb_init(&net_rb, me_, net_info.delay, &net_start, &rules);
@@ -6772,7 +6824,7 @@ int main(int argc, char **argv) {
                             rules.ai_half = g_stage_on ? g_stage.half : ARENA;
                             rules.ai_seed = net_info.seed;
                             for (int k = 2; k < battle.count; ++k) {
-                                rules.ai_mask |= (uint8_t)(1u << k);
+                                rules.ai_mask |= (uint16_t)(1u << k);
                                 acr_gen1_ai_preset(&rules.ai[k], net_info.ai_preset);
                             }
                         }
@@ -7222,7 +7274,7 @@ int main(int argc, char **argv) {
                 g_in[k] = in2[k];
             }
             /* Rogue Arena co-op on this PC: the pair flies itself. */
-            for (int k = 2; (g_rogue_fight == 4 || g_split_coop || (g_rogue_fight == 3 && missions_squad())) && live_ms >= 0 &&
+            for (int k = 2; (g_rogue_fight == 4 || g_split_coop || g_big || (g_rogue_fight == 3 && missions_squad())) && live_ms >= 0 &&
                             k < acr_gen1_battle_fighters(&battle); ++k) {
                 acr_gen1_ai_step(&g_ai[k], &battle, k, g_stage_on ? g_stage.half : ARENA, &in2[k], &act[k]);
                 g_in[k] = in2[k];

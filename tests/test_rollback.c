@@ -3,6 +3,7 @@
  * match in step with each other and with a plain run of the same controls. */
 #include <stdio.h>
 #include <string.h>
+#include <time.h>
 
 #include "acr_gen1_match.h"
 #include "acr_rollback.h"
@@ -289,6 +290,87 @@ int main(void) {
     start.count = 3;
     play("co-op vs 1 AI, 40 ms 2%", 3000, 1, &home_c, 0);
     play("co-op, different data", 1500, 1, &home_c, 1);
+
+    /* Big matches (2026-12-12): 16 ACs, eight teams of two, every one an
+     * AI pilot, in a ring facing the middle. The match runs to a result
+     * (the last team standing, or the most AP at time up), the same twice
+     * over, and every AC moves. */
+    {
+        setup();
+        start.count = ACR_GEN1_MAX_FIGHTERS;
+        for (int i = 0; i < ACR_GEN1_MAX_FIGHTERS; ++i) {
+            const uint16_t yaw = (uint16_t)(i * 4096 / ACR_GEN1_MAX_FIGHTERS);
+            const int32_t r = 6000;
+            /* on the ring at angle yaw, facing in (the battle's sin / cos, 4096 a turn) */
+            acr_gen1_ac_spawn(&start.f[i].ac, &def, -(int32_t)((int64_t)r * acr_gen1_sin(yaw) / 4096) * 64,
+                              -(int32_t)((int64_t)r * acr_gen1_cos(yaw) / 4096) * 64, yaw);
+            start.f[i].team = (uint8_t)(i / 2);
+        }
+        acr_gen1_match_rules big = rules;
+        big.round_ms = 120000;
+        big.next_round_ms = 0;
+        big.ai_mask = (uint16_t)((1u << ACR_GEN1_MAX_FIGHTERS) - 1);
+        big.ai_seed = 7;
+        for (int i = 0; i < ACR_GEN1_MAX_FIGHTERS; ++i) acr_gen1_ai_preset(&big.ai[i], i & 1 ? ACR_GEN1_AI_AGGRESSOR : ACR_GEN1_AI_BALANCED);
+        EXPECT(acr_gen1_battle_teams(&start) == 8);
+        static acr_gen1_match m;
+        uint32_t h[2] = { 0, 0 };
+        int steps = 0;
+        int32_t x0[ACR_GEN1_MAX_FIGHTERS];
+        int moved = 0;
+        const clock_t t0 = clock();
+        for (int run = 0; run < 2; ++run) {
+            acr_gen1_match_init(&m, &start, &big);
+            for (int i = 0; i < ACR_GEN1_MAX_FIGHTERS; ++i) x0[i] = m.b.f[i].ac.x;
+            const acr_gen1_input in[ACR_GEN1_MAX_FIGHTERS] = { { 0 } };
+            const acr_gen1_actions act[ACR_GEN1_MAX_FIGHTERS] = { { 0 } };
+            int f = 0;
+            for (; f < 60 * 140 && !m.round_over; ++f) {
+                acr_gen1_match_step(&m, &start, &big, in, act);
+                if (f == 600) for (int i = 0; i < ACR_GEN1_MAX_FIGHTERS; ++i) moved += m.b.f[i].ac.x != x0[i];
+            }
+            h[run] = acr_gen1_match_hash(&m);
+            steps += f;
+        }
+        const double ms = (double)(clock() - t0) * 1000.0 / CLOCKS_PER_SEC / steps;
+        const int w = acr_gen1_battle_winner(&m.b, m.time_up);
+        int down = 0, hurt = 0;
+        for (int i = 0; i < ACR_GEN1_MAX_FIGHTERS; ++i) { down += m.b.f[i].ap <= 0; hurt += m.b.f[i].ap < m.b.f[i].ap_max; }
+        printf("16 ACs, 8 teams: %d steps, %.3f ms a step, winner %d, %d hit, %d down\n", steps / 2, ms, w, hurt, down);
+        EXPECT(h[0] == h[1]);
+        EXPECT(m.round_over && (w == ACR_GEN1_DRAW || (w >= 0 && w < 8)));
+        EXPECT(moved >= ACR_GEN1_MAX_FIGHTERS * 3 / 4 * 2);   /* both runs */
+        EXPECT(hurt >= ACR_GEN1_MAX_FIGHTERS / 2);   /* they fight (the test's weak guns rarely finish one in 2 minutes) */
+        /* Seen from team 0, as acr_gen1_battle_result reports it. */
+        EXPECT(m.result == (w == 0 ? 1 : w == ACR_GEN1_DRAW ? 3 : 2));
+    }
+    /* Two teams read as before: team 1 all down is 1, team 0 all down 2. */
+    {
+        setup();
+        start.count = 4;
+        for (int i = 0; i < 4; ++i) start.f[i].team = (uint8_t)(i >= 2);
+        static acr_gen1_battle b;
+        b = start;
+        b.f[2].ap = b.f[3].ap = 0;
+        EXPECT(acr_gen1_battle_result(&b, 0) == 1 && acr_gen1_battle_winner(&b, 0) == 0);
+        b = start;
+        b.f[0].ap = b.f[1].ap = 0;
+        EXPECT(acr_gen1_battle_result(&b, 0) == 2 && acr_gen1_battle_winner(&b, 0) == 1);
+        b = start;
+        for (int i = 0; i < 4; ++i) b.f[i].ap = 0;
+        EXPECT(acr_gen1_battle_result(&b, 0) == 3);
+        b = start;
+        EXPECT(acr_gen1_battle_result(&b, 0) == 0 && acr_gen1_battle_result(&b, 1) == 3);   /* equal AP at time up */
+        b.f[3].ap = 100;
+        EXPECT(acr_gen1_battle_result(&b, 1) == 1);
+        /* Free-for-all with three left of four: still fighting; one left wins. */
+        for (int i = 0; i < 4; ++i) start.f[i].team = (uint8_t)i;
+        b = start;
+        b.f[1].ap = 0;
+        EXPECT(acr_gen1_battle_winner(&b, 0) == ACR_GEN1_FIGHTING);
+        b.f[0].ap = b.f[3].ap = 0;
+        EXPECT(acr_gen1_battle_winner(&b, 0) == 2 && acr_gen1_battle_result(&b, 0) == 2);
+    }
 
     /* Matches over different networks: in step, and the same as a plain run. */
     setup();                                 /* back to 1v1 */

@@ -2,6 +2,25 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-12: The fight engine holds 16 ACs on up to 16 teams (big matches, step 2)
+
+**Why.** Owner: "Increase player count to 16 for real players". The engine first; the online mode for 16 players
+comes next (docs/BIG-MATCHES.md).
+
+**Now.**
+- `ACR_GEN1_MAX_FIGHTERS` 4 -> 16, new `ACR_GEN1_MAX_TEAMS` 16: a fighter's team is `team % 16` (was `& 1`).
+- New `acr_gen1_battle_winner` (any number of teams: last team standing, time up the most AP) and
+  `acr_gen1_battle_teams`; `acr_gen1_battle_result` now reads through it (same answers with two teams; the tests
+  check both).
+- A blast's `fmask` is 16 bits; `acr_gen1_match_rules.ai_mask` is 16 bits.
+- Lockstep stays a 2-4 machine mode (`ACR_LS_PLAYERS` 4, was `ACR_GEN1_MAX_FIGHTERS`). Replays take up to 16 tracks.
+- `main.c`: the per-fighter tables that started at `{ -1, -1, -1, -1 }` are set by `fighters_arrays_init`; the
+  computer ACs' builds are `parts_ai[14]`; the Rogue / Arena fight tables (4 ACs) are read for 4 only.
+- Test aid `--big N [--teams T]`: N ACs of your build on T teams in a ring, the rest AI (docs/BIG-MATCHES.md).
+
+**Way back.** Revert this PR. Nothing a player has saved changes; replays and online matches with 2-4 ACs play as
+before.
+
 ## 2026-12-12: Missions take 30 AC units; C35 Thirty ACs (big battles, step 1)
 
 **Why.** Owner: "Can we get huge matches into our game like 30 players", then "Increase player count to 16 for
