@@ -2311,13 +2311,13 @@ static void blasts_tick(acr_gen1_battle *b) {
             if (!view_of(b, t, &v) || !v.alive) continue;
             const int unit = is_unit(t);
             if (unit && b->unit[t - ACR_GEN1_MAX_FIGHTERS].ghost) continue;   /* aim markers: no body */
-            if (unit ? (bl->umask >> (t - ACR_GEN1_MAX_FIGHTERS)) & 1 : (bl->fmask >> t) & 1) continue;
+            if (unit ? (bl->umask[(t - ACR_GEN1_MAX_FIGHTERS) >> 6] >> ((t - ACR_GEN1_MAX_FIGHTERS) & 63)) & 1 : (bl->fmask >> t) & 1) continue;
             int64_t up = v.up / 64;
             if (!unit) up = ac_height(&b->f[t]) / 2;
             const int64_t dx = v.x / 64 - cx, dy = v.y / 64 - up - cy, dz = v.z / 64 - cz;
             const int64_t d = isqrt64((uint64_t)(dx * dx + dy * dy + dz * dz));
             if (d < r_in || d >= r_out) continue;
-            if (unit) bl->umask |= 1ull << (t - ACR_GEN1_MAX_FIGHTERS);
+            if (unit) bl->umask[(t - ACR_GEN1_MAX_FIGHTERS) >> 6] |= 1ull << ((t - ACR_GEN1_MAX_FIGHTERS) & 63);
             else bl->fmask |= (uint8_t)(1u << t);
             int64_t f = R > 0 ? 4096 - (d / 2) * 4096 / R : 4096;
             if (f < 0) f = 0;

@@ -2,6 +2,27 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-12: Missions take 30 AC units; C35 Thirty ACs (big battles, step 1)
+
+**Why.** Owner: "Can we get huge matches into our game like 30 players", then "Increase player count to 16 for
+real players and 30 for in mission". Step 1 of the plan: big battles in missions, no network change.
+
+**Now.**
+- Placement sets (`allies`, `defend`, `later`, `wave`, `remove`, `wrecked`, the spec's `leave_out` / `allies` /
+  `later`) are 128 bits (`acr_gen1_pset` in `acr_gen1_mspec.h`) instead of one `uint64_t` (placements 0-63).
+- `ACR_GEN1_CUSTOM_ADDS` 14 -> 46 (added units are placements 50-95), `ACR_GEN1_CUSTOM_ACUS` (`ac_unit` lines)
+  10 -> 30, `ACR_GEN1_MAX_UNITS` 64 -> 96, `ACR_GEN1_MAX_SHOTS` 128 -> 384, `ACR_GEN1_MAX_BLASTS` 16 -> 48, a blast's
+  `umask` two words, `BATTLE_HUD_MAX_OTHERS` 72 -> 112, a ship's `rider[]` 96. The mission script buffer
+  (`acr_gen1_custom.c`) 4 KB -> 16 KB. A compile-time check keeps fighters + units under 128 (targets are `int8_t`).
+- New mission key `ally_paint = [12]`: the paint of the `ac_unit` lines named in `allies`.
+- New mission C35 Thirty ACs (`data/missions/acr/c35-thirty-acs.toml`): you and 5 allied AC units against 24 raider
+  AC units in four groups of six, on map 15's desert. Flown with no screen: all 29 join, the raiders come in and
+  fight, the clock runs at about real time in software GL at 640x480.
+- The mission builder takes up to 46 units (its limit is `ACR_GEN1_CUSTOM_ADDS`).
+
+**Way back.** Revert this PR. Mission files written for it (more than 14 added units, placements past 63,
+`ally_paint`) are refused or lose those lines on the old build; every older mission file reads the same.
+
 ## 2026-12-11: Missiles lead their target; the vertical missile comes back down (rules 44)
 
 **Why.** Owner: "WM-L201 keeps crashing into the ground", "missiles with multi lock that shoot forward still have a

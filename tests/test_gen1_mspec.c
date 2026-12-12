@@ -2300,7 +2300,7 @@ int main(void) {
             "win = \"destroy targets\"\ntargets = [5, 6]\nenemy_damage = 50\npages = [\n  \"One\\ntwo\",\n  \"Three\",\n]\n";
         EXPECT(acr_gen1_custom_parse(k_file, sizeof k_file - 1, &c, err, sizeof err));
         EXPECT(!strcmp(c.id, "C9") && c.map == 8 && c.reward == 1000 && c.time_ticks == 10 * 22);
-        EXPECT(c.leave_out == ((uint64_t)1 << 4));            /* 2 is below the enemies' 4: ignored */
+        EXPECT((c.leave_out.w[0] == ((uint64_t)1 << 4) && !c.leave_out.w[1]));            /* 2 is below the enemies' 4: ignored */
         EXPECT(c.win == ACR_GEN1_CUSTOM_WIN_TARGETS && c.targets == 2 && c.target[1] == 6);
         EXPECT(c.pages == 2 && !strcmp(c.page[0], "One\ntwo"));
         /* Files that can't be flown say why. */
@@ -2310,7 +2310,7 @@ int main(void) {
         /* Its spec: map 8's unit kinds, its own two events, Evil Kiss left out. */
         EXPECT(acr_gen1_custom_parse(k_file, sizeof k_file - 1, &c, err, sizeof err));
         EXPECT(acr_gen1_custom_builtin_spec(&c, &spec, err, sizeof err));
-        EXPECT(spec.slot == 8 && spec.full && spec.events == 2 && spec.leave_out == ((uint64_t)1 << 4));
+        EXPECT(spec.slot == 8 && spec.full && spec.events == 2 && (spec.leave_out.w[0] == ((uint64_t)1 << 4) && !spec.leave_out.w[1]));
         EXPECT(acr_gen1_mspec_kind(&spec, 2, NULL) == ACR_GEN1_KIND_TURRET_B);
         EXPECT(!strcmp(spec.name, "Test Raid"));
         EXPECT(spec.foe_damage == 50 && spec.foe_impact == 100);   /* toned down; impact left as the disc's */
@@ -2386,14 +2386,14 @@ int main(void) {
             EXPECT(acr_gen1_custom_get(i, &c));
             EXPECT(acr_gen1_custom_builtin_spec(&c, &spec, err, sizeof err));
         }
-        EXPECT(acr_gen1_custom_find("C1", &c) && c.map == 8 && c.targets == 6 && (c.leave_out >> 4 & 1));
+        EXPECT(acr_gen1_custom_find("C1", &c) && c.map == 8 && c.targets == 6 && acr_gen1_pset_has(&c.leave_out, 4));
         /* Listed by number (C2 before C10), C1..C26 (owner, 2026-12-08: maps 4-7, 13, 15 (C26),
          * Project Phantasma's 50, 51, 54, 62, 65 and the open AC1 maps C13-C25), less C8
          * Trench Run (dropped 2026-12-09: its base's shield door never opens), then C27-C33
          * on Armored-CoreR's own maps 170-176 (2026-12-09, docs/maps/KITBASH.md) and C34
          * Squad Rematch (2026-12-10: AC units). Less C17 Gas Plant and C21 Highway Patrol
          * (owner's play-test, 2026-12-10: dropped). */
-        EXPECT(acr_gen1_custom_count() == 31);
+        EXPECT(acr_gen1_custom_count() == 32);
         EXPECT(acr_gen1_custom_find("C33", &c) && c.map == 176 && c.adds == 11);
         for (int i = 0, n = 0; i < acr_gen1_custom_count(); ++i) {
             char want[16];
@@ -2410,7 +2410,7 @@ int main(void) {
         EXPECT(acr_gen1_custom_parse(k_waves, sizeof k_waves - 1, &c, err, sizeof err));
         EXPECT(c.kill_pay == 1500 && c.waves == 2 && c.drop_intro && c.start_on && c.start_at[2] == 300 && c.start_at[3] == 1024);
         EXPECT(acr_gen1_custom_builtin_spec(&c, &spec, err, sizeof err));
-        EXPECT(spec.ours && (spec.allies >> 9 & 1) && (spec.later >> 6 & 1) && (spec.later >> 7 & 1) && !(spec.later >> 5 & 1));
+        EXPECT(spec.ours && acr_gen1_pset_has(&spec.allies, 9) && acr_gen1_pset_has(&spec.later, 6) && acr_gen1_pset_has(&spec.later, 7) && !acr_gen1_pset_has(&spec.later, 5));
         solo(0, 0);
         add(5, 2, 20000, 0, 20000, 800, 0, 1, 0);
         add(6, 2, -20000, 0, 20000, 800, 0, 1, 0);
@@ -2446,8 +2446,8 @@ int main(void) {
         EXPECT(acr_gen1_battle_fighter_kills(&b, 0) == 0);
         /* C3: the crater broken from the start, two gunships at a time; C5: the redesign. */
         EXPECT(acr_gen1_custom_find("C3", &c) && c.break_secs == 7 && c.keep_secs == 1 && c.waves == 2);
-        EXPECT(acr_gen1_custom_find("C5", &c) && c.kill_pay == 2000 && c.waves == 3 && (c.defend >> 59 & 1) &&
-               (c.allies >> 4 & 1) && c.add_from == 16 && c.add_from2 == 5);
+        EXPECT(acr_gen1_custom_find("C5", &c) && c.kill_pay == 2000 && c.waves == 3 && acr_gen1_pset_has(&c.defend, 59) &&
+               acr_gen1_pset_has(&c.allies, 4) && c.add_from == 16 && c.add_from2 == 5);
         EXPECT(acr_gen1_custom_builtin_spec(&c, &spec, err, sizeof err) && acr_gen1_mspec_kind(&spec, 122, NULL) == ACR_GEN1_KIND_TURRET_SINGLE);
         EXPECT(acr_gen1_custom_find("C4", &c) && c.drop_intro && c.start_on);
         /* Every mission file leaves the layout's late units (reinforcements) to wait
@@ -2456,7 +2456,7 @@ int main(void) {
         /* A Project Phantasma map: no layout, every own placement left out, the
          * enemies borrowed (C11: eight of map 0's security MTs on map 62). */
         EXPECT(acr_gen1_custom_find("C11", &c) && c.map == 62 && !strcmp(c.layout, "none") && c.add_from == 0 && c.adds == 8);
-        EXPECT(acr_gen1_custom_builtin_spec(&c, &spec, err, sizeof err) && spec.leave_out == ~0ull && spec.slot == 62);
+        EXPECT(acr_gen1_custom_builtin_spec(&c, &spec, err, sizeof err) && (spec.leave_out.w[0] == ~0ull && spec.leave_out.w[1] == ~0ull) && spec.slot == 62);
         /* 2026-12-10: capture (C20 Crash Site): the win also needs the player near the spot. */
         EXPECT(acr_gen1_custom_find("C20", &c) && !strcmp(c.name, "Crash Site") && c.capture_on && c.capture[2] == 1800);
         EXPECT(acr_gen1_custom_builtin_spec(&c, &spec, err, sizeof err));
@@ -2470,7 +2470,7 @@ int main(void) {
         EXPECT(acr_gen1_custom_find("C1", &c) && c.enemy_reach == 100);
         /* An AC1 map (C22: map 134's bridges). */
         EXPECT(acr_gen1_custom_find("C22", &c) && c.map == 134 && !strcmp(c.layout, "none"));
-        EXPECT(acr_gen1_custom_builtin_spec(&c, &spec, err, sizeof err) && spec.leave_out == ~0ull && spec.slot == 134);
+        EXPECT(acr_gen1_custom_builtin_spec(&c, &spec, err, sizeof err) && (spec.leave_out.w[0] == ~0ull && spec.leave_out.w[1] == ~0ull) && spec.slot == 134);
         {
             static const char k_ppl[] = "id = \"C6\"\nname = \"Bad\"\nmap = 62\nlayout = \"MOA-02\"\nwin = \"destroy all\"\n";
             EXPECT(!acr_gen1_custom_parse(k_ppl, sizeof k_ppl - 1, &c, err, sizeof err) && strstr(err, "layout"));
@@ -2490,9 +2490,9 @@ int main(void) {
          * card: its build in our slots, each with its own hand and right back
          * weapon, the card's paint, no units of its own. */
         EXPECT(acr_gen1_custom_find("C2", &c) && c.map == 15 && c.win == ACR_GEN1_CUSTOM_WIN_ALL);
-        EXPECT(c.wrecked == 0x7F0ull && c.adds == 0 && c.fence == 14300 && c.squad == 3);
+        EXPECT((c.wrecked.w[0] == 0x7F0ull && !c.wrecked.w[1]) && c.adds == 0 && c.fence == 14300 && c.squad == 3);
         EXPECT(acr_gen1_custom_builtin_spec(&c, &spec, err, sizeof err));
-        EXPECT(spec.wrecked == 0x7F0ull && (spec.leave_out & 0x7F0ull) == 0x7F0ull && spec.fence == 14300);
+        EXPECT((spec.wrecked.w[0] == 0x7F0ull && !spec.wrecked.w[1]) && (spec.leave_out.w[0] & 0x7F0ull) == 0x7F0ull && spec.fence == 14300);
         {
             static acr_gen1_mission_info mi;
             acr_gen1_custom_info(&c, &mi);
@@ -2534,7 +2534,7 @@ int main(void) {
             "add = [4, -2500, 0, -1500, 2048]\nfence = 9000\nwin = \"destroy all\"\n";
         EXPECT(acr_gen1_custom_parse(k_add, sizeof k_add - 1, &c, err, sizeof err));
         EXPECT(c.adds == 1 && c.add[0].record == 4 && c.add[0].x == -2500 && c.add[0].z == -1500 && c.add[0].facing == 2048);
-        EXPECT(c.wrecked == 0x30ull && c.fence == 9000);
+        EXPECT((c.wrecked.w[0] == 0x30ull && !c.wrecked.w[1]) && c.fence == 9000);
         /* AC units (2026-12-10): C34 Squad Rematch is C2's squad as `ac_unit`
          * lines, placements 50-52, one group with three tactics. */
         EXPECT(acr_gen1_custom_find("C34", &c) && c.map == 4 && c.acus == 3 && c.adds == 3 && c.squad == 0);
@@ -2546,6 +2546,28 @@ int main(void) {
             uint8_t p[ACR_GEN1_SLOT_COUNT];
             acr_gen1_custom_acu_parts(&c, 2, p);
             EXPECT(p[ACR_GEN1_SLOT_HEAD] == 3 && p[ACR_GEN1_SLOT_BACK_L] == 41 && p[ACR_GEN1_SLOT_HAND] == 2 && p[ACR_GEN1_SLOT_BACK_R] == 4);
+        }
+        /* Big battles (2026-12-12): C35 Thirty ACs has 29 AC units (you make
+         * 30), placements 50-78; allies 50-54 wear ally_paint. Placements
+         * past 63 work in every list (they were one 64-bit word before). */
+        EXPECT(acr_gen1_custom_find("C35", &c) && c.acus == 29 && c.adds == 29 && c.have_ally_paint && c.ally_paint[2] == 40);
+        EXPECT(acr_gen1_pset_has(&c.allies, 54) && !acr_gen1_pset_has(&c.allies, 55) && c.acu[28].group == 5);
+        EXPECT(acr_gen1_custom_builtin_spec(&c, &spec, err, sizeof err) && acr_gen1_pset_has(&spec.allies, 50));
+        {
+            static char big[8192];
+            int o = snprintf(big, sizeof big, "id = \"C6\"\nname = \"Big\"\nmap = 15\n"
+                             "squad_card = [0, 3, 0, 0, 0, 255, 41, 255, 0, 1, 0, 0, 1]\nwin = \"destroy all\"\n");
+            for (int i = 0; i < ACR_GEN1_CUSTOM_ACUS; ++i)
+                o += snprintf(big + o, sizeof big - (size_t)o, "ac_unit = [\"A%d\", \"P\", 2, 2, %d, 0, 0, 0, \"RUSH\", 2]\n", i, i * 100);
+            o += snprintf(big + o, sizeof big - (size_t)o, "allies = [79]\nlater = [70, 4]\nwave = [65, 66]\ndefend = [79]\ntargets = [77]\n");
+            EXPECT(acr_gen1_custom_parse(big, (size_t)o, &c, err, sizeof err) && c.acus == ACR_GEN1_CUSTOM_ACUS && c.adds == 30);
+            EXPECT(acr_gen1_pset_has(&c.allies, 79) && acr_gen1_pset_has(&c.later, 70) && acr_gen1_pset_has(&c.later, 4));
+            EXPECT(acr_gen1_pset_has(&c.wave[0], 66) && c.targets == 1 && c.target[0] == 77);
+            EXPECT(acr_gen1_custom_builtin_spec(&c, &spec, err, sizeof err) && acr_gen1_pset_has(&spec.later, 65) &&
+                   acr_gen1_pset_has(&spec.allies, 79));
+            /* one more is refused */
+            o += snprintf(big + o, sizeof big - (size_t)o, "ac_unit = [\"X\", \"P\", 2, 2, 0, 0, 0, 0, \"RUSH\", 2]\n");
+            EXPECT(!acr_gen1_custom_parse(big, (size_t)o, &c, err, sizeof err));
         }
         {
             static const char k_tac[] = "id = \"C6\"\nname = \"Bad\"\nmap = 15\nsquad_card = [0, 3, 0, 0, 0, 255, 41, 255, 0, 1, 0, 0, 1]\n"

@@ -152,16 +152,16 @@ int acr_gen1_custom_parse(const char *text, size_t len, acr_gen1_custom *c, char
                         c->time_ticks = (uint32_t)((m * 60 + s) * ACR_GEN1_CUSTOM_TICKS_PER_S);
                 }
                 else if (!strcmp(key, "remove")) {
-                    int v[64];
-                    const int n = read_numbers(&p, le, v, 64);
+                    int v[ACR_GEN1_PLACEMENTS];
+                    const int n = read_numbers(&p, le, v, ACR_GEN1_PLACEMENTS);
                     for (int i = 0; i < n; ++i)
-                        if (v[i] >= 4 && v[i] < 64) c->leave_out |= (uint64_t)1 << v[i];
+                        if (v[i] >= 4) acr_gen1_pset_add(&c->leave_out, v[i]);
                 }
                 else if (!strcmp(key, "wrecked")) {
-                    int v[64];
-                    const int n = read_numbers(&p, le, v, 64);
+                    int v[ACR_GEN1_PLACEMENTS];
+                    const int n = read_numbers(&p, le, v, ACR_GEN1_PLACEMENTS);
                     for (int i = 0; i < n; ++i)
-                        if (v[i] >= 4 && v[i] < 64) c->wrecked |= (uint64_t)1 << v[i];
+                        if (v[i] >= 4) acr_gen1_pset_add(&c->wrecked, v[i]);
                 }
                 else if (!strcmp(key, "ai")) {
                     char v[12] = "";
@@ -236,7 +236,7 @@ int acr_gen1_custom_parse(const char *text, size_t len, acr_gen1_custom *c, char
                     }
                     c->trig[t].n = 0;
                     for (int i = 0; i < nn[1] && c->trig[t].n < 12; ++i)
-                        if (d == ACR_GEN1_TRIG_OPEN ? nums[1][i] >= 0 && nums[1][i] < 4096 : nums[1][i] >= 4 && nums[1][i] < 64)
+                        if (d == ACR_GEN1_TRIG_OPEN ? nums[1][i] >= 0 && nums[1][i] < 4096 : nums[1][i] >= 4 && nums[1][i] < ACR_GEN1_PLACEMENTS)
                             c->trig[t].list[c->trig[t].n++] = (int16_t)nums[1][i];
                     snprintf(c->trig[t].say, sizeof c->trig[t].say, "%s", text);
                     ++c->trigs;
@@ -279,16 +279,16 @@ int acr_gen1_custom_parse(const char *text, size_t len, acr_gen1_custom *c, char
                 }
                 else if (!strcmp(key, "kill_pay")) { const long v = strtol(p, NULL, 10); c->kill_pay = v < 0 ? 0 : v > 100000 ? 100000 : (int32_t)v; }
                 else if (!strcmp(key, "allies") || !strcmp(key, "defend") || !strcmp(key, "later") || !strcmp(key, "wave")) {
-                    int v[64];
-                    const int n = read_numbers(&p, le, v, 64);
-                    uint64_t bits = 0;
+                    int v[ACR_GEN1_PLACEMENTS];
+                    const int n = read_numbers(&p, le, v, ACR_GEN1_PLACEMENTS);
+                    acr_gen1_pset bits = { { 0, 0 } };
                     for (int i = 0; i < n; ++i)
-                        if (v[i] >= 4 && v[i] < 64) bits |= (uint64_t)1 << v[i];
-                    if (key[0] == 'a') c->allies |= bits;
-                    else if (key[0] == 'd') c->defend |= bits;
-                    else if (key[0] == 'l') c->later |= bits;
+                        if (v[i] >= 4) acr_gen1_pset_add(&bits, v[i]);
+                    if (key[0] == 'a') acr_gen1_pset_or(&c->allies, bits);
+                    else if (key[0] == 'd') acr_gen1_pset_or(&c->defend, bits);
+                    else if (key[0] == 'l') acr_gen1_pset_or(&c->later, bits);
                     else {
-                        if (c->waves >= ACR_GEN1_CUSTOM_WAVES || !bits) {
+                        if (c->waves >= ACR_GEN1_CUSTOM_WAVES || !acr_gen1_pset_any(bits)) {
                             say_err(err, err_size, "wave must list placements (at most 4 waves)", c->id);
                             return 0;
                         }
@@ -319,7 +319,7 @@ int acr_gen1_custom_parse(const char *text, size_t len, acr_gen1_custom *c, char
                     c->add[c->adds].ap = v[5] > 0 ? v[5] : 0;
                     ++c->adds;
                 }
-                else if (!strcmp(key, "squad_card") || !strcmp(key, "squad_paint")) {
+                else if (!strcmp(key, "squad_card") || !strcmp(key, "squad_paint") || !strcmp(key, "ally_paint")) {
                     int v[16];
                     const int want = key[6] == 'c' ? 13 : 12;
                     const int n = read_numbers(&p, le, v, 16);
@@ -331,9 +331,12 @@ int acr_gen1_custom_parse(const char *text, size_t len, acr_gen1_custom *c, char
                     for (int i = 0; i < n; ++i) {
                         const int x = v[i] < 0 ? 0 : v[i] > 255 ? 255 : v[i];
                         if (want == 13) c->squad_card[i] = (uint8_t)x;
+                        else if (key[0] == 'a') c->ally_paint[i] = (uint8_t)(x > 63 ? 63 : x);
                         else c->squad_paint[i] = (uint8_t)(x > 63 ? 63 : x);
                     }
-                    if (want == 13) c->have_card = 1; else c->have_paint = 1;
+                    if (want == 13) c->have_card = 1;
+                    else if (key[0] == 'a') c->have_ally_paint = 1;
+                    else c->have_paint = 1;
                 }
                 else if (!strcmp(key, "squad")) {
                     if (c->squad >= ACR_GEN1_MISSION_SQUAD || *p != '[') {
@@ -432,7 +435,7 @@ int acr_gen1_custom_parse(const char *text, size_t len, acr_gen1_custom *c, char
                     int v[ACR_GEN1_CUSTOM_TARGETS];
                     const int n = read_numbers(&p, le, v, ACR_GEN1_CUSTOM_TARGETS);
                     for (int i = 0; i < n; ++i)
-                        if (v[i] >= 4 && v[i] < 64) c->target[c->targets++] = (uint8_t)v[i];
+                        if (v[i] >= 4 && v[i] < ACR_GEN1_PLACEMENTS) c->target[c->targets++] = (uint8_t)v[i];
                 }
                 else if (!strcmp(key, "pages")) {
                     p = skip_space(p + 1, le);
@@ -516,7 +519,7 @@ int acr_gen1_custom_spec(const acr_gen1_custom *c, const char *base, size_t base
      * player gets the controls (a failure at 0, as MoA's clocks), and the
      * win. COM line 153 is the disc's "objective complete" line (box 200),
      * as MoA's wins say it. */
-    static char json[4096];
+    static char json[16384];   /* 4096 before 2026-12-12 (up to 46 added units now) */
     int o = snprintf(json, sizeof json,
                      "{\"format\":\"acg1-mission-spec/1\",\"game\":\"acr\",\"slot\":%d,\"name\":\"%s\","
                      "\"detail\":\"full\",\"player\":{\"start\":{\"placement\":%d}},\"events\":[",
@@ -545,16 +548,16 @@ int acr_gen1_custom_spec(const acr_gen1_custom *c, const char *base, size_t base
         else o += snprintf(json + o, sizeof json - (size_t)o, "{\"ticks_after_control\":44},");
         o += snprintf(json + o, sizeof json - (size_t)o, "{\"field_left_le\":0}]},\"once\":true,\"do\":[{\"spawn\":[");
         int first = 1;
-        for (int n = 4; n < 64; ++n)
-            if ((c->wave[w] >> n) & 1) { o += snprintf(json + o, sizeof json - (size_t)o, "%s%d", first ? "" : ",", n); first = 0; }
+        for (int n = 4; n < ACR_GEN1_PLACEMENTS; ++n)
+            if (acr_gen1_pset_has(&c->wave[w], n)) { o += snprintf(json + o, sizeof json - (size_t)o, "%s%d", first ? "" : ",", n); first = 0; }
         o += snprintf(json + o, sizeof json - (size_t)o, "]}]},");
     }
     /* What you defend: any one of them down fails the mission. */
-    if (c->defend) {
+    if (acr_gen1_pset_any(c->defend)) {
         o += snprintf(json + o, sizeof json - (size_t)o, "{\"id\":\"lost\",\"when\":{\"any\":[");
         int first = 1;
-        for (int n = 4; n < 64; ++n)
-            if ((c->defend >> n) & 1) {
+        for (int n = 4; n < ACR_GEN1_PLACEMENTS; ++n)
+            if (acr_gen1_pset_has(&c->defend, n)) {
                 o += snprintf(json + o, sizeof json - (size_t)o, "%s{\"destroyed\":[%d]}", first ? "" : ",", n);
                 first = 0;
             }
@@ -601,7 +604,7 @@ int acr_gen1_custom_spec(const acr_gen1_custom *c, const char *base, size_t base
             o += snprintf(json + o, sizeof json - (size_t)o, "{\"destroyed\":[");
             int first = 1;
             for (int i = 0; i < 4; ++i)
-                if (v[i] >= 4 && v[i] < 64) { o += snprintf(json + o, sizeof json - (size_t)o, "%s%d", first ? "" : ",", (int)v[i]); first = 0; }
+                if (v[i] >= 4 && v[i] < ACR_GEN1_PLACEMENTS) { o += snprintf(json + o, sizeof json - (size_t)o, "%s%d", first ? "" : ",", (int)v[i]); first = 0; }
             o += snprintf(json + o, sizeof json - (size_t)o, "]}");
             break;
         }
@@ -679,7 +682,9 @@ int acr_gen1_custom_spec(const acr_gen1_custom *c, const char *base, size_t base
             out->unit[out->units++] = u;
         }
     }
-    out->leave_out = none ? ~(uint64_t)0 : c->leave_out | c->wrecked;   /* "none": every own placement out */
+    out->leave_out = c->leave_out;
+    acr_gen1_pset_or(&out->leave_out, c->wrecked);
+    if (none) out->leave_out = acr_gen1_pset_all();   /* "none": every own placement out */
     out->wrecked = c->wrecked;
     out->no_late = 1;   /* the layout's script is dropped: nothing else would make its late units */
     out->foe_damage = c->enemy_damage;
@@ -690,7 +695,7 @@ int acr_gen1_custom_spec(const acr_gen1_custom *c, const char *base, size_t base
     out->ours_ai = !c->disc_ai;
     out->allies = c->allies;
     out->later = c->later;
-    for (int w = 0; w < c->waves; ++w) out->later |= c->wave[w];
+    for (int w = 0; w < c->waves; ++w) acr_gen1_pset_or(&out->later, c->wave[w]);
     snprintf(out->name, sizeof out->name, "%s", c->name);
     free(layout);
     return 1;

@@ -157,7 +157,7 @@ typedef struct acr_gen1_gimmicks {
     int16_t ships;
     acr_gen1_ship ship[ACR_GEN1_MAX_SHIPS];
     uint8_t riders_set;           /* the battle has put its units on the ships */
-    int8_t  rider[64];            /* unit u rides ship rider[u] - 1 (0: none; ACR_GEN1_MAX_UNITS) */
+    int8_t  rider[96];            /* unit u rides ship rider[u] - 1 (0: none; ACR_GEN1_MAX_UNITS, 96 since 2026-12-12) */
 } acr_gen1_gimmicks;
 
 /* What a tick asks of the caller besides moving areas. */

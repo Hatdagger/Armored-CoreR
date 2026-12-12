@@ -501,8 +501,8 @@ static int join_object(demo_units *u, demo_unit_object *o, int map, int motion_m
     const int marker = skind == ACR_GEN1_KIND_AIM_MARKER;
     /* Left out by one of our own missions (acr_gen1_custom.h): not made and
      * not drawn (an object with no unit is otherwise drawn as scenery). */
-    o->left_out = spec && o->record >= 0 && o->record < 64 && ((spec->leave_out >> o->record) & 1);
-    o->wrecked = o->left_out && ((spec->wrecked >> o->record) & 1);
+    o->left_out = spec && acr_gen1_pset_has(&spec->leave_out, o->record);
+    o->wrecked = o->left_out && acr_gen1_pset_has(&spec->wrecked, o->record);
     if (o->left_out) return -1;
     if (!marker && (o->model < 0 || o->ap <= 0)) return -1;
     const demo_unit_model *m = o->model >= 0 ? &u->model[o->model] : NULL;
@@ -887,7 +887,7 @@ static void join_unit_lines(const char *import_dir, acr_gen1_battle *b, const ac
 static demo_model g_acu_model[ACR_GEN1_CUSTOM_ACUS];
 static int g_acu_parts[ACR_GEN1_CUSTOM_ACUS][SLOT_COUNT];
 static uint8_t g_acu_paint[ACR_GEN1_CUSTOM_ACUS][4][3];
-static int g_acu_set[ACR_GEN1_CUSTOM_ACUS] = { -1, -1, -1, -1, -1, -1, -1, -1, -1, -1 };
+static int g_acu_set[ACR_GEN1_CUSTOM_ACUS];   /* the model set + 1 (0: none loaded yet) */
 
 static uint8_t acu_hand_kind(const acr_gen1_weapon *w) {
     if (w->kind == ACR_GEN1_BLADE) return ACR_GEN1_OWPN_NONE;
@@ -920,15 +920,18 @@ static void join_acu_lines(const char *import_dir, acr_gen1_battle *b, const acr
         uint8_t paint[4][3];
         for (int c = 0; c < 4; ++c)
             for (int j = 0; j < 3; ++j) {
-                const int v = g_custom.have_paint ? g_custom.squad_paint[c * 3 + j] : 32;
+                const int ally = g_custom.have_ally_paint &&
+                                 acr_gen1_pset_has(&g_custom.allies, ACR_GEN1_CUSTOM_ADD_FIRST + k);   /* ally_paint */
+                const int v = ally ? g_custom.ally_paint[c * 3 + j]
+                                   : g_custom.have_paint ? g_custom.squad_paint[c * 3 + j] : 32;
                 paint[c][j] = (uint8_t)(v > 63 ? 63 : v);
             }
         const int set = demo_pick_model(import_dir, parts);
-        if (g_acu_set[a] != set || SDL_memcmp(g_acu_parts[a], parts, sizeof parts) ||
+        if (g_acu_set[a] != set + 1 || SDL_memcmp(g_acu_parts[a], parts, sizeof parts) ||
             SDL_memcmp(g_acu_paint[a], paint, sizeof paint)) {
             demo_model_free(&g_acu_model[a]);
             if (set >= 0) demo_model_load(import_dir, set, parts, (const uint8_t (*)[3])paint, &g_acu_model[a]);
-            g_acu_set[a] = set;
+            g_acu_set[a] = set + 1;
             SDL_memcpy(g_acu_parts[a], parts, sizeof parts);
             SDL_memcpy(g_acu_paint[a], paint, sizeof paint);
         }

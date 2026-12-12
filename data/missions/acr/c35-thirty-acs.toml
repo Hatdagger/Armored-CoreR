@@ -1,0 +1,78 @@
+# C35 Thirty ACs: Armored-CoreR's own mission (docs/missions/CUSTOM.md).
+# Owner, 2026-12-12: "Can we get huge matches into our game like 30
+# players" and "30 for in mission". The first big battle: you and five
+# allied AC units against twenty-four enemy AC units in four groups of
+# six, on the open desert of map 15 (Destroy Giant Tank's, the tank's
+# wreck left standing as cover). 30 ACs in one fight.
+#
+# Needs the bigger mission limits of 2026-12-12 (46 added units, 30 AC
+# units, placement numbers past 63; acr_gen1_custom.h).
+
+id        = "C35"
+name      = "Thirty ACs"
+requester = "Murakumo Millennium"
+map       = 15
+reward    = 60000
+time      = "8:00"
+
+layout    = "MOA-15"
+wrecked   = [4, 5, 6, 7, 8, 9, 10]
+start_at  = [0, 0, 9000, 2048]
+
+fence     = 14300
+fog       = [7000, 28000]   # the same desert haze as C2
+dust      = true
+music     = 39
+
+# One build for every AC unit (C2's card), each with its own hand and right
+# back weapon; ally_paint keeps your side in its own colours.
+squad_card  = [0, 3, 0, 0, 0, 255, 41, 255, 0, 1, 0, 0, 1]
+squad_paint = [40, 8, 8, 20, 4, 4, 8, 8, 8, 30, 30, 30]
+ally_paint  = [8, 20, 40, 4, 10, 20, 8, 8, 8, 30, 30, 30]
+
+# ["AC", "PILOT", hand weapon, right back weapon, x, y, z, facing, "TACTIC", group]
+# Placements 50-54: your five allies (group 1).
+# Placements 55-78: the four enemy groups of six (groups 2-5).
+ac_unit = ["Silver Fox", "KESTREL", 2, 2, -1500, 0, 7500, 0, "BALANCED", 1]
+ac_unit = ["Blue Heron", "WREN", 2, 1, 1500, 0, 7500, 0, "BALANCED", 1]
+ac_unit = ["Dusk Owl", "LARK", 2, 4, -3500, 0, 8500, 0, "FLANK", 1]
+ac_unit = ["Sand Hawk", "FINCH", 2, 2, 3500, 0, 8500, 0, "SNIPER", 1]
+ac_unit = ["Iron Gull", "TERN", 2, 1, 0, 0, 9500, 0, "COVER", 1]
+ac_unit = ["Raider A1", "GANG", 2, 2, -8500, 0, -6000, 2048, "RUSH", 2]
+ac_unit = ["Raider A2", "GANG", 2, 1, -7000, 0, -6000, 2048, "BALANCED", 2]
+ac_unit = ["Raider A3", "GANG", 2, 4, -5500, 0, -6000, 2048, "FLANK", 2]
+ac_unit = ["Raider A4", "GANG", 2, 2, -8500, 0, -7500, 2048, "RUSH", 2]
+ac_unit = ["Raider A5", "GANG", 2, 1, -7000, 0, -7500, 2048, "BALANCED", 2]
+ac_unit = ["Raider A6", "GANG", 2, 4, -5500, 0, -7500, 2048, "FLANK", 2]
+ac_unit = ["Raider B1", "GANG", 2, 1, 5500, 0, -6000, 2048, "SNIPER", 3]
+ac_unit = ["Raider B2", "GANG", 2, 4, 7000, 0, -6000, 2048, "COVER", 3]
+ac_unit = ["Raider B3", "GANG", 2, 2, 8500, 0, -6000, 2048, "BALANCED", 3]
+ac_unit = ["Raider B4", "GANG", 2, 1, 5500, 0, -7500, 2048, "SNIPER", 3]
+ac_unit = ["Raider B5", "GANG", 2, 4, 7000, 0, -7500, 2048, "COVER", 3]
+ac_unit = ["Raider B6", "GANG", 2, 2, 8500, 0, -7500, 2048, "BALANCED", 3]
+ac_unit = ["Raider C1", "GANG", 2, 4, -5000, 0, -10000, 2048, "FLANK", 4]
+ac_unit = ["Raider C2", "GANG", 2, 2, -3500, 0, -10000, 2048, "RUSH", 4]
+ac_unit = ["Raider C3", "GANG", 2, 1, -2000, 0, -10000, 2048, "BALANCED", 4]
+ac_unit = ["Raider C4", "GANG", 2, 4, -5000, 0, -11500, 2048, "FLANK", 4]
+ac_unit = ["Raider C5", "GANG", 2, 2, -3500, 0, -11500, 2048, "RUSH", 4]
+ac_unit = ["Raider C6", "GANG", 2, 1, -2000, 0, -11500, 2048, "BALANCED", 4]
+ac_unit = ["Raider D1", "GANG", 2, 2, 2000, 0, -10000, 2048, "BALANCED", 5]
+ac_unit = ["Raider D2", "GANG", 2, 1, 3500, 0, -10000, 2048, "SNIPER", 5]
+ac_unit = ["Raider D3", "GANG", 2, 4, 5000, 0, -10000, 2048, "COVER", 5]
+ac_unit = ["Raider D4", "GANG", 2, 2, 2000, 0, -11500, 2048, "BALANCED", 5]
+ac_unit = ["Raider D5", "GANG", 2, 1, 3500, 0, -11500, 2048, "SNIPER", 5]
+ac_unit = ["Raider D6", "GANG", 2, 4, 5000, 0, -11500, 2048, "COVER", 5]
+
+allies = [50, 51, 52, 53, 54]
+
+# Thirty ACs at once: everyone hits softer, so a fight lasts.
+squad_ap     = 40
+squad_damage = 35
+
+win       = "destroy all"
+
+pages = [
+  "A raider army has gathered in\nthe desert: twenty-four ACs,\nall in stolen machines. We've\nhired five Ravens beside you.",
+  "Destroy @1every raider AC@0. They\ncome in four groups of six.\nStay with your wing: alone,\nyou will be swarmed.",
+  "Theater of operations: \n  Desert\nAllies:\n  AC x5\nEnemy forces:\n  AC x24\nObjective: Destroy all\nTime limit: 8:00",
+]
