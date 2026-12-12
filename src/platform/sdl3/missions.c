@@ -30,7 +30,8 @@
 enum { MS_LIST, MS_BRIEF, MS_ASK, MS_REPORT, MS_FOLDERS, MS_ENDING,
        MS_CODE,    /* MY MISSIONS: typing a share code (docs/missions/SHARING.md) */
        MS_GET,     /* ... and fetching it from the relay */
-       MS_STAND }; /* a mission's online standings (factions, docs/FACTIONS.md) */
+       MS_STAND,   /* a mission's online standings (factions, docs/FACTIONS.md) */
+       MS_WAR };   /* the war board (factions stage 3) */
 
 /* The list's folders, one per game the missions come from (2026-11-29). */
 enum { MF_AC1, MF_PP, MF_MOA, MF_ACR, MF_USER, MF_COUNT };
@@ -123,6 +124,8 @@ void missions_use_player(int who) {
 }
 
 static acr_gen1_mission_record g_record;
+static acr_faction_war g_war;   /* the war board (below, factions stage 3) */
+static void war_fetch(void);
 
 /* After a mission the player goes back to the main menu, not the mission
  * list (owner, 2026-12-08: "completing a mission should take the player back
@@ -184,7 +187,7 @@ static void faction_order(void) {
     int out[ACR_GEN1_MISSIONS_MAX], n = 0;
     for (int o = 0; o < 3; ++o)
         for (int k = 0; k < M.nvis; ++k)
-            if (acr_faction_list_order(side, client_of(M.vis[k])) == o) out[n++] = M.vis[k];
+            if (acr_faction_list_order_war(&g_war, side, client_of(M.vis[k])) == o) out[n++] = M.vis[k];
     SDL_memcpy(M.vis, out, sizeof(int) * (size_t)n);
     M.nvis = n;
 }
@@ -576,6 +579,7 @@ static void as_rolled(int row, acr_gen1_mission_info *out) {
 }
 
 void missions_open(void) {
+    war_fetch();
     roll_variants();
     M.screen = MS_FOLDERS;
     M.cur = M.top = 0;
@@ -713,6 +717,32 @@ void missions_set_kills(int kills) { g_kills = kills < 0 ? 0 : kills; }
 static int g_time_ms;   /* how long the mission took (0 unknown), for its online result */
 void missions_set_time(int ms) { g_time_ms = ms > 0 ? ms : 0; }
 static results_standings g_stand;
+/* The war board (factions stage 3): fetched when MISSIONS opens (at most
+ * every 5 minutes); it sets the pay bonuses and the Independents' WAR AID
+ * order. Offline: no bonuses, the order by side alone. */
+static relay_req *g_war_req;
+static uint64_t g_war_at;
+static int war_side(void) { return g_record.allegiance; }
+static int32_t pay_of(const acr_gen1_mission_info *m) { return acr_faction_pay(&g_war, war_side(), acr_faction_of_client(m->requester), m->reward); }
+static void refresh_folder(int row);
+static void war_fetch(void) {
+    if (g_war_req || (g_war_at && SDL_GetTicks() - g_war_at < 5 * 60 * 1000)) return;
+    g_war_at = SDL_GetTicks();
+    g_war_req = relay_start("GET", "/v1/war", NULL, NULL);
+}
+static void war_poll(void) {
+    if (!g_war_req) return;
+    int status = 0;
+    const char *body = NULL;
+    if (!relay_done(g_war_req, &status, &body)) return;
+    acr_faction_war w;
+    if (status == 200 && body && acr_faction_war_parse(&w, body)) {
+        g_war = w;
+        if (M.screen == MS_LIST) refresh_folder(M.cur);   /* WAR AID may reorder it */
+    }
+    relay_free(g_war_req);
+    g_war_req = NULL;
+}
 int missions_drop_intro(void) { return M.fly.drop_intro; }
 int missions_start_at(int32_t at[4]) {
     if (!M.fly.start_on) return 0;
@@ -788,13 +818,18 @@ int missions_fight_over(int result, int32_t ap_left, int32_t ap_max, int32_t amm
          * on a success as the game's own additions are. */
         const int32_t kill_pay = m->kill_pay > 0 ? m->kill_pay * g_kills : 0;
         if (kill_pay) SDL_Log("missions: %s: %d kill(s) x %d C = %d C special addition", m->id, g_kills, (int)m->kill_pay, (int)kill_pay);
-        if (M.h) acr_gen1_mission_settle(M.h, &M.rep, success, m->reward, (bonus ? m->bonus : 0) + kill_pay, ammo_cost, repair, 0);
+        /* Factions (stage 3): the war's pay bonus, Independents' bigger pay and
+         * bigger bills (docs/FACTIONS.md). */
+        const int side = war_side();
+        if (M.h) acr_gen1_mission_settle(M.h, &M.rep, success, pay_of(m), (bonus ? m->bonus : 0) + kill_pay,
+                                         acr_faction_cost(side, ammo_cost), acr_faction_cost(side, repair), 0);
     }
     g_kills = 0;
     /* The online standings (factions stage 2): missions shipped with the
      * game only (results_add skips the rest), with the pilot's side. */
     if ((m->own || m->custom) && !m->user && g_record.allegiance)
-        results_add(m->id, g_record.allegiance, success, g_time_ms, ap_max > 0 ? (int)((int64_t)SDL_max(ap_left, 0) * 100 / ap_max) : 0,
+        results_add(m->id, g_record.allegiance, acr_faction_of_client(m->requester), acr_faction_against(m->requester, m->against),
+                    success, g_time_ms, ap_max > 0 ? (int)((int64_t)SDL_max(ap_left, 0) * 100 / ap_max) : 0,
                     M.h ? M.h->pilot_name : "");
     g_time_ms = 0;
     /* The Final Mission after Enter Factory is booked on Enter Factory (the
@@ -969,6 +1004,7 @@ static missions_command input(garage_action a) {
     switch (M.screen) {
     case MS_FOLDERS:
         if (a == GA_UP || a == GA_DOWN) { M.fcur = step(M.fcur, MF_COUNT, a); return MC_NONE; }
+        if (a == GA_EXTRA) { g_war_at = 0; war_fetch(); M.screen = MS_WAR; return MC_NONE; }   /* the war board, fresh */
         if (a == GA_CANCEL) return MC_LEAVE;
         if (a == GA_OK) {
             if (!folder_count(M.fcur) && M.fcur != MF_USER) { M.snd = -3; return MC_NONE; }   /* crossed out: nothing (MY MISSIONS opens empty: X gets one by code) */
@@ -1034,6 +1070,9 @@ static missions_command input(garage_action a) {
         return MC_SORTIE;
     case MS_STAND:
         if (a == GA_CANCEL || a == GA_OK || a == GA_EXTRA) M.screen = MS_LIST;
+        return MC_NONE;
+    case MS_WAR:
+        if (a == GA_CANCEL || a == GA_OK || a == GA_EXTRA) M.screen = MS_FOLDERS;
         return MC_NONE;
     case MS_CODE: code_input(a); return MC_NONE;
     case MS_GET:
@@ -1161,7 +1200,7 @@ static void draw_folders(float hud_w) {
         acr_hud_text(x, y, "MISSION FILES GO IN THIS FOLDER:", DIM);
         acr_hud_text(x, y + 16, line, DIM);
     }
-    hints("UP/DOWN: CHOOSE   A: OPEN   B: BACK");
+    hints("UP/DOWN: CHOOSE   A: OPEN   X: WAR BOARD   B: BACK");
 }
 
 static void draw_list(float hud_w) {
@@ -1187,8 +1226,10 @@ static void draw_list(float hud_w) {
         const uint8_t r = m->playable ? (sel ? 255 : 220) : 120, g = m->playable ? (sel ? 220 : 230) : 135,
                       b = m->playable ? (sel ? 120 : 235) : 145;
         acr_hud_text(x, y, line, r, g, b);
-        upper(m->requester[0] ? m->requester : "-", rq, sizeof rq);
-        rq[w >= 700 ? 24 : 16] = 0;
+        /* a side's short name (MURAKUMO, CHROME, NEST): the full name ran into the reward */
+        const int rqf = acr_faction_of_client(m->requester);
+        upper(rqf ? acr_faction_short(rqf) : m->requester[0] ? m->requester : "-", rq, sizeof rq);
+        rq[w >= 700 ? 24 : 13] = 0;
         {   /* the client's side: a colour tag (docs/FACTIONS.md) */
             const int cf = acr_faction_of_client(m->requester);
             if (cf) {
@@ -1199,11 +1240,13 @@ static void draw_list(float hud_w) {
         }
         acr_hud_text(x + 252, y, rq, m->playable ? 220 : 120, m->playable ? 230 : 135, m->playable ? 235 : 145);
         char c[24];
-        num(m->reward, c, sizeof c);
+        num(pay_of(m), c, sizeof c);
         SDL_snprintf(line, sizeof line, "%s C", c);
         text_right(x + w - 136, y, line, m->playable ? 220 : 120, m->playable ? 230 : 135, m->playable ? 235 : 145);
         uint8_t k[3];
         const char *st = status_of(m, k);
+        if (m->playable && acr_faction_war_aid(&g_war, war_side(), acr_faction_of_client(m->requester))
+            && !SDL_strcmp(st, "OPEN")) { static const uint8_t good[3] = { GOOD }; st = "WAR AID"; memcpy(k, good, 3); }
         text_right(x + w, y, st, k[0], k[1], k[2]);
     }
     if (M.nvis > LIST_ROWS) {
@@ -1311,6 +1354,89 @@ static void draw_standings(float hud_w) {
     hints("B: BACK");
 }
 
+/* The war board (factions stage 3, docs/FACTIONS.md): the two corps' share
+ * as one bar pulled each way, the pay bonus, the Nest, last season, and what
+ * it means for your side. 11-unit text, inside 640 x 480. */
+static void draw_war(float hud_w) {
+    header(hud_w, "WAR BOARD");
+    const float x = 40, w = SDL_max(560.0f, SDL_min(hud_w - 80.0f, 760.0f));
+    panel(x - 16, 48, w + 32, 380);
+    char line[128];
+    if (!g_war.ok) {
+        acr_hud_text_size(x, 64, g_war_req ? "ASKING THE RELAY..." : "NO ANSWER FROM THE RELAY.", 11, WHITE, 255);
+        if (!g_war_req) acr_hud_text_size(x, 88, "THE WAR BOARD NEEDS THE INTERNET.", 11, WHITE, 255);
+        hints("B: BACK");
+        return;
+    }
+    const int pre = !SDL_strcmp(g_war.season, "preseason");
+    if (pre) SDL_snprintf(line, sizeof line, "PRE-SEASON TRIAL");
+    else SDL_snprintf(line, sizeof line, "SEASON %s", g_war.season);
+    acr_hud_text_size(x, 60, line, 14, HILITE, 255);
+    if (pre) SDL_snprintf(line, sizeof line, "SEASON 1 STARTS %s.", g_war.ends);
+    else SDL_snprintf(line, sizeof line, "ENDS %s.  JOBS CLEARED: %d", g_war.ends, g_war.jobs);
+    acr_hud_text_size(x, 84, line, 11, WHITE, 255);
+    /* the line between the corps */
+    const int ms = g_war.share[ACR_FACTION_MURAKUMO], cs = g_war.share[ACR_FACTION_CHROME];
+    uint8_t mc[3], cc[3];
+    acr_faction_colour(ACR_FACTION_MURAKUMO, mc);
+    acr_faction_colour(ACR_FACTION_CHROME, cc);
+    const float by = 140, bw = w, mw = bw * (float)ms / 100.0f;
+    SDL_snprintf(line, sizeof line, "MURAKUMO %d%%", ms);   /* white on the grey glass; the bar carries the colours */
+    acr_hud_text_size(x, by - 22, line, 11, HILITE, 255);
+    SDL_snprintf(line, sizeof line, "%d%% CHROME", cs);
+    acr_hud_text_size(x + bw - 11.0f * (float)SDL_strlen(line), by - 22, line, 11, HILITE, 255);
+    acr_hud_rect(x, by, mw, 26, mc[0], mc[1], mc[2], 255, 1);
+    acr_hud_rect(x + mw, by, bw - mw, 26, cc[0], cc[1], cc[2], 255, 1);
+    acr_hud_rect(x + bw * 0.5f - 1, by - 4, 2, 34, 255, 255, 255, 255, 1);   /* the middle */
+    SDL_snprintf(line, sizeof line, "%d POINTS", g_war.points[ACR_FACTION_MURAKUMO]);
+    acr_hud_text(x, by + 34, line, WHITE);
+    SDL_snprintf(line, sizeof line, "%d POINTS", g_war.points[ACR_FACTION_CHROME]);
+    text_right(x + bw, by + 34, line, WHITE);
+    /* pay, the Nest, last season */
+    float y = by + 66;
+    const int lose = acr_faction_losing(&g_war);
+    if (lose && g_war.bonus[lose]) SDL_snprintf(line, sizeof line, "%s IS LOSING: +%d%% PAY ON ITS JOBS.", acr_faction_short(lose), g_war.bonus[lose]);
+    else SDL_snprintf(line, sizeof line, "THE WAR IS EVEN: NO PAY BONUS.");
+    acr_hud_text_size(x, y, line, 11, WHITE, 255);
+    y += 26;
+    const int nb = acr_faction_pay(&g_war, ACR_FACTION_NEST, ACR_FACTION_NEST, 100) - 100;
+    SDL_snprintf(line, sizeof line, "NEST: %d JOBS FOR THE CORPS. NEST JOBS +%d%%.", g_war.nest_jobs, nb);
+    acr_hud_text_size(x, y, line, 11, WHITE, 255);
+    y += 26;
+    if (g_war.last_winner) {
+        SDL_snprintf(line, sizeof line, "LAST SEASON (%s): %s WON.", g_war.last_season, acr_faction_short(g_war.last_winner));
+        acr_hud_text_size(x, y, line, 11, WHITE, 255);
+        y += 26;
+    }
+    /* what it means for you */
+    y += 10;
+    const int side = war_side();
+    uint8_t yc[3];
+    acr_faction_colour(side, yc);
+    acr_hud_rect(x, y + 1, 10, 10, yc[0], yc[1], yc[2], 255, side != 0);
+    SDL_snprintf(line, sizeof line, "YOU: %s", side ? acr_faction_name(side) : "NO SIDE YET");
+    acr_hud_text_size(x + 18, y, line, 11, HILITE, 255);
+    y += 24;
+    const char *a = "", *b = "";
+    char t1[80], t2[80];
+    if (side == ACR_FACTION_MURAKUMO || side == ACR_FACTION_CHROME) {
+        a = lose == side ? "YOUR SIDE IS BEHIND. ITS JOBS PAY MORE." : lose ? "YOUR SIDE IS AHEAD. HOLD THE LINE." : "THE LINE IS EVEN.";
+        b = "EVERY JOB YOU CLEAR PUSHES IT.";
+    } else if (side == ACR_FACTION_NEST) {
+        SDL_snprintf(t1, sizeof t1, "THE BEST PAY IS %s'S RIGHT NOW.", lose ? acr_faction_short(lose) : "EVEN");
+        a = t1;
+        b = "YOUR CLEARS COUNT FOR THE CORP THAT HIRES YOU.";
+    } else if (side == ACR_FACTION_INDEPENDENT) {
+        SDL_snprintf(t1, sizeof t1, "WAR AID: %s'S JOBS COUNT DOUBLE.", lose ? acr_faction_short(lose) : "THE LOSER");
+        SDL_snprintf(t2, sizeof t2, "PAY +%d%%, REPAIRS AND AMMO +%d%%.", ACR_FACTION_INDEPENDENT_PAY - 100, ACR_FACTION_INDEPENDENT_COST - 100);
+        a = t1;
+        b = t2;
+    }
+    acr_hud_text_size(x, y, a, 11, WHITE, 255);
+    acr_hud_text_size(x, y + 20, b, 11, WHITE, 255);
+    hints("B: BACK");
+}
+
 /* Text in lines that fit w (8 px a letter), split at spaces. */
 static void wrapped(float x, float y, float w, const char *t, int tone) {
     static const uint8_t c[3][3] = { { WHITE }, { GOOD }, { BAD } };
@@ -1410,7 +1536,7 @@ static void draw_brief(float hud_w) {
         SDL_snprintf(line, sizeof line, "Requester: %s", m->requester[0] ? m->requester : "-");
         acr_hud_text_size(x, y, line, TEXT_SIZE, WHITE, 255);
         y += TEXT_SIZE * 3.2f;
-        num(m->reward, c, sizeof c);
+        num(pay_of(m), c, sizeof c);
         SDL_snprintf(line, sizeof line, "Reward:    %s C", c);
         acr_hud_text_size(x, y, line, TEXT_SIZE, HILITE, 255);
         y += TEXT_SIZE * 3.2f;
@@ -1530,12 +1656,14 @@ static void draw_ending(float hud_w, int elapsed_ms) {
 }
 
 void missions_draw(float hud_w, int elapsed_ms) {
+    war_poll();
     if (M.screen == MS_ENDING) { draw_ending(hud_w, elapsed_ms); if (M.ending_ms >= ENDING_MIN_MS) hints("A: CONTINUE"); return; }
     switch (M.screen) {
     case MS_FOLDERS: draw_folders(hud_w); partner_pin_draw(hud_w, M.pin, M.pin_on); break;
     case MS_LIST: draw_list(hud_w); partner_pin_draw(hud_w, M.pin, M.pin_on); break;
     case MS_CODE: case MS_GET: code_poll(); draw_code(hud_w); break;
     case MS_STAND: draw_standings(hud_w); break;
+    case MS_WAR: draw_war(hud_w); break;
     case MS_BRIEF: case MS_ASK: draw_brief(hud_w); break;
     case MS_REPORT: draw_report(hud_w, elapsed_ms); break;
     }

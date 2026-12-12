@@ -12,9 +12,10 @@
 /* The save's player id (made here on first use; `changed` then marks the save
  * to be written). Same id as shared builds. */
 void results_bind_player(char *(*id)(void), void (*changed)(void));
-/* A mission ended: id, side (ACR_FACTION_*; NONE sends nothing), cleared,
- * time in ms (0 unknown), AP left in percent, pilot name. */
-void results_add(const char *mission, int side, int cleared, int time_ms, int ap_pct, const char *pilot);
+/* A mission ended: id, side (ACR_FACTION_*; NONE sends nothing), the job's
+ * client and the side it hurt (for the war board), cleared, time in ms (0
+ * unknown), AP left in percent, pilot name. */
+void results_add(const char *mission, int side, int client, int against, int cleared, int time_ms, int ap_pct, const char *pilot);
 /* Sends what is queued; call every frame. */
 void results_poll(void);
 

@@ -410,4 +410,18 @@ const best = st.filter((l) => l.startsWith('best '));
 ok(best.length === 2 && best[0] === 'best 80000 murakumo FAST' && best[1] === 'best 90000 chrome HATDAGGER', 'each player\'s best, fastest first');
 ok((await call('GET', '/v1/results/U-1')).status === 404, 'no standings for player missions');
 
+// ---- the war board (factions stage 3) ----
+r = await call('GET', '/v1/war');
+let war = Object.fromEntries(r.text.trim().split('\n').map((l) => [l.split(' ')[0] + (l.startsWith('side') ? ' ' + l.split(' ')[1] : ''), l.split(' ').slice(1)]));
+ok(r.status === 200 && war.season && war['side murakumo'] && war['side chrome'], 'a war board');
+ok(Number(war['side murakumo'][2]) + Number(war['side chrome'][2]) === 100, 'shares add up');
+const before = Number(war['side chrome'][1]);
+for (let i = 0; i < 4; i++)
+  await call('POST', '/v1/results', { body: res({ player: `c${i}c${i}c${i}c${i}c${i}c${i}c${i}c${i}`, mission: 'C20', client: 'chrome', against: 'murakumo' }), ip: '8.8.8.' + i });
+await call('POST', '/v1/results', { body: res({ player: 'dddddddddddddddd', mission: 'C20', side: 'independent', client: 'chrome', against: 'murakumo' }), ip: '8.8.9.1' });
+war = Object.fromEntries((await call('GET', '/v1/war')).text.trim().split('\n').map((l) => [l.split(' ')[0] + (l.startsWith('side') ? ' ' + l.split(' ')[1] : ''), l.split(' ').slice(1)]));
+ok(Number(war['side chrome'][1]) - before >= 59, 'chrome jobs count, an Independent\'s double');
+ok(Number(war['side chrome'][2]) > 50 && Number(war['side murakumo'][3]) > 0 && war['side chrome'][3] === '0', 'the loser pays a bonus');
+ok((await call('POST', '/v1/results', { body: res({ player: 'eeeeeeeeeeeeeeee', client: 'wednesday' }), ip: '8.8.9.9' })).status === 200, 'an unknown client is just no client');
+
 console.log(`relay: all ${checks} checks pass`);

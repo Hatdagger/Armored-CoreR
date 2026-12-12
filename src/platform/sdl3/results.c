@@ -57,7 +57,7 @@ static int counted(const char *m) {
     return SDL_strlen(m) <= 4;
 }
 
-void results_add(const char *mission, int side, int cleared, int time_ms, int ap_pct, const char *pilot) {
+void results_add(const char *mission, int side, int client, int against, int cleared, int time_ms, int ap_pct, const char *pilot) {
     if (!mission || !counted(mission) || !acr_faction_key(side)[0]) return;
     if (!relay_url()[0]) return;
     char *id = g_id ? g_id() : NULL;
@@ -73,9 +73,9 @@ void results_add(const char *mission, int side, int cleared, int time_ms, int ap
         if (*p != '|' && *p != '\n' && *p != '\r' && *p != '=') name[k++] = *p;
     name[k] = 0;
     if (g_n == QUEUE_MAX) { SDL_memmove(g_queue[0], g_queue[1], sizeof g_queue[0] * (QUEUE_MAX - 1)); --g_n; }
-    SDL_snprintf(g_queue[g_n++], sizeof g_queue[0], "player=%s|mission=%s|side=%s|cleared=%d|time_ms=%d|ap_pct=%d|pilot=%s",
-                 id, mission, acr_faction_key(side), cleared ? 1 : 0, time_ms > 0 ? time_ms : 0,
-                 ap_pct < 0 ? 0 : ap_pct > 100 ? 100 : ap_pct, name);
+    SDL_snprintf(g_queue[g_n++], sizeof g_queue[0], "player=%s|mission=%s|side=%s|client=%s|against=%s|cleared=%d|time_ms=%d|ap_pct=%d|pilot=%s",
+                 id, mission, acr_faction_key(side), acr_faction_key(client), acr_faction_key(against), cleared ? 1 : 0,
+                 time_ms > 0 ? time_ms : 0, ap_pct < 0 ? 0 : ap_pct > 100 ? 100 : ap_pct, name);
     SDL_Log("results: %s %s %s (%d queued)", mission, acr_faction_key(side), cleared ? "cleared" : "failed", g_n);
     save();
     g_wait_until = 0;

@@ -2,6 +2,29 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-12: Factions, stage 3: the war board, pay and Independents' rules
+
+**Why.** Owner: players' results "will have an online standing that will show the current economy between the
+... factions", "Independent will usually be pushed to support the losing factions", war affects pay, monthly
+seasons from the new year, Independents get bigger rewards but higher repair and ammo costs. docs/FACTIONS.md.
+
+**Now.**
+- Relay: `GET /v1/war` (season, both corps' points, share and pay bonus, Nest jobs, last season's winner).
+  Results carry `client` and `against` (new columns, added on first use). Monthly seasons from 2027-01; until
+  then a PRESEASON trial counting from 2026-12-01.
+- Game: `acr_faction_war_parse`, `acr_faction_pay`, `acr_faction_cost`, `acr_faction_war_aid`,
+  `acr_faction_list_order_war` (`acr_gen1_faction.c`, tested in `test_gen1_missions`). MISSIONS fetches the board
+  when it opens (at most every 5 minutes). Rewards in the list, the briefing and the report include the losing
+  corp's bonus (Nest jobs the bigger bonus); Independents get +25% pay and +50% repair and ammo bills.
+  Independents' lists put the losing corp's jobs first, marked WAR AID.
+- MISSIONS folders: X opens the WAR BOARD.
+- The list's requester column shows a side's short name (MURAKUMO, CHROME, NEST): the full name ran into the
+  reward.
+
+**Way back.** Revert this PR. Offline the game already plays without the board (no bonuses); the relay's new
+columns are harmless. Only the numbers: `ACR_FACTION_INDEPENDENT_PAY` / `_COST` in `acr_gen1_faction.h`, the
+points and bonus rules in `warBoard` (relay/worker.js).
+
 ## 2026-12-12: Factions, stage 2: mission results online and a STANDINGS page
 
 **Why.** Owner: "I would also like the missions to have an online ranking of who's succeeding and who's not doing
@@ -17,7 +40,7 @@ so great". docs/FACTIONS.md.
 - MISSIONS: X on a mission opens STANDINGS (clear rate, by side, 10 fastest clears). The list's hint shows
   X: STANDINGS in place of TRIANGLE: READ ANY (Triangle still reads any briefing).
 
-**Way back.** Revert this PR. The relay keeps the `results` table (harmless; `DROP TABLE results` in the D1 console
+**Way back.** `git revert ddddd17` (PR #401). The relay keeps the `results` table (harmless; `DROP TABLE results` in the D1 console
 removes it). Delete `results-queue.txt` from the pref folder to drop unsent results.
 
 ## 2026-12-12: Factions, stage 1: pick a side, missions sorted by side
