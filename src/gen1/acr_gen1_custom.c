@@ -99,6 +99,7 @@ int acr_gen1_custom_parse(const char *text, size_t len, acr_gen1_custom *c, char
                 if (!strcmp(key, "id")) read_string(p, le, c->id, sizeof c->id);
                 else if (!strcmp(key, "name")) read_string(p, le, c->name, sizeof c->name);
                 else if (!strcmp(key, "requester")) read_string(p, le, c->requester, sizeof c->requester);
+                else if (!strcmp(key, "against")) read_string(p, le, c->against, sizeof c->against);
                 else if (!strcmp(key, "layout")) read_string(p, le, c->layout, sizeof c->layout);
                 else if (!strcmp(key, "reward")) c->reward = (int32_t)strtol(p, NULL, 10);
                 else if (!strcmp(key, "map")) c->map = (int16_t)strtol(p, NULL, 10);
@@ -706,6 +707,7 @@ void acr_gen1_custom_info(const acr_gen1_custom *c, acr_gen1_mission_info *m) {
     snprintf(m->id, sizeof m->id, "%s", c->id);
     snprintf(m->name, sizeof m->name, "%s", c->name);
     snprintf(m->requester, sizeof m->requester, "%s", c->requester);
+    snprintf(m->against, sizeof m->against, "%s", c->against);
     m->reward = c->reward;
     m->map = c->map;
     m->offered[0] = m->offered[1] = -1;

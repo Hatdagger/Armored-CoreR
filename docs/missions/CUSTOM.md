@@ -67,6 +67,10 @@ runner and unit behaviours as the disc missions (`RUNNER.md`). Code: `src/gen1/a
 - **The layout's own rules are dropped**: its radio, cutscenes, pickups, doors it unlocks, win and fail. The file's
   `win` and `time` take their place. The engine rules every mission shares stay (start sequence, out of area,
   enemies appearing as you reach their map section, AC destroyed = failed).
+- `requester = "Chrome"` is the client, and since 2026-12-12 also the job's side: a name holding Murakumo, Chrome,
+  Nest or Raven sorts the mission under that side (docs/FACTIONS.md). `against = "Murakumo Millennium"` (optional)
+  names whose interests the job hurts; without it a Murakumo job hurts Chrome and the other way round, and a Nest
+  job hurts nobody. Every built-in mission's client must be one of the three sides (test_gen1_missions checks).
 - `remove = [n, ...]` leaves placements out (enemy placements are numbered from 4). A left-out placement counts as
   destroyed.
 - `enemy_reach = 200` (2026-12-08, C26): how far every enemy picks a target, as a percent of the disc's (100-250,

@@ -6,7 +6,7 @@
 
 id        = "C23"
 name      = "Dune Gang"
-requester = "Murakumo Millennium"
+requester = "Raven's Nest"   # a Nest job (docs/FACTIONS.md, 2026-12-12; was Murakumo Millennium)
 map       = 136
 reward    = 30000
 time      = "8:00"

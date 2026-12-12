@@ -121,6 +121,8 @@ int missions_take_save(void);
 
 /* The record of missions played, as the save file keeps it. */
 acr_gen1_mission_record *missions_record(void);
+/* The record was changed from outside (the allegiance pick): main.c saves it (missions_take_save). */
+void missions_record_changed(void);
 void missions_swap_record(void);
 /* Multiplayer step 4: the partner's open mission offer pinned at the top
  * of the folders and the list ("" or NULL: none). Up from the first row
