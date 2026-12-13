@@ -1,15 +1,15 @@
-# C35 Thirty ACs: Armored-CoreR's own mission (docs/missions/CUSTOM.md).
+# C35 Raider Waves (was Thirty ACs): Armored-CoreR's own mission (docs/missions/CUSTOM.md).
 # Owner, 2026-12-12: "Can we get huge matches into our game like 30
-# players" and "30 for in mission". The first big battle: you and five
-# allied AC units against twenty-four enemy AC units in four groups of
-# six, on the open desert of map 15 (Destroy Giant Tank's, the tank's
-# wreck left standing as cover). 30 ACs in one fight.
+# players" and "30 for in mission": first built as you and five allied AC
+# units against twenty-four enemy AC units at once, on the open desert of
+# map 15 (Destroy Giant Tank's, the tank's wreck left standing as cover).
+# 2026-12-13, after trying it: 16 raiders in 4 waves of 4, 3 allies.
 #
 # Needs the bigger mission limits of 2026-12-12 (46 added units, 30 AC
 # units, placement numbers past 63; acr_gen1_custom.h).
 
 id        = "C35"
-name      = "Thirty ACs"
+name      = "Raider Waves"   # was "Thirty ACs" (30 ACs at once) until 2026-12-13
 requester = "Raven's Nest"   # a Nest job (docs/FACTIONS.md, 2026-12-12; was Murakumo Millennium)
 map       = 15
 reward    = 60000
@@ -34,48 +34,46 @@ squad_paint = [40, 8, 8, 20, 4, 4, 8, 8, 8, 30, 30, 30]
 ally_paint  = [8, 20, 40, 4, 10, 20, 8, 8, 8, 30, 30, 30]
 
 # ["AC", "PILOT", hand weapon, right back weapon, x, y, z, facing, "TACTIC", group]
-# Placements 50-54: your five allies (group 1).
-# Placements 55-78: the four enemy groups of six (groups 2-5).
+# Owner, 2026-12-13: "30 ACs mission is crazy, let's do it in 4 waves of 4
+# and reduce total to 16": sixteen raiders in four waves of four, each wave
+# coming in once the one before is down, from alternating sides. Your wing
+# is cut to three, so your side is four too (at most 8 ACs at once).
+# Placements 50-52: your three allies (group 1).
+# Placements 53-68: the four raider waves (groups 2-5).
 ac_unit = ["Silver Fox", "KESTREL", 2, 2, -1500, 0, 7500, 0, "BALANCED", 1]
 ac_unit = ["Blue Heron", "WREN", 2, 1, 1500, 0, 7500, 0, "BALANCED", 1]
-ac_unit = ["Dusk Owl", "LARK", 2, 4, -3500, 0, 8500, 0, "FLANK", 1]
-ac_unit = ["Sand Hawk", "FINCH", 2, 2, 3500, 0, 8500, 0, "SNIPER", 1]
 ac_unit = ["Iron Gull", "TERN", 2, 1, 0, 0, 9500, 0, "COVER", 1]
 ac_unit = ["Raider A1", "GANG", 2, 2, -8500, 0, -6000, 2048, "RUSH", 2]
 ac_unit = ["Raider A2", "GANG", 2, 1, -7000, 0, -6000, 2048, "BALANCED", 2]
 ac_unit = ["Raider A3", "GANG", 2, 4, -5500, 0, -6000, 2048, "FLANK", 2]
-ac_unit = ["Raider A4", "GANG", 2, 2, -8500, 0, -7500, 2048, "RUSH", 2]
-ac_unit = ["Raider A5", "GANG", 2, 1, -7000, 0, -7500, 2048, "BALANCED", 2]
-ac_unit = ["Raider A6", "GANG", 2, 4, -5500, 0, -7500, 2048, "FLANK", 2]
+ac_unit = ["Raider A4", "GANG", 2, 2, -7000, 0, -7500, 2048, "RUSH", 2]
 ac_unit = ["Raider B1", "GANG", 2, 1, 5500, 0, -6000, 2048, "SNIPER", 3]
 ac_unit = ["Raider B2", "GANG", 2, 4, 7000, 0, -6000, 2048, "COVER", 3]
 ac_unit = ["Raider B3", "GANG", 2, 2, 8500, 0, -6000, 2048, "BALANCED", 3]
-ac_unit = ["Raider B4", "GANG", 2, 1, 5500, 0, -7500, 2048, "SNIPER", 3]
-ac_unit = ["Raider B5", "GANG", 2, 4, 7000, 0, -7500, 2048, "COVER", 3]
-ac_unit = ["Raider B6", "GANG", 2, 2, 8500, 0, -7500, 2048, "BALANCED", 3]
+ac_unit = ["Raider B4", "GANG", 2, 1, 7000, 0, -7500, 2048, "SNIPER", 3]
 ac_unit = ["Raider C1", "GANG", 2, 4, -5000, 0, -10000, 2048, "FLANK", 4]
 ac_unit = ["Raider C2", "GANG", 2, 2, -3500, 0, -10000, 2048, "RUSH", 4]
 ac_unit = ["Raider C3", "GANG", 2, 1, -2000, 0, -10000, 2048, "BALANCED", 4]
-ac_unit = ["Raider C4", "GANG", 2, 4, -5000, 0, -11500, 2048, "FLANK", 4]
-ac_unit = ["Raider C5", "GANG", 2, 2, -3500, 0, -11500, 2048, "RUSH", 4]
-ac_unit = ["Raider C6", "GANG", 2, 1, -2000, 0, -11500, 2048, "BALANCED", 4]
+ac_unit = ["Raider C4", "GANG", 2, 4, -3500, 0, -11500, 2048, "FLANK", 4]
 ac_unit = ["Raider D1", "GANG", 2, 2, 2000, 0, -10000, 2048, "BALANCED", 5]
 ac_unit = ["Raider D2", "GANG", 2, 1, 3500, 0, -10000, 2048, "SNIPER", 5]
 ac_unit = ["Raider D3", "GANG", 2, 4, 5000, 0, -10000, 2048, "COVER", 5]
-ac_unit = ["Raider D4", "GANG", 2, 2, 2000, 0, -11500, 2048, "BALANCED", 5]
-ac_unit = ["Raider D5", "GANG", 2, 1, 3500, 0, -11500, 2048, "SNIPER", 5]
-ac_unit = ["Raider D6", "GANG", 2, 4, 5000, 0, -11500, 2048, "COVER", 5]
+ac_unit = ["Raider D4", "GANG", 2, 2, 3500, 0, -11500, 2048, "BALANCED", 5]
 
-allies = [50, 51, 52, 53, 54]
+allies = [50, 51, 52]
+wave = [57, 58, 59, 60]
+wave = [61, 62, 63, 64]
+wave = [65, 66, 67, 68]
 
-# Thirty ACs at once: everyone hits softer, so a fight lasts.
-squad_ap     = 40
-squad_damage = 35
+# Up to eight ACs at once (was thirty): hits a little softer than a normal
+# squad still, so a wave lasts.
+squad_ap     = 60
+squad_damage = 50
 
 win       = "destroy all"
 
 pages = [
-  "A raider army has gathered in\nthe desert: twenty-four ACs,\nall in stolen machines. We've\nhired five Ravens beside you.",
-  "Destroy @1every raider AC@0. They\ncome in four groups of six.\nStay with your wing: alone,\nyou will be swarmed.",
-  "Theater of operations: \n  Desert\nAllies:\n  AC x5\nEnemy forces:\n  AC x24\nObjective: Destroy all\nTime limit: 8:00",
+  "A raider army has gathered in\nthe desert: sixteen ACs, all in\nstolen machines. We've hired\nthree Ravens beside you.",
+  "Destroy @1every raider AC@0. They\ncome in four waves of four, the\nnext once the last is down.\nStay with your wing.",
+  "Theater of operations: \n  Desert\nAllies:\n  AC x3\nEnemy forces:\n  AC x16 (4 waves)\nObjective: Destroy all\nTime limit: 8:00",
 ]
