@@ -2624,6 +2624,7 @@ int main(void) {
         EXPECT(acr_gen1_custom_find("C36", &c) && c.map == 120 && c.uplink_on && c.win == ACR_GEN1_CUSTOM_WIN_UPLINK);
         EXPECT(c.uplink[0] == 6000 && c.uplink[1] == 18500 && c.uplink[2] == 3500 && c.uplink[3] == 240);
         EXPECT(acr_gen1_pset_has(&c.defend, 50) && acr_gen1_pset_has(&c.allies, 50) && c.acus == 3 && c.trigs == 6);
+        EXPECT(c.side_b_on && c.side_b_at[0] == 13000 && c.side_b_at[2] == 17500 && c.side_b_at[3] == 3072);   /* VS C36 */
         EXPECT(acr_gen1_custom_builtin_spec(&c, &spec, err, sizeof err));
         EXPECT(spec.uplink_on && spec.uplink_x == 6000 && spec.uplink_z == 18500 && spec.uplink_r == 3500 &&
                spec.uplink_ticks == 240u * ACR_GEN1_CUSTOM_TICKS_PER_S);

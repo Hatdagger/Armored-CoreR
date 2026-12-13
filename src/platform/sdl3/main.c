@@ -9035,6 +9035,7 @@ int main(int argc, char **argv) {
                     hs.uplink_dx = ACR_GX(us_->uplink_x) - ac.sx / 64;   /* game x to engine x */
                     hs.uplink_dz = us_->uplink_z - ac.sz / 64;
                     hs.uplink_r = us_->uplink_r;
+                    hs.uplink_attacker = acr_gen1_battle_team(&battle, view) != 0;   /* a versus mission's other side */
                 }
                 battle_hud_draw(&hs, g_vw, g_hud_frame);
             }
@@ -9084,8 +9085,11 @@ int main(int argc, char **argv) {
                  * fails. The way out is Esc. */
                 const int team_ = acr_gen1_battle_team(&battle, view);
                 const int won = round_result == 1 + team_, draw = round_result == 3;
+                /* An Uplink Hack (2026-12-13): the attackers stopped the hack, or it got done. */
+                const int up_ = battle.mission.spec && battle.mission.spec->uplink_on;
                 const char *w_ = draw ? "DRAW" : team_ == 0 ? (won ? "MISSION ACCOMPLISHED" : "MISSION FAILED")
-                                                            : (won ? "YOU STOPPED THEM" : "THEY GOT THROUGH");
+                               : up_ ? (won ? "HACK STOPPED" : "HACK COMPLETED")
+                                     : (won ? "YOU STOPPED THEM" : "THEY GOT THROUGH");
                 battle_hud_text(g_vw, g_hud_frame, 0, 160.0f - 3.0f * (float)SDL_strlen(w_), 70, w_, 1,
                                 draw ? 240 : won ? 120 : 255, draw ? 240 : won ? 230 : 80, draw ? 240 : won ? 255 : 60);
                 battle_hud_text(g_vw, g_hud_frame, 0, 160.0f - 2.0f * 10.0f, 92, "ESC: LEAVE", 0, 200, 200, 200);

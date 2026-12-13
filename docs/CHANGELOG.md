@@ -2,6 +2,17 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-13: Uplink Hack versus: players attack the uplink (VS C36)
+
+**Why.** Owner picked "Both from the start" for who attacks the uplink: the AI waves and other players.
+
+**Now.** C36 has `side_b_at` (the deck's west end), so a big match offers VS C36 (2-8 players, built on PR 409's
+versus missions): side B fights beside Murakumo's units and wins when the hack is stopped (truck destroyed, every
+defender down, or the clock out). Side B's HUD reads the bar the other way (STOP THE HACK in red while it climbs,
+STALLED when it doesn't) and its end words are HACK STOPPED / HACK COMPLETED. Solo and co-op C36 are unchanged.
+
+**Way back.** Revert this PR; or drop the `side_b_at` line from `c36-uplink-murakumo.toml` to stop offering VS C36.
+
 ## 2026-12-13: C35 cut to 16 raiders in 4 waves of 4 (Raider Waves)
 
 **Why.** Owner: "30 ACs mission is crazy, let's do it in 4 waves of 4 and reduce total to 16".
