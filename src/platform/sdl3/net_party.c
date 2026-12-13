@@ -27,7 +27,8 @@ typedef int sock_t;
 #  define close_sock close
 #endif
 
-#define VERSION 3   /* 2: the co-op mission's id in SEAT (2026-12-12); 3: the host's FIGHT INTRO in SEAT (2026-12-13) */
+#define VERSION 4   /* 2: the co-op mission's id in SEAT (2026-12-12); 3: the host's FIGHT INTRO in SEAT;
+                       4: a versus mission's flag in SEAT (2026-12-13) */
 enum { P_JOIN = 1, P_SEAT = 2, P_ENTRY = 3, P_REFUSE = 4, P_LEAVE = 5 };
 enum { R_DATA = 1, R_BUILD = 2, R_FULL = 3, R_STARTED = 4 };
 
@@ -69,6 +70,7 @@ struct net_party {
     int players, fighters, teams, stage;
     char mission[NET_PARTY_MISSION];
     int intro;                    /* the host's FIGHT INTRO (SEAT) */
+    int versus;                   /* the mission is a versus mission (SEAT) */
     uint32_t ver;
     int started;
     uint32_t seed;
@@ -239,6 +241,7 @@ static void send_seat(net_party *p, int seat, uint64_t now_ms) {
     put32(b + n, p->seed); n += 4;
     memcpy(b + n, p->mission, NET_PARTY_MISSION); n += NET_PARTY_MISSION;
     b[n++] = (uint8_t)p->intro;
+    b[n++] = (uint8_t)p->versus;
     send_to(p, &g->addr, b, n, now_ms);
     if (g->have_ver == p->ver) return;
     for (int k = 0; k < p->players; ++k) {
@@ -326,7 +329,7 @@ static void guest_packet(net_party *p, const uint8_t *b, int len, uint64_t now_m
         p->state = NET_FAILED;
         return;
     }
-    if (b[5] == P_SEAT && len >= 26 + NET_PARTY_MISSION) {
+    if (b[5] == P_SEAT && len >= 27 + NET_PARTY_MISSION) {
         const uint32_t ver = get32(b + 6);
         if (ver != p->ver) p->have = 0;
         p->ver = ver;
@@ -350,6 +353,7 @@ static void guest_packet(net_party *p, const uint8_t *b, int len, uint64_t now_m
         memcpy(p->mission, b + 25, NET_PARTY_MISSION);
         p->mission[NET_PARTY_MISSION - 1] = 0;
         p->intro = b[25 + NET_PARTY_MISSION] ? 1 : 0;
+        p->versus = b[26 + NET_PARTY_MISSION] ? 1 : 0;
         return;
     }
     if (b[5] == P_ENTRY && len >= 11 + MEMBER_BYTES) {
@@ -391,6 +395,7 @@ net_party *net_party_open(const net_party_setup *s, char *err, int err_size) {
         p->stage_check = p->stage > 0 ? net_stage_check(s->import_dir, p->stage) : 0;
         if (s->mission) SDL_strlcpy(p->mission, s->mission, sizeof p->mission);
         p->intro = s->intro ? 1 : 0;
+        p->versus = s->mission && s->mission[0] && s->versus;
         p->players = 1;
         p->m[0] = p->me;
         p->ver = 1;
@@ -461,6 +466,7 @@ static void fill_info(const net_party *p, net_party_info *info, uint16_t missing
     info->local = p->seat;
     SDL_strlcpy(info->mission, p->mission, sizeof info->mission);
     info->intro = p->intro;
+    info->versus = p->versus;
     info->seed = p->seed;
     info->missing = missing;
     for (int k = 0; k < p->players; ++k) {
@@ -474,7 +480,8 @@ static void fill_info(const net_party *p, net_party_info *info, uint16_t missing
 /* "PLAYERS 2 OF 8  (THE AI FLIES 6)  TEAMS 4", or a co-op mission's line. */
 static void match_line(const net_party *p, char *out, int size) {
     if (p->mission[0])
-        SDL_snprintf(out, (size_t)size, "CO-OP MISSION %s  PLAYERS %d OF %d", p->mission, p->players, p->fighters);
+        SDL_snprintf(out, (size_t)size, "%s MISSION %s  PLAYERS %d OF %d", p->versus ? "VERSUS" : "CO-OP", p->mission, p->players,
+                     p->fighters);
     else
         SDL_snprintf(out, (size_t)size, "PLAYERS %d OF %d  (THE AI FLIES %d)  TEAMS %d", p->players, p->fighters,
                      p->fighters - p->players, p->teams);
@@ -519,7 +526,7 @@ int net_party_lobby(net_party *p, uint64_t now_ms, int start, net_party_info *in
                 ++p->ver;   /* the final roster: every guest says it holds it */
                 p->start_ms = now_ms;
                 for (int k = 1; k < p->players; ++k) send_seat(p, k, now_ms);
-                if (p->mission[0]) SDL_Log("party: starting co-op mission %s with %d players", p->mission, p->players);
+                if (p->mission[0]) SDL_Log("party: starting %s mission %s with %d players", p->versus ? "versus" : "co-op", p->mission, p->players);
                 else SDL_Log("party: starting with %d players and %d AI (%d teams), stage %d", p->players, p->fighters - p->players,
                              p->teams, p->stage);
             }

@@ -2,6 +2,21 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-13: Versus missions in big matches (big matches, step 5b)
+
+**Why.** Owner: "Or versus missions with squads of up to 3 or 4" "Per side". The Uplink Hack players-vs-players
+version builds on it.
+
+**Now.**
+- Mission key `side_b_at = [x, y, z, facing]`: the second side's start. Such a mission is also offered in
+  NETWORK > HOST > BIG MATCH > MODE as `VS <id>`, 2-8 players. `--party-versus` on the command line.
+- Seat k on side k % 2; side A flies the mission from `start_at`, side B starts at `side_b_at` with the mission's
+  enemies and wins when side A fails. End words per side (co-op big-match missions get theirs too).
+- `net_party` version 4 (versus flag in SEAT): older copies can't join newer hosts.
+- C35 Thirty ACs gets `side_b_at = [0, 0, -8000, 0]`.
+
+**Way back.** Revert the PR. Only C35 out of the VS list: delete its `side_b_at` line. docs/BIG-MATCHES.md step 5b.
+
 ## 2026-12-13: Uplink Hack team missions (C36) and the first resource-centre raid (C37)
 
 **Why.** Owner: "A team has to protect a hacker who is looking up assets and locations to unlock more missions.

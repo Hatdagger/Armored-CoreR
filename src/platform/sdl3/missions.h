@@ -93,6 +93,8 @@ void missions_set_kills(int kills);
 int missions_drop_intro(void);
 /* The mission file's own start (`start_at`): 1 and the spot, or 0. */
 int missions_start_at(int32_t at[4]);
+/* A versus mission's second side start (`side_b_at`): 1 and the spot, or 0. */
+int missions_side_b_at(int32_t at[4]);
 /* The mission file's `perimeter` lines (2026-12-10) put into the stage's
  * out-of-area boxes, in place of its own (stage.toml): for each, the rule's
  * whole-level box limited to its heights, the box itself (warning past it)

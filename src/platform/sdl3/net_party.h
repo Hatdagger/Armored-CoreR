@@ -9,7 +9,8 @@
  *                         version it holds whole. Sent 4 times a second.
  *   host  -> guest SEAT   the guest's seat, players, fighters, teams, stage,
  *                         roster version, started + random seed, and the
- *                         co-op mission's id ("" versus), the host's FIGHT INTRO
+ *                         co-op mission's id ("" versus), the host's FIGHT INTRO,
+ *                         the versus mission flag
  *                  ENTRY  one seat's build, names and paint (only while the
  *                         guest lacks this roster version)
  *                  REFUSE with a reason (other game data, other build,
@@ -55,6 +56,8 @@ typedef struct net_party_setup {
     const char *mission;          /* host: a co-op mission's id ("C35"; NULL / "": a versus match). The
                                      players are one side, the mission's enemies the other; no AI fill. */
     int intro;                    /* host: its FIGHT INTRO setting (a versus match shows the team intro) */
+    int versus;                   /* host: the mission is flown players against players: seat k on side k % 2,
+                                     side 1 at the mission's side_b_at (2026-12-13) */
     int lag_ms, loss_pct;         /* testing */
 } net_party_setup;
 
@@ -64,6 +67,7 @@ typedef struct net_party_info {
     int teams, stage;
     char mission[NET_PARTY_MISSION];   /* "" a versus match, else the co-op mission's id */
     int intro;                    /* the host's FIGHT INTRO: a versus match opens with the intro */
+    int versus;                   /* a versus mission: seat k on side k % 2 */
     int local;                    /* our seat */
     uint32_t seed;
     uint16_t missing;             /* host: seats whose PC never said it had started (the AI flies them) */

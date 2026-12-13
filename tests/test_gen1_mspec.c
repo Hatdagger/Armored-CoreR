@@ -2410,6 +2410,7 @@ int main(void) {
             "allies = [9]\ndefend = [9]\nwave = [6]\nwave = [7]\nstart_at = [100, -200, 300, 1024]\nintro = \"drop\"\n";
         EXPECT(acr_gen1_custom_parse(k_waves, sizeof k_waves - 1, &c, err, sizeof err));
         EXPECT(c.kill_pay == 1500 && c.waves == 2 && c.drop_intro && c.start_on && c.start_at[2] == 300 && c.start_at[3] == 1024);
+        EXPECT(!c.side_b_on);
         EXPECT(acr_gen1_custom_builtin_spec(&c, &spec, err, sizeof err));
         EXPECT(spec.ours && acr_gen1_pset_has(&spec.allies, 9) && acr_gen1_pset_has(&spec.later, 6) && acr_gen1_pset_has(&spec.later, 7) && !acr_gen1_pset_has(&spec.later, 5));
         solo(0, 0);
@@ -2552,6 +2553,8 @@ int main(void) {
          * 30), placements 50-78; allies 50-54 wear ally_paint. Placements
          * past 63 work in every list (they were one 64-bit word before). */
         EXPECT(acr_gen1_custom_find("C35", &c) && c.acus == 29 && c.adds == 29 && c.have_ally_paint && c.ally_paint[2] == 40);
+        /* 2026-12-13: a versus mission's second start (side_b_at), C35 the first. */
+        EXPECT(c.side_b_on && c.side_b_at[0] == 0 && c.side_b_at[2] == -8000 && c.side_b_at[3] == 0);
         EXPECT(acr_gen1_pset_has(&c.allies, 54) && !acr_gen1_pset_has(&c.allies, 55) && c.acu[28].group == 5);
         EXPECT(acr_gen1_custom_builtin_spec(&c, &spec, err, sizeof err) && acr_gen1_pset_has(&spec.allies, 50));
         {

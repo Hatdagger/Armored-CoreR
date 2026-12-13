@@ -126,6 +126,7 @@ static int g_party_cmd;                   /* 1 host, 2 join (command line) */
 static const char *g_party_join;
 static int g_party_port, g_party_acs = 16;
 static char g_party_mission[NET_PARTY_MISSION];   /* host: --party-mission ID / NETWORK's MODE: a co-op mission ("" versus) */
+static int g_party_vs;                             /* host: --party-versus / MODE's VS entries: that mission players against players */
 static int g_party;                       /* 1 while in a big online match (with g_net) */
 static int g_net_coop;                    /* host: --coop N, co-op against N AI ACs (0 = VS) */
 static int g_net_online;                  /* --host-online / --join-brief: over the internet with briefing codes */
@@ -1574,6 +1575,7 @@ static int parse_args(int argc, char **argv, const char **dir, int parts[SLOT_CO
         }
         if (!strcmp(argv[i], "--party-join") && i + 1 < argc) { g_party_cmd = 2; g_party_join = argv[++i]; g_direct_test = 1; continue; }
         if (!strcmp(argv[i], "--party-mission") && i + 1 < argc) { SDL_strlcpy(g_party_mission, argv[++i], sizeof g_party_mission); continue; }
+        if (!strcmp(argv[i], "--party-versus")) { g_party_vs = 1; continue; }
         if (!strcmp(argv[i], "--party-acs") && i + 1 < argc) { const int n_ = atoi(argv[++i]); g_party_acs = SDL_clamp(n_, 2, ACR_GEN1_MAX_FIGHTERS); continue; }
         if (!strcmp(argv[i], "--teams") && i + 1 < argc) { const int t_ = atoi(argv[++i]); g_big_teams = SDL_clamp(t_, 2, ACR_GEN1_MAX_TEAMS); continue; }
         if (!strcmp(argv[i], "--rogue-coop")) { g_net_coop = NET_MODE_ROGUE; continue; }   /* host Rogue Arena co-op */
@@ -3159,10 +3161,17 @@ static net_party *party_open(const char *dir, const char *join, int stage, const
     memcpy(ps.paint, g_hangar.paint, sizeof ps.paint);
     ps.mission = g_party_mission;
     ps.intro = intro_wanted();   /* the team intro (a versus match; the host's setting counts) */
-    if (ps.host && g_party_mission[0]) {   /* a co-op mission: its own map; at most 4 players, no AI fill */
+    ps.versus = g_party_vs;
+    if (ps.host && g_party_mission[0]) {   /* a mission: its own map; at most 4 players (8 versus), no AI fill */
         if (missions_launch_variant(g_party_mission, 1) && missions_fight_info()) stage = missions_fight_info()->stage;
         else { SDL_snprintf(err, (size_t)err_size, "MISSION %s CAN'T BE FLOWN HERE.", g_party_mission); return NULL; }
-        if (g_party_acs > NET_MENU_COOP_MAX) g_party_acs = NET_MENU_COOP_MAX;
+        int32_t b_[4];
+        if (g_party_vs && !missions_side_b_at(b_)) {
+            SDL_snprintf(err, (size_t)err_size, "MISSION %s HAS NO SECOND SIDE (SIDE_B_AT).", g_party_mission);
+            return NULL;
+        }
+        const int max_ = g_party_vs ? NET_MENU_VS_MAX : NET_MENU_COOP_MAX;
+        if (g_party_acs > max_) g_party_acs = max_;
     }
     ps.stage = stage;
     ps.fighters = g_party_acs;
@@ -3648,6 +3657,13 @@ int main(int argc, char **argv) {
         SDL_strlcpy(nmenu.big_mission_id[k_], c_.id, sizeof nmenu.big_mission_id[k_]);
         SDL_strlcpy(nmenu.big_mission_name[k_], c_.name, sizeof nmenu.big_mission_name[k_]);
         for (char *q_ = nmenu.big_mission_name[k_]; *q_; ++q_) *q_ = (char)SDL_toupper((unsigned char)*q_);
+        nmenu.big_mission_vs[k_] = 0;
+        if (c_.side_b_on && nmenu.big_missions < NET_MENU_MISSIONS) {   /* and as a versus mission (2026-12-13) */
+            const int v_ = nmenu.big_missions++;
+            SDL_strlcpy(nmenu.big_mission_id[v_], nmenu.big_mission_id[k_], sizeof nmenu.big_mission_id[v_]);
+            SDL_strlcpy(nmenu.big_mission_name[v_], nmenu.big_mission_name[k_], sizeof nmenu.big_mission_name[v_]);
+            nmenu.big_mission_vs[v_] = 1;
+        }
     }
     if (g_net_cmd == 2 && g_net_brief) {
         acr_brief b;
@@ -6736,6 +6752,7 @@ int main(int argc, char **argv) {
                     g_party_acs = nmenu.big_acs;
                     g_big_teams = nmenu.big_teams;
                     SDL_strlcpy(g_party_mission, nmenu.big_mode ? nmenu.big_mission_id[nmenu.big_mode - 1] : "", sizeof g_party_mission);
+                    g_party_vs = nmenu.big_mode && nmenu.big_mission_vs[nmenu.big_mode - 1];
                     party = party_open(dir, c == NM_PARTY_JOIN ? join_to : NULL, net_menu_stage(&nmenu), own, net_status,
                                        sizeof net_status);
                     net_open_ms = now_ms;
@@ -6883,7 +6900,8 @@ int main(int argc, char **argv) {
                     const int nf_ = mis_ ? np_ + sq_ : pinfo.fighters;
                     if (mis_) pinfo.stage = mf_->stage;
                     SDL_Log("party: match started, you are player %d of %d (%d ACs, %d teams), stage %d%s%s", pinfo.local + 1, np_, nf_,
-                            pinfo.teams, pinfo.stage, mis_ ? ", co-op mission " : "", mis_ ? pinfo.mission : "");
+                            pinfo.teams, pinfo.stage, !mis_ ? "" : pinfo.versus ? ", versus mission " : ", co-op mission ",
+                            mis_ ? pinfo.mission : "");
                     SDL_zeroa(g_paint_on);
                     SDL_zero(g_fight_emblem);
                     for (int k = 0; k < nf_; ++k) {
@@ -6958,12 +6976,21 @@ int main(int argc, char **argv) {
                         /* the players on the mission's start (player 1 there, the others
                          * in a row beside them), the squad on its own spots, toned down
                          * as the mission file says */
+                        /* A versus mission (pinfo.versus, 2026-12-13): seat k on side
+                         * k % 2; side 1 (team 1, with the mission's enemies) starts at
+                         * the file's side_b_at, in its own row. */
                         const acr_gen1_ac p0_ = battle.f[0].ac;
-                        const uint16_t yaw_ = p0_.yaw;
+                        int32_t b_at_[4] = { 0, 0, 0, 0 };
+                        const int vs_ = pinfo.versus && missions_side_b_at(b_at_);
                         for (int k = 1; k < np_; ++k) {
-                            const int32_t side_ = (k & 1 ? 1 : -1) * ((k + 1) / 2) * 700;
-                            acr_gen1_mission_spot sp_ = { p0_.x / 64 + (int32_t)((int64_t)side_ * acr_gen1_cos(yaw_) / 4096), p0_.y / 64,
-                                                          p0_.z / 64 - (int32_t)((int64_t)side_ * acr_gen1_sin(yaw_) / 4096), yaw_ };
+                            const int side_b_ = vs_ && (k & 1);
+                            const int j_ = vs_ ? k / 2 : k;   /* place in its side's row (0: on the start) */
+                            const int32_t ax_ = side_b_ ? b_at_[0] : p0_.x / 64, ay_ = side_b_ ? b_at_[1] : p0_.y / 64;
+                            const int32_t az_ = side_b_ ? b_at_[2] : p0_.z / 64;
+                            const uint16_t yaw_ = side_b_ ? (uint16_t)(b_at_[3] & 4095) : p0_.yaw;
+                            const int32_t side_ = (j_ & 1 ? 1 : -1) * ((j_ + 1) / 2) * 700;
+                            acr_gen1_mission_spot sp_ = { ax_ + (int32_t)((int64_t)side_ * acr_gen1_cos(yaw_) / 4096), ay_,
+                                                          az_ - (int32_t)((int64_t)side_ * acr_gen1_sin(yaw_) / 4096), yaw_ };
                             int32_t fy_;
                             if (g_stage_on && acr_gen1_stage_floor(&g_stage.collision, sp_.x, sp_.z, sp_.y - 2000, &fy_)) sp_.y = fy_;
                             spot_spawn(&battle.f[k].ac, &ac_data[k].def, &sp_);
@@ -6971,7 +6998,7 @@ int main(int argc, char **argv) {
                         int sq_ap_ = 100, sq_dmg_ = 100;
                         missions_squad_scale(&sq_ap_, &sq_dmg_);
                         for (int k = 0; k < nf_; ++k) {
-                            battle.f[k].team = (uint8_t)(k >= np_);
+                            battle.f[k].team = (uint8_t)(k >= np_ || (vs_ && (k & 1)));
                             if (k < np_) continue;
                             acr_gen1_fighter *f_ = &battle.f[k];
                             f_->ap = f_->ap_max = (int32_t)((int64_t)f_->ap_max * sq_ap_ / 100);
@@ -9051,6 +9078,17 @@ int main(int argc, char **argv) {
                 const int won = round_result == 1 + acr_gen1_battle_team(&battle, view), draw = round_result == 3;
                 battle_hud_word(g_vw, g_hud_frame, draw ? BATTLE_HUD_DRAW : won ? BATTLE_HUD_WIN : BATTLE_HUD_LOSE, 70,
                                 draw ? 240 : won ? 120 : 255, draw ? 240 : won ? 230 : 80, draw ? 240 : won ? 255 : 60);
+            } else if (round_over && g_party) {
+                /* A big match's mission (co-op or versus): each side's own result. Team 0
+                 * flies the mission; team 1 (a versus mission's other side) wins when it
+                 * fails. The way out is Esc. */
+                const int team_ = acr_gen1_battle_team(&battle, view);
+                const int won = round_result == 1 + team_, draw = round_result == 3;
+                const char *w_ = draw ? "DRAW" : team_ == 0 ? (won ? "MISSION ACCOMPLISHED" : "MISSION FAILED")
+                                                            : (won ? "YOU STOPPED THEM" : "THEY GOT THROUGH");
+                battle_hud_text(g_vw, g_hud_frame, 0, 160.0f - 3.0f * (float)SDL_strlen(w_), 70, w_, 1,
+                                draw ? 240 : won ? 120 : 255, draw ? 240 : won ? 230 : 80, draw ? 240 : won ? 255 : 60);
+                battle_hud_text(g_vw, g_hud_frame, 0, 160.0f - 2.0f * 10.0f, 92, "ESC: LEAVE", 0, 200, 200, 200);
             }
         }
         if (GEN2_ON() && !two_players && !g_net && !g_rogue_fight) {
