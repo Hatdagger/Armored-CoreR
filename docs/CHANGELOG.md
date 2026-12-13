@@ -2,6 +2,17 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-13: No yellow opponent name at the top of the fight screen
+
+**Why.** Owner: "We don't need the yellow text on screen with the enemy AC name or pilot name honestly", "It can
+be removed altogether. It gets funky in missions".
+
+**Now.** `main.c` no longer draws the yellow line at the top of fights (Arena / Rogue Arena: the opponent's AC
+name; AC TEST: "OPPONENT: AI <preset>" and "AI VS AI"; Gen 2 test: the opponent pilot). The pre-fight intro card,
+the mission squad intro's names and the green teammate names over allies are unchanged.
+
+**Way back.** Revert this PR (it restores the `who` block before the mission radio in the fight HUD).
+
 ## 2026-12-12: Factions, stage 3: the war board, pay and Independents' rules
 
 **Why.** Owner: players' results "will have an online standing that will show the current economy between the
