@@ -68,9 +68,11 @@ void fight_intro_camera(const fight_intro_scene *s, float t, float eye[3], float
         const int own = t >= FIGHT_INTRO_SHOT_OWN;   /* the opponent first, then the own AC */
         const float k = own ? (t - FIGHT_INTRO_SHOT_OWN) / (FIGHT_INTRO_SHOT_WIDE - FIGHT_INTRO_SHOT_OWN)
                             : (t - FIGHT_INTRO_SHOT_FOE) / (FIGHT_INTRO_SHOT_OWN - FIGHT_INTRO_SHOT_FOE);
-        const float *p = own ? s->own : s->foe;
+        const float *p = own ? (s->own_r > 0.0f ? s->own_team : s->own) : s->foe;
         const float yaw = own ? s->own_yaw : s->foe_yaw, side = own ? -1.0f : 1.0f;
-        around(p, yaw, side * lerp(0.55f, 0.25f, k), lerp(560.0f, 480.0f, k), lerp(40.0f, 100.0f, k), eye);
+        const float r = own ? s->own_r : s->foe_r;   /* a team: back and up far enough for the whole group */
+        around(p, yaw, side * lerp(0.55f, 0.25f, k) * (r > 0.0f ? 0.6f : 1.0f), lerp(560.0f, 480.0f, k) + r * 1.5f,
+               lerp(40.0f, 100.0f, k) + r * 0.35f, eye);
         look[0] = p[0]; look[1] = p[1] + lerp(125.0f, 145.0f, k); look[2] = p[2];
         follow[0] = p[0]; follow[1] = p[1] + 150.0f; follow[2] = p[2];
         return;
@@ -142,7 +144,7 @@ static float window_alpha(float t, float a, float b, float in, float out) {
     return k;
 }
 
-static void plate(float hud_w, float t, float a, float b, const char *ac, const char *pilot, int foe) {
+static void plate(float hud_w, float t, float a, float b, const char *ac, const char *pilot, int foe, int team) {
     const float al = window_alpha(t, a, b, 350.0f, 300.0f);
     if (al <= 0.0f) return;
     /* A band low on the screen: a colour tab (the HUD's colour for your
@@ -162,8 +164,9 @@ static void plate(float hud_w, float t, float a, float b, const char *ac, const 
     const char *small = ac && ac[0] && pilot && pilot[0] ? pilot : "";
     text_l(x - slide + 22.0f, y + 12.0f, big, fit(big, 24.0f, room), 240, 236, 220, A);
     if (small[0]) {
-        char line[64];
-        SDL_snprintf(line, sizeof line, "PILOT  %s", small);
+        char line[96];
+        if (team) SDL_strlcpy(line, small, sizeof line);   /* the team's pilots */
+        else SDL_snprintf(line, sizeof line, "PILOT  %s", small);
         text_l(x - slide + 22.0f, y + 44.0f, line, fit(line, 14.0f, room), 200, 196, 180, A);
     }
 }
@@ -195,17 +198,20 @@ void fight_intro_draw(float hud_w, float t, const fight_intro_card *c) {
         const char *l = c->ac[0] && c->ac[0][0] ? c->ac[0] : c->pilot[0] && c->pilot[0][0] ? c->pilot[0] : "YOU";
         const char *r = c->ac[1] && c->ac[1][0] ? c->ac[1] : c->pilot[1] && c->pilot[1][0] ? c->pilot[1] : "OPPONENT";
         /* the two names on their own lines, VS between: long names still fit a narrow view */
-        text_c(cx, 100.0f, l, fit(l, 24.0f, w - 20.0f), 240, 236, 220, A);
-        text_c(cx, 132.0f, "VS", 20.0f, 230, 150, 40, A);
-        text_c(cx, 160.0f, r, fit(r, 24.0f, w - 20.0f), 240, 236, 220, A);
+        if (c->card_line && c->card_line[0]) text_c(cx, 132.0f, c->card_line, fit(c->card_line, 24.0f, w - 20.0f), 240, 236, 220, A);
+        else {
+            text_c(cx, 100.0f, l, fit(l, 24.0f, w - 20.0f), 240, 236, 220, A);
+            text_c(cx, 132.0f, "VS", 20.0f, 230, 150, 40, A);
+            text_c(cx, 160.0f, r, fit(r, 24.0f, w - 20.0f), 240, 236, 220, A);
+        }
         if (c->stage && c->stage[0]) {
             char line[64];
             SDL_snprintf(line, sizeof line, "STAGE  %s", c->stage);
             text_c(cx, 194.0f, line, fit(line, 14.0f, w - 20.0f), 200, 196, 180, A);
         }
     }
-    plate(hud_w, t, FIGHT_INTRO_SHOT_FOE, FIGHT_INTRO_SHOT_OWN, c->ac[1], c->pilot[1], 1);
-    plate(hud_w, t, FIGHT_INTRO_SHOT_OWN, FIGHT_INTRO_SHOT_WIDE, c->ac[0], c->pilot[0], 0);
+    plate(hud_w, t, FIGHT_INTRO_SHOT_FOE, FIGHT_INTRO_SHOT_OWN, c->ac[1], c->pilot[1], 1, c->teams);
+    plate(hud_w, t, FIGHT_INTRO_SHOT_OWN, FIGHT_INTRO_SHOT_WIDE, c->ac[0], c->pilot[0], 0, c->teams);
     /* The skip line, in the top bar. */
     if (t >= (float)ACR_GEN1_INTRO_SKIP_MS && t < total - 1000.0f) {
         const char *s = c->online ? "A: SKIP (EITHER PLAYER)" : "A: SKIP";
