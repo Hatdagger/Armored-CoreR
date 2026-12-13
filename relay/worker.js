@@ -79,13 +79,14 @@
  * MODERATION (the owner, docs/MODERATION.md):
  *   GET    /admin                         the owner's page (phone or PC): sign in with the ADMIN_KEY
  *   POST   /v1/results                    body: a mission result (factions, docs/FACTIONS.md):
- *          player=<16 hex> mission=<C12 | P4> side=<murakumo|chrome|nest|independent> cleared=0|1
+ *          player=<16 hex> mission=<C12 | P4> side=<murakumo|chrome|independent> cleared=0|1
  *          time_ms=<0 unknown, else 1000..3600000; a clear 10000 or more> ap_pct=<0..100> pilot=<name> -> ok=1
  *          Only missions shipped with the game count (P4, C<n>). At most RESULTS_PER_MISSION_DAY a
  *          player and mission a day, RESULTS_PER_IP_DAY a home; banned players' results are refused.
  *   GET    /v1/war                        the war board: season <id|preseason> / starts / ends / jobs N /
- *          nest_jobs N / side <murakumo|chrome> <points> <share %> <pay bonus %> / last <season> <winner>
- *          (results may carry client=<side> and against=<murakumo|chrome> for it)
+ *          side <murakumo|chrome> <points> <share %> <pay bonus %> / last <season> <winner>
+ *          (results may carry client=<murakumo|chrome|nest> and against=<murakumo|chrome> for it;
+ *          Raven's Nest is a neutral client, not a side, since 2026-12-13)
  *   GET    /v1/results/<mission>          that mission's standings, "key value" lines:
  *          attempts N / clears N / side <key> <attempts> <clears> (one per side) /
  *          best <time_ms> <side> <pilot> (each player's fastest clear, fastest first, at most 10)
@@ -116,7 +117,8 @@ const RANKS_MAX = 1000;                         // lines kept from a ranks uploa
 const RESULTS_PER_MISSION_DAY = 5;              // results a player can add for one mission a day (factions)
 const RESULTS_PER_IP_DAY = 200;
 const RESULT_MIN_CLEAR_MS = 10000;               // no mission of ours can be cleared faster (test aids' auto-wins are refused)
-const RESULT_SIDES = ['murakumo', 'chrome', 'nest', 'independent'];
+const RESULT_SIDES = ['murakumo', 'chrome', 'independent'];   // the Nest is neutral, not a side (owner, 2026-12-13)
+const RESULT_CLIENTS = ['murakumo', 'chrome', 'nest'];
 const RESULT_MISSION = /^(P4|C\d{1,3})$/;       // missions shipped with the game only (owner, 2026-12-12)
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';  // no 0/O, 1/I
 
@@ -815,25 +817,23 @@ async function warPoints(db, season, now) {
   // (at <= now: a result sent in the same millisecond as this read counts)
   const rows = (await db.prepare(`SELECT side, client, against, at FROM results WHERE cleared = 1 AND at >= ? AND at <= ? AND at < ?
     AND (client = 'murakumo' OR client = 'chrome') AND ${banned}`).bind(season.start, now, season.end).all()).results || [];
-  let nest = 0;
   for (const r of rows) {
     const w = Math.pow(0.5, (Math.min(now, season.end) - r.at) / WAR_HALF_LIFE_MS);
     pts[r.client] += (r.side === 'independent' ? 20 : 10) * w;
     if (r.against === 'murakumo' || r.against === 'chrome') pts[r.against] -= 5 * w;
-    if (r.side === 'nest') nest++;
   }
   pts.murakumo = Math.max(1, pts.murakumo); pts.chrome = Math.max(1, pts.chrome);
-  return { pts, nest, jobs: rows.length };
+  return { pts, jobs: rows.length };
 }
 async function warBoard(db, now) {
   const season = seasonOf(now);
-  const { pts, nest, jobs } = await warPoints(db, season, now);
+  const { pts, jobs } = await warPoints(db, season, now);
   const sum = pts.murakumo + pts.chrome;
   const share = { murakumo: Math.round(pts.murakumo * 100 / sum) };
   share.chrome = 100 - share.murakumo;
   const bonus = (k) => Math.max(0, Math.min(40, Math.round((50 - share[k]) * 1.5)));
   const lines = [`season ${season.id}`, `starts ${new Date(season.start).toISOString().slice(0, 10)}`,
-    `ends ${new Date(season.end).toISOString().slice(0, 10)}`, `jobs ${jobs}`, `nest_jobs ${nest}`];
+    `ends ${new Date(season.end).toISOString().slice(0, 10)}`, `jobs ${jobs}`];
   for (const k of ['murakumo', 'chrome']) lines.push(`side ${k} ${Math.round(pts[k])} ${share[k]} ${bonus(k)}`);
   if (season.start >= WAR_FIRST_SEASON + 1) {   // last month's winner (from February 2027)
     const last = seasonOf(season.start - 1);
@@ -868,7 +868,7 @@ async function handleResults(request, db, p, ip, now) {
     if (a && a.n >= RESULTS_PER_MISSION_DAY) return fail(429, 'enough results today');
     const b = await db.prepare('SELECT COUNT(*) AS n FROM results WHERE ip = ? AND at > ?').bind(ip, day).first();
     if (b && b.n >= RESULTS_PER_IP_DAY) return fail(429, 'enough results today');
-    const client = RESULT_SIDES.includes(f.client) && f.client !== 'independent' ? f.client : null;
+    const client = RESULT_CLIENTS.includes(f.client) ? f.client : null;
     const against = (f.against === 'murakumo' || f.against === 'chrome') && f.against !== client ? f.against : null;
     let pilot = cleanName(f.pilot) || 'RAVEN';
     if (filterHit('pilot = "' + pilot + '"', parseWords((await getSettings(db)).words))) pilot = 'RAVEN';

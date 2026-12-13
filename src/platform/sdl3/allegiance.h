@@ -3,7 +3,7 @@
  * docs/FACTIONS.md). Kept in the save's [missions] section
  * (acr_gen1_mission_record.allegiance).
  *
- * Test aids: ACR_ALLEGIANCE=murakumo|chrome|nest|independent picks that side
+ * Test aids: ACR_ALLEGIANCE=murakumo|chrome|independent picks that side
  * without the page (for a save without one); with a key script (ACR_KEYS)
  * and no ACR_ALLEGIANCE the page is skipped, so old scripts keep working;
  * ACR_ALLEGIANCE=ask shows it even then. */

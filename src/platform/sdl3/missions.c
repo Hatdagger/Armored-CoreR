@@ -72,7 +72,8 @@ static struct missions_state {
     int vis[ACR_GEN1_MISSIONS_MAX], nvis;   /* the open folder's rows (list indices), in order */
     int pos;                                /* the cursor within vis (M.cur = vis[pos]) */
     int view;                               /* LEFT / RIGHT: 0 your side's jobs first, else only that client's
-                                             * jobs (ACR_FACTION_MURAKUMO..NEST; docs/FACTIONS.md) */
+                                             * jobs (clients MURAKUMO, CHROME, NEST; the Nest is a
+                                             * neutral client, not a side; docs/FACTIONS.md) */
     char pin[48];                           /* the partner's offer, pinned on the folders and the list */
     int pin_on;                             /* the cursor is on it */
     /* Master of Arena's story (acr_gen1_moa_flow.h). The tables and mail
@@ -1320,8 +1321,10 @@ static void draw_standings(float hud_w) {
     acr_hud_text(x, ly, "BY SIDE", HILITE);
     text_right(x + 140, ly, "TRIES", HILITE);
     text_right(x + 262, ly, "CLEARS", HILITE);
+    int row = 0;
     for (int f = 1; f < ACR_FACTION_COUNT; ++f) {
-        const float y = ly + 22.0f * (float)f;
+        if (!acr_faction_pickable(f)) continue;   /* the Nest is a client, not a side */
+        const float y = ly + 22.0f * (float)++row;
         acr_faction_colour(f, fc);
         acr_hud_rect(x, y + 1, 9, 9, fc[0], fc[1], fc[2], 255, 1);
         acr_hud_text(x + 16, y, acr_faction_short(f), WHITE);
@@ -1336,7 +1339,7 @@ static void draw_standings(float hud_w) {
     }
     if (g_record.allegiance) {
         SDL_snprintf(line, sizeof line, "YOU FLY FOR %s.", acr_faction_short(g_record.allegiance));
-        acr_hud_text(x, ly + 22.0f * ACR_FACTION_COUNT + 10, line, WHITE);
+        acr_hud_text(x, ly + 22.0f * (float)(row + 1) + 10, line, WHITE);
     }
     /* right: the fastest clears, one per pilot */
     const float rx = x + 290;
@@ -1392,16 +1395,14 @@ static void draw_war(float hud_w) {
     acr_hud_text(x, by + 34, line, WHITE);
     SDL_snprintf(line, sizeof line, "%d POINTS", g_war.points[ACR_FACTION_CHROME]);
     text_right(x + bw, by + 34, line, WHITE);
-    /* pay, the Nest, last season */
+    /* pay, the neutral Nest, last season */
     float y = by + 66;
     const int lose = acr_faction_losing(&g_war);
     if (lose && g_war.bonus[lose]) SDL_snprintf(line, sizeof line, "%s IS LOSING: +%d%% PAY ON ITS JOBS.", acr_faction_short(lose), g_war.bonus[lose]);
     else SDL_snprintf(line, sizeof line, "THE WAR IS EVEN: NO PAY BONUS.");
     acr_hud_text_size(x, y, line, 11, WHITE, 255);
     y += 26;
-    const int nb = acr_faction_pay(&g_war, ACR_FACTION_NEST, ACR_FACTION_NEST, 100) - 100;
-    SDL_snprintf(line, sizeof line, "NEST: %d JOBS FOR THE CORPS. NEST JOBS +%d%%.", g_war.nest_jobs, nb);
-    acr_hud_text_size(x, y, line, 11, WHITE, 255);
+    acr_hud_text_size(x, y, "RAVEN'S NEST: NEUTRAL. ITS JOBS MOVE NO LINE.", 11, WHITE, 255);
     y += 26;
     if (g_war.last_winner) {
         SDL_snprintf(line, sizeof line, "LAST SEASON (%s): %s WON.", g_war.last_season, acr_faction_short(g_war.last_winner));
@@ -1422,10 +1423,6 @@ static void draw_war(float hud_w) {
     if (side == ACR_FACTION_MURAKUMO || side == ACR_FACTION_CHROME) {
         a = lose == side ? "YOUR SIDE IS BEHIND. ITS JOBS PAY MORE." : lose ? "YOUR SIDE IS AHEAD. HOLD THE LINE." : "THE LINE IS EVEN.";
         b = "EVERY JOB YOU CLEAR PUSHES IT.";
-    } else if (side == ACR_FACTION_NEST) {
-        SDL_snprintf(t1, sizeof t1, "THE BEST PAY IS %s'S RIGHT NOW.", lose ? acr_faction_short(lose) : "EVEN");
-        a = t1;
-        b = "YOUR CLEARS COUNT FOR THE CORP THAT HIRES YOU.";
     } else if (side == ACR_FACTION_INDEPENDENT) {
         SDL_snprintf(t1, sizeof t1, "WAR AID: %s'S JOBS COUNT DOUBLE.", lose ? acr_faction_short(lose) : "THE LOSER");
         SDL_snprintf(t2, sizeof t2, "PAY +%d%%, REPAIRS AND AMMO +%d%%.", ACR_FACTION_INDEPENDENT_PAY - 100, ACR_FACTION_INDEPENDENT_COST - 100);

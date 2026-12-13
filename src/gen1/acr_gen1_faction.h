@@ -1,7 +1,9 @@
 /* Factions and the player's allegiance (owner, 2026-12-12; docs/FACTIONS.md).
  *
- * The player swears to one side: Murakumo Millennium, Chrome, Raven's Nest
- * or Independent (no side). Missions are sorted by their client (the mission
+ * The player swears to one side: Murakumo Millennium, Chrome or Independent
+ * (no side). Raven's Nest is a client only (owner, 2026-12-13: "the NEST
+ * should remain neutral and cut from the factions"): its jobs are neutral
+ * work, open to everyone, outside the war. Missions are sorted by their client (the mission
  * file's `requester`) and hurt the client's rival (`against`; Murakumo and
  * Chrome are each other's by default). Later stages add the online war board,
  * faction parts and per-side arenas.
@@ -21,6 +23,8 @@ enum {
     ACR_FACTION_COUNT
 };
 
+/* A side a pilot can swear to: Murakumo, Chrome or Independent (not the Nest). */
+int acr_faction_pickable(int f);
 /* "MURAKUMO MILLENNIUM", "CHROME", "RAVEN'S NEST", "INDEPENDENT"; "" for NONE. */
 const char *acr_faction_name(int f);
 /* A short name for narrow columns: "MURAKUMO", "CHROME", "NEST", "INDEPENDENT". */
@@ -52,7 +56,7 @@ typedef struct acr_faction_war {
     int  ok;                                   /* read from the relay */
     char season[12];                           /* "preseason" (before January 2027) or "2027-01" */
     char starts[12], ends[12];                 /* "2027-01-01" */
-    int  jobs, nest_jobs;                      /* corp jobs cleared this season; by Nest pilots */
+    int  jobs;                                 /* corp jobs cleared this season */
     int  points[ACR_FACTION_COUNT], share[ACR_FACTION_COUNT], bonus[ACR_FACTION_COUNT];   /* Murakumo and Chrome */
     char last_season[12];
     int  last_winner;                          /* last season's winner, NONE if none */
@@ -63,8 +67,7 @@ int acr_faction_war_parse(acr_faction_war *w, const char *text);
 /* The corp behind in the war (MURAKUMO or CHROME), NONE when even or unknown. */
 int acr_faction_losing(const acr_faction_war *w);
 /* A job's pay for a pilot of `side`: the client's war bonus (the losing corp
- * pays more; a Nest job pays the bigger corp bonus: the Nest follows the
- * money), and Independents' extra on top. */
+ * pays more; Nest jobs are neutral: no bonus), and Independents' extra on top. */
 int32_t acr_faction_pay(const acr_faction_war *w, int side, int client, int32_t reward);
 /* A repair or ammunition bill for a pilot of `side` (Independents pay more). */
 int32_t acr_faction_cost(int side, int32_t cost);

@@ -11,6 +11,8 @@ static const char *const k_key[ACR_FACTION_COUNT] = { "", "murakumo", "chrome", 
 
 static int ok(int f) { return f > ACR_FACTION_NONE && f < ACR_FACTION_COUNT; }
 
+int acr_faction_pickable(int f) { return f == ACR_FACTION_MURAKUMO || f == ACR_FACTION_CHROME || f == ACR_FACTION_INDEPENDENT; }
+
 const char *acr_faction_name(int f) { return ok(f) ? k_name[f] : ""; }
 const char *acr_faction_short(int f) { return ok(f) ? k_short[f] : ""; }
 const char *acr_faction_key(int f) { return ok(f) ? k_key[f] : ""; }
@@ -81,7 +83,6 @@ int acr_faction_war_parse(acr_faction_war *w, const char *text) {
         else if (f >= 2 && !strcmp(key, "starts")) snprintf(w->starts, sizeof w->starts, "%s", a);
         else if (f >= 2 && !strcmp(key, "ends")) snprintf(w->ends, sizeof w->ends, "%s", a);
         else if (f >= 2 && !strcmp(key, "jobs")) w->jobs = atoi(a);
-        else if (f >= 2 && !strcmp(key, "nest_jobs")) w->nest_jobs = atoi(a);
         else if (f >= 5 && !strcmp(key, "side")) {
             const int s = acr_faction_from_key(a);
             if (s == ACR_FACTION_MURAKUMO || s == ACR_FACTION_CHROME) {
@@ -109,9 +110,7 @@ int acr_faction_losing(const acr_faction_war *w) {
 int32_t acr_faction_pay(const acr_faction_war *w, int side, int client, int32_t reward) {
     int bonus = 0;
     if (w && w->ok) {
-        if (client == ACR_FACTION_MURAKUMO || client == ACR_FACTION_CHROME) bonus = w->bonus[client];
-        else if (client == ACR_FACTION_NEST)
-            bonus = w->bonus[ACR_FACTION_MURAKUMO] > w->bonus[ACR_FACTION_CHROME] ? w->bonus[ACR_FACTION_MURAKUMO] : w->bonus[ACR_FACTION_CHROME];
+        if (client == ACR_FACTION_MURAKUMO || client == ACR_FACTION_CHROME) bonus = w->bonus[client];   /* (Nest jobs: neutral) */
     }
     int64_t r = (int64_t)reward * (100 + bonus) / 100;
     if (side == ACR_FACTION_INDEPENDENT) r = r * ACR_FACTION_INDEPENDENT_PAY / 100;
