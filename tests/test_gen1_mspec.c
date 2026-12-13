@@ -2392,8 +2392,9 @@ int main(void) {
          * Trench Run (dropped 2026-12-09: its base's shield door never opens), then C27-C33
          * on Armored-CoreR's own maps 170-176 (2026-12-09, docs/maps/KITBASH.md) and C34
          * Squad Rematch (2026-12-10: AC units). Less C17 Gas Plant and C21 Highway Patrol
-         * (owner's play-test, 2026-12-10: dropped). */
-        EXPECT(acr_gen1_custom_count() == 32);
+         * (owner's play-test, 2026-12-10: dropped). C35 Thirty ACs (2026-12-12); C36 Uplink:
+         * Murakumo and C37 Raid: Murakumo Refinery (2026-12-13: Uplink Hack team missions). */
+        EXPECT(acr_gen1_custom_count() == 34);
         EXPECT(acr_gen1_custom_find("C33", &c) && c.map == 176 && c.adds == 11);
         for (int i = 0, n = 0; i < acr_gen1_custom_count(); ++i) {
             char want[16];
@@ -2607,6 +2608,82 @@ int main(void) {
             EXPECT(b.f[0].ap < ap0);                                    /* and hit */
             EXPECT(rec(51)->target == rec(50)->target && rec(50)->target == 0);   /* the group's target */
         }
+    }
+
+    /* Uplink Hack team missions (2026-12-13): `uplink` / win "uplink" and
+     * `needs`. C36 holds the generator dome; C37's raid needs it cleared. */
+    {
+        static acr_gen1_custom c;
+        char err[160];
+        EXPECT(acr_gen1_custom_find("C36", &c) && c.map == 120 && c.uplink_on && c.win == ACR_GEN1_CUSTOM_WIN_UPLINK);
+        EXPECT(c.uplink[0] == 6000 && c.uplink[1] == 18500 && c.uplink[2] == 3500 && c.uplink[3] == 240);
+        EXPECT(acr_gen1_pset_has(&c.defend, 50) && acr_gen1_pset_has(&c.allies, 50) && c.acus == 3 && c.trigs == 6);
+        EXPECT(acr_gen1_custom_builtin_spec(&c, &spec, err, sizeof err));
+        EXPECT(spec.uplink_on && spec.uplink_x == 6000 && spec.uplink_z == 18500 && spec.uplink_r == 3500 &&
+               spec.uplink_ticks == 240u * ACR_GEN1_CUSTOM_TICKS_PER_S);
+        static acr_gen1_mission_info mi;
+        acr_gen1_custom_info(&c, &mi);
+        EXPECT(mi.uplink && mi.needs == 0);
+        EXPECT(acr_gen1_custom_find("C37", &c) && c.needs == 1 && !strcmp(c.need[0], "C36") && c.win == ACR_GEN1_CUSTOM_WIN_TARGETS);
+        acr_gen1_custom_info(&c, &mi);
+        EXPECT(mi.needs == 1 && !strcmp(mi.need[0], "C36"));
+        {   /* locked until C36 is cleared on this record (a failure doesn't open it) */
+            static acr_gen1_mission_record r;
+            memset(&r, 0, sizeof r);
+            const char *first = NULL;
+            EXPECT(acr_gen1_mission_locked(&r, &mi, &first) && first && !strcmp(first, "C36"));
+            acr_gen1_mission_book(&r, "C36", 0);
+            EXPECT(acr_gen1_mission_locked(&r, &mi, NULL));
+            acr_gen1_mission_book(&r, "C36", 1);
+            EXPECT(!acr_gen1_mission_locked(&r, &mi, &first) && !first);
+            static acr_gen1_mission_info free_;
+            memset(&free_, 0, sizeof free_);
+            EXPECT(!acr_gen1_mission_locked(&r, &free_, NULL) && !acr_gen1_mission_locked(NULL, &free_, NULL));
+        }
+        /* Bad lines are refused. */
+        static const char k_up0[] = "id = \"C6\"\nname = \"Bad\"\nmap = 15\nwin = \"uplink\"\n";
+        EXPECT(!acr_gen1_custom_parse(k_up0, sizeof k_up0 - 1, &c, err, sizeof err) && strstr(err, "uplink"));
+        static const char k_up1[] = "id = \"C6\"\nname = \"Bad\"\nmap = 15\nuplink = [0, 0, 100, 60]\nwin = \"uplink\"\n";
+        EXPECT(!acr_gen1_custom_parse(k_up1, sizeof k_up1 - 1, &c, err, sizeof err) && strstr(err, "uplink"));
+        static const char k_nd[] = "id = \"C6\"\nname = \"Bad\"\nmap = 15\nneeds = [\"A\", \"B\", \"C\", \"D\", \"E\"]\nwin = \"destroy all\"\n";
+        EXPECT(!acr_gen1_custom_parse(k_nd, sizeof k_nd - 1, &c, err, sizeof err) && strstr(err, "needs"));
+
+        /* The hack in the fight (a small file, 20 s of holding): it runs only
+         * while the player is in the zone and no enemy is; our ally (the
+         * hacker) counts for nobody; 100% wins. */
+        static const char k_run[] =
+            "id = \"C6\"\nname = \"Run\"\nmap = 15\nlayout = \"none\"\nfence = 14000\n"
+            "unit = [\"5:1\", 0, 0, 30000, 0]\n"
+            "uplink = [0, 0, 2000, 20]\nwin = \"uplink\"\n";
+        EXPECT(acr_gen1_custom_parse(k_run, sizeof k_run - 1, &c, err, sizeof err));
+        EXPECT(acr_gen1_custom_builtin_spec(&c, &spec, err, sizeof err));
+        solo(0, -8000);                                           /* outside the zone */
+        add(50, ACR_GEN1_CUSTOM_UNIT_TYPE, 0, 0, 30000, 900, 0, -1, 0);          /* an enemy far off */
+        {
+            const int hu = add(51, ACR_GEN1_CUSTOM_UNIT_TYPE, 300, 0, 300, 900, 0, -1, 0);   /* the hacker: ours, in the zone */
+            b.unit[hu].team = 0;
+        }
+        acr_gen1_mission_start_spec(&b, 15, &spec, NULL);
+        while (b.mission.run.control_at < 0) step(1);
+        step(44);
+        EXPECT(b.mission.run.uplink_held == 0 && b.mission.run.uplink_state == ACR_UPLINK_IDLE);
+        EXPECT(b.mission.run.uplink_said & (1u << ACR_UPLINK_SAY_START));
+        b.f[0].ac.z = 0;                                          /* into the zone */
+        step(22 * 6);
+        EXPECT(b.mission.run.uplink_state == ACR_UPLINK_HACKING && b.mission.run.uplink_held >= 22u * 5);
+        EXPECT(b.mission.run.uplink_said & (1u << ACR_UPLINK_SAY_25));
+        const uint32_t held = b.mission.run.uplink_held;
+        acr_gen1_unit *foe = rec(50);
+        foe->x = ACR_GX(500) * 64; foe->z = 500 * 64;             /* an enemy steps in: stalled */
+        foe->brain = ACR_GEN1_BRAIN_NONE;
+        step(22);
+        EXPECT(b.mission.run.uplink_state == ACR_UPLINK_CONTESTED && b.mission.run.uplink_held <= held + 1);
+        EXPECT(b.mission.run.uplink_said & (1u << ACR_UPLINK_SAY_CONTESTED));
+        kill(50);                                                 /* cleared: it runs again, to 100% and the win */
+        for (int t = 0; t < 22 * 30 && !b.mission.end_ticks; ++t) { b.f[0].ac.z = 0; b.f[0].ap = b.f[0].ap_max; step(1); }
+        EXPECT(b.mission.run.uplink_held >= 20u * 22 && b.mission.run.uplink_state == ACR_UPLINK_DONE);
+        EXPECT(b.mission.end_ticks && !(b.mission.flags & ACR_GEN1_MISSION_FAIL));
+        EXPECT(b.mission.run.uplink_said & (1u << ACR_UPLINK_SAY_DONE));
     }
 
     if (failures) { printf("%d failure(s)\n", failures); return 1; }

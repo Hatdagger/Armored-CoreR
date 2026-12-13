@@ -278,6 +278,28 @@ int acr_gen1_custom_parse(const char *text, size_t len, acr_gen1_custom *c, char
                     for (int i = 0; i < 3; ++i) c->capture[i] = v[i];
                     c->capture_on = 1;
                 }
+                else if (!strcmp(key, "uplink")) {
+                    /* uplink = [x, z, radius, seconds] */
+                    int v[4] = { 0, 0, 0, 0 };
+                    if (read_numbers(&p, le, v, 4) < 4 || v[2] < 500 || v[2] > 20000 || v[3] < 10 || v[3] > 1800) {
+                        say_err(err, err_size, "uplink must be [x, z, radius 500-20000, seconds 10-1800]", c->id);
+                        return 0;
+                    }
+                    for (int i = 0; i < 4; ++i) c->uplink[i] = v[i];
+                    c->uplink_on = 1;
+                }
+                else if (!strcmp(key, "needs")) {
+                    /* needs = ["C36", ...] */
+                    const char *q = p < le && *p == '[' ? p + 1 : le;
+                    c->needs = 0;
+                    while (q < le && *q != ']') {
+                        if (*q == '"') {
+                            if (c->needs >= ACR_GEN1_MISSION_NEEDS) { say_err(err, err_size, "needs takes up to 4 missions", c->id); return 0; }
+                            q = read_string(q, le, c->need[c->needs], sizeof c->need[0]);
+                            if (c->need[c->needs][0]) ++c->needs;
+                        } else ++q;
+                    }
+                }
                 else if (!strcmp(key, "kill_pay")) { const long v = strtol(p, NULL, 10); c->kill_pay = v < 0 ? 0 : v > 100000 ? 100000 : (int32_t)v; }
                 else if (!strcmp(key, "allies") || !strcmp(key, "defend") || !strcmp(key, "later") || !strcmp(key, "wave")) {
                     int v[ACR_GEN1_PLACEMENTS];
@@ -430,7 +452,8 @@ int acr_gen1_custom_parse(const char *text, size_t len, acr_gen1_custom *c, char
                     have_win = 1;
                     if (!strcmp(w, "destroy all")) c->win = ACR_GEN1_CUSTOM_WIN_ALL;
                     else if (!strcmp(w, "destroy targets")) c->win = ACR_GEN1_CUSTOM_WIN_TARGETS;
-                    else { say_err(err, err_size, "win must be \"destroy all\" or \"destroy targets\"", w); return 0; }
+                    else if (!strcmp(w, "uplink")) c->win = ACR_GEN1_CUSTOM_WIN_UPLINK;
+                    else { say_err(err, err_size, "win must be \"destroy all\", \"destroy targets\" or \"uplink\"", w); return 0; }
                 }
                 else if (!strcmp(key, "targets")) {
                     int v[ACR_GEN1_CUSTOM_TARGETS];
@@ -497,6 +520,10 @@ int acr_gen1_custom_parse(const char *text, size_t len, acr_gen1_custom *c, char
     }
     if (c->acus && !c->have_card) { say_err(err, err_size, "ac_unit needs squad_card", c->id); return 0; }
     if (c->squad && !c->have_card) { say_err(err, err_size, "squad needs squad_card", c->id); return 0; }
+    if (c->win == ACR_GEN1_CUSTOM_WIN_UPLINK && !c->uplink_on) {
+        say_err(err, err_size, "win is \"uplink\" but there is no uplink line", c->id);
+        return 0;
+    }
     if (c->win == ACR_GEN1_CUSTOM_WIN_TARGETS && !c->targets) {
         say_err(err, err_size, "win is \"destroy targets\" but there are no targets", c->id);
         return 0;
@@ -638,7 +665,8 @@ int acr_gen1_custom_spec(const acr_gen1_custom *c, const char *base, size_t base
     o += snprintf(json + o, sizeof json - (size_t)o, "{\"id\":\"win\",\"when\":");
     if (c->capture_on) o += snprintf(json + o, sizeof json - (size_t)o, "{\"all\":[{\"player_near\":{\"x\":%d,\"z\":%d,\"r\":%d}},",
                                      (int)c->capture[0], (int)c->capture[1], (int)c->capture[2]);
-    if (c->win == ACR_GEN1_CUSTOM_WIN_ALL) o += snprintf(json + o, sizeof json - (size_t)o, "{\"all_destroyed\":true}");
+    if (c->win == ACR_GEN1_CUSTOM_WIN_UPLINK) o += snprintf(json + o, sizeof json - (size_t)o, "{\"uplink_done\":true}");
+    else if (c->win == ACR_GEN1_CUSTOM_WIN_ALL) o += snprintf(json + o, sizeof json - (size_t)o, "{\"all_destroyed\":true}");
     else {
         o += snprintf(json + o, sizeof json - (size_t)o, "{\"destroyed\":[");
         for (int i = 0; i < c->targets; ++i) o += snprintf(json + o, sizeof json - (size_t)o, "%s%d", i ? "," : "", c->target[i]);
@@ -696,6 +724,13 @@ int acr_gen1_custom_spec(const acr_gen1_custom *c, const char *base, size_t base
     out->ours_ai = !c->disc_ai;
     out->allies = c->allies;
     out->later = c->later;
+    if (c->uplink_on) {
+        out->uplink_on = 1;
+        out->uplink_x = c->uplink[0];
+        out->uplink_z = c->uplink[1];
+        out->uplink_r = c->uplink[2];
+        out->uplink_ticks = (uint32_t)c->uplink[3] * ACR_GEN1_CUSTOM_TICKS_PER_S;
+    }
     for (int w = 0; w < c->waves; ++w) acr_gen1_pset_or(&out->later, c->wave[w]);
     snprintf(out->name, sizeof out->name, "%s", c->name);
     free(layout);
@@ -718,6 +753,9 @@ void acr_gen1_custom_info(const acr_gen1_custom *c, acr_gen1_mission_info *m) {
     m->dust = c->dust;
     m->music = c->music;
     m->drop_intro = c->drop_intro;
+    m->needs = c->needs;
+    memcpy(m->need, c->need, sizeof m->need);
+    m->uplink = c->uplink_on;
     m->kill_pay = c->kill_pay;
     m->start_on = c->start_on;
     for (int i = 0; i < 4; ++i) m->start_at[i] = c->start_at[i];

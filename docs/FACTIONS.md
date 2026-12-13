@@ -16,7 +16,7 @@ decisions: project doc "Factions and the corporate war: plan" (https://claude.ai
 | D. What counts | Only missions shipped with the game. No community missions, MY MISSIONS files or custom maps. |
 | E. Seasons | Monthly; the first season starts January 2027. Also an arena per side: Murakumo, Chrome and Nest have ranked lists in brackets (C, B, A..., 5-10 entries each, a set number of missions to move up); Independents a free sub-arena-style list where anyone can be challenged. |
 | F. Cheating | Limits, sanity checks and admin tools first; replay checks later if needed. |
-| Nest neutral (2026-12-13) | Owner: "the NEST should remain neutral and cut from the factions. Instead we will just keep it 3 way with independent". Raven's Nest is no longer a side: it stays a client whose jobs anyone can take, with no war effect and no war bonus. Where the Nest's parts group, bracket arena and betrayals go is still open (rows B and E above were written with the Nest as a side). |
+| Nest neutral (2026-12-13) | Owner: "the NEST should remain neutral and cut from the factions. Instead we will just keep it 3 way with independent". Raven's Nest is no longer a side: it stays a client whose jobs anyone can take, with no war effect and no war bonus. Nest betrayals are dropped. Parts (owner's pick on 2026-12-13): three groups stay, Murakumo, Chrome and Nest; Nest parts are neutral and unlock by finishing Nest contracts, for any side. Arenas (assumed, not yet confirmed): bracket arenas for Murakumo and Chrome, the open list for Independents, and the regular arena as neutral Nest ground. |
 
 ## Stages
 
@@ -26,7 +26,9 @@ decisions: project doc "Factions and the corporate war: plan" (https://claude.ai
    costs and WAR AID order.
 3b. Offered missions changing with the war; Independents' hard versions and hunters; corp escorts.
    These need mission content (variants per side) and are next.
-4. Faction parts and RAID missions; the per-side arenas; defection missions and debt.
+4. Faction parts and RAID missions; the per-side arenas; defection missions and debt. Started 2026-12-13: Uplink
+   Hack team missions locate a corp's resource centres and unlock RAID missions on them (`needs`): C36 Uplink:
+   Murakumo unlocks C37 Raid: Murakumo Refinery (docs/missions/CUSTOM.md). Raids don't give parts yet.
 5. Mission builder fields, admin tools, the player guide.
 
 ## Stage 1: what is in the game
