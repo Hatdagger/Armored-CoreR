@@ -13,6 +13,17 @@ STALLED when it doesn't) and its end words are HACK STOPPED / HACK COMPLETED. So
 
 **Way back.** Revert this PR; or drop the `side_b_at` line from `c36-uplink-murakumo.toml` to stop offering VS C36.
 
+## 2026-12-13: C35 cut to 16 raiders in 4 waves of 4 (Raider Waves)
+
+**Why.** Owner: "30 ACs mission is crazy, let's do it in 4 waves of 4 and reduce total to 16".
+
+**Now.** C35 is "Raider Waves": 16 raider ACs, 4 at the start and three `wave` lines of 4 (each comes in once the
+one before is down, from alternating sides); your allies cut from 5 to 3, so your side is 4 too. At most 8 ACs at
+once (was 30). `squad_ap` 60 / `squad_damage` 50 (was 40 / 35). Briefing pages say so. The 30-AC limit itself
+stays (tested with a made-up file in `test_gen1_mspec`).
+
+**Way back.** Revert the PR: `data/missions/acr/c35-thirty-acs.toml` and the C35 checks in `tests/test_gen1_mspec.c`.
+
 ## 2026-12-13: Versus missions in big matches (big matches, step 5b)
 
 **Why.** Owner: "Or versus missions with squads of up to 3 or 4" "Per side". The Uplink Hack players-vs-players

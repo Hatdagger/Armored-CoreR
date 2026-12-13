@@ -8,7 +8,7 @@ up to 3 or 4" "Per side". Inspired by NineBreaker PC's 16-AC Versus.
 
 | Step | What | State |
 | --- | --- | --- |
-| 1 | Missions hold 30 ACs (AC units); C35 Thirty ACs | done, PR 396 |
+| 1 | Missions hold 30 ACs (AC units); C35 Thirty ACs (2026-12-13: cut to Raider Waves, 16 raiders in 4 waves of 4) | done, PR 396 |
 | 2 | The fight engine holds 16 real ACs on up to 16 teams (free-for-all too); `--big` test fights | done, PR 397 |
 | 3 | Host-runs-the-game online mode: the engine part (`src/net/acr_hostrun.{h,c}`) and its tests | done, PR 398 |
 | 3b | ... hooked into the game: a 16-PC link and lobby (`net_party`), the match, the HUD, NETWORK screen rows | done, PR 399 |
@@ -123,7 +123,7 @@ players (`NET_MENU_VS_MAX`). Command line: `--party-host --party-mission C35 --p
 - The end: side A reads MISSION ACCOMPLISHED / MISSION FAILED, side B YOU STOPPED THEM / THEY GOT THROUGH, both
   with ESC: LEAVE (co-op missions in a big match now get their words too; before, nothing showed).
 - `net_party` version 4 (the versus flag in SEAT). The lobby says "VERSUS MISSION C35  PLAYERS 3 OF 8".
-- C35 Thirty ACs is the first: side B starts among the raiders (`side_b_at = [0, 0, -8000, 0]`).
+- C35 (Raider Waves, was Thirty ACs) is the first: side B starts among the raiders (`side_b_at = [0, 0, -8000, 0]`).
 - `missions_side_b_at()` (missions.h) for code that needs the second start (the Uplink Hack versus file builds on
   it).
 

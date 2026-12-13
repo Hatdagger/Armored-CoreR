@@ -2549,13 +2549,16 @@ int main(void) {
             acr_gen1_custom_acu_parts(&c, 2, p);
             EXPECT(p[ACR_GEN1_SLOT_HEAD] == 3 && p[ACR_GEN1_SLOT_BACK_L] == 41 && p[ACR_GEN1_SLOT_HAND] == 2 && p[ACR_GEN1_SLOT_BACK_R] == 4);
         }
-        /* Big battles (2026-12-12): C35 Thirty ACs has 29 AC units (you make
-         * 30), placements 50-78; allies 50-54 wear ally_paint. Placements
-         * past 63 work in every list (they were one 64-bit word before). */
-        EXPECT(acr_gen1_custom_find("C35", &c) && c.acus == 29 && c.adds == 29 && c.have_ally_paint && c.ally_paint[2] == 40);
+        /* Big battles (2026-12-12): C35 had 29 AC units at once. Since
+         * 2026-12-13 (owner) it is Raider Waves: 3 allies (50-52, in
+         * ally_paint) and 16 raiders, 53-56 at the start and three waves of
+         * 4 (57-68). Placements past 63 work in every list (they were one
+         * 64-bit word before); the synthetic file below still fills 30. */
+        EXPECT(acr_gen1_custom_find("C35", &c) && c.acus == 19 && c.adds == 19 && c.have_ally_paint && c.ally_paint[2] == 40);
+        EXPECT(c.waves == 3 && acr_gen1_pset_has(&c.wave[0], 57) && acr_gen1_pset_has(&c.wave[2], 68) && !acr_gen1_pset_has(&c.wave[0], 56));
         /* 2026-12-13: a versus mission's second start (side_b_at), C35 the first. */
         EXPECT(c.side_b_on && c.side_b_at[0] == 0 && c.side_b_at[2] == -8000 && c.side_b_at[3] == 0);
-        EXPECT(acr_gen1_pset_has(&c.allies, 54) && !acr_gen1_pset_has(&c.allies, 55) && c.acu[28].group == 5);
+        EXPECT(acr_gen1_pset_has(&c.allies, 52) && !acr_gen1_pset_has(&c.allies, 53) && c.acu[18].group == 5);
         EXPECT(acr_gen1_custom_builtin_spec(&c, &spec, err, sizeof err) && acr_gen1_pset_has(&spec.allies, 50));
         {
             static char big[8192];
