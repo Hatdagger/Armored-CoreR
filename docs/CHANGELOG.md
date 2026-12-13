@@ -13,7 +13,7 @@ again; `needs` teasers (SIGNAL LOST) still show; missions this import can't fly 
 says how many jobs are held back ("+N LATER"). Other folders are unchanged. `ACR_MISSIONS_ALL=1` shows everything.
 Code: `acr_gen1_missions_progress` (src/gen1/acr_gen1_missions.c), `progress_rows` in src/platform/sdl3/missions.c.
 
-**Way back.** Revert this PR (merge commit WAYBACK); or for one build, `progress_rows` returning `n` shows all.
+**Way back.** Revert this PR (PR 412, merge commit 7244811); or for one build, `progress_rows` returning `n` shows all.
 
 ## 2026-12-13: Raven's Nest is neutral; three sides (factions)
 
