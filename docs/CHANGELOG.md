@@ -26,7 +26,7 @@ the war: no war bonus (`acr_faction_pay`), no Nest line on the standings or the 
 is neutral). Relay: `side=nest` is refused, `client=nest` still allowed, `/v1/war` no longer sends `nest_jobs`.
 New `acr_faction_pickable`. Docs: docs/FACTIONS.md.
 
-**Way back.** Revert this PR (merge commit WAYBACK). Saves written in between hold no "nest" side, so nothing in
+**Way back.** Revert this PR (PR 406, merge commit fe02709). Saves written in between hold no "nest" side, so nothing in
 them needs fixing; relay results stored in between have no `nest` side either.
 ## 2026-12-13: Uplink Hack versus: players attack the uplink (VS C36)
 
