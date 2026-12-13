@@ -25,7 +25,9 @@ decisions: project doc "Factions and the corporate war: plan" (https://claude.ai
    costs and WAR AID order.
 3b. Offered missions changing with the war; Independents' hard versions and hunters; Nest betrayals; corp escorts.
    These need mission content (variants per side) and are next.
-4. Faction parts and RAID missions; the per-side arenas; defection missions and debt.
+4. Faction parts and RAID missions; the per-side arenas; defection missions and debt. Started 2026-12-13: Uplink
+   Hack team missions locate a corp's resource centres and unlock RAID missions on them (`needs`): C36 Uplink:
+   Murakumo unlocks C37 Raid: Murakumo Refinery (docs/missions/CUSTOM.md). Raids don't give parts yet.
 5. Mission builder fields, admin tools, the player guide.
 
 ## Stage 1: what is in the game

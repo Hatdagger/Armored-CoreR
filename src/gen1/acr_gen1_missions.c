@@ -344,6 +344,16 @@ unsigned acr_gen1_mission_flags(const acr_gen1_mission_record *rec, const char *
     return i < 0 ? 0u : rec->flags[i];
 }
 
+int acr_gen1_mission_locked(const acr_gen1_mission_record *rec, const acr_gen1_mission_info *m, const char **first) {
+    if (first) *first = NULL;
+    for (int k = 0; m && k < m->needs && k < ACR_GEN1_MISSION_NEEDS; ++k)
+        if (!m->need[k][0] || !rec || !(acr_gen1_mission_flags(rec, m->need[k]) & ACR_GEN1_MISSION_DONE_BIT)) {
+            if (first) *first = m->need[k];
+            return 1;
+        }
+    return 0;
+}
+
 typedef struct out_buf { char *b; size_t size, len; } out_buf;
 
 static void put(out_buf *o, const char *fmt, ...) {

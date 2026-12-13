@@ -50,6 +50,7 @@ struct acr_gen1_fighter;
 #define ACR_GEN1_MISSION_PAGES  8
 #define ACR_GEN1_MISSION_TEXT   400   /* bytes per page (the disc's longest is under 200) */
 #define ACR_GEN1_MISSION_ID     12
+#define ACR_GEN1_MISSION_NEEDS  4     /* a mission file's `needs`: missions cleared first */
 #define ACR_GEN1_MISSION_PERIMS 5     /* a mission file's `perimeter` boxes (3 out-of-area boxes each) */
 #define ACR_GEN1_MISSION_SQUAD  3     /* enemy ACs of a mission file's squad (fighters 1..3) */
 
@@ -89,6 +90,11 @@ typedef struct acr_gen1_mission_info {
     uint8_t  squad_intro;                     /* the squad intro before control (mission_intro.h) */
     uint8_t  drop_intro;                      /* our mission files' `intro = "drop"`: dropped in from the sky (mission_intro.h) */
     int32_t  kill_pay;                        /* our mission files: credits per enemy you down (the report's special addition) */
+    /* Our mission files' `needs` (acr_gen1_custom.h): missions that must be
+     * cleared on this save before this one opens (acr_gen1_mission_locked). */
+    uint8_t  needs;
+    char     need[ACR_GEN1_MISSION_NEEDS][ACR_GEN1_MISSION_ID];
+    uint8_t  uplink;                          /* our mission files' `uplink`: an Uplink Hack mission */
     uint8_t  perims;                          /* our mission files' `perimeter` lines (acr_gen1_custom.h) */
     int32_t  perim[ACR_GEN1_MISSION_PERIMS][6];
     uint8_t  start_on;                        /* our mission files' `start_at`: the player starts at start_at (game x, y down, z, facing) */
@@ -208,6 +214,10 @@ typedef struct acr_gen1_mission_record {
 void acr_gen1_mission_book(acr_gen1_mission_record *rec, const char *id, int success);
 /* The mission's flags (0 = never played). */
 unsigned acr_gen1_mission_flags(const acr_gen1_mission_record *rec, const char *id);
+/* Our mission files' `needs`: 1 while a mission it needs isn't cleared on
+ * this record (the list shows it as SIGNAL LOST); `first` gets the first
+ * such id (may be NULL). */
+int acr_gen1_mission_locked(const acr_gen1_mission_record *rec, const acr_gen1_mission_info *m, const char **first);
 
 /* ---- Master of Arena's story (acr_gen1_moa_flow.h) ---- */
 /* The chapter windows from the MoA rows of the list ("MOA-NN"). */

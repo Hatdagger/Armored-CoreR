@@ -60,6 +60,12 @@ typedef struct battle_hud_state {
                                 (arena and VS fights, never missions) */
     const char *ac_name;
     int time_ms;             /* round clock; < 0: none (shown above the radar) */
+    /* Our Uplink Hack missions (acr_gen1_mspec.h uplink, 2026-12-13): the
+     * hack's bar under the compass (permille done, state ACR_UPLINK_*) and
+     * the zone on the radar (its middle as an offset from the AC, engine
+     * axes, and its radius). uplink_on 0: none. */
+    int uplink_on, uplink_permille, uplink_state;
+    int uplink_dx, uplink_dz, uplink_r;
 } battle_hud_state;
 
 /* Loads the PNGs in <import_dir>/hud. 0 if the import has no HUD pictures (an
