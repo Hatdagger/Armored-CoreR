@@ -11,10 +11,10 @@ up to 3 or 4" "Per side". Inspired by NineBreaker PC's 16-AC Versus.
 | 1 | Missions hold 30 ACs (AC units); C35 Thirty ACs | done, PR 396 |
 | 2 | The fight engine holds 16 real ACs on up to 16 teams (free-for-all too); `--big` test fights | done, PR 397 |
 | 3 | Host-runs-the-game online mode: the engine part (`src/net/acr_hostrun.{h,c}`) and its tests | done, PR 398 |
-| 3b | ... hooked into the game: a 16-PC link and lobby (`net_party`), the match, the HUD, NETWORK screen rows | this PR |
+| 3b | ... hooked into the game: a 16-PC link and lobby (`net_party`), the match, the HUD, NETWORK screen rows | done, PR 399 |
 | 4 | Big matches on the online lobby list and briefing codes (the relay), so no port forward is needed | later |
-| 5 | Co-op missions online: up to 4 players against one of our own missions | this PR |
-| 5b | Versus missions online (squads up to 4 a side) | next |
+| 5 | Co-op missions online: up to 4 players against one of our own missions | done, PR 403 |
+| 5b | Versus missions online (squads up to 4 a side) | this PR |
 
 Rollback (`docs/NETPLAY.md`) stays the 1v1 / 2-player co-op mode, and lockstep (`docs/LOCKSTEP.md`) stays a 2-4
 machine LAN mode (`ACR_LS_PLAYERS` is 4): neither works well past a few players, so 16 players need step 3.
@@ -107,6 +107,29 @@ Command line: `--party-host --party-mission C2 --party-acs 3`.
   booked, Esc leaves. The squad intro is skipped online.
 - The lobby says "CO-OP MISSION C2  PLAYERS 2 OF 4". `net_party` version 2 (the id travels in SEAT): older
   copies can't join newer hosts.
+
+## Versus missions in a big match (step 5b, 2026-12-13)
+
+Owner: "versus missions with squads of up to 3 or 4" "per side". A mission file with `side_b_at = [x, y, z,
+facing]` (docs/missions/CUSTOM.md) is offered twice in MODE: `CO-OP C35 ...` and `VS C35 ...`. VS takes 2-8
+players (`NET_MENU_VS_MAX`). Command line: `--party-host --party-mission C35 --party-versus --party-acs 4`.
+
+- Seat k is on side k % 2 (the host, seat 0, on side A). Side A (team 0) flies the mission from `start_at`, as in
+  co-op. Side B (team 1, with the mission's enemies: its squad, units and enemy `ac_unit`s) starts in its own
+  row at `side_b_at`, 700 apart.
+- Side B wins exactly when side A's mission fails: every side-A AC down, the clock out, or a lose condition (a
+  `defend` placement lost). That is the match result seen from team 0 (`round_result`, 2 = team 0 lost), so
+  nothing new runs in the engine.
+- The end: side A reads MISSION ACCOMPLISHED / MISSION FAILED, side B YOU STOPPED THEM / THEY GOT THROUGH, both
+  with ESC: LEAVE (co-op missions in a big match now get their words too; before, nothing showed).
+- `net_party` version 4 (the versus flag in SEAT). The lobby says "VERSUS MISSION C35  PLAYERS 3 OF 8".
+- C35 Thirty ACs is the first: side B starts among the raiders (`side_b_at = [0, 0, -8000, 0]`).
+- `missions_side_b_at()` (missions.h) for code that needs the second start (the Uplink Hack versus file builds on
+  it).
+
+Checked with no screen on 2026-12-13: 3 copies on C35 versus (2 on side A, 1 on side B), 14-22 checks in step,
+no desync. One run of three copies sharing one import folder once refused the third ("THE HOST'S STAGE IS
+DIFFERENT") and passed on a rerun: a headless race on the shared folder, not seen with separate imports.
 
 Checked with no screen on 2026-12-12: 3 copies on C2 Salvage Squad (3 players + 3 squad ACs on map 15), 14-15
 checks in step; 2 copies on C35 Thirty ACs (29 units) with 40 ms fake lag, 28 checks in step. Headless runs need

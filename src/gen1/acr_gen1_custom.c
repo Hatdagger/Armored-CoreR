@@ -272,6 +272,13 @@ int acr_gen1_custom_parse(const char *text, size_t len, acr_gen1_custom *c, char
                     c->start_at[3] &= 4095;
                     c->start_on = 1;
                 }
+                else if (!strcmp(key, "side_b_at")) {
+                    int v[4] = { 0, 0, 0, 0 };
+                    if (read_numbers(&p, le, v, 4) < 3) { say_err(err, err_size, "side_b_at must be [x, y, z, facing]", c->id); return 0; }
+                    for (int i = 0; i < 4; ++i) c->side_b_at[i] = v[i];
+                    c->side_b_at[3] &= 4095;
+                    c->side_b_on = 1;
+                }
                 else if (!strcmp(key, "capture")) {
                     int v[3] = { 0, 0, 0 };
                     if (read_numbers(&p, le, v, 3) < 3 || v[2] <= 0) { say_err(err, err_size, "capture must be [x, z, radius]", c->id); return 0; }
@@ -759,6 +766,8 @@ void acr_gen1_custom_info(const acr_gen1_custom *c, acr_gen1_mission_info *m) {
     m->kill_pay = c->kill_pay;
     m->start_on = c->start_on;
     for (int i = 0; i < 4; ++i) m->start_at[i] = c->start_at[i];
+    m->side_b_on = c->side_b_on;
+    for (int i = 0; i < 4; ++i) m->side_b_at[i] = c->side_b_at[i];
     m->perims = c->perims;
     memcpy(m->perim, c->perim, sizeof m->perim);
     m->time_ms = (int32_t)((int64_t)c->time_ticks * 1000 / ACR_GEN1_CUSTOM_TICKS_PER_S);

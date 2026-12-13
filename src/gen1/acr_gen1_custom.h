@@ -131,6 +131,12 @@ typedef struct acr_gen1_custom {
      * game x, y down, z), in place of the layout's. */
     uint8_t  start_on;
     int32_t  start_at[4];
+    /* `side_b_at = [x, y, z, facing]` (2026-12-13, versus missions): the
+     * second side's player start, as start_at. A mission with it can be
+     * flown as a VERSUS MISSION in a big match: the players on team 1 start
+     * here and win when team 0's mission fails. */
+    uint8_t  side_b_on;
+    int32_t  side_b_at[4];
     /* `capture = [x, z, radius]` (game axes, as start_at): the win also
      * needs the player within radius of (x, z) (2026-12-10, C20 Crash Site:
      * clear the guards, then reach the downed ship). */
