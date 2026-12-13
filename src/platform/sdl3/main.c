@@ -1302,6 +1302,65 @@ static void intro_name_pair(int k, const char *both) {
 static void intro_clear_names(void) {
     for (int k = 0; k < ACR_GEN1_MAX_FIGHTERS; ++k) intro_name(k, "", "");
 }
+/* Team intro (owner, 2026-12-13: "If matches are larger than 1v1 we should
+ * change how intros are done for each team"): with more than two ACs the
+ * intro's close-ups are team shots. This view's team and the team it faces
+ * (the one with an AC nearest this view's team): their middles, how far
+ * they spread, the facing team's number, and how many teams there are. */
+typedef struct intro_teams {
+    float own[3], foe[3], own_r, foe_r, foe_yaw;
+    int own_team, foe_team, teams, members[ACR_GEN1_MAX_TEAMS];
+} intro_teams;
+static void intro_team_find(const acr_gen1_battle *b, int view, intro_teams *it) {
+    const int n = acr_gen1_battle_fighters(b);
+    float sum[ACR_GEN1_MAX_TEAMS][3] = { { 0 } };
+    SDL_zerop(it);
+    for (int k = 0; k < n; ++k) {
+        const int t = acr_gen1_battle_team(b, k);
+        if (!it->members[t]++) ++it->teams;
+        sum[t][0] += (float)b->f[k].ac.sx / 64.0f; sum[t][1] += -(float)b->f[k].ac.sy / 64.0f; sum[t][2] += (float)b->f[k].ac.sz / 64.0f;
+    }
+    it->own_team = acr_gen1_battle_team(b, view);
+    for (int c = 0; c < 3; ++c) it->own[c] = sum[it->own_team][c] / (float)it->members[it->own_team];
+    float best = -1.0f;
+    it->foe_team = it->own_team == 0 ? 1 : 0;
+    for (int k = 0; k < n; ++k) {   /* the facing team: its AC nearest our middle */
+        const int t = acr_gen1_battle_team(b, k);
+        if (t == it->own_team) continue;
+        const float dx = (float)b->f[k].ac.sx / 64.0f - it->own[0], dz = (float)b->f[k].ac.sz / 64.0f - it->own[2];
+        if (best < 0 || dx * dx + dz * dz < best) { best = dx * dx + dz * dz; it->foe_team = t; }
+    }
+    if (it->members[it->foe_team])
+        for (int c = 0; c < 3; ++c) it->foe[c] = sum[it->foe_team][c] / (float)it->members[it->foe_team];
+    for (int k = 0; k < n; ++k) {
+        const int t = acr_gen1_battle_team(b, k);
+        if (t != it->own_team && t != it->foe_team) continue;
+        const float *m = t == it->own_team ? it->own : it->foe;
+        const float dx = (float)b->f[k].ac.sx / 64.0f - m[0], dz = (float)b->f[k].ac.sz / 64.0f - m[2];
+        const float r = SDL_sqrtf(dx * dx + dz * dz);
+        if (t == it->own_team && r > it->own_r) it->own_r = r;
+        if (t == it->foe_team && r > it->foe_r) it->foe_r = r;
+    }
+    if (it->members[it->own_team] < 2) it->own_r = 0;   /* one AC: its own close-up */
+    if (it->members[it->foe_team] < 2) it->foe_r = 0;
+    if (it->own_r > 0 && it->own_r < 200) it->own_r = 200;
+    if (it->foe_r > 0 && it->foe_r < 200) it->foe_r = 200;
+    it->foe_yaw = SDL_atan2f(it->own[0] - it->foe[0], it->own[2] - it->foe[2]);   /* the facing team looks our way */
+}
+/* "TEAM 2" and its pilots ("ACE, ZIO, AI, AI"), for the plates. */
+static void intro_team_names(const acr_gen1_battle *b, int team, char *name, size_t name_size, char *list, size_t list_size) {
+    SDL_snprintf(name, name_size, "TEAM %d", team + 1);
+    list[0] = 0;
+    int shown = 0, more = 0;
+    for (int k = 0; k < acr_gen1_battle_fighters(b); ++k) {
+        if (acr_gen1_battle_team(b, k) != team) continue;
+        if (shown >= 6) { ++more; continue; }
+        const char *who = g_intro_pilot[k][0] ? g_intro_pilot[k] : g_intro_ac[k][0] ? g_intro_ac[k] : "AI";
+        if (shown++) SDL_strlcat(list, ", ", list_size);
+        SDL_strlcat(list, who, list_size);
+    }
+    if (more) { char m[16]; SDL_snprintf(m, sizeof m, " +%d", more); SDL_strlcat(list, m, list_size); }
+}
 static acr_gen1_ai g_ai[ACR_GEN1_MAX_FIGHTERS];
 static unsigned g_ai_round = 0;
 #define MISSION_FADE_MS 1500   /* a mission's end: the fade to black after it is decided */
@@ -1954,8 +2013,11 @@ static void coop_spawn(acr_gen1_battle *b) {
     }
 }
 /* A big fight (--big): fighter k on team k % teams (free-for-all when
- * teams = N), all on a ring round the middle of the stage (between its two
- * starts) or of the open floor, facing in; teammates next to each other. */
+ * teams = N), the teams spread evenly on a ring round the middle of the
+ * stage (between its two starts) or of the open floor, facing in. Each
+ * team stands together in a line across the ring, 700 apart (closer when a
+ * line would reach the next team), so the team intro can show it in one
+ * shot (2026-12-13; before, a team was spread over its share of the ring). */
 static void big_spawn(acr_gen1_battle *b) {
     const int n = acr_gen1_battle_fighters(b);
     const int teams = g_big_teams ? g_big_teams : 2;
@@ -1968,13 +2030,21 @@ static void big_spawn(acr_gen1_battle *b) {
         while (d * d < dx * dx + dz * dz) d += 64;
         r = (int32_t)(d / 2 > 1500 ? d / 2 : 1500);
     }
+    const int per = (n + teams - 1) / teams;   /* the most on a team */
+    /* the gap between two teams' middles: 2 r sin(180 / teams) (a line may take half of it) */
+    const int32_t chord = (int32_t)((int64_t)2 * r * acr_gen1_sin((uint16_t)(2048 / teams)) / 4096);
+    int32_t gap = 700;
+    if (per > 1 && chord / 2 / (per - 1) < gap) gap = chord / 2 / (per - 1);
+    if (gap < 300) gap = 300;
     for (int i = 0; i < n; ++i) {
-        b->f[i].team = (uint8_t)(i % teams);
-        /* teammates side by side: order the ring by team, then member */
-        const int slot = (i % teams) * ((n + teams - 1) / teams) + i / teams;
-        const uint16_t ang = (uint16_t)(slot * 4096 / n);
-        const int32_t x = cx - (int32_t)((int64_t)r * acr_gen1_sin(ang) / 4096);
-        const int32_t z = cz - (int32_t)((int64_t)r * acr_gen1_cos(ang) / 4096);
+        const int t = i % teams, m = i / teams;
+        const int count = (n - t + teams - 1) / teams;   /* on team t */
+        b->f[i].team = (uint8_t)t;
+        const uint16_t ang = (uint16_t)(t * 4096 / teams);
+        const int32_t along = (int32_t)((2 * m - (count - 1)) * gap / 2);   /* across the ring */
+        const int32_t sn = acr_gen1_sin(ang), cs = acr_gen1_cos(ang);
+        const int32_t x = cx - (int32_t)((int64_t)r * sn / 4096) + (int32_t)((int64_t)along * cs / 4096);
+        const int32_t z = cz - (int32_t)((int64_t)r * cs / 4096) - (int32_t)((int64_t)along * sn / 4096);
         acr_gen1_ac_spawn(&b->f[i].ac, b->f[i].def, x * 64, z * 64, ang);
         b->f[i].ac.y = b->f[i].ac.py = b->f[i].ac.sy = cy * 64;
     }
@@ -3088,6 +3158,7 @@ static net_party *party_open(const char *dir, const char *join, int stage, const
     ps.pilot_name = g_hangar.pilot_name;
     memcpy(ps.paint, g_hangar.paint, sizeof ps.paint);
     ps.mission = g_party_mission;
+    ps.intro = intro_wanted();   /* the team intro (a versus match; the host's setting counts) */
     if (ps.host && g_party_mission[0]) {   /* a co-op mission: its own map; at most 4 players, no AI fill */
         if (missions_launch_variant(g_party_mission, 1) && missions_fight_info()) stage = missions_fight_info()->stage;
         else { SDL_snprintf(err, (size_t)err_size, "MISSION %s CAN'T BE FLOWN HERE.", g_party_mission); return NULL; }
@@ -6929,6 +7000,14 @@ int main(int argc, char **argv) {
                     rules.ai_half = g_stage_on ? g_stage.half : ARENA;
                     rules.ai_seed = pinfo.seed;
                     rules.human_mask = (uint16_t)((1u << np_) - 1u);
+                    if (!mis_ && pinfo.intro) {   /* the team intro: the host's FIGHT INTRO, the first round */
+                        rules.intro_ms = ACR_GEN1_INTRO_MS;
+                        g_intro_mode = "BIG MATCH";
+                        intro_clear_names();
+                        for (int k = 0; k < nf_; ++k)
+                            if (k < np_) intro_name(k, pinfo.name[k], pinfo.pilot[k]);
+                            else { char ai_[12]; SDL_snprintf(ai_, sizeof ai_, "AI %d", k + 1); intro_name(k, "AI", ai_); }
+                    }
                     for (int k = 0; k < nf_; ++k) {
                         acr_gen1_ai_preset(&rules.ai[k], ACR_GEN1_AI_BALANCED);   /* who flies a player who leaves too */
                         if (mis_ && k >= np_) rules.ai[k] = k == np_ ? mf_->ai : mf_->pair_ai[k - np_ - 1];   /* the squad's own AI */
@@ -8298,6 +8377,21 @@ int main(int argc, char **argv) {
                         sc_.foe[1] = -(tprev.sy + (T->sy - tprev.sy) * a) / 64.0f;
                         sc_.foe[2] = (tprev.sz + (T->sz - tprev.sz) * a) / 64.0f;
                         sc_.foe_yaw = (float)T->syaw * (6.2831853f / 4096.0f);
+                        sc_.own_r = sc_.foe_r = 0;
+                        for (int c = 0; c < 3; ++c) sc_.own_team[c] = sc_.own[c];
+                        if (acr_gen1_battle_fighters(&battle) > 2 && g_rogue_fight != 3) {   /* team shots */
+                            intro_teams it_;
+                            intro_team_find(&battle, view, &it_);
+                            for (int c = 0; c < 3; ++c) { sc_.own_team[c] = it_.own[c]; sc_.foe[c] = it_.foe[c]; }
+                            sc_.own_r = it_.own_r; sc_.foe_r = it_.foe_r;
+                            if (it_.foe_r > 0) sc_.foe_yaw = it_.foe_yaw;
+                            if (it_.foe_r <= 0)   /* one AC facing: the nearest one itself */
+                                for (int k = 0; k < acr_gen1_battle_fighters(&battle); ++k)
+                                    if (acr_gen1_battle_team(&battle, k) == it_.foe_team) {
+                                        sc_.foe_yaw = (float)battle.f[k].ac.syaw * (6.2831853f / 4096.0f);
+                                        break;
+                                    }
+                        }
                         /* Where the shots stand: picked once an intro, where the stage leaves
                          * them a clear view (walls, pillars, ceilings). */
                         static struct { int ok; float fly_side, fly_r, fly_h, wide_ang, wide_h; } pick_[2];
@@ -8921,6 +9015,23 @@ int main(int argc, char **argv) {
                 ic_.ac[0] = g_intro_ac[ow_]; ic_.pilot[0] = g_intro_pilot[ow_];
                 ic_.ac[1] = g_intro_ac[fo_]; ic_.pilot[1] = g_intro_pilot[fo_];
                 ic_.online = g_net || two_players;
+                ic_.teams = 0;
+                ic_.card_line = NULL;
+                char tn_[2][16], tl_[2][96], cl_[48];
+                if (acr_gen1_battle_fighters(&battle) > 2 && g_rogue_fight != 3) {   /* team intro */
+                    intro_teams it_;
+                    intro_team_find(&battle, ow_, &it_);
+                    intro_team_names(&battle, it_.own_team, tn_[0], sizeof tn_[0], tl_[0], sizeof tl_[0]);
+                    intro_team_names(&battle, it_.foe_team, tn_[1], sizeof tn_[1], tl_[1], sizeof tl_[1]);
+                    ic_.teams = 1;
+                    for (int s_ = 0; s_ < 2; ++s_) { ic_.ac[s_] = tn_[s_]; ic_.pilot[s_] = tl_[s_]; }
+                    if (it_.teams > 2) {
+                        if (it_.teams == acr_gen1_battle_fighters(&battle))
+                            SDL_snprintf(cl_, sizeof cl_, "%d ACS  FREE-FOR-ALL", acr_gen1_battle_fighters(&battle));
+                        else SDL_snprintf(cl_, sizeof cl_, "%d ACS  %d TEAMS", acr_gen1_battle_fighters(&battle), it_.teams);
+                        ic_.card_line = cl_;
+                    }
+                }
                 fight_intro_draw(g_vw, intro_t_ + (float)ACR_GEN1_INTRO_MS, &ic_);
             } else if (!round_over && live_ms < ACR_GEN1_READY_MS + ACR_GEN1_GO_MS)
                 battle_hud_start_word(g_vw, g_hud_frame, live_ms < ACR_GEN1_READY_MS);

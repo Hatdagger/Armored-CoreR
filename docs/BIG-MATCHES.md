@@ -65,8 +65,8 @@ to 15 guests. Guests talk only to the host.
 - Start: the host fixes the roster and a random seed. Each guest starts once it holds the final roster; the host
   once every guest has said so, or after 5 s with the missing ones flown by the AI from the first step.
 - Match (`main.c`, `g_party`): seat k flies fighter k (the host is 0), the AI fills the seats after the players
-  with copies of the players' builds in turn (in the game's AI colours), fighter k on team k % teams in a ring
-  (`big_spawn`). 2-minute rounds, 5 s between them, the round's text says which team took it. Each player's
+  with copies of the players' builds in turn (in the game's AI colours), fighter k on team k % teams, each team together
+  in a line across a ring (`big_spawn`), with the team intro (docs/FIGHT-INTRO.md) when the host's FIGHT INTRO is on. 2-minute rounds, 5 s between them, the round's text says which team took it. Each player's
   SP-MODERN option and paint travel with their build.
 - A guest that goes quiet for 5 s (or says goodbye) is flown by the AI on every PC; the HUD says how many left.
   The host leaving ends it for the guests ("THE HOST LEFT"). Desync and lost-host notices as in 1v1.

@@ -27,7 +27,7 @@ typedef int sock_t;
 #  define close_sock close
 #endif
 
-#define VERSION 2   /* 2: the co-op mission's id in SEAT (2026-12-12) */
+#define VERSION 3   /* 2: the co-op mission's id in SEAT (2026-12-12); 3: the host's FIGHT INTRO in SEAT (2026-12-13) */
 enum { P_JOIN = 1, P_SEAT = 2, P_ENTRY = 3, P_REFUSE = 4, P_LEAVE = 5 };
 enum { R_DATA = 1, R_BUILD = 2, R_FULL = 3, R_STARTED = 4 };
 
@@ -68,6 +68,7 @@ struct net_party {
     member m[NET_PARTY_SEATS];
     int players, fighters, teams, stage;
     char mission[NET_PARTY_MISSION];
+    int intro;                    /* the host's FIGHT INTRO (SEAT) */
     uint32_t ver;
     int started;
     uint32_t seed;
@@ -237,6 +238,7 @@ static void send_seat(net_party *p, int seat, uint64_t now_ms) {
     b[n++] = (uint8_t)p->started;
     put32(b + n, p->seed); n += 4;
     memcpy(b + n, p->mission, NET_PARTY_MISSION); n += NET_PARTY_MISSION;
+    b[n++] = (uint8_t)p->intro;
     send_to(p, &g->addr, b, n, now_ms);
     if (g->have_ver == p->ver) return;
     for (int k = 0; k < p->players; ++k) {
@@ -324,7 +326,7 @@ static void guest_packet(net_party *p, const uint8_t *b, int len, uint64_t now_m
         p->state = NET_FAILED;
         return;
     }
-    if (b[5] == P_SEAT && len >= 25 + NET_PARTY_MISSION) {
+    if (b[5] == P_SEAT && len >= 26 + NET_PARTY_MISSION) {
         const uint32_t ver = get32(b + 6);
         if (ver != p->ver) p->have = 0;
         p->ver = ver;
@@ -347,6 +349,7 @@ static void guest_packet(net_party *p, const uint8_t *b, int len, uint64_t now_m
         p->seed = get32(b + 21);
         memcpy(p->mission, b + 25, NET_PARTY_MISSION);
         p->mission[NET_PARTY_MISSION - 1] = 0;
+        p->intro = b[25 + NET_PARTY_MISSION] ? 1 : 0;
         return;
     }
     if (b[5] == P_ENTRY && len >= 11 + MEMBER_BYTES) {
@@ -387,6 +390,7 @@ net_party *net_party_open(const net_party_setup *s, char *err, int err_size) {
         p->stage = s->stage > 0 ? s->stage : 0;
         p->stage_check = p->stage > 0 ? net_stage_check(s->import_dir, p->stage) : 0;
         if (s->mission) SDL_strlcpy(p->mission, s->mission, sizeof p->mission);
+        p->intro = s->intro ? 1 : 0;
         p->players = 1;
         p->m[0] = p->me;
         p->ver = 1;
@@ -456,6 +460,7 @@ static void fill_info(const net_party *p, net_party_info *info, uint16_t missing
     info->stage = p->stage;
     info->local = p->seat;
     SDL_strlcpy(info->mission, p->mission, sizeof info->mission);
+    info->intro = p->intro;
     info->seed = p->seed;
     info->missing = missing;
     for (int k = 0; k < p->players; ++k) {

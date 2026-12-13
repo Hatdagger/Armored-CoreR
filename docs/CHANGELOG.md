@@ -2,6 +2,21 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-13: Team intro for matches bigger than 1v1
+
+**Why.** Owner: "If matches are larger than 1v1 we should change how intros are done for each team".
+
+**Now.**
+- With more than two ACs the pre-fight intro shows teams: the card reads TEAM 1 VS TEAM 2 (or `12 ACS  4 TEAMS` /
+  `FREE-FOR-ALL`), the close-ups frame the facing team and then your own team, and the plates list each team's
+  pilots. docs/FIGHT-INTRO.md "Team intro".
+- Online big matches (versus) now have the intro at all: the host's FIGHT INTRO goes to every PC in SEAT
+  (net_party version 3: older copies can't join newer hosts).
+- Big matches start each team together in a line across the ring instead of spread over its share of it.
+
+**Way back.** Revert the PR. Only the spawn: the old `big_spawn` body (slot = team * per-team + member, spread
+evenly round the ring). Only the online intro: drop `rules.intro_ms` in main.c's party start.
+
 ## 2026-12-13: No yellow opponent name at the top of the fight screen
 
 **Why.** Owner: "We don't need the yellow text on screen with the enemy AC name or pilot name honestly", "It can
