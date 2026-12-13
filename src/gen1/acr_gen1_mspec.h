@@ -153,6 +153,7 @@ enum {
      * axes, any height (ours: our mission files' capture key, C20). */
     ACR_MSC_PLAYER_NEAR,
     ACR_MSC_PLAYER_IN_AREA,    /* our mission files' triggers: x0 <= x <= x1, z0 <= z <= z1 (game axes, any height) */
+    ACR_MSC_UPLINK_DONE,       /* {"uplink_done": true}: the spec's uplink hack is complete (our files' `uplink`) */
     ACR_MSC_UNSUPPORTED        /* never holds (a condition the runner doesn't know) */
 };
 /* Actions (mission-spec.md 2.4). */
@@ -352,7 +353,25 @@ typedef struct acr_gen1_mspec {
      * `allies`), and placements held back until an event spawns them
      * (`later` and the waves; they are not made at their section). */
     acr_gen1_pset allies, later;
+    /* Our mission files' `uplink` (2026-12-13, Uplink Hack missions): a
+     * hacker at a tower digs through the hack while the player's side holds
+     * the ground around it, king-of-the-hill style. The hack (run.uplink_held)
+     * climbs one a tick while a team-0 fighter (a player) stands within
+     * uplink_r of (uplink_x, uplink_z), game axes, any height, and no enemy
+     * (a team-1 unit or fighter) is inside; condition {"uplink_done": true}
+     * holds once it reaches uplink_ticks. 0 = none. */
+    uint8_t  uplink_on;
+    int32_t  uplink_x, uplink_z, uplink_r;
+    uint32_t uplink_ticks;
 } acr_gen1_mspec;
+/* The uplink's radio lines (our mission files' own lines, missions_own_line;
+ * the base after the keys' and doors' 1008-1010): connected, 25 / 50 / 75%,
+ * enemy in the zone, nobody holding it, complete. */
+#define ACR_GEN1_MSPEC_UPLINK_LINE 1011
+enum { ACR_UPLINK_SAY_START, ACR_UPLINK_SAY_25, ACR_UPLINK_SAY_50, ACR_UPLINK_SAY_75, ACR_UPLINK_SAY_CONTESTED,
+       ACR_UPLINK_SAY_UNGUARDED, ACR_UPLINK_SAY_DONE, ACR_UPLINK_LINES };
+/* The uplink's state (run.uplink_state), for the HUD's bar. */
+enum { ACR_UPLINK_IDLE, ACR_UPLINK_HACKING, ACR_UPLINK_CONTESTED, ACR_UPLINK_DONE };
 #define ACR_GEN1_MSPEC_LINES 250   /* radio / COM lines (FDAT 205 block 4) */
 
 /* Reads a spec (JSON). 0 with a message in `err` when it isn't one. */
@@ -420,6 +439,13 @@ typedef struct acr_gen1_mspec_run {
     struct { uint8_t on, model; int16_t from[3], to[3]; uint16_t ticks, left; int32_t speed; } fall;
     uint8_t  gim_ready;        /* acr_gen1_mspec_gimmicks has set the map's moving parts up */
     uint8_t  steer;            /* the steering's state byte (m1 0x800AC144): 0, then 1..`after` */
+    /* The uplink hack (spec uplink_on): ticks held so far, its state
+     * (ACR_UPLINK_*), the lines said (bit per ACR_UPLINK_SAY_*; contested /
+     * unguarded are said again after uplink_quiet ticks without one). */
+    uint32_t uplink_held;
+    uint8_t  uplink_state;
+    uint16_t uplink_said;
+    uint16_t uplink_quiet;
 } acr_gen1_mspec_run;
 
 /* A "fall" in flight: 1 with the extra model's slot (72 + n), where it is

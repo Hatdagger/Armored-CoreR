@@ -180,6 +180,14 @@ runner and unit behaviours as the disc missions (`RUNNER.md`). Code: `src/gen1/a
   - `capture = [x, z, radius]` (2026-12-10, C20): the win also needs you within `radius` of (x, z) (game axes, as
     `start_at`, any height): clear the field, then reach the spot. Spec condition `player_near`.
     `intro = "drop"`: you start 2,600 above it and fall in (no drop ship is drawn: there is no model for one).
+  - `uplink = [x, z, radius, seconds]` with `win = "uplink"` (2026-12-13, Uplink Hack team missions, C36): a zone
+    (game axes as `start_at`, any height; radius 500-20,000). The hack climbs one tick per game tick while a player (a
+    team-0 fighter: co-op partners count) is inside and no enemy (a team-1 unit made and up, or an enemy AC) is;
+    `seconds` (10-1,800) of holding win. Allies (the hacker you `defend`) count for neither side. The HUD shows an
+    UPLINK bar under the compass and the zone on the radar; radio lines at the start, 25/50/75%, when it stalls and
+    at 100% (numbers 1011-1017, `ACR_GEN1_MSPEC_UPLINK_LINE`). Spec condition `uplink_done`.
+  - `needs = ["C36", ...]` (2026-12-13, up to 4): the mission is locked (greyed, SIGNAL LOST) until every one of
+    those is cleared on this save. The Uplink Hack missions locate the resource centres their raids hit (C37).
   - `trigger = ["when", a, b, c, d, "do", ...]` (2026-12-10, mission builder; up to 8, each fires once, in file
     order as events `t0`..`t7` before the win event):
     - when: `"area", x0, z0, x1, z1` (you inside that box, game axes as `start_at`, any height: spec condition
