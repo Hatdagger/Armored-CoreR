@@ -8998,6 +8998,17 @@ int main(int argc, char **argv) {
                 if (ai_pilot_recording(view)) hs.recording = 1;   /* AI pilot training (ai_pilot.h) */
                 hs.ac_name = g_party ? pinfo.name[view] : g_net ? net_info.name[view] : view == 0 || !two_players ? g_hangar.ac_name : "";
                 hs.time_ms = (two_players || g_ai_mode) && g_round_clock ? (int)round_ms : -1;
+                /* Our Uplink Hack missions: the hack's bar and its zone on the radar. */
+                if (battle.mission.run.on && battle.mission.spec && battle.mission.spec->uplink_on &&
+                    battle.mission.spec->uplink_ticks) {
+                    const acr_gen1_mspec *us_ = battle.mission.spec;
+                    hs.uplink_on = 1;
+                    hs.uplink_permille = (int)((uint64_t)battle.mission.run.uplink_held * 1000u / us_->uplink_ticks);
+                    hs.uplink_state = battle.mission.run.uplink_state;
+                    hs.uplink_dx = ACR_GX(us_->uplink_x) - ac.sx / 64;   /* game x to engine x */
+                    hs.uplink_dz = us_->uplink_z - ac.sz / 64;
+                    hs.uplink_r = us_->uplink_r;
+                }
                 battle_hud_draw(&hs, g_vw, g_hud_frame);
             }
             acr_hud_fade(1.0f);   /* (the intro's fade: not the words over it) */

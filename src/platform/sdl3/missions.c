@@ -763,6 +763,10 @@ static const acr_gen1_custom *own_file(void) {
     return &c;
 }
 
+/* Our mission files' `needs` (2026-12-13): a raid stays SIGNAL LOST until
+ * the Uplink Hack that locates it is cleared on this save. */
+static int locked(const acr_gen1_mission_info *m) { return acr_gen1_mission_locked(&g_record, m, NULL); }
+
 const char *missions_own_line(int k) {
     const acr_gen1_custom *c = own_file();
     if (!c) return NULL;
@@ -770,6 +774,19 @@ const char *missions_own_line(int k) {
     if (more == 0) return c->keys ? "Locked. Find the key." : "This door is locked.";
     if (more == 1) return "Key picked up.";
     if (more == 2) return "Door unlocked.";
+    {   /* the uplink hack's lines (acr_gen1_mspec.h ACR_UPLINK_SAY_*) */
+        static const char *const k_uplink[ACR_UPLINK_LINES] = {
+            "Uplink connected. Hold the ground around the uplink.",
+            "Hack at 25%. Firewall down, pulling asset logs.",
+            "Hack at 50%. Supply routes coming through.",
+            "Hack at 75%. Almost there, keep them off the tower!",
+            "Enemy at the uplink! The hack is stalled.",
+            "Nobody on the uplink. Get back to the tower!",
+            "Hack complete. Site locations uploaded.",
+        };
+        const int u = k + ACR_GEN1_CUSTOM_LINE_BASE - ACR_GEN1_MSPEC_UPLINK_LINE;
+        if (u >= 0 && u < ACR_UPLINK_LINES) return k_uplink[u];
+    }
     return k >= 0 && k < c->trigs && c->trig[k].say[0] ? c->trig[k].say : NULL;
 }
 
@@ -1033,15 +1050,16 @@ static missions_command input(garage_action a) {
         }
         if (!M.nvis) return MC_NONE;
         /* Triangle / Tab reads a briefing that can't be flown yet. */
-        if (a == GA_INFO || (a == GA_OK && m->playable)) {
+        if (a == GA_INFO || (a == GA_OK && m->playable && !locked(m))) {
             as_rolled(M.cur, &M.shown);
-            M.view_only = !m->playable;
+            M.view_only = !m->playable || locked(m);
             M.page = 0;
             load_pictures(M.cur);
             M.screen = MS_BRIEF;
             return MC_NONE;
         }
-        if (a == GA_OK) say("NOT AVAILABLE YET.");
+        if (a == GA_OK && m->playable && locked(m)) say("SIGNAL LOST: CLEAR THE UPLINK HACK THAT LOCATES IT FIRST.");
+        else if (a == GA_OK) say("NOT AVAILABLE YET.");
         return MC_NONE;
     case MS_BRIEF:
         if (a == GA_CANCEL) { M.screen = MS_LIST; return MC_NONE; }
@@ -1165,7 +1183,8 @@ static const char *status_of(const acr_gen1_mission_info *m, uint8_t c[3]) {
     static const uint8_t good[3] = { GOOD }, dim[3] = { DIM }, white[3] = { WHITE }, bad[3] = { BAD };
     const uint8_t *k = dim;
     const char *t = "NOT AVAILABLE";
-    if (m->playable) {
+    if (m->playable && locked(m)) t = "SIGNAL LOST";
+    else if (m->playable) {
         t = f & ACR_GEN1_MISSION_DONE_BIT ? "COMPLETED" : f & ACR_GEN1_MISSION_FAILED_BIT ? "FAILED" : "OPEN";
         k = f & ACR_GEN1_MISSION_DONE_BIT ? good : f & ACR_GEN1_MISSION_FAILED_BIT ? bad : white;
     }
@@ -1223,8 +1242,9 @@ static void draw_list(float hud_w) {
         SDL_snprintf(name, sizeof name, "%s%s", m->own ? m->id : "", m->own ? "  " : "");
         SDL_strlcat(name, m->name, sizeof name);
         upper(name, line, sizeof line);
-        const uint8_t r = m->playable ? (sel ? 255 : 220) : 120, g = m->playable ? (sel ? 220 : 230) : 135,
-                      b = m->playable ? (sel ? 120 : 235) : 145;
+        const int on_ = m->playable && !locked(m);   /* SIGNAL LOST rows are greyed too */
+        const uint8_t r = on_ ? (sel ? 255 : 220) : 120, g = on_ ? (sel ? 220 : 230) : 135,
+                      b = on_ ? (sel ? 120 : 235) : 145;
         acr_hud_text(x, y, line, r, g, b);
         /* a side's short name (MURAKUMO, CHROME, NEST): the full name ran into the reward */
         const int rqf = acr_faction_of_client(m->requester);
@@ -1238,14 +1258,14 @@ static void draw_list(float hud_w) {
                 acr_hud_rect(x + 236, y + 1, 9, 9, fc[0], fc[1], fc[2], 255, 1);
             }
         }
-        acr_hud_text(x + 252, y, rq, m->playable ? 220 : 120, m->playable ? 230 : 135, m->playable ? 235 : 145);
+        acr_hud_text(x + 252, y, rq, on_ ? 220 : 120, on_ ? 230 : 135, on_ ? 235 : 145);
         char c[24];
         num(pay_of(m), c, sizeof c);
         SDL_snprintf(line, sizeof line, "%s C", c);
-        text_right(x + w - 136, y, line, m->playable ? 220 : 120, m->playable ? 230 : 135, m->playable ? 235 : 145);
+        text_right(x + w - 136, y, line, on_ ? 220 : 120, on_ ? 230 : 135, on_ ? 235 : 145);
         uint8_t k[3];
         const char *st = status_of(m, k);
-        if (m->playable && acr_faction_war_aid(&g_war, war_side(), acr_faction_of_client(m->requester))
+        if (on_ && acr_faction_war_aid(&g_war, war_side(), acr_faction_of_client(m->requester))
             && !SDL_strcmp(st, "OPEN")) { static const uint8_t good[3] = { GOOD }; st = "WAR AID"; memcpy(k, good, 3); }
         text_right(x + w, y, st, k[0], k[1], k[2]);
     }
@@ -1548,8 +1568,19 @@ static void draw_brief(float hud_w) {
         }
         else if (m->custom) {
             acr_hud_text(x, y, "ARMORED-CORER MISSION.", DIM);
+            /* SIGNAL LOST: which mission locates it (its `needs`) */
+            const char *need_ = NULL;
+            if (m->playable && acr_gen1_mission_locked(&g_record, m, &need_)) {
+                char nl_[96];
+                const acr_gen1_mission_info *nm_ = NULL;
+                for (int r_ = 0; need_ && r_ < M.list.count; ++r_)
+                    if (!SDL_strcmp(M.list.m[r_].id, need_)) nm_ = &M.list.m[r_];
+                SDL_snprintf(nl_, sizeof nl_, "SIGNAL LOST. CLEAR %s %s FIRST.", need_ ? need_ : "", nm_ ? nm_->name : "");
+                upper(nl_, nl_, sizeof nl_);
+                acr_hud_text(x, y + 16, nl_, BAD);
+            }
             /* greyed: its map isn't in this import (missions_init); say which disc */
-            if (!m->playable)
+            else if (!m->playable)
                 acr_hud_text(x, y + 16, m->map >= ACR_GEN1_OWN_MAP_FIRST ? "NEEDS ITS MAP'S DISC IMPORTED (AC OR PP)."
                                         : m->map >= ACR_GEN1_AC1_MAP_BASE ? "NEEDS YOUR ARMORED CORE DISC IMPORTED (ITS MAPS)."
                                                                           : "NEEDS YOUR PROJECT PHANTASMA DISC IMPORTED.", BAD);

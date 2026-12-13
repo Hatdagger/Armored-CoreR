@@ -2,6 +2,28 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-13: Uplink Hack team missions (C36) and the first resource-centre raid (C37)
+
+**Why.** Owner: "A team has to protect a hacker who is looking up assets and locations to unlock more missions.
+Success allows the team to attack resource centers." Plan doc: https://claude.ai/artifact/Drnqt4wZ8MyTDbNKZKtDbE.
+
+**Now.**
+- Mission files take `uplink = [x, z, radius, seconds]` and `win = "uplink"`: the hack climbs only while a player
+  (any team-0 fighter, so co-op partners too) is in the zone and no enemy is; allied units (the hacker) count for
+  nobody. Radio lines at the start, 25 / 50 / 75%, when it stalls (contested / unguarded, again after 15 s of
+  quiet) and at 100%. Spec condition `uplink_done`; runner state `run.uplink_*` (`acr_gen1_mspec.c` `uplink_tick`).
+- HUD: an UPLINK bar under the compass (green hacking, amber CONTESTED, grey HOLD THE ZONE) and the zone's circle on
+  the radar (an arc on the rim when it is out of range), `battle_hud.c`.
+- Mission files take `needs = ["C36", ...]` (up to 4): the mission shows greyed with SIGNAL LOST until those are
+  cleared on this save (`acr_gen1_mission_locked`); its briefing says which mission locates it.
+- C36 Uplink: Murakumo (map 120, AC1's generator deck; Chrome job against Murakumo): guard the hacker's truck at
+  the dome, 4:00 of holding, timed attacks at 0:45 / 1:50 (an AC team) / 3:00. C37 Raid: Murakumo Refinery (map
+  109, AC1's fuel depot hall): destroy three fuel tanks; needs C36. Both need the AC1 disc imported.
+
+**Way back.** Revert this PR. To keep the keys but drop the missions, delete
+`data/missions/acr/c36-uplink-murakumo.toml` and `c37-raid-murakumo-refinery.toml` (and set the count in
+`tests/test_gen1_mspec.c` back to 32). Saves are unchanged (the lock reads the cleared marks already kept).
+
 ## 2026-12-13: Team intro for matches bigger than 1v1
 
 **Why.** Owner: "If matches are larger than 1v1 we should change how intros are done for each team".

@@ -64,7 +64,7 @@ enum { ACR_GEN1_TRIG_SPAWN, ACR_GEN1_TRIG_SAY, ACR_GEN1_TRIG_WIN, ACR_GEN1_TRIG_
 #define ACR_GEN1_CUSTOM_BREAKS    16
 #define ACR_GEN1_CUSTOM_TICKS_PER_S 22   /* the mission clock's rate (MoA: 3:00 = 3,960) */
 
-enum { ACR_GEN1_CUSTOM_WIN_ALL, ACR_GEN1_CUSTOM_WIN_TARGETS };
+enum { ACR_GEN1_CUSTOM_WIN_ALL, ACR_GEN1_CUSTOM_WIN_TARGETS, ACR_GEN1_CUSTOM_WIN_UPLINK };
 
 typedef struct acr_gen1_custom_member {
     char     ac[20], pilot[20];
@@ -136,6 +136,18 @@ typedef struct acr_gen1_custom {
      * clear the guards, then reach the downed ship). */
     uint8_t  capture_on;
     int32_t  capture[3];
+    /* `uplink = [x, z, radius, seconds]` (2026-12-13, Uplink Hack team
+     * missions): a hacker at a tower; the hack runs while you (or a co-op
+     * partner) hold the ground within radius of (x, z), game axes as
+     * start_at, and no enemy is inside; `seconds` of holding complete it.
+     * `win = "uplink"` wins on that (acr_gen1_mspec.h uplink). */
+    uint8_t  uplink_on;
+    int32_t  uplink[4];
+    /* `needs = ["C36", ...]` (2026-12-13): the mission is locked (SIGNAL
+     * LOST in the list) until every one of those is cleared on this save:
+     * the Uplink Hack missions locate the resource centres the raids hit. */
+    uint8_t  needs;
+    char     need[ACR_GEN1_MISSION_NEEDS][ACR_GEN1_MISSION_ID];
     /* `perimeter = [x0, z0, x1, z1, top, bottom]` (2026-12-10, mission
      * builder): the play area, engine x, z and y down; the out-of-area rule
      * holds only between top and bottom (a lower level can be left free).

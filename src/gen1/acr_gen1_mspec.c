@@ -312,6 +312,7 @@ static int cond_key(reader *r, int k) {
 #undef SIMPLE
     if (tok_is(r, k, "all_destroyed")) return new_cond(r, ACR_MSC_ALL_DESTROYED);
     if (tok_is(r, k, "radio_idle")) return new_cond(r, ACR_MSC_RADIO_IDLE);
+    if (tok_is(r, k, "uplink_done")) return new_cond(r, ACR_MSC_UPLINK_DONE);
     if (tok_is(r, k, "after_event") || tok_is(r, k, "ticks_after")) {
         const int after = tok_is(r, k, "after_event");
         const int e = event_index(r, after ? v : get(r, v, "event"));
@@ -1174,6 +1175,7 @@ static int cond(acr_gen1_battle *b, int ci) {
     case ACR_MSC_POINT_USED: return run->used_point >= 0 && run->used_point == c->a;
     case ACR_MSC_HOOK_EVENT: return c->a >= 0 && c->a < 32 && ((run->hooks >> c->a) & 1);
     case ACR_MSC_PLAYER_ON_FLOOR: return player_on_floor(b, c->a);
+    case ACR_MSC_UPLINK_DONE: return s->uplink_on && run->uplink_held >= s->uplink_ticks;
     case ACR_MSC_TIMER_LEFT_LE: return m->clock && m->clock <= (uint32_t)c->a;
     case ACR_MSC_RADIO_IDLE: return run->radio < 0;
     case ACR_MSC_RADIO_SHOWING: return run->radio == c->a;
@@ -1678,6 +1680,59 @@ int acr_gen1_mspec_area_box(const acr_gen1_battle *b, int bit, int32_t lo[3], in
     return 0;
 }
 
+/* Our mission files' uplink hack (spec uplink_on, 2026-12-13): while the
+ * fight runs, the hack climbs a tick for every tick a player (a team-0
+ * fighter standing) is within uplink_r of the tower and no enemy is (a
+ * team-1 unit made and up, or a team-1 fighter). Our allied units (the
+ * hacker itself stands there) count for neither side: the players hold the
+ * ground. Lines at the start, 25 / 50 / 75%, when it stalls (an enemy in
+ * the zone, or nobody holding it; again after 15 s of quiet) and at 100%. */
+#define UPLINK_QUIET (15 * 22)
+static int uplink_inside(const acr_gen1_mspec *s, int32_t gx, int32_t gz) {
+    const int64_t dx = gx - s->uplink_x, dz = gz - s->uplink_z;
+    return dx * dx + dz * dz <= (int64_t)s->uplink_r * s->uplink_r;
+}
+static void uplink_say(acr_gen1_mission *m, int k) {
+    m->run.uplink_said |= (uint16_t)(1u << k);
+    say(m, ACR_GEN1_MSPEC_UPLINK_LINE + k, 0);
+}
+static void uplink_tick(acr_gen1_battle *b) {
+    acr_gen1_mission *m = &b->mission;
+    acr_gen1_mspec_run *run = &m->run;
+    const acr_gen1_mspec *s = m->spec;
+    if (!s->uplink_on || !s->uplink_ticks || run->control_at < 0 || run->frozen || m->end_ticks) return;
+    if (run->uplink_held >= s->uplink_ticks) { run->uplink_state = ACR_UPLINK_DONE; return; }
+    if (!(run->uplink_said & (1u << ACR_UPLINK_SAY_START))) uplink_say(m, ACR_UPLINK_SAY_START);
+    int ours = 0, foes = 0;
+    const int n = acr_gen1_battle_fighters(b);
+    for (int i = 0; i < n; ++i) {
+        const acr_gen1_fighter *f = &b->f[i];
+        if (f->ap <= 0 || !uplink_inside(s, ACR_GX(f->ac.x / 64), f->ac.z / 64)) continue;
+        if (acr_gen1_battle_team(b, i) == 0) ++ours; else ++foes;
+    }
+    for (int u = 0; u < b->units && !foes; ++u) {
+        const acr_gen1_unit *un = &b->unit[u];
+        if (!(un->team & 1) || !un->active || un->down || un->ghost || un->ap <= 0 || un->wait == ACR_GEN1_WAIT_HIDDEN) continue;
+        foes += uplink_inside(s, ACR_GX(un->x / 64), un->z / 64);
+    }
+    const uint8_t was = run->uplink_state;
+    run->uplink_state = (uint8_t)(foes ? ACR_UPLINK_CONTESTED : ours ? ACR_UPLINK_HACKING : ACR_UPLINK_IDLE);
+    if (run->uplink_quiet) --run->uplink_quiet;
+    if (run->uplink_state == ACR_UPLINK_HACKING) {
+        ++run->uplink_held;
+        for (int q = 1; q <= 3; ++q) {
+            const int k = ACR_UPLINK_SAY_25 + q - 1;
+            if (!(run->uplink_said & (1u << k)) && (uint64_t)run->uplink_held * 4 >= (uint64_t)s->uplink_ticks * (uint32_t)q)
+                uplink_say(m, k);
+        }
+        if (run->uplink_held >= s->uplink_ticks) { run->uplink_state = ACR_UPLINK_DONE; uplink_say(m, ACR_UPLINK_SAY_DONE); }
+    } else if (run->uplink_state != was && !run->uplink_quiet && run->uplink_held > 0) {
+        /* stalled after it had started: say why, then keep quiet a while */
+        uplink_say(m, run->uplink_state == ACR_UPLINK_CONTESTED ? ACR_UPLINK_SAY_CONTESTED : ACR_UPLINK_SAY_UNGUARDED);
+        run->uplink_quiet = UPLINK_QUIET;
+    }
+}
+
 void acr_gen1_mspec_tick(acr_gen1_battle *b) {
     acr_gen1_mission *m = &b->mission;
     acr_gen1_mspec_run *run = &m->run;
@@ -1762,6 +1817,7 @@ void acr_gen1_mspec_tick(acr_gen1_battle *b) {
             if (((run->fired >> e) & 1) && run->fired_at[e] < run->tick && run->radio < 0 && !run->radio_waits &&
                 run->idle[e] < 0xFFFF)
                 ++run->idle[e];
+    uplink_tick(b);
     /* Every-tick hooks stop once an ending is requested (M+0x0C & 0x381). */
     if (!m->end_ticks && run->film_ev < 0)
         for (int e = 0; e < s->events; ++e) {

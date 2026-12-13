@@ -1,0 +1,52 @@
+# C37 Raid: Murakumo Refinery: Armored-CoreR's own mission (docs/missions/CUSTOM.md).
+# Owner, 2026-12-13: Uplink Hack missions locate a corp's resource centres
+# and "Success allows the team to attack resource centers". The first such
+# raid: locked (SIGNAL LOST in the list) until C36 Uplink: Murakumo is
+# cleared on this save (`needs`). Map 109 is AC1's Destroy Fuel Depot hall:
+# a road in from the south, the long depot hall, a yard at the far end.
+# Its three fuel tanks stand where the disc has them.
+
+id        = "C37"
+name      = "Raid: Murakumo Refinery"
+requester = "Chrome"
+against   = "Murakumo Millennium"
+needs     = ["C36"]
+map       = 109
+reward    = 48000
+time      = "8:00"
+layout    = "none"
+start_at  = [0, 0, -9300, 0]   # game axes: just inside the hall (the road's door stays shut), facing up it
+
+# 50-52: the refinery's fuel tanks (the targets), at the disc's spots.
+unit = ["109:3", 3008, -832, 10000, 0, 3000]
+unit = ["109:3", -2688, -832, 0, 0, 3000]
+unit = ["109:3", -64, -832, 4000, 0, 3000]
+targets = [50, 51, 52]
+win     = "destroy targets"
+
+# 53-58: wall guns along the hall, at the disc's mounts (the two by the
+# door left out: they would fire point-blank at the start).
+unit = ["109:1", -3072, -1765, -5836, 1024]
+unit = ["109:1", 3072, -1765, -4211, 3072]
+unit = ["109:1", 3072, -1765, 4110, 3072]
+unit = ["109:1", -3072, -1765, 5865, 1024]
+unit = ["109:1", 3072, -1765, 12800, 3072]
+
+# 59-63: walker MTs on the hall floor, and two more from the yard once the
+# first tank goes up.
+unit = ["109:2", 2400, 0, -3000, 2048]
+unit = ["109:2", -48, 0, 1500, 2048]
+unit = ["109:2", -2400, 0, 7000, 2048]
+unit = ["109:2", 283, 0, 14954, 2048]
+unit = ["109:2", -265, 0, 14954, 2048]
+later   = [62, 63]
+trigger = ["destroyed", 50, 0, 0, 0, "spawn", 62, 63]
+trigger = ["destroyed", 50, 0, 0, 0, "say", "Tank one is burning. Guards coming from the yard."]
+
+kill_pay = 1500
+
+pages = [
+  "The uplink hack found it: one of\nMurakumo's refineries, dug into a\nhall off the old depot road.",
+  "Destroy @1all three fuel tanks@0.\nThe hall has guns on its walls and\nwalker MTs on the floor. Every\nguard you down pays extra.",
+  "Theater of operations: \n  Murakumo refinery\nEnemy forces:\n  MT x5, wall guns x6\nObjective: Destroy the fuel tanks\nTime limit: 8:00",
+]
