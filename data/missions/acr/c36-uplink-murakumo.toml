@@ -23,6 +23,11 @@ time      = "8:00"
 layout    = "none"
 start_at  = [10000, 0, 13500, 0]     # game axes: on the deck, south-west of the dome, facing north
 intro     = "drop"
+# Versus (big match "VS C36", 2026-12-13: owner picked AI attackers and
+# player attackers both): side B starts at the deck's west end facing the
+# dome, fights alongside Murakumo's units, and wins by stopping the hack
+# (the truck destroyed, every defender down, or the clock out).
+side_b_at = [13000, 0, 17500, 3072]
 
 # The uplink: the zone around the dome (game x, z, radius) and 4:00 of holding.
 uplink    = [6000, 18500, 3500, 240]
