@@ -380,7 +380,56 @@ static void test_factions(void) {
     EXPECT(sides[ACR_FACTION_MURAKUMO] && sides[ACR_FACTION_CHROME] && sides[ACR_FACTION_NEST]);
 }
 
+/* Progression (owner, 2026-12-13): a few jobs a client, easiest first. */
+static void test_progress(void) {
+    static acr_gen1_mission_list l;
+    static acr_gen1_mission_record rec;
+    memset(&rec, 0, sizeof rec);
+    acr_gen1_missions_build(&l, NULL);
+    int rows[ACR_GEN1_MISSIONS_MAX], n = 0;
+    for (int i = 0; i < l.count; ++i)   /* our folder: P4 and the C missions */
+        if (l.m[i].own || (l.m[i].custom && !l.m[i].user)) rows[n++] = i;
+    EXPECT(n > 20);
+    int got[ACR_GEN1_MISSIONS_MAX];
+    memcpy(got, rows, sizeof rows);
+    const int k = acr_gen1_missions_progress(&l, &rec, got, n, 3);
+    EXPECT(k < n);
+    /* each client: at most 3 open (not locked), the cheapest first */
+    const char *clients[] = { "Murakumo Millennium", "Chrome", "Raven's Nest" };
+    for (int c = 0; c < 3; ++c) {
+        int open = 0, last = -1, first = -1;
+        for (int q = 0; q < k; ++q) {
+            const acr_gen1_mission_info *m = &l.m[got[q]];
+            if (strcmp(m->requester, clients[c]) || acr_gen1_mission_locked(&rec, m, NULL)) continue;
+            ++open;
+            if (first < 0) first = got[q];
+            EXPECT(m->reward >= last);
+            last = m->reward;
+        }
+        EXPECT(open >= 1 && open <= 3);
+        if (c == 0) EXPECT(!strcmp(l.m[first].id, "C5"));   /* Seabed Sweep, the lowest pay */
+    }
+    /* a client's rows stay together */
+    for (int q = 2; q < k; ++q)
+        if (!strcmp(l.m[got[q - 2]].requester, l.m[got[q]].requester))
+            EXPECT(!strcmp(l.m[got[q - 1]].requester, l.m[got[q]].requester));
+    /* clearing one: it stays (after the open ones) and the next is offered */
+    acr_gen1_mission_book(&rec, "C5", 1);
+    memcpy(got, rows, sizeof rows);
+    const int k2 = acr_gen1_missions_progress(&l, &rec, got, n, 3);
+    EXPECT(k2 == k + 1);
+    int seen = 0, open = 0;
+    for (int q = 0; q < k2; ++q) {
+        const acr_gen1_mission_info *m = &l.m[got[q]];
+        if (strcmp(m->requester, "Murakumo Millennium")) continue;
+        if (!strcmp(m->id, "C5")) { seen = 1; EXPECT(open == 3); }
+        else if (!seen) ++open;
+    }
+    EXPECT(seen);
+}
+
 int main(void) {
+    test_progress();
     test_factions();
     test_triggers();
     test_share();

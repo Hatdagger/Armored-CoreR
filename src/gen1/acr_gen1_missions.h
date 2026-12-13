@@ -94,6 +94,7 @@ typedef struct acr_gen1_mission_info {
      * cleared on this save before this one opens (acr_gen1_mission_locked). */
     uint8_t  needs;
     char     need[ACR_GEN1_MISSION_NEEDS][ACR_GEN1_MISSION_ID];
+    int16_t  step;                            /* our mission files' `step`: place in its client's progression, 0 = by reward */
     uint8_t  uplink;                          /* our mission files' `uplink`: an Uplink Hack mission */
     uint8_t  perims;                          /* our mission files' `perimeter` lines (acr_gen1_custom.h) */
     int32_t  perim[ACR_GEN1_MISSION_PERIMS][6];
@@ -220,6 +221,19 @@ unsigned acr_gen1_mission_flags(const acr_gen1_mission_record *rec, const char *
  * this record (the list shows it as SIGNAL LOST); `first` gets the first
  * such id (may be NULL). */
 int acr_gen1_mission_locked(const acr_gen1_mission_record *rec, const acr_gen1_mission_info *m, const char **first);
+
+/* Progression (owner, 2026-12-13: "Sort missions so there's some
+ * progression. Only show a few at a time from each client"). `rows` are
+ * indices into `l` (one folder's missions); each client's (by requester)
+ * are put in order of `step`, then reward, then id, and only the first
+ * `open_max` it hasn't cleared on this save are kept. Cleared ones stay
+ * (to fly again), after that client's open ones; locked ones (`needs`)
+ * stay as SIGNAL LOST teasers and take no open place; open ones this
+ * import can't fly (its disc's maps missing) are left out. Clients keep the
+ * order they first appear in. Returns the new count. */
+#define ACR_GEN1_MISSIONS_OPEN_PER_CLIENT 3
+int acr_gen1_missions_progress(const acr_gen1_mission_list *l, const acr_gen1_mission_record *rec,
+                               int *rows, int n, int open_max);
 
 /* ---- Master of Arena's story (acr_gen1_moa_flow.h) ---- */
 /* The chapter windows from the MoA rows of the list ("MOA-NN"). */

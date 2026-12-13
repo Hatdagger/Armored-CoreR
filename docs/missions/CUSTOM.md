@@ -192,6 +192,10 @@ runner and unit behaviours as the disc missions (`RUNNER.md`). Code: `src/gen1/a
     at 100% (numbers 1011-1017, `ACR_GEN1_MSPEC_UPLINK_LINE`). Spec condition `uplink_done`.
   - `needs = ["C36", ...]` (2026-12-13, up to 4): the mission is locked (greyed, SIGNAL LOST) until every one of
     those is cleared on this save. The Uplink Hack missions locate the resource centres their raids hit (C37).
+  - `step = N` (2026-12-13, 1-999): the mission's place in its client's progression. In the ARMORED CORE [R] folder
+    each client (`requester`) offers only its next 3 jobs not cleared yet, easiest first: missions with a `step` in
+    that order, then the rest by reward (then id). Cleared jobs stay listed to fly again; `needs` teasers show too.
+    `ACR_MISSIONS_ALL=1` shows every mission. Code: `acr_gen1_missions_progress`.
   - `trigger = ["when", a, b, c, d, "do", ...]` (2026-12-10, mission builder; up to 8, each fires once, in file
     order as events `t0`..`t7` before the win event):
     - when: `"area", x0, z0, x1, z1` (you inside that box, game axes as `start_at`, any height: spec condition
