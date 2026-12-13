@@ -1302,11 +1302,6 @@ static void intro_name_pair(int k, const char *both) {
 static void intro_clear_names(void) {
     for (int k = 0; k < ACR_GEN1_MAX_FIGHTERS; ++k) intro_name(k, "", "");
 }
-/* The fight the menus set up (Rogue Arena's or the Arena's). */
-static const rogue_fight *menu_fight(void) {
-    return g_rogue_fight == 5 ? ai_pilot_spar_fight() : g_rogue_fight == 3 ? missions_fight_info()
-         : g_rogue_fight == 2 ? arena_fight_info() : rogue_fight_info();
-}
 static acr_gen1_ai g_ai[ACR_GEN1_MAX_FIGHTERS];
 static unsigned g_ai_round = 0;
 #define MISSION_FADE_MS 1500   /* a mission's end: the fade to black after it is decided */
@@ -9012,15 +9007,11 @@ int main(int argc, char **argv) {
             acr_hud_rect(full_w / 2 - nw / 2, 150, nw, 18, 10, 14, 20, 220, 1);
             acr_hud_text(full_w / 2 - nw / 2 + 8, 155, g_split_note, 255, 220, 120);
         }
-        if (!two_players && g_ai_mode && g_rogue_fight != 3 && !battle.mission.map && !battle.mission.own && !round_over) {   /* not in missions */
-            char who[64];
-            if (g_rogue_fight) SDL_snprintf(who, sizeof who, "%s", menu_fight()->name[1]);
-            else if (gen2_own_pilot(g_ai_mode))   /* [Gen2] an arena Raven, its own pilot */
-                SDL_snprintf(who, sizeof who, "%s%s", g_autopilot ? "AI VS AI  " : "", gen2_roster_name(gen2_roster_selected()));
-            else SDL_snprintf(who, sizeof who, "%sOPPONENT: AI %s", g_autopilot ? "AI VS AI  " : "",
-                              g_ai_mode == AI_FROM_FILE ? "FROM FILE" : acr_gen1_ai_preset_name(g_ai_mode));
-            battle_hud_text(full_w, g_hud_frame, 0, 160.0f - 2.0f * (float)SDL_strlen(who), 42, who, 0, 255, 200, 120);
-        }
+        /* The opponent's name in yellow over the top of the screen (Arena / Rogue
+         * Arena: its AC; AC TEST: "OPPONENT: AI ..."; Gen 2 test: its pilot) was
+         * taken out (owner, 2026-12-13: "We don't need the yellow text on screen
+         * with the enemy AC name or pilot name", "It can be removed altogether").
+         * Way back: docs/CHANGELOG.md 2026-12-13. */
         if ((g_rogue_fight == 3 || battle.mission.run.on) && !round_over && SDL_GetTicks() < g_radio_until &&
             !(g_mintro.on && live_ms < 0)) {   /* a mission's radio (not over the squad intro's titles) */
             /* Long lines (the spec missions' radio) split at a space near the middle. */
