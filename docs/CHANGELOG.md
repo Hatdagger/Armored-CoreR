@@ -2,6 +2,19 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-13: Mission progression: each client offers its next few jobs
+
+**Why.** Owner: "Sort missions so there's some progression. Only show a few at a time from each client".
+
+**Now.** In the ARMORED CORE [R] folder each client (Murakumo, Chrome, the Nest) lists its jobs easiest first and
+offers only its next 3 not cleared yet (`ACR_GEN1_MISSIONS_OPEN_PER_CLIENT`); clearing one brings the next. Order:
+the new optional `step` key, then reward, then id. Cleared jobs stay listed (after that client's open ones) to fly
+again; `needs` teasers (SIGNAL LOST) still show; missions this import can't fly are left out. The list header
+says how many jobs are held back ("+N LATER"). Other folders are unchanged. `ACR_MISSIONS_ALL=1` shows everything.
+Code: `acr_gen1_missions_progress` (src/gen1/acr_gen1_missions.c), `progress_rows` in src/platform/sdl3/missions.c.
+
+**Way back.** Revert this PR (merge commit WAYBACK); or for one build, `progress_rows` returning `n` shows all.
+
 ## 2026-12-13: Raven's Nest is neutral; three sides (factions)
 
 **Why.** Owner: "Actually, I think the NEST should remain neutral and cut from the factions. Instead we will just
@@ -13,7 +26,7 @@ the war: no war bonus (`acr_faction_pay`), no Nest line on the standings or the 
 is neutral). Relay: `side=nest` is refused, `client=nest` still allowed, `/v1/war` no longer sends `nest_jobs`.
 New `acr_faction_pickable`. Docs: docs/FACTIONS.md.
 
-**Way back.** Revert this PR (merge commit WAYBACK). Saves written in between hold no "nest" side, so nothing in
+**Way back.** Revert this PR (PR 406, merge commit fe02709). Saves written in between hold no "nest" side, so nothing in
 them needs fixing; relay results stored in between have no `nest` side either.
 ## 2026-12-13: Uplink Hack versus: players attack the uplink (VS C36)
 

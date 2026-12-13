@@ -154,6 +154,9 @@ typedef struct acr_gen1_custom {
      * the Uplink Hack missions locate the resource centres the raids hit. */
     uint8_t  needs;
     char     need[ACR_GEN1_MISSION_NEEDS][ACR_GEN1_MISSION_ID];
+    /* `step = N` (2026-12-13): the mission's place in its client's
+     * progression (acr_gen1_missions_progress); 0 = by reward. */
+    int16_t  step;
     /* `perimeter = [x0, z0, x1, z1, top, bottom]` (2026-12-10, mission
      * builder): the play area, engine x, z and y down; the out-of-area rule
      * holds only between top and bottom (a lower level can be left free).

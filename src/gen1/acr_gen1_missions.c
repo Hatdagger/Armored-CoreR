@@ -354,6 +354,53 @@ int acr_gen1_mission_locked(const acr_gen1_mission_record *rec, const acr_gen1_m
     return 0;
 }
 
+static int progress_before(const acr_gen1_mission_info *a, const acr_gen1_mission_info *b) {
+    const int sa = a->step ? a->step : 1000, sb = b->step ? b->step : 1000;   /* stepped ones first */
+    if (sa != sb) return sa < sb;
+    if (a->reward != b->reward) return a->reward < b->reward;
+    const size_t la = strlen(a->id), lb = strlen(b->id);   /* C5 before C12 */
+    if (la != lb) return la < lb;
+    return strcmp(a->id, b->id) < 0;
+}
+
+int acr_gen1_missions_progress(const acr_gen1_mission_list *l, const acr_gen1_mission_record *rec,
+                               int *rows, int n, int open_max) {
+    if (!l || !rows || n <= 0) return 0;
+    if (n > ACR_GEN1_MISSIONS_MAX) n = ACR_GEN1_MISSIONS_MAX;
+    int in[ACR_GEN1_MISSIONS_MAX], orig[ACR_GEN1_MISSIONS_MAX], out = 0;
+    unsigned char used[ACR_GEN1_MISSIONS_MAX] = { 0 };
+    memcpy(in, rows, sizeof(int) * (size_t)n);
+    memcpy(orig, rows, sizeof(int) * (size_t)n);
+    /* insertion sort by progression (stable) */
+    for (int i = 1; i < n; ++i) {
+        const int v = in[i];
+        int j = i;
+        while (j > 0 && progress_before(&l->m[v], &l->m[in[j - 1]])) { in[j] = in[j - 1]; --j; }
+        in[j] = v;
+    }
+    /* clients in the order they first appear in the folder */
+    for (int r = 0; r < n; ++r) {
+        int first = 1;
+        for (int q = 0; q < r; ++q) if (!strcmp(l->m[orig[q]].requester, l->m[orig[r]].requester)) first = 0;
+        if (!first) continue;
+        const char *who = l->m[orig[r]].requester;
+        int open = 0;
+        for (int pass = 0; pass < 3; ++pass)   /* open, locked, cleared */
+            for (int q = 0; q < n; ++q) {
+                const acr_gen1_mission_info *m = &l->m[in[q]];
+                if (used[q] || strcmp(m->requester, who)) continue;
+                const int done = rec && (acr_gen1_mission_flags(rec, m->id) & ACR_GEN1_MISSION_DONE_BIT);
+                const int kind = done ? 2 : acr_gen1_mission_locked(rec, m, NULL) ? 1 : 0;
+                if (kind != pass) continue;
+                used[q] = 1;
+                if (kind == 0 && (!m->playable || open >= open_max)) continue;   /* can't fly it here, or not offered yet */
+                if (kind == 0) ++open;
+                rows[out++] = in[q];
+            }
+    }
+    return out;
+}
+
 typedef struct out_buf { char *b; size_t size, len; } out_buf;
 
 static void put(out_buf *o, const char *fmt, ...) {

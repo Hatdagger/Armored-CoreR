@@ -307,6 +307,7 @@ int acr_gen1_custom_parse(const char *text, size_t len, acr_gen1_custom *c, char
                         } else ++q;
                     }
                 }
+                else if (!strcmp(key, "step")) { const long v = strtol(p, NULL, 10); c->step = (int16_t)(v < 0 ? 0 : v > 999 ? 999 : v); }
                 else if (!strcmp(key, "kill_pay")) { const long v = strtol(p, NULL, 10); c->kill_pay = v < 0 ? 0 : v > 100000 ? 100000 : (int32_t)v; }
                 else if (!strcmp(key, "allies") || !strcmp(key, "defend") || !strcmp(key, "later") || !strcmp(key, "wave")) {
                     int v[ACR_GEN1_PLACEMENTS];
@@ -762,6 +763,7 @@ void acr_gen1_custom_info(const acr_gen1_custom *c, acr_gen1_mission_info *m) {
     m->drop_intro = c->drop_intro;
     m->needs = c->needs;
     memcpy(m->need, c->need, sizeof m->need);
+    m->step = c->step;
     m->uplink = c->uplink_on;
     m->kill_pay = c->kill_pay;
     m->start_on = c->start_on;

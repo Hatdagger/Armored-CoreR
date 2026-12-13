@@ -71,6 +71,7 @@ static struct missions_state {
     int folder, fcur;                       /* the open folder; the folder screen's cursor */
     int vis[ACR_GEN1_MISSIONS_MAX], nvis;   /* the open folder's rows (list indices), in order */
     int pos;                                /* the cursor within vis (M.cur = vis[pos]) */
+    int later;                              /* the open folder's jobs not offered yet (progress_rows) */
     int view;                               /* LEFT / RIGHT: 0 your side's jobs first, else only that client's
                                              * jobs (clients MURAKUMO, CHROME, NEST; the Nest is a
                                              * neutral client, not a side; docs/FACTIONS.md) */
@@ -168,10 +169,19 @@ static int listed(const acr_gen1_mission_info *m) {
     if (all < 0) { const char *e = SDL_getenv("ACR_MISSIONS_ALL"); all = e && *e && *e != '0'; }
     return all || story_offers(m);
 }
+/* Progression (owner, 2026-12-13): in our own folder each client offers
+ * only its next few jobs (acr_gen1_missions_progress); ACR_MISSIONS_ALL=1
+ * shows them all. `rows` holds n list indices; returns how many stay. */
+static int progress_rows(int f, int *rows, int n) {
+    static int all = -1;
+    if (all < 0) { const char *e = SDL_getenv("ACR_MISSIONS_ALL"); all = e && *e && *e != '0'; }
+    if (f != MF_ACR || all) return n;
+    return acr_gen1_missions_progress(&M.list, &g_record, rows, n, ACR_GEN1_MISSIONS_OPEN_PER_CLIENT);
+}
 static int folder_count(int f) {
-    int n = 0;
-    for (int i = 0; i < M.list.count; ++i) n += folder_of(&M.list.m[i]) == f && listed(&M.list.m[i]);
-    return n;
+    int rows[ACR_GEN1_MISSIONS_MAX], n = 0;
+    for (int i = 0; i < M.list.count; ++i) if (folder_of(&M.list.m[i]) == f && listed(&M.list.m[i])) rows[n++] = i;
+    return progress_rows(f, rows, n);
 }
 /* Factions (owner, 2026-12-12; docs/FACTIONS.md): the list puts the
  * pilot's own side's jobs first (a stable sort, so each group keeps the
@@ -197,6 +207,11 @@ static void open_folder(int f) {
     M.nvis = 0;
     for (int i = 0; i < M.list.count; ++i)
         if (folder_of(&M.list.m[i]) == f && listed(&M.list.m[i])) M.vis[M.nvis++] = i;
+    int fly = 0;
+    for (int k = 0; k < M.nvis; ++k) fly += M.list.m[M.vis[k]].playable;
+    M.nvis = progress_rows(f, M.vis, M.nvis);
+    for (int k = 0; k < M.nvis; ++k) fly -= M.list.m[M.vis[k]].playable;
+    M.later = fly;   /* jobs the clients hold back until you clear more */
     faction_order();
     M.pos = M.top = 0;
     M.cur = M.nvis ? M.vis[0] : 0;
@@ -1279,6 +1294,11 @@ static void draw_list(float hud_w) {
         char line[32];
         SDL_snprintf(line, sizeof line, "%d-%d / %d", M.top + 1, SDL_min(M.top + LIST_ROWS, M.nvis), M.nvis);
         acr_hud_text(x + 84, 56, line, DIM);   /* after MISSION (the REQUESTER column moved right for the side tags) */
+    }
+    if (M.later && M.folder == MF_ACR) {   /* progression (2026-12-13): more jobs come as you clear these */
+        char line[24];
+        SDL_snprintf(line, sizeof line, "+%d LATER", M.later);
+        acr_hud_text(x + 172, 56, line, HILITE);   /* between the page count and REQUESTER */
     }
     /* MISSION REPORT, as the game's SYSTEM screen gives it: Failure % is
      * 100 - Success %. */
