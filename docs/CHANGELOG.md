@@ -2,6 +2,19 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-13: Raven's Nest is neutral; three sides (factions)
+
+**Why.** Owner: "Actually, I think the NEST should remain neutral and cut from the factions. Instead we will just
+keep it 3 way with independent".
+
+**Now.** The ALLEGIANCE page offers Murakumo, Chrome and Independent (three full-width cards). A save sworn to
+"nest" reads as no side, so the page asks again. Nest jobs (C23, C35) stay in the list as a client's jobs outside
+the war: no war bonus (`acr_faction_pay`), no Nest line on the standings or the war board (which now says the Nest
+is neutral). Relay: `side=nest` is refused, `client=nest` still allowed, `/v1/war` no longer sends `nest_jobs`.
+New `acr_faction_pickable`. Docs: docs/FACTIONS.md.
+
+**Way back.** Revert this PR (merge commit WAYBACK). Saves written in between hold no "nest" side, so nothing in
+them needs fixing; relay results stored in between have no `nest` side either.
 ## 2026-12-13: Uplink Hack versus: players attack the uplink (VS C36)
 
 **Why.** Owner picked "Both from the start" for who attacks the uplink: the AI waves and other players.

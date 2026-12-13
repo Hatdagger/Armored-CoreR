@@ -459,7 +459,8 @@ void acr_gen1_mission_record_read(acr_gen1_mission_record *rec, const char *save
                 else if (!strcmp(key, "allegiance") && *p == '"') {
                     char w[16];
                     read_string(p, w, sizeof w);
-                    rec->allegiance = (uint8_t)acr_faction_from_key(w);
+                    const int f = acr_faction_from_key(w);
+                    rec->allegiance = (uint8_t)(acr_faction_pickable(f) ? f : 0);   /* a Nest pick (before 2026-12-13): pick again */
                 }
             }
         }

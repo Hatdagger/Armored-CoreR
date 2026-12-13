@@ -131,7 +131,7 @@ static void test_record(void) {
     strcpy(h.pilot_name, "RAVEN");
     static char text[16384];
     size_t n = acr_gen1_save_write(&h, text, sizeof text);
-    rec.allegiance = ACR_FACTION_NEST;
+    rec.allegiance = ACR_FACTION_INDEPENDENT;
     n += acr_gen1_mission_record_write(&rec, text + n, sizeof text - n);
     EXPECT(n < sizeof text);
     EXPECT(acr_gen1_save_read(&h2, text) && h2.credits == 4321);
@@ -139,7 +139,11 @@ static void test_record(void) {
     EXPECT(back.sorties == 999 && back.successes == 3 && back.failures == 1);
     EXPECT(acr_gen1_mission_flags(&back, "P4") == (ACR_GEN1_MISSION_DONE_BIT | ACR_GEN1_MISSION_FAILED_BIT));
     EXPECT(acr_gen1_mission_flags(&back, "MOA-03") == ACR_GEN1_MISSION_DONE_BIT);
-    EXPECT(back.allegiance == ACR_FACTION_NEST);   /* the side kept (docs/FACTIONS.md) */
+    EXPECT(back.allegiance == ACR_FACTION_INDEPENDENT);   /* the side kept (docs/FACTIONS.md) */
+    /* a save from before the Nest went neutral (2026-12-13): pick again */
+    acr_gen1_mission_record_read(&back, "[missions]\nallegiance   = \"nest\"\n");
+    EXPECT(back.allegiance == ACR_FACTION_NONE);
+    EXPECT(acr_faction_pickable(ACR_FACTION_CHROME) && acr_faction_pickable(ACR_FACTION_INDEPENDENT) && !acr_faction_pickable(ACR_FACTION_NEST));
     /* An older save with no [missions] section: an empty record. */
     acr_gen1_mission_record_read(&back, "format = 2\n[ac]\nhead = 1\n");
     EXPECT(back.sorties == 0 && back.n == 0 && back.allegiance == ACR_FACTION_NONE);
@@ -346,14 +350,14 @@ static void test_factions(void) {
     EXPECT(acr_faction_list_order(ACR_FACTION_INDEPENDENT, ACR_FACTION_NEST) == acr_faction_list_order(ACR_FACTION_INDEPENDENT, ACR_FACTION_CHROME));
     /* the war board (stage 3) */
     acr_faction_war w;
-    EXPECT(acr_faction_war_parse(&w, "season 2027-01\nstarts 2027-01-01\nends 2027-02-01\njobs 12\nnest_jobs 3\n"
+    EXPECT(acr_faction_war_parse(&w, "season 2027-01\nstarts 2027-01-01\nends 2027-02-01\njobs 12\n"
                                      "side murakumo 80 40 15\nside chrome 120 60 0\nlast 2026-12 chrome\n"));
-    EXPECT(!strcmp(w.season, "2027-01") && w.jobs == 12 && w.nest_jobs == 3 && w.last_winner == ACR_FACTION_CHROME);
+    EXPECT(!strcmp(w.season, "2027-01") && w.jobs == 12 && w.last_winner == ACR_FACTION_CHROME);
     EXPECT(w.share[ACR_FACTION_MURAKUMO] == 40 && w.bonus[ACR_FACTION_MURAKUMO] == 15 && w.bonus[ACR_FACTION_CHROME] == 0);
     EXPECT(acr_faction_losing(&w) == ACR_FACTION_MURAKUMO);
     EXPECT(acr_faction_pay(&w, ACR_FACTION_CHROME, ACR_FACTION_MURAKUMO, 10000) == 11500);    /* the loser pays more */
     EXPECT(acr_faction_pay(&w, ACR_FACTION_CHROME, ACR_FACTION_CHROME, 10000) == 10000);
-    EXPECT(acr_faction_pay(&w, ACR_FACTION_NEST, ACR_FACTION_NEST, 10000) == 11500);          /* the Nest follows the money */
+    EXPECT(acr_faction_pay(&w, ACR_FACTION_NEST, ACR_FACTION_NEST, 10000) == 10000);          /* Nest jobs are neutral: no war bonus */
     EXPECT(acr_faction_pay(&w, ACR_FACTION_INDEPENDENT, ACR_FACTION_MURAKUMO, 10000) == 14375);
     EXPECT(acr_faction_pay(NULL, ACR_FACTION_INDEPENDENT, ACR_FACTION_CHROME, 10000) == 12500);   /* offline: no war bonus */
     EXPECT(acr_faction_cost(ACR_FACTION_INDEPENDENT, 1000) == 1500 && acr_faction_cost(ACR_FACTION_NEST, 1000) == 1000);
