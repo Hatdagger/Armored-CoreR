@@ -26,6 +26,7 @@
 #define NET_MODE_ROGUE 3                 /* net_menu.coop_ai: Rogue Arena co-op */
 #define NET_MENU_MISSIONS 64              /* big match co-op missions offered */
 #define NET_MENU_COOP_MAX 4               /* players in a big match co-op mission */
+#define NET_MENU_VS_MAX 8                 /* players in a versus mission (4 a side) */
 
 typedef enum net_menu_command {
     NM_NONE, NM_HOST, NM_JOIN, NM_BACK,
@@ -56,8 +57,9 @@ typedef struct net_menu {
     int ai_preset;                   /* co-op: the AI's style (ACR_GEN1_AI_BALANCED ...) */
     int big_acs;                     /* big match: ACs in it, players + AI (2..16) */
     int big_teams;                   /* big match: teams (2..16; 16 = free-for-all) */
-    int big_mode;                    /* big match: 0 versus, k: co-op mission big_mission_id[k - 1] */
-    int big_missions;                /* missions offered for co-op (filled by the caller) */
+    int big_mode;                    /* big match: 0 versus, k: mission big_mission_id[k - 1] */
+    int big_missions;                /* missions offered (filled by the caller) */
+    unsigned char big_mission_vs[NET_MENU_MISSIONS];   /* that entry is a versus mission (players on 2 sides) */
     char big_mission_id[NET_MENU_MISSIONS][8];
     char big_mission_name[NET_MENU_MISSIONS][28];
     char address[64];                /* join by address */
@@ -92,7 +94,8 @@ int net_menu_stage_at(int i);
 net_menu_command net_menu_input(net_menu *m, garage_action a, int keyboard, char *join_to, int join_size);
 /* Typed text (keyboard), added to the address while its row is selected. */
 void net_menu_text(net_menu *m, const char *text);
-/* Keeps the big match picks in range (co-op: at most NET_MENU_COOP_MAX players). */
+/* Keeps the big match picks in range (co-op: at most NET_MENU_COOP_MAX players,
+ * a versus mission NET_MENU_VS_MAX). */
 void net_menu_big_fit(net_menu *m);
 /* Typing goes to the address now (letters shouldn't move the cursor). */
 int net_menu_typing(const net_menu *m);

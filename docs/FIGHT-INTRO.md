@@ -17,6 +17,9 @@ font, the HUD's colour), not a copy of that game's screens.
   fights.
 - **Online:** the host's row decides for both PCs (sent in the welcome
   packet, `net_match_info.intro`).
+- **Big matches** (more than two ACs: online BIG MATCH versus, `--big N`):
+  the team intro, below. The host's row decides (SEAT packet, net_party
+  version 3). Not in a big match's co-op mission.
 - **Skip:** A (boost) pressed anew, or the blade / weapon-switch button, any
   time after the first 0.4 s (so the A that started the fight can't skip
   it). Either player's press skips it for both, straight to READY.
@@ -84,6 +87,28 @@ machines over a bad network in step with a plain run.
 - `ACR_INTRO_TEST=1` with `--test`: the first fight starts with the intro.
 - `ACR_INTRO_AT=ms`: holds the intro at that moment (past 14000: that far
   into READY's swing; it swings from the intro's first frame then).
+
+## Team intro (more than two ACs, 2026-12-13)
+
+Owner: "If matches are larger than 1v1 we should change how intros are done
+for each team". Same timing as above, but:
+
+- The card's middle line is `8 ACS  FREE-FOR-ALL` or `12 ACS  4 TEAMS`; with
+  two teams it reads TEAM 1 VS TEAM 2.
+- The opponent close-up shows the facing team (the one with an AC nearest
+  this view's team), the own close-up shows this view's team: the camera
+  frames the team's middle and backs off by how far the team spreads.
+- The plates read TEAM n with the team's pilots (up to 6, then `+n`); AI
+  seats online are named AI 3, AI 4 ... by fighter.
+- Big matches now start each team together in a line across the ring
+  (700 apart, closer if a line would reach the next team) so a team fits
+  one shot (`big_spawn`). Before, a team was spread over its share of the
+  ring.
+- Code: `intro_team_find` / `intro_team_names` (main.c), `own_r` / `foe_r` /
+  `own_team` in `fight_intro_scene`, `teams` / `card_line` in
+  `fight_intro_card`.
+- Test: `ACR_INTRO_TEST=1 ACR_INTRO_AT=6500 ... --test --ai-vs-ai --big 12
+  --teams 4`.
 
 ## Not done
 

@@ -15,6 +15,32 @@ New `acr_faction_pickable`. Docs: docs/FACTIONS.md.
 
 **Way back.** Revert this PR (merge commit WAYBACK). Saves written in between hold no "nest" side, so nothing in
 them needs fixing; relay results stored in between have no `nest` side either.
+## 2026-12-13: Uplink Hack versus: players attack the uplink (VS C36)
+
+**Why.** Owner picked "Both from the start" for who attacks the uplink: the AI waves and other players.
+
+**Now.** C36 has `side_b_at` (the deck's west end), so a big match offers VS C36 (2-8 players, built on PR 409's
+versus missions): side B fights beside Murakumo's units and wins when the hack is stopped (truck destroyed, every
+defender down, or the clock out). Side B's HUD reads the bar the other way (STOP THE HACK in red while it climbs,
+STALLED when it doesn't) and its end words are HACK STOPPED / HACK COMPLETED. Solo and co-op C36 are unchanged.
+
+**Way back.** Revert this PR; or drop the `side_b_at` line from `c36-uplink-murakumo.toml` to stop offering VS C36.
+
+## 2026-12-13: Versus missions in big matches (big matches, step 5b)
+
+**Why.** Owner: "Or versus missions with squads of up to 3 or 4" "Per side". The Uplink Hack players-vs-players
+version builds on it.
+
+**Now.**
+- Mission key `side_b_at = [x, y, z, facing]`: the second side's start. Such a mission is also offered in
+  NETWORK > HOST > BIG MATCH > MODE as `VS <id>`, 2-8 players. `--party-versus` on the command line.
+- Seat k on side k % 2; side A flies the mission from `start_at`, side B starts at `side_b_at` with the mission's
+  enemies and wins when side A fails. End words per side (co-op big-match missions get theirs too).
+- `net_party` version 4 (versus flag in SEAT): older copies can't join newer hosts.
+- C35 Thirty ACs gets `side_b_at = [0, 0, -8000, 0]`.
+
+**Way back.** Revert the PR. Only C35 out of the VS list: delete its `side_b_at` line. docs/BIG-MATCHES.md step 5b.
+
 ## 2026-12-13: Uplink Hack team missions (C36) and the first resource-centre raid (C37)
 
 **Why.** Owner: "A team has to protect a hacker who is looking up assets and locations to unlock more missions.
@@ -36,6 +62,21 @@ Success allows the team to attack resource centers." Plan doc: https://claude.ai
 **Way back.** Revert this PR. To keep the keys but drop the missions, delete
 `data/missions/acr/c36-uplink-murakumo.toml` and `c37-raid-murakumo-refinery.toml` (and set the count in
 `tests/test_gen1_mspec.c` back to 32). Saves are unchanged (the lock reads the cleared marks already kept).
+
+## 2026-12-13: Team intro for matches bigger than 1v1
+
+**Why.** Owner: "If matches are larger than 1v1 we should change how intros are done for each team".
+
+**Now.**
+- With more than two ACs the pre-fight intro shows teams: the card reads TEAM 1 VS TEAM 2 (or `12 ACS  4 TEAMS` /
+  `FREE-FOR-ALL`), the close-ups frame the facing team and then your own team, and the plates list each team's
+  pilots. docs/FIGHT-INTRO.md "Team intro".
+- Online big matches (versus) now have the intro at all: the host's FIGHT INTRO goes to every PC in SEAT
+  (net_party version 3: older copies can't join newer hosts).
+- Big matches start each team together in a line across the ring instead of spread over its share of it.
+
+**Way back.** Revert the PR. Only the spawn: the old `big_spawn` body (slot = team * per-team + member, spread
+evenly round the ring). Only the online intro: drop `rules.intro_ms` in main.c's party start.
 
 ## 2026-12-13: No yellow opponent name at the top of the fight screen
 

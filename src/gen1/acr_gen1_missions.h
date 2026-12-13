@@ -99,6 +99,8 @@ typedef struct acr_gen1_mission_info {
     int32_t  perim[ACR_GEN1_MISSION_PERIMS][6];
     uint8_t  start_on;                        /* our mission files' `start_at`: the player starts at start_at (game x, y down, z, facing) */
     int32_t  start_at[4];
+    uint8_t  side_b_on;                       /* `side_b_at`: a versus mission's team 1 player start (as start_at) */
+    int32_t  side_b_at[4];
     uint8_t  squad_ap_pct, squad_damage_pct;   /* their AP and weapons' attack, percent of the build's (100 = as built) */
     uint8_t  squad_colours[4][3];
     uint8_t  squad_ai[ACR_GEN1_MISSION_SQUAD];

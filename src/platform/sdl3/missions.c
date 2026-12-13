@@ -750,6 +750,11 @@ int missions_start_at(int32_t at[4]) {
     for (int i = 0; i < 4; ++i) at[i] = M.fly.start_at[i];
     return 1;
 }
+int missions_side_b_at(int32_t at[4]) {
+    if (!M.fly.side_b_on) return 0;
+    for (int i = 0; i < 4; ++i) at[i] = M.fly.side_b_at[i];
+    return 1;
+}
 
 /* The mission file being flown (read once a mission). */
 static const acr_gen1_custom *own_file(void) {

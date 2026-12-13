@@ -177,6 +177,10 @@ runner and unit behaviours as the disc missions (`RUNNER.md`). Code: `src/gen1/a
   - `kill_pay = 2000`: that many credits for every enemy you down yourself (the last hit on it was yours; your
     allies' kills pay nothing), paid on a success as the report's special addition.
   - `start_at = [x, y, z, facing]`: your start (game x, y down, z, as `ACR_PLAYER_AT`), in place of the layout's.
+  - `side_b_at = [x, y, z, facing]` (2026-12-13, versus missions, as `start_at`): the second side's start. The
+    mission is then also offered as a VERSUS mission in a big match (docs/BIG-MATCHES.md step 5b): players on side
+    B (team 1, with the mission's enemies) start in a row here and win when side A's mission fails. C35 and C36 (an Uplink Hack: side B's HUD reads STOP THE HACK, its end
+    words HACK STOPPED / HACK COMPLETED) have one.
   - `capture = [x, z, radius]` (2026-12-10, C20): the win also needs you within `radius` of (x, z) (game axes, as
     `start_at`, any height): clear the field, then reach the spot. Spec condition `player_near`.
     `intro = "drop"`: you start 2,600 above it and fall in (no drop ship is drawn: there is no model for one).

@@ -18,6 +18,9 @@ time      = "8:00"
 layout    = "MOA-15"
 wrecked   = [4, 5, 6, 7, 8, 9, 10]
 start_at  = [0, 0, 9000, 2048]
+# Versus mission (2026-12-13, big matches): the other side's players start
+# among the raiders, facing north; they win if you fail.
+side_b_at = [0, 0, -8000, 0]
 
 fence     = 14300
 fog       = [7000, 28000]   # the same desert haze as C2

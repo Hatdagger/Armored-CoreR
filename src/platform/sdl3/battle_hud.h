@@ -66,6 +66,10 @@ typedef struct battle_hud_state {
      * axes, and its radius). uplink_on 0: none. */
     int uplink_on, uplink_permille, uplink_state;
     int uplink_dx, uplink_dz, uplink_r;
+    /* A versus mission's attacking side (team 1, 2026-12-13): the same bar,
+     * read the other way (STOP THE HACK: red while it climbs, green when
+     * contested). */
+    int uplink_attacker;
 } battle_hud_state;
 
 /* Loads the PNGs in <import_dir>/hud. 0 if the import has no HUD pictures (an

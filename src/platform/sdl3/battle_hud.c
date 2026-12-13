@@ -276,7 +276,13 @@ void battle_hud_draw(const battle_hud_state *s, float hud_w, int frame) {
         const float x0 = 97, w = 128, y = 34;
         uint8_t c[3] = { 58, 214, 58 };
         const char *st = "HACKING";
-        if (s->uplink_state == 2) { c[0] = 240; c[1] = 170; c[2] = 40; st = "CONTESTED"; }
+        if (s->uplink_attacker) {   /* the attacking side: stop it */
+            if (s->uplink_state == 2) { st = "STALLED"; hud_look_tint(58, 214, 58, c); }
+            else if (s->uplink_state == 0) { c[0] = 150; c[1] = 150; c[2] = 150; st = "STALLED"; }
+            else if (s->uplink_state == 3) { c[0] = 230; c[1] = 48; c[2] = 40; st = "COMPLETE"; }
+            else { c[0] = 230; c[1] = 48; c[2] = 40; st = "STOP THE HACK"; }
+        }
+        else if (s->uplink_state == 2) { c[0] = 240; c[1] = 170; c[2] = 40; st = "CONTESTED"; }
         else if (s->uplink_state == 0) { c[0] = 150; c[1] = 150; c[2] = 150; st = "HOLD THE ZONE"; }
         else if (s->uplink_state == 3) st = "COMPLETE";
         else hud_look_tint(58, 214, 58, c);
