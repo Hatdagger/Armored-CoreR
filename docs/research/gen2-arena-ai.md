@@ -95,8 +95,22 @@ same along the ground (`0x134D60`).
   each is follows the AC's button masks at unit +0x730, gen2-movement.md).
 - `0x1317E8`, at the start of every act: aim up / down (0x100 / 0x200) toward the target's height, with a dead
   zone in steps (table at `0x4299C8`).
-- `0x131060(point)`: if the point is more than sqrt(3) m away on the ground, turn and move toward it (`0x130D20`
-  atan2, then `0x130F48`).
+- `0x131060(point)`: if the point is more than sqrt(3) m away on the ground, move toward it (`0x130D20` = atan2(dx,
+  dz), then `0x130F48`).
+- `0x130F48(heading)`: moves toward a heading **without turning**: the difference from the AC's yaw (+0x64) picks one
+  of 8 sectors of 45 deg: forward (0x10), forward + R1 strafe (0x810), R1 (0x800), back + R1 (0x840), back (0x40),
+  back + L1 (0x440), L1 (0x400), forward + L1 (0x410) (L1 for negative angles). Turning is separate: `0x131370`
+  turns toward the target's predicted bearing (right 0x20 / left 0x80) outside a dead zone, on a timer.
+- The four ways (below): way 0 `0x1310C8` walks (and presses R3 to end an overboost); way 1 `0x131100` on the ground
+  presses cross with any move key held (a ground boost) unless in the air (state 8); way 2 `0x131290` always
+  presses cross; on the ground in a ground boost (state 5) it lets cross go for a frame after holding it, and in
+  any other ground state it drops the move keys (a straight jump); way 3 `0x131338` presses R3 (overboost) when not
+  already in it. Ways 0-2 also end an overboost.
+- Conditions (`0x136FC8`, per weapon-table row): row bytes +8 and +0xC switch on two tests from `0x3C79A0`:
+  test 0 (`0x136F60`) on the picked weapon's ammo share (slot +0x18 / +0x1A), test 1 (`0x136FA0`) on the AC's AP
+  share (unit +0x4 / +0x800). Each is rise(share, byte 2 / 100, byte 3 / 100), or fall when byte 1 is non-zero.
+  The row also gives the behaviour's weight (row +1 / 100, also its starting cap), floor (+2), +3, and its
+  shortest / longest frames (u16 +4 / +6). A RETURN REGION row is forced to weight 100.
 - `0x131BF0(behaviour, mode)`: how to get there. Nothing while the AC is charging (unit +0x10 flag 0x4) or +0xEA is
   set. Four ways, scored and the highest taken:
 
