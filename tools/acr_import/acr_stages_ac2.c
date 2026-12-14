@@ -651,6 +651,7 @@ int acr_ac2_stage_export(const uint8_t *data, size_t bytes, unsigned file_id, co
                     to_obj(w, 1.0f, q);
                     fprintf(f, "v %.2f %.2f %.2f\n", q[0], q[1], q[2]);
                 }
+                char last_class[32] = "";
                 size_t pr = 0x20;
                 for (uint32_t p = 0; p < np; ++p) {
                     if (ob->coll + pr + 0x20 > tdir) break;
@@ -663,8 +664,23 @@ int acr_ac2_stage_export(const uint8_t *data, size_t bytes, unsigned file_id, co
                         if (vi[k] >= vn) bad = 1;
                         if (!k) ni = le32(c + pr + 0x20 + 4);
                     }
+                    /* The game's class for it, from its first corner's words +8 / +0xa / +0xc
+                     * (docs/research/gen2-stages.md, "Collision classes"). */
+                    char cls[32];
+                    {
+                        const uint8_t *k0 = c + pr + 0x20;
+                        const int wall = (k0[8] | k0[9] << 8) == 0xFF, floor = (k0[10] | k0[11] << 8) == 0xFF;
+                        const unsigned surf = k0[12] | k0[13] << 8;
+                        if (floor && (surf & 1)) snprintf(cls, sizeof cls, "ac2-water%s-t%u", wall ? "-wall" : "", surf & 0xFF);
+                        else if (floor) snprintf(cls, sizeof cls, "ac2-floor%s-t%u", wall ? "-wall" : "", surf & 0xFF);
+                        else snprintf(cls, sizeof cls, "ac2-%s", wall ? "wall" : "none");
+                    }
                     pr += 0x20 + 16u * corners;
                     if (bad) continue;
+                    if (strcmp(cls, last_class)) {
+                        fprintf(f, "g %s\n", cls);
+                        memcpy(last_class, cls, sizeof cls);
+                    }
                     {   /* The disc lists the corners in strip order (0 1 3 2 round a
                          * quad): round the edge it's 0 2 4 ... then ... 5 3 1. */
                         uint32_t lp[16], m = 0;
