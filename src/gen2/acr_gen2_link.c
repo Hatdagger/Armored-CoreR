@@ -159,6 +159,15 @@ static void collide(acr_gen2_link *l, const int32_t from[3], const acr_gen1_stag
     }
 }
 
+/* The body is off the ground (Gen 1's air state): the air states, or an
+ * overboost more than 0.1 over the floor. The jump squat is on the ground. */
+static int off_ground(const acr_gen2_link *l)
+{
+    const acr_gen2_ac *a = &l->ac;
+    if (a->state == ACR_GEN2_ST_AIR || a->state == ACR_GEN2_ST_AIR_BLADE) return 1;
+    return a->state == ACR_GEN2_ST_OVERBOOST && a->y < l->ground_y - 0.1f;
+}
+
 static int swinging(const acr_gen2_ac *a)
 {
     return a->state == ACR_GEN2_ST_BLADE || a->state == ACR_GEN2_ST_BLADE_END || a->state == ACR_GEN2_ST_AIR_BLADE;
@@ -206,6 +215,7 @@ void acr_gen2_link_step(acr_gen2_link *l, acr_gen1_ac *g1, const acr_gen2_input 
         i.blade = l->blade_pending;      /* the blade button too */
         l->blade_pending = 0;
         gy = ground_under(l, stage);
+        l->ground_y = gy;
         to_world(&l->ac, from);
         acr_gen2_move_step(&l->ac, l->tuning, &l->stats, &l->gait, &i, gy);
         collide(l, from, stage, arena_half);
@@ -220,6 +230,12 @@ void acr_gen2_link_step(acr_gen2_link *l, acr_gen1_ac *g1, const acr_gen2_input 
     g1->yaw = g1->pyaw = g1->syaw = yaw_to_gen1(l->ac.yaw);
     g1->vx = g1->vy = g1->vz = 0;
     g1->turn_rate = 0;
+    /* Gen 1's own rules see the body off the ground as in the air: on the
+     * ground they put the AC back on the floor (a step down), and a body
+     * pulled down over 1 m is synced afresh, so a jump or a rise near the
+     * floor was undone every step (owner's test, 2026-12-14). */
+    if (off_ground(l)) g1->state = ACR_GEN1_AIR;
+    else if (g1->state == ACR_GEN1_AIR || g1->state == ACR_GEN1_LANDING) g1->state = ACR_GEN1_GROUND;
     l->last_x = g1->x; l->last_y = g1->y; l->last_z = g1->z;
 }
 
