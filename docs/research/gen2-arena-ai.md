@@ -97,7 +97,7 @@ same along the ground (`0x134D60`).
   zone in steps (table at `0x4299C8`).
 - `0x131060(point)`: if the point is more than sqrt(3) m away on the ground, turn and move toward it (`0x130D20`
   atan2, then `0x130F48`).
-- `0x131BF0(behaviour, mode)`: how to get there. Nothing while the AC is charging (unit +0x10 bit 4) or +0xEA is
+- `0x131BF0(behaviour, mode)`: how to get there. Nothing while the AC is charging (unit +0x10 flag 0x4) or +0xEA is
   set. Four ways, scored and the highest taken:
 
   | Way | Score | Then |
