@@ -1,0 +1,95 @@
+# Gen 2: Armored Core 2's arena AI, from the game's code
+
+Roadmap step 5 (feel pass): how AC2's arena Ravens decide what to do, read from SLUS_200.14 (USA), so ACR's Gen 2
+opponents can fight the same way. Work in progress, started 2026-12-14. Addresses are SLUS_200.14's; dump a range
+with `tools/gen2/ai_dump.py` (needs `llvm-objdump -d --mcpu=mips3`). `<unknown>` lines in the dump are EE-only
+instructions (128-bit loads, `sqrt.s`).
+
+## When it runs
+
+- The battle-mode byte at `0x2B6902` is set at `0x100450` from the main menu's choice: 0 story missions, **2 arena**,
+  1 and 3 two-player VS. The AI opponent is set up (`0x10076c` -> `0x133460`) and run every frame (`0x10895c` ->
+  `0x132680`) only in mode 2. Mission enemies use other code.
+- Because mode 2 is non-zero, arena fights take the VS damage and heat rates (x 3.6, x 2.6): see gen2-feel-pass.md.
+- The AI's result is a pad word (AI state +0xC) fed to the AC exactly like player 2's pad (`0x138ab8` ->
+  `0x138df8`: an 8-frame input ring, unit +0xB4 held, +0xB8 pressed). So the AI drives the AC through the same
+  buttons a player uses; ACR's AC2 body (`acr_gen2_move`) takes the same buttons.
+
+## Data
+
+- The arena loads Raven k's file (2200 + k, record at +0x8000) and copies (`0x255cc0`) record +0x1170 onwards to
+  the pilot block **P** = `0x3C3868 + n x 0x2000` (n = AI pilot, 0 in the arena). So P + x = record + 0x1170 + x.
+- **Behaviours**: P + k x 0x40, 32 slots: u8 id (0 = empty), u8 flag, 2 bytes, 4 x u8 parameters (+4, / 100),
+  name (+8, a designer's label only: the id decides what it does), 4 x s8 (+0x18, / 100), more at +0x1C when the
+  flag is set, u16 +0x3C / +0x3E (copied as the shortest / longest time in it, frames).
+- **Weapon tables**: P + 0x800 + t x 0x500, four of them. Not situations: each weapon slot of the AC (unit +0x8B0
+  + 0x80 i, unit +0xB30 slots) picks table t by its slot type (unit slot +6): 0 -> 0, 1 -> 1, 2 -> 2, 3 -> 3, 4 -> 1,
+  5 -> 2, 6 -> 0 (`0x133748`), and `0x1386F0` builds that weapon's AI from the table's +0x400 header. Rows (0x20
+  bytes): u8 behaviour slot, u8 weight, ..., u16 frames at +6, conditions at +8. Still being read.
+- **General values**: P + 0x1C00.. (record +0x2D70): +0x1C04 / 100 = the chance (each 60 frames) of the random
+  drift below; +0x1C05, +0x1C08, +0x1C00, +0x1C02 also read at set-up (`0x1337E8`); +0x1C10 bit 0 and +0x1C20..
+  (`0x1335E8`).
+
+## The AI state (0x3050 bytes at `0x1C81280` + 0x3050 n)
+
+| Offset | What |
+|---|---|
+| +0x0 / +0x4 / +0x8 | pilot number, own AC unit, target AC unit (also gp-0x4C50 / gp-0x4C4C) |
+| +0xC | the pad word it outputs this frame |
+| +0x110 + 4k (k < 4) | four drifting values; every 60 frames, with chance +0x34, each moves by +0x134 + 4k x (2 x rand - 1) (`0x132C80`) |
+| +0x121 | behaviour slots in use |
+| +0x130 + 0x110 k | behaviour k's working copy (`0x137220`), handlers at +0xF0.. |
+| +0x2330 + 0xC0 i | weapon slot i's AI |
+| +0x27E4 / +0x27EC / +0x27F0 / +0x27F4 | current behaviour, frames in it, its shortest and longest time |
+| +0x2810 | frames the current behaviour has been "stuck" |
+
+## One frame (`0x132680`)
+
+1. Sense (`0x1328B8`): distances and angles to the target, its height, the AC's energy share, the target's
+   speed, and so on.
+2. Every 60 frames, with chance +0x34: the drift (`0x132C80`).
+3. **Pick a behaviour** (`0x132068`), below.
+4. `0x132300`, `0x133160`, `0x132D68` (when flag bit 0 of +0x27E0 is clear), `0x1339B8`, `0x133088`, `0x134368`:
+   still being read (weapons, aim, the behaviour's own action).
+5. Button timers (`0x134B00`, `0x134C80`) turn the decisions into held / pulsed buttons in +0xC.
+
+## Picking a behaviour (`0x132068`)
+
+A utility choice, every frame. For each slot k:
+
+    score = weight (+0xC)
+          x the behaviour's own score (+0xF8 if it is the current one, else +0xF4)
+          x its two condition tests (+0xE8 / +0xEC, with the parameters at +0xD8)
+          x (current only) a staying bonus 1 + sqrt((longest - frames) / longest), 1 once past the longest (0x130B78)
+          x (current only) a stuck penalty: if the validity test (+0x104) fails, frames stuck n counts up; from 31 the
+            score is x clamp(1 - (n - 30) / 60, 0, 1) (0x130A80 with 60, 30); reset when it passes
+
+The highest score wins. A change waits until the current behaviour has run its shortest time, except a change to
+RETURN REGION (id 1, or 11), which happens at once. (The table's "may leave" check, +0xFC, is empty for ids 1-12.)
+On a change: +0x27E4 = k, frames = 0, shortest = +0x3C, longest = +0x3E, and the
+behaviour's 4 + 4 parameters are copied to state +0x24 / +0x110.
+
+The validity tests: ids 1, 3, 6, 7, 8 and 12 need the AC to move at least 0.5 m a frame (`0x134CE8`); 2, 4 and 5 the
+same along the ground (`0x134D60`).
+
+## The behaviours (table `0x3C7868`, 0x18 bytes an id: init, score, score when current, may-leave, act, valid)
+
+| id | Label in the records | Init | Score | Score (current) | Act | Valid |
+|---|---|---|---|---|---|---|
+| 1 | RETURN REGION | - | 0x134DC8 | 0x134DC8 | 0x1350F0 | moving |
+| 2 | ROUND REAR (3 Ravens: ROUND DASH) | - | 0x135170 | 0x135170 | 0x1351F0 | moving on the ground |
+| 3 | FLY REAR | - | 0x135350 | 0x135350 | 0x1353B8 | moving |
+| 4 | BACK RANGE | - | 0x135558 | 0x135558 | 0x135590 | moving on the ground |
+| 5 | ROUND HOPPING | - | 0x135680 | 0x135680 | 0x1356F8 | moving on the ground |
+| 6 | BOOST CHARGE | 0x135838 | 0x1358F8 | 0x1358F8 | 0x1359D8 | moving |
+| 7 | FINAL ATTACK | - | 0x1359E0 | 0x135A90 | 0x135B68 | moving |
+| 8 | FLYING BLADE | - | 0x135C10 | 0x135C88 | 0x135CE0 | moving |
+| 9 | OBOO ATTACK (overboost) | 0x1360C0 | 0x1362E0 | 0x136360 | 0x136428 | - |
+| 10 | AIR STOP | 0x136660 | 0x136758 | 0x136800 | 0x1368A0 | - |
+| 11-14 | not used by any arena Raven | | | | | |
+
+## Still to read
+
+Each behaviour's score and act; the weapon tables and how weapons are chosen and fired; the sensing block's fields;
+the button timers. Then a C port (`src/gen2/acr_gen2_ai.c`) that gives the AC2 body its buttons directly, checked
+against this code run in a MIPS emulator as the movement port was (`tools/gen2/emu_move.py`).
