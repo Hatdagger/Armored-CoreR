@@ -118,7 +118,20 @@ same along the ground (`0x134D60`).
 - History: the state keeps the target's last 64 positions and yaws (+0x2820, 0x20 each; +0x3020 = the newest,
   +0x3024 = the write pointer), used to aim around where the target was.
 
-## What two behaviours do (first reads)
+## What each behaviour does
+
+Shape helpers used by the scores (x = value, a = middle, b = half width):
+`0x130A18` rise(x, a, b) = 0 below a - b, 1 above a + b, a straight line between; `0x130A80` fall(x, a, b) =
+1 - rise; `0x130AF0` peak(x, a, b) = 1 - |x - a| / b, 0 further than b. Parameter bytes +0x1C.. of a behaviour
+(raw in the Raven record) get defaults from its init when byte +1 is 0; degrees are turned to radians, percents to
+fractions.
+
+Sensing fields used below (`0x1328B8`): +0xD0 = energy left as a fraction of the bar (0 while charging, unit
++0x10 bit 2, or while unit +0xEA > 0); +0x280C = 1 when the line between the two ACs (at 3/4 of their height) is
+clear (`0x14F1B0`); +0x2804 / +0x2808 = the range (slot +0x20) of the own / the target's selected weapon (8 when
+the target has none); +0x303A = frames the target has stood still (speed under 0.1, cap 30000); +0x100 and +0x10C =
+angles between the AC's facing and the target (the sign picks the side); +0xE4 = height gap to the target.
+
 
 - **RETURN REGION (1)**: score = how far outside the stage's play area the AC is (area corners from the stage
   block at gp-0x4D0C +0x170..+0x1A0; `0x134DCC`). Act: head for the middle of the area, booster mode 1.
@@ -142,9 +155,44 @@ same along the ground (`0x134D60`).
   +0xC8 + 1, back (0x40) when nearer than +0xC8 - 1, always strafing (R1 if +0x108 < 0, else L1); the booster
   (cross) is pressed whenever the AC is not in state 8 (air), and in a ground boost (state 5) it starts a 20-frame
   hold: so it hops from boost to boost. (The behaviour's +0x100 sign picks the first side.)
+- **BOOST CHARGE (6)**, init defaults 45 deg, 45 deg, 60 %, 30 %: score = fall(energy +0xD0, 0.60, 0.30), so 1
+  under 30 % energy and 0 over 90 %; but 0 when the AC is in the target's sights: the line is clear, both angles
+  +0x10C and +0x108 are inside the two limits, and the AC is within the target's weapon range (+0x2808). Act: only
+  aims (`0x1317E8`); with no move keys the booster rests and the bar refills. So it is "back off and recharge".
+- **FINAL ATTACK (7)**: score = rise(energy, 0.5, 0.3), times, unless the target is charging (out of energy) or
+  the behaviour's +0xE4 flag is set, fall(own selected weapon's ammo slot +0x18, 10 % of +0x1A, 10 % of +0x1A):
+  so it goes all in when the target is out of energy or the AI's own gun is nearly empty. While it runs, the
+  score uses rise(energy, 0.5, 0.4) x fall(target's height above ground, 10, 40) instead. Act: sets +0x27E0 bit 0,
+  aims, heads straight for the target (`0x131060`); inside the target's weapon range it strafes by the sign of
+  +0x108; then the 4-way locomotion choice.
+- **FLYING BLADE (8)**: score = rise(target's height off the ground, 10, 10) x rise(energy, 0.4, 0.2) x
+  fall(ground distance +0xD4, 150, 60): an airborne target within about 150. While running the distance limit
+  grows to 210. Act: sets +0x27E0 bit 1 and aims; forward while the target is within 135 deg of the nose
+  (strafing toward it when more than 10 deg off and within 90 deg), back otherwise; strafes inside the
+  target's weapon range; jumps or boosts up (`0x131290`) while the jump arc (vertical speed +0x94, gravity
+  +0xBA0) would not reach 10 above the target and energy is above twice unit +0xB64 and half unit +0xB44, or,
+  on the ground, when nearer than 100, the target is higher and energy allows; presses circle (fire, the blade)
+  when energy is above +0xB64, nearer than 50, the height gap is under 5 and the target is within 20 deg.
+- **OBOO ATTACK (9)**, overboost charge, init defaults 5 deg, 20 deg, 60 deg, 60 %, 20 %, distance 200: score 0
+  when the target is nearer than 200 on the ground or the line is blocked; else rise(energy, 0.6, 0.2) x
+  fall(angle +0x100, 5 deg, 20 deg) (facing the target). Once running it keeps a score of 999 until energy drops
+  to 40 % (0.6 - 0.2), the target leaves 60 deg of the nose, or 120 frames pass without the AC in overboost
+  (unit state +0xC = 16). Act: sets +0x27E0 bit 1, holds forward, strafes by the angle's sign when +0x108 is
+  over 3 deg, aims, then steps: 0 = press the overboost button (pad bit 0x4) until in overboost; 1 = when the
+  overboost start-up is done, drop the strafe; 2 = press circle (fire) when nearer than 20 and the angle test
+  at 0x433AC0 passes (that constant reads as 859 as a double, so probably always); 3 = press 0x4 again to stop
+  the overboost.
+- **AIR STOP (10)**, hover, init defaults 70 %, 20 %, 30 %, 10 %, distance 150, width 10, height 50: score 0
+  unless the height gap +0xE4 is at most 50 and there is room above (+0xE4 + unit +0xDA8 at least the AC's
+  height + 55); else rise(energy, 0.7, 0.2) x peak(ground distance, 150, 10). Once running: 999 for up to 120
+  frames until the AC is up (step 2), then rise(energy, 0.3, 0.1) x the same peak; after 120 frames it ends
+  unless unit +0xE bit 0 (airborne, by its use) is set. Act: aims; step 0 holds the booster (`0x131178`, cross)
+  to take off, step 1 once the unit is in state 7; in step 2 it keeps boosting up only while the jump arc would
+  stay under 50 above the target (`0x1311D8`), so it hangs about 50 over the target and fires from there.
+- Ids 11-14 are not used by any arena Raven.
 
 ## Still to read
 
-Each behaviour's score and act; the weapon tables and how weapons are chosen and fired; the sensing block's fields;
+The weapon tables and how weapons are chosen and fired; the rest of the sensing fields;
 the button timers. Then a C port (`src/gen2/acr_gen2_ai.c`) that gives the AC2 body its buttons directly, checked
 against this code run in a MIPS emulator as the movement port was (`tools/gen2/emu_move.py`).
