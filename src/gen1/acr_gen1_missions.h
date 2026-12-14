@@ -89,6 +89,7 @@ typedef struct acr_gen1_mission_info {
     int16_t  music;                           /* our mission files: the XA song through the fight, -1 none */
     uint8_t  squad_intro;                     /* the squad intro before control (mission_intro.h) */
     uint8_t  drop_intro;                      /* our mission files' `intro = "drop"`: dropped in from the sky (mission_intro.h) */
+    uint8_t  battle_intro;                    /* our mission files' `intro = "battle"`: the battle intro (mission_intro.h) */
     int32_t  kill_pay;                        /* our mission files: credits per enemy you down (the report's special addition) */
     /* Our mission files' `needs` (acr_gen1_custom.h): missions that must be
      * cleared on this save before this one opens (acr_gen1_mission_locked). */

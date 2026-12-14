@@ -156,6 +156,15 @@ runner and unit behaviours as the disc missions (`RUNNER.md`). Code: `src/gen1/a
   `src/platform/sdl3/mission_intro.c`, made up. Owner, 2026-12-08: "their intro should show them already boosting
   and when player takes control they should still be approaching from off field. don't recycle arena camera intros
   for missions. should be a unique intro for the mission".
+- `intro = "battle"` (2026-12-14, C38 Dune War; no squad needed, alone only): an 11 s intro of its own for a big
+  fight. The units' AI runs through it (the forces close and start shooting) while you are held out of sight:
+  up beside the gap between the two forces (the middle of the team-1 units and of your allies, counted 0.15 s
+  in) with the mission's name; low in front of the enemy force, looking at where it is now (ENEMY FORCES plate:
+  AC units, MTs, AIR = flyers / hovers / gliders, MORE INBOUND = held `wave` / `later` units); behind your
+  side's line as it advances (ALLIED FORCES plate); then your AC put 3,600 behind your start, ground boosting
+  forward, the camera low behind it easing into the fight camera: you take over at speed. Controls and clock
+  start at its end; A skips (you're put on your start). Owner, 2026-12-14: "missions need intros and
+  transitions too. it's just so boring and repetitive to get same thing every time".
 - `music = 39`: the disc's XA song (BGM file x 16 + channel, 0-63) played through the mission from the fight's
   start, fading at the end like a fight song. Left out: silent. C2 has 39, Destroy Giant Tank's (MOA-15 spec;
   ACG1PLUS sound-map.md §7). Needs an import with the music.
