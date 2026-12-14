@@ -3,6 +3,7 @@
  * what each does. Gen 2 PR (project "Gen 2 Research"). */
 #include "acr_gen2_ai.h"
 
+#include <float.h>
 #include <math.h>
 #include <string.h>
 
@@ -40,26 +41,35 @@ static float heading(float x, float z)
     return a;
 }
 
+/* The PS2's FPU has no infinities or NaNs: anything over zero is the
+ * largest float, signed by the two signs. A row with a zero width (a test
+ * such as "the ammo exactly full") hits this, and the score is then huge. */
+static float ps2_div(float n, float d)
+{
+    if (d == 0.0f) return (signbit(n) != 0) != (signbit(d) != 0) ? -FLT_MAX : FLT_MAX;
+    return n / d;
+}
+
 float acr_gen2_ai_rise(float x, float a, float b)    /* 0x130A18 */
 {
     if (b < 0.0f) b = -b;
     if (a + b < x) return 1.0f;
     if (x < a - b) return 0.0f;
-    return (x - (a - b)) / (b + b);
+    return ps2_div(x - (a - b), b + b);
 }
 float acr_gen2_ai_fall(float x, float a, float b)    /* 0x130A80 */
 {
     if (b < 0.0f) b = -b;
     if (a + b < x) return 0.0f;
     if (x < a - b) return 1.0f;
-    return 1.0f - (x - (a - b)) / (b + b);
+    return 1.0f - ps2_div(x - (a - b), b + b);
 }
 float acr_gen2_ai_peak(float x, float a, float b)    /* 0x130AF0 */
 {
     if (b < 0.0f) b = -b;
     const float d = a <= x ? x - a : a - x;
     if (b < d) return 0.0f;
-    return 1.0f - d / b;
+    return 1.0f - ps2_div(d, b);
 }
 #define RISE acr_gen2_ai_rise
 #define FALL acr_gen2_ai_fall

@@ -60,6 +60,8 @@ struct gen2_ac {
     char *gait_toml;               /* <folder>/gait.toml (acr-import), or NULL */
     char *build_toml;              /* <folder>/build.toml: its parts' numbers (acr_gen2_acfile.h), or NULL */
     char *ai_toml;                 /* [Gen2] <folder>/ai.toml: an arena Raven's pilot (acr_gen1_ai_parse), or NULL */
+    uint8_t *ai_bin;               /* [Gen2] <folder>/ac2-ai.bin: the Raven's own AC2 pilot data (acr_gen2_ai.h), or NULL */
+    size_t ai_bin_len;
     /* [Gen2] Back cannons (build.toml fold_back_l / _r): the barrel node
      * (its meshes past mesh 0) folds up while the cannon is not the picked weapon. */
     int fold_node[2];              /* the cannon's base mesh (back_<B id>_mesh0), -1 none */
@@ -219,6 +221,8 @@ static gen2_ac *load_abs(const char *base) {
     g->build_toml = SDL_LoadFile(path, NULL);
     SDL_snprintf(path, sizeof path, "%s/ai.toml", base);
     g->ai_toml = SDL_LoadFile(path, NULL);   /* [Gen2] step 3: only the arena's Ravens have one */
+    SDL_snprintf(path, sizeof path, "%s/ac2-ai.bin", base);
+    g->ai_bin = SDL_LoadFile(path, &g->ai_bin_len);   /* [Gen2] feel pass: AC2's own AI (an import from 2026-12-15 on) */
     g->nnodes = (int)d->nodes_count;
     g->rest = SDL_calloc((size_t)g->nnodes, 7 * sizeof(float));
     g->world = SDL_calloc((size_t)g->nnodes, 16 * sizeof(float));
@@ -356,6 +360,7 @@ void gen2_ac_free(gen2_ac *g) {
     SDL_free(g->gait_toml);
     SDL_free(g->build_toml);
     SDL_free(g->ai_toml);
+    SDL_free(g->ai_bin);
     SDL_free(g);
 }
 
@@ -659,3 +664,4 @@ void gen2_ac_back_ready(gen2_ac *g, int sides) { if (g) g->back_ready = sides; }
 
 const char *gen2_ac_build_text(const gen2_ac *g) { return g ? g->build_toml : NULL; }
 const char *gen2_ac_ai_text(const gen2_ac *g) { return g ? g->ai_toml : NULL; }
+const uint8_t *gen2_ac_ai_bin(const gen2_ac *g, size_t *n) { if (n) *n = g ? g->ai_bin_len : 0; return g ? g->ai_bin : NULL; }

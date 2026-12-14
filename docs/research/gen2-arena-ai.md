@@ -49,8 +49,8 @@ instructions (128-bit loads, `sqrt.s`).
    speed, and so on.
 2. Every 60 frames, with chance +0x34: the drift (`0x132C80`).
 3. **Pick a behaviour** (`0x132068`), below.
-4. `0x132300`, `0x133160`, `0x132D68` (when flag bit 0 of +0x27E0 is clear), `0x1339B8`, `0x133088`, `0x134368`:
-   still being read (weapons, aim, the behaviour's own action).
+4. `0x132300` (weapon), `0x133160` (the behaviour's action), `0x132D68` (missile dodge, when bit 1 of +0x27E0 is
+   clear), `0x1339B8` (special move), `0x133088` (fire), `0x134368` (extension).
 5. Button timers (`0x134B00`, `0x134C80`) turn the decisions into held / pulsed buttons in +0xC.
 
 ## Picking a behaviour (`0x132068`)
@@ -161,7 +161,7 @@ angles between the AC's facing and the target (the sign picks the side); +0xE4 =
   also strafes (L1 or R1 by the sign of +0x108, replacing any strafe already held). Then the move, with the
   behaviour's way-2 (jump) weight x the triangle 0x130A80(+0x108, gp-0x7BA8, gp-0x7BA4) for this frame only.
 - **BACK RANGE (4)**: score = 0.75 x 0x130A80(ground distance +0xD4, +0xC8, +0xC8 x gp-0x7BA0): highest at the
-  preferred distance. Act: when nearer than +0xCC... sets state flag +0x27E0 bit 0 (skips `0x132D68` this frame);
+  preferred distance. Act: when nearer than +0xCC... sets state flag +0x27E0 bit 0 (no kneeling cannon shot this frame);
   once a second (rand % 60 == 0) it presses back (0x40) if nearer than +0xC8, else strafes by the angle's sign; the
   other frames it keeps the AI's previous-frame movement keys (+0x10 & 0xC50). Moves with mode 1.
 - **ROUND HOPPING (5)**: score 0 unless the legs' state (unit +0x7A0) is 0 or 3; 0.5, or 1 when energy is under a
@@ -192,7 +192,7 @@ angles between the AC's facing and the target (the sign picks the side); +0xE4 =
   fall(angle +0x100, 5 deg, 20 deg) (facing the target). Once running it keeps a score of 999 until energy drops
   to 40 % (0.6 - 0.2), the target leaves 60 deg of the nose, or 120 frames pass without the AC in overboost
   (unit state +0xC = 16). Act: sets +0x27E0 bit 1, holds forward, strafes by the angle's sign when +0x108 is
-  over 3 deg, aims, then steps: 0 = press the overboost button (R3, pad bit 0x4) until in overboost; 1 = when the
+  under 3 deg, aims, then steps: 0 = press the overboost button (R3, pad bit 0x4) until in overboost; 1 = when the
   overboost start-up is done, drop the strafe; 2 = press circle (blade) when nearer than 20 and the angle test
   at 0x433AC0 passes (that constant reads as 859 as a double, so probably always); 3 = press R3 again to stop
   the overboost.
@@ -224,9 +224,10 @@ header at +0x400:
 | +0x40C / +0x40D | aim cones for unlocked shots in degrees (0 = 30) |
 | +0x40F / +0x410 / +0x411 / +0x412 | lock gate: frames locked before firing / frames after which it always fires / target-still frames / distance |
 
-When a chance is under 1 and the weapon fires in bursts (slot +0xB), it is turned into 2 x chance / burst.
+When a chance is under 1 and the weapon has a reload (slot +0xB, frames between shots), it is turned into
+2 x chance / reload: a chance a frame spread over the reload.
 
-**Style from the weapon (`0x138950`)**: back units of slot type 3 go by weapon id: 0x74-0x75 -> 4, 0x76 -> 5,
+**Style from the weapon (`0x138950`)**: inside parts (slot type 3) go by weapon row (the slot's +0 as a word): 0x74-0x75 -> 4, 0x76 -> 5,
 0x77 -> 6, 0x78-0x79 -> 7, others -> 8; everything else by the slot's class byte +4: 1 -> 2, 2 -> 3, else 1.
 Each style's init (table 0x3C79A8) sets a fire function (W+0xB8) and a score function (W+0xBC):
 
@@ -235,7 +236,7 @@ Each style's init (table 0x3C79A8) sets a fire function (W+0xB8) and a score fun
 | 0 | - | - | never chosen to fire |
 | 1 gun | 0x137460 | 0x137710 | out of range or line blocked: no. Locked (own +0x130 and +0x13E bit 1) and the lock gate (`0x1373E8`) passes: fire with chance W+0x10. Not locked: a cone of +0x40C / +0x40D degrees that narrows to 0 at full range ((range - distance) / range); inside it, and square not held last frame, fire with chance W+0x14 (weapon 0x4B also x fall(target +0xC8C, 120, 120)) |
 | 2 missiles | 0x137790 | 0x1379E0 | counts missile locks (unit +0xFA); fires when the lock count stops growing or reaches the slot's +0x18, chance W+0x10 x (0.25 + scaled locks / max locks), only at a target with unit +0x7A0 bit 24; ids 0x44 and 0x53 (vertical missiles) need 200 of headroom (+0xDA8) instead of a clear line. Score 0 while a missile of its own or the target's is in flight (+0xC8C / +0xC94); id 0x47 fall(distance, range, range), others rise(distance, 100, 50) |
-| 3 kneel cannon | 0x137A90 | 0x137D48 | standing: inside the stage area, in range, clear line, target within 45 deg on both angles: press fire (square), which kneels. Kneeling (state 14): if still in sights, let go of every move key and fire as a gun; else, with chance 0.8, let go of the keys anyway |
+| 3 kneel cannon | 0x137A90 (0x137D68 when unit +0x7A2 bit 1 is set) | 0x137D48 (0x137FE0) | standing: inside the stage area, in range, clear line, target within 45 deg on both angles: press fire (square), which kneels. Kneeling (state 14): if still in sights, let go of every move key and fire as a gun; else, with chance 0.8, let go of the keys anyway |
 | 4 | 0x1380E8 | 0x1381B0 | fire with chance W+0x10 once 300 frames have passed since the last shot or the AC has moved away from where it fired; score rise(+0x108, 10 deg, 5 deg) x gun score |
 | 5, 6 | 0x138210, 0x1382C8 | gun score | fire with chance W+0x10 every frame |
 | 7 | 0x138380 | gun score | rear weapon: only while not moving forward, target over 100 deg off the nose, nearer than +0x412, height gap -5..200; then the lock gate rules on a frame counter |
@@ -269,11 +270,11 @@ worked.
 AC2's default pad, which the AI's pad word uses: D-pad up/down forward/back, left/right turn, L1/R1 strafe, L2/R2
 look, circle blade (or shield), cross boost, triangle change weapon, square fire, L3 extension, R3 overboost.
 
-- **Missile dodge (`0x132D68`)**, skipped while +0x27E0 bit 0 is set (BACK RANGE, FINAL ATTACK): the sensing step
+- **Missile dodge (`0x132D68`)**, skipped while +0x27E0 bit 1 is set (FLYING BLADE, OBOO ATTACK): the sensing step
   finds the nearest incoming projectile within radius +0x38 (`0x1239C0`, kept in +0x3028). For each new one the
   AI reacts with chance +0x3C (pilot data); it reacts only when the projectile is heading at it (both angle
-  differences under 20 deg). It then turns to a heading 90 deg off the projectile's path (side by the sign),
-  step 1 until within 15, then step 2 moves that way (`0x130F48`) with the booster held while energy is over 10 %.
+  differences under 20 deg). It then picks a heading 90 deg off the bearing (side by the sign); step 1 looks
+  along it (a ray, `0x130E00`) and gives up when something is within 15; step 2 moves that way (`0x130F48`) with the booster held while energy is over 10 %.
 - **Special move (`0x1339B8`, block +0x2630)**, picked at init (`0x134290`) from pilot data +0x1C80 (0-2), or, when
   that is 3 or more, type 0 for one leg type (legs +0x88 == 2) and none otherwise (inits at 0x3C3840):
   - types 0 and 1 (`0x133D00` -> `0x133A40`, blade): with a blade in hand (unit +0xB32 == 0), once the target has
@@ -287,8 +288,49 @@ look, circle blade (or shield), cross boost, triangle change weapon, square fire
   `0x1343F8` uses it when the target is in state 11 or 13, within the angle limits and the point 50 ahead is in
   the area; `0x134590` once, after 60 frames. (Which kind gets which plan: still to read.)
 
+## Angles
+
+An AC at yaw a faces (-sin a, -cos a); `0x130D20`(x, z) is the yaw that faces (x, z), atan2(-x, -z) with
+its own edge cases (z = 0: -90 deg for x > 0, else +90 deg; +180 deg rather than -180). +0x100 = bearing - yaw
+is 0 when facing the target; +0x108 = (bearing + 180 deg) - the target's yaw is 0 when the target faces the AI.
+Turning right (pad 0x20) raises the yaw.
+
+## Slot types
+
+Weapon slot +6: 0 arm weapon, 1 / 2 back (right / left: a guess), 3 inside part, 4 / 5 back variants (by the
+part's byte +0x80; 5 is never used to fire), 6 weapon arms. Tables: 0 -> t0, 1 / 4 -> t1, 2 / 5 -> t2,
+3 -> t3, 6 -> t0. Styles 4-8 are inside parts, which ACR does not import, so they never come up in ACR.
+
+## The port (`src/gen2/acr_gen2_ai.c`)
+
+The whole frame above in C: sensing, the drift, the behaviour pick and the ten behaviours, the weapon pick and
+firing styles 1-8, the missile dodge, hit learning and the button timers. In: the AI's own AC, the target and
+the stage's area (`acr_gen2_ai_world`, AC2 units); out: the pad word in AC2's default layout.
+`acr_gen2_ai_link.c` runs it for a Gen 2 body in the Gen 1 battle once per AC2 frame (60 a second) and turns the
+pad into the Gen 1 controls; the Raven's 0x2000 bytes come from `ac2-ai.bin`, which acr-import writes beside
+`raven.toml`.
+
+Checked against the game: `tools/gen2/emu_ai.py` runs the game's own routines in unicorn and the port's through
+`emu_ai_harness.c` on the same random cases (12,000): the score shapes, the stay bonus, the heading, the 8-way
+move, the gun score, all behaviour scores (both forms), the three behaviour inits, a weapon's set-up, the button
+timers, turning (`0x131370` with its predictor `0x1315F0`) and the view tilt (`0x1317E8`). All match. Notes:
+
+- The PS2 FPU has no NaN: x / 0 is the largest float. The shapes with a zero width (a row test like "ammo
+  exactly full") then give a huge score; the port does the same (`ps2_div`). unicorn uses IEEE, so this case is
+  not in the emulated check.
+- The R5900's `sqrt.s` and three-operand `mult` / `mult1` are re-encoded for unicorn; `memset` (`0x29E048`) uses
+  128-bit stores, so the timer set-up is filled by hand in the check.
+- The button timers' read end moves on whenever its count runs out, even past the write end (`0x134C80`), and
+  the busy test checks the write end first, then from the read end on (`0x131560`).
+- The turn press checks where holding the turn would leave the AC against the target's bearing (+0xF4), not the
+  heading asked for, with the signed turn speed (0 when standing on the ground).
+
+Not ported: the special moves (`0x1339B8`: blade lunges, the shield) and the extensions (`0x134368`); the
+kneeling cannon variant (unit +0x7A2 bit 1, unknown); missiles (style 2) are simplified (fire when the locks stop
+growing, at the lock chance). The ACR blade and shield still go through ACR's own rules for those.
+Stand-ins in the battle: the AC's height (Gen 1's 10 m), room above it (100 m), no inside parts, back R / L
+by the launcher side.
+
 ## Still to read
 
-Which extension gets which plan; the 4-way locomotion helpers' details; the rest of the sensing fields;
-the button timers. Then a C port (`src/gen2/acr_gen2_ai.c`) that gives the AC2 body its buttons directly, checked
-against this code run in a MIPS emulator as the movement port was (`tools/gen2/emu_move.py`).
+Which extension gets which plan; the special moves' and extensions' C port; missile style 2 in full.

@@ -206,6 +206,7 @@ void acr_gen2_link_step(acr_gen2_link *l, acr_gen1_ac *g1, const acr_gen2_input 
         i.blade = l->blade_pending;      /* the blade button too */
         l->blade_pending = 0;
         gy = ground_under(l, stage);
+        l->ground = gy;
         to_world(&l->ac, from);
         acr_gen2_move_step(&l->ac, l->tuning, &l->stats, &l->gait, &i, gy);
         collide(l, from, stage, arena_half);

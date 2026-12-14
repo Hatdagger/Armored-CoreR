@@ -137,6 +137,7 @@ int acr_ac2_raven_parse(const uint8_t *rec, size_t bytes, acr_ac2_raven *out) {
         memcpy(out->sit_head[s], rec + base + 0x400, 24);
     }
     if (bytes >= 0x2D40 + sizeof out->general) memcpy(out->general, rec + 0x2D40, sizeof out->general);
+    memcpy(out->ai, rec + 0x1170, sizeof out->ai);
     /* The emblem: a 0x20 header (pixel bytes 0x4000, 128 x 128, 8-bit), the
      * pixels, then 256 RGBA with the PS2's CSM1 row swap. Alpha 0x80 = opaque. */
     if (bytes >= 0x3170 + 0x20 + 0x4000 + 0x400 && le32(rec + 0x3170) == 0x4420 && le32(rec + 0x3174) == 0x4000) {
@@ -255,6 +256,12 @@ int acr_ac2_raven_write(const acr_ac2_raven *r, int top_rank, const char *dir) {
     fprintf(f, "# record +0x2D40, 256 bytes\ngeneral = [");
     for (int q = 0; q < 256; ++q) fprintf(f, "%s%u", q ? (q % 32 ? ", " : ",\n  ") : "", r->general[q]);
     fprintf(f, "]\n");
+    if (fclose(f) != 0) return 0;
+
+    /* the raw pilot data for the Gen 2 AI port (src/gen2/acr_gen2_ai.c) */
+    snprintf(path, sizeof path, "%s/ac2-ai.bin", dir);
+    if (!write_text(path, "wb", &f)) return 0;
+    if (fwrite(r->ai, 1, sizeof r->ai, f) != sizeof r->ai) { fclose(f); return 0; }
     if (fclose(f) != 0) return 0;
 
     snprintf(path, sizeof path, "%s/raven.toml", dir);

@@ -2,6 +2,26 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-15: [Gen2] Feel pass, part 2: AC2 Ravens fly on AC2's own arena AI
+
+**Why.** Roadmap step 5 (feel pass): an arena Raven should fight the way it does in Armored Core 2. Until now its
+pilot was ACR's own AI with sliders guessed from the Raven's tables (ai.toml).
+
+**Now.** Behind `ACR_GEN2` only:
+- `src/gen2/acr_gen2_ai.c` is a C port of AC2's arena AI (SLUS_200.14 `0x132680` and what it calls; notes in
+  docs/research/gen2-arena-ai.md): each Raven's own ten behaviours and weights, weapon choice and firing styles,
+  missile dodging, hit learning and its reaction-time button timers, run 60 times a second. Its routines were
+  checked against the game's own code in an emulator (`tools/gen2/emu_ai.py`, 12,000 cases, all equal).
+- acr-import writes each arena Raven's AI data (`ac2-ai.bin`, the 0x2000 bytes from the disc) beside its
+  raven.toml. When it is there, the Raven flies on the port in AC2 ARENA and in GEN 2 TEST on BALANCED; the
+  other presets, and imports without the file, keep ACR's AI. Its overboost and shield then come from the port
+  too, not ACR's rules.
+- Not ported yet: AC2's special moves (blade lunge plans, the shield plan) and extensions; missiles are fired by
+  a simplified rule.
+
+**Needs** RE-IMPORT DISC for Armored Core 2 (to write ac2-ai.bin). Gen 1 plays as before; with `ACR_GEN2` off
+nothing changes. **Way back:** revert this PR; the Ravens go back to ai.toml.
+
 ## 2026-12-14: [Gen2] Phase B step B1: fly an AC2 AC yourself in GEN 2 TEST
 
 **Why.** Phase B plan (owner approved the order, 2026-12-14): step B1 lets the player pilot a ready-made Armored
