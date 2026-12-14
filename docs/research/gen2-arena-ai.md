@@ -105,11 +105,12 @@ same along the ground (`0x134D60`).
 
 - **RETURN REGION (1)**: score = how far outside the stage's play area the AC is (area corners from the stage
   block at gp-0x4D0C +0x170..+0x1A0; `0x134DCC`). Act: head for the middle of the area, booster mode 1.
-- **ROUND REAR (2)**: score = the larger of drift values 0 and 1, times 1 - (distance term +0x108 / a constant),
-  with different constants in front of / behind the preferred range. Act: circle the target at the distance in
-  +0xC8: the goal is the target's last position plus that distance along (target yaw + side x a constant angle);
-  the side starts toward the AC's own side and flips every 120 frames, or when it has been stuck for more than the
-  value at +0x26CE + 10 frames.
+- **ROUND REAR (2)**: +0x108 is a signed angle from the sensing step (probably where the AC stands against the
+  target's facing; to confirm). Score = the larger of drift values 0 and 1, times 1 - |angle| / a constant (one
+  constant for each sign, gp-0x7BCC / gp-0x7BC8). Act: circle round the target at the distance in +0xC8: the goal is
+  the target's newest recorded position plus that distance along (its recorded yaw + side x a constant angle,
+  gp-0x7BC4). The side is chosen from the angle's sign every 120 frames, and flipped instead when the AC has been
+  stuck for more than (+0x26CE) + 10 frames.
 
 ## Still to read
 
