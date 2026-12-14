@@ -128,6 +128,20 @@ same along the ground (`0x134D60`).
   the target's newest recorded position plus that distance along (its recorded yaw + side x a constant angle,
   gp-0x7BC4). The side is chosen from the angle's sign every 120 frames, and flipped instead when the AC has been
   stuck for more than (+0x26CE) + 10 frames.
+- **FLY REAR (3)**: score = drift 2 x (1 - |angle +0x108| / a constant, gp-0x7BC0 / gp-0x7BBC). Act: the goal is
+  the target's newest position plus +0xC8 along its recorded yaw (straight behind it at the preferred distance);
+  when nearer than +0x2808 and both +0x108 and +0x10C are inside small limits (gp-0x7BB8.. / gp-0x7BB0..), it
+  also strafes (L1 or R1 by the sign of +0x108, replacing any strafe already held). Then the move, with the
+  behaviour's way-2 (jump) weight x the triangle 0x130A80(+0x108, gp-0x7BA8, gp-0x7BA4) for this frame only.
+- **BACK RANGE (4)**: score = 0.75 x 0x130A80(ground distance +0xD4, +0xC8, +0xC8 x gp-0x7BA0): highest at the
+  preferred distance. Act: when nearer than +0xCC... sets state flag +0x27E0 bit 0 (skips `0x132D68` this frame);
+  once a second (rand % 60 == 0) it presses back (0x40) if nearer than +0xC8, else strafes by the angle's sign; the
+  other frames it keeps the AI's previous-frame movement keys (+0x10 & 0xC50). Moves with mode 1.
+- **ROUND HOPPING (5)**: score 0 unless the legs' state (unit +0x7A0) is 0 or 3; 0.5, or 1 when energy is under a
+  quarter and the height difference (unit +0x54 - +0xAC) is above -10. Act: forward (0x10) when further than
+  +0xC8 + 1, back (0x40) when nearer than +0xC8 - 1, always strafing (R1 if +0x108 < 0, else L1); the booster
+  (cross) is pressed whenever the AC is not in state 8 (air), and in a ground boost (state 5) it starts a 20-frame
+  hold: so it hops from boost to boost. (The behaviour's +0x100 sign picks the first side.)
 
 ## Still to read
 
