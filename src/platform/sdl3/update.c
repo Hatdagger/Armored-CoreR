@@ -6,6 +6,10 @@
 
 #include <string.h>
 
+#ifndef ACR_GEN2
+#define ACR_GEN2 0   /* [Gen2] CMake ACR_GEN2 (docs/GEN2-GATE.md) */
+#endif
+
 #include "../../render/acr_render.h"
 
 #define WHITE UI_WHITE
@@ -533,8 +537,17 @@ int update_selftest(const char *report) {
     return rc;
 }
 
-static void do_check(void) { start(check_thread, UPDATE_CHECKING); }
+/* [Gen2] A Gen 2 PC build (ACR_GEN2 on, CI artifact armored-corer-windows-x64-gen2,
+ * docs/GEN2-GATE.md) is not published on any release, so the desktop-latest
+ * release would swap it for the normal game: it never updates itself, like
+ * the Android Gen 2 app (Updater.java). The self-test above still runs. */
+#define GEN2_NO_UPDATE "ACR Gen 2 is a private test build: get a newer one from GitHub Actions"
+static void do_check(void) {
+    if (ACR_GEN2) { fail(GEN2_NO_UPDATE); return; }
+    start(check_thread, UPDATE_CHECKING);
+}
 static void do_install(void) {
+    if (ACR_GEN2) { fail(GEN2_NO_UPDATE); return; }
     if (SDL_GetAtomicInt(&g_state) == UPDATE_CONFIRM) restart();
     else start(install_thread, UPDATE_DOWNLOADING);
 }
