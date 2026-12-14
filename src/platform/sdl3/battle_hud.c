@@ -196,9 +196,83 @@ static void blip(float bx, float by, int up) {
     }
 }
 
+/* [Gen2] B1: the AC2-style gauges (battle_hud.h, gen2). PS1 grid as the
+ * rest; middle column, so they stay centred in WIDE. */
+static void gen2_gauges(const battle_hud_state *s) {
+    char line[64];
+    const Uint64 ms = SDL_GetTicks();
+    const int blink = (ms / 250) & 1;
+    /* AP: "AP" and the big digits, top centre, a bar under them */
+    {
+        const int ap = s->ap < 0 ? 0 : s->ap;
+        SDL_snprintf(line, sizeof line, "%d", ap);
+        const int n = (int)SDL_strlen(line);
+        const int low = battle_warn_ap_low(ap, s->ap_max);
+        uint8_t c[3] = { 230, 48, 40 };
+        if (!low) hud_look_tint(58, 214, 58, c);
+        const float right = 160.0f + 8.0f * (float)n;
+        text(M, right - 16.0f * (float)n - 14.0f, 22, "AP", 0, c[0], c[1], c[2]);
+        for (int i = 0; i < n; ++i) {
+            const float x = right - 16.0f * (float)(n - i);
+            if (g_ready) spr(M, g_layer[0], 24 + 16 * (line[i] - '0'), 113, 16, 22, x, 14, c[0], c[1], c[2], 255, ACR_HUD_ALPHA);
+        }
+        if (!g_ready) text_r(M, right, 20, line, 1, c[0], c[1], c[2]);
+        const float bx = 100, bw = 120, by = 38;
+        const long long mx = s->ap_max > 0 ? s->ap_max : 1;
+        long long f = (long long)ap * (long long)bw / mx;
+        if (f > (long long)bw) f = (long long)bw;
+        box(M, bx - 1, by - 1, bw + 2, 4, 0, 0, 0, 160, ACR_HUD_ALPHA);
+        box(M, bx, by, (float)f, 2, c[0], c[1], c[2], 255, ACR_HUD_ALPHA);
+        if (s->enemy_ap >= 0) {
+            SDL_snprintf(line, sizeof line, "ENEMY AP %d", s->enemy_ap);
+            text(M, 160.0f - 2.0f * (float)SDL_strlen(line), 44, line, 0, GREEN);
+        }
+    }
+    /* Heat over energy, bottom centre */
+    const float bx = 100, bw = 120;
+    {
+        const float y = 204;
+        const long long lim = s->gen2.heat_limit > 0 ? s->gen2.heat_limit : 1;
+        long long f = (long long)(s->gen2.heat < 0 ? 0 : s->gen2.heat) * (long long)bw / lim;
+        if (f > (long long)bw) f = (long long)bw;
+        box(M, bx - 1, y - 1, bw + 2, 5, 0, 0, 0, 160, ACR_HUD_ALPHA);
+        if (s->gen2.overheat) box(M, bx, y, (float)f, 3, 230, 48, 40, 255, ACR_HUD_ALPHA);
+        else box(M, bx, y, (float)f, 3, 240, 150, 40, 255, ACR_HUD_ALPHA);
+        text(M, bx - 20, y - 1, "HEAT", 0, 240, 150, 40);
+        if (s->gen2.overheat && blink) text(M, bx + bw + 4, y - 1, "OVERHEAT", 0, 230, 48, 40);
+    }
+    {
+        const float y = 212;
+        const long long cap = s->gen2.energy_max > 0 ? s->gen2.energy_max : 1;
+        long long f = (long long)(s->gen2.energy < 0 ? 0 : s->gen2.energy) * (long long)bw / cap;
+        long long red = (long long)s->gen2.red_zone * (long long)bw / cap;
+        if (f > (long long)bw) f = (long long)bw;
+        if (red > (long long)bw) red = (long long)bw;
+        box(M, bx - 1, y - 1, bw + 2, 7, 0, 0, 0, 160, ACR_HUD_ALPHA);
+        box(M, bx + (float)red, y - 1, 1, 7, 200, 60, 40, 255, ACR_HUD_ALPHA);   /* where the red zone ends */
+        if (s->gen2.charging) box(M, bx, y, (float)f, 5, 160, 80, 48, 255, ACR_HUD_ALPHA);
+        else {
+            const long long r = red < f ? red : f;
+            box(M, bx, y, (float)r, 5, 200, 60, 40, 255, ACR_HUD_ALPHA);
+            box(M, bx + (float)r, y, (float)(f - r), 5, HUD(64, 200, 56), 255, ACR_HUD_ALPHA);
+        }
+        text(M, bx - 20, y, "EN", 0, GREEN);
+        if (s->gen2.ob == 2 || (s->gen2.ob == 1 && blink))
+            text(M, 160.0f - 2.0f * 10.0f, 196, "OVER BOOST", 0, 120, 200, 255);
+    }
+    /* Speed, bottom left: AC2's "%3d." and one more digit, then KM/H */
+    {
+        const int v = s->gen2.kmh_x10 < 0 ? 0 : s->gen2.kmh_x10;
+        SDL_snprintf(line, sizeof line, "%3d.%d", v / 10 % 1000, v % 10);
+        text(L, 16, 210, line, 1, GREEN);
+        text(L, 16 + 6 * 5 + 4, 212, "KM/H", 0, GREEN);
+    }
+}
+
 void battle_hud_draw(const battle_hud_state *s, float hud_w, int frame) {
     set_frame(hud_w, frame);
     char line[64];
+    if (s->gen2.on) gen2_gauges(s);
 
     /* Energy: the bar (green above the red zone, brown below it; all brown
      * while drained), the gauge frame with F / M / E over it, "ENERGY".
@@ -206,7 +280,7 @@ void battle_hud_draw(const battle_hud_state *s, float hud_w, int frame) {
      * bar, straight from the energy each frame: no easing, so it moves in
      * steps of capacity / 157 at the game's 22 frames a second (the
      * energy only changes on its ticks). */
-    {
+    if (!s->gen2.on) {
         const int top = 37, height = BATTLE_HUD_BAR;
         const long long cap = s->energy_max > 0 ? s->energy_max : 1;
         long long fill = (long long)(s->energy < 0 ? 0 : s->energy) * height / cap;
@@ -225,7 +299,7 @@ void battle_hud_draw(const battle_hud_state *s, float hud_w, int frame) {
 
     /* AP: the big digits (16 apart, ending at x 96), and the enemy's AP
      * under them. */
-    {
+    if (!s->gen2.on) {
         int ap = s->ap < 0 ? 0 : s->ap;
         SDL_snprintf(line, sizeof line, "%d", ap);
         const int n = (int)SDL_strlen(line);
@@ -251,7 +325,7 @@ void battle_hud_draw(const battle_hud_state *s, float hud_w, int frame) {
 
     /* Compass: a darker band, and the strip (256 texels a turn: S W N E)
      * scrolled so the facing sits in the middle. */
-    {
+    if (!s->gen2.on) {
         const float x0 = 97, x1 = 225, cx = 161;
         box(M, 96, 16, 129, 14, 0, 0, 0, 30, ACR_HUD_ALPHA);
         if (g_ready) {

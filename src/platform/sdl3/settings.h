@@ -61,6 +61,9 @@ typedef struct game_settings {
     /* [Gen 2] GEN 2 OPPONENT (roadmap step 2): which AC2 AC GEN 2 TEST fights, an index into the
        import's gen2/ac2/acs.toml (gen2_ac.h; 0 the test AC) */
     int gen2_opponent;
+    /* [Gen 2] GEN 2 PILOT (Phase B step B1): what you fly in GEN 2 TEST. 0 your own (Gen 1) AC,
+       i + 1 the AC2 AC at place i in the import's gen2/ac2/acs.toml (1 the test AC, the standard) */
+    int gen2_pilot;
 } game_settings;
 
 #define SETTINGS_RENDER_SCALES 4

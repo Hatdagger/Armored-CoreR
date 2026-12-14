@@ -2,6 +2,33 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-14: [Gen2] Phase B step B1: fly an AC2 AC yourself in GEN 2 TEST
+
+**Why.** Phase B plan (owner approved the order, 2026-12-14): step B1 lets the player pilot a ready-made Armored
+Core 2 AC in GARAGE > GEN 2 TEST, with AC2's button layout, an overboost button and an AC2-style HUD.
+
+**Now.** Behind `ACR_GEN2` only:
+- SYSTEM > SETTINGS > TEST OPPONENT has a new row, GEN 2 PILOT: YOUR AC, or any AC2 AC of the import's list
+  (standard: the test AC). In GEN 2 TEST you then fly that AC2 AC: it moves by AC2's rules (its own
+  `acr_gen2_link`), fights with its own AC2 weapons, takes hits with its own AP, defence, stability and heat,
+  locks with its own FCS, pays energy weapons from its AC2 bar, and is drawn as its AC2 model. The opponent is
+  the GEN 2 OPPONENT as before, so a mirror match works (`gen2_ac_load_pilot`: the player's own copy).
+- Buttons: AC2's own default layout, read from the disc (SLUS_200.14 0x25c190: D-pad move and turn, L1 / R1
+  strafe, L2 / R2 look, cross boost, square fire, triangle weapon change, circle blade, R3 over boost, L3
+  extension). It is ACR's CLASSIC pad layout plus **R3 = OVER BOOST** (L3 with DUAL ANALOG, where R3 levels
+  the sight; F12 on a keyboard). While flying an AC2 AC, R3 no longer levels the sight on CLASSIC.
+- HUD: AP and its bar top centre (enemy AP under it), heat gauge and the AC2 energy bar (red zone, CHARGING)
+  bottom centre, OVER BOOST while it charges or burns, speed in km/h bottom left. A first layout from AC2's
+  look: AC2's own HUD positions are still to be measured.
+- One player, offline only; leaving to the garage gives you your own AC back.
+
+No re-import needed. Gen 1 plays as before; with `ACR_GEN2` off nothing changes.
+
+**Checked.** Builds with and without `ACR_GEN2`, no new warnings; all 57 tests pass. Not checked: in the running
+game (the cloud has no Master of Arena import) or on a device.
+
+**Way back.** `git revert -m 1 <this PR's merge commit>`.
+
 ## 2026-12-14: [Gen2] Feel pass, part 1: AC2 energy weapons and reloads
 
 **Why.** Roadmap step 5 (feel pass): compare the Gen 2 AI opponents with Armored Core 2's code and fix what

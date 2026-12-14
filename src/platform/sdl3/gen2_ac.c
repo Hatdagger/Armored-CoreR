@@ -156,6 +156,21 @@ gen2_ac *gen2_ac_load_index(const char *import_dir, int i) {
     return g_loaded[i];
 }
 
+/* [Gen2] B1: the player's copies (gen2_ac.h), kept apart from g_loaded. A
+ * re-import that puts another AC at place i loads that one afresh. */
+static gen2_ac *g_pilot[ACR_GEN2_ROSTER_MAX];
+static char g_pilot_dir[ACR_GEN2_ROSTER_MAX][sizeof g_roster.dir[0]];
+
+gen2_ac *gen2_ac_load_pilot(const char *import_dir, int i) {
+    if (!g_roster.count) gen2_roster_load(import_dir);
+    if (i < 0 || i >= g_roster.count) return NULL;
+    if (!SDL_strcmp(g_pilot_dir[i], g_roster.dir[i])) return g_pilot[i];   /* (NULL: tried, none) */
+    if (g_pilot[i]) gen2_ac_free(g_pilot[i]);
+    g_pilot[i] = load_dir(import_dir, g_roster.dir[i]);
+    SDL_strlcpy(g_pilot_dir[i], g_roster.dir[i], sizeof g_pilot_dir[i]);
+    return g_pilot[i];
+}
+
 static gen2_ac *load_dir(const char *import_dir, const char *folder) {
     char path[1200];
     SDL_snprintf(path, sizeof path, "%s/gen2/ac2/%s/ac.glb", import_dir, folder);

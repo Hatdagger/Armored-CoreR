@@ -77,6 +77,11 @@ int  gen2_ac_gait(const gen2_ac *g, struct acr_gen2_gait *out);
 /* [Gen2] Which back cannons are out (bit 0 left, bit 1 right): the
  * picked weapon. The others' barrels fold up (build.toml fold_back_l/_r). */
 void gen2_ac_back_ready(gen2_ac *g, int sides);
+/* [Gen2] Phase B step B1: roster entry i's AC for the player to fly, a
+ * copy of its own (loaded once and kept, apart from gen2_ac_load_index's),
+ * so a mirror match's two ACs pick their clips each by their own movement.
+ * NULL if none. */
+gen2_ac *gen2_ac_load_pilot(const char *import_dir, int i);
 /* One line for the on-screen readout: clip, its time, clips loaded, who picks. */
 void gen2_ac_status(const gen2_ac *g, char *out, int size);
 

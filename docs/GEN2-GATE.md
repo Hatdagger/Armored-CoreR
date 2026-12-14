@@ -67,6 +67,11 @@ pilots) works behind this gate:
   legs, caterpillar, hover), weapon arms fire their own gun (`parts/arms/gen2-ai`, build.toml `arms_part`; main.c
   `gen2_opponent_parts`), shields are drawn, back cannons fold up unless picked (gen2_ac.c, build.toml
   `fold_back_l/_r`) and rank 13 Stoic is built (docs/research/gen2-models.md).
+- **Gen 2 pilot (2026-12-14, Phase B step B1):** in GEN 2 TEST you fly an AC2 AC yourself: SYSTEM > SETTINGS >
+  TEST OPPONENT > GEN 2 PILOT picks it (YOUR AC for your own garage AC; standard the test AC). It moves, fights,
+  takes hits and heats by its AC2 build (main.c `g_g2p`, `gen2_pilot_*`), with AC2's default pad layout (ACR's
+  CLASSIC plus R3 = OVER BOOST, from SLUS_200.14 0x25c190) and an AC2-style HUD (battle_hud.h `gen2`). One
+  player, offline. Phase B's garage (step B2) will put your own AC2 build in `gen2_pilot_model`.
 - **Switching it on for everyone:** only after the roadmap's readiness
   checklist is signed off by the owner.
 

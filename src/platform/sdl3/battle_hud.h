@@ -70,6 +70,21 @@ typedef struct battle_hud_state {
      * read the other way (STOP THE HACK: red while it climbs, green when
      * contested). */
     int uplink_attacker;
+    /* [Gen2] Phase B step B1: the player flies an Armored Core 2 AC. With
+     * gen2.on the Gen 1 AP digits, energy bar and compass give way to an
+     * AC2-style set: AP top centre with its bar (and the enemy's AP under
+     * it), the AC2 energy bar bottom centre (its red zone; the caller sets
+     * BATTLE_HUD_MSG_CHARGING from the AC2 bar), the
+     * heat gauge over it (OVERHEAT), OVER BOOST while it charges or burns,
+     * and the speed in km/h bottom left, one decimal as AC2 shows it. A first
+     * layout: AC2's own HUD positions are still to be measured from the game. */
+    struct {
+        int on;
+        int energy, energy_max, red_zone, charging;
+        int heat, heat_limit, overheat;      /* any units, the same for both */
+        int kmh_x10;                         /* speed, tenths of km/h */
+        int ob;                              /* 1 charging, 2 burning */
+    } gen2;
 } battle_hud_state;
 
 /* Loads the PNGs in <import_dir>/hud. 0 if the import has no HUD pictures (an
