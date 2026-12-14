@@ -2,6 +2,20 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-14: [Gen2] Windows Gen 2 test build (CI artifact only)
+
+**Why.** The owner wanted to test Gen 2 on PC; CI only built the Android Gen 2 app.
+
+**Now.**
+- The build matrix has a `windows-x64-gen2` row (`-DACR_GEN2=ON`): workflow artifact
+  `armored-corer-windows-x64-gen2` (Actions > the run > Artifacts). It makes no `update-*` pack, so neither
+  desktop-latest nor a numbered release can pick it up, and it skips the updater self-test.
+- A Gen 2 PC build never updates itself: SYSTEM > SETTINGS > UPDATES says to get a newer one from Actions
+  (`update.c`, like the Android Gen 2 app). Unzipped into its own folder it keeps its own import and saves
+  (`import` and portable `saves` next to the game; the first start copies the per-user saves in, as any portable copy does).
+
+**Way back.** Remove the matrix row and the two `ACR_GEN2` checks in `update.c`. Normal builds don't change.
+
 ## 2026-12-14: [Gen2] GEN 2 GARAGE: build AC2 ACs from AC2's whole shop, by AC2's rules (Phase B step B2)
 
 **Why.** Gen 2 Phase B step B2 (owner approved the Phase B order): build, save and load AC2 ACs from AC2's full
