@@ -97,7 +97,24 @@ same along the ground (`0x134D60`).
   zone in steps (table at `0x4299C8`).
 - `0x131060(point)`: if the point is more than sqrt(3) m away on the ground, turn and move toward it (`0x130D20`
   atan2, then `0x130F48`).
-- `0x131BF0(behaviour, mode)`: the booster for the move (mode 1: RETURN REGION; 0: the others). Still being read.
+- `0x131BF0(behaviour, mode)`: how to get there. Nothing while the AC is charging (unit +0x10 bit 4) or +0xEA is
+  set. Four ways, scored and the highest taken:
+
+  | Way | Score | Then |
+  |---|---|---|
+  | 0 | drift 0 x behaviour +0x1C | `0x1310C8` |
+  | 1 | drift 1 x behaviour +0x20 x E | `0x131100` (cross = booster while moving) |
+  | 2 | drift 2 x behaviour +0x24 x E x H | `0x131290` |
+  | 3 | drift 3 x behaviour +0x28 x E | `0x131338` |
+
+  E = `0x130A18`(energy, a reserve, the capacity): the reserve is half the bar plus extra when the target is far
+  (+0xCC beyond +0x2808), when the angle +0x108 is outside gp-0x7C18 / gp-0x7C14, when energy is low, when the
+  AC kneels (unit +0x7A1 > 5) and when the slot's energy weapon needs it (twice its cost); capped at the bar.
+  H = `0x130A18`(-height difference +0xE4, ...). Way 3 is off (behaviour +0x28 treated as 0) when the AI is
+  already pressing 0x40, when unit +0x14 is set or the AC is inside the stage's area test (`0x130BF8`, -50).
+  Way 2's weight is 0 in some leg states (unit +0x7A0 not 0 / 3). So the four drift values (state +0x110..)
+  are the pilot's leanings toward four ways of moving, nudged at random every 60 frames, and each behaviour's
+  +0x1C..+0x28 (s8 / 100) weights them.
 - History: the state keeps the target's last 64 positions and yaws (+0x2820, 0x20 each; +0x3020 = the newest,
   +0x3024 = the write pointer), used to aim around where the target was.
 
