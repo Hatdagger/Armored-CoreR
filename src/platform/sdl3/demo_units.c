@@ -880,9 +880,11 @@ static void join_unit_lines(const char *import_dir, acr_gen1_battle *b, const ac
  * - hand weapon: an energy gun, a machine gun (refire 3 ticks or less, or
  *   MG in its name) or
  *   a gun; right back weapon: missiles, or anything else as a cannon; the
- *   attack and impact are the parts', x squad_damage % (the impact
- *   too: three ACs' fire at full impact pushed a player standing still
- *   out of the area in ten seconds);
+ *   attack is the part's x squad_damage %, impact the part's as it is,
+ *   as a squad fighter's (2026-12-14, owner: "ac bodied acs have a really
+ *   heavy stun on their weapons": the impact went through the attack's
+ *   scaling, whose floor of 1 gave WG-MGA1, impact 0 on the disc and no
+ *   stun at all on a fighter, a stun on every bullet);
  * - walking pace and ground boost top speed: the build's. */
 static demo_model g_acu_model[ACR_GEN1_CUSTOM_ACUS];
 static int g_acu_parts[ACR_GEN1_CUSTOM_ACUS][SLOT_COUNT];
@@ -968,13 +970,13 @@ static void join_acu_lines(const char *import_dir, acr_gen1_battle *b, const acr
         if (p8[ACR_GEN1_SLOT_HAND] != 255 && demo_part_weapon(import_dir, "hand", p8[ACR_GEN1_SLOT_HAND], &w, &look)) {
             n.a_hand = acu_hand_kind(&w);
             n.a_hand_attack = acu_pct(w.attack, dmg);
-            n.a_hand_impact = (uint8_t)(acu_pct(w.impact, dmg) > 255 ? 255 : acu_pct(w.impact, dmg));
+            n.a_hand_impact = w.impact;   /* as a fighter's: 0 stays 0 (WG-MGA1) */
         }
         if (p8[ACR_GEN1_SLOT_BACK_R] != 255 && demo_part_weapon(import_dir, "back", p8[ACR_GEN1_SLOT_BACK_R], &w, &look) &&
             w.kind != ACR_GEN1_BLADE) {
             n.a_back = w.kind == ACR_GEN1_MISSILE ? ACR_GEN1_OWPN_MISSILE : ACR_GEN1_OWPN_CANNON;
             n.a_back_attack = acu_pct(w.attack, dmg);
-            n.a_back_impact = (uint8_t)(acu_pct(w.impact, dmg) > 255 ? 255 : acu_pct(w.impact, dmg));
+            n.a_back_impact = w.impact;
         }
         const int32_t walk = acr_gen1_walk_pace(&d.def) / 64, boost = d.def.motion.boost_max / 64;
         n.a_walk = (uint8_t)(walk < 12 ? 12 : walk > 60 ? 60 : walk);

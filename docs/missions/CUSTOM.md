@@ -130,7 +130,7 @@ runner and unit behaviours as the disc missions (`RUNNER.md`). Code: `src/gen1/a
   the air). From the build (`demo_units.c join_acu_lines`): its AP (made a unit's: the build's AP x 96 / its shell
   factor, so your shots take it down about as fast as the same AC as a fighter; x `squad_ap` %), walking pace and
   ground boost top speed, the hand weapon as an energy gun, machine gun or gun, the right back weapon as missile
-  pairs or a cannon, attack and impact the parts' x `squad_damage` %. It always faces its target, walks or ground
+  pairs or a cannon, attack the parts' x `squad_damage` %, impact the parts' as they are (as a squad fighter's; WG-MGA1 has none). It always faces its target, walks or ground
   boosts to the spot its tactic picks (every 16-31 ticks), dodges with short sideways boosts and hops over walls.
   TACTIC: **BALANCED** keeps 1,800-4,500 off and circles; **RUSH** closes to 500-1,600 and dodges often;
   **SNIPER** keeps 4,500-8,000 and hardly moves; **FLANK** works round to its target's side (in a group each

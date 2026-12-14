@@ -2,6 +2,22 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-14: AC units' hits stun as a fighter's (no stun from WG-MGA1)
+
+**Why.** Owner: "I noticed ac bodied acs have a really heavy stun on their weapons". An AC unit's hand and back
+weapon impact went through the same percent scaling as its attack (`squad_damage`), whose floor is 1: WG-MGA1,
+impact 0 on the disc (no stun at all from a fighter carrying it), stunned on every bullet, and the MG's bursts kept
+you stunned.
+
+**Now.** `demo_units.c join_acu_lines`: the impact is the part's own, as a squad fighter's (WG-MGA1 0, WM-S40/2 and
+WM-S60/4 12, WM-MVG404 23). The attack is still x `squad_damage` %. Docs: `docs/missions/CUSTOM.md`.
+
+**Checked.** All 57 test programs pass; `test_gen1_mspec`: an AC unit's machine gun with impact 0 hits you and never
+staggers you, the same gun with impact 40 does. Headless C34 logs hand impact 0, back 12 / 23.
+
+**Way back.** `git revert -m 1 <this PR's merge commit>` (the impacts go back to the part's x `squad_damage` %,
+at least 1).
+
 ## 2026-12-13: Mission progression: each client offers its next few jobs
 
 **Why.** Owner: "Sort missions so there's some progression. Only show a few at a time from each client".
