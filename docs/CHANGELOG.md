@@ -2,6 +2,16 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-14: [Gen2] Windows: import disc images over 2 GB (the Armored Core 2 ISO)
+
+**Why.** On Windows, RE-IMPORT DISC with the AC2 ISO said "THE DISC COULD NOT BE IMPORTED" and acr-import.exe
+called the image empty: `tools/acr_import/acr_disc.c` used `fseek`/`ftell` with `long`, which is 32 bits on Windows,
+so any image over 2 GB failed. Android and Linux (64-bit `long`) were never affected.
+
+**Now.** The disc reader uses `_fseeki64`/`_ftelli64` on Windows. Every platform otherwise reads discs as before.
+
+**Way back.** Revert the `DISC_*` macros in `acr_disc.c`.
+
 ## 2026-12-14: [Gen2] Phase B step B1: fly an AC2 AC yourself in GEN 2 TEST
 
 **Why.** Phase B plan (owner approved the order, 2026-12-14): step B1 lets the player pilot a ready-made Armored
