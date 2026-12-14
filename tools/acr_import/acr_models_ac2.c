@@ -1669,6 +1669,11 @@ typedef struct ac2_build_def {
      * (none); and parts only counted for their weight and drain (F ids, 0
      * none): inside, extension, a left-arm shield. */
     uint16_t more[3];
+    /* [Gen2] B2 (the Gen 2 garage, acr_ac2_assemble): the optional parts
+     * fitted (bit n = F 3750 + n), and the folder to write to in place of
+     * <out>/gen2/ac2/<folder> (NULL: that one). */
+    uint32_t option_mask;
+    const char *abs_dir;
 } ac2_build_def;
 
 /* The test AC (2026-11-27, PR #64) first: its numbers are the compile and
@@ -1680,13 +1685,13 @@ typedef struct ac2_build_def {
  * energy output. They are not the arena's
  * Ravens (roadmap step 3 reads those off the disc). */
 static const ac2_build_def k_builds[] = {
-    { "test-ac", "TEST AC", 3400, 3420, 3430, 3469, 3500, 3520, 3544, 3562, 3700, 0, 0, 0, { 0 } },
-    { "acs/01-light-mg", "LIGHT MG", 3409, 3422, 3437, 3465, 3502, 3524, 3542, 3560, 3707, 3730, 3622, 0, { 0 } },
-    { "acs/02-sniper", "SNIPER", 3408, 3423, 3436, 3461, 3503, 3527, 3540, 3562, 3703, 0, 3628, 3628, { 0 } },
-    { "acs/03-heavy-bazooka", "HEAVY BAZOOKA", 3401, 3424, 3439, 3468, 3504, 3521, 3545, 3561, 3713, 0, 0, 3634, { 0 } },
-    { "acs/04-plasma", "PLASMA RIFLE", 3406, 3421, 3432, 3462, 3505, 3526, 3546, 3564, 3721, 3731, 3620, 0, { 0 } },
-    { "acs/05-reverse-joint", "REVERSE JOINT PULSE", 3404, 3420, 3433, 3472, 3501, 3522, 3543, 3563, 3718, 3732, 3626, 3626, { 0 } },
-    { "acs/06-karasawa", "KARASAWA", 3402, 3425, 3440, 3470, 3506, 3523, 3547, 3565, 3719, 3733, 3623, 3620, { 0 } },
+    { "test-ac", "TEST AC", 3400, 3420, 3430, 3469, 3500, 3520, 3544, 3562, 3700, 0, 0, 0, { 0 }, 0, NULL },
+    { "acs/01-light-mg", "LIGHT MG", 3409, 3422, 3437, 3465, 3502, 3524, 3542, 3560, 3707, 3730, 3622, 0, { 0 }, 0, NULL },
+    { "acs/02-sniper", "SNIPER", 3408, 3423, 3436, 3461, 3503, 3527, 3540, 3562, 3703, 0, 3628, 3628, { 0 }, 0, NULL },
+    { "acs/03-heavy-bazooka", "HEAVY BAZOOKA", 3401, 3424, 3439, 3468, 3504, 3521, 3545, 3561, 3713, 0, 0, 3634, { 0 }, 0, NULL },
+    { "acs/04-plasma", "PLASMA RIFLE", 3406, 3421, 3432, 3462, 3505, 3526, 3546, 3564, 3721, 3731, 3620, 0, { 0 }, 0, NULL },
+    { "acs/05-reverse-joint", "REVERSE JOINT PULSE", 3404, 3420, 3433, 3472, 3501, 3522, 3543, 3563, 3718, 3732, 3626, 3626, { 0 }, 0, NULL },
+    { "acs/06-karasawa", "KARASAWA", 3402, 3425, 3440, 3470, 3506, 3523, 3547, 3565, 3719, 3733, 3623, 3620, { 0 }, 0, NULL },
 };
 
 /* The B block model of shop package f (k_ranges, k-th to k-th), 0 if none. */
@@ -1787,9 +1792,9 @@ static int write_build_toml(const char *path, const ac2_build_def *d, uint16_t (
     fprintf(f, "ob_power = %u\nob_start_drain = %u\nob_drain = %u   # core w14-w16\n"
                "boost_power = %u\nboost_drain = %u   # booster w7, w8\n"
                "energy_output = %u\nmax_charge = %u\nred_zone = %u   # generator w7-w9\n"
-               "option_mask = 0\npilot_kind = 0\n",
+               "option_mask = %lu\npilot_kind = 0\n",
             (unsigned)C[14], (unsigned)C[15], (unsigned)C[16], (unsigned)B[7], (unsigned)B[8], (unsigned)G[7],
-            (unsigned)G[8], (unsigned)G[9]);
+            (unsigned)G[8], (unsigned)G[9], (unsigned long)d->option_mask);
     fprintf(f, "\n# What a hit does (acr_gen2_body.h): [AP, shell defence, energy defence] (w7-w9)\n");
     static const char *const arm[4] = { "head", "core", "arms", "legs" };
     for (int i = 0; i < 4; ++i)
@@ -1985,7 +1990,8 @@ static int export_ac(ac2_src *a, const char *out_dir, const ac2_build_def *d, ac
         for (int c = 0; c < 3; ++c) if (tri[t].p[c][1] > top) top = tri[t].p[c][1];
     }
     char dir[AC2_PATH];
-    snprintf(dir, sizeof dir, "%s/gen2/ac2/%s", out_dir, d->folder);
+    if (d->abs_dir) snprintf(dir, sizeof dir, "%s", d->abs_dir);
+    else snprintf(dir, sizeof dir, "%s/gen2/ac2/%s", out_dir, d->folder);
     snprintf(path, sizeof path, "%s", dir);
     ok = make_dirs(dir);
     /* Textures: <part>-K.png beside ac.obj; a material each (the renderer's
@@ -2231,6 +2237,7 @@ static int export_ravens(ac2_src *a, const char *out_dir, acr_ac2_tri *tri, ac2_
             (uint16_t)(pl == 0xFFFF ? 0 : GEN2_BACK_FIRST_F + (pl - 1100)),
             (uint16_t)(pr == 0xFFFF ? 0 : GEN2_BACK_FIRST_F + (pr - 1000)),
             { (uint16_t)r.shop[ACR_AC2_SLOT_INSIDE], (uint16_t)r.shop[ACR_AC2_SLOT_EXTENSION], (uint16_t)(blade ? 0 : left) },
+            0, NULL,
         };
         char err[300] = { 0 }, dir[AC2_PATH];
         if (!export_ac(a, out_dir, &def, tri, p, err, sizeof err)) {
@@ -2245,6 +2252,121 @@ static int export_ravens(ac2_src *a, const char *out_dir, acr_ac2_tri *tri, ac2_
         ++count;
     }
     return count;
+}
+
+/* [Gen2] B2, the Gen 2 garage and shop (2026-12-14): every shop part of
+ * the F block (3400-3765; the back units' second set 3660-3691 is the
+ * first's right-side copy and is left out) with its record, as
+ * gen2/ac2/shop.toml (src/gen2/acr_gen2_garage.h reads it). Per part:
+ * f, cat, name, type, price, maker, the record's u16 words from +114 and,
+ * for a weapon, its file 10 row [attack w13, ammo w2, ammo price or
+ * energy a shot w3, reload w8]. */
+static const struct { uint16_t lo, hi; const char *cat; } k_shop_cats[] = {
+    { 3400, 3411, "head" }, { 3420, 3425, "core" }, { 3430, 3452, "arms" }, { 3460, 3490, "legs" },
+    { 3500, 3506, "booster" }, { 3520, 3529, "fcs" }, { 3540, 3547, "generator" }, { 3560, 3567, "radiator" },
+    { 3580, 3586, "inside" }, { 3600, 3607, "extension" }, { 3620, 3651, "back" }, { 3700, 3724, "arm_r" },
+    { 3730, 3738, "arm_l" }, { 3750, 3765, "option" },
+};
+
+static int export_shop(ac2_src *a, const char *out_dir) {
+    char path[AC2_PATH];
+    snprintf(path, sizeof path, "%s/gen2/ac2/shop.toml", out_dir);
+    FILE *f = fopen(path, "w");
+    if (!f) return 0;
+    size_t n10 = 0;
+    uint8_t *f10 = src_read(a, 10, &n10);
+    fprintf(f, "# Armored Core 2's shop: every part, read from your disc by acr-import (AC2DATA.BIN F block,\n"
+               "# docs/research/gen2-archive.md). w = the record's u16 words from +114 (w0 weight, w1 energy\n"
+               "# drain ...); weapon = its file 10 row [attack, ammo, ammo price or energy a shot, reload].\n"
+               "# The Gen 2 garage reads it (src/gen2/acr_gen2_garage.c). Gen 2 project.\n");
+    int count = 0;
+    for (size_t c = 0; c < sizeof k_shop_cats / sizeof k_shop_cats[0]; ++c)
+        for (uint32_t id = k_shop_cats[c].lo; id <= k_shop_cats[c].hi; ++id) {
+            size_t n = 0;
+            uint8_t *pkg = src_read(a, id, &n);
+            const uint8_t *r = pkg ? join_record(pkg, n) : NULL;
+            if (!r || (size_t)(r - pkg) + 114 + 2 * AC2_REC_WORDS > n) { free(pkg); continue; }
+            char name[20], type[20];
+            rec_text(r, 18, name);
+            rec_text(r + 18, 18, type);
+            for (char *q = name; *q; ++q) if (*q == '"' || *q == '\\') *q = ' ';
+            for (char *q = type; *q; ++q) if (*q == '"' || *q == '\\') *q = ' ';
+            uint16_t w[AC2_REC_WORDS];
+            for (int i = 0; i < AC2_REC_WORDS; ++i) w[i] = le16(r + 114 + 2 * i);
+            fprintf(f, "\n[[part]]\nf = %u\ncat = \"%s\"\nname = \"%s\"\ntype = \"%s\"\nprice = %lu\nmaker = %u\nw = [",
+                    (unsigned)id, k_shop_cats[c].cat, name, type, (unsigned long)le32(r + 36), (unsigned)r[40]);
+            for (int i = 0; i < AC2_REC_WORDS; ++i) fprintf(f, "%s%u", i ? ", " : "", (unsigned)w[i]);
+            fprintf(f, "]\n");
+            /* the weapon row: right-arm guns and back weapons w9, extensions w11,
+             * inside w9, weapon arms w21 (gen2-archive.md) */
+            const char *cat = k_shop_cats[c].cat;
+            unsigned row = 0;
+            if (!strcmp(cat, "arm_r") || !strcmp(cat, "inside") || (!strcmp(cat, "back") && w[9])) row = w[9];
+            else if (!strcmp(cat, "extension") && (w[7] == 2 || w[7] == 3)) row = w[11];
+            else if (!strcmp(cat, "arms") && id >= 3445) row = w[21];
+            const size_t wo = AC2_WEAPON_ROWS + 0x80u * row;
+            if (row && f10 && wo + 0x80 <= n10)
+                fprintf(f, "weapon = [%u, %u, %u, %u]\n", (unsigned)le16(f10 + wo + 26), (unsigned)le16(f10 + wo + 4),
+                        (unsigned)le16(f10 + wo + 6), (unsigned)le16(f10 + wo + 16));
+            free(pkg);
+            ++count;
+        }
+    free(f10);
+    return fclose(f) == 0 && count > 0;
+}
+
+/* [Gen2] B2: the disc files the garage's AC builder needs (acr_ac2_assemble),
+ * copied as a split folder, gen2/ac2/src/<group>/NNNNN.bin: file 10 (the
+ * weapon rows), the B block (part models, motion sets, motion banks) and
+ * the F block (shop packages: textures and records). About 100 MB. */
+static int copy_sources(ac2_src *a, const char *out_dir) {
+    static const struct { uint32_t lo, hi; } k[] = { { 10, 10 }, { 300, 899 }, { 3400, 3801 } };
+    char path[AC2_PATH];
+    int copied = 0;
+    for (size_t r = 0; r < sizeof k / sizeof k[0]; ++r)
+        for (uint32_t id = k[r].lo; id <= k[r].hi; ++id) {
+            size_t n = 0;
+            uint8_t *d = src_read(a, id, &n);
+            if (!d) continue;
+            snprintf(path, sizeof path, "%s/gen2/ac2/src/%s", out_dir, group_of(id));
+            int ok = make_dirs(path);
+            if (ok) {
+                snprintf(path, sizeof path, "%s/gen2/ac2/src/%s/%05u.bin", out_dir, group_of(id), (unsigned)id);
+                FILE *f = fopen(path, "wb");
+                ok = f && fwrite(d, 1, n, f) == n;
+                if (f && fclose(f) != 0) ok = 0;
+            }
+            free(d);
+            if (!ok) return 0;
+            ++copied;
+        }
+    return copied > 0;
+}
+
+int acr_ac2_assemble(const char *src_dir, const char *folder, const acr_ac2_custom *c, char *err, size_t err_size) {
+    if (err && err_size) err[0] = 0;
+    if (!src_dir || !folder || !c) { set_err(err, err_size, "nothing to build", NULL); return 0; }
+    ac2_src *a = calloc(1, sizeof *a);
+    acr_ac2_tri *tri = malloc(sizeof *tri * AC2_MAX_TRIS);
+    ac2_part *p = calloc(12, sizeof *p);
+    if (!a || !tri || !p) { free(a); free(tri); free(p); set_err(err, err_size, "out of memory", NULL); return 0; }
+    a->dir = src_dir;
+    /* The left arm: a laser blade is fitted as one, a shield is drawn and
+     * counted (as the arena Ravens: export_ravens). */
+    const int blade = c->arm_l >= GEN2_BLADE_FIRST_F && c->arm_l < GEN2_BLADE_FIRST_F + GEN2_BLADE_COUNT;
+    const ac2_build_def def = {
+        "garage", c->name ? c->name : "GEN 2 GARAGE AC",
+        c->head, c->core, c->arms, c->legs, c->booster, c->fcs, c->generator, c->radiator, c->arm_r,
+        (uint16_t)(blade ? c->arm_l : 0), c->back_l, c->back_r,
+        { c->inside, c->extension, (uint16_t)(blade ? 0 : c->arm_l) },
+        c->option_mask, folder,
+    };
+    const int ok = make_dirs(folder) && export_ac(a, NULL, &def, tri, p, err, err_size);
+    if (!ok && err && !err[0]) set_err(err, err_size, "cannot write", folder);
+    free(p);
+    free(tri);
+    free(a);
+    return ok;
 }
 
 static int export_all(ac2_src *a, const char *out_dir, uint32_t *parts, char *err, size_t err_size) {
@@ -2269,6 +2391,12 @@ static int export_all(ac2_src *a, const char *out_dir, uint32_t *parts, char *er
     if (!export_hand_weapons(a, out_dir, tri, NULL) || !export_back_and_blades(a, out_dir)) {
         free(tri); free(p);
         set_err(err, err_size, "cannot write the Gen 2 hand weapons in", out_dir);
+        return 0;
+    }
+    /* [Gen2] B2: the shop's parts and the garage's AC builder's sources */
+    if (!export_shop(a, out_dir) || !copy_sources(a, out_dir)) {
+        free(tri); free(p);
+        set_err(err, err_size, "cannot write the Gen 2 shop and garage files in", out_dir);
         return 0;
     }
 

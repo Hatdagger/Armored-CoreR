@@ -73,4 +73,20 @@ int acr_export_ac2_models(acr_disc *disc, const char *out_dir, uint32_t *parts, 
 int acr_export_ac2_models_split(const char *split_dir, const char *out_dir, uint32_t *parts, char *err,
                                 size_t err_size);
 
+/* [Gen2] B2, the Gen 2 garage (2026-12-14). The import also writes
+ * gen2/ac2/shop.toml (every shop part and its record) and gen2/ac2/src/
+ * (the disc files an AC is built from, as a split folder). From those,
+ * acr_ac2_assemble builds one AC of the player's parts as acr-import builds
+ * GEN 2 TEST's: `folder` gets ac.glb (with its motions), gait.toml and
+ * build.toml (src/gen2/acr_gen2_acfile.h). Parts are shop packages (F block
+ * ids), 0 = none; back units by their first-set package (F 3620-3651, the
+ * right one drawn with its right-side model); arm_l a laser blade or a
+ * shield. option_mask: bit n = F 3750 + n. 1 if written. */
+typedef struct acr_ac2_custom {
+    const char *name;
+    uint16_t head, core, arms, legs, booster, fcs, generator, radiator, arm_r, arm_l, back_l, back_r, inside, extension;
+    uint32_t option_mask;
+} acr_ac2_custom;
+int acr_ac2_assemble(const char *src_dir, const char *folder, const acr_ac2_custom *c, char *err, size_t err_size);
+
 #endif

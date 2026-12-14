@@ -25,6 +25,30 @@ classes for all 8 stages and both starts of each still stand on a floor. Not che
 
 **Way back.** `git revert -m 1 <this PR's merge commit>`. Older imports (no `g` lines) keep the slope rule.
 
+## 2026-12-14: [Gen2] GEN 2 GARAGE: build AC2 ACs from AC2's whole shop, by AC2's rules (Phase B step B2)
+
+**Why.** Gen 2 Phase B step B2 (owner approved the Phase B order): build, save and load AC2 ACs from AC2's full
+parts list, with AC2's fitting rules, Gen 2 saves kept apart from Gen 1's. Gen 2 builds only (`ACR_GEN2`).
+
+**Now.**
+- acr-import (AC2 disc) also writes `gen2/ac2/shop.toml` (all 202 shop parts with their records and weapon rows)
+  and `gen2/ac2/src/` (the disc files ACs are built from, ~110 MB); `acr_ac2_assemble` builds any AC from them with
+  the code that builds GEN 2 TEST's ACs (`build.toml` now carries the AC's `option_mask`).
+- `src/gen2/acr_gen2_garage.c`: the shop list, AC2's sortie check (incomplete, overweight, arms overweight, energy)
+  and fitting rules (booster on caterpillar / hover legs, weapon arms, two-slot back units, option slots), buy /
+  sell, and the Gen 2 save file. Rules and evidence: `docs/research/gen2-garage.md`.
+- GARAGE > GEN 2 GARAGE (`gen2_garage.c`): ASSEMBLY, OPTIONAL PARTS, SHOP, AC DATA (four stored ACs, EVERY PART
+  test switch, NEW GEN 2 GARAGE). Saved as `gen2-garage.toml` in the save folder (moves with SAVE LOCATION); the
+  AC is built into `gen2/garage-ac/` for GEN 2 TEST (`gen2_garage_active_dir`, `gen2_ac_load_dir`). One player,
+  not in split screen or online yet. The GARAGE column has up to 10 rows in Gen 2 builds.
+
+**Checked.** New `test_gen2_garage` (24 real parts: every rule, the shop, the save file there and back) passes; a
+custom AC (caterpillar legs, weapon arms, a two-slot unit, inside, extension, two options) built from a cloud import
+of the AC2 disc in 53 ms and read back by `acr_gen2_acfile_parse`. The game builds with `ACR_GEN2=ON`. Not
+owner-played; the screen wasn't seen running (no GL in the cloud).
+
+**Way back.** `git revert -m 1 <this PR's merge commit>`; imports keep the extra files (delete `gen2/ac2/src`).
+
 ## 2026-12-14: C35 down to 6 raiders (attack group + RESERVE group); AC units' sounds, barrels and smooth movement
 
 **Why.** Owner, on C35 Raider Waves: "Mission is still too hard. I noticed enemies shot sounds changed. I switched my
