@@ -276,6 +276,43 @@ int main(void) {
         acr_gen1_stage_free(&p);
     }
 
+    /* [Gen2] An AC2 stage's own classes ("g ac2-..."), not the slope:
+     * a level square marked wall is no floor; a 60-degree slope marked
+     * floor is one; water and "none" are neither; an object with no group
+     * line keeps the slope rule. */
+    {
+        acr_gen1_stage p;
+        EXPECT(acr_gen1_stage_parse(
+            "v -100 0 -100\nv 100 0 -100\nv 100 0 100\nv -100 0 100\n"      /* level at y 0 */
+            "v -100 -50 -100\nv 100 -50 -100\nv 100 -50 100\nv -100 -50 100\n" /* level at y -50 (up) */
+            "v -100 0 -100\nv 100 346 -100\nv 100 346 100\nv -100 0 100\n"  /* 60 degrees */
+            "v -100 -20 -100\nv 100 -20 -100\nv 100 -20 100\nv -100 -20 100\n" /* level at y -20 */
+            "g ac2-wall\nf 1 2 3 4\n"
+            "g ac2-water-t1\nf 5 6 7 8\n"
+            "g ac2-floor-t4\nf 9 10 11 12\n"
+            "g ac2-none\nf 13 14 15 16\n", &p));
+        EXPECT(p.polys == 4);
+        EXPECT(p.poly[0].ac2_class == (ACR_STAGE_AC2_SET | ACR_STAGE_AC2_WALL) && p.poly[0].flat);
+        EXPECT(p.poly[1].ac2_class == (ACR_STAGE_AC2_SET | ACR_STAGE_AC2_WATER) && p.poly[1].ac2_surface == 1);
+        EXPECT(p.poly[2].ac2_class == (ACR_STAGE_AC2_SET | ACR_STAGE_AC2_FLOOR) && p.poly[2].ac2_surface == 4 && !p.poly[2].flat);
+        EXPECT(p.poly[3].ac2_class == ACR_STAGE_AC2_SET);
+        int32_t y = 0;
+        /* From high above at x = 0: only the slope stands (y down: about -173). */
+        EXPECT(acr_gen1_stage_floor(&p, 0, 0, -1000, &y) && y < -150 && y > -200);
+        /* At x = -95 the slope is at about -9; the water (-50) and "none" (-20)
+         * squares above it don't count, or they would be the floor. */
+        EXPECT(acr_gen1_stage_floor(&p, -95, 0, -1000, &y) && y > -12 && y < -5);
+        int32_t x = 0, z = 0;
+        /* The level "wall" square doesn't push (no level normal); no crash. */
+        (void)acr_gen1_stage_push(&p, &x, &z, -10, 100, 30, 5);
+        acr_gen1_stage_free(&p);
+
+        /* No group: the slope (Gen 1). */
+        EXPECT(acr_gen1_stage_parse("v -10 0 -10\nv 10 0 -10\nv 10 0 10\nv -10 0 10\nf 1 2 3 4\n", &p));
+        EXPECT(p.polys == 1 && !p.poly[0].ac2_class && acr_gen1_stage_floor(&p, 0, 0, -100, &y) && y == 0);
+        acr_gen1_stage_free(&p);
+    }
+
 
     /* The game's own rules on a made-up stage (game axes: x is mirrored in
      * the engine). A floor at y 0 out to 2,000; a wall at game x 1,000

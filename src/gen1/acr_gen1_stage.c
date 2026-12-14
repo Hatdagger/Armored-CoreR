@@ -52,6 +52,8 @@ int acr_gen1_stage_add(acr_gen1_stage *s, const int32_t (*v)[3], int corners) {
     acr_gen1_stage_poly *p = &s->poly[s->polys];
     memset(p, 0, sizeof *p);
     p->area = s->next_area;
+    p->ac2_class = s->next_ac2_class;
+    p->ac2_surface = s->next_ac2_surface;
     p->corners = (uint8_t)corners;
     for (int i = 0; i < corners; ++i)
         for (int k = 0; k < 3; ++k) {
@@ -117,6 +119,32 @@ int acr_gen1_stage_parse(const char *text, acr_gen1_stage *out) {
             const char *q = s + 6;
             while (q < e && *q >= '0' && *q <= '9') a = a * 10 + (*q++ - '0');
             out->next_area = (int16_t)(q > s + 6 && a < 32768 ? a : -1);
+        } else if (e - s > 2 && s[0] == 'g' && s[1] == ' ') {
+            /* [Gen2] "g ac2-<floor|water|wall|none>[-wall][-t<surface>]": Armored
+             * Core 2's own class for the polygons that follow (acr_stages_ac2.c).
+             * Any other group (none in a Gen 1 import): the slope decides. */
+            out->next_ac2_class = 0;
+            out->next_ac2_surface = 0;
+            const char *q = s + 2;
+            while (q < e && (*q == ' ' || *q == '\t')) ++q;
+            if (e - q >= 4 && !strncmp(q, "ac2-", 4)) {
+                uint8_t c = ACR_STAGE_AC2_SET;
+                for (const char *w = q + 4; w < e; ) {
+                    const char *we = w;
+                    while (we < e && *we != '-' && *we != '\r' && *we != ' ') ++we;
+                    const size_t n = (size_t)(we - w);
+                    if (n == 5 && !strncmp(w, "floor", 5)) c |= ACR_STAGE_AC2_FLOOR;
+                    else if (n == 5 && !strncmp(w, "water", 5)) c |= ACR_STAGE_AC2_WATER;
+                    else if (n == 4 && !strncmp(w, "wall", 4)) c |= ACR_STAGE_AC2_WALL;
+                    else if (n > 1 && w[0] == 't') {
+                        unsigned v = 0;
+                        for (const char *d = w + 1; d < we && *d >= '0' && *d <= '9'; ++d) v = v * 10 + (unsigned)(*d - '0');
+                        out->next_ac2_surface = (uint8_t)(v > 255 ? 255 : v);
+                    }
+                    w = we < e ? we + 1 : e;
+                }
+                out->next_ac2_class = c;
+            }
         } else if (e - s > 2 && s[0] == 'f' && s[1] == ' ') {
             int32_t c[4][3];
             int corners = 0;
@@ -169,6 +197,19 @@ static int inside(const acr_gen1_stage_poly *pl, int64_t px, int64_t py, int64_t
     return !(pos && neg);
 }
 
+/* Does a unit stand on it (floor / ceiling) or get pushed out of it (wall)?
+ * Gen 1: by the slope. [Gen2] An AC2 stage: by the game's own class (the
+ * floor walk 0x14C0F8 and the wall walk 0x14BD48 in SLUS_200.14); a floor
+ * too steep to have a height (|ny| tiny) is left out. */
+static int stands_on(const acr_gen1_stage_poly *pl) {
+    if (!pl->ac2_class) return pl->flat;
+    return (pl->ac2_class & ACR_STAGE_AC2_FLOOR) && (pl->n[1] >= 64 || pl->n[1] <= -64);
+}
+static int pushes(const acr_gen1_stage_poly *pl) {
+    if (!pl->ac2_class) return !pl->flat;
+    return (pl->ac2_class & ACR_STAGE_AC2_WALL) != 0;
+}
+
 /* Surface y of a flat polygon at (x, z), if (x, z) is over it. */
 static int surface_y(const acr_gen1_stage_poly *pl, int32_t x, int32_t z, int32_t *y) {
     if (x < pl->lo[0] || x > pl->hi[0] || z < pl->lo[2] || z > pl->hi[2]) return 0;
@@ -183,7 +224,7 @@ int acr_gen1_stage_floor(const acr_gen1_stage *s, int32_t x, int32_t z, int32_t 
     for (uint32_t i = 0; i < s->polys; ++i) {
         const acr_gen1_stage_poly *pl = &s->poly[i];
         int32_t y;
-        if (!pl->flat || pl->hi[1] < y_top || !surface_y(pl, x, z, &y) || y < y_top) continue;
+        if (!stands_on(pl) || pl->hi[1] < y_top || !surface_y(pl, x, z, &y) || y < y_top) continue;
         if (!found || y < *floor_y) { *floor_y = y; found = 1; }
     }
     return found;
@@ -194,7 +235,7 @@ int acr_gen1_stage_ceiling(const acr_gen1_stage *s, int32_t x, int32_t z, int32_
     for (uint32_t i = 0; i < s->polys; ++i) {
         const acr_gen1_stage_poly *pl = &s->poly[i];
         int32_t y;
-        if (!pl->flat || pl->lo[1] > y_bottom || !surface_y(pl, x, z, &y) || y > y_bottom) continue;
+        if (!stands_on(pl) || pl->lo[1] > y_bottom || !surface_y(pl, x, z, &y) || y > y_bottom) continue;
         if (!found || y > *ceiling_y) { *ceiling_y = y; found = 1; }
     }
     return found;
@@ -208,7 +249,7 @@ int acr_gen1_stage_push(const acr_gen1_stage *s, int32_t *x, int32_t *z, int32_t
     for (int pass = 0; pass < 2; ++pass) {
         for (uint32_t i = 0; i < s->polys; ++i) {
             const acr_gen1_stage_poly *pl = &s->poly[i];
-            if (pl->flat || pl->hi[1] < top || pl->lo[1] > low) continue;
+            if (!pushes(pl) || pl->hi[1] < top || pl->lo[1] > low) continue;
             if (*x + radius < pl->lo[0] || *x - radius > pl->hi[0] || *z + radius < pl->lo[2] ||
                 *z - radius > pl->hi[2]) continue;
             const int64_t hn = (int64_t)isqrt64((uint64_t)((int64_t)pl->n[0] * pl->n[0] + (int64_t)pl->n[2] * pl->n[2]));
