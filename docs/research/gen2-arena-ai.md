@@ -88,6 +88,29 @@ same along the ground (`0x134D60`).
 | 10 | AIR STOP | 0x136660 | 0x136758 | 0x136800 | 0x1368A0 | - |
 | 11-14 | not used by any arena Raven | | | | | |
 
+## Moving (shared helpers)
+
+- The pad word uses the PS2 bit order: 0x10 up, 0x20 right, 0x40 down, 0x80 left, 0x100 L2, 0x200 R2, 0x400 L1,
+  0x800 R1, 0x1000 triangle, 0x2000 circle, 0x4000 cross, 0x8000 square (AC2's default layout; which game action
+  each is follows the AC's button masks at unit +0x730, gen2-movement.md).
+- `0x1317E8`, at the start of every act: aim up / down (0x100 / 0x200) toward the target's height, with a dead
+  zone in steps (table at `0x4299C8`).
+- `0x131060(point)`: if the point is more than sqrt(3) m away on the ground, turn and move toward it (`0x130D20`
+  atan2, then `0x130F48`).
+- `0x131BF0(behaviour, mode)`: the booster for the move (mode 1: RETURN REGION; 0: the others). Still being read.
+- History: the state keeps the target's last 64 positions and yaws (+0x2820, 0x20 each; +0x3020 = the newest,
+  +0x3024 = the write pointer), used to aim around where the target was.
+
+## What two behaviours do (first reads)
+
+- **RETURN REGION (1)**: score = how far outside the stage's play area the AC is (area corners from the stage
+  block at gp-0x4D0C +0x170..+0x1A0; `0x134DCC`). Act: head for the middle of the area, booster mode 1.
+- **ROUND REAR (2)**: score = the larger of drift values 0 and 1, times 1 - (distance term +0x108 / a constant),
+  with different constants in front of / behind the preferred range. Act: circle the target at the distance in
+  +0xC8: the goal is the target's last position plus that distance along (target yaw + side x a constant angle);
+  the side starts toward the AC's own side and flips every 120 frames, or when it has been stuck for more than the
+  value at +0x26CE + 10 frames.
+
 ## Still to read
 
 Each behaviour's score and act; the weapon tables and how weapons are chosen and fired; the sensing block's fields;
