@@ -15,6 +15,7 @@ Changes big enough to need a way back. Newest first.
   (`import` and portable `saves` next to the game; the first start copies the per-user saves in, as any portable copy does).
 
 **Way back.** Remove the matrix row and the two `ACR_GEN2` checks in `update.c`. Normal builds don't change.
+
 ## 2026-12-14: [Gen2] AC2 arena stages use AC2's own wall / floor / water classes
 
 **Why.** Gen 2 project leftover from PR #391: AC2 stage collision classes were still unresolved, so AC2 stages used
