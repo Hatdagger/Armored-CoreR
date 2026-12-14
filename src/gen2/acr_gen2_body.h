@@ -5,7 +5,8 @@
  *  - AP: head + core + arms + legs armour points (record w7).
  *  - Defence factor (0x146C98 / 0x146D40), shell and energy separately:
  *    45 - (head + core + arms + legs defence - 1066) / 50, 1..45. Damage is
- *    then Gen 1's shape, attack x factor >> 6 x 2 / 3, x 3.6 in VS.
+ *    then Gen 1's shape, attack x factor >> 6 x 2 / 3, x 3.6 in the arena
+ *    and VS (x 1.71 in the story missions).
  *  - Stability (0x146DE8): 64 x A x B x C, 32..255, A = legs defensive
  *    stability / 1791 (0.5..4), B = 1 + 0.3 x (head auto balancer / 310 - 1)
  *    (0.8..1), C = 1 + 0.8 x (total weight / 7357 - 1) (0.5..2).
@@ -66,10 +67,23 @@ extern const acr_gen2_armour acr_gen2_test_armour;
 
 void acr_gen2_body_compute(const acr_gen2_armour *a, acr_gen2_body *out);
 
-/* AC2's VS damage rate (vs_damagerate), in percent. */
-#define ACR_GEN2_VS_DAMAGE_PCT 360
+/* AC2's damage and hit-heat rates, in percent (SLUS_200.14 0x13FD00 and
+ * 0x13ECB0, constants at 0x429330..0x42933C). Both read the battle-mode
+ * byte at 0x2B6902, set at 0x100450 from the main menu's choice: 0 in the
+ * story missions (damage x 1.71, the human x 2.0 on Hard; heat x 1.0),
+ * 2 in the arena (the AI opponent's fights: the AI runs only then,
+ * 0x10895c / 0x10076c) and 1 / 3 in two-player VS. Any non-zero mode takes
+ * the VS rates, so AC2's arena is x 3.6 damage and x 2.6 heat (feel pass,
+ * 2026-12-14; part 1 had wrongly taken the arena for the story rates). */
+#define ACR_GEN2_VS_DAMAGE_PCT    360
+#define ACR_GEN2_STORY_DAMAGE_PCT 171
+#define ACR_GEN2_VS_HEAT_PCT      260
+#define ACR_GEN2_STORY_HEAT_PCT   100
+#define ACR_GEN2_ARENA_DAMAGE_PCT ACR_GEN2_VS_DAMAGE_PCT
+#define ACR_GEN2_ARENA_HEAT_PCT   ACR_GEN2_VS_HEAT_PCT
 
-/* Makes fighter f an AC2 body: its AP, defence, stability and heat. */
+/* Makes fighter f an AC2 body: its AP, defence, stability and heat, at the
+ * arena's damage and heat rates. */
 void acr_gen2_body_fit(acr_gen1_fighter *f, const acr_gen2_body *b);
 
 #endif

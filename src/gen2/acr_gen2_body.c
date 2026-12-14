@@ -66,7 +66,9 @@ void acr_gen2_body_fit(acr_gen1_fighter *f, const acr_gen2_body *b)
     f->shell_factor = b->shell_factor;
     f->energy_factor = b->energy_factor;
     f->gen2_stability = b->stability;
-    f->gen2_damage_pct = ACR_GEN2_VS_DAMAGE_PCT;
+    f->gen2_damage_pct = ACR_GEN2_ARENA_DAMAGE_PCT;
+    f->gen2_heat_pct = ACR_GEN2_ARENA_HEAT_PCT;
+    f->gen2_reload_carry = 0;
     f->gen2_temp = 0;
     f->gen2_overheat = 0;
     f->gen2_frame_acc = 0;
