@@ -2614,6 +2614,35 @@ int main(void) {
             EXPECT(b.f[0].ap < ap0);                                    /* and hit */
             EXPECT(rec(51)->target == rec(50)->target && rec(50)->target == 0);   /* the group's target */
         }
+        {   /* Hit stun as a fighter's (owner, 2026-12-14: "ac bodied acs have a really heavy
+             * stun on their weapons"): a machine gun of impact 0 (WG-MGA1) never staggers
+             * you; the same gun with impact does. */
+            const uint8_t keep_stab = def.stats.stability;
+            def.stats.stability = 30;                   /* a light AC: impact 40 is a level 3 hit */
+            for (int imp = 0; imp <= 40; imp += 40) {
+                solo(0, -8000);
+                const int ui = add(50, ACR_GEN1_CUSTOM_UNIT_TYPE, 0, 0, -6000, 15000, 0, 0, 0);
+                acr_gen1_unit *u = &b.unit[ui];
+                u->acu = 1;
+                u->a_tactic = ACR_GEN1_ACU_RUSH;
+                u->a_hand = ACR_GEN1_OWPN_MG;
+                u->a_hand_attack = 40;
+                u->a_hand_impact = (uint8_t)imp;
+                u->a_back = ACR_GEN1_OWPN_NONE;
+                u->a_walk = 34;
+                u->a_boost = 75;
+                u->yaw = 2048;
+                acr_gen1_unit_set_acu(&b, ui);
+                acr_gen1_mission_start_spec(&b, 4, &spec, NULL);
+                while (b.mission.run.control_at < 0) step(1);
+                const int32_t ap0 = b.f[0].ap;
+                int stunned = 0;
+                for (int t = 0; t < 22 * 15; ++t) { step(1); stunned |= b.f[0].stagger != 0; }
+                EXPECT(b.f[0].ap < ap0);
+                EXPECT(imp ? stunned : !stunned);
+            }
+            def.stats.stability = keep_stab;
+        }
     }
 
     /* Uplink Hack team missions (2026-12-13): `uplink` / win "uplink" and
