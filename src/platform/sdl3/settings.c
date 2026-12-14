@@ -27,7 +27,8 @@
     .fx_volume = 7, .menu_volume = 7, .music_volume = 7, .vibration = 7, .world_mirror = 1,                                      \
     .hud_color = HUD_LOOK_GREEN, .lock_sight = HUD_LOOK_SIGHT_SMALL, .autosave = 1, .antialias = 1,              \
     .visuals = 1, .ac_lighting = 1, .flash_lights = 1, .glow = 1, .shadows = 1, .contrails = 1,                  \
-    .landing_dust = 1, .boost_dust = 1, .damage_smoke = 1, .splashes = 1, .heat_haze = 1, .fight_intro = 1 }
+    .landing_dust = 1, .boost_dust = 1, .damage_smoke = 1, .splashes = 1, .heat_haze = 1, .fight_intro = 1,                 \
+    .gen2_pilot = SETTINGS_GEN2_PILOT_GARAGE }
 game_settings g_settings = SETTINGS_STANDARD;
 
 static const int k_sizes[SETTINGS_WINDOW_SIZES][2] = {
@@ -110,6 +111,8 @@ void settings_load(void) {
      * those lines is ignored there, so an old ai_utility = 1 can't stick. */
     s->gen2_test = file_value(t, "gen2_test_opponent", s->gen2_test, 0, 2);
     s->gen2_opponent = file_value(t, "gen2_opponent", s->gen2_opponent, 0, 71);   /* ACR_GEN2_ROSTER_MAX - 1 */
+    s->gen2_pilot = file_value(t, "gen2_pilot", s->gen2_pilot, 0, SETTINGS_GEN2_PILOT_GARAGE);   /* 0 your AC, roster + 1, 255 garage */
+    if (s->gen2_pilot > 72 && s->gen2_pilot != SETTINGS_GEN2_PILOT_GARAGE) s->gen2_pilot = SETTINGS_GEN2_PILOT_GARAGE;
     /* "maps_as_on_disc", not the older "map_side": until 2026-11-30 every visit to
      * SETTINGS wrote map_side = 0 (the short list above), so that line says
      * nothing about what the player chose and is no longer read. */
@@ -131,6 +134,7 @@ void settings_load(void) {
 #if !ACR_GEN2
     s->gen2_test = 0;   /* release gate: Gen 2 test AC hidden */
     s->gen2_opponent = 0;
+    s->gen2_pilot = 0;
 #endif
     SDL_free(t);
     settings_visuals();
@@ -161,11 +165,13 @@ int settings_save(void) {
         "frame_rate       = %d   # 0 the screen's own, 1 60 at most, 2 30 at most\n"
         "visuals          = %d   # 1 upgraded (disc lighting, flash lights, glow, AC shadows, contrails, dust, smoke, splashes, heat haze), 0 original (none of them)\n"
         "fight_intro      = %d   # 1 a skippable intro before READY (Arena, VS), 0 straight to READY\n"
-        "gen2_opponent    = %d   # GEN 2 TEST's AC2 opponent: its place in the import's gen2/ac2/acs.toml (0 the test AC)\n",
+        "gen2_opponent    = %d   # GEN 2 TEST's AC2 opponent: its place in the import's gen2/ac2/acs.toml (0 the test AC)\n"
+        "gen2_pilot       = %d   # GEN 2 TEST: what you fly: 0 your own AC, 255 your GEN 2 GARAGE AC, else 1 + the AC2 AC's place in acs.toml\n",
         g_settings.fullscreen, g_settings.window, w, h, g_settings.hud_wide, g_settings.smooth_anim,
         g_settings.fx_volume, g_settings.menu_volume, g_settings.music_volume, g_settings.vibration, g_settings.gen2_test,
         g_settings.world_mirror, g_settings.hud_color, g_settings.lock_sight, g_settings.autosave,
-        g_settings.render_scale, g_settings.antialias, g_settings.frame_cap, g_settings.visuals, g_settings.fight_intro, g_settings.gen2_opponent);
+        g_settings.render_scale, g_settings.antialias, g_settings.frame_cap, g_settings.visuals, g_settings.fight_intro, g_settings.gen2_opponent,
+        g_settings.gen2_pilot);
     return n > 0 && n < (int)sizeof text && SDL_SaveFile(path, text, (size_t)n);
 }
 
@@ -181,7 +187,7 @@ enum { G_VISUALS, G_INTRO, G_COUNT };
 /* Page 2 (SETTINGS_PAGE_AI): AI BRAIN and AI STYLE were taken off
  * (2026-12-03); what's left is TEST OPPONENT (Gen 2 test AC), only with the
  * ACR_GEN2 build option. Gen 1 builds don't list the page at all (garage.c). */
-enum { I_GEN2, I_GEN2_AC, I_ALL };   /* [Gen2] TEST OPPONENT, GEN 2 OPPONENT (roadmap step 2) */
+enum { I_GEN2, I_GEN2_AC, I_GEN2_PILOT, I_ALL };   /* [Gen2] TEST OPPONENT, GEN 2 OPPONENT (roadmap step 2), GEN 2 PILOT (B1) */
 #define I_COUNT (ACR_GEN2 ? I_ALL : 0)
 
 static int rows(const settings_ui *ui) {
@@ -219,6 +225,11 @@ static void change(settings_ui *ui, int dir) {
         if (ui->cur == I_GEN2_AC) {
             const int n = gen2_roster_count() > 0 ? gen2_roster_count() : 1;
             s->gen2_opponent = (s->gen2_opponent + dir + n) % n;
+        } else if (ui->cur == I_GEN2_PILOT) {   /* [Gen2] B1: YOUR AC, the GEN 2 GARAGE AC, then each AC2 AC */
+            const int n = (gen2_roster_count() > 0 ? gen2_roster_count() : 1) + 2;
+            int k = s->gen2_pilot == SETTINGS_GEN2_PILOT_GARAGE ? 1 : s->gen2_pilot > 0 ? s->gen2_pilot + 1 : 0;
+            k = (k + dir + n) % n;
+            s->gen2_pilot = k == 1 ? SETTINGS_GEN2_PILOT_GARAGE : k > 1 ? k - 1 : 0;
         } else {
             s->gen2_test = (s->gen2_test + dir + 3) % 3;
         }
@@ -253,6 +264,7 @@ int settings_input(settings_ui *ui, garage_action a) {
         if (ui->page == SETTINGS_PAGE_AI) {
             g_settings.gen2_test = d.gen2_test;
             g_settings.gen2_opponent = d.gen2_opponent;
+            g_settings.gen2_pilot = d.gen2_pilot;
         } else if (ui->page == SETTINGS_PAGE_GRAPHICS) {
             g_settings.visuals = d.visuals;
             settings_visuals();
@@ -319,7 +331,7 @@ void settings_draw(settings_ui *ui, float hud_w, int elapsed_ms) {
     static const char *const k_video[V_COUNT] = { "DISPLAY", "WINDOW SIZE", "FIGHT HUD", "HUD COLOR", "LOCK SIGHT", "ANIMATION", "MAP SIDE",
                                                   "3D RESOLUTION", "ANTI-ALIASING", "FRAME RATE" };
     static const char *const k_audio[A_COUNT] = { "FIGHT SOUNDS", "MENU SOUNDS", "MUSIC", "VIBRATION" };
-    static const char *const k_ai[I_ALL] = { "TEST OPPONENT", "GEN 2 OPPONENT" };
+    static const char *const k_ai[I_ALL] = { "TEST OPPONENT", "GEN 2 OPPONENT", "GEN 2 PILOT" };
     static const char *const k_gfx[G_COUNT] = { "VISUALS", "FIGHT INTRO" };
     char line[64];
     for (int r = 0; r < n; ++r) {
@@ -333,6 +345,9 @@ void settings_draw(settings_ui *ui, float hud_w, int elapsed_ms) {
         const char *value = line;
         if (ui->page == SETTINGS_PAGE_AI) {
             if (r == I_GEN2_AC) SDL_snprintf(line, sizeof line, "< %s >", gen2_roster_name(g_settings.gen2_opponent));
+            else if (r == I_GEN2_PILOT)
+                SDL_snprintf(line, sizeof line, "< %s >", g_settings.gen2_pilot == SETTINGS_GEN2_PILOT_GARAGE ? "GEN 2 GARAGE AC"
+                                                          : g_settings.gen2_pilot > 0 ? gen2_roster_name(g_settings.gen2_pilot - 1) : "YOUR AC");
             else SDL_snprintf(line, sizeof line, "< %s >", g_settings.gen2_test == 2 ? "GEN 2 TEST AC, AI" : g_settings.gen2_test ? "GEN 2 TEST AC, STILL" : "GEN 1");
             acr_hud_text(lx + 160, y, line, sel ? 0xff : 0xe4, sel ? 0xec : 0xe0, sel ? 0xc8 : 0xd4);
             continue;
@@ -387,6 +402,10 @@ void settings_draw(settings_ui *ui, float hud_w, int elapsed_ms) {
     if (ui->page == SETTINGS_PAGE_AI && ui->cur == I_GEN2_AC && I_COUNT)
         acr_hud_text(lx + 16, fy, gen2_roster_count() > 1 ? "GEN 2 TEST AND THE GEN 2 TEST AC: WHICH AC2 BUILD YOU FIGHT."
                                                           : "ONLY THE TEST AC: RE-IMPORT THE ARMORED CORE 2 DISC FOR MORE.", HINT);
+    if (ui->page == SETTINGS_PAGE_AI && ui->cur == I_GEN2_PILOT && I_COUNT)
+        acr_hud_text(lx + 16, fy, g_settings.gen2_pilot == SETTINGS_GEN2_PILOT_GARAGE ? "GEN 2 TEST: YOUR GEN 2 GARAGE AC (ELSE THE TEST AC). R3: OVER BOOST."
+                                  : g_settings.gen2_pilot > 0 ? "GEN 2 TEST: YOU FLY THIS AC2 AC. R3 IS OVER BOOST."
+                                                            : "GEN 2 TEST: YOU FLY YOUR OWN AC FROM THE GARAGE.", HINT);
     if (ui->page == SETTINGS_PAGE_AI && ui->cur == I_GEN2 && I_COUNT)
         acr_hud_text(lx + 16, fy, g_settings.gen2_test == 2 ? "AC TEST: AC2 TEST AC FLOWN BY THE AI, AC2 MOVEMENT."
                                  : g_settings.gen2_test ? "AC TEST: AC2 TEST AC AS A STILL TARGET."

@@ -57,6 +57,7 @@
 #include "demo_stage.h"
 #include "demo_units.h"
 #include "gen2_ac.h"
+#include "gen2_garage.h"
 #include "acr_gen2_link.h"
 #include "acr_gen2_body.h"
 #include "acr_gen2_acfile.h"
@@ -198,6 +199,10 @@ static acr_gen1_input read_input(SDL_Gamepad *pad, int keyboard, int slot) {
     return in;
 }
 
+/* [Gen2] B1: R3 is OVER BOOST for player 1 flying an AC2 AC (main.c
+ * gen2_pilot_ob_button), so its click doesn't level the sight then. */
+static int g_r3_overboost;
+
 static acr_gen1_input read_pads(SDL_Gamepad *pad, int keyboard, int slot) {
     acr_gen1_input in = { 0 };
     int str_l = 0, str_r = 0;
@@ -246,7 +251,7 @@ static acr_gen1_input read_pads(SDL_Gamepad *pad, int keyboard, int slot) {
          * tick, about a quarter second); tilting the view again ends it. */
         static Uint64 level_until[2];
         static int r3_was[2];
-        const int r3 = SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_RIGHT_STICK);
+        const int r3 = !(g_r3_overboost && slot == 0) && SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_RIGHT_STICK);
         const Uint64 now_ = SDL_GetTicks();
         if (r3 && !r3_was[slot & 1]) level_until[slot & 1] = now_ + 400;
         r3_was[slot & 1] = r3;
@@ -1003,28 +1008,35 @@ static void gen2_pick_opponent(void) {
  * Gen 1 parts. It carries nothing Gen 1: a slot its build leaves empty (or
  * an import from before those were written) stays empty. An import from
  * before step 2 keeps the copied Gen 1 parts. */
+static void gen2_build_parts(const acr_gen2_acfile *file, const char *dir, int p[SLOT_COUNT]);
 static void gen2_opponent_parts(const char *dir, int p[SLOT_COUNT]) {
     if (!GEN2_ON()) return;
     gen2_link_ready();
     if (!g_gen2_file_ok) return;
+    gen2_build_parts(&g_gen2_file, dir, p);
+}
+
+/* [Gen2] An AC2 build's weapons as Gen 1 parts (the opponent's since step 2,
+ * the player's since Phase B step B1). */
+static void gen2_build_parts(const acr_gen2_acfile *file, const char *dir, int p[SLOT_COUNT]) {
     acr_gen1_weapon w_;
     fx_look lk_;
     /* [Gen2] step 3: an arena Raven may have no right-arm gun (weapon arms,
      * back weapons only): its hand stays empty, its other weapons still fit */
-    if (g_gen2_file.hand_part >= 0 && !demo_part_weapon(dir, "hand", g_gen2_file.hand_part, &w_, &lk_)) {
-        SDL_Log("gen 2: no hand part %d for %s (re-import the Armored Core 2 disc)", g_gen2_file.hand_part, g_gen2_file.name);
+    if (file->hand_part >= 0 && !demo_part_weapon(dir, "hand", file->hand_part, &w_, &lk_)) {
+        SDL_Log("gen 2: no hand part %d for %s (re-import the Armored Core 2 disc)", file->hand_part, file->name);
         return;
     }
-    p[SLOT_HAND] = g_gen2_file.hand_part >= 0 ? g_gen2_file.hand_part : 255;
+    p[SLOT_HAND] = file->hand_part >= 0 ? file->hand_part : 255;
     static const struct { int slot; const char *cat; } k_more[3] = {
         { SLOT_BLADE, "blade" }, { SLOT_BACK_L, "back" }, { SLOT_BACK_R, "back" } };
-    const int more[3] = { g_gen2_file.blade_part, g_gen2_file.back_l_part, g_gen2_file.back_r_part };
+    const int more[3] = { file->blade_part, file->back_l_part, file->back_r_part };
     for (int i = 0; i < 3; ++i)
         p[k_more[i].slot] = more[i] >= 0 && demo_part_weapon(dir, k_more[i].cat, more[i], &w_, &lk_) ? more[i] : 255;
     /* Weapon arms: the arms are its gun (Gen 1 arms 12 and up), no hand or
      * blade. Otherwise never a Gen 1 weapon arm copied from your AC. */
-    if (g_gen2_file.arms_part >= 0 && demo_part_weapon(dir, "arms", g_gen2_file.arms_part, &w_, &lk_)) {
-        p[SLOT_ARMS] = g_gen2_file.arms_part;
+    if (file->arms_part >= 0 && demo_part_weapon(dir, "arms", file->arms_part, &w_, &lk_)) {
+        p[SLOT_ARMS] = file->arms_part;
         p[SLOT_HAND] = p[SLOT_BLADE] = 255;
     } else if (p[SLOT_ARMS] >= 12) p[SLOT_ARMS] = 0;
 }
@@ -1053,6 +1065,95 @@ static void gen2_fit_fcs(acr_gen1_fighter *f, const demo_ac *d) {
         acr_gen2_fcs_apply(&g_gen2_file.fcs, &d->gen2_lock[i], &f->weapon[i]);
 }
 
+/* [Gen2] Phase B step B1, the Gen 2 pilot: in GEN 2 TEST you fly an AC2 AC
+ * yourself (SYSTEM > SETTINGS > TEST OPPONENT > GEN 2 PILOT; standard: the
+ * test AC). Fighter 0 then works as the Gen 2 opponent does: it moves by
+ * AC2's rules through its own link (acr_gen2_link.h), with AC2's button
+ * layout (ACR's CLASSIC pad is AC2's own, SLUS_200.14 0x25c190) and R3 as
+ * OVER BOOST (AC2's default too); its weapons, AP, hits, heat and FCS are its
+ * AC2 build's; it is drawn as the AC2 model and the HUD is AC2-style
+ * (battle_hud.h, gen2). Its own copy of everything, apart from the
+ * opponent's (g_gen2_*), so a mirror match works. One player only, offline. */
+static struct {
+    gen2_ac *model;
+    acr_gen2_link link;
+    acr_gen2_acfile file;
+    int file_ok, link_ok, live, ob;
+    int on;                    /* this fight's fighter 0 is the pilot (set as GEN 2 TEST starts) */
+    int index;                 /* the roster entry flown (-1: none) */
+} g_g2p = { .index = -1 };
+#define GEN2_PILOT_ON() (ACR_GEN2 && g_gen2_menu && g_settings.gen2_pilot > 0 && !g_rogue_fight && !g_net)
+
+/* The pilot's AC: GEN 2 PILOT's pick. GEN 2 GARAGE AC (the standard): the AC
+ * built in GEN 2 GARAGE (B2, gen2_garage_active_dir, looked up once a fight:
+ * it may build the AC), else the test AC; or a roster entry. */
+static gen2_ac *gen2_pilot_model(void) {
+    if (!GEN2_PILOT_ON()) return NULL;
+    if (g_g2p.index < 0) {   /* a new fight: pick afresh */
+        g_g2p.model = NULL;
+        g_g2p.link_ok = 0;
+        g_g2p.index = g_settings.gen2_pilot == SETTINGS_GEN2_PILOT_GARAGE ? 0 : g_settings.gen2_pilot - 1;
+        if (g_settings.gen2_pilot == SETTINGS_GEN2_PILOT_GARAGE) {
+            const char *gd_ = gen2_garage_active_dir();
+            if (gd_) g_g2p.model = gen2_ac_load_dir(gd_);
+            if (!g_g2p.model) SDL_Log("gen 2: no GEN 2 GARAGE AC: you fly the test AC");
+        }
+    }
+    if (!g_g2p.model) g_g2p.model = gen2_ac_load_pilot(g_import_dir, g_g2p.index);
+    return g_g2p.model;
+}
+
+static void gen2_pilot_ready(void) {
+    if (g_g2p.link_ok) return;
+    acr_gen2_gait gait = acr_gen2_test_gait;
+    g_g2p.file_ok = 0;
+    gen2_ac *m = gen2_pilot_model();
+    if (m) {
+        gen2_ac_gait(m, &gait);
+        g_g2p.file_ok = acr_gen2_acfile_parse(gen2_ac_build_text(m), &g_g2p.file);
+    }
+    acr_gen2_link_init(&g_g2p.link, &acr_gen2_tuning_ac2, g_g2p.file_ok ? &g_g2p.file.build : &acr_gen2_test_build, &gait);
+    if (g_g2p.file_ok)
+        SDL_Log("gen 2: you fly %s: %d weight, %.0f km/h ground boost, %d energy", g_g2p.file.name,
+                (int)g_g2p.link.stats.weight, (double)(g_g2p.link.stats.dash_maxspd * 216.0f), (int)g_g2p.link.stats.boost_max);
+    g_g2p.link_ok = 1;
+}
+
+/* A fresh GEN 2 TEST fight: the pilot's AC read again (a re-import, a new pick). */
+static void gen2_pilot_pick(void) {
+    g_g2p.index = -1;
+    g_g2p.model = NULL;
+    g_g2p.link_ok = 0;
+    g_g2p.link.synced = 0;
+    g_g2p.ob = 0;
+}
+
+/* Its weapons in place of your garage AC's (parts as gen2_opponent_parts). */
+static void gen2_pilot_parts(const char *dir, int p[SLOT_COUNT]) {
+    if (!GEN2_PILOT_ON()) return;
+    gen2_pilot_ready();
+    if (g_g2p.file_ok) gen2_build_parts(&g_g2p.file, dir, p);
+}
+
+/* Its own AP, defence, stability, heat and FCS (as the opponent's). */
+static void gen2_pilot_fit(acr_gen1_fighter *f, const demo_ac *d) {
+    gen2_pilot_ready();
+    acr_gen2_armour a = g_g2p.file_ok ? g_g2p.file.armour : acr_gen2_test_armour;
+    a.total_weight = g_g2p.link.stats.weight;
+    acr_gen2_body body;
+    acr_gen2_body_compute(&a, &body);
+    acr_gen2_body_fit(f, &body);
+    if (g_g2p.file_ok && g_g2p.file.fcs.ok)
+        for (int i = 0; i < f->weapons && i < d->weapons; ++i)
+            acr_gen2_fcs_apply(&g_g2p.file.fcs, &d->gen2_lock[i], &f->weapon[i]);
+}
+
+/* OVER BOOST's pad button: R3, as AC2 has it; with DUAL ANALOG (R3 levels
+ * the sight there) L3. */
+static int gen2_pilot_ob_button(int slot) {
+    return controls_dual_analog(slot) ? SDL_GAMEPAD_BUTTON_LEFT_STICK : SDL_GAMEPAD_BUTTON_RIGHT_STICK;
+}
+
 static demo_stage g_stage;   /* (defined below) */
 static int g_stage_on;      /* (same) */
 static void draw_ac(int who, const acr_gen1_ac *ac, float x, float y, float z, float yaw, float crouch) {
@@ -1074,6 +1175,13 @@ static void draw_ac(int who, const acr_gen1_ac *ac, float x, float y, float z, f
     if (g_flash_n > 0) {   /* FLASH LIGHTS: ON (2026-12-07) */
         const float at[3] = { x, y + 200.0f, z };
         fx_light_ac(&g_ac_lit, at, g_flash, g_flash_n);
+    }
+    gen2_ac *pilot_ = who == 0 && g_g2p.on ? gen2_pilot_model() : NULL;
+    if (pilot_) {   /* [Gen2] B1: you, as your AC2 AC */
+        gen2_ac_follow(pilot_, g_g2p.live ? &g_g2p.link.ac : NULL);
+        gen2_ac_draw(pilot_, x, y, z, yaw, ACR_GEN1_MODEL_SCALE, 0, &g_ac_lit);
+        demo_model_shadow_next(0, 0, 0);
+        return;
     }
     if (who == 1 && GEN2_ON() && (g_gen2 = gen2_ac_load(g_import_dir)) != NULL) {
         gen2_ac_follow(g_gen2, g_gen2_link_live ? &g_gen2_link.ac : NULL);
@@ -1226,6 +1334,7 @@ static int next_part(const char *dir, int parts[SLOT_COUNT], int slot, demo_ac *
 #define MODE_AIPILOT    31   /* GARAGE > AI PILOT: AI pilot training (ai_pilot.c) */
 #define MODE_SAVELOC    32   /* DATA > SAVE LOCATION, Android (save_loc.c) */
 #define MODE_AC1WB      33   /* ARENA > ARMORED CORE: the AC1 workbench, when on (ac1_workbench.c) */
+#define MODE_GEN2_GARAGE 34  /* [Gen2] GARAGE > GEN 2 GARAGE: AC2's assembly and shop (gen2_garage.c, B2) */
 #define MODE_SAVES      17   /* SYSTEM > SAVE / LOAD: the save list (and player 2's save pick) */
 static int g_ai_mode = 0;
 static int g_was_fight;                  /* the last frame drawn was the fight (menu A latch) */
@@ -3407,6 +3516,7 @@ int main(int argc, char **argv) {
     /* The garage: the shop's catalogue from the import, and the save (or a
      * new game with the starting AC). */
     g_import_dir = dir;
+    if (ACR_GEN2) gen2_garage_init(dir);   /* [Gen2] B2: the Gen 2 garage's shop and AC builder */
     stage_preview_set_dir(dir);   /* the stage pickers' previews */
     vs_pick_set_dir(dir);
     emblem_init(dir);
@@ -3484,6 +3594,8 @@ int main(int argc, char **argv) {
     SDL_zero(aui);
     ac1wb_ui wbui;   /* the AC1 workbench (one hub only: refused in two hubs) */
     SDL_zero(wbui);
+    gen2_garage_ui g2ui;   /* [Gen2] B2: the Gen 2 garage (one hub only, as the workbench) */
+    SDL_zero(g2ui);
     memset(&uui, 0, sizeof uui);
     int mode = g_direct_test ? 1 : 0;   /* MODE_GARAGE, MODE_FIGHT, the network screens, MODE_ROGUE, MODE_CONTROLS */
     garage_ui gui;
@@ -3793,6 +3905,7 @@ int main(int argc, char **argv) {
         d_->def.cruise_pct = (uint8_t)(f_->legs == ACR_GEN1_LEGS_TWO ? ACR_GEN1_CRUISE_PCT \
                                        : ACR_GEN1_CRUISE_HEAVY_PCT);                    \
         if (i_ == 1 && GEN2_ON() && !g_net) { gen2_fit_body(f_); gen2_fit_fcs(f_, d_); }   /* [Gen 2] its own AP, hits, FCS */ \
+        if (i_ == 0 && g_g2p.on) gen2_pilot_fit(f_, d_);   /* [Gen2] B1: you fly an AC2 AC */ \
     } while (0)
     #define SETUP_FIGHTERS() do {                                                         \
         battle.gim.stage = 0;   /* the map's moving parts read afresh, all shut (a retry kept the last fight's) */ \
@@ -4275,6 +4388,13 @@ int main(int argc, char **argv) {
                 if (mail_input(&mui, ga)) mode = 0;
                 continue;
             }
+            if (mode == MODE_GEN2_GARAGE) {   /* [Gen2] GARAGE > GEN 2 GARAGE */
+                garage_action ga = GA_NONE;
+                if (e.type == SDL_EVENT_KEY_DOWN) ga = key_action(e.key.scancode);
+                if (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) ga = button_action(e.gbutton.button);
+                if (gen2_garage_input(&g2ui, ga) == GEN2G_LEAVE) mode = 0;
+                continue;
+            }
             if (mode == MODE_AIPILOT) {   /* GARAGE > AI PILOT */
                 garage_action ga = GA_NONE;
                 if (e.type == SDL_EVENT_KEY_DOWN) ga = key_action(e.key.scancode);
@@ -4547,12 +4667,16 @@ int main(int argc, char **argv) {
                 if (controls_key_pressed(&e, CK_SWITCH)) switch_pressed[kb_] = 1;
                 if (controls_key_pressed(&e, CK_BLADE)) blade_pressed[kb_] = 1;
                 if (controls_key_pressed(&e, CK_TARGET)) target_pressed[kb_] = 1;
+                if (g_g2p.on && e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && e.key.scancode == SDL_SCANCODE_F12)
+                    g_g2p.ob = 1;   /* [Gen2] B1: OVER BOOST on the keyboard */
                 if (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) {
                     const int btn = e.gbutton.button;
                     if (btn == SDL_GAMEPAD_BUTTON_BACK) { back_held = 1; back_combo = 0; }
                     else if (back_held) {
                         back_combo = 1;
                         if (btn == SDL_GAMEPAD_BUTTON_START) to_garage = 1;
+                    } else if (who == 0 && g_g2p.on && btn == gen2_pilot_ob_button(pl_)) {
+                        g_g2p.ob = 1;   /* [Gen2] B1: OVER BOOST, AC2's R3 */
                     } else if (modern_of(who)) {   /* SP-MODERN: its own fixed layout */
                         if (btn == SDL_GAMEPAD_BUTTON_NORTH) switch_pressed[who] = 1;
                         if (btn == SDL_GAMEPAD_BUTTON_LEFT_SHOULDER) cruise_on[who] = !cruise_on[who];
@@ -4624,7 +4748,9 @@ int main(int argc, char **argv) {
                 g_gen2_on = !g_gen2_on;   /* Gen 2 opponent look (draw_ac) */
                 if (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) back_combo = 1;
             }
-            if (GEN2_ON() && e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && e.key.scancode == SDL_SCANCODE_F12)
+            if (g_g2p.on && e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && e.key.scancode == SDL_SCANCODE_F12)
+                g_g2p.ob = 1;    /* [Gen2] B1: you fly an AC2 AC: your overboost */
+            else if (GEN2_ON() && e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && e.key.scancode == SDL_SCANCODE_F12)
                 g_gen2_ob = 1;   /* Gen 2 opponent: overboost (Gen 1 pilots have no button for it) */
             if (GEN2_ON() && e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && e.key.scancode == SDL_SCANCODE_F11)
                 gen2_ac_cycle_clip(g_gen2);   /* Gen 2: step through the AC2 motions (keyboard only: pad combos are full) */
@@ -4752,7 +4878,8 @@ int main(int argc, char **argv) {
                     cycle_slot = -1;
                 }
                 const int pad_who = !two_players ? 0 : pads[1] ? (player_of(pads, e.gbutton.which, 0) == 1) : 1;
-                if (modern_of(pad_who) && !back_held) {   /* SP-MODERN: its own fixed layout */
+                if (pad_who == 0 && g_g2p.on && !back_held && btn == gen2_pilot_ob_button(0)) g_g2p.ob = 1;   /* [Gen2] B1 */
+                else if (modern_of(pad_who) && !back_held) {   /* SP-MODERN: its own fixed layout */
                     if (btn == SDL_GAMEPAD_BUTTON_LEFT_SHOULDER) cruise_on[pad_who] = !cruise_on[pad_who];   /* boost toggle */
                     if (btn == SDL_GAMEPAD_BUTTON_WEST) quick_pressed[pad_who] = 1;                  /* quick boost */
                     if (btn == SDL_GAMEPAD_BUTTON_RIGHT_STICK) lock_pressed[pad_who] = 1;            /* hard lock */
@@ -4781,6 +4908,10 @@ int main(int argc, char **argv) {
             }
             if (toggle_two) {
                 two_players = !two_players;
+                if (two_players && g_g2p.on) {   /* [Gen2] B1: one player only: your own AC back */
+                    g_g2p.on = g_g2p.live = 0;
+                    demo_load(dir, parts, &ac_data[0], err, sizeof err);
+                }
                 SETUP_FIGHTERS(); prevs[0] = *P; prevs[1] = *T;
             }
             if (e.type == SDL_EVENT_KEY_DOWN) cycle_who = 0;      /* the keyboard is player 1 */
@@ -4926,7 +5057,9 @@ int main(int argc, char **argv) {
         if (to_garage) {
             mode = 0; gui.screen = 0;
             if (g_gen2_menu_ai) g_ai_mode = 0;   /* [Gen2] leaving GEN 2 TEST: AC TEST as the settings say again */
+            if (g_g2p.on) demo_load(dir, parts, &ac_data[0], err, sizeof err);   /* [Gen2] B1: your own AC again */
             g_gen2_menu = g_gen2_menu_ai = 0;
+            g_g2p.on = g_g2p.live = g_r3_overboost = 0;
         }
         gdata.have_pad = pads[0] != NULL || pads[1] != NULL;
         /* ---- Rogue Arena (rogue.c): its screens, its fights ---- */
@@ -5970,6 +6103,11 @@ int main(int argc, char **argv) {
             if (d == GA_NONE) d = script_action();
             if (mail_input(&mui, d)) mode = 0;
         }
+        if (mode == MODE_GEN2_GARAGE) {   /* [Gen2] B2 */
+            garage_action d = pad_direction(pads[0], SDL_GetTicks());
+            if (d == GA_NONE) d = script_action();
+            if (gen2_garage_input(&g2ui, d) == GEN2G_LEAVE) mode = 0;
+        }
         if (mode == MODE_AIPILOT) {
             garage_action d = pad_direction(pads[0], SDL_GetTicks());
             if (d == GA_NONE) d = script_action();
@@ -6018,6 +6156,14 @@ int main(int argc, char **argv) {
             acr_render_begin(pw, ph, 18, 22, 28);
             g_screen_pw = pw; g_screen_ph = ph;   /* the Community Arena thread's AC pictures */
             mail_draw(&mui, acr_render_hud(0, 0, pw, ph));
+            MENU_PRESENT();
+        }
+        if (mode == MODE_GEN2_GARAGE) {   /* [Gen2] B2 */
+            int pw = 0, ph = 0;
+            SDL_GetWindowSizeInPixels(window, &pw, &ph);
+            if (pw < 1 || ph < 1) { SDL_Delay(10); continue; }
+            acr_render_begin(pw, ph, 18, 22, 28);
+            gen2_garage_draw(&g2ui, acr_render_hud(0, 0, pw, ph));
             MENU_PRESENT();
         }
         if (mode == MODE_AIPILOT) {
@@ -6153,6 +6299,14 @@ int main(int argc, char **argv) {
             if (gcmd == GC_MISSIONS) { missions_open(); mode = MODE_MISSIONS; }
             if (gcmd == GC_MAIL) { missions_mail_check(); mail_open(&mui); mode = MODE_MAIL; }
             if (gcmd == GC_AI_PILOT) { ai_pilot_open(&aui, &g_hangar); mode = MODE_AIPILOT; }
+            if (gcmd == GC_GEN2_GARAGE) {   /* [Gen2] B2: one player, on this PC only (its own save) */
+                char why_[200];
+                if (!ACR_GEN2) {}
+                else if (g_hubs2 || g_split_session || g_net || g_save_slot != 0)
+                    garage_say(&gui, "THE GEN 2 GARAGE: NOT IN A SPLIT SCREEN OR ONLINE SESSION YET.");
+                else if (!gen2_garage_open(&g2ui, why_, sizeof why_)) garage_say(&gui, why_);
+                else mode = MODE_GEN2_GARAGE;
+            }
             if (gcmd == GC_AC1_WORKBENCH) {   /* the AC1 workbench: one player, on this PC only */
                 if (g_hubs2 || g_split_session || g_net || g_save_slot != 0)
                     garage_say(&gui, "THE AC1 WORKBENCH: NOT IN A SPLIT SCREEN OR ONLINE SESSION.");
@@ -6307,6 +6461,16 @@ int main(int argc, char **argv) {
                  * (else AC TEST's target stands still until BACK+UP / F4). */
                 if (ACR_GEN2 && g_settings.gen2_test == 2 && !g_ai_mode) g_ai_mode = ACR_GEN1_AI_BALANCED;
                 if (ACR_GEN2) gen2_pick_opponent();   /* [Gen2] SETTINGS > TEST OPPONENT > GEN 2 OPPONENT */
+                if (ACR_GEN2) {   /* [Gen2] B1: GEN 2 PILOT: you fly an AC2 AC, its own weapons */
+                    gen2_pilot_pick();
+                    g_g2p.on = GEN2_PILOT_ON() && !two_players;
+                    if (g_g2p.on) {
+                        int pp_[SLOT_COUNT];
+                        memcpy(pp_, parts, sizeof pp_);
+                        gen2_pilot_parts(dir, pp_);
+                        demo_load(dir, pp_, &ac_data[0], err, sizeof err);
+                    }
+                }
                 memcpy(parts2, parts, sizeof parts2);
                 gen2_opponent_parts(dir, parts2);     /* [Gen2] its own AC2 weapon */
                 demo_load(dir, parts2, &ac_data[1], err, sizeof err);
@@ -7793,6 +7957,25 @@ int main(int argc, char **argv) {
                     in2[1].move = in2[1].turn = in2[1].strafe = 0;
                     in2[1].boost = in2[1].boost_tapped = in2[1].cruise = 0;
                 } else g_gen2_link.synced = 0;   /* back on: start from where Gen 1 left it */
+                /* [Gen2] B1: you fly an AC2 AC: your controls go to its AC2 body,
+                 * R3 (pressed this step) to its overboost (gen2_pilot_*) */
+                acr_gen2_input g2p_in_;
+                SDL_zero(g2p_in_);
+                g_g2p.live = g_g2p.on && !two_players && !g_net && battle.f[0].ap > 0;
+                g_r3_overboost = g_g2p.on && gen2_pilot_ob_button(0) == SDL_GAMEPAD_BUTTON_RIGHT_STICK;
+                if (g_g2p.live) {
+                    gen2_pilot_ready();
+                    if (g_autopilot && g_ai_mode && !g_g2p.ob && acr_gen1_battle_fighters(&battle) > 1) {   /* the autopilot's */
+                        const float dx_ = (float)(battle.f[1].ac.x - battle.f[0].ac.x),
+                                    dz_ = (float)(battle.f[1].ac.z - battle.f[0].ac.z);
+                        g_g2p.ob = acr_gen2_link_ai_overboost(&g_g2p.link, sqrtf(dx_ * dx_ + dz_ * dz_) / ACR_GEN2_SIM_PER_UNIT,
+                                                              in2[0].move > 0);
+                    }
+                    g2p_in_ = acr_gen2_link_input(&in2[0], g_g2p.ob);
+                    in2[0].move = in2[0].turn = in2[0].strafe = 0;
+                    in2[0].boost = in2[0].boost_tapped = in2[0].cruise = 0;
+                } else g_g2p.link.synced = 0;
+                g_g2p.ob = 0;
                 /* AI pilot training: what the player saw and pressed (ai_pilot.h) */
                 ai_pilot_fight_step(&battle, in2, act, battle.step_ms, !(round_over || ready_), g_stage_on ? g_stage.half : ARENA);
                 /* [Gen2] the blade: a swing starts by AC2's rules (energy, the
@@ -7808,6 +7991,10 @@ int main(int argc, char **argv) {
                 }
                 if (g_gen2_link_live && act[1].blade && !acr_gen2_link_blade_ready(&g_gen2_link)) act[1].blade = 0;
                 const uint16_t gen2_swing0_ = battle.f[1].swing;
+                /* [Gen2] B1: your blade and shield, by the same AC2 rules */
+                const int g2p_shield_press_ = g_g2p.live && g_g2p.link.stats.shield_drain && act[0].blade;
+                if (g_g2p.live && act[0].blade && !acr_gen2_link_blade_ready(&g_g2p.link)) act[0].blade = 0;
+                const uint16_t g2p_swing0_ = battle.f[0].swing;
                 /* A mission file's squad intro (mission_intro.h): the squad boosts in on
                  * held inputs, the player is held out of sight, then let fall; at the
                  * end (or a skip) everyone is put on their own spot. */
@@ -7855,11 +8042,23 @@ int main(int argc, char **argv) {
                     battle.f[1].gen2_charging = g_gen2_link.ac.charging;
                     battle.f[1].gen2_en_spent = 0;
                 }
+                battle.f[0].gen2_energy_on = (uint8_t)g_g2p.live;   /* [Gen2] B1: your AC2 energy bar, the same way */
+                if (g_g2p.live) {
+                    battle.f[0].gen2_energy = g_g2p.link.ac.energy;
+                    battle.f[0].gen2_energy_max = g_g2p.link.stats.boost_max;
+                    battle.f[0].gen2_charging = g_g2p.link.ac.charging;
+                    battle.f[0].gen2_en_spent = 0;
+                }
                 acr_gen1_battle_step(&battle, in2, act);
                 if (g_gen2_link_live && battle.f[1].gen2_en_spent) {
                     g_gen2_link.ac.energy -= battle.f[1].gen2_en_spent;
                     if (g_gen2_link.ac.energy < 0) g_gen2_link.ac.energy = 0;
                     battle.f[1].gen2_en_spent = 0;
+                }
+                if (g_g2p.live && battle.f[0].gen2_en_spent) {
+                    g_g2p.link.ac.energy -= battle.f[0].gen2_en_spent;
+                    if (g_g2p.link.ac.energy < 0) g_g2p.link.ac.energy = 0;
+                    battle.f[0].gen2_en_spent = 0;
                 }
                 {   /* VIBRATION (rumble.h): each player's controller shakes when their AC loses AP */
                     static int32_t rumble_ap_[2];
@@ -7888,6 +8087,18 @@ int main(int argc, char **argv) {
                     acr_gen2_link_step(&g_gen2_link, &battle.f[1].ac, &gen2_in, g_tick_rate > 0 ? g_tick_rate : 22,
                                        battle.stage, g_stage_on ? g_stage.half : ARENA);
                     battle.f[1].gen2_shield_up = g_gen2_link.ac.shield_up;   /* [Gen2] the battle blocks with it */
+                }
+                if (g_g2p.live) {   /* [Gen2] B1: your AC2 body moves */
+                    acr_gen2_target tg_;
+                    const int tgi_ = acr_gen1_battle_target(&battle, 0);
+                    g2p_in_.blade = (uint8_t)((!g2p_swing0_ && battle.f[0].swing) || g2p_shield_press_);
+                    if (tgi_ >= 0 && tgi_ < acr_gen1_battle_fighters(&battle)) {
+                        acr_gen2_link_target(&tg_, &battle.f[tgi_].ac);
+                        g2p_in_.target = &tg_;
+                    }
+                    acr_gen2_link_step(&g_g2p.link, &battle.f[0].ac, &g2p_in_, g_tick_rate > 0 ? g_tick_rate : 22,
+                                       battle.stage, g_stage_on ? g_stage.half : ARENA);
+                    battle.f[0].gen2_shield_up = g_g2p.link.ac.shield_up;
                 }
                 /* Effects watch every step, not only every frame: a fast shot
                  * (WG-RF/E, 2,700 a tick) can be born and hit between two
@@ -9050,6 +9261,21 @@ int main(int argc, char **argv) {
                     hs.uplink_dz = us_->uplink_z - ac.sz / 64;
                     hs.uplink_r = us_->uplink_r;
                     hs.uplink_attacker = acr_gen1_battle_team(&battle, view) != 0;   /* a versus mission's other side */
+                }
+                if (view == 0 && g_g2p.on && g_g2p.link_ok) {   /* [Gen2] B1: the AC2-style gauges for your AC2 AC */
+                    const acr_gen2_link *l_ = &g_g2p.link;
+                    hs.gen2.on = 1;
+                    hs.gen2.energy = l_->ac.energy;
+                    hs.gen2.energy_max = l_->stats.boost_max;
+                    hs.gen2.red_zone = l_->stats.boost_redarea;
+                    hs.gen2.charging = l_->ac.charging;
+                    hs.gen2.heat = me->gen2_temp;
+                    hs.gen2.heat_limit = me->gen2_temp_limit;
+                    hs.gen2.overheat = me->gen2_overheat;
+                    hs.gen2.kmh_x10 = (int)(acr_gen2_link_kmh(l_) * 10.0f + 0.5f);
+                    hs.gen2.ob = l_->ac.state == ACR_GEN2_ST_OVERBOOST ? 2 : l_->ac.ob_charge > 0 ? 1 : 0;
+                    hs.messages &= ~(unsigned)BATTLE_HUD_MSG_CHARGING;   /* the Gen 1 bar's: not used */
+                    if (l_->ac.charging && ((SDL_GetTicks() / 250) & 1)) hs.messages |= BATTLE_HUD_MSG_CHARGING;
                 }
                 battle_hud_draw(&hs, g_vw, g_hud_frame);
             }

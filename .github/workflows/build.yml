@@ -35,6 +35,14 @@ jobs:
             name: linux-x64
           - os: windows-2022
             name: windows-x64
+          # [Gen2] The Gen 2 test game for PC (ACR_GEN2 on, docs/GEN2-GATE.md):
+          # only the workflow artifact armored-corer-windows-x64-gen2, never
+          # on any release (no update-* pack, so desktop-latest and numbered
+          # releases can't pick it up) until the owner decides Gen 2 is ready.
+          - os: windows-2022
+            name: windows-x64-gen2
+            cmake_args: -DACR_GEN2=ON
+            gen2: true
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -54,7 +62,7 @@ jobs:
             libudev-dev libpulse-dev libasound2-dev
 
       - name: Configure
-        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DACR_BUILD_NUMBER=${{ github.run_number }}
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DACR_BUILD_NUMBER=${{ github.run_number }} ${{ matrix.cmake_args }}
 
       - name: Build
         run: cmake --build build --config Release --parallel
@@ -69,6 +77,7 @@ jobs:
       # 1-3 the updater (fails the build after three tries), 4 the relay only
       # (a warning: the relay being down must not stop a build).
       - name: Updater and relay self-test
+        if: ${{ !matrix.gen2 }}
         shell: bash
         run: |
           exe=build/armored-corer
@@ -105,6 +114,7 @@ jobs:
       # The archive the PC updater downloads (SYSTEM > SETTINGS > UPDATES,
       # docs/UPDATES.md): files at the top level, unpacked with tar.
       - name: Pack for the updater
+        if: ${{ !matrix.gen2 }}
         shell: bash
         run: |
           mkdir -p pack
@@ -115,6 +125,7 @@ jobs:
           fi
 
       - uses: actions/upload-artifact@v4
+        if: ${{ !matrix.gen2 }}
         with:
           name: update-${{ matrix.name }}
           path: pack/

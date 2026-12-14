@@ -45,6 +45,11 @@ int gen2_ac_bounds(gen2_ac *g, float mn[3], float mx[3]);
 /* The selected AC (each loads once; NULL if the import has none). Re-run
  * acr-import if an older import only has ac.obj. */
 gen2_ac *gen2_ac_load(const char *import_dir);
+/* [Gen2] B2: the AC in `folder` (ac.glb, gait.toml, build.toml as acr-import
+ * writes them), e.g. the Gen 2 garage's (gen2_garage.h gen2_garage_active_dir).
+ * Loaded again only when its build.toml changed; NULL if there is none. Don't
+ * gen2_ac_free it. */
+gen2_ac *gen2_ac_load_dir(const char *folder);
 /* Its build.toml text (acr_gen2_acfile_parse), NULL if the import has none. */
 const char *gen2_ac_build_text(const gen2_ac *g);
 /* [Gen2] Its ai.toml text: an arena Raven's computer pilot for ACR's AI
@@ -77,6 +82,11 @@ int  gen2_ac_gait(const gen2_ac *g, struct acr_gen2_gait *out);
 /* [Gen2] Which back cannons are out (bit 0 left, bit 1 right): the
  * picked weapon. The others' barrels fold up (build.toml fold_back_l/_r). */
 void gen2_ac_back_ready(gen2_ac *g, int sides);
+/* [Gen2] Phase B step B1: roster entry i's AC for the player to fly, a
+ * copy of its own (loaded once and kept, apart from gen2_ac_load_index's),
+ * so a mirror match's two ACs pick their clips each by their own movement.
+ * NULL if none. */
+gen2_ac *gen2_ac_load_pilot(const char *import_dir, int i);
 /* One line for the on-screen readout: clip, its time, clips loaded, who picks. */
 void gen2_ac_status(const gen2_ac *g, char *out, int size);
 

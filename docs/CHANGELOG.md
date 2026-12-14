@@ -2,6 +2,94 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-14: [Gen2] Phase B step B1: fly an AC2 AC yourself in GEN 2 TEST
+
+**Why.** Phase B plan (owner approved the order, 2026-12-14): step B1 lets the player pilot a ready-made Armored
+Core 2 AC in GARAGE > GEN 2 TEST, with AC2's button layout, an overboost button and an AC2-style HUD.
+
+**Now.** Behind `ACR_GEN2` only:
+- SYSTEM > SETTINGS > TEST OPPONENT has a new row, GEN 2 PILOT: GEN 2 GARAGE AC (the standard: the AC you built
+  in GEN 2 GARAGE, or the test AC while there is none), YOUR AC (your Gen 1 AC), or any AC2 AC of the import's list. In GEN 2 TEST you then fly that AC2 AC: it moves by AC2's rules (its own
+  `acr_gen2_link`), fights with its own AC2 weapons, takes hits with its own AP, defence, stability and heat,
+  locks with its own FCS, pays energy weapons from its AC2 bar, and is drawn as its AC2 model. The opponent is
+  the GEN 2 OPPONENT as before, so a mirror match works (`gen2_ac_load_pilot`: the player's own copy).
+- Buttons: AC2's own default layout, read from the disc (SLUS_200.14 0x25c190: D-pad move and turn, L1 / R1
+  strafe, L2 / R2 look, cross boost, square fire, triangle weapon change, circle blade, R3 over boost, L3
+  extension). It is ACR's CLASSIC pad layout plus **R3 = OVER BOOST** (L3 with DUAL ANALOG, where R3 levels
+  the sight; F12 on a keyboard). While flying an AC2 AC, R3 no longer levels the sight on CLASSIC.
+- HUD: AP and its bar top centre (enemy AP under it), heat gauge and the AC2 energy bar (red zone, CHARGING)
+  bottom centre, OVER BOOST while it charges or burns, speed in km/h bottom left. A first layout from AC2's
+  look: AC2's own HUD positions are still to be measured.
+- One player, offline only; leaving to the garage gives you your own AC back.
+
+No re-import needed. Gen 1 plays as before; with `ACR_GEN2` off nothing changes.
+
+**Checked.** Builds with and without `ACR_GEN2`, no new warnings; all 58 tests pass. Not checked: in the running
+game (the cloud has no Master of Arena import) or on a device.
+
+**Way back.** `git revert -m 1 <this PR's merge commit>`.
+
+## 2026-12-14: [Gen2] Windows Gen 2 test build (CI artifact only)
+
+**Why.** The owner wanted to test Gen 2 on PC; CI only built the Android Gen 2 app.
+
+**Now.**
+- The build matrix has a `windows-x64-gen2` row (`-DACR_GEN2=ON`): workflow artifact
+  `armored-corer-windows-x64-gen2` (Actions > the run > Artifacts). It makes no `update-*` pack, so neither
+  desktop-latest nor a numbered release can pick it up, and it skips the updater self-test.
+- A Gen 2 PC build never updates itself: SYSTEM > SETTINGS > UPDATES says to get a newer one from Actions
+  (`update.c`, like the Android Gen 2 app). Unzipped into its own folder it keeps its own import and saves
+  (`import` and portable `saves` next to the game; the first start copies the per-user saves in, as any portable copy does).
+
+**Way back.** Remove the matrix row and the two `ACR_GEN2` checks in `update.c`. Normal builds don't change.
+
+## 2026-12-14: [Gen2] AC2 arena stages use AC2's own wall / floor / water classes
+
+**Why.** Gen 2 project leftover from PR #391: AC2 stage collision classes were still unresolved, so AC2 stages used
+ACR's stand-in rule (steeper than 45 degrees = wall).
+
+**Now.** Found in SLUS_200.14 (docs/research/gen2-stages.md "Collision classes"): a polygon's first corner says
+wall (+8 = 0xff), floor (+0xa = 0xff) or both; floors with surface bit 0 are water surfaces units go through; the
+rest units pass through. Shots hit every polygon.
+- acr-import (`acr_stages_ac2.c`) writes each AC2 stage's classes into `collision.obj` as `g ac2-...` lines.
+- The stage code (`acr_gen1_stage.c`) uses that class instead of the slope for floors, ceilings and wall pushes
+  when a polygon has one. Only AC2 exports have these lines (AC2 stages load in `ACR_GEN2` builds only), so Gen 1
+  stages are unchanged.
+- In play: 155's and 157's shallow water is waded through to the floor (it was a solid floor), 151's sea is no
+  longer a floor (fall in and you leave the arena's area), and level ledges the disc calls walls no longer catch an
+  AC; steep slopes the disc calls floors count as floor.
+
+Needs RE-IMPORT DISC for AC2.
+
+**Checked.** All 57 tests pass (`test_gen1_stage` has new checks); acr-import on the split AC2 files writes the
+classes for all 8 stages and both starts of each still stand on a floor. Not checked: on a device.
+
+**Way back.** `git revert -m 1 <this PR's merge commit>`. Older imports (no `g` lines) keep the slope rule.
+
+## 2026-12-14: [Gen2] GEN 2 GARAGE: build AC2 ACs from AC2's whole shop, by AC2's rules (Phase B step B2)
+
+**Why.** Gen 2 Phase B step B2 (owner approved the Phase B order): build, save and load AC2 ACs from AC2's full
+parts list, with AC2's fitting rules, Gen 2 saves kept apart from Gen 1's. Gen 2 builds only (`ACR_GEN2`).
+
+**Now.**
+- acr-import (AC2 disc) also writes `gen2/ac2/shop.toml` (all 202 shop parts with their records and weapon rows)
+  and `gen2/ac2/src/` (the disc files ACs are built from, ~110 MB); `acr_ac2_assemble` builds any AC from them with
+  the code that builds GEN 2 TEST's ACs (`build.toml` now carries the AC's `option_mask`).
+- `src/gen2/acr_gen2_garage.c`: the shop list, AC2's sortie check (incomplete, overweight, arms overweight, energy)
+  and fitting rules (booster on caterpillar / hover legs, weapon arms, two-slot back units, option slots), buy /
+  sell, and the Gen 2 save file. Rules and evidence: `docs/research/gen2-garage.md`.
+- GARAGE > GEN 2 GARAGE (`gen2_garage.c`): ASSEMBLY, OPTIONAL PARTS, SHOP, AC DATA (four stored ACs, EVERY PART
+  test switch, NEW GEN 2 GARAGE). Saved as `gen2-garage.toml` in the save folder (moves with SAVE LOCATION); the
+  AC is built into `gen2/garage-ac/` for GEN 2 TEST (`gen2_garage_active_dir`, `gen2_ac_load_dir`). One player,
+  not in split screen or online yet. The GARAGE column has up to 10 rows in Gen 2 builds.
+
+**Checked.** New `test_gen2_garage` (24 real parts: every rule, the shop, the save file there and back) passes; a
+custom AC (caterpillar legs, weapon arms, a two-slot unit, inside, extension, two options) built from a cloud import
+of the AC2 disc in 53 ms and read back by `acr_gen2_acfile_parse`. The game builds with `ACR_GEN2=ON`. Not
+owner-played; the screen wasn't seen running (no GL in the cloud).
+
+**Way back.** `git revert -m 1 <this PR's merge commit>`; imports keep the extra files (delete `gen2/ac2/src`).
+
 ## 2026-12-14: [Gen2] Feel pass, part 1: AC2 energy weapons and reloads
 
 **Why.** Roadmap step 5 (feel pass): compare the Gen 2 AI opponents with Armored Core 2's code and fix what

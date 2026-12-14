@@ -156,9 +156,53 @@ gen2_ac *gen2_ac_load_index(const char *import_dir, int i) {
     return g_loaded[i];
 }
 
+static gen2_ac *load_abs(const char *base);
+
+/* [Gen2] B1: the player's copies (gen2_ac.h), kept apart from g_loaded. A
+ * re-import that puts another AC at place i loads that one afresh. */
+static gen2_ac *g_pilot[ACR_GEN2_ROSTER_MAX];
+static char g_pilot_dir[ACR_GEN2_ROSTER_MAX][sizeof g_roster.dir[0]];
+
+gen2_ac *gen2_ac_load_pilot(const char *import_dir, int i) {
+    if (!g_roster.count) gen2_roster_load(import_dir);
+    if (i < 0 || i >= g_roster.count) return NULL;
+    if (!SDL_strcmp(g_pilot_dir[i], g_roster.dir[i])) return g_pilot[i];   /* (NULL: tried, none) */
+    if (g_pilot[i]) gen2_ac_free(g_pilot[i]);
+    g_pilot[i] = load_dir(import_dir, g_roster.dir[i]);
+    SDL_strlcpy(g_pilot_dir[i], g_roster.dir[i], sizeof g_pilot_dir[i]);
+    return g_pilot[i];
+}
+
 static gen2_ac *load_dir(const char *import_dir, const char *folder) {
+    char base[1200];
+    SDL_snprintf(base, sizeof base, "%s/gen2/ac2/%s", import_dir, folder);
+    return load_abs(base);
+}
+
+/* [Gen2] B2: an AC in any folder (the Gen 2 garage's, gen2_garage_active_dir).
+ * Kept while its build.toml is the same; a rebuilt AC is loaded again (the
+ * old one's textures stay, as the renderer can't free them). */
+gen2_ac *gen2_ac_load_dir(const char *folder) {
+    static char cached_dir[1200];
+    static gen2_ac *cached;
+    if (!folder) return NULL;
     char path[1200];
-    SDL_snprintf(path, sizeof path, "%s/gen2/ac2/%s/ac.glb", import_dir, folder);
+    SDL_snprintf(path, sizeof path, "%s/build.toml", folder);
+    char *bt = SDL_LoadFile(path, NULL);
+    if (cached && !SDL_strcmp(cached_dir, folder) && bt && cached->build_toml && !SDL_strcmp(bt, cached->build_toml)) {
+        SDL_free(bt);
+        return cached;
+    }
+    SDL_free(bt);
+    if (cached) gen2_ac_free(cached);
+    cached = load_abs(folder);
+    SDL_strlcpy(cached_dir, folder, sizeof cached_dir);
+    return cached;
+}
+
+static gen2_ac *load_abs(const char *base) {
+    char path[1200];
+    SDL_snprintf(path, sizeof path, "%s/ac.glb", base);
     cgltf_options opt;
     SDL_memset(&opt, 0, sizeof opt);
     cgltf_data *d = NULL;
@@ -169,11 +213,11 @@ static gen2_ac *load_dir(const char *import_dir, const char *folder) {
     }
     gen2_ac *g = SDL_calloc(1, sizeof *g);
     g->data = d;
-    SDL_snprintf(path, sizeof path, "%s/gen2/ac2/%s/gait.toml", import_dir, folder);
+    SDL_snprintf(path, sizeof path, "%s/gait.toml", base);
     g->gait_toml = SDL_LoadFile(path, NULL);
-    SDL_snprintf(path, sizeof path, "%s/gen2/ac2/%s/build.toml", import_dir, folder);
+    SDL_snprintf(path, sizeof path, "%s/build.toml", base);
     g->build_toml = SDL_LoadFile(path, NULL);
-    SDL_snprintf(path, sizeof path, "%s/gen2/ac2/%s/ai.toml", import_dir, folder);
+    SDL_snprintf(path, sizeof path, "%s/ai.toml", base);
     g->ai_toml = SDL_LoadFile(path, NULL);   /* [Gen2] step 3: only the arena's Ravens have one */
     g->nnodes = (int)d->nodes_count;
     g->rest = SDL_calloc((size_t)g->nnodes, 7 * sizeof(float));
@@ -299,7 +343,7 @@ static gen2_ac *load_dir(const char *import_dir, const char *folder) {
             if (d->nodes[i].name && !SDL_strcmp(d->nodes[i].name, want) && d->nodes[i].children_count)
                 g->fold_node[side] = (int)i;
     }
-    SDL_Log("gen 2: AC %s loaded from ac.glb: %d primitives, %d textures, %d clips", folder, g->nprim, g->ntex,
+    SDL_Log("gen 2: AC %s loaded from ac.glb: %d primitives, %d textures, %d clips", base, g->nprim, g->ntex,
             g->nclip);
     return g;
 }

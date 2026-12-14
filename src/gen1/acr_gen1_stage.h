@@ -40,7 +40,17 @@ typedef struct acr_gen1_stage_poly {
     int64_t d;                /* n . p + d = 0 for points p on the polygon */
     int32_t lo[3], hi[3];     /* bounding box */
     int16_t area;             /* the area record that placed it (the OBJ's "o areaN"), -1 unknown */
+    /* [Gen2] Armored Core 2's own class for it (an AC2 stage's "g ac2-..." lines,
+     * docs/research/gen2-stages.md "Collision classes"): 0 = none given, `flat`
+     * (the slope) decides, as for every Gen 1 stage. Else ACR_STAGE_AC2_* bits. */
+    uint8_t ac2_class;
+    uint8_t ac2_surface;      /* [Gen2] the floor's surface type (corner +0xc low byte) */
 } acr_gen1_stage_poly;
+
+#define ACR_STAGE_AC2_SET   0x80  /* the class came from the disc */
+#define ACR_STAGE_AC2_FLOOR 0x01  /* units stand on it / hit their heads on it */
+#define ACR_STAGE_AC2_WALL  0x02  /* units are pushed out of it sideways */
+#define ACR_STAGE_AC2_WATER 0x04  /* a water surface: units go through it to the floor below */
 
 /* The collision as the game keeps it (acr-import's collision.txt), for the
  * port of the game's own box sweep below. Game axes: x NOT mirrored, y down.
@@ -112,6 +122,7 @@ typedef struct acr_gen1_stage {
     acr_gen1_stage_bound bound[ACR_GEN1_STAGE_BOUNDS];
     uint8_t bounds;
     int16_t next_area;        /* while parsing: the area of the polygons that follow */
+    uint8_t next_ac2_class, next_ac2_surface;   /* [Gen2] while parsing: the "g ac2-..." group */
     /* Areas moved from where the disc puts them, and by how much (game axes). */
     struct { int16_t area; int32_t off[3]; } moved[ACR_GEN1_STAGE_MOVED];
     uint8_t moveds;

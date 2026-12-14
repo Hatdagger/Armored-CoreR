@@ -41,7 +41,8 @@ static int is_save_item(const char *name) {
     return SDL_strcmp(name, "saves") == 0 || SDL_strcmp(name, "arena.toml") == 0 ||
            SDL_strcmp(name, "community.toml") == 0 || SDL_strcmp(name, "emblems") == 0 ||
            SDL_strcmp(name, "ai-pilot") == 0 || SDL_strncmp(name, "current-save", 12) == 0 ||
-           SDL_strncmp(name, "rogue-", 6) == 0;
+           SDL_strncmp(name, "rogue-", 6) == 0 ||
+           SDL_strcmp(name, "gen2-garage.toml") == 0;   /* [Gen2] B2: the Gen 2 garage (gen2_garage.c) */
 }
 
 static SDL_EnumerationResult SDLCALL copy_one(void *ud, const char *dirname, const char *fname) {

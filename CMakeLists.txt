@@ -186,7 +186,7 @@ endif()
 add_test(NAME gen2_ai COMMAND test_gen2_ai)
 # Gen 2 body in the Gen 1 battle (units, axes, stage).
 add_library(acr_gen2_link STATIC src/gen2/acr_gen2_link.c src/gen2/acr_gen2_body.c src/gen2/acr_gen2_acfile.c
-            src/gen2/acr_gen2_fcs.c)
+            src/gen2/acr_gen2_fcs.c src/gen2/acr_gen2_garage.c)
 target_link_libraries(acr_gen2_link PUBLIC acr_gen2 acr_gen1)
 add_executable(test_gen2_link tests/test_gen2_link.c)
 target_link_libraries(test_gen2_link PRIVATE acr_gen2_link)
@@ -194,6 +194,10 @@ add_test(NAME gen2_link COMMAND test_gen2_link)
 add_executable(test_gen2_acfile tests/test_gen2_acfile.c)
 target_link_libraries(test_gen2_acfile PRIVATE acr_gen2_link)
 add_test(NAME gen2_acfile COMMAND test_gen2_acfile ${CMAKE_CURRENT_SOURCE_DIR}/tests/data/gen2)
+# [Gen2] B2: the Gen 2 garage and shop (AC2's fitting rules, the Gen 2 save file).
+add_executable(test_gen2_garage tests/test_gen2_garage.c)
+target_link_libraries(test_gen2_garage PRIVATE acr_gen2_link)
+add_test(NAME gen2_garage COMMAND test_gen2_garage)
 # [Gen2] AC2's FCS (lock range, box, lock time) on a Gen 2 opponent's weapons.
 add_executable(test_gen2_fcs tests/test_gen2_fcs.c)
 target_link_libraries(test_gen2_fcs PRIVATE acr_gen2_link)
@@ -405,7 +409,7 @@ if(ACR_BUILD_GAME)
         GIT_SHALLOW TRUE)
     FetchContent_MakeAvailable(SDL3)
     set(ACR_GAME_SOURCES src/platform/sdl3/main.c src/platform/sdl3/demo_data.c src/platform/sdl3/demo_model.c
-                   src/platform/sdl3/demo_stage.c src/platform/sdl3/demo_units.c src/platform/sdl3/gen2_ac.c src/platform/sdl3/garage.c src/platform/sdl3/hangar_scene.c src/platform/sdl3/hangar3d.c src/platform/sdl3/rogue.c src/platform/sdl3/arena.c
+                   src/platform/sdl3/demo_stage.c src/platform/sdl3/demo_units.c src/platform/sdl3/gen2_ac.c src/platform/sdl3/gen2_garage.c src/platform/sdl3/garage.c src/platform/sdl3/hangar_scene.c src/platform/sdl3/hangar3d.c src/platform/sdl3/rogue.c src/platform/sdl3/arena.c
                    src/platform/sdl3/ranker.c src/platform/sdl3/controls.c src/platform/sdl3/mouse_aim.c
                    src/platform/sdl3/settings.c src/platform/sdl3/update.c src/platform/sdl3/pref_path.c src/platform/sdl3/save_loc.c src/platform/sdl3/split_android.c
                    src/platform/sdl3/battle_hud.c src/platform/sdl3/battle_warn.c src/platform/sdl3/rumble.c src/platform/sdl3/hud_look.c src/platform/sdl3/fight_intro.c src/platform/sdl3/mission_intro.c src/platform/sdl3/net_link.c src/platform/sdl3/net_party.c

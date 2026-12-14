@@ -36,6 +36,10 @@ pilots) works behind this gate:
   decides Gen 2 is ready for a substantial release, so its SYSTEM > SETTINGS >
   UPDATES only says to get a newer build from Actions (Updater.java). Import both discs in it (Master of
   Arena first, then Armored Core 2 with RE-IMPORT DISC).
+- **Gen 2 test game (Windows, 2026-12-14):** CI's `windows-x64-gen2` row builds the PC game with `ACR_GEN2`
+  on, as the workflow artifact `armored-corer-windows-x64-gen2` only (no release, no updater pack). Unzip it
+  into its own new folder: it keeps its own `import` and `saves` there. Its UPDATES page refuses to update
+  (`update.c`). Import both discs in it (Master of Arena first, then Armored Core 2 from SETTINGS > RE-IMPORT DISC).
 - **Gen 2 test menu:** GARAGE > GEN 2 TEST, Gen 2 builds only. AC TEST with
   your AC against the Gen 2 test AC flown by the AI, whatever SETTINGS > TEST
   OPPONENT says (main.c `g_gen2_menu`). Without an Armored Core 2 import it
@@ -67,6 +71,19 @@ pilots) works behind this gate:
   legs, caterpillar, hover), weapon arms fire their own gun (`parts/arms/gen2-ai`, build.toml `arms_part`; main.c
   `gen2_opponent_parts`), shields are drawn, back cannons fold up unless picked (gen2_ac.c, build.toml
   `fold_back_l/_r`) and rank 13 Stoic is built (docs/research/gen2-models.md).
+- **Gen 2 pilot (2026-12-14, Phase B step B1):** in GEN 2 TEST you fly an AC2 AC yourself: SYSTEM > SETTINGS >
+  TEST OPPONENT > GEN 2 PILOT picks it: GEN 2 GARAGE AC (the standard: the AC built in GEN 2 GARAGE, else the
+  test AC), YOUR AC (your Gen 1 garage AC), or any AC2 AC of the import's list. It moves, fights,
+  takes hits and heats by its AC2 build (main.c `g_g2p`, `gen2_pilot_*`), with AC2's default pad layout (ACR's
+  CLASSIC plus R3 = OVER BOOST, from SLUS_200.14 0x25c190) and an AC2-style HUD (battle_hud.h `gen2`). One
+  player, offline.
+- **GEN 2 GARAGE (2026-12-14, Phase B step B2):** GARAGE > GEN 2 GARAGE: build an AC from all 202 of Armored Core
+  2's shop parts by AC2's fitting rules (legs and core weight, energy, option slots, booster, weapon arms, two-slot
+  back units; docs/research/gen2-garage.md), store and load four ACs, a shop with its own credits, and a test switch
+  (every part free, on at first). Its save is `gen2-garage.toml` in the save folder, never a Gen 1 save. The AC is
+  built (ac.glb, gait.toml, build.toml, as GEN 2 TEST's) into `gen2/garage-ac/` in the game's own folder;
+  `gen2_garage_active_dir()` gives it to GEN 2 TEST's pilot. Needs an AC2 import from this build or later (acr-import
+  now writes `gen2/ac2/shop.toml` and `gen2/ac2/src/`, ~110 MB).
 - **Switching it on for everyone:** only after the roadmap's readiness
   checklist is signed off by the owner.
 
