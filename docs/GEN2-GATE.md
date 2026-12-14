@@ -36,6 +36,10 @@ pilots) works behind this gate:
   decides Gen 2 is ready for a substantial release, so its SYSTEM > SETTINGS >
   UPDATES only says to get a newer build from Actions (Updater.java). Import both discs in it (Master of
   Arena first, then Armored Core 2 with RE-IMPORT DISC).
+- **Gen 2 test game (Windows, 2026-12-14):** CI's `windows-x64-gen2` row builds the PC game with `ACR_GEN2`
+  on, as the workflow artifact `armored-corer-windows-x64-gen2` only (no release, no updater pack). Unzip it
+  into its own new folder: it keeps its own `import` and `saves` there. Its UPDATES page refuses to update
+  (`update.c`). Import both discs in it (Master of Arena first, then Armored Core 2 from SETTINGS > RE-IMPORT DISC).
 - **Gen 2 test menu:** GARAGE > GEN 2 TEST, Gen 2 builds only. AC TEST with
   your AC against the Gen 2 test AC flown by the AI, whatever SETTINGS > TEST
   OPPONENT says (main.c `g_gen2_menu`). Without an Armored Core 2 import it

@@ -29,6 +29,43 @@ game (the cloud has no Master of Arena import) or on a device.
 
 **Way back.** `git revert -m 1 <this PR's merge commit>`.
 
+## 2026-12-14: [Gen2] Windows Gen 2 test build (CI artifact only)
+
+**Why.** The owner wanted to test Gen 2 on PC; CI only built the Android Gen 2 app.
+
+**Now.**
+- The build matrix has a `windows-x64-gen2` row (`-DACR_GEN2=ON`): workflow artifact
+  `armored-corer-windows-x64-gen2` (Actions > the run > Artifacts). It makes no `update-*` pack, so neither
+  desktop-latest nor a numbered release can pick it up, and it skips the updater self-test.
+- A Gen 2 PC build never updates itself: SYSTEM > SETTINGS > UPDATES says to get a newer one from Actions
+  (`update.c`, like the Android Gen 2 app). Unzipped into its own folder it keeps its own import and saves
+  (`import` and portable `saves` next to the game; the first start copies the per-user saves in, as any portable copy does).
+
+**Way back.** Remove the matrix row and the two `ACR_GEN2` checks in `update.c`. Normal builds don't change.
+
+## 2026-12-14: [Gen2] AC2 arena stages use AC2's own wall / floor / water classes
+
+**Why.** Gen 2 project leftover from PR #391: AC2 stage collision classes were still unresolved, so AC2 stages used
+ACR's stand-in rule (steeper than 45 degrees = wall).
+
+**Now.** Found in SLUS_200.14 (docs/research/gen2-stages.md "Collision classes"): a polygon's first corner says
+wall (+8 = 0xff), floor (+0xa = 0xff) or both; floors with surface bit 0 are water surfaces units go through; the
+rest units pass through. Shots hit every polygon.
+- acr-import (`acr_stages_ac2.c`) writes each AC2 stage's classes into `collision.obj` as `g ac2-...` lines.
+- The stage code (`acr_gen1_stage.c`) uses that class instead of the slope for floors, ceilings and wall pushes
+  when a polygon has one. Only AC2 exports have these lines (AC2 stages load in `ACR_GEN2` builds only), so Gen 1
+  stages are unchanged.
+- In play: 155's and 157's shallow water is waded through to the floor (it was a solid floor), 151's sea is no
+  longer a floor (fall in and you leave the arena's area), and level ledges the disc calls walls no longer catch an
+  AC; steep slopes the disc calls floors count as floor.
+
+Needs RE-IMPORT DISC for AC2.
+
+**Checked.** All 57 tests pass (`test_gen1_stage` has new checks); acr-import on the split AC2 files writes the
+classes for all 8 stages and both starts of each still stand on a floor. Not checked: on a device.
+
+**Way back.** `git revert -m 1 <this PR's merge commit>`. Older imports (no `g` lines) keep the slope rule.
+
 ## 2026-12-14: [Gen2] GEN 2 GARAGE: build AC2 ACs from AC2's whole shop, by AC2's rules (Phase B step B2)
 
 **Why.** Gen 2 Phase B step B2 (owner approved the Phase B order): build, save and load AC2 ACs from AC2's full

@@ -48,18 +48,49 @@ What acr-import reads from AC2DATA.BIN to build the eight AC2 arena stages
   (155: 61% at most). The colour is also the colour behind a stage with no
   sky model (151's is sky blue). A few nodes have their own (154's lights
   none; 151's far sea a deeper blue); the export takes the one most nodes use.
-- Surface classes (polygon header, high u16): bit flags 0x1, 0x2, 0x8,
-  0x10, 0x2000 (values 1, 3, 9, 11, 25, 27, 0x2021, 0x2023, 0x2029,
-  0x202b). **They don't say floor or wall**: every class is on floors,
-  walls and ceilings alike, and on visible models. So they most likely say
-  what a polygon stops (units, shots, the camera ...); which bit is which
-  is not found yet (the poly loops at 0x14bd48-0x14e5xx test only the
-  object's +2 & 2 and the corners' +8 / +10 / +12, not the class). Floors and
-  walls stay by slope, as Gen 1's stand-in rules. 2026-12-10: looked again
-  for code reading the class (an andi of 0x2000 / 0x10 / 0x8 after a shift
-  by 16 or a halfword load of +2 across SLUS_200.14): only controller input
-  code matched (`0x1ED00C`). The game has water sounds (waterland, watermove,
-  splash), so a class may mean water; not confirmed. Still unresolved.
+- Polygon header class (high u16): bit flags 0x1, 0x2, 0x8, 0x10, 0x2000
+  (values 1, 3, 9, 11, 25, 27, 0x2021, 0x2023, 0x2029, 0x202b). On floors,
+  walls and ceilings alike, and **no unit or shot collision code reads it**
+  (2026-12-10 and 2026-12-14 searches). What decides collision is the
+  corner words below.
+
+## Collision classes (2026-12-14, SLUS_200.14)
+
+What a polygon is to a unit is in its **first corner's** words +8, +0xa
+and +0xc (the "colour" and "flags" words of a corner, read as u16s), not
+in its slope:
+
+- **+8 == 0xff: wall.** The wall walk (0x14BD48, also 0x14D4BC) tests it
+  and pushes the unit out sideways (x and z only, 0x150FB8).
+- **+0xa == 0xff: floor / ceiling.** The floor walk (0x14C0F8, also
+  0x14CA8C, 0x14E3AC) tests it and sets the unit's height. Both can be set
+  (0xff00ff: both).
+- **+0xc low u16: the floor's surface type.** The floor walk stores its low
+  byte in the unit (+0x11A); effects and sounds look it up in a 12-entry
+  table at 0x3C79E0 (0x1432A0; types 0 and 6-11 have no effect). Bit 0 set
+  (types 1, 3, 5, 255): the solid floor walk **skips it**; a second walk
+  (0x14C584 to 0x14C7EC) only records its height (+0x138) and type (+0x11B):
+  **a water surface** units go through to the floor below. Stages 155 and
+  157 have shallow water about 40-60 units over a floor at 0; 151's sea has
+  no floor under it (sinking in it leaves the out-of-area boxes).
+- **Neither (0x7f007f, 0x800080): units pass through.** Small pieces only;
+  their objects' header counts are 0.
+- The collision block's header counts the corners of each kind: +0x1C wall
+  corners, +0x1E floor corners, +0x16 water corners (it is the high half of
+  the vertex count word). The disc keeps the walls first.
+- Shots and line tests (0x14E540, 0x14EB6C, 0x14FF40, 0x1504B4) walk every
+  polygon with no class test: shots hit all of them, water and "none" too.
+- 0x129938 swaps a model's walls and floors at run time and 0x1299C8 makes
+  them all walls (for moving parts, not used by the arena stages as far as
+  seen).
+
+Per stage (polygons after cutting into OBJ faces): 150 1,060 floor / 428
+wall; 151 242 / 569 / 93 water; 152 495 / 872 / 3 none; 153 21 / 69 / 7
+none; 154 1,180 / 2,420 / 30 none; 155 616 / 680 / 41 water; 156 1,541 /
+33 / 7 none; 157 826 / 1,073 / 18 water. The slope rule had disagreed on
+25-1,018 a stage. Surface type 4 is most of 156's ground and large parts
+of 154, 155 and 157 (sand or dirt dust, by the effect table; not checked).
+
 - Texture directory: u32 size, u32 count, offsets (16 bytes apart from
   +0x10) to part-style textures (PSM 0x13 / 0x14, alpha x 2).
 
@@ -74,8 +105,12 @@ What acr-import reads from AC2DATA.BIN to build the eight AC2 arena stages
 - `sky.obj`: nodes reaching past 8,000 AC2 units (150's star dome), in their
   own colours, scaled to fit the far plane.
 - `collision.obj`: every node's collision polygons, "o area<node>-model<obj>",
-  wound to face the game's normal. No collision.txt: the game's stand-in
-  floor / wall rules (by slope) apply.
+  wound to face the game's normal, each run of one class after a
+  `g ac2-<floor|water|wall|none>[-wall][-t<surface type>]` line (imports from
+  2026-12-14 on). No collision.txt: the stand-in floor / wall functions run,
+  but on an AC2 stage they take the game's class (floor, wall, both; water
+  and none are neither; shots hit all) in place of the slope. Older imports
+  have no `g` lines and keep the slope rule.
 - `stage.toml`: starts, out-of-area (box 0 everywhere, box 1 the inner
   bound, box 2 the outer), `fog = [r, g, b, start, end]` in world units
   (the engine's straight-line fog: N to F, or, where the game's never gets
