@@ -2,6 +2,29 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-14: C38 Dune War, a big battle on AC1's dunes, with its own battle intro
+
+**Why.** Owner, 2026-12-14: "missions need intros and transitions too. it's just so boring and repetitive to get
+same thing every time", and of the big desert map (AC1 map 136, C23 Dune Gang's, whose units stand up to 20,000
+apart): "enemies are far too spread out. let's repurpose that stage for some kind of big battle".
+
+**Now.**
+- New mission C38 Dune War (`data/missions/acr/c38-dune-war.toml`, Murakumo job against Chrome, 50,000 + 1,500 a
+  kill): your side's line (4 AC units, 6 light MTs) against a packed enemy force (4 AC units, 6 light and 3 heavy
+  MTs, 2 hover gunships, all within about 4,500 of one spot 10,000 north of you), then a second wave of 6 MTs out
+  of the haze. C23 Dune Gang is unchanged.
+- New mission file key `intro = "battle"` (`mission_intro.{h,c}` `battle_intro_*`, `main.c` `g_bintro`): 11 s, its
+  own shots (none of the squad intro's or the arena's): up beside the gap between the forces with the mission's
+  name; low in front of the enemy force (ENEMY FORCES plate: AC / MT / AIR counts, MORE INBOUND for held waves);
+  behind your line (ALLIED FORCES plate); then your AC ground boosting in from 3,600 behind your start, easing
+  into the fight camera. The units' AI runs through it (the lines close, the first shots fly); you're held out of
+  sight until your run, so nothing hits you. The mission clock and controls start at its end; A skips (you're put
+  on your start). GRAPHICS > FIGHT INTRO off skips it. Not online.
+
+**Way back.** Delete the C38 file (and the count in `tests/test_gen1_mspec.c`); for the intro, revert this
+change's `battle_intro` lines in `acr_gen1_custom.{h,c}`, `acr_gen1_missions.h`, `missions.{h,c}`,
+`mission_intro.{h,c}` and `main.c` (`g_bintro`).
+
 ## 2026-12-14: [Gen2] Windows: import disc images over 2 GB (the Armored Core 2 ISO)
 
 **Why.** On Windows, RE-IMPORT DISC with the AC2 ISO said "THE DISC COULD NOT BE IMPORTED" and acr-import.exe

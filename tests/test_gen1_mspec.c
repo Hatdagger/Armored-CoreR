@@ -2393,8 +2393,12 @@ int main(void) {
          * on Armored-CoreR's own maps 170-176 (2026-12-09, docs/maps/KITBASH.md) and C34
          * Squad Rematch (2026-12-10: AC units). Less C17 Gas Plant and C21 Highway Patrol
          * (owner's play-test, 2026-12-10: dropped). C35 Thirty ACs (2026-12-12); C36 Uplink:
-         * Murakumo and C37 Raid: Murakumo Refinery (2026-12-13: Uplink Hack team missions). */
-        EXPECT(acr_gen1_custom_count() == 34);
+         * Murakumo and C37 Raid: Murakumo Refinery (2026-12-13: Uplink Hack team missions).
+         * C38 Dune War (2026-12-14: a big battle on AC1's dunes, the battle intro). */
+        EXPECT(acr_gen1_custom_count() == 35);
+        EXPECT(acr_gen1_custom_find("C38", &c) && c.map == 136 && c.battle_intro && !c.squad_intro && c.acus == 8 &&
+               c.adds == 31 && acr_gen1_pset_has(&c.allies, 59) && !acr_gen1_pset_has(&c.allies, 60) &&
+               acr_gen1_pset_has(&c.wave[0], 80));
         EXPECT(acr_gen1_custom_find("C33", &c) && c.map == 176 && c.adds == 11);
         for (int i = 0, n = 0; i < acr_gen1_custom_count(); ++i) {
             char want[16];
