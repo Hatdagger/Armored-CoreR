@@ -2549,16 +2549,19 @@ int main(void) {
             acr_gen1_custom_acu_parts(&c, 2, p);
             EXPECT(p[ACR_GEN1_SLOT_HEAD] == 3 && p[ACR_GEN1_SLOT_BACK_L] == 41 && p[ACR_GEN1_SLOT_HAND] == 2 && p[ACR_GEN1_SLOT_BACK_R] == 4);
         }
-        /* Big battles (2026-12-12): C35 had 29 AC units at once. Since
-         * 2026-12-13 (owner) it is Raider Waves: 3 allies (50-52, in
-         * ally_paint) and 16 raiders, 53-56 at the start and three waves of
-         * 4 (57-68). Placements past 63 work in every list (they were one
-         * 64-bit word before); the synthetic file below still fills 30. */
-        EXPECT(acr_gen1_custom_find("C35", &c) && c.acus == 19 && c.adds == 19 && c.have_ally_paint && c.ally_paint[2] == 40);
-        EXPECT(c.waves == 3 && acr_gen1_pset_has(&c.wave[0], 57) && acr_gen1_pset_has(&c.wave[2], 68) && !acr_gen1_pset_has(&c.wave[0], 56));
+        /* Big battles (2026-12-12): C35 had 29 AC units at once; then
+         * (2026-12-13) Raider Waves, 16 raiders in waves. Since 2026-12-14
+         * (owner: "reduce enemy count to 6, two groups of 3"): 3 allies
+         * (50-52, in ally_paint), an attack group (53-55, group 2) and a
+         * RESERVE group (56-58, group 3), no waves. Placements past 63 work
+         * in every list (they were one 64-bit word before); the synthetic
+         * file below still fills 30. */
+        EXPECT(acr_gen1_custom_find("C35", &c) && c.acus == 9 && c.adds == 9 && c.have_ally_paint && c.ally_paint[2] == 40);
+        EXPECT(c.waves == 0 && c.acu[3].group == 2 && c.acu[5].group == 2 && c.acu[6].group == 3 && c.acu[8].group == 3);
+        EXPECT(c.acu[6].tactic == ACR_GEN1_ACU_RESERVE && c.acu[8].tactic == ACR_GEN1_ACU_RESERVE && c.acu[3].tactic == ACR_GEN1_ACU_RUSH);
         /* 2026-12-13: a versus mission's second start (side_b_at), C35 the first. */
         EXPECT(c.side_b_on && c.side_b_at[0] == 0 && c.side_b_at[2] == -8000 && c.side_b_at[3] == 0);
-        EXPECT(acr_gen1_pset_has(&c.allies, 52) && !acr_gen1_pset_has(&c.allies, 53) && c.acu[18].group == 5);
+        EXPECT(acr_gen1_pset_has(&c.allies, 52) && !acr_gen1_pset_has(&c.allies, 53));
         EXPECT(acr_gen1_custom_builtin_spec(&c, &spec, err, sizeof err) && acr_gen1_pset_has(&spec.allies, 50));
         {
             static char big[8192];
@@ -2642,6 +2645,68 @@ int main(void) {
                 EXPECT(imp ? stunned : !stunned);
             }
             def.stats.stability = keep_stab;
+        }
+        {   /* RESERVE (owner, 2026-12-14: "One group engages while the other 3 sit back
+             * and occasionally fire missiles off until the first group is beat"): while
+             * the attacker stands, the reserve keeps far off and fires only missiles;
+             * once it is down, the reserve comes in and uses its hand gun. */
+            solo(0, -8000);
+            int ids[2];
+            for (int k = 0; k < 2; ++k) {
+                ids[k] = add(50 + k, ACR_GEN1_CUSTOM_UNIT_TYPE, k ? 2500 : 0, 0, k ? 3000 : 0, 15000, 0, 0, 0);
+                acr_gen1_unit *u = &b.unit[ids[k]];
+                u->acu = (uint8_t)(1 + k);
+                u->a_tactic = k ? ACR_GEN1_ACU_RESERVE : ACR_GEN1_ACU_RUSH;
+                u->a_group = (uint8_t)(2 + k);
+                u->a_hand = ACR_GEN1_OWPN_MG;
+                u->a_hand_attack = 40;
+                u->a_back = ACR_GEN1_OWPN_MISSILE;
+                u->a_back_attack = 400;
+                u->a_walk = 34;
+                u->a_boost = 75;
+                u->yaw = 2048;
+                acr_gen1_unit_set_acu(&b, ids[k]);
+            }
+            acr_gen1_mission_start_spec(&b, 4, &spec, NULL);
+            while (b.mission.run.control_at < 0) step(1);
+            const int res = ACR_GEN1_UNIT(ids[1]);
+            int hand = 0, missiles = 0;
+            int64_t near2 = -1;
+            uint32_t seen[ACR_GEN1_MAX_SHOTS] = { 0 };
+            for (int t = 0; t < 22 * 30; ++t) {
+                step(1);
+                for (int k = 0; k < ACR_GEN1_MAX_SHOTS; ++k) {
+                    const acr_gen1_shot *sh = &b.shot[k];
+                    if (!sh->active || sh->owner != res || seen[k] == sh->serial) continue;
+                    seen[k] = sh->serial;
+                    if (sh->missile) ++missiles; else ++hand;
+                }
+                const acr_gen1_unit *r = &b.unit[ids[1]];
+                const int64_t dx = (r->x - b.f[0].ac.x) / 64, dz = (r->z - b.f[0].ac.z) / 64;
+                if (t > 22 * 10 && (near2 < 0 || dx * dx + dz * dz < near2)) near2 = dx * dx + dz * dz;
+            }
+            EXPECT(hand == 0 && missiles >= 2 && missiles <= 8);      /* missile pairs, now and then */
+            EXPECT(near2 > 5000ll * 5000ll);                            /* it hung back */
+            acr_gen1_unit *a = &b.unit[ids[0]];
+            a->ap = 0;                                                  /* the attack group is down */
+            a->down = 1;
+            near2 = -1;
+            for (int t = 0; t < 22 * 30; ++t) {
+                step(1);
+                for (int k = 0; k < ACR_GEN1_MAX_SHOTS; ++k) {
+                    const acr_gen1_shot *sh = &b.shot[k];
+                    if (!sh->active || sh->owner != res || seen[k] == sh->serial) continue;
+                    seen[k] = sh->serial;
+                    if (!sh->missile) {
+                        ++hand;
+                        EXPECT(sh->weapon == ACR_GEN1_OWPN_MG);       /* tagged with its kind (the platform's sound) */
+                    }
+                }
+                const acr_gen1_unit *r = &b.unit[ids[1]];
+                const int64_t dx = (r->x - b.f[0].ac.x) / 64, dz = (r->z - b.f[0].ac.z) / 64;
+                if (near2 < 0 || dx * dx + dz * dz < near2) near2 = dx * dx + dz * dz;
+            }
+            EXPECT(hand > 0 && near2 < 4600ll * 4600ll);                /* then it fights (BALANCED) */
         }
     }
 

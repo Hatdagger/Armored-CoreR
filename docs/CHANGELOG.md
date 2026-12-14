@@ -2,6 +2,41 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-14: C35 down to 6 raiders (attack group + RESERVE group); AC units' sounds, barrels and smooth movement
+
+**Why.** Owner, on C35 Raider Waves: "Mission is still too hard. I noticed enemies shot sounds changed. I switched my
+weapon to a pulse rifle and their shots sound the same as mine. Let's reduce enemy count to 6, two groups of 3. One
+group engages while the other 3 sit back and occasionally fire missiles off until the first group is beat"; "Also
+these ACs movement seem really jittery and look like they're glitching"; "Bullets fired aren't coming from the
+barrel of their weapon either".
+
+**Now.**
+- C35 (`data/missions/acr/c35-thirty-acs.toml`): 3 allies as before; raiders A1-A3 (group 2: RUSH, BALANCED,
+  FLANK) attack, B1-B3 (group 3) are RESERVE; the three `wave` lines are gone; briefing says AC x6 (2 groups).
+- New tactic RESERVE (`acr_gen1_battle.c` "AC units", `acu_held` / `acu_tactic_now`): while any AC unit of its
+  side with another tactic stands it keeps 6,000-8,500 off, holds its hand weapon and fires its back weapon every
+  `ACU_RESERVE_WAIT` 260 + up to 120 ticks; after that it plays BALANCED.
+- Sounds (`sfx.c unit_fire_sound`): a unit's shot used to take fighter 0's weapon in the same slot, so every unit
+  sounded like the player's gun. AC units' shots now carry their kind (`shot.weapon` = `ACR_GEN1_OWPN_*`): MG,
+  rifle, laser (energy), heavy gun (cannon), missile; enemy-AC units use their record's weapon; others a rifle
+  (laser if energy). `fx.c`: AC units' energy shots drawn as energy.
+- Barrels: `join_acu_lines` measures the hand and right back weapon's tip on the build's standing model (as
+  `net_weapon_muzzles`) into `a_hand_mz` / `a_back_mz`; `acu_muzzle` fires from there (before: the front of the
+  body, 2/3 up).
+- Jitter: `draw_acus` eased position by the wall clock's tick fraction, unrelated to when the battle stepped, so AC
+  units were drawn back and forth by up to a step each frame; facing wasn't eased and new animations started in one
+  frame. Now eased by the unit's own step clock (facing too) and a 200 ms blend into a new animation. The sim also
+  hopped on every small wall/slope trim and 4-12% a think: a wall hop now needs the step cut under half, random hops
+  2-6%.
+
+**Checked.** All 57 test programs pass; `test_gen1_mspec`: C35 parses as 9 AC units (2 RESERVE, no waves); a RESERVE
+unit beside a standing rusher fires only missiles (2-8 in 30 s) and stays over 5,000 off, then once the rusher is
+down closes in under 4,600 and fires its MG (shots tagged MG). Headless C35 logs barrels for all 9 (hand 40,128,24).
+Not owner-played.
+
+**Way back.** `git revert -m 1 <this PR's merge commit>` (C35 back to 16 raiders in waves; units' shots sound like
+fighter 0's weapon again; old muzzle, drawing and hops).
+
 ## 2026-12-14: AC units' hits stun as a fighter's (no stun from WG-MGA1)
 
 **Why.** Owner: "I noticed ac bodied acs have a really heavy stun on their weapons". An AC unit's hand and back
