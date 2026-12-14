@@ -29,7 +29,8 @@ The owner's AC1 workbench (`docs/AC1-WORKBENCH.md`) keeps its Ravens in `ac1-wor
 such as Syncthing.
 
 - **What moves** (`acr_save_path()`): `saves/`, `current-save*.txt`, `arena.toml`, `community.toml`, `rogue-*`,
-  `emblems/`, `ai-pilot/`. **What stays on each device** (`acr_pref_path()`): settings, controls, mail, the updater,
+  `emblems/`, `ai-pilot/`, `gen2-garage.toml` (Gen 2 builds' GEN 2 GARAGE; its built AC, `gen2/garage-ac/`, stays
+  and is built again). **What stays on each device** (`acr_pref_path()`): settings, controls, mail, the updater,
   the disc import (about 1 GB) and the Community Arena caches. Each device still imports its own disc.
 - **CHOOSE A FOLDER:** first asks for Android's **All files access** (Android 11+; the storage permission on 6-10),
   because the saves stay plain files the game opens by path and Syncthing can see. Then Android's folder picker

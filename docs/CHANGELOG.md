@@ -2,6 +2,52 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-14: [Gen2] AC2 arena stages use AC2's own wall / floor / water classes
+
+**Why.** Gen 2 project leftover from PR #391: AC2 stage collision classes were still unresolved, so AC2 stages used
+ACR's stand-in rule (steeper than 45 degrees = wall).
+
+**Now.** Found in SLUS_200.14 (docs/research/gen2-stages.md "Collision classes"): a polygon's first corner says
+wall (+8 = 0xff), floor (+0xa = 0xff) or both; floors with surface bit 0 are water surfaces units go through; the
+rest units pass through. Shots hit every polygon.
+- acr-import (`acr_stages_ac2.c`) writes each AC2 stage's classes into `collision.obj` as `g ac2-...` lines.
+- The stage code (`acr_gen1_stage.c`) uses that class instead of the slope for floors, ceilings and wall pushes
+  when a polygon has one. Only AC2 exports have these lines (AC2 stages load in `ACR_GEN2` builds only), so Gen 1
+  stages are unchanged.
+- In play: 155's and 157's shallow water is waded through to the floor (it was a solid floor), 151's sea is no
+  longer a floor (fall in and you leave the arena's area), and level ledges the disc calls walls no longer catch an
+  AC; steep slopes the disc calls floors count as floor.
+
+Needs RE-IMPORT DISC for AC2.
+
+**Checked.** All 57 tests pass (`test_gen1_stage` has new checks); acr-import on the split AC2 files writes the
+classes for all 8 stages and both starts of each still stand on a floor. Not checked: on a device.
+
+**Way back.** `git revert -m 1 <this PR's merge commit>`. Older imports (no `g` lines) keep the slope rule.
+
+## 2026-12-14: [Gen2] GEN 2 GARAGE: build AC2 ACs from AC2's whole shop, by AC2's rules (Phase B step B2)
+
+**Why.** Gen 2 Phase B step B2 (owner approved the Phase B order): build, save and load AC2 ACs from AC2's full
+parts list, with AC2's fitting rules, Gen 2 saves kept apart from Gen 1's. Gen 2 builds only (`ACR_GEN2`).
+
+**Now.**
+- acr-import (AC2 disc) also writes `gen2/ac2/shop.toml` (all 202 shop parts with their records and weapon rows)
+  and `gen2/ac2/src/` (the disc files ACs are built from, ~110 MB); `acr_ac2_assemble` builds any AC from them with
+  the code that builds GEN 2 TEST's ACs (`build.toml` now carries the AC's `option_mask`).
+- `src/gen2/acr_gen2_garage.c`: the shop list, AC2's sortie check (incomplete, overweight, arms overweight, energy)
+  and fitting rules (booster on caterpillar / hover legs, weapon arms, two-slot back units, option slots), buy /
+  sell, and the Gen 2 save file. Rules and evidence: `docs/research/gen2-garage.md`.
+- GARAGE > GEN 2 GARAGE (`gen2_garage.c`): ASSEMBLY, OPTIONAL PARTS, SHOP, AC DATA (four stored ACs, EVERY PART
+  test switch, NEW GEN 2 GARAGE). Saved as `gen2-garage.toml` in the save folder (moves with SAVE LOCATION); the
+  AC is built into `gen2/garage-ac/` for GEN 2 TEST (`gen2_garage_active_dir`, `gen2_ac_load_dir`). One player,
+  not in split screen or online yet. The GARAGE column has up to 10 rows in Gen 2 builds.
+
+**Checked.** New `test_gen2_garage` (24 real parts: every rule, the shop, the save file there and back) passes; a
+custom AC (caterpillar legs, weapon arms, a two-slot unit, inside, extension, two options) built from a cloud import
+of the AC2 disc in 53 ms and read back by `acr_gen2_acfile_parse`. The game builds with `ACR_GEN2=ON`. Not
+owner-played; the screen wasn't seen running (no GL in the cloud).
+
+**Way back.** `git revert -m 1 <this PR's merge commit>`; imports keep the extra files (delete `gen2/ac2/src`).
 ## 2026-12-14: [Gen2] Feel pass, part 1: AC2 energy weapons and reloads
 
 **Why.** Roadmap step 5 (feel pass): compare the Gen 2 AI opponents with Armored Core 2's code and fix what

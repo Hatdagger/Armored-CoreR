@@ -57,6 +57,7 @@
 #include "demo_stage.h"
 #include "demo_units.h"
 #include "gen2_ac.h"
+#include "gen2_garage.h"
 #include "acr_gen2_link.h"
 #include "acr_gen2_body.h"
 #include "acr_gen2_acfile.h"
@@ -1226,6 +1227,7 @@ static int next_part(const char *dir, int parts[SLOT_COUNT], int slot, demo_ac *
 #define MODE_AIPILOT    31   /* GARAGE > AI PILOT: AI pilot training (ai_pilot.c) */
 #define MODE_SAVELOC    32   /* DATA > SAVE LOCATION, Android (save_loc.c) */
 #define MODE_AC1WB      33   /* ARENA > ARMORED CORE: the AC1 workbench, when on (ac1_workbench.c) */
+#define MODE_GEN2_GARAGE 34  /* [Gen2] GARAGE > GEN 2 GARAGE: AC2's assembly and shop (gen2_garage.c, B2) */
 #define MODE_SAVES      17   /* SYSTEM > SAVE / LOAD: the save list (and player 2's save pick) */
 static int g_ai_mode = 0;
 static int g_was_fight;                  /* the last frame drawn was the fight (menu A latch) */
@@ -3407,6 +3409,7 @@ int main(int argc, char **argv) {
     /* The garage: the shop's catalogue from the import, and the save (or a
      * new game with the starting AC). */
     g_import_dir = dir;
+    if (ACR_GEN2) gen2_garage_init(dir);   /* [Gen2] B2: the Gen 2 garage's shop and AC builder */
     stage_preview_set_dir(dir);   /* the stage pickers' previews */
     vs_pick_set_dir(dir);
     emblem_init(dir);
@@ -3484,6 +3487,8 @@ int main(int argc, char **argv) {
     SDL_zero(aui);
     ac1wb_ui wbui;   /* the AC1 workbench (one hub only: refused in two hubs) */
     SDL_zero(wbui);
+    gen2_garage_ui g2ui;   /* [Gen2] B2: the Gen 2 garage (one hub only, as the workbench) */
+    SDL_zero(g2ui);
     memset(&uui, 0, sizeof uui);
     int mode = g_direct_test ? 1 : 0;   /* MODE_GARAGE, MODE_FIGHT, the network screens, MODE_ROGUE, MODE_CONTROLS */
     garage_ui gui;
@@ -4273,6 +4278,13 @@ int main(int argc, char **argv) {
                 if (e.type == SDL_EVENT_KEY_DOWN) ga = key_action(e.key.scancode);
                 if (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) ga = button_action(e.gbutton.button);
                 if (mail_input(&mui, ga)) mode = 0;
+                continue;
+            }
+            if (mode == MODE_GEN2_GARAGE) {   /* [Gen2] GARAGE > GEN 2 GARAGE */
+                garage_action ga = GA_NONE;
+                if (e.type == SDL_EVENT_KEY_DOWN) ga = key_action(e.key.scancode);
+                if (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) ga = button_action(e.gbutton.button);
+                if (gen2_garage_input(&g2ui, ga) == GEN2G_LEAVE) mode = 0;
                 continue;
             }
             if (mode == MODE_AIPILOT) {   /* GARAGE > AI PILOT */
@@ -5970,6 +5982,11 @@ int main(int argc, char **argv) {
             if (d == GA_NONE) d = script_action();
             if (mail_input(&mui, d)) mode = 0;
         }
+        if (mode == MODE_GEN2_GARAGE) {   /* [Gen2] B2 */
+            garage_action d = pad_direction(pads[0], SDL_GetTicks());
+            if (d == GA_NONE) d = script_action();
+            if (gen2_garage_input(&g2ui, d) == GEN2G_LEAVE) mode = 0;
+        }
         if (mode == MODE_AIPILOT) {
             garage_action d = pad_direction(pads[0], SDL_GetTicks());
             if (d == GA_NONE) d = script_action();
@@ -6018,6 +6035,14 @@ int main(int argc, char **argv) {
             acr_render_begin(pw, ph, 18, 22, 28);
             g_screen_pw = pw; g_screen_ph = ph;   /* the Community Arena thread's AC pictures */
             mail_draw(&mui, acr_render_hud(0, 0, pw, ph));
+            MENU_PRESENT();
+        }
+        if (mode == MODE_GEN2_GARAGE) {   /* [Gen2] B2 */
+            int pw = 0, ph = 0;
+            SDL_GetWindowSizeInPixels(window, &pw, &ph);
+            if (pw < 1 || ph < 1) { SDL_Delay(10); continue; }
+            acr_render_begin(pw, ph, 18, 22, 28);
+            gen2_garage_draw(&g2ui, acr_render_hud(0, 0, pw, ph));
             MENU_PRESENT();
         }
         if (mode == MODE_AIPILOT) {
@@ -6153,6 +6178,14 @@ int main(int argc, char **argv) {
             if (gcmd == GC_MISSIONS) { missions_open(); mode = MODE_MISSIONS; }
             if (gcmd == GC_MAIL) { missions_mail_check(); mail_open(&mui); mode = MODE_MAIL; }
             if (gcmd == GC_AI_PILOT) { ai_pilot_open(&aui, &g_hangar); mode = MODE_AIPILOT; }
+            if (gcmd == GC_GEN2_GARAGE) {   /* [Gen2] B2: one player, on this PC only (its own save) */
+                char why_[200];
+                if (!ACR_GEN2) {}
+                else if (g_hubs2 || g_split_session || g_net || g_save_slot != 0)
+                    garage_say(&gui, "THE GEN 2 GARAGE: NOT IN A SPLIT SCREEN OR ONLINE SESSION YET.");
+                else if (!gen2_garage_open(&g2ui, why_, sizeof why_)) garage_say(&gui, why_);
+                else mode = MODE_GEN2_GARAGE;
+            }
             if (gcmd == GC_AC1_WORKBENCH) {   /* the AC1 workbench: one player, on this PC only */
                 if (g_hubs2 || g_split_session || g_net || g_save_slot != 0)
                     garage_say(&gui, "THE AC1 WORKBENCH: NOT IN A SPLIT SCREEN OR ONLINE SESSION.");
