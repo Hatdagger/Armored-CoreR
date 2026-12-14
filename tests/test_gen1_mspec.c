@@ -2300,7 +2300,7 @@ int main(void) {
             "win = \"destroy targets\"\ntargets = [5, 6]\nenemy_damage = 50\npages = [\n  \"One\\ntwo\",\n  \"Three\",\n]\n";
         EXPECT(acr_gen1_custom_parse(k_file, sizeof k_file - 1, &c, err, sizeof err));
         EXPECT(!strcmp(c.id, "C9") && c.map == 8 && c.reward == 1000 && c.time_ticks == 10 * 22);
-        EXPECT(c.leave_out == ((uint64_t)1 << 4));            /* 2 is below the enemies' 4: ignored */
+        EXPECT((c.leave_out.w[0] == ((uint64_t)1 << 4) && !c.leave_out.w[1]));            /* 2 is below the enemies' 4: ignored */
         EXPECT(c.win == ACR_GEN1_CUSTOM_WIN_TARGETS && c.targets == 2 && c.target[1] == 6);
         EXPECT(c.pages == 2 && !strcmp(c.page[0], "One\ntwo"));
         /* Files that can't be flown say why. */
@@ -2310,7 +2310,7 @@ int main(void) {
         /* Its spec: map 8's unit kinds, its own two events, Evil Kiss left out. */
         EXPECT(acr_gen1_custom_parse(k_file, sizeof k_file - 1, &c, err, sizeof err));
         EXPECT(acr_gen1_custom_builtin_spec(&c, &spec, err, sizeof err));
-        EXPECT(spec.slot == 8 && spec.full && spec.events == 2 && spec.leave_out == ((uint64_t)1 << 4));
+        EXPECT(spec.slot == 8 && spec.full && spec.events == 2 && (spec.leave_out.w[0] == ((uint64_t)1 << 4) && !spec.leave_out.w[1]));
         EXPECT(acr_gen1_mspec_kind(&spec, 2, NULL) == ACR_GEN1_KIND_TURRET_B);
         EXPECT(!strcmp(spec.name, "Test Raid"));
         EXPECT(spec.foe_damage == 50 && spec.foe_impact == 100);   /* toned down; impact left as the disc's */
@@ -2386,14 +2386,15 @@ int main(void) {
             EXPECT(acr_gen1_custom_get(i, &c));
             EXPECT(acr_gen1_custom_builtin_spec(&c, &spec, err, sizeof err));
         }
-        EXPECT(acr_gen1_custom_find("C1", &c) && c.map == 8 && c.targets == 6 && (c.leave_out >> 4 & 1));
+        EXPECT(acr_gen1_custom_find("C1", &c) && c.map == 8 && c.targets == 6 && acr_gen1_pset_has(&c.leave_out, 4));
         /* Listed by number (C2 before C10), C1..C26 (owner, 2026-12-08: maps 4-7, 13, 15 (C26),
          * Project Phantasma's 50, 51, 54, 62, 65 and the open AC1 maps C13-C25), less C8
          * Trench Run (dropped 2026-12-09: its base's shield door never opens), then C27-C33
          * on Armored-CoreR's own maps 170-176 (2026-12-09, docs/maps/KITBASH.md) and C34
          * Squad Rematch (2026-12-10: AC units). Less C17 Gas Plant and C21 Highway Patrol
-         * (owner's play-test, 2026-12-10: dropped). */
-        EXPECT(acr_gen1_custom_count() == 31);
+         * (owner's play-test, 2026-12-10: dropped). C35 Thirty ACs (2026-12-12); C36 Uplink:
+         * Murakumo and C37 Raid: Murakumo Refinery (2026-12-13: Uplink Hack team missions). */
+        EXPECT(acr_gen1_custom_count() == 34);
         EXPECT(acr_gen1_custom_find("C33", &c) && c.map == 176 && c.adds == 11);
         for (int i = 0, n = 0; i < acr_gen1_custom_count(); ++i) {
             char want[16];
@@ -2409,8 +2410,9 @@ int main(void) {
             "allies = [9]\ndefend = [9]\nwave = [6]\nwave = [7]\nstart_at = [100, -200, 300, 1024]\nintro = \"drop\"\n";
         EXPECT(acr_gen1_custom_parse(k_waves, sizeof k_waves - 1, &c, err, sizeof err));
         EXPECT(c.kill_pay == 1500 && c.waves == 2 && c.drop_intro && c.start_on && c.start_at[2] == 300 && c.start_at[3] == 1024);
+        EXPECT(!c.side_b_on);
         EXPECT(acr_gen1_custom_builtin_spec(&c, &spec, err, sizeof err));
-        EXPECT(spec.ours && (spec.allies >> 9 & 1) && (spec.later >> 6 & 1) && (spec.later >> 7 & 1) && !(spec.later >> 5 & 1));
+        EXPECT(spec.ours && acr_gen1_pset_has(&spec.allies, 9) && acr_gen1_pset_has(&spec.later, 6) && acr_gen1_pset_has(&spec.later, 7) && !acr_gen1_pset_has(&spec.later, 5));
         solo(0, 0);
         add(5, 2, 20000, 0, 20000, 800, 0, 1, 0);
         add(6, 2, -20000, 0, 20000, 800, 0, 1, 0);
@@ -2446,8 +2448,8 @@ int main(void) {
         EXPECT(acr_gen1_battle_fighter_kills(&b, 0) == 0);
         /* C3: the crater broken from the start, two gunships at a time; C5: the redesign. */
         EXPECT(acr_gen1_custom_find("C3", &c) && c.break_secs == 7 && c.keep_secs == 1 && c.waves == 2);
-        EXPECT(acr_gen1_custom_find("C5", &c) && c.kill_pay == 2000 && c.waves == 3 && (c.defend >> 59 & 1) &&
-               (c.allies >> 4 & 1) && c.add_from == 16 && c.add_from2 == 5);
+        EXPECT(acr_gen1_custom_find("C5", &c) && c.kill_pay == 2000 && c.waves == 3 && acr_gen1_pset_has(&c.defend, 59) &&
+               acr_gen1_pset_has(&c.allies, 4) && c.add_from == 16 && c.add_from2 == 5);
         EXPECT(acr_gen1_custom_builtin_spec(&c, &spec, err, sizeof err) && acr_gen1_mspec_kind(&spec, 122, NULL) == ACR_GEN1_KIND_TURRET_SINGLE);
         EXPECT(acr_gen1_custom_find("C4", &c) && c.drop_intro && c.start_on);
         /* Every mission file leaves the layout's late units (reinforcements) to wait
@@ -2456,7 +2458,7 @@ int main(void) {
         /* A Project Phantasma map: no layout, every own placement left out, the
          * enemies borrowed (C11: eight of map 0's security MTs on map 62). */
         EXPECT(acr_gen1_custom_find("C11", &c) && c.map == 62 && !strcmp(c.layout, "none") && c.add_from == 0 && c.adds == 8);
-        EXPECT(acr_gen1_custom_builtin_spec(&c, &spec, err, sizeof err) && spec.leave_out == ~0ull && spec.slot == 62);
+        EXPECT(acr_gen1_custom_builtin_spec(&c, &spec, err, sizeof err) && (spec.leave_out.w[0] == ~0ull && spec.leave_out.w[1] == ~0ull) && spec.slot == 62);
         /* 2026-12-10: capture (C20 Crash Site): the win also needs the player near the spot. */
         EXPECT(acr_gen1_custom_find("C20", &c) && !strcmp(c.name, "Crash Site") && c.capture_on && c.capture[2] == 1800);
         EXPECT(acr_gen1_custom_builtin_spec(&c, &spec, err, sizeof err));
@@ -2470,7 +2472,7 @@ int main(void) {
         EXPECT(acr_gen1_custom_find("C1", &c) && c.enemy_reach == 100);
         /* An AC1 map (C22: map 134's bridges). */
         EXPECT(acr_gen1_custom_find("C22", &c) && c.map == 134 && !strcmp(c.layout, "none"));
-        EXPECT(acr_gen1_custom_builtin_spec(&c, &spec, err, sizeof err) && spec.leave_out == ~0ull && spec.slot == 134);
+        EXPECT(acr_gen1_custom_builtin_spec(&c, &spec, err, sizeof err) && (spec.leave_out.w[0] == ~0ull && spec.leave_out.w[1] == ~0ull) && spec.slot == 134);
         {
             static const char k_ppl[] = "id = \"C6\"\nname = \"Bad\"\nmap = 62\nlayout = \"MOA-02\"\nwin = \"destroy all\"\n";
             EXPECT(!acr_gen1_custom_parse(k_ppl, sizeof k_ppl - 1, &c, err, sizeof err) && strstr(err, "layout"));
@@ -2490,9 +2492,9 @@ int main(void) {
          * card: its build in our slots, each with its own hand and right back
          * weapon, the card's paint, no units of its own. */
         EXPECT(acr_gen1_custom_find("C2", &c) && c.map == 15 && c.win == ACR_GEN1_CUSTOM_WIN_ALL);
-        EXPECT(c.wrecked == 0x7F0ull && c.adds == 0 && c.fence == 14300 && c.squad == 3);
+        EXPECT((c.wrecked.w[0] == 0x7F0ull && !c.wrecked.w[1]) && c.adds == 0 && c.fence == 14300 && c.squad == 3);
         EXPECT(acr_gen1_custom_builtin_spec(&c, &spec, err, sizeof err));
-        EXPECT(spec.wrecked == 0x7F0ull && (spec.leave_out & 0x7F0ull) == 0x7F0ull && spec.fence == 14300);
+        EXPECT((spec.wrecked.w[0] == 0x7F0ull && !spec.wrecked.w[1]) && (spec.leave_out.w[0] & 0x7F0ull) == 0x7F0ull && spec.fence == 14300);
         {
             static acr_gen1_mission_info mi;
             acr_gen1_custom_info(&c, &mi);
@@ -2534,7 +2536,7 @@ int main(void) {
             "add = [4, -2500, 0, -1500, 2048]\nfence = 9000\nwin = \"destroy all\"\n";
         EXPECT(acr_gen1_custom_parse(k_add, sizeof k_add - 1, &c, err, sizeof err));
         EXPECT(c.adds == 1 && c.add[0].record == 4 && c.add[0].x == -2500 && c.add[0].z == -1500 && c.add[0].facing == 2048);
-        EXPECT(c.wrecked == 0x30ull && c.fence == 9000);
+        EXPECT((c.wrecked.w[0] == 0x30ull && !c.wrecked.w[1]) && c.fence == 9000);
         /* AC units (2026-12-10): C34 Squad Rematch is C2's squad as `ac_unit`
          * lines, placements 50-52, one group with three tactics. */
         EXPECT(acr_gen1_custom_find("C34", &c) && c.map == 4 && c.acus == 3 && c.adds == 3 && c.squad == 0);
@@ -2546,6 +2548,36 @@ int main(void) {
             uint8_t p[ACR_GEN1_SLOT_COUNT];
             acr_gen1_custom_acu_parts(&c, 2, p);
             EXPECT(p[ACR_GEN1_SLOT_HEAD] == 3 && p[ACR_GEN1_SLOT_BACK_L] == 41 && p[ACR_GEN1_SLOT_HAND] == 2 && p[ACR_GEN1_SLOT_BACK_R] == 4);
+        }
+        /* Big battles (2026-12-12): C35 had 29 AC units at once; then
+         * (2026-12-13) Raider Waves, 16 raiders in waves. Since 2026-12-14
+         * (owner: "reduce enemy count to 6, two groups of 3"): 3 allies
+         * (50-52, in ally_paint), an attack group (53-55, group 2) and a
+         * RESERVE group (56-58, group 3), no waves. Placements past 63 work
+         * in every list (they were one 64-bit word before); the synthetic
+         * file below still fills 30. */
+        EXPECT(acr_gen1_custom_find("C35", &c) && c.acus == 9 && c.adds == 9 && c.have_ally_paint && c.ally_paint[2] == 40);
+        EXPECT(c.waves == 0 && c.acu[3].group == 2 && c.acu[5].group == 2 && c.acu[6].group == 3 && c.acu[8].group == 3);
+        EXPECT(c.acu[6].tactic == ACR_GEN1_ACU_RESERVE && c.acu[8].tactic == ACR_GEN1_ACU_RESERVE && c.acu[3].tactic == ACR_GEN1_ACU_RUSH);
+        /* 2026-12-13: a versus mission's second start (side_b_at), C35 the first. */
+        EXPECT(c.side_b_on && c.side_b_at[0] == 0 && c.side_b_at[2] == -8000 && c.side_b_at[3] == 0);
+        EXPECT(acr_gen1_pset_has(&c.allies, 52) && !acr_gen1_pset_has(&c.allies, 53));
+        EXPECT(acr_gen1_custom_builtin_spec(&c, &spec, err, sizeof err) && acr_gen1_pset_has(&spec.allies, 50));
+        {
+            static char big[8192];
+            int o = snprintf(big, sizeof big, "id = \"C6\"\nname = \"Big\"\nmap = 15\n"
+                             "squad_card = [0, 3, 0, 0, 0, 255, 41, 255, 0, 1, 0, 0, 1]\nwin = \"destroy all\"\n");
+            for (int i = 0; i < ACR_GEN1_CUSTOM_ACUS; ++i)
+                o += snprintf(big + o, sizeof big - (size_t)o, "ac_unit = [\"A%d\", \"P\", 2, 2, %d, 0, 0, 0, \"RUSH\", 2]\n", i, i * 100);
+            o += snprintf(big + o, sizeof big - (size_t)o, "allies = [79]\nlater = [70, 4]\nwave = [65, 66]\ndefend = [79]\ntargets = [77]\n");
+            EXPECT(acr_gen1_custom_parse(big, (size_t)o, &c, err, sizeof err) && c.acus == ACR_GEN1_CUSTOM_ACUS && c.adds == 30);
+            EXPECT(acr_gen1_pset_has(&c.allies, 79) && acr_gen1_pset_has(&c.later, 70) && acr_gen1_pset_has(&c.later, 4));
+            EXPECT(acr_gen1_pset_has(&c.wave[0], 66) && c.targets == 1 && c.target[0] == 77);
+            EXPECT(acr_gen1_custom_builtin_spec(&c, &spec, err, sizeof err) && acr_gen1_pset_has(&spec.later, 65) &&
+                   acr_gen1_pset_has(&spec.allies, 79));
+            /* one more is refused */
+            o += snprintf(big + o, sizeof big - (size_t)o, "ac_unit = [\"X\", \"P\", 2, 2, 0, 0, 0, 0, \"RUSH\", 2]\n");
+            EXPECT(!acr_gen1_custom_parse(big, (size_t)o, &c, err, sizeof err));
         }
         {
             static const char k_tac[] = "id = \"C6\"\nname = \"Bad\"\nmap = 15\nsquad_card = [0, 3, 0, 0, 0, 255, 41, 255, 0, 1, 0, 0, 1]\n"
@@ -2585,6 +2617,174 @@ int main(void) {
             EXPECT(b.f[0].ap < ap0);                                    /* and hit */
             EXPECT(rec(51)->target == rec(50)->target && rec(50)->target == 0);   /* the group's target */
         }
+        {   /* Hit stun as a fighter's (owner, 2026-12-14: "ac bodied acs have a really heavy
+             * stun on their weapons"): a machine gun of impact 0 (WG-MGA1) never staggers
+             * you; the same gun with impact does. */
+            const uint8_t keep_stab = def.stats.stability;
+            def.stats.stability = 30;                   /* a light AC: impact 40 is a level 3 hit */
+            for (int imp = 0; imp <= 40; imp += 40) {
+                solo(0, -8000);
+                const int ui = add(50, ACR_GEN1_CUSTOM_UNIT_TYPE, 0, 0, -6000, 15000, 0, 0, 0);
+                acr_gen1_unit *u = &b.unit[ui];
+                u->acu = 1;
+                u->a_tactic = ACR_GEN1_ACU_RUSH;
+                u->a_hand = ACR_GEN1_OWPN_MG;
+                u->a_hand_attack = 40;
+                u->a_hand_impact = (uint8_t)imp;
+                u->a_back = ACR_GEN1_OWPN_NONE;
+                u->a_walk = 34;
+                u->a_boost = 75;
+                u->yaw = 2048;
+                acr_gen1_unit_set_acu(&b, ui);
+                acr_gen1_mission_start_spec(&b, 4, &spec, NULL);
+                while (b.mission.run.control_at < 0) step(1);
+                const int32_t ap0 = b.f[0].ap;
+                int stunned = 0;
+                for (int t = 0; t < 22 * 15; ++t) { step(1); stunned |= b.f[0].stagger != 0; }
+                EXPECT(b.f[0].ap < ap0);
+                EXPECT(imp ? stunned : !stunned);
+            }
+            def.stats.stability = keep_stab;
+        }
+        {   /* RESERVE (owner, 2026-12-14: "One group engages while the other 3 sit back
+             * and occasionally fire missiles off until the first group is beat"): while
+             * the attacker stands, the reserve keeps far off and fires only missiles;
+             * once it is down, the reserve comes in and uses its hand gun. */
+            solo(0, -8000);
+            int ids[2];
+            for (int k = 0; k < 2; ++k) {
+                ids[k] = add(50 + k, ACR_GEN1_CUSTOM_UNIT_TYPE, k ? 2500 : 0, 0, k ? 3000 : 0, 15000, 0, 0, 0);
+                acr_gen1_unit *u = &b.unit[ids[k]];
+                u->acu = (uint8_t)(1 + k);
+                u->a_tactic = k ? ACR_GEN1_ACU_RESERVE : ACR_GEN1_ACU_RUSH;
+                u->a_group = (uint8_t)(2 + k);
+                u->a_hand = ACR_GEN1_OWPN_MG;
+                u->a_hand_attack = 40;
+                u->a_back = ACR_GEN1_OWPN_MISSILE;
+                u->a_back_attack = 400;
+                u->a_walk = 34;
+                u->a_boost = 75;
+                u->yaw = 2048;
+                acr_gen1_unit_set_acu(&b, ids[k]);
+            }
+            acr_gen1_mission_start_spec(&b, 4, &spec, NULL);
+            while (b.mission.run.control_at < 0) step(1);
+            const int res = ACR_GEN1_UNIT(ids[1]);
+            int hand = 0, missiles = 0;
+            int64_t near2 = -1;
+            uint32_t seen[ACR_GEN1_MAX_SHOTS] = { 0 };
+            for (int t = 0; t < 22 * 30; ++t) {
+                step(1);
+                for (int k = 0; k < ACR_GEN1_MAX_SHOTS; ++k) {
+                    const acr_gen1_shot *sh = &b.shot[k];
+                    if (!sh->active || sh->owner != res || seen[k] == sh->serial) continue;
+                    seen[k] = sh->serial;
+                    if (sh->missile) ++missiles; else ++hand;
+                }
+                const acr_gen1_unit *r = &b.unit[ids[1]];
+                const int64_t dx = (r->x - b.f[0].ac.x) / 64, dz = (r->z - b.f[0].ac.z) / 64;
+                if (t > 22 * 10 && (near2 < 0 || dx * dx + dz * dz < near2)) near2 = dx * dx + dz * dz;
+            }
+            EXPECT(hand == 0 && missiles >= 2 && missiles <= 8);      /* missile pairs, now and then */
+            EXPECT(near2 > 5000ll * 5000ll);                            /* it hung back */
+            acr_gen1_unit *a = &b.unit[ids[0]];
+            a->ap = 0;                                                  /* the attack group is down */
+            a->down = 1;
+            near2 = -1;
+            for (int t = 0; t < 22 * 30; ++t) {
+                step(1);
+                for (int k = 0; k < ACR_GEN1_MAX_SHOTS; ++k) {
+                    const acr_gen1_shot *sh = &b.shot[k];
+                    if (!sh->active || sh->owner != res || seen[k] == sh->serial) continue;
+                    seen[k] = sh->serial;
+                    if (!sh->missile) {
+                        ++hand;
+                        EXPECT(sh->weapon == ACR_GEN1_OWPN_MG);       /* tagged with its kind (the platform's sound) */
+                    }
+                }
+                const acr_gen1_unit *r = &b.unit[ids[1]];
+                const int64_t dx = (r->x - b.f[0].ac.x) / 64, dz = (r->z - b.f[0].ac.z) / 64;
+                if (near2 < 0 || dx * dx + dz * dz < near2) near2 = dx * dx + dz * dz;
+            }
+            EXPECT(hand > 0 && near2 < 4600ll * 4600ll);                /* then it fights (BALANCED) */
+        }
+    }
+
+    /* Uplink Hack team missions (2026-12-13): `uplink` / win "uplink" and
+     * `needs`. C36 holds the generator dome; C37's raid needs it cleared. */
+    {
+        static acr_gen1_custom c;
+        char err[160];
+        EXPECT(acr_gen1_custom_find("C36", &c) && c.map == 120 && c.uplink_on && c.win == ACR_GEN1_CUSTOM_WIN_UPLINK);
+        EXPECT(c.uplink[0] == 6000 && c.uplink[1] == 18500 && c.uplink[2] == 3500 && c.uplink[3] == 240);
+        EXPECT(acr_gen1_pset_has(&c.defend, 50) && acr_gen1_pset_has(&c.allies, 50) && c.acus == 3 && c.trigs == 6);
+        EXPECT(c.side_b_on && c.side_b_at[0] == 13000 && c.side_b_at[2] == 17500 && c.side_b_at[3] == 3072);   /* VS C36 */
+        EXPECT(acr_gen1_custom_builtin_spec(&c, &spec, err, sizeof err));
+        EXPECT(spec.uplink_on && spec.uplink_x == 6000 && spec.uplink_z == 18500 && spec.uplink_r == 3500 &&
+               spec.uplink_ticks == 240u * ACR_GEN1_CUSTOM_TICKS_PER_S);
+        static acr_gen1_mission_info mi;
+        acr_gen1_custom_info(&c, &mi);
+        EXPECT(mi.uplink && mi.needs == 0);
+        EXPECT(acr_gen1_custom_find("C37", &c) && c.needs == 1 && !strcmp(c.need[0], "C36") && c.win == ACR_GEN1_CUSTOM_WIN_TARGETS);
+        acr_gen1_custom_info(&c, &mi);
+        EXPECT(mi.needs == 1 && !strcmp(mi.need[0], "C36"));
+        {   /* locked until C36 is cleared on this record (a failure doesn't open it) */
+            static acr_gen1_mission_record r;
+            memset(&r, 0, sizeof r);
+            const char *first = NULL;
+            EXPECT(acr_gen1_mission_locked(&r, &mi, &first) && first && !strcmp(first, "C36"));
+            acr_gen1_mission_book(&r, "C36", 0);
+            EXPECT(acr_gen1_mission_locked(&r, &mi, NULL));
+            acr_gen1_mission_book(&r, "C36", 1);
+            EXPECT(!acr_gen1_mission_locked(&r, &mi, &first) && !first);
+            static acr_gen1_mission_info free_;
+            memset(&free_, 0, sizeof free_);
+            EXPECT(!acr_gen1_mission_locked(&r, &free_, NULL) && !acr_gen1_mission_locked(NULL, &free_, NULL));
+        }
+        /* Bad lines are refused. */
+        static const char k_up0[] = "id = \"C6\"\nname = \"Bad\"\nmap = 15\nwin = \"uplink\"\n";
+        EXPECT(!acr_gen1_custom_parse(k_up0, sizeof k_up0 - 1, &c, err, sizeof err) && strstr(err, "uplink"));
+        static const char k_up1[] = "id = \"C6\"\nname = \"Bad\"\nmap = 15\nuplink = [0, 0, 100, 60]\nwin = \"uplink\"\n";
+        EXPECT(!acr_gen1_custom_parse(k_up1, sizeof k_up1 - 1, &c, err, sizeof err) && strstr(err, "uplink"));
+        static const char k_nd[] = "id = \"C6\"\nname = \"Bad\"\nmap = 15\nneeds = [\"A\", \"B\", \"C\", \"D\", \"E\"]\nwin = \"destroy all\"\n";
+        EXPECT(!acr_gen1_custom_parse(k_nd, sizeof k_nd - 1, &c, err, sizeof err) && strstr(err, "needs"));
+
+        /* The hack in the fight (a small file, 20 s of holding): it runs only
+         * while the player is in the zone and no enemy is; our ally (the
+         * hacker) counts for nobody; 100% wins. */
+        static const char k_run[] =
+            "id = \"C6\"\nname = \"Run\"\nmap = 15\nlayout = \"none\"\nfence = 14000\n"
+            "unit = [\"5:1\", 0, 0, 30000, 0]\n"
+            "uplink = [0, 0, 2000, 20]\nwin = \"uplink\"\n";
+        EXPECT(acr_gen1_custom_parse(k_run, sizeof k_run - 1, &c, err, sizeof err));
+        EXPECT(acr_gen1_custom_builtin_spec(&c, &spec, err, sizeof err));
+        solo(0, -8000);                                           /* outside the zone */
+        add(50, ACR_GEN1_CUSTOM_UNIT_TYPE, 0, 0, 30000, 900, 0, -1, 0);          /* an enemy far off */
+        {
+            const int hu = add(51, ACR_GEN1_CUSTOM_UNIT_TYPE, 300, 0, 300, 900, 0, -1, 0);   /* the hacker: ours, in the zone */
+            b.unit[hu].team = 0;
+        }
+        acr_gen1_mission_start_spec(&b, 15, &spec, NULL);
+        while (b.mission.run.control_at < 0) step(1);
+        step(44);
+        EXPECT(b.mission.run.uplink_held == 0 && b.mission.run.uplink_state == ACR_UPLINK_IDLE);
+        EXPECT(b.mission.run.uplink_said & (1u << ACR_UPLINK_SAY_START));
+        b.f[0].ac.z = 0;                                          /* into the zone */
+        step(22 * 6);
+        EXPECT(b.mission.run.uplink_state == ACR_UPLINK_HACKING && b.mission.run.uplink_held >= 22u * 5);
+        EXPECT(b.mission.run.uplink_said & (1u << ACR_UPLINK_SAY_25));
+        const uint32_t held = b.mission.run.uplink_held;
+        acr_gen1_unit *foe = rec(50);
+        foe->x = ACR_GX(500) * 64; foe->z = 500 * 64;             /* an enemy steps in: stalled */
+        foe->brain = ACR_GEN1_BRAIN_NONE;
+        step(22);
+        EXPECT(b.mission.run.uplink_state == ACR_UPLINK_CONTESTED && b.mission.run.uplink_held <= held + 1);
+        EXPECT(b.mission.run.uplink_said & (1u << ACR_UPLINK_SAY_CONTESTED));
+        kill(50);                                                 /* cleared: it runs again, to 100% and the win */
+        for (int t = 0; t < 22 * 30 && !b.mission.end_ticks; ++t) { b.f[0].ac.z = 0; b.f[0].ap = b.f[0].ap_max; step(1); }
+        EXPECT(b.mission.run.uplink_held >= 20u * 22 && b.mission.run.uplink_state == ACR_UPLINK_DONE);
+        EXPECT(b.mission.end_ticks && !(b.mission.flags & ACR_GEN1_MISSION_FAIL));
+        EXPECT(b.mission.run.uplink_said & (1u << ACR_UPLINK_SAY_DONE));
     }
 
     if (failures) { printf("%d failure(s)\n", failures); return 1; }

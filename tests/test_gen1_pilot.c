@@ -186,8 +186,12 @@ static void golden_profiles(acr_gen1_ai_profile p[GOLDEN_N]) {
     p[5].skill = 77;
 }
 
-/* Main at 6e71061 (before AI pilot training), from -DGOLDEN_ONLY. */
-static const uint32_t k_golden[GOLDEN_N] = { 1879072366u, 3328031646u, 2066955340u, 3784255001u, 1613616118u, 3448116919u };
+/* Main at 6e71061 (before AI pilot training), from -DGOLDEN_ONLY; was
+ * { 1879072366u, 3328031646u, 2066955340u, 3784255001u, 1613616118u,
+ * 3448116919u } until rules 44 (2026-12-11: missiles lead their target, the
+ * vertical missile's turn, the launch's quarter rise / fall) changed how
+ * missiles fly. The pilots-equal-sliders check below is what matters. */
+static const uint32_t k_golden[GOLDEN_N] = { 2177689253u, 1001642344u, 3003244062u, 3784255001u, 2916172256u, 1875485266u };
 
 #ifdef GOLDEN_ONLY
 int main(void) {

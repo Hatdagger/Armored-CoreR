@@ -22,7 +22,7 @@ enum { BATTLE_HUD_MSG_HIT = 1, BATTLE_HUD_MSG_DAMAGED = 2, BATTLE_HUD_MSG_LEAVIN
 #define BATTLE_HUD_BAR 157
 
 #define BATTLE_HUD_MAX_WEAPONS 4
-#define BATTLE_HUD_MAX_OTHERS 72   /* co-op ACs and mission units */
+#define BATTLE_HUD_MAX_OTHERS 112  /* co-op ACs and mission units (72 before 2026-12-12) */
 
 typedef struct battle_hud_weapon {
     const char *name;
@@ -60,6 +60,16 @@ typedef struct battle_hud_state {
                                 (arena and VS fights, never missions) */
     const char *ac_name;
     int time_ms;             /* round clock; < 0: none (shown above the radar) */
+    /* Our Uplink Hack missions (acr_gen1_mspec.h uplink, 2026-12-13): the
+     * hack's bar under the compass (permille done, state ACR_UPLINK_*) and
+     * the zone on the radar (its middle as an offset from the AC, engine
+     * axes, and its radius). uplink_on 0: none. */
+    int uplink_on, uplink_permille, uplink_state;
+    int uplink_dx, uplink_dz, uplink_r;
+    /* A versus mission's attacking side (team 1, 2026-12-13): the same bar,
+     * read the other way (STOP THE HACK: red while it climbs, green when
+     * contested). */
+    int uplink_attacker;
 } battle_hud_state;
 
 /* Loads the PNGs in <import_dir>/hud. 0 if the import has no HUD pictures (an

@@ -44,6 +44,7 @@ bottom]` (up to 5; [BUILDER.md](BUILDER.md)).
 | C32 | Citadel Storm | Chrome | 175 (our Moat Citadel: the moat fortress with four corner bastions) | destroy all: 4 AC-bodied units of map 16 on the bastions' tops, 4 MTs inside the walls | 8:00 |
 | C33 | Arcade Ambush | Murakumo Millennium | 176 (our Long Arcade: one covered street up, across and down) | destroy all: 11 short MTs of map 0 all along the street | 8:00 |
 | C34 | Squad Rematch | Murakumo Millennium | 4 (Recover Meteorite's basin, no crater) | destroy all: C2's three ACs (M45 / TAURUA, Seven Sisters / MATARII, Red Star F / FETUURA, same card, paint and weapons) as AC units in one group: M45 leads at mid range (BALANCED), Seven Sisters rushes in (RUSH), Red Star F covers from behind M45 (COVER); `squad_ap` / `squad_damage` 50 as C2. The owner's "2nd encounter" to compare with C2 | 8:00 |
+| C35 | Raider Waves (was Thirty ACs) | Raven's Nest | 15 (Destroy Giant Tank's desert, the tank's guns wrecked) | destroy all: you and three allied AC units (blue, `ally_paint`, placements 50-52) against 6 raider AC units (red): an attack group (53-55, group 2: RUSH, BALANCED, FLANK) and a RESERVE group (56-58, group 3) that hangs back firing a missile pair now and then until the attack group is down; no waves; `squad_ap` 60, `squad_damage` 50. Built 2026-12-12 as 30 ACs at once ("30 for in mission"); 2026-12-13 16 raiders in 4 waves of 4; owner 2026-12-14: "Mission is still too hard ... reduce enemy count to 6, two groups of 3. One group engages while the other 3 sit back and occasionally fire missiles off until the first group is beat". Also a versus mission (`side_b_at`) | 8:00 |
 
 Every mission has an 8:00 clock (owner, 2026-12-08: "Let's start all the missions with 8 minutes time"; until then
 C1 4:00, C2 none, C3-C12 3:00 to 5:00).
@@ -66,6 +67,10 @@ runner and unit behaviours as the disc missions (`RUNNER.md`). Code: `src/gen1/a
 - **The layout's own rules are dropped**: its radio, cutscenes, pickups, doors it unlocks, win and fail. The file's
   `win` and `time` take their place. The engine rules every mission shares stay (start sequence, out of area,
   enemies appearing as you reach their map section, AC destroyed = failed).
+- `requester = "Chrome"` is the client, and since 2026-12-12 also the job's side: a name holding Murakumo, Chrome,
+  Nest or Raven sorts the mission under that side (docs/FACTIONS.md). `against = "Murakumo Millennium"` (optional)
+  names whose interests the job hurts; without it a Murakumo job hurts Chrome and the other way round, and a Nest
+  job hurts nobody. Every built-in mission's client must be one of the three sides (test_gen1_missions checks).
 - `remove = [n, ...]` leaves placements out (enemy placements are numbered from 4). A left-out placement counts as
   destroyed.
 - `enemy_reach = 200` (2026-12-08, C26): how far every enemy picks a target, as a percent of the disc's (100-250,
@@ -77,7 +82,7 @@ runner and unit behaviours as the disc missions (`RUNNER.md`). Code: `src/gen1/a
 - `wrecked = [n, ...]`: placements left out of the fight but still drawn, darkened to 2/5 and never moving, with
   the low-AP smoke and sparks (DAMAGE SMOKE's worst) rising from their top for the whole mission, whatever the
   DAMAGE SMOKE setting. The puffs are sized to the placement (`fx_set_wreck_points`). Wrecks count as destroyed.
-- `add_from = 18` with up to 14 `add = [placement, x, y, z, facing]` (placements 50-63; was 8 until 2026-12-08): units borrowed from another mission map's
+- `add_from = 18` with up to 46 `add = [placement, x, y, z, facing]` (placements 50-95; was 14, 50-63, until 2026-12-12 and 8 until 2026-12-08): units borrowed from another mission map's
   layout (its AP, weapons and enemy-AC build from your import), put at our own spots (positions as objects.toml
   writes them: x, y down, z; facing 0-4095; mirrored with MAP SIDE as the map's own placements are, since
   2026-12-08). For a height, take the floor the game's own probe finds there (`acr_gen1_stage_floor_probe` on the
@@ -88,7 +93,7 @@ runner and unit behaviours as the disc missions (`RUNNER.md`). Code: `src/gen1/a
   (the roster page's ids; `src/gen1/acr_gen1_roster_data.c`). Its model, size, AP and attack are that map's first
   placement of that type in your import; `ap` (6th number, optional) overrides the AP. Position and facing as `add`
   takes them; a ground unit is put on the floor under the spot (looked for from 3,000 above), a flyer or hover
-  keeps the y you give. Shares the 14 places (50-63) with `add`; up to 4 different source maps a mission. Always
+  keeps the y you give. Shares the 46 places (50-95) with `add`; up to 4 different source maps a mission. Always
   plays our own enemy AI (below). Needs that disc imported, else the line is skipped with a log line.
 - `ai = "ours"` (default) or `ai = "disc"` (2026-12-09): who drives the enemy units. **Ours**: every armed unit
   (layout, `add` and `unit` alike) plays one shared enemy AI written for Armored-CoreR (`acr_gen1_battle.c`,
@@ -114,25 +119,30 @@ runner and unit behaviours as the disc missions (`RUNNER.md`). Code: `src/gen1/a
   `enemy_damage` / `enemy_impact` don't apply to them; `squad_ap = 50` / `squad_damage = 50` set their AP and
   their weapons' attack as a percent of their builds' (default 100). You take half damage, as in every mission;
   the squad take your hits whole (until 2026-12-07 the mission half damage halved them too).
+- `ally_paint = [12 numbers]` (2026-12-12): the paint of the `ac_unit` lines that `allies` names (same layout as
+  `squad_paint`), so your side doesn't wear the enemies' colours. Without it every AC unit wears `squad_paint`.
 - **AC units** (2026-12-10): `ac_unit = ["AC", "PILOT", hand, back_right, x, y, z, facing, "TACTIC", group]` is one
   AC of the squad card's build (`squad_card` / `squad_paint`, as `squad`, with that hand and right back weapon) played
   as a **unit**, not a fighter: lighter (no energy gauge, weight, lock build-up or part-exact moves), so a mission can
-  have up to 10 (they share the 14 places with `add` / `unit`: placement 50 + its place among those lines, so
+  have up to 30 (10 until 2026-12-12; they share the 46 places with `add` / `unit`: placement 50 + its place among those lines, so
   `allies`, `later`, `wave` and `targets` can name it), alone or in split screen co-op. It is drawn with the build's
   own model in the card's paint, playing the AC animations of what it does (stand, walk, ground boost each way, in
   the air). From the build (`demo_units.c join_acu_lines`): its AP (made a unit's: the build's AP x 96 / its shell
   factor, so your shots take it down about as fast as the same AC as a fighter; x `squad_ap` %), walking pace and
   ground boost top speed, the hand weapon as an energy gun, machine gun or gun, the right back weapon as missile
-  pairs or a cannon, attack and impact the parts' x `squad_damage` %. It always faces its target, walks or ground
+  pairs or a cannon, attack the parts' x `squad_damage` %, impact the parts' as they are (as a squad fighter's; WG-MGA1 has none). It always faces its target, walks or ground
   boosts to the spot its tactic picks (every 16-31 ticks), dodges with short sideways boosts and hops over walls.
   TACTIC: **BALANCED** keeps 1,800-4,500 off and circles; **RUSH** closes to 500-1,600 and dodges often;
   **SNIPER** keeps 4,500-8,000 and hardly moves; **FLANK** works round to its target's side (in a group each
   flanker takes the other side from the one before: a pair closes in as a pincer); **COVER** keeps behind its
-  group's leader, 3,500-6,500 off the target. `group` 1-9 (0 none): members fight their leader's target (the first
+  group's leader, 3,500-6,500 off the target; **RESERVE** (2026-12-14) hangs back 6,000-8,500 off while any AC
+  unit of its side with another tactic still stands, hand weapon quiet, a missile pair (or cannon shot) every
+  12-17 s, then fights as BALANCED. `group` 1-9 (0 none): members fight their leader's target (the first
   of the group still standing picks). Numbers in `acr_gen1_battle.c` "AC units" (`k_acu_band`), made up. Owner,
   2026-12-10: "If we can have a convincing enough AC-body enemy, it might be good enough" and "I want missions where
   I can fight several AC groups or pairs with their own strategies". Their shots are drawn as unit shots, not the
-  parts' own looks; no boost flames yet.
+  parts' own looks (energy hands drawn as energy), each with its own weapon's sound (MG, rifle, laser, heavy gun,
+  missile), from its hand / right back barrel as measured on its standing model; no boost flames yet.
 - `intro = "squad"` (needs a squad): before you get the controls, a 9.4 s intro of its own (none of the arena's
   shots, no READY swing, no READY / GO): from black onto the squad already ground boosting in formation (camera
   alongside; the mission's name), a low camera planted beside their path as they boost past (ENEMY SQUAD plate with
@@ -170,9 +180,25 @@ runner and unit behaviours as the disc missions (`RUNNER.md`). Code: `src/gen1/a
   - `kill_pay = 2000`: that many credits for every enemy you down yourself (the last hit on it was yours; your
     allies' kills pay nothing), paid on a success as the report's special addition.
   - `start_at = [x, y, z, facing]`: your start (game x, y down, z, as `ACR_PLAYER_AT`), in place of the layout's.
+  - `side_b_at = [x, y, z, facing]` (2026-12-13, versus missions, as `start_at`): the second side's start. The
+    mission is then also offered as a VERSUS mission in a big match (docs/BIG-MATCHES.md step 5b): players on side
+    B (team 1, with the mission's enemies) start in a row here and win when side A's mission fails. C35 and C36 (an Uplink Hack: side B's HUD reads STOP THE HACK, its end
+    words HACK STOPPED / HACK COMPLETED) have one.
   - `capture = [x, z, radius]` (2026-12-10, C20): the win also needs you within `radius` of (x, z) (game axes, as
     `start_at`, any height): clear the field, then reach the spot. Spec condition `player_near`.
     `intro = "drop"`: you start 2,600 above it and fall in (no drop ship is drawn: there is no model for one).
+  - `uplink = [x, z, radius, seconds]` with `win = "uplink"` (2026-12-13, Uplink Hack team missions, C36): a zone
+    (game axes as `start_at`, any height; radius 500-20,000). The hack climbs one tick per game tick while a player (a
+    team-0 fighter: co-op partners count) is inside and no enemy (a team-1 unit made and up, or an enemy AC) is;
+    `seconds` (10-1,800) of holding win. Allies (the hacker you `defend`) count for neither side. The HUD shows an
+    UPLINK bar under the compass and the zone on the radar; radio lines at the start, 25/50/75%, when it stalls and
+    at 100% (numbers 1011-1017, `ACR_GEN1_MSPEC_UPLINK_LINE`). Spec condition `uplink_done`.
+  - `needs = ["C36", ...]` (2026-12-13, up to 4): the mission is locked (greyed, SIGNAL LOST) until every one of
+    those is cleared on this save. The Uplink Hack missions locate the resource centres their raids hit (C37).
+  - `step = N` (2026-12-13, 1-999): the mission's place in its client's progression. In the ARMORED CORE [R] folder
+    each client (`requester`) offers only its next 3 jobs not cleared yet, easiest first: missions with a `step` in
+    that order, then the rest by reward (then id). Cleared jobs stay listed to fly again; `needs` teasers show too.
+    `ACR_MISSIONS_ALL=1` shows every mission. Code: `acr_gen1_missions_progress`.
   - `trigger = ["when", a, b, c, d, "do", ...]` (2026-12-10, mission builder; up to 8, each fires once, in file
     order as events `t0`..`t7` before the win event):
     - when: `"area", x0, z0, x1, z1` (you inside that box, game axes as `start_at`, any height: spec condition
@@ -183,9 +209,17 @@ runner and unit behaviours as the disc missions (`RUNNER.md`). Code: `src/gen1/a
       radio number 1000 + the trigger's index, `ACR_GEN1_CUSTOM_LINE_BASE`); `"win"`; `"fail"`.
     - Code: `acr_gen1_custom.c` (read and checked, events in `acr_gen1_custom_spec`), `acr_gen1_mspec.c`
       (`player_in_area`), `missions_own_line` in `missions.c` (the words, for `main.c`'s radio box).
+    - Keys and doors (2026-12-10): when `"key", k, 0, 0, 0` (key line k, from 1, picked up: spec flag `key<k-1>`);
+      do `"open", area, ...` (door game areas, as in the map's gimmicks.txt: unlocked with the pieces that move with
+      them, spec action `unlock` with `"pieces"`; they open when run into; line "Door unlocked.").
+  - `key = [x, y, z]` (up to 4, game axes as `start_at`): drawn as the import's option part 00, spinning, until you
+    fly within 700 of it on x/z (event `k<n>`: flag `key<n>`, line "Key picked up."). `lock = [area, ...]` (up to
+    16): those doors and the pieces moving with them are locked at load (spec action `lock`); run into one and it
+    says "Locked. Find the key." (or "This door is locked." with no keys). Our lines are numbers 1008-1010
+    (`ACR_GEN1_CUSTOM_LINE_LOCKED` ..), so a door's locked line is 16-bit now (`acr_gen1_door.radio`).
   - `break_sections = [s, ...]`: breakable map sections broken at the start (C3: map 4's crater, which the disc
     breaks after its film); `keep_sections = [s, ...]`: breakables that never break.
-  - `add_from2 = 5` with `add2 = [...]` lines: a second map to borrow from (its units are type 120 + theirs); the 14
+  - `add_from2 = 5` with `add2 = [...]` lines: a second map to borrow from (its units are type 120 + theirs); the 46
     places are shared with `add`. A 6th number on an `add` / `add2` sets its AP.
   - Units added on a Master of Arena map are made at the start (their own map's section number means nothing here).
 - Shared fixes the same day (every mission): the guns' red aim-marker triangles aren't drawn, fixed guns are drawn

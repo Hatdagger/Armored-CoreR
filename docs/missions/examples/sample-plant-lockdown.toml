@@ -1,0 +1,47 @@
+# Made with the ACR Mission Builder (docs/missions/BUILDER.md). Plays in MISSIONS > MY MISSIONS.
+# Holds no disc data: the player needs the discs of its map and units in their own import.
+
+name      = "SAMPLE PLANT LOCKDOWN"
+requester = "Player"
+map       = 2
+layout    = "none"
+reward    = 20000
+time      = "8:00"
+win       = "destroy targets"
+start_at  = [-3250, 0, -10500, 0]
+perimeter = [-6500, -12500, 6250, -1000, -32000, 32000]
+
+# unit = ["map:type", x, y, z, facing]: x and facing as the import's objects.toml writes them
+unit = ["2:1", 2074, 0, -8006, 1760]   # 50 Berserk MT, ENEMY
+unit = ["2:1", -1912, 0, -8006, 1317]   # 51 Berserk MT, ENEMY
+unit = ["0:2", 62, 0, -9235, 1270]   # 52 Glider drone MT, ENEMY
+unit = ["3:1", 1068, 0, -10465, 1034]   # 53 Transport carrier, PROTECT
+unit = ["0:1", -981, 0, -10912, 960]   # 54 Armoured car, ALLY
+unit = ["1:2", 5651, 2125, -5025, 2318]   # 55 Cruiser deck cannon, TARGET
+unit = ["2:1", 2297, 0, -3758, 1956]   # 56 Berserk MT, ON TRIG 1
+unit = ["2:1", -2397, 0, -3758, 1593]   # 57 Berserk MT, ON TRIG 1
+unit = ["0:2", -4148, -852, -9235, 1134]   # 58 Glider drone MT, ON TRIG 4
+unit = ["0:2", -4893, -521, -10353, 1035]   # 59 Glider drone MT, ON TRIG 4
+
+# allies / defend (lost = mission failed) / targets / waves (each once the field is clear)
+allies = [53, 54]
+defend = [53]
+targets = [55]
+later = [56, 57, 58, 59]
+
+# keys (fly into one to pick it up) and doors locked at the start (door areas)
+key = [5266, 2125, -5509]
+lock = [66]
+
+# triggers: ["when", a, b, c, d, "do", ...], each fires once
+trigger = ["area", -1700, -5600, 1700, -3200, "spawn", 56, 57]
+trigger = ["key", 1, 0, 0, 0, "open", 66]
+trigger = ["time", 3, 0, 0, 0, "say", "Raven, the reactor control is in the west bay. Its door is locked: the key is in the east bay."]
+trigger = ["key", 1, 0, 0, 0, "spawn", 58, 59]
+trigger = ["after", 2, 1, 0, 0, "say", "Ambush in the upper hall! Watch your back."]
+trigger = ["after", 1, 4, 0, 0, "say", "They saw you take the key. Drone MTs moving in!"]
+
+pages = [
+  "Berserk MTs hold the plant. Keep\nthe transport alive, take the\nkey from the east bay, open the\nwest bay and destroy the reactor\ncontrol cannon.",
+  "Theater of operations: \n  MOA map 2\nEnemy forces:\n  Units x8\nFriendly forces:\n  Units x2\nObjective: Destroy the targets\n  Protect: 1 unit\nTime limit: 8:00",
+]

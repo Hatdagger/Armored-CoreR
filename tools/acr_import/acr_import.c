@@ -678,7 +678,8 @@ int acr_import_refresh_notify(const char *out_dir, void (*before)(void *ctx), vo
         char head[8192] = "";
         if ((f = fopen(probe, "rb"))) { head[fread(head, 1, sizeof head - 1, f)] = 0; fclose(f); f = NULL; }
         /* (later the same day: "tubes v2", the selected launcher's raise) */
-        if (head[0] && !strstr(head, "tubes v2")) {
+        /* (2026-12-11: "lead", the missiles' aim-ahead, flight +0x14) */
+        if (head[0] && (!strstr(head, "tubes v2") || !strstr(head, "\nlead "))) {
             uint32_t parts = 0;
             snprintf(dir, sizeof dir, "%s/parts", out_dir);
             if (begin() && acr_export_moa_parts(menu, dir, &parts, err, sizeof err)) done |= 1024;

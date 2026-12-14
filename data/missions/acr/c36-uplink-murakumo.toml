@@ -1,0 +1,80 @@
+# C36 Uplink: Murakumo: Armored-CoreR's own mission (docs/missions/CUSTOM.md).
+# Owner, 2026-12-13: "A team has to protect a hacker who is looking up
+# assets and locations to unlock more missions. Success allows the team to
+# attack resource centers." The first Uplink Hack team mission: a Chrome
+# hacker plugs into the generator dome on Murakumo's base deck (AC1's
+# Destroy Base Generator map, 120); the hack runs only while you (or a
+# co-op partner) hold the ground around the dome and no enemy is inside.
+# Clearing it locates Murakumo's resource centres: C37 Raid: Murakumo
+# Refinery `needs` it.
+#
+# Map 120's main deck is at height 0 (engine x -14,000..3,000 from z
+# 14,000 to 22,000, and x -14,000..-7,000 from z 12,000); the generator
+# dome stands on it near engine x -6,000, z 18,500 (game x 6,000), about
+# 1,900 tall. Below the deck the map drops away to 26,875.
+
+id        = "C36"
+name      = "Uplink: Murakumo"
+requester = "Chrome"
+against   = "Murakumo Millennium"
+map       = 120
+reward    = 52000
+time      = "8:00"
+layout    = "none"
+start_at  = [10000, 0, 13500, 0]     # game axes: on the deck, south-west of the dome, facing north
+intro     = "drop"
+# Versus (big match "VS C36", 2026-12-13: owner picked AI attackers and
+# player attackers both): side B starts at the deck's west end facing the
+# dome, fights alongside Murakumo's units, and wins by stopping the hack
+# (the truck destroyed, every defender down, or the clock out).
+side_b_at = [13000, 0, 17500, 3072]
+
+# The uplink: the zone around the dome (game x, z, radius) and 4:00 of holding.
+uplink    = [6000, 18500, 3500, 240]
+win       = "uplink"
+
+enemy_damage = 70
+
+# 50: the hacker's truck by the dome (yours: lose it and the job fails).
+unit = ["13:2", -6000, 0, 16000, 0, 9000]
+allies = [50]
+defend = [50]
+
+# 51-53: the deck guard, there from the start (heavy MTs at the far edges).
+unit = ["120:1", -13000, 0, 20500, 3072]
+unit = ["120:1", -12500, 0, 14500, 3072]
+unit = ["120:1", 2500, 0, 16500, 1024]
+
+# 54-56: the first response, up the bridge from the tower (0:45).
+unit = ["120:2", 1000, 0, 2000, 0]
+unit = ["120:2", -1000, 0, 2500, 0]
+unit = ["120:1", 0, 0, 4000, 0]
+
+# 57-59: a Murakumo AC team straight for the dome (1:50).
+squad_card  = [0, 3, 0, 0, 0, 255, 41, 255, 0, 1, 0, 0, 1]
+squad_paint = [44, 8, 8, 24, 6, 6, 10, 10, 10, 40, 34, 20]
+squad_ap     = 60
+squad_damage = 60
+ac_unit = ["Lockbreaker", "KAGERO", 2, 2, -13000, 0, 21500, 2048, "RUSH", 1]
+ac_unit = ["Firewall", "SHIGURE", 2, 1, -12000, 0, 21500, 2048, "FLANK", 1]
+ac_unit = ["Tracer", "MURASAME", 2, 4, -12500, 0, 20000, 2048, "COVER", 1]
+
+# 60-62: the last push from both ends (3:00).
+unit = ["120:2", -13500, 0, 13000, 3072]
+unit = ["120:1", 2500, 0, 20500, 1024]
+unit = ["120:2", 0, 0, 3000, 0]
+
+later = [54, 55, 56, 57, 58, 59, 60, 61, 62]
+trigger = ["time", 45, 0, 0, 0, "spawn", 54, 55, 56]
+trigger = ["time", 45, 0, 0, 0, "say", "Murakumo security coming up the bridge!"]
+trigger = ["time", 110, 0, 0, 0, "spawn", 57, 58, 59]
+trigger = ["time", 110, 0, 0, 0, "say", "AC team inbound from the west end. They want the dome."]
+trigger = ["time", 180, 0, 0, 0, "spawn", 60, 61, 62]
+trigger = ["time", 180, 0, 0, 0, "say", "More of them, both ends! Hold on!"]
+
+pages = [
+  "Murakumo hides where its supply\nlines run. Our hacker can find\nthem through the uplink in their\nbase's generator dome.",
+  "Escort @1the hacker's truck@0 to the\ndome and @1hold the ground around\nit@0. The hack only runs while one\nof you is in the zone and no enemy\nis. Lose the truck and it's over.",
+  "Pull it off and we'll know where\ntheir refineries are. That opens\n@1raids on Murakumo's resource\ncentres@0.",
+  "Theater of operations: \n  Murakumo base deck\nEnemy forces:\n  MT x5, security AC x3\n  AC x3\nObjective: Hold the uplink\n  until the hack completes\nTime limit: 8:00",
+]

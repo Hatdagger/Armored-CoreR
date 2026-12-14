@@ -1,0 +1,72 @@
+# C35 Raider Waves (was Thirty ACs): Armored-CoreR's own mission (docs/missions/CUSTOM.md).
+# Owner, 2026-12-12: "Can we get huge matches into our game like 30
+# players" and "30 for in mission": first built as you and five allied AC
+# units against twenty-four enemy AC units at once, on the open desert of
+# map 15 (Destroy Giant Tank's, the tank's wreck left standing as cover).
+# 2026-12-13, after trying it: 16 raiders in 4 waves of 4, 3 allies.
+# 2026-12-14, still too hard: 6 raiders in two groups of 3, one attacking
+# while the other hangs back firing a missile pair now and then.
+#
+# Needs the bigger mission limits of 2026-12-12 (46 added units, 30 AC
+# units, placement numbers past 63; acr_gen1_custom.h).
+
+id        = "C35"
+name      = "Raider Waves"   # was "Thirty ACs" (30 ACs at once) until 2026-12-13
+requester = "Raven's Nest"   # a Nest job (docs/FACTIONS.md, 2026-12-12; was Murakumo Millennium)
+map       = 15
+reward    = 60000
+time      = "8:00"
+
+layout    = "MOA-15"
+wrecked   = [4, 5, 6, 7, 8, 9, 10]
+start_at  = [0, 0, 9000, 2048]
+# Versus mission (2026-12-13, big matches): the other side's players start
+# among the raiders, facing north; they win if you fail.
+side_b_at = [0, 0, -8000, 0]
+
+fence     = 14300
+fog       = [7000, 28000]   # the same desert haze as C2
+dust      = true
+music     = 39
+
+# One build for every AC unit (C2's card), each with its own hand and right
+# back weapon; ally_paint keeps your side in its own colours.
+squad_card  = [0, 3, 0, 0, 0, 255, 41, 255, 0, 1, 0, 0, 1]
+squad_paint = [40, 8, 8, 20, 4, 4, 8, 8, 8, 30, 30, 30]
+ally_paint  = [8, 20, 40, 4, 10, 20, 8, 8, 8, 30, 30, 30]
+
+# ["AC", "PILOT", hand weapon, right back weapon, x, y, z, facing, "TACTIC", group]
+# Owner, 2026-12-13: "30 ACs mission is crazy, let's do it in 4 waves of 4
+# and reduce total to 16". Owner, 2026-12-14: "Mission is still too hard
+# ... Let's reduce enemy count to 6, two groups of 3. One group engages
+# while the other 3 sit back and occasionally fire missiles off until the
+# first group is beat": six raiders, no waves. Group 2 attacks; group 3
+# (RESERVE) hangs back 6,000-8,500 off, hand guns quiet, a missile pair
+# every 12-17 seconds, and fights once group 2 is down.
+# (Way back: the 16-raider lines and waves are in git before this change.)
+# Placements 50-52: your three allies (group 1).
+# Placements 53-55: the attack group (group 2); 56-58: the reserve (group 3).
+ac_unit = ["Silver Fox", "KESTREL", 2, 2, -1500, 0, 7500, 0, "BALANCED", 1]
+ac_unit = ["Blue Heron", "WREN", 2, 1, 1500, 0, 7500, 0, "BALANCED", 1]
+ac_unit = ["Iron Gull", "TERN", 2, 1, 0, 0, 9500, 0, "COVER", 1]
+ac_unit = ["Raider A1", "GANG", 2, 2, -1500, 0, -6000, 2048, "RUSH", 2]
+ac_unit = ["Raider A2", "GANG", 2, 1, 0, 0, -6000, 2048, "BALANCED", 2]
+ac_unit = ["Raider A3", "GANG", 2, 4, 1500, 0, -6000, 2048, "FLANK", 2]
+ac_unit = ["Raider B1", "GANG", 2, 1, -3000, 0, -10500, 2048, "RESERVE", 3]
+ac_unit = ["Raider B2", "GANG", 2, 4, 0, 0, -11000, 2048, "RESERVE", 3]
+ac_unit = ["Raider B3", "GANG", 2, 2, 3000, 0, -10500, 2048, "RESERVE", 3]
+
+allies = [50, 51, 52]
+
+# Nine ACs on the field (was thirty, then eight at once): hits a little
+# softer than a normal squad still.
+squad_ap     = 60
+squad_damage = 50
+
+win       = "destroy all"
+
+pages = [
+  "A raider band has gathered in\nthe desert: six ACs, all in\nstolen machines. We've hired\nthree Ravens beside you.",
+  "Destroy @1every raider AC@0. Three\nwill attack; the other three\nhang back firing missiles until\nthe first group falls.",
+  "Theater of operations: \n  Desert\nAllies:\n  AC x3\nEnemy forces:\n  AC x6 (2 groups)\nObjective: Destroy all\nTime limit: 8:00",
+]

@@ -2,6 +2,416 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-14: C35 down to 6 raiders (attack group + RESERVE group); AC units' sounds, barrels and smooth movement
+
+**Why.** Owner, on C35 Raider Waves: "Mission is still too hard. I noticed enemies shot sounds changed. I switched my
+weapon to a pulse rifle and their shots sound the same as mine. Let's reduce enemy count to 6, two groups of 3. One
+group engages while the other 3 sit back and occasionally fire missiles off until the first group is beat"; "Also
+these ACs movement seem really jittery and look like they're glitching"; "Bullets fired aren't coming from the
+barrel of their weapon either".
+
+**Now.**
+- C35 (`data/missions/acr/c35-thirty-acs.toml`): 3 allies as before; raiders A1-A3 (group 2: RUSH, BALANCED,
+  FLANK) attack, B1-B3 (group 3) are RESERVE; the three `wave` lines are gone; briefing says AC x6 (2 groups).
+- New tactic RESERVE (`acr_gen1_battle.c` "AC units", `acu_held` / `acu_tactic_now`): while any AC unit of its
+  side with another tactic stands it keeps 6,000-8,500 off, holds its hand weapon and fires its back weapon every
+  `ACU_RESERVE_WAIT` 260 + up to 120 ticks; after that it plays BALANCED.
+- Sounds (`sfx.c unit_fire_sound`): a unit's shot used to take fighter 0's weapon in the same slot, so every unit
+  sounded like the player's gun. AC units' shots now carry their kind (`shot.weapon` = `ACR_GEN1_OWPN_*`): MG,
+  rifle, laser (energy), heavy gun (cannon), missile; enemy-AC units use their record's weapon; others a rifle
+  (laser if energy). `fx.c`: AC units' energy shots drawn as energy.
+- Barrels: `join_acu_lines` measures the hand and right back weapon's tip on the build's standing model (as
+  `net_weapon_muzzles`) into `a_hand_mz` / `a_back_mz`; `acu_muzzle` fires from there (before: the front of the
+  body, 2/3 up).
+- Jitter: `draw_acus` eased position by the wall clock's tick fraction, unrelated to when the battle stepped, so AC
+  units were drawn back and forth by up to a step each frame; facing wasn't eased and new animations started in one
+  frame. Now eased by the unit's own step clock (facing too) and a 200 ms blend into a new animation. The sim also
+  hopped on every small wall/slope trim and 4-12% a think: a wall hop now needs the step cut under half, random hops
+  2-6%.
+
+**Checked.** All 57 test programs pass; `test_gen1_mspec`: C35 parses as 9 AC units (2 RESERVE, no waves); a RESERVE
+unit beside a standing rusher fires only missiles (2-8 in 30 s) and stays over 5,000 off, then once the rusher is
+down closes in under 4,600 and fires its MG (shots tagged MG). Headless C35 logs barrels for all 9 (hand 40,128,24).
+Not owner-played.
+
+**Way back.** `git revert -m 1 <this PR's merge commit>` (C35 back to 16 raiders in waves; units' shots sound like
+fighter 0's weapon again; old muzzle, drawing and hops).
+
+## 2026-12-14: AC units' hits stun as a fighter's (no stun from WG-MGA1)
+
+**Why.** Owner: "I noticed ac bodied acs have a really heavy stun on their weapons". An AC unit's hand and back
+weapon impact went through the same percent scaling as its attack (`squad_damage`), whose floor is 1: WG-MGA1,
+impact 0 on the disc (no stun at all from a fighter carrying it), stunned on every bullet, and the MG's bursts kept
+you stunned.
+
+**Now.** `demo_units.c join_acu_lines`: the impact is the part's own, as a squad fighter's (WG-MGA1 0, WM-S40/2 and
+WM-S60/4 12, WM-MVG404 23). The attack is still x `squad_damage` %. Docs: `docs/missions/CUSTOM.md`.
+
+**Checked.** All 57 test programs pass; `test_gen1_mspec`: an AC unit's machine gun with impact 0 hits you and never
+staggers you, the same gun with impact 40 does. Headless C34 logs hand impact 0, back 12 / 23.
+
+**Way back.** `git revert -m 1 <this PR's merge commit>` (the impacts go back to the part's x `squad_damage` %,
+at least 1).
+
+## 2026-12-13: Mission progression: each client offers its next few jobs
+
+**Why.** Owner: "Sort missions so there's some progression. Only show a few at a time from each client".
+
+**Now.** In the ARMORED CORE [R] folder each client (Murakumo, Chrome, the Nest) lists its jobs easiest first and
+offers only its next 3 not cleared yet (`ACR_GEN1_MISSIONS_OPEN_PER_CLIENT`); clearing one brings the next. Order:
+the new optional `step` key, then reward, then id. Cleared jobs stay listed (after that client's open ones) to fly
+again; `needs` teasers (SIGNAL LOST) still show; missions this import can't fly are left out. The list header
+says how many jobs are held back ("+N LATER"). Other folders are unchanged. `ACR_MISSIONS_ALL=1` shows everything.
+Code: `acr_gen1_missions_progress` (src/gen1/acr_gen1_missions.c), `progress_rows` in src/platform/sdl3/missions.c.
+
+**Way back.** Revert this PR (PR 412, merge commit 7244811); or for one build, `progress_rows` returning `n` shows all.
+
+## 2026-12-13: Raven's Nest is neutral; three sides (factions)
+
+**Why.** Owner: "Actually, I think the NEST should remain neutral and cut from the factions. Instead we will just
+keep it 3 way with independent".
+
+**Now.** The ALLEGIANCE page offers Murakumo, Chrome and Independent (three full-width cards). A save sworn to
+"nest" reads as no side, so the page asks again. Nest jobs (C23, C35) stay in the list as a client's jobs outside
+the war: no war bonus (`acr_faction_pay`), no Nest line on the standings or the war board (which now says the Nest
+is neutral). Relay: `side=nest` is refused, `client=nest` still allowed, `/v1/war` no longer sends `nest_jobs`.
+New `acr_faction_pickable`. Docs: docs/FACTIONS.md.
+
+**Way back.** Revert this PR (PR 406, merge commit fe02709). Saves written in between hold no "nest" side, so nothing in
+them needs fixing; relay results stored in between have no `nest` side either.
+## 2026-12-13: Uplink Hack versus: players attack the uplink (VS C36)
+
+**Why.** Owner picked "Both from the start" for who attacks the uplink: the AI waves and other players.
+
+**Now.** C36 has `side_b_at` (the deck's west end), so a big match offers VS C36 (2-8 players, built on PR 409's
+versus missions): side B fights beside Murakumo's units and wins when the hack is stopped (truck destroyed, every
+defender down, or the clock out). Side B's HUD reads the bar the other way (STOP THE HACK in red while it climbs,
+STALLED when it doesn't) and its end words are HACK STOPPED / HACK COMPLETED. Solo and co-op C36 are unchanged.
+
+**Way back.** Revert this PR; or drop the `side_b_at` line from `c36-uplink-murakumo.toml` to stop offering VS C36.
+
+## 2026-12-13: C35 cut to 16 raiders in 4 waves of 4 (Raider Waves)
+
+**Why.** Owner: "30 ACs mission is crazy, let's do it in 4 waves of 4 and reduce total to 16".
+
+**Now.** C35 is "Raider Waves": 16 raider ACs, 4 at the start and three `wave` lines of 4 (each comes in once the
+one before is down, from alternating sides); your allies cut from 5 to 3, so your side is 4 too. At most 8 ACs at
+once (was 30). `squad_ap` 60 / `squad_damage` 50 (was 40 / 35). Briefing pages say so. The 30-AC limit itself
+stays (tested with a made-up file in `test_gen1_mspec`).
+
+**Way back.** Revert the PR: `data/missions/acr/c35-thirty-acs.toml` and the C35 checks in `tests/test_gen1_mspec.c`.
+
+## 2026-12-13: Versus missions in big matches (big matches, step 5b)
+
+**Why.** Owner: "Or versus missions with squads of up to 3 or 4" "Per side". The Uplink Hack players-vs-players
+version builds on it.
+
+**Now.**
+- Mission key `side_b_at = [x, y, z, facing]`: the second side's start. Such a mission is also offered in
+  NETWORK > HOST > BIG MATCH > MODE as `VS <id>`, 2-8 players. `--party-versus` on the command line.
+- Seat k on side k % 2; side A flies the mission from `start_at`, side B starts at `side_b_at` with the mission's
+  enemies and wins when side A fails. End words per side (co-op big-match missions get theirs too).
+- `net_party` version 4 (versus flag in SEAT): older copies can't join newer hosts.
+- C35 Thirty ACs gets `side_b_at = [0, 0, -8000, 0]`.
+
+**Way back.** Revert the PR. Only C35 out of the VS list: delete its `side_b_at` line. docs/BIG-MATCHES.md step 5b.
+
+## 2026-12-13: Uplink Hack team missions (C36) and the first resource-centre raid (C37)
+
+**Why.** Owner: "A team has to protect a hacker who is looking up assets and locations to unlock more missions.
+Success allows the team to attack resource centers." Plan doc: https://claude.ai/artifact/Drnqt4wZ8MyTDbNKZKtDbE.
+
+**Now.**
+- Mission files take `uplink = [x, z, radius, seconds]` and `win = "uplink"`: the hack climbs only while a player
+  (any team-0 fighter, so co-op partners too) is in the zone and no enemy is; allied units (the hacker) count for
+  nobody. Radio lines at the start, 25 / 50 / 75%, when it stalls (contested / unguarded, again after 15 s of
+  quiet) and at 100%. Spec condition `uplink_done`; runner state `run.uplink_*` (`acr_gen1_mspec.c` `uplink_tick`).
+- HUD: an UPLINK bar under the compass (green hacking, amber CONTESTED, grey HOLD THE ZONE) and the zone's circle on
+  the radar (an arc on the rim when it is out of range), `battle_hud.c`.
+- Mission files take `needs = ["C36", ...]` (up to 4): the mission shows greyed with SIGNAL LOST until those are
+  cleared on this save (`acr_gen1_mission_locked`); its briefing says which mission locates it.
+- C36 Uplink: Murakumo (map 120, AC1's generator deck; Chrome job against Murakumo): guard the hacker's truck at
+  the dome, 4:00 of holding, timed attacks at 0:45 / 1:50 (an AC team) / 3:00. C37 Raid: Murakumo Refinery (map
+  109, AC1's fuel depot hall): destroy three fuel tanks; needs C36. Both need the AC1 disc imported.
+
+**Way back.** Revert this PR. To keep the keys but drop the missions, delete
+`data/missions/acr/c36-uplink-murakumo.toml` and `c37-raid-murakumo-refinery.toml` (and set the count in
+`tests/test_gen1_mspec.c` back to 32). Saves are unchanged (the lock reads the cleared marks already kept).
+
+## 2026-12-13: Team intro for matches bigger than 1v1
+
+**Why.** Owner: "If matches are larger than 1v1 we should change how intros are done for each team".
+
+**Now.**
+- With more than two ACs the pre-fight intro shows teams: the card reads TEAM 1 VS TEAM 2 (or `12 ACS  4 TEAMS` /
+  `FREE-FOR-ALL`), the close-ups frame the facing team and then your own team, and the plates list each team's
+  pilots. docs/FIGHT-INTRO.md "Team intro".
+- Online big matches (versus) now have the intro at all: the host's FIGHT INTRO goes to every PC in SEAT
+  (net_party version 3: older copies can't join newer hosts).
+- Big matches start each team together in a line across the ring instead of spread over its share of it.
+
+**Way back.** Revert the PR. Only the spawn: the old `big_spawn` body (slot = team * per-team + member, spread
+evenly round the ring). Only the online intro: drop `rules.intro_ms` in main.c's party start.
+
+## 2026-12-13: No yellow opponent name at the top of the fight screen
+
+**Why.** Owner: "We don't need the yellow text on screen with the enemy AC name or pilot name honestly", "It can
+be removed altogether. It gets funky in missions".
+
+**Now.** `main.c` no longer draws the yellow line at the top of fights (Arena / Rogue Arena: the opponent's AC
+name; AC TEST: "OPPONENT: AI <preset>" and "AI VS AI"; Gen 2 test: the opponent pilot). The pre-fight intro card,
+the mission squad intro's names and the green teammate names over allies are unchanged.
+
+**Way back.** Revert this PR (it restores the `who` block before the mission radio in the fight HUD).
+
+## 2026-12-12: Factions, stage 3: the war board, pay and Independents' rules
+
+**Why.** Owner: players' results "will have an online standing that will show the current economy between the
+... factions", "Independent will usually be pushed to support the losing factions", war affects pay, monthly
+seasons from the new year, Independents get bigger rewards but higher repair and ammo costs. docs/FACTIONS.md.
+
+**Now.**
+- Relay: `GET /v1/war` (season, both corps' points, share and pay bonus, Nest jobs, last season's winner).
+  Results carry `client` and `against` (new columns, added on first use). Monthly seasons from 2027-01; until
+  then a PRESEASON trial counting from 2026-12-01.
+- Game: `acr_faction_war_parse`, `acr_faction_pay`, `acr_faction_cost`, `acr_faction_war_aid`,
+  `acr_faction_list_order_war` (`acr_gen1_faction.c`, tested in `test_gen1_missions`). MISSIONS fetches the board
+  when it opens (at most every 5 minutes). Rewards in the list, the briefing and the report include the losing
+  corp's bonus (Nest jobs the bigger bonus); Independents get +25% pay and +50% repair and ammo bills.
+  Independents' lists put the losing corp's jobs first, marked WAR AID.
+- MISSIONS folders: X opens the WAR BOARD.
+- The list's requester column shows a side's short name (MURAKUMO, CHROME, NEST): the full name ran into the
+  reward.
+
+**Way back.** `git revert 2d8a124` (PR #402). Offline the game already plays without the board (no bonuses); the relay's new
+columns are harmless. Only the numbers: `ACR_FACTION_INDEPENDENT_PAY` / `_COST` in `acr_gen1_faction.h`, the
+points and bonus rules in `warBoard` (relay/worker.js).
+
+## 2026-12-12: Factions, stage 2: mission results online and a STANDINGS page
+
+**Why.** Owner: "I would also like the missions to have an online ranking of who's succeeding and who's not doing
+so great". docs/FACTIONS.md.
+
+**Now.**
+- Relay: new table `results`, `POST /v1/results` and `GET /v1/results/<mission>`, with checks and daily limits.
+  It deploys with main (relay-deploy.yml); the table is made on first use.
+- Game: a result is queued after every mission shipped with the game when the pilot has a side
+  (`src/platform/sdl3/results.c`, `results-queue.txt` in the pref folder), sent in the background, retried when
+  offline. `missions_set_time` gives it the time taken. The save's player id is made on the first result if the
+  save had none (as a first build upload does).
+- MISSIONS: X on a mission opens STANDINGS (clear rate, by side, 10 fastest clears). The list's hint shows
+  X: STANDINGS in place of TRIANGLE: READ ANY (Triangle still reads any briefing).
+
+**Way back.** `git revert ddddd17` (PR #401). The relay keeps the `results` table (harmless; `DROP TABLE results` in the D1 console
+removes it). Delete `results-queue.txt` from the pref folder to drop unsent results.
+
+## 2026-12-12: Factions, stage 1: pick a side, missions sorted by side
+
+**Why.** Owner: "When the game starts, I want players to pick a faction or an allegiance ... Murakumo, Chrome, or
+the Nest, or they could be independent. And I would like for the game to sort missions". Plan and decisions:
+docs/FACTIONS.md.
+
+**Now.**
+- New ALLEGIANCE page over the main menu the first time it opens on a save with no side (`allegiance.c`, hooked
+  in `main.c` next to the NEW MAIL notice). The pick is saved as `allegiance = "..."` in the save's `[missions]`
+  section.
+- MISSIONS lists: a side colour tag before each requester, your side's jobs first, LEFT / RIGHT shows one client's
+  jobs, the side line under MISSION REPORT (it replaces the Master of Arena note outside the MASTER OF ARENA
+  folder). The page count moved next to the MISSION heading.
+- Mission files: new optional key `against`. C23 Dune Gang and C35 Thirty ACs: requester Murakumo Millennium ->
+  Raven's Nest.
+- New `src/gen1/acr_gen1_faction.{h,c}` (also in the Xbox Makefile); tests in `test_gen1_missions`.
+- Test aids `ACR_ALLEGIANCE=<side>|ask`.
+
+**Way back.** `git revert 7e52172` (PR #400). Saves keep an `allegiance` line that older builds ignore. To undo only the two Nest
+jobs, set their `requester` back to "Murakumo Millennium".
+
+## 2026-12-12: Co-op missions in big matches (big matches, step 5)
+
+**Why.** Owner: "I want to add coop or 2v2 missions" ... "squads of up to 3 or 4".
+
+**Now.**
+- NETWORK > HOST > BIG MATCH has a MODE row: VERSUS or one of our own missions; PLAYERS 2-4 for a mission.
+  `--party-mission ID` does the same from the command line.
+- A big match with a mission: every player on team 0 at the mission's start, the mission's squad, units and
+  script as in a solo sortie, run by the host-run match. Flown once, nothing booked to the save.
+- `net_party` packets are version 2 (the mission id in SEAT).
+- docs/BIG-MATCHES.md: "Co-op missions in a big match (step 5)".
+
+**Way back.** Revert this PR. Versus big matches and every offline mission are as before (the sortie-end code
+only skips big matches).
+
+## 2026-12-12: Big matches online: the 16-PC link and the match in the game (big matches, step 3b)
+
+**Why.** Owner: "16 for real players" online. Step 3 built the host-run engine; this puts it in the game.
+
+**Now.**
+- New `src/platform/sdl3/net_party.{h,c}`: a UDP link for one host and up to 15 guests (port 7779): lobby,
+  roster, refusals (other data / build, full, started), start, then the host-run packets.
+- MULTIPLAYER > NETWORK: HOST gets a BIG MATCH part (ACS, TEAMS, STAGE, HOST A BIG MATCH), JOIN gets JOIN A BIG
+  MATCH AT THIS ADDRESS (`net_menu.c`). `--party-host [port]` / `--party-join ADDR` (with `--party-acs N`,
+  `--teams T`, `--stage N`) do the same from the command line. The BIG MATCH lobby lists the pilots; A starts it. Seat k flies fighter k, the AI fills the rest; quiet or departed guests are
+  flown by the AI. Its own HUD lines (team that took the round, players left, desync / host lost).
+- Arrays that held 2 per player now hold 16 where a big match reaches them: `g_options`, `g_net_paint(_on)`,
+  the chase camera's per-view state, and `g_plus_ai` (was `[2]` and read past its end in `--big` fights).
+- docs/BIG-MATCHES.md: "The big match link (step 3b)".
+
+**Way back.** Revert this PR. 1v1 netplay (`net_link`, rollback) is untouched apart from the arrays above
+growing; nothing starts a big match without the new command-line options.
+
+## 2026-12-12: Host-run netplay for up to 16 players, engine part (big matches, step 3)
+
+**Why.** Owner: "16 for real players" online ("4-5mbps upload is easy, let's do it"). Rollback and lockstep don't
+hold up past a few players (docs/BIG-MATCHES.md).
+
+**Now.**
+- New `src/net/acr_hostrun.{h,c}` (in `acr_net`): the host runs the match and sends the pads it used; guests run
+  the same match and guess ahead to show their own controls at once; players who leave are flown by the AI.
+  No sockets yet: the NETWORK screen and the link come in the next PR.
+- New `acr_gen1_match_rules.human_mask`: the fighters flown by players' controls (0 = the old rule, so every
+  existing mode plays as before).
+- New test `tests/test_hostrun.c` (about a minute): 2-16 machines over simulated links, all end in step.
+
+**Way back.** Revert this PR. Nothing in the game uses the new mode yet.
+
+## 2026-12-12: The fight engine holds 16 ACs on up to 16 teams (big matches, step 2)
+
+**Why.** Owner: "Increase player count to 16 for real players". The engine first; the online mode for 16 players
+comes next (docs/BIG-MATCHES.md).
+
+**Now.**
+- `ACR_GEN1_MAX_FIGHTERS` 4 -> 16, new `ACR_GEN1_MAX_TEAMS` 16: a fighter's team is `team % 16` (was `& 1`).
+- New `acr_gen1_battle_winner` (any number of teams: last team standing, time up the most AP) and
+  `acr_gen1_battle_teams`; `acr_gen1_battle_result` now reads through it (same answers with two teams; the tests
+  check both).
+- A blast's `fmask` is 16 bits; `acr_gen1_match_rules.ai_mask` is 16 bits.
+- Lockstep stays a 2-4 machine mode (`ACR_LS_PLAYERS` 4, was `ACR_GEN1_MAX_FIGHTERS`). Replays take up to 16 tracks.
+- `main.c`: the per-fighter tables that started at `{ -1, -1, -1, -1 }` are set by `fighters_arrays_init`; the
+  computer ACs' builds are `parts_ai[14]`; the Rogue / Arena fight tables (4 ACs) are read for 4 only.
+- Test aid `--big N [--teams T]`: N ACs of your build on T teams in a ring, the rest AI (docs/BIG-MATCHES.md).
+
+**Way back.** Revert this PR. Nothing a player has saved changes; replays and online matches with 2-4 ACs play as
+before.
+
+## 2026-12-12: Missions take 30 AC units; C35 Thirty ACs (big battles, step 1)
+
+**Why.** Owner: "Can we get huge matches into our game like 30 players", then "Increase player count to 16 for
+real players and 30 for in mission". Step 1 of the plan: big battles in missions, no network change.
+
+**Now.**
+- Placement sets (`allies`, `defend`, `later`, `wave`, `remove`, `wrecked`, the spec's `leave_out` / `allies` /
+  `later`) are 128 bits (`acr_gen1_pset` in `acr_gen1_mspec.h`) instead of one `uint64_t` (placements 0-63).
+- `ACR_GEN1_CUSTOM_ADDS` 14 -> 46 (added units are placements 50-95), `ACR_GEN1_CUSTOM_ACUS` (`ac_unit` lines)
+  10 -> 30, `ACR_GEN1_MAX_UNITS` 64 -> 96, `ACR_GEN1_MAX_SHOTS` 128 -> 384, `ACR_GEN1_MAX_BLASTS` 16 -> 48, a blast's
+  `umask` two words, `BATTLE_HUD_MAX_OTHERS` 72 -> 112, a ship's `rider[]` 96. The mission script buffer
+  (`acr_gen1_custom.c`) 4 KB -> 16 KB. A compile-time check keeps fighters + units under 128 (targets are `int8_t`).
+- New mission key `ally_paint = [12]`: the paint of the `ac_unit` lines named in `allies`.
+- New mission C35 Thirty ACs (`data/missions/acr/c35-thirty-acs.toml`): you and 5 allied AC units against 24 raider
+  AC units in four groups of six, on map 15's desert. Flown with no screen: all 29 join, the raiders come in and
+  fight, the clock runs at about real time in software GL at 640x480.
+- The mission builder takes up to 46 units (its limit is `ACR_GEN1_CUSTOM_ADDS`).
+
+**Way back.** Revert this PR. Mission files written for it (more than 14 added units, placements past 63,
+`ally_paint`) are refused or lose those lines on the old build; every older mission file reads the same.
+
+## 2026-12-11: Missiles lead their target; the vertical missile comes back down (rules 44)
+
+**Why.** Owner: "WM-L201 keeps crashing into the ground", "missiles with multi lock that shoot forward still have a
+tendency to hit the ground", "WM-SS24 vertical missiles when close don't come back down ... they just fly across",
+"our missile defense is too strong and shoots down too many missiles".
+
+**Checked against the disc** (MoA VS engine, FDAT 209):
+- Homing aims ahead (`0x80088F60` -> `0x800155DC`): the target's middle moved on by its last step times the steps
+  the missile needs to get there at top speed, worked out flight +0x14 times over (kind 0: 1, kind 1: 2, kinds 2-5,
+  11, 12: 3, kind 9: 0). Ours aimed at where the target was, so missiles chased a moving AC and swung past it into
+  the floor.
+- The vertical missile before ignition (`0x80089168` -> `0x8008951C`, mover `0x80088BF8` with thrust 0): its heading
+  turns toward the target (yaw and pitch) at the flight's rate, while it keeps flying the way it was launched (up).
+  Rules 29 held its pitch straight up, so at ignition it still pointed at the sky, climbed on to ~5,000 above the
+  floor and turned over so wide that it left its cone (gave up) and flew across the arena.
+- Launch (`0x800815A4`, `0x800816F0`): the missile takes the AC's sideways motion but only a quarter of its rise or
+  fall (ours took all of it: a falling AC threw its missiles at the floor).
+- Unlit and burnt-out missiles (`0x8008922C`): fall 8 faster a tick (ours 4 before ignition), capped at the top speed.
+- The interceptor (`0x800829E4`, and the arena engine's `0x80084694`): already matches line for line (chance core
+  +0x34 / 128 a tick, range 5,000, cone core +0x35 x 4, 1 in 32 shots destroys the missile). Not changed.
+
+**Now.**
+- `acr_gen1_battle.c`: `missile_aim` (the lead), `coast_tick`; `missile_tick` kind 4 turns its heading only;
+  `launch_from_tube` / `launch_missile` take `me->vy / 4`.
+- `acr_gen1_flight.lead` (new); `acr-import` writes `lead` / `split_lead` (flight +0x14); imports without it get
+  the part files again on the next start (probe: WM-PS-2's file). Imports from before this read lead 0 (as before).
+- `fx.c`: the vertical missile is drawn along its way (up) until ignition, not along its turning heading.
+- `ACR_REPLAY_RULES` 44: online play needs both sides on this build; older replays and ghosts don't play; the
+  Ranker starts its results afresh.
+
+**Seen** (headless `--rank-pairs`, 5 missile builds against a rifle build, best of 5, Green Silo / Lunar Base,
+counted with test code not in this change), before -> after:
+
+| | hit | ended on the stage without coming within 600 of the target |
+|---|---|---|
+| small missiles (kind 0: S60/4, S60/6, MVG802) | 18 % / 14 % -> 25 % / 26 % | 41 % / 42 % -> 31 % / 28 % |
+| kind 1 | 20 % / 20 % -> 43 % / 42 % | 12 % / 9 % -> 2 % / 12 % |
+| WM-L201 (kind 2) | 25 % / 19 % -> 44 % / 38 % | 14 % / 11 % -> 3 % / 9 % |
+| WM-SMSS24 (kind 4) | 0 % / 0 % -> 3 % / 6 % | 90 % / 88 % -> 0 % / 0 % |
+
+WM-SMSS24 now passes a median ~260 from the target's middle and lands beside it (vertical missiles are slow to
+bend: thrust 60 a tick against a top speed of 300). Missiles shot down: 6-19 % of each kind, before and after.
+
+**Tests.** ctest 56/56. `test_gen1_battle`: the vertical missile rises as launched with its nose turning down, then
+hits a target 3,000 away. `test_gen1_pilot`: the fight fingerprints are new (missiles fly differently; pilots still
+equal sliders). `test_gen1_trainer`: the flyer's strafe comes back 60 of 80 (was 68). `test_replay`: rules 44, the
+fixed fight's hash unchanged.
+
+**Way back.** `git revert cf4c89b` (PR #395; rules back to 43). One part alone: the lead: `missile_aim` back to
+`dir_of` at the target's middle (or set `lead = 0`); the vertical missile: put back the rules 29 block (yaw only,
+speed turned with the heading); the launch: `me->vy` in full; the fall: `ACR_GEN1_GRAVITY` before ignition.
+
+## 2026-12-11: Mission builder view: 3D, turning, levels, height shading
+
+**Why.** Owner: "map builder is hard to navigate and see the depth".
+
+**Now.** `tools/mission_builder/main.c`: a view bar over the map (readable at 640x480): TOP / 3D (V; 3D is a tilted
+perspective view, clicks still land on the floor under the mouse), turn by an eighth (< > or Z / X; middle drag
+turns and tilts, R / F tilt), RESET (Home), LEVEL - + (the cut, shown as a number; was only the `,` `.` keys) and
+SHADE (floors darker the lower they are). The cut now also works in 3D: faces wholly above it are left out of a copy
+of the map's meshes (`draw_stage_cut`, rebuilt when the map, cut or shading changes); markers' facing arrows follow
+the view's turn; right drag and WASD pan along the turned view. Script commands `3d`, `yaw`, `tilt`, `shade`.
+
+**Checked.** Headless at 640x480 on the sample: top view, 3D turned 30 degrees and tilted 45, and 3D cut at -350
+(the start hall gone, the bays and tunnels under it shown); a 3D readout under a marker gave its spot within 250.
+
+**Way back.** `git revert <this PR's merge commit>`: the plan-only view comes back; mission files don't change.
+
+## 2026-12-10: Mission keys and locked doors (game and mission builder)
+
+**Why.** Owner: "Player spawns set and keys / door triggers or wave triggers etc", then "Let's focus on the mission
+builder, making sure it works right and is fully featured for the community to start using".
+
+**Now.**
+- Mission files: `key = [x, y, z]` (up to 4: drawn floating and spinning, picked up by flying into it), `lock = [door
+  areas]` (locked at the start, "Locked. Find the key."), trigger WHEN `"key", n` and DO `"open", areas`.
+- Game: `acr_gen1_door_lock` (a door and its partner pieces get a locked line, 0 unlocks), spec actions `lock` and
+  `unlock` with `"pieces"`, `acr_gen1_mspec_flag`; `acr_gen1_door.radio` widened to 16 bits for our line numbers
+  (1008-1010); `missions_own_keys` + `draw_keys` in `main.c`.
+- Builder: DOOR tool (key 6): click a door to lock / unlock it, click the ground for a key; a key placed while a
+  door is locked adds "WHEN KEY PICKED UP, THEN OPEN DOORS". Doors the disc locks are marked DISC LOCK.
+- Tests: `test_gen1_gimmick` (own lock, partners, unlock then it opens), `test_gen1_missions` (key / lock / open lines).
+- Sample mission (owner: "Can you give me a sample map using the builder so I have a template for reference?"):
+  `docs/missions/examples/sample-plant-lockdown.toml` + README (how each part was made), packed as
+  `mission-examples/` next to the builder (build.yml Collect, CMake post-build) and copied into MY MISSIONS once
+  (`copy_examples`, names kept in `builder-examples.txt`).
+- Builder fixes found making it: on maps with a roof over the start (map 2's halls) clicks landed on the roof,
+  1,250 over the floor; the view now starts cut under the roof over your start and clicks start at the cut. The cut
+  can go below 0 (levels under the ground). Doors list only pieces that move (map 2's still "message" pieces were
+  shown as doors). Script command `look X Z`.
+
+**Checked.** ctest 55/55. Headless builder on map 2: locked door 88, dropped a key (trigger added), saved, NEW,
+OPEN, saved: the same file. Headless game: the key showed floating ahead of the start; with it at the start the radio
+said "Key picked up." then "Door unlocked.". The sample: 10 units all on a floor, walking into the locked west bay
+door said "Locked. Find the key.", starting at the key: "Key picked up.", "Door unlocked.", the drones' line.
+
+**Way back.** `git revert <this PR's merge commit>`. Files with `key` / `lock` lines still load (unknown keys are
+skipped); their `"key"` / `"open"` triggers then fail to load, so remove those lines.
 ## 2026-12-10: [Gen2] Feel pass, part 1: AC2 arena damage and heat rates, energy weapons, reloads
 
 **Why.** Roadmap step 5 (feel pass): compare the Gen 2 AI opponents with Armored Core 2's code and fix what

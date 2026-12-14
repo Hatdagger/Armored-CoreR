@@ -99,6 +99,26 @@ static void test_locked_pair(void) {
     EXPECT(g.door[1].offset[0] == 500 && g.door[2].offset[0] == -500);
 }
 
+/* Our mission files' locks (2026-12-10): a door and the piece moving with
+ * it get our line (1000+, past a byte); 0 unlocks both; it then opens when
+ * run into. */
+static void test_own_lock(void) {
+    acr_gen1_gimmicks g;
+    acr_gen1_gimmicks_parse(k_doors, &g);
+    const int32_t at[3] = { 2500, 0, -15000 }, far[3] = { 0, 0, 0 };
+    acr_gen1_gimmick_events ev;
+    int32_t move[ACR_GEN1_MAX_DOORS][3];
+    EXPECT(acr_gen1_door_lock(&g, 153, 0) == 2 && g.door[1].radio == 0 && g.door[2].radio == 0);
+    EXPECT(acr_gen1_door_lock(&g, 153, 1008) == 2 && g.door[1].radio == 1008 && g.door[2].radio == 1008);
+    acr_gen1_gimmicks_tick(&g, at, 100, 212, move, &ev);
+    EXPECT(ev.radio == 1008 && g.door[1].state == 0);
+    run(&g, far, 2, NULL);
+    EXPECT(acr_gen1_door_lock(&g, 153, 0) == 2);
+    acr_gen1_gimmicks_tick(&g, at, 100, 212, move, &ev);
+    EXPECT(ev.radio == 0 && g.door[1].state == 1);   /* opening */
+    EXPECT(acr_gen1_door_lock(&g, 999, 5) == 0);
+}
+
 /* Map 1's hatch (area 57): doesn't open on its own; the blade opens it,
  * standing on it or beside it. */
 static void test_blade_hatch(void) {
@@ -272,6 +292,7 @@ int main(void) {
     test_auto_door();
     test_coop_door();
     test_locked_pair();
+    test_own_lock();
     test_blade_hatch();
     test_generator();
     test_stage_move();

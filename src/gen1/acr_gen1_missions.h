@@ -50,6 +50,7 @@ struct acr_gen1_fighter;
 #define ACR_GEN1_MISSION_PAGES  8
 #define ACR_GEN1_MISSION_TEXT   400   /* bytes per page (the disc's longest is under 200) */
 #define ACR_GEN1_MISSION_ID     12
+#define ACR_GEN1_MISSION_NEEDS  4     /* a mission file's `needs`: missions cleared first */
 #define ACR_GEN1_MISSION_PERIMS 5     /* a mission file's `perimeter` boxes (3 out-of-area boxes each) */
 #define ACR_GEN1_MISSION_SQUAD  3     /* enemy ACs of a mission file's squad (fighters 1..3) */
 
@@ -57,6 +58,8 @@ typedef struct acr_gen1_mission_info {
     char     id[ACR_GEN1_MISSION_ID];   /* "MOA-00".."MOA-19", "PP-00".."PP-16", or Armored-CoreR's own ("P4") */
     char     name[40];
     char     sender[40], requester[40]; /* "" = none on the briefing */
+    char     against[40];               /* our mission files' `against`: whose interests the job hurts ("" = the
+                                         * client's rival; acr_gen1_faction.h) */
     int32_t  reward;
     int16_t  map;                       /* mission map 0-19 (MoA), 50-66 (Project Phantasma) */
     uint8_t  own;                       /* Armored-CoreR's own mission (not from the disc) */
@@ -87,10 +90,18 @@ typedef struct acr_gen1_mission_info {
     uint8_t  squad_intro;                     /* the squad intro before control (mission_intro.h) */
     uint8_t  drop_intro;                      /* our mission files' `intro = "drop"`: dropped in from the sky (mission_intro.h) */
     int32_t  kill_pay;                        /* our mission files: credits per enemy you down (the report's special addition) */
+    /* Our mission files' `needs` (acr_gen1_custom.h): missions that must be
+     * cleared on this save before this one opens (acr_gen1_mission_locked). */
+    uint8_t  needs;
+    char     need[ACR_GEN1_MISSION_NEEDS][ACR_GEN1_MISSION_ID];
+    int16_t  step;                            /* our mission files' `step`: place in its client's progression, 0 = by reward */
+    uint8_t  uplink;                          /* our mission files' `uplink`: an Uplink Hack mission */
     uint8_t  perims;                          /* our mission files' `perimeter` lines (acr_gen1_custom.h) */
     int32_t  perim[ACR_GEN1_MISSION_PERIMS][6];
     uint8_t  start_on;                        /* our mission files' `start_at`: the player starts at start_at (game x, y down, z, facing) */
     int32_t  start_at[4];
+    uint8_t  side_b_on;                       /* `side_b_at`: a versus mission's team 1 player start (as start_at) */
+    int32_t  side_b_at[4];
     uint8_t  squad_ap_pct, squad_damage_pct;   /* their AP and weapons' attack, percent of the build's (100 = as built) */
     uint8_t  squad_colours[4][3];
     uint8_t  squad_ai[ACR_GEN1_MISSION_SQUAD];
@@ -199,12 +210,30 @@ typedef struct acr_gen1_mission_record {
     uint8_t  flags[ACR_GEN1_MISSION_RECORD_MAX];   /* ACR_GEN1_MISSION_*_BIT */
     acr_gen1_moa_story moa;                         /* Master of Arena's chapter, points, mail, end */
     uint8_t  before_story;                          /* read from a save with no story in it (not saved): acr_gen1_moa_adopt */
+    uint8_t  allegiance;                            /* the side the pilot swore to (ACR_FACTION_*; 0 = not picked yet) */
 } acr_gen1_mission_record;
 
 /* A sortie of mission `id` ended. */
 void acr_gen1_mission_book(acr_gen1_mission_record *rec, const char *id, int success);
 /* The mission's flags (0 = never played). */
 unsigned acr_gen1_mission_flags(const acr_gen1_mission_record *rec, const char *id);
+/* Our mission files' `needs`: 1 while a mission it needs isn't cleared on
+ * this record (the list shows it as SIGNAL LOST); `first` gets the first
+ * such id (may be NULL). */
+int acr_gen1_mission_locked(const acr_gen1_mission_record *rec, const acr_gen1_mission_info *m, const char **first);
+
+/* Progression (owner, 2026-12-13: "Sort missions so there's some
+ * progression. Only show a few at a time from each client"). `rows` are
+ * indices into `l` (one folder's missions); each client's (by requester)
+ * are put in order of `step`, then reward, then id, and only the first
+ * `open_max` it hasn't cleared on this save are kept. Cleared ones stay
+ * (to fly again), after that client's open ones; locked ones (`needs`)
+ * stay as SIGNAL LOST teasers and take no open place; open ones this
+ * import can't fly (its disc's maps missing) are left out. Clients keep the
+ * order they first appear in. Returns the new count. */
+#define ACR_GEN1_MISSIONS_OPEN_PER_CLIENT 3
+int acr_gen1_missions_progress(const acr_gen1_mission_list *l, const acr_gen1_mission_record *rec,
+                               int *rows, int n, int open_max);
 
 /* ---- Master of Arena's story (acr_gen1_moa_flow.h) ---- */
 /* The chapter windows from the MoA rows of the list ("MOA-NN"). */

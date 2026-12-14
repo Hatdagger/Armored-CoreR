@@ -33,6 +33,8 @@ int missions_key(int scancode);
 /* The flown mission file's own radio line k (its k-th trigger's "say"
  * text), NULL if none (mission builder triggers). */
 const char *missions_own_line(int k);
+/* The flown mission file's `key` spots (game axes); the count. */
+int missions_own_keys(int32_t pos[][3], int max);
 
 /* The sortie to start: the player's AC and the opponent (mission P4: the
  * Nest examiner), the mission map, and the time limit in ms (0 none). */
@@ -91,6 +93,8 @@ void missions_set_kills(int kills);
 int missions_drop_intro(void);
 /* The mission file's own start (`start_at`): 1 and the spot, or 0. */
 int missions_start_at(int32_t at[4]);
+/* A versus mission's second side start (`side_b_at`): 1 and the spot, or 0. */
+int missions_side_b_at(int32_t at[4]);
 /* The mission file's `perimeter` lines (2026-12-10) put into the stage's
  * out-of-area boxes, in place of its own (stage.toml): for each, the rule's
  * whole-level box limited to its heights, the box itself (warning past it)
@@ -119,6 +123,10 @@ int missions_take_save(void);
 
 /* The record of missions played, as the save file keeps it. */
 acr_gen1_mission_record *missions_record(void);
+/* The record was changed from outside (the allegiance pick): main.c saves it (missions_take_save). */
+void missions_record_changed(void);
+/* How long the mission being booked took, in ms (0 unknown): before missions_fight_over, for its online result. */
+void missions_set_time(int ms);
 void missions_swap_record(void);
 /* Multiplayer step 4: the partner's open mission offer pinned at the top
  * of the folders and the list ("" or NULL: none). Up from the first row

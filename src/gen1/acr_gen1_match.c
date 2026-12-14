@@ -77,7 +77,7 @@ void acr_gen1_match_step(acr_gen1_match *m, const acr_gen1_battle *start, const 
     if (m->live_ms < 0 && m->live_ms >= -r->intro_ms + ACR_GEN1_INTRO_SKIP_MS) {
         /* The intro: any player's skip jumps everyone to READY (the same
          * step on both PCs, as it comes from the shared controls). */
-        for (int k = 0; k < n && k < 2; ++k)
+        for (int k = 0; k < n && (k < 2 || (r->human_mask >> k & 1)); ++k)
             if (!(r->ai_mask >> k & 1) && acr_gen1_intro_skip(&in[k], &act[k])) { m->live_ms = 0; break; }
     }
     if (m->live_ms < ACR_GEN1_READY_MS) {
@@ -114,7 +114,7 @@ void acr_gen1_match_step(acr_gen1_match *m, const acr_gen1_battle *start, const 
     const int32_t half = r->ai_half ? r->ai_half : r->arena_half;
     for (int k = 0; k < n; ++k) {
         if (r->ai_mask >> k & 1) acr_gen1_ai_step(&m->ai[k], &m->b, k, half, &use_in[k], &use_act[k]);
-        else if (k < 2 || !r->ai_mask) { use_in[k] = in[k]; use_act[k] = act[k]; }
+        else if (r->human_mask ? (r->human_mask >> k & 1) : (k < 2 || !r->ai_mask)) { use_in[k] = in[k]; use_act[k] = act[k]; }
     }
     memcpy(m->shown_in, use_in, sizeof m->shown_in);
     acr_gen1_battle_step(&m->b, use_in, use_act);

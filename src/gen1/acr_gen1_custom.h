@@ -24,7 +24,7 @@
 #include "acr_gen1_mspec.h"
 
 #define ACR_GEN1_CUSTOM_TARGETS 60
-#define ACR_GEN1_CUSTOM_ADDS    14   /* placements 50-63: the mission's placement bit masks are 64 wide */
+#define ACR_GEN1_CUSTOM_ADDS    46   /* placements 50-95 (was 14, 50-63, before 2026-12-12's 128-wide placement sets) */
 #define ACR_GEN1_CUSTOM_ADD_FIRST 50   /* added units are placements 50, 51, ... */
 #define ACR_GEN1_CUSTOM_UNIT_TYPE 200   /* `unit` lines: a type no disc kind rule names (our enemy AI plays them) */
 #define ACR_GEN1_CUSTOM_ADD_TYPE  100  /* ... of object type 100 + their own map's type */
@@ -37,20 +37,34 @@
  * 1 = the file's first trigger line; only an earlier one), "destroyed"
  * (placements a, b, c, d, those from 4 up, are all down).
  * DO: "spawn" then placements (held back with `later`), "say" then a
- * "text" (a radio line of the mission's own), "win", "fail". Each fires once. */
+ * "text" (a radio line of the mission's own), "win", "fail". Each fires once.
+ * Keys and doors (2026-12-10): WHEN "key", k (key line k, from 1, picked
+ * up); DO "open" then door game areas (unlocked with the pieces moving with
+ * them; locked ones open when run into). `key = [x, y, z]` lines (up to 4)
+ * are picked up by flying within ACR_GEN1_CUSTOM_KEY_REACH of them;
+ * `lock = [area, ...]` locks doors at the start. */
 #define ACR_GEN1_CUSTOM_TRIGGERS  8
 #define ACR_GEN1_CUSTOM_SAY       96
-enum { ACR_GEN1_TRIG_AREA, ACR_GEN1_TRIG_TIME, ACR_GEN1_TRIG_CLEAR, ACR_GEN1_TRIG_AFTER, ACR_GEN1_TRIG_DESTROYED };
-enum { ACR_GEN1_TRIG_SPAWN, ACR_GEN1_TRIG_SAY, ACR_GEN1_TRIG_WIN, ACR_GEN1_TRIG_FAIL };
+enum { ACR_GEN1_TRIG_AREA, ACR_GEN1_TRIG_TIME, ACR_GEN1_TRIG_CLEAR, ACR_GEN1_TRIG_AFTER, ACR_GEN1_TRIG_DESTROYED,
+       ACR_GEN1_TRIG_KEY };
+enum { ACR_GEN1_TRIG_SPAWN, ACR_GEN1_TRIG_SAY, ACR_GEN1_TRIG_WIN, ACR_GEN1_TRIG_FAIL, ACR_GEN1_TRIG_OPEN };
+#define ACR_GEN1_CUSTOM_KEYS      4
+#define ACR_GEN1_CUSTOM_LOCKS     16
+#define ACR_GEN1_CUSTOM_KEY_REACH 700
+/* Lines of their own after the triggers' (missions_own_line): a locked door
+ * run into, a key picked up, a door unlocked. */
+#define ACR_GEN1_CUSTOM_LINE_LOCKED   (ACR_GEN1_CUSTOM_LINE_BASE + ACR_GEN1_CUSTOM_TRIGGERS)
+#define ACR_GEN1_CUSTOM_LINE_KEY      (ACR_GEN1_CUSTOM_LINE_LOCKED + 1)
+#define ACR_GEN1_CUSTOM_LINE_UNLOCKED (ACR_GEN1_CUSTOM_LINE_LOCKED + 2)
 /* A mission's own radio lines are spec lines from this number (main.c shows
  * them from the mission file: missions_own_line). */
 #define ACR_GEN1_CUSTOM_LINE_BASE 1000
-#define ACR_GEN1_CUSTOM_ACUS      10   /* `ac_unit` lines (they take places among the 14 too) */
+#define ACR_GEN1_CUSTOM_ACUS      30   /* `ac_unit` lines (they take places among the adds too; was 10 before 2026-12-12) */
 #define ACR_GEN1_CUSTOM_ADD_ACU   3    /* add[].src of an `ac_unit` line; its umap is its acu[] index */
 #define ACR_GEN1_CUSTOM_BREAKS    16
 #define ACR_GEN1_CUSTOM_TICKS_PER_S 22   /* the mission clock's rate (MoA: 3:00 = 3,960) */
 
-enum { ACR_GEN1_CUSTOM_WIN_ALL, ACR_GEN1_CUSTOM_WIN_TARGETS };
+enum { ACR_GEN1_CUSTOM_WIN_ALL, ACR_GEN1_CUSTOM_WIN_TARGETS, ACR_GEN1_CUSTOM_WIN_UPLINK };
 
 typedef struct acr_gen1_custom_member {
     char     ac[20], pilot[20];
@@ -63,13 +77,14 @@ typedef struct acr_gen1_custom {
     char     id[ACR_GEN1_MISSION_ID];       /* "C1" */
     char     name[40];
     char     requester[40];
+    char     against[40];      /* `against`: whose interests the job hurts (docs/FACTIONS.md); "" = the client's rival */
     int32_t  reward;
     int16_t  map;                           /* mission map 0-19 */
     char     layout[12];                    /* "MOA-08": the spec its units and drop come from; "none" (PP maps): no own units */
     uint8_t  start;                         /* the player's drop: a placement (0 = the disc's) */
     uint32_t time_ticks;                    /* 0 = no clock */
-    uint64_t leave_out;                     /* placements (bit n) that are not made */
-    uint64_t wrecked;                       /* placements left standing as smoking wrecks (not made either) */
+    acr_gen1_pset leave_out;                /* placements (bit n) that are not made */
+    acr_gen1_pset wrecked;                  /* placements left standing as smoking wrecks (not made either) */
     /* Units borrowed from another mission map (`add_from`), each one of its
      * placements put at a spot of ours (`add = [placement, x, y, z, facing]`,
      * as objects.toml writes positions). They join as placements 50, 51 ...
@@ -81,10 +96,10 @@ typedef struct acr_gen1_custom {
      * unit of the roster (acr_gen1_roster.h) by the map and object type its
      * disc places it with, any disc's (Master of Arena 0-19, Phantasma 50-66,
      * Armored Core 101-160): its model, AP and attack are its first
-     * placement of that type there. They share the 14 places with `add`
+     * placement of that type there. They share the ACR_GEN1_CUSTOM_ADDS places with `add`
      * and play our own enemy AI (they have no disc kind here). */
     /* A second map to borrow from (`add_from2`, `add2 = [...]` lines, src 1):
-     * its units join as type 120 + their type. The 14 places are shared. */
+     * its units join as type 120 + their type. The ACR_GEN1_CUSTOM_ADDS places are shared. */
     int16_t  add_from2;                     /* -1 none */
     /* 2026-12-09 (owner's play-test asks; docs/missions/CUSTOM.md):
      * - `allies = [n...]`: placements on your side (team 0): they fight the
@@ -99,25 +114,49 @@ typedef struct acr_gen1_custom {
      * - `kill_pay = N`: N credits for every enemy you down yourself (your
      *   allies' kills pay nothing), paid as the report's special addition;
      * - `intro = "drop"`: you are dropped in from the sky onto your start. */
-    uint64_t allies, defend, later;
+    acr_gen1_pset allies, defend, later;
     uint8_t  waves;
-    uint64_t wave[ACR_GEN1_CUSTOM_WAVES];
+    acr_gen1_pset wave[ACR_GEN1_CUSTOM_WAVES];
     uint8_t  break_secs, keep_secs;
     int16_t  break_sec[ACR_GEN1_CUSTOM_BREAKS];
     int16_t  keep_sec[ACR_GEN1_CUSTOM_BREAKS];   /* `keep_sections`: breakables that never break */
     int32_t  kill_pay;
     uint8_t  trigs;
-    struct { uint8_t when, act, n; int32_t v[4]; uint8_t list[12]; char say[ACR_GEN1_CUSTOM_SAY]; } trig[ACR_GEN1_CUSTOM_TRIGGERS];
+    struct { uint8_t when, act, n; int32_t v[4]; int16_t list[12]; char say[ACR_GEN1_CUSTOM_SAY]; } trig[ACR_GEN1_CUSTOM_TRIGGERS];
+    uint8_t  keys, locks;
+    int32_t  key[ACR_GEN1_CUSTOM_KEYS][3];   /* game axes, as start_at */
+    int16_t  lock[ACR_GEN1_CUSTOM_LOCKS];    /* door game areas locked at the start */
     uint8_t  drop_intro;
     /* `start_at = [x, y, z, facing]`: your start (as ACR_PLAYER_AT takes it:
      * game x, y down, z), in place of the layout's. */
     uint8_t  start_on;
     int32_t  start_at[4];
+    /* `side_b_at = [x, y, z, facing]` (2026-12-13, versus missions): the
+     * second side's player start, as start_at. A mission with it can be
+     * flown as a VERSUS MISSION in a big match: the players on team 1 start
+     * here and win when team 0's mission fails. */
+    uint8_t  side_b_on;
+    int32_t  side_b_at[4];
     /* `capture = [x, z, radius]` (game axes, as start_at): the win also
      * needs the player within radius of (x, z) (2026-12-10, C20 Crash Site:
      * clear the guards, then reach the downed ship). */
     uint8_t  capture_on;
     int32_t  capture[3];
+    /* `uplink = [x, z, radius, seconds]` (2026-12-13, Uplink Hack team
+     * missions): a hacker at a tower; the hack runs while you (or a co-op
+     * partner) hold the ground within radius of (x, z), game axes as
+     * start_at, and no enemy is inside; `seconds` of holding complete it.
+     * `win = "uplink"` wins on that (acr_gen1_mspec.h uplink). */
+    uint8_t  uplink_on;
+    int32_t  uplink[4];
+    /* `needs = ["C36", ...]` (2026-12-13): the mission is locked (SIGNAL
+     * LOST in the list) until every one of those is cleared on this save:
+     * the Uplink Hack missions locate the resource centres the raids hit. */
+    uint8_t  needs;
+    char     need[ACR_GEN1_MISSION_NEEDS][ACR_GEN1_MISSION_ID];
+    /* `step = N` (2026-12-13): the mission's place in its client's
+     * progression (acr_gen1_missions_progress); 0 = by reward. */
+    int16_t  step;
     /* `perimeter = [x0, z0, x1, z1, top, bottom]` (2026-12-10, mission
      * builder): the play area, engine x, z and y down; the out-of-area rule
      * holds only between top and bottom (a lower level can be left free).
@@ -143,6 +182,11 @@ typedef struct acr_gen1_custom {
     uint8_t  squad_card[13];
     uint8_t  squad_paint[12];
     uint8_t  have_card, have_paint;
+    /* `ally_paint = [12]` (2026-12-12, big battles): the paint of the
+     * `ac_unit` lines listed in `allies`, so your side doesn't wear the
+     * enemies' colours (squad_paint stays the enemies'). */
+    uint8_t  ally_paint[12];
+    uint8_t  have_ally_paint;
     /* `fog = [start, end]`: the mission's own haze (world units from the
      * eye, the stage's sky colour), in place of the stage's; 0 = the
      * stage's. `dust = true`: sand blowing low over the ground. */

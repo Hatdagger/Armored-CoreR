@@ -33,7 +33,7 @@
 #include "acr_gen1_match.h"
 #include "acr_rollback.h"   /* the pad: acr_rb_pad, acr_rb_pack, acr_rb_unpack */
 
-#define ACR_LS_PLAYERS     ACR_GEN1_MAX_FIGHTERS
+#define ACR_LS_PLAYERS     4    /* ACR_GEN1_MAX_FIGHTERS until 2026-12-12 (16 now): lockstep stays a 2-4 machine mode; big matches use the host-run mode */
 #define ACR_LS_RING        128   /* pads kept per player */
 #define ACR_LS_AHEAD       48    /* pads taken this far past our own step */
 #define ACR_LS_MAX_DELAY   15

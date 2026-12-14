@@ -11,6 +11,11 @@
  *   5000  - 8500   the AC this view faces, low and in front, drifting round it
  *   8500  - 12000  this view's own AC, the same way mirrored
  *   12000 - 14000  wide from high behind the own AC, sinking toward the fight camera
+ * Matches bigger than 1v1 (owner, 2026-12-13: "If matches are larger than
+ * 1v1 we should change how intros are done for each team"): the two
+ * close-ups are team shots instead, the facing team first, then your own,
+ * each pulled back and up to take in the whole group (own_r / foe_r), and
+ * the plates name the team and list its pilots.
  * READY (ACR_GEN1_READY_MS) then blends from wherever the intro stood (or
  * was skipped) into the fight camera. Coordinates are the fight's drawn
  * world (y up), as main.c's camera uses. */
@@ -24,6 +29,8 @@
 typedef struct fight_intro_scene {
     float own[3], foe[3];        /* the feet of this view's AC and of the AC it faces */
     float own_yaw, foe_yaw;      /* facings (radians; forward is (sin, 0, cos)) */
+    float own_r, foe_r;          /* team shots: how far the group spreads round own_team / foe (0: one AC) */
+    float own_team[3];           /* team shots: the middle of this view's team (own stays this view's AC) */
     /* Where the shots stand, picked by the caller so the stage doesn't block
      * them (walls, pillars, ceilings): */
     float fly_side;              /* the fly-over: which side of the two ACs it glides along (1 / -1) */
@@ -53,6 +60,8 @@ typedef struct fight_intro_card {
     const char *stage;           /* the stage's name ("" none) */
     const char *ac[2], *pilot[2];   /* [0] this view's side, [1] the side it faces ("" none); [1]'s plate shows first */
     int online;                  /* the skip line says either player skips */
+    int teams;                   /* team intro: ac[] are team names, pilot[] their pilots' list (no "PILOT" label) */
+    const char *card_line;       /* team intro with more than two teams: one line in place of "A VS B" (NULL: A VS B) */
 } fight_intro_card;
 
 /* The intro's overlay on this view's HUD grid (hud_w x 480): thin bars top

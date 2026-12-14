@@ -127,7 +127,7 @@ void acr_gen1_gimmicks_parse(const char *text, acr_gen1_gimmicks *out) {
                 d->size_y = (int16_t)v[7];
                 d->speed = (uint16_t)v[8];
                 d->distance = (int16_t)v[9];
-                d->radio = (uint8_t)v[10];
+                d->radio = (uint16_t)v[10];
                 d->axis = (uint8_t)v[11];
                 d->sound_open = (uint8_t)v[12];
                 d->sound_close = (uint8_t)v[13];
@@ -176,6 +176,18 @@ static int by_area(const acr_gen1_gimmicks *g, int area) {
     for (int i = 0; i < g->doors; ++i)
         if (g->door[i].area == area) return i;
     return -1;
+}
+
+int acr_gen1_door_lock(acr_gen1_gimmicks *g, int game_area, int radio) {
+    const int i = acr_gen1_door_find(g, game_area);
+    if (i < 0) return 0;
+    int n = 1;
+    g->door[i].radio = (uint16_t)radio;
+    for (int k = 0; k < g->door[i].partners; ++k) {
+        const int j = by_area(g, g->door[i].partner[k]);
+        if (j >= 0 && j != i) { g->door[j].radio = (uint16_t)radio; ++n; }
+    }
+    return n;
 }
 
 void acr_gen1_door_set_state(acr_gen1_gimmicks *g, int i, int s) {

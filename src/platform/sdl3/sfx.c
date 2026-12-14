@@ -6,6 +6,7 @@
  * battle_warn.c. Shot volumes are still set by ear. */
 #include "sfx.h"
 #include "battle_warn.h"
+#include "acr_gen1_roster.h"
 
 #include <SDL3/SDL.h>
 #include <math.h>
@@ -496,6 +497,34 @@ static int fire_sound(int owner, int slot, const char *nm, int energy, int missi
     return S_RIFLE;   /* rifles, hand guns, chain, gatling, slug and linear guns: id 4 */
 }
 
+/* A unit's shot: its own weapon's sound. Until 2026-12-14 a unit's shot
+ * took fighter 0's weapon in the same slot, so units sounded like the
+ * player's gun (owner: "I switched my weapon to a pulse rifle and their
+ * shots sound the same as mine"). AC units (mission `ac_unit`) tag their
+ * shots with their weapon's kind (ACR_GEN1_OWPN_*); enemy-AC units have
+ * their record's weapon; others: a rifle, the laser for energy. Ours. */
+static int unit_fire_sound(const acr_gen1_battle *b, const acr_gen1_shot *s, int *blast) {
+    *blast = 0;
+    if (s->missile) { *blast = 1; return S_MISSILE; }
+    const int ui = s->owner - ACR_GEN1_MAX_FIGHTERS;
+    const acr_gen1_unit *u = ui >= 0 && ui < b->units ? &b->unit[ui] : NULL;
+    if (u && u->acu) {
+        switch (s->weapon) {
+        case ACR_GEN1_OWPN_MG: return S_MG;
+        case ACR_GEN1_OWPN_ENERGY: return S_LASER;
+        case ACR_GEN1_OWPN_CANNON: return S_GUN_HEAVY;
+        default: return S_RIFLE;
+        }
+    }
+    const acr_gen1_weapon *w = acr_gen1_battle_shot_weapon(b, s);
+    if (w) {
+        if (w->name[0])
+            for (size_t k = 0; k < sizeof k_fire_by_name / sizeof k_fire_by_name[0]; ++k)
+                if (!SDL_strcmp(w->name, k_fire_by_name[k].name)) return k_fire_by_name[k].sample;
+        return w->energy ? S_LASER : S_RIFLE;
+    }
+    return s->wave_energy ? S_LASER : S_RIFLE;
+}
 
 /* ---- movement sounds (VS engine, FDAT 209) ----
  *
@@ -710,9 +739,11 @@ static void update_one(const acr_gen1_battle *b, const sfx_listen *l, uint64_t n
         if (!g_seen[k].on) {
             const int owner = s->owner < ACR_GEN1_MAX_FIGHTERS ? s->owner : 0;
             const acr_gen1_fighter *o = &b->f[owner];
-            const int energy = s->weapon < o->weapons && o->weapon[s->weapon].energy;
             int blast = 0;
-            const int n = fire_sound(owner, s->weapon, owner < ACR_GEN1_MAX_FIGHTERS && s->weapon < ACR_GEN1_MAX_WEAPONS ? b->f[owner].weapon[s->weapon].name : NULL, energy, s->missile, &blast);
+            const int n = s->owner < ACR_GEN1_MAX_FIGHTERS
+                ? fire_sound(owner, s->weapon, s->weapon < ACR_GEN1_MAX_WEAPONS ? o->weapon[s->weapon].name : NULL,
+                             s->weapon < o->weapons && o->weapon[s->weapon].energy, s->missile, &blast)
+                : unit_fire_sound(b, s, &blast);
             /* Timed shells (WC-GN230, WC-IR24): fired at 120 (cannon fire 0x80082090), and
              * always a burst, big explosion (7) at 127 (shell update 0x80089BF4). */
             const int timed = !s->missile && s->owner < ACR_GEN1_MAX_FIGHTERS && s->weapon < o->weapons && o->weapon[s->weapon].timed;

@@ -182,7 +182,16 @@ int acr_gen1_battle_team(const acr_gen1_battle *b, int i) {
      * read past the fighters for a unit's missile (the interceptor's and the
      * AI's own-side test). */
     if (i >= ACR_GEN1_MAX_FIGHTERS) return i - ACR_GEN1_MAX_FIGHTERS < ACR_GEN1_MAX_UNITS ? b->unit[i - ACR_GEN1_MAX_FIGHTERS].team & 1 : 1;
-    return b->count ? (b->f[i].team & 1) : i;
+    return b->count ? (b->f[i].team % ACR_GEN1_MAX_TEAMS) : i;   /* & 1 before 2026-12-12 */
+}
+
+int acr_gen1_battle_teams(const acr_gen1_battle *b) {
+    int t = 2;
+    for (int i = 0; i < acr_gen1_battle_fighters(b); ++i) {
+        const int k = acr_gen1_battle_team(b, i) + 1;
+        if (k > t) t = k;
+    }
+    return t;
 }
 
 /* ---- targets: fighters 0..3, units ACR_GEN1_UNIT(u) ---- */
@@ -1166,7 +1175,7 @@ static int launch_from_tube(acr_gen1_battle *b, int i, int wi, int sd, int n, in
     int32_t ux, uy, uz;
     vec_of(s->yaw, s->pitch, &ux, &uy, &uz);
     s->vx = ux * 100 * 64 / 4096 + me->vx;
-    s->vy = uy * 100 * 64 / 4096 + me->vy;
+    s->vy = uy * 100 * 64 / 4096 + me->vy / 4;              /* the AC's rise or fall, a quarter (0x800816F0) */
     s->vz = uz * 100 * 64 / 4096 + me->vz;
     s->flight = w->flight;
     s->ignition = w->ignition;
@@ -1217,11 +1226,35 @@ static void launch_missile(acr_gen1_battle *b, int i, int wi, int32_t side, int3
     int32_t ux, uy, uz;
     vec_of(s->yaw, s->pitch, &ux, &uy, &uz);
     s->vx = ux * 100 * 64 / 4096 + me->vx;
-    s->vy = uy * 100 * 64 / 4096 + me->vy;
+    s->vy = uy * 100 * 64 / 4096 + me->vy / 4;              /* the AC's rise or fall, a quarter (0x800816F0) */
     s->vz = uz * 100 * 64 / 4096 + me->vz;
     s->flight = w->flight;
     s->ignition = w->ignition;
     s->split = w->flight.kind == 3 ? 6 : 0;
+}
+
+/* Where a missile homes (0x80088F60 -> 0x800155DC): the target's middle,
+ * moved on by the target's last step times the steps the missile needs to
+ * get there at its top speed, worked out flight.lead times over (each pass
+ * from the last guess; 0: straight at it). Without it (until 2026-12-11)
+ * missiles chased a moving target's present spot and swung past it. */
+static void missile_aim(const acr_gen1_shot *s, const tview *t, const acr_gen1_flight *fl, uint16_t *yaw, int16_t *pitch) {
+    const int32_t mx = s->x / 64, my = s->y / 64, mz = s->z / 64;
+    const int32_t tx = t->x / 64, ty = (t->y - t->up) / 64, tz = t->z / 64;
+    const int32_t vx = t->x / 64 - t->px / 64, vy = t->y / 64 - t->py / 64, vz = t->z / 64 - t->pz / 64;
+    int32_t ax = tx, ay = ty, az = tz;
+    for (int k = 0; k < fl->lead && fl->top; ++k) {
+        const int64_t dx = ax - mx, dy = ay - my, dz = az - mz;
+        const int32_t steps = (int32_t)(isqrt64((uint64_t)(dx * dx + dy * dy + dz * dz)) / fl->top);
+        ax = tx + vx * steps; ay = ty + vy * steps; az = tz + vz * steps;
+    }
+    dir_of(ax - mx, ay - my, az - mz, yaw, pitch);
+}
+
+/* Unlit or burnt out (0x8008922C): falls 8 faster a tick, to the top speed. */
+static void coast_tick(acr_gen1_shot *s, const acr_gen1_flight *fl) {
+    s->vy += 8 * 64;
+    if (s->vy > (int32_t)fl->top * 64) s->vy = (int32_t)fl->top * 64;
 }
 
 /* One Gen 1 tick of a missile's guidance (VS update 0x8008907C). */
@@ -1234,29 +1267,28 @@ static void missile_tick(acr_gen1_battle *b, int k) {
     if (s->age >= fl->life) { s->active = 0; return; }
     uint16_t tyaw = s->yaw;
     int16_t tpitch = s->pitch;
-    if (alive) dir_of((t.x - s->x) / 64, (t.y - t.up - s->y) / 64, (t.z - s->z) / 64, &tyaw, &tpitch);
+    if (alive) missile_aim(s, &t, fl, &tyaw, &tpitch);
     if (s->age < s->ignition) {
         if (fl->kind == 4) {
             /* The vertical missile (0x80089168 -> 0x8008951C) before
-             * ignition: it doesn't fall, and gains no speed (the move call
-             * gets a speed add of 0 on this path; ours added 8 a step until
-             * 2026-12-03, which is what carried the straight climb into
-             * Green Silo's ceiling). The code turns it toward the target at
-             * the flight's rate, but played that way it levels off within a
-             * few steps and "barely rises" (owner, 2026-12-03), unlike the
-             * owner's clip of the game: the tube's straight-up angle is most
-             * likely stored in a way the static read misses. So: it swings
-             * round to face the target (yaw) but keeps climbing (pitch held)
-             * until ignition, then homing tips it over onto the target.
-             * Rules 29; docs/CHANGELOG.md has the way back. */
-            if (alive) s->yaw = (uint16_t)(turn_toward(s->yaw, tyaw, fl->turn) & 4095);
-            const int64_t sp = isqrt64((uint64_t)((int64_t)s->vx * s->vx + (int64_t)s->vy * s->vy + (int64_t)s->vz * s->vz));
-            int32_t ux, uy, uz;
-            vec_of(s->yaw, s->pitch, &ux, &uy, &uz);
-            s->vx = (int32_t)(ux * sp / 4096); s->vy = (int32_t)(uy * sp / 4096); s->vz = (int32_t)(uz * sp / 4096);
+             * ignition: its heading turns toward the target at the flight's
+             * rate (yaw and pitch), but nothing pushes it: the move call gets
+             * a thrust of 0 on this path, so it keeps the speed and way it
+             * was launched with (straight up), neither falling nor gaining
+             * speed. At ignition the heading already points at the target and
+             * the first thrusts bend it down onto it. Rules 29 held the pitch
+             * up instead (an earlier try had turned the speed with the
+             * heading, so it "barely rose"), and the missile then had to
+             * turn over at full speed after ignition: from close by it
+             * overshot, left its cone and flew on across the arena (owner,
+             * 2026-12-11). Rules 44; docs/CHANGELOG.md has the way back. */
+            if (alive) {
+                s->yaw = (uint16_t)(turn_toward(s->yaw, tyaw, fl->turn) & 4095);
+                s->pitch = (int16_t)wrap(turn_toward(s->pitch, tpitch, fl->turn));
+            }
             return;
         }
-        s->vy += ACR_GEN1_GRAVITY;                           /* coasting, unlit */
+        coast_tick(s, fl);                                   /* unlit */
         return;
     }
     if (s->split && s->age == s->ignition + s->split) {    /* kind 3: four kind-0 missiles */
@@ -1286,7 +1318,7 @@ static void missile_tick(acr_gen1_battle *b, int k) {
     }
     if (s->age >= fl->fuel) {                                /* burnt out: the nose drops */
         s->pitch = (int16_t)turn_toward(s->pitch, -1024, 16);
-        s->vy += 8 * 64;
+        coast_tick(s, fl);
         return;
     }
     if (fl->kind == 5 || fl->kind == 11) s->flags &= (uint8_t)~2u;
@@ -2319,14 +2351,14 @@ static void blasts_tick(acr_gen1_battle *b) {
             if (!view_of(b, t, &v) || !v.alive) continue;
             const int unit = is_unit(t);
             if (unit && b->unit[t - ACR_GEN1_MAX_FIGHTERS].ghost) continue;   /* aim markers: no body */
-            if (unit ? (bl->umask >> (t - ACR_GEN1_MAX_FIGHTERS)) & 1 : (bl->fmask >> t) & 1) continue;
+            if (unit ? (bl->umask[(t - ACR_GEN1_MAX_FIGHTERS) >> 6] >> ((t - ACR_GEN1_MAX_FIGHTERS) & 63)) & 1 : (bl->fmask >> t) & 1u) continue;
             int64_t up = v.up / 64;
             if (!unit) up = ac_height(&b->f[t]) / 2;
             const int64_t dx = v.x / 64 - cx, dy = v.y / 64 - up - cy, dz = v.z / 64 - cz;
             const int64_t d = isqrt64((uint64_t)(dx * dx + dy * dy + dz * dz));
             if (d < r_in || d >= r_out) continue;
-            if (unit) bl->umask |= 1ull << (t - ACR_GEN1_MAX_FIGHTERS);
-            else bl->fmask |= (uint8_t)(1u << t);
+            if (unit) bl->umask[(t - ACR_GEN1_MAX_FIGHTERS) >> 6] |= 1ull << ((t - ACR_GEN1_MAX_FIGHTERS) & 63);
+            else bl->fmask |= (uint16_t)(1u << t);
             int64_t f = R > 0 ? 4096 - (d / 2) * 4096 / R : 4096;
             if (f < 0) f = 0;
             const uint16_t attack = (uint16_t)(bl->attack * f / 4096);
@@ -2872,8 +2904,19 @@ int acr_gen1_battle_result(const acr_gen1_battle *b, int time_up) {
         }
         return p_ap > b->f[fo].ap ? 1 : b->f[fo].ap > p_ap ? 2 : 3;
     }
-    int standing[2] = { 0, 0 }, members[2] = { 0, 0 };
-    int64_t ap[2] = { 0, 0 };
+    /* Any number of teams (2026-12-12): seen from team 0. */
+    const int w = acr_gen1_battle_winner(b, time_up);
+    return w == ACR_GEN1_FIGHTING ? 0 : w == ACR_GEN1_DRAW ? 3 : w == 0 ? 1 : 2;
+}
+
+int acr_gen1_battle_winner(const acr_gen1_battle *b, int time_up) {
+    const int n = acr_gen1_battle_fighters(b);
+    if (b->mission.own) {   /* our own missions: two sides (acr_gen1_battle_result) */
+        const int r = acr_gen1_battle_result(b, time_up);
+        return r == 0 ? ACR_GEN1_FIGHTING : r == 3 ? ACR_GEN1_DRAW : r - 1;
+    }
+    int standing[ACR_GEN1_MAX_TEAMS] = { 0 }, members[ACR_GEN1_MAX_TEAMS] = { 0 };
+    int64_t ap[ACR_GEN1_MAX_TEAMS] = { 0 };
     for (int i = 0; i < n; ++i) {
         const int t = acr_gen1_battle_team(b, i);
         ++members[t];
@@ -2883,7 +2926,7 @@ int acr_gen1_battle_result(const acr_gen1_battle *b, int time_up) {
      * mission is won when every enemy target is down (ACs and units), and
      * a side of units alone still counts (no AC on it). Dormant units
      * (not active) wait for the script and don't count; a map with a script
- * (acr_gen1_mission.h) is won by its objective instead. Time-up AP stays
+     * (acr_gen1_mission.h) is won by its objective instead. Time-up AP stays
      * the ACs' (units keep theirs in other units). */
     for (int u = 0; u < b->units; ++u) {
         const acr_gen1_unit *un = &b->unit[u];
@@ -2893,18 +2936,37 @@ int acr_gen1_battle_result(const acr_gen1_battle *b, int time_up) {
         if (!members[t]) ++members[t];
         if (un->ap > 0 && !un->down) ++standing[t];
     }
-    const int down0 = members[0] && !standing[0], down1 = members[1] && !standing[1];
+    const int down0 = members[0] && !standing[0];
     /* A map with a script: its objective wins it (map 6: the big MT, the
      * tank AC is a bonus), whatever else stands; the player's side down
      * still loses, and so does the script's "failed" (map 12: the friendly
      * units all lost). */
     if (b->mission.map) {
-        if (down0) return 2;
-        return b->mission.result == ACR_GEN1_MISSION_DONE ? 1 : b->mission.result == ACR_GEN1_MISSION_FAILED ? 2 : 0;
+        if (down0) return 1;
+        return b->mission.result == ACR_GEN1_MISSION_DONE ? 0 : b->mission.result == ACR_GEN1_MISSION_FAILED ? 1
+                                                                                                         : ACR_GEN1_FIGHTING;
     }
-    if (down0 || down1) return down0 && down1 ? 3 : down0 ? 2 : 1;
-    if (!time_up) return 0;
-    return ap[0] > ap[1] ? 1 : ap[1] > ap[0] ? 2 : 3;
+    /* Knock-out: the teams with members still standing. One left wins; none
+     * left (the last ones down at once) is a draw. */
+    int alive = 0, last = -1, sides = 0;
+    for (int t = 0; t < ACR_GEN1_MAX_TEAMS; ++t) {
+        if (!members[t]) continue;
+        ++sides;
+        if (standing[t]) { ++alive; last = t; }
+    }
+    if (sides >= 2 && alive <= 1) return alive ? last : ACR_GEN1_DRAW;
+    if (sides == 1 && !alive) {   /* the only side there is down (a mission's units not in yet): it lost */
+        for (int t = 0; t < ACR_GEN1_MAX_TEAMS; ++t) if (members[t]) return t ? 0 : 1;
+    }
+    if (!time_up) return ACR_GEN1_FIGHTING;
+    /* Time up: the highest AP among the teams still standing. */
+    int best = -1, tie = 0;
+    for (int t = 0; t < ACR_GEN1_MAX_TEAMS; ++t) {
+        if (!members[t] || !standing[t]) continue;
+        if (best < 0 || ap[t] > ap[best]) { best = t; tie = 0; }
+        else if (ap[t] == ap[best]) tie = 1;
+    }
+    return best < 0 || tie ? ACR_GEN1_DRAW : best;
 }
 
 /* ---- Units ----
@@ -3606,10 +3668,10 @@ static void unit_muzzle(const acr_gen1_unit *u, int32_t side, int32_t m[3]) {
 
 /* A shot or seeking missile from unit ui along its gun (yaw / pitch off
  * world), `side` muzzle offset (world units, to its right). */
-static void unit_launch(acr_gen1_battle *b, int ui, const kind_rule *k, uint16_t yaw, int16_t pitch, int32_t side) {
+static acr_gen1_shot *unit_launch(acr_gen1_battle *b, int ui, const kind_rule *k, uint16_t yaw, int16_t pitch, int32_t side) {
     acr_gen1_unit *u = &b->unit[ui];
     acr_gen1_shot *s = free_shot(b);
-    if (!s) return;
+    if (!s) return NULL;
     int32_t dx, dy, dz, m[3];
     vec_of(yaw, pitch, &dx, &dy, &dz);
     unit_muzzle(u, side, m);
@@ -3636,7 +3698,7 @@ static void unit_launch(acr_gen1_battle *b, int ui, const kind_rule *k, uint16_t
         s->vx = dx * row->start * 64 / 4096;
         s->vy = dy * row->start * 64 / 4096;
         s->vz = dz * row->start * 64 / 4096;
-        return;
+        return s;
     }
     const int32_t sp = per_step(b, k->speed);
     s->wave_speed = k->speed;
@@ -3644,6 +3706,7 @@ static void unit_launch(acr_gen1_battle *b, int ui, const kind_rule *k, uint16_t
     s->vx = (int32_t)((int64_t)dx * sp / 4096);
     s->vy = (int32_t)((int64_t)dy * sp / 4096);
     s->vz = (int32_t)((int64_t)dz * sp / 4096);
+    return s;
 }
 
 /* The aim box and the gun's turn (see the top of this part). Returns 1 on
@@ -6168,7 +6231,12 @@ static void ours_tick(acr_gen1_battle *b, int ui) {
  *   and dodges often; SNIPER keeps 4,500-8,000 and hardly moves;
  *   FLANK works round to its target's side (each member of a group takes
  *   the other side from the one before: a pair closes in as a pincer);
- *   COVER keeps behind its group's leader, 3,500-6,500 off the target.
+ *   COVER keeps behind its group's leader, 3,500-6,500 off the target;
+ *   RESERVE (2026-12-14) hangs back 6,000-8,500 off while any AC unit
+ *   of its side with another tactic still stands, its hand weapon quiet
+ *   and a missile pair now and then (ACU_RESERVE_WAIT), then fights as
+ *   BALANCED. Owner: "One group engages while the other 3 sit back and
+ *   occasionally fire missiles off until the first group is beat".
  * - A group (`group` > 0) fights its leader's target: the first member of
  *   the group still standing picks, the others follow.
  * - Hand weapon: bursts as our enemy AI's (k_ours_wpn) when it sees its
@@ -6183,8 +6251,9 @@ static const acu_band k_acu_band[ACR_GEN1_ACU_TACTICS] = {
     [ACR_GEN1_ACU_SNIPER]   = { 4500, 8000,  40,  8, 25 },
     [ACR_GEN1_ACU_FLANK]    = { 1500, 3500, 150, 20, 10 },
     [ACR_GEN1_ACU_COVER]    = { 3500, 6500,  60, 12, 15 },
+    [ACR_GEN1_ACU_RESERVE]  = { 6000, 8500,  30,  4, 30 },   /* while held back (acu_held) */
 };
-static const char *const k_acu_names[ACR_GEN1_ACU_TACTICS] = { "BALANCED", "RUSH", "SNIPER", "FLANK", "COVER" };
+static const char *const k_acu_names[ACR_GEN1_ACU_TACTICS] = { "BALANCED", "RUSH", "SNIPER", "FLANK", "COVER", "RESERVE" };
 #define ACU_FACE        64     /* body turn a tick toward its target */
 #define ACU_ACCEL_WALK  6      /* world units a tick, a tick */
 #define ACU_ACCEL_BOOST 10
@@ -6195,6 +6264,8 @@ static const char *const k_acu_names[ACR_GEN1_ACU_TACTICS] = { "BALANCED", "RUSH
 #define ACU_DODGE_TICKS 18
 #define ACU_BACK_WAIT   110    /* ticks between missile pairs (+ up to 60) */
 #define ACU_CANNON_WAIT 140
+#define ACU_RESERVE_WAIT 260   /* held back: ticks between missile pairs (+ up to 120) */
+#define ACU_HOP_PCT     2      /* a hop's chance a think (rushers and flankers x3); 4 / 12 before 2026-12-14 */
 
 static int32_t acu_approach(int32_t cur, int32_t to, int32_t step) {
     return cur < to - step ? cur + step : cur > to + step ? cur - step : to;
@@ -6256,6 +6327,23 @@ static int acu_rank(const acr_gen1_battle *b, int ui) {
     return r;
 }
 
+/* A RESERVE unit while an AC unit of its side with another tactic still
+ * stands: it hangs back (see the top of this part). */
+static int acu_held(const acr_gen1_battle *b, const acr_gen1_unit *u) {
+    if (u->a_tactic != ACR_GEN1_ACU_RESERVE) return 0;
+    for (int k = 0; k < b->units; ++k) {
+        const acr_gen1_unit *o = &b->unit[k];
+        if (o->acu && o->a_tactic != ACR_GEN1_ACU_RESERVE && (o->team & 1) == (u->team & 1) && o->active && !o->down &&
+            o->ap > 0)
+            return 1;
+    }
+    return 0;
+}
+/* The tactic it plays now: a RESERVE unit no longer held fights BALANCED. */
+static int acu_tactic_now(const acr_gen1_battle *b, const acr_gen1_unit *u) {
+    return u->a_tactic == ACR_GEN1_ACU_RESERVE && !acu_held(b, u) ? ACR_GEN1_ACU_BALANCED : u->a_tactic;
+}
+
 /* The spot at `dist` off the target, `angle` (4096 a turn) round it. */
 static void acu_round(const tview *t, uint16_t angle, int32_t dist, int32_t *x, int32_t *z) {
     *x = t->x / 64 + (int32_t)((int64_t)acr_gen1_sin(angle) * dist / 4096);
@@ -6265,7 +6353,8 @@ static void acu_round(const tview *t, uint16_t angle, int32_t dist, int32_t *x, 
 /* Where to head now (every think), by its tactic. */
 static void acu_decide(acr_gen1_battle *b, int ui, const tview *t) {
     acr_gen1_unit *u = &b->unit[ui];
-    const acu_band *bd = &k_acu_band[u->a_tactic];
+    const int tactic = acu_tactic_now(b, u);
+    const acu_band *bd = &k_acu_band[tactic];
     if (!t) { u->a_goal_x = u->x / 64; u->a_goal_z = u->z / 64; return; }
     const int64_t dx = u->x / 64 - t->x / 64, dz = u->z / 64 - t->z / 64;
     const int32_t d = (int32_t)isqrt64((uint64_t)(dx * dx + dz * dz));
@@ -6275,7 +6364,7 @@ static void acu_decide(acr_gen1_battle *b, int ui, const tview *t) {
     int32_t want = d < bd->near_ ? bd->near_ + 300 : d > bd->far_ ? (bd->near_ + bd->far_) / 2 : d;
     int32_t angle = bearing + side * bd->drift * (8 + urand(b, 8)) / 8;
     const int lead = acu_leader(b, ui);
-    if (u->a_tactic == ACR_GEN1_ACU_FLANK) {
+    if (tactic == ACR_GEN1_ACU_FLANK) {
         /* the target's side: its facing (a fighter's, else where it came from) +-90 degrees */
         uint16_t face = 0;
         const int tid = u->target;
@@ -6286,7 +6375,7 @@ static void acu_decide(acr_gen1_battle *b, int ui, const tview *t) {
         const int32_t off = wrap(goal - (int32_t)bearing);
         angle = bearing + (off > 500 ? 500 : off < -500 ? -500 : off);
         want = (bd->near_ + bd->far_) / 2;
-    } else if (u->a_tactic == ACR_GEN1_ACU_COVER && lead != ui) {
+    } else if (tactic == ACR_GEN1_ACU_COVER && lead != ui) {
         /* behind its leader as the target sees it, a little to one side */
         const acr_gen1_unit *l = &b->unit[lead];
         const int64_t lx = l->x / 64 - t->x / 64, lz = l->z / 64 - t->z / 64;
@@ -6302,7 +6391,7 @@ static void acu_decide(acr_gen1_battle *b, int ui, const tview *t) {
     /* a dodge: a short sideways boost */
     if (!u->a_dodge && !u->a_air && urand(b, 100) < bd->dodge) u->a_dodge = ACU_DODGE_TICKS;
     /* a hop now and then (rushers and flankers more) */
-    if (!u->a_air && urand(b, 100) < (u->a_tactic == ACR_GEN1_ACU_RUSH || u->a_tactic == ACR_GEN1_ACU_FLANK ? 12 : 4)) {
+    if (!u->a_air && urand(b, 100) < (tactic == ACR_GEN1_ACU_RUSH || tactic == ACR_GEN1_ACU_FLANK ? 3 * ACU_HOP_PCT : ACU_HOP_PCT)) {
         u->a_vy = -ACU_HOP;
         u->a_air = 1;
     }
@@ -6320,7 +6409,7 @@ static int acu_floor(const acr_gen1_battle *b, const acr_gen1_unit *u, int32_t *
 static void acu_move(acr_gen1_battle *b, acr_gen1_unit *u) {
     const int64_t gx = u->a_goal_x - u->x / 64, gz = u->a_goal_z - u->z / 64;
     const int32_t gd = (int32_t)isqrt64((uint64_t)(gx * gx + gz * gz));
-    const acu_band *bd = &k_acu_band[u->a_tactic];
+    const acu_band *bd = &k_acu_band[acu_tactic_now(b, u)];
     int32_t wx = 0, wz = 0, top = 0;
     int boosting = 0;
     if (u->a_dodge) {
@@ -6344,7 +6433,13 @@ static void acu_move(acr_gen1_battle *b, acr_gen1_unit *u) {
     if (b->stage && (step[0] || step[2])) {
         const int32_t pos[3] = { u->x / 64, u->y / 64, u->z / 64 };
         acr_gen1_stage_move(b->stage, pos, step, u->half, u->height, ACR_GEN1_STAGE_AC_MASK);
-        if ((step[0] != u->a_vx || step[2] != u->a_vz) && !u->a_air) {   /* met a wall: hop over it, else the other way */
+        /* met a wall: hop over it, else the other way. Only when it stopped
+         * it short (under half its step): a slope or a graze along a wall
+         * trims the step a little, and every such hop (until 2026-12-14)
+         * made it bounce about (owner: "really jittery") */
+        const int64_t want2 = (int64_t)u->a_vx * u->a_vx + (int64_t)u->a_vz * u->a_vz;
+        const int64_t got2 = (int64_t)step[0] * step[0] + (int64_t)step[2] * step[2];
+        if (got2 * 4 < want2 && !u->a_air) {
             u->a_vy = -ACU_HOP;
             u->a_air = 1;
             u->o_side ^= 1;
@@ -6379,13 +6474,31 @@ static void acu_move(acr_gen1_battle *b, acr_gen1_unit *u) {
     ++u->anim_frame;
 }
 
+/* Where its hand (back: back weapon) shots leave, 1/64 units: its
+ * barrel on the standing model as the platform measured it (a_hand_mz /
+ * a_back_mz, right / up / ahead), `side` world units to its right (a
+ * missile pair's two tubes); unmeasured: the front of its body, 2/3 up,
+ * as before 2026-12-14 (owner: "Bullets fired aren't coming from the
+ * barrel of their weapon"). */
+static void acu_muzzle(const acr_gen1_unit *u, int back, int32_t side, int32_t m[3]) {
+    if (!(u->a_mz_ok >> (back ? 1 : 0) & 1)) { unit_muzzle(u, side, m); return; }
+    const int16_t *p = back ? u->a_back_mz : u->a_hand_mz;
+    const int32_t r = p[0] + (back ? side / 3 : 0), up = p[1], a = p[2];
+    int32_t fx, fz;
+    fwd_vec(u->yaw, &fx, &fz);
+    /* right = (fz, -fx), as muzzle_at */
+    m[0] = u->x + (int32_t)(((int64_t)r * fz + (int64_t)a * fx) * 64 / 4096);
+    m[1] = u->y - up * 64;
+    m[2] = u->z + (int32_t)(((int64_t)a * fz - (int64_t)r * fx) * 64 / 4096);
+}
+
 /* One shot (or a missile) at its target, led by its last step. */
 static void acu_fire(acr_gen1_battle *b, int ui, const tview *t, uint8_t wpn, uint16_t attack, uint8_t impact, int missile,
                      int32_t side) {
     acr_gen1_unit *u = &b->unit[ui];
     const ours_wpn *w = &k_ours_wpn[wpn];
     int32_t m[3];
-    unit_muzzle(u, side, m);
+    acu_muzzle(u, missile || wpn == ACR_GEN1_OWPN_CANNON, side, m);
     int64_t tx = t->x, ty = t->y - t->up, tz = t->z;
     if (!missile && w->speed) {                       /* lead: where it will be when the shot gets there */
         const int64_t ddx = (tx - m[0]) / 64, ddy = (ty - m[1]) / 64, ddz = (tz - m[2]) / 64;
@@ -6406,9 +6519,12 @@ static void acu_fire(acr_gen1_battle *b, int ui, const tview *t, uint8_t wpn, ui
     const uint8_t keep_i = u->impact;
     u->attack = attack ? attack : w->attack;
     u->impact = impact;
-    unit_launch(b, ui, &k, yaw, missile ? (int16_t)(pitch + 200) : pitch, side);
+    acr_gen1_shot *s = unit_launch(b, ui, &k, yaw, missile ? (int16_t)(pitch + 200) : pitch, side);
     u->attack = keep_a;
     u->impact = keep_i;
+    if (!s) return;
+    s->weapon = wpn;   /* its kind (ACR_GEN1_OWPN_*): the platform's fire sound and look */
+    s->x = m[0]; s->y = m[1]; s->z = m[2];   /* from its barrel (acu_muzzle) */
 }
 
 static void acu_weapons(acr_gen1_battle *b, int ui, const tview *t) {
@@ -6425,8 +6541,10 @@ static void acu_weapons(acr_gen1_battle *b, int ui, const tview *t) {
     const int32_t d = (int32_t)isqrt64((uint64_t)(dx * dx + dz * dz));
     const int32_t off = wrap((int32_t)angle_of(dx, dz) - u->yaw);
     const int facing = off > -256 && off < 256;
+    const int held = acu_held(b, u);                      /* RESERVE hanging back: missiles only, now and then */
     /* hand weapon */
-    if (u->a_hand != ACR_GEN1_OWPN_NONE) {
+    if (held) u->a_burst = 0;
+    else if (u->a_hand != ACR_GEN1_OWPN_NONE) {
         const ours_wpn *w = &k_ours_wpn[u->a_hand];
         if (u->a_burst) {
             if (!u->los) u->a_burst = 0;
@@ -6447,10 +6565,10 @@ static void acu_weapons(acr_gen1_battle *b, int ui, const tview *t) {
             if (missile) {
                 acu_fire(b, ui, t, u->a_back, u->a_back_attack, u->a_back_impact, 1, -(int32_t)u->half / 2);
                 acu_fire(b, ui, t, u->a_back, u->a_back_attack, u->a_back_impact, 1, (int32_t)u->half / 2);
-                u->a_back_timer = (uint16_t)(ACU_BACK_WAIT + urand(b, 61));
+                u->a_back_timer = (uint16_t)(held ? ACU_RESERVE_WAIT + urand(b, 121) : ACU_BACK_WAIT + urand(b, 61));
             } else if (!u->a_air && !u->a_dodge) {
                 acu_fire(b, ui, t, u->a_back, u->a_back_attack, u->a_back_impact, 0, -(int32_t)u->half / 2);
-                u->a_back_timer = (uint16_t)(ACU_CANNON_WAIT + urand(b, 61));
+                u->a_back_timer = (uint16_t)(held ? ACU_RESERVE_WAIT + urand(b, 121) : ACU_CANNON_WAIT + urand(b, 61));
                 u->a_vx = u->a_vz = 0;                   /* it plants its feet for the shot */
             }
         }

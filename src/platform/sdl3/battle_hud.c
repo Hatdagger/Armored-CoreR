@@ -268,6 +268,31 @@ void battle_hud_draw(const battle_hud_state *s, float hud_w, int frame) {
         }
     }
 
+    /* Uplink Hack (ours, 2026-12-13): UPLINK and the hack's bar under the
+     * compass, its width; green while it climbs, amber when contested,
+     * grey when nobody holds the zone. Sized for 4:3 at 480p (PS1 pixels x 2). */
+    if (s->uplink_on) {
+        const int pm = s->uplink_permille < 0 ? 0 : s->uplink_permille > 1000 ? 1000 : s->uplink_permille;
+        const float x0 = 97, w = 128, y = 34;
+        uint8_t c[3] = { 58, 214, 58 };
+        const char *st = "HACKING";
+        if (s->uplink_attacker) {   /* the attacking side: stop it */
+            if (s->uplink_state == 2) { st = "STALLED"; hud_look_tint(58, 214, 58, c); }
+            else if (s->uplink_state == 0) { c[0] = 150; c[1] = 150; c[2] = 150; st = "STALLED"; }
+            else if (s->uplink_state == 3) { c[0] = 230; c[1] = 48; c[2] = 40; st = "COMPLETE"; }
+            else { c[0] = 230; c[1] = 48; c[2] = 40; st = "STOP THE HACK"; }
+        }
+        else if (s->uplink_state == 2) { c[0] = 240; c[1] = 170; c[2] = 40; st = "CONTESTED"; }
+        else if (s->uplink_state == 0) { c[0] = 150; c[1] = 150; c[2] = 150; st = "HOLD THE ZONE"; }
+        else if (s->uplink_state == 3) st = "COMPLETE";
+        else hud_look_tint(58, 214, 58, c);
+        box(M, x0 - 1, y - 1, w + 2, 6, 0, 0, 0, 170, ACR_HUD_ALPHA);
+        box(M, x0, y, w * (float)pm / 1000.0f, 4, c[0], c[1], c[2], 255, ACR_HUD_ALPHA);
+        SDL_snprintf(line, sizeof line, "UPLINK %d%%", pm / 10);
+        text(M, x0, y + 7, line, 0, c[0], c[1], c[2]);
+        text_r(M, x0 + w, y + 7, st, 0, c[0], c[1], c[2]);
+    }
+
     /* REC and the line under it (top right), only while a replay is being
      * recorded (arena and VS fights). The game has it at y 20, where the
      * round clock now sits (above the radar, the user's layout), so it
@@ -361,6 +386,30 @@ void battle_hud_draw(const battle_hud_state *s, float hud_w, int frame) {
                 for (int i = -6; i <= 6; ++i) {
                     const float t = c0 + (float)i * (3.0f * 3.14159265f / 180.0f);
                     box(R, SDL_floorf(284 + 22.0f * SDL_cosf(t)), SDL_floorf(80 + 22.0f * SDL_sinf(t)), 1, 1, lit, lit, 0, 255, ACR_HUD_ALPHA);
+                }
+            }
+        }
+        if (s->uplink_on) {
+            /* The uplink zone (ours): its circle in dots, clipped to the radar;
+             * out of range, a short cyan arc on the rim toward it. */
+            float cx, cy;
+            radar_xy(s->uplink_dx, s->uplink_dz, sn, cs, k, &cx, &cy);
+            const float rr = (float)s->uplink_r * k;
+            const uint8_t ur = s->uplink_state == 2 ? 240 : 90, ug = s->uplink_state == 2 ? 170 : 230, ub = s->uplink_state == 2 ? 40 : 255;
+            int drawn = 0;
+            for (int i = 0; i < 40; ++i) {
+                const float t = (float)i * (6.2831853f / 40.0f);
+                const float px = cx + rr * SDL_cosf(t), py = cy + rr * SDL_sinf(t);
+                if (px * px + py * py > 22.0f * 22.0f) continue;
+                box(R, SDL_floorf(284 + px), SDL_floorf(80 + py), 1, 1, ur, ug, ub, 255, ACR_HUD_ALPHA);
+                ++drawn;
+            }
+            if (cx * cx + cy * cy <= 22.0f * 22.0f) box(R, SDL_floorf(284 + cx) - 1, SDL_floorf(80 + cy) - 1, 3, 3, ur, ug, ub, 255, ACR_HUD_ALPHA);
+            else if (!drawn) {
+                const float c0 = SDL_atan2f(cy, cx);
+                for (int i = -4; i <= 4; ++i) {
+                    const float t = c0 + (float)i * (3.0f * 3.14159265f / 180.0f);
+                    box(R, SDL_floorf(284 + 22.0f * SDL_cosf(t)), SDL_floorf(80 + 22.0f * SDL_sinf(t)), 1, 1, ur, ug, ub, 255, ACR_HUD_ALPHA);
                 }
             }
         }

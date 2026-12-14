@@ -31,6 +31,8 @@ typedef struct acr_gen1_flight {
     uint16_t turn;      /* most the heading turns a tick, 4096 a turn */
     uint16_t cone;      /* gives up once the target leaves +- this after being inside */
     uint8_t  kind;      /* 3 splits into four, 5 and 11 never give up */
+    uint8_t  lead;      /* aim-ahead passes toward where the target will be (flight +0x14,
+                         * 0x80088F60 -> 0x800155DC); 0 = straight at it */
 } acr_gen1_flight;
 
 typedef struct acr_gen1_weapon {
@@ -235,9 +237,12 @@ enum { ACR_GEN1_LEGS_TWO, ACR_GEN1_LEGS_FOUR, ACR_GEN1_LEGS_TRACKS };
 uint8_t acr_gen1_cannon_kick(uint8_t base_recoil, uint16_t table_kick, uint32_t stability, uint32_t carried_weight);
 
 #define ACR_GEN1_MAX_WEAPONS 4   /* arm weapon, back left, back right, blade */
-#define ACR_GEN1_MAX_SHOTS   128
+#define ACR_GEN1_MAX_SHOTS   384   /* 128 before 2026-12-12 (crowded missions) */
 #define ACR_GEN1_MAX_LOCKS   6     /* locks on one target (lock slot +0x26) */
-#define ACR_GEN1_MAX_FIGHTERS 4
+#define ACR_GEN1_MAX_FIGHTERS 16   /* 4 before 2026-12-12 (big matches: up to 16 real ACs) */
+/* Fighters' teams: 0..ACR_GEN1_MAX_TEAMS - 1 (two teams before 2026-12-12;
+ * free-for-all gives each AC its own). Units are on team 0 (your side) or 1. */
+#define ACR_GEN1_MAX_TEAMS    16
 
 /* Teams and targets (ours; the game has only two ACs). battle.count = 0 is
  * the old two-AC fight: fighter i is team i and always aims at 1 - i. With
@@ -353,7 +358,7 @@ typedef struct acr_gen1_fighter {
     uint16_t jam_ticks;
     uint8_t  noise_canceler;
     int16_t  last_missile;                     /* shot index of the latest missile launched (+0x1C) */
-    uint8_t  team;                             /* 0 or 1 (used when battle.count is set) */
+    uint8_t  team;                             /* 0..ACR_GEN1_MAX_TEAMS - 1 (used when battle.count is set) */
     int8_t   target;                           /* fighter aimed at, -1 none (battle.count set) */
     /* Modern controls (SP-MODERN fitted; see ACR_GEN1_MODERN_* below) */
     uint8_t  modern;
@@ -495,7 +500,7 @@ typedef struct acr_gen1_shot_end {
  * full record. Big (#0): 15 ticks to 1,262; medium (#5): 10 ticks to 575.
  * Missiles of flight kinds 2-7 end in #5 (kind 5, WM-AT: #18, 20 ticks to
  * about 3,700) with attack / 8 and impact / 4 (MoA 0x800896A0). */
-#define ACR_GEN1_MAX_BLASTS 16
+#define ACR_GEN1_MAX_BLASTS 48   /* 16 before 2026-12-12 */
 typedef struct acr_gen1_blast {
     uint8_t  active, owner, life, energy, impact;
     uint8_t  smoke, burn;                      /* from the shot's weapon: units hit smoke / burn */
@@ -503,8 +508,8 @@ typedef struct acr_gen1_blast {
     uint16_t attack;
     int32_t  x, y, z;                          /* 1/64 world units */
     int32_t  scale, growth, change, prev, falloff;
-    uint8_t  fmask;                            /* fighters already hit */
-    uint64_t umask;                            /* units already hit */
+    uint16_t fmask;                            /* fighters already hit (bit i; ACR_GEN1_MAX_FIGHTERS <= 16) */
+    uint64_t umask[2];                         /* units already hit (bit u; ACR_GEN1_MAX_UNITS <= 128) */
 } acr_gen1_blast;
 
 /* ---- Modern controls (the SP-MODERN option) ----
@@ -586,8 +591,11 @@ typedef struct acr_gen1_modern_tuning {
  * - Body: chunk 12 entry +0 (half width, either side) and +2 (height).
  * - MT brain (map 6 code 0x800A3A9C / 0x800A38B4 / 0x800A3430): see
  *   acr_gen1_battle.c, "Units". */
-#define ACR_GEN1_MAX_UNITS 64
+#define ACR_GEN1_MAX_UNITS 96   /* 64 before 2026-12-12 (missions with up to 30 AC units) */
 #define ACR_GEN1_UNIT(u)   (ACR_GEN1_MAX_FIGHTERS + (u))
+/* Targets are kept in int8_t (fighter or unit number) and blasts mark units
+ * hit in 128 bits: the fighters and units together must stay under 128. */
+typedef char acr_gen1_targets_fit[(ACR_GEN1_MAX_FIGHTERS + ACR_GEN1_MAX_UNITS <= 127) ? 1 : -1];
 enum { ACR_GEN1_BRAIN_NONE, ACR_GEN1_BRAIN_MT, ACR_GEN1_BRAIN_TURRET,
        /* From a mission spec's unit kinds (acr_gen1_unit_set_kind; ACG1PLUS
         * missions/moa/enemy-units.md 4 and 8): */
@@ -766,13 +774,19 @@ typedef struct acr_gen1_unit {
     int16_t  a_vx, a_vz, a_vy;                 /* its speed, world units a tick (y down) */
     uint16_t a_hand_timer, a_back_timer, a_think;
     int32_t  a_goal_x, a_goal_z;               /* where it is heading (world units) */
+    /* where its hand / back weapon's barrel is on its standing model
+     * (right, up, ahead of its feet, world units; the platform measures
+     * them, 2026-12-14); a_mz_ok bit 0 hand, bit 1 back: unknown = the old
+     * front-of-the-body spot */
+    int16_t  a_hand_mz[3], a_back_mz[3];
+    uint8_t  a_mz_ok;
 } acr_gen1_unit;
 
 /* AC units' tactics (a mission file's `ac_unit = [..., "TACTIC", group]`).
  * Members of one group share their leader's target (the first of the group
  * still standing); see acr_gen1_battle.c "AC units" for each. */
 enum { ACR_GEN1_ACU_BALANCED, ACR_GEN1_ACU_RUSH, ACR_GEN1_ACU_SNIPER, ACR_GEN1_ACU_FLANK, ACR_GEN1_ACU_COVER,
-       ACR_GEN1_ACU_TACTICS };
+       ACR_GEN1_ACU_RESERVE, ACR_GEN1_ACU_TACTICS };
 /* An AC unit's look: the AC animation the platform plays for it. */
 enum { ACR_GEN1_ACU_POSE_STAND, ACR_GEN1_ACU_POSE_WALK_FWD, ACR_GEN1_ACU_POSE_WALK_BACK, ACR_GEN1_ACU_POSE_WALK_LEFT,
        ACR_GEN1_ACU_POSE_WALK_RIGHT, ACR_GEN1_ACU_POSE_BOOST_FWD, ACR_GEN1_ACU_POSE_BOOST_BACK,
@@ -1143,6 +1157,17 @@ int acr_gen1_battle_out_of_area(const acr_gen1_battle *b, int i);
  * whose ACs are all down loses, both teams down is a draw; out of area
  * counts as down. Time up: the higher total AP wins, equal is a draw. */
 int acr_gen1_battle_result(const acr_gen1_battle *b, int time_up);
+/* The same for any number of teams (2026-12-12, big matches): the team that
+ * won (0..ACR_GEN1_MAX_TEAMS - 1), ACR_GEN1_FIGHTING, or ACR_GEN1_DRAW. The
+ * last team with an AC standing wins; all down at once is a draw; time up:
+ * the highest total AP. acr_gen1_battle_result is this seen from team 0
+ * (1 team 0 won, 2 another team won, 3 a draw); with two teams both read
+ * the same as before. */
+#define ACR_GEN1_FIGHTING (-1)
+#define ACR_GEN1_DRAW     (-2)
+int acr_gen1_battle_winner(const acr_gen1_battle *b, int time_up);
+/* How many teams the fighters are on (the highest team + 1, at least 2). */
+int acr_gen1_battle_teams(const acr_gen1_battle *b);
 
 /* An enemy AC's record weapon as a weapon the battle can fire (enemy-ac.md
  * 12.1): the player weapon `part` whose shot it is (look, speed, spread,

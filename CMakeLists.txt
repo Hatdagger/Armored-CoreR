@@ -40,6 +40,7 @@ add_library(acr_gen1 STATIC
     src/gen1/acr_gen1_mission.c
     src/gen1/acr_gen1_gimmick.c
     src/gen1/acr_gen1_missions.c
+    src/gen1/acr_gen1_faction.c
     src/gen1/acr_gen1_moa_flow.c
     src/gen1/acr_gen1_garage.c
     src/gen1/acr_gen1_perf.c
@@ -360,6 +361,11 @@ target_sources(acr_net PRIVATE src/net/acr_lockstep.c)
 add_executable(test_lockstep tests/test_lockstep.c)
 target_link_libraries(test_lockstep PRIVATE acr_net)
 add_test(NAME lockstep COMMAND test_lockstep)
+# Host-run netplay for big matches: up to 16 machines (docs/BIG-MATCHES.md). Part of acr_net.
+target_sources(acr_net PRIVATE src/net/acr_hostrun.c)
+add_executable(test_hostrun tests/test_hostrun.c)
+target_link_libraries(test_hostrun PRIVATE acr_net)
+add_test(NAME hostrun COMMAND test_hostrun)
 add_executable(test_model tests/test_model.c)
 target_link_libraries(test_model PRIVATE acr_model acr_import_lib)
 add_test(NAME model COMMAND test_model ${CMAKE_CURRENT_BINARY_DIR}/test_model.png)
@@ -393,12 +399,12 @@ if(ACR_BUILD_GAME)
                    src/platform/sdl3/demo_stage.c src/platform/sdl3/demo_units.c src/platform/sdl3/gen2_ac.c src/platform/sdl3/garage.c src/platform/sdl3/hangar_scene.c src/platform/sdl3/hangar3d.c src/platform/sdl3/rogue.c src/platform/sdl3/arena.c
                    src/platform/sdl3/ranker.c src/platform/sdl3/controls.c src/platform/sdl3/mouse_aim.c
                    src/platform/sdl3/settings.c src/platform/sdl3/update.c src/platform/sdl3/pref_path.c src/platform/sdl3/save_loc.c src/platform/sdl3/split_android.c
-                   src/platform/sdl3/battle_hud.c src/platform/sdl3/battle_warn.c src/platform/sdl3/rumble.c src/platform/sdl3/hud_look.c src/platform/sdl3/fight_intro.c src/platform/sdl3/mission_intro.c src/platform/sdl3/net_link.c
+                   src/platform/sdl3/battle_hud.c src/platform/sdl3/battle_warn.c src/platform/sdl3/rumble.c src/platform/sdl3/hud_look.c src/platform/sdl3/fight_intro.c src/platform/sdl3/mission_intro.c src/platform/sdl3/net_link.c src/platform/sdl3/net_party.c
                    src/platform/sdl3/net_menu.c src/platform/sdl3/net_brief_ui.c src/platform/sdl3/net_relay.c src/platform/sdl3/net_lobby.c src/platform/sdl3/partner_gate.c src/platform/sdl3/stage_preview.c src/platform/sdl3/stage_list.c src/platform/sdl3/save_list.c
                    src/platform/sdl3/fx.c src/platform/sdl3/sfx.c src/platform/sdl3/music.c src/platform/sdl3/menu_song.c src/platform/sdl3/ambience.c src/platform/sdl3/rogue_sound.c
                    src/platform/sdl3/disc_pick.c
                    src/platform/sdl3/vs_screen.c src/platform/sdl3/emblem.c
-                   src/platform/sdl3/missions.c src/platform/sdl3/ui_style.c src/platform/sdl3/mail.c
+                   src/platform/sdl3/missions.c src/platform/sdl3/ui_style.c src/platform/sdl3/mail.c src/platform/sdl3/allegiance.c src/platform/sdl3/results.c
                    src/platform/sdl3/ai_pilot.c src/platform/sdl3/ac1_workbench.c
                    ${CMAKE_CURRENT_BINARY_DIR}/acr_community_data.c)
     # The Community Arena list (data/community/arena.txt; the update build
@@ -458,6 +464,10 @@ if(ACR_BUILD_GAME)
         target_compile_definitions(acr-mission-builder PRIVATE "ACR_RELAY_URL=\"${ACR_RELAY_URL}\"")
         target_include_directories(acr-mission-builder PRIVATE src/platform/sdl3 src/gen1)
         target_link_libraries(acr-mission-builder PRIVATE acr_import_lib acr_gen1 acr_model acr_light acr_render_gl acr_core ${ACR_SDL_TARGET})
+        # the sample missions next to it (copied into MY MISSIONS once, docs/missions/examples)
+        add_custom_command(TARGET acr-mission-builder POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_SOURCE_DIR}/docs/missions/examples
+                    $<TARGET_FILE_DIR:acr-mission-builder>/mission-examples)
         if(NOT MSVC)
             target_link_libraries(acr-mission-builder PRIVATE m)
         endif()

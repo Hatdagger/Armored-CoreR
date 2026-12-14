@@ -478,6 +478,7 @@ static void write_weapon(FILE *f, const char *c, uint32_t index) {
                 field(f, "turn", turn, "most the heading turns per step, 4096 a turn");
                 field(f, "cone", cone, "gives up once the target leaves this +- cone after being in it");
             }
+            if (vs_u16(ft + 0x14, &v)) field(f, "lead", v, "aim-ahead passes: homes on where the target will be");
             /* Kind 3 splits into four kind-0 missiles six steps after ignition. */
             if (kind == 3 && vs_u16(0x80093114u + 0xE, &v) && vs_u16(0x80093114u + 0xC, &a) &&
                 vs_u16(0x80093114u, &fuel) && vs_u16(0x80093114u + 2, &life) &&
@@ -488,6 +489,7 @@ static void write_weapon(FILE *f, const char *c, uint32_t index) {
                 field(f, "split_life", life, NULL);
                 field(f, "split_turn", turn, NULL);
                 field(f, "split_cone", cone, NULL);
+                if (vs_u16(0x80093114u + 0x14, &v)) field(f, "split_lead", v, NULL);
             }
             write_tubes(f, c, index, w[1], l[2], l[3]);
         }

@@ -7,6 +7,7 @@
 #include "acr_gen1_battle.h"
 #include "acr_gen1_missions.h"
 #include "acr_gen1_custom.h"
+#include "acr_gen1_faction.h"
 
 static int failures;
 #define EXPECT(c) do { if (!(c)) { printf("FAIL %s:%d %s\n", __FILE__, __LINE__, #c); ++failures; } } while (0)
@@ -130,6 +131,7 @@ static void test_record(void) {
     strcpy(h.pilot_name, "RAVEN");
     static char text[16384];
     size_t n = acr_gen1_save_write(&h, text, sizeof text);
+    rec.allegiance = ACR_FACTION_INDEPENDENT;
     n += acr_gen1_mission_record_write(&rec, text + n, sizeof text - n);
     EXPECT(n < sizeof text);
     EXPECT(acr_gen1_save_read(&h2, text) && h2.credits == 4321);
@@ -137,9 +139,18 @@ static void test_record(void) {
     EXPECT(back.sorties == 999 && back.successes == 3 && back.failures == 1);
     EXPECT(acr_gen1_mission_flags(&back, "P4") == (ACR_GEN1_MISSION_DONE_BIT | ACR_GEN1_MISSION_FAILED_BIT));
     EXPECT(acr_gen1_mission_flags(&back, "MOA-03") == ACR_GEN1_MISSION_DONE_BIT);
+    EXPECT(back.allegiance == ACR_FACTION_INDEPENDENT);   /* the side kept (docs/FACTIONS.md) */
+    /* a save from before the Nest went neutral (2026-12-13): pick again */
+    acr_gen1_mission_record_read(&back, "[missions]\nallegiance   = \"nest\"\n");
+    EXPECT(back.allegiance == ACR_FACTION_NONE);
+    EXPECT(acr_faction_pickable(ACR_FACTION_CHROME) && acr_faction_pickable(ACR_FACTION_INDEPENDENT) && !acr_faction_pickable(ACR_FACTION_NEST));
     /* An older save with no [missions] section: an empty record. */
     acr_gen1_mission_record_read(&back, "format = 2\n[ac]\nhead = 1\n");
-    EXPECT(back.sorties == 0 && back.n == 0);
+    EXPECT(back.sorties == 0 && back.n == 0 && back.allegiance == ACR_FACTION_NONE);
+    /* No side picked: no line, so older games read it as before. */
+    rec.allegiance = 0;
+    acr_gen1_mission_record_write(&rec, text, sizeof text);
+    EXPECT(!strstr(text, "allegiance"));
 }
 
 /* P4's variants: the 40/40/20 roll, what each is briefed and flown as. */
@@ -293,6 +304,16 @@ static void test_triggers(void) {
     EXPECT(tm.trig[0].v[0] == -500 && tm.trig[0].v[2] == 500 && tm.trig[0].n == 1 && tm.trig[0].list[0] == 51);
     EXPECT(tm.trig[1].when == ACR_GEN1_TRIG_TIME && !strcmp(tm.trig[1].say, "Hello, Raven."));
     EXPECT(tm.trig[2].when == ACR_GEN1_TRIG_AFTER && tm.trig[3].act == ACR_GEN1_TRIG_WIN);
+    /* keys and doors */
+    const char *keys = "id = \"T3\"\nname = \"Keys\"\nmap = 2\nwin = \"destroy all\"\n"
+                       "unit = [\"50:3\", 100, 0, 2000, 0]\nlock = [88, 141]\n"
+                       "trigger = [\"key\", 1, 0, 0, 0, \"open\", 88, 141]\nkey = [-3250, 0, -9900]\n";
+    EXPECT(acr_gen1_custom_parse(keys, strlen(keys), &tm, err, sizeof err));
+    EXPECT(tm.keys == 1 && tm.key[0][2] == -9900 && tm.locks == 2 && tm.lock[1] == 141);
+    EXPECT(tm.trig[0].when == ACR_GEN1_TRIG_KEY && tm.trig[0].act == ACR_GEN1_TRIG_OPEN && tm.trig[0].n == 2 && tm.trig[0].list[1] == 141);
+    const char *nokey = "id = \"T4\"\nname = \"No key\"\nmap = 2\nwin = \"destroy all\"\n"
+                        "unit = [\"50:3\", 100, 0, 2000, 0]\ntrigger = [\"key\", 1, 0, 0, 0, \"win\"]\n";
+    EXPECT(!acr_gen1_custom_parse(nokey, strlen(nokey), &tm, err, sizeof err) && strstr(err, "key"));
     const char *bad[] = {
         "trigger = [\"area\", 1, 2, 3, \"say\", \"x\"]\n",           /* area needs 4 numbers */
         "trigger = [\"after\", 2, 1, 0, 0, \"say\", \"x\"]\n",        /* after itself */
@@ -309,7 +330,107 @@ static void test_triggers(void) {
     }
 }
 
+/* Factions (docs/FACTIONS.md): client names, rivals, the list order, and
+ * every built-in mission's client is one of the three sides. */
+static void test_factions(void) {
+    EXPECT(acr_faction_of_client("Murakumo Millennium") == ACR_FACTION_MURAKUMO);
+    EXPECT(acr_faction_of_client("CHROME") == ACR_FACTION_CHROME);
+    EXPECT(acr_faction_of_client("Raven's Nest") == ACR_FACTION_NEST);
+    EXPECT(acr_faction_of_client("Player") == ACR_FACTION_NONE && acr_faction_of_client("") == ACR_FACTION_NONE);
+    EXPECT(acr_faction_against("Chrome", "") == ACR_FACTION_MURAKUMO);
+    EXPECT(acr_faction_against("Murakumo Millennium", NULL) == ACR_FACTION_CHROME);
+    EXPECT(acr_faction_against("Raven's Nest", "") == ACR_FACTION_NONE);
+    EXPECT(acr_faction_against("Raven's Nest", "Chrome") == ACR_FACTION_CHROME);
+    for (int f = 1; f < ACR_FACTION_COUNT; ++f) EXPECT(acr_faction_from_key(acr_faction_key(f)) == f);
+    EXPECT(acr_faction_from_key("rebels") == ACR_FACTION_NONE);
+    /* your side first, then the other sides' jobs, then clients outside the war */
+    EXPECT(acr_faction_list_order(ACR_FACTION_CHROME, ACR_FACTION_CHROME) == 0);
+    EXPECT(acr_faction_list_order(ACR_FACTION_CHROME, ACR_FACTION_MURAKUMO) == 1);
+    EXPECT(acr_faction_list_order(ACR_FACTION_CHROME, ACR_FACTION_NONE) == 2);
+    EXPECT(acr_faction_list_order(ACR_FACTION_INDEPENDENT, ACR_FACTION_NEST) == acr_faction_list_order(ACR_FACTION_INDEPENDENT, ACR_FACTION_CHROME));
+    /* the war board (stage 3) */
+    acr_faction_war w;
+    EXPECT(acr_faction_war_parse(&w, "season 2027-01\nstarts 2027-01-01\nends 2027-02-01\njobs 12\n"
+                                     "side murakumo 80 40 15\nside chrome 120 60 0\nlast 2026-12 chrome\n"));
+    EXPECT(!strcmp(w.season, "2027-01") && w.jobs == 12 && w.last_winner == ACR_FACTION_CHROME);
+    EXPECT(w.share[ACR_FACTION_MURAKUMO] == 40 && w.bonus[ACR_FACTION_MURAKUMO] == 15 && w.bonus[ACR_FACTION_CHROME] == 0);
+    EXPECT(acr_faction_losing(&w) == ACR_FACTION_MURAKUMO);
+    EXPECT(acr_faction_pay(&w, ACR_FACTION_CHROME, ACR_FACTION_MURAKUMO, 10000) == 11500);    /* the loser pays more */
+    EXPECT(acr_faction_pay(&w, ACR_FACTION_CHROME, ACR_FACTION_CHROME, 10000) == 10000);
+    EXPECT(acr_faction_pay(&w, ACR_FACTION_NEST, ACR_FACTION_NEST, 10000) == 10000);          /* Nest jobs are neutral: no war bonus */
+    EXPECT(acr_faction_pay(&w, ACR_FACTION_INDEPENDENT, ACR_FACTION_MURAKUMO, 10000) == 14375);
+    EXPECT(acr_faction_pay(NULL, ACR_FACTION_INDEPENDENT, ACR_FACTION_CHROME, 10000) == 12500);   /* offline: no war bonus */
+    EXPECT(acr_faction_cost(ACR_FACTION_INDEPENDENT, 1000) == 1500 && acr_faction_cost(ACR_FACTION_NEST, 1000) == 1000);
+    EXPECT(acr_faction_war_aid(&w, ACR_FACTION_INDEPENDENT, ACR_FACTION_MURAKUMO));
+    EXPECT(!acr_faction_war_aid(&w, ACR_FACTION_INDEPENDENT, ACR_FACTION_CHROME) && !acr_faction_war_aid(&w, ACR_FACTION_NEST, ACR_FACTION_MURAKUMO));
+    EXPECT(acr_faction_list_order_war(&w, ACR_FACTION_INDEPENDENT, ACR_FACTION_MURAKUMO) <
+           acr_faction_list_order_war(&w, ACR_FACTION_INDEPENDENT, ACR_FACTION_CHROME));
+    EXPECT(!acr_faction_war_parse(&w, "error=not found\n") && acr_faction_losing(&w) == ACR_FACTION_NONE);
+    w.share[ACR_FACTION_MURAKUMO] = 1;   /* a big bonus is capped */
+    EXPECT(acr_faction_war_parse(&w, "season preseason\nside murakumo 1 2 90\nside chrome 99 98 0\n") && w.bonus[ACR_FACTION_MURAKUMO] == ACR_FACTION_BONUS_MAX);
+    static acr_gen1_mission_list l;
+    acr_gen1_missions_build(&l, NULL);
+    int sides[ACR_FACTION_COUNT] = { 0 };
+    for (int i = 0; i < l.count; ++i) {
+        const int f = acr_faction_of_client(l.m[i].requester);
+        if (!f) printf("FAIL mission %s: client \"%s\" is no side\n", l.m[i].id, l.m[i].requester);
+        EXPECT(f != ACR_FACTION_NONE);
+        ++sides[f];
+    }
+    EXPECT(sides[ACR_FACTION_MURAKUMO] && sides[ACR_FACTION_CHROME] && sides[ACR_FACTION_NEST]);
+}
+
+/* Progression (owner, 2026-12-13): a few jobs a client, easiest first. */
+static void test_progress(void) {
+    static acr_gen1_mission_list l;
+    static acr_gen1_mission_record rec;
+    memset(&rec, 0, sizeof rec);
+    acr_gen1_missions_build(&l, NULL);
+    int rows[ACR_GEN1_MISSIONS_MAX], n = 0;
+    for (int i = 0; i < l.count; ++i)   /* our folder: P4 and the C missions */
+        if (l.m[i].own || (l.m[i].custom && !l.m[i].user)) rows[n++] = i;
+    EXPECT(n > 20);
+    int got[ACR_GEN1_MISSIONS_MAX];
+    memcpy(got, rows, sizeof rows);
+    const int k = acr_gen1_missions_progress(&l, &rec, got, n, 3);
+    EXPECT(k < n);
+    /* each client: at most 3 open (not locked), the cheapest first */
+    const char *clients[] = { "Murakumo Millennium", "Chrome", "Raven's Nest" };
+    for (int c = 0; c < 3; ++c) {
+        int open = 0, last = -1, first = -1;
+        for (int q = 0; q < k; ++q) {
+            const acr_gen1_mission_info *m = &l.m[got[q]];
+            if (strcmp(m->requester, clients[c]) || acr_gen1_mission_locked(&rec, m, NULL)) continue;
+            ++open;
+            if (first < 0) first = got[q];
+            EXPECT(m->reward >= last);
+            last = m->reward;
+        }
+        EXPECT(open >= 1 && open <= 3);
+        if (c == 0) EXPECT(!strcmp(l.m[first].id, "C5"));   /* Seabed Sweep, the lowest pay */
+    }
+    /* a client's rows stay together */
+    for (int q = 2; q < k; ++q)
+        if (!strcmp(l.m[got[q - 2]].requester, l.m[got[q]].requester))
+            EXPECT(!strcmp(l.m[got[q - 1]].requester, l.m[got[q]].requester));
+    /* clearing one: it stays (after the open ones) and the next is offered */
+    acr_gen1_mission_book(&rec, "C5", 1);
+    memcpy(got, rows, sizeof rows);
+    const int k2 = acr_gen1_missions_progress(&l, &rec, got, n, 3);
+    EXPECT(k2 == k + 1);
+    int seen = 0, open = 0;
+    for (int q = 0; q < k2; ++q) {
+        const acr_gen1_mission_info *m = &l.m[got[q]];
+        if (strcmp(m->requester, "Murakumo Millennium")) continue;
+        if (!strcmp(m->id, "C5")) { seen = 1; EXPECT(open == 3); }
+        else if (!seen) ++open;
+    }
+    EXPECT(seen);
+}
+
 int main(void) {
+    test_progress();
+    test_factions();
     test_triggers();
     test_share();
     test_user_missions();

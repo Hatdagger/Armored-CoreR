@@ -6,6 +6,9 @@
  *   HOST     how people can find you (show on LAN, public online list,
  *            briefing code; direct IP always works), input delay, START.
  *   JOIN     type an address (direct IP) or enter a briefing code.
+ * Big matches (2026-12-12, docs/BIG-MATCHES.md): HOST has a BIG MATCH part
+ * (mode: versus or a co-op mission; ACs / players, teams, stage, HOST A BIG
+ * MATCH); JOIN joins one at the address.
  * No game type or stage is picked here any more: once connected, each
  * player has their own hub and picks what to play there.
  * Controller first (the address has an on-screen picker); the keyboard can
@@ -21,12 +24,17 @@
 #define NET_MENU_LOBBIES 6                /* open lobbies shown (online) */
 #define NET_MENU_STAGES 22   /* stage_list.h STAGE_LIST_VERSUS_N */
 #define NET_MODE_ROGUE 3                 /* net_menu.coop_ai: Rogue Arena co-op */
+#define NET_MENU_MISSIONS 64              /* big match co-op missions offered */
+#define NET_MENU_COOP_MAX 4               /* players in a big match co-op mission */
+#define NET_MENU_VS_MAX 8                 /* players in a versus mission (4 a side) */
 
 typedef enum net_menu_command {
     NM_NONE, NM_HOST, NM_JOIN, NM_BACK,
     NM_HOST_ONLINE,              /* host over the internet: show a mission briefing */
     NM_JOIN_BRIEF,               /* join over the internet: enter a mission briefing */
-    NM_JOIN_LOBBY                /* join an open lobby: address in join_to, lobby in join_lobby */
+    NM_JOIN_LOBBY,               /* join an open lobby: address in join_to, lobby in join_lobby */
+    NM_PARTY_HOST,               /* host a big match (net_party.h): big_acs, big_teams, the stage pick */
+    NM_PARTY_JOIN                /* join a big match: address in join_to */
 } net_menu_command;
 
 /* Kept for old callers: the screen is always everything now. */
@@ -47,6 +55,13 @@ typedef struct net_menu {
     int coop_ai;                     /* mode: 0 VS (1v1), 1 or 2: co-op against that many AI ACs,
                                         NET_MODE_ROGUE: Rogue Arena co-op (your run) */
     int ai_preset;                   /* co-op: the AI's style (ACR_GEN1_AI_BALANCED ...) */
+    int big_acs;                     /* big match: ACs in it, players + AI (2..16) */
+    int big_teams;                   /* big match: teams (2..16; 16 = free-for-all) */
+    int big_mode;                    /* big match: 0 versus, k: mission big_mission_id[k - 1] */
+    int big_missions;                /* missions offered (filled by the caller) */
+    unsigned char big_mission_vs[NET_MENU_MISSIONS];   /* that entry is a versus mission (players on 2 sides) */
+    char big_mission_id[NET_MENU_MISSIONS][8];
+    char big_mission_name[NET_MENU_MISSIONS][28];
     char address[64];                /* join by address */
     int picker;                      /* address picker: which key */
     net_found found[NET_MENU_FOUND];
@@ -79,6 +94,9 @@ int net_menu_stage_at(int i);
 net_menu_command net_menu_input(net_menu *m, garage_action a, int keyboard, char *join_to, int join_size);
 /* Typed text (keyboard), added to the address while its row is selected. */
 void net_menu_text(net_menu *m, const char *text);
+/* Keeps the big match picks in range (co-op: at most NET_MENU_COOP_MAX players,
+ * a versus mission NET_MENU_VS_MAX). */
+void net_menu_big_fit(net_menu *m);
 /* Typing goes to the address now (letters shouldn't move the cursor). */
 int net_menu_typing(const net_menu *m);
 void net_menu_say(net_menu *m, const char *text);

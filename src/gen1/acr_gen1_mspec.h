@@ -35,6 +35,23 @@
 
 struct acr_gen1_battle;
 
+/* ---- Placement sets (2026-12-12, bigger missions) ----
+ * A set of placements by number (bit n = placement n). Placements 0-49 are
+ * the map's own, 50 and up our files' added units (acr_gen1_custom.h). Was
+ * one uint64_t (placements 0-63, 14 added units); two words now so a
+ * mission can add up to ACR_GEN1_CUSTOM_ADDS units (30 AC units and more). */
+#define ACR_GEN1_PLACEMENTS 128
+typedef struct acr_gen1_pset { uint64_t w[2]; } acr_gen1_pset;
+static inline int acr_gen1_pset_has(const acr_gen1_pset *s, int n) {
+    return n >= 0 && n < ACR_GEN1_PLACEMENTS && ((s->w[n >> 6] >> (n & 63)) & 1);
+}
+static inline void acr_gen1_pset_add(acr_gen1_pset *s, int n) {
+    if (n >= 0 && n < ACR_GEN1_PLACEMENTS) s->w[n >> 6] |= (uint64_t)1 << (n & 63);
+}
+static inline void acr_gen1_pset_or(acr_gen1_pset *s, acr_gen1_pset o) { s->w[0] |= o.w[0]; s->w[1] |= o.w[1]; }
+static inline int acr_gen1_pset_any(acr_gen1_pset s) { return (s.w[0] | s.w[1]) != 0; }
+static inline acr_gen1_pset acr_gen1_pset_all(void) { acr_gen1_pset s = { { ~(uint64_t)0, ~(uint64_t)0 } }; return s; }
+
 /* ---- Map sections (acr-import's stages/MM/sections.txt) ----
  * The mission map's block 7 records (52 bytes, 512 of them): a box, flags
  * (file +0x28) and a list of links. Which section the player is in and
@@ -136,6 +153,7 @@ enum {
      * axes, any height (ours: our mission files' capture key, C20). */
     ACR_MSC_PLAYER_NEAR,
     ACR_MSC_PLAYER_IN_AREA,    /* our mission files' triggers: x0 <= x <= x1, z0 <= z <= z1 (game axes, any height) */
+    ACR_MSC_UPLINK_DONE,       /* {"uplink_done": true}: the spec's uplink hack is complete (our files' `uplink`) */
     ACR_MSC_UNSUPPORTED        /* never holds (a condition the runner doesn't know) */
 };
 /* Actions (mission-spec.md 2.4). */
@@ -149,6 +167,8 @@ enum {
     ACR_MSA_STREAKS,           /* {"streaks": {...}}: points num[first..] fire at the player (acr_gen1_battle_streak) */
     ACR_MSA_BREAK_SECTIONS,    /* {"break_sections": [s...]}: a hit of 10,000 to each breakable (m4 0x800A3C9C) */
     ACR_MSA_HARDEN,            /* {"harden": [s...]}: our mission files: those breakables take no more hits (stay whole) */
+    ACR_MSA_LOCK,              /* {"lock": {"sections", "message"}}: our mission files: those doors (and the pieces
+                                * moving with them) locked, `message` their line when run into */
     /* {"fall": {"model", "from_point", "to_point", "speed", "ticks"}}: one of the map's
      * extra models (slot 72 + n) flies from a point toward another at speed world units
      * a tick and reaches it `ticks` later (m4's meteorite, its film's hook 0x800A3AB4 ->
@@ -306,10 +326,10 @@ typedef struct acr_gen1_mspec {
      * starts from a disc layout and leaves some of it out (acr_gen1_custom.h).
      * Like a placement the import couldn't make, one left out counts as
      * destroyed. */
-    uint64_t leave_out;
+    acr_gen1_pset leave_out;
     uint8_t  no_late;          /* our mission files: placements the script makes later (flag 0x40, the
                                   disc's reinforcements) are made like the rest (C7's flyers, 2026-12-08) */
-    uint64_t wrecked;          /* of those, the ones drawn as dark, smoking wrecks (acr_gen1_custom.h) */
+    acr_gen1_pset wrecked;     /* of those, the ones drawn as dark, smoking wrecks (acr_gen1_custom.h) */
     /* Our own missions: the enemies' attack and impact, percent of the disc's
      * (0 = 100: the disc's own). Applied when the units join (demo_units.c). */
     uint8_t  foe_damage, foe_impact;
@@ -332,8 +352,26 @@ typedef struct acr_gen1_mspec {
     /* Our mission files: placements (bit n) on the player's side (team 0;
      * `allies`), and placements held back until an event spawns them
      * (`later` and the waves; they are not made at their section). */
-    uint64_t allies, later;
+    acr_gen1_pset allies, later;
+    /* Our mission files' `uplink` (2026-12-13, Uplink Hack missions): a
+     * hacker at a tower digs through the hack while the player's side holds
+     * the ground around it, king-of-the-hill style. The hack (run.uplink_held)
+     * climbs one a tick while a team-0 fighter (a player) stands within
+     * uplink_r of (uplink_x, uplink_z), game axes, any height, and no enemy
+     * (a team-1 unit or fighter) is inside; condition {"uplink_done": true}
+     * holds once it reaches uplink_ticks. 0 = none. */
+    uint8_t  uplink_on;
+    int32_t  uplink_x, uplink_z, uplink_r;
+    uint32_t uplink_ticks;
 } acr_gen1_mspec;
+/* The uplink's radio lines (our mission files' own lines, missions_own_line;
+ * the base after the keys' and doors' 1008-1010): connected, 25 / 50 / 75%,
+ * enemy in the zone, nobody holding it, complete. */
+#define ACR_GEN1_MSPEC_UPLINK_LINE 1011
+enum { ACR_UPLINK_SAY_START, ACR_UPLINK_SAY_25, ACR_UPLINK_SAY_50, ACR_UPLINK_SAY_75, ACR_UPLINK_SAY_CONTESTED,
+       ACR_UPLINK_SAY_UNGUARDED, ACR_UPLINK_SAY_DONE, ACR_UPLINK_LINES };
+/* The uplink's state (run.uplink_state), for the HUD's bar. */
+enum { ACR_UPLINK_IDLE, ACR_UPLINK_HACKING, ACR_UPLINK_CONTESTED, ACR_UPLINK_DONE };
 #define ACR_GEN1_MSPEC_LINES 250   /* radio / COM lines (FDAT 205 block 4) */
 
 /* Reads a spec (JSON). 0 with a message in `err` when it isn't one. */
@@ -401,6 +439,13 @@ typedef struct acr_gen1_mspec_run {
     struct { uint8_t on, model; int16_t from[3], to[3]; uint16_t ticks, left; int32_t speed; } fall;
     uint8_t  gim_ready;        /* acr_gen1_mspec_gimmicks has set the map's moving parts up */
     uint8_t  steer;            /* the steering's state byte (m1 0x800AC144): 0, then 1..`after` */
+    /* The uplink hack (spec uplink_on): ticks held so far, its state
+     * (ACR_UPLINK_*), the lines said (bit per ACR_UPLINK_SAY_*; contested /
+     * unguarded are said again after uplink_quiet ticks without one). */
+    uint32_t uplink_held;
+    uint8_t  uplink_state;
+    uint16_t uplink_said;
+    uint16_t uplink_quiet;
 } acr_gen1_mspec_run;
 
 /* A "fall" in flight: 1 with the extra model's slot (72 + n), where it is
@@ -428,6 +473,8 @@ void acr_gen1_mspec_start(struct acr_gen1_battle *b, const acr_gen1_mspec *spec,
 /* One game tick (the battle calls it through acr_gen1_mission_tick). */
 void acr_gen1_mspec_tick(struct acr_gen1_battle *b);
 /* A radio / COM line shown by the map itself (a locked door's line). */
+/* Flag `name` of the running spec is set (0 when it has none). */
+int acr_gen1_mspec_flag(const struct acr_gen1_battle *b, const char *name);
 void acr_gen1_mspec_radio(struct acr_gen1_battle *b, int line, int box);
 
 /* The floor under fighter `fighter`, as the missions engine keeps it on
