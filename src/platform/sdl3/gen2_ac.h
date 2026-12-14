@@ -45,6 +45,11 @@ int gen2_ac_bounds(gen2_ac *g, float mn[3], float mx[3]);
 /* The selected AC (each loads once; NULL if the import has none). Re-run
  * acr-import if an older import only has ac.obj. */
 gen2_ac *gen2_ac_load(const char *import_dir);
+/* [Gen2] B2: the AC in `folder` (ac.glb, gait.toml, build.toml as acr-import
+ * writes them), e.g. the Gen 2 garage's (gen2_garage.h gen2_garage_active_dir).
+ * Loaded again only when its build.toml changed; NULL if there is none. Don't
+ * gen2_ac_free it. */
+gen2_ac *gen2_ac_load_dir(const char *folder);
 /* Its build.toml text (acr_gen2_acfile_parse), NULL if the import has none. */
 const char *gen2_ac_build_text(const gen2_ac *g);
 /* [Gen2] Its ai.toml text: an arena Raven's computer pilot for ACR's AI

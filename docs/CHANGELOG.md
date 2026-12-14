@@ -8,8 +8,8 @@ Changes big enough to need a way back. Newest first.
 Core 2 AC in GARAGE > GEN 2 TEST, with AC2's button layout, an overboost button and an AC2-style HUD.
 
 **Now.** Behind `ACR_GEN2` only:
-- SYSTEM > SETTINGS > TEST OPPONENT has a new row, GEN 2 PILOT: YOUR AC, or any AC2 AC of the import's list
-  (standard: the test AC). In GEN 2 TEST you then fly that AC2 AC: it moves by AC2's rules (its own
+- SYSTEM > SETTINGS > TEST OPPONENT has a new row, GEN 2 PILOT: GEN 2 GARAGE AC (the standard: the AC you built
+  in GEN 2 GARAGE, or the test AC while there is none), YOUR AC (your Gen 1 AC), or any AC2 AC of the import's list. In GEN 2 TEST you then fly that AC2 AC: it moves by AC2's rules (its own
   `acr_gen2_link`), fights with its own AC2 weapons, takes hits with its own AP, defence, stability and heat,
   locks with its own FCS, pays energy weapons from its AC2 bar, and is drawn as its AC2 model. The opponent is
   the GEN 2 OPPONENT as before, so a mirror match works (`gen2_ac_load_pilot`: the player's own copy).
@@ -24,10 +24,34 @@ Core 2 AC in GARAGE > GEN 2 TEST, with AC2's button layout, an overboost button 
 
 No re-import needed. Gen 1 plays as before; with `ACR_GEN2` off nothing changes.
 
-**Checked.** Builds with and without `ACR_GEN2`, no new warnings; all 57 tests pass. Not checked: in the running
+**Checked.** Builds with and without `ACR_GEN2`, no new warnings; all 58 tests pass. Not checked: in the running
 game (the cloud has no Master of Arena import) or on a device.
 
 **Way back.** `git revert -m 1 <this PR's merge commit>`.
+
+## 2026-12-14: [Gen2] GEN 2 GARAGE: build AC2 ACs from AC2's whole shop, by AC2's rules (Phase B step B2)
+
+**Why.** Gen 2 Phase B step B2 (owner approved the Phase B order): build, save and load AC2 ACs from AC2's full
+parts list, with AC2's fitting rules, Gen 2 saves kept apart from Gen 1's. Gen 2 builds only (`ACR_GEN2`).
+
+**Now.**
+- acr-import (AC2 disc) also writes `gen2/ac2/shop.toml` (all 202 shop parts with their records and weapon rows)
+  and `gen2/ac2/src/` (the disc files ACs are built from, ~110 MB); `acr_ac2_assemble` builds any AC from them with
+  the code that builds GEN 2 TEST's ACs (`build.toml` now carries the AC's `option_mask`).
+- `src/gen2/acr_gen2_garage.c`: the shop list, AC2's sortie check (incomplete, overweight, arms overweight, energy)
+  and fitting rules (booster on caterpillar / hover legs, weapon arms, two-slot back units, option slots), buy /
+  sell, and the Gen 2 save file. Rules and evidence: `docs/research/gen2-garage.md`.
+- GARAGE > GEN 2 GARAGE (`gen2_garage.c`): ASSEMBLY, OPTIONAL PARTS, SHOP, AC DATA (four stored ACs, EVERY PART
+  test switch, NEW GEN 2 GARAGE). Saved as `gen2-garage.toml` in the save folder (moves with SAVE LOCATION); the
+  AC is built into `gen2/garage-ac/` for GEN 2 TEST (`gen2_garage_active_dir`, `gen2_ac_load_dir`). One player,
+  not in split screen or online yet. The GARAGE column has up to 10 rows in Gen 2 builds.
+
+**Checked.** New `test_gen2_garage` (24 real parts: every rule, the shop, the save file there and back) passes; a
+custom AC (caterpillar legs, weapon arms, a two-slot unit, inside, extension, two options) built from a cloud import
+of the AC2 disc in 53 ms and read back by `acr_gen2_acfile_parse`. The game builds with `ACR_GEN2=ON`. Not
+owner-played; the screen wasn't seen running (no GL in the cloud).
+
+**Way back.** `git revert -m 1 <this PR's merge commit>`; imports keep the extra files (delete `gen2/ac2/src`).
 
 ## 2026-12-14: [Gen2] Feel pass, part 1: AC2 energy weapons and reloads
 

@@ -1,0 +1,50 @@
+/* [Gen2] GARAGE > GEN 2 GARAGE (Phase B step B2, 2026-12-14): build, store
+ * and load Armored Core 2 ACs from AC2's whole shop, by AC2's fitting
+ * rules (src/gen2/acr_gen2_garage.h), with a shop and credits of its own.
+ * Gen 2 builds only (ACR_GEN2).
+ *
+ * Kept apart from the Gen 1 garage: its save is gen2-garage.toml in the save
+ * folder (acr_save_path; SAVE LOCATION moves it with the rest), never a Gen 1
+ * save, and the Gen 1 NEW GAME / LOAD don't touch it. The AC it builds is written, as acr-import writes GEN 2 TEST's
+ * ACs (ac.glb, gait.toml, build.toml), into gen2/garage-ac/ in this
+ * device's folder (acr_pref_path): it is built again from the save and the
+ * disc import whenever it's missing or out of date.
+ *
+ * Pages (L1 / R1): ASSEMBLY (slots; A opens the parts list, A fits),
+ * OPTIONAL PARTS (A on / off), SHOP (LEFT / RIGHT the category, A buys,
+ * X sells), AC DATA (store and load four ACs, the test switch for every
+ * part, a new Gen 2 garage). B leaves. */
+#ifndef GEN2_GARAGE_H
+#define GEN2_GARAGE_H
+
+#include "garage.h"
+
+/* Once at start-up (and after a re-import): where the disc import is. */
+void gen2_garage_init(const char *import_dir);
+
+typedef struct gen2_garage_ui {
+    int page;                   /* 0 ASSEMBLY, 1 OPTIONAL PARTS, 2 SHOP, 3 AC DATA */
+    int slot, list_open, list, list_top;
+    int opt;
+    int shop_cat, shop, shop_top;
+    int data;
+    int confirm;                /* AC DATA: NEW GEN 2 GARAGE waits for its second A */
+    char message[96];
+    int message_bad;
+} gen2_garage_ui;
+
+/* Opens it: reads the shop and the save. 0 (and a message for the hub) if
+ * the import has no AC2 shop: RE-IMPORT the Armored Core 2 disc. */
+int  gen2_garage_open(gen2_garage_ui *ui, char *why, int why_size);
+enum { GEN2G_STAY, GEN2G_LEAVE };
+int  gen2_garage_input(gen2_garage_ui *ui, garage_action a);
+void gen2_garage_draw(gen2_garage_ui *ui, float hud_w);
+
+/* The folder holding the player's Gen 2 AC (ac.glb, gait.toml, build.toml)
+ * for GEN 2 TEST to fly (gen2_ac_load_dir): built from the Gen 2 save if it
+ * is missing or out of date. NULL when there is no Gen 2 garage yet, its
+ * AC can't be built (an import from before B2: re-import the AC2 disc).
+ * While the AC doesn't pass AC2's check, the last AC that did stays there. */
+const char *gen2_garage_active_dir(void);
+
+#endif
