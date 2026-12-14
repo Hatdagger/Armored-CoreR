@@ -392,7 +392,7 @@ typedef struct acr_gen1_fighter {
     /* [Gen 2] An Armored Core 2 body in the fight (acr_gen2_body_fit sets
      * these; gen2 = 0: a Gen 1 AC, none of them used). Hits on it take AC2's
      * rules (docs/research/gen2-archive.md "What a hit does"): damage x
-     * gen2_damage_pct / 100 (171: AC2's arena rate), stagger frames = impact x
+     * gen2_damage_pct / 100 (360: AC2's arena and VS rate), stagger frames = impact x
      * 40.96 / gen2_stability (at most 60), AC2 temperature cooled by its own
      * radiator, and above the core's limit an overheat of -2 AP a frame until
      * it has cooled to 0. Temperatures and cooling in 1/10000ths; the battle

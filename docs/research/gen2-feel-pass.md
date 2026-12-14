@@ -10,31 +10,31 @@ recording on PCSX2. Started 2026-12-10.
 |---|---|---|
 | Boost, jump and ground speed | Matches the code | `acr_gen2_compile` / `acr_gen2_move` were checked against the game's own routines in a MIPS emulator (131 builds, 4000 random cases, no differences; gen2-movement.md). Walking comes from each AC's motion set (`gait.toml`). Still wanted: AC2's HUD on PCSX2 against the predictions in gen2-movement.md "Unconfirmed". |
 | Energy drain and recharge | **Fixed** (below) | Booster, overboost and blade energy were already AC2's. Energy weapons paid from the wrong bar. |
-| Heat build-up and overheating | **Fixed** (below) | Cooling, limit, overheat damage were AC2's; hits heated at the VS rate. |
-| Weapon damage, reload and ammo | **Fixed** (below) | Attack, ammo, heat and impact are the disc's raw numbers (acr-import). Damage taken used the VS rate; reloads were rounded to whole Gen 1 steps. |
+| Heat build-up and overheating | Matches the code | Cooling, limit, overheat damage and the arena's hit-heat rate (VS, x 2.6) are AC2's. |
+| Weapon damage, reload and ammo | **Fixed** (below) | Attack, ammo, heat and impact are the disc's raw numbers (acr-import); damage taken is the arena's (VS) rate. Reloads were rounded to whole Gen 1 steps. |
 | Arena AIs fight like their originals | Open | AC2's AI code is not traced yet. `ai.toml` is still the first mapping of the Ravens' behaviour tables (gen2-arena.md). Overboost and shield use are ACR's own rules. Needs the code traced and PCSX2 recordings. |
 | Gen 1 ACs still feel like Gen 1 on AC2 stages | No change | Nothing here touches a Gen 1 AC: every change is on a fighter with `gen2` set or an AC2 weapon. All Gen 1 tests pass, with and without `ACR_GEN2`. |
 
 ## Fixes (2026-12-10)
 
-### Damage and heat rates: the arena's, not VS
+### Damage and heat rates: the arena uses the VS ones (no change)
 
-AC2's damage routine (`0x13FD00`) and hit-heat routine (`0x13ECB0`) both read the byte at `0x2B6902`:
+AC2's damage routine (`0x13FD00`) and hit-heat routine (`0x13ECB0`) both read the battle-mode byte at `0x2B6902`:
 
-- set (two-player VS): damage x `vs_damagerate` 3.6 (`0x429334`), heat x `vs_heatrate` 2.6 (`0x42933C`);
-- clear (arena, story): damage x 1.71 (`0x4293A8`), or x `p1_damagerate` 2.0 (`0x429330`) when the pilot record's
-  +0x60 Hard flag is set (the human only); heat x `p1_heatrate` 1.0 (`0x429338`).
+- non-zero: damage x `vs_damagerate` 3.6 (`0x429334`), heat x `vs_heatrate` 2.6 (`0x42933C`);
+- zero: damage x 1.71 (`0x4293A8`), or x `p1_damagerate` 2.0 (`0x429330`) when the pilot record's +0x60 Hard flag
+  is set (the human only); heat x `p1_heatrate` 1.0 (`0x429338`).
 
-The Gen 2 opponents had the VS rates. They fight in the arena, so they now take **x 1.71 damage and x 1.0 heat**
-(`ACR_GEN2_ARENA_DAMAGE_PCT`, `ACR_GEN2_ARENA_HEAT_PCT`, `acr_gen2_body_fit`). They lose AP about half as fast
-as before (3.6 / 1.71 = 2.1) and overheat 2.6 times more slowly, as in AC2's arena. The VS rates stay defined
-for Phase B's Gen 2 versus.
-
-The Gen 1 side is unchanged: a Gen 1 AC takes Gen 1 damage, and AC2 heat on a Gen 1 AC keeps the cross-generation
-gauge (gen2-cross-gen-design.md). Balance comes later.
+The byte is set at `0x100450` from the main menu's choice: 0 for the story missions, **2 for the arena** (the only
+mode in which the AI opponent code is set up and run: `0x10076c` calls the AI init `0x133460`, `0x10895c` the AI
+step `0x132680`, both only when the byte is 2), 1 and 3 for two-player VS. So AC2's arena fights take the VS rates,
+x 3.6 damage and x 2.6 heat, which is what ACR's Gen 2 opponents already had. Part 1 of this pass first read the
+arena as the story rates (an earlier note said so) and changed them; that was corrected before merging
+(2026-12-14). The constants are now named for where they apply: `ACR_GEN2_ARENA_*` = `ACR_GEN2_VS_*`,
+`ACR_GEN2_STORY_*` for later mission work.
 
 Not done: AC2 turns incoming heat into temperature at most 90 a frame (`temperature_maxadd`); ACR adds a hit's
-heat at once. Only a hit over 375 heat (90 / 0.24) is spread over more than one frame, and the total is the same.
+heat at once. Only a hit over 144 heat (90 / 0.24 / 2.6) is spread over more than one frame, and the total is the same.
 
 ### Energy weapons pay from the AC2 bar
 

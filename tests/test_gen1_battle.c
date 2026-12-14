@@ -1758,8 +1758,9 @@ int main(void) {
                 printf("  gen2 reload %u: %d shots in 1320 frames\n", k_rl[r].reload, shots);
         }
     }
-    {   /* [Gen 2] Hit heat on an AC2 body at the arena rate: ZWG-RF/37 (heat
-         * 91) adds 91 x 0.24 = 21.84 temperature, 2.6 x that in VS. */
+    {   /* [Gen 2] Hit heat on an AC2 body by its rate: ZWG-RF/37 (heat 91)
+         * adds 91 x 0.24 = 21.84 temperature in the story, 2.6 x that in the
+         * arena and VS. */
         for (int vs = 0; vs < 2; ++vs) {
             static acr_gen1_battle c;
             setup(&c, 3000);

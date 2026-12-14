@@ -2,6 +2,26 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-14: [Gen2] Feel pass, part 1: AC2 energy weapons and reloads
+
+**Why.** Roadmap step 5 (feel pass): compare the Gen 2 AI opponents with Armored Core 2's code and fix what
+doesn't match (docs/research/gen2-feel-pass.md).
+
+**Now.** Behind `ACR_GEN2`, for Gen 2 opponents only:
+- Damage and heat rates checked: AC2's arena uses the VS rates (x 3.6 damage, x 2.6 heat), which Gen 2
+  opponents already had. Named as the arena's now, with the story rates beside them for later.
+- Their energy weapons (KARASAWA-MK2, pulse and plasma rifles, back energy cannons) pay from the AC2 energy bar
+  by AC2's rule; before, they never used any energy. The AI reads the AC2 bar too.
+- Their weapons refire by AC2's reload in frames, not rounded to whole steps (machine guns were up to 10 % off).
+
+No re-import needed. Gen 1 plays as before.
+
+**Checked.** Builds with and without `ACR_GEN2`; all 57 tests pass, with new checks in `test_gen1_battle`
+(energy shots from the AC2 bar, reload rates over 22 seconds, story and arena heat) and `test_gen2_link`.
+Not checked: on a device.
+
+**Way back.** `git revert -m 1 <this PR's merge commit>`.
+
 ## 2026-12-14: C35 down to 6 raiders (attack group + RESERVE group); AC units' sounds, barrels and smooth movement
 
 **Why.** Owner, on C35 Raider Waves: "Mission is still too hard. I noticed enemies shot sounds changed. I switched my
@@ -412,26 +432,6 @@ door said "Locked. Find the key.", starting at the key: "Key picked up.", "Door 
 
 **Way back.** `git revert <this PR's merge commit>`. Files with `key` / `lock` lines still load (unknown keys are
 skipped); their `"key"` / `"open"` triggers then fail to load, so remove those lines.
-## 2026-12-10: [Gen2] Feel pass, part 1: AC2 arena damage and heat rates, energy weapons, reloads
-
-**Why.** Roadmap step 5 (feel pass): compare the Gen 2 AI opponents with Armored Core 2's code and fix what
-doesn't match (docs/research/gen2-feel-pass.md).
-
-**Now.** Behind `ACR_GEN2`, for Gen 2 opponents only:
-- They take AC2's arena damage and heat rates (x 1.71 damage, x 1.0 heat) instead of the two-player VS ones
-  (x 3.6, x 2.6): they last about twice as long and overheat 2.6 times more slowly, as in AC2's arena.
-- Their energy weapons (KARASAWA-MK2, pulse and plasma rifles, back energy cannons) pay from the AC2 energy bar
-  by AC2's rule; before, they never used any energy. The AI reads the AC2 bar too.
-- Their weapons refire by AC2's reload in frames, not rounded to whole steps (machine guns were up to 10 % off).
-
-No re-import needed. Gen 1 plays as before.
-
-**Checked.** Builds with and without `ACR_GEN2`; all 56 tests pass, with new checks in `test_gen1_battle`
-(energy shots from the AC2 bar, reload rates over 22 seconds, arena and VS heat) and `test_gen2_link`.
-Not checked: on a device.
-
-**Way back.** `git revert -m 1 <this PR's merge commit>`.
-
 ## 2026-12-10: [Gen2] AC2 gun lock and sight speed, shields, the real back-cannon fold
 
 **Why.** Gen 2 project leftovers: AC2's gun lock time, sight speed and 0.64 box factor, shields, the back-cannon
