@@ -67,6 +67,13 @@ pilots) works behind this gate:
   legs, caterpillar, hover), weapon arms fire their own gun (`parts/arms/gen2-ai`, build.toml `arms_part`; main.c
   `gen2_opponent_parts`), shields are drawn, back cannons fold up unless picked (gen2_ac.c, build.toml
   `fold_back_l/_r`) and rank 13 Stoic is built (docs/research/gen2-models.md).
+- **GEN 2 GARAGE (2026-12-14, Phase B step B2):** GARAGE > GEN 2 GARAGE: build an AC from all 202 of Armored Core
+  2's shop parts by AC2's fitting rules (legs and core weight, energy, option slots, booster, weapon arms, two-slot
+  back units; docs/research/gen2-garage.md), store and load four ACs, a shop with its own credits, and a test switch
+  (every part free, on at first). Its save is `gen2-garage.toml` in the save folder, never a Gen 1 save. The AC is
+  built (ac.glb, gait.toml, build.toml, as GEN 2 TEST's) into `gen2/garage-ac/` in the game's own folder;
+  `gen2_garage_active_dir()` gives it to GEN 2 TEST's pilot. Needs an AC2 import from this build or later (acr-import
+  now writes `gen2/ac2/shop.toml` and `gen2/ac2/src/`, ~110 MB).
 - **Switching it on for everyone:** only after the roadmap's readiness
   checklist is signed off by the owner.
 
