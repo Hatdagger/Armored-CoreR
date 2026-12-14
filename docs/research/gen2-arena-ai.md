@@ -191,8 +191,67 @@ angles between the AC's facing and the target (the sign picks the side); +0xE4 =
   stay under 50 above the target (`0x1311D8`), so it hangs about 50 over the target and fires from there.
 - Ids 11-14 are not used by any arena Raven.
 
+## Weapons: which one, and when to fire
+
+Each weapon slot i has a block W = state +0x2330 + 0xC0 x i, built by `0x1386F0` from that weapon's table
+(P + 0x800 + t x 0x500, t from the slot type as above). The table is 32 rows of 0x20 (behaviour rows) and a
+header at +0x400:
+
+| Header | Meaning |
+|---|---|
+| +0x400 | firing style 0-8; 0 = pick from the weapon (`0x138950`, below) |
+| +0x401 | base score / 100 (W+0x0, W+0x4) |
+| +0x402 / +0x403 | score floor / ceiling, / 100 (W+0x8 / W+0xC; ceiling raised to the floor) |
+| +0x404 / +0x406 | shortest / longest frames to keep this weapon (W+0x20 / W+0x22) |
+| +0x408 | fire chance a frame when locked, / 100 (W+0x10) |
+| +0x40E | fire chance a frame when not locked, / 100 (W+0x14) |
+| +0x409 | s8 / 100: how much a hit raises the score (W+0x18) |
+| +0x40A | preferred distance (W+0x1C; 0 = 3/4 of the weapon's range, capped at 0.9 x range); copied to +0xC8 |
+| +0x40C / +0x40D | aim cones for unlocked shots in degrees (0 = 30) |
+| +0x40F / +0x410 / +0x411 / +0x412 | lock gate: frames locked before firing / frames after which it always fires / target-still frames / distance |
+
+When a chance is under 1 and the weapon fires in bursts (slot +0xB), it is turned into 2 x chance / burst.
+
+**Style from the weapon (`0x138950`)**: back units of slot type 3 go by weapon id: 0x74-0x75 -> 4, 0x76 -> 5,
+0x77 -> 6, 0x78-0x79 -> 7, others -> 8; everything else by the slot's class byte +4: 1 -> 2, 2 -> 3, else 1.
+Each style's init (table 0x3C79A8) sets a fire function (W+0xB8) and a score function (W+0xBC):
+
+| Style | Fire | Score | What it does |
+|---|---|---|---|
+| 0 | - | - | never chosen to fire |
+| 1 gun | 0x137460 | 0x137710 | out of range or line blocked: no. Locked (own +0x130 and +0x13E bit 1) and the lock gate (`0x1373E8`) passes: fire with chance W+0x10. Not locked: a cone of +0x40C / +0x40D degrees that narrows to 0 at full range ((range - distance) / range); inside it, and square not held last frame, fire with chance W+0x14 (weapon 0x4B also x fall(target +0xC8C, 120, 120)) |
+| 2 missiles | 0x137790 | 0x1379E0 | counts missile locks (unit +0xFA); fires when the lock count stops growing or reaches the slot's +0x18, chance W+0x10 x (0.25 + scaled locks / max locks), only at a target with unit +0x7A0 bit 24; ids 0x44 and 0x53 (vertical missiles) need 200 of headroom (+0xDA8) instead of a clear line. Score 0 while a missile of its own or the target's is in flight (+0xC8C / +0xC94); id 0x47 fall(distance, range, range), others rise(distance, 100, 50) |
+| 3 kneel cannon | 0x137A90 | 0x137D48 | standing: inside the stage area, in range, clear line, target within 45 deg on both angles: press fire (square), which kneels. Kneeling (state 14): if still in sights, let go of every move key and fire as a gun; else, with chance 0.8, let go of the keys anyway |
+| 4 | 0x1380E8 | 0x1381B0 | fire with chance W+0x10 once 300 frames have passed since the last shot or the AC has moved away from where it fired; score rise(+0x108, 10 deg, 5 deg) x gun score |
+| 5, 6 | 0x138210, 0x1382C8 | gun score | fire with chance W+0x10 every frame |
+| 7 | 0x138380 | gun score | rear weapon: only while not moving forward, target over 100 deg off the nose, nearer than +0x412, height gap -5..200; then the lock gate rules on a frame counter |
+| 8 | 0x1385A8 | gun score | dropped weapon: target within 30, height gap -0.1..3, over 100 deg off the nose: fire with chance W+0x10 |
+
+The gun score (`0x137368`) = 0.25 + 0.5 x fall(distance, 3/4 range, 50) combined (a + b - ab) with
+peak(distance, 3/4 range, 100): best at 3/4 of the weapon's range. All shots press square (0x8000).
+
+**Choosing (`0x132300`, every frame)**: a weapon is usable when it has ammo (slot +0x18), is not type 5, and,
+for energy weapons, the AC is not charging. Its score = W+0x0, halved for an energy weapon when energy is under
+unit +0xB44, x rise(ammo, 1/4 of max, 1/4 of max), for the weapon in hand x the staying bonus (`0x130B78` with
+frames held +0x27F8 and longest +0x2800) and x (missile locks / 2) when there are 2 or more, x its style
+score, clamped to the floor and ceiling. The best wins, but the weapon in hand stays until its shortest time
+(+0x27FC) has passed. A new pick sets +0x120 and rebuilds the behaviour list from that weapon's 32 rows
+(`0x1325A8`: each row with byte 3 set copies behaviour slot byte 0 through `0x136FC8`, so **the behaviours on
+offer depend on the weapon in hand**) and sets the preferred distance +0xC8 = W+0x1C. Until the AC's selected
+weapon (unit +0x1C / +0x1D) is the pick, it pulses triangle (0x1000, weapon change).
+
+**Firing (`0x133088`, every frame)**: only with the picked weapon in hand; an energy weapon needs twice its cost
+in the bar; W+0x24 counts frames of lock on a lock weapon (slot +0xC); then the style's fire function.
+
+**Learning (`0x1331D0`)**: on every hit, the running behaviour's weight (+0xC) moves by damage / 2 / AP: down
+(floor +0x14) when the AI was hit, up (cap +0x10 x 0.1 more) when it hit, and the weapon's base score rises by
+damage / target AP x W+0x18 within its floor and ceiling. So during a fight an AC2 Raven leans toward what has
+worked.
+
+`0x133330` keeps the nearest incoming projectile in +0x3030 (used by the AI's evasion, still to read).
+
 ## Still to read
 
-The weapon tables and how weapons are chosen and fired; the rest of the sensing fields;
+Evasion (+0x3030, `0x1339B8` and `0x134368`), `0x132D68`; the rest of the sensing fields;
 the button timers. Then a C port (`src/gen2/acr_gen2_ai.c`) that gives the AC2 body its buttons directly, checked
 against this code run in a MIPS emulator as the movement port was (`tools/gen2/emu_move.py`).
