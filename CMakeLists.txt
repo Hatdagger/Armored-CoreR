@@ -75,7 +75,8 @@ add_custom_command(
 # computes the same bits.
 add_library(acr_gen2 STATIC
     src/gen2/acr_gen2_compile.c
-    src/gen2/acr_gen2_move.c)
+    src/gen2/acr_gen2_move.c
+    src/gen2/acr_gen2_ai.c)
 target_include_directories(acr_gen2 PUBLIC src/gen2)
 if(MSVC)
     target_compile_options(acr_gen2 PRIVATE /fp:precise)
@@ -175,6 +176,14 @@ add_test(NAME gen1 COMMAND test_gen1)
 add_executable(test_gen2_move tests/test_gen2_move.c)
 target_link_libraries(test_gen2_move PRIVATE acr_gen2)
 add_test(NAME gen2_move COMMAND test_gen2_move)
+# [Gen2] AC2's arena AI on a made-up pilot (the routines are checked against
+# the game by tools/gen2/emu_ai.py).
+add_executable(test_gen2_ai tests/test_gen2_ai.c)
+target_link_libraries(test_gen2_ai PRIVATE acr_gen2)
+if(NOT MSVC)
+    target_link_libraries(test_gen2_ai PRIVATE m)
+endif()
+add_test(NAME gen2_ai COMMAND test_gen2_ai)
 # Gen 2 body in the Gen 1 battle (units, axes, stage).
 add_library(acr_gen2_link STATIC src/gen2/acr_gen2_link.c src/gen2/acr_gen2_body.c src/gen2/acr_gen2_acfile.c
             src/gen2/acr_gen2_fcs.c)
