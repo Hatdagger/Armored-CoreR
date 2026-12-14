@@ -44,7 +44,7 @@ bottom]` (up to 5; [BUILDER.md](BUILDER.md)).
 | C32 | Citadel Storm | Chrome | 175 (our Moat Citadel: the moat fortress with four corner bastions) | destroy all: 4 AC-bodied units of map 16 on the bastions' tops, 4 MTs inside the walls | 8:00 |
 | C33 | Arcade Ambush | Murakumo Millennium | 176 (our Long Arcade: one covered street up, across and down) | destroy all: 11 short MTs of map 0 all along the street | 8:00 |
 | C34 | Squad Rematch | Murakumo Millennium | 4 (Recover Meteorite's basin, no crater) | destroy all: C2's three ACs (M45 / TAURUA, Seven Sisters / MATARII, Red Star F / FETUURA, same card, paint and weapons) as AC units in one group: M45 leads at mid range (BALANCED), Seven Sisters rushes in (RUSH), Red Star F covers from behind M45 (COVER); `squad_ap` / `squad_damage` 50 as C2. The owner's "2nd encounter" to compare with C2 | 8:00 |
-| C35 | Raider Waves (was Thirty ACs) | Raven's Nest | 15 (Destroy Giant Tank's desert, the tank's guns wrecked) | destroy all: you and three allied AC units (blue, `ally_paint`, placements 50-52) against 16 raider AC units (red) in four waves of four (53-56 at the start, `wave` 57-60, 61-64, 65-68), from alternating sides; `squad_ap` 60, `squad_damage` 50. Built 2026-12-12 as 30 ACs at once ("30 for in mission"); owner 2026-12-13: "30 ACs mission is crazy, let's do it in 4 waves of 4 and reduce total to 16". Also a versus mission (`side_b_at`) | 8:00 |
+| C35 | Raider Waves (was Thirty ACs) | Raven's Nest | 15 (Destroy Giant Tank's desert, the tank's guns wrecked) | destroy all: you and three allied AC units (blue, `ally_paint`, placements 50-52) against 6 raider AC units (red): an attack group (53-55, group 2: RUSH, BALANCED, FLANK) and a RESERVE group (56-58, group 3) that hangs back firing a missile pair now and then until the attack group is down; no waves; `squad_ap` 60, `squad_damage` 50. Built 2026-12-12 as 30 ACs at once ("30 for in mission"); 2026-12-13 16 raiders in 4 waves of 4; owner 2026-12-14: "Mission is still too hard ... reduce enemy count to 6, two groups of 3. One group engages while the other 3 sit back and occasionally fire missiles off until the first group is beat". Also a versus mission (`side_b_at`) | 8:00 |
 
 Every mission has an 8:00 clock (owner, 2026-12-08: "Let's start all the missions with 8 minutes time"; until then
 C1 4:00, C2 none, C3-C12 3:00 to 5:00).
@@ -135,11 +135,14 @@ runner and unit behaviours as the disc missions (`RUNNER.md`). Code: `src/gen1/a
   TACTIC: **BALANCED** keeps 1,800-4,500 off and circles; **RUSH** closes to 500-1,600 and dodges often;
   **SNIPER** keeps 4,500-8,000 and hardly moves; **FLANK** works round to its target's side (in a group each
   flanker takes the other side from the one before: a pair closes in as a pincer); **COVER** keeps behind its
-  group's leader, 3,500-6,500 off the target. `group` 1-9 (0 none): members fight their leader's target (the first
+  group's leader, 3,500-6,500 off the target; **RESERVE** (2026-12-14) hangs back 6,000-8,500 off while any AC
+  unit of its side with another tactic still stands, hand weapon quiet, a missile pair (or cannon shot) every
+  12-17 s, then fights as BALANCED. `group` 1-9 (0 none): members fight their leader's target (the first
   of the group still standing picks). Numbers in `acr_gen1_battle.c` "AC units" (`k_acu_band`), made up. Owner,
   2026-12-10: "If we can have a convincing enough AC-body enemy, it might be good enough" and "I want missions where
   I can fight several AC groups or pairs with their own strategies". Their shots are drawn as unit shots, not the
-  parts' own looks; no boost flames yet.
+  parts' own looks (energy hands drawn as energy), each with its own weapon's sound (MG, rifle, laser, heavy gun,
+  missile), from its hand / right back barrel as measured on its standing model; no boost flames yet.
 - `intro = "squad"` (needs a squad): before you get the controls, a 9.4 s intro of its own (none of the arena's
   shots, no READY swing, no READY / GO): from black onto the squad already ground boosting in formation (camera
   alongside; the mission's name), a low camera planted beside their path as they boost past (ENEMY SQUAD plate with

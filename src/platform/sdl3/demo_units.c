@@ -8,6 +8,7 @@
 #include "demo_data.h"
 #include "demo_model.h"
 #include "acr_gen1_pose.h"
+#include "acr_gen1.h"
 
 #include <SDL3/SDL.h>
 #include <math.h>
@@ -978,6 +979,24 @@ static void join_acu_lines(const char *import_dir, acr_gen1_battle *b, const acr
             n.a_back_attack = acu_pct(w.attack, dmg);
             n.a_back_impact = w.impact;
         }
+        {   /* its barrels on the standing model (as net_weapon_muzzles: animation 0,
+             * tick 0, an 8-unit grid), so its shots leave its guns (2026-12-14) */
+            const demo_model *mm = &g_acu_model[a];
+            if (mm->ok) {
+                acr_pose pose;
+                acr_pose_play(&mm->skel, &mm->anims, 0, 0, &pose);
+                for (int q = 0; q < 2; ++q) {
+                    if ((q ? n.a_back : n.a_hand) == ACR_GEN1_OWPN_NONE) continue;
+                    const unsigned kinds = q ? 1u << ACR_PART_BACK_RIGHT : 1u << ACR_PART_HAND;
+                    float tp[3];
+                    if (!demo_model_part_tip(mm, &pose, kinds, ACR_GEN1_MODEL_SCALE, tp) || fabsf(tp[0]) >= 600 ||
+                        fabsf(tp[2]) >= 600 || tp[1] <= -100 || tp[1] >= 600) continue;
+                    int16_t *dst = q ? n.a_back_mz : n.a_hand_mz;
+                    for (int c = 0; c < 3; ++c) dst[c] = (int16_t)(SDL_lroundf(tp[c] / 8.0f) * 8);
+                    n.a_mz_ok |= (uint8_t)(1u << q);
+                }
+            }
+        }
         const int32_t walk = acr_gen1_walk_pace(&d.def) / 64, boost = d.def.motion.boost_max / 64;
         n.a_walk = (uint8_t)(walk < 12 ? 12 : walk > 60 ? 60 : walk);
         n.a_boost = (uint8_t)(boost < n.a_walk ? n.a_walk : boost > ACR_GEN1_AXIS_STEP_MAX ? ACR_GEN1_AXIS_STEP_MAX : boost);
@@ -985,9 +1004,10 @@ static void join_acu_lines(const char *import_dir, acr_gen1_battle *b, const acr
         if (ui < 0) continue;
         acr_gen1_unit_set_acu(b, ui);
         SDL_Log("mission %s: ac_unit %s / %s (placement %d): %s, group %d, AP %d (build %d), hand %d (%d, impact %d), "
-                "back %d (%d, impact %d), walk %d boost %d", g_custom.id, g_custom.acu[a].ac, g_custom.acu[a].pilot, n.record,
+                "back %d (%d, impact %d), walk %d boost %d, barrels hand %d,%d,%d back %d,%d,%d (ok %d)", g_custom.id, g_custom.acu[a].ac, g_custom.acu[a].pilot, n.record,
                 acr_gen1_acu_tactic_name(n.a_tactic), n.a_group, n.ap, d.ap, n.a_hand, n.a_hand_attack, n.a_hand_impact,
-                n.a_back, n.a_back_attack, n.a_back_impact, n.a_walk, n.a_boost);
+                n.a_back, n.a_back_attack, n.a_back_impact, n.a_walk, n.a_boost, n.a_hand_mz[0], n.a_hand_mz[1], n.a_hand_mz[2],
+                n.a_back_mz[0], n.a_back_mz[1], n.a_back_mz[2], n.a_mz_ok);
         ++joined;
     }
     if (joined) SDL_Log("mission %s: %d AC unit(s)", g_custom.id, joined);
@@ -1011,21 +1031,61 @@ static int acu_anim(const demo_model *m, uint8_t pose) {
 }
 
 static void draw_acus(const acr_gen1_battle *b, float tick, const acr_lighting *light) {
-    const float frac = tick - floorf(tick);
-    for (int ui = 0; b && ui < b->units; ++ui) {
+    /* Drawn between its last two steps by its own clock: the time since its
+     * step count (anim_frame, one a tick) last moved. Until 2026-12-14 this
+     * took the fraction of the wall clock's tick count, which has nothing to
+     * do with when the battle stepped, so it was drawn back and forth by up
+     * to a step every frame (owner: "really jittery and look like they're
+     * glitching"); its facing wasn't eased at all, and a new animation
+     * started in one frame. Now: position and facing eased over the step,
+     * a new animation eased in over ACU_BLEND_MS. */
+    (void)tick;
+    enum { ACU_BLEND_MS = 200 };
+    static struct {
+        const acr_gen1_unit *u;
+        uint16_t frame, yaw_from, yaw_to;
+        int an;
+        Uint64 at, blend_at;
+        acr_pose last, from;
+    } st[ACR_GEN1_MAX_UNITS];
+    const Uint64 now = SDL_GetTicksNS();
+    for (int ui = 0; b && ui < b->units && ui < ACR_GEN1_MAX_UNITS; ++ui) {
         const acr_gen1_unit *un = &b->unit[ui];
-        if (!un->acu || un->acu > ACR_GEN1_CUSTOM_ACUS || un->down || !un->active) continue;
+        if (!un->acu || un->acu > ACR_GEN1_CUSTOM_ACUS || un->down || !un->active) { st[ui].u = NULL; continue; }
         const demo_model *m = &g_acu_model[un->acu - 1];
         if (!m->ok) continue;
         const int an = acu_anim(m, un->a_pose);
+        if (st[ui].u != un) {
+            st[ui].u = un; st[ui].frame = un->anim_frame; st[ui].at = now; st[ui].an = an; st[ui].blend_at = 0;
+            st[ui].yaw_from = st[ui].yaw_to = un->yaw;
+        } else if (st[ui].frame != un->anim_frame) {
+            st[ui].frame = un->anim_frame;
+            st[ui].at = now;
+            st[ui].yaw_from = st[ui].yaw_to;
+            st[ui].yaw_to = un->yaw;
+        }
+        float frac = (float)(now - st[ui].at) / (float)ACR_GEN1_TICK_NS;
+        if (frac > 1.0f) frac = 1.0f;
+        if (frac < 0.0f) frac = 0.0f;
         const int loop = un->a_pose != ACR_GEN1_ACU_POSE_AIR;
+        const float at_frame = (float)un->anim_frame - 1.0f + frac;
         acr_pose pose;
-        acr_pose_play_smooth(&m->skel, &m->anims, an, loop ? loop_tick(&m->anims, an, (float)un->anim_frame + frac)
-                                                           : (float)un->anim_frame + frac, loop, &pose);
+        acr_pose_play_smooth(&m->skel, &m->anims, an, loop ? loop_tick(&m->anims, an, at_frame) : (at_frame < 0 ? 0 : at_frame),
+                             loop, &pose);
+        if (st[ui].an != an) { st[ui].from = st[ui].last; st[ui].an = an; st[ui].blend_at = now ? now : 1; }
+        if (st[ui].blend_at) {
+            const Uint64 el = (now - st[ui].blend_at) / 1000000u;
+            if (el >= ACU_BLEND_MS) st[ui].blend_at = 0;
+            else acr_pose_mix(&m->skel, &st[ui].from, &pose, (float)el / (float)ACU_BLEND_MS, &pose);
+        }
+        st[ui].last = pose;
         const float x = ((float)un->px + (float)(un->x - un->px) * frac) / 64.0f;
         const float y = -((float)un->py + (float)(un->y - un->py) * frac) / 64.0f;
         const float z = ((float)un->pz + (float)(un->z - un->pz) * frac) / 64.0f;
-        demo_model_draw_pose(m, &pose, x, y, z, (float)un->yaw * (6.2831853f / 4096.0f), ACR_GEN1_MODEL_SCALE, light);
+        int32_t dy = (int32_t)st[ui].yaw_to - (int32_t)st[ui].yaw_from;
+        dy = ((dy + 2048) & 4095) - 2048;
+        const float yaw = ((float)st[ui].yaw_from + (float)dy * frac) * (6.2831853f / 4096.0f);
+        demo_model_draw_pose(m, &pose, x, y, z, yaw, ACR_GEN1_MODEL_SCALE, light);
     }
 }
 

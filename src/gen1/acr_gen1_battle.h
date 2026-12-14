@@ -759,13 +759,19 @@ typedef struct acr_gen1_unit {
     int16_t  a_vx, a_vz, a_vy;                 /* its speed, world units a tick (y down) */
     uint16_t a_hand_timer, a_back_timer, a_think;
     int32_t  a_goal_x, a_goal_z;               /* where it is heading (world units) */
+    /* where its hand / back weapon's barrel is on its standing model
+     * (right, up, ahead of its feet, world units; the platform measures
+     * them, 2026-12-14); a_mz_ok bit 0 hand, bit 1 back: unknown = the old
+     * front-of-the-body spot */
+    int16_t  a_hand_mz[3], a_back_mz[3];
+    uint8_t  a_mz_ok;
 } acr_gen1_unit;
 
 /* AC units' tactics (a mission file's `ac_unit = [..., "TACTIC", group]`).
  * Members of one group share their leader's target (the first of the group
  * still standing); see acr_gen1_battle.c "AC units" for each. */
 enum { ACR_GEN1_ACU_BALANCED, ACR_GEN1_ACU_RUSH, ACR_GEN1_ACU_SNIPER, ACR_GEN1_ACU_FLANK, ACR_GEN1_ACU_COVER,
-       ACR_GEN1_ACU_TACTICS };
+       ACR_GEN1_ACU_RESERVE, ACR_GEN1_ACU_TACTICS };
 /* An AC unit's look: the AC animation the platform plays for it. */
 enum { ACR_GEN1_ACU_POSE_STAND, ACR_GEN1_ACU_POSE_WALK_FWD, ACR_GEN1_ACU_POSE_WALK_BACK, ACR_GEN1_ACU_POSE_WALK_LEFT,
        ACR_GEN1_ACU_POSE_WALK_RIGHT, ACR_GEN1_ACU_POSE_BOOST_FWD, ACR_GEN1_ACU_POSE_BOOST_BACK,

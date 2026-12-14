@@ -2,6 +2,7 @@
  * docs/research/gen1-effects.md); how they are timed, sized and combined
  * here is matched by eye to the original for now, not mapped from its code
  * yet. Sizes are world units (an AC stands about 212 tall), times ms. */
+#include "acr_gen1_roster.h"
 #include "fx.h"
 #include "../../gen1/acr_gen1_stage.h"
 #include "acr_gen1_eac.h"
@@ -1586,7 +1587,10 @@ void fx_update(const acr_gen1_battle *b, uint64_t now_ns) {
             g_seen[k].on = 1;
             g_seen[k].serial = s->serial;
             g_seen[k].missile = s->missile;
-            g_seen[k].energy = (uint8_t)(w && w->energy);
+            g_seen[k].energy = (uint8_t)((w && w->energy) ||   /* an AC unit's energy weapon (its shot's kind) */
+                                         (s->owner >= ACR_GEN1_MAX_FIGHTERS && s->owner - ACR_GEN1_MAX_FIGHTERS < b->units &&
+                                          b->unit[s->owner - ACR_GEN1_MAX_FIGHTERS].acu && !s->missile &&
+                                          s->weapon == ACR_GEN1_OWPN_ENERGY));
             g_seen[k].owner = s->owner;
             g_seen[k].look = look_of(s->owner, s->weapon, g_seen[k].energy);
             g_seen[k].range = w ? w->range : 0;
