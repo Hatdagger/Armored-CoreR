@@ -2,6 +2,28 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-15: Rogue Arena co-op rules for up to 4 players
+
+**Why.** Owner, 2026-12-15: "increase coop to 4 players and just multiply enemies to 4 for arena". This step is the
+run's rules only; the screens and fights still start 2-player runs until the 4-player split screen lands.
+
+**Now.**
+- `acr_gen1_coop`: `players` (2-4, `ACR_GEN1_COOP_PLAYERS` is now the most, 4). Each rung holds one opponent a player
+  (`pair[rung][0 .. players-1]`), drawn on the same curve (`acr_gen1_rogue_lineup_pairs(w, seed, per, out)`, rows of
+  4; two players keep the same seed stream, so their ladders are unchanged). Ghost teams, the stash (4 owners), the
+  stash lock (held against every other player) and the rejoin follow the count.
+- Bonus rounds: one opponent more than the players (`acr_gen1_coop_bonus_foes` fills `players + 1`).
+- `acr_gen1_coop_won(c, down_mask)` (bit p = player p destroyed) replaces `(c, down0, down1)`.
+- The final duel with 3-4 players is a free-for-all: `acr_gen1_coop_duel_order(c, order)` (winner first, then the
+  last one down) sets `place[]`; `acr_gen1_coop_rank` gives 1-4. `acr_gen1_coop_duel(c, winner)` still works.
+- Run file: `players` (missing = 2, so older runs load), `places` once cleared, `p3_` / `p4_` keys, the ladder list
+  `3 * players` values a rank. Online state: garages 1-4, `hold1`-`hold4`.
+- Online co-op stays 2 players: a 3-4 player run isn't offered there.
+- Tests: `test_four` in `tests/test_gen1_coop.c` (76 different opponents, rejoin mask, lock, bonus 5, ghosts, the
+  free-for-all ranks, file and online round trips). The made-up roster array is 160 long (still filled to 80).
+
+**Way back.** Revert the commit; run files written by it with `players = 2` read the same in the older build.
+
 ## 2026-12-15: Rogue Arena bonus rounds and their upgrades
 
 **Why.** Owner, 2026-12-15: bonus rounds after ranks 40, 30, 20 and 10, "1player vs 2 AI. in coop it would be 2

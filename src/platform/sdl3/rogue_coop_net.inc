@@ -364,6 +364,8 @@ void rogue_coop_online_begin(net_link *link, const net_match_info *info) {
     C.last_draw = 0;
     if (!guest()) {
         C.live = coop_load();
+        /* Online co-op is two players for now: a 3-4 player run waits for one PC. */
+        if (C.live && C.run.players != 2) C.live = 0;
         C.run.hold[0] = C.run.hold[1] = -1;
         C.screen = CS_MENU;
         uint32_t chk[1 + NSTAGE];

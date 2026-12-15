@@ -24,34 +24,44 @@
  *  - The stash: parts either player saves for later go into one shared
  *    stash, each marked with who saved it. Either player can equip any of
  *    them in SWAP PARTS; a part the other player is highlighting can't be
- *    highlighted or taken. */
+ *    highlighted or taken.
+ *
+ * Up to four players (owner, 2026-12-15: "increase coop to 4 players and
+ * just multiply enemies to 4"): `players` (2-4) is set when the run
+ * starts. Each rung then holds as many opponents as there are players,
+ * the bonus rounds one more, and the final duel is a free-for-all among
+ * the players: the last one standing takes rank 1, the others rank by how
+ * long they lasted. */
 #ifndef ACR_GEN1_COOP_H
 #define ACR_GEN1_COOP_H
 
 #include "acr_gen1_rogue.h"
 
-#define ACR_GEN1_COOP_PLAYERS   2
-#define ACR_GEN1_COOP_GHOSTS    (2 * ACR_GEN1_COOP_RUNGS)
-/* Room for what both players could save in solo. */
-#define ACR_GEN1_COOP_STASH_MAX (2 * ACR_GEN1_ROGUE_SAVED_MAX)
+#define ACR_GEN1_COOP_PLAYERS   4   /* the most; a run has c->players (2-4) */
+#define ACR_GEN1_COOP_GHOSTS    (ACR_GEN1_COOP_PLAYERS * ACR_GEN1_COOP_RUNGS)
+/* Room for what every player could save in solo. */
+#define ACR_GEN1_COOP_STASH_MAX (ACR_GEN1_COOP_PLAYERS * ACR_GEN1_ROGUE_SAVED_MAX)
 
 typedef struct acr_gen1_coop_item {
     uint8_t cat, index;
-    uint8_t owner;              /* 0 player 1 (the host), 1 player 2: who saved it */
+    uint8_t owner;              /* 0 player 1 (the host), 1 player 2, ...: who saved it */
 } acr_gen1_coop_item;
 
 typedef struct acr_gen1_coop {
     uint64_t seed;
-    /* rung i = rank 20 - i; rung 0 the players. A ghost pick's rank is its
+    uint8_t  players;           /* 2-4 */
+    /* rung i = rank 20 - i; rung 0 the players. Each rung holds `players`
+     * opponents (pair[i][0 .. players-1]). A ghost pick's rank is its
      * index in `ghost`. */
-    acr_gen1_rogue_pick pair[ACR_GEN1_COOP_RUNGS][2];
+    acr_gen1_rogue_pick pair[ACR_GEN1_COOP_RUNGS][ACR_GEN1_COOP_PLAYERS];
     acr_gen1_rogue_ghost ghost[ACR_GEN1_COOP_GHOSTS];
     uint8_t  ghosts;
     uint8_t  attempt, wins, best;
     uint8_t  over;              /* both down: RETRY or NEW ARENA */
     uint8_t  duel_due;          /* rank 1's pair beaten, the duel not yet won */
     uint8_t  cleared;           /* the duel is decided */
-    uint8_t  duel_winner;       /* 0 player 1, 1 player 2 (when cleared) */
+    uint8_t  duel_winner;       /* 0 player 1, 1 player 2, ... (when cleared) */
+    uint8_t  place[ACR_GEN1_COOP_PLAYERS];   /* each player's rank after the duel (1 = the winner) */
     uint8_t  rejoin[ACR_GEN1_COOP_PLAYERS];   /* destroyed in the won fight: the choice is due */
     uint8_t  stage;             /* the host's pick (0 = the default) */
     /* Each player's own side: hangar, P, prize screens, upgrades. Their
@@ -70,27 +80,27 @@ typedef struct acr_gen1_coop {
 /* The bonus round waiting (0-3), -1 none: after the win that reached it,
  * once nobody has a rejoin choice or start pick left. */
 int acr_gen1_coop_bonus_due(const acr_gen1_coop *c);
-/* Its 3 opponents (1 = ok, all 3 found). */
+/* Its opponents, one more than the players (1 = ok, all found). */
 int acr_gen1_coop_bonus_foes(const acr_gen1_coop *c, const acr_gen1_rogue_world *w, int k,
-                             acr_gen1_rogue_pick out[3]);
+                             acr_gen1_rogue_pick out[ACR_GEN1_COOP_PLAYERS + 1]);
 /* It is over: won gives each player an upgrade that fits their build
  * (traits[p], acr_gen1_boon_traits); out[p] the upgrade or -1. */
 void acr_gen1_coop_bonus_over(acr_gen1_coop *c, int k, int won, const unsigned traits[ACR_GEN1_COOP_PLAYERS],
                               int out[ACR_GEN1_COOP_PLAYERS]);
 
-/* A new run: both players' names (pilot, AC). 1 = ok. */
-int acr_gen1_coop_new(acr_gen1_coop *c, const acr_gen1_rogue_world *w, uint64_t seed,
-                      const char *pilot[ACR_GEN1_COOP_PLAYERS], const char *ac[ACR_GEN1_COOP_PLAYERS]);
+/* A new run for `players` (2-4): their names (pilot, AC). 1 = ok. */
+int acr_gen1_coop_new(acr_gen1_coop *c, const acr_gen1_rogue_world *w, uint64_t seed, int players,
+                      const char *const pilot[], const char *const ac[]);
 
-/* The next pair (rung wins + 1); NULL when the ladder is done (duel or cleared). */
+/* The next rung's opponents (rung wins + 1, c->players of them); NULL when the ladder is done (duel or cleared). */
 const acr_gen1_rogue_pick *acr_gen1_coop_next_pair(const acr_gen1_coop *c);
 /* What one opponent of a pair fights with. 1 = ok. */
 int acr_gen1_coop_rung(const acr_gen1_coop *c, const acr_gen1_rogue_world *w, int rung, int k,
                        acr_gen1_rogue_foe *out);
 
-/* A fight against a pair: won, with who was destroyed in it. */
-void acr_gen1_coop_won(acr_gen1_coop *c, int down0, int down1);
-/* Both players down (or gave up). */
+/* A fight against a rung: won; bit p of `down` = player p was destroyed in it. */
+void acr_gen1_coop_won(acr_gen1_coop *c, unsigned down);
+/* Every player down (or gave up). */
 void acr_gen1_coop_lost(acr_gen1_coop *c);
 /* After a loss: the same ladder, the losing duo as a ghost pair at the rank
  * it held (when it had won at least once), new random ACs at 0 P, the
@@ -141,9 +151,13 @@ int acr_gen1_coop_stash_fit(const acr_gen1_coop *c, const acr_gen1_rogue_world *
  * player, or it doesn't fit). */
 int acr_gen1_coop_stash_take(acr_gen1_coop *c, const acr_gen1_rogue_world *w, int p, int n, int put);
 
-/* The final duel's result: winner 0 or 1. A draw is fought again. */
+/* The final duel's result: the winner (the others rank 2, 3, ... in
+ * player order). A draw is fought again. */
 void acr_gen1_coop_duel(acr_gen1_coop *c, int winner);
-/* A player's rank now: the team's rank during the run, 1 / 2 after the duel. */
+/* The free-for-all's result as the order the players went down in:
+ * order[0] the winner, then the last one down, ... (c->players of them). */
+void acr_gen1_coop_duel_order(acr_gen1_coop *c, const uint8_t order[]);
+/* A player's rank now: the team's rank during the run, 1-4 after the duel. */
 int acr_gen1_coop_rank(const acr_gen1_coop *c, int p);
 
 /* ---- the run file (the host's save; each player's garage is saved apart) ---- */
@@ -153,7 +167,7 @@ size_t acr_gen1_coop_write(const acr_gen1_coop *c, char *buf, size_t size);
 int acr_gen1_coop_read(acr_gen1_coop *c, const char *text);
 
 /* ---- online (the host keeps the run; docs/ROGUE-ARENA-COOP.md) ---- */
-/* The whole run in one text: the run file, both garages and the stash
+/* The whole run in one text: the run file, every garage and the stash
  * lock (what the host sends whenever something changes). Returns the
  * length (>= size: too small). */
 size_t acr_gen1_coop_state_write(const acr_gen1_coop *c, char *buf, size_t size);
