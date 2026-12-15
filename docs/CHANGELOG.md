@@ -35,6 +35,18 @@ its own the host doesn't have): each PC's intro close-up of the other's AC shows
 
 **Way back.** Revert this change. Both protocol versions go back down (7 / 4), so both PCs must run the same build
 either way; saves are untouched and an extra `player_emblems` line in settings.toml is ignored by older builds.
+## 2026-12-15: ACR ARENA, our own ranked arena of 49 original ACs
+
+**Why.** Owner, 2026-12-15: a new ranked arena full of original ACs, each with lore, paint and emblem (squads
+share theirs), split into classes that each use one map and are built to use it, with prize money. All builds legal.
+
+**Now.** Arena 11, "ACR ARENA" (hub ARENA > ACR ARENA): 7 classes x 7 ACs on Dark Warehouse, Scaffold Yard, Snow
+Bunkers, Night City, Ocean Platform, Pillar Hall and Lunar Base. Roster in `data/arena/acr-arena.txt` (built in),
+checked by `tools/arena/acr_arena_check.py`; emblems drawn in `emblem.c`. Details and the full roster:
+`docs/ACR-ARENA.md`.
+
+**Way back.** Revert the PR. `ACR_GEN1_ARENA_COUNT` goes back to 11; saves with the new ladder still load (an
+older build skips arena 11).
 ## 2026-12-15: Rogue Arena co-op rules for up to 4 players
 
 **Why.** Owner, 2026-12-15: "increase coop to 4 players and just multiply enemies to 4 for arena". This step is the

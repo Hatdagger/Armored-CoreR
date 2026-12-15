@@ -55,6 +55,9 @@ int arena_read_text(const char *text);
 #define ARENA_ROW_COMMUNITY 3
 #define ARENA_ROW_EX        4
 #define ARENA_ROW_AC2       12   /* [Gen2] AC2 ARENA, Gen 2 builds only (GARAGE > AC2 ARENA) */
+#define ARENA_ROW_ACR       13   /* ACR ARENA (ARENA > ACR ARENA, 2026-12-15) */
+/* ACR ARENA's opponent at disc rank r: its emblem id ("r:..." emblem.c), "" none. */
+const char *arena_acr_emblem(int disc_rank);
 void arena_open_at(int row);
 int arena_hub_available(int row);
 /* After arena_open_at: whether to open the disc picker for Phantasma (once). */
