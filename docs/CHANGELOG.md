@@ -12,7 +12,7 @@ scrolling it. not everyone has to be related".
 - `data/arena/acr-arena.txt`: about 55 profiles rewritten to stop repeating the same shapes ("a former X who...",
   "leader of the X, a Y crew that...", "X's sister", "the first AC new pilots meet"). `ties` is now optional and
   kept on 13 ACs only (Solace, Halo Meridian, Sandor Peak, Rosa Fletcher, General Volk, Nell Vance, the Architect,
-  Dr. Kalderon, Subject 7, Echo, Marshal Dean, Rosalind Faire, Coral Vance). Nine family links are gone, and seven
+  Dr. Kalderon, Subject 7, Echo, Marshal Dean, Rosalind Faire, Coral Vance). Nine family links are gone, and ten
   pilots were renamed so they no longer share a surname or first name with someone else: Odell Price, Tobias
   Lindqvist, Suzu Hara, Sgt. Nadia Orlova, Cole Brandt, Otto Graef, Emery Quinn, Leila Saab, Peggy Mole, Zaza
   Moreau. Builds, paint, emblems, AI, prizes and order are unchanged.
