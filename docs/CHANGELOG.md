@@ -110,6 +110,34 @@ so any image over 2 GB failed. Android and Linux (64-bit `long`) were never affe
 **Now.** The disc reader uses `_fseeki64`/`_ftelli64` on Windows. Every platform otherwise reads discs as before.
 
 **Way back.** Revert the `DISC_*` macros in `acr_disc.c`.
+## 2026-12-14: [Gen2] B1 fixes: your AC2 AC jumps and rises, stands still, blends its poses, less bright
+
+**Why.** Owner's test of B1 (Windows Gen 2 build, 2026-12-14): "parts look too bright. idle animation has the
+unit panning left and right which it shouldn't. also vertical boost doesn't work or jump. animations feel wrong".
+
+**Now.** Behind `ACR_GEN2` only:
+- **Jump and rise.** An AC2 body (yours, and the Gen 2 opponents') could not leave the ground on a stage: Gen 1's
+  own rules still took the AC as walking and put it back on the floor each step, and once that pulled it down
+  more than 1 m the link started the body afresh, so it squatted again and again. The link now marks the Gen 1
+  AC as in the air while the AC2 body is off the ground (`acr_gen2_link.c`), so the jump, holding the booster to
+  rise, and the landing work as AC2's. New check in `tests/test_gen2_link.c` (fails without the fix).
+- **Standing.** AC2 stands in motion 0, a still stance (state 0, `0x13b8f8`). Motion 47, the swaying "idle loop"
+  that turned the core about 20 degrees side to side, is AC2's state 2: it starts only after 1,800 frames
+  (30 s) standing untouched (`0x13b938`). Both are now so.
+- **Animations.** AC2 eases every change of motion in (`0x127c10`: each frame k of n the pose moves k / n of the
+  way); ACR snapped from pose to pose, which the one-frame boost, turn and jump poses made jerky. Now blended
+  with AC2's lengths from the state entry code: stand and turn 120 frames, walk, slide and jump squat 20,
+  blade 60, blade recovery 500, overboost 300 (boost lean and jump poses use tuning values not yet read: 20).
+- **Brightness.** Textured AC2 parts were lit from the import's grey material (0.6, a viewer's tint), 1.2x the
+  neutral 128 that Gen 1's parts use; now 128, as Gen 1's.
+
+No re-import needed. Gen 1 plays as before; with `ACR_GEN2` off nothing changes.
+
+**Checked.** Builds with and without `ACR_GEN2`, no new warnings; all 58 tests pass. The jump was reproduced
+and fixed in a test harness on the AC2 arena 150 collision with the Gen 1 rules run alongside (every imported
+AC2 build). Not checked in the running game (no Master of Arena import in the cloud) or on a device.
+
+**Way back.** `git revert -m 1 <this PR's merge commit>`.
 
 ## 2026-12-14: [Gen2] Phase B step B1: fly an AC2 AC yourself in GEN 2 TEST
 

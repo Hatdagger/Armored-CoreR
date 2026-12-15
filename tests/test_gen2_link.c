@@ -79,6 +79,38 @@ int main(void)
     run(&l, &g1, none, 60, 240);
     EXPECT(g1.y == 0);
 
+    /* The same jump with the Gen 1 AC's own rules run between the steps, on
+     * a stage floor (as in a fight): they used to put the rising body back
+     * on the floor, and the link then started it afresh, so it only ever
+     * squatted (owner's test, 2026-12-14). Then a held booster rises. */
+    {
+        static acr_gen1_stage st;
+        static acr_gen1_ac_def def;
+        const int32_t floor_[4][3] = { { -5000, 0, -5000 }, { 5000, 0, -5000 }, { 5000, 0, 5000 }, { -5000, 0, 5000 } };
+        const acr_gen1_input still = { 0 };
+        acr_gen2_input up = acr_gen2_link_input(&boost, 0);
+        memset(&st, 0, sizeof st);
+        memset(&def, 0, sizeof def);
+        EXPECT(acr_gen1_stage_add(&st, floor_, 4));
+        def.stage = &st;
+        fresh(&l, &g1, 0);
+        int32_t top = 0;
+        for (int k = 0; k < 60; ++k) {   /* under 3 s at 22 steps a second */
+            acr_gen1_ac_advance(&g1, &def, still, 1, 1, 1);
+            acr_gen2_link_step(&l, &g1, &up, 22, &st, 20000);
+            if (g1.y < top) top = g1.y;
+        }
+        EXPECT(l.ac.state == ACR_GEN2_ST_AIR && g1.state == ACR_GEN1_AIR);
+        EXPECT(top < -20 * 64 * 20);      /* well over 20 m up */
+        acr_gen2_input none2 = acr_gen2_link_input(&none, 0);
+        for (int k = 0; k < 400; ++k) {   /* let go: it falls and lands */
+            acr_gen1_ac_advance(&g1, &def, still, 1, 1, 1);
+            acr_gen2_link_step(&l, &g1, &none2, 22, &st, 20000);
+        }
+        EXPECT(l.ac.state == ACR_GEN2_ST_STAND && g1.state == ACR_GEN1_GROUND && labs((long)g1.y) < 64);
+        acr_gen1_stage_free(&st);
+    }
+
     /* The arena edge stops it. */
     fresh(&l, &g1, 0);
     run(&l, &g1, fwd, 60, 60 * 60);
