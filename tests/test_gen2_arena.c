@@ -85,6 +85,7 @@ int main(void) {
     static acr_ac2_raven r;
     CHECK(acr_ac2_raven_parse(rec, sizeof rec, &r));
     CHECK(!strcmp(r.ac, "Test Tank"));
+    CHECK(!memcmp(r.ai, rec + 0x1170, sizeof r.ai));   /* [Gen2] the raw pilot data (ac2-ai.bin) */
     CHECK(r.rank == 2 && r.number == 5 && r.prize == 6000);
     CHECK(r.shop[ACR_AC2_SLOT_HEAD] == 3410 && r.shop[ACR_AC2_SLOT_CORE] == 3424 && r.shop[ACR_AC2_SLOT_ARMS] == 3441);
     CHECK(r.shop[ACR_AC2_SLOT_LEGS] == 3480 && r.shop[ACR_AC2_SLOT_BOOSTER] == 0 && r.shop[ACR_AC2_SLOT_INSIDE] == 0);

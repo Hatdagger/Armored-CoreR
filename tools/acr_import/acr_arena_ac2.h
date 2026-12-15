@@ -78,6 +78,8 @@ typedef struct acr_ac2_raven {
     acr_ac2_sit_row row[ACR_AC2_SITUATIONS][ACR_AC2_SIT_ROWS];
     uint8_t  sit_head[ACR_AC2_SITUATIONS][24];   /* each table's +0x400 block */
     uint8_t  general[0x100];            /* record +0x2D40, not decoded yet */
+    uint8_t  ai[0x2000];                /* record +0x1170..+0x3170 as the game loads it: the pilot data
+                                         * src/gen2/acr_gen2_ai.c reads (written as ac2-ai.bin) */
     int      has_emblem;
     uint8_t  emblem[128 * 128];         /* palette indices */
     uint8_t  emblem_rgb[256 * 3], emblem_alpha[256];

@@ -60,6 +60,7 @@
 #include "gen2_ac.h"
 #include "gen2_garage.h"
 #include "acr_gen2_link.h"
+#include "acr_gen2_ai_link.h"
 #include "acr_gen2_body.h"
 #include "acr_gen2_acfile.h"
 #include "../../model/acr_aim.h"
@@ -981,6 +982,11 @@ static int g_gen2_file_ok;
  * on the disc. GEN 2 TEST flies it in place of BALANCED. */
 static acr_gen1_ai_profile g_gen2_ai;
 static int g_gen2_ai_ok;
+/* [Gen2] Feel pass: the Raven's own AC2 AI (acr_gen2_ai_link.h), from its
+ * ac2-ai.bin, flies it where its ai.toml pilot would (AC2 ARENA, and GEN 2
+ * TEST on BALANCED); ACR's own AI still flies every other preset. */
+static acr_gen2_ai_pilot g_gen2_aip;
+static int g_gen2_aip_ok;
 
 static void gen2_link_ready(void) {
     if (g_gen2_link_ok) return;
@@ -992,6 +998,12 @@ static void gen2_link_ready(void) {
         acr_gen1_ai_preset(&g_gen2_ai, ACR_GEN1_AI_BALANCED);   /* [Gen2] step 3: a Raven's own pilot */
         g_gen2_ai.preset = ACR_GEN1_AI_CUSTOM;
         g_gen2_ai_ok = gen2_ac_ai_text(g_gen2) && acr_gen1_ai_parse(&g_gen2_ai, gen2_ac_ai_text(g_gen2));
+    }
+    {   /* [Gen2] the Raven's own AC2 AI, when the import wrote its pilot data */
+        size_t n_ = 0;
+        const uint8_t *bin_ = gen2_ac_ai_bin(g_gen2, &n_);
+        g_gen2_aip_ok = acr_gen2_ai_pilot_load(&g_gen2_aip, bin_, n_, 0x2c2u + (uint32_t)SDL_GetTicks());
+        if (g_gen2_aip_ok) SDL_Log("gen 2: the opponent flies on AC2's own arena AI");
     }
     acr_gen2_link_init(&g_gen2_link, &acr_gen2_tuning_ac2, g_gen2_file_ok ? &g_gen2_file.build : &acr_gen2_test_build,
                        &gait);
@@ -8254,10 +8266,23 @@ int main(int argc, char **argv) {
                  * the Gen 1 rules get none (nothing to move or drain). */
                 acr_gen2_input gen2_in;
                 g_gen2_link_live = GEN2_ON() && !g_net && battle.f[1].ap > 0 && acr_gen1_battle_fighters(&battle) > 1;
+                /* [Gen2] AC2's own AI flies the Raven (feel pass), in place of ACR's */
+                int gen2_aip_on_ = 0;
                 if (g_gen2_link_live) {
                     gen2_link_ready();
+                    gen2_aip_on_ = g_gen2_aip_ok && g_ai_mode && !two_players &&
+                                   (g_gen2_arena || (g_gen2_menu && g_ai_mode == ACR_GEN1_AI_BALANCED));
+                    if (gen2_aip_on_ && live_ms >= 0 && !(round_over || ready_ || mission_ending_)) {
+                        int ob_ = 0;
+                        acr_gen2_ai_pilot_step(&g_gen2_aip, &battle, 1, &g_gen2_link, g_tick_rate > 0 ? g_tick_rate : 22,
+                                               &in2[1], &act[1], &ob_);
+                        in2[1].quick = 0;
+                        in2[1].crouch = 0;
+                        g_in[1] = in2[1];
+                        g_gen2_ob = ob_;
+                    }
                     /* [Gen2] the AI flies fighter 1: it overboosts by itself */
-                    if (g_ai_mode && !two_players && !g_gen2_ob && battle.f[1].target <= 0) {
+                    if (!gen2_aip_on_ && g_ai_mode && !two_players && !g_gen2_ob && battle.f[1].target <= 0) {
                         const float dx_ = (float)(battle.f[0].ac.x - battle.f[1].ac.x),
                                     dz_ = (float)(battle.f[0].ac.z - battle.f[1].ac.z);
                         g_gen2_ob = acr_gen2_link_ai_overboost(&g_gen2_link, sqrtf(dx_ * dx_ + dz_ * dz_) / ACR_GEN2_SIM_PER_UNIT,
@@ -8295,7 +8320,7 @@ int main(int argc, char **argv) {
                 /* [Gen2] a shield's arm: the same button raises and lowers it
                  * (no blade then); the AI's by ACR's own rule (acr_gen2_link.h) */
                 int gen2_shield_press_ = g_gen2_link_live && g_gen2_link.stats.shield_drain && act[1].blade;
-                if (g_gen2_link_live && g_gen2_link.stats.shield_drain && g_ai_mode && !two_players) {
+                if (g_gen2_link_live && g_gen2_link.stats.shield_drain && g_ai_mode && !two_players && !gen2_aip_on_) {
                     const float dx_ = (float)(battle.f[0].ac.x - battle.f[1].ac.x),
                                 dz_ = (float)(battle.f[0].ac.z - battle.f[1].ac.z);
                     gen2_shield_press_ = acr_gen2_link_ai_shield(&g_gen2_link, sqrtf(dx_ * dx_ + dz_ * dz_) / ACR_GEN2_SIM_PER_UNIT);
