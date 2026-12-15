@@ -679,6 +679,11 @@ typedef struct acr_gen1_unit {
     /* An aim marker (ACR_GEN1_KIND_AIM_MARKER): no body. Units' pickers can
      * choose it; shots, blasts, blades, locks, bodies and the radar pass it. */
     uint8_t  ghost;
+    /* Our mission files: the spawn check has looked at it (acr_gen1_battle.c
+     * "Units put inside the map"): 0 not yet, 1 fine where it was, 2 moved
+     * out of the map's walls, 3 no open spot near: taken out of the fight. */
+    uint8_t  spawn_fix;
+    int32_t  spawn_was[3];                     /* where the file put it, world units (spawn_fix 2 / 3) */
     /* Frozen by its mission ({"freeze": [n]}; m14's 0x800A24F4 clears the
      * object's five routines, +0x54 .. +0x64): it no longer thinks, moves,
      * turns or fires; it can still be hit. */

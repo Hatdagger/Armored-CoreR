@@ -23,7 +23,6 @@ requester = "Murakumo Millennium"
 against   = "Chrome"
 map       = 136
 reward    = 50000
-time      = "8:00"
 layout    = "none"
 start_at  = [0, 0, 9000, 2048]   # facing north, toward the enemy
 intro     = "battle"
@@ -95,5 +94,5 @@ win       = "destroy all"
 pages = [
   "Chrome is pushing a whole column\nacross the dunes. Our line holds\nthe middle of the desert: four\nRavens and a company of MTs.",
   "Join the line and @1break their\ncolumn@0: four ACs, nine MTs and\ntwo gunships, then the six MTs\ncoming up behind. 1,500 per kill.",
-  "Theater of operations: \n  Desert dunes\nAllies:\n  AC x4, MT x6\nEnemy forces:\n  AC x4, MT x15, gunship x2\nObjective: Destroy all\nTime limit: 8:00",
+  "Theater of operations: \n  Desert dunes\nAllies:\n  AC x4, MT x6\nEnemy forces:\n  AC x4, MT x15, gunship x2\nObjective: Destroy all",
 ]

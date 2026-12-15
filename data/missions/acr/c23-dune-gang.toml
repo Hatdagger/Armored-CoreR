@@ -2,14 +2,13 @@
 # Owner, 2026-12-08: missions on the open AC1 maps (all but 19, 21 and 47).
 # Armored Core (AC1) map 136 (Stop Gang's open desert dunes, the gang in a group
 # in the middle). Master of Arena's Eliminate Intruders units (map 16):
-# AC-bodied units and MTs where AC1's gang stands.
+# heavy MTs and MTs where AC1's gang stands.
 
 id        = "C23"
 name      = "Dune Gang"
 requester = "Raven's Nest"   # a Nest job (docs/FACTIONS.md, 2026-12-12; was Murakumo Millennium)
 map       = 136
 reward    = 30000
-time      = "8:00"
 layout    = "none"
 # Owner's play-test, 2026-12-10: "Dune Gang has the potential to be a fun map,
 # noticed another floating object way out in the sky. this map needs a sky box
@@ -19,14 +18,14 @@ fence     = 25500
 fog       = [2500, 14000]
 dust      = true
 add_from  = 16
-add = [5, -6248, -95, -6063, 1049]
-add = [5, -10099, -219, -5400, 1074]
-add = [5, -1191, 0, -8933, 675]
-add = [4, -5030, 0, -10111, 744]
-add = [4, 499, 0, -10213, 386]
-add = [4, 2700, 0, -9087, 86]
-add = [4, 8000, 0, 4000, 2337]
-add = [4, -12000, -132, 6000, 1474]
+add = [5, -2980, 0, -5595, 1049]
+add = [5, -4565, 0, -5883, 1074]
+add = [5, -4138, 0, -4922, 675]
+add = [4, -4829, 0, -5233, 744]
+add = [4, -3543, 0, -6397, 386]
+add = [4, -2850, 0, -6285, 86]
+add = [4, 4178, 0, 858, 2337]
+add = [4, -4876, 0, -4275, 1474]
 
 enemy_damage = 50
 enemy_impact = 50
@@ -34,6 +33,6 @@ win       = "destroy all"
 
 pages = [
   "A gang in stolen machines is\nraiding convoys in the dunes.\nThey're camped just north of\nyour drop.",
-  "Destroy @1the whole gang@0: three\nAC-bodied units and five MTs.\nFinish within @1eight minutes@0.",
-  "Theater of operations: \n  Desert dunes\nEnemy forces:\n  AC-bodied unit x3\n  MT x5\nObjective: Destroy all\nTime limit: 8:00",
+  "Destroy @1the whole gang@0: three\nheavy MTs and five MTs.",
+  "Theater of operations: \n  Desert dunes\nEnemy forces:\n  Heavy MT x3\n  MT x5\nObjective: Destroy all",
 ]

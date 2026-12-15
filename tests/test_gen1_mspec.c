@@ -2405,7 +2405,10 @@ int main(void) {
             do ++n; while (n == 8 || n == 17 || n == 21);
             snprintf(want, sizeof want, "C%d", n);
             EXPECT(acr_gen1_custom_get(i, &c) && !strcmp(c.id, want));
-            EXPECT(c.time_ticks == 8 * 60 * 22);   /* owner, 2026-12-08: every mission 8:00 */
+            /* owner, 2026-12-08: every mission 8:00; 2026-12-14: "drop timer from most missions"
+             * (kept where the job is a race: C10's flyers heading for the hangar, C20's wreck, C37's raid) */
+            const int timed = n == 10 || n == 20 || n == 37;
+            EXPECT(c.time_ticks == (timed ? 8 * 60 * 22 : 0));
         }
         EXPECT(!acr_gen1_custom_find("C8", &c) && !acr_gen1_custom_find("C17", &c) && !acr_gen1_custom_find("C21", &c));
         /* 2026-12-09 keys: waves, allies, what you defend, pay per kill, own start, drop. */

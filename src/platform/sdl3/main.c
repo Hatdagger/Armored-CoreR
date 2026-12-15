@@ -8319,6 +8319,14 @@ int main(int argc, char **argv) {
                                         u_, un_->record, un_->type, un_->active, un_->wait, un_->down, (int)un_->ap,
                                         (int)ACR_GX(un_->x / 64), (int)(un_->y / 64), (int)(un_->z / 64), un_->target, un_->brain, un_->anim, un_->o_move, un_->o_anim[1], un_->o_anim[2], un_->o_anim[3], un_->o_anim[4], un_->motion != NULL);
                             }
+                        if (SDL_getenv("ACR_MISSION_WATCH_UNITS"))   /* units the spawn check moved or took out */
+                            for (int u_ = 0; u_ < battle.units; ++u_) {
+                                const acr_gen1_unit *un_ = &battle.unit[u_];
+                                if (un_->spawn_fix >= 2)
+                                    SDL_Log("  spawn fix: unit %d placement %d %s from %d %d %d", u_, un_->record,
+                                            un_->spawn_fix == 2 ? "moved" : "taken out", (int)ACR_GX(un_->spawn_was[0]),
+                                            (int)un_->spawn_was[1], (int)un_->spawn_was[2]);
+                            }
                         SDL_Log("  player AP %d", (int)battle.f[0].ap);
                         for (int k_ = 1; k_ < acr_gen1_battle_fighters(&battle); ++k_)   /* a mission file's squad */
                             SDL_Log("  AC %d: team %d AP %d at %d %d %d target %d weapon %d kneeling %d energy %d", k_,
