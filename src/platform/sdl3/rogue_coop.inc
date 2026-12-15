@@ -14,6 +14,8 @@
 
 #include "acr_gen1_coop.h"
 
+#define CSLOTS ACR_GEN1_COOP_RUNGS   /* co-op: 19 pairs + the players (solo is 49 + 1) */
+
 enum { CS_MENU, CS_HUB, CS_STAGES, CS_STASH, CS_STASH_ASK, CS_VS, CS_RESULT, CS_REJOIN, CS_LOST, CS_DUEL,
        CS_CLEARED,
        CS_WAIT,                                  /* online: waiting for the host */
@@ -103,7 +105,7 @@ static int coop_load(void) {
     ok = ok && acr_gen1_coop_read(&c, t[0]);
     /* The ladder has to name opponents this import has. */
     const acr_gen1_rogue_world w = world();
-    for (int i = 1; ok && i < SLOTS; ++i)
+    for (int i = 1; ok && i < CSLOTS; ++i)
         for (int k = 0; k < 2; ++k)
             if (c.pair[i][k].kind == ACR_GEN1_ROGUE_FOE && !acr_gen1_rogue_find(&w, c.pair[i][k].arena, c.pair[i][k].rank)) ok = 0;
     if (ok) C.run = c;
@@ -116,7 +118,7 @@ static int coop_stage(void) {
     return R.nstages ? stage_list_fight[R.stages[0]] : 27;
 }
 
-static int coop_rank(void) { return SLOTS - C.run.wins; }
+static int coop_rank(void) { return CSLOTS - C.run.wins; }
 
 /* Where the run goes next: each destroyed partner's choice, then each
  * player's prize screen (player 1 first), then the hub, the duel or the
@@ -713,7 +715,7 @@ static void coop_draw(float hud_w, int elapsed_ms) {
         if (C.live) {
             const char *state = C.run.cleared ? "CLEARED" : C.run.over ? "LOST" : C.run.duel_due ? "FINAL DUEL" : "IN PROGRESS";
             SDL_snprintf(line, sizeof line, "LAST RUN: %s  RANK %d  BEST %d  ATTEMPT %d  GHOSTS %d", state, coop_rank(),
-                         SLOTS - C.run.best, C.run.attempt + 1, C.run.ghosts / 2);
+                         CSLOTS - C.run.best, C.run.attempt + 1, C.run.ghosts / 2);
             acr_hud_text(lx + 16, 230, line, WHITE);
             SDL_snprintf(line, sizeof line, "SEED %016llX", (unsigned long long)C.run.seed);
             acr_hud_text(lx + 16, 246, line, DIM);
@@ -787,22 +789,22 @@ static void coop_draw(float hud_w, int elapsed_ms) {
             box b = { rr.x, rr.y + k * (hh + 6), rr.w, hh };
             const acr_gen1_rogue_world w = world();
             acr_gen1_rogue_foe f;
-            if (C.run.wins + 1 < SLOTS && acr_gen1_coop_rung(&C.run, &w, C.run.wins + 1, k, &f))
+            if (C.run.wins + 1 < CSLOTS && acr_gen1_coop_rung(&C.run, &w, C.run.wins + 1, k, &f))
                 foe_block(b, k ? "ENEMY 2" : "ENEMY 1", &f, 70, C.run.pair[C.run.wins + 1][k].kind == ACR_GEN1_ROGUE_GHOST);
             else pane(b, "ENEMY", NULL);
         }
         if (C.screen == CS_LADDER) {            /* centre: the ladder of pairs */
             pane(c, "LADDER", "PAIRS");
-            const float rh = (c.h - 30) / (float)SLOTS;
+            const float rh = (c.h - 30) / (float)CSLOTS;
             char a[24], b2[24];
-            for (int i = SLOTS - 1; i >= 0; --i) {
-                const float y = c.y + 26 + (SLOTS - 1 - i) * rh;
-                if (i == C.run.wins) SDL_snprintf(line, sizeof line, "%2d YOU TWO", SLOTS - i);
-                else if (i == 0) SDL_snprintf(line, sizeof line, "%2d -", SLOTS - i);
+            for (int i = CSLOTS - 1; i >= 0; --i) {
+                const float y = c.y + 26 + (CSLOTS - 1 - i) * rh;
+                if (i == C.run.wins) SDL_snprintf(line, sizeof line, "%2d YOU TWO", CSLOTS - i);
+                else if (i == 0) SDL_snprintf(line, sizeof line, "%2d -", CSLOTS - i);
                 else {
                     coop_foe_name(i, 0, a, sizeof a);
                     coop_foe_name(i, 1, b2, sizeof b2);
-                    SDL_snprintf(line, sizeof line, "%2d %.8s+%.8s", SLOTS - i, a, b2);
+                    SDL_snprintf(line, sizeof line, "%2d %.8s+%.8s", CSLOTS - i, a, b2);
                 }
                 if (i == C.run.wins) { crt_focus(c.x + 4, y - 2, c.w - 8, rh); text_at(c.x + 8, y, line, T_SMALL, HILITE); }
                 else if (i < C.run.wins) text_at(c.x + 8, y, line, T_SMALL, DIM);
@@ -822,7 +824,7 @@ static void coop_draw(float hud_w, int elapsed_ms) {
         }
         float y = c.y + 32 + n * 24.0f + 10;
         acr_hud_rect(c.x + 6, y - 6, c.w - 12, 1, 0x3a, 0x47, 0x4c, 255, 1);
-        SDL_snprintf(line, sizeof line, "WINS %d  BEST %d", C.run.wins, SLOTS - C.run.best);
+        SDL_snprintf(line, sizeof line, "WINS %d  BEST %d", C.run.wins, CSLOTS - C.run.best);
         text_at(c.x + 10, y, line, T_SMALL, WHITE); y += 14;
         SDL_snprintf(line, sizeof line, "STORAGE %d (SHARED)", C.run.stash_n);
         text_at(c.x + 10, y, line, T_SMALL, DIM); y += 14;
@@ -907,7 +909,7 @@ static void coop_draw(float hud_w, int elapsed_ms) {
     case CS_LOST: {
         coop_header(hud_w, "DEFEATED");
         panel(lx, 120, cw, 200);
-        SDL_snprintf(line, sizeof line, "BOTH ACS DOWN AT RANK %d.  BEST RANK %d.", coop_rank(), SLOTS - C.run.best);
+        SDL_snprintf(line, sizeof line, "BOTH ACS DOWN AT RANK %d.  BEST RANK %d.", coop_rank(), CSLOTS - C.run.best);
         acr_hud_text(lx + 30, 140, line, WHITE);
         if (C.run.wins) {
             SDL_snprintf(line, sizeof line, "RETRY: YOUR TWO ACS STAY BEHIND AS A GHOST PAIR AT RANK %d.", coop_rank());

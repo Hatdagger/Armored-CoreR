@@ -23,8 +23,8 @@ static void test_lineup(void) {
             if (!f) continue;
             EXPECT(!(f->arena == 0 && f->rank == 1));               /* Nine-Ball sits out */
             const int rank = ACR_GEN1_ROGUE_SLOTS - i;
-            if (rank > 10) EXPECT(!f->karasawa);
-            if (rank > 8) EXPECT(f->ai.rebel == 0);
+            if (rank > 25) EXPECT(!f->karasawa);                     /* AC1Recomp's 49 + 1 rules */
+            if (rank > 20) EXPECT(f->ai.rebel == 0);
             for (int j = 1; j < i; ++j) EXPECT(!(l[j].arena == l[i].arena && l[j].rank == l[i].rank));
         }
     }
@@ -120,7 +120,7 @@ static void test_retry_ghost(void) {
     EXPECT(acr_gen1_rogue_retry(&r, &w));
     EXPECT(!r.over && r.wins == 0 && r.attempt == 1 && r.hangar.credits == 0 && r.best == 5);
     EXPECT(r.ghosts == 1);
-    /* The ghost holds rank 15 (slot 5); the old rank 19 left; ranks below moved down. */
+    /* The ghost holds rank 45 (slot 5); the old rank 49 left; ranks below moved down. */
     EXPECT(r.slot[5].kind == ACR_GEN1_ROGUE_GHOST);
     for (int i = 1; i < 5; ++i) EXPECT(!memcmp(&r.slot[i], &ladder[i + 1], sizeof r.slot[i]));
     for (int i = 6; i < ACR_GEN1_ROGUE_SLOTS; ++i) EXPECT(!memcmp(&r.slot[i], &ladder[i], sizeof r.slot[i]));
@@ -151,6 +151,50 @@ static void test_clear(void) {
     }
     EXPECT(r.cleared && r.wins == ACR_GEN1_ROGUE_SLOTS - 1 && !acr_gen1_rogue_next_pick(&r));
     EXPECT(acr_gen1_rogue_belt(r.wins) == 10 && acr_gen1_rogue_belt(0) == 0);
+}
+
+/* A run file from the 19 + 1 ladder (before 2026-12-15): its 19 opponents
+ * become ranks 19-1, the player keeps their rank, ranks 49-20 are drawn. */
+static void test_widen(void) {
+    const acr_gen1_rogue_world w = world();
+    acr_gen1_rogue r;
+    EXPECT(acr_gen1_rogue_new(&r, &w, 77, "RAVEN", "OLD"));
+    for (int k = 0; k < 3; ++k) { acr_gen1_rogue_won(&r); acr_gen1_rogue_restock(&r, &w); acr_gen1_rogue_prep_done(&r); }
+    static char text[16384];
+    EXPECT(acr_gen1_rogue_write(&r, text, sizeof text) > 0);
+    /* Cut the ladder line down to 20 rungs, as the old files had: the
+     * player and the top 19 of this ladder stand in for an old one. */
+    char *lad = strstr(text, "\nladder");
+    EXPECT(lad != NULL);
+    if (!lad) return;
+    char *eol = strchr(lad + 1, '\n');
+    char line[512];
+    int n = snprintf(line, sizeof line, "\nladder = [%d, %d, %d", r.slot[0].kind, r.slot[0].arena, r.slot[0].rank);
+    for (int i = ACR_GEN1_ROGUE_SLOTS - 19; i < ACR_GEN1_ROGUE_SLOTS; ++i)
+        n += snprintf(line + n, sizeof line - (size_t)n, ", %d, %d, %d", r.slot[i].kind, r.slot[i].arena, r.slot[i].rank);
+    snprintf(line + n, sizeof line - (size_t)n, "]");
+    static char old[16384];
+    snprintf(old, sizeof old, "%.*s%s%s", (int)(lad - text), text, line, eol ? eol : "");
+    acr_gen1_rogue back;
+    memset(&back, 0, sizeof back);
+    back.hangar = r.hangar;
+    EXPECT(acr_gen1_rogue_read(&back, old));
+    EXPECT(back.widen_pending && back.wins == 33 && back.prize_wins == 33 && back.stocked == 33);
+    EXPECT(ACR_GEN1_ROGUE_SLOTS - back.wins == 17);                       /* old rank 17 kept */
+    for (int i = 0; i < back.shop_n; ++i) EXPECT(back.shop[i].batch > 30);
+    EXPECT(acr_gen1_rogue_widen(&back, &w) && !back.widen_pending);
+    for (int i = 1; i < ACR_GEN1_ROGUE_SLOTS; ++i) {
+        EXPECT(back.slot[i].kind == ACR_GEN1_ROGUE_FOE && acr_gen1_rogue_find(&w, back.slot[i].arena, back.slot[i].rank));
+        for (int j = 1; j < i; ++j) EXPECT(!(back.slot[j].arena == back.slot[i].arena && back.slot[j].rank == back.slot[i].rank));
+    }
+    for (int i = ACR_GEN1_ROGUE_SLOTS - 19; i < ACR_GEN1_ROGUE_SLOTS; ++i) EXPECT(!memcmp(&back.slot[i], &r.slot[i], sizeof r.slot[i]));
+    EXPECT(acr_gen1_rogue_next_pick(&back) == &back.slot[34]);
+    /* Written again, it is a 49 + 1 file. */
+    EXPECT(acr_gen1_rogue_write(&back, text, sizeof text) > 0);
+    acr_gen1_rogue again;
+    memset(&again, 0, sizeof again);
+    again.hangar = back.hangar;
+    EXPECT(acr_gen1_rogue_read(&again, text) && !again.widen_pending && !memcmp(again.slot, back.slot, sizeof back.slot));
 }
 
 static void test_misc(void) {
@@ -239,6 +283,7 @@ int main(void) {
     test_prizes();
     test_retry_ghost();
     test_clear();
+    test_widen();
     test_misc();
     test_prep();
     if (failures) { printf("%d failure(s)\n", failures); return 1; }

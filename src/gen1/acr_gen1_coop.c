@@ -6,7 +6,7 @@
 
 #include <string.h>
 
-#define SLOTS   ACR_GEN1_ROGUE_SLOTS
+#define SLOTS   ACR_GEN1_COOP_RUNGS   /* co-op keeps 19 pairs (solo is 49 + 1) */
 #define NEED    (SLOTS - 1)
 #define PLAYERS ACR_GEN1_COOP_PLAYERS
 
@@ -124,6 +124,9 @@ void acr_gen1_coop_won(acr_gen1_coop *c, int down0, int down1) {
         /* Everyone scores, the destroyed partner too (user, 2026-11-25). */
         acr_gen1_rogue_won(&c->player[p]);
         c->rejoin[p] = (uint8_t)down[p];
+        /* The last pair: no prize screen before the duel. Each side is a
+         * solo run, whose own top (49 + 1) is far above co-op's. */
+        if (c->wins >= NEED) { c->player[p].cleared = 1; c->player[p].prize_wins = c->player[p].wins; }
     }
     if (c->wins >= NEED) c->duel_due = 1;
 }
