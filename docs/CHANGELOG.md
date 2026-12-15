@@ -2,6 +2,39 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-15: Rogue Arena co-op with 3-4 players on one PC (four-way split screen)
+
+**Why.** Owner, 2026-12-15: "increase coop to 4 players and just multiply enemies to 4 for arena". Second step after
+the run rules (entry below): the one-PC screens and fights.
+
+**Now.**
+- CO-OP menu: NEW ARENA PLAYERS < 2-4 > (left / right / A) sets how many the next NEW ARENA starts with. Online stays
+  2 players (a 3-4 player run isn't offered there; NEW ARENA online always makes 2).
+- Fights (main.c): players 3 and 4 are fighters 2 and 3 on controllers 3 and 4 (`pads[2]`, `pads[3]`, opened only
+  for these fights by `pads_open_extra`, closed after), CLASSIC controls on players 1 / 2's CONTROLS layouts, no
+  keyboard or SP-MODERN. `LOCAL_N()` is the number of local players; the input, latch, rumble and button arrays are 4
+  long. The rung's opponents follow the players (`g_team1_from = humans`), AI from fighter `LOCAL_N()` up.
+- Four-way split: P1 top left, P2 top right, P3 bottom left, P4 bottom right (3 players: the fourth pane stays dark);
+  sound is player 1's; no second-monitor window. A destroyed player's view follows a teammate still up (their partner
+  first, as before).
+- Co-op starts spread a team 1000 apart along the start line (two players: the same -500 / +500 as before).
+- The 3-4 player final duel is a free-for-all (`g_rogue_ffa`: one team each, the big-match ring start); the order the
+  players went down (`g_down_at`) gives ranks 2-4 (`rogue_coop_ffa_over`); nobody left standing = fought again.
+- Screens (rogue_coop.inc): PREPARATION P3 / P4 rows, players' colours (blue, red, green, yellow), the hub's text
+  cards for 3-4 players, the ladder's 3-4 names a rank, "N AGAINST N" VS screen (bonus N against N + 1), the result,
+  bonus prize, duel and cleared screens for every player, a missing-controller warning on the VS screen.
+- `rogue.h`: `ROGUE_FIGHT_MAX` 9, `boons[4]`, `rogue_coop_fight_over(result, down_mask)`,
+  `rogue_bonus_traits(traits[], n)`, `rogue_coop_ffa_over`, `rogue_set_pads`.
+- Fix (from the 49 + 1 change): a co-op player's PREPARATION showed solo ranks (RANK 49) and "NO OPPONENT LEFT"; it
+  now shows the co-op rank and the next rung's rivals.
+
+**Checked.** Headless 640x480: a 4v4 fight on the four-way split, a 4v5 bonus round, the free-for-all start and its
+ranks in the run file (`places = [1, 2, 3, 4]` with the autowin aid), the 4-player hub; a 2-player co-op fight still
+splits in two. Not checked with real controllers 3 and 4 (headless has none). Pictures:
+/mnt/project-files/screens/rogue-coop-4/.
+
+**Way back.** Revert the commit; 3-4 player run files then don't load in the menus (2-player runs are unchanged).
+
 ## 2026-12-15: Players see each other's emblems online
 
 **Why.** Owner, 2026-12-15: "could we make it so players can see each others custom emblems?" Until now an emblem
