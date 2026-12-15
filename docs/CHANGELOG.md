@@ -2,6 +2,32 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-15: Rogue Arena's solo ladder back to 49 + 1 (50 ranks)
+
+**Why.** Owner, 2026-12-15: "let's increase it back up to 50 like it originally had". AC1Recomp's run (where Rogue
+Arena comes from) is 49 opponents + the player; ACR had cut it to 19 + 1 on 2026-11-19.
+
+**Now.**
+- `acr_gen1_rogue.h`: `ACR_GEN1_ROGUE_SLOTS` 50 (was 20). The player starts at rank 50. The ladder rules are
+  AC1Recomp's again: KARASAWA users only in the top 25, Human PLUS users in the top 20, the strictly ordered top 21
+  (`k_solo_tops` in `acr_gen1_rogue.c`; they were 10 / 8 / 8). Belts (11) now span about five ranks each.
+- **Co-op is unchanged: 19 pairs.** It has its own size now, `ACR_GEN1_COOP_RUNGS` 20 (`acr_gen1_coop.{h,c}`,
+  `rogue_coop.inc` `CSLOTS`, `k_coop_tops` 10 / 8 / 8). Co-op's files and online messages are the same as before.
+  After the last pair, co-op still goes straight to the duel (`acr_gen1_coop_won` closes each side's prizes, which
+  the solo top used to do).
+- Old solo runs (20-rung files) still load: their 19 opponents become ranks 19-1, the player keeps their rank (and
+  every count of wins, shop batches and re-rolls moves up by 30), and ranks 49-20 are drawn from the run's seed
+  (`acr_gen1_rogue_read` sets `widen_pending`, `acr_gen1_rogue_widen` fills them; `rogue.c` `load_run`). The next
+  save writes a 50-rung file.
+- LADDER screen (`rogue_prep.inc` `ladder_list`): shows 20 ranks at a time at the old row size (4:3 / 480p), opens
+  with you near the bottom; up / down scroll a rank, left / right a page, ^ / v marks when there is more.
+- Texts: "49 RIVALS", "RETRY: THE SAME 49", victory lines that named a top N now fit the 50 ladder (top 25 / 20 /
+  15 / 10 / 5).
+- Tests: `test_gen1_rogue` (top 25 / 20 rules, a 20-rung file widened), `test_gen1_coop` on the co-op size.
+
+**Way back.** Revert this change. A run saved as 50 rungs won't load on the old build (the Rogue Arena then offers
+NEW ARENA); a run from before this change loads on either.
+
 ## 2026-12-15: Missions: stuck enemies moved out of walls, most clocks dropped, enemies in packs, "heavy MT"
 
 **Why.** Owner, 2026-12-14: "drop timer from most missions, and group enemies closer together. many enemies are

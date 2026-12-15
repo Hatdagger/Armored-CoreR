@@ -11,7 +11,7 @@ static int failures;
 
 #include "gen1_rogue_fixture.h"
 
-#define SLOTS ACR_GEN1_ROGUE_SLOTS
+#define SLOTS ACR_GEN1_COOP_RUNGS
 
 static const char *k_pilot[2] = { "RAVEN", "HAWK" }, *k_ac[2] = { "FIRST", "SECOND" };
 

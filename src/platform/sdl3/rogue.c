@@ -195,8 +195,13 @@ static int load_run(void) {
         acr_gen1_rogue r;
         SDL_zero(r);
         ok = acr_gen1_save_read(&r.hangar, g) && acr_gen1_rogue_read(&r, t);
-        /* The ladder has to name opponents this import has. */
         const acr_gen1_rogue_world w = world();
+        /* A run from the 19 + 1 ladder: ranks 50-21 are added below it. */
+        if (ok && r.widen_pending) {
+            ok = acr_gen1_rogue_widen(&r, &w);
+            SDL_Log("rogue arena: a 19 + 1 run widened to 49 + 1 (%s), rank %d", ok ? "ok" : "failed", SLOTS - r.wins);
+        }
+        /* The ladder has to name opponents this import has. */
         for (int i = 1; ok && i < SLOTS; ++i)
             if (r.slot[i].kind == ACR_GEN1_ROGUE_FOE && !acr_gen1_rogue_find(&w, r.slot[i].arena, r.slot[i].rank)) ok = 0;
         if (ok) { R.run = r; R.run.saved_n = 0; }   /* saved parts are spares now: storage */
@@ -858,7 +863,7 @@ static void draw_ac(const int parts[SLOT_COUNT], const uint8_t colours[4][3], fl
 }
 
 /* ---- the VS screen (vs_screen.c, shared with the Arena) ----
- * Ladder of 19 (AC1Recomp: 49): its belts are two ranks, so the strip
+ * Ladder of 49 (AC1Recomp's): its belts are about five ranks, so the strip
  * along the bottom shows the last three ACs beaten (whatever their belt),
  * YOU, the next and the rest of the next one's belt; the last three beaten
  * are crossed out with a rifle shot on counts 3, 2, 1. */
@@ -878,7 +883,7 @@ static void vs_start(void) {
     if (hi == lo) SDL_snprintf(R.vs_belt, sizeof R.vs_belt, "%s BELT  %d", acr_gen1_rogue_belt_name(belt), hi);
     else SDL_snprintf(R.vs_belt, sizeof R.vs_belt, "%s BELT  %d-%d", acr_gen1_rogue_belt_name(belt), hi, lo);
     const acr_gen1_rogue_world w = world();
-    /* the beaten, oldest first (ranks above rank 20, the player's start) */
+    /* the beaten, oldest first (ranks above rank 50, the player's start) */
     int first = my_rank + 3;
     if (first > SLOTS - 1) first = SLOTS - 1;
     int beaten = 0;
@@ -1014,7 +1019,7 @@ static void vs_strip(float hud_w, float sx, float t, const uint8_t band[3]) {
 #define VIC_TYPE    1.95f
 #define VIC_WORD    0.18f
 
-/* Victory lines by belt (AC1Recomp's, ladder words fitted to 19 + 1): the
+/* Victory lines by belt (AC1Recomp's, ladder words fitted to 49 + 1): the
  * words grow with the climb; '#' is the ranks left to the top. */
 #define VL_N 8
 static const char *const k_victory_belt[11][VL_N] = {
@@ -1030,20 +1035,20 @@ static const char *const k_victory_belt[11][VL_N] = {
     { "THE ARENA HAS STOPPED LAUGHING.", "PEOPLE ARE BETTING ON YOU NOW.", "A CONTENDER, NOT A NEWCOMER.",
       "THE UPPER RANKS JUST FELT A CHILL.", "YOUR REPLAYS ARE GETTING VIEWS.", "THAT WAS NOT LUCK. EVERYONE SAW IT.",
       "THE GARAGE CREWS KNOW YOUR AC BY SOUND.", "THEY WILL REMEMBER THIS ONE." },
-    { "THE CROWD CHANTS YOUR NAME.", "THE TOP 10 IS IN SIGHT.", "VETERANS ARE CHECKING YOUR RECORD.",
+    { "THE CROWD CHANTS YOUR NAME.", "THE TOP 25 IS IN SIGHT.", "VETERANS ARE CHECKING YOUR RECORD.",
       "A REAL RAVEN NOW.", "THE PRESS WANTS AN INTERVIEW.", "YOU FIGHT LIKE YOU WERE BORN IN AN AC.",
       "THE RANKERS ABOVE YOU ARE NERVOUS.", "ANOTHER NAME CROSSED OFF THE BOARD." },
     { "HALFWAY UP. THE AIR IS GETTING THIN.", "THE TOP HALF BELONGS TO YOU NOW.", "ONLY THE SERIOUS RAVENS ARE LEFT.",
       "SPONSORS ARE FIGHTING OVER YOU.", "KIDS PAINT THEIR TOY ACS LIKE YOURS.", "THAT WAS A VETERAN. NOW IT IS SCRAP.",
-      "THE TOP 8 HAS BEEN WARNED.", "THE BOARD MOVED YOUR NAME UP AGAIN." },
-    { "THE TOP 8. FEW EVER GET THIS FAR.", "EVERY FIGHT FROM HERE IS A HEADLINE.", "THE ELITE ARE WATCHING YOUR REPLAYS.",
+      "THE TOP 20 HAS BEEN WARNED.", "THE BOARD MOVED YOUR NAME UP AGAIN." },
+    { "THE TOP 20. FEW EVER GET THIS FAR.", "EVERY FIGHT FROM HERE IS A HEADLINE.", "THE ELITE ARE WATCHING YOUR REPLAYS.",
       "NO ONE CALLS YOU A NEWCOMER NOW.", "THE CROWD IS ON ITS FEET.", "THAT AC WAS BUILT TO BEAT YOU. IT FAILED.",
       "THE RANKS ABOVE ARE RUNNING OUT.", "A NAME THE ARENA WILL NOT FORGET." },
-    { "THE TOP 6. LEGENDS LIVE UP HERE.", "THE BOOKIES STOPPED TAKING BETS ON THEM.", "EVEN THE CHAMPIONS ARE WATCHING NOW.",
-      "EVERY RAVEN HERE HAS A STORY. NOW YOU DO.", "THE ARENA HAS NEVER SEEN A CLIMB LIKE IT.", "THE TOP 4 IS GETTING CLOSE.",
+    { "THE TOP 15. LEGENDS LIVE UP HERE.", "THE BOOKIES STOPPED TAKING BETS ON THEM.", "EVEN THE CHAMPIONS ARE WATCHING NOW.",
+      "EVERY RAVEN HERE HAS A STORY. NOW YOU DO.", "THE ARENA HAS NEVER SEEN A CLIMB LIKE IT.", "THE TOP 10 IS GETTING CLOSE.",
       "THAT WAS A LEGEND. WAS.", "THE CROWD KNOWS EVERY PART OF YOUR AC." },
-    { "THE TOP 4. THE ARENA HOLDS ITS BREATH.", "# MORE TO THE TOP.", "ONLY CHAMPIONS ARE LEFT.",
-      "EVERY SPONSOR WANTS YOU NOW.", "EVERY STEP NOW IS ARENA HISTORY.", "THE TOP 2 CAN HEAR YOU COMING.",
+    { "THE TOP 10. THE ARENA HOLDS ITS BREATH.", "# MORE TO THE TOP.", "ONLY CHAMPIONS ARE LEFT.",
+      "EVERY SPONSOR WANTS YOU NOW.", "EVERY STEP NOW IS ARENA HISTORY.", "THE TOP 5 CAN HEAR YOU COMING.",
       "THERE ARE NO EASY FIGHTS UP HERE.", "# LEFT. THEY ARE ALL WATCHING." },
     { "# MORE TO THE TOP.", "THE LAST CLIMB.", "THE CHAMPION IS WATCHING THIS ONE.",
       "ONE OF THE GREATS. ALMOST THE GREATEST.", "THE WHOLE ARENA CAME TO SEE THIS.", "NOTHING LEFT ABOVE YOU BUT GIANTS.",
@@ -1461,7 +1466,7 @@ void rogue_draw(float hud_w, int elapsed_ms) {
         {
             static const char *const k_mode[3] = { "SOLO", "CO-OP (2 PLAYERS)", "BACK" };
             static const char *const k_mode_said[3] = {
-                "ONE AC. ONE LIFE. 19 RIVALS.",
+                "ONE AC. ONE LIFE. 49 RIVALS.",
                 "TWO PLAYERS, ONE LADDER:\n19 PAIRS OF RIVALS, 2 AGAINST 2.",
                 "BACK TO THE GARAGE." };
             for (int i = 0; i < 3; ++i)
@@ -1482,7 +1487,7 @@ void rogue_draw(float hud_w, int elapsed_ms) {
         header(hud_w, "ROGUE ARENA");
         panel(lx, 46, cw, 384);
         if (!R.ok) { no_import_draw(lx + 16, 60); break; }
-        lines16(lx + 16, 58, "ONE AC. ONE LIFE. 19 RIVALS.", WHITE);
+        lines16(lx + 16, 58, "ONE AC. ONE LIFE. 49 RIVALS.", WHITE);
         lines16(lx + 16, 82, "WIN FOR P, SPEND IT IN PREPARATION.\nONE LOSS ENDS THE RUN.", DIM);
         int ids[4];
         const int n = menu_rows(ids);
@@ -1502,7 +1507,7 @@ void rogue_draw(float hud_w, int elapsed_ms) {
         SDL_snprintf(title, sizeof title, "RANK %d", rank_now());
         header(hud_w, R.screen == RS_LADDER ? "LADDER" : title);
         hub_draw(hud_w);
-        hint = R.screen == RS_LADDER ? "A / B  BACK" : R.screen == RS_STAGES ? "LEFT/RIGHT  CHOOSE   L1  RANDOM   A  OK   B  BACK"
+        hint = R.screen == RS_LADDER ? "UP/DOWN  SCROLL   LEFT/RIGHT  PAGE   A / B  BACK" : R.screen == RS_STAGES ? "LEFT/RIGHT  CHOOSE   L1  RANDOM   A  OK   B  BACK"
                                      : "UP/DOWN  CHOOSE   A  OK   B  QUIT";
         break;
     case RS_NOTICE:
@@ -1553,7 +1558,7 @@ void rogue_draw(float hud_w, int elapsed_ms) {
         static const char *const k_lost[3] = { "RETRY ARENA", "NEW ARENA", "QUIT" };
         y += 8;
         for (int i = 0; i < 3; ++i) row16(lx + 40, y + i * 26.0f, 300, k_lost[i], i == R.cur, 0);
-        lines16(lx + 24, y + 3 * 26.0f + 14, "RETRY: THE SAME 19 WITH A NEW\nRANDOM AC AT 0 P.", DIM);
+        lines16(lx + 24, y + 3 * 26.0f + 14, "RETRY: THE SAME 49 WITH A NEW\nRANDOM AC AT 0 P.", DIM);
         break;
     }
     case RS_CLEARED: {

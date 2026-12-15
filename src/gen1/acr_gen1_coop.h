@@ -31,7 +31,7 @@
 #include "acr_gen1_rogue.h"
 
 #define ACR_GEN1_COOP_PLAYERS   2
-#define ACR_GEN1_COOP_GHOSTS    (2 * ACR_GEN1_ROGUE_SLOTS)
+#define ACR_GEN1_COOP_GHOSTS    (2 * ACR_GEN1_COOP_RUNGS)
 /* Room for what both players could save in solo. */
 #define ACR_GEN1_COOP_STASH_MAX (2 * ACR_GEN1_ROGUE_SAVED_MAX)
 
@@ -44,7 +44,7 @@ typedef struct acr_gen1_coop {
     uint64_t seed;
     /* rung i = rank 20 - i; rung 0 the players. A ghost pick's rank is its
      * index in `ghost`. */
-    acr_gen1_rogue_pick pair[ACR_GEN1_ROGUE_SLOTS][2];
+    acr_gen1_rogue_pick pair[ACR_GEN1_COOP_RUNGS][2];
     acr_gen1_rogue_ghost ghost[ACR_GEN1_COOP_GHOSTS];
     uint8_t  ghosts;
     uint8_t  attempt, wins, best;

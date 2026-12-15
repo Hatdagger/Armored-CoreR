@@ -41,6 +41,15 @@ static float spin(void) { return (float)(SDL_GetTicks() % 12000u) / 12000.0f * 6
 
 typedef struct { float x, y, w, h; } box;
 
+/* The LADDER screen shows 20 of the 50 ranks at a time (the 480p rows of
+ * the 19 + 1 ladder), scrolled with up / down; it opens with the player
+ * five rows from the bottom. */
+#define LADDER_ROWS (SLOTS < 20 ? SLOTS : 20)
+static int ladder_clamp(int top) {
+    return top < LADDER_ROWS - 1 ? LADDER_ROWS - 1 : top > SLOTS - 1 ? SLOTS - 1 : top;
+}
+static int ladder_top_for(int wins) { return ladder_clamp(wins + LADDER_ROWS - 5); }
+
 static void three(float hud_w, box *l, box *c, box *r) {
     const crt_geo g = crt_get(hud_w);
     const float m = 8, gap = 6, top = g.cy + 8, h = g.ch - 16;
@@ -266,7 +275,7 @@ static rogue_command prep_input(garage_action a) {
             R.screen = RS_VS;
             break;
         case HB_PREP: prep_open(TAB_SHOP); break;
-        case HB_LADDER: R.screen = RS_LADDER; break;
+        case HB_LADDER: R.screen = RS_LADDER; R.cur = ladder_top_for(R.run.wins); break;
         case HB_STAGE:
             R.screen = RS_STAGES;
             R.cur = 0;
@@ -276,7 +285,14 @@ static rogue_command prep_input(garage_action a) {
         }
         return RC_NONE;
     case RS_LADDER:
-        if (a == GA_OK || a == GA_CANCEL) { R.screen = RS_HUB; R.cur = HB_LADDER; } else R.snd = -2;
+        /* R.cur = the slot on the top row; up / down scroll a rank,
+         * left / right a page. */
+        if (a == GA_OK || a == GA_CANCEL) { R.screen = RS_HUB; R.cur = HB_LADDER; }
+        else if (a == GA_UP || a == GA_DOWN || a == GA_LEFT || a == GA_RIGHT) {
+            const int d = a == GA_UP ? 1 : a == GA_DOWN ? -1 : a == GA_RIGHT ? LADDER_ROWS : -LADDER_ROWS;
+            const int t = ladder_clamp(R.cur + d);
+            if (t == R.cur) R.snd = -2; else R.cur = t;
+        } else R.snd = -2;
         return RC_NONE;
     case RS_NOTICE:
         if (a == GA_OK || a == GA_CANCEL) prep_open(TAB_SHOP);
@@ -484,11 +500,15 @@ static void hub_right(box rr) {
 
 static void ladder_list(box c) {
     char line[64];
-    pane(c, "LADDER", "RANK 20 > 1");
+    const int top = ladder_clamp(R.cur), bottom = top - LADDER_ROWS + 1;
+    SDL_snprintf(line, sizeof line, "RANK %d > %d", SLOTS - bottom, SLOTS - top);
+    pane(c, "LADDER", line);
     const acr_gen1_rogue_world w = world();
-    const float rh = (c.h - 30) / (float)SLOTS;
-    for (int i = SLOTS - 1; i >= 0; --i) {
-        const float y = c.y + 26 + (SLOTS - 1 - i) * rh;
+    const float rh = (c.h - 30) / (float)LADDER_ROWS;
+    if (top < SLOTS - 1) text_right(c.x + c.w - 8, c.y + 26, "^", T_SMALL, HILITE);
+    if (bottom > 0) text_right(c.x + c.w - 8, c.y + 26 + (LADDER_ROWS - 1) * rh, "v", T_SMALL, HILITE);
+    for (int i = top; i >= bottom; --i) {
+        const float y = c.y + 26 + (top - i) * rh;
         char n[32] = "-";
         if (i == R.run.wins) SDL_snprintf(n, sizeof n, "%s", R.run.hangar.ac_name[0] ? R.run.hangar.ac_name : "YOU");
         else if (i) {
