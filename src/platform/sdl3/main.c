@@ -74,6 +74,7 @@
 #include "net_relay.h"
 #include "ranker.h"
 #include "../../net/acr_replay.h"
+#include "../../net/acr_emblem_wire.h"
 #include "mail.h"
 #include "allegiance.h"
 #include "results.h"
@@ -454,6 +455,12 @@ static int g_hangar_fighter;   /* which fighter flies the garage's AC (online: y
 /* The other ACs' shoulder emblems for the fight in hand (the fight's
  * emblem[]); the garage's AC always wears the hangar's (emblem.h). */
 static uint32_t g_fight_emblem[ACR_GEN1_MAX_FIGHTERS];
+/* Online, the other players' emblems as their own PCs sent them (2026-12-15,
+ * user: "players can see each other's custom emblems"; acr_emblem_wire.h):
+ * fighter k wears g_net_emblem[k] (0: bare) when bit k of g_net_emblem_on is
+ * set. net_emblems_tick sets both every frame. */
+static uint32_t g_net_emblem[ACR_GEN1_MAX_FIGHTERS];
+static uint32_t g_net_emblem_on;
 
 static char g_part_names[ACR_GEN1_CAT_COUNT][ACR_GEN1_PART_MAX][24];   /* tentative; set at start, below */
 /* XCL-01 cores: one centred booster (demo_model_single_booster). */
@@ -1204,7 +1211,8 @@ static void draw_ac(int who, const acr_gen1_ac *ac, float x, float y, float z, f
     }
     float tick;
     int loop;
-    g_model[who].emblem = who == g_hangar_fighter ? emblem_texture(g_hangar.emblem) : g_fight_emblem[who];
+    g_model[who].emblem = who == g_hangar_fighter ? emblem_texture(g_hangar.emblem)
+                        : g_net && (g_net_emblem_on >> who & 1) ? g_net_emblem[who] : g_fight_emblem[who];
     const demo_model *m = &g_model[who];
     if (!m->ok) { demo_model_shadow_next(0, 0, 0); add_ac(v3(x, y, z), yaw, crouch, who); return; }
     acr_pose pose;
@@ -1263,6 +1271,38 @@ static void *gl_proc(const char *name) {
 /* ---------------- main ---------------- */
 
 /* Index of the controller with this id in pads[], or `fallback`. */
+/* Controllers 3 and 4 (pads[2], pads[3]): open only for a 3-4 player
+ * Rogue Arena co-op fight on this PC, so they never stand in for players 1
+ * and 2 anywhere else. */
+static int pad_is_open(SDL_Gamepad *const pads[4], SDL_JoystickID id) {
+    for (int k = 0; k < 4; ++k) if (pads[k] && SDL_GetGamepadID(pads[k]) == id) return 1;
+    return 0;
+}
+static void pads_open_extra(SDL_Gamepad *pads[4]) {
+    int count = 0;
+    SDL_JoystickID *ids = SDL_GetGamepads(&count);
+    for (int i = 0; ids && i < count; ++i) {
+        if (pad_is_open(pads, ids[i])) continue;
+        for (int k = 2; k < 4; ++k) if (!pads[k]) { pads[k] = SDL_OpenGamepad(ids[i]); break; }
+    }
+    SDL_free(ids);
+}
+/* How many controllers are connected (the 3-4 player Rogue Arena screens say so). */
+static void pads_count_tell(void) {
+    int count = 0;
+    SDL_JoystickID *ids = SDL_GetGamepads(&count);
+    SDL_free(ids);
+    rogue_set_pads(count);
+}
+static void pads_close_extra(SDL_Gamepad *pads[4]) {
+    for (int k = 2; k < 4; ++k) if (pads[k]) { SDL_CloseGamepad(pads[k]); pads[k] = NULL; }
+}
+/* An event from controller 3 or 4: its player's fighter (2, 3), else -1. */
+static int extra_pad_of(SDL_Gamepad *const pads[4], SDL_JoystickID id) {
+    for (int k = 2; k < 4; ++k) if (pads[k] && SDL_GetGamepadID(pads[k]) == id) return k;
+    return -1;
+}
+
 static int player_of(SDL_Gamepad *const pads[2], SDL_JoystickID id, int fallback) {
     for (int k = 0; k < 2; ++k)
         if (pads[k] && SDL_GetGamepadID(pads[k]) == id) return k;
@@ -1355,6 +1395,19 @@ static acr_gen1_ai_profile g_rogue_prof;
 static int g_plus2 = 0;                  /* the opponent's Human PLUS level (Rogue Arena) */
 static int g_plus_ai[ACR_GEN1_MAX_FIGHTERS - 2];   /* Human PLUS levels of fighters 2 and up (Rogue Arena co-op: 2, 3; [2] until 2026-12-12, read past its end in big fights) */
 static int g_rogue_fight = 0;            /* a menu-run fight is on: 1 Rogue Arena, 2 the Arena, 3 a mission, 4 Rogue Arena co-op, 5 SPAR */
+/* The first fighter of team 1 in a fight of more than two (SETUP_FIGHTER):
+ * 2 as co-op (players 0, 1 against the rest); 1 for a Rogue Arena solo
+ * bonus round, the player against fighters 1 and 2 (2026-12-15). */
+static int g_team1_from = 2;
+/* Rogue Arena co-op with 3-4 players on this PC (2026-12-15): fighters 0 ..
+ * g_rogue_local - 1 are the players (3 and 4 on controllers 3 and 4, the
+ * four-way split screen); g_rogue_ffa: the final duel, everyone on their
+ * own team. g_down_at: the order fighters went down (1 the first; 0 still
+ * up), for the free-for-all's ranks. */
+static int g_rogue_local = 2;
+static int g_rogue_ffa;
+static int g_down_at[ACR_GEN1_MAX_FIGHTERS], g_downs;
+#define LOCAL_N() (g_rogue_fight == 4 && !g_net ? g_rogue_local : 2)
 static int g_spar_go = 0;                /* GARAGE > AI PILOT > SPAR: FIGHT was pressed (ai_pilot.h) */
 static int g_spar_back = MODE_AIPILOT;   /* where SPAR's fight goes back to: AI PILOT, or the AC1 workbench's TEST FIGHT */
 static int g_ac1_picking = 0;            /* the AC1 workbench opened the file picker for the AC1 disc */
@@ -1414,7 +1467,41 @@ static struct {
     float foe[3], side[3];
     battle_intro_counts n;
     float last_t;
+    /* the style (ACR_GEN1_INTRO_*, mission_intro.h "More camera intros"),
+     * its length, when you're put on your run (or your start), your run's
+     * length (0: you stand on your start); the lead enemy AC (unit, -1
+     * none), where it stood at the count, its names and line */
+    int style, total, run_len;
+    float run_at;
+    int rival, rival_tactic;
+    float rival_at[3];
+    const char *rival_ac, *rival_pilot, *rival_line;
+    int recon_picked;
+    float recon_turn;
 } g_bintro;
+/* Enemy AC pilots' radio lines in our missions (owner, 2026-12-14: "enemy
+ * AC's in missions should get their own intros and voice lines"): the lead
+ * opens, each says something when hurt past half and when it goes down,
+ * one left standing answers a teammate's loss, and one taunts you once your
+ * AP is low. AC units (`ac_unit`) and a mission's squad ACs. Lines from
+ * missions_pilot_line, shown in the radio box as "PILOT: line"; at most one
+ * every 3.5 s, a downed pilot's own line first. Index: unit u, or 64 + k
+ * for squad fighter k. */
+static struct {
+    int opened, taunted, pending_lost;
+    uint32_t next_ms, lost_at;
+    uint8_t hurt[ACR_GEN1_MAX_UNITS + ACR_GEN1_MAX_FIGHTERS], down[ACR_GEN1_MAX_UNITS + ACR_GEN1_MAX_FIGHTERS];
+    int32_t own_ap_max, ap_max[ACR_GEN1_MAX_FIGHTERS];
+} g_voice;
+static void radio_say(const char *t);
+static void voice_say(const char *pilot, const char *line, int force) {
+    const uint32_t now = SDL_GetTicks();
+    if (!line || (!force && now < g_voice.next_ms)) return;
+    char t[160];
+    SDL_snprintf(t, sizeof t, "%s: %s", pilot && pilot[0] ? pilot : "ENEMY AC", line);
+    radio_say(t);
+    g_voice.next_ms = now + 3500;
+}
 static int intro_wanted(void) { return g_settings.fight_intro && !SDL_getenv("ACR_NO_INTRO"); }
 static void intro_name(int k, const char *ac, const char *pilot) {
     if (k < 0 || k >= ACR_GEN1_MAX_FIGHTERS) return;
@@ -2130,7 +2217,8 @@ static void coop_spawn(acr_gen1_battle *b) {
         int members[ACR_GEN1_MAX_FIGHTERS], m = 0;
         for (int i = 0; i < n; ++i) if (acr_gen1_battle_team(b, i) == team) members[m++] = i;
         for (int k = 0; k < m; ++k) {
-            const int32_t side = m == 1 ? 0 : k ? 500 : -500;     /* along the start's right: (cos, -sin) */
+            /* along the start's right: (cos, -sin); 1000 apart (two: -500 and 500) */
+            const int32_t side = (int32_t)(2 * k - (m - 1)) * 500;
             int32_t dx = (int32_t)((int64_t)side * acr_gen1_cos(yaw) / 4096),
                     dz = (int32_t)((int64_t)-side * acr_gen1_sin(yaw) / 4096);
             if ((g_split_coop || g_coop_behind) && team == 0) {
@@ -2154,7 +2242,7 @@ static void coop_spawn(acr_gen1_battle *b) {
  * shot (2026-12-13; before, a team was spread over its share of the ring). */
 static void big_spawn(acr_gen1_battle *b) {
     const int n = acr_gen1_battle_fighters(b);
-    const int teams = g_big_teams ? g_big_teams : 2;
+    const int teams = g_rogue_ffa ? n : g_big_teams ? g_big_teams : 2;   /* (the co-op free-for-all: one each) */
     int32_t cx = 0, cy = 0, cz = 0, r = 3000;
     if (g_stage_on) {
         const int32_t *a = g_stage.start[0], *c = g_stage.start[1];
@@ -3275,6 +3363,45 @@ static net_link *net_open(const char *dir, const char *join, int online, int sta
     return net_link_open(&ns, err, err_size);
 }
 
+/* Our emblem, packed once each time it changes (emblem_wire_of). */
+static uint8_t g_my_emblem_wire[ACR_EMBLEM_WIRE_MAX];
+static int g_my_emblem_len;
+static void my_emblem_wire(void) {
+    static char packed[EMBLEM_ID_MAX] = "\x01";   /* (nothing packed yet) */
+    if (!strcmp(packed, g_hangar.emblem)) return;
+    SDL_strlcpy(packed, g_hangar.emblem, sizeof packed);
+    g_my_emblem_len = g_hangar.emblem[0] ? emblem_wire_of(g_hangar.emblem, g_my_emblem_wire, (int)sizeof g_my_emblem_wire) : 0;
+}
+
+/* The players' emblems online, each frame (2026-12-15): ours goes over the
+ * open link (again when it changes: net_link_set_emblem only sends a
+ * different one); the other players' (their link's, or a big match's
+ * seats') go on their ACs, unless GRAPHICS > PLAYERS' EMBLEMS is HIDE. */
+static void net_emblems_tick(net_link *net, net_party *party, int local) {
+    static struct { const void *owner, *data; int len, gen; uint32_t tex; } seen[ACR_GEN1_MAX_FIGHTERS];
+    g_net_emblem_on = 0;
+    if (!net && !party) return;
+    my_emblem_wire();
+    if (net) net_link_set_emblem(net, g_my_emblem_wire, g_my_emblem_len);
+    for (int k = 0; k < ACR_GEN1_MAX_FIGHTERS; ++k) {
+        const uint8_t *d = NULL;
+        int n = 0, gen = 0;
+        const void *owner = NULL;
+        if (k == local) continue;
+        if (g_party && party && k < net_party_players(party)) { n = net_party_emblem(party, k, &d); owner = party; }
+        else if (!g_party && net && k == 1 - local) { n = net_link_peer_emblem(net, &d, &gen); owner = net; }
+        else continue;
+        if (!g_net) continue;
+        if (seen[k].owner != owner || seen[k].data != d || seen[k].len != n || seen[k].gen != gen) {
+            seen[k].owner = owner; seen[k].data = d; seen[k].len = n; seen[k].gen = gen;
+            seen[k].tex = n > 0 ? emblem_wire_texture(d, n) : 0;
+            if (n > 0) SDL_Log("netplay: player %d's emblem came (%d bytes)%s", k + 1, n, seen[k].tex ? "" : ", but it isn't a picture");
+        }
+        g_net_emblem[k] = g_settings.player_emblems ? seen[k].tex : 0;
+        g_net_emblem_on |= 1u << k;
+    }
+}
+
 /* A big match's link (net_party.h): host (join NULL) or join. */
 static net_party *party_open(const char *dir, const char *join, int stage, const int parts[SLOT_COUNT], char *err, int err_size) {
     if (stage > 0 && !net_stage_check(dir, stage)) stage = 0;   /* not in this import: the open floor */
@@ -3291,6 +3418,9 @@ static net_party *party_open(const char *dir, const char *join, int stage, const
     ps.ac_name = g_hangar.ac_name;
     ps.pilot_name = g_hangar.pilot_name;
     memcpy(ps.paint, g_hangar.paint, sizeof ps.paint);
+    my_emblem_wire();   /* our emblem goes round the lobby (net_party.h) */
+    ps.emblem = g_my_emblem_wire;
+    ps.emblem_len = g_my_emblem_len;
     ps.mission = g_party_mission;
     ps.intro = intro_wanted();   /* the team intro (a versus match; the host's setting counts) */
     ps.versus = g_party_vs;
@@ -3919,7 +4049,7 @@ int main(int argc, char **argv) {
         f_->human_plus = (uint8_t)(i_ == 0 ? hp0_ : lvl_ > 0); f_->kneeling = 0;       \
         f_->stealth = d_->stealth; f_->noise_canceler = d_->noise_canceler;            \
         f_->jam_ticks = 0; f_->burst_left = 0;                                        \
-        f_->team = (uint8_t)(i_ >= 2);   /* co-op: players 0, 1 against the AI ACs */ \
+        f_->team = (uint8_t)(g_rogue_ffa ? i_ : i_ >= g_team1_from);   /* co-op: the players against the AI ACs */ \
         f_->target = -1;                                                              \
         /* SP-MODERN: pilots only (the AI flies the original controls). */           \
         f_->modern = (uint8_t)((i_ < 2 || (g_party && i_ < pinfo.players)) && !(i_ == 0 && g_autopilot) && \
@@ -3934,7 +4064,7 @@ int main(int argc, char **argv) {
         battle.gim.stage = 0;   /* the map's moving parts read afresh, all shut (a retry kept the last fight's) */ \
         for (int i_ = 0; i_ < acr_gen1_battle_fighters(&battle); ++i_) SETUP_FIGHTER(i_); \
         battle.targeted = 0;                                                              \
-        if (g_big) big_spawn(&battle);                                                    \
+        if (g_big || g_rogue_ffa) big_spawn(&battle);                                     \
         else if (battle.count > 2) coop_spawn(&battle);                                   \
         else if (g_stage_on) { stage_spawn(P, def, 0); stage_spawn(T, def2, 1); }         \
         else {                                                                            \
@@ -4114,11 +4244,13 @@ int main(int argc, char **argv) {
     const Uint64 start_ns = last;
     Uint64 give_up_until = 0;              /* Rogue Arena: a second Esc before this gives up */
     Uint64 rogue_over_at = 0;              /* Rogue Arena: when the round ended */
-    int running = 1, show_help = 0, back_held = 0, back_combo = 0, switch_pressed[2] = { 0, 0 }, blade_pressed[2] = { 0, 0 },
-        target_pressed[2] = { 0, 0 };   /* switch target: Back/Select tap, X */
+    /* (by fighter: players 3 and 4 of a Rogue Arena co-op on this PC are 2 and 3) */
+    int running = 1, show_help = 0, back_held = 0, back_combo = 0, switch_pressed[4] = { 0, 0, 0, 0 }, blade_pressed[4] = { 0, 0, 0, 0 },
+        target_pressed[4] = { 0, 0, 0, 0 };   /* switch target: Back/Select tap, X */
     /* Modern controls, per player slot here (0 = this PC's player online). */
-    int cruise_on[2] = { 0, 0 }, quick_pressed[2] = { 0, 0 }, lock_pressed[2] = { 0, 0 }, l2_was[2] = { 0, 0 };
-    SDL_Gamepad *pads[2] = { pad, NULL };
+    int cruise_on[4] = { 0, 0, 0, 0 }, quick_pressed[4] = { 0, 0, 0, 0 }, lock_pressed[4] = { 0, 0, 0, 0 }, l2_was[2] = { 0, 0 };
+    SDL_Gamepad *pads[4] = { pad, NULL, NULL, NULL };   /* 2, 3: controllers 3 and 4 (pads_open_extra) */
+    pads_count_tell();
     {   /* a second controller, if there is one */
         int count = 0;
         SDL_JoystickID *ids = SDL_GetGamepads(&count);
@@ -4142,6 +4274,7 @@ int main(int argc, char **argv) {
         g_rank_go = 1;
     }
     while (running) {
+        net_emblems_tick(net, party, net_info.local);   /* the players' emblems online (2026-12-15) */
         /* Android: split screen stacked on one screen turns the tablet upright (split_android.h) */
         split_android_upright(g_hubs2 && g_split_out.stack && !g_split_out.screen_pick && !g_net);
         g_frame_window = window;
@@ -4277,6 +4410,7 @@ int main(int argc, char **argv) {
             /* Presses wait in their player's line; everything else goes to this frame. */
             SDL_Event ev_;
             while (SDL_PollEvent(&ev_)) {
+                if (ev_.type == SDL_EVENT_GAMEPAD_ADDED || ev_.type == SDL_EVENT_GAMEPAD_REMOVED) pads_count_tell();
                 if (ev_.type == SDL_EVENT_GAMEPAD_ADDED) {
                     const int taken = (pads[0] && SDL_GetGamepadID(pads[0]) == ev_.gdevice.which) ||
                                       (pads[1] && SDL_GetGamepadID(pads[1]) == ev_.gdevice.which);
@@ -4285,7 +4419,7 @@ int main(int argc, char **argv) {
                     continue;
                 }
                 if (ev_.type == SDL_EVENT_GAMEPAD_REMOVED) {
-                    for (int k = 0; k < 2; ++k)
+                    for (int k = 0; k < 4; ++k)
                         if (pads[k] && SDL_GetGamepadID(pads[k]) == ev_.gdevice.which) { SDL_CloseGamepad(pads[k]); pads[k] = NULL; }
                     continue;
                 }
@@ -4364,14 +4498,15 @@ int main(int argc, char **argv) {
         while (HUB2_POLL(&e)) {
             if (e.type == SDL_EVENT_QUIT) running = 0;
             controls_mouse_event(&e);
+            if (e.type == SDL_EVENT_GAMEPAD_ADDED || e.type == SDL_EVENT_GAMEPAD_REMOVED) pads_count_tell();
             if (e.type == SDL_EVENT_GAMEPAD_ADDED) {
-                const int taken = (pads[0] && SDL_GetGamepadID(pads[0]) == e.gdevice.which) ||
-                                  (pads[1] && SDL_GetGamepadID(pads[1]) == e.gdevice.which);
+                const int taken = pad_is_open(pads, e.gdevice.which);
                 if (!taken && !pads[0]) pads[0] = SDL_OpenGamepad(e.gdevice.which);
                 else if (!taken && !pads[1]) pads[1] = SDL_OpenGamepad(e.gdevice.which);
+                else if (!taken && mode == MODE_FIGHT && g_rogue_fight == 4 && g_rogue_local > 2) pads_open_extra(pads);   /* controller 3 or 4 */
             }
             if (e.type == SDL_EVENT_GAMEPAD_REMOVED)
-                for (int k = 0; k < 2; ++k)
+                for (int k = 0; k < 4; ++k)
                     if (pads[k] && SDL_GetGamepadID(pads[k]) == e.gdevice.which) { SDL_CloseGamepad(pads[k]); pads[k] = NULL; }
             /* The loading card back to the hub (or into a fight) still up: the
              * menus behind it ignore presses until it has faded off. */
@@ -4684,6 +4819,21 @@ int main(int argc, char **argv) {
                  * test keys and Back + button combinations are only in the
                  * --test build (user, 2026-11-27: they came on by accident).
                  * Back + Start still leaves; Start / Esc pause (above). */
+                /* Controllers 3 and 4 (a 3-4 player Rogue Arena co-op): their
+                 * players' switch, blade and target, on players 1 and 2's
+                 * CLASSIC / DUAL ANALOG layouts; nothing else. */
+                {
+                    const int xp_ = g_rogue_local > 2 ? extra_pad_of(pads, controls_event_pad(&e)) : -1;
+                    if (xp_ >= 0) {
+                        if (xp_ < g_rogue_local && !round_over) {
+                            if (controls_pressed(&e, xp_ & 1, CT_SWITCH)) switch_pressed[xp_] = 1;
+                            if (controls_pressed(&e, xp_ & 1, CT_BLADE)) blade_pressed[xp_] = 1;
+                            if (e.type == SDL_EVENT_GAMEPAD_BUTTON_UP && e.gbutton.button == SDL_GAMEPAD_BUTTON_BACK)
+                                target_pressed[xp_] = 1;
+                        }
+                        continue;
+                    }
+                }
                 /* pl_: the player whose pad it is (their CONTROLS layout); who: their fighter */
                 const int pl_ = !two_players ? 0 : pads[1] ? (player_of(pads, controls_event_pad(&e), 0) == 1) : 1;
                 const int who = pl_ ^ g_split_flip, kb_ = g_split_flip;   /* the keyboard is player 1's */
@@ -5163,7 +5313,12 @@ int main(int argc, char **argv) {
                     SDL_Log("rogue co-op online: fight over, result %d (the run's player %d here, step %u): %u checks matched%s",
                             net_res, onf->net_local + 1, (unsigned)net_rb.frame, (unsigned)net_rb.checks_ok,
                             net_rb.desync_frame ? ", OUT OF STEP" : "");
-                    rogue_coop_fight_over(net_res, net_d0, net_d1);
+                    {
+                        const unsigned tr_[2] = { acr_gen1_boon_traits(battle.f[0].weapon, battle.f[0].weapons),
+                                                  acr_gen1_boon_traits(battle.f[1].weapon, battle.f[1].weapons) };
+                        rogue_bonus_traits(tr_, 2);
+                    }
+                    rogue_coop_fight_over(net_res, (net_d0 ? 1u : 0u) | (net_d1 ? 2u : 0u));
                     battle.count = 0;
                     SDL_zeroa(g_plus_ai);
                     two_players = SDL_getenv("ACR_TWO") != NULL;
@@ -5303,17 +5458,56 @@ int main(int argc, char **argv) {
                     /* Co-op: who was destroyed decides the rejoin choice. */
                     /* ACR_ROGUE_DOWN=1 / 2 (testing, with ACR_ROGUE_AUTOWIN): that player counts as destroyed. */
                     const char *dn_ = SDL_getenv("ACR_ROGUE_DOWN");
-                    rogue_coop_fight_over(res_, autowin ? dn_ && SDL_strchr(dn_, '1') != NULL : battle.f[0].ap <= 0,
-                                          autowin ? dn_ && SDL_strchr(dn_, '2') != NULL : battle.f[1].ap <= 0);
+                    const int hu_ = g_rogue_local;
+                    unsigned tr_[ROGUE_PLAYERS_MAX], down_ = 0;
+                    for (int p_ = 0; p_ < hu_; ++p_) {
+                        tr_[p_] = acr_gen1_boon_traits(battle.f[p_].weapon, battle.f[p_].weapons);
+                        const int d_ = autowin ? dn_ && SDL_strchr(dn_, '1' + p_) != NULL : battle.f[p_].ap <= 0;
+                        if (d_) down_ |= 1u << p_;
+                    }
+                    rogue_bonus_traits(tr_, hu_);
+                    if (g_rogue_ffa) {
+                        /* the free-for-all: the one standing first, then the last down, ... */
+                        uint8_t order_[ROGUE_PLAYERS_MAX] = { 0 };
+                        int n_ = 0, standing_ = -1;
+                        for (int p_ = 0; p_ < hu_; ++p_) if (battle.f[p_].ap > 0) standing_ = p_;
+                        if (autowin) standing_ = 0;
+                        if (standing_ >= 0) order_[n_++] = (uint8_t)standing_;
+                        for (int seq_ = g_downs; seq_ >= 1; --seq_)                  /* the latest down first */
+                            for (int p_ = 0; p_ < hu_; ++p_)
+                                if (p_ != standing_ && g_down_at[p_] == seq_) order_[n_++] = (uint8_t)p_;
+                        for (int p_ = 0; p_ < hu_ && n_ < hu_; ++p_) {             /* anyone not placed yet */
+                            int dup_ = 0;
+                            for (int j_ = 0; j_ < n_; ++j_) dup_ |= order_[j_] == p_;
+                            if (!dup_) order_[n_++] = (uint8_t)p_;
+                        }
+                        SDL_Log("rogue arena co-op: free-for-all over, %s", standing_ >= 0 ? "a winner" : "a draw");
+                        rogue_coop_ffa_over(order_, standing_ < 0);
+                    } else rogue_coop_fight_over(res_, down_);
                     battle.count = 0;
                     SDL_zeroa(g_plus_ai);
                     two_players = SDL_getenv("ACR_TWO") != NULL;
-                    g_paint_on[2] = g_paint_on[3] = 0;
+                    for (int k_ = 2; k_ < ACR_GEN1_MAX_FIGHTERS; ++k_) g_paint_on[k_] = 0;
+                    g_rogue_local = 2;
+                    g_rogue_ffa = 0;
+                    pads_close_extra(pads);
                 } else if (g_rogue_fight == 5) {   /* SPAR: a line on the SPAR page, nothing booked */
                     if (g_spar_back == MODE_AC1WB) ac1wb_test_over(&wbui, res_);   /* the AC1 workbench's TEST FIGHT */
                     else ai_pilot_spar_over(&aui, res_);
                     g_net_paint_on[1] = 0;
-                } else rogue_fight_over(res_);
+                } else {
+                    {
+                        const unsigned tr_[1] = { acr_gen1_boon_traits(battle.f[0].weapon, battle.f[0].weapons) };
+                        rogue_bonus_traits(tr_, 1);
+                    }
+                    rogue_fight_over(res_);
+                    if (battle.count) {   /* a solo bonus round flew 3 */
+                        battle.count = 0;
+                        SDL_zeroa(g_plus_ai);
+                        g_paint_on[2] = 0;
+                    }
+                }
+                g_team1_from = 2;
                 const int was_spar_ = g_rogue_fight == 5;
                 g_rogue_fight = 0;
                 g_gen2_arena = 0;   /* [Gen2] */
@@ -5791,23 +5985,60 @@ int main(int argc, char **argv) {
                 }
                 /* The battle intro (mission_intro.h): the forces' AI runs through it;
                  * you are held out of sight, then boost in from behind your start. */
+                SDL_zero(g_voice);
+                g_voice.own_ap_max = (int32_t)battle.f[0].ap;
+                for (int k_ = 1; k_ < ACR_GEN1_MAX_FIGHTERS; ++k_) g_voice.ap_max[k_] = (int32_t)battle.f[k_].ap;
                 g_bintro.on = 0;
-                if (!squad_ && !g_split_coop && missions_battle_intro() && intro_wanted()) {
+                if (!squad_ && !g_split_coop && missions_intro_style() && intro_wanted() && !missions_drop_intro()) {
                     SDL_zero(g_bintro);
                     g_bintro.on = 1;
+                    g_bintro.rival = -1;
+                    g_bintro.style = missions_intro_style();
+                    g_bintro.total = mission_intro_style_ms(g_bintro.style);
                     g_bintro.own = (acr_gen1_mission_spot){ P->x / 64, P->y / 64, P->z / 64, P->yaw };
                     const uint16_t f_ = (uint16_t)(P->yaw & 4095);
+                    switch (g_bintro.style) {
+                    case ACR_GEN1_INTRO_RECON: g_bintro.run_len = 0; g_bintro.run_at = RECON_INTRO_FEED_MS; break;
+                    case ACR_GEN1_INTRO_RIVAL: g_bintro.run_len = BATTLE_INTRO_RUN; g_bintro.run_at = RIVAL_INTRO_FACE_MS; break;
+                    case ACR_GEN1_INTRO_INSERT: {
+                        /* as long as the way behind your start is clear, up to 9,000;
+                         * timed to reach your start about as the intro ends */
+                        int32_t len_ = INSERT_INTRO_RUN_MAX;
+                        if (g_stage_on) {
+                            const int32_t a_[3] = { g_bintro.own.x, g_bintro.own.y - 150, g_bintro.own.z };
+                            const int32_t b_[3] = { a_[0] - (int32_t)((int64_t)(len_ + 400) * acr_gen1_sin(f_) / 4096), a_[1],
+                                                    a_[2] - (int32_t)((int64_t)(len_ + 400) * acr_gen1_cos(f_) / 4096) };
+                            int32_t t_ = 0;
+                            if (acr_gen1_stage_segment(&g_stage.collision, a_, b_, &t_)) len_ = (int32_t)((int64_t)(len_ + 400) * t_ / 1024) - 400;
+                            for (; len_ > 0; len_ -= 500) {   /* ground there, not above your start (some starts are in the air) */
+                                int32_t fy_;
+                                const int32_t x_ = g_bintro.own.x - (int32_t)((int64_t)len_ * acr_gen1_sin(f_) / 4096);
+                                const int32_t z_ = g_bintro.own.z - (int32_t)((int64_t)len_ * acr_gen1_cos(f_) / 4096);
+                                if (acr_gen1_stage_floor(&g_stage.collision, x_, z_, g_bintro.own.y - 600, &fy_)) break;
+                            }
+                        }
+                        if (len_ < 1200) len_ = 0;
+                        g_bintro.run_len = len_;
+                        g_bintro.run_at = len_ ? (float)INSERT_INTRO_MS - 700.0f - (float)len_ / INTRO_BOOST_SPEED : INSERT_INTRO_WIDE_MS;
+                        if (g_bintro.run_at < 0.0f) g_bintro.run_at = 0.0f;
+                        break;
+                    }
+                    default: g_bintro.run_len = BATTLE_INTRO_RUN; g_bintro.run_at = BATTLE_INTRO_OWN_MS; break;
+                    }
                     g_bintro.run_from = g_bintro.own;
-                    g_bintro.run_from.x -= (int32_t)((int64_t)BATTLE_INTRO_RUN * acr_gen1_sin(f_) / 4096);
-                    g_bintro.run_from.z -= (int32_t)((int64_t)BATTLE_INTRO_RUN * acr_gen1_cos(f_) / 4096);
-                    {
+                    g_bintro.run_from.x -= (int32_t)((int64_t)g_bintro.run_len * acr_gen1_sin(f_) / 4096);
+                    g_bintro.run_from.z -= (int32_t)((int64_t)g_bintro.run_len * acr_gen1_cos(f_) / 4096);
+                    if (g_bintro.run_len) {
                         int32_t fy_;
-                        if (g_stage_on && acr_gen1_stage_floor(&g_stage.collision, g_bintro.run_from.x, g_bintro.run_from.z, -30000, &fy_))
-                            g_bintro.run_from.y = fy_;   /* on the sand there */
+                        if (g_stage_on && acr_gen1_stage_floor(&g_stage.collision, g_bintro.run_from.x, g_bintro.run_from.z,
+                                                               g_bintro.style == ACR_GEN1_INTRO_BATTLE ? -30000 : g_bintro.own.y - 600, &fy_))
+                            g_bintro.run_from.y = fy_;   /* on the ground there */
                     }
                     battle.mission.run.frozen = 0;
                     battle.mission.run.skip_start = 1;   /* the intro is the start: control at its end */
-                    live_ms = -BATTLE_INTRO_MS;
+                    live_ms = -g_bintro.total;
+                    SDL_Log("missions: intro style %d, %d ms, run %d from %.0f ms", g_bintro.style, g_bintro.total, g_bintro.run_len,
+                            (double)g_bintro.run_at);
                 }
                 if (g_split_coop) {
                     battle.mission.foe = 2;
@@ -5920,20 +6151,39 @@ int main(int argc, char **argv) {
                 /* No time limit: a fight goes on until one side is down
                  * (user, 2026-11-25; solo too). */
                 g_round_clock = 0;
-                if (rf->humans == 2) {
+                g_team1_from = 2;
+                if (rf->humans != 2 && rf->fighters == 3) {
+                    /* A solo bonus round (2026-12-15): the player against
+                     * fighters 1 (g_rogue_prof) and 2 (pair_ai[0]). */
+                    battle.count = 3;
+                    g_team1_from = 1;
+                    memcpy(parts_ai[0], rf->parts[2], sizeof parts_ai[0]);
+                    demo_load(dir, parts_ai[0], &ac_data[2], err, sizeof err);
+                    g_plus_ai[0] = rf->plus[2];
+                    g_paint_on[2] = 1; memcpy(g_paint[2], rf->colours[2], sizeof g_paint[2]);
+                    set_rate(&clock, &ac_data[2].def, g_tick_rate);
+                    ac_data[2].def.stage = g_stage_on ? &g_stage.collision : NULL;
+                }
+                if (rf->humans >= 2) {
                     /* Co-op on this PC: player 1 (fighter 0) and player 2
                      * (fighter 1, the second controller) on a split screen,
                      * against the pair (fighters 2, 3) flown by their own
-                     * pilots; or the final duel, player against player. */
-                    battle.count = (uint8_t)(rf->fighters == 4 ? 4 : 0);
-                    for (int k = 0; k < 2 && rf->fighters == 4; ++k) {
+                     * pilots; or the final duel, player against player.
+                     * 3-4 players (2026-12-15): players 3 and 4 are fighters
+                     * 2 and 3 (controllers 3 and 4, a four-way split), the
+                     * rung's opponents after them; their duel a free-for-all. */
+                    g_rogue_local = rf->online ? 2 : rf->humans;
+                    g_rogue_ffa = rf->humans > 2 && rf->fighters == rf->humans;
+                    g_team1_from = rf->humans;
+                    battle.count = (uint8_t)(rf->fighters > 2 ? rf->fighters : 0);   /* 4 a pair, 5 a bonus round */
+                    for (int k = 0; k < rf->fighters - 2; ++k) {
                         memcpy(parts_ai[k], rf->parts[2 + k], sizeof parts_ai[k]);
                         demo_load(dir, parts_ai[k], &ac_data[2 + k], err, sizeof err);
                         g_plus_ai[k] = rf->plus[2 + k];
                     }
                     for (int k = 0; k < ACR_GEN1_MAX_FIGHTERS; ++k) g_paint_on[k] = 0;
-                    for (int k = 0; k < 4; ++k) {   /* rogue_fight holds 4 */
-                        g_paint_on[k] = k < (rf->fighters == 4 ? 4 : 2);
+                    for (int k = 0; k < ROGUE_FIGHT_MAX; ++k) {   /* rogue_fight holds 5 */
+                        g_paint_on[k] = k < (rf->fighters > 2 ? rf->fighters : 2);
                         memcpy(g_paint[k], rf->colours[k], sizeof g_paint[k]);
                     }
                     g_ai_mode = 0;
@@ -5943,10 +6193,26 @@ int main(int argc, char **argv) {
                         ac_data[k].def.stage = g_stage_on ? &g_stage.collision : NULL;
                     }
                 }
+                /* Bonus round upgrades (acr_gen1_boon.h): the AC's energy and
+                 * booster once on its fresh def; its weapons after each
+                 * SETUP_FIGHTERS (which copies them afresh). */
+                for (int p_ = 0; p_ < (rf->humans >= 2 ? rf->humans : 1); ++p_) acr_gen1_boon_def(&ac_data[p_].def, rf->boons[p_]);
+                #define ROGUE_BOONS() do {                                                     \
+                    for (int p_ = 0; p_ < (rf->humans >= 2 ? rf->humans : 1); ++p_) {          \
+                        acr_gen1_fighter *bf_ = &battle.f[p_];                                \
+                        for (int w_ = 0; w_ < bf_->weapons; ++w_) {                            \
+                            acr_gen1_boon_weapon(&bf_->weapon[w_], rf->boons[p_]);            \
+                            bf_->ammo[w_] = bf_->weapon[w_].ammo;                              \
+                        }                                                                     \
+                        bf_->blade_wave = rf->boons[p_][ACR_GEN1_BOON_BLADE_WAVE] > 0;         \
+                    }                                                                         \
+                } while (0)
                 SETUP_FIGHTERS();
+                ROGUE_BOONS();
+                if (rf->bonus) SDL_Log("rogue arena: bonus round %d, %d ACs", rf->bonus, acr_gen1_battle_fighters(&battle));
                 for (int k = 2; k < acr_gen1_battle_fighters(&battle); ++k)
                     acr_gen1_ai_init(&g_ai[k], &rf->pair_ai[k - 2], 0x1234u + (uint32_t)k * 977u + (uint32_t)(++g_ai_round) * 7919u);
-                if (rf->humans == 2 && rf->online && net) {
+                if (rf->humans >= 2 && rf->online && net) {
                     /* Online co-op: both PCs build this same fight from the
                      * host's run and run it on rollback (as NETWORK does);
                      * the pair's pilots fly inside the match on both. */
@@ -5965,6 +6231,7 @@ int main(int argc, char **argv) {
                     battle.step_rate = def->step_rate;
                     battle.gen1_rate = def->gen1_rate;
                     SETUP_FIGHTERS();
+                    ROGUE_BOONS();
                     NET_CLEAN_START();
                     net_start = battle;
                     net_start.rng = rf->net_seed;
@@ -5995,8 +6262,14 @@ int main(int argc, char **argv) {
                 prevs[0] = *P; prevs[1] = *T;
                 for (int k = 2; k < acr_gen1_battle_fighters(&battle); ++k) prevs[k] = battle.f[k].ac;
                 last = SDL_GetTicksNS();
-                g_rogue_fight = rf->humans == 2 ? 4 : 1;
+                g_rogue_fight = rf->humans >= 2 ? 4 : 1;
                 rogue_over_at = give_up_until = 0;
+                SDL_zeroa(g_down_at); g_downs = 0;
+                if (g_rogue_local > 2) {   /* players 3 and 4: controllers 3 and 4 */
+                    pads_open_extra(pads);
+                    SDL_Log("rogue arena co-op: %d players on this PC, %d ACs%s", g_rogue_local,
+                            acr_gen1_battle_fighters(&battle), g_rogue_ffa ? " (free-for-all)" : "");
+                }
                 mode = 1;
             }
         }
@@ -7536,6 +7809,9 @@ int main(int argc, char **argv) {
         if (!g_paused && !round_over && !mod[fl_]) g_mouse_frame = 1;   /* the keyboard player's mouse aims */
         in2[0] = mod[0] ? read_modern(ctl[0], cruise_on[0]) : read_input(ctl[0], !fl_, fl_);
         in2[1] = !two_players ? (acr_gen1_input){ 0 } : mod[1] ? read_modern(ctl[1], cruise_on[1]) : read_input(ctl[1], fl_, !fl_);
+        /* players 3 and 4 (a 3-4 player Rogue Arena co-op): controllers 3 and
+         * 4, CLASSIC controls on players 1 and 2's layouts */
+        for (int k = 2; k < LOCAL_N(); ++k) in2[k] = pads[k] ? read_input(pads[k], 0, k & 1) : (acr_gen1_input){ 0 };
         for (int k = 0; k < 2; ++k) {
             if (!mod[k]) { cruise_on[k] = 0; quick_pressed[k] = lock_pressed[k] = 0; continue; }
             /* Running dry switches the boost toggle off (press circle again after). */
@@ -7646,22 +7922,23 @@ int main(int argc, char **argv) {
             act[1].fire = (uint8_t)((fl_ && hold_fire) || (fl_ && !mod[1] && controls_key_held(CK_FIRE)) ||
                                     (ctl[1] && !back_held && (mod[1] ? SDL_GetGamepadAxis(ctl[1], SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) > 8000
                                                                      : controls_held(ctl[1], !fl_, CT_FIRE))));
+        for (int k = 2; k < LOCAL_N(); ++k) act[k].fire = (uint8_t)(pads[k] && controls_held(pads[k], k & 1, CT_FIRE));
 
         /* Coming in from a menu, the A that picked the fight may still be
          * down: boost and fire wait until each is let go once. */
         {
-            static int latch[2];
-            if (!g_was_fight) latch[0] = latch[1] = SDL_getenv("ACR_HOLD") ? 0 : 1;   /* testing: ACR_HOLD's boost and fire count at once */
+            static int latch[4];
+            if (!g_was_fight) latch[0] = latch[1] = latch[2] = latch[3] = SDL_getenv("ACR_HOLD") ? 0 : 1;   /* testing: ACR_HOLD's boost and fire count at once */
             g_was_fight = 1;
-            for (int k = 0; k < 2; ++k) {
+            for (int k = 0; k < LOCAL_N(); ++k) {
                 if (!latch[k]) continue;
                 if (!in2[k].boost && !act[k].fire) latch[k] = 0;
                 else in2[k].boost = act[k].fire = 0;
             }
         }
         /* A quick release of the booster between two steps still counts. */
-        static int boost_released[2];
-        for (int k = 0; k < 2; ++k) {
+        static int boost_released[4];
+        for (int k = 0; k < LOCAL_N(); ++k) {
             if (!in2[k].boost) boost_released[k] = 1;
             in2[k].boost_tapped = (uint8_t)(in2[k].boost && boost_released[k]);
         }
@@ -7669,7 +7946,7 @@ int main(int argc, char **argv) {
             /* Paused: the controls do nothing to the fight (the poses read
              * them too); the left stick moves the menu's cursor. */
             for (int k = 0; k < ACR_GEN1_MAX_FIGHTERS; ++k) { SDL_zero(in2[k]); SDL_zero(act[k]); }
-            for (int k = 0; k < 2; ++k)
+            for (int k = 0; k < 4; ++k)
                 switch_pressed[k] = blade_pressed[k] = target_pressed[k] = lock_pressed[k] = quick_pressed[k] = 0;
             static int pause_stick;
             const int ay = ctl[fl_] ? SDL_GetGamepadAxis(ctl[fl_], SDL_GAMEPAD_AXIS_LEFTY) : 0;   /* player 1's */
@@ -7679,6 +7956,7 @@ int main(int argc, char **argv) {
         }
         g_in[0] = in2[0];
         g_in[1] = in2[1];
+        for (int k = 2; k < LOCAL_N(); ++k) g_in[k] = in2[k];
 
         const Uint64 now = SDL_GetTicksNS();
         /* paused, or the loading card still up (ui_style.c; not online, where the
@@ -7932,7 +8210,7 @@ int main(int argc, char **argv) {
                     break;
                 }
             }
-            for (int k = 0; k < 2; ++k) {
+            for (int k = 0; k < LOCAL_N(); ++k) {
                 act[k].next_weapon = (uint8_t)switch_pressed[k]; switch_pressed[k] = 0;
                 act[k].blade = (uint8_t)blade_pressed[k]; blade_pressed[k] = 0;
                 act[k].switch_target = (uint8_t)target_pressed[k]; target_pressed[k] = 0;
@@ -7947,8 +8225,9 @@ int main(int argc, char **argv) {
                 acr_gen1_ai_step(&g_ai[k], &battle, k, g_stage_on ? g_stage.half : ARENA, &in2[k], &act[k]);
                 g_in[k] = in2[k];
             }
-            /* Rogue Arena co-op on this PC: the pair flies itself. */
-            for (int k = 2; (g_rogue_fight == 4 || g_split_coop || g_big || (g_rogue_fight == 3 && missions_squad())) && live_ms >= 0 &&
+            /* Rogue Arena co-op on this PC: the pair flies itself (after the players: 2-4 of them). */
+            for (int k = LOCAL_N(); (g_rogue_fight == 4 || g_split_coop || g_big || (g_rogue_fight == 3 && missions_squad()) ||
+                             (g_rogue_fight == 1 && battle.count > 2)) && live_ms >= 0 &&
                             k < acr_gen1_battle_fighters(&battle); ++k) {
                 acr_gen1_ai_step(&g_ai[k], &battle, k, g_stage_on ? g_stage.half : ARENA, &in2[k], &act[k]);
                 g_in[k] = in2[k];
@@ -8095,7 +8374,7 @@ int main(int argc, char **argv) {
                  * ground boosting in; at the end (or a skip) the controls. */
                 if (g_bintro.on) {
                     if (!round_over && live_ms < 0) {
-                        const float t_ = (float)(live_ms + BATTLE_INTRO_MS);
+                        const float t_ = (float)(live_ms + g_bintro.total);
                         g_bintro.last_t = t_;
                         if (!g_bintro.counted && t_ >= 150.0f) {
                             battle_intro_counts *n_ = &g_bintro.n;
@@ -8126,27 +8405,91 @@ int main(int argc, char **argv) {
                                 const float yw_ = (float)g_bintro.own.facing * (6.2831853f / 4096.0f);
                                 g_bintro.foe[0] += SDL_sinf(yw_) * 8000.0f; g_bintro.foe[2] += SDL_cosf(yw_) * 8000.0f;
                             }
+                            /* the lead enemy AC (the rival intro's close-up): the first enemy AC unit */
+                            for (int u_ = 0; u_ < battle.units && g_bintro.rival < 0; ++u_) {
+                                const acr_gen1_unit *q_ = &battle.unit[u_];
+                                if (q_->acu && q_->team != 0 && q_->active && !q_->down &&
+                                    missions_acu_names(q_->record, &g_bintro.rival_ac, &g_bintro.rival_pilot, &g_bintro.rival_tactic)) {
+                                    g_bintro.rival = u_;
+                                    g_bintro.rival_at[0] = q_->x / 64.0f; g_bintro.rival_at[1] = -q_->y / 64.0f; g_bintro.rival_at[2] = q_->z / 64.0f;
+                                    g_bintro.rival_line = missions_pilot_line(g_bintro.rival_tactic, MISSIONS_PILOT_OPEN, (unsigned)u_ * 7u + (unsigned)q_->record);
+                                }
+                            }
                             g_bintro.counted = 1;
                             SDL_Log("missions: battle intro: enemy %d AC, %d MT, %d air (%d later); allied %d AC, %d MT, %d air",
                                     n_->foe_ac, n_->foe_mt, n_->foe_air, n_->foe_later, n_->own_ac, n_->own_mt, n_->own_air);
                         }
-                        if (t_ < BATTLE_INTRO_OWN_MS) {   /* out of sight, far over its start */
+                        if (t_ < g_bintro.run_at) {   /* out of sight, far over its start */
                             P->x = P->px = P->sx = g_bintro.own.x * 64;
                             P->z = P->pz = P->sz = g_bintro.own.z * 64;
                             P->y = P->py = P->sy = (g_bintro.own.y - 40000) * 64;
                             P->vx = P->vy = P->vz = 0;
                         } else {
                             if (!g_bintro.ran) { spot_spawn(P, def, &g_bintro.run_from); g_bintro.ran = 1; }
-                            in2[0].move = 1;
-                            in2[0].boost = t_ >= BATTLE_INTRO_OWN_MS + 150.0f;   /* a fresh press after the re-place */
+                            in2[0].move = g_bintro.run_len ? 1 : 0;   /* (recon: you stand on your start) */
+                            in2[0].boost = g_bintro.run_len && t_ >= g_bintro.run_at + 150.0f;   /* a fresh press after the re-place */
                             P->energy = def->stats.energy_capacity; P->drained = 0;
                         }
                     } else {
-                        if (g_bintro.last_t < (float)BATTLE_INTRO_MS - 200.0f) spot_spawn(P, def, &g_bintro.own);   /* skipped */
+                        if (g_bintro.last_t < (float)g_bintro.total - 200.0f) spot_spawn(P, def, &g_bintro.own);   /* skipped */
                         g_bintro.on = 0;
                         if (!round_over) live_ms = ACR_GEN1_READY_MS + ACR_GEN1_GO_MS;
                         if (battle.mission.run.control_at < 0) battle.mission.run.control_at = (int32_t)battle.mission.run.tick;
                     }
+                }
+                /* Enemy AC pilots' lines (g_voice above), once you have the controls. */
+                if (battle.mission.spec && battle.mission.spec->ours && !round_over && live_ms >= 0 && !g_bintro.on) {
+                    const uint32_t now_ = SDL_GetTicks();
+                    int na_ = 0;   /* enemy ACs still standing */
+                    /* the enemy ACs: who, tactic, standing */
+                    for (int i_ = 0; i_ < battle.units + ACR_GEN1_MAX_FIGHTERS; ++i_) {
+                        const char *pl_ = NULL, *ac_ = NULL;
+                        int tac_ = 0, down_ = 0, hurt_ = 0;
+                        if (i_ < battle.units) {
+                            const acr_gen1_unit *q_ = &battle.unit[i_];
+                            if (!q_->acu || q_->team == 0 || (!q_->active && !q_->down)) continue;
+                            if (!missions_acu_names(q_->record, &ac_, &pl_, &tac_)) continue;
+                            down_ = q_->down || q_->ap <= 0;
+                            hurt_ = q_->ap * 2 < q_->ap_max;
+                        } else {
+                            const int k_ = i_ - battle.units;
+                            if (k_ < 1 || k_ >= acr_gen1_battle_fighters(&battle) || acr_gen1_battle_team(&battle, k_) == 0 ||
+                                !g_voice.ap_max[k_]) continue;
+                            pl_ = g_intro_pilot[k_][0] ? g_intro_pilot[k_] : g_intro_ac[k_];
+                            down_ = battle.f[k_].ap <= 0;
+                            hurt_ = (int32_t)battle.f[k_].ap * 2 < g_voice.ap_max[k_];
+                        }
+                        const int v_ = i_ < battle.units ? i_ : ACR_GEN1_MAX_UNITS + (i_ - battle.units);
+                        const unsigned seed_ = (unsigned)i_ * 7u + (unsigned)battle.mission.run.tick / 97u;
+                        if (down_) {
+                            if (!g_voice.down[v_]) {
+                                g_voice.down[v_] = 1;
+                                voice_say(pl_, missions_pilot_line(tac_, MISSIONS_PILOT_DOWN, seed_), 1);
+                                g_voice.pending_lost = 1; g_voice.lost_at = now_ + 2500;
+                            }
+                            continue;
+                        }
+                        ++na_;
+                        if (!g_voice.opened && live_ms > 1500 && g_bintro.style != ACR_GEN1_INTRO_RIVAL) {
+                            g_voice.opened = 1;   /* (the rival intro already had the lead's line) */
+                            voice_say(pl_, missions_pilot_line(tac_, MISSIONS_PILOT_OPEN, seed_), 0);
+                        }
+                        if (hurt_ && !g_voice.hurt[v_] && now_ >= g_voice.next_ms) {
+                            g_voice.hurt[v_] = 1;
+                            voice_say(pl_, missions_pilot_line(tac_, MISSIONS_PILOT_HURT, seed_), 0);
+                        }
+                        if (g_voice.pending_lost && now_ >= g_voice.lost_at && now_ >= g_voice.next_ms) {
+                            g_voice.pending_lost = 0;
+                            voice_say(pl_, missions_pilot_line(tac_, MISSIONS_PILOT_LOST_ONE, seed_), 0);
+                        }
+                        if (!g_voice.taunted && g_voice.own_ap_max > 0 && (int32_t)battle.f[0].ap * 10 < g_voice.own_ap_max * 3 &&
+                            battle.f[0].ap > 0 && now_ >= g_voice.next_ms) {
+                            g_voice.taunted = 1;
+                            voice_say(pl_, missions_pilot_line(tac_, MISSIONS_PILOT_TAUNT, seed_), 0);
+                        }
+                    }
+                    if (!na_) g_voice.pending_lost = 0;
+                    if (g_bintro.style == ACR_GEN1_INTRO_RIVAL) g_voice.opened = 1;
                 }
                 /* [Gen2] its AC2 energy bar: AC2 energy weapons pay from it
                  * and the AI reads it (feel pass; the Gen 1 bar was used) */
@@ -8176,10 +8519,10 @@ int main(int argc, char **argv) {
                     battle.f[0].gen2_en_spent = 0;
                 }
                 {   /* VIBRATION (rumble.h): each player's controller shakes when their AC loses AP */
-                    static int32_t rumble_ap_[2];
-                    for (int k_ = 0; k_ < 2; ++k_) {
+                    static int32_t rumble_ap_[4];
+                    for (int k_ = 0; k_ < LOCAL_N(); ++k_) {
                         const int32_t ap_ = battle.f[k_].ap;
-                        SDL_Gamepad *const p_ = (k_ == 0 || two_players) ? ctl[k_] : NULL;
+                        SDL_Gamepad *const p_ = k_ >= 2 ? pads[k_] : (k_ == 0 || two_players) ? ctl[k_] : NULL;
                         const rumble_out r_ = rumble_for_hit(rumble_ap_[k_], ap_, battle.f[k_].ap_max, g_settings.vibration);
                         if (p_ && r_.ms && !ai_pilot_recording(k_)) SDL_RumbleGamepad(p_, r_.low, r_.high, r_.ms);
                         rumble_ap_[k_] = ap_;
@@ -8424,7 +8767,11 @@ int main(int argc, char **argv) {
                 }
                 last_m = *m_;
             }
-            for (int k = 0; k < 2; ++k) { in2[k].boost_tapped = 0; boost_released[k] = !in2[k].boost; }
+            for (int k = 0; k < LOCAL_N(); ++k) { in2[k].boost_tapped = 0; boost_released[k] = !in2[k].boost; }
+            /* Rogue Arena co-op: the order the players go down (the free-for-all's ranks) */
+            if (g_rogue_fight == 4)
+                for (int k = 0; k < LOCAL_N() && k < acr_gen1_battle_fighters(&battle); ++k)
+                    if (battle.f[k].ap <= 0 && !g_down_at[k]) g_down_at[k] = ++g_downs;
             /* the open floor's square walls (the shown position too, so drawing stops there) */
             const int32_t lim = ARENA * 64;
             for (int k = 0; k < 2 && !g_stage_on; ++k) {
@@ -8504,7 +8851,9 @@ int main(int argc, char **argv) {
             ai_pilot_fight_frame(&af_);
         }
         const int split_only = mode == 1 ? split_only_view() : -1;   /* split screen: one left, the other full screen */
-        const int views = split_only >= 0 ? 1 : two_players && !g_net ? 2 : 1;
+        /* 3-4 players on this PC (Rogue Arena co-op): a four-way split, P1 top left, P2 top right, P3 bottom left, P4 bottom right */
+        const int quad_ = LOCAL_N() > 2 && split_only < 0;
+        const int views = quad_ ? LOCAL_N() : split_only >= 0 ? 1 : two_players && !g_net ? 2 : 1;
         {   /* weapon effects: once a frame, watching the fight from outside */
             static int fx_tried;
             if (!fx_tried) { fx_tried = 1; fx_load(g_import_dir); }
@@ -8533,7 +8882,7 @@ int main(int argc, char **argv) {
             /* Split screen, both still in: each player hears their own AC,
              * mono on their own side, or on their own output (the hub's
              * SOUND). */
-            const int split_sound_ = two_players && !g_net && split_only < 0 && g_split_session;
+            const int split_sound_ = two_players && !g_net && split_only < 0 && g_split_session && !quad_;   /* (four: player 1's ears) */
             sl.split = split_sound_ && g_split_out.sound_pick != SPLIT_SOUND_SHARED;
             sl.view2 = !(g_split_flip && two_players);   /* player 2's AC */
             sl.beeps2 = g_warn_beeps2;
@@ -8553,7 +8902,7 @@ int main(int argc, char **argv) {
         for (int vo_ = 0; vo_ < views; ++vo_) {
         const int vi = dual ? 1 - vo_ : vo_;
         /* online: your own player, full screen; player 2 leading: player 1 still on the left */
-        const int view = g_net ? net_info.local : split_only >= 0 ? split_only : vi ^ (g_split_flip && two_players);
+        const int view = g_net ? net_info.local : split_only >= 0 ? split_only : vi < 2 ? vi ^ (g_split_flip && two_players) : vi;
         int pw2_ = 0, ph2_ = 0;
         if (dual && vi == 1) {
             SDL_GL_MakeCurrent(g_window2, gl);
@@ -8563,18 +8912,24 @@ int main(int argc, char **argv) {
         }
         /* one screen, stacked (split_stacked): player 1's view on top, player 2's below */
         const int stack_ = !dual && views == 2 && split_stacked(pw, ph_main);
-        const int vy = stack_ ? vi * ph_main / 2 : 0;
-        const int ph = dual && vi == 1 ? ph2_ : stack_ ? (vi + 1) * ph_main / 2 - vy : ph_main;
-        const int vx = dual || stack_ ? 0 : vi * pw / views;
-        const int vpw = dual ? (vi ? pw2_ : pw) : stack_ ? pw : (vi + 1) * pw / views - vx;
+        const int vy = quad_ ? (vi / 2) * ph_main / 2 : stack_ ? vi * ph_main / 2 : 0;
+        const int ph = quad_ ? (vi / 2 + 1) * ph_main / 2 - vy : dual && vi == 1 ? ph2_ : stack_ ? (vi + 1) * ph_main / 2 - vy : ph_main;
+        const int vx = quad_ ? (vi % 2) * pw / 2 : dual || stack_ ? 0 : vi * pw / views;
+        const int vpw = quad_ ? (vi % 2 + 1) * pw / 2 - vx : dual ? (vi ? pw2_ : pw) : stack_ ? pw : (vi + 1) * pw / views - vx;
         /* Rogue Arena co-op: once your AC is down, your view follows your
          * partner's for the rest of the fight. */
-        const int cam_ = (g_rogue_fight == 4 || g_split_coop) && battle.count > 2 && battle.f[view].ap <= 0 && battle.f[1 - view].ap > 0
-                       ? 1 - view : view;
+        int cam_ = view;
+        if ((g_rogue_fight == 4 || g_split_coop) && battle.count > 2 && battle.f[view].ap <= 0)   /* (a teammate still up: P2, then the rest) */
+            for (int k_ = 0; k_ < LOCAL_N(); ++k_) {
+                const int o_ = view < 2 && k_ < 2 ? 1 - view : k_ == view ? -1 : k_;
+                if (o_ >= 0 && o_ != view && o_ < acr_gen1_battle_fighters(&battle) && battle.f[o_].ap > 0 &&
+                    battle.f[o_].team == battle.f[view].team) { cam_ = o_; break; }
+            }
         const acr_gen1_ac ac = battle.f[cam_].ac;
         const acr_gen1_ac prev = prevs[cam_];
         /* The AC this view's pilot is aimed at (its target; the other AC in 1v1). */
-        const int tgi = acr_gen1_battle_target(&battle, view) >= 0 ? acr_gen1_battle_target(&battle, view) : 1 - view;
+        const int tgi = acr_gen1_battle_target(&battle, view) >= 0 ? acr_gen1_battle_target(&battle, view)
+                      : view < 2 ? 1 - view : g_team1_from;   /* (players 3, 4: the first opponent) */
         const acr_gen1_ac *const T = &battle.f[tgi].ac;
         const acr_gen1_ac tprev = prevs[tgi];
         /* Interpolate the shown ACs (already between Gen 1 ticks) between
@@ -8772,7 +9127,40 @@ int main(int argc, char **argv) {
                         bs_.own[0] = px; bs_.own[1] = py; bs_.own[2] = pz;
                         bs_.own_yaw = (float)g_bintro.own.facing * (6.2831853f / 4096.0f);
                         for (int c = 0; c < 3; ++c) { bs_.fight_eye[c] = eye[c]; bs_.fight_look[c] = look[c]; }
-                        battle_intro_camera(&bs_, lt_ + (float)BATTLE_INTRO_MS, eye, look);
+                        intro_style_scene is_;
+                        SDL_zero(is_);
+                        is_.b = bs_;
+                        is_.start[0] = (float)g_bintro.own.x; is_.start[1] = (float)-g_bintro.own.y; is_.start[2] = (float)g_bintro.own.z;
+                        is_.run_from[0] = (float)g_bintro.run_from.x; is_.run_from[1] = (float)-g_bintro.run_from.y;
+                        is_.run_from[2] = (float)g_bintro.run_from.z;
+                        is_.run_at = g_bintro.run_at;
+                        if (!g_bintro.ran) for (int c = 0; c < 3; ++c) is_.b.own[c] = is_.run_from[c];   /* where your run will begin */
+                        if (g_bintro.rival >= 0 && g_bintro.rival < battle.units) {
+                            const acr_gen1_unit *q_ = &battle.unit[g_bintro.rival];
+                            is_.have_rival = 1;
+                            for (int c = 0; c < 3; ++c) is_.rival[c] = g_bintro.rival_at[c];
+                            is_.rival_now[0] = q_->x / 64.0f; is_.rival_now[1] = -q_->y / 64.0f; is_.rival_now[2] = q_->z / 64.0f;
+                        }
+                        if (g_bintro.style == ACR_GEN1_INTRO_RECON && g_bintro.counted && !g_bintro.recon_picked) {
+                            /* the feed's camera: the first turn round the enemy with a clear view down
+                             * to it (a fortress wall or a roof would fill the picture) */
+                            g_bintro.recon_picked = 1;
+                            for (int k_ = 0; k_ < 8; ++k_) {
+                                is_.recon_turn = (float)k_ * 0.785398f;
+                                float e2_[3], l2_[3];
+                                int clear_ = 1;
+                                for (int m_ = 0; m_ < 3 && clear_ && g_stage_on; ++m_) {
+                                    intro_style_camera(g_bintro.style, &is_, RECON_INTRO_FEED_MS * (float)m_ / 2.5f, e2_, l2_);
+                                    const int32_t a_[3] = { (int32_t)l2_[0], (int32_t)-l2_[1] - 200, (int32_t)l2_[2] };
+                                    const int32_t b_[3] = { (int32_t)e2_[0], (int32_t)-e2_[1], (int32_t)e2_[2] };
+                                    int32_t t_;
+                                    if (acr_gen1_stage_segment(&g_stage.collision, a_, b_, &t_)) clear_ = 0;
+                                }
+                                if (clear_) { g_bintro.recon_turn = is_.recon_turn; break; }
+                            }
+                        }
+                        is_.recon_turn = g_bintro.recon_turn;
+                        intro_style_camera(g_bintro.style, &is_, lt_ + (float)g_bintro.total, eye, look);
                         if (g_stage_on) {
                             int32_t fy_;
                             if (acr_gen1_stage_floor(&g_stage.collision, (int32_t)eye[0], (int32_t)eye[2], (int32_t)-eye[1] + 2000, &fy_) &&
@@ -9447,7 +9835,9 @@ int main(int argc, char **argv) {
                 const char *nm_[3] = { g_intro_ac[1], g_intro_ac[2], g_intro_ac[3] };
                 mission_intro_draw(g_vw, intro_t_ + (float)MISSION_INTRO_MS, missions_fly_name(), nm_, g_mintro.squad);
             } else if (intro_now_ && g_bintro.on) {
-                battle_intro_draw(g_vw, intro_t_ + (float)BATTLE_INTRO_MS, missions_fly_name(), &g_bintro.n);
+                const intro_style_words iw_ = { missions_fly_name(), missions_fly_requester(), g_bintro.rival_ac, g_bintro.rival_pilot,
+                                                 g_bintro.rival_line };
+                intro_style_draw(g_bintro.style, g_vw, intro_t_ + (float)g_bintro.total, &iw_, g_bintro.counted ? &g_bintro.n : NULL);
             } else if (intro_now_) {
                 const int fo_ = tgi >= 0 && tgi < ACR_GEN1_MAX_FIGHTERS ? tgi : 1 - view;
                 const int ow_ = view >= 0 && view < ACR_GEN1_MAX_FIGHTERS ? view : 0;
@@ -9564,7 +9954,10 @@ int main(int argc, char **argv) {
         /* Whole-screen HUD: the split line and the result. */
         const float full_w = acr_render_hud(0, 0, pw, ph);
         if (two_players || g_ai_mode) {
-            if (two_players && !g_net && split_only < 0 && !dual) {
+            if (quad_) {                                                             /* four: both lines */
+                acr_hud_rect(0, 239, full_w, 2, 0, 0, 0, 255, 1);
+                acr_hud_rect(full_w / 2.0f - 1, 0, 2, 480, 0, 0, 0, 255, 1);
+            } else if (two_players && !g_net && split_only < 0 && !dual) {
                 if (split_stacked(pw, ph)) acr_hud_rect(0, 239, full_w, 2, 0, 0, 0, 255, 1);   /* stacked: across the middle */
                 else acr_hud_rect(full_w / 2.0f - 1, 0, 2, 480, 0, 0, 0, 255, 1);
             }

@@ -23,8 +23,8 @@ static void test_lineup(void) {
             if (!f) continue;
             EXPECT(!(f->arena == 0 && f->rank == 1));               /* Nine-Ball sits out */
             const int rank = ACR_GEN1_ROGUE_SLOTS - i;
-            if (rank > 10) EXPECT(!f->karasawa);
-            if (rank > 8) EXPECT(f->ai.rebel == 0);
+            if (rank > 25) EXPECT(!f->karasawa);                     /* AC1Recomp's 49 + 1 rules */
+            if (rank > 20) EXPECT(f->ai.rebel == 0);
             for (int j = 1; j < i; ++j) EXPECT(!(l[j].arena == l[i].arena && l[j].rank == l[i].rank));
         }
     }
@@ -120,7 +120,7 @@ static void test_retry_ghost(void) {
     EXPECT(acr_gen1_rogue_retry(&r, &w));
     EXPECT(!r.over && r.wins == 0 && r.attempt == 1 && r.hangar.credits == 0 && r.best == 5);
     EXPECT(r.ghosts == 1);
-    /* The ghost holds rank 15 (slot 5); the old rank 19 left; ranks below moved down. */
+    /* The ghost holds rank 45 (slot 5); the old rank 49 left; ranks below moved down. */
     EXPECT(r.slot[5].kind == ACR_GEN1_ROGUE_GHOST);
     for (int i = 1; i < 5; ++i) EXPECT(!memcmp(&r.slot[i], &ladder[i + 1], sizeof r.slot[i]));
     for (int i = 6; i < ACR_GEN1_ROGUE_SLOTS; ++i) EXPECT(!memcmp(&r.slot[i], &ladder[i], sizeof r.slot[i]));
@@ -151,6 +151,122 @@ static void test_clear(void) {
     }
     EXPECT(r.cleared && r.wins == ACR_GEN1_ROGUE_SLOTS - 1 && !acr_gen1_rogue_next_pick(&r));
     EXPECT(acr_gen1_rogue_belt(r.wins) == 10 && acr_gen1_rogue_belt(0) == 0);
+}
+
+/* A run file from the 19 + 1 ladder (before 2026-12-15): its 19 opponents
+ * become ranks 19-1, the player keeps their rank, ranks 49-20 are drawn. */
+static void test_widen(void) {
+    const acr_gen1_rogue_world w = world();
+    acr_gen1_rogue r;
+    EXPECT(acr_gen1_rogue_new(&r, &w, 77, "RAVEN", "OLD"));
+    for (int k = 0; k < 3; ++k) { acr_gen1_rogue_won(&r); acr_gen1_rogue_restock(&r, &w); acr_gen1_rogue_prep_done(&r); }
+    static char text[16384];
+    EXPECT(acr_gen1_rogue_write(&r, text, sizeof text) > 0);
+    /* Cut the ladder line down to 20 rungs, as the old files had: the
+     * player and the top 19 of this ladder stand in for an old one. */
+    char *lad = strstr(text, "\nladder");
+    EXPECT(lad != NULL);
+    if (!lad) return;
+    char *eol = strchr(lad + 1, '\n');
+    char line[512];
+    int n = snprintf(line, sizeof line, "\nladder = [%d, %d, %d", r.slot[0].kind, r.slot[0].arena, r.slot[0].rank);
+    for (int i = ACR_GEN1_ROGUE_SLOTS - 19; i < ACR_GEN1_ROGUE_SLOTS; ++i)
+        n += snprintf(line + n, sizeof line - (size_t)n, ", %d, %d, %d", r.slot[i].kind, r.slot[i].arena, r.slot[i].rank);
+    snprintf(line + n, sizeof line - (size_t)n, "]");
+    static char old[16384];
+    snprintf(old, sizeof old, "%.*s%s%s", (int)(lad - text), text, line, eol ? eol : "");
+    acr_gen1_rogue back;
+    memset(&back, 0, sizeof back);
+    back.hangar = r.hangar;
+    EXPECT(acr_gen1_rogue_read(&back, old));
+    EXPECT(back.widen_pending && back.wins == 33 && back.prize_wins == 33 && back.stocked == 33);
+    EXPECT(ACR_GEN1_ROGUE_SLOTS - back.wins == 17);                       /* old rank 17 kept */
+    for (int i = 0; i < back.shop_n; ++i) EXPECT(back.shop[i].batch > 30);
+    EXPECT(acr_gen1_rogue_widen(&back, &w) && !back.widen_pending);
+    for (int i = 1; i < ACR_GEN1_ROGUE_SLOTS; ++i) {
+        EXPECT(back.slot[i].kind == ACR_GEN1_ROGUE_FOE && acr_gen1_rogue_find(&w, back.slot[i].arena, back.slot[i].rank));
+        for (int j = 1; j < i; ++j) EXPECT(!(back.slot[j].arena == back.slot[i].arena && back.slot[j].rank == back.slot[i].rank));
+    }
+    for (int i = ACR_GEN1_ROGUE_SLOTS - 19; i < ACR_GEN1_ROGUE_SLOTS; ++i) EXPECT(!memcmp(&back.slot[i], &r.slot[i], sizeof r.slot[i]));
+    EXPECT(acr_gen1_rogue_next_pick(&back) == &back.slot[34]);
+    /* Written again, it is a 49 + 1 file. */
+    EXPECT(acr_gen1_rogue_write(&back, text, sizeof text) > 0);
+    acr_gen1_rogue again;
+    memset(&again, 0, sizeof again);
+    again.hangar = back.hangar;
+    EXPECT(acr_gen1_rogue_read(&again, text) && !again.widen_pending && !memcmp(again.slot, back.slot, sizeof back.slot));
+}
+
+/* Bonus rounds (owner, 2026-12-15): after ranks 40, 30, 20, 10; mild tier
+ * first; upgrades fit the build and stack; they go into the run file. */
+static void test_bonus(void) {
+    EXPECT(acr_gen1_rogue_bonus_at(50, 10) == 0 && acr_gen1_rogue_bonus_at(50, 20) == 1 &&
+           acr_gen1_rogue_bonus_at(50, 30) == 2 && acr_gen1_rogue_bonus_at(50, 40) == 3);
+    EXPECT(acr_gen1_rogue_bonus_at(50, 9) == -1 && acr_gen1_rogue_bonus_at(50, 0) == -1 && acr_gen1_rogue_bonus_at(50, 49) == -1);
+    EXPECT(acr_gen1_rogue_bonus_at(20, 4) == 0 && acr_gen1_rogue_bonus_at(20, 16) == 3 && acr_gen1_rogue_bonus_at(20, 5) == -1);
+    const acr_gen1_rogue_world w = world();
+    acr_gen1_rogue r;
+    EXPECT(acr_gen1_rogue_new(&r, &w, 31, "RAVEN", "B"));
+    r.start_pending = 0;
+    for (int k = 0; k < 10; ++k) { EXPECT(acr_gen1_rogue_bonus_due(&r) == -1); acr_gen1_rogue_won(&r); }
+    EXPECT(acr_gen1_rogue_bonus_due(&r) == 0);
+    acr_gen1_rogue_pick foes[2];
+    EXPECT(acr_gen1_rogue_bonus_foes(&w, r.seed, 0, r.attempt, r.slot, ACR_GEN1_ROGUE_SLOTS, 1, r.wins, 2, foes) == 2);
+    EXPECT(!(foes[0].arena == foes[1].arena && foes[0].rank == foes[1].rank));
+    for (int i = 0; i < ACR_GEN1_ROGUE_SLOTS; ++i)
+        for (int j = 0; j < 2; ++j) EXPECT(!(r.slot[i].kind == ACR_GEN1_ROGUE_FOE && r.slot[i].arena == foes[j].arena && r.slot[i].rank == foes[j].rank));
+    /* a gun-only build: no missile or blade upgrade */
+    const unsigned gun = ACR_GEN1_TRAIT_GUN | ACR_GEN1_TRAIT_AMMO | ACR_GEN1_TRAIT_IMPACT;
+    const int b0 = acr_gen1_rogue_bonus_over(&r, 0, 1, gun);
+    EXPECT(b0 >= 0 && b0 < ACR_GEN1_BOON_TIER2 && b0 != ACR_GEN1_BOON_MISSILE && r.boons[b0] == 1 && r.boon_last == b0);
+    EXPECT(acr_gen1_rogue_bonus_due(&r) == -1 && (r.bonus_done & 1));
+    for (int s = 0; s < 300; ++s) {
+        uint8_t lv[ACR_GEN1_BOON_COUNT] = { 0 };
+        const int m = acr_gen1_boon_draw((uint64_t)s * 77, 0, gun, lv);
+        EXPECT(m >= 0 && m < ACR_GEN1_BOON_TIER2 && m != ACR_GEN1_BOON_MISSILE);
+        const int t = acr_gen1_boon_draw((uint64_t)s * 77, 1, gun, lv);
+        EXPECT(t >= ACR_GEN1_BOON_TIER2 && t != ACR_GEN1_BOON_BLADE_WAVE);
+    }
+    {   /* once only: unlimited energy and the blade beam */
+        uint8_t lv[ACR_GEN1_BOON_COUNT] = { 0 };
+        lv[ACR_GEN1_BOON_UNLIMITED_EN] = 1; lv[ACR_GEN1_BOON_BLADE_WAVE] = 1;
+        for (int s = 0; s < 100; ++s) {
+            const int t = acr_gen1_boon_draw((uint64_t)s, 1, ACR_GEN1_TRAIT_BLADE | gun, lv);
+            EXPECT(t != ACR_GEN1_BOON_UNLIMITED_EN && t != ACR_GEN1_BOON_BLADE_WAVE);
+        }
+    }
+    /* a lost round: done, nothing given */
+    for (int k = 0; k < 10; ++k) acr_gen1_rogue_won(&r);
+    EXPECT(acr_gen1_rogue_bonus_due(&r) == 1);
+    uint8_t before[ACR_GEN1_BOON_COUNT];
+    memcpy(before, r.boons, sizeof before);
+    EXPECT(acr_gen1_rogue_bonus_over(&r, 1, 0, gun) == -1 && !memcmp(before, r.boons, sizeof before));
+    EXPECT(acr_gen1_rogue_bonus_due(&r) == -1);
+    /* the run file keeps them */
+    static char text[16384];
+    EXPECT(acr_gen1_rogue_write(&r, text, sizeof text) > 0);
+    acr_gen1_rogue back;
+    memset(&back, 0, sizeof back);
+    back.hangar = r.hangar;
+    EXPECT(acr_gen1_rogue_read(&back, text) && back.bonus_done == r.bonus_done && !memcmp(back.boons, r.boons, sizeof r.boons));
+    /* stacking: applied to a weapon and the def */
+    acr_gen1_weapon wpn;
+    memset(&wpn, 0, sizeof wpn);
+    wpn.kind = ACR_GEN1_MISSILE; wpn.ammo = 40; wpn.interval = 30; wpn.volley_a = 2; wpn.max_locks = 2; wpn.lock_value = 100; wpn.lock_ticks = 20;
+    uint8_t lv[ACR_GEN1_BOON_COUNT] = { 0 };
+    lv[ACR_GEN1_BOON_AMMO] = 1; lv[ACR_GEN1_BOON_AMMO_BIG] = 1; lv[ACR_GEN1_BOON_MISSILE] = 2; lv[ACR_GEN1_BOON_RATE] = 1; lv[ACR_GEN1_BOON_FCS] = 1;
+    acr_gen1_boon_weapon(&wpn, lv);
+    EXPECT(wpn.ammo == 100 && wpn.volley_a == 4 && wpn.free_missiles == 2 && wpn.interval == 26 && wpn.max_locks == 3 && wpn.lock_ticks == 16);
+    acr_gen1_ac_def d;
+    memset(&d, 0, sizeof d);
+    d.stats.refill_standing = 100; d.motion.boost_max = 1000; d.motion.axis_step_max = 75;
+    memset(lv, 0, sizeof lv);
+    lv[ACR_GEN1_BOON_RECHARGE] = 2; lv[ACR_GEN1_BOON_BOOST_BIG] = 1; lv[ACR_GEN1_BOON_UNLIMITED_EN] = 1;
+    acr_gen1_boon_def(&d, lv);
+    EXPECT(d.stats.refill_standing == 200 && d.motion.boost_max == 2000 && d.motion.axis_step_max == 225 && d.full_energy);
+    /* a Retry starts them over */
+    acr_gen1_rogue_lost(&r);
+    EXPECT(acr_gen1_rogue_retry(&r, &w) && !acr_gen1_boon_any(r.boons) && !r.bonus_done);
 }
 
 static void test_misc(void) {
@@ -239,6 +355,8 @@ int main(void) {
     test_prizes();
     test_retry_ghost();
     test_clear();
+    test_widen();
+    test_bonus();
     test_misc();
     test_prep();
     if (failures) { printf("%d failure(s)\n", failures); return 1; }

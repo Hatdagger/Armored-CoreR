@@ -11,7 +11,7 @@
 
 static acr_gen1_catalog g_cat;
 static acr_gen1_rogue_parts g_info;
-static acr_gen1_rogue_foe g_foe[80];
+static acr_gen1_rogue_foe g_foe[160];   /* (make_roster fills 80; the 4-player co-op test adds more) */
 static int g_foes;
 
 static void add(acr_gen1_category cat, acr_gen1_slot slot, unsigned index, uint32_t price, uint16_t weight) {

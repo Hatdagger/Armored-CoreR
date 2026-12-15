@@ -139,6 +139,10 @@ The round is the usual two minutes: a team loses when all its ACs are down
   connect handshake (HELLO / WELCOME / REFUSE / READY), the data check
   (hash of the import's `parts`, `motion` and the stage's folder, line
   endings ignored), pings, and the fake lag / jitter / loss for testing.
+  Protocol version 8 (2026-12-15): each player's emblem picture goes to
+  the other as a menu message once linked (`src/net/acr_emblem_wire.h`,
+  docs/CHANGELOG.md), so the other AC wears it; GRAPHICS > PLAYERS'
+  EMBLEMS hides them.
   Protocol version 7 (2026-11-30): 7-byte pads, so a build from before
   is refused at the handshake rather than dropping every pad.
   Protocol version 4 (2026-11-25): pilot names in HELLO and WELCOME, the

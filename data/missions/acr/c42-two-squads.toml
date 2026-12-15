@@ -1,0 +1,36 @@
+# C42 Two Squads: Armored-CoreR's own mission (docs/missions/CUSTOM.md).
+# Owner, 2026-12-15: "let's add more AC squads of 3 and AC pairs for players
+# to encounter". Two squads of three on our own Hangar Row (map 170, C27's):
+# the second only comes in once the first is down.
+
+id        = "C42"
+name      = "Two Squads"
+requester = "Chrome"
+against   = "Murakumo Millennium"
+map       = 170
+reward    = 52000
+layout    = "none"
+fence     = 24000
+
+# core XCA-00, head HD-X1487, arms AN-K1, legs LN-SSVT, no blade, back left
+# RZ-A0 radar, FCS QX-21, generator GRD-RX5, booster B-P320
+squad_card  = [0, 2, 2, 1, 0, 255, 41, 255, 3, 2, 0, 0, 0]
+squad_paint = [50, 52, 56, 10, 20, 44, 40, 40, 44, 20, 22, 26]
+# 50-52: the first squad, near the hangars
+ac_unit = ["Azure", "COBALT", 2, 2, -2000, 0, -6000, 0, "BALANCED", 1]       # WG-MGA1, WM-S60/4
+ac_unit = ["Cerulean", "TEAL", 3, 1, 0, 0, -5000, 0, "RUSH", 1]              # WG-MG500, WM-S40/2
+ac_unit = ["Indigo", "SLATE", 2, 4, -4000, 0, -5000, 0, "COVER", 1]          # WG-MGA1, WM-MVG404
+# 53-55: the second squad, from the far end once the first is down
+ac_unit = ["Frost Line", "RIME", 4, 2, 6000, 0, 4000, 2048, "BALANCED", 2]   # WG-AR1000, WM-S60/4
+ac_unit = ["Sleet", "HAIL", 3, 1, 8000, 0, 6000, 2048, "FLANK", 2]           # WG-MG500, WM-S40/2
+ac_unit = ["White Out", "GLARE", 2, 4, 4000, 0, 6000, 2048, "SNIPER", 2]     # WG-MGA1, WM-MVG404
+wave = [53, 54, 55]
+squad_ap     = 50
+squad_damage = 45
+win       = "destroy all"
+
+pages = [
+  "Murakumo has two AC squads on\nHangar Row. The first is by the\nhangars; the second waits at the\nfar end of the runways.",
+  "Destroy @1both squads@0, six ACs.\nThe second squad comes in once\nthe first is down: save some\nammo for it.",
+  "Theater of operations: \n  Hangar Row\nEnemy forces:\n  AC x3\n  AC x3 (second squad)\nObjective: Destroy all ACs",
+]

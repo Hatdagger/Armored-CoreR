@@ -12,11 +12,11 @@ layout    = "none"
 fence     = 20000
 add_from  = 16
 add = [4, 3770, 0, 223, 2390]
-add = [4, -7336, 0, 5193, 1770]
+unit = ["51:2", -7336, 0, 5193, 1770, 3000]
 add = [4, 3019, 0, -1043, 2689]
 add = [4, 1831, 0, -268, 1746]
 add = [4, 3873, 0, 1711, 2326]
-add = [4, -8826, 0, 8470, 1770]
+unit = ["51:2", -8826, 0, 8470, 1770, 3000]
 add = [5, 2449, 0, 1046, 2048]
 add = [5, 2497, 0, -490, 2048]
 
@@ -26,6 +26,6 @@ win       = "destroy all"
 
 pages = [
   "Chrome is moving freight out of\nthe yard by the water. Stop them\nbefore the ships come in.",
-  "Destroy @1all the units@0 in the yard:\nsix MTs between the sheds and two\nheavy MTs on the roads.",
-  "Theater of operations: \n  Freight Yard\nEnemy forces:\n  MT x6\n  Heavy MT x2\nObjective: Destroy all",
+  "Destroy @1all the units@0 in the yard:\nfour MTs and two tanks between\nthe sheds, two heavy MTs on the\nroads.",
+  "Theater of operations: \n  Freight Yard\nEnemy forces:\n  MT x4, Tank x2\n  Heavy MT x2\nObjective: Destroy all",
 ]

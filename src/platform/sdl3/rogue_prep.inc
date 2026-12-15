@@ -41,6 +41,15 @@ static float spin(void) { return (float)(SDL_GetTicks() % 12000u) / 12000.0f * 6
 
 typedef struct { float x, y, w, h; } box;
 
+/* The LADDER screen shows 20 of the 50 ranks at a time (the 480p rows of
+ * the 19 + 1 ladder), scrolled with up / down; it opens with the player
+ * five rows from the bottom. */
+#define LADDER_ROWS (SLOTS < 20 ? SLOTS : 20)
+static int ladder_clamp(int top) {
+    return top < LADDER_ROWS - 1 ? LADDER_ROWS - 1 : top > SLOTS - 1 ? SLOTS - 1 : top;
+}
+static int ladder_top_for(int wins) { return ladder_clamp(wins + LADDER_ROWS - 5); }
+
 static void three(float hud_w, box *l, box *c, box *r) {
     const crt_geo g = crt_get(hud_w);
     const float m = 8, gap = 6, top = g.cy + 8, h = g.ch - 16;
@@ -238,6 +247,15 @@ static int hub_foe(acr_gen1_rogue_foe *f) { return next_foe(f); }
 /* ---- input ---- */
 
 enum { HB_NEXT, HB_PREP, HB_LADDER, HB_STAGE, HB_QUIT, HB_N };
+enum { BR_FIGHT, BR_PREP, BR_SKIP };
+static int bonus_rows(int ids[3]) {
+    int n = 0;
+    ids[n++] = BR_FIGHT;
+    if (acr_gen1_rogue_prize_due(&R.run)) ids[n++] = BR_PREP;
+    ids[n++] = BR_SKIP;
+    return n;
+}
+static const char *const k_bonus_row[3] = { "FIGHT NOW", "PREPARE FIRST", "SKIP IT" };
 enum { ASK_BUY, ASK_STORE, ASK_REROLL, ASK_SELL, ASK_SELL2 };
 
 static rogue_command prep_input(garage_action a) {
@@ -266,7 +284,7 @@ static rogue_command prep_input(garage_action a) {
             R.screen = RS_VS;
             break;
         case HB_PREP: prep_open(TAB_SHOP); break;
-        case HB_LADDER: R.screen = RS_LADDER; break;
+        case HB_LADDER: R.screen = RS_LADDER; R.cur = ladder_top_for(R.run.wins); break;
         case HB_STAGE:
             R.screen = RS_STAGES;
             R.cur = 0;
@@ -276,10 +294,47 @@ static rogue_command prep_input(garage_action a) {
         }
         return RC_NONE;
     case RS_LADDER:
-        if (a == GA_OK || a == GA_CANCEL) { R.screen = RS_HUB; R.cur = HB_LADDER; } else R.snd = -2;
+        /* R.cur = the slot on the top row; up / down scroll a rank,
+         * left / right a page. */
+        if (a == GA_OK || a == GA_CANCEL) { R.screen = RS_HUB; R.cur = HB_LADDER; }
+        else if (a == GA_UP || a == GA_DOWN || a == GA_LEFT || a == GA_RIGHT) {
+            const int d = a == GA_UP ? 1 : a == GA_DOWN ? -1 : a == GA_RIGHT ? LADDER_ROWS : -LADDER_ROWS;
+            const int t = ladder_clamp(R.cur + d);
+            if (t == R.cur) R.snd = -2; else R.cur = t;
+        } else R.snd = -2;
         return RC_NONE;
     case RS_NOTICE:
-        if (a == GA_OK || a == GA_CANCEL) prep_open(TAB_SHOP);
+        if (a == GA_OK || a == GA_CANCEL) { R.notice_p = 0; to_hub(); }   /* a bonus round first, or PREPARATION */
+        else R.snd = -2;
+        return RC_NONE;
+    case RS_BONUS: {
+        /* The BONUS ROUND pop-up: FIGHT NOW, PREPARE FIRST (while the
+         * win's preparation is still to do), SKIP IT. */
+        int ids[3];
+        const int n = bonus_rows(ids);
+        R.cur = step(R.cur, n, a);
+        if (a == GA_CANCEL) { R.cur = n - 1; return RC_NONE; }
+        if (a != GA_OK) return RC_NONE;
+        const int k = acr_gen1_rogue_bonus_due(&R.run);
+        if (k < 0) { to_hub(); return RC_NONE; }
+        switch (ids[R.cur < n ? R.cur : 0]) {
+        case BR_FIGHT:
+            if (acr_gen1_rogue_check(&R.run, &R.cat)) { say("YOUR AC CAN'T SORTIE AS IT IS: CHECK THE GARAGE."); break; }
+            if (!R.nstages) { say("RE-IMPORT YOUR DISC: NO STAGES FOUND."); break; }
+            if (!prepare_bonus(k)) { say("THE BONUS ROUND COULD NOT BE SET UP."); break; }
+            return RC_FIGHT;
+        case BR_PREP: prep_open(TAB_SHOP); break;
+        default:
+            acr_gen1_rogue_bonus_over(&R.run, k, 0, 0);
+            save_run();
+            say("BONUS ROUND SKIPPED.");
+            to_hub();
+            break;
+        }
+        return RC_NONE;
+    }
+    case RS_BONUS_PRIZE:
+        if (a == GA_OK || a == GA_CANCEL) to_hub();
         else R.snd = -2;
         return RC_NONE;
     case RS_PREP: {
@@ -477,6 +532,7 @@ static void hub_left(box l) {
 static void hub_right(box rr) {
     acr_gen1_rogue_foe f;
     char t[32];
+    if (R.borrow) { coop_next_pane(rr.x, rr.y, rr.w, rr.h); return; }   /* co-op: the next rung's rivals */
     if (!hub_foe(&f)) { pane(rr, "NEXT", NULL); text_at(rr.x + 8, rr.y + 30, "NO OPPONENT LEFT", T_SMALL, DIM); return; }
     SDL_snprintf(t, sizeof t, "NEXT: RANK %d", rank_now() - 1);
     foe_block(rr, t, &f, 200, next_is_ghost());
@@ -484,11 +540,15 @@ static void hub_right(box rr) {
 
 static void ladder_list(box c) {
     char line[64];
-    pane(c, "LADDER", "RANK 20 > 1");
+    const int top = ladder_clamp(R.cur), bottom = top - LADDER_ROWS + 1;
+    SDL_snprintf(line, sizeof line, "RANK %d > %d", SLOTS - bottom, SLOTS - top);
+    pane(c, "LADDER", line);
     const acr_gen1_rogue_world w = world();
-    const float rh = (c.h - 30) / (float)SLOTS;
-    for (int i = SLOTS - 1; i >= 0; --i) {
-        const float y = c.y + 26 + (SLOTS - 1 - i) * rh;
+    const float rh = (c.h - 30) / (float)LADDER_ROWS;
+    if (top < SLOTS - 1) text_right(c.x + c.w - 8, c.y + 26, "^", T_SMALL, HILITE);
+    if (bottom > 0) text_right(c.x + c.w - 8, c.y + 26 + (LADDER_ROWS - 1) * rh, "v", T_SMALL, HILITE);
+    for (int i = top; i >= bottom; --i) {
+        const float y = c.y + 26 + (top - i) * rh;
         char n[32] = "-";
         if (i == R.run.wins) SDL_snprintf(n, sizeof n, "%s", R.run.hangar.ac_name[0] ? R.run.hangar.ac_name : "YOU");
         else if (i) {
@@ -539,12 +599,22 @@ static void hub_draw(float hud_w) {
     }
     float y = c.y + 32 + HB_N * 24.0f + 10;
     acr_hud_rect(c.x + 6, y - 6, c.w - 12, 1, 0x3a, 0x47, 0x4c, 255, 1);
-    SDL_snprintf(t, sizeof t, "WINS %d  BEST %d", R.run.wins, SLOTS - R.run.best);
+    SDL_snprintf(t, sizeof t, "WINS %d  BEST %d", R.run.wins, (R.borrow ? ACR_GEN1_COOP_RUNGS : SLOTS) - R.run.best);
     text_at(c.x + 10, y, t, T_SMALL, WHITE); y += 14;
     SDL_snprintf(t, sizeof t, "ATTEMPT %d  GHOSTS %d", R.run.attempt + 1, R.run.ghosts);
     text_at(c.x + 10, y, t, T_SMALL, DIM); y += 14;
     SDL_snprintf(t, sizeof t, "SHOP %d  REPOSITORY %d", R.run.shop_n, store_n());
-    text_at(c.x + 10, y, t, T_SMALL, DIM);
+    text_at(c.x + 10, y, t, T_SMALL, DIM); y += 14;
+    if (acr_gen1_boon_any(R.run.boons)) {        /* bonus round upgrades (they stack) */
+        y += 6;
+        text_at(c.x + 10, y, "UPGRADES", T_SMALL, AMBER); y += 14;
+        for (int b = 0; b < ACR_GEN1_BOON_COUNT && y < c.y + c.h - 12; ++b) {
+            if (!R.run.boons[b]) continue;
+            if (R.run.boons[b] > 1) SDL_snprintf(t, sizeof t, "%s X%d", acr_gen1_boon_name(b), R.run.boons[b]);
+            else SDL_snprintf(t, sizeof t, "%s", acr_gen1_boon_name(b));
+            text_at(c.x + 10, y, t, T_SMALL, WHITE); y += 13;
+        }
+    }
     if (R.screen == RS_STAGES) {
         stage_popup(c, "STAGE", R.cur);
     }
@@ -693,6 +763,38 @@ static void prep_draw(float hud_w) {
             prow(pb, py + 32 + k * 22.0f, t, NULL, k == R.ask_cur, 0, 0);
         }
     }
+}
+
+/* The BONUS ROUND pop-up (owner, 2026-12-15): what it is, its two
+ * opponents, the tier of its prize, and the choice. */
+static void bonus_draw(float hud_w) {
+    const crt_geo g = crt_get(hud_w);
+    const int k = acr_gen1_rogue_bonus_due(&R.run);
+    int ids[3];
+    const int n = bonus_rows(ids);
+    const float w = 340, h = 150 + n * 22.0f, x = hud_w * 0.5f - w * 0.5f, y = g.cy + g.ch * 0.5f - h * 0.5f;
+    acr_hud_rect(g.cx, g.cy, g.cw, g.ch, 0, 0, 0, 150, 1);
+    crt_popup(x, y, w, h);
+    text_mid(hud_w * 0.5f, y + 12, "BONUS ROUND", 20, AMBER);
+    text_mid(hud_w * 0.5f, y + 40, "YOU AGAINST TWO RIVALS AT ONCE.", T_SMALL, WHITE);
+    text_mid(hud_w * 0.5f, y + 56, "LOSING COSTS NOTHING.", T_SMALL, WHITE);
+    text_mid(hud_w * 0.5f, y + 72, k >= 0 && acr_gen1_rogue_bonus_tier(k) ? "WIN: A STRONG UPGRADE FOR THIS RUN."
+                                                                        : "WIN: AN UPGRADE FOR THIS RUN.", T_SMALL, HILITE);
+    text_mid(hud_w * 0.5f, y + 88, "IT FITS YOUR AC AND STACKS.", T_SMALL, DIM);
+    box pb = { x + 30, 0, w - 60, 0 };
+    for (int i = 0; i < n; ++i) prow(pb, y + 112 + i * 22.0f, k_bonus_row[ids[i]], NULL, i == R.cur, 0, 0);
+}
+
+/* After a bonus round: the upgrade won, or that nothing was lost. */
+static void bonus_prize_draw(float hud_w) {
+    const crt_geo g = crt_get(hud_w);
+    const float w = 360, h = 110, x = hud_w * 0.5f - w * 0.5f, y = g.cy + g.ch * 0.5f - h * 0.5f;
+    acr_hud_rect(g.cx, g.cy, g.cw, g.ch, 0, 0, 0, 150, 1);
+    crt_popup(x, y, w, h);
+    text_mid(hud_w * 0.5f, y + 12, R.last_won ? "BONUS ROUND WON" : "BONUS ROUND LOST", T_SMALL, DIM);
+    if (R.last_won) text_mid(hud_w * 0.5f, y + 36, R.bonus_line[0], 16, AMBER);
+    else text_mid(hud_w * 0.5f, y + 36, R.bonus_line[0], 16, WHITE);
+    text_mid(hud_w * 0.5f, y + 70, R.bonus_line[1], T_SMALL, WHITE);
 }
 
 /* +n P in the middle of the screen (like the mail notice). */

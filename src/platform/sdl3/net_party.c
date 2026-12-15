@@ -3,6 +3,7 @@
 #endif
 #include "net_party.h"
 #include "../../net/acr_replay.h"   /* ACR_REPLAY_RULES: both copies run the same fight rules */
+#include "../../net/acr_emblem_wire.h"
 
 #include <SDL3/SDL.h>
 #include <string.h>
@@ -27,9 +28,28 @@ typedef int sock_t;
 #  define close_sock close
 #endif
 
-#define VERSION 4   /* 2: the co-op mission's id in SEAT (2026-12-12); 3: the host's FIGHT INTRO in SEAT;
-                       4: a versus mission's flag in SEAT (2026-12-13) */
-enum { P_JOIN = 1, P_SEAT = 2, P_ENTRY = 3, P_REFUSE = 4, P_LEAVE = 5 };
+#define VERSION 5   /* 2: the co-op mission's id in SEAT (2026-12-12); 3: the host's FIGHT INTRO in SEAT;
+                       4: a versus mission's flag in SEAT (2026-12-13); 5: the players' emblems (2026-12-15) */
+enum { P_JOIN = 1, P_SEAT = 2, P_ENTRY = 3, P_REFUSE = 4, P_LEAVE = 5, P_EMBLEM = 6, P_EMB_ASK = 7 };
+
+/* The players' emblems (2026-12-15): each member names its emblem picture
+ * (acr_emblem_wire.h) by length and check; the picture itself goes in
+ * EMBLEM packets of EMB_CHUNK bytes, asked for by whoever lacks them:
+ *   SEAT  (host -> guest) ends with the chunks of the guest's own emblem the
+ *         host still lacks; the guest sends those.
+ *   JOIN  (guest -> host) ends with one seat whose emblem the guest lacks and
+ *         the chunks it lacks; the host sends those.
+ * At most EMB_PER_ASK chunks an answer (about 32 KB a second a guest). The
+ * match doesn't wait for them: what is still missing at the start is asked
+ * for during the match with EMB_ASK (seat, chunks) every JOIN_EVERY, the
+ * host asking each guest for its own, a guest asking the host for anyone's,
+ * EMB_PER_ASK_MATCH chunks an answer; the AC wears its emblem once it's
+ * whole. */
+#define EMB_CHUNK   1000
+#define EMB_CHUNKS  ((ACR_EMBLEM_WIRE_MAX + EMB_CHUNK - 1) / EMB_CHUNK)
+#define EMB_PER_ASK 8
+#define EMB_PER_ASK_MATCH 3
+_Static_assert(EMB_CHUNKS <= 32, "emblem chunks fit a 32-bit mask");
 enum { R_DATA = 1, R_BUILD = 2, R_FULL = 3, R_STARTED = 4 };
 
 #define PKT_MAX      1400
@@ -51,7 +71,15 @@ typedef struct member {
     uint64_t heard_ms;
     uint32_t have_ver;            /* host: the roster version this guest holds whole */
     int went;                     /* host: its match packets have come */
+    int emb_len;                  /* its emblem picture (0: none) */
+    uint32_t emb_check, emb_have; /* emb_have: the chunks held */
+    uint8_t emb[ACR_EMBLEM_WIRE_MAX];
 } member;
+
+static uint32_t emb_all(int len) {
+    const int n = (len + EMB_CHUNK - 1) / EMB_CHUNK;
+    return n >= 32 ? 0xFFFFFFFFu : (1u << n) - 1u;
+}
 
 typedef struct held { uint64_t due; net_addr4 to; int len; uint8_t data[PKT_MAX]; } held;
 
@@ -88,6 +116,7 @@ struct net_party {
     uint32_t rng;
     held *held;
     int held_n;
+    uint64_t emb_ask_ms;          /* the match: when we last asked for emblem chunks */
 };
 
 /* ---------------- sockets ---------------- */
@@ -182,13 +211,15 @@ static int header(uint8_t *b, int type) {
 static int is_party(const uint8_t *b, int len) { return len >= 6 && b[0] == 'A' && b[1] == 'C' && b[2] == 'R' && b[3] == 'P'; }
 static int is_match(const uint8_t *b, int len) { return len >= 5 && b[0] == 'H' && b[1] == 'R'; }
 
-#define MEMBER_BYTES (NET_PARTS * 2 + NET_NAME * 2 + NET_PAINT)
+#define MEMBER_BYTES (NET_PARTS * 2 + NET_NAME * 2 + NET_PAINT + 6)
 static int put_member(uint8_t *b, const member *m) {
     int n = 0;
     for (int i = 0; i < NET_PARTS; ++i) { put16(b + n, m->parts[i]); n += 2; }
     memcpy(b + n, m->name, NET_NAME); n += NET_NAME;
     memcpy(b + n, m->pilot, NET_NAME); n += NET_NAME;
     memcpy(b + n, m->paint, NET_PAINT); n += NET_PAINT;
+    put16(b + n, m->emb_len); n += 2;
+    put32(b + n, m->emb_check); n += 4;
     return n;
 }
 static void get_member(const uint8_t *b, member *m) {
@@ -196,7 +227,14 @@ static void get_member(const uint8_t *b, member *m) {
     for (int i = 0; i < NET_PARTS; ++i) { m->parts[i] = i < NET_PARTS - 1 ? (int16_t)get16(b + n) : get16(b + n); n += 2; }   /* the last: the option mask */
     memcpy(m->name, b + n, NET_NAME); m->name[NET_NAME] = 0; n += NET_NAME;
     memcpy(m->pilot, b + n, NET_NAME); m->pilot[NET_NAME] = 0; n += NET_NAME;
-    memcpy(m->paint, b + n, NET_PAINT);
+    memcpy(m->paint, b + n, NET_PAINT); n += NET_PAINT;
+    const int emb_len = get16(b + n);
+    const uint32_t emb_check = get32(b + n + 2);
+    if (emb_len != m->emb_len || emb_check != m->emb_check) {   /* another emblem: its chunks again */
+        m->emb_len = emb_len <= ACR_EMBLEM_WIRE_MAX ? emb_len : 0;
+        m->emb_check = emb_check;
+        m->emb_have = 0;
+    }
     for (int i = 0; i < NET_NAME; ++i) {   /* shown on screen: printable only */
         if (m->name[i] && (m->name[i] < 32 || m->name[i] > 126)) m->name[i] = '?';
         if (m->pilot[i] && (m->pilot[i] < 32 || m->pilot[i] > 126)) m->pilot[i] = '?';
@@ -212,8 +250,54 @@ static void send_join(net_party *p, uint64_t now_ms) {
     const uint16_t whole = p->players > 0 ? (uint16_t)((1u << p->players) - 1u) : 0xFFFF;
     put32(b + n, p->seat >= 0 && p->have == whole ? p->ver : 0); n += 4;
     n += put_member(b + n, &p->me);
+    /* the first seat whose emblem we lack, and its missing chunks */
+    int want = 0xFF;
+    uint32_t need = 0;
+    for (int k = 0; k < p->players && want == 0xFF; ++k)
+        if (k != p->seat && (p->have >> k & 1) && p->m[k].emb_len && p->m[k].emb_have != emb_all(p->m[k].emb_len)) {
+            want = k;
+            need = emb_all(p->m[k].emb_len) & ~p->m[k].emb_have;
+        }
+    b[n++] = (uint8_t)want;
+    put32(b + n, need); n += 4;
     send_to(p, &p->host_addr, b, n, now_ms);
     p->last_join_ms = now_ms;
+}
+
+/* Up to EMB_PER_ASK of the chunks `need` of seat k's emblem, to `to`. */
+static void send_emblem(net_party *p, const net_addr4 *to, int k, uint32_t need, int most, uint64_t now_ms) {
+    const member *m = &p->m[k];
+    if (!m->emb_len) return;
+    need &= m->emb_have & emb_all(m->emb_len);
+    for (int c = 0, sent = 0; c < 32 && need && sent < most; ++c) {
+        if (!(need >> c & 1)) continue;
+        need &= ~(1u << c);
+        const int at = c * EMB_CHUNK, len = m->emb_len - at < EMB_CHUNK ? m->emb_len - at : EMB_CHUNK;
+        uint8_t b[32 + EMB_CHUNK];
+        int n = header(b, P_EMBLEM);
+        b[n++] = (uint8_t)k;
+        put16(b + n, m->emb_len); n += 2;
+        put32(b + n, m->emb_check); n += 4;
+        b[n++] = (uint8_t)c;
+        memcpy(b + n, m->emb + at, (size_t)len); n += len;
+        send_to(p, to, b, n, now_ms);
+        ++sent;
+    }
+}
+
+/* An EMBLEM packet: the chunk, when it belongs to the emblem seat k names now. */
+static void got_emblem(net_party *p, const uint8_t *b, int len, int only_seat) {
+    if (len < 14) return;
+    const int k = b[6], elen = get16(b + 7), c = b[13];
+    const uint32_t check = get32(b + 9);
+    if (k >= NET_PARTY_SEATS || (only_seat >= 0 && k != only_seat)) return;
+    member *m = &p->m[k];
+    if (!m->emb_len || elen != m->emb_len || check != m->emb_check || c >= 32) return;
+    const int at = c * EMB_CHUNK, want = m->emb_len - at < EMB_CHUNK ? m->emb_len - at : EMB_CHUNK;
+    if (want <= 0 || len - 14 != want) return;
+    memcpy(m->emb + at, b + 14, (size_t)want);
+    m->emb_have |= 1u << c;
+    if (m->emb_have == emb_all(m->emb_len) && acr_emblem_wire_check(m->emb, m->emb_len) != m->emb_check) m->emb_have = 0;   /* bent: again */
 }
 
 static void send_refuse(net_party *p, const net_addr4 *to, int why) {
@@ -242,6 +326,7 @@ static void send_seat(net_party *p, int seat, uint64_t now_ms) {
     memcpy(b + n, p->mission, NET_PARTY_MISSION); n += NET_PARTY_MISSION;
     b[n++] = (uint8_t)p->intro;
     b[n++] = (uint8_t)p->versus;
+    put32(b + n, g->emb_len ? emb_all(g->emb_len) & ~g->emb_have : 0); n += 4;   /* its emblem's chunks still wanted */
     send_to(p, &g->addr, b, n, now_ms);
     if (g->have_ver == p->ver) return;
     for (int k = 0; k < p->players; ++k) {
@@ -275,6 +360,7 @@ static void host_packet(net_party *p, const net_addr4 *from, const uint8_t *b, i
         if (k > 0 && !p->started) { SDL_Log("party: seat %d (%s) left the lobby", k + 1, p->m[k].pilot); remove_seat(p, k); }
         return;
     }
+    if (b[5] == P_EMBLEM) { if (k > 0) got_emblem(p, b, len, k); return; }
     if (b[5] != P_JOIN || len < 6 + 13 + MEMBER_BYTES) return;
     const uint32_t data = get32(b + 6);
     const int rules = b[10];
@@ -297,12 +383,17 @@ static void host_packet(net_party *p, const net_addr4 *from, const uint8_t *b, i
         get_member(b + 19, &p->m[k]);   /* a guest may change its AC in the lobby later */
         p->m[k].used = 1; p->m[k].addr = was.addr; p->m[k].have_ver = was.have_ver; p->m[k].went = was.went;
         if (memcmp(was.parts, p->m[k].parts, sizeof was.parts) || memcmp(was.paint, p->m[k].paint, sizeof was.paint) ||
-            strcmp(was.name, p->m[k].name) || strcmp(was.pilot, p->m[k].pilot))
+            strcmp(was.name, p->m[k].name) || strcmp(was.pilot, p->m[k].pilot) || was.emb_len != p->m[k].emb_len ||
+            was.emb_check != p->m[k].emb_check)
             ++p->ver;
     }
     p->m[k].heard_ms = now_ms;
     p->m[k].have_ver = have_ver;
     send_seat(p, k, now_ms);
+    if (len >= 6 + 13 + MEMBER_BYTES + 5) {   /* the emblem chunks it asks for */
+        const uint8_t *w = b + 19 + MEMBER_BYTES;
+        if (w[0] < p->players && w[0] != k) send_emblem(p, from, w[0], get32(w + 1), EMB_PER_ASK, now_ms);
+    }
 }
 
 /* Guest: a lobby packet from the host. */
@@ -354,17 +445,25 @@ static void guest_packet(net_party *p, const uint8_t *b, int len, uint64_t now_m
         p->mission[NET_PARTY_MISSION - 1] = 0;
         p->intro = b[25 + NET_PARTY_MISSION] ? 1 : 0;
         p->versus = b[26 + NET_PARTY_MISSION] ? 1 : 0;
+        if (len >= 31 + NET_PARTY_MISSION && p->seat > 0) {   /* our emblem's chunks the host lacks */
+            const uint32_t need = get32(b + 27 + NET_PARTY_MISSION);
+            if (need) {
+                p->m[p->seat] = p->me;   /* (ours, whole) */
+                send_emblem(p, &p->host_addr, p->seat, need, EMB_PER_ASK, now_ms);
+            }
+        }
         return;
     }
+    if (b[5] == P_EMBLEM) { got_emblem(p, b, len, -1); return; }
     if (b[5] == P_ENTRY && len >= 11 + MEMBER_BYTES) {
         const uint32_t ver = get32(b + 6);
         const int k = b[10];
         if (ver != p->ver || k >= NET_PARTY_SEATS) return;
         get_member(b + 11, &p->m[k]);
         p->m[k].used = 1;
+        if (k == p->seat) p->m[k] = p->me;   /* ours: whole already */
         p->have |= (uint16_t)(1u << k);
     }
-    (void)now_ms;
 }
 
 /* ---------------- open / close ---------------- */
@@ -381,6 +480,12 @@ net_party *net_party_open(const net_party_setup *s, char *err, int err_size) {
     SDL_strlcpy(p->me.name, s->ac_name ? s->ac_name : "", sizeof p->me.name);
     SDL_strlcpy(p->me.pilot, s->pilot_name ? s->pilot_name : "", sizeof p->me.pilot);
     memcpy(p->me.paint, s->paint, NET_PAINT);
+    if (s->emblem && s->emblem_len > 0 && s->emblem_len <= ACR_EMBLEM_WIRE_MAX) {
+        memcpy(p->me.emb, s->emblem, (size_t)s->emblem_len);
+        p->me.emb_len = s->emblem_len;
+        p->me.emb_check = acr_emblem_wire_check(s->emblem, s->emblem_len);
+        p->me.emb_have = emb_all(s->emblem_len);
+    }
     p->me.used = 1;
     p->lag_ms = s->lag_ms > 0 ? s->lag_ms : 0;
     p->loss_pct = s->loss_pct > 0 ? s->loss_pct : 0;
@@ -592,7 +697,36 @@ void net_party_send(net_party *p, int to, const void *data, int len, uint64_t no
     net_party_pump(p, now_ms);
 }
 
+/* The match: asks for missing emblem chunks (see EMB_ASK above). */
+static void emb_ask(net_party *p, const net_addr4 *to, int k, uint64_t now_ms) {
+    uint8_t b[16];
+    int n = header(b, P_EMB_ASK);
+    b[n++] = (uint8_t)k;
+    put32(b + n, emb_all(p->m[k].emb_len) & ~p->m[k].emb_have); n += 4;
+    send_to(p, to, b, n, now_ms);
+}
+static void emb_match_upkeep(net_party *p, uint64_t now_ms) {
+    if (now_ms - p->emb_ask_ms < JOIN_EVERY) return;
+    p->emb_ask_ms = now_ms;
+    for (int k = 0; k < p->players; ++k) {
+        const member *m = &p->m[k];
+        if (k == p->seat || !m->emb_len || m->emb_have == emb_all(m->emb_len)) continue;
+        if (p->host) emb_ask(p, &m->addr, k, now_ms);   /* each guest for its own */
+        else { emb_ask(p, &p->host_addr, k, now_ms); break; }   /* the host for one at a time */
+    }
+}
+/* An emblem packet in the match, from seat `from` (a guest: 0, the host). */
+static void emb_match_packet(net_party *p, int from, const net_addr4 *addr, const uint8_t *b, int len, uint64_t now_ms) {
+    if (b[4] != VERSION) return;
+    if (b[5] == P_EMBLEM) got_emblem(p, b, len, p->host ? from : -1);
+    else if (b[5] == P_EMB_ASK && len >= 11 && b[6] < p->players && (p->host ? b[6] != from : b[6] == p->seat)) {
+        if (!p->host) p->m[p->seat] = p->me;   /* (ours, whole) */
+        send_emblem(p, addr, b[6], get32(b + 7), EMB_PER_ASK_MATCH, now_ms);
+    }
+}
+
 int net_party_recv(net_party *p, void *buf, int cap, int *from_seat, uint64_t now_ms) {
+    emb_match_upkeep(p, now_ms);
     uint8_t b[PKT_MAX];
     net_addr4 from;
     int len;
@@ -603,6 +737,7 @@ int net_party_recv(net_party *p, void *buf, int cap, int *from_seat, uint64_t no
             p->m[k].heard_ms = now_ms;
             if (is_party(b, len)) {
                 if (b[5] == P_JOIN) host_packet(p, &from, b, len, now_ms);   /* missed the start: SEAT again */
+                else emb_match_packet(p, k, &from, b, len, now_ms);
                 continue;
             }
             if (!is_match(b, len) || len > cap) continue;
@@ -613,7 +748,8 @@ int net_party_recv(net_party *p, void *buf, int cap, int *from_seat, uint64_t no
         }
         if (!same_addr(&from, &p->host_addr)) continue;
         p->host_heard_ms = now_ms;
-        if (is_party(b, len) || !is_match(b, len) || len > cap) continue;   /* the lobby's leftovers */
+        if (is_party(b, len)) { emb_match_packet(p, 0, &from, b, len, now_ms); continue; }   /* emblems; the lobby's leftovers */
+        if (!is_match(b, len) || len > cap) continue;
         memcpy(buf, b, (size_t)len);
         *from_seat = 0;
         return len;
@@ -631,4 +767,12 @@ uint64_t net_party_quiet_ms(const net_party *p, int seat, uint64_t now_ms) {
 void net_party_touch(net_party *p, uint64_t now_ms) {
     p->host_heard_ms = now_ms;
     for (int k = 1; k < p->players; ++k) p->m[k].heard_ms = now_ms;
+}
+
+int net_party_emblem(const net_party *p, int seat, const uint8_t **data) {
+    if (!p || seat < 0 || seat >= p->players || seat >= NET_PARTY_SEATS) return 0;
+    const member *m = &p->m[seat];
+    if (!m->emb_len || m->emb_have != emb_all(m->emb_len)) return 0;
+    if (data) *data = m->emb;
+    return m->emb_len;
 }

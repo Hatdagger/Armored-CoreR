@@ -19,7 +19,7 @@ flowchart LR
     subgraph Play
         R3["3 Garage, shop,<br/>AC TEST"]:::done
         R5["5 Battle HUD"]:::done
-        RA["Rogue Arena 19+1"]:::done
+        RA["Rogue Arena 49+1"]:::done
         MC["Modern controls"]:::done
     end
     subgraph Online

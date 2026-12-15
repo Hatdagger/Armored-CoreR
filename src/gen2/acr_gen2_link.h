@@ -40,7 +40,7 @@ typedef struct acr_gen2_link {
     uint8_t ob_pending;     /* overboost pressed, not yet given to an AC2 frame */
     uint8_t blade_pending;  /* blade pressed, not yet given to an AC2 frame */
     int32_t frames;         /* AC2 frames run since the last sync */
-    float   ground;         /* [Gen2] the floor under the body last frame (AC2 units, y down; 1e6 none) */
+    float   ground_y;       /* the floor under the body at the last AC2 frame (AC2 units) */
 } acr_gen2_link;
 
 /* The Armored Core 2 test AC (ZCX-F/ROOK, ZAN-414/SLA, ELN-STVM; the

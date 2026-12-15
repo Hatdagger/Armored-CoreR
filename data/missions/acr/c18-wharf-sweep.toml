@@ -14,10 +14,10 @@ layout    = "none"
 fence     = 25500
 add_from  = 16
 add = [4, 1215, 0, -2791, 727]
-add = [4, 3030, 0, -2681, 3370]
+unit = ["55:1", 3030, 0, -2681, 3370]
 add = [4, 4000, 0, -2681, 3215]
 add = [4, 4882, 0, 6043, 1985]
-add = [4, 6221, -506, 6445, 2290]
+unit = ["55:1", 6221, -506, 6445, 2290]
 add = [4, 7051, 0, 6105, 2478]
 add = [5, 572, 0, -3071, 732]
 add = [5, 7239, 0, 4112, 2921]
@@ -28,6 +28,6 @@ win       = "destroy all"
 
 pages = [
   "Murakumo has landed on the wharf\nand is taking over our warehouses.\nPush them back into the sea.",
-  "Destroy @1all the units@0 on the\nwharf: six MTs between the\nwarehouses and two heavy\nMTs in the yard.",
-  "Theater of operations: \n  Wharf\nEnemy forces:\n  MT x6\n  Heavy MT x2\nObjective: Destroy all",
+  "Destroy @1all the units@0 on the\nwharf: four MTs and two energy\nMTs between the warehouses, two\nheavy MTs in the yard.",
+  "Theater of operations: \n  Wharf\nEnemy forces:\n  MT x4, Energy MT x2\n  Heavy MT x2\nObjective: Destroy all",
 ]

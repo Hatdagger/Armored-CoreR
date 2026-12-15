@@ -1,7 +1,8 @@
 /* Rogue Arena. See acr_gen1_rogue.h; the rules follow AC1Recomp's
  * moa_arena_run.c (ladder, starting AC, ghosts) and moa_arena_run_boot.c
- * (prices in P, the prize screen, SWAP PARTS), scaled from 49 + 1 to 19 + 1
- * rungs where a rule counts rungs. */
+ * (prices in P, the prize screen, SWAP PARTS). Solo runs are AC1Recomp's
+ * 49 + 1 again (owner, 2026-12-15); co-op stays at 19 pairs + the players,
+ * its rules that count rungs scaled down as before. */
 #include "acr_gen1_rogue.h"
 
 #include <string.h>
@@ -9,12 +10,12 @@
 #define SLOTS ACR_GEN1_ROGUE_SLOTS
 #define NEED  (SLOTS - 1)              /* opponents on the ladder */
 
-/* Scaled from AC1Recomp's 49-opponent ladder (user 2026-11-19: 19 + 1, no
- * balance changes): KARASAWA users in the top 25 -> 10, Human PLUS users in
- * the top 20 -> 8, the strictly ordered top 21 -> 8. */
-#define KARASAWA_TOP 10
-#define PLUS_TOP     8
-#define LINEUP_TIGHT 8
+/* AC1Recomp's 49-opponent ladder: KARASAWA users in the top 25, Human PLUS
+ * users in the top 20, the strictly ordered top 21. Co-op's 19 pairs keep
+ * the 19 + 1 scaling (user 2026-11-19): 10, 8 and 8 pairs. */
+typedef struct tops { int karasawa, plus, tight; } tops;
+static const tops k_solo_tops = { 25, 20, 21 };
+static const tops k_coop_tops = { 10, 8, 8 };
 #define LINEUP_NOISE 25                /* score points of random lift at the bottom */
 
 /* ---- seed ---- */
@@ -127,7 +128,8 @@ static int foe_karasawa(const acr_gen1_rogue_foe *f) { return f->karasawa; }
  * first, into `drawn` (roster indices); `per` opponents share a rung (1 solo,
  * 2 co-op pairs), so every rule that counts rungs counts them `per` times.
  * Returns the opponents drawn. */
-static int draw_lineup(const acr_gen1_rogue_world *w, uint64_t rng, int rungs, int per, int *drawn) {
+static int draw_lineup(const acr_gen1_rogue_world *w, uint64_t rng, int rungs, int per, const tops *t,
+                       int *drawn) {
     static cand rest[ACR_GEN1_ROGUE_ROSTER];
     static uint8_t taken[ACR_GEN1_ROGUE_ROSTER];
     int nrest = 0;
@@ -150,7 +152,8 @@ static int draw_lineup(const acr_gen1_rogue_world *w, uint64_t rng, int rungs, i
     /* The sorted roster cut into `need` buckets; each rung draws from a
      * window around its bucket, 6 rungs wide at the bottom down to 1 at
      * the top, so low ranks vary between runs while the top stays tight. */
-    cand chosen[2 * SLOTS];
+    cand chosen[4 * ACR_GEN1_COOP_RUNGS > SLOTS ? 4 * ACR_GEN1_COOP_RUNGS : SLOTS];
+    if (rungs * per > (int)(sizeof chosen / sizeof chosen[0])) return 0;
     for (int b = 0; b < need; ++b) {
         const double wd = need > 1 ? per * (6.0 - 5.0 * b / (need - 1)) : 1.0;
         int lo = (int)((double)nrest * (b + 0.5 - wd / 2) / need);
@@ -175,7 +178,7 @@ static int draw_lineup(const acr_gen1_rogue_world *w, uint64_t rng, int rungs, i
      * a random lift of up to LINEUP_NOISE score points (the most at the
      * bottom), so the first opponent isn't always one of the same few. */
     {
-        const int loose = need > LINEUP_TIGHT * per ? need - LINEUP_TIGHT * per : 0;
+        const int loose = need > t->tight * per ? need - t->tight * per : 0;
         for (int b = 0; b < need; ++b) {
             const int j = b < loose ? LINEUP_NOISE * (loose - b) / loose : 0;
             chosen[b].jitter = (uint32_t)chosen[b].score * 1000u +
@@ -183,15 +186,15 @@ static int draw_lineup(const acr_gen1_rogue_world *w, uint64_t rng, int rungs, i
         }
         sort_cands(chosen, need, 1);
     }
-    keep_top(w, chosen, need, rest, nrest, taken, KARASAWA_TOP * per, foe_karasawa);
-    keep_top(w, chosen, need, rest, nrest, taken, PLUS_TOP * per, foe_plus);
+    keep_top(w, chosen, need, rest, nrest, taken, t->karasawa * per, foe_karasawa);
+    keep_top(w, chosen, need, rest, nrest, taken, t->plus * per, foe_plus);
     for (int b = 0; b < need; ++b) drawn[b] = chosen[b].foe;
     return need;
 }
 
 int acr_gen1_rogue_lineup(const acr_gen1_rogue_world *w, uint64_t seed, acr_gen1_rogue_pick out[SLOTS]) {
     int pick[NEED];
-    const int need = draw_lineup(w, seed ^ 0x4C494E45ull, NEED, 1, pick);   /* own stream: "LINE" */
+    const int need = draw_lineup(w, seed ^ 0x4C494E45ull, NEED, 1, &k_solo_tops, pick);   /* own stream: "LINE" */
     int filled = 0;
     out[filled].kind = ACR_GEN1_ROGUE_PLAYER;
     out[filled].arena = out[filled].rank = 0;
@@ -204,20 +207,25 @@ int acr_gen1_rogue_lineup(const acr_gen1_rogue_world *w, uint64_t seed, acr_gen1
     return filled;
 }
 
-int acr_gen1_rogue_lineup_pairs(const acr_gen1_rogue_world *w, uint64_t seed,
-                                acr_gen1_rogue_pick out[SLOTS][2]) {
-    int pick[2 * NEED];
-    const int got = draw_lineup(w, seed ^ 0x50414952ull, NEED, 2, pick);    /* own stream: "PAIR" */
-    memset(out, 0, sizeof(acr_gen1_rogue_pick) * SLOTS * 2);
-    out[0][0].kind = out[0][1].kind = ACR_GEN1_ROGUE_PLAYER;
-    const int rungs = got / 2;
+int acr_gen1_rogue_lineup_pairs(const acr_gen1_rogue_world *w, uint64_t seed, int per,
+                                acr_gen1_rogue_pick *out) {
+    enum { PAIR_NEED = ACR_GEN1_COOP_RUNGS - 1, ROW = 4 };
+    if (per < 2 || per > ROW) return 0;
+    int pick[ROW * PAIR_NEED];
+    /* own stream: "PAIR" (two players: the same ladders as before 4 players) */
+    const uint64_t s = per == 2 ? seed ^ 0x50414952ull : seed ^ 0x50414952ull ^ ((uint64_t)per << 56);
+    const int got = draw_lineup(w, s, PAIR_NEED, per, &k_coop_tops, pick);
+    memset(out, 0, sizeof(acr_gen1_rogue_pick) * ACR_GEN1_COOP_RUNGS * ROW);
+    for (int k = 0; k < per; ++k) out[k].kind = ACR_GEN1_ROGUE_PLAYER;
+    const int rungs = got / per;
     for (int r = 0; r < rungs; ++r)
-        for (int k = 0; k < 2; ++k) {
-            /* Easiest first: rung r gets the (2r)th and (2r+1)th. */
-            const acr_gen1_rogue_foe *f = &w->foe[pick[2 * r + k]];
-            out[r + 1][k].kind = ACR_GEN1_ROGUE_FOE;
-            out[r + 1][k].arena = f->arena;
-            out[r + 1][k].rank = f->rank;
+        for (int k = 0; k < per; ++k) {
+            /* Easiest first: rung r gets the (per*r)th .. (per*r+per-1)th. */
+            const acr_gen1_rogue_foe *f = &w->foe[pick[per * r + k]];
+            acr_gen1_rogue_pick *q = &out[(r + 1) * ROW + k];
+            q->kind = ACR_GEN1_ROGUE_FOE;
+            q->arena = f->arena;
+            q->rank = f->rank;
         }
     return rungs + 1;
 }
@@ -317,6 +325,7 @@ static int begin_attempt(acr_gen1_rogue *r, const acr_gen1_rogue_world *w, uint6
     r->income = 0; r->plus = 0; r->opts = 0; r->points = 0; r->spent = 0; r->saved_n = 0;
     r->start_seed = ac_seed; r->start_pending = 1;     /* the player picks 1 of 3 */
     r->stocked = 0; r->shop_n = 0;
+    r->bonus_done = 0; memset(r->boons, 0, sizeof r->boons); r->boon_last = -1;
     return 1;
 }
 
@@ -331,7 +340,7 @@ int acr_gen1_rogue_new(acr_gen1_rogue *r, const acr_gen1_rogue_world *w, uint64_
 }
 
 /* The ghost goes in at rank `held`: the opponent there and every one below
- * it move down one, and the bottom opponent (rank 19) leaves the ladder. */
+ * it move down one, and the bottom opponent (rank 49) leaves the ladder. */
 static void add_ghost(acr_gen1_rogue *r, int held) {
     int g = 0;
     while (g < SLOTS && r->ghost[g].used) ++g;
@@ -342,7 +351,7 @@ static void add_ghost(acr_gen1_rogue *r, int held) {
         --r->ghosts;
         if (out.rank < g) g = out.rank;
     }
-    const int at = SLOTS - held;                     /* 1..19 */
+    const int at = SLOTS - held;                     /* 1..49 */
     const acr_gen1_rogue_pick displaced = r->slot[at];
     const acr_gen1_rogue_pick ai = displaced.kind == ACR_GEN1_ROGUE_GHOST && displaced.rank < SLOTS
                                  ? r->ghost[displaced.rank].ai_from : displaced;
@@ -417,6 +426,87 @@ void acr_gen1_rogue_won(acr_gen1_rogue *r) {
 
 void acr_gen1_rogue_lost(acr_gen1_rogue *r) {
     r->over = 1;
+}
+
+int acr_gen1_rogue_bonus_at(int slots, int wins) {
+    const int step = slots / 5, rank = slots - wins;
+    if (step < 1 || wins < 1) return -1;
+    for (int k = 0; k < ACR_GEN1_ROGUE_BONUS_ROUNDS; ++k) if (rank == slots - step * (k + 1)) return k;
+    return -1;
+}
+
+int acr_gen1_rogue_bonus_due(const acr_gen1_rogue *r) {
+    if (r->over || r->cleared || r->start_pending) return -1;
+    const int k = acr_gen1_rogue_bonus_at(SLOTS, r->wins);
+    return k >= 0 && !(r->bonus_done & (1u << k)) ? k : -1;
+}
+
+int acr_gen1_rogue_bonus_foes(const acr_gen1_rogue_world *w, uint64_t seed, int k, int attempt,
+                              const acr_gen1_rogue_pick *ladder, int rungs, int per, int at_rung,
+                              int n, acr_gen1_rogue_pick *out) {
+    /* the target: the mean score of the next 5 rungs' opponents */
+    int sum = 0, cnt = 0;
+    for (int r = at_rung + 1; r < rungs && r <= at_rung + 5; ++r)
+        for (int q = 0; q < per; ++q) {
+            const acr_gen1_rogue_pick *p = &ladder[r * per + q];
+            const acr_gen1_rogue_foe *f = p->kind == ACR_GEN1_ROGUE_FOE ? acr_gen1_rogue_find(w, p->arena, p->rank) : NULL;
+            if (f) { sum += acr_gen1_rogue_score(f); ++cnt; }
+        }
+    const int want = cnt ? sum / cnt : 50;
+    uint64_t rng = seed ^ 0x424F4E5553ull ^ ((uint64_t)(k + 1) << 40) ^ ((uint64_t)attempt << 48);   /* "BONUS" */
+    int got = 0;
+    for (; got < n; ++got) {
+        int best = -1, gap = 0;
+        for (int i = 0; i < w->foes; ++i) {
+            const acr_gen1_rogue_foe *f = &w->foe[i];
+            if (f->arena >= ACR_GEN1_ROGUE_ARENAS || (f->arena == 0 && f->rank == 1)) continue;
+            int used = 0;
+            for (int r = 0; r < rungs * per && !used; ++r)
+                used = ladder[r].kind == ACR_GEN1_ROGUE_FOE && ladder[r].arena == f->arena && ladder[r].rank == f->rank;
+            for (int j = 0; j < got && !used; ++j) used = out[j].arena == f->arena && out[j].rank == f->rank;
+            if (used) continue;
+            const int d = acr_gen1_rogue_score(f) - want;
+            const int g = (d < 0 ? -d : d) * 64 + (int)acr_gen1_rogue_below(&rng, 64 * 6);   /* near, a little random */
+            if (best < 0 || g < gap) { best = i; gap = g; }
+        }
+        if (best < 0) break;
+        out[got].kind = ACR_GEN1_ROGUE_FOE;
+        out[got].arena = w->foe[best].arena;
+        out[got].rank = w->foe[best].rank;
+    }
+    return got;
+}
+
+int acr_gen1_rogue_bonus_over(acr_gen1_rogue *r, int k, int won, unsigned traits) {
+    if (k < 0 || k >= ACR_GEN1_ROGUE_BONUS_ROUNDS) return -1;
+    r->bonus_done |= (uint8_t)(1u << k);
+    r->boon_last = -1;
+    if (!won) return -1;
+    const uint64_t s = r->seed ^ ((uint64_t)(k + 1) * 0x9E3779B97F4A7C15ull) ^ ((uint64_t)r->attempt << 32);
+    const int b = acr_gen1_boon_draw(s, acr_gen1_rogue_bonus_tier(k), traits, r->boons);
+    if (b < 0) return -1;
+    if (r->boons[b] < 255) ++r->boons[b];
+    r->boon_last = (int8_t)b;
+    return b;
+}
+
+int acr_gen1_rogue_widen(acr_gen1_rogue *r, const acr_gen1_rogue_world *w) {
+    if (!r->widen_pending) return 1;
+    enum { ADD = SLOTS - ACR_GEN1_ROGUE_OLD_SLOTS };  /* the 30 new bottom ranks */
+    acr_gen1_rogue_pick fresh[SLOTS];
+    const int n = acr_gen1_rogue_lineup(w, r->seed, fresh);
+    int filled = 0;
+    for (int i = 1; i < n && filled < ADD; ++i) {     /* easiest first */
+        int used = 0;
+        for (int k = ADD + 1; k < SLOTS && !used; ++k)
+            used = r->slot[k].kind == ACR_GEN1_ROGUE_FOE && r->slot[k].arena == fresh[i].arena &&
+                   r->slot[k].rank == fresh[i].rank;
+        if (used) continue;
+        r->slot[1 + filled++] = fresh[i];
+    }
+    if (filled < ADD) return 0;
+    r->widen_pending = 0;
+    return 1;
 }
 
 int acr_gen1_rogue_belt(int wins) {
@@ -1061,6 +1151,9 @@ size_t acr_gen1_rogue_write(const acr_gen1_rogue *r, char *buf, size_t size) {
         put_str(&o, "seed", hex);
     }
     put_kv(&o, "attempt", r->attempt); put_kv(&o, "wins", r->wins); put_kv(&o, "best", r->best);
+    put_kv(&o, "bonus_done", r->bonus_done);
+    put(&o, "# bonus round upgrades by kind (acr_gen1_boon.h)\n");
+    put_list(&o, "boons", r->boons, ACR_GEN1_BOON_COUNT);
     put_kv(&o, "over", r->over); put_kv(&o, "cleared", r->cleared); put_kv(&o, "prize_wins", r->prize_wins);
     put_kv(&o, "reroll_win", r->reroll_win); put_kv(&o, "income", r->income); put_kv(&o, "plus", r->plus);
     put_kv(&o, "opts", r->opts); put_kv(&o, "points", r->points); put_kv(&o, "spent", r->spent);
@@ -1073,7 +1166,7 @@ size_t acr_gen1_rogue_write(const acr_gen1_rogue *r, char *buf, size_t size) {
     }
     uint8_t lad[3 * SLOTS];
     for (int i = 0; i < SLOTS; ++i) { lad[3 * i] = r->slot[i].kind; lad[3 * i + 1] = r->slot[i].arena; lad[3 * i + 2] = r->slot[i].rank; }
-    put(&o, "# the ladder from rank 20 up: kind (0 you, 1 arena opponent, 2 ghost), arena, rank / ghost\n");
+    put(&o, "# the ladder from rank 50 up: kind (0 you, 1 arena opponent, 2 ghost), arena, rank / ghost\n");
     put_list(&o, "ladder", lad, 3 * SLOTS);
     for (int g = 0; g < SLOTS; ++g) {
         const acr_gen1_rogue_ghost *gh = &r->ghost[g];
@@ -1171,6 +1264,9 @@ int acr_gen1_rogue_read(acr_gen1_rogue *out, const char *text) {
     r.points = (uint16_t)get_num(text, head_end, "points", 0);
     r.spent = (uint16_t)get_num(text, head_end, "spent", 0);
     r.stage = (uint8_t)get_num(text, head_end, "stage", 0);
+    r.bonus_done = (uint8_t)get_num(text, head_end, "bonus_done", 0);
+    get_list(text, head_end, "boons", r.boons, ACR_GEN1_BOON_COUNT);
+    r.boon_last = -1;
     uint8_t sv[2 * ACR_GEN1_ROGUE_SAVED_MAX];
     const int ns = get_list(text, head_end, "saved", sv, 2 * ACR_GEN1_ROGUE_SAVED_MAX);
     for (int i = 0; i + 1 < ns && i / 2 < ACR_GEN1_ROGUE_SAVED_MAX; i += 2) {
@@ -1183,8 +1279,29 @@ int acr_gen1_rogue_read(acr_gen1_rogue *out, const char *text) {
         acr_gen1_rogue_extra_unpack(&r, ex, ne < 0 ? 0 : ne > ACR_GEN1_ROGUE_EXTRA_MAX ? ACR_GEN1_ROGUE_EXTRA_MAX : ne);
     }
     uint8_t lad[3 * SLOTS];
-    if (get_list(text, head_end, "ladder", lad, 3 * SLOTS) != 3 * SLOTS) return 0;
-    for (int i = 0; i < SLOTS; ++i) { r.slot[i].kind = lad[3 * i]; r.slot[i].arena = lad[3 * i + 1]; r.slot[i].rank = lad[3 * i + 2]; }
+    const int nl = get_list(text, head_end, "ladder", lad, 3 * SLOTS);
+    if (nl == 3 * ACR_GEN1_ROGUE_OLD_SLOTS) {
+        /* A 19 + 1 run (before 2026-12-15): its ladder becomes ranks 20-1
+         * and the player keeps their rank, so every count of wins moves up
+         * by the 30 new ranks below; acr_gen1_rogue_widen fills those. */
+        enum { ADD = SLOTS - ACR_GEN1_ROGUE_OLD_SLOTS };
+        if (r.wins >= ACR_GEN1_ROGUE_OLD_SLOTS || r.prize_wins > r.wins) return 0;
+        r.slot[0].kind = ACR_GEN1_ROGUE_PLAYER;
+        for (int i = 1; i < ACR_GEN1_ROGUE_OLD_SLOTS; ++i) {
+            r.slot[ADD + i].kind = lad[3 * i]; r.slot[ADD + i].arena = lad[3 * i + 1]; r.slot[ADD + i].rank = lad[3 * i + 2];
+        }
+        r.wins = (uint8_t)(r.wins + ADD);
+        r.prize_wins = (uint8_t)(r.prize_wins + ADD);
+        if (r.best) r.best = (uint8_t)(r.best + ADD);
+        if (r.best < r.wins) r.best = r.wins;
+        if (r.reroll_win) r.reroll_win = (uint8_t)(r.reroll_win + ADD);
+        r.stocked = (uint8_t)(r.stocked + ADD);
+        for (int i = 0; i < r.shop_n; ++i) if (r.shop[i].batch) r.shop[i].batch = (uint8_t)(r.shop[i].batch + ADD);
+        r.widen_pending = 1;
+    } else {
+        if (nl != 3 * SLOTS) return 0;
+        for (int i = 0; i < SLOTS; ++i) { r.slot[i].kind = lad[3 * i]; r.slot[i].arena = lad[3 * i + 1]; r.slot[i].rank = lad[3 * i + 2]; }
+    }
     if (r.wins >= SLOTS || r.prize_wins > r.wins) return 0;
     for (const char *g = first_ghost; g; ) {
         const char *next = strstr(g + 7, "[ghost]");

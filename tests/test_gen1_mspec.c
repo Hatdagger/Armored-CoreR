@@ -2395,7 +2395,7 @@ int main(void) {
          * (owner's play-test, 2026-12-10: dropped). C35 Thirty ACs (2026-12-12); C36 Uplink:
          * Murakumo and C37 Raid: Murakumo Refinery (2026-12-13: Uplink Hack team missions).
          * C38 Dune War (2026-12-14: a big battle on AC1's dunes, the battle intro). */
-        EXPECT(acr_gen1_custom_count() == 35);
+        EXPECT(acr_gen1_custom_count() == 40);   /* C39-C43 (2026-12-15): AC pairs and squads of three */
         EXPECT(acr_gen1_custom_find("C38", &c) && c.map == 136 && c.battle_intro && !c.squad_intro && c.acus == 8 &&
                c.adds == 31 && acr_gen1_pset_has(&c.allies, 59) && !acr_gen1_pset_has(&c.allies, 60) &&
                acr_gen1_pset_has(&c.wave[0], 80));
@@ -2411,6 +2411,14 @@ int main(void) {
             EXPECT(c.time_ticks == (timed ? 8 * 60 * 22 : 0));
         }
         EXPECT(!acr_gen1_custom_find("C8", &c) && !acr_gen1_custom_find("C17", &c) && !acr_gen1_custom_find("C21", &c));
+        /* 2026-12-15: every mission opens with a camera intro, asked for or picked by what it has */
+        EXPECT(acr_gen1_custom_find("C39", &c) && acr_gen1_custom_intro(&c) == ACR_GEN1_INTRO_RIVAL);   /* enemy AC units */
+        EXPECT(acr_gen1_custom_find("C38", &c) && acr_gen1_custom_intro(&c) == ACR_GEN1_INTRO_BATTLE);  /* asked for */
+        EXPECT(acr_gen1_custom_find("C12", &c) && acr_gen1_custom_intro(&c) == ACR_GEN1_INTRO_RECON);   /* even */
+        EXPECT(acr_gen1_custom_find("C9", &c) && acr_gen1_custom_intro(&c) == ACR_GEN1_INTRO_INSERT);   /* odd */
+        EXPECT(acr_gen1_custom_find("C19", &c) && acr_gen1_custom_intro(&c) == ACR_GEN1_INTRO_BATTLE);  /* allies */
+        EXPECT(acr_gen1_custom_find("C2", &c) && acr_gen1_custom_intro(&c) == 0);                       /* its squad intro */
+        EXPECT(acr_gen1_custom_find("C4", &c) && acr_gen1_custom_intro(&c) == 0);                       /* dropped in */
         /* 2026-12-09 keys: waves, allies, what you defend, pay per kill, own start, drop. */
         static const char k_waves[] =
             "id = \"C90\"\nname = \"Waves\"\nmap = 8\nwin = \"destroy all\"\nkill_pay = 1500\n"

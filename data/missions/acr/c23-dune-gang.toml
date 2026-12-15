@@ -22,10 +22,10 @@ add = [5, -2980, 0, -5595, 1049]
 add = [5, -4565, 0, -5883, 1074]
 add = [5, -4138, 0, -4922, 675]
 add = [4, -4829, 0, -5233, 744]
-add = [4, -3543, 0, -6397, 386]
+unit = ["101:1", -3543, 0, -6397, 386]
 add = [4, -2850, 0, -6285, 86]
-add = [4, 4178, 0, 858, 2337]
-add = [4, -4876, 0, -4275, 1474]
+unit = ["101:1", 4178, 0, 858, 2337]
+unit = ["101:2", -4876, 0, -4275, 1474, 5000]
 
 enemy_damage = 50
 enemy_impact = 50
@@ -33,6 +33,6 @@ win       = "destroy all"
 
 pages = [
   "A gang in stolen machines is\nraiding convoys in the dunes.\nThey're camped just north of\nyour drop.",
-  "Destroy @1the whole gang@0: three\nheavy MTs and five MTs.",
-  "Theater of operations: \n  Desert dunes\nEnemy forces:\n  Heavy MT x3\n  MT x5\nObjective: Destroy all",
+  "Destroy @1the whole gang@0: three\nheavy MTs, two MTs and three\nchicken walkers.",
+  "Theater of operations: \n  Desert dunes\nEnemy forces:\n  Heavy MT x3, MT x2\n  Chicken walker x3\nObjective: Destroy all",
 ]

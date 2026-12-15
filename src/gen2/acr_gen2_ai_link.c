@@ -99,7 +99,7 @@ static void fill(acr_gen2_ai_pilot *p, const acr_gen1_battle *b, int me, int foe
     for (int k = 0; k < 3; ++k) s->prev[k] = s->pos[k] - s->vel[k];
     s->yaw = l->ac.yaw; s->yaw_speed = l->ac.yaw_speed;
     s->pitch = pitch_of(f->ac.pitch);
-    s->ground_y = l->ground < 1.0e5f ? l->ground : s->pos[1] + 100.0f;
+    s->ground_y = l->ground_y < 1.0e5f ? l->ground_y : s->pos[1] + 100.0f;
     s->height = ACR_GEN2_GEN1_HEIGHT_M;         /* AC2's own AC height is not read yet */
     s->headroom = 100.0f;
     s->gravity = l->tuning ? l->tuning->gravity : 0.042f;

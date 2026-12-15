@@ -50,6 +50,7 @@ enum {
     M_GEN2_TEST,              /* [Gen2] GARAGE > GEN 2 TEST, Gen 2 builds only (docs/GEN2-GATE.md) */
     M_GEN2_ARENA,             /* [Gen2] GARAGE > AC2 ARENA: Armored Core 2's ladder (arena.c), Gen 2 builds only */
     M_GEN2_GARAGE,            /* [Gen2] GARAGE > GEN 2 GARAGE: AC2's assembly and shop (gen2_garage.c), Gen 2 builds only */
+    M_AR_ACR,                 /* ARENA > ACR ARENA: our own 49 ACs in seven classes (2026-12-15, docs/ACR-ARENA.md) */
     M_COUNT
 };
 static const char *const k_menu[M_COUNT] = {
@@ -68,7 +69,8 @@ static const char *const k_menu[M_COUNT] = {
     "GRAPHICS",
     "GEN 2 TEST",
     "AC2 ARENA",
-    "GEN 2 GARAGE"
+    "GEN 2 GARAGE",
+    "ACR ARENA"
 };
 /* An entry's name as shown: AUTO SAVE carries its setting. */
 static char g_pin_name[64];   /* garage_set_partner_pin: the MULTIPLAYER column's pinned row */
@@ -121,6 +123,7 @@ static const char *const k_menu_info[M_COUNT][2] = {
     [M_AR_MOA] = { "MASTER OF ARENA'S", "MAIN RANKS." },
     [M_AR_MOA_SUB] = { "MASTER OF ARENA'S", "LOWER-TIER RANKED BOUTS." },
     [M_AR_COMM] = { "PLAYERS' SHARED BUILDS, FLOWN", "BY THE AI. NEW ONES EACH UPDATE." },
+    [M_AR_ACR] = { "49 ORIGINAL ACS IN 7 CLASSES,", "EACH CLASS ON ITS OWN STAGE." },
     [M_AR_EX] = { "THE EX ARENAS:", "UNLOCKED CHALLENGERS." },
     [M_AR_AC1] = { "ARMORED CORE'S RAVEN RANKING.", "NOT PLAYABLE YET." },
     [M_MISSIONS] = { "CONTRACTS FROM RAVEN NET.", "" },
@@ -144,6 +147,7 @@ static int item_available(int id) {
     case M_AR_MOA_SUB: return arena_hub_available(1);
     case M_AR_MOA: return arena_hub_available(2);
     case M_AR_COMM: return arena_hub_available(ARENA_ROW_COMMUNITY);
+    case M_AR_ACR: return arena_hub_available(ARENA_ROW_ACR);
     case M_AR_EX: return arena_hub_available(ARENA_ROW_EX);
     case M_GEN2_ARENA: return arena_hub_available(ARENA_ROW_AC2);
     case M_AR_AC1: return ac1wb_on();   /* reference only, unless the AC1 workbench is on (ac1_workbench.h) */
@@ -164,7 +168,7 @@ static const int k_col_items[X_COLS][X_ROWS_MAX + 1] = {   /* -1 ends a column *
 #endif
     { M_SPLIT, M_LAN, -1 },   /* LAN + ONLINE merged: one NETWORK screen (2026-12-02) */
     /* owner, 2026-12-04: Community first, then the games in order, Master of Arena's three under its heading */
-    { M_AR_COMM, M_AR_AC1, M_AR_PP, M_AR_MOA_HEAD, M_AR_MOA, M_AR_MOA_SUB, M_AR_EX, M_ROGUE, -1 },
+    { M_AR_COMM, M_AR_ACR, M_AR_AC1, M_AR_PP, M_AR_MOA_HEAD, M_AR_MOA, M_AR_MOA_SUB, M_AR_EX, M_ROGUE, -1 },
 #if ACR_GEN2   /* [Gen2] GEN 2 TEST under AC TEST, Gen 2 builds only */
     { M_ASSEMBLY, M_COLOR, M_EMBLEM, M_SHOP, M_PERFORMANCE, M_TEST, M_GEN2_GARAGE, M_GEN2_TEST, M_GEN2_ARENA, -1 },
 #else
@@ -587,6 +591,7 @@ static garage_command choose(garage_ui *ui, garage_data *d, int id, int *err) {
         case M_AR_MOA_SUB: ui->arena_row = 1; return GC_ARENA;
         case M_AR_MOA: ui->arena_row = 2; return GC_ARENA;
         case M_AR_COMM: ui->arena_row = ARENA_ROW_COMMUNITY; return GC_ARENA;
+        case M_AR_ACR: ui->arena_row = ARENA_ROW_ACR; return GC_ARENA;
         case M_AR_EX: ui->arena_row = ARENA_ROW_EX; return GC_ARENA;
         case M_GEN2_ARENA: ui->arena_row = ARENA_ROW_AC2; return GC_ARENA;   /* [Gen2] */
         case M_GEN2_GARAGE: return GC_GEN2_GARAGE;   /* [Gen2] B2 */

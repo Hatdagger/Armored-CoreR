@@ -1,7 +1,8 @@
 # Graphics options
 
 SYSTEM > SETTINGS > GRAPHICS has two rows since 2026-12-08: **VISUALS** (UPGRADED, the standard, or ORIGINAL) and
-**FIGHT INTRO**. VISUALS turns every look below on or off together; they are no longer rows of their own. Looks
+**FIGHT INTRO**; a third since 2026-12-15, **PLAYERS' EMBLEMS** (SHOW, the standard, or HIDE: other players' emblems
+on their ACs online, docs/CHANGELOG.md). VISUALS turns every look below on or off together; they are no longer rows of their own. Looks
 only: none of them changes what happens in a fight, so two players with different settings stay in step online.
 Target: readable on a 4:3 CRT at 480 lines; cost noted for Android tablets, which are already held back by their
 graphics chips (docs/PERFORMANCE.md).

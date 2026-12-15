@@ -35,7 +35,7 @@ remove    = [5, 6]
 allies    = [4]
 
 # Added units (placements 50-63). From map 16 (Eliminate Intruders): its
-# MT (record 4, the same mt-7000 kind as map 6's) and an heavy MT
+# MT (record 4, the same mt-7000 kind as map 6's) and a heavy MT
 # (record 5, an enemy-AC record). On the lab deck (y -500), at its edges.
 add_from  = 16
 add = [4, 5500, -500, 0, 3072]

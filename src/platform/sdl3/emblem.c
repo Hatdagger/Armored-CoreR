@@ -6,8 +6,10 @@
 #include <string.h>
 
 #include "../../model/acr_png.h"
+#include "../../net/acr_emblem_wire.h"
 #include "../../render/acr_render.h"
 #include "../../gen1/acr_gen1_arena.h"
+#include "arena.h"
 #include "gen2_ac.h"
 
 static char g_import[1024];
@@ -243,6 +245,87 @@ static uint32_t user_load(const char *name) {
 static struct { char id[EMBLEM_ID_MAX]; uint32_t tex; } g_cache[CACHE];
 static int g_cache_n;
 
+/* ---- ACR ARENA's emblems (2026-12-15; data/arena/acr-arena.txt) ----
+ * "a:11:R" is drawn here, not read from a disc: a round badge in the second
+ * colour with a rim and an 8 x 8 pixel picture in the first, from the AC's
+ * "emblem = <shape> <R,G,B> <R,G,B>" line (colours 0..31). */
+static const struct { const char *name; const char *px[8]; } k_acr_shape[] = {
+    { "crown",     { "........", "#..##..#", "#..##..#", "##.##.##", "########", "########", ".######.", "........" } },
+    { "moth",      { "........", "##....##", "###..###", ".######.", "..####..", ".######.", "##.##.##", "#......#" } },
+    { "shield",    { "########", "#......#", "#.####.#", "#.####.#", "#.####.#", ".#.##.#.", "..#..#..", "...##..." } },
+    { "twin",      { "........", ".##..##.", "#..##..#", "#..##..#", "#..##..#", "#..##..#", ".##..##.", "........" } },
+    { "coin",      { "..####..", ".#....#.", "#..##..#", "#.#..#.#", "#.#....#", "#..##..#", ".#....#.", "..####.." } },
+    { "halo",      { "..####..", ".#....#.", ".#....#.", "..####..", "...##...", "..####..", ".######.", ".##..##." } },
+    { "cross",     { "...##...", "...##...", "########", "########", "...##...", "...##...", "...##...", "...##..." } },
+    { "quill",     { "......##", ".....###", "....###.", "...###..", "..###...", ".###....", ".#......", "#......." } },
+    { "chain",     { "........", ".###....", "#...#...", "#..###..", ".###..#.", "...#..#.", "....###.", "........" } },
+    { "column",    { "########", ".######.", "..#..#..", "..#..#..", "..#..#..", "..#..#..", ".######.", "########" } },
+    { "bell",      { "...##...", "..####..", ".######.", ".######.", ".######.", "########", "........", "...##..." } },
+    { "wave",      { "........", "..##....", ".#..#...", "#....#..", ".....#.#", "......#.", "#.#.#.#.", ".#.#.#.#" } },
+    { "gull",      { "........", "........", "##....##", "..#..#..", "...##...", "........", "........", "........" } },
+    { "anchor",    { "...##...", "..#..#..", "...##...", "...##...", "#..##..#", "##.##.##", ".######.", "...##..." } },
+    { "bird",      { "........", "....##..", "...####.", "######..", ".####...", "..##....", ".#......", "........" } },
+    { "shard",     { "...#....", "..##....", "..###...", ".####...", ".#####..", "..#####.", "...###..", "....#..." } },
+    { "wolf",      { "#......#", "##....##", "########", "#.####.#", "########", ".######.", "..####..", "...##..." } },
+    { "ballot",    { "........", "########", "#......#", "#.#..#.#", "#..##..#", "#......#", "########", "........" } },
+    { "cat",       { "#.....#.", "##...##.", "#######.", "#.#.#.#.", "#######.", ".#####..", "..#.#...", "........" } },
+    { "lamp",      { "...##...", "..####..", ".######.", "..####..", "...##...", "...##...", "...##...", "..####.." } },
+    { "neon",      { "#......#", "##.....#", "#.#....#", "#..#...#", "#...#..#", "#....#.#", "#.....##", "#......#" } },
+    { "snowflake", { "...#....", "#..#..#.", ".#.#.#..", "..###...", "#######.", "..###...", ".#.#.#..", "#..#..#." } },
+    { "pot",       { "........", ".#.#.#..", "........", "########", ".######.", ".######.", "..####..", "........" } },
+    { "peak",      { "........", "...#....", "..###...", "..#.#...", ".#...##.", ".#....##", "#.......", "########" } },
+    { "blank",     { "........", "........", "........", "........", "........", "........", "........", "........" } },
+    { "spade",     { "...##...", "..####..", ".######.", "########", "########", "...##...", "..####..", "........" } },
+    { "kestrel",   { "........", "#......#", "##....##", ".##..##.", "..####..", "...##...", "...##...", "..#..#.." } },
+    { "stripe",    { "##..##..", "#..##..#", "..##..##", ".##..##.", "##..##..", "#..##..#", "..##..##", ".##..##." } },
+    { "crane",     { "########", "#.....#.", "#....#..", "#...#...", "#.......", "#.......", "#.......", "###....." } },
+    { "level",     { "........", "........", "########", "#..##..#", "#.#..#.#", "#..##..#", "########", "........" } },
+    { "ball",      { "...#....", "...#....", "...#....", "..###...", ".#####..", ".#####..", ".#####..", "..###..." } },
+    { "feather",   { ".....##.", "....###.", "...####.", "..####..", ".####...", ".###....", "#.......", "........" } },
+    { "fist",      { "........", ".####...", "#.#.##..", "#.#.#.#.", "#######.", "#######.", ".#####..", "..###..." } },
+    { "patch",     { "#.#.#.#.", ".######.", "##....##", ".#.##.#.", ".#.##.#.", "##....##", ".######.", "#.#.#.#." } },
+    { "eye",       { "........", "..####..", ".#....#.", "#..##..#", "#..##..#", ".#....#.", "..####..", "........" } },
+};
+
+static void acr_colour(const char **s, uint8_t o[4]) {
+    for (int c = 0; c < 3; ++c) {
+        long v = SDL_strtol(*s, (char **)s, 10);
+        v = v < 0 ? 0 : v > 31 ? 31 : v;
+        o[c] = (uint8_t)(v << 3 | v >> 2);
+        if (**s == ',') ++*s;
+    }
+    o[3] = 255;
+}
+
+/* spec "shape R,G,B R,G,B" -> 64 x 64 RGBA. 0 when there is no spec. */
+static int acr_emblem_64(const char *spec, uint8_t *rgba) {
+    if (!spec || !spec[0]) return 0;
+    if (spec[0] == 'r' && spec[1] == ':') spec += 2;
+    char name[16];
+    int k = 0;
+    while (spec[k] && spec[k] != ' ' && k < 15) { name[k] = spec[k]; ++k; }
+    name[k] = 0;
+    const char *s = spec + k;
+    uint8_t fg[4], bg[4];
+    while (*s == ' ') ++s;
+    acr_colour(&s, fg);
+    while (*s == ' ') ++s;
+    acr_colour(&s, bg);
+    int shape = -1;
+    for (int i = 0; i < (int)SDL_arraysize(k_acr_shape); ++i) if (!SDL_strcmp(k_acr_shape[i].name, name)) shape = i;
+    memset(rgba, 0, 64 * 64 * 4);
+    for (int y = 0; y < 64; ++y)
+        for (int x = 0; x < 64; ++x) {
+            const float dx = (float)x - 31.5f, dy = (float)y - 31.5f, d = SDL_sqrtf(dx * dx + dy * dy);
+            uint8_t *o = rgba + 4 * (y * 64 + x);
+            if (d > 31.0f) continue;
+            memcpy(o, d > 27.5f ? fg : bg, 4);   /* the rim, then the badge */
+            const int cx = (x - 12) / 5, cy = (y - 12) / 5;
+            if (shape >= 0 && x >= 12 && y >= 12 && cx < 8 && cy < 8 && k_acr_shape[shape].px[cy][cx] == '#') memcpy(o, fg, 4);
+        }
+    return 1;
+}
+
 uint32_t emblem_texture(const char *id) {
     if (!id || !id[0]) return 0;
     for (int i = 0; i < g_cache_n; ++i)
@@ -252,6 +335,9 @@ uint32_t emblem_texture(const char *id) {
     if (id[0] == 's' && id[1] == ':') {
         const int n = SDL_atoi(id + 2);
         if (n >= 0 && n < EMBLEM_SAMPLES) tex = sample_load(n);
+    } else if (id[0] == 'a' && id[1] == ':' && SDL_sscanf(id + 2, "%d:%d", &a, &r) == 2 && a == ACR_GEN1_ARENA_ACR) {
+        static uint8_t px[64 * 64 * 4];
+        if (acr_emblem_64(arena_acr_emblem(r), px)) tex = upload_64(px);   /* ACR ARENA: drawn, not read */
     } else if (id[0] == 'a' && id[1] == ':' && SDL_sscanf(id + 2, "%d:%d", &a, &r) == 2) {
         tex = arena_load(a, r);
     } else if (id[0] == 'u' && id[1] == ':') {
@@ -276,6 +362,8 @@ int emblem_pixels(const char *id, uint8_t *rgba) {
         const int s = n % 16;
         return read_tim_block(path, (s % 4) * 64, (s / 4) * 64, s, rgba) ? 64 * 64 : 0;
     }
+    if (id[0] == 'a' && id[1] == ':' && SDL_sscanf(id + 2, "%d:%d", &a, &r) == 2 && a == ACR_GEN1_ARENA_ACR)
+        return acr_emblem_64(arena_acr_emblem(r), rgba) ? 64 * 64 : 0;   /* ACR ARENA */
     if (id[0] == 'a' && id[1] == ':' && SDL_sscanf(id + 2, "%d:%d", &a, &r) == 2 && a == ACR_GEN1_ARENA_AC2)
         return ac2_emblem_64(r, rgba) ? 64 * 64 : 0;   /* [Gen2] */
     if (id[0] == 'a' && id[1] == ':' && SDL_sscanf(id + 2, "%d:%d", &a, &r) == 2)
@@ -293,6 +381,43 @@ uint32_t emblem_arena(int arena, int disc_rank) {
     char id[EMBLEM_ID_MAX];
     SDL_snprintf(id, sizeof id, "a:%d:%d", arena, disc_rank);
     return emblem_texture(id);
+}
+
+/* ---- over the network ---- */
+
+int emblem_wire_of(const char *id, uint8_t *out, int cap) {
+    static uint8_t px[EMBLEM_SIZE * EMBLEM_SIZE * 4];
+    const int n = emblem_pixels(id, px);
+    if (n == 64 * 64) return acr_emblem_wire_pack(px, 64, 0, out, cap);                       /* the disc's: as they are */
+    if (n == EMBLEM_SIZE * EMBLEM_SIZE) return acr_emblem_wire_pack(px, EMBLEM_SIZE, 1, out, cap);   /* the player's own */
+    return 0;
+}
+
+#define WIRE_CACHE 32
+static struct { uint32_t check; int len; uint32_t tex; } g_wire[WIRE_CACHE];
+static int g_wire_n, g_wire_next;
+
+uint32_t emblem_wire_texture(const uint8_t *data, int len) {
+    if (!data || len <= 0) return 0;
+    const uint32_t check = acr_emblem_wire_check(data, len);
+    for (int i = 0; i < g_wire_n; ++i)
+        if (g_wire[i].check == check && g_wire[i].len == len) return g_wire[i].tex;
+    static uint8_t px[ACR_EMBLEM_WIRE_SIDE * ACR_EMBLEM_WIRE_SIDE * 4], big[EMBLEM_SIZE * EMBLEM_SIZE * 4];
+    int smooth = 0;
+    const int side = acr_emblem_wire_unpack(data, len, px, &smooth);
+    uint32_t tex = 0;
+    if (side == 64) tex = upload_64(px);
+    else if (side == 128 && smooth) {   /* each pixel doubled, drawn smooth: 256 x 256 as every emblem texture is */
+        for (int y = 0; y < EMBLEM_SIZE; ++y)
+            for (int x = 0; x < EMBLEM_SIZE; ++x) memcpy(big + 4 * (y * EMBLEM_SIZE + x), px + 4 * ((y / 2) * 128 + x / 2), 4);
+        tex = acr_render_texture(big, EMBLEM_SIZE, EMBLEM_SIZE, 0);
+    } else if (side == 128) { emblem_scale2x(px, 128, 128, big); tex = acr_render_texture(big, EMBLEM_SIZE, EMBLEM_SIZE, 1); }
+    if (!tex) return 0;   /* not cached: bad bytes stay bad, and cost only the check */
+    const int slot = g_wire_n < WIRE_CACHE ? g_wire_n++ : g_wire_next++ % WIRE_CACHE;   /* full: the oldest goes (textures stay; rare) */
+    g_wire[slot].check = check;
+    g_wire[slot].len = len;
+    g_wire[slot].tex = tex;
+    return tex;
 }
 
 /* ---- PNG out (stored deflate) ---- */

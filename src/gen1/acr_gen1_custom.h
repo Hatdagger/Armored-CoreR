@@ -127,7 +127,7 @@ typedef struct acr_gen1_custom {
     int32_t  key[ACR_GEN1_CUSTOM_KEYS][3];   /* game axes, as start_at */
     int16_t  lock[ACR_GEN1_CUSTOM_LOCKS];    /* door game areas locked at the start */
     uint8_t  drop_intro;
-    uint8_t  battle_intro;                   /* `intro = "battle"`: the two forces, then you boost in behind your line (mission_intro.h) */
+    uint8_t  battle_intro;                   /* `intro = "battle"` / "recon" / "insert" / "rival" / "none": ACR_GEN1_INTRO_* (mission_intro.h); 0 = not given */
     /* `start_at = [x, y, z, facing]`: your start (as ACR_PLAYER_AT takes it:
      * game x, y down, z), in place of the layout's. */
     uint8_t  start_on;
@@ -225,6 +225,12 @@ int acr_gen1_custom_parse(const char *text, size_t len, acr_gen1_custom *out, ch
  * moa-mNN). 0 with a reason in `err` on failure. */
 int acr_gen1_custom_spec(const acr_gen1_custom *c, const char *base, size_t base_len, acr_gen1_mspec *out,
                          char *err, size_t err_size);
+
+/* The camera intro it opens with (ACR_GEN1_INTRO_*, 0 none): the file's
+ * `intro`, else one picked from what it has (2026-12-14): a look at the
+ * enemy AC (enemy `ac_unit` lines), the two forces (allies), else recon and
+ * insertion by turns (odd ids insert). Drop and squad missions keep theirs. */
+int acr_gen1_custom_intro(const acr_gen1_custom *c);
 
 /* Its row on the MISSIONS screen (the ARMORED CORE [R] folder). */
 void acr_gen1_custom_info(const acr_gen1_custom *c, acr_gen1_mission_info *out);

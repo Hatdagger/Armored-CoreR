@@ -110,8 +110,15 @@ int acr_gen1_custom_parse(const char *text, size_t len, acr_gen1_custom *c, char
                     read_string(p, le, w, sizeof w);
                     if (!strcmp(w, "drop")) c->drop_intro = 1;
                     else if (!strcmp(w, "squad")) c->squad_intro = 1;
-                    else if (!strcmp(w, "battle")) c->battle_intro = 1;
-                    else { say_err(err, err_size, "intro must be \"squad\", \"drop\" or \"battle\"", w); return 0; }
+                    else if (!strcmp(w, "battle")) c->battle_intro = ACR_GEN1_INTRO_BATTLE;
+                    else if (!strcmp(w, "recon")) c->battle_intro = ACR_GEN1_INTRO_RECON;
+                    else if (!strcmp(w, "insert")) c->battle_intro = ACR_GEN1_INTRO_INSERT;
+                    else if (!strcmp(w, "rival")) c->battle_intro = ACR_GEN1_INTRO_RIVAL;
+                    else if (!strcmp(w, "none")) c->battle_intro = ACR_GEN1_INTRO_NONE;
+                    else {
+                        say_err(err, err_size, "intro must be \"squad\", \"drop\", \"battle\", \"recon\", \"insert\", \"rival\" or \"none\"", w);
+                        return 0;
+                    }
                 }
                 else if (!strcmp(key, "fog")) {   /* fog = [start, end], world units from the eye */
                     char *q;
@@ -746,6 +753,24 @@ int acr_gen1_custom_spec(const acr_gen1_custom *c, const char *base, size_t base
     return 1;
 }
 
+int acr_gen1_custom_intro(const acr_gen1_custom *c) {
+    if (c->battle_intro == ACR_GEN1_INTRO_NONE) return 0;
+    if (c->battle_intro) return c->battle_intro;
+    /* None asked for (owner, 2026-12-14: "missions need intros and
+     * transitions too. it's just so boring and repetitive to get same thing
+     * every time"): one picked from what the mission has. The drop and the
+     * squad intro keep theirs. */
+    if (c->drop_intro || c->squad_intro || c->squad) return 0;
+    int enemy_acu = 0;
+    for (int k = 0; k < c->adds; ++k)
+        if (c->add[k].src == ACR_GEN1_CUSTOM_ADD_ACU && !acr_gen1_pset_has(&c->allies, 50 + k)) enemy_acu = 1;
+    if (enemy_acu) return ACR_GEN1_INTRO_RIVAL;              /* a look at the enemy AC first */
+    if (acr_gen1_pset_any(c->allies)) return ACR_GEN1_INTRO_BATTLE;
+    /* the rest take turns by their number, so two in a row don't open alike */
+    const long n = strtol(c->id[0] == 'C' ? c->id + 1 : c->id, NULL, 10);
+    return n % 2 ? ACR_GEN1_INTRO_INSERT : ACR_GEN1_INTRO_RECON;
+}
+
 void acr_gen1_custom_info(const acr_gen1_custom *c, acr_gen1_mission_info *m) {
     memset(m, 0, sizeof *m);
     snprintf(m->id, sizeof m->id, "%s", c->id);
@@ -762,7 +787,7 @@ void acr_gen1_custom_info(const acr_gen1_custom *c, acr_gen1_mission_info *m) {
     m->dust = c->dust;
     m->music = c->music;
     m->drop_intro = c->drop_intro;
-    m->battle_intro = c->battle_intro;
+    m->battle_intro = acr_gen1_custom_intro(c);
     m->needs = c->needs;
     memcpy(m->need, c->need, sizeof m->need);
     m->step = c->step;

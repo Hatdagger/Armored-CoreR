@@ -1,14 +1,15 @@
 /* Rogue Arena: a roguelike arena run, brought over from the AC1Recomp fork
  * (games/master-of-arena/moa_arena_run.c and moa_arena_run_boot.c, release
- * 0.8.4.4.2) at its rules, with a shorter ladder: 19 opponents + the player
- * (AC1Recomp: 49 + 1). No OS calls: the platform loads the opponents and
+ * 0.8.4.4.2) at its rules and ladder size: 49 opponents + the player
+ * (owner 2026-12-15: back to AC1Recomp's 49 + 1 after a spell at 19 + 1;
+ * co-op keeps 19 pairs). No OS calls: the platform loads the opponents and
  * part info from the import and reads / writes the run file.
  *
  * How a run goes (as in AC1Recomp):
- *  - One seed makes the run: the ladder (19 of the game's own arena
+ *  - One seed makes the run: the ladder (49 of the game's own arena
  *    opponents, picked on a difficulty curve, KARASAWA users kept to the
- *    top 10, Human PLUS users to the top 8) and a random legal starting AC
- *    that has a real gun. The player starts at the bottom (rank 20) with 0 P.
+ *    top 25, Human PLUS users to the top 20) and a random legal starting AC
+ *    that has a real gun. The player starts at the bottom (rank 50) with 0 P.
  *  - Each win: +1 P (+ the +1 P PER WIN upgrades), then a prize screen: a
  *    cheap (1-2 P), mid (3-4 P) and expensive (5-7 P) part offer, or a
  *    special (HUMAN PLUS 13 P, ALL OPTIONS 15 P, +1 P PER WIN 6 P, ARMS SET
@@ -26,9 +27,12 @@
 #include <stdint.h>
 
 #include "acr_gen1_ai.h"
+#include "acr_gen1_boon.h"
 #include "acr_gen1_garage.h"
 
-#define ACR_GEN1_ROGUE_SLOTS     20    /* rank 20 (the player's start) .. rank 1 */
+#define ACR_GEN1_ROGUE_SLOTS     50    /* solo: rank 50 (the player's start) .. rank 1 */
+#define ACR_GEN1_ROGUE_OLD_SLOTS 20    /* solo run files from before 2026-12-15 (19 + 1) */
+#define ACR_GEN1_COOP_RUNGS      20    /* co-op: rank 20 (the players) .. rank 1, 19 pairs */
 #define ACR_GEN1_ROGUE_ROSTER    256   /* arena opponents read from the import: Master of Arena's
                                          * 158 + Project Phantasma's 49 (192 cut Phantasma's
                                          * off when its folder was listed last, as on Android) */
@@ -100,12 +104,12 @@ typedef struct acr_gen1_rogue_ware {
 
 typedef struct acr_gen1_rogue {
     uint64_t seed;
-    acr_gen1_rogue_pick slot[ACR_GEN1_ROGUE_SLOTS];     /* slot i = rank 20 - i; slot 0 the player */
+    acr_gen1_rogue_pick slot[ACR_GEN1_ROGUE_SLOTS];     /* slot i = rank 50 - i; slot 0 the player */
     acr_gen1_rogue_ghost ghost[ACR_GEN1_ROGUE_SLOTS];
     uint8_t  ghosts;
     /* This attempt (Retry resets it). */
     uint8_t  attempt;          /* 0 = the first */
-    uint8_t  wins;             /* opponents beaten: rank = 20 - wins */
+    uint8_t  wins;             /* opponents beaten: rank = 50 - wins */
     uint8_t  best;             /* most wins of any attempt */
     uint8_t  over;             /* 1 = lost: Retry or New Arena */
     uint8_t  cleared;          /* 1 = rank 1 beaten */
@@ -126,6 +130,17 @@ typedef struct acr_gen1_rogue {
     uint8_t  stocked;          /* wins whose prizes are in the shop */
     uint8_t  shop_n;
     acr_gen1_rogue_ware shop[ACR_GEN1_ROGUE_SHOP_MAX];
+    /* A run file from the 19 + 1 ladder: its 19 opponents are the top 19
+     * now and the player keeps their rank; ranks 50-21 are drawn by
+     * acr_gen1_rogue_widen (it needs the roster). Not saved. */
+    uint8_t  widen_pending;
+    /* Bonus rounds (2026-12-15, acr_gen1_boon.h): bit k = the k-th bonus
+     * round (after ranks 40, 30, 20, 10) was fought or skipped; the
+     * upgrades won, by kind (they stack); the latest one won (-1 none),
+     * for the screen that names it. A Retry starts them over. */
+    uint8_t  bonus_done;
+    uint8_t  boons[ACR_GEN1_BOON_COUNT];
+    int8_t   boon_last;
 } acr_gen1_rogue;
 
 /* The roster the ladder is drawn from. */
@@ -148,17 +163,23 @@ uint32_t acr_gen1_rogue_price(uint32_t credits);
 /* The difficulty score (0-100) of an arena's opponent. */
 int acr_gen1_rogue_score(const acr_gen1_rogue_foe *f);
 
-/* Fill the ladder: slot 0 the player, then 19 opponents, easiest first.
- * Returns the slots filled (20 unless the roster is too small). */
+/* Fill the ladder: slot 0 the player, then 49 opponents, easiest first.
+ * Returns the slots filled (50 unless the roster is too small). */
 int acr_gen1_rogue_lineup(const acr_gen1_rogue_world *w, uint64_t seed,
                           acr_gen1_rogue_pick out[ACR_GEN1_ROGUE_SLOTS]);
-/* Co-op (acr_gen1_coop.h): the same curve with two opponents a rung, 38
- * drawn and paired easiest first; every rule that counts rungs (KARASAWA in
- * the top 10, Human PLUS in the top 8, the tight top 8) counts pairs. Slot
- * 0 is the players. Returns the rungs filled (20 unless the roster is too
- * small). */
-int acr_gen1_rogue_lineup_pairs(const acr_gen1_rogue_world *w, uint64_t seed,
-                                acr_gen1_rogue_pick out[ACR_GEN1_ROGUE_SLOTS][2]);
+/* Co-op (acr_gen1_coop.h): the same curve with `per` opponents a rung
+ * (2-4, one for each player), 19 * per drawn and grouped easiest first;
+ * every rule that counts rungs (KARASAWA in the top 10, Human PLUS in the
+ * top 8, the tight top 8) counts groups. Slot 0 is the players. `out` is
+ * ACR_GEN1_COOP_RUNGS rows of 4 (out[i * 4 + k]). Returns the rungs filled
+ * (20 unless the roster is too small). */
+int acr_gen1_rogue_lineup_pairs(const acr_gen1_rogue_world *w, uint64_t seed, int per,
+                                acr_gen1_rogue_pick *out);
+
+/* A run read from a 19 + 1 file (widen_pending): fills ranks 50-21 with
+ * opponents from the run's seed that aren't on its ladder yet, easiest
+ * first. 1 = done (or nothing to do). */
+int acr_gen1_rogue_widen(acr_gen1_rogue *r, const acr_gen1_rogue_world *w);
 
 /* A random starting AC that passes the game's checks and carries a real
  * gun (a hand weapon or weapon arms with attack). 1 = ok. */
@@ -187,7 +208,32 @@ int acr_gen1_rogue_rung(const acr_gen1_rogue *r, const acr_gen1_rogue_world *w, 
 void acr_gen1_rogue_won(acr_gen1_rogue *r);
 void acr_gen1_rogue_lost(acr_gen1_rogue *r);
 
-/* Belt (hub background) of a rank: 0 white (rank 20) .. 10 black-gold (rank 1). */
+/* ---- bonus rounds (owner, 2026-12-15) ----
+ * One after the win that reaches each of 4 ranks: a ladder of `slots`
+ * rungs has them every slots / 5 ranks below the top (solo 50: ranks 40,
+ * 30, 20, 10; co-op 20: 16, 12, 8, 4). The player against 2 opponents
+ * (co-op: the two against 3). Losing costs nothing; a win gives an upgrade
+ * (acr_gen1_boon.h), the milder tier from the first two. */
+#define ACR_GEN1_ROGUE_BONUS_ROUNDS 4
+/* The bonus round (0-3) that `wins` reaches on a ladder of `slots`, -1 none. */
+int acr_gen1_rogue_bonus_at(int slots, int wins);
+/* Its tier: 0 mild, 1 strong. */
+static inline int acr_gen1_rogue_bonus_tier(int k) { return k >= 2; }
+/* The solo run's bonus round waiting now (after the win), -1 none. */
+int acr_gen1_rogue_bonus_due(const acr_gen1_rogue *r);
+/* Its opponents: `n` arena opponents that aren't on the ladder, as hard as
+ * the next few rungs, from the run's seed (the same on a Retry of the same
+ * attempt). `ladder` / `rungs` / `per`: the ladder's picks (co-op: pairs).
+ * Returns how many were found. */
+int acr_gen1_rogue_bonus_foes(const acr_gen1_rogue_world *w, uint64_t seed, int k, int attempt,
+                              const acr_gen1_rogue_pick *ladder, int rungs, int per, int at_rung,
+                              int n, acr_gen1_rogue_pick *out);
+/* The round is over: marks it done; a win draws and adds the upgrade (from
+ * the build's traits, acr_gen1_boon_traits) and returns it (-1: lost, or
+ * nothing fitted). */
+int acr_gen1_rogue_bonus_over(acr_gen1_rogue *r, int k, int won, unsigned traits);
+
+/* Belt (hub background) of a rank: 0 white (rank 50) .. 10 black-gold (rank 1). */
 int acr_gen1_rogue_belt(int wins);
 const char *acr_gen1_rogue_belt_name(int belt);
 

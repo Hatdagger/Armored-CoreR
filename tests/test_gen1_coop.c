@@ -5,13 +5,14 @@
 #include <string.h>
 
 #include "acr_gen1_coop.h"
+#include "acr_gen1_boon.h"
 
 static int failures;
 #define EXPECT(c) do { if (!(c)) { printf("FAIL %s:%d %s\n", __FILE__, __LINE__, #c); ++failures; } } while (0)
 
 #include "gen1_rogue_fixture.h"
 
-#define SLOTS ACR_GEN1_ROGUE_SLOTS
+#define SLOTS ACR_GEN1_COOP_RUNGS
 
 static const char *k_pilot[2] = { "RAVEN", "HAWK" }, *k_ac[2] = { "FIRST", "SECOND" };
 
@@ -20,8 +21,8 @@ static acr_gen1_coop g_c;   /* large: off the stack */
 static void test_pairs(void) {
     const acr_gen1_rogue_world w = world();
     for (uint64_t seed = 1; seed < 200; ++seed) {
-        acr_gen1_rogue_pick l[SLOTS][2];
-        EXPECT(acr_gen1_rogue_lineup_pairs(&w, seed, l) == SLOTS);
+        acr_gen1_rogue_pick l[SLOTS][4];
+        EXPECT(acr_gen1_rogue_lineup_pairs(&w, seed, 2, &l[0][0]) == SLOTS);
         EXPECT(l[0][0].kind == ACR_GEN1_ROGUE_PLAYER && l[0][1].kind == ACR_GEN1_ROGUE_PLAYER);
         for (int i = 1; i < SLOTS; ++i)
             for (int k = 0; k < 2; ++k) {
@@ -39,9 +40,9 @@ static void test_pairs(void) {
                             EXPECT(!(l[j][m].arena == l[i][k].arena && l[j][m].rank == l[i][k].rank));
             }
     }
-    acr_gen1_rogue_pick a[SLOTS][2], b[SLOTS][2];
-    acr_gen1_rogue_lineup_pairs(&w, 42, a);
-    acr_gen1_rogue_lineup_pairs(&w, 42, b);
+    acr_gen1_rogue_pick a[SLOTS][4], b[SLOTS][4];
+    acr_gen1_rogue_lineup_pairs(&w, 42, 2, &a[0][0]);
+    acr_gen1_rogue_lineup_pairs(&w, 42, 2, &b[0][0]);
     EXPECT(!memcmp(a, b, sizeof a));
     /* The pairs run easiest to hardest on the curve: the bottom pair's
      * average score is below the top pair's. */
@@ -55,7 +56,7 @@ static void test_pairs(void) {
 static void test_new(void) {
     const acr_gen1_rogue_world w = world();
     for (uint64_t seed = 1; seed < 60; ++seed) {
-        EXPECT(acr_gen1_coop_new(&g_c, &w, seed, k_pilot, k_ac));
+        EXPECT(acr_gen1_coop_new(&g_c, &w, seed, 2, k_pilot, k_ac));
         EXPECT(g_c.wins == 0 && g_c.stash_n == 0 && acr_gen1_coop_ready(&g_c));
         for (int p = 0; p < 2; ++p) {
             const acr_gen1_rogue *r = &g_c.player[p];
@@ -69,7 +70,7 @@ static void test_new(void) {
         EXPECT(acr_gen1_coop_rung(&g_c, &w, 1, 0, &f) && acr_gen1_coop_rung(&g_c, &w, 1, 1, &f));
     }
     /* Each player has their own build and their own prize screens. */
-    EXPECT(acr_gen1_coop_new(&g_c, &w, 77, k_pilot, k_ac));
+    EXPECT(acr_gen1_coop_new(&g_c, &w, 77, 2, k_pilot, k_ac));
     EXPECT(g_c.player[0].seed != g_c.player[1].seed);
 }
 
@@ -77,7 +78,7 @@ static void test_new(void) {
 static void earn(const acr_gen1_rogue_world *w, int want) {
     (void)w;
     while (g_c.player[0].hangar.credits < want || g_c.player[1].hangar.credits < want) {
-        acr_gen1_coop_won(&g_c, 0, 0);
+        acr_gen1_coop_won(&g_c, 0u);
         for (int p = 0; p < 2; ++p) if (acr_gen1_coop_prize_due(&g_c, p)) acr_gen1_rogue_pass(&g_c.player[p]);
     }
 }
@@ -97,9 +98,9 @@ static int save_one(const acr_gen1_rogue_world *w, int p) {
 
 static void test_win_and_rejoin(void) {
     const acr_gen1_rogue_world w = world();
-    EXPECT(acr_gen1_coop_new(&g_c, &w, 1234, k_pilot, k_ac));
+    EXPECT(acr_gen1_coop_new(&g_c, &w, 1234, 2, k_pilot, k_ac));
     /* A win with player 2 destroyed: both score, player 2 chooses first. */
-    acr_gen1_coop_won(&g_c, 0, 1);
+    acr_gen1_coop_won(&g_c, 2u);
     EXPECT(g_c.wins == 1 && g_c.player[0].hangar.credits == 1 && g_c.player[1].hangar.credits == 1);
     EXPECT(!g_c.rejoin[0] && g_c.rejoin[1]);
     EXPECT(acr_gen1_coop_prize_due(&g_c, 0) && !acr_gen1_coop_prize_due(&g_c, 1));
@@ -124,7 +125,7 @@ static void test_win_and_rejoin(void) {
     /* Both save parts into the stash, then player 1 is destroyed and keeps
      * the old AC: their parts and P go, player 2's stay. */
     earn(&w, 8);
-    acr_gen1_coop_won(&g_c, 0, 0);
+    acr_gen1_coop_won(&g_c, 0u);
     EXPECT(save_one(&w, 0));
     EXPECT(save_one(&w, 1));
     EXPECT(g_c.stash_n == 2 && g_c.stash[0].owner == 0 && g_c.stash[1].owner == 1);
@@ -133,7 +134,7 @@ static void test_win_and_rejoin(void) {
     const uint8_t mine_owned = g_c.player[0].hangar.owned[mine.cat][mine.index];
     const uint8_t fitted0[ACR_GEN1_SLOT_COUNT];
     memcpy((void *)fitted0, g_c.player[0].hangar.fitted, sizeof fitted0);
-    acr_gen1_coop_won(&g_c, 1, 0);
+    acr_gen1_coop_won(&g_c, 1u);
     int parts = -1;
     int32_t pts = -1;
     acr_gen1_coop_keep_cost(&g_c, 0, &parts, &pts);
@@ -153,9 +154,9 @@ static void test_stash_lock(void) {
     const acr_gen1_rogue_world w = world();
     int tried = 0;
     for (uint64_t seed = 300; seed < 340 && tried < 5; ++seed) {
-        EXPECT(acr_gen1_coop_new(&g_c, &w, seed, k_pilot, k_ac));
+        EXPECT(acr_gen1_coop_new(&g_c, &w, seed, 2, k_pilot, k_ac));
         earn(&w, 8);
-        acr_gen1_coop_won(&g_c, 0, 0);
+        acr_gen1_coop_won(&g_c, 0u);
         if (!save_one(&w, 0)) continue;
         acr_gen1_rogue_pass(&g_c.player[1]);
         /* Player 1 highlights it: player 2 can't highlight or take it. */
@@ -183,11 +184,11 @@ static void test_stash_lock(void) {
 
 static void test_retry_ghosts(void) {
     const acr_gen1_rogue_world w = world();
-    EXPECT(acr_gen1_coop_new(&g_c, &w, 99, k_pilot, k_ac));
-    acr_gen1_rogue_pick ladder[SLOTS][2];
+    EXPECT(acr_gen1_coop_new(&g_c, &w, 99, 2, k_pilot, k_ac));
+    acr_gen1_rogue_pick ladder[SLOTS][ACR_GEN1_COOP_PLAYERS];
     memcpy(ladder, g_c.pair, sizeof ladder);
     for (int k = 0; k < 5; ++k) {
-        acr_gen1_coop_won(&g_c, 0, 0);
+        acr_gen1_coop_won(&g_c, 0u);
         for (int p = 0; p < 2; ++p) acr_gen1_rogue_pass(&g_c.player[p]);
     }
     uint8_t lost_build[2][ACR_GEN1_SLOT_COUNT];
@@ -225,9 +226,9 @@ static void test_retry_ghosts(void) {
 
 static void test_save_mid_run(void) {
     const acr_gen1_rogue_world w = world();
-    EXPECT(acr_gen1_coop_new(&g_c, &w, 4242, k_pilot, k_ac));
+    EXPECT(acr_gen1_coop_new(&g_c, &w, 4242, 2, k_pilot, k_ac));
     earn(&w, 8);
-    acr_gen1_coop_won(&g_c, 1, 0);                           /* player 1's rejoin due, player 2's prize */
+    acr_gen1_coop_won(&g_c, 1u);                           /* player 1's rejoin due, player 2's prize */
     EXPECT(save_one(&w, 1));
     g_c.stage = 39;
     static char text[32768];
@@ -252,10 +253,10 @@ static void test_save_mid_run(void) {
 
 static void test_duel(void) {
     const acr_gen1_rogue_world w = world();
-    EXPECT(acr_gen1_coop_new(&g_c, &w, 5, k_pilot, k_ac));
+    EXPECT(acr_gen1_coop_new(&g_c, &w, 5, 2, k_pilot, k_ac));
     for (int k = 0; k < SLOTS - 1; ++k) {
         EXPECT(acr_gen1_coop_next_pair(&g_c) != NULL);
-        acr_gen1_coop_won(&g_c, 0, 0);
+        acr_gen1_coop_won(&g_c, 0u);
         for (int p = 0; p < 2; ++p) if (acr_gen1_coop_prize_due(&g_c, p)) acr_gen1_rogue_pass(&g_c.player[p]);
     }
     /* Rank 1's pair beaten: no prize at the top, the duel is next. */
@@ -281,7 +282,7 @@ static void test_online(void) {
     const acr_gen1_rogue_world w = world();
     static acr_gen1_coop guest;
     static char text[96 * 1024];
-    EXPECT(acr_gen1_coop_new(&g_c, &w, 9090, k_pilot, k_ac));
+    EXPECT(acr_gen1_coop_new(&g_c, &w, 9090, 2, k_pilot, k_ac));
     size_t n = acr_gen1_coop_state_write(&g_c, text, sizeof text);
     EXPECT(n > 0 && n < sizeof text);
     memset(&guest, 0, sizeof guest);
@@ -292,7 +293,7 @@ static void test_online(void) {
 
     /* A win with player 2 destroyed. The host applies the guest's NEW RANDOM AC. */
     earn(&w, 8);
-    acr_gen1_coop_won(&g_c, 0, 1);
+    acr_gen1_coop_won(&g_c, 2u);
     EXPECT(acr_gen1_coop_rejoin(&g_c, &w, 1, 0));
     acr_gen1_coop_state_write(&g_c, text, sizeof text);
     EXPECT(acr_gen1_coop_state_read(&guest, text) && same_state(&g_c, &guest));
@@ -341,11 +342,11 @@ static void test_online(void) {
 /* 2026-12-02: shared starts, 3-way rejoin, shared storage. */
 static void test_storage(void) {
     const acr_gen1_rogue_world w = world();
-    EXPECT(acr_gen1_coop_new(&g_c, &w, 999, k_pilot, k_ac));
+    EXPECT(acr_gen1_coop_new(&g_c, &w, 999, 2, k_pilot, k_ac));
     EXPECT(g_c.player[0].start_seed == g_c.player[1].start_seed);      /* the same 3 for both */
     EXPECT(acr_gen1_coop_pick_start(&g_c, &w, 0, 1) && acr_gen1_coop_pick_start(&g_c, &w, 1, 1));
     EXPECT(!memcmp(g_c.player[0].hangar.fitted, g_c.player[1].hangar.fitted, ACR_GEN1_SLOT_COUNT));
-    for (int k = 0; k < 6; ++k) acr_gen1_coop_won(&g_c, 0, 0);
+    for (int k = 0; k < 6; ++k) acr_gen1_coop_won(&g_c, 0u);
     acr_gen1_rogue_restock(&g_c.player[0], &w);
     int bought = 0;
     for (int i = 0; i < g_c.player[0].shop_n && !bought; ++i)
@@ -383,13 +384,131 @@ static void test_storage(void) {
         break;
     }
     /* Rejoin: two different new ACs; KEEP costs P only. */
-    acr_gen1_coop_won(&g_c, 0, 1);
+    acr_gen1_coop_won(&g_c, 2u);
     uint8_t ch[2][ACR_GEN1_SLOT_COUNT];
     acr_gen1_coop_rejoin_choices(&g_c, &w, 1, ch);
     EXPECT(memcmp(ch[0], ch[1], ACR_GEN1_SLOT_COUNT) != 0);
     EXPECT(acr_gen1_coop_rejoin(&g_c, &w, 1, ACR_GEN1_COOP_NEW_B));
     EXPECT(!memcmp(g_c.player[1].hangar.fitted, ch[1], ACR_GEN1_SLOT_COUNT));
     EXPECT(acr_gen1_rogue_check(&g_c.player[1], &g_cat) == 0);
+}
+
+/* 2026-12-15: up to four players, one opponent each a rung. */
+static void test_four(void) {
+    /* 76 opponents a ladder: more than the made-up roster's 80 leave after
+     * Nine-Ball and the bonus picks, so add ranks 10-19 for a while. */
+    const int keep_foes = g_foes;
+    uint64_t s = 11;
+    for (int a = 0; a < 9 && g_foes < 160; ++a)
+        for (int r = 10; r < 19 && g_foes < 160; ++r) {
+            acr_gen1_rogue_foe *f = &g_foe[g_foes++];
+            *f = g_foe[a < keep_foes ? a : 0];
+            f->arena = (uint8_t)a; f->rank = (uint8_t)r;
+            f->karasawa = acr_gen1_rogue_below(&s, 8) == 0;
+            f->ai.rebel = 0;
+            snprintf(f->pilot, sizeof f->pilot, "P%d-%d", a, r);
+        }
+    const acr_gen1_rogue_world w = world();
+    static const char *const pilot[4] = { "RAVEN", "HAWK", "KITE", "OWL" }, *const ac[4] = { "A1", "A2", "A3", "A4" };
+    EXPECT(!acr_gen1_coop_new(&g_c, &w, 3, 5, pilot, ac));
+    EXPECT(!acr_gen1_coop_new(&g_c, &w, 3, 1, pilot, ac));
+    for (int np = 3; np <= 4; ++np) {
+        EXPECT(acr_gen1_coop_new(&g_c, &w, 3, np, pilot, ac));
+        EXPECT(g_c.players == np);
+        for (int i = 1; i < SLOTS; ++i)
+            for (int k = 0; k < ACR_GEN1_COOP_PLAYERS; ++k) {
+                EXPECT((k < np) == (g_c.pair[i][k].kind == ACR_GEN1_ROGUE_FOE));
+                for (int j = 1; j <= i && k < np; ++j)       /* 19 * np different opponents */
+                    for (int m = 0; m < np; ++m)
+                        if (j < i || m < k)
+                            EXPECT(!(g_c.pair[j][m].arena == g_c.pair[i][k].arena && g_c.pair[j][m].rank == g_c.pair[i][k].rank));
+            }
+        for (int p = 0; p < ACR_GEN1_COOP_PLAYERS; ++p) {
+            EXPECT((p < np) == (g_c.player[p].start_pending != 0));
+            if (p < np) EXPECT(!strcmp(g_c.player[p].hangar.pilot_name, pilot[p]));
+        }
+    }
+    /* Player 3 down in a won fight: only their rejoin is due. */
+    for (int p = 0; p < 4; ++p) EXPECT(acr_gen1_coop_pick_start(&g_c, &w, p, p % 3));
+    acr_gen1_coop_won(&g_c, 4u);
+    EXPECT(g_c.wins == 1 && !g_c.rejoin[0] && !g_c.rejoin[1] && g_c.rejoin[2] && !g_c.rejoin[3]);
+    EXPECT(acr_gen1_coop_rejoin(&g_c, &w, 2, ACR_GEN1_COOP_KEEP) && !g_c.rejoin[2]);
+    for (int p = 0; p < 4; ++p) if (acr_gen1_coop_prize_due(&g_c, p)) acr_gen1_rogue_pass(&g_c.player[p]);
+    EXPECT(acr_gen1_coop_ready(&g_c));
+    /* The stash lock holds against every other player. */
+    g_c.player[3].hangar.credits += 200000;
+    acr_gen1_rogue_restock(&g_c.player[3], &w);
+    int bought = 0;
+    for (int i = 0; i < g_c.player[3].shop_n && !bought; ++i)
+        if (g_c.player[3].shop[i].kind == ACR_GEN1_OFFER_PART && g_c.player[3].shop[i].cost <= g_c.player[3].hangar.credits)
+            bought = acr_gen1_coop_buy(&g_c, &w, 3, i);
+    EXPECT(bought);
+    if (bought) {
+        EXPECT(g_c.stash[g_c.stash_n - 1].owner == 3);
+        EXPECT(acr_gen1_coop_hold(&g_c, 3, g_c.stash_n - 1));
+        for (int p = 0; p < 3; ++p) EXPECT(!acr_gen1_coop_hold(&g_c, p, g_c.stash_n - 1) && !acr_gen1_coop_sell(&g_c, &w, p, g_c.stash_n - 1));
+        acr_gen1_coop_hold(&g_c, 3, -1);
+    }
+    /* Bonus round: five opponents off the ladder. */
+    acr_gen1_rogue_pick foes[ACR_GEN1_COOP_PLAYERS + 1];
+    EXPECT(acr_gen1_coop_bonus_foes(&g_c, &w, 0, foes));
+    for (int j = 0; j < 5; ++j) {
+        EXPECT(foes[j].kind == ACR_GEN1_ROGUE_FOE && acr_gen1_rogue_find(&w, foes[j].arena, foes[j].rank));
+        for (int i = 1; i < SLOTS; ++i)
+            for (int k = 0; k < 4; ++k) EXPECT(!(g_c.pair[i][k].arena == foes[j].arena && g_c.pair[i][k].rank == foes[j].rank));
+    }
+    {
+        const unsigned traits[4] = { ACR_GEN1_TRAIT_GUN, ACR_GEN1_TRAIT_GUN, ACR_GEN1_TRAIT_GUN, ACR_GEN1_TRAIT_GUN };
+        int got[4];
+        acr_gen1_coop_bonus_over(&g_c, 0, 1, traits, got);
+        for (int p = 0; p < 4; ++p) EXPECT(got[p] >= 0 && g_c.player[p].boons[got[p]] == 1);
+        EXPECT(g_c.bonus_done == 1);
+    }
+    /* The run and the online state keep all four. */
+    {
+        static char text[192 * 1024];
+        static acr_gen1_coop back;
+        size_t n = acr_gen1_coop_state_write(&g_c, text, sizeof text);
+        EXPECT(n > 0 && n < sizeof text);
+        EXPECT(acr_gen1_coop_state_read(&back, text));
+        EXPECT(back.players == 4 && same_state(&g_c, &back));
+        EXPECT(!memcmp(back.pair, g_c.pair, sizeof g_c.pair) && back.player[3].boons[0] == g_c.player[3].boons[0]);
+        /* A side from player 4 */
+        n = acr_gen1_coop_side_write(&g_c, 3, text, sizeof text);
+        EXPECT(n > 0 && acr_gen1_coop_side_read(&back, 3, text));
+    }
+    /* All four down: a ghost team of four at the rank held. */
+    acr_gen1_coop_lost(&g_c);
+    EXPECT(acr_gen1_coop_retry(&g_c, &w) && g_c.ghosts == 4);
+    for (int k = 0; k < 4; ++k) EXPECT(g_c.pair[1][k].kind == ACR_GEN1_ROGUE_GHOST);
+    for (int k = 0; k < 4; ++k) {
+        acr_gen1_rogue_foe f;
+        EXPECT(acr_gen1_coop_rung(&g_c, &w, 1, k, &f) && !strcmp(f.pilot, pilot[k]));
+    }
+    /* To the top: the free-for-all ranks every player. */
+    for (int p = 0; p < 4; ++p) acr_gen1_coop_pick_start(&g_c, &w, p, 0);
+    for (int k = 0; k < SLOTS - 1; ++k) {
+        acr_gen1_coop_won(&g_c, 0u);
+        for (int p = 0; p < 4; ++p) if (acr_gen1_coop_prize_due(&g_c, p)) acr_gen1_rogue_pass(&g_c.player[p]);
+    }
+    EXPECT(g_c.duel_due);
+    const uint8_t bad[4] = { 2, 2, 3, 1 };
+    acr_gen1_coop_duel_order(&g_c, bad);
+    EXPECT(g_c.duel_due && !g_c.cleared);
+    const uint8_t order[4] = { 2, 0, 3, 1 };
+    acr_gen1_coop_duel_order(&g_c, order);
+    EXPECT(g_c.cleared && g_c.duel_winner == 2);
+    EXPECT(acr_gen1_coop_rank(&g_c, 2) == 1 && acr_gen1_coop_rank(&g_c, 0) == 2 &&
+           acr_gen1_coop_rank(&g_c, 3) == 3 && acr_gen1_coop_rank(&g_c, 1) == 4);
+    {
+        static char text[64 * 1024];
+        static acr_gen1_coop back;
+        memset(&back, 0, sizeof back);
+        for (int p = 0; p < 4; ++p) back.player[p].hangar = g_c.player[p].hangar;
+        EXPECT(acr_gen1_coop_write(&g_c, text, sizeof text) < sizeof text && acr_gen1_coop_read(&back, text));
+        EXPECT(back.cleared && !memcmp(back.place, g_c.place, sizeof back.place));
+    }
+    g_foes = keep_foes;
 }
 
 int main(void) {
@@ -404,6 +523,7 @@ int main(void) {
     test_duel();
     test_online();
     test_storage();
+    test_four();
     if (failures) { printf("%d failure(s)\n", failures); return 1; }
     printf("rogue arena co-op: all passed\n");
     return 0;
