@@ -17,7 +17,6 @@ name      = "Squad Rematch"
 requester = "Murakumo Millennium"
 map       = 4
 reward    = 46000
-time      = "8:00"
 
 # Map 4's own placements (MOA-04: Regulon's AC and the gunships) all out:
 # only the squad is here.
@@ -43,5 +42,5 @@ win       = "destroy all"
 pages = [
   "The Raven squad from the giant tank\nwreck is back. Chrome hired them\nagain, to clear our survey team out\nof the meteor basin.",
   "Destroy @1all three ACs@0. They work\ntogether this time: one presses in\nclose while the others hang back.",
-  "Theater of operations: \n  Meteor basin\nEnemy forces:\n  AC x3\nObjective: Destroy all ACs\nTime limit: 8:00",
+  "Theater of operations: \n  Meteor basin\nEnemy forces:\n  AC x3\nObjective: Destroy all ACs",
 ]

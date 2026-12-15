@@ -8,7 +8,6 @@ name      = "Arcade Ambush"
 requester = "Murakumo Millennium"
 map       = 176
 reward    = 30000
-time      = "8:00"
 layout    = "none"
 fence     = 30000
 add_from  = 0
@@ -30,6 +29,6 @@ win       = "destroy all"
 
 pages = [
   "Security MTs have shut the long\narcade. Fight your way through\nthe whole street.",
-  "Destroy @1all eleven MTs@0 along the\narcade, up the west side, across\nthe top and down the east side.\nFinish within @1eight minutes@0.",
-  "Theater of operations: \n  Long Arcade\nEnemy forces:\n  MT x11\nObjective: Destroy all\nTime limit: 8:00",
+  "Destroy @1all eleven MTs@0 along the\narcade, up the west side, across\nthe top and down the east side.",
+  "Theater of operations: \n  Long Arcade\nEnemy forces:\n  MT x11\nObjective: Destroy all",
 ]

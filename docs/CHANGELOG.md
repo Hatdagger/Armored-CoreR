@@ -2,6 +2,34 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-15: Missions: stuck enemies moved out of walls, most clocks dropped, enemies in packs, "heavy MT"
+
+**Why.** Owner, 2026-12-14: "drop timer from most missions, and group enemies closer together. many enemies are
+spawning inside of walls or structures and can't be defeated to end missions." and "AC-brain MT's should just be
+reclassified as MT's".
+
+**Now.**
+- Spawn check (`acr_gen1_battle.c` "Units put inside the map", our mission files only, placements 50 on: the
+  `add` / `unit` / `ac_unit` lines; the disc's own placements are left alone). A unit is stuck when every way out
+  of its body is shut within 2,500, a floor runs through its body, it is under the top of something with no
+  ceiling between and most ways shut, or a wall runs through its body. It is moved to the nearest open floor on
+  rings round its spot (up to 9,000 away, inside the `fence`); with none it is taken out quietly and counts as
+  destroyed, so "destroy all" still ends. Checked when it appears and again every 64 ticks (one unit a tick).
+  Headless over all 34 missions: 7 stuck units in C5, C7, C11, C27, C30, C37 (two). `ACR_MISSION_WATCH_UNITS=1`
+  logs `spawn fix:` lines. New `acr_gen1_stage_above` (the nearest flat polygon over a point, and its facing).
+- Clocks: only C10, C20 and C37 keep 8:00 (the jobs that are a race); the rest (C38 Dune War too) have none, and their briefings no
+  longer say "Finish within eight minutes" / "Time limit: 8:00".
+- Packs: C7, C9-C11, C14-C16, C18, C20, C23, C27-C32 had their `add` / `unit` lines regrouped into packs of 3-4
+  (k-means), each pack within 1,800 of its middle, the packs pulled 35% toward the enemies' middle (kept 5,000
+  off `start_at`), heights put on the floor there (the game's probe). C33's arcade line and the hand-placed missions
+  (C5, C12, C19, C22, C25, C34-C37) are as they were.
+- "AC-bodied unit" is now "heavy MT" in every briefing, and the roster's "Heavy MT (AC brain)" / "Guard MT (AC
+  brain)" / "Gate attacker (AC brain)" are "Heavy MT" / "Guard MT" / "Gate attacker MT". They still play our
+  heavy-walker AI.
+
+**Way back.** Revert this PR. Only the spawn check: drop the two loops at the top of `units_step`. Only the
+clocks or packs: `git show <merge>^1:data/missions/acr/<file>` has each file as it was.
+
 ## 2026-12-14: C38 Dune War, a big battle on AC1's dunes, with its own battle intro
 
 **Why.** Owner, 2026-12-14: "missions need intros and transitions too. it's just so boring and repetitive to get

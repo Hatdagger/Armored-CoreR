@@ -13,7 +13,7 @@
 # - Barrel, the disc's own ally on this map (MOA-06 placement 4), fights on
 #   your side;
 # - the five MTs, then four MTs, then four more, then an enemy AC (one of
-#   map 16's AC-bodied intruders), each wave once the field is clear;
+#   map 16's heavy MTs), each wave once the field is clear;
 # - pay: a small reward plus 2,000 C for every enemy you down yourself
 #   (Barrel's kills pay nothing).
 
@@ -23,7 +23,6 @@ requester = "Murakumo Millennium"
 map       = 6
 reward    = 12000
 kill_pay  = 2000
-time      = "8:00"
 
 # MOA-06's placements on map 6:
 #   4     Barrel (enemy-AC record, the disc's ally) -> on your side
@@ -36,7 +35,7 @@ remove    = [5, 6]
 allies    = [4]
 
 # Added units (placements 50-63). From map 16 (Eliminate Intruders): its
-# MT (record 4, the same mt-7000 kind as map 6's) and an AC-bodied intruder
+# MT (record 4, the same mt-7000 kind as map 6's) and an heavy MT
 # (record 5, an enemy-AC record). On the lab deck (y -500), at its edges.
 add_from  = 16
 add = [4, 5500, -500, 0, 3072]
@@ -67,6 +66,6 @@ win       = "destroy all"
 pages = [
   "Chrome is attacking the marine lab\non the sea floor. Its last gun is\njammed: keep it standing until\nthe attack is beaten off.",
   "@1Defend the lab's gun@0 in the\nmiddle of the deck. MTs come in\nthree waves, then an AC. Barrel\nfights on your side.",
-  "Pay: a small fee, plus @12,000 C\nfor every enemy you down@0\nyourself. Barrel's kills don't\npay. Finish within @1eight minutes@0.",
-  "Theater of operations: \n  Marine lab (sea floor)\nEnemy forces:\n  MT x13, AC x1\nObjective: Defend the gun\nTime limit: 8:00",
+  "Pay: a small fee, plus @12,000 C\nfor every enemy you down@0\nyourself. Barrel's kills don't\npay.",
+  "Theater of operations: \n  Marine lab (sea floor)\nEnemy forces:\n  MT x13, AC x1\nObjective: Defend the gun",
 ]

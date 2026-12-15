@@ -2,14 +2,13 @@
 # Owner, 2026-12-08: missions on the open AC1 maps (all but 19, 21 and 47).
 # Armored Core (AC1) map 140 (Guard Factory Entrance's grid of factory blocks,
 # a canal at one end). Master of Arena's Eliminate Intruders units (map 16):
-# MTs where AC1's attackers group by the canal, AC-bodied units at the gate.
+# MTs where AC1's attackers group by the canal, heavy MTs at the gate.
 
 id        = "C25"
 name      = "Factory Gate"
 requester = "Murakumo Millennium"
 map       = 140
 reward    = 28000
-time      = "8:00"
 layout    = "none"
 fence     = 25500
 add_from  = 16
@@ -29,6 +28,6 @@ win       = "destroy all"
 
 pages = [
   "Chrome is massing at the canal\nend of the factory grid. Stop\nthem before they reach the\ngate.",
-  "Destroy @1all the units@0: seven\nMTs by the canal and two\nAC-bodied units at the gate.\nFinish within @1eight minutes@0.",
-  "Theater of operations: \n  Factory gate\nEnemy forces:\n  MT x7\n  AC-bodied unit x2\nObjective: Destroy all\nTime limit: 8:00",
+  "Destroy @1all the units@0: seven\nMTs by the canal and two\nheavy MTs at the gate.",
+  "Theater of operations: \n  Factory gate\nEnemy forces:\n  MT x7\n  Heavy MT x2\nObjective: Destroy all",
 ]

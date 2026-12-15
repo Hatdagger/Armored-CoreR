@@ -8,18 +8,17 @@ name      = "Warehouse District"
 requester = "Chrome"
 map       = 173
 reward    = 30000
-time      = "8:00"
 layout    = "none"
 fence     = 25000
 add_from  = 16
-add = [4, 11000, 0, 7000, 2860]
-add = [4, -11000, 0, 7000, 1420]
-add = [4, 11000, 0, -7000, 3428]
-add = [4, -11000, 0, -7000, 440]
-add = [4, 0, 0, 12000, 2285]
-add = [4, 0, 0, -12000, 3923]
-add = [5, 4000, 0, 18000, 2344]
-add = [5, -6000, 0, 16000, 1946]
+add = [4, 3226, 0, 7243, 2860]
+add = [4, -5423, 0, 595, 1420]
+add = [4, 3226, 0, 5815, 3428]
+add = [4, -5423, 0, -1578, 440]
+add = [4, 1941, 0, 7910, 2285]
+add = [4, -3716, 0, -2354, 3923]
+add = [5, 2512, 0, 8365, 2344]
+add = [5, 1328, 0, 8253, 1946]
 
 enemy_damage = 50
 enemy_impact = 50
@@ -27,6 +26,6 @@ win       = "destroy all"
 
 pages = [
   "Raiders are hiding among the\nfreight sheds under the city roof.\nRoot them out.",
-  "Destroy @1all the units@0: six MTs by\nthe sheds and two AC-bodied units\nfurther in. Finish within @1eight\nminutes@0.",
-  "Theater of operations: \n  Warehouse District\nEnemy forces:\n  MT x6\n  AC-bodied unit x2\nObjective: Destroy all\nTime limit: 8:00",
+  "Destroy @1all the units@0: six MTs by\nthe sheds and two heavy MTs\nfurther in. Finish within @1eight\nminutes@0.",
+  "Theater of operations: \n  Warehouse District\nEnemy forces:\n  MT x6\n  Heavy MT x2\nObjective: Destroy all",
 ]

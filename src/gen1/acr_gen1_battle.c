@@ -6735,7 +6735,138 @@ static void gimmicks_tick(acr_gen1_battle *b) {
     }
 }
 
+/* Units put inside the map (owner, 2026-12-14: "many enemies are spawning
+ * inside of walls or structures and can't be defeated to end missions").
+ * Our mission files place units by hand, borrowed from other maps, at
+ * heights picked on a probe, and some land inside a wall, a crate stack or
+ * a building's solid block: they can't move, shots hit the wall around
+ * them, and "destroy all" never ends. Ours, not the disc's (the disc's own
+ * placements were made for their maps).
+ *
+
+ * SPAWN_LOOK on at least SPAWN_BOXED of 8 ways round it and straight up
+ * within SPAWN_LOOK_UP, or when its body box already meets the map. Such a
+ * unit is moved to the nearest open spot on rings round where it was (up
+ * to SPAWN_RING_MAX away), on the floor there for a ground unit; with none
+ * it is taken out of the fight quietly (counts as destroyed) so the mission
+ * can still be won. Once per unit, the first tick it exists. */
+#define SPAWN_LOOK     2500
+#define SPAWN_OPEN_MIN 1
+#define SPAWN_RING     500
+#define SPAWN_RING_MAX 9000
+static int spawn_ground_kind(const acr_gen1_unit *u) {
+    if (u->acu) return 1;
+    if (u->brain == ACR_GEN1_BRAIN_OURS)
+        return u->o_cls != ACR_GEN1_OURS_FLYER && u->o_cls != ACR_GEN1_OURS_HOVER && u->o_cls != ACR_GEN1_OURS_TURRET;
+    return u->kind != ACR_GEN1_KIND_HELI && u->kind != ACR_GEN1_KIND_FLYER_INDOOR;
+}
+
+/* How many of 17 ways out from the middle of its body (8 level, 8 rising
+ * at 45 degrees, straight up) are open for SPAWN_LOOK: 0 = boxed in. */
+static int spawn_open(const acr_gen1_battle *b, const acr_gen1_unit *u, int32_t x, int32_t y, int32_t z) {
+    const int32_t h = u->height > 60 ? u->height : 60;
+    const int32_t mid[3] = { x, y - h / 2, z };
+    int32_t t;
+    int open = 0;
+    for (int d = 0; d < 17; ++d) {
+        const uint16_t yaw = (uint16_t)((d & 7) * 512);
+        const int32_t lv = d < 8 ? SPAWN_LOOK : d < 16 ? SPAWN_LOOK * 2896 / 4096 : 0;
+        const int32_t up = d < 8 ? 0 : d < 16 ? SPAWN_LOOK * 2896 / 4096 : SPAWN_LOOK;
+        const int32_t e[3] = { mid[0] + acr_gen1_sin(yaw) * lv / 4096, mid[1] - up, mid[2] + acr_gen1_cos(yaw) * lv / 4096 };
+        if (!acr_gen1_stage_segment(b->stage, mid, e, &t)) ++open;
+    }
+    return open;
+}
+/* Why it is stuck at (x, y, z) (world units, engine axes, feet; y down),
+ * 0 = it isn't: SPAWN_SHUT every way out shut, SPAWN_SLAB a floor or
+ * ceiling through its body, SPAWN_SOLID under the top of something with no
+ * ceiling between (inside a block), SPAWN_WALL a wall through its body. */
+#define SPAWN_SHUT  1
+#define SPAWN_SLAB  2
+#define SPAWN_SOLID 4
+#define SPAWN_WALL  8
+static int spawn_stuck(const acr_gen1_battle *b, const acr_gen1_unit *u, int32_t x, int32_t y, int32_t z) {
+    const int32_t h = u->height > 60 ? u->height : 60;
+    int why = 0;
+    if (!spawn_open(b, u, x, y, z)) why |= SPAWN_SHUT;
+    /* a floor through its body: the game's own collision (water and other
+     * surfaces a body passes through don't count) */
+    const int32_t pos[3] = { x, y, z };
+    int32_t fy = 0;
+    if (acr_gen1_stage_floor_probe(b->stage, pos, ACR_GEN1_STAGE_PROBE_HALF, h, ACR_GEN1_STAGE_AC_MASK, &fy) && fy < y - 32)
+        why |= SPAWN_SLAB;
+    /* the nearest flat thing over it is the top of something (no ceiling
+     * between): inside a block, if most ways out are shut too (the top of
+     * water faces up as well) */
+    int32_t ay = 0;
+    int up = 0;
+    if (acr_gen1_stage_above(b->stage, x, z, y - h, &ay, &up) && up && spawn_open(b, u, x, y, z) < 5) why |= SPAWN_SOLID;
+    int32_t px = x, pz = z;
+    const int32_t r = u->half > 40 ? u->half : 40;
+    if (acr_gen1_stage_push(b->stage, &px, &pz, y, h, r, 160)) {
+        const int64_t dx = px - x, dz = pz - z;
+        if (dx * dx + dz * dz > (int64_t)r * r / 4) why |= SPAWN_WALL;
+    }
+    return why;
+}
+static int spawn_boxed(const acr_gen1_battle *b, const acr_gen1_unit *u, int32_t x, int32_t y, int32_t z) {
+    return spawn_stuck(b, u, x, y, z) != 0;
+}
+
+static void spawn_check(acr_gen1_battle *b, int ui) {
+    acr_gen1_unit *u = &b->unit[ui];
+    if (!u->spawn_fix) u->spawn_fix = 1;
+    if (!b->stage || !b->mission.spec || !b->mission.spec->ours || u->down || u->ghost) return;
+    if (u->kind == ACR_GEN1_KIND_PROP || u->kind == ACR_GEN1_KIND_AIM_MARKER) return;
+    /* the disc's own placements were made for their maps (C6's units in the
+     * corridors under the ground, C1's guns high on the hall walls): only
+     * the ones a mission file puts in (add, unit, ac_unit: 50 on) */
+    if (u->record < 50) return;
+    const int32_t x = u->x / 64, y = u->y / 64, z = u->z / 64;
+    if (!spawn_boxed(b, u, x, y, z)) return;
+    u->spawn_was[0] = x; u->spawn_was[1] = y; u->spawn_was[2] = z;
+    const int ground = spawn_ground_kind(u);
+    const int32_t f = b->mission.spec->fence;
+    for (int32_t r = SPAWN_RING; r <= SPAWN_RING_MAX; r += SPAWN_RING) {
+        const int ways = r < 2000 ? 8 : 16;
+        for (int a = 0; a < ways; ++a) {
+            const uint16_t yaw = (uint16_t)((a * 4096 / ways + ui * 97) & 4095);
+            const int32_t cx = x + acr_gen1_sin(yaw) * r / 4096, cz = z + acr_gen1_cos(yaw) * r / 4096;
+            if (f > 0 && (cx > f || cx < -f || cz > f || cz < -f)) continue;
+            int32_t cy = y;
+            if (ground) {   /* the floor near its own height: from 600 above it to about 3,500 below
+                               (the probe reaches 4,096 under where it starts; a tall reach finds nothing on
+                               maps with the stand-in collision) */
+                const int32_t pos[3] = { cx, y - 600, cz };
+                int32_t fy = 0;
+                if (!acr_gen1_stage_floor_probe(b->stage, pos, ACR_GEN1_STAGE_PROBE_HALF, 600, ACR_GEN1_STAGE_AC_MASK, &fy))
+                    continue;
+                cy = fy;
+            }
+            if (spawn_boxed(b, u, cx, cy, cz)) continue;
+            u->x = u->px = u->home_x = cx * 64;
+            u->y = u->py = u->home_y = cy * 64;
+            u->z = u->pz = u->home_z = cz * 64;
+            u->spawn_fix = 2;
+            return;
+        }
+    }
+    u->ap = 0;                                       /* nowhere to go: out of the fight, no explosion */
+    u->active = 0;
+    u->down = ACR_GEN1_UNIT_DOWN_TICKS;
+    u->quiet = 1;
+    u->spawn_fix = 3;
+}
+
 static void units_step(acr_gen1_battle *b, int ticks) {
+    for (int u = 0; u < b->units; ++u)
+        if (!b->unit[u].spawn_fix) spawn_check(b, u);
+    /* and every 2 s or so each one again, one unit a tick: a unit walked,
+     * hopped or was knocked into the map later is put back out the same way */
+    if (b->units && b->mission.spec && b->mission.spec->ours) {
+        const int u = (int)(b->tick_count % 64);
+        if (u < b->units && b->unit[u].active && !b->unit[u].down) spawn_check(b, u);
+    }
     for (int k = 0; k < ticks; ++k) {
         const int frozen = acr_gen1_mspec_frozen(b);
         for (int u = 0; u < b->units; ++u)
