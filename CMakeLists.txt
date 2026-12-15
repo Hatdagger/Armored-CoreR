@@ -411,7 +411,7 @@ if(ACR_BUILD_GAME)
                    src/platform/sdl3/vs_screen.c src/platform/sdl3/emblem.c
                    src/platform/sdl3/missions.c src/platform/sdl3/ui_style.c src/platform/sdl3/mail.c src/platform/sdl3/allegiance.c src/platform/sdl3/results.c
                    src/platform/sdl3/ai_pilot.c src/platform/sdl3/ac1_workbench.c
-                   ${CMAKE_CURRENT_BINARY_DIR}/acr_community_data.c)
+                   ${CMAKE_CURRENT_BINARY_DIR}/acr_community_data.c ${CMAKE_CURRENT_BINARY_DIR}/acr_arena_data.c)
     # The Community Arena list (data/community/arena.txt; the update build
     # refreshes it from the relay first: tools/community/fetch.sh).
     add_custom_command(
@@ -421,6 +421,14 @@ if(ACR_BUILD_GAME)
                 -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/acr_embed_text.cmake
         DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/data/community/arena.txt ${CMAKE_CURRENT_SOURCE_DIR}/cmake/acr_embed_text.cmake
         COMMENT "Building the Community Arena list in")
+    # ACR ARENA's roster (data/arena/acr-arena.txt; docs/ACR-ARENA.md).
+    add_custom_command(
+        OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/acr_arena_data.c
+        COMMAND ${CMAKE_COMMAND} -DIN=${CMAKE_CURRENT_SOURCE_DIR}/data/arena/acr-arena.txt
+                -DOUT=${CMAKE_CURRENT_BINARY_DIR}/acr_arena_data.c -DNAME=acr_arena_list
+                -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/acr_embed_text.cmake
+        DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/data/arena/acr-arena.txt ${CMAKE_CURRENT_SOURCE_DIR}/cmake/acr_embed_text.cmake
+        COMMENT "Building the ACR ARENA roster in")
     # MAIL's update mail: the changelog's headings ("## date: title"), built in.
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/docs/CHANGELOG.md)
     file(STRINGS ${CMAKE_CURRENT_SOURCE_DIR}/docs/CHANGELOG.md ACR_CHANGE_HEADS REGEX "^## ")
