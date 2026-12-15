@@ -109,7 +109,7 @@ static int coop_load(void) {
     /* The ladder has to name opponents this import has. */
     const acr_gen1_rogue_world w = world();
     for (int i = 1; ok && i < CSLOTS; ++i)
-        for (int k = 0; k < 2; ++k)
+        for (int k = 0; k < c.players; ++k)
             if (c.pair[i][k].kind == ACR_GEN1_ROGUE_FOE && !acr_gen1_rogue_find(&w, c.pair[i][k].arena, c.pair[i][k].rank)) ok = 0;
     if (ok) C.run = c;
     for (int i = 0; i < 3; ++i) SDL_free(t[i]);
@@ -203,7 +203,8 @@ static int coop_store_n(void) { return C.run.stash_n; }
 static void coop_store_item(int n, int *cat, int *idx, int *owner, int *locked) {
     const acr_gen1_coop_item *it = &C.run.stash[n];
     *cat = it->cat; *idx = it->index; *owner = it->owner;
-    *locked = C.run.hold[1 - coop_borrow_who()] == n;
+    *locked = 0;
+    for (int q = 0; q < C.run.players; ++q) if (q != coop_borrow_who() && C.run.hold[q] == n) *locked = 1;
 }
 
 static int coop_store_fit(int n, acr_gen1_rogue_offer *o) {
@@ -265,7 +266,7 @@ static void coop_new_arena(void) {
      * online the guest's NETWORK names. */
     const char *pilot[2] = { R.pilot, online() ? N.pilot[1] : "PLAYER 2" }, *ac[2] = { R.ac, online() ? N.ac[1] : "PARTNER" };
     static acr_gen1_coop c;
-    if (!acr_gen1_coop_new(&c, &w, fresh_seed(), pilot, ac)) { say("NO ARENA COULD BE MADE FROM THIS IMPORT."); return; }
+    if (!acr_gen1_coop_new(&c, &w, fresh_seed(), 2, pilot, ac)) { say("NO ARENA COULD BE MADE FROM THIS IMPORT."); return; }
     c.stage = (uint8_t)coop_stage();
     C.run = c;
     C.live = 1;
@@ -288,7 +289,7 @@ static void coop_player_side(rogue_fight *g, int k, int p) {
  * aren't on the ladder. */
 static int coop_prepare_bonus(int k) {
     const acr_gen1_rogue_world w = world();
-    acr_gen1_rogue_pick p[3];
+    acr_gen1_rogue_pick p[ACR_GEN1_COOP_PLAYERS + 1];
     if (!acr_gen1_coop_bonus_foes(&C.run, &w, k, p)) return 0;
     acr_gen1_rogue_foe f[3];
     for (int j = 0; j < 3; ++j) if (!acr_gen1_rogue_rung(&C.run.player[0], &w, &p[j], &f[j])) return 0;
@@ -376,7 +377,7 @@ void rogue_coop_fight_over(int result, int p1_down, int p2_down) {
             net_send('E', e, 3);
         }
         if (!guest()) {
-            int got[2];
+            int got[ACR_GEN1_COOP_PLAYERS];
             acr_gen1_coop_bonus_over(&C.run, R.fight.bonus - 1, result == 1, R.traits, got);
             coop_save();
         } else N.await = N.state_after_result ? AW_NONE : AW_STATE;
@@ -408,7 +409,7 @@ void rogue_coop_fight_over(int result, int p1_down, int p2_down) {
         return;
     }
     if (result == 1) {
-        acr_gen1_coop_won(&C.run, p1_down, p2_down);
+        acr_gen1_coop_won(&C.run, (p1_down ? 1u : 0u) | (p2_down ? 2u : 0u));
         C.last_down[0] = p1_down;
         C.last_down[1] = p2_down;
         C.screen = CS_RESULT;

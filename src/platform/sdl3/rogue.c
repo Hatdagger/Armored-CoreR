@@ -97,7 +97,7 @@ static struct {
     int spare_n;
     /* Bonus rounds: the players' weapon traits from the last fight
      * (rogue_bonus_traits); the prize pop-up's lines. */
-    unsigned traits[2];
+    unsigned traits[4];                   /* (one a co-op player, ACR_GEN1_COOP_PLAYERS) */
     char bonus_line[2][64];
 } R;
 

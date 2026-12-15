@@ -152,7 +152,7 @@ static int draw_lineup(const acr_gen1_rogue_world *w, uint64_t rng, int rungs, i
     /* The sorted roster cut into `need` buckets; each rung draws from a
      * window around its bucket, 6 rungs wide at the bottom down to 1 at
      * the top, so low ranks vary between runs while the top stays tight. */
-    cand chosen[2 * ACR_GEN1_COOP_RUNGS > SLOTS ? 2 * ACR_GEN1_COOP_RUNGS : SLOTS];
+    cand chosen[4 * ACR_GEN1_COOP_RUNGS > SLOTS ? 4 * ACR_GEN1_COOP_RUNGS : SLOTS];
     if (rungs * per > (int)(sizeof chosen / sizeof chosen[0])) return 0;
     for (int b = 0; b < need; ++b) {
         const double wd = need > 1 ? per * (6.0 - 5.0 * b / (need - 1)) : 1.0;
@@ -207,21 +207,25 @@ int acr_gen1_rogue_lineup(const acr_gen1_rogue_world *w, uint64_t seed, acr_gen1
     return filled;
 }
 
-int acr_gen1_rogue_lineup_pairs(const acr_gen1_rogue_world *w, uint64_t seed,
-                                acr_gen1_rogue_pick out[ACR_GEN1_COOP_RUNGS][2]) {
-    enum { PAIR_NEED = ACR_GEN1_COOP_RUNGS - 1 };
-    int pick[2 * PAIR_NEED];
-    const int got = draw_lineup(w, seed ^ 0x50414952ull, PAIR_NEED, 2, &k_coop_tops, pick);   /* own stream: "PAIR" */
-    memset(out, 0, sizeof(acr_gen1_rogue_pick) * ACR_GEN1_COOP_RUNGS * 2);
-    out[0][0].kind = out[0][1].kind = ACR_GEN1_ROGUE_PLAYER;
-    const int rungs = got / 2;
+int acr_gen1_rogue_lineup_pairs(const acr_gen1_rogue_world *w, uint64_t seed, int per,
+                                acr_gen1_rogue_pick *out) {
+    enum { PAIR_NEED = ACR_GEN1_COOP_RUNGS - 1, ROW = 4 };
+    if (per < 2 || per > ROW) return 0;
+    int pick[ROW * PAIR_NEED];
+    /* own stream: "PAIR" (two players: the same ladders as before 4 players) */
+    const uint64_t s = per == 2 ? seed ^ 0x50414952ull : seed ^ 0x50414952ull ^ ((uint64_t)per << 56);
+    const int got = draw_lineup(w, s, PAIR_NEED, per, &k_coop_tops, pick);
+    memset(out, 0, sizeof(acr_gen1_rogue_pick) * ACR_GEN1_COOP_RUNGS * ROW);
+    for (int k = 0; k < per; ++k) out[k].kind = ACR_GEN1_ROGUE_PLAYER;
+    const int rungs = got / per;
     for (int r = 0; r < rungs; ++r)
-        for (int k = 0; k < 2; ++k) {
-            /* Easiest first: rung r gets the (2r)th and (2r+1)th. */
-            const acr_gen1_rogue_foe *f = &w->foe[pick[2 * r + k]];
-            out[r + 1][k].kind = ACR_GEN1_ROGUE_FOE;
-            out[r + 1][k].arena = f->arena;
-            out[r + 1][k].rank = f->rank;
+        for (int k = 0; k < per; ++k) {
+            /* Easiest first: rung r gets the (per*r)th .. (per*r+per-1)th. */
+            const acr_gen1_rogue_foe *f = &w->foe[pick[per * r + k]];
+            acr_gen1_rogue_pick *q = &out[(r + 1) * ROW + k];
+            q->kind = ACR_GEN1_ROGUE_FOE;
+            q->arena = f->arena;
+            q->rank = f->rank;
         }
     return rungs + 1;
 }
