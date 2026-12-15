@@ -48,6 +48,15 @@ int emblem_user_list(char out[][EMBLEM_ID_MAX], int max);
 /* Deletes one of the player's own emblems (id "u:..."). */
 void emblem_user_delete(const char *id);
 
+/* Over the network (src/net/acr_emblem_wire.h, 2026-12-15): an emblem as
+ * the small picture sent to the other players' PCs, so it shows there even
+ * when it's the player's own (or from an import they lack). Returns the
+ * bytes written to out (ACR_EMBLEM_WIRE_MAX is enough), 0 for none. */
+int emblem_wire_of(const char *id, uint8_t *out, int cap);
+/* The texture for a picture another PC sent (cached by its bytes), 0 when
+ * the bytes aren't an emblem. */
+uint32_t emblem_wire_texture(const uint8_t *data, int len);
+
 /* Scale2x on an RGBA picture (w x h -> 2w x 2h). For tests. */
 void emblem_scale2x(const uint8_t *in, int w, int h, uint8_t *out);
 /* A PNG of an RGBA picture (stored deflate). Returns bytes, 0 if it won't fit. */
