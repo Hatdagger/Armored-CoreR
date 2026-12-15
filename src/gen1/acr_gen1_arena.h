@@ -75,7 +75,7 @@
  * Arena (user, 2026-11-27: the normal Arena is Phantasma's; Master of
  * Arena's ladders stay as Ex Arenas). Master of Arena keeps the low numbers
  * so saves and Rogue Arena runs made before stay as they are. */
-#define ACR_GEN1_ARENA_COUNT  12
+#define ACR_GEN1_ARENA_COUNT  13
 #define ACR_GEN1_ARENA_MOA    0     /* Master of Arena's main ladder (ranked + sub arena) */
 #define ACR_GEN1_ARENA_PP     9     /* Project Phantasma's: the main Arena */
 /* [Gen2] Armored Core 2's arena (roadmap step 4, 2026-12-07): a Gen 1 player
@@ -100,6 +100,8 @@
  * names, so it needs no disc arena data, only the parts. A ranked ladder:
  * the next rank up only, the first win pays the AC's prize, no prize parts. */
 #define ACR_GEN1_ARENA_ACR    11
+/* ACR DEEP LEAGUE (owner, 2026-12-15: "double it"): the second 49, the same rules. */
+#define ACR_GEN1_ARENA_ACR2   12
 #define ACR_GEN1_ARENA_PLACES 50    /* the most places in one arena (arena 0) */
 #define ACR_GEN1_ARENA_RANKED 15    /* arena 0: ranks 1-15 ranked, the rest the sub arena */
 #define ACR_GEN1_ARENA_YOU    255   /* the player's place in holder[] */
