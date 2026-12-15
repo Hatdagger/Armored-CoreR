@@ -21,6 +21,18 @@ pilot was ACR's own AI with sliders guessed from the Raven's tables (ai.toml).
 
 **Needs** RE-IMPORT DISC for Armored Core 2 (to write ac2-ai.bin). Gen 1 plays as before; with `ACR_GEN2` off
 nothing changes. **Way back:** revert this PR; the Ravens go back to ai.toml.
+## 2026-12-15: ACR DEEP LEAGUE (98 ACs), better profiles and emblems
+
+**Why.** Owner, 2026-12-15, on ACR ARENA: "Double it and make it better".
+
+**Now.** A second league, arena 12 "ACR DEEP LEAGUE" (hub ARENA > DEEP LEAGUE): 49 more ACs in 7 classes on Seabed,
+Green Silo, Garden Plaza, Red Dusk Town, Dark Cavern, Sundown Desert and Chrome Test Lab (the Phantasma three fall
+back to MoA stages when Phantasma isn't imported). Every AC in both leagues has a ties line; profiles show class and
+team and turn their text page every 6 s; emblems have frames, patterns and outlined, smoothed pictures. All 98
+builds legal. `docs/ACR-ARENA.md`.
+
+**Way back.** Revert the PR: `ACR_GEN1_ARENA_COUNT` back to 12, the roster file back to one league.
+
 ## 2026-12-15: Rogue Arena co-op with 3-4 players on one PC (four-way split screen)
 
 **Why.** Owner, 2026-12-15: "increase coop to 4 players and just multiply enemies to 4 for arena". Second step after
