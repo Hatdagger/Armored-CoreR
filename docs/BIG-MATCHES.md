@@ -14,7 +14,8 @@ up to 3 or 4" "Per side". Inspired by NineBreaker PC's 16-AC Versus.
 | 3b | ... hooked into the game: a 16-PC link and lobby (`net_party`), the match, the HUD, NETWORK screen rows | done, PR 399 |
 | 4 | Big matches on the online lobby list and briefing codes (the relay), so no port forward is needed | later |
 | 5 | Co-op missions online: up to 4 players against one of our own missions | done, PR 403 |
-| 5b | Versus missions online (squads up to 4 a side) | this PR |
+| 5b | Versus missions online (squads up to 4 a side) | done, PR 409 |
+| 5c | Co-op Arena: 2-4 players against as many copies of one arena opponent | done (2026-12-15) |
 
 Rollback (`docs/NETPLAY.md`) stays the 1v1 / 2-player co-op mode, and lockstep (`docs/LOCKSTEP.md`) stays a 2-4
 machine LAN mode (`ACR_LS_PLAYERS` is 4): neither works well past a few players, so 16 players need step 3.
@@ -107,6 +108,24 @@ Command line: `--party-host --party-mission C2 --party-acs 3`.
   booked, Esc leaves. The squad intro is skipped online.
 - The lobby says "CO-OP MISSION C2  PLAYERS 2 OF 4". `net_party` version 2 (the id travels in SEAT): older
   copies can't join newer hosts.
+
+## Co-op Arena in a big match (2026-12-15)
+
+Owner: "increase coop to 4 players and just multiply enemies to 4 for arena", "not just Rogue arena, normal arena
+and missions too". MODE's **CO-OP ARENA** entry (after VERSUS): PLAYERS 2-4, FOE (every imported disc arena
+opponent, by arena and rank: `MOA 3 GREAT S. / MAX`; AC2 left out), STAGE. Command line: `--party-host
+--party-mission A0.3 --party-acs 4` (arena 0 = MoA, 1-8 Ex Arenas, 9 PP; rank 1 = top).
+
+- The id `A<arena>.<rank>` travels in SEAT like a mission id; each PC looks the opponent up in its own import
+  (`arena_coop_foe`; same import = same opponent, the data check sees to that). `net_party` version 5.
+- Fighters 0..n-1 are the players (team 0) in a row at the stage's first start; fighters n..2n-1 copies of the
+  opponent (team 1) at the second, each with its own pilot (`rules.ai`), option parts, colours and Human PLUS.
+  As many foes as players joined (4 players: 4 copies).
+- No clock (the Arena has none); the round ends when a side is down; rounds repeat 5 s apart with the usual WIN /
+  LOSE and "ROUND n TEAM 1 WINS (YOURS)". The team intro names the copies. Nothing is booked; ESC leaves.
+
+Checked with no screen on 2026-12-15: 4 copies on 127.0.0.1, MoA rank 3 on Green Silo, 8 ACs: 59 checks in step on
+every guest, no desync; the NETWORK screen's rows at 640x480.
 
 ## Versus missions in a big match (step 5b, 2026-12-13)
 

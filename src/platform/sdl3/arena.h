@@ -149,4 +149,15 @@ void arena_partner_gate(int on);   /* split screen: confirming a challenge retur
 void arena_go(void);               /* after AC_PARTNER: on to the VS screen and the fight */    /* split screen: player 1's / player 2's ladder */
 void arena_reset_ladder(void);   /* a new game's ladder (player 2's new save) */
 
+/* Co-op Arena in a big match (owner, 2026-12-15: "increase coop to 4 players
+ * and just multiply enemies"): the imported disc opponents, whatever this
+ * save's ladders say, so every PC with the same import finds the same one.
+ * arena_coop_at: entry i's arena and rank and a short label ("MOA 3 AC /
+ * PILOT"); 0 = no such entry. arena_coop_foe: that opponent as fighter 1 of
+ * `out` (parts, colours, Human PLUS, pilot, name) and its option parts;
+ * 0 = this import doesn't have it. Gen 2 (AC2) entries are left out. */
+int arena_coop_count(void);
+int arena_coop_at(int i, int *arena, int *rank, char *label, size_t size);
+int arena_coop_foe(int arena, int rank, rogue_fight *out, uint16_t *options);
+
 #endif

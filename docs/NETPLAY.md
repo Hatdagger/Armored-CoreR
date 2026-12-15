@@ -94,6 +94,9 @@ Two copies on one PC: only the window you clicked last reads the keyboard.
 
 ### Co-op
 
+3 or 4 players: NETWORK > HOST > BIG MATCH > MODE CO-OP ARENA (2-4 players against as many copies of one arena
+opponent) or CO-OP Cnn (our missions), see [BIG-MATCHES.md](BIG-MATCHES.md).
+
 You (player 1, the host) and player 2 are one team; the AI ACs the other.
 For now the AI ACs fly copies of your builds (the first AI player 1's, the
 second player 2's), in dark grey and red; the Arena's rankers come later.
