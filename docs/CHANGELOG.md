@@ -2,6 +2,39 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-15: Players see each other's emblems online
+
+**Why.** Owner, 2026-12-15: "could we make it so players can see each others custom emblems?" Until now an emblem
+travelled by its id only (`u:user-001`, `s:3`), and online the other player's AC showed no emblem at all; a picture
+of your own (GARAGE > EMBLEM > IMPORT) lives only on your PC, so the other PC couldn't have drawn it anyway.
+
+**Now.**
+- `src/net/acr_emblem_wire.{h,c}`: an emblem as a small picture to send. The disc's 64 x 64 emblems go exactly as
+  they are (16 colours, about 1-2 KB); a picture of your own goes at 128 x 128, cut to 256 colours if it has more
+  (logos 2-5 KB, a photo about 17 KB, never more than 24 KB). Unpacking checks every length (the bytes come from
+  another PC). Test: `test_emblem_wire`.
+- `emblem.c`: `emblem_wire_of` (your emblem packed) and `emblem_wire_texture` (another PC's picture as a 256 x 256
+  texture, like every emblem).
+- 1v1 links (hub, VERSUS, co-op, Rogue Arena co-op, missions together): `net_link` version 8. Once linked, each PC
+  sends its emblem as a menu message (tag `E3 'E' 'M' 'B'`), again if you change it while linked. `net_link_msg_recv`
+  keeps it out of the hub's, fights' and Rogue Arena's own messages. A build from before is refused at the
+  handshake (different version), as with every protocol change.
+- Big matches: `net_party` version 5. Each member names its emblem (length + check) in JOIN / ENTRY; the pictures go
+  in EMBLEM packets of 1000 bytes, asked for at the end of SEAT / JOIN in the lobby, and with EMB_ASK during the match
+  for whatever the lobby didn't finish (a short lobby). The match never waits for an emblem.
+- `main.c` `net_emblems_tick` (every frame): sends yours, puts each other player's on their AC (`g_net_emblem`).
+  AI and mission ACs are unchanged. Log line: "netplay: player N's emblem came (B bytes)".
+- SYSTEM > SETTINGS > GRAPHICS > **PLAYERS' EMBLEMS**: SHOW (standard) / HIDE (other players' shoulders stay bare,
+  as before). `player_emblems` in settings.toml. Looks only: both PCs stay in step whatever it says.
+- Not covered: builds shared through the relay (COMMUNITY ARENA, build codes, ghosts) still carry the emblem by name
+  only (docs/BUILDS.md), so a picture of your own doesn't show there.
+
+**Checked.** Headless, two copies over 127.0.0.1: a hub VERSUS (host wearing disc emblem `s:3`, guest a picture of
+its own the host doesn't have): each PC's intro close-up of the other's AC shows the other's emblem, desync report
+"every part the same". A big match (2 players + 1 AI): both emblems arrive, no desync. All 57 tests pass.
+
+**Way back.** Revert this change. Both protocol versions go back down (7 / 4), so both PCs must run the same build
+either way; saves are untouched and an extra `player_emblems` line in settings.toml is ignored by older builds.
 ## 2026-12-15: Rogue Arena co-op rules for up to 4 players
 
 **Why.** Owner, 2026-12-15: "increase coop to 4 players and just multiply enemies to 4 for arena". This step is the

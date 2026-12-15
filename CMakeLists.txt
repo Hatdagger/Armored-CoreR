@@ -87,7 +87,8 @@ endif()
 
 # Netplay: rollback over any packet link (no sockets in here, so it ports
 # to the Xbox's System Link later).
-add_library(acr_net STATIC src/net/acr_rollback.c src/net/acr_msg.c src/net/acr_invite.c src/net/acr_brief.c src/net/acr_brief_words.c src/net/acr_upnp.c)
+add_library(acr_net STATIC src/net/acr_rollback.c src/net/acr_msg.c src/net/acr_invite.c src/net/acr_brief.c src/net/acr_brief_words.c src/net/acr_upnp.c
+            src/net/acr_emblem_wire.c)
 target_include_directories(acr_net PUBLIC src/net)
 target_link_libraries(acr_net PUBLIC acr_gen1)
 target_link_libraries(acr_gen1 PUBLIC acr_core)
@@ -332,6 +333,10 @@ add_test(NAME brief COMMAND test_brief)
 add_executable(test_msg tests/test_msg.c)
 target_link_libraries(test_msg PRIVATE acr_net)
 add_test(NAME msg COMMAND test_msg)
+# Emblems over the network (2026-12-15): packing and unpacking players' emblems.
+add_executable(test_emblem_wire tests/test_emblem_wire.c)
+target_link_libraries(test_emblem_wire PRIVATE acr_net)
+add_test(NAME emblem_wire COMMAND test_emblem_wire)
 add_executable(test_invite tests/test_invite.c)
 target_link_libraries(test_invite PRIVATE acr_net)
 add_test(NAME invite COMMAND test_invite)

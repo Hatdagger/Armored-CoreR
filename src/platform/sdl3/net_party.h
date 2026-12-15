@@ -16,6 +16,8 @@
  *                  REFUSE with a reason (other game data, other build,
  *                         full, already started)
  *   guest -> host  LEAVE  gone from the lobby (also on closing)
+ *   both ways      EMBLEM a piece of a player's emblem picture, asked for
+ *                         at the end of SEAT / JOIN (version 5, 2026-12-15)
  * When the host starts, the roster is fixed and SEAT says started. A guest
  * starts once it holds the whole roster; the host once every guest has said
  * so (their JOIN carries the final roster version), or after 5 s with the
@@ -59,6 +61,8 @@ typedef struct net_party_setup {
     int versus;                   /* host: the mission is flown players against players: seat k on side k % 2,
                                      side 1 at the mission's side_b_at (2026-12-13) */
     int lag_ms, loss_pct;         /* testing */
+    const uint8_t *emblem;        /* this player's emblem picture (acr_emblem_wire.h; NULL / 0: none) */
+    int emblem_len;
 } net_party_setup;
 
 typedef struct net_party_info {
@@ -76,6 +80,11 @@ typedef struct net_party_info {
     char pilot[NET_PARTY_SEATS][NET_NAME + 1];
     uint8_t paint[NET_PARTY_SEATS][NET_PAINT];
 } net_party_info;
+
+/* Seat `seat`'s emblem picture once it has come whole (acr_emblem_wire.h):
+ * its length, 0 none or not yet. The pictures go round in the lobby (EMBLEM
+ * packets, net_party.c), 2026-12-15. */
+int net_party_emblem(const net_party *p, int seat, const uint8_t **data);
 
 /* Opens the socket. NULL with a message in err on failure. */
 net_party *net_party_open(const net_party_setup *s, char *err, int err_size);

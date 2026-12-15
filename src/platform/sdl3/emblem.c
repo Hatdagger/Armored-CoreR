@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include "../../model/acr_png.h"
+#include "../../net/acr_emblem_wire.h"
 #include "../../render/acr_render.h"
 #include "../../gen1/acr_gen1_arena.h"
 #include "gen2_ac.h"
@@ -293,6 +294,43 @@ uint32_t emblem_arena(int arena, int disc_rank) {
     char id[EMBLEM_ID_MAX];
     SDL_snprintf(id, sizeof id, "a:%d:%d", arena, disc_rank);
     return emblem_texture(id);
+}
+
+/* ---- over the network ---- */
+
+int emblem_wire_of(const char *id, uint8_t *out, int cap) {
+    static uint8_t px[EMBLEM_SIZE * EMBLEM_SIZE * 4];
+    const int n = emblem_pixels(id, px);
+    if (n == 64 * 64) return acr_emblem_wire_pack(px, 64, 0, out, cap);                       /* the disc's: as they are */
+    if (n == EMBLEM_SIZE * EMBLEM_SIZE) return acr_emblem_wire_pack(px, EMBLEM_SIZE, 1, out, cap);   /* the player's own */
+    return 0;
+}
+
+#define WIRE_CACHE 32
+static struct { uint32_t check; int len; uint32_t tex; } g_wire[WIRE_CACHE];
+static int g_wire_n, g_wire_next;
+
+uint32_t emblem_wire_texture(const uint8_t *data, int len) {
+    if (!data || len <= 0) return 0;
+    const uint32_t check = acr_emblem_wire_check(data, len);
+    for (int i = 0; i < g_wire_n; ++i)
+        if (g_wire[i].check == check && g_wire[i].len == len) return g_wire[i].tex;
+    static uint8_t px[ACR_EMBLEM_WIRE_SIDE * ACR_EMBLEM_WIRE_SIDE * 4], big[EMBLEM_SIZE * EMBLEM_SIZE * 4];
+    int smooth = 0;
+    const int side = acr_emblem_wire_unpack(data, len, px, &smooth);
+    uint32_t tex = 0;
+    if (side == 64) tex = upload_64(px);
+    else if (side == 128 && smooth) {   /* each pixel doubled, drawn smooth: 256 x 256 as every emblem texture is */
+        for (int y = 0; y < EMBLEM_SIZE; ++y)
+            for (int x = 0; x < EMBLEM_SIZE; ++x) memcpy(big + 4 * (y * EMBLEM_SIZE + x), px + 4 * ((y / 2) * 128 + x / 2), 4);
+        tex = acr_render_texture(big, EMBLEM_SIZE, EMBLEM_SIZE, 0);
+    } else if (side == 128) { emblem_scale2x(px, 128, 128, big); tex = acr_render_texture(big, EMBLEM_SIZE, EMBLEM_SIZE, 1); }
+    if (!tex) return 0;   /* not cached: bad bytes stay bad, and cost only the check */
+    const int slot = g_wire_n < WIRE_CACHE ? g_wire_n++ : g_wire_next++ % WIRE_CACHE;   /* full: the oldest goes (textures stay; rare) */
+    g_wire[slot].check = check;
+    g_wire[slot].len = len;
+    g_wire[slot].tex = tex;
+    return tex;
 }
 
 /* ---- PNG out (stored deflate) ---- */

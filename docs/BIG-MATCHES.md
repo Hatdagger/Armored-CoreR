@@ -122,6 +122,8 @@ players (`NET_MENU_VS_MAX`). Command line: `--party-host --party-mission C35 --p
   nothing new runs in the engine.
 - The end: side A reads MISSION ACCOMPLISHED / MISSION FAILED, side B YOU STOPPED THEM / THEY GOT THROUGH, both
   with ESC: LEAVE (co-op missions in a big match now get their words too; before, nothing showed).
+- `net_party` version 5 (2026-12-15): the players' emblem pictures, asked for and sent in 1000-byte EMBLEM packets
+  in the lobby and, for what's still missing, during the match (docs/CHANGELOG.md).
 - `net_party` version 4 (the versus flag in SEAT). The lobby says "VERSUS MISSION C35  PLAYERS 3 OF 8".
 - C35 (Raider Waves, was Thirty ACs) is the first: side B starts among the raiders (`side_b_at = [0, 0, -8000, 0]`).
 - `missions_side_b_at()` (missions.h) for code that needs the second start (the Uplink Hack versus file builds on

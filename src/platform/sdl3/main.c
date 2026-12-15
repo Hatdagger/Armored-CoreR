@@ -73,6 +73,7 @@
 #include "net_relay.h"
 #include "ranker.h"
 #include "../../net/acr_replay.h"
+#include "../../net/acr_emblem_wire.h"
 #include "mail.h"
 #include "allegiance.h"
 #include "results.h"
@@ -453,6 +454,12 @@ static int g_hangar_fighter;   /* which fighter flies the garage's AC (online: y
 /* The other ACs' shoulder emblems for the fight in hand (the fight's
  * emblem[]); the garage's AC always wears the hangar's (emblem.h). */
 static uint32_t g_fight_emblem[ACR_GEN1_MAX_FIGHTERS];
+/* Online, the other players' emblems as their own PCs sent them (2026-12-15,
+ * user: "players can see each other's custom emblems"; acr_emblem_wire.h):
+ * fighter k wears g_net_emblem[k] (0: bare) when bit k of g_net_emblem_on is
+ * set. net_emblems_tick sets both every frame. */
+static uint32_t g_net_emblem[ACR_GEN1_MAX_FIGHTERS];
+static uint32_t g_net_emblem_on;
 
 static char g_part_names[ACR_GEN1_CAT_COUNT][ACR_GEN1_PART_MAX][24];   /* tentative; set at start, below */
 /* XCL-01 cores: one centred booster (demo_model_single_booster). */
@@ -1192,7 +1199,8 @@ static void draw_ac(int who, const acr_gen1_ac *ac, float x, float y, float z, f
     }
     float tick;
     int loop;
-    g_model[who].emblem = who == g_hangar_fighter ? emblem_texture(g_hangar.emblem) : g_fight_emblem[who];
+    g_model[who].emblem = who == g_hangar_fighter ? emblem_texture(g_hangar.emblem)
+                        : g_net && (g_net_emblem_on >> who & 1) ? g_net_emblem[who] : g_fight_emblem[who];
     const demo_model *m = &g_model[who];
     if (!m->ok) { demo_model_shadow_next(0, 0, 0); add_ac(v3(x, y, z), yaw, crouch, who); return; }
     acr_pose pose;
@@ -3301,6 +3309,45 @@ static net_link *net_open(const char *dir, const char *join, int online, int sta
     return net_link_open(&ns, err, err_size);
 }
 
+/* Our emblem, packed once each time it changes (emblem_wire_of). */
+static uint8_t g_my_emblem_wire[ACR_EMBLEM_WIRE_MAX];
+static int g_my_emblem_len;
+static void my_emblem_wire(void) {
+    static char packed[EMBLEM_ID_MAX] = "\x01";   /* (nothing packed yet) */
+    if (!strcmp(packed, g_hangar.emblem)) return;
+    SDL_strlcpy(packed, g_hangar.emblem, sizeof packed);
+    g_my_emblem_len = g_hangar.emblem[0] ? emblem_wire_of(g_hangar.emblem, g_my_emblem_wire, (int)sizeof g_my_emblem_wire) : 0;
+}
+
+/* The players' emblems online, each frame (2026-12-15): ours goes over the
+ * open link (again when it changes: net_link_set_emblem only sends a
+ * different one); the other players' (their link's, or a big match's
+ * seats') go on their ACs, unless GRAPHICS > PLAYERS' EMBLEMS is HIDE. */
+static void net_emblems_tick(net_link *net, net_party *party, int local) {
+    static struct { const void *owner, *data; int len, gen; uint32_t tex; } seen[ACR_GEN1_MAX_FIGHTERS];
+    g_net_emblem_on = 0;
+    if (!net && !party) return;
+    my_emblem_wire();
+    if (net) net_link_set_emblem(net, g_my_emblem_wire, g_my_emblem_len);
+    for (int k = 0; k < ACR_GEN1_MAX_FIGHTERS; ++k) {
+        const uint8_t *d = NULL;
+        int n = 0, gen = 0;
+        const void *owner = NULL;
+        if (k == local) continue;
+        if (g_party && party && k < net_party_players(party)) { n = net_party_emblem(party, k, &d); owner = party; }
+        else if (!g_party && net && k == 1 - local) { n = net_link_peer_emblem(net, &d, &gen); owner = net; }
+        else continue;
+        if (!g_net) continue;
+        if (seen[k].owner != owner || seen[k].data != d || seen[k].len != n || seen[k].gen != gen) {
+            seen[k].owner = owner; seen[k].data = d; seen[k].len = n; seen[k].gen = gen;
+            seen[k].tex = n > 0 ? emblem_wire_texture(d, n) : 0;
+            if (n > 0) SDL_Log("netplay: player %d's emblem came (%d bytes)%s", k + 1, n, seen[k].tex ? "" : ", but it isn't a picture");
+        }
+        g_net_emblem[k] = g_settings.player_emblems ? seen[k].tex : 0;
+        g_net_emblem_on |= 1u << k;
+    }
+}
+
 /* A big match's link (net_party.h): host (join NULL) or join. */
 static net_party *party_open(const char *dir, const char *join, int stage, const int parts[SLOT_COUNT], char *err, int err_size) {
     if (stage > 0 && !net_stage_check(dir, stage)) stage = 0;   /* not in this import: the open floor */
@@ -3317,6 +3364,9 @@ static net_party *party_open(const char *dir, const char *join, int stage, const
     ps.ac_name = g_hangar.ac_name;
     ps.pilot_name = g_hangar.pilot_name;
     memcpy(ps.paint, g_hangar.paint, sizeof ps.paint);
+    my_emblem_wire();   /* our emblem goes round the lobby (net_party.h) */
+    ps.emblem = g_my_emblem_wire;
+    ps.emblem_len = g_my_emblem_len;
     ps.mission = g_party_mission;
     ps.intro = intro_wanted();   /* the team intro (a versus match; the host's setting counts) */
     ps.versus = g_party_vs;
@@ -4168,6 +4218,7 @@ int main(int argc, char **argv) {
         g_rank_go = 1;
     }
     while (running) {
+        net_emblems_tick(net, party, net_info.local);   /* the players' emblems online (2026-12-15) */
         /* Android: split screen stacked on one screen turns the tablet upright (split_android.h) */
         split_android_upright(g_hubs2 && g_split_out.stack && !g_split_out.screen_pick && !g_net);
         g_frame_window = window;
