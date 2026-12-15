@@ -13,7 +13,6 @@ name      = "Tank Breaker"
 requester = "Murakumo Millennium"
 map       = 15
 reward    = 38000
-time      = "8:00"
 layout    = "MOA-15"
 
 fence     = 14300
@@ -30,6 +29,6 @@ ai        = "disc"            # the disc original (Destroy Giant Tank): its guns
 
 pages = [
   "Chrome's giant tank is crossing\nthe desert toward our plant. It\ncarries six cannons and a missile\npod, and all of them work.",
-  "Destroy @1all seven guns@0 on the tank:\nfour main cannons, two heavy guns\nand the missile pod. Finish within\n@1eight minutes@0.",
-  "Theater of operations: \n  Desert, giant tank\nEnemy forces:\n  Tank guns x7\nObjective: Destroy all guns\nTime limit: 8:00",
+  "Destroy @1all seven guns@0 on the tank:\nfour main cannons, two heavy guns\nand the missile pod.",
+  "Theater of operations: \n  Desert, giant tank\nEnemy forces:\n  Tank guns x7\nObjective: Destroy all guns",
 ]

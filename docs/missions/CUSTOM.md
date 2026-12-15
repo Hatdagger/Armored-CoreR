@@ -13,41 +13,44 @@ bottom]` (up to 5; [BUILDER.md](BUILDER.md)).
 
 | Id | Mission | Requester | Map | Win | Clock |
 |---|---|---|---|---|---|
-| C1 | Warehouse Raid | Murakumo Millennium | 8 (Cavern Invasion's cavern) | the 6 cannon turrets (placements 5-10) down: they hang high on the walls of the tall store hall, so look up; the 10 heavy MTs are optional and hit at half strength; Evil Kiss left out | 8:00 |
-| C2 | Salvage Squad | Murakumo Millennium | 15 (Destroy Giant Tank's desert) | destroy all: a squad of three ACs built from the owner's AI Battle card UTUROA (M45 / TAURUA, Seven Sisters / MATARII, Red Star F / FETUURA), one paint, no emblem. The giant tank is already a wreck: its 7 guns stay on it, dark, still and smoking/sparking | 8:00 |
-| C3 | Crater Patrol | Chrome | 4 (Recover Meteorite's basin) | destroy all: MOA-04's five hover gunships, 2 at a time (waves 2, 2, 1); the crater broken from the start; Regulon left out | 8:00 |
-| C4 | Fortress Breach | Murakumo Millennium | 5 (Enemy Fortress's plain) | the fort's nine turrets (6-14); you drop in from the sky south of the fort, out of their reach; Stalker, the core block and the missile drones left out | 8:00 |
-| C5 | Seabed Sweep | Murakumo Millennium | 6 (Assist Marine Lab's sea floor) | destroy all and keep the lab's gun (placement 59, map 5's turret, idle) standing: the five MTs, then 4 + 4 of map 16's MTs, then one of its AC-bodied intruders; Barrel fights on your side; 12,000 C plus 2,000 C per enemy you down | 8:00 |
-| C6 | Compound Sweep | Chrome | 7 (Retrieve Secret Files's ground) | the five guard units on MT bodies (6-8, 11, 13); Lucky Hopper, the armored car (its route is the disc's script) and the cutscene prop left out; emitters optional | 8:00 |
-| C7 | Causeway Blockade | Murakumo Millennium | 13 (Assault Transports's water) | destroy all: MTs 7 and 10, four more of map 13's MTs (8 and 9 stand on nothing in ACR's map and drop out) and two of map 4's hover gunships; the trucks and map 13's flyers (past the area limit) left out | 8:00 |
-| C9 | Ruins Patrol | Chrome | 51 (PP Search and Destroy's ruins) | destroy all: 6 MTs and 1 AC-bodied unit of map 16 (Eliminate Intruders), 3 + 1 where PP has its units, 3 more between the ruins | 8:00 |
+| C1 | Warehouse Raid | Murakumo Millennium | 8 (Cavern Invasion's cavern) | the 6 cannon turrets (placements 5-10) down: they hang high on the walls of the tall store hall, so look up; the 10 heavy MTs are optional and hit at half strength; Evil Kiss left out | none |
+| C2 | Salvage Squad | Murakumo Millennium | 15 (Destroy Giant Tank's desert) | destroy all: a squad of three ACs built from the owner's AI Battle card UTUROA (M45 / TAURUA, Seven Sisters / MATARII, Red Star F / FETUURA), one paint, no emblem. The giant tank is already a wreck: its 7 guns stay on it, dark, still and smoking/sparking | none |
+| C3 | Crater Patrol | Chrome | 4 (Recover Meteorite's basin) | destroy all: MOA-04's five hover gunships, 2 at a time (waves 2, 2, 1); the crater broken from the start; Regulon left out | none |
+| C4 | Fortress Breach | Murakumo Millennium | 5 (Enemy Fortress's plain) | the fort's nine turrets (6-14); you drop in from the sky south of the fort, out of their reach; Stalker, the core block and the missile drones left out | none |
+| C5 | Seabed Sweep | Murakumo Millennium | 6 (Assist Marine Lab's sea floor) | destroy all and keep the lab's gun (placement 59, map 5's turret, idle) standing: the five MTs, then 4 + 4 of map 16's MTs, then one of its AC-bodied intruders; Barrel fights on your side; 12,000 C plus 2,000 C per enemy you down | none |
+| C6 | Compound Sweep | Chrome | 7 (Retrieve Secret Files's ground) | the five guard units on MT bodies (6-8, 11, 13); Lucky Hopper, the armored car (its route is the disc's script) and the cutscene prop left out; emitters optional | none |
+| C7 | Causeway Blockade | Murakumo Millennium | 13 (Assault Transports's water) | destroy all: MTs 7 and 10, four more of map 13's MTs (8 and 9 stand on nothing in ACR's map and drop out) and two of map 4's hover gunships; the trucks and map 13's flyers (past the area limit) left out | none |
+| C9 | Ruins Patrol | Chrome | 51 (PP Search and Destroy's ruins) | destroy all: 6 MTs and 1 AC-bodied unit of map 16 (Eliminate Intruders), 3 + 1 where PP has its units, 3 more between the ruins | none |
 | C10 | Valley Air Patrol | Murakumo Millennium | 54 (PP Disrupt Shipping Lanes's valley) | destroy all: 10 flyers of map 10 (Board Spaceship) where PP has its flyers and, 1,500 up, its MTs | 8:00 |
-| C11 | Base Lockdown | Chrome | 62 (PP Disrupt Military Units's grassland) | destroy all: 8 security MTs of map 0 (Eliminate Fugitive) on PP's unit spots (10 until 2026-12-08) | 8:00 |
-| C12 | Moat Fortress | Murakumo Millennium | 65 (PP Intercept Enemy Units's moat fortress) | destroy all: three battalions of map 16's units (an AC-bodied unit leading three MTs) marching up the south road to the moat's bridge | 8:00 |
-| C13 | Island Battery | Chrome | 102 (AC1 Remove Gun Emplacement's gun islands) | destroy all, two groups of map 16: an AC-bodied leader and 4 MTs on the middle island, then (wave) a leader and 3 MTs on a corner island. Ocean Platform's sky (2026-12-10) | 8:00 |
-| C14 | Canal Works | Murakumo Millennium | 106 (AC1 Secret Factory Recon's factory blocks) | destroy all: 5 glider MTs of map 9 (record 6) on AC1's ground-unit spots, 3 flyers (record 5) over the canal corner. Fence 16,000, grey sky, fog (2026-12-10) | 8:00 |
-| C15 | Rail Yard | Chrome | 108 (AC1 Guard Freight Train's desert railway) | destroy all: 8 hover gunships of map 4 on AC1's flyer spots and along the line | 8:00 |
-| C16 | Airfield Defense | Murakumo Millennium | 111 (AC1 Guard Airplane's airfield) | destroy all: 6 flyers of map 10 coming from the north edge (spread out), where AC1's raiders come from | 8:00 |
-| C18 | Wharf Sweep | Chrome | 117 (AC1 Guard Wharf Warehouse's quay) | destroy all: 6 MTs of map 16 between the warehouses (AC1's spots), 2 AC-bodied units in the yard | 8:00 |
-| C19 | Walled Yard | Murakumo Millennium | 123 (AC1 Chrome Uprising's walled yard) | destroy all with help: our AC-bodied unit (12,000 AP) and 2 burst turrets of map 5 by your start; 3 MTs, then 4 MTs, then 3 AC-bodied units of map 16 (waves, 2026-12-10) | 8:00 |
+| C11 | Base Lockdown | Chrome | 62 (PP Disrupt Military Units's grassland) | destroy all: 8 security MTs of map 0 (Eliminate Fugitive) on PP's unit spots (10 until 2026-12-08) | none |
+| C12 | Moat Fortress | Murakumo Millennium | 65 (PP Intercept Enemy Units's moat fortress) | destroy all: three battalions of map 16's units (an AC-bodied unit leading three MTs) marching up the south road to the moat's bridge | none |
+| C13 | Island Battery | Chrome | 102 (AC1 Remove Gun Emplacement's gun islands) | destroy all, two groups of map 16: an AC-bodied leader and 4 MTs on the middle island, then (wave) a leader and 3 MTs on a corner island. Ocean Platform's sky (2026-12-10) | none |
+| C14 | Canal Works | Murakumo Millennium | 106 (AC1 Secret Factory Recon's factory blocks) | destroy all: 5 glider MTs of map 9 (record 6) on AC1's ground-unit spots, 3 flyers (record 5) over the canal corner. Fence 16,000, grey sky, fog (2026-12-10) | none |
+| C15 | Rail Yard | Chrome | 108 (AC1 Guard Freight Train's desert railway) | destroy all: 8 hover gunships of map 4 on AC1's flyer spots and along the line | none |
+| C16 | Airfield Defense | Murakumo Millennium | 111 (AC1 Guard Airplane's airfield) | destroy all: 6 flyers of map 10 coming from the north edge (spread out), where AC1's raiders come from | none |
+| C18 | Wharf Sweep | Chrome | 117 (AC1 Guard Wharf Warehouse's quay) | destroy all: 6 MTs of map 16 between the warehouses (AC1's spots), 2 AC-bodied units in the yard | none |
+| C19 | Walled Yard | Murakumo Millennium | 123 (AC1 Chrome Uprising's walled yard) | destroy all with help: our AC-bodied unit (12,000 AP) and 2 burst turrets of map 5 by your start; 3 MTs, then 4 MTs, then 3 AC-bodied units of map 16 (waves, 2026-12-10) | none |
 | C20 | Crash Site | Chrome | 126 (AC1 Destroy Plane Computer's star fort and downed plane) | destroy all and reach the wreck (`capture`): you drop in south of the fort; 5 MTs round the wreck, 2 AC-bodied units on the rim, then (wave) 2 MTs and an AC-bodied unit. Was Sunken Fort until 2026-12-10 | 8:00 |
-| C22 | Bridge Strikers | Chrome | 134 (AC1 Eliminate Strikers's causeway) | destroy all: 5 MTs of map 16 on the bridge where AC1's strikers stand, 2 AC-bodied units further north | 8:00 |
-| C23 | Dune Gang | Murakumo Millennium | 136 (AC1 Stop Gang's dunes) | destroy all: 3 AC-bodied units and 5 MTs of map 16 where AC1's gang stands. Desert sky, sand haze (fog 2,500-14,000) and blowing dust (2026-12-10) | 8:00 |
-| C24 | Oil Rig | Chrome | 137 (AC1 Reclaim Oil Facility's rig) | destroy all: 5 glider MTs of map 9 (record 6), on and round the rig, 4 flyers (record 5) round it | 8:00 |
-| C25 | Factory Gate | Murakumo Millennium | 140 (AC1 Guard Factory Entrance's factory blocks) | destroy all: 7 MTs of map 16 by the canal, 2 AC-bodied units at the gate (AC1's spots) | 8:00 |
-| C26 | Tank Breaker | Murakumo Millennium | 15 (Destroy Giant Tank's desert, before C2) | destroy all: the giant tank's 7 guns (4 main cannons, 2 heavy guns, the missile pod), alive and firing; `enemy_reach = 200` so they open up from the drop | 8:00 |
-| C27 | Runway Raid | Murakumo Millennium | 170 (our Hangar Row: two runways, two hangars) | destroy all: 6 flyers of map 10 over the runways and hangars | 8:00 |
-| C28 | Hangar Hall | Chrome | 171 (our Chrome Air Base: Chrome HQ's hall, lengthened) | destroy all: 5 MTs of map 16 on the runway, 2 AC-bodied units at the far bays | 8:00 |
-| C29 | Freight Yard | Murakumo Millennium | 172 (our Freight Yard: four blocks of sheds by the water) | destroy all: 6 MTs of map 16 between the sheds, 2 AC-bodied units on the roads | 8:00 |
-| C30 | Warehouse District | Chrome | 173 (our Warehouse District: PP 64's covered city with freight sheds) | destroy all: 6 MTs of map 16 by the sheds, 2 AC-bodied units further in | 8:00 |
-| C31 | Bastion Siege | Murakumo Millennium | 174 (our Twin Bastions: two moated forts) | destroy all: in each fort 3 MTs of map 16 and an AC-bodied unit on the keep's top | 8:00 |
-| C32 | Citadel Storm | Chrome | 175 (our Moat Citadel: the moat fortress with four corner bastions) | destroy all: 4 AC-bodied units of map 16 on the bastions' tops, 4 MTs inside the walls | 8:00 |
-| C33 | Arcade Ambush | Murakumo Millennium | 176 (our Long Arcade: one covered street up, across and down) | destroy all: 11 short MTs of map 0 all along the street | 8:00 |
-| C34 | Squad Rematch | Murakumo Millennium | 4 (Recover Meteorite's basin, no crater) | destroy all: C2's three ACs (M45 / TAURUA, Seven Sisters / MATARII, Red Star F / FETUURA, same card, paint and weapons) as AC units in one group: M45 leads at mid range (BALANCED), Seven Sisters rushes in (RUSH), Red Star F covers from behind M45 (COVER); `squad_ap` / `squad_damage` 50 as C2. The owner's "2nd encounter" to compare with C2 | 8:00 |
-| C35 | Raider Waves (was Thirty ACs) | Raven's Nest | 15 (Destroy Giant Tank's desert, the tank's guns wrecked) | destroy all: you and three allied AC units (blue, `ally_paint`, placements 50-52) against 6 raider AC units (red): an attack group (53-55, group 2: RUSH, BALANCED, FLANK) and a RESERVE group (56-58, group 3) that hangs back firing a missile pair now and then until the attack group is down; no waves; `squad_ap` 60, `squad_damage` 50. Built 2026-12-12 as 30 ACs at once ("30 for in mission"); 2026-12-13 16 raiders in 4 waves of 4; owner 2026-12-14: "Mission is still too hard ... reduce enemy count to 6, two groups of 3. One group engages while the other 3 sit back and occasionally fire missiles off until the first group is beat". Also a versus mission (`side_b_at`) | 8:00 |
+| C22 | Bridge Strikers | Chrome | 134 (AC1 Eliminate Strikers's causeway) | destroy all: 5 MTs of map 16 on the bridge where AC1's strikers stand, 2 AC-bodied units further north | none |
+| C23 | Dune Gang | Murakumo Millennium | 136 (AC1 Stop Gang's dunes) | destroy all: 3 AC-bodied units and 5 MTs of map 16 where AC1's gang stands. Desert sky, sand haze (fog 2,500-14,000) and blowing dust (2026-12-10) | none |
+| C24 | Oil Rig | Chrome | 137 (AC1 Reclaim Oil Facility's rig) | destroy all: 5 glider MTs of map 9 (record 6), on and round the rig, 4 flyers (record 5) round it | none |
+| C25 | Factory Gate | Murakumo Millennium | 140 (AC1 Guard Factory Entrance's factory blocks) | destroy all: 7 MTs of map 16 by the canal, 2 AC-bodied units at the gate (AC1's spots) | none |
+| C26 | Tank Breaker | Murakumo Millennium | 15 (Destroy Giant Tank's desert, before C2) | destroy all: the giant tank's 7 guns (4 main cannons, 2 heavy guns, the missile pod), alive and firing; `enemy_reach = 200` so they open up from the drop | none |
+| C27 | Runway Raid | Murakumo Millennium | 170 (our Hangar Row: two runways, two hangars) | destroy all: 6 flyers of map 10 over the runways and hangars | none |
+| C28 | Hangar Hall | Chrome | 171 (our Chrome Air Base: Chrome HQ's hall, lengthened) | destroy all: 5 MTs of map 16 on the runway, 2 AC-bodied units at the far bays | none |
+| C29 | Freight Yard | Murakumo Millennium | 172 (our Freight Yard: four blocks of sheds by the water) | destroy all: 6 MTs of map 16 between the sheds, 2 AC-bodied units on the roads | none |
+| C30 | Warehouse District | Chrome | 173 (our Warehouse District: PP 64's covered city with freight sheds) | destroy all: 6 MTs of map 16 by the sheds, 2 AC-bodied units further in | none |
+| C31 | Bastion Siege | Murakumo Millennium | 174 (our Twin Bastions: two moated forts) | destroy all: in each fort 3 MTs of map 16 and an AC-bodied unit on the keep's top | none |
+| C32 | Citadel Storm | Chrome | 175 (our Moat Citadel: the moat fortress with four corner bastions) | destroy all: 4 AC-bodied units of map 16 on the bastions' tops, 4 MTs inside the walls | none |
+| C33 | Arcade Ambush | Murakumo Millennium | 176 (our Long Arcade: one covered street up, across and down) | destroy all: 11 short MTs of map 0 all along the street | none |
+| C34 | Squad Rematch | Murakumo Millennium | 4 (Recover Meteorite's basin, no crater) | destroy all: C2's three ACs (M45 / TAURUA, Seven Sisters / MATARII, Red Star F / FETUURA, same card, paint and weapons) as AC units in one group: M45 leads at mid range (BALANCED), Seven Sisters rushes in (RUSH), Red Star F covers from behind M45 (COVER); `squad_ap` / `squad_damage` 50 as C2. The owner's "2nd encounter" to compare with C2 | none |
+| C35 | Raider Waves (was Thirty ACs) | Raven's Nest | 15 (Destroy Giant Tank's desert, the tank's guns wrecked) | destroy all: you and three allied AC units (blue, `ally_paint`, placements 50-52) against 6 raider AC units (red): an attack group (53-55, group 2: RUSH, BALANCED, FLANK) and a RESERVE group (56-58, group 3) that hangs back firing a missile pair now and then until the attack group is down; no waves; `squad_ap` 60, `squad_damage` 50. Built 2026-12-12 as 30 ACs at once ("30 for in mission"); 2026-12-13 16 raiders in 4 waves of 4; owner 2026-12-14: "Mission is still too hard ... reduce enemy count to 6, two groups of 3. One group engages while the other 3 sit back and occasionally fire missiles off until the first group is beat". Also a versus mission (`side_b_at`) | none |
 
-Every mission has an 8:00 clock (owner, 2026-12-08: "Let's start all the missions with 8 minutes time"; until then
-C1 4:00, C2 none, C3-C12 3:00 to 5:00).
+Only C10, C20 and C37 have a clock (8:00), the jobs that are a race: flyers heading for a hangar, a wreck to
+secure, a raid. Owner, 2026-12-14: "drop timer from most missions". Before that every mission had an 8:00 clock
+(owner, 2026-12-08: "Let's start all the missions with 8 minutes time"; until then C1 4:00, C2 none, C3-C12 3:00 to
+5:00). **Way back:** put `time = "8:00"` back in each file (and "Finish within @1eight minutes@0." / "Time limit:
+8:00" in its briefing); `git show <this PR's merge>^1:data/missions/acr/<file>` has the old text.
 
 C27-C33 (2026-12-09) fly on Armored-CoreR's own maps, stages 170-176, which the game puts together from the
 disc maps' tiles on start (`docs/maps/KITBASH.md`). Like the AC1 maps: `layout = "none"`, `add`, a `fence`, greyed
@@ -156,6 +159,15 @@ runner and unit behaviours as the disc missions (`RUNNER.md`). Code: `src/gen1/a
   `src/platform/sdl3/mission_intro.c`, made up. Owner, 2026-12-08: "their intro should show them already boosting
   and when player takes control they should still be approaching from off field. don't recycle arena camera intros
   for missions. should be a unique intro for the mission".
+- `intro = "battle"` (2026-12-14, C38 Dune War; no squad needed, alone only): an 11 s intro of its own for a big
+  fight. The units' AI runs through it (the forces close and start shooting) while you are held out of sight:
+  up beside the gap between the two forces (the middle of the team-1 units and of your allies, counted 0.15 s
+  in) with the mission's name; low in front of the enemy force, looking at where it is now (ENEMY FORCES plate:
+  AC units, MTs, AIR = flyers / hovers / gliders, MORE INBOUND = held `wave` / `later` units); behind your
+  side's line as it advances (ALLIED FORCES plate); then your AC put 3,600 behind your start, ground boosting
+  forward, the camera low behind it easing into the fight camera: you take over at speed. Controls and clock
+  start at its end; A skips (you're put on your start). Owner, 2026-12-14: "missions need intros and
+  transitions too. it's just so boring and repetitive to get same thing every time".
 - `music = 39`: the disc's XA song (BGM file x 16 + channel, 0-63) played through the mission from the fight's
   start, fading at the end like a fight song. Left out: silent. C2 has 39, Destroy Giant Tank's (MOA-15 spec;
   ACG1PLUS sound-map.md §7). Needs an import with the music.

@@ -19,7 +19,6 @@ requester = "Chrome"
 against   = "Murakumo Millennium"
 map       = 120
 reward    = 52000
-time      = "8:00"
 layout    = "none"
 start_at  = [10000, 0, 13500, 0]     # game axes: on the deck, south-west of the dome, facing north
 intro     = "drop"
@@ -76,5 +75,5 @@ pages = [
   "Murakumo hides where its supply\nlines run. Our hacker can find\nthem through the uplink in their\nbase's generator dome.",
   "Escort @1the hacker's truck@0 to the\ndome and @1hold the ground around\nit@0. The hack only runs while one\nof you is in the zone and no enemy\nis. Lose the truck and it's over.",
   "Pull it off and we'll know where\ntheir refineries are. That opens\n@1raids on Murakumo's resource\ncentres@0.",
-  "Theater of operations: \n  Murakumo base deck\nEnemy forces:\n  MT x5, security AC x3\n  AC x3\nObjective: Hold the uplink\n  until the hack completes\nTime limit: 8:00",
+  "Theater of operations: \n  Murakumo base deck\nEnemy forces:\n  MT x5, security AC x3\n  AC x3\nObjective: Hold the uplink\n  until the hack completes",
 ]

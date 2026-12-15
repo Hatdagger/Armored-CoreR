@@ -8,16 +8,15 @@ name      = "Runway Raid"
 requester = "Murakumo Millennium"
 map       = 170
 reward    = 28000
-time      = "8:00"
 layout    = "none"
 fence     = 24000
 add_from  = 10
-add = [6, 15000, -2500, 15000, 2048]
+add = [6, 8530, -2500, 4462, 2048]
 add = [6, 7500, -3000, 2500, 1784]
-add = [6, 15000, -2000, -5000, 2048]
-add = [6, -15000, -2500, 10000, 1477]
+add = [6, 8530, 273, 1224, 2048]
+add = [6, -8438, -227, -936, 1477]
 add = [6, -7500, -3000, -7500, 1234]
-add = [6, -15000, -2000, -15000, 1024]
+add = [6, -8438, -2000, -4064, 1024]
 
 enemy_damage = 50
 enemy_impact = 50
@@ -26,5 +25,5 @@ win       = "destroy all"
 pages = [
   "Flyers are strafing our hangars at\nthe twin runways. Every aircraft\nthere is a target.",
   "Destroy @1all six flyers@0 over the\nrunways. Finish within @1eight\nminutes@0.",
-  "Theater of operations: \n  Hangar Row\nEnemy forces:\n  Flyer x6\nObjective: Destroy all\nTime limit: 8:00",
+  "Theater of operations: \n  Hangar Row\nEnemy forces:\n  Flyer x6\nObjective: Destroy all",
 ]

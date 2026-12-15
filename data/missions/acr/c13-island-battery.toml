@@ -3,19 +3,18 @@
 # Armored Core (AC1) map 102 (Remove Gun Emplacement's shallow water, five gun
 # islands). Master of Arena's Eliminate Intruders units (map 16) stand where AC1's
 # guns stood: MTs on the middle island (its four big guns) and the four corner
-# islands, two AC-bodied units wading between them.
+# islands, two heavy MTs wading between them.
 
 id        = "C13"
 name      = "Island Battery"
 requester = "Chrome"
 map       = 102
 reward    = 26000
-time      = "8:00"
 layout    = "none"
 fence     = 25500
 # Owner's play-test, 2026-12-10: "Island battery is missing the skybox from
 # ocean platform. Enemies should spawn in groups instead of randomly
-# scattered." Two groups, each an AC-bodied leader with its MTs: the first on
+# scattered." Two groups, each an heavy MT leader with its MTs: the first on
 # the middle island, the second on a corner island, coming in once the
 # first is down. The sky is Ocean Platform's (demo_stage.c k_backdrops).
 add_from  = 16
@@ -36,6 +35,6 @@ win       = "destroy all"
 
 pages = [
   "Murakumo has dug in on the gun\nislands in the shallows. Their\nbatteries cover our supply route.",
-  "Destroy @1both groups@0: an AC-bodied\nleader and four MTs on the middle\nisland, then a second group on a\ncorner island. Finish within\n@1eight minutes@0.",
-  "Theater of operations: \n  Gun islands\nEnemy forces:\n  MT x7\n  AC-bodied unit x2\nObjective: Destroy all\nTime limit: 8:00",
+  "Destroy @1both groups@0: an heavy MT\nleader and four MTs on the middle\nisland, then a second group on a\ncorner island.",
+  "Theater of operations: \n  Gun islands\nEnemy forces:\n  MT x7\n  Heavy MT x2\nObjective: Destroy all",
 ]

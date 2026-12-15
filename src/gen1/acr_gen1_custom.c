@@ -110,7 +110,8 @@ int acr_gen1_custom_parse(const char *text, size_t len, acr_gen1_custom *c, char
                     read_string(p, le, w, sizeof w);
                     if (!strcmp(w, "drop")) c->drop_intro = 1;
                     else if (!strcmp(w, "squad")) c->squad_intro = 1;
-                    else { say_err(err, err_size, "intro must be \"squad\" or \"drop\"", w); return 0; }
+                    else if (!strcmp(w, "battle")) c->battle_intro = 1;
+                    else { say_err(err, err_size, "intro must be \"squad\", \"drop\" or \"battle\"", w); return 0; }
                 }
                 else if (!strcmp(key, "fog")) {   /* fog = [start, end], world units from the eye */
                     char *q;
@@ -761,6 +762,7 @@ void acr_gen1_custom_info(const acr_gen1_custom *c, acr_gen1_mission_info *m) {
     m->dust = c->dust;
     m->music = c->music;
     m->drop_intro = c->drop_intro;
+    m->battle_intro = c->battle_intro;
     m->needs = c->needs;
     memcpy(m->need, c->need, sizeof m->need);
     m->step = c->step;

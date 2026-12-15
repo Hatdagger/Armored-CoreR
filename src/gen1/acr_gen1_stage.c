@@ -241,6 +241,17 @@ int acr_gen1_stage_ceiling(const acr_gen1_stage *s, int32_t x, int32_t z, int32_
     return found;
 }
 
+int acr_gen1_stage_above(const acr_gen1_stage *s, int32_t x, int32_t z, int32_t y, int32_t *above_y, int *faces_up) {
+    int found = 0;
+    for (uint32_t i = 0; i < s->polys; ++i) {
+        const acr_gen1_stage_poly *pl = &s->poly[i];
+        int32_t yy;
+        if (!stands_on(pl) || pl->lo[1] >= y || !surface_y(pl, x, z, &yy) || yy >= y) continue;
+        if (!found || yy > *above_y) { *above_y = yy; *faces_up = pl->n[1] < 0; found = 1; }
+    }
+    return found;
+}
+
 int acr_gen1_stage_push(const acr_gen1_stage *s, int32_t *x, int32_t *z, int32_t feet_y, int32_t height,
                         int32_t radius, int32_t step) {
     int moved = 0;

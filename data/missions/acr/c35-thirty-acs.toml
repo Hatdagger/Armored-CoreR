@@ -15,7 +15,6 @@ name      = "Raider Waves"   # was "Thirty ACs" (30 ACs at once) until 2026-12-1
 requester = "Raven's Nest"   # a Nest job (docs/FACTIONS.md, 2026-12-12; was Murakumo Millennium)
 map       = 15
 reward    = 60000
-time      = "8:00"
 
 layout    = "MOA-15"
 wrecked   = [4, 5, 6, 7, 8, 9, 10]
@@ -68,5 +67,5 @@ win       = "destroy all"
 pages = [
   "A raider band has gathered in\nthe desert: six ACs, all in\nstolen machines. We've hired\nthree Ravens beside you.",
   "Destroy @1every raider AC@0. Three\nwill attack; the other three\nhang back firing missiles until\nthe first group falls.",
-  "Theater of operations: \n  Desert\nAllies:\n  AC x3\nEnemy forces:\n  AC x6 (2 groups)\nObjective: Destroy all\nTime limit: 8:00",
+  "Theater of operations: \n  Desert\nAllies:\n  AC x3\nEnemy forces:\n  AC x6 (2 groups)\nObjective: Destroy all",
 ]

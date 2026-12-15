@@ -58,4 +58,46 @@ void mission_intro_camera(const mission_intro_scene *s, float t_ms, float eye[3]
  * 480 lines (nothing under 12 HUD units). */
 void mission_intro_draw(float hud_w, float t_ms, const char *mission, const char *const names[3], int squad);
 
+/* A mission file's battle intro (`intro = "battle"`; owner, 2026-12-14: "missions
+ * need intros and transitions too. it's just so boring and repetitive to get
+ * same thing every time" and, of the AC1 dunes map, "let's repurpose that stage
+ * for some kind of big battle"). Its own shots, none of the squad intro's or the
+ * arena's. Both forces are already moving (the units' AI runs through it: the
+ * lines close and the first shots fly); you are held out of sight, then put
+ * behind your own line ground boosting forward, and take over at full speed.
+ *   0    -  500  black, fading in
+ *   500  - 3800  high over the gap between the two forces, sliding along it, the
+ *                mission's name
+ *   3800 - 6600  low on the sand in front of the enemy force as it comes on; an
+ *                ENEMY FORCES plate with what it has
+ *   6600 - 8800  behind your side's line, looking past it at the enemy; an
+ *                ALLIED FORCES plate
+ *   8800 - 11000 your AC ground boosting in from behind the line, the camera
+ *                low beside it, easing into the fight camera over the last 700
+ * Coordinates as mission_intro_scene's (drawn world, y up). */
+#define BATTLE_INTRO_MS        11000
+#define BATTLE_INTRO_HIGH_MS    3800.0f
+#define BATTLE_INTRO_FOE_MS     6600.0f
+#define BATTLE_INTRO_OWN_MS     8800.0f
+#define BATTLE_INTRO_RUN        3600     /* you start your run this far behind your start (about 2.2 s of boost) */
+
+typedef struct battle_intro_scene {
+    float foe[3], own_side[3];   /* the middle of each force at the start (own side: allies, else your start) */
+    float foe_now[3], own_now[3];   /* ... and now (the forces move through the intro) */
+    float own[3];                /* your AC now */
+    float own_yaw;               /* your run's way (radians; forward is (sin, 0, cos)) */
+    float fight_eye[3], fight_look[3];
+} battle_intro_scene;
+
+void battle_intro_camera(const battle_intro_scene *s, float t_ms, float eye[3], float look[3]);
+
+/* What each side has, for the plates (counted when the intro starts). */
+typedef struct battle_intro_counts {
+    int foe_ac, foe_mt, foe_air, foe_later;   /* later: held back (waves) */
+    int own_ac, own_mt, own_air;
+} battle_intro_counts;
+
+/* The overlay (hud_w x 480 HUD grid, 4:3 CRT at 480 lines: nothing under 12). */
+void battle_intro_draw(float hud_w, float t_ms, const char *mission, const battle_intro_counts *n);
+
 #endif

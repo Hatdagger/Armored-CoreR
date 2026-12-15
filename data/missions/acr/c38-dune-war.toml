@@ -1,0 +1,98 @@
+# C38 Dune War: Armored-CoreR's own mission (docs/missions/CUSTOM.md).
+# Owner, 2026-12-14: "we have a big desert map stage that's actually really
+# cool but enemies are far too spread out. let's repurpose that stage for some
+# kind of big battle" and "missions need intros and transitions too. it's just
+# so boring and repetitive to get same thing every time".
+#
+# Armored Core (AC1) map 136, the open dunes of Stop Gang (C23 Dune Gang's map,
+# whose gang stands up to 20,000 apart). Here two forces meet in the middle of
+# the map instead: your side's line (4 AC units and 6 MTs) a few thousand ahead
+# of your start, the enemy's (4 AC units, 9 MTs, 2 hover gunships) packed
+# within about 4,500 of one spot 10,000 north, and 6 more MTs coming in once
+# the first force is down. Its own intro (intro = "battle", mission_intro.h):
+# the forces already moving and the first shots flying while you watch, then
+# you boost in from behind your line.
+#
+# The dunes are gentle (floor 30-350 above 0, the game's probe on
+# collision.txt): ground units and AC units are given y 0 and stand on the sand
+# under them. Everything sits around x 0 so MAP SIDE's mirror changes nothing.
+
+id        = "C38"
+name      = "Dune War"
+requester = "Murakumo Millennium"
+against   = "Chrome"
+map       = 136
+reward    = 50000
+layout    = "none"
+start_at  = [0, 0, 9000, 2048]   # facing north, toward the enemy
+intro     = "battle"
+
+# A tighter field than Dune Gang's 25,500 keeps the fight together.
+fence     = 16000
+fog       = [7000, 22000]   # sand haze (as C2's desert); the far reinforcements come out of it
+dust      = true
+music     = 50              # the disc's "enemy Raven appears" song (sound-map.md §7); a guess, easy to change
+
+squad_card  = [0, 3, 0, 0, 0, 255, 41, 255, 0, 1, 0, 0, 1]   # C2's card build (owner's UTUROA)
+squad_paint = [44, 30, 12, 24, 14, 6, 8, 8, 8, 34, 30, 22]   # the enemy: sand and rust
+ally_paint  = [8, 20, 40, 4, 10, 20, 8, 8, 8, 30, 30, 30]   # your side: blue (as C35's allies)
+squad_ap     = 60
+squad_damage = 50
+enemy_damage = 50
+enemy_impact = 50
+kill_pay     = 1500
+
+# ---- Your side (team 0) ----
+# 50-53: four AC units in two pairs (desert winds), a little ahead of you.
+# ["AC", "PILOT", hand, back_right, x, y, z, facing, "TACTIC", group]
+ac_unit = ["Dust Devil", "SIROCCO", 2, 2, -3000, 0, 6000, 2048, "BALANCED", 1]
+ac_unit = ["Haboob", "KHAMSIN", 2, 1, -1000, 0, 6300, 2048, "FLANK", 1]
+ac_unit = ["Mirage", "SIMOOM", 2, 4, 1000, 0, 6300, 2048, "BALANCED", 2]
+ac_unit = ["Dune Runner", "HARMATTAN", 2, 2, 3000, 0, 6000, 2048, "COVER", 2]
+# 54-59: six light MTs in a line in front of them.
+unit = ["16:2", -5000, 0, 4500, 2048]
+unit = ["16:2", -3000, 0, 4300, 2048]
+unit = ["16:2", -1000, 0, 4100, 2048]
+unit = ["16:2", 1000, 0, 4100, 2048]
+unit = ["16:2", 3000, 0, 4300, 2048]
+unit = ["16:2", 5000, 0, 4500, 2048]
+allies = [50, 51, 52, 53, 54, 55, 56, 57, 58, 59]
+
+# ---- The enemy (team 1), packed round x 0, z -5,000 ----
+# 60-65: a block of six light MTs at the front.
+unit = ["16:2", -2000, 0, -3000, 0]
+unit = ["16:2", 0, 0, -2800, 0]
+unit = ["16:2", 2000, 0, -3000, 0]
+unit = ["16:2", -2000, 0, -4000, 0]
+unit = ["16:2", 0, 0, -3800, 0]
+unit = ["16:2", 2000, 0, -4000, 0]
+# 66-68: three heavy MTs behind them.
+unit = ["16:1", -1600, 0, -5400, 0]
+unit = ["16:1", 0, 0, -5600, 0]
+unit = ["16:1", 1600, 0, -5400, 0]
+# 69-70: two hover gunships over the wings.
+unit = ["4:1", -3800, -400, -4600, 0]
+unit = ["4:1", 3800, -400, -4600, 0]
+# 71-74: four AC units: a pair on the wings that goes in hard, and a pair
+# hanging back behind the heavies with missiles.
+ac_unit = ["Sidewinder", "ADDER", 2, 2, -4200, 0, -5600, 0, "RUSH", 3]
+ac_unit = ["Stinger", "SCORPIO", 2, 1, 4200, 0, -5600, 0, "FLANK", 3]
+ac_unit = ["Long Fang", "JACKAL", 2, 4, -1000, 0, -7400, 0, "SNIPER", 4]
+ac_unit = ["Far Eye", "VULTURE", 2, 2, 1000, 0, -7400, 0, "SNIPER", 4]
+
+# 75-80: the second wave, out in the haze to the north, once the first force is down.
+unit = ["16:2", -2500, 0, -14500, 0]
+unit = ["16:2", -800, 0, -14800, 0]
+unit = ["16:2", 800, 0, -14800, 0]
+unit = ["16:2", 2500, 0, -14500, 0]
+unit = ["16:1", -1200, 0, -15500, 0]
+unit = ["16:1", 1200, 0, -15500, 0]
+wave = [75, 76, 77, 78, 79, 80]
+
+win       = "destroy all"
+
+pages = [
+  "Chrome is pushing a whole column\nacross the dunes. Our line holds\nthe middle of the desert: four\nRavens and a company of MTs.",
+  "Join the line and @1break their\ncolumn@0: four ACs, nine MTs and\ntwo gunships, then the six MTs\ncoming up behind. 1,500 per kill.",
+  "Theater of operations: \n  Desert dunes\nAllies:\n  AC x4, MT x6\nEnemy forces:\n  AC x4, MT x15, gunship x2\nObjective: Destroy all",
+]
