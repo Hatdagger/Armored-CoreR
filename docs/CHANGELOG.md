@@ -2,6 +2,33 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-15: ACR ARENA / DEEP LEAGUE: varied backstories, fewer ties, profile fits the whole text
+
+**Why.** Owner: "the units seem to share a lot of similar backstories in the new arena. the scrolling pages are a
+nice touch but the layout should probably be re-arranged to better accommodate all the new text instead of
+scrolling it. not everyone has to be related".
+
+**Now.**
+- `data/arena/acr-arena.txt`: about 55 profiles rewritten to stop repeating the same shapes ("a former X who...",
+  "leader of the X, a Y crew that...", "X's sister", "the first AC new pilots meet"). `ties` is now optional and
+  kept on 13 ACs only (Solace, Halo Meridian, Sandor Peak, Rosa Fletcher, General Volk, Nell Vance, the Architect,
+  Dr. Kalderon, Subject 7, Echo, Marshal Dean, Rosalind Faire, Coral Vance). Nine family links are gone, and seven
+  pilots were renamed so they no longer share a surname or first name with someone else: Odell Price, Tobias
+  Lindqvist, Suzu Hara, Sgt. Nadia Orlova, Cole Brandt, Otto Graef, Emery Quinn, Leila Saab, Peggy Mole, Zaza
+  Moreau. Builds, paint, emblems, AI, prizes and order are unchanged.
+- `src/platform/sdl3/arena.c`: these two arenas get their own profile page, `draw_acr_profile`. A 172 px top row
+  holds the emblem, rank, pilot, AC, class and team on the left and the AC on the right. Under it, a full-width box
+  shows the whole story (9 lines of 36 characters at 16 px) with the ties in yellow below. No more pages turning
+  every 6 s (`draw_acr_pages` is gone). Other arenas' profiles are unchanged; the footer hints moved to
+  `profile_hints`, shared by both.
+- `tools/arena/acr_arena_check.py`: fails an AC whose story + ties need more than 9 lines, and reads imports that
+  repeat a key in a part file.
+
+**Checked.** Checker: 98 ACs, 0 failing. ctest 61/61. Headless 640x480: profiles for ranks 1, 47, 48 of ACR ARENA
+and 1, 11, 38, 48 of the Deep League (the longest texts, the Architect and Solace with ties, fill 9 lines and fit).
+
+**Way back.** `git revert -m 1 <this PR's merge commit>`. Saves are untouched (ladders key on rank, not names).
+
 ## 2026-12-15: [Gen2] Feel pass, part 2: AC2 Ravens fly on AC2's own arena AI
 
 **Why.** Roadmap step 5 (feel pass): an arena Raven should fight the way it does in Armored Core 2. Until now its
