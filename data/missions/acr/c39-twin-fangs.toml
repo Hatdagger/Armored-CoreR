@@ -1,0 +1,29 @@
+# C39 Twin Fangs: Armored-CoreR's own mission (docs/missions/CUSTOM.md).
+# Owner, 2026-12-15: "let's add more AC squads of 3 and AC pairs for players
+# to encounter". An AC pair on our own Freight Yard map (172, C29's): a
+# light reverse-joint build, one rushing in while the other swings wide.
+
+id        = "C39"
+name      = "Twin Fangs"
+requester = "Chrome"
+against   = "Murakumo Millennium"
+map       = 172
+reward    = 40000
+layout    = "none"
+fence     = 20000
+
+# core XCL-01, head HD-ONE, arms AN-101, legs LB-4400, blade LS-2001, no
+# back left, FCS COMDEX-C7, generator GPS-V6, booster B-T001
+squad_card  = [1, 7, 0, 14, 0, 0, 255, 255, 0, 1, 0, 0, 2]
+squad_paint = [40, 6, 6, 12, 12, 12, 60, 50, 20, 20, 20, 20]
+ac_unit = ["Black Fang", "VARGA", 3, 1, -1200, 0, -7000, 0, "RUSH", 1]      # WG-MG500 machine gun, WM-S40/2 missiles
+ac_unit = ["Hound Tooth", "KESTREL", 2, 2, 1500, 0, -6000, 0, "FLANK", 1]   # WG-MGA1 machine gun, WM-S60/4 missiles
+squad_ap     = 55
+squad_damage = 50
+win       = "destroy all"
+
+pages = [
+  "Murakumo sent a pair of hunters\nafter our freight. They work as\none: a fast AC that comes straight\nat you and a second that circles.",
+  "Destroy @1both ACs@0. Watch your\nflank: while one keeps you busy,\nthe other is going round.",
+  "Theater of operations: \n  Freight yard\nEnemy forces:\n  AC x2\nObjective: Destroy both ACs",
+]

@@ -2,6 +2,28 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-15: Missions: an intro for every mission, enemy AC voice lines, AC pairs and squads (C39-C43), more unit kinds
+
+**Why.** Owner, 2026-12-14/15: "missions need intros and transitions too. it's just so boring and repetitive to get
+same thing every time", "enemy AC's in missions should get their own intros and voice lines", "let's add more AC
+squads of 3 and AC pairs for players to encounter", "we need more enemy variety and mission variety".
+
+**Now.**
+- Three new camera intros beside C38's battle intro (`intro = "recon"` / `"insert"` / `"rival"` / `"none"`), each
+  with its own way in from black (static, shutters, a red wipe). A mission file with no `intro` gets one picked
+  (`acr_gen1_custom_intro`): rival with enemy AC units, battle with allies, else insert / recon by turns. Drop and
+  squad missions keep theirs. Details in `docs/missions/CUSTOM.md`.
+- The rival intro shows the lead enemy AC close up with its AC and pilot names and a line from the pilot; in the
+  fight, enemy AC pilots speak in the radio box (opening, hurt, downed, a teammate lost, a taunt when you're low).
+- New missions C39 Twin Fangs (pair), C40 Crossfire Trio (squad), C41 Hunter Pair (pair + MTs), C42 Two Squads
+  (two trios, the second as a wave), C43 Bridge Duel (pair on the causeway); each its own build and paint.
+- C9, C11, C13, C18, C23, C29 swap some of their MTs for other discs' units (tanks, spider MTs, siege MTs, moth
+  snipers, energy MTs, AC1 walkers).
+- Headless: every new style seen on screen, C39-C43 and the six changed missions won with
+  `ACR_UNITS_DOWN_EVERY`, `test_gen1_mspec` checks the picks.
+
+**Way back.** Revert this PR. Only the automatic intros: make `acr_gen1_custom_intro` return `c->battle_intro`
+when set and 0 otherwise. Only the voice lines: drop the `g_voice` block in `main.c`'s fight loop.
 ## 2026-12-15: Rogue Arena's solo ladder back to 49 + 1 (50 ranks)
 
 **Why.** Owner, 2026-12-15: "let's increase it back up to 50 like it originally had". AC1Recomp's run (where Rogue

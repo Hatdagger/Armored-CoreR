@@ -1,7 +1,7 @@
 # C31 Bastion Siege: Armored-CoreR's own mission (docs/missions/CUSTOM.md).
 # Owner, 2026-12-09: new single-player maps of similar themes from the current stages.
 # Map 174: Twin Bastions (two moated forts side by side), made from PP map 65. Eliminate Intruders MTs
-# (map 16) and an heavy MT in each fort's yard.
+# (map 16) and a heavy MT in each fort's yard.
 
 id        = "C31"
 name      = "Bastion Siege"

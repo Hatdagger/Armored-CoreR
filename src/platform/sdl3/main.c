@@ -1402,7 +1402,41 @@ static struct {
     float foe[3], side[3];
     battle_intro_counts n;
     float last_t;
+    /* the style (ACR_GEN1_INTRO_*, mission_intro.h "More camera intros"),
+     * its length, when you're put on your run (or your start), your run's
+     * length (0: you stand on your start); the lead enemy AC (unit, -1
+     * none), where it stood at the count, its names and line */
+    int style, total, run_len;
+    float run_at;
+    int rival, rival_tactic;
+    float rival_at[3];
+    const char *rival_ac, *rival_pilot, *rival_line;
+    int recon_picked;
+    float recon_turn;
 } g_bintro;
+/* Enemy AC pilots' radio lines in our missions (owner, 2026-12-14: "enemy
+ * AC's in missions should get their own intros and voice lines"): the lead
+ * opens, each says something when hurt past half and when it goes down,
+ * one left standing answers a teammate's loss, and one taunts you once your
+ * AP is low. AC units (`ac_unit`) and a mission's squad ACs. Lines from
+ * missions_pilot_line, shown in the radio box as "PILOT: line"; at most one
+ * every 3.5 s, a downed pilot's own line first. Index: unit u, or 64 + k
+ * for squad fighter k. */
+static struct {
+    int opened, taunted, pending_lost;
+    uint32_t next_ms, lost_at;
+    uint8_t hurt[ACR_GEN1_MAX_UNITS + ACR_GEN1_MAX_FIGHTERS], down[ACR_GEN1_MAX_UNITS + ACR_GEN1_MAX_FIGHTERS];
+    int32_t own_ap_max, ap_max[ACR_GEN1_MAX_FIGHTERS];
+} g_voice;
+static void radio_say(const char *t);
+static void voice_say(const char *pilot, const char *line, int force) {
+    const uint32_t now = SDL_GetTicks();
+    if (!line || (!force && now < g_voice.next_ms)) return;
+    char t[160];
+    SDL_snprintf(t, sizeof t, "%s: %s", pilot && pilot[0] ? pilot : "ENEMY AC", line);
+    radio_say(t);
+    g_voice.next_ms = now + 3500;
+}
 static int intro_wanted(void) { return g_settings.fight_intro && !SDL_getenv("ACR_NO_INTRO"); }
 static void intro_name(int k, const char *ac, const char *pilot) {
     if (k < 0 || k >= ACR_GEN1_MAX_FIGHTERS) return;
@@ -5779,23 +5813,60 @@ int main(int argc, char **argv) {
                 }
                 /* The battle intro (mission_intro.h): the forces' AI runs through it;
                  * you are held out of sight, then boost in from behind your start. */
+                SDL_zero(g_voice);
+                g_voice.own_ap_max = (int32_t)battle.f[0].ap;
+                for (int k_ = 1; k_ < ACR_GEN1_MAX_FIGHTERS; ++k_) g_voice.ap_max[k_] = (int32_t)battle.f[k_].ap;
                 g_bintro.on = 0;
-                if (!squad_ && !g_split_coop && missions_battle_intro() && intro_wanted()) {
+                if (!squad_ && !g_split_coop && missions_intro_style() && intro_wanted() && !missions_drop_intro()) {
                     SDL_zero(g_bintro);
                     g_bintro.on = 1;
+                    g_bintro.rival = -1;
+                    g_bintro.style = missions_intro_style();
+                    g_bintro.total = mission_intro_style_ms(g_bintro.style);
                     g_bintro.own = (acr_gen1_mission_spot){ P->x / 64, P->y / 64, P->z / 64, P->yaw };
                     const uint16_t f_ = (uint16_t)(P->yaw & 4095);
+                    switch (g_bintro.style) {
+                    case ACR_GEN1_INTRO_RECON: g_bintro.run_len = 0; g_bintro.run_at = RECON_INTRO_FEED_MS; break;
+                    case ACR_GEN1_INTRO_RIVAL: g_bintro.run_len = BATTLE_INTRO_RUN; g_bintro.run_at = RIVAL_INTRO_FACE_MS; break;
+                    case ACR_GEN1_INTRO_INSERT: {
+                        /* as long as the way behind your start is clear, up to 9,000;
+                         * timed to reach your start about as the intro ends */
+                        int32_t len_ = INSERT_INTRO_RUN_MAX;
+                        if (g_stage_on) {
+                            const int32_t a_[3] = { g_bintro.own.x, g_bintro.own.y - 150, g_bintro.own.z };
+                            const int32_t b_[3] = { a_[0] - (int32_t)((int64_t)(len_ + 400) * acr_gen1_sin(f_) / 4096), a_[1],
+                                                    a_[2] - (int32_t)((int64_t)(len_ + 400) * acr_gen1_cos(f_) / 4096) };
+                            int32_t t_ = 0;
+                            if (acr_gen1_stage_segment(&g_stage.collision, a_, b_, &t_)) len_ = (int32_t)((int64_t)(len_ + 400) * t_ / 1024) - 400;
+                            for (; len_ > 0; len_ -= 500) {   /* ground there, not above your start (some starts are in the air) */
+                                int32_t fy_;
+                                const int32_t x_ = g_bintro.own.x - (int32_t)((int64_t)len_ * acr_gen1_sin(f_) / 4096);
+                                const int32_t z_ = g_bintro.own.z - (int32_t)((int64_t)len_ * acr_gen1_cos(f_) / 4096);
+                                if (acr_gen1_stage_floor(&g_stage.collision, x_, z_, g_bintro.own.y - 600, &fy_)) break;
+                            }
+                        }
+                        if (len_ < 1200) len_ = 0;
+                        g_bintro.run_len = len_;
+                        g_bintro.run_at = len_ ? (float)INSERT_INTRO_MS - 700.0f - (float)len_ / INTRO_BOOST_SPEED : INSERT_INTRO_WIDE_MS;
+                        if (g_bintro.run_at < 0.0f) g_bintro.run_at = 0.0f;
+                        break;
+                    }
+                    default: g_bintro.run_len = BATTLE_INTRO_RUN; g_bintro.run_at = BATTLE_INTRO_OWN_MS; break;
+                    }
                     g_bintro.run_from = g_bintro.own;
-                    g_bintro.run_from.x -= (int32_t)((int64_t)BATTLE_INTRO_RUN * acr_gen1_sin(f_) / 4096);
-                    g_bintro.run_from.z -= (int32_t)((int64_t)BATTLE_INTRO_RUN * acr_gen1_cos(f_) / 4096);
-                    {
+                    g_bintro.run_from.x -= (int32_t)((int64_t)g_bintro.run_len * acr_gen1_sin(f_) / 4096);
+                    g_bintro.run_from.z -= (int32_t)((int64_t)g_bintro.run_len * acr_gen1_cos(f_) / 4096);
+                    if (g_bintro.run_len) {
                         int32_t fy_;
-                        if (g_stage_on && acr_gen1_stage_floor(&g_stage.collision, g_bintro.run_from.x, g_bintro.run_from.z, -30000, &fy_))
-                            g_bintro.run_from.y = fy_;   /* on the sand there */
+                        if (g_stage_on && acr_gen1_stage_floor(&g_stage.collision, g_bintro.run_from.x, g_bintro.run_from.z,
+                                                               g_bintro.style == ACR_GEN1_INTRO_BATTLE ? -30000 : g_bintro.own.y - 600, &fy_))
+                            g_bintro.run_from.y = fy_;   /* on the ground there */
                     }
                     battle.mission.run.frozen = 0;
                     battle.mission.run.skip_start = 1;   /* the intro is the start: control at its end */
-                    live_ms = -BATTLE_INTRO_MS;
+                    live_ms = -g_bintro.total;
+                    SDL_Log("missions: intro style %d, %d ms, run %d from %.0f ms", g_bintro.style, g_bintro.total, g_bintro.run_len,
+                            (double)g_bintro.run_at);
                 }
                 if (g_split_coop) {
                     battle.mission.foe = 2;
@@ -8070,7 +8141,7 @@ int main(int argc, char **argv) {
                  * ground boosting in; at the end (or a skip) the controls. */
                 if (g_bintro.on) {
                     if (!round_over && live_ms < 0) {
-                        const float t_ = (float)(live_ms + BATTLE_INTRO_MS);
+                        const float t_ = (float)(live_ms + g_bintro.total);
                         g_bintro.last_t = t_;
                         if (!g_bintro.counted && t_ >= 150.0f) {
                             battle_intro_counts *n_ = &g_bintro.n;
@@ -8101,27 +8172,91 @@ int main(int argc, char **argv) {
                                 const float yw_ = (float)g_bintro.own.facing * (6.2831853f / 4096.0f);
                                 g_bintro.foe[0] += SDL_sinf(yw_) * 8000.0f; g_bintro.foe[2] += SDL_cosf(yw_) * 8000.0f;
                             }
+                            /* the lead enemy AC (the rival intro's close-up): the first enemy AC unit */
+                            for (int u_ = 0; u_ < battle.units && g_bintro.rival < 0; ++u_) {
+                                const acr_gen1_unit *q_ = &battle.unit[u_];
+                                if (q_->acu && q_->team != 0 && q_->active && !q_->down &&
+                                    missions_acu_names(q_->record, &g_bintro.rival_ac, &g_bintro.rival_pilot, &g_bintro.rival_tactic)) {
+                                    g_bintro.rival = u_;
+                                    g_bintro.rival_at[0] = q_->x / 64.0f; g_bintro.rival_at[1] = -q_->y / 64.0f; g_bintro.rival_at[2] = q_->z / 64.0f;
+                                    g_bintro.rival_line = missions_pilot_line(g_bintro.rival_tactic, MISSIONS_PILOT_OPEN, (unsigned)u_ * 7u + (unsigned)q_->record);
+                                }
+                            }
                             g_bintro.counted = 1;
                             SDL_Log("missions: battle intro: enemy %d AC, %d MT, %d air (%d later); allied %d AC, %d MT, %d air",
                                     n_->foe_ac, n_->foe_mt, n_->foe_air, n_->foe_later, n_->own_ac, n_->own_mt, n_->own_air);
                         }
-                        if (t_ < BATTLE_INTRO_OWN_MS) {   /* out of sight, far over its start */
+                        if (t_ < g_bintro.run_at) {   /* out of sight, far over its start */
                             P->x = P->px = P->sx = g_bintro.own.x * 64;
                             P->z = P->pz = P->sz = g_bintro.own.z * 64;
                             P->y = P->py = P->sy = (g_bintro.own.y - 40000) * 64;
                             P->vx = P->vy = P->vz = 0;
                         } else {
                             if (!g_bintro.ran) { spot_spawn(P, def, &g_bintro.run_from); g_bintro.ran = 1; }
-                            in2[0].move = 1;
-                            in2[0].boost = t_ >= BATTLE_INTRO_OWN_MS + 150.0f;   /* a fresh press after the re-place */
+                            in2[0].move = g_bintro.run_len ? 1 : 0;   /* (recon: you stand on your start) */
+                            in2[0].boost = g_bintro.run_len && t_ >= g_bintro.run_at + 150.0f;   /* a fresh press after the re-place */
                             P->energy = def->stats.energy_capacity; P->drained = 0;
                         }
                     } else {
-                        if (g_bintro.last_t < (float)BATTLE_INTRO_MS - 200.0f) spot_spawn(P, def, &g_bintro.own);   /* skipped */
+                        if (g_bintro.last_t < (float)g_bintro.total - 200.0f) spot_spawn(P, def, &g_bintro.own);   /* skipped */
                         g_bintro.on = 0;
                         if (!round_over) live_ms = ACR_GEN1_READY_MS + ACR_GEN1_GO_MS;
                         if (battle.mission.run.control_at < 0) battle.mission.run.control_at = (int32_t)battle.mission.run.tick;
                     }
+                }
+                /* Enemy AC pilots' lines (g_voice above), once you have the controls. */
+                if (battle.mission.spec && battle.mission.spec->ours && !round_over && live_ms >= 0 && !g_bintro.on) {
+                    const uint32_t now_ = SDL_GetTicks();
+                    int na_ = 0;   /* enemy ACs still standing */
+                    /* the enemy ACs: who, tactic, standing */
+                    for (int i_ = 0; i_ < battle.units + ACR_GEN1_MAX_FIGHTERS; ++i_) {
+                        const char *pl_ = NULL, *ac_ = NULL;
+                        int tac_ = 0, down_ = 0, hurt_ = 0;
+                        if (i_ < battle.units) {
+                            const acr_gen1_unit *q_ = &battle.unit[i_];
+                            if (!q_->acu || q_->team == 0 || (!q_->active && !q_->down)) continue;
+                            if (!missions_acu_names(q_->record, &ac_, &pl_, &tac_)) continue;
+                            down_ = q_->down || q_->ap <= 0;
+                            hurt_ = q_->ap * 2 < q_->ap_max;
+                        } else {
+                            const int k_ = i_ - battle.units;
+                            if (k_ < 1 || k_ >= acr_gen1_battle_fighters(&battle) || acr_gen1_battle_team(&battle, k_) == 0 ||
+                                !g_voice.ap_max[k_]) continue;
+                            pl_ = g_intro_pilot[k_][0] ? g_intro_pilot[k_] : g_intro_ac[k_];
+                            down_ = battle.f[k_].ap <= 0;
+                            hurt_ = (int32_t)battle.f[k_].ap * 2 < g_voice.ap_max[k_];
+                        }
+                        const int v_ = i_ < battle.units ? i_ : ACR_GEN1_MAX_UNITS + (i_ - battle.units);
+                        const unsigned seed_ = (unsigned)i_ * 7u + (unsigned)battle.mission.run.tick / 97u;
+                        if (down_) {
+                            if (!g_voice.down[v_]) {
+                                g_voice.down[v_] = 1;
+                                voice_say(pl_, missions_pilot_line(tac_, MISSIONS_PILOT_DOWN, seed_), 1);
+                                g_voice.pending_lost = 1; g_voice.lost_at = now_ + 2500;
+                            }
+                            continue;
+                        }
+                        ++na_;
+                        if (!g_voice.opened && live_ms > 1500 && g_bintro.style != ACR_GEN1_INTRO_RIVAL) {
+                            g_voice.opened = 1;   /* (the rival intro already had the lead's line) */
+                            voice_say(pl_, missions_pilot_line(tac_, MISSIONS_PILOT_OPEN, seed_), 0);
+                        }
+                        if (hurt_ && !g_voice.hurt[v_] && now_ >= g_voice.next_ms) {
+                            g_voice.hurt[v_] = 1;
+                            voice_say(pl_, missions_pilot_line(tac_, MISSIONS_PILOT_HURT, seed_), 0);
+                        }
+                        if (g_voice.pending_lost && now_ >= g_voice.lost_at && now_ >= g_voice.next_ms) {
+                            g_voice.pending_lost = 0;
+                            voice_say(pl_, missions_pilot_line(tac_, MISSIONS_PILOT_LOST_ONE, seed_), 0);
+                        }
+                        if (!g_voice.taunted && g_voice.own_ap_max > 0 && (int32_t)battle.f[0].ap * 10 < g_voice.own_ap_max * 3 &&
+                            battle.f[0].ap > 0 && now_ >= g_voice.next_ms) {
+                            g_voice.taunted = 1;
+                            voice_say(pl_, missions_pilot_line(tac_, MISSIONS_PILOT_TAUNT, seed_), 0);
+                        }
+                    }
+                    if (!na_) g_voice.pending_lost = 0;
+                    if (g_bintro.style == ACR_GEN1_INTRO_RIVAL) g_voice.opened = 1;
                 }
                 /* [Gen2] its AC2 energy bar: AC2 energy weapons pay from it
                  * and the AI reads it (feel pass; the Gen 1 bar was used) */
@@ -8747,7 +8882,40 @@ int main(int argc, char **argv) {
                         bs_.own[0] = px; bs_.own[1] = py; bs_.own[2] = pz;
                         bs_.own_yaw = (float)g_bintro.own.facing * (6.2831853f / 4096.0f);
                         for (int c = 0; c < 3; ++c) { bs_.fight_eye[c] = eye[c]; bs_.fight_look[c] = look[c]; }
-                        battle_intro_camera(&bs_, lt_ + (float)BATTLE_INTRO_MS, eye, look);
+                        intro_style_scene is_;
+                        SDL_zero(is_);
+                        is_.b = bs_;
+                        is_.start[0] = (float)g_bintro.own.x; is_.start[1] = (float)-g_bintro.own.y; is_.start[2] = (float)g_bintro.own.z;
+                        is_.run_from[0] = (float)g_bintro.run_from.x; is_.run_from[1] = (float)-g_bintro.run_from.y;
+                        is_.run_from[2] = (float)g_bintro.run_from.z;
+                        is_.run_at = g_bintro.run_at;
+                        if (!g_bintro.ran) for (int c = 0; c < 3; ++c) is_.b.own[c] = is_.run_from[c];   /* where your run will begin */
+                        if (g_bintro.rival >= 0 && g_bintro.rival < battle.units) {
+                            const acr_gen1_unit *q_ = &battle.unit[g_bintro.rival];
+                            is_.have_rival = 1;
+                            for (int c = 0; c < 3; ++c) is_.rival[c] = g_bintro.rival_at[c];
+                            is_.rival_now[0] = q_->x / 64.0f; is_.rival_now[1] = -q_->y / 64.0f; is_.rival_now[2] = q_->z / 64.0f;
+                        }
+                        if (g_bintro.style == ACR_GEN1_INTRO_RECON && g_bintro.counted && !g_bintro.recon_picked) {
+                            /* the feed's camera: the first turn round the enemy with a clear view down
+                             * to it (a fortress wall or a roof would fill the picture) */
+                            g_bintro.recon_picked = 1;
+                            for (int k_ = 0; k_ < 8; ++k_) {
+                                is_.recon_turn = (float)k_ * 0.785398f;
+                                float e2_[3], l2_[3];
+                                int clear_ = 1;
+                                for (int m_ = 0; m_ < 3 && clear_ && g_stage_on; ++m_) {
+                                    intro_style_camera(g_bintro.style, &is_, RECON_INTRO_FEED_MS * (float)m_ / 2.5f, e2_, l2_);
+                                    const int32_t a_[3] = { (int32_t)l2_[0], (int32_t)-l2_[1] - 200, (int32_t)l2_[2] };
+                                    const int32_t b_[3] = { (int32_t)e2_[0], (int32_t)-e2_[1], (int32_t)e2_[2] };
+                                    int32_t t_;
+                                    if (acr_gen1_stage_segment(&g_stage.collision, a_, b_, &t_)) clear_ = 0;
+                                }
+                                if (clear_) { g_bintro.recon_turn = is_.recon_turn; break; }
+                            }
+                        }
+                        is_.recon_turn = g_bintro.recon_turn;
+                        intro_style_camera(g_bintro.style, &is_, lt_ + (float)g_bintro.total, eye, look);
                         if (g_stage_on) {
                             int32_t fy_;
                             if (acr_gen1_stage_floor(&g_stage.collision, (int32_t)eye[0], (int32_t)eye[2], (int32_t)-eye[1] + 2000, &fy_) &&
@@ -9422,7 +9590,9 @@ int main(int argc, char **argv) {
                 const char *nm_[3] = { g_intro_ac[1], g_intro_ac[2], g_intro_ac[3] };
                 mission_intro_draw(g_vw, intro_t_ + (float)MISSION_INTRO_MS, missions_fly_name(), nm_, g_mintro.squad);
             } else if (intro_now_ && g_bintro.on) {
-                battle_intro_draw(g_vw, intro_t_ + (float)BATTLE_INTRO_MS, missions_fly_name(), &g_bintro.n);
+                const intro_style_words iw_ = { missions_fly_name(), missions_fly_requester(), g_bintro.rival_ac, g_bintro.rival_pilot,
+                                                 g_bintro.rival_line };
+                intro_style_draw(g_bintro.style, g_vw, intro_t_ + (float)g_bintro.total, &iw_, g_bintro.counted ? &g_bintro.n : NULL);
             } else if (intro_now_) {
                 const int fo_ = tgi >= 0 && tgi < ACR_GEN1_MAX_FIGHTERS ? tgi : 1 - view;
                 const int ow_ = view >= 0 && view < ACR_GEN1_MAX_FIGHTERS ? view : 0;

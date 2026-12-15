@@ -93,6 +93,18 @@ void missions_set_kills(int kills);
 int missions_drop_intro(void);
 /* The mission being flown opens with the battle intro (`intro = "battle"`, mission_intro.h). */
 int missions_battle_intro(void);
+/* Its camera intro (ACR_GEN1_INTRO_*, 0 none): asked for or picked (acr_gen1_custom_intro). */
+int missions_intro_style(void);
+/* The flown mission file's `ac_unit` line at that placement (50 on): its AC
+ * and pilot names and tactic (ACR_GEN1_ACU_*). 0 when it isn't one. */
+int missions_acu_names(int placement, const char **ac, const char **pilot, int *tactic);
+/* The flown mission file's client (`requester`), "" none. */
+const char *missions_fly_requester(void);
+/* An enemy AC pilot's line for its tactic (ACR_GEN1_ACU_*) at a moment
+ * (MISSIONS_PILOT_*), one of a few by seed. */
+enum { MISSIONS_PILOT_OPEN, MISSIONS_PILOT_HURT, MISSIONS_PILOT_LOST_ONE, MISSIONS_PILOT_TAUNT, MISSIONS_PILOT_DOWN,
+       MISSIONS_PILOT_EVENTS };
+const char *missions_pilot_line(int tactic, int event, unsigned seed);
 /* The mission file's own start (`start_at`): 1 and the spot, or 0. */
 int missions_start_at(int32_t at[4]);
 /* A versus mission's second side start (`side_b_at`): 1 and the spot, or 0. */

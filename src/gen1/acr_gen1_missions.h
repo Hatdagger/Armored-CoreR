@@ -54,6 +54,10 @@ struct acr_gen1_fighter;
 #define ACR_GEN1_MISSION_PERIMS 5     /* a mission file's `perimeter` boxes (3 out-of-area boxes each) */
 #define ACR_GEN1_MISSION_SQUAD  3     /* enemy ACs of a mission file's squad (fighters 1..3) */
 
+/* Our mission files' camera intros (mission_intro.h; `intro = "..."`). */
+enum { ACR_GEN1_INTRO_BATTLE = 1, ACR_GEN1_INTRO_RECON, ACR_GEN1_INTRO_INSERT, ACR_GEN1_INTRO_RIVAL,
+       ACR_GEN1_INTRO_NONE = 255 };
+
 typedef struct acr_gen1_mission_info {
     char     id[ACR_GEN1_MISSION_ID];   /* "MOA-00".."MOA-19", "PP-00".."PP-16", or Armored-CoreR's own ("P4") */
     char     name[40];
@@ -89,7 +93,7 @@ typedef struct acr_gen1_mission_info {
     int16_t  music;                           /* our mission files: the XA song through the fight, -1 none */
     uint8_t  squad_intro;                     /* the squad intro before control (mission_intro.h) */
     uint8_t  drop_intro;                      /* our mission files' `intro = "drop"`: dropped in from the sky (mission_intro.h) */
-    uint8_t  battle_intro;                    /* our mission files' `intro = "battle"`: the battle intro (mission_intro.h) */
+    uint8_t  battle_intro;                    /* our mission files' camera intro: ACR_GEN1_INTRO_* (mission_intro.h), 0 none */
     int32_t  kill_pay;                        /* our mission files: credits per enemy you down (the report's special addition) */
     /* Our mission files' `needs` (acr_gen1_custom.h): missions that must be
      * cleared on this save before this one opens (acr_gen1_mission_locked). */

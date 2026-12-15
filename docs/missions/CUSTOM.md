@@ -45,6 +45,17 @@ bottom]` (up to 5; [BUILDER.md](BUILDER.md)).
 | C33 | Arcade Ambush | Murakumo Millennium | 176 (our Long Arcade: one covered street up, across and down) | destroy all: 11 short MTs of map 0 all along the street | none |
 | C34 | Squad Rematch | Murakumo Millennium | 4 (Recover Meteorite's basin, no crater) | destroy all: C2's three ACs (M45 / TAURUA, Seven Sisters / MATARII, Red Star F / FETUURA, same card, paint and weapons) as AC units in one group: M45 leads at mid range (BALANCED), Seven Sisters rushes in (RUSH), Red Star F covers from behind M45 (COVER); `squad_ap` / `squad_damage` 50 as C2. The owner's "2nd encounter" to compare with C2 | none |
 | C35 | Raider Waves (was Thirty ACs) | Raven's Nest | 15 (Destroy Giant Tank's desert, the tank's guns wrecked) | destroy all: you and three allied AC units (blue, `ally_paint`, placements 50-52) against 6 raider AC units (red): an attack group (53-55, group 2: RUSH, BALANCED, FLANK) and a RESERVE group (56-58, group 3) that hangs back firing a missile pair now and then until the attack group is down; no waves; `squad_ap` 60, `squad_damage` 50. Built 2026-12-12 as 30 ACs at once ("30 for in mission"); 2026-12-13 16 raiders in 4 waves of 4; owner 2026-12-14: "Mission is still too hard ... reduce enemy count to 6, two groups of 3. One group engages while the other 3 sit back and occasionally fire missiles off until the first group is beat". Also a versus mission (`side_b_at`) | none |
+| C39 | Twin Fangs | Chrome | 172 (our Freight Yard) | destroy all: an AC pair (reverse-joint light build), Black Fang / VARGA (RUSH) and Hound Tooth / KESTREL (FLANK), group 1 | none |
+| C40 | Crossfire Trio | Murakumo Millennium | 108 (AC1 rail yard) | destroy all: a squad of three, Lantern / MARROW (BALANCED), Long Wire / PIKE (SNIPER, vertical missiles), Signal Hill / ODELL (COVER) | none |
+| C41 | Hunter Pair | Raven's Nest | 111 (AC1 airfield) | destroy all: a heavy AC pair (Greenhide / BRISK, Quarry / TALLOW) behind four light MTs | none |
+| C42 | Two Squads | Chrome | 170 (our Hangar Row) | destroy all: two squads of three, the second (53-55, group 2) as a `wave` once the first is down | none |
+| C43 | Bridge Duel | Murakumo Millennium | 134 (AC1 causeway) | destroy all: an AC pair on the bridge deck (Night Heron / SABLE with an energy rifle, Low Tide / EBB) | none |
+
+C39-C43 (2026-12-15; owner: "let's add more AC squads of 3 and AC pairs for players to encounter"): each mission's
+own `squad_card` / `squad_paint`, so every pair or squad has its own build and colours. Owner, 2026-12-15, also:
+more enemy variety: C9 (tanks 51:2, spider MTs 50:3), C11 (siege MTs 62:2, moth snipers 62:3), C13 (blue walkers
+101:3), C18 (energy MTs 55:1), C23 (chicken walkers 101:1 / 101:2) and C29 (tanks 51:2) now mix `unit` lines of
+other discs' units into their MTs (each tried headless first: they walk or fly, target you and hit).
 
 Only C10, C20 and C37 have a clock (8:00), the jobs that are a race: flyers heading for a hangar, a wreck to
 secure, a raid. Owner, 2026-12-14: "drop timer from most missions". Before that every mission had an 8:00 clock
@@ -168,6 +179,26 @@ runner and unit behaviours as the disc missions (`RUNNER.md`). Code: `src/gen1/a
   forward, the camera low behind it easing into the fight camera: you take over at speed. Controls and clock
   start at its end; A skips (you're put on your start). Owner, 2026-12-14: "missions need intros and
   transitions too. it's just so boring and repetitive to get same thing every time".
+- `intro = "recon"`, `"insert"`, `"rival"`, `"none"` (2026-12-15, same rules as "battle": alone only, the units' AI
+  runs through it, controls and clock at its end, A skips; `mission_intro.{h,c}` "More camera intros", `main.c`
+  `g_bintro.style`). Each has its own way in from black:
+  - **recon** (8.6 s): static breaking up into a green RECON FEED from about 1,700 over the enemy's middle (the
+    first of 8 turns round it with a clear line down to them), TARGETS plate; a white cut to your AC standing on
+    its start, the camera swinging round from its front to behind it (MISSION START).
+  - **insert** (7.8 s): shutters opening; high behind your start looking out over the field (MISSION and CLIENT);
+    then low beside your AC ground boosting in (OBJECTIVE: CLEAR THE AREA plate). The run is as long as the way
+    behind your start is clear (up to 9,000, none under 1,200: then you stand), timed to reach the start at the end.
+  - **rival** (9.4 s): a red wipe; high over the gap; low in front of the first enemy `ac_unit`, ENEMY AC / its
+    name / PILOT and a line from the pilot; then your run in from 3,600 behind your start.
+  - **none**: no intro.
+  **A file with no `intro` gets one** (`acr_gen1_custom_intro`): rival when it has enemy `ac_unit` lines, battle
+  when it has `allies`, else insert for odd ids and recon for even ones. `intro = "drop"` and squad missions keep
+  theirs. Owner, 2026-12-14: "it's just so boring and repetitive to get same thing every time".
+- Enemy AC pilots' lines (2026-12-15, our missions, `main.c` `g_voice`, words in `missions_pilot_line`): an enemy
+  `ac_unit` (or squad AC) says something in the radio box as "PILOT: line" when the fight opens (not after a rival
+  intro, which had it), when hurt past half its AP, when it goes down, when a teammate goes down (one left
+  standing answers), and once to taunt you below 30% AP. Lines by tactic, made up; one every 3.5 s at most.
+  Owner, 2026-12-14: "enemy AC's in missions should get their own intros and voice lines".
 - `music = 39`: the disc's XA song (BGM file x 16 + channel, 0-63) played through the mission from the fight's
   start, fading at the end like a fight song. Left out: silent. C2 has 39, Destroy Giant Tank's (MOA-15 spec;
   ACG1PLUS sound-map.md §7). Needs an import with the music.

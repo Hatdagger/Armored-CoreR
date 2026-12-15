@@ -17,7 +17,7 @@ add_from  = 16
 # Owner's play-test, 2026-12-09: "Moat Fortress enemies spread out too far.
 # they should be grouped as battalions and push towards the moat bridge".
 # Until then the twelve stood on PP's own unit spots all round the map. Now
-# three battalions, each an heavy MT leading three MTs, one behind the
+# three battalions, each a heavy MT leading three MTs, one behind the
 # other on the south road (x 0, z -13,300 to -22,800) that runs to the moat's
 # only bridge (x -400..400, z -9,000..-10,000). Their kinds pick the player
 # at any distance and walk at it, so with you in the fortress the column
@@ -41,6 +41,6 @@ win       = "destroy all"
 
 pages = [
   "We hold the square fortress inside\nthe moat ring. Three Chrome\nbattalions are marching up the\nsouth road to its only bridge.",
-  "Destroy @1all three battalions@0: each\nan heavy MT leading three\nMTs. Hold them at the bridge.",
+  "Destroy @1all three battalions@0: each\na heavy MT leading three\nMTs. Hold them at the bridge.",
   "Theater of operations: \n  Moat fortress\nEnemy forces:\n  MT x9\n  Heavy MT x3\nObjective: Destroy all",
 ]
