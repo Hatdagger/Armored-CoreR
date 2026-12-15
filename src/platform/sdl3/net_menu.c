@@ -27,7 +27,7 @@ static const char k_keys[] = "0123456789.:";
 /* Rows per tab. */
 enum { ROW_LIST = 0,          /* LOBBIES: ROW_LIST + i, the i-th merged entry */
        ROW_SHOW_LAN = 100, ROW_SHOW_LIST, ROW_SHOW_CODE, ROW_DELAY, ROW_START,   /* HOST */
-       ROW_BIG_MODE, ROW_BIG_ACS, ROW_BIG_TEAMS, ROW_BIG_STAGE, ROW_BIG_START,   /* HOST: a big match */
+       ROW_BIG_MODE, ROW_BIG_ACS, ROW_BIG_TEAMS, ROW_BIG_STAGE, ROW_BIG_START, ROW_BIG_FOE,   /* HOST: a big match */
        ROW_ADDRESS = 200, ROW_BRIEF, ROW_BIG_JOIN,                                /* JOIN */
        ROW_BACK = 300 };
 #define ROW_IDS (NET_MENU_LIST + 8)
@@ -41,6 +41,7 @@ static int row_list(const net_menu *m, int *ids) {
         ids[n++] = ROW_DELAY; ids[n++] = ROW_START;
         ids[n++] = ROW_BIG_MODE; ids[n++] = ROW_BIG_ACS;
         if (!m->big_mode) { ids[n++] = ROW_BIG_TEAMS; ids[n++] = ROW_BIG_STAGE; }   /* a mission has its own */
+        else if (net_menu_big_arena(m)) { ids[n++] = ROW_BIG_FOE; ids[n++] = ROW_BIG_STAGE; }   /* co-op Arena */
         ids[n++] = ROW_BIG_START;
     } else {
         ids[n++] = ROW_ADDRESS; ids[n++] = ROW_BIG_JOIN; ids[n++] = ROW_BRIEF;
@@ -95,12 +96,17 @@ void net_menu_say(net_menu *m, const char *text) {
     m->message_ms = 4000;
 }
 
+int net_menu_big_arena(const net_menu *m) {
+    return m->big_mode > 0 && m->big_mode <= m->big_missions && !strcmp(m->big_mission_id[m->big_mode - 1], NET_MENU_ARENA_ID);
+}
+
 static int big_max(const net_menu *m) {
     return !m->big_mode ? 16 : m->big_mission_vs[m->big_mode - 1] ? NET_MENU_VS_MAX : NET_MENU_COOP_MAX;
 }
 void net_menu_big_fit(net_menu *m) {
     if (m->big_mode > m->big_missions) m->big_mode = 0;
     if (m->big_acs > big_max(m)) m->big_acs = big_max(m);
+    if (m->big_foe >= m->big_foes) m->big_foe = 0;
 }
 
 int net_menu_typing(const net_menu *m) { return m->tab == NET_TAB_JOIN && cur_row(m) == ROW_ADDRESS; }
@@ -145,6 +151,7 @@ net_menu_command net_menu_input(net_menu *m, garage_action a, int keyboard, char
         if (r == ROW_BIG_MODE) m->big_mode = (m->big_mode + d + m->big_missions + 1) % (m->big_missions + 1);
         if (r == ROW_BIG_ACS) m->big_acs = 2 + (m->big_acs - 2 + d + big_max(m) - 1) % (big_max(m) - 1);   /* 2..the most */
         if (r == ROW_BIG_MODE || r == ROW_BIG_ACS) net_menu_big_fit(m);
+        if (r == ROW_BIG_FOE && m->big_foes > 0) m->big_foe = (m->big_foe + d + m->big_foes) % m->big_foes;
         if (r == ROW_BIG_TEAMS) m->big_teams = 2 + (m->big_teams - 2 + d + 15) % 15;  /* 2..16 */
         if (r == ROW_BIG_STAGE)
             for (int i = 0; i < NET_MENU_STAGES; ++i) {                           /* the next stage this import has */
@@ -296,16 +303,25 @@ void net_menu_draw(net_menu *m, float hud_w, int elapsed_ms) {
         acr_hud_text(x, y, "NO GAME TYPE HERE: PICK WHAT TO PLAY IN THE HUB.", DIM); y += 22;
         acr_hud_text(x, y, "BIG MATCH  (UP TO 16 PCS, DIRECT IP, PORT 7779)", DIM); y += 16;
         net_menu_big_fit(m);
-        if (m->big_mode) SDL_snprintf(line, sizeof line, "MODE                 < %s %s %.16s >",
+        const int arena_ = net_menu_big_arena(m);
+        if (arena_) SDL_snprintf(line, sizeof line, "MODE                 < CO-OP ARENA >");
+        else if (m->big_mode) SDL_snprintf(line, sizeof line, "MODE                 < %s %s %.16s >",
                                       m->big_mission_vs[m->big_mode - 1] ? "VS" : "CO-OP", m->big_mission_id[m->big_mode - 1],
                                       m->big_mission_name[m->big_mode - 1]);
         else SDL_snprintf(line, sizeof line, "MODE                 < VERSUS >");
         row_text(x, y, r == ROW_BIG_MODE, line); y += 18;
         if (m->big_mode && m->big_mission_vs[m->big_mode - 1])
             SDL_snprintf(line, sizeof line, "PLAYERS              < %d >  (2 SIDES, UP TO %d)", m->big_acs, NET_MENU_VS_MAX);
+        else if (arena_) SDL_snprintf(line, sizeof line, "PLAYERS              < %d >  (AS MANY FOES)", m->big_acs);
         else if (m->big_mode) SDL_snprintf(line, sizeof line, "PLAYERS              < %d >  (CO-OP, UP TO %d)", m->big_acs, NET_MENU_COOP_MAX);
         else SDL_snprintf(line, sizeof line, "ACS                  < %d >  (AI FILLS EMPTY SEATS)", m->big_acs);
         row_text(x, y, r == ROW_BIG_ACS, line); y += 18;
+        if (arena_) {
+            SDL_snprintf(line, sizeof line, "FOE                  < %.30s >", m->big_foes ? m->big_foe_label : "NO ARENA DATA");
+            row_text(x, y, r == ROW_BIG_FOE, line); y += 18;
+            SDL_snprintf(line, sizeof line, "STAGE                < %s >", net_menu_stage_name(net_menu_stage(m)));
+            row_text(x, y, r == ROW_BIG_STAGE, line); y += 18;
+        }
         if (!m->big_mode) {
             if (m->big_teams >= 16) SDL_snprintf(line, sizeof line, "TEAMS                < FREE-FOR-ALL >");
             else SDL_snprintf(line, sizeof line, "TEAMS                < %d >", m->big_teams);

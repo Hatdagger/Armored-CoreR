@@ -1564,6 +1564,48 @@ void arena_mission_game_end(void) {
     if (acr_gen1_arena_game_end(&A.s)) save();
 }
 
+/* ---- co-op Arena in a big match (arena.h) ---- */
+static int coop_ok(const acr_gen1_rogue_foe *f) { return f->arena != ACR_GEN1_ARENA_AC2 && f->rank >= 1; }
+int arena_coop_count(void) {
+    int n = 0;
+    for (int i = 0; i < A.w.foes; ++i) n += coop_ok(&A.roster[i]);
+    return n;
+}
+int arena_coop_at(int i, int *arena, int *rank, char *label, size_t size) {
+    for (int k = 0; k < A.w.foes; ++k) {
+        const acr_gen1_rogue_foe *f = &A.roster[k];
+        if (!coop_ok(f) || i--) continue;
+        if (arena) *arena = f->arena;
+        if (rank) *rank = f->rank;
+        if (label) {
+            char who[48], where[8];
+            foe_name(f, who, sizeof who);
+            if (f->arena == ACR_GEN1_ARENA_MOA) SDL_snprintf(where, sizeof where, "MOA");
+            else if (f->arena == ACR_GEN1_ARENA_PP) SDL_snprintf(where, sizeof where, "PP");
+            else SDL_snprintf(where, sizeof where, "EX%d", f->arena);
+            SDL_snprintf(label, size, "%s %d %s", where, f->rank, who);
+            for (char *q = label; *q; ++q) *q = (char)SDL_toupper((unsigned char)*q);
+        }
+        return 1;
+    }
+    return 0;
+}
+int arena_coop_foe(int arena, int rank, rogue_fight *out, uint16_t *options) {
+    for (int k = 0; k < A.w.foes; ++k) {
+        const acr_gen1_rogue_foe *f = &A.roster[k];
+        if (!coop_ok(f) || f->arena != arena || f->rank != rank) continue;
+        SDL_zero(*out);
+        for (int s = 0; s < SLOT_COUNT; ++s) out->parts[1][s] = f->parts[s];
+        memcpy(out->colours[1], f->colours, sizeof out->colours[1]);
+        out->plus[1] = f->ai.rebel;
+        out->ai = f->ai;
+        foe_name(f, out->name[1], sizeof out->name[1]);
+        if (options) *options = f->options;
+        return 1;
+    }
+    return 0;
+}
+
 int arena_beaten(int a, int disc_rank) {
     if (a < 0 || a >= ACR_GEN1_ARENA_COUNT || disc_rank < 1 || disc_rank > ACR_GEN1_ARENA_PLACES) return 0;
     const int places = A.s.a[a].places;

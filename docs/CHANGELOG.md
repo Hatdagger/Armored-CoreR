@@ -2,6 +2,26 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-15: Co-op Arena for 2-4 players in a big match
+
+**Why.** Owner, 2026-12-15: "increase coop to 4 players and just multiply enemies to 4 for arena", "not just Rogue
+arena, normal arena and missions too". The hub's Arena co-op (rollback) is 2 players against 2 copies; the big
+match (host-run) engine already takes 16 ACs and co-op missions for 2-4 players (PR 403), so the Arena joins it.
+
+**Now.**
+- NETWORK > HOST > BIG MATCH > MODE has **CO-OP ARENA** (after VERSUS, when the import has arena opponents).
+  PLAYERS 2-4, FOE (any imported disc arena opponent: MoA, Ex Arenas, PP; not AC2), STAGE. The players (team 0,
+  the stage's first start, in a row) fight as many copies of that opponent as there are players (team 1, the second
+  start), each flown by the opponent's own pilot, with its option parts, colours and Human PLUS. No clock (as the
+  Arena); rounds repeat 5 s apart; ESC leaves. Nothing is booked on anyone's ladder or credits.
+- The opponent travels as the mission id `A<arena>.<rank>` (`main.c` `party_arena_foe`, `arena.c`
+  `arena_coop_*`), so every PC finds it in its own import. `net_party` version 6: older copies are refused instead
+  of flying it as a versus match. Command line: `--party-host --party-mission A0.3 --party-acs 4`.
+- `coop_spawn` places any number in a row (1000 apart; two stay at -500 / +500 as before; split screen's
+  "behind" spacing stacks 600 per player).
+- Co-op missions for 4 were already in (MODE `CO-OP Cnn`, PLAYERS 2-4); unchanged.
+
+**Way back.** Revert this change (the menu entry, `party_arena_foe`, `arena_coop_*`, `net_party` back to version 5).
 ## 2026-12-15: [Gen2] Feel pass, part 2: AC2 Ravens fly on AC2's own arena AI
 
 **Why.** Roadmap step 5 (feel pass): an arena Raven should fight the way it does in Armored Core 2. Until now its

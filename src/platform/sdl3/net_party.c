@@ -28,8 +28,10 @@ typedef int sock_t;
 #  define close_sock close
 #endif
 
-#define VERSION 5   /* 2: the co-op mission's id in SEAT (2026-12-12); 3: the host's FIGHT INTRO in SEAT;
-                       4: a versus mission's flag in SEAT (2026-12-13); 5: the players' emblems (2026-12-15) */
+#define VERSION 6   /* 2: the co-op mission's id in SEAT (2026-12-12); 3: the host's FIGHT INTRO in SEAT;
+                       4: a versus mission's flag in SEAT (2026-12-13); 5: the players' emblems (2026-12-15);
+                       6: the co-op Arena ("A<arena>.<rank>" in the mission id, 2026-12-15: an older copy
+                       would fly it as a versus match) */
 enum { P_JOIN = 1, P_SEAT = 2, P_ENTRY = 3, P_REFUSE = 4, P_LEAVE = 5, P_EMBLEM = 6, P_EMB_ASK = 7 };
 
 /* The players' emblems (2026-12-15): each member names its emblem picture
@@ -584,7 +586,9 @@ static void fill_info(const net_party *p, net_party_info *info, uint16_t missing
 
 /* "PLAYERS 2 OF 8  (THE AI FLIES 6)  TEAMS 4", or a co-op mission's line. */
 static void match_line(const net_party *p, char *out, int size) {
-    if (p->mission[0])
+    if (p->mission[0] == 'A' && p->mission[1] >= '0' && p->mission[1] <= '9')   /* the co-op Arena */
+        SDL_snprintf(out, (size_t)size, "CO-OP ARENA  PLAYERS %d OF %d  (AS MANY FOES)", p->players, p->fighters);
+    else if (p->mission[0])
         SDL_snprintf(out, (size_t)size, "%s MISSION %s  PLAYERS %d OF %d", p->versus ? "VERSUS" : "CO-OP", p->mission, p->players,
                      p->fighters);
     else
@@ -631,7 +635,8 @@ int net_party_lobby(net_party *p, uint64_t now_ms, int start, net_party_info *in
                 ++p->ver;   /* the final roster: every guest says it holds it */
                 p->start_ms = now_ms;
                 for (int k = 1; k < p->players; ++k) send_seat(p, k, now_ms);
-                if (p->mission[0]) SDL_Log("party: starting %s mission %s with %d players", p->versus ? "versus" : "co-op", p->mission, p->players);
+                if (p->mission[0] == 'A') SDL_Log("party: starting co-op arena %s with %d players", p->mission, p->players);
+                else if (p->mission[0]) SDL_Log("party: starting %s mission %s with %d players", p->versus ? "versus" : "co-op", p->mission, p->players);
                 else SDL_Log("party: starting with %d players and %d AI (%d teams), stage %d", p->players, p->fighters - p->players,
                              p->teams, p->stage);
             }
