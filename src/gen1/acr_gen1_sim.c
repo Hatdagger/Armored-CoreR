@@ -1398,6 +1398,7 @@ moved:
     const int moving_refill = (taking_off && !def->drive_walk) || (on_ground && (walking(ac) || ac->vx || ac->vz || ac->gb));
     int32_t cost = s->rise_drain;
     int32_t refill = moving_refill ? s->refill_moving : s->refill_standing;
+    if (def->full_energy) { ac->energy = s->energy_capacity; ac->drained = 0; return; }   /* Rogue Arena boon */
     if (drain == 4) return;                     /* quick boost burst: paid at the press */
     if (ac->drained) {
         if (ac->energy >= s->energy_capacity) { ac->energy = s->energy_capacity; ac->drained = 0; }

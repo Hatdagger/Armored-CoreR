@@ -49,6 +49,7 @@ add_library(acr_gen1 STATIC
     src/gen1/acr_gen1_stage.c
     src/gen1/acr_gen1_rogue.c
     src/gen1/acr_gen1_coop.c
+    src/gen1/acr_gen1_boon.c
     src/gen1/acr_gen1_arena.c
     src/gen1/acr_gen1_community.c
     src/gen1/acr_gen1_rank.c

@@ -8,6 +8,7 @@
 
 #include "garage.h"
 #include "net_link.h"
+#include "acr_gen1_boon.h"
 
 typedef enum rogue_command {
     RC_NONE,
@@ -20,20 +21,28 @@ typedef enum rogue_command {
     RC_COOP_CANCEL  /* ... B on the waiting box: the offer is withdrawn */
 } rogue_command;
 
+#define ROGUE_FIGHT_MAX 5
 typedef struct rogue_fight {
     /* Solo and the Arena: 0 the player, 1 the opponent. Co-op (humans 2):
      * 0 player 1, 1 player 2, 2 and 3 the pair (fighters 4), or the final
-     * duel, player 1 against player 2 (fighters 2). */
-    int parts[4][SLOT_COUNT];
-    uint8_t colours[4][4][3];
-    uint8_t plus[4];                   /* Human PLUS level (0 none, 9 full) */
+     * duel, player 1 against player 2 (fighters 2). A Rogue Arena bonus
+     * round (bonus > 0): solo, the player against fighters 1 and 2
+     * (fighters 3); co-op, the two against fighters 2-4 (fighters 5). */
+    int parts[ROGUE_FIGHT_MAX][SLOT_COUNT];
+    uint8_t colours[ROGUE_FIGHT_MAX][4][3];
+    uint8_t plus[ROGUE_FIGHT_MAX];     /* Human PLUS level (0 none, 9 full) */
     acr_gen1_ai_profile ai;            /* the opponent's pilot (solo, the Arena) */
-    acr_gen1_ai_profile pair_ai[2];    /* co-op: fighters 2 and 3's pilots */
+    acr_gen1_ai_profile pair_ai[ROGUE_FIGHT_MAX - 2];   /* fighters 2 and up's pilots */
     int stage;                         /* stage id */
     int humans;                        /* 0 or 1 solo / the Arena, 2 co-op */
-    int fighters;                      /* co-op: 4 against a pair, 2 the duel */
-    char name[4][48];
-    uint32_t emblem[4];                /* each AC's shoulder emblem (texture, 0 none) */
+    int fighters;                      /* co-op: 4 against a pair, 2 the duel; a bonus round 3 / 5 */
+    char name[ROGUE_FIGHT_MAX][48];
+    uint32_t emblem[ROGUE_FIGHT_MAX];  /* each AC's shoulder emblem (texture, 0 none) */
+    /* Rogue Arena bonus rounds (2026-12-15): 1 + the round (0 = an ordinary
+     * fight); each player's upgrades (acr_gen1_boon.h), applied to the AC
+     * before the fight (fighters 0, and 1 in co-op). */
+    int bonus;
+    uint8_t boons[2][ACR_GEN1_BOON_COUNT];
     /* Online co-op (online 1): this PC's player (0 host, 1 guest), the
      * fight's random seed (the host's), the input delay. The fight runs on
      * rollback, the pair's pilots inside the match. */
@@ -84,6 +93,9 @@ int rogue_vs_due(void);
 /* The fight is over: 1 the player won, 2 lost, 3 draw (a loss), as
  * acr_gen1_battle_result. */
 void rogue_fight_over(int result);
+/* Before rogue_fight_over / rogue_coop_fight_over: each player's weapon
+ * traits (acr_gen1_boon_traits), so a bonus round's prize fits the build. */
+void rogue_bonus_traits(unsigned p1, unsigned p2);
 /* A co-op fight is over (rogue_fight_info()->humans == 2): the result as
  * acr_gen1_battle_result (1 the players' team / player 1 in the duel, 2 the
  * pair / player 2, 3 a draw) and whether each player's AC was destroyed.

@@ -33,7 +33,8 @@ enum { RS_MENU, RS_HUB, RS_STAGES, RS_SWAP, RS_SWAP_ASK, RS_VS, RS_RESULT, RS_PR
        RS_REROLL_ASK, RS_LOST, RS_CLEARED, RS_SPECS,
        RS_MODE,                                  /* SOLO / CO-OP */
        RS_COOP,                                  /* co-op's screens (rogue_coop.inc) */
-       RS_START, RS_NOTICE, RS_PREP, RS_PREP_ASK, RS_LADDER };   /* 2026-12-02 rework (rogue_prep.inc) */
+       RS_START, RS_NOTICE, RS_PREP, RS_PREP_ASK, RS_LADDER,     /* 2026-12-02 rework (rogue_prep.inc) */
+       RS_BONUS, RS_BONUS_PRIZE };               /* bonus rounds (2026-12-15, rogue_prep.inc) */
 
 /* The VS screen's strip of small boxes (AC1Recomp: MOA_VS_*). */
 enum { VM_DOWN, VM_YOU, VM_NEXT, VM_AHEAD };
@@ -94,6 +95,10 @@ static struct {
     int tab, ask_kind, notice_p, prep_garage, prep_ready;
     uint8_t spare[160][2];
     int spare_n;
+    /* Bonus rounds: the players' weapon traits from the last fight
+     * (rogue_bonus_traits); the prize pop-up's lines. */
+    unsigned traits[2];
+    char bonus_line[2][64];
 } R;
 
 static rogue_command prep_input(garage_action a);
@@ -288,9 +293,11 @@ static void to_hub(void) {
     if (R.run.start_pending) { R.screen = RS_START; return; }
     if (acr_gen1_rogue_prize_due(&R.run)) {
         if (R.notice_p > 0) { R.screen = RS_NOTICE; return; }
+        if (!R.borrow && acr_gen1_rogue_bonus_due(&R.run) >= 0) { R.screen = RS_BONUS; return; }
         prep_open(0);
         return;
     }
+    if (!R.borrow && acr_gen1_rogue_bonus_due(&R.run) >= 0) { R.screen = RS_BONUS; return; }
     R.screen = RS_HUB;
 }
 
@@ -396,13 +403,73 @@ static int prepare_fight(void) {
     g->stage = stage_now();
     SDL_snprintf(g->name[0], sizeof g->name[0], "%s / %s", R.run.hangar.ac_name, R.run.hangar.pilot_name);
     name_of(&f, g->name[1], sizeof g->name[1]);
+    memcpy(g->boons[0], R.run.boons, sizeof g->boons[0]);   /* bonus round upgrades: every fight of the run */
     return 1;
+}
+
+/* A bonus round (owner, 2026-12-15): the player against two arena
+ * opponents that aren't on the ladder, about as hard as the next ranks. */
+static int prepare_bonus(int k) {
+    const acr_gen1_rogue_world w = world();
+    acr_gen1_rogue_pick p[2];
+    if (acr_gen1_rogue_bonus_foes(&w, R.run.seed, k, R.run.attempt, R.run.slot, SLOTS, 1, R.run.wins, 2, p) != 2) return 0;
+    acr_gen1_rogue_foe f[2];
+    for (int j = 0; j < 2; ++j) if (!acr_gen1_rogue_rung(&R.run, &w, &p[j], &f[j])) return 0;
+    rogue_fight *g = &R.fight;
+    SDL_zero(*g);
+    for (int s = 0; s < SLOT_COUNT; ++s) g->parts[0][s] = R.run.hangar.fitted[s];
+    memcpy(g->colours[0], R.run.hangar.colours, sizeof g->colours[0]);
+    g->plus[0] = R.run.plus ? 9 : 0;
+    SDL_snprintf(g->name[0], sizeof g->name[0], "%s / %s", R.run.hangar.ac_name, R.run.hangar.pilot_name);
+    for (int j = 0; j < 2; ++j) {
+        for (int s = 0; s < SLOT_COUNT; ++s) g->parts[1 + j][s] = f[j].parts[s];
+        memcpy(g->colours[1 + j], f[j].colours, sizeof g->colours[1 + j]);
+        g->plus[1 + j] = f[j].ai.rebel;
+        name_of(&f[j], g->name[1 + j], sizeof g->name[1 + j]);
+    }
+    g->ai = f[0].ai;
+    g->pair_ai[0] = f[1].ai;                      /* fighter 2 */
+    g->fighters = 3;
+    g->bonus = 1 + k;
+    g->stage = stage_now();
+    memcpy(g->boons[0], R.run.boons, sizeof g->boons[0]);
+    return 1;
+}
+
+void rogue_bonus_traits(unsigned p1, unsigned p2) { R.traits[0] = p1; R.traits[1] = p2; }
+
+/* The prize pop-up's lines: what was won (or not). */
+static void bonus_lines(int boon, int k) {
+    if (boon >= 0) {
+        SDL_snprintf(R.bonus_line[0], sizeof R.bonus_line[0], "%s", acr_gen1_boon_name(boon));
+        SDL_snprintf(R.bonus_line[1], sizeof R.bonus_line[1], "%s", acr_gen1_boon_about(boon));
+    } else if (k >= 0) {
+        SDL_strlcpy(R.bonus_line[0], "NO PRIZE THIS TIME", sizeof R.bonus_line[0]);
+        SDL_strlcpy(R.bonus_line[1], "NOTHING LOST: THE RUN GOES ON.", sizeof R.bonus_line[1]);
+    }
 }
 
 const rogue_fight *rogue_fight_info(void) { return &R.fight; }
 
 void rogue_fight_over(int result) {
     if (!R.live) return;
+    if (R.fight.bonus) {
+        /* A bonus round: a win adds an upgrade that fits the build; a loss
+         * costs nothing. Then the pop-up, then PREPARATION as usual. */
+        const int k = R.fight.bonus - 1;
+        const int b = acr_gen1_rogue_bonus_over(&R.run, k, result == 1, R.traits[0]);
+        bonus_lines(b, result == 1 ? -1 : k);
+        if (result == 1 && b < 0) {
+            SDL_strlcpy(R.bonus_line[0], "BONUS ROUND WON", sizeof R.bonus_line[0]);
+            SDL_strlcpy(R.bonus_line[1], "NO UPGRADE FITS YOUR AC.", sizeof R.bonus_line[1]);
+        }
+        R.last_won = result == 1;
+        R.fight.bonus = 0;
+        R.screen = RS_BONUS_PRIZE;
+        R.cur = 0;
+        save_run();
+        return;
+    }
     if (result == 1) {
         acr_gen1_rogue_foe f;
         const acr_gen1_rogue_pick *p = acr_gen1_rogue_next_pick(&R.run);
@@ -542,6 +609,7 @@ static rogue_command input(garage_action a) {
         return RC_NONE;
     }
     case RS_START: case RS_HUB: case RS_LADDER: case RS_NOTICE: case RS_PREP: case RS_PREP_ASK:
+    case RS_BONUS: case RS_BONUS_PRIZE:
         return prep_input(a);
     case RS_STAGES:
         R.cur = stage_step(R.cur, R.nstages, a);
@@ -1516,6 +1584,13 @@ void rogue_draw(float hud_w, int elapsed_ms) {
         hub_draw(hud_w);
         notice_draw(hud_w);
         hint = "A  OK";
+        break;
+    case RS_BONUS: case RS_BONUS_PRIZE:
+        SDL_snprintf(title, sizeof title, "RANK %d", rank_now());
+        header(hud_w, R.screen == RS_BONUS ? "BONUS ROUND" : title);
+        hub_draw(hud_w);
+        if (R.screen == RS_BONUS) bonus_draw(hud_w); else bonus_prize_draw(hud_w);
+        hint = R.screen == RS_BONUS ? "UP/DOWN  CHOOSE   A  OK" : "A  OK";
         break;
     case RS_START: {
         header(hud_w, "NEW AC");

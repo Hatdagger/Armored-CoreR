@@ -61,7 +61,22 @@ typedef struct acr_gen1_coop {
     uint8_t  stash_n;
     acr_gen1_coop_item stash[ACR_GEN1_COOP_STASH_MAX];
     int8_t   hold[ACR_GEN1_COOP_PLAYERS];     /* the stash part each is highlighting, -1 none (not saved) */
+    /* Bonus rounds (acr_gen1_rogue.h; after ranks 16, 12, 8, 4): bit k =
+     * round k fought or skipped. The upgrades are each player's own
+     * (player[p].boons); a Retry starts them over. */
+    uint8_t  bonus_done;
 } acr_gen1_coop;
+
+/* The bonus round waiting (0-3), -1 none: after the win that reached it,
+ * once nobody has a rejoin choice or start pick left. */
+int acr_gen1_coop_bonus_due(const acr_gen1_coop *c);
+/* Its 3 opponents (1 = ok, all 3 found). */
+int acr_gen1_coop_bonus_foes(const acr_gen1_coop *c, const acr_gen1_rogue_world *w, int k,
+                             acr_gen1_rogue_pick out[3]);
+/* It is over: won gives each player an upgrade that fits their build
+ * (traits[p], acr_gen1_boon_traits); out[p] the upgrade or -1. */
+void acr_gen1_coop_bonus_over(acr_gen1_coop *c, int k, int won, const unsigned traits[ACR_GEN1_COOP_PLAYERS],
+                              int out[ACR_GEN1_COOP_PLAYERS]);
 
 /* A new run: both players' names (pilot, AC). 1 = ok. */
 int acr_gen1_coop_new(acr_gen1_coop *c, const acr_gen1_rogue_world *w, uint64_t seed,

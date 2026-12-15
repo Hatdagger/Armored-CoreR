@@ -224,6 +224,9 @@ typedef struct acr_gen1_ac_def {
     /* Energy runs down but never over-discharges: it stops at 1 and the
      * AC is never "drained" (Nine-Ball, owner 2026-11-30). 0 = the game's rule. */
     uint8_t  no_overdrain;
+    /* Rogue Arena's UNLIMITED ENERGY (acr_gen1_boon.h): the bar is full
+     * after every tick, whatever it spent. 0 = the game's rule. */
+    uint8_t  full_energy;
     /* Test: the old stand-in landing (no pause below a 2,000 fall, rising
      * to landing_steps at 5,000) instead of the game's soft / hard landing
      * (ACR_GEN1_LAND_HARD_VY). 0 = the game's rule. */

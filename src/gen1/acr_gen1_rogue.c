@@ -321,6 +321,7 @@ static int begin_attempt(acr_gen1_rogue *r, const acr_gen1_rogue_world *w, uint6
     r->income = 0; r->plus = 0; r->opts = 0; r->points = 0; r->spent = 0; r->saved_n = 0;
     r->start_seed = ac_seed; r->start_pending = 1;     /* the player picks 1 of 3 */
     r->stocked = 0; r->shop_n = 0;
+    r->bonus_done = 0; memset(r->boons, 0, sizeof r->boons); r->boon_last = -1;
     return 1;
 }
 
@@ -421,6 +422,68 @@ void acr_gen1_rogue_won(acr_gen1_rogue *r) {
 
 void acr_gen1_rogue_lost(acr_gen1_rogue *r) {
     r->over = 1;
+}
+
+int acr_gen1_rogue_bonus_at(int slots, int wins) {
+    const int step = slots / 5, rank = slots - wins;
+    if (step < 1 || wins < 1) return -1;
+    for (int k = 0; k < ACR_GEN1_ROGUE_BONUS_ROUNDS; ++k) if (rank == slots - step * (k + 1)) return k;
+    return -1;
+}
+
+int acr_gen1_rogue_bonus_due(const acr_gen1_rogue *r) {
+    if (r->over || r->cleared || r->start_pending) return -1;
+    const int k = acr_gen1_rogue_bonus_at(SLOTS, r->wins);
+    return k >= 0 && !(r->bonus_done & (1u << k)) ? k : -1;
+}
+
+int acr_gen1_rogue_bonus_foes(const acr_gen1_rogue_world *w, uint64_t seed, int k, int attempt,
+                              const acr_gen1_rogue_pick *ladder, int rungs, int per, int at_rung,
+                              int n, acr_gen1_rogue_pick *out) {
+    /* the target: the mean score of the next 5 rungs' opponents */
+    int sum = 0, cnt = 0;
+    for (int r = at_rung + 1; r < rungs && r <= at_rung + 5; ++r)
+        for (int q = 0; q < per; ++q) {
+            const acr_gen1_rogue_pick *p = &ladder[r * per + q];
+            const acr_gen1_rogue_foe *f = p->kind == ACR_GEN1_ROGUE_FOE ? acr_gen1_rogue_find(w, p->arena, p->rank) : NULL;
+            if (f) { sum += acr_gen1_rogue_score(f); ++cnt; }
+        }
+    const int want = cnt ? sum / cnt : 50;
+    uint64_t rng = seed ^ 0x424F4E5553ull ^ ((uint64_t)(k + 1) << 40) ^ ((uint64_t)attempt << 48);   /* "BONUS" */
+    int got = 0;
+    for (; got < n; ++got) {
+        int best = -1, gap = 0;
+        for (int i = 0; i < w->foes; ++i) {
+            const acr_gen1_rogue_foe *f = &w->foe[i];
+            if (f->arena >= ACR_GEN1_ROGUE_ARENAS || (f->arena == 0 && f->rank == 1)) continue;
+            int used = 0;
+            for (int r = 0; r < rungs * per && !used; ++r)
+                used = ladder[r].kind == ACR_GEN1_ROGUE_FOE && ladder[r].arena == f->arena && ladder[r].rank == f->rank;
+            for (int j = 0; j < got && !used; ++j) used = out[j].arena == f->arena && out[j].rank == f->rank;
+            if (used) continue;
+            const int d = acr_gen1_rogue_score(f) - want;
+            const int g = (d < 0 ? -d : d) * 64 + (int)acr_gen1_rogue_below(&rng, 64 * 6);   /* near, a little random */
+            if (best < 0 || g < gap) { best = i; gap = g; }
+        }
+        if (best < 0) break;
+        out[got].kind = ACR_GEN1_ROGUE_FOE;
+        out[got].arena = w->foe[best].arena;
+        out[got].rank = w->foe[best].rank;
+    }
+    return got;
+}
+
+int acr_gen1_rogue_bonus_over(acr_gen1_rogue *r, int k, int won, unsigned traits) {
+    if (k < 0 || k >= ACR_GEN1_ROGUE_BONUS_ROUNDS) return -1;
+    r->bonus_done |= (uint8_t)(1u << k);
+    r->boon_last = -1;
+    if (!won) return -1;
+    const uint64_t s = r->seed ^ ((uint64_t)(k + 1) * 0x9E3779B97F4A7C15ull) ^ ((uint64_t)r->attempt << 32);
+    const int b = acr_gen1_boon_draw(s, acr_gen1_rogue_bonus_tier(k), traits, r->boons);
+    if (b < 0) return -1;
+    if (r->boons[b] < 255) ++r->boons[b];
+    r->boon_last = (int8_t)b;
+    return b;
 }
 
 int acr_gen1_rogue_widen(acr_gen1_rogue *r, const acr_gen1_rogue_world *w) {
@@ -1084,6 +1147,9 @@ size_t acr_gen1_rogue_write(const acr_gen1_rogue *r, char *buf, size_t size) {
         put_str(&o, "seed", hex);
     }
     put_kv(&o, "attempt", r->attempt); put_kv(&o, "wins", r->wins); put_kv(&o, "best", r->best);
+    put_kv(&o, "bonus_done", r->bonus_done);
+    put(&o, "# bonus round upgrades by kind (acr_gen1_boon.h)\n");
+    put_list(&o, "boons", r->boons, ACR_GEN1_BOON_COUNT);
     put_kv(&o, "over", r->over); put_kv(&o, "cleared", r->cleared); put_kv(&o, "prize_wins", r->prize_wins);
     put_kv(&o, "reroll_win", r->reroll_win); put_kv(&o, "income", r->income); put_kv(&o, "plus", r->plus);
     put_kv(&o, "opts", r->opts); put_kv(&o, "points", r->points); put_kv(&o, "spent", r->spent);
@@ -1194,6 +1260,9 @@ int acr_gen1_rogue_read(acr_gen1_rogue *out, const char *text) {
     r.points = (uint16_t)get_num(text, head_end, "points", 0);
     r.spent = (uint16_t)get_num(text, head_end, "spent", 0);
     r.stage = (uint8_t)get_num(text, head_end, "stage", 0);
+    r.bonus_done = (uint8_t)get_num(text, head_end, "bonus_done", 0);
+    get_list(text, head_end, "boons", r.boons, ACR_GEN1_BOON_COUNT);
+    r.boon_last = -1;
     uint8_t sv[2 * ACR_GEN1_ROGUE_SAVED_MAX];
     const int ns = get_list(text, head_end, "saved", sv, 2 * ACR_GEN1_ROGUE_SAVED_MAX);
     for (int i = 0; i + 1 < ns && i / 2 < ACR_GEN1_ROGUE_SAVED_MAX; i += 2) {

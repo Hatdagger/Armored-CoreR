@@ -27,6 +27,7 @@
 #include <stdint.h>
 
 #include "acr_gen1_ai.h"
+#include "acr_gen1_boon.h"
 #include "acr_gen1_garage.h"
 
 #define ACR_GEN1_ROGUE_SLOTS     50    /* solo: rank 50 (the player's start) .. rank 1 */
@@ -133,6 +134,13 @@ typedef struct acr_gen1_rogue {
      * now and the player keeps their rank; ranks 50-21 are drawn by
      * acr_gen1_rogue_widen (it needs the roster). Not saved. */
     uint8_t  widen_pending;
+    /* Bonus rounds (2026-12-15, acr_gen1_boon.h): bit k = the k-th bonus
+     * round (after ranks 40, 30, 20, 10) was fought or skipped; the
+     * upgrades won, by kind (they stack); the latest one won (-1 none),
+     * for the screen that names it. A Retry starts them over. */
+    uint8_t  bonus_done;
+    uint8_t  boons[ACR_GEN1_BOON_COUNT];
+    int8_t   boon_last;
 } acr_gen1_rogue;
 
 /* The roster the ladder is drawn from. */
@@ -198,6 +206,31 @@ int acr_gen1_rogue_rung(const acr_gen1_rogue *r, const acr_gen1_rogue_world *w, 
  * acr_gen1_rogue_prize_due), 0 = lost. */
 void acr_gen1_rogue_won(acr_gen1_rogue *r);
 void acr_gen1_rogue_lost(acr_gen1_rogue *r);
+
+/* ---- bonus rounds (owner, 2026-12-15) ----
+ * One after the win that reaches each of 4 ranks: a ladder of `slots`
+ * rungs has them every slots / 5 ranks below the top (solo 50: ranks 40,
+ * 30, 20, 10; co-op 20: 16, 12, 8, 4). The player against 2 opponents
+ * (co-op: the two against 3). Losing costs nothing; a win gives an upgrade
+ * (acr_gen1_boon.h), the milder tier from the first two. */
+#define ACR_GEN1_ROGUE_BONUS_ROUNDS 4
+/* The bonus round (0-3) that `wins` reaches on a ladder of `slots`, -1 none. */
+int acr_gen1_rogue_bonus_at(int slots, int wins);
+/* Its tier: 0 mild, 1 strong. */
+static inline int acr_gen1_rogue_bonus_tier(int k) { return k >= 2; }
+/* The solo run's bonus round waiting now (after the win), -1 none. */
+int acr_gen1_rogue_bonus_due(const acr_gen1_rogue *r);
+/* Its opponents: `n` arena opponents that aren't on the ladder, as hard as
+ * the next few rungs, from the run's seed (the same on a Retry of the same
+ * attempt). `ladder` / `rungs` / `per`: the ladder's picks (co-op: pairs).
+ * Returns how many were found. */
+int acr_gen1_rogue_bonus_foes(const acr_gen1_rogue_world *w, uint64_t seed, int k, int attempt,
+                              const acr_gen1_rogue_pick *ladder, int rungs, int per, int at_rung,
+                              int n, acr_gen1_rogue_pick *out);
+/* The round is over: marks it done; a win draws and adds the upgrade (from
+ * the build's traits, acr_gen1_boon_traits) and returns it (-1: lost, or
+ * nothing fitted). */
+int acr_gen1_rogue_bonus_over(acr_gen1_rogue *r, int k, int won, unsigned traits);
 
 /* Belt (hub background) of a rank: 0 white (rank 50) .. 10 black-gold (rank 1). */
 int acr_gen1_rogue_belt(int wins);
