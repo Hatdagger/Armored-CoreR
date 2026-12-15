@@ -3,6 +3,7 @@
 #endif
 #include "net_link.h"
 #include "../../net/acr_msg.h"
+#include "../../net/acr_emblem_wire.h"
 #include "../../net/acr_replay.h"
 #include "net_upnp.h"
 #include "acr_upnp.h"
@@ -30,12 +31,13 @@ typedef int sock_t;
 #  define close_sock close
 #endif
 
-#define VERSION 7   /* 2: co-op (mode and AI in WELCOME and the beacon); options travel with the parts. 3: both.
+#define VERSION 8   /* 2: co-op (mode and AI in WELCOME and the beacon); options travel with the parts. 3: both.
                        4: Rogue Arena co-op (in WELCOME and the beacon), pilot names, menu messages
                        5: paint in HELLO and WELCOME
                        6: the fight rules' version and the build number in HELLO, REFUSE and the beacon:
                           two different builds are told so with both numbers (2026-11-30)
-                       7: 7-byte pads, the sticks included (rollback version 3, lockstep 2; 2026-11-30) */
+                       7: 7-byte pads, the sticks included (rollback version 3, lockstep 2; 2026-11-30)
+                       8: each player's emblem picture, a menu message (2026-12-15) */
 enum { H_HELLO = 1, H_WELCOME = 2, H_REFUSE = 3, H_READY = 4, H_PING = 5, H_PONG = 6, H_PUNCH = 7 };
 enum { R_DATA = 1, R_VERSION = 2, R_BUSY = 3, R_STAGE = 4, R_BUILD = 5 };
 
@@ -91,7 +93,17 @@ struct net_link {
     volatile int upnp_cancel;
     net_upnp_map upnp;
     int upnp_logged;
+    /* the players' emblems (2026-12-15): ours to send, theirs as it came */
+    uint8_t *emb_out, *emb_in;
+    int emb_out_len, emb_out_pending, emb_in_len, emb_in_gen;
 };
+
+/* An emblem's menu message: these 4 bytes, then the picture
+ * (acr_emblem_wire.h; nothing after them: no emblem). Other menu messages
+ * start with a letter. */
+static const uint8_t k_emb_tag[4] = { 0xE3, 'E', 'M', 'B' };
+static uint8_t g_rx[ACR_MSG_MAX];
+static void emb_queue(net_link *l);
 
 static int upnp_ready(const net_link *l);
 static int upnp_usable(const net_link *l);
@@ -412,6 +424,8 @@ void net_link_close(net_link *l) {
     }
     close_sock(l->s);
     SDL_free(l->msg);
+    SDL_free(l->emb_out);
+    SDL_free(l->emb_in);
     SDL_free(l);
 }
 
@@ -656,6 +670,7 @@ int net_link_connect(net_link *l, uint64_t now_ms, net_match_info *info, char *s
     if (l->state == NET_STARTED) {
         l->last_rx_ms = now_ms;
         *info = l->info;
+        emb_queue(l);
         return NET_STARTED;
     }
     if (l->state == NET_FAILED) return NET_FAILED;
@@ -760,9 +775,55 @@ void net_link_touch(net_link *l, uint64_t now_ms) { l->last_rx_ms = now_ms; }
 
 int net_link_msg_send(net_link *l, const void *data, int len) { return acr_msg_send(l->msg, data, len); }
 int net_link_msg_recv(net_link *l, void *buf, int cap) {
-    int n;
-    while ((n = acr_msg_recv(l->msg, buf, cap)) < 0) {}   /* too long for the caller: skipped */
-    return n;
+    for (;;) {
+        const int n = acr_msg_recv(l->msg, g_rx, (int)sizeof g_rx);
+        if (n <= 0) return 0;
+        if (n >= 4 && !memcmp(g_rx, k_emb_tag, 4)) {   /* the other player's emblem: kept here */
+            const int len = n - 4;
+            uint8_t *copy = len > 0 ? (uint8_t *)SDL_malloc((size_t)len) : NULL;
+            if (len > 0 && !copy) continue;
+            if (len > 0) memcpy(copy, g_rx + 4, (size_t)len);
+            SDL_free(l->emb_in);
+            l->emb_in = copy;
+            l->emb_in_len = len;
+            ++l->emb_in_gen;
+            continue;
+        }
+        if (n > cap) continue;   /* too long for the caller: skipped */
+        memcpy(buf, g_rx, (size_t)n);
+        return n;
+    }
+}
+
+/* Queues our emblem once the match is linked (again later if the queue was full). */
+static void emb_queue(net_link *l) {
+    if (!l->emb_out_pending || !l->have_peer || l->state != NET_STARTED) return;
+    uint8_t *b = (uint8_t *)SDL_malloc((size_t)l->emb_out_len + 4);
+    if (!b) return;
+    memcpy(b, k_emb_tag, 4);
+    if (l->emb_out_len) memcpy(b + 4, l->emb_out, (size_t)l->emb_out_len);
+    if (acr_msg_send(l->msg, b, l->emb_out_len + 4)) l->emb_out_pending = 0;
+    SDL_free(b);
+}
+
+void net_link_set_emblem(net_link *l, const uint8_t *data, int len) {
+    if (!l || len < 0 || len > ACR_EMBLEM_WIRE_MAX) return;
+    if (len == l->emb_out_len && (!len || !memcmp(l->emb_out, data, (size_t)len)) && l->emb_out) return;   /* sent already */
+    uint8_t *copy = (uint8_t *)SDL_malloc((size_t)len + 1);
+    if (!copy) return;
+    if (len) memcpy(copy, data, (size_t)len);
+    SDL_free(l->emb_out);
+    l->emb_out = copy;
+    l->emb_out_len = len;
+    l->emb_out_pending = 1;
+    emb_queue(l);
+}
+
+int net_link_peer_emblem(const net_link *l, const uint8_t **data, int *gen) {
+    if (!l) { if (gen) *gen = 0; return 0; }
+    if (data) *data = l->emb_in;
+    if (gen) *gen = l->emb_in_gen;
+    return l->emb_in_len;
 }
 int net_link_peer_left(const net_link *l) { return l->peer_left; }
 
@@ -790,6 +851,7 @@ void net_link_service(net_link *l, uint64_t now_ms, int fight) {
             l->last_ping_ms = now_ms;
         }
     }
+    emb_queue(l);
     uint8_t pkt[PKT_MAX];
     int n;
     while ((n = acr_msg_write(l->msg, now_ms, pkt, sizeof pkt)) > 0) send_to(l, &l->peer, pkt, n, now_ms);

@@ -403,7 +403,7 @@ typedef struct acr_gen1_fighter {
      * runs ACR_GEN2_FRAMES_X1000 / 1000 AC2 frames a step. */
     uint8_t  gen2, gen2_overheat, gen2_stability;
     uint16_t gen2_damage_pct;
-    uint16_t gen2_heat_pct;                    /* hit heat rate: 100 arena / story, 260 VS */
+    uint16_t gen2_heat_pct;                    /* hit heat rate: 100 story, 260 arena / VS (AC2's VS rates) */
     /* [Gen 2] The AC2 energy bar (feel pass, 2026-12-10): with
      * gen2_energy_on the caller copies the AC2 body's energy, its full bar
      * and its charging flag in before each step; AC2 energy weapons then

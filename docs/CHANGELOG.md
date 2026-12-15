@@ -15,13 +15,144 @@ match (host-run) engine already takes 16 ACs and co-op missions for 2-4 players 
   start), each flown by the opponent's own pilot, with its option parts, colours and Human PLUS. No clock (as the
   Arena); rounds repeat 5 s apart; ESC leaves. Nothing is booked on anyone's ladder or credits.
 - The opponent travels as the mission id `A<arena>.<rank>` (`main.c` `party_arena_foe`, `arena.c`
-  `arena_coop_*`), so every PC finds it in its own import. `net_party` version 5: older copies are refused instead
+  `arena_coop_*`), so every PC finds it in its own import. `net_party` version 6: older copies are refused instead
   of flying it as a versus match. Command line: `--party-host --party-mission A0.3 --party-acs 4`.
 - `coop_spawn` places any number in a row (1000 apart; two stay at -500 / +500 as before; split screen's
   "behind" spacing stacks 600 per player).
 - Co-op missions for 4 were already in (MODE `CO-OP Cnn`, PLAYERS 2-4); unchanged.
 
-**Way back.** Revert this change (the menu entry, `party_arena_foe`, `arena_coop_*`, `net_party` back to version 4).
+**Way back.** Revert this change (the menu entry, `party_arena_foe`, `arena_coop_*`, `net_party` back to version 5).
+## 2026-12-15: [Gen2] Feel pass, part 2: AC2 Ravens fly on AC2's own arena AI
+
+**Why.** Roadmap step 5 (feel pass): an arena Raven should fight the way it does in Armored Core 2. Until now its
+pilot was ACR's own AI with sliders guessed from the Raven's tables (ai.toml).
+
+**Now.** Behind `ACR_GEN2` only:
+- `src/gen2/acr_gen2_ai.c` is a C port of AC2's arena AI (SLUS_200.14 `0x132680` and what it calls; notes in
+  docs/research/gen2-arena-ai.md): each Raven's own ten behaviours and weights, weapon choice and firing styles,
+  missile dodging, hit learning and its reaction-time button timers, run 60 times a second. Its routines were
+  checked against the game's own code in an emulator (`tools/gen2/emu_ai.py`, 12,000 cases, all equal).
+- acr-import writes each arena Raven's AI data (`ac2-ai.bin`, the 0x2000 bytes from the disc) beside its
+  raven.toml. When it is there, the Raven flies on the port in AC2 ARENA and in GEN 2 TEST on BALANCED; the
+  other presets, and imports without the file, keep ACR's AI. Its overboost and shield then come from the port
+  too, not ACR's rules.
+- Not ported yet: AC2's special moves (blade lunge plans, the shield plan) and extensions; missiles are fired by
+  a simplified rule.
+
+**Needs** RE-IMPORT DISC for Armored Core 2 (to write ac2-ai.bin). Gen 1 plays as before; with `ACR_GEN2` off
+nothing changes. **Way back:** revert this PR; the Ravens go back to ai.toml.
+## 2026-12-15: ACR DEEP LEAGUE (98 ACs), better profiles and emblems
+
+**Why.** Owner, 2026-12-15, on ACR ARENA: "Double it and make it better".
+
+**Now.** A second league, arena 12 "ACR DEEP LEAGUE" (hub ARENA > DEEP LEAGUE): 49 more ACs in 7 classes on Seabed,
+Green Silo, Garden Plaza, Red Dusk Town, Dark Cavern, Sundown Desert and Chrome Test Lab (the Phantasma three fall
+back to MoA stages when Phantasma isn't imported). Every AC in both leagues has a ties line; profiles show class and
+team and turn their text page every 6 s; emblems have frames, patterns and outlined, smoothed pictures. All 98
+builds legal. `docs/ACR-ARENA.md`.
+
+**Way back.** Revert the PR: `ACR_GEN1_ARENA_COUNT` back to 12, the roster file back to one league.
+
+## 2026-12-15: Rogue Arena co-op with 3-4 players on one PC (four-way split screen)
+
+**Why.** Owner, 2026-12-15: "increase coop to 4 players and just multiply enemies to 4 for arena". Second step after
+the run rules (entry below): the one-PC screens and fights.
+
+**Now.**
+- CO-OP menu: NEW ARENA PLAYERS < 2-4 > (left / right / A) sets how many the next NEW ARENA starts with. Online stays
+  2 players (a 3-4 player run isn't offered there; NEW ARENA online always makes 2).
+- Fights (main.c): players 3 and 4 are fighters 2 and 3 on controllers 3 and 4 (`pads[2]`, `pads[3]`, opened only
+  for these fights by `pads_open_extra`, closed after), CLASSIC controls on players 1 / 2's CONTROLS layouts, no
+  keyboard or SP-MODERN. `LOCAL_N()` is the number of local players; the input, latch, rumble and button arrays are 4
+  long. The rung's opponents follow the players (`g_team1_from = humans`), AI from fighter `LOCAL_N()` up.
+- Four-way split: P1 top left, P2 top right, P3 bottom left, P4 bottom right (3 players: the fourth pane stays dark);
+  sound is player 1's; no second-monitor window. A destroyed player's view follows a teammate still up (their partner
+  first, as before).
+- Co-op starts spread a team 1000 apart along the start line (two players: the same -500 / +500 as before).
+- The 3-4 player final duel is a free-for-all (`g_rogue_ffa`: one team each, the big-match ring start); the order the
+  players went down (`g_down_at`) gives ranks 2-4 (`rogue_coop_ffa_over`); nobody left standing = fought again.
+- Screens (rogue_coop.inc): PREPARATION P3 / P4 rows, players' colours (blue, red, green, yellow), the hub's text
+  cards for 3-4 players, the ladder's 3-4 names a rank, "N AGAINST N" VS screen (bonus N against N + 1), the result,
+  bonus prize, duel and cleared screens for every player, a missing-controller warning on the VS screen.
+- `rogue.h`: `ROGUE_FIGHT_MAX` 9, `boons[4]`, `rogue_coop_fight_over(result, down_mask)`,
+  `rogue_bonus_traits(traits[], n)`, `rogue_coop_ffa_over`, `rogue_set_pads`.
+- Fix (from the 49 + 1 change): a co-op player's PREPARATION showed solo ranks (RANK 49) and "NO OPPONENT LEFT"; it
+  now shows the co-op rank and the next rung's rivals.
+
+**Checked.** Headless 640x480: a 4v4 fight on the four-way split, a 4v5 bonus round, the free-for-all start and its
+ranks in the run file (`places = [1, 2, 3, 4]` with the autowin aid), the 4-player hub; a 2-player co-op fight still
+splits in two. Not checked with real controllers 3 and 4 (headless has none). Pictures:
+/mnt/project-files/screens/rogue-coop-4/.
+
+**Way back.** Revert the commit; 3-4 player run files then don't load in the menus (2-player runs are unchanged).
+
+## 2026-12-15: Players see each other's emblems online
+
+**Why.** Owner, 2026-12-15: "could we make it so players can see each others custom emblems?" Until now an emblem
+travelled by its id only (`u:user-001`, `s:3`), and online the other player's AC showed no emblem at all; a picture
+of your own (GARAGE > EMBLEM > IMPORT) lives only on your PC, so the other PC couldn't have drawn it anyway.
+
+**Now.**
+- `src/net/acr_emblem_wire.{h,c}`: an emblem as a small picture to send. The disc's 64 x 64 emblems go exactly as
+  they are (16 colours, about 1-2 KB); a picture of your own goes at 128 x 128, cut to 256 colours if it has more
+  (logos 2-5 KB, a photo about 17 KB, never more than 24 KB). Unpacking checks every length (the bytes come from
+  another PC). Test: `test_emblem_wire`.
+- `emblem.c`: `emblem_wire_of` (your emblem packed) and `emblem_wire_texture` (another PC's picture as a 256 x 256
+  texture, like every emblem).
+- 1v1 links (hub, VERSUS, co-op, Rogue Arena co-op, missions together): `net_link` version 8. Once linked, each PC
+  sends its emblem as a menu message (tag `E3 'E' 'M' 'B'`), again if you change it while linked. `net_link_msg_recv`
+  keeps it out of the hub's, fights' and Rogue Arena's own messages. A build from before is refused at the
+  handshake (different version), as with every protocol change.
+- Big matches: `net_party` version 5. Each member names its emblem (length + check) in JOIN / ENTRY; the pictures go
+  in EMBLEM packets of 1000 bytes, asked for at the end of SEAT / JOIN in the lobby, and with EMB_ASK during the match
+  for whatever the lobby didn't finish (a short lobby). The match never waits for an emblem.
+- `main.c` `net_emblems_tick` (every frame): sends yours, puts each other player's on their AC (`g_net_emblem`).
+  AI and mission ACs are unchanged. Log line: "netplay: player N's emblem came (B bytes)".
+- SYSTEM > SETTINGS > GRAPHICS > **PLAYERS' EMBLEMS**: SHOW (standard) / HIDE (other players' shoulders stay bare,
+  as before). `player_emblems` in settings.toml. Looks only: both PCs stay in step whatever it says.
+- Not covered: builds shared through the relay (COMMUNITY ARENA, build codes, ghosts) still carry the emblem by name
+  only (docs/BUILDS.md), so a picture of your own doesn't show there.
+
+**Checked.** Headless, two copies over 127.0.0.1: a hub VERSUS (host wearing disc emblem `s:3`, guest a picture of
+its own the host doesn't have): each PC's intro close-up of the other's AC shows the other's emblem, desync report
+"every part the same". A big match (2 players + 1 AI): both emblems arrive, no desync. All 57 tests pass.
+
+**Way back.** Revert this change. Both protocol versions go back down (7 / 4), so both PCs must run the same build
+either way; saves are untouched and an extra `player_emblems` line in settings.toml is ignored by older builds.
+## 2026-12-15: ACR ARENA, our own ranked arena of 49 original ACs
+
+**Why.** Owner, 2026-12-15: a new ranked arena full of original ACs, each with lore, paint and emblem (squads
+share theirs), split into classes that each use one map and are built to use it, with prize money. All builds legal.
+
+**Now.** Arena 11, "ACR ARENA" (hub ARENA > ACR ARENA): 7 classes x 7 ACs on Dark Warehouse, Scaffold Yard, Snow
+Bunkers, Night City, Ocean Platform, Pillar Hall and Lunar Base. Roster in `data/arena/acr-arena.txt` (built in),
+checked by `tools/arena/acr_arena_check.py`; emblems drawn in `emblem.c`. Details and the full roster:
+`docs/ACR-ARENA.md`.
+
+**Way back.** Revert the PR. `ACR_GEN1_ARENA_COUNT` goes back to 11; saves with the new ladder still load (an
+older build skips arena 11).
+## 2026-12-15: Rogue Arena co-op rules for up to 4 players
+
+**Why.** Owner, 2026-12-15: "increase coop to 4 players and just multiply enemies to 4 for arena". This step is the
+run's rules only; the screens and fights still start 2-player runs until the 4-player split screen lands.
+
+**Now.**
+- `acr_gen1_coop`: `players` (2-4, `ACR_GEN1_COOP_PLAYERS` is now the most, 4). Each rung holds one opponent a player
+  (`pair[rung][0 .. players-1]`), drawn on the same curve (`acr_gen1_rogue_lineup_pairs(w, seed, per, out)`, rows of
+  4; two players keep the same seed stream, so their ladders are unchanged). Ghost teams, the stash (4 owners), the
+  stash lock (held against every other player) and the rejoin follow the count.
+- Bonus rounds: one opponent more than the players (`acr_gen1_coop_bonus_foes` fills `players + 1`).
+- `acr_gen1_coop_won(c, down_mask)` (bit p = player p destroyed) replaces `(c, down0, down1)`.
+- The final duel with 3-4 players is a free-for-all: `acr_gen1_coop_duel_order(c, order)` (winner first, then the
+  last one down) sets `place[]`; `acr_gen1_coop_rank` gives 1-4. `acr_gen1_coop_duel(c, winner)` still works.
+- Run file: `players` (missing = 2, so older runs load), `places` once cleared, `p3_` / `p4_` keys, the ladder list
+  `3 * players` values a rank. Online state: garages 1-4, `hold1`-`hold4`.
+- Online co-op stays 2 players: a 3-4 player run isn't offered there.
+- Tests: `test_four` in `tests/test_gen1_coop.c` (76 different opponents, rejoin mask, lock, bonus 5, ghosts, the
+  free-for-all ranks, file and online round trips). The made-up roster array is 160 long (still filled to 80).
+
+**Way back.** Revert the commit; run files written by it with `players = 2` read the same in the older build.
+
 ## 2026-12-15: Rogue Arena bonus rounds and their upgrades
 
 **Why.** Owner, 2026-12-15: bonus rounds after ranks 40, 30, 20 and 10, "1player vs 2 AI. in coop it would be 2

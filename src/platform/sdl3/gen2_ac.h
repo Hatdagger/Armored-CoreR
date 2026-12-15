@@ -13,6 +13,7 @@
 #ifndef GEN2_AC_H
 #define GEN2_AC_H
 
+#include <stddef.h>
 #include <stdint.h>
 
 #include "../../render/acr_light.h"
@@ -56,6 +57,9 @@ const char *gen2_ac_build_text(const gen2_ac *g);
  * builder (acr_gen1_ai_parse), made by acr-import from the Raven's own AI
  * tables (roadmap step 3). NULL for the test builds. */
 const char *gen2_ac_ai_text(const gen2_ac *g);
+/* [Gen2] The arena Raven's own AC2 pilot data (ac2-ai.bin, 0x2000 bytes;
+ * acr_gen2_ai_link.h), or NULL (*n = its size). */
+const uint8_t *gen2_ac_ai_bin(const gen2_ac *g, size_t *n);
 void     gen2_ac_free(gen2_ac *g);
 /* At world x, y (feet), z, turned by yaw, as demo_model_draw_pose draws a
  * Gen 1 AC (`scale` = ACR_GEN1_MODEL_SCALE). `flash`: hit blink. */

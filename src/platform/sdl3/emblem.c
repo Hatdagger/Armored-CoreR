@@ -6,8 +6,10 @@
 #include <string.h>
 
 #include "../../model/acr_png.h"
+#include "../../net/acr_emblem_wire.h"
 #include "../../render/acr_render.h"
 #include "../../gen1/acr_gen1_arena.h"
+#include "arena.h"
 #include "gen2_ac.h"
 
 static char g_import[1024];
@@ -243,6 +245,199 @@ static uint32_t user_load(const char *name) {
 static struct { char id[EMBLEM_ID_MAX]; uint32_t tex; } g_cache[CACHE];
 static int g_cache_n;
 
+/* ---- ACR ARENA's and ACR DEEP LEAGUE's emblems (2026-12-15; data/arena/acr-arena.txt) ----
+ * "a:11:R" / "a:12:R" are drawn here, not read from a disc, from the AC's
+ * "emblem = <frame> <pattern> <picture> <R,G,B> <R,G,B> <R,G,B>" line
+ * (colours 0..31): acr_emblem_64 below. */
+static const struct { const char *name; const char *px[8]; } k_acr_shape[] = {
+    { "crown",     { "........", "#..##..#", "#..##..#", "##.##.##", "########", "########", ".######.", "........" } },
+    { "moth",      { "........", "##....##", "###..###", ".######.", "..####..", ".######.", "##.##.##", "#......#" } },
+    { "shield",    { "########", "#......#", "#.####.#", "#.####.#", "#.####.#", ".#.##.#.", "..#..#..", "...##..." } },
+    { "twin",      { "........", ".##..##.", "#..##..#", "#..##..#", "#..##..#", "#..##..#", ".##..##.", "........" } },
+    { "coin",      { "..####..", ".#....#.", "#..##..#", "#.#..#.#", "#.#....#", "#..##..#", ".#....#.", "..####.." } },
+    { "halo",      { "..####..", ".#....#.", ".#....#.", "..####..", "...##...", "..####..", ".######.", ".##..##." } },
+    { "cross",     { "...##...", "...##...", "########", "########", "...##...", "...##...", "...##...", "...##..." } },
+    { "quill",     { "......##", ".....###", "....###.", "...###..", "..###...", ".###....", ".#......", "#......." } },
+    { "chain",     { "........", ".###....", "#...#...", "#..###..", ".###..#.", "...#..#.", "....###.", "........" } },
+    { "column",    { "########", ".######.", "..#..#..", "..#..#..", "..#..#..", "..#..#..", ".######.", "########" } },
+    { "bell",      { "...##...", "..####..", ".######.", ".######.", ".######.", "########", "........", "...##..." } },
+    { "wave",      { "........", "..##....", ".#..#...", "#....#..", ".....#.#", "......#.", "#.#.#.#.", ".#.#.#.#" } },
+    { "gull",      { "........", "........", "##....##", "..#..#..", "...##...", "........", "........", "........" } },
+    { "anchor",    { "...##...", "..#..#..", "...##...", "...##...", "#..##..#", "##.##.##", ".######.", "...##..." } },
+    { "bird",      { "........", "....##..", "...####.", "######..", ".####...", "..##....", ".#......", "........" } },
+    { "shard",     { "...#....", "..##....", "..###...", ".####...", ".#####..", "..#####.", "...###..", "....#..." } },
+    { "wolf",      { "#......#", "##....##", "########", "#.####.#", "########", ".######.", "..####..", "...##..." } },
+    { "ballot",    { "........", "########", "#......#", "#.#..#.#", "#..##..#", "#......#", "########", "........" } },
+    { "cat",       { "#.....#.", "##...##.", "#######.", "#.#.#.#.", "#######.", ".#####..", "..#.#...", "........" } },
+    { "lamp",      { "...##...", "..####..", ".######.", "..####..", "...##...", "...##...", "...##...", "..####.." } },
+    { "neon",      { "#......#", "##.....#", "#.#....#", "#..#...#", "#...#..#", "#....#.#", "#.....##", "#......#" } },
+    { "snowflake", { "...#....", "#..#..#.", ".#.#.#..", "..###...", "#######.", "..###...", ".#.#.#..", "#..#..#." } },
+    { "pot",       { "........", ".#.#.#..", "........", "########", ".######.", ".######.", "..####..", "........" } },
+    { "peak",      { "........", "...#....", "..###...", "..#.#...", ".#...##.", ".#....##", "#.......", "########" } },
+    { "blank",     { "........", "........", "........", "........", "........", "........", "........", "........" } },
+    { "spade",     { "...##...", "..####..", ".######.", "########", "########", "...##...", "..####..", "........" } },
+    { "kestrel",   { "........", "#......#", "##....##", ".##..##.", "..####..", "...##...", "...##...", "..#..#.." } },
+    { "stripe",    { "##..##..", "#..##..#", "..##..##", ".##..##.", "##..##..", "#..##..#", "..##..##", ".##..##." } },
+    { "crane",     { "########", "#.....#.", "#....#..", "#...#...", "#.......", "#.......", "#.......", "###....." } },
+    { "level",     { "........", "........", "########", "#..##..#", "#.#..#.#", "#..##..#", "########", "........" } },
+    { "ball",      { "...#....", "...#....", "...#....", "..###...", ".#####..", ".#####..", ".#####..", "..###..." } },
+    { "feather",   { ".....##.", "....###.", "...####.", "..####..", ".####...", ".###....", "#.......", "........" } },
+    { "fist",      { "........", ".####...", "#.#.##..", "#.#.#.#.", "#######.", "#######.", ".#####..", "..###..." } },
+    { "patch",     { "#.#.#.#.", ".######.", "##....##", ".#.##.#.", ".#.##.#.", "##....##", ".######.", "#.#.#.#." } },
+    { "eye",       { "........", "..####..", ".#....#.", "#..##..#", "#..##..#", ".#....#.", "..####..", "........" } },
+    { "bee",       { "..#..#..", "...##...", ".#.##.#.", "#.####.#", ".######.", "..#..#..", "..####..", "...##..." } },
+    { "blade",     { "........", "#......#", ".#....#.", "..#..#..", "...##...", "..#..#..", ".#....#.", "#......#" } },
+    { "bottle",    { "...##...", "...##...", "..#..#..", ".#....#.", ".#.##.#.", ".#.##.#.", ".#....#.", "..####.." } },
+    { "bubble",    { ".....##.", "....#..#", ".....##.", ".##.....", "#..#....", "#..#.##.", ".##.#..#", ".....##." } },
+    { "coral",     { "#..#..#.", "#..#..#.", ".#.#.#..", "..###...", "#..#..#.", ".#.#.#..", "..###...", "...#...." } },
+    { "crash",     { "########", "#..##..#", "#..##..#", "########", "########", "#..##..#", "#..##..#", "########" } },
+    { "drop",      { "...#....", "...#....", "..###...", ".#####..", "#######.", "#######.", ".#####..", "..###..." } },
+    { "gauge",     { "..####..", ".#....#.", "#.....##", "#....#.#", "#...#..#", "#..##..#", ".#....#.", "..####.." } },
+    { "hat",       { "........", "........", "..####..", "..####..", "..####..", "########", ".######.", "........" } },
+    { "keystone",  { "########", "########", ".######.", ".######.", "..####..", "..####..", "..####..", "..####.." } },
+    { "kite",      { "...#....", "..###...", ".#####..", "#######.", ".#####..", "..###...", "...#....", "....#.#." } },
+    { "lazarus",   { "..###...", ".#...#..", ".#...#..", "..###...", "#######.", "...#....", "...#....", "...#...." } },
+    { "medal",     { "##...##.", ".##.##..", "..###...", "..###...", ".#####..", "##.#.##.", ".#####..", "..###..." } },
+    { "mask",      { ".######.", "########", "#..##..#", "#..##..#", "########", "##....##", ".#.##.#.", "..####.." } },
+    { "note",      { "...####.", "...#..#.", "...#..#.", "...#..#.", "...#..#.", ".###.##.", "####.##.", ".##....." } },
+    { "nugget",    { "........", "..##....", ".####...", "######..", "#######.", ".######.", "..####..", "........" } },
+    { "orchid",    { "...#....", "..###...", "#.###.#.", "##.#.##.", ".##.##..", "..###...", ".#.#.#..", "...#...." } },
+    { "peacock",   { "#.#.#.#.", ".#####..", "#######.", ".#####..", "..###...", "...#....", "...#....", "..###..." } },
+    { "pick",      { ".#####..", "#.....#.", "...#...#", "...#....", "...#....", "...#....", "...#....", "...#...." } },
+    { "prism",     { "...#....", "..#.#...", "..#.#...", ".#...#..", ".#...##.", "#....#.#", "#######.", "........" } },
+    { "rat",       { "........", ".##.....", "#####...", "######..", ".######.", "..#..#.#", "........", "......##" } },
+    { "rose",      { "..###...", ".#.#.#..", ".##.##..", "..###...", "...#..#.", ".#.#.##.", "..##....", "...#...." } },
+    { "shell",     { "...##...", "..####..", ".#.##.#.", "#.#..#.#", "#.#..#.#", "########", ".######.", "...##..." } },
+    { "skull",     { ".######.", "########", "#..##..#", "#..##..#", "########", ".##..##.", ".######.", ".#.##.#." } },
+    { "sonar",     { "#.......", "#.#.....", "#.#.#...", "#.#.#.#.", "#.#.#.#.", "#.#.#...", "#.#.....", "#......." } },
+    { "stalactite",{ "########", ".######.", ".##.###.", "..#..##.", "..#..#..", "........", "..#.....", "........" } },
+    { "star",      { "...#....", "...#....", "#######.", ".#####..", "..###...", ".##.##..", "#.....#.", "........" } },
+    { "sun",       { "#..#..#.", ".#.#.#..", "..###...", "#######.", "..###...", ".#.#.#..", "#..#..#.", "........" } },
+    { "tent",      { "...#....", "..###...", ".#####..", "#######.", "#.#.#.#.", "#.#.#.#.", "#.###.#.", "#######." } },
+    { "vulture",   { "...##...", "..####..", "#.#..#.#", "##.##.##", "########", "#.####.#", "..#..#..", ".##..##." } },
+    { "wheat",     { ".#.#.#..", "..###...", ".#.#.#..", "..###...", ".#.#.#..", "...#....", "...#....", "...#...." } },
+    { "wisp",      { "...#....", "..##....", "..###...", ".####...", ".#####..", ".##.##..", "..###...", "........" } },
+    { "wreck",     { "........", "....#...", "...##...", "..#.#...", ".#..#...", "########", ".######.", "..####.." } },
+};
+
+static void acr_colour(const char **s, uint8_t o[4]) {
+    for (int c = 0; c < 3; ++c) {
+        long v = SDL_strtol(*s, (char **)s, 10);
+        v = v < 0 ? 0 : v > 31 ? 31 : v;
+        o[c] = (uint8_t)(v << 3 | v >> 2);
+        if (**s == ',') ++*s;
+    }
+    o[3] = 255;
+}
+
+/* The frame's outline at size s (x, y from -1 to 1, y down). */
+static int acr_in_frame(int frame, float x, float y, float s) {
+    const float ax = SDL_fabsf(x), ay = SDL_fabsf(y);
+    switch (frame) {
+    case 1:   /* shield: square top, round point */
+        if (y < 0) return ax <= 0.88f * s && y >= -0.9f * s;
+        return (x * x) / (0.7744f * s * s) + (y * y) / (s * s) <= 1.0f;
+    case 2: return ax + ay <= s;                                          /* diamond */
+    case 3: return ay <= 0.87f * s && ax * 0.866f + ay * 0.5f <= 0.87f * s;   /* hex */
+    case 4: return ax <= 0.9f * s && ay <= 0.9f * s;                      /* square */
+    default: return x * x + y * y <= s * s;                               /* circle */
+    }
+}
+
+static int acr_word(const char **s, char *out, int size) {
+    while (**s == ' ') ++*s;
+    int k = 0;
+    while (**s && **s != ' ' && k < size - 1) out[k++] = *(*s)++;
+    out[k] = 0;
+    return k;
+}
+
+/* "frame pattern picture R,G,B R,G,B R,G,B" (picture, field, accent) ->
+ * 64 x 64 RGBA. A frame in the picture's colour, the field patterned in
+ * the field and accent colours, the picture (8 x 8, smoothed to 16 x 16 by
+ * Scale2x) outlined in dark. An older "picture R,G,B R,G,B" is a plain
+ * circle. 0 when there is no spec. */
+static int acr_emblem_64(const char *spec, uint8_t *rgba) {
+    if (!spec || !spec[0]) return 0;
+    if (spec[0] == 'r' && spec[1] == ':') spec += 2;
+    static const char *const k_frame[] = { "circle", "shield", "diamond", "hex", "square" };
+    static const char *const k_pat[] = { "plain", "split", "quarter", "stripe", "ring", "chevron" };
+    const char *s = spec;
+    char w[16];
+    int frame = 0, pat = 0;
+    acr_word(&s, w, sizeof w);
+    int f_ = -1;
+    for (int i = 0; i < (int)SDL_arraysize(k_frame); ++i) if (!SDL_strcmp(w, k_frame[i])) f_ = i;
+    if (f_ >= 0) {
+        frame = f_;
+        acr_word(&s, w, sizeof w);
+        for (int i = 0; i < (int)SDL_arraysize(k_pat); ++i) if (!SDL_strcmp(w, k_pat[i])) pat = i;
+        acr_word(&s, w, sizeof w);
+    }
+    int shape = -1;
+    for (int i = 0; i < (int)SDL_arraysize(k_acr_shape); ++i) if (!SDL_strcmp(k_acr_shape[i].name, w)) shape = i;
+    uint8_t fg[4], bg[4], ac[4];
+    while (*s == ' ') ++s;
+    acr_colour(&s, fg);
+    while (*s == ' ') ++s;
+    acr_colour(&s, bg);
+    while (*s == ' ') ++s;
+    if (*s) acr_colour(&s, ac);
+    else for (int c = 0; c < 4; ++c) ac[c] = c == 3 ? 255 : (uint8_t)(bg[c] / 2);
+    /* the picture: 8 x 8 -> 16 x 16 (Scale2x keeps the corners clean), then
+     * a 64 x 64 mask (2.5 px a cell, 40 px across the middle) */
+    uint8_t p8[8 * 8 * 4], p16[16 * 16 * 4], mask[64 * 64];
+    memset(p8, 0, sizeof p8);
+    memset(mask, 0, sizeof mask);
+    if (shape >= 0) {
+        for (int y = 0; y < 8; ++y)
+            for (int x = 0; x < 8; ++x)
+                if (k_acr_shape[shape].px[y][x] == '#') memset(p8 + 4 * (y * 8 + x), 255, 4);
+        emblem_scale2x(p8, 8, 8, p16);
+        for (int y = 12; y < 52; ++y)
+            for (int x = 12; x < 52; ++x)
+                mask[y * 64 + x] = p16[4 * (((y - 12) * 16 / 40) * 16 + (x - 12) * 16 / 40) + 3] ? 1 : 0;
+    }
+    uint8_t dark[4];
+    for (int c = 0; c < 3; ++c) dark[c] = (uint8_t)((bg[c] < ac[c] ? bg[c] : ac[c]) / 3);
+    dark[3] = 255;
+    memset(rgba, 0, 64 * 64 * 4);
+    for (int y = 0; y < 64; ++y)
+        for (int x = 0; x < 64; ++x) {
+            const float fx = ((float)x - 31.5f) / 31.0f, fy = ((float)y - 31.5f) / 31.0f;
+            if (!acr_in_frame(frame, fx, fy, 1.0f)) continue;
+            uint8_t *o = rgba + 4 * (y * 64 + x);
+            if (!acr_in_frame(frame, fx, fy, 0.86f)) {   /* the rim, lit from the top */
+                const float l = 1.05f - 0.25f * (fy + 1.0f) * 0.5f;
+                for (int c = 0; c < 3; ++c) o[c] = (uint8_t)SDL_min(255.0f, (float)fg[c] * l);
+                o[3] = 255;
+                continue;
+            }
+            int accent = 0;
+            switch (pat) {
+            case 1: accent = fx >= 0; break;
+            case 2: accent = (fx < 0) != (fy < 0); break;
+            case 3: accent = ((int)SDL_floorf((fx + fy + 4.0f) * 2.5f)) & 1; break;
+            case 4: { const float r = SDL_sqrtf(fx * fx + fy * fy); accent = r > 0.58f && r < 0.7f; } break;
+            case 5: { const float v = fy - SDL_fabsf(fx) * 0.9f; accent = v > 0.2f && v < 0.48f; } break;
+            default: break;
+            }
+            const uint8_t *col = accent ? ac : bg;
+            const float shade = 1.0f - 0.18f * (fy + 1.0f) * 0.5f;   /* a little darker at the bottom */
+            for (int c = 0; c < 3; ++c) o[c] = (uint8_t)((float)col[c] * shade);
+            o[3] = 255;
+            if (mask[y * 64 + x]) { memcpy(o, fg, 4); continue; }
+            int edge = 0;   /* a dark outline round the picture */
+            for (int dy = -1; dy <= 1 && !edge; ++dy)
+                for (int dx = -1; dx <= 1 && !edge; ++dx) {
+                    const int nx = x + dx, ny = y + dy;
+                    if (nx >= 0 && ny >= 0 && nx < 64 && ny < 64 && mask[ny * 64 + nx]) edge = 1;
+                }
+            if (edge) memcpy(o, dark, 4);
+        }
+    return 1;
+}
+
 uint32_t emblem_texture(const char *id) {
     if (!id || !id[0]) return 0;
     for (int i = 0; i < g_cache_n; ++i)
@@ -252,6 +447,9 @@ uint32_t emblem_texture(const char *id) {
     if (id[0] == 's' && id[1] == ':') {
         const int n = SDL_atoi(id + 2);
         if (n >= 0 && n < EMBLEM_SAMPLES) tex = sample_load(n);
+    } else if (id[0] == 'a' && id[1] == ':' && SDL_sscanf(id + 2, "%d:%d", &a, &r) == 2 && (a == ACR_GEN1_ARENA_ACR || a == ACR_GEN1_ARENA_ACR2)) {
+        static uint8_t px[64 * 64 * 4];
+        if (acr_emblem_64(arena_acr_emblem(a, r), px)) tex = upload_64(px);   /* ACR ARENA: drawn, not read */
     } else if (id[0] == 'a' && id[1] == ':' && SDL_sscanf(id + 2, "%d:%d", &a, &r) == 2) {
         tex = arena_load(a, r);
     } else if (id[0] == 'u' && id[1] == ':') {
@@ -276,6 +474,8 @@ int emblem_pixels(const char *id, uint8_t *rgba) {
         const int s = n % 16;
         return read_tim_block(path, (s % 4) * 64, (s / 4) * 64, s, rgba) ? 64 * 64 : 0;
     }
+    if (id[0] == 'a' && id[1] == ':' && SDL_sscanf(id + 2, "%d:%d", &a, &r) == 2 && (a == ACR_GEN1_ARENA_ACR || a == ACR_GEN1_ARENA_ACR2))
+        return acr_emblem_64(arena_acr_emblem(a, r), rgba) ? 64 * 64 : 0;   /* ACR ARENA */
     if (id[0] == 'a' && id[1] == ':' && SDL_sscanf(id + 2, "%d:%d", &a, &r) == 2 && a == ACR_GEN1_ARENA_AC2)
         return ac2_emblem_64(r, rgba) ? 64 * 64 : 0;   /* [Gen2] */
     if (id[0] == 'a' && id[1] == ':' && SDL_sscanf(id + 2, "%d:%d", &a, &r) == 2)
@@ -293,6 +493,43 @@ uint32_t emblem_arena(int arena, int disc_rank) {
     char id[EMBLEM_ID_MAX];
     SDL_snprintf(id, sizeof id, "a:%d:%d", arena, disc_rank);
     return emblem_texture(id);
+}
+
+/* ---- over the network ---- */
+
+int emblem_wire_of(const char *id, uint8_t *out, int cap) {
+    static uint8_t px[EMBLEM_SIZE * EMBLEM_SIZE * 4];
+    const int n = emblem_pixels(id, px);
+    if (n == 64 * 64) return acr_emblem_wire_pack(px, 64, 0, out, cap);                       /* the disc's: as they are */
+    if (n == EMBLEM_SIZE * EMBLEM_SIZE) return acr_emblem_wire_pack(px, EMBLEM_SIZE, 1, out, cap);   /* the player's own */
+    return 0;
+}
+
+#define WIRE_CACHE 32
+static struct { uint32_t check; int len; uint32_t tex; } g_wire[WIRE_CACHE];
+static int g_wire_n, g_wire_next;
+
+uint32_t emblem_wire_texture(const uint8_t *data, int len) {
+    if (!data || len <= 0) return 0;
+    const uint32_t check = acr_emblem_wire_check(data, len);
+    for (int i = 0; i < g_wire_n; ++i)
+        if (g_wire[i].check == check && g_wire[i].len == len) return g_wire[i].tex;
+    static uint8_t px[ACR_EMBLEM_WIRE_SIDE * ACR_EMBLEM_WIRE_SIDE * 4], big[EMBLEM_SIZE * EMBLEM_SIZE * 4];
+    int smooth = 0;
+    const int side = acr_emblem_wire_unpack(data, len, px, &smooth);
+    uint32_t tex = 0;
+    if (side == 64) tex = upload_64(px);
+    else if (side == 128 && smooth) {   /* each pixel doubled, drawn smooth: 256 x 256 as every emblem texture is */
+        for (int y = 0; y < EMBLEM_SIZE; ++y)
+            for (int x = 0; x < EMBLEM_SIZE; ++x) memcpy(big + 4 * (y * EMBLEM_SIZE + x), px + 4 * ((y / 2) * 128 + x / 2), 4);
+        tex = acr_render_texture(big, EMBLEM_SIZE, EMBLEM_SIZE, 0);
+    } else if (side == 128) { emblem_scale2x(px, 128, 128, big); tex = acr_render_texture(big, EMBLEM_SIZE, EMBLEM_SIZE, 1); }
+    if (!tex) return 0;   /* not cached: bad bytes stay bad, and cost only the check */
+    const int slot = g_wire_n < WIRE_CACHE ? g_wire_n++ : g_wire_next++ % WIRE_CACHE;   /* full: the oldest goes (textures stay; rare) */
+    g_wire[slot].check = check;
+    g_wire[slot].len = len;
+    g_wire[slot].tex = tex;
+    return tex;
 }
 
 /* ---- PNG out (stored deflate) ---- */

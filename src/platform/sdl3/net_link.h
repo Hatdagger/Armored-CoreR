@@ -111,6 +111,15 @@ void net_link_service(net_link *l, uint64_t now_ms, int fight);
 /* The other player said goodbye (closed the link). */
 int  net_link_peer_left(const net_link *l);
 
+/* The players' emblems (2026-12-15): each side's emblem picture
+ * (acr_emblem_wire.h, len 0: none) goes to the other once the link is up,
+ * as a menu message, and again whenever set_emblem gets a different one.
+ * peer_emblem gives the other player's latest (length, 0 none or not yet;
+ * gen counts arrivals). It comes in while the menu messages are read
+ * (net_link_msg_recv), which hub, fight and Rogue Arena code all do. */
+void net_link_set_emblem(net_link *l, const uint8_t *data, int len);
+int  net_link_peer_emblem(const net_link *l, const uint8_t **data, int *gen);
+
 /* Over the internet (briefing codes, acr_brief.h). The link asks public
  * STUN servers (ACR_STUN="host:port" overrides them, for tests) which
  * internet address and port this link's socket shows to the world.

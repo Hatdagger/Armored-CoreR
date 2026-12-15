@@ -93,7 +93,8 @@ ac_name    = "BRAVO"
 ...                               # pilot_name, emblem, parts, options, paint as in the save
 ```
 
-  The emblem travels by name only; an emblem picture of your own doesn't come along.
+  The emblem travels by name only; an emblem picture of your own doesn't come along. (Online matches send the
+  picture itself since 2026-12-15, docs/NETPLAY.md; build codes and the relay still don't.)
 - Relay: `relay/worker.js` keeps only a hash of the player id. Same player + same build id = the newer upload
   replaces the older one (same code). Since 2026-12-03 (AI pilot training step 4) a shared build is code only:
   it never goes in the Community Arena. Owner list for the Community Arena: `GET /v1/builds?latest=100` with the

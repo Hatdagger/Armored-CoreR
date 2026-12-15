@@ -76,7 +76,8 @@ add_custom_command(
 # computes the same bits.
 add_library(acr_gen2 STATIC
     src/gen2/acr_gen2_compile.c
-    src/gen2/acr_gen2_move.c)
+    src/gen2/acr_gen2_move.c
+    src/gen2/acr_gen2_ai.c)
 target_include_directories(acr_gen2 PUBLIC src/gen2)
 if(MSVC)
     target_compile_options(acr_gen2 PRIVATE /fp:precise)
@@ -87,7 +88,8 @@ endif()
 
 # Netplay: rollback over any packet link (no sockets in here, so it ports
 # to the Xbox's System Link later).
-add_library(acr_net STATIC src/net/acr_rollback.c src/net/acr_msg.c src/net/acr_invite.c src/net/acr_brief.c src/net/acr_brief_words.c src/net/acr_upnp.c)
+add_library(acr_net STATIC src/net/acr_rollback.c src/net/acr_msg.c src/net/acr_invite.c src/net/acr_brief.c src/net/acr_brief_words.c src/net/acr_upnp.c
+            src/net/acr_emblem_wire.c)
 target_include_directories(acr_net PUBLIC src/net)
 target_link_libraries(acr_net PUBLIC acr_gen1)
 target_link_libraries(acr_gen1 PUBLIC acr_core)
@@ -176,10 +178,26 @@ add_test(NAME gen1 COMMAND test_gen1)
 add_executable(test_gen2_move tests/test_gen2_move.c)
 target_link_libraries(test_gen2_move PRIVATE acr_gen2)
 add_test(NAME gen2_move COMMAND test_gen2_move)
+# [Gen2] AC2's arena AI on a made-up pilot (the routines are checked against
+# the game by tools/gen2/emu_ai.py).
+add_executable(test_gen2_ai tests/test_gen2_ai.c)
+target_link_libraries(test_gen2_ai PRIVATE acr_gen2)
+if(NOT MSVC)
+    target_link_libraries(test_gen2_ai PRIVATE m)
+endif()
+add_test(NAME gen2_ai COMMAND test_gen2_ai)
 # Gen 2 body in the Gen 1 battle (units, axes, stage).
 add_library(acr_gen2_link STATIC src/gen2/acr_gen2_link.c src/gen2/acr_gen2_body.c src/gen2/acr_gen2_acfile.c
-            src/gen2/acr_gen2_fcs.c src/gen2/acr_gen2_garage.c)
+            src/gen2/acr_gen2_fcs.c src/gen2/acr_gen2_garage.c
+            src/gen2/acr_gen2_ai_link.c)
 target_link_libraries(acr_gen2_link PUBLIC acr_gen2 acr_gen1)
+# [Gen2] AC2's own arena AI flying a Gen 2 body in the battle (feel pass).
+add_executable(test_gen2_ai_link tests/test_gen2_ai_link.c)
+target_link_libraries(test_gen2_ai_link PRIVATE acr_gen2_link)
+if(NOT MSVC)
+    target_link_libraries(test_gen2_ai_link PRIVATE m)
+endif()
+add_test(NAME gen2_ai_link COMMAND test_gen2_ai_link)
 add_executable(test_gen2_link tests/test_gen2_link.c)
 target_link_libraries(test_gen2_link PRIVATE acr_gen2_link)
 add_test(NAME gen2_link COMMAND test_gen2_link)
@@ -332,6 +350,10 @@ add_test(NAME brief COMMAND test_brief)
 add_executable(test_msg tests/test_msg.c)
 target_link_libraries(test_msg PRIVATE acr_net)
 add_test(NAME msg COMMAND test_msg)
+# Emblems over the network (2026-12-15): packing and unpacking players' emblems.
+add_executable(test_emblem_wire tests/test_emblem_wire.c)
+target_link_libraries(test_emblem_wire PRIVATE acr_net)
+add_test(NAME emblem_wire COMMAND test_emblem_wire)
 add_executable(test_invite tests/test_invite.c)
 target_link_libraries(test_invite PRIVATE acr_net)
 add_test(NAME invite COMMAND test_invite)
@@ -411,7 +433,7 @@ if(ACR_BUILD_GAME)
                    src/platform/sdl3/vs_screen.c src/platform/sdl3/emblem.c
                    src/platform/sdl3/missions.c src/platform/sdl3/ui_style.c src/platform/sdl3/mail.c src/platform/sdl3/allegiance.c src/platform/sdl3/results.c
                    src/platform/sdl3/ai_pilot.c src/platform/sdl3/ac1_workbench.c
-                   ${CMAKE_CURRENT_BINARY_DIR}/acr_community_data.c)
+                   ${CMAKE_CURRENT_BINARY_DIR}/acr_community_data.c ${CMAKE_CURRENT_BINARY_DIR}/acr_arena_data.c)
     # The Community Arena list (data/community/arena.txt; the update build
     # refreshes it from the relay first: tools/community/fetch.sh).
     add_custom_command(
@@ -421,6 +443,14 @@ if(ACR_BUILD_GAME)
                 -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/acr_embed_text.cmake
         DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/data/community/arena.txt ${CMAKE_CURRENT_SOURCE_DIR}/cmake/acr_embed_text.cmake
         COMMENT "Building the Community Arena list in")
+    # ACR ARENA's roster (data/arena/acr-arena.txt; docs/ACR-ARENA.md).
+    add_custom_command(
+        OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/acr_arena_data.c
+        COMMAND ${CMAKE_COMMAND} -DIN=${CMAKE_CURRENT_SOURCE_DIR}/data/arena/acr-arena.txt
+                -DOUT=${CMAKE_CURRENT_BINARY_DIR}/acr_arena_data.c -DNAME=acr_arena_list
+                -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/acr_embed_text.cmake
+        DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/data/arena/acr-arena.txt ${CMAKE_CURRENT_SOURCE_DIR}/cmake/acr_embed_text.cmake
+        COMMENT "Building the ACR ARENA roster in")
     # MAIL's update mail: the changelog's headings ("## date: title"), built in.
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/docs/CHANGELOG.md)
     file(STRINGS ${CMAKE_CURRENT_SOURCE_DIR}/docs/CHANGELOG.md ACR_CHANGE_HEADS REGEX "^## ")

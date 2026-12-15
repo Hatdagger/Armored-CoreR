@@ -167,13 +167,14 @@ int acr_gen1_rogue_score(const acr_gen1_rogue_foe *f);
  * Returns the slots filled (50 unless the roster is too small). */
 int acr_gen1_rogue_lineup(const acr_gen1_rogue_world *w, uint64_t seed,
                           acr_gen1_rogue_pick out[ACR_GEN1_ROGUE_SLOTS]);
-/* Co-op (acr_gen1_coop.h): the same curve with two opponents a rung, 38
- * drawn and paired easiest first; every rule that counts rungs (KARASAWA in
- * the top 10, Human PLUS in the top 8, the tight top 8) counts pairs. Slot
- * 0 is the players. Returns the rungs filled (20 unless the roster is too
- * small). */
-int acr_gen1_rogue_lineup_pairs(const acr_gen1_rogue_world *w, uint64_t seed,
-                                acr_gen1_rogue_pick out[ACR_GEN1_COOP_RUNGS][2]);
+/* Co-op (acr_gen1_coop.h): the same curve with `per` opponents a rung
+ * (2-4, one for each player), 19 * per drawn and grouped easiest first;
+ * every rule that counts rungs (KARASAWA in the top 10, Human PLUS in the
+ * top 8, the tight top 8) counts groups. Slot 0 is the players. `out` is
+ * ACR_GEN1_COOP_RUNGS rows of 4 (out[i * 4 + k]). Returns the rungs filled
+ * (20 unless the roster is too small). */
+int acr_gen1_rogue_lineup_pairs(const acr_gen1_rogue_world *w, uint64_t seed, int per,
+                                acr_gen1_rogue_pick *out);
 
 /* A run read from a 19 + 1 file (widen_pending): fills ranks 50-21 with
  * opponents from the run's seed that aren't on its ladder yet, easiest

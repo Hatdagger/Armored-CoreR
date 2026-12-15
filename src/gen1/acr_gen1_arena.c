@@ -5,7 +5,7 @@
 
 static const char *const k_name[ACR_GEN1_ARENA_COUNT] = {
     "MoA ARENA", "HUMANOID LEGS", "FOUR LEGS", "REVERSE JOINT", "CATERPILLAR",
-    "CHAMPION", "GUEST", "FROMSOFT", "MASTER", "PP ARENA", "AC2 ARENA",
+    "CHAMPION", "GUEST", "FROMSOFT", "MASTER", "PP ARENA", "AC2 ARENA", "ACR ARENA", "ACR DEEP LEAGUE",
 };
 
 const char *acr_gen1_arena_name(int arena) {
@@ -188,6 +188,7 @@ acr_gen1_arena_why acr_gen1_arena_open(const acr_gen1_arena *s, int a) {
     const int main_best = s->a[ACR_GEN1_ARENA_MOA].best;
     if (a == ACR_GEN1_ARENA_PP) return ACR_GEN1_ARENA_OK;
     if (a == ACR_GEN1_ARENA_AC2) return ACR_GEN1_ARENA_OK;   /* [Gen2] open whenever its Ravens are imported */
+    if (a == ACR_GEN1_ARENA_ACR || a == ACR_GEN1_ARENA_ACR2) return ACR_GEN1_ARENA_OK;   /* open from the start */
     if (a == ACR_GEN1_ARENA_MOA)
         return !s->a[ACR_GEN1_ARENA_PP].places || topped(s, ACR_GEN1_ARENA_PP) ? ACR_GEN1_ARENA_OK : ACR_GEN1_ARENA_LOCKED;
     if (a <= 4) return main_best && main_best <= ACR_GEN1_ARENA_RANKED ? ACR_GEN1_ARENA_OK : ACR_GEN1_ARENA_LOCKED;

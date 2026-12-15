@@ -117,7 +117,7 @@ opponent, by arena and rank: `MOA 3 GREAT S. / MAX`; AC2 left out), STAGE. Comma
 --party-mission A0.3 --party-acs 4` (arena 0 = MoA, 1-8 Ex Arenas, 9 PP; rank 1 = top).
 
 - The id `A<arena>.<rank>` travels in SEAT like a mission id; each PC looks the opponent up in its own import
-  (`arena_coop_foe`; same import = same opponent, the data check sees to that). `net_party` version 5.
+  (`arena_coop_foe`; same import = same opponent, the data check sees to that). `net_party` version 6.
 - Fighters 0..n-1 are the players (team 0) in a row at the stage's first start; fighters n..2n-1 copies of the
   opponent (team 1) at the second, each with its own pilot (`rules.ai`), option parts, colours and Human PLUS.
   As many foes as players joined (4 players: 4 copies).
@@ -141,6 +141,8 @@ players (`NET_MENU_VS_MAX`). Command line: `--party-host --party-mission C35 --p
   nothing new runs in the engine.
 - The end: side A reads MISSION ACCOMPLISHED / MISSION FAILED, side B YOU STOPPED THEM / THEY GOT THROUGH, both
   with ESC: LEAVE (co-op missions in a big match now get their words too; before, nothing showed).
+- `net_party` version 5 (2026-12-15): the players' emblem pictures, asked for and sent in 1000-byte EMBLEM packets
+  in the lobby and, for what's still missing, during the match (docs/CHANGELOG.md).
 - `net_party` version 4 (the versus flag in SEAT). The lobby says "VERSUS MISSION C35  PLAYERS 3 OF 8".
 - C35 (Raider Waves, was Thirty ACs) is the first: side B starts among the raiders (`side_b_at = [0, 0, -8000, 0]`).
 - `missions_side_b_at()` (missions.h) for code that needs the second start (the Uplink Hack versus file builds on
