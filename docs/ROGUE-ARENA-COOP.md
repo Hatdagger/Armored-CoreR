@@ -43,8 +43,10 @@ flowchart TD
   and just multiply enemies to 4 for arena". The run's rules
   (`acr_gen1_coop.players`, 2-4) now hold one opponent a player on every
   rung, bonus rounds one more than the players, and a free-for-all final
-  duel that ranks the players 1-4. The one-PC screens and the 4-way split
-  screen come next; online stays two players for now.
+  duel that ranks the players 1-4. On one PC: CO-OP > NEW ARENA PLAYERS
+  picks 2-4; players 3 and 4 use controllers 3 and 4 (CLASSIC controls, on
+  players 1 / 2's layouts) on a four-way split screen; controllers 1 and 2
+  drive the menus for everyone. Online stays two players for now.
 - **Two players:** one host and one partner, on one PC (split screen) or
   online: they join as in NETWORK (rollback netplay). Either way it's the
   host's run (the same files), so a run started on one PC can go on online

@@ -532,6 +532,7 @@ static void hub_left(box l) {
 static void hub_right(box rr) {
     acr_gen1_rogue_foe f;
     char t[32];
+    if (R.borrow) { coop_next_pane(rr.x, rr.y, rr.w, rr.h); return; }   /* co-op: the next rung's rivals */
     if (!hub_foe(&f)) { pane(rr, "NEXT", NULL); text_at(rr.x + 8, rr.y + 30, "NO OPPONENT LEFT", T_SMALL, DIM); return; }
     SDL_snprintf(t, sizeof t, "NEXT: RANK %d", rank_now() - 1);
     foe_block(rr, t, &f, 200, next_is_ghost());
@@ -598,7 +599,7 @@ static void hub_draw(float hud_w) {
     }
     float y = c.y + 32 + HB_N * 24.0f + 10;
     acr_hud_rect(c.x + 6, y - 6, c.w - 12, 1, 0x3a, 0x47, 0x4c, 255, 1);
-    SDL_snprintf(t, sizeof t, "WINS %d  BEST %d", R.run.wins, SLOTS - R.run.best);
+    SDL_snprintf(t, sizeof t, "WINS %d  BEST %d", R.run.wins, (R.borrow ? ACR_GEN1_COOP_RUNGS : SLOTS) - R.run.best);
     text_at(c.x + 10, y, t, T_SMALL, WHITE); y += 14;
     SDL_snprintf(t, sizeof t, "ATTEMPT %d  GHOSTS %d", R.run.attempt + 1, R.run.ghosts);
     text_at(c.x + 10, y, t, T_SMALL, DIM); y += 14;

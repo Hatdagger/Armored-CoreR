@@ -112,6 +112,7 @@ static void coop_open(void);
 static rogue_command coop_input(garage_action a);
 static void coop_draw(float hud_w, int elapsed_ms);
 static void coop_prize_done(void);
+static void coop_next_pane(float x, float y, float w, float h);   /* a borrowed side's NEXT: the co-op rung */
 
 void rogue_set_ac_drawer(rogue_ac_drawer fn) { vs_set_ac_drawer(fn); }
 
@@ -436,7 +437,11 @@ static int prepare_bonus(int k) {
     return 1;
 }
 
-void rogue_bonus_traits(unsigned p1, unsigned p2) { R.traits[0] = p1; R.traits[1] = p2; }
+void rogue_bonus_traits(const unsigned traits[], int n) {
+    for (int p = 0; p < 4; ++p) R.traits[p] = p < n ? traits[p] : 0;
+}
+static int g_rogue_pads;
+void rogue_set_pads(int n) { g_rogue_pads = n; }
 
 /* The prize pop-up's lines: what was won (or not). */
 static void bonus_lines(int boon, int k) {
@@ -881,7 +886,8 @@ static void no_import_draw(float x, float y) {
     lines16(x, y, "(DROP THE .CUE ON THE WINDOW,\nOR RUN ACR-IMPORT.)", DIM);
 }
 
-static int rank_now(void) { return SLOTS - R.run.wins; }
+/* (a co-op player's side, borrowed for PREPARATION: the co-op ladder's rank) */
+static int rank_now(void) { return (R.borrow ? ACR_GEN1_COOP_RUNGS : SLOTS) - R.run.wins; }
 
 static void header(float hud_w, const char *title) {
     char line[96] = "";
@@ -1532,10 +1538,10 @@ void rogue_draw(float hud_w, int elapsed_ms) {
         panel(lx, 46, cw, 384);
         if (!R.ok) { no_import_draw(lx + 16, 60); break; }
         {
-            static const char *const k_mode[3] = { "SOLO", "CO-OP (2 PLAYERS)", "BACK" };
+            static const char *const k_mode[3] = { "SOLO", "CO-OP (2-4 PLAYERS)", "BACK" };
             static const char *const k_mode_said[3] = {
                 "ONE AC. ONE LIFE. 49 RIVALS.",
-                "TWO PLAYERS, ONE LADDER:\n19 PAIRS OF RIVALS, 2 AGAINST 2.",
+                "2-4 PLAYERS, ONE LADDER:\n19 RANKS, ONE RIVAL FOR EACH OF YOU.",
                 "BACK TO THE GARAGE." };
             for (int i = 0; i < 3; ++i)
                 row16(lx + 24, 62 + i * 26.0f, 440, i == 1 && g_partner ? "CO-OP (WITH YOUR PARTNER)" : k_mode[i], i == R.cur, 0);
@@ -1544,7 +1550,7 @@ void rogue_draw(float hud_w, int elapsed_ms) {
                 lines16(lx + 16, y, "A: OFFER IT TO YOUR PARTNER.\nTHEY JOIN IN THEIR MULTIPLAYER TAB\nYOU ARE PLAYER 1 OF THE RUN,\nYOUR PARTNER PLAYER 2.", DIM);
                 if (g_partner_wait) partner_wait_draw(hud_w, "ROGUE ARENA CO-OP", "THEY JOIN FROM THE TOP OF MULTIPLAYER.");
             } else if (R.cur == 1) {
-                lines16(lx + 16, y, "ON THIS PC, SPLIT SCREEN:\nPLAYER 1 ON THE KEYBOARD OR\nCONTROLLER 1, PLAYER 2 ON\nCONTROLLER 2.\nONLINE CO-OP COMES LATER.", DIM);
+                lines16(lx + 16, y, "ON THIS PC, SPLIT SCREEN:\nPLAYER 1 ON THE KEYBOARD OR\nCONTROLLER 1, PLAYERS 2-4 ON\nCONTROLLERS 2-4 (FOUR-WAY SPLIT).\nONLINE CO-OP: 2 PLAYERS.", DIM);
             }
         }
         break;
