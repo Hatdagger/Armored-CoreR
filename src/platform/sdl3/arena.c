@@ -54,23 +54,29 @@ extern const char *const acr_community_list;
 extern const char *const acr_arena_list;
 #define ACR_PLACES 50
 #define ACR_CLASSES 8
+/* One of our leagues (ACR ARENA, ACR DEEP LEAGUE), by disc rank = its place
+ * in acr-arena.txt: its class, emblem spec, team and ties, whether it is out
+ * of the list (a part this import lacks, or the build fails the check here);
+ * the classes' letters, names and stages (stage2: the stand-in). */
+typedef struct acr_league {
+    uint8_t cls[ACR_PLACES], absent[ACR_PLACES];
+    char emblem[ACR_PLACES][64];
+    char team[ACR_PLACES][24];
+    char ties[ACR_PLACES][120];
+    int ncls;
+    char letter[ACR_CLASSES];
+    int stage[ACR_CLASSES], stage2[ACR_CLASSES];
+    char cname[ACR_CLASSES][24];
+} acr_league;
 
 static struct {
     int ok;
     char import_dir[1024];
-    acr_gen1_rogue_foe roster[ACR_GEN1_ROGUE_ROSTER + 2 * ACR_GEN1_ARENA_PLACES];   /* [Gen2] + the AC2 arena's, + ACR ARENA's */
+    acr_gen1_rogue_foe roster[ACR_GEN1_ROGUE_ROSTER + 3 * ACR_GEN1_ARENA_PLACES];   /* [Gen2] + the AC2 arena's, + ACR ARENA's */
     uint8_t ac2_absent[ACR_GEN1_ARENA_PLACES];   /* [Gen2] by disc rank: a Raven this import couldn't build */
     int gen2_ok;                         /* [Gen2] the AC2 arena can be fought now (one player, on this PC) */
     int ac2_ids[8], nac2, ac2_at;        /* [Gen2] the AC2 arena stages this import has (1150-1157), the one picked */
-    /* ACR ARENA (by disc rank = its place in acr-arena.txt): its class, the
-     * class's stage, its emblem ("r:..." id), and whether it is out of the
-     * list (a part this import lacks, or the build fails the check here). */
-    uint8_t acr_class[ACR_PLACES], acr_absent[ACR_PLACES];
-    char acr_emblem[ACR_PLACES][EMBLEM_ID_MAX];
-    int nacr_class;
-    char acr_class_letter[ACR_CLASSES];
-    int acr_class_stage[ACR_CLASSES];
-    char acr_class_name[ACR_CLASSES][24];
+    acr_league acr[2];                   /* ACR ARENA, ACR DEEP LEAGUE */
     acr_gen1_arena_world w;
     acr_gen1_arena s;
     acr_gen1_hangar *h;
@@ -169,8 +175,11 @@ static void file_path(char *out, size_t size) {
 
 static int is_comm(int a) { return a == ARENA_COMM; }
 static void acr_hide_absent(void);
-static int acr_stage_of(int d);
-static const char *acr_class_line(int d);
+static int acr_stage_of(int a, int d);
+static const char *acr_class_line(int a, int d);
+static int is_acr(int a);
+static int acr_class_of(int a, int d);
+static struct acr_league *acr_of(int a);
 static int places_of(int a) {
     if (is_comm(a)) return A.comm.count;
     return a >= 0 && a < ACR_GEN1_ARENA_COUNT ? A.s.a[a].places : 0;
@@ -513,8 +522,8 @@ static int ask_stages(int rank) {
         nonly = A.comm.e[rank - 1].nstage;
     }
     uint8_t acr_only[1];
-    if (A.v.arena == ACR_GEN1_ARENA_ACR) {   /* each class fights on its own stage */
-        const int st = acr_stage_of(acr_gen1_arena_holder(&A.s, A.v.arena, rank));
+    if (is_acr(A.v.arena)) {   /* each class fights on its own stage */
+        const int st = acr_stage_of(A.v.arena, acr_gen1_arena_holder(&A.s, A.v.arena, rank));
         if (st) { acr_only[0] = (uint8_t)st; only = acr_only; nonly = 1; }
     }
     A.nask = 0;
@@ -824,11 +833,16 @@ static void ac2_hide_absent(void) {
     if (changed) save();
 }
 
-/* ---- ACR ARENA (owner, 2026-12-15; docs/ACR-ARENA.md) ----
- * 49 original ACs in seven classes, read from acr-arena.txt (built in).
- * Parts are named, found in this import's catalogue; an AC with a part the
- * import lacks, or whose build fails the VS START check here, stays on the
- * ladder out of the list (hidden), so the ladder keeps its places. */
+/* ---- ACR ARENA and ACR DEEP LEAGUE (owner, 2026-12-15; docs/ACR-ARENA.md) ----
+ * 98 original ACs, two leagues of seven classes, read from acr-arena.txt
+ * (built in). Parts are named, found in this import's catalogue; an AC with a
+ * part the import lacks, or whose build fails the VS START check here, stays
+ * on the ladder out of the list (hidden), so the ladder keeps its places.
+ * A class names its stage and one to use when the first isn't imported
+ * (a Phantasma stage with only Master of Arena imported). */
+
+static int is_acr(int a) { return a == ACR_GEN1_ARENA_ACR || a == ACR_GEN1_ARENA_ACR2; }
+static acr_league *acr_of(int a) { return is_acr(a) ? &A.acr[a - ACR_GEN1_ARENA_ACR] : NULL; }
 
 static const char *acr_field(const char *line, const char *end, int n, char *out, size_t size) {
     /* the n-th '|' separated field of line..end, trimmed */
@@ -871,9 +885,17 @@ static int acr_option_bit(const char *name) {
     return -1;
 }
 
+static void acr_copy(char *out, size_t size, const char *v, const char *end) {
+    size_t k = (size_t)(end - v);
+    if (k >= size) k = size - 1;
+    SDL_memcpy(out, v, k);
+    out[k] = 0;
+}
+
 /* One AC's "key = value" line into f (the ac line itself is read by the caller). */
-static void acr_line(acr_gen1_rogue_foe *f, int rank, const char *key, const char *v, const char *end, int *bad) {
+static void acr_line(acr_league *L, acr_gen1_rogue_foe *f, const char *key, const char *v, const char *end, int *bad) {
     char s_[208];
+    const int rank = f->rank;
     if (!SDL_strcmp(key, "build")) {
         static const int slot[11] = { SLOT_HEAD, SLOT_CORE, SLOT_ARMS, SLOT_LEGS, SLOT_GEN, SLOT_FCS, SLOT_BOOSTER,
                                       SLOT_BACK_L, SLOT_BACK_R, SLOT_BLADE, SLOT_HAND };
@@ -883,7 +905,7 @@ static void acr_line(acr_gen1_rogue_foe *f, int rank, const char *key, const cha
         for (int k = 0; k < 11; ++k) {
             if (!acr_field(v, end, k, s_, sizeof s_)) { *bad = 1; return; }
             const int at = acr_part(cat[k], s_);
-            if (at < 0) { SDL_Log("arena: ACR ARENA rank %d: %s isn't in this import", rank, s_); *bad = 1; continue; }
+            if (at < 0) { SDL_Log("arena: %s rank %d: %s isn't in this import", acr_gen1_arena_name(f->arena), rank, s_); *bad = 1; continue; }
             f->parts[slot[k]] = (uint8_t)at;
         }
     } else if (!SDL_strcmp(key, "options")) {
@@ -908,11 +930,9 @@ static void acr_line(acr_gen1_rogue_foe *f, int rank, const char *key, const cha
             while (s < end && *s == ' ') ++s;
         }
     } else if (!SDL_strcmp(key, "emblem")) {
-        size_t k = (size_t)(end - v);
-        if (k >= sizeof s_) k = sizeof s_ - 1;
-        SDL_memcpy(s_, v, k);
-        s_[k] = 0;
-        SDL_snprintf(A.acr_emblem[rank - 1], EMBLEM_ID_MAX, "r:%s", s_);
+        acr_copy(L->emblem[rank - 1], sizeof L->emblem[0], v, end);
+    } else if (!SDL_strcmp(key, "ties")) {
+        acr_copy(L->ties[rank - 1], sizeof L->ties[0], v, end);
     } else if (!SDL_strcmp(key, "ai")) {
         const char *s = v;
         static const int order[6] = { ACR_GEN1_AI_SHOOT, ACR_GEN1_AI_BLADE, ACR_GEN1_AI_LOCK,
@@ -923,19 +943,17 @@ static void acr_line(acr_gen1_rogue_foe *f, int rank, const char *key, const cha
     } else if (!SDL_strcmp(key, "prize")) {
         f->prize_money = (uint32_t)SDL_strtoul(v, NULL, 10);
     } else if (!SDL_strcmp(key, "about")) {
-        size_t k = (size_t)(end - v);
-        if (k >= sizeof f->about) k = sizeof f->about - 1;
-        SDL_memcpy(f->about, v, k);
-        f->about[k] = 0;
+        acr_copy(f->about, sizeof f->about, v, end);
     }
 }
 
-static int acr_add_foes(acr_gen1_rogue_foe *out, int max) {
-    SDL_zeroa(A.acr_absent);
-    SDL_zeroa(A.acr_class);
-    A.nacr_class = 0;
+/* League `which` (1 ACR ARENA, 2 ACR DEEP LEAGUE) as arena opponents. */
+static int acr_add_foes(acr_gen1_rogue_foe *out, int max, int which) {
+    const int arena = which == 2 ? ACR_GEN1_ARENA_ACR2 : ACR_GEN1_ARENA_ACR;
+    acr_league *L = acr_of(arena);
+    SDL_zerop(L);
     if (!A.names || !A.cat || max < ACR_PLACES - 1) return 0;
-    int n = 0, bad = 0;
+    int n = 0, bad = 0, league = 1;
     acr_gen1_rogue_foe *f = NULL;
     for (const char *l = acr_arena_list; l && *l;) {
         const char *eol = SDL_strchr(l, '\n');
@@ -953,20 +971,29 @@ static int acr_add_foes(acr_gen1_rogue_foe *out, int max) {
             const char *ve = end;
             while (ve > v && (ve[-1] == '\r' || ve[-1] == ' ')) --ve;
             char s_[64];
-            if (!SDL_strcmp(key, "class") && A.nacr_class < ACR_CLASSES) {
-                const int c = A.nacr_class++;
+            if (!SDL_strcmp(key, "league")) {
+                if (f && bad) L->absent[f->rank] = 1;
+                f = NULL;
                 acr_field(v, ve, 0, s_, sizeof s_);
-                A.acr_class_letter[c] = s_[0];
+                league = SDL_atoi(s_);
+            } else if (league != which) {
+                /* the other league's */
+            } else if (!SDL_strcmp(key, "class") && L->ncls < ACR_CLASSES) {
+                const int c = L->ncls++;
+                acr_field(v, ve, 0, s_, sizeof s_);
+                L->letter[c] = s_[0];
                 acr_field(v, ve, 1, s_, sizeof s_);
-                A.acr_class_stage[c] = SDL_atoi(s_);
-                acr_field(v, ve, 2, A.acr_class_name[c], sizeof A.acr_class_name[c]);
+                L->stage[c] = SDL_atoi(s_);
+                const char *slash = SDL_strchr(s_, '/');
+                L->stage2[c] = slash ? SDL_atoi(slash + 1) : 0;
+                acr_field(v, ve, 2, L->cname[c], sizeof L->cname[c]);
             } else if (!SDL_strcmp(key, "ac")) {
-                if (f && bad) A.acr_absent[f->rank] = 1;
+                if (f && bad) L->absent[f->rank] = 1;
                 if (n >= ACR_PLACES - 1 || n >= max) { f = NULL; break; }
                 f = &out[n++];
                 SDL_zerop(f);
                 bad = 0;
-                f->arena = ACR_GEN1_ARENA_ACR;
+                f->arena = (uint8_t)arena;
                 f->rank = (uint8_t)n;
                 f->entries = ACR_PLACES;
                 for (int k = 0; k < ACR_GEN1_SLOT_COUNT; ++k) f->parts[k] = ACR_GEN1_NO_PART;
@@ -978,67 +1005,82 @@ static int acr_add_foes(acr_gen1_rogue_foe *out, int max) {
                 SDL_strlcpy(f->pilot, s_, sizeof f->pilot);
                 acr_field(v, ve, 1, s_, sizeof s_);
                 SDL_strlcpy(f->ac, s_, sizeof f->ac);
-                A.acr_class[n] = (uint8_t)(A.nacr_class ? A.nacr_class - 1 : 0);
-                A.acr_emblem[n - 1][0] = 0;
-            } else if (f) acr_line(f, f->rank, key, v, ve, &bad);
+                acr_field(v, ve, 2, L->team[n - 1], sizeof L->team[0]);
+                if (!SDL_strcmp(L->team[n - 1], "-")) L->team[n - 1][0] = 0;
+                L->cls[n] = (uint8_t)(L->ncls ? L->ncls - 1 : 0);
+            } else if (f) acr_line(L, f, key, v, ve, &bad);
         }
         l = eol ? eol + 1 : end;
     }
-    if (f && bad) A.acr_absent[f->rank] = 1;
+    if (f && bad) L->absent[f->rank] = 1;
     /* every build checked as VS START would: one that fails here is out of the list */
     for (int i = 0; i < n; ++i) {
         acr_gen1_rogue_foe *g = &out[i];
-        if (A.acr_absent[g->rank]) continue;
+        if (L->absent[g->rank]) continue;
         static acr_gen1_hangar h;   /* big: not on the stack */
         SDL_zero(h);
         SDL_memcpy(h.fitted, g->parts, sizeof h.fitted);
         h.options = g->options;
         const unsigned why = acr_gen1_garage_check(&h, A.cat, NULL);
         if (why) {
-            SDL_Log("arena: ACR ARENA rank %d (%s) fails the VS START check here (0x%x): out of the list", g->rank, g->ac, why);
-            A.acr_absent[g->rank] = 1;
+            SDL_Log("arena: %s rank %d (%s) fails the VS START check here (0x%x): out of the list",
+                    acr_gen1_arena_name(arena), g->rank, g->ac, why);
+            L->absent[g->rank] = 1;
         }
     }
-    for (int r = n + 1; r < ACR_PLACES && n < max; ++r) {   /* a short file: stand-ins, out of the list */
+    if (!n) return 0;
+    for (int r = n + 1; r < ACR_PLACES && n < max; ++r) {   /* a short list: stand-ins, out of the list */
         acr_gen1_rogue_foe *g = &out[n++];
         SDL_zerop(g);
-        g->arena = ACR_GEN1_ARENA_ACR;
+        g->arena = (uint8_t)arena;
         g->rank = (uint8_t)r;
         g->entries = ACR_PLACES;
         for (int k = 0; k < ACR_GEN1_SLOT_COUNT; ++k) g->parts[k] = ACR_GEN1_NO_PART;
         g->prize_part = 255;
         SDL_strlcpy(g->pilot, "?", sizeof g->pilot);
-        A.acr_absent[r] = 1;
+        L->absent[r] = 1;
     }
     return n;
 }
 
-/* The class of ACR ARENA's opponent at disc rank d: its stage (0 none). */
-static int acr_stage_of(int d) {
-    if (d < 1 || d >= ACR_PLACES || !A.nacr_class) return 0;
-    const int c = A.acr_class[d];
-    return c < A.nacr_class && stage_exists(A.acr_class_stage[c]) ? A.acr_class_stage[c] : 0;
+/* The class of league arena a's opponent at disc rank d (-1 none). */
+static int acr_class_of(int a, int d) {
+    const acr_league *L = acr_of(a);
+    if (!L || d < 1 || d >= ACR_PLACES || !L->ncls) return -1;
+    return L->cls[d] < L->ncls ? L->cls[d] : -1;
 }
 
-const char *arena_acr_emblem(int disc_rank) {
-    return disc_rank >= 1 && disc_rank < ACR_PLACES ? A.acr_emblem[disc_rank - 1] : "";
+/* Its class's stage: the class's own, else its stand-in, else 0 (any). */
+static int acr_stage_of(int a, int d) {
+    const int c = acr_class_of(a, d);
+    if (c < 0) return 0;
+    const acr_league *L = acr_of(a);
+    if (stage_exists(L->stage[c])) return L->stage[c];
+    return L->stage2[c] && stage_exists(L->stage2[c]) ? L->stage2[c] : 0;
+}
+
+const char *arena_acr_emblem(int arena, int disc_rank) {
+    const acr_league *L = acr_of(arena);
+    return L && disc_rank >= 1 && disc_rank < ACR_PLACES ? L->emblem[disc_rank - 1] : "";
 }
 
 /* "CLASS A  THE CROWN" for the opponent at disc rank d ("" none). */
-static const char *acr_class_line(int d) {
-    static char line[40];
+static const char *acr_class_line(int a, int d) {
+    static char line[48];
     line[0] = 0;
-    if (d < 1 || d >= ACR_PLACES || !A.nacr_class) return line;
-    const int c = A.acr_class[d];
-    if (c < A.nacr_class) SDL_snprintf(line, sizeof line, "CLASS %c  %s", A.acr_class_letter[c], A.acr_class_name[c]);
+    const int c = acr_class_of(a, d);
+    if (c >= 0) SDL_snprintf(line, sizeof line, "CLASS %c  %s", acr_of(a)->letter[c], acr_of(a)->cname[c]);
     return line;
 }
 
 static void acr_hide_absent(void) {
-    acr_gen1_arena_ladder *l = &A.s.a[ACR_GEN1_ARENA_ACR];
     int changed = 0;
-    for (int d = 1; d < l->places && d < ACR_PLACES; ++d)
-        if (l->hidden[d - 1] != A.acr_absent[d]) { l->hidden[d - 1] = A.acr_absent[d]; changed = 1; }
+    for (int a = ACR_GEN1_ARENA_ACR; a <= ACR_GEN1_ARENA_ACR2; ++a) {
+        acr_gen1_arena_ladder *l = &A.s.a[a];
+        const acr_league *L = acr_of(a);
+        for (int d = 1; d < l->places && d < ACR_PLACES; ++d)
+            if (l->hidden[d - 1] != L->absent[d]) { l->hidden[d - 1] = L->absent[d]; changed = 1; }
+    }
     if (changed) save();
 }
 
@@ -1047,7 +1089,8 @@ static void read_roster(void) {
     A.w.foes = demo_rogue_roster(A.import_dir, A.roster, ACR_GEN1_ROGUE_ROSTER, A.names);
     nineball_fix();
     A.w.foes += ac2_add_foes(A.roster + A.w.foes, (int)SDL_arraysize(A.roster) - A.w.foes);   /* [Gen2] */
-    A.w.foes += acr_add_foes(A.roster + A.w.foes, (int)SDL_arraysize(A.roster) - A.w.foes);   /* ACR ARENA */
+    A.w.foes += acr_add_foes(A.roster + A.w.foes, (int)SDL_arraysize(A.roster) - A.w.foes, 1);   /* ACR ARENA */
+    A.w.foes += acr_add_foes(A.roster + A.w.foes, (int)SDL_arraysize(A.roster) - A.w.foes, 2);   /* ACR DEEP LEAGUE */
     A.nac2 = 0;   /* [Gen2] the AC2 arena's stages: AC2DATA files 150-157, as GEN 2 TEST */
     for (int f = 150; ACR_GEN2 && f <= 157; ++f) {
         char path[1300];
@@ -1059,7 +1102,8 @@ static void read_roster(void) {
 
 static int any_arena(void) {
     return A.s.a[ACR_GEN1_ARENA_MOA].places > 0 || A.s.a[ACR_GEN1_ARENA_PP].places > 0 ||
-           A.s.a[ACR_GEN1_ARENA_AC2].places > 0 || A.s.a[ACR_GEN1_ARENA_ACR].places > 0;
+           A.s.a[ACR_GEN1_ARENA_AC2].places > 0 || A.s.a[ACR_GEN1_ARENA_ACR].places > 0 ||
+           A.s.a[ACR_GEN1_ARENA_ACR2].places > 0;
 }
 
 int arena_fight_gen2(void) {
@@ -1135,7 +1179,7 @@ void arena_open_at(int row) {
     A.v.only = 0;
     A.v.cur = 0;
     if (row < 0 || row > ACR_GEN1_ARENA_COUNT + 1) return;
-    if (row >= ARENA_ROW_EX && !(ACR_GEN2 && row == ARENA_ROW_AC2) && row != ARENA_ROW_ACR) { A.v.only = 2; A.v.cur = ARENA_ROW_EX; return; }
+    if (row >= ARENA_ROW_EX && !(ACR_GEN2 && row == ARENA_ROW_AC2) && row != ARENA_ROW_ACR && row != ARENA_ROW_ACR2) { A.v.only = 2; A.v.cur = ARENA_ROW_EX; return; }
     A.v.cur = row;
     /* Locked, or no data yet: stay on the list on that row, saying why. */
     const int e = enter_row(row);
@@ -1316,7 +1360,7 @@ static int prepare_fight(int rank) {
     g->ai = f->ai;
     g->stage = f->arena == ACR_GEN1_ARENA_MOA && f->rank == 1 ? g_nineball_stage : stage_now();   /* (community: arena 255) */
     if (f->arena == ACR_GEN1_ARENA_AC2 && A.nac2) g->stage = A.ac2_ids[A.ac2_at];   /* [Gen2] an AC2 arena stage */
-    if (f->arena == ACR_GEN1_ARENA_ACR && acr_stage_of(f->rank)) g->stage = acr_stage_of(f->rank);   /* its class's stage */
+    if (is_acr(f->arena) && acr_stage_of(f->arena, f->rank)) g->stage = acr_stage_of(f->arena, f->rank);   /* its class's stage */
     SDL_snprintf(g->name[0], sizeof g->name[0], "%s / %s", A.h->ac_name, A.h->pilot_name);
     foe_name(f, g->name[1], sizeof g->name[1]);
     A.v.fight_arena = A.v.arena;
@@ -1387,7 +1431,7 @@ const char *arena_rank_code(int i) { return i >= 0 && i < A.comm.count ? A.comm.
 int arena_fight_kind(void) {
     const int a = A.v.fight_arena;
     if (is_comm(a)) return 2;
-    return a == ACR_GEN1_ARENA_MOA || a == ACR_GEN1_ARENA_PP || a == ACR_GEN1_ARENA_AC2 || a == ACR_GEN1_ARENA_ACR ? 1 : 3;
+    return a == ACR_GEN1_ARENA_MOA || a == ACR_GEN1_ARENA_PP || a == ACR_GEN1_ARENA_AC2 || is_acr(a) ? 1 : 3;
 }
 uint32_t arena_rank_fp(int i) { return i >= 0 && i < A.comm.count ? A.comm.e[i].fp : 0; }
 
@@ -1401,7 +1445,7 @@ static const char *section_title(int a, int sub) {
     if (is_comm(a)) return "COMMUNITY ARENA";
     if (a == ACR_GEN1_ARENA_PP) return "PP ARENA";
     if (a == ACR_GEN1_ARENA_AC2) return "AC2 ARENA";
-    if (a == ACR_GEN1_ARENA_ACR) return "ACR ARENA";
+    if (is_acr(a)) return acr_gen1_arena_name(a);
     if (a == ACR_GEN1_ARENA_MOA) return sub ? "MoA SUB-ARENA" : "MoA ARENA";
     return "EX ARENA";
 }
@@ -1418,7 +1462,7 @@ static void vs_start(void) {
                  is_comm(a) ? "PLAYERS' BUILDS"
                  : a == ACR_GEN1_ARENA_PP ? "PROJECT PHANTASMA" : a == ACR_GEN1_ARENA_MOA ? "MASTER OF ARENA"
                  : a == ACR_GEN1_ARENA_AC2 ? "ARMORED CORE 2"
-                 : a == ACR_GEN1_ARENA_ACR ? acr_class_line(acr_gen1_arena_holder(&A.s, a, rank))
+                 : is_acr(a) ? acr_class_line(a, acr_gen1_arena_holder(&A.s, a, rank))
                                                                  : acr_gen1_arena_name(a));
     vs_setup s;
     SDL_zero(s);
@@ -1688,13 +1732,14 @@ enum { ROW_PP = 0, ROW_MOA_SUB = 1, ROW_MOA = 2, ROW_COMM = ARENA_ROW_COMMUNITY,
        ROW_EX_END = ROW_EX + 8,
        ROW_AC2 = ROW_EX_END,                              /* [Gen2] AC2 ARENA: Gen 2 builds only (hidden in others) */
        ROW_ACR = ARENA_ROW_ACR,                           /* ACR ARENA (2026-12-15) */
-       PR_ARENAS = ROW_ACR + 1, PR_BACK = PR_ARENAS, PR_COUNT };
+       ROW_ACR2 = ARENA_ROW_ACR2,                         /* ACR DEEP LEAGUE (2026-12-15) */
+       PR_ARENAS = ROW_ACR2 + 1, PR_BACK = PR_ARENAS, PR_COUNT };
 /* The pick list's first row: the Ex-only list starts at the Ex Arenas. */
 static int pick_first(void) { return A.v.only == 2 ? ROW_EX : 0; }
 /* [Gen2] The Ex-only list leaves out the AC2 ARENA row. */
 static int row_shown(int row) {
     if (row == ROW_AC2) return ACR_GEN2 && A.v.only != 2;
-    if (row == ROW_ACR) return A.v.only != 2;
+    if (row == ROW_ACR || row == ROW_ACR2) return A.v.only != 2;
     return 1;
 }
 static int pick_step(int cur, garage_action a) {
@@ -1713,6 +1758,7 @@ static int pick_step(int cur, garage_action a) {
 static int row_arena(int row) {
     if (row == ROW_AC2) return ACR_GEN1_ARENA_AC2;
     if (row == ROW_ACR) return ACR_GEN1_ARENA_ACR;
+    if (row == ROW_ACR2) return ACR_GEN1_ARENA_ACR2;
     if (row == ROW_PP) return ACR_GEN1_ARENA_PP;
     if (row <= ROW_MOA) return ACR_GEN1_ARENA_MOA;
     if (row == ROW_COMM) return ARENA_COMM;
@@ -1722,6 +1768,7 @@ static int row_page(int row) { return row == ROW_MOA_SUB ? 1 : 0; }
 static int arena_row(int a, int page) {
     if (a == ACR_GEN1_ARENA_AC2) return ROW_AC2;
     if (a == ACR_GEN1_ARENA_ACR) return ROW_ACR;
+    if (a == ACR_GEN1_ARENA_ACR2) return ROW_ACR2;
     if (a == ACR_GEN1_ARENA_PP) return ROW_PP;
     if (a == ACR_GEN1_ARENA_MOA) return page ? ROW_MOA_SUB : ROW_MOA;
     if (is_comm(a)) return ROW_COMM;
@@ -1772,6 +1819,7 @@ int arena_hub_available(int row) {
     if (row == ROW_COMM) return A.comm.count > 0 || relay_url()[0];   /* opening it fetches the list */
     if (ACR_GEN2 && row == ROW_AC2) return A.s.a[ACR_GEN1_ARENA_AC2].places > 0;
     if (row == ROW_ACR) return A.s.a[ACR_GEN1_ARENA_ACR].places > 0;
+    if (row == ROW_ACR2) return A.s.a[ACR_GEN1_ARENA_ACR2].places > 0;
     if (row >= ROW_EX) {
         for (int r = ROW_EX; r < ROW_EX_END; ++r)
             if (row_open(r) == ACR_GEN1_ARENA_OK && A.s.a[row_arena(r)].places) return 1;
@@ -2033,7 +2081,7 @@ static void draw_pick(float hud_w) {
                 text_right(x + w, y, "A: ADD PROJECT PHANTASMA DISC", sel ? 255 : 150, sel ? 220 : 160, sel ? 120 : 170);
                 continue;
             }
-            if (ar == ACR_GEN1_ARENA_PP || ar == ACR_GEN1_ARENA_MOA || ar == ACR_GEN1_ARENA_AC2 || ar == ACR_GEN1_ARENA_ACR) {
+            if (ar == ACR_GEN1_ARENA_PP || ar == ACR_GEN1_ARENA_MOA || ar == ACR_GEN1_ARENA_AC2 || is_acr(ar)) {
                 if (open) acr_hud_text(x, y, name, sel ? 0xff : 0xe4, sel ? 0xec : 0xe0, sel ? 0xc8 : 0xd4);
                 else acr_hud_text(x, y, name, DIM);
             } else {
@@ -2096,7 +2144,7 @@ static void draw_pick(float hud_w) {
 
 static void ladder_title(char *title, size_t size) {
     if (is_comm(A.v.arena)) { SDL_snprintf(title, size, "COMMUNITY ARENA"); return; }
-    if (A.v.arena == ACR_GEN1_ARENA_PP || A.v.arena == ACR_GEN1_ARENA_MOA || A.v.arena == ACR_GEN1_ARENA_AC2 || A.v.arena == ACR_GEN1_ARENA_ACR)
+    if (A.v.arena == ACR_GEN1_ARENA_PP || A.v.arena == ACR_GEN1_ARENA_MOA || A.v.arena == ACR_GEN1_ARENA_AC2 || is_acr(A.v.arena))
         SDL_snprintf(title, size, "%s", section_title(A.v.arena, A.v.page));
     else SDL_snprintf(title, size, "EX ARENA  -  %s", acr_gen1_arena_name(A.v.arena));
 }
@@ -2193,6 +2241,55 @@ static void draw_wrapped(float x, float y, int cols, int rows, float size, float
     }
 }
 
+/* Text cut into lines of at most cols characters, at spaces (as
+ * draw_wrapped does). Returns the count. */
+static int wrap_lines(const char *text, int cols, char out[][128], int max) {
+    int n = 0;
+    const char *p = text;
+    while (*p && n < max) {
+        while (*p == ' ') ++p;
+        if (!*p) break;
+        int len = (int)SDL_strlen(p), cut = len;
+        if (len > cols) {
+            cut = cols;
+            while (cut > 0 && p[cut] != ' ') --cut;
+            if (cut == 0) cut = cols;
+        }
+        if (cut > 127) cut = 127;
+        SDL_memcpy(out[n], p, (size_t)cut);
+        out[n++][cut] = 0;
+        p += cut;
+    }
+    return n;
+}
+
+/* ACR ARENA / DEEP LEAGUE profiles carry more than the box's 4 lines (owner
+ * wants the box short, 2026-11-29): the text turns its page every 6 s, the
+ * AC's ties on the last page, with "1/3" in the corner. */
+static void draw_acr_pages(float x, float y, int cols, float right, float bottom, const char *about, const char *ties,
+                           int key, int elapsed_ms) {
+    static int last_key = -1, ms;
+    if (key != last_key) { last_key = key; ms = 0; }
+    ms += elapsed_ms;
+    char a[16][128], b[8][128];
+    const int na = wrap_lines(about, cols, a, 16);
+    char tl[160];
+    SDL_snprintf(tl, sizeof tl, "TIES: %s", ties ? ties : "");
+    const int nb = ties && ties[0] ? wrap_lines(tl, cols, b, 8) : 0;
+    const int pa = (na + 3) / 4, pb = (nb + 3) / 4, pages = pa + pb;
+    if (!pages) return;
+    const int page = (ms / 6000) % pages;
+    for (int i = 0; i < 4; ++i) {
+        if (page < pa) { const int k = page * 4 + i; if (k < na) txt(x, y + 22.0f * (float)i, a[k], TXT_S, WHITE); }
+        else { const int k = (page - pa) * 4 + i; if (k < nb) txt(x, y + 22.0f * (float)i, b[k], TXT_S, HILITE); }
+    }
+    if (pages > 1) {
+        char pg[16];
+        SDL_snprintf(pg, sizeof pg, "%d/%d", page + 1, pages);
+        txt_right(right, bottom, pg, 12.0f, DIM);
+    }
+}
+
 /* The pilot's profile (Master of Arena's): RANK box, PILOT / AC box, the AC
  * on the right, the emblem and profile text in the wide box below. No prize
  * box (owner, 2026-11-29); what A does is in the footer. */
@@ -2226,12 +2323,36 @@ static void draw_profile(float hud_w, int elapsed_ms) {
         const char *pil = mine ? (A.h->pilot_name[0] ? A.h->pilot_name : "YOU") : (f ? f->pilot : "?");
         const char *acn = mine ? A.h->ac_name : (f ? f->ac : "?");
         const int fit = (int)((lw - 24) / TXT_L);
-        txt(x0 + 12, 110 + 30, "PILOT", TXT_S, DIM);
-        SDL_snprintf(line, sizeof line, "%.*s", fit, pil);
-        txt(x0 + 12, 110 + 52, line, TXT_L, HILITE);
-        txt(x0 + 12, 110 + 106, "AC", TXT_S, DIM);
-        SDL_snprintf(line, sizeof line, "%.*s", fit, acn);
-        txt(x0 + 12, 110 + 128, line, TXT_L, WHITE);
+        const int cl = !mine && f && is_acr(A.v.arena) ? acr_class_of(A.v.arena, f->rank) : -1;
+        /* a long name steps down a size rather than being cut (ACR leagues' names run long) */
+        const float ps = (int)SDL_strlen(pil) > fit ? TXT_S : TXT_L, as = (int)SDL_strlen(acn) > fit ? TXT_S : TXT_L;
+        if (cl < 0) {
+            txt(x0 + 12, 110 + 30, "PILOT", TXT_S, DIM);
+            SDL_snprintf(line, sizeof line, "%.*s", (int)((lw - 24) / ps), pil);
+            txt(x0 + 12, 110 + 52 + (TXT_L - ps) * 0.5f, line, ps, HILITE);
+            txt(x0 + 12, 110 + 106, "AC", TXT_S, DIM);
+            SDL_snprintf(line, sizeof line, "%.*s", (int)((lw - 24) / as), acn);
+            txt(x0 + 12, 110 + 128 + (TXT_L - as) * 0.5f, line, as, WHITE);
+        } else {   /* ACR leagues: pilot, AC, class and team, packed */
+            const acr_league *L = acr_of(A.v.arena);
+            const int fit_s = (int)((lw - 24) / TXT_S);
+            txt(x0 + 12, 110 + 10, "PILOT", TXT_S, DIM);
+            SDL_snprintf(line, sizeof line, "%.*s", (int)((lw - 24) / ps), pil);
+            txt(x0 + 12, 110 + 28 + (TXT_L - ps) * 0.5f, line, ps, HILITE);
+            txt(x0 + 12, 110 + 60, "AC", TXT_S, DIM);
+            SDL_snprintf(line, sizeof line, "%.*s", (int)((lw - 24) / as), acn);
+            txt(x0 + 12, 110 + 78 + (TXT_L - as) * 0.5f, line, as, WHITE);
+            SDL_snprintf(line, sizeof line, "CLASS %c", L->letter[cl]);
+            txt(x0 + 12, 110 + 112, line, TXT_S, DIM);
+            const float cs = (int)SDL_strlen(L->cname[cl]) > fit_s ? 12.0f : TXT_S;
+            SDL_snprintf(line, sizeof line, "%.*s", (int)((lw - 24) / cs), L->cname[cl]);
+            txt(x0 + 12, 110 + 130 + (TXT_S - cs) * 0.5f, line, cs, WHITE);
+            const char *team = f->rank >= 1 && f->rank <= ACR_PLACES - 1 ? L->team[f->rank - 1] : "";
+            txt(x0 + 12, 110 + 152, "TEAM", TXT_S, DIM);
+            const float ts = (int)SDL_strlen(team) > fit_s ? 12.0f : TXT_S;
+            SDL_snprintf(line, sizeof line, "%.*s", (int)((lw - 24) / ts), team[0] ? team : "SOLO");
+            txt(x0 + 12, 110 + 170 + (TXT_S - ts) * 0.5f, line, ts, WHITE);
+        }
     }
     /* the AC */
     panel(px, 50, pw, 250);
@@ -2257,7 +2378,11 @@ static void draw_profile(float hud_w, int elapsed_ms) {
     if (em) acr_hud_sprite(em, 64, 64, 0, 0, 64, 64, x0 + 14, by + 16, es, es, 255, 255, 255, 255, ACR_HUD_ALPHA);
     const char *about = mine ? "" : (f ? f->about : "");
     const int cols = (int)((x0 + W - 12 - tx) / TXT_S);
-    if (about && about[0]) draw_wrapped(tx, by + 16, cols, 4, TXT_S, 22, about);
+    if (!mine && f && is_acr(A.v.arena) && about && about[0])
+        draw_acr_pages(tx, by + 16, cols, x0 + W - 10, by + 3, about,
+                       f->rank >= 1 && f->rank < ACR_PLACES ? acr_of(A.v.arena)->ties[f->rank - 1] : "",
+                       A.v.arena * 100 + f->rank, elapsed_ms);
+    else if (about && about[0]) draw_wrapped(tx, by + 16, cols, 4, TXT_S, 22, about);
     else draw_wrapped(tx, by + 16, cols, 4, TXT_S, 22, mine ? "YOU." : "NO PROFILE TEXT. RE-IMPORT YOUR DISC.");
     message(hud_w, elapsed_ms);
     /* what A does, in the footer */

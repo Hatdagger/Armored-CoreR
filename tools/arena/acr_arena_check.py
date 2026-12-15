@@ -5,6 +5,8 @@ within the core's slots, names and profiles short enough.
     python3 -I tools/arena/acr_arena_check.py data/arena/acr-arena.txt <import>/parts"""
 import glob, os, sys, tomllib
 
+FRAMES = ("circle", "shield", "diamond", "hex", "square")
+PATTERNS = ("plain", "split", "quarter", "stripe", "ring", "chevron")
 SLOTS = ["head", "core", "arms", "legs", "generator", "fcs", "booster", "back", "back", "blade", "hand"]
 
 def load(root):
@@ -16,16 +18,27 @@ def load(root):
 
 def main():
     text, root = sys.argv[1], sys.argv[2]
+    global pictures
+    here = os.path.dirname(os.path.abspath(__file__))
+    import re
+    src = open(os.path.join(here, "../../src/platform/sdl3/emblem.c"), encoding="utf-8").read()
+    pictures = set(re.findall(r'\{ "([a-z]+)", *\{ "', src))
     parts = load(root)
     bad = 0
     acs = []
     cur = None
+    league = "1"
     for line in open(text, encoding="utf-8"):
         line = line.strip()
         if not line or line.startswith("#") or "=" not in line: continue
         k, v = (s.strip() for s in line.split("=", 1))
-        if k == "ac":
-            cur = {"ac": v}; acs.append(cur)
+        if k == "league":
+            league = v.split("|")[0].strip()
+        elif k == "class":
+            f = [s.strip() for s in v.split("|")]
+            if len(f) != 4 or not all(s.isdigit() for s in f[1].split("/")): print("FAIL class line:", v); bad += 1
+        elif k == "ac":
+            cur = {"ac": v, "league": league}; acs.append(cur)
         elif cur is not None:
             cur[k] = v
     for a in acs:
@@ -33,6 +46,10 @@ def main():
         errs = []
         if len(pilot) > 19 or len(name) > 19: errs.append("name too long")
         if len(a.get("about", "")) > 199: errs.append("about %d chars" % len(a["about"]))
+        if len(a.get("ties", "")) > 119: errs.append("ties %d chars" % len(a["ties"]))
+        em = a.get("emblem", "").split()
+        if len(em) != 6 or em[0] not in FRAMES or em[1] not in PATTERNS or em[2] not in pictures:
+            errs.append("emblem: " + a.get("emblem", ""))
         names = [s.strip() for s in a["build"].split("|")]
         if len(names) != 11: errs.append("build needs 11 parts")
         p = {}
@@ -71,6 +88,9 @@ def main():
         if slots > p[1]["option_slots"]: errs.append("options %d > %d slots" % (slots, p[1]["option_slots"]))
         if errs: print("FAIL", name, errs); bad += 1
         else: print("ok  ", name, "energy %d/%d weight %d/%d" % (drain, out, weight, p[3]["carry_limit"]))
+    for lg in sorted({a["league"] for a in acs}):
+        n = sum(a["league"] == lg for a in acs)
+        if n > 49: print("FAIL league", lg, "has", n, "ACs (49 at most)"); bad += 1
     print(len(acs), "ACs,", bad, "failing")
     return 1 if bad else 0
 
