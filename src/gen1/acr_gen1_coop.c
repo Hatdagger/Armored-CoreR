@@ -62,7 +62,7 @@ static int start_player(acr_gen1_coop *c, const acr_gen1_rogue_world *w, int p) 
 }
 
 static int begin_attempt(acr_gen1_coop *c, const acr_gen1_rogue_world *w) {
-    c->wins = 0; c->over = 0; c->duel_due = 0; c->cleared = 0; c->duel_winner = 0;
+    c->wins = 0; c->over = 0; c->duel_due = 0; c->cleared = 0; c->duel_winner = 0; c->bonus_done = 0;
     memset(c->rejoin, 0, sizeof c->rejoin);
     c->stash_n = 0;
     for (int p = 0; p < PLAYERS; ++p) {
@@ -253,6 +253,27 @@ int acr_gen1_coop_rejoin(acr_gen1_coop *c, const acr_gen1_rogue_world *w, int p,
     }
     c->rejoin[p] = 0;
     return 1;
+}
+
+int acr_gen1_coop_bonus_due(const acr_gen1_coop *c) {
+    if (c->over || c->duel_due || c->cleared) return -1;
+    for (int p = 0; p < PLAYERS; ++p) if (c->rejoin[p] || c->player[p].start_pending) return -1;
+    const int k = acr_gen1_rogue_bonus_at(SLOTS, c->wins);
+    return k >= 0 && !(c->bonus_done & (1u << k)) ? k : -1;
+}
+
+int acr_gen1_coop_bonus_foes(const acr_gen1_coop *c, const acr_gen1_rogue_world *w, int k, acr_gen1_rogue_pick out[3]) {
+    return acr_gen1_rogue_bonus_foes(w, c->seed, k, c->attempt, &c->pair[0][0], SLOTS, 2, c->wins, 3, out) == 3;
+}
+
+void acr_gen1_coop_bonus_over(acr_gen1_coop *c, int k, int won, const unsigned traits[PLAYERS], int out[PLAYERS]) {
+    for (int p = 0; p < PLAYERS; ++p) {
+        out[p] = -1;
+        if (k < 0 || k >= ACR_GEN1_ROGUE_BONUS_ROUNDS) continue;
+        /* each side draws from its own seed (player_seed), so the two differ */
+        out[p] = acr_gen1_rogue_bonus_over(&c->player[p], k, won, traits[p]);
+    }
+    if (k >= 0 && k < ACR_GEN1_ROGUE_BONUS_ROUNDS) c->bonus_done |= (uint8_t)(1u << k);
 }
 
 int acr_gen1_coop_prize_due(const acr_gen1_coop *c, int p) {
@@ -481,6 +502,7 @@ size_t acr_gen1_coop_write(const acr_gen1_coop *c, char *buf, size_t size) {
     put_kv(&o, "attempt", c->attempt); put_kv(&o, "wins", c->wins); put_kv(&o, "best", c->best);
     put_kv(&o, "over", c->over); put_kv(&o, "duel_due", c->duel_due); put_kv(&o, "cleared", c->cleared);
     put_kv(&o, "duel_winner", c->duel_winner); put_kv(&o, "stage", c->stage);
+    put_kv(&o, "bonus_done", c->bonus_done);
     for (int p = 0; p < PLAYERS; ++p) {
         const acr_gen1_rogue *r = &c->player[p];
         put_pkv(&o, p, "rejoin", c->rejoin[p]);
@@ -489,6 +511,8 @@ size_t acr_gen1_coop_write(const acr_gen1_coop *c, char *buf, size_t size) {
         put_pkv(&o, p, "points", r->points); put_pkv(&o, p, "spent", r->spent);
         uint8_t ex[ACR_GEN1_ROGUE_EXTRA_MAX];
         put_list(&o, p ? "p2_extra" : "p1_extra", ex, acr_gen1_rogue_extra_pack(r, ex));
+        put_list(&o, p ? "p2_boons" : "p1_boons", r->boons, ACR_GEN1_BOON_COUNT);
+        put_pkv(&o, p, "boon_last", (uint64_t)(r->boon_last + 1));   /* the latest won, + 1 (0 none) */
     }
     uint8_t st[3 * ACR_GEN1_COOP_STASH_MAX];
     for (int i = 0; i < c->stash_n; ++i) { st[3 * i] = c->stash[i].cat; st[3 * i + 1] = c->stash[i].index; st[3 * i + 2] = c->stash[i].owner; }
@@ -601,6 +625,7 @@ int acr_gen1_coop_read(acr_gen1_coop *out, const char *text) {
     c.cleared = (uint8_t)get_num(text, he, "cleared", 0);
     c.duel_winner = (uint8_t)get_num(text, he, "duel_winner", 0);
     c.stage = (uint8_t)get_num(text, he, "stage", 0);
+    c.bonus_done = (uint8_t)get_num(text, he, "bonus_done", 0);
     if (c.wins > NEED || c.duel_winner >= PLAYERS) return 0;
     for (int p = 0; p < PLAYERS; ++p) {
         acr_gen1_rogue *r = &c.player[p];
@@ -625,6 +650,8 @@ int acr_gen1_coop_read(acr_gen1_coop *out, const char *text) {
             const int ne = get_list(text, he, p ? "p2_extra" : "p1_extra", ex, ACR_GEN1_ROGUE_EXTRA_MAX);
             acr_gen1_rogue_extra_unpack(r, ex, ne < 0 ? 0 : ne > ACR_GEN1_ROGUE_EXTRA_MAX ? ACR_GEN1_ROGUE_EXTRA_MAX : ne);
         }
+        get_list(text, he, p ? "p2_boons" : "p1_boons", r->boons, ACR_GEN1_BOON_COUNT);
+        r->boon_last = (int8_t)(get_pnum(text, he, p, "boon_last") - 1);
         c.hold[p] = -1;
     }
     uint8_t st[3 * ACR_GEN1_COOP_STASH_MAX];

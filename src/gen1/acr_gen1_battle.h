@@ -95,6 +95,8 @@ typedef struct acr_gen1_weapon {
     uint8_t  lock_ticks;    /* ticks on target per lock: (256 - FCS value) / 8 */
     uint8_t  max_locks;     /* the smaller of the FCS's and the weapon's (detail +0x10) */
     uint8_t  volley_a, volley_b;     /* missiles per volley from each side */
+    uint8_t  free_missiles;  /* Rogue Arena's MISSILES +1 (acr_gen1_boon.h): the last this many of a
+                              * volley (counted in volley_a) cost no ammunition */
     uint8_t  back_side;     /* back weapons: which launcher side A is (0 left, 1 right; 2 two-slot:
                              * A left, B right) */
     uint8_t  ignition;      /* ticks of coasting before the motor lights */
@@ -313,6 +315,8 @@ typedef struct acr_gen1_fighter {
     int32_t  lunge_x, lunge_z;                 /* lunge direction (4096 = 1) */
     uint8_t  air_swing;                        /* this swing started in the air (AC state 0x21, VS 0x8007F264) */
     uint8_t  blade_hit_seq;                    /* counts blade hits taken (wraps): the sound and flash watch it */
+    uint8_t  blade_wave;                       /* Rogue Arena's BLADE BEAM (acr_gen1_boon.h): every slash, any
+                                                * blade, ground or air, sends a wave */
     /* Stance */
     uint8_t  legs;                             /* ACR_GEN1_LEGS_* */
     uint8_t  human_plus;

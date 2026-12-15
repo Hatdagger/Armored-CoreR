@@ -908,13 +908,22 @@ static void blade_wave(acr_gen1_battle *b, int i, int blade) {
     acr_gen1_fighter *f = &b->f[i];
     const acr_gen1_weapon *w = &f->weapon[blade];
     const int type = wave_type(w);
-    if (type < 0 || !f->wave_armed) return;
+    if (!f->wave_armed) return;
+    if (f->blade_wave) {
+        /* Rogue Arena's BLADE BEAM: every slash, ground or air; a blade
+         * the disc gives no wave sends one of its own attack. */
+        f->wave_armed = 0;
+        if (type < 0 || type == 4) { spawn_wave(b, i, blade, f->ac.yaw, w->attack, w->impact, w->energy, 360, 3600, 11); return; }
+        goto by_type;
+    }
+    if (type < 0) return;
     if (type != 4 && (!f->human_plus || !f->boost_held)) return;
     /* Human PLUS waves come from ground slashes only (PP's air slash has no
      * wave call: ACG1PLUS mapping/blade.md 5; user, 2026-11-28). The wave
      * still arms with boost held from before the swing, as in MoA. */
     if (type != 4 && f->air_swing) return;
     f->wave_armed = 0;
+by_type:;
     const uint16_t yaw = f->ac.yaw;
     switch (type) {
     case 0: spawn_wave(b, i, blade, yaw, 1024, 16, 0, 360, 3600, 7); break;
@@ -1497,14 +1506,18 @@ static void missile_fire_tick(acr_gen1_battle *b, int i, int wi, int fire) {
                 tview vv;
                 if (vt < 0 || !view_of(b, vt, &vv) || !vv.alive) vt = acr_gen1_battle_target_any(b, i);
             }
-            for (int s = 0; s < w->volley_a + w->volley_b && f->ammo[wi]; ++s) {
+            /* free_missiles (a Rogue Arena boon): the last of side A cost no round */
+            const int paid_a = w->volley_a > w->free_missiles ? w->volley_a - w->free_missiles : 0;
+            int fired_any = 0;
+            for (int s = 0; s < w->volley_a + w->volley_b && (f->ammo[wi] || (fired_any && s < w->volley_a && s >= paid_a)); ++s) {
                 const int on_b = s >= w->volley_a;
                 const int n = on_b ? s - w->volley_a : s, cnt = on_b ? w->volley_b : w->volley_a;
                 const int32_t sign = on_b ? -a_sign : a_sign;
                 const int32_t off2 = 2 * n - (cnt - 1);              /* tube offset x 2 from the middle */
                 if (!launch_from_tube(b, i, wi, on_b, n, vt))
                     launch_missile(b, i, wi, sign * 60 + off2 * 10, off2 * 0x80 * sign, vt);
-                --f->ammo[wi];
+                fired_any = 1;
+                if (on_b || s < paid_a) --f->ammo[wi];
             }
             eac_shot_at(b, i, vt, 2);                  /* message 2 after a launch (0x80083338) */
             if (f->locks) --f->locks;

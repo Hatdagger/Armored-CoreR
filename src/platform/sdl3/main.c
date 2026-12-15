@@ -1343,6 +1343,10 @@ static acr_gen1_ai_profile g_rogue_prof;
 static int g_plus2 = 0;                  /* the opponent's Human PLUS level (Rogue Arena) */
 static int g_plus_ai[ACR_GEN1_MAX_FIGHTERS - 2];   /* Human PLUS levels of fighters 2 and up (Rogue Arena co-op: 2, 3; [2] until 2026-12-12, read past its end in big fights) */
 static int g_rogue_fight = 0;            /* a menu-run fight is on: 1 Rogue Arena, 2 the Arena, 3 a mission, 4 Rogue Arena co-op, 5 SPAR */
+/* The first fighter of team 1 in a fight of more than two (SETUP_FIGHTER):
+ * 2 as co-op (players 0, 1 against the rest); 1 for a Rogue Arena solo
+ * bonus round, the player against fighters 1 and 2 (2026-12-15). */
+static int g_team1_from = 2;
 static int g_spar_go = 0;                /* GARAGE > AI PILOT > SPAR: FIGHT was pressed (ai_pilot.h) */
 static int g_spar_back = MODE_AIPILOT;   /* where SPAR's fight goes back to: AI PILOT, or the AC1 workbench's TEST FIGHT */
 static int g_ac1_picking = 0;            /* the AC1 workbench opened the file picker for the AC1 disc */
@@ -3941,7 +3945,7 @@ int main(int argc, char **argv) {
         f_->human_plus = (uint8_t)(i_ == 0 ? hp0_ : lvl_ > 0); f_->kneeling = 0;       \
         f_->stealth = d_->stealth; f_->noise_canceler = d_->noise_canceler;            \
         f_->jam_ticks = 0; f_->burst_left = 0;                                        \
-        f_->team = (uint8_t)(i_ >= 2);   /* co-op: players 0, 1 against the AI ACs */ \
+        f_->team = (uint8_t)(i_ >= g_team1_from);   /* co-op: players 0, 1 against the AI ACs */ \
         f_->target = -1;                                                              \
         /* SP-MODERN: pilots only (the AI flies the original controls). */           \
         f_->modern = (uint8_t)((i_ < 2 || (g_party && i_ < pinfo.players)) && !(i_ == 0 && g_autopilot) && \
@@ -5185,6 +5189,8 @@ int main(int argc, char **argv) {
                     SDL_Log("rogue co-op online: fight over, result %d (the run's player %d here, step %u): %u checks matched%s",
                             net_res, onf->net_local + 1, (unsigned)net_rb.frame, (unsigned)net_rb.checks_ok,
                             net_rb.desync_frame ? ", OUT OF STEP" : "");
+                    rogue_bonus_traits(acr_gen1_boon_traits(battle.f[0].weapon, battle.f[0].weapons),
+                                       acr_gen1_boon_traits(battle.f[1].weapon, battle.f[1].weapons));
                     rogue_coop_fight_over(net_res, net_d0, net_d1);
                     battle.count = 0;
                     SDL_zeroa(g_plus_ai);
@@ -5325,6 +5331,8 @@ int main(int argc, char **argv) {
                     /* Co-op: who was destroyed decides the rejoin choice. */
                     /* ACR_ROGUE_DOWN=1 / 2 (testing, with ACR_ROGUE_AUTOWIN): that player counts as destroyed. */
                     const char *dn_ = SDL_getenv("ACR_ROGUE_DOWN");
+                    rogue_bonus_traits(acr_gen1_boon_traits(battle.f[0].weapon, battle.f[0].weapons),
+                                       acr_gen1_boon_traits(battle.f[1].weapon, battle.f[1].weapons));
                     rogue_coop_fight_over(res_, autowin ? dn_ && SDL_strchr(dn_, '1') != NULL : battle.f[0].ap <= 0,
                                           autowin ? dn_ && SDL_strchr(dn_, '2') != NULL : battle.f[1].ap <= 0);
                     battle.count = 0;
@@ -5335,7 +5343,16 @@ int main(int argc, char **argv) {
                     if (g_spar_back == MODE_AC1WB) ac1wb_test_over(&wbui, res_);   /* the AC1 workbench's TEST FIGHT */
                     else ai_pilot_spar_over(&aui, res_);
                     g_net_paint_on[1] = 0;
-                } else rogue_fight_over(res_);
+                } else {
+                    rogue_bonus_traits(acr_gen1_boon_traits(battle.f[0].weapon, battle.f[0].weapons), 0);
+                    rogue_fight_over(res_);
+                    if (battle.count) {   /* a solo bonus round flew 3 */
+                        battle.count = 0;
+                        SDL_zeroa(g_plus_ai);
+                        g_paint_on[2] = 0;
+                    }
+                }
+                g_team1_from = 2;
                 const int was_spar_ = g_rogue_fight == 5;
                 g_rogue_fight = 0;
                 g_gen2_arena = 0;   /* [Gen2] */
@@ -5979,20 +5996,33 @@ int main(int argc, char **argv) {
                 /* No time limit: a fight goes on until one side is down
                  * (user, 2026-11-25; solo too). */
                 g_round_clock = 0;
+                g_team1_from = 2;
+                if (rf->humans != 2 && rf->fighters == 3) {
+                    /* A solo bonus round (2026-12-15): the player against
+                     * fighters 1 (g_rogue_prof) and 2 (pair_ai[0]). */
+                    battle.count = 3;
+                    g_team1_from = 1;
+                    memcpy(parts_ai[0], rf->parts[2], sizeof parts_ai[0]);
+                    demo_load(dir, parts_ai[0], &ac_data[2], err, sizeof err);
+                    g_plus_ai[0] = rf->plus[2];
+                    g_paint_on[2] = 1; memcpy(g_paint[2], rf->colours[2], sizeof g_paint[2]);
+                    set_rate(&clock, &ac_data[2].def, g_tick_rate);
+                    ac_data[2].def.stage = g_stage_on ? &g_stage.collision : NULL;
+                }
                 if (rf->humans == 2) {
                     /* Co-op on this PC: player 1 (fighter 0) and player 2
                      * (fighter 1, the second controller) on a split screen,
                      * against the pair (fighters 2, 3) flown by their own
                      * pilots; or the final duel, player against player. */
-                    battle.count = (uint8_t)(rf->fighters == 4 ? 4 : 0);
-                    for (int k = 0; k < 2 && rf->fighters == 4; ++k) {
+                    battle.count = (uint8_t)(rf->fighters > 2 ? rf->fighters : 0);   /* 4 a pair, 5 a bonus round */
+                    for (int k = 0; k < rf->fighters - 2; ++k) {
                         memcpy(parts_ai[k], rf->parts[2 + k], sizeof parts_ai[k]);
                         demo_load(dir, parts_ai[k], &ac_data[2 + k], err, sizeof err);
                         g_plus_ai[k] = rf->plus[2 + k];
                     }
                     for (int k = 0; k < ACR_GEN1_MAX_FIGHTERS; ++k) g_paint_on[k] = 0;
-                    for (int k = 0; k < 4; ++k) {   /* rogue_fight holds 4 */
-                        g_paint_on[k] = k < (rf->fighters == 4 ? 4 : 2);
+                    for (int k = 0; k < ROGUE_FIGHT_MAX; ++k) {   /* rogue_fight holds 5 */
+                        g_paint_on[k] = k < (rf->fighters > 2 ? rf->fighters : 2);
                         memcpy(g_paint[k], rf->colours[k], sizeof g_paint[k]);
                     }
                     g_ai_mode = 0;
@@ -6002,7 +6032,23 @@ int main(int argc, char **argv) {
                         ac_data[k].def.stage = g_stage_on ? &g_stage.collision : NULL;
                     }
                 }
+                /* Bonus round upgrades (acr_gen1_boon.h): the AC's energy and
+                 * booster once on its fresh def; its weapons after each
+                 * SETUP_FIGHTERS (which copies them afresh). */
+                for (int p_ = 0; p_ < (rf->humans == 2 ? 2 : 1); ++p_) acr_gen1_boon_def(&ac_data[p_].def, rf->boons[p_]);
+                #define ROGUE_BOONS() do {                                                     \
+                    for (int p_ = 0; p_ < (rf->humans == 2 ? 2 : 1); ++p_) {                  \
+                        acr_gen1_fighter *bf_ = &battle.f[p_];                                \
+                        for (int w_ = 0; w_ < bf_->weapons; ++w_) {                            \
+                            acr_gen1_boon_weapon(&bf_->weapon[w_], rf->boons[p_]);            \
+                            bf_->ammo[w_] = bf_->weapon[w_].ammo;                              \
+                        }                                                                     \
+                        bf_->blade_wave = rf->boons[p_][ACR_GEN1_BOON_BLADE_WAVE] > 0;         \
+                    }                                                                         \
+                } while (0)
                 SETUP_FIGHTERS();
+                ROGUE_BOONS();
+                if (rf->bonus) SDL_Log("rogue arena: bonus round %d, %d ACs", rf->bonus, acr_gen1_battle_fighters(&battle));
                 for (int k = 2; k < acr_gen1_battle_fighters(&battle); ++k)
                     acr_gen1_ai_init(&g_ai[k], &rf->pair_ai[k - 2], 0x1234u + (uint32_t)k * 977u + (uint32_t)(++g_ai_round) * 7919u);
                 if (rf->humans == 2 && rf->online && net) {
@@ -6024,6 +6070,7 @@ int main(int argc, char **argv) {
                     battle.step_rate = def->step_rate;
                     battle.gen1_rate = def->gen1_rate;
                     SETUP_FIGHTERS();
+                    ROGUE_BOONS();
                     NET_CLEAN_START();
                     net_start = battle;
                     net_start.rng = rf->net_seed;
@@ -8007,7 +8054,8 @@ int main(int argc, char **argv) {
                 g_in[k] = in2[k];
             }
             /* Rogue Arena co-op on this PC: the pair flies itself. */
-            for (int k = 2; (g_rogue_fight == 4 || g_split_coop || g_big || (g_rogue_fight == 3 && missions_squad())) && live_ms >= 0 &&
+            for (int k = 2; (g_rogue_fight == 4 || g_split_coop || g_big || (g_rogue_fight == 3 && missions_squad()) ||
+                             (g_rogue_fight == 1 && battle.count > 2)) && live_ms >= 0 &&
                             k < acr_gen1_battle_fighters(&battle); ++k) {
                 acr_gen1_ai_step(&g_ai[k], &battle, k, g_stage_on ? g_stage.half : ARENA, &in2[k], &act[k]);
                 g_in[k] = in2[k];

@@ -2,6 +2,41 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-15: Rogue Arena bonus rounds and their upgrades
+
+**Why.** Owner, 2026-12-15: bonus rounds after ranks 40, 30, 20 and 10, "1player vs 2 AI. in coop it would be 2
+players vs 3 AIs", losing doesn't count against progress; prizes that last the whole run, "players don't pick
+prizes, but ones that fit their build are given", "all prizes are stackable", and "slightly worse upgrades first at
+ranks 30 and 40".
+
+**Now.**
+- `src/gen1/acr_gen1_boon.{h,c}` (new): 12 upgrades. Milder tier (after ranks 40, 30): IMPACT +1 (gun impact +6,
+  about one stagger level), FCS UPGRADE (locks faster, +1 missile lock), AMMO +50%, ENERGY RECHARGE +50%, FIRE RATE
+  +15%, BOOSTER +30%, MISSILES +1 (one more a volley, no round for it). Strong tier (after 20, 10): UNLIMITED ENERGY,
+  FIRE RATE +50%, BOOSTER X2 (the per-tick speed cap x3), DOUBLE AMMO, BLADE BEAM (every slash, any blade). Drawn
+  from the run's seed among those that fit the build (`acr_gen1_boon_traits`); unlimited energy and the blade beam
+  only once, the rest stack.
+- Engine hooks: `acr_gen1_ac_def.full_energy` (sim energy: the bar stays full), `acr_gen1_weapon.free_missiles`
+  (missile volley: the extra ones cost no ammo), `acr_gen1_fighter.blade_wave` (`blade_wave` in battle.c). The rest
+  are stat edits before the fight (`acr_gen1_boon_def` / `_weapon`, main.c `ROGUE_BOONS`).
+- Rules (`acr_gen1_rogue.{h,c}`): `acr_gen1_rogue_bonus_at` (every slots / 5 ranks: solo 40/30/20/10, co-op
+  16/12/8/4), `_bonus_due`, `_bonus_foes` (arena opponents not on the ladder, near the next 5 rungs' difficulty),
+  `_bonus_over`. Run file keys `bonus_done`, `boons`; a Retry starts them over. Co-op (`acr_gen1_coop.{h,c}`):
+  `bonus_done`, each player's `pN_boons` / `pN_boon_last`; a new AC after being destroyed keeps them.
+- Solo screens (`rogue.c`, `rogue_prep.inc`): after the +P notice a BONUS ROUND pop-up (FIGHT NOW / PREPARE FIRST /
+  SKIP IT), the fight (`rogue_fight.fighters` 3, `bonus`), then BONUS ROUND WON / LOST naming the upgrade. The hub
+  lists the upgrades held. Co-op (`rogue_coop.inc`): a BONUS ROUND pop-up after the prize screens, then the hub's
+  NEXT BATTLE / READY is the bonus round (2 against 3, `fighters` 5); the pop-up after names each player's upgrade.
+- main.c: `rogue_fight` holds 5 ACs (`ROGUE_FIGHT_MAX`); `g_team1_from` (1 for a solo bonus round: the player
+  against fighters 1 and 2); the AI loop flies fighter 2 in a solo bonus round; `rogue_bonus_traits` before the
+  result.
+- Tests: `test_gen1_rogue` `test_bonus`.
+
+**Not checked on screen:** co-op bonus rounds (one PC or online). Solo: pop-up, the 3-AC fight and the prize pop-up
+seen headless (`/mnt/project-files/screens/rogue-bonus/`).
+
+**Way back.** Revert this change. Run files keep two extra keys the old build ignores.
+
 ## 2026-12-15: Missions: an intro for every mission, enemy AC voice lines, AC pairs and squads (C39-C43), more unit kinds
 
 **Why.** Owner, 2026-12-14/15: "missions need intros and transitions too. it's just so boring and repetitive to get
@@ -24,6 +59,7 @@ squads of 3 and AC pairs for players to encounter", "we need more enemy variety 
 
 **Way back.** Revert this PR. Only the automatic intros: make `acr_gen1_custom_intro` return `c->battle_intro`
 when set and 0 otherwise. Only the voice lines: drop the `g_voice` block in `main.c`'s fight loop.
+
 ## 2026-12-15: Rogue Arena's solo ladder back to 49 + 1 (50 ranks)
 
 **Why.** Owner, 2026-12-15: "let's increase it back up to 50 like it originally had". AC1Recomp's run (where Rogue

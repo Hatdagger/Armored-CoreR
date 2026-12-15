@@ -19,7 +19,8 @@
 enum { CS_MENU, CS_HUB, CS_STAGES, CS_STASH, CS_STASH_ASK, CS_VS, CS_RESULT, CS_REJOIN, CS_LOST, CS_DUEL,
        CS_CLEARED,
        CS_WAIT,                                  /* online: waiting for the host */
-       CS_START, CS_LADDER };                    /* 2026-12-02: pick 1 of 3; the ladder in the middle pane */
+       CS_START, CS_LADDER,                      /* 2026-12-02: pick 1 of 3; the ladder in the middle pane */
+       CS_BONUS, CS_BONUS_PRIZE };               /* 2026-12-15: bonus rounds */
 
 static struct {
     acr_gen1_coop run;
@@ -30,6 +31,8 @@ static struct {
     int last_down[2];                         /* the result screen: who was destroyed */
     int last_draw;                            /* the duel was a draw */
     uint8_t noticed[2];                       /* the win whose +P notice each player has seen */
+    int bonus_seen;                           /* 1 + the wins whose BONUS ROUND pop-up was shown */
+    int bonus_prize;                          /* a bonus round just ended: its pop-up is due */
 } C;
 
 /* Online (rogue_coop_net.inc). */
@@ -126,6 +129,7 @@ static int coop_rank(void) { return CSLOTS - C.run.wins; }
 static void coop_next(void) {
     C.cur = 0;
     if (guest() && (!N.got_state || N.host_menu || N.await)) { C.screen = CS_WAIT; return; }
+    if (C.bonus_prize) { C.screen = CS_BONUS_PRIZE; return; }
     if (C.run.over) { C.screen = CS_LOST; return; }
     if (C.run.cleared) { C.screen = CS_CLEARED; return; }
     /* Online each PC only shows its own player's screens (both at once). */
@@ -146,6 +150,8 @@ static void coop_next(void) {
             to_hub();
             return;
         }
+    /* A bonus round is due: its pop-up once, then NEXT BATTLE is it. */
+    if (acr_gen1_coop_bonus_due(&C.run) >= 0 && C.bonus_seen != C.run.wins + 1) { C.screen = CS_BONUS; return; }
     C.screen = C.run.duel_due ? CS_DUEL : CS_HUB;
 }
 
@@ -275,11 +281,45 @@ static void coop_player_side(rogue_fight *g, int k, int p) {
     memcpy(g->colours[k], r->hangar.colours, sizeof g->colours[k]);
     g->plus[k] = r->plus ? 9 : 0;
     SDL_snprintf(g->name[k], sizeof g->name[k], "%s / %s", r->hangar.ac_name, online() ? who(p) : r->hangar.pilot_name);
+    if (k < 2) memcpy(g->boons[k], r->boons, sizeof g->boons[k]);   /* bonus round upgrades: every fight */
+}
+
+/* A bonus round (2026-12-15): the two against three arena opponents that
+ * aren't on the ladder. */
+static int coop_prepare_bonus(int k) {
+    const acr_gen1_rogue_world w = world();
+    acr_gen1_rogue_pick p[3];
+    if (!acr_gen1_coop_bonus_foes(&C.run, &w, k, p)) return 0;
+    acr_gen1_rogue_foe f[3];
+    for (int j = 0; j < 3; ++j) if (!acr_gen1_rogue_rung(&C.run.player[0], &w, &p[j], &f[j])) return 0;
+    rogue_fight *g = &R.fight;
+    SDL_zero(*g);
+    g->humans = 2;
+    g->fighters = 5;
+    g->bonus = 1 + k;
+    for (int q = 0; q < 2; ++q) coop_player_side(g, q, q);
+    for (int j = 0; j < 3; ++j) {
+        for (int s = 0; s < SLOT_COUNT; ++s) g->parts[2 + j][s] = f[j].parts[s];
+        memcpy(g->colours[2 + j], f[j].colours, sizeof g->colours[2 + j]);
+        g->plus[2 + j] = f[j].ai.rebel;
+        g->pair_ai[j] = f[j].ai;
+        name_of(&f[j], g->name[2 + j], sizeof g->name[2 + j]);
+    }
+    g->ai = f[0].ai;
+    g->stage = coop_stage();
+    g->online = online();
+    g->net_local = N.local;
+    g->net_delay = N.delay;
+    return 1;
 }
 
 static int coop_prepare_pair(void) {
     const acr_gen1_rogue_world w = world();
     for (int p = 0; p < 2; ++p) if (C.run.player[p].start_pending) return 0;
+    {
+        const int bk = acr_gen1_coop_bonus_due(&C.run);
+        if (bk >= 0) return coop_prepare_bonus(bk);
+    }
     acr_gen1_rogue_foe f[2];
     if (!acr_gen1_coop_next_pair(&C.run)) return 0;
     for (int k = 0; k < 2; ++k) if (!acr_gen1_coop_rung(&C.run, &w, C.run.wins + 1, k, &f[k])) return 0;
@@ -326,6 +366,24 @@ void rogue_coop_fight_over(int result, int p1_down, int p2_down) {
         net_end("THE FIGHT WAS ABANDONED (A PLAYER LEFT OR THE CONNECTION WAS LOST).\n"
                 "IT DOESN'T COUNT. THE RUN IS SAVED ON THE HOST'S PC: HOST AND JOIN AGAIN TO GO ON.");
         C.screen = CS_MENU;
+        return;
+    }
+    if (R.fight.bonus) {
+        /* A bonus round: a win gives each player an upgrade that fits
+         * their build (the host draws them; the guest's come with the run). */
+        if (online() && !guest()) {
+            const uint8_t e[3] = { (uint8_t)result, (uint8_t)p1_down, (uint8_t)p2_down };
+            net_send('E', e, 3);
+        }
+        if (!guest()) {
+            int got[2];
+            acr_gen1_coop_bonus_over(&C.run, R.fight.bonus - 1, result == 1, R.traits, got);
+            coop_save();
+        } else N.await = N.state_after_result ? AW_NONE : AW_STATE;
+        C.last_draw = result == 1;            /* (the pop-up: won or lost) */
+        R.fight.bonus = 0;
+        C.bonus_prize = 1;
+        coop_next();
         return;
     }
     if (guest()) {
@@ -379,7 +437,10 @@ static int coop_hub_rows(int ids[6]) {
 
 static const char *coop_hub_name(int id) {
     switch (id) {
-    case CH_NEXT: return online() ? (N.ready[N.local] ? "READY (CANCEL)" : "READY") : "NEXT BATTLE";
+    case CH_NEXT:
+        if (acr_gen1_coop_bonus_due(&C.run) >= 0)
+            return online() ? (N.ready[N.local] ? "READY: BONUS (CANCEL)" : "READY: BONUS ROUND") : "BONUS ROUND";
+        return online() ? (N.ready[N.local] ? "READY (CANCEL)" : "READY") : "NEXT BATTLE";
     case CH_PREP1: return online() ? "PREPARATION" : "PREPARATION P1";
     case CH_PREP2: return "PREPARATION P2";
     case CH_LADDER: return "LADDER";
@@ -599,6 +660,17 @@ static rogue_command coop_input(garage_action a) {
         if (a == GA_OK) return RC_FIGHT;
         R.snd = -2;
         return RC_NONE;
+    case CS_BONUS:
+        if (a != GA_OK && a != GA_CANCEL) { R.snd = -2; return RC_NONE; }
+        C.bonus_seen = C.run.wins + 1;
+        coop_next();
+        return RC_NONE;
+    case CS_BONUS_PRIZE:
+        if (a != GA_OK && a != GA_CANCEL) { R.snd = -2; return RC_NONE; }
+        if (guest() && N.await) { R.snd = -2; return RC_NONE; }   /* the host's run (the upgrades) is on its way */
+        C.bonus_prize = 0;
+        coop_next();
+        return RC_NONE;
     case CS_RESULT:
         if (a != GA_OK && a != GA_CANCEL) { R.snd = -2; return RC_NONE; }
         if (guest() && N.await) { R.snd = -2; return RC_NONE; }   /* the host's run is on its way */
@@ -741,15 +813,14 @@ static void coop_draw(float hud_w, int elapsed_ms) {
         SDL_snprintf(title, sizeof title, "RANK %d  ON %s", coop_rank() - 1, stage_name(g->stage));
         coop_header(hud_w, title);
         panel(lx, 60, cw, 280);
-        text_mid(hud_w * 0.5f, 80, "2 AGAINST 2", 16, HILITE);
+        if (g->fighters == 5) text_mid(hud_w * 0.5f, 80, "BONUS ROUND: 2 AGAINST 3", 16, AMBER);
+        else text_mid(hud_w * 0.5f, 80, "2 AGAINST 2", 16, HILITE);
         const float cx[2] = { lx + cw * 0.25f, lx + cw * 0.75f };
         text_mid(cx[0], 130, "YOU TWO", 10, WHITE);
-        text_mid(cx[1], 130, "THE PAIR", 10, WHITE);
+        text_mid(cx[1], 130, g->fighters == 5 ? "THE THREE" : "THE PAIR", 10, WHITE);
         text_mid(hud_w * 0.5f, 170, "VS", 24, HILITE);
-        for (int k = 0; k < 2; ++k) {
-            text_mid(cx[0], 160 + k * 24.0f, g->name[k], 8, k ? 235 : 120, k ? 90 : 170, k ? 80 : 235);
-            text_mid(cx[1], 160 + k * 24.0f, g->name[2 + k], 8, WHITE);
-        }
+        for (int k = 0; k < 2; ++k) text_mid(cx[0], 160 + k * 24.0f, g->name[k], 8, k ? 235 : 120, k ? 90 : 170, k ? 80 : 235);
+        for (int k = 0; k < (g->fighters == 5 ? 3 : 2); ++k) text_mid(cx[1], 160 + k * 24.0f, g->name[2 + k], 8, WHITE);
         text_mid(hud_w * 0.5f, 240, "NO TIME LIMIT. FRIENDLY FIRE IS ON; LOCK-ON NEVER PICKS YOUR PARTNER.", 8, DIM);
         text_mid(hud_w * 0.5f, 256, "DESTROYED? YOUR VIEW FOLLOWS YOUR PARTNER UNTIL THE FIGHT ENDS.", 8, DIM);
         if (online()) {
@@ -852,6 +923,33 @@ static void coop_draw(float hud_w, int elapsed_ms) {
         if (!online()) mark[C.cur] = C.who ? "P2" : "P1";
         start_draw(hud_w, (const uint8_t (*)[SLOT_COUNT])ch, C.cur, mark, (const uint8_t (*)[3])C.run.player[C.who].hangar.colours);
         g_coop_hint = "LEFT/RIGHT  CHOOSE   A  TAKE THIS AC (SAME 3 FOR BOTH)";
+        break;
+    }
+    case CS_BONUS: case CS_BONUS_PRIZE: {
+        coop_header(hud_w, "BONUS ROUND");
+        panel(lx, 120, cw, 200);
+        if (C.screen == CS_BONUS) {
+            const int k = acr_gen1_coop_bonus_due(&C.run);
+            text_mid(hud_w * 0.5f, 140, "BONUS ROUND", 24, AMBER);
+            text_mid(hud_w * 0.5f, 186, "YOU TWO AGAINST THREE RIVALS AT ONCE. LOSING COSTS NOTHING.", 8, WHITE);
+            text_mid(hud_w * 0.5f, 202, k >= 0 && acr_gen1_rogue_bonus_tier(k) ? "WIN: A STRONG UPGRADE EACH FOR THIS RUN."
+                                                                             : "WIN: AN UPGRADE EACH FOR THIS RUN.", 8, HILITE);
+            text_mid(hud_w * 0.5f, 218, "EACH FITS ITS AC AND STACKS. IT IS THE HUB'S NEXT BATTLE NOW.", 8, DIM);
+            acr_hud_text(lx + 30, 290, "ENTER / A  OK", DIM);
+        } else {
+            if (C.last_draw) text_mid(hud_w * 0.5f, 140, "BONUS ROUND WON", 20, AMBER);
+            else text_mid(hud_w * 0.5f, 140, "BONUS ROUND LOST", 20, WHITE);
+            const int waiting = guest() && N.await;
+            for (int p = 0; p < 2; ++p) {
+                const int b = C.run.player[p].boon_last;
+                if (!C.last_draw) SDL_snprintf(line, sizeof line, "%s: NOTHING LOST.", who(p));
+                else if (waiting) SDL_snprintf(line, sizeof line, "%s: ...", who(p));
+                else if (b >= 0) SDL_snprintf(line, sizeof line, "%s: %s  (%s)", who(p), acr_gen1_boon_name(b), acr_gen1_boon_about(b));
+                else SDL_snprintf(line, sizeof line, "%s: NO UPGRADE FITS THAT AC.", who(p));
+                acr_hud_text(lx + 30, 196 + p * 18.0f, line, p ? 235 : 120, p ? 90 : 170, p ? 80 : 235);
+            }
+            acr_hud_text(lx + 30, 290, waiting ? "WAITING FOR THE HOST..." : "ENTER / A  GO ON", DIM);
+        }
         break;
     }
     case CS_RESULT: {
