@@ -8,7 +8,6 @@ name      = "Causeway Blockade"
 requester = "Murakumo Millennium"
 map       = 13
 reward    = 30000
-time      = "8:00"
 
 # MOA-13's placements on map 13:
 #   4-6    trucks on the causeway      -> left out
@@ -32,13 +31,13 @@ time      = "8:00"
 layout    = "MOA-13"
 remove    = [4, 5, 6, 11, 12, 13, 14, 15]
 add_from  = 13
-add = [7, -1500, 0, 6000, 2048]
-add = [7, 1500, 0, 6000, 2048]
-add = [7, -2000, -273, -4000, 0]
-add = [7, -1000, -154, 2000, 1024]
+add = [7, 605, 250, 5417, 2048]
+add = [7, -24, 0, 6282, 2048]
+add = [7, -1475, -245, -1083, 0]
+add = [7, -615, -21, 3869, 1024]
 add_from2 = 4
-add2 = [5, -4000, -600, 8000, 2048]
-add2 = [5, 4000, -600, 8000, 2048]
+add2 = [5, -1775, -600, 6191, 2048]
+add2 = [5, 1320, -600, 6191, 2048]
 
 enemy_damage = 50
 enemy_impact = 50
@@ -47,6 +46,6 @@ win       = "destroy all"
 
 pages = [
   "Chrome is holding the island base at\nthe end of the long causeway. Our\nboats land as soon as its guards are\ngone.",
-  "Destroy the @1six MTs@0 holding the\ncauseway's end and the island,\nand the @1two gunships@0 over the\nwater.\nFinish within @1eight minutes@0.",
-  "Theater of operations: \n  Island base (causeway)\nEnemy forces:\n  MT x6\n  Gunship x2\nObjective: Destroy all\nTime limit: 8:00",
+  "Destroy the @1six MTs@0 holding the\ncauseway's end and the island,\nand the @1two gunships@0 over the\nwater.",
+  "Theater of operations: \n  Island base (causeway)\nEnemy forces:\n  MT x6\n  Gunship x2\nObjective: Destroy all",
 ]

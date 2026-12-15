@@ -2,6 +2,66 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-15: Missions: stuck enemies moved out of walls, most clocks dropped, enemies in packs, "heavy MT"
+
+**Why.** Owner, 2026-12-14: "drop timer from most missions, and group enemies closer together. many enemies are
+spawning inside of walls or structures and can't be defeated to end missions." and "AC-brain MT's should just be
+reclassified as MT's".
+
+**Now.**
+- Spawn check (`acr_gen1_battle.c` "Units put inside the map", our mission files only, placements 50 on: the
+  `add` / `unit` / `ac_unit` lines; the disc's own placements are left alone). A unit is stuck when every way out
+  of its body is shut within 2,500, a floor runs through its body, it is under the top of something with no
+  ceiling between and most ways shut, or a wall runs through its body. It is moved to the nearest open floor on
+  rings round its spot (up to 9,000 away, inside the `fence`); with none it is taken out quietly and counts as
+  destroyed, so "destroy all" still ends. Checked when it appears and again every 64 ticks (one unit a tick).
+  Headless over all 34 missions: 7 stuck units in C5, C7, C11, C27, C30, C37 (two). `ACR_MISSION_WATCH_UNITS=1`
+  logs `spawn fix:` lines. New `acr_gen1_stage_above` (the nearest flat polygon over a point, and its facing).
+- Clocks: only C10, C20 and C37 keep 8:00 (the jobs that are a race); the rest (C38 Dune War too) have none, and their briefings no
+  longer say "Finish within eight minutes" / "Time limit: 8:00".
+- Packs: C7, C9-C11, C14-C16, C18, C20, C23, C27-C32 had their `add` / `unit` lines regrouped into packs of 3-4
+  (k-means), each pack within 1,800 of its middle, the packs pulled 35% toward the enemies' middle (kept 5,000
+  off `start_at`), heights put on the floor there (the game's probe). C33's arcade line and the hand-placed missions
+  (C5, C12, C19, C22, C25, C34-C37) are as they were.
+- "AC-bodied unit" is now "heavy MT" in every briefing, and the roster's "Heavy MT (AC brain)" / "Guard MT (AC
+  brain)" / "Gate attacker (AC brain)" are "Heavy MT" / "Guard MT" / "Gate attacker MT". They still play our
+  heavy-walker AI.
+
+**Way back.** Revert this PR. Only the spawn check: drop the two loops at the top of `units_step`. Only the
+clocks or packs: `git show <merge>^1:data/missions/acr/<file>` has each file as it was.
+
+## 2026-12-14: C38 Dune War, a big battle on AC1's dunes, with its own battle intro
+
+**Why.** Owner, 2026-12-14: "missions need intros and transitions too. it's just so boring and repetitive to get
+same thing every time", and of the big desert map (AC1 map 136, C23 Dune Gang's, whose units stand up to 20,000
+apart): "enemies are far too spread out. let's repurpose that stage for some kind of big battle".
+
+**Now.**
+- New mission C38 Dune War (`data/missions/acr/c38-dune-war.toml`, Murakumo job against Chrome, 50,000 + 1,500 a
+  kill): your side's line (4 AC units, 6 light MTs) against a packed enemy force (4 AC units, 6 light and 3 heavy
+  MTs, 2 hover gunships, all within about 4,500 of one spot 10,000 north of you), then a second wave of 6 MTs out
+  of the haze. C23 Dune Gang is unchanged.
+- New mission file key `intro = "battle"` (`mission_intro.{h,c}` `battle_intro_*`, `main.c` `g_bintro`): 11 s, its
+  own shots (none of the squad intro's or the arena's): up beside the gap between the forces with the mission's
+  name; low in front of the enemy force (ENEMY FORCES plate: AC / MT / AIR counts, MORE INBOUND for held waves);
+  behind your line (ALLIED FORCES plate); then your AC ground boosting in from 3,600 behind your start, easing
+  into the fight camera. The units' AI runs through it (the lines close, the first shots fly); you're held out of
+  sight until your run, so nothing hits you. The mission clock and controls start at its end; A skips (you're put
+  on your start). GRAPHICS > FIGHT INTRO off skips it. Not online.
+
+**Way back.** Delete the C38 file (and the count in `tests/test_gen1_mspec.c`); for the intro, revert this
+change's `battle_intro` lines in `acr_gen1_custom.{h,c}`, `acr_gen1_missions.h`, `missions.{h,c}`,
+`mission_intro.{h,c}` and `main.c` (`g_bintro`).
+
+## 2026-12-14: [Gen2] Windows: import disc images over 2 GB (the Armored Core 2 ISO)
+
+**Why.** On Windows, RE-IMPORT DISC with the AC2 ISO said "THE DISC COULD NOT BE IMPORTED" and acr-import.exe
+called the image empty: `tools/acr_import/acr_disc.c` used `fseek`/`ftell` with `long`, which is 32 bits on Windows,
+so any image over 2 GB failed. Android and Linux (64-bit `long`) were never affected.
+
+**Now.** The disc reader uses `_fseeki64`/`_ftelli64` on Windows. Every platform otherwise reads discs as before.
+
+**Way back.** Revert the `DISC_*` macros in `acr_disc.c`.
 ## 2026-12-14: [Gen2] B1 fixes: your AC2 AC jumps and rises, stands still, blends its poses, less bright
 
 **Why.** Owner's test of B1 (Windows Gen 2 build, 2026-12-14): "parts look too bright. idle animation has the

@@ -9,16 +9,15 @@ name      = "Airfield Defense"
 requester = "Murakumo Millennium"
 map       = 111
 reward    = 28000
-time      = "8:00"
 layout    = "none"
 fence     = 26000
 add_from  = 10
 add = [6, 160, -3000, 24000, 2010]
 add = [6, -12000, -3000, 23000, 1722]
 add = [6, 12000, -3000, 23000, 2302]
-add = [6, -20000, -2500, 18000, 1510]
-add = [6, 20000, -2500, 18000, 2530]
-add = [6, 0, -2000, 14000, 1979]
+add = [6, -11917, -2500, 19371, 1510]
+add = [6, 7016, -2500, 19577, 2530]
+add = [6, 4038, -2000, 18981, 1979]
 
 enemy_damage = 50
 enemy_impact = 50
@@ -26,6 +25,6 @@ win       = "destroy all"
 
 pages = [
   "A raid is coming in over the\nnorth edge of our airfield. The\ntransport on the runway has to\nget away.",
-  "Destroy @1all six flyers@0 before\nthey reach the hangar. Finish\nwithin @1eight minutes@0.",
-  "Theater of operations: \n  Airfield\nEnemy forces:\n  Flyer x6\nObjective: Destroy all\nTime limit: 8:00",
+  "Destroy @1all six flyers@0 before\nthey reach the hangar.",
+  "Theater of operations: \n  Airfield\nEnemy forces:\n  Flyer x6\nObjective: Destroy all",
 ]

@@ -8,6 +8,20 @@ static uint32_t le32(const uint8_t *p) {
     return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
 }
 
+/* 64-bit file offsets: a DVD image (Armored Core 2's ISO) is over 2 GB, and
+ * on Windows `long` is 32 bits, so fseek/ftell stopped there (2026-12-14:
+ * the Windows Gen 2 build could not import the AC2 ISO). */
+#ifdef _WIN32
+#define DISC_SEEK(f, o) _fseeki64((f), (long long)(o), SEEK_SET)
+#define DISC_SEEK_END(f) _fseeki64((f), 0, SEEK_END)
+#define DISC_TELL(f) ((long long)_ftelli64(f))
+#else
+/* Linux, Android, macOS (64-bit): long is 64 bits already. */
+#define DISC_SEEK(f, o) fseek((f), (long)(o), SEEK_SET)
+#define DISC_SEEK_END(f) fseek((f), 0, SEEK_END)
+#define DISC_TELL(f) ((long long)ftell(f))
+#endif
+
 static void set_err(char *err, size_t n, const char *msg) {
     if (err && n) { strncpy(err, msg, n - 1); err[n - 1] = '\0'; }
 }
@@ -69,10 +83,10 @@ int acr_disc_open(acr_disc *d, const char *path, char *err, size_t err_size) {
     }
     d->file = fopen(bin, "rb");
     if (!d->file) { set_err(err, err_size, "cannot open the disc image"); return 0; }
-    if (fseek(d->file, 0, SEEK_END) != 0) { acr_disc_close(d); set_err(err, err_size, "cannot read the disc image"); return 0; }
-    long size = ftell(d->file);
+    if (DISC_SEEK_END(d->file) != 0) { acr_disc_close(d); set_err(err, err_size, "cannot read the disc image"); return 0; }
+    const long long size = DISC_TELL(d->file);
     if (size <= 0) { acr_disc_close(d); set_err(err, err_size, "the disc image is empty"); return 0; }
-    d->sectors = (uint32_t)((unsigned long)size / d->sector_bytes);
+    d->sectors = (uint32_t)((unsigned long long)size / d->sector_bytes);
     uint8_t pvd[ACR_SECTOR_USER];
     if (!acr_disc_read_user(d, 16, pvd, NULL) || pvd[0] != 1 || memcmp(pvd + 1, "CD001", 5) != 0) {
         acr_disc_close(d);
@@ -89,7 +103,7 @@ void acr_disc_close(acr_disc *d) {
 
 int acr_disc_read_raw(acr_disc *d, uint32_t lba, uint8_t *out) {
     if (d->sector_bytes != ACR_SECTOR_RAW || lba >= d->sectors) return 0;
-    if (fseek(d->file, (long)lba * (long)ACR_SECTOR_RAW, SEEK_SET) != 0) return 0;
+    if (DISC_SEEK(d->file, (long long)lba * ACR_SECTOR_RAW) != 0) return 0;
     return fread(out, 1, ACR_SECTOR_RAW, d->file) == ACR_SECTOR_RAW;
 }
 
@@ -97,7 +111,7 @@ int acr_disc_read_user(acr_disc *d, uint32_t lba, uint8_t *out, int *form2) {
     if (form2) *form2 = 0;
     if (lba >= d->sectors) return 0;
     if (d->sector_bytes == ACR_SECTOR_USER) {
-        if (fseek(d->file, (long)lba * (long)ACR_SECTOR_USER, SEEK_SET) != 0) return 0;
+        if (DISC_SEEK(d->file, (long long)lba * ACR_SECTOR_USER) != 0) return 0;
         return fread(out, 1, ACR_SECTOR_USER, d->file) == ACR_SECTOR_USER;
     }
     uint8_t raw[ACR_SECTOR_RAW];

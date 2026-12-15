@@ -91,6 +91,8 @@ int missions_fight_over(int result, int32_t ap_left, int32_t ap_max, int32_t amm
 void missions_set_kills(int kills);
 /* The mission being flown is dropped in from the sky (`intro = "drop"`). */
 int missions_drop_intro(void);
+/* The mission being flown opens with the battle intro (`intro = "battle"`, mission_intro.h). */
+int missions_battle_intro(void);
 /* The mission file's own start (`start_at`): 1 and the spot, or 0. */
 int missions_start_at(int32_t at[4]);
 /* A versus mission's second side start (`side_b_at`): 1 and the spot, or 0. */

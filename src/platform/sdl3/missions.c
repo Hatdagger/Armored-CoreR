@@ -760,6 +760,7 @@ static void war_poll(void) {
     g_war_req = NULL;
 }
 int missions_drop_intro(void) { return M.fly.drop_intro; }
+int missions_battle_intro(void) { return M.fly.custom && M.fly.battle_intro; }
 int missions_start_at(int32_t at[4]) {
     if (!M.fly.start_on) return 0;
     for (int i = 0; i < 4; ++i) at[i] = M.fly.start_at[i];

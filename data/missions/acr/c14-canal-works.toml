@@ -10,7 +10,6 @@ name      = "Canal Works"
 requester = "Murakumo Millennium"
 map       = 106
 reward    = 28000
-time      = "8:00"
 layout    = "none"
 # Owner's play-test, 2026-12-10: "Map limit is much further out than maps
 # own geometry. should add fog on this stage. enemies frozen in air and don't
@@ -20,14 +19,14 @@ layout    = "none"
 fence     = 16000
 fog       = [5000, 20000]
 add_from  = 9
-add = [6, -5197, -597, 7341, 1867]
-add = [6, 9788, -579, 9070, 2370]
-add = [6, 4653, -572, 11511, 2199]
-add = [6, 9718, -574, -5945, 2839]
-add = [6, -9718, -592, 7125, 1716]
+add = [6, 1083, -707, 4725, 1867]
+add = [6, 3804, -623, 5039, 2370]
+add = [6, 2871, -625, 5482, 2199]
+add = [6, 9322, -375, -7347, 2839]
+add = [6, 261, -917, 4685, 1716]
 add = [5, 12841, -3040, -12890, 3227]
-add = [5, 15500, -2579, -15500, 3301]
-add = [5, 10000, -2629, -17000, 3473]
+add = [5, 10755, -2375, -9715, 3301]
+add = [5, 9392, -2375, -10087, 3473]
 
 enemy_damage = 50
 enemy_impact = 50
@@ -35,6 +34,6 @@ win       = "destroy all"
 
 pages = [
   "Chrome is running a factory in\nthe block grid by the canal. We\nwant it shut down for good.",
-  "Destroy @1all the units@0 guarding\nthe factory: five MTs between\nthe blocks and three flyers over\nthe canal corner. Finish within\n@1eight minutes@0.",
-  "Theater of operations: \n  Factory blocks\nEnemy forces:\n  MT x5\n  Flyer x3\nObjective: Destroy all\nTime limit: 8:00",
+  "Destroy @1all the units@0 guarding\nthe factory: five MTs between\nthe blocks and three flyers over\nthe canal corner.",
+  "Theater of operations: \n  Factory blocks\nEnemy forces:\n  MT x5\n  Flyer x3\nObjective: Destroy all",
 ]

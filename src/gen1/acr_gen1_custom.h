@@ -127,6 +127,7 @@ typedef struct acr_gen1_custom {
     int32_t  key[ACR_GEN1_CUSTOM_KEYS][3];   /* game axes, as start_at */
     int16_t  lock[ACR_GEN1_CUSTOM_LOCKS];    /* door game areas locked at the start */
     uint8_t  drop_intro;
+    uint8_t  battle_intro;                   /* `intro = "battle"`: the two forces, then you boost in behind your line (mission_intro.h) */
     /* `start_at = [x, y, z, facing]`: your start (as ACR_PLAYER_AT takes it:
      * game x, y down, z), in place of the layout's. */
     uint8_t  start_on;

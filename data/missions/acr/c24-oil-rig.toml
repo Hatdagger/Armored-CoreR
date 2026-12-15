@@ -9,7 +9,6 @@ name      = "Oil Rig"
 requester = "Chrome"
 map       = 137
 reward    = 30000
-time      = "8:00"
 layout    = "none"
 # Owner's play-test, 2026-12-10: "4 enemies that don't move from their spawn
 # and another floating sky chunk". Map 9's record 5 is its flyer and 6 its
@@ -33,6 +32,6 @@ win       = "destroy all"
 
 pages = [
   "Murakumo has taken our oil rig.\nTheir MTs are on every deck and\nflyers circle it.",
-  "Destroy @1all the units@0: five MTs\non the rig's decks and four\nflyers around it. Finish within\n@1eight minutes@0.",
-  "Theater of operations: \n  Oil rig\nEnemy forces:\n  MT x5\n  Flyer x4\nObjective: Destroy all\nTime limit: 8:00",
+  "Destroy @1all the units@0: five MTs\non the rig's decks and four\nflyers around it.",
+  "Theater of operations: \n  Oil rig\nEnemy forces:\n  MT x5\n  Flyer x4\nObjective: Destroy all",
 ]

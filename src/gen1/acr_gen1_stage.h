@@ -143,6 +143,12 @@ int acr_gen1_stage_floor(const acr_gen1_stage *s, int32_t x, int32_t z, int32_t 
  * (surface y <= y_bottom). 1 and *ceiling_y when found. */
 int acr_gen1_stage_ceiling(const acr_gen1_stage *s, int32_t x, int32_t z, int32_t y_bottom, int32_t *ceiling_y);
 
+/* The nearest flat polygon over (x, z) above height y (surface y < y; y
+ * down): 1, its surface y and whether it faces up (a floor or a roof's top:
+ * the import's corners turn so that floors' normals point up, n[1] < 0) or
+ * down (a ceiling). For the mission spawn check (acr_gen1_battle.c). */
+int acr_gen1_stage_above(const acr_gen1_stage *s, int32_t x, int32_t z, int32_t y, int32_t *above_y, int *faces_up);
+
 /* Pushes an upright cylinder (feet at feet_y, `height` tall, `radius`) out
  * of the walls, sideways only. The part below feet_y - step is free to
  * overlap (it steps up instead). Stand-in for the game's wall response:
