@@ -2,7 +2,7 @@
 # Owner, 2026-12-08: missions on maps 04-07, 13, 50, 51, 54, 62, 65. Project
 # Phantasma map 51 (Search and Destroy's pale desert with ruins and a walled
 # yard). Master of Arena's Eliminate Intruders units (map 16) stand where PP's
-# mission has its own (placement 4: an heavy MT; 5, 6, 8: MTs), with
+# mission has its own (placement 4: a heavy MT; 5, 6, 8: MTs), with
 # four more MTs of our own between the ruins.
 
 id        = "C9"
@@ -14,13 +14,13 @@ layout    = "none"
 fence     = 25500
 add_from  = 16
 add = [5, -5699, 0, -6725, 336]
-add = [4, 2399, 0, -6661, 3660]
+unit = ["51:2", 2399, 0, -6661, 3660, 3000]
 add = [4, -5156, 0, -7170, 50]
-add = [4, 1158, 0, -7393, 3841]
+unit = ["51:2", 1158, 0, -7393, 3841, 3000]
 add = [4, -6165, 0, -5083, 346]
-add = [4, 721, 0, -5033, 3696]
+unit = ["50:3", 721, 0, -5033, 3696]
 add = [4, -7758, 0, -8109, 328]
-add = [4, 2312, 0, -8069, 3748]
+unit = ["50:3", 2312, 0, -8069, 3748]
 
 enemy_damage = 50
 enemy_impact = 50
@@ -28,6 +28,6 @@ win       = "destroy all"
 
 pages = [
   "Murakumo units patrol the ruins on\nthe pale desert. Our survey team\ncan't get in while they're there.",
-  "Destroy @1all the units@0 in the ruins:\nsix MTs and one heavy MT,\nspread south of your drop.",
-  "Theater of operations: \n  Desert ruins\nEnemy forces:\n  MT x6\n  Heavy MT x1\nObjective: Destroy all",
+  "Destroy @1all the units@0 in the ruins:\nthree MTs, two tanks, two spider\nMTs and a heavy MT.",
+  "Theater of operations: \n  Desert ruins\nEnemy forces:\n  MT x3, Tank x2\n  Spider MT x2, Heavy MT x1\nObjective: Destroy all",
 ]

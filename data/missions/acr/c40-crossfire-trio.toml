@@ -1,0 +1,30 @@
+# C40 Crossfire Trio: Armored-CoreR's own mission (docs/missions/CUSTOM.md).
+# Owner, 2026-12-15: "let's add more AC squads of 3 and AC pairs for players
+# to encounter". A squad of three on AC1's rail yard (map 108, C15's): a
+# leader at mid range, a sniper hanging back and a third covering it.
+
+id        = "C40"
+name      = "Crossfire Trio"
+requester = "Murakumo Millennium"
+against   = "Chrome"
+map       = 108
+reward    = 46000
+layout    = "none"
+fence     = 25500
+
+# core XCA-00, head HD-G780, arms AN-201, legs LN-3001, no blade, back left
+# RZ-A1 radar, FCS COMDEX-G0, generator GRD-RX6, booster B-T2
+squad_card  = [0, 10, 1, 2, 0, 255, 44, 255, 1, 3, 0, 0, 3]
+squad_paint = [34, 34, 30, 52, 44, 8, 12, 12, 12, 24, 24, 24]
+ac_unit = ["Lantern", "MARROW", 4, 2, 3000, 0, -500, 3072, "BALANCED", 1]      # WG-AR1000 rifle, WM-S60/4 missiles
+ac_unit = ["Long Wire", "PIKE", 2, 4, 6000, 0, 2500, 3072, "SNIPER", 1]        # WG-MGA1 machine gun, WM-MVG404 vertical missiles
+ac_unit = ["Signal Hill", "ODELL", 3, 1, 4000, 0, -2000, 3072, "COVER", 1]     # WG-MG500 machine gun, WM-S40/2 missiles
+squad_ap     = 50
+squad_damage = 50
+win       = "destroy all"
+
+pages = [
+  "A Chrome squad has taken the rail\nyard and is stopping our trains.\nThree ACs: they keep each other\ncovered.",
+  "Destroy @1all three ACs@0. The one\nhanging back has vertical missiles:\nclose on it, or keep moving.",
+  "Theater of operations: \n  Rail yard\nEnemy forces:\n  AC x3\nObjective: Destroy all ACs",
+]

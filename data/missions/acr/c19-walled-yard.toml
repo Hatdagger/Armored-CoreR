@@ -20,7 +20,7 @@ fence     = 25500
 #   58-60   wave 2, the last: three heavy MTs
 #   61, 62  our burst turrets (map 5 record 10, add2) either side of the gate
 # Waves come in once the field is clear. "Full" ACs as allies need the AC
-# units of PR 379; an heavy MT stands in for now.
+# units of PR 379; a heavy MT stands in for now.
 add_from  = 16
 add = [5, 0, 0, -6200, 0, 12000]
 add = [4, 4000, 0, 5500, 2048]

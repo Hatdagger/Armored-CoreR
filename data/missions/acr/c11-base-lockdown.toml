@@ -17,13 +17,13 @@ layout    = "none"
 fence     = 25500
 add_from  = 0
 add = [6, 4058, 0, 7429, 3036]
-add = [6, 3277, 0, 8939, 2242]
+unit = ["62:2", 3277, 0, 8939, 2242, 6000]
 add = [6, 3750, -5, 9530, 2614]
-add = [6, 3145, 0, 10251, 2118]
+unit = ["62:2", 3145, 0, 10251, 2118, 6000]
 add = [6, -12646, 0, 7974, 1269]
-add = [6, 4808, 0, 7456, 3106]
+unit = ["62:3", 4808, 0, 7456, 3106]
 add = [6, 3577, 0, 7940, 2614]
-add = [6, 4589, -276, 9220, 2574]
+unit = ["62:3", 4589, -276, 9220, 2574]
 
 enemy_damage = 50
 enemy_impact = 50
@@ -31,6 +31,6 @@ win       = "destroy all"
 
 pages = [
   "Murakumo has locked down the base on\nthe grassland with security MTs.\nWe want it open again.",
-  "Destroy @1all eight MTs@0 around the\nbase and the pad. They are light\nbut many, and they come at you\nquickly.",
-  "Theater of operations: \n  Grassland base\nEnemy forces:\n  Security MT x8\nObjective: Destroy all",
+  "Destroy @1all eight units@0 round the\nbase: light MTs, two siege MTs\nwith missiles and two moth\nsnipers in the air.",
+  "Theater of operations: \n  Grassland base\nEnemy forces:\n  Security MT x4\n  Siege MT x2, Moth sniper x2\nObjective: Destroy all",
 ]

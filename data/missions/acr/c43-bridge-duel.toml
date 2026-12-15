@@ -1,0 +1,29 @@
+# C43 Bridge Duel: Armored-CoreR's own mission (docs/missions/CUSTOM.md).
+# Owner, 2026-12-15: "let's add more AC squads of 3 and AC pairs for players
+# to encounter". An AC pair holding AC1's long causeway (map 134, C22's):
+# nowhere to go but along the bridge.
+
+id        = "C43"
+name      = "Bridge Duel"
+requester = "Murakumo Millennium"
+against   = "Chrome"
+map       = 134
+reward    = 42000
+layout    = "none"
+fence     = 25500
+
+# core XXA-S0, head HD-D-9066, arms AN-3001, legs LN-S3, blade LS-200G, no
+# back left, FCS COMDEX-C7, generator GRD-RX7, booster B-VR-33
+squad_card  = [3, 4, 4, 9, 0, 1, 255, 255, 0, 4, 0, 0, 5]
+squad_paint = [26, 12, 40, 50, 48, 54, 8, 8, 10, 30, 20, 40]
+ac_unit = ["Night Heron", "SABLE", 24, 2, 0, -1625, -2000, 2048, "BALANCED", 1]   # WG-RF/E energy rifle, WM-S60/4
+ac_unit = ["Low Tide", "EBB", 3, 4, 0, -1625, 1000, 2048, "SNIPER", 1]            # WG-MG500, WM-MVG404
+squad_ap     = 55
+squad_damage = 50
+win       = "destroy all"
+
+pages = [
+  "Chrome put two ACs on the causeway\nto cut our supply line. One\nholds the middle of the bridge,\nthe other covers it from further\nalong.",
+  "Destroy @1both ACs@0. There is no\ncover on the bridge: keep moving\nand don't fall in.",
+  "Theater of operations: \n  Causeway\nEnemy forces:\n  AC x2\nObjective: Destroy both ACs",
+]

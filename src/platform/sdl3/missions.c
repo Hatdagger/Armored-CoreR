@@ -9,6 +9,7 @@
 #include "../../gen1/acr_gen1_mission.h"
 #include "../../gen1/acr_gen1_custom.h"
 #include "../../gen1/acr_gen1_stage.h"
+#include "../../gen1/acr_gen1_battle.h"
 #include "../../gen1/acr_gen1_faction.h"
 #include "pref_path.h"
 #include "acr_kitbash.h"
@@ -761,6 +762,7 @@ static void war_poll(void) {
 }
 int missions_drop_intro(void) { return M.fly.drop_intro; }
 int missions_battle_intro(void) { return M.fly.custom && M.fly.battle_intro; }
+int missions_intro_style(void) { return M.fly.custom ? M.fly.battle_intro : 0; }
 int missions_start_at(int32_t at[4]) {
     if (!M.fly.start_on) return 0;
     for (int i = 0; i < 4; ++i) at[i] = M.fly.start_at[i];
@@ -788,6 +790,75 @@ static const acr_gen1_custom *own_file(void) {
 /* Our mission files' `needs` (2026-12-13): a raid stays SIGNAL LOST until
  * the Uplink Hack that locates it is cleared on this save. */
 static int locked(const acr_gen1_mission_info *m) { return acr_gen1_mission_locked(&g_record, m, NULL); }
+
+int missions_acu_names(int placement, const char **ac, const char **pilot, int *tactic) {
+    const acr_gen1_custom *c = own_file();
+    const int k = placement - 50;
+    if (!c || k < 0 || k >= c->adds || c->add[k].src != ACR_GEN1_CUSTOM_ADD_ACU || c->add[k].umap >= c->acus) return 0;
+    const int a = c->add[k].umap;
+    if (ac) *ac = c->acu[a].ac;
+    if (pilot) *pilot = c->acu[a].pilot;
+    if (tactic) *tactic = c->acu[a].tactic;
+    return 1;
+}
+
+/* Enemy AC pilots' lines (owner, 2026-12-14: "enemy AC's in missions should
+ * get their own intros and voice lines"), by their tactic and the moment.
+ * Made up; shown in the radio box as "PILOT: line". */
+const char *missions_pilot_line(int tactic, int event, unsigned seed) {
+    static const char *const k_lines[ACR_GEN1_ACU_TACTICS][MISSIONS_PILOT_EVENTS][3] = {
+        {   /* BALANCED */
+            { "Target confirmed. Engaging.", "Nothing personal, Raven. Just the job.", "Stay sharp. This one's good." },
+            { "Armor's holding. Keep pressing.", "You hit harder than the file said.", "Taking damage. Adjusting." },
+            { "We lost one! Tighten up!", "Damn it... Cover the gap!", "They're down. Don't let it be for nothing." },
+            { "You're slowing down, Raven.", "Almost done here.", "Your AC won't take much more." },
+            { "System failure... pulling out...", "Can't... hold it...", "Mission... failed..." },
+        },
+        {   /* RUSH */
+            { "Fresh meat! I'm going in!", "Try to keep up with me!", "Close range, Raven. My favourite." },
+            { "That stings! Do it again!", "Ha! Is that all?", "Barely a scratch!" },
+            { "They got one of ours! You're mine!", "Now I'm angry!", "Pay for that, Raven!" },
+            { "Down you go!", "Smell that? Burning armor!", "Run while you can!" },
+            { "No... not like this!", "I went in too deep...", "Argh! Ejecting!" },
+        },
+        {   /* SNIPER */
+            { "In position. I have your heat.", "One shot, one Raven.", "Don't bother hiding." },
+            { "They found me. Relocating.", "Hit. Changing angle.", "Lucky shot." },
+            { "Lost a teammate. Recalculating.", "No more cover for you.", "That was a mistake, Raven." },
+            { "Your armor's showing.", "Steady... steady...", "Lining up the last one." },
+            { "Should've moved sooner...", "Scope's gone... I'm blind...", "Out of the fight." },
+        },
+        {   /* FLANK */
+            { "Swinging wide. Keep it busy.", "Look left, Raven. Wrong way.", "Going round the side." },
+            { "Flank's taking fire!", "It spotted me. Breaking off.", "Not bad, Raven." },
+            { "One down! Collapse on it!", "We're thinner now. Hit it from both sides!", "Don't give it room!" },
+            { "Got you boxed in.", "Nowhere left to run.", "Closing the circle." },
+            { "Cut off... I'm done...", "Too wide... too slow...", "Damn... flank's broken..." },
+        },
+        {   /* COVER */
+            { "Covering fire. Move!", "I've got your back. Go!", "Suppressing." },
+            { "Taking hits, still covering!", "Hold on, rearming!", "I can take it." },
+            { "Lost my lead! Falling back!", "Who do I cover now?!", "Stay with me!" },
+            { "It's weakening! Push!", "Now! Finish it!", "Keep the pressure on!" },
+            { "Sorry... couldn't hold...", "Cover's gone...", "Pulling out..." },
+        },
+        {   /* RESERVE */
+            { "Holding back. Missiles ready.", "Let the others soften it up.", "Watching from here." },
+            { "It's coming for the back line!", "Reserve under fire!", "Hit! Moving!" },
+            { "Front line's thinning. Moving up.", "Our turn. Advance!", "Reserve, engage!" },
+            { "Missiles away. Goodbye, Raven.", "That should do it.", "Finish it off." },
+            { "Should've stayed back...", "Reserve... down...", "Can't... retreat..." },
+        },
+    };
+    if (tactic < 0 || tactic >= ACR_GEN1_ACU_TACTICS) tactic = 0;
+    if (event < 0 || event >= MISSIONS_PILOT_EVENTS) return NULL;
+    return k_lines[tactic][event][seed % 3];
+}
+
+const char *missions_fly_requester(void) {
+    const acr_gen1_custom *c = own_file();
+    return c ? c->requester : "";
+}
 
 const char *missions_own_line(int k) {
     const acr_gen1_custom *c = own_file();

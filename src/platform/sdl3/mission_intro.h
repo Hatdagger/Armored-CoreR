@@ -100,4 +100,57 @@ typedef struct battle_intro_counts {
 /* The overlay (hud_w x 480 HUD grid, 4:3 CRT at 480 lines: nothing under 12). */
 void battle_intro_draw(float hud_w, float t_ms, const char *mission, const battle_intro_counts *n);
 
+/* ---- More camera intros (2026-12-14; owner: "missions need intros and
+ * transitions too. it's just so boring and repetitive to get same thing
+ * every time"). A mission file picks one with `intro = "..."`, or gets one
+ * picked from what it has (acr_gen1_custom_intro). Each has its own shots
+ * and its own way in from black; they share the battle intro's state in
+ * main.c (g_bintro): you are held out of sight until your part, the units'
+ * AI runs through it, the controls come at its end, A skips.
+ *   recon  (ACR_GEN1_INTRO_RECON, 8,600 ms): static breaking up into a
+ *          RECON FEED from high over the enemy (a slow turn, scan lines,
+ *          TARGETS plate), then your AC standing on its start, the camera
+ *          swinging round from its front to behind it.
+ *   insert (ACR_GEN1_INTRO_INSERT, 7,800 ms): shutters opening on a wide
+ *          shot from high behind your start over the field (mission and
+ *          client), then low beside your AC ground boosting in (OBJECTIVE
+ *          plate). The run is as long as the way behind your start is clear
+ *          (up to 9,000).
+ *   rival  (ACR_GEN1_INTRO_RIVAL, 9,400 ms): a red wipe; high over the gap;
+ *          low in front of the lead enemy AC with its AC / PILOT plate and
+ *          a line from its pilot; then your run in from behind your start.
+ * Every style's overlay is sized for a 4:3 CRT at 480 lines. */
+#define RECON_INTRO_MS     8600
+#define RECON_INTRO_FEED_MS 5000.0f    /* the feed ends: you, on your start */
+#define INSERT_INTRO_MS    7800
+#define INSERT_INTRO_WIDE_MS 3400.0f
+#define INSERT_INTRO_RUN_MAX 9000
+#define RIVAL_INTRO_MS     9400
+#define RIVAL_INTRO_HIGH_MS 3000.0f
+#define RIVAL_INTRO_FACE_MS 6400.0f
+#define INTRO_BOOST_SPEED  1.6f        /* world units a ms a ground boost covers (about) */
+
+/* Its length (ms) for a style (ACR_GEN1_INTRO_*). */
+int mission_intro_style_ms(int style);
+
+typedef struct intro_style_scene {
+    battle_intro_scene b;        /* the forces, your AC, the fight camera */
+    float start[3];              /* your start (where you take over) */
+    float run_from[3];           /* where your run begins */
+    float run_at;                /* ms: your AC is on its run (or on its start) from here */
+    int have_rival;
+    float rival[3], rival_now[3];   /* the lead enemy AC at the count, and now */
+    float recon_turn;            /* recon: the feed's camera turned this far round the enemy (radians; main.c picks a clear view) */
+} intro_style_scene;
+
+void intro_style_camera(int style, const intro_style_scene *s, float t_ms, float eye[3], float look[3]);
+
+/* The words for a style's overlay. */
+typedef struct intro_style_words {
+    const char *mission, *client;
+    const char *rival_ac, *rival_pilot, *rival_line;   /* rival: the lead enemy AC */
+} intro_style_words;
+
+void intro_style_draw(int style, float hud_w, float t_ms, const intro_style_words *w, const battle_intro_counts *n);
+
 #endif

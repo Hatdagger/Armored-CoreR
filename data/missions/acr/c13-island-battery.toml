@@ -14,14 +14,14 @@ layout    = "none"
 fence     = 25500
 # Owner's play-test, 2026-12-10: "Island battery is missing the skybox from
 # ocean platform. Enemies should spawn in groups instead of randomly
-# scattered." Two groups, each an heavy MT leader with its MTs: the first on
+# scattered." Two groups, each a heavy MT leader with its MTs: the first on
 # the middle island, the second on a corner island, coming in once the
 # first is down. The sky is Ocean Platform's (demo_stage.c k_backdrops).
 add_from  = 16
 add = [4, 1511, -651, 1508, 2140]
-add = [4, -1498, -651, 1513, 1961]
+unit = ["101:3", -1498, -651, 1513, 1961]
 add = [4, -1504, -651, -1510, 1927]
-add = [4, 1507, -651, -1498, 2175]
+unit = ["101:3", 1507, -651, -1498, 2175]
 add = [5, 0, -551, -1800, 2048]
 add = [4, 14127, -551, 14109, 2402]
 add = [4, 13500, -551, 13600, 2402]
@@ -35,6 +35,6 @@ win       = "destroy all"
 
 pages = [
   "Murakumo has dug in on the gun\nislands in the shallows. Their\nbatteries cover our supply route.",
-  "Destroy @1both groups@0: an heavy MT\nleader and four MTs on the middle\nisland, then a second group on a\ncorner island.",
-  "Theater of operations: \n  Gun islands\nEnemy forces:\n  MT x7\n  Heavy MT x2\nObjective: Destroy all",
+  "Destroy @1both groups@0: a heavy MT\nleader and four MTs on the middle\nisland, then a second group on a\ncorner island.",
+  "Theater of operations: \n  Gun islands\nEnemy forces:\n  MT x5, Blue walker x2\n  Heavy MT x2\nObjective: Destroy all",
 ]
