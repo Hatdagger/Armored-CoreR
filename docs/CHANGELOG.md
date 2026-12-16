@@ -2,6 +2,23 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-16: Factions removed (allegiance, the war board, war pay)
+
+**Why.** Owner: "Let's drop the factions thing and parts unlocked progression (not counting the arena unlocks).
+Remove the winning factions thing".
+
+**Now.** Gone: the ALLEGIANCE page (src/platform/sdl3/allegiance.c/.h deleted), the side in the save (an old
+`allegiance` line is skipped and dropped on the next save), the WAR BOARD (X on the MISSIONS folders), war pay
+bonuses, Independents' +25% pay and +50% repair/ammo bills, WAR AID, "your side first" in the list, the side in
+mission results and in STANDINGS, the relay's `GET /v1/war`. `acr_gen1_faction.{h,c}` keeps only client names and
+colours. Kept: clients' colour tags, the LEFT / RIGHT client filter, per-client mission progression, the STANDINGS
+page (attempts, clear rate, fastest clears). The relay ignores `side`/`client`/`against` from older games and
+answers `best <time> - <pilot>` so they still read it. Parts-unlock progression: none was built (only planned as
+faction parts); arena prize unlocks are untouched. docs/FACTIONS.md is marked removed.
+
+**Way back.** Revert this PR (merge commit WAYBACK). Saves written in between have no `allegiance` line, so
+players pick a side again. Relay results stored in between have no side (NULL), which the old war board skips.
+
 ## 2026-12-15: Co-op Arena for 2-4 players in a big match
 
 **Why.** Owner, 2026-12-15: "increase coop to 4 players and just multiply enemies to 4 for arena", "not just Rogue

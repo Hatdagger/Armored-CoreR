@@ -137,7 +137,7 @@ int missions_take_save(void);
 
 /* The record of missions played, as the save file keeps it. */
 acr_gen1_mission_record *missions_record(void);
-/* The record was changed from outside (the allegiance pick): main.c saves it (missions_take_save). */
+/* The record was changed from outside: main.c saves it (missions_take_save). */
 void missions_record_changed(void);
 /* How long the mission being booked took, in ms (0 unknown): before missions_fight_over, for its online result. */
 void missions_set_time(int ms);
