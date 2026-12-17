@@ -120,6 +120,7 @@ int acr_gen1_community_read(acr_gen1_community *out, const char *text, const acr
         e->nstage = 0;
         memset(e->stage, 0, sizeof e->stage);
         memset(&e->profile, 0, sizeof e->profile);
+        e->emblem_pic = 0;
         {   /* the entry's fingerprint: its whole text */
             uint32_t h = 2166136261u;
             for (const char *q = arena_part ? arena_part : build; q < stop; ++q)
@@ -139,6 +140,7 @@ int acr_gen1_community_read(acr_gen1_community *out, const char *text, const acr
                     e->fights = ae.fights;
                     e->nstage = ae.nstage;
                     memcpy(e->stage, ae.stage, sizeof e->stage);
+                    e->emblem_pic = ae.emblem_pic;
                     /* its written profile: only picks this game's own list
                      * would make for that pilot (else the plain line) */
                     if (ae.phrase_format == ACR_GEN1_PROFILE_FORMAT && acr_gen1_profile_check(&ae.pilot, ae.phrase, ae.phrases)) {
@@ -160,7 +162,7 @@ int acr_gen1_community_read(acr_gen1_community *out, const char *text, const acr
         if (n < sizeof line && l[0] == '#') {
             memcpy(line, l, n);
             line[n] = 0;
-            char raw[24], code[ACR_GEN1_COMMUNITY_CODE];
+            char raw[24], raw2[24], code[ACR_GEN1_COMMUNITY_CODE];
             int rank, w, lo, d;
             if (sscanf(line, "#ranked %31s", out->ranked_at) == 1) { /* the time */ }
             else if (sscanf(line, "#rank %23s %d %d %d %d", raw, &rank, &w, &lo, &d) == 5 &&
@@ -174,11 +176,33 @@ int acr_gen1_community_read(acr_gen1_community *out, const char *text, const acr
                         if (!e->rank) ++out->ranked;
                         e->rank = (uint16_t)rank; e->wins = (uint16_t)w; e->losses = (uint16_t)lo; e->draws = (uint16_t)d;
                     }
+            } else if (out->nbout < ACR_GEN1_COMMUNITY_BOUTS &&
+                       sscanf(line, "#bout %23s %23s %d %d %d", raw, raw2, &w, &lo, &d) == 5 &&
+                       w >= 0 && w <= 9 && lo >= 0 && lo <= 9 && d >= 0 && d <= 9) {
+                char tmp[32], cb[ACR_GEN1_COMMUNITY_CODE];
+                snprintf(tmp, sizeof tmp, "code=%s", raw);
+                const int ok_a = read_code(tmp, tmp + strlen(tmp), code);
+                snprintf(tmp, sizeof tmp, "code=%s", raw2);
+                const int ok_b = read_code(tmp, tmp + strlen(tmp), cb);
+                /* both still in the list (a build taken down leaves its fights out) */
+                if (ok_a && ok_b && strcmp(code, cb) && acr_gen1_community_find(out, code) >= 0 &&
+                    acr_gen1_community_find(out, cb) >= 0) {
+                    acr_gen1_community_bout *bt = &out->bout[out->nbout++];
+                    memcpy(bt->a, code, sizeof bt->a);
+                    memcpy(bt->b, cb, sizeof bt->b);
+                    bt->wins_a = (uint8_t)w; bt->wins_b = (uint8_t)lo; bt->draws = (uint8_t)d;
+                }
             }
         }
         l = eol ? eol + 1 : l + n;
     }
     return out->count;
+}
+
+int acr_gen1_community_find(const acr_gen1_community *s, const char *code) {
+    if (!code || !code[0]) return -1;
+    for (int i = 0; i < s->count; ++i) if (!strcmp(s->e[i].code, code)) return i;
+    return -1;
 }
 
 void acr_gen1_community_foe(const acr_gen1_community *s, int i, acr_gen1_rogue_foe *out) {
@@ -242,6 +266,10 @@ size_t acr_gen1_arena_entry_write(const acr_gen1_arena_entry *e, const char *pla
         w = snprintf(n < size ? buf + n : NULL, n < size ? size - n : 0, "]\n");
         if (w > 0) n += (size_t)w;
     }
+    if (e->emblem_b64 && e->emblem_b64[0]) {   /* the player's own emblem picture (ghost pilots, 2026-12-16) */
+        w = snprintf(n < size ? buf + n : NULL, n < size ? size - n : 0, "emblem_picture = \"%s\"\n", e->emblem_b64);
+        if (w > 0) n += (size_t)w;
+    }
     w = snprintf(n < size ? buf + n : NULL, n < size ? size - n : 0, "[pilot]\n");
     if (w > 0) n += (size_t)w;
     acr_gen1_pilot pl = e->pilot;
@@ -285,6 +313,10 @@ int acr_gen1_arena_entry_read(const char *text, acr_gen1_arena_entry *out) {
             else if (sscanf(line, " phrase_format = %d", &v) == 1) out->phrase_format = (uint8_t)(v < 0 ? 0 : v > 255 ? 255 : v);
             else if (sscanf(line, " rules = %d", &v) == 1) out->rules = v;
             else if (sscanf(line, " fights = %d", &v) == 1) out->fights = (uint16_t)(v < 0 ? 0 : v > 65535 ? 65535 : v);
+            else if (!strncmp(line, "emblem_pic ", 11) || !strncmp(line, "emblem_pic=", 11)) {   /* (not emblem_picture) */
+                unsigned x = 0;
+                if (sscanf(line, " emblem_pic = \"%8x\"", &x) == 1) out->emblem_pic = x;
+            }
             else if (!strncmp(line, "stages", 6)) {   /* ids past the limit, or repeated, are skipped */
                 const char *c = strchr(line, '[');
                 while (c && *c && *c != ']' && out->nstage < ACR_GEN1_ARENA_STAGES) {

@@ -82,6 +82,42 @@ static int g_mouse[CK_COUNT] = {
 };
 /* MOUSE AIM on / off, MOUSE SPEED 1-10, MOUSE Y normal / inverted. */
 static int g_mouse_aim = 1, g_mouse_speed = MOUSE_AIM_SPEED_DEFAULT, g_mouse_invert;
+/* ---- menus (MENUS tab, 2026-12-17, docs/ACCESSIBILITY.md) ----
+ * The six menu actions on the pad and the keyboard. Fixed whatever the
+ * mapping, so no one can lock themselves out: the d-pad, sticks and arrow
+ * keys move, Enter is OK and Esc is BACK. */
+static const char *const k_menu_action[CMN_COUNT] = { "OK", "BACK", "PREVIOUS TAB", "NEXT TAB", "INFO / SPECS", "EXTRA" };
+static const char *const k_menu_file[CMN_COUNT] = { "ok", "back", "prev_tab", "next_tab", "info", "extra" };
+static const garage_action k_menu_ga[CMN_COUNT] = { GA_OK, GA_CANCEL, GA_PREV_TAB, GA_NEXT_TAB, GA_INFO, GA_EXTRA };
+static const int k_menu_pad_default[CMN_COUNT] = {
+    SDL_GAMEPAD_BUTTON_SOUTH, SDL_GAMEPAD_BUTTON_EAST, SDL_GAMEPAD_BUTTON_LEFT_SHOULDER,
+    SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, SDL_GAMEPAD_BUTTON_NORTH, SDL_GAMEPAD_BUTTON_WEST,
+};
+static const int k_menu_key_default[CMN_COUNT] = {
+    SDL_SCANCODE_SPACE, SDL_SCANCODE_BACKSPACE, SDL_SCANCODE_Q, SDL_SCANCODE_E, SDL_SCANCODE_TAB, SDL_SCANCODE_F,
+};
+static int g_menu_pad[CMN_COUNT] = {
+    SDL_GAMEPAD_BUTTON_SOUTH, SDL_GAMEPAD_BUTTON_EAST, SDL_GAMEPAD_BUTTON_LEFT_SHOULDER,
+    SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, SDL_GAMEPAD_BUTTON_NORTH, SDL_GAMEPAD_BUTTON_WEST,
+};
+static int g_menu_key[CMN_COUNT] = {
+    SDL_SCANCODE_SPACE, SDL_SCANCODE_BACKSPACE, SDL_SCANCODE_Q, SDL_SCANCODE_E, SDL_SCANCODE_TAB, SDL_SCANCODE_F,
+};
+
+garage_action controls_menu_pad(int button) {
+    for (int a = 0; a < CMN_COUNT; ++a)
+        if (g_menu_pad[a] == button) return k_menu_ga[a];
+    return GA_NONE;
+}
+
+garage_action controls_menu_key(int scancode) {
+    if (scancode == SDL_SCANCODE_RETURN || scancode == SDL_SCANCODE_KP_ENTER) return GA_OK;
+    if (scancode == SDL_SCANCODE_ESCAPE) return GA_CANCEL;
+    for (int a = 0; a < CMN_COUNT; ++a)
+        if (g_menu_key[a] == scancode) return k_menu_ga[a];
+    return GA_NONE;
+}
+
 /* The wheel only makes presses: it can't be held. */
 static int press_action(int a) { return a == CK_SWITCH || a == CK_BLADE || a == CK_TARGET; }
 
@@ -145,7 +181,24 @@ static const char *mouse_name(int code) {
     }
 }
 
+/* The device player 1 last pressed something on (training prompts). */
+static int g_last_device = -1;
+int controls_last_device(void) {
+    if (g_last_device >= 0) return g_last_device;
+    int n = 0;
+    SDL_JoystickID *ids = SDL_GetGamepads(&n);
+    SDL_free(ids);
+    return n > 0 || !MOUSE_ON ? CONTROLS_DEV_PAD : CONTROLS_DEV_KEYS;
+}
+
 void controls_mouse_event(const SDL_Event *e) {
+    if ((e->type == SDL_EVENT_KEY_DOWN && !e->key.repeat) ||
+        (e->type == SDL_EVENT_MOUSE_BUTTON_DOWN && real_mouse(e->button.which)) ||
+        (e->type == SDL_EVENT_MOUSE_WHEEL && real_mouse(e->wheel.which)))
+        g_last_device = CONTROLS_DEV_KEYS;
+    if (e->type == SDL_EVENT_GAMEPAD_BUTTON_DOWN ||
+        (e->type == SDL_EVENT_GAMEPAD_AXIS_MOTION && (e->gaxis.value > 16000 || e->gaxis.value < -16000)))
+        g_last_device = CONTROLS_DEV_PAD;
     if (e->type == SDL_EVENT_MOUSE_BUTTON_DOWN && real_mouse(e->button.which) && e->button.button < 32)
         g_mouse_down |= 1u << e->button.button;
     if (e->type == SDL_EVENT_MOUSE_BUTTON_UP && e->button.button < 32) g_mouse_down &= ~(1u << e->button.button);
@@ -213,6 +266,23 @@ static const char *input_name(int code) {
     }
 }
 
+const char *controls_pad_label(int slot, int action) {
+    if (action < 0 || action >= CT_COUNT) return "?";
+    return input_name(g_bind[g_dual[slot & 1]][action]);
+}
+
+const char *controls_key_label(int action) {
+    static char buf[2][48];
+    static int turn;
+    if (action < 0 || action >= CK_COUNT) return "?";
+    char *b = buf[turn ^= 1];
+    const char *k = key_name(g_key[action]);
+    const char *m = MOUSE_ON && g_mouse[action] ? mouse_name(g_mouse[action]) : "";
+    if (m[0]) SDL_snprintf(b, sizeof buf[0], "%s / %s", k, m);
+    else SDL_snprintf(b, sizeof buf[0], "%s", k);
+    return b;
+}
+
 /* Start, Back and the d-pad keep their jobs (menus, reset, moving). */
 static int bindable(int code) {
     if (code == CT_LEFT_TRIGGER || code == CT_RIGHT_TRIGGER) return 1;
@@ -220,6 +290,16 @@ static int bindable(int code) {
     return code != SDL_GAMEPAD_BUTTON_START && code != SDL_GAMEPAD_BUTTON_BACK &&
            code != SDL_GAMEPAD_BUTTON_DPAD_UP && code != SDL_GAMEPAD_BUTTON_DPAD_DOWN &&
            code != SDL_GAMEPAD_BUTTON_DPAD_LEFT && code != SDL_GAMEPAD_BUTTON_DPAD_RIGHT;
+}
+
+/* Menus: any key the fight keys may take, and Backspace / Delete too. */
+static int menu_key_bindable(int sc) {
+    return key_bindable(sc) || sc == SDL_SCANCODE_BACKSPACE || sc == SDL_SCANCODE_DELETE;
+}
+
+/* Menus: any button but Start, Back and the d-pad (triggers aren't menu buttons). */
+static int menu_pad_bindable(int code) {
+    return code >= 0 && code < SDL_GAMEPAD_BUTTON_COUNT && bindable(code);
 }
 
 /* ---- file ---- */
@@ -236,6 +316,8 @@ void controls_defaults(void) {
     memcpy(g_bind, k_default, sizeof g_bind);
     memcpy(g_key, k_key_default, sizeof g_key);
     memcpy(g_mouse, k_mouse_default, sizeof g_mouse);
+    memcpy(g_menu_pad, k_menu_pad_default, sizeof g_menu_pad);
+    memcpy(g_menu_key, k_menu_key_default, sizeof g_menu_key);
     g_mouse_aim = 1;
     g_mouse_speed = MOUSE_AIM_SPEED_DEFAULT;
     g_mouse_invert = 0;
@@ -311,13 +393,33 @@ void controls_load(void) {
         g_mouse_speed = sp < MOUSE_AIM_SPEED_MIN || sp > MOUSE_AIM_SPEED_MAX ? MOUSE_AIM_SPEED_DEFAULT : sp;
     }
     g_mouse_invert = file_value(t, "mouse_invert_y", 0) == 1;
+    /* MENUS (2026-12-17): files from before it have none (the standard stays).
+     * A button or key given twice: the whole table stays standard. */
+    {
+        int mp[CMN_COUNT], mk[CMN_COUNT];
+        memcpy(mp, g_menu_pad, sizeof mp);
+        memcpy(mk, g_menu_key, sizeof mk);
+        for (int a = 0; a < CMN_COUNT; ++a) {
+            char fk[48];
+            SDL_snprintf(fk, sizeof fk, "menu_pad_%s", k_menu_file[a]);
+            const int b = file_value(t, fk, -1);
+            if (menu_pad_bindable(b)) mp[a] = b;
+            SDL_snprintf(fk, sizeof fk, "menu_key_%s", k_menu_file[a]);
+            const int k = file_value(t, fk, -1);
+            if (menu_key_bindable(k)) mk[a] = k;
+        }
+        int dup = 0;
+        for (int a = 0; a < CMN_COUNT; ++a)
+            for (int b = 0; b < a; ++b) dup |= mp[a] == mp[b] || mk[a] == mk[b];
+        if (!dup) { memcpy(g_menu_pad, mp, sizeof mp); memcpy(g_menu_key, mk, sizeof mk); }
+    }
     g_dual[0] = file_value(t, "sticks_p1", 0) == 1;
     g_dual[1] = file_value(t, "sticks_p2", 0) == 1;
     SDL_free(t);
 }
 
 int controls_save(void) {
-    char path[1200], text[4096];
+    char path[1200], text[6144];
     file_path(path, sizeof path);
     int n = SDL_snprintf(text, sizeof text,
                          "# Armored-CoreR controller and keyboard mapping (the CONTROLS page writes this).\n"
@@ -338,6 +440,12 @@ int controls_save(void) {
                       g_mouse_aim, g_mouse_speed, g_mouse_invert);
     n += SDL_snprintf(text + n, sizeof text - (size_t)n,
                       "# Sticks per player: 0 classic, 1 Dual Analog.\nsticks_p1 = %d\nsticks_p2 = %d\n", g_dual[0], g_dual[1]);
+    n += SDL_snprintf(text + n, sizeof text - (size_t)n,
+                      "# Menus (pad buttons, keys). Enter is always OK, Esc always BACK.\n");
+    for (int a = 0; a < CMN_COUNT && n < (int)sizeof text - 120; ++a)
+        n += SDL_snprintf(text + n, sizeof text - (size_t)n, "menu_pad_%s = %d   # %s\nmenu_key_%s = %d   # %s\n",
+                          k_menu_file[a], g_menu_pad[a], input_name(g_menu_pad[a]), k_menu_file[a], g_menu_key[a],
+                          key_name(g_menu_key[a]));
     return SDL_SaveFile(path, text, (size_t)n);
 }
 
@@ -405,11 +513,14 @@ SDL_JoystickID controls_event_pad(const SDL_Event *e) {
 /* Rows: the tab's actions, then the controller tabs' two players' stick
  * schemes or the keyboard tab's MOUSE AIM, MOUSE SPEED and MOUSE Y, then
  * INPUT DISPLAY, STANDARD LAYOUT and BACK. */
-/* Tabs: 0 the CLASSIC pad layout, 1 the DUAL ANALOG pad layout, 2 the keyboard and mouse. */
-#define TABS 3
+/* Tabs: 0 the CLASSIC pad layout, 1 the DUAL ANALOG pad layout, 2 the keyboard and mouse,
+ * 3 MENUS (2026-12-17): the menu buttons, pad and key on each row. */
+#define TABS 4
+#define TAB_MENUS 3
 static int kb(const controls_ui *ui) { return ui->tab == 2; }
-static int actions(const controls_ui *ui) { return kb(ui) ? CK_COUNT : CT_COUNT; }
-static int schemes(const controls_ui *ui) { return kb(ui) ? 3 : 2; }
+static int menus(const controls_ui *ui) { return ui->tab == TAB_MENUS; }
+static int actions(const controls_ui *ui) { return menus(ui) ? CMN_COUNT : kb(ui) ? CK_COUNT : CT_COUNT; }
+static int schemes(const controls_ui *ui) { return menus(ui) ? 0 : kb(ui) ? 3 : 2; }
 #define EXTRAS 3   /* INPUT DISPLAY, STANDARD LAYOUT, BACK */
 static int row_count(const controls_ui *ui) { return actions(ui) + schemes(ui) + EXTRAS; }
 
@@ -465,7 +576,10 @@ int controls_input(controls_ui *ui, garage_action a) {
         return 0;
     }
     if (ui->cur == actions(ui) + schemes(ui) + 1) {   /* STANDARD LAYOUT, for this tab only (not the stick schemes) */
-        if (kb(ui)) {   /* keys and mouse buttons; the mouse's settings stay */
+        if (menus(ui)) {
+            memcpy(g_menu_pad, k_menu_pad_default, sizeof g_menu_pad);
+            memcpy(g_menu_key, k_menu_key_default, sizeof g_menu_key);
+        } else if (kb(ui)) {   /* keys and mouse buttons; the mouse's settings stay */
             memcpy(g_key, k_key_default, sizeof g_key);
             memcpy(g_mouse, k_mouse_default, sizeof g_mouse);
         }
@@ -532,6 +646,49 @@ static int capture_key(controls_ui *ui, const SDL_Event *e) {
     return 1;
 }
 
+/* MENUS tab: the next pad button sets the row's button, the next key its
+ * key. One already in use swaps with this row's old one, so every menu
+ * action always has a button and a key. */
+static int capture_menu(controls_ui *ui, const SDL_Event *e) {
+    char line[80];
+    if (e->type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) {
+        const int b = e->gbutton.button;
+        if (b == SDL_GAMEPAD_BUTTON_BACK) { ui->waiting = 0; say(ui, "NOT CHANGED."); return 1; }
+        if (!menu_pad_bindable(b)) { say(ui, "START AND THE D-PAD KEEP THEIR JOBS: PICK ANOTHER."); return 1; }
+        const int old = g_menu_pad[ui->cur];
+        for (int a = 0; a < CMN_COUNT; ++a)
+            if (a != ui->cur && g_menu_pad[a] == b) {
+                g_menu_pad[a] = old;
+                SDL_snprintf(line, sizeof line, "SWAPPED: %s IS NOW %s.", k_menu_action[a], input_name(old));
+                say(ui, line);
+            }
+        g_menu_pad[ui->cur] = b;
+        ui->waiting = 0;
+        controls_save();
+        return 1;
+    }
+    if (e->type == SDL_EVENT_KEY_DOWN && !e->key.repeat) {
+        const int sc = (int)e->key.scancode;
+        if (sc == SDL_SCANCODE_ESCAPE) { ui->waiting = 0; say(ui, "NOT CHANGED."); return 1; }
+        if (!menu_key_bindable(sc)) { say(ui, "THAT KEY KEEPS ITS JOB: PICK ANOTHER."); return 1; }
+        const int old = g_menu_key[ui->cur];
+        for (int a = 0; a < CMN_COUNT; ++a)
+            if (a != ui->cur && g_menu_key[a] == sc) {
+                g_menu_key[a] = old;
+                SDL_snprintf(line, sizeof line, "SWAPPED: %s IS NOW %s.", k_menu_action[a], key_name(old));
+                say(ui, line);
+            }
+        g_menu_key[ui->cur] = sc;
+        ui->waiting = 0;
+        controls_save();
+        return 1;
+    }
+    /* everything else waits (the triggers' and sticks' moves, letting go) */
+    return e->type == SDL_EVENT_KEY_DOWN || e->type == SDL_EVENT_KEY_UP || e->type == SDL_EVENT_GAMEPAD_BUTTON_UP ||
+           e->type == SDL_EVENT_GAMEPAD_AXIS_MOTION || e->type == SDL_EVENT_MOUSE_BUTTON_DOWN ||
+           e->type == SDL_EVENT_MOUSE_BUTTON_UP;
+}
+
 int controls_capture(controls_ui *ui, const SDL_Event *e) {
     if (ui->display) {   /* INPUT DISPLAY: only Esc (or Start held, in the draw) leaves */
         if (e->type == SDL_EVENT_KEY_DOWN && e->key.scancode == SDL_SCANCODE_ESCAPE) ui->display = 0;
@@ -539,6 +696,7 @@ int controls_capture(controls_ui *ui, const SDL_Event *e) {
         return 1;
     }
     if (!ui->waiting) return 0;
+    if (menus(ui)) return capture_menu(ui, e);
     if (kb(ui)) return capture_key(ui, e);
     /* Esc on the keyboard cancels. */
     if (e->type == SDL_EVENT_KEY_DOWN) {
@@ -720,18 +878,29 @@ void controls_draw(controls_ui *ui, float hud_w, int elapsed_ms) {
     const int rows = row_count(ui), acts = actions(ui), sch = schemes(ui);
     const float step = kb(ui) ? 18.0f : 22.0f;   /* 19 keyboard rows still end above the footer (440) */
     ui_back(hud_w);
-    static const char *const k_tabs[TABS] = { "[CLASSIC]  DUAL ANALOG   KEYS+MOUSE ", " CLASSIC  [DUAL ANALOG]  KEYS+MOUSE ",
-                                              " CLASSIC   DUAL ANALOG  [KEYS+MOUSE]" };
+    static const char *const k_tabs[TABS] = { "[CLASSIC] DUAL ANALOG  KEYS+MOUSE  MENUS ",
+                                              " CLASSIC [DUAL ANALOG] KEYS+MOUSE  MENUS ",
+                                              " CLASSIC  DUAL ANALOG [KEYS+MOUSE] MENUS ",
+                                              " CLASSIC  DUAL ANALOG  KEYS+MOUSE [MENUS]" };
     ui_header(hud_w, "SYSTEM", "CONTROLS", k_tabs[ui->tab]);
     ui_panel(lx, 40, w, (kb(ui) ? 56 : 60) + rows * step);
-    acr_hud_text(lx + 16, 52, kb(ui) ? "ARROW KEYS ALSO MOVE AND TURN. DEL: NO MOUSE"
+    acr_hud_text(lx + 16, 52, menus(ui) ? "MENU BUTTONS. ENTER = OK, ESC = BACK (FIXED)"
+                              : kb(ui) ? "ARROW KEYS ALSO MOVE AND TURN. DEL: NO MOUSE"
                               : ui->tab ? "FOR DUAL ANALOG PILOTS. R3: LEVEL SIGHT (FIXED)"
                                         : "FOR CLASSIC PILOTS. D-PAD: MOVE AND TURN (FIXED)", DIM);
     for (int r = 0; r < rows; ++r) {
         const float y = 76 + r * step;
         const int sel = r == ui->cur;
         if (sel) ui_select(lx + 8, y - 4, w - 16, 16);
-        if (r < acts) {
+        if (r < acts && menus(ui)) {   /* MENUS: the action, its pad button, its key */
+            const uint8_t cr = sel ? 0xff : 0xe4, cg = sel ? 0xec : 0xe0, cb = sel ? 0xc8 : 0xd4;
+            acr_hud_text(lx + 16, y, k_menu_action[r], cr, cg, cb);
+            if (sel && ui->waiting) acr_hud_text(lx + 160, y, "PRESS A BUTTON OR A KEY...", BAD);
+            else {
+                acr_hud_text(lx + 160, y, input_name(g_menu_pad[r]), cr, cg, cb);
+                acr_hud_text(lx + 320, y, key_name(g_menu_key[r]), cr, cg, cb);
+            }
+        } else if (r < acts) {
             acr_hud_text(lx + 16, y, kb(ui) ? k_key_action[r] : k_action[r], sel ? 0xff : 0xe4, sel ? 0xec : 0xe0, sel ? 0xc8 : 0xd4);
             char both[48];
             if (kb(ui)) {   /* the key, and the mouse button if it has one */
@@ -759,7 +928,7 @@ void controls_draw(controls_ui *ui, float hud_w, int elapsed_ms) {
             acr_hud_text(lx + 16, y, k_extra[r - acts - sch], sel ? 0xff : 0xe4, sel ? 0xec : 0xe0, sel ? 0xc8 : 0xd4);
         }
     }
-    ui_footer(hud_w, ui->waiting ? (kb(ui) ? "ESC CANCEL   DEL NO MOUSE BUTTON" : "BACK / ESC CANCEL")
+    ui_footer(hud_w, ui->waiting ? (menus(ui) ? "BACK / ESC CANCEL" : kb(ui) ? "ESC CANCEL   DEL NO MOUSE BUTTON" : "BACK / ESC CANCEL")
                                  : "A CHANGE   LEFT/RIGHT TAB   B BACK",
               ui->message_ms > 0 ? ui->message : NULL);
 }

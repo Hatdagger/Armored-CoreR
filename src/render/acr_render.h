@@ -54,6 +54,14 @@ enum { ACR_MESH_PS1_TEXEL = 1, ACR_MESH_SEMI = 2, ACR_MESH_OVERLAY = 4, ACR_MESH
  * flattened onto the floor, see-through by its alpha; it writes depth and
  * tests LESS, so where its faces overlap a pixel is darkened only once. */
 void acr_render_mesh(const acr_vtx *v, int count, uint32_t texture, int flags);
+/* The same, for a mesh that stays as it is from frame to frame (the stage,
+ * 2026-12-17): copied to the graphics chip once (a vertex buffer, found by
+ * the pointer v) instead of every frame. Call acr_render_kept_changed(v)
+ * after changing its vertices and acr_render_kept_drop(v) before freeing
+ * them. Falls back to acr_render_mesh where buffers aren't available. */
+void acr_render_mesh_kept(const acr_vtx *v, int count, uint32_t texture, int flags);
+void acr_render_kept_changed(const void *v);
+void acr_render_kept_drop(const void *v);
 /* The stage's sky: textured faces drawn PS1-style around the eye (moved
  * with it), behind everything else (no depth, no fog). Call right after
  * acr_render_view3d, before the stage. */
@@ -85,6 +93,16 @@ void  acr_hud_line(float x0, float y0, float x1, float y1, uint8_t r, uint8_t g,
 /* A line in the PS1's additive blend (screen + colour), `width` HUD units
  * across (0 = a hairline): the aiming guide's dashes. */
 void  acr_hud_line_add(float x0, float y0, float x1, float y1, uint8_t r, uint8_t g, uint8_t b, float width);
+/* Accessibility (SYSTEM > ACCESSIBILITY, 2026-12-17; docs/ACCESSIBILITY.md):
+ * COLOUR VISION, an ACR_VISION_* palette (acr_vision.h) every HUD colour
+ * goes through from here on (0 standard), and the TEXT style for both text
+ * calls below: 0 STANDARD, 1 BOLD (doubled strokes over a drop shadow),
+ * 2 LARGE (an eighth bigger, the same advance, a little bolder, shadowed). */
+enum { ACR_TEXT_STANDARD, ACR_TEXT_BOLD, ACR_TEXT_LARGE, ACR_TEXT_STYLES };
+void  acr_hud_set_vision(int mode);
+int   acr_hud_vision(void);
+void  acr_hud_set_text_style(int style);
+int   acr_hud_text_style(void);
 void  acr_hud_text(float x, float y, const char *text, uint8_t r, uint8_t g, uint8_t b);
 /* The same font at `size` HUD units a glyph (acr_hud_text is 8), see-through by `a`. */
 void  acr_hud_text_size(float x, float y, const char *text, float size, uint8_t r, uint8_t g, uint8_t b, uint8_t a);

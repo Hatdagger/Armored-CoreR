@@ -13,6 +13,9 @@
  *   "c:N"       AC1's sheet emblem N (0..47, MENU_TIM 8-10 of the AC1 import,
  *               ac1/unpacked; 32-45 the ranked Ravens'), the AC1 workbench's
  *   "p:N"       Project Phantasma's sheet emblem N (pp/unpacked; 0 "RN")
+ *   "z:YYYYMM:A:T" an arena season's emblem (acr_gen1_season.h; drawn, no disc data)
+ *   "g:N"       [Gen2] Armored Core 2's preset emblem N (0..39, F 3800 of the
+ *               AC2 disc, gen2/ac2/emblems/NN.png; 128 x 128, Scale2x once)
  * The disc's 64 x 64 pictures are scaled up 4x with Scale2x twice, which
  * keeps pixel-art edges sharp. Imported pictures are cut to the middle
  * square and resized. */
@@ -25,6 +28,7 @@
 #define EMBLEM_SIZE    256
 #define EMBLEM_SAMPLES 32
 #define EMBLEM_ID_MAX  40
+#define EMBLEM_AC2     40   /* [Gen2] AC2's preset emblems ("g:N") */
 
 void emblem_init(const char *import_dir);
 
@@ -35,6 +39,9 @@ uint32_t emblem_texture(const char *id);
  * for the disc's, 256 x 256 for the player's), 0 when there is none. Used
  * by CHANGE COLOR's FROM EMBLEM. */
 int emblem_pixels(const char *id, uint8_t *rgba);
+/* [Gen2] How many of AC2's preset emblems the import has (0: none, an
+ * import from before 2026-12-17 or no AC2 disc). */
+int emblem_ac2_count(void);
 /* An arena opponent's emblem (as vs_emblem used to give, now 256 x 256). */
 uint32_t emblem_arena(int arena, int disc_rank);
 

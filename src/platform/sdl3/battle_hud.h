@@ -70,6 +70,13 @@ typedef struct battle_hud_state {
      * read the other way (STOP THE HACK: red while it climbs, green when
      * contested). */
     int uplink_attacker;
+    /* A mission's boss AC (2026-12-17, acr_gen1_battle.c "Boss ACs"): its
+     * name, AP (permille of its full AP) and phase (1-3) in a bar under the
+     * compass, notched at the phase changes, and the special move it is
+     * winding up (ACR_GEN1_BOSS_MOVE_*, 0 none) as a flashing warning.
+     * boss_on 0: none. */
+    int boss_on, boss_permille, boss_phase, boss_warn;
+    const char *boss_name;
     /* [Gen2] Phase B step B1: the player flies an Armored Core 2 AC. With
      * gen2.on the Gen 1 AP digits, energy bar and compass give way to an
      * AC2-style set: AP top centre with its bar (and the enemy's AP under

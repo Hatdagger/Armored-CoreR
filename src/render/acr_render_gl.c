@@ -4,7 +4,9 @@
 
 #include <math.h>
 #include <stddef.h>
+#include <stdlib.h>
 #include <string.h>
+#include <stdint.h>
 
 #include "acr_font8x8.inc"
 
@@ -120,6 +122,7 @@ GL_FUNCS(DECLARE)
 
 /* 3D RESOLUTION (acr_render_scale.inc, included further down) */
 static void scale_load(acr_getproc getproc);
+static void kept_load(acr_getproc getproc);
 static void scale_resolve(void);
 static void scale_set_clear(uint8_t r, uint8_t g, uint8_t b);
 
@@ -137,6 +140,7 @@ int acr_render_init(acr_getproc getproc) {
 #undef LOAD
     if (!ok) return 0;
     scale_load(getproc);   /* optional: 3D RESOLUTION (acr_render_scale.inc) */
+    kept_load(getproc);    /* optional: kept meshes in vertex buffers (acr_render_kept.inc) */
     /* font atlas: 16 x 6 glyphs of 8x8, white with alpha */
     static uint8_t px[128 * 48 * 4];
     memset(px, 0, sizeof px);
@@ -231,17 +235,22 @@ static void scale_view3d_state(const float proj[16], const float view[16], const
     }
 }
 
+#include "acr_render_kept.inc"
+
+/* a field of the vertices: in client memory, or (a kept mesh) at its offset in the bound buffer */
+#define VTX_AT(v_, f_) ((const void *)((g_kept_on ? (uintptr_t)0 : (uintptr_t)(v_)) + offsetof(acr_vtx, f_)))
+
 static void draw_raw(GLenum mode, const acr_vtx *v, int count, uint32_t texture) {
     if (count <= 0) return;
     glEnableClientState(GL_VERTEX_ARRAY);
     glEnableClientState(GL_COLOR_ARRAY);
-    glVertexPointer(3, GL_FLOAT, sizeof(acr_vtx), &v->x);
-    glColorPointer(4, GL_UNSIGNED_BYTE, sizeof(acr_vtx), &v->r);
+    glVertexPointer(3, GL_FLOAT, sizeof(acr_vtx), VTX_AT(v, x));
+    glColorPointer(4, GL_UNSIGNED_BYTE, sizeof(acr_vtx), VTX_AT(v, r));
     if (texture) {
         glEnable(GL_TEXTURE_2D);
         glBindTexture(GL_TEXTURE_2D, texture);
         glEnableClientState(GL_TEXTURE_COORD_ARRAY);
-        glTexCoordPointer(2, GL_FLOAT, sizeof(acr_vtx), &v->u);
+        glTexCoordPointer(2, GL_FLOAT, sizeof(acr_vtx), VTX_AT(v, u));
     } else {
         glDisable(GL_TEXTURE_2D);
         glDisableClientState(GL_TEXTURE_COORD_ARRAY);
@@ -391,10 +400,7 @@ float acr_render_hud(int x, int y, int w, int h) {
 
 void acr_hud_fade(float f) { g_hud_fade = f; }
 
-static acr_vtx hv(float x, float y, uint8_t r, uint8_t g, uint8_t b, uint8_t a, float u, float v) {
-    acr_vtx o = { x, y, 0, r, g, b, a, u, v };
-    return o;
-}
+#include "acr_render_access.inc"
 
 void acr_hud_rect(float x, float y, float w, float h, uint8_t r, uint8_t g, uint8_t b, uint8_t a, int filled) {
     if (filled) {
@@ -439,41 +445,13 @@ void acr_hud_line_add(float x0, float y0, float x1, float y1, uint8_t r, uint8_t
 }
 
 void acr_hud_text(float x, float y, const char *text, uint8_t r, uint8_t g, uint8_t b) {
-    static acr_vtx q[6 * 256];
-    int n = 0;
-    for (const unsigned char *c = (const unsigned char *)text; *c && n < 6 * 256; ++c, x += 8) {
-        if (*c <= 32 || *c > 126) continue;
-        const int gi = *c - 33;
-        const float u0 = (gi % 16) * 8 / 128.0f, v0 = (gi / 16) * 8 / 48.0f;
-        const float u1 = u0 + 8 / 128.0f, v1 = v0 + 8 / 48.0f;
-        q[n++] = hv(x, y, r, g, b, 255, u0, v0);
-        q[n++] = hv(x + 8, y, r, g, b, 255, u1, v0);
-        q[n++] = hv(x + 8, y + 8, r, g, b, 255, u1, v1);
-        q[n++] = hv(x, y, r, g, b, 255, u0, v0);
-        q[n++] = hv(x + 8, y + 8, r, g, b, 255, u1, v1);
-        q[n++] = hv(x, y + 8, r, g, b, 255, u0, v1);
-    }
-    draw(GL_TRIANGLES, q, n, g_font);
+    static acr_vtx q[6 * 4 * 256];
+    draw(GL_TRIANGLES, q, text_quads(q, 6 * 4 * 256, x, y, text, 8.0f, r, g, b, 255, 1), g_font);
 }
 
 void acr_hud_text_size(float x, float y, const char *text, float size, uint8_t r, uint8_t g, uint8_t b, uint8_t a) {
-    static acr_vtx q[6 * 256];
-    int n = 0;
-    for (const unsigned char *c = (const unsigned char *)text; *c && n < 6 * 256; ++c, x += size) {
-        if (*c <= 32 || *c > 126) continue;
-        const int gi = *c - 33;
-        /* (scaled up, a hair inside the glyph's cell: the edge texel can
-         * otherwise round into the next glyph and draw its first column) */
-        const float u0 = ((gi % 16) * 8 + 0.02f) / 128.0f, v0 = ((gi / 16) * 8 + 0.02f) / 48.0f;
-        const float u1 = u0 + 7.96f / 128.0f, v1 = v0 + 7.96f / 48.0f;
-        q[n++] = hv(x, y, r, g, b, a, u0, v0);
-        q[n++] = hv(x + size, y, r, g, b, a, u1, v0);
-        q[n++] = hv(x + size, y + size, r, g, b, a, u1, v1);
-        q[n++] = hv(x, y, r, g, b, a, u0, v0);
-        q[n++] = hv(x + size, y + size, r, g, b, a, u1, v1);
-        q[n++] = hv(x, y + size, r, g, b, a, u0, v1);
-    }
-    draw(GL_TRIANGLES, q, n, g_font);
+    static acr_vtx q[6 * 4 * 256];
+    draw(GL_TRIANGLES, q, text_quads(q, 6 * 4 * 256, x, y, text, size, r, g, b, a, 0), g_font);
 }
 
 void acr_hud_sprite(uint32_t texture, int tex_w, int tex_h, float u, float v, float tw, float th,

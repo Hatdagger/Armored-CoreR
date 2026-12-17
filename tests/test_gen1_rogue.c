@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "acr_gen1_rogue.h"
+#include "acr_gen1_rogue_mod.h"
 
 static int failures;
 #define EXPECT(c) do { if (!(c)) { printf("FAIL %s:%d %s\n", __FILE__, __LINE__, #c); ++failures; } } while (0)
@@ -347,6 +348,100 @@ static void test_prep(void) {
     EXPECT(!memcmp(back.shop, r.shop, sizeof r.shop[0] * r.shop_n));
 }
 
+/* Variety (2026-12-16): conditions, elite rivals, run counts, bests. */
+static void test_variety(void) {
+    enum { S = ACR_GEN1_ROGUE_SLOTS };
+    /* Elites at ranks 45, 35, 25, 15, 5; the champion at rank 1. */
+    int elites = 0;
+    for (int rung = 1; rung < S; ++rung) {
+        const int rv = acr_gen1_rogue_rival_at(S, rung), rank = S - rung;
+        if (rank == 1) EXPECT(rv == ACR_GEN1_RIVAL_CHAMPION);
+        else if (rank % 10 == 5) { EXPECT(rv == ACR_GEN1_RIVAL_ELITE); ++elites; }
+        else EXPECT(rv == ACR_GEN1_RIVAL_PLAIN);
+    }
+    EXPECT(elites == 5);
+    EXPECT(acr_gen1_rogue_rival_at(S, 0) == ACR_GEN1_RIVAL_PLAIN && acr_gen1_rogue_rival_at(S, S) == ACR_GEN1_RIVAL_PLAIN);
+    /* Conditions: none early, none on elite rungs, about one in three, every kind seen, one seed one set. */
+    int seen[ACR_GEN1_COND_COUNT] = { 0 }, with = 0, total = 0;
+    for (uint64_t seed = 1; seed < 400; ++seed) {
+        for (int rung = 1; rung < S; ++rung) {
+            const int c = acr_gen1_rogue_cond_at(seed, S, rung);
+            EXPECT(c >= 0 && c < ACR_GEN1_COND_COUNT);
+            EXPECT(c == acr_gen1_rogue_cond_at(seed, S, rung));
+            if (rung < ACR_GEN1_ROGUE_COND_FROM || acr_gen1_rogue_rival_at(S, rung)) { EXPECT(c == 0); continue; }
+            ++total;
+            if (c) { ++with; ++seen[c]; }
+        }
+    }
+    EXPECT(with * 100 / total > 25 && with * 100 / total < 42);
+    for (int c = 1; c < ACR_GEN1_COND_COUNT; ++c) { EXPECT(seen[c] > 0); EXPECT(acr_gen1_rogue_cond_name(c)[0]); }
+    /* What they do. */
+    acr_gen1_ac_def d;
+    memset(&d, 0, sizeof d);
+    d.stats.refill_standing = 100; d.stats.refill_moving = 50;
+    acr_gen1_rogue_cond_def(&d, ACR_GEN1_COND_OVERCHARGE);
+    EXPECT(d.stats.refill_standing == 160 && d.stats.refill_moving == 80 && d.gravity_pct == 0);
+    acr_gen1_rogue_cond_def(&d, ACR_GEN1_COND_LOW_GRAVITY);
+    EXPECT(d.gravity_pct == 45);
+    acr_gen1_weapon w;
+    memset(&w, 0, sizeof w);
+    w.kind = ACR_GEN1_GUN; w.ammo = 41;
+    acr_gen1_rogue_cond_weapon(&w, ACR_GEN1_COND_AMMO);
+    EXPECT(w.ammo == 21);
+    w.ammo = 1;
+    acr_gen1_rogue_cond_weapon(&w, ACR_GEN1_COND_AMMO);
+    EXPECT(w.ammo == 1);
+    w.kind = ACR_GEN1_BLADE; w.ammo = 0;
+    acr_gen1_rogue_cond_weapon(&w, ACR_GEN1_COND_AMMO);
+    EXPECT(w.ammo == 0);
+    EXPECT(acr_gen1_rogue_ap_pct(0, 0, 1) == 100);
+    EXPECT(acr_gen1_rogue_ap_pct(ACR_GEN1_COND_HEAVY_ARMOR, 0, 0) == 160);
+    EXPECT(acr_gen1_rogue_ap_pct(ACR_GEN1_COND_GLASS, ACR_GEN1_RIVAL_ELITE, 0) == 60);
+    EXPECT(acr_gen1_rogue_ap_pct(0, ACR_GEN1_RIVAL_ELITE, 1) == 130);
+    EXPECT(acr_gen1_rogue_ap_pct(0, ACR_GEN1_RIVAL_CHAMPION, 1) == 160);
+    EXPECT(acr_gen1_rogue_rival_plus(ACR_GEN1_RIVAL_ELITE, 0) == 5 && acr_gen1_rogue_rival_plus(ACR_GEN1_RIVAL_ELITE, 9) == 9);
+    EXPECT(acr_gen1_rogue_rival_plus(ACR_GEN1_RIVAL_CHAMPION, 0) == 9 && acr_gen1_rogue_rival_plus(0, 3) == 3);
+    EXPECT(acr_gen1_rogue_rival_skill(ACR_GEN1_RIVAL_CHAMPION, 90) == 100 && acr_gen1_rogue_rival_skill(0, 50) == 50);
+    /* The run file keeps this attempt's counts; a Retry clears them. */
+    const acr_gen1_rogue_world wd = world();
+    acr_gen1_rogue r;
+    EXPECT(acr_gen1_rogue_new(&r, &wd, 77, "P", "A"));
+    r.elites = 3; r.cond_wins = 4;
+    static char text[32768];
+    acr_gen1_rogue_write(&r, text, sizeof text);
+    acr_gen1_rogue back;
+    memset(&back, 0, sizeof back);
+    back.hangar = r.hangar;
+    EXPECT(acr_gen1_rogue_read(&back, text));
+    EXPECT(back.elites == 3 && back.cond_wins == 4);
+    acr_gen1_rogue_lost(&r);
+    EXPECT(acr_gen1_rogue_retry(&r, &wd));
+    EXPECT(r.elites == 0 && r.cond_wins == 0);
+    /* Bests. */
+    acr_gen1_rogue_bests b;
+    memset(&b, 0, sizeof b);
+    acr_gen1_rogue_tally t;
+    memset(&t, 0, sizeof t);
+    t.slots = S; t.wins = 10; t.points = 12; t.upgrades = 1; t.elites = 1;
+    EXPECT(acr_gen1_rogue_bests_add(&b, &t) == 0);            /* the first run sets, breaks nothing */
+    EXPECT(b.best_rank == 40 && b.runs == 1 && b.most_p == 12 && b.total_wins == 10);
+    t.wins = 5; t.points = 6;
+    EXPECT(acr_gen1_rogue_bests_add(&b, &t) == 0);
+    EXPECT(b.best_rank == 40 && b.total_wins == 15 && b.elites == 2);
+    t.wins = S - 1; t.cleared = 1; t.points = 70; t.attempt = 2; t.upgrades = 4;
+    const unsigned broke = acr_gen1_rogue_bests_add(&b, &t);
+    EXPECT(broke == (ACR_GEN1_BEST_RANK | ACR_GEN1_BEST_P | ACR_GEN1_BEST_UPGRADES | ACR_GEN1_BEST_FIRST_CLEAR));
+    EXPECT(b.best_rank == 1 && b.clears == 1 && b.fewest_attempts == 3);
+    t.attempt = 0;
+    EXPECT(acr_gen1_rogue_bests_add(&b, &t) & ACR_GEN1_BEST_FEWEST);
+    char bt[1024];
+    acr_gen1_rogue_bests_write(&b, bt, sizeof bt);
+    acr_gen1_rogue_bests bb;
+    EXPECT(acr_gen1_rogue_bests_read(&bb, bt));
+    EXPECT(!memcmp(&bb, &b, sizeof b));
+    EXPECT(!acr_gen1_rogue_bests_read(&bb, "nothing here"));
+}
+
 int main(void) {
     make_catalog();
     make_roster();
@@ -359,6 +454,7 @@ int main(void) {
     test_bonus();
     test_misc();
     test_prep();
+    test_variety();
     if (failures) { printf("%d failure(s)\n", failures); return 1; }
     printf("rogue arena: all passed\n");
     return 0;
