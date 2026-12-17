@@ -2,6 +2,32 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-17: [Gen2] AC2 back units on their own sides, and AC2's own motion choice and blends
+
+**Why.** Gen 2 project (behind `ACR_GEN2`). Two checks the owner approved 2026-12-17: whether arena Ravens'
+right back unit was drawn on the wrong side, and whether the player AC's AC2 animations (blends, which motion a
+state plays, the idle loop) match the disc. The owner had said the animations felt wrong.
+
+**Now.**
+- Back units: AC2 loads the right unit (record slot 10, "...rn" codes) from back set 1 (B 600 + k + 1) and the left
+  (slot 11, "...ln") from set 2 (B 680 + k + 1), SLUS_200.14 0x1B1D78 / 0x1B1E64, on the core's mount markers 2 (-x)
+  and 0 (+x) (0x13E3D8, 0x13A200). acr-import had them the other way round, so each unit sat inboard toward the
+  spine with the other side's model. Now each hangs outboard of its mount. Applies to every Gen 2 AC (test AC,
+  opponents, arena Ravens, the Gen 2 garage AC; the garage AC is built again once). Needs RE-IMPORT DISC.
+- The drawn model follows AC2's state frame handlers (`gen2_ac.c` `gen2_ac_follow`): the turn pose was mirrored
+  (AC2 plays 33 while turn left is held, 34 otherwise); the air state picks the jump's rise (36), the fall (37), a
+  directional air motion (39-46) or an air turn (69 / 70) as 0x13C0D0 does (`acr_gen2_ac` now keeps this frame's
+  held direction, turn and booster, and the rise flag, unit +0xD00); four-legged, caterpillar and hover ACs glide
+  in their loop motions (180-frame blend) instead of playing two-legged walk starts.
+- Blend lengths from the disc: the per-legs-group table at 0x3C8C48 (debug names walk_core ... airdamage):
+  ground boost 90-300 frames by legs, its slide 74-150, landing 15, hard landing 11, jump rise 40, air 180, walk
+  start 8 then 15, idle loop 30 (was 120). Walk and landing give the core's twist, the pelvis and the centre their
+  own lengths, as AC2 writes them into those nodes. A new walk direction keeps the loop's phase.
+- Overboost motions loop, as AC2 plays them.
+
+**Way back.** Revert this change and re-import. For the back units alone: swap `GEN2_BACK_L_F` back to the
+right-hand entry in `acr_models_ac2.c` `k_test`. For the motions alone: restore `motion_of_state` /
+`blend_of_state` in `gen2_ac.c` from before this change.
 ## 2026-12-17: Audit fixes: damaged files and packets, crash-safe saves, relay player id, build queue
 
 **Why.** Owner, 2026-12-17: "run an audit on our game with the goal to make things better". The game was built with

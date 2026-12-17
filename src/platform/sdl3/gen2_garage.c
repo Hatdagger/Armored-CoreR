@@ -79,7 +79,9 @@ static void ac_key(const acr_gen2_garage_ac *ac, char *out, size_t size) {
     out[0] = 0;
     for (int i = 0; i < ACR_GEN2_SLOTS && n < size; ++i)
         n += (size_t)SDL_snprintf(out + n, size - n, "%u,", (unsigned)ac->slot[i]);
-    if (n < size) SDL_snprintf(out + n, size - n, "%u;%s;%d\n", (unsigned)ac->options, ac->name, ACR_GEN2_REC_WORDS);
+    /* [Gen2] the build's version: 2 = back units on their own sides (2026-12-17), so an AC
+     * built before that is built again */
+    if (n < size) SDL_snprintf(out + n, size - n, "%u;%s;%d;b2\n", (unsigned)ac->options, ac->name, ACR_GEN2_REC_WORDS);
 }
 
 /* [Gen2] The AC's emblem pick beside it (emblem.txt, an emblem.h id; empty
