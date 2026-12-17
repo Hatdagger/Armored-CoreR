@@ -78,6 +78,7 @@
 #include "mail.h"
 #include "allegiance.h"
 #include "results.h"
+#include "raven_news.h"
 #include "ai_pilot.h"
 #include "ac1_workbench.h"
 #include "music.h"
@@ -3816,6 +3817,7 @@ int main(int argc, char **argv) {
     arena_comm_online(aip_player_id);               /* live rankings: a notice when the ranks moved, a fresh list in the background */
     missions_init(dir, &g_hangar, &g_catalog);
     if (missions_mail_check()) hangar_autosave();   /* Master of Arena's mail that is due (a new save: the first) */
+    raven_news_init(g_hangar.pilot_name);            /* RAVEN NEWS: the hub's ticker, the day's digest, rivals (raven_news.h) */
     controls_load();
     controls_ui cui;
     controls_open(&cui);
@@ -6737,6 +6739,7 @@ int main(int argc, char **argv) {
         }
         if (missions_take_save()) hangar_autosave();   /* MoA: a mail read or arrived, the end of the game */
         results_poll();                                  /* mission results waiting for the relay */
+        raven_news_poll();                               /* RAVEN NEWS: the relay's news, then the day's mail */
         arena_comm_idle();                               /* the Community Arena list and rankings in the background */
         if (mode == MODE_MAIL) {
             int pw = 0, ph = 0;

@@ -55,6 +55,11 @@ gen2_ac *gen2_ac_load(const char *import_dir);
  * Loaded again only when its build.toml changed; NULL if there is none. Don't
  * gen2_ac_free it. */
 gen2_ac *gen2_ac_load_dir(const char *folder);
+/* [Gen2] The emblem on its left shoulder (AC2 draws it on a square on every
+ * arms part): an emblem.h id ("g:N" one of AC2's 40, "u:NAME" the player's
+ * own ...), "" for none (the square isn't drawn). An arena Raven wears its
+ * own from the start; gen2_ac_load_dir sets the folder's emblem.txt pick. */
+void gen2_ac_set_emblem(gen2_ac *g, const char *id);
 /* Its build.toml text (acr_gen2_acfile_parse), NULL if the import has none. */
 const char *gen2_ac_build_text(const gen2_ac *g);
 /* [Gen2] Its ai.toml text: an arena Raven's computer pilot for ACR's AI

@@ -183,4 +183,8 @@ int arena_coop_count(void);
 int arena_coop_at(int i, int *arena, int *rank, char *label, size_t size);
 int arena_coop_foe(int arena, int rank, rogue_fight *out, uint16_t *options);
 
+/* RAVEN NEWS (raven_news.h): your rank in arena a (0 none) and the disc
+ * rank of the pilot one place above you (*above, 0 none). */
+int arena_league_place(int a, int *above);
+
 #endif
