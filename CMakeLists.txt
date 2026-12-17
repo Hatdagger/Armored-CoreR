@@ -202,7 +202,8 @@ add_test(NAME gen2_ai COMMAND test_gen2_ai)
 # Gen 2 body in the Gen 1 battle (units, axes, stage).
 add_library(acr_gen2_link STATIC src/gen2/acr_gen2_link.c src/gen2/acr_gen2_body.c src/gen2/acr_gen2_acfile.c
             src/gen2/acr_gen2_fcs.c src/gen2/acr_gen2_garage.c
-            src/gen2/acr_gen2_ai_link.c src/gen2/acr_gen2_vs.c src/gen2/acr_gen2_ext.c)
+            src/gen2/acr_gen2_ai_link.c src/gen2/acr_gen2_vs.c src/gen2/acr_gen2_ext.c src/gen2/acr_gen2_missions.c
+            src/gen2/acr_gen2_mrules.c)
 target_link_libraries(acr_gen2_link PUBLIC acr_gen2 acr_gen1)
 # [Gen2] Online versus runs these floats on both PCs (acr_gen2_vs.h): no
 # fused multiply-adds, so an ARM handheld and an x64 PC get the same bits.
@@ -256,6 +257,10 @@ target_sources(acr_gen2_link PRIVATE src/gen2/acr_gen2_missions.c)
 add_executable(test_gen2_missions tests/test_gen2_missions.c)
 target_link_libraries(test_gen2_missions PRIVATE acr_import_lib acr_gen2_link)
 add_test(NAME gen2_missions COMMAND test_gen2_missions)
+# [Gen2] AC2's first story missions' rules (waves, wakes, radio, win and loss).
+add_executable(test_gen2_mrules tests/test_gen2_mrules.c)
+target_link_libraries(test_gen2_mrules PRIVATE acr_gen2_link)
+add_test(NAME gen2_mrules COMMAND test_gen2_mrules)
 add_executable(test_gen1_fit tests/test_gen1_fit.c)
 target_link_libraries(test_gen1_fit PRIVATE acr_gen1)
 add_test(NAME gen1_fit COMMAND test_gen1_fit)

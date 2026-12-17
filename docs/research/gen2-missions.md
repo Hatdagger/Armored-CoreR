@@ -178,6 +178,24 @@ The game (Gen 2 builds): MISSION > AC2 MISSIONS lists them (`src/platform/sdl3/g
 does (the Gen 2 pilot against GEN 2 TEST's opponent, which stands at `start_2`). Enemies, radio and each mission's
 rules are the next steps.
 
+## The missions' rules in ACR (2026-12-17, part 2)
+
+`src/gen2/acr_gen2_mrules.c` holds the first four missions' rules, each read by hand from the map's script:
+
+| Mission (map) | Enemies joined | Rule |
+|---|---|---|
+| Raven Test (125) | 2-7 (MTs), 8 (leader, asleep) | line 6 at the start; 2-7 down: line 9, the leader wakes 3 s later; 8 down: lines 10, 11, won. 12,000 frames in: line 8 |
+| MT Suppression (118) | 0-9 | lines 0, 1 at frames 300, 750. Each 10 down (the script's counter at L87D0): lines 2 / 3 and the ten come back at L2202's / L2203's places (opEC = put unit n at x, y, z); 30 down wins |
+| Eliminate Informer (137) | 0-5 (MTs), 6 (the employee's car) | lines 0-2 early; 6 down: line 3, won (L1618 .. result 3) |
+| Defend the Bridge (108) | 0-9 | lines 0, 1; all ten down wins (L24F8 counts them, result 3) |
+
+The player down loses. Stand-ins (to replace): the bodies are MoA map 16's MT (record 4) and heavy MT (record 5, for
+AC2 units of 4,000 AP or more), with their Gen 1 brain and shot; MT Suppression's gates between Blocks are stage
+objects the script moves (ops 0x15 / 0x16), not moved in ACR yet; the film parts are skipped. Raven Test's MT and
+leader models are in the map after the stage's own objects (five models, in the order of the placements' types
+0x5A, 0x1F, 0x24, 0x50, 0x51); maps 118, 137, 108 keep theirs in another block (count, then index/offset pairs,
+at the end of the stage objects), not read yet.
+
 ## Not read yet
 
 - The behaviour code of each unit type (MTs' movement and firing): table `0x3CC098`, init `0x15FC10`.

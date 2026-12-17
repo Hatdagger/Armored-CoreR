@@ -101,6 +101,12 @@ int gen2_missions_input(gen2_missions_ui *ui, garage_action a) {
     return GEN2M_STAY;
 }
 
+long gen2_missions_reward(int map) {
+    for (int i = 0; i < g_list.count; ++i)
+        if (g_list.m[i].map == map) return g_list.m[i].reward;
+    return 0;
+}
+
 int gen2_missions_fly_stage(const gen2_missions_ui *ui) {
     if (ui->cur < 0 || ui->cur >= g_list.count) return -1;
     return DEMO_STAGE_AC2_BASE + g_list.m[ui->cur].map;
