@@ -2,6 +2,15 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-17: Warning lights on tall structures (part of VISUALS)
+
+**Why.** Owner, 2026-12-17: "give users more eye candy all around". Second part of the map ambience slice.
+
+**Now.** See docs/GRAPHICS.md "WARNING LIGHTS". With VISUALS on UPGRADED, open-air stages carry slow red blinking
+lamps on their tall tops (up to 14, found from the stage's own faces). Looks only.
+
+**Way back.** Revert the merge commit (`git revert -m 1 <merge>`), set VISUALS to ORIGINAL, or remove the
+`beacons_draw` call in `src/platform/sdl3/main.c`. `ACR_BEACONS=0` turns them off for a run. No file changes.
 ## 2026-12-17: More fight effects (embers, sparks, shock ring, burning wrecks)
 
 **Why.** Owner, 2026-12-17: "give users more eye candy all around. things to look at, make looking at things feel
