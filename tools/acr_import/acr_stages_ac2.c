@@ -1,5 +1,6 @@
 /* [Gen2] Armored Core 2 arena stages (roadmap step 1). Format notes:
  * docs/research/gen2-stages.md; research script tools/gen2/stage.py. */
+#include "../../src/gen2/acr_gen2_stage_names.h"   /* [Gen2] AC2's own stage names */
 #include "acr_stages_ac2.h"
 
 #include <errno.h>
@@ -17,6 +18,7 @@
 
 #include "acr_models_ac2.h"   /* ACR_AC2_SCALE */
 #include "acr_models_moa.h"   /* acr_write_png8 */
+#include "acr_deflate.h"       /* [Gen2] acr_write_png8_packed */
 
 /* AC2 units -> Gen 1 world units (a model unit is a quarter of a world unit). */
 #define WORLD (ACR_AC2_SCALE / 4.0f)
@@ -307,7 +309,7 @@ static int write_tex(const char *path, const tex *t) {
     if (!idx) return 0;
     for (size_t i = 0; i < (size_t)t->w * t->h; ++i)
         idx[i] = t->bpp == 8 ? t->pix[i] : (uint8_t)((i & 1) ? t->pix[i / 2] >> 4 : t->pix[i / 2] & 0x0F);
-    const int ok = acr_write_png8(path, t->w, t->h, idx, rgb, alpha);
+    const int ok = acr_write_png8_packed(path, t->w, t->h, idx, rgb, alpha);
     free(idx);
     return ok;
 }
@@ -825,7 +827,10 @@ int acr_ac2_stage_export(const uint8_t *data, size_t bytes, unsigned file_id, co
              * 170-175 six mission maps (VS MAP 1-6) */
             const unsigned vs = file_id >= ACR_AC2_VS_FIRST && file_id < ACR_AC2_VS_FIRST + ACR_AC2_VS_COUNT
                                     ? file_id - ACR_AC2_VS_FIRST + 1 : 0;
-            if (vs > 6) fprintf(f, "id = %u\nname = \"AC2 VS ARENA %u\"\nkind = \"versus\"\ngeneration = 2\n", file_id, vs - 6);
+            /* AC2's own names (src/gen2/acr_gen2_stage_names.h); the old numbered ones otherwise */
+            const char *own = acr_gen2_stage_name(file_id);
+            if (own) fprintf(f, "id = %u\nname = \"%s\"\nkind = \"%s\"\ngeneration = 2\n", file_id, own, vs ? "versus" : "arena");
+            else if (vs > 6) fprintf(f, "id = %u\nname = \"AC2 VS ARENA %u\"\nkind = \"versus\"\ngeneration = 2\n", file_id, vs - 6);
             else if (vs) fprintf(f, "id = %u\nname = \"AC2 VS MAP %u\"\nkind = \"versus\"\ngeneration = 2\n", file_id, vs);
             else fprintf(f, "id = %u\nname = \"AC2 ARENA %u\"\nkind = \"arena\"\ngeneration = 2\n", file_id, arena);
             fprintf(f, "visual_faces = %u\nsky_faces = %u\ncollision_polygons = %u\nnodes = %u\nobjects = %u\n",

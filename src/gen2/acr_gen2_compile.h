@@ -31,6 +31,20 @@ enum {
 #define ACR_GEN2_OPT_TURN   (1u << 5)   /* SP-CIR-K: turning stat x 1.2 */
 #define ACR_GEN2_OPT_BRAKE  (1u << 14)  /* SP-CBRK: braking stat x 2 */
 
+/* [Gen2] Extension kinds in the compiled stats: the part's w7 low byte + 1
+ * (SLUS_200.14 0x142260, table 0x3C8008: 0 back booster BEX-BB210, 1 dive
+ * booster BEX-BD150, 2 relation missile BEX-BRM-04 / -02, 3 interceptor
+ * EEX-AM45, ZEX-RS/HOUND, BEX-BAMS-287 (anti missile) and ZEX-AL/REX
+ * (anti laser: it pays energy a shot); a 4 runs as 3, none in the shop).
+ * 0 = no extension, so zeroed stats have none. */
+enum {
+    ACR_GEN2_EXT_NONE = 0,
+    ACR_GEN2_EXT_BACK = 1,
+    ACR_GEN2_EXT_DIVE = 2,
+    ACR_GEN2_EXT_RELATION = 3,
+    ACR_GEN2_EXT_GUARD = 4
+};
+
 /* A fitted part's weight and energy drain (record words 0 and 1). */
 typedef struct acr_gen2_part {
     uint8_t  present;
@@ -85,6 +99,20 @@ typedef struct acr_gen2_build {
      * byte: 0 / 1 blades, 2 shields), the arms' type (w11 low byte: 2 blade
      * arms) and the extension's kind (w7 low byte); 255 = none / unknown. */
     uint8_t  ai_left_kind, ai_arms_type, ai_ext_kind;
+    /* [Gen2] 2026-12-17: the extension part's record (F 3600-3607; kind is
+     * ai_ext_kind, its w7 low byte), read at the AC setup (0x146640,
+     * 0x145B94): ext_power w8 (boosters), ext_cost w9 (energy a boost),
+     * ext_time w10 (low byte: frames of thrust, high byte: frames to the
+     * end), ext_w12 (interceptors: low byte the chance a frame to take a
+     * missile on, %; high byte the chance that shot misses, %), ext_angle
+     * w13 (degrees either side of the facing), ext_range w14 (compared with
+     * the SQUARED distance in metres, as the game does). The weapon side
+     * (file 10 row w11): ext_ammo, ext_shot_energy (energy a shot, anti
+     * laser), ext_reload (frames between relation volleys), ext_attack;
+     * ext_points: launch points on its two pods (relation missiles a volley). */
+    uint16_t ext_power, ext_cost, ext_time, ext_w12, ext_angle, ext_range;
+    uint16_t ext_ammo, ext_shot_energy, ext_reload, ext_attack;
+    uint8_t  ext_points;
 } acr_gen2_build;
 
 /* The compiled block (AC +0x410..+0x490; the names are the game's own
@@ -112,6 +140,15 @@ typedef struct acr_gen2_stats {
     /* the laser blade (acr_gen2_build) */
     int32_t has_blade, blade_lunge_frame, blade_air_frame, blade_cost, blade_wait;
     int32_t shield_drain;               /* a raised shield's energy a frame, 0 = no shield */
+    /* [Gen2] the extension (acr_gen2_build; ACR_GEN2_EXT_* kinds, 0 none).
+     * Boosters: ext_accel a frame for ext_thrust frames, the first frame's
+     * kick (and the top speed) ext_kick, over at ext_end frames; ext_cost
+     * energy a boost. Interceptors: ext_range (squared metres), ext_angle
+     * (radians), ext_chance / ext_miss (%). Relation missiles and
+     * interceptors: ext_ammo, ext_reload, ext_shot_energy, ext_points. */
+    int32_t ext_kind, ext_cost, ext_thrust, ext_end;
+    float   ext_accel, ext_kick, ext_range, ext_angle;
+    int32_t ext_chance, ext_miss, ext_ammo, ext_reload, ext_shot_energy, ext_points, ext_attack;
 } acr_gen2_stats;
 
 /* The tuning values the compile and the movement read. AC2's and Another
@@ -131,6 +168,9 @@ typedef struct acr_gen2_tuning {
     float jump_rate;
     /* Read by the movement step, the same for every AC: */
     float dashjumpspd, land_dmgspd, gravity, fall_maxspd, dash_mintime;
+    /* [Gen2] extension boosters (block +0xE8, +0xEC; the same in AA): the
+     * thrust and the kick, x the booster's w8 / std_boost_power */
+    float ext_accel_rate, ext_kick_rate;
 } acr_gen2_tuning;
 
 extern const acr_gen2_tuning acr_gen2_tuning_ac2;   /* SLUS_200.14: the base */

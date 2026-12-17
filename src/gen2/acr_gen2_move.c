@@ -89,6 +89,7 @@ void acr_gen2_move_init(acr_gen2_ac *ac, const acr_gen2_stats *s)
     *ac = zero;
     ac->energy = s->boost_max;
     ac->move_dir = ACR_GEN2_DIR_FWD;
+    ac->ext_ammo = (uint16_t)(s->ext_ammo > 0 ? s->ext_ammo : 0);
 }
 
 /* 0x13f960 */
@@ -645,6 +646,106 @@ static int blade_press(acr_gen2_ac *ac, const acr_gen2_stats *s, const acr_gen2_
     return 1;
 }
 
+/* ---- [Gen2] the extension (0x1423C0, run each frame before the state) ---- */
+
+/* 0x142520: start a handler; its step and frame count from 0. */
+static void ext_set(acr_gen2_ac *ac, int h)
+{
+    ac->ext_handler = (uint8_t)h;
+    ac->ext_step = 0;
+    ac->ext_count = 0;
+}
+
+/* 0x13EC60: pay a booster's energy; not while the bar is charging. */
+static int ext_pay(acr_gen2_ac *ac, int32_t cost)
+{
+    if (ac->charging || ac->energy < cost) return 0;
+    ac->energy -= cost;
+    return 1;
+}
+
+static int ext_booster(const acr_gen2_stats *s)
+{
+    return s->ext_kind == ACR_GEN2_EXT_BACK || s->ext_kind == ACR_GEN2_EXT_DIVE;
+}
+
+/* L3: 0x142470 switches it on, 0x1424C8 off. A booster's on-hook
+ * (0x142740) pays and lights it at once; its off-hook (0x1428C0) refuses,
+ * so a burn always runs out. The others open their pods first; switched
+ * off (0x1428E8, 0x142A80) they disarm and the handler is left as it is. */
+static void ext_press(acr_gen2_ac *ac, const acr_gen2_stats *s)
+{
+    if (!ac->ext_on) {
+        if (ext_booster(s)) {
+            if (!ext_pay(ac, s->ext_cost)) return;
+            ext_set(ac, ACR_GEN2_EXTH_BOOST);
+        } else {
+            ext_set(ac, ACR_GEN2_EXTH_UNFOLD);
+        }
+        ac->ext_on = 1;
+    } else if (!ext_booster(s)) {
+        ac->ext_armed = 0;
+        ac->ext_on = 0;
+    }
+}
+
+/* 0x1427B8: the first frame kicks at ext_kick, then ext_accel a frame
+ * while the count is within ext_thrust, then nothing, never past ext_kick;
+ * over once the count passes ext_end. Back: along the AC's back (0x140BB8,
+ * direction 5); dive: down (0x140E58, y down). */
+static void ext_boost(acr_gen2_ac *ac, const acr_gen2_stats *s)
+{
+    float a;
+    if (!ac->ext_step) {
+        a = s->ext_kick;
+        ac->ext_step++;
+    } else {
+        a = ac->ext_count <= s->ext_thrust ? s->ext_accel : 0.0f;
+    }
+    ac->ext_flame = 1;
+    if (s->ext_kind == ACR_GEN2_EXT_BACK) move(ac, s, ACR_GEN2_DIR_BACK, a, s->ext_kick);
+    else fall(ac, a, s->ext_kick);
+    if (s->ext_end < ac->ext_count) ext_set(ac, ACR_GEN2_EXTH_OFF);
+}
+
+static void ext_step(acr_gen2_ac *ac, const acr_gen2_stats *s, const acr_gen2_input *in)
+{
+    const int16_t st = ac->ext_step, n = ac->ext_count;
+    ac->ext_flame = 0;
+    if (s->ext_kind == ACR_GEN2_EXT_NONE) return;
+    if (in->extension) ext_press(ac, s);
+    switch (ac->ext_handler) {
+    case ACR_GEN2_EXTH_UNFOLD:   /* AC2 waits for the pods' open motion; theirs are still (0x142590) */
+        ext_set(ac, ACR_GEN2_EXTH_READY);
+        break;
+    case ACR_GEN2_EXTH_BOOST:
+        ext_boost(ac, s);
+        break;
+    case ACR_GEN2_EXTH_OFF:
+        ac->ext_on = 0;
+        break;
+    case ACR_GEN2_EXTH_READY:
+        if (!ac->ext_step) {
+            ac->ext_step++;
+            ac->ext_armed = 1;
+            ac->ext_side = 0;
+        }
+        break;
+    case ACR_GEN2_EXTH_RELOAD:
+        if (s->ext_reload < ac->ext_count) ext_set(ac, ACR_GEN2_EXTH_READY);
+        break;
+    default:
+        break;
+    }
+    if (ac->ext_step == st && ac->ext_count == n) ac->ext_count++;
+}
+
+void acr_gen2_ext_fired(acr_gen2_ac *ac)
+{
+    ac->ext_armed = 0;
+    ext_set(ac, ACR_GEN2_EXTH_RELOAD);
+}
+
 /* ---- events: what the held buttons do in each state (0x13fc08) ---- */
 
 enum { EV_BOOST, EV_BOOST_ONLY, EV_DIR, EV_TURN, EV_NONE };
@@ -876,6 +977,7 @@ void acr_gen2_move_step(acr_gen2_ac *ac, const acr_gen2_tuning *t, const acr_gen
     ac->held_boost = (uint8_t)(in->boost && !ac->charging);
     overboost_switch(ac, s, in, ground_y);
     if (ac->blade_wait > 0) ac->blade_wait--;      /* 0x138b8c, before the frame */
+    ext_step(ac, s, in);                           /* [Gen2] 0x1423C0, before the state (0x139098) */
 
     /* The state's own frame, then what the buttons ask of it (0x13f8d8). */
     ac->events = 1;

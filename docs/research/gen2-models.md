@@ -105,9 +105,10 @@ meshes, 12 textures for the test AC).
 ## The test AC
 
 core 301, head 332, arms 352, legs 390, booster 310, arm weapon 501 on the
-right hand. `<import>/gen2/ac2/test-ac/` (`ac.obj`, `ac.mtl`, its PNGs,
-`ac.glb`, `build.toml`); every part on its own in
-`<import>/gen2/ac2/parts/<kind>/` (`NNNN.obj`, `.mtl`, `-K.png`, `.glb`).
+right hand. `<import>/gen2/ac2/test-ac/` (`ac.glb` with its textures
+inside, `build.toml`); every part on its own in
+`<import>/gen2/ac2/parts/<kind>/NNNN.glb`. (Imports before 2026-12-17 also
+wrote `.obj` / `.mtl` / loose PNG copies, never read: docs/research/gen2-import.md.)
 AC TEST draws it textured (PS2 modulate: texel x vertex colour x 2).
 
 ## Gen 2 AI opponents (2026-12-07, roadmap step 2)
