@@ -289,6 +289,11 @@ void acr_gen1_custom_user_id(const char *file_name, char out[ACR_GEN1_MISSION_ID
 #define ACR_GEN1_CUSTOM_SHARE_MAX 32768   /* the relay's limit (relay/worker.js MAX_MISSION) */
 size_t acr_gen1_custom_share_write(const char *player, const char *file_name, const char *text, size_t len,
                                    char *out, size_t cap);
+/* The same with `listed = 1` in the header when listed: PUBLISH, the mission
+ * is also listed in the game's MISSION HUB for anyone to browse, rate and
+ * download (2026-12-17). */
+size_t acr_gen1_custom_share_write_listed(const char *player, const char *file_name, const char *text, size_t len,
+                                          int listed, char *out, size_t cap);
 /* The mission file in a shared mission as the relay sends it back (the
  * header checked and skipped), NULL if it isn't one; *len its length. */
 const char *acr_gen1_custom_share_file(const char *body, size_t body_len, size_t *len);
@@ -296,5 +301,23 @@ const char *acr_gen1_custom_share_file(const char *body, size_t body_len, size_t
  * (an id is added for the check, as acr_gen1_custom_user_add does); 0 with
  * the reason in err. */
 int acr_gen1_custom_user_check(const char *text, size_t len, char *err, size_t err_size);
+
+/* The MISSION HUB's list as the relay sends it (GET /v1/missions, relay/worker.js):
+ * "#total N", "#page N", then a tab-separated line a mission. */
+#define ACR_GEN1_HUB_PAGE 20   /* the relay's HUB_PAGE */
+typedef struct acr_gen1_hub_entry {
+    char code[10];          /* K7QX-M2PD */
+    char name[41], requester[25], win[25];
+    char summary[201];      /* its first briefing page, on one line */
+    int map, own;           /* own: its own map (kit_ lines), built from the player's import */
+    int stars10, votes;     /* average stars x 10 (0 = no votes), how many */
+    int downloads, days, units;
+} acr_gen1_hub_entry;
+typedef struct acr_gen1_hub_page {
+    int total, page, count;
+    acr_gen1_hub_entry e[ACR_GEN1_HUB_PAGE];
+} acr_gen1_hub_page;
+/* 1 if body reads as a hub page (rows that don't read are skipped). */
+int acr_gen1_hub_parse(const char *body, acr_gen1_hub_page *out);
 
 #endif

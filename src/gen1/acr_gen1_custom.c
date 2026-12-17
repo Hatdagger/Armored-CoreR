@@ -954,13 +954,18 @@ static uint32_t name_hash(const char *file_name) {
 
 size_t acr_gen1_custom_share_write(const char *player, const char *file_name, const char *text, size_t len,
                                    char *out, size_t cap) {
+    return acr_gen1_custom_share_write_listed(player, file_name, text, len, 0, out, cap);
+}
+size_t acr_gen1_custom_share_write_listed(const char *player, const char *file_name, const char *text, size_t len,
+                                          int listed, char *out, size_t cap) {
     if (!player || strlen(player) != 16 || !out || !cap) return 0;
     for (int i = 0; i < 16; ++i) {
         const char c = player[i];
         if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F'))) return 0;
     }
     while (len && text[len - 1] == 0) --len;
-    const int n = snprintf(out, cap, "ACRMISSION 1\nplayer = \"%s\"\nfile = \"%08x\"\n%%%%\n", player, (unsigned)name_hash(file_name));
+    const int n = snprintf(out, cap, "ACRMISSION 1\nplayer = \"%s\"\nfile = \"%08x\"\n%s%%%%\n", player, (unsigned)name_hash(file_name),
+                         listed ? "listed = 1\n" : "");
     if (n < 0 || (size_t)n + len + 2 > cap || (size_t)n + len + 1 > ACR_GEN1_CUSTOM_SHARE_MAX) { out[0] = 0; return 0; }
     for (size_t i = 0; i < len; ++i) {
         const unsigned char c = (unsigned char)text[i];
@@ -1038,4 +1043,49 @@ int acr_gen1_custom_add_all(acr_gen1_mission_list *list) {
             ++added;
         }
     return added;
+}
+
+/* ---- the mission hub's list (GET /v1/missions, 2026-12-17) ---- */
+static const char *hub_field(const char *p, const char *end, char *out, size_t cap) {
+    size_t o = 0;
+    while (p < end && *p != '\t') {
+        if (o + 1 < cap) out[o++] = *p;
+        ++p;
+    }
+    if (cap) out[o] = 0;
+    return p < end ? p + 1 : p;
+}
+int acr_gen1_hub_parse(const char *body, acr_gen1_hub_page *out) {
+    memset(out, 0, sizeof *out);
+    if (!body) return 0;
+    int any = 0;
+    for (const char *l = body; *l; ) {
+        const char *e = strchr(l, '\n');
+        if (!e) e = l + strlen(l);
+        const char *le = (e > l && e[-1] == '\r') ? e - 1 : e;
+        if (!strncmp(l, "#total ", 7)) { out->total = atoi(l + 7); any = 1; }
+        else if (!strncmp(l, "#page ", 6)) out->page = atoi(l + 6);
+        else if (le > l && *l != '#' && out->count < ACR_GEN1_HUB_PAGE) {
+            acr_gen1_hub_entry *h = &out->e[out->count];
+            char n[16];
+            const char *p = l;
+            p = hub_field(p, le, h->code, sizeof h->code);
+            p = hub_field(p, le, h->name, sizeof h->name);
+            p = hub_field(p, le, h->requester, sizeof h->requester);
+            p = hub_field(p, le, n, sizeof n); h->map = atoi(n);
+            p = hub_field(p, le, n, sizeof n); h->own = atoi(n) != 0;
+            p = hub_field(p, le, n, sizeof n); h->stars10 = atoi(n);
+            p = hub_field(p, le, n, sizeof n); h->votes = atoi(n);
+            p = hub_field(p, le, n, sizeof n); h->downloads = atoi(n);
+            p = hub_field(p, le, n, sizeof n); h->days = atoi(n);
+            p = hub_field(p, le, n, sizeof n); h->units = atoi(n);
+            p = hub_field(p, le, h->win, sizeof h->win);
+            hub_field(p, le, h->summary, sizeof h->summary);
+            /* a code is XXXX-XXXX: anything else isn't a row */
+            if (strlen(h->code) == 9 && h->code[4] == '-' && h->name[0]) ++out->count;
+            else memset(h, 0, sizeof *h);
+        }
+        l = *e ? e + 1 : e;
+    }
+    return any;
 }
