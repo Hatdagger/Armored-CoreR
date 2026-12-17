@@ -28,10 +28,11 @@ typedef int sock_t;
 #  define close_sock close
 #endif
 
-#define VERSION 6   /* 2: the co-op mission's id in SEAT (2026-12-12); 3: the host's FIGHT INTRO in SEAT;
+#define VERSION 7   /* 2: the co-op mission's id in SEAT (2026-12-12); 3: the host's FIGHT INTRO in SEAT;
                        4: a versus mission's flag in SEAT (2026-12-13); 5: the players' emblems (2026-12-15);
                        6: the co-op Arena ("A<arena>.<rank>" in the mission id, 2026-12-15: an older copy
-                       would fly it as a versus match) */
+                       would fly it as a versus match); 7: the host's own AI wingmen in SEAT (2026-12-17:
+                       an older copy would pick other Ravens and fall out of step) */
 enum { P_JOIN = 1, P_SEAT = 2, P_ENTRY = 3, P_REFUSE = 4, P_LEAVE = 5, P_EMBLEM = 6, P_EMB_ASK = 7 };
 
 /* The players' emblems (2026-12-15): each member names its emblem picture
@@ -101,6 +102,7 @@ struct net_party {
     char mission[NET_PARTY_MISSION];
     int intro;                    /* the host's FIGHT INTRO (SEAT) */
     int versus;                   /* the mission is a versus mission (SEAT) */
+    uint8_t wing[NET_PARTY_WINGS][2];   /* the host's picks for the empty co-op seats (SEAT) */
     uint32_t ver;
     int started;
     uint32_t seed;
@@ -329,6 +331,7 @@ static void send_seat(net_party *p, int seat, uint64_t now_ms) {
     b[n++] = (uint8_t)p->intro;
     b[n++] = (uint8_t)p->versus;
     put32(b + n, g->emb_len ? emb_all(g->emb_len) & ~g->emb_have : 0); n += 4;   /* its emblem's chunks still wanted */
+    memcpy(b + n, p->wing, sizeof p->wing); n += (int)sizeof p->wing;            /* the host's AI wingmen (version 7) */
     send_to(p, &g->addr, b, n, now_ms);
     if (g->have_ver == p->ver) return;
     for (int k = 0; k < p->players; ++k) {
@@ -447,6 +450,7 @@ static void guest_packet(net_party *p, const uint8_t *b, int len, uint64_t now_m
         p->mission[NET_PARTY_MISSION - 1] = 0;
         p->intro = b[25 + NET_PARTY_MISSION] ? 1 : 0;
         p->versus = b[26 + NET_PARTY_MISSION] ? 1 : 0;
+        if (len >= 31 + NET_PARTY_MISSION + (int)sizeof p->wing) memcpy(p->wing, b + 31 + NET_PARTY_MISSION, sizeof p->wing);
         if (len >= 31 + NET_PARTY_MISSION && p->seat > 0) {   /* our emblem's chunks the host lacks */
             const uint32_t need = get32(b + 27 + NET_PARTY_MISSION);
             if (need) {
@@ -503,6 +507,7 @@ net_party *net_party_open(const net_party_setup *s, char *err, int err_size) {
         if (s->mission) SDL_strlcpy(p->mission, s->mission, sizeof p->mission);
         p->intro = s->intro ? 1 : 0;
         p->versus = s->mission && s->mission[0] && s->versus;
+        memcpy(p->wing, s->wing, sizeof p->wing);
         p->players = 1;
         p->m[0] = p->me;
         p->ver = 1;
@@ -574,6 +579,7 @@ static void fill_info(const net_party *p, net_party_info *info, uint16_t missing
     SDL_strlcpy(info->mission, p->mission, sizeof info->mission);
     info->intro = p->intro;
     info->versus = p->versus;
+    memcpy(info->wing, p->wing, sizeof info->wing);
     info->seed = p->seed;
     info->missing = missing;
     for (int k = 0; k < p->players; ++k) {

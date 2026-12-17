@@ -195,6 +195,8 @@ void arena_reset_ladder(void);   /* a new game's ladder (player 2's new save) */
 int arena_coop_count(void);
 int arena_coop_at(int i, int *arena, int *rank, char *label, size_t size);
 int arena_coop_foe(int arena, int rank, rogue_fight *out, uint16_t *options);
+/* QUICK MATCH's AI ghost: a Community Arena entry as fighter 1 (0: no list). */
+int arena_quick_ghost(uint32_t pick, rogue_fight *out, uint16_t *options, char *pilot, size_t pilot_size);
 
 /* RAVEN NEWS (raven_news.h): your rank in arena a (0 none) and the disc
  * rank of the pilot one place above you (*above, 0 none). */

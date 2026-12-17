@@ -40,6 +40,7 @@ typedef struct acr_import_stats {
     uint32_t opponents;        /* arena opponents written to <out>/arena */
     uint32_t missions;         /* missions written to <out>/missions */
     uint32_t ac2_parts;        /* Armored Core 2: part models written to <out>/gen2/ac2 */
+    uint32_t aa_parts;         /* [Gen2] Another Age: its new parts added to <out>/gen2/ac2 */
     uint8_t  phantasma;        /* the disc was Project Phantasma: <out>/pp, its arena in <out>/arena */
     uint8_t  ac1;              /* the disc was Armored Core (AC1): its Raven ranking in <out>/ac1 */
     uint32_t ac1_ravens;       /* AC1: Ravens written to <out>/ac1/ranking.toml */

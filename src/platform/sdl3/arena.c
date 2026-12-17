@@ -2015,6 +2015,23 @@ int arena_coop_foe(int arena, int rank, rogue_fight *out, uint16_t *options) {
     return 0;
 }
 
+/* QUICK MATCH's AI ghost (quick_match.h): a Community Arena player's AI
+ * (their build, paint and trained pilot), picked by `pick`; 0 when this PC
+ * has no list. Its name ends "(AI)". Nothing is booked. */
+int arena_quick_ghost(uint32_t pick, rogue_fight *out, uint16_t *options, char *pilot, size_t pilot_size) {
+    if (A.comm.count <= 0) return 0;
+    const int i = (int)(pick % (uint32_t)A.comm.count);
+    const acr_gen1_rogue_foe *f = &A.comm_foe[i];
+    SDL_zero(*out);
+    for (int s = 0; s < SLOT_COUNT; ++s) out->parts[1][s] = f->parts[s];
+    memcpy(out->colours[1], f->colours, sizeof out->colours[1]);
+    out->ai = f->ai;
+    SDL_snprintf(out->name[1], sizeof out->name[1], "%.20s", A.comm.e[i].b.ac_name);
+    if (pilot) SDL_snprintf(pilot, pilot_size, "%.16s (AI)", A.comm.e[i].b.pilot_name);
+    if (options) *options = f->options;
+    return 1;
+}
+
 int arena_beaten(int a, int disc_rank) {
     if (a < 0 || a >= ACR_GEN1_ARENA_COUNT || disc_rank < 1 || disc_rank > ACR_GEN1_ARENA_PLACES) return 0;
     const int places = A.s.a[a].places;
@@ -2760,37 +2777,99 @@ static int wrap_lines(const char *text, int cols, char out[][128], int max) {
     return n;
 }
 
-/* ACR ARENA / DEEP LEAGUE profiles carry more than the box's 4 lines (owner
- * wants the box short, 2026-11-29): the text turns its page every 6 s, the
- * AC's ties on the last page, with "1/3" in the corner. */
-static void draw_acr_pages(float x, float y, int cols, float right, float bottom, const char *about, const char *ties,
-                           int key, int elapsed_ms) {
-    static int last_key = -1, ms;
-    if (key != last_key) { last_key = key; ms = 0; }
-    ms += elapsed_ms;
-    char a[16][128], b[8][128];
-    const int na = wrap_lines(about, cols, a, 16);
-    char tl[160];
-    SDL_snprintf(tl, sizeof tl, "TIES: %s", ties ? ties : "");
-    const int nb = ties && ties[0] ? wrap_lines(tl, cols, b, 8) : 0;
-    const int pa = (na + 3) / 4, pb = (nb + 3) / 4, pages = pa + pb;
-    if (!pages) return;
-    const int page = (ms / 6000) % pages;
+/* What A does on a profile, in the footer. */
+static void profile_hints(float hud_w, int rank, int mine, const acr_gen1_rogue_foe *f) {
+    const char *hint = "UP/DOWN: PILOT   B: LIST";
+    if (!mine && f && fightable(rank)) {
+        const acr_gen1_arena_why why = why_at(rank);
+        if (why != ACR_GEN1_ARENA_OK) hint = acr_gen1_arena_why_text(why);
+        else if (is_rematch(A.v.arena, rank)) hint = is_comm(A.v.arena) ? "UP/DOWN: PILOT   A: REMATCH   B: LIST   Y: REPORT"
+                                                                          : "UP/DOWN: PILOT   A: REMATCH   B: LIST";
+        else hint = is_comm(A.v.arena) ? "UP/DOWN: PILOT   A: CHALLENGE   B: LIST   Y: REPORT"
+                                       : "UP/DOWN: PILOT   A: CHALLENGE   B: LIST";
+    }
+    hints(hud_w, hint);
+}
+
+/* ACR ARENA / DEEP LEAGUE profile (owner, 2026-12-15: lay it out to fit all
+ * the text rather than turn pages). A shorter top row: one panel with the
+ * emblem, rank, pilot, AC, class and team (60% of the width), the AC beside it; then a text box
+ * the full width of the screen, 9 lines of 36 characters at the profile
+ * size, the AC's story in white and its ties (only some ACs have them) in
+ * yellow under it. tools/arena/acr_arena_check.py keeps every AC's text
+ * within the 9 lines. */
+#define ACR_TEXT_LINES 9
+static void draw_acr_profile(float hud_w, int elapsed_ms) {
+    char title[64], line[96];
+    const int me = my_rank(A.v.arena);
+    ladder_title(title, sizeof title);
+    header(hud_w, title);
+    const int rank = cursor_rank();
+    const acr_gen1_rogue_foe *f = foe_at(rank);
+    const int mine = rank == me && A.h;
+    const acr_league *L = acr_of(A.v.arena);
+    const float W = hud_w - 32 < 608 ? hud_w - 32 : 608, x0 = hud_w * 0.5f - W * 0.5f;
+    const float top = 50, th = 172, lw = W * 0.60f, px = x0 + lw + 8, pw = W - lw - 8;
+    /* emblem, RANK, then PILOT / AC / CLASS / TEAM as label + value rows */
+    panel(x0, top, lw, th);
+    const uint32_t em = mine ? 0 : vs_emblem(A.import_dir, A.v.arena, acr_gen1_arena_holder(&A.s, A.v.arena, rank));
+    if (em) acr_hud_sprite(em, 64, 64, 0, 0, 64, 64, x0 + 10, top + 8, 64, 64, 255, 255, 255, 255, ACR_HUD_ALPHA);
+    const float rx = em ? x0 + 88 : x0 + 12;
+    txt(rx, top + 14, "RANK", TXT_S, DIM);
+    SDL_snprintf(line, sizeof line, "%d", rank);
+    txt(rx, top + 38, line, TXT_L, WHITE);
+    const int cl = f ? acr_class_of(A.v.arena, f->rank) : -1;
+    const char *rows[4][2] = {
+        { "PILOT", mine ? (A.h->pilot_name[0] ? A.h->pilot_name : "YOU") : (f ? f->pilot : "?") },
+        { "AC", mine ? A.h->ac_name : (f ? f->ac : "?") },
+        { "CLASS", "" },
+        { "TEAM", "" },
+    };
+    char cls[48];
+    if (cl >= 0) { SDL_snprintf(cls, sizeof cls, "%c %s", L->letter[cl], L->cname[cl]); rows[2][1] = cls; }
+    if (!mine && f && f->rank >= 1 && f->rank <= ACR_PLACES - 1) rows[3][1] = L->team[f->rank - 1][0] ? L->team[f->rank - 1] : "SOLO";
+    const float vx = x0 + 100, vw = x0 + lw - 10 - vx;
     for (int i = 0; i < 4; ++i) {
-        if (page < pa) { const int k = page * 4 + i; if (k < na) txt(x, y + 22.0f * (float)i, a[k], TXT_S, WHITE); }
-        else { const int k = (page - pa) * 4 + i; if (k < nb) txt(x, y + 22.0f * (float)i, b[k], TXT_S, HILITE); }
+        if (!rows[i][1][0]) continue;
+        const float y = top + 84 + 22.0f * (float)i;
+        txt(x0 + 12, y, rows[i][0], TXT_S, DIM);
+        /* a long value steps down a size rather than being cut */
+        const float sz = (float)SDL_strlen(rows[i][1]) * TXT_S > vw ? 12.0f : TXT_S;
+        SDL_snprintf(line, sizeof line, "%.*s", (int)(vw / sz), rows[i][1]);
+        if (i == 0) txt(vx, y + (TXT_S - sz) * 0.5f, line, sz, HILITE);
+        else txt(vx, y + (TXT_S - sz) * 0.5f, line, sz, WHITE);
     }
-    if (pages > 1) {
-        char pg[16];
-        SDL_snprintf(pg, sizeof pg, "%d/%d", page + 1, pages);
-        txt_right(right, bottom, pg, 12.0f, DIM);
+    /* the AC */
+    panel(px, top, pw, th);
+    if (mine || f) {
+        int parts[SLOT_COUNT];
+        for (int s = 0; s < SLOT_COUNT; ++s) parts[s] = mine ? A.h->fitted[s] : f->parts[s];
+        if (mine && g_draw_paint)
+            g_draw_paint(parts, (const uint8_t (*)[4][3])A.h->paint, px + 4, top + 4, pw - 8, th - 8, 1.0f, profile_yaw(parts), 0, 1.0f);
+        else draw_ac_picture(parts, mine ? (const uint8_t (*)[3])A.h->colours : f->colours, px + 4, top + 4, pw - 8, th - 8);
     }
+    /* the story, then the ties */
+    const float by = top + th + 8, bh = UI_BOTTOM - 6 - by, tx = x0 + 12;
+    panel(x0, by, W, bh);
+    const int cols = (int)((W - 24) / TXT_S);
+    char a[ACR_TEXT_LINES][128], b[ACR_TEXT_LINES][128], tl[160];
+    const char *about = mine ? "YOU." : f && f->about[0] ? f->about : "NO PROFILE TEXT.";
+    const int na = wrap_lines(about, cols, a, ACR_TEXT_LINES);
+    const char *ties = !mine && f && f->rank >= 1 && f->rank < ACR_PLACES ? L->ties[f->rank - 1] : "";
+    SDL_snprintf(tl, sizeof tl, "TIES: %s", ties);
+    const int nb = ties[0] ? wrap_lines(tl, cols, b, ACR_TEXT_LINES - na) : 0;
+    const float pitch = 20.0f;
+    for (int i = 0; i < na; ++i) txt(tx, by + 12 + pitch * (float)i, a[i], TXT_S, WHITE);
+    for (int i = 0; i < nb; ++i) txt(tx, by + 18 + pitch * (float)(na + i), b[i], TXT_S, HILITE);   /* 6 px apart from the story */
+    message(hud_w, elapsed_ms);
+    profile_hints(hud_w, rank, mine, f);
 }
 
 /* The pilot's profile (Master of Arena's): RANK box, PILOT / AC box, the AC
  * on the right, the emblem and profile text in the wide box below. No prize
  * box (owner, 2026-11-29); what A does is in the footer. */
 static void draw_profile(float hud_w, int elapsed_ms) {
+    if (is_acr(A.v.arena)) { draw_acr_profile(hud_w, elapsed_ms); return; }
     char title[64], line[96];
     const int me = my_rank(A.v.arena);
     ladder_title(title, sizeof title);
@@ -2821,10 +2900,9 @@ static void draw_profile(float hud_w, int elapsed_ms) {
         const char *g2n_ = mine && gen2_pilot_in(A.v.arena) ? gen2_garage_ac_name() : NULL;   /* [Gen2] B3 */
         const char *acn = mine ? (gen2_pilot_in(A.v.arena) ? (g2n_ ? g2n_ : "GEN 2 TEST AC") : A.h->ac_name) : (f ? f->ac : "?");
         const int fit = (int)((lw - 24) / TXT_L);
-        const int cl = !mine && f && is_acr(A.v.arena) ? acr_class_of(A.v.arena, f->rank) : -1;
-        /* a long name steps down a size rather than being cut (ACR leagues' names run long) */
+        /* a long name steps down a size rather than being cut */
         const float ps = (int)SDL_strlen(pil) > fit ? TXT_S : TXT_L, as = (int)SDL_strlen(acn) > fit ? TXT_S : TXT_L;
-        if (cl < 0) {
+        {
             const int comm = !mine && is_comm(A.v.arena);
             txt(x0 + 12, 110 + 30, comm ? "AI PILOT" : "PILOT", TXT_S, DIM);
             if (comm)   /* ghost pilots (2026-12-16): whose habits fly it */
@@ -2834,25 +2912,6 @@ static void draw_profile(float hud_w, int elapsed_ms) {
             txt(x0 + 12, 110 + 106, "AC", TXT_S, DIM);
             SDL_snprintf(line, sizeof line, "%.*s", (int)((lw - 24) / as), acn);
             txt(x0 + 12, 110 + 128 + (TXT_L - as) * 0.5f, line, as, WHITE);
-        } else {   /* ACR leagues: pilot, AC, class and team, packed */
-            const acr_league *L = acr_of(A.v.arena);
-            const int fit_s = (int)((lw - 24) / TXT_S);
-            txt(x0 + 12, 110 + 10, "PILOT", TXT_S, DIM);
-            SDL_snprintf(line, sizeof line, "%.*s", (int)((lw - 24) / ps), pil);
-            txt(x0 + 12, 110 + 28 + (TXT_L - ps) * 0.5f, line, ps, HILITE);
-            txt(x0 + 12, 110 + 60, "AC", TXT_S, DIM);
-            SDL_snprintf(line, sizeof line, "%.*s", (int)((lw - 24) / as), acn);
-            txt(x0 + 12, 110 + 78 + (TXT_L - as) * 0.5f, line, as, WHITE);
-            SDL_snprintf(line, sizeof line, "CLASS %c", L->letter[cl]);
-            txt(x0 + 12, 110 + 112, line, TXT_S, DIM);
-            const float cs = (int)SDL_strlen(L->cname[cl]) > fit_s ? 12.0f : TXT_S;
-            SDL_snprintf(line, sizeof line, "%.*s", (int)((lw - 24) / cs), L->cname[cl]);
-            txt(x0 + 12, 110 + 130 + (TXT_S - cs) * 0.5f, line, cs, WHITE);
-            const char *team = f->rank >= 1 && f->rank <= ACR_PLACES - 1 ? L->team[f->rank - 1] : "";
-            txt(x0 + 12, 110 + 152, "TEAM", TXT_S, DIM);
-            const float ts = (int)SDL_strlen(team) > fit_s ? 12.0f : TXT_S;
-            SDL_snprintf(line, sizeof line, "%.*s", (int)((lw - 24) / ts), team[0] ? team : "SOLO");
-            txt(x0 + 12, 110 + 170 + (TXT_S - ts) * 0.5f, line, ts, WHITE);
         }
     }
     /* the AC */
@@ -2879,24 +2938,11 @@ static void draw_profile(float hud_w, int elapsed_ms) {
     if (em) acr_hud_sprite(em, 64, 64, 0, 0, 64, 64, x0 + 14, by + 16, es, es, 255, 255, 255, 255, ACR_HUD_ALPHA);
     const char *about = mine ? "" : (f ? f->about : "");
     const int cols = (int)((x0 + W - 12 - tx) / TXT_S);
-    if (!mine && f && is_acr(A.v.arena) && about && about[0])
-        draw_acr_pages(tx, by + 16, cols, x0 + W - 10, by + 3, about,
-                       f->rank >= 1 && f->rank < ACR_PLACES ? acr_of(A.v.arena)->ties[f->rank - 1] : "",
-                       A.v.arena * 100 + f->rank, elapsed_ms);
-    else if (about && about[0]) draw_wrapped(tx, by + 16, cols, 4, TXT_S, 22, about);
+    if (about && about[0]) draw_wrapped(tx, by + 16, cols, 4, TXT_S, 22, about);
     else draw_wrapped(tx, by + 16, cols, 4, TXT_S, 22, mine ? "YOU." : "NO PROFILE TEXT. RE-IMPORT YOUR DISC.");
     message(hud_w, elapsed_ms);
     /* what A does, in the footer */
-    const char *hint = "UP/DOWN: PILOT   B: LIST";
-    if (!mine && f && fightable(rank)) {
-        const acr_gen1_arena_why why = why_at(rank);
-        if (why != ACR_GEN1_ARENA_OK) hint = acr_gen1_arena_why_text(why);
-        else if (is_rematch(A.v.arena, rank)) hint = is_comm(A.v.arena) ? "UP/DOWN: PILOT   A: REMATCH   B: LIST   Y: REPORT"
-                                                                          : "UP/DOWN: PILOT   A: REMATCH   B: LIST";
-        else hint = is_comm(A.v.arena) ? "UP/DOWN: PILOT   A: CHALLENGE   B: LIST   Y: REPORT"
-                                       : "UP/DOWN: PILOT   A: CHALLENGE   B: LIST";
-    }
-    hints(hud_w, hint);
+    profile_hints(hud_w, rank, mine, f);
 }
 
 /* REPORT THIS BUILD? over the profile (a Community Arena build). */

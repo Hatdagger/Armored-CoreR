@@ -486,3 +486,27 @@ int wingmen_party_pick(uint32_t seed, int n, int arena[], int disc_rank[], const
     }
     return got;
 }
+
+int wingmen_favourites(int n, uint8_t out[][2]) {
+    int got = 0;
+    const char *t = SDL_getenv("ACR_PARTY_WINGS");
+    if (t) {
+        for (char *q = (char *)t; *q && got < n;) {
+            const int a = (int)SDL_strtol(q, &q, 10);
+            if (*q != '.') break;
+            ++q;
+            const int d = (int)SDL_strtol(q, &q, 10);
+            if (arena_acr_ac(a, d, NULL, 0, NULL, 0)) { out[got][0] = (uint8_t)a; out[got][1] = (uint8_t)d; ++got; }
+            if (*q == ',') ++q;
+        }
+        return got;
+    }
+    load();
+    build_rows();   /* favourites first, the most flown-with first */
+    for (int i = 0; i < g.nrow && got < n; ++i) {
+        const wing_row *w = &g.row[i];
+        if (w->rec < 0 || !g.rec[w->rec].fav) break;
+        out[got][0] = w->arena; out[got][1] = w->d; ++got;
+    }
+    return got;
+}

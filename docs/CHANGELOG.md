@@ -25,6 +25,71 @@ went past chapter 10 then reads as all ten cleared (the count is capped) and `st
 else depends on it. To keep the code and drop the arc: delete chapters 11-20 and the second row of
 `acr_gen1_story_arcs`, set `ACR_GEN1_STORY_ARCS` to 1, and put the test's counts back.
 
+## 2026-12-17: Menu flair (hub terminal radar and signal trace, garage part scanner)
+
+**Why.** Owner, 2026-12-17: "give users more eye candy all around". Second part of the hub/garage/menus slice.
+
+**Now.** With VISUALS = UPGRADED, in `garage.c` (`flair_radar`, `flair_wave`, `flair_scan`): the hub terminal shows
+a small radar with a turning sweep and fading blips (bottom left) and a running signal trace (bottom right); the
+chosen column's icon glow breathes; the chosen item gets an underline that draws itself and a glint that runs along
+it. GARAGE > ASSEMBLY and SHOP: the part window has breathing corner brackets, a ruler and a scan line running down
+the part. Thin lines only, clear of every text; nothing is saved and no key or layout changes.
+
+**Way back.** VISUALS = ORIGINAL draws none of it. Or revert the merge commit (`git revert -m 1 <merge>`).
+## 2026-12-17: Briefing flair (pages type themselves out, pictures scan in)
+
+**Why.** Owner, 2026-12-17: "give users more eye candy all around". The briefing screens' share.
+
+**Now.** Mission briefings (every folder), in `draw_brief` / `markup_line` of `src/platform/sdl3/missions.c`:
+- A bright line runs down the pane as a page opens. Page 1's Sender / Requester / Reward fade in one after another
+  and the reward counts up.
+- Text pages type themselves out (150 letters a second) with a block cursor that blinks for a moment at the end.
+  A still goes to the next page at once; nothing waits for the typing.
+- A page's picture scans in from the top, then gets target corners that breathe and a faint scan line now and then.
+  (Seen headless: the typing, sweep and page 1. The picture part was not on the pages captured.)
+
+**Way back.** `ACR_NO_FLAIR=1` draws the briefing still, as before. Or revert the merge commit
+## 2026-12-17: Hangar life (the hub's room has more going on)
+
+**Why.** Owner, 2026-12-17: "give users more eye candy all around. things to look at". This is the hub slice.
+
+**Now.** With VISUALS = UPGRADED (the standard) the hangar behind the main menu gains, in `hangar3d.c`
+(`life_solid`, `life_fx`): a roof crane carrying a crate, a crew (one pacing the right walkway, one at the left
+rail, one walking a new catwalk on the left wall), a status board with moving bars on the right, green chase lamps
+running up the gantry towers, amber beacons on the bay door, dust twinkling in the roof light, one wall lamp that
+stutters, and a slow side-to-side drift of the camera. All of it is drawn from the clock; nothing is saved.
+
+**Way back.** VISUALS = ORIGINAL shows the room as it was (`hangar3d_life(0)`). Or revert the merge commit
+(`git revert -m 1 <merge>`).
+## 2026-12-17: Results flair (the grade stamp lands, numbers count up)
+
+**Why.** Owner, 2026-12-17: "give users more eye candy all around ... make looking at things feel interesting".
+This is the results screens' share (other changes cover fights, the hub and maps). No CRT filters.
+
+**Now.**
+- MISSION GRADE: each row's points count up while a bar fills under it (gold when the part is full); the bonus pay
+  and the score count up; the letter stamps down with a frame, a flash, two rings running out, a short jolt of the
+  pane and the menu OK sound; S (six) and A (three) keep glinting; NEW BEST! blinks. The show now waits for the
+  RETURNING card to clear instead of running under it. A: SHOW ALL still jumps to the end.
+- INCOME AND EXPENSE REPORT: each number counts up to its value as its row comes in (the disc shows it at once).
+- All in `src/platform/sdl3/missions.c` (`draw_grade`, `draw_report`, `flair_ease`). Nothing saved, no pay changed.
+
+**Way back.** `ACR_NO_FLAIR=1` in the environment draws both screens still, as before. Or revert the merge commit
+(`git revert -m 1 <merge>`).
+## 2026-12-17: QUICK MATCH online, with an AI filling in when nobody comes
+
+**Why.** Owner, 2026-12-16/17: autonomous improvement work ("run 5 threads constantly"). Finding someone online
+took hosting, waiting and picking; an empty lobby list meant no game at all.
+
+**Now.** (docs/NETPLAY.md#quick-match) NETWORK > LOBBIES > QUICK MATCH: VERSUS / CO-OP. Joins a waiting quick
+lobby of the same kind, else hosts one (relay lobby mode 4 / 5, no relay change) and waits 30 s; two players
+pressing at once meet (the larger lobby id joins the smaller). Found: the direct online match, no hubs. Nobody:
+an offline fight against an AI ghost pilot (a Community Arena player's AI, else an arena AC) or, for co-op, with an
+AI wingman against 2 AI ACs; all labelled "(AI)", booked nowhere, never recorded for AI pilot training. Also: the
+NETWORK screen's message no longer vanishes at once after a fight (the time away counted as screen time).
+
+**Way back.** As in docs/NETPLAY.md's "Way back" under Quick match: drop `quick_match.c`, the rows / `NM_QUICK`,
+`arena_quick_ghost` and the `quick` lines in `main.c`. Or revert the merge commit.
 ## 2026-12-17: Saved replays: keep a fight as a file, DATA > REPLAYS, share replay files
 
 **Why.** Coordinator's autonomous-work brief for the owner (2026-12-17, "run 5 threads"): build on the fight
@@ -87,6 +152,22 @@ before pays a 25 % season purse. Story ladders (MoA, PP, Ex, AC2) are untouched.
 (`acr_gen1_season.{h,c}`, the `season` member of `acr_gen1_arena`, the hooks in arena.c, emblem.c, garage.c and main.c).
 Saves stay readable both ways: older builds ignore the `season_*` lines in arena.toml; a worn `z:` emblem shows none.
 
+## 2026-12-17: AI wingmen in split screen co-op, and the host's favourites in big matches
+
+**Why.** Owner's 2026-12-17 autonomous-work night; coordinator: let local split screen co-op missions and arena
+fill empty seats with labelled AI wingmen, and let the host hire their own picks in big-match missions.
+
+**Now.** See docs/WINGMEN.md "Split screen co-op" and "The host's picks online".
+- Split screen: the SORTIE TOGETHER / GO SOLO box has a third row, AI WINGMEN < 0 / 1 / 2 > (starts at 2). Arena
+  fights and missions flown together get that many ACR ARENA / DEEP LEAGUE Ravens on your side, named "PILOT (AI)".
+  An Arena fight adds a copy of the opponent per wingman. No fee, no record, never recorded for AI pilot training.
+- Teammate names in a fight stay inside the view and off each other; the other player reads PLAYER 1 / PLAYER 2.
+- Big matches: the host's favourite Ravens (X on HIRE A WINGMAN) take the empty co-op seats first. `net_party`
+  version 6 -> 7 (older copies are refused, as mixed builds already are).
+
+**Way back.** Revert the merge commit (`git revert -m 1 <merge>`). Without a revert: set the row to 0 (old two-player
+co-op), unmark favourites (seed picks as before). In code: `SPLIT_COOP_WINGS_LOAD` with `n_` 0, and don't fill
+`ps.wing` in main.c.
 ## 2026-12-17: AI wingmen fill empty co-op seats online (co-op missions and co-op Arena)
 
 **Why.** Owner's 2026-12-17 autonomous-work night; the other half of the wingmen idea (PR 466): named AI Ravens fill
@@ -362,6 +443,21 @@ saved per AC (`emblem = "g:N"` in gen2-garage.toml, stored ACs keep theirs) and 
 
 **Way back.** Pick NONE on the EMBLEM page (the square isn't drawn). To take it out: revert the PR; older builds
 ignore the `emblem` keys and files.
+
+## 2026-12-17: [Gen2] Another Age's new parts in the Gen 2 garage
+
+**Why.** Owner approved the Gen 2 task list on 2026-12-17, item 13: Another Age's extra parts in the Gen 2 garage
+and shop, AC2 still the base (Gen 2 project). Item 14 (AA's arena) was dropped by the owner: AA has no arena.
+
+**Now.** acr-import reads an Armored Core 2: Another Age disc (or split folder) after AC2's and adds AA's new parts
+only: 23 of its 26 (2 heads, 4 legs, 3 insides, 9 back units, 4 right-arm weapons, 1 blade) to
+`gen2/ac2/shop-aa.toml`, with their models and AA's weapon rows under `gen2/ac2/src/G` (`aa-parts.txt`). The GEN 2
+GARAGE shop lists them after AC2's parts, marked "(AA)". AA's stat changes to AC2's own parts are not used.
+RE-IMPORT DISC with the AA disc says "ANOTHER AGE'S NEW PARTS IMPORTED" and closes the game. Details and what was
+left out: `docs/research/gen2-another-age.md`.
+
+**Way back.** Delete `gen2/ac2/shop-aa.toml` from the import folder (the shop goes back to AC2's parts; take AA
+parts off your Gen 2 AC first). To take it out: revert the PR.
 ## 2026-12-17: Stability sweep, batch 2 (Rogue preparation button label)
 
 **Why.** The sweep's second half (ACR Arena, Rogue Arena, split-screen and online versus, online co-op missions
@@ -579,6 +675,34 @@ match (host-run) engine already takes 16 ACs and co-op missions for 2-4 players 
 - Co-op missions for 4 were already in (MODE `CO-OP Cnn`, PLAYERS 2-4); unchanged.
 
 **Way back.** Revert this change (the menu entry, `party_arena_foe`, `arena_coop_*`, `net_party` back to version 5).
+
+## 2026-12-15: ACR ARENA / DEEP LEAGUE: varied backstories, fewer ties, profile fits the whole text
+
+**Why.** Owner: "the units seem to share a lot of similar backstories in the new arena. the scrolling pages are a
+nice touch but the layout should probably be re-arranged to better accommodate all the new text instead of
+scrolling it. not everyone has to be related".
+
+**Now.**
+- `data/arena/acr-arena.txt`: about 55 profiles rewritten to stop repeating the same shapes ("a former X who...",
+  "leader of the X, a Y crew that...", "X's sister", "the first AC new pilots meet"). `ties` is now optional and
+  kept on 13 ACs only (Solace, Halo Meridian, Sandor Peak, Rosa Fletcher, General Volk, Nell Vance, the Architect,
+  Dr. Kalderon, Subject 7, Echo, Marshal Dean, Rosalind Faire, Coral Vance). Nine family links are gone, and ten
+  pilots were renamed so they no longer share a surname or first name with someone else: Odell Price, Tobias
+  Lindqvist, Suzu Hara, Sgt. Nadia Orlova, Cole Brandt, Otto Graef, Emery Quinn, Leila Saab, Peggy Mole, Zaza
+  Moreau. Builds, paint, emblems, AI, prizes and order are unchanged.
+- `src/platform/sdl3/arena.c`: these two arenas get their own profile page, `draw_acr_profile`. A 172 px top row
+  holds the emblem, rank, pilot, AC, class and team on the left and the AC on the right. Under it, a full-width box
+  shows the whole story (9 lines of 36 characters at 16 px) with the ties in yellow below. No more pages turning
+  every 6 s (`draw_acr_pages` is gone). Other arenas' profiles are unchanged; the footer hints moved to
+  `profile_hints`, shared by both.
+- `tools/arena/acr_arena_check.py`: fails an AC whose story + ties need more than 9 lines, and reads imports that
+  repeat a key in a part file.
+
+**Checked.** Checker: 98 ACs, 0 failing. ctest 61/61. Headless 640x480: profiles for ranks 1, 47, 48 of ACR ARENA
+and 1, 11, 38, 48 of the Deep League (the longest texts, the Architect and Solace with ties, fill 9 lines and fit).
+
+**Way back.** `git revert -m 1 <this PR's merge commit>`. Saves are untouched (ladders key on rank, not names).
+
 ## 2026-12-17: [Gen2] Feel pass, part 3: AC2 Ravens' blade, shield and extension moves, full missile and cannon rules
 
 **Why.** Roadmap step 5 (feel pass), finishing the port of AC2's arena AI (part 2 left out the special moves, the
