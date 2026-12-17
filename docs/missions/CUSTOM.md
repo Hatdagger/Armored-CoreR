@@ -222,6 +222,9 @@ runner and unit behaviours as the disc missions (`RUNNER.md`). Code: `src/gen1/a
     "destroy all" doesn't wait for them. `defend = [n, ...]`: the mission fails when any one of them is destroyed.
   - `kill_pay = 2000`: that many credits for every enemy you down yourself (the last hit on it was yours; your
     allies' kills pay nothing), paid on a success as the report's special addition.
+  - `par = "3:00"` and `hidden = ["ap 80", "sweep"]` (2026-12-17): the par time and up to 3 hidden bonus
+    objectives the mission grade uses. Leave them out for a par from the enemy count and two objectives picked
+    from the id. See docs/missions/GRADES.md.
   - `start_at = [x, y, z, facing]`: your start (game x, y down, z, as `ACR_PLAYER_AT`), in place of the layout's.
   - `side_b_at = [x, y, z, facing]` (2026-12-13, versus missions, as `start_at`): the second side's start. The
     mission is then also offered as a VERSUS mission in a big match (docs/BIG-MATCHES.md step 5b): players on side

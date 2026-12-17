@@ -1035,6 +1035,9 @@ int acr_gen1_battle_team(const acr_gen1_battle *b, int i);
  * on each was that fighter's): our mission files' pay per kill
  * (acr_gen1_custom.h kill_pay). Kills by allied units don't count. */
 int acr_gen1_battle_fighter_kills(const acr_gen1_battle *b, int team);
+/* Mission grades: the enemies of `team` in this fight (units that showed
+ * up, removed ones not counted, and enemy fighters) and how many are down. */
+void acr_gen1_battle_enemy_tally(const acr_gen1_battle *b, int team, int *total, int *downed);
 /* Fighter i's target, -1 none (or a unit: see _target_any). */
 int acr_gen1_battle_target(const acr_gen1_battle *b, int i);
 /* The same, units included: a fighter, ACR_GEN1_UNIT(u), or -1. */

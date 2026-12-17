@@ -2,6 +2,20 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-17: Mission grades (S-D) and hidden bonus objectives
+
+**Why.** Coordinator's pick 4 on the owner's 2026-12-16 "queue up a lot of improvements ... merge it all": S to D
+ranks, hidden bonus objectives and better pay for an S, for replay value in our own missions.
+
+**Now.** See docs/missions/GRADES.md.
+- A MISSION GRADE screen before the income and expense report (our mission files only; not MoA / PP / training).
+- Rank pay (S +30%, A +15%, B +5% of the reward) and +5% per hidden objective met, as the special addition.
+- Best rank in the mission list's STATUS column (`RANK S`), best rank and found objectives on the briefing.
+- New mission keys `par` and `hidden`; missions without them get a par from their enemy count and two objectives
+  picked from the id. New save key `grades` in `[missions]`.
+
+**Way back.** Revert the merge commit (`git revert -m 1 <merge>`). Saves keep a `grades` line that older builds
+ignore; nothing else depends on it.
 ## 2026-12-17: Stability sweep, batch 1 (mission intro out-of-area, hub info text, CI retries)
 
 **Why.** Owner, 2026-12-16: queue up work and merge it. A headless sweep of main flew all 40 of our missions (with
