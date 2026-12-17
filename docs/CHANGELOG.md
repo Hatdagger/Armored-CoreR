@@ -2,6 +2,18 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-17: [Gen2] AC2's own stage names
+
+**Why.** Gen 2 project, owner 2026-12-16/17 ("do as much meaningful work as possible"), follow-up to the AC2 arena
+screens and split screen VERSUS: AC2's stages were listed as AC2 ARENA 1-8, AC2 VS MAP 1-6 and AC2 VS ARENA 1-8.
+
+**Now.** Every AC2 arena and VS stage carries AC2's own name from the game's battlefield list (ORBITAL RING, EMERAUDE
+CARIER, ABYSS, BATTLE DOME, ETAL BASE, SLUICE GATE, ABANDONED HIGHWAY, CAVE; OLD DOME OF MURAKUMO, MALEA BASE, LAVA
+ZONE, ARDEN RIVER, ZIO MATRIX'S MARS HQ, FALNA CRATERS), in the stage pickers at once and in stage.toml after the next
+import. Which file is which comes from the game's map table and the stages' own textures
+(src/gen2/acr_gen2_stage_names.h). Gen 1 builds are unchanged.
+
+**Way back.** Revert the PR (the header and its lines in stage_list.c and acr_stages_ac2.c).
 ## 2026-12-17: [Gen2] AC2's own weapon effects on Gen 2 ACs
 
 **Why.** Gen 2 project task 9 (owner approved, 2026-12-17): Gen 2 ACs fired with Master of Arena's looks.
