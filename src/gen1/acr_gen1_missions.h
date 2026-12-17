@@ -101,6 +101,7 @@ typedef struct acr_gen1_mission_info {
     char     need[ACR_GEN1_MISSION_NEEDS][ACR_GEN1_MISSION_ID];
     int16_t  step;                            /* our mission files' `step`: place in its client's progression, 0 = by reward */
     uint8_t  uplink;                          /* our mission files' `uplink`: an Uplink Hack mission */
+    uint8_t  training;                        /* our mission files' `training`: the new-player training (not listed, no pay) */
     uint8_t  perims;                          /* our mission files' `perimeter` lines (acr_gen1_custom.h) */
     int32_t  perim[ACR_GEN1_MISSION_PERIMS][6];
     uint8_t  start_on;                        /* our mission files' `start_at`: the player starts at start_at (game x, y down, z, facing) */

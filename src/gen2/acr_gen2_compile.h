@@ -81,6 +81,10 @@ typedef struct acr_gen2_build {
     /* [Gen2] 2026-12-10: a left-arm shield's energy (shield w8; 0 = none).
      * Raised, it takes 0.048 x this a frame (SLUS_200.14 0x139C50). */
     uint16_t shield_energy;
+    /* [Gen2] AC2's own AI (acr_gen2_ai.h): the left-arm part's kind (w7 low
+     * byte: 0 / 1 blades, 2 shields), the arms' type (w11 low byte: 2 blade
+     * arms) and the extension's kind (w7 low byte); 255 = none / unknown. */
+    uint8_t  ai_left_kind, ai_arms_type, ai_ext_kind;
 } acr_gen2_build;
 
 /* The compiled block (AC +0x410..+0x490; the names are the game's own
