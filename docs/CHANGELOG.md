@@ -18,6 +18,18 @@ fill empty seats with labelled AI wingmen, and let the host hire their own picks
 **Way back.** Revert the merge commit (`git revert -m 1 <merge>`). Without a revert: set the row to 0 (old two-player
 co-op), unmark favourites (seed picks as before). In code: `SPLIT_COOP_WINGS_LOAD` with `n_` 0, and don't fill
 `ps.wing` in main.c.
+## 2026-12-17: Hangar life (the hub's room has more going on)
+
+**Why.** Owner, 2026-12-17: "give users more eye candy all around. things to look at". This is the hub slice.
+
+**Now.** With VISUALS = UPGRADED (the standard) the hangar behind the main menu gains, in `hangar3d.c`
+(`life_solid`, `life_fx`): a roof crane carrying a crate, a crew (one pacing the right walkway, one at the left
+rail, one walking a new catwalk on the left wall), a status board with moving bars on the right, green chase lamps
+running up the gantry towers, amber beacons on the bay door, dust twinkling in the roof light, one wall lamp that
+stutters, and a slow side-to-side drift of the camera. All of it is drawn from the clock; nothing is saved.
+
+**Way back.** VISUALS = ORIGINAL shows the room as it was (`hangar3d_life(0)`). Or revert the merge commit
+(`git revert -m 1 <merge>`).
 ## 2026-12-17: Results flair (the grade stamp lands, numbers count up)
 
 **Why.** Owner, 2026-12-17: "give users more eye candy all around ... make looking at things feel interesting".
@@ -601,6 +613,34 @@ match (host-run) engine already takes 16 ACs and co-op missions for 2-4 players 
 - Co-op missions for 4 were already in (MODE `CO-OP Cnn`, PLAYERS 2-4); unchanged.
 
 **Way back.** Revert this change (the menu entry, `party_arena_foe`, `arena_coop_*`, `net_party` back to version 5).
+
+## 2026-12-15: ACR ARENA / DEEP LEAGUE: varied backstories, fewer ties, profile fits the whole text
+
+**Why.** Owner: "the units seem to share a lot of similar backstories in the new arena. the scrolling pages are a
+nice touch but the layout should probably be re-arranged to better accommodate all the new text instead of
+scrolling it. not everyone has to be related".
+
+**Now.**
+- `data/arena/acr-arena.txt`: about 55 profiles rewritten to stop repeating the same shapes ("a former X who...",
+  "leader of the X, a Y crew that...", "X's sister", "the first AC new pilots meet"). `ties` is now optional and
+  kept on 13 ACs only (Solace, Halo Meridian, Sandor Peak, Rosa Fletcher, General Volk, Nell Vance, the Architect,
+  Dr. Kalderon, Subject 7, Echo, Marshal Dean, Rosalind Faire, Coral Vance). Nine family links are gone, and ten
+  pilots were renamed so they no longer share a surname or first name with someone else: Odell Price, Tobias
+  Lindqvist, Suzu Hara, Sgt. Nadia Orlova, Cole Brandt, Otto Graef, Emery Quinn, Leila Saab, Peggy Mole, Zaza
+  Moreau. Builds, paint, emblems, AI, prizes and order are unchanged.
+- `src/platform/sdl3/arena.c`: these two arenas get their own profile page, `draw_acr_profile`. A 172 px top row
+  holds the emblem, rank, pilot, AC, class and team on the left and the AC on the right. Under it, a full-width box
+  shows the whole story (9 lines of 36 characters at 16 px) with the ties in yellow below. No more pages turning
+  every 6 s (`draw_acr_pages` is gone). Other arenas' profiles are unchanged; the footer hints moved to
+  `profile_hints`, shared by both.
+- `tools/arena/acr_arena_check.py`: fails an AC whose story + ties need more than 9 lines, and reads imports that
+  repeat a key in a part file.
+
+**Checked.** Checker: 98 ACs, 0 failing. ctest 61/61. Headless 640x480: profiles for ranks 1, 47, 48 of ACR ARENA
+and 1, 11, 38, 48 of the Deep League (the longest texts, the Architect and Solace with ties, fill 9 lines and fit).
+
+**Way back.** `git revert -m 1 <this PR's merge commit>`. Saves are untouched (ladders key on rank, not names).
+
 ## 2026-12-17: [Gen2] Feel pass, part 3: AC2 Ravens' blade, shield and extension moves, full missile and cannon rules
 
 **Why.** Roadmap step 5 (feel pass), finishing the port of AC2's arena AI (part 2 left out the special moves, the
