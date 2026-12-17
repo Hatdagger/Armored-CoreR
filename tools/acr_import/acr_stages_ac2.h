@@ -34,6 +34,7 @@
 typedef struct acr_ac2_stage_info {
     uint32_t nodes, objects, textures;
     uint32_t faces, sky_faces, collision_polygons;
+    uint32_t unit_models;   /* [Gen2] a mission map's own units written (unit-K.obj) */
 } acr_ac2_stage_info;
 
 /* One stage file's bytes (the header at 0: read with the corrected file
