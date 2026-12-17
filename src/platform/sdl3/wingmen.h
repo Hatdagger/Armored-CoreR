@@ -12,7 +12,7 @@
  * with often get cheaper (loyalty), you can mark favourites (they list
  * first), and the list opens on the last Raven you hired ("HIRE AGAIN").
  *
- * Not with split screen, online or big-match missions, the training, or
+ * Not with split screen, the training, or
  * the disc's missions (they keep their own fighter slots). */
 #ifndef WINGMEN_H
 #define WINGMEN_H
@@ -52,5 +52,12 @@ void wingmen_cancel(void);
  * an event (0 the opening, 1 hurt, 2 shot down, 3 a kill). */
 const char *wingmen_pilot(void);
 const char *wingmen_line(int event, unsigned seed);
+
+/* Co-op big matches online (2026-12-17, docs/WINGMEN.md "Co-op seats"):
+ * the seats the host set that no player took are flown by named AI
+ * wingmen. Every PC picks the same `n` distinct Ravens from the match's
+ * seed (same import = same roster), in order. Returns how many it found;
+ * arena[i] / disc_rank[i] say who (for emblem_arena), foe[i] their build. */
+int wingmen_party_pick(uint32_t seed, int n, int arena[], int disc_rank[], const acr_gen1_rogue_foe *foe[]);
 
 #endif

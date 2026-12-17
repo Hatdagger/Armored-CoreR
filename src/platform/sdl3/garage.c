@@ -57,6 +57,7 @@ enum {
     M_CAREER,                 /* MISSION > PILOT CAREER: lifetime record, sortie log, titles (2026-12-17, docs/CAREER.md) */
     M_CHALLENGES,             /* MISSION > CHALLENGES: daily and weekly challenges (2026-12-17, docs/CHALLENGES.md) */
     M_ACCESS,                 /* SYSTEM > ACCESSIBILITY: colour vision, text, aim assist (2026-12-17, docs/ACCESSIBILITY.md) */
+    M_REPLAYS,                /* DATA > REPLAYS: saved fight replays (2026-12-17, docs/REPLAYS.md) */
     M_COUNT
 };
 static const char *const k_menu[M_COUNT] = {
@@ -81,7 +82,8 @@ static const char *const k_menu[M_COUNT] = {
     "TRAINING",
     "PILOT CAREER",
     "CHALLENGES",
-    "ACCESSIBILITY"
+    "ACCESSIBILITY",
+    "REPLAYS"
 };
 /* An entry's name as shown: AUTO SAVE carries its setting. */
 static char g_pin_name[64];   /* garage_set_partner_pin: the MULTIPLAYER column's pinned row */
@@ -142,6 +144,7 @@ static const char *const k_menu_info[M_COUNT][2] = {
     [M_MISSIONS] = { "CONTRACTS FROM RAVEN NET.", "" },
     [M_MAIL] = { "MESSAGES FROM RAVEN NET:", "UPDATES AND NEWS." },
     [M_TRAINING] = { "LEARN THE CONTROLS: MOVING, BOOST,", "ENERGY, LOCK-ON, WEAPONS. NO COST." },
+    [M_REPLAYS] = { "SAVED FIGHT REPLAYS: WATCH THEM,", "OR EXPORT ONE TO SHARE." },
     [M_CHALLENGES] = { "A MISSION WITH A TWIST EACH DAY AND", "WEEK. BONUS PAY AND A LEADERBOARD." },
     [M_CAREER] = { "YOUR RECORD: WINS, KILLS, SORTIE LOG", "AND TITLES YOU HAVE EARNED." },
     [M_AUTOSAVE] = { "ON: THE GAME SAVES BY ITSELF.", "OFF: ONLY SAVE WRITES YOUR SAVE." },
@@ -179,9 +182,9 @@ static const int k_col_items[X_COLS][X_ROWS_MAX + 1] = {   /* -1 ends a column *
     { M_UPDATES, M_CONTROLS, M_AUDIO, M_VIDEO, M_GRAPHICS, M_ACCESS, M_REIMPORT, M_QUIT, -1 },
 #endif
 #ifdef SDL_PLATFORM_ANDROID
-    { M_SAVE, M_LOAD, M_AUTOSAVE, M_NEWGAME, M_SAVELOC, -1 },
+    { M_SAVE, M_LOAD, M_AUTOSAVE, M_NEWGAME, M_SAVELOC, M_REPLAYS, -1 },
 #else
-    { M_SAVE, M_LOAD, M_AUTOSAVE, M_NEWGAME, -1 },
+    { M_SAVE, M_LOAD, M_AUTOSAVE, M_NEWGAME, M_REPLAYS, -1 },   /* REPLAYS last: older key scripts keep their rows */
 #endif
     { M_SPLIT, M_LAN, -1 },   /* LAN + ONLINE merged: one NETWORK screen (2026-12-02) */
     /* owner, 2026-12-04: Community first, then the games in order, Master of Arena's three under its heading */
@@ -670,6 +673,7 @@ static garage_command choose(garage_ui *ui, garage_data *d, int id, int *err) {
         case M_MISSIONS: return GC_MISSIONS;
         case M_MAIL: return GC_MAIL;
         case M_TRAINING: return GC_TRAINING;
+        case M_REPLAYS: return GC_REPLAYS;
         case M_CHALLENGES: return GC_CHALLENGES;
         case M_CAREER: return GC_CAREER;
         case M_CONTROLS: return GC_CONTROLS;
@@ -2223,6 +2227,7 @@ static int emblem_cells(int tab) {
         for (int a = 0; a < ACR_GEN1_ARENA_COUNT; ++a)
             for (int r = 1; r < arena_places(a) && n < EM_MAX; ++r)
                 if (arena_beaten(a, r) && emblem_arena(a, r)) SDL_snprintf(g_em_ids[n++], EMBLEM_ID_MAX, "a:%d:%d", a, r);
+        if (n < EM_MAX) n += arena_season_emblems(&g_em_ids[n], EM_MAX - n);   /* arena seasons' (docs/SEASONS.md) */
     } else {
         SDL_strlcpy(g_em_ids[n++], "+", EMBLEM_ID_MAX);
         n += emblem_user_list(&g_em_ids[n], EM_MAX - n);

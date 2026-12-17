@@ -14,6 +14,118 @@ stutters, and a slow side-to-side drift of the camera. All of it is drawn from t
 
 **Way back.** VISUALS = ORIGINAL shows the room as it was (`hangar3d_life(0)`). Or revert the merge commit
 (`git revert -m 1 <merge>`).
+## 2026-12-17: Results flair (the grade stamp lands, numbers count up)
+
+**Why.** Owner, 2026-12-17: "give users more eye candy all around ... make looking at things feel interesting".
+This is the results screens' share (other changes cover fights, the hub and maps). No CRT filters.
+
+**Now.**
+- MISSION GRADE: each row's points count up while a bar fills under it (gold when the part is full); the bonus pay
+  and the score count up; the letter stamps down with a frame, a flash, two rings running out, a short jolt of the
+  pane and the menu OK sound; S (six) and A (three) keep glinting; NEW BEST! blinks. The show now waits for the
+  RETURNING card to clear instead of running under it. A: SHOW ALL still jumps to the end.
+- INCOME AND EXPENSE REPORT: each number counts up to its value as its row comes in (the disc shows it at once).
+- All in `src/platform/sdl3/missions.c` (`draw_grade`, `draw_report`, `flair_ease`). Nothing saved, no pay changed.
+
+**Way back.** `ACR_NO_FLAIR=1` in the environment draws both screens still, as before. Or revert the merge commit
+(`git revert -m 1 <merge>`).
+## 2026-12-17: QUICK MATCH online, with an AI filling in when nobody comes
+
+**Why.** Owner, 2026-12-16/17: autonomous improvement work ("run 5 threads constantly"). Finding someone online
+took hosting, waiting and picking; an empty lobby list meant no game at all.
+
+**Now.** (docs/NETPLAY.md#quick-match) NETWORK > LOBBIES > QUICK MATCH: VERSUS / CO-OP. Joins a waiting quick
+lobby of the same kind, else hosts one (relay lobby mode 4 / 5, no relay change) and waits 30 s; two players
+pressing at once meet (the larger lobby id joins the smaller). Found: the direct online match, no hubs. Nobody:
+an offline fight against an AI ghost pilot (a Community Arena player's AI, else an arena AC) or, for co-op, with an
+AI wingman against 2 AI ACs; all labelled "(AI)", booked nowhere, never recorded for AI pilot training. Also: the
+NETWORK screen's message no longer vanishes at once after a fight (the time away counted as screen time).
+
+**Way back.** As in docs/NETPLAY.md's "Way back" under Quick match: drop `quick_match.c`, the rows / `NM_QUICK`,
+`arena_quick_ghost` and the `quick` lines in `main.c`. Or revert the merge commit.
+## 2026-12-17: Saved replays: keep a fight as a file, DATA > REPLAYS, share replay files
+
+**Why.** Coordinator's autonomous-work brief for the owner (2026-12-17, "run 5 threads"): build on the fight
+replays (PR 458) so replays can be saved to files, browsed in the hub and given to other players, with no disc
+data inside.
+
+**Now.** See docs/REPLAYS.md, "Saved replays and sharing them".
+- Replay viewer: START (F5) saves the watched fight as `<save folder>/replays/ACR-<date>-<time>-<title>.acrreplay`.
+  `replay_save()` in main.c; file format in `src/platform/sdl3/replay_file.{h,c}`; the step stream is
+  `fr_export` / `fr_import` in `fight_replay.c` (bases against a template made from the parts, pointers left out,
+  checks of the battle without its pointers).
+- Hub: DATA > REPLAYS (new last row, `M_REPLAYS` / `GC_REPLAYS` / `MODE_REPLAYS` 36, `replay_list.{h,c}`): the list,
+  WATCH, EXPORT A COPY (Documents/Armored-CoreR Replays), DELETE (A twice). A `.acrreplay` dropped on the window
+  while the list is up joins it.
+- WATCH sets the fight up from the file (each AC's parts and paint, the stage and map side) as a SPAR-like menu
+  fight (`g_rogue_fight` 5, `g_replay_watching`, back to `MODE_REPLAYS`), loads the steps and opens the viewer at
+  once; B leaves to the list. Nothing is booked.
+- Not saved: fights with mission units (missions, MT rounds), Gen 2 fights, online fights (not recorded).
+- The in-memory check every 30 steps now hashes the battle with its pointers zeroed (`fr_sanitize`), the same on
+  every PC.
+- New testing aids: ACR_REPLAY_SAVE=1 (with ACR_REPLAY_AT), ACR_REPLAY_DIR, ACR_REPLAY_WATCH=file
+  (+ ACR_REPLAY_WATCH_AT), ACR_REPLAY_LEAVE=1.
+
+**Way back.** Revert the merge commit (`git revert -m 1 <merge>`). Saves don't change; the `replays/` folder and
+any exported `.acrreplay` files can be deleted by hand.
+
+## 2026-12-17: Fight replays and photo mode
+
+**Why.** Owner, 2026-12-17 ("skip 9, do the rest" of the coordinator's ten ideas): idea 2, save a fight, watch it
+from free cameras and take CRT-style screenshots.
+
+**Now.** See docs/REPLAYS.md, "Watching a fight again and photo mode".
+- Every offline fight is recorded in memory while it runs (`fight_replay.c`: 10 s bases, every AC's controls, the
+  game's own changes between steps). Hooked around `acr_gen1_battle_step` in main.c's step loop; `fr_reset` at the
+  end of SETUP_FIGHTERS. Skipped for the rankings (`g_rank`) and the title film (`g_rogue_fight == 6`).
+- After a round: Y / Tab opens the replay (CHASE, ORBIT, TV, FREE cameras, speeds, seeking). The live battle is
+  kept aside (`g_live_keep`) and put back on B. The result's own timers (menu fights' `rogue_over_at`, split VS
+  quit) wait while it is up. The HUD, height marker and result words are hidden; AI pilot training doesn't see the
+  replay's battle.
+- Pause menu: RESUME / PHOTO MODE / QUIT (was two rows). Photo mode saves PNGs to `<save folder>/photos/`.
+- REC light now on while a fight is recorded (Arena and VS; never missions, as before).
+- New testing aids: ACR_ROUND_MS, ACR_REPLAY_AT / _SEEK / _CAM / _PAUSE, ACR_PHOTO_AT / _STYLE / _DIR.
+
+**Way back.** Revert the merge commit (`git revert -m 1 <merge>`). Nothing in saves depends on it (photos are plain
+files).
+## 2026-12-17: Arena seasons (monthly prizes, titles and emblems; ACR ARENA ladders start again each month)
+
+**Why.** Owner, 2026-12-17: keep improvement work going and merge it. Coordinator's pick: monthly seasons for the
+Community Arena, ACR ARENA and ACR DEEP LEAGUE, with end-of-season prizes and announcements. No factions.
+
+**Now.** Each calendar month (UTC) is a season. The three arenas' lists show the days left and your tier; Y opens a
+SEASON page. Best rank / wins (ACR ARENA, DEEP LEAGUE) and distinct builds beaten (Community Arena) earn a tier
+(CONTENDER .. CHAMPION / LEGEND) that pays 10,000-800,000 C at the month's end, with a title from CLASS C / BRONZE up
+and a drawn season emblem (GARAGE > EMBLEM > WON) from CLASS B / SILVER up; TOP RAVEN for your AC at #1-3 of the
+community rankings. A RAVEN NET mail with NEW MAIL lists it all. Then ACR ARENA and DEEP LEAGUE start again with you at
+the bottom (DEFEATED marks, won emblems, all-time best and record kept); the first win of a season over an AC paid
+before pays a 25 % season purse. Story ladders (MoA, PP, Ex, AC2) are untouched. docs/SEASONS.md.
+
+**Way back.** `ACR_NO_SEASONS=1` stops the closes and ladder restarts. To take it out, revert the PR
+(`acr_gen1_season.{h,c}`, the `season` member of `acr_gen1_arena`, the hooks in arena.c, emblem.c, garage.c and main.c).
+Saves stay readable both ways: older builds ignore the `season_*` lines in arena.toml; a worn `z:` emblem shows none.
+
+## 2026-12-17: AI wingmen fill empty co-op seats online (co-op missions and co-op Arena)
+
+**Why.** Owner's 2026-12-17 autonomous-work night; the other half of the wingmen idea (PR 466): named AI Ravens fill
+empty slots in co-op.
+
+**Now.** See docs/WINGMEN.md "Co-op seats".
+- NETWORK > HOST > BIG MATCH, MODE a co-op mission or CO-OP ARENA: PLAYERS is now the seats. Seats no player took
+  when the host starts are flown by ACR ARENA / DEEP LEAGUE Ravens (own build, paint, emblem, sliders, Human PLUS) on
+  the players' side, named "PILOT (AI)" over their ACs and in the team intro. The lobby says "(2 AI WINGMEN)".
+  Every PC picks the same Ravens from the match's seed.
+- Co-op Arena: one copy of the foe per seat (players and wingmen), not per player.
+- Wingmen fight the mission's units and keep up with the nearest player when nothing is within 7,000
+  (`acr_gen1_match_rules.follow_mask`, `acr_gen1_match_follow`: integer maths, inside the host-run match).
+- Versus big matches and versus missions are unchanged. Nothing is booked (no fees, no records) online.
+- No net_party version change: the seat count already travelled. All PCs must run this build (the build check
+  already refuses mixed builds).
+
+**Way back.** Revert the merge commit (`git revert -m 1 <merge>`). To keep the code but have no wingmen, set
+`nw_` to 0 in main.c's big match start (search "AI wingmen (2026-12-17"). Hosts can already avoid them by setting
+PLAYERS to the number of players coming.
+
 ## 2026-12-17: Hireable AI wingmen (YES / WINGMAN / NO) and ACR ARENA pilots read right
 
 **Why.** Owner, 2026-12-17 ("queue up a lot of improvements ... I want to be surprised"), idea 1 of the
