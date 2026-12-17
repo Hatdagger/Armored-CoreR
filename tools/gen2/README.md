@@ -24,6 +24,7 @@ Needs numpy and Pillow, plus matplotlib for `render.py`. `weapons.py` also needs
 | `emu_move.py SLUS_200.14 HARNESS` | Random cases through the game's own turn / brake / speed-limit / fall / rise / direction / energy routines (emulated) and the C port's (`emu_move_harness.c`), compared bit for bit |
 | `emu_ai.py SLUS_200.14 HARNESS` | Random cases through the arena AI's routines in the game (emulated) and in `src/gen2/acr_gen2_ai.c` (`emu_ai_harness.c`): score shapes, heading, 8-way move, behaviour scores and inits, a weapon's AI set-up, button timers, turning and aiming |
 | `catalogue.py F_FOLDER OUT.json` | Reads every JOIN package from one stitched stream (needed for Another Age, whose file IDs drift) |
+| `fx_view.py FX_FOLDER ID... [--front]` | Draws AC2 effects (acr-import's `gen2/ac2/fx`) over their life, with an AC-tall bar for scale. Notes: `docs/research/gen2-effects.md` |
 | `cls.py`, `fp.py`, `scan.py`, `hd.py` | First-pass fingerprinting and a hex dump |
 
 ## split_bin.py

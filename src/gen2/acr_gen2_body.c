@@ -2,6 +2,7 @@
 #include "acr_gen2_body.h"
 
 #include <math.h>
+#include <string.h>
 
 const acr_gen2_armour acr_gen2_test_armour = {
     { 745, 155, 145 },    /* ZHD-GE/OHR */
@@ -69,6 +70,7 @@ void acr_gen2_body_fit(acr_gen1_fighter *f, const acr_gen2_body *b)
     f->gen2_damage_pct = ACR_GEN2_ARENA_DAMAGE_PCT;
     f->gen2_heat_pct = ACR_GEN2_ARENA_HEAT_PCT;
     f->gen2_reload_carry = 0;
+    memset(f->gen2_wait, 0, sizeof f->gen2_wait);
     f->gen2_temp = 0;
     f->gen2_overheat = 0;
     f->gen2_frame_acc = 0;
