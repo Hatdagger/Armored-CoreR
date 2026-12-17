@@ -29,7 +29,7 @@ static char g_notice_from[48];  /* "" = RAVEN NET; a game's notice is not saved 
 static int g_notice_keep;       /* g_notice_from is saved with the notice */
 static const mail_game *g_game[MAIL_FOLDERS];   /* each game's mail in the save, NULL none (yet) */
 
-static const char *const k_folder_name[MAIL_FOLDERS] = { "ARMORED CORE", "PROJECT PHANTASMA", "MASTER OF ARENA" };
+static const char *const k_folder_name[MAIL_FOLDERS] = { "ARMORED CORE", "PROJECT PHANTASMA", "MASTER OF ARENA", "ARMORED CORE [R]" };
 
 void mail_set_game(int folder, const mail_game *g) { if (folder >= 0 && folder < MAIL_FOLDERS) g_game[folder] = g; }
 static int folder_n(int f) { return f >= 0 && f < MAIL_FOLDERS && g_game[f] && g_game[f]->count ? g_game[f]->count() : 0; }
@@ -48,6 +48,18 @@ static int folder_unread(int f) {
 static int thread_unread(void) {
     int n = 0;
     for (int i = 0; i < g_count; ++i) n += !g_mail[i].read;
+    return n;
+}
+
+/* RAVEN NEWS (2026-12-17, raven_news.c, docs/RAVEN-NEWS.md): the daily
+ * digest, rivals' taunts and challenges, as a thread like SYSTEM UPDATES
+ * (each notice names its sender). */
+#define NEWS_MAX 40
+static mail g_news[NEWS_MAX];   /* newest first */
+static int g_ncount;
+static int news_unread(void) {
+    int n = 0;
+    for (int i = 0; i < g_ncount; ++i) n += !g_news[i].read;
     return n;
 }
 
@@ -130,6 +142,13 @@ static void save(void) {
             put_escaped(io, line);
         }
     }
+    for (int i = 0; i < g_ncount; ++i) {
+        SDL_IOprintf(io, "news\n%d\n", g_news[i].read);
+        put_escaped(io, g_news[i].date);
+        put_escaped(io, g_news[i].from);
+        put_escaped(io, g_news[i].subject);
+        put_escaped(io, g_news[i].body);
+    }
     for (int i = 0; i < g_count; ++i) {
         SDL_IOprintf(io, "mail\n%d\n", g_mail[i].read);
         put_escaped(io, g_mail[i].date);
@@ -210,8 +229,9 @@ static int load(void) {
                 unescape(sj); SDL_strlcpy(c->subject, sj, sizeof c->subject);
                 unescape(tx); SDL_strlcpy(c->text, tx, sizeof c->text);
             }
-        } else if (!SDL_strcmp(l, "mail") && g_count < MAIL_MAX) {
-            mail *m = &g_mail[g_count];
+        } else if ((!SDL_strcmp(l, "mail") && g_count < MAIL_MAX) || (!SDL_strcmp(l, "news") && g_ncount < NEWS_MAX)) {
+            const int news = l[0] == 'n';
+            mail *m = news ? &g_news[g_ncount] : &g_mail[g_count];
             char *f[5];
             int ok = 1;
             for (int i = 0; i < 5; ++i) if (!(f[i] = next_line(&p))) ok = 0;
@@ -221,7 +241,7 @@ static int load(void) {
             unescape(f[2]); SDL_strlcpy(m->from, f[2], sizeof m->from);
             unescape(f[3]); SDL_strlcpy(m->subject, f[3], sizeof m->subject);
             unescape(f[4]); SDL_strlcpy(m->body, f[4], sizeof m->body);
-            ++g_count;
+            if (news) ++g_ncount; else ++g_count;
         }
     }
     SDL_free(text);
@@ -229,6 +249,7 @@ static int load(void) {
 }
 
 static void today(char out[16]);
+static void upper_copy(char *dst, const char *src, size_t size);
 static void add_mail(const char *date, const char *from, const char *subject, const char *body) {
     if (g_count == MAIL_MAX) --g_count;   /* full: the oldest goes */
     SDL_memmove(&g_mail[1], &g_mail[0], sizeof(mail) * (size_t)g_count);
@@ -310,8 +331,29 @@ void mail_system(const char *subject, const char *body) {
     save();
 }
 
+void mail_news(const char *from, const char *subject, const char *body, int notice) {
+    char date[16];
+    today(date);
+    if (g_ncount == NEWS_MAX) --g_ncount;   /* full: the oldest goes */
+    SDL_memmove(&g_news[1], &g_news[0], sizeof(mail) * (size_t)g_ncount);
+    mail *m = &g_news[0];
+    SDL_zerop(m);
+    SDL_strlcpy(m->date, date, sizeof m->date);
+    upper_copy(m->from, from, sizeof m->from);
+    upper_copy(m->subject, subject, sizeof m->subject);
+    SDL_strlcpy(m->body, body ? body : "", sizeof m->body);
+    ++g_ncount;
+    if (notice) {
+        upper_copy(g_notice_from, from, sizeof g_notice_from);
+        g_notice_keep = 1;
+        g_notice = 1;
+        g_notice_at = 0;
+    }
+    save();
+}
+
 int mail_unread(void) {
-    int n = thread_unread() + comm_unread();
+    int n = thread_unread() + comm_unread() + news_unread();
     for (int f = 0; f < MAIL_FOLDERS; ++f) n += folder_unread(f);
     return n;
 }
@@ -457,11 +499,11 @@ void mail_notice_draw(float hud_w, uint64_t now_ms) {
  * holding that game's own mail. */
 
 enum { LV_TOP, LV_FOLDER, LV_READ, LV_THREAD };
-#define TOP_THREADS 2                 /* rows 0-1 the threads, then the folders */
+#define TOP_THREADS 3                 /* rows 0-2 the threads, then the folders */
 #define TOP_ROWS (TOP_THREADS + MAIL_FOLDERS)
 
-static int top_unread(int r) { return r == 0 ? thread_unread() : r == 1 ? comm_unread() : folder_unread(r - TOP_THREADS); }
-static const char *const k_thread_name[TOP_THREADS] = { "SYSTEM UPDATES", "COMMUNITY ARENA" };
+static int top_unread(int r) { return r == 0 ? thread_unread() : r == 1 ? comm_unread() : r == 2 ? news_unread() : folder_unread(r - TOP_THREADS); }
+static const char *const k_thread_name[TOP_THREADS] = { "SYSTEM UPDATES", "COMMUNITY ARENA", "RAVEN NEWS" };
 
 void mail_open(mail_ui *ui) {
     SDL_zerop(ui);
@@ -562,13 +604,20 @@ static void thread_build(int which) {
     if (which == 1) { comm_build(); return; }
     g_tn = 0;
     g_t_newest = 0;
-    for (int i = g_count - 1; i >= 0 && g_tn < THREAD_LINES - 2; --i) {
-        const mail *m = &g_mail[i];
+    const mail *list = which == 2 ? g_news : g_mail;
+    const int count = which == 2 ? g_ncount : g_count;
+    for (int i = count - 1; i >= 0 && g_tn < THREAD_LINES - 3; --i) {
+        const mail *m = &list[i];
         if (g_tn) tline(TL_RULE, "");
         g_t_newest = g_tn;
         SDL_snprintf(g_tl[g_tn], sizeof g_tl[0], "%s  %s", m->date, m->subject);
         g_tb[g_tn] = NULL;
         g_tk[g_tn++] = m->read ? TL_HEAD : TL_HEAD_NEW;
+        if (which == 2) {   /* RAVEN NEWS: who it is from */
+            char from[64];
+            SDL_snprintf(from, sizeof from, "FROM %s", m->from);
+            tline(TL_DIM, from);
+        }
         const int start = g_tn;
         twrap(m->body);
         while (g_tn > start && !g_tl[g_tn - 1][0]) --g_tn;   /* no blank tail before the next rule */
@@ -584,6 +633,7 @@ static void thread_open(mail_ui *ui) {
     ui->scroll = g_t_newest < end ? g_t_newest : end;
     int changed = 0;
     if (ui->thread == 1) { for (int i = 0; i < g_ccount; ++i) if (!g_cmail[i].read) { g_cmail[i].read = 1; changed = 1; } }
+    else if (ui->thread == 2) { for (int i = 0; i < g_ncount; ++i) if (!g_news[i].read) { g_news[i].read = 1; changed = 1; } }
     else for (int i = 0; i < g_count; ++i) if (!g_mail[i].read) { g_mail[i].read = 1; changed = 1; }
     if (changed) save_later();
 }
@@ -680,7 +730,7 @@ void mail_draw(mail_ui *ui, float hud_w) {
         for (int r = 0; r < TOP_ROWS; ++r) {
             const float y = 70 + r * 44.0f;
             const int sel = r == ui->top, unread = top_unread(r);
-            const int n = r == 0 ? g_count : r == 1 ? g_ccount : folder_n(r - TOP_THREADS);
+            const int n = r == 0 ? g_count : r == 1 ? g_ccount : r == 2 ? g_ncount : folder_n(r - TOP_THREADS);
             if (sel) ui_select(lx + 8, y - 9, w - 16, 32);
             if (r < TOP_THREADS) thread_icon(lx + 34, y - 1, sel || n); else folder_icon(lx + 34, y - 1, sel || n);
             if (unread) acr_hud_text_size(lx + 16, y, "*", 13, 255, 214, 90, 255);
@@ -721,9 +771,10 @@ void mail_draw(mail_ui *ui, float hud_w) {
     }
 
     if (ui->level == LV_THREAD) {
-        const int nn = ui->thread == 1 ? g_ccount : g_count;
+        const int nn = ui->thread == 1 ? g_ccount : ui->thread == 2 ? g_ncount : g_count;
         acr_hud_text_size(lx + 20, 60, k_thread_name[ui->thread], 14, UI_HILITE, 255);
-        SDL_snprintf(line, sizeof line, "FROM %s    %d NOTICE%s", ui->thread == 1 ? "THE ARENA" : "RAVEN NET", nn, nn == 1 ? "" : "S");
+        SDL_snprintf(line, sizeof line, "FROM %s    %d NOTICE%s", ui->thread == 1 ? "THE ARENA" : "RAVEN NET",
+                     nn, nn == 1 ? "" : "S");
         acr_hud_text_size(lx + 20, 82, line, 10, UI_DIM, 255);
         acr_hud_rect(lx + 20, 98, w - 40, 1, 0x8f, 0x8a, 0x80, 255, 1);
         ui->rows = rows_below(BODY_TOP);

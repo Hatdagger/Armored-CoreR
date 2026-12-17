@@ -36,9 +36,11 @@ typedef enum garage_command {
     GC_VIDEO,       /* SYSTEM > SETTINGS > VIDEO */
     GC_AUDIO,       /* SYSTEM > SETTINGS > AUDIO */
     GC_GRAPHICS,    /* SYSTEM > SETTINGS > GRAPHICS (2026-12-07) */
+    GC_ACCESS,      /* SYSTEM > SETTINGS > ACCESSIBILITY (2026-12-17, docs/ACCESSIBILITY.md) */
     GC_AI,          /* SYSTEM > SETTINGS > AI PILOTS */
     GC_MAIL,        /* MISSION > MAIL: the inbox (mail.c) */
     GC_TRAINING,    /* MISSION > TRAINING: fly the new-player training (tutorial.h) */
+    GC_CHALLENGES,  /* MISSION > CHALLENGES: the daily and weekly challenges (challenges.h) */
     GC_UPDATES,     /* SYSTEM > SETTINGS > UPDATES (Android APK / PC desktop-latest from GitHub) */
     GC_SAVELOC,     /* DATA > SAVE LOCATION (Android): where the progress is kept (save_loc.h) */
     GC_REIMPORT,    /* SYSTEM > SETTINGS > RE-IMPORT DISC: pick a disc, import it over the old one */
@@ -54,6 +56,7 @@ typedef enum garage_command {
     GC_SPLIT_SOUND_NEXT,  /* MULTIPLAYER > SOUND (split screen): the next sound split choice */
     GC_AI_PILOT,    /* GARAGE > AI PILOT: AI pilot training (ai_pilot.h) */
     GC_AC1_WORKBENCH, /* ARENA > ARMORED CORE with the AC1 workbench on (ac1_workbench.h) */
+    GC_CAREER,      /* MISSION > PILOT CAREER (career.h) */
     GC_QUIT         /* SYSTEM > EXIT GAME (in a Rogue Arena run: back to its hub) */
 } garage_command;
 

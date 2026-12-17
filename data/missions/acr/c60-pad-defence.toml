@@ -1,0 +1,71 @@
+# C60 Pad Defence: Armored-CoreR's own mission (docs/missions/CUSTOM.md).
+# 2026-12-17. Our Twin Command (map 179). Chrome has landed two transports on
+# the south-west pad (game -11,250/-18,750, deck 1,500 up) and holds it with
+# you and two allied ACs. Murakumo sends four waves (`wave`, each once the
+# field is clear) down the grass strip between the posts: helicopters, tanks, gunships, then an
+# AC squad. Lose a transport and it's over.
+#
+# Unit x is the map file's (= -game x); start_at is game axes.
+
+id        = "C60"
+name      = "Pad Defence"
+requester = "Chrome"
+against   = "Murakumo Millennium"
+map       = 179
+reward    = 50000
+layout    = "none"
+fence     = 24000
+start_at  = [-1500, 0, -16000, 0]   # on the grass strip east of the pad, facing north
+music     = 50
+intro     = "battle"
+par       = "5:00"
+hidden    = ["sweep", "kills 10"]
+
+enemy_damage = 50
+enemy_impact = 50
+
+# 50-51: our transports by the pad
+unit = ["13:2", 13000, 0, -13000, 0, 12000]
+unit = ["13:2", 9500, 0, -13000, 0, 12000]
+# 52-53: our ACs
+squad_card  = [0, 2, 2, 1, 0, 255, 41, 255, 3, 2, 0, 0, 0]    # C42's card build
+ally_paint  = [34, 34, 38, 50, 40, 10, 10, 10, 12, 30, 30, 30] # Chrome grey and yellow
+squad_paint = [30, 30, 34, 56, 50, 10, 4, 4, 6, 30, 30, 30]   # Murakumo: grey and red
+squad_ap     = 50
+squad_damage = 45
+ac_unit = ["Landing Light", "FLARE", 4, 4, 14000, 0, -10500, 0, "COVER", 1]   # WG-AR1000 rifle, WM-MVG404
+ac_unit = ["Windsock", "GUST", 3, 2, 8500, 0, -10500, 0, "BALANCED", 1]      # WG-MG500, WM-S60/4
+allies = [50, 51, 52, 53]
+defend = [50, 51]
+
+# 54-56: first, in sight: helicopters over the grass strip
+unit = ["54:4", 0, -2000, -4000, 2048]
+unit = ["54:4", 3000, -2000, -2000, 2048]
+unit = ["54:4", -3000, -2000, -2000, 2048]
+# 57-60: wave 1: tanks up the grass strip
+unit = ["51:2", -1500, 0, 6000, 2048]
+unit = ["51:2", 1500, 0, 6000, 2048]
+unit = ["51:2", -1500, 0, 9000, 2048]
+unit = ["51:2", 1500, 0, 9000, 2048]
+# 61-63: wave 2: flying gunships
+unit = ["57:5", -5000, -1500, 10000, 2048]
+unit = ["57:5", 0, -1500, 12000, 2048]
+unit = ["57:5", 5000, -1500, 10000, 2048]
+# 64-66: wave 3: a Murakumo squad of three down the grass strip
+ac_unit = ["Rotor", "HOVER", 3, 1, 0, 0, 12000, 2048, "RUSH", 2]       # WG-MG500, WM-S40/2
+ac_unit = ["Downwash", "FLAP", 2, 2, -2500, 0, 13000, 2048, "FLANK", 2]     # WG-MGA1, WM-S60/4
+ac_unit = ["Autogyro", "PITCH", 4, 4, 2500, 0, 14000, 2048, "SNIPER", 2]  # WG-AR1000 rifle, WM-MVG404
+wave = [57, 58, 59, 60]
+wave = [61, 62, 63]
+wave = [64, 65, 66]
+
+trigger = ["time", 2, 0, 0, 0, "say", "Transports are refuelling. Keep Murakumo off the pad."]
+trigger = ["destroyed", 63, 0, 0, 0, "say", "Gunships down. Three ACs coming down the grass strip!"]
+
+win       = "destroy all"
+
+pages = [
+  "Two of our transports are down\non the south-west pad at Twin\nCommand to refuel. Murakumo\nwants them.",
+  "Keep @1both transports@0 alive and\ndestroy @1every attacker@0. They\ncome in waves down the middle.\nTwo of our ACs fight with you.",
+  "Theater of operations: \n  Twin Command\nAllies:\n  AC x2, transport x2\nEnemy forces:\n  Helicopter x3, tank x4\n  Gunship x3, AC x3\nObjective: Destroy all\n  Protect: transports",
+]

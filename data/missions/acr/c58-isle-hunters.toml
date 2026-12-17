@@ -1,0 +1,52 @@
+# C58 Isle Hunters: Armored-CoreR's own mission (docs/missions/CUSTOM.md).
+# 2026-12-17. Our Battery Isles (map 178). A squad of three Chrome ACs uses
+# the islands as cover: a sniper on the north island, a flanker and a leader
+# on the corners. When the squad is down, their spotter pair of gunships tries
+# to cover their retreat (a `wave`). An allied AC came with you.
+#
+# Unit x is the map file's (= -game x); start_at is game axes.
+
+id        = "C58"
+name      = "Isle Hunters"
+requester = "Murakumo Millennium"
+against   = "Chrome"
+map       = 178
+reward    = 50000
+layout    = "none"
+fence     = 24000
+start_at  = [0, 0, -20000, 0]
+music     = 50
+intro     = "rival"
+par       = "3:30"
+hidden    = ["ap 60", "flawless"]
+
+squad_card  = [1, 7, 0, 14, 0, 255, 255, 255, 0, 1, 0, 0, 2]   # light reverse-joint
+squad_paint = [8, 30, 34, 52, 52, 56, 4, 4, 6, 20, 30, 30]     # sea green and white
+ally_paint  = [8, 20, 40, 4, 10, 20, 8, 8, 8, 30, 30, 30]      # ours: blue
+squad_ap     = 55
+squad_damage = 45
+enemy_damage = 50
+enemy_impact = 50
+
+# 50: our AC, beside you
+ac_unit = ["Tidewater", "NEAP", 4, 2, -2500, 0, -19000, 0, "COVER", 1]   # WG-AR1000 rifle, WM-S60/4
+allies = [50]
+# 51-53: Chrome's island squad
+ac_unit = ["Lighthouse", "BEACON", 4, 2, 0, -600, 15000, 2048, "SNIPER", 2]      # WG-AR1000 rifle, WM-S60/4
+ac_unit = ["Riptide", "UNDERTOW", 3, 1, -15000, -600, 15000, 2048, "FLANK", 2]   # WG-MG500, WM-S40/2
+ac_unit = ["Breaker", "SPUME", 2, 4, 15000, -600, 0, 3072, "BALANCED", 2]        # WG-MGA1, WM-MVG404
+# 54-55: their cover, gunships, once the squad is down
+unit = ["57:5", 6000, -1500, 22000, 2048]
+unit = ["57:5", -6000, -1500, 22000, 2048]
+wave = [54, 55]
+
+trigger = ["time", 2, 0, 0, 0, "say", "Three Chrome ACs on the islands. Watch the north one: it's a sniper."]
+trigger = ["destroyed", 51, 0, 0, 0, "say", "Sniper down! Gunships will come for the others."]
+
+win       = "destroy all"
+
+pages = [
+  "A Chrome AC squad is hiding out\non the Battery Isles, using the\ngun islands as cover.",
+  "Destroy @1all three ACs@0. One is a\nsniper on the north island. Our\nAC goes in with you. Gunships\nmay come to cover their escape.",
+  "Theater of operations: \n  Battery Isles\nAllies:\n  AC x1\nEnemy forces:\n  AC x3, gunship x2\nObjective: Destroy all",
+]
