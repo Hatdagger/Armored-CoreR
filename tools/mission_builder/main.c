@@ -107,6 +107,8 @@ static char g_pref[1100];           /* the game's own folder (the builder's play
 static relay_req *g_share;          /* SHARE's upload while it runs */
 static char g_share_code[16];       /* the code it got */
 static char g_share_file[256];       /* ... for this file */
+static int g_share_listed;           /* the upload running is PUBLISH (listed in the game's MISSION HUB) */
+static int g_share_was_listed;       /* the code shown was published */
 static struct { int id; char label[48]; } g_maps[MAX_MAPS];
 static int g_map_count, g_map_cur = -1;
 static int g_roster_ok[512];    /* roster rows whose map is in this import */
@@ -965,7 +967,13 @@ static void share_player(char out[17]) {
     SDL_snprintf(out, 17, "%08x%08x", (unsigned)SDL_rand_bits(), (unsigned)(SDL_rand_bits() ^ (Uint32)SDL_GetTicksNS()));
     SDL_SaveFile(path, out, 16);
 }
-static void share_mission(void) {
+/* PUBLISH (2026-12-17): the same upload with `listed = 1`, so the mission is
+ * also listed in the game's MISSION HUB (MY MISSIONS > X) for anyone to
+ * browse, rate and get. SHARE again takes it off the hub (the code stays). */
+static void share_upload(int listed);
+static void share_mission(void) { share_upload(0); }
+static void publish_mission(void) { share_upload(1); }
+static void share_upload(int listed) {
     if (g_share) { say("STILL SHARING..."); return; }
     if (M.dirty || !M.file[0]) save_mission();
     if (M.dirty || !M.file[0]) return;   /* (save said why) */
@@ -978,12 +986,13 @@ static void share_mission(void) {
     char player[17];
     share_player(player);
     static char body[ACR_GEN1_CUSTOM_SHARE_MAX + 128];
-    const size_t n = acr_gen1_custom_share_write(player, M.file, t, len, body, sizeof body);
+    const size_t n = acr_gen1_custom_share_write_listed(player, M.file, t, len, listed, body, sizeof body);
     SDL_free(t);
     if (!n) { say("TOO BIG TO SHARE (32 KB AT MOST)"); return; }
     g_share = relay_start("POST", "/v1/missions", body, NULL);
     g_share_code[0] = 0;
-    say(g_share ? "SHARING %s..." : "COULD NOT START THE CONNECTION", M.file);
+    g_share_listed = listed;
+    say(g_share ? (listed ? "PUBLISHING %s..." : "SHARING %s...") : "COULD NOT START THE CONNECTION", M.file);
 }
 /* Each frame: the relay's answer. */
 static void share_poll(void) {
@@ -999,7 +1008,9 @@ static void share_poll(void) {
         SDL_strlcpy(g_share_code, code, sizeof g_share_code);
         SDL_SetClipboardText(code);
         SDL_strlcpy(g_share_file, M.file, sizeof g_share_file);
-        say("CODE %s COPIED%s. GAME: MY MISSIONS > X", code, again[0] == '1' ? " (SAME AS BEFORE)" : "");
+        g_share_was_listed = g_share_listed;
+        if (g_share_listed) say("IN THE MISSION HUB. CODE %s COPIED%s", code, again[0] == '1' ? " (SAME AS BEFORE)" : "");
+        else say("CODE %s COPIED%s. GAME: MY MISSIONS > X", code, again[0] == '1' ? " (SAME AS BEFORE)" : "");
     } else if (status == 0) say("COULD NOT REACH THE SHARING SERVER");
     else if (status == 429) say("TOO MANY UPLOADS TODAY. TRY TOMORROW");
     else if (status == 403 && SDL_strstr(why, "NAME NOT ALLOWED")) say("A WORD IN THE MISSION ISN'T ALLOWED: CHANGE ITS NAME OR TEXT");
@@ -1313,7 +1324,7 @@ static int g_btns;
 enum { B_MAP_PREV = 1, B_MAP_NEXT, B_TOOL_PLACE, B_TOOL_START, B_TOOL_SELECT, B_ROW0, B_NAME = 40, B_BRIEF,
        B_TIME_DN, B_TIME_UP, B_PAY_DN, B_PAY_UP, B_SAVE, B_NEW, B_OPEN, B_DELETE, B_LIST_UP, B_LIST_DN,
        B_MODE_MISSION, B_MODE_MAP, B_SRC_PREV, B_SRC_NEXT, B_VIEW_SRC, B_VIEW_YOURS, B_CLIP_TURN, B_CLIP_DN, B_CLIP_UP,
-       B_UNDO, B_CLEAR, B_TOOL_AREA, B_PTOP_DN, B_PTOP_UP, B_PLOW_DN, B_PLOW_UP, B_SHARE, B_ROLE, B_DROP, B_REDO,
+       B_UNDO, B_CLEAR, B_TOOL_AREA, B_PTOP_DN, B_PTOP_UP, B_PLOW_DN, B_PLOW_UP, B_SHARE, B_PUBLISH, B_ROLE, B_DROP, B_REDO,
        B_TOOL_TRIG, B_TRIG_NEW, B_TW, B_TD, B_TV_DN, B_TV_UP, B_TV2_DN, B_TV2_UP, B_TSAY, B_TOOL_DOOR, B_TO_DN, B_TO_UP, B_LOCK,
        B_V3D, B_VTURN_L, B_VTURN_R, B_VRESET, B_LVL_DN, B_LVL_UP, B_SHADE };
 
@@ -1646,11 +1657,10 @@ static void draw_bottom(float l, float y, float w) {
     button_box(l + bw + 4, y, bw, 18, "OPEN", 0, B_OPEN);
     button_box(l + 2 * (bw + 4), y, bw, 18, M.dirty ? "SAVE*" : "SAVE", M.dirty, B_SAVE);
     y += 22;
-    button_box(l, y, bw, 18, g_share ? "..." : "SHARE", 0, B_SHARE);
-    if (g_share_code[0] && !SDL_strcmp(g_share_file, M.file)) {
-        SDL_snprintf(c, sizeof c, "CODE %s", g_share_code);
-        text(l + bw + 8, y + 5, c, GOOD);
-    }
+    button_box(l, y, bw, 18, g_share && !g_share_listed ? "..." : "SHARE", 0, B_SHARE);
+    button_box(l + bw + 4, y, bw, 18, g_share && g_share_listed ? "..." : "PUBLISH", g_share_was_listed && g_share_code[0] && !SDL_strcmp(g_share_file, M.file), B_PUBLISH);
+    if (g_share_code[0] && !SDL_strcmp(g_share_file, M.file))
+        text(l + 2 * (bw + 4) + 2, y + 5, g_share_code, GOOD);
     y += 24;
     clip_copy(c, sizeof c, M.file[0] ? M.file : "(NOT SAVED YET)", (int)(w / 8));
     text(l, y, c, DIM);
@@ -2114,6 +2124,7 @@ static void press_button(int id) {
     case B_PAY_UP: M.reward = SDL_min(500000, M.reward + 1000); M.dirty = 1; break;
     case B_SAVE: save_mission(); break;
     case B_SHARE: share_mission(); break;
+    case B_PUBLISH: publish_mission(); break;
     case B_NEW: if (sure_to_drop("NEW")) { new_mission(); history_reset(); say("NEW MISSION"); } break;
     case B_OPEN: if (sure_to_drop("OPEN")) open_next(); break;
     case B_DELETE: delete_sel(); break;
@@ -2467,8 +2478,8 @@ static void run_script(SDL_Window *w, const char *script) {
         else if (!SDL_strncmp(cmd, "cut ", 4)) cut_by((float)SDL_atof(cmd + 4));
         else if (!SDL_strncmp(cmd, "mouse ", 6)) SDL_sscanf(cmd + 6, "%f %f", &g_mx, &g_my);
         else if (!SDL_strcmp(cmd, "save")) save_mission();
-        else if (!SDL_strcmp(cmd, "share")) {   /* waits for the answer (up to 20 s) */
-            share_mission();
+        else if (!SDL_strcmp(cmd, "share") || !SDL_strcmp(cmd, "publish")) {   /* waits for the answer (up to 20 s) */
+            if (cmd[0] == 'p') publish_mission(); else share_mission();
             for (int k = 0; k < 400 && g_share; ++k) { SDL_Delay(50); share_poll(); }
         }
         else if (!SDL_strcmp(cmd, "open")) open_next();

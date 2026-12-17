@@ -326,6 +326,7 @@ static int begin_attempt(acr_gen1_rogue *r, const acr_gen1_rogue_world *w, uint6
     r->start_seed = ac_seed; r->start_pending = 1;     /* the player picks 1 of 3 */
     r->stocked = 0; r->shop_n = 0;
     r->bonus_done = 0; memset(r->boons, 0, sizeof r->boons); r->boon_last = -1;
+    r->elites = 0; r->cond_wins = 0;
     return 1;
 }
 
@@ -1158,6 +1159,7 @@ size_t acr_gen1_rogue_write(const acr_gen1_rogue *r, char *buf, size_t size) {
     put_kv(&o, "reroll_win", r->reroll_win); put_kv(&o, "income", r->income); put_kv(&o, "plus", r->plus);
     put_kv(&o, "opts", r->opts); put_kv(&o, "points", r->points); put_kv(&o, "spent", r->spent);
     put_kv(&o, "stage", r->stage);
+    put_kv(&o, "elites", r->elites); put_kv(&o, "cond_wins", r->cond_wins);
     put_list(&o, "saved", &r->saved[0][0], 2 * r->saved_n);
     {
         uint8_t ex[ACR_GEN1_ROGUE_EXTRA_MAX];
@@ -1265,6 +1267,8 @@ int acr_gen1_rogue_read(acr_gen1_rogue *out, const char *text) {
     r.spent = (uint16_t)get_num(text, head_end, "spent", 0);
     r.stage = (uint8_t)get_num(text, head_end, "stage", 0);
     r.bonus_done = (uint8_t)get_num(text, head_end, "bonus_done", 0);
+    r.elites = (uint8_t)get_num(text, head_end, "elites", 0);
+    r.cond_wins = (uint8_t)get_num(text, head_end, "cond_wins", 0);
     get_list(text, head_end, "boons", r.boons, ACR_GEN1_BOON_COUNT);
     r.boon_last = -1;
     uint8_t sv[2 * ACR_GEN1_ROGUE_SAVED_MAX];

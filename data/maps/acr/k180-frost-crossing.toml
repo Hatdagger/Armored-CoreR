@@ -1,0 +1,19 @@
+# Armored-CoreR map 180: Frost Crossing (snow base). docs/maps/KITBASH.md.
+# Built at import time from PP map 63 (Destroy Receiving Base's snowfield):
+# its cross-shaped plated base in the middle as on the disc map, the broken
+# ridges cleared away and its round rocky hill set into all four corners.
+id      = 180
+version = 1
+name    = "Frost Crossing"
+sky     = 63
+# the base, its lift tower and the snow round it (the ridges left out)
+copy    = [63, -18750, -18750, 18750, 18750, 0, 0, 0, 0, 2, 3, 4, 5, 6]
+# the round hill in each corner
+pick    = [63, -26250, -18750, -11250, -3750, -18750, -18750, 0, 0, 2]
+pick    = [63, -26250, -18750, -11250, -3750, -18750, 18750, 1, 0, 2]
+pick    = [63, -26250, -18750, -11250, -3750, 18750, 18750, 2, 0, 2]
+pick    = [63, -26250, -18750, -11250, -3750, 18750, -18750, 3, 0, 2]
+# snow everywhere else
+fill    = [63, 0, -22500, -22500, 22500, 22500, 7500, 0]
+drop    = [0, 0, -22000, 0]
+area    = [-24500, -24500, 24500, 24500]

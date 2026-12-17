@@ -1,8 +1,10 @@
 #include "arena.h"
+#include "career.h"
 #include "pref_path.h"
 #include "partner_gate.h"
 #include "emblem.h"
 #include "ui_style.h"
+#include "ui_motion.h"
 #include "stage_preview.h"
 #include "stage_list.h"
 #include "acr_gen1_rank.h"
@@ -20,6 +22,8 @@
 #include "sfx.h"
 #include "vs_screen.h"
 #include "net_relay.h"
+#include "settings.h"
+#include "../../net/acr_emblem_wire.h"
 #include "gen2_ac.h"
 #include "gen2_garage.h"
 #include "../../gen1/acr_gen1_ai.h"
@@ -36,7 +40,7 @@
 
 /* AS_LADDER = the ranking list (rank, pilot, CHALLENGE); A opens AS_PROFILE,
  * the pilot's profile (Master of Arena's layout), where A challenges. */
-enum { AS_PICK, AS_LADDER, AS_ASK, AS_VS, AS_RESULT, AS_PROFILE, AS_REPORT };
+enum { AS_PICK, AS_LADDER, AS_ASK, AS_VS, AS_RESULT, AS_PROFILE, AS_REPORT, AS_SEASON };
 
 /* The stages offered: the shared fight list (stage_list.c; as Rogue Arena
  * and versus). Green Silo is the default. */
@@ -110,6 +114,7 @@ static struct {
     int rep_yes;                         /* AS_REPORT: the cursor on YES (NO first) */
     int fight_g2p;                       /* [Gen2] B3: the fight in hand is flown in your Gen 2 garage AC */
     int pay_gen2;                        /* [Gen2] B3: the result's prize went into the Gen 2 garage */
+    uint32_t purse;                      /* the result's season purse (docs/SEASONS.md), 0 none */
     } v;
     int stages[NSTAGE], nstages;
     /* the challenge window's stages: A.stages, and for a Community Arena AI
@@ -287,6 +292,118 @@ static void comm_load(void) {
     acr_gen1_community_record_read(&A.crec, t);
     SDL_free(t);
     acr_gen1_community_prune(&A.crec, &A.comm);
+}
+
+/* ---- ghost pilots' emblem pictures (2026-12-16) ----
+ * An AI pilot entry can bring its player's own emblem picture (docs/AI-PILOT.md
+ * "Ghost pilots"). The list names it by its check (emblem_pic); the picture
+ * itself is fetched once from the relay (GET /v1/emblems/<code>), one at a
+ * time while COMMUNITY ARENA is open, checked against that check and kept on
+ * this PC (ghost-emblem-<check>.ew), so it shows offline from then on.
+ * GRAPHICS > PLAYERS' EMBLEMS HIDE hides these too (the name's emblem then,
+ * which for a picture of their own is none). */
+static relay_req *g_pic_req;
+static uint32_t g_pic_want;                /* the check being fetched */
+static struct { uint32_t check, tex; uint8_t tried, failed; } g_pic[ACR_GEN1_COMMUNITY_MAX];
+static int g_pic_n;
+
+static void pic_path(char *out, size_t size, uint32_t check) {
+    char name[40];
+    SDL_snprintf(name, sizeof name, "ghost-emblem-%08x.ew", (unsigned)check);
+    pref_file(out, size, name);
+}
+
+static int pic_slot(uint32_t check) {
+    for (int i = 0; i < g_pic_n; ++i) if (g_pic[i].check == check) return i;
+    if (g_pic_n >= ACR_GEN1_COMMUNITY_MAX) return -1;
+    SDL_zero(g_pic[g_pic_n]);
+    g_pic[g_pic_n].check = check;
+    return g_pic_n++;
+}
+
+/* Packed bytes -> a texture, only when they are what the list named. */
+static uint32_t pic_make(int slot, const uint8_t *data, int len) {
+    if (slot < 0 || len <= 0 || acr_emblem_wire_check(data, len) != g_pic[slot].check) return 0;
+    g_pic[slot].tex = emblem_wire_texture(data, len);
+    return g_pic[slot].tex;
+}
+
+/* The picture's texture (0: not here yet, or none). Reads the kept file
+ * the first time it is asked for. */
+static uint32_t pic_texture(uint32_t check) {
+    const int k = check ? pic_slot(check) : -1;
+    if (k < 0) return 0;
+    if (!g_pic[k].tex && !g_pic[k].tried) {
+        g_pic[k].tried = 1;
+        char path[1200];
+        pic_path(path, sizeof path, check);
+        size_t n = 0;
+        uint8_t *d = SDL_LoadFile(path, &n);
+        if (d && n <= ACR_EMBLEM_WIRE_MAX && !pic_make(k, d, (int)n)) SDL_Log("community arena: kept emblem %08x doesn't match", (unsigned)check);
+        SDL_free(d);
+    }
+    return g_pic[k].tex;
+}
+
+/* Each frame while the Community Arena is open: the answer in hand, else
+ * the next picture the list names that isn't on this PC. */
+static void pic_poll(void) {
+    int status = 0;
+    const char *body = NULL;
+    if (g_pic_req) {
+        if (!relay_done(g_pic_req, &status, &body)) return;
+        const int k = pic_slot(g_pic_want);
+        static char b64[ACR_EMBLEM_WIRE_B64_MAX + 8];
+        static uint8_t bytes[ACR_EMBLEM_WIRE_MAX];
+        int n = 0;
+        if (status == 200 && body) {
+            relay_value(body, "emblem", b64, sizeof b64);
+            n = acr_emblem_wire_b64_decode(b64, (int)SDL_strlen(b64), bytes, sizeof bytes);
+        }
+        if (k >= 0 && n > 0 && pic_make(k, bytes, n)) {
+            char path[1200];
+            pic_path(path, sizeof path, g_pic_want);
+            SDL_SaveFile(path, bytes, (size_t)n);
+            SDL_Log("community arena: ghost emblem %08x fetched (%d bytes)", (unsigned)g_pic_want, n);
+        } else {
+            if (k >= 0) g_pic[k].failed = 1;   /* not again this session */
+            SDL_Log("community arena: ghost emblem %08x not fetched (status %d)", (unsigned)g_pic_want, status);
+        }
+        relay_free(g_pic_req);
+        g_pic_req = NULL;
+        return;
+    }
+    if (!is_comm(A.v.arena) || !relay_url()[0] || !g_settings.player_emblems) return;
+    for (int i = 0; i < A.comm.count; ++i) {
+        const uint32_t c = A.comm.e[i].emblem_pic;
+        if (!c || pic_texture(c)) continue;
+        const int k = pic_slot(c);
+        if (k < 0 || g_pic[k].failed) continue;
+        char path[64];
+        SDL_snprintf(path, sizeof path, "/v1/emblems/%s", A.comm.e[i].code);
+        g_pic_want = c;
+        g_pic_req = relay_start("GET", path, NULL, NULL);
+        if (!g_pic_req) g_pic[k].failed = 1;
+        return;
+    }
+}
+
+/* Community Arena entry `rank`'s emblem: its own picture when it brought
+ * one (and PLAYERS' EMBLEMS is SHOW), else the emblem by name. */
+static uint32_t comm_emblem(int rank) {
+    if (rank < 1 || rank > A.comm.count) return 0;
+    const acr_gen1_community_entry *e = &A.comm.e[rank - 1];
+    if (e->emblem_pic && g_settings.player_emblems) {
+        const uint32_t t = pic_texture(e->emblem_pic);
+        if (t) return t;
+    }
+    return SDL_strncmp(e->b.emblem, "u:", 2) ? emblem_texture(e->b.emblem) : 0;   /* (a "u:" name is only ever its player's own) */
+}
+
+/* A Community Arena entry flown by a player's trained pilot: a ghost, shown
+ * as AI wherever its name is (owner's rule: players always know it's AI). */
+static int comm_is_ghost(int rank) {
+    return rank >= 1 && rank <= A.comm.count && A.comm.e[rank - 1].ai_entry;
 }
 
 /* Asks the relay for the current list (nothing if one is on its way, no
@@ -582,6 +699,162 @@ int arena_late_prizes(void) {
     SDL_Log("arena: late Champion prize: category %d part %d", p.part_cat, p.part_index);
     save();
     return 1;
+}
+
+/* ---- arena seasons (2026-12-17; docs/SEASONS.md, acr_gen1_season.h) ----
+ * A season a calendar month (UTC) for the Community Arena, ACR ARENA and ACR
+ * DEEP LEAGUE. ACR_SEASON_NOW=YYYYMM[DD] pretends it is that date (testing);
+ * ACR_NO_SEASONS=1 turns the close (prizes, ladder restart) off. */
+static int season_today(int *year, int *month, int *day) {
+    const char *env = SDL_getenv("ACR_SEASON_NOW");
+    if (env && SDL_strlen(env) >= 6) {
+        const long v = SDL_strtol(env, NULL, 10);
+        const int has_day = SDL_strlen(env) >= 8;
+        *year = (int)(has_day ? v / 10000 : v / 100);
+        *month = (int)(has_day ? v / 100 % 100 : v % 100);
+        *day = has_day ? (int)(v % 100) : 1;
+        return acr_gen1_season_key(*year, *month) != 0;
+    }
+    SDL_Time t = 0;
+    SDL_DateTime d;
+    if (!SDL_GetCurrentTime(&t) || !SDL_TimeToDateTime(t, &d, false)) return 0;
+    *year = d.year; *month = d.month; *day = d.day;
+    return 1;
+}
+static uint32_t season_now(void) {
+    int y, m, d;
+    return season_today(&y, &m, &d) ? acr_gen1_season_key(y, m) : 0;
+}
+/* Days left in this season, today included. */
+static int season_days_left(void) {
+    int y, m, d;
+    if (!season_today(&y, &m, &d)) return 0;
+    static const int k_days[12] = { 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31 };
+    int n = k_days[(m - 1) % 12];
+    if (m == 2 && ((y % 4 == 0 && y % 100 != 0) || y % 400 == 0)) n = 29;
+    return n - d + 1 < 1 ? 1 : n - d + 1;
+}
+/* Your best AC's place in the Community Arena rankings now (0 none). */
+static int season_my_comm_rank(void) {
+    mine_load();
+    int best = 0;
+    for (int i = 0; i < A.comm.count; ++i)
+        if (A.comm.e[i].rank && acr_gen1_rank_mine_has(&g_mine, A.comm.e[i].code) && (!best || A.comm.e[i].rank < best))
+            best = A.comm.e[i].rank;
+    return best;
+}
+static int season_k(int a) {
+    return is_comm(a) ? ACR_GEN1_SEASON_COMM : a == ACR_GEN1_ARENA_ACR ? ACR_GEN1_SEASON_ACR
+         : a == ACR_GEN1_ARENA_ACR2 ? ACR_GEN1_SEASON_DEEP : -1;
+}
+
+/* The close's mail: each arena's finish, prizes, titles, emblems, the new season. */
+static void season_mail(const acr_gen1_season_close *c) {
+    char old_[16], new_[16], subject[48], line[160], cs[24];
+    static char body[2400];
+    acr_gen1_season_name(c->old_key, old_, sizeof old_);
+    acr_gen1_season_name(c->new_key, new_, sizeof new_);
+    SDL_snprintf(subject, sizeof subject, "%s SEASON RESULTS", old_);
+    body[0] = 0;
+    SDL_snprintf(line, sizeof line, "THE %s ARENA SEASON IS OVER.\n\n", old_);
+    SDL_strlcat(body, line, sizeof body);
+    for (int k = 0; k < ACR_GEN1_SEASON_ARENAS; ++k) {
+        const acr_gen1_season_award *w = NULL;
+        for (int i = 0; i < c->awards; ++i) if (c->award[i].arena == k) w = &c->award[i];
+        if (k == ACR_GEN1_SEASON_COMM) SDL_snprintf(line, sizeof line, "%s: %d BUILDS BEATEN", acr_gen1_season_arena_name(k), c->best[k]);
+        else if (c->best[k]) SDL_snprintf(line, sizeof line, "%s: BEST RANK %d, %d WINS", acr_gen1_season_arena_name(k), c->best[k], c->wins[k]);
+        else SDL_snprintf(line, sizeof line, "%s: %d WINS", acr_gen1_season_arena_name(k), c->wins[k]);
+        SDL_strlcat(body, line, sizeof body);
+        if (w) {
+            num((long)acr_gen1_season_prize(k, w->tier), cs, sizeof cs);
+            SDL_snprintf(line, sizeof line, "\n  %s  +%s C\n", acr_gen1_season_tier_name(k, w->tier), cs);
+        } else SDL_snprintf(line, sizeof line, "\n  NO PRIZE\n");
+        SDL_strlcat(body, line, sizeof body);
+    }
+    for (int i = 0; i < c->awards; ++i)
+        if (c->award[i].arena == ACR_GEN1_SEASON_TOP) {
+            num((long)acr_gen1_season_prize(ACR_GEN1_SEASON_TOP, c->award[i].tier), cs, sizeof cs);
+            SDL_snprintf(line, sizeof line, "TOP RAVEN: YOUR AC HELD #%d IN THE COMMUNITY RANKINGS\n  +%s C\n",
+                         c->award[i].place, cs);
+            SDL_strlcat(body, line, sizeof body);
+        }
+    if (c->credits) {
+        num((long)c->credits, cs, sizeof cs);
+        SDL_snprintf(line, sizeof line, "\nPAID INTO YOUR GARAGE: %s C\n", cs);
+        SDL_strlcat(body, line, sizeof body);
+    }
+    int titles = 0, emblems = 0;
+    for (int i = 0; i < c->awards; ++i) {
+        char t[64];
+        acr_gen1_season_title(&c->award[i], t, sizeof t);
+        if (!t[0]) continue;
+        if (!titles++) SDL_strlcat(body, "\nTITLES WON:\n", sizeof body);
+        SDL_snprintf(line, sizeof line, "  %s\n", t);
+        SDL_strlcat(body, line, sizeof body);
+        if (acr_gen1_season_emblem_id(&c->award[i], NULL, 0)) ++emblems;
+    }
+    if (emblems) {
+        SDL_snprintf(line, sizeof line, "\n%d SEASON EMBLEM%s: GARAGE > EMBLEM > WON.\n", emblems, emblems == 1 ? "" : "S");
+        SDL_strlcat(body, line, sizeof body);
+    }
+    SDL_snprintf(line, sizeof line, "\nTHE %s SEASON HAS BEGUN.\n", new_);
+    SDL_strlcat(body, line, sizeof body);
+    if (c->reset_mask) {
+        SDL_snprintf(line, sizeof line, "%s%s%s: A NEW LADDER, YOU START AT THE BOTTOM. ",
+                     c->reset_mask & (1 << ACR_GEN1_SEASON_ACR) ? "ACR ARENA" : "",
+                     (c->reset_mask & 6) == 6 ? " AND " : "",
+                     c->reset_mask & (1 << ACR_GEN1_SEASON_DEEP) ? "DEEP LEAGUE" : "");
+        SDL_strlcat(body, line, sizeof body);
+    }
+    SDL_snprintf(line, sizeof line, "THE FIRST WIN THIS SEASON OVER AN AC YOU HAVE BEATEN BEFORE PAYS %d%% OF ITS PRIZE.\n"
+                 "ARENA > SEASON (Y ON THE LIST) SHOWS YOUR STANDING.", ACR_GEN1_SEASON_PURSE_PCT);
+    SDL_strlcat(body, line, sizeof body);
+    mail_system(subject, body);
+    mail_game_arrived("ARENA SEASON");   /* NEW MAIL over the hub */
+    SDL_Log("arena season: %s closed, %d awards, %u credits, ladders reset 0x%x", old_, c->awards, (unsigned)c->credits,
+            (unsigned)c->reset_mask);
+}
+
+int arena_season_check(void) {
+    if (!A.ok || g_swapped) return 0;
+    const char *off = SDL_getenv("ACR_NO_SEASONS");
+    if (off && off[0] == '1') return 0;
+    const uint32_t now = season_now();
+    if (!now || A.s.season.key == now) return 0;
+    const uint32_t was = A.s.season.key;
+    acr_gen1_season_close c;
+    const int closed = acr_gen1_season_roll(&A.s, now, season_my_comm_rank(), &c);
+    if (!closed) {   /* the first season (or the clock went back): counting starts */
+        save();
+        SDL_Log("arena season: %u started (was %u)", (unsigned)now, (unsigned)was);
+        return 0;
+    }
+    if (c.credits && A.h) {
+        int64_t cr = (int64_t)A.h->credits + c.credits;
+        A.h->credits = (int32_t)(cr > ACR_GEN1_ARENA_CREDITS_MAX ? ACR_GEN1_ARENA_CREDITS_MAX : cr);
+    }
+    save();
+    if (c.awards || c.reset_mask) season_mail(&c);
+    else SDL_Log("arena season: %u closed quietly", (unsigned)c.old_key);
+    return c.credits != 0;
+}
+
+int arena_season_emblems(char out[][40], int max) {
+    int n = 0;
+    for (int i = A.s.season.nlog - 1; i >= 0 && n < max; --i)
+        if (acr_gen1_season_emblem_id(&A.s.season.log[i], out[n], 40)) ++n;
+    return n;
+}
+
+void arena_season_headline(char *out, size_t size) {
+    if (!out || !size) return;
+    char when[16];
+    acr_gen1_season_name(A.s.season.key ? A.s.season.key : season_now(), when, sizeof when);
+    const int d = season_days_left();
+    const int me = acr_gen1_arena_rank(&A.s, ACR_GEN1_ARENA_ACR);
+    if (me && me < A.s.a[ACR_GEN1_ARENA_ACR].places)
+        SDL_snprintf(out, size, "ARENA SEASON %s: %d DAY%s LEFT. YOU: ACR ARENA #%d", when, d, d == 1 ? "" : "S", me);
+    else SDL_snprintf(out, size, "ARENA SEASON %s: %d DAY%s LEFT", when, d, d == 1 ? "" : "S");
 }
 
 size_t arena_write_text(char *buf, size_t size) { return acr_gen1_arena_write(&A.s, buf, size); }
@@ -1038,9 +1311,14 @@ static void acr_line(acr_league *L, acr_gen1_rogue_foe *f, const char *key, cons
         const char *s = v;
         static const int order[6] = { ACR_GEN1_AI_SHOOT, ACR_GEN1_AI_BLADE, ACR_GEN1_AI_LOCK,
                                       ACR_GEN1_AI_AVOID, ACR_GEN1_AI_FLY, ACR_GEN1_AI_RANGE };
-        for (int k = 0; k < 6; ++k) f->ai.slider[order[k]] = (uint8_t)SDL_clamp(SDL_strtol(s, (char **)&s, 10), 0, 100);
-        f->ai.skill = (uint8_t)SDL_clamp(SDL_strtol(s, (char **)&s, 10), 0, 100);
-        f->ai.rebel = (uint8_t)SDL_clamp(SDL_strtol(s, (char **)&s, 10), 0, 9);
+        /* (each number read once before the clamp: SDL_clamp evaluates its
+         * argument more than once, and until 2026-12-17 every slider took a
+         * later number and skill and Human PLUS came out 0) */
+        long n_[8];
+        for (int k = 0; k < 8; ++k) n_[k] = SDL_strtol(s, (char **)&s, 10);
+        for (int k = 0; k < 6; ++k) f->ai.slider[order[k]] = (uint8_t)SDL_clamp(n_[k], 0, 100);
+        f->ai.skill = (uint8_t)SDL_clamp(n_[6], 0, 100);
+        f->ai.rebel = (uint8_t)SDL_clamp(n_[7], 0, 9);
     } else if (!SDL_strcmp(key, "prize")) {
         f->prize_money = (uint32_t)SDL_strtoul(v, NULL, 10);
     } else if (!SDL_strcmp(key, "about")) {
@@ -1163,6 +1441,18 @@ static int acr_stage_of(int a, int d) {
 const char *arena_acr_emblem(int arena, int disc_rank) {
     const acr_league *L = acr_of(arena);
     return L && disc_rank >= 1 && disc_rank < ACR_PLACES ? L->emblem[disc_rank - 1] : "";
+}
+
+/* Hireable wingmen (wingmen.c): league arena a's AC at disc rank d, NULL
+ * when it is out of the list here; its class line and team when asked. */
+const acr_gen1_rogue_foe *arena_acr_ac(int a, int d, char *cls, size_t cls_size, char *team, size_t team_size) {
+    const acr_league *L = acr_of(a);
+    if (!A.ok || !L || !L->ncls || d < 1 || d >= ACR_PLACES || L->absent[d]) return NULL;
+    const acr_gen1_rogue_foe *f = acr_gen1_arena_foe(&A.w, a, d);
+    if (!f || !f->pilot[0] || f->pilot[0] == '?') return NULL;
+    if (cls && cls_size) SDL_strlcpy(cls, acr_class_line(a, d), cls_size);
+    if (team && team_size) SDL_strlcpy(team, L->team[d - 1], team_size);
+    return f;
 }
 
 /* "CLASS A  THE CROWN" for the opponent at disc rank d ("" none). */
@@ -1435,8 +1725,12 @@ static void ladder_home(void) {
 
 static void foe_name(const acr_gen1_rogue_foe *f, char *out, size_t size) {
     if (!f) { SDL_snprintf(out, size, "?"); return; }
-    if (f->ac[0] && f->pilot[0]) SDL_snprintf(out, size, "%s / %s", f->ac, f->pilot);
-    else SDL_snprintf(out, size, "%s", f->ac[0] ? f->ac : f->pilot);
+    /* A Community Arena entry (arena 255) is always flown by AI, a player's
+     * trained pilot or the hard AI: its pilot shows as AI wherever its name
+     * goes (the fight intro, results, REPORT; ghost pilots, 2026-12-16). */
+    const char *ai = f->arena == 255 ? " (AI)" : "";
+    if (f->ac[0] && f->pilot[0]) SDL_snprintf(out, size, "%s / %s%s", f->ac, f->pilot, ai);
+    else SDL_snprintf(out, size, "%s%s", f->ac[0] ? f->ac : f->pilot, ai);
 }
 
 static const acr_gen1_rogue_foe *foe_at_in(int arena, int rank) {
@@ -1589,7 +1883,7 @@ static void vs_start(void) {
     s.rank[0] = me;
     s.rank[1] = is_comm(a) ? 0 : rank;
     s.emblem[0] = A.h ? emblem_texture(A.h->emblem) : 0;
-    s.emblem[1] = is_comm(a) ? (rank >= 1 && rank <= A.comm.count ? emblem_texture(A.comm.e[rank - 1].b.emblem) : 0)
+    s.emblem[1] = is_comm(a) ? comm_emblem(rank)
                              : vs_emblem(A.import_dir, a, acr_gen1_arena_holder(&A.s, a, rank));
     A.v.fight.emblem[0] = s.emblem[0];
     A.v.fight.emblem[1] = s.emblem[1];
@@ -1722,6 +2016,23 @@ int arena_coop_foe(int arena, int rank, rogue_fight *out, uint16_t *options) {
     return 0;
 }
 
+/* QUICK MATCH's AI ghost (quick_match.h): a Community Arena player's AI
+ * (their build, paint and trained pilot), picked by `pick`; 0 when this PC
+ * has no list. Its name ends "(AI)". Nothing is booked. */
+int arena_quick_ghost(uint32_t pick, rogue_fight *out, uint16_t *options, char *pilot, size_t pilot_size) {
+    if (A.comm.count <= 0) return 0;
+    const int i = (int)(pick % (uint32_t)A.comm.count);
+    const acr_gen1_rogue_foe *f = &A.comm_foe[i];
+    SDL_zero(*out);
+    for (int s = 0; s < SLOT_COUNT; ++s) out->parts[1][s] = f->parts[s];
+    memcpy(out->colours[1], f->colours, sizeof out->colours[1]);
+    out->ai = f->ai;
+    SDL_snprintf(out->name[1], sizeof out->name[1], "%.20s", A.comm.e[i].b.ac_name);
+    if (pilot) SDL_snprintf(pilot, pilot_size, "%.16s (AI)", A.comm.e[i].b.pilot_name);
+    if (options) *options = f->options;
+    return 1;
+}
+
 int arena_beaten(int a, int disc_rank) {
     if (a < 0 || a >= ACR_GEN1_ARENA_COUNT || disc_rank < 1 || disc_rank > ACR_GEN1_ARENA_PLACES) return 0;
     const int places = A.s.a[a].places;
@@ -1743,6 +2054,9 @@ int arena_fight_over(int result) {
         A.v.pay.rematch = A.v.comm_was_beaten;
         acr_gen1_community_book(&A.crec, comm_code(A.v.fight_disc), result == 1);
         comm_save();
+        A.v.purse = 0;
+        if (result == 1 && !g_swapped) { acr_gen1_season_comm_win(&A.s.season, comm_code(A.v.fight_disc)); save(); }
+        career_arena("COMMUNITY ARENA", A.v.pay_foe, result == 1, 0, 0);   /* the pilot career (career.h) */
         A.v.arena = A.v.fight_arena;
         A.v.screen = AS_RESULT;
         A.v.rcur = 0;
@@ -1762,7 +2076,18 @@ int arena_fight_over(int result) {
     if (A.v.pay_gen2) {   /* [Gen2] B3: AC2's prize into the Gen 2 garage (no prize parts on the USA disc) */
         if (booked && A.v.pay.won && A.v.pay.money) A.v.pay.money = (uint32_t)gen2_garage_pay((long)A.v.pay.money);
     } else if (booked && A.v.pay.won && A.h) acr_gen1_arena_pay(A.h, &A.v.pay);
+    A.v.purse = 0;
+    if (booked && A.v.pay.won && !A.v.pay.rematch && season_k(A.v.fight_arena) > 0 && !g_swapped) {
+        /* the season: best rank, wins, and the purse for an AC paid in an earlier season */
+        A.v.purse = acr_gen1_season_win(&A.s.season, season_k(A.v.fight_arena), disc_, A.v.pay.new_rank,
+                                        f ? f->prize_money : 0, A.v.pay.money);
+        if (A.v.purse && A.h) {
+            int64_t cr = (int64_t)A.h->credits + A.v.purse;
+            A.h->credits = (int32_t)(cr > ACR_GEN1_ARENA_CREDITS_MAX ? ACR_GEN1_ARENA_CREDITS_MAX : cr);
+        }
+    }
     save();
+    career_arena(section_title(A.v.fight_arena, 0), A.v.pay_foe, result == 1, 0, A.v.fight_rank == 1);   /* the pilot career */
     A.v.arena = A.v.fight_arena;
     A.v.screen = AS_RESULT;
     A.v.rcur = 0;
@@ -2032,6 +2357,7 @@ static arena_command input(garage_action a) {
             A.v.snd = SFX_UI_CURSOR;
             return AC_NONE;
         }
+        if (a == GA_INFO && season_k(A.v.arena) >= 0) { A.v.screen = AS_SEASON; return AC_NONE; }   /* the season's page */
         if (a == GA_UP || a == GA_DOWN) { A.v.lcur = step(A.v.lcur, count, a); scroll_to_cursor(); return AC_NONE; }
         if (a == GA_LEFT || a == GA_RIGHT) {   /* a page of rows at a time */
             A.v.lcur += a == GA_LEFT ? -LADDER_ROWS : LADDER_ROWS;
@@ -2084,6 +2410,10 @@ static arena_command input(garage_action a) {
         A.v.screen = AS_ASK;
         return AC_NONE;
     }
+    case AS_SEASON:   /* the season's page: any of A / B / Y back to the list */
+        if (a == GA_CANCEL || a == GA_OK || a == GA_INFO) { A.v.screen = AS_LADDER; A.v.snd = SFX_UI_BACK; return AC_NONE; }
+        A.v.snd = -3;
+        return AC_NONE;
     case AS_REPORT:   /* REPORT THIS BUILD? YES / NO (NO first) */
         if (a == GA_LEFT || a == GA_RIGHT || a == GA_UP || a == GA_DOWN) { A.v.rep_yes = !A.v.rep_yes; A.v.snd = SFX_UI_CURSOR; return AC_NONE; }
         if (a == GA_CANCEL || (a == GA_OK && !A.v.rep_yes)) { A.v.screen = AS_PROFILE; A.v.snd = SFX_UI_BACK; return AC_NONE; }
@@ -2355,41 +2685,88 @@ static void draw_ladder(float hud_w, int elapsed_ms) {
     const int unranked = (A.v.arena == ACR_GEN1_ARENA_MOA && A.v.page == 1) || is_comm(A.v.arena);
     const int comm = is_comm(A.v.arena);
     if (!unranked || comm) txt(lx + 8, 54, "RANK", TXT_S, DIM);
-    txt(lx + 96, 54, "PILOT", TXT_S, DIM);
-    if (comm) txt(lx + 224, 54, !A.v.comm_newest && A.comm.ranked ? "BY RANK" : "NEWEST FIRST", TXT_S, DIM);
+    txt(lx + 96, 54, comm ? "AI PILOT" : "PILOT", TXT_S, DIM);   /* (every Community Arena entry is flown by AI) */
+    if (comm) txt(lx + 248, 54, !A.v.comm_newest && A.comm.ranked ? "BY RANK" : "NEWEST FIRST", TXT_S, DIM);
     txt_right(lx + lw - 8, 54, "CHALLENGE", TXT_S, DIM);
+    /* Screen motion (ui_motion.h): the rows arrive one after another; when your
+     * place has changed since the list was last up, your row travels from the
+     * old place to the new one, its number runs to the new rank and an arrow
+     * says how far (about 2.5 s). */
+    static ui_motion s_mo;
+    static int s_seen[16], s_chg_arena = -1, s_chg_by;
+    static uint64_t s_chg_at;
+    const uint64_t now = SDL_GetTicks();
+    const int mo = ui_motion_ms(&s_mo, A.v.arena * 8 + A.v.page), live = ui_motion_on();
+    if (me > 0 && A.v.arena >= 0 && A.v.arena < 16) {
+        if (s_seen[A.v.arena] && s_seen[A.v.arena] != me) { s_chg_arena = A.v.arena; s_chg_by = s_seen[A.v.arena] - me; s_chg_at = now; }
+        s_seen[A.v.arena] = me;
+    }
+    const int chg_ms = live && s_chg_arena == A.v.arena && now - s_chg_at < 2600 ? (int)(now - s_chg_at) : -1;
     for (int i = 0; i < LADDER_ROWS && A.v.ltop + i < count; ++i) {
         const int rank = rows[A.v.ltop + i];
-        const float y = top + rowh * (float)i, ty = y + (rowh - 6 - TXT_L) * 0.5f;
+        const float in = ui_motion_row(mo, i);
+        if (in <= 0.0f) continue;
+        const float cf = rank == me && chg_ms >= 0 ? ui_motion_ease((float)(chg_ms - 250) / 900.0f) : 1.0f;
+        const float travel = (float)SDL_clamp(rank == me && chg_ms >= 0 ? s_chg_by : 0, -2, 2) * rowh * (1.0f - cf);
+        const float y = top + rowh * (float)i + travel, ty = y + (rowh - 6 - TXT_L) * 0.5f;
+        const float rx = lx + (1.0f - in) * 48.0f;
         const int sel = A.v.ltop + i == A.v.lcur;
-        panel(lx, y, lw, rowh - 6);
-        if (sel) ui_select(lx + 3, y + 3, lw - 6, rowh - 12);   /* fills the row (row_bar is for 8-unit text) */
+        panel(rx, y, lw, rowh - 6);
+        if (sel) ui_select(rx + 3, y + 3, lw - 6, rowh - 12);   /* fills the row (row_bar is for 8-unit text) */
+        if (rank == me && live) ui_motion_corners(rx + 1, y + 1, lw - 2, rowh - 8, now, 0x8c, 0xe0, 0x9a);   /* your row */
         char line[64];
         if (!unranked) {
-            SDL_snprintf(line, sizeof line, "%d", rank);
-            txt_right(lx + 72, ty, line, TXT_L, WHITE);
+            SDL_snprintf(line, sizeof line, "%d", rank == me && chg_ms >= 0 ? rank + (int)((float)s_chg_by * (1.0f - cf)) : rank);
+            txt_right(rx + 72, ty, line, TXT_L, WHITE);
         } else if (comm) {   /* the community rankings' place (docs/RANKINGS.md); NEW until ranked */
             const int cr = rank >= 1 && rank <= A.comm.count ? A.comm.e[rank - 1].rank : 0;
-            if (cr) { SDL_snprintf(line, sizeof line, "%d", cr); txt_right(lx + 72, ty, line, TXT_L, WHITE); }
-            else txt_right(lx + 72, ty, "NEW", TXT_S, DIM);
+            if (cr) { SDL_snprintf(line, sizeof line, "%d", cr); txt_right(rx + 72, ty, line, TXT_L, WHITE); }
+            else if (!live || (now / 450) % 4 != 3) txt_right(rx + 72, ty, "NEW", TXT_S, DIM);
         }
         char name[64];
         rank_pilot(rank, name, sizeof name);
         SDL_snprintf(line, sizeof line, "%.16s", name);
         const int can = rank != me && fightable(rank) && why_at(rank) == ACR_GEN1_ARENA_OK;
-        if (rank == me) txt(lx + 96, ty, line, TXT_L, GOOD);
-        else if (can) txt(lx + 96, ty, line, TXT_L, HILITE);
-        else txt(lx + 96, ty, line, TXT_L, WHITE);
-        if (is_comm(A.v.arena) && comm_beaten(rank)) txt_right(lx + lw - 16, ty, "WON", TXT_L, GOOD);   /* beaten: a rematch now */
-        else if (can) txt_right(lx + lw - 16, ty, "CLG", TXT_L, HILITE);
+        if (rank == me) txt(rx + 96, ty, line, TXT_L, GOOD);
+        else if (can) txt(rx + 96, ty, line, TXT_L, HILITE);
+        else txt(rx + 96, ty, line, TXT_L, WHITE);
+        if (rank == me && chg_ms >= 0 && (chg_ms > 600 || (chg_ms / 100) % 2 == 0)) {   /* how far you moved */
+            const int up = s_chg_by > 0;
+            const float ax = rx + lw - 112, ay = ty + 4 + (up ? -1.0f : 1.0f) * 3.0f * SDL_sinf((float)chg_ms * 0.012f);
+            for (int k = 0; k < 8; ++k)   /* a small arrow head, up or down */
+                acr_hud_rect(ax + 8 - (float)k, up ? ay + (float)k : ay + 15 - (float)k, 2.0f * (float)k + 2, 1,
+                             up ? 0x8c : 0xff, up ? 0xe0 : 0x5a, up ? 0x9a : 0x4e, 255, 1);
+            acr_hud_rect(ax + 5, up ? ay + 8 : ay, 8, 8, up ? 0x8c : 0xff, up ? 0xe0 : 0x5a, up ? 0x9a : 0x4e, 255, 1);
+            SDL_snprintf(line, sizeof line, "%d", up ? s_chg_by : -s_chg_by);
+            if (up) txt(ax + 24, ty + 4, line, TXT_S, GOOD); else txt(ax + 24, ty + 4, line, TXT_S, BAD);
+        }
+        if (is_comm(A.v.arena) && comm_beaten(rank)) txt_right(rx + lw - 16, ty, "WON", TXT_L, GOOD);   /* beaten: a rematch now */
+        else if (can) txt_right(rx + lw - 16, ty, "CLG", TXT_L, HILITE);
+        if (can && sel && live) {   /* the open challenge: a mark runs along the row's foot */
+            const float u = (float)(now % 1400u) / 1400.0f;
+            acr_hud_rect(rx + 6 + (lw - 52) * u, y + rowh - 11, 40, 1, 0xff, 0xec, 0xc8, (uint8_t)(220.0f * (1.0f - u)), 1);
+        }
     }
     if (count > LADDER_ROWS) {   /* scroll marks */
         if (A.v.ltop > 0) txt(lx + lw + 4, top + 12, "^", TXT_S, HILITE);
         if (A.v.ltop + LADDER_ROWS < count) txt(lx + lw + 4, top + rowh * (LADDER_ROWS - 1) + 12, "v", TXT_S, HILITE);
     }
+    const int sk = season_k(A.v.arena);
+    if (sk >= 0) {   /* the season strip under the list (docs/SEASONS.md) */
+        char when[16], strip[80];
+        acr_gen1_season_name(A.s.season.key ? A.s.season.key : season_now(), when, sizeof when);
+        const int t = acr_gen1_season_tier(&A.s.season, sk), d = season_days_left();
+        SDL_snprintf(strip, sizeof strip, "%s: %d DAY%s LEFT", when, d, d == 1 ? "" : "S");
+        acr_hud_rect(lx, 412, lw, 24, 0, 0, 0, 150, 1);
+        txt(lx + 8, 416, strip, TXT_S, HILITE);
+        if (t) txt_right(lx + lw - 8, 416, acr_gen1_season_tier_name(sk, t), TXT_S, GOOD);
+        else txt_right(lx + lw - 8, 416, "NO TIER YET", TXT_S, WHITE);
+    }
     message(hud_w, elapsed_ms);
-    hints(hud_w, comm ? "UP/DOWN: PILOT   A: PROFILE   X: SORT   B: BACK"
-                      : "UP/DOWN: PILOT   LEFT/RIGHT: PAGE   A: PROFILE   B: BACK");
+    if (sk >= 0)
+        hints(hud_w, comm ? "UP/DOWN: PILOT   A: PROFILE   X: SORT   Y: SEASON   B: BACK"
+                          : "UP/DOWN: PILOT   LEFT/RIGHT: PAGE   A: PROFILE   Y: SEASON   B: BACK");
+    else hints(hud_w, "UP/DOWN: PILOT   LEFT/RIGHT: PAGE   A: PROFILE   B: BACK");
 }
 
 /* `text` word-wrapped into lines of `cols` characters from (x, y), at most
@@ -2435,37 +2812,99 @@ static int wrap_lines(const char *text, int cols, char out[][128], int max) {
     return n;
 }
 
-/* ACR ARENA / DEEP LEAGUE profiles carry more than the box's 4 lines (owner
- * wants the box short, 2026-11-29): the text turns its page every 6 s, the
- * AC's ties on the last page, with "1/3" in the corner. */
-static void draw_acr_pages(float x, float y, int cols, float right, float bottom, const char *about, const char *ties,
-                           int key, int elapsed_ms) {
-    static int last_key = -1, ms;
-    if (key != last_key) { last_key = key; ms = 0; }
-    ms += elapsed_ms;
-    char a[16][128], b[8][128];
-    const int na = wrap_lines(about, cols, a, 16);
-    char tl[160];
-    SDL_snprintf(tl, sizeof tl, "TIES: %s", ties ? ties : "");
-    const int nb = ties && ties[0] ? wrap_lines(tl, cols, b, 8) : 0;
-    const int pa = (na + 3) / 4, pb = (nb + 3) / 4, pages = pa + pb;
-    if (!pages) return;
-    const int page = (ms / 6000) % pages;
+/* What A does on a profile, in the footer. */
+static void profile_hints(float hud_w, int rank, int mine, const acr_gen1_rogue_foe *f) {
+    const char *hint = "UP/DOWN: PILOT   B: LIST";
+    if (!mine && f && fightable(rank)) {
+        const acr_gen1_arena_why why = why_at(rank);
+        if (why != ACR_GEN1_ARENA_OK) hint = acr_gen1_arena_why_text(why);
+        else if (is_rematch(A.v.arena, rank)) hint = is_comm(A.v.arena) ? "UP/DOWN: PILOT   A: REMATCH   B: LIST   Y: REPORT"
+                                                                          : "UP/DOWN: PILOT   A: REMATCH   B: LIST";
+        else hint = is_comm(A.v.arena) ? "UP/DOWN: PILOT   A: CHALLENGE   B: LIST   Y: REPORT"
+                                       : "UP/DOWN: PILOT   A: CHALLENGE   B: LIST";
+    }
+    hints(hud_w, hint);
+}
+
+/* ACR ARENA / DEEP LEAGUE profile (owner, 2026-12-15: lay it out to fit all
+ * the text rather than turn pages). A shorter top row: one panel with the
+ * emblem, rank, pilot, AC, class and team (60% of the width), the AC beside it; then a text box
+ * the full width of the screen, 9 lines of 36 characters at the profile
+ * size, the AC's story in white and its ties (only some ACs have them) in
+ * yellow under it. tools/arena/acr_arena_check.py keeps every AC's text
+ * within the 9 lines. */
+#define ACR_TEXT_LINES 9
+static void draw_acr_profile(float hud_w, int elapsed_ms) {
+    char title[64], line[96];
+    const int me = my_rank(A.v.arena);
+    ladder_title(title, sizeof title);
+    header(hud_w, title);
+    const int rank = cursor_rank();
+    const acr_gen1_rogue_foe *f = foe_at(rank);
+    const int mine = rank == me && A.h;
+    const acr_league *L = acr_of(A.v.arena);
+    const float W = hud_w - 32 < 608 ? hud_w - 32 : 608, x0 = hud_w * 0.5f - W * 0.5f;
+    const float top = 50, th = 172, lw = W * 0.60f, px = x0 + lw + 8, pw = W - lw - 8;
+    /* emblem, RANK, then PILOT / AC / CLASS / TEAM as label + value rows */
+    panel(x0, top, lw, th);
+    const uint32_t em = mine ? 0 : vs_emblem(A.import_dir, A.v.arena, acr_gen1_arena_holder(&A.s, A.v.arena, rank));
+    if (em) acr_hud_sprite(em, 64, 64, 0, 0, 64, 64, x0 + 10, top + 8, 64, 64, 255, 255, 255, 255, ACR_HUD_ALPHA);
+    const float rx = em ? x0 + 88 : x0 + 12;
+    txt(rx, top + 14, "RANK", TXT_S, DIM);
+    SDL_snprintf(line, sizeof line, "%d", rank);
+    txt(rx, top + 38, line, TXT_L, WHITE);
+    const int cl = f ? acr_class_of(A.v.arena, f->rank) : -1;
+    const char *rows[4][2] = {
+        { "PILOT", mine ? (A.h->pilot_name[0] ? A.h->pilot_name : "YOU") : (f ? f->pilot : "?") },
+        { "AC", mine ? A.h->ac_name : (f ? f->ac : "?") },
+        { "CLASS", "" },
+        { "TEAM", "" },
+    };
+    char cls[48];
+    if (cl >= 0) { SDL_snprintf(cls, sizeof cls, "%c %s", L->letter[cl], L->cname[cl]); rows[2][1] = cls; }
+    if (!mine && f && f->rank >= 1 && f->rank <= ACR_PLACES - 1) rows[3][1] = L->team[f->rank - 1][0] ? L->team[f->rank - 1] : "SOLO";
+    const float vx = x0 + 100, vw = x0 + lw - 10 - vx;
     for (int i = 0; i < 4; ++i) {
-        if (page < pa) { const int k = page * 4 + i; if (k < na) txt(x, y + 22.0f * (float)i, a[k], TXT_S, WHITE); }
-        else { const int k = (page - pa) * 4 + i; if (k < nb) txt(x, y + 22.0f * (float)i, b[k], TXT_S, HILITE); }
+        if (!rows[i][1][0]) continue;
+        const float y = top + 84 + 22.0f * (float)i;
+        txt(x0 + 12, y, rows[i][0], TXT_S, DIM);
+        /* a long value steps down a size rather than being cut */
+        const float sz = (float)SDL_strlen(rows[i][1]) * TXT_S > vw ? 12.0f : TXT_S;
+        SDL_snprintf(line, sizeof line, "%.*s", (int)(vw / sz), rows[i][1]);
+        if (i == 0) txt(vx, y + (TXT_S - sz) * 0.5f, line, sz, HILITE);
+        else txt(vx, y + (TXT_S - sz) * 0.5f, line, sz, WHITE);
     }
-    if (pages > 1) {
-        char pg[16];
-        SDL_snprintf(pg, sizeof pg, "%d/%d", page + 1, pages);
-        txt_right(right, bottom, pg, 12.0f, DIM);
+    /* the AC */
+    panel(px, top, pw, th);
+    if (mine || f) {
+        int parts[SLOT_COUNT];
+        for (int s = 0; s < SLOT_COUNT; ++s) parts[s] = mine ? A.h->fitted[s] : f->parts[s];
+        if (mine && g_draw_paint)
+            g_draw_paint(parts, (const uint8_t (*)[4][3])A.h->paint, px + 4, top + 4, pw - 8, th - 8, 1.0f, profile_yaw(parts), 0, 1.0f);
+        else draw_ac_picture(parts, mine ? (const uint8_t (*)[3])A.h->colours : f->colours, px + 4, top + 4, pw - 8, th - 8);
     }
+    /* the story, then the ties */
+    const float by = top + th + 8, bh = UI_BOTTOM - 6 - by, tx = x0 + 12;
+    panel(x0, by, W, bh);
+    const int cols = (int)((W - 24) / TXT_S);
+    char a[ACR_TEXT_LINES][128], b[ACR_TEXT_LINES][128], tl[160];
+    const char *about = mine ? "YOU." : f && f->about[0] ? f->about : "NO PROFILE TEXT.";
+    const int na = wrap_lines(about, cols, a, ACR_TEXT_LINES);
+    const char *ties = !mine && f && f->rank >= 1 && f->rank < ACR_PLACES ? L->ties[f->rank - 1] : "";
+    SDL_snprintf(tl, sizeof tl, "TIES: %s", ties);
+    const int nb = ties[0] ? wrap_lines(tl, cols, b, ACR_TEXT_LINES - na) : 0;
+    const float pitch = 20.0f;
+    for (int i = 0; i < na; ++i) txt(tx, by + 12 + pitch * (float)i, a[i], TXT_S, WHITE);
+    for (int i = 0; i < nb; ++i) txt(tx, by + 18 + pitch * (float)(na + i), b[i], TXT_S, HILITE);   /* 6 px apart from the story */
+    message(hud_w, elapsed_ms);
+    profile_hints(hud_w, rank, mine, f);
 }
 
 /* The pilot's profile (Master of Arena's): RANK box, PILOT / AC box, the AC
  * on the right, the emblem and profile text in the wide box below. No prize
  * box (owner, 2026-11-29); what A does is in the footer. */
 static void draw_profile(float hud_w, int elapsed_ms) {
+    if (is_acr(A.v.arena)) { draw_acr_profile(hud_w, elapsed_ms); return; }
     char title[64], line[96];
     const int me = my_rank(A.v.arena);
     ladder_title(title, sizeof title);
@@ -2496,35 +2935,18 @@ static void draw_profile(float hud_w, int elapsed_ms) {
         const char *g2n_ = mine && gen2_pilot_in(A.v.arena) ? gen2_garage_ac_name() : NULL;   /* [Gen2] B3 */
         const char *acn = mine ? (gen2_pilot_in(A.v.arena) ? (g2n_ ? g2n_ : "GEN 2 TEST AC") : A.h->ac_name) : (f ? f->ac : "?");
         const int fit = (int)((lw - 24) / TXT_L);
-        const int cl = !mine && f && is_acr(A.v.arena) ? acr_class_of(A.v.arena, f->rank) : -1;
-        /* a long name steps down a size rather than being cut (ACR leagues' names run long) */
+        /* a long name steps down a size rather than being cut */
         const float ps = (int)SDL_strlen(pil) > fit ? TXT_S : TXT_L, as = (int)SDL_strlen(acn) > fit ? TXT_S : TXT_L;
-        if (cl < 0) {
-            txt(x0 + 12, 110 + 30, "PILOT", TXT_S, DIM);
+        {
+            const int comm = !mine && is_comm(A.v.arena);
+            txt(x0 + 12, 110 + 30, comm ? "AI PILOT" : "PILOT", TXT_S, DIM);
+            if (comm)   /* ghost pilots (2026-12-16): whose habits fly it */
+                txt(x0 + 12, 110 + 162, comm_is_ghost(rank) ? "PLAYER'S AI GHOST" : "FLOWN BY HARD AI", TXT_S, 0xf2, 0xb3, 0x3d);
             SDL_snprintf(line, sizeof line, "%.*s", (int)((lw - 24) / ps), pil);
             txt(x0 + 12, 110 + 52 + (TXT_L - ps) * 0.5f, line, ps, HILITE);
             txt(x0 + 12, 110 + 106, "AC", TXT_S, DIM);
             SDL_snprintf(line, sizeof line, "%.*s", (int)((lw - 24) / as), acn);
             txt(x0 + 12, 110 + 128 + (TXT_L - as) * 0.5f, line, as, WHITE);
-        } else {   /* ACR leagues: pilot, AC, class and team, packed */
-            const acr_league *L = acr_of(A.v.arena);
-            const int fit_s = (int)((lw - 24) / TXT_S);
-            txt(x0 + 12, 110 + 10, "PILOT", TXT_S, DIM);
-            SDL_snprintf(line, sizeof line, "%.*s", (int)((lw - 24) / ps), pil);
-            txt(x0 + 12, 110 + 28 + (TXT_L - ps) * 0.5f, line, ps, HILITE);
-            txt(x0 + 12, 110 + 60, "AC", TXT_S, DIM);
-            SDL_snprintf(line, sizeof line, "%.*s", (int)((lw - 24) / as), acn);
-            txt(x0 + 12, 110 + 78 + (TXT_L - as) * 0.5f, line, as, WHITE);
-            SDL_snprintf(line, sizeof line, "CLASS %c", L->letter[cl]);
-            txt(x0 + 12, 110 + 112, line, TXT_S, DIM);
-            const float cs = (int)SDL_strlen(L->cname[cl]) > fit_s ? 12.0f : TXT_S;
-            SDL_snprintf(line, sizeof line, "%.*s", (int)((lw - 24) / cs), L->cname[cl]);
-            txt(x0 + 12, 110 + 130 + (TXT_S - cs) * 0.5f, line, cs, WHITE);
-            const char *team = f->rank >= 1 && f->rank <= ACR_PLACES - 1 ? L->team[f->rank - 1] : "";
-            txt(x0 + 12, 110 + 152, "TEAM", TXT_S, DIM);
-            const float ts = (int)SDL_strlen(team) > fit_s ? 12.0f : TXT_S;
-            SDL_snprintf(line, sizeof line, "%.*s", (int)((lw - 24) / ts), team[0] ? team : "SOLO");
-            txt(x0 + 12, 110 + 170 + (TXT_S - ts) * 0.5f, line, ts, WHITE);
         }
     }
     /* the AC */
@@ -2545,30 +2967,17 @@ static void draw_profile(float hud_w, int elapsed_ms) {
     const float by = 308, bh = 116;   /* 4 lines (owner: shorter, 2026-11-29) */
     panel(x0, by, W, bh);
     const uint32_t em = mine ? 0
-                      : is_comm(A.v.arena) ? (rank >= 1 && rank <= A.comm.count ? emblem_texture(A.comm.e[rank - 1].b.emblem) : 0)
+                      : is_comm(A.v.arena) ? comm_emblem(rank)
                       : vs_emblem(A.import_dir, A.v.arena, acr_gen1_arena_holder(&A.s, A.v.arena, rank));
     const float es = 84, tx = em ? x0 + es + 28 : x0 + 16;
     if (em) acr_hud_sprite(em, 64, 64, 0, 0, 64, 64, x0 + 14, by + 16, es, es, 255, 255, 255, 255, ACR_HUD_ALPHA);
     const char *about = mine ? "" : (f ? f->about : "");
     const int cols = (int)((x0 + W - 12 - tx) / TXT_S);
-    if (!mine && f && is_acr(A.v.arena) && about && about[0])
-        draw_acr_pages(tx, by + 16, cols, x0 + W - 10, by + 3, about,
-                       f->rank >= 1 && f->rank < ACR_PLACES ? acr_of(A.v.arena)->ties[f->rank - 1] : "",
-                       A.v.arena * 100 + f->rank, elapsed_ms);
-    else if (about && about[0]) draw_wrapped(tx, by + 16, cols, 4, TXT_S, 22, about);
+    if (about && about[0]) draw_wrapped(tx, by + 16, cols, 4, TXT_S, 22, about);
     else draw_wrapped(tx, by + 16, cols, 4, TXT_S, 22, mine ? "YOU." : "NO PROFILE TEXT. RE-IMPORT YOUR DISC.");
     message(hud_w, elapsed_ms);
     /* what A does, in the footer */
-    const char *hint = "UP/DOWN: PILOT   B: LIST";
-    if (!mine && f && fightable(rank)) {
-        const acr_gen1_arena_why why = why_at(rank);
-        if (why != ACR_GEN1_ARENA_OK) hint = acr_gen1_arena_why_text(why);
-        else if (is_rematch(A.v.arena, rank)) hint = is_comm(A.v.arena) ? "UP/DOWN: PILOT   A: REMATCH   B: LIST   Y: REPORT"
-                                                                          : "UP/DOWN: PILOT   A: REMATCH   B: LIST";
-        else hint = is_comm(A.v.arena) ? "UP/DOWN: PILOT   A: CHALLENGE   B: LIST   Y: REPORT"
-                                       : "UP/DOWN: PILOT   A: CHALLENGE   B: LIST";
-    }
-    hints(hud_w, hint);
+    profile_hints(hud_w, rank, mine, f);
 }
 
 /* REPORT THIS BUILD? over the profile (a Community Arena build). */
@@ -2637,9 +3046,38 @@ static void draw_result(float hud_w) {
     panel(x, y, w, 230);
     char line[96], c[24];
     const char *word = A.v.pay.won ? "YOU WIN" : "YOU LOSE";
-    const float wx = x + w * 0.5f - 24.0f * (float)SDL_strlen(word) * 0.5f;
-    if (A.v.pay.won) acr_hud_text_size(wx, y + 18, word, 24, GOOD, 255);
-    else acr_hud_text_size(wx, y + 18, word, 24, BAD, 255);
+    /* Result flair (docs/CHANGELOG.md, 2026-12-17 "Arena result flair"): rt = ms since
+     * this screen came up; ACR_NO_FLAIR=1 draws it still, as before. */
+    static int rf_off = -1;
+    static Uint64 rf_t0, rf_last;
+    if (rf_off < 0) { const char *e = SDL_getenv("ACR_NO_FLAIR"); rf_off = e && *e && *e != '0'; }
+    const Uint64 rf_now = SDL_GetTicks();
+    if (rf_now - rf_last > 250 || ui_transition_input_blocked(rf_now)) rf_t0 = rf_now;   /* just opened, or still under the RETURNING card */
+    rf_last = rf_now;
+    const int rt = rf_off ? 1000000 : (int)SDL_min(rf_now - rf_t0, (Uint64)1000000);
+    const float rup = SDL_clamp((float)(rt - 350) / 700.0f, 0.0f, 1.0f), rcount = 1.0f - (1.0f - rup) * (1.0f - rup);   /* numbers count up */
+    /* the word stamps down, a line runs out under it, a win glints */
+    const float ws = rt < 220 ? 44.0f - 20.0f * (float)rt / 220.0f : 24.0f;
+    const float wx = x + w * 0.5f - ws * (float)SDL_strlen(word) * 0.5f, wy = y + 18 - (ws - 24.0f) * 0.5f;
+    if (A.v.pay.won) acr_hud_text_size(wx, wy, word, ws, GOOD, 255);
+    else acr_hud_text_size(wx, wy, word, ws, BAD, 255);
+    if (!rf_off && rt >= 220) {
+        const float lf = SDL_min(1.0f, (float)(rt - 220) / 300.0f), lw = (w - 48) * (1.0f - (1.0f - lf) * (1.0f - lf));
+        if (A.v.pay.won) acr_hud_rect(x + w * 0.5f - lw * 0.5f, y + 48, lw, 2, GOOD, 255, 1);
+        else acr_hud_rect(x + w * 0.5f - lw * 0.5f, y + 48, lw, 2, BAD, 255, 1);
+        if (rt < 420) acr_hud_rect(x + 2, y + 10, w - 4, 40, 255, 255, 255, (uint8_t)(120 - (rt - 220) * 120 / 200), 1);
+        if (A.v.pay.won) {
+            static const float k_gl[4][2] = { { -120, 4 }, { 118, -2 }, { -96, 26 }, { 104, 24 } };
+            for (int q = 0; q < 4; ++q) {
+                const int ph = (rt + q * 410) % 1700;
+                if (ph >= 600) continue;
+                const float a = ph < 300 ? (float)ph / 300.0f : (float)(600 - ph) / 300.0f, r = 2.0f + 5.0f * a;
+                const float gx = x + w * 0.5f + k_gl[q][0], gy = y + 22 + k_gl[q][1];
+                acr_hud_line(gx - r, gy, gx + r + 1, gy, 255, 244, 190, (uint8_t)(255.0f * a));
+                acr_hud_line(gx, gy - r, gx, gy + r + 1, 255, 244, 190, (uint8_t)(255.0f * a));
+            }
+        }
+    }
     acr_hud_text(x + 24, y + 62, A.v.pay_foe, WHITE);
     /* A sub-arena fight (unranked): no rank numbers in the result. */
     const int unranked = A.v.arena == ACR_GEN1_ARENA_MOA && A.v.pay.old_rank > ACR_GEN1_ARENA_RANKED;
@@ -2651,7 +3089,12 @@ static void draw_result(float hud_w) {
         } else {
             acr_hud_text(x + 24, y + 86, A.v.comm_was_beaten ? "REMATCH LOST." : "NOT THIS TIME.", WHITE);
         }
-        acr_hud_text(x + 24, y + 138, "NO PRIZES IN THE COMMUNITY ARENA.", WHITE);
+        acr_hud_text(x + 24, y + 138, "NO PRIZE MONEY HERE. SEASON PRIZES AT MONTH END.", WHITE);
+        {
+            const int t_ = acr_gen1_season_tier(&A.s.season, ACR_GEN1_SEASON_COMM);
+            SDL_snprintf(line, sizeof line, "SEASON  %d BUILDS BEATEN  %s", A.s.season.ncomm, t_ ? acr_gen1_season_tier_name(ACR_GEN1_SEASON_COMM, t_) : "");
+            acr_hud_text(x + 24, y + 186, line, HILITE);
+        }
         if (A.v.fight_disc >= 1 && A.v.fight_disc <= A.comm.count) {
             SDL_snprintf(line, sizeof line, "SHARE CODE  %s", A.comm.e[A.v.fight_disc - 1].code);
             acr_hud_text(x + 24, y + 162, line, WHITE);
@@ -2663,11 +3106,13 @@ static void draw_result(float hud_w) {
         acr_hud_text(x + 24, y + 110, "NO PRIZE IN A REMATCH. GOOD FIGHT.", DIM);
     } else if (A.v.pay.won) {
         if (!unranked) {
-            SDL_snprintf(line, sizeof line, "RANK  %d  >  %d", A.v.pay.old_rank, A.v.pay.new_rank);
+            /* the new rank rolls up from the old one */
+            SDL_snprintf(line, sizeof line, "RANK  %d  >  %d", A.v.pay.old_rank,
+                         A.v.pay.old_rank + (int)((float)(A.v.pay.new_rank - A.v.pay.old_rank) * rcount + (A.v.pay.new_rank < A.v.pay.old_rank ? -0.5f : 0.5f)));
             acr_hud_text(x + 24, y + 86, line, HILITE);
         }
         if (A.v.pay.money) {   /* a repeat win over the same opponent: no prize line */
-            num((long)A.v.pay.money, c, sizeof c);
+            num((long)((float)A.v.pay.money * rcount + 0.5f), c, sizeof c);
             SDL_snprintf(line, sizeof line, "PRIZE MONEY   %s C", c);
             acr_hud_text(x + 24, y + 110, line, WHITE);
             if (A.v.pay_gen2) acr_hud_text(x + 24, y + 126, "PAID INTO YOUR GEN 2 GARAGE.", DIM);   /* [Gen2] B3 */
@@ -2677,7 +3122,17 @@ static void draw_result(float hud_w) {
             if (A.v.pay.part_cat >= 0) acr_hud_text(x + 24, y + 154, part_name(A.v.pay.part_cat, A.v.pay.part_index), HILITE);
             else acr_hud_text(x + 24, y + 154, "(A PART THIS BUILD DOESN'T HAVE YET)", DIM);
         }
+        if (A.v.purse) {   /* the season purse: a first win this season over an AC paid before */
+            num((long)((float)A.v.purse * rcount + 0.5f), c, sizeof c);
+            SDL_snprintf(line, sizeof line, "SEASON PURSE   %s C", c);
+            acr_hud_text(x + 24, A.v.pay.money ? y + 126 : y + 110, line, GOOD);
+        }
         if (A.v.pay.new_rank == 1) acr_hud_text(x + 24, y + 182, "YOU ARE THE TOP OF THIS ARENA.", HILITE);
+        if (season_k(A.v.arena) > 0) {
+            const int sk_ = season_k(A.v.arena), t_ = acr_gen1_season_tier(&A.s.season, sk_);
+            SDL_snprintf(line, sizeof line, "SEASON BEST #%d  %s", A.s.season.best[sk_], acr_gen1_season_tier_name(sk_, t_));
+            acr_hud_text(x + 24, y + 204, line, WHITE);
+        }
     } else {
         if (!unranked) {
             SDL_snprintf(line, sizeof line, "RANK  %d", A.v.pay.old_rank);
@@ -2706,10 +3161,63 @@ static void draw_result(float hud_w) {
     hints(hud_w, "LEFT / RIGHT: CHOOSE   A: OK");
 }
 
+/* The season's page (Y on the Community Arena's / ACR ARENA's / DEEP LEAGUE's
+ * list): the three arenas' season standing, tier, prize and the next step,
+ * then the latest titles won. Sized for 480 lines (16 / 24 px text). */
+static void draw_season(float hud_w) {
+    char when[16], line[96], cs[24];
+    const uint32_t key = A.s.season.key ? A.s.season.key : season_now();
+    acr_gen1_season_name(key, when, sizeof when);
+    SDL_snprintf(line, sizeof line, "SEASON %s", when);
+    header(hud_w, line);
+    const float lw = hud_w - 40 < 600 ? hud_w - 40 : 600, lx = hud_w * 0.5f - lw * 0.5f;
+    const int d = season_days_left();
+    SDL_snprintf(line, sizeof line, "%d DAY%s LEFT. NEW SEASON EACH MONTH.", d, d == 1 ? "" : "S");
+    txt(lx + 8, 42, line, TXT_S, WHITE);
+    const acr_gen1_season *s = &A.s.season;
+    static const int k_order[3] = { ACR_GEN1_SEASON_ACR, ACR_GEN1_SEASON_DEEP, ACR_GEN1_SEASON_COMM };
+    for (int i = 0; i < 3; ++i) {
+        const int k = k_order[i];
+        const float y = 66 + 94.0f * (float)i;
+        acr_hud_rect(lx, y, lw, 88, 0, 0, 0, 160, 1);   /* a dark pane: the text stays readable */
+        panel(lx, y, lw, 88);
+        const int here = season_k(A.v.arena) == k;
+        if (here) txt(lx + 12, y + 8, acr_gen1_season_arena_name(k), TXT_L, HILITE);
+        else txt(lx + 12, y + 8, acr_gen1_season_arena_name(k), TXT_L, WHITE);
+        const int t = acr_gen1_season_tier(s, k);
+        if (t) txt_right(lx + lw - 12, y + 8, acr_gen1_season_tier_name(k, t), TXT_L, GOOD);
+        else txt_right(lx + lw - 12, y + 12, "NO TIER YET", TXT_S, WHITE);
+        num((long)acr_gen1_season_prize(k, t), cs, sizeof cs);
+        if (k == ACR_GEN1_SEASON_COMM)
+            SDL_snprintf(line, sizeof line, "%d BUILDS BEATEN   PRIZE %s C", s->ncomm, t ? cs : "0");
+        else if (s->best[k])
+            SDL_snprintf(line, sizeof line, "BEST #%d   %d WINS   PRIZE %s C", s->best[k], s->wins[k], t ? cs : "0");
+        else SDL_snprintf(line, sizeof line, "%d WINS   PRIZE %s C", s->wins[k], t ? cs : "0");
+        txt(lx + 12, y + 40, line, TXT_S, WHITE);
+        char next[48];
+        acr_gen1_season_next(s, k, next, sizeof next);
+        if (next[0]) SDL_snprintf(line, sizeof line, "NEXT: %s FOR %s", next, acr_gen1_season_tier_name(k, t + 1));
+        else SDL_snprintf(line, sizeof line, "TOP TIER. HOLD IT TO THE END.");
+        txt(lx + 12, y + 62, line, TXT_S, 200, 205, 210);
+    }
+    const float ty = 350;
+    acr_hud_rect(lx, ty - 4, lw, 84, 0, 0, 0, 160, 1);
+    txt(lx + 8, ty, "TITLES WON", TXT_S, HILITE);
+    int shown = 0;
+    for (int i = s->nlog - 1; i >= 0 && shown < 3; --i) {
+        acr_gen1_season_title(&s->log[i], line, sizeof line);
+        if (!line[0]) continue;
+        txt(lx + 8, ty + 20 + 18.0f * (float)shown++, line, TXT_S, WHITE);
+    }
+    if (!shown) txt(lx + 8, ty + 20, "NONE YET. CLASS C OR BRONZE WINS ONE.", TXT_S, WHITE);
+    hints(hud_w, "PRIZES, TITLES AND EMBLEMS AT THE SEASON'S END   B: BACK");
+}
+
 static void draw_report(float hud_w, int elapsed_ms);
 
 void arena_draw(float hud_w, int elapsed_ms) {
     comm_sync_poll();
+    pic_poll();
     A.v.spin += (float)elapsed_ms * 0.0008f;
     switch (A.v.screen) {
     case AS_PICK: draw_pick(hud_w); partner_pin_draw(hud_w, A.v.pin, A.v.pin_on); message(hud_w, elapsed_ms); break;
@@ -2722,6 +3230,7 @@ void arena_draw(float hud_w, int elapsed_ms) {
         vs_draw(hud_w, elapsed_ms);
         break;
     case AS_RESULT: draw_result(hud_w); break;
+    case AS_SEASON: draw_season(hud_w); break;
     }
 }
 

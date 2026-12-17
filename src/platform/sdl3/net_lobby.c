@@ -62,7 +62,8 @@ static void read_list(const char *body, int build) {
         SDL_strlcpy(g->pilot, f[2], sizeof g->pilot);
         const int mode = SDL_atoi(f[3]);
         g->rogue = mode == 3;
-        g->coop_ai = mode == 1 || mode == 2 ? mode : 0;
+        g->coop_ai = mode == 1 || mode == 2 ? mode : mode == 5 ? 2 : 0;
+        g->quick = mode == 4 ? 1 : mode == 5 ? 2 : 0;   /* QUICK MATCH (quick_match.h): versus / co-op against 2 AI */
         g->stage = SDL_atoi(f[4]);
         g->build = SDL_atoi(f[5]);
         g->same_build = g->build == build;          /* both 0: two local builds, as the LAN list does */
@@ -133,6 +134,7 @@ void lobby_host_begin(const lobby_host_info *h) {
 }
 
 int lobby_hosting(void) { return H.state != H_OFF; }
+uint32_t lobby_host_id(void) { return H.state == H_LISTED ? (uint32_t)SDL_strtoul(H.id, NULL, 16) : 0; }
 
 static void forget_host(void) {
     if (H.req) relay_free(H.req);
