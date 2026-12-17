@@ -2,6 +2,19 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-17: Briefing flair (pages type themselves out, pictures scan in)
+
+**Why.** Owner, 2026-12-17: "give users more eye candy all around". The briefing screens' share.
+
+**Now.** Mission briefings (every folder), in `draw_brief` / `markup_line` of `src/platform/sdl3/missions.c`:
+- A bright line runs down the pane as a page opens. Page 1's Sender / Requester / Reward fade in one after another
+  and the reward counts up.
+- Text pages type themselves out (150 letters a second) with a block cursor that blinks for a moment at the end.
+  A still goes to the next page at once; nothing waits for the typing.
+- A page's picture scans in from the top, then gets target corners that breathe and a faint scan line now and then.
+  (Seen headless: the typing, sweep and page 1. The picture part was not on the pages captured.)
+
+**Way back.** `ACR_NO_FLAIR=1` draws the briefing still, as before. Or revert the merge commit
 ## 2026-12-17: Hangar life (the hub's room has more going on)
 
 **Why.** Owner, 2026-12-17: "give users more eye candy all around. things to look at". This is the hub slice.
