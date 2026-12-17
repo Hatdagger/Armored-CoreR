@@ -1,5 +1,6 @@
 /* The ACR Ranker (ranker.h, docs/RANKINGS.md). */
 #include "ranker.h"
+#include "controls.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -518,7 +519,7 @@ int ranker_run(SDL_Window *window, const char *import_dir, const char *exe) {
             }
             if (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) {
                 const int b = e.gbutton.button;
-                press(b == SDL_GAMEPAD_BUTTON_SOUTH, b == SDL_GAMEPAD_BUTTON_EAST || b == SDL_GAMEPAD_BUTTON_BACK,
+                press(controls_menu_pad(b) == GA_OK, controls_menu_pad(b) == GA_CANCEL || b == SDL_GAMEPAD_BUTTON_BACK,
                       b == SDL_GAMEPAD_BUTTON_DPAD_UP, b == SDL_GAMEPAD_BUTTON_DPAD_DOWN);
             }
         }

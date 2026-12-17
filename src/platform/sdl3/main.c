@@ -66,9 +66,11 @@
 #include "../../model/acr_aim.h"
 #include "garage.h"
 #include "rogue.h"
+#include "acr_gen1_rogue_mod.h"
 #include "arena.h"
 #include "missions.h"
 #include "controls.h"
+#include "aim_assist.h"
 #include "settings.h"
 #include "update.h"
 #include "net_relay.h"
@@ -76,8 +78,9 @@
 #include "../../net/acr_replay.h"
 #include "../../net/acr_emblem_wire.h"
 #include "mail.h"
-#include "allegiance.h"
+#include "career.h"
 #include "results.h"
+#include "raven_news.h"
 #include "ai_pilot.h"
 #include "ac1_workbench.h"
 #include "music.h"
@@ -145,6 +148,7 @@ static int g_part_args;                   /* parts were given on the command lin
 #include "title.h"
 #include "stage_list.h"
 #include "tutorial.h"
+#include "challenges.h"
 #include "../../render/acr_render.h"
 #include "../../render/acr_light.h"
 
@@ -1396,8 +1400,9 @@ static int next_part(const char *dir, int parts[SLOT_COUNT], int slot, demo_ac *
 #define MODE_SAVELOC    32   /* DATA > SAVE LOCATION, Android (save_loc.c) */
 #define MODE_AC1WB      33   /* ARENA > ARMORED CORE: the AC1 workbench, when on (ac1_workbench.c) */
 #define MODE_GEN2_GARAGE 34  /* [Gen2] GARAGE > GEN 2 GARAGE: AC2's assembly and shop (gen2_garage.c, B2) */
+#define MODE_CAREER     35   /* MISSION > PILOT CAREER (career.c, docs/CAREER.md) */
 #define MODE_SAVES      17   /* SYSTEM > SAVE / LOAD: the save list (and player 2's save pick) */
-#define MODE_TITLE      35   /* the title screen (title.h): PRESS START; idle, the demo and the intro movie */
+#define MODE_TITLE      36   /* the title screen (title.h): PRESS START; idle, the demo and the intro movie */
 static int g_ai_mode = 0;
 static int g_was_fight;                  /* the last frame drawn was the fight (menu A latch) */
 static acr_gen1_ai_profile g_rogue_prof;
@@ -1454,6 +1459,7 @@ static void wb_nine_ball(int k, acr_gen1_fighter *f) {
 }
 static int32_t g_round_start_ms = 120000; /* a round's length (the Arena's timer can change it) */
 static int g_round_clock = 1;            /* 0 = no time limit (the Arena's NONE) */
+static int g_fight_ms = 0;               /* the fight's live time (after READY), clock or not: challenge boards (docs/CHALLENGES.md) */
 /* The pre-fight intro (GRAPHICS > FIGHT INTRO, fight_intro.h): the names
  * its card and plates show, by fighter; g_intro_arm makes the next
  * SETUP_FIGHTERS start the round that far before READY (offline; online
@@ -1492,7 +1498,7 @@ static struct {
      * none), where it stood at the count, its names and line */
     int style, total, run_len;
     float run_at;
-    int rival, rival_tactic;
+    int rival, rival_tactic, rival_boss;
     float rival_at[3];
     const char *rival_ac, *rival_pilot, *rival_line;
     int recon_picked;
@@ -1511,7 +1517,17 @@ static struct {
     uint32_t next_ms, lost_at;
     uint8_t hurt[ACR_GEN1_MAX_UNITS + ACR_GEN1_MAX_FIGHTERS], down[ACR_GEN1_MAX_UNITS + ACR_GEN1_MAX_FIGHTERS];
     int32_t own_ap_max, ap_max[ACR_GEN1_MAX_FIGHTERS];
+    uint8_t boss_phase[ACR_GEN1_MAX_UNITS];   /* a boss AC's phase last spoken for (2026-12-17) */
 } g_voice;
+/* A boss AC's lines when its mission file has none of its own (boss_lines). */
+static const char *boss_default_line(int k) {
+    static const char *const k_lines[4] = { "So you're the one they sent. Let's see what you've got.",
+                                            "Not bad. Now I'm taking this seriously.",
+                                            "Enough! All systems, full output!",
+                                            "Impossible... beaten by..." };
+    const char *own = missions_boss_line(k);
+    return own ? own : k >= 0 && k < 4 ? k_lines[k] : NULL;
+}
 static void radio_say(const char *t);
 static void voice_say(const char *pilot, const char *line, int force) {
     const uint32_t now = SDL_GetTicks();
@@ -2216,6 +2232,11 @@ static int32_t g_split_quit_ap[2]; /* co-op: their AP when they quit (their repa
 static char g_split_note[96];      /* a line over the fight ("PLAYER 2 LEFT") */
 static Uint64 g_split_note_until;
 static void split_note(const char *t) { SDL_strlcpy(g_split_note, t, sizeof g_split_note); g_split_note_until = SDL_GetTicks() + 3500; }
+/* Rogue Arena variety (2026-12-16, acr_gen1_rogue_mod.h): the solo fight's
+ * condition and rival kind (set at each Rogue Arena fight's start; read
+ * while g_rogue_fight == 1), and its banner lines over the fight's start. */
+static int g_rogue_cond, g_rogue_rival;
+static char g_rogue_banner[2][64];
 /* While a split fight is on: the one player still in, if the other left (-1: both in). */
 static int split_only_view(void) {
     if (!g_split_session || g_split_left[0] == g_split_left[1]) return -1;
@@ -2607,33 +2628,22 @@ static int split_player_of(SDL_Gamepad *const pads[2], const SDL_Event *e) {
     return 0;
 }
 
+/* Menu keys and buttons: the arrows (and WASD, unless a menu action took
+ * the key) move; OK, BACK, the tabs, INFO and EXTRA are as mapped on the
+ * CONTROLS page's MENUS tab (controls_menu_key / _pad, 2026-12-17). */
 static garage_action key_action(SDL_Scancode k) {
+    const garage_action m = controls_menu_key((int)k);
+    if (m != GA_NONE) return m;
     switch (k) {
     case SDL_SCANCODE_UP: case SDL_SCANCODE_W: return GA_UP;
     case SDL_SCANCODE_DOWN: case SDL_SCANCODE_S: return GA_DOWN;
     case SDL_SCANCODE_LEFT: case SDL_SCANCODE_A: return GA_LEFT;
     case SDL_SCANCODE_RIGHT: case SDL_SCANCODE_D: return GA_RIGHT;
-    case SDL_SCANCODE_RETURN: case SDL_SCANCODE_SPACE: return GA_OK;
-    case SDL_SCANCODE_ESCAPE: case SDL_SCANCODE_BACKSPACE: return GA_CANCEL;
-    case SDL_SCANCODE_Q: return GA_PREV_TAB;
-    case SDL_SCANCODE_E: return GA_NEXT_TAB;
-    case SDL_SCANCODE_TAB: return GA_INFO;
-    case SDL_SCANCODE_F: return GA_EXTRA;
     default: return GA_NONE;
     }
 }
 
-static garage_action button_action(int b) {
-    switch (b) {
-    case SDL_GAMEPAD_BUTTON_SOUTH: return GA_OK;
-    case SDL_GAMEPAD_BUTTON_EAST: return GA_CANCEL;
-    case SDL_GAMEPAD_BUTTON_LEFT_SHOULDER: return GA_PREV_TAB;
-    case SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER: return GA_NEXT_TAB;
-    case SDL_GAMEPAD_BUTTON_NORTH: return GA_INFO;
-    case SDL_GAMEPAD_BUTTON_WEST: return GA_EXTRA;
-    default: return GA_NONE;
-    }
-}
+static garage_action button_action(int b) { return controls_menu_pad(b); }
 
 /* The garage's part previews (ASSEMBLY, the shop, OPTIONAL PARTS): each
  * part framed to about 80% of its box (owner, 2026-11-30: they looked
@@ -3569,6 +3579,8 @@ int main(int argc, char **argv) {
     g_smooth_anim = g_settings.smooth_anim;
     demo_stage_mirror = g_settings.world_mirror;
     hud_look_set_color(g_settings.hud_color);
+    acr_hud_set_vision(g_settings.color_vision);          /* ACCESSIBILITY (docs/ACCESSIBILITY.md) */
+    acr_hud_set_text_style(g_settings.text_style);
     const int window_env = SDL_getenv("ACR_WINDOW") != NULL;
     if (g_ranker) { win_w = 640; win_h = 480; }   /* the ACR Ranker: a small window of its own */
     if (window_env && SDL_sscanf(SDL_getenv("ACR_WINDOW"), "%dx%d", &win_w, &win_h) != 2) { win_w = 1280; win_h = 720; }
@@ -3775,7 +3787,9 @@ int main(int argc, char **argv) {
     mail_startup(update_build_number());   /* a new build: the update mail (no notice; MAIL glows) */
     ai_pilot_bind(aip_current_save, aip_slot_save, &g_catalog);
     ai_pilot_bind_player(aip_player_id, aip_player_changed);
-    results_bind_player(aip_player_id, aip_player_changed);   /* mission results online (docs/FACTIONS.md) */
+    results_bind_player(aip_player_id, aip_player_changed);   /* mission results online (STANDINGS) */
+    missions_bind_player(aip_player_id, aip_player_changed);  /* MISSION HUB ratings (docs/missions/SHARING.md) */
+    challenges_bind_player(aip_player_id, aip_player_changed);   /* challenge leaderboards (docs/CHALLENGES.md) */
     ai_pilot_set_names(g_part_names, dir);   /* AI BUILD's and the report's part names, SPAR's stages */
     ac1wb_init(dir);                          /* the AC1 workbench: on only with its switch file (ac1_workbench.h) */
     ac1wb_bind(&g_hangar, &g_catalog);
@@ -3796,6 +3810,7 @@ int main(int argc, char **argv) {
     arena_comm_online(aip_player_id);               /* live rankings: a notice when the ranks moved, a fresh list in the background */
     missions_init(dir, &g_hangar, &g_catalog);
     if (missions_mail_check()) hangar_autosave();   /* Master of Arena's mail that is due (a new save: the first) */
+    raven_news_init(g_hangar.pilot_name);            /* RAVEN NEWS: the hub's ticker, the day's digest, rivals (raven_news.h) */
     controls_load();
     controls_ui cui;
     controls_open(&cui);
@@ -3806,6 +3821,8 @@ int main(int argc, char **argv) {
     SDL_zero(slui);
     mail_ui mui;
     SDL_zero(mui);
+    career_ui crui;
+    SDL_zero(crui);
     ai_pilot_ui aui;
     SDL_zero(aui);
     ac1wb_ui wbui;   /* the AC1 workbench (one hub only: refused in two hubs) */
@@ -4214,6 +4231,7 @@ int main(int argc, char **argv) {
         for (int w_ = 0; w_ < ACR_GEN1_MAX_FIGHTERS; ++w_) battle_warn_reset(&g_warn[w_]);    \
         g_warn_beeps = g_warn_beeps2 = 0;                                                 \
         round_ms = g_round_start_ms; round_over = 0; round_result = 0; ko_ms = 0;        \
+        g_fight_ms = 0;                                                                   \
         live_ms = g_intro_arm ? -ACR_GEN1_INTRO_MS : 0;   /* the intro (fight_intro.h) */   \
         g_intro_arm = 0;                                                                  \
         for (int i_ = 0; i_ < (g_big ? acr_gen1_battle_fighters(&battle) : 2); ++i_) {    \
@@ -4657,6 +4675,13 @@ int main(int argc, char **argv) {
                 if (mail_input(&mui, ga)) mode = 0;
                 continue;
             }
+            if (mode == MODE_CAREER) {   /* MISSION > PILOT CAREER */
+                garage_action ga = GA_NONE;
+                if (e.type == SDL_EVENT_KEY_DOWN) ga = key_action(e.key.scancode);
+                if (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) ga = button_action(e.gbutton.button);
+                if (career_input(&crui, ga)) mode = 0;
+                continue;
+            }
             if (mode == MODE_GEN2_GARAGE) {   /* [Gen2] GARAGE > GEN 2 GARAGE */
                 garage_action ga = GA_NONE;
                 if (e.type == SDL_EVENT_KEY_DOWN) ga = key_action(e.key.scancode);
@@ -4849,7 +4874,7 @@ int main(int argc, char **argv) {
                     continue;
                 }
                 if (round_over && ((e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && e.key.scancode == SDL_SCANCODE_RETURN) ||
-                                   (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN && e.gbutton.button == SDL_GAMEPAD_BUTTON_SOUTH))) {
+                                   (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN && controls_menu_pad(e.gbutton.button) == GA_OK))) {
                     rogue_done = 1;
                     continue;
                 }
@@ -4926,7 +4951,6 @@ int main(int argc, char **argv) {
                     if (r_ != VP_NONE) vpick_res = r_;
                     continue;
                 }
-                if (allegiance_input(ga)) continue;    /* ALLEGIANCE: the side is picked first (docs/FACTIONS.md) */
                 if (mail_notice_input(ga)) continue;   /* NEW MAIL waits for A */
                 if (tips_input(ga)) continue;          /* a first-time tip waits for A (tutorial.h) */
                 const garage_command c = garage_input(&gui, &gdata, ga);
@@ -5488,6 +5512,7 @@ int main(int argc, char **argv) {
                     autowin_at = 0;
                     const int arena_ = hub_coop == 2;
                     const hub_coop_setup *cs_ = hub_coop_mine ? &hub_mine : &hub_theirs;
+                    career_fight_facts(battle.f[me_].ap, battle.f[me_].ap_max);
                     const int bonus_ = (battle.mission.flags & ACR_GEN1_MISSION_BONUS) != 0;
                     int to_ = 0;
                     char note_[96] = "";
@@ -5495,7 +5520,10 @@ int main(int argc, char **argv) {
                     else if (!arena_) {
                         missions_set_together(1);
                         missions_set_kills(acr_gen1_battle_fighter_kills(&battle, 0));
+                        { int en_ = 0, dn_ = 0; acr_gen1_battle_enemy_tally(&battle, 0, &en_, &dn_);
+                          missions_set_tally((int)(battle.tick_count / 22), en_, dn_); }   /* mission grades */
                         missions_set_time(g_round_clock ? (int)(g_round_start_ms - round_ms) : 0);
+                        missions_set_fight_ms(g_fight_ms);
                         if (missions_fight_over(res_, battle.f[me_].ap, battle.f[me_].ap_max,
                                                 acr_gen1_mission_ammo_cost(&battle.f[me_]), bonus_)) hangar_autosave();
                         hangar_touched();
@@ -5543,6 +5571,7 @@ int main(int argc, char **argv) {
             if (!hub_coop && !(onf && onf->online) && (rogue_give_up || rogue_done || autowin)) {
                 autowin_at = 0;
                 const int res_ = autowin ? (SDL_strcmp(auto_, "lose") ? 1 : 2) : rogue_give_up || !round_over ? 2 : round_result;
+                career_fight_facts(battle.f[0].ap, battle.f[0].ap_max);   /* the pilot career's AP left (career.h) */
                 if (autowin) ai_pilot_fight_forced_end(res_);   /* testing (ACR_AIPILOT_TEST): the switch's result counts */
                 const int was_arena_ = g_rogue_fight == 2, was_mission_ = g_rogue_fight == 3;
                 /* Split screen co-op: each player's own result on their own
@@ -5568,7 +5597,10 @@ int main(int argc, char **argv) {
                      * rounds fired are what the bill is figured from. */
                     missions_set_together(coop_);
                     missions_set_kills(acr_gen1_battle_fighter_kills(&battle, 0));
+                        { int en_ = 0, dn_ = 0; acr_gen1_battle_enemy_tally(&battle, 0, &en_, &dn_);
+                          missions_set_tally((int)(battle.tick_count / 22), en_, dn_); }   /* mission grades */
                     missions_set_time(g_round_clock ? (int)(g_round_start_ms - round_ms) : 0);
+                    missions_set_fight_ms(g_fight_ms);
                     if (missions_fight_over(res1_, coop_ && g_split_left[0] ? g_split_quit_ap[0] : battle.f[0].ap, battle.f[0].ap_max,
                                             acr_gen1_mission_ammo_cost(&battle.f[0]), bonus_))
                         hangar_autosave();
@@ -5897,7 +5929,7 @@ int main(int argc, char **argv) {
                 if (g_split_coop) SPLIT_COOP_JOIN(af);
                 /* the intro (not for the rankings' headless fights) */
                 g_intro_arm = !rank_start_ && !g_rank && intro_wanted();
-                g_intro_mode = "ARENA MATCH";
+                g_intro_mode = arena_fight_kind() == 2 ? "GHOST MATCH" : "ARENA MATCH";   /* Community Arena: an AI ghost (2026-12-16) */
                 intro_clear_names();
                 for (int k_ = 0; k_ < 4; ++k_) intro_name_pair(k_, af->name[k_]);   /* rogue_fight holds 4 */
                 if (rank_start_) {   /* rankings: the models now, and every muzzle from the standing model (as online) */
@@ -6449,6 +6481,17 @@ int main(int argc, char **argv) {
                  * booster once on its fresh def; its weapons after each
                  * SETUP_FIGHTERS (which copies them afresh). */
                 for (int p_ = 0; p_ < (rf->humans >= 2 ? rf->humans : 1); ++p_) acr_gen1_boon_def(&ac_data[p_].def, rf->boons[p_]);
+                /* Variety (2026-12-16): a solo ladder fight's condition holds
+                 * for every AC; an elite / champion rival has more AP. */
+                g_rogue_cond = rf->humans >= 2 ? 0 : rf->cond;
+                g_rogue_rival = rf->humans >= 2 ? 0 : rf->rival;
+                g_rogue_banner[0][0] = g_rogue_banner[1][0] = 0;
+                if (g_rogue_rival == ACR_GEN1_RIVAL_CHAMPION) SDL_strlcpy(g_rogue_banner[0], "THE CHAMPION", sizeof g_rogue_banner[0]);
+                else if (g_rogue_rival) SDL_snprintf(g_rogue_banner[0], sizeof g_rogue_banner[0], "ELITE RIVAL  +%d P", ACR_GEN1_ROGUE_ELITE_P);
+                if (g_rogue_cond)
+                    SDL_snprintf(g_rogue_banner[g_rogue_banner[0][0] ? 1 : 0], sizeof g_rogue_banner[0], "%s: %s",
+                                 acr_gen1_rogue_cond_name(g_rogue_cond), acr_gen1_rogue_cond_about(g_rogue_cond));
+                if (g_rogue_cond) for (int k_ = 0; k_ < (rf->fighters > 2 ? rf->fighters : 2); ++k_) acr_gen1_rogue_cond_def(&ac_data[k_].def, g_rogue_cond);
                 #define ROGUE_BOONS() do {                                                     \
                     for (int p_ = 0; p_ < (rf->humans >= 2 ? rf->humans : 1); ++p_) {          \
                         acr_gen1_fighter *bf_ = &battle.f[p_];                                \
@@ -6457,6 +6500,18 @@ int main(int argc, char **argv) {
                             bf_->ammo[w_] = bf_->weapon[w_].ammo;                              \
                         }                                                                     \
                         bf_->blade_wave = rf->boons[p_][ACR_GEN1_BOON_BLADE_WAVE] > 0;         \
+                    }                                                                         \
+                    for (int k_ = 0; k_ < acr_gen1_battle_fighters(&battle); ++k_) {           \
+                        acr_gen1_fighter *bf_ = &battle.f[k_];                                \
+                        for (int w_ = 0; w_ < bf_->weapons; ++w_) {                            \
+                            acr_gen1_rogue_cond_weapon(&bf_->weapon[w_], g_rogue_cond);       \
+                            bf_->ammo[w_] = bf_->weapon[w_].ammo;                              \
+                        }                                                                     \
+                        const int pct_ = acr_gen1_rogue_ap_pct(g_rogue_cond, g_rogue_rival, k_ == 1); \
+                        if (pct_ != 100) {                                                    \
+                            bf_->ap = bf_->ap_max = (int32_t)((int64_t)bf_->ap_max * pct_ / 100); \
+                            if (bf_->ap < 1) bf_->ap = bf_->ap_max = 1;                        \
+                        }                                                                     \
                     }                                                                         \
                 } while (0)
                 SETUP_FIGHTERS();
@@ -6551,6 +6606,8 @@ int main(int argc, char **argv) {
                 g_smooth_anim = g_settings.smooth_anim;
                 demo_stage_mirror = g_settings.world_mirror;
                 hud_look_set_color(g_settings.hud_color);
+                acr_hud_set_vision(g_settings.color_vision);
+                acr_hud_set_text_style(g_settings.text_style);
                 acr_render_set_scale(settings_render_height(g_settings.render_scale));
                 sfx_set_volume((float)g_settings.fx_volume / 10.0f, (float)g_settings.menu_volume / 10.0f);
                 ambience_set_volume((float)g_settings.fx_volume / 10.0f);
@@ -6671,6 +6728,11 @@ int main(int argc, char **argv) {
             if (d == GA_NONE) d = script_action();
             if (mail_input(&mui, d)) mode = 0;
         }
+        if (mode == MODE_CAREER) {
+            garage_action d = pad_direction(pads[0], SDL_GetTicks());
+            if (d == GA_NONE) d = script_action();
+            if (career_input(&crui, d)) mode = 0;
+        }
         if (mode == MODE_GEN2_GARAGE) {   /* [Gen2] B2 */
             garage_action d = pad_direction(pads[0], SDL_GetTicks());
             if (d == GA_NONE) d = script_action();
@@ -6717,6 +6779,8 @@ int main(int argc, char **argv) {
         }
         if (missions_take_save()) hangar_autosave();   /* MoA: a mail read or arrived, the end of the game */
         results_poll();                                  /* mission results waiting for the relay */
+        challenges_poll();                               /* challenge runs and leaderboards (docs/CHALLENGES.md) */
+        raven_news_poll();                               /* RAVEN NEWS: the relay's news, then the day's mail */
         arena_comm_idle();                               /* the Community Arena list and rankings in the background */
         {   /* arena seasons (docs/SEASONS.md): a new month while the game is open closes the season, in the garage only */
             static Uint64 season_at;
@@ -6732,6 +6796,14 @@ int main(int argc, char **argv) {
             acr_render_begin(pw, ph, 18, 22, 28);
             g_screen_pw = pw; g_screen_ph = ph;   /* the Community Arena thread's AC pictures */
             mail_draw(&mui, acr_render_hud(0, 0, pw, ph));
+            MENU_PRESENT();
+        }
+        if (mode == MODE_CAREER) {
+            int pw = 0, ph = 0;
+            SDL_GetWindowSizeInPixels(window, &pw, &ph);
+            if (pw < 1 || ph < 1) { SDL_Delay(10); continue; }
+            acr_render_begin(pw, ph, 18, 22, 28);
+            career_draw(&crui, acr_render_hud(0, 0, pw, ph));
             MENU_PRESENT();
         }
         if (mode == MODE_GEN2_GARAGE) {   /* [Gen2] B2 */
@@ -6859,7 +6931,7 @@ int main(int argc, char **argv) {
             if (dir_action != GA_NONE && vpick.open) {
                 const vs_pick_result r_ = vs_pick_input(&vpick, dir_action);
                 if (r_ != VP_NONE) vpick_res = r_;
-            } else if (dir_action != GA_NONE && !allegiance_input(dir_action) && !mail_notice_input(dir_action) && !tips_input(dir_action)) {
+            } else if (dir_action != GA_NONE && !mail_notice_input(dir_action) && !tips_input(dir_action)) {
                 const garage_command c = garage_input(&gui, &gdata, dir_action);
                 if (c != GC_NONE) gcmd = c;
             }
@@ -6883,11 +6955,16 @@ int main(int argc, char **argv) {
                 if (arena_take_import()) { disc_pick_open(window); g_pp_picking = 1; }   /* hub PP ARENA, no disc yet */
             }
             if (gcmd == GC_MISSIONS) { missions_open(); mode = MODE_MISSIONS; }
+            if (gcmd == GC_CHALLENGES) {   /* daily / weekly challenges (challenges.h): flown alone */
+                if (g_hubs2 || HUB_ON() || g_net) garage_say(&gui, "CHALLENGES ARE FLOWN ALONE. LEAVE THE LINK FIRST.");
+                else { missions_open_challenges(); mode = MODE_MISSIONS; }
+            }
             if (gcmd == GC_TRAINING) {   /* the new-player training (tutorial.h): flown alone */
                 if (g_hubs2 || HUB_ON() || g_net) garage_say(&gui, "THE TRAINING IS FLOWN ALONE. LEAVE THE LINK FIRST.");
                 else g_training_go = 1;
             }
             if (gcmd == GC_MAIL) { missions_mail_check(); mail_open(&mui); mode = MODE_MAIL; }
+            if (gcmd == GC_CAREER) { career_open(&crui, g_hangar.pilot_name); mode = MODE_CAREER; }
             if (gcmd == GC_AI_PILOT) { ai_pilot_open(&aui, &g_hangar); mode = MODE_AIPILOT; }
             if (gcmd == GC_GEN2_GARAGE) {   /* [Gen2] B2: one player, on this PC only (its own save) */
                 char why_[200];
@@ -6903,9 +6980,9 @@ int main(int argc, char **argv) {
                 else { ac1wb_open(&wbui); mode = MODE_AC1WB; }
             }
             if (gcmd == GC_CONTROLS) { controls_open(&cui); mode = MODE_CONTROLS; }
-            if (gcmd == GC_VIDEO || gcmd == GC_AUDIO || gcmd == GC_AI || gcmd == GC_GRAPHICS) {
+            if (gcmd == GC_VIDEO || gcmd == GC_AUDIO || gcmd == GC_AI || gcmd == GC_GRAPHICS || gcmd == GC_ACCESS) {
                 if (ACR_GEN2 && gcmd == GC_AI) gen2_roster_load(dir);   /* [Gen2] GEN 2 OPPONENT's names */
-                settings_open(&sui, gcmd == GC_GRAPHICS ? SETTINGS_PAGE_GRAPHICS : gcmd == GC_AI ? SETTINGS_PAGE_AI : gcmd == GC_AUDIO);
+                settings_open(&sui, gcmd == GC_ACCESS ? SETTINGS_PAGE_ACCESS : gcmd == GC_GRAPHICS ? SETTINGS_PAGE_GRAPHICS : gcmd == GC_AI ? SETTINGS_PAGE_AI : gcmd == GC_AUDIO);
                 mode = MODE_SETTINGS;
             }
             if (gcmd == GC_UPDATES && update_supported()) { update_open(&uui); mode = MODE_UPDATE; }
@@ -8091,8 +8168,7 @@ int main(int argc, char **argv) {
             }
             garage_set_unsaved(!g_settings.autosave && g_unsaved && !gui.rogue);
             garage_draw(&gui, &gdata, acr_render_hud(0, 0, pw, ph), elapsed);
-            if (allegiance_pending()) allegiance_draw(acr_render_hud(0, 0, pw, ph), SDL_GetTicks());   /* ALLEGIANCE over the hub */
-            else if (mail_notice_pending()) mail_notice_draw(acr_render_hud(0, 0, pw, ph), SDL_GetTicks());   /* NEW MAIL over the hub */
+            if (mail_notice_pending()) mail_notice_draw(acr_render_hud(0, 0, pw, ph), SDL_GetTicks());   /* NEW MAIL over the hub */
             else if (!gui.rogue && !g_hubs2 && !vpick.open) {   /* first-time tips (tutorial.h) */
                 if (gui.screen == 0) { tips_want(TIP_HUB); if (missions_training_done()) tips_want(TIP_AFTER_TRAINING); }
                 else if (gui.screen == 1) tips_want(TIP_ASSEMBLY);
@@ -8272,6 +8348,29 @@ int main(int argc, char **argv) {
             const int dir = ay < -20000 ? -1 : ay > 20000 ? 1 : 0;
             if (dir && dir != pause_stick) { g_pause_sel ^= 1; sfx_ui(SFX_UI_CURSOR); }
             pause_stick = dir;
+        }
+        /* AIM ASSIST (SYSTEM > ACCESSIBILITY, 2026-12-17; aim_assist.h): a pull
+         * toward the target written into the pads' turn / tilt, before the
+         * input is stored or sent. Never online (g_net), never when two people
+         * fight each other on this PC, never while AI pilot training records
+         * the fight; computer-flown fighters overwrite their input after. */
+        if (g_settings.aim_assist && !g_net && !g_paused && !round_over &&
+            !(two_players && acr_gen1_battle_team(&battle, 0) != acr_gen1_battle_team(&battle, 1))) {
+            for (int k = 0; k < LOCAL_N() && k < acr_gen1_battle_fighters(&battle); ++k) {
+                if ((k < 2 && mod[k]) || ai_pilot_recording(k) || battle.f[k].ap <= 0) continue;
+                int32_t dy_, dp_, bw_, bh_;
+                if (acr_gen1_battle_aim_info(&battle, k, &dy_, &dp_, &bw_, &bh_)) {
+                    const int pulled_ = aim_assist_apply(g_settings.aim_assist, dy_, dp_, bw_, bh_, &in2[k].turn,
+                                                         &in2[k].stick_rx, &in2[k].look, &in2[k].stick_ry);
+                    /* Testing aid: ACR_AIM_LOG=1 logs the target's angles and the pull twice a second. */
+                    static Uint64 aim_log_next_;
+                    if (SDL_getenv("ACR_AIM_LOG") && SDL_GetTicks() >= aim_log_next_) {
+                        aim_log_next_ = SDL_GetTicks() + 500;
+                        SDL_Log("aim assist: fighter %d yaw %d pitch %d box %dx%d pull %d (rx %d ry %d)", k, (int)dy_, (int)dp_,
+                                (int)bw_, (int)bh_, pulled_, in2[k].stick_rx, in2[k].stick_ry);
+                    }
+                }
+            }
         }
         g_in[0] = in2[0];
         g_in[1] = in2[1];
@@ -8494,6 +8593,7 @@ int main(int argc, char **argv) {
                 live_ms = -ACR_GEN1_INTRO_MS + SDL_atoi(SDL_getenv("ACR_INTRO_AT")) - battle.step_ms;
             const int ready_ = !round_over && live_ms < ACR_GEN1_READY_MS;   /* READY (and the intro): no controls, no clock */
             if (!round_over && live_ms < ACR_GEN1_READY_MS + ACR_GEN1_GO_MS) live_ms += battle.step_ms;
+            if (!round_over && !ready_) g_fight_ms += battle.step_ms;   /* live time, clock or not (challenge boards) */
             if (round_over || ready_) {
                 /* Round over: the game keeps running with every pilot's
                  * controls let go (AI included), so the ACs drop to the
@@ -8735,6 +8835,8 @@ int main(int argc, char **argv) {
                                     g_bintro.rival = u_;
                                     g_bintro.rival_at[0] = q_->x / 64.0f; g_bintro.rival_at[1] = -q_->y / 64.0f; g_bintro.rival_at[2] = q_->z / 64.0f;
                                     g_bintro.rival_line = missions_pilot_line(g_bintro.rival_tactic, MISSIONS_PILOT_OPEN, (unsigned)u_ * 7u + (unsigned)q_->record);
+                                    g_bintro.rival_boss = q_->a_boss != 0;   /* a boss AC: its own opening line */
+                                    if (q_->a_boss && missions_boss_line(0)) g_bintro.rival_line = missions_boss_line(0);
                                 }
                             }
                             g_bintro.counted = 1;
@@ -8773,6 +8875,31 @@ int main(int argc, char **argv) {
                             if (!missions_acu_names(q_->record, &ac_, &pl_, &tac_)) continue;
                             down_ = q_->down || q_->ap <= 0;
                             hurt_ = q_->ap * 2 < q_->ap_max;
+                            if (q_->a_boss) {   /* a boss AC (2026-12-17): its own lines, by phase; no "hurt" line */
+                                if (down_) {
+                                    if (!g_voice.down[i_]) {
+                                        g_voice.down[i_] = 1;
+                                        voice_say(pl_, boss_default_line(3), 1);
+                                    }
+                                    continue;
+                                }
+                                ++na_;
+                                if (!g_voice.opened && live_ms > 1500) {
+                                    g_voice.opened = 1;
+                                    if (g_bintro.style != ACR_GEN1_INTRO_RIVAL) voice_say(pl_, boss_default_line(0), 1);
+                                }
+                                if (q_->a_phase > 1 && q_->a_phase > g_voice.boss_phase[i_]) {
+                                    g_voice.boss_phase[i_] = q_->a_phase;
+                                    voice_say(pl_, boss_default_line(q_->a_phase - 1), 1);
+                                    SDL_Log("missions: boss %s phase %d (AP %d of %d)", ac_ ? ac_ : "?", q_->a_phase, (int)q_->ap,
+                                            (int)q_->ap_max);
+                                    if (q_->a_phase == 3 && missions_boss_music() >= 0) {
+                                        SDL_Log("missions: boss song %d", missions_boss_music());
+                                        music_play(missions_boss_music());
+                                    }
+                                }
+                                continue;
+                            }
                         } else {
                             const int k_ = i_ - battle.units;
                             if (k_ < 1 || k_ >= acr_gen1_battle_fighters(&battle) || acr_gen1_battle_team(&battle, k_) == 0 ||
@@ -9668,6 +9795,10 @@ int main(int argc, char **argv) {
         acr_fog fog = { 30000.0f, 60000.0f, 18, 22, 28 };
         if (g_stage_on) demo_stage_fog(&g_stage, &fog);   /* our backdrop's horizon haze */
         if (g_stage_on && g_rogue_fight == 3) missions_fog(&fog.start, &fog.end);   /* our mission file's own (fog = [..]) */
+        if (g_rogue_fight == 1 && g_rogue_cond == ACR_GEN1_COND_FOG) {   /* Rogue Arena's DENSE FOG: grey, close */
+            fog.start = 2500.0f; fog.end = 12000.0f;
+            fog.r = (uint8_t)((fog.r + 120) / 2); fog.g = (uint8_t)((fog.g + 124) / 2); fog.b = (uint8_t)((fog.b + 128) / 2);
+        }
         acr_render_view3d_scaled(vx, vy, vpw, ph, proj, viewm, &fog);   /* 3D RESOLUTION applies */
 
         /* the arena (its sky first, around the eye), or the open floor's grid and walls */
@@ -10194,6 +10325,28 @@ int main(int argc, char **argv) {
                     hs.uplink_r = us_->uplink_r;
                     hs.uplink_attacker = acr_gen1_battle_team(&battle, view) != 0;   /* a versus mission's other side */
                 }
+                /* A mission's boss AC (2026-12-17): its bar under the compass, its warnings. */
+                if (battle.mission.run.on && battle.mission.spec && battle.mission.spec->ours && !round_over) {
+                    for (int u_ = 0; u_ < battle.units; ++u_) {
+                        const acr_gen1_unit *q_ = &battle.unit[u_];
+                        if (!q_->a_boss || q_->team == 0 || !q_->active || q_->down || q_->ap_max <= 0) continue;
+                        const char *bn_ = NULL;
+                        missions_acu_names(q_->record, &bn_, NULL, NULL);
+                        hs.boss_on = 1;
+                        hs.boss_name = bn_;
+                        hs.boss_permille = (int)((int64_t)(q_->ap > 0 ? q_->ap : 0) * 1000 / q_->ap_max);
+                        hs.boss_phase = q_->a_phase;
+                        hs.boss_warn = acr_gen1_boss_warning(q_);
+                        static int boss_move_seen_ = -1;   /* ACR_MISSION_WATCH: its special moves in the log */
+                        if (q_->a_move != boss_move_seen_ && SDL_getenv("ACR_MISSION_WATCH")) {
+                            boss_move_seen_ = q_->a_move;
+                            SDL_Log("mission watch: boss move %d (phase %d, AP %d, at %d %d %d, air %d), tick %d", q_->a_move,
+                                    q_->a_phase, (int)q_->ap, (int)(q_->x / 64), (int)(q_->y / 64), (int)(q_->z / 64), q_->a_air,
+                                    (int)battle.mission.run.tick);
+                        }
+                        break;
+                    }
+                }
                 if (view == 0 && g_g2p.on && g_g2p.link_ok) {   /* [Gen2] B1: the AC2-style gauges for your AC2 AC */
                     const acr_gen2_link *l_ = &g_g2p.link;
                     hs.gen2.on = 1;
@@ -10219,7 +10372,7 @@ int main(int argc, char **argv) {
                 mission_intro_draw(g_vw, intro_t_ + (float)MISSION_INTRO_MS, missions_fly_name(), nm_, g_mintro.squad);
             } else if (intro_now_ && g_bintro.on) {
                 const intro_style_words iw_ = { missions_fly_name(), missions_fly_requester(), g_bintro.rival_ac, g_bintro.rival_pilot,
-                                                 g_bintro.rival_line };
+                                                 g_bintro.rival_line, g_bintro.rival_boss };
                 intro_style_draw(g_bintro.style, g_vw, intro_t_ + (float)g_bintro.total, &iw_, g_bintro.counted ? &g_bintro.n : NULL);
             } else if (intro_now_) {
                 const int fo_ = tgi >= 0 && tgi < ACR_GEN1_MAX_FIGHTERS ? tgi : 1 - view;
@@ -10343,6 +10496,15 @@ int main(int argc, char **argv) {
             } else if (two_players && !g_net && split_only < 0 && !dual) {
                 if (split_stacked(pw, ph)) acr_hud_rect(0, 239, full_w, 2, 0, 0, 0, 255, 1);   /* stacked: across the middle */
                 else acr_hud_rect(full_w / 2.0f - 1, 0, 2, 480, 0, 0, 0, 255, 1);
+            }
+        }
+        if (g_rogue_fight == 1 && g_rogue_banner[0][0] && !round_over && live_ms >= 0 && live_ms < 6000) {
+            /* Rogue Arena variety: the elite / condition banner for the
+             * fight's first seconds (big enough for a 480-line CRT). */
+            for (int l_ = 0; l_ < 2 && g_rogue_banner[l_][0]; ++l_) {
+                const float nw = (float)SDL_strlen(g_rogue_banner[l_]) * 8.5f + 16, by = 34.0f + 22.0f * (float)l_;
+                acr_hud_rect(full_w / 2 - nw / 2, by, nw, 18, 10, 14, 20, 220, 1);
+                acr_hud_text(full_w / 2 - nw / 2 + 8, by + 5, g_rogue_banner[l_], 255, 200, 80);
             }
         }
         if (g_split_note[0] && SDL_GetTicks() < g_split_note_until) {   /* split screen: someone is leaving / left */

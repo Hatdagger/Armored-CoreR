@@ -53,11 +53,16 @@ arena seasons with prizes). No factions (removed by the owner 2026-12-16).
   same way the ladders do (NEW GAME starts it afresh).
 - `src/platform/sdl3/arena.c`: `arena_season_check` (start, LOAD, each minute in the garage), the purse in
   `arena_fight_over`, the strip on the list, `AS_SEASON` / `draw_season`, the result lines, the mail
-  (`season_mail`), `arena_season_emblems` (garage WON tab), `arena_season_headline` (a one-line summary for a news
-  ticker: RAVEN NEWS can show it once that work is on main).
+  (`season_mail`), `arena_season_emblems` (garage WON tab), `arena_season_headline` and `arena_season_titles`.
+- `src/platform/sdl3/raven_news.c`: the hub ticker's YOU items start with the season line ("ARENA SEASON JAN 2027:
+  30 DAYS LEFT. YOU: ACR ARENA #12").
 - `src/platform/sdl3/emblem.c`: `z:YYYYMM:A:T` emblem ids. `garage.c`: WON tab lists them.
 - Split screen: player 2's ladder (swapped in) is never closed or booked in a season.
-- Pilot career titles (that work isn't on main yet): `acr_gen1_season_title` gives the same text for its TITLES page.
+- `src/platform/sdl3/career.c`: MISSION > PILOT CAREER > TITLES lists the season titles after the career's own 20
+  (marked SEASON); A wears one (shown as your title on the career page; kept in `career-season-title.txt` beside
+  `career.txt`), A again takes it off.
+- Found while testing: `MODE_CAREER` and `MODE_TITLE` in main.c were both 35 (two merges the same day), so the PILOT
+  CAREER page lost presses to the title screen's code and started the attract demo after 25 s. `MODE_TITLE` is 36 now.
 
 ## Testing aids
 

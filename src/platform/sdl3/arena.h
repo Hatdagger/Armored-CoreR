@@ -56,6 +56,8 @@ int arena_late_prizes(void);
 int arena_season_check(void);
 /* The season emblems won, newest first ("z:..." ids, emblem.c draws them). */
 int arena_season_emblems(char out[][40], int max);
+/* The season titles won, newest first ("DEC 2026 ACR ARENA CLASS A"), for the pilot career's TITLES page. */
+int arena_season_titles(char out[][64], int max);
 /* One line for a news ticker: "ARENA SEASON DEC 2026: 14 DAYS LEFT. YOU: ACR ARENA #12". */
 void arena_season_headline(char *out, size_t size);
 int arena_read_text(const char *text);
@@ -192,5 +194,9 @@ void arena_reset_ladder(void);   /* a new game's ladder (player 2's new save) */
 int arena_coop_count(void);
 int arena_coop_at(int i, int *arena, int *rank, char *label, size_t size);
 int arena_coop_foe(int arena, int rank, rogue_fight *out, uint16_t *options);
+
+/* RAVEN NEWS (raven_news.h): your rank in arena a (0 none) and the disc
+ * rank of the pilot one place above you (*above, 0 none). */
+int arena_league_place(int a, int *above);
 
 #endif
