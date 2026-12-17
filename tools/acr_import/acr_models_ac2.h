@@ -43,6 +43,8 @@ typedef struct acr_ac2_tri {
     float p[3][3], n[3][3], uv[3][2];
     uint64_t tex0;
     uint8_t mesh, marker;
+    uint8_t marker_id;   /* a marker's id (its colour's red, alpha 255): SLUS_200.14 0x123DA0 looks
+                          * markers up by it (core 0 / 2 the back units, arms 4 / 6 the extension) */
 } acr_ac2_tri;
 /* `offset` (AC2 units, may be NULL) moves every mesh (hand weapons onto a hand);
  * `pivot` comes back in AC2 units (y down, facing -z), offset included. */

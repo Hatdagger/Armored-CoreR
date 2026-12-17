@@ -20,6 +20,20 @@ enum {
     S_LOCK_NEW = 32, S_LOCK_FULL = 33, S_BIG_EXPLOSION = 34, S_LEG_HUM = 37 /* sound 13, loops */,
     S_COUNT = 39
 };
+/* [Gen2] Armored Core 2's sounds share the sample table after the fight
+ * bank: its battle bank by the code the game plays it with (G2_BASE + code,
+ * gen2/ac2/sfx), then the listening AC's computer voice, 16 lines
+ * (gen2/ac2/voice/N). docs/research/gen2-sound.md. */
+#if ACR_GEN2
+#define G2_CODES 64
+#define G2_BASE  S_COUNT
+#define G2_VOICE (G2_BASE + G2_CODES)
+#define G2_LINES 16
+#define NS (G2_VOICE + G2_LINES)
+#else
+#define NS S_COUNT
+#endif
+
 /* The hard landing's thud is sound 5: the cannon's sample, #12. */
 #define S_HARD_LANDING S_CANNON
 
@@ -40,7 +54,7 @@ static int weight_of(int n) { return n > 0 && n < S_COUNT && k_weight[n] ? k_wei
 #define VOICES 48      /* the game has 22 for the fight (twice with split audio); the rest are for the menus' own sounds */
 
 typedef struct sample { float *pcm; int frames, loop_start; double step; } sample;   /* step: its rate / MIX_RATE */
-static sample g_s[S_COUNT];
+static sample g_s[NS];
 
 static sample g_ui[SFX_UI_COUNT];      /* menu and screen sounds */
 
@@ -128,9 +142,7 @@ static void SDLCALL feed(void *user, SDL_AudioStream *stream, int additional, in
     }
 }
 
-static int load_wav(int n, const char *dir) {
-    char path[1024];
-    SDL_snprintf(path, sizeof path, "%s/sfx/%02d.wav", dir, n);
+static int load_wav_path(int n, const char *path) {
     SDL_AudioSpec spec;
     Uint8 *data = NULL;
     Uint32 len = 0;
@@ -147,6 +159,12 @@ static int load_wav(int n, const char *dir) {
     g_s[n].loop_start = -1;
     g_s[n].step = (double)(spec.freq > 0 ? spec.freq : RATE) / MIX_RATE;
     return 1;
+}
+
+static int load_wav(int n, const char *dir) {
+    char path[1024];
+    SDL_snprintf(path, sizeof path, "%s/sfx/%02d.wav", dir, n);
+    return load_wav_path(n, path);
 }
 
 static int load_named(const char *dir, const char *name, sample *out) {
@@ -190,6 +208,87 @@ static void load_loops(const char *dir) {
     SDL_free(t);
 }
 
+#if ACR_GEN2
+/* [Gen2] What acr-import wrote (gen2/ac2/sfx/sounds.toml, weapons.toml):
+ * each code's pitch (sixteenths at note 60) and level (program x split x
+ * sample volume), and each weapon row's shot sound. */
+static int g_g2_ok;
+static int16_t g_g2_pitch[G2_CODES];
+static float g_g2_gain[G2_CODES];
+typedef struct g2_fire { uint8_t code, vol, loop, loop_vol; float range; } g2_fire;
+static g2_fire g_g2_fire[256];
+static char g_g2_dir[1024];
+static int g_g2_voice = -1;      /* the voice bank in G2_VOICE.. */
+
+static char *g2_text(const char *dir, const char *name) {
+    char path[1100];
+    SDL_snprintf(path, sizeof path, "%s/gen2/ac2/sfx/%s", dir, name);
+    return SDL_LoadFile(path, NULL);
+}
+
+static void g2_load(const char *dir) {
+    SDL_strlcpy(g_g2_dir, dir, sizeof g_g2_dir);
+    char *t = g2_text(dir, "sounds.toml");
+    if (!t) return;
+    int code = -1, any = 0;
+    for (char *line = t; line && *line;) {
+        char *next = SDL_strchr(line, '\n');
+        if (next) *next++ = 0;
+        int v;
+        float g;
+        char file[64];
+        if (SDL_sscanf(line, "code = %d", &v) == 1) code = v > 0 && v < G2_CODES ? v : -1;
+        else if (code > 0 && SDL_sscanf(line, "file = \"%63[^\"]\"", file) == 1) {
+            char path[1200];
+            SDL_snprintf(path, sizeof path, "%s/gen2/ac2/sfx/%s", dir, file);
+            any |= load_wav_path(G2_BASE + code, path);
+        } else if (code > 0 && SDL_sscanf(line, "loop_start = %d", &v) == 1 && g_s[G2_BASE + code].pcm)
+            g_s[G2_BASE + code].loop_start = v >= 0 && v < g_s[G2_BASE + code].frames ? v : -1;
+        else if (code > 0 && SDL_sscanf(line, "pitch = %d", &v) == 1) g_g2_pitch[code] = (int16_t)v;
+        else if (code > 0 && SDL_sscanf(line, "gain = %f", &g) == 1) g_g2_gain[code] = g;
+        line = next;
+    }
+    SDL_free(t);
+    if ((t = g2_text(dir, "weapons.toml")) != NULL) {
+        int row = -1;
+        for (char *line = t; line && *line;) {
+            char *next = SDL_strchr(line, '\n');
+            if (next) *next++ = 0;
+            int v;
+            float r;
+            if (SDL_sscanf(line, "row = %d", &v) == 1) row = v >= 0 && v < 256 ? v : -1;
+            else if (row >= 0 && SDL_sscanf(line, "fire = %d", &v) == 1) g_g2_fire[row].code = (uint8_t)(v > 0 && v < G2_CODES ? v : 0);
+            else if (row >= 0 && SDL_sscanf(line, "fire_vol = %d", &v) == 1) g_g2_fire[row].vol = (uint8_t)SDL_clamp(v, 0, 127);
+            else if (row >= 0 && SDL_sscanf(line, "fire_range = %f", &r) == 1) g_g2_fire[row].range = r;
+            else if (row >= 0 && SDL_sscanf(line, "loop = %d", &v) == 1) g_g2_fire[row].loop = (uint8_t)(v > 0 && v < G2_CODES ? v : 0);
+            else if (row >= 0 && SDL_sscanf(line, "loop_vol = %d", &v) == 1) g_g2_fire[row].loop_vol = (uint8_t)SDL_clamp(v, 0, 127);
+            line = next;
+        }
+        SDL_free(t);
+    }
+    g_g2_ok = any;
+    if (any) SDL_Log("sfx: Armored Core 2's battle sounds are in");
+}
+
+/* The listening AC's computer voice (0-5): its 16 lines, loaded when it
+ * changes. */
+static void g2_voice_load(int v) {
+    if (v == g_g2_voice || v < 0 || v > 5) return;
+    g_g2_voice = v;
+    if (g_stream) SDL_LockAudioStream(g_stream);
+    for (int i = 0; i < VOICES; ++i)
+        if (g_v[i].s >= &g_s[G2_VOICE] && g_v[i].s < &g_s[G2_VOICE + G2_LINES]) g_v[i].s = NULL;
+    for (int l = 0; l < G2_LINES; ++l) {
+        SDL_free(g_s[G2_VOICE + l].pcm);
+        g_s[G2_VOICE + l].pcm = NULL;
+        char path[1200];
+        SDL_snprintf(path, sizeof path, "%s/gen2/ac2/voice/%d/%02d.wav", g_g2_dir, v, l);
+        load_wav_path(G2_VOICE + l, path);
+    }
+    if (g_stream) SDL_UnlockAudioStream(g_stream);
+}
+#endif
+
 int sfx_open(const char *import_dir) {
     if (g_tried) return g_ok;
     g_tried = 1;
@@ -203,6 +302,9 @@ int sfx_open(const char *import_dir) {
     for (int k = 0; k < 4; ++k) any |= load_named(import_dir, k_menu[k], &g_ui[k]);
     if (!any) return 0;
     load_loops(import_dir);
+#if ACR_GEN2
+    g2_load(import_dir);
+#endif
 #ifdef SDL_PLATFORM_ANDROID
     /* Android: a roomier buffer (1,024 frames, about 21 ms), so the mixer
      * never runs dry. Running dry is heard as a rasp over every sound, worst
@@ -285,7 +387,7 @@ void sfx_close(void) {
     g_stream = NULL;
     if (g_dev) SDL_CloseAudioDevice(g_dev);
     g_dev = 0;
-    for (int n = 0; n < S_COUNT; ++n) { SDL_free(g_s[n].pcm); g_s[n].pcm = NULL; }
+    for (int n = 0; n < NS; ++n) { SDL_free(g_s[n].pcm); g_s[n].pcm = NULL; }
     for (int n = 0; n < SFX_UI_COUNT; ++n) { SDL_free(g_ui[n].pcm); g_ui[n].pcm = NULL; }
     g_ok = 0;
 }
@@ -299,7 +401,7 @@ static int g_split;        /* split audio on */
 static int g_side;         /* the listener sounds are started for just now */
 
 static struct ear {
-    uint64_t last_start[S_COUNT];   /* ms: the game plays a sound once a frame at most */
+    uint64_t last_start[NS];   /* ms: the game plays a sound once a frame at most */
     float clock_ms;
 } g_E[2];
 #define g_last_start (g_E[g_side].last_start)
@@ -336,7 +438,7 @@ static int pick_voice(int n, int w) {
 }
 
 static void play_ex(int n, float vol, float pan, int sixteenths, int weight) {
-    if (!g_ok || n <= 0 || n >= S_COUNT || !g_s[n].pcm || vol <= 0.01f) return;
+    if (!g_ok || n <= 0 || n >= NS || !g_s[n].pcm || vol <= 0.01f) return;
     if (g_last_start[n] && g_clock_ms - (float)g_last_start[n] < 30.0f) return;   /* once a frame (0x80045178) */
     g_last_start[n] = (uint64_t)g_clock_ms + 1;
     if (g_log) SDL_Log("sfx #%02d vol %.2f pan %+.2f pitch %+d%s", n, (double)vol, (double)pan, sixteenths, g_split ? (g_side ? " (P2 side)" : " (P1 side)") : "");
@@ -423,7 +525,7 @@ void sfx_ui_stop(int id) {
  * are never taken for another sound. */
 static void hold_ex(int key, int n, int on, float vol, float pan, int sixteenths) {
     key += g_side * 1000;   /* each listener's own held sounds */
-    if (!g_ok || n <= 0 || n >= S_COUNT || !g_s[n].pcm) return;
+    if (!g_ok || n <= 0 || n >= NS || !g_s[n].pcm) return;
     vol *= g_master;
     SDL_LockAudioStream(g_stream);
     voice *v = NULL;
@@ -557,7 +659,14 @@ static int leg_kind(const acr_gen1_fighter *f) {
     return f->def->drive_walk ? LEG_FOUR : LEG_TWO;
 }
 
-typedef struct { uint8_t on, blast, timed, looping, mine; int32_t travelled; uint16_t age; float p[3]; uint32_t serial; } seen_shot;
+typedef struct { uint8_t on, blast, timed, looping, mine, g2 /* [Gen2] its AC2 weapon row, 0: none */; int32_t travelled; uint16_t age; float p[3]; uint32_t serial; } seen_shot;
+#if ACR_GEN2
+#define SEEN_G2(k) (g_seen[k].g2 != 0)
+#define G2_BLAST_AT(p) g2_play_at(G2_BLAST, (p), 80, 500, 0)
+#else
+#define SEEN_G2(k) 0
+#define G2_BLAST_AT(p) ((void)(p))
+#endif
 typedef struct {
     int32_t ap;
     uint8_t boosting, state, locked, locks, tones, swinging, swing_frame;
@@ -585,7 +694,13 @@ static struct listener {
 #define g_ear (g_L[g_side].ear)
 #define g_ear_yaw (g_L[g_side].ear_yaw)
 
+#if ACR_GEN2
+static void g2_reset(void);
+#endif
 void sfx_reset(void) {
+#if ACR_GEN2
+    g2_reset();
+#endif
     SDL_memset(g_L, 0, sizeof g_L);
     SDL_memset(g_E, 0, sizeof g_E);
     if (g_ok) {
@@ -677,6 +792,186 @@ static void missile_loop(int k, const acr_gen1_shot *s, int on) {
     hold_ex(KEY_MISSILE + k, S_MISSILE_LOOP, on && v > 0.0f, v, pan, pitch);
 }
 
+#if ACR_GEN2
+/* ---- [Gen2] Armored Core 2's fight sounds (docs/research/gen2-sound.md) ----
+ *
+ * For a Gen 2 AC (fighter gen2) and for any shot of an AC2 weapon (its
+ * weapon row). Where each comes from in SLUS_200.14:
+ *   a shot: its projectile record's +0x70 sound (code, volume, range),
+ *     played as it spawns (0x1a1d90); a missile's flight loop +0x50;
+ *   booster: code 2 at "jet vol" 73 on lighting (0x13a398), code 3 the
+ *     held loop (unit slot 1, 0x141744);
+ *   overboost (0x141d68 / 0x141df8): code 11 "oboo_open" 93 on the press,
+ *     code 12 "oboo_charge" 116 at 30 frames, code 2 "oboo_jet" 120 on
+ *     ignition, code 13 "oboo_fly" 80 held while it flies;
+ *   blade: code 10 "blade_vol" 84 (0x13c708 / 0x13cc90);
+ *   landing: code 5 "land_vol" 99 (0x13d9a8), hard landing code 4
+ *     "dmgland_vol" 96 (0x13da80); footsteps: code 1 "walk_vol" 110 (0x1447e8);
+ *   shield: code 19 held while raised (unit slot 3, 0x13dcb0);
+ *   lock beeps, the player's own (0x157fb8 / 0x158638): guns code 28 every
+ *     10 frames while locking, 29 locked; missiles 30 while locking, 31 a
+ *     new lock, 32 the last one;
+ *   destroyed: code 7 at 127, note 65, range 1,800 (0x1a29c0).
+ * Not traced: what a hit sounds like (a stand-in: code 16, the small
+ * explosion records' sound, at 60) and the HUD warnings' beeps (codes 22 /
+ * 23 every 30 frames, which flags they follow is open). Volumes are the
+ * game's 0-127 x the program's level (sounds.toml gain) x G2_LEVEL;
+ * ranges are AC2 metres (20.875 Gen 1 world units each). */
+#define G2_LEVEL 4.0f            /* the bank's levels are quiet beside Gen 1's (64 x 64 = 0 dB on the SPU) */
+#define G2_WORLD_PER_M 20.875f
+enum {
+    G2_FOOTSTEP = 1, G2_JET = 2, G2_BOOST = 3, G2_HARD_LAND = 4, G2_LAND = 5, G2_DESTROYED = 7, G2_MISSILE_FLY = 9,
+    G2_BLADE = 10, G2_OB_OPEN = 11, G2_OB_CHARGE = 12, G2_OB_FLY = 13, G2_BLAST = 16, G2_SHIELD = 19,
+    G2_GUN_TICK = 28, G2_GUN_LOCKED = 29, G2_MSL_TICK = 30, G2_MSL_LOCK = 31, G2_MSL_FULL = 32
+};
+enum { G2_ST_WALK_START = 1, G2_ST_WALK = 3, G2_ST_DASH = 5, G2_ST_AIR = 8, G2_ST_LAND = 9, G2_ST_HARD_LAND = 10,
+       G2_ST_BLADE = 11, G2_ST_AIR_BLADE = 13, G2_ST_OVERBOOST = 16 };
+/* voice lines (gen2/ac2/voice/N/LL.wav) */
+enum { V_ENGAGE = 0, V_ACHIEVED = 1, V_DEFEATED = 2, V_TEMPERATURE = 9, V_TEST_ENGAGE = 13, V_TEST_WON = 14, V_TEST_LOST = 15 };
+
+static int g2_has(int code) { return g_g2_ok && code > 0 && code < G2_CODES && g_s[G2_BASE + code].pcm; }
+
+/* A code at p: the game's volume (0-127) and range (m); note: semitones
+ * above the game's 60. */
+static void g2_play_at(int code, const float p[3], float gvol, float range_m, int note) {
+    if (!g2_has(code)) return;
+    float v, pan;
+    const float cut = (range_m > 0.0f ? range_m : 200.0f) * G2_WORLD_PER_M;
+    place3d_ex(p, SDL_min(127.0f, gvol * g_g2_gain[code] * G2_LEVEL), cut, cut * 1.25f, 0, &v, &pan);
+    play_ex(G2_BASE + code, v, pan, g_g2_pitch[code] + note * 16, 1000);
+}
+/* The listening AC's own (lock beeps): not placed. */
+static void g2_play(int code, float gvol) {
+    if (!g2_has(code)) return;
+    play_ex(G2_BASE + code, SDL_min(1.0f, gvol / 127.0f * g_g2_gain[code] * G2_LEVEL), 0.0f, g_g2_pitch[code], 1000);
+}
+static void g2_hold_at(int key, int code, int on, const float p[3], float gvol, float range_m, int pitch) {
+    if (!g2_has(code)) return;
+    float v = 0, pan = 0;
+    const float cut = range_m * G2_WORLD_PER_M;
+    if (on) place3d_ex(p, SDL_min(127.0f, gvol * g_g2_gain[code] * G2_LEVEL), cut, cut * 1.25f, 0, &v, &pan);
+    hold_ex(key, G2_BASE + code, on && v > 0.0f, v, pan, g_g2_pitch[code] + pitch);
+}
+static void g2_line(int line) {
+    if (g_g2_voice < 0 || line < 0 || line >= G2_LINES || !g_s[G2_VOICE + line].pcm) return;
+    play_ex(G2_VOICE + line, 0.9f, 0.0f, 0, 5000);
+}
+
+/* A shot's AC2 sounds (its weapon row), or NULL for a Gen 1 weapon. */
+static const g2_fire *g2_fire_of(const acr_gen1_battle *b, const acr_gen1_shot *s) {
+    if (!g_g2_ok || s->owner >= ACR_GEN1_MAX_FIGHTERS) return NULL;
+    const acr_gen1_fighter *o = &b->f[s->owner];
+    if (s->weapon >= o->weapons || !o->weapon[s->weapon].gen2_row) return NULL;
+    const g2_fire *g = &g_g2_fire[o->weapon[s->weapon].gen2_row];
+    return g->code ? g : NULL;
+}
+
+/* Keys for the held sounds of Gen 2 ACs (after the Gen 1 ones). */
+enum { KEY_G2_BOOST = KEY_MISSILE + ACR_GEN1_MAX_SHOTS, KEY_G2_OB = KEY_G2_BOOST + ACR_GEN1_MAX_FIGHTERS,
+       KEY_G2_SHIELD = KEY_G2_OB + ACR_GEN1_MAX_FIGHTERS, KEY_G2_END = KEY_G2_SHIELD + ACR_GEN1_MAX_FIGHTERS };
+SDL_COMPILE_TIME_ASSERT(g2_keys, KEY_G2_END < 1000);   /* hold_ex adds 1,000 for player 2's side */
+
+typedef struct g2_was {
+    uint8_t ok, state, boosting, shield, locked, locks, tones, overheat;
+    int16_t ob_charge;
+    int32_t ap;
+    float step_ms;           /* footsteps: time walked since the last step */
+} g2_was;
+static struct g2_ear {
+    g2_was was[ACR_GEN1_MAX_FIGHTERS];
+    int live;                /* the round was on last update (the voice's start / end lines) */
+} g_G2[2];
+
+static void g2_reset(void) { SDL_memset(g_G2, 0, sizeof g_G2); }
+
+/* AC2 walks at about two steps a walk cycle; its clips run 48-64 frames
+ * by leg set, so a step every 0.4 s (24 frames) is close. Approximate. */
+#define G2_STEP_MS 400.0f
+
+static void g2_fighter(const acr_gen1_battle *b, const sfx_listen *l, int k, int me, const float p[3], float dt_ms) {
+    const acr_gen1_fighter *f = &b->f[k];
+    const acr_gen1_ac *ac = &f->ac;
+    g2_was *w = &g_G2[g_side].was[k];
+    const int alive = !l->round_over && f->ap > 0;
+    const int linked = l->gen2[k].on;
+    const int st = linked ? l->gen2[k].state : -1;
+    const int ob_charge = linked ? l->gen2[k].ob_charge : 0;
+    const int overboost = st == G2_ST_OVERBOOST;
+    /* the booster: AC2's ground boost, or held in the air (the Gen 1 fight's
+     * boost button, which the link turns into AC2's) */
+    const int boosting = alive && !overboost &&
+        (linked ? st == G2_ST_DASH || (st == G2_ST_AIR && ac->boost_was_down && !ac->drained)
+                : ac->boost_was_down && !ac->drained && ac->energy > 0);
+    if (w->ok) {
+        if (f->ap < w->ap && f->ap > 0) g2_play_at(G2_BLAST, p, 60, 500, 0);   /* a hit: a stand-in */
+        if (f->ap <= 0 && w->ap > 0) g2_play_at(G2_DESTROYED, p, 127, 1800, 5);
+        if (alive && boosting && !w->boosting) g2_play_at(G2_JET, p, 73, 230, 0);
+        if (alive && linked) {
+            if (ob_charge > 0 && w->ob_charge == 0) g2_play_at(G2_OB_OPEN, p, 93, 220, 0);
+            if (ob_charge >= 30 && w->ob_charge < 30) g2_play_at(G2_OB_CHARGE, p, 116, 280, 0);
+            if (overboost && w->state != G2_ST_OVERBOOST) g2_play_at(G2_JET, p, 120, 320, 0);
+            if ((st == G2_ST_BLADE || st == G2_ST_AIR_BLADE) && st != w->state) g2_play_at(G2_BLADE, p, 84, 250, 0);
+            if (st == G2_ST_LAND && w->state != G2_ST_LAND) g2_play_at(G2_LAND, p, 99, 200, 0);
+            if (st == G2_ST_HARD_LAND && w->state != G2_ST_HARD_LAND) g2_play_at(G2_HARD_LAND, p, 96, 210, 0);
+        }
+        if (k == me && alive) {
+            /* lock beeps: the AC2 FCS's own */
+            const acr_gen1_weapon *cw = f->current < f->weapons ? &f->weapon[f->current] : NULL;
+            const int missile = cw && cw->kind == ACR_GEN1_MISSILE;
+            if (f->tones != w->tones && !(missile && f->locks > w->locks)) g2_play(missile ? G2_MSL_TICK : G2_GUN_TICK, 127);
+            if (missile) {
+                unsigned cap = cw->max_locks ? cw->max_locks : 1;
+                if (cw->ammo && cap > f->ammo[f->current]) cap = f->ammo[f->current];
+                if (cap > ACR_GEN1_MAX_LOCKS) cap = ACR_GEN1_MAX_LOCKS;
+                if (f->locks > w->locks) g2_play(f->locks >= cap ? G2_MSL_FULL : G2_MSL_LOCK, 127);
+            } else if (f->locked && !w->locked) g2_play(G2_GUN_LOCKED, 127);
+            /* the computer: "AC temperature is rising" as it overheats */
+            if (f->gen2_overheat && !w->overheat) g2_line(V_TEMPERATURE);
+        }
+    }
+    /* footsteps while walking */
+    if (alive && linked && (st == G2_ST_WALK || st == G2_ST_WALK_START)) {
+        w->step_ms += dt_ms;
+        if (w->step_ms >= G2_STEP_MS || w->state != st) {
+            if (w->step_ms >= G2_STEP_MS || (w->state != G2_ST_WALK && w->state != G2_ST_WALK_START)) {
+                g2_play_at(G2_FOOTSTEP, p, 110, 200, 0);
+                w->step_ms = 0.0f;
+            }
+        }
+    } else w->step_ms = G2_STEP_MS * 0.5f;   /* the first step comes half a step in */
+    g2_hold_at(KEY_G2_BOOST + k, G2_BOOST, boosting, p, 73, 230, 0);
+    g2_hold_at(KEY_G2_OB + k, G2_OB_FLY, alive && overboost, p, 80, 230, 0);
+    g2_hold_at(KEY_G2_SHIELD + k, G2_SHIELD, alive && linked && l->gen2[k].shield_up, p, 60, 200, 0);
+    w->ok = 1;
+    w->ap = f->ap;
+    w->state = (uint8_t)(st < 0 ? 255 : st);
+    w->ob_charge = (int16_t)ob_charge;
+    w->boosting = (uint8_t)boosting;
+    w->shield = linked && l->gen2[k].shield_up;
+    w->locked = f->locked;
+    w->locks = f->locks;
+    w->tones = f->tones;
+    w->overheat = f->gen2_overheat;
+}
+
+/* The computer's start and end lines for the listening AC. */
+static void g2_voice_round(const acr_gen1_battle *b, const sfx_listen *l, int me) {
+    if (!g_g2_ok || l->gen2_voice < 0 || me >= acr_gen1_battle_fighters(b) || !b->f[me].gen2) return;
+    g2_voice_load(l->gen2_voice);
+    const int live = !l->round_over;
+    struct g2_ear *e = &g_G2[g_side];
+    if (live && !e->live) g2_line(l->gen2_test_mode ? V_TEST_ENGAGE : V_ENGAGE);
+    if (!live && e->live) {
+        int foes_down = 1;
+        for (int k = 0; k < acr_gen1_battle_fighters(b); ++k)
+            if (k != me && b->f[k].ap > 0) foes_down = 0;
+        if (b->f[me].ap <= 0) g2_line(l->gen2_test_mode ? V_TEST_LOST : V_DEFEATED);
+        else if (foes_down) g2_line(l->gen2_test_mode ? V_TEST_WON : V_ACHIEVED);
+    }
+    e->live = live;
+}
+#endif
+
 static void update_one(const acr_gen1_battle *b, const sfx_listen *l, uint64_t now_ns);
 
 void sfx_update(const acr_gen1_battle *b, const sfx_listen *l, uint64_t now_ns) {
@@ -724,7 +1019,8 @@ static void update_one(const acr_gen1_battle *b, const sfx_listen *l, uint64_t n
         const int restarted = g_seen[k].on && s->active &&
             (fresh || s->travelled < g_seen[k].travelled || (s->missile && s->age < g_seen[k].age));
         if (g_seen[k].on && (!s->active || restarted || fresh)) {
-            if (g_seen[k].blast) play_at_ex(S_BIG_EXPLOSION, g_seen[k].p, g_seen[k].timed ? 127 : 70, 0, weight_of(S_BIG_EXPLOSION), 1);
+            if (g_seen[k].blast && SEEN_G2(k)) G2_BLAST_AT(g_seen[k].p);   /* [Gen2] the small explosion records' sound */
+            else if (g_seen[k].blast) play_at_ex(S_BIG_EXPLOSION, g_seen[k].p, g_seen[k].timed ? 127 : 70, 0, weight_of(S_BIG_EXPLOSION), 1);
             if (g_seen[k].mine) play_at_ex(S_EXPLOSION, g_seen[k].p, 127, 0, weight_of(S_EXPLOSION), 1);   /* a mine's burst: sound 6 at 127 (0x8008D32C) */
             g_seen[k].on = 0;
         }
@@ -750,9 +1046,20 @@ static void update_one(const acr_gen1_battle *b, const sfx_listen *l, uint64_t n
             if (timed) blast = 1;
             const float fire_vol = timed ? 120.0f : 110.0f;
             g_seen[k].serial = s->serial;
+#if ACR_GEN2
+            const g2_fire *g2f = g2_fire_of(b, s);   /* [Gen2] an AC2 weapon: its own shot sound */
+            if (g2f) blast = s->missile || blast;
+#endif
             if (!s->active) {                       /* came and went unseen */
                 float m[3] = { p[0], p[1], p[2] };
                 if (s->owner < ACR_GEN1_MAX_FIGHTERS) ac_pos(b, owner, m);
+#if ACR_GEN2
+                if (g2f) {
+                    g2_play_at(g2f->code, m, g2f->vol, g2f->range, 0);
+                    if (blast) g2_play_at(G2_BLAST, p, 80, 500, 0);
+                    continue;
+                }
+#endif
                 play_at(n, m, fire_vol);
                 if (blast) play_at_ex(S_BIG_EXPLOSION, p, timed ? 127 : 70, 0, weight_of(S_BIG_EXPLOSION), 1);
                 continue;
@@ -761,20 +1068,40 @@ static void update_one(const acr_gen1_battle *b, const sfx_listen *l, uint64_t n
             g_seen[k].blast = (uint8_t)blast;
             g_seen[k].timed = (uint8_t)timed;
             g_seen[k].mine = s->mine;
+#if ACR_GEN2
+            g_seen[k].g2 = g2f ? (uint8_t)(g2f - g_g2_fire) : 0;
+            if (g2f) {   /* AC2 plays a shot's sound as it spawns, missiles too (0x1a1d90) */
+                g2_play_at(g2f->code, p, g2f->vol, g2f->range, 0);
+                goto seen;
+            }
+#endif
             /* fighters' missiles sound when the motor lights (below), the
              * vertical missile at launch too; units' missiles at launch */
             if (!s->missile || s->owner >= ACR_GEN1_MAX_FIGHTERS || s->flight.kind == 4) play_at(n, p, fire_vol);
             if (s->missile && s->owner < ACR_GEN1_MAX_FIGHTERS && !missile_split_child(b, s) &&
                 s->age >= s->ignition)
                 play_at(S_MISSILE, p, 110);        /* lit already when first seen */
-        } else if (s->missile && s->owner < ACR_GEN1_MAX_FIGHTERS && !missile_split_child(b, s) &&
+        } else if (s->missile && s->owner < ACR_GEN1_MAX_FIGHTERS && !missile_split_child(b, s) && !SEEN_G2(k) &&
                    g_seen[k].age < s->ignition && s->age >= s->ignition) {
             play_at(S_MISSILE, p, 110);            /* the motor lights */
         }
+#if ACR_GEN2
+        if (g_seen[k].g2) {   /* an AC2 weapon: no Gen 1 motor lighting; its own flight loop */
+            const g2_fire *g2f = &g_g2_fire[g_seen[k].g2];
+            if (s->missile && missile_burning(s) && g2f->loop) {
+                g2_hold_at(KEY_MISSILE + k, g2f->loop, 1, p, g2f->loop_vol, 230, 0);
+                g_seen[k].looping = 1;
+            }
+            goto seen;
+        }
+#endif
         if (s->missile && missile_burning(s)) {
             missile_loop(k, s, 1);
             g_seen[k].looping = 1;
         }
+#if ACR_GEN2
+    seen:
+#endif
         g_seen[k].travelled = s->travelled;
         g_seen[k].age = s->age;
         SDL_memcpy(g_seen[k].p, p, sizeof p);
@@ -785,6 +1112,12 @@ static void update_one(const acr_gen1_battle *b, const sfx_listen *l, uint64_t n
         const acr_gen1_ac *ac = &f->ac;
         float p[3];
         ac_pos(b, k, p);
+#if ACR_GEN2
+        if (f->gen2 && g_g2_ok) {   /* an AC2 AC: AC2's own sounds */
+            g2_fighter(b, l, k, me, p, dt);
+            continue;
+        }
+#endif
         const int alive = !l->round_over && f->ap > 0;
         const int legs = leg_kind(f);
         const int swinging = f->swing != 0;
@@ -926,6 +1259,9 @@ static void update_one(const acr_gen1_battle *b, const sfx_listen *l, uint64_t n
         g_was[k].anim_frame = ac->anim_frame;
     }
     g_was_ok = 1;
+#if ACR_GEN2
+    g2_voice_round(b, l, me);
+#endif
 
     /* Warnings, the listening AC's own (battle_warn.c times them): area and
      * low AP at 90 (weight 5,000: they always get a voice), the red zone at
