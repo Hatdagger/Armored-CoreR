@@ -2,6 +2,16 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-17: Arena result flair (YOU WIN stamps, the prize counts up)
+
+**Why.** Owner, 2026-12-17: "give users more eye candy all around". The Arena result window's share.
+
+**Now.** `draw_result` in `src/platform/sdl3/arena.c`: YOU WIN / YOU LOSE stamps down from a bigger size, a line
+runs out under it with a short flash, a win glints, the new rank rolls up from the old one and PRIZE MONEY / SEASON
+PURSE count up (about a second). Shown numbers only: what is paid and booked is unchanged. END / RETRY / NEXT work
+at once.
+
+**Way back.** `ACR_NO_FLAIR=1` draws the window still, as before. Or revert the merge commit
 ## 2026-12-17: Calder City story, arc 2: The Winter Line (chapters 11-20)
 
 **Why.** Coordinator, during the owner's 2026-12-16 "run 5 threads constantly until 1930" autonomous run: a second
