@@ -26,9 +26,13 @@
 typedef struct gen2_prim {
     int node, verts, tex;          /* tex: index into tex[] or -1 */
     uint8_t r, g, b;
+    uint8_t kind;                  /* GEN2_PK_*: which part it belongs to (its node's name), for gen2_ac_rig */
     uint8_t emblem;                /* [Gen2] the arms' emblem square (material "emblem"): the pilot's emblem */
     float *pos, *nrm, *uv;         /* node-local, verts x 3/3/2 */
 } gen2_prim;
+
+/* A primitive's part, from acr-import's node names ("booster_0310_mesh0"). */
+enum { GEN2_PK_OTHER, GEN2_PK_BOOSTER, GEN2_PK_CORE, GEN2_PK_ARMS };
 
 typedef struct gen2_track {       /* one animation channel, resolved */
     int node, path;                /* path: 1 translation, 2 rotation */
@@ -92,6 +96,10 @@ struct gen2_ac {
     uint8_t fold_stow[2];          /* 0: AC2 has no stow clip, it stays out once deployed */
     uint8_t fold_out[2];           /* it has been deployed */
     int back_ready;                /* bit 0 left, bit 1 right: gen2_ac_back_ready */
+    /* Where the last draw put the booster's back and the left arm (world
+     * units), for the shared effects' rig (gen2_ac_rig). */
+    int rig_ok, rig_nozzles, rig_blade;
+    float rig_nozzle[2][3], rig_root[3], rig_tip[3];
     /* [Gen2] The emblem on the left shoulder (gen2_ac_set_emblem): an arena
      * Raven's own emblem.png, or the Gen 2 garage's pick (emblem.txt in its
      * folder). 0: the square isn't drawn (no emblem chosen). */
@@ -334,6 +342,11 @@ static gen2_ac *load_abs(const char *base) {
             gen2_prim *P = &g->prim[g->nprim];
             P->node = (int)i;
             P->tex = -1;
+            {
+                const char *nm = d->nodes[i].name ? d->nodes[i].name : "";
+                P->kind = !SDL_strncmp(nm, "booster_", 8) ? GEN2_PK_BOOSTER : !SDL_strncmp(nm, "core_", 5) ? GEN2_PK_CORE
+                        : !SDL_strncmp(nm, "arms_", 5) ? GEN2_PK_ARMS : GEN2_PK_OTHER;
+            }
             P->r = P->g = P->b = 160;
             if (pr->material) {
                 const float *c = pr->material->pbr_metallic_roughness.base_color_factor;
@@ -651,12 +664,16 @@ void gen2_ac_draw(gen2_ac *g, float x, float y, float z, float yaw, float scale,
     g->blend_acc -= (float)frames_;
     pose(g, frames_);
     const float s = sinf(yaw), c = cosf(yaw), k = GEN2_UNIT * scale;
+    /* the rig's boxes, in the AC's own frame (x right, y up, z forward) */
+    float bmn[3][3], bmx[3][3];
+    int bany[3] = { 0, 0, 0 };
     /* [Gen2] the emblem square goes last: see-through, laid on the shoulder */
     for (int pp = 0; pp < 2 * g->nprim; ++pp) {
         const int pass = pp >= g->nprim;
         const gen2_prim *P = &g->prim[pp - pass * g->nprim];
         if (P->emblem != pass || (P->emblem && !g->emblem_tex)) continue;
         const float *M = g->world + 16 * P->node;
+        const int box = P->kind == GEN2_PK_BOOSTER ? 0 : P->kind == GEN2_PK_CORE ? 1 : P->kind == GEN2_PK_ARMS ? 2 : -1;
         for (int v = 0; v < P->verts; ++v) {
             const float *lp = P->pos + 3 * v;
             float wp[3], wn[3] = { 0, 1, 0 };
@@ -667,6 +684,14 @@ void gen2_ac_draw(gen2_ac *g, float x, float y, float z, float yaw, float scale,
             }
             /* model space has the right hand at -x, the world at +x (as demo_model_draw_pose) */
             const float lx = -wp[0] * k, ly = wp[1] * k, lz = wp[2] * k;
+            if (box >= 0 && (box != 2 || lx < 0.0f)) {   /* arms: the left (blade) side only */
+                const float l3[3] = { lx, ly, lz };
+                for (int q = 0; q < 3; ++q) {
+                    if (!bany[box] || l3[q] < bmn[box][q]) bmn[box][q] = l3[q];
+                    if (!bany[box] || l3[q] > bmx[box][q]) bmx[box][q] = l3[q];
+                }
+                bany[box] = 1;
+            }
             const float nx = -wn[0], ny = wn[1], nz = wn[2];
             uint8_t col[3];
             acr_light_color(light, (int32_t)((nx * c + nz * s) * 4096.0f), (int32_t)(ny * 4096.0f),
@@ -687,6 +712,42 @@ void gen2_ac_draw(gen2_ac *g, float x, float y, float z, float yaw, float scale,
         const uint32_t tex = P->tex >= 0 ? g->tex[P->tex] : 0;
         acr_render_mesh(g_out, P->verts, tex, tex ? ACR_MESH_PS1_TEXEL : 0);
     }
+#define G2_TO_WORLD(o, l) do { (o)[0] = x + (l)[0] * c + (l)[2] * s; (o)[1] = y + (l)[1]; \
+                               (o)[2] = z - (l)[0] * s + (l)[2] * c; } while (0)
+    g->rig_ok = 1;
+    g->rig_nozzles = 0;
+    if (bany[0] || bany[1]) {   /* the booster's back (two flames if it is wide), else the core's */
+        const float *mn = bany[0] ? bmn[0] : bmn[1], *mx = bany[0] ? bmx[0] : bmx[1];
+        const float hy = bany[0] ? 0.5f : 0.6f, cx = (mn[0] + mx[0]) * 0.5f, w = mx[0] - mn[0];
+        const float l0[3] = { cx, mn[1] + (mx[1] - mn[1]) * hy, mn[2] + 2.0f };
+        if (bany[0] && w > 60.0f) {
+            for (int q = 0; q < 2; ++q) {
+                const float lq[3] = { cx + (q ? 0.25f : -0.25f) * w, l0[1], l0[2] };
+                G2_TO_WORLD(g->rig_nozzle[q], lq);
+            }
+            g->rig_nozzles = 2;
+        } else {
+            G2_TO_WORLD(g->rig_nozzle[0], l0);
+            g->rig_nozzles = 1;
+        }
+    }
+    g->rig_blade = bany[2];
+    if (bany[2]) {   /* the left arm: shoulder at its top inside, hand low and forward */
+        const float r0[3] = { bmx[2][0], bmx[2][1] - (bmx[2][1] - bmn[2][1]) * 0.15f, (bmn[2][2] + bmx[2][2]) * 0.5f };
+        const float t0[3] = { (bmn[2][0] + bmx[2][0]) * 0.5f, bmn[2][1] + (bmx[2][1] - bmn[2][1]) * 0.2f, bmx[2][2] };
+        G2_TO_WORLD(g->rig_root, r0);
+        G2_TO_WORLD(g->rig_tip, t0);
+    }
+#undef G2_TO_WORLD
+}
+
+int gen2_ac_rig(const gen2_ac *g, float nozzle[2][3], int *nozzles, float root[3], float tip[3]) {
+    if (!g || !g->rig_ok) return 0;
+    *nozzles = g->rig_nozzles;
+    SDL_memcpy(nozzle, g->rig_nozzle, sizeof g->rig_nozzle);
+    SDL_memcpy(root, g->rig_root, sizeof g->rig_root);
+    SDL_memcpy(tip, g->rig_tip, sizeof g->rig_tip);
+    return g->rig_blade ? 2 : 1;
 }
 
 static int clip_of_motion(const gen2_ac *g, int m) {

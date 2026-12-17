@@ -15,6 +15,18 @@ unchanged. docs/research/gen2-sound.md.
 **Way back.** Revert the PR (acr_sfx_ac2.{h,c}, the Gen 2 section of sfx.c, the `gen2` fields of `sfx_listen`).
 Without a re-import the files are missing and AC2 ACs simply keep Gen 1's sounds.
 
+## 2026-12-17: [Gen2] AC2's own stage names
+
+**Why.** Gen 2 project, owner 2026-12-16/17 ("do as much meaningful work as possible"), follow-up to the AC2 arena
+screens and split screen VERSUS: AC2's stages were listed as AC2 ARENA 1-8, AC2 VS MAP 1-6 and AC2 VS ARENA 1-8.
+
+**Now.** Every AC2 arena and VS stage carries AC2's own name from the game's battlefield list (ORBITAL RING, EMERAUDE
+CARIER, ABYSS, BATTLE DOME, ETAL BASE, SLUICE GATE, ABANDONED HIGHWAY, CAVE; OLD DOME OF MURAKUMO, MALEA BASE, LAVA
+ZONE, ARDEN RIVER, ZIO MATRIX'S MARS HQ, FALNA CRATERS), in the stage pickers at once and in stage.toml after the next
+import. Which file is which comes from the game's map table and the stages' own textures
+(src/gen2/acr_gen2_stage_names.h). Gen 1 builds are unchanged.
+
+**Way back.** Revert the PR (the header and its lines in stage_list.c and acr_stages_ac2.c).
 ## 2026-12-17: [Gen2] AC2's own weapon effects on Gen 2 ACs
 
 **Why.** Gen 2 project task 9 (owner approved, 2026-12-17): Gen 2 ACs fired with Master of Arena's looks.
@@ -54,6 +66,14 @@ state plays, the idle loop) match the disc. The owner had said the animations fe
 **Way back.** Revert this change and re-import. For the back units alone: swap `GEN2_BACK_L_F` back to the
 right-hand entry in `acr_models_ac2.c` `k_test`. For the motions alone: restore `motion_of_state` /
 `blend_of_state` in `gen2_ac.c` from before this change.
+## 2026-12-17: [Gen2] Tester's guide: Another Age import step
+
+**Why.** Another Age's new parts merged (Gen 2 project); testers need the extra import step.
+
+**Now.** docs/GEN2-TESTING.md step 2 adds the optional Another Age RE-IMPORT DISC. Docs only.
+
+**Way back.** Revert the PR.
+
 ## 2026-12-17: Audit fixes: damaged files and packets, crash-safe saves, relay player id, build queue
 
 **Why.** Owner, 2026-12-17: "run an audit on our game with the goal to make things better". The game was built with
@@ -177,6 +197,30 @@ and the two stages' switch), one `weather_draw` line in `main.c`, `CMakeLists.tx
 the `weather_rain` line in `atmos_kind` (`atmos.c`) and the two stage ids in `weather_rain` (`weather.c`); ash and
 spray come back. Vents only: empty `weather_vents.inc`. `ACR_RAIN=0` and `ACR_VENTS=0` turn them off for a run.
 No file changes.
+
+## 2026-12-17: [Gen2] Sync with main: AC2 ACs get boost flames, HEAT HAZE and analog turning
+
+**Why.** Gen 2 roadmap item 18 (owner approved, 2026-12-17): check what main merged since 2026-12-03 against the
+Gen 2 code. Two shared features didn't reach AC2 ACs (`ACR_GEN2` builds only; review in
+docs/research/gen2-main-sync.md):
+- HEAT HAZE (#373) and the boost flames need the effects rig (`fx.c` `g_rig_ok`), which only the Gen 1 model
+  draw set. An AC2 AC (your GEN 2 PILOT AC, the Gen 2 opponent, AC2 arena Ravens) returned before it, so it
+  boosted with no flame glow and no shimmer, and its blade beam went on a stand-in spot.
+- Mouse aim (#360) and Dual Analog's right stick send how far to turn (`stick_rx`), but the Gen 2 link kept only
+  the direction: any mouse movement turned an AC2 AC at full speed.
+
+**Now.**
+- `gen2_ac.c` tags each primitive by its part (acr-import's node names `booster_`, `core_`, `arms_`) and, while
+  drawing, boxes the booster, the core and the left arm; `gen2_ac_rig` gives one or two nozzles at the
+  booster's back (the core's back without a booster) and the left arm's shoulder and hand. `main.c`
+  `gen2_fx_rig` hands that to `fx_set_rig` after each AC2 draw. Flame / beam colours stay the default
+  orange / blue (AC2's own not read yet).
+- `acr_gen2_input.turn_amount` (`acr_gen2_link_input` from `stick_rx`, not SP-MODERN): 1-126 caps the AC2 turn
+  speed at (amount / 127)^1.5 of the legs' own, Gen 1's Dual Analog curve. D-pad, keys and a full push are
+  127 = AC2's buttons, unchanged. Test: tests/test_gen2_link.c.
+
+**Way back.** Revert this change. For the turning alone: drop the `turn_amount` lines in `acr_gen2_link_input`.
+For the effects alone: remove the two `gen2_fx_rig` calls in `main.c`.
 
 ## 2026-12-17: Unit tactics for our mission AI (cover, flanking, falling back, focus fire, calls for help)
 
