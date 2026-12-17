@@ -2,6 +2,21 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-17: Results flair (the grade stamp lands, numbers count up)
+
+**Why.** Owner, 2026-12-17: "give users more eye candy all around ... make looking at things feel interesting".
+This is the results screens' share (other changes cover fights, the hub and maps). No CRT filters.
+
+**Now.**
+- MISSION GRADE: each row's points count up while a bar fills under it (gold when the part is full); the bonus pay
+  and the score count up; the letter stamps down with a frame, a flash, two rings running out, a short jolt of the
+  pane and the menu OK sound; S (six) and A (three) keep glinting; NEW BEST! blinks. The show now waits for the
+  RETURNING card to clear instead of running under it. A: SHOW ALL still jumps to the end.
+- INCOME AND EXPENSE REPORT: each number counts up to its value as its row comes in (the disc shows it at once).
+- All in `src/platform/sdl3/missions.c` (`draw_grade`, `draw_report`, `flair_ease`). Nothing saved, no pay changed.
+
+**Way back.** `ACR_NO_FLAIR=1` in the environment draws both screens still, as before. Or revert the merge commit
+(`git revert -m 1 <merge>`).
 ## 2026-12-17: QUICK MATCH online, with an AI filling in when nobody comes
 
 **Why.** Owner, 2026-12-16/17: autonomous improvement work ("run 5 threads constantly"). Finding someone online
