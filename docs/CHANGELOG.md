@@ -439,10 +439,13 @@ SEASON page. Best rank / wins (ACR ARENA, DEEP LEAGUE) and distinct builds beate
 and a drawn season emblem (GARAGE > EMBLEM > WON) from CLASS B / SILVER up; TOP RAVEN for your AC at #1-3 of the
 community rankings. A RAVEN NET mail with NEW MAIL lists it all. Then ACR ARENA and DEEP LEAGUE start again with you at
 the bottom (DEFEATED marks, won emblems, all-time best and record kept); the first win of a season over an AC paid
-before pays a 25 % season purse. Story ladders (MoA, PP, Ex, AC2) are untouched. docs/SEASONS.md.
+before pays a 25 % season purse. Story ladders (MoA, PP, Ex, AC2) are untouched. Season titles can be worn from
+MISSION > PILOT CAREER > TITLES, and RAVEN NEWS shows the season's days left (second PR, same day). docs/SEASONS.md.
+Also fixed there: PILOT CAREER and the title screen shared screen number 35 in main.c, so the career page dropped
+presses and started the attract demo when left alone; the title screen is 37 now.
 
 **Way back.** `ACR_NO_SEASONS=1` stops the closes and ladder restarts. To take it out, revert the PR
-(`acr_gen1_season.{h,c}`, the `season` member of `acr_gen1_arena`, the hooks in arena.c, emblem.c, garage.c and main.c).
+(`acr_gen1_season.{h,c}`, the `season` member of `acr_gen1_arena`, the hooks in arena.c, emblem.c, garage.c, main.c, career.c and raven_news.c; keep `MODE_TITLE 37`).
 Saves stay readable both ways: older builds ignore the `season_*` lines in arena.toml; a worn `z:` emblem shows none.
 
 ## 2026-12-17: AI wingmen in split screen co-op, and the host's favourites in big matches
