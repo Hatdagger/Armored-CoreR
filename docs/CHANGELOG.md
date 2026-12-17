@@ -2,6 +2,14 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-17: [Gen2] Tester's guide: Another Age import step
+
+**Why.** Another Age's new parts merged (Gen 2 project); testers need the extra import step.
+
+**Now.** docs/GEN2-TESTING.md step 2 adds the optional Another Age RE-IMPORT DISC. Docs only.
+
+**Way back.** Revert the PR.
+
 ## 2026-12-17: Audit fixes: damaged files and packets, crash-safe saves, relay player id, build queue
 
 **Why.** Owner, 2026-12-17: "run an audit on our game with the goal to make things better". The game was built with

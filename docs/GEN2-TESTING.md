@@ -31,6 +31,8 @@ must be signed in to GitHub to download them.
 1. Import Master of Arena first, as in the normal app.
 2. **SYSTEM > SETTINGS > RE-IMPORT DISC** and pick your Armored Core 2 disc image.
 3. Wait for it to finish. The AC2 import is large (the shop alone is about 110 MB).
+4. Optional: RE-IMPORT DISC again with an Armored Core 2: Another Age disc. It adds AA's 23 new parts to the Gen 2
+   shop, marked "(AA)" after AC2's parts, says "ANOTHER AGE'S NEW PARTS IMPORTED" and closes the game.
 
 **Re-import AC2 after every new Gen 2 build.** Most Gen 2 work (HUD, extensions, arena Ravens, stage collision, AC2
 VS stages, emblems) is written by the importer, so an old import hides it.
