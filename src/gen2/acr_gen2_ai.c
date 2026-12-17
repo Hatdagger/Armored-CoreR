@@ -783,6 +783,8 @@ static void wpn_init(acr_gen2_ai *ai, acr_gen2_ai_wpn *x, const acr_gen2_ai_weap
     x->longest = lg;
     if (x->lock_chance < 1.0f && sl->reload) x->lock_chance = 2.0f * x->lock_chance / (float)sl->reload;
     if (x->free_chance < 1.0f && sl->reload) x->free_chance = 2.0f * x->free_chance / (float)sl->reload;
+    if (x->style == 2) x->s[2] = sl->max_locks;                       /* 0x137A58 */
+    if (x->style == 3) x->standing = (ai->build_flags & 0x20000u) != 0;   /* 0x138000 */
 }
 
 static int usable(const acr_gen2_ai_weapon *x, const acr_gen2_ai_unit *s)   /* 0x132548 */
@@ -902,30 +904,92 @@ static int fire_gun(acr_gen2_ai *ai, const acr_gen2_ai_world *w, acr_gen2_ai_wpn
     return 0;
 }
 
-/* Style 2 (0x137790): missiles, simplified (see the doc): fire when locks
- * are held, the more the likelier. */
+/* Style 2 (0x137790): missiles. s[0] the most locks seen, s[1] the locks
+ * held when the lock was lost, s[2] how many it waits for, s[3] the locks
+ * now. It fires at once when no locks are being gathered (or enough are
+ * held) and then waits for one more next time, up to the most it has seen;
+ * while gathering, it fires when the locks are full or match its missiles
+ * left, the likelier the more it holds (only at a target with build bit 24,
+ * which no AC known has). */
 static int fire_missile(acr_gen2_ai *ai, const acr_gen2_ai_world *w, acr_gen2_ai_wpn *x, const acr_gen2_ai_weapon *sl)
 {
     const acr_gen2_ai_unit *s = &w->self;
-    if (sl->row == 0x44 || sl->row == 0x53) { if (s->headroom < 200.0f) return 0; }
-    else if (!w->line_clear) return 0;
-    if (!s->target_set || s->locks == 0) { x->s[3] = 0; return 0; }
-    if (s->locks > x->s[0]) x->s[0] = s->locks;
-    if (s->locks < x->s[3]) return 0;   /* still gathering */
-    x->s[3] = s->locks;
-    const float m = sl->max_locks ? (float)s->locks / (float)sl->max_locks : 1.0f;
-    if (ai_roll(ai) < x->lock_chance * (0.5f + 0.5f * (m > 1.0f ? 1.0f : m))) return fire(ai);
+    int32_t *k = x->s;
+    float c = x->lock_chance;
+    if (s->target_set && s->locked) k[3] = s->locks;
+    else {
+        if (k[3]) { k[1] = k[3]; k[2] = k[1] - 1; }
+        else { k[1] = 0; k[2] = -1; }
+        k[3] = 0;
+        if (k[2] <= 0) k[2] = 1;
+    }
+    if (k[0] < k[3]) k[0] = k[3];
+    /* the game returns a non-zero leftover here: the lock count restarts */
+    if (sl->row == 0x44 || sl->row == 0x53) { if (s->headroom < 200.0f) return 1; }
+    else if (!w->line_clear) return 1;
+    if (s->lock_busy && k[3] < k[2]) {
+        if (!s->lock_full && s->locks != sl->ammo) return 0;
+        c *= ((ps2_div((float)s->locks, (float)sl->max_locks) - 0.5f) * 0.5f + 0.5f) + 0.25f;   /* 0x130B50 + 0.25 */
+        if (!(w->target.build_flags & 0x01000000u)) return 0;
+        if (ai_roll(ai) < c) return fire(ai);
+        return 0;
+    }
+    if (!(ai_roll(ai) < c)) return 0;
+    fire(ai);
+    if (k[2] < k[0]) ++k[2];
+    return 1;
+}
+
+/* 0x137DB8: fire like a gun (the standing cannon, and the kneeling one once
+ * down): locked on and the lock gate passes, or unlocked inside the cone. */
+static int fire_as_gun(acr_gen2_ai *ai, const acr_gen2_ai_world *w, acr_gen2_ai_wpn *x, const acr_gen2_ai_weapon *sl)
+{
+    if (w->self.target_set) {
+        if (!lock_gate(ai, x)) return 0;
+        if (ai_roll(ai) < x->lock_chance) { x->lock_frames = 0; return fire(ai); }
+        return 0;
+    }
+    if (!sl->max_locks && x->free_chance <= 0.0001f) {
+        x->cone[0] = x->cone[1] = 25;
+        x->free_chance = x->lock_chance;
+    }
+    const float k = (sl->range - ai->dist) / sl->range;
+    const float cy = k * ((float)x->cone[1] * PI_F / 180.0f), cp = k * ((float)x->cone[0] * PI_F / 180.0f);
+    if (!(fabsf(ai->rel_pitch) < cp) || !(fabsf(ai->rel_yaw) < cy)) return 0;
+    if (ai->pad_prev & ACR_GEN2_PAD_FIRE) return 0;
+    if (ai_roll(ai) < x->free_chance) return fire(ai);
     return 0;
 }
 
-/* Style 3 (0x137A90): back cannons (no kneeling in ACR's AC2 body yet). */
+#define KEYS_OFF 0x4C50u   /* forward, back, both strafes, the booster */
+
+/* Style 3: back cannons. 0x137A90: standing, it presses fire (which
+ * kneels) inside the area, in range, the line clear and the target within
+ * 45 deg; kneeling (state 14) it lets go of the move keys and fires as a
+ * gun while the target stays in its sights, else lets go of them with
+ * chance 0.8. 0x137D68 (build bit 17: legs that fire standing): as a gun
+ * whenever the line is clear and the target in range. */
 static int fire_cannon(acr_gen2_ai *ai, const acr_gen2_ai_world *w, acr_gen2_ai_wpn *x, const acr_gen2_ai_weapon *sl)
 {
-    if (ai->flags & 1u) return 0;
+    const float q = DEG(45.0f);
+    if (x->standing) {
+        if (!w->line_clear || !(ai->dist <= sl->range)) return 0;
+        return fire_as_gun(ai, w, x, sl);
+    }
+    if (w->self.state == 14) {
+        if (w->line_clear && ai->dist < sl->range && fabsf(ai->rel_yaw) < q && fabsf(ai->rel_pitch) < q) {
+            ai->pad &= ~KEYS_OFF;
+            return fire_as_gun(ai, w, x, sl);
+        }
+        if (outside(w->self.pos, w->in_max, w->in_min, -10.0f)) return 0;
+        if (ai_roll(ai) < 0.8f) ai->pad &= ~KEYS_OFF;
+        return 0;
+    }
+    if (ai->flags & 1u) return 1;   /* the game's leftover: the lock count restarts */
     if (x->lock_chance <= 0.0f) return 0;
-    if (outside(w->self.pos, w->in_max, w->in_min, 0.0f)) return 0;
+    if (outside(w->self.pos, w->in_max, w->in_min, -10.0f)) return 0;
     if (!(ai->dist < sl->range) || !w->line_clear) return 0;
-    if (fabsf(ai->rel_yaw) >= DEG(45.0f) || fabsf(ai->rel_pitch) >= DEG(45.0f)) return 0;
+    if (!(fabsf(ai->rel_yaw) < q) || !(fabsf(ai->rel_pitch) < q)) return 0;
     if (ai->pad_prev & ACR_GEN2_PAD_FIRE) return 0;
     fire(ai);
     return 0;
@@ -1018,6 +1082,239 @@ static void dodge(acr_gen2_ai *ai, const acr_gen2_ai_world *w)
     if (0.1f < ai->energy_share) ai->pad |= ACR_GEN2_PAD_BOOST;
 }
 
+/* ---- the special move (0x1339B8; set up by 0x134290) ---- */
+
+/* 0x133BD8: the target in a window: the line clear, the height gap under
+ * hmax, the ground distance dmin..dmax and the bearing within ang. */
+static int in_window(const acr_gen2_ai *ai, const acr_gen2_ai_world *w, float hmax, float dmin, float dmax, float ang)
+{
+    if (!w->line_clear) return 0;
+    if (!(fabs((double)ai->d[1]) < (double)hmax)) return 0;
+    if (!(dmin <= ai->ground_dist) || !(ai->ground_dist <= dmax)) return 0;
+    return fabs((double)ai->rel_yaw) < (double)ang;
+}
+
+static void press_blade(acr_gen2_ai *ai, uint32_t bits)
+{
+    if (!timer_busy(&ai->timer[T_BLADE])) ai->pad |= bits;
+}
+
+/* 0x133A40: the blade. A lunge (forward + circle) once the target has sat in
+ * the near window for its frames with the energy to spare; the jump slash
+ * (cross + circle) from the far window when the pilot has it (build bit 26
+ * on the ground) or the blade is kind 1, which also jumps out of a ground
+ * swing (state 11). */
+static void special_blade(acr_gen2_ai *ai, const acr_gen2_ai_world *w)
+{
+    const acr_gen2_ai_unit *s = &w->self;
+    if (s->arm == 0) {
+        if (in_window(ai, w, ai->sp.hmax[0], 0.0f, ai->sp.dmax[0], ai->sp.angle)) {
+            if (ai->sp.frames[0] < ++ai->sp.n[0] && ai->sp.energy[0] <= ai->energy_share &&
+                !timer_busy(&ai->timer[T_BLADE])) {
+                ai->pad |= ACR_GEN2_PAD_BLADE | ACR_GEN2_PAD_FWD;
+                ai->sp.n[0] = 0;
+            }
+        } else ai->sp.n[0] = 0;
+    }
+    if (!(((s->build_flags & 0x04000000u) && !s->airborne) || s->arm == 1)) return;
+    if (s->state == 11) { ai->pad |= ACR_GEN2_PAD_BOOST; return; }
+    if (in_window(ai, w, ai->sp.hmax[1], ai->sp.dmin, ai->sp.dmax[1], ai->sp.angle)) {
+        if (ai->sp.frames[1] < ++ai->sp.n[1] && ai->sp.energy[1] < ai->energy_share &&
+            !timer_busy(&ai->timer[T_BLADE])) {
+            ai->pad |= ACR_GEN2_PAD_BLADE | ACR_GEN2_PAD_BOOST;
+            ai->sp.n[1] = 0;
+        }
+    } else ai->sp.n[1] = 0;
+}
+
+/* 0x133F78: a point inside the AC's front cover: its pitch and bearing from
+ * the AC's middle within a and b (+ the shield's cover). The game passes
+ * 20 for both, in radians, so in practice anything passes. */
+static int in_cover(const acr_gen2_ai_unit *s, const float p[3], float a, float b)
+{
+    const float v[3] = { p[0] - s->pos[0], p[1] - s->pos[1] + s->height * 0.5f, p[2] - s->pos[2] };
+    const float pitch = atan2f(-v[1], sqrtf(v[0] * v[0] + v[2] * v[2]));
+    const float yaw = wrap(atan2f(v[0], v[2]) + (-s->yaw + PI_F));
+    if (fabs((double)pitch) > (double)(a + s->shield_cover[0])) return 0;
+    return fabs((double)yaw) <= (double)(b + s->shield_cover[1]);
+}
+
+/* 0x1340D0 + 0x134110, halved: a shot coming in counts 1; a target with a
+ * blade near (12 m) and facing the AI counts up to 1 more. */
+static float threat(const acr_gen2_ai *ai, const acr_gen2_ai_world *w)
+{
+    const acr_gen2_ai_unit *s = &w->self, *t = &w->target;
+    float a = (w->shot.id && in_cover(s, w->shot.pos, 20.0f, 20.0f)) ? 1.0f : 0.0f, b = 0.0f;
+    if (in_cover(s, t->pos, 20.0f, 20.0f) && t->arm == 0)
+        b = (float)((double)FALL(ai->ground_dist, 12.0f, 3.0f) * (1.0 - fabs((double)ai->from_target) / 3.1415927410125732));
+    return (a + b) * 0.5f;
+}
+
+/* 0x133E70: the shield. Raised with the energy over `up` and any threat;
+ * dropped when the energy falls to `down`, or after `hold` frames once the
+ * threat is under 0.1. Circle toggles it. */
+static void special_shield(acr_gen2_ai *ai, const acr_gen2_ai_world *w)
+{
+    const acr_gen2_ai_unit *s = &w->self;
+    if (s->arm != 2) return;
+    const float t = threat(ai, w);
+    if (s->shield_up == 1) {
+        const int32_t n = ++ai->sp.held;
+        if (!(ai->energy_share <= ai->sp.down)) {
+            if (n < ai->sp.hold) return;
+            if (!(t < 0.1f)) return;
+        }
+    } else {
+        ai->sp.held = 0;
+        if (ai->energy_share <= ai->sp.up) return;
+        if (t < 0.0001f) return;
+    }
+    press_blade(ai, ACR_GEN2_PAD_BLADE);
+}
+
+/* 0x134290 with its inits (0x133D00, 0x133E60, 0x134208; the numbers at
+ * P + 0x1C40, defaults when its first byte / the u16 at +0x20 is 0). */
+static void special_init(acr_gen2_ai *ai, const acr_gen2_ai_unit *s)
+{
+    uint8_t r[0x40];
+    memcpy(r, P(ai, 0x1C40), sizeof r);
+    memset(&ai->sp, 0, sizeof ai->sp);
+    uint8_t type = s->left_kind != ACR_GEN2_AI_NONE && s->left_kind < 3 ? s->left_kind : (s->arms_type == 2 ? 0 : 3);
+    ai->sp.type = type;
+    if (type == 0 || type == 1) {   /* both kinds of blade: 0x133D00 */
+        if (r[0] == 0) {
+            r[3] = 25; r[6] = 5; r[7] = 0; r[4] = 50; r[5] = 0; r[0x11] = 10; r[0x13] = 20;
+            r[0x14] = 3; r[0x15] = 0; r[0x16] = 40; r[0x17] = 0; r[0x18] = 0x2C; r[0x19] = 1; r[2] = 0; r[1] = 10; r[0x12] = 0;
+        }
+        ai->sp.frames[0] = r[2];
+        ai->sp.energy[0] = (float)r[1] / 100.0f;
+        ai->sp.angle = (float)r[3] * 3.1415927f / 180.0f;
+        ai->sp.dmax[0] = (float)s16(r + 4);
+        ai->sp.hmax[0] = (float)s16(r + 6);
+        ai->sp.frames[1] = r[0x12];
+        ai->sp.energy[0] = (float)r[0x11] / 100.0f;   /* the game writes +0x14 twice: +0x28 stays 0 */
+        ai->sp.angle2 = (float)r[0x13] * 3.1415927f / 180.0f;
+        ai->sp.dmin = (float)s16(r + 0x16);
+        ai->sp.dmax[1] = (float)s16(r + 0x18);
+        ai->sp.hmax[1] = (float)s16(r + 0x14);
+        ai->sp.plan = 1;
+    } else if (type == 2) {
+        if (!u16(r + 0x20)) { r[0x20] = 40; r[0x21] = 20; r[0x22] = 30; }
+        ai->sp.up = (float)r[0x20] / 100.0f;
+        ai->sp.down = (float)r[0x21] / 100.0f;
+        ai->sp.hold = r[0x22];
+        ai->sp.plan = 2;
+    }
+}
+
+static void special(acr_gen2_ai *ai, const acr_gen2_ai_world *w)   /* 0x1339B8 */
+{
+    if (ai->sp.type == 3) return;
+    const uint16_t st = ai->sp.step;
+    const int32_t n = ai->sp.count;
+    if (ai->sp.plan == 1) special_blade(ai, w);
+    else if (ai->sp.plan == 2) special_shield(ai, w);
+    if (ai->sp.step == st && ai->sp.count == n) ++ai->sp.count;
+}
+
+/* ---- the extension (0x134368; set up by 0x1347B0) ---- */
+
+enum { EXT_NONE, EXT_BACK, EXT_IDLE, EXT_ON, EXT_CHOOSE, EXT_FIN };
+
+/* 0x130E00 via 0x130F20: the free distance from the AC's middle along a yaw. */
+static float free_along(const acr_gen2_ai_world *w, float h)
+{
+    if (!w->ray) return 1.0e6f;
+    const float dir[3] = { -sinf(h), 0.0f, -cosf(h) };
+    const float from[3] = { w->self.pos[0], w->self.pos[1] - w->self.height * 0.5f, w->self.pos[2] };
+    return w->ray(w->ray_ctx, from, dir, 1.0e6f);
+}
+
+/* 0x134630: whether the interceptor should be on against a target with
+ * EWM-FIN-B00 (row 0x47) and other missiles. */
+static int fin_check(const acr_gen2_ai_world *w)
+{
+    const acr_gen2_ai_unit *t = &w->target;
+    int32_t fin = 0, other = 0;
+    for (int i = 0; i < t->weapons && i < ACR_GEN2_AI_WEAPONS; ++i) {
+        if (t->w[i].row == 0x47) fin += t->w[i].ammo;
+        else if (t->w[i].cls == 1) other += t->w[i].ammo;
+    }
+    if (!fin || !other) return 1;
+    if (!((int32_t)w->self.ext_ammo < 2 * fin)) return 1;
+    return t->current < t->weapons && t->current < ACR_GEN2_AI_WEAPONS && t->w[t->current].row == 0x47;
+}
+
+static void ext_set(acr_gen2_ai *ai, uint8_t plan)   /* 0x1343E8 */
+{
+    ai->ext.plan = plan;
+    ai->ext.step = 0;
+    ai->ext.count = 0;
+}
+
+static void extension(acr_gen2_ai *ai, const acr_gen2_ai_world *w)
+{
+    const uint16_t st = ai->ext.step;
+    const int32_t n = ai->ext.count;
+    const acr_gen2_ai_unit *s = &w->self;
+    switch (ai->ext.plan) {
+    case EXT_BACK: {   /* 0x1343F8: back away from a blade swing, if there is room behind */
+        const uint8_t ts = w->target.state;
+        if (ts != 11 && ts != 13) break;
+        if (!(fabs((double)ai->rel_yaw) < 1.0471975803375244) || !(fabs((double)ai->from_target) < 1.0471975803375244)) break;
+        if (!(50.0f < free_along(w, wrap(s->yaw + 3.1415927f)))) break;
+        const float p[3] = { s->pos[0] + sinf(s->yaw) * 50.0f, s->pos[1], s->pos[2] + cosf(s->yaw) * 50.0f };
+        if (!outside(p, w->in_max, w->in_min, -50.0f)) ai->pad |= ACR_GEN2_PAD_EXT;
+        break;
+    }
+    case EXT_ON:   /* 0x134590 / 0x1346E8: switch it on once, a second in */
+        if (ai->ext.step || ai->ext.count < 61) break;
+        if (!s->ext_on) ai->pad |= ACR_GEN2_PAD_EXT;
+        ++ai->ext.step;
+        break;
+    case EXT_CHOOSE: {   /* 0x134738 */
+        int fin = 0;
+        for (int i = 0; i < w->target.weapons && i < ACR_GEN2_AI_WEAPONS; ++i)
+            if (w->target.w[i].row == 0x47) fin = 1;
+        ext_set(ai, fin ? EXT_FIN : EXT_ON);
+        break;
+    }
+    case EXT_FIN:   /* 0x1345E0: on exactly while fin_check says so */
+        if (fin_check(w) ? !s->ext_on : s->ext_on) ai->pad |= ACR_GEN2_PAD_EXT;
+        break;
+    default:
+        break;
+    }
+    if (ai->ext.step == st && ai->ext.count == n) ++ai->ext.count;
+}
+
+static void ext_init(acr_gen2_ai *ai, const acr_gen2_ai_unit *s)   /* 0x1347B0, table 0x3C3850 */
+{
+    static const uint8_t plan[5] = { EXT_BACK, EXT_IDLE, EXT_ON, EXT_CHOOSE, EXT_CHOOSE };
+    memset(&ai->ext, 0, sizeof ai->ext);
+    if (s->ext_kind < 5) ext_set(ai, plan[s->ext_kind]);
+}
+
+uint32_t acr_gen2_ai_build_flags(uint8_t leg_kind, uint8_t pilot_kind)   /* 0x145F30 */
+{
+    static const uint8_t legs[4] = { 0x01, 0x0E, 0x03, 0x18 };   /* two, caterpillar, four, hover */
+    uint32_t f = 0;
+    if (leg_kind < 4) {
+        const uint8_t b = legs[leg_kind];
+        f |= (uint32_t)(b & 1) << 16 | (uint32_t)((b >> 1) & 1) << 17 | (uint32_t)((b >> 2) & 1) << 18 |
+             (uint32_t)((b >> 3) & 1) << 22 | (uint32_t)((b >> 4) & 1) << 25;
+    }
+    if (pilot_kind >= 4) f |= 0x60000u;
+    if (pilot_kind >= 2) f |= 0x04000000u;
+    return f;
+}
+
+uint8_t acr_gen2_ai_arm_kind(uint8_t left_kind, uint8_t arms_type)   /* 0x146FB8 */
+{
+    if (left_kind == ACR_GEN2_AI_NONE) return arms_type == 2 ? 0 : 3;
+    return left_kind < 3 ? left_kind : 3;
+}
+
 /* ---- sensing (0x1328B8) ---- */
 
 static void sense(acr_gen2_ai *ai, const acr_gen2_ai_world *w)
@@ -1062,7 +1359,9 @@ uint32_t acr_gen2_ai_step(acr_gen2_ai *ai, const acr_gen2_ai_world *w)
     pick_weapon(ai, w);
     if (ai->cur >= 0 && ai->cur < ai->behs) beh_act(ai, w, &ai->beh[ai->cur]);
     if (!(ai->flags & 2u)) dodge(ai, w);
+    special(ai, w);
     fire_weapon(ai, w);
+    extension(ai, w);
     /* the timers: each decision shows after the pilot's delay and is held
      * on for its hold (0x134B00 / 0x134C80) */
     const uint32_t want = ai->pad;
@@ -1142,6 +1441,9 @@ void acr_gen2_ai_init(acr_gen2_ai *ai, const uint8_t *pilot, const acr_gen2_ai_w
         ai->hist_pitch[k] = w->target.pitch;
     }
     /* the weapons, then the first pick (0x132300, 0x1325A8) */
+    ai->build_flags = s->build_flags;
+    special_init(ai, s);   /* 0x134290 */
+    ext_init(ai, s);       /* 0x1347B0 */
     for (int i = 0; i < s->weapons && i < ACR_GEN2_AI_WEAPONS; ++i) wpn_init(ai, &ai->wpn[i], &s->w[i]);
     ai->pick = 0xFF;
     ai->w_frames = 0x7FFFFFFF;

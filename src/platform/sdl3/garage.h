@@ -15,7 +15,8 @@
 typedef enum garage_action {
     GA_NONE, GA_UP, GA_DOWN, GA_LEFT, GA_RIGHT, GA_OK, GA_CANCEL, GA_PREV_TAB, GA_NEXT_TAB,
     GA_INFO,        /* Triangle / Tab: a part's specs (Rogue Arena's PART SPECS) */
-    GA_EXTRA        /* Square (Xbox X) / F: ASSEMBLY's saved BUILDS (docs/BUILDS.md) */
+    GA_EXTRA,       /* Square (Xbox X) / F: ASSEMBLY's saved BUILDS (docs/BUILDS.md) */
+    GA_START        /* Start / T (garage only, main.c): ASSEMBLY's test fight, BUILDS' quick load */
 } garage_action;
 
 typedef enum garage_command {
@@ -37,6 +38,7 @@ typedef enum garage_command {
     GC_GRAPHICS,    /* SYSTEM > SETTINGS > GRAPHICS (2026-12-07) */
     GC_AI,          /* SYSTEM > SETTINGS > AI PILOTS */
     GC_MAIL,        /* MISSION > MAIL: the inbox (mail.c) */
+    GC_TRAINING,    /* MISSION > TRAINING: fly the new-player training (tutorial.h) */
     GC_UPDATES,     /* SYSTEM > SETTINGS > UPDATES (Android APK / PC desktop-latest from GitHub) */
     GC_SAVELOC,     /* DATA > SAVE LOCATION (Android): where the progress is kept (save_loc.h) */
     GC_REIMPORT,    /* SYSTEM > SETTINGS > RE-IMPORT DISC: pick a disc, import it over the old one */
@@ -65,6 +67,7 @@ typedef struct garage_ui {
     int slot;                   /* assembly: row of the slot list */
     int list_open, list, list_top;
     int shop_sell, shop_cat, shop, shop_top;
+    int shop_sort;              /* shop: list order (X cycles: SHOP_SORT_*, garage.c) */
     int confirm;                /* shop: waiting for yes/no */
     char message[96];
     int message_ms;

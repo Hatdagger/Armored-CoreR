@@ -63,6 +63,9 @@
  *          the Community Arena, never served as a build. The word filter and bans apply as for builds.
  *   GET    /v1/missions/<code>            -> the shared mission as uploaded (404 if unknown or taken down)
  *   POST   /v1/missions/<code>/report     body: why=<short reason> -> ok=1 (as a build's report)
+ *   POST   /v1/arena/mine                 body: player=<16 hex> -> "code=K7QX-M2PD" a line: that player's builds
+ *          in the Community Arena list (their AI pilot entry, or older shared builds), so the game can tell
+ *          its player when the rankings move them (live rankings, 2026-12-16). Empty when none.
  *   POST   /v1/arena                      body: a Community Arena entry (AI pilot training, docs/AI-PILOT.md):
  *          "ACRARENA 1", the player id, the formats, the fight count, the picked profile lines, the
  *          trained pilot ([pilot]) and the build (ACRBUILD) -> code=K7QX-M2PD (replaced=1 for a new one
@@ -90,7 +93,10 @@
  *          games still read it)
  *   /v1/admin/...                         header X-ACR-Admin: the ADMIN_KEY; JSON answers (see admin routes)
  *   POST   /v1/admin/ranks                body: "CODE RANK WINS LOSSES DRAWS" a line ('#' comments) from the
- *          ACR Ranker (docs/RANKINGS.md); replaces the ranks -> {"ok":1,"count":N}
+ *          ACR Ranker (docs/RANKINGS.md); replaces the ranks -> {"ok":1,"count":N,"bouts":N}
+ *          Live rankings (2026-12-16): "BOUT CODE_A CODE_B WINS_A WINS_B DRAWS" lines are fights the ranker
+ *          fought on this run; they go in front of the ones kept (BOUTS_MAX, newest first, a pair once)
+ *          and /v1/community lists them as "#bout" lines after the ranks.
  *   POST /v1/admin/builds/<code>/rename {"ac","pilot"}: the owner's names, kept over the player's re-uploads.
  *   Uploads whose names hit the word filter are refused (403 error=name not allowed); a banned
  *   player's uploads too (403 error=uploads blocked).
@@ -112,6 +118,8 @@ const IP_BAN_MS = 30 * 24 * 3600 * 1000;       // a ban blocks the uploader's ho
 const ADMIN_FAILS_PER_HOUR = 20;                // wrong owner keys from one home before it has to wait
 const COMMUNITY_MAX = 100;
 const RANKS_MAX = 1000;                         // lines kept from a ranks upload
+const BOUTS_MAX = 30;                           // the ranker's latest fights kept (live rankings, 2026-12-16)
+const BOUTS_LISTED = 12;                        // of those, listed in /v1/community (both builds in the list)
 const RESULTS_PER_MISSION_DAY = 5;              // results a player can add for one mission a day (factions)
 const RESULTS_PER_IP_DAY = 200;
 const RESULT_MIN_CLEAR_MS = 10000;               // no mission of ours can be cleared faster (test aids' auto-wins are refused)
@@ -329,6 +337,7 @@ async function getSettings(db) {
     approval_since: Number(o.approval_since || 0),
     ranks: o.ranks || '',
     ranks_at: Number(o.ranks_at || 0),
+    bouts: o.bouts || '',
   };
 }
 /* Whether a build (row) is on the Community Arena list now. */
@@ -348,6 +357,37 @@ function parseRanks(t) {
     if (!code) continue;
     out.push({ code, rank: +m[2], wins: +m[3], losses: +m[4], draws: +m[5] });
     if (out.length >= RANKS_MAX) break;
+  }
+  return out;
+}
+
+/* The ranker's fights (live rankings): "BOUT CODE_A CODE_B WA WB D" lines
+ * (or "CODE_A CODE_B WA WB D" as kept) -> [{a, b, wa, wb, d}] (bad lines skipped). */
+function parseBouts(t, prefixed) {
+  const out = [];
+  const re = prefixed
+    ? /^\s*BOUT\s+([A-Za-z0-9]{4}-?[A-Za-z0-9]{4})\s+([A-Za-z0-9]{4}-?[A-Za-z0-9]{4})\s+(\d)\s+(\d)\s+(\d)\s*$/
+    : /^\s*([A-Za-z0-9]{4}-?[A-Za-z0-9]{4})\s+([A-Za-z0-9]{4}-?[A-Za-z0-9]{4})\s+(\d)\s+(\d)\s+(\d)\s*$/;
+  for (const line of String(t || '').split('\n')) {
+    const m = re.exec(line);
+    if (!m) continue;
+    const a = normaliseCode(m[1]), b = normaliseCode(m[2]);
+    if (!a || !b || a === b) continue;
+    out.push({ a, b, wa: +m[3], wb: +m[4], d: +m[5] });
+    if (out.length >= RANKS_MAX) break;
+  }
+  return out;
+}
+const boutLine = (x) => `${x.a} ${x.b} ${x.wa} ${x.wb} ${x.d}`;
+/* New fights first, then the kept ones; a pair once (its newest fight). */
+function mergeBouts(fresh, kept) {
+  const out = [], seen = new Set();
+  for (const x of fresh.concat(kept)) {
+    const k = [x.a, x.b].sort().join(' ');
+    if (seen.has(k)) continue;
+    seen.add(k);
+    out.push(x);
+    if (out.length >= BOUTS_MAX) break;
   }
   return out;
 }
@@ -542,6 +582,8 @@ async function communityList(db) {
   if (ranks.length) {
     head = '#ranked ' + new Date(st.ranks_at || 0).toISOString() + '\n' +
       ranks.map((x) => `#rank ${x.code} ${x.rank} ${x.wins} ${x.losses} ${x.draws}`).join('\n') + '\n';
+    const bouts = parseBouts(st.bouts, false).filter((x) => codes.has(x.a) && codes.has(x.b)).slice(0, BOUTS_LISTED);
+    if (bouts.length) head += bouts.map((x) => '#bout ' + boutLine(x)).join('\n') + '\n';
   }
   return head + out.join('%%\n');
 }
@@ -642,8 +684,11 @@ async function handleAdmin(request, env, db, p, url, ip, now) {
     const ranks = parseRanks(body);
     const keep = ranks.map((x) => `${x.code} ${x.rank} ${x.wins} ${x.losses} ${x.draws}`).join('\n');
     const put = (k, v) => db.prepare('INSERT INTO settings (k, v) VALUES (?, ?) ON CONFLICT (k) DO UPDATE SET v = excluded.v').bind(k, String(v));
-    await db.batch([put('ranks', keep), put('ranks_at', now)]);
-    return json({ ok: 1, count: ranks.length });
+    const fresh = parseBouts(body, true);
+    const batch = [put('ranks', keep), put('ranks_at', now)];
+    if (fresh.length) batch.push(put('bouts', mergeBouts(fresh, parseBouts(st.bouts, false)).map(boutLine).join('\n')));
+    await db.batch(batch);
+    return json({ ok: 1, count: ranks.length, bouts: fresh.length });
   }
   if (route === 'ranks' && request.method === 'GET') return json({ ranks: parseRanks(st.ranks), at: st.ranks_at });
 
@@ -926,6 +971,23 @@ async function handle(request, env) {
       return text('addr=' + (lobby.ip === ip && lobby.lan ? lobby.lan : lobby.addr) + '\n');
     }
     return fail(404, 'not found');
+  }
+
+  // ---- which builds in the Community Arena are this player's (live rankings) ----
+  if (p[1] === 'arena' && p.length === 3 && p[2] === 'mine' && request.method === 'POST') {
+    const f = parseLines(await request.text());
+    const id = String(f.player || '').replace(/"/g, '').trim().toLowerCase();
+    if (!/^[0-9a-f]{16}$/.test(id)) return fail(400, 'bad player');
+    const playerHash = await sha256(id);
+    const st = await getSettings(db);
+    const words = parseWords(st.words);
+    const rows = (await db.prepare(
+      'SELECT code, body, created, approved, hidden, kind FROM builds WHERE player_hash = ? AND hidden = 0 ORDER BY created DESC LIMIT 50'
+    ).bind(playerHash).all()).results || [];
+    const hasEntry = rows.some((r) => r.kind === 'arena');
+    const mine = rows.filter((r) => inArena(r, st, words) && r.kind !== 'share' && r.kind !== 'mission' &&
+      (r.kind === 'arena' || !hasEntry));
+    return text(mine.map((r) => 'code=' + r.code + '\n').join(''));
   }
 
   // ---- Community Arena entries (AI pilot training): one per player ----

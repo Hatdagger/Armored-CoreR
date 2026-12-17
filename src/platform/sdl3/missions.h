@@ -73,6 +73,13 @@ int missions_launch(const char *id);
  * 1 when it can fly. missions_fly_id: the prepared sortie's mission. */
 int missions_launch_variant(const char *id, int variant);
 const char *missions_fly_id(void);
+/* The prepared sortie is the new-player training (`training = true`,
+ * docs/TRAINING.md): tutorial.h runs over it. */
+int missions_training(void);
+/* The training has been cleared on this save. */
+int missions_training_done(void);
+/* The training mission's id ("T1"). */
+#define MISSIONS_TRAINING_ID "T1"
 int32_t missions_extra_ms(void);
 /* The radio line for an event of the sortie (0 the start, 1 the challenger
  * comes), NULL none. */

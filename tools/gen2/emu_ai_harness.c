@@ -33,6 +33,102 @@ static void read_situation(void)
     for (int k = 0; k < 8; ++k) b.f[k] = rf();
 }
 
+
+/* The situation the special moves and extensions read (emu_ai.py sit_txt). */
+static void read_sit(void)
+{
+    memset(&ai, 0, sizeof ai); memset(&w, 0, sizeof w);
+    ai.pilot = pilot;
+    w.line_clear = (uint8_t)ri(); ai.d[1] = rf(); ai.ground_dist = rf(); ai.rel_yaw = rf(); ai.energy_share = rf();
+    ai.from_target = rf();
+    w.self.arm = (uint8_t)ri(); w.self.state = (uint8_t)ri(); w.self.airborne = (uint8_t)ri();
+    w.self.build_flags = (uint32_t)ri();
+    if (ri()) { ai.timer[T_BLADE].ring_bits[0] = 0x2000; ai.timer[T_BLADE].ring_n[0] = 1; }
+    w.self.shield_up = (uint8_t)ri();
+    for (int k = 0; k < 3; ++k) w.self.pos[k] = rf();
+    w.self.yaw = rf(); w.self.height = rf(); w.self.shield_cover[0] = rf(); w.self.shield_cover[1] = rf();
+    for (int k = 0; k < 3; ++k) w.target.pos[k] = rf();
+    w.target.arm = (uint8_t)ri(); w.target.state = (uint8_t)ri();
+    w.shot.id = ri();
+    for (int k = 0; k < 3; ++k) w.shot.pos[k] = rf();
+}
+
+static float g_free;
+static float fixed_ray(void *c, const float f[3], const float d[3], float m) { (void)c; (void)f; (void)d; (void)m; return g_free; }
+
+static void more_ops(const char *op)
+{
+    if (!strcmp(op, "spinit")) {
+        memset(&ai, 0, sizeof ai); memset(&w, 0, sizeof w); memset(pilot, 0, sizeof pilot);
+        ai.pilot = pilot;
+        w.self.left_kind = (uint8_t)ri(); w.self.arms_type = (uint8_t)ri();
+        for (int i = 0; i < 0x40; ++i) pilot[0x1C40 + i] = (uint8_t)ri();
+        special_init(&ai, &w.self);
+        printf("%d %d %d %d %d %d %08x %08x %08x %08x %08x %08x %08x %08x %08x %08x %08x\n", ai.sp.type, ai.sp.plan,
+               ai.sp.frames[0], ai.sp.frames[1], ai.sp.held, ai.sp.hold, bits(ai.sp.energy[0]), bits(ai.sp.angle),
+               bits(ai.sp.dmax[0]), bits(ai.sp.hmax[0]), bits(ai.sp.energy[1]), bits(ai.sp.angle2), bits(ai.sp.dmin),
+               bits(ai.sp.dmax[1]), bits(ai.sp.hmax[1]), bits(ai.sp.up), bits(ai.sp.down));
+    } else if (!strcmp(op, "special")) {
+        const int plan = ri();
+        read_sit();
+        ai.sp.n[0] = ri(); ai.sp.n[1] = ri();
+        ai.sp.frames[0] = ri(); ai.sp.energy[0] = rf(); ai.sp.angle = rf(); ai.sp.dmax[0] = rf(); ai.sp.hmax[0] = rf();
+        ai.sp.frames[1] = ri(); ai.sp.energy[1] = rf(); ai.sp.dmin = rf(); ai.sp.dmax[1] = rf(); ai.sp.hmax[1] = rf();
+        ai.sp.held = ri(); ai.sp.up = rf(); ai.sp.down = rf(); ai.sp.hold = ri();
+        if (plan == 1) { special_blade(&ai, &w); printf("%x %d %d\n", (unsigned)ai.pad, ai.sp.n[0], ai.sp.n[1]); }
+        else { special_shield(&ai, &w); printf("%x %d\n", (unsigned)ai.pad, ai.sp.held); }
+    } else if (!strcmp(op, "ext")) {
+        const int kind = ri();
+        read_sit();
+        const int nw = ri();
+        w.target.weapons = (uint8_t)nw;
+        for (int k = 0; k < nw; ++k) w.target.w[k].row = (uint8_t)ri();
+        for (int k = 0; k < nw; ++k) w.target.w[k].cls = (uint8_t)ri();
+        for (int k = 0; k < nw; ++k) w.target.w[k].ammo = (uint16_t)ri();
+        w.target.current = (uint8_t)ri(); w.self.ext_ammo = (uint16_t)ri(); w.self.ext_on = (uint8_t)ri();
+        int flips[3];
+        for (int k = 0; k < 3; ++k) flips[k] = ri();
+        g_free = rf(); w.ray = fixed_ray;
+        w.in_max[0] = rf(); w.in_max[2] = rf(); w.in_min[0] = rf(); w.in_min[2] = rf();
+        w.self.ext_kind = (uint8_t)kind;
+        ext_init(&ai, &w.self);
+        printf("%d", ai.ext.plan == EXT_CHOOSE ? 4 : ai.ext.plan);
+        for (int f = 0; f < 70; ++f) {
+            for (int k = 0; k < 3; ++k) if (flips[k] == f) w.self.ext_on ^= 1;
+            ai.pad = 0;
+            extension(&ai, &w);
+            printf(" %x.%d.%d", (unsigned)ai.pad, ai.ext.step, ai.ext.count);
+        }
+        printf("\n");
+    } else if (!strcmp(op, "fire")) {
+        const int style = ri();
+        memset(&ai, 0, sizeof ai); memset(&w, 0, sizeof w); memset(pilot, 0, sizeof pilot);
+        ai.pilot = pilot;
+        acr_gen2_ai_wpn x; memset(&x, 0, sizeof x);
+        acr_gen2_ai_weapon sl; memset(&sl, 0, sizeof sl);
+        for (int k = 0; k < 4; ++k) x.s[k] = ri();
+        w.self.target_set = (uint8_t)ri(); w.self.locked = (uint8_t)ri(); w.self.locks = (uint8_t)ri();
+        w.self.lock_busy = (uint8_t)ri(); w.self.lock_full = (uint8_t)(ri() == 1);
+        sl.row = (uint8_t)ri(); sl.ammo = (uint16_t)ri(); sl.max_locks = (uint8_t)ri();
+        w.line_clear = (uint8_t)ri(); w.self.headroom = rf(); w.target.build_flags = (uint32_t)ri();
+        ai.seed = (uint32_t)ri();
+        x.lock_chance = rf(); x.free_chance = rf(); sl.range = rf(); ai.dist = rf(); ai.rel_yaw = rf(); ai.rel_pitch = rf();
+        for (int k = 0; k < 3; ++k) w.self.pos[k] = rf();
+        w.self.state = (uint8_t)ri(); ai.flags = (uint32_t)ri(); ai.pad_prev = (uint32_t)ri();
+        w.in_max[0] = rf(); w.in_max[2] = rf(); w.in_min[0] = rf(); w.in_min[2] = rf();
+        uint8_t *h = pilot + 0x800 + 0x400;
+        h[0xF] = (uint8_t)ri(); h[0x10] = (uint8_t)ri(); h[0x11] = (uint8_t)ri();
+        const int d412 = ri(); h[0x12] = (uint8_t)d412; h[0x13] = (uint8_t)(d412 >> 8);
+        ai.target_still = (uint16_t)ri();
+        x.cone[0] = (uint8_t)ri(); x.cone[1] = (uint8_t)ri();
+        x.lock_frames = (uint16_t)ri(); ri(); ri(); ri();
+        x.style = style == 2 ? 2 : 3; x.standing = style == 33;
+        const int r = style == 2 ? fire_missile(&ai, &w, &x, &sl) : fire_cannon(&ai, &w, &x, &sl);
+        printf("%x %d %08x %d %d %d %d %d %d %d\n", (unsigned)ai.pad, r ? 1 : 0, bits(x.free_chance), x.s[0], x.s[1], x.s[2],
+               x.s[3], x.lock_frames, x.cone[0], x.cone[1]);
+    }
+}
+
 int main(void)
 {
     char op[24];
@@ -114,7 +210,7 @@ int main(void)
             acr_gen2_ai_weapon sl; memset(&sl, 0, sizeof sl);
             ai.dist = rf(); sl.range = rf();
             printf("%08x\n", bits(gun_score(&ai, &sl)));
-        }
+        } else more_ops(op);
         fflush(stdout);
     }
     return 0;

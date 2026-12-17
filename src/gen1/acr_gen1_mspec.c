@@ -1554,6 +1554,14 @@ int acr_gen1_mspec_flag(const acr_gen1_battle *b, const char *name) {
     return 0;
 }
 
+int acr_gen1_mspec_set_flag(acr_gen1_battle *b, const char *name) {
+    acr_gen1_mission *m = &b->mission;
+    if (!m->run.on || !m->spec) return 0;
+    for (int k = 0; k < m->spec->flags; ++k)
+        if (!strcmp(m->spec->flag[k], name)) { m->run.flags |= (uint16_t)(1u << k); return 1; }
+    return 0;
+}
+
 void acr_gen1_mspec_radio(acr_gen1_battle *b, int line, int box) {
     if (b->mission.run.on) say(&b->mission, line, box);
 }
@@ -1849,7 +1857,12 @@ void acr_gen1_mspec_tick(acr_gen1_battle *b) {
      * ending is asked for (M+0x10, 0x80052630). So a mission's own rule
      * wins: mission 1's sea (height past 256 is also under boxes 1 and 2)
      * ends with its COM 158, not with "Out of area". */
-    if (!m->end_ticks && !run->frozen && !m->own_area) {
+    /* Not while our own missions' intro still has the controls (skip_start
+     * set, control_at not yet): the battle / rival intros boost you in from
+     * 9,000 behind your start, which can be outside both boxes (C3 Crater
+     * Patrol failed "Out of area" before you could move, 2026-12-17). */
+    const int intro_playing = run->skip_start && run->control_at < 0;
+    if (!m->end_ticks && !run->frozen && !m->own_area && !intro_playing) {
         int32_t p[3];
         if (player_at(b, p) && (acr_gen1_mspec_area_bits(b, p) & 7) == 1) {
             say(m, ACR_GEN1_MSPEC_OUT_LINE, 0);
