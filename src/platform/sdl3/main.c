@@ -8702,6 +8702,17 @@ int main(int argc, char **argv) {
                 if (res && (ko_ms += battle.step_ms) >= (res == 1 ? 3000 : 12 * 1000 / 22)) {
                     round_over = 1;
                     round_result = res;
+                    /* success: the mission's reward into the Gen 2 garage (AC2's +0x28) */
+                    if (res == 1) {
+                        const long rw_ = gen2_missions_reward(g_g2run.map);
+                        if (rw_ > 0) {
+                            char pay_[96];
+                            SDL_snprintf(pay_, sizeof pay_, "MISSION ACCOMPLISHED. %ld C PAID INTO YOUR GEN 2 GARAGE.",
+                                         gen2_garage_pay(rw_));
+                            g_radio_until = 0;
+                            radio_say(pay_);
+                        }
+                    }
                     break;
                 }
             } else if (two_players || g_ai_mode) {

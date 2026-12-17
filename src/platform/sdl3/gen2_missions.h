@@ -31,6 +31,10 @@ enum { GEN2M_STAY, GEN2M_LEAVE, GEN2M_FLY };
 int  gen2_missions_input(gen2_missions_ui *ui, garage_action a);
 void gen2_missions_draw(gen2_missions_ui *ui, float hud_w);
 
+/* The reward on success of the (first) mission flown on map `map` (the
+ * list's +0x28, credits), 0 if none or not read. */
+long gen2_missions_reward(int map);
+
 /* After GEN2M_FLY: the stage id to fly (1000 + the map, demo_stage.h). */
 int  gen2_missions_fly_stage(const gen2_missions_ui *ui);
 
