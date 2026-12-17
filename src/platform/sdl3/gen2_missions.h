@@ -6,8 +6,9 @@
  * briefing (AC2's own text, page by page: A / RIGHT the next page, LEFT the
  * one before); A on its last page flies the mission's map as GEN 2 TEST
  * does (your Gen 2 pilot, GEN 2 TEST's opponent standing where the first
- * enemy stands). The enemies, the radio and the mission's own rules come
- * in the next parts (docs/research/gen2-missions.md). B leaves. */
+ * enemy stands). Missions with rules (src/gen2/acr_gen2_mrules.h: the first
+ * four) fly with no opponent AC, against the mission's own enemies, radio and
+ * goal (main.c gen2_mission_*). B leaves. */
 #ifndef GEN2_MISSIONS_H
 #define GEN2_MISSIONS_H
 

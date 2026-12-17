@@ -60,6 +60,7 @@
 #include "gen2_ac.h"
 #include "gen2_garage.h"
 #include "gen2_missions.h"
+#include "acr_gen2_mrules.h"
 #include "acr_gen2_link.h"
 #include "acr_gen2_ai_link.h"
 #include "acr_gen2_body.h"
@@ -1971,6 +1972,162 @@ static void radio_say(const char *t) {
 static void spot_spawn(acr_gen1_ac *ac, const acr_gen1_ac_def *def, const acr_gen1_mission_spot *s) {
     acr_gen1_ac_spawn(ac, def, s->x * 64, s->z * 64, (uint16_t)(s->facing & 4095));
     ac->y = ac->py = ac->sy = s->y * 64;
+}
+
+/* ---- [Gen2] AC2 MISSIONS: the mission's enemies and rules (acr_gen2_mrules.h) ----
+ * The map's placements that the mission's rules name (units.toml) join the
+ * fight as team 1. Their bodies are Master of Arena MTs for now (map 16's MT,
+ * record 4, and heavy MT, record 5: the same stand-ins ACR's own missions use),
+ * with AC2's own AP and places; AC2's MT models and behaviour code are not
+ * decoded yet (docs/research/gen2-missions.md). */
+#define G2MU_HOLDERS 2
+static int g_gen2_mission_map = -1;              /* map flown from AC2 MISSIONS, -1 none */
+static acr_gen2_mrun g_g2run;
+static demo_units g_g2mu[G2MU_HOLDERS] = { { .map = -1 }, { .map = -1 } };
+static int g_g2_unit[ACR_GEN2_MR_UNITS];         /* battle unit of placement k, -1 none */
+static char g_g2_radio[32][128];                 /* the map's radio lines (radio.txt) */
+#define G2MU_MT_MAP 16
+#define G2MU_MT_RECORD 4                         /* MoA map 16's MT */
+#define G2MU_HEAVY_RECORD 5                      /* and its heavy MT (AC2 units with 4,000 AP or more) */
+
+static int gen2_mission_now(void) {
+    return ACR_GEN2 && g_gen2_mission_map >= 0 && g_stage_on &&
+           g_stage_id == DEMO_STAGE_AC2_BASE + g_gen2_mission_map && acr_gen2_mrules_known(g_gen2_mission_map);
+}
+
+static void gen2_mission_radio_load(int map) {
+    SDL_memset(g_g2_radio, 0, sizeof g_g2_radio);
+    char p_[512];
+    SDL_snprintf(p_, sizeof p_, "%s/gen2/ac2/missions/%d/radio.txt", g_import_dir, map);
+    char *t_ = SDL_LoadFile(p_, NULL);
+    if (!t_) return;
+    for (char *l_ = t_; *l_;) {
+        char *e_ = SDL_strchr(l_, '\n');
+        if (e_) *e_ = 0;
+        if (*l_ >= '0' && *l_ <= '9') {
+            char *q_ = NULL;
+            const long n_ = SDL_strtol(l_, &q_, 10);
+            while (q_ && *q_ == ' ') ++q_;
+            if (n_ >= 0 && n_ < 32 && q_) {
+                /* " / " is the game's line break: one line here ("Nell: The gates ...") */
+                char *o_ = g_g2_radio[n_];
+                size_t w_ = 0;
+                for (const char *c_ = q_; *c_ && w_ + 1 < sizeof g_g2_radio[n_]; ++c_) {
+                    if (*c_ == '/' && (w_ == 0 || o_[w_ - 1] == ' ')) continue;   /* a break: a space */
+                    if (*c_ == ' ' && (w_ == 0 || o_[w_ - 1] == ' ')) continue;
+                    o_[w_++] = *c_;
+                }
+                while (w_ && o_[w_ - 1] == ' ') --w_;
+                o_[w_] = 0;
+            }
+        }
+        if (!e_) break;
+        l_ = e_ + 1;
+    }
+    SDL_free(t_);
+}
+
+/* After demo_units_join (which cleared b's units): the mission's enemies.
+ * Starts the rules afresh (every SETUP_FIGHTERS: a retry too). */
+static void gen2_mission_join(acr_gen1_battle *b) {
+    for (int k = 0; k < ACR_GEN2_MR_UNITS; ++k) g_g2_unit[k] = -1;
+    for (int h = 0; h < G2MU_HOLDERS; ++h) g_g2mu[h].objects = 0;
+    g_g2run.on = 0;
+    if (!gen2_mission_now()) return;
+    const int map = g_gen2_mission_map;
+    acr_gen2_mrun_start(&g_g2run, map);
+    char p_[512];
+    SDL_snprintf(p_, sizeof p_, "%s/gen2/ac2/missions/%d/units.toml", g_import_dir, map);
+    char *t_ = SDL_LoadFile(p_, NULL);
+    if (!t_) { g_g2run.on = 0; SDL_Log("[Gen2] AC2 MISSIONS: no %s (re-import the AC2 disc)", p_); return; }
+    /* units.toml: unit, type, kind, at = [x, y, z, facing], scale, ap, weapons */
+    int32_t at_[ACR_GEN2_MR_UNITS][4], ap_[ACR_GEN2_MR_UNITS];
+    SDL_memset(ap_, 0, sizeof ap_);
+    int cur_ = -1;
+    for (char *l_ = t_; *l_;) {
+        char *e_ = SDL_strchr(l_, '\n');
+        if (e_) *e_ = 0;
+        if (!SDL_strncmp(l_, "unit = ", 7)) cur_ = SDL_atoi(l_ + 7);
+        else if (cur_ >= 0 && cur_ < ACR_GEN2_MR_UNITS && !SDL_strncmp(l_, "ap = ", 5)) ap_[cur_] = SDL_atoi(l_ + 5);
+        else if (cur_ >= 0 && cur_ < ACR_GEN2_MR_UNITS && !SDL_strncmp(l_, "at = [", 6)) {
+            char *q_ = l_ + 6;
+            for (int i = 0; i < 4; ++i) { at_[cur_][i] = (int32_t)SDL_strtol(q_, &q_, 10); while (*q_ == ',' || *q_ == ' ') ++q_; }
+        }
+        if (!e_) break;
+        l_ = e_ + 1;
+    }
+    SDL_free(t_);
+    gen2_mission_radio_load(map);
+    int joined_ = 0;
+    for (int h = 0; h < G2MU_HOLDERS; ++h) {
+        acr_gen1_mission_spot spots_[DEMO_UNIT_OBJECTS];
+        int who_[DEMO_UNIT_OBJECTS], n_ = 0;
+        for (int k = 0; k < ACR_GEN2_MR_UNITS && n_ < DEMO_UNIT_OBJECTS; ++k) {
+            if (!g_g2run.joins[k] || ap_[k] <= 0) continue;
+            if ((ap_[k] >= 4000) != (h == 1)) continue;
+            spots_[n_] = (acr_gen1_mission_spot){ at_[k][0], at_[k][1], at_[k][2], (uint16_t)at_[k][3] };
+            who_[n_++] = k;
+        }
+        if (!n_) continue;
+        const int from_ = b->units;
+        demo_units_borrow(&g_g2mu[h], g_import_dir, G2MU_MT_MAP, h ? G2MU_HEAVY_RECORD : G2MU_MT_RECORD, spots_, n_, b,
+                          g_stage_on ? &g_stage.collision : NULL);
+        (void)from_;
+        for (int j = 0; j < n_ && j < g_g2mu[h].objects; ++j) {
+            const int u_ = g_g2mu[h].object[j].unit;
+            if (u_ < 0 || u_ >= b->units) continue;
+            const int k = who_[j];
+            acr_gen1_unit *un_ = &b->unit[u_];
+            g_g2_unit[k] = u_;
+            un_->ap = un_->ap_max = ap_[k];   /* AC2's own AP (file 10's unit kind) */
+            un_->team = 1;
+            if (g_g2run.asleep[k]) un_->active = 0;   /* waits for its rule (Raven Test's leader) */
+            ++joined_;
+        }
+    }
+    SDL_Log("[Gen2] AC2 MISSIONS: %s, %d enemies joined", acr_gen2_mrules_name(map), joined_);
+    if (!joined_) g_g2run.on = 0;   /* nothing to fight: the import has no MoA map 16 (or no floor) */
+}
+
+/* One step of the rules (each Gen 1 tick); returns 1 won, 2 lost, 0 on. */
+static int gen2_mission_step(acr_gen1_battle *b) {
+    if (!g_g2run.on) return 0;
+    uint8_t there_[ACR_GEN2_MR_UNITS], down_[ACR_GEN2_MR_UNITS];
+    for (int k = 0; k < ACR_GEN2_MR_UNITS; ++k) {
+        const int u_ = g_g2_unit[k];
+        there_[k] = (uint8_t)(u_ >= 0);
+        down_[k] = (uint8_t)(u_ >= 0 && (b->unit[u_].ap <= 0 || b->unit[u_].down));
+    }
+    acr_gen2_mrun_step(&g_g2run, there_, down_, ACR_GEN2_MR_UNITS, b->f[0].ap <= 0);
+    for (int k = 0; k < ACR_GEN2_MR_UNITS; ++k) {
+        const int u_ = g_g2_unit[k];
+        if (g_g2run.wake[k]) { g_g2run.wake[k] = 0; if (u_ >= 0) { b->unit[u_].active = 1; b->unit[u_].wait = 0; } }
+        if (g_g2run.respawn[k]) {
+            g_g2run.respawn[k] = 0;
+            if (u_ < 0) continue;
+            acr_gen1_unit *un_ = &b->unit[u_];
+            un_->ap = un_->ap_max;
+            un_->down = 0;
+            un_->quiet = 0;
+            un_->active = 1;
+            un_->hit_by = -1;
+            un_->x = un_->px = g_g2run.respawn_at[k][0] * 64;
+            un_->y = un_->py = g_g2run.respawn_at[k][1] * 64;
+            un_->z = un_->pz = g_g2run.respawn_at[k][2] * 64;
+        }
+    }
+    /* the radio: one line at a time, each its 5 seconds */
+    if (g_g2run.says && SDL_GetTicks() >= g_radio_until) {
+        const int l_ = acr_gen2_mrun_next_line(&g_g2run);
+        if (l_ >= 0 && l_ < 32 && g_g2_radio[l_][0]) radio_say(g_g2_radio[l_]);
+    }
+    return g_g2run.result;
+}
+
+static void gen2_mission_draw(const acr_gen1_battle *b, const acr_lighting *light) {
+    if (!g_g2run.on && !gen2_mission_now()) return;
+    for (int h = 0; h < G2MU_HOLDERS; ++h)
+        if (g_g2mu[h].objects && b->units) demo_units_draw(&g_g2mu[h], b, (float)SDL_GetTicksNS() / (float)ACR_GEN1_TICK_NS, light);
 }
 
 /* Places fighter k's AC on the stage's start k (x, y down, z, facing). */
@@ -4131,6 +4288,7 @@ int main(int argc, char **argv) {
         demo_units_join(&g_units, g_import_dir, g_stage_on && (!g_rogue_fight || (g_rogue_fight == 3 && missions_solo())) \
                         ? g_stage_id : -1, &battle,                                       \
                         g_stage_on ? &g_stage.collision : NULL);                          \
+        if (ACR_GEN2) gen2_mission_join(&battle);   /* [Gen2] AC2 MISSIONS: its enemies */ \
         mission_hidden_parts(&battle);                                                    \
         /* A mission file's own start (`start_at`), and its drop from the sky  \
          * (`intro = "drop"`: owner, 2026-12-09, Fortress Breach: "If we can   \
@@ -5347,6 +5505,7 @@ int main(int argc, char **argv) {
             if (g_g2p.on) demo_load(dir, parts, &ac_data[0], err, sizeof err);   /* [Gen2] B1: your own AC again */
             g_gen2_menu = g_gen2_menu_ai = 0;
             g_g2p.on = g_g2p.live = g_r3_overboost = 0;
+            g_gen2_mission_map = -1; g_g2run.on = 0;   /* [Gen2] AC2 MISSIONS over */
         }
         gdata.have_pad = pads[0] != NULL || pads[1] != NULL;
         /* ---- Rogue Arena (rogue.c): its screens, its fights ---- */
@@ -6914,6 +7073,7 @@ int main(int argc, char **argv) {
                      * an import from before the AC2 stages: AC TEST's own stage */
                     /* [Gen2] AC2 MISSIONS: the mission's map in place of the arena */
                     const int st_ = g_gen2_fly_stage >= DEMO_STAGE_AC2_BASE ? g_gen2_fly_stage : 1150;
+                    g_gen2_mission_map = g_gen2_fly_stage >= DEMO_STAGE_AC2_BASE ? g_gen2_fly_stage - DEMO_STAGE_AC2_BASE : -1;
                     g_gen2_fly_stage = -1;
                     SDL_snprintf(p_, sizeof p_, "%s/gen2/ac2/stages/%d/stage.toml", dir, st_ - DEMO_STAGE_AC2_BASE);
                     if (SDL_GetPathInfo(p_, NULL)) {
@@ -7033,9 +7193,11 @@ int main(int argc, char **argv) {
                 }
                 def->stage = def2->stage = battle.stage = g_stage_on ? &g_stage.collision : NULL;
                 battle.count = 0;   /* 1v1 (a solo MoA mission flew with count 1) */
+                /* [Gen2] AC2 MISSIONS: you alone against the mission's units (no opponent AC) */
+                if (gen2_mission_now()) { battle.count = 1; battle.f[0].team = 0; if (g_gen2_menu_ai) g_ai_mode = 0, g_gen2_menu_ai = 0; }
                 /* [Gen 2] TEST OPPONENT: GEN 2 TEST AC, AI: the computer pilot flies it
                  * (else AC TEST's target stands still until BACK+UP / F4). */
-                if (ACR_GEN2 && g_settings.gen2_test == 2 && !g_ai_mode) g_ai_mode = ACR_GEN1_AI_BALANCED;
+                if (ACR_GEN2 && g_settings.gen2_test == 2 && !g_ai_mode && !gen2_mission_now()) g_ai_mode = ACR_GEN1_AI_BALANCED;
                 if (ACR_GEN2) gen2_pick_opponent();   /* [Gen2] SETTINGS > TEST OPPONENT > GEN 2 OPPONENT */
                 if (ACR_GEN2) {   /* [Gen2] B1: GEN 2 PILOT: you fly an AC2 AC, its own weapons */
                     gen2_pilot_pick();
@@ -8484,6 +8646,15 @@ int main(int argc, char **argv) {
                 /* Round over: the game keeps running with every pilot's
                  * controls let go (AI included), so the ACs drop to the
                  * ground where they are. READY at the start: the same. */
+            } else if (ACR_GEN2 && g_g2run.on) {
+                /* [Gen2] AC2 MISSIONS: the mission's own rules settle it (no clock) */
+                const int res = gen2_mission_step(&battle);
+                if (!res) ko_ms = 0;
+                if (res && (ko_ms += battle.step_ms) >= (res == 1 ? 3000 : 12 * 1000 / 22)) {
+                    round_over = 1;
+                    round_result = res;
+                    break;
+                }
             } else if (two_players || g_ai_mode) {
                 if (g_round_clock) round_ms -= battle.step_ms;
                 if (round_ms < 0) round_ms = 0;
@@ -9659,6 +9830,7 @@ int main(int argc, char **argv) {
         /* the arena (its sky first, around the eye), or the open floor's grid and walls */
         if (g_stage_on) demo_stage_draw_sky(&g_stage, sky_eye, (float)SDL_GetTicks() / 1000.0f);
         if (g_stage_on) demo_stage_draw(&g_stage, 0);
+        if (ACR_GEN2 && g_stage_on) gen2_mission_draw(&battle, &g_light);   /* [Gen2] AC2 MISSIONS' enemies */
         if (g_stage_on && g_rogue_fight == 3 && g_mission_units.objects && battle.units)   /* a mission's borrowed units */
             demo_units_draw(&g_mission_units, &battle, (float)SDL_GetTicksNS() / (float)ACR_GEN1_TICK_NS, &g_light);
         if (g_stage_on && acr_gen1_mission_map_ok(g_stage_id) && (!g_rogue_fight || (g_rogue_fight == 3 && missions_solo()))) {   /* menu fights: no mission units, but MoA missions have theirs */
