@@ -75,6 +75,14 @@ Date.now = realNow;
 for (let i = 0; i < 5; i++) await call('POST', '/v1/lobbies', { body, ip: '7.7.7.7' });
 ok(rows((await call('GET', '/v1/lobbies')).text).length === 4, 'at most 3 per PC (+1 other)');
 
+// Lobby names go through the word filter (they are shown to everyone).
+r = await call('POST', '/v1/lobbies', { body: 'addr=9.9.9.9:7777\nname=F U C K\npilot=NICE\nmode=0\nstage=1\nbuild=1', ip: '9.9.9.9' });
+{
+  const mine = rows((await call('GET', '/v1/lobbies')).text).find((l) => l[0] === kv(r.text).id);
+  ok(mine && mine[1] === 'AC' && mine[2] === 'NICE', 'a rude lobby name is replaced, a fine pilot name kept');
+  await call('DELETE', '/v1/lobbies/' + kv(r.text).id, { key: kv(r.text).key });
+}
+
 // Builds.
 r = await call('POST', '/v1/builds', { body: 'ACRBUILD 1\nname=TEST\nparts=1,2,3' });
 ok(r.status === 200, 'upload a build');
@@ -93,6 +101,7 @@ const c1 = kv(r.text).code;
 r = await call('POST', '/v1/builds', { body: share('0123456789abcdef', 42, 'SECOND'), ip: '2.2.2.2' });
 ok(kv(r.text).code === c1 && kv(r.text).replaced === '1', 'same player + build: replaced, same code');
 ok((await call('GET', '/v1/builds/' + c1)).text.includes('SECOND'), 'the newer copy is served');
+ok(!(await call('GET', '/v1/builds/' + c1)).text.includes('0123456789abcdef'), 'a download never carries the uploader\'s player id');
 r = await call('POST', '/v1/builds', { body: share('fedcba9876543210', 42, 'OTHER PLAYER') });
 ok(kv(r.text).code !== c1 && !kv(r.text).replaced, 'another player: a new entry');
 r = await call('POST', '/v1/builds', { body: share('0123456789abcdef', 43, 'OTHER BUILD') });
@@ -448,6 +457,48 @@ ok(a.kind === 'mission' && a.ac === 'SAND RUN 2', 'the owner sees it as a missio
 await adm('POST', `builds/${mc}/hide`);
 ok((await call('GET', '/v1/missions/' + mc)).status === 404, 'owner takes a mission down');
 
+// ---- the mission hub (2026-12-17): published missions to browse, rate and download in the game ----
+const hubMis = (player, file, name, extra = '') => `ACRMISSION 1\nplayer = "${player}"\nfile = "${file}"\nlisted = 1\n%%\nname = "${name}"\nrequester = "Hub\tTester"\nmap = 2\nwin = "destroy targets"\n${extra}unit = ["2:1", 1, 0, 2, 3]\nunit = ["2:1", 1, 0, 2, 3]\npages = [\n  "Berserk MTs hold\\nthe plant.",\n  "page two",\n]\n`;
+const hubRows = (t) => t.split('\n').filter((l) => l && !l.startsWith('#')).map((l) => l.split('\t'));
+r = await call('POST', '/v1/missions', { body: hubMis('1111111111111111', 'a1', 'HUB ONE'), ip: '9.9.9.1' });
+ok(r.status === 200 && kv(r.text).listed === '1', 'publish a mission to the hub');
+const h1 = kv(r.text).code;
+r = await call('POST', '/v1/missions', { body: hubMis('2222222222222222', 'a2', 'HUB TWO', 'kit_base = 4\n'), ip: '9.9.9.2' });
+const h2 = kv(r.text).code;
+await call('POST', '/v1/missions', { body: mis('3333333333333333', 'a3', 'CODE ONLY'), ip: '9.9.9.3' });
+r = await call('GET', '/v1/missions');
+let hub = hubRows(r.text);
+ok(r.status === 200 && r.text.startsWith('#total 2\n#page 0\n'), 'only published missions are listed');
+ok(hub[0][0] === h2 && hub[1][0] === h1, 'newest first');
+ok(hub[1][1] === 'HUB ONE' && hub[1][2] === 'Hub Tester' && hub[1][3] === '2' && hub[1][4] === '0' && hub[0][4] === '1', 'name, requester (tabs cleaned), map, own map');
+ok(hub[1][9] === '2' && hub[1][10] === 'destroy targets' && hub[1][11] === 'Berserk MTs hold the plant.', 'units, win, the first briefing page');
+ok(hub.every((row) => row.length === 12), 'twelve fields a row');
+const vote = (code, player, stars, ip = '9.9.8.1') => call('POST', `/v1/missions/${code}/rate`, { body: `player=${player}\nstars=${stars}\n`, ip });
+r = await vote(h1, 'aaaa1111aaaa1111', 5);
+ok(r.status === 200 && kv(r.text).stars === '50' && kv(r.text).votes === '1', 'rate a mission');
+ok(kv((await vote(h1, 'aaaa1111aaaa1111', 3)).text).votes === '1', 'a second vote replaces the first');
+ok((await vote(h1, '1111111111111111', 5)).status === 403, "can't rate your own mission");
+ok((await vote(h1, 'aaaa1111aaaa1111', 6)).status === 400 && (await vote(h1, 'nothex', 4)).status === 400, 'bad votes refused');
+await vote(h1, 'bbbb1111bbbb1111', 5);
+await vote(h1, 'cccc1111cccc1111', 5);
+ok((await vote(h1, 'dddd1111dddd1111', 5)).status === 429, 'three voters a home per mission');
+ok((await vote(mc, 'aaaa1111aaaa1111', 4)).status === 404, 'only hub missions take votes');
+r = await call('GET', '/v1/missions?sort=top');
+ok(hubRows(r.text)[0][0] === h1 && hubRows(r.text)[0][5] === '43' && hubRows(r.text)[0][6] === '3', 'top rated: the rated one first, stars x10, votes');
+await call('GET', '/v1/missions/' + h2, { ip: '9.9.7.1' });
+await call('GET', '/v1/missions/' + h2, { ip: '9.9.7.1' });
+await call('GET', '/v1/missions/' + h2, { ip: '9.9.7.2' });
+r = await call('GET', '/v1/missions?sort=played');
+ok(hubRows(r.text)[0][0] === h2 && hubRows(r.text)[0][7] === '2', 'most played: downloads counted once a home');
+await call('POST', '/v1/missions', { body: mis('1111111111111111', 'a1', 'HUB ONE'), ip: '9.9.9.1' });
+ok(!(await call('GET', '/v1/missions')).text.includes(h1), 'shared again without PUBLISH: off the hub, code kept');
+await call('POST', '/v1/missions', { body: hubMis('1111111111111111', 'a1', 'HUB ONE'), ip: '9.9.9.1' });
+a = (await adm('GET', 'builds/' + h1)).j;
+ok(a.listed === 1 && a.kind === 'mission', 'the owner page shows it is in the hub');
+await adm('POST', `builds/${h1}/hide`);
+ok(!(await call('GET', '/v1/missions')).text.includes(h1), 'taken down: off the hub');
+ok((await call('GET', '/v1/missions?page=99')).text.startsWith('#total 1\n#page 0\n'), 'a page past the end gives the last');
+
 // ---- mission results and standings (factions, docs/FACTIONS.md) ----
 const res = (o) => Object.entries(Object.assign({ player: '0123456789abcdef', mission: 'C12', cleared: 1,
   time_ms: 95000, ap_pct: 60, pilot: 'Hatdagger' }, o)).map(([k, v]) => `${k}=${v}`).join('\n');
@@ -480,5 +531,34 @@ ok(nw.filter((l) => l.startsWith('clear ')).length >= 2 && nw.some((l) => / C12 
 ok(nw.includes('best C12 80000 FAST'), 'news: each mission\'s record');
 
 ok((await call('GET', '/v1/war')).status === 404, 'no war board (factions removed)');
+
+// ---- daily / weekly challenges (2026-12-17, docs/CHALLENGES.md) ----
+{
+  const ymd = (ms) => { const d = new Date(ms); return `${d.getUTCFullYear()}${String(d.getUTCMonth() + 1).padStart(2, '0')}${String(d.getUTCDate()).padStart(2, '0')}`; };
+  const now = Date.now(), dayMs = 24 * 3600 * 1000;
+  const monday = now - ((new Date(now).getUTCDay() + 6) % 7) * dayMs;
+  const daily = `D${ymd(now)}-C12-5`, weekly = `W${ymd(monday)}-C3-12`;
+  const run = (o) => Object.entries({ player: 'abcdefabcdefabcd', board: daily, cleared: 1, time_ms: 120000, ap_pct: 60, pilot: 'Hatdagger', ...o })
+    .map(([k, v]) => `${k}=${v}`).join('\n');
+  r = await call('POST', '/v1/challenge', { body: run({}), ip: '9.1.1.1' });
+  ok(r.status === 200 && kv(r.text).rank === '1' && kv(r.text).of === '1', 'a challenge clear ranks #1 of 1');
+  r = await call('POST', '/v1/challenge', { body: run({ player: '1111222233334444', time_ms: 90000, pilot: 'Quick' }), ip: '9.1.1.2' });
+  ok(kv(r.text).rank === '1' && kv(r.text).of === '2', 'a faster clear takes #1');
+  r = await call('POST', '/v1/challenge', { body: run({ player: '5555666677778888', cleared: 0, time_ms: 30000, ap_pct: 0 }), ip: '9.1.1.3' });
+  ok(kv(r.text).rank === '0' && kv(r.text).of === '3', 'a failure counts as a player, no rank');
+  r = await call('POST', '/v1/challenge', { body: run({ player: '9999aaaabbbbcccc', time_ms: 90000, ap_pct: 80, pilot: 'Tough' }), ip: '9.1.1.4' });
+  ok(kv(r.text).rank === '1', 'same time, more AP left wins');
+  ok((await call('POST', '/v1/challenge', { body: run({ board: weekly }), ip: '9.1.1.1' })).status === 200, 'this week\'s board');
+  ok((await call('POST', '/v1/challenge', { body: run({ board: `D${ymd(now - 3 * dayMs)}-C12-5` }) })).status === 400, 'an old day is closed');
+  ok((await call('POST', '/v1/challenge', { body: run({ board: `W${ymd(monday + dayMs)}-C3-12` }) })).status === 400, 'a week starts on a Monday');
+  ok((await call('POST', '/v1/challenge', { body: run({ board: `D${ymd(now)}-MOA-03-1` }) })).status === 400, 'ACR missions only');
+  ok((await call('POST', '/v1/challenge', { body: run({ time_ms: 4000 }) })).status === 400, 'a clear in 4 s is not real');
+  ok((await call('POST', '/v1/challenge', { body: run({ player: 'nothex' }) })).status === 400, 'no player id');
+  r = await call('GET', '/v1/challenge/' + daily.toLowerCase());
+  const bl = r.text.trim().split('\n');
+  ok(bl[0] === 'players 4' && bl[1] === 'clears 3', 'board counts');
+  ok(bl[2] === 'best 90000 80 TOUGH' && bl[3] === 'best 90000 60 QUICK' && bl[4] === 'best 120000 60 HATDAGGER', 'board order');
+  ok((await call('GET', '/v1/challenge/nonsense')).status === 404, 'no such board');
+}
 
 console.log(`relay: all ${checks} checks pass`);
