@@ -39,6 +39,7 @@ typedef enum garage_command {
     GC_AI,          /* SYSTEM > SETTINGS > AI PILOTS */
     GC_MAIL,        /* MISSION > MAIL: the inbox (mail.c) */
     GC_TRAINING,    /* MISSION > TRAINING: fly the new-player training (tutorial.h) */
+    GC_REPLAYS,     /* DATA > REPLAYS: the saved fight replays (replay_list.h) */
     GC_UPDATES,     /* SYSTEM > SETTINGS > UPDATES (Android APK / PC desktop-latest from GitHub) */
     GC_SAVELOC,     /* DATA > SAVE LOCATION (Android): where the progress is kept (save_loc.h) */
     GC_REIMPORT,    /* SYSTEM > SETTINGS > RE-IMPORT DISC: pick a disc, import it over the old one */

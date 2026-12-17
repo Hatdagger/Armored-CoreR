@@ -149,6 +149,8 @@ static int g_part_args;                   /* parts were given on the command lin
 #include "title.h"
 #include "stage_list.h"
 #include "tutorial.h"
+#include "replay_file.h"
+#include "replay_list.h"
 #include "../../render/acr_render.h"
 #include "../../render/acr_light.h"
 
@@ -3533,6 +3535,116 @@ static net_party *party_open(const char *dir, const char *join, int stage, const
     return net_party_open(&ps, err, err_size);
 }
 
+/* ---- Saved replays (replay_file.h, replay_list.h, docs/REPLAYS.md) ---- */
+#define MODE_REPLAYS    36   /* DATA > REPLAYS: the saved replays (replay_list.c) */
+static replay_list g_rlist;
+static int g_replay_go;          /* DATA > REPLAYS > WATCH: watch g_rlist.path */
+static int g_replay_watching;    /* the fight on screen is a replay file's (leaves to DATA > REPLAYS) */
+static demo_ac *g_rl_ac;         /* (main's ac_data, for putting pointers back) */
+static int g_rl_stage_on, g_rl_moving;
+static acr_gen1_stage *g_rl_stage;
+/* fr_link_fn: this PC's pointers into a battle read from a file. */
+static void replay_link(acr_gen1_battle *b) {
+    for (int k = 0; k < ACR_GEN1_MAX_FIGHTERS; ++k) b->f[k].def = g_rl_ac ? &g_rl_ac[k].def : NULL;
+    b->stage = g_rl_stage_on ? g_rl_stage : NULL;
+    b->moving = g_rl_stage_on && g_rl_moving ? g_rl_stage : NULL;
+}
+/* Fighter k's paint as drawn (online paint, the garage's, a menu fight's, the defaults). */
+static void replay_paint_of(int k, uint8_t out[4][4][3]) {
+    if (g_net_paint_on[k]) memcpy(out, g_net_paint[k], sizeof g_net_paint[k]);
+    else if (k == g_hangar_fighter && !g_paint_on[k] && !g_part_args) memcpy(out, g_hangar.paint, sizeof g_hangar.paint);
+    else acr_gen1_paint_fill(out, g_paint_on[k] ? (const uint8_t (*)[3])g_paint[k]
+                                  : k >= 2 ? k_colours_ai : k ? k_colours_p2 : (const uint8_t (*)[3])g_paint_default);
+}
+/* The replay viewer's START / F5: the fight kept as a file. `live` is the
+ * fight itself (the viewer shows the replay's battle meanwhile). */
+static int replay_save(const acr_gen1_battle *live, int *const pp[], const demo_ac ac[], const char *dir,
+                       int follow, int result, char *msg, size_t msz) {
+    if (fr_from_file()) { SDL_strlcpy(msg, "THIS REPLAY IS ALREADY SAVED.", msz); return 0; }
+    if (live->units || live->mission.spec || live->eac) {
+        SDL_strlcpy(msg, "FIGHTS WITH MISSION UNITS CAN'T BE SAVED YET.", msz);
+        return 0;
+    }
+    if (g_g2p.on || g_gen2_link_live || g_gen2_arena) { SDL_strlcpy(msg, "GEN 2 FIGHTS CAN'T BE SAVED YET.", msz); return 0; }
+    const int n = acr_gen1_battle_fighters(live);
+    if (n < 1 || n > RF_MAX_FIGHTERS || fr_steps() <= 0) { SDL_strlcpy(msg, "NOTHING TO SAVE.", msz); return 0; }
+    demo_ac *fresh = malloc((size_t)n * sizeof *fresh);
+    acr_gen1_battle *tmpl = malloc(sizeof *tmpl);
+    static rf_info info;
+    int ok = fresh && tmpl;
+    const demo_ac *ptr[RF_MAX_FIGHTERS];
+    const acr_gen1_ac_def *defs[RF_MAX_FIGHTERS], *base[RF_MAX_FIGHTERS];
+    char e_[256];
+    for (int k = 0; ok && k < n; ++k) {
+        ok = demo_load(dir, pp[k], &fresh[k], e_, sizeof e_);
+        ptr[k] = &fresh[k];
+        defs[k] = &ac[k].def;
+        base[k] = &fresh[k].def;
+    }
+    uint8_t *stream = NULL;
+    size_t sn = 0;
+    if (ok) {
+        rf_template(tmpl, n, ptr);
+        sn = fr_export(tmpl, &stream);
+        ok = sn > 0;
+    }
+    char path[1400] = "";
+    if (ok) {
+        SDL_zero(info);
+        info.version = RF_VERSION;
+        const char *kind = g_intro_mode && g_intro_mode[0] ? g_intro_mode
+                         : g_rogue_fight == 2 ? "ARENA MATCH" : g_rogue_fight == 1 || g_rogue_fight == 4 ? "ROGUE ARENA"
+                         : g_rogue_fight == 5 ? "SPAR" : "VERSUS";
+        SDL_strlcpy(info.kind, kind, sizeof info.kind);
+        for (int k = 0; k < n; ++k) {
+            rf_fighter *f = &info.f[k];
+            const char *nm = g_intro_ac[k][0] ? g_intro_ac[k] : k == g_hangar_fighter ? g_hangar.ac_name : "";
+            SDL_strlcpy(f->name, nm, sizeof f->name);
+            SDL_strlcpy(f->pilot, g_intro_pilot[k][0] ? g_intro_pilot[k] : k == g_hangar_fighter ? g_hangar.pilot_name : "", sizeof f->pilot);
+            for (char *c = f->name; *c; ++c) *c = (char)SDL_toupper((unsigned char)*c);
+            for (char *c = f->pilot; *c; ++c) *c = (char)SDL_toupper((unsigned char)*c);
+            if (!f->name[0]) SDL_snprintf(f->name, sizeof f->name, "AC %d", k + 1);
+            memcpy(f->parts, pp[k], sizeof f->parts);
+            replay_paint_of(k, f->paint);
+            f->painted = 1;
+        }
+        if (n > 2) SDL_snprintf(info.title, sizeof info.title, "%s: %s +%d", info.kind, info.f[0].name, n - 1);
+        else SDL_snprintf(info.title, sizeof info.title, "%s: %s VS %s", info.kind, info.f[0].name, n > 1 ? info.f[1].name : "");
+        for (char *c = info.title; *c; ++c) *c = (char)SDL_toupper((unsigned char)*c);
+        SDL_Time t = 0;
+        SDL_DateTime dt;
+        SDL_zero(dt);
+        SDL_GetCurrentTime(&t);
+        SDL_TimeToDateTime(t, &dt, true);
+        SDL_snprintf(info.when, sizeof info.when, "%04d-%02d-%02d %02d:%02d", dt.year, dt.month, dt.day, dt.hour, dt.minute);
+        info.stage = live->stage && g_stage_on ? g_stage_id : 0;
+        info.mirror = g_stage_on ? g_stage.mirror : demo_stage_mirror;
+        info.moving = live->moving != NULL;
+        info.fighters = n;
+        info.follow = follow;
+        info.steps = fr_steps() - fr_first();
+        info.step_ms = live->step_ms ? live->step_ms : 16;
+        info.result = result;
+        char rdir[1200], word[64];
+        replay_list_dir(rdir, sizeof rdir);
+        rf_file_word(info.title, word, sizeof word);
+        SDL_PathInfo pi;
+        for (int k = 1; k < 50; ++k) {
+            SDL_snprintf(path, sizeof path, k > 1 ? "%sACR-%04d%02d%02d-%02d%02d%02d-%s-%d.acrreplay" : "%sACR-%04d%02d%02d-%02d%02d%02d-%s.acrreplay",
+                         rdir, dt.year, dt.month, dt.day, dt.hour, dt.minute, dt.second, word, k);
+            if (!SDL_GetPathInfo(path, &pi)) break;
+        }
+        ok = rf_write(path, &info, defs, base, stream, sn);
+    }
+    SDL_Log("replays: %s %s (%u KB of steps, %d checks differed while writing)", ok ? "saved" : "couldn't save", path[0] ? path : "(nothing)",
+            (unsigned)(sn / 1024), fr_export_mismatches());
+    SDL_strlcpy(msg, ok ? "REPLAY SAVED: DATA > REPLAYS." : "THE REPLAY COULD NOT BE SAVED.", msz);
+    free(stream);
+    free(fresh);
+    free(tmpl);
+    return ok;
+}
+
 int main(int argc, char **argv) {
     fighters_arrays_init();
     void *block = malloc(ACR_POOLS_TOTAL_BYTES);
@@ -4660,6 +4772,13 @@ int main(int argc, char **argv) {
                 int todo_ = FCAM_DO_NONE;
                 if (fcam_event(&e, &todo_)) {
                     if (todo_ == FCAM_DO_EXIT_REPLAY) REPLAY_CLOSE();
+                    if (todo_ == FCAM_DO_SAVE_REPLAY) {   /* START / F5: keep it as a file (replay_file.h) */
+                        char m_[96];
+                        if (replay_save(&g_live_keep, pp, ac_data, dir, g_split_flip && two_players ? 1 : 0,
+                                        round_result, m_, sizeof m_)) sfx_ui(SFX_UI_OK);
+                        else sfx_ui(SFX_UI_BACK);
+                        fcam_note(m_);
+                    }
                     continue;
                 }
             }
@@ -4720,6 +4839,16 @@ int main(int argc, char **argv) {
                 continue;
             }
             if (mode == MODE_TWO_GAP) continue;   /* between the hubs and a fight together: presses dropped */
+            if (mode == MODE_REPLAYS) {   /* DATA > REPLAYS */
+                if (e.type == SDL_EVENT_DROP_FILE && e.drop.data) { replay_list_import(&g_rlist, e.drop.data); continue; }
+                garage_action ga = GA_NONE;
+                if (e.type == SDL_EVENT_KEY_DOWN) ga = key_action(e.key.scancode);
+                if (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) ga = button_action(e.gbutton.button);
+                const replay_list_command rc_ = replay_list_input(&g_rlist, ga);
+                if (rc_ == RL_BACK) mode = 0;
+                else if (rc_ == RL_WATCH) g_replay_go = 1;
+                continue;
+            }
             if (mode == MODE_MAIL) {   /* MISSION > MAIL */
                 garage_action ga = GA_NONE;
                 if (e.type == SDL_EVENT_KEY_DOWN) ga = key_action(e.key.scancode);
@@ -5467,6 +5596,7 @@ int main(int argc, char **argv) {
             g_rank_go = 1;
         }
         if (mode == 1 && g_rogue_fight && !g_party) {   /* (a big match's co-op mission: no sortie to settle; Esc leaves) */
+            if (g_replay_watching && !fcam_hides_hud()) rogue_give_up = 1;   /* a replay file: done watching, back to DATA > REPLAYS */
             if (round_over && !rogue_over_at) rogue_over_at = SDL_GetTicks();
             if (fcam_hides_hud() && rogue_over_at) rogue_over_at = SDL_GetTicks();   /* watching the replay: the result waits */
             if (round_over && SDL_GetTicks() - rogue_over_at > (g_rogue_fight == 3 ? MISSION_END_MS : 4000)) rogue_done = 1;
@@ -5701,6 +5831,14 @@ int main(int argc, char **argv) {
                     pads_close_extra(pads);
                 } else if (g_rogue_fight == 6) {   /* the title's films: nothing booked, back to the title */
                     SDL_Log("title: the %s ended (%s)", g_title_movie ? "movie" : "demo", g_title_quit ? "a press" : "its end");
+                } else if (g_rogue_fight == 5 && g_replay_watching) {   /* a replay file watched: nothing booked */
+                    g_replay_watching = 0;
+                    SDL_zeroa(g_net_paint_on);
+                    intro_clear_names();
+                    battle.count = 0;
+                    two_players = SDL_getenv("ACR_TWO") != NULL;
+                    fight_world(0);   /* (the map side back to the setting) */
+                    replay_list_refresh(&g_rlist);
                 } else if (g_rogue_fight == 5) {   /* SPAR: a line on the SPAR page, nothing booked */
                     if (g_spar_back == MODE_AC1WB) ac1wb_test_over(&wbui, res_);   /* the AC1 workbench's TEST FIGHT */
                     else ai_pilot_spar_over(&aui, res_);
@@ -6007,6 +6145,128 @@ int main(int argc, char **argv) {
                 rogue_over_at = give_up_until = 0;
                 mode = 1;
             }
+        }
+        {   /* Testing aid: ACR_REPLAY_WATCH=file watches that replay file from the hub,
+             * ACR_REPLAY_WATCH_AT ms after the start (default 6000), as DATA > REPLAYS > WATCH. */
+            static int watch_auto_done;
+            const char *rw_ = SDL_getenv("ACR_REPLAY_WATCH");
+            if (rw_ && !watch_auto_done && mode == 0 &&
+                (SDL_GetTicksNS() - start_ns) / 1000000 >= (Uint64)(SDL_getenv("ACR_REPLAY_WATCH_AT") ? SDL_atoi(SDL_getenv("ACR_REPLAY_WATCH_AT")) : 6000)) {
+                watch_auto_done = 1;
+                replay_list_open(&g_rlist);
+                SDL_strlcpy(g_rlist.path, rw_, sizeof g_rlist.path);
+                g_replay_go = 1;
+            }
+        }
+        if (g_replay_go) {   /* DATA > REPLAYS > WATCH: the file's fight, then its replay at once */
+            g_replay_go = 0;
+            static rf_info ri_;
+            void *blob_ = NULL;
+            const uint8_t *defs_ = NULL, *st_ = NULL;
+            size_t dn_ = 0, sn_ = 0;
+            int ok_ = rf_read(g_rlist.path, &ri_, &blob_, &defs_, &dn_, &st_, &sn_);
+            const char *why_ = "THIS REPLAY CAN'T BE READ.";
+            const int n_ = ri_.fighters;
+            if (ok_ && (n_ < 1 || n_ > ACR_GEN1_MAX_FIGHTERS)) ok_ = 0;
+            for (int k_ = 0; ok_ && k_ < n_; ++k_) {   /* each AC from its parts, in this PC's import */
+                int *dst_ = pp[k_];
+                int keep_[SLOT_COUNT];
+                memcpy(keep_, dst_, sizeof keep_);
+                memcpy(dst_, ri_.f[k_].parts, sizeof keep_);
+                if (!demo_load(dir, dst_, &ac_data[k_], err, sizeof err)) {
+                    memcpy(dst_, keep_, sizeof keep_);
+                    demo_load(dir, dst_, &ac_data[k_], err, sizeof err);
+                    ok_ = 0;
+                    why_ = "THIS REPLAY HAS PARTS YOUR DISC IMPORT DOESN'T.";
+                }
+            }
+            if (ok_) {
+                memset(g_fight_emblem, 0, sizeof g_fight_emblem);
+                intro_clear_names();
+                for (int k_ = 0; k_ < n_; ++k_) {
+                    intro_name(k_, ri_.f[k_].name, ri_.f[k_].pilot);
+                    g_paint_on[k_] = 0;
+                    g_net_paint_on[k_] = ri_.f[k_].painted;
+                    memcpy(g_net_paint[k_], ri_.f[k_].paint, sizeof g_net_paint[k_]);
+                }
+                g_ai_mode = 0; g_autopilot = 0; two_players = 0; human_plus = 0; g_plus2 = 0;
+                fight_world(0);
+                demo_stage_mirror = ri_.mirror;   /* the map side it was flown on */
+                if (ri_.stage > 0 && !stage_ready(ri_.stage)) {
+                    demo_stage tmp;
+                    if (demo_stage_load(dir, ri_.stage, &tmp)) {
+                        if (g_stage.ok) demo_stage_free(&g_stage);
+                        g_stage = tmp; g_test_boundary = 0;
+                        g_stage_id = ri_.stage;
+                    }
+                }
+                g_stage_on = ri_.stage > 0 && stage_ready(ri_.stage);
+                if (ri_.stage > 0 && !g_stage_on) { ok_ = 0; why_ = "THIS REPLAY'S STAGE ISN'T IN YOUR DISC IMPORT."; }
+            }
+            if (ok_) {
+                for (int k_ = 0; k_ < n_; ++k_) ac_data[k_].def.stage = g_stage_on ? &g_stage.collision : NULL;
+                {   /* the clock as usual; the ACs' own rates come from the file (on their parts' figures as loaded) */
+                    acr_gen1_ac_def rate_ = *def;
+                    set_rate(&clock, &rate_, g_tick_rate);
+                }
+                g_rl_ac = ac_data;
+                g_rl_stage_on = g_stage_on;
+                g_rl_moving = ri_.moving;
+                g_rl_stage = g_stage_on ? &g_stage.collision : NULL;
+                acr_gen1_battle *tmpl_ = malloc(sizeof *tmpl_);
+                const demo_ac *ptr_[ACR_GEN1_MAX_FIGHTERS];
+                for (int k_ = 0; k_ < n_; ++k_) ptr_[k_] = &ac_data[k_];
+                if (tmpl_) rf_template(tmpl_, n_, ptr_);
+                for (int k_ = 0; k_ < n_; ++k_) rf_apply_def(defs_, dn_, k_, &ac_data[k_].def);   /* (after the template: it reads the parts alone) */
+                memset(&battle, 0, sizeof battle);
+                battle.count = (uint8_t)n_;
+                battle.stage = g_rl_stage;
+                battle.moving = g_rl_moving ? g_rl_stage : NULL;
+                for (int k_ = 0; k_ < n_; ++k_) battle.f[k_].def = &ac_data[k_].def;
+                ok_ = tmpl_ && fr_import(st_, sn_, tmpl_, replay_link);
+                free(tmpl_);
+                if (ok_) {
+                    g_round_clock = 0;
+                    g_round_start_ms = ROUND_MS;
+                    g_rogue_fight = 5;
+                    g_spar_back = MODE_REPLAYS;
+                    g_replay_watching = 1;
+                    g_intro_arm = 0;
+                    round_over = 1; round_result = 0; ko_ms = 0;
+                    REPLAY_OPEN();
+                    if (fr_playing()) {
+                        memcpy(&battle, fr_play_battle(), sizeof battle);
+                        fcam_test_set(-1, 0, ri_.follow);
+                        if (SDL_getenv("ACR_REPLAY_WATCH")) {   /* (testing: ACR_REPLAY_SEEK / _CAM / _PAUSE as for ACR_REPLAY_AT) */
+                            const char *sk_ = SDL_getenv("ACR_REPLAY_SEEK"), *cm_ = SDL_getenv("ACR_REPLAY_CAM");
+                            if (sk_) fr_play_seek(fr_first() + SDL_atoi(sk_) / (ri_.step_ms ? ri_.step_ms : 16));
+                            fcam_test_set(cm_ ? SDL_atoi(cm_) : -1, SDL_getenv("ACR_REPLAY_PAUSE") != NULL, ri_.follow);
+                            if (sk_) { memcpy(&battle, fr_play_battle(), sizeof battle); for (int k_ = 0; k_ < ACR_GEN1_MAX_FIGHTERS; ++k_) prevs[k_] = *fr_play_prev(k_); }
+                        }
+                        for (int k_ = 0; k_ < ACR_GEN1_MAX_FIGHTERS; ++k_) prevs[k_] = *fr_play_prev(k_);
+                        SDL_Log("replays: watching %s (%s, %d ACs, stage %d)", g_rlist.path, ri_.title, n_, ri_.stage);
+                        last = SDL_GetTicksNS();
+                        rogue_over_at = give_up_until = 0;
+                        mode = 1;
+                    } else ok_ = 0;
+                }
+                if (!ok_) {   /* back as it was */
+                    g_replay_watching = 0;
+                    g_rogue_fight = 0;
+                    fr_reset();
+                }
+            }
+            if (!ok_) {
+                SDL_zeroa(g_net_paint_on);
+                intro_clear_names();
+                fight_world(0);
+                int f_[SLOT_COUNT];
+                hangar_parts(f_);
+                LOAD_PLAYER_BUILD(f_);
+                replay_list_say(&g_rlist, why_);
+                SDL_Log("replays: couldn't watch %s: %s", g_rlist.path, why_);
+            }
+            SDL_free(blob_);
         }
         if (g_spar_go) {
             /* GARAGE > AI PILOT > SPAR (AI pilot training step 3, owner's
@@ -6747,6 +7007,13 @@ int main(int argc, char **argv) {
             if (d == GA_NONE) d = script_action();
             if (mail_input(&mui, d)) mode = 0;
         }
+        if (mode == MODE_REPLAYS) {   /* DATA > REPLAYS (replay_list.h) */
+            garage_action d = pad_direction(pads[0], SDL_GetTicks());
+            if (d == GA_NONE) d = script_action();
+            const replay_list_command rc_ = replay_list_input(&g_rlist, d);
+            if (rc_ == RL_BACK) mode = 0;
+            else if (rc_ == RL_WATCH) g_replay_go = 1;
+        }
         if (mode == MODE_GEN2_GARAGE) {   /* [Gen2] B2 */
             garage_action d = pad_direction(pads[0], SDL_GetTicks());
             if (d == GA_NONE) d = script_action();
@@ -6795,6 +7062,18 @@ int main(int argc, char **argv) {
         results_poll();                                  /* mission results waiting for the relay */
         raven_news_poll();                               /* RAVEN NEWS: the relay's news, then the day's mail */
         arena_comm_idle();                               /* the Community Arena list and rankings in the background */
+        if (mode == MODE_REPLAYS && !g_replay_go) {
+            static Uint64 rl_last_ms;
+            const Uint64 now_ms = SDL_GetTicks();
+            const int elapsed = rl_last_ms ? (int)(now_ms - rl_last_ms) : 0;
+            rl_last_ms = now_ms;
+            int pw = 0, ph = 0;
+            SDL_GetWindowSizeInPixels(window, &pw, &ph);
+            if (pw < 1 || ph < 1) { SDL_Delay(10); continue; }
+            acr_render_begin(pw, ph, 18, 22, 28);
+            replay_list_draw(&g_rlist, acr_render_hud(0, 0, pw, ph), elapsed);
+            MENU_PRESENT();
+        }
         if (mode == MODE_MAIL) {
             int pw = 0, ph = 0;
             SDL_GetWindowSizeInPixels(window, &pw, &ph);
@@ -6958,6 +7237,7 @@ int main(int argc, char **argv) {
                 else g_training_go = 1;
             }
             if (gcmd == GC_MAIL) { missions_mail_check(); mail_open(&mui); mode = MODE_MAIL; }
+            if (gcmd == GC_REPLAYS) { replay_list_open(&g_rlist); mode = MODE_REPLAYS; }
             if (gcmd == GC_AI_PILOT) { ai_pilot_open(&aui, &g_hangar); mode = MODE_AIPILOT; }
             if (gcmd == GC_GEN2_GARAGE) {   /* [Gen2] B2: one player, on this PC only (its own save) */
                 char why_[200];
@@ -9208,6 +9488,11 @@ int main(int argc, char **argv) {
                 SDL_GetTicks() - result_since >= (Uint64)SDL_atoi(ra_) && !fcam_hides_hud() && fr_steps() > 0) {
                 replay_auto_done = 1;
                 REPLAY_OPEN();
+                if (fr_playing() && SDL_getenv("ACR_REPLAY_SAVE")) {   /* ACR_REPLAY_SAVE=1: and saves it (the viewer's START) */
+                    char m_[96];
+                    replay_save(&g_live_keep, pp, ac_data, dir, 0, round_result, m_, sizeof m_);
+                    fcam_note(m_);
+                }
                 if (fr_playing()) {
                     const char *sk_ = SDL_getenv("ACR_REPLAY_SEEK"), *cm_ = SDL_getenv("ACR_REPLAY_CAM");
                     if (sk_) fr_play_seek(fr_first() + SDL_atoi(sk_) / (battle.step_ms ? battle.step_ms : 16));
@@ -9228,6 +9513,7 @@ int main(int argc, char **argv) {
             g_fcam_last_ns = fc_now_;
             const int n_ = fcam_frame(pads, 4, fc_dt_, battle.step_ms, acr_gen1_battle_fighters(&battle));
             if (fcam_replay_on() && fr_playing()) {
+                int leave_ = 0;
                 if (fcam_jumped()) { fx_reset(); sfx_reset(); }
                 for (int i_ = 0; i_ < n_; ++i_) {
                     if (!fr_play_advance(1)) break;
@@ -9238,10 +9524,14 @@ int main(int argc, char **argv) {
                     if (fr_play_pos() >= fr_steps() && !ended_)
                         SDL_Log("replay: played to the end, %d checks played out differently", fr_play_mismatches());
                     ended_ = fr_play_pos() >= fr_steps();
+                    /* Testing aid: ACR_REPLAY_LEAVE=1 leaves a replay file's viewer at its end (as B). */
+                    leave_ = ended_ && g_replay_watching && SDL_getenv("ACR_REPLAY_LEAVE");
+                    if (leave_) ended_ = 0;
                 }
                 memcpy(&battle, fr_play_battle(), sizeof battle);
                 for (int k = 0; k < ACR_GEN1_MAX_FIGHTERS; ++k) prevs[k] = *fr_play_prev(k);
                 stage_doors_follow(&battle);
+                if (leave_) REPLAY_CLOSE();
             }
         } else if (mode != MODE_FIGHT && (fcam_hides_hud() || fr_playing())) {
             fcam_close_all();   /* (left the fight some other way) */

@@ -35,6 +35,32 @@ static uint32_t fnv(const void *p, size_t n) {
     return h;
 }
 
+/* File mode (fr_import): bases against this template, pointers put back. */
+static int g_file;
+static acr_gen1_battle *g_tmpl;
+static fr_link_fn g_link;
+
+void fr_sanitize(acr_gen1_battle *b) {
+    for (int f = 0; f < ACR_GEN1_MAX_FIGHTERS; ++f) b->f[f].def = NULL;
+    for (int u = 0; u < ACR_GEN1_MAX_UNITS; ++u) { b->unit[u].motion = NULL; b->unit[u].eac = NULL; }
+    b->stage = NULL;
+    b->moving = NULL;
+    b->eac = NULL;
+    b->eac_w = NULL;
+    b->mission.spec = NULL;
+    b->mission.sections = NULL;
+}
+
+/* The check every 30 steps: the battle without its pointers. */
+static uint32_t check_of(const acr_gen1_battle *b) {
+    static acr_gen1_battle *tmp;
+    if (!tmp) tmp = malloc(sizeof *tmp);
+    if (!tmp) return fnv(b, sizeof *b);
+    memcpy(tmp, b, sizeof *tmp);
+    fr_sanitize(tmp);
+    return fnv(tmp, sizeof *tmp);
+}
+
 /* ---- codec ---- */
 
 static size_t put_var(uint8_t *o, size_t v) {
@@ -115,6 +141,7 @@ void fr_reset(void) {
     for (int i = 0; i < FR_MAX_CHUNKS; ++i) { g_ring[i].n = 0; g_ring[i].steps = 0; }
     g_head = g_count = g_total = 0;
     g_have_post = 0;
+    g_file = 0;
     fr_play_close();
 }
 
@@ -123,7 +150,7 @@ static fr_chunk *chunk_last(void) { return g_count ? &g_ring[(g_head + g_count -
 void fr_before_step(const acr_gen1_battle *b, const acr_gen1_input in[], const acr_gen1_actions act[]) {
     if (!g_post) g_post = malloc(sizeof *g_post);
     if (!g_scratch) g_scratch = malloc(fr_rle_bound(sizeof *b));
-    if (!g_post || !g_scratch || fr_playing()) return;
+    if (!g_post || !g_scratch || fr_playing() || g_file) return;
     uint8_t cur[FR_IN_BYTES];
     memset(cur, 0, sizeof cur);
     pack_in(cur, in, act);
@@ -152,13 +179,13 @@ void fr_before_step(const acr_gen1_battle *b, const acr_gen1_input in[], const a
 
 void fr_after_step(const acr_gen1_battle *b) {
     fr_chunk *c = chunk_last();
-    if (!c || !g_post || fr_playing()) return;
+    if (!c || !g_post || fr_playing() || g_file) return;
     memcpy(g_post, b, sizeof *b);
     g_have_post = 1;
     ++c->steps;
     ++g_total;
     if (c->steps % FR_CHECK_EVERY == 0) {
-        const uint32_t h = fnv(b, sizeof *b);
+        const uint32_t h = check_of(b);
         if (!chunk_put(c, &h, 4)) fr_reset();
     }
 }
@@ -187,9 +214,11 @@ static struct {
 
 static int load_base(int ci) {
     const fr_chunk *c = &g_ring[(g_head + ci) % FR_MAX_CHUNKS];
-    memset(P.b, 0, sizeof *P.b);
+    if (g_file) memcpy(P.b, g_tmpl, sizeof *P.b);
+    else memset(P.b, 0, sizeof *P.b);
     const size_t used = fr_rle_apply(c->d, c->n, (uint8_t *)P.b, sizeof *P.b);
     if (!used) return 0;
+    if (g_file && g_link) g_link(P.b);
     P.chunk = ci;
     P.off = used;
     P.k = 0;
@@ -235,6 +264,7 @@ static int step_one(void) {
         used = fr_rle_apply(c->d + P.off, c->n - P.off, (uint8_t *)P.b, sizeof *P.b);
         if (!used) return 0;
         P.off += used;
+        if (g_file && g_link) g_link(P.b);
     }
     acr_gen1_input in[ACR_GEN1_MAX_FIGHTERS];
     acr_gen1_actions act[ACR_GEN1_MAX_FIGHTERS];
@@ -249,7 +279,7 @@ static int step_one(void) {
         uint32_t h;
         memcpy(&h, c->d + P.off, 4);
         P.off += 4;
-        if (h != fnv(P.b, sizeof *P.b)) ++P.bad;
+        if (h != check_of(P.b)) ++P.bad;
     }
     return 1;
 }
@@ -274,3 +304,130 @@ int fr_play_seek(int pos) {
     fr_play_advance(pos - P.pos);
     return 1;
 }
+
+/* ---- files ---- */
+
+typedef struct fr_buf { uint8_t *d; size_t n, cap; int bad; } fr_buf;
+
+static void buf_put(fr_buf *o, const void *p, size_t n) {
+    if (o->bad) return;
+    if (o->n + n > o->cap) {
+        size_t cap = o->cap ? o->cap : 256 * 1024;
+        while (o->n + n > cap) cap *= 2;
+        uint8_t *d = realloc(o->d, cap);
+        if (!d) { o->bad = 1; return; }
+        o->d = d;
+        o->cap = cap;
+    }
+    memcpy(o->d + o->n, p, n);
+    o->n += n;
+}
+static void buf_u32(fr_buf *o, uint32_t v) {
+    const uint8_t b[4] = { (uint8_t)v, (uint8_t)(v >> 8), (uint8_t)(v >> 16), (uint8_t)(v >> 24) };
+    buf_put(o, b, 4);
+}
+static int get_u32(const uint8_t *in, size_t n, size_t *pos, uint32_t *v) {
+    if (*pos + 4 > n) return 0;
+    const uint8_t *b = in + *pos;
+    *v = (uint32_t)b[0] | (uint32_t)b[1] << 8 | (uint32_t)b[2] << 16 | (uint32_t)b[3] << 24;
+    *pos += 4;
+    return 1;
+}
+
+static int g_export_bad;
+int fr_export_mismatches(void) { return g_export_bad; }
+
+size_t fr_export(const acr_gen1_battle *tmpl, uint8_t **out) {
+    *out = NULL;
+    g_export_bad = 0;
+    if (!g_count || !g_total || g_file) return 0;
+    acr_gen1_battle *B = malloc(sizeof *B), *S = malloc(sizeof *S), *S0 = malloc(sizeof *S0);
+    uint8_t *scr = malloc(fr_rle_bound(sizeof *B));
+    fr_buf o = { 0 };
+    int ok = B && S && S0 && scr;
+    buf_u32(&o, (uint32_t)g_count);
+    for (int ci = 0; ok && ci < g_count; ++ci) {
+        const fr_chunk *c = &g_ring[(g_head + ci) % FR_MAX_CHUNKS];
+        fr_buf ch = { 0 };
+        memset(B, 0, sizeof *B);
+        size_t off = fr_rle_apply(c->d, c->n, (uint8_t *)B, sizeof *B);
+        if (!off) { ok = 0; break; }
+        memcpy(S, B, sizeof *S);
+        fr_sanitize(S);
+        buf_put(&ch, scr, fr_rle_xor((const uint8_t *)S, (const uint8_t *)tmpl, sizeof *S, scr));
+        uint8_t in[FR_IN_BYTES];
+        memset(in, 0, sizeof in);
+        for (int k = 0; ok && k < c->steps; ++k) {
+            if (off >= c->n) { ok = 0; break; }
+            const uint8_t flags = c->d[off++];
+            const size_t used = fr_rle_apply(c->d + off, c->n - off, in, sizeof in);
+            if (!used) { ok = 0; break; }
+            buf_put(&ch, &flags, 1);
+            buf_put(&ch, c->d + off, used);   /* (controls: as recorded) */
+            off += used;
+            if (flags & 1) {   /* the game's change between steps, pointers left out */
+                memcpy(S0, B, sizeof *S0);
+                fr_sanitize(S0);
+                const size_t u2 = fr_rle_apply(c->d + off, c->n - off, (uint8_t *)B, sizeof *B);
+                if (!u2) { ok = 0; break; }
+                off += u2;
+                memcpy(S, B, sizeof *S);
+                fr_sanitize(S);
+                buf_put(&ch, scr, fr_rle_xor((const uint8_t *)S, (const uint8_t *)S0, sizeof *S, scr));
+            }
+            acr_gen1_input ins[ACR_GEN1_MAX_FIGHTERS];
+            acr_gen1_actions act[ACR_GEN1_MAX_FIGHTERS];
+            memcpy(ins, in, sizeof ins);
+            memcpy(act, in + sizeof ins, sizeof act);
+            g_step(B, ins, act);
+            if ((k + 1) % FR_CHECK_EVERY == 0) {
+                uint32_t was = 0;
+                if (off + 4 <= c->n) memcpy(&was, c->d + off, 4);
+                off += 4;
+                const uint32_t h = check_of(B);
+                if (h != was) ++g_export_bad;
+                buf_put(&ch, &h, 4);
+            }
+        }
+        buf_u32(&o, (uint32_t)c->first);
+        buf_u32(&o, (uint32_t)c->steps);
+        buf_u32(&o, (uint32_t)ch.n);
+        buf_put(&o, ch.d, ch.n);
+        if (ch.bad) ok = 0;
+        free(ch.d);
+    }
+    free(B); free(S); free(S0); free(scr);
+    if (!ok || o.bad) { free(o.d); return 0; }
+    *out = o.d;
+    return o.n;
+}
+
+int fr_import(const uint8_t *in, size_t n, const acr_gen1_battle *tmpl, fr_link_fn link) {
+    fr_reset();
+    if (!g_tmpl) g_tmpl = malloc(sizeof *g_tmpl);
+    if (!g_tmpl || !tmpl) return 0;
+    memcpy(g_tmpl, tmpl, sizeof *g_tmpl);
+    g_link = link;
+    size_t pos = 0;
+    uint32_t chunks;
+    if (!get_u32(in, n, &pos, &chunks) || chunks == 0 || chunks > FR_MAX_CHUNKS) return 0;
+    for (uint32_t i = 0; i < chunks; ++i) {
+        uint32_t first, steps, len;
+        if (!get_u32(in, n, &pos, &first) || !get_u32(in, n, &pos, &steps) || !get_u32(in, n, &pos, &len) ||
+            len > n - pos || steps > FR_CHUNK_STEPS || (i && first != (uint32_t)g_total)) { fr_reset(); return 0; }
+        fr_chunk *c = &g_ring[i];
+        c->n = 0;
+        if (!chunk_put(c, in + pos, len)) { fr_reset(); return 0; }
+        c->first = (int)first;
+        c->steps = (int)steps;
+        if (i == 0) g_total = (int)first;
+        g_total += (int)steps;
+        pos += len;
+        ++g_count;
+    }
+    g_head = 0;
+    g_file = 1;
+    return 1;
+}
+
+int fr_from_file(void) { return g_file; }

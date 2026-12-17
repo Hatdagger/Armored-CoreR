@@ -5,7 +5,8 @@
  * REPLAY (Y / Tab once a round is over, arena, VS, Rogue Arena, missions;
  * not online): A play / pause, LB / RB 5 s back / on, d-pad up / down the
  * speed, d-pad left / right which AC, X the camera (CHASE, ORBIT, TV,
- * FREE), Y photo mode, Back hides the words, B back to the result.
+ * FREE), Y photo mode, Start (F5) saves it to a file (replay_file.h), Back
+ * hides the words, B back to the result.
  * PHOTO MODE (the pause menu, or Y in a replay): the fight stands still; a
  * free camera (left stick moves, right stick looks, LT / RT down / up,
  * LB / RB zoom), X the picture's look (CRT, CRT FLAT, CLEAN), A takes it
@@ -18,7 +19,7 @@
 enum { FCAM_CHASE, FCAM_ORBIT, FCAM_TV, FCAM_FREE, FCAM_MODES };
 
 /* What the fight loop has to do after an event or a frame. */
-enum { FCAM_DO_NONE, FCAM_DO_EXIT_REPLAY, FCAM_DO_EXIT_PHOTO };
+enum { FCAM_DO_NONE, FCAM_DO_EXIT_REPLAY, FCAM_DO_EXIT_PHOTO, FCAM_DO_SAVE_REPLAY };
 
 /* Starts the viewer (fr_play_open done), watching `follow`. */
 void fcam_replay_open(int follow, int fighters);
@@ -50,6 +51,9 @@ int  fcam_camera(const float ac[3], float ac_yaw, float eye[3], float look[3]);
 float fcam_zoom(void);
 /* The camera may go through walls (FREE and photo mode). */
 int  fcam_free_flight(void);
+
+/* A line over the picture for a few seconds (e.g. "REPLAY SAVED"). */
+void fcam_note(const char *text);
 
 /* A photo is due this frame (drawn without the words): its look
  * (PHOTO_*), -1 none. fcam_photo_saved tells how it went. */

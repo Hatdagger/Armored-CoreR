@@ -43,6 +43,10 @@ static void note(const char *t) {
     SDL_strlcpy(C.note, t, sizeof C.note);
     C.note_until = SDL_GetTicks() + 2500;
 }
+void fcam_note(const char *text) {
+    note(text);
+    C.note_until = SDL_GetTicks() + 4000;
+}
 
 static void free_from(const float eye[3], const float look[3]) {
     for (int c = 0; c < 3; ++c) C.pos[c] = eye[c];
@@ -154,6 +158,8 @@ int fcam_event(const SDL_Event *e, int *todo) {
         sfx_ui(SFX_UI_OK);
     } else if (b == SDL_GAMEPAD_BUTTON_BACK || key == SDL_SCANCODE_H) {
         C.words_off ^= 1;
+    } else if (b == SDL_GAMEPAD_BUTTON_START || key == SDL_SCANCODE_F5) {
+        *todo = FCAM_DO_SAVE_REPLAY;   /* (main.c writes it and says how it went) */
     }
     return 1;
 }
@@ -335,7 +341,8 @@ void fcam_draw(float hud_w, int frame, int pos, int first, int total, int step_m
     acr_hud_rect(0, 430, hud_w, 50, 0, 0, 0, 140, 1);
     centre(hud_w, frame, 218, has_pad ? "A PLAY/PAUSE  LB/RB -5S/+5S  UP/DOWN SPEED  LEFT/RIGHT AC"
                                       : "SPACE PLAY/PAUSE  Q/E -5S/+5S  UP/DOWN SPEED  Z/C AC", 200, 210, 220);
-    centre(hud_w, frame, 228, has_pad ? "X CAMERA  Y PHOTO  BACK HIDE  B DONE" : "X CAMERA  TAB PHOTO  H HIDE  ESC DONE", 200, 210, 220);
+    centre(hud_w, frame, 228, has_pad ? "X CAMERA  Y PHOTO  START SAVE  BACK HIDE  B DONE"
+                                      : "X CAMERA  TAB PHOTO  F5 SAVE  H HIDE  ESC DONE", 200, 210, 220);
     if (C.mode == FCAM_FREE || C.mode == FCAM_ORBIT)
         centre(hud_w, frame, 34, has_pad ? "STICKS MOVE THE CAMERA" : "WASD / IJKL MOVE THE CAMERA", 160, 180, 200);
     if (now < C.note_until) centre(hud_w, frame, 112, C.note, 140, 255, 160);

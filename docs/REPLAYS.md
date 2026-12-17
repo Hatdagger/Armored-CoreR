@@ -46,9 +46,51 @@ In the game now, on this PC (not saved to files yet):
   `ACR_REPLAY_PAUSE=1`, `ACR_PHOTO_AT=ms` (a photo that long after the start),
   `ACR_PHOTO_STYLE=0..2`, `ACR_PHOTO_DIR=folder`. Example:
   `ACR_STAGE=39 ACR_NO_INTRO=1 ACR_ROUND_MS=12000 ACR_REPLAY_AT=1000 ACR_REPLAY_CAM=2 tools/headless/shot.sh <import> /tmp/h /tmp/r.bmp 30000 "" 640x480 --test --ai-vs-ai`.
-- Not yet: saving a replay to a file (the `ACRP` format below is ready; the
-  setup block would have to rebuild the fight's builds and stage), online
-  fights, spectating.
+- Not yet: online fights, spectating. Saving to files: next section.
+
+## Saved replays and sharing them (2026-12-17)
+
+- **Saving.** In the replay viewer, **START** (F5) keeps the fight as a file:
+  `replays/ACR-<date>-<time>-<title>.acrreplay` in the save folder. "REPLAY
+  SAVED: DATA > REPLAYS." says it worked. About 1 KB a second of fight; a
+  16 s VERSUS round is 14 KB.
+- **DATA > REPLAYS** (the hub's DATA column, last row): every replay in the
+  folder, newest first (what, length, when; the ACs and pilots under the
+  list). A: **WATCH**, **EXPORT A COPY** (to `Documents/Armored-CoreR Replays/`),
+  **DELETE** (A twice). WATCH builds the fight from the file and opens the
+  viewer at once (all cameras, speeds, photo mode); B goes back to the list.
+  Nothing is booked.
+- **Sharing.** Send the exported file to another player; they drop it on the
+  game's window while DATA > REPLAYS is up (or copy it into their `replays/`
+  folder). Their game rebuilds the ACs from **their own disc import**, so the
+  file holds no disc data: no models, textures, maps, sounds or part tables.
+- **What is in a file** (`src/platform/sdl3/replay_file.{h,c}`): a text head
+  (title, kind, when, stage and map side, each AC's name, pilot, part numbers
+  and paint), then each AC's figures as flown kept as the **difference** from
+  what its parts give (Human PLUS energy, Rogue Arena boons, the step rate),
+  then the steps (`fr_export`): controls, the game's own changes between steps,
+  and a base every 10 s, the bases also kept as differences from a template
+  the watching PC makes from the parts (full AP, weapons, ammo). The battle's
+  pointers are left out and put back by the watching PC (`replay_link` in
+  main.c). The checks every 30 steps are of the battle without pointers, so a
+  file is checked on any PC ("replay: played to the end, 0 checks played out
+  differently"; checked 2026-12-17 on a second, fresh save folder).
+- **Version guard.** The head carries the battle's layout (`rf_layout`: the
+  sizes of the battle, fighter, unit, AC figures, weapon and controls). A file
+  from a build laid out differently shows **OLD** in red and isn't played.
+- **Not saved yet:** fights with mission units (missions, Rogue Arena's MT
+  rounds: the units need their map's set-up), Gen 2 fights, online fights (not
+  recorded). The viewer says so when START is pressed.
+- Testing aids: `ACR_REPLAY_SAVE=1` (with `ACR_REPLAY_AT`: saves as it opens),
+  `ACR_REPLAY_DIR=folder` (instead of `replays/`), `ACR_REPLAY_WATCH=file`
+  (watches it from the hub, `ACR_REPLAY_WATCH_AT` ms after the start, default
+  6000; `ACR_REPLAY_SEEK` / `_CAM` / `_PAUSE` apply), `ACR_REPLAY_LEAVE=1`
+  (leaves a file's viewer at its end, back to the list). Example: save with
+  `ACR_NO_INTRO=1 ACR_ROUND_MS=15000 ACR_REPLAY_AT=1500 ACR_REPLAY_SAVE=1
+  ACR_REPLAY_DIR=/tmp/rp tools/headless/shot.sh <import> /tmp/h1 /tmp/a.bmp
+  45000 "" 640x480 --test --ai-vs-ai --stage 27`, then watch on another home:
+  `ACR_REPLAY_WATCH=/tmp/rp/<file> ACR_REPLAY_LEAVE=1 tools/headless/shot.sh
+  <import> /tmp/h2 /tmp/b.bmp 40000 "" 640x480`.
 
 ## Where it stood (2026-11-25)
 
