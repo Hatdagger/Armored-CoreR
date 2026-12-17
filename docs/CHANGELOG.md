@@ -2,6 +2,16 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-17: [Gen2] Gen 2 tester's guide
+
+**Why.** Owner approved the queued Gen 2 tasks, 2026-12-17 (task 20: a tester's guide). The Gen 2 modes are spread
+over many PRs and menus.
+
+**Now.** docs/GEN2-TESTING.md: where the Android and Windows Gen 2 builds are, RE-IMPORT DISC, the Gen 2 buttons
+(over boost, extension), and each Gen 2 mode with what to press and expect. Docs only; no code change.
+
+**Way back.** Delete the file.
+
 ## 2026-12-16: Intro movie, title screen and attract demo
 
 **Why.** Owner, 2026-12-16: "Add an intro movie, title screen, attract video etc."
