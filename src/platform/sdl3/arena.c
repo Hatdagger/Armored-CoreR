@@ -2754,3 +2754,9 @@ void arena_draw(float hud_w, int elapsed_ms) {
     case AS_RESULT: draw_result(hud_w); break;
     }
 }
+
+int arena_league_place(int a, int *above) {
+    const int r = acr_gen1_arena_rank(&A.s, a);
+    if (above) *above = r > 1 ? acr_gen1_arena_holder(&A.s, a, r - 1) : 0;
+    return r;
+}
