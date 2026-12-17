@@ -2,6 +2,51 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-17: Saved replays: keep a fight as a file, DATA > REPLAYS, share replay files
+
+**Why.** Coordinator's autonomous-work brief for the owner (2026-12-17, "run 5 threads"): build on the fight
+replays (PR 458) so replays can be saved to files, browsed in the hub and given to other players, with no disc
+data inside.
+
+**Now.** See docs/REPLAYS.md, "Saved replays and sharing them".
+- Replay viewer: START (F5) saves the watched fight as `<save folder>/replays/ACR-<date>-<time>-<title>.acrreplay`.
+  `replay_save()` in main.c; file format in `src/platform/sdl3/replay_file.{h,c}`; the step stream is
+  `fr_export` / `fr_import` in `fight_replay.c` (bases against a template made from the parts, pointers left out,
+  checks of the battle without its pointers).
+- Hub: DATA > REPLAYS (new last row, `M_REPLAYS` / `GC_REPLAYS` / `MODE_REPLAYS` 36, `replay_list.{h,c}`): the list,
+  WATCH, EXPORT A COPY (Documents/Armored-CoreR Replays), DELETE (A twice). A `.acrreplay` dropped on the window
+  while the list is up joins it.
+- WATCH sets the fight up from the file (each AC's parts and paint, the stage and map side) as a SPAR-like menu
+  fight (`g_rogue_fight` 5, `g_replay_watching`, back to `MODE_REPLAYS`), loads the steps and opens the viewer at
+  once; B leaves to the list. Nothing is booked.
+- Not saved: fights with mission units (missions, MT rounds), Gen 2 fights, online fights (not recorded).
+- The in-memory check every 30 steps now hashes the battle with its pointers zeroed (`fr_sanitize`), the same on
+  every PC.
+- New testing aids: ACR_REPLAY_SAVE=1 (with ACR_REPLAY_AT), ACR_REPLAY_DIR, ACR_REPLAY_WATCH=file
+  (+ ACR_REPLAY_WATCH_AT), ACR_REPLAY_LEAVE=1.
+
+**Way back.** Revert the merge commit (`git revert -m 1 <merge>`). Saves don't change; the `replays/` folder and
+any exported `.acrreplay` files can be deleted by hand.
+
+## 2026-12-17: Fight replays and photo mode
+
+**Why.** Owner, 2026-12-17 ("skip 9, do the rest" of the coordinator's ten ideas): idea 2, save a fight, watch it
+from free cameras and take CRT-style screenshots.
+
+**Now.** See docs/REPLAYS.md, "Watching a fight again and photo mode".
+- Every offline fight is recorded in memory while it runs (`fight_replay.c`: 10 s bases, every AC's controls, the
+  game's own changes between steps). Hooked around `acr_gen1_battle_step` in main.c's step loop; `fr_reset` at the
+  end of SETUP_FIGHTERS. Skipped for the rankings (`g_rank`) and the title film (`g_rogue_fight == 6`).
+- After a round: Y / Tab opens the replay (CHASE, ORBIT, TV, FREE cameras, speeds, seeking). The live battle is
+  kept aside (`g_live_keep`) and put back on B. The result's own timers (menu fights' `rogue_over_at`, split VS
+  quit) wait while it is up. The HUD, height marker and result words are hidden; AI pilot training doesn't see the
+  replay's battle.
+- Pause menu: RESUME / PHOTO MODE / QUIT (was two rows). Photo mode saves PNGs to `<save folder>/photos/`.
+- REC light now on while a fight is recorded (Arena and VS; never missions, as before).
+- New testing aids: ACR_ROUND_MS, ACR_REPLAY_AT / _SEEK / _CAM / _PAUSE, ACR_PHOTO_AT / _STYLE / _DIR.
+
+**Way back.** Revert the merge commit (`git revert -m 1 <merge>`). Nothing in saves depends on it (photos are plain
+files).
 ## 2026-12-17: Arena seasons (monthly prizes, titles and emblems; ACR ARENA ladders start again each month)
 
 **Why.** Owner, 2026-12-17: keep improvement work going and merge it. Coordinator's pick: monthly seasons for the
