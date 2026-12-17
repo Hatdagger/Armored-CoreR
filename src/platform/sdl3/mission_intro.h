@@ -149,6 +149,7 @@ void intro_style_camera(int style, const intro_style_scene *s, float t_ms, float
 typedef struct intro_style_words {
     const char *mission, *client;
     const char *rival_ac, *rival_pilot, *rival_line;   /* rival: the lead enemy AC */
+    int rival_boss;                                    /* ... a boss AC (2026-12-17): BOSS AC over its name */
 } intro_style_words;
 
 void intro_style_draw(int style, float hud_w, float t_ms, const intro_style_words *w, const battle_intro_counts *n);

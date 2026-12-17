@@ -223,6 +223,33 @@ or a text AI. `src/gen1/acr_gen1_profile.{h,c}`, no OS calls.
   re-upload keeps its code, becomes `'share'` and leaves the arena), or the owner removes them. The admin page
   shows code-only builds as **CODE ONLY** (their own tab); take down / ban / delete work on them as before.
 
+## Ghost pilots (2026-12-16)
+
+Coordinator's ask for the owner's "do more" night (2026-12-16): players upload their trained pilot with their build
+and emblem, and others fight it offline as a ghost with that player's name and habits, **labelled as AI**. Upload,
+offline fights and habits were already this section's Community Arena (the list is kept on the PC); this adds:
+
+- **The emblem picture goes with it.** SUBMIT now takes the garage's emblem with the names (the SUBMIT page shows an
+  `EMBLEM` line). A picture of the player's own (`u:...`, only their PC has it) is packed as the online emblems are
+  (`src/net/acr_emblem_wire.h`, at most 24 KB) and sent as `emblem_picture = "<base64>"` in the entry's head
+  (`acr_emblem_wire_b64_encode`). Disc emblems still go by name only (no disc data on the relay).
+- **Relay:** `takeEmblem` checks the picture whole (`emblemWireOk`: an "EW" 1 picture that unpacks to exactly its
+  side, every index in its palette; 400 `bad emblem picture`), keeps it in the `emblem` column and stores the entry
+  with `emblem_pic = "<8 hex>"` (FNV-1a, as `acr_emblem_wire_check`) in its place. A new entry without a picture
+  drops the old one; a player's own `emblem_pic` line is dropped. `GET /v1/emblems/<code>` serves `emblem=<base64>`
+  only while the entry is in the arena list. Upload limit: 8 KB entry + the picture line.
+- **Game:** `acr_gen1_community_entry.emblem_pic`. `arena.c` (`pic_poll`, `comm_emblem`) fetches each listed
+  picture once while COMMUNITY ARENA is open, checks it against `emblem_pic`, and keeps it as
+  `ghost-emblem-<check>.ew` in the pref folder, so it shows offline from then on: on the profile, on the ghost's
+  shoulder in the fight. GRAPHICS > PLAYERS' EMBLEMS HIDE hides these pictures too.
+- **Labelled as AI.** Every Community Arena pilot is AI (a trained pilot, or the hard AI for older shared builds):
+  the list's column reads AI PILOT, the profile's label AI PILOT with **PLAYER'S AI GHOST** (amber) or **FLOWN BY
+  HARD AI** under the AC name, the pilot name has **(AI)** after it wherever it goes (fight intro, results,
+  REPORT), and the intro card says **GHOST MATCH**.
+- **Moderation:** the owner's page shows the picture on the entry's card and has **REMOVE PICTURE**
+  (`POST /v1/admin/builds/<code>/nopicture`); reports, approval, take down and bans cover the picture with its entry.
+- Not changed: co-op is never recorded; Xbox has no AI pilot training; the ranker ignores pictures.
+
 ## Rankings
 
 Each entry flies with its own pilot (fighter 0's was the opponent's until now; both were balanced, so the same).
@@ -398,4 +425,4 @@ same fights give the same pilot, bad numbers still give a valid one.
 
 ## Way back
 
-`docs/CHANGELOG.md`, "AI pilot training, step 1", "step 2", "step 3" and "step 4".
+`docs/CHANGELOG.md`, "AI pilot training, step 1", "step 2", "step 3" and "step 4", and 2026-12-16 "Ghost pilots".
