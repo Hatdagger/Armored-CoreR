@@ -2,6 +2,87 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-17: More fight effects (embers, sparks, shock ring, burning wrecks)
+
+**Why.** Owner, 2026-12-17: "give users more eye candy all around. things to look at, make looking at things feel
+interesting. we have solid base and gameplay already". The fight-effects share of that ask.
+
+**Old behaviour.** A fireball was the disc's pictures only; a round landing gave one flash; a destroyed AC blew up
+in a chain of blasts, burned for about 3 s and then stood there; a destroyed mission unit was two fireballs.
+
+**Now.** With GRAPHICS > VISUALS on UPGRADED (the standard): embers out of every fireball; sparks (and grit off
+walls) where rounds land; a wisp of gun smoke; an AC's end throws shock rings over the floor, its plating and dust,
+then the wreck burns for 16 s and smoulders for the rest of the round; destroyed mission units throw wreckage and
+dark smoke. VISUALS ORIGINAL shows none of it. Looks only: fights, replays and online play are unchanged. Details
+and measured cost: docs/GRAPHICS.md, "MORE FIGHT EFFECTS". Left out on purpose: shell casings and scorch marks
+(owner skipped both, 2026-12-07).
+
+**Files.** `src/platform/sdl3/fx.{h,c}` (the "MORE EFFECTS" block and its five call sites), `main.c` (one
+`fx_set_more` line beside the other looks; test aids `ACR_KILL_AT`, `ACR_CAM_OFF`), `docs/GRAPHICS.md`.
+
+**Way back.**
+- **A player:** SYSTEM > SETTINGS > GRAPHICS > VISUALS: ORIGINAL (turns every upgraded look off, as before).
+- **Only these effects off, the other looks kept:** in `main.c` change the `fx_set_more(...)` line to
+  `fx_set_more(0);` (or run with `ACR_NO_MORE_FX=1`).
+- **Revert:** revert the merge commit (`git revert -m 1 <merge>`). Nothing in saves or settings depends on it.
+## 2026-12-17: Arena result flair (YOU WIN stamps, the prize counts up)
+
+**Why.** Owner, 2026-12-17: "give users more eye candy all around". The Arena result window's share.
+
+**Now.** `draw_result` in `src/platform/sdl3/arena.c`: YOU WIN / YOU LOSE stamps down from a bigger size, a line
+runs out under it with a short flash, a win glints, the new rank rolls up from the old one and PRIZE MONEY / SEASON
+PURSE count up (about a second). Shown numbers only: what is paid and booked is unchanged. END / RETRY / NEXT work
+at once.
+
+**Way back.** `ACR_NO_FLAIR=1` draws the window still, as before. Or revert the merge commit
+## 2026-12-17: Calder City story, arc 2: The Winter Line (chapters 11-20)
+
+**Why.** Coordinator, during the owner's 2026-12-16 "run 5 threads constantly until 1930" autonomous run: a second
+arc of 8-10 chapters on the newer missions (our maps' C55-C62 and the boss ACs), with briefings, chapter mail and
+an ending. Original story, no factions.
+
+**Now.** See docs/CAMPAIGN.md "Arc 2".
+- Ten more chapters after the first ten, in the same folder (C55, C56, C57, C63, C58, C52, C59, C61, C65, C66):
+  the war moves to the freight line, both corps hire aces, and the parts all come from ASHGATE's founder.
+- Chapter 11 opens when chapter 10 is won. Arc 1's ending stays as it was and now also brings a mail, "Winter
+  work". Arc 2 has its own ending pages, a 150,000 C bonus and an epilogue mail.
+- The chapter list scrolls and names the arc under the cursor. The MISSION column moved 3 characters left.
+- `acr_gen1_story.c`: an arcs table (`acr_gen1_story_arcs`); `acr_gen1_story_ending_due`. No mission files changed.
+- Saves: `story_done` now counts arcs finished (0-2); an older save's 0 / 1 means the same. Read bits 29 and 30 of
+  `story_read` are the new mails.
+- Six of the chapters are on our maps 177-180, which need an Armored Core or Project Phantasma import: without it
+  they show `NEEDS DISC` and X skips them.
+
+**Way back.** Revert this change's merge commit (`git revert -m 1 <merge>`) to go back to ten chapters. A save that
+went past chapter 10 then reads as all ten cleared (the count is capped) and `story_done = 2` as finished; nothing
+else depends on it. To keep the code and drop the arc: delete chapters 11-20 and the second row of
+`acr_gen1_story_arcs`, set `ACR_GEN1_STORY_ARCS` to 1, and put the test's counts back.
+
+## 2026-12-17: Mail motion (rows come in one after another)
+
+**Why.** Owner, 2026-12-17: "give users more eye candy all around". The mail screens' share.
+
+**Now.** `mail_draw` in `src/platform/sdl3/mail.c` (`mo_in`, `g_mo_t`): opening MAIL, a folder, a thread or a mail,
+the rows slide in from the right and fade up one after another (45 ms apart), the rule under a mail's heading
+draws itself, a mail's or thread's lines fade in line by line, and unread stars breathe. All done in about half a
+second; input is never held.
+
+**Way back.** `ACR_NO_FLAIR=1` draws the mail still, as before. Or revert the merge commit
+(`git revert -m 1 <merge>`).
+## 2026-12-17: Map atmosphere and sky life (part of VISUALS)
+
+**Why.** Owner, 2026-12-17: "give users more eye candy all around. things to look at". The map ambience slice.
+
+**Now.** See docs/GRAPHICS.md "ATMOSPHERE and SKY LIFE". With GRAPHICS > VISUALS on UPGRADED (the standard):
+- Drifting specks by stage: snow, sand, bubbles, dust motes, embers, leaves, pollen, ice glints, spray, ash.
+- In the sky, far off: birds in a V and a high aircraft with its trail under blue skies; stars, shooting stars and
+  a satellite at night and in space; a battle on the horizon (bursts and tracer) on the war-torn stages; light
+  shafts under water.
+- Looks only (the fight never reads them); 0 to +2 ms a frame on the software renderer at 640x480.
+
+**Way back.** Revert the merge commit (`git revert -m 1 <merge>`), or set VISUALS to ORIGINAL. To drop one half
+only: remove the `atmos_draw` or the `skylife_draw` call in `src/platform/sdl3/main.c`; `ACR_ATMOS=0` and
+`ACR_SKYLIFE=0` turn each off for a run. No save or settings file changes.
 ## 2026-12-17: End banner (MISSION ACCOMPLISHED / FAILED, and a band behind WIN / LOSE)
 
 **Why.** Owner, 2026-12-17: "give users more eye candy all around". The end-of-fight moment's share.
