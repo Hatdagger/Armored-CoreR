@@ -30,6 +30,11 @@
 
 #include "acr_gen1_match.h"
 
+/* A difference in steps taken from a packet, kept small: the other side can
+ * write any step number, and the averages below scale it by 256 (an int
+ * overflow, found by the 2026-12-17 audit's damaged-packet run). */
+static inline int32_t adv_clamp(int64_t d) { return (int32_t)(d < -100000 ? -100000 : d > 100000 ? 100000 : d); }
+
 #define ACR_RB_RING        32    /* snapshots kept (more than the window) */
 #define ACR_RB_WINDOW      12    /* steps we may run past the last confirmed remote controls */
 #define ACR_RB_MAX_DELAY   8

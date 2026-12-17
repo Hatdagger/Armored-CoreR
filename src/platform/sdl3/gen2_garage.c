@@ -27,8 +27,14 @@ static int shop_load(void) {
     char path[1200];
     SDL_snprintf(path, sizeof path, "%s/gen2/ac2/shop.toml", g_import);
     char *t = SDL_LoadFile(path, NULL);
-    const int n = t ? acr_gen2_shop_parse(t, &g_shop) : 0;
+    int n = t ? acr_gen2_shop_parse(t, &g_shop) : 0;
     SDL_free(t);
+    if (n > 0) {   /* [Gen2] Another Age's new parts, when its disc was imported too */
+        SDL_snprintf(path, sizeof path, "%s/gen2/ac2/shop-aa.toml", g_import);
+        t = SDL_LoadFile(path, NULL);
+        if (t) n = acr_gen2_shop_parse_more(t, &g_shop);
+        SDL_free(t);
+    }
     return n > 0;
 }
 
@@ -475,7 +481,7 @@ static void draw_specs(float x, float y, float w, const acr_gen2_shop_part *p) {
     text(x, y, p->name, 12, 0, 0, 0);
     y += 16;
     static const char *const maker[3] = { "ZIO MATRIX", "EMERAUDE", "BALENA" };
-    SDL_snprintf(line, sizeof line, "%s  %s", p->type, p->maker < 3 ? maker[p->maker] : "");
+    SDL_snprintf(line, sizeof line, "%s  %s%s", p->type, p->maker < 3 ? maker[p->maker] : "", p->aa ? "  (AA)" : "");
     text(x, y, line, 9, 0, 0, 1);
     y += 16;
     struct { const char *k; long v; } s[8];

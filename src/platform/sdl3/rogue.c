@@ -1,4 +1,6 @@
 #include "rogue.h"
+#include "career.h"
+#include "acr_gen1_rogue_mod.h"
 #include "stage_list.h"
 #include "pref_path.h"
 #include "ui_style.h"
@@ -99,6 +101,10 @@ static struct {
      * (rogue_bonus_traits); the prize pop-up's lines. */
     unsigned traits[4];                   /* (one a co-op player, ACR_GEN1_COOP_PLAYERS) */
     char bonus_line[2][64];
+    /* Variety (2026-12-16): the save's personal bests and the records the
+     * attempt that just ended broke (the summary screen). */
+    acr_gen1_rogue_bests bests;
+    unsigned broke;
 } R;
 
 static rogue_command prep_input(garage_action a);
@@ -170,10 +176,47 @@ static void save_run(void) {
     char path[1200];
     size_t n = acr_gen1_rogue_write(&R.run, text, sizeof text);
     solo_path(0, path, sizeof path);
-    if (n < sizeof text) SDL_SaveFile(path, text, n);
+    if (n < sizeof text) acr_save_file(path, text, n);
     n = acr_gen1_save_write(&R.run.hangar, text, sizeof text);
     solo_path(1, path, sizeof path);
-    if (n < sizeof text) SDL_SaveFile(path, text, n);
+    if (n < sizeof text) acr_save_file(path, text, n);
+}
+
+/* Personal bests (2026-12-16): "rogue-bests-<save>.toml", the save's own. */
+static void bests_path(char *out, size_t size) {
+    char name[96];
+    SDL_snprintf(name, sizeof name, "rogue-bests%s%s.toml", g_save_key[0] ? "-" : "", g_save_key);
+    file_path(name, out, size);
+}
+static void bests_load(void) {
+    char path[1200];
+    bests_path(path, sizeof path);
+    char *t = SDL_LoadFile(path, NULL);
+    if (!t || !acr_gen1_rogue_bests_read(&R.bests, t)) SDL_zero(R.bests);
+    SDL_free(t);
+}
+static void bests_save(void) {
+    char path[1200], text[1024];
+    bests_path(path, sizeof path);
+    const size_t n = acr_gen1_rogue_bests_write(&R.bests, text, sizeof text);
+    if (n < sizeof text) acr_save_file(path, text, n);
+}
+static int upgrades_held(const acr_gen1_rogue *r) {
+    int n = 0;
+    for (int b = 0; b < ACR_GEN1_BOON_COUNT; ++b) n += r->boons[b];
+    return n;
+}
+/* The attempt has ended (lost or cleared): into the bests. */
+static void bests_record(void) {
+    acr_gen1_rogue_tally t;
+    SDL_zero(t);
+    t.slots = SLOTS; t.wins = R.run.wins; t.cleared = R.run.cleared; t.attempt = R.run.attempt;
+    t.points = R.run.points; t.spent = R.run.spent; t.elites = R.run.elites; t.cond_wins = R.run.cond_wins;
+    t.upgrades = upgrades_held(&R.run);
+    R.broke = acr_gen1_rogue_bests_add(&R.bests, &t);
+    bests_save();
+    SDL_Log("rogue arena: attempt over at rank %d (%d wins, %d elites, %d condition wins, %d P); records broken 0x%x",
+            t.cleared ? 1 : SLOTS - t.wins, t.wins, t.elites, t.cond_wins, t.points, R.broke);
 }
 
 static int load_run(void) {
@@ -232,7 +275,7 @@ static void save_defeated_ghost(const acr_gen1_rogue_foe *g, int ghost_attempt, 
         "rank = %d\nbeaten_by_attempt = %d\nparts = [", hex, g->pilot, g->ac, (int)g->rank, attempt + 1);
     for (int s = 0; s < SLOT_COUNT && n < (int)sizeof text - 8; ++s) n += SDL_snprintf(text + n, sizeof text - (size_t)n, "%s%d", s ? ", " : "", g->parts[s]);
     if (n < (int)sizeof text - 64) n += SDL_snprintf(text + n, sizeof text - (size_t)n, "]\noptions = %d\nhuman_plus = %d\n", g->options, g->ai.rebel);
-    SDL_SaveFile(path, text, (size_t)n);
+    acr_save_file(path, text, (size_t)n);
 }
 
 /* ---- setup ---- */
@@ -337,6 +380,8 @@ void rogue_set_save(const char *save_path) {
     SDL_strlcpy(g_save_key, key, sizeof g_save_key);
     R.live = R.ok && load_run();
     if (!R.live) SDL_zero(R.run);
+    bests_load();
+    R.broke = 0;
     SDL_Log("rogue arena: solo run of save \"%s\": %s", g_save_key, R.live ? "found" : "none yet");
 }
 
@@ -399,11 +444,30 @@ static int prepare_fight(void) {
     memcpy(g->colours[0], R.run.hangar.colours, sizeof g->colours[0]);
     memcpy(g->colours[1], f.colours, sizeof g->colours[1]);
     g->plus[0] = R.run.plus ? 9 : 0;
+    /* Variety (2026-12-16): the rung's condition and elite / champion
+     * rival (ACR_ROGUE_COND / ACR_ROGUE_RIVAL force them for tests). */
+    const int rung = R.run.wins + 1;
+    g->cond = acr_gen1_rogue_cond_at(R.run.seed, SLOTS, rung);
+    g->rival = acr_gen1_rogue_rival_at(SLOTS, rung);
+    {
+        const char *e = SDL_getenv("ACR_ROGUE_COND");
+        if (e && e[0]) g->cond = SDL_clamp(SDL_atoi(e), 0, ACR_GEN1_COND_COUNT - 1);
+        e = SDL_getenv("ACR_ROGUE_RIVAL");
+        if (e && e[0]) g->rival = SDL_clamp(SDL_atoi(e), 0, ACR_GEN1_RIVAL_CHAMPION);
+    }
+    if (g->rival) {
+        f.ai.rebel = acr_gen1_rogue_rival_plus(g->rival, f.ai.rebel);
+        if (f.ai.rec.present) f.ai.rec.human_plus = f.ai.rebel;
+        f.ai.skill = acr_gen1_rogue_rival_skill(g->rival, f.ai.skill);
+    }
     g->plus[1] = f.ai.rebel;
     g->ai = f.ai;
     g->stage = stage_now();
     SDL_snprintf(g->name[0], sizeof g->name[0], "%s / %s", R.run.hangar.ac_name, R.run.hangar.pilot_name);
     name_of(&f, g->name[1], sizeof g->name[1]);
+    if (g->cond || g->rival)
+        SDL_Log("rogue arena: rank %d fight: %s%s%s", SLOTS - rung, g->rival ? acr_gen1_rogue_rival_name(g->rival) : "",
+                g->rival && g->cond ? ", " : "", acr_gen1_rogue_cond_name(g->cond));
     memcpy(g->boons[0], R.run.boons, sizeof g->boons[0]);   /* bonus round upgrades: every fight of the run */
     return 1;
 }
@@ -458,6 +522,7 @@ const rogue_fight *rogue_fight_info(void) { return &R.fight; }
 
 void rogue_fight_over(int result) {
     if (!R.live) return;
+    career_rogue(R.fight.bonus ? "BONUS ROUND" : R.fight.name[1], result == 1, 0);   /* the pilot career (career.h) */
     if (R.fight.bonus) {
         /* A bonus round: a win adds an upgrade that fits the build; a loss
          * costs nothing. Then the pop-up, then PREPARATION as usual. */
@@ -484,6 +549,18 @@ void rogue_fight_over(int result) {
         R.notice_p = 1 + R.run.income;            /* the +P notice */
         acr_gen1_rogue_won(&R.run);
         R.last_won = 1;
+        /* Variety (2026-12-16): an elite pays extra P; both counts go
+         * into the run summary. */
+        if (R.fight.rival) {
+            if (R.run.elites < 255) ++R.run.elites;
+            if (R.fight.rival == ACR_GEN1_RIVAL_ELITE && !R.run.cleared) {
+                R.run.hangar.credits += ACR_GEN1_ROGUE_ELITE_P;
+                R.run.points = (uint16_t)(R.run.points + ACR_GEN1_ROGUE_ELITE_P);
+                R.notice_p += ACR_GEN1_ROGUE_ELITE_P;
+            }
+        }
+        if (R.fight.cond && R.run.cond_wins < 255) ++R.run.cond_wins;
+        if (R.run.cleared) bests_record();
 #if ROGUE_VICTORY_SCREEN
         victory_open();
         R.screen = RS_RESULT;
@@ -492,6 +569,7 @@ void rogue_fight_over(int result) {
         acr_gen1_rogue_lost(&R.run);
         R.last_won = 0;
         R.screen = RS_LOST;
+        bests_record();
     }
     R.cur = 0;
     save_run();
@@ -1522,6 +1600,33 @@ static void specs_draw(float hud_w) {
 
 #include "rogue_prep.inc"
 
+/* The run summary (2026-12-16): what the attempt did, then any records it
+ * broke. Returns the y under it. */
+static float summary_draw(float x, float y) {
+    char line[160];
+    SDL_snprintf(line, sizeof line, "WINS %d   ELITES BEATEN %d\nCONDITION FIGHTS WON %d\nP EARNED %d   P SPENT %d\nUPGRADES HELD %d",
+                 R.run.wins, R.run.elites, R.run.cond_wins, R.run.points, R.run.spent, upgrades_held(&R.run));
+    y = lines16(x, y, line, WHITE) + 6;
+    static const struct { unsigned bit; const char *said; } k_rec[] = {
+        { ACR_GEN1_BEST_FIRST_CLEAR, "FIRST CLEAR!" }, { ACR_GEN1_BEST_FEWEST, "RECORD: FEWEST ATTEMPTS" },
+        { ACR_GEN1_BEST_RANK, "RECORD: HIGHEST RANK" }, { ACR_GEN1_BEST_P, "RECORD: MOST P IN A RUN" },
+        { ACR_GEN1_BEST_UPGRADES, "RECORD: MOST UPGRADES" },
+    };
+    int shown = 0;
+    for (size_t i = 0; i < SDL_arraysize(k_rec) && shown < 2; ++i)
+        if (R.broke & k_rec[i].bit) { y = lines16(x, y, k_rec[i].said, AMBER) + 2; ++shown; }
+    return y;
+}
+
+/* Personal bests on the start menu. */
+static void bests_lines(float x, float y) {
+    char line[160];
+    if (!R.bests.runs) return;
+    SDL_snprintf(line, sizeof line, "BESTS: RANK %d  CLEARS %d\nRUNS %d  MOST P %d",
+                 R.bests.best_rank, R.bests.clears, R.bests.runs, R.bests.most_p);
+    lines16(x, y, line, DIM);
+}
+
 void rogue_draw(float hud_w, int elapsed_ms) {
     char line[128], title[64];
     if (R.message_ms > 0) R.message_ms -= elapsed_ms;
@@ -1575,6 +1680,7 @@ void rogue_draw(float hud_w, int elapsed_ms) {
             SDL_snprintf(line, sizeof line, "SEED %016llX", (unsigned long long)R.run.seed);
             lines16(lx + 16, y, line, DIM);
         }
+        bests_lines(lx + 16, 360);
         break;
     }
     case RS_HUB: case RS_STAGES: case RS_LADDER:
@@ -1630,27 +1736,29 @@ void rogue_draw(float hud_w, int elapsed_ms) {
     case RS_LOST: {
         header(hud_w, "DEFEATED");
         panel(lx, 60, cw, 340);
-        SDL_snprintf(line, sizeof line, "YOUR RUN ENDED AT RANK %d.\nBEST RANK %d.", rank_now(), SLOTS - R.run.best);
-        float y = lines16(lx + 24, 76, line, WHITE) + 8;
+        SDL_snprintf(line, sizeof line, "RUN OVER AT RANK %d. BEST %d.", rank_now(), SLOTS - R.run.best);
+        float y = lines16(lx + 24, 70, line, HILITE) + 6;
+        y = summary_draw(lx + 24, y) + 4;
         if (R.run.wins) {
-            SDL_snprintf(line, sizeof line, "RETRY: YOUR AC STAYS BEHIND\nAS A GHOST AT RANK %d.", rank_now());
-            y = lines16(lx + 24, y, line, DIM) + 8;
+            SDL_snprintf(line, sizeof line, "YOUR AC STAYS AS A GHOST\nAT RANK %d IF YOU RETRY.", rank_now());
+            y = lines16(lx + 24, y, line, DIM) + 4;
         }
         static const char *const k_lost[3] = { "RETRY ARENA", "NEW ARENA", "QUIT" };
-        y += 8;
+        y += 6;
         for (int i = 0; i < 3; ++i) row16(lx + 40, y + i * 26.0f, 300, k_lost[i], i == R.cur, 0);
-        lines16(lx + 24, y + 3 * 26.0f + 14, "RETRY: THE SAME 49 WITH A NEW\nRANDOM AC AT 0 P.", DIM);
+        lines16(lx + 24, y + 3 * 26.0f + 8, "RETRY: THE SAME 49, A NEW AC.", DIM);
         break;
     }
     case RS_CLEARED: {
         header(hud_w, "CLEARED");
         panel(lx, 60, cw, 340);
         lines16(lx + 24, 76, "ROGUE ARENA CLEARED.\nRANK 1.  BLACK-GOLD BELT.", HILITE);
-        SDL_snprintf(line, sizeof line, "ATTEMPTS %d\nGHOSTS ON THE LADDER %d\nSEED %016llX", R.run.attempt + 1, R.run.ghosts,
+        SDL_snprintf(line, sizeof line, "ATTEMPTS %d   GHOSTS %d\nSEED %016llX", R.run.attempt + 1, R.run.ghosts,
                      (unsigned long long)R.run.seed);
-        lines16(lx + 24, 132, line, WHITE);
+        float y = lines16(lx + 24, 124, line, DIM) + 6;
+        y = summary_draw(lx + 24, y) + 10;
         static const char *const k_done[2] = { "NEW ARENA", "BACK TO THE GARAGE" };
-        for (int i = 0; i < 2; ++i) row16(lx + 40, 216 + i * 26.0f, 340, k_done[i], i == R.cur, 0);
+        for (int i = 0; i < 2; ++i) row16(lx + 40, y + i * 26.0f, 340, k_done[i], i == R.cur, 0);
         break;
     }
     }

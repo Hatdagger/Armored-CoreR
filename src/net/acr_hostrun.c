@@ -219,7 +219,7 @@ int acr_hr_write(acr_hr *hr, int to, uint8_t *buf, int cap) {
     buf[13] = (uint8_t)hr->players;
     /* How early their newest pad is now (steps before we run it; a guest
      * that holds back sees this fall as we go on, so it comes back). */
-    int32_t sl = hr->in_next[to] ? ((int32_t)(hr->in_next[to] - 1) - (int32_t)hr->frame) * 256 : ACR_HR_LEAD * 256;
+    int32_t sl = hr->in_next[to] ? adv_clamp((int64_t)hr->in_next[to] - 1 - (int64_t)hr->frame) * 256 : ACR_HR_LEAD * 256;
     sl = sl < -32768 ? -32768 : sl > 32767 ? 32767 : sl;
     put16(buf + 14, (uint32_t)(uint16_t)(int16_t)sl);
     put32(buf + 16, hr->in_next[to]);
@@ -255,7 +255,7 @@ static int read_guest(acr_hr *hr, const uint8_t *buf, int len) {
         if (s < hr->in_next[p]) continue;   /* had it */
         const acr_rb_pad pad = acr_rb_pad_get(buf + 18 + i * ACR_RB_PAD_BYTES);
         hr->in_next[p] = s + 1;
-        const int32_t early = (int32_t)(s - hr->frame);   /* steps before the host runs it (negative: late) */
+        const int32_t early = adv_clamp((int64_t)s - (int64_t)hr->frame);   /* steps before the host runs it (negative: late) */
         hr->slack256[p] += (early * 256 - hr->slack256[p]) / 8;
         if (s >= hr->frame) {
             if (s - hr->frame < ACR_HR_RING) {
