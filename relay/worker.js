@@ -63,6 +63,16 @@
  *          the Community Arena, never served as a build. The word filter and bans apply as for builds.
  *   GET    /v1/missions/<code>            -> the shared mission as uploaded (404 if unknown or taken down)
  *   POST   /v1/missions/<code>/report     body: why=<short reason> -> ok=1 (as a build's report)
+ *   MISSION HUB (2026-12-17, docs/missions/SHARING.md): a mission uploaded with `listed = 1` in its header
+ *   (the builder's PUBLISH) is also listed for everyone to browse, rate and download in the game.
+ *   GET    /v1/missions?sort=new|top|played&page=N   the listed missions, HUB_PAGE a page: "#total N" and
+ *          "#page N" lines, then one tab-separated line each:
+ *          code  name  requester  map  own_map(0/1)  stars_x10  votes  downloads  days_old  units  win  summary
+ *          Left out: taken down, word filter hits, and (while the owner has APPROVAL on) ones not yet approved.
+ *   POST   /v1/missions/<code>/rate       body: player=<16 hex> stars=1..5 -> ok=1 stars=<x10> votes=N
+ *          One vote per player (a new one replaces it), not on your own mission, at most HUB_VOTERS_PER_HOME
+ *          players of one home per mission and RATINGS_PER_IP_DAY votes a day from a home.
+ *          GET /v1/missions/<code> counts a download once per home (the hub's MOST PLAYED).
  *   POST   /v1/arena/mine                 body: player=<16 hex> -> "code=K7QX-M2PD" a line: that player's builds
  *          in the Community Arena list (their AI pilot entry, or older shared builds), so the game can tell
  *          its player when the rankings move them (live rankings, 2026-12-16). Empty when none.
@@ -112,6 +122,9 @@ const MAX_BUILD = 4096;
 const MAX_ARENA_ENTRY = 8192;
 const MAX_MISSION = 32768;                      // a shared mission: its file (kit_ lines, units, briefing), no disc data                   // build + pilot (about 2 KB in practice)
 const ARENA_MIN_FIGHTS = 10;
+const HUB_PAGE = 20;                            // mission hub: listed missions a page
+const HUB_VOTERS_PER_HOME = 3;                  // players of one home who can rate one mission
+const RATINGS_PER_IP_DAY = 200;
 const ARENA_STAGES = 32;                        // an entry lists at most this many stages (ACR_GEN1_ARENA_STAGES)                    // AI pilot training: a pilot needs 10 recorded fights
 const MAX_BUILDS_PER_IP_DAY = 100;
 const BUILD_KEEP_MS = 365 * 24 * 3600 * 1000;   // a build is kept a year after it was last fetched
@@ -145,6 +158,11 @@ const SCHEMA = [
   `CREATE INDEX IF NOT EXISTS results_mission ON results (mission, at)`,
   `CREATE INDEX IF NOT EXISTS results_player ON results (player_hash, mission, at)`,
   `CREATE TABLE IF NOT EXISTS admin_fails (ip TEXT, at INTEGER)`,
+  // mission hub (2026-12-17): one vote per player and mission; one download counted per home
+  `CREATE TABLE IF NOT EXISTS mission_ratings (code TEXT, player_hash TEXT, ip TEXT, stars INTEGER, at INTEGER,
+     UNIQUE (code, player_hash))`,
+  `CREATE TABLE IF NOT EXISTS mission_gets (code TEXT, ip TEXT, at INTEGER, UNIQUE (code, ip))`,
+  `CREATE INDEX IF NOT EXISTS mission_ratings_ip ON mission_ratings (ip, at)`,
   `CREATE INDEX IF NOT EXISTS lobbies_seen ON lobbies (seen)`,
   `CREATE INDEX IF NOT EXISTS joins_lobby ON joins (lobby)`,
   `CREATE INDEX IF NOT EXISTS builds_ip ON builds (ip, created)`,
@@ -162,7 +180,9 @@ const LATER_COLUMNS = ['ALTER TABLE builds ADD COLUMN player_hash TEXT', 'ALTER 
   // before it (stays in the arena until its player submits an entry or re-uploads it, or the owner removes it)
   'ALTER TABLE builds ADD COLUMN kind TEXT',
   // factions stage 3 (2026-12-12): whose job a result was and whose interests it hurt (the war board)
-  'ALTER TABLE results ADD COLUMN client TEXT', 'ALTER TABLE results ADD COLUMN against TEXT'];
+  'ALTER TABLE results ADD COLUMN client TEXT', 'ALTER TABLE results ADD COLUMN against TEXT',
+  // mission hub (2026-12-17): listed 1 = the sharer published it to the hub; downloads = homes that got it
+  'ALTER TABLE builds ADD COLUMN listed INTEGER DEFAULT 0', 'ALTER TABLE builds ADD COLUMN downloads INTEGER DEFAULT 0'];
 let schemaReady = false;
 async function ensureSchema(db) {
   if (schemaReady) return;
@@ -327,6 +347,49 @@ function filterHit(body, words) {
     if (w) return { field: k, word: w };
   }
   return null;
+}
+/* ---- the mission hub (2026-12-17): what a listed mission shows in the game's list ---- */
+const hubClean = (t, n) => String(t || '').replace(/\\n/g, ' ').replace(/\\"/g, '"').replace(/[\t\r\n\x00-\x1f]+/g, ' ')
+  .replace(/ {2,}/g, ' ').trim().slice(0, n);
+function hubFacts(file) {
+  const q = (k) => { const m = new RegExp('^\\s*' + k + '\\s*=\\s*"((?:[^"\\\\\\n]|\\\\.)*)"', 'm').exec(file); return m ? m[1] : ''; };
+  const map = /^\s*map\s*=\s*(-?\d{1,4})/m.exec(file);
+  const pages = /^\s*pages\s*=\s*\[\s*"((?:[^"\\]|\\.)*)"/m.exec(file);
+  return {
+    name: hubClean(q('name'), 40) || 'MISSION', requester: hubClean(q('requester'), 24) || '-',
+    map: map ? Number(map[1]) : -1, own: /^\s*kit_/m.test(file) ? 1 : 0,
+    units: (file.match(/^\s*(unit|ac_unit)\s*=/gm) || []).length, win: hubClean(q('win'), 24) || '-',
+    summary: hubClean(pages ? pages[1] : '', 200),
+  };
+}
+const hubScore = (r) => (r.votes * r.avg + 3 * 3) / (r.votes + 3);   // a few 5s don't beat many 4s
+async function hubList(db, sort, page) {
+  const st = await getSettings(db);
+  const words = parseWords(st.words);
+  const rows = (await db.prepare("SELECT code, body, created, approved, downloads FROM builds WHERE kind = 'mission' AND listed = 1 AND hidden = 0 ORDER BY created DESC LIMIT 2000").all()).results || [];
+  const votes = (await db.prepare('SELECT code, AVG(stars) AS avg, COUNT(*) AS n FROM mission_ratings GROUP BY code').all()).results || [];
+  const vote = Object.fromEntries(votes.map((v) => [v.code, v]));
+  const now = Date.now();
+  const list = [];
+  for (const r of rows) {
+    if (st.approval && !r.approved && r.created >= st.approval_since) continue;
+    const cut = r.body.indexOf('\n%%\n');
+    const file = r.body.slice(cut + 4);
+    if (filterHit(file, words)) continue;
+    const v = vote[r.code];
+    list.push({ code: r.code, created: r.created, downloads: r.downloads || 0, avg: v ? Number(v.avg) : 0, votes: v ? Number(v.n) : 0, f: hubFacts(file) });
+  }
+  if (sort === 'top') list.sort((a, b) => hubScore(b) - hubScore(a) || b.votes - a.votes || b.created - a.created);
+  else if (sort === 'played') list.sort((a, b) => b.downloads - a.downloads || b.created - a.created);
+  const pages = Math.max(1, Math.ceil(list.length / HUB_PAGE));
+  const pg = Math.min(Math.max(0, page | 0), pages - 1);
+  let out = `#total ${list.length}\n#page ${pg}\n`;
+  for (const r of list.slice(pg * HUB_PAGE, (pg + 1) * HUB_PAGE)) {
+    const f = r.f;
+    out += [r.code, f.name, f.requester, f.map, f.own, Math.round(r.avg * 10), r.votes, r.downloads,
+      Math.floor((now - r.created) / 86400000), f.units, f.win, f.summary].join('\t') + '\n';
+  }
+  return out;
 }
 const stripPlayer = (body) => body.split(/\r?\n/).filter((l) => !/^\s*player\s*=/.test(l)).join('\n');
 
@@ -666,6 +729,7 @@ function adminRow(r, st, words, reports, banned, entered) {
     code: r.code, ac: names.ac_name || (r.kind === 'mission' ? names.name || 'MISSION' : ''), pilot: names.pilot_name || '', emblem: names.emblem || '',
     parts: pm ? pm[1].trim() : '', created: r.created, fetched: r.fetched, hidden: r.hidden ? 1 : 0, why: r.why || '',
     approved: r.approved ? 1 : 0, reports: reports || 0, filtered: hit ? hit.word : '', banned: banned ? 1 : 0, status,
+    listed: r.listed ? 1 : 0, downloads: r.downloads || 0,   // mission hub (2026-12-17)
     renamed: (() => { try { const x = r.renamed ? JSON.parse(r.renamed) : null; return x ? { was_ac: x.was_ac, was_pilot: x.was_pilot } : null; } catch (e) { return null; } })(),
   };
 }
@@ -716,7 +780,7 @@ async function handleAdmin(request, env, db, p, url, ip, now) {
     const q = (url.searchParams.get('q') || '').trim().toUpperCase();
     const limit = cleanInt(url.searchParams.get('limit') || '50', 1, 200) || 50;
     const offset = cleanInt(url.searchParams.get('offset') || '0', 0, 100000) || 0;
-    let rows = (await db.prepare('SELECT code, body, created, fetched, approved, hidden, why, cleared, player_hash, renamed, kind FROM builds ORDER BY created DESC, rowid DESC LIMIT 5000').all()).results || [];
+    let rows = (await db.prepare('SELECT code, body, created, fetched, approved, hidden, why, cleared, player_hash, renamed, kind, listed, downloads FROM builds ORDER BY created DESC, rowid DESC LIMIT 5000').all()).results || [];
     const rep = await reportCounts(db);
     const bannedPlayers = new Set(((await db.prepare('SELECT player_hash FROM bans WHERE player_hash IS NOT NULL').all()).results || []).map((b) => b.player_hash));
     const entered = await enteredPlayers(db);
@@ -730,7 +794,7 @@ async function handleAdmin(request, env, db, p, url, ip, now) {
   const bm = /^builds\/([A-Za-z0-9-]+)(?:\/([a-z]+))?$/.exec(route);
   if (bm) {
     const code = normaliseCode(bm[1]);
-    const row = code && await db.prepare('SELECT code, body, created, fetched, approved, hidden, why, cleared, player_hash, ip, renamed, kind FROM builds WHERE code = ?').bind(code).first();
+    const row = code && await db.prepare('SELECT code, body, created, fetched, approved, hidden, why, cleared, player_hash, ip, renamed, kind, listed, downloads FROM builds WHERE code = ?').bind(code).first();
     if (!row) return json({ error: 'no such build' }, 404);
     const action = bm[2] || '';
     if (!action && request.method === 'GET') {
@@ -1102,6 +1166,7 @@ async function handle(request, env) {
       const pm = /^player\s*=\s*"?([0-9a-fA-F]{16})"?\s*$/m.exec(head);
       const fm = /^file\s*=\s*"?([0-9a-fA-F]{1,16})"?\s*$/m.exec(head);
       if (!pm || !fm) return fail(400, 'not a mission');
+      const listed = /^listed\s*=\s*"?1"?\s*$/m.test(head) ? 1 : 0;   // PUBLISH: in the mission hub too
       const n = await db.prepare('SELECT COUNT(*) AS n FROM builds WHERE ip = ? AND created > ?').bind(ip, now - 24 * 3600 * 1000).first();
       if (n && n.n >= MAX_BUILDS_PER_IP_DAY) return fail(429, 'too many uploads today');
       await db.prepare('DELETE FROM builds WHERE fetched < ?').bind(now - BUILD_KEEP_MS).run();
@@ -1113,18 +1178,22 @@ async function handle(request, env) {
       const old = await db.prepare("SELECT code FROM builds WHERE player_hash = ? AND build_id = ? AND kind = 'mission'").bind(playerHash, fileId).first();
       if (old) {
         // (one the owner took down stays down)
-        await db.prepare('UPDATE builds SET body = ?, ip = ?, created = ?, fetched = ?, approved = 0 WHERE code = ?')
-          .bind(body, ip, now, now, old.code).run();
-        return text('code=' + old.code + '\nreplaced=1\n');
+        await db.prepare('UPDATE builds SET body = ?, ip = ?, created = ?, fetched = ?, approved = 0, listed = ? WHERE code = ?')
+          .bind(body, ip, now, now, listed, old.code).run();
+        return text('code=' + old.code + '\nreplaced=1\n' + (listed ? 'listed=1\n' : ''));
       }
       for (let tries = 0; tries < 5; tries++) {
         const code = randomCode();
         if (await db.prepare('SELECT 1 AS x FROM builds WHERE code = ?').bind(code).first()) continue;
-        await db.prepare("INSERT INTO builds (code, body, ip, created, fetched, player_hash, build_id, kind) VALUES (?,?,?,?,?,?,?,'mission')")
-          .bind(code, body, ip, now, now, playerHash, fileId).run();
-        return text('code=' + code + '\n');
+        await db.prepare("INSERT INTO builds (code, body, ip, created, fetched, player_hash, build_id, kind, listed) VALUES (?,?,?,?,?,?,?,'mission',?)")
+          .bind(code, body, ip, now, now, playerHash, fileId, listed).run();
+        return text('code=' + code + '\n' + (listed ? 'listed=1\n' : ''));
       }
       return fail(500, 'relay error');
+    }
+    if (p.length === 2 && request.method === 'GET') {
+      const sort = url.searchParams.get('sort') || 'new';
+      return text(await hubList(db, sort, Number(url.searchParams.get('page') || 0)));
     }
     if (p.length === 3 && request.method === 'GET') {
       const code = normaliseCode(p[2]);
@@ -1134,7 +1203,30 @@ async function handle(request, env) {
       const cut = row.body.indexOf('\n%%\n');
       if (row.hidden || filterHit(row.body.slice(cut + 4), parseWords((await getSettings(db)).words))) return fail(404, 'removed');
       await db.prepare('UPDATE builds SET fetched = ? WHERE code = ?').bind(now, code).run();
+      const got = await db.prepare('INSERT OR IGNORE INTO mission_gets (code, ip, at) VALUES (?,?,?)').bind(code, ip, now).run();
+      if (got && got.meta && got.meta.changes) await db.prepare('UPDATE builds SET downloads = COALESCE(downloads, 0) + 1 WHERE code = ?').bind(code).run();
       return text(stripPlayer(row.body.slice(0, cut)) + row.body.slice(cut));   // (the player id only from the header)
+    }
+    if (p.length === 4 && p[3] === 'rate' && request.method === 'POST') {
+      const code = normaliseCode(p[2]);
+      const row = code && await db.prepare('SELECT kind, hidden, listed, player_hash FROM builds WHERE code = ?').bind(code).first();
+      if (!row || row.kind !== 'mission' || row.hidden || !row.listed) return fail(404, 'no such mission');
+      const f = parseLines(await request.text());
+      const stars = Number(f.stars);
+      if (!/^[0-9a-fA-F]{16}$/.test(String(f.player || '')) || !Number.isInteger(stars) || stars < 1 || stars > 5) return fail(400, 'bad vote');
+      const playerHash = await sha256(String(f.player).toLowerCase());
+      if (playerHash === row.player_hash) return fail(403, 'own mission');
+      if (await isBanned(db, playerHash, ip, now)) return fail(403, 'votes blocked');
+      const day = await db.prepare('SELECT COUNT(*) AS n FROM mission_ratings WHERE ip = ? AND at > ?').bind(ip, now - 24 * 3600 * 1000).first();
+      if (day && day.n >= RATINGS_PER_IP_DAY) return fail(429, 'too many votes today');
+      const mine = await db.prepare('SELECT 1 AS x FROM mission_ratings WHERE code = ? AND player_hash = ?').bind(code, playerHash).first();
+      if (!mine) {
+        const home = await db.prepare('SELECT COUNT(*) AS n FROM mission_ratings WHERE code = ? AND ip = ?').bind(code, ip).first();
+        if (home && home.n >= HUB_VOTERS_PER_HOME) return fail(429, 'enough votes from this home');
+        await db.prepare('INSERT INTO mission_ratings (code, player_hash, ip, stars, at) VALUES (?,?,?,?,?)').bind(code, playerHash, ip, stars, now).run();
+      } else await db.prepare('UPDATE mission_ratings SET stars = ?, ip = ?, at = ? WHERE code = ? AND player_hash = ?').bind(stars, ip, now, code, playerHash).run();
+      const v = await db.prepare('SELECT AVG(stars) AS avg, COUNT(*) AS n FROM mission_ratings WHERE code = ?').bind(code).first();
+      return text(`ok=1\nstars=${Math.round(Number(v.avg) * 10)}\nvotes=${v.n}\n`);
     }
     if (p.length === 4 && p[3] === 'report' && request.method === 'POST') {
       const code = normaliseCode(p[2]);
@@ -1315,7 +1407,7 @@ function card(b){
   var st=STATUS[b.status]||["?",""];
   var meta=el("div",{cls:"meta"},[el("span",{},["Code ",el("b",{text:b.code})]),el("span",{text:"Uploaded "+ago(b.created)}),
     b.kind==="arena"?el("span",{text:"AI PILOT ("+b.fights+" fights)"}):null,
-    b.kind==="mission"?el("span",{text:"MISSION"}):null,
+    b.kind==="mission"?el("span",{text:b.listed?"MISSION (IN THE HUB, "+b.downloads+" downloads)":"MISSION"}):null,
     b.emblem?el("span",{text:"Emblem "+b.emblem}):null,
     b.reports?el("span",{cls:"warn",text:b.reports+" report"+(b.reports>1?"s":"")}):null,
     b.hidden?el("span",{text:"Taken down "+(WHY[b.why]||"")}):null,

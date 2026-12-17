@@ -403,6 +403,48 @@ ok(a.kind === 'mission' && a.ac === 'SAND RUN 2', 'the owner sees it as a missio
 await adm('POST', `builds/${mc}/hide`);
 ok((await call('GET', '/v1/missions/' + mc)).status === 404, 'owner takes a mission down');
 
+// ---- the mission hub (2026-12-17): published missions to browse, rate and download in the game ----
+const hubMis = (player, file, name, extra = '') => `ACRMISSION 1\nplayer = "${player}"\nfile = "${file}"\nlisted = 1\n%%\nname = "${name}"\nrequester = "Hub\tTester"\nmap = 2\nwin = "destroy targets"\n${extra}unit = ["2:1", 1, 0, 2, 3]\nunit = ["2:1", 1, 0, 2, 3]\npages = [\n  "Berserk MTs hold\\nthe plant.",\n  "page two",\n]\n`;
+const hubRows = (t) => t.split('\n').filter((l) => l && !l.startsWith('#')).map((l) => l.split('\t'));
+r = await call('POST', '/v1/missions', { body: hubMis('1111111111111111', 'a1', 'HUB ONE'), ip: '9.9.9.1' });
+ok(r.status === 200 && kv(r.text).listed === '1', 'publish a mission to the hub');
+const h1 = kv(r.text).code;
+r = await call('POST', '/v1/missions', { body: hubMis('2222222222222222', 'a2', 'HUB TWO', 'kit_base = 4\n'), ip: '9.9.9.2' });
+const h2 = kv(r.text).code;
+await call('POST', '/v1/missions', { body: mis('3333333333333333', 'a3', 'CODE ONLY'), ip: '9.9.9.3' });
+r = await call('GET', '/v1/missions');
+let hub = hubRows(r.text);
+ok(r.status === 200 && r.text.startsWith('#total 2\n#page 0\n'), 'only published missions are listed');
+ok(hub[0][0] === h2 && hub[1][0] === h1, 'newest first');
+ok(hub[1][1] === 'HUB ONE' && hub[1][2] === 'Hub Tester' && hub[1][3] === '2' && hub[1][4] === '0' && hub[0][4] === '1', 'name, requester (tabs cleaned), map, own map');
+ok(hub[1][9] === '2' && hub[1][10] === 'destroy targets' && hub[1][11] === 'Berserk MTs hold the plant.', 'units, win, the first briefing page');
+ok(hub.every((row) => row.length === 12), 'twelve fields a row');
+const vote = (code, player, stars, ip = '9.9.8.1') => call('POST', `/v1/missions/${code}/rate`, { body: `player=${player}\nstars=${stars}\n`, ip });
+r = await vote(h1, 'aaaa1111aaaa1111', 5);
+ok(r.status === 200 && kv(r.text).stars === '50' && kv(r.text).votes === '1', 'rate a mission');
+ok(kv((await vote(h1, 'aaaa1111aaaa1111', 3)).text).votes === '1', 'a second vote replaces the first');
+ok((await vote(h1, '1111111111111111', 5)).status === 403, "can't rate your own mission");
+ok((await vote(h1, 'aaaa1111aaaa1111', 6)).status === 400 && (await vote(h1, 'nothex', 4)).status === 400, 'bad votes refused');
+await vote(h1, 'bbbb1111bbbb1111', 5);
+await vote(h1, 'cccc1111cccc1111', 5);
+ok((await vote(h1, 'dddd1111dddd1111', 5)).status === 429, 'three voters a home per mission');
+ok((await vote(mc, 'aaaa1111aaaa1111', 4)).status === 404, 'only hub missions take votes');
+r = await call('GET', '/v1/missions?sort=top');
+ok(hubRows(r.text)[0][0] === h1 && hubRows(r.text)[0][5] === '43' && hubRows(r.text)[0][6] === '3', 'top rated: the rated one first, stars x10, votes');
+await call('GET', '/v1/missions/' + h2, { ip: '9.9.7.1' });
+await call('GET', '/v1/missions/' + h2, { ip: '9.9.7.1' });
+await call('GET', '/v1/missions/' + h2, { ip: '9.9.7.2' });
+r = await call('GET', '/v1/missions?sort=played');
+ok(hubRows(r.text)[0][0] === h2 && hubRows(r.text)[0][7] === '2', 'most played: downloads counted once a home');
+await call('POST', '/v1/missions', { body: mis('1111111111111111', 'a1', 'HUB ONE'), ip: '9.9.9.1' });
+ok(!(await call('GET', '/v1/missions')).text.includes(h1), 'shared again without PUBLISH: off the hub, code kept');
+await call('POST', '/v1/missions', { body: hubMis('1111111111111111', 'a1', 'HUB ONE'), ip: '9.9.9.1' });
+a = (await adm('GET', 'builds/' + h1)).j;
+ok(a.listed === 1 && a.kind === 'mission', 'the owner page shows it is in the hub');
+await adm('POST', `builds/${h1}/hide`);
+ok(!(await call('GET', '/v1/missions')).text.includes(h1), 'taken down: off the hub');
+ok((await call('GET', '/v1/missions?page=99')).text.startsWith('#total 1\n#page 0\n'), 'a page past the end gives the last');
+
 // ---- mission results and standings (factions, docs/FACTIONS.md) ----
 const res = (o) => Object.entries(Object.assign({ player: '0123456789abcdef', mission: 'C12', side: 'chrome', cleared: 1,
   time_ms: 95000, ap_pct: 60, pilot: 'Hatdagger' }, o)).map(([k, v]) => `${k}=${v}`).join('\n');
