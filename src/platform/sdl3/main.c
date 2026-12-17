@@ -86,6 +86,8 @@
 #include "ac1_workbench.h"
 #include "music.h"
 #include "ambience.h"
+#include "atmos.h"
+#include "skylife.h"
 #include "battle_hud.h"
 #include "fight_intro.h"
 #include "fight_replay.h"   /* watching a fight again (docs/REPLAYS.md) */
@@ -10475,6 +10477,8 @@ int main(int argc, char **argv) {
                     look[0] = px; look[1] = py + pivot; look[2] = pz;
                     for (int c = 0; c < 3; ++c) sky_eye[c] = eye[c];
                 }
+                /* Testing aid: ACR_CAM_UP=<units> lifts what the camera looks at, to see the sky (skylife.h). */
+                { const char *cu_ = SDL_getenv("ACR_CAM_UP"); if (cu_) look[1] += (float)SDL_atof(cu_); }
                 /* The pre-fight intro (fight_intro.h): its shots until READY;
                  * then READY eases from where it stood (or was skipped) into
                  * the fight camera just worked out. */
@@ -10787,6 +10791,7 @@ int main(int argc, char **argv) {
 
         /* the arena (its sky first, around the eye), or the open floor's grid and walls */
         if (g_stage_on) demo_stage_draw_sky(&g_stage, sky_eye, (float)SDL_GetTicks() / 1000.0f);
+        if (g_stage_on && g_settings.visuals) skylife_draw(&g_stage, sky_eye, cam_fwd, g_paused);   /* GRAPHICS > VISUALS: birds, stars, a far battle (skylife.h) */
         if (g_stage_on) demo_stage_draw(&g_stage, 0);
         if (g_stage_on && g_rogue_fight == 3 && g_mission_units.objects && battle.units)   /* a mission's borrowed units */
             demo_units_draw(&g_mission_units, &battle, (float)SDL_GetTicksNS() / (float)ACR_GEN1_TICK_NS, &g_light);
@@ -10953,6 +10958,8 @@ int main(int argc, char **argv) {
         fx_set_damage_smoke(g_settings.damage_smoke);                                            /* GRAPHICS > DAMAGE SMOKE */
         fx_set_water_splashes(g_settings.splashes);                                              /* GRAPHICS > WATER SPLASHES */
         fx_draw(&battle, sky_eye, cam_fwd);   /* shots, flashes, smoke, blasts */
+        if (g_settings.visuals && g_stage_on)   /* GRAPHICS > VISUALS: snow, sand, motes... drifting by stage (atmos.h) */
+            atmos_draw(atmos_kind(g_stage.id), sky_eye, cam_fwd, g_paused);
         if (g_settings.heat_haze) {   /* GRAPHICS > HEAT HAZE: last in the 3D, so the HUD is never bent */
             acr_haze hz[ACR_HAZE_MAX];
             const int nh = fx_haze(&battle, hz, ACR_HAZE_MAX);
