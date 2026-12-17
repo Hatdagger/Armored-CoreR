@@ -1,0 +1,49 @@
+# C64 Eye of the Storm: Armored-CoreR's own mission (docs/missions/CUSTOM.md),
+# a boss AC showdown from the second boss set (2026-12-17). Master of Arena's
+# meteor basin (map 4, Recover Meteorite's, as C34 and T1): a wide, flat yard
+# of rails, tank cars and silos. A straight duel, nobody else.
+#
+# The boss (`boss`, acr_gen1_battle.c "Boss ACs") is Maelstrom, a circling
+# skirmisher (pattern CYCLONE): it boosts round you spraying machine gun
+# fire (the CIRCLING warning), from phase 2 also charges and fires missile
+# fans, and in phase 3 is faster still and leaps for skyfall volleys. Turn
+# with it, or stop and let it pass.
+
+id        = "C64"
+name      = "Eye of the Storm"
+requester = "Chrome"
+against   = "Murakumo Millennium"
+map       = 4
+reward    = 64000
+layout    = "none"
+start_at  = [0, 0, -8000, 0]      # south of the yard, facing north
+intro     = "rival"
+music      = 20                   # one of the disc's fight songs (sound-map.md section 7); a guess, easy to change
+boss_music = 33                   # phase 3: message 36's song; a guess too
+
+# Maelstrom: core XCL-01, head HD-ZERO, arms AN-201, legs LB-4400, blade LS-200G,
+# no back left, FCS COMDEX-C7, generator GRD-RX7, booster B-VR-33
+boss_card  = [1, 9, 1, 14, 0, 1, 255, 255, 0, 4, 0, 0, 5]
+boss_paint = [8, 30, 40, 50, 54, 58, 6, 8, 10, 20, 56, 60]   # storm teal, pale grey, black, cyan joints
+boss_ap     = 140
+boss_damage = 45
+# 50: the boss, north side of the yard
+boss = ["Maelstrom", "GYRE", 2, 1, 0, 0, 7000, 2048, "CYCLONE"]   # WG-MGA1 machine gun, WM-S40/2
+boss_lines = [
+  "Round and round we go. Try to keep me in your sights.",
+  "Not dizzy yet? Then let's go faster.",
+  "I'm the eye of the storm now. Nowhere left to stand!",
+  "The wind... dies down...",
+]
+
+trigger = ["time", 3, 0, 0, 0, "say", "Maelstrom circles its prey. Turn with it, or stop and let it pass."]
+trigger = ["boss", 3, 0, 0, 0, "say", "It's even faster now! Watch for it leaping overhead!"]
+
+targets = [50]
+win     = "destroy targets"
+
+pages = [
+  "Murakumo's skirmisher Maelstrom\nholds the meteor basin. Our\nscouts never saw it stand still.",
+  "Destroy @1Maelstrom@0. It boosts in\ncircles round you, firing as it\ngoes: when the warning shows,\n@1turn with it@0 or stop and let\nit pass.",
+  "Theater of operations: \n  Meteor basin\nEnemy forces:\n  AC x1 (boss)\nObjective: Destroy Maelstrom",
+]

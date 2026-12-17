@@ -1,0 +1,63 @@
+# C62 Crossing Bounty: Armored-CoreR's own mission (docs/missions/CUSTOM.md).
+# 2026-12-17. Our Frost Crossing (map 180). A bounty job: Raven's Nest pays
+# 1,500 a kill (`kill_pay`) for clearing the crossing of four waves, each in
+# once the field is clear (`wave`): energy MTs, siege MTs and missile trucks,
+# flying gunships, and last a hunter AC pair.
+#
+# Unit x is the map file's (= -game x).
+
+id        = "C62"
+name      = "Crossing Bounty"
+requester = "Raven's Nest"
+against   = "Murakumo Millennium"
+map       = 180
+reward    = 30000
+layout    = "none"
+fence     = 24000
+music     = 50
+intro     = "recon"    # the AC pair is held back, so not a rival intro
+par       = "5:00"
+hidden    = ["sweep", "ammo"]
+
+enemy_damage = 50
+enemy_impact = 50
+kill_pay     = 1500
+
+# 50-53: round 1, on the cross: energy MTs
+unit = ["55:1", 0, 0, 8000, 2048]
+unit = ["55:1", 8000, 0, 0, 3072]
+unit = ["55:1", -8000, 0, 0, 1024]
+unit = ["55:1", 0, 0, -6000, 2048]
+# 54-57: round 2, from the north: siege MTs and missile trucks
+unit = ["58:2", 5000, 0, 21000, 2048]
+unit = ["58:2", -5000, 0, 21000, 2048]
+unit = ["58:5", 9000, 0, 22000, 2048]
+unit = ["58:5", -9000, 0, 22000, 2048]
+# 58-61: round 3: flying gunships over the corners
+unit = ["57:5", 18000, -2000, 18000, 2048]
+unit = ["57:5", -18000, -2000, 18000, 2048]
+unit = ["57:5", 18000, -2000, -10000, 2048]
+unit = ["57:5", -18000, -2000, -10000, 2048]
+# 62-63: round 4: a hunter AC pair, and AC1 walkers with them
+squad_card  = [3, 4, 4, 9, 0, 1, 255, 255, 0, 4, 0, 0, 5]      # C43's light build
+squad_paint = [10, 10, 12, 44, 40, 8, 20, 20, 24, 6, 6, 6]     # black and amber
+squad_ap     = 50
+squad_damage = 45
+ac_unit = ["Bounty Hunter", "TALLY", 24, 2, 0, 0, 22000, 2048, "RUSH", 1]   # WG-RF/E energy rifle, WM-S60/4
+ac_unit = ["Claim Jumper", "STAKE", 3, 4, 4000, 0, 22500, 2048, "COVER", 1]  # WG-MG500, WM-MVG404
+unit = ["101:1", -4000, 0, 21000, 2048]
+unit = ["101:3", 8000, 0, 21000, 2048]
+wave = [54, 55, 56, 57]
+wave = [58, 59, 60, 61]
+wave = [62, 63, 64, 65]
+
+trigger = ["time", 2, 0, 0, 0, "say", "1,500 a head, four rounds. Clear each and the next comes in."]
+trigger = ["destroyed", 63, 0, 0, 0, "say", "Hunter pair's down. That's the whole crossing."]
+
+win       = "destroy all"
+
+pages = [
+  "Raven's Nest has a bounty on the\nFrost Crossing. Murakumo keeps\nsending units through it; clear\nthem and get paid per kill.",
+  "Destroy @1everything@0 in four\nrounds; each comes in when the\nlast is down. @11,500 C a kill@0 on\ntop of the reward.",
+  "Theater of operations: \n  Frost Crossing\nEnemy forces:\n  Energy MT x4, siege MT x2\n  Missile truck x2, gunship x4\n  AC x2, MT x2\nObjective: Destroy all",
+]
