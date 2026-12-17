@@ -10238,6 +10238,13 @@ int main(int argc, char **argv) {
                 if (g_gen2_link_live) acr_gen2_ext_from_battle(&battle.f[1], &g_gen2_link);
                 for (int k_ = 0; k_ < 2; ++k_)
                     if (g_g2p[k_].live && !(k_ == 1 && g_gen2_link_live)) acr_gen2_ext_from_battle(&battle.f[k_], &g_g2p[k_].link);
+                /* [Gen2] an extension booster's flame (fx.h) */
+                fx_set_ext_flame(1, g_gen2_link_live && g_gen2_link.ac.ext_flame
+                                        ? (g_gen2_link.stats.ext_kind == ACR_GEN2_EXT_DIVE ? 2 : 1)
+                                    : g_g2p[1].live && g_g2p[1].link.ac.ext_flame
+                                        ? (g_g2p[1].link.stats.ext_kind == ACR_GEN2_EXT_DIVE ? 2 : 1) : 0);
+                fx_set_ext_flame(0, g_g2p[0].live && g_g2p[0].link.ac.ext_flame
+                                        ? (g_g2p[0].link.stats.ext_kind == ACR_GEN2_EXT_DIVE ? 2 : 1) : 0);
                 if (g_gen2_link_live && battle.f[1].gen2_en_spent) {
                     g_gen2_link.ac.energy -= battle.f[1].gen2_en_spent;
                     if (g_gen2_link.ac.energy < 0) g_gen2_link.ac.energy = 0;
