@@ -39,6 +39,7 @@ profile and a ties line, and the ties run across both leagues: siblings, mentors
   the picture's colour, a patterned field (plain, split, quarter, stripe, ring, chevron), and an 8 x 8 picture
   smoothed to 16 x 16 with Scale2x and outlined in dark. 68 pictures (`k_acr_shape`). Beaten ACs' emblems show up
   in EMBLEM's won list like any arena opponent's. Preview: project file `acr-arena/emblems.png`.
+- **Wingmen:** every AC of both leagues can be hired to fly beside you in our missions (docs/WINGMEN.md).
 - **Legality:** every build passes the VS START check on Master of Arena's parts (weight, energy, arm load, option
   slots, caterpillar, weapon-arm, heavy-hand and two-slot rules). `tools/arena/acr_arena_check.py` checks the file
   (builds, name and text lengths, emblem specs, at most 49 per league) against an import's `parts/` folder; the

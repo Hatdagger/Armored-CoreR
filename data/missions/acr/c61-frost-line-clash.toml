@@ -1,0 +1,52 @@
+# C61 Frost Line Clash: Armored-CoreR's own mission (docs/missions/CUSTOM.md).
+# 2026-12-17. Our Frost Crossing (map 180, docs/maps/KITBASH.md): a cross of
+# plated deck in the middle of a snowfield, a round rocky hill in each corner.
+# An AC battle: you and two allied AC units against a Chrome squad of three on
+# the cross, and a RESERVE pair on the north hills that hangs back firing
+# missiles until the squad is down (C35's tactic), then joins in.
+#
+# Unit x is the map file's (= -game x); start_at is game axes.
+
+id        = "C61"
+name      = "Frost Line Clash"
+requester = "Murakumo Millennium"
+against   = "Chrome"
+map       = 180
+reward    = 56000
+layout    = "none"
+fence     = 24000
+start_at  = [0, 0, -20000, 0]
+music     = 39
+intro     = "battle"
+fog       = [9000, 30000]
+par       = "4:00"
+hidden    = ["ap 50", "kills 3"]
+
+squad_card  = [0, 2, 2, 1, 0, 255, 41, 255, 3, 2, 0, 0, 0]     # C42's card build
+squad_paint = [52, 52, 56, 18, 30, 46, 60, 60, 60, 10, 12, 16]  # snow white and steel blue
+ally_paint  = [30, 30, 34, 56, 50, 10, 4, 4, 6, 30, 30, 30]     # ours: Murakumo grey and red
+squad_ap     = 55
+squad_damage = 45
+
+# 50-51: our two ACs, either side of you
+ac_unit = ["Permafrost", "TUNDRA", 4, 2, 3000, 0, -19000, 0, "BALANCED", 1]   # WG-AR1000 rifle, WM-S60/4
+ac_unit = ["Hoarfrost", "RIMEWIND", 3, 1, -3000, 0, -19000, 0, "FLANK", 1]    # WG-MG500, WM-S40/2
+allies = [50, 51]
+# 52-54: Chrome's squad on the cross
+ac_unit = ["Icebreaker", "FLOE", 4, 4, 0, 0, 6000, 2048, "BALANCED", 2]       # WG-AR1000 rifle, WM-MVG404
+ac_unit = ["Snowblind", "GLARE", 3, 1, 6000, 0, 3000, 2048, "RUSH", 2]        # WG-MG500, WM-S40/2
+ac_unit = ["Avalanche", "SLIDE", 2, 2, -6000, 0, 3000, 2048, "FLANK", 2]      # WG-MGA1, WM-S60/4
+# 55-56: their reserve on the north hills
+ac_unit = ["Cornice", "OVERHANG", 4, 2, 15000, 0, 15000, 2048, "RESERVE", 3]  # WG-AR1000 rifle, WM-S60/4
+ac_unit = ["Serac", "CREVASSE", 4, 2, -15000, 0, 15000, 2048, "RESERVE", 3]   # WG-AR1000 rifle, WM-S60/4
+
+trigger = ["time", 2, 0, 0, 0, "say", "Three on the cross, two more on the north hills. Stay together."]
+trigger = ["destroyed", 52, 0, 0, 0, "say", "Their leader's down! The hill pair will come in now."]
+
+win       = "destroy all"
+
+pages = [
+  "Chrome's AC squad holds the\nFrost Crossing with two more ACs\nwatching from the hills. We send\nthree ACs: you and two of ours.",
+  "Destroy @1all five ACs@0. Three hold\nthe cross; two hang back on the\nnorth hills firing missiles until\ntheir squad is down.",
+  "Theater of operations: \n  Frost Crossing\nAllies:\n  AC x2\nEnemy forces:\n  AC x5\nObjective: Destroy all",
+]
