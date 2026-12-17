@@ -9116,6 +9116,17 @@ int main(int argc, char **argv) {
                     if (g_rogue_fight == 3 && acr_gen1_battle_team(&battle, k_) == 1 && battle.f[k_].ap > 0) { battle.f[k_].ap = 0; ++n_; }
                 SDL_Log("test: %d enemy units destroyed (ACR_UNITS_DOWN_AT)", n_);
             }
+            /* Testing aid: ACR_KILL_AT="6000" or "6000,1": that long in (counted the
+             * same way) fighter 0 (or the one named) loses all its AP, to
+             * watch an AC's end (the blast, the wreck's fire). */
+            static int kill_done;
+            const char *ka_ = SDL_getenv("ACR_KILL_AT");
+            if (ka_ && !kill_done && SDL_GetTicks() - hold_since >= (Uint64)SDL_atoi(ka_)) {
+                kill_done = 1;
+                const char *kc_ = SDL_strchr(ka_, ',');
+                const int kk_ = kc_ ? SDL_atoi(kc_ + 1) : 0;
+                if (kk_ >= 0 && kk_ < acr_gen1_battle_fighters(&battle)) battle.f[kk_].ap = 0;
+            }
             /* Testing aid: ACR_UNITS_DOWN_EVERY=4000: every 4 s the enemy units
              * then in the fight (made, not waiting) are destroyed as by the
              * player's hand (their last hit the player's), so our mission
@@ -10477,6 +10488,14 @@ int main(int argc, char **argv) {
                     look[0] = px; look[1] = py + pivot; look[2] = pz;
                     for (int c = 0; c < 3; ++c) sky_eye[c] = eye[c];
                 }
+                const char *co_ = SDL_getenv("ACR_CAM_OFF");   /* testing: a camera "dx,dy,dz" from the player, looking at it */
+                if (co_) {
+                    float o_[3] = { 0, 0, 0 };
+                    SDL_sscanf(co_, "%f,%f,%f", &o_[0], &o_[1], &o_[2]);
+                    eye[0] = px + o_[0]; eye[1] = py + o_[1]; eye[2] = pz + o_[2];
+                    look[0] = px; look[1] = py + pivot; look[2] = pz;
+                    for (int c = 0; c < 3; ++c) sky_eye[c] = eye[c];
+                }
                 /* Testing aid: ACR_CAM_UP=<units> lifts what the camera looks at, to see the sky (skylife.h). */
                 { const char *cu_ = SDL_getenv("ACR_CAM_UP"); if (cu_) look[1] += (float)SDL_atof(cu_); }
                 /* The pre-fight intro (fight_intro.h): its shots until READY;
@@ -10957,6 +10976,7 @@ int main(int argc, char **argv) {
         fx_set_boost_dust(g_settings.boost_dust);                                                /* GRAPHICS > BOOST DUST */
         fx_set_damage_smoke(g_settings.damage_smoke);                                            /* GRAPHICS > DAMAGE SMOKE */
         fx_set_water_splashes(g_settings.splashes);                                              /* GRAPHICS > WATER SPLASHES */
+        fx_set_more(g_settings.visuals && !SDL_getenv("ACR_NO_MORE_FX"));                        /* VISUALS: more fight effects (2026-12-17) */
         fx_draw(&battle, sky_eye, cam_fwd);   /* shots, flashes, smoke, blasts */
         if (g_settings.visuals && g_stage_on)   /* GRAPHICS > VISUALS: snow, sand, motes... drifting by stage (atmos.h) */
             atmos_draw(atmos_kind(g_stage.id), sky_eye, cam_fwd, g_paused);
