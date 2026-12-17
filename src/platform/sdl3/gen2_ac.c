@@ -73,6 +73,15 @@ struct gen2_ac {
     int have_drawn;
     int blend_k, blend_n;
     float blend_acc;               /* AC2 frames owed (60 a second) */
+    /* [Gen2] 2026-12-17: AC2 gives some body regions their own blend
+     * length (the nodes' +0xc4, written after the play call in the walk,
+     * glide, stand-on-tracks and landing states): the core's twist (node 3,
+     * here core_*_mesh0's rotation), the pelvis (node 22, legs_*_mesh0's
+     * rotation) and the centre's movement (node 1, both meshes'
+     * translation). 0 = the motion's own blend. */
+    int node_core, node_legs;      /* glTF nodes, -1 none */
+    int reg_core, reg_legs, reg_centre;
+    int legs_group;                /* the motion set's legs group (gait.toml motion_set), -1 unknown */
     char *gait_toml;               /* <folder>/gait.toml (acr-import), or NULL */
     char *build_toml;              /* <folder>/build.toml: its parts' numbers (acr_gen2_acfile.h), or NULL */
     char *ai_toml;                 /* [Gen2] <folder>/ai.toml: an arena Raven's pilot (acr_gen1_ai_parse), or NULL */
@@ -210,19 +219,33 @@ static gen2_ac *load_dir(const char *import_dir, const char *folder) {
  * Kept while its build.toml is the same; a rebuilt AC is loaded again (the
  * old one's textures stay, as the renderer can't free them). */
 gen2_ac *gen2_ac_load_dir(const char *folder) {
-    static char cached_dir[1200];
-    static gen2_ac *cached;
+    /* [Gen2] B4: one kept per folder (four at most): in a split screen versus
+     * each player's Gen 2 garage AC is its own folder, and both are drawn */
+    enum { KEEP = 4 };
+    static char cached_dir[KEEP][1200];
+    static gen2_ac *cached[KEEP];
+    static unsigned used[KEEP], clock_;
     if (!folder) return NULL;
     char path[1200];
     SDL_snprintf(path, sizeof path, "%s/build.toml", folder);
     char *bt = SDL_LoadFile(path, NULL);
-    if (!(cached && !SDL_strcmp(cached_dir, folder) && bt && cached->build_toml && !SDL_strcmp(bt, cached->build_toml))) {
-        if (cached) gen2_ac_free(cached);
-        cached = load_abs(folder);
-        SDL_strlcpy(cached_dir, folder, sizeof cached_dir);
+    int k = -1;
+    for (int i = 0; i < KEEP; ++i) if (cached_dir[i][0] && !SDL_strcmp(cached_dir[i], folder)) k = i;
+    if (!(k >= 0 && cached[k] && bt && cached[k]->build_toml && !SDL_strcmp(bt, cached[k]->build_toml))) {
+        if (k < 0) {   /* a free place, else the one used longest ago */
+            k = 0;
+            for (int i = 0; i < KEEP; ++i) {
+                if (!cached_dir[i][0]) { k = i; break; }
+                if (used[i] < used[k]) k = i;
+            }
+        }
+        if (cached[k]) gen2_ac_free(cached[k]);
+        cached[k] = load_abs(folder);
+        SDL_strlcpy(cached_dir[k], folder, sizeof cached_dir[k]);
     }
     SDL_free(bt);
-    if (cached) {   /* [Gen2] the garage's emblem pick (emblem.txt: an emblem.h id), read every time: it may change alone */
+    used[k] = ++clock_;
+    if (cached[k]) {   /* [Gen2] the garage's emblem pick (emblem.txt: an emblem.h id), read every time: it may change alone */
         SDL_snprintf(path, sizeof path, "%s/emblem.txt", folder);
         char *id = SDL_LoadFile(path, NULL);
         char clean[EMBLEM_ID_MAX] = "";
@@ -231,9 +254,9 @@ gen2_ac *gen2_ac_load_dir(const char *folder) {
             for (char *c = clean; *c; ++c) if (*c == '\r' || *c == '\n') { *c = 0; break; }
             SDL_free(id);
         }
-        gen2_ac_set_emblem(cached, clean);
+        gen2_ac_set_emblem(cached[k], clean);
     }
-    return cached;
+    return cached[k];
 }
 
 void gen2_ac_set_emblem(gen2_ac *g, const char *id) {
@@ -358,7 +381,8 @@ static gen2_ac *load_abs(const char *base) {
         const cgltf_animation *an = &d->animations[i];
         gen2_clip *C = &g->clip[g->nclip++];
         SDL_strlcpy(C->name, an->name ? an->name : "", sizeof C->name);
-        C->loop = SDL_strstr(C->name, "loop") != NULL;
+        /* [Gen2] AC2 loops the overboost motions too (0x13d650 plays them with loop 1) */
+        C->loop = SDL_strstr(C->name, "loop") != NULL || SDL_strstr(C->name, "_overboost_") != NULL;
         C->first = g->ntrack;
         for (cgltf_size c = 0; c < an->channels_count; ++c) {
             const cgltf_animation_channel *ch = &an->channels[c];
@@ -380,6 +404,21 @@ static gen2_ac *load_abs(const char *base) {
     g->walk = find_clip(g, "02_");
     g->jump = find_clip(g, "37_");
     g->cur = g->idle;
+    /* [Gen2] 2026-12-17: the region nodes (gen2_ac.node_core / node_legs) and
+     * the legs group, which picks AC2's per-region blend lengths. */
+    g->node_core = g->node_legs = -1;
+    for (int i = 0; i < g->nnodes; ++i) {
+        const char *nm = d->nodes[i].name;
+        const size_t n = nm ? SDL_strlen(nm) : 0;
+        if (n < 6 || SDL_strcmp(nm + n - 6, "_mesh0")) continue;
+        if (!SDL_strncmp(nm, "core_", 5) && g->node_core < 0) g->node_core = i;
+        else if (!SDL_strncmp(nm, "legs_", 5) && g->node_legs < 0) g->node_legs = i;
+    }
+    {
+        float set = 0;
+        g->legs_group = g->gait_toml && gait_list(g->gait_toml, "motion_set", &set, 1) == 1 && set >= 421 && set <= 492
+                      ? ((int)set - 421) % 8 : -1;
+    }
     /* Back cannons' barrels: the meshes hung on back_<B id>_mesh0 (mesh 1
      * and up; some models split the barrel, as 0693's muzzle block and
      * tube, or 0694's three tubes). Single-mesh cannons don't fold. Start
@@ -463,6 +502,7 @@ static void sample(const gen2_track *T, float t, float *out) {
 }
 
 static void set_clip(gen2_ac *g, int c, int blend);
+static void set_clip_at(gen2_ac *g, int c, int blend, float time);
 
 /* Which clip from how the AC moved since last frame (units: AC heights). */
 static void pick_clip(gen2_ac *g, float x, float y, float z, float scale, float dt) {
@@ -480,37 +520,57 @@ static void pick_clip(gen2_ac *g, float x, float y, float z, float scale, float 
     if (want >= 0) set_clip(g, want, 20);
 }
 
-/* A new motion for the drawn model, eased in over `blend` AC2 frames. */
-static void set_clip(gen2_ac *g, int c, int blend) {
-    if (c == g->cur) return;
+/* A new motion for the drawn model, eased in over `blend` AC2 frames,
+ * from `time` seconds into it (0x127c10; a motion already playing keeps
+ * its place and its blend count, and only takes the new blend length). */
+static void set_clip_at(gen2_ac *g, int c, int blend, float time) {
+    if (c == g->cur) { g->blend_n = blend; return; }
     g->cur = c;
-    g->time = 0;
+    g->time = time;
     g->blend_k = 0;
     g->blend_n = blend;
     g->blend_acc = 0;
 }
 
+static void set_clip(gen2_ac *g, int c, int blend) { set_clip_at(g, c, blend, 0.0f); }
+
 /* AC2's blend (see gen2_ac.blend_*): `frames` AC2 frames go by; each moves
- * the drawn pose k / n of the way to the motion's. 0 frames: as drawn. */
+ * the drawn pose k / n of the way to the motion's, n the node's own
+ * (node_blend). 0 frames: as drawn. */
+static int node_blend(const gen2_ac *g, int node, int path) {
+    int n = 0;
+    if (path == 1) { if (node == g->node_core || node == g->node_legs) n = g->reg_centre; }
+    else if (node == g->node_core) n = g->reg_core;
+    else if (node == g->node_legs) n = g->reg_legs;
+    return n > 0 ? n : g->blend_n;
+}
+
 static void blend_in(gen2_ac *g, int frames) {
     cgltf_data *d = g->data;
     if (!g->drawn) return;
-    if (!g->have_drawn) g->blend_k = g->blend_n;
+    const int snap = !g->have_drawn;
     for (int i = 0; i < g->nnodes; ++i) {
         float *t = d->nodes[i].translation, *q = d->nodes[i].rotation, *o = g->drawn + 7 * i;
-        if (g->blend_k >= g->blend_n) { SDL_memcpy(o, t, 12); SDL_memcpy(o + 3, q, 16); continue; }
-        for (int f = 0, k = g->blend_k; f < frames && k < g->blend_n; ++f) {
-            const float w = (float)++k / (float)g->blend_n;
-            const float sg = o[3] * q[0] + o[4] * q[1] + o[5] * q[2] + o[6] * q[3] < 0 ? -1.0f : 1.0f;
-            float len = 0;
-            for (int r = 0; r < 3; ++r) o[r] += (t[r] - o[r]) * w;
-            for (int r = 0; r < 4; ++r) { o[3 + r] += (sg * q[r] - o[3 + r]) * w; len += o[3 + r] * o[3 + r]; }
-            if (len > 0) { len = 1.0f / sqrtf(len); for (int r = 0; r < 4; ++r) o[3 + r] *= len; }
-        }
+        const int nt = node_blend(g, i, 1), nr = node_blend(g, i, 2);
+        if (snap || g->blend_k >= nt) SDL_memcpy(o, t, 12);
+        else
+            for (int f = 0, k = g->blend_k; f < frames && k < nt; ++f) {
+                const float w = (float)++k / (float)nt;
+                for (int r = 0; r < 3; ++r) o[r] += (t[r] - o[r]) * w;
+            }
+        if (snap || g->blend_k >= nr) SDL_memcpy(o + 3, q, 16);
+        else
+            for (int f = 0, k = g->blend_k; f < frames && k < nr; ++f) {
+                const float w = (float)++k / (float)nr;
+                const float sg = o[3] * q[0] + o[4] * q[1] + o[5] * q[2] + o[6] * q[3] < 0 ? -1.0f : 1.0f;
+                float len = 0;
+                for (int r = 0; r < 4; ++r) { o[3 + r] += (sg * q[r] - o[3 + r]) * w; len += o[3 + r] * o[3 + r]; }
+                if (len > 0) { len = 1.0f / sqrtf(len); for (int r = 0; r < 4; ++r) o[3 + r] *= len; }
+            }
         SDL_memcpy(t, o, 12);
         SDL_memcpy(q, o + 3, 16);
     }
-    g->blend_k = g->blend_k + frames < g->blend_n ? g->blend_k + frames : g->blend_n;
+    if (g->blend_k < (1 << 20)) g->blend_k += frames;
     g->have_drawn = 1;
 }
 
@@ -696,51 +756,105 @@ static int clip_of_motion(const gen2_ac *g, int m) {
     return find_clip(g, p);
 }
 
-/* AC2's motion number for a movement state (gen2-movement.md; the boost
- * clips by direction as acr_models_ac2.c names them). */
-static int motion_of_state(const acr_gen2_ac *ac) {
-    static const int8_t boost[8] = { 17, 19, 20, 21, 22, 18, 23, 24 };
-    const int d = ac->move_dir < 8 ? ac->move_dir : 0;
-    switch (ac->state) {
-    case ACR_GEN2_ST_WALK_START: return 1 + 2 * d;
-    case ACR_GEN2_ST_WALK:       return 2 + 2 * d;
-    case ACR_GEN2_ST_TURN:       return ac->yaw_speed >= 0 ? 33 : 34;
-    case ACR_GEN2_ST_DASH:       return boost[d];
-    case ACR_GEN2_ST_BRAKE:      return 25 + d;
-    case ACR_GEN2_ST_CROUCH:     return 35;
-    case ACR_GEN2_ST_AIR:        return 37;
-    case ACR_GEN2_ST_LAND:       return 38;
-    case ACR_GEN2_ST_HARD_LAND:  return 51;
-    case ACR_GEN2_ST_OVERBOOST:  return d == ACR_GEN2_DIR_L ? 64 : d == ACR_GEN2_DIR_R ? 65 : 63;
-    case ACR_GEN2_ST_BLADE:                                  /* 49 / 66 ground, 50 / 67 air */
-    case ACR_GEN2_ST_AIR_BLADE:  return ac->blade_motion ? ac->blade_motion : 49;
-    case ACR_GEN2_ST_STAND:      /* motion 0, the still stance (0x13b8f8); after 1,800 frames */
-        return ac->state_frame > GEN2_IDLE_FRAMES ? 47 : 0;   /* untouched, the idle loop (state 2, 0x13b938) */
-    default:                     return 0;   /* the blade's recovery (state 12) and the rest */
-    }
+/* [Gen2] 2026-12-17: AC2's blend lengths by legs group, in frames
+ * (SLUS_200.14 0x3c8c48, 64 bytes a row; 0x145f10 points unit +0x7c0 at row
+ * motion set number & 7, which is the legs group + 1). The names are the
+ * debug menu's (0x42a088). Row 0 is hover legs, 1-3 humanoid, 4-5 reverse
+ * joint, 6 four legs, 7 caterpillar. */
+enum { BL_WALK_CORE, BL_WALK_CENTRE, BL_WALK_WAIST, BL_DASH_START, BL_DASH_BRAKE, BL_JUMP, BL_LAND,
+       BL_LAND_CORE, BL_LAND_CENTRE, BL_LAND_WAIST, BL_DMGLAND, BL_GNDDAMAGE, BL_AIRDAMAGE, BL_COUNT };
+static const int16_t k_blend[8][BL_COUNT] = {
+    {  45,  20, 240,  90, 150, 40, 15,  15, 8,  30, 11, 4, 20 },
+    { 100,  20, 150, 300, 150, 40, 15,  15, 8,  30, 11, 4, 20 },
+    {  45,  20,  65, 300, 100, 40, 15,  15, 8,  30, 11, 4, 20 },
+    {  45,  20,  65, 300,  74, 40, 15,  15, 8,  30, 11, 4, 20 },
+    { 100,  20, 150,  90, 150, 40, 15,  15, 8,  30, 11, 4, 20 },
+    {  45,  20,  65,  90, 150, 40, 15,  15, 8,  30, 11, 4, 20 },
+    {  45, 500, 500,  90, 150, 40, 15, 180, 8, 500, 11, 4, 20 },
+    {  45,  20, 500,  90, 150, 40, 15, 180, 8, 500, 11, 4, 20 },
+};
+
+static int clip_is(const gen2_ac *g, int c, int first, int last, int step) {
+    if (c < 0 || c >= g->nclip) return 0;
+    const char *n = g->clip[c].name;
+    if (n[0] < '0' || n[0] > '9' || n[1] < '0' || n[1] > '9' || n[2] != '_') return 0;
+    const int m = (n[0] - '0') * 10 + (n[1] - '0');
+    return m >= first && m <= last && (m - first) % step == 0;
 }
 
-/* The blend into each state's motion, in AC2 frames (the state entry
- * handlers' play calls, 0x3c8368 table). Boost and jump poses blend over
- * tuning values not read yet: 20 for now. */
-static int blend_of_state(const acr_gen2_ac *ac) {
-    switch (ac->state) {
-    case ACR_GEN2_ST_STAND:      return 120;
-    case ACR_GEN2_ST_TURN:       return 120;
-    case ACR_GEN2_ST_OVERBOOST:  return 300;
-    case ACR_GEN2_ST_BLADE:
-    case ACR_GEN2_ST_AIR_BLADE:  return 60;
-    case ACR_GEN2_ST_BLADE_END:  return 500;
-    default:                     return 20;
-    }
-}
-
+/* The drawn model follows the AC's state as AC2's state frame handlers do
+ * (two legs: table 0x3c8368, four legs and caterpillar 0x3c8020, hover
+ * 0x3c86d8; the motion numbers and blends are their play calls, the walk
+ * and landing regions their writes to the nodes' blend lengths). */
 void gen2_ac_follow(gen2_ac *g, const acr_gen2_ac *ac) {
+    static const int8_t boost[8] = { 17, 19, 20, 21, 22, 18, 23, 24 };   /* 0x3c7d30 */
     if (!g) return;
     g->driven = ac != NULL;
     if (!ac || g->forced) return;
-    const int c = clip_of_motion(g, motion_of_state(ac));
-    if (c >= 0) set_clip(g, c, blend_of_state(ac));
+    const int lg = g->legs_group >= 0 ? g->legs_group : 0;
+    const int16_t *b = k_blend[(lg + 1) & 7];
+    const int glide = lg >= 5, tracks = lg == 5 || lg == 6;   /* four legs, caterpillar (5, 6), hover (7) */
+    const int d = ac->move_dir < 8 ? ac->move_dir : 0;
+    int m = 0, blend = 20, keep = 0, walk_regions = 0;
+    float at = 0.0f;
+    g->reg_core = g->reg_legs = g->reg_centre = 0;
+    switch (ac->state) {
+    case ACR_GEN2_ST_STAND:
+        if (ac->state_frame > GEN2_IDLE_FRAMES) { m = 47; blend = 30; }   /* untouched: the idle loop (state 2, 0x13bfb0) */
+        else { m = 0; blend = 120; walk_regions = glide; }                 /* 0x13b8f8; 0x1439a8 / 0x144cd0 */
+        break;
+    case ACR_GEN2_ST_WALK_START:
+        if (glide) { m = 2 + 2 * d; blend = 180; walk_regions = 1; break; }   /* 0x143a70 / 0x144de8: the loop at once */
+        m = 1 + 2 * d;                       /* 0x1445c0: 8 frames on its first frame; a new direction */
+        if (clip_is(g, g->cur, 1, 15, 2)) {  /* carries on from the frame reached, over 15 */
+            blend = 15; keep = 2; at = (float)ac->state_frame / 60.0f;
+        } else blend = 8;
+        walk_regions = 1;
+        break;
+    case ACR_GEN2_ST_WALK:
+        if (glide) { m = 2 + 2 * d; blend = 180; walk_regions = 1; break; }
+        m = 2 + 2 * d; blend = 20; keep = 1; walk_regions = 1;   /* 0x1447e8: the new loop keeps the old one's phase */
+        break;
+    case ACR_GEN2_ST_TURN:                   /* 0x13b9f0: 33 while turn left is held, else 34 */
+        m = ac->held_turn < 0 ? 33 : ac->held_turn > 0 ? 34 : ac->yaw_speed < 0 ? 33 : 34;
+        blend = 120;
+        break;
+    case ACR_GEN2_ST_DASH:
+        if (tracks) { m = 2 + 2 * d; blend = 180; walk_regions = 1; break; }
+        m = boost[d]; blend = b[BL_DASH_START];   /* 0x13ba80 */
+        break;
+    case ACR_GEN2_ST_BRAKE: m = 25 + d; blend = b[BL_DASH_BRAKE]; break;   /* 0x13bce0 */
+    case ACR_GEN2_ST_CROUCH: m = 35; blend = 20; break;                      /* 0x13bed8 */
+    case ACR_GEN2_ST_AIR:                    /* 0x13c0d0 */
+        if (ac->held_dir < 8) m = 39 + ac->held_dir;          /* 0x3c7e90 */
+        else if (ac->held_turn) m = ac->held_turn < 0 ? 69 : 70;
+        else m = ac->held_boost || ac->jump_rise ? 36 : 37;
+        blend = m == 36 && ac->jump_rise ? b[BL_JUMP] : 180;
+        break;
+    case ACR_GEN2_ST_LAND:                   /* 0x13d2e8 */
+        m = 38; blend = b[BL_LAND];
+        g->reg_core = b[BL_LAND_CORE]; g->reg_centre = b[BL_LAND_CENTRE]; g->reg_legs = b[BL_LAND_WAIST];
+        break;
+    case ACR_GEN2_ST_HARD_LAND: m = 51; blend = b[BL_DMGLAND]; break;          /* 0x13d3a0 */
+    case ACR_GEN2_ST_OVERBOOST:              /* 0x13d650 */
+        m = d == ACR_GEN2_DIR_L ? 64 : d == ACR_GEN2_DIR_R ? 65 : 63; blend = 300;
+        break;
+    case ACR_GEN2_ST_BLADE:                  /* 49 / 66 ground, 50 / 67 air (0x13c708, 0x13cc90) */
+    case ACR_GEN2_ST_AIR_BLADE: m = ac->blade_motion ? ac->blade_motion : 49; blend = 60; break;
+    case ACR_GEN2_ST_BLADE_END: m = 0; blend = 500; break;                  /* 0x13cc30 */
+    default: m = 0; blend = 20; break;
+    }
+    if (walk_regions) {
+        g->reg_core = b[BL_WALK_CORE];
+        g->reg_legs = b[BL_WALK_WAIST];
+        if (glide) g->reg_centre = b[BL_WALK_CENTRE];   /* two legs leave the centre on the motion's blend */
+    }
+    const int c = clip_of_motion(g, m);
+    if (c < 0) return;
+    if (keep == 1 && c != g->cur && clip_is(g, g->cur, 2, 16, 2) && g->clip[g->cur].length > 0)
+        at = g->time / g->clip[g->cur].length * g->clip[c].length;
+    else if (keep == 1) at = 0.0f;
+    set_clip_at(g, c, blend, at);
 }
 
 static int clip_frames(const gen2_ac *g, int m) {
