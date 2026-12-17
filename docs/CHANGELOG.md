@@ -26,6 +26,40 @@ docs/research/gen2-main-sync.md):
 **Way back.** Revert this change. For the turning alone: drop the `turn_amount` lines in `acr_gen2_link_input`.
 For the effects alone: remove the two `gen2_fx_rig` calls in `main.c`.
 
+## 2026-12-17: [Gen2] AC2 emblems on the player's Gen 2 AC (and the arena Ravens')
+
+**Why.** Owner approved the Gen 2 task list on 2026-12-17, item 16: AC2's emblem picker (Gen 2 project).
+
+**Now.** acr-import writes AC2's 40 preset emblems (F 3800, 128 x 128) to `gen2/ac2/emblems/NN.png` and gives
+the emblem square every AC2 arms part carries (the strip with TEX0 0x8007af05dd309fd0, on top of the left
+shoulder) its own glb material, `emblem`. GARAGE > GEN 2 GARAGE has a new EMBLEM page (between SHOP and AC DATA):
+NONE, AC2's 40, then the player's own pictures from the Gen 1 EMBLEM > YOURS; A puts it on the AC. The pick is
+saved per AC (`emblem = "g:N"` in gen2-garage.toml, stored ACs keep theirs) and written beside the built AC as
+`emblem.txt`; `gen2_ac_load_dir` reads it. AC2 arena Ravens now wear their own `emblem.png`. New emblem id `g:N`
+(emblem.h). AC2's emblem editor (a paint program) is not ported. Needs RE-IMPORT DISC for AC2.
+
+**Way back.** Pick NONE on the EMBLEM page (the square isn't drawn). To take it out: revert the PR; older builds
+ignore the `emblem` keys and files.
+
+## 2026-12-16: Intro movie, title screen and attract demo
+
+**Why.** Owner, 2026-12-16: "Add an intro movie, title screen, attract video etc."
+
+**Now.** At start: a 41 s intro movie made in the engine (two random disc arena ACs fight on a random arena stage, filmed
+with set shots under black bars, our own story lines, then the logo; any button skips), then a title screen (the logo
+over a slowly circling stage, PRESS START). Left alone on the title for 25 s it plays a DEMO fight, then the movie,
+taking turns; any press goes back. The films are `g_rogue_fight` 6: booked nowhere, never recorded for AI pilot
+training, no save touched. New row SYSTEM > SETTINGS > GRAPHICS > TITLE SCREEN (MOVIE + TITLE standard, TITLE ONLY,
+OFF). Key scripts (`ACR_KEYS`), `--test` and every command line that starts elsewhere skip it. Testing aids
+`ACR_TITLE`, `ACR_TITLE_DEMO`, `ACR_TITLE_NO_MOVIE`, `ACR_TITLE_STAGE`, `ACR_NO_TITLE`, and `ACR_SHOT_EVERY` for
+spaced screenshots. docs/TITLE.md.
+
+**Way back.** Set TITLE SCREEN to OFF (the old start, straight to the hub). To take it out: revert the PR
+(`title.{h,c}`, `MODE_TITLE` and the `g_rogue_fight == 6` branches in main.c, the settings row and
+`title_screen` in settings.toml, which older builds simply ignore).
+
+
+
 ## 2026-12-17: Faster hub and stage drawing (hangar sprites batched and trimmed, stage in vertex buffers)
 
 **Why.** The two ideas left open in docs/PERFORMANCE.md (2026-12-07 survey) for weaker devices: the hub ran at
@@ -70,6 +104,26 @@ the MoA, Project Phantasma and AC1 imports) and looked at the menus at 640x480.
 **Way back.** Revert this change: the `intro_playing` test in `acr_gen1_mspec.c` and the two `control_at = -1`
 lines in `main.c`; the details-box block in `garage.c`; the retry / cache / rm lines in `.github/workflows/build.yml`.
 
+## 2026-12-17: [Gen2] Fly the AC2 ARENA in your Gen 2 garage AC (Phase B step B3)
+
+**Why.** Phase B (the player pilots Gen 2 ACs), step B3: climb Armored Core 2's arena ladder as an AC2 pilot, in the
+AC built in GEN 2 GARAGE, against the Ravens on AC2's own arena AI, and earn the prize money AC2 pays into that
+garage.
+
+**Now.** Behind `ACR_GEN2` only:
+- AC2 ARENA fights put you in your GEN 2 GARAGE AC (the test AC before the Gen 2 garage is first opened) when
+  SETTINGS > TEST OPPONENT > GEN 2 PILOT is anything but YOUR AC (the standard is GEN 2 GARAGE AC). It flies as
+  GEN 2 TEST's pilot does: AC2 movement and buttons, R3 OVER BOOST, its own weapons, AP, defence, heat and FCS, the
+  AC2-style HUD. YOUR AC keeps the old fight in your Gen 1 AC.
+- AC2's garage check stops the sortie: an AC that fails it can't be taken into a fight (the arena shows AC2's
+  reason). Your Gen 1 build's checks don't count there.
+- A win's prize money (prize x 100, first win only, as AC2's 0x253BD8) is paid into the Gen 2 garage's credits,
+  capped at AC2's 9,999,999 (`acr_gen2_garage_earn`, unit-tested), and saved in `gen2-garage.toml`; the Gen 1
+  credits are untouched. The AC2 ladder's header shows the Gen 2 credits, the result says where the money went, and
+  your row, VS screen and intro show your Gen 2 AC and its name.
+
+**Way back.** Revert this change (`arena_set_gen2_pilot` and its checks in arena.c, the arena block in main.c, the
+`GEN2_PILOT_ON()` arena case, `gen2_garage_pay` and friends).
 ## 2026-12-17: New-player training (MISSION > TRAINING) and first-time tips
 
 **Why.** Coordinator's ask on the owner's 2026-12-16 "queue up a lot of improvements, features and work to make the
@@ -87,6 +141,35 @@ energy, with prompts for pad, Dual Analog and keyboard / mouse, plus first-time 
 - Pause in the training reads LEAVE TRAINING.
 
 **Way back.** Revert the merge commit (`git revert -m 1 <merge>`). Nothing in saves depends on it.
+
+## 2026-12-17: Garage and shop quality-of-life pass
+
+**Why.** Owner, 2026-12-16: "queue up a lot of improvements ... to make the game better", merged without asking.
+This pass makes picking parts quicker: what a part changes, what you can afford, and trying the AC out.
+
+**Now.**
+- **ASSEMBLY, PARTS tab:** a part you are looking at but haven't fitted shows its EN. DRAIN / OUTPUT and WEIGHT
+  against the fitted one (`218 (+40)`, orange when worse). The AC box's totals (EN. SPARE, LEGS LOAD, ARM LOAD,
+  AP) show the AC **as it would be with that part on**, each with how far it moves, and the last line says
+  `IF EQUIPPED: READY FOR SORTIE` or what would stop it (`IF EQUIPPED: TOO HEAVY`, `CAN'T GO ON WITH THESE PARTS`).
+  Worked out on a copy of the garage (`acr_gen1_garage_fit`); nothing is fitted until A, as before.
+- **ASSEMBLY: Start / T = AC TEST** straight away (same check as GARAGE > AC TEST; back in ASSEMBLY after). Not in a
+  Rogue Arena run's garage. "START/T: TEST FIGHT" sits at the top of the AC box.
+- **Details window (Y) in the shop** now sets the part against the one fitted in that slot (the left shoulder for
+  back units), as ASSEMBLY's already did; both now show the difference beside each number (`+132`) and name the
+  part compared (`VS HD-GRY-NX`).
+- **Shop: X sorts the list**: LIST ORDER, PRICE LOW, PRICE HIGH, LIGHTEST, NAME A-Z, and (BUY only) CAN AFFORD,
+  which hides what the credits don't cover. Shown top right as `X SORT: ...`; not saved (opens on LIST ORDER after
+  a restart). Prices over your credits show orange in BUY. The part panel shows `NOW: <fitted part>`.
+- **BUILDS: Start / T loads the build under the cursor at once**, and the window opens on the build the AC came
+  from (docs/BUILDS.md).
+- Main.c: Start / T reach the garage as `GA_START` only while a garage page (not the hangar menu) is open;
+  `ACR_KEYS` takes `start`.
+
+**Way back.** Revert this PR. Nothing in the save changed. The pieces: `GA_START` (garage.h, main.c's mode-0
+input and `script_action`), `shop_sort` / `shop_cmp` / `cat_fitted` and the preview block in
+`assembly_parts_tab` (garage.c), `bld_open(ui, d)` and the `GA_START` case (garage_builds.inc).
+
 ## 2026-12-16: Live Community Arena rankings: rankings mail, latest bouts, ranker left running
 
 **Why.** Owner, 2026-12-16 (queueing improvements to be surprised by): make the Community Arena feel alive. The

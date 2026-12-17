@@ -1,7 +1,8 @@
 # Gen 2 vs main: sync review (2026-12-17)
 
 What main (non-Gen 2) merged between 2026-12-03 and 2026-12-17 (#343-#446), checked against the Gen 2 code
-(`ACR_GEN2`). Do the next sync from where this one stopped: merges after #446.
+(`ACR_GEN2`). Do the next sync from where this one stopped: merges after #446, and #442 (title screen: its demo fight is
+`g_rogue_fight` 6, so `GEN2_ON()` stays off) and #445 (garage QoL: Gen 1 garage only), also checked.
 
 CI already builds and tests the Gen 2 game on every push (build.yml row `windows-x64-gen2`), so compile breaks
 show at once. This review looks for what CI can't see: shared features that skip or misread AC2 ACs.
