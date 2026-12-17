@@ -9905,6 +9905,7 @@ int main(int argc, char **argv) {
                 /* [Gen2] B1: you fly an AC2 AC: your controls go to its AC2 body,
                  * R3 (pressed this step) to its overboost (gen2_pilot_*) */
                 acr_gen2_input g2p_in_[2];
+                int g2p_look_[2] = { 0, 0 };   /* [Gen2] B6: the view tilt, by AC2's rules (acr_gen2_link_look) */
                 SDL_zero(g2p_in_);
                 g_r3_overboost = 0;
                 for (int k_ = 0; k_ < 2; ++k_) {   /* B4: either split screen player may fly one */
@@ -9922,6 +9923,8 @@ int main(int argc, char **argv) {
                                                                  in2[0].move > 0);
                         }
                         g2p_in_[k_] = acr_gen2_link_input(&in2[k_], gp_->ob);
+                        g2p_look_[k_] = in2[k_].look;
+                        in2[k_].look = 0;
                         in2[k_].move = in2[k_].turn = in2[k_].strafe = 0;
                         in2[k_].boost = in2[k_].boost_tapped = in2[k_].cruise = 0;
                     } else gp_->link.synced = 0;
@@ -10235,6 +10238,7 @@ int main(int argc, char **argv) {
                     }
                     acr_gen2_link_step(&gp_->link, &battle.f[k_].ac, &g2p_in_[k_], g_tick_rate > 0 ? g_tick_rate : 22,
                                        battle.stage, g_stage_on ? g_stage.half : ARENA);
+                    acr_gen2_link_look(&gp_->link, &battle.f[k_].ac, g2p_look_[k_]);
                     battle.f[k_].gen2_shield_up = gp_->link.ac.shield_up;
                 }
                 /* Effects watch every step, not only every frame: a fast shot

@@ -101,6 +101,23 @@ the build if these numbers collide again. Nothing is saved under these numbers, 
 
 **Way back.** Revert the merge commit (`git revert -m 1 <merge>`). That brings the fault back; there is no reason to
 unless the check itself breaks a build, in which case delete only the `_Static_assert` lines.
+## 2026-12-17: [Gen2] Player feel pass: overboost timing, weapon switching, view tilt (Phase B step B6)
+
+**Why.** Phase B step B6 (owner approved the queued task list, 2026-12-17): compare flying your own AC2 AC with AC2's
+code. Three controls followed Gen 1's or a guess instead of AC2's.
+
+**Now.** Only for AC2 bodies (`ACR_GEN2` builds; Gen 1 ACs unchanged):
+- Overboost: the core opens first (10 frames), then 90 frames of charge; a second press while charging does nothing;
+  after one ends the button does nothing for 60 frames while the core closes; a hard landing no longer calls a
+  charge off.
+- Weapon switching: at once, mid-reload too; each weapon keeps its own reload while put away (also Gen 2
+  opponents).
+- View tilt (LOOK UP / DOWN) for your AC2 AC: AC2's speed-up and slow-down, 67.5 degree limit, both buttons level it.
+Checklist and code addresses: docs/research/gen2-feel-pass.md "Phase B".
+
+**Way back.** Revert the PR (`overboost_switch` in acr_gen2_move.c, the `f->gen2` switch block in
+acr_gen1_battle.c, `acr_gen2_link_look` and its call in main.c). No save or import change.
+
 ## 2026-12-17: Rain and steam vents (part of VISUALS)
 
 **Why.** Owner, 2026-12-17: "give users more eye candy all around". Third part of the map ambience slice.
@@ -817,7 +834,6 @@ spaced screenshots. docs/TITLE.md.
 **Way back.** Set TITLE SCREEN to OFF (the old start, straight to the hub). To take it out: revert the PR
 (`title.{h,c}`, `MODE_TITLE` and the `g_rogue_fight == 6` branches in main.c, the settings row and
 `title_screen` in settings.toml, which older builds simply ignore).
-
 
 
 ## 2026-12-17: Faster hub and stage drawing (hangar sprites batched and trimmed, stage in vertex buffers)
