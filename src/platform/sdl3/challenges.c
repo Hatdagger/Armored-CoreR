@@ -1,5 +1,6 @@
 #include "challenges.h"
 #include "ui_style.h"
+#include "ui_motion.h"
 #include "net_relay.h"
 #include "pref_path.h"
 #include "sfx.h"
@@ -322,10 +323,18 @@ static void text_right(float rx, float y, const char *t, uint8_t r, uint8_t g, u
     acr_hud_text(rx - 8.0f * (float)SDL_strlen(t), y, t, r, g, b);
 }
 
+/* Screen motion (ui_motion.h): g_mo is the milliseconds since the page opened. */
+static int g_mo;
+
 static void draw_one(int k, float x, float y, float w) {
     const acr_gen1_challenge *c = &C.ch[k];
     const int on = C.cur == k;
+    const uint64_t now = SDL_GetTicks();
+    const int mo = g_mo - 180 * k;   /* the weekly card opens just after the daily one */
     ui_panel(x - 16, y, w + 32, 182);
+    ui_motion_sweep(x - 14, y + 2, w + 28, 178, mo);
+    if (on && ui_motion_on()) ui_motion_corners(x - 20, y - 4, w + 40, 190, now, 0xff, 0xec, 0xc8);
+    if (mo < 0) return;
     float ly = y + 10;
     if (on) ui_select(x - 6, ly - 3, w + 12, 14);
     static const uint8_t hi[3] = { HILITE }, wh[3] = { WHITE };
@@ -337,6 +346,11 @@ static void draw_one(int k, float x, float y, float w) {
     if (left >= 86400) SDL_snprintf(t, sizeof t, "ENDS IN %dD %dH", (int)(left / 86400), (int)(left / 3600 % 24));
     else SDL_snprintf(t, sizeof t, "ENDS IN %dH %02dM", (int)(left / 3600), (int)(left / 60 % 60));
     text_right(x + w, ly, t, rc[0], rc[1], rc[2]);
+    if (ui_motion_on()) {   /* the clock is running: a tick beside it and a bar that drains each second */
+        const float tx = x + w - 8.0f * (float)SDL_strlen(t), u = 1.0f - (float)(now % 1000u) / 1000.0f;
+        acr_hud_rect(tx - 12, ly + 1, 6, 6, rc[0], rc[1], rc[2], (now / 500) % 2 ? 255 : 90, 1);
+        acr_hud_rect(tx, ly + 11, (x + w - tx) * u, 1, rc[0], rc[1], rc[2], 200, 1);
+    }
     ly += 20;
     if (!C.have[k]) { acr_hud_text(x, ly, "NO MISSION CAN BE A CHALLENGE ON THIS BUILD.", BAD); return; }
     SDL_snprintf(t, sizeof t, "%s  %s", c->mission, C.name[k]);
@@ -358,7 +372,7 @@ static void draw_one(int k, float x, float y, float w) {
     if (!(c->twists & (c->twists - 1))) ly += 14;   /* one twist: keep the rows below in place */
     const mine *me = mine_of(c->key, c->board, 0);
     char b[24];
-    money(c->bonus, b, sizeof b);
+    money(ui_motion_count(c->bonus, mo, 200, 700), b, sizeof b);   /* the bonus counts up */
     SDL_snprintf(t, sizeof t, "FIRST CLEAR BONUS %s C", b);
     acr_hud_text(x, ly + 4, t, WHITE);
     if (me && me->paid) text_right(x + w, ly + 4, "PAID", GOOD);
@@ -376,7 +390,10 @@ static void draw_one(int k, float x, float y, float w) {
     ly += 18;
     /* the board */
     const board *bd = &C.b[k];
-    if (bd->state == 1) acr_hud_text(x, ly, "LEADERBOARD: ASKING RAVEN NET...", WHITE);
+    if (bd->state == 1) {
+        acr_hud_text(x, ly, "LEADERBOARD: ASKING RAVEN NET...", WHITE);
+        if (ui_motion_on()) ui_motion_signal(x + 33 * 8.0f, ly - 2, now, WHITE);
+    }
     else if (bd->state != 2) acr_hud_text(x, ly, "LEADERBOARD: OFFLINE", WHITE);
     else if (!bd->n) {
         SDL_snprintf(t, sizeof t, "LEADERBOARD: NO CLEARS YET (%d PILOT%s TRIED)", bd->players, bd->players == 1 ? "" : "S");
@@ -388,8 +405,9 @@ static void draw_one(int k, float x, float y, float w) {
             char ct[16];
             clock_text(bd->best[i].ms, ct, sizeof ct);
             SDL_snprintf(t, sizeof t, "%d. %-20s %9s  AP %3d%%", i + 1, bd->best[i].pilot, ct, bd->best[i].ap);
-            if (i == 0) acr_hud_text(x + 8, ly + 13.0f * (float)(i + 1), t, HILITE);
-            else acr_hud_text(x + 8, ly + 13.0f * (float)(i + 1), t, WHITE);
+            const int rm = mo - 500 - 120 * i;   /* the board comes in place by place */
+            if (i == 0) ui_motion_text(x + 8, ly + 13.0f * (float)(i + 1), t, 8, HILITE, rm, 160);
+            else ui_motion_text(x + 8, ly + 13.0f * (float)(i + 1), t, 8, WHITE, rm, 160);
         }
     }
 }
@@ -397,6 +415,8 @@ static void draw_one(int k, float x, float y, float w) {
 void challenges_draw(float hud_w) {
     const float w = SDL_max(560.0f, SDL_min(hud_w - 80.0f, 640.0f));
     const float x = (hud_w - w) * 0.5f;
+    static ui_motion s_mo;
+    g_mo = ui_motion_ms(&s_mo, 0);
     draw_one(ACR_GEN1_CHAL_DAILY, x, 50, w);
     draw_one(ACR_GEN1_CHAL_WEEKLY, x, 240, w);
 }

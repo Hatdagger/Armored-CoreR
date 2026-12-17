@@ -503,7 +503,7 @@ static void code_poll(void) {
     } else {
         char path[1300];
         SDL_snprintf(path, sizeof path, "%s/%s", g_user_dir, name);
-        if (!g_user_dir[0] || !SDL_SaveFile(path, file, len)) SDL_strlcpy(g_get_msg, "COULDN'T SAVE IT IN THE MY MISSIONS FOLDER.", sizeof g_get_msg);
+        if (!g_user_dir[0] || !acr_save_file(path, file, len)) SDL_strlcpy(g_get_msg, "COULDN'T SAVE IT IN THE MY MISSIONS FOLDER.", sizeof g_get_msg);
         else {
             SDL_Log("missions: shared %s saved as %s", g_get_code, path);
             hub_got_mark();
@@ -800,6 +800,24 @@ int missions_launch_variant(const char *id, int variant) {
 }
 
 const char *missions_fly_id(void) { return M.fly.id; }
+/* Saved replays (replay_file.h): a mission's replay sets the mission up as
+ * flown (its file, map rules, fog) without a sortie; done puts back what was. */
+static acr_gen1_mission_info g_replay_was;
+static int g_replay_use;
+int missions_replay_use(const char *id, int variant) {
+    for (int i = 0; id && id[0] && i < M.list.count; ++i)
+        if (!SDL_strcasecmp(M.list.m[i].id, id)) {
+            if (!g_replay_use) g_replay_was = M.fly;
+            g_replay_use = 1;
+            acr_gen1_mission_variant(&M.list.m[i], variant > 0 ? variant : 1, &M.fly);
+            return 1;
+        }
+    return 0;
+}
+void missions_replay_done(void) {
+    if (g_replay_use) M.fly = g_replay_was;
+    g_replay_use = 0;
+}
 int missions_training(void) { return M.fly.custom && M.fly.training; }
 int missions_training_done(void) {
     for (int i = 0; i < M.list.count; ++i)
@@ -1954,6 +1972,23 @@ static void draw_rate(float hud_w) {
 /* One line of briefing text with the disc's markup: "@1" .. "@0"
  * highlighted, "%n" (picture n) not drawn but added to `pics` (a bit per
  * picture). */
+/* Results flair (docs/CHANGELOG.md, 2026-12-17 "Results and briefing flair"):
+ * ACR_NO_FLAIR=1 draws these screens still, as before. */
+static int g_no_flair = -1;
+#define GRADE_STAMP_MS 2400   /* when the letter lands */
+/* 0..1 eased out (fast, then settling); 1 at once without flair. */
+static float flair_ease(float f) {
+    if (g_no_flair) return 1.0f;
+    f = SDL_clamp(f, 0.0f, 1.0f);
+    return 1.0f - (1.0f - f) * (1.0f - f);
+}
+
+/* Briefing flair: a page's text types itself out (g_type_left letters still
+ * to draw this frame, -1 = all; g_type_x/y where the last one ended). */
+static int g_type_left = -1;
+static float g_type_x, g_type_y;
+#define BRIEF_TYPE_CPS 150   /* letters a second */
+
 static void markup_line(float x, float y, const char *s, size_t n, int *hi, unsigned *pics) {
     char seg[128];
     size_t k = 0;
@@ -1974,11 +2009,25 @@ static void markup_line(float x, float y, const char *s, size_t n, int *hi, unsi
             ++i;
             continue;
         }
+        if (g_type_left == 0) continue;   /* not typed yet (codes above still count) */
         if (k + 1 < sizeof seg) seg[k++] = s[i];
+        if (g_type_left > 0) { --g_type_left; g_type_x = x + TEXT_SIZE * (float)k; g_type_y = y; }
     }
 }
 
 static void draw_brief(float hud_w) {
+    if (g_no_flair < 0) { const char *e = SDL_getenv("ACR_NO_FLAIR"); g_no_flair = e && *e && *e != '0'; }
+    /* since this page of this mission came up (briefing flair, docs/CHANGELOG.md) */
+    static Uint64 s_t0;
+    static int s_page = -1;
+    static char s_id[sizeof M.shown.id];
+    const Uint64 now_ = SDL_GetTicks();
+    if (s_page != M.page || SDL_strcmp(s_id, M.shown.id) || now_ - s_t0 > 600000) {
+        if (!(s_page == M.page && !SDL_strcmp(s_id, M.shown.id))) s_t0 = now_;
+        s_page = M.page;
+        SDL_strlcpy(s_id, M.shown.id, sizeof s_id);
+    }
+    const int bt = g_no_flair ? 1000000 : (int)SDL_min(now_ - s_t0, (Uint64)1000000);
     const acr_gen1_mission_info *m = &M.shown;
     char title[64], nm[48];
     upper(m->name, nm, sizeof nm);
@@ -1993,15 +2042,15 @@ static void draw_brief(float hud_w) {
         float y = y0 + 24;
         if (m->sender[0]) {
             SDL_snprintf(line, sizeof line, "Sender:    %s", m->sender);
-            acr_hud_text_size(x, y, line, TEXT_SIZE, WHITE, 255);
+            acr_hud_text_size(x, y, line, TEXT_SIZE, WHITE, (uint8_t)SDL_clamp(bt * 255 / 200, 0, 255));
             y += TEXT_SIZE * 1.6f;
         }
         SDL_snprintf(line, sizeof line, "Requester: %s", m->requester[0] ? m->requester : "-");
-        acr_hud_text_size(x, y, line, TEXT_SIZE, WHITE, 255);
+        acr_hud_text_size(x, y, line, TEXT_SIZE, WHITE, (uint8_t)SDL_clamp((bt - 120) * 255 / 200, 0, 255));
         y += TEXT_SIZE * 3.2f;
-        num(pay_of(m), c, sizeof c);
+        num((long)((float)pay_of(m) * flair_ease((float)(bt - 240) / 600.0f)), c, sizeof c);   /* counts up */
         SDL_snprintf(line, sizeof line, "Reward:    %s C", c);
-        acr_hud_text_size(x, y, line, TEXT_SIZE, HILITE, 255);
+        acr_hud_text_size(x, y, line, TEXT_SIZE, HILITE, (uint8_t)SDL_clamp((bt - 240) * 255 / 200, 0, 255));
         y += TEXT_SIZE * 3.2f;
         if (m->own) {
             /* Variant 3 is never briefed: its briefing reads as variant 1's. */
@@ -2038,6 +2087,10 @@ static void draw_brief(float hud_w) {
         const char *t = m->page[M.page - 1];
         float y = y0 + 24;
         int hi = 0;
+        /* the page types itself out, a block cursor at the end of it */
+        g_type_left = g_no_flair ? -1 : bt * BRIEF_TYPE_CPS / 1000;
+        g_type_x = x;
+        g_type_y = y;
         while (*t) {
             const char *nl = SDL_strchr(t, '\n');
             const size_t n = nl ? (size_t)(nl - t) : SDL_strlen(t);
@@ -2045,6 +2098,9 @@ static void draw_brief(float hud_w) {
             y += TEXT_SIZE * 1.6f;
             t += n + (nl ? 1 : 0);
         }
+        if (g_type_left == 0 || (g_type_left > 0 && g_type_left < BRIEF_TYPE_CPS && (bt / 250) % 2 == 0))
+            acr_hud_rect(g_type_x + 1, g_type_y, TEXT_SIZE * 0.6f, TEXT_SIZE, HILITE, 255, 1);
+        g_type_left = -1;
     }
     /* The pictures the page names, beside the text (104 x 100 on the PS1). */
     {
@@ -2054,10 +2110,30 @@ static void draw_brief(float hud_w) {
             if (!(pics & (1u << k)) || !M.pic[k].id || py + pht > y0 + ph - 24) continue;
             const float px = x + w - pw;
             acr_hud_rect(px - 2, py - 2, pw + 4, pht + 4, 70, 90, 100, 255, 0);
-            acr_hud_sprite(M.pic[k].id, M.pic[k].w, M.pic[k].h, 0, 0, (float)M.pic[k].w, (float)M.pic[k].h,
-                           px, py, pw, pht, 255, 255, 255, 255, ACR_HUD_ALPHA);
+            /* the picture scans in from the top, then target corners and a slow scan line */
+            const float in = g_no_flair ? 1.0f : SDL_clamp((float)(bt - 150) / 450.0f, 0.0f, 1.0f);
+            if (in > 0) acr_hud_sprite(M.pic[k].id, M.pic[k].w, M.pic[k].h, 0, 0, (float)M.pic[k].w, (float)M.pic[k].h * in,
+                                       px, py, pw, pht * in, 255, 255, 255, 255, ACR_HUD_ALPHA);
+            if (!g_no_flair) {
+                if (in > 0 && in < 1) acr_hud_line_add(px, py + pht * in, px + pw, py + pht * in, 190, 255, 220, 2);
+                else if (in >= 1) {
+                    const int st = (bt - 600) % 4200;   /* a scan line now and then */
+                    if (st < 900) acr_hud_line_add(px, py + pht * (float)st / 900.0f, px + pw, py + pht * (float)st / 900.0f, 60, 110, 80, 1);
+                    const float g = 10.0f + 2.0f * SDL_sinf((float)bt * 0.004f), o = 4.0f;
+                    const uint8_t ca = 255;
+                    const float x0 = px + o, y0_ = py + o, x1 = px + pw - o, y1 = py + pht - o;
+                    acr_hud_line(x0, y0_, x0 + g, y0_, HILITE, ca); acr_hud_line(x0, y0_, x0, y0_ + g, HILITE, ca);
+                    acr_hud_line(x1 - g, y0_, x1, y0_, HILITE, ca); acr_hud_line(x1, y0_, x1, y0_ + g, HILITE, ca);
+                    acr_hud_line(x0, y1, x0 + g, y1, HILITE, ca); acr_hud_line(x0, y1 - g, x0, y1, HILITE, ca);
+                    acr_hud_line(x1 - g, y1, x1, y1, HILITE, ca); acr_hud_line(x1, y1 - g, x1, y1 + 1, HILITE, ca);
+                }
+            }
             py += pht + 10;
         }
+    }
+    if (!g_no_flair && bt < 320) {   /* a bright line runs down the pane as the page opens */
+        const float sy = y0 + 2 + (ph - 4) * (float)bt / 320.0f;
+        acr_hud_line_add(x - 14, sy, x + w + 14, sy, 70, 90, 80, 2);
     }
     char line[64];
     SDL_snprintf(line, sizeof line, "PAGE %d / %d", M.page + 1, brief_pages());
@@ -2114,8 +2190,13 @@ static void draw_report(float hud_w, int elapsed_ms) {
     const int32_t v[7] = { M.rep.reward, M.rep.addition, M.rep.ammo, M.rep.repair, M.rep.deduction, M.rep.balance,
                            M.rep.credits };
     const int frame = M.report_ms * 30 / 1000;
+    if (g_no_flair < 0) { const char *e = SDL_getenv("ACR_NO_FLAIR"); g_no_flair = e && *e && *e != '0'; }
     for (int i = 0; i < 7; ++i)
-        if (frame >= k_row[i].frame) report_number(ox, s, 0xCA, k_row[i].y, v[i]);
+        if (frame >= k_row[i].frame) {
+            /* each number counts up to its value as its row comes in (the disc shows it at once) */
+            const float f = flair_ease((float)(M.report_ms - k_row[i].frame * 1000 / 30) / 400.0f);
+            report_number(ox, s, 0xCA, k_row[i].y, f >= 1.0f ? v[i] : (int32_t)((float)v[i] * f));
+        }
     (void)hud_w;
 }
 
@@ -2159,16 +2240,23 @@ static void brief_grades(const acr_gen1_mission_info *m, float x, float y, float
 }
 
 static void draw_grade(float hud_w, int elapsed_ms) {
-    M.gr_ms += elapsed_ms;
+    if (g_no_flair < 0) { const char *e = SDL_getenv("ACR_NO_FLAIR"); g_no_flair = e && *e && *e != '0'; }
+    /* the show waits for the RETURNING card to clear (it used to run under it) */
+    if (g_no_flair || !ui_transition_input_blocked(SDL_GetTicks())) M.gr_ms += elapsed_ms;
     const acr_gen1_mission_info *m = &M.fly;
     char title[64], nm[48];
     upper(m->name, nm, sizeof nm);
     SDL_snprintf(title, sizeof title, "MISSION GRADE  -  %s", nm);
     header(hud_w, title);
-    const float x = 40, w = SDL_max(560.0f, SDL_min(hud_w - 80.0f, 760.0f)), y0 = 56;
+    /* the stamp's hit: the pane jolts for a moment (results flair, docs/CHANGELOG.md) */
+    const int hit = M.gr_ms - GRADE_STAMP_MS;
+    const int jolt = g_no_flair || hit < 0 || hit >= 160 ? 0 : (160 - hit) / 40 + 1;
+    const float jx = (float)((hit / 30) % 2 ? jolt : -jolt), jy = (float)((hit / 45) % 2 ? -jolt : jolt) * 0.5f;
+    const float x = 40 + jx, w = SDL_max(560.0f, SDL_min(hud_w - 80.0f, 760.0f)), y0 = 56 + jy;
     panel(x - 16, y0, w + 32, 380);
     const int success = M.rep.success;
     char line[96], v[48];
+    if (!g_no_flair && hit >= 0 && hit - elapsed_ms < 0) sfx_ui(SFX_UI_OK);   /* the stamp lands */
     /* left: the five parts, one after another */
     static const char *const k_part[5] = { "AP LEFT", "TIME", "ENEMIES DOWN", "AMMUNITION", "HIDDEN OBJECTIVES" };
     static const int k_max[5] = { 35, 25, 15, 10, 15 };
@@ -2184,8 +2272,18 @@ static void draw_grade(float hud_w, int elapsed_ms) {
         default: SDL_snprintf(v, sizeof v, "%d / %d", M.gr.met_count, M.gr_hids); break;
         }
         acr_hud_text(x + 160, y, v, WHITE);
-        SDL_snprintf(line, sizeof line, "%d / %d", M.gr.part[i], k_max[i]);
-        text_right(x + 400, y, line, HILITE);
+        /* its points count up and a bar fills under the row */
+        const float f = flair_ease((float)(M.gr_ms - 250 * i) / 450.0f);
+        const int pts = (int)((float)M.gr.part[i] * f + 0.5f);
+        SDL_snprintf(line, sizeof line, "%d / %d", pts, k_max[i]);
+        text_right(x + 394, y, line, HILITE);
+        if (!g_no_flair) {
+            const float bw = 394.0f, fill = bw * (float)pts / (float)k_max[i];
+            const int full = M.gr.part[i] >= k_max[i];
+            acr_hud_rect(x, y + 13, bw, 3, 40, 46, 52, 255, 1);
+            if (fill > 0) acr_hud_rect(x, y + 13, fill, 3, full ? 255 : 150, full ? 214 : 190, full ? 90 : 205, 255, 1);
+            if (f < 1.0f && fill > 2) acr_hud_rect(x + fill - 2, y + 11, 3, 7, 255, 255, 255, 255, 1);   /* the bar's bright tip */
+        }
     }
     /* the hidden objectives: met ones named, the rest kept hidden unless found before */
     const float hy = y0 + 152;
@@ -2207,10 +2305,11 @@ static void draw_grade(float hud_w, int elapsed_ms) {
     const float py = y0 + 250;
     if (M.gr_ms >= 1700) {
         if (success) {
-            num(M.gr.pay_grade, v, sizeof v);
+            const float pf = flair_ease((float)(M.gr_ms - 1700) / 500.0f);   /* the pay counts up */
+            num((long)((float)M.gr.pay_grade * pf + 0.5f), v, sizeof v);
             SDL_snprintf(line, sizeof line, "RANK BONUS          + %s C", v);
             acr_hud_text(x, py, line, WHITE);
-            num(M.gr.pay_hidden, v, sizeof v);
+            num((long)((float)M.gr.pay_hidden * pf + 0.5f), v, sizeof v);
             SDL_snprintf(line, sizeof line, "OBJECTIVE BONUS     + %s C", v);
             acr_hud_text(x, py + 18, line, WHITE);
             acr_hud_text(x, py + 42, "PAID AS THE REPORT'S SPECIAL ADDITION.", 190, 200, 205);
@@ -2226,10 +2325,38 @@ static void draw_grade(float hud_w, int elapsed_ms) {
         const int t = M.gr_ms - 2100;
         const float sz = t < 300 ? 150.0f - (float)t * 0.2f : 90.0f;   /* stamps down */
         const char *L = acr_gen1_grade_letter(g);
-        acr_hud_text_size(lx + 45 - sz * 0.5f, ly + 60 - sz * 0.5f, L, sz, c[0], c[1], c[2], 255);
-        SDL_snprintf(line, sizeof line, "SCORE %d", success ? M.gr.score : 0);
-        acr_hud_text(lx + 10, ly + 130, line, WHITE);
-        if (success && M.gr_new_best && M.gr_ms >= 2400) acr_hud_text(lx + 10, ly + 150, "NEW BEST!", 255, 214, 90);
+        const float cx = lx + 45, cy = ly + 60;
+        const int after = t - 300;   /* since the stamp landed */
+        if (!g_no_flair && after >= 0) {
+            /* the stamp's frame, two rings running out from the hit, and a flash */
+            acr_hud_rect(cx - 51, cy - 51, 102, 102, c[0], c[1], c[2], 255, 0);
+            acr_hud_rect(cx - 49, cy - 49, 98, 98, c[0], c[1], c[2], 150, 0);
+            for (int r = 0; r < 2; ++r) {
+                const int rt = after - r * 120;
+                if (rt < 0 || rt >= 520) continue;
+                const float d = 51.0f + (float)rt * 0.16f;
+                acr_hud_rect(cx - d, cy - d, d * 2, d * 2, c[0], c[1], c[2], (uint8_t)(220 - rt * 220 / 520), 0);
+            }
+            if (after < 220) acr_hud_rect(cx - 51, cy - 51, 102, 102, 255, 255, 255, (uint8_t)(200 - after * 200 / 220), 1);
+            /* S and A: glints around the letter for as long as the screen is up */
+            if (success && g >= 4) {
+                static const float k_gl[6][2] = { { -70, -50 }, { 66, -62 }, { 74, 20 }, { -76, 34 }, { -30, -74 }, { 40, 72 } };
+                for (int q = 0; q < (g >= 5 ? 6 : 3); ++q) {
+                    const int ph = (after + q * 370) % 1500;
+                    if (ph >= 600) continue;
+                    const float a = ph < 300 ? (float)ph / 300.0f : (float)(600 - ph) / 300.0f, r = 2.0f + 6.0f * a;
+                    const uint8_t al = (uint8_t)(255.0f * a);
+                    acr_hud_line(cx + k_gl[q][0] - r, cy + k_gl[q][1], cx + k_gl[q][0] + r + 1, cy + k_gl[q][1], 255, 244, 190, al);
+                    acr_hud_line(cx + k_gl[q][0], cy + k_gl[q][1] - r, cx + k_gl[q][0], cy + k_gl[q][1] + r + 1, 255, 244, 190, al);
+                }
+            }
+        }
+        acr_hud_text_size(cx - sz * 0.5f, cy - sz * 0.5f, L, sz, c[0], c[1], c[2], 255);
+        const float sf = flair_ease((float)t / 500.0f);   /* the score counts up */
+        SDL_snprintf(line, sizeof line, "SCORE %d", success ? (int)((float)M.gr.score * sf + 0.5f) : 0);
+        acr_hud_text(lx + 10, ly + 136, line, WHITE);
+        if (success && M.gr_new_best && M.gr_ms >= 2400 && (g_no_flair || (M.gr_ms / 300) % 4 != 3))   /* blinks */
+            acr_hud_text(lx + 10, ly + 154, "NEW BEST!", 255, 214, 90);
     }
 }
 

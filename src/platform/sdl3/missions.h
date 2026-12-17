@@ -75,6 +75,10 @@ int missions_launch(const char *id);
  * mission `id` with their variant (1..3), whatever this save has unlocked;
  * 1 when it can fly. missions_fly_id: the prepared sortie's mission. */
 int missions_launch_variant(const char *id, int variant);
+/* Saved replays: the mission `id` (variant) set up as flown, without a
+ * sortie (0 if this PC hasn't that mission); done puts back what was. */
+int missions_replay_use(const char *id, int variant);
+void missions_replay_done(void);
 const char *missions_fly_id(void);
 /* Hub MISSION > CHALLENGES (docs/CHALLENGES.md): the daily and weekly
  * challenges screen; A there prepares the sortie (MC_SORTIE). */
