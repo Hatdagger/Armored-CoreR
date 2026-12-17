@@ -9,6 +9,7 @@
 #include <stdlib.h>
 
 #include "../../render/acr_render.h"
+#include "weather.h"
 
 enum { SHAPE_DOT, SHAPE_STREAK, SHAPE_FLAKE };   /* soft dot, a dash along its flight, a small flat tumbling chip */
 
@@ -37,6 +38,8 @@ static const kind k_kind[ATMOS_KINDS] = {
     [ATMOS_GLINTS]  = { 90,  3200, 4, 7,   { 10, -4, 6 },    0.9f,  8,  0.1f,  { 190, 220, 255 }, 190, 1, SHAPE_DOT, 0.95f, 0 },
     [ATMOS_SPRAY]   = { 110, 2600, 4, 7,   { 260, 20, 90 },  0.5f,  25, 0.5f,  { 235, 242, 248 }, 110, 0, SHAPE_DOT, 0.3f, 0 },
     [ATMOS_ASH]     = { 130, 2400, 5, 9,   { 45, -45, 15 },  0.5f,  45, 0.3f,  { 70, 64, 60 },    200, 0, SHAPE_FLAKE, 0, 0 },
+    /* rain (weather.h has its splashes): thin dashes falling fast on a slight wind */
+    [ATMOS_RAIN]    = { 460, 2400, 4, 6,   { 130, -1700, 50 }, 0.2f, 0, 0,     { 196, 210, 232 }, 125, 0, SHAPE_STREAK, 0, 0.035f },
 };
 
 int atmos_kind(int id) {
@@ -45,6 +48,7 @@ int atmos_kind(int id) {
         const int k = atoi(force);
         return k > 0 && k < ATMOS_KINDS ? k : ATMOS_NONE;
     }
+    if (weather_rain(id)) return ATMOS_RAIN;                   /* Night City, Flooded City: rain in place of ash / spray */
     switch (id) {
     case 32: case 85: return ATMOS_SNOW;                       /* Snow Bunkers, Snow Town */
     case 15: case 81: return ATMOS_SAND;                       /* the mission desert, Sundown Desert */
@@ -91,7 +95,7 @@ static float wrap(float v, float box) {
     return v < 0 ? v + box : v;
 }
 
-#define ATMOS_MAX 320
+#define ATMOS_MAX 480
 static acr_vtx g_v[ATMOS_MAX * 6];
 
 static void put(acr_vtx *v, const float c[4][3], int flat, uint8_t r, uint8_t g, uint8_t b, uint8_t a) {

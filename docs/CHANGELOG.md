@@ -33,6 +33,174 @@ new files are only read by Gen 2 builds).
 
 **Way back.** Revert the PR (`acr_missions_ac2.{h,c}`, `acr_gen2_missions.{h,c}`, `gen2_missions.{h,c}`, the
 AC2 MISSIONS row in garage.c and its lines in main.c). Imports keep the extra folders, which nothing else reads.
+## 2026-12-17: Audit fixes: damaged files and packets, crash-safe saves, relay player id, build queue
+
+**Why.** Owner, 2026-12-17: "run an audit on our game with the goal to make things better". The game was built with
+the address and undefined-behaviour sanitizers, every reader of outside data was fed damaged input, the tests and the
+importer were run under the sanitizers, our missions were flown headless, and the updater, relay and saves were read
+through. Each item below is separate; the report (project thread "Audit the game to make it better") ranks what is
+left.
+
+**Now.**
+- **Mission files** (`acr_gen1_custom.c`; shared missions come from other players):
+  - a `-` with no number after it in a list (`lock = [-]`, a trigger, an `ac_unit` line) no longer hangs the game;
+  - `targets`, `break_sections` and `keep_sections` given more than once no longer write past their lists;
+  - the text of the spec a mission becomes is built with `app()`, which stops at the buffer's end (each piece used to
+    be added with "size minus length", which goes wrong after the first piece that doesn't fit);
+  - a time trigger's seconds are kept to 0 s to 10 h.
+- **Mission specs** (`acr_gen1_mspec.c`): a key the file lacks no longer reads the token before the list (every
+  normal test run did this without noticing), and a file whose objects or lists are cut short is refused
+  (`well_formed`).
+- **Netplay packets** (`acr_rollback.c`, `acr_lockstep.c`, `acr_hostrun.c`): step differences taken from a packet go
+  through `adv_clamp` (acr_rollback.h) before they are scaled. Only the pacing averages use them; fights play the same.
+- **Briefing codes** (`acr_brief.c`): a negative time is refused. **AI pilot stats** (`acr_gen1_trainer.c`): presses a
+  minute can't overflow on a damaged record.
+- **Saves** (`pref_path.c` `acr_save_file`): the save, the Arena and Rogue Arena progress, settings, controls, the
+  tips record and a downloaded mission are written to `<file>.new` and then swapped in, so a crash, a kill by Android
+  or a dead battery mid-write can't leave a cut-off or empty file. The save's text buffer went from 64 KB to 128 KB,
+  and the game logs it if the Arena record ever doesn't fit (it used to be left out silently).
+- **Relay** (`relay/worker.js`): `GET /v1/builds/<code>` no longer sends the uploader's `player` line. That id is what
+  lets a game replace the player's shared build and Community Arena entry and vote as them, and share codes are
+  handed to strangers. Lobby names and joiners' pilot names go through the word filter. `relay/test.mjs` checks both.
+- **Tests.** `tests/test_damaged_input.c` (ctest `damaged_input`, Linux): the damaged-input run, the same every time.
+  New CI job `checked`: the tests with the sanitizers, no game window (quick). It isn't needed by the release job.
+- **Build queue** (`.github/workflows/build.yml` `concurrency`): a newer push to a branch or pull request stops that
+  branch's older build. On main and tags a running build always finishes; of the builds waiting behind it only the
+  newest is kept. (167 builds were waiting and a result took 45 minutes or more.)
+
+**Way back.** Revert the merge commit (`git revert -m 1 <merge>`). For one part alone, undo that bullet's files.
+Saves written by this build load in older builds (same file, same format); a leftover `<file>.new` can be deleted.
+For the build queue alone, delete the `concurrency:` block. For the relay alone, revert `relay/worker.js` and
+`relay/test.mjs` (the Relay deploy workflow puts it live again).
+
+## 2026-12-17: Mission replays: fights with enemy units save and replay exactly
+
+**Why.** Coordinator's autonomous-work brief for the owner (2026-12-17, "run 5 threads"): build on saved replays
+(PR 479) so our own missions can be saved and replayed exactly, still with no disc data in the file.
+
+**Now.** See docs/REPLAYS.md, "Mission replays".
+- `replay_save()` (main.c) no longer refuses a fight with mission units. Such a file is version 2
+  (`RF_VERSION` 2; a fight without units is still written as version 1): the head adds `units_map`, `units`,
+  `units_check`, `mission`, `variant` (`replay_file.{h,c}`).
+- WATCH on a version 2 file sets the mission up from this PC's import and mission files: `missions_replay_use` /
+  `missions_replay_done` (missions.c), `demo_units_join` into a scratch battle `g_rl_units`, `g_replay_units` (draws
+  the units, fog and dust while watching), `replay_link` gives the units, enemy-AC records and spec this PC's pointers.
+- `fr_sanitize` (fight_replay.c) keeps a mission pointer as 1 / 0 ("was set") instead of zeroing it, and a file's
+  change between steps is applied to the battle without pointers. The units as set up go into the template
+  (`rf_template_units`, captured at `SETUP_FIGHTERS` as `g_replay_unit0`), so their figures aren't in the file.
+- Still refused: a mission with units borrowed from another map (P4 Alternate layout), Gen 2, online.
+- `tests/test_fight_replay.c` covers the mission pointers.
+
+**Way back.** Revert the merge commit (`git revert -m 1 <merge>`). Version 2 files then show as OLD in
+DATA > REPLAYS and aren't played; version 1 files are unaffected. Saves don't change.
+
+## 2026-12-17: Title screen showed PILOT CAREER (two screens with one number)
+
+**Why.** Found in the headless smoke run of main after the evening's merges. The title screen (PR 442) and PILOT
+CAREER (PR 452) were written apart and both took screen number 35 in `src/platform/sdl3/main.c`. Each PR built and
+passed on its own; together, once the intro movie ended (or with TITLE ONLY), the game drew the PILOT CAREER page
+in place of the title, and opening PILOT CAREER from the hub ran the title screen's code too.
+
+**Now.** `MODE_TITLE` is 37 (PILOT CAREER keeps 35, REPLAYS 36). A compile-time check beside `MODE_REPLAYS` stops
+the build if these numbers collide again. Nothing is saved under these numbers, so saves and settings are untouched.
+
+**Way back.** Revert the merge commit (`git revert -m 1 <merge>`). That brings the fault back; there is no reason to
+unless the check itself breaks a build, in which case delete only the `_Static_assert` lines.
+## 2026-12-17: Rain and steam vents (part of VISUALS)
+
+**Why.** Owner, 2026-12-17: "give users more eye candy all around". Third part of the map ambience slice.
+
+**Old behaviour.** Night City had drifting ash and Flooded City sea spray; Green Silo's floor was bare.
+
+**Now.** See docs/GRAPHICS.md "RAIN and STEAM VENTS". With VISUALS on UPGRADED: rain with splash rings on the
+floor on Night City and Flooded City (in place of the ash / spray), and six steam vents on Green Silo's outer
+ring. Looks only.
+
+**Files.** `src/platform/sdl3/weather.{h,c}`, `weather_vents.inc` (the vent spots), `atmos.{h,c}` (`ATMOS_RAIN`
+and the two stages' switch), one `weather_draw` line in `main.c`, `CMakeLists.txt`.
+
+**Way back.** Revert the merge commit (`git revert -m 1 <merge>`), or set VISUALS to ORIGINAL. Rain only: remove
+the `weather_rain` line in `atmos_kind` (`atmos.c`) and the two stage ids in `weather_rain` (`weather.c`); ash and
+spray come back. Vents only: empty `weather_vents.inc`. `ACR_RAIN=0` and `ACR_VENTS=0` turn them off for a run.
+No file changes.
+
+## 2026-12-17: Unit tactics for our mission AI (cover, flanking, falling back, focus fire, calls for help)
+
+**Why.** Owner's autonomous improvement night (2026-12-17): make our own mission AI smarter (enemy MTs, turrets and
+`ac_unit` squads should use cover, flank, retreat when hurt, focus fire and call for help) with the difficulty kept
+fair.
+
+**Now.** New part "Unit tactics" in `src/gen1/acr_gen1_battle.c`, only in our mission files with `ai = "ours"`
+(the default): units under 30% AP fall back once for about 6 s (never past 8,000 from their target, so none leave
+the area box); a unit that is hit calls its side's units within 7,000 onto its attacker for about 8 s; hurt enemies
+count up to 40% nearer when units pick a target; one walker, glider or vehicle in three keeps circling (flanks);
+walkers, heavies, gliders and AC units (BALANCED / SNIPER / COVER / RESERVE) step behind the map's walls while
+reloading and step back out when ready, and step toward a line of sight when they have none. No damage, AP, reach or
+fire-rate numbers changed. New fields on `acr_gen1_unit` (`o_role` .. `o_ap_seen`) and `acr_gen1_battle.tactics`
+(counters), `mspec.ours_classic`, `custom.classic_ai`. Testing aids `ACR_AI_CLASSIC=1`, `ACR_UNITS_HURT_EVERY` /
+`ACR_UNITS_HURT_PCT`; the mission watch's "player AP" line counts the tactics. docs/missions/CUSTOM.md.
+
+**Measured** (headless, all 63 mission files C1-C66, 65-80 s each, the player standing still, every enemy losing 8%
+AP every 3 s; old AI = `ACR_AI_CLASSIC=1`): 367 fall-backs, 2,405 calls for help (1,544 team-mates changed target),
+208 ducks into cover and 244 steps back out, against 0 before. The AP the player lost in the first 1,000 ticks,
+summed over the 63 missions: 112,783 old, 107,354 new (-5%; single missions from -34% to +43%, part of it the dice),
+so it is no harder on a player who stands still: units that hide and fall back shoot a little less. Cover only
+shows on maps with walls near the fight (C5, C7, C30, C35, C38, C40, C47, C50, C58, C60); on open maps units fall
+back and call for help only. Win check (every enemy destroyed in turn): 59 of 63 reach DONE; C20, C36, C45 and C46
+need the player to move, as before. Boss ACs (C52-C54) keep their own patterns and only call for help. Not played
+by a person yet.
+
+**Way back.** One mission: `ai = "classic"` in its file. All of them: make `tactics_on()` in `acr_gen1_battle.c`
+return 0 (everything else then sits unused), or revert the PR. Saves and mission files are untouched; old builds
+reject `ai = "classic"`, so only use it after this change.
+
+## 2026-12-17: Victory camera (PR 503) removed: the end camera (PR 501) is the only one
+## 2026-12-17: Big-match arena 183 Frost Crown, cover on Crossfire Quay's apron
+
+**Why.** Follow-up to the big-match arenas the same day: the Quay's starts were a long walk from any cover, and
+a third arena of another style (hills as high ground) from another disc set.
+
+**Now.** `data/maps/acr/k183-frost-crown.toml` (PP 63's hill five times on open snow, ring starts 25,500); the
+Quay's recipe is v2 (eight pairs of small sheds on the apron; players' copies rebuild on the next start).
+`stage_list_versus` 24 -> 25, `NET_MENU_STAGES` 25, `stage_list_own_arena` 181-183. Doc: docs/maps/BIG-ARENAS.md.
+
+**Way back.** Quay: delete the `# cover on the apron` lines and raise `version` to 3. Frost Crown: take 183 out of
+`stage_list_versus` (count back to 24) and delete its recipe. Or revert the merge commit (`git revert -m 1 <merge>`).
+## 2026-12-17: Victory camera (a won fight swings round to the front of your AC)
+
+**Why.** Two threads built a round-end camera at the same time. PR 501's end camera (`end_cam.h`: the last kill in
+slow motion, then the winner from the front, the loser's view lifting away) merged first; PR 503's swing ran on top
+of it and turned its shots further. The coordinator asked to keep 501's.
+
+**Now.** PR 503's camera block is gone from `src/platform/sdl3/main.c`. Kept from PR 503: the Arena result window's
+flair waits for the RETURNING card (`arena.c`).
+
+**Way back.** Nothing to bring back; revert this merge only to compare (`git revert -m 1 <merge>`).
+## 2026-12-17: Screen motion (messages being received, news ticker, career, challenges, arena lists)
+
+**Why.** Owner, 2026-12-17: "give users more eye candy all around ... make looking at things feel interesting".
+The information screens' share (the mail lists already had theirs, "Mail motion" below).
+
+**Now.** A shared helper, `src/platform/sdl3/ui_motion.{h,c}` (clock per screen, typed text, sweep, picture scan,
+signal bars, corner marks, count-up), used by:
+- **MAIL** (`mail.c`): an opened thread or mail is "received": the heading is spelled out with a RECEIVING / LINK mark
+  and signal bars at the top right, the page arrives line after line (900 letters a second, a full page in about a
+  second), build and sponsor pictures scan in, NEW blinks. Rows with unread mail show small signal bars.
+- **RAVEN NEWS ticker** (`raven_news.c`): every 5 to 9 seconds the feed glitches for 150 ms (a small jump, a ghost,
+  two streaks of static); an item's tag is lit as it enters; the label's edge flashes as an item reaches it; a glint
+  runs along the band's lower edge.
+- **PILOT CAREER** (`career.c`): the title is spelled out and underlined, the record's numbers count up row by row,
+  the sortie log and titles print line by line, title progress bars fill.
+- **CHALLENGES** (`challenges.c`): the two cards open one after the other, the bonus counts up, a ticking mark and a
+  draining bar by the clock, corner marks on the chosen card, the leaderboard comes in place by place.
+- **Arena ranking lists** (`arena.c` `draw_ladder`): rows slide in one after another, corner marks on your own row, a
+  mark runs under the chosen open challenge. When your rank has changed since the list was last up (same session),
+  your row travels from the old place, the number runs to the new rank and an arrow shows how far (2.6 s).
+- Drawn only: nothing saved, no key, layout or timing change. Every effect ends in about a second and leaves the
+  screen as before.
+
+**Way back.** GRAPHICS > VISUALS = ORIGINAL or `ACR_NO_FLAIR=1` draws none of it. Or revert the merge commit
+(`git revert -m 1 <merge>`).
 ## 2026-12-17: Big-match arenas (maps 181 Atoll Twelve, 182 Crossfire Quay)
 
 **Why.** Owner, 2026-12-17: "new and interesting arenas with increased player counts in mind".
@@ -135,6 +303,26 @@ second; input is never held.
 **Way back.** Revert the merge commit (`git revert -m 1 <merge>`), or set VISUALS to ORIGINAL. To drop one half
 only: remove the `atmos_draw` or the `skylife_draw` call in `src/platform/sdl3/main.c`; `ACR_ATMOS=0` and
 `ACR_SKYLIFE=0` turn each off for a run. No save or settings file changes.
+## 2026-12-17: End camera (the last kill in slow motion, then a victory or defeat shot)
+
+**Why.** Owner, 2026-12-17: "give users more eye candy all around". The camera's share of the end-of-fight moment.
+
+**Now.** `src/platform/sdl3/end_cam.{h,c}` (the shots) and three hooks in `main.c` (`g_endcam_t0`, `g_endcam_ko`):
+- Arena / versus / Rogue Arena / AC TEST, once the round is decided. The winner's view: if an AC went down, the camera
+  cuts to it from the winner's side and swings round it for 1.9 s (`ECAM_KILL_MS`) while the fight runs at 3/10 speed
+  for the first 1.5 s (`ECAM_SLOW_MS`); then the winner from the front and low, turning slowly and pushing in. The
+  loser's view (and a draw): the camera lifts up and away from its own AC. Split screen: each view its own.
+- Missions: the same victory / defeat shot as the fade to black starts (no kill shot: the ending is short).
+- The band behind WIN / LOSE clears (150 to 45 alpha, `battle_hud_end_banner_shade`) so the ACs show through.
+- Only the picture, so online fights get the shots too; the slow motion is left out online, in big matches, the
+  rankings' runs and the title's films (fewer steps of the same fight, nothing else). Replays and photo mode keep
+  their own cameras. The camera is kept out of walls and floors as the title's films are.
+- Testing aid: `ACR_AP_PCT2=1` starts the opponent at 1% AP (with `--test --ai-vs-ai`: a quick knock-out).
+- Not seen yet: online, split screen, the 13 stages one by one (checked headless at 640x480 on the first arena:
+  kill + victory, defeat, a mission's ending).
+
+**Way back.** GRAPHICS > VISUALS = ORIGINAL or `ACR_NO_ENDCAM=1`: the fight camera and full-speed ending as before.
+Or revert the merge commit (`git revert -m 1 <merge>`).
 ## 2026-12-17: End banner (MISSION ACCOMPLISHED / FAILED, and a band behind WIN / LOSE)
 
 **Why.** Owner, 2026-12-17: "give users more eye candy all around". The end-of-fight moment's share.
@@ -212,6 +400,20 @@ NETWORK screen's message no longer vanishes at once after a fight (the time away
 
 **Way back.** As in docs/NETPLAY.md's "Way back" under Quick match: drop `quick_match.c`, the rows / `NM_QUICK`,
 `arena_quick_ghost` and the `quick` lines in `main.c`. Or revert the merge commit.
+## 2026-12-17: Spectating in big online matches (knocked-out players watch the rest)
+
+**Why.** Owner's autonomous night, 2026-12-17: knocked-out players in big online matches should be able to watch the
+fight with the replay cameras, cycling between pilots, with the match kept in step.
+
+**Now.** See docs/SPECTATING.md. In a big match, 2.5 s after your AC goes down (round still on), the view becomes
+`SPECTATING <PILOT> AP <n> <CAMERA>`: d-pad left / right (Z / C) the pilot (only ACs still up, a teammate first),
+X the camera (CHASE / ORBIT / TV / FREE), Back (H) hides the words. It closes when the round ends. Camera only:
+`fight_cam.{h,c}` (`fcam_spectate_*`, `C.spec`) and one block in `main.c`; nothing in the battle, `acr_hostrun` or
+`net_party` changed. Not done: watch-only lobby seats (needs a new `net_party` version), the 2-player hub link.
+
+**Way back.** `ACR_NO_SPECTATE=1` gives the old view from your wreck. Or revert the merge commit
+(`git revert -m 1 <merge>`).
+
 ## 2026-12-17: Saved replays: keep a fight as a file, DATA > REPLAYS, share replay files
 
 **Why.** Coordinator's autonomous-work brief for the owner (2026-12-17, "run 5 threads"): build on the fight
@@ -268,10 +470,13 @@ SEASON page. Best rank / wins (ACR ARENA, DEEP LEAGUE) and distinct builds beate
 and a drawn season emblem (GARAGE > EMBLEM > WON) from CLASS B / SILVER up; TOP RAVEN for your AC at #1-3 of the
 community rankings. A RAVEN NET mail with NEW MAIL lists it all. Then ACR ARENA and DEEP LEAGUE start again with you at
 the bottom (DEFEATED marks, won emblems, all-time best and record kept); the first win of a season over an AC paid
-before pays a 25 % season purse. Story ladders (MoA, PP, Ex, AC2) are untouched. docs/SEASONS.md.
+before pays a 25 % season purse. Story ladders (MoA, PP, Ex, AC2) are untouched. Season titles can be worn from
+MISSION > PILOT CAREER > TITLES, and RAVEN NEWS shows the season's days left (second PR, same day). docs/SEASONS.md.
+Also fixed there: PILOT CAREER and the title screen shared screen number 35 in main.c, so the career page dropped
+presses and started the attract demo when left alone; the title screen is 37 now.
 
 **Way back.** `ACR_NO_SEASONS=1` stops the closes and ladder restarts. To take it out, revert the PR
-(`acr_gen1_season.{h,c}`, the `season` member of `acr_gen1_arena`, the hooks in arena.c, emblem.c, garage.c and main.c).
+(`acr_gen1_season.{h,c}`, the `season` member of `acr_gen1_arena`, the hooks in arena.c, emblem.c, garage.c, main.c, career.c and raven_news.c; keep `MODE_TITLE 37`).
 Saves stay readable both ways: older builds ignore the `season_*` lines in arena.toml; a worn `z:` emblem shows none.
 
 ## 2026-12-17: AI wingmen in split screen co-op, and the host's favourites in big matches
@@ -591,6 +796,15 @@ test import without `hud/` (the fallback font); a real disc import's HUD fits.
 
 **Way back.** Revert the one string in `src/platform/sdl3/rogue_prep.inc`.
 
+## 2026-12-17: [Gen2] Gen 2 tester's guide
+
+**Why.** Owner approved the queued Gen 2 tasks, 2026-12-17 (task 20: a tester's guide). The Gen 2 modes are spread
+over many PRs and menus.
+
+**Now.** docs/GEN2-TESTING.md: where the Android and Windows Gen 2 builds are, RE-IMPORT DISC, the Gen 2 buttons
+(over boost, extension), and each Gen 2 mode with what to press and expect. Docs only; no code change.
+
+**Way back.** Delete the file.
 
 ## 2026-12-16: Intro movie, title screen and attract demo
 

@@ -215,3 +215,16 @@ int acr_save_location_write(const char *dir) {
     const int ok = SDL_WriteIO(io, dir, n) == n && SDL_WriteIO(io, "\n", 1) == 1;
     return SDL_CloseIO(io) && ok;
 }
+
+bool acr_save_file(const char *path, const void *data, size_t size) {
+    const size_t n = SDL_strlen(path) + 5;
+    char *tmp = (char *)SDL_malloc(n);
+    if (tmp) {
+        SDL_snprintf(tmp, n, "%s.new", path);
+        const bool ok = SDL_SaveFile(tmp, data, size) && SDL_RenamePath(tmp, path);
+        if (!ok) SDL_RemovePath(tmp);
+        SDL_free(tmp);
+        if (ok) return true;
+    }
+    return SDL_SaveFile(path, data, size);   /* (a folder that won't take the second file, or a rename it refuses) */
+}

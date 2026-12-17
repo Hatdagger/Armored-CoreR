@@ -1182,9 +1182,12 @@ async function handle(request, env) {
           .bind(ip, ip, MAX_LOBBIES_PER_IP - 1),
       ]);
       const id = randomHex(4), key = randomHex(24);
+      // Names every player sees in the lobby list: the word filter applies as for builds (2026-12-17 audit).
+      const lobbyWords = parseWords((await getSettings(db)).words);
+      const shown = (name, plain) => { const n = cleanName(name); return n && !wordHit(n, lobbyWords) ? n : plain; };
       await db.prepare(
         'INSERT INTO lobbies (id, key_hash, ip, addr, lan, name, pilot, mode, stage, build, data, created, seen) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)'
-      ).bind(id, await sha256(key), ip, addr, lan, cleanName(f.name) || 'AC', cleanName(f.pilot) || 'RAVEN',
+      ).bind(id, await sha256(key), ip, addr, lan, shown(f.name, 'AC'), shown(f.pilot, 'RAVEN'),
         mode, stage, build, cleanHex8(f.data), now, now).run();
       return text(`id=${id}\nkey=${key}\n`);
     }
@@ -1219,7 +1222,9 @@ async function handle(request, env) {
       if (!lobby) return fail(404, 'no such lobby');
       const n = await db.prepare('SELECT COUNT(*) AS n FROM joins WHERE lobby = ? AND at > ?').bind(id, now - JOIN_ALIVE_MS).first();
       if (n && n.n >= 8) return fail(429, 'busy');
-      await db.prepare('INSERT INTO joins (lobby, addr, pilot, at) VALUES (?,?,?,?)').bind(id, addr, cleanName(f.pilot) || 'RAVEN', now).run();
+      const joiner = cleanName(f.pilot);   // (shown to the host: the word filter applies)
+      await db.prepare('INSERT INTO joins (lobby, addr, pilot, at) VALUES (?,?,?,?)')
+        .bind(id, addr, joiner && !wordHit(joiner, parseWords((await getSettings(db)).words)) ? joiner : 'RAVEN', now).run();
       return text('addr=' + (lobby.ip === ip && lobby.lan ? lobby.lan : lobby.addr) + '\n');
     }
     return fail(404, 'not found');
@@ -1415,7 +1420,10 @@ async function handle(request, env) {
       if (row.kind === 'arena' || row.kind === 'mission') return fail(404, 'no such build');   // AI pilot entries have no share code; missions use /v1/missions
       if (row.hidden || filterHit(row.body, parseWords((await getSettings(db)).words))) return fail(404, 'removed');
       await db.prepare('UPDATE builds SET fetched = ? WHERE code = ?').bind(now, code).run();
-      return text(row.body);
+      // Without the uploader's player id (2026-12-17 audit): the id is what lets a game replace that
+      // player's build, Community Arena entry and votes, and a share code is handed to strangers.
+      // The game never reads it from a download (acr_gen1_build_share_read).
+      return text(stripPlayer(row.body));
     }
     if (p.length === 4 && p[3] === 'report' && request.method === 'POST') {
       const code = normaliseCode(p[2]);
