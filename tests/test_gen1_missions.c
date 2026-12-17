@@ -131,7 +131,6 @@ static void test_record(void) {
     strcpy(h.pilot_name, "RAVEN");
     static char text[16384];
     size_t n = acr_gen1_save_write(&h, text, sizeof text);
-    rec.allegiance = ACR_FACTION_INDEPENDENT;
     n += acr_gen1_mission_record_write(&rec, text + n, sizeof text - n);
     EXPECT(n < sizeof text);
     EXPECT(acr_gen1_save_read(&h2, text) && h2.credits == 4321);
@@ -139,18 +138,15 @@ static void test_record(void) {
     EXPECT(back.sorties == 999 && back.successes == 3 && back.failures == 1);
     EXPECT(acr_gen1_mission_flags(&back, "P4") == (ACR_GEN1_MISSION_DONE_BIT | ACR_GEN1_MISSION_FAILED_BIT));
     EXPECT(acr_gen1_mission_flags(&back, "MOA-03") == ACR_GEN1_MISSION_DONE_BIT);
-    EXPECT(back.allegiance == ACR_FACTION_INDEPENDENT);   /* the side kept (docs/FACTIONS.md) */
-    /* a save from before the Nest went neutral (2026-12-13): pick again */
-    acr_gen1_mission_record_read(&back, "[missions]\nallegiance   = \"nest\"\n");
-    EXPECT(back.allegiance == ACR_FACTION_NONE);
-    EXPECT(acr_faction_pickable(ACR_FACTION_CHROME) && acr_faction_pickable(ACR_FACTION_INDEPENDENT) && !acr_faction_pickable(ACR_FACTION_NEST));
+    /* a save from the factions days (2026-12-12..16): the allegiance line is
+     * skipped and not written back */
+    acr_gen1_mission_record_read(&back, "[missions]\nsorties      = 2\nallegiance   = \"chrome\"\n");
+    EXPECT(back.sorties == 2);
+    acr_gen1_mission_record_write(&back, text, sizeof text);
+    EXPECT(!strstr(text, "allegiance"));
     /* An older save with no [missions] section: an empty record. */
     acr_gen1_mission_record_read(&back, "format = 2\n[ac]\nhead = 1\n");
-    EXPECT(back.sorties == 0 && back.n == 0 && back.allegiance == ACR_FACTION_NONE);
-    /* No side picked: no line, so older games read it as before. */
-    rec.allegiance = 0;
-    acr_gen1_mission_record_write(&rec, text, sizeof text);
-    EXPECT(!strstr(text, "allegiance"));
+    EXPECT(back.sorties == 0 && back.n == 0);
 }
 
 /* P4's variants: the 40/40/20 roll, what each is briefed and flown as. */
@@ -287,6 +283,28 @@ static void test_share(void) {
     EXPECT(!acr_gen1_custom_share_file("ACRMISSION 1\nname = \"x\"\n", 25, &len));
     EXPECT(acr_gen1_custom_user_check(ok, strlen(ok), err, sizeof err));
     EXPECT(!acr_gen1_custom_user_check("name = \"Broken\"\nmap = 4\n", 24, err, sizeof err) && err[0]);
+    /* PUBLISH (mission hub, 2026-12-17): the same, with listed = 1 in the header */
+    n = acr_gen1_custom_share_write_listed("0123456789abcdef", "Raid.toml", ok, strlen(ok), 1, buf, sizeof buf);
+    EXPECT(n && strstr(buf, "\nlisted = 1\n%%\nname = \"My Raid\"") && !strstr(again, "listed"));
+    f = acr_gen1_custom_share_file(buf, n, &len);
+    EXPECT(f && !strncmp(f, "name =", 6));
+}
+
+/* The mission hub's list (GET /v1/missions, 2026-12-17). */
+static void test_hub_parse(void) {
+    static acr_gen1_hub_page pg;
+    const char *body = "#total 23\n#page 1\n"
+                       "K7QX-M2PD\tSAND RUN\tHub Tester\t136\t0\t43\t3\t12\t2\t9\tdestroy all\tBerserk MTs hold the plant.\r\n"
+                       "BAD\tNOT A ROW\n"
+                       "ABCD-EFGH\tOWN MAP\t-\t4\t1\t0\t0\t0\t0\t1\t-\t\n";
+    EXPECT(acr_gen1_hub_parse(body, &pg));
+    EXPECT(pg.total == 23 && pg.page == 1 && pg.count == 2);
+    EXPECT(!strcmp(pg.e[0].code, "K7QX-M2PD") && !strcmp(pg.e[0].name, "SAND RUN") && !strcmp(pg.e[0].requester, "Hub Tester"));
+    EXPECT(pg.e[0].map == 136 && !pg.e[0].own && pg.e[0].stars10 == 43 && pg.e[0].votes == 3 && pg.e[0].downloads == 12);
+    EXPECT(pg.e[0].days == 2 && pg.e[0].units == 9 && !strcmp(pg.e[0].win, "destroy all"));
+    EXPECT(!strcmp(pg.e[0].summary, "Berserk MTs hold the plant."));
+    EXPECT(pg.e[1].own && !pg.e[1].summary[0]);
+    EXPECT(!acr_gen1_hub_parse("error=relay error\n", &pg) && !pg.count);
 }
 
 /* Trigger lines (mission builder, 2026-12-10). */
@@ -330,50 +348,19 @@ static void test_triggers(void) {
     }
 }
 
-/* Factions (docs/FACTIONS.md): client names, rivals, the list order, and
- * every built-in mission's client is one of the three sides. */
+/* Clients: names, and every built-in mission's client is Murakumo, Chrome
+ * or the Nest (the LEFT / RIGHT filter; factions were removed 2026-12-16). */
 static void test_factions(void) {
     EXPECT(acr_faction_of_client("Murakumo Millennium") == ACR_FACTION_MURAKUMO);
     EXPECT(acr_faction_of_client("CHROME") == ACR_FACTION_CHROME);
     EXPECT(acr_faction_of_client("Raven's Nest") == ACR_FACTION_NEST);
     EXPECT(acr_faction_of_client("Player") == ACR_FACTION_NONE && acr_faction_of_client("") == ACR_FACTION_NONE);
-    EXPECT(acr_faction_against("Chrome", "") == ACR_FACTION_MURAKUMO);
-    EXPECT(acr_faction_against("Murakumo Millennium", NULL) == ACR_FACTION_CHROME);
-    EXPECT(acr_faction_against("Raven's Nest", "") == ACR_FACTION_NONE);
-    EXPECT(acr_faction_against("Raven's Nest", "Chrome") == ACR_FACTION_CHROME);
-    for (int f = 1; f < ACR_FACTION_COUNT; ++f) EXPECT(acr_faction_from_key(acr_faction_key(f)) == f);
-    EXPECT(acr_faction_from_key("rebels") == ACR_FACTION_NONE);
-    /* your side first, then the other sides' jobs, then clients outside the war */
-    EXPECT(acr_faction_list_order(ACR_FACTION_CHROME, ACR_FACTION_CHROME) == 0);
-    EXPECT(acr_faction_list_order(ACR_FACTION_CHROME, ACR_FACTION_MURAKUMO) == 1);
-    EXPECT(acr_faction_list_order(ACR_FACTION_CHROME, ACR_FACTION_NONE) == 2);
-    EXPECT(acr_faction_list_order(ACR_FACTION_INDEPENDENT, ACR_FACTION_NEST) == acr_faction_list_order(ACR_FACTION_INDEPENDENT, ACR_FACTION_CHROME));
-    /* the war board (stage 3) */
-    acr_faction_war w;
-    EXPECT(acr_faction_war_parse(&w, "season 2027-01\nstarts 2027-01-01\nends 2027-02-01\njobs 12\n"
-                                     "side murakumo 80 40 15\nside chrome 120 60 0\nlast 2026-12 chrome\n"));
-    EXPECT(!strcmp(w.season, "2027-01") && w.jobs == 12 && w.last_winner == ACR_FACTION_CHROME);
-    EXPECT(w.share[ACR_FACTION_MURAKUMO] == 40 && w.bonus[ACR_FACTION_MURAKUMO] == 15 && w.bonus[ACR_FACTION_CHROME] == 0);
-    EXPECT(acr_faction_losing(&w) == ACR_FACTION_MURAKUMO);
-    EXPECT(acr_faction_pay(&w, ACR_FACTION_CHROME, ACR_FACTION_MURAKUMO, 10000) == 11500);    /* the loser pays more */
-    EXPECT(acr_faction_pay(&w, ACR_FACTION_CHROME, ACR_FACTION_CHROME, 10000) == 10000);
-    EXPECT(acr_faction_pay(&w, ACR_FACTION_NEST, ACR_FACTION_NEST, 10000) == 10000);          /* Nest jobs are neutral: no war bonus */
-    EXPECT(acr_faction_pay(&w, ACR_FACTION_INDEPENDENT, ACR_FACTION_MURAKUMO, 10000) == 14375);
-    EXPECT(acr_faction_pay(NULL, ACR_FACTION_INDEPENDENT, ACR_FACTION_CHROME, 10000) == 12500);   /* offline: no war bonus */
-    EXPECT(acr_faction_cost(ACR_FACTION_INDEPENDENT, 1000) == 1500 && acr_faction_cost(ACR_FACTION_NEST, 1000) == 1000);
-    EXPECT(acr_faction_war_aid(&w, ACR_FACTION_INDEPENDENT, ACR_FACTION_MURAKUMO));
-    EXPECT(!acr_faction_war_aid(&w, ACR_FACTION_INDEPENDENT, ACR_FACTION_CHROME) && !acr_faction_war_aid(&w, ACR_FACTION_NEST, ACR_FACTION_MURAKUMO));
-    EXPECT(acr_faction_list_order_war(&w, ACR_FACTION_INDEPENDENT, ACR_FACTION_MURAKUMO) <
-           acr_faction_list_order_war(&w, ACR_FACTION_INDEPENDENT, ACR_FACTION_CHROME));
-    EXPECT(!acr_faction_war_parse(&w, "error=not found\n") && acr_faction_losing(&w) == ACR_FACTION_NONE);
-    w.share[ACR_FACTION_MURAKUMO] = 1;   /* a big bonus is capped */
-    EXPECT(acr_faction_war_parse(&w, "season preseason\nside murakumo 1 2 90\nside chrome 99 98 0\n") && w.bonus[ACR_FACTION_MURAKUMO] == ACR_FACTION_BONUS_MAX);
     static acr_gen1_mission_list l;
     acr_gen1_missions_build(&l, NULL);
     int sides[ACR_FACTION_COUNT] = { 0 };
     for (int i = 0; i < l.count; ++i) {
         const int f = acr_faction_of_client(l.m[i].requester);
-        if (!f) printf("FAIL mission %s: client \"%s\" is no side\n", l.m[i].id, l.m[i].requester);
+        if (!f) printf("FAIL mission %s: client \"%s\" is none of the three\n", l.m[i].id, l.m[i].requester);
         EXPECT(f != ACR_FACTION_NONE);
         ++sides[f];
     }
@@ -428,11 +415,76 @@ static void test_progress(void) {
     EXPECT(seen);
 }
 
+/* Mission grades and hidden bonus objectives (2026-12-17, docs/missions/GRADES.md). */
+static void test_grades(void) {
+    static acr_gen1_custom c;
+    static acr_gen1_mission_info m;
+    char err[200];
+    const char *f = "id = \"T8\"\nname = \"G\"\nmap = 4\nlayout = \"MOA-04\"\nwin = \"destroy all\"\nreward = 20000\n"
+                    "par = \"2:30\"\nhidden = [\"ap 80\", \"sweep\", \"kills 3\"]\n";
+    EXPECT(acr_gen1_custom_parse(f, strlen(f), &c, err, sizeof err));
+    EXPECT(c.par_s == 150 && c.hiddens == 3 && c.hidden[0].kind == ACR_GEN1_HID_AP && c.hidden[0].value == 80);
+    EXPECT(c.hidden[1].kind == ACR_GEN1_HID_SWEEP && c.hidden[2].kind == ACR_GEN1_HID_KILLS && c.hidden[2].value == 3);
+    const char *bad = "id = \"T8\"\nname = \"G\"\nmap = 4\nlayout = \"MOA-04\"\nwin = \"destroy all\"\nhidden = [\"fly\"]\n";
+    EXPECT(!acr_gen1_custom_parse(bad, strlen(bad), &c, err, sizeof err) && err[0]);
+    acr_gen1_custom_parse(f, strlen(f), &c, err, sizeof err);
+    acr_gen1_custom_info(&c, &m);
+    EXPECT(m.par_s == 150 && m.hiddens == 3);
+    /* a perfect clear: S, every objective, +30% and 3 x 1000 */
+    acr_gen1_grade_in in = { 1, 9000, 9000, 100, 10, 10, 5, 0, 20000 };
+    acr_gen1_grade_out o;
+    acr_gen1_mission_grade(&m, &in, &o);
+    EXPECT(o.grade == ACR_GEN1_GRADE_S && o.score == 100 && o.met == 7 && o.met_count == 3);
+    EXPECT(o.pay_grade == 6000 && o.pay_hidden == 3000 && o.par == 150);
+    /* a scrape: low AP, slow, half the enemies, a big ammo bill */
+    acr_gen1_grade_in slow = { 1, 900, 9000, 400, 10, 5, 1, 12000, 20000 };
+    acr_gen1_mission_grade(&m, &slow, &o);
+    EXPECT(o.grade == ACR_GEN1_GRADE_D && o.met == 0 && o.pay_grade == 0 && o.pay_hidden == 0);
+    /* in between */
+    acr_gen1_grade_in mid = { 1, 7300, 9000, 200, 10, 9, 3, 2000, 20000 };
+    acr_gen1_mission_grade(&m, &mid, &o);
+    EXPECT(o.grade >= ACR_GEN1_GRADE_B && o.grade <= ACR_GEN1_GRADE_A && o.met == 5);
+    /* a failure: no grade */
+    in.success = 0;
+    acr_gen1_mission_grade(&m, &in, &o);
+    EXPECT(o.grade == ACR_GEN1_GRADE_NONE && o.met == 0 && o.pay_grade == 0);
+    /* no file objectives: two picked from the id, the same each time, never two AP ones */
+    acr_gen1_hidden h[3], h2[3];
+    const char *ids[] = { "C1", "C2", "C17", "C44", "C51", "U-ABCDEFGH" };
+    for (int i = 0; i < 6; ++i) {
+        EXPECT(acr_gen1_hidden_default(ids[i], h) == 2 && acr_gen1_hidden_default(ids[i], h2) == 2);
+        EXPECT(!memcmp(h, h2, 2 * sizeof h[0]) && h[0].kind && h[1].kind && (h[0].kind != h[1].kind || h[0].value != h[1].value));
+        EXPECT(!(h[0].kind == ACR_GEN1_HID_AP && h[1].kind == ACR_GEN1_HID_AP));
+    }
+    /* par: from the enemies, within 90..420, under 3/4 of a time limit */
+    EXPECT(acr_gen1_grade_par(0, 0, 0) == 90 && acr_gen1_grade_par(0, 10, 0) == 180 && acr_gen1_grade_par(0, 60, 0) == 420);
+    EXPECT(acr_gen1_grade_par(0, 10, 120000) == 90 && acr_gen1_grade_par(200, 0, 0) == 200);
+    /* the record keeps the best grade and every objective ever met, and the save keeps both */
+    static acr_gen1_mission_record r, r2;
+    memset(&r, 0, sizeof r);
+    acr_gen1_mission_book(&r, "C5", 1);
+    EXPECT(acr_gen1_mission_grade_book(&r, "C5", ACR_GEN1_GRADE_B, 1));
+    EXPECT(!acr_gen1_mission_grade_book(&r, "C5", ACR_GEN1_GRADE_C, 4));
+    EXPECT(acr_gen1_mission_grade_book(&r, "C5", ACR_GEN1_GRADE_S, 0));
+    unsigned found = 0;
+    EXPECT(acr_gen1_mission_best(&r, "C5", &found) == ACR_GEN1_GRADE_S && found == 5);
+    EXPECT(acr_gen1_mission_best(&r, "C6", &found) == 0 && found == 0);
+    static char buf[16384];
+    acr_gen1_mission_record_write(&r, buf, sizeof buf);
+    EXPECT(strstr(buf, "grades       = [\"C5 5 5\"]") != NULL);
+    acr_gen1_mission_record_read(&r2, buf);
+    EXPECT(acr_gen1_mission_best(&r2, "C5", &found) == ACR_GEN1_GRADE_S && found == 5);
+    EXPECT(acr_gen1_mission_flags(&r2, "C5") & ACR_GEN1_MISSION_DONE_BIT);
+    EXPECT(!strcmp(acr_gen1_grade_letter(ACR_GEN1_GRADE_S), "S") && !strcmp(acr_gen1_grade_letter(0), "-"));
+}
+
 int main(void) {
+    test_grades();
     test_progress();
     test_factions();
     test_triggers();
     test_share();
+    test_hub_parse();
     test_user_missions();
     test_variants();
     test_own_rules();

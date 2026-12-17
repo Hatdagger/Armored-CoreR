@@ -369,6 +369,7 @@ typedef struct acr_gen1_fighter {
     int8_t   target;                           /* fighter aimed at, -1 none (battle.count set) */
     /* Modern controls (SP-MODERN fitted; see ACR_GEN1_MODERN_* below) */
     uint8_t  modern;
+    uint8_t  sees_units;   /* our AI takes a unit as its target too (hired wingmen, 2026-12-17; acr_gen1_ai_look) */
     uint8_t  hard_lock;                        /* on: the camera stays on the target (any distance) */
     uint16_t look_yaw;                         /* modern: the free camera's heading (world); the AC
                                                   turns toward it at its own turn rate */
@@ -769,6 +770,16 @@ typedef struct acr_gen1_unit {
     uint8_t  o_anim[5];
     uint8_t  o_speed[5];
     int16_t  o_alt;                            /* flyers: height over the ground they keep (world units) */
+    /* Unit tactics (2026-12-17, acr_gen1_battle.c "Unit tactics"; our
+     * mission files unless `ai = "classic"`): o_role 1 = a flanker (works
+     * round its target's side), o_flee ticks left falling back hurt (o_fled:
+     * it already did, once a fight), o_duck 1 = ducked out of sight while
+     * its gun reloads, o_focus 1 + the enemy a team-mate called it onto (a
+     * target id; 0 none) for o_alert more ticks, o_help_cd ticks before it
+     * calls for help again, o_ap_seen its AP at its last look (hits since;
+     * 0 = not looked yet). */
+    uint8_t  o_role, o_flee, o_fled, o_duck, o_alert, o_help_cd, o_focus;
+    int32_t  o_ap_seen;
     /* AC units (acr_gen1_battle.c "AC units"; a mission file's `ac_unit`
      * lines, 2026-12-10): an AC build played as a unit, with its own AP, its
      * hand and back weapons and its tactic, drawn by the platform with the
@@ -792,6 +803,17 @@ typedef struct acr_gen1_unit {
      * front-of-the-body spot */
     int16_t  a_hand_mz[3], a_back_mz[3];
     uint8_t  a_mz_ok;
+    /* Boss ACs (2026-12-17, a mission file's `boss` line; acr_gen1_battle.c
+     * "Boss ACs"): an AC unit with a pattern of its own. a_boss 0: not a
+     * boss, else 1 + ACR_GEN1_BOSS_* (its pattern). Its phase (1..3) moves
+     * on as it loses a third and two thirds of its AP; each phase has its
+     * tactic, speed and set of special moves (a_move, ACR_GEN1_BOSS_MOVE_*:
+     * a_move_t ticks into it, a_move_n shots left in it, a_move_cd ticks to
+     * the next one, a_move_dx / dz the way a charge or a break-off goes). */
+    uint8_t  a_boss, a_phase, a_move, a_move_n, a_move_i;   /* a_move_i: its next pick in its phase's list */
+    uint8_t  a_calls;                                        /* CALLs made (flags call1..call3) */
+    uint16_t a_move_t, a_move_cd;
+    int16_t  a_move_dx, a_move_dz;
 } acr_gen1_unit;
 
 /* AC units' tactics (a mission file's `ac_unit = [..., "TACTIC", group]`).
@@ -803,6 +825,23 @@ enum { ACR_GEN1_ACU_BALANCED, ACR_GEN1_ACU_RUSH, ACR_GEN1_ACU_SNIPER, ACR_GEN1_A
 enum { ACR_GEN1_ACU_POSE_STAND, ACR_GEN1_ACU_POSE_WALK_FWD, ACR_GEN1_ACU_POSE_WALK_BACK, ACR_GEN1_ACU_POSE_WALK_LEFT,
        ACR_GEN1_ACU_POSE_WALK_RIGHT, ACR_GEN1_ACU_POSE_BOOST_FWD, ACR_GEN1_ACU_POSE_BOOST_BACK,
        ACR_GEN1_ACU_POSE_BOOST_LEFT, ACR_GEN1_ACU_POSE_BOOST_RIGHT, ACR_GEN1_ACU_POSE_AIR };
+/* Boss ACs' patterns (a mission file's `boss = [..., "PATTERN"]`, see
+ * acr_gen1_battle.c "Boss ACs") and their special moves. */
+enum { ACR_GEN1_BOSS_STORM, ACR_GEN1_BOSS_PHANTOM, ACR_GEN1_BOSS_BASTION,
+       /* 2026-12-17, second set (C63-C66) */
+       ACR_GEN1_BOSS_HAWK, ACR_GEN1_BOSS_CYCLONE, ACR_GEN1_BOSS_WARDEN, ACR_GEN1_BOSS_REVENANT, ACR_GEN1_BOSS_PATTERNS };
+enum { ACR_GEN1_BOSS_MOVE_NONE, ACR_GEN1_BOSS_MOVE_SALVO, ACR_GEN1_BOSS_MOVE_CHARGE, ACR_GEN1_BOSS_MOVE_SUPPRESS,
+       ACR_GEN1_BOSS_MOVE_SKYFALL, ACR_GEN1_BOSS_MOVE_BREAK,
+       /* second set: a long-tell heavy shot, circling you, calling help (spec flag "call<n>"), falling back */
+       ACR_GEN1_BOSS_MOVE_SNIPE, ACR_GEN1_BOSS_MOVE_ORBIT, ACR_GEN1_BOSS_MOVE_CALL, ACR_GEN1_BOSS_MOVE_RETREAT,
+       ACR_GEN1_BOSS_MOVES };
+#define ACR_GEN1_BOSS_CALLS 3   /* CALLs a boss makes at most (flags call1..call3) */
+/* "STORM", "PHANTOM", "BASTION", "HAWK", "CYCLONE", "WARDEN", "REVENANT" -> ACR_GEN1_BOSS_*; -1 for none. */
+int acr_gen1_boss_pattern(const char *name);
+const char *acr_gen1_boss_pattern_name(int pattern);
+/* The special move unit u is winding up (ACR_GEN1_BOSS_MOVE_*: the HUD's
+ * warning while it shows its tell), 0 none. */
+int acr_gen1_boss_warning(const acr_gen1_unit *u);
 /* "BALANCED", "RUSH", ... -> ACR_GEN1_ACU_*; -1 for none. */
 int acr_gen1_acu_tactic(const char *name);
 const char *acr_gen1_acu_tactic_name(int tactic);
@@ -852,6 +891,11 @@ typedef struct acr_gen1_battle {
      * ACR_GEN1_EAC_WEAPONS, record r's slot k at [r x 3 + k]. NULL: enemy
      * ACs hold their fire (an import without the parts). */
     const acr_gen1_weapon *eac_w;
+    /* Unit tactics counters (acr_gen1_battle.c "Unit tactics"), for the
+     * mission watch log and tests: times units fell back hurt, called for
+     * help, ducked out of sight to reload, peeked back out, and team-mates
+     * that answered a call. */
+    struct { uint16_t flee, help, duck, peek, answered; } tactics;
 } acr_gen1_battle;
 
 typedef struct acr_gen1_actions {
@@ -1035,8 +1079,19 @@ int acr_gen1_battle_team(const acr_gen1_battle *b, int i);
  * on each was that fighter's): our mission files' pay per kill
  * (acr_gen1_custom.h kill_pay). Kills by allied units don't count. */
 int acr_gen1_battle_fighter_kills(const acr_gen1_battle *b, int team);
+/* Mission grades: the enemies of `team` in this fight (units that showed
+ * up, removed ones not counted, and enemy fighters) and how many are down. */
+void acr_gen1_battle_enemy_tally(const acr_gen1_battle *b, int team, int *total, int *downed);
 /* Fighter i's target, -1 none (or a unit: see _target_any). */
 int acr_gen1_battle_target(const acr_gen1_battle *b, int i);
+/* AIM ASSIST (SYSTEM > ACCESSIBILITY, 2026-12-17; docs/ACCESSIBILITY.md):
+ * fighter i's live target's angles off its sight (4096 a turn, + right / +
+ * up) and the current weapon's lock box (angles either side; 0 for a blade
+ * or a weapon with none). 0 with no target, or one past the sight's range.
+ * Reads only: the platform turns it into stick pushes before the input is
+ * recorded or sent. */
+int acr_gen1_battle_aim_info(const acr_gen1_battle *b, int i, int32_t *dyaw, int32_t *dpitch, int32_t *box_w,
+                             int32_t *box_h);
 /* The same, units included: a fighter, ACR_GEN1_UNIT(u), or -1. */
 int acr_gen1_battle_target_any(const acr_gen1_battle *b, int i);
 /* Where target t (fighter or unit) is: its middle in world units (y down),

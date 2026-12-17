@@ -230,6 +230,9 @@ typedef struct acr_gen1_ac_def {
     /* Rogue Arena's UNLIMITED ENERGY (acr_gen1_boon.h): the bar is full
      * after every tick, whatever it spent. 0 = the game's rule. */
     uint8_t  full_energy;
+    /* Rogue Arena's LOW GRAVITY fight condition (acr_gen1_rogue_mod.h):
+     * gravity and the top fall speed as % of the game's. 0 = the game's rule. */
+    uint8_t  gravity_pct;
     /* Test: the old stand-in landing (no pause below a 2,000 fall, rising
      * to landing_steps at 5,000) instead of the game's soft / hard landing
      * (ACR_GEN1_LAND_HARD_VY). 0 = the game's rule. */

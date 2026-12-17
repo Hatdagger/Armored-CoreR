@@ -134,12 +134,57 @@ void acr_gen1_match_step(acr_gen1_match *m, const acr_gen1_battle *start, const 
     memset(use_act, 0, sizeof use_act);
     const int32_t half = r->ai_half ? r->ai_half : r->arena_half;
     for (int k = 0; k < n; ++k) {
-        if (r->ai_mask >> k & 1) acr_gen1_ai_step(&m->ai[k], &m->b, k, half, &use_in[k], &use_act[k]);
+        if (r->ai_mask >> k & 1) {
+            acr_gen1_ai_step(&m->ai[k], &m->b, k, half, &use_in[k], &use_act[k]);
+            if (r->follow_mask >> k & 1) acr_gen1_match_follow(&m->b, k, r->human_mask, &use_in[k]);
+        }
         else if (r->human_mask ? (r->human_mask >> k & 1) : (k < 2 || !r->ai_mask)) { use_in[k] = in[k]; use_act[k] = act[k]; }
     }
     memcpy(m->shown_in, use_in, sizeof m->shown_in);
     battle_step(m, r, use_in, use_act);
     floor_walls(m, r->arena_half);
+}
+
+void acr_gen1_match_follow(const acr_gen1_battle *b, int w, uint16_t players, acr_gen1_input *in) {
+    const acr_gen1_fighter *f = &b->f[w];
+    if (f->ap <= 0 || f->swing || b->over) return;
+    const int n = acr_gen1_battle_fighters(b);
+    const int team = acr_gen1_battle_team(b, w);
+    /* an enemy close by: the pilot fights it */
+    for (int k = 0; k < n; ++k) {
+        if (k == w || b->f[k].ap <= 0 || acr_gen1_battle_team(b, k) == team) continue;
+        const int64_t dx = (b->f[k].ac.x - f->ac.x) / 64, dz = (b->f[k].ac.z - f->ac.z) / 64;
+        if (dx * dx + dz * dz < 7000LL * 7000LL) return;
+    }
+    if (f->sees_units)
+        for (int u = 0; u < b->units; ++u) {
+            const acr_gen1_unit *q = &b->unit[u];
+            if (!q->active || q->down || (int)(q->team & 1) == (team & 1)) continue;
+            const int64_t dx = (q->x - f->ac.x) / 64, dz = (q->z - f->ac.z) / 64;
+            if (dx * dx + dz * dz < 7000LL * 7000LL) return;
+        }
+    int lead = -1;
+    int64_t best = 0;
+    for (int k = 0; k < n; ++k) {
+        if (k == w || !(players >> k & 1) || b->f[k].ap <= 0 || acr_gen1_battle_team(b, k) != team) continue;
+        const int64_t dx = (b->f[k].ac.x - f->ac.x) / 64, dz = (b->f[k].ac.z - f->ac.z) / 64;
+        if (lead < 0 || dx * dx + dz * dz < best) { lead = k; best = dx * dx + dz * dz; }
+    }
+    if (lead < 0 || best <= 1800LL * 1800LL) return;
+    const int64_t dx = (b->f[lead].ac.x - f->ac.x) / 64, dz = (b->f[lead].ac.z - f->ac.z) / 64;
+    /* facing (sin, cos): ahead = dot, to the right = side (a positive turn) */
+    const int64_t s = acr_gen1_sin(f->ac.yaw), c = acr_gen1_cos(f->ac.yaw);
+    const int64_t dot = (s * dx + c * dz) / 4096, side = (c * dx - s * dz) / 4096;
+    /* |angle| under ~5 degrees: straight on; under ~61: walk; under ~35: may boost
+     * (compared as squares against the distance: dot^2 > k^2 d^2) */
+    const int64_t d2 = best;
+    in->turn = (int8_t)(side * side * 10000 > d2 * 85 || dot < 0 ? (side >= 0 ? 1 : -1) : 0);
+    const int ahead61 = dot > 0 && dot * dot * 10000 > d2 * 2275;
+    const int ahead35 = dot > 0 && dot * dot * 10000 > d2 * 6710;
+    in->move = (int8_t)(ahead61 ? 1 : 0);
+    in->strafe = 0;
+    in->boost = (uint8_t)(d2 > 4000LL * 4000LL && ahead35 && !f->ac.drained &&
+                          (int64_t)f->ac.energy * 5 > (int64_t)f->def->stats.energy_capacity * 2);
 }
 
 /* FNV-1a over 32-bit values. */

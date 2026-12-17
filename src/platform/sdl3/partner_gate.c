@@ -15,13 +15,17 @@
 #define BAD UI_BAD
 
 void partner_gate_open(partner_gate *g, int p2_in, const char *what) {
+    const int wings = g->wings;
     memset(g, 0, sizeof *g);
+    g->wings = wings;
     g->open = 1;
     g->p2_in = p2_in;
     SDL_strlcpy(g->what, what ? what : "FIGHT", sizeof g->what);
 }
 
 static partner_result go(partner_gate *g, partner_result r) { g->open = 0; return r; }
+/* The AI WINGMEN row: split screen on this PC only (not a partner online). */
+static int wing_row(const partner_gate *g) { return !g->online || g->local; }
 
 partner_result partner_gate_input(partner_gate *g, int who, garage_action a) {
     if (!g->open || a == GA_NONE) return PG_NONE;
@@ -35,9 +39,17 @@ partner_result partner_gate_input(partner_gate *g, int who, garage_action a) {
         return go(g, PG_BACK);
     }
     if (g->waiting) return PG_NONE;
-    if (a == GA_UP || a == GA_DOWN || a == GA_LEFT || a == GA_RIGHT) { g->pick = 1 - g->pick; return PG_NONE; }
+    const int rows = wing_row(g) ? 3 : 2;
+    if (g->pick == 2 && (a == GA_LEFT || a == GA_RIGHT)) {
+        g->wings = (g->wings + (a == GA_RIGHT ? 1 : PARTNER_WINGS_MAX)) % (PARTNER_WINGS_MAX + 1);
+        return PG_NONE;
+    }
+    if (a == GA_UP) { g->pick = (g->pick + rows - 1) % rows; return PG_NONE; }
+    if (a == GA_DOWN) { g->pick = (g->pick + 1) % rows; return PG_NONE; }
+    if (a == GA_LEFT || a == GA_RIGHT) { g->pick = 1 - (g->pick & 1); return PG_NONE; }
     if (a != GA_OK) return PG_NONE;
     if (g->pick == 1) return go(g, PG_SOLO);
+    if (g->pick == 2) { g->pick = 0; return PG_NONE; }   /* A on the row: back up to SORTIE TOGETHER */
     if (g->blocked[0]) return PG_NONE;          /* waiting for the partner can't be picked here */
     if (g->p2_ok) return go(g, PG_TOGETHER);    /* player 2 already said yes */
     g->waiting = 1;
@@ -52,7 +64,8 @@ void partner_gate_draw(const partner_gate *g, float hud_w) {
         partner_wait_draw(hud_w, g->what, "THEY JOIN FROM THE TOP OF MULTIPLAYER.");
         return;
     }
-    const float w = 380, h = 132, x = hud_w / 2 - w / 2, y = 150;
+    const int wr = wing_row(g);
+    const float w = 380, h = wr ? 150 : 132, x = hud_w / 2 - w / 2, y = 150;
     acr_hud_rect(0, 0, hud_w, 480, 0, 0, 0, 120, 1);
     ui_popup(x, y, w, h);
     char line[96];
@@ -68,7 +81,15 @@ void partner_gate_draw(const partner_gate *g, float hud_w) {
         } else if (g->waiting || (i == 0 && g->blocked[0])) acr_hud_text(x + 14, ry, opt[i], DIM);
         else acr_hud_text(x + 14, ry, opt[i], WHITE);
     }
-    const float sy = y + 84;
+    if (wr) {   /* AI WINGMEN < n >: the empty co-op seats */
+        const float ry = y + 38 + 2 * 18;
+        char wl[48];
+        SDL_snprintf(wl, sizeof wl, "AI WINGMEN  < %d >", g->wings);
+        if (g->pick == 2 && !g->waiting) { ui_select(x + 8, ry - 3, w - 16, 14); acr_hud_text(x + 14, ry, wl, HILITE); }
+        else acr_hud_text(x + 14, ry, wl, g->waiting ? DIM : WHITE);
+        acr_hud_text(x + 14 + 8 * 19, ry, g->wings == 2 ? "(SEATS 3-4)" : g->wings ? "(SEAT 3)" : "(NONE)", DIM);
+    }
+    const float sy = y + 84 + (wr ? 18 : 0);
     if (g->online) {
         if (g->blocked[0]) acr_hud_text(x + 14, sy, g->blocked, BAD);
         else acr_hud_text(x + 14, sy, "YOUR PARTNER JOINS FROM THEIR HUB", WHITE);
