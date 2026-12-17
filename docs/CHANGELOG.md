@@ -2,6 +2,22 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-17: [Gen2] AC2 story missions, part 1: the list, briefings and mission maps
+
+**Why.** Gen 2 project, owner approved 2026-12-17: start Armored Core 2's story mode (the map loader, the enemy
+data, the mission scripts, the briefings), then make the first missions playable.
+
+**Now.** acr-import reads AC2's mission list (37 missions), every briefing, the 43 mission maps (as stages), each
+map's radio lines and its unit placements with the enemies' AP and weapons (docs/research/gen2-missions.md, with
+the mission script language decoded there). Gen 2 builds: MISSION > AC2 MISSIONS lists the missions, shows AC2's
+own briefing page by page, and on its last page flies the mission's map as GEN 2 TEST does (your Gen 2 pilot,
+GEN 2 TEST's opponent standing where the first enemy stands). Needs RE-IMPORT DISC for AC2. Enemies, radio and the
+missions' goals come next. Gen 1 builds are unchanged (the row and the screen are behind ACR_GEN2; the importer's
+new files are only read by Gen 2 builds).
+
+**Way back.** Revert the PR (`acr_missions_ac2.{h,c}`, `acr_gen2_missions.{h,c}`, `gen2_missions.{h,c}`, the
+AC2 MISSIONS row in garage.c and its lines in main.c). Imports keep the extra folders, which nothing else reads.
+
 ## 2026-12-16: Intro movie, title screen and attract demo
 
 **Why.** Owner, 2026-12-16: "Add an intro movie, title screen, attract video etc."

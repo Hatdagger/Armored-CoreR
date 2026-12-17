@@ -116,6 +116,7 @@ add_library(acr_import_lib STATIC
     tools/acr_import/acr_models_moa.c
     tools/acr_import/acr_models_ac2.c
     tools/acr_import/acr_stages_ac2.c
+    tools/acr_import/acr_missions_ac2.c
     tools/acr_import/acr_arena_ac2.c
     tools/acr_import/acr_stages_moa.c
     tools/acr_import/acr_units_moa.c
@@ -189,7 +190,7 @@ add_test(NAME gen2_ai COMMAND test_gen2_ai)
 # Gen 2 body in the Gen 1 battle (units, axes, stage).
 add_library(acr_gen2_link STATIC src/gen2/acr_gen2_link.c src/gen2/acr_gen2_body.c src/gen2/acr_gen2_acfile.c
             src/gen2/acr_gen2_fcs.c src/gen2/acr_gen2_garage.c
-            src/gen2/acr_gen2_ai_link.c)
+            src/gen2/acr_gen2_ai_link.c src/gen2/acr_gen2_missions.c)
 target_link_libraries(acr_gen2_link PUBLIC acr_gen2 acr_gen1)
 # [Gen2] AC2's own arena AI flying a Gen 2 body in the battle (feel pass).
 add_executable(test_gen2_ai_link tests/test_gen2_ai_link.c)
@@ -216,6 +217,10 @@ add_test(NAME gen2_fcs COMMAND test_gen2_fcs)
 add_executable(test_gen2_arena tests/test_gen2_arena.c)
 target_link_libraries(test_gen2_arena PRIVATE acr_import_lib)
 add_test(NAME gen2_arena COMMAND test_gen2_arena)
+# [Gen2] AC2's story missions: the list, briefings, placements, radio (made-up data).
+add_executable(test_gen2_missions tests/test_gen2_missions.c)
+target_link_libraries(test_gen2_missions PRIVATE acr_import_lib acr_gen2_link)
+add_test(NAME gen2_missions COMMAND test_gen2_missions)
 add_executable(test_gen1_fit tests/test_gen1_fit.c)
 target_link_libraries(test_gen1_fit PRIVATE acr_gen1)
 add_test(NAME gen1_fit COMMAND test_gen1_fit)
@@ -423,7 +428,7 @@ if(ACR_BUILD_GAME)
         GIT_SHALLOW TRUE)
     FetchContent_MakeAvailable(SDL3)
     set(ACR_GAME_SOURCES src/platform/sdl3/main.c src/platform/sdl3/demo_data.c src/platform/sdl3/demo_model.c
-                   src/platform/sdl3/demo_stage.c src/platform/sdl3/demo_units.c src/platform/sdl3/gen2_ac.c src/platform/sdl3/gen2_garage.c src/platform/sdl3/garage.c src/platform/sdl3/hangar_scene.c src/platform/sdl3/hangar3d.c src/platform/sdl3/rogue.c src/platform/sdl3/arena.c
+                   src/platform/sdl3/demo_stage.c src/platform/sdl3/demo_units.c src/platform/sdl3/gen2_ac.c src/platform/sdl3/gen2_garage.c src/platform/sdl3/gen2_missions.c src/platform/sdl3/garage.c src/platform/sdl3/hangar_scene.c src/platform/sdl3/hangar3d.c src/platform/sdl3/rogue.c src/platform/sdl3/arena.c
                    src/platform/sdl3/ranker.c src/platform/sdl3/controls.c src/platform/sdl3/mouse_aim.c
                    src/platform/sdl3/settings.c src/platform/sdl3/update.c src/platform/sdl3/pref_path.c src/platform/sdl3/save_loc.c src/platform/sdl3/split_android.c
                    src/platform/sdl3/battle_hud.c src/platform/sdl3/battle_warn.c src/platform/sdl3/rumble.c src/platform/sdl3/hud_look.c src/platform/sdl3/fight_intro.c src/platform/sdl3/title.c src/platform/sdl3/mission_intro.c src/platform/sdl3/net_link.c src/platform/sdl3/net_party.c
