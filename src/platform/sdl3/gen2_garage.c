@@ -6,6 +6,7 @@
 #include "acr_render.h"
 #include "acr_gen2_garage.h"
 #include "acr_models_ac2.h"
+#include "emblem.h"
 #include "pref_path.h"
 #include "ui_style.h"
 
@@ -66,6 +67,20 @@ static void ac_key(const acr_gen2_garage_ac *ac, char *out, size_t size) {
     if (n < size) SDL_snprintf(out + n, size - n, "%u;%s;%d\n", (unsigned)ac->options, ac->name, ACR_GEN2_REC_WORDS);
 }
 
+/* [Gen2] The AC's emblem pick beside it (emblem.txt, an emblem.h id; empty
+ * for none), which gen2_ac_load_dir puts on the left shoulder. Written only
+ * when it changed. */
+static void emblem_file(const char *dir) {
+    char path[1300];
+    SDL_snprintf(path, sizeof path, "%s/emblem.txt", dir);
+    char *old = SDL_LoadFile(path, NULL);
+    const int same = old ? !SDL_strcmp(old, g_g.ac.emblem) : !g_g.ac.emblem[0];
+    SDL_free(old);
+    if (same) return;
+    SDL_CreateDirectory(dir);
+    if (!SDL_SaveFile(path, g_g.ac.emblem, SDL_strlen(g_g.ac.emblem))) SDL_Log("gen 2 garage: cannot write %s", path);
+}
+
 const char *gen2_garage_active_dir(void) {
     static char dir[1200];
     if (!g_import[0] || !shop_load()) return NULL;
@@ -82,6 +97,7 @@ const char *gen2_garage_active_dir(void) {
     SDL_free(old);
     SDL_snprintf(path, sizeof path, "%s/ac.glb", dir);
     const int have = SDL_GetPathInfo(path, NULL);
+    emblem_file(dir);
     if (same && have) return dir;
     /* build it again, if the AC passes AC2's check; else the last one built */
     if (acr_gen2_fit_check(&g_shop, &g_g.ac) != ACR_GEN2_FIT_OK) return have ? dir : NULL;
@@ -105,10 +121,43 @@ const char *gen2_garage_active_dir(void) {
     return dir;
 }
 
+/* ---- the AC2 ARENA (B3) ---- */
+
+const char *gen2_garage_ac_name(void) {
+    if (!g_import[0] || !shop_load()) return NULL;
+    garage_load();
+    if (!g_have_save) return NULL;
+    return g_g.ac.name[0] ? g_g.ac.name : "GEN 2 AC";
+}
+
+const char *gen2_garage_sortie_check(void) {
+    if (!g_import[0] || !shop_load()) return NULL;
+    garage_load();
+    if (!g_have_save) return NULL;
+    const int fit = acr_gen2_fit_check(&g_shop, &g_g.ac);
+    return fit == ACR_GEN2_FIT_OK ? NULL : acr_gen2_fit_message(fit);
+}
+
+long gen2_garage_credits(void) {
+    if (!g_import[0]) return 0;
+    garage_load();
+    return g_have_save ? (long)g_g.credits : 0;
+}
+
+long gen2_garage_pay(long credits) {
+    if (!g_import[0] || credits <= 0) return 0;
+    garage_load();   /* none yet: a new garage (acr_gen2_garage_new), saved below */
+    const int32_t added = acr_gen2_garage_earn(&g_g, credits);
+    garage_save();
+    SDL_Log("gen 2 garage: %ld credits paid in, %ld now", (long)added, (long)g_g.credits);
+    return added;
+}
+
 /* ---- the screen ---- */
 
-enum { PG_ASSEMBLY, PG_OPTIONS, PG_SHOP, PG_DATA, PAGES };
-static const char *const k_page[PAGES] = { "ASSEMBLY", "OPTIONAL PARTS", "SHOP", "AC DATA" };
+enum { PG_ASSEMBLY, PG_OPTIONS, PG_SHOP, PG_EMBLEM, PG_DATA, PAGES };
+static const char *const k_page[PAGES] = { "ASSEMBLY", "OPTIONAL PARTS", "SHOP", "EMBLEM", "AC DATA" };
+static const char *const k_tab[PAGES] = { "ASSEMBLY", "OPTIONS", "SHOP", "EMBLEM", "AC DATA" };   /* the page tabs (narrower) */
 #define LIST_ROWS 14
 #define SHOP_CATS (ACR_GEN2_CATS)   /* every category, optional parts last */
 enum { DATA_SLOTS = ACR_GEN2_STORED, DATA_ALL = DATA_SLOTS, DATA_NEW, DATA_ROWS };
@@ -301,11 +350,58 @@ static int input_data(gen2_garage_ui *ui, garage_action a) {
     return GEN2G_STAY;
 }
 
+/* ---- EMBLEM (2026-12-17): AC2's 40 preset emblems (F 3800, acr-import's
+ * gen2/ac2/emblems), then the player's own pictures (imported in the Gen 1
+ * garage's EMBLEM > YOURS, shared by both). Cell 0 is NONE. AC2 draws the
+ * emblem on a square on top of the left shoulder of every arms part. */
+#define EM_COLS 5
+#define EM_ROWS 5
+#define EM_MAX (1 + EMBLEM_AC2 + 200)
+static char g_em_ids[EM_MAX][EMBLEM_ID_MAX];
+
+static int emblem_cells(void) {
+    int n = 0;
+    g_em_ids[n++][0] = 0;
+    const int ac2 = emblem_ac2_count();
+    for (int i = 0; i < ac2; ++i) SDL_snprintf(g_em_ids[n++], EMBLEM_ID_MAX, "g:%d", i);
+    n += emblem_user_list(&g_em_ids[n], EM_MAX - n);
+    return n;
+}
+
+static int input_emblem(gen2_garage_ui *ui, garage_action a) {
+    const int n = emblem_cells();
+    switch (a) {
+    case GA_CANCEL: return GEN2G_LEAVE;
+    case GA_LEFT: if (ui->em_cur > 0) --ui->em_cur; break;
+    case GA_RIGHT: if (ui->em_cur + 1 < n) ++ui->em_cur; break;
+    case GA_UP: if (ui->em_cur >= EM_COLS) ui->em_cur -= EM_COLS; break;
+    case GA_DOWN: ui->em_cur = ui->em_cur + EM_COLS < n ? ui->em_cur + EM_COLS : n - 1; break;
+    case GA_OK: {
+        const char *id = g_em_ids[ui->em_cur < n ? ui->em_cur : 0];
+        SDL_strlcpy(g_g.ac.emblem, id, sizeof g_g.ac.emblem);
+        changed(ui, id[0] ? "EMBLEM SET." : "EMBLEM REMOVED.");
+        return GEN2G_STAY;
+    }
+    default: return GEN2G_STAY;
+    }
+    if (ui->em_cur < 0) ui->em_cur = 0;
+    const int row = ui->em_cur / EM_COLS;
+    if (row < ui->em_top) ui->em_top = row;
+    if (row >= ui->em_top + EM_ROWS) ui->em_top = row - EM_ROWS + 1;
+    return GEN2G_STAY;
+}
+
 int gen2_garage_input(gen2_garage_ui *ui, garage_action a) {
     if (a == GA_NONE) return GEN2G_STAY;
     if ((a == GA_PREV_TAB || a == GA_NEXT_TAB) && !ui->list_open) {
         ui->page = (ui->page + (a == GA_PREV_TAB ? PAGES - 1 : 1)) % PAGES;
         ui->confirm = 0;
+        if (ui->page == PG_EMBLEM) {   /* start on the worn emblem */
+            const int n = emblem_cells();
+            ui->em_cur = ui->em_top = 0;
+            for (int i = 0; i < n; ++i) if (!SDL_strcmp(g_em_ids[i], g_g.ac.emblem)) ui->em_cur = i;
+            ui->em_top = ui->em_cur / EM_COLS >= EM_ROWS ? ui->em_cur / EM_COLS - EM_ROWS + 1 : 0;
+        }
         changed(ui, NULL);
         return GEN2G_STAY;
     }
@@ -314,6 +410,7 @@ int gen2_garage_input(gen2_garage_ui *ui, garage_action a) {
     case PG_ASSEMBLY: r = input_assembly(ui, a); break;
     case PG_OPTIONS: r = input_options(ui, a); break;
     case PG_SHOP: r = input_shop(ui, a); break;
+    case PG_EMBLEM: r = input_emblem(ui, a); break;
     default: r = input_data(ui, a); break;
     }
     if (r == GEN2G_LEAVE) {
@@ -424,15 +521,16 @@ void gen2_garage_draw(gen2_garage_ui *ui, float hud_w) {
     char line[96];
     const float w = 600, lx = hud_w * 0.5f - w * 0.5f, lw = 300, rx = lx + lw + 12, rw = w - lw - 12;
     ui_back(hud_w);
-    if (g_g.all_parts) SDL_strlcpy(line, "TEST: EVERY PART", sizeof line);
+    /* (B3: the AC2 ARENA pays in while the test switch is on too: shown both ways) */
+    if (g_g.all_parts) SDL_snprintf(line, sizeof line, "TEST: EVERY PART  %ld C", (long)g_g.credits);
     else SDL_snprintf(line, sizeof line, "%ld C", (long)g_g.credits);
     ui_header(hud_w, "GEN 2 GARAGE", k_page[ui->page], line);
     /* the page tabs */
     for (int p = 0; p < PAGES; ++p) {
         const float tx = lx + p * (w / PAGES);
         if (p == ui->page) ui_select(tx + 2, UI_TOP + 2, w / PAGES - 4, 18);
-        if (p == ui->page) acr_hud_text_size(tx + 8, UI_TOP + 6, k_page[p], 10, UI_HILITE, 255);
-        else acr_hud_text_size(tx + 8, UI_TOP + 6, k_page[p], 10, UI_DIM, 255);
+        if (p == ui->page) acr_hud_text_size(tx + 8, UI_TOP + 6, k_tab[p], 10, UI_HILITE, 255);
+        else acr_hud_text_size(tx + 8, UI_TOP + 6, k_tab[p], 10, UI_DIM, 255);
     }
     const float top = UI_TOP + 26, h = UI_BOTTOM - top - 30;
     ui_panel(lx, top, lw, h);
@@ -520,6 +618,50 @@ void gen2_garage_draw(gen2_garage_ui *ui, float hud_w) {
         text(rx + 10, top + h - 40, "CREDITS", 10, 0, 0, 1);
         right_text(rx + rw - 10, top + h - 40, line, 10, g_g.credits < 0, 0);
         hint = "A BUY   X SELL   LEFT/RIGHT KIND   L1/R1 PAGE   B BACK";
+    } else if (ui->page == PG_EMBLEM) {
+        const int n = emblem_cells();
+        if (ui->em_cur >= n) ui->em_cur = n - 1;
+        const float cs = 50, gap = 6, gx = lx + (lw - (EM_COLS * cs + (EM_COLS - 1) * gap)) / 2, gy = top + 12;
+        for (int i = ui->em_top * EM_COLS; i < n && i < (ui->em_top + EM_ROWS) * EM_COLS; ++i) {
+            const float x = gx + (i % EM_COLS) * (cs + gap), y = gy + (i / EM_COLS - ui->em_top) * (cs + gap);
+            acr_hud_rect(x, y, cs, cs, 18, 22, 26, 255, 1);
+            if (!g_em_ids[i][0]) acr_hud_text_size(x + cs / 2 - 16, y + cs / 2 - 4, "NONE", 8, UI_DIM, 255);
+            else {
+                const uint32_t t = emblem_texture(g_em_ids[i]);
+                if (t) acr_hud_sprite(t, EMBLEM_SIZE, EMBLEM_SIZE, 0, 0, EMBLEM_SIZE, EMBLEM_SIZE, x + 2, y + 2, cs - 4, cs - 4,
+                                      255, 255, 255, 255, ACR_HUD_ALPHA);
+            }
+            if (!SDL_strcmp(g_em_ids[i], g_g.ac.emblem)) acr_hud_rect(x + 1, y + 1, cs - 2, cs - 2, 120, 200, 120, 255, 0);
+            if (i == ui->em_cur) {
+                acr_hud_rect(x - 1, y - 1, cs + 2, cs + 2, 255, 220, 120, 255, 0);
+                acr_hud_rect(x - 2, y - 2, cs + 4, cs + 4, 255, 220, 120, 255, 0);
+            }
+        }
+        if (ui->em_top > 0) acr_hud_text_size(lx + lw - 14, gy - 8, "^", 8, UI_DIM, 255);
+        if ((ui->em_top + EM_ROWS) * EM_COLS < n) acr_hud_text_size(lx + lw - 14, gy + EM_ROWS * (cs + gap) - 2, "v", 8, UI_DIM, 255);
+        if (n == 1) {
+            text(lx + 12, gy + cs + 16, "NO AC2 EMBLEMS IN THIS IMPORT:", 9, 0, 0, 1);
+            text(lx + 12, gy + cs + 32, "RE-IMPORT THE ARMORED CORE 2 DISC.", 9, 0, 0, 1);
+        }
+        /* the picked one, bigger */
+        const char *id = g_em_ids[ui->em_cur];
+        const float ps = 160, px = rx + (rw - ps) / 2, py = top + 12;
+        acr_hud_rect(px, py, ps, ps, 18, 22, 26, 255, 1);
+        if (id[0]) {
+            const uint32_t t = emblem_texture(id);
+            if (t) acr_hud_sprite(t, EMBLEM_SIZE, EMBLEM_SIZE, 0, 0, EMBLEM_SIZE, EMBLEM_SIZE, px, py, ps, ps, 255, 255, 255, 255,
+                                  ACR_HUD_ALPHA);
+        }
+        acr_hud_rect(px, py, ps, ps, 90, 100, 110, 255, 0);
+        if (!id[0]) SDL_strlcpy(line, "NO EMBLEM", sizeof line);
+        else if (id[0] == 'g') SDL_snprintf(line, sizeof line, "AC2 EMBLEM %d", SDL_atoi(id + 2) + 1);
+        else SDL_strlcpy(line, "YOUR PICTURE", sizeof line);
+        text(rx + 10, py + ps + 12, line, 11, 0, 0, 0);
+        if (!SDL_strcmp(id, g_g.ac.emblem)) text(rx + 10, py + ps + 30, "ON YOUR AC NOW (LEFT SHOULDER).", 9, 0, 1, 0);
+        text(rx + 10, top + h - 56, "ADD YOUR OWN PICTURES IN THE", 8, 0, 0, 1);
+        text(rx + 10, top + h - 44, "GEN 1 GARAGE: EMBLEM > YOURS.", 8, 0, 0, 1);
+        draw_status(rx + 10, top + h - 22);
+        hint = "D-PAD CHOOSE   A USE   L1/R1 PAGE   B BACK";
     } else {
         for (int r = 0; r < DATA_ROWS; ++r) {
             const float y = top + 14 + r * 26.0f;
