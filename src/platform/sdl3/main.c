@@ -59,6 +59,7 @@
 #include "demo_units.h"
 #include "gen2_ac.h"
 #include "gen2_garage.h"
+#include "gen2_missions.h"
 #include "acr_gen2_link.h"
 #include "acr_gen2_vs.h"
 #include "acr_gen2_ai_link.h"
@@ -1528,6 +1529,8 @@ static int next_part(const char *dir, int parts[SLOT_COUNT], int slot, demo_ac *
 #define MODE_AC1WB      33   /* ARENA > ARMORED CORE: the AC1 workbench, when on (ac1_workbench.c) */
 #define MODE_GEN2_GARAGE 34  /* [Gen2] GARAGE > GEN 2 GARAGE: AC2's assembly and shop (gen2_garage.c, B2) */
 #define MODE_CAREER     35   /* MISSION > PILOT CAREER (career.c, docs/CAREER.md) */
+#define MODE_GEN2_MISSIONS 41 /* [Gen2] MISSION > AC2 MISSIONS: AC2's story missions (gen2_missions.c) */
+static int g_gen2_fly_stage = -1;        /* [Gen2] AC2 MISSIONS: the map GEN 2 TEST flies next (-1: its arena) */
 #define MODE_SAVES      17   /* SYSTEM > SAVE / LOAD: the save list (and player 2's save pick) */
 #define MODE_TITLE      37   /* the title screen (title.h): PRESS START; idle, the demo and the intro movie */
 static int g_ai_mode = 0;
@@ -4147,6 +4150,7 @@ int main(int argc, char **argv) {
      * new game with the starting AC). */
     g_import_dir = dir;
     if (ACR_GEN2) gen2_garage_init(dir);   /* [Gen2] B2: the Gen 2 garage's shop and AC builder */
+    if (ACR_GEN2) gen2_missions_init(dir);   /* [Gen2] AC2 MISSIONS' list */
     stage_preview_set_dir(dir);   /* the stage pickers' previews */
     vs_pick_set_dir(dir);
     emblem_init(dir);
@@ -4233,6 +4237,8 @@ int main(int argc, char **argv) {
     SDL_zero(wbui);
     gen2_garage_ui g2ui;   /* [Gen2] B2: the Gen 2 garage (one hub only, as the workbench) */
     SDL_zero(g2ui);
+    gen2_missions_ui g2mui;   /* [Gen2] AC2 MISSIONS */
+    SDL_zero(g2mui);
     memset(&uui, 0, sizeof uui);
     int mode = g_direct_test ? 1 : 0;   /* MODE_GARAGE, MODE_FIGHT, the network screens, MODE_ROGUE, MODE_CONTROLS */
     garage_ui gui;
@@ -5168,6 +5174,15 @@ int main(int argc, char **argv) {
                 if (e.type == SDL_EVENT_KEY_DOWN) ga = key_action(e.key.scancode);
                 if (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) ga = button_action(e.gbutton.button);
                 if (gen2_garage_input(&g2ui, ga) == GEN2G_LEAVE) mode = 0;
+                continue;
+            }
+            if (mode == MODE_GEN2_MISSIONS) {   /* [Gen2] MISSION > AC2 MISSIONS */
+                garage_action ga = GA_NONE;
+                if (e.type == SDL_EVENT_KEY_DOWN) ga = key_action(e.key.scancode);
+                if (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) ga = button_action(e.gbutton.button);
+                const int r_ = gen2_missions_input(&g2mui, ga);
+                if (r_ == GEN2M_LEAVE) mode = 0;
+                if (r_ == GEN2M_FLY) { mode = 0; g_gen2_fly_stage = gen2_missions_fly_stage(&g2mui); gcmd = GC_GEN2_TEST; }
                 continue;
             }
             if (mode == MODE_AIPILOT) {   /* GARAGE > AI PILOT */
@@ -7684,6 +7699,13 @@ int main(int argc, char **argv) {
             if (d == GA_NONE) d = script_action();
             if (gen2_garage_input(&g2ui, d) == GEN2G_LEAVE) mode = 0;
         }
+        if (mode == MODE_GEN2_MISSIONS) {   /* [Gen2] AC2 MISSIONS */
+            garage_action d = pad_direction(pads[0], SDL_GetTicks());
+            if (d == GA_NONE) d = script_action();
+            const int r_ = gen2_missions_input(&g2mui, d);
+            if (r_ == GEN2M_LEAVE) mode = 0;
+            if (r_ == GEN2M_FLY) { mode = 0; g_gen2_fly_stage = gen2_missions_fly_stage(&g2mui); gcmd = GC_GEN2_TEST; }
+        }
         if (mode == MODE_AIPILOT) {
             garage_action d = pad_direction(pads[0], SDL_GetTicks());
             if (d == GA_NONE) d = script_action();
@@ -7770,6 +7792,14 @@ int main(int argc, char **argv) {
             if (pw < 1 || ph < 1) { SDL_Delay(10); continue; }
             acr_render_begin(pw, ph, 18, 22, 28);
             gen2_garage_draw(&g2ui, acr_render_hud(0, 0, pw, ph));
+            MENU_PRESENT();
+        }
+        if (mode == MODE_GEN2_MISSIONS) {   /* [Gen2] AC2 MISSIONS */
+            int pw = 0, ph = 0;
+            SDL_GetWindowSizeInPixels(window, &pw, &ph);
+            if (pw < 1 || ph < 1) { SDL_Delay(10); continue; }
+            acr_render_begin(pw, ph, 18, 22, 28);
+            gen2_missions_draw(&g2mui, acr_render_hud(0, 0, pw, ph));
             MENU_PRESENT();
         }
         if (mode == MODE_AIPILOT) {
@@ -7933,6 +7963,14 @@ int main(int argc, char **argv) {
                 else if (!gen2_garage_open(&g2ui, why_, sizeof why_)) garage_say(&gui, why_);
                 else mode = MODE_GEN2_GARAGE;
             }
+            if (gcmd == GC_GEN2_MISSIONS) {   /* [Gen2] AC2's story missions: one player, on this PC only */
+                char why_[200];
+                if (!ACR_GEN2) {}
+                else if (g_hubs2 || g_split_session || g_net || g_save_slot != 0)
+                    garage_say(&gui, "AC2 MISSIONS: NOT IN A SPLIT SCREEN OR ONLINE SESSION YET.");
+                else if (!gen2_missions_open(&g2mui, why_, sizeof why_)) garage_say(&gui, why_);
+                else mode = MODE_GEN2_MISSIONS;
+            }
             if (gcmd == GC_AC1_WORKBENCH) {   /* the AC1 workbench: one player, on this PC only */
                 if (g_hubs2 || g_split_session || g_net || g_save_slot != 0)
                     garage_say(&gui, "THE AC1 WORKBENCH: NOT IN A SPLIT SCREEN OR ONLINE SESSION.");
@@ -7965,10 +8003,13 @@ int main(int argc, char **argv) {
                     if (!g_ai_mode) { g_ai_mode = ACR_GEN1_AI_BALANCED; g_gen2_menu_ai = 1; }
                     /* [Gen2] on Armored Core 2's first arena (BACK+LEFT / F7: the next);
                      * an import from before the AC2 stages: AC TEST's own stage */
-                    SDL_snprintf(p_, sizeof p_, "%s/gen2/ac2/stages/150/stage.toml", dir);
+                    /* [Gen2] AC2 MISSIONS: the mission's map in place of the arena */
+                    const int st_ = g_gen2_fly_stage >= DEMO_STAGE_AC2_BASE ? g_gen2_fly_stage : 1150;
+                    g_gen2_fly_stage = -1;
+                    SDL_snprintf(p_, sizeof p_, "%s/gen2/ac2/stages/%d/stage.toml", dir, st_ - DEMO_STAGE_AC2_BASE);
                     if (SDL_GetPathInfo(p_, NULL)) {
                         g_test_stage_gen1 = g_test_stage;
-                        g_test_stage = 1150;
+                        g_test_stage = st_;
                     } else
                         garage_say(&gui, "NO AC2 ARENAS IN THIS IMPORT: RE-IMPORT THE ARMORED CORE 2 DISC FOR THEM.");
                     gcmd = GC_TEST;
@@ -10260,6 +10301,13 @@ int main(int argc, char **argv) {
                 if (g_gen2_link_live) acr_gen2_ext_from_battle(&battle.f[1], &g_gen2_link);
                 for (int k_ = 0; k_ < 2; ++k_)
                     if (g_g2p[k_].live && !(k_ == 1 && g_gen2_link_live)) acr_gen2_ext_from_battle(&battle.f[k_], &g_g2p[k_].link);
+                /* [Gen2] an extension booster's flame (fx.h) */
+                fx_set_ext_flame(1, g_gen2_link_live && g_gen2_link.ac.ext_flame
+                                        ? (g_gen2_link.stats.ext_kind == ACR_GEN2_EXT_DIVE ? 2 : 1)
+                                    : g_g2p[1].live && g_g2p[1].link.ac.ext_flame
+                                        ? (g_g2p[1].link.stats.ext_kind == ACR_GEN2_EXT_DIVE ? 2 : 1) : 0);
+                fx_set_ext_flame(0, g_g2p[0].live && g_g2p[0].link.ac.ext_flame
+                                        ? (g_g2p[0].link.stats.ext_kind == ACR_GEN2_EXT_DIVE ? 2 : 1) : 0);
                 if (g_gen2_link_live && battle.f[1].gen2_en_spent) {
                     g_gen2_link.ac.energy -= battle.f[1].gen2_en_spent;
                     if (g_gen2_link.ac.energy < 0) g_gen2_link.ac.energy = 0;
@@ -10752,6 +10800,30 @@ int main(int argc, char **argv) {
             sl.view2 = !(g_split_flip && two_players);   /* player 2's AC */
             sl.beeps2 = g_warn_beeps2;
             g_warn_beeps2 = 0;
+            /* [Gen2] AC2's own sounds for AC2 ACs (sfx.c "Gen 2"): their
+             * movement states from the links, and the AC2 computer's voice
+             * (the pilot's head part picks it) when you fly one. */
+            sl.gen2_voice = -1;
+#if ACR_GEN2
+            if (g_gen2_link_live && nf > 1) {
+                sl.gen2[1].on = 1;
+                sl.gen2[1].state = g_gen2_link.ac.state;
+                sl.gen2[1].ob_charge = (int16_t)SDL_min(g_gen2_link.ac.ob_charge, 30000);
+                sl.gen2[1].shield_up = g_gen2_link.ac.shield_up;
+            }
+            for (int k_ = 0; k_ < 2 && k_ < nf; ++k_) {   /* the pilots (B4: either player) */
+                const gen2_pilot_s *gp_ = &g_g2p[k_];
+                if (!gp_->live) continue;
+                sl.gen2[k_].on = 1;
+                sl.gen2[k_].state = gp_->link.ac.state;
+                sl.gen2[k_].ob_charge = (int16_t)SDL_min(gp_->link.ac.ob_charge, 30000);
+                sl.gen2[k_].shield_up = gp_->link.ac.shield_up;
+            }
+            /* the voice: the listening player's own AC's computer (player 1's on a shared screen) */
+            if (ear >= 0 && ear < 2 && g_g2p[ear].on)
+                sl.gen2_voice = g_g2p[ear].file_ok ? acr_gen2_acfile_voice(&g_g2p[ear].file) : 2;
+            sl.gen2_test_mode = g_gen2_menu && !g_gen2_arena;
+#endif
             sfx_p2_output(sl.split && g_split_out.sound_pick >= SPLIT_SOUND_DEVICE ? g_audio_id[g_split_out.sound_pick - SPLIT_SOUND_DEVICE] : 0);
             if (!g_paused) sfx_update(&battle, &sl, SDL_GetTicksNS());
         }

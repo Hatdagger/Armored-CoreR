@@ -98,6 +98,12 @@ typedef struct fx_rig {
  * play (user, 2026-11-27). Unknown parts get the default orange / blue. */
 void fx_part_colour(const char *booster, const char *blade, uint8_t flame[3], uint8_t beam[3]);
 void fx_set_rig(int fighter, const fx_rig *rig);
+/* [Gen2] An AC2 extension booster burning on fighter `fighter` this frame
+ * (acr_gen2_ext.h): 0 none, 1 the back booster (its pods blow forward and
+ * push the AC back), 2 the dive booster (they blow up). Its two shoulder
+ * pods are placed from the AC's place and facing, as acr-import puts them
+ * (the arms' extension markers, about 2.9 m out, 9 m up). */
+void fx_set_ext_flame(int fighter, int kind);
 
 /* Forget every shot seen and every effect in flight (a new round). */
 void fx_reset(void);

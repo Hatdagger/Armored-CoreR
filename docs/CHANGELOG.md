@@ -43,6 +43,20 @@ SLUS_200.14's own draw code (run in an emulator) and its pictures from the disc.
 
 **Way back.** Revert this change (`battle_hud_gen2.c`, the `gen2` HUD fields, `export_hud`, the motion 61 read,
 `gen2_ac_shield`).
+
+## 2026-12-17: [Gen 2] Armored Core 2's own fight sounds and computer voice
+
+**Why.** Owner approved the Gen 2 task list, 2026-12-17 (item 10: AC2's sound effects and voice lines from the disc).
+
+**Now.** acr-import exports AC2's battle sound bank, its sound-code table, each weapon's shot sound and the English
+computer voice (gen2/ac2/sfx, gen2/ac2/voice). In `ACR_GEN2` builds AC2 ACs play AC2's sounds (booster, overboost,
+blade, landings, footsteps, shield, shots, missile loops, destruction, the AC2 FCS's lock beeps) and, when you fly
+one, its computer speaks the start and end lines and the temperature warning. Gen 1 ACs and Gen 1 builds are
+unchanged. docs/research/gen2-sound.md.
+
+**Way back.** Revert the PR (acr_sfx_ac2.{h,c}, the Gen 2 section of sfx.c, the `gen2` fields of `sfx_listen`).
+Without a re-import the files are missing and AC2 ACs simply keep Gen 1's sounds.
+
 ## 2026-12-17: [Gen2] AC2's own stage names
 
 **Why.** Gen 2 project, owner 2026-12-16/17 ("do as much meaningful work as possible"), follow-up to the AC2 arena
@@ -178,6 +192,22 @@ AC2 ARENA goes back to ACR's screens. The importer change only adds spaces and l
 
 **Way back.** Revert the merge commit (`git revert -m 1 <merge>`). Version 2 files then show as OLD in
 DATA > REPLAYS and aren't played; version 1 files are unaffected. Saves don't change.
+
+## 2026-12-17: [Gen2] AC2 story missions, part 1: the list, briefings and mission maps
+
+**Why.** Gen 2 project, owner approved 2026-12-17: start Armored Core 2's story mode (the map loader, the enemy
+data, the mission scripts, the briefings), then make the first missions playable.
+
+**Now.** acr-import reads AC2's mission list (37 missions), every briefing, the 43 mission maps (as stages), each
+map's radio lines and its unit placements with the enemies' AP and weapons (docs/research/gen2-missions.md, with
+the mission script language decoded there). Gen 2 builds: MISSION > AC2 MISSIONS lists the missions, shows AC2's
+own briefing page by page, and on its last page flies the mission's map as GEN 2 TEST does (your Gen 2 pilot,
+GEN 2 TEST's opponent standing where the first enemy stands). Needs RE-IMPORT DISC for AC2. Enemies, radio and the
+missions' goals come next. Gen 1 builds are unchanged (the row and the screen are behind ACR_GEN2; the importer's
+new files are only read by Gen 2 builds).
+
+**Way back.** Revert the PR (`acr_missions_ac2.{h,c}`, `acr_gen2_missions.{h,c}`, `gen2_missions.{h,c}`, the
+AC2 MISSIONS row in garage.c and its lines in main.c). Imports keep the extra folders, which nothing else reads.
 
 ## 2026-12-17: Title screen showed PILOT CAREER (two screens with one number)
 
@@ -882,6 +912,17 @@ test's count back by 8 (drop its C44-C51 lines and the C45 clock line).
 
 **Way back.** Revert this change (raven_news.{h,c}, the RAVEN NEWS thread in mail.c, the one-line hooks in
 garage.c, missions.c, arena.c, main.c, and `/v1/news` in relay/worker.js). Leftover files are ignored.
+## 2026-12-17: [Gen2] AC2 extension pods on their real mounts, booster flame
+
+**Why.** Gen 2 project, follow-up to the extension parts: the pods sat at a guessed spot.
+
+**Now.** acr-import puts the pods on the arms' extension markers (ids 4 and 6, SLUS_200.14 0x13E3D8), as AC2 does;
+marker ids are read from the model (`acr_ac2_tri.marker_id`). The extension boosters show a flame out of the pods.
+The pods' open motion was checked: one-frame poses on the disc, so opening stays instant. Needs RE-IMPORT DISC for
+AC2. Details: docs/research/gen2-extensions.md.
+
+**Way back.** Revert the merge commit (`git revert -m 1 <merge>`).
+
 ## 2026-12-17: [Gen2] AC2 extension parts work (boosters, relation missiles, anti-missile pods)
 
 **Why.** Gen 2 project, follow-up to PR #443: AC2's AI already decided when to use its extension, but ACR had none.

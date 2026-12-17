@@ -81,13 +81,35 @@ from frame 61. `acr_gen2_ai_link.c` hands the AI's L3 presses to the link (`ext_
 Player (GEN 2 PILOT): L3 (AC2's default); with DUAL ANALOG (L3 is OVER BOOST there) Y; keyboard Z. The HUD shows
 the extension bottom right: its type, rounds left and BOOST / READY / NO EN / ON / OFF / RELOAD / EMPTY.
 
-## Not done / stand-ins
+## Where the pods sit (2026-12-17, second pass)
 
+- Models: extension k (1-8, F 3599 + k) = right pod B 760 + k, left pod B 800 + k, motion banks B 780 + k / 820 + k
+  (loader `0x1B1F18`). Pod instances: unit +0xC58 (left), +0xC5C (right), cleared when unit +0x75E (the extension
+  part) is 0 (`0x141368`).
+- Markers in AC2 models are one-triangle strips with no texture whose vertex colour alpha is 255; their id is the
+  colour's red. `0x123DA0` looks one up by id. `0x13E3D8` sets the AC's attach points: unit +0xDB0 + 0x50 k from
+  markers 0, 2 (back units), 4, 6 (extension pods, left and right), 8, ... of the whole AC.
+- Markers 4 and 6 are on the ARMS (e.g. EAN-CEX, B 354: +-1.40 m off the shoulder mesh). `0x13A278` draws the pod
+  at that point each frame. acr-import now puts the pods there (`ext_mount`).
+- Arms without them (B 351, 352, 355, 362, 372): `0x13E278` falls back to the AC's root node with no offset. Arena
+  Ravens carry extensions on 362 and 372; acr-import keeps a stand-in beside the back mounts for those.
+- The relation pods' launch points are the pod's markers 12 and 13 (`0x142350` with 12.0, 13.0).
+
+## The open motion
+
+`0x1425B8` plays the pod's motion 1 with a 10-frame blend and waits for it (`0x128330`); `0x142618` plays motion 2 on
+the way off. In the disc's banks only BRM-02 (B 784 / 824) and AM45 (785 / 825) have motions, and they are one-frame
+still poses; the rest have none. So opening is effectively instant, as ported.
+
+## Booster flame
+
+ACR draws a plume out of each pod while a booster burns (fx_set_ext_flame): forward for the back booster, up for
+the dive booster. AC2's own flame effect and sound 0x32 are not decoded yet.
+
+## Not done
+
+- Sound 0x32 and AC2's own flame look.
+- EXTENSION TP (which arms can carry which extension) is still not decoded (gen2-garage.md); the arms without
+  markers 4 / 6 above may be part of the answer.
 - Online VERSUS (acr_gen2_vs): no extensions yet; the extension button isn't sent between PCs, so the pods stay
   off there.
-
-- The pods' open motion (`0x142590` waits for it; motion banks B 784/785/824/825 not decoded): taken as open at
-  once. The mount node (unit +0xC58 / +0xC5C) is not traced: the importer places the pods by the back units' mount,
-  a little inward and up.
-- The flame and sound 0x32 of the boosters are not drawn / played.
-- EXTENSION TP (which arms can carry which extension) is still not decoded (gen2-garage.md).
