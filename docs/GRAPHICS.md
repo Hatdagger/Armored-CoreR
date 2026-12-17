@@ -306,3 +306,48 @@ on desktop GL and on the GLES build (ANTI-ALIASING on and off). At the real stre
 noise). Not seen on a real screen or a tablet yet.
 
 **Way back.** See docs/CHANGELOG.md, 2026-12-08 "HEAT HAZE".
+
+## ATMOSPHERE and SKY LIFE (part of VISUALS, 2026-12-17)
+
+**Why.** Owner, 2026-12-17: "give users more eye candy all around. things to look at, make looking at things feel
+interesting." Our own, not from the discs. Both are on with VISUALS UPGRADED and off with ORIGINAL (no new row).
+
+**ATMOSPHERE** (`src/platform/sdl3/atmos.c`): small things drifting through the air round the camera, by stage:
+snow (Snow Bunkers 32, Snow Town 85), blowing sand (desert 15, Sundown Desert 81), bubbles (Seabed 29), dust motes
+(the indoor halls 22, 26, 27, 75, 82, 84), embers (Red Dusk Town 28), leaves (Forest 33, River Plains 78), pollen
+(Garden Plaza 25, Castle Towers 77), ice glints (Lunar Base 20, Space Ice Floes 21), spray (Ocean Platform 39,
+Flooded City 76, Floating Islands 79), ash (Scaffold Yard 24, Night City 36). Other stages: none. At most 320
+specks, one draw.
+
+**SKY LIFE** (`src/platform/sdl3/skylife.c`): things going on in the sky itself, far away. They sit on the sky
+(turn with the camera, never come nearer) and the stage is drawn over them, so walls and ACs hide them.
+- Blue-sky stages (`demo_stage_blue_sky`): a flock of 5 to 9 birds crossing low in a V, 30 s in every 38, and a high
+  aircraft drawing a white trail, 44 s in every 70.
+- Night City (36): stars, shooting stars, the aircraft as red and green lights with a white flash.
+- Sundown Desert (81): stars high up, shooting stars. Red Dusk Town (28): a few early stars, the aircraft.
+- Lunar Base, Space Ice Floes (20, 21): more stars, shooting stars, a glinting satellite.
+- A battle on the horizon, on 28, 81, 24, 36 and our missions' maps 15, 106, 136: three fronts with shell bursts
+  lighting the haze and strings of red or yellow tracer climbing from it, each front waxing and waning.
+- Seabed (29) and Flooded City (76): faint slanting shafts of light from above, swaying.
+- Only stages with our own backdrop sky get any of it (plus Seabed's shafts).
+
+**Readable on a 480-line CRT.** Sizes were set on 640x480 pictures: a bird is about 10 pixels across, a star 2 to
+4, a tracer 5; nothing is the size or colour of a shot or a lock box, and it all lies behind the stage and the HUD.
+
+**Looks only.** Each is worked out from a clock and the camera every frame, nothing kept, and the fight never reads
+it: online partners and replays stay in step whatever is on. The clocks stand still while paused.
+
+**Cost, measured** headless (software renderer, 640x480, 4x anti-aliasing, `--test --ai-vs-ai`, 14 s window from
+12 s in, local frame counter), both on vs both off: Snow Bunkers 54.7 -> 56.7 ms a frame, Night City 53.2 -> 55.3,
+Red Dusk Town 37.7 -> 37.2 (noise). So 0 to +2 ms where the whole screen is software-drawn.
+
+**Checked.** Headless pictures of Snow Bunkers (snow), Garden Plaza (birds, pollen), Ocean Platform (aircraft and
+trail, birds), Night City (stars, ash, aircraft lights), Red Dusk Town (embers, tracer, a burst), Lunar Base
+(stars), Seabed (bubbles, shafts). Project Phantasma's stages (76 to 85) and the mission maps were not in the test
+import: same code, not pictured. Not seen on a real screen yet.
+
+**Test aids.** `ACR_ATMOS=<kind number>` forces a kind (0 none); `ACR_SKYLIFE=0` none; `ACR_SKYLIFE_T=<seconds>`
+starts the sky clock there; `ACR_SKYLIFE_AHEAD=1` puts each crossing and one battle front in front of the camera;
+`ACR_CAM_UP=<units>` tips the fight camera up at the sky.
+
+**Way back.** See docs/CHANGELOG.md, 2026-12-17 "Map atmosphere and sky life".

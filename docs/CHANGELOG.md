@@ -25,6 +25,43 @@ went past chapter 10 then reads as all ten cleared (the count is capped) and `st
 else depends on it. To keep the code and drop the arc: delete chapters 11-20 and the second row of
 `acr_gen1_story_arcs`, set `ACR_GEN1_STORY_ARCS` to 1, and put the test's counts back.
 
+## 2026-12-17: Mail motion (rows come in one after another)
+
+**Why.** Owner, 2026-12-17: "give users more eye candy all around". The mail screens' share.
+
+**Now.** `mail_draw` in `src/platform/sdl3/mail.c` (`mo_in`, `g_mo_t`): opening MAIL, a folder, a thread or a mail,
+the rows slide in from the right and fade up one after another (45 ms apart), the rule under a mail's heading
+draws itself, a mail's or thread's lines fade in line by line, and unread stars breathe. All done in about half a
+second; input is never held.
+
+**Way back.** `ACR_NO_FLAIR=1` draws the mail still, as before. Or revert the merge commit
+(`git revert -m 1 <merge>`).
+## 2026-12-17: Map atmosphere and sky life (part of VISUALS)
+
+**Why.** Owner, 2026-12-17: "give users more eye candy all around. things to look at". The map ambience slice.
+
+**Now.** See docs/GRAPHICS.md "ATMOSPHERE and SKY LIFE". With GRAPHICS > VISUALS on UPGRADED (the standard):
+- Drifting specks by stage: snow, sand, bubbles, dust motes, embers, leaves, pollen, ice glints, spray, ash.
+- In the sky, far off: birds in a V and a high aircraft with its trail under blue skies; stars, shooting stars and
+  a satellite at night and in space; a battle on the horizon (bursts and tracer) on the war-torn stages; light
+  shafts under water.
+- Looks only (the fight never reads them); 0 to +2 ms a frame on the software renderer at 640x480.
+
+**Way back.** Revert the merge commit (`git revert -m 1 <merge>`), or set VISUALS to ORIGINAL. To drop one half
+only: remove the `atmos_draw` or the `skylife_draw` call in `src/platform/sdl3/main.c`; `ACR_ATMOS=0` and
+`ACR_SKYLIFE=0` turn each off for a run. No save or settings file changes.
+## 2026-12-17: End banner (MISSION ACCOMPLISHED / FAILED, and a band behind WIN / LOSE)
+
+**Why.** Owner, 2026-12-17: "give users more eye candy all around". The end-of-fight moment's share.
+
+**Now.** `battle_hud_end_banner` (`src/platform/sdl3/battle_hud.{h,c}`), called from the round-over HUD in `main.c`:
+- A mission flown alone or split screen (not a big match, which keeps its own words): as the fade to black
+  starts, a dark band opens across the view, a line shoots in along its top and bottom, a flash, and
+  MISSION ACCOMPLISHED (blue) or MISSION FAILED (red) closes in from wide-spaced letters. It fades with the screen.
+- Arena / versus / Rogue: the same band, lines and flash behind the disc's WIN / LOSE / DRAW word.
+- Drawn only; the fight, its timing, replays and online play are untouched.
+
+**Way back.** `ACR_NO_FLAIR=1` draws none of it. Or revert the merge commit (`git revert -m 1 <merge>`).
 ## 2026-12-17: Menu flair (hub terminal radar and signal trace, garage part scanner)
 
 **Why.** Owner, 2026-12-17: "give users more eye candy all around". Second part of the hub/garage/menus slice.
