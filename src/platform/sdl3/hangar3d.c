@@ -150,21 +150,50 @@ static void flush_sprites(const hangar3d_view *v) {
     const v3f R = V(v->right[0], v->right[1], v->right[2]), U = V(v->up[0], v->up[1], v->up[2]);
     for (int i = 0; i < g_nsp; ++i) g_sp[i].dist = len(sub(g_sp[i].p, eye));
     qsort(g_sp, (size_t)g_nsp, sizeof g_sp[0], far_first);
-    static acr_vtx q[6];
+    /* One draw per run of sprites with the same blending (2026-12-17, was
+     * one draw each): still far to near, so the picture is the same.
+     * Each sprite is an octagon cut to where its puff still shows (was the
+     * whole square): the puff's alpha falls off as (1 - d)^2, so past
+     * radius `cut` a faint sprite adds less than half a colour step and
+     * the pixel comes out the same. The square's corners were nothing at
+     * all. Fewer pixels to blend, which is what the hub spends on. */
+    static acr_vtx q[SPRITES_MAX * 18];
+    int n = 0;
     for (int i = 0; i < g_nsp; ++i) {
         const sprite *s = &g_sp[i];
+        /* the most one sprite can move a pixel, in colour steps: additive adds
+         * colour x alpha; see-through moves it by at most 255 x alpha */
+        const int top = s->add ? (s->r > s->g ? (s->r > s->b ? s->r : s->b) : (s->g > s->b ? s->g : s->b)) : 255;
+        const float most = (float)s->a / 255.0f * (float)top;
+        float cut = most > 0.5f ? 1.0f - sqrtf(0.5f / most) : 0.0f;
+        cut += 0.06f;   /* a texel and a half: the texture is filtered */
+        if (cut > 1.0f) cut = 1.0f;
+        if (cut < 0.1f) cut = 0.1f;
         const float c = cosf(s->rot) * s->size, sn = sinf(s->rot) * s->size;
         const v3f rx = add(mul(R, c), mul(U, sn)), uy = add(mul(U, c), mul(R, -sn));
-        const v3f k[4] = { sub(sub(s->p, rx), uy), sub(add(s->p, rx), uy), add(add(s->p, rx), uy), add(sub(s->p, rx), uy) };
-        const float uv[4][2] = { { 0, 0 }, { 1, 0 }, { 1, 1 }, { 0, 1 } };
-        static const int idx[6] = { 0, 1, 2, 0, 2, 3 };
-        for (int j = 0; j < 6; ++j) {
-            acr_vtx *o = &q[j];
-            o->x = k[idx[j]].x; o->y = k[idx[j]].y; o->z = k[idx[j]].z;
-            o->r = s->r; o->g = s->g; o->b = s->b; o->a = s->a;
-            o->u = uv[idx[j]][0]; o->v = uv[idx[j]][1];
+        /* the octagon's corners: apothem `cut`, so every corner stays inside the square */
+        v3f k[8];
+        float uv[8][2];
+        for (int j = 0; j < 8; ++j) {
+            const float an = (22.5f + 45.0f * (float)j) * 3.14159265f / 180.0f;
+            const float ox = cosf(an) * cut / 0.92387953f, oy = sinf(an) * cut / 0.92387953f;
+            k[j] = add(s->p, add(mul(rx, ox), mul(uy, oy)));
+            uv[j][0] = 0.5f + 0.5f * ox;
+            uv[j][1] = 0.5f + 0.5f * oy;
         }
-        acr_render_mesh(q, 6, g_puff_tex, s->add ? ACR_MESH_ADD : ACR_MESH_SEMI);
+        for (int t = 1; t < 7; ++t) {
+            const int idx[3] = { 0, t, t + 1 };
+            for (int j = 0; j < 3; ++j) {
+                acr_vtx *o = &q[n++];
+                o->x = k[idx[j]].x; o->y = k[idx[j]].y; o->z = k[idx[j]].z;
+                o->r = s->r; o->g = s->g; o->b = s->b; o->a = s->a;
+                o->u = uv[idx[j]][0]; o->v = uv[idx[j]][1];
+            }
+        }
+        if (i + 1 == g_nsp || g_sp[i + 1].add != s->add) {
+            acr_render_mesh(q, n, g_puff_tex, s->add ? ACR_MESH_ADD : ACR_MESH_SEMI);
+            n = 0;
+        }
     }
     g_nsp = 0;
 }
