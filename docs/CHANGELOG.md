@@ -2,6 +2,23 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-16: Intro movie, title screen and attract demo
+
+**Why.** Owner, 2026-12-16: "Add an intro movie, title screen, attract video etc."
+
+**Now.** At start: a 41 s intro movie made in the engine (two random disc arena ACs fight on a random arena stage, filmed
+with set shots under black bars, our own story lines, then the logo; any button skips), then a title screen (the logo
+over a slowly circling stage, PRESS START). Left alone on the title for 25 s it plays a DEMO fight, then the movie,
+taking turns; any press goes back. The films are `g_rogue_fight` 6: booked nowhere, never recorded for AI pilot
+training, no save touched. New row SYSTEM > SETTINGS > GRAPHICS > TITLE SCREEN (MOVIE + TITLE standard, TITLE ONLY,
+OFF). Key scripts (`ACR_KEYS`), `--test` and every command line that starts elsewhere skip it. Testing aids
+`ACR_TITLE`, `ACR_TITLE_DEMO`, `ACR_TITLE_NO_MOVIE`, `ACR_TITLE_STAGE`, `ACR_NO_TITLE`, and `ACR_SHOT_EVERY` for
+spaced screenshots. docs/TITLE.md.
+
+**Way back.** Set TITLE SCREEN to OFF (the old start, straight to the hub). To take it out: revert the PR
+(`title.{h,c}`, `MODE_TITLE` and the `g_rogue_fight == 6` branches in main.c, the settings row and
+`title_screen` in settings.toml, which older builds simply ignore).
+
 ## 2026-12-15: Co-op Arena for 2-4 players in a big match
 
 **Why.** Owner, 2026-12-15: "increase coop to 4 players and just multiply enemies to 4 for arena", "not just Rogue

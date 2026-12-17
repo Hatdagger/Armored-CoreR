@@ -27,7 +27,7 @@
     .fx_volume = 7, .menu_volume = 7, .music_volume = 7, .vibration = 7, .world_mirror = 1,                                      \
     .hud_color = HUD_LOOK_GREEN, .lock_sight = HUD_LOOK_SIGHT_SMALL, .autosave = 1, .antialias = 1,              \
     .visuals = 1, .ac_lighting = 1, .flash_lights = 1, .glow = 1, .shadows = 1, .contrails = 1,                  \
-    .landing_dust = 1, .boost_dust = 1, .damage_smoke = 1, .splashes = 1, .heat_haze = 1, .fight_intro = 1, .player_emblems = 1, \
+    .landing_dust = 1, .boost_dust = 1, .damage_smoke = 1, .splashes = 1, .heat_haze = 1, .fight_intro = 1, .title_screen = 2, .player_emblems = 1, \
     .gen2_pilot = SETTINGS_GEN2_PILOT_GARAGE }
 game_settings g_settings = SETTINGS_STANDARD;
 
@@ -131,6 +131,7 @@ void settings_load(void) {
      * copy on the original look. Such a file loads as UPGRADED. */
     s->visuals = file_value(t, "visuals", s->visuals, 0, 1);
     s->fight_intro = file_value(t, "fight_intro", s->fight_intro, 0, 1);
+    s->title_screen = file_value(t, "title_screen", s->title_screen, 0, 2);
     s->player_emblems = file_value(t, "player_emblems", s->player_emblems, 0, 1);
 #if !ACR_GEN2
     s->gen2_test = 0;   /* release gate: Gen 2 test AC hidden */
@@ -166,13 +167,14 @@ int settings_save(void) {
         "frame_rate       = %d   # 0 the screen's own, 1 60 at most, 2 30 at most\n"
         "visuals          = %d   # 1 upgraded (disc lighting, flash lights, glow, AC shadows, contrails, dust, smoke, splashes, heat haze), 0 original (none of them)\n"
         "fight_intro      = %d   # 1 a skippable intro before READY (Arena, VS), 0 straight to READY\n"
+        "title_screen     = %d   # 2 intro movie + title screen (demos when idle), 1 title screen only, 0 straight to the hub\n"
         "player_emblems   = %d   # 1 other players' emblems show on their ACs online (their own pictures too), 0 not\n"
         "gen2_opponent    = %d   # GEN 2 TEST's AC2 opponent: its place in the import's gen2/ac2/acs.toml (0 the test AC)\n"
         "gen2_pilot       = %d   # GEN 2 TEST: what you fly: 0 your own AC, 255 your GEN 2 GARAGE AC, else 1 + the AC2 AC's place in acs.toml\n",
         g_settings.fullscreen, g_settings.window, w, h, g_settings.hud_wide, g_settings.smooth_anim,
         g_settings.fx_volume, g_settings.menu_volume, g_settings.music_volume, g_settings.vibration, g_settings.gen2_test,
         g_settings.world_mirror, g_settings.hud_color, g_settings.lock_sight, g_settings.autosave,
-        g_settings.render_scale, g_settings.antialias, g_settings.frame_cap, g_settings.visuals, g_settings.fight_intro, g_settings.player_emblems, g_settings.gen2_opponent,
+        g_settings.render_scale, g_settings.antialias, g_settings.frame_cap, g_settings.visuals, g_settings.fight_intro, g_settings.title_screen, g_settings.player_emblems, g_settings.gen2_opponent,
         g_settings.gen2_pilot);
     return n > 0 && n < (int)sizeof text && SDL_SaveFile(path, text, (size_t)n);
 }
@@ -182,7 +184,7 @@ int settings_save(void) {
 enum { V_FULLSCREEN, V_WINDOW, V_HUD, V_HUD_COLOR, V_SIGHT, V_ANIM, V_MIRROR, V_SCALE, V_AA, V_FPS, V_COUNT };
 enum { A_FIGHT, A_MENU, A_MUSIC, A_VIBRATION, A_COUNT };
 /* GRAPHICS (2026-12-07, docs/GRAPHICS.md; one VISUALS row since 2026-12-08) */
-enum { G_VISUALS, G_INTRO, G_EMBLEMS, G_COUNT };
+enum { G_VISUALS, G_INTRO, G_TITLE, G_EMBLEMS, G_COUNT };
 #ifndef ACR_GEN2
 #define ACR_GEN2 0
 #endif
@@ -239,6 +241,7 @@ static void change(settings_ui *ui, int dir) {
         switch (ui->cur) {
         case G_VISUALS: s->visuals = !s->visuals; settings_visuals(); break;
         case G_INTRO: s->fight_intro = !s->fight_intro; break;
+        case G_TITLE: s->title_screen = (s->title_screen + dir + 3) % 3; break;
         case G_EMBLEMS: s->player_emblems = !s->player_emblems; break;
         default: return;
         }
@@ -272,6 +275,7 @@ int settings_input(settings_ui *ui, garage_action a) {
             g_settings.visuals = d.visuals;
             settings_visuals();
             g_settings.fight_intro = d.fight_intro;
+            g_settings.title_screen = d.title_screen;
             g_settings.player_emblems = d.player_emblems;
         } else if (ui->page == 0) {
             g_settings.fullscreen = d.fullscreen; g_settings.window = d.window;
@@ -336,7 +340,7 @@ void settings_draw(settings_ui *ui, float hud_w, int elapsed_ms) {
                                                   "3D RESOLUTION", "ANTI-ALIASING", "FRAME RATE" };
     static const char *const k_audio[A_COUNT] = { "FIGHT SOUNDS", "MENU SOUNDS", "MUSIC", "VIBRATION" };
     static const char *const k_ai[I_ALL] = { "TEST OPPONENT", "GEN 2 OPPONENT", "GEN 2 PILOT" };
-    static const char *const k_gfx[G_COUNT] = { "VISUALS", "FIGHT INTRO", "PLAYERS' EMBLEMS" };
+    static const char *const k_gfx[G_COUNT] = { "VISUALS", "FIGHT INTRO", "TITLE SCREEN", "PLAYERS' EMBLEMS" };
     char line[64];
     for (int r = 0; r < n; ++r) {
         const float y = 56 + r * step;
@@ -360,6 +364,7 @@ void settings_draw(settings_ui *ui, float hud_w, int elapsed_ms) {
             switch (r) {
             case G_VISUALS: value = g_settings.visuals ? "< UPGRADED >" : "< ORIGINAL >"; break;
             case G_INTRO: value = g_settings.fight_intro ? "< ON >" : "< OFF >"; break;
+            case G_TITLE: value = g_settings.title_screen == 2 ? "< MOVIE + TITLE >" : g_settings.title_screen ? "< TITLE ONLY >" : "< OFF >"; break;
             case G_EMBLEMS: value = g_settings.player_emblems ? "< SHOW >" : "< HIDE >"; break;
             default: value = ""; break;
             }
@@ -425,6 +430,8 @@ void settings_draw(settings_ui *ui, float hud_w, int elapsed_ms) {
     }
     if (ui->page == SETTINGS_PAGE_GRAPHICS && ui->cur == G_INTRO)
         acr_hud_text(lx + 16, fy, "ARENA AND VS: A SHORT INTRO BEFORE READY. A SKIPS.", HINT);
+    if (ui->page == SETTINGS_PAGE_GRAPHICS && ui->cur == G_TITLE)
+        acr_hud_text(lx + 16, fy, "AT START: THE MOVIE, THEN THE TITLE (DEMOS WHEN IDLE).", HINT);
     if (ui->page == 0) hud_sample(hud_w * 0.5f - 125, 40 + 50 + n * step + 10);
     if (ui->page == 0 && ui->cur == V_HUD_COLOR)
         acr_hud_text(lx + 16, fy, "HUD COLOR: IN PLACE OF THE HUD'S GREEN. RED STAYS RED.", HINT);
