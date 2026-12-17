@@ -2,6 +2,17 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-17: Stability sweep, batch 2 (Rogue preparation button label)
+
+**Why.** The sweep's second half (ACR Arena, Rogue Arena, split-screen and online versus, online co-op missions
+C2 and C38 over 127.0.0.1: all ran, no desync) found one wrong label.
+
+**Now.** Rogue Arena's PREPARATION pane said "TRIANGLE COMPARE" while the bottom bar says "Y COMPARE"; it says
+"Y COMPARE" now (`rogue_prep.inc`). Split-screen HUD text running off each half was looked at: it only happens on a
+test import without `hud/` (the fallback font); a real disc import's HUD fits.
+
+**Way back.** Revert the one string in `src/platform/sdl3/rogue_prep.inc`.
+
 ## 2026-12-16: Intro movie, title screen and attract demo
 
 **Why.** Owner, 2026-12-16: "Add an intro movie, title screen, attract video etc."
