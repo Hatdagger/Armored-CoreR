@@ -10,7 +10,11 @@
 /* Stages shown so far, kept loaded (a stage's textures stay with GL once
  * made, so loading one again would only add more). The pickers offer 21
  * at most (stage_list.h). */
+#if defined(ACR_GEN2) && ACR_GEN2
+#define PREVIEW_MAX 40   /* [Gen2] B4: AC2's fourteen VS stages too */
+#else
 #define PREVIEW_MAX 24
+#endif
 #define RETRY_MS 5000      /* a stage the import lacked is looked for again after this */
 #define TURN_S 150.0f      /* one full circle of the camera (slow: owner, 2026-12-02) */
 #define SWAY_S 50.0f       /* one sway back and forth, indoors */

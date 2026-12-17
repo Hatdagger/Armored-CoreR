@@ -111,6 +111,13 @@ typedef struct acr_gen2_ac {
     uint8_t ext_turn;       /* the interceptor's every-other-look counter (unit +0xC97) */
     int16_t ext_step, ext_count;   /* +0x1868, +0x186A */
     uint16_t ext_ammo;      /* the extension weapon's rounds (unit +0xAC8) */
+    /* [Gen2] 2026-12-17, for the drawn model's motion (gen2_ac.c): what this
+     * frame's buttons held, as AC2's state frame handlers see them. */
+    uint8_t held_dir;       /* acr_gen2_dir of this frame's input, 8 = none */
+    int8_t  held_turn;      /* +1 right, -1 left, 0 none */
+    uint8_t held_boost;     /* the booster held and not charging */
+    uint8_t jump_rise;      /* the jump's own rise plays (unit +0xd00, 0x13c0d0): set by the
+                             * squat's take-off, cleared once anything else picks the air motion */
 } acr_gen2_ac;
 
 /* [Gen2] Extension handlers (the function at +0x16C). */

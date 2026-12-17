@@ -190,6 +190,33 @@ static void test_jump(const acr_gen2_stats *s)
     EXPECT(ac.state == ACR_GEN2_ST_STAND);
 }
 
+/* [Gen2] What the drawn model reads (gen2_ac.c, 0x13c0d0): the squat's
+ * take-off plays the jump's rise until the AC falls, and a held direction
+ * hands the air motion over at once. */
+static void test_jump_rise(const acr_gen2_stats *s)
+{
+    acr_gen2_ac ac;
+    acr_gen2_input left = in_none();
+    int frames = 0;
+    left.left = 1;
+    acr_gen2_move_init(&ac, s);
+    run(&ac, s, in_boost(), 1);
+    run(&ac, s, in_none(), k_gait.crouch_frames + 1);
+    EXPECT(ac.state == ACR_GEN2_ST_AIR && ac.jump_rise == 1);
+    EXPECT(ac.held_dir == ACR_GEN2_DIR_NONE && ac.held_turn == 0 && ac.held_boost == 0);
+    while (ac.state == ACR_GEN2_ST_AIR && ac.vy <= 0.0f && frames++ < 400) {
+        EXPECT(ac.jump_rise == 1);
+        run(&ac, s, in_none(), 1);
+    }
+    run(&ac, s, in_none(), 1);
+    EXPECT(ac.jump_rise == 0);                  /* falling: motion 37 */
+    acr_gen2_move_init(&ac, s);
+    run(&ac, s, in_boost(), 1);
+    run(&ac, s, in_none(), k_gait.crouch_frames + 1);
+    run(&ac, s, left, 1);
+    EXPECT(ac.jump_rise == 0 && ac.held_dir == ACR_GEN2_DIR_L);
+}
+
 /* Flying: the booster lifts to the rise speed and drains every frame; run dry
  * and it cuts out until the bar is full again. */
 static void test_flight_and_charge(const acr_gen2_stats *s)
@@ -649,6 +676,7 @@ int main(void)
     test_ground_boost(&s);
     test_dash_jump(&s);
     test_jump(&s);
+    test_jump_rise(&s);
     test_flight_and_charge(&s);
     test_red_zone(&s);
     test_hard_landing(&s);

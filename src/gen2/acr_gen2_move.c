@@ -100,6 +100,7 @@ static void set_state(acr_gen2_ac *ac, int state)
     ac->pending = 0;
     ac->state_frame = 0;
     ac->changed = 1;
+    ac->jump_rise = 0;
 }
 
 /* 0x140af8: turning speeds up by accel a frame while a turn button is held
@@ -356,12 +357,18 @@ static void st_crouch(acr_gen2_ac *ac, const acr_gen2_stats *s, const acr_gen2_g
     ac->vz = 0.0f;
     ac->vy = -s->jumpspd;
     set_state(ac, ACR_GEN2_ST_AIR);
+    ac->jump_rise = 1;  /* [Gen2] 0x13c0d0: the air state's first frame sees the squat's motion (35) */
     ac->events = 0;     /* the first frame up is the full jump speed: no gravity, no booster yet */
 }
 
 /* 0x13c0d0 */
 static void st_air(acr_gen2_ac *ac, const acr_gen2_stats *s, const acr_gen2_input *in, int dir)
 {
+    /* [Gen2] 2026-12-17: the air motion's choice (0x13c0d0) keeps the jump's
+     * rise (motion 36) only while no direction or turn is held, and, without
+     * the booster, only while still going up (y points down). */
+    if (dir != ACR_GEN2_DIR_NONE || in->turn) ac->jump_rise = 0;
+    else if (!(in->boost && !ac->charging) && ac->vy > 0.0f) ac->jump_rise = 0;
     turn(ac, in, s->turn_accel, s->turn_maxspd);
     if (dir != ACR_GEN2_DIR_NONE) move(ac, s, dir, s->flymv_accel, s->flymv_maxspd);
     else brake(ac, MUL(s->flymv_accel, 0.25f));
@@ -946,6 +953,9 @@ void acr_gen2_move_step(acr_gen2_ac *ac, const acr_gen2_tuning *t, const acr_gen
     int two = s->leg_kind == ACR_GEN2_LEGS_TWO;
     float px = ac->x, pz = ac->z, moved, speed;
 
+    ac->held_dir = (uint8_t)dir;
+    ac->held_turn = (int8_t)(in->turn > 0 ? 1 : in->turn < 0 ? -1 : 0);
+    ac->held_boost = (uint8_t)(in->boost && !ac->charging);
     overboost_switch(ac, s, in, ground_y);
     if (ac->blade_wait > 0) ac->blade_wait--;      /* 0x138b8c, before the frame */
     ext_step(ac, s, in);                           /* [Gen2] 0x1423C0, before the state (0x139098) */
