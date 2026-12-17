@@ -2,22 +2,30 @@
 
 Changes big enough to need a way back. Newest first.
 
-## 2026-12-17: [Gen2] AC2 extension parts work (boosters, relation missiles, anti-missile pods)
+## 2026-12-16: Ghost pilots: players' own emblem pictures, every Community Arena pilot labelled AI
 
-**Why.** Gen 2 project, follow-up to PR #443: AC2's AI already decided when to use its extension, but ACR had none.
-Owner, 2026-12-16: do as much meaningful Gen 2 work as possible.
+**Why.** The owner's "do more" night (2026-12-16); the coordinator's ask: let players upload their trained pilot
+with their build and emblem so others can fight it offline as a ghost with that player's name and habits,
+labelled as AI. The trained pilot, its build, the offline list and the habits were already the Community Arena
+(AI pilot training steps 1-4); the emblem went by name only, so a picture of a player's own showed for nobody else,
+and nothing on screen said the pilot was AI.
 
-**Now.** All behind `ACR_GEN2`; details in docs/research/gen2-extensions.md.
-- The 8 AC2 extensions behave as in SLUS_200.14: back and dive boosters (energy, kick, thrust frames), relation
-  missiles (a missile from each launch point with the AC's own volley, then a reload), anti-missile / anti-laser
-  pods (range, angle, chance, misses; REX pays energy a shot).
-- Player (GEN 2 PILOT): L3, Y with DUAL ANALOG, Z on the keyboard. HUD: type, rounds and state bottom right.
-- AC2's arena AI presses its extension (the #443 plans).
-- acr-import: `extension_def` / `extension_weapon` lines in build.toml, the pods on the AC model. Needs RE-IMPORT
-  DISC for AC2.
+**Now.** (docs/AI-PILOT.md "Ghost pilots")
+- GARAGE > AI PILOT > SUBMIT sends the garage's emblem; a picture of the player's own goes as the picture
+  (`emblem_picture`, base64 of the packed emblem, `src/net/acr_emblem_wire.h`). Disc emblems by name only.
+- Relay: the picture is checked whole and kept apart (`builds.emblem`); the list names it `emblem_pic = "<check>"`;
+  `GET /v1/emblems/<code>` serves it while the entry is listed. Owner's page: the picture on the card and REMOVE
+  PICTURE. Relay test 217 checks.
+- Game: COMMUNITY ARENA fetches each picture once and keeps it (`ghost-emblem-<check>.ew`): profile and the
+  ghost's shoulder, offline afterwards. PLAYERS' EMBLEMS HIDE hides them.
+- Labels: AI PILOT (list and profile), PLAYER'S AI GHOST / FLOWN BY HARD AI, "(AI)" after the pilot's name
+  (intro, results, REPORT), intro card GHOST MATCH.
+- Seen headless at 640x480 with a local relay: the profile with the fetched picture and labels, the GHOST MATCH
+  card, the ghost's close-up with its emblem and "PILOT ... (AI)". Not seen on screen: the SUBMIT page's EMBLEM line
+  (needs a 10-fight pilot).
 
-**Way back.** Revert the merge commit (`git revert -m 1 <merge>`). Older build.toml files without the new lines
-load as before (the extension only weighs and drains).
+**Way back.** Revert this change. Entries already sent keep their `emblem_pic` line, which older games skip; the
+`emblem` column can stay (unused) or be dropped. Pictures kept on players' PCs (`ghost-emblem-*.ew`) are unused.
 ## 2026-12-16: Factions removed (allegiance, the war board, war pay)
 
 **Why.** Owner: "Let's drop the factions thing and parts unlocked progression (not counting the arena unlocks).
@@ -79,6 +87,22 @@ test's count back by 8 (drop its C44-C51 lines and the C45 clock line).
 
 **Way back.** Revert this change (raven_news.{h,c}, the RAVEN NEWS thread in mail.c, the one-line hooks in
 garage.c, missions.c, arena.c, main.c, and `/v1/news` in relay/worker.js). Leftover files are ignored.
+## 2026-12-17: [Gen2] AC2 extension parts work (boosters, relation missiles, anti-missile pods)
+
+**Why.** Gen 2 project, follow-up to PR #443: AC2's AI already decided when to use its extension, but ACR had none.
+Owner, 2026-12-16: do as much meaningful Gen 2 work as possible.
+
+**Now.** All behind `ACR_GEN2`; details in docs/research/gen2-extensions.md.
+- The 8 AC2 extensions behave as in SLUS_200.14: back and dive boosters (energy, kick, thrust frames), relation
+  missiles (a missile from each launch point with the AC's own volley, then a reload), anti-missile / anti-laser
+  pods (range, angle, chance, misses; REX pays energy a shot).
+- Player (GEN 2 PILOT): L3, Y with DUAL ANALOG, Z on the keyboard. HUD: type, rounds and state bottom right.
+- AC2's arena AI presses its extension (the #443 plans).
+- acr-import: `extension_def` / `extension_weapon` lines in build.toml, the pods on the AC model. Needs RE-IMPORT
+  DISC for AC2.
+
+**Way back.** Revert the merge commit (`git revert -m 1 <merge>`). Older build.toml files without the new lines
+load as before (the extension only weighs and drains).
 ## 2026-12-17: [Gen2] AC2 emblems on the player's Gen 2 AC (and the arena Ravens')
 
 **Why.** Owner approved the Gen 2 task list on 2026-12-17, item 16: AC2's emblem picker (Gen 2 project).

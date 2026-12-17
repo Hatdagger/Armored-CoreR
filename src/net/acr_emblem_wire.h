@@ -43,4 +43,14 @@ int acr_emblem_wire_unpack(const uint8_t *in, int len, uint8_t *rgba, int *smoot
  * matches' lobbies (net_party.c). Never 0. */
 uint32_t acr_emblem_wire_check(const uint8_t *data, int len);
 
+/* Ghost pilots (2026-12-16): a player's own emblem picture rides with their
+ * AI pilot's Community Arena entry as base64 text (the relay keeps it apart
+ * from the list and serves it by entry code). Standard base64, '=' padded.
+ * Encode returns the characters written (out gets a 0 after them), 0 when
+ * cap is too small. Decode skips nothing: any character outside the
+ * alphabet, or a bad length, gives 0; else the bytes written. */
+#define ACR_EMBLEM_WIRE_B64_MAX (((ACR_EMBLEM_WIRE_MAX + 2) / 3) * 4 + 1)
+int acr_emblem_wire_b64_encode(const uint8_t *data, int len, char *out, int cap);
+int acr_emblem_wire_b64_decode(const char *in, int len, uint8_t *out, int cap);
+
 #endif
