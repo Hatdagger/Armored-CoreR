@@ -626,6 +626,7 @@ int demo_load(const char *import_dir, const int parts[SLOT_COUNT], demo_ac *out,
             SDL_strlcpy(out->weapon_type[out->weapons], ptype[0] && SDL_strcmp(ptype, "ARM UNIT") ? ptype : out->names[s],
                         sizeof out->weapon_type[out->weapons]);
             read_weapon(s, parts[s], t, e, out->names[s], w, &out->look[out->weapons]);
+            out->weapon_slot[out->weapons] = (uint8_t)(s == SLOT_BACK_L ? 1 : s == SLOT_BACK_R ? 2 : 0);
             {   /* [Gen2] its AC2 lock (acr_gen2_fcs.h); -1 when the part has none */
                 acr_gen2_weapon_lock *lk = &out->gen2_lock[out->weapons];
                 const long cls = get_int(t, e, "gen2_lock_class", -1), most = get_int(t, e, "gen2_max_locks", 0),
@@ -658,6 +659,9 @@ int demo_load(const char *import_dir, const int parts[SLOT_COUNT], demo_ac *out,
             const fx_look tl = out->look[j];
             out->look[j] = out->look[j + 1];
             out->look[j + 1] = tl;
+            const uint8_t ts = out->weapon_slot[j];
+            out->weapon_slot[j] = out->weapon_slot[j + 1];
+            out->weapon_slot[j + 1] = ts;
             const acr_gen2_weapon_lock tk = out->gen2_lock[j];
             out->gen2_lock[j] = out->gen2_lock[j + 1];
             out->gen2_lock[j + 1] = tk;

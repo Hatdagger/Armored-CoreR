@@ -1101,6 +1101,7 @@ static struct {
     int file_ok, link_ok, live, ob;
     int on;                    /* this fight's fighter 0 is the pilot (set as GEN 2 TEST starts) */
     int index;                 /* the roster entry flown (-1: none) */
+    int head_maker;            /* its head's maker (shop.toml): AC2's HUD design, 0 Zio */
 } g_g2p = { .index = -1 };
 #define GEN2_PILOT_ON() (ACR_GEN2 && g_gen2_menu && g_settings.gen2_pilot > 0 && !g_rogue_fight && !g_net)
 
@@ -1131,6 +1132,17 @@ static void gen2_pilot_ready(void) {
     if (m) {
         gen2_ac_gait(m, &gait);
         g_g2p.file_ok = acr_gen2_acfile_parse(gen2_ac_build_text(m), &g_g2p.file);
+    }
+    /* The head's maker picks AC2's HUD design (battle_hud_gen2.c): build.toml's
+     * "shop_head = <F id>" looked up in the shop. */
+    g_g2p.head_maker = 0;
+    {
+        const char *bt = m ? gen2_ac_build_text(m) : NULL;
+        const char *hp = bt ? SDL_strstr(bt, "shop_head") : NULL;
+        if (hp && (hp = SDL_strchr(hp, '=')) != NULL) {
+            const int mk = gen2_garage_part_maker((int)SDL_strtol(hp + 1, NULL, 10));
+            if (mk > 0) g_g2p.head_maker = mk;
+        }
     }
     acr_gen2_link_init(&g_g2p.link, &acr_gen2_tuning_ac2, g_g2p.file_ok ? &g_g2p.file.build : &acr_gen2_test_build, &gait);
     if (g_g2p.file_ok)
@@ -1199,12 +1211,14 @@ static void draw_ac(int who, const acr_gen1_ac *ac, float x, float y, float z, f
     gen2_ac *pilot_ = who == 0 && g_g2p.on ? gen2_pilot_model() : NULL;
     if (pilot_) {   /* [Gen2] B1: you, as your AC2 AC */
         gen2_ac_follow(pilot_, g_g2p.live ? &g_g2p.link.ac : NULL);
+        gen2_ac_shield(pilot_, g_g2p.live && g_g2p.link.ac.shield_up);   /* the left arm's guard pose */
         gen2_ac_draw(pilot_, x, y, z, yaw, ACR_GEN1_MODEL_SCALE, 0, &g_ac_lit);
         demo_model_shadow_next(0, 0, 0);
         return;
     }
     if (who == 1 && GEN2_ON() && (g_gen2 = gen2_ac_load(g_import_dir)) != NULL) {
         gen2_ac_follow(g_gen2, g_gen2_link_live ? &g_gen2_link.ac : NULL);
+        gen2_ac_shield(g_gen2, g_gen2_link_live && g_gen2_link.ac.shield_up);
         gen2_ac_draw(g_gen2, x, y, z, yaw, ACR_GEN1_MODEL_SCALE, 0, &g_ac_lit);
         demo_model_shadow_next(0, 0, 0);
         return;
@@ -9768,6 +9782,7 @@ int main(int argc, char **argv) {
                     const acr_gen1_weapon *wk = &me->weapon[k];
                     if (wk->kind == ACR_GEN1_BLADE && me->weapons > 1) continue;   /* the blade has its own button */
                     if (k == me->current) hs.current = hs.weapons;
+                    hs.gen2.slot[hs.weapons] = ac_data[view].weapon_slot[k];   /* [Gen2] AC2's HUD rows */
                     hs.weapon[hs.weapons].name = ac_data[view].weapon_type[k][0] ? ac_data[view].weapon_type[k] : wk->name;
                     hs.weapon[hs.weapons].ammo = me->ammo[k];
                     hs.weapon[hs.weapons].ammo_max = wk->ammo;
@@ -9895,6 +9910,10 @@ int main(int argc, char **argv) {
                     hs.gen2.overheat = me->gen2_overheat;
                     hs.gen2.kmh_x10 = (int)(acr_gen2_link_kmh(l_) * 10.0f + 0.5f);
                     hs.gen2.ob = l_->ac.state == ACR_GEN2_ST_OVERBOOST ? 2 : l_->ac.ob_charge > 0 ? 1 : 0;
+                    hs.gen2.maker = g_g2p.head_maker;
+                    hs.gen2.locked = me->locked != 0;
+                    hs.gen2.alt = (float)(-ac.sy / 64) / ACR_GEN2_WORLD_PER_UNIT;   /* engine y grows down */
+                    hs.gen2.scope = 1;
                     hs.messages &= ~(unsigned)BATTLE_HUD_MSG_CHARGING;   /* the Gen 1 bar's: not used */
                     if (l_->ac.charging && ((SDL_GetTicks() / 250) & 1)) hs.messages |= BATTLE_HUD_MSG_CHARGING;
                 }

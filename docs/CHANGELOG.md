@@ -2,6 +2,29 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-17: [Gen2] AC2's own battle HUD for an AC2 AC you fly, and the shield arm's guard pose
+
+**Why.** The Gen 2 pilot's HUD (B1) was a first guess. AC2's real HUD is now read from the game: its layout from
+SLUS_200.14's own draw code (run in an emulator) and its pictures from the disc.
+
+**Now.** Behind `ACR_GEN2` only:
+- acr-import writes AC2's six HUD textures (file 10) to `gen2/ac2/hud/hud-a..f.png` (RE-IMPORT DISC for AC2).
+- Flying an AC2 AC in GEN 2 TEST (GEN 2 PILOT) shows AC2's HUD as the game draws it (`battle_hud_gen2.c`,
+  docs/research/gen2-hud.md): AP top left with the enemy's AP, the energy bar down the left with its red zone, the
+  speed dial and km/h bottom left with OVER BOOST, the radar top right with EXTENSION / LEAVING AREA / LOCKED, the
+  weapon list (slot name, picture, ammo), the temperature bar bottom right, the altitude tapes either side of the
+  sight, MISSION TIME for the round clock, and the messages (HIT, DAMAGE, CHARGING, ARMOR LOW, DANGER HEAT, SYSTEM
+  ERROR). Zio heads get AC2's rounded design, other makers the angular one. HUD COLOR maps onto AC2's colours
+  (orange the standard). Imports without the pictures keep the first-guess gauges.
+- A raised shield now moves the left arm into AC2's guard pose (motion 61, blended in and out over a second), on
+  the AI's ACs and yours. acr-import now writes motion 61 for every motion set (the non-biped sets keep it in the
+  bipeds' layout and it was skipped). The old note that the shield plays "motion 19" was a misreading: that is
+  its sound.
+- `tools/gen2/hud_emu.py`: the HUD emulator.
+
+**Way back.** Revert this change (`battle_hud_gen2.c`, the `gen2` HUD fields, `export_hud`, the motion 61 read,
+`gen2_ac_shield`).
+
 ## 2026-12-15: Co-op Arena for 2-4 players in a big match
 
 **Why.** Owner, 2026-12-15: "increase coop to 4 players and just multiply enemies to 4 for arena", "not just Rogue

@@ -76,16 +76,35 @@ typedef struct battle_hud_state {
      * it), the AC2 energy bar bottom centre (its red zone; the caller sets
      * BATTLE_HUD_MSG_CHARGING from the AC2 bar), the
      * heat gauge over it (OVERHEAT), OVER BOOST while it charges or burns,
-     * and the speed in km/h bottom left, one decimal as AC2 shows it. A first
-     * layout: AC2's own HUD positions are still to be measured from the game. */
+     * and the speed in km/h bottom left, one decimal as AC2 shows it.
+     * 2026-12-17: with an import that has AC2's HUD pictures (gen2/ac2/hud)
+     * AC2's own HUD is drawn instead (battle_hud_gen2.c); these gauges stay
+     * for older imports. */
     struct {
         int on;
         int energy, energy_max, red_zone, charging;
         int heat, heat_limit, overheat;      /* any units, the same for both */
         int kmh_x10;                         /* speed, tenths of km/h */
         int ob;                              /* 1 charging, 2 burning */
+        /* AC2's own HUD (battle_hud_gen2.c, docs/research/gen2-hud.md):
+         * the head's maker picks one of its two designs (0 Zio's rounded
+         * frames, 1 the others' angular ones); each weapon's slot names
+         * its row (0 right arm, 1 back left, 2 back right, 3 inside);
+         * the altitude tapes read alt (AC2 units above the floor). */
+        int maker;
+        int slot[BATTLE_HUD_MAX_WEAPONS];
+        int locked;                          /* LOCKED lit: the FCS has a lock */
+        float alt;
+        int scope;                           /* the radar screen's picture, 0-3 */
     } gen2;
 } battle_hud_state;
+
+/* [Gen2] Armored Core 2's own battle HUD, drawn for gen2.on as the game
+ * draws it (battle_hud_gen2.c): its pictures are <import>/gen2/ac2/hud
+ * (acr-import). 0 until an import with them is there; battle_hud_draw
+ * falls back to the first-guess gauges then. */
+int  battle_hud_gen2_ready(const char *import_dir);
+void battle_hud_gen2_draw(const battle_hud_state *s, float hud_w, int frame);
 
 /* Loads the PNGs in <import_dir>/hud. 0 if the import has no HUD pictures (an
  * older import): the HUD is then drawn with plain text and boxes. */

@@ -81,6 +81,14 @@ struct gen2_ac {
     uint8_t fold_stow[2];          /* 0: AC2 has no stow clip, it stays out once deployed */
     uint8_t fold_out[2];           /* it has been deployed */
     int back_ready;                /* bit 0 left, bit 1 right: gen2_ac_back_ready */
+    /* [Gen2] A raised shield (gen2_ac_shield): AC2 plays motion 61, the
+     * guard pose, on the left arm's nodes alone (motion nodes 13-16 = arms
+     * mesh 0-3) as a second channel over the body's motion, blended in and
+     * out over 60 frames (SLUS_200.14 0x13DCB0 / 0x13DDC0). */
+    int shield_clip;               /* the 61_ clip, -1: the import has none */
+    int shield_up;
+    float shield_w;                /* 0 lowered .. 1 raised */
+    float shield_t;                /* seconds since raised (the clip's time) */
 };
 
 static acr_vtx g_out[GEN2_MAX_VERTS];
@@ -363,6 +371,7 @@ static gen2_ac *load_abs(const char *base) {
             if (d->nodes[i].name && !SDL_strcmp(d->nodes[i].name, want) && d->nodes[i].children_count)
                 g->fold_node[side] = (int)i;
     }
+    g->shield_clip = find_clip(g, "61_");
     SDL_Log("gen 2: AC %s loaded from ac.glb: %d primitives, %d textures, %d clips", base, g->nprim, g->ntex,
             g->nclip);
     return g;
@@ -483,6 +492,22 @@ static void pose(gen2_ac *g, int frames) {
         }
     }
     if (frames >= 0) blend_in(g, frames);
+    /* The shield arm's guard pose over the body's motion (see shield_clip). */
+    if (g->shield_clip >= 0 && g->shield_w > 0.0f) {
+        const gen2_clip *C = &g->clip[g->shield_clip];
+        for (int i = 0; i < C->count; ++i) {
+            const gen2_track *T = &g->track[C->first + i];
+            const char *nm = d->nodes[T->node].name;
+            const char *ms = nm && !SDL_strncmp(nm, "arms_", 5) ? SDL_strstr(nm, "_mesh") : NULL;
+            if (T->path != 2 || !ms || ms[5] < '0' || ms[5] > '3' || ms[6]) continue;   /* arms mesh 0-3: the left arm */
+            float q[4], *o = d->nodes[T->node].rotation;
+            sample(T, SDL_min(g->shield_t, C->length), q);
+            const float sg = o[0] * q[0] + o[1] * q[1] + o[2] * q[2] + o[3] * q[3] < 0 ? -1.0f : 1.0f;
+            float len = 0;
+            for (int r = 0; r < 4; ++r) { o[r] += (sg * q[r] - o[r]) * g->shield_w; len += o[r] * o[r]; }
+            if (len > 0) { len = 1.0f / sqrtf(len); for (int r = 0; r < 4; ++r) o[r] *= len; }
+        }
+    }
     /* Folded back cannons: the barrel meshes turned up together about
      * mesh 1's mount (pitch, model +z forward to +y up), as AC2 stows a
      * cannon that isn't picked. */
@@ -553,6 +578,11 @@ void gen2_ac_draw(gen2_ac *g, float x, float y, float z, float yaw, float scale,
         const int out = ((g->back_ready >> side) & 1) || (!g->fold_stow[side] && g->fold_out[side]);
         const float to = out ? 0.0f : 1.0f, step = dt * g->fold_rate[side];
         g->fold[side] = g->fold[side] < to ? SDL_min(to, g->fold[side] + step) : SDL_max(to, g->fold[side] - step);
+    }
+    {   /* the shield's channel: in or out over 60 AC2 frames */
+        const float step = dt * 60.0f / 60.0f;
+        g->shield_w = g->shield_up ? SDL_min(1.0f, g->shield_w + step) : SDL_max(0.0f, g->shield_w - step);
+        g->shield_t = g->shield_up ? g->shield_t + dt : 0.0f;
     }
     g->blend_acc += dt * 60.0f;
     const int frames_ = (int)g->blend_acc;
@@ -734,6 +764,7 @@ void gen2_ac_status(const gen2_ac *g, char *out, int size) {
 }
 
 void gen2_ac_back_ready(gen2_ac *g, int sides) { if (g) g->back_ready = sides; }
+void gen2_ac_shield(gen2_ac *g, int up) { if (g) g->shield_up = up != 0; }
 
 const char *gen2_ac_build_text(const gen2_ac *g) { return g ? g->build_toml : NULL; }
 const char *gen2_ac_ai_text(const gen2_ac *g) { return g ? g->ai_toml : NULL; }

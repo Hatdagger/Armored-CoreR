@@ -13,6 +13,7 @@
 
 static uint32_t g_layer[4], g_font;
 static int g_ready;
+static char g_import[1024];   /* [Gen2] for AC2's HUD pictures (battle_hud_gen2.c) */
 
 static uint32_t load_png(const char *path) {
     size_t size = 0;
@@ -36,6 +37,7 @@ static uint32_t load_png(const char *path) {
 
 int battle_hud_load(const char *import_dir) {
     char path[1024];
+    SDL_strlcpy(g_import, import_dir ? import_dir : "", sizeof g_import);
     g_ready = 1;
     for (int i = 0; i < 4; ++i) {
         SDL_snprintf(path, sizeof path, "%s/hud/hud-%d.png", import_dir, i);
@@ -270,6 +272,12 @@ static void gen2_gauges(const battle_hud_state *s) {
 }
 
 void battle_hud_draw(const battle_hud_state *s, float hud_w, int frame) {
+    /* [Gen2] AC2's own HUD for an AC2 AC once the import has its pictures;
+     * before that, the first-guess gauges over the Gen 1 HUD. */
+    if (s->gen2.on && battle_hud_gen2_ready(g_import[0] ? g_import : NULL)) {
+        battle_hud_gen2_draw(s, hud_w, frame);
+        return;
+    }
     set_frame(hud_w, frame);
     char line[64];
     if (s->gen2.on) gen2_gauges(s);

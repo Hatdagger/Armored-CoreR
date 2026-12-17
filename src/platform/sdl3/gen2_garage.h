@@ -47,4 +47,9 @@ void gen2_garage_draw(gen2_garage_ui *ui, float hud_w);
  * While the AC doesn't pass AC2's check, the last AC that did stays there. */
 const char *gen2_garage_active_dir(void);
 
+/* A shop part's maker (shop.toml: 0 Zio, 1 Emeraude, 2 the third), -1 if
+ * the part or the shop isn't there. The battle HUD's design goes by the
+ * head's (battle_hud_gen2.c). */
+int gen2_garage_part_maker(int f);
+
 #endif

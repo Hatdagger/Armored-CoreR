@@ -1395,7 +1395,7 @@ static const char *motion_name(int m, char *buf, size_t n) {
         [38] = "land", [47] = "idle_loop", [48] = "destroyed", [49] = "blade_ground_a", [50] = "blade_air_a",
         [51] = "land_damaged", [52] = "hit_ground_q0", [53] = "hit_ground_q2", [54] = "hit_ground_q3",
         [55] = "hit_ground_q1", [56] = "kneel_backL", [57] = "kneel_backL_rise", [58] = "kneel_backR",
-        [59] = "kneel_backR_rise", [63] = "overboost_fwd", [64] = "overboost_left", [65] = "overboost_right", [66] = "blade_ground_b",
+        [59] = "kneel_backR_rise", [61] = "shield_guard", [63] = "overboost_fwd", [64] = "overboost_left", [65] = "overboost_right", [66] = "blade_ground_b",
         [67] = "blade_air_b", [75] = "kneel_centre",
     };
     static const int8_t boost[8] = { 17, 19, 20, 21, 22, 18, 23, 24 }, jump[8] = { 39, 40, 41, 42, 43, 44, 45, 46 };
@@ -1558,10 +1558,17 @@ static int g_motions(glb *g, ac2_src *a, int set, int lg, const part_nodes *pn, 
         const int m = (int)r - 1;
         const size_t o = st + rel;
         if (!rel || o + 0x10 > total) continue;
+        /* [Gen2] Motion 61 is the shield arm's guard pose (0x13DCB0 plays it on the
+         * left arm's nodes 13-16 alone, 0x1281A8 channel 8): the sets that aren't
+         * bipeds keep it in the bipeds' 33-node layout, so only its arm is read. */
+        int arm_only = 0;
         {   /* biped sets only (for now): 33 nodes (heavy humanoid) or 32 (the other humanoids and light
              * reverse joint: the same layout without node 32, and node 31 unused) */
             const int nodes_ = b[o + 8] | b[o + 9] << 8;
-            if (want_nodes ? nodes_ != want_nodes : (nodes_ != 33 && nodes_ != 32)) continue;
+            if (want_nodes ? nodes_ != want_nodes : (nodes_ != 33 && nodes_ != 32)) {
+                if (m != 61 || nodes_ < 17) continue;
+                arm_only = 1;
+            }
         }
         if (m == 0) { const int c = clip_keys(b, total, o, 1, k, MAXK); if (c) memcpy(rest_c, k[0].pos, 12); }
         if (gait && m < 76) {
@@ -1579,6 +1586,7 @@ static int g_motions(glb *g, ac2_src *a, int set, int lg, const part_nodes *pn, 
             const anim_target *at2 = &tg[i];
             const part_nodes *P = &pn[at2->slot];
             if (at2->mesh >= P->n) continue;
+            if (arm_only && (at2->motion_node < 13 || at2->motion_node > 16)) continue;
             const int c = clip_keys(b, total, o, at2->motion_node, k, MAXK);
             if (!c) continue;
             for (int j = 0; j < c; ++j) {
@@ -2369,6 +2377,71 @@ int acr_ac2_assemble(const char *src_dir, const char *folder, const acr_ac2_cust
     return ok;
 }
 
+/* ---- [Gen2] the battle HUD's pictures (docs/research/gen2-hud.md) ---- */
+
+/* File 10 holds AC2's HUD textures, each a record: u32 record bytes, u32
+ * pixel bytes, u32 1, 0, the GS TEX0 it is loaded with, then the pixels
+ * (linear) and the palette (RGBA, PS2 alpha 0-128). The game's TEX0 copies
+ * (0x3C2988..) name the six the battle HUD draws with: four 256 x 256
+ * 4-bit sheets (A-D), the 8-bit radar scope sheet (E, 256 x 128) and the
+ * speed dial (F, 128 x 128: its alpha runs round the ring, read by the
+ * GS alpha test as the speed climbs). */
+static const struct { uint64_t tex0; const char *name; } k_hud_tex[] = {
+    { 0x8007ec0622411180ull, "hud-a" },   /* AP, energy, fonts, labels */
+    { 0x8007ec0622c11180ull, "hud-b" },   /* weapon slot names, panels */
+    { 0x8007ec0622411580ull, "hud-c" },   /* weapon pictures, messages */
+    { 0x8007ec0622c11580ull, "hud-d" },   /* frames, radar ring */
+    { 0x8007e085e13139c0ull, "hud-e" },   /* radar scopes */
+    { 0x8007ed05dd30b980ull, "hud-f" },   /* the speed dial's ring */
+};
+
+/* The texel colours are doubled here and the PNG's alpha too (PS2 128 =
+ * full), but a grey is only brought up to 255 at 160: ACR tints with
+ * colour x 160 / 128 to match the PS2's texture x colour / 128
+ * (battle_hud_gen2.c). */
+static int write_hud_tex(const uint8_t *rec, size_t room, const char *path) {
+    const uint32_t total = le32(rec), pix = le32(rec + 4);
+    const uint64_t t0 = le64(rec + 16);
+    const unsigned psm = (unsigned)(t0 >> 20) & 63, w = 1u << ((t0 >> 26) & 15), h = 1u << ((t0 >> 30) & 15);
+    const int four = psm == 0x14 || psm == 0x24 || psm == 0x2c;
+    const unsigned ncol = four ? 16 : 256;
+    if (total > room || 0x20u + pix + ncol * 4 > total || pix < (four ? w * h / 2 : w * h)) return 0;
+    uint8_t *px = malloc((size_t)w * h);
+    if (!px) return 0;
+    const uint8_t *src = rec + 0x20, *pal = rec + 0x20 + pix;
+    for (unsigned i = 0; i < w * h; ++i) px[i] = four ? (uint8_t)(i & 1 ? src[i >> 1] >> 4 : src[i >> 1] & 15) : src[i];
+    uint8_t rgb[768] = { 0 }, alpha[256] = { 0 };
+    for (unsigned i = 0; i < ncol; ++i) {
+        /* 8-bit palettes are stored in the GS's CSM1 order: swap bits 3 and 4 */
+        const unsigned j = four ? i : ((i & 0xe7u) | ((i & 8u) << 1) | ((i & 16u) >> 1));
+        for (int c = 0; c < 3; ++c) {
+            const unsigned v = pal[4 * j + (unsigned)c] * 255u / 160u;
+            rgb[3 * i + (unsigned)c] = (uint8_t)(v > 255 ? 255 : v);
+        }
+        const unsigned a = pal[4 * j + 3] * 2u;
+        alpha[i] = (uint8_t)(a > 255 ? 255 : a);
+    }
+    const int ok = acr_write_png8(path, w, h, px, rgb, alpha);
+    free(px);
+    return ok;
+}
+
+static void export_hud(ac2_src *a, const char *out_dir) {
+    size_t n = 0;
+    uint8_t *d = src_read(a, 10, &n);
+    if (!d) return;
+    char dir[AC2_PATH], path[AC2_PATH];
+    snprintf(dir, sizeof dir, "%s/gen2/ac2/hud", out_dir);
+    if (make_dirs(dir))
+        for (size_t t = 0; t < sizeof k_hud_tex / sizeof k_hud_tex[0]; ++t)
+            for (size_t o = 0; o + 0x20 <= n; o += 0x20)   /* the first record with that TEX0 */
+                if (le32(d + o + 8) == 1 && le32(d + o + 12) == 0 && le64(d + o + 16) == k_hud_tex[t].tex0) {
+                    snprintf(path, sizeof path, "%s/%s.png", dir, k_hud_tex[t].name);
+                    if (write_hud_tex(d + o, n - o, path)) break;
+                }
+    free(d);
+}
+
 static int export_all(ac2_src *a, const char *out_dir, uint32_t *parts, char *err, size_t err_size) {
     if (parts) *parts = 0;
     acr_ac2_tri *tri = malloc(sizeof *tri * AC2_MAX_TRIS);
@@ -2425,6 +2498,7 @@ static int export_all(ac2_src *a, const char *out_dir, uint32_t *parts, char *er
     free(tri);
     free(p);
     if (ok) export_stages(a, out_dir);   /* [Gen2] the arena's stages (roadmap step 1) */
+    if (ok) export_hud(a, out_dir);      /* [Gen2] the battle HUD's pictures */
     return ok;
 }
 

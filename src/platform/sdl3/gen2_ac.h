@@ -86,6 +86,11 @@ int  gen2_ac_gait(const gen2_ac *g, struct acr_gen2_gait *out);
 /* [Gen2] Which back cannons are out (bit 0 left, bit 1 right): the
  * picked weapon. The others' barrels fold up (build.toml fold_back_l/_r). */
 void gen2_ac_back_ready(gen2_ac *g, int sides);
+/* [Gen2] A left-arm shield raised (1) or lowered (0): the left arm takes
+ * AC2's guard pose (motion 61) over whatever the body plays, easing in and
+ * out over a second as AC2 does. Imports without motion 61 for the AC's
+ * motion set (before 2026-12-17's acr-import, for non-biped legs) don't move it. */
+void gen2_ac_shield(gen2_ac *g, int up);
 /* [Gen2] Phase B step B1: roster entry i's AC for the player to fly, a
  * copy of its own (loaded once and kept, apart from gen2_ac_load_index's),
  * so a mirror match's two ACs pick their clips each by their own movement.
