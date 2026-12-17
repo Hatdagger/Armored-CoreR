@@ -389,3 +389,24 @@ starts the sky clock there; `ACR_SKYLIFE_AHEAD=1` puts each crossing and one bat
 `ACR_CAM_UP=<units>` tips the fight camera up at the sky.
 
 **Way back.** See docs/CHANGELOG.md, 2026-12-17 "Map atmosphere and sky life".
+
+## WARNING LIGHTS (part of VISUALS, 2026-12-17)
+
+**Why.** Owner, 2026-12-17: "give users more eye candy all around." Our own, not from the discs; on with VISUALS
+UPGRADED, off with ORIGINAL.
+
+**What.** `src/platform/sdl3/beacons.c`: a red lamp on top of each tall structure of an open-air stage (towers,
+pillars, roof corners, wall ends), swelling and fading once every two seconds, each on its own beat, with a soft
+glow while lit. The tops are found from the stage's own drawn faces the first time it is seen: the highest point
+of each 1,200-unit square that is 500 above the stage's ground and 180 clear of 7 of its 8 neighbours; the 14
+tallest, none within 900 of another. Only stages with our backdrop sky (indoors the tops would be the ceiling).
+A lamp is never drawn smaller than about 5 pixels at 480 lines, so far ones still read on a CRT. Hidden by
+whatever stands in front (depth tested). Looks only: the fight never reads them.
+
+**Cost.** At most 28 small faces in two draws; not measured apart (below the noise of the headless timing).
+
+**Checked.** Headless picture of Snow Bunkers (lamps on the far pillars); the log (`ACR_BEACONS_LOG=1`) lists the
+tops on Snow Bunkers (14), Night City (14, roof corners 2,500 up) and Red Dusk Town (3). Other stages not
+pictured; Ocean Platform's posts got none in the view tried. Not seen on a real screen yet.
+
+**Way back.** See docs/CHANGELOG.md, 2026-12-17 "Warning lights". `ACR_BEACONS=0` turns them off for a run.

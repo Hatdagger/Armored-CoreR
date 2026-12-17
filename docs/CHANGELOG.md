@@ -27,6 +27,27 @@ signal bars, corner marks, count-up), used by:
 
 **Way back.** GRAPHICS > VISUALS = ORIGINAL or `ACR_NO_FLAIR=1` draws none of it. Or revert the merge commit
 (`git revert -m 1 <merge>`).
+## 2026-12-17: Big-match arenas (maps 181 Atoll Twelve, 182 Crossfire Quay)
+
+**Why.** Owner, 2026-12-17: "new and interesting arenas with increased player counts in mind".
+
+**Now.** Two arenas of our own, built at import time from AC1 map tiles (recipes `data/maps/acr/k181-*.toml`,
+`k182-*.toml`), sized for 8 to 16 ACs, their starts a ring clear of cover for teams and free-for-all. They are in
+the versus stage pickers (`stage_list_versus` 22 -> 24, `NET_MENU_STAGES` 24), not in the ranked Arena list. A fight
+on them starts no mission (`stage_list_own_arena`). Online: both players need this version (the stage list grew).
+Doc: docs/maps/BIG-ARENAS.md.
+
+**Way back.** Remove 181, 182 from `stage_list_versus` (counts back to 22), or revert the merge commit
+(`git revert -m 1 <merge>`). Built `stages/181`, `stages/182` folders stay in imports, unused.
+## 2026-12-17: Warning lights on tall structures (part of VISUALS)
+
+**Why.** Owner, 2026-12-17: "give users more eye candy all around". Second part of the map ambience slice.
+
+**Now.** See docs/GRAPHICS.md "WARNING LIGHTS". With VISUALS on UPGRADED, open-air stages carry slow red blinking
+lamps on their tall tops (up to 14, found from the stage's own faces). Looks only.
+
+**Way back.** Revert the merge commit (`git revert -m 1 <merge>`), set VISUALS to ORIGINAL, or remove the
+`beacons_draw` call in `src/platform/sdl3/main.c`. `ACR_BEACONS=0` turns them off for a run. No file changes.
 ## 2026-12-17: More fight effects (embers, sparks, shock ring, burning wrecks)
 
 **Why.** Owner, 2026-12-17: "give users more eye candy all around. things to look at, make looking at things feel
@@ -185,6 +206,20 @@ NETWORK screen's message no longer vanishes at once after a fight (the time away
 
 **Way back.** As in docs/NETPLAY.md's "Way back" under Quick match: drop `quick_match.c`, the rows / `NM_QUICK`,
 `arena_quick_ghost` and the `quick` lines in `main.c`. Or revert the merge commit.
+## 2026-12-17: Spectating in big online matches (knocked-out players watch the rest)
+
+**Why.** Owner's autonomous night, 2026-12-17: knocked-out players in big online matches should be able to watch the
+fight with the replay cameras, cycling between pilots, with the match kept in step.
+
+**Now.** See docs/SPECTATING.md. In a big match, 2.5 s after your AC goes down (round still on), the view becomes
+`SPECTATING <PILOT> AP <n> <CAMERA>`: d-pad left / right (Z / C) the pilot (only ACs still up, a teammate first),
+X the camera (CHASE / ORBIT / TV / FREE), Back (H) hides the words. It closes when the round ends. Camera only:
+`fight_cam.{h,c}` (`fcam_spectate_*`, `C.spec`) and one block in `main.c`; nothing in the battle, `acr_hostrun` or
+`net_party` changed. Not done: watch-only lobby seats (needs a new `net_party` version), the 2-player hub link.
+
+**Way back.** `ACR_NO_SPECTATE=1` gives the old view from your wreck. Or revert the merge commit
+(`git revert -m 1 <merge>`).
+
 ## 2026-12-17: Saved replays: keep a fight as a file, DATA > REPLAYS, share replay files
 
 **Why.** Coordinator's autonomous-work brief for the owner (2026-12-17, "run 5 threads"): build on the fight

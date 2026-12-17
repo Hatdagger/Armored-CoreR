@@ -25,6 +25,14 @@ enum { FCAM_DO_NONE, FCAM_DO_EXIT_REPLAY, FCAM_DO_EXIT_PHOTO, FCAM_DO_SAVE_REPLA
 void fcam_replay_open(int follow, int fighters);
 /* Photo mode from where the camera stands now (eye, look: draw world, y up). */
 void fcam_photo_open(const float eye[3], const float look[3]);
+/* Spectating a live online fight (docs/SPECTATING.md): the viewer's cameras
+ * while the fight goes on; d-pad left / right the pilot (only ACs still up,
+ * `alive` a bit per fighter), X the camera, Back hides the words. Every other
+ * press stays the game's. It only looks: the match is not touched. */
+void fcam_spectate_open(int follow, int fighters, unsigned alive);
+int  fcam_spectate_on(void);
+void fcam_spectate_close(void);
+void fcam_spectate_alive(unsigned alive);
 int  fcam_replay_on(void);
 int  fcam_photo_on(void);
 /* Either: the game's HUD stays hidden. */
