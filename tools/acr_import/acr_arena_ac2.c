@@ -94,17 +94,30 @@ int acr_ac2_raven_parse(const uint8_t *rec, size_t bytes, acr_ac2_raven *out) {
     out->number = rec[0xA5];
     out->unknown[0] = rec[0xA6];
     out->unknown[1] = rec[0xA7];
-    {   /* the description: drop the padding spaces, "@/" = a line break */
+    {   /* the description: "@/" = a line break; a line break in the text
+         * with no "@/" ends a line too (the last line of a page). The
+         * spaces a line starts with stay: AC2's printer (SLUS 0x253420)
+         * moves 12 px a space, and the first six lines of each 8-line page
+         * start 12 spaces in, beside the emblem. Other runs of spaces become
+         * one, the padding at a line's end goes. */
         size_t n = 0;
-        int space = 0;
+        int space = 0, lead = 1;   /* lead: at the start of a line */
         size_t i = 0x160;
         while (i < 0x200 && !rec[i]) ++i;   /* it starts after the part codes' padding */
         for (; i < 0x700 && rec[i] && n + 2 < sizeof out->about; ++i) {
             const uint8_t c = rec[i];
-            if (c == '@' && rec[i + 1] == '/') { out->about[n++] = '\n'; ++i; space = 0; continue; }
-            if (c == '\r' || c == '\n') continue;
-            if (c == ' ') { space = 1; continue; }
+            if (c == '@' && rec[i + 1] == '/') { out->about[n++] = '\n'; ++i; space = 0; lead = 1; continue; }
+            if (c == '\r' || c == '\n') {
+                if (n && out->about[n - 1] != '\n') { out->about[n++] = '\n'; space = 0; lead = 1; }
+                continue;
+            }
+            if (c == ' ') {
+                if (lead) out->about[n++] = ' ';
+                else space = 1;
+                continue;
+            }
             if (c < 32 || c >= 127) continue;
+            lead = 0;
             if (space && n && out->about[n - 1] != '\n') out->about[n++] = ' ';
             space = 0;
             out->about[n++] = (char)c;

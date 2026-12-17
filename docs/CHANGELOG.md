@@ -2,6 +2,19 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-17: [Gen2] AC2's own weapon effects on Gen 2 ACs
+
+**Why.** Gen 2 project task 9 (owner approved, 2026-12-17): Gen 2 ACs fired with Master of Arena's looks.
+
+**Now.** acr-import reads AC2's effect pictures (disc file 1), effect models (file 2) and effect table (file 10)
+into `gen2/ac2/fx/`. With ACR_GEN2, a Gen 2 AC's guns, energy rifles and bazookas show AC2's own muzzle
+flashes, tracers / bolts / rocket bodies, and hits (explosions, energy rings, sparks). Missiles, boost flames,
+blades and a destroyed AC keep Gen 1's looks for now. docs/research/gen2-effects.md.
+
+**Way back.** Without an AC2 re-import (no `gen2/ac2/fx/fx.txt`) or without ACR_GEN2 nothing changes. To take
+it out: revert the PR (`fx_gen2.{h,c}`, the `g2` lines in fx.c, `acr_fx_ac2.{h,c}` and `export_fx` in
+acr_models_ac2.c).
+
 ## 2026-12-17: [Gen2] AC2 back units on their own sides, and AC2's own motion choice and blends
 
 **Why.** Gen 2 project (behind `ACR_GEN2`). Two checks the owner approved 2026-12-17: whether arena Ravens'
@@ -28,22 +41,13 @@ state plays, the idle loop) match the disc. The owner had said the animations fe
 **Way back.** Revert this change and re-import. For the back units alone: swap `GEN2_BACK_L_F` back to the
 right-hand entry in `acr_models_ac2.c` `k_test`. For the motions alone: restore `motion_of_state` /
 `blend_of_state` in `gen2_ac.c` from before this change.
-## 2026-12-17: [Gen2] Armored Core 2 import a third the size, read once, and tested end to end
+## 2026-12-17: [Gen2] Tester's guide: Another Age import step
 
-**Why.** Owner approved (2026-12-17, queued tasks 17 and 19): tests so AC2 imports can't silently break, and a
-faster, smaller AC2 import (the garage's disc copies alone were 110 MB).
+**Why.** Another Age's new parts merged (Gen 2 project); testers need the extra import step.
 
-**Now.** An AC2 import is 127 MB in 1,731 files instead of 358 MB in 3,464, with the same models, textures and
-animations: AC2 PNGs are really compressed (new `tools/acr_import/acr_deflate.c`), the garage's disc copies are
-compressed (`gen2/ac2/src/*/NNNNN.z`), the `ac.obj` / `ac.mtl` / loose PNG copies nothing read are gone (assembled
-ACs and `parts/` keep `.glb` only), and animation arrays a clip repeats are stored once. The import keeps recently
-read disc files in memory (64 MB at most), so it reads about 470 MB from the disc instead of 1 GB. New tests:
-`gen2_deflate` (CI) and `gen2_import_disc`, the whole import on real AC2 disc files (every part, AC, arena Raven,
-stage and shop entry, and a garage AC built with each shop part), skipped where the disc files aren't there, as in
-CI. Gen 1 imports are unchanged. docs/research/gen2-import.md.
+**Now.** docs/GEN2-TESTING.md step 2 adds the optional Another Age RE-IMPORT DISC. Docs only.
 
-**Way back.** Revert the PR. Imports made with it still load in older builds except the Gen 2 garage, which needs
-RE-IMPORT DISC to get plain `.bin` copies back.
+**Way back.** Revert the PR.
 
 ## 2026-12-17: Audit fixes: damaged files and packets, crash-safe saves, relay player id, build queue
 
@@ -84,6 +88,22 @@ left.
 Saves written by this build load in older builds (same file, same format); a leftover `<file>.new` can be deleted.
 For the build queue alone, delete the `concurrency:` block. For the relay alone, revert `relay/worker.js` and
 `relay/test.mjs` (the Relay deploy workflow puts it live again).
+
+## 2026-12-17: [Gen2] AC2 ARENA screens in Armored Core 2's look
+
+**Why.** Owner approved the Gen 2 task list, 2026-12-17 (item 11: AC2's arena presentation, matching AC2's layout
+and text from the disc).
+
+**Now.** In ACR_GEN2 builds the AC2 ARENA's ranking board, Raven profile, challenge window and result screen are
+drawn as Armored Core 2 lays them out (read from SLUS_200.14: docs/research/gen2-arena-screens.md): teal boxes and
+titled windows at AC2's places and colours, opening from their centre, the board's rows one after another, an
+orange focus; AC NAME / PILOT NAME windows, the pilot's words in pages beside the emblem, BATTLEFIELD and MESSAGE
+"Challenge opponent?", "Credits acquired." in the ARENA REPORT. ACR's button hints stay under them; the VS screen
+is unchanged. acr-import now keeps the words' layout (leading spaces, a bare line break), so the profile wants
+RE-IMPORT DISC for AC2. Other ladders are untouched (`arena_ac2_screens.inc`, called from `arena_draw`).
+
+**Way back.** Delete the `if (ACR_GEN2 && A.v.arena == ACR_GEN1_ARENA_AC2)` block at the top of `arena_draw`: the
+AC2 ARENA goes back to ACR's screens. The importer change only adds spaces and line breaks to `about`.
 
 ## 2026-12-17: Mission replays: fights with enemy units save and replay exactly
 
@@ -152,6 +172,30 @@ and the two stages' switch), one `weather_draw` line in `main.c`, `CMakeLists.tx
 the `weather_rain` line in `atmos_kind` (`atmos.c`) and the two stage ids in `weather_rain` (`weather.c`); ash and
 spray come back. Vents only: empty `weather_vents.inc`. `ACR_RAIN=0` and `ACR_VENTS=0` turn them off for a run.
 No file changes.
+
+## 2026-12-17: [Gen2] Sync with main: AC2 ACs get boost flames, HEAT HAZE and analog turning
+
+**Why.** Gen 2 roadmap item 18 (owner approved, 2026-12-17): check what main merged since 2026-12-03 against the
+Gen 2 code. Two shared features didn't reach AC2 ACs (`ACR_GEN2` builds only; review in
+docs/research/gen2-main-sync.md):
+- HEAT HAZE (#373) and the boost flames need the effects rig (`fx.c` `g_rig_ok`), which only the Gen 1 model
+  draw set. An AC2 AC (your GEN 2 PILOT AC, the Gen 2 opponent, AC2 arena Ravens) returned before it, so it
+  boosted with no flame glow and no shimmer, and its blade beam went on a stand-in spot.
+- Mouse aim (#360) and Dual Analog's right stick send how far to turn (`stick_rx`), but the Gen 2 link kept only
+  the direction: any mouse movement turned an AC2 AC at full speed.
+
+**Now.**
+- `gen2_ac.c` tags each primitive by its part (acr-import's node names `booster_`, `core_`, `arms_`) and, while
+  drawing, boxes the booster, the core and the left arm; `gen2_ac_rig` gives one or two nozzles at the
+  booster's back (the core's back without a booster) and the left arm's shoulder and hand. `main.c`
+  `gen2_fx_rig` hands that to `fx_set_rig` after each AC2 draw. Flame / beam colours stay the default
+  orange / blue (AC2's own not read yet).
+- `acr_gen2_input.turn_amount` (`acr_gen2_link_input` from `stick_rx`, not SP-MODERN): 1-126 caps the AC2 turn
+  speed at (amount / 127)^1.5 of the legs' own, Gen 1's Dual Analog curve. D-pad, keys and a full push are
+  127 = AC2's buttons, unchanged. Test: tests/test_gen2_link.c.
+
+**Way back.** Revert this change. For the turning alone: drop the `turn_amount` lines in `acr_gen2_link_input`.
+For the effects alone: remove the two `gen2_fx_rig` calls in `main.c`.
 
 ## 2026-12-17: Unit tactics for our mission AI (cover, flanking, falling back, focus fire, calls for help)
 
@@ -834,6 +878,23 @@ over many PRs and menus.
 (over boost, extension), and each Gen 2 mode with what to press and expect. Docs only; no code change.
 
 **Way back.** Delete the file.
+
+## 2026-12-17: [Gen2] Armored Core 2 import a third the size, read once, and tested end to end
+
+**Why.** Owner approved (2026-12-17, queued tasks 17 and 19): tests so AC2 imports can't silently break, and a
+faster, smaller AC2 import (the garage's disc copies alone were 110 MB).
+
+**Now.** An AC2 import is 127 MB in 1,731 files instead of 358 MB in 3,464, with the same models, textures and
+animations: AC2 PNGs are really compressed (new `tools/acr_import/acr_deflate.c`), the garage's disc copies are
+compressed (`gen2/ac2/src/*/NNNNN.z`), the `ac.obj` / `ac.mtl` / loose PNG copies nothing read are gone (assembled
+ACs and `parts/` keep `.glb` only), and animation arrays a clip repeats are stored once. The import keeps recently
+read disc files in memory (64 MB at most), so it reads about 470 MB from the disc instead of 1 GB. New tests:
+`gen2_deflate` (CI) and `gen2_import_disc`, the whole import on real AC2 disc files (every part, AC, arena Raven,
+stage and shop entry, and a garage AC built with each shop part), skipped where the disc files aren't there, as in
+CI. Gen 1 imports are unchanged. docs/research/gen2-import.md.
+
+**Way back.** Revert the PR. Imports made with it still load in older builds except the Gen 2 garage, which needs
+RE-IMPORT DISC to get plain `.bin` copies back.
 
 ## 2026-12-16: Intro movie, title screen and attract demo
 
