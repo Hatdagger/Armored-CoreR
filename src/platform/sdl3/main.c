@@ -78,6 +78,7 @@
 #include "mail.h"
 #include "allegiance.h"
 #include "results.h"
+#include "raven_news.h"
 #include "ai_pilot.h"
 #include "ac1_workbench.h"
 #include "music.h"
@@ -3757,6 +3758,7 @@ int main(int argc, char **argv) {
     mail_community_check(arena_mail_community());   /* once a day: new Community Arena builds, a thank-you mail */
     missions_init(dir, &g_hangar, &g_catalog);
     if (missions_mail_check()) hangar_autosave();   /* Master of Arena's mail that is due (a new save: the first) */
+    raven_news_init(g_hangar.pilot_name);            /* RAVEN NEWS: the hub's ticker, the day's digest, rivals (raven_news.h) */
     controls_load();
     controls_ui cui;
     controls_open(&cui);
@@ -6498,6 +6500,7 @@ int main(int argc, char **argv) {
         }
         if (missions_take_save()) hangar_autosave();   /* MoA: a mail read or arrived, the end of the game */
         results_poll();                                  /* mission results waiting for the relay */
+        raven_news_poll();                               /* RAVEN NEWS: the relay's news, then the day's mail */
         if (mode == MODE_MAIL) {
             int pw = 0, ph = 0;
             SDL_GetWindowSizeInPixels(window, &pw, &ph);

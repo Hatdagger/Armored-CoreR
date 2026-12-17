@@ -7,6 +7,7 @@
 #include "net_relay.h"
 #include "ai_pilot.h"
 #include "ac1_workbench.h"
+#include "raven_news.h"
 #include "../../gen1/acr_gen1_arena.h"
 
 #include <SDL3/SDL.h>
@@ -1298,6 +1299,7 @@ static void xmb_draw(garage_ui *ui, const garage_data *d, float hud_w, int elaps
      * right of the screen, so quitting doesn't lose it by surprise. */
     if (g_unsaved) acr_hud_text_size(cx + cw - 10 - 9 * 10.0f, cy + 6, "NOT SAVED", 10, 0xff, 0xd2, 0x7a, 255);
     hangar_crt_front(cx, cy, cw, ch, ms);
+    raven_news_ticker(hud_w, SDL_GetTicks());   /* RAVEN NEWS across the top (raven_news.h) */
 }
 
 /* The slot row's part kind on the AC model, for the wireframe. Inner parts

@@ -2,6 +2,22 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-17: RAVEN NEWS: a news ticker on the hub, a daily digest, rival taunts and challenges
+
+**Why.** Owner, 2026-12-16: queue up improvements and surprise me. Make the hub feel populated.
+
+**Now.** (docs/RAVEN-NEWS.md)
+- A scrolling RAVEN NEWS band across the top of the hub. Tags: LIVE (real players' clears and records from the
+  relay's new `GET /v1/news`), SIM (simulated Ravens, clearly tagged, only to fill a quiet board), ARENA (ACR
+  ARENA / DEEP LEAGUE pilots), CITY (Calder City headlines), YOU (your challenge and results).
+- MAIL > RAVEN NEWS thread: a welcome that explains the tags, a daily digest, and your rival (the ACR ARENA pilot
+  one rank above you) sends a taunt or a challenge: clear an offered mission with N% AP left, or under a real
+  record plus a third, for 5,000-60,000 COAM paid on landing. Open 3 days.
+- `ACR_NO_NEWS=1` turns it off; state in `raven-news.txt` (pref folder).
+
+**Way back.** Revert this change (raven_news.{h,c}, the RAVEN NEWS thread in mail.c, the one-line hooks in
+garage.c, missions.c, arena.c, main.c, and `/v1/news` in relay/worker.js). Leftover files are ignored.
+
 ## 2026-12-15: Co-op Arena for 2-4 players in a big match
 
 **Why.** Owner, 2026-12-15: "increase coop to 4 players and just multiply enemies to 4 for arena", "not just Rogue
