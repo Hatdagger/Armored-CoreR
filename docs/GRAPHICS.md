@@ -7,6 +7,8 @@ only: none of them changes what happens in a fight, so two players with differen
 Target: readable on a 4:3 CRT at 480 lines; cost noted for Android tablets, which are already held back by their
 graphics chips (docs/PERFORMANCE.md).
 
+Since 2026-12-17 VISUALS also sets **hangar life** (the hub room's crane, crew, status board, chase lamps, dust and camera drift, `hangar3d_life`).
+
 ## VISUALS (one row, UPGRADED as standard; 2026-12-08)
 
 **Why.** Owner, 2026-12-08, with a screenshot of every row turned on: "let's make these the default settings so
