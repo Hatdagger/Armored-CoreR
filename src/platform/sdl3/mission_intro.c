@@ -500,7 +500,7 @@ void intro_style_draw(int style, float hud_w, float t, const intro_style_words *
         if (al > 0.0f && w && w->rival_ac && w->rival_ac[0]) {
             const uint8_t A = (uint8_t)(al * 255.0f);
             const float x = hud_w * 0.06f, room = hud_w * 0.88f;
-            text_l(x, 300.0f, "ENEMY AC", 14.0f, 230, 70, 50, A);
+            text_l(x, 300.0f, w->rival_boss ? "WARNING: BOSS AC" : "ENEMY AC", 14.0f, 230, 70, 50, A);
             text_l(x, 320.0f, w->rival_ac, fit(w->rival_ac, 28.0f, room), 240, 236, 220, A);
             if (w->rival_pilot && w->rival_pilot[0]) {
                 char p[40];
