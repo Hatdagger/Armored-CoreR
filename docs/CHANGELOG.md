@@ -18,21 +18,10 @@ RE-IMPORT DISC for AC2 (part 1's import) and the Master of Arena import (map 16)
 
 **Way back.** Revert the PR (`acr_gen2_mrules.{h,c}`, its test, and the `gen2_mission_*` lines in main.c).
 
-## 2026-12-17: [Gen2] AC2 story missions, part 1: the list, briefings and mission maps
 ## 2026-12-17: [Gen2] AC2 mission maps' own unit models (MTs, Strung's AC) exported
 
 **Why.** Owner, 2026-12-16: much more Gen 2 progress; AC2's story missions still draw MoA's MT as a stand-in.
 
-**Now.** acr-import reads AC2's mission list (37 missions), every briefing, the 43 mission maps (as stages), each
-map's radio lines and its unit placements with the enemies' AP and weapons (docs/research/gen2-missions.md, with
-the mission script language decoded there). Gen 2 builds: MISSION > AC2 MISSIONS lists the missions, shows AC2's
-own briefing page by page, and on its last page flies the mission's map as GEN 2 TEST does (your Gen 2 pilot,
-GEN 2 TEST's opponent standing where the first enemy stands). Needs RE-IMPORT DISC for AC2. Enemies, radio and the
-missions' goals come next. Gen 1 builds are unchanged (the row and the screen are behind ACR_GEN2; the importer's
-new files are only read by Gen 2 builds).
-
-**Way back.** Revert the PR (`acr_missions_ac2.{h,c}`, `acr_gen2_missions.{h,c}`, `gen2_missions.{h,c}`, the
-AC2 MISSIONS row in garage.c and its lines in main.c). Imports keep the extra folders, which nothing else reads.
 **Now.** `acr_ac2_stage_export` (`tools/acr_import/acr_stages_ac2.c`) finds a mission map's own unit models (4+
 meshes, after or unplaced among the stage's objects) and writes them as `unit-K.obj` / `.mtl` beside `visual.obj`,
 with their textures. Map 125 gives Strung's AC and its two MTs, 137 and 108 one MT each. Arena stages are unchanged
