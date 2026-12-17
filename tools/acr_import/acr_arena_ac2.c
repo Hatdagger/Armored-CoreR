@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include "acr_models_moa.h"   /* acr_write_png8 */
+#include "acr_deflate.h"       /* [Gen2] acr_write_png8_packed */
 
 static uint16_t le16(const uint8_t *p) { return (uint16_t)(p[0] | p[1] << 8); }
 static uint32_t le32(const uint8_t *p) { return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; }
@@ -301,7 +302,7 @@ int acr_ac2_raven_write(const acr_ac2_raven *r, int top_rank, const char *dir) {
 
     if (r->has_emblem) {
         snprintf(path, sizeof path, "%s/emblem.png", dir);
-        if (!acr_write_png8(path, 128, 128, r->emblem, r->emblem_rgb, r->emblem_alpha)) return 0;
+        if (!acr_write_png8_packed(path, 128, 128, r->emblem, r->emblem_rgb, r->emblem_alpha)) return 0;
     }
     return 1;
 }

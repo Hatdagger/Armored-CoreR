@@ -18,6 +18,7 @@
 
 #include "acr_models_ac2.h"   /* ACR_AC2_SCALE */
 #include "acr_models_moa.h"   /* acr_write_png8 */
+#include "acr_deflate.h"       /* [Gen2] acr_write_png8_packed */
 
 /* AC2 units -> Gen 1 world units (a model unit is a quarter of a world unit). */
 #define WORLD (ACR_AC2_SCALE / 4.0f)
@@ -306,7 +307,7 @@ static int write_tex(const char *path, const tex *t) {
     if (!idx) return 0;
     for (size_t i = 0; i < (size_t)t->w * t->h; ++i)
         idx[i] = t->bpp == 8 ? t->pix[i] : (uint8_t)((i & 1) ? t->pix[i / 2] >> 4 : t->pix[i / 2] & 0x0F);
-    const int ok = acr_write_png8(path, t->w, t->h, idx, rgb, alpha);
+    const int ok = acr_write_png8_packed(path, t->w, t->h, idx, rgb, alpha);
     free(idx);
     return ok;
 }
