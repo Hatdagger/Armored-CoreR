@@ -16,6 +16,7 @@ ranks, hidden bonus objectives and better pay for an S, for replay value in our 
 
 **Way back.** Revert the merge commit (`git revert -m 1 <merge>`). Saves keep a `grades` line that older builds
 ignore; nothing else depends on it.
+
 ## 2026-12-17: Stability sweep, batch 1 (mission intro out-of-area, hub info text, CI retries)
 
 **Why.** Owner, 2026-12-16: queue up work and merge it. A headless sweep of main flew all 40 of our missions (with
