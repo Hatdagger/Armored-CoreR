@@ -9,7 +9,8 @@
  * the test build's letter keys (R, T, B, G, C, L, H) keep their jobs.
  * MOUSE AIM (owner, 2026-12-07): the mouse turns and tilts the view for
  * player 1, as Dual Analog's right stick (mouse_aim.h, docs/KEYBOARD-MOUSE.md).
- * Menus are not remapped. */
+ * MENUS tab (2026-12-17, docs/ACCESSIBILITY.md): the menus' OK, BACK, tab,
+ * INFO and EXTRA buttons and keys are mapped too (controls_menu_pad / _key). */
 #ifndef CONTROLS_H
 #define CONTROLS_H
 
@@ -33,6 +34,13 @@ enum {
     CK_SWITCH, CK_BLADE, CK_TARGET, CK_LOOK_UP, CK_LOOK_DOWN,
     CK_COUNT
 };
+/* Menu actions (MENUS tab), in the order shown there. */
+enum { CMN_OK, CMN_BACK, CMN_PREV_TAB, CMN_NEXT_TAB, CMN_INFO, CMN_EXTRA, CMN_COUNT };
+/* The menu action a pad button / key makes as mapped (GA_NONE: none).
+ * Enter is always OK and Esc always BACK; directions are not mapped here. */
+garage_action controls_menu_pad(int button);
+garage_action controls_menu_key(int scancode);
+
 /* The key is held (arrow keys count for moving and turning). */
 int controls_key_held(int action);
 /* This event presses the key (a key going down, not a repeat). */
@@ -88,7 +96,7 @@ SDL_JoystickID controls_event_pad(const SDL_Event *e);
 
 /* ---- the CONTROLS page ---- */
 typedef struct controls_ui {
-    int tab;                   /* 0 controller CLASSIC, 1 controller DUAL ANALOG, 2 keyboard and mouse */
+    int tab;                   /* 0 controller CLASSIC, 1 controller DUAL ANALOG, 2 keyboard and mouse, 3 MENUS */
     int cur;
     int waiting;               /* waiting for a button (or key) for row `cur` */
     char message[80];

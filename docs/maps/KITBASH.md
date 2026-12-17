@@ -25,8 +25,14 @@ are written into the player's own import (`stages/170` ... `stages/189`), in the
 | 174 | Twin Bastions | fortress | PP 65 (Intercept Enemy Units): its moated fort twice, side by side on grass | C31 Bastion Siege |
 | 175 | Moat Citadel | fortress | PP 65: the whole fortress, its keep copied as a bastion into each corner | C32 Citadel Storm |
 | 176 | Long Arcade | indoor city | AC1 135 (Stop Security MTs' covered street) and 128 (Attack Urban Center's T-junction): one street about 135,000 long, up, across and down | C33 Arcade Ambush |
+| 177 | Rail Depot | rail yard | AC1 108 (Guard Freight Train): its line three times side by side, four of its goods sheds between them, the signal yard's crates, rocks | C55 Depot Sweep, C56 Last Train Out |
+| 178 | Battery Isles | sea battery | AC1 102 (Remove Gun Emplacement): its gun islands as a ring of eight round the jetty, shallow walkable sea | C57 Silence the Battery, C58 Isle Hunters |
+| 179 | Twin Command | command posts | PP 62 (Disrupt Military Units): its H-shaped post twice, back to back, a landing pad by each, on grass | C59 Decapitation, C60 Pad Defence |
+| 180 | Frost Crossing | snow base | PP 63 (Destroy Receiving Base): its plated cross in the middle, the ridges cleared, its round hill in all four corners | C61 Frost Line Clash, C62 Crossing Bounty |
+| 181 | Atoll Twelve | big-match arena | AC1 102: twelve gun islands in a chequer round a lagoon (docs/maps/BIG-ARENAS.md) | none (versus arena) |
+| 182 | Crossfire Quay | big-match arena | AC1 117: its shed block four times as one maze, apron and water round it | none (versus arena) |
 
-A map needs every stage its recipe names: all seven need MoA, PP and AC1 imported (the missions show greyed
+A map needs every stage its recipe names: 170-176 need MoA, PP and AC1 imported (177 and 178 only AC1, 179 and 180 only PP) (the missions show greyed
 otherwise, as the AC1 maps' do).
 
 Each map has an out-of-area box (stage.toml `out_of_area`): a warning past the recipe's `area`, out of area 1,500
@@ -84,6 +90,10 @@ carried over.
 Tools used to design them (outside the repo): `map-previews/render_map.py` in the project files draws a stage from
 above (pitch 90: `render_map.py <stage dir> out.png 900 900 180 90`); a grid of tile centres helps place `copy` boxes.
 
+Added 2026-12-17 (177-180): recipes that move whole tiles cell by cell (7,500 grid) use `tile` lines for the ground
+where a source's ground tile would land under a smaller structure tile (`fill` only skips cells an area at least half a
+cell wide covers). PP 62's grass tiles carry a tree in the middle of the tile: keep drops and starts off tile centres.
+
 ## Player maps (190-209)
 
 Since 2026-12-10 a player's mission file can carry a recipe as `kit_` lines (made by the ACR Mission Builder,
@@ -100,7 +110,7 @@ MY MISSIONS files as it reads them (`missions.c load_user_missions`); the builde
 - `tools/acr_import/acr_import.c`: the refresh step (bit 32768). `src/platform/sdl3/mail.c`: its mail line.
 - `src/gen1/acr_gen1_mission.{h,c}`: `ACR_GEN1_OWN_MAP_FIRST` / `_LAST`; `acr_gen1_mission_map_ok` takes 170-189.
 - `tools/maps/acr_kitbash_main.c`: `acr-kitbash`. Test: `tests/test_kitbash.c` (ctest `kitbash`).
-- Missions: `data/missions/acr/c27-*.toml` ... `c33-*.toml` (docs/missions/CUSTOM.md).
+- Missions: `data/missions/acr/c27-*.toml` ... `c33-*.toml`, `c55-*.toml` ... `c62-*.toml` (docs/missions/CUSTOM.md).
 
 ## Way back
 
