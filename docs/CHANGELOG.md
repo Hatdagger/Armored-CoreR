@@ -19,6 +19,21 @@ before pays a 25 % season purse. Story ladders (MoA, PP, Ex, AC2) are untouched.
 (`acr_gen1_season.{h,c}`, the `season` member of `acr_gen1_arena`, the hooks in arena.c, emblem.c, garage.c and main.c).
 Saves stay readable both ways: older builds ignore the `season_*` lines in arena.toml; a worn `z:` emblem shows none.
 
+## 2026-12-17: [Gen2] AC2 emblems on the player's Gen 2 AC (and the arena Ravens')
+
+**Why.** Owner approved the Gen 2 task list on 2026-12-17, item 16: AC2's emblem picker (Gen 2 project).
+
+**Now.** acr-import writes AC2's 40 preset emblems (F 3800, 128 x 128) to `gen2/ac2/emblems/NN.png` and gives
+the emblem square every AC2 arms part carries (the strip with TEX0 0x8007af05dd309fd0, on top of the left
+shoulder) its own glb material, `emblem`. GARAGE > GEN 2 GARAGE has a new EMBLEM page (between SHOP and AC DATA):
+NONE, AC2's 40, then the player's own pictures from the Gen 1 EMBLEM > YOURS; A puts it on the AC. The pick is
+saved per AC (`emblem = "g:N"` in gen2-garage.toml, stored ACs keep theirs) and written beside the built AC as
+`emblem.txt`; `gen2_ac_load_dir` reads it. AC2 arena Ravens now wear their own `emblem.png`. New emblem id `g:N`
+(emblem.h). AC2's emblem editor (a paint program) is not ported. Needs RE-IMPORT DISC for AC2.
+
+**Way back.** Pick NONE on the EMBLEM page (the square isn't drawn). To take it out: revert the PR; older builds
+ignore the `emblem` keys and files.
+
 ## 2026-12-16: Intro movie, title screen and attract demo
 
 **Why.** Owner, 2026-12-16: "Add an intro movie, title screen, attract video etc."

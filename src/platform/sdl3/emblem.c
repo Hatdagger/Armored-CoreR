@@ -197,6 +197,41 @@ static uint32_t arena_load(int arena, int rank) {
     return arena_path(arena, rank, path, sizeof path) ? load_tim_block(path, 0, 0, 0) : 0;
 }
 
+/* [Gen2] One of AC2's 40 preset emblems (acr-import's gen2/ac2/emblems/NN.png,
+ * 128 x 128 from F 3800) as 256 x 256 RGBA (Scale2x once). 1 on success. */
+static int ac2_preset_read(int n, uint8_t *px) {
+    if (n < 0 || n >= EMBLEM_AC2) return 0;
+    char path[1200];
+    SDL_snprintf(path, sizeof path, "%s/gen2/ac2/emblems/%02d.png", g_import, n);
+    size_t len = 0;
+    uint8_t *d = SDL_LoadFile(path, &len);
+    if (!d) return 0;
+    acr_image img;
+    int ok = acr_png_decode(d, len, &img);
+    SDL_free(d);
+    if (!ok) return 0;
+    ok = img.w == 128 && img.h == 128;
+    if (ok) {
+        static uint8_t mid[128 * 128 * 4];
+        for (int i = 0; i < 128 * 128; ++i)
+            memcpy(mid + 4 * i, img.indexed ? img.palette[img.pixels[i]] : img.pixels + 4 * i, 4);
+        emblem_scale2x(mid, 128, 128, px);
+    }
+    acr_image_free(&img);
+    return ok;
+}
+
+int emblem_ac2_count(void) {
+    char path[1200];
+    int n = 0;
+    while (n < EMBLEM_AC2) {
+        SDL_snprintf(path, sizeof path, "%s/gen2/ac2/emblems/%02d.png", g_import, n);
+        if (!SDL_GetPathInfo(path, NULL)) break;
+        ++n;
+    }
+    return n;
+}
+
 /* ---- the player's own ---- */
 
 static void user_dir(char *out, size_t size) {
@@ -460,6 +495,9 @@ uint32_t emblem_texture(const char *id) {
         tex = user_load(id + 2);
     } else if ((id[0] == 'c' || id[0] == 'p') && id[1] == ':') {
         tex = sheet_load(id[0], SDL_atoi(id + 2));
+    } else if (id[0] == 'g' && id[1] == ':') {   /* [Gen2] */
+        static uint8_t px[EMBLEM_SIZE * EMBLEM_SIZE * 4];
+        if (ac2_preset_read(SDL_atoi(id + 2), px)) tex = acr_render_texture(px, EMBLEM_SIZE, EMBLEM_SIZE, 0);
     }
     if (g_cache_n == CACHE) g_cache_n = 0;   /* full: start over (textures stay; rare) */
     SDL_strlcpy(g_cache[g_cache_n].id, id, EMBLEM_ID_MAX);
@@ -489,6 +527,7 @@ int emblem_pixels(const char *id, uint8_t *rgba) {
         return acr_gen1_season_emblem_spec(id, spec, sizeof spec) && acr_emblem_64(spec, rgba) ? 64 * 64 : 0;
     }
     if (id[0] == 'u' && id[1] == ':') return user_read(id + 2, rgba) ? EMBLEM_SIZE * EMBLEM_SIZE : 0;
+    if (id[0] == 'g' && id[1] == ':') return ac2_preset_read(SDL_atoi(id + 2), rgba) ? EMBLEM_SIZE * EMBLEM_SIZE : 0;   /* [Gen2] */
     if ((id[0] == 'c' || id[0] == 'p') && id[1] == ':') {
         const int n = SDL_atoi(id + 2), s = n % 16;
         return sheet_path(id[0], n, path, sizeof path) && read_tim_block(path, (s % 4) * 64, (s / 4) * 64, s, rgba) ? 64 * 64 : 0;
