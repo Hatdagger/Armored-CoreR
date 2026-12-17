@@ -64,12 +64,24 @@ static void bld_cursor_clamp(garage_ui *ui, int n) {
     if (ui->bld_cur >= ui->bld_top + BLD_SHOWN) ui->bld_top = ui->bld_cur - BLD_SHOWN + 1;
 }
 
-static void bld_open(garage_ui *ui) {
+/* Opens on the build last loaded or saved (in its folder), so a swap back
+ * is a short trip (owner's QoL pass, 2026-12-17). */
+static void bld_open(garage_ui *ui, const garage_data *d) {
     ui->bld_open = 1;
     ui->bld_step = BLD_LIST;
     ui->bld_folder = 0;
     ui->bld_cur = ui->bld_top = 0;
     ui->specs_open = 0;
+    const acr_gen1_builds *s = d->builds;
+    for (int i = 0; s && s->active && i < s->count; ++i) {
+        if (s->b[i].id != s->active) continue;
+        ui->bld_folder = s->b[i].folder;
+        int rows[BLD_ROWS_MAX];
+        const int n = bld_rows(ui, d, rows);
+        for (int k = 0; k < n; ++k) if (rows[k] == i) ui->bld_cur = k;
+        bld_cursor_clamp(ui, n);
+        break;
+    }
 }
 
 static void kb_start(garage_ui *ui, int target, const char *text, int max) {
@@ -419,6 +431,9 @@ static garage_command builds_input(garage_ui *ui, garage_data *d, garage_action 
         sfx_ui(SFX_UI_BACK);
         return GC_NONE;
     case GA_EXTRA: ui->bld_open = 0; sfx_ui(SFX_UI_BACK); return GC_NONE;
+    case GA_START:   /* Start / T: load the build at once, no menu (2026-12-17) */
+        if (row >= 0) return bld_load(ui, d, row);
+        return GC_NONE;
     case GA_INFO: ui->bld_step = BLD_SORT; ui->bld_act = 0; sfx_ui(SFX_UI_OK); return GC_NONE;
     case GA_OK:
         if (row == BR_BACK) return builds_input(ui, d, GA_CANCEL);
@@ -649,7 +664,7 @@ static const char *builds_hint(const garage_ui *ui) {
     switch (ui->bld_step) {
     case BLD_KEYS: return "A TYPE  B DELETE  Y DONE  X CANCEL";
     case BLD_MOVE: return "UP/DOWN MOVE THE BUILD  A PUT IT DOWN";
-    case BLD_LIST: return "A SELECT  Y SORT  B BACK  X CLOSE";
+    case BLD_LIST: return "A SELECT  START/T LOAD  Y SORT  B BACK  X CLOSE";
     case BLD_SHARE:
         if (ui->share_state == BSH_WAIT) return "B STOP WAITING";
         return ui->share_kind == BSH_UPLOAD && ui->share_code[0] ? "X COPY THE CODE  A OK" : "A OK";
