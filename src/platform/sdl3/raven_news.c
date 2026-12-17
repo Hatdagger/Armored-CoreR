@@ -5,10 +5,12 @@
 #include <SDL3/SDL.h>
 
 #include "arena.h"
+#include "challenges.h"
 #include "mail.h"
 #include "missions.h"
 #include "net_relay.h"
 #include "pref_path.h"
+#include "ui_motion.h"
 #include "../../gen1/acr_gen1_arena.h"
 #include "../../render/acr_render.h"
 
@@ -392,6 +394,8 @@ static void build_items(void) {
         PUT(NK_YOU);
     }
     for (int i = 0; i < 4; ++i) if (N.you[i][0]) { SDL_strlcpy(t, N.you[i], sizeof t); PUT(NK_YOU); }
+    /* today's daily challenge (MISSION > CHALLENGES, docs/CHALLENGES.md) */
+    { const char *h = challenges_headline(); if (h) { SDL_snprintf(t, sizeof t, "%s. MISSION > CHALLENGES", h); PUT(NK_YOU); } }
     /* LIVE: real players, from the relay */
     if (N.got == 1 && N.ravens > 0) {
         SDL_snprintf(t, sizeof t, "%d RAVEN%s FLEW %d SORTIE%s ON RAVEN NET THIS WEEK", N.ravens, N.ravens == 1 ? "" : "S",
@@ -620,6 +624,16 @@ void raven_news_ticker(float hud_w, uint64_t now_ms) {
     const float label_w = 12 * size + 12;
     while (N.scroll > total) N.scroll -= total;
     float x = label_w + 8 - N.scroll;
+    /* screen motion (ui_motion.h): every few seconds the feed glitches for a
+     * moment (the line jumps a few units, a ghost beside it, a streak of static),
+     * and the label's edge flashes as each item comes out from under it. */
+    const int live = ui_motion_on();
+    const uint64_t gp = 5200 + (now_ms / 5200 * 2654435761u >> 7) % 3600;   /* the gap changes each time */
+    const int gt = live ? (int)(now_ms % gp) : 1000;
+    const int glitch = gt < 150;
+    const float jx = glitch ? (gt < 50 ? 4.0f : gt < 100 ? -3.0f : 2.0f) : 0.0f;
+    x += jx;
+    float edge = 0;   /* 0..1: an item's tag has just come out from under the label */
     for (int pass = 0; pass < 2 && x < hud_w; ++pass)
         for (int i = 0; i < N.nitems && x < hud_w; ++i) {
             const item *it = &N.items[i];
@@ -630,13 +644,28 @@ void raven_news_ticker(float hud_w, uint64_t now_ms) {
                 acr_hud_rect(x - 3, y + 3, tw + 6, h - 6, c[0], c[1], c[2], 255, 1);
                 acr_hud_text_size(x, y + 5, k_tag[it->kind], size, 8, 10, 12, 255);
                 const int you = it->kind == NK_YOU;
+                if (glitch)   /* the ghost: the same line, off to the side */
+                    acr_hud_text_size(x + tw + 1.5f * size + (jx > 0 ? -6.0f : 6.0f), y + 5, it->text, size, 0x4a, 0xd8, 0xc8, 110);
                 acr_hud_text_size(x + tw + 1.5f * size, y + 5, it->text, size, you ? 0xff : 0xd8, you ? 0xe6 : 0xe4, you ? 0x8a : 0xdc, 255);
+                /* the item entering at the right edge: its tag is lit for a moment */
+                if (live && x > hud_w - 90) acr_hud_rect(x - 3, y + 3, tw + 6, h - 6, 255, 255, 255, (uint8_t)(120.0f * (x - (hud_w - 90)) / 90.0f), 1);
             }
+            if (live && x > label_w - 40 && x <= label_w) edge = 1.0f - (label_w - x) / 40.0f;
             x += w;
         }
     /* the label on the left, over the moving text */
     acr_hud_rect(0, y, label_w, h, 10, 30, 24, 255, 1);
     acr_hud_rect(label_w, y, 2, h, 0x2f, 0x6b, 0x54, 255, 1);
+    if (edge > 0) acr_hud_rect(label_w, y, 2, h, 0xc8, 0xff, 0xd0, (uint8_t)(255.0f * edge), 1);
+    if (glitch) {   /* static: two short streaks across the band */
+        const float sx = label_w + 10 + (float)((now_ms / 50 * 97u) % 1000u) / 1000.0f * (hud_w - label_w - 140);
+        acr_hud_rect(sx, y + 4 + (float)((now_ms / 50) % 3u) * 5, 120, 1, 0x7f, 0xe4, 0xb6, 170, 1);
+        acr_hud_rect(hud_w - sx * 0.5f, y + 15, 60, 1, 0x7f, 0xe4, 0xb6, 120, 1);
+    }
+    if (live) {   /* a glint runs along the band's lower edge */
+        const float gx = (float)(now_ms % 4200u) / 4200.0f * (hud_w + 80) - 80;
+        acr_hud_rect(gx, y + h, 80, 1, 0x7f, 0xe4, 0xb6, 255, 1);
+    }
     const int pulse = (now_ms / 600) % 2;
     acr_hud_rect(6, y + 7, 6, 6, pulse ? 0x3a : 0x1a, pulse ? 0xc8 : 0x60, pulse ? 0x6a : 0x34, 255, 1);
     acr_hud_text_size(16, y + 5, "RAVEN NEWS", size, 0x7f, 0xe4, 0xb6, 255);

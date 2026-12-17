@@ -660,6 +660,7 @@ static const acr_gen1_mspec *spec_for(const char *import_dir, int map) {
         }
         g_custom_on = 1;
         SDL_Log("mission %s \"%s\": our own mission on map %02d, layout %s", g_custom.id, g_custom.name, map, g_custom.layout);
+        if (SDL_getenv("ACR_AI_CLASSIC")) g_spec.ours_classic = 1;   /* testing aid: without the unit tactics */
     } else {
         if (how && !SDL_strcmp(how, "off")) return NULL;
         size_t len = 0;
@@ -925,7 +926,9 @@ static void join_acu_lines(const char *import_dir, acr_gen1_battle *b, const acr
             for (int j = 0; j < 3; ++j) {
                 const int ally = g_custom.have_ally_paint &&
                                  acr_gen1_pset_has(&g_custom.allies, ACR_GEN1_CUSTOM_ADD_FIRST + k);   /* ally_paint */
-                const int v = ally ? g_custom.ally_paint[c * 3 + j]
+                const int boss = g_custom.boss == a + 1 && g_custom.have_boss_paint;   /* boss_paint */
+                const int v = boss ? g_custom.boss_paint[c * 3 + j]
+                            : ally ? g_custom.ally_paint[c * 3 + j]
                                    : g_custom.have_paint ? g_custom.squad_paint[c * 3 + j] : 32;
                 paint[c][j] = (uint8_t)(v > 63 ? 63 : v);
             }
@@ -957,14 +960,21 @@ static void join_acu_lines(const char *import_dir, acr_gen1_battle *b, const acr
         n.active = 1;
         n.wait = ACR_GEN1_WAIT_NONE;
         const int shell = d.shell_factor ? d.shell_factor : 30;
-        const int64_t ap = (int64_t)d.ap * 96 / shell * (g_custom.squad_ap ? g_custom.squad_ap : 100) / 100;
+        const int is_boss = g_custom.boss == a + 1;   /* a boss AC: boss_ap / boss_damage, its pattern */
+        const int ap_pct = is_boss ? g_custom.boss_ap : g_custom.squad_ap ? g_custom.squad_ap : 100;
+        const int64_t ap = (int64_t)d.ap * 96 / shell * ap_pct / 100;
         n.ap = n.ap_max = (int32_t)(ap < 1 ? 1 : ap > 2000000 ? 2000000 : ap);
         n.energy_n = 0;
         n.brain = ACR_GEN1_BRAIN_OURS;
         n.acu = (uint8_t)(1 + a);
         n.a_tactic = g_custom.acu[a].tactic;
         n.a_group = g_custom.acu[a].group;
-        const int dmg = g_custom.squad_damage;
+        n.a_boss = (uint8_t)(is_boss ? 1 + g_custom.boss_pattern : 0);
+        if (is_boss && SDL_getenv("ACR_BOSS_AP")) {   /* testing aid: the boss starts at that percent of its AP (its phases) */
+            const long pc = SDL_strtol(SDL_getenv("ACR_BOSS_AP"), NULL, 10);
+            if (pc > 0 && pc < 100) n.ap = (int32_t)((int64_t)n.ap_max * pc / 100);
+        }
+        const int dmg = is_boss ? g_custom.boss_damage : g_custom.squad_damage;
         acr_gen1_weapon w;
         fx_look look;
         n.a_hand = n.a_back = ACR_GEN1_OWPN_NONE;
@@ -1003,6 +1013,8 @@ static void join_acu_lines(const char *import_dir, acr_gen1_battle *b, const acr
         const int ui = acr_gen1_battle_add_unit(b, &n);
         if (ui < 0) continue;
         acr_gen1_unit_set_acu(b, ui);
+        if (is_boss) SDL_Log("mission %s: BOSS %s / %s, pattern %s", g_custom.id, g_custom.acu[a].ac, g_custom.acu[a].pilot,
+                             acr_gen1_boss_pattern_name(g_custom.boss_pattern));
         SDL_Log("mission %s: ac_unit %s / %s (placement %d): %s, group %d, AP %d (build %d), hand %d (%d, impact %d), "
                 "back %d (%d, impact %d), walk %d boost %d, barrels hand %d,%d,%d back %d,%d,%d (ok %d)", g_custom.id, g_custom.acu[a].ac, g_custom.acu[a].pilot, n.record,
                 acr_gen1_acu_tactic_name(n.a_tactic), n.a_group, n.ap, d.ap, n.a_hand, n.a_hand_attack, n.a_hand_impact,

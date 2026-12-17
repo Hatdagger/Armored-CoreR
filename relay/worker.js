@@ -111,6 +111,14 @@
  *          best <time_ms> - <pilot> (each player's fastest clear, fastest first, at most 10; the "-"
  *          stands where the pilot's side was until factions were removed, 2026-12-16, so older
  *          games still read it)
+ *   POST   /v1/challenge                  body: a daily / weekly challenge run (docs/CHALLENGES.md):
+ *          player=<16 hex> board=<D20261217-C12-5 | W20261214-C3-12> cleared=0|1 time_ms=<10000..3600000
+ *          for a clear, else 0..> ap_pct=<0..100> pilot=<name> -> ok=1 / rank=<N> / of=<players on the board>
+ *          (rank 0: no clear yet). The board's day (D) must be today or yesterday (UTC), its week (W, a
+ *          Monday) this week or last week; only ACR missions (C<n>). At most CHALLENGE_PER_BOARD_DAY runs a
+ *          player and board a day; banned players are refused.
+ *   GET    /v1/challenge/<board>          that board: players N / clears N / best <time_ms> <ap_pct> <pilot>
+ *          (each player's best clear: fastest, then most AP left; at most 10)
  *   /v1/admin/...                         header X-ACR-Admin: the ADMIN_KEY; JSON answers (see admin routes)
  *   POST   /v1/admin/ranks                body: "CODE RANK WINS LOSSES DRAWS" a line ('#' comments) from the
  *          ACR Ranker (docs/RANKINGS.md); replaces the ranks -> {"ok":1,"count":N,"bouts":N}
@@ -149,6 +157,8 @@ const RESULTS_PER_MISSION_DAY = 5;              // results a player can add for 
 const RESULTS_PER_IP_DAY = 200;
 const RESULT_MIN_CLEAR_MS = 10000;               // no mission of ours can be cleared faster (test aids' auto-wins are refused)
 const RESULT_MISSION = /^(P4|C\d{1,3})$/;       // missions shipped with the game only (owner, 2026-12-12)
+const CHALLENGE_BOARD = /^([DW])(\d{4})(\d{2})(\d{2})-C\d{1,3}-\d{1,3}$/;   // daily / weekly challenges (2026-12-17)
+const CHALLENGE_PER_BOARD_DAY = 30;             // runs a player can add to one board a day
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';  // no 0/O, 1/I
 
 const SCHEMA = [
@@ -165,6 +175,10 @@ const SCHEMA = [
      side TEXT, cleared INTEGER, time_ms INTEGER, ap_pct INTEGER, pilot TEXT, at INTEGER)`,
   `CREATE INDEX IF NOT EXISTS results_mission ON results (mission, at)`,
   `CREATE INDEX IF NOT EXISTS results_player ON results (player_hash, mission, at)`,
+  `CREATE TABLE IF NOT EXISTS challenge_runs (id INTEGER PRIMARY KEY AUTOINCREMENT, board TEXT, player_hash TEXT, ip TEXT,
+     cleared INTEGER, time_ms INTEGER, ap_pct INTEGER, pilot TEXT, at INTEGER)`,
+  `CREATE INDEX IF NOT EXISTS challenge_board ON challenge_runs (board, cleared, time_ms)`,
+  `CREATE INDEX IF NOT EXISTS challenge_player ON challenge_runs (player_hash, board, at)`,
   `CREATE TABLE IF NOT EXISTS admin_fails (ip TEXT, at INTEGER)`,
   // mission hub (2026-12-17): one vote per player and mission; one download counted per home
   `CREATE TABLE IF NOT EXISTS mission_ratings (code TEXT, player_hash TEXT, ip TEXT, stars INTEGER, at INTEGER,
@@ -1007,6 +1021,73 @@ async function handleResults(request, db, p, ip, now) {
   return fail(404, 'not found');
 }
 
+/* Daily and weekly challenges (2026-12-17, docs/CHALLENGES.md). The game
+ * picks the mission and twists from the day's key by itself; a board is that
+ * pick's name. Only current boards take runs. */
+function challengeBoardOpen(board, now) {
+  const m = CHALLENGE_BOARD.exec(board);
+  if (!m) return false;
+  const at = Date.UTC(Number(m[2]), Number(m[3]) - 1, Number(m[4]));
+  const d = new Date(at);
+  if (d.getUTCFullYear() !== Number(m[2]) || d.getUTCMonth() !== Number(m[3]) - 1 || d.getUTCDate() !== Number(m[4])) return false;
+  const day = 24 * 3600 * 1000;
+  if (m[1] === 'D') return now >= at - day && now < at + 2 * day;          // today or yesterday (and a clock a day fast)
+  return d.getUTCDay() === 1 && now >= at - day && now < at + 14 * day;   // this week or last week
+}
+
+async function challengeRank(db, board, playerHash) {
+  const banned = 'player_hash NOT IN (SELECT player_hash FROM bans WHERE player_hash IS NOT NULL)';
+  const best = (await db.prepare(`SELECT player_hash, MIN(time_ms * 1000 + (100 - ap_pct)) AS s FROM challenge_runs
+    WHERE board = ? AND cleared = 1 AND ${banned} GROUP BY player_hash ORDER BY s ASC`).bind(board).all()).results || [];
+  const players = await db.prepare(`SELECT COUNT(DISTINCT player_hash) AS n FROM challenge_runs WHERE board = ? AND ${banned}`).bind(board).first();
+  const at = best.findIndex((r) => r.player_hash === playerHash);
+  return { best, players: players ? players.n : 0, rank: at >= 0 ? at + 1 : 0 };
+}
+
+async function handleChallenge(request, db, p, ip, now) {
+  if (p.length === 2 && request.method === 'POST') {
+    const body = await request.text();
+    if (body.length > 1024) return fail(413, 'too big');
+    const f = parseLines(body);
+    if (!/^[0-9a-fA-F]{16}$/.test(f.player || '')) return fail(400, 'no player id');
+    const board = String(f.board || '').toUpperCase();
+    if (!CHALLENGE_BOARD.test(board)) return fail(400, 'bad board');
+    if (!challengeBoardOpen(board, now)) return fail(400, 'board closed');
+    if (f.cleared !== '0' && f.cleared !== '1') return fail(400, 'bad result');
+    const int = (v, lo, hi) => /^\d{1,7}$/.test(v || '') && Number(v) >= lo && Number(v) <= hi ? Number(v) : null;
+    const time = int(f.time_ms, 0, 3600000), ap = int(f.ap_pct, 0, 100);
+    if (time === null || ap === null) return fail(400, 'bad numbers');
+    if (f.cleared === '1' && (ap === 0 || time < RESULT_MIN_CLEAR_MS)) return fail(400, 'bad numbers');
+    const playerHash = await sha256(f.player.toLowerCase());
+    if (await isBanned(db, playerHash, ip, now)) return fail(403, 'results blocked');
+    const day = now - 24 * 3600 * 1000;
+    const a = await db.prepare('SELECT COUNT(*) AS n FROM challenge_runs WHERE player_hash = ? AND board = ? AND at > ?')
+      .bind(playerHash, board, day).first();
+    if (a && a.n >= CHALLENGE_PER_BOARD_DAY) return fail(429, 'enough runs today');
+    const b = await db.prepare('SELECT COUNT(*) AS n FROM challenge_runs WHERE ip = ? AND at > ?').bind(ip, day).first();
+    if (b && b.n >= RESULTS_PER_IP_DAY) return fail(429, 'enough runs today');
+    let pilot = cleanName(f.pilot) || 'RAVEN';
+    if (filterHit('pilot = "' + pilot + '"', parseWords((await getSettings(db)).words))) pilot = 'RAVEN';
+    await db.prepare('INSERT INTO challenge_runs (board, player_hash, ip, cleared, time_ms, ap_pct, pilot, at) VALUES (?,?,?,?,?,?,?,?)')
+      .bind(board, playerHash, ip, Number(f.cleared), f.cleared === '1' ? time : 0, ap, pilot, now).run();
+    const r = await challengeRank(db, board, playerHash);
+    return text(`ok=1\nrank=${r.rank}\nof=${r.players}\n`);
+  }
+  if (p.length === 3 && request.method === 'GET') {
+    const board = String(p[2] || '').toUpperCase();
+    if (!CHALLENGE_BOARD.test(board)) return fail(404, 'no such board');
+    const r = await challengeRank(db, board, null);
+    const lines = ['players ' + r.players, 'clears ' + r.best.length];
+    for (const x of r.best.slice(0, 10)) {
+      const row = await db.prepare(`SELECT time_ms, ap_pct, pilot FROM challenge_runs WHERE board = ? AND player_hash = ? AND cleared = 1
+        ORDER BY time_ms * 1000 + (100 - ap_pct) ASC, at DESC LIMIT 1`).bind(board, x.player_hash).first();
+      if (row) lines.push(`best ${row.time_ms} ${row.ap_pct} ${row.pilot}`);
+    }
+    return text(lines.join('\n') + '\n');
+  }
+  return fail(404, 'not found');
+}
+
 /* RAVEN NET news (docs/RAVEN-NEWS.md, 2026-12-17): what real players did
  * lately, for the hub's ticker and the RAVEN NEWS mail. "key value" lines:
  *   ravens N / flights N        players with a result, results, in the last 7 days
@@ -1071,6 +1152,7 @@ async function handle(request, env) {
 
   // ---- mission results and standings ----
   if (p[1] === 'results') return handleResults(request, db, p, ip, now);
+  if (p[1] === 'challenge') return handleChallenge(request, db, p, ip, now);   // daily / weekly challenges
 
   // ---- RAVEN NET news: real players' recent clears and records (docs/RAVEN-NEWS.md) ----
   if (p[1] === 'news' && p.length === 2 && request.method === 'GET') return text(await newsFeed(db, now));
@@ -1100,9 +1182,12 @@ async function handle(request, env) {
           .bind(ip, ip, MAX_LOBBIES_PER_IP - 1),
       ]);
       const id = randomHex(4), key = randomHex(24);
+      // Names every player sees in the lobby list: the word filter applies as for builds (2026-12-17 audit).
+      const lobbyWords = parseWords((await getSettings(db)).words);
+      const shown = (name, plain) => { const n = cleanName(name); return n && !wordHit(n, lobbyWords) ? n : plain; };
       await db.prepare(
         'INSERT INTO lobbies (id, key_hash, ip, addr, lan, name, pilot, mode, stage, build, data, created, seen) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)'
-      ).bind(id, await sha256(key), ip, addr, lan, cleanName(f.name) || 'AC', cleanName(f.pilot) || 'RAVEN',
+      ).bind(id, await sha256(key), ip, addr, lan, shown(f.name, 'AC'), shown(f.pilot, 'RAVEN'),
         mode, stage, build, cleanHex8(f.data), now, now).run();
       return text(`id=${id}\nkey=${key}\n`);
     }
@@ -1137,7 +1222,9 @@ async function handle(request, env) {
       if (!lobby) return fail(404, 'no such lobby');
       const n = await db.prepare('SELECT COUNT(*) AS n FROM joins WHERE lobby = ? AND at > ?').bind(id, now - JOIN_ALIVE_MS).first();
       if (n && n.n >= 8) return fail(429, 'busy');
-      await db.prepare('INSERT INTO joins (lobby, addr, pilot, at) VALUES (?,?,?,?)').bind(id, addr, cleanName(f.pilot) || 'RAVEN', now).run();
+      const joiner = cleanName(f.pilot);   // (shown to the host: the word filter applies)
+      await db.prepare('INSERT INTO joins (lobby, addr, pilot, at) VALUES (?,?,?,?)')
+        .bind(id, addr, joiner && !wordHit(joiner, parseWords((await getSettings(db)).words)) ? joiner : 'RAVEN', now).run();
       return text('addr=' + (lobby.ip === ip && lobby.lan ? lobby.lan : lobby.addr) + '\n');
     }
     return fail(404, 'not found');
@@ -1333,7 +1420,10 @@ async function handle(request, env) {
       if (row.kind === 'arena' || row.kind === 'mission') return fail(404, 'no such build');   // AI pilot entries have no share code; missions use /v1/missions
       if (row.hidden || filterHit(row.body, parseWords((await getSettings(db)).words))) return fail(404, 'removed');
       await db.prepare('UPDATE builds SET fetched = ? WHERE code = ?').bind(now, code).run();
-      return text(row.body);
+      // Without the uploader's player id (2026-12-17 audit): the id is what lets a game replace that
+      // player's build, Community Arena entry and votes, and a share code is handed to strangers.
+      // The game never reads it from a download (acr_gen1_build_share_read).
+      return text(stripPlayer(row.body));
     }
     if (p.length === 4 && p[3] === 'report' && request.method === 'POST') {
       const code = normaliseCode(p[2]);
