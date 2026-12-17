@@ -172,6 +172,8 @@ int acr_gen2_acfile_parse(const char *text, acr_gen2_acfile *out)
         if (numbers(text, "back_l_part", &h, 1) == 1 && h >= 0 && h < 255) out->back_l_part = (int)h;
         if (numbers(text, "back_r_part", &h, 1) == 1 && h >= 0 && h < 255) out->back_r_part = (int)h;
         if (numbers(text, "arms_part", &h, 1) == 1 && h >= 12 && h < 255) out->arms_part = (int)h;
+        out->head_computer = -1;
+        if (numbers(text, "head_computer", &h, 1) == 1 && h >= 0 && h < 256) out->head_computer = (int)h;
     }
     {   /* [Gen2] 2026-12-10: a left-arm shield (optional): [w8 energy, w17 heat
          * defence, w23 shell defence, w24 energy defence, w26 pitch, w27 yaw] */
@@ -249,4 +251,10 @@ int acr_gen2_roster_parse(const char *text, acr_gen2_roster *out)
     for (int i = 0; i < out->count; ++i)
         if (!out->name[i][0]) strncpy(out->name[i], out->dir[i], sizeof out->name[i] - 1);
     return out->count;
+}
+
+int acr_gen2_acfile_voice(const acr_gen2_acfile *a) {
+    if (!a || a->head_computer < 0) return 2;   /* standard, female */
+    const int type = a->head_computer & 0x0F, male = (a->head_computer >> 4) & 1;
+    return (type > 2 ? 2 : type) * 2 + male;
 }

@@ -9200,6 +9200,26 @@ int main(int argc, char **argv) {
             sl.view2 = !(g_split_flip && two_players);   /* player 2's AC */
             sl.beeps2 = g_warn_beeps2;
             g_warn_beeps2 = 0;
+            /* [Gen2] AC2's own sounds for AC2 ACs (sfx.c "Gen 2"): their
+             * movement states from the links, and the AC2 computer's voice
+             * (the pilot's head part picks it) when you fly one. */
+            sl.gen2_voice = -1;
+#if ACR_GEN2
+            if (g_gen2_link_live && nf > 1) {
+                sl.gen2[1].on = 1;
+                sl.gen2[1].state = g_gen2_link.ac.state;
+                sl.gen2[1].ob_charge = (int16_t)SDL_min(g_gen2_link.ac.ob_charge, 30000);
+                sl.gen2[1].shield_up = g_gen2_link.ac.shield_up;
+            }
+            if (g_g2p.live) {
+                sl.gen2[0].on = 1;
+                sl.gen2[0].state = g_g2p.link.ac.state;
+                sl.gen2[0].ob_charge = (int16_t)SDL_min(g_g2p.link.ac.ob_charge, 30000);
+                sl.gen2[0].shield_up = g_g2p.link.ac.shield_up;
+            }
+            if (g_g2p.on && ear == 0) sl.gen2_voice = g_g2p.file_ok ? acr_gen2_acfile_voice(&g_g2p.file) : 2;
+            sl.gen2_test_mode = g_gen2_menu && !g_gen2_arena;
+#endif
             sfx_p2_output(sl.split && g_split_out.sound_pick >= SPLIT_SOUND_DEVICE ? g_audio_id[g_split_out.sound_pick - SPLIT_SOUND_DEVICE] : 0);
             if (!g_paused) sfx_update(&battle, &sl, SDL_GetTicksNS());
         }
