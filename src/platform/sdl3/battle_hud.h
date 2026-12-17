@@ -84,6 +84,10 @@ typedef struct battle_hud_state {
         int heat, heat_limit, overheat;      /* any units, the same for both */
         int kmh_x10;                         /* speed, tenths of km/h */
         int ob;                              /* 1 charging, 2 burning */
+        /* its extension (acr_gen2_ext.h), bottom right: type and state,
+         * NULL for none; ext_ammo -1 for one with no shots */
+        const char *ext_type, *ext_state;
+        int ext_ammo, ext_on;
     } gen2;
 } battle_hud_state;
 

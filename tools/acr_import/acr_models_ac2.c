@@ -446,6 +446,7 @@ typedef struct ac2_part {
 static int part_load(ac2_src *a, uint32_t id, const char *kind, ac2_part *p) {
     memset(p, 0, sizeof *p);
     p->id = id; p->kind = kind; p->f = f_of(id);
+    if (!p->f && id >= 801 && id <= 808) p->f = 3600 + (id - 801);   /* [Gen2] the left extension pods */
     p->data = src_read(a, id, &p->bytes);
     if (!p->data || !is_header(p->data, p->bytes)) { free(p->data); p->data = NULL; return 0; }
     if (p->f) {
@@ -1756,11 +1757,35 @@ static int fcs_read(ac2_src *a, uint32_t f, ac2_fcs *o) {
     return o->ok;
 }
 
+/* [Gen2] 2026-12-17: an extension pod's model: B base + k for F 3600 + k
+ * (base 761 the right pod, 801 the left), 0 none. */
+static uint32_t ext_b_of(uint32_t f, uint32_t base) {
+    return f >= 3600 && f <= 3607 ? base + (f - 3600) : 0;
+}
+
+/* Where an extension pod sits (Gen 1 model space, like the back mounts):
+ * AC2 hangs the pods (unit +0xC58 / +0xC5C) on a node not traced yet, so
+ * this is a stand-in: on top of the shoulder, over the core's back mount
+ * on that side (side 0 the left, +x), level with the core's middle. Each
+ * pod model is built out to its own side of its origin. */
+static void ext_mount(const float mount[2][3], const int mount_ok[2], int side, float out[3]) {
+    const float sx = side == 0 ? 1.0f : -1.0f;
+    if (mount_ok[side]) {
+        out[0] = mount[side][0] - sx * 0.3f * ACR_AC2_SCALE;
+        out[1] = mount[side][1] + 0.4f * ACR_AC2_SCALE;
+        out[2] = 0.0f;
+    } else {
+        out[0] = sx * 1.6f * ACR_AC2_SCALE;
+        out[1] = 9.2f * ACR_AC2_SCALE;
+        out[2] = 0.0f;
+    }
+}
+
 /* build.toml: what acr_gen2_acfile_parse (src/gen2/acr_gen2_acfile.c) reads. */
 static int write_build_toml(const char *path, const ac2_build_def *d, uint16_t (*w)[AC2_REC_WORDS],
                             char (*names)[24], const uint32_t *b_ids, int nslots, double height, uint32_t drawn,
                             int textured, int anims, uint16_t (*mw)[AC2_REC_WORDS], char (*mnames)[24],
-                            const int fold[2], const ac2_fold *fd, const ac2_fcs *fcs) {
+                            const int fold[2], const ac2_fold *fd, const ac2_fcs *fcs, const unsigned extw[5]) {
     FILE *f = fopen(path, "w");
     if (!f) return 0;
     static const char *const slot[] = { "head", "core", "arms", "legs", "booster", "fcs", "generator", "radiator", "arm_r",
@@ -1822,8 +1847,20 @@ static int write_build_toml(const char *path, const ac2_build_def *d, uint16_t (
         fprintf(f, "\n# AC2's AI (SLUS_200.14 0x134290, 0x1347B0, 0x146FB8): the parts' kinds, 255 = none\n"
                    "ai_left_kind = %u   # left-arm part w7 low byte: 0 / 1 blades, 2 shields\n"
                    "ai_arms_type = %u   # arms w11 low byte: 0 hands, 1 weapon arms, 2 blade arms\n"
-                   "ai_ext_kind = %u    # extension w7 low byte: 0 back booster, 2 radar, 3 interceptor ...\n",
+                   "ai_ext_kind = %u    # extension w7 low byte: 0 back booster, 1 dive booster, 2 relation missile, 3+ interceptor\n",
                 left, (unsigned)(w[2][11] & 0xFF), d->more[1] ? (unsigned)(mw[1][7] & 0xFF) : 255u);
+    }
+    if (d->more[1] >= 3600 && d->more[1] <= 3607) {   /* [Gen2] 2026-12-17: its extension */
+        const uint16_t *E = mw[1];
+        fprintf(f, "\n# Its extension (%s; SLUS_200.14 0x142260, docs/research/gen2-extensions.md):\n"
+                   "# [kind (w7 low: 0 back booster, 1 dive booster, 2 relation missile, 3 interceptor), w8 boost power,\n"
+                   "# w9 energy a boost, w10 (low: thrust frames, high: end frame), w12 (low: %% a frame to take a missile\n"
+                   "# on, high: %% a shot misses), w13 angle (degrees), w14 range (squared metres)]\n"
+                   "extension_def = [%u, %u, %u, %u, %u, %u, %u]\n"
+                   "# its weapon (file 10 row w11): [ammo, energy a shot, reload frames, attack, the pods' launch points]\n"
+                   "extension_weapon = [%u, %u, %u, %u, %u]\n",
+                mnames[1], (unsigned)(E[7] & 0xFF), (unsigned)E[8], (unsigned)E[9], (unsigned)E[10], (unsigned)E[12],
+                (unsigned)E[13], (unsigned)E[14], extw[0], extw[1], extw[2], extw[3], extw[4]);
     }
     if (d->more[2] >= 3735 && d->more[2] <= 3738) {   /* [Gen2] 2026-12-10: its shield (F 3735-3738) */
         const uint16_t *S = mw[2];
@@ -1888,9 +1925,14 @@ static int export_ac(ac2_src *a, const char *out_dir, const ac2_build_def *d, ac
                       : d->more[2] >= 3735 && d->more[2] <= 3738 ? 566u + (d->more[2] - 3735u) : 0u, "weapon-l", "weapon-l" },
         { d->back_l ? b_of(d->back_l) : 0, "back", "back-l" },
         { d->back_r ? b_of(d->back_r - GEN2_BACK_FIRST_F + GEN2_BACK_R_F) : 0, "back", "back-r" },
+        /* [Gen2] 2026-12-17: the extension's two pods (F 3600 + k): the left
+         * one (+x) is B 801 + k, the right B 761 + k (ELF names exb01 ... exm04) */
+        { ext_b_of(d->more[1], 801), "extension", "ext-l" },
+        { ext_b_of(d->more[1], 761), "extension", "ext-r" },
     };
     enum { NT = sizeof k_test / sizeof k_test[0] };
-    enum { T_WEAPON_SLOT = 5, T_ARMS_SLOT = 3, T_BLADE_SLOT = 6, T_BACK_L_SLOT = 7, T_BACK_R_SLOT = 8 };
+    enum { T_WEAPON_SLOT = 5, T_ARMS_SLOT = 3, T_BLADE_SLOT = 6, T_BACK_L_SLOT = 7, T_BACK_R_SLOT = 8,
+           T_EXT_L_SLOT = 9, T_EXT_R_SLOT = 10 };
     /* Stats: head core arms legs booster fcs generator radiator arm_r arm_l back_l back_r */
     enum { NS = 12 };
     uint16_t w[NS][AC2_REC_WORDS];
@@ -1920,7 +1962,8 @@ static int export_ac(ac2_src *a, const char *out_dir, const ac2_build_def *d, ac
         }
     }
     for (int i = 0; i < NT; ++i)
-        if ((i > T_BLADE_SLOT && !(&d->head)[9 + (i - T_BLADE_SLOT)]) || (i == T_BLADE_SLOT && !k_test[i].id) ||
+        if ((i == T_BACK_L_SLOT && !d->back_l) || (i == T_BACK_R_SLOT && !d->back_r) ||
+            (i >= T_EXT_L_SLOT && !k_test[i].id) || (i == T_BLADE_SLOT && !k_test[i].id) ||
             (i == 4 && !d->booster) ||
             (i == T_WEAPON_SLOT && !d->weapon_r))
             memset(&p[i], 0, sizeof p[i]);   /* none */
@@ -1943,7 +1986,7 @@ static int export_ac(ac2_src *a, const char *out_dir, const ac2_build_def *d, ac
      * the left), as they are stored: barrels forward, as AC2 shows them
      * deployed. How AC2 folds them when not in use is not decoded. */
     float mount[2][3];
-    int mount_ok[2] = { 0, 0 };
+    int mount_ok[2] = { 0, 0 }, ext_points = 0;
     for (int i = 0; i < NT; ++i) {
         start[i] = used;
         if (!p[i].data) continue;   /* an empty optional slot */
@@ -1969,6 +2012,15 @@ static int export_ac(ac2_src *a, const char *out_dir, const ac2_build_def *d, ac
         if (s >= 0 && s < 2 && mount_ok[s])
             for (uint32_t t = first; t < used; ++t)
                 for (int c = 0; c < 3; ++c) for (int k = 0; k < 3; ++k) tri[t].p[c][k] += mount[s][k];
+        const int e = i - T_EXT_L_SLOT;   /* [Gen2] an extension pod: on its shoulder (ext_mount) */
+        if (e >= 0 && e < 2) {
+            float em[3];
+            ext_mount(mount, mount_ok, e, em);
+            for (uint32_t t = first; t < used; ++t) {
+                if (tri[t].marker) ++ext_points;   /* its launch points (0x142350) */
+                for (int c = 0; c < 3; ++c) for (int k = 0; k < 3; ++k) tri[t].p[c][k] += em[k];
+            }
+        }
     }
     start[NT] = used;
     /* Parts are stored assembled on two-legged legs (the waist about 7.2 m
@@ -2108,6 +2160,20 @@ static int export_ac(ac2_src *a, const char *out_dir, const ac2_build_def *d, ac
                 gnode *m0 = &g->nodes[bn.node[0]];   /* the unit's first mesh is at its origin */
                 for (int c = 0; c < 3; ++c) m0->t[c] = mount[s][c] / ACR_AC2_SCALE;   /* same axes as the glTF */
             }
+            for (int e = 0; e < 2; ++e) {   /* [Gen2] the extension's pods on the waist, at ext_mount */
+                ac2_part *ep = &p[T_EXT_L_SLOT + e];
+                if (!ep->data) continue;
+                part_nodes en;
+                memset(&en, 0, sizeof en);
+                const int root = g_part(g, ep, waist, dir, k_test[T_EXT_L_SLOT + e].name, NULL, &en);
+                if (!pn[1].n || !en.n) continue;
+                g->nodes[root].t[0] = -pn[1].pos[0][0]; g->nodes[root].t[1] = pn[1].pos[0][1];
+                g->nodes[root].t[2] = pn[1].pos[0][2];
+                float em[3];
+                ext_mount(mount, mount_ok, e, em);
+                gnode *m0 = &g->nodes[en.node[0]];
+                for (int c = 0; c < 3; ++c) m0->t[c] += em[c] / ACR_AC2_SCALE;
+            }
             int lg = -1;
             const int set = gset = motion_set(p[1].f, p[3].f, p[0].f, &lg);
             float hm[3];   /* head on the set's head mount (node 12), not the head file's pivot */
@@ -2177,8 +2243,23 @@ static int export_ac(ac2_src *a, const char *out_dir, const ac2_build_def *d, ac
         }
         ac2_fcs fcs;
         if (d->fcs) fcs_read(a, d->fcs, &fcs); else memset(&fcs, 0, sizeof fcs);
+        /* [Gen2] the extension's weapon row (w11, kinds 2 and 3: file 10) */
+        unsigned extw[5] = { 0, 0, 0, 0, (unsigned)ext_points };
+        if (d->more[1] && ((mw[1][7] & 0xFF) == 2 || (mw[1][7] & 0xFF) == 3)) {
+            size_t n10 = 0;
+            uint8_t *f10 = src_read(a, 10, &n10);
+            const size_t wo = AC2_WEAPON_ROWS + 0x80u * mw[1][11];
+            if (f10 && mw[1][11] < 128 && wo + 0x80 <= n10) {
+                const int energy = le16(f10 + wo + 24) == 0x27;
+                extw[0] = le16(f10 + wo + 4);                    /* ammo w2 */
+                extw[1] = energy ? le16(f10 + wo + 6) : 0u;     /* energy a shot w3 (energy rows only) */
+                extw[2] = le16(f10 + wo + 16) & 0xFF;            /* reload: w8 low byte */
+                extw[3] = le16(f10 + wo + 26);                   /* attack w13 */
+            }
+            free(f10);
+        }
         ok = write_build_toml(path, d, w, names, b_ids, NS, (double)(top - floor_y), drawn, textured, anims, mw, mnames, fold,
-                              fd, &fcs);
+                              fd, &fcs, extw);
     }
     for (int i = 0; i < NT; ++i) part_free(&p[i]);
     if (!ok && err && !err[0]) set_err(err, err_size, "cannot write", path);

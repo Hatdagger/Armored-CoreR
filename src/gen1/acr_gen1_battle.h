@@ -428,6 +428,25 @@ typedef struct acr_gen1_fighter {
     uint8_t  gen2_shield_shell, gen2_shield_energy;
     uint16_t gen2_shield_heat, gen2_shield_pitch, gen2_shield_yaw;
     uint16_t gen2_blocks;
+    /* [Gen 2] 2026-12-17: its AC2 extension (SLUS_200.14 0x142260; kinds as
+     * acr_gen2_compile.h ACR_GEN2_EXT_*, 0 none; the AC2 body owns switching it). The
+     * caller sets gen2_ext_armed (on and ready: the body's ext_on and
+     * ext_armed) and gen2_ext_ammo before a step and reads them back after.
+     * Relation missiles (ACR_GEN2_EXT_KIND_RELATION): with the next missile launch, one more
+     * missile from each of gen2_ext_points pods at the volley's target,
+     * attack gen2_ext_attack, a round each; gen2_ext_fired tells the body to
+     * reload. Interceptors (ACR_GEN2_EXT_KIND_GUARD; 0x1396B8, 0x142AC8), each AC2 frame: an
+     * enemy missile within gen2_ext_range SQUARED metres of the AC's middle
+     * and +- gen2_ext_angle (angle units) of its facing is taken on with
+     * gen2_ext_chance % (else every other look); a shot costs a round
+     * (gen2_ext_shot_energy: energy too, ZEX-AL/REX), misses with
+     * gen2_ext_miss %, else destroys the missile and ends that frame's looks.
+     * Drawn as the Gen 1 interceptor's line (intercept_fired ...). */
+    uint8_t  gen2_ext_kind, gen2_ext_armed, gen2_ext_fired, gen2_ext_points;
+    uint8_t  gen2_ext_chance, gen2_ext_miss, gen2_ext_side, gen2_ext_turn;
+    uint16_t gen2_ext_ammo, gen2_ext_attack, gen2_ext_shot_energy, gen2_ext_angle;
+    int32_t  gen2_ext_range, gen2_ext_acc;
+    uint16_t gen2_ext_downed;                  /* missiles it shot down (presentation) */
 } acr_gen1_fighter;
 
 /* [Gen 2] AC2 frames in one Gen 1 step, x 1000 (60 / 22.003). */
@@ -437,6 +456,13 @@ typedef struct acr_gen1_fighter {
 #define ACR_GEN2_CURSOR_WINDOW 65
 #define ACR_GEN2_STAGGER_MAX  60   /* frames (0x1404F8) */
 #define ACR_GEN2_OVERHEAT_AP  2    /* AP a frame (overheat_damage) */
+/* [Gen 2] Sim units (1/64 world) in an AC2 metre (acr_gen2_link.h: 20.875 x 64). */
+#define ACR_GEN2_SIM_PER_M   1336
+#define ACR_GEN2_EXT_KIND_RELATION 3   /* fighter gen2_ext_kind: acr_gen2_compile.h ACR_GEN2_EXT_RELATION */
+#define ACR_GEN2_EXT_KIND_GUARD    4   /* ACR_GEN2_EXT_GUARD */
+#define ACR_GEN2_AC_MID_M    5.1    /* an AC2 AC's middle over its feet (unit +0xC30 x 0.5, the test AC) */
+#define ACR_GEN2_POD_UP_M    9.0    /* the extension pods: shoulder height */
+#define ACR_GEN2_POD_SIDE_M  2.0    /* and out to each side */
 
 typedef struct acr_gen1_shot {
     uint8_t  active, owner, weapon;            /* owner: a fighter, or ACR_GEN1_UNIT(u) */
@@ -480,6 +506,9 @@ typedef struct acr_gen1_shot {
      * (wave_speed, wave_range, attack, wave_impact); it leaves from high
      * above the map, so it needs no arming past its owner's hull. */
     uint8_t  streak;
+    /* [Gen 2] an AC2 relation missile (fighter gen2_ext_*): it flies as the
+     * launch's missile but hits with `attack`. */
+    uint8_t  gen2_rel;
 } acr_gen1_shot;
 
 /* What each shot that ended in shots_step ended on, for the effects (not in

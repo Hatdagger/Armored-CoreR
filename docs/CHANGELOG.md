@@ -2,6 +2,22 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-17: [Gen2] AC2 extension parts work (boosters, relation missiles, anti-missile pods)
+
+**Why.** Gen 2 project, follow-up to PR #443: AC2's AI already decided when to use its extension, but ACR had none.
+Owner, 2026-12-16: do as much meaningful Gen 2 work as possible.
+
+**Now.** All behind `ACR_GEN2`; details in docs/research/gen2-extensions.md.
+- The 8 AC2 extensions behave as in SLUS_200.14: back and dive boosters (energy, kick, thrust frames), relation
+  missiles (a missile from each launch point with the AC's own volley, then a reload), anti-missile / anti-laser
+  pods (range, angle, chance, misses; REX pays energy a shot).
+- Player (GEN 2 PILOT): L3, Y with DUAL ANALOG, Z on the keyboard. HUD: type, rounds and state bottom right.
+- AC2's arena AI presses its extension (the #443 plans).
+- acr-import: `extension_def` / `extension_weapon` lines in build.toml, the pods on the AC model. Needs RE-IMPORT
+  DISC for AC2.
+
+**Way back.** Revert the merge commit (`git revert -m 1 <merge>`). Older build.toml files without the new lines
+load as before (the extension only weighs and drains).
 ## 2026-12-17: New-player training (MISSION > TRAINING) and first-time tips
 
 **Why.** Coordinator's ask on the owner's 2026-12-16 "queue up a lot of improvements, features and work to make the

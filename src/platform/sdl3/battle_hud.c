@@ -267,6 +267,15 @@ static void gen2_gauges(const battle_hud_state *s) {
         text(L, 16, 210, line, 1, GREEN);
         text(L, 16 + 6 * 5 + 4, 212, "KM/H", 0, GREEN);
     }
+    /* Its extension, bottom right: what it is, on or off, its shots left */
+    if (s->gen2.ext_type) {
+        if (s->gen2.ext_ammo >= 0) SDL_snprintf(line, sizeof line, "%s %3d", s->gen2.ext_type, s->gen2.ext_ammo);
+        else SDL_snprintf(line, sizeof line, "%s", s->gen2.ext_type);
+        text_r(R, 308, 204, line, 0, GREEN);
+        const char *st = s->gen2.ext_state ? s->gen2.ext_state : "";
+        if (s->gen2.ext_on) text_r(R, 308, 212, st, 0, 120, 200, 255);
+        else text_r(R, 308, 212, st, 0, GREEN);
+    }
 }
 
 void battle_hud_draw(const battle_hud_state *s, float hud_w, int frame) {

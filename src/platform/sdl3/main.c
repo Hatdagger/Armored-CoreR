@@ -61,6 +61,7 @@
 #include "gen2_garage.h"
 #include "acr_gen2_link.h"
 #include "acr_gen2_ai_link.h"
+#include "acr_gen2_ext.h"
 #include "acr_gen2_body.h"
 #include "acr_gen2_acfile.h"
 #include "../../model/acr_aim.h"
@@ -1100,6 +1101,7 @@ static struct {
     acr_gen2_link link;
     acr_gen2_acfile file;
     int file_ok, link_ok, live, ob;
+    int ext;                   /* [Gen2] the extension button pressed (acr_gen2_ext.h) */
     int on;                    /* this fight's fighter 0 is the pilot (set as GEN 2 TEST starts) */
     int index;                 /* the roster entry flown (-1: none) */
 } g_g2p = { .index = -1 };
@@ -1173,6 +1175,12 @@ static void gen2_pilot_fit(acr_gen1_fighter *f, const demo_ac *d) {
  * the sight there) L3. */
 static int gen2_pilot_ob_button(int slot) {
     return controls_dual_analog(slot) ? SDL_GAMEPAD_BUTTON_LEFT_STICK : SDL_GAMEPAD_BUTTON_RIGHT_STICK;
+}
+
+/* [Gen2] EXTENSION's pad button (on / off, acr_gen2_ext.h): L3, as AC2 has
+ * it; with DUAL ANALOG (L3 is OVER BOOST there, R3 levels the sight) Y. */
+static int gen2_pilot_ext_button(int slot) {
+    return controls_dual_analog(slot) ? SDL_GAMEPAD_BUTTON_NORTH : SDL_GAMEPAD_BUTTON_LEFT_STICK;
 }
 
 static demo_stage g_stage;   /* (defined below) */
@@ -4887,6 +4895,8 @@ int main(int argc, char **argv) {
                 if (controls_key_pressed(&e, CK_TARGET)) target_pressed[kb_] = 1;
                 if (g_g2p.on && e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && e.key.scancode == SDL_SCANCODE_F12)
                     g_g2p.ob = 1;   /* [Gen2] B1: OVER BOOST on the keyboard */
+                if (g_g2p.on && e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && e.key.scancode == SDL_SCANCODE_Z)
+                    g_g2p.ext = 1;  /* [Gen2] EXTENSION on the keyboard */
                 if (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) {
                     const int btn = e.gbutton.button;
                     if (btn == SDL_GAMEPAD_BUTTON_BACK) { back_held = 1; back_combo = 0; }
@@ -4895,6 +4905,8 @@ int main(int argc, char **argv) {
                         if (btn == SDL_GAMEPAD_BUTTON_START) to_garage = 1;
                     } else if (who == 0 && g_g2p.on && btn == gen2_pilot_ob_button(pl_)) {
                         g_g2p.ob = 1;   /* [Gen2] B1: OVER BOOST, AC2's R3 */
+                    } else if (who == 0 && g_g2p.on && btn == gen2_pilot_ext_button(pl_)) {
+                        g_g2p.ext = 1;  /* [Gen2] EXTENSION, AC2's L3 */
                     } else if (modern_of(who)) {   /* SP-MODERN: its own fixed layout */
                         if (btn == SDL_GAMEPAD_BUTTON_NORTH) switch_pressed[who] = 1;
                         if (btn == SDL_GAMEPAD_BUTTON_LEFT_SHOULDER) cruise_on[who] = !cruise_on[who];
@@ -5097,6 +5109,7 @@ int main(int argc, char **argv) {
                 }
                 const int pad_who = !two_players ? 0 : pads[1] ? (player_of(pads, e.gbutton.which, 0) == 1) : 1;
                 if (pad_who == 0 && g_g2p.on && !back_held && btn == gen2_pilot_ob_button(0)) g_g2p.ob = 1;   /* [Gen2] B1 */
+                else if (pad_who == 0 && g_g2p.on && !back_held && btn == gen2_pilot_ext_button(0)) g_g2p.ext = 1;   /* [Gen2] */
                 else if (modern_of(pad_who) && !back_held) {   /* SP-MODERN: its own fixed layout */
                     if (btn == SDL_GAMEPAD_BUTTON_LEFT_SHOULDER) cruise_on[pad_who] = !cruise_on[pad_who];   /* boost toggle */
                     if (btn == SDL_GAMEPAD_BUTTON_WEST) quick_pressed[pad_who] = 1;                  /* quick boost */
@@ -8368,7 +8381,7 @@ int main(int argc, char **argv) {
                 acr_gen2_input gen2_in;
                 g_gen2_link_live = GEN2_ON() && !g_net && battle.f[1].ap > 0 && acr_gen1_battle_fighters(&battle) > 1;
                 /* [Gen2] AC2's own AI flies the Raven (feel pass), in place of ACR's */
-                int gen2_aip_on_ = 0;
+                int gen2_aip_on_ = 0, gen2_ext_ = 0;
                 if (g_gen2_link_live) {
                     gen2_link_ready();
                     gen2_aip_on_ = g_gen2_aip_ok && g_ai_mode && !two_players &&
@@ -8381,6 +8394,7 @@ int main(int argc, char **argv) {
                         in2[1].crouch = 0;
                         g_in[1] = in2[1];
                         g_gen2_ob = ob_;
+                        gen2_ext_ = g_gen2_aip.ext_press;   /* [Gen2] its extension (AC2's L3) */
                     }
                     /* [Gen2] the AI flies fighter 1: it overboosts by itself */
                     if (!gen2_aip_on_ && g_ai_mode && !two_players && !g_gen2_ob && battle.f[1].target <= 0) {
@@ -8390,6 +8404,7 @@ int main(int argc, char **argv) {
                                                                in2[1].move > 0);
                     }
                     gen2_in = acr_gen2_link_input(&in2[1], g_gen2_ob);
+                    gen2_in.extension = (uint8_t)gen2_ext_;
                     g_gen2_ob = 0;
                     in2[1].move = in2[1].turn = in2[1].strafe = 0;
                     in2[1].boost = in2[1].boost_tapped = in2[1].cruise = 0;
@@ -8409,10 +8424,11 @@ int main(int argc, char **argv) {
                                                               in2[0].move > 0);
                     }
                     g2p_in_ = acr_gen2_link_input(&in2[0], g_g2p.ob);
+                    g2p_in_.extension = (uint8_t)g_g2p.ext;
                     in2[0].move = in2[0].turn = in2[0].strafe = 0;
                     in2[0].boost = in2[0].boost_tapped = in2[0].cruise = 0;
                 } else g_g2p.link.synced = 0;
-                g_g2p.ob = 0;
+                g_g2p.ob = g_g2p.ext = 0;
                 /* AI pilot training: what the player saw and pressed (ai_pilot.h) */
                 ai_pilot_fight_step(&battle, in2, act, battle.step_ms, !(round_over || ready_), g_stage_on ? g_stage.half : ARENA);
                 /* [Gen2] the blade: a swing starts by AC2's rules (energy, the
@@ -8601,6 +8617,10 @@ int main(int argc, char **argv) {
                     battle.f[1].gen2_charging = g_gen2_link.ac.charging;
                     battle.f[1].gen2_en_spent = 0;
                 }
+                /* [Gen2] its extension's state, to the battle (relation missiles,
+                 * the interceptor: acr_gen2_ext.h) */
+                if (g_gen2_link_live) acr_gen2_ext_to_battle(&battle.f[1], &g_gen2_link);
+                else battle.f[1].gen2_ext_kind = 0;
                 battle.f[0].gen2_energy_on = (uint8_t)g_g2p.live;   /* [Gen2] B1: your AC2 energy bar, the same way */
                 if (g_g2p.live) {
                     battle.f[0].gen2_energy = g_g2p.link.ac.energy;
@@ -8608,7 +8628,11 @@ int main(int argc, char **argv) {
                     battle.f[0].gen2_charging = g_g2p.link.ac.charging;
                     battle.f[0].gen2_en_spent = 0;
                 }
+                if (g_g2p.live) acr_gen2_ext_to_battle(&battle.f[0], &g_g2p.link);
+                else battle.f[0].gen2_ext_kind = 0;
                 acr_gen1_battle_step(&battle, in2, act);
+                if (g_gen2_link_live) acr_gen2_ext_from_battle(&battle.f[1], &g_gen2_link);
+                if (g_g2p.live) acr_gen2_ext_from_battle(&battle.f[0], &g_g2p.link);
                 if (g_gen2_link_live && battle.f[1].gen2_en_spent) {
                     g_gen2_link.ac.energy -= battle.f[1].gen2_en_spent;
                     if (g_gen2_link.ac.energy < 0) g_gen2_link.ac.energy = 0;
@@ -9924,6 +9948,10 @@ int main(int argc, char **argv) {
                     hs.gen2.overheat = me->gen2_overheat;
                     hs.gen2.kmh_x10 = (int)(acr_gen2_link_kmh(l_) * 10.0f + 0.5f);
                     hs.gen2.ob = l_->ac.state == ACR_GEN2_ST_OVERBOOST ? 2 : l_->ac.ob_charge > 0 ? 1 : 0;
+                    hs.gen2.ext_type = acr_gen2_ext_type(l_);   /* [Gen2] its extension */
+                    hs.gen2.ext_state = acr_gen2_ext_state(l_);
+                    hs.gen2.ext_on = l_->ac.ext_on;
+                    hs.gen2.ext_ammo = l_->stats.ext_kind >= ACR_GEN2_EXT_RELATION ? (int)l_->ac.ext_ammo : -1;
                     hs.messages &= ~(unsigned)BATTLE_HUD_MSG_CHARGING;   /* the Gen 1 bar's: not used */
                     if (l_->ac.charging && ((SDL_GetTicks() / 250) & 1)) hs.messages |= BATTLE_HUD_MSG_CHARGING;
                 }

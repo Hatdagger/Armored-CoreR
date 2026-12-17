@@ -189,7 +189,7 @@ add_test(NAME gen2_ai COMMAND test_gen2_ai)
 # Gen 2 body in the Gen 1 battle (units, axes, stage).
 add_library(acr_gen2_link STATIC src/gen2/acr_gen2_link.c src/gen2/acr_gen2_body.c src/gen2/acr_gen2_acfile.c
             src/gen2/acr_gen2_fcs.c src/gen2/acr_gen2_garage.c
-            src/gen2/acr_gen2_ai_link.c)
+            src/gen2/acr_gen2_ai_link.c src/gen2/acr_gen2_ext.c)
 target_link_libraries(acr_gen2_link PUBLIC acr_gen2 acr_gen1)
 # [Gen2] AC2's own arena AI flying a Gen 2 body in the battle (feel pass).
 add_executable(test_gen2_ai_link tests/test_gen2_ai_link.c)
