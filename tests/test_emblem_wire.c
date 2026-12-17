@@ -106,6 +106,28 @@ int main(void) {
     EXPECT(acr_emblem_wire_pack(big, 100, 0, wire, sizeof wire) == 0);
     EXPECT(acr_emblem_wire_pack(big, 256, 0, wire, 100) == 0);
 
+    /* base64 (ghost pilots, 2026-12-16): a round trip of the worst case,
+     * every tail length, and bad text refused */
+    {
+        static char b64[ACR_EMBLEM_WIRE_B64_MAX];
+        static uint8_t again[ACR_EMBLEM_WIRE_MAX];
+        const int bn = acr_emblem_wire_b64_encode(wire, n, b64, sizeof b64);
+        EXPECT(bn > 0 && bn == ((n + 2) / 3) * 4);
+        EXPECT(acr_emblem_wire_b64_decode(b64, bn, again, sizeof again) == n);
+        EXPECT(memcmp(again, wire, (size_t)n) == 0);
+        for (int len = 1; len <= 5; ++len) {
+            const int k = acr_emblem_wire_b64_encode(wire, len, b64, sizeof b64);
+            EXPECT(acr_emblem_wire_b64_decode(b64, k, again, sizeof again) == len && !memcmp(again, wire, (size_t)len));
+        }
+        EXPECT(acr_emblem_wire_b64_encode((const uint8_t *)"Man", 3, b64, sizeof b64) == 4 && !strcmp(b64, "TWFu"));
+        EXPECT(acr_emblem_wire_b64_encode((const uint8_t *)"Ma", 2, b64, sizeof b64) == 4 && !strcmp(b64, "TWE="));
+        EXPECT(acr_emblem_wire_b64_decode("TWE", 3, again, sizeof again) == 0);       /* bad length */
+        EXPECT(acr_emblem_wire_b64_decode("TW=u", 4, again, sizeof again) == 0);      /* data after padding */
+        EXPECT(acr_emblem_wire_b64_decode("TW\"u", 4, again, sizeof again) == 0);     /* outside the alphabet */
+        EXPECT(acr_emblem_wire_b64_decode("TWFu", 4, again, 2) == 0);                 /* too small */
+        EXPECT(acr_emblem_wire_b64_encode(wire, 3, b64, 4) == 0);                     /* no room for the 0 */
+    }
+
     if (failures) { printf("%d failure(s)\n", failures); return 1; }
     printf("emblem wire: all good\n");
     return 0;

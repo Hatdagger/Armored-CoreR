@@ -1,0 +1,51 @@
+# C48 Ace Hunt: Armored-CoreR's own mission (docs/missions/CUSTOM.md).
+# 2026-12-17 batch. Master of Arena's underground city (map 12, Assist MTs; no
+# mission of ours there before): one ace AC unit with an escort, and a
+# `destroyed` trigger that brings his two wingmen in for payback once he goes
+# down. Units stand on the disc mission's own unit spots (its objects.toml:
+# the north road, the west road, the middle), so they are on the streets, not
+# in the buildings.
+
+id        = "C48"
+name      = "Ace Hunt"
+requester = "Chrome"
+against   = "Murakumo Millennium"
+map       = 12
+reward    = 48000
+layout    = "none"
+
+squad_card  = [1, 7, 0, 14, 0, 0, 255, 255, 0, 1, 0, 0, 2]   # C39's light reverse-joint build
+squad_paint = [6, 6, 8, 40, 6, 10, 28, 28, 30, 50, 46, 10]   # black, crimson trim
+squad_ap     = 80
+squad_damage = 50
+enemy_damage = 50
+enemy_impact = 50
+
+# 50: the ace, on the north road
+ac_unit = ["Nightjar", "CORVUS", 24, 2, 89, 0, 9811, 2048, "BALANCED", 1]   # WG-RF/E energy rifle, WM-S60/4
+
+# 51-53: his escort round the north road
+unit = ["16:2", -4688, 0, 10000, 2048]
+unit = ["16:2", 5872, 0, 10128, 2048]
+unit = ["55:1", 0, 0, 6500, 2048]
+# 54-56: the west road's guards
+unit = ["101:3", -7216, 0, -12912, 1024]
+unit = ["101:3", -7280, 0, -7216, 1024]
+unit = ["16:1", -7024, 0, -9968, 1024]
+# 57-58: his wingmen, out of sight until he goes down
+ac_unit = ["Nighthawk", "RAVENNA", 3, 1, 2448, 0, -10704, 0, "RUSH", 2]     # WG-MG500, WM-S40/2
+ac_unit = ["Whippoorwill", "STRIX", 2, 2, -512, 0, -12500, 0, "FLANK", 2]   # WG-MGA1, WM-S60/4
+later = [57, 58]
+
+trigger = ["time", 3, 0, 0, 0, "say", "Nightjar is on the north road. Take him and the city is ours."]
+trigger = ["destroyed", 50, 0, 0, 0, "spawn", 57, 58]
+trigger = ["after", 2, 2, 0, 0, "say", "Nightjar's wingmen are coming for you. South road!"]
+
+kill_pay  = 1500
+win       = "destroy all"
+
+pages = [
+  "Murakumo's ace Nightjar runs the\nunderground city with an escort\nof MTs. Bring him down.",
+  "Destroy @1Nightjar@0 and @1every guard@0.\nHe flies with two wingmen who\nare not far off: if he falls,\nexpect them. 1,500 per kill.",
+  "Theater of operations: \n  Underground city\nEnemy forces:\n  AC x1 (ace), MT x5\n  AC x2 (wingmen)\nObjective: Destroy all",
+]

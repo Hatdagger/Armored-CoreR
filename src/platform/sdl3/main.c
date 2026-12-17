@@ -66,6 +66,7 @@
 #include "../../model/acr_aim.h"
 #include "garage.h"
 #include "rogue.h"
+#include "acr_gen1_rogue_mod.h"
 #include "arena.h"
 #include "missions.h"
 #include "controls.h"
@@ -76,8 +77,8 @@
 #include "../../net/acr_replay.h"
 #include "../../net/acr_emblem_wire.h"
 #include "mail.h"
-#include "allegiance.h"
 #include "results.h"
+#include "raven_news.h"
 #include "ai_pilot.h"
 #include "ac1_workbench.h"
 #include "music.h"
@@ -1105,7 +1106,12 @@ static struct {
     int on;                    /* this fight's fighter 0 is the pilot (set as GEN 2 TEST starts) */
     int index;                 /* the roster entry flown (-1: none) */
 } g_g2p = { .index = -1 };
-#define GEN2_PILOT_ON() (ACR_GEN2 && g_gen2_menu && g_settings.gen2_pilot > 0 && !g_rogue_fight && !g_net)
+/* [Gen2] B3: also an AC2 ARENA fight (g_gen2_arena), flown in your GEN 2
+ * GARAGE AC whatever GEN 2 PILOT picks, unless it says YOUR AC (arena.h
+ * arena_set_gen2_pilot). */
+#define GEN2_PILOT_ON() (ACR_GEN2 && g_settings.gen2_pilot > 0 && !g_net && \
+                         ((g_gen2_menu && !g_rogue_fight) || (g_gen2_arena && g_rogue_fight == 2)))
+#define GEN2_PILOT_GARAGE() (g_settings.gen2_pilot == SETTINGS_GEN2_PILOT_GARAGE || (g_gen2_arena && g_rogue_fight == 2))
 
 /* The pilot's AC: GEN 2 PILOT's pick. GEN 2 GARAGE AC (the standard): the AC
  * built in GEN 2 GARAGE (B2, gen2_garage_active_dir, looked up once a fight:
@@ -1115,8 +1121,8 @@ static gen2_ac *gen2_pilot_model(void) {
     if (g_g2p.index < 0) {   /* a new fight: pick afresh */
         g_g2p.model = NULL;
         g_g2p.link_ok = 0;
-        g_g2p.index = g_settings.gen2_pilot == SETTINGS_GEN2_PILOT_GARAGE ? 0 : g_settings.gen2_pilot - 1;
-        if (g_settings.gen2_pilot == SETTINGS_GEN2_PILOT_GARAGE) {
+        g_g2p.index = GEN2_PILOT_GARAGE() ? 0 : g_settings.gen2_pilot - 1;
+        if (GEN2_PILOT_GARAGE()) {
             const char *gd_ = gen2_garage_active_dir();
             if (gd_) g_g2p.model = gen2_ac_load_dir(gd_);
             if (!g_g2p.model) SDL_Log("gen 2: no GEN 2 GARAGE AC: you fly the test AC");
@@ -2211,6 +2217,11 @@ static int32_t g_split_quit_ap[2]; /* co-op: their AP when they quit (their repa
 static char g_split_note[96];      /* a line over the fight ("PLAYER 2 LEFT") */
 static Uint64 g_split_note_until;
 static void split_note(const char *t) { SDL_strlcpy(g_split_note, t, sizeof g_split_note); g_split_note_until = SDL_GetTicks() + 3500; }
+/* Rogue Arena variety (2026-12-16, acr_gen1_rogue_mod.h): the solo fight's
+ * condition and rival kind (set at each Rogue Arena fight's start; read
+ * while g_rogue_fight == 1), and its banner lines over the fight's start. */
+static int g_rogue_cond, g_rogue_rival;
+static char g_rogue_banner[2][64];
 /* While a split fight is on: the one player still in, if the other left (-1: both in). */
 static int split_only_view(void) {
     if (!g_split_session || g_split_left[0] == g_split_left[1]) return -1;
@@ -2966,9 +2977,26 @@ static void rogue_draw_part(int cat, int index, float x, float y, float w, float
 
 /* [Gen2] An AC2 ARENA Raven's picture (parts: GEN2_FOE_MARK, roster index):
  * its AC2 AC standing, in rogue_draw_ac's camera. */
+/* [Gen2] B3: your Gen 2 garage AC for the arena's pictures (GEN2_GARAGE_INDEX):
+ * looked up at most once a second (gen2_garage_active_dir reads its files),
+ * the test AC with no garage yet. */
+static gen2_ac *gen2_garage_portrait(void) {
+    static Uint64 at;
+    static gen2_ac *g;
+    const Uint64 now = SDL_GetTicks();
+    if (!g || now - at > 1000) {
+        at = now;
+        const char *d_ = gen2_garage_active_dir();
+        gen2_ac *m_ = d_ ? gen2_ac_load_dir(d_) : NULL;
+        g = m_ ? m_ : gen2_ac_load_index(g_import_dir, 0);
+    }
+    return g;
+}
+
 static void gen2_draw_portrait(int index, float x, float y, float w, float h, float frac, float yaw, int lying,
                                float shade) {
-    gen2_ac *g = ACR_GEN2 ? gen2_ac_load_index(g_import_dir, index) : NULL;
+    gen2_ac *g = !ACR_GEN2 ? NULL : index == GEN2_GARAGE_INDEX ? gen2_garage_portrait() : gen2_ac_load_index(g_import_dir, index);
+    if (g && index == GEN2_GARAGE_INDEX) gen2_ac_follow(g, NULL);   /* (the fight's movement may still be on it) */
     float mn[3], mx[3];
     if (!g || g_screen_ph < 1 || !gen2_ac_bounds(g, mn, mx)) return;
     const float s = (float)g_screen_ph / 480.0f;
@@ -3752,7 +3780,7 @@ int main(int argc, char **argv) {
     mail_startup(update_build_number());   /* a new build: the update mail (no notice; MAIL glows) */
     ai_pilot_bind(aip_current_save, aip_slot_save, &g_catalog);
     ai_pilot_bind_player(aip_player_id, aip_player_changed);
-    results_bind_player(aip_player_id, aip_player_changed);   /* mission results online (docs/FACTIONS.md) */
+    results_bind_player(aip_player_id, aip_player_changed);   /* mission results online (STANDINGS) */
     ai_pilot_set_names(g_part_names, dir);   /* AI BUILD's and the report's part names, SPAR's stages */
     ac1wb_init(dir);                          /* the AC1 workbench: on only with its switch file (ac1_workbench.h) */
     ac1wb_bind(&g_hangar, &g_catalog);
@@ -3772,6 +3800,7 @@ int main(int argc, char **argv) {
     arena_comm_online(aip_player_id);               /* live rankings: a notice when the ranks moved, a fresh list in the background */
     missions_init(dir, &g_hangar, &g_catalog);
     if (missions_mail_check()) hangar_autosave();   /* Master of Arena's mail that is due (a new save: the first) */
+    raven_news_init(g_hangar.pilot_name);            /* RAVEN NEWS: the hub's ticker, the day's digest, rivals (raven_news.h) */
     controls_load();
     controls_ui cui;
     controls_open(&cui);
@@ -4902,7 +4931,6 @@ int main(int argc, char **argv) {
                     if (r_ != VP_NONE) vpick_res = r_;
                     continue;
                 }
-                if (allegiance_input(ga)) continue;    /* ALLEGIANCE: the side is picked first (docs/FACTIONS.md) */
                 if (mail_notice_input(ga)) continue;   /* NEW MAIL waits for A */
                 if (tips_input(ga)) continue;          /* a first-time tip waits for A (tutorial.h) */
                 const garage_command c = garage_input(&gui, &gdata, ga);
@@ -5623,6 +5651,10 @@ int main(int argc, char **argv) {
                 g_rogue_fight = 0;
                 g_title_movie = 0; g_title_quit = 0; g_title_film_ms = 0;
                 g_gen2_arena = 0;   /* [Gen2] */
+                if (g_g2p.on) {   /* [Gen2] B3: your own Gen 1 AC again */
+                    demo_load(dir, parts, &ac_data[0], err, sizeof err);
+                    g_g2p.on = g_g2p.live = g_r3_overboost = 0;
+                }
                 g_round_start_ms = ROUND_MS; g_round_clock = 1;
                 g_ai_mode = 0; g_autopilot = 0; g_plus2 = 0; human_plus = 0;
                 g_paint_on[0] = g_paint_on[1] = 0;
@@ -5693,6 +5725,7 @@ int main(int argc, char **argv) {
             /* Split screen co-op: confirming a fight asks about player 2 first. */
             arena_partner_gate((g_split_session || HUB_ON()) && !g_net);
             arena_set_gen2_ok(!g_split_session && !HUB_ON() && !g_net && !g_hubs2);   /* [Gen2] AC2 ARENA: one player */
+            arena_set_gen2_pilot(ACR_GEN2 && g_settings.gen2_pilot != 0);   /* [Gen2] B3: in your Gen 2 garage AC */
             missions_partner_gate((g_split_session || HUB_ON()) && !g_net);
             if (pgate.open && pgate.online) {
                 /* Online: only this PC's player answers here; the partner's yes is their JOIN. */
@@ -5792,9 +5825,16 @@ int main(int argc, char **argv) {
                 const rogue_fight *af = arena_fight_info();
                 const int g2_ = ACR_GEN2 && !rank_start_ ? arena_fight_gen2() : -1;   /* [Gen2] an AC2 ARENA Raven */
                 memcpy(g_fight_emblem, af->emblem, sizeof af->emblem);
-                LOAD_PLAYER_BUILD(af->parts[0]);
+                /* [Gen2] B3: fighter 0 marked as your Gen 2 garage AC: your Gen 1 build underneath (below) */
+                const int g2p_ = ACR_GEN2 && g2_ >= 0 && af->parts[0][0] == GEN2_FOE_MARK;
+                if (!g2p_) LOAD_PLAYER_BUILD(af->parts[0]);
+                else {
+                    int hp_[SLOT_COUNT];
+                    hangar_parts(hp_);
+                    LOAD_PLAYER_BUILD(hp_);
+                }
                 /* [Gen2] an AC2 Raven stands on your own Gen 1 build underneath, as in GEN 2 TEST */
-                memcpy(parts2, af->parts[g2_ >= 0 ? 0 : 1], sizeof parts2);
+                memcpy(parts2, g2p_ ? parts : af->parts[g2_ >= 0 ? 0 : 1], sizeof parts2);
                 demo_load(dir, parts2, &ac_data[1], err, sizeof err);
                 /* the opponent's own colours; the player's AC keeps its CHANGE COLOR paint */
                 g_paint_on[0] = 0;
@@ -5843,13 +5883,25 @@ int main(int argc, char **argv) {
                     demo_load(dir, parts2, &ac_data[1], err, sizeof err);
                     g_paint_on[1] = 0;
                     SDL_Log("arena: AC2 ARENA fight against %s", gen2_roster_name(g2_));
+                    /* [Gen2] B3: you fly your GEN 2 GARAGE AC (as GEN 2 TEST's GEN 2 PILOT):
+                     * AC2's buttons, R3 OVER BOOST, its own weapons, AP and FCS, the AC2 HUD */
+                    gen2_pilot_pick();
+                    g_g2p.on = g2p_ && GEN2_PILOT_ON();
+                    if (g_g2p.on) {
+                        int pp_[SLOT_COUNT];
+                        memcpy(pp_, parts, sizeof pp_);
+                        gen2_pilot_parts(dir, pp_);
+                        demo_load(dir, pp_, &ac_data[0], err, sizeof err);
+                        g_paint_on[0] = 0;
+                        SDL_Log("arena: you fly your Gen 2 AC (%s)", g_g2p.file_ok ? g_g2p.file.name : "the test AC");
+                    }
                 }
                 set_rate(&clock, def, g_tick_rate);
                 set_rate(&clock, def2, g_tick_rate);
                 if (g_split_coop) SPLIT_COOP_JOIN(af);
                 /* the intro (not for the rankings' headless fights) */
                 g_intro_arm = !rank_start_ && !g_rank && intro_wanted();
-                g_intro_mode = "ARENA MATCH";
+                g_intro_mode = arena_fight_kind() == 2 ? "GHOST MATCH" : "ARENA MATCH";   /* Community Arena: an AI ghost (2026-12-16) */
                 intro_clear_names();
                 for (int k_ = 0; k_ < 4; ++k_) intro_name_pair(k_, af->name[k_]);   /* rogue_fight holds 4 */
                 if (rank_start_) {   /* rankings: the models now, and every muzzle from the standing model (as online) */
@@ -6401,6 +6453,17 @@ int main(int argc, char **argv) {
                  * booster once on its fresh def; its weapons after each
                  * SETUP_FIGHTERS (which copies them afresh). */
                 for (int p_ = 0; p_ < (rf->humans >= 2 ? rf->humans : 1); ++p_) acr_gen1_boon_def(&ac_data[p_].def, rf->boons[p_]);
+                /* Variety (2026-12-16): a solo ladder fight's condition holds
+                 * for every AC; an elite / champion rival has more AP. */
+                g_rogue_cond = rf->humans >= 2 ? 0 : rf->cond;
+                g_rogue_rival = rf->humans >= 2 ? 0 : rf->rival;
+                g_rogue_banner[0][0] = g_rogue_banner[1][0] = 0;
+                if (g_rogue_rival == ACR_GEN1_RIVAL_CHAMPION) SDL_strlcpy(g_rogue_banner[0], "THE CHAMPION", sizeof g_rogue_banner[0]);
+                else if (g_rogue_rival) SDL_snprintf(g_rogue_banner[0], sizeof g_rogue_banner[0], "ELITE RIVAL  +%d P", ACR_GEN1_ROGUE_ELITE_P);
+                if (g_rogue_cond)
+                    SDL_snprintf(g_rogue_banner[g_rogue_banner[0][0] ? 1 : 0], sizeof g_rogue_banner[0], "%s: %s",
+                                 acr_gen1_rogue_cond_name(g_rogue_cond), acr_gen1_rogue_cond_about(g_rogue_cond));
+                if (g_rogue_cond) for (int k_ = 0; k_ < (rf->fighters > 2 ? rf->fighters : 2); ++k_) acr_gen1_rogue_cond_def(&ac_data[k_].def, g_rogue_cond);
                 #define ROGUE_BOONS() do {                                                     \
                     for (int p_ = 0; p_ < (rf->humans >= 2 ? rf->humans : 1); ++p_) {          \
                         acr_gen1_fighter *bf_ = &battle.f[p_];                                \
@@ -6409,6 +6472,18 @@ int main(int argc, char **argv) {
                             bf_->ammo[w_] = bf_->weapon[w_].ammo;                              \
                         }                                                                     \
                         bf_->blade_wave = rf->boons[p_][ACR_GEN1_BOON_BLADE_WAVE] > 0;         \
+                    }                                                                         \
+                    for (int k_ = 0; k_ < acr_gen1_battle_fighters(&battle); ++k_) {           \
+                        acr_gen1_fighter *bf_ = &battle.f[k_];                                \
+                        for (int w_ = 0; w_ < bf_->weapons; ++w_) {                            \
+                            acr_gen1_rogue_cond_weapon(&bf_->weapon[w_], g_rogue_cond);       \
+                            bf_->ammo[w_] = bf_->weapon[w_].ammo;                              \
+                        }                                                                     \
+                        const int pct_ = acr_gen1_rogue_ap_pct(g_rogue_cond, g_rogue_rival, k_ == 1); \
+                        if (pct_ != 100) {                                                    \
+                            bf_->ap = bf_->ap_max = (int32_t)((int64_t)bf_->ap_max * pct_ / 100); \
+                            if (bf_->ap < 1) bf_->ap = bf_->ap_max = 1;                        \
+                        }                                                                     \
                     }                                                                         \
                 } while (0)
                 SETUP_FIGHTERS();
@@ -6669,6 +6744,7 @@ int main(int argc, char **argv) {
         }
         if (missions_take_save()) hangar_autosave();   /* MoA: a mail read or arrived, the end of the game */
         results_poll();                                  /* mission results waiting for the relay */
+        raven_news_poll();                               /* RAVEN NEWS: the relay's news, then the day's mail */
         arena_comm_idle();                               /* the Community Arena list and rankings in the background */
         if (mode == MODE_MAIL) {
             int pw = 0, ph = 0;
@@ -6804,7 +6880,7 @@ int main(int argc, char **argv) {
             if (dir_action != GA_NONE && vpick.open) {
                 const vs_pick_result r_ = vs_pick_input(&vpick, dir_action);
                 if (r_ != VP_NONE) vpick_res = r_;
-            } else if (dir_action != GA_NONE && !allegiance_input(dir_action) && !mail_notice_input(dir_action) && !tips_input(dir_action)) {
+            } else if (dir_action != GA_NONE && !mail_notice_input(dir_action) && !tips_input(dir_action)) {
                 const garage_command c = garage_input(&gui, &gdata, dir_action);
                 if (c != GC_NONE) gcmd = c;
             }
@@ -8036,8 +8112,7 @@ int main(int argc, char **argv) {
             }
             garage_set_unsaved(!g_settings.autosave && g_unsaved && !gui.rogue);
             garage_draw(&gui, &gdata, acr_render_hud(0, 0, pw, ph), elapsed);
-            if (allegiance_pending()) allegiance_draw(acr_render_hud(0, 0, pw, ph), SDL_GetTicks());   /* ALLEGIANCE over the hub */
-            else if (mail_notice_pending()) mail_notice_draw(acr_render_hud(0, 0, pw, ph), SDL_GetTicks());   /* NEW MAIL over the hub */
+            if (mail_notice_pending()) mail_notice_draw(acr_render_hud(0, 0, pw, ph), SDL_GetTicks());   /* NEW MAIL over the hub */
             else if (!gui.rogue && !g_hubs2 && !vpick.open) {   /* first-time tips (tutorial.h) */
                 if (gui.screen == 0) { tips_want(TIP_HUB); if (missions_training_done()) tips_want(TIP_AFTER_TRAINING); }
                 else if (gui.screen == 1) tips_want(TIP_ASSEMBLY);
@@ -9613,6 +9688,10 @@ int main(int argc, char **argv) {
         acr_fog fog = { 30000.0f, 60000.0f, 18, 22, 28 };
         if (g_stage_on) demo_stage_fog(&g_stage, &fog);   /* our backdrop's horizon haze */
         if (g_stage_on && g_rogue_fight == 3) missions_fog(&fog.start, &fog.end);   /* our mission file's own (fog = [..]) */
+        if (g_rogue_fight == 1 && g_rogue_cond == ACR_GEN1_COND_FOG) {   /* Rogue Arena's DENSE FOG: grey, close */
+            fog.start = 2500.0f; fog.end = 12000.0f;
+            fog.r = (uint8_t)((fog.r + 120) / 2); fog.g = (uint8_t)((fog.g + 124) / 2); fog.b = (uint8_t)((fog.b + 128) / 2);
+        }
         acr_render_view3d_scaled(vx, vy, vpw, ph, proj, viewm, &fog);   /* 3D RESOLUTION applies */
 
         /* the arena (its sky first, around the eye), or the open floor's grid and walls */
@@ -10288,6 +10367,15 @@ int main(int argc, char **argv) {
             } else if (two_players && !g_net && split_only < 0 && !dual) {
                 if (split_stacked(pw, ph)) acr_hud_rect(0, 239, full_w, 2, 0, 0, 0, 255, 1);   /* stacked: across the middle */
                 else acr_hud_rect(full_w / 2.0f - 1, 0, 2, 480, 0, 0, 0, 255, 1);
+            }
+        }
+        if (g_rogue_fight == 1 && g_rogue_banner[0][0] && !round_over && live_ms >= 0 && live_ms < 6000) {
+            /* Rogue Arena variety: the elite / condition banner for the
+             * fight's first seconds (big enough for a 480-line CRT). */
+            for (int l_ = 0; l_ < 2 && g_rogue_banner[l_][0]; ++l_) {
+                const float nw = (float)SDL_strlen(g_rogue_banner[l_]) * 8.5f + 16, by = 34.0f + 22.0f * (float)l_;
+                acr_hud_rect(full_w / 2 - nw / 2, by, nw, 18, 10, 14, 20, 220, 1);
+                acr_hud_text(full_w / 2 - nw / 2 + 8, by + 5, g_rogue_banner[l_], 255, 200, 80);
             }
         }
         if (g_split_note[0] && SDL_GetTicks() < g_split_note_until) {   /* split screen: someone is leaving / left */

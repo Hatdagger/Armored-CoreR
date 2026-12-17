@@ -50,6 +50,7 @@ add_library(acr_gen1 STATIC
     src/gen1/acr_gen1_rogue.c
     src/gen1/acr_gen1_coop.c
     src/gen1/acr_gen1_boon.c
+    src/gen1/acr_gen1_rogue_mod.c
     src/gen1/acr_gen1_arena.c
     src/gen1/acr_gen1_community.c
     src/gen1/acr_gen1_rank.c src/gen1/acr_gen1_rank_news.c
@@ -439,7 +440,7 @@ if(ACR_BUILD_GAME)
                    src/platform/sdl3/fx.c src/platform/sdl3/fx_gen2.c src/platform/sdl3/sfx.c src/platform/sdl3/music.c src/platform/sdl3/menu_song.c src/platform/sdl3/ambience.c src/platform/sdl3/rogue_sound.c
                    src/platform/sdl3/disc_pick.c
                    src/platform/sdl3/vs_screen.c src/platform/sdl3/emblem.c
-                   src/platform/sdl3/missions.c src/platform/sdl3/ui_style.c src/platform/sdl3/mail.c src/platform/sdl3/tutorial.c src/platform/sdl3/allegiance.c src/platform/sdl3/results.c
+                   src/platform/sdl3/missions.c src/platform/sdl3/ui_style.c src/platform/sdl3/mail.c src/platform/sdl3/tutorial.c src/platform/sdl3/raven_news.c src/platform/sdl3/results.c
                    src/platform/sdl3/ai_pilot.c src/platform/sdl3/ac1_workbench.c
                    ${CMAKE_CURRENT_BINARY_DIR}/acr_community_data.c ${CMAKE_CURRENT_BINARY_DIR}/acr_arena_data.c)
     # The Community Arena list (data/community/arena.txt; the update build

@@ -968,8 +968,9 @@ void acr_gen1_ac_tick(acr_gen1_ac *ac, const acr_gen1_ac_def *def, acr_gen1_inpu
     }
     /* The boost toggle on in the air slows the fall (not while rising). */
     const int toggle_on = in.modern && in.cruise && !ac->drained && ac->energy > 0;
-    const int32_t gravity = toggle_on ? ACR_GEN1_GRAVITY * ACR_GEN1_CRUISE_AIR_FALL_PCT / 100 : ACR_GEN1_GRAVITY;
-    const int32_t fall_max = toggle_on ? ACR_GEN1_FALL_MAX * ACR_GEN1_CRUISE_AIR_FALL_PCT / 100 : ACR_GEN1_FALL_MAX;
+    const int32_t grav_pct = def->gravity_pct ? def->gravity_pct : 100;
+    const int32_t gravity = (toggle_on ? ACR_GEN1_GRAVITY * ACR_GEN1_CRUISE_AIR_FALL_PCT / 100 : ACR_GEN1_GRAVITY) * grav_pct / 100;
+    const int32_t fall_max = (toggle_on ? ACR_GEN1_FALL_MAX * ACR_GEN1_CRUISE_AIR_FALL_PCT / 100 : ACR_GEN1_FALL_MAX) * grav_pct / 100;
     if (ac->quick_ticks && (ac->state == ACR_GEN1_GROUND || ac->state == ACR_GEN1_AIR)) {
         --ac->quick_ticks;
         drain = 4;                              /* paid at the press: no cost, no refill */
