@@ -61,6 +61,10 @@ bottom]` (up to 5; [BUILDER.md](BUILDER.md)).
 | C52 | Hailstorm | Murakumo Millennium | 3 (Destroy Cannon's plateau, inside the ring trench; a mound in the middle for cover) | destroy the boss: **Hailstone / SOLSTICE**, a missile artillery boss AC (pattern STORM); her two spotters (light AC units) come in at her phase 2 and are optional | none |
 | C53 | Pillar Waltz | Raven's Nest | 11 (Attack Terrorists's pillar hall) | destroy the boss: **Lacewing / MOTH**, a fast duelist boss AC (pattern PHANTOM), alone | none |
 | C54 | Last Bulwark | Raven's Nest | 19 (Final Mission's octagonal hall) | destroy the boss: **Barbican / GRANITE**, a tank-legged heavy gunner boss AC (pattern BASTION); two guard AC units come in at its phase 2 and are optional | none |
+| C63 | Long Shot | Raven's Nest | 15 (Destroy Giant Tank's desert, the hull in the middle) | destroy the boss: **Peregrine / GLINT**, a sniper boss AC (pattern HAWK, WG-RF/5); two decoy AC units come in at its phase 2 and are optional | none |
+| C64 | Eye of the Storm | Chrome | 4 (Recover Meteorite's basin, as C34) | destroy the boss: **Maelstrom / GYRE**, a circling skirmisher boss AC (pattern CYCLONE), alone | none |
+| C65 | Warden's Call | Murakumo Millennium | 12 (Assist MTs's underground city, C48's street spots) | destroy the boss: **Castellan / MARSHAL**, a four-legged commander boss AC (pattern WARDEN) that calls up to 3 waves (`call` triggers: 2 MTs, 2 guard AC units, an energy MT and a walker) | none |
+| C66 | Revenant | Raven's Nest | 19 (Final Mission's octagonal hall, as C54) | destroy the boss: **Lazarus / ASHEN**, a heavy boss AC that gets faster each phase (pattern REVENANT; 150% speed in phase 3), alone | none |
 
 C39-C43 (2026-12-15; owner: "let's add more AC squads of 3 and AC pairs for players to encounter"): each mission's
 own `squad_card` / `squad_paint`, so every pair or squad has its own build and colours. Owner, 2026-12-15, also:
@@ -249,6 +253,21 @@ runner and unit behaviours as the disc missions (`RUNNER.md`). Code: `src/gen1/a
     `ACR_MISSION_WATCH=1` the log shows each special move ("boss move N").
   - The songs (C52 35 / 52, C53 36 / 37, C54 34 / 21: mission-only songs of the disc) are picked without
     listening (no import here has music): change `music` / `boss_music` freely.
+  - **Second set** (2026-12-17, C63-C66; coordinator's "add 3-4 more boss showdowns with new patterns"). Four more
+    moves: SNIPE (`!! SNIPER LOCK !!`: plants and aims 1.6 s, the longest tell, then one hand shot at 3x attack and
+    2x impact, led at where you are going: change direction as it fires), ORBIT (`!! CIRCLING !!`: boosts round you
+    about 2,200 out for 3 s firing its hand weapon; past 5,000 away it charges in instead), CALL
+    (`!! REINFORCEMENTS !!`: stands 1 s and raises the spec flag `call1`, `call2`, `call3` in turn; after the
+    third it fires a salvo instead), RETREAT (no warning: only when you are within 3,500, a boost straight away
+    and a missile pair at the end; further off it skips to its next pick). Four more patterns: HAWK (sniper:
+    SNIPER, SNIPER, BALANCED; snipes and falls back, salvos from 2, circles and skyfalls in 3), CYCLONE (circler:
+    FLANK, RUSH, RUSH; orbits from the start, charges and salvos from 2, skyfalls in 3, up to 135%), WARDEN
+    (commander: COVER, SNIPER, BALANCED; a call to open each phase, suppressing fire and salvos, snipes from 2,
+    charges in 3), REVENANT (sheds its weight: 85% speed with salvos, snipes and suppressing fire; then RUSH at
+    115% with charges and orbits; then 150% with a move every 2.7 s).
+    `trigger = ["call", n, 0, 0, 0, "spawn", ...]` (n 1-3) waits on the boss's n-th call (C65's waves). A boss
+    in a special move keeps its side (no random side swaps, so an orbit goes one way round).
+    Songs (C63 19 / 54, C64 20 / 33, C65 23 / 32, C66 16 / 17: the disc's fight songs) picked unheard too.
 - `music = 39`: the disc's XA song (BGM file x 16 + channel, 0-63) played through the mission from the fight's
   start, fading at the end like a fight song. Left out: silent. C2 has 39, Destroy Giant Tank's (MOA-15 spec;
   ACG1PLUS sound-map.md §7). Needs an import with the music.

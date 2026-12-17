@@ -232,18 +232,19 @@ int acr_gen1_custom_parse(const char *text, size_t len, acr_gen1_custom *c, char
                             q = z;
                         } else ++q;
                     }
-                    static const char *const k_when[] = { "area", "time", "clear", "after", "destroyed", "key", "lesson", "boss" };
+                    static const char *const k_when[] = { "area", "time", "clear", "after", "destroyed", "key", "lesson", "boss", "call" };
                     static const char *const k_do[] = { "spawn", "say", "win", "fail", "open" };
                     int w = -1, d = -1;
-                    for (int i = 0; i < 8; ++i) if (!strcmp(tok[0], k_when[i])) w = i;
+                    for (int i = 0; i < 9; ++i) if (!strcmp(tok[0], k_when[i])) w = i;
                     for (int i = 0; i < 5; ++i) if (!strcmp(tok[1], k_do[i])) d = i;
                     const int t = c->trigs;
                     if (w < 0 || d < 0 || (w == ACR_GEN1_TRIG_AREA && nn[0] < 4) || (w == ACR_GEN1_TRIG_AFTER && (nn[0] < 2 || nums[0][1] < 1 || nums[0][1] > t))
                         || (d == ACR_GEN1_TRIG_SAY && !text[0]) || ((d == ACR_GEN1_TRIG_SPAWN || d == ACR_GEN1_TRIG_OPEN) && !nn[1])
                         || (w == ACR_GEN1_TRIG_KEY && (nn[0] < 1 || nums[0][0] < 1 || nums[0][0] > ACR_GEN1_CUSTOM_KEYS))
                         || (w == ACR_GEN1_TRIG_LESSON && (nn[0] < 1 || nums[0][0] < 1 || nums[0][0] > ACR_GEN1_CUSTOM_LESSONS))
-                        || (w == ACR_GEN1_TRIG_BOSS && (nn[0] < 1 || nums[0][0] < 2 || nums[0][0] > 3))) {
-                        say_err(err, err_size, "trigger must be [\"area|time|clear|after|destroyed|key|lesson|boss\", a, b, c, d, \"spawn|say|win|fail|open\", ...]", c->id);
+                        || (w == ACR_GEN1_TRIG_BOSS && (nn[0] < 1 || nums[0][0] < 2 || nums[0][0] > 3))
+                        || (w == ACR_GEN1_TRIG_CALL && (nn[0] < 1 || nums[0][0] < 1 || nums[0][0] > ACR_GEN1_BOSS_CALLS))) {
+                        say_err(err, err_size, "trigger must be [\"area|time|clear|after|destroyed|key|lesson|boss|call\", a, b, c, d, \"spawn|say|win|fail|open\", ...]", c->id);
                         return 0;
                     }
                     c->trig[t].when = (uint8_t)w;
@@ -494,7 +495,7 @@ int acr_gen1_custom_parse(const char *text, size_t len, acr_gen1_custom *c, char
                     const int t = is_boss ? ACR_GEN1_ACU_BALANCED : acr_gen1_acu_tactic(tactic);
                     if (is_boss) group = 0;
                     if (!c->acu[a].ac[0] || n < 5 || t < 0 || pat < 0 || group < 0 || group > 9) {
-                        say_err(err, err_size, pat < 0 ? "boss pattern must be STORM, PHANTOM or BASTION"
+                        say_err(err, err_size, pat < 0 ? "boss pattern must be STORM, PHANTOM, BASTION, HAWK, CYCLONE, WARDEN or REVENANT"
                                                : t < 0 ? "ac_unit tactic must be BALANCED, RUSH, SNIPER, FLANK or COVER" : bad,
                                 c->acu[a].ac);
                         return 0;
@@ -704,6 +705,9 @@ int acr_gen1_custom_spec(const acr_gen1_custom *c, const char *base, size_t base
             break;
         case ACR_GEN1_TRIG_BOSS:     /* raised by the boss's phase change (acr_gen1_battle.c "Boss ACs") */
             o += snprintf(json + o, sizeof json - (size_t)o, "{\"flag\":\"boss%d\"}", (int)v[0]);
+            break;
+        case ACR_GEN1_TRIG_CALL:     /* raised by the boss's CALL move, 1..3 (acr_gen1_battle.c "Boss ACs") */
+            o += snprintf(json + o, sizeof json - (size_t)o, "{\"flag\":\"call%d\"}", (int)v[0]);
             break;
         default: {   /* destroyed */
             o += snprintf(json + o, sizeof json - (size_t)o, "{\"destroyed\":[");

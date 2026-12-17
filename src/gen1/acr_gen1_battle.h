@@ -800,6 +800,7 @@ typedef struct acr_gen1_unit {
      * a_move_t ticks into it, a_move_n shots left in it, a_move_cd ticks to
      * the next one, a_move_dx / dz the way a charge or a break-off goes). */
     uint8_t  a_boss, a_phase, a_move, a_move_n, a_move_i;   /* a_move_i: its next pick in its phase's list */
+    uint8_t  a_calls;                                        /* CALLs made (flags call1..call3) */
     uint16_t a_move_t, a_move_cd;
     int16_t  a_move_dx, a_move_dz;
 } acr_gen1_unit;
@@ -815,10 +816,16 @@ enum { ACR_GEN1_ACU_POSE_STAND, ACR_GEN1_ACU_POSE_WALK_FWD, ACR_GEN1_ACU_POSE_WA
        ACR_GEN1_ACU_POSE_BOOST_LEFT, ACR_GEN1_ACU_POSE_BOOST_RIGHT, ACR_GEN1_ACU_POSE_AIR };
 /* Boss ACs' patterns (a mission file's `boss = [..., "PATTERN"]`, see
  * acr_gen1_battle.c "Boss ACs") and their special moves. */
-enum { ACR_GEN1_BOSS_STORM, ACR_GEN1_BOSS_PHANTOM, ACR_GEN1_BOSS_BASTION, ACR_GEN1_BOSS_PATTERNS };
+enum { ACR_GEN1_BOSS_STORM, ACR_GEN1_BOSS_PHANTOM, ACR_GEN1_BOSS_BASTION,
+       /* 2026-12-17, second set (C63-C66) */
+       ACR_GEN1_BOSS_HAWK, ACR_GEN1_BOSS_CYCLONE, ACR_GEN1_BOSS_WARDEN, ACR_GEN1_BOSS_REVENANT, ACR_GEN1_BOSS_PATTERNS };
 enum { ACR_GEN1_BOSS_MOVE_NONE, ACR_GEN1_BOSS_MOVE_SALVO, ACR_GEN1_BOSS_MOVE_CHARGE, ACR_GEN1_BOSS_MOVE_SUPPRESS,
-       ACR_GEN1_BOSS_MOVE_SKYFALL, ACR_GEN1_BOSS_MOVE_BREAK, ACR_GEN1_BOSS_MOVES };
-/* "STORM", "PHANTOM", "BASTION" -> ACR_GEN1_BOSS_*; -1 for none. */
+       ACR_GEN1_BOSS_MOVE_SKYFALL, ACR_GEN1_BOSS_MOVE_BREAK,
+       /* second set: a long-tell heavy shot, circling you, calling help (spec flag "call<n>"), falling back */
+       ACR_GEN1_BOSS_MOVE_SNIPE, ACR_GEN1_BOSS_MOVE_ORBIT, ACR_GEN1_BOSS_MOVE_CALL, ACR_GEN1_BOSS_MOVE_RETREAT,
+       ACR_GEN1_BOSS_MOVES };
+#define ACR_GEN1_BOSS_CALLS 3   /* CALLs a boss makes at most (flags call1..call3) */
+/* "STORM", "PHANTOM", "BASTION", "HAWK", "CYCLONE", "WARDEN", "REVENANT" -> ACR_GEN1_BOSS_*; -1 for none. */
 int acr_gen1_boss_pattern(const char *name);
 const char *acr_gen1_boss_pattern_name(int pattern);
 /* The special move unit u is winding up (ACR_GEN1_BOSS_MOVE_*: the HUD's

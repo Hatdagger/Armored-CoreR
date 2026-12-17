@@ -384,7 +384,8 @@ void battle_hud_draw(const battle_hud_state *s, float hud_w, int frame) {
         box(M, x0 + w / 3.0f, y - 1, 1, 7, 255, 255, 255, 200, ACR_HUD_ALPHA);        /* the phase marks */
         box(M, x0 + w * 2.0f / 3.0f, y - 1, 1, 7, 255, 255, 255, 200, ACR_HUD_ALPHA);
         static const char *const k_warn[] = { NULL, "!! MISSILE STORM !!", "!! CHARGE !!", "!! SUPPRESSING FIRE !!",
-                                              "!! AIRBORNE !!", NULL };
+                                              "!! AIRBORNE !!", NULL, "!! SNIPER LOCK !!", "!! CIRCLING !!",
+                                              "!! REINFORCEMENTS !!", NULL };
         const char *wt = s->boss_warn > 0 && s->boss_warn < (int)(sizeof k_warn / sizeof k_warn[0]) ? k_warn[s->boss_warn] : NULL;
         if (wt && (SDL_GetTicks() / 180) % 2 == 0) {
             const float tw = (float)SDL_strlen(wt) * 6.0f;

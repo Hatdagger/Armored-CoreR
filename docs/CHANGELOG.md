@@ -2,6 +2,26 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-17: More boss AC showdowns (C63-C66)
+
+**Why.** Coordinator, during the owner's 2026-12-16 "run 5 threads constantly until 1930" autonomous run: "add 3-4
+more boss showdowns with new patterns", building on the first set (C52-C54, below).
+
+**Now.** Details in docs/missions/CUSTOM.md "Boss ACs", "Second set".
+- `acr_gen1_battle.c` "Boss ACs": four more moves (SNIPE, ORBIT, CALL, RETREAT) and four more patterns (HAWK,
+  CYCLONE, WARDEN, REVENANT) in `k_boss`. `acr_gen1_unit` gained `a_calls`. A boss in a special move no longer
+  swaps sides at random (also true for the first set's moves now).
+- Mission files: patterns HAWK / CYCLONE / WARDEN / REVENANT; trigger `["call", 1|2|3, ...]` (spec flags
+  `call1`..`call3`, raised by the CALL move).
+- HUD warnings `!! SNIPER LOCK !!`, `!! CIRCLING !!`, `!! REINFORCEMENTS !!` (`battle_hud.c`).
+- New missions C63 Long Shot (map 15), C64 Eye of the Storm (map 4), C65 Warden's Call (map 12), C66 Revenant
+  (map 19). `test_gen1_mspec.c` counts 56 mission files (64 once C55-C62 land), checks a HAWK's heavy shot, a
+  WARDEN's call flag and a CYCLONE's orbit distance. Not owner-played; songs picked unheard.
+
+**Way back.** Revert the merge commit (`git revert -m 1 <merge>`): nothing in saves depends on it. To keep the code
+and drop the missions: delete `data/missions/acr/c63-*.toml` to `c66-*.toml`, their table rows, the test's C63-C66
+lines and its "Second boss set" blocks, and take 4 off the test's count. Tuning lives in `k_boss`.
+
 ## 2026-12-17: Boss AC showdowns (C52-C54)
 
 **Why.** Owner, 2026-12-17, from the coordinator's list of ideas ("skip 9, do the rest"): "Boss ACs: a few big

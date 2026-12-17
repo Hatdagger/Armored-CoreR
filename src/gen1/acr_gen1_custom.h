@@ -51,7 +51,9 @@
  * n (2 or 3): spec flag "boss<n>", raised by the battle (acr_gen1_battle.c
  * "Boss ACs"). */
 enum { ACR_GEN1_TRIG_AREA, ACR_GEN1_TRIG_TIME, ACR_GEN1_TRIG_CLEAR, ACR_GEN1_TRIG_AFTER, ACR_GEN1_TRIG_DESTROYED,
-       ACR_GEN1_TRIG_KEY, ACR_GEN1_TRIG_LESSON, ACR_GEN1_TRIG_BOSS };
+       ACR_GEN1_TRIG_KEY, ACR_GEN1_TRIG_LESSON, ACR_GEN1_TRIG_BOSS, ACR_GEN1_TRIG_CALL };
+/* WHEN "call", n (2026-12-17, second boss set): the boss's n-th CALL move
+ * (1..3, patterns WARDEN ...): spec flag "call<n>". */
 #define ACR_GEN1_CUSTOM_LESSONS 8
 enum { ACR_GEN1_TRIG_SPAWN, ACR_GEN1_TRIG_SAY, ACR_GEN1_TRIG_WIN, ACR_GEN1_TRIG_FAIL, ACR_GEN1_TRIG_OPEN };
 #define ACR_GEN1_CUSTOM_KEYS      4
