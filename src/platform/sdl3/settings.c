@@ -184,7 +184,7 @@ int settings_save(void) {
         g_settings.world_mirror, g_settings.hud_color, g_settings.lock_sight, g_settings.autosave,
         g_settings.render_scale, g_settings.antialias, g_settings.frame_cap, g_settings.visuals, g_settings.fight_intro, g_settings.title_screen, g_settings.player_emblems, g_settings.gen2_opponent,
         g_settings.gen2_pilot, g_settings.color_vision, g_settings.text_style, g_settings.aim_assist);
-    return n > 0 && n < (int)sizeof text && SDL_SaveFile(path, text, (size_t)n);
+    return n > 0 && n < (int)sizeof text && acr_save_file(path, text, (size_t)n);
 }
 
 /* ---- the page ---- */

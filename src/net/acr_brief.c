@@ -165,7 +165,7 @@ int acr_brief_parse(const char *text, acr_brief *out) {
     }
     if (field <= ACR_BRIEF_WINGMAN) return 0;
     int pay = nums[0] >= 1000 ? nums[0] / 1000 : nums[0];
-    if (pay < 1 || pay > 99 || nums[1] > 23 || nums[2] > 59) return 0;
+    if (pay < 1 || pay > 99 || nums[1] < 0 || nums[1] > 23 || nums[2] < 0 || nums[2] > 59) return 0;   /* (a typed "-5" read as negative) */
     out->v[ACR_BRIEF_PAYOUT] = (uint16_t)(pay - 1);
     out->v[ACR_BRIEF_TIME] = (uint16_t)(nums[1] * 60 + nums[2]);
     return 1;
