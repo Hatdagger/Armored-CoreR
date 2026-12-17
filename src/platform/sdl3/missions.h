@@ -174,4 +174,9 @@ int missions_music(void);
 int missions_take_home_open(void);
 void missions_go(void);               /* after MC_PARTNER: the sortie goes ahead (start it as MC_SORTIE) */   /* split screen: player 1's / player 2's record */
 
+/* RAVEN NEWS (raven_news.h): our own folder's missions (not the player's
+ * files), with whether the clients offer them now; returns how many. */
+struct raven_news_mission;
+int missions_news_list(struct raven_news_mission *out, int max);
+
 #endif

@@ -7,6 +7,7 @@
 #include "net_relay.h"
 #include "ai_pilot.h"
 #include "ac1_workbench.h"
+#include "raven_news.h"
 #include "../../gen1/acr_gen1_arena.h"
 
 #include <SDL3/SDL.h>
@@ -384,6 +385,38 @@ static int assembly_list(const garage_ui *ui, const garage_data *d, int out[LIST
 #define SHOP_ROWS 14
 #define SHOP_CAT(e) ((e) >> 8)
 #define SHOP_PART(e) ((e) & 0xff)
+/* The shop's list order (X cycles it; owner's QoL pass, 2026-12-17):
+ * the game's own order, by price either way, lightest first, by name, or
+ * (BUY only) just what the credits pay for. Revert: docs/CHANGELOG.md. */
+enum { SHOP_SORT_LIST, SHOP_SORT_CHEAP, SHOP_SORT_DEAR, SHOP_SORT_LIGHT, SHOP_SORT_NAME, SHOP_SORT_AFFORD, SHOP_SORT_COUNT };
+static const char *const k_shop_sort_name[SHOP_SORT_COUNT] = {
+    "LIST ORDER", "PRICE LOW", "PRICE HIGH", "LIGHTEST", "NAME A-Z", "CAN AFFORD" };
+static const char *part_name(const garage_data *d, int cat, int index);
+static const garage_data *g_sort_d;
+static int g_sort_mode;
+static int shop_cmp(const void *pa, const void *pb) {
+    const int a = *(const int *)pa, b = *(const int *)pb;
+    const acr_gen1_catalog_part *x = &g_sort_d->cat->part[SHOP_CAT(a)][SHOP_PART(a)];
+    const acr_gen1_catalog_part *y = &g_sort_d->cat->part[SHOP_CAT(b)][SHOP_PART(b)];
+    long k = 0;
+    switch (g_sort_mode) {
+    case SHOP_SORT_CHEAP: k = (long)x->price - (long)y->price; break;
+    case SHOP_SORT_DEAR: k = (long)y->price - (long)x->price; break;
+    case SHOP_SORT_LIGHT: k = (long)x->stats.weight - (long)y->stats.weight; break;
+    case SHOP_SORT_NAME:
+        k = SDL_strcasecmp(part_name(g_sort_d, SHOP_CAT(a), SHOP_PART(a)), part_name(g_sort_d, SHOP_CAT(b), SHOP_PART(b)));
+        break;
+    default: break;
+    }
+    if (k) return k < 0 ? -1 : 1;
+    return a < b ? -1 : a > b;   /* ties keep the game's order */
+}
+/* The next sort for the tab (CAN AFFORD only when buying). */
+static int shop_sort_next(const garage_ui *ui) {
+    int m = (ui->shop_sort + 1) % SHOP_SORT_COUNT;
+    if (ui->shop_sell && m == SHOP_SORT_AFFORD) m = SHOP_SORT_LIST;
+    return m;
+}
 static int shop_list(const garage_ui *ui, const garage_data *d, int out[SHOP_MAX]) {
     int n = 0;
     for (int k = 0; k < ACR_GEN1_CAT_COUNT; ++k) {
@@ -400,7 +433,28 @@ static int shop_list(const garage_ui *ui, const garage_data *d, int out[SHOP_MAX
                 out[n++] = cat * 256 + i;
         }
     }
+    const int mode = ui->shop_sell && ui->shop_sort == SHOP_SORT_AFFORD ? SHOP_SORT_LIST : ui->shop_sort;
+    if (mode == SHOP_SORT_AFFORD) {
+        int m = 0;
+        for (int k = 0; k < n; ++k)
+            if ((int64_t)d->cat->part[SHOP_CAT(out[k])][SHOP_PART(out[k])].price <= (int64_t)d->hangar->credits) out[m++] = out[k];
+        n = m;
+    } else if (mode != SHOP_SORT_LIST && n > 1) {
+        g_sort_d = d; g_sort_mode = mode;
+        SDL_qsort(out, (size_t)n, sizeof out[0], shop_cmp);
+    }
     return n;
+}
+
+/* The part fitted where a part of `cat` would go (the left shoulder for a
+ * back unit, else the right if the left is empty); -1 for options or
+ * nothing fitted. The shop sets its parts against it. */
+static int cat_fitted(const garage_data *d, int cat) {
+    if (cat == ACR_GEN1_CAT_OPTION) return -1;
+    for (int s = 0; s < ACR_GEN1_SLOT_COUNT; ++s)
+        if ((int)acr_gen1_slot_category((acr_gen1_slot)s) == cat && d->hangar->fitted[s] != ACR_GEN1_NO_PART)
+            return d->hangar->fitted[s];
+    return -1;
 }
 
 static void move_cursor(int *cur, int *top, int n, int delta) {
@@ -722,12 +776,20 @@ static garage_command assembly_fit(garage_ui *ui, garage_data *d, int quiet_if_f
  * OPTIONS: the option parts as a check list, up / down choose, A fits or
  * takes off. */
 static garage_command builds_input(garage_ui *ui, garage_data *d, garage_action a);
-static void bld_open(garage_ui *ui);
+static void bld_open(garage_ui *ui, const garage_data *d);
 static garage_command assembly_input(garage_ui *ui, garage_data *d, garage_action a) {
     if (ui->bld_open) return builds_input(ui, d, a);
     if (a == GA_EXTRA) {   /* BUILDS: the saved builds (docs/BUILDS.md) */
-        if (d->builds && !ui->rogue) { bld_open(ui); sfx_ui(SFX_UI_OK); }
+        if (d->builds && !ui->rogue) { bld_open(ui, d); sfx_ui(SFX_UI_OK); }
         return GC_NONE;
+    }
+    if (a == GA_START) {   /* Start / T: AC TEST straight from here, back here after (2026-12-17) */
+        if (ui->rogue) return GC_NONE;
+        int err = 0;
+        ui->specs_open = 0;
+        const garage_command c = choose(ui, d, M_TEST, &err);
+        sfx_ui(c == GC_TEST ? SFX_UI_OK : SFX_UI_BACK);
+        return c;
     }
     if (a == GA_PREV_TAB || a == GA_NEXT_TAB) {
         ui->asm_tab = !ui->asm_tab; ui->specs_open = 0; sfx_ui(SFX_UI_CURSOR);
@@ -863,6 +925,13 @@ garage_command garage_input(garage_ui *ui, garage_data *d, garage_action a) {
     }
     if (a == GA_PREV_TAB || a == GA_NEXT_TAB) {   /* L1 / R1: BUY and SELL tabs */
         ui->shop_sell = !ui->shop_sell; ui->shop = ui->shop_top = 0; sfx_ui(SFX_UI_CURSOR);
+        if (ui->shop_sell && ui->shop_sort == SHOP_SORT_AFFORD) ui->shop_sort = SHOP_SORT_LIST;
+    }
+    if (a == GA_EXTRA) {   /* X: the list's order */
+        ui->shop_sort = shop_sort_next(ui);
+        ui->shop = ui->shop_top = 0;
+        say(ui, k_shop_sort_name[ui->shop_sort]);
+        sfx_ui(SFX_UI_CURSOR);
     }
     if (a == GA_CANCEL) { ui->screen = 0; sfx_ui(SFX_UI_BACK); }
     if (a == GA_OK && n > 0) { ui->confirm = 1; ui->specs_open = 0; sfx_ui(SFX_UI_OK); }
@@ -1337,6 +1406,7 @@ static void xmb_draw(garage_ui *ui, const garage_data *d, float hud_w, int elaps
      * right of the screen, so quitting doesn't lose it by surprise. */
     if (g_unsaved) acr_hud_text_size(cx + cw - 10 - 9 * 10.0f, cy + 6, "NOT SAVED", 10, 0xff, 0xd2, 0x7a, 255);
     hangar_crt_front(cx, cy, cw, ch, ms);
+    raven_news_ticker(hud_w, SDL_GetTicks());   /* RAVEN NEWS across the top (raven_news.h) */
 }
 
 /* The slot row's part kind on the AC model, for the wireframe. Inner parts
@@ -1722,15 +1792,18 @@ static void assembly_parts_tab(garage_ui *ui, const garage_data *d, const asm_ge
     float y = a->my1 + 9;
     if (n && index != ACR_GEN1_NO_PART && index >= 0) {
         const acr_gen1_catalog_part *p = &d->cat->part[cat][index];
-        if (cat == ACR_GEN1_CAT_GENERATOR) {
-            SDL_snprintf(v, sizeof v, "%u", p->stats.energy_drain);
-            stat_row(sx, sw, y, "OUTPUT", v, 0);
-        } else {
-            SDL_snprintf(v, sizeof v, "%u", p->stats.energy_drain);
-            stat_row(sx, sw, y, "EN. DRAIN", v, 0);
-        }
-        SDL_snprintf(v, sizeof v, "%u", p->stats.weight);
-        stat_row(sx, sw, y + 15, "WEIGHT", v, 0);
+        /* set against the part fitted now: "1200 (+80)", orange when worse (2026-12-17) */
+        const int fi = s >= 0 ? (int)d->hangar->fitted[s] : -1;
+        const acr_gen1_catalog_part *f = fi >= 0 && fi != ACR_GEN1_NO_PART && fi != index ? &d->cat->part[cat][fi] : NULL;
+        const long de = f ? (long)p->stats.energy_drain - (long)f->stats.energy_drain : 0;
+        const long dw = f ? (long)p->stats.weight - (long)f->stats.weight : 0;
+        const int gen = cat == ACR_GEN1_CAT_GENERATOR;
+        if (de) SDL_snprintf(v, sizeof v, "%u (%+ld)", p->stats.energy_drain, de);
+        else SDL_snprintf(v, sizeof v, "%u", p->stats.energy_drain);
+        stat_row(sx, sw, y, gen ? "OUTPUT" : "EN. DRAIN", v, gen ? de < 0 : de > 0);
+        if (dw) SDL_snprintf(v, sizeof v, "%u (%+ld)", p->stats.weight, dw);
+        else SDL_snprintf(v, sizeof v, "%u", p->stats.weight);
+        stat_row(sx, sw, y + 15, "WEIGHT", v, dw > 0);
     }
     y += 32;
     ptext(sx, y, "NAME", 10, POP_GD);
@@ -1751,19 +1824,62 @@ static void assembly_parts_tab(garage_ui *ui, const garage_data *d, const asm_ge
     const long ap = (b->head.present ? b->head.stat_2c : 0) + (b->core.present ? b->core.stat_2c : 0) +
                     (b->arms.present ? b->arms.stat_2c : 0) + (b->legs.present ? b->legs.stat_2c : 0);
     float ty = a->bottom - 73;
-    SDL_snprintf(v, sizeof v, "%ld", (long)fn.energy_surplus);
-    stat_row(tx, tw, ty, "EN. SPARE", v, (fail & ACR_GEN1_FAIL_ENERGY) != 0);
-    SDL_snprintf(v, sizeof v, "%u / %u", (unsigned)fn.carried_weight, b->legs.carry_limit);
-    stat_row(tx, tw, ty + 14, "LEGS LOAD", v, (fail & ACR_GEN1_FAIL_WEIGHT) != 0);
-    SDL_snprintf(v, sizeof v, "%u / %u", (unsigned)fn.arm_load, b->core.carry_limit);
-    stat_row(tx, tw, ty + 28, "ARM LOAD", v, (fail & ACR_GEN1_FAIL_ARM_LOAD) != 0);
-    SDL_snprintf(v, sizeof v, "%ld", ap);
-    stat_row(tx, tw, ty + 42, "AP", v, 0);
-    if (!fail) ptext(tx, ty + 57, "READY FOR SORTIE", 10, POP_GB);
-    else if (fail & ACR_GEN1_FAIL_MISSING_PART) ptext(tx, ty + 57, "PARTS MISSING", 10, POP_WORSE);
-    else if (fail & ACR_GEN1_FAIL_NO_BOOSTER) ptext(tx, ty + 57, "NO BOOSTER", 10, POP_WORSE);
-    else if (fail & ACR_GEN1_FAIL_OPTION_SLOTS) ptext(tx, ty + 57, "OPTION SLOTS FULL", 10, POP_WORSE);
-    else ptext(tx, ty + 57, "CAN'T SORTIE", 10, POP_WORSE);
+    /* Looking at a part that isn't fitted: the totals as they would be with
+     * it on, and by how much they move (owner's QoL pass, 2026-12-17). */
+    acr_gen1_fit_numbers pn = fn;
+    unsigned pfail = fail;
+    long pap = ap;
+    unsigned plegs = b->legs.carry_limit, pcore = b->core.carry_limit;
+    int preview = 0, cant = 0;
+    if (n && s >= 0 && index != (int)d->hangar->fitted[s]) {
+        acr_gen1_hangar h2 = *d->hangar;
+        uint32_t removed = 0;
+        const acr_gen1_result r = acr_gen1_garage_fit(&h2, d->cat, (acr_gen1_slot)s, (unsigned)index, &removed);
+        if (r == ACR_GEN1_OK) {
+            preview = 1;
+            pfail = acr_gen1_garage_check(&h2, d->cat, &pn);
+            acr_gen1_fit_build fb2;
+            acr_gen1_garage_build(&h2, d->cat, &fb2);
+            const acr_gen1_build *b2 = &fb2.parts;
+            pap = (b2->head.present ? b2->head.stat_2c : 0) + (b2->core.present ? b2->core.stat_2c : 0) +
+                  (b2->arms.present ? b2->arms.stat_2c : 0) + (b2->legs.present ? b2->legs.stat_2c : 0);
+            plegs = b2->legs.carry_limit; pcore = b2->core.carry_limit;
+        } else cant = (int)r;
+    }
+    const long den = (long)pn.energy_surplus - (long)fn.energy_surplus;
+    const long dlg = (long)pn.carried_weight - (long)fn.carried_weight;
+    const long dar = (long)pn.arm_load - (long)fn.arm_load;
+    const long dap = pap - ap;
+    if (preview && den) SDL_snprintf(v, sizeof v, "%ld (%+ld)", (long)pn.energy_surplus, den);
+    else SDL_snprintf(v, sizeof v, "%ld", (long)pn.energy_surplus);
+    stat_row(tx, tw, ty, "EN. SPARE", v, (pfail & ACR_GEN1_FAIL_ENERGY) != 0);
+    if (preview && dlg) SDL_snprintf(v, sizeof v, "%u/%u (%+ld)", (unsigned)pn.carried_weight, plegs, dlg);
+    else SDL_snprintf(v, sizeof v, "%u / %u", (unsigned)pn.carried_weight, plegs);
+    stat_row(tx, tw, ty + 14, "LEGS LOAD", v, (pfail & ACR_GEN1_FAIL_WEIGHT) != 0);
+    if (preview && dar) SDL_snprintf(v, sizeof v, "%u/%u (%+ld)", (unsigned)pn.arm_load, pcore, dar);
+    else SDL_snprintf(v, sizeof v, "%u / %u", (unsigned)pn.arm_load, pcore);
+    stat_row(tx, tw, ty + 28, "ARM LOAD", v, (pfail & ACR_GEN1_FAIL_ARM_LOAD) != 0);
+    if (preview && dap) SDL_snprintf(v, sizeof v, "%ld (%+ld)", pap, dap);
+    else SDL_snprintf(v, sizeof v, "%ld", pap);
+    stat_row(tx, tw, ty + 42, "AP", v, preview && dap < 0);
+    const char *pre = preview ? "IF EQUIPPED: " : "";
+    if (cant) {
+        ptext(tx, ty + 57, cant == ACR_GEN1_NOT_ALLOWED ? "CAN'T GO ON WITH THESE PARTS" :
+                           cant == ACR_GEN1_NONE_SPARE ? "NO SPARE COPY: UNEQUIP IT FIRST" : "CAN'T EQUIP THIS", 9, POP_WORSE);
+    } else if (!pfail) {
+        SDL_snprintf(line, sizeof line, "%sREADY FOR SORTIE", pre);
+        ptext(tx, ty + 57, line, preview ? 9 : 10, POP_GB);
+    } else {
+        SDL_snprintf(line, sizeof line, "%s%s", pre,
+                     pfail & ACR_GEN1_FAIL_MISSING_PART ? "PARTS MISSING" :
+                     pfail & ACR_GEN1_FAIL_NO_BOOSTER ? "NO BOOSTER" :
+                     pfail & ACR_GEN1_FAIL_OPTION_SLOTS ? "OPTION SLOTS FULL" :
+                     pfail & ACR_GEN1_FAIL_ENERGY ? "TOO LITTLE ENERGY" :
+                     pfail & ACR_GEN1_FAIL_WEIGHT ? "TOO HEAVY" :
+                     pfail & ACR_GEN1_FAIL_ARM_LOAD ? "ARMS OVERLOADED" : "CAN'T SORTIE");
+        ptext(tx, ty + 57, line, preview ? 9 : 10, POP_WORSE);
+    }
+    if (!ui->rogue) ptext_right(a->rx + a->rw - 8, a->top + 6, "START/T: TEST FIGHT", 9, POP_GD);
 }
 
 static void assembly_options_tab(garage_ui *ui, const garage_data *d, const asm_geo *a) {
@@ -1874,13 +1990,21 @@ static void details_window(const garage_data *d, int cat, int index, int fitted,
     ptext(c0 + 64, y + 11, part_name(d, cat, index), 13, POP_GB);
     ptext(c0, y + 30, "TYPE", 10, POP_GD);
     ptext(c0 + 64, y + 30, k_cat_name[cat], 10, POP_G);
+    const int vs = fitted >= 0 && fitted != ACR_GEN1_NO_PART && fitted != index && fitted < ACR_GEN1_PART_MAX &&
+                   d->specs && d->specs->present[cat][fitted];
+    if (vs) {   /* what the numbers are set against (the +/- column) */
+        char who[48];
+        SDL_snprintf(who, sizeof who, "VS %s", part_name(d, cat, fitted));
+        ptext_right(x + w - 12, y + 30, who, 10, POP_GD);
+    } else if (fitted == index) ptext_right(x + w - 12, y + 30, "FITTED NOW", 10, POP_AMBER);
     acr_hud_line(x + 10, y + 46, x + w - 10, y + 46, POP_EDGE, 255);
     /* the numbers: PRICE first, then the spec rows, down the left column then the right */
     const float top = y + 54, rh = 15, desc_y = y + h - 60;
     const int per_col = (int)((desc_y - 8 - top) / rh);
     int k = 0;
     SDL_snprintf(v, sizeof v, "%u", (unsigned)d->cat->part[cat][index].price);
-    stat_row(c0, colw, top, "PRICE", v, 0);
+    ptext(c0, top, "PRICE", 10, POP_GD);
+    ptext_right(c0 + colw - (vs ? 56 : 0), top, v, 10, POP_G);   /* in line with the compared numbers */
     ++k;
     const int has = d->specs && d->specs->present[cat][index];
     for (size_t r = 0; has && r < SDL_arraysize(k_spec_rows) && k < 2 * per_col; ++r) {
@@ -1888,16 +2012,20 @@ static void details_window(const garage_data *d, int cat, int index, int fitted,
         if (val == DEMO_SPEC_NONE) continue;
         const float cx = k < per_col ? c0 : c1, cy = top + (float)(k % per_col) * rh;
         uint8_t cr = 0x7d, cg = 0xff, cb = 0x7d;
-        if (fitted >= 0 && fitted != ACR_GEN1_NO_PART && fitted != index && d->specs->present[cat][fitted]) {
+        char dv[16] = "";
+        if (vs) {
             const int32_t f = d->specs->v[cat][fitted][k_spec_rows[r].key];
             if (f != DEMO_SPEC_NONE && f != val && k_spec_rows[r].better) {
                 if ((val > f) == (k_spec_rows[r].better > 0)) { cr = 0xe8; cg = 0xff; cb = 0xe8; }
                 else { cr = 0xff; cg = 0x8a; cb = 0x60; }
             }
+            if (f != DEMO_SPEC_NONE && f != val) SDL_snprintf(dv, sizeof dv, "%+ld", (long)val - (long)f);
         }
         SDL_snprintf(v, sizeof v, "%ld", (long)val);
         ptext(cx, cy, k_spec_rows[r].label, 10, POP_GD);
-        ptext_right(cx + colw, cy, v, 10, cr, cg, cb);
+        /* compared: the number, then how far it moves (owner's QoL pass, 2026-12-17) */
+        ptext_right(cx + colw - (vs ? 56 : 0), cy, v, 10, cr, cg, cb);
+        if (dv[0]) ptext_right(cx + colw, cy + 1, dv, 9, cr, cg, cb);
         ++k;
     }
     /* The garage's worded fields, with the disc's own labels and words
@@ -1996,6 +2124,8 @@ static void shop_draw(garage_ui *ui, const garage_data *d, float hud_w, int elap
         tx += tab(tx, g.cy + 10, "BUY", 12, 26, !ui->shop_sell) + 10;
         tx += tab(tx, g.cy + 10, "SELL", 12, 26, ui->shop_sell) + 10;
         ptext(tx, g.cy + 18, "L1/R1", 9, POP_GD);
+        SDL_snprintf(line, sizeof line, "X SORT: %s", k_shop_sort_name[ui->shop_sort]);
+        ptext_right(g.cx + g.cw - POP_PAD, g.cy + 17, line, 10, POP_G);
         tx = g.cx + POP_PAD;
         if (ui->shop_sell) tab(tx, g.cy + 44, "ALL OWNED PARTS", 9, 20, 1);
         else
@@ -2016,7 +2146,9 @@ static void shop_draw(garage_ui *ui, const garage_data *d, float hud_w, int elap
             ptext(a.lx + 8, y + (rh - 11) * 0.5f, part_name(d, cat, part), 11, sel ? 0xff : 0x7d, 0xff, sel ? 0xff : 0x7d);
             SDL_snprintf(line, sizeof line, "%u",
                          ui->shop_sell ? (unsigned)((uint64_t)price * d->cat->sell_percent / 100) : (unsigned)price);
-            ptext_right(a.lx + a.lw - 8, y + (rh - 11) * 0.5f, line, 11, sel ? 0xff : 0x7d, 0xff, sel ? 0xff : 0x7d);
+            if (!ui->shop_sell && (int64_t)price > (int64_t)d->hangar->credits)   /* more than the credits: orange */
+                ptext_right(a.lx + a.lw - 8, y + (rh - 11) * 0.5f, line, 11, POP_WORSE);
+            else ptext_right(a.lx + a.lw - 8, y + (rh - 11) * 0.5f, line, 11, sel ? 0xff : 0x7d, 0xff, sel ? 0xff : 0x7d);
         }
         if (n > SHOP_ROWS) {
             if (ui->shop_top > 0) arrow(a.lx + a.lw - 12, a.top - 6, 8, 0, 0);
@@ -2032,12 +2164,17 @@ static void shop_draw(garage_ui *ui, const garage_data *d, float hud_w, int elap
             const int cat = SHOP_CAT(slist[ui->shop]), part = SHOP_PART(slist[ui->shop]);
             const uint32_t pr = d->cat->part[cat][part].price;
             ptext(sx, a.top + 7, k_cat_name[cat], 9, POP_GD);
+            const int now = cat_fitted(d, cat);   /* what the AC has there now (Y sets the numbers against it) */
+            if (now >= 0 && now != part) {
+                SDL_snprintf(line, sizeof line, "NOW: %s", part_name(d, cat, now));
+                ptext(sx, a.top + 20, line, 9, POP_GD);
+            } else if (now == part) ptext(sx, a.top + 20, "FITTED ON YOUR AC", 9, POP_AMBER);
             SDL_snprintf(line, sizeof line, "%u", ui->shop_sell ? (unsigned)((uint64_t)pr * d->cat->sell_percent / 100) : (unsigned)pr);
             stat_row(sx, sw, a.my1 + 9, ui->shop_sell ? "SELLS FOR" : "PRICE", line, 0);
             pop_panes p;
             pop_panes_get(&g, 1, &p);
             pop_desc(d, cat, part, &g, &p);
-            if (ui->specs_open) details_window(d, cat, part, -1, hud_w);
+            if (ui->specs_open) details_window(d, cat, part, cat_fitted(d, cat), hud_w);
             if (ui->confirm) {
                 const uint32_t price = ui->shop_sell ? (uint32_t)((uint64_t)pr * d->cat->sell_percent / 100) : pr;
                 SDL_snprintf(line, sizeof line, "%s %s FOR %u COAM?", ui->shop_sell ? "SELL" : "BUY",

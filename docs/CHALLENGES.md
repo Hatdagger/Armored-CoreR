@@ -55,7 +55,8 @@ way into MISSIONS (`missions_open`) and the end of the fight disarm it.
   - `GET /v1/challenge/<board>` -> `players N`, `clears N`, `best <time_ms> <ap_pct> <pilot>` (each player's best:
     fastest, then most AP left; 10 at most).
   - Table `challenge_runs` (made on first use).
-- `challenges_headline()` gives a one-line "DAILY CHALLENGE: C12 MOAT FORTRESS, HEAVY FIRE" for hub news.
+- RAVEN NEWS: the hub ticker carries today's daily as a YOU item ("DAILY CHALLENGE: C12 MOAT FORTRESS, HEAVY
+  FIRE. MISSION > CHALLENGES", `challenges_headline()` in raven_news.c's build_items).
 
 ## Testing
 

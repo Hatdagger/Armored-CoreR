@@ -90,6 +90,8 @@
  *          side <murakumo|chrome> <points> <share %> <pay bonus %> / last <season> <winner>
  *          (results may carry client=<murakumo|chrome|nest> and against=<murakumo|chrome> for it;
  *          Raven's Nest is a neutral client, not a side, since 2026-12-13)
+ *   GET    /v1/news                       RAVEN NET news for the hub (docs/RAVEN-NEWS.md): ravens N / flights N
+ *          (7 days) / clear <age s> <mission> <time_ms> <pilot> (12 newest) / best <mission> <time_ms> <pilot>
  *   GET    /v1/results/<mission>          that mission's standings, "key value" lines:
  *          attempts N / clears N / side <key> <attempts> <clears> (one per side) /
  *          best <time_ms> <side> <pilot> (each player's fastest clear, fastest first, at most 10)
@@ -1025,6 +1027,31 @@ async function handleChallenge(request, db, p, ip, now) {
   return fail(404, 'not found');
 }
 
+/* RAVEN NET news (docs/RAVEN-NEWS.md, 2026-12-17): what real players did
+ * lately, for the hub's ticker and the RAVEN NEWS mail. "key value" lines:
+ *   ravens N / flights N        players with a result, results, in the last 7 days
+ *   clear <age s> <mission> <time_ms> <pilot>   the 12 newest timed clears (7 days), newest first
+ *   best <mission> <time_ms> <pilot>            each counted mission's fastest clear ever
+ * Banned players are left out; pilot names were cleaned and filtered when sent. */
+async function newsFeed(db, now) {
+  const week = now - 7 * 24 * 3600 * 1000;
+  const banned = 'player_hash NOT IN (SELECT player_hash FROM bans WHERE player_hash IS NOT NULL)';
+  const c = await db.prepare(`SELECT COUNT(DISTINCT player_hash) AS ravens, COUNT(*) AS flights FROM results WHERE at > ? AND ${banned}`)
+    .bind(week).first();
+  const lines = ['ravens ' + ((c && c.ravens) || 0), 'flights ' + ((c && c.flights) || 0)];
+  const recent = (await db.prepare(`SELECT mission, time_ms, pilot, at FROM results WHERE cleared = 1 AND time_ms > 0 AND at > ?
+    AND ${banned} ORDER BY at DESC LIMIT 12`).bind(week).all()).results || [];
+  for (const r of recent) lines.push(`clear ${Math.max(0, Math.round((now - r.at) / 1000))} ${r.mission} ${r.time_ms} ${r.pilot || 'RAVEN'}`);
+  const best = (await db.prepare(`SELECT mission, MIN(time_ms) AS t FROM results WHERE cleared = 1 AND time_ms > 0 AND ${banned}
+    GROUP BY mission ORDER BY mission LIMIT 200`).all()).results || [];
+  for (const b of best) {
+    const row = await db.prepare(`SELECT pilot FROM results WHERE mission = ? AND cleared = 1 AND time_ms = ? AND ${banned} ORDER BY at ASC LIMIT 1`)
+      .bind(b.mission, b.t).first();
+    lines.push(`best ${b.mission} ${b.t} ${row ? row.pilot : 'RAVEN'}`);
+  }
+  return lines.join('\n') + '\n';
+}
+
 async function handle(request, env) {
   if (request.method === 'OPTIONS') {
     return new Response(null, { headers: {
@@ -1055,6 +1082,9 @@ async function handle(request, env) {
   // ---- mission results and standings (factions, docs/FACTIONS.md) ----
   if (p[1] === 'results') return handleResults(request, db, p, ip, now);
   if (p[1] === 'challenge') return handleChallenge(request, db, p, ip, now);   // daily / weekly challenges
+
+  // ---- RAVEN NET news: real players' recent clears and records (docs/RAVEN-NEWS.md) ----
+  if (p[1] === 'news' && p.length === 2 && request.method === 'GET') return text(await newsFeed(db, now));
   if (p[1] === 'war' && p.length === 2 && request.method === 'GET') return text(await warBoard(db, now));
 
   // ---- lobbies ----
