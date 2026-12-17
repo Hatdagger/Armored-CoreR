@@ -131,7 +131,6 @@ static void test_record(void) {
     strcpy(h.pilot_name, "RAVEN");
     static char text[16384];
     size_t n = acr_gen1_save_write(&h, text, sizeof text);
-    rec.allegiance = ACR_FACTION_INDEPENDENT;
     n += acr_gen1_mission_record_write(&rec, text + n, sizeof text - n);
     EXPECT(n < sizeof text);
     EXPECT(acr_gen1_save_read(&h2, text) && h2.credits == 4321);
@@ -139,18 +138,15 @@ static void test_record(void) {
     EXPECT(back.sorties == 999 && back.successes == 3 && back.failures == 1);
     EXPECT(acr_gen1_mission_flags(&back, "P4") == (ACR_GEN1_MISSION_DONE_BIT | ACR_GEN1_MISSION_FAILED_BIT));
     EXPECT(acr_gen1_mission_flags(&back, "MOA-03") == ACR_GEN1_MISSION_DONE_BIT);
-    EXPECT(back.allegiance == ACR_FACTION_INDEPENDENT);   /* the side kept (docs/FACTIONS.md) */
-    /* a save from before the Nest went neutral (2026-12-13): pick again */
-    acr_gen1_mission_record_read(&back, "[missions]\nallegiance   = \"nest\"\n");
-    EXPECT(back.allegiance == ACR_FACTION_NONE);
-    EXPECT(acr_faction_pickable(ACR_FACTION_CHROME) && acr_faction_pickable(ACR_FACTION_INDEPENDENT) && !acr_faction_pickable(ACR_FACTION_NEST));
+    /* a save from the factions days (2026-12-12..16): the allegiance line is
+     * skipped and not written back */
+    acr_gen1_mission_record_read(&back, "[missions]\nsorties      = 2\nallegiance   = \"chrome\"\n");
+    EXPECT(back.sorties == 2);
+    acr_gen1_mission_record_write(&back, text, sizeof text);
+    EXPECT(!strstr(text, "allegiance"));
     /* An older save with no [missions] section: an empty record. */
     acr_gen1_mission_record_read(&back, "format = 2\n[ac]\nhead = 1\n");
-    EXPECT(back.sorties == 0 && back.n == 0 && back.allegiance == ACR_FACTION_NONE);
-    /* No side picked: no line, so older games read it as before. */
-    rec.allegiance = 0;
-    acr_gen1_mission_record_write(&rec, text, sizeof text);
-    EXPECT(!strstr(text, "allegiance"));
+    EXPECT(back.sorties == 0 && back.n == 0);
 }
 
 /* P4's variants: the 40/40/20 roll, what each is briefed and flown as. */
@@ -352,50 +348,19 @@ static void test_triggers(void) {
     }
 }
 
-/* Factions (docs/FACTIONS.md): client names, rivals, the list order, and
- * every built-in mission's client is one of the three sides. */
+/* Clients: names, and every built-in mission's client is Murakumo, Chrome
+ * or the Nest (the LEFT / RIGHT filter; factions were removed 2026-12-16). */
 static void test_factions(void) {
     EXPECT(acr_faction_of_client("Murakumo Millennium") == ACR_FACTION_MURAKUMO);
     EXPECT(acr_faction_of_client("CHROME") == ACR_FACTION_CHROME);
     EXPECT(acr_faction_of_client("Raven's Nest") == ACR_FACTION_NEST);
     EXPECT(acr_faction_of_client("Player") == ACR_FACTION_NONE && acr_faction_of_client("") == ACR_FACTION_NONE);
-    EXPECT(acr_faction_against("Chrome", "") == ACR_FACTION_MURAKUMO);
-    EXPECT(acr_faction_against("Murakumo Millennium", NULL) == ACR_FACTION_CHROME);
-    EXPECT(acr_faction_against("Raven's Nest", "") == ACR_FACTION_NONE);
-    EXPECT(acr_faction_against("Raven's Nest", "Chrome") == ACR_FACTION_CHROME);
-    for (int f = 1; f < ACR_FACTION_COUNT; ++f) EXPECT(acr_faction_from_key(acr_faction_key(f)) == f);
-    EXPECT(acr_faction_from_key("rebels") == ACR_FACTION_NONE);
-    /* your side first, then the other sides' jobs, then clients outside the war */
-    EXPECT(acr_faction_list_order(ACR_FACTION_CHROME, ACR_FACTION_CHROME) == 0);
-    EXPECT(acr_faction_list_order(ACR_FACTION_CHROME, ACR_FACTION_MURAKUMO) == 1);
-    EXPECT(acr_faction_list_order(ACR_FACTION_CHROME, ACR_FACTION_NONE) == 2);
-    EXPECT(acr_faction_list_order(ACR_FACTION_INDEPENDENT, ACR_FACTION_NEST) == acr_faction_list_order(ACR_FACTION_INDEPENDENT, ACR_FACTION_CHROME));
-    /* the war board (stage 3) */
-    acr_faction_war w;
-    EXPECT(acr_faction_war_parse(&w, "season 2027-01\nstarts 2027-01-01\nends 2027-02-01\njobs 12\n"
-                                     "side murakumo 80 40 15\nside chrome 120 60 0\nlast 2026-12 chrome\n"));
-    EXPECT(!strcmp(w.season, "2027-01") && w.jobs == 12 && w.last_winner == ACR_FACTION_CHROME);
-    EXPECT(w.share[ACR_FACTION_MURAKUMO] == 40 && w.bonus[ACR_FACTION_MURAKUMO] == 15 && w.bonus[ACR_FACTION_CHROME] == 0);
-    EXPECT(acr_faction_losing(&w) == ACR_FACTION_MURAKUMO);
-    EXPECT(acr_faction_pay(&w, ACR_FACTION_CHROME, ACR_FACTION_MURAKUMO, 10000) == 11500);    /* the loser pays more */
-    EXPECT(acr_faction_pay(&w, ACR_FACTION_CHROME, ACR_FACTION_CHROME, 10000) == 10000);
-    EXPECT(acr_faction_pay(&w, ACR_FACTION_NEST, ACR_FACTION_NEST, 10000) == 10000);          /* Nest jobs are neutral: no war bonus */
-    EXPECT(acr_faction_pay(&w, ACR_FACTION_INDEPENDENT, ACR_FACTION_MURAKUMO, 10000) == 14375);
-    EXPECT(acr_faction_pay(NULL, ACR_FACTION_INDEPENDENT, ACR_FACTION_CHROME, 10000) == 12500);   /* offline: no war bonus */
-    EXPECT(acr_faction_cost(ACR_FACTION_INDEPENDENT, 1000) == 1500 && acr_faction_cost(ACR_FACTION_NEST, 1000) == 1000);
-    EXPECT(acr_faction_war_aid(&w, ACR_FACTION_INDEPENDENT, ACR_FACTION_MURAKUMO));
-    EXPECT(!acr_faction_war_aid(&w, ACR_FACTION_INDEPENDENT, ACR_FACTION_CHROME) && !acr_faction_war_aid(&w, ACR_FACTION_NEST, ACR_FACTION_MURAKUMO));
-    EXPECT(acr_faction_list_order_war(&w, ACR_FACTION_INDEPENDENT, ACR_FACTION_MURAKUMO) <
-           acr_faction_list_order_war(&w, ACR_FACTION_INDEPENDENT, ACR_FACTION_CHROME));
-    EXPECT(!acr_faction_war_parse(&w, "error=not found\n") && acr_faction_losing(&w) == ACR_FACTION_NONE);
-    w.share[ACR_FACTION_MURAKUMO] = 1;   /* a big bonus is capped */
-    EXPECT(acr_faction_war_parse(&w, "season preseason\nside murakumo 1 2 90\nside chrome 99 98 0\n") && w.bonus[ACR_FACTION_MURAKUMO] == ACR_FACTION_BONUS_MAX);
     static acr_gen1_mission_list l;
     acr_gen1_missions_build(&l, NULL);
     int sides[ACR_FACTION_COUNT] = { 0 };
     for (int i = 0; i < l.count; ++i) {
         const int f = acr_faction_of_client(l.m[i].requester);
-        if (!f) printf("FAIL mission %s: client \"%s\" is no side\n", l.m[i].id, l.m[i].requester);
+        if (!f) printf("FAIL mission %s: client \"%s\" is none of the three\n", l.m[i].id, l.m[i].requester);
         EXPECT(f != ACR_FACTION_NONE);
         ++sides[f];
     }

@@ -141,6 +141,11 @@ typedef struct acr_gen1_rogue {
     uint8_t  bonus_done;
     uint8_t  boons[ACR_GEN1_BOON_COUNT];
     int8_t   boon_last;
+    /* Variety (2026-12-16, acr_gen1_rogue_mod.h): this attempt's elite /
+     * champion rivals beaten and fights won under a condition (the run
+     * summary). A Retry starts them over. */
+    uint8_t  elites;
+    uint8_t  cond_wins;
 } acr_gen1_rogue;
 
 /* The roster the ladder is drawn from. */
