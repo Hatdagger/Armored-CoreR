@@ -156,6 +156,30 @@ without approvals, 2026-12-16; looks must stay the same.
 **Way back.** Revert this change. Or, for the stage buffers alone: run with `ACR_NO_KEPT=1`, or change
 `acr_render_mesh_kept(` back to `acr_render_mesh(` in `demo_stage_draw`. For the sprites alone: restore
 `flush_sprites` in `hangar3d.c` from before this change.
+## 2026-12-16: Rogue Arena variety: fight conditions, elite and champion rivals, run summary, personal bests
+
+**Why.** Owner, 2026-12-16: "queue up a lot of improvements, features and work to make the game better ... merge it
+all". Rogue Arena's 49 fights all played the same way; this adds variety on top of the owner's design (bonus rounds,
+prizes, ladder) without changing it.
+
+**Now.** Solo runs only (co-op ladders keep the plain rules). Rules in `src/gen1/acr_gen1_rogue_mod.c`.
+- **Fight conditions**: from the 6th fight on, about one fight in three holds a condition for both ACs: LOW GRAVITY
+  (gravity and fall speed 45%, `acr_gen1_ac_def.gravity_pct`), DENSE FOG (fog 2,500-12,000, drawing only),
+  AMMO SHORTAGE (ammunition halved, at least 1; blades untouched), OVERCHARGE (energy recharge +60%), HEAVY ARMOR
+  (AP +60%), GLASS ARMOR (AP -40%). Drawn from the run's seed and the rung, so a ladder always has the same ones.
+- **Elite rivals** at ranks 45, 35, 25, 15, 5: AP +30%, Human PLUS at least 5, pilot skill +15; a win pays +2 P
+  more (the +P notice says ELITE BONUS). **The champion** (rank 1): AP +60%, full Human PLUS, skill +25. Those rungs
+  never have a condition.
+- The hub's MENU pane names the next fight's condition / elite; the LADDER marks the rungs ahead (ELITE, CHAMP,
+  LOW-G, FOG, AMMO, OVERCH, ARMOR, GLASS); a banner over the fight's first 6 seconds says it again.
+- **Run summary** on DEFEATED and CLEARED: wins, elites beaten, condition fights won, P earned / spent, upgrades
+  held, and any record broken. **Personal bests** per save in `rogue-bests-<save>.toml` (runs, clears, best rank,
+  most P in a run, elites, fewest attempts to a clear), shown on the Rogue Arena start menu.
+- Run file: two new keys, `elites` and `cond_wins` (older files read them as 0; older builds ignore them).
+- Test aids: `ACR_ROGUE_COND=<1-6>` and `ACR_ROGUE_RIVAL=<1 elite, 2 champion>` force the next fight's.
+
+**Way back.** Revert this change. Or keep the screens and switch the rules off: make `acr_gen1_rogue_cond_at` and
+`acr_gen1_rogue_rival_at` return 0. Run files and bests files can stay (old builds ignore the new keys and file).
 
 ## 2026-12-17: Stability sweep, batch 1 (mission intro out-of-area, hub info text, CI retries)
 

@@ -66,6 +66,7 @@
 #include "../../model/acr_aim.h"
 #include "garage.h"
 #include "rogue.h"
+#include "acr_gen1_rogue_mod.h"
 #include "arena.h"
 #include "missions.h"
 #include "controls.h"
@@ -2216,6 +2217,11 @@ static int32_t g_split_quit_ap[2]; /* co-op: their AP when they quit (their repa
 static char g_split_note[96];      /* a line over the fight ("PLAYER 2 LEFT") */
 static Uint64 g_split_note_until;
 static void split_note(const char *t) { SDL_strlcpy(g_split_note, t, sizeof g_split_note); g_split_note_until = SDL_GetTicks() + 3500; }
+/* Rogue Arena variety (2026-12-16, acr_gen1_rogue_mod.h): the solo fight's
+ * condition and rival kind (set at each Rogue Arena fight's start; read
+ * while g_rogue_fight == 1), and its banner lines over the fight's start. */
+static int g_rogue_cond, g_rogue_rival;
+static char g_rogue_banner[2][64];
 /* While a split fight is on: the one player still in, if the other left (-1: both in). */
 static int split_only_view(void) {
     if (!g_split_session || g_split_left[0] == g_split_left[1]) return -1;
@@ -6447,6 +6453,17 @@ int main(int argc, char **argv) {
                  * booster once on its fresh def; its weapons after each
                  * SETUP_FIGHTERS (which copies them afresh). */
                 for (int p_ = 0; p_ < (rf->humans >= 2 ? rf->humans : 1); ++p_) acr_gen1_boon_def(&ac_data[p_].def, rf->boons[p_]);
+                /* Variety (2026-12-16): a solo ladder fight's condition holds
+                 * for every AC; an elite / champion rival has more AP. */
+                g_rogue_cond = rf->humans >= 2 ? 0 : rf->cond;
+                g_rogue_rival = rf->humans >= 2 ? 0 : rf->rival;
+                g_rogue_banner[0][0] = g_rogue_banner[1][0] = 0;
+                if (g_rogue_rival == ACR_GEN1_RIVAL_CHAMPION) SDL_strlcpy(g_rogue_banner[0], "THE CHAMPION", sizeof g_rogue_banner[0]);
+                else if (g_rogue_rival) SDL_snprintf(g_rogue_banner[0], sizeof g_rogue_banner[0], "ELITE RIVAL  +%d P", ACR_GEN1_ROGUE_ELITE_P);
+                if (g_rogue_cond)
+                    SDL_snprintf(g_rogue_banner[g_rogue_banner[0][0] ? 1 : 0], sizeof g_rogue_banner[0], "%s: %s",
+                                 acr_gen1_rogue_cond_name(g_rogue_cond), acr_gen1_rogue_cond_about(g_rogue_cond));
+                if (g_rogue_cond) for (int k_ = 0; k_ < (rf->fighters > 2 ? rf->fighters : 2); ++k_) acr_gen1_rogue_cond_def(&ac_data[k_].def, g_rogue_cond);
                 #define ROGUE_BOONS() do {                                                     \
                     for (int p_ = 0; p_ < (rf->humans >= 2 ? rf->humans : 1); ++p_) {          \
                         acr_gen1_fighter *bf_ = &battle.f[p_];                                \
@@ -6455,6 +6472,18 @@ int main(int argc, char **argv) {
                             bf_->ammo[w_] = bf_->weapon[w_].ammo;                              \
                         }                                                                     \
                         bf_->blade_wave = rf->boons[p_][ACR_GEN1_BOON_BLADE_WAVE] > 0;         \
+                    }                                                                         \
+                    for (int k_ = 0; k_ < acr_gen1_battle_fighters(&battle); ++k_) {           \
+                        acr_gen1_fighter *bf_ = &battle.f[k_];                                \
+                        for (int w_ = 0; w_ < bf_->weapons; ++w_) {                            \
+                            acr_gen1_rogue_cond_weapon(&bf_->weapon[w_], g_rogue_cond);       \
+                            bf_->ammo[w_] = bf_->weapon[w_].ammo;                              \
+                        }                                                                     \
+                        const int pct_ = acr_gen1_rogue_ap_pct(g_rogue_cond, g_rogue_rival, k_ == 1); \
+                        if (pct_ != 100) {                                                    \
+                            bf_->ap = bf_->ap_max = (int32_t)((int64_t)bf_->ap_max * pct_ / 100); \
+                            if (bf_->ap < 1) bf_->ap = bf_->ap_max = 1;                        \
+                        }                                                                     \
                     }                                                                         \
                 } while (0)
                 SETUP_FIGHTERS();
@@ -9659,6 +9688,10 @@ int main(int argc, char **argv) {
         acr_fog fog = { 30000.0f, 60000.0f, 18, 22, 28 };
         if (g_stage_on) demo_stage_fog(&g_stage, &fog);   /* our backdrop's horizon haze */
         if (g_stage_on && g_rogue_fight == 3) missions_fog(&fog.start, &fog.end);   /* our mission file's own (fog = [..]) */
+        if (g_rogue_fight == 1 && g_rogue_cond == ACR_GEN1_COND_FOG) {   /* Rogue Arena's DENSE FOG: grey, close */
+            fog.start = 2500.0f; fog.end = 12000.0f;
+            fog.r = (uint8_t)((fog.r + 120) / 2); fog.g = (uint8_t)((fog.g + 124) / 2); fog.b = (uint8_t)((fog.b + 128) / 2);
+        }
         acr_render_view3d_scaled(vx, vy, vpw, ph, proj, viewm, &fog);   /* 3D RESOLUTION applies */
 
         /* the arena (its sky first, around the eye), or the open floor's grid and walls */
@@ -10334,6 +10367,15 @@ int main(int argc, char **argv) {
             } else if (two_players && !g_net && split_only < 0 && !dual) {
                 if (split_stacked(pw, ph)) acr_hud_rect(0, 239, full_w, 2, 0, 0, 0, 255, 1);   /* stacked: across the middle */
                 else acr_hud_rect(full_w / 2.0f - 1, 0, 2, 480, 0, 0, 0, 255, 1);
+            }
+        }
+        if (g_rogue_fight == 1 && g_rogue_banner[0][0] && !round_over && live_ms >= 0 && live_ms < 6000) {
+            /* Rogue Arena variety: the elite / condition banner for the
+             * fight's first seconds (big enough for a 480-line CRT). */
+            for (int l_ = 0; l_ < 2 && g_rogue_banner[l_][0]; ++l_) {
+                const float nw = (float)SDL_strlen(g_rogue_banner[l_]) * 8.5f + 16, by = 34.0f + 22.0f * (float)l_;
+                acr_hud_rect(full_w / 2 - nw / 2, by, nw, 18, 10, 14, 20, 220, 1);
+                acr_hud_text(full_w / 2 - nw / 2 + 8, by + 5, g_rogue_banner[l_], 255, 200, 80);
             }
         }
         if (g_split_note[0] && SDL_GetTicks() < g_split_note_until) {   /* split screen: someone is leaving / left */
