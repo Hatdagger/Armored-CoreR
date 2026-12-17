@@ -53,7 +53,7 @@ add_library(acr_gen1 STATIC
     src/gen1/acr_gen1_rogue_mod.c
     src/gen1/acr_gen1_arena.c
     src/gen1/acr_gen1_community.c
-    src/gen1/acr_gen1_rank.c
+    src/gen1/acr_gen1_rank.c src/gen1/acr_gen1_rank_news.c
     src/gen1/acr_gen1_match.c
     src/gen1/acr_gen1_mspec.c
     src/gen1/acr_gen1_custom.c
