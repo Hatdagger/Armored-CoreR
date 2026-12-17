@@ -95,6 +95,19 @@ voice follows the head part. Gen 1 ACs keep Gen 1's sounds. Range in AC2 metres 
 ## Open
 
 - The bullet hit sound was not found; hits play explosion 16 at 60 as a stand-in.
-- Which warnings beep 22 / 23 is unknown; your AC2 AC still uses Gen 1's warning beeps.
+- Which warnings beep 22 / 23 is not settled yet; your AC2 AC still uses Gen 1's warning beeps. Traced 2026-12-17:
+  the HUD warning loop at **0x1159B0** walks bits 0-5 of the player unit's u16 **+0x10** (unit structs 0x38E0 apart
+  from 0x2BB8F0) through the jump table at 0x433800. Each set bit shows HUD warning i through 0x117390(i, frames)
+  (a per-player timer array at 0x1C7DBC8 + 2 i). Bit 0: 120 frames, no beep. **Bit 2: code 22** and bit 3: code
+  23, each every 30 frames (battle clock gp-0x4E30 % 30 == 0), note 60, volume 0x50, only for the viewing player
+  (unit +0x144 == gp-0x4D48), shown 2 frames at a time (so as long as the bit stays set). Bit 2 is set at
+  0x141C38 after two count-downs from the AC's own words +0x81E then +0x820 (unit +0x12 bits 0x40, then 0x80
+  while they run), started when (+0x744 & ...) and (+0xB8 & +0x74A) match: not identified (a system-error or
+  lock-jam state, by its shape). Bit 5 is set by 0x13E070 (an event handler's case 2). Code 22 is also played
+  at 0x116D84 and 0x120660 (a once-per-0x321-mask change: the lock / radar HUD), code 21 at 0x117790 (every
+  frame count where a timer crosses), code 27 at 0x115870 (every 60 frames).
+- Positional codes 35 (0x1A3300, range 500, volume 127, after effect 0x16) and 20 (0x1A4534, volume 0x50) are
+  played by projectile handlers next to kinds 9 and 16 (table 0x3EB5F0); neither kind is used by a player weapon
+  row, so neither is the bullet hit sound.
 - Footsteps every 0.4 s while walking, not on the walk clip's frames (approximate).
 - Idling (38 / 39), the menu bank 2501, banks 2600-2603 and the Japanese voices are not used.
