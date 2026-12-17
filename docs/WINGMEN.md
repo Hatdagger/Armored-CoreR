@@ -30,8 +30,9 @@ your favourites again").
   when it is hurt, one per kill, one when it is shot down.
 - **Record:** after the sortie its record with you is updated: a sortie, a success, the units it brought down, shot
   down or not. Kept in `wingmen.txt` in the save folder (one per device, not per save).
-- **Not with:** split screen, the training, the disc's own missions (MoA, AC1, PP keep their fighter slots), and
-  nothing about Gen 2. Online co-op big matches fill empty seats on their own (below).
+- **Not with:** the training, the disc's own missions (MoA, AC1, PP keep their fighter slots), and nothing about
+  Gen 2. Split screen co-op has its own AI WINGMEN row (below, no hiring); online co-op big matches fill empty
+  seats on their own (below).
 
 ## Co-op seats online (2026-12-17)
 
@@ -53,6 +54,42 @@ your favourites again").
 - **Checked with no screen (2026-12-17, 640x480):** host + guest on 127.0.0.1, C2 Salvage Squad with PLAYERS 4
   (2 wingmen, 7 ACs) and CO-OP ARENA MoA rank 3 with PLAYERS 4 (2 wingmen, 4 foe copies): 30 and 16 checks in
   step, no desync; name tags seen; the NETWORK row fits.
+
+## Split screen co-op (2026-12-17)
+
+- **Where:** MULTIPLAYER > SPLIT SCREEN, then any Arena fight or mission the two of you fly together. The box that
+  asks SORTIE TOGETHER / GO SOLO has a third row, **AI WINGMEN < 0 / 1 / 2 >** (LEFT / RIGHT on the row; it starts
+  at 2 and keeps what you set for the session). They are seats 3 and 4 of the co-op. 0 is the old two-player co-op.
+- **Who:** Ravens of ACR ARENA and the DEEP LEAGUE, a different pair each fight (`wingmen_party_pick`, a new seed
+  each time), each with its league build, paint, emblem, option parts, Human PLUS and own AI sliders.
+- **Labels:** "PILOT (AI)" over their ACs in both players' views. The other player's AC now reads PLAYER 1 /
+  PLAYER 2 instead of ALLY. Names stay inside each player's view (right of the AP bar) and move a line up rather
+  than write over each other: each half is 320 wide at 640x480.
+- **In the fight:** fighters 3 and 4 (team 0), starting beside player 1 (right, then left; never through a wall).
+  They fight the mission's units too (`sees_units`) and come back to the nearest player still up when nothing is
+  within 7,000 of them (`wing_regroup`). **Arena:** a copy of the opponent for each wingman (2 players + 2 wingmen
+  against 3 copies), as the co-op Arena online does. **Missions:** the mission as written, with two more ACs on
+  your side.
+- **Nothing booked for them:** no fee, no record in `wingmen.txt`. Each player's own result, pay and bill are
+  figured as before. **AI pilot training never records these fights** (it only records fights of exactly two ACs:
+  owner's rule, 2026-12-06).
+- **Not:** GO SOLO from the split hub (player 1 alone: no hire box there yet), split screen versus, Rogue Arena
+  co-op (its own AI pair), a hub link partner online (the box there has no row).
+- **Testing aids:** `ACR_SPLIT_WINGS=0..2` (overrides the row), `ACR_SPLIT_WING_SEED=N` (the same Ravens each run).
+- **Checked with no screen (2026-12-17, 640x480, two hubs):** ACR ARENA rank 49 with 2 wingmen (3 copies of the
+  foe; the wingmen brought the foes' AP down on their own; an auto-won fight booked both players' ladders) and
+  mission C35 Raider Waves with 2 wingmen; the box's third row.
+
+## The host's picks online (2026-12-17)
+
+- A big match's empty co-op seats (above) go **first to the host's favourite Ravens**: the ones marked with X on
+  HIRE A WINGMAN, the most flown-with first, up to three. Seats beyond them are picked from the seed as before.
+  No favourites marked: all from the seed, as before. Still no fees and no records online.
+- The picks travel in the lobby's SEAT message (`net_party` version 7: all PCs need this build, which the build
+  check already asks for). Every PC looks the Ravens up in its own roster by league and place.
+- **Testing aid:** `ACR_PARTY_WINGS="12.3,11.7"` on the host (league.place, 11 ACR ARENA, 12 DEEP LEAGUE).
+- **Checked with no screen:** host + guest on 127.0.0.1, C2 with PLAYERS 4 and two picks: both PCs flew SUBJECT 7
+  and NIKOLA SERAPH, 22 checks in step, no desync.
 
 ## Also in this change
 
@@ -87,6 +124,11 @@ your favourites again").
 - Copying a HOME: rewrite its `current-save.txt` to its own save, or the runs share the first copy's save.
 
 ## Way back
+
+Split screen wingmen and the host's picks (2026-12-17): revert that merge commit; or set the box's row to 0. To
+switch them off in code, make `SPLIT_COOP_WINGS_LOAD` leave `n_` 0 (main.c), and don't fill `ps.wing` (main.c,
+search "the host's own AI wingmen"; net_party can stay at version 7).
+
 
 Revert the merge commit (`git revert -m 1 <merge>`). `wingmen.txt` can be deleted; nothing in saves depends on it.
 To keep wingmen but put the old ACR ARENA pilots back, revert only the `ai =` hunk in `arena.c` (not recommended:
