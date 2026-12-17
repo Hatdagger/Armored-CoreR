@@ -142,7 +142,6 @@ All eight export; both starts of each stand on a collision floor (152's,
 like the stages (space station, aircraft carrier, cylinder hall, dome, ...).
 Not checked: the game's own look on the device.
 
-<<<<<<< HEAD
 ## Mission maps' own unit models (2026-12-17)
 
 A mission map (files 101-145) also stores the models of the units it uses:
@@ -164,8 +163,10 @@ uses which model is not read yet.
 colours, the stage's `texture-NN.png`). Not yet used by the game: AC2
 MISSIONS still borrows MoA's MT (PR #475). Next: map unit kinds to models,
 read the motion blocks (likely the motion-set format, docs gen2-models.md),
-and draw these in place of the stand-in.
-=======
+and draw these in place of the stand-in. (Part 3, PR #514: unit types are
+mapped and drawn from acr-import's units/A<map>_<type> instead; see
+gen2-missions.md "The units' own models".)
+
 ## AC2's own names (2026-12-17)
 
 SLUS_200.14's battlefield list: name pointers at 0x427B00 and the map numbers at 0x427B50 (70, 71, ... = files
@@ -174,4 +175,3 @@ FALNA CRATERS 175, ORBITAL RING 176, EMERAUDE CARIER 177, ABYSS 178, BATTLE DOME
 181, ABANDONED HIGHWAY 182, CAVE 183 (and the empty slots after). 150-157 are the same eight places as 176-183, in
 order; the textures agree (151 "ECV-27" on a hull, 153 the bare dome with 12 nodes, 154 a helipad, 155 water,
 grass, sky and gates, 156 city fronts and a road, 157 rock only, 150 the only one with a sky dome).
->>>>>>> origin/main
