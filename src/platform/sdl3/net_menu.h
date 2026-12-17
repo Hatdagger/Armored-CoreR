@@ -22,7 +22,8 @@
 #define NET_MENU_FOUND 8
 #define NET_MENU_LIST 10                 /* LOBBIES rows (LAN + online merged) */
 #define NET_MENU_LOBBIES 6                /* open lobbies shown (online) */
-#define NET_MENU_STAGES 25   /* stage_list.h STAGE_LIST_VERSUS_N */
+#include "stage_list.h"
+#define NET_MENU_STAGES STAGE_LIST_VERSUS_N   /* (25; 39 in Gen 2 builds) */
 #define NET_MODE_ROGUE 3                 /* net_menu.coop_ai: Rogue Arena co-op */
 #define NET_MENU_MISSIONS 64              /* big match co-op missions offered */
 #define NET_MENU_COOP_MAX 4               /* players in a big match co-op mission */

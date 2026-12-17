@@ -157,6 +157,7 @@ const char *acr_gen2_fit_message(int fit);
 typedef struct acr_gen2_garage {
     int32_t credits;            /* may go below 0, as in AC2 */
     uint8_t all_parts;          /* test: every part free to fit, the shop shut (the Gen 2 test app's default) */
+    uint8_t versus_gen1;        /* [Gen2] B4: split screen VERSUS flies the Gen 1 garage AC (0: this Gen 2 AC) */
     int own_count;
     uint16_t own_f[ACR_GEN2_OWN_MAX];
     uint8_t own_n[ACR_GEN2_OWN_MAX];
