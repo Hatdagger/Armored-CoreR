@@ -463,3 +463,26 @@ void wingmen_draw(float hud_w, int elapsed_ms) {
     ui_footer(hud_w, g.cur == 0 ? "A: GO ALONE   UP/DOWN: PICK   B: BACK" : "A: HIRE   X: FAVOURITE   LEFT/RIGHT: PAGE   B: BACK",
               g.msg_ms > 0 ? g.msg : NULL);
 }
+
+/* Co-op seats online: n distinct Ravens from both leagues, shuffled by the
+ * match's seed (an LCG, so every PC agrees). */
+int wingmen_party_pick(uint32_t seed, int n, int arena[], int disc_rank[], const acr_gen1_rogue_foe *foe[]) {
+    uint8_t pa[MAX_ROSTER], pd[MAX_ROSTER];
+    int count = 0;
+    for (int a = ACR_GEN1_ARENA_ACR; a <= ACR_GEN1_ARENA_ACR2; ++a)
+        for (int d = 1; d < LEAGUE_PLACES && count < MAX_ROSTER; ++d)
+            if (arena_acr_ac(a, d, NULL, 0, NULL, 0)) { pa[count] = (uint8_t)a; pd[count] = (uint8_t)d; ++count; }
+    uint32_t r = seed ^ 0x5717u;
+    int got = 0;
+    for (int i = 0; i < n && i < count; ++i) {
+        r = r * 1664525u + 1013904223u;
+        const int j = i + (int)((r >> 8) % (uint32_t)(count - i));
+        const uint8_t ta = pa[i], td = pd[i];
+        pa[i] = pa[j]; pd[i] = pd[j]; pa[j] = ta; pd[j] = td;
+        arena[got] = pa[i];
+        disc_rank[got] = pd[i];
+        foe[got] = arena_acr_ac(pa[i], pd[i], NULL, 0, NULL, 0);
+        ++got;
+    }
+    return got;
+}

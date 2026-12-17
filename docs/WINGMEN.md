@@ -30,8 +30,29 @@ your favourites again").
   when it is hurt, one per kill, one when it is shot down.
 - **Record:** after the sortie its record with you is updated: a sortie, a success, the units it brought down, shot
   down or not. Kept in `wingmen.txt` in the save folder (one per device, not per save).
-- **Not with:** split screen or online co-op, big matches, the training, the disc's own missions (MoA, AC1, PP keep
-  their fighter slots), and nothing about Gen 2.
+- **Not with:** split screen, the training, the disc's own missions (MoA, AC1, PP keep their fighter slots), and
+  nothing about Gen 2. Online co-op big matches fill empty seats on their own (below).
+
+## Co-op seats online (2026-12-17)
+
+- **Where:** NETWORK > HOST > BIG MATCH with MODE a co-op mission (`CO-OP Cnn`) or CO-OP ARENA. PLAYERS reads
+  `< 4 >  (EMPTY: AI WINGMEN)` (co-op Arena: `(A FOE EACH, AI FILLS)`): it is the number of seats on your side. When
+  the host starts with fewer players, the empty seats are flown by AI wingmen. The lobby line says so:
+  `CO-OP MISSION C2  PLAYERS 2 OF 4  (2 AI WINGMEN)`. No wingmen wanted: set PLAYERS to the players coming.
+- **Who:** Ravens of ACR ARENA and the DEEP LEAGUE, a different one per seat, picked from the match's random seed
+  (`wingmen_party_pick`), so every PC has the same ones. Each flies its league build, paint, emblem, option parts,
+  Human PLUS and its own AI sliders.
+- **Labels:** "PILOT (AI)" over their ACs (the teammate name tags) and in the co-op Arena's team intro.
+- **In the fight:** fighters after the players (team 0), before the mission's squad or the arena copies. They fight
+  the mission's units too (`sees_units`) and, with no enemy within 7,000, walk (boost past 4,000) to the nearest
+  player more than 1,800 away (`rules.follow_mask`, `acr_gen1_match_follow`: integer maths in the host-run match,
+  so every PC steps alike; tested in `tests/test_gen1_follow.c`). In the co-op Arena there is a copy of the foe for
+  every seat, wingmen included.
+- **Not:** versus matches and versus missions (the AI already fills versus seats with copies of players' builds),
+  no fees, no records, no hiring your own pick online (the host's favourites would have to travel: a later step).
+- **Checked with no screen (2026-12-17, 640x480):** host + guest on 127.0.0.1, C2 Salvage Squad with PLAYERS 4
+  (2 wingmen, 7 ACs) and CO-OP ARENA MoA rank 3 with PLAYERS 4 (2 wingmen, 4 foe copies): 30 and 16 checks in
+  step, no desync; name tags seen; the NETWORK row fits.
 
 ## Also in this change
 
@@ -52,6 +73,9 @@ your favourites again").
   the mission (`wingmen_after`).
 - `src/platform/sdl3/arena.c`: `arena_acr_ac` (a league AC by place); the `ai =` fix.
 - `src/gen1/acr_gen1_ai.c`, `acr_gen1_battle.h`: `sees_units`.
+- Co-op seats: `wingmen_party_pick` (wingmen.c); main.c's big match start ("AI wingmen (2026-12-17"), `g_party_side`,
+  `g_party_wing_name`; `acr_gen1_match_follow` and `follow_mask` (acr_gen1_match.{h,c}); net_menu.c / net_party.c
+  labels.
 
 ## Testing aids
 

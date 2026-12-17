@@ -2,6 +2,27 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-17: AI wingmen fill empty co-op seats online (co-op missions and co-op Arena)
+
+**Why.** Owner's 2026-12-17 autonomous-work night; the other half of the wingmen idea (PR 466): named AI Ravens fill
+empty slots in co-op.
+
+**Now.** See docs/WINGMEN.md "Co-op seats".
+- NETWORK > HOST > BIG MATCH, MODE a co-op mission or CO-OP ARENA: PLAYERS is now the seats. Seats no player took
+  when the host starts are flown by ACR ARENA / DEEP LEAGUE Ravens (own build, paint, emblem, sliders, Human PLUS) on
+  the players' side, named "PILOT (AI)" over their ACs and in the team intro. The lobby says "(2 AI WINGMEN)".
+  Every PC picks the same Ravens from the match's seed.
+- Co-op Arena: one copy of the foe per seat (players and wingmen), not per player.
+- Wingmen fight the mission's units and keep up with the nearest player when nothing is within 7,000
+  (`acr_gen1_match_rules.follow_mask`, `acr_gen1_match_follow`: integer maths, inside the host-run match).
+- Versus big matches and versus missions are unchanged. Nothing is booked (no fees, no records) online.
+- No net_party version change: the seat count already travelled. All PCs must run this build (the build check
+  already refuses mixed builds).
+
+**Way back.** Revert the merge commit (`git revert -m 1 <merge>`). To keep the code but have no wingmen, set
+`nw_` to 0 in main.c's big match start (search "AI wingmen (2026-12-17"). Hosts can already avoid them by setting
+PLAYERS to the number of players coming.
+
 ## 2026-12-17: Hireable AI wingmen (YES / WINGMAN / NO) and ACR ARENA pilots read right
 
 **Why.** Owner, 2026-12-17 ("queue up a lot of improvements ... I want to be surprised"), idea 1 of the

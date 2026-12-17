@@ -586,11 +586,16 @@ static void fill_info(const net_party *p, net_party_info *info, uint16_t missing
 
 /* "PLAYERS 2 OF 8  (THE AI FLIES 6)  TEAMS 4", or a co-op mission's line. */
 static void match_line(const net_party *p, char *out, int size) {
+    /* co-op: the seats no one takes are flown by AI wingmen (main.c, docs/WINGMEN.md) */
+    const int wings = p->fighters > p->players ? p->fighters - p->players : 0;
+    char tail[40] = "";
+    if (wings) SDL_snprintf(tail, sizeof tail, "  (%d AI WINGM%s)", wings, wings == 1 ? "AN" : "EN");
     if (p->mission[0] == 'A' && p->mission[1] >= '0' && p->mission[1] <= '9')   /* the co-op Arena */
-        SDL_snprintf(out, (size_t)size, "CO-OP ARENA  PLAYERS %d OF %d  (AS MANY FOES)", p->players, p->fighters);
+        SDL_snprintf(out, (size_t)size, "CO-OP ARENA  PLAYERS %d OF %d  %d FOES%s", p->players, p->fighters,
+                     p->players > p->fighters ? p->players : p->fighters, tail);
     else if (p->mission[0])
-        SDL_snprintf(out, (size_t)size, "%s MISSION %s  PLAYERS %d OF %d", p->versus ? "VERSUS" : "CO-OP", p->mission, p->players,
-                     p->fighters);
+        SDL_snprintf(out, (size_t)size, "%s MISSION %s  PLAYERS %d OF %d%s", p->versus ? "VERSUS" : "CO-OP", p->mission, p->players,
+                     p->fighters, p->versus ? "" : tail);
     else
         SDL_snprintf(out, (size_t)size, "PLAYERS %d OF %d  (THE AI FLIES %d)  TEAMS %d", p->players, p->fighters,
                      p->fighters - p->players, p->teams);
