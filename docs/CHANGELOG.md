@@ -18,6 +18,18 @@ merge reached everyone before anyone had tried it.
 
 **Way back.** Revert this change, then run Promote to stable once more so players on stable receive the reverted
 build (it reads the old releases again). The `*-stable` releases and tags can then be deleted by hand.
+## 2026-12-17: One build per pull request commit, not two
+
+**Why.** Audit finding: a pull request from a branch of this repository built every commit twice (once for the
+push to the branch, once for the pull request), so the queue was twice as long as it needed to be.
+
+**Now.** `.github/workflows/build.yml`: the push build is the one kept. It still runs for every branch, the Gen 2
+branches included, with the same jobs and artifacts, and its result shows on the pull request (same commit). The
+pull request's own run still appears in the Actions list but its jobs are skipped (grey) and use no build time.
+Pull requests from forks build as before. Main, tags and the players' updates are untouched.
+One difference: a pull request is now checked as the branch stands, not as it would be after merging with main.
+
+**Way back.** `git revert -m 1 bf2616b` (PR 516), or delete the three `if:` lines marked `same-repo pull request` in `build.yml`.
 
 ## 2026-12-17: [Gen2] AC2's radar blips and lock-on sight for an AC2 AC you fly
 
