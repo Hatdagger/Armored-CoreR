@@ -21,6 +21,7 @@
 #include "sfx.h"
 #include "net_relay.h"
 #include "results.h"
+#include "raven_news.h"
 
 #define WHITE UI_WHITE
 #define DIM UI_DIM
@@ -953,6 +954,12 @@ int missions_fight_over(int result, int32_t ap_left, int32_t ap_max, int32_t amm
         results_add(m->id, g_record.allegiance, acr_faction_of_client(m->requester), acr_faction_against(m->requester, m->against),
                     success, g_time_ms, ap_max > 0 ? (int)((int64_t)SDL_max(ap_left, 0) * 100 / ap_max) : 0,
                     M.h ? M.h->pilot_name : "");
+    /* RAVEN NEWS: a rival's open challenge on this mission (raven_news.h) */
+    if ((m->own || m->custom) && !m->user) {
+        const int32_t prize_ = raven_news_mission_done(m->id, success, g_time_ms,
+                                                       ap_max > 0 ? (int)((int64_t)SDL_max(ap_left, 0) * 100 / ap_max) : 0);
+        if (prize_ > 0 && M.h) M.h->credits = (int32_t)SDL_min((int64_t)M.h->credits + prize_, (int64_t)ACR_GEN1_CREDITS_TOP);
+    }
     g_time_ms = 0;
     /* The Final Mission after Enter Factory is booked on Enter Factory (the
      * menu's T+0 is still 18). */
@@ -2092,4 +2099,28 @@ void missions_draw(float hud_w, int elapsed_ms) {
     if (M.screen == MS_REPORT && M.report_ms >= 46 * 1000 / 30)
         hints(M.rep.success ? "MISSION ACCOMPLISHED   A: CONTINUE" : "MISSION FAILED   A: CONTINUE");
     message(hud_w, elapsed_ms);
+}
+
+/* RAVEN NEWS's missions (missions.h): our own folder, offered now or not. */
+int missions_news_list(struct raven_news_mission *out, int max) {
+    int rows[ACR_GEN1_MISSIONS_MAX], n = 0;
+    for (int i = 0; i < M.list.count; ++i) {
+        const acr_gen1_mission_info *m = &M.list.m[i];
+        if (folder_of(m) == MF_ACR && !m->user && m->playable && listed(m)) rows[n++] = i;
+    }
+    int offered[ACR_GEN1_MISSIONS_MAX];
+    SDL_memcpy(offered, rows, sizeof(int) * (size_t)n);
+    const int no = progress_rows(MF_ACR, offered, n);
+    int k = 0;
+    for (int j = 0; j < n && k < max; ++j) {
+        const acr_gen1_mission_info *m = &M.list.m[rows[j]];
+        raven_news_mission *o = &out[k++];
+        SDL_zerop(o);
+        SDL_strlcpy(o->id, m->id, sizeof o->id);
+        SDL_strlcpy(o->name, m->name, sizeof o->name);
+        o->time_ms = m->time_ms;
+        o->reward = m->reward;
+        for (int q = 0; q < no; ++q) if (offered[q] == rows[j]) o->open = !locked(m);
+    }
+    return k;
 }

@@ -470,6 +470,13 @@ const best = st.filter((l) => l.startsWith('best '));
 ok(best.length === 2 && best[0] === 'best 80000 murakumo FAST' && best[1] === 'best 90000 chrome HATDAGGER', 'each player\'s best, fastest first');
 ok((await call('GET', '/v1/results/U-1')).status === 404, 'no standings for player missions');
 
+// ---- RAVEN NET news (docs/RAVEN-NEWS.md) ----
+r = await call('GET', '/v1/news');
+const nw = r.text.trim().split('\n');
+ok(r.status === 200 && nw[0] === 'ravens 3' && nw[1].startsWith('flights '), 'news: ravens this week');
+ok(nw.filter((l) => l.startsWith('clear ')).length >= 2 && nw.some((l) => / C12 80000 FAST$/.test(l)), 'news: recent clears with time and pilot');
+ok(nw.includes('best C12 80000 FAST'), 'news: each mission\'s record');
+
 // ---- the war board (factions stage 3) ----
 r = await call('GET', '/v1/war');
 let war = Object.fromEntries(r.text.trim().split('\n').map((l) => [l.split(' ')[0] + (l.startsWith('side') ? ' ' + l.split(' ')[1] : ''), l.split(' ').slice(1)]));
