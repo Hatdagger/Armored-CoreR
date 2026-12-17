@@ -1,5 +1,6 @@
 /* Armored-CoreR's own missions from text files. See acr_gen1_custom.h. */
 #include "acr_gen1_custom.h"
+#include "acr_gen1_challenge.h"
 #include "acr_gen1_roster.h"
 #include "acr_gen1_mission.h"
 #include "acr_gen1_ai.h"
@@ -1013,7 +1014,12 @@ int acr_gen1_custom_find(const char *id, acr_gen1_custom *out) {
         return 0;
     }
     for (int i = 0; custom_file(i) >= 0; ++i)
-        if (acr_gen1_custom_get(i, out) && !strcmp(out->id, id)) return 1;
+        if (acr_gen1_custom_get(i, out) && !strcmp(out->id, id)) {
+            /* A daily or weekly challenge armed for it (acr_gen1_challenge.h): its twists. */
+            const unsigned tw = acr_gen1_challenge_armed(id);
+            if (tw) acr_gen1_challenge_apply(out, tw);
+            return 1;
+        }
     return 0;
 }
 

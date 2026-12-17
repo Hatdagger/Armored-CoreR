@@ -143,6 +143,7 @@ static int g_part_args;                   /* parts were given on the command lin
 #include "disc_pick.h"
 #include "emblem.h"
 #include "tutorial.h"
+#include "challenges.h"
 #include "../../render/acr_render.h"
 #include "../../render/acr_light.h"
 
@@ -1437,6 +1438,7 @@ static void wb_nine_ball(int k, acr_gen1_fighter *f) {
 }
 static int32_t g_round_start_ms = 120000; /* a round's length (the Arena's timer can change it) */
 static int g_round_clock = 1;            /* 0 = no time limit (the Arena's NONE) */
+static int g_fight_ms = 0;               /* the fight's live time (after READY), clock or not: challenge boards (docs/CHALLENGES.md) */
 /* The pre-fight intro (GRAPHICS > FIGHT INTRO, fight_intro.h): the names
  * its card and plates show, by fighter; g_intro_arm makes the next
  * SETUP_FIGHTERS start the round that far before READY (offline; online
@@ -3741,6 +3743,7 @@ int main(int argc, char **argv) {
     ai_pilot_bind(aip_current_save, aip_slot_save, &g_catalog);
     ai_pilot_bind_player(aip_player_id, aip_player_changed);
     results_bind_player(aip_player_id, aip_player_changed);   /* mission results online (docs/FACTIONS.md) */
+    challenges_bind_player(aip_player_id, aip_player_changed);   /* challenge leaderboards (docs/CHALLENGES.md) */
     ai_pilot_set_names(g_part_names, dir);   /* AI BUILD's and the report's part names, SPAR's stages */
     ac1wb_init(dir);                          /* the AC1 workbench: on only with its switch file (ac1_workbench.h) */
     ac1wb_bind(&g_hangar, &g_catalog);
@@ -4178,6 +4181,7 @@ int main(int argc, char **argv) {
         for (int w_ = 0; w_ < ACR_GEN1_MAX_FIGHTERS; ++w_) battle_warn_reset(&g_warn[w_]);    \
         g_warn_beeps = g_warn_beeps2 = 0;                                                 \
         round_ms = g_round_start_ms; round_over = 0; round_result = 0; ko_ms = 0;        \
+        g_fight_ms = 0;                                                                   \
         live_ms = g_intro_arm ? -ACR_GEN1_INTRO_MS : 0;   /* the intro (fight_intro.h) */   \
         g_intro_arm = 0;                                                                  \
         for (int i_ = 0; i_ < (g_big ? acr_gen1_battle_fighters(&battle) : 2); ++i_) {    \
@@ -5409,6 +5413,7 @@ int main(int argc, char **argv) {
                         missions_set_together(1);
                         missions_set_kills(acr_gen1_battle_fighter_kills(&battle, 0));
                         missions_set_time(g_round_clock ? (int)(g_round_start_ms - round_ms) : 0);
+                        missions_set_fight_ms(g_fight_ms);
                         if (missions_fight_over(res_, battle.f[me_].ap, battle.f[me_].ap_max,
                                                 acr_gen1_mission_ammo_cost(&battle.f[me_]), bonus_)) hangar_autosave();
                         hangar_touched();
@@ -5482,6 +5487,7 @@ int main(int argc, char **argv) {
                     missions_set_together(coop_);
                     missions_set_kills(acr_gen1_battle_fighter_kills(&battle, 0));
                     missions_set_time(g_round_clock ? (int)(g_round_start_ms - round_ms) : 0);
+                    missions_set_fight_ms(g_fight_ms);
                     if (missions_fight_over(res1_, coop_ && g_split_left[0] ? g_split_quit_ap[0] : battle.f[0].ap, battle.f[0].ap_max,
                                             acr_gen1_mission_ammo_cost(&battle.f[0]), bonus_))
                         hangar_autosave();
@@ -6513,6 +6519,7 @@ int main(int argc, char **argv) {
         }
         if (missions_take_save()) hangar_autosave();   /* MoA: a mail read or arrived, the end of the game */
         results_poll();                                  /* mission results waiting for the relay */
+        challenges_poll();                               /* challenge runs and leaderboards (docs/CHALLENGES.md) */
         arena_comm_idle();                               /* the Community Arena list and rankings in the background */
         if (mode == MODE_MAIL) {
             int pw = 0, ph = 0;
@@ -6664,6 +6671,10 @@ int main(int argc, char **argv) {
                 if (arena_take_import()) { disc_pick_open(window); g_pp_picking = 1; }   /* hub PP ARENA, no disc yet */
             }
             if (gcmd == GC_MISSIONS) { missions_open(); mode = MODE_MISSIONS; }
+            if (gcmd == GC_CHALLENGES) {   /* daily / weekly challenges (challenges.h): flown alone */
+                if (g_hubs2 || HUB_ON() || g_net) garage_say(&gui, "CHALLENGES ARE FLOWN ALONE. LEAVE THE LINK FIRST.");
+                else { missions_open_challenges(); mode = MODE_MISSIONS; }
+            }
             if (gcmd == GC_TRAINING) {   /* the new-player training (tutorial.h): flown alone */
                 if (g_hubs2 || HUB_ON() || g_net) garage_say(&gui, "THE TRAINING IS FLOWN ALONE. LEAVE THE LINK FIRST.");
                 else g_training_go = 1;
@@ -8275,6 +8286,7 @@ int main(int argc, char **argv) {
                 live_ms = -ACR_GEN1_INTRO_MS + SDL_atoi(SDL_getenv("ACR_INTRO_AT")) - battle.step_ms;
             const int ready_ = !round_over && live_ms < ACR_GEN1_READY_MS;   /* READY (and the intro): no controls, no clock */
             if (!round_over && live_ms < ACR_GEN1_READY_MS + ACR_GEN1_GO_MS) live_ms += battle.step_ms;
+            if (!round_over && !ready_) g_fight_ms += battle.step_ms;   /* live time, clock or not (challenge boards) */
             if (round_over || ready_) {
                 /* Round over: the game keeps running with every pilot's
                  * controls let go (AI included), so the ACs drop to the

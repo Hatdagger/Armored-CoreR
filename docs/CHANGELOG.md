@@ -2,6 +2,24 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-17: Daily and weekly challenges (MISSION > CHALLENGES)
+
+**Why.** Coordinator's list on the owner's 2026-12-16 "queue up a lot of improvements ... merge it all" (owner: "skip
+9, do the rest"): idea 5, a set mission with a twist each day and an online leaderboard for it.
+
+**Now.** See docs/CHALLENGES.md.
+- Hub: MISSION > CHALLENGES (last row): today's daily (one twist, 15,000 C first-clear bonus) and this week's weekly
+  (two twists, 60,000 C), picked from the UTC date so everyone flies the same; your best, your rank, the top 4.
+- Twists HEAVY FIRE, HARDENED, BEAT THE CLOCK, LOW VISIBILITY, ON ALERT change the mission file while armed
+  (`src/gen1/acr_gen1_challenge.{h,c}`, called from `acr_gen1_custom_find`). Screen: `src/platform/sdl3/challenges.{h,c}`,
+  drawn as missions.c's MS_CHAL.
+- Challenge runs are not booked on the mission record and not sent to `/v1/results`.
+- main.c: `g_fight_ms` (live fight time, clock or not) handed over with `missions_set_fight_ms`.
+- Relay: `POST /v1/challenge`, `GET /v1/challenge/<board>`, table `challenge_runs`.
+- Save folder: `challenges.txt`.
+
+**Way back.** Revert the merge commit (`git revert -m 1 <merge>`). Nothing in saves depends on it; the relay's
+table is left unused.
 ## 2026-12-17: Faster hub and stage drawing (hangar sprites batched and trimmed, stage in vertex buffers)
 
 **Why.** The two ideas left open in docs/PERFORMANCE.md (2026-12-07 survey) for weaker devices: the hub ran at

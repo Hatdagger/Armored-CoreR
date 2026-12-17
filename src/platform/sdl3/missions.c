@@ -21,6 +21,7 @@
 #include "sfx.h"
 #include "net_relay.h"
 #include "results.h"
+#include "challenges.h"
 
 #define WHITE UI_WHITE
 #define DIM UI_DIM
@@ -32,7 +33,8 @@ enum { MS_LIST, MS_BRIEF, MS_ASK, MS_REPORT, MS_FOLDERS, MS_ENDING,
        MS_CODE,    /* MY MISSIONS: typing a share code (docs/missions/SHARING.md) */
        MS_GET,     /* ... and fetching it from the relay */
        MS_STAND,   /* a mission's online standings (factions, docs/FACTIONS.md) */
-       MS_WAR };   /* the war board (factions stage 3) */
+       MS_WAR,     /* the war board (factions stage 3) */
+       MS_CHAL };  /* MISSION > CHALLENGES: the daily and weekly challenges (challenges.h) */
 
 /* The list's folders, one per game the missions come from (2026-11-29). */
 enum { MF_AC1, MF_PP, MF_MOA, MF_ACR, MF_USER, MF_COUNT };
@@ -596,7 +598,15 @@ static void as_rolled(int row, acr_gen1_mission_info *out) {
     acr_gen1_mission_variant(&M.list.m[row], M.rolled[row] ? M.rolled[row] : 1, out);
 }
 
+/* A daily / weekly challenge being flown (challenges.h): its twists are
+ * armed (acr_gen1_challenge_arm) until it ends. */
+static acr_gen1_challenge g_chal;
+static int g_chal_on;
+static void chal_disarm(void) { g_chal_on = 0; acr_gen1_challenge_arm(NULL, 0); }
+int missions_challenge(void) { return g_chal_on; }
+
 void missions_open(void) {
+    chal_disarm();
     war_fetch();
     roll_variants();
     M.screen = MS_FOLDERS;
@@ -711,6 +721,52 @@ int missions_launch(const char *id) {
     return 0;
 }
 
+void missions_open_challenges(void) {
+    missions_open();
+    challenges_open();
+    for (int k = 0; k < ACR_GEN1_CHAL_KINDS; ++k) {   /* its map's disc imported? */
+        const char *id = challenges_mission_of(k);
+        int ok = 0;
+        for (int i = 0; id && i < M.list.count; ++i)
+            if (!SDL_strcmp(M.list.m[i].id, id) && M.list.m[i].custom) ok = M.list.m[i].playable;
+        challenges_set_flyable(k, ok);
+    }
+    M.screen = MS_CHAL;
+}
+
+/* CHALLENGES > A: the challenge's mission with its twists armed. The list
+ * row stays as it is (the twists only reach this sortie): the mission file
+ * read again with them gives the clock, haze and squad numbers. */
+static int chal_fly(void) {
+    const acr_gen1_challenge *c = challenges_chosen();
+    if (!c) return 0;
+    for (int i = 0; i < M.list.count; ++i) {
+        if (SDL_strcmp(M.list.m[i].id, c->mission) || !M.list.m[i].custom) continue;
+        if (!M.list.m[i].playable) break;
+        M.cur = i;
+        if (!prepare_sortie()) break;
+        g_chal = *c;
+        g_chal_on = 1;
+        acr_gen1_challenge_arm(c->mission, c->twists);
+        static acr_gen1_custom f;
+        static acr_gen1_mission_info tw;
+        if (acr_gen1_custom_find(c->mission, &f)) {
+            acr_gen1_custom_info(&f, &tw);
+            M.fly.time_ms = tw.time_ms;
+            M.fly.fog_start = tw.fog_start;
+            M.fly.fog_end = tw.fog_end;
+            M.fly.squad_ap_pct = tw.squad_ap_pct;
+            M.fly.squad_damage_pct = tw.squad_damage_pct;
+        }
+        SDL_Log("missions: challenge %s: %s with twists %u (clock %d ms)", c->board, c->mission, c->twists, (int)M.fly.time_ms);
+        return 1;
+    }
+    say(M.list.count ? "THIS CHALLENGE'S MAP NEEDS ITS DISC IMPORTED (SETTINGS > RE-IMPORT DISC)."
+                     : "CHALLENGES NEED MASTER OF ARENA IMPORTED.");
+    M.err = 1;
+    return 0;
+}
+
 int missions_launch_variant(const char *id, int variant) {
     missions_open();
     for (int i = 0; i < M.list.count; ++i)
@@ -740,6 +796,8 @@ static int g_kills;
 void missions_set_kills(int kills) { g_kills = kills < 0 ? 0 : kills; }
 static int g_time_ms;   /* how long the mission took (0 unknown), for its online result */
 void missions_set_time(int ms) { g_time_ms = ms > 0 ? ms : 0; }
+static int g_fight_ms;   /* the fight's live time, clock or not (challenges) */
+void missions_set_fight_ms(int ms) { g_fight_ms = ms > 0 ? ms : 0; }
 static results_standings g_stand;
 /* The war board (factions stage 3): fetched when MISSIONS opens (at most
  * every 5 minutes); it sets the pay bonuses and the Independents' WAR AID
@@ -917,6 +975,15 @@ int missions_perimeter_apply(struct acr_gen1_stage *s) {
 int missions_fight_over(int result, int32_t ap_left, int32_t ap_max, int32_t ammo_cost, int bonus) {
     const acr_gen1_mission_info *m = &M.fly;
     const int success = result == 1;
+    /* A daily / weekly challenge (challenges.h): its board and first-clear
+     * bonus; it isn't booked on the mission record nor sent as a result. */
+    const int chal = g_chal_on;
+    int32_t chal_pay = 0;
+    if (chal) {
+        chal_pay = challenges_fight_over(&g_chal, success, g_fight_ms,
+                                         ap_max > 0 ? (int)((int64_t)SDL_max(ap_left, 0) * 100 / ap_max) : 0, M.h ? M.h->pilot_name : "");
+        chal_disarm();
+    }
     const int slot = moa_slot(m);
     M.chain_next = -1;
     /* Master of Arena: Enter Factory won -> the Final Mission at once, no
@@ -938,13 +1005,13 @@ int missions_fight_over(int result, int32_t ap_left, int32_t ap_max, int32_t amm
         /* Factions (stage 3): the war's pay bonus, Independents' bigger pay and
          * bigger bills (docs/FACTIONS.md). */
         const int side = war_side();
-        if (M.h) acr_gen1_mission_settle(M.h, &M.rep, success, pay_of(m), (bonus ? m->bonus : 0) + kill_pay,
+        if (M.h) acr_gen1_mission_settle(M.h, &M.rep, success, pay_of(m), (bonus ? m->bonus : 0) + kill_pay + chal_pay,
                                          acr_faction_cost(side, ammo_cost), acr_faction_cost(side, repair), 0);
     }
     g_kills = 0;
     /* The online standings (factions stage 2): missions shipped with the
      * game only (results_add skips the rest), with the pilot's side. */
-    if ((m->own || m->custom) && !m->user && !m->training && g_record.allegiance)
+    if ((m->own || m->custom) && !m->user && !m->training && !chal && g_record.allegiance)
         results_add(m->id, g_record.allegiance, acr_faction_of_client(m->requester), acr_faction_against(m->requester, m->against),
                     success, g_time_ms, ap_max > 0 ? (int)((int64_t)SDL_max(ap_left, 0) * 100 / ap_max) : 0,
                     M.h ? M.h->pilot_name : "");
@@ -952,7 +1019,7 @@ int missions_fight_over(int result, int32_t ap_left, int32_t ap_max, int32_t amm
     /* The Final Mission after Enter Factory is booked on Enter Factory (the
      * menu's T+0 is still 18). */
     const char *booked = M.chained ? "MOA-18" : m->id;
-    acr_gen1_mission_book(&g_record, booked, success);
+    if (!chal) acr_gen1_mission_book(&g_record, booked, success);
     M.rolled[M.fight_row] = 0;          /* flown: the next offer rolls again */
     roll_variants();
     const int back_to = M.chained ? M.chain_row : M.fight_row;
@@ -1119,6 +1186,13 @@ static missions_command input(garage_action a) {
         }
     } else M.pin_on = 0;
     switch (M.screen) {
+    case MS_CHAL: {
+        const int r = challenges_input(a);
+        if (r == CH_LEAVE) return MC_LEAVE;
+        if (r == CH_FLY) return chal_fly() ? MC_SORTIE : MC_NONE;
+        if (a == GA_EXTRA) say("LEADERBOARDS: ASKING RAVEN NET AGAIN.");
+        return MC_NONE;
+    }
     case MS_FOLDERS:
         if (a == GA_UP || a == GA_DOWN) { M.fcur = step(M.fcur, MF_COUNT, a); return MC_NONE; }
         if (a == GA_EXTRA) { g_war_at = 0; war_fetch(); M.screen = MS_WAR; return MC_NONE; }   /* the war board, fresh */
@@ -1796,6 +1870,7 @@ void missions_draw(float hud_w, int elapsed_ms) {
     case MS_CODE: case MS_GET: code_poll(); draw_code(hud_w); break;
     case MS_STAND: draw_standings(hud_w); break;
     case MS_WAR: draw_war(hud_w); break;
+    case MS_CHAL: header(hud_w, "CHALLENGES"); challenges_draw(hud_w); hints("UP/DOWN: CHOOSE   A: FLY IT   X: REFRESH   B: BACK"); break;
     case MS_BRIEF: case MS_ASK: draw_brief(hud_w); break;
     case MS_REPORT: draw_report(hud_w, elapsed_ms); break;
     }
