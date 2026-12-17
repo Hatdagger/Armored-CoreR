@@ -6070,6 +6070,7 @@ int main(int argc, char **argv) {
                          * come at the intro's end (control_at, the mission clock's start). */
                         battle.mission.run.frozen = 0;
                         battle.mission.run.skip_start = 1;
+                        battle.mission.run.control_at = -1;   /* given at the intro's end (also for a no_start spec) */
                         live_ms = -MISSION_INTRO_MS;
                     }
                     SDL_Log("missions: squad of %d enemy AC(s): %s, %s, %s", squad_, mf->name[1],
@@ -6128,6 +6129,7 @@ int main(int argc, char **argv) {
                     }
                     battle.mission.run.frozen = 0;
                     battle.mission.run.skip_start = 1;   /* the intro is the start: control at its end */
+                    battle.mission.run.control_at = -1;   /* given at the intro's end (also for a no_start spec) */
                     live_ms = -g_bintro.total;
                     SDL_Log("missions: intro style %d, %d ms, run %d from %.0f ms", g_bintro.style, g_bintro.total, g_bintro.run_len,
                             (double)g_bintro.run_at);
