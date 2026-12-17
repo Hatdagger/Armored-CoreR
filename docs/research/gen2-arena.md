@@ -28,7 +28,7 @@ name; it starts at rank 22.
 | +0x5F | Paint: 4 groups (head, core, arms, legs) x 5 colours x RGB |
 | +0xA2 | u16 prize (rank 1: 15000, rank 2: 6000 ...), u8 rank, u8 Raven number, then two bytes not known yet (5, 5 at the top; 1, 0 near the bottom) |
 | +0xD0 | The same parts as model codes, 10 bytes a slot ("h11n", "wbc03rn"). Some slots the numbers say are empty still hold a code: the numbers win |
-| +0x160 | After some NULs: the pilot's description, ASCII, padded with spaces, `@/` = line break |
+| +0x160 | After some NULs: the pilot's description, ASCII, laid out with spaces, `@/` = line break; 8 lines a page, the first six 12 spaces in beside the emblem (gen2-arena-screens.md) |
 | +0x1170 | **AI behaviours**: up to 16 x 0x40 bytes: u8 id, u8 flag, 2 zero, 4 parameters (0-100), the name at +8 ("RETURN REGION", "ROUND REAR", "FLY REAR", "BACK RANGE", "ROUND HOPPING", "BOOST CHARGE", "FINAL ATTACK", "FLYING BLADE", "OBOO ATTACK" (overboost), "AIR STOP", "ROUND DASH", "GUN&BLADE", "FLY"), more parameters at +0x1C when the flag is 1 |
 | +0x1970 + 0x500 s | **Situation table s** (s = 0..3): 0x20-byte rows: u8 behaviour id (0 = none of the named ones), u8 weight, 0, u8 (mostly 100), u8 (0 or 60), 0, u16 frames (600 = 10 s) at +6, 8 more bytes. At +0x400 a 24-byte block per table. Which situation each table is for is not known yet |
 | +0x2D40 | 256 bytes of general AI values, not decoded |
@@ -38,7 +38,7 @@ name; it starts at rank 22.
 
 For every rank, `gen2/ac2/arena/RR-<pilot>/` (RR = rank):
 
-- `ac.glb`, `ac.obj`, `build.toml`, `gait.toml`: the AC assembled from its parts, as the step 2 opponents are, with its
+- `ac.glb`, `build.toml`, `gait.toml`: the AC assembled from its parts, as the step 2 opponents are, with its
   laser blade and back units fitted (back units by their set-1 package, F 3620 + k, as step 2 names them; the record's
   slot 10, game numbers 1000 + k with "...rn" codes, is the right unit, slot 11 the left). Inside, extension and a
   shield count for weight and drain only. No booster (caterpillar legs) and no right-arm gun (weapon arms, back weapons

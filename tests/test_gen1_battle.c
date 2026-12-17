@@ -6,6 +6,7 @@
 #include <math.h>
 
 #include "acr_gen1_battle.h"
+#include "aim_assist.h"
 
 static int failures;
 #define EXPECT(c) do { if (!(c)) { printf("FAIL %s:%d %s\n", __FILE__, __LINE__, #c); ++failures; } } while (0)
@@ -115,6 +116,33 @@ int main(void) {
         EXPECT(!acr_gen1_in_lock_box(&b, 0, w));
         b.f[1].ac.z = z;
         *w = rifle();
+    }
+    {   /* AIM ASSIST (docs/ACCESSIBILITY.md): a target off to the side gives its angle
+         * and the box; the pull, stepped through the sim, brings it nearer the middle. */
+        const int32_t x = b.f[1].ac.x;
+        b.f[1].ac.x += 900 * 64;
+        int32_t dy, dp, bw, bh;
+        EXPECT(acr_gen1_battle_aim_info(&b, 0, &dy, &dp, &bw, &bh) && bw == 240 && bh == 240);
+        const int32_t start = dy < 0 ? -dy : dy;
+        EXPECT(start > 100 && start < 400);
+        const acr_gen1_actions idle2[2] = { { 0, 0, 0, 0 }, { 0, 0, 0, 0 } };
+        for (int t = 0; t < 30; ++t) {
+            acr_gen1_input in[2];
+            memset(in, 0, sizeof in);
+            EXPECT(acr_gen1_battle_aim_info(&b, 0, &dy, &dp, &bw, &bh));
+            aim_assist_apply(AIM_ASSIST_HIGH, dy, dp, bw, bh, &in[0].turn, &in[0].stick_rx, &in[0].look, &in[0].stick_ry);
+            acr_gen1_battle_step(&b, in, idle2);
+        }
+        EXPECT(acr_gen1_battle_aim_info(&b, 0, &dy, &dp, &bw, &bh));
+        EXPECT((dy < 0 ? -dy : dy) < start / 2);
+        /* past the sight's range: nothing to pull toward */
+        const int32_t z = b.f[1].ac.z;
+        b.f[1].ac.z += (z > b.f[0].ac.z ? 1 : -1) * 9000 * 64;
+        EXPECT(!acr_gen1_battle_aim_info(&b, 0, &dy, &dp, &bw, &bh));
+        b.f[1].ac.z = z;
+        b.f[1].ac.x = x;
+        setup(&b, 3000);
+        for (int i = 0; i < 2; ++i) { b.f[i].weapons = 1; b.f[i].weapon[0] = rifle(); b.f[i].ammo[0] = 200; }
     }
     /* View tilt (L2/R2): a target high above locks only when looking up. */
     {
@@ -1719,6 +1747,85 @@ int main(void) {
             EXPECT(t->gen2_blocks == (k == 0) && !t->gen2_blocking);
         }
     }
+    {   /* [Gen 2] An AC2 anti-missile extension (SLUS_200.14 0x1396B8,
+         * 0x142AC8): armed, it shoots down a missile coming within its
+         * range (w14, squared metres) and angle, a round each; switched off
+         * or empty, the missile hits. */
+        for (int k = 0; k < 3; ++k) {   /* 0 armed, 1 not armed, 2 no rounds */
+            static acr_gen1_battle c;
+            setup(&c, 3000);
+            c.f[0].weapons = 1; c.f[0].weapon[0] = small_missile(); c.f[0].ammo[0] = 40;
+            acr_gen1_fighter *t = &c.f[1];
+            t->gen2 = 1; t->gen2_damage_pct = 100; t->gen2_stability = 100;
+            t->gen2_ext_kind = ACR_GEN2_EXT_KIND_GUARD; t->gen2_ext_armed = (uint8_t)(k != 1);
+            t->gen2_ext_ammo = k == 2 ? 0 : 40; t->gen2_ext_chance = 100; t->gen2_ext_miss = 0;
+            t->gen2_ext_range = 250; t->gen2_ext_angle = 1024;   /* BAMS-287: 15.8 m; 90 degrees */
+            int n = 0;
+            while (c.f[0].ammo[0] == 40 && n++ < 60) acr_gen1_battle_step(&c, none, fire);
+            for (int j = 0; j < 60 && shots_alive(&c); ++j) acr_gen1_battle_step(&c, none, idle);
+            if (k == 0) {
+                EXPECT(t->ap == t->ap_max && t->gen2_ext_downed == 1 && t->gen2_ext_ammo == 39);
+                EXPECT(t->intercept_fired == 1 && t->intercept_seq == 1);
+            } else {
+                EXPECT(t->ap < t->ap_max && t->gen2_ext_downed == 0);
+            }
+        }
+        {   /* an anti laser (REX) pays its energy a shot from the AC2 bar */
+            static acr_gen1_battle c;
+            setup(&c, 3000);
+            c.f[0].weapons = 1; c.f[0].weapon[0] = small_missile(); c.f[0].ammo[0] = 40;
+            acr_gen1_fighter *t = &c.f[1];
+            t->gen2 = 1; t->gen2_damage_pct = 100; t->gen2_stability = 100;
+            t->gen2_ext_kind = ACR_GEN2_EXT_KIND_GUARD; t->gen2_ext_armed = 1; t->gen2_ext_ammo = 40;
+            t->gen2_ext_chance = 100; t->gen2_ext_range = 250; t->gen2_ext_angle = 1024;
+            t->gen2_ext_shot_energy = 2200;
+            t->gen2_energy_on = 1; t->gen2_energy = 30000; t->gen2_energy_max = 30000;
+            int n = 0;
+            while (c.f[0].ammo[0] == 40 && n++ < 60) acr_gen1_battle_step(&c, none, fire);
+            int32_t spent = 0;
+            for (int j = 0; j < 60 && shots_alive(&c); ++j) {
+                acr_gen1_battle_step(&c, none, idle);
+                spent += t->gen2_en_spent; t->gen2_energy -= t->gen2_en_spent; t->gen2_en_spent = 0;
+            }
+            EXPECT(t->gen2_ext_downed == 1 && spent == 2200);
+        }
+        {   /* from behind it doesn't look */
+            static acr_gen1_battle c;
+            setup(&c, 3000);
+            c.f[0].weapons = 1; c.f[0].weapon[0] = small_missile(); c.f[0].ammo[0] = 40;
+            acr_gen1_fighter *t = &c.f[1];
+            t->gen2 = 1; t->gen2_damage_pct = 100; t->gen2_stability = 100;
+            t->gen2_ext_kind = ACR_GEN2_EXT_KIND_GUARD; t->gen2_ext_armed = 1; t->gen2_ext_ammo = 40;
+            t->gen2_ext_chance = 100; t->gen2_ext_range = 250; t->gen2_ext_angle = 1024;
+            t->ac.yaw = 0;   /* its back to the shooter */
+            int n = 0;
+            while (c.f[0].ammo[0] == 40 && n++ < 60) acr_gen1_battle_step(&c, none, fire);
+            for (int j = 0; j < 60 && shots_alive(&c); ++j) acr_gen1_battle_step(&c, none, idle);
+            EXPECT(t->gen2_ext_downed == 0 && t->ap < t->ap_max);
+        }
+    }
+    {   /* [Gen 2] AC2 relation missiles (0x142958): armed, the AC's own
+         * missile launch sends one from each launch point at its target,
+         * each at the extension's attack; then they reload. */
+        static acr_gen1_battle c;
+        setup(&c, 3000);
+        acr_gen1_fighter *a = &c.f[0];
+        a->weapons = 1; a->weapon[0] = small_missile(); a->ammo[0] = 40;
+        a->gen2 = 1; a->gen2_damage_pct = 100; a->gen2_stability = 100;
+        a->gen2_ext_kind = ACR_GEN2_EXT_KIND_RELATION; a->gen2_ext_armed = 1;
+        a->gen2_ext_ammo = 20; a->gen2_ext_points = 4; a->gen2_ext_attack = 462;
+        int n = 0;
+        while (a->ammo[0] == 40 && n++ < 60) acr_gen1_battle_step(&c, none, fire);
+        EXPECT(a->ammo[0] == 39 && a->gen2_ext_ammo == 16 && a->gen2_ext_fired && !a->gen2_ext_armed);
+        EXPECT(shots_alive(&c) == 5);
+        int rel = 0;
+        for (int k = 0; k < ACR_GEN1_MAX_SHOTS; ++k)
+            if (c.shot[k].active && c.shot[k].gen2_rel) { ++rel; EXPECT(c.shot[k].attack == 462); }
+        EXPECT(rel == 4);
+        a->gen2_ext_fired = 0;
+        while (a->ammo[0] == 39 && n++ < 120) acr_gen1_battle_step(&c, none, fire);
+        EXPECT(a->ammo[0] == 38 && a->gen2_ext_ammo == 16 && !a->gen2_ext_fired);   /* not armed: none */
+    }
     {   /* [Gen 2] Feel pass (2026-12-10). An AC2 body's energy weapon pays
          * from its AC2 bar (0x13EC60: not charging, energy >= the cost) and
          * leaves the Gen 1 bar alone. */
@@ -1756,6 +1863,36 @@ int main(void) {
             EXPECT(shots >= k_rl[r].shots - 1 && shots <= k_rl[r].shots + 1);
             if (shots < k_rl[r].shots - 1 || shots > k_rl[r].shots + 1)
                 printf("  gen2 reload %u: %d shots in 1320 frames\n", k_rl[r].reload, shots);
+        }
+    }
+    {   /* [Gen 2] B6: AC2 switches weapons at once, mid-reload too (0x147e40), and a
+         * weapon put away keeps its reload, counted only while in hand (0x14a47c).
+         * Gen 1 waits out the refire first. */
+        for (int g2 = 0; g2 < 2; ++g2) {
+            static acr_gen1_battle c;
+            setup(&c, 3000);
+            c.f[1].weapons = 2; c.f[1].weapon[0] = rifle(); c.f[1].weapon[1] = rifle();
+            c.f[1].ammo[0] = c.f[1].ammo[1] = 100;
+            c.f[1].weapon[0].interval = 30; c.f[1].weapon[0].hold = 0; c.f[1].weapon[0].lock_ms = 0;
+            c.f[1].weapon[1].interval = 30; c.f[1].weapon[1].hold = 0; c.f[1].weapon[1].lock_ms = 0;
+            c.f[1].gen2 = (uint8_t)g2; c.f[1].gen2_damage_pct = 171;
+            c.f[0].ap = c.f[0].ap_max = 1000000;
+            const acr_gen1_actions shoot[2] = { { 0 }, { 1, 0, 0, 0 } }, next[2] = { { 0 }, { 0, 1, 0, 0 } },
+                                   idle[2] = { { 0 }, { 0, 0, 0, 0 } };
+            acr_gen1_battle_step(&c, none, shoot);                 /* weapon 0 fires: a 31-step wait */
+            EXPECT(c.f[1].ammo[0] == 99 && c.f[1].cooldown > 20);
+            acr_gen1_battle_step(&c, none, next);
+            EXPECT(c.f[1].current == (g2 ? 1 : 0));                /* AC2 at once; Gen 1 still waiting */
+            if (g2) {
+                const uint16_t kept = c.f[1].gen2_wait[0];
+                EXPECT(kept > 20 && c.f[1].cooldown == 0);
+                acr_gen1_battle_step(&c, none, shoot);             /* weapon 1 is ready at once */
+                EXPECT(c.f[1].ammo[1] == 99);
+                for (int k = 0; k < 10; ++k) acr_gen1_battle_step(&c, none, idle);
+                EXPECT(c.f[1].gen2_wait[0] == kept);               /* put away: frozen */
+                acr_gen1_battle_step(&c, none, next);              /* back to 0: its wait goes on */
+                EXPECT(c.f[1].current == 0 && c.f[1].cooldown < kept && c.f[1].cooldown + 3 >= kept);   /* less this step's count */
+            }
         }
     }
     {   /* [Gen 2] Hit heat on an AC2 body by its rate: ZWG-RF/37 (heat 91)

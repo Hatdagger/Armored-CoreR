@@ -158,12 +158,15 @@ static int skip(const reader *r, int i) {
 }
 
 static int tok_is(const reader *r, int i, const char *str) {
+    if (i < 0 || i >= r->n) return 0;   /* a key the file doesn't have (get() gives -1) */
     const jsmntok_t *t = &r->t[i];
     const int len = t->end - t->start;
     return t->type == JSMN_STRING && (int)strlen(str) == len && !memcmp(r->js + t->start, str, (size_t)len);
 }
 
 static void tok_str(const reader *r, int i, char *out, size_t size) {
+    if (size) out[0] = 0;
+    if (i < 0 || i >= r->n || !size) return;   /* a key the file doesn't have: empty, not t[-1] */
     const jsmntok_t *t = &r->t[i];
     size_t len = (size_t)(t->end - t->start);
     if (len >= size) len = size - 1;
@@ -173,17 +176,37 @@ static void tok_str(const reader *r, int i, char *out, size_t size) {
 
 /* Value of key `key` in object i, or -1. */
 static int get(const reader *r, int i, const char *key) {
-    if (i < 0 || r->t[i].type != JSMN_OBJECT) return -1;
+    if (i < 0 || i >= r->n || r->t[i].type != JSMN_OBJECT) return -1;
     int k = i + 1;
-    for (int e = 0; e < r->t[i].size; ++e) {
+    for (int e = 0; e < r->t[i].size && k + 1 < r->n; ++e) {
         if (tok_is(r, k, key)) return k + 1;
         k = skip(r, k + 1);
     }
     return -1;
 }
 
+/* 1 if every object's keys have a value and every list's items are there:
+ * the reading below walks objects and lists by their counts, and a file cut
+ * short or a key without a value ({"a"}) used to walk it past the tokens
+ * (2026-12-17 audit). */
+static int well_formed(const reader *r) {
+    for (int i = 0; i < r->n; ++i) {
+        const jsmntok_t *t = &r->t[i];
+        if (t->type != JSMN_OBJECT && t->type != JSMN_ARRAY) continue;
+        int k = i + 1;
+        for (int e = 0; e < t->size; ++e) {
+            if (k >= r->n) return 0;
+            if (t->type == JSMN_OBJECT) {
+                if (r->t[k].size != 1 || k + 1 >= r->n) return 0;
+                k = skip(r, k + 1);
+            } else k = skip(r, k);
+        }
+    }
+    return 1;
+}
+
 static long tok_int(const reader *r, int i, long def) {
-    if (i < 0) return def;
+    if (i < 0 || i >= r->n) return def;
     const jsmntok_t *t = &r->t[i];
     if (t->type != JSMN_PRIMITIVE && t->type != JSMN_STRING) return def;
     char buf[32];
@@ -550,7 +573,7 @@ int acr_gen1_mspec_parse(const char *json, size_t len, acr_gen1_mspec *out, char
     if (!t) return 0;
     jsmn_init(&p);
     reader r = { json, t, jsmn_parse(&p, json, len, t, (unsigned)need), out, err, err_size, 0 };
-    if (r.n <= 0 || t[0].type != JSMN_OBJECT || !tok_is(&r, get(&r, 0, "format"), "acg1-mission-spec/1")) {
+    if (r.n <= 0 || t[0].type != JSMN_OBJECT || !well_formed(&r) || !tok_is(&r, get(&r, 0, "format"), "acg1-mission-spec/1")) {
         fail(&r, "not an acg1-mission-spec/1 file");
         free(t);
         return 0;

@@ -91,6 +91,10 @@ typedef struct battle_hud_state {
         int heat, heat_limit, overheat;      /* any units, the same for both */
         int kmh_x10;                         /* speed, tenths of km/h */
         int ob;                              /* 1 charging, 2 burning */
+        /* its extension (acr_gen2_ext.h), bottom right: type and state,
+         * NULL for none; ext_ammo -1 for one with no shots */
+        const char *ext_type, *ext_state;
+        int ext_ammo, ext_on;
     } gen2;
 } battle_hud_state;
 
@@ -116,6 +120,15 @@ void battle_hud_text(float hud_w, int frame, int anchor, float x, float y, const
  * WIN, LOSE, DRAW, TIME UP. y is the top, PS1 screen lines. */
 enum { BATTLE_HUD_WIN, BATTLE_HUD_LOSE, BATTLE_HUD_DRAW, BATTLE_HUD_TIME_UP };
 void battle_hud_word(float hud_w, int frame, int word, float y, uint8_t r, uint8_t g, uint8_t b);
+/* The end of a fight, dressed up (docs/CHANGELOG.md, 2026-12-17 "End banner"):
+ * a dark band opens across the view at HUD y (480 grid), `h` tall, a line
+ * shoots in along its top and bottom, a flash, and `text` (may be NULL: the
+ * band alone, behind the disc's WIN / LOSE) closes in from wide-spaced
+ * letters. `t_ms` since the fight ended. ACR_NO_FLAIR=1: nothing drawn. */
+void battle_hud_end_banner(float hud_w, float y, float h, const char *text, int t_ms, uint8_t r, uint8_t g, uint8_t b);
+/* How dark the banner's band is (150 as standard): lighter while the end
+ * camera shows the ACs behind it (end_cam.h). */
+void battle_hud_end_banner_shade(int alpha);
 /* The round's start, big and green in the middle: READY (ready = 1), else GO. */
 void battle_hud_start_word(float hud_w, int frame, int ready);
 

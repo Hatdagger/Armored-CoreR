@@ -41,7 +41,8 @@ typedef struct lobby_host_info {
     net_addr pub;              /* our internet address (net_link_public) */
     char lan[64];              /* "192.168.1.20:7777" ("" if unknown) */
     const char *name, *pilot;
-    int mode;                  /* 0 VS, 1 / 2 co-op against that many AI, 3 Rogue Arena co-op */
+    int mode;                  /* 0 VS, 1 / 2 co-op against that many AI, 3 Rogue Arena co-op,
+                                  4 / 5 QUICK MATCH versus / co-op (quick_match.h) */
     int stage, build;
     const char *import_dir;    /* for the data check */
 } lobby_host_info;
@@ -52,6 +53,8 @@ int  lobby_host_poll(uint64_t now_ms, net_addr *joiner, char *pilot, int pilot_s
 /* Closes the lobby (no-op if none). */
 void lobby_host_end(void);
 int  lobby_hosting(void);
+/* Our lobby's id once the relay listed it (0 before). */
+uint32_t lobby_host_id(void);
 /* One line for the host's screen ("LOBBY: LISTED IN OPEN LOBBIES", ...). */
 void lobby_host_line(char *out, int size, int *good);
 

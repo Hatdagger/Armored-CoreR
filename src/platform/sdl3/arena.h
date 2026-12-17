@@ -48,6 +48,18 @@ size_t arena_write_text(char *buf, size_t size);
  * (SP-ABS_Re): handed over now if this save is owed it, with a RAVEN NET
  * mail. 1 = the garage changed (the caller saves it). */
 int arena_late_prizes(void);
+/* Arena seasons (2026-12-17, docs/SEASONS.md): at start, after a load and
+ * now and then. Starts the season the first time; when a new month has
+ * begun, closes the last one (prizes into the garage, titles and emblems,
+ * ACR ARENA / DEEP LEAGUE back to the start, a RAVEN NET mail with NEW
+ * MAIL). 1 = credits were paid (the caller saves the garage). */
+int arena_season_check(void);
+/* The season emblems won, newest first ("z:..." ids, emblem.c draws them). */
+int arena_season_emblems(char out[][40], int max);
+/* The season titles won, newest first ("DEC 2026 ACR ARENA CLASS A"), for the pilot career's TITLES page. */
+int arena_season_titles(char out[][64], int max);
+/* One line for a news ticker: "ARENA SEASON DEC 2026: 14 DAYS LEFT. YOU: ACR ARENA #12". */
+void arena_season_headline(char *out, size_t size);
 int arena_read_text(const char *text);
 /* The same, the cursor on arena list row `row` (0 Phantasma, 1 MoA
  * SUB-ARENA, 2 MoA, 3 the Community Arena, 4 on the Ex Arenas; the hangar
@@ -59,6 +71,9 @@ int arena_read_text(const char *text);
 #define ARENA_ROW_ACR2      14   /* ACR DEEP LEAGUE (ARENA > DEEP LEAGUE, 2026-12-15) */
 /* ACR ARENA's / ACR DEEP LEAGUE's opponent at disc rank r: its emblem spec (emblem.c acr_emblem_64), "" none. */
 const char *arena_acr_emblem(int arena, int disc_rank);
+/* Hireable wingmen (wingmen.c): ACR ARENA / DEEP LEAGUE arena's AC at disc
+ * rank d (NULL: out of the list here), its class line and team. */
+const acr_gen1_rogue_foe *arena_acr_ac(int arena, int d, char *cls, size_t cls_size, char *team, size_t team_size);
 void arena_open_at(int row);
 int arena_hub_available(int row);
 /* After arena_open_at: whether to open the disc picker for Phantasma (once). */
@@ -182,6 +197,8 @@ void arena_reset_ladder(void);   /* a new game's ladder (player 2's new save) */
 int arena_coop_count(void);
 int arena_coop_at(int i, int *arena, int *rank, char *label, size_t size);
 int arena_coop_foe(int arena, int rank, rogue_fight *out, uint16_t *options);
+/* QUICK MATCH's AI ghost: a Community Arena entry as fighter 1 (0: no list). */
+int arena_quick_ghost(uint32_t pick, rogue_fight *out, uint16_t *options, char *pilot, size_t pilot_size);
 
 /* RAVEN NEWS (raven_news.h): your rank in arena a (0 none) and the disc
  * rank of the pilot one place above you (*above, 0 none). */

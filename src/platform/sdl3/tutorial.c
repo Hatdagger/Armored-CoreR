@@ -395,7 +395,7 @@ static void tips_save(void) {
     char path[1024], text[96];
     tips_path(path, sizeof path);
     const int n = SDL_snprintf(text, sizeof text, "# first-time tips (docs/TRAINING.md)\nseen = %u\noff = %d\n", G.seen, G.off);
-    if (!SDL_SaveFile(path, text, (size_t)n)) SDL_Log("tips: can't write %s: %s", path, SDL_GetError());
+    if (!acr_save_file(path, text, (size_t)n)) SDL_Log("tips: can't write %s: %s", path, SDL_GetError());
 }
 
 void tips_want(int id) {

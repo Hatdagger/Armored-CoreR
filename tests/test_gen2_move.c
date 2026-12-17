@@ -190,6 +190,33 @@ static void test_jump(const acr_gen2_stats *s)
     EXPECT(ac.state == ACR_GEN2_ST_STAND);
 }
 
+/* [Gen2] What the drawn model reads (gen2_ac.c, 0x13c0d0): the squat's
+ * take-off plays the jump's rise until the AC falls, and a held direction
+ * hands the air motion over at once. */
+static void test_jump_rise(const acr_gen2_stats *s)
+{
+    acr_gen2_ac ac;
+    acr_gen2_input left = in_none();
+    int frames = 0;
+    left.left = 1;
+    acr_gen2_move_init(&ac, s);
+    run(&ac, s, in_boost(), 1);
+    run(&ac, s, in_none(), k_gait.crouch_frames + 1);
+    EXPECT(ac.state == ACR_GEN2_ST_AIR && ac.jump_rise == 1);
+    EXPECT(ac.held_dir == ACR_GEN2_DIR_NONE && ac.held_turn == 0 && ac.held_boost == 0);
+    while (ac.state == ACR_GEN2_ST_AIR && ac.vy <= 0.0f && frames++ < 400) {
+        EXPECT(ac.jump_rise == 1);
+        run(&ac, s, in_none(), 1);
+    }
+    run(&ac, s, in_none(), 1);
+    EXPECT(ac.jump_rise == 0);                  /* falling: motion 37 */
+    acr_gen2_move_init(&ac, s);
+    run(&ac, s, in_boost(), 1);
+    run(&ac, s, in_none(), k_gait.crouch_frames + 1);
+    run(&ac, s, left, 1);
+    EXPECT(ac.jump_rise == 0 && ac.held_dir == ACR_GEN2_DIR_L);
+}
+
 /* Flying: the booster lifts to the rise speed and drains every frame; run dry
  * and it cuts out until the bar is full again. */
 static void test_flight_and_charge(const acr_gen2_stats *s)
@@ -275,7 +302,7 @@ static void test_overboost(const acr_gen2_stats *s)
     in.overboost = 1;
     run(&ac, s, in, 1);
     in.overboost = 0;
-    run(&ac, s, in, ACR_GEN2_OB_CHARGE_FRAMES - 2);
+    run(&ac, s, in, ACR_GEN2_OB_IGNITE_FRAMES - 2);
     EXPECT(ac.state == ACR_GEN2_ST_STAND);
     e0 = ac.energy;
     run(&ac, s, in, 1);
@@ -290,6 +317,38 @@ static void test_overboost(const acr_gen2_stats *s)
     /* It burns until the bar is empty, then the AC slides and charges. */
     run(&ac, s, in, 2000);
     EXPECT(ac.state == ACR_GEN2_ST_STAND);
+    EXPECT(ac.ob_charge == 0 && ac.ob_close == 0);
+
+    /* A second press while charging does nothing (AC2: only phase 0 reads it). */
+    acr_gen2_move_init(&ac, s);
+    in.overboost = 1;
+    run(&ac, s, in, 1);
+    in.overboost = 0;
+    run(&ac, s, in, 30);
+    in.overboost = 1;
+    run(&ac, s, in, 1);
+    in.overboost = 0;
+    EXPECT(ac.ob_charge == 32);
+    run(&ac, s, in, ACR_GEN2_OB_IGNITE_FRAMES - 32);
+    EXPECT(ac.state == ACR_GEN2_ST_OVERBOOST);
+    /* A press puts it out; the core then closes and a press does nothing for 60 frames. */
+    in.overboost = 1;
+    run(&ac, s, in, 1);
+    EXPECT(ac.state != ACR_GEN2_ST_OVERBOOST && ac.ob_close == ACR_GEN2_OB_CLOSE_FRAMES);
+    run(&ac, s, in, ACR_GEN2_OB_CLOSE_FRAMES);       /* held: ignored while closing */
+    EXPECT(ac.ob_charge == 0 && ac.ob_close == 0);
+    run(&ac, s, in, 1);                              /* now it starts again */
+    EXPECT(ac.ob_charge == 1);
+
+    /* Short of the ignition cost: the core opens, then the charge is called off. */
+    acr_gen2_move_init(&ac, s);
+    ac.energy = 0;
+    run(&ac, s, in, 1);
+    in.overboost = 0;
+    run(&ac, s, in, ACR_GEN2_OB_OPEN_FRAMES);
+    EXPECT(ac.ob_charge == ACR_GEN2_OB_OPEN_FRAMES + 1);
+    run(&ac, s, in, 1);
+    EXPECT(ac.ob_charge == 0 && ac.ob_close == ACR_GEN2_OB_CLOSE_FRAMES);
     /* Out of an overboost the speed bleeds off at the air acceleration. */
     acr_gen2_move_init(&ac, s);
     ac.vz = -3.0f;
@@ -537,6 +596,106 @@ static void test_shield(void)
     }
 }
 
+/* [Gen2] extensions (docs/research/gen2-extensions.md) */
+static acr_gen2_stats with_ext(int kind, uint16_t power, uint16_t cost, uint16_t time)
+{
+    acr_gen2_build bb = GEN2_VECTORS[0].b;
+    acr_gen2_stats s;
+    bb.extension.present = 1;
+    bb.ai_ext_kind = (uint8_t)kind;
+    bb.ext_power = power;
+    bb.ext_cost = cost;
+    bb.ext_time = time;
+    bb.ext_ammo = 20;
+    bb.ext_reload = 60;
+    acr_gen2_compile(T, &bb, &s);
+    return s;
+}
+
+static void test_back_booster(void)
+{
+    const acr_gen2_stats s = with_ext(0, 18000, 5700, 5130);   /* BEX-BB210 */
+    const acr_gen2_input none = in_none();
+    acr_gen2_input e = in_none();
+    acr_gen2_ac ac;
+    int i, frames = 0;
+    e.extension = 1;
+    EXPECT(s.ext_kind == ACR_GEN2_EXT_BACK);
+    EXPECT(s.ext_thrust == 10 && s.ext_end == 20 && s.ext_cost == 5700);
+    EXPECT(NEAR(s.ext_kick, 18000.0f / 14800.0f * 1.8f, 1e-4f));
+    EXPECT(NEAR(s.ext_accel, 18000.0f / 14800.0f * 0.4f, 1e-4f));
+    acr_gen2_move_init(&ac, &s);
+    ac.energy = 50000;
+    acr_gen2_move_step(&ac, T, &s, &k_gait, &e, 0.0f);
+    EXPECT(ac.ext_on && ac.ext_flame);
+    EXPECT(ac.vz > 0.0f);                          /* facing -z: pushed back, +z */
+    EXPECT(NEAR(ac.vx, 0.0f, 1e-3f));
+    for (i = 0; i < 100 && ac.ext_on; i++, frames++) {
+        acr_gen2_move_step(&ac, T, &s, &k_gait, &e, 0.0f);   /* held: presses while it burns do nothing */
+    }
+    EXPECT(!ac.ext_on);
+    EXPECT(frames >= 20 && frames <= 23);          /* over after the end frame */
+    acr_gen2_move_step(&ac, T, &s, &k_gait, &none, 0.0f);
+    EXPECT(!ac.ext_flame);
+    ac.charging = 1;                               /* no boost while the bar charges */
+    acr_gen2_move_step(&ac, T, &s, &k_gait, &e, 0.0f);
+    EXPECT(!ac.ext_on);
+    ac.charging = 0;
+    ac.energy = 5699;                              /* nor with less than its cost */
+    acr_gen2_move_step(&ac, T, &s, &k_gait, &e, 0.0f);
+    EXPECT(!ac.ext_on);
+}
+
+static void test_dive_booster(void)
+{
+    const acr_gen2_stats s = with_ext(1, 16000, 4920, 5126);   /* BEX-BD150 */
+    acr_gen2_input e = in_none();
+    acr_gen2_ac ac;
+    int32_t before;
+    e.extension = 1;
+    EXPECT(s.ext_kind == ACR_GEN2_EXT_DIVE);
+    acr_gen2_move_init(&ac, &s);
+    ac.energy = 50000;
+    ac.vy = 0.0f;
+    before = ac.energy;
+    acr_gen2_move_step(&ac, T, &s, &k_gait, &e, 0.0f);
+    EXPECT(ac.ext_on);
+    EXPECT(before - ac.energy >= 4920);            /* paid at once */
+    EXPECT(ac.vy > 0.0f);                          /* y down: dives */
+}
+
+static void test_relation_pods(void)
+{
+    const acr_gen2_stats s = with_ext(2, 0, 0, 0);
+    const acr_gen2_input none = in_none();
+    acr_gen2_input e = in_none();
+    acr_gen2_ac ac;
+    int i;
+    e.extension = 1;
+    EXPECT(s.ext_kind == ACR_GEN2_EXT_RELATION);
+    acr_gen2_move_init(&ac, &s);
+    EXPECT(ac.ext_ammo == 20);
+    acr_gen2_move_step(&ac, T, &s, &k_gait, &e, 0.0f);
+    EXPECT(ac.ext_on && !ac.ext_armed);            /* opening */
+    acr_gen2_move_step(&ac, T, &s, &k_gait, &none, 0.0f);
+    EXPECT(ac.ext_armed);
+    acr_gen2_ext_fired(&ac);                       /* a volley went: reload */
+    EXPECT(!ac.ext_armed && ac.ext_handler == ACR_GEN2_EXTH_RELOAD);
+    for (i = 0; i < 60; i++) acr_gen2_move_step(&ac, T, &s, &k_gait, &none, 0.0f);
+    EXPECT(!ac.ext_armed);
+    for (i = 0; i < 4; i++) acr_gen2_move_step(&ac, T, &s, &k_gait, &none, 0.0f);
+    EXPECT(ac.ext_armed);                          /* past the reload frames */
+    acr_gen2_move_step(&ac, T, &s, &k_gait, &e, 0.0f);
+    EXPECT(!ac.ext_on && !ac.ext_armed);           /* pressed again: off */
+    {
+        const acr_gen2_stats n = with_ext(255, 0, 0, 0);   /* no extension */
+        acr_gen2_ac d;
+        acr_gen2_move_init(&d, &n);
+        acr_gen2_move_step(&d, T, &n, &k_gait, &e, 0.0f);
+        EXPECT(n.ext_kind == ACR_GEN2_EXT_NONE && !d.ext_on);
+    }
+}
+
 int main(void)
 {
     acr_gen2_stats s;
@@ -549,6 +708,7 @@ int main(void)
     test_ground_boost(&s);
     test_dash_jump(&s);
     test_jump(&s);
+    test_jump_rise(&s);
     test_flight_and_charge(&s);
     test_red_zone(&s);
     test_hard_landing(&s);
@@ -561,6 +721,9 @@ int main(void)
     test_blade_homing(&s);
     test_air_blade(&s);
     test_shield();
+    test_back_booster();
+    test_dive_booster();
+    test_relation_pods();
     EXPECT(script_hash(&s) == script_hash(&s));
     if (failures) {
         printf("%d failure(s)\n", failures);

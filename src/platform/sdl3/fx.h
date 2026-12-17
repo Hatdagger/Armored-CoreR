@@ -98,6 +98,12 @@ typedef struct fx_rig {
  * play (user, 2026-11-27). Unknown parts get the default orange / blue. */
 void fx_part_colour(const char *booster, const char *blade, uint8_t flame[3], uint8_t beam[3]);
 void fx_set_rig(int fighter, const fx_rig *rig);
+/* [Gen2] An AC2 extension booster burning on fighter `fighter` this frame
+ * (acr_gen2_ext.h): 0 none, 1 the back booster (its pods blow forward and
+ * push the AC back), 2 the dive booster (they blow up). Its two shoulder
+ * pods are placed from the AC's place and facing, as acr-import puts them
+ * (the arms' extension markers, about 2.9 m out, 9 m up). */
+void fx_set_ext_flame(int fighter, int kind);
 
 /* Forget every shot seen and every effect in flight (a new round). */
 void fx_reset(void);
@@ -157,6 +163,12 @@ void fx_set_wreck_points(const float (*pts)[4], int n);
  * at each step of an AC walking in it (as the disc's footsteps do) and
  * where a shot meets the water. */
 void fx_set_water_splashes(int on);
+/* MORE FIGHT EFFECTS (2026-12-17, with GRAPHICS > VISUALS; docs/GRAPHICS.md):
+ * 1 adds embers out of fireballs, sparks and grit where rounds land, gun
+ * smoke at the barrel, a shock ring, flying plating and a burning wreck
+ * when an AC goes down, wreckage and smoke from destroyed mission units.
+ * Not on the disc. */
+void fx_set_more(int on);
 /* HEAT HAZE (SETTINGS > GRAPHICS, 2026-12-08): the spots where hot air
  * shimmers this frame, for acr_render_haze: behind each burning booster
  * (fading in as it lights, lingering a moment after it stops) and at the

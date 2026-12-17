@@ -369,6 +369,7 @@ typedef struct acr_gen1_fighter {
     int8_t   target;                           /* fighter aimed at, -1 none (battle.count set) */
     /* Modern controls (SP-MODERN fitted; see ACR_GEN1_MODERN_* below) */
     uint8_t  modern;
+    uint8_t  sees_units;   /* our AI takes a unit as its target too (hired wingmen, 2026-12-17; acr_gen1_ai_look) */
     uint8_t  hard_lock;                        /* on: the camera stays on the target (any distance) */
     uint16_t look_yaw;                         /* modern: the free camera's heading (world); the AC
                                                   turns toward it at its own turn rate */
@@ -416,6 +417,8 @@ typedef struct acr_gen1_fighter {
     uint8_t  gen2_energy_on, gen2_charging;
     int32_t  gen2_energy, gen2_energy_max, gen2_en_spent;
     int32_t  gen2_reload_carry;                /* thousandths of a frame the last refire was short */
+    uint16_t gen2_wait[ACR_GEN1_MAX_WEAPONS];  /* [Gen 2] the refire wait each weapon put away kept: AC2
+                                                * counts a reload only while the weapon is in hand (0x14a47c) */
     int32_t  gen2_temp, gen2_temp_limit, gen2_cool, gen2_cool_over;
     int32_t  gen2_frame_acc;                   /* thousandths of a frame owed */
     /* [Gen 2] A left-arm shield (acr_gen2_body.h): gen2_shield_up is set
@@ -428,6 +431,25 @@ typedef struct acr_gen1_fighter {
     uint8_t  gen2_shield_shell, gen2_shield_energy;
     uint16_t gen2_shield_heat, gen2_shield_pitch, gen2_shield_yaw;
     uint16_t gen2_blocks;
+    /* [Gen 2] 2026-12-17: its AC2 extension (SLUS_200.14 0x142260; kinds as
+     * acr_gen2_compile.h ACR_GEN2_EXT_*, 0 none; the AC2 body owns switching it). The
+     * caller sets gen2_ext_armed (on and ready: the body's ext_on and
+     * ext_armed) and gen2_ext_ammo before a step and reads them back after.
+     * Relation missiles (ACR_GEN2_EXT_KIND_RELATION): with the next missile launch, one more
+     * missile from each of gen2_ext_points pods at the volley's target,
+     * attack gen2_ext_attack, a round each; gen2_ext_fired tells the body to
+     * reload. Interceptors (ACR_GEN2_EXT_KIND_GUARD; 0x1396B8, 0x142AC8), each AC2 frame: an
+     * enemy missile within gen2_ext_range SQUARED metres of the AC's middle
+     * and +- gen2_ext_angle (angle units) of its facing is taken on with
+     * gen2_ext_chance % (else every other look); a shot costs a round
+     * (gen2_ext_shot_energy: energy too, ZEX-AL/REX), misses with
+     * gen2_ext_miss %, else destroys the missile and ends that frame's looks.
+     * Drawn as the Gen 1 interceptor's line (intercept_fired ...). */
+    uint8_t  gen2_ext_kind, gen2_ext_armed, gen2_ext_fired, gen2_ext_points;
+    uint8_t  gen2_ext_chance, gen2_ext_miss, gen2_ext_side, gen2_ext_turn;
+    uint16_t gen2_ext_ammo, gen2_ext_attack, gen2_ext_shot_energy, gen2_ext_angle;
+    int32_t  gen2_ext_range, gen2_ext_acc;
+    uint16_t gen2_ext_downed;                  /* missiles it shot down (presentation) */
 } acr_gen1_fighter;
 
 /* [Gen 2] AC2 frames in one Gen 1 step, x 1000 (60 / 22.003). */
@@ -437,6 +459,13 @@ typedef struct acr_gen1_fighter {
 #define ACR_GEN2_CURSOR_WINDOW 65
 #define ACR_GEN2_STAGGER_MAX  60   /* frames (0x1404F8) */
 #define ACR_GEN2_OVERHEAT_AP  2    /* AP a frame (overheat_damage) */
+/* [Gen 2] Sim units (1/64 world) in an AC2 metre (acr_gen2_link.h: 20.875 x 64). */
+#define ACR_GEN2_SIM_PER_M   1336
+#define ACR_GEN2_EXT_KIND_RELATION 3   /* fighter gen2_ext_kind: acr_gen2_compile.h ACR_GEN2_EXT_RELATION */
+#define ACR_GEN2_EXT_KIND_GUARD    4   /* ACR_GEN2_EXT_GUARD */
+#define ACR_GEN2_AC_MID_M    5.1    /* an AC2 AC's middle over its feet (unit +0xC30 x 0.5, the test AC) */
+#define ACR_GEN2_POD_UP_M    9.0    /* the extension pods: shoulder height */
+#define ACR_GEN2_POD_SIDE_M 2.9   /* the arms' extension markers 4 / 6, about 2.6-4.3 m out (acr-import) */
 
 typedef struct acr_gen1_shot {
     uint8_t  active, owner, weapon;            /* owner: a fighter, or ACR_GEN1_UNIT(u) */
@@ -480,6 +509,9 @@ typedef struct acr_gen1_shot {
      * (wave_speed, wave_range, attack, wave_impact); it leaves from high
      * above the map, so it needs no arming past its owner's hull. */
     uint8_t  streak;
+    /* [Gen 2] an AC2 relation missile (fighter gen2_ext_*): it flies as the
+     * launch's missile but hits with `attack`. */
+    uint8_t  gen2_rel;
 } acr_gen1_shot;
 
 /* What each shot that ended in shots_step ended on, for the effects (not in
@@ -769,6 +801,16 @@ typedef struct acr_gen1_unit {
     uint8_t  o_anim[5];
     uint8_t  o_speed[5];
     int16_t  o_alt;                            /* flyers: height over the ground they keep (world units) */
+    /* Unit tactics (2026-12-17, acr_gen1_battle.c "Unit tactics"; our
+     * mission files unless `ai = "classic"`): o_role 1 = a flanker (works
+     * round its target's side), o_flee ticks left falling back hurt (o_fled:
+     * it already did, once a fight), o_duck 1 = ducked out of sight while
+     * its gun reloads, o_focus 1 + the enemy a team-mate called it onto (a
+     * target id; 0 none) for o_alert more ticks, o_help_cd ticks before it
+     * calls for help again, o_ap_seen its AP at its last look (hits since;
+     * 0 = not looked yet). */
+    uint8_t  o_role, o_flee, o_fled, o_duck, o_alert, o_help_cd, o_focus;
+    int32_t  o_ap_seen;
     /* AC units (acr_gen1_battle.c "AC units"; a mission file's `ac_unit`
      * lines, 2026-12-10): an AC build played as a unit, with its own AP, its
      * hand and back weapons and its tactic, drawn by the platform with the
@@ -880,6 +922,11 @@ typedef struct acr_gen1_battle {
      * ACR_GEN1_EAC_WEAPONS, record r's slot k at [r x 3 + k]. NULL: enemy
      * ACs hold their fire (an import without the parts). */
     const acr_gen1_weapon *eac_w;
+    /* Unit tactics counters (acr_gen1_battle.c "Unit tactics"), for the
+     * mission watch log and tests: times units fell back hurt, called for
+     * help, ducked out of sight to reload, peeked back out, and team-mates
+     * that answered a call. */
+    struct { uint16_t flee, help, duck, peek, answered; } tactics;
 } acr_gen1_battle;
 
 typedef struct acr_gen1_actions {
@@ -1068,6 +1115,14 @@ int acr_gen1_battle_fighter_kills(const acr_gen1_battle *b, int team);
 void acr_gen1_battle_enemy_tally(const acr_gen1_battle *b, int team, int *total, int *downed);
 /* Fighter i's target, -1 none (or a unit: see _target_any). */
 int acr_gen1_battle_target(const acr_gen1_battle *b, int i);
+/* AIM ASSIST (SYSTEM > ACCESSIBILITY, 2026-12-17; docs/ACCESSIBILITY.md):
+ * fighter i's live target's angles off its sight (4096 a turn, + right / +
+ * up) and the current weapon's lock box (angles either side; 0 for a blade
+ * or a weapon with none). 0 with no target, or one past the sight's range.
+ * Reads only: the platform turns it into stick pushes before the input is
+ * recorded or sent. */
+int acr_gen1_battle_aim_info(const acr_gen1_battle *b, int i, int32_t *dyaw, int32_t *dpitch, int32_t *box_w,
+                             int32_t *box_h);
 /* The same, units included: a fighter, ACR_GEN1_UNIT(u), or -1. */
 int acr_gen1_battle_target_any(const acr_gen1_battle *b, int i);
 /* Where target t (fighter or unit) is: its middle in world units (y down),

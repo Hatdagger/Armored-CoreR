@@ -12,9 +12,33 @@ SLOTS = ["head", "core", "arms", "legs", "generator", "fcs", "booster", "back", 
 def load(root):
     parts = {}
     for f in glob.glob(root + "/**/*.toml", recursive=True):
-        d = tomllib.load(open(f, "rb"))
+        raw = open(f, encoding="utf-8").read()
+        try: d = tomllib.loads(raw)
+        except tomllib.TOMLDecodeError:   # some imports repeat a key (hit_flash); the game keeps the first
+            seen, keep = set(), []
+            for ln in raw.split("\n"):
+                k = ln.split("=", 1)[0].strip() if "=" in ln and not ln.lstrip().startswith(("#", "[")) else None
+                if k in seen: continue
+                if k: seen.add(k)
+                if ln.lstrip().startswith("["): seen = set()
+                keep.append(ln)
+            d = tomllib.loads("\n".join(keep))
         parts[(d["category"], d["name"])] = d
     return parts
+
+COLS, LINES = 36, 9   # the profile's text box (arena.c draw_acr_text): 36 columns, 9 lines
+
+def wrap(t, cols=COLS):   # as arena.c wrap_lines
+    n, p = 0, t
+    while p.strip():
+        p = p.lstrip(" ")
+        cut = len(p)
+        if cut > cols:
+            cut = cols
+            while cut > 0 and p[cut] != " ": cut -= 1
+            if cut == 0: cut = cols
+        p = p[cut:]; n += 1
+    return n
 
 def main():
     text, root = sys.argv[1], sys.argv[2]
@@ -47,6 +71,8 @@ def main():
         if len(pilot) > 19 or len(name) > 19: errs.append("name too long")
         if len(a.get("about", "")) > 199: errs.append("about %d chars" % len(a["about"]))
         if len(a.get("ties", "")) > 119: errs.append("ties %d chars" % len(a["ties"]))
+        nl = wrap(a.get("about", "")) + (wrap("TIES: " + a["ties"]) if a.get("ties") else 0)
+        if nl > LINES: errs.append("profile text %d lines (box holds %d)" % (nl, LINES))
         em = a.get("emblem", "").split()
         if len(em) != 6 or em[0] not in FRAMES or em[1] not in PATTERNS or em[2] not in pictures:
             errs.append("emblem: " + a.get("emblem", ""))

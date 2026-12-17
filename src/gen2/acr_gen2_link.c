@@ -13,6 +13,7 @@ const acr_gen2_build acr_gen2_test_build = {
     2460, 20000, 3600,  9800, 4350,  9947, 34000, 4500,  0x0000, 0,
     0, 6, 6, 0, 0,  /* no blade; ZAN-414/SLA's swing timing (arms w15, w18) */
     0, 255, 0, 255  /* no shield; for AC2's AI: no left-arm part, hands, no extension */
+    , 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0   /* [Gen2] no extension record */
 };
 
 /* B 453 by the walk table (gen2-movement.md): loops of 30 units in 64 frames,
@@ -59,9 +60,10 @@ void acr_gen2_link_sync(acr_gen2_link *l, const acr_gen1_ac *g1)
 {
     int32_t energy = l->ac.energy;
     uint8_t charging = l->ac.charging;
+    uint16_t ext_ammo = l->ac.ext_ammo;
     const int keep = l->synced;
     acr_gen2_move_init(&l->ac, &l->stats);
-    if (keep) { l->ac.energy = energy; l->ac.charging = charging; }   /* a teleport, not a new AC */
+    if (keep) { l->ac.energy = energy; l->ac.charging = charging; l->ac.ext_ammo = ext_ammo; }   /* a teleport, not a new AC */
     l->ac.x = -(float)g1->x / ACR_GEN2_SIM_PER_UNIT;
     l->ac.y = (float)g1->y / ACR_GEN2_SIM_PER_UNIT;
     l->ac.z = -(float)g1->z / ACR_GEN2_SIM_PER_UNIT;
@@ -81,6 +83,10 @@ acr_gen2_input acr_gen2_link_input(const acr_gen1_input *in, int overboost)
     o.right = in->strafe > 0;
     o.left = in->strafe < 0;
     o.turn = (int8_t)(in->turn > 0 ? 1 : in->turn < 0 ? -1 : 0);   /* both: + = right */
+    if (o.turn && !in->modern && in->stick_rx) {   /* right stick / mouse aim: how far, as Gen 1's Dual Analog */
+        const int r = in->stick_rx < 0 ? -in->stick_rx : in->stick_rx;
+        o.turn_amount = (uint8_t)(r > 127 ? 127 : r);
+    }
     o.boost = (uint8_t)(in->boost || in->cruise);
     o.overboost = (uint8_t)(overboost != 0);
     return o;
@@ -208,7 +214,9 @@ void acr_gen2_link_step(acr_gen2_link *l, acr_gen1_ac *g1, const acr_gen2_input 
     /* 60 AC2 frames a second whatever the Gen 1 step rate. */
     if (in->overboost) l->ob_pending = 1;
     if (in->blade) l->blade_pending = 1;
+    if (in->extension) l->ext_pending = 1;   /* [Gen2] L3: a press too */
     l->frame_acc += 60;
+    l->step_frames = 0;
     while (l->frame_acc >= step_rate) {
         int32_t from[3];
         acr_gen2_input i = *in;
@@ -219,6 +227,8 @@ void acr_gen2_link_step(acr_gen2_link *l, acr_gen1_ac *g1, const acr_gen2_input 
         l->ob_pending = 0;
         i.blade = l->blade_pending;      /* the blade button too */
         l->blade_pending = 0;
+        i.extension = l->ext_pending;    /* [Gen2] and the extension's */
+        l->ext_pending = 0;
         gy = ground_under(l, stage);
         l->ground_y = gy;
         to_world(&l->ac, from);
@@ -226,6 +236,7 @@ void acr_gen2_link_step(acr_gen2_link *l, acr_gen1_ac *g1, const acr_gen2_input 
         collide(l, from, stage, arena_half);
         if (i.target && swinging(&l->ac)) stop_at_target(l, i.target);
         l->frames++;
+        l->step_frames++;
     }
 
     /* Into the Gen 1 AC: this step's position, nothing for its own rules to add. */
@@ -244,6 +255,56 @@ void acr_gen2_link_step(acr_gen2_link *l, acr_gen1_ac *g1, const acr_gen2_input 
     l->last_x = g1->x; l->last_y = g1->y; l->last_z = g1->z;
 }
 
+void acr_gen2_link_look(acr_gen2_link *l, acr_gen1_ac *g1, int look)
+{
+    const int up = look == 1 || look == 2, down = look == -1 || look == 2;
+    float shown;
+    if (!l->look_ok) {
+        l->pitch = (float)g1->pitch_fine / 256.0f * (TWO_PI / 4096.0f);
+        l->pitch_speed = 0.0f;
+        l->look_hold = 0;
+        l->look_ok = 1;
+    }
+    for (int k = 0; k < l->step_frames; ++k) {
+        const int prev_up = l->look_prev == 1 || l->look_prev == 2, prev_down = l->look_prev == -1 || l->look_prev == 2;
+        if ((up && !prev_up) || (down && !prev_down)) l->look_hold = 0;   /* a fresh press: free again */
+        if (l->look_hold > 0) {
+            l->look_hold--;
+        } else if (up && down) {
+            l->pitch_from = l->pitch;
+            l->pitch = 0.0f;
+            l->pitch_speed = 0.0f;
+            l->look_hold = ACR_GEN2_LOOK_HOLD;
+        } else {
+            if (up) {
+                l->pitch_speed += ACR_GEN2_LOOK_ACCEL;
+                if (l->pitch_speed > ACR_GEN2_LOOK_TOP) l->pitch_speed = ACR_GEN2_LOOK_TOP;
+            } else if (down) {
+                l->pitch_speed -= ACR_GEN2_LOOK_ACCEL;
+                if (l->pitch_speed < -ACR_GEN2_LOOK_TOP) l->pitch_speed = -ACR_GEN2_LOOK_TOP;
+            } else if (l->pitch_speed > 0.0f) {
+                l->pitch_speed -= ACR_GEN2_LOOK_BRAKE;
+                if (l->pitch_speed < 0.0f) l->pitch_speed = 0.0f;
+            } else {
+                l->pitch_speed += ACR_GEN2_LOOK_BRAKE;
+                if (l->pitch_speed > 0.0f) l->pitch_speed = 0.0f;
+            }
+            l->pitch += l->pitch_speed;
+            if (l->pitch > ACR_GEN2_LOOK_LIMIT) { l->pitch = ACR_GEN2_LOOK_LIMIT; l->pitch_speed = 0.0f; }
+            if (l->pitch < -ACR_GEN2_LOOK_LIMIT) { l->pitch = -ACR_GEN2_LOOK_LIMIT; l->pitch_speed = 0.0f; }
+        }
+        l->look_prev = (int8_t)look;
+    }
+    if (!l->step_frames) l->look_prev = (int8_t)look;
+    /* AC2 levels the tilt at once and its camera eases over the hold; here
+     * the tilt itself eases (the camera and aim follow it). */
+    shown = l->pitch;
+    if (l->look_hold > 0 && l->pitch == 0.0f)
+        shown = l->pitch_from * (float)l->look_hold / (float)ACR_GEN2_LOOK_HOLD;
+    g1->pitch_fine = (int32_t)lroundf(shown * (4096.0f / TWO_PI) * 256.0f);
+    g1->pitch = (int16_t)(g1->pitch_fine / 256);
+}
+
 float acr_gen2_link_kmh(const acr_gen2_link *l)
 {
     return l->ac.speed_shown * ACR_GEN2_KMH_PER_SPEED;
@@ -253,7 +314,7 @@ int acr_gen2_link_ai_overboost(const acr_gen2_link *l, float dist_m, int forward
 {
     const acr_gen2_ac *ac = &l->ac;
     const int32_t full = l->stats.boost_max;
-    if (full <= 0 || l->ob_pending || ac->ob_charge) return 0;
+    if (full <= 0 || l->ob_pending || ac->ob_charge || ac->ob_close) return 0;
     if (ac->state == ACR_GEN2_ST_OVERBOOST)
         return dist_m < ACR_GEN2_AI_OB_NEAR || ac->energy < full / 4;
     return !ac->charging && forward && dist_m > ACR_GEN2_AI_OB_FAR && ac->energy >= full - full / 5;
