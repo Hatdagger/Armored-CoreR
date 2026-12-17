@@ -2,22 +2,6 @@
 
 Changes big enough to need a way back. Newest first.
 
-## 2026-12-17: AI wingmen in split screen co-op, and the host's favourites in big matches
-
-**Why.** Owner's 2026-12-17 autonomous-work night; coordinator: let local split screen co-op missions and arena
-fill empty seats with labelled AI wingmen, and let the host hire their own picks in big-match missions.
-
-**Now.** See docs/WINGMEN.md "Split screen co-op" and "The host's picks online".
-- Split screen: the SORTIE TOGETHER / GO SOLO box has a third row, AI WINGMEN < 0 / 1 / 2 > (starts at 2). Arena
-  fights and missions flown together get that many ACR ARENA / DEEP LEAGUE Ravens on your side, named "PILOT (AI)".
-  An Arena fight adds a copy of the opponent per wingman. No fee, no record, never recorded for AI pilot training.
-- Teammate names in a fight stay inside the view and off each other; the other player reads PLAYER 1 / PLAYER 2.
-- Big matches: the host's favourite Ravens (X on HIRE A WINGMAN) take the empty co-op seats first. `net_party`
-  version 6 -> 7 (older copies are refused, as mixed builds already are).
-
-**Way back.** Revert the merge commit (`git revert -m 1 <merge>`). Without a revert: set the row to 0 (old two-player
-co-op), unmark favourites (seed picks as before). In code: `SPLIT_COOP_WINGS_LOAD` with `n_` 0, and don't fill
-`ps.wing` in main.c.
 ## 2026-12-17: Hangar life (the hub's room has more going on)
 
 **Why.** Owner, 2026-12-17: "give users more eye candy all around. things to look at". This is the hub slice.
@@ -121,6 +105,22 @@ before pays a 25 % season purse. Story ladders (MoA, PP, Ex, AC2) are untouched.
 (`acr_gen1_season.{h,c}`, the `season` member of `acr_gen1_arena`, the hooks in arena.c, emblem.c, garage.c and main.c).
 Saves stay readable both ways: older builds ignore the `season_*` lines in arena.toml; a worn `z:` emblem shows none.
 
+## 2026-12-17: AI wingmen in split screen co-op, and the host's favourites in big matches
+
+**Why.** Owner's 2026-12-17 autonomous-work night; coordinator: let local split screen co-op missions and arena
+fill empty seats with labelled AI wingmen, and let the host hire their own picks in big-match missions.
+
+**Now.** See docs/WINGMEN.md "Split screen co-op" and "The host's picks online".
+- Split screen: the SORTIE TOGETHER / GO SOLO box has a third row, AI WINGMEN < 0 / 1 / 2 > (starts at 2). Arena
+  fights and missions flown together get that many ACR ARENA / DEEP LEAGUE Ravens on your side, named "PILOT (AI)".
+  An Arena fight adds a copy of the opponent per wingman. No fee, no record, never recorded for AI pilot training.
+- Teammate names in a fight stay inside the view and off each other; the other player reads PLAYER 1 / PLAYER 2.
+- Big matches: the host's favourite Ravens (X on HIRE A WINGMAN) take the empty co-op seats first. `net_party`
+  version 6 -> 7 (older copies are refused, as mixed builds already are).
+
+**Way back.** Revert the merge commit (`git revert -m 1 <merge>`). Without a revert: set the row to 0 (old two-player
+co-op), unmark favourites (seed picks as before). In code: `SPLIT_COOP_WINGS_LOAD` with `n_` 0, and don't fill
+`ps.wing` in main.c.
 ## 2026-12-17: AI wingmen fill empty co-op seats online (co-op missions and co-op Arena)
 
 **Why.** Owner's 2026-12-17 autonomous-work night; the other half of the wingmen idea (PR 466): named AI Ravens fill
