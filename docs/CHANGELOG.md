@@ -2,6 +2,26 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-17: Hireable AI wingmen (YES / WINGMAN / NO) and ACR ARENA pilots read right
+
+**Why.** Owner, 2026-12-17 ("queue up a lot of improvements ... I want to be surprised"), idea 1 of the
+coordinator's list: named AI Ravens with their own emblems and records fill empty mission slots, and you can hire
+your favourites again.
+
+**Now.** See docs/WINGMEN.md.
+- Our own mission files, flown alone: ACCEPT THIS MISSION? reads YES / WINGMAN / NO. WINGMAN opens HIRE A WINGMAN:
+  any ACR ARENA or DEEP LEAGUE Raven (98) flies its own AC beside you on our AI, for a fee taken off the report as
+  the Special deduction row. Favourites (X), the last one hired first, a record with you (sorties, won, kills, shot
+  down) and a loyalty discount, kept in `wingmen.txt` in the save folder.
+- The wingman fights units too (`acr_gen1_fighter.sees_units`, read by `acr_gen1_ai_look`; only the wingman has it),
+  comes back to you when nothing is near, has radio lines and a WING line on the HUD.
+- Fix: the ACR ARENA roster's `ai =` line was read through `SDL_clamp(SDL_strtol(...))` (the argument is evaluated
+  more than once): every ACR ARENA / DEEP LEAGUE pilot had shifted sliders and skill 0, Human PLUS 0. Now as written,
+  so those ladders are harder.
+
+**Way back.** Revert the merge commit (`git revert -m 1 <merge>`). `wingmen.txt` can be deleted. YES still flies
+alone, so key scripts are unchanged; `ACR_NO_WINGMEN=1` hides the WINGMAN choice.
+
 ## 2026-12-17: New-player training (MISSION > TRAINING) and first-time tips
 
 **Why.** Coordinator's ask on the owner's 2026-12-16 "queue up a lot of improvements, features and work to make the

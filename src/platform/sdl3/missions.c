@@ -21,6 +21,7 @@
 #include "sfx.h"
 #include "net_relay.h"
 #include "results.h"
+#include "wingmen.h"
 
 #define WHITE UI_WHITE
 #define DIM UI_DIM
@@ -32,7 +33,8 @@ enum { MS_LIST, MS_BRIEF, MS_ASK, MS_REPORT, MS_FOLDERS, MS_ENDING,
        MS_CODE,    /* MY MISSIONS: typing a share code (docs/missions/SHARING.md) */
        MS_GET,     /* ... and fetching it from the relay */
        MS_STAND,   /* a mission's online standings (factions, docs/FACTIONS.md) */
-       MS_WAR };   /* the war board (factions stage 3) */
+       MS_WAR,     /* the war board (factions stage 3) */
+       MS_HIRE };  /* hiring a wingman (wingmen.h, docs/WINGMEN.md) */
 
 /* The list's folders, one per game the missions come from (2026-11-29). */
 enum { MF_AC1, MF_PP, MF_MOA, MF_ACR, MF_USER, MF_COUNT };
@@ -939,7 +941,8 @@ int missions_fight_over(int result, int32_t ap_left, int32_t ap_max, int32_t amm
          * bigger bills (docs/FACTIONS.md). */
         const int side = war_side();
         if (M.h) acr_gen1_mission_settle(M.h, &M.rep, success, pay_of(m), (bonus ? m->bonus : 0) + kill_pay,
-                                         acr_faction_cost(side, ammo_cost), acr_faction_cost(side, repair), 0);
+                                         acr_faction_cost(side, ammo_cost), acr_faction_cost(side, repair), wingmen_bill());
+        if (wingmen_bill()) SDL_Log("missions: %s: wingman's fee %d C (deduction)", m->id, (int)wingmen_bill());
     }
     g_kills = 0;
     /* The online standings (factions stage 2): missions shipped with the
@@ -1105,6 +1108,12 @@ static void code_input(garage_action a) {
     }
 }
 
+/* A wingman can be hired for this mission: our own mission files flown
+ * alone on this PC (not the training, not with a partner waiting). */
+static int hire_ok(const acr_gen1_mission_info *m) {
+    return m->custom && !m->own && acr_gen1_mission_map_ok(m->map) && !m->training && !g_gate && !SDL_getenv("ACR_NO_WINGMEN");
+}
+
 static missions_command input(garage_action a) {
     acr_gen1_mission_info *m = &M.list.m[M.cur];
     /* the pinned listing (step 4) takes the input while the cursor is on it */
@@ -1173,9 +1182,17 @@ static missions_command input(garage_action a) {
         }
         return MC_NONE;
     case MS_ASK:
-        if (a == GA_LEFT || a == GA_RIGHT || a == GA_UP || a == GA_DOWN) { M.ask = 1 - M.ask; return MC_NONE; }
+        if (a == GA_LEFT || a == GA_RIGHT || a == GA_UP || a == GA_DOWN) {
+            /* YES, WINGMAN (our own mission files), NO: left to right */
+            if (!hire_ok(&M.shown)) { M.ask = 1 - M.ask; return MC_NONE; }
+            static const int k_pos[3] = { 0, 2, 1 }, k_ask[3] = { 0, 2, 1 };   /* ask -> place, place -> ask */
+            const int fwd = a == GA_RIGHT || a == GA_DOWN;
+            M.ask = k_ask[(k_pos[M.ask] + (fwd ? 1 : 2)) % 3];
+            return MC_NONE;
+        }
         if (a == GA_CANCEL || (a == GA_OK && M.ask == 1)) { M.screen = MS_BRIEF; return MC_NONE; }
         if (a != GA_OK) return MC_NONE;
+        wingmen_cancel();
         {
             acr_gen1_fit_numbers n;
             const acr_gen1_sortie s = M.h && M.cat ? acr_gen1_sortie_from_fail(acr_gen1_garage_check(M.h, M.cat, &n))
@@ -1183,9 +1200,22 @@ static missions_command input(garage_action a) {
             if (s != ACR_GEN1_SORTIE_OK) { say(acr_gen1_sortie_message(s)); M.screen = MS_BRIEF; return MC_NONE; }
         }
         if (!prepare_sortie()) { say("NOT AVAILABLE YET."); M.screen = MS_BRIEF; return MC_NONE; }
+        if (M.ask == 2 && hire_ok(&M.fly)) {   /* the wingman list first */
+            wingmen_open(pay_of(&M.fly), M.h ? M.h->credits : 0);
+            M.screen = MS_HIRE;
+            return MC_NONE;
+        }
         if (g_gate) return MC_PARTNER;   /* (missions_go once player 2 is settled) */
         M.screen = MS_LIST;
         return MC_SORTIE;
+    case MS_HIRE: {
+        M.snd = -3;   /* (the list plays its own sounds) */
+        const int r = wingmen_input(a);
+        if (r < 0) { wingmen_cancel(); M.ask = 2; M.screen = MS_ASK; return MC_NONE; }   /* back to the box, on WINGMAN */
+        if (r == 0) return MC_NONE;
+        M.screen = MS_LIST;
+        return MC_SORTIE;
+    }
     case MS_STAND:
         if (a == GA_CANCEL || a == GA_OK || a == GA_EXTRA) M.screen = MS_LIST;
         return MC_NONE;
@@ -1724,8 +1754,10 @@ static void draw_brief(float hud_w) {
         const float aw = 300, ax = hud_w * 0.5f - aw * 0.5f, ay = 372;
         panel(ax, ay, aw, 48);
         acr_hud_text(ax + 16, ay + 10, "ACCEPT THIS MISSION?", WHITE);
-        acr_hud_text(ax + 60, ay + 28, "YES", M.ask == 0 ? 255 : 120, M.ask == 0 ? 220 : 135, M.ask == 0 ? 120 : 145);
-        acr_hud_text(ax + 200, ay + 28, "NO", M.ask == 1 ? 255 : 120, M.ask == 1 ? 220 : 135, M.ask == 1 ? 120 : 145);
+        const int hire_ = hire_ok(&M.shown);
+        acr_hud_text(ax + (hire_ ? 36 : 60), ay + 28, "YES", M.ask == 0 ? 255 : 120, M.ask == 0 ? 220 : 135, M.ask == 0 ? 120 : 145);
+        if (hire_) acr_hud_text(ax + 118, ay + 28, "WINGMAN", M.ask == 2 ? 255 : 120, M.ask == 2 ? 220 : 135, M.ask == 2 ? 120 : 145);
+        acr_hud_text(ax + (hire_ ? 236 : 200), ay + 28, "NO", M.ask == 1 ? 255 : 120, M.ask == 1 ? 220 : 135, M.ask == 1 ? 120 : 145);
     }
     hints(M.page + 1 < brief_pages() ? "LEFT/RIGHT: PAGE   A: NEXT PAGE   B: BACK"
                                      : M.view_only ? "LEFT: PAGE   B: BACK" : "LEFT: PAGE   A: ACCEPT   B: BACK");
@@ -1797,6 +1829,7 @@ void missions_draw(float hud_w, int elapsed_ms) {
     case MS_STAND: draw_standings(hud_w); break;
     case MS_WAR: draw_war(hud_w); break;
     case MS_BRIEF: case MS_ASK: draw_brief(hud_w); break;
+    case MS_HIRE: wingmen_draw(hud_w, elapsed_ms); return;
     case MS_REPORT: draw_report(hud_w, elapsed_ms); break;
     }
     if (M.screen == MS_REPORT && M.report_ms >= 46 * 1000 / 30)

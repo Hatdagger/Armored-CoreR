@@ -68,6 +68,7 @@
 #include "rogue.h"
 #include "arena.h"
 #include "missions.h"
+#include "wingmen.h"
 #include "controls.h"
 #include "settings.h"
 #include "update.h"
@@ -1956,6 +1957,68 @@ static void radio_say(const char *t) {
 static void spot_spawn(acr_gen1_ac *ac, const acr_gen1_ac_def *def, const acr_gen1_mission_spot *s) {
     acr_gen1_ac_spawn(ac, def, s->x * 64, s->z * 64, (uint16_t)(s->facing & 4095));
     ac->y = ac->py = ac->sy = s->y * 64;
+}
+/* A hired wingman (wingmen.h, docs/WINGMEN.md): its option parts, its radio
+ * (said once each), and where it starts: beside the player's start (x, y, z
+ * world units, ground level), 900 to the right and 300 back, else the left,
+ * else behind, where no wall stands between and the floor is near the same
+ * height; else 600 behind the start. */
+static uint16_t g_wing_options;
+static struct { int opened, hurt, down, kills; } g_wing_voice;
+static void wing_spawn(acr_gen1_ac *ac, const acr_gen1_ac_def *def, int32_t px, int32_t py, int32_t pz, uint16_t yaw) {
+    yaw &= 4095;
+    static const int32_t k_off[4][2] = { { 900, -300 }, { -900, -300 }, { 0, -900 }, { 0, -600 } };   /* right, forward */
+    for (int i = 0; i < 4; ++i) {
+        const int64_t r = k_off[i][0], f = k_off[i][1];
+        const int32_t x = px + (int32_t)((r * acr_gen1_cos(yaw) + f * acr_gen1_sin(yaw)) / 4096);
+        const int32_t z = pz + (int32_t)((-r * acr_gen1_sin(yaw) + f * acr_gen1_cos(yaw)) / 4096);
+        int32_t y = py;
+        if (g_stage_on && i < 3) {
+            const int32_t a[3] = { px, py - 300, pz }, b[3] = { x, py - 300, z };
+            int32_t t = 0, fy = 0;
+            if (acr_gen1_stage_segment(&g_stage.collision, a, b, &t)) continue;   /* a wall in between */
+            if (!acr_gen1_stage_floor(&g_stage.collision, x, z, py - 800, &fy) || fy - py > 600 || py - fy > 600) continue;
+            y = fy;
+        }
+        spot_spawn(ac, def, &(acr_gen1_mission_spot){ x, y, z, yaw });
+        return;
+    }
+}
+/* The wingman keeps up: with no enemy in the fight within 7,000 of it and
+ * you more than 1,800 away, it turns to you and walks, boosting when more
+ * than 4,000 away and the energy allows, instead of standing where it
+ * started (owner's missions: most enemies come later, by the script). */
+static void wing_regroup(const acr_gen1_battle *b, int w, acr_gen1_input *in) {
+    const acr_gen1_fighter *f = &b->f[w], *p = &b->f[0];
+    if (f->ap <= 0 || p->ap <= 0 || f->swing) return;
+    const int t = acr_gen1_battle_target_any(b, w);
+    if (t >= 0 && t < ACR_GEN1_MAX_FIGHTERS && b->f[t].ap > 0) {
+        const int64_t tx = (b->f[t].ac.x - f->ac.x) / 64, tz = (b->f[t].ac.z - f->ac.z) / 64;
+        if (tx * tx + tz * tz < 7000LL * 7000LL) return;
+    } else if (t >= ACR_GEN1_MAX_FIGHTERS && t - ACR_GEN1_MAX_FIGHTERS < b->units) {
+        const acr_gen1_unit *u = &b->unit[t - ACR_GEN1_MAX_FIGHTERS];
+        const int64_t tx = (u->x - f->ac.x) / 64, tz = (u->z - f->ac.z) / 64;
+        if (u->active && !u->down && tx * tx + tz * tz < 7000LL * 7000LL) return;
+    }
+    const float dx = (float)((p->ac.x - f->ac.x) / 64), dz = (float)((p->ac.z - f->ac.z) / 64);
+    const float d = SDL_sqrtf(dx * dx + dz * dz);
+    if (d <= 1800.0f) return;
+    const int want = (int)(SDL_atan2f(dx, dz) * (4096.0f / 6.2831853f)) & 4095;
+    const int diff = ((want - (int)f->ac.yaw + 2048) & 4095) - 2048;
+    in->turn = (int8_t)(diff > 60 ? 1 : diff < -60 ? -1 : 0);
+    in->move = (int8_t)(diff > -700 && diff < 700 ? 1 : 0);
+    in->strafe = 0;
+    in->boost = (uint8_t)(d > 4000.0f && diff > -400 && diff < 400 && !f->ac.drained &&
+                          f->ac.energy * 5 > (int32_t)f->def->stats.energy_capacity * 2);
+}
+/* Units of the other side the wingman (fighter w) brought down. */
+static int wing_kills(const acr_gen1_battle *b, int w) {
+    int n = 0;
+    for (int u = 0; w >= 0 && u < b->units; ++u) {
+        const acr_gen1_unit *q = &b->unit[u];
+        n += q->down && !q->quiet && q->hit_by == w && (q->team & 1) != 0;
+    }
+    return n;
 }
 
 /* Places fighter k's AC on the stage's start k (x, y down, z, facing). */
@@ -4318,7 +4381,7 @@ int main(int argc, char **argv) {
         if (mode != 1 && g_window2 && !g_hubs2) p2_window(0, window, gl);
         if (!g_net) {      /* offline: player 2 is built like player 1 */
             g_options[0] = g_rank ? g_rank_opts0 : g_part_args ? 0 : g_hangar.options;   /* rankings: build A's (or B's) own */
-            g_options[1] = g_rogue_fight == 3 ? missions_foe_options()   /* a mission's own opponent */
+            g_options[1] = g_rogue_fight == 3 ? (wingmen_slot() == 1 ? g_wing_options : missions_foe_options())   /* a mission's own opponent (or a hired wingman) */
                          : g_rogue_fight == 2 && arena_fight_options() >= 0 ? (uint16_t)arena_fight_options()   /* the arena opponent's own */
                          : g_rogue_fight == 5 ? ai_pilot_spar_options()   /* SPAR: the AI build's */
                          : g_options[0];
@@ -5482,9 +5545,16 @@ int main(int argc, char **argv) {
                     missions_set_together(coop_);
                     missions_set_kills(acr_gen1_battle_fighter_kills(&battle, 0));
                     missions_set_time(g_round_clock ? (int)(g_round_start_ms - round_ms) : 0);
+                    const int wslot_ = wingmen_slot();
+                    const int wkills_ = wing_kills(&battle, wslot_), wdown_ = wslot_ >= 0 && battle.f[wslot_].ap <= 0;
                     if (missions_fight_over(res1_, coop_ && g_split_left[0] ? g_split_quit_ap[0] : battle.f[0].ap, battle.f[0].ap_max,
                                             acr_gen1_mission_ammo_cost(&battle.f[0]), bonus_))
                         hangar_autosave();
+                    wingmen_after(res1_ == 1, wkills_, wdown_);   /* the Raven's record with you (none flew: nothing) */
+                    if (wslot_ >= 0) {
+                        g_fight_emblem[wslot_] = 0; g_paint_on[wslot_] = 0;
+                        if (wslot_ == 1) g_plus2 = 0; else g_plus_ai[wslot_ - 2] = 0;
+                    }
                     hangar_touched();   /* auto save off: any result is a change */
                     if (!g_split_coop) battle.count = 0;   /* a solo MoA mission flew with count 1 */
                 } else if (was_arena_) {
@@ -5933,10 +6003,30 @@ int main(int argc, char **argv) {
                     ac_data[k].def.stage = g_stage_on ? &g_stage.collision : NULL;
                 }
                 for (int k = 1; k <= squad_; ++k) { g_paint_on[k] = 1; memcpy(g_paint[k], mf->colours[k], sizeof g_paint[k]); }
+                /* A hired wingman (wingmen.h, docs/WINGMEN.md): an ACR ARENA / DEEP
+                 * LEAGUE Raven on your side, the fighter after the squad, flown by
+                 * its own sliders on our AI. Our own mission files, alone on this PC. */
+                int wing_ = -1, wing_arena_ = 0, wing_d_ = 0;
+                const acr_gen1_rogue_foe *wf_ = !g_split_coop && !g_net && !g_party && missions_custom() && missions_solo()
+                                                ? wingmen_hired(&wing_arena_, &wing_d_) : NULL;
+                SDL_zero(g_wing_voice);
+                if (wf_ && 2 + squad_ <= ACR_GEN1_MAX_FIGHTERS) {
+                    wing_ = 1 + squad_;
+                    int *wp_ = wing_ == 1 ? parts2 : parts_ai[wing_ - 2];
+                    for (int s_ = 0; s_ < SLOT_COUNT; ++s_) wp_[s_] = wf_->parts[s_];
+                    demo_load(dir, wp_, &ac_data[wing_], err, sizeof err);
+                    if (wing_ == 1) g_plus2 = wf_->ai.rebel; else g_plus_ai[wing_ - 2] = wf_->ai.rebel;
+                    set_rate(&clock, &ac_data[wing_].def, g_tick_rate);
+                    ac_data[wing_].def.stage = g_stage_on ? &g_stage.collision : NULL;
+                    g_paint_on[wing_] = 1; memcpy(g_paint[wing_], wf_->colours, sizeof g_paint[wing_]);
+                    g_options[wing_] = g_wing_options = wf_->options;
+                    g_fight_emblem[wing_] = emblem_arena(wing_arena_, wing_d_);
+                }
+                wingmen_flying(wing_);
                 /* A Master of Arena mission (2026-11-27): the player alone on
                  * the map (count 1), against its units, by its script. */
                 const int solo_ = missions_solo();
-                if (solo_ && !g_split_coop) { battle.count = (uint8_t)(1 + squad_); battle.f[0].team = 0; }
+                if (solo_ && !g_split_coop) { battle.count = (uint8_t)(1 + squad_ + (wing_ >= 0)); battle.f[0].team = 0; }
                 SETUP_FIGHTERS();
                 if (squad_) {
                     int sq_ap_ = 100, sq_dmg_ = 100;
@@ -6101,13 +6191,29 @@ int main(int argc, char **argv) {
                     acr_gen1_battle_retarget(&battle);
                     SPLIT_COOP_AI();
                 }
-                if (solo_ && !squad_) {
+                if (solo_ && !squad_ && wing_ != 1) {
                     /* No opponent AC: fighter 1 (split co-op: the opponent's
                      * fighter 2) is put out of the fight, far under the map. */
                     const int gone_ = g_split_coop ? 2 : 1;
                     battle.f[gone_].ap = 0;
                     battle.f[gone_].ac.y = battle.f[gone_].ac.py = battle.f[gone_].ac.sy = 200000 * 64;
                     acr_gen1_battle_retarget(&battle);
+                }
+                if (wing_ >= 0) {   /* the wingman: on your side, beside your start, flying */
+                    acr_gen1_fighter *wfi_ = &battle.f[wing_];
+                    wfi_->team = 0;
+                    wfi_->sees_units = 1;   /* it fights the mission's units too (acr_gen1_ai_look) */
+                    int32_t wy_ = P->y / 64;
+                    if (missions_drop_intro() && !SDL_getenv("ACR_PLAYER_AT")) wy_ += MISSION_INTRO_DROP_HEIGHT;   /* (you fall from up there) */
+                    if (g_bintro.on) wing_spawn(&wfi_->ac, &ac_data[wing_].def, g_bintro.own.x, g_bintro.own.y, g_bintro.own.z, g_bintro.own.facing);
+                    else if (g_mintro.on) wing_spawn(&wfi_->ac, &ac_data[wing_].def, g_mintro.own.x, g_mintro.own.y, g_mintro.own.z, g_mintro.own.facing);
+                    else wing_spawn(&wfi_->ac, &ac_data[wing_].def, P->x / 64, wy_, P->z / 64, P->yaw);
+                    acr_gen1_ai_init(&g_ai[wing_], &wf_->ai, 0x3c3cu + (uint32_t)wing_ * 131u + (uint32_t)(++g_ai_round) * 7919u);
+                    prevs[wing_] = wfi_->ac;
+                    intro_name(wing_, wf_->ac, wf_->pilot);
+                    g_voice.ap_max[wing_] = (int32_t)wfi_->ap;
+                    acr_gen1_battle_retarget(&battle);
+                    SDL_Log("missions: wingman %s / %s flies as fighter %d (%d AP)", wf_->pilot, wf_->ac, wing_, (int)wfi_->ap);
                 }
                 prevs[0] = *P; prevs[1] = *T;
                 g_radio_until = 0;
@@ -8333,6 +8439,20 @@ int main(int argc, char **argv) {
                 acr_gen1_ai_step(&g_ai[k], &battle, k, g_stage_on ? g_stage.half : ARENA, &in2[k], &act[k]);
                 g_in[k] = in2[k];
             }
+            /* A hired wingman with nobody near to fight comes after you (wingmen.h). */
+            if (g_rogue_fight == 3 && live_ms >= 0 && wingmen_slot() >= 0 && wingmen_slot() < acr_gen1_battle_fighters(&battle)) {
+                wing_regroup(&battle, wingmen_slot(), &in2[wingmen_slot()]);
+                g_in[wingmen_slot()] = in2[wingmen_slot()];
+                static uint32_t wing_log_at_;
+                if (SDL_getenv("ACR_WING_LOG") && SDL_GetTicks() >= wing_log_at_) {   /* testing aid: where it is */
+                    wing_log_at_ = SDL_GetTicks() + 2000;
+                    const acr_gen1_fighter *w_ = &battle.f[wingmen_slot()];
+                    SDL_Log("wingman: at %d,%d,%d (you %d,%d,%d) AP %d target %d move %d turn %d boost %d fire %d",
+                            (int)(w_->ac.x / 64), (int)(w_->ac.y / 64), (int)(w_->ac.z / 64), (int)(P->x / 64), (int)(P->y / 64),
+                            (int)(P->z / 64), (int)w_->ap, acr_gen1_battle_target_any(&battle, wingmen_slot()),
+                            in2[wingmen_slot()].move, in2[wingmen_slot()].turn, in2[wingmen_slot()].boost, act[wingmen_slot()].fire);
+                }
+            }
             /* A mission's ending (owner, 2026-12-08): from the request (the
              * radio's "Battle over. Combat system disengaged.", COM 153, or
              * the failure line) every pilot's controls are let go while the
@@ -8536,6 +8656,23 @@ int main(int argc, char **argv) {
                         g_bintro.on = 0;
                         if (!round_over) live_ms = ACR_GEN1_READY_MS + ACR_GEN1_GO_MS;
                         if (battle.mission.run.control_at < 0) battle.mission.run.control_at = (int32_t)battle.mission.run.tick;
+                    }
+                }
+                /* A hired wingman's lines (wingmen.h), once you have the controls. */
+                if (g_rogue_fight == 3 && wingmen_slot() >= 0 && wingmen_slot() < acr_gen1_battle_fighters(&battle) && !round_over &&
+                    live_ms >= 0 && !g_bintro.on && !g_mintro.on) {
+                    const int w_ = wingmen_slot();
+                    const unsigned ws_ = (unsigned)battle.mission.run.tick / 89u + (unsigned)w_;
+                    if (!g_wing_voice.opened && live_ms > 800) { g_wing_voice.opened = 1; voice_say(wingmen_pilot(), wingmen_line(0, ws_), 1); }
+                    if (battle.f[w_].ap <= 0) {
+                        if (!g_wing_voice.down) { g_wing_voice.down = 1; voice_say(wingmen_pilot(), wingmen_line(2, ws_), 1); }
+                    } else {
+                        if (!g_wing_voice.hurt && (int64_t)battle.f[w_].ap * 3 < (int64_t)battle.f[w_].ap_max) {
+                            g_wing_voice.hurt = 1;
+                            voice_say(wingmen_pilot(), wingmen_line(1, ws_), 0);
+                        }
+                        const int wk_ = wing_kills(&battle, w_);
+                        if (wk_ > g_wing_voice.kills) { g_wing_voice.kills = wk_; voice_say(wingmen_pilot(), wingmen_line(3, ws_), 0); }
                     }
                 }
                 /* Enemy AC pilots' lines (g_voice above), once you have the controls. */
@@ -9930,6 +10067,17 @@ int main(int argc, char **argv) {
                 battle_hud_draw(&hs, g_vw, g_hud_frame);
             }
             acr_hud_fade(1.0f);   /* (the intro's fade: not the words over it) */
+            if (g_rogue_fight == 3 && !intro_now_ && wingmen_slot() >= 0 && wingmen_slot() < acr_gen1_battle_fighters(&battle)) {
+                /* the hired wingman's AP, top left under yours (wingmen.h) */
+                const acr_gen1_fighter *wf_ = &battle.f[wingmen_slot()];
+                char wl_[48], wn_[24];
+                SDL_strlcpy(wn_, wingmen_pilot(), sizeof wn_);
+                for (char *c_ = wn_; *c_; ++c_) if (*c_ >= 'a' && *c_ <= 'z') *c_ = (char)(*c_ - 32);
+                if (wf_->ap > 0) SDL_snprintf(wl_, sizeof wl_, "WING %s %d", wn_, (int)wf_->ap);
+                else SDL_snprintf(wl_, sizeof wl_, "WING %s DOWN", wn_);
+                const int low_ = wf_->ap <= 0 || (int64_t)wf_->ap * 3 < (int64_t)wf_->ap_max;
+                battle_hud_text(g_vw, g_hud_frame, -1, 12, 50, wl_, 0, low_ ? 255 : 120, low_ ? 110 : 220, low_ ? 90 : 255);
+            }
             /* The round's start: READY while the controls are held, then GO;
              * before them, the intro's card, names and skip line. */
             if (intro_now_ && g_mintro.on) {

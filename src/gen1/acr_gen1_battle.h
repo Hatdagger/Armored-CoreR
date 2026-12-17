@@ -369,6 +369,7 @@ typedef struct acr_gen1_fighter {
     int8_t   target;                           /* fighter aimed at, -1 none (battle.count set) */
     /* Modern controls (SP-MODERN fitted; see ACR_GEN1_MODERN_* below) */
     uint8_t  modern;
+    uint8_t  sees_units;   /* our AI takes a unit as its target too (hired wingmen, 2026-12-17; acr_gen1_ai_look) */
     uint8_t  hard_lock;                        /* on: the camera stays on the target (any distance) */
     uint16_t look_yaw;                         /* modern: the free camera's heading (world); the AC
                                                   turns toward it at its own turn rate */
