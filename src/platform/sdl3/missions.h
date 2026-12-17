@@ -111,6 +111,11 @@ int missions_intro_style(void);
 /* The flown mission file's `ac_unit` line at that placement (50 on): its AC
  * and pilot names and tactic (ACR_GEN1_ACU_*). 0 when it isn't one. */
 int missions_acu_names(int placement, const char **ac, const char **pilot, int *tactic);
+/* The flown mission's boss AC (`boss`, 2026-12-17): its pilot's line k (0
+ * opening, 1 phase 2, 2 phase 3, 3 down; NULL none) and the XA song it
+ * switches to in phase 3 (-1 none). */
+const char *missions_boss_line(int k);
+int missions_boss_music(void);
 /* The flown mission file's client (`requester`), "" none. */
 const char *missions_fly_requester(void);
 /* An enemy AC pilot's line for its tactic (ACR_GEN1_ACU_*) at a moment
