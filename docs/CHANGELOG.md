@@ -2,19 +2,16 @@
 
 Changes big enough to need a way back. Newest first.
 
-## 2026-12-17: Victory camera (a won fight swings round to the front of your AC)
+## 2026-12-17: Victory camera (PR 503) removed: the end camera (PR 501) is the only one
 
-**Why.** Owner, 2026-12-17: "give users more eye candy all around". The victory moment's share.
+**Why.** Two threads built a round-end camera at the same time. PR 501's end camera (`end_cam.h`: the last kill in
+slow motion, then the winner from the front, the loser's view lifting away) merged first; PR 503's swing ran on top
+of it and turned its shots further. The coordinator asked to keep 501's.
 
-**Now.** In `src/platform/sdl3/main.c`, after the fight's cameras are worked out: when a round is over and this
-view's side won (Arena, versus, Rogue Arena; the winner's own view, AC still standing), the camera swings about
-150 degrees round the AC over 2.6 s to look at it from the front, backs off a little and comes down a little,
-kept out of walls and floors like the replay cameras. The picture only: the fight, replays and online play don't
-see it. Not in missions (they fade out), replays or photo mode.
-Checked headless only with the swing forced on during a test fight (the real trigger, a won round, was not
-reached headless): watch one real Arena win and one split-screen versus win.
+**Now.** PR 503's camera block is gone from `src/platform/sdl3/main.c`. Kept from PR 503: the Arena result window's
+flair waits for the RETURNING card (`arena.c`).
 
-**Way back.** `ACR_NO_FLAIR=1` keeps the camera behind the AC, as before. Or revert the merge commit
+**Way back.** Nothing to bring back; revert this merge only to compare (`git revert -m 1 <merge>`).
 ## 2026-12-17: Screen motion (messages being received, news ticker, career, challenges, arena lists)
 
 **Why.** Owner, 2026-12-17: "give users more eye candy all around ... make looking at things feel interesting".
