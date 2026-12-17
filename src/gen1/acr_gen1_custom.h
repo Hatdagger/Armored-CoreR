@@ -47,8 +47,13 @@
 #define ACR_GEN1_CUSTOM_SAY       96
 /* WHEN "lesson", n (2026-12-17, training): the lesson overlay reached
  * lesson flag n (1..ACR_GEN1_CUSTOM_LESSONS): spec flag "lesson<n>". */
+/* WHEN "boss", n (2026-12-17, boss ACs): the mission's boss reached phase
+ * n (2 or 3): spec flag "boss<n>", raised by the battle (acr_gen1_battle.c
+ * "Boss ACs"). */
 enum { ACR_GEN1_TRIG_AREA, ACR_GEN1_TRIG_TIME, ACR_GEN1_TRIG_CLEAR, ACR_GEN1_TRIG_AFTER, ACR_GEN1_TRIG_DESTROYED,
-       ACR_GEN1_TRIG_KEY, ACR_GEN1_TRIG_LESSON };
+       ACR_GEN1_TRIG_KEY, ACR_GEN1_TRIG_LESSON, ACR_GEN1_TRIG_BOSS, ACR_GEN1_TRIG_CALL };
+/* WHEN "call", n (2026-12-17, second boss set): the boss's n-th CALL move
+ * (1..3, patterns WARDEN ...): spec flag "call<n>". */
 #define ACR_GEN1_CUSTOM_LESSONS 8
 enum { ACR_GEN1_TRIG_SPAWN, ACR_GEN1_TRIG_SAY, ACR_GEN1_TRIG_WIN, ACR_GEN1_TRIG_FAIL, ACR_GEN1_TRIG_OPEN };
 #define ACR_GEN1_CUSTOM_KEYS      4
@@ -217,6 +222,25 @@ typedef struct acr_gen1_custom {
      * squad_ap / squad_damage tone them down as the squad. */
     uint8_t  acus;
     struct { char ac[20], pilot[20]; uint8_t hand, back_r, tactic, group; } acu[ACR_GEN1_CUSTOM_ACUS];
+    /* A boss AC (2026-12-17, docs/missions/CUSTOM.md "Boss ACs"): `boss =
+     * ["AC", "PILOT", hand, back_right, x, y, z, facing, "PATTERN"]` is an
+     * `ac_unit` (it takes its place among them, group 0) flown by a boss
+     * pattern (STORM, PHANTOM, BASTION; acr_gen1_battle.c "Boss ACs"):
+     * three phases, special moves with a tell, a bar of its own on the HUD.
+     * boss = 1 + its acu[] index (0: none). `boss_card` / `boss_paint`
+     * (as squad_card / squad_paint) give it a build and colours apart from
+     * the mission's other AC units (default: theirs); `boss_ap` /
+     * `boss_damage` percent of its build's AP / attack (default 300 / 60);
+     * `boss_lines = ["opening", "phase 2", "phase 3", "down"]` its pilot's
+     * radio lines; `boss_music = N` the XA song it switches to in phase 3
+     * (-1 / left out: the mission's song plays on). */
+    uint8_t  boss, boss_pattern;
+    uint8_t  boss_card[13], boss_paint[12];
+    uint8_t  have_boss_card, have_boss_paint;
+    uint16_t boss_ap, boss_damage;
+    int16_t  boss_music;
+    uint8_t  boss_lines;
+    char     boss_line[4][ACR_GEN1_CUSTOM_SAY];
     /* `ai = "disc"`: the units play their disc's own kinds (as before
      * 2026-12-09), not our enemy AI; `unit` lines then stand still. */
     uint8_t  disc_ai;

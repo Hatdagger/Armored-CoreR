@@ -796,6 +796,19 @@ int missions_acu_names(int placement, const char **ac, const char **pilot, int *
     return 1;
 }
 
+/* The flown mission's boss AC (`boss` line, 2026-12-17): its pilot's own
+ * line k (0 opening, 1 phase 2, 2 phase 3, 3 down; NULL: the file has
+ * none) and the song for its phase 3 (-1 none). */
+const char *missions_boss_line(int k) {
+    const acr_gen1_custom *c = own_file();
+    if (!c || !c->boss || k < 0 || k >= c->boss_lines || !c->boss_line[k][0]) return NULL;
+    return c->boss_line[k];
+}
+int missions_boss_music(void) {
+    const acr_gen1_custom *c = own_file();
+    return c && c->boss ? c->boss_music : -1;
+}
+
 /* Enemy AC pilots' lines (owner, 2026-12-14: "enemy AC's in missions should
  * get their own intros and voice lines"), by their tactic and the moment.
  * Made up; shown in the radio box as "PILOT: line". */
