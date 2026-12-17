@@ -190,6 +190,33 @@ static void test_jump(const acr_gen2_stats *s)
     EXPECT(ac.state == ACR_GEN2_ST_STAND);
 }
 
+/* [Gen2] What the drawn model reads (gen2_ac.c, 0x13c0d0): the squat's
+ * take-off plays the jump's rise until the AC falls, and a held direction
+ * hands the air motion over at once. */
+static void test_jump_rise(const acr_gen2_stats *s)
+{
+    acr_gen2_ac ac;
+    acr_gen2_input left = in_none();
+    int frames = 0;
+    left.left = 1;
+    acr_gen2_move_init(&ac, s);
+    run(&ac, s, in_boost(), 1);
+    run(&ac, s, in_none(), k_gait.crouch_frames + 1);
+    EXPECT(ac.state == ACR_GEN2_ST_AIR && ac.jump_rise == 1);
+    EXPECT(ac.held_dir == ACR_GEN2_DIR_NONE && ac.held_turn == 0 && ac.held_boost == 0);
+    while (ac.state == ACR_GEN2_ST_AIR && ac.vy <= 0.0f && frames++ < 400) {
+        EXPECT(ac.jump_rise == 1);
+        run(&ac, s, in_none(), 1);
+    }
+    run(&ac, s, in_none(), 1);
+    EXPECT(ac.jump_rise == 0);                  /* falling: motion 37 */
+    acr_gen2_move_init(&ac, s);
+    run(&ac, s, in_boost(), 1);
+    run(&ac, s, in_none(), k_gait.crouch_frames + 1);
+    run(&ac, s, left, 1);
+    EXPECT(ac.jump_rise == 0 && ac.held_dir == ACR_GEN2_DIR_L);
+}
+
 /* Flying: the booster lifts to the rise speed and drains every frame; run dry
  * and it cuts out until the bar is full again. */
 static void test_flight_and_charge(const acr_gen2_stats *s)
@@ -275,7 +302,7 @@ static void test_overboost(const acr_gen2_stats *s)
     in.overboost = 1;
     run(&ac, s, in, 1);
     in.overboost = 0;
-    run(&ac, s, in, ACR_GEN2_OB_CHARGE_FRAMES - 2);
+    run(&ac, s, in, ACR_GEN2_OB_IGNITE_FRAMES - 2);
     EXPECT(ac.state == ACR_GEN2_ST_STAND);
     e0 = ac.energy;
     run(&ac, s, in, 1);
@@ -290,6 +317,38 @@ static void test_overboost(const acr_gen2_stats *s)
     /* It burns until the bar is empty, then the AC slides and charges. */
     run(&ac, s, in, 2000);
     EXPECT(ac.state == ACR_GEN2_ST_STAND);
+    EXPECT(ac.ob_charge == 0 && ac.ob_close == 0);
+
+    /* A second press while charging does nothing (AC2: only phase 0 reads it). */
+    acr_gen2_move_init(&ac, s);
+    in.overboost = 1;
+    run(&ac, s, in, 1);
+    in.overboost = 0;
+    run(&ac, s, in, 30);
+    in.overboost = 1;
+    run(&ac, s, in, 1);
+    in.overboost = 0;
+    EXPECT(ac.ob_charge == 32);
+    run(&ac, s, in, ACR_GEN2_OB_IGNITE_FRAMES - 32);
+    EXPECT(ac.state == ACR_GEN2_ST_OVERBOOST);
+    /* A press puts it out; the core then closes and a press does nothing for 60 frames. */
+    in.overboost = 1;
+    run(&ac, s, in, 1);
+    EXPECT(ac.state != ACR_GEN2_ST_OVERBOOST && ac.ob_close == ACR_GEN2_OB_CLOSE_FRAMES);
+    run(&ac, s, in, ACR_GEN2_OB_CLOSE_FRAMES);       /* held: ignored while closing */
+    EXPECT(ac.ob_charge == 0 && ac.ob_close == 0);
+    run(&ac, s, in, 1);                              /* now it starts again */
+    EXPECT(ac.ob_charge == 1);
+
+    /* Short of the ignition cost: the core opens, then the charge is called off. */
+    acr_gen2_move_init(&ac, s);
+    ac.energy = 0;
+    run(&ac, s, in, 1);
+    in.overboost = 0;
+    run(&ac, s, in, ACR_GEN2_OB_OPEN_FRAMES);
+    EXPECT(ac.ob_charge == ACR_GEN2_OB_OPEN_FRAMES + 1);
+    run(&ac, s, in, 1);
+    EXPECT(ac.ob_charge == 0 && ac.ob_close == ACR_GEN2_OB_CLOSE_FRAMES);
     /* Out of an overboost the speed bleeds off at the air acceleration. */
     acr_gen2_move_init(&ac, s);
     ac.vz = -3.0f;
@@ -549,6 +608,7 @@ int main(void)
     test_ground_boost(&s);
     test_dash_jump(&s);
     test_jump(&s);
+    test_jump_rise(&s);
     test_flight_and_charge(&s);
     test_red_zone(&s);
     test_hard_landing(&s);

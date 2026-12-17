@@ -99,6 +99,7 @@ static void set_state(acr_gen2_ac *ac, int state)
     ac->pending = 0;
     ac->state_frame = 0;
     ac->changed = 1;
+    ac->jump_rise = 0;
 }
 
 /* 0x140af8: turning speeds up by accel a frame while a turn button is held
@@ -355,12 +356,18 @@ static void st_crouch(acr_gen2_ac *ac, const acr_gen2_stats *s, const acr_gen2_g
     ac->vz = 0.0f;
     ac->vy = -s->jumpspd;
     set_state(ac, ACR_GEN2_ST_AIR);
+    ac->jump_rise = 1;  /* [Gen2] 0x13c0d0: the air state's first frame sees the squat's motion (35) */
     ac->events = 0;     /* the first frame up is the full jump speed: no gravity, no booster yet */
 }
 
 /* 0x13c0d0 */
 static void st_air(acr_gen2_ac *ac, const acr_gen2_stats *s, const acr_gen2_input *in, int dir)
 {
+    /* [Gen2] 2026-12-17: the air motion's choice (0x13c0d0) keeps the jump's
+     * rise (motion 36) only while no direction or turn is held, and, without
+     * the booster, only while still going up (y points down). */
+    if (dir != ACR_GEN2_DIR_NONE || in->turn) ac->jump_rise = 0;
+    else if (!(in->boost && !ac->charging) && ac->vy > 0.0f) ac->jump_rise = 0;
     turn(ac, in, s->turn_accel, s->turn_maxspd);
     if (dir != ACR_GEN2_DIR_NONE) move(ac, s, dir, s->flymv_accel, s->flymv_maxspd);
     else brake(ac, MUL(s->flymv_accel, 0.25f));
@@ -794,25 +801,40 @@ static void energy(acr_gen2_ac *ac, const acr_gen2_stats *s, const acr_gen2_inpu
     }
 }
 
-/* ---- overboost switch (0x141df8) ---- */
+/* ---- overboost switch (task 0x141b20, phases 0x141d68 / 0x141df8 / 0x1421d8 / 0x1421e8) ---- */
 
+/* 0x13df30: out of the overboost, on the ground (within 0.001) into the
+ * slide, else into the air; then the core closes. */
 static void end_overboost(acr_gen2_ac *ac, float ground_y)
 {
-    set_state(ac, ac->y < ground_y ? ACR_GEN2_ST_AIR : ACR_GEN2_ST_BRAKE);
+    if (ac->state == ACR_GEN2_ST_OVERBOOST)
+        set_state(ac, ground_y < ADD(ac->y, 0.001f) ? ACR_GEN2_ST_BRAKE : ACR_GEN2_ST_AIR);
+    ac->ob_charge = 0;
+    ac->ob_close = ACR_GEN2_OB_CLOSE_FRAMES;
 }
 
 static void overboost_switch(acr_gen2_ac *ac, const acr_gen2_stats *s, const acr_gen2_input *in, float ground_y)
 {
-    if (in->overboost) {
-        if (ac->state == ACR_GEN2_ST_OVERBOOST) end_overboost(ac, ground_y);
-        else ac->ob_charge = ac->ob_charge ? 0 : 1;
-    }
-    if (!ac->ob_charge) return;
-    if (ac->charging || ac->energy < s->oboost_1stsub || ac->state == ACR_GEN2_ST_HARD_LAND) {
-        ac->ob_charge = 0;
+    if (ac->ob_close > 0) {          /* phase 4: the core closing; the button does nothing */
+        ac->ob_close--;
         return;
     }
-    if (++ac->ob_charge > ACR_GEN2_OB_CHARGE_FRAMES) {
+    if (ac->state == ACR_GEN2_ST_OVERBOOST) {   /* phase 3: a press puts it out */
+        if (in->overboost) end_overboost(ac, ground_y);
+        return;
+    }
+    if (!ac->ob_charge) {            /* phase 0: only a press starts one (charging or not) */
+        if (!in->overboost) return;
+        ac->ob_charge = 1;
+        return;
+    }
+    if (++ac->ob_charge <= ACR_GEN2_OB_OPEN_FRAMES + 1) return;   /* phase 1: the core opening */
+    /* phase 2: called off when charging or short of the ignition cost */
+    if (ac->charging || ac->energy < s->oboost_1stsub) {
+        end_overboost(ac, ground_y);
+        return;
+    }
+    if (ac->ob_charge >= ACR_GEN2_OB_IGNITE_FRAMES) {
         ac->ob_charge = 0;
         spend(ac, s->oboost_1stsub);
         set_state(ac, ACR_GEN2_ST_OVERBOOST);
@@ -845,6 +867,9 @@ void acr_gen2_move_step(acr_gen2_ac *ac, const acr_gen2_tuning *t, const acr_gen
     int two = s->leg_kind == ACR_GEN2_LEGS_TWO;
     float px = ac->x, pz = ac->z, moved, speed;
 
+    ac->held_dir = (uint8_t)dir;
+    ac->held_turn = (int8_t)(in->turn > 0 ? 1 : in->turn < 0 ? -1 : 0);
+    ac->held_boost = (uint8_t)(in->boost && !ac->charging);
     overboost_switch(ac, s, in, ground_y);
     if (ac->blade_wait > 0) ac->blade_wait--;      /* 0x138b8c, before the frame */
 
