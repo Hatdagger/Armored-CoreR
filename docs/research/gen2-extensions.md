@@ -83,6 +83,9 @@ the extension bottom right: its type, rounds left and BOOST / READY / NO EN / ON
 
 ## Not done / stand-ins
 
+- Online VERSUS (acr_gen2_vs): no extensions yet; the extension button isn't sent between PCs, so the pods stay
+  off there.
+
 - The pods' open motion (`0x142590` waits for it; motion banks B 784/785/824/825 not decoded): taken as open at
   once. The mount node (unit +0xC58 / +0xC5C) is not traced: the importer places the pods by the back units' mount,
   a little inward and up.

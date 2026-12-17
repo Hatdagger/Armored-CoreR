@@ -44,7 +44,25 @@ typedef struct acr_gen2_link {
     /* [Gen2] for AC2's own AI (acr_gen2_ai_link.c), from the build */
     uint8_t pilot_kind, ai_left_kind, ai_arms_type, ai_ext_kind;
     uint8_t ext_pending;    /* [Gen2] L3 pressed, not yet given to an AC2 frame */
+    /* [Gen2] the player's view tilt by AC2's rules (acr_gen2_link_look) */
+    int32_t step_frames;    /* AC2 frames the last acr_gen2_link_step ran */
+    float   pitch, pitch_speed;   /* radians (+ = up) and radians a frame (unit +0x30 / +0x40) */
+    float   pitch_from;     /* the tilt when it was last levelled (eased out on screen) */
+    int32_t look_hold;      /* frames the levelled view holds (unit +0x24) */
+    int8_t  look_prev;      /* the tilt buttons last frame */
+    uint8_t look_ok;        /* pitch taken from the Gen 1 AC */
 } acr_gen2_link;
+
+/* AC2's view tilt (0x13e9d0; constants 0x4299c8): a held LOOK UP or DOWN
+ * speeds the tilt up 0.00136 rad a frame to 0.027 (93 degrees a second),
+ * let go it stops at 0.009 a frame; limits +-1.1781 rad (67.5 degrees).
+ * Both at once level the view and hold it there for 27 frames unless one is
+ * pressed again. */
+#define ACR_GEN2_LOOK_ACCEL 0.00136f
+#define ACR_GEN2_LOOK_BRAKE 0.009f
+#define ACR_GEN2_LOOK_TOP   0.027f
+#define ACR_GEN2_LOOK_LIMIT 1.1781f
+#define ACR_GEN2_LOOK_HOLD  27
 
 /* The Armored Core 2 test AC (ZCX-F/ROOK, ZAN-414/SLA, ELN-STVM; the
  * "heavy two legs, test AC parts" build of the compile tests). */
@@ -69,6 +87,11 @@ acr_gen2_input acr_gen2_link_input(const acr_gen1_input *in, int overboost);
  * moved the Gen 1 AC (more than a metre from where the link put it). */
 void acr_gen2_link_step(acr_gen2_link *l, acr_gen1_ac *g1, const acr_gen2_input *in, int step_rate,
                         const acr_gen1_stage *stage, int32_t arena_half);
+
+/* After acr_gen2_link_step: the view tilt for the AC2 frames that step ran
+ * (look: Gen 1's in.look, 1 up, -1 down, 2 both, 0 none), written into the
+ * Gen 1 AC's pitch. The caller gives Gen 1's own tilt no look input then. */
+void acr_gen2_link_look(acr_gen2_link *l, acr_gen1_ac *g1, int look);
 
 /* The AI pilot's overboost (Gen 1 pilots have no button for it). 1 = press
  * the button this step: to light it when the target is far (beyond

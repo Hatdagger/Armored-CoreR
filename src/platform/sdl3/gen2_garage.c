@@ -98,6 +98,25 @@ static void emblem_file(const char *dir) {
     if (!SDL_SaveFile(path, g_g.ac.emblem, SDL_strlen(g_g.ac.emblem))) SDL_Log("gen 2 garage: cannot write %s", path);
 }
 
+/* The AC's folder (ac.glb, gait.toml, build.toml) from the disc import. */
+static int assemble(const acr_gen2_garage_ac *a, const char *name, const char *dir) {
+    acr_ac2_custom c = {
+        name,
+        a->slot[ACR_GEN2_SLOT_HEAD], a->slot[ACR_GEN2_SLOT_CORE], a->slot[ACR_GEN2_SLOT_ARMS], a->slot[ACR_GEN2_SLOT_LEGS],
+        a->slot[ACR_GEN2_SLOT_BOOSTER], a->slot[ACR_GEN2_SLOT_FCS], a->slot[ACR_GEN2_SLOT_GENERATOR],
+        a->slot[ACR_GEN2_SLOT_RADIATOR], a->slot[ACR_GEN2_SLOT_ARM_R], a->slot[ACR_GEN2_SLOT_ARM_L],
+        a->slot[ACR_GEN2_SLOT_BACK_L], a->slot[ACR_GEN2_SLOT_BACK_R], a->slot[ACR_GEN2_SLOT_INSIDE],
+        a->slot[ACR_GEN2_SLOT_EXTENSION], a->options,
+    };
+    char src[1200], err[300];
+    SDL_snprintf(src, sizeof src, "%s/gen2/ac2/src", g_import);
+    if (!acr_ac2_assemble(src, dir, &c, err, sizeof err)) {
+        SDL_Log("gen 2 garage: the AC couldn't be built (%s); re-import the Armored Core 2 disc", err);
+        return 0;
+    }
+    return 1;
+}
+
 const char *gen2_garage_active_dir(void) {
     static char dirs[2][1200];
     char *const dir = dirs[g_player];
@@ -119,21 +138,7 @@ const char *gen2_garage_active_dir(void) {
     if (same && have) return dir;
     /* build it again, if the AC passes AC2's check; else the last one built */
     if (acr_gen2_fit_check(&g_shop, &g_g.ac) != ACR_GEN2_FIT_OK) return have ? dir : NULL;
-    const acr_gen2_garage_ac *a = &g_g.ac;
-    acr_ac2_custom c = {
-        a->name[0] ? a->name : "GEN 2 AC",
-        a->slot[ACR_GEN2_SLOT_HEAD], a->slot[ACR_GEN2_SLOT_CORE], a->slot[ACR_GEN2_SLOT_ARMS], a->slot[ACR_GEN2_SLOT_LEGS],
-        a->slot[ACR_GEN2_SLOT_BOOSTER], a->slot[ACR_GEN2_SLOT_FCS], a->slot[ACR_GEN2_SLOT_GENERATOR],
-        a->slot[ACR_GEN2_SLOT_RADIATOR], a->slot[ACR_GEN2_SLOT_ARM_R], a->slot[ACR_GEN2_SLOT_ARM_L],
-        a->slot[ACR_GEN2_SLOT_BACK_L], a->slot[ACR_GEN2_SLOT_BACK_R], a->slot[ACR_GEN2_SLOT_INSIDE],
-        a->slot[ACR_GEN2_SLOT_EXTENSION], a->options,
-    };
-    char src[1200], err[300];
-    SDL_snprintf(src, sizeof src, "%s/gen2/ac2/src", g_import);
-    if (!acr_ac2_assemble(src, dir, &c, err, sizeof err)) {
-        SDL_Log("gen 2 garage: the AC couldn't be built (%s); re-import the Armored Core 2 disc", err);
-        return NULL;
-    }
+    if (!assemble(&g_g.ac, g_g.ac.name[0] ? g_g.ac.name : "GEN 2 AC", dir)) return NULL;
     SDL_snprintf(path, sizeof path, "%s/garage-key.txt", dir);
     SDL_SaveFile(path, key, SDL_strlen(key));
     return dir;
@@ -189,6 +194,84 @@ long gen2_garage_pay(long credits) {
     garage_save();
     SDL_Log("gen 2 garage: %ld credits paid in, %ld now", (long)added, (long)g_g.credits);
     return added;
+}
+
+/* ---- [Gen2] B5: online versus ---- */
+
+/* garage-key.txt (ac_key) back into an AC: the parts the folder was built with. */
+static int key_parse(const char *t, acr_gen2_garage_ac *ac) {
+    SDL_zerop(ac);
+    if (!t) return 0;
+    const char *p = t;
+    for (int i = 0; i < ACR_GEN2_SLOTS; ++i) {
+        char *end = NULL;
+        const unsigned long v = SDL_strtoul(p, &end, 10);
+        if (end == p || *end != ',') return 0;
+        ac->slot[i] = (uint16_t)v;
+        p = end + 1;
+    }
+    char *end = NULL;
+    ac->options = (uint16_t)SDL_strtoul(p, &end, 10);
+    if (end == p || *end != ';') return 0;
+    p = end + 1;
+    size_t n = 0;
+    while (p[n] && p[n] != ';' && n + 1 < sizeof ac->name) { ac->name[n] = p[n]; ++n; }
+    ac->name[n] = 0;
+    return 1;
+}
+
+int gen2_garage_net_mine(int player, acr_gen2_garage_ac *out) {
+    const char *dir = gen2_garage_versus(player) ? gen2_garage_active_dir_of(player) : NULL;
+    if (!dir) return 0;
+    char path[1300];
+    SDL_snprintf(path, sizeof path, "%s/garage-key.txt", dir);
+    char *t = SDL_LoadFile(path, NULL);
+    const int ok = key_parse(t, out);
+    SDL_free(t);
+    return ok;
+}
+
+const char *gen2_garage_net_build(int who, const acr_gen2_garage_ac *ac) {
+    static char dirs[3][1200];
+    if (!g_import[0] || who < 0 || who > 2) return NULL;
+    char *const dir = dirs[who];
+    char *pref = acr_pref_path();
+    SDL_snprintf(dir, sizeof dirs[0], "%sgen2/net-ac-%d", pref ? pref : "", who);
+    SDL_free(pref);
+    char path[1300], key[256];
+    acr_gen2_garage_ac named = *ac;
+    SDL_strlcpy(named.name, "GEN 2 AC", sizeof named.name);   /* the same name on both PCs: the check covers the parts */
+    ac_key(&named, key, sizeof key);
+    SDL_snprintf(path, sizeof path, "%s/garage-key.txt", dir);
+    char *old = SDL_LoadFile(path, NULL);
+    const int same = old && !SDL_strcmp(old, key);
+    SDL_free(old);
+    SDL_snprintf(path, sizeof path, "%s/ac.glb", dir);
+    if (same && SDL_GetPathInfo(path, NULL)) return dir;
+    if (!assemble(&named, named.name, dir)) return NULL;
+    SDL_snprintf(path, sizeof path, "%s/garage-key.txt", dir);
+    SDL_SaveFile(path, key, SDL_strlen(key));
+    return dir;
+}
+
+uint32_t gen2_garage_ac_check(const char *dir) {
+    static const char *const files[] = { "build.toml", "gait.toml" };
+    uint32_t h = 2166136261u;
+    if (!dir) return 0;
+    for (int f = 0; f < 2; ++f) {
+        char path[1300];
+        size_t n = 0;
+        SDL_snprintf(path, sizeof path, "%s/%s", dir, files[f]);
+        unsigned char *t = SDL_LoadFile(path, &n);
+        if (!t) { h ^= 0xFFu; h *= 16777619u; continue; }
+        for (size_t i = 0; i < n; ++i) {
+            if (t[i] == '\r') continue;   /* line endings ignored, as the Gen 1 data check */
+            h ^= t[i];
+            h *= 16777619u;
+        }
+        SDL_free(t);
+    }
+    return h ? h : 1u;
 }
 
 /* ---- the screen ---- */
