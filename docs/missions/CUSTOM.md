@@ -58,6 +58,21 @@ bottom]` (up to 5; [BUILDER.md](BUILDER.md)).
 | C49 | Hold the Pass | Murakumo Millennium | 174 (our Twin Bastions) | survive: hold the road between the forts for 3:00 (a `"time", 180 ... "win"` trigger) and keep the supply truck alive (`defend`, 14,000 AP, 2 allied MTs); attacks at 0:00, 0:35, 1:15, 1:55 (an AC pair); downing every attacker also wins; 800 per kill | none (radio counts down) |
 | C50 | Hangar Lockdown | Murakumo Millennium | 171 (our Chrome Air Base hall) | destroy all, keep both transports (`defend`): you, an allied AC unit (Bulwark / HOLM, COVER) and 2 MTs at the south end; 4 MTs in the hall, then 3 `wave`s from the north bays: indoor flyers, heavy + spider MTs, an AC pair | none |
 | C51 | Bounty Gauntlet | Raven's Nest | 59 (PP walled compound, open ground west of it) | destroy all, 5 rounds (4 `wave`s): chicken walkers; siege MTs + moth snipers; helicopters + blue walkers; the prototype MT (14,000 AP) + heavy walkers; an AC trio. Small fee (20,000), 2,500 per kill | none |
+| C52 | Hailstorm | Murakumo Millennium | 3 (Destroy Cannon's plateau, inside the ring trench; a mound in the middle for cover) | destroy the boss: **Hailstone / SOLSTICE**, a missile artillery boss AC (pattern STORM); her two spotters (light AC units) come in at her phase 2 and are optional | none |
+| C53 | Pillar Waltz | Raven's Nest | 11 (Attack Terrorists's pillar hall) | destroy the boss: **Lacewing / MOTH**, a fast duelist boss AC (pattern PHANTOM), alone | none |
+| C54 | Last Bulwark | Raven's Nest | 19 (Final Mission's octagonal hall) | destroy the boss: **Barbican / GRANITE**, a tank-legged heavy gunner boss AC (pattern BASTION); two guard AC units come in at its phase 2 and are optional | none |
+| C55 | Depot Sweep | Murakumo Millennium | 177 (our Rail Depot: three lines, four goods sheds) | destroy all: tanks, MTs, spider MTs, a siege MT and missile trucks line by line through the sheds; an AC pair (Switchman / POINTS, Brakevan / COUPLER) comes in when you cross the main line (`area` trigger) | none |
+| C56 | Last Train Out | Chrome | 177 (our Rail Depot) | survive 3:00 (`"time", 180, "win"`) or destroy all: keep three freight trucks (`defend`) alive with an allied AC (Signal Box / LAMP); attacks from both ends on a clock, the last an AC pair; 700 C a kill | none |
+| C57 | Silence the Battery | Chrome | 178 (our Battery Isles: eight gun islands in shallow sea) | destroy targets: seven heavy MTs, one on each outer island; gunships, helicopters and hovers over the water | none |
+| C58 | Isle Hunters | Murakumo Millennium | 178 (our Battery Isles) | destroy all: a Chrome squad of three on the islands (Lighthouse / BEACON SNIPER on the north one), two gunships as a `wave`; an allied AC (Tidewater / NEAP) | none |
+| C59 | Decapitation | Chrome | 179 (our Twin Command: two H-shaped posts back to back) | destroy targets: two command MTs (prototype MTs, 14,000 AP), one by each post; losing either brings out a guard AC pair | none |
+| C60 | Pad Defence | Chrome | 179 (our Twin Command) | destroy all: keep two transports (`defend`) by the south-west pad alive with two allied ACs; helicopters, then three `wave`s down the grass strip: tanks, gunships, an AC squad of three | none |
+| C61 | Frost Line Clash | Murakumo Millennium | 180 (our Frost Crossing: a plated cross in a snowfield, a round hill in each corner) | destroy all: you and two allied ACs against a Chrome squad of three on the cross and a RESERVE pair on the north hills | none |
+| C62 | Crossing Bounty | Raven's Nest | 180 (our Frost Crossing) | destroy all in four rounds (`wave`s): energy MTs, siege MTs and missile trucks, gunships, a hunter AC pair with two AC1 walkers; 1,500 C a kill | none |
+| C63 | Long Shot | Raven's Nest | 15 (Destroy Giant Tank's desert, the hull in the middle) | destroy the boss: **Peregrine / GLINT**, a sniper boss AC (pattern HAWK, WG-RF/5); two decoy AC units come in at its phase 2 and are optional | none |
+| C64 | Eye of the Storm | Chrome | 4 (Recover Meteorite's basin, as C34) | destroy the boss: **Maelstrom / GYRE**, a circling skirmisher boss AC (pattern CYCLONE), alone | none |
+| C65 | Warden's Call | Murakumo Millennium | 12 (Assist MTs's underground city, C48's street spots) | destroy the boss: **Castellan / MARSHAL**, a four-legged commander boss AC (pattern WARDEN) that calls up to 3 waves (`call` triggers: 2 MTs, 2 guard AC units, an energy MT and a walker) | none |
+| C66 | Revenant | Raven's Nest | 19 (Final Mission's octagonal hall, as C54) | destroy the boss: **Lazarus / ASHEN**, a heavy boss AC that gets faster each phase (pattern REVENANT; 150% speed in phase 3), alone | none |
 
 C39-C43 (2026-12-15; owner: "let's add more AC squads of 3 and AC pairs for players to encounter"): each mission's
 own `squad_card` / `squad_paint`, so every pair or squad has its own build and colours. Owner, 2026-12-15, also:
@@ -99,10 +114,10 @@ runner and unit behaviours as the disc missions (`RUNNER.md`). Code: `src/gen1/a
 - **The layout's own rules are dropped**: its radio, cutscenes, pickups, doors it unlocks, win and fail. The file's
   `win` and `time` take their place. The engine rules every mission shares stay (start sequence, out of area,
   enemies appearing as you reach their map section, AC destroyed = failed).
-- `requester = "Chrome"` is the client, and since 2026-12-12 also the job's side: a name holding Murakumo, Chrome,
-  Nest or Raven sorts the mission under that side (docs/FACTIONS.md). `against = "Murakumo Millennium"` (optional)
-  names whose interests the job hurts; without it a Murakumo job hurts Chrome and the other way round, and a Nest
-  job hurts nobody. Every built-in mission's client must be one of the three sides (test_gen1_missions checks).
+- `requester = "Chrome"` is the client: a name holding Murakumo, Chrome, Nest or Raven gets that client's colour tag
+  and LEFT / RIGHT filter in the list, and its own progression (`step` below). `against = "Murakumo Millennium"`
+  (optional) names whose interests the job hurts; it is story only since the faction war was removed (2026-12-16).
+  Every built-in mission's client must be one of the three (test_gen1_missions checks).
 - `remove = [n, ...]` leaves placements out (enemy placements are numbered from 4). A left-out placement counts as
   destroyed.
 - `enemy_reach = 200` (2026-12-08, C26): how far every enemy picks a target, as a percent of the disc's (100-250,
@@ -139,6 +154,16 @@ runner and unit behaviours as the disc missions (`RUNNER.md`). Code: `src/gen1/a
   unarmed units (trucks, carriers, targets) keep their disc kind. **Disc**: the disc's own unit kinds, as before
   (C26 Tank Breaker keeps them: it is the disc mission with its guns working). Energy weapons fire solid shots for
   now.
+- **Unit tactics** (2026-12-17, `acr_gen1_battle.c` "Unit tactics"): with `ai = "ours"` the units (and `ac_unit`
+  ACs) also fight smarter. Under 30% AP a walker, heavy, glider, vehicle, flyer, hover or AC unit **falls back** for
+  about 6 s (still facing you and firing), once a fight. A unit that is hit **calls for help**: its side's units
+  within 7,000 favour its attacker for about 8 s. **Focus fire**: a hurt enemy (you, an ally, a wingman) counts up to
+  40% nearer when they pick a target. One walker, glider or vehicle in three **flanks** (keeps circling your side,
+  the next one the other way). **Cover**: a walker, heavy or glider whose gun is reloading steps sideways behind
+  the map's walls when a step that way hides it, and steps back out when it is ready; one that can't see you steps
+  the way that has a line of sight. AC units do the same round you (BALANCED, SNIPER, COVER, RESERVE; RUSH and FLANK
+  don't hide; boss ACs keep their own pattern and only call for help). Damage, AP, reach and fire rates are unchanged. `ai = "classic"` plays our AI without them (as before
+  2026-12-17).
 - A **squad** of up to three enemy ACs built from an AI Battle card (Raven Card Builder; ACG1PLUS
   `moa_card.c` reads one): `squad_card = [13 numbers]` is the card's build in its own record order (core, head,
   arms, legs, hand, blade, back left, back right, FCS, generator, options low, options high, booster),
@@ -217,6 +242,50 @@ runner and unit behaviours as the disc missions (`RUNNER.md`). Code: `src/gen1/a
   intro, which had it), when hurt past half its AP, when it goes down, when a teammate goes down (one left
   standing answers), and once to taunt you below 30% AP. Lines by tactic, made up; one every 3.5 s at most.
   Owner, 2026-12-14: "enemy AC's in missions should get their own intros and voice lines".
+- **Boss ACs** (2026-12-17, C52-C54; owner picked "Boss ACs: a few big story-style showdowns against an AC with
+  unique patterns and its own music" from the coordinator's list). `boss = ["AC", "PILOT", hand, back_right, x, y, z,
+  facing, "PATTERN"]` is an `ac_unit` (one per file; it takes its place among the `ac_unit` / `add` / `unit` lines,
+  so put it first to make it placement 50) flown by a boss pattern instead of a tactic
+  (`src/gen1/acr_gen1_battle.c` "Boss ACs", numbers there are ours and made up):
+  - **Phases**: phase 1, then 2 once a third of its AP is gone, then 3 past two thirds. At each change it breaks
+    off (a short boost away), its pilot says its line and the spec flag `boss2` / `boss3` goes up:
+    `trigger = ["boss", 2, 0, 0, 0, "spawn", 51, 52]` (or `"say"`, any action) waits on it.
+  - **Special moves**, one every few seconds by its phase's list, each with a tell (it stops or turns to you) while
+    the HUD flashes a warning: SALVO (`!! MISSILE STORM !!`: plants, a fan of 4-8 missiles), CHARGE (`!! CHARGE !!`:
+    a straight boost at you at 1.6x its boost, firing as it closes), SUPPRESS (`!! SUPPRESSING FIRE !!`: 3 s of its
+    hand weapon held down), SKYFALL (`!! AIRBORNE !!`: up about 1,000, hangs 1.5 s firing down; never under a
+    roof). Between moves it moves as an AC unit with its phase's tactic, faster each phase.
+  - **Patterns**: STORM (artillery: SNIPER, BALANCED, RUSH; salvos of 4/6/8, skyfalls from phase 2, a charge in
+    3), PHANTOM (duelist: FLANK, RUSH, RUSH; charges, skyfalls from 2, double charges and 110-135% speed), BASTION
+    (heavy: SNIPER, BALANCED, RUSH; suppressing fire, salvos from 2, charges in 3).
+  - `boss_card` / `boss_paint` (as `squad_card` / `squad_paint`): its own build and colours, so escorts (`ac_unit`
+    lines on `squad_card`) can differ. `boss_ap = 200` / `boss_damage = 50`: percent of the build's AP / attack
+    (default 300 / 60). `boss_lines = ["opening", "phase 2", "phase 3", "down"]` (one line each, may span lines):
+    its pilot's radio lines (the opening one in the rival intro too); stock lines fill any left out.
+    `boss_music = N`: the XA song it switches to at phase 3 (left out: `music` plays on).
+  - The HUD (`battle_hud.c`): its name, PHASE n and an AP bar notched at the phase changes under the compass, big
+    letters for a 4:3 480p screen. The rival intro reads WARNING: BOSS AC over its name.
+  - Use `targets = [50]` with `win = "destroy targets"`: the boss down wins, escorts are optional (a `later`
+    escort that never spawned would hold up "destroy all").
+  - Testing aid: `ACR_BOSS_AP=40` starts the boss at that percent of its AP (phase 2 at once); with
+    `ACR_MISSION_WATCH=1` the log shows each special move ("boss move N").
+  - The songs (C52 35 / 52, C53 36 / 37, C54 34 / 21: mission-only songs of the disc) are picked without
+    listening (no import here has music): change `music` / `boss_music` freely.
+  - **Second set** (2026-12-17, C63-C66; coordinator's "add 3-4 more boss showdowns with new patterns"). Four more
+    moves: SNIPE (`!! SNIPER LOCK !!`: plants and aims 1.6 s, the longest tell, then one hand shot at 3x attack and
+    2x impact, led at where you are going: change direction as it fires), ORBIT (`!! CIRCLING !!`: boosts round you
+    about 2,200 out for 3 s firing its hand weapon; past 5,000 away it charges in instead), CALL
+    (`!! REINFORCEMENTS !!`: stands 1 s and raises the spec flag `call1`, `call2`, `call3` in turn; after the
+    third it fires a salvo instead), RETREAT (no warning: only when you are within 3,500, a boost straight away
+    and a missile pair at the end; further off it skips to its next pick). Four more patterns: HAWK (sniper:
+    SNIPER, SNIPER, BALANCED; snipes and falls back, salvos from 2, circles and skyfalls in 3), CYCLONE (circler:
+    FLANK, RUSH, RUSH; orbits from the start, charges and salvos from 2, skyfalls in 3, up to 135%), WARDEN
+    (commander: COVER, SNIPER, BALANCED; a call to open each phase, suppressing fire and salvos, snipes from 2,
+    charges in 3), REVENANT (sheds its weight: 85% speed with salvos, snipes and suppressing fire; then RUSH at
+    115% with charges and orbits; then 150% with a move every 2.7 s).
+    `trigger = ["call", n, 0, 0, 0, "spawn", ...]` (n 1-3) waits on the boss's n-th call (C65's waves). A boss
+    in a special move keeps its side (no random side swaps, so an orbit goes one way round).
+    Songs (C63 19 / 54, C64 20 / 33, C65 23 / 32, C66 16 / 17: the disc's fight songs) picked unheard too.
 - `music = 39`: the disc's XA song (BGM file x 16 + channel, 0-63) played through the mission from the fight's
   start, fading at the end like a fight song. Left out: silent. C2 has 39, Destroy Giant Tank's (MOA-15 spec;
   ACG1PLUS sound-map.md §7). Needs an import with the music.
@@ -240,6 +309,9 @@ runner and unit behaviours as the disc missions (`RUNNER.md`). Code: `src/gen1/a
     "destroy all" doesn't wait for them. `defend = [n, ...]`: the mission fails when any one of them is destroyed.
   - `kill_pay = 2000`: that many credits for every enemy you down yourself (the last hit on it was yours; your
     allies' kills pay nothing), paid on a success as the report's special addition.
+  - `par = "3:00"` and `hidden = ["ap 80", "sweep"]` (2026-12-17): the par time and up to 3 hidden bonus
+    objectives the mission grade uses. Leave them out for a par from the enemy count and two objectives picked
+    from the id. See docs/missions/GRADES.md.
   - `start_at = [x, y, z, facing]`: your start (game x, y down, z, as `ACR_PLAYER_AT`), in place of the layout's.
   - `side_b_at = [x, y, z, facing]` (2026-12-13, versus missions, as `start_at`): the second side's start. The
     mission is then also offered as a VERSUS mission in a big match (docs/BIG-MATCHES.md step 5b): players on side
@@ -347,6 +419,10 @@ own, and the Alternate / Altered variants (owner: Standard only first, 2026-12-0
   `ACR_MISSION_WATCH_UNITS=1` also every unit (placement, awake, down, AP, place, target) and your AP.
 - `ACR_PLAYER_AT="x,y,z"` (game x, y down, z) and `ACR_PLAYER_FACING=n` start you somewhere else on the map, e.g.
   `ACR_PLAYER_AT="-2500,-6000,6000"` in C1's store hall under the turrets.
+- `ACR_AI_CLASSIC=1` plays every mission file as `ai = "classic"` (no unit tactics), to compare.
+  `ACR_UNITS_HURT_EVERY=66 ACR_UNITS_HURT_PCT=8`: every 66 fight ticks each enemy unit loses 8% of its AP as by your
+  hand (the unit tactics then fall back and call for help with nobody at the controls). `ACR_MISSION_WATCH=1`'s
+  "player AP" line also counts the unit tactics so far (fell back, called help, answered, ducked, peeked).
 - `ACR_SQUAD_AP=100` starts every squad AC on that AP (a few hits down them). `--ai-vs-ai` does nothing in a
   mission (the sortie turns the autopilot off); `ACR_HOLD=0,0,0,0,1` holds fire instead.
 

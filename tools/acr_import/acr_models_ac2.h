@@ -96,4 +96,15 @@ typedef struct acr_ac2_custom {
 } acr_ac2_custom;
 int acr_ac2_assemble(const char *src_dir, const char *folder, const acr_ac2_custom *c, char *err, size_t err_size);
 
+/* [Gen2] Armored Core 2: Another Age (USA, SLUS_202.49), 2026-12-17: its
+ * new shop parts (gen2-aa-diff.md) added to the Armored Core 2 import, which
+ * must be there already: packages and models into gen2/ac2/src/G with
+ * src/aa-parts.txt mapping them, gen2/ac2/shop-aa.toml for the Gen 2 shop,
+ * and their Gen 1 weapon parts (parts/hand|back|blade/gen2-ai). AC2 stays the
+ * base: no AC2 part changes. `parts` gets how many were added. */
+int acr_disc_is_aa(acr_disc *disc);
+int acr_export_aa_parts(acr_disc *disc, const char *out_dir, uint32_t *parts, char *err, size_t err_size);
+/* The same from tools/gen2/split_bin.py's output of AC25DATA.BIN (A/00010.bin, B/, F/). */
+int acr_export_aa_parts_split(const char *split_dir, const char *out_dir, uint32_t *parts, char *err, size_t err_size);
+
 #endif

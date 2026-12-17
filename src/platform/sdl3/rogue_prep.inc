@@ -557,6 +557,12 @@ static void ladder_list(box c) {
                 SDL_snprintf(n, sizeof n, "%s%s", f.ac[0] ? f.ac : f.pilot, R.run.slot[i].kind == ACR_GEN1_ROGUE_GHOST ? "*" : "");
         }
         SDL_snprintf(line, sizeof line, "%2d %s", SLOTS - i, n);
+        if (i > R.run.wins) {   /* variety (2026-12-16): elite, champion and condition rungs ahead */
+            static const char *const k_short[ACR_GEN1_COND_COUNT] = { "", "LOW-G", "FOG", "AMMO", "OVERCH", "ARMOR", "GLASS" };
+            const int rv = acr_gen1_rogue_rival_at(SLOTS, i), cd = acr_gen1_rogue_cond_at(R.run.seed, SLOTS, i);
+            const char *tag = rv == ACR_GEN1_RIVAL_ELITE ? "ELITE" : rv == ACR_GEN1_RIVAL_CHAMPION ? "CHAMP" : k_short[cd];
+            if (tag[0]) text_right(c.x + c.w - 22, y, tag, T_SMALL, AMBER);
+        }
         if (i == R.run.wins) { crt_focus(c.x + 4, y - 2, c.w - 8, rh); text_at(c.x + 10, y, line, T_SMALL, HILITE); }
         else if (i < R.run.wins) text_at(c.x + 10, y, line, T_SMALL, DIM);
         else if (i == R.run.wins + 1) text_at(c.x + 10, y, line, T_SMALL, BAD);
@@ -599,6 +605,23 @@ static void hub_draw(float hud_w) {
     }
     float y = c.y + 32 + HB_N * 24.0f + 10;
     acr_hud_rect(c.x + 6, y - 6, c.w - 12, 1, 0x3a, 0x47, 0x4c, 255, 1);
+    if (!R.borrow && !R.run.over && !R.run.cleared) {
+        /* Variety (2026-12-16): what the next fight holds. */
+        const int rung = R.run.wins + 1;
+        const int rival = acr_gen1_rogue_rival_at(SLOTS, rung), cond = acr_gen1_rogue_cond_at(R.run.seed, SLOTS, rung);
+        if (rival == ACR_GEN1_RIVAL_ELITE) {
+            SDL_snprintf(t, sizeof t, "NEXT: ELITE RIVAL  +%d P", ACR_GEN1_ROGUE_ELITE_P);
+            text_at(c.x + 10, y, t, T_SMALL, AMBER); y += 14;
+        } else if (rival == ACR_GEN1_RIVAL_CHAMPION) {
+            text_at(c.x + 10, y, "NEXT: THE CHAMPION", T_SMALL, AMBER); y += 14;
+        }
+        if (cond) {
+            SDL_snprintf(t, sizeof t, "NEXT: %s", acr_gen1_rogue_cond_name(cond));
+            text_at(c.x + 10, y, t, T_SMALL, AMBER); y += 14;
+            text_at(c.x + 10, y, acr_gen1_rogue_cond_about(cond), T_SMALL, DIM); y += 14;
+        }
+        if (rival || cond) y += 4;
+    }
     SDL_snprintf(t, sizeof t, "WINS %d  BEST %d", R.run.wins, (R.borrow ? ACR_GEN1_COOP_RUNGS : SLOTS) - R.run.best);
     text_at(c.x + 10, y, t, T_SMALL, WHITE); y += 14;
     SDL_snprintf(t, sizeof t, "ATTEMPT %d  GHOSTS %d", R.run.attempt + 1, R.run.ghosts);
@@ -807,8 +830,11 @@ static void notice_draw(float hud_w) {
     char t[24];
     SDL_snprintf(t, sizeof t, "+%d P", R.notice_p > 0 ? R.notice_p : 1);
     text_mid(hud_w * 0.5f, y + 34, t, 26, AMBER);
-    SDL_snprintf(t, sizeof t, "RANK %d", rank_now());
-    text_mid(hud_w * 0.5f, y + 72, t, T_SMALL, WHITE);
+    const int elite = !R.borrow && R.fight.rival == ACR_GEN1_RIVAL_ELITE;   /* variety: the elite's extra P */
+    char rt[48];
+    if (elite) SDL_snprintf(rt, sizeof rt, "RANK %d   ELITE BONUS +%d", rank_now(), ACR_GEN1_ROGUE_ELITE_P);
+    else SDL_snprintf(rt, sizeof rt, "RANK %d", rank_now());
+    text_mid(hud_w * 0.5f, y + 72, rt, T_SMALL, WHITE);
 }
 
 /* Pick 1 of 3: the three ACs turning, each with its weapons. */
