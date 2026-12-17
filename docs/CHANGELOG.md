@@ -42,6 +42,37 @@ story-style showdowns against an AC with unique patterns and its own music".
 **Way back.** Revert the merge commit (`git revert -m 1 <merge>`): nothing in saves depends on it. To keep the code
 and drop the missions: delete `data/missions/acr/c52-*.toml` to `c54-*.toml`, their table rows, and set the test's
 count back by 3 (drop its C52-C54 lines and the boss fight block). Tuning lives in `k_boss` (acr_gen1_battle.c).
+## 2026-12-17: Mission grades (S-D) and hidden bonus objectives
+
+**Why.** Coordinator's pick 4 on the owner's 2026-12-16 "queue up a lot of improvements ... merge it all": S to D
+ranks, hidden bonus objectives and better pay for an S, for replay value in our own missions.
+
+**Now.** See docs/missions/GRADES.md.
+- A MISSION GRADE screen before the income and expense report (our mission files only; not MoA / PP / training).
+- Rank pay (S +30%, A +15%, B +5% of the reward) and +5% per hidden objective met, as the special addition.
+- Best rank in the mission list's STATUS column (`RANK S`), best rank and found objectives on the briefing.
+- New mission keys `par` and `hidden`; missions without them get a par from their enemy count and two objectives
+  picked from the id. New save key `grades` in `[missions]`.
+
+**Way back.** Revert the merge commit (`git revert -m 1 <merge>`). Saves keep a `grades` line that older builds
+ignore; nothing else depends on it.
+
+## 2026-12-17: MISSION HUB: browse, rate and get published missions in the game
+
+**Why.** Owner, 2026-12-17, picking idea 10 ("Mod and mission sharing hub: browse, rate and download other players'
+MY MISSIONS files in the game") from the coordinator's list ("skip 9, do the rest").
+
+**Now.** See docs/missions/SHARING.md, "The MISSION HUB".
+- Builder: PUBLISH next to SHARE uploads with `listed = 1` (SHARE again unlists; the code stays).
+- Game: MY MISSIONS > X opens the MISSION HUB (NEW / TOP RATED / MOST PLAYED, 20 a page, A gets, Triangle rates
+  1-5 or reports, X types a code as before). Was: X opened the code keyboard straight away.
+- Relay: `GET /v1/missions` (list), `POST /v1/missions/<code>/rate`; downloads counted once a home; tables
+  `mission_ratings`, `mission_gets`, columns `builds.listed`, `builds.downloads` (added on first use, harmless if
+  left). Deployed by the Relay deploy workflow on merge. Still only mission files travel: no disc data.
+
+**Way back.** Revert the merge commit (`git revert -m 1 <merge>`); the relay redeploys without the list and votes.
+The extra tables and columns can stay (nothing else reads them). Saves are untouched: a rating only uses the save's
+existing player id.
 ## 2026-12-16: Ghost pilots: players' own emblem pictures, every Community Arena pilot labelled AI
 
 **Why.** The owner's "do more" night (2026-12-16); the coordinator's ask: let players upload their trained pilot
