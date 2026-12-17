@@ -78,9 +78,10 @@ In the game now, on this PC (not saved to files yet):
 - **Version guard.** The head carries the battle's layout (`rf_layout`: the
   sizes of the battle, fighter, unit, AC figures, weapon and controls). A file
   from a build laid out differently shows **OLD** in red and isn't played.
-- **Not saved yet:** fights with mission units (missions, Rogue Arena's MT
-  rounds: the units need their map's set-up), Gen 2 fights, online fights (not
-  recorded). The viewer says so when START is pressed.
+- **Not saved yet:** Gen 2 fights, online fights (not recorded), a mission
+  whose units are borrowed from another map (P4 Alternate layout's drones).
+  The viewer says so when START is pressed. Missions are saved: see "Mission
+  replays" below.
 - Testing aids: `ACR_REPLAY_SAVE=1` (with `ACR_REPLAY_AT`: saves as it opens),
   `ACR_REPLAY_DIR=folder` (instead of `replays/`), `ACR_REPLAY_WATCH=file`
   (watches it from the hub, `ACR_REPLAY_WATCH_AT` ms after the start, default
@@ -91,6 +92,52 @@ In the game now, on this PC (not saved to files yet):
   45000 "" 640x480 --test --ai-vs-ai --stage 27`, then watch on another home:
   `ACR_REPLAY_WATCH=/tmp/rp/<file> ACR_REPLAY_LEAVE=1 tools/headless/shot.sh
   <import> /tmp/h2 /tmp/b.bmp 40000 "" 640x480`.
+
+## Mission replays (2026-12-17)
+
+Fights with enemy units save and replay exactly too: our own missions (C
+missions, MY MISSIONS), Master of Arena's missions, and a menu fight on a
+mission map. START (F5) in the viewer after the mission ends, as for any fight.
+In DATA > REPLAYS they are titled `MISSION C3: CRATER PATROL`.
+
+- **How.** A mission's replay is file **version 2** (a fight without units is
+  still written as version 1). Its head adds `units_map` (the map whose units
+  joined), `units` and `units_check` (how many the mission set up, and a check
+  of them), `mission` (the mission's id, e.g. `C3`, `MOA-00`; none for a menu
+  fight on the map) and `variant`.
+- **Watching** sets the mission up from the watching PC's own import and
+  mission files, the same way a sortie does (`missions_replay_use` puts the
+  mission in as flown; `demo_units_join` joins its units into a scratch battle,
+  `g_rl_units` in main.c; the mission file's perimeter, fog and dust apply).
+  The steps then play on it. `replay_link` gives the file's battle this PC's
+  pointers: each unit's animations, the enemy-AC records and their weapons,
+  the mission's spec and map sections.
+- **Still no disc data in the file.** The units as the mission set them up
+  (places, AP, attack: figures from the disc's placements) go into the
+  template the bases are kept against (`rf_template_units`), so they cancel
+  out like the ACs' parts do; the file keeps only what the fight changed.
+  A mission pointer is kept as "was set" (`fr_sanitize`: 1 or 0), never as an
+  address.
+- **Guards.** The watching PC must set up the same mission: same number of
+  units and the same check, else "THIS REPLAY'S MISSION IS SET UP DIFFERENTLY
+  HERE." (a different disc import, or a different version of the mission
+  file). A mission this PC doesn't have: "THIS REPLAY'S MISSION ISN'T ON THIS
+  PC." (a MY MISSIONS file has to be shared along with its replay).
+- **Checked 2026-12-17**, headless at 640x480, each saved on one save folder
+  and watched to the end on a fresh one, "0 checks played out differently":
+  C2 Salvage Squad (4 ACs), C3 Crater Patrol (waves, an enemy AC), C7
+  Causeway Blockade, C34 Squad Rematch and C35 (AC-bodied units), Master of
+  Arena's first mission (map 0, 32 MTs). A plain VERSUS file (version 1) still
+  saves and plays. Missions on Project Phantasma / AC1 maps were not flown
+  here (the test import had Master of Arena only); they use the same path.
+- Example: `ACR_MISSION=C3 ACR_MISSIONS_ALL=1 ACR_NO_INTRO=1
+  ACR_HOLD="1,0,0,0,1" ACR_UNITS_DOWN_AT=45000 ACR_UNITS_DOWN_WAITING=1
+  ACR_REPLAY_AT=1500 ACR_REPLAY_SAVE=1 ACR_REPLAY_DIR=/tmp/rp
+  ACR_SHOT_KILL=260 tools/headless/shot.sh <import> /tmp/h1 /tmp/a.bmp 170000
+  "" 640x480`, then `ACR_REPLAY_WATCH=/tmp/rp/<file> ACR_REPLAY_LEAVE=1
+  ACR_SHOT_KILL=250 tools/headless/shot.sh <import> /tmp/h2 /tmp/b.bmp 120000
+  "" 640x480`. A mission that only ends when the player does something
+  (MOA-00) ends with `ACR_AP_PCT=4` (shot down: the replay opens all the same).
 
 ## Where it stood (2026-11-25)
 

@@ -2,6 +2,27 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-17: Mission replays: fights with enemy units save and replay exactly
+
+**Why.** Coordinator's autonomous-work brief for the owner (2026-12-17, "run 5 threads"): build on saved replays
+(PR 479) so our own missions can be saved and replayed exactly, still with no disc data in the file.
+
+**Now.** See docs/REPLAYS.md, "Mission replays".
+- `replay_save()` (main.c) no longer refuses a fight with mission units. Such a file is version 2
+  (`RF_VERSION` 2; a fight without units is still written as version 1): the head adds `units_map`, `units`,
+  `units_check`, `mission`, `variant` (`replay_file.{h,c}`).
+- WATCH on a version 2 file sets the mission up from this PC's import and mission files: `missions_replay_use` /
+  `missions_replay_done` (missions.c), `demo_units_join` into a scratch battle `g_rl_units`, `g_replay_units` (draws
+  the units, fog and dust while watching), `replay_link` gives the units, enemy-AC records and spec this PC's pointers.
+- `fr_sanitize` (fight_replay.c) keeps a mission pointer as 1 / 0 ("was set") instead of zeroing it, and a file's
+  change between steps is applied to the battle without pointers. The units as set up go into the template
+  (`rf_template_units`, captured at `SETUP_FIGHTERS` as `g_replay_unit0`), so their figures aren't in the file.
+- Still refused: a mission with units borrowed from another map (P4 Alternate layout), Gen 2, online.
+- `tests/test_fight_replay.c` covers the mission pointers.
+
+**Way back.** Revert the merge commit (`git revert -m 1 <merge>`). Version 2 files then show as OLD in
+DATA > REPLAYS and aren't played; version 1 files are unaffected. Saves don't change.
+
 ## 2026-12-17: Title screen showed PILOT CAREER (two screens with one number)
 
 **Why.** Found in the headless smoke run of main after the evening's merges. The title screen (PR 442) and PILOT
