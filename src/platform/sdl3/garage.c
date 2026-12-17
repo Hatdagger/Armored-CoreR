@@ -2223,6 +2223,7 @@ static int emblem_cells(int tab) {
         for (int a = 0; a < ACR_GEN1_ARENA_COUNT; ++a)
             for (int r = 1; r < arena_places(a) && n < EM_MAX; ++r)
                 if (arena_beaten(a, r) && emblem_arena(a, r)) SDL_snprintf(g_em_ids[n++], EMBLEM_ID_MAX, "a:%d:%d", a, r);
+        if (n < EM_MAX) n += arena_season_emblems(&g_em_ids[n], EM_MAX - n);   /* arena seasons' (docs/SEASONS.md) */
     } else {
         SDL_strlcpy(g_em_ids[n++], "+", EMBLEM_ID_MAX);
         n += emblem_user_list(&g_em_ids[n], EM_MAX - n);
