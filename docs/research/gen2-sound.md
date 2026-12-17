@@ -102,8 +102,8 @@ voice follows the head part. Gen 1 ACs keep Gen 1's sounds. Range in AC2 metres 
   23, each every 30 frames (battle clock gp-0x4E30 % 30 == 0), note 60, volume 0x50, only for the viewing player
   (unit +0x144 == gp-0x4D48), shown 2 frames at a time (so as long as the bit stays set). Bit 2 is set at
   0x141C38 after two count-downs from the AC's own words +0x81E then +0x820 (unit +0x12 bits 0x40, then 0x80
-  while they run), started when (+0x744 & ...) and (+0xB8 & +0x74A) match: not identified (a system-error or
-  lock-jam state, by its shape). Bit 5 is set by 0x13E070 (an event handler's case 2). Code 22 is also played
+  while they run), started when (+0x744 & ...) and (+0xB8 & +0x74A) match: this is the LOOK UP + LOOK DOWN + OVER BOOST
+  energy dump of build bit 21 (gen2-feel-pass.md), so beep 22 marks that charge's end, not a common warning. Bit 5 is set by 0x13E070 (an event handler's case 2). Code 22 is also played
   at 0x116D84 and 0x120660 (a once-per-0x321-mask change: the lock / radar HUD), code 21 at 0x117790 (every
   frame count where a timer crosses), code 27 at 0x115870 (every 60 frames).
 - Positional codes 35 (0x1A3300, range 500, volume 127, after effect 0x16) and 20 (0x1A4534, volume 0x50) are
