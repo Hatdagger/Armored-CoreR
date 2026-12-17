@@ -3043,6 +3043,24 @@ int acr_gen1_battle_fighter_kills(const acr_gen1_battle *b, int team) {
     return n;
 }
 
+void acr_gen1_battle_enemy_tally(const acr_gen1_battle *b, int team, int *total, int *downed) {
+    int n = 0, d = 0;
+    for (int k = 0; k < b->units; ++k) {
+        const acr_gen1_unit *u = &b->unit[k];
+        if (u->quiet || (u->team & 1) == (team & 1) || (!u->active && !u->down)) continue;
+        ++n;
+        d += u->down != 0;
+    }
+    const int nf = acr_gen1_battle_fighters(b);
+    for (int i = 0; i < nf; ++i) {
+        if ((acr_gen1_battle_team(b, i) & 1) == (team & 1)) continue;
+        ++n;
+        d += b->f[i].ap <= 0;
+    }
+    if (total) *total = n;
+    if (downed) *downed = d;
+}
+
 int acr_gen1_battle_add_unit(acr_gen1_battle *b, const acr_gen1_unit *u) {
     if (b->units >= ACR_GEN1_MAX_UNITS) return -1;
     acr_gen1_unit *n = &b->unit[b->units];

@@ -30,6 +30,9 @@ void missions_draw(float hud_w, int elapsed_ms);
 /* A key (SDL scancode) while MY MISSIONS' share-code keyboard is up: typed
  * into the code; 1 if taken (main.c then skips its own mapping). */
 int missions_key(int scancode);
+/* The save's player id for rating missions in the MISSION HUB (the same id
+ * shared builds carry; made on first use, then changed() saves it). */
+void missions_bind_player(char *(*id)(void), void (*changed)(void));
 /* The flown mission file's own radio line k (its k-th trigger's "say"
  * text), NULL if none (mission builder triggers). */
 const char *missions_own_line(int k);
@@ -96,6 +99,9 @@ int missions_fight_over(int result, int32_t ap_left, int32_t ap_max, int32_t amm
 /* Enemies downed by the player's side in the fight that just ended (before
  * missions_fight_over): our mission files' kill_pay is paid on them. */
 void missions_set_kills(int kills);
+/* Mission grades (docs/missions/GRADES.md), before missions_fight_over: how
+ * long the sortie took (s) and its enemies that showed up / were downed. */
+void missions_set_tally(int secs, int enemies, int downed);
 /* The mission being flown is dropped in from the sky (`intro = "drop"`). */
 int missions_drop_intro(void);
 /* The mission being flown opens with the battle intro (`intro = "battle"`, mission_intro.h). */
@@ -144,7 +150,7 @@ int missions_take_save(void);
 
 /* The record of missions played, as the save file keeps it. */
 acr_gen1_mission_record *missions_record(void);
-/* The record was changed from outside (the allegiance pick): main.c saves it (missions_take_save). */
+/* The record was changed from outside: main.c saves it (missions_take_save). */
 void missions_record_changed(void);
 /* How long the mission being booked took, in ms (0 unknown): before missions_fight_over, for its online result. */
 void missions_set_time(int ms);
@@ -166,5 +172,10 @@ int missions_take_home_now(void);
 int missions_music(void);
 int missions_take_home_open(void);
 void missions_go(void);               /* after MC_PARTNER: the sortie goes ahead (start it as MC_SORTIE) */   /* split screen: player 1's / player 2's record */
+
+/* RAVEN NEWS (raven_news.h): our own folder's missions (not the player's
+ * files), with whether the clients offer them now; returns how many. */
+struct raven_news_mission;
+int missions_news_list(struct raven_news_mission *out, int max);
 
 #endif

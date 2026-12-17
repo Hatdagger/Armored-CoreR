@@ -1,4 +1,12 @@
-# Factions and the corporate war
+# Factions and the corporate war (REMOVED 2026-12-16)
+
+> **Removed.** Owner, 2026-12-16: "Let's drop the factions thing and parts unlocked progression (not counting the
+> arena unlocks). Remove the winning factions thing". The allegiance page, the war board, war pay, Independents'
+> pay and bills, WAR AID and the relay's `/v1/war` are gone; the planned faction parts, raids-for-parts, per-side
+> arenas, defection and debt will not be built. What stays: mission clients (colour tags, the LEFT / RIGHT filter,
+> per-client progression) and the per-mission STANDINGS page (clear rate, fastest clears, no sides). The way back
+> is in docs/CHANGELOG.md. The rest of this file is kept as the record of what was built.
+
 
 Owner, 2026-12-12 (by voice): at the start the player swears to **Murakumo Millennium, Chrome or Independent**
 (the Nest was a fourth side until 2026-12-13, see below). Missions are sorted by that side; every mission gets online standings; players' results add up to a

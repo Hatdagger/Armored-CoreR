@@ -93,10 +93,13 @@ enum {
 int acr_gen2_slot_cat(int slot);           /* the shop category a slot takes */
 const char *acr_gen2_slot_title(int slot); /* "HEAD" ... "L ARM WEAPON" */
 
+#define ACR_GEN2_EMBLEM_MAX 40   /* = EMBLEM_ID_MAX (src/platform/sdl3/emblem.h) */
 typedef struct acr_gen2_garage_ac {
     char name[24];
     uint16_t slot[ACR_GEN2_SLOTS];
     uint16_t options;           /* bit n = F 3750 + n */
+    char emblem[ACR_GEN2_EMBLEM_MAX];   /* the shoulder emblem, an emblem.h id ("g:N" AC2's own); "" none.
+                                           Kept with the AC, as AC2's AC DATA does */
 } acr_gen2_garage_ac;
 
 /* The test AC (ZHD-GE/OHR, ZCX-F/ROOK, ZAN-414/SLA, ELN-STVM, EBT-GE, DOX-105,
