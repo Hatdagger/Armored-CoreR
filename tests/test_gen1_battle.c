@@ -6,6 +6,7 @@
 #include <math.h>
 
 #include "acr_gen1_battle.h"
+#include "aim_assist.h"
 
 static int failures;
 #define EXPECT(c) do { if (!(c)) { printf("FAIL %s:%d %s\n", __FILE__, __LINE__, #c); ++failures; } } while (0)
@@ -115,6 +116,33 @@ int main(void) {
         EXPECT(!acr_gen1_in_lock_box(&b, 0, w));
         b.f[1].ac.z = z;
         *w = rifle();
+    }
+    {   /* AIM ASSIST (docs/ACCESSIBILITY.md): a target off to the side gives its angle
+         * and the box; the pull, stepped through the sim, brings it nearer the middle. */
+        const int32_t x = b.f[1].ac.x;
+        b.f[1].ac.x += 900 * 64;
+        int32_t dy, dp, bw, bh;
+        EXPECT(acr_gen1_battle_aim_info(&b, 0, &dy, &dp, &bw, &bh) && bw == 240 && bh == 240);
+        const int32_t start = dy < 0 ? -dy : dy;
+        EXPECT(start > 100 && start < 400);
+        const acr_gen1_actions idle2[2] = { { 0, 0, 0, 0 }, { 0, 0, 0, 0 } };
+        for (int t = 0; t < 30; ++t) {
+            acr_gen1_input in[2];
+            memset(in, 0, sizeof in);
+            EXPECT(acr_gen1_battle_aim_info(&b, 0, &dy, &dp, &bw, &bh));
+            aim_assist_apply(AIM_ASSIST_HIGH, dy, dp, bw, bh, &in[0].turn, &in[0].stick_rx, &in[0].look, &in[0].stick_ry);
+            acr_gen1_battle_step(&b, in, idle2);
+        }
+        EXPECT(acr_gen1_battle_aim_info(&b, 0, &dy, &dp, &bw, &bh));
+        EXPECT((dy < 0 ? -dy : dy) < start / 2);
+        /* past the sight's range: nothing to pull toward */
+        const int32_t z = b.f[1].ac.z;
+        b.f[1].ac.z += (z > b.f[0].ac.z ? 1 : -1) * 9000 * 64;
+        EXPECT(!acr_gen1_battle_aim_info(&b, 0, &dy, &dp, &bw, &bh));
+        b.f[1].ac.z = z;
+        b.f[1].ac.x = x;
+        setup(&b, 3000);
+        for (int i = 0; i < 2; ++i) { b.f[i].weapons = 1; b.f[i].weapon[0] = rifle(); b.f[i].ammo[0] = 200; }
     }
     /* View tilt (L2/R2): a target high above locks only when looking up. */
     {

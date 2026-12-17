@@ -85,7 +85,10 @@ player who plays it needs the same discs in their own import.
   squads, AC units or `add` lines are skipped: use a text editor). With changes not saved, NEW and OPEN ask for a second press, and
   closing the window asks Save / Don't save / Cancel.
 - **SHARE**: saves, then sends the file to the relay and shows its code (also copied). Anyone types the code in the
-  game under MISSION SELECT > MY MISSIONS > X. Sharing the same file again keeps the code. See [SHARING.md](SHARING.md).
+  game under MISSION SELECT > MY MISSIONS > X (MISSION HUB) > X. Sharing the same file again keeps the code. See
+  [SHARING.md](SHARING.md).
+- **PUBLISH**: the same, and the mission is also listed in the game's MISSION HUB for anyone to browse, rate and get
+  (2026-12-17). SHARE again takes it off the hub. Builder script: `publish`.
 
 ## Your own map (MAP mode)
 

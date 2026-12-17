@@ -48,6 +48,12 @@ typedef struct rogue_fight {
      * before the fight (fighters 0, and 1 in co-op). */
     int bonus;
     uint8_t boons[ROGUE_PLAYERS_MAX][ACR_GEN1_BOON_COUNT];
+    /* Rogue Arena variety (2026-12-16, acr_gen1_rogue_mod.h), solo ladder
+     * fights only (0 elsewhere): the fight's condition (both sides) and
+     * whether fighter 1 is an ELITE / CHAMPION rival (its AP boost; its
+     * Human PLUS and skill are already in plus[1] / ai). */
+    int cond;
+    int rival;
     /* Online co-op (online 1): this PC's player (0 host, 1 guest), the
      * fight's random seed (the host's), the input delay. The fight runs on
      * rollback, the pair's pilots inside the match. */

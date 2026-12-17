@@ -156,6 +156,7 @@ typedef struct net_found {
     int stage;
     int coop_ai;              /* the host's mode: 0 VS, else co-op against that many AI */
     int rogue;                /* the host plays Rogue Arena co-op */
+    int quick;                /* a QUICK MATCH lobby (quick_match.h): 1 versus, 2 co-op; 0 not one */
     int same_data;            /* its game data matches ours */
     int same_build;           /* the same build of the game as this one (else it can't be joined) */
     int build;                /* its build number (0 = not known) */

@@ -157,6 +157,12 @@ void fx_set_wreck_points(const float (*pts)[4], int n);
  * at each step of an AC walking in it (as the disc's footsteps do) and
  * where a shot meets the water. */
 void fx_set_water_splashes(int on);
+/* MORE FIGHT EFFECTS (2026-12-17, with GRAPHICS > VISUALS; docs/GRAPHICS.md):
+ * 1 adds embers out of fireballs, sparks and grit where rounds land, gun
+ * smoke at the barrel, a shock ring, flying plating and a burning wreck
+ * when an AC goes down, wreckage and smoke from destroyed mission units.
+ * Not on the disc. */
+void fx_set_more(int on);
 /* HEAT HAZE (SETTINGS > GRAPHICS, 2026-12-08): the spots where hot air
  * shimmers this frame, for acr_render_haze: behind each burning booster
  * (fading in as it lights, lingering a moment after it stops) and at the

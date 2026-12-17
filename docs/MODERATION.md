@@ -33,6 +33,9 @@ Buttons on a build:
   (relay column `renamed`). Renaming doesn't change whether it's taken down: PUT BACK does that.
 - **BAN UPLOADER**: every build from that save is taken down; that save can never upload again, and its home
   (internet address) can't upload for 30 days.
+- **REMOVE PICTURE** (ghost pilots, 2026-12-16; only on an AI pilot entry that brought one): the player's own emblem
+  picture, shown at the top left of the card, is deleted; the entry stays (without an emblem) until its player
+  submits again. Use TAKE DOWN or BAN as well if the picture was the problem and they might send it again.
 - **DELETE**: gone for good, code and all.
 - **Details**: the report reasons, parts and the build file.
 
@@ -82,12 +85,14 @@ turned on stay. Share codes still work between players either way (the word filt
 ## Relay API (owner routes, header `X-ACR-Admin`, JSON)
 
 `GET check`, `GET stats`, `GET builds?view=reported|arena|waiting|hidden|filtered|all&q=&limit=&offset=`,
-`GET builds/<code>`, `POST builds/<code>/hide|show|approve|delete|ban`, `POST builds/<code>/rename` (`{ac, pilot}`), `GET bans`, `POST bans/<id>/lift`,
+`GET builds/<code>`, `POST builds/<code>/hide|show|approve|delete|ban|nopicture`, `POST builds/<code>/rename` (`{ac, pilot}`), `GET bans`, `POST bans/<id>/lift`,
 `GET|POST settings` (`words`, `report_limit`, `approval`), `POST test-name`. All under `/v1/admin/`.
 Public: `GET /v1/community`, `POST /v1/builds/<code>/report`, `POST /v1/arena` (AI pilot entries,
 `docs/AI-PILOT.md`). Tables added on first use: `reports`, `bans`, `settings`, `admin_fails`; new `builds`
 columns `hidden`, `why`, `approved`, `cleared`, `renamed`, `kind` (`arena` = an AI pilot entry: marked
-"AI PILOT (N fights)" on the page; rename / take down / ban as for builds).
+"AI PILOT (N fights)" on the page; rename / take down / ban as for builds), `emblem` (an AI pilot entry's own
+emblem picture, base64; `picture` in the admin JSON; public `GET /v1/emblems/<code>` serves it only while the
+entry is in the arena list).
 
 ## Relay updates
 
