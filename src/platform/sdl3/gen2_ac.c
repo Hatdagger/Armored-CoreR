@@ -195,21 +195,36 @@ static gen2_ac *load_dir(const char *import_dir, const char *folder) {
  * Kept while its build.toml is the same; a rebuilt AC is loaded again (the
  * old one's textures stay, as the renderer can't free them). */
 gen2_ac *gen2_ac_load_dir(const char *folder) {
-    static char cached_dir[1200];
-    static gen2_ac *cached;
+    /* [Gen2] B4: one kept per folder (four at most): in a split screen versus
+     * each player's Gen 2 garage AC is its own folder, and both are drawn */
+    enum { KEEP = 4 };
+    static char cached_dir[KEEP][1200];
+    static gen2_ac *cached[KEEP];
+    static unsigned used[KEEP], clock_;
     if (!folder) return NULL;
     char path[1200];
     SDL_snprintf(path, sizeof path, "%s/build.toml", folder);
     char *bt = SDL_LoadFile(path, NULL);
-    if (cached && !SDL_strcmp(cached_dir, folder) && bt && cached->build_toml && !SDL_strcmp(bt, cached->build_toml)) {
+    int k = -1;
+    for (int i = 0; i < KEEP; ++i) if (cached_dir[i][0] && !SDL_strcmp(cached_dir[i], folder)) k = i;
+    if (k >= 0 && cached[k] && bt && cached[k]->build_toml && !SDL_strcmp(bt, cached[k]->build_toml)) {
         SDL_free(bt);
-        return cached;
+        used[k] = ++clock_;
+        return cached[k];
     }
     SDL_free(bt);
-    if (cached) gen2_ac_free(cached);
-    cached = load_abs(folder);
-    SDL_strlcpy(cached_dir, folder, sizeof cached_dir);
-    return cached;
+    if (k < 0) {   /* a free place, else the one used longest ago */
+        k = 0;
+        for (int i = 0; i < KEEP; ++i) {
+            if (!cached_dir[i][0]) { k = i; break; }
+            if (used[i] < used[k]) k = i;
+        }
+    }
+    if (cached[k]) gen2_ac_free(cached[k]);
+    cached[k] = load_abs(folder);
+    SDL_strlcpy(cached_dir[k], folder, sizeof cached_dir[k]);
+    used[k] = ++clock_;
+    return cached[k];
 }
 
 static gen2_ac *load_abs(const char *base) {

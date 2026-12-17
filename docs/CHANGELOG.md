@@ -2,6 +2,27 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-17: [Gen2] Split screen VERSUS with Gen 2 ACs (Phase B step B4)
+
+**Why.** Gen 2 Phase B, step B4: two players on one machine fight with Armored Core 2 ACs, at AC2's VS rates, on
+AC2's VS stages; Gen 2 vs Gen 1 allowed (and unbalanced by design).
+
+**Now.** Behind `ACR_GEN2` only (normal builds unchanged):
+- Each split screen player has their own GEN 2 GARAGE (allowed from either of the two hubs; not online). Player 2's
+  save is `gen2-garage-p2.toml`, their built AC `gen2/garage-ac-p2/` (`gen2_garage_use_player`, from `p2_swap`).
+- GEN 2 GARAGE > AC DATA > **VERSUS AC: GEN 2 / GEN 1** (save key `versus_gen1`). With GEN 2, a split screen VERSUS
+  puts that player in their Gen 2 garage AC: AC2 movement, weapons, AP, heat, FCS, AC2 HUD in their pane, R3 OVER
+  BOOST, AC2's VS rates (x3.6 damage, x2.6 heat).
+- main.c: the B1 pilot state is one per fighter (`g_g2p[2]`, `gen2_pilot_*(who)`, `gen2_pilot_off`);
+  `g_r3_overboost` is a bit per player; `GEN2_ON()` is off in a split screen versus. `gen2_ac_load_dir` keeps four
+  ACs (one per folder) instead of one, so both players' Gen 2 ACs are drawn.
+- acr-import exports AC2DATA.BIN 170-183 (AC2's VS mode stages) beside the arenas; the VERSUS stage list (local and
+  online) adds them as stage ids 1170-1183 (`stage_list.c`, `STAGE_LIST_VERSUS_N` 36 in Gen 2 builds,
+  `NET_MENU_STAGES` follows it; stage previews keep 40).
+
+**Way back.** Revert this change: `g_g2p` back to one struct, the garage's player switch and VERSUS AC row, the
+importer's VS stage range and the stage list's Gen 2 rows.
+
 ## 2026-12-15: Co-op Arena for 2-4 players in a big match
 
 **Why.** Owner, 2026-12-15: "increase coop to 4 players and just multiply enemies to 4 for arena", "not just Rogue

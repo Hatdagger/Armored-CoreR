@@ -84,6 +84,17 @@ pilots) works behind this gate:
   built (ac.glb, gait.toml, build.toml, as GEN 2 TEST's) into `gen2/garage-ac/` in the game's own folder;
   `gen2_garage_active_dir()` gives it to GEN 2 TEST's pilot. Needs an AC2 import from this build or later (acr-import
   now writes `gen2/ac2/shop.toml` and `gen2/ac2/src/`, ~110 MB).
+- **Split screen VERSUS with Gen 2 ACs (2026-12-17, Phase B step B4):** MULTIPLAYER > SPLIT SCREEN, then VERSUS as
+  usual. Each player has their own GEN 2 GARAGE now (player 2's save `gen2-garage-p2.toml`, their AC in
+  `gen2/garage-ac-p2/`; open it from player 2's hub). Its AC DATA page has **VERSUS AC: GEN 2 / GEN 1**: GEN 2 (the
+  standard once that player has a Gen 2 garage) flies their Gen 2 garage AC in the fight, by AC2's rules, buttons
+  (R3 OVER BOOST, L3 with DUAL ANALOG; F12 for player 1 on the keyboard), AC2 HUD in their pane, and AC2's VS
+  rates (x3.6 damage, x2.6 hit heat; `acr_gen2_body.h`). GEN 1, or no Gen 2 garage: their Gen 1 garage AC. So
+  Gen 2 vs Gen 2, Gen 2 vs Gen 1 (unbalanced on purpose) and Gen 1 vs Gen 1 all work. The VERSUS picker's stages add
+  Armored Core 2's fourteen VS mode stages (AC2DATA.BIN 170-183 = stage ids 1170-1183, `stage_list.c`; acr-import
+  writes them, so RE-IMPORT the AC2 disc). main.c: `g_g2p[2]` (one Gen 2 pilot per fighter), `gen2_pilot_*(who)`,
+  the `hub2_vs_go` launch; `GEN2_ON()` (GEN 2 TEST's opponent) is off in a split screen versus. Online: not yet
+  (Phase B step B5).
 - **Switching it on for everyone:** only after the roadmap's readiness
   checklist is signed off by the owner.
 

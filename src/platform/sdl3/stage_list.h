@@ -14,8 +14,17 @@
 extern const int stage_list_fight[STAGE_LIST_FIGHT_N];
 
 /* Versus (local and online): the fight list, then the versus-only stages,
- * then the open test floor (kept last: the network menu falls back to it). */
+ * then the open test floor (kept last: the network menu falls back to it).
+ * [Gen2] B4: Gen 2 builds put Armored Core 2's fourteen VS mode stages
+ * (AC2DATA.BIN 170-183, stage ids 1170-1183) before the open floor. */
+#define STAGE_LIST_GEN2_VS_N 14
+#if defined(ACR_GEN2) && ACR_GEN2
+#define STAGE_LIST_VERSUS_N (22 + STAGE_LIST_GEN2_VS_N)
+#else
 #define STAGE_LIST_VERSUS_N 22
+#endif
+/* [Gen2] An Armored Core 2 stage id (1000 + its AC2DATA.BIN file). */
+#define STAGE_LIST_AC2(id) ((id) >= 1000)
 extern const int stage_list_versus[STAGE_LIST_VERSUS_N];
 
 /* The stage's name ("STAGE" when unknown). */
