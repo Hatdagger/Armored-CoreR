@@ -194,6 +194,30 @@ int acr_gen2_acfile_parse(const char *text, acr_gen2_acfile *out)
         u8_of(text, "ai_arms_type", &b->ai_arms_type);
         u8_of(text, "ai_ext_kind", &b->ai_ext_kind);
     }
+    {   /* [Gen2] 2026-12-17: the extension's record and weapon (optional:
+         * without them an extension only weighs and drains):
+         * extension_def = [kind w7 low, w8, w9, w10, w12, w13, w14]
+         * extension_weapon = [ammo, energy a shot, reload, attack, pods' launch points] */
+        long v[7];
+        if (b->extension.present && numbers(text, "extension_def", v, 7) == 7 && v[0] >= 0 && v[0] < 5) {
+            for (int i = 1; i < 7; ++i) if (v[i] < 0 || v[i] > 65535) v[i] = 0;
+            b->ai_ext_kind = (uint8_t)v[0];
+            b->ext_power = (uint16_t)v[1];
+            b->ext_cost = (uint16_t)v[2];
+            b->ext_time = (uint16_t)v[3];
+            b->ext_w12 = (uint16_t)v[4];
+            b->ext_angle = (uint16_t)v[5];
+            b->ext_range = (uint16_t)v[6];
+            if (numbers(text, "extension_weapon", v, 5) == 5) {
+                for (int i = 0; i < 5; ++i) if (v[i] < 0 || v[i] > 65535) v[i] = 0;
+                b->ext_ammo = (uint16_t)v[0];
+                b->ext_shot_energy = (uint16_t)v[1];
+                b->ext_reload = (uint16_t)v[2];
+                b->ext_attack = (uint16_t)v[3];
+                b->ext_points = (uint8_t)(v[4] > 4 ? 4 : v[4]);
+            }
+        }
+    }
     {   /* [Gen2] the FCS (optional: imports from before have none) */
         acr_gen2_fcs *f = &out->fcs;
         int n = 0;

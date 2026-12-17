@@ -562,8 +562,8 @@ static void over_boost(const battle_hud_state *s, int frame) {
  * LEAVING AREA, LOCKED; grey until lit, then (255, 80, 80). */
 static void lamps(const battle_hud_state *s) {
     const col dim = { 80, 80, 80, 80 }, lit = { 255, 80, 80, 128 };
-    spr_lit(R, SH_C, 168, 140, 64, 36, 448, 16, dim, 80);
-    spr_lit(R, SH_C, 120, 128, 20, 10, 489, 41, dim, 80);
+    spr_lit(R, SH_C, 168, 140, 64, 36, 448, 16, s->gen2.ext_on ? lit : dim, 80);
+    spr_lit(R, SH_C, 120, 128, 20, 10, 489, 41, s->gen2.ext_on ? lit : dim, 80);
     spr_lit(R, SH_C, 168, 176, 50, 22, 458, 58, s->messages & BATTLE_HUD_MSG_LEAVING_AREA ? lit : dim, 80);
     spr_lit(R, SH_C, 168, 200, 50, 16, 458, 86, s->gen2.locked ? lit : dim, 80);
 }

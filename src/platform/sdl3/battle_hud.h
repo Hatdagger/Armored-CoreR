@@ -110,6 +110,10 @@ typedef struct battle_hud_state {
         float radar_range;
         int radar_scan;
         int pane;                            /* split screen: whose pane (0, 1): each keeps its own sweep */
+        /* its extension (acr_gen2_ext.h), bottom right: type and state,
+         * NULL for none; ext_ammo -1 for one with no shots */
+        const char *ext_type, *ext_state;
+        int ext_ammo, ext_on;
     } gen2;
 } battle_hud_state;
 

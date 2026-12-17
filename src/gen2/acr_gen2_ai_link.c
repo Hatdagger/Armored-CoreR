@@ -131,7 +131,9 @@ static void fill(acr_gen2_ai_pilot *p, const acr_gen1_battle *b, int me, int foe
     s->arm = acr_gen2_ai_arm_kind(s->left_kind, s->arms_type);
     s->pilot_kind = (uint8_t)l->pilot_kind;
     s->build_flags = acr_gen2_ai_build_flags(s->leg_kind, s->pilot_kind);
-    s->shield_up = l->ac.shield_up;   /* ACR has no AC2 extensions yet: ext_on, ext_ammo stay 0 */
+    s->shield_up = l->ac.shield_up;
+    s->ext_on = l->ac.ext_on;         /* [Gen2] the extension (acr_gen2_ext.h) */
+    s->ext_ammo = l->ac.ext_ammo;
     weapons_of(f, s, p->wmap);
     p->weapons = s->weapons;
 
@@ -262,4 +264,5 @@ void acr_gen2_ai_pilot_step(acr_gen2_ai_pilot *p, const acr_gen1_battle *b, int 
     act->next_weapon = (uint8_t)((presses & ACR_GEN2_PAD_CHANGE) != 0);
     act->blade = (uint8_t)((presses & ACR_GEN2_PAD_BLADE) != 0);
     *ob = (presses & ACR_GEN2_PAD_OB) != 0;
+    p->ext_press = (uint8_t)((presses & ACR_GEN2_PAD_EXT) != 0);   /* [Gen2] L3 */
 }

@@ -13,6 +13,7 @@ const acr_gen2_build acr_gen2_test_build = {
     2460, 20000, 3600,  9800, 4350,  9947, 34000, 4500,  0x0000, 0,
     0, 6, 6, 0, 0,  /* no blade; ZAN-414/SLA's swing timing (arms w15, w18) */
     0, 255, 0, 255  /* no shield; for AC2's AI: no left-arm part, hands, no extension */
+    , 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0   /* [Gen2] no extension record */
 };
 
 /* B 453 by the walk table (gen2-movement.md): loops of 30 units in 64 frames,
@@ -59,9 +60,10 @@ void acr_gen2_link_sync(acr_gen2_link *l, const acr_gen1_ac *g1)
 {
     int32_t energy = l->ac.energy;
     uint8_t charging = l->ac.charging;
+    uint16_t ext_ammo = l->ac.ext_ammo;
     const int keep = l->synced;
     acr_gen2_move_init(&l->ac, &l->stats);
-    if (keep) { l->ac.energy = energy; l->ac.charging = charging; }   /* a teleport, not a new AC */
+    if (keep) { l->ac.energy = energy; l->ac.charging = charging; l->ac.ext_ammo = ext_ammo; }   /* a teleport, not a new AC */
     l->ac.x = -(float)g1->x / ACR_GEN2_SIM_PER_UNIT;
     l->ac.y = (float)g1->y / ACR_GEN2_SIM_PER_UNIT;
     l->ac.z = -(float)g1->z / ACR_GEN2_SIM_PER_UNIT;
@@ -212,6 +214,7 @@ void acr_gen2_link_step(acr_gen2_link *l, acr_gen1_ac *g1, const acr_gen2_input 
     /* 60 AC2 frames a second whatever the Gen 1 step rate. */
     if (in->overboost) l->ob_pending = 1;
     if (in->blade) l->blade_pending = 1;
+    if (in->extension) l->ext_pending = 1;   /* [Gen2] L3: a press too */
     l->frame_acc += 60;
     l->step_frames = 0;
     while (l->frame_acc >= step_rate) {
@@ -224,6 +227,8 @@ void acr_gen2_link_step(acr_gen2_link *l, acr_gen1_ac *g1, const acr_gen2_input 
         l->ob_pending = 0;
         i.blade = l->blade_pending;      /* the blade button too */
         l->blade_pending = 0;
+        i.extension = l->ext_pending;    /* [Gen2] and the extension's */
+        l->ext_pending = 0;
         gy = ground_under(l, stage);
         l->ground_y = gy;
         to_world(&l->ac, from);
