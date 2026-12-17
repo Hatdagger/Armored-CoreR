@@ -2210,6 +2210,11 @@ static int g_gen2_mission_map = -1;              /* map flown from AC2 MISSIONS,
 static acr_gen2_mrun g_g2run;
 static demo_units g_g2mu[G2MU_HOLDERS] = { { .map = -1 }, { .map = -1 } };
 static int g_g2_unit[ACR_GEN2_MR_UNITS];         /* battle unit of placement k, -1 none */
+/* AC2's own body of placement k (units/A<map>_<type>, acr-import's unit
+ * models): holder g_g2_look_h[k]'s model g_g2_look[k], -1 none (the stand-in
+ * MT is drawn). Drawn turned half a turn from the unit's facing: the
+ * placement's facing is kept in the stand-in's convention (stage starts). */
+static int g_g2_look[ACR_GEN2_MR_UNITS], g_g2_look_h[ACR_GEN2_MR_UNITS];
 static char g_g2_radio[32][128];                 /* the map's radio lines (radio.txt) */
 #define G2MU_MT_MAP 16
 #define G2MU_MT_RECORD 4                         /* MoA map 16's MT */
@@ -2255,7 +2260,7 @@ static void gen2_mission_radio_load(int map) {
 /* After demo_units_join (which cleared b's units): the mission's enemies.
  * Starts the rules afresh (every SETUP_FIGHTERS: a retry too). */
 static void gen2_mission_join(acr_gen1_battle *b) {
-    for (int k = 0; k < ACR_GEN2_MR_UNITS; ++k) g_g2_unit[k] = -1;
+    for (int k = 0; k < ACR_GEN2_MR_UNITS; ++k) g_g2_unit[k] = g_g2_look[k] = -1;
     for (int h = 0; h < G2MU_HOLDERS; ++h) g_g2mu[h].objects = 0;
     g_g2run.on = 0;
     if (!gen2_mission_now()) return;
@@ -2266,14 +2271,16 @@ static void gen2_mission_join(acr_gen1_battle *b) {
     char *t_ = SDL_LoadFile(p_, NULL);
     if (!t_) { g_g2run.on = 0; SDL_Log("[Gen2] AC2 MISSIONS: no %s (re-import the AC2 disc)", p_); return; }
     /* units.toml: unit, type, kind, at = [x, y, z, facing], scale, ap, weapons */
-    int32_t at_[ACR_GEN2_MR_UNITS][4], ap_[ACR_GEN2_MR_UNITS];
+    int32_t at_[ACR_GEN2_MR_UNITS][4], ap_[ACR_GEN2_MR_UNITS], type_[ACR_GEN2_MR_UNITS];
     SDL_memset(ap_, 0, sizeof ap_);
+    SDL_memset(type_, 0, sizeof type_);
     int cur_ = -1;
     for (char *l_ = t_; *l_;) {
         char *e_ = SDL_strchr(l_, '\n');
         if (e_) *e_ = 0;
         if (!SDL_strncmp(l_, "unit = ", 7)) cur_ = SDL_atoi(l_ + 7);
         else if (cur_ >= 0 && cur_ < ACR_GEN2_MR_UNITS && !SDL_strncmp(l_, "ap = ", 5)) ap_[cur_] = SDL_atoi(l_ + 5);
+        else if (cur_ >= 0 && cur_ < ACR_GEN2_MR_UNITS && !SDL_strncmp(l_, "type = ", 7)) type_[cur_] = SDL_atoi(l_ + 7);
         else if (cur_ >= 0 && cur_ < ACR_GEN2_MR_UNITS && !SDL_strncmp(l_, "at = [", 6)) {
             char *q_ = l_ + 6;
             for (int i = 0; i < 4; ++i) { at_[cur_][i] = (int32_t)SDL_strtol(q_, &q_, 10); while (*q_ == ',' || *q_ == ' ') ++q_; }
@@ -2307,6 +2314,10 @@ static void gen2_mission_join(acr_gen1_battle *b) {
             un_->ap = un_->ap_max = ap_[k];   /* AC2's own AP (file 10's unit kind) */
             un_->team = 1;
             if (g_g2run.asleep[k]) un_->active = 0;   /* waits for its rule (Raven Test's leader) */
+            char id_[16];
+            SDL_snprintf(id_, sizeof id_, "A%03d_%02X", map, (unsigned)(type_[k] & 0xFF));
+            const int look_ = demo_units_load_look(&g_g2mu[h], g_import_dir, id_);
+            if (look_ >= 0) { g_g2_look[k] = look_; g_g2_look_h[k] = h; g_g2mu[h].object[j].model = -1; }
             ++joined_;
         }
     }
@@ -2351,8 +2362,12 @@ static int gen2_mission_step(acr_gen1_battle *b) {
 
 static void gen2_mission_draw(const acr_gen1_battle *b, const acr_lighting *light) {
     if (!g_g2run.on && !gen2_mission_now()) return;
+    const float tick_ = (float)SDL_GetTicksNS() / (float)ACR_GEN1_TICK_NS;
     for (int h = 0; h < G2MU_HOLDERS; ++h)
-        if (g_g2mu[h].objects && b->units) demo_units_draw(&g_g2mu[h], b, (float)SDL_GetTicksNS() / (float)ACR_GEN1_TICK_NS, light);
+        if (g_g2mu[h].objects && b->units) demo_units_draw(&g_g2mu[h], b, tick_, light);
+    for (int k = 0; k < ACR_GEN2_MR_UNITS; ++k)   /* AC2's own bodies */
+        if (g_g2_look[k] >= 0 && g_g2_unit[k] >= 0 && g_g2_unit[k] < b->units)
+            demo_units_draw_look(&g_g2mu[g_g2_look_h[k]], g_g2_look[k], &b->unit[g_g2_unit[k]], 2048, tick_, light);
 }
 
 /* Places fighter k's AC on the stage's start k (x, y down, z, facing). */

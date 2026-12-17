@@ -51,6 +51,19 @@ import. Which file is which comes from the game's map table and the stages' own 
 (src/gen2/acr_gen2_stage_names.h). Gen 1 builds are unchanged.
 
 **Way back.** Revert the PR (the header and its lines in stage_list.c and acr_stages_ac2.c).
+## 2026-12-17: [Gen2] AC2 story missions, part 3: AC2's own MT bodies
+
+**Why.** Gen 2 project: the first story missions (part 2) fought Master of Arena MTs as stand-ins.
+
+**Now.** acr-import writes each mission map's own unit models (one per placement type, read from the map) as
+units `A<map>_<type>`, and the game draws them in place of the stand-in: Raven Test's MTs and leader MT, Eliminate
+Informer's MTs, Defend the Bridge's walkers. They keep the stand-in's movement and shots, and stand in their rest
+pose (AC2's own walk motions are not read yet). MT Suppression and the informer's car keep the stand-in (their
+models were not found). Needs RE-IMPORT DISC for AC2. Gen 1 builds are unchanged. Notes:
+docs/research/gen2-missions.md "The units' own models".
+
+**Way back.** Revert the PR (`acr_ac2_stage_units`, `demo_units_*_look`, the `g_g2_look` lines in main.c).
+
 ## 2026-12-17: [Gen2] AC2's own weapon effects on Gen 2 ACs
 
 **Why.** Gen 2 project task 9 (owner approved, 2026-12-17): Gen 2 ACs fired with Master of Arena's looks.

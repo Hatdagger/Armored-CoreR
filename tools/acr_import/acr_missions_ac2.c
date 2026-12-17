@@ -245,6 +245,33 @@ static void upper(const char *s, char *out, size_t size) {
     out[o] = '\0';
 }
 
+/* The map's unit models (acr_ac2_stage_units: one per placement type, in
+ * the order the placements first use them) as Gen 1 mission units
+ * <out>/units/A<map>_<type hex> (A137_1F), drawn by the game in place of its
+ * stand-in bodies (main.c gen2_mission_*). Types whose model has fewer than
+ * 4 meshes (props, markers, and map 118 whose MT is not found) get none. */
+static void export_units(const uint8_t *d, size_t n, const char *out_dir, unsigned id, const acr_ac2_placement *pl,
+                         int np) {
+    uint32_t types[32];
+    float scale[32];
+    int nt = 0;
+    for (int i = 0; i < np; ++i) {
+        int have = 0;
+        for (int k = 0; k < nt; ++k) have |= types[k] == pl[i].type;
+        if (!have && nt < 32) { types[nt] = pl[i].type; scale[nt] = pl[i].scale; ++nt; }
+    }
+    if (!nt) return;
+    char dirs[32][MS2_PATH];
+    const char *dp[32];
+    for (int k = 0; k < nt; ++k) {
+        snprintf(dirs[k], sizeof dirs[k], "%s/units/A%03u_%02X", out_dir, id % 1000u, (unsigned)(types[k] & 0xFF));
+        dp[k] = dirs[k];
+    }
+    char why[200] = "";
+    acr_ac2_stage_units(d, n, id, nt, dp, scale, NULL, why, sizeof why);
+    if (why[0]) fprintf(stderr, "Armored Core 2 mission map %u: %s\n", id, why);
+}
+
 static void export_map(acr_ac2_read_fn read, void *ctx, const char *out_dir, unsigned id, const char *title,
                        const uint8_t *kinds, size_t kinds_bytes) {
     size_t n = 0;
@@ -306,6 +333,7 @@ static void export_map(acr_ac2_read_fn read, void *ctx, const char *out_dir, uns
         }
         fclose(f);
     }
+    export_units(d, n, out_dir, id, pl, np);
     free(d);
 }
 

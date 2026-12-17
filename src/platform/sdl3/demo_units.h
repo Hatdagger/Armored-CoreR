@@ -111,6 +111,14 @@ const char *demo_units_radio(const char *import_dir, int n);
 #define DEMO_UNITS_BORROWED 100
 int  demo_units_borrow(demo_units *u, const char *import_dir, int from_map, int record, const acr_gen1_mission_spot *spots,
                        int n, acr_gen1_battle *b, const acr_gen1_stage *stage);
+/* [Gen2] AC2 story missions: a body of its own for a borrowed unit. Loads
+ * units/<id> (acr-import's AC2 unit models, units/A137_1F) as one more model
+ * of u; returns its index, -1 if the import has none. */
+int  demo_units_load_look(demo_units *u, const char *import_dir, const char *id);
+/* Draws u's model `model` where battle unit un is, turned `yaw_add` (4,096 a
+ * turn) from the unit's facing; nothing once it is down or waiting. */
+void demo_units_draw_look(const demo_units *u, int model, const acr_gen1_unit *un, int yaw_add, float tick,
+                          const acr_lighting *light);
 /* Draws every object, `tick` game ticks in: joined ones where battle b has
  * them, in their state's animation (MTs) or animation 0, blinking when hit
  * and gone once destroyed; the rest standing in animation 0. b may be NULL. */

@@ -191,13 +191,32 @@ rules are the next steps.
 
 The player down loses. Stand-ins (to replace): the bodies are MoA map 16's MT (record 4) and heavy MT (record 5, for
 AC2 units of 4,000 AP or more), with their Gen 1 brain and shot; MT Suppression's gates between Blocks are stage
-objects the script moves (ops 0x15 / 0x16), not moved in ACR yet; the film parts are skipped. Raven Test's MT and
-leader models are in the map after the stage's own objects (five models, in the order of the placements' types
-0x5A, 0x1F, 0x24, 0x50, 0x51); maps 118, 137, 108 keep theirs in another block (count, then index/offset pairs,
-at the end of the stage objects), not read yet.
+objects the script moves (ops 0x15 / 0x16), not moved in ACR yet; the film parts are skipped. The bodies come from the map itself
+where it has them (part 3, below).
+
+## The units' own models (2026-12-17, part 3)
+
+A mission map's model stream, after the stage's own objects (those its nodes place: one per distinct node id),
+holds further models, each followed by its motion block (u32 count, `0x0011C200`, ...). The LAST T of them are
+the map's unit models, one per placement type, in the order the placements first use the types (T = the number of
+distinct types). Checked by drawing them: map 125's types 0x34, 0x5A, 0x1F, 0x24, 0x50, 0x51 = the lift (3 meshes),
+Strung's AC (28), the MT (10), the leader's shoulder-gun MT (11) and two props; 137's 0x1F = the same MT and 0x53 =
+the employee's car (3 meshes); 108's 0x27 = its walker (11). 118's last model is a ball of 1 mesh, not its MT: the
+rule fails there (the MT is elsewhere, not found).
+
+acr-import (`acr_ac2_stage_units`, called from `acr_missions_ac2.c`) writes each one of 4 or more meshes as a Gen 1
+mission unit `units/A<map>_<type hex>` (`A125_1F`: skeleton.toml with one node, piece0.obj, unit.mtl, textures),
+assembled in its rest pose, scaled by its first placement's `scale`, in the game's x, -y, z (the unit drawer
+mirrors x, so it lands in visual.obj's frame). The game draws that model in place of the stand-in MT for every
+placement of the type (`demo_units_draw_look`), turned half a turn from the unit's facing (the placement's facing
+is kept in the stage starts' convention, 2048 - yaw; the model needs -yaw). It stands still in its rest pose and
+slides as the stand-in's brain walks it: the motion blocks are not read yet. Without a model (118, the car, older
+imports) the stand-in is drawn. (`acr_ac2_stage_export`'s `unit-K.obj`, from PR #499, finds the 4+ mesh models a
+different way and is not used by the game.)
 
 ## Not read yet
 
+- The unit models' motion blocks (walks, aiming), and map 118's MT model.
 - The behaviour code of each unit type (MTs' movement and firing): table `0x3CC098`, init `0x15FC10`.
 - The unit kind's floats (+0x08 .. +0x70) and the weapon entries' other fields.
 - Mission list +0x21 and +0x30.

@@ -429,6 +429,29 @@ void demo_units_draw(const demo_units *u, const acr_gen1_battle *b, float tick, 
     }
 }
 
+int demo_units_load_look(demo_units *u, const char *import_dir, const char *id) {
+    for (int k = 0; k < u->models; ++k)
+        if (!SDL_strcmp(u->model[k].id, id)) return k;
+    if (u->models >= DEMO_UNIT_MODELS) return -1;
+    demo_unit_model *m = &u->model[u->models];
+    if (!load_model(import_dir, id, "", m)) { free_model(m); return -1; }
+    return u->models++;
+}
+
+void demo_units_draw_look(const demo_units *u, int model, const acr_gen1_unit *un, int yaw_add, float tick,
+                          const acr_lighting *light) {
+    if (!un || model < 0 || model >= u->models) return;
+    if (un->down || (!un->active && un->wait != ACR_GEN1_WAIT_SHOWN)) return;
+    acr_gen1_unit at = *un;
+    at.yaw = (at.yaw + yaw_add) & 4095;
+    at.brain = ACR_GEN1_BRAIN_NONE;   /* no animations: its rest pose */
+    demo_unit_object o;
+    SDL_memset(&o, 0, sizeof o);
+    o.model = model;
+    o.unit = -1;
+    draw_object(&u->model[model], &o, &at, tick, light);
+}
+
 /* Handler h's motion set: loaded once per map; NULL if the import has none. */
 static const acr_gen1_root_track *const *unit_motion(demo_units *u, const char *import_dir, int map, int h) {
     for (int i = 0; i < u->motions; ++i)

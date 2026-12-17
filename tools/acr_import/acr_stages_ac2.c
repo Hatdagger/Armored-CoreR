@@ -933,3 +933,160 @@ int acr_ac2_stage_export(const uint8_t *data, size_t bytes, unsigned file_id, co
     free(s.node); free(s.obj); free(s.tex); free(t);
     return ok;
 }
+
+/* ---- [Gen2] mission maps' unit models (acr_stages_ac2.h) ---- */
+
+int acr_ac2_stage_units(const uint8_t *data, size_t bytes, unsigned file_id, int count, const char *const *dirs,
+                        const float *scale, int (*sizes)[2], char *err, size_t err_size) {
+    if (!data || bytes < 0x400 || count <= 0) return 0;
+    stage2 s;
+    memset(&s, 0, sizeof s);
+    s.d = data;
+    s.id = file_id;
+    s.n = bytes;
+    const uint32_t total = le32(data), tdir = le32(data + 8), nodes = le32(data + 0x10);
+    if (total > 0x400 && total < s.n) s.n = total;
+    if (le32(data + 0x18) != 0xFF0000u || !nodes || nodes > MAX_NODES || 0x210u + 0x80u * nodes > s.n || tdir >= s.n) {
+        set_err(err, err_size, "not an Armored Core 2 stage file", NULL);
+        return 0;
+    }
+    /* how many objects the stage's nodes place (the distinct non-zero ids) */
+    int placed = 0;
+    for (uint32_t i = 1; i < nodes; ++i) {
+        const uint32_t id = le32(data + 0x210 + 0x80u * i + 0x30);
+        int seen = !id;
+        for (uint32_t j = 1; j < i && !seen; ++j) seen = le32(data + 0x210 + 0x80u * j + 0x30) == id;
+        placed += !seen;
+    }
+    s.obj = calloc(MAX_OBJECTS, sizeof *s.obj);
+    s.tex = calloc(MAX_TEX, sizeof *s.tex);
+    tri *t = malloc(sizeof *t * 65536);
+    if (!s.obj || !s.tex || !t) {
+        free(s.obj); free(s.tex); free(t);
+        set_err(err, err_size, "out of memory", NULL);
+        return 0;
+    }
+    /* the stage's objects, as acr_ac2_stage_export walks them; then any
+     * model further on (the unit models with their motion banks between) */
+    size_t o = 0x210u + 0x80u * nodes;
+    while (o + 16 <= tdir && !is_model(&s, o, tdir)) o += 16;
+    while (o + 16 <= tdir && s.objs < MAX_OBJECTS && is_model(&s, o, tdir)) {
+        object *ob = &s.obj[s.objs++];
+        ob->model = (uint32_t)o;
+        ob->size = le32(data + o + 4);
+        size_t e = o + ob->size;
+        if (e + 24 <= tdir && le32(data + e + 4) == 0x20 && le32(data + e) < 10000) {
+            const uint32_t vo = le32(data + e + 8), vn = le32(data + e + 12) & 0xFFFF;
+            const uint32_t no = le32(data + e + 16), nn = le32(data + e + 20) & 0xFFFF;
+            const size_t ce = e + (vo + 16u * vn > no + 16u * nn ? vo + 16u * vn : no + 16u * nn);
+            if (ce <= tdir) { ob->coll = (uint32_t)e; e = ce; }
+        }
+        if (e + 8 <= tdir && le32(data + e + 4) == ob->size && le32(data + e) > 0 && le32(data + e) < 0x100000)
+            e += le32(data + e);
+        while (e + 16 <= tdir && !le32(data + e) && !le32(data + e + 4) && !le32(data + e + 8) && !le32(data + e + 12)) e += 16;
+        o = e;
+    }
+    while (o + 16 <= tdir && s.objs < MAX_OBJECTS) {
+        if (is_model(&s, o, tdir)) {
+            object *ob = &s.obj[s.objs++];
+            ob->model = (uint32_t)o;
+            ob->size = le32(data + o + 4);
+            o += ob->size;
+        } else
+            o += 16;
+    }
+    const int extra = s.objs - placed;
+    int made = 0;
+    if (extra < count) {
+        set_err(err, err_size, "fewer unit models than unit types in the Armored Core 2 mission map", NULL);
+        count = extra > 0 ? extra : 0;
+    }
+    read_textures(&s, tdir);
+    char path[ST2_PATH];
+    for (int k = 0; k < count; ++k) {
+        const object *ob = &s.obj[s.objs - count + k];
+        const char *dir = dirs[k];
+        if (le32(data + ob->model) < UNIT_MIN_MESHES) continue;   /* a prop or marker, not a unit body */
+        if (!dir || !make_dirs(dir)) continue;
+        const uint32_t nt = model_tris(&s, ob, t, 65536);
+        const float sc = scale && scale[k] > 0 ? scale[k] : 1.0f;
+        for (int i = 0; i < s.texs; ++i) s.tex[i].out = -1;
+        int outs = 0;
+        for (uint32_t i = 0; i < nt && i < 65536; ++i) {
+            const int ti = tex_of(&s, t[i].tex0);
+            if (ti >= 0 && s.tex[ti].out < 0 && outs < TEX_PER_FILE) s.tex[ti].out = outs++;
+        }
+        int ok = 1;
+        for (int i = 0; ok && i < s.texs; ++i) {
+            if (s.tex[i].out < 0) continue;
+            snprintf(path, sizeof path, "%s/texture-%02d.png", dir, s.tex[i].out);
+            ok = write_tex(path, &s.tex[i]);
+        }
+        snprintf(path, sizeof path, "%s/unit.mtl", dir);
+        FILE *f = ok ? fopen(path, "w") : NULL;
+        if (f) {
+            fprintf(f, "# Armored Core 2 mission map %u: a unit's materials (texture-NN.png).\nnewmtl flat\nKd 0.5020 0.5020 0.5020\n",
+                    file_id);
+            for (int i = 0; i < s.texs; ++i)
+                if (s.tex[i].out >= 0)
+                    fprintf(f, "newmtl t%02d%s\nmap_Kd texture-%02d.png\n%s", s.tex[i].out, s.tex[i].semi ? "-semi" : "",
+                            s.tex[i].out, s.tex[i].semi ? "d 0.5\n" : "");
+            ok = fclose(f) == 0;
+        } else ok = 0;
+        snprintf(path, sizeof path, "%s/piece0.obj", dir);
+        f = ok ? fopen(path, "w") : NULL;
+        float lo[3] = { 1e30f, 1e30f, 1e30f }, hi[3] = { -1e30f, -1e30f, -1e30f };
+        if (f) {
+            fprintf(f, "# Armored Core 2 mission map %u: a unit's model in its rest pose, imported from your disc\n"
+                       "# by acr-import. Gen 1 world units (%.4f a unit of AC2's, x %.2f): the game's x, -y, z (the\n"
+                       "# unit drawer mirrors x, giving visual.obj's frame).\nmtllib unit.mtl\no piece0\n",
+                    file_id, (double)WORLD, (double)sc);
+            uint32_t v = 0;
+            char cur[16] = "";
+            for (uint32_t i = 0; i < nt && i < 65536; ++i) {
+                float p[3][3], n[3][3];
+                for (int c = 0; c < 3; ++c) {
+                    p[c][0] = t[i].p[c][0] * WORLD * sc; p[c][1] = -t[i].p[c][1] * WORLD * sc; p[c][2] = t[i].p[c][2] * WORLD * sc;
+                    n[c][0] = t[i].n[c][0]; n[c][1] = -t[i].n[c][1]; n[c][2] = t[i].n[c][2];
+                }
+                const float a[3] = { p[1][0] - p[0][0], p[1][1] - p[0][1], p[1][2] - p[0][2] };
+                const float b[3] = { p[2][0] - p[0][0], p[2][1] - p[0][1], p[2][2] - p[0][2] };
+                const float cr[3] = { a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0] };
+                if (cr[0] * cr[0] + cr[1] * cr[1] + cr[2] * cr[2] < 1e-6f) continue;   /* strip joins */
+                int ord[3] = { 0, 1, 2 };
+                const float ns[3] = { n[0][0] + n[1][0] + n[2][0], n[0][1] + n[1][1] + n[2][1], n[0][2] + n[1][2] + n[2][2] };
+                if (cr[0] * ns[0] + cr[1] * ns[1] + cr[2] * ns[2] < 0) { ord[1] = 2; ord[2] = 1; }
+                const int ti = tex_of(&s, t[i].tex0);
+                char mtl[16];
+                if (ti < 0 || s.tex[ti].out < 0) snprintf(mtl, sizeof mtl, "flat");
+                else snprintf(mtl, sizeof mtl, "t%02d%s", s.tex[ti].out, s.tex[ti].semi ? "-semi" : "");
+                if (strcmp(cur, mtl)) { fprintf(f, "usemtl %s\n", mtl); snprintf(cur, sizeof cur, "%s", mtl); }
+                for (int c = 0; c < 3; ++c) {
+                    const int q = ord[c];
+                    fprintf(f, "v %.2f %.2f %.2f\n", p[q][0], p[q][1], p[q][2]);
+                    for (int j = 0; j < 3; ++j) { lo[j] = fminf(lo[j], p[q][j]); hi[j] = fmaxf(hi[j], p[q][j]); }
+                }
+                for (int c = 0; c < 3; ++c) fprintf(f, "vt %.5f %.5f\n", t[i].uv[ord[c]][0], 1.0f - t[i].uv[ord[c]][1]);
+                fprintf(f, "f %u/%u %u/%u %u/%u\n", v + 1, v + 1, v + 2, v + 2, v + 3, v + 3);
+                v += 3;
+            }
+            ok = fclose(f) == 0 && v > 0;
+        } else ok = 0;
+        snprintf(path, sizeof path, "%s/skeleton.toml", dir);
+        f = ok ? fopen(path, "w") : NULL;
+        if (f) {
+            fprintf(f, "# Armored Core 2 mission map %u: a unit's skeleton (one node, its rest pose; the\n"
+                       "# disc's own nodes and motions are not read yet). Gen 1 unit layout (acr_units_moa.h).\n"
+                       "\n[[node]]\nid       = 0\nparent   = -1\nslot     = 0\ndraws    = \"unit 0\"\n", file_id);
+            ok = fclose(f) == 0;
+        } else ok = 0;
+        if (ok && sizes) {
+            const float hw = fmaxf(fmaxf(fabsf(lo[0]), fabsf(hi[0])), fmaxf(fabsf(lo[2]), fabsf(hi[2])));
+            sizes[k][0] = (int)lroundf(hw > 30.0f ? hw : 30.0f);
+            sizes[k][1] = (int)lroundf(hi[1] - lo[1] > 30.0f ? hi[1] - lo[1] : 30.0f);
+        }
+        made += ok;
+    }
+    free(s.obj); free(s.tex); free(t);
+    return made;
+}
