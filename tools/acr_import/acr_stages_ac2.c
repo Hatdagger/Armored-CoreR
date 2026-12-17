@@ -821,7 +821,13 @@ int acr_ac2_stage_export(const uint8_t *data, size_t bytes, unsigned file_id, co
             fprintf(f, "# Armored Core 2 arena stage (AC2DATA.BIN file %u). Engine world units\n"
                        "# (%.4f a unit of AC2's); y is down as in the game, x mirrored (x = -(game x)).\n",
                     file_id, (double)WORLD);
-            fprintf(f, "id = %u\nname = \"AC2 ARENA %u\"\nkind = \"arena\"\ngeneration = 2\n", file_id, arena);
+            /* [Gen2] B4: the VS mode's: 176-183 the arenas again (their bounds),
+             * 170-175 six mission maps (VS MAP 1-6) */
+            const unsigned vs = file_id >= ACR_AC2_VS_FIRST && file_id < ACR_AC2_VS_FIRST + ACR_AC2_VS_COUNT
+                                    ? file_id - ACR_AC2_VS_FIRST + 1 : 0;
+            if (vs > 6) fprintf(f, "id = %u\nname = \"AC2 VS ARENA %u\"\nkind = \"versus\"\ngeneration = 2\n", file_id, vs - 6);
+            else if (vs) fprintf(f, "id = %u\nname = \"AC2 VS MAP %u\"\nkind = \"versus\"\ngeneration = 2\n", file_id, vs);
+            else fprintf(f, "id = %u\nname = \"AC2 ARENA %u\"\nkind = \"arena\"\ngeneration = 2\n", file_id, arena);
             fprintf(f, "visual_faces = %u\nsky_faces = %u\ncollision_polygons = %u\nnodes = %u\nobjects = %u\n",
                     info->faces, info->sky_faces, info->collision_polygons, nodes, (unsigned)s.objs);
             /* Starts: x, y, z, facing (4,096 a turn). AC2's yaw t faces

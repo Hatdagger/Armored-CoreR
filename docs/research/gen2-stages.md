@@ -8,6 +8,15 @@ What acr-import reads from AC2DATA.BIN to build the eight AC2 arena stages
 - 101-145: mission maps. 150-157: the **eight arena stages** (two start
   points facing each other). 170-175: copies of mission maps 121, 101, 108,
   127, 133 and 130 (VS?). 176-183: the same bounds as 150-157 (VS copies?).
+- Phase B step B4 (2026-12-17): acr-import exports 170-183 too (stage ids
+  1170-1183, named AC2 VS MAP 1-6 and AC2 VS ARENA 1-8 in `stage.toml`,
+  `kind = "versus"`), and Gen 2 builds offer them in split screen VERSUS
+  (`stage_list.c`). All fourteen read: 177 is 151 again face for face; the
+  others differ from their arena (176 has a sky, 178's start 1 is higher).
+  Starts checked against the collision floors: every one has a floor under it
+  but 170's (its floor at the start is a shallow bowl about 970 units down: the
+  AC drops onto it). How AC2's own VS menu orders and names them is not
+  decoded: no table of 170-183 in SLUS_200.14, no names found as text.
 - A stage starts **0x8000 into its file** as the disc's table places it (and
   as `split_bin.py` writes it), and runs into the next file there is (157's
   next is 170). acr-import puts the two together (`export_stages`).
