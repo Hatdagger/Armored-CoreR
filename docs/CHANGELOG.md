@@ -61,10 +61,10 @@ the bottom (DEFEATED marks, won emblems, all-time best and record kept); the fir
 before pays a 25 % season purse. Story ladders (MoA, PP, Ex, AC2) are untouched. Season titles can be worn from
 MISSION > PILOT CAREER > TITLES, and RAVEN NEWS shows the season's days left (second PR, same day). docs/SEASONS.md.
 Also fixed there: PILOT CAREER and the title screen shared screen number 35 in main.c, so the career page dropped
-presses and started the attract demo when left alone; the title screen is 36 now.
+presses and started the attract demo when left alone; the title screen is 37 now.
 
 **Way back.** `ACR_NO_SEASONS=1` stops the closes and ladder restarts. To take it out, revert the PR
-(`acr_gen1_season.{h,c}`, the `season` member of `acr_gen1_arena`, the hooks in arena.c, emblem.c, garage.c, main.c, career.c and raven_news.c; keep `MODE_TITLE 36`).
+(`acr_gen1_season.{h,c}`, the `season` member of `acr_gen1_arena`, the hooks in arena.c, emblem.c, garage.c, main.c, career.c and raven_news.c; keep `MODE_TITLE 37`).
 Saves stay readable both ways: older builds ignore the `season_*` lines in arena.toml; a worn `z:` emblem shows none.
 
 ## 2026-12-17: AI wingmen fill empty co-op seats online (co-op missions and co-op Arena)

@@ -62,7 +62,7 @@ arena seasons with prizes). No factions (removed by the owner 2026-12-16).
   (marked SEASON); A wears one (shown as your title on the career page; kept in `career-season-title.txt` beside
   `career.txt`), A again takes it off.
 - Found while testing: `MODE_CAREER` and `MODE_TITLE` in main.c were both 35 (two merges the same day), so the PILOT
-  CAREER page lost presses to the title screen's code and started the attract demo after 25 s. `MODE_TITLE` is 36 now.
+  CAREER page lost presses to the title screen's code and started the attract demo after 25 s. `MODE_TITLE` is 37 now (36 is DATA > REPLAYS).
 
 ## Testing aids
 

@@ -1410,7 +1410,8 @@ static int next_part(const char *dir, int parts[SLOT_COUNT], int slot, demo_ac *
 #define MODE_GEN2_GARAGE 34  /* [Gen2] GARAGE > GEN 2 GARAGE: AC2's assembly and shop (gen2_garage.c, B2) */
 #define MODE_CAREER     35   /* MISSION > PILOT CAREER (career.c, docs/CAREER.md) */
 #define MODE_SAVES      17   /* SYSTEM > SAVE / LOAD: the save list (and player 2's save pick) */
-#define MODE_TITLE      36   /* the title screen (title.h): PRESS START; idle, the demo and the intro movie */
+#define MODE_TITLE      37   /* the title screen (title.h): PRESS START; idle, the demo and the intro movie */
+/* (Each MODE_ needs its own number: MODE_REPLAYS further down is 36. Two the same share input and drawing.) */
 static int g_ai_mode = 0;
 static int g_was_fight;                  /* the last frame drawn was the fight (menu A latch) */
 static acr_gen1_ai_profile g_rogue_prof;
