@@ -217,6 +217,17 @@ ok(withRanks.includes(`#rank ${inList[0]} 1 5 0 1\n`) && withRanks.includes(`#ra
 ok(!withRanks.includes('ZZZZ-ZZZZ'), 'builds not in the list: no rank line');
 ok((await listCodes()).join() === inList.join(), 'the builds are unchanged');
 ok((await adm('GET', 'ranks')).j.ranks.length === 3, 'owner reads the ranks back');
+// Live rankings (2026-12-16): the ranker's fights as BOUT lines; newest first, a pair once, builds in the list only.
+let bj = (await adm('POST', 'ranks', { body: `${inList[0]} 1 1 0 0\n${inList[1]} 2 0 1 0\nBOUT ${inList[0]} ${inList[1]} 3 1 0\nBOUT ${inList[0]} ZZZZ-ZZZZ 3 0 0\nBOUT bad\n` })).j;
+ok(bj.ok === 1 && bj.bouts === 2, 'bouts stored (bad lines skipped)');
+let bl = (await call('GET', '/v1/community')).text;
+ok(bl.includes(`#bout ${inList[0]} ${inList[1]} 3 1 0\n`) && !bl.includes('ZZZZ-ZZZZ'), 'bout lines for builds in the list');
+ok(bl.indexOf('#bout') > bl.indexOf('#rank ') && bl.indexOf('#bout') < bl.indexOf('code='), 'bouts after the ranks, before the builds');
+bj = (await adm('POST', 'ranks', { body: `${inList[0]} 2 1 1 0\n${inList[1]} 1 1 1 0\nBOUT ${inList[1]} ${inList[0]} 3 2 0\n` })).j;
+bl = (await call('GET', '/v1/community')).text;
+ok(bl.includes(`#bout ${inList[1]} ${inList[0]} 3 2 0\n`) && !bl.includes(`#bout ${inList[0]} ${inList[1]} 3 1 0`), 'a pair fought again: its newest fight only');
+await adm('POST', 'ranks', { body: `${inList[0]} 1 1 1 0\n` });
+ok((await call('GET', '/v1/community')).text.includes('#bout '), 'an upload with no fights keeps the bouts');
 await adm('POST', 'ranks', { body: '' });
 ok(!(await call('GET', '/v1/community')).text.includes('#rank'), 'an empty upload clears them');
 
@@ -280,6 +291,12 @@ ok(kv(r.text).code === ac1 && kv(r.text).replaced === '1', 'one per player: repl
 pubList = (await call('GET', '/v1/community')).text;
 ok(pubList.includes('fights = 14') && pubList.includes('dist = 3500') && !pubList.includes('fights = 12'), 'the new entry is served');
 ok((await listCodes()).filter((c) => c === ac1).length === 1, 'listed once');
+// Live rankings: which builds in the arena are a player's (their entry only, once they have one).
+const mineOf = async (pl) => (await call('POST', '/v1/arena/mine', { body: `player=${pl}\n` })).text;
+ok((await mineOf('abcdefabcdefabcd')) === `code=${ac1}\n`, "mine: the player's entry");
+ok((await mineOf('3434343434343434')) === '', 'mine: a build that left the arena is not listed');
+ok((await mineOf('5555555555555555')).startsWith('code='), 'mine: an older shared build still in the arena');
+ok((await call('POST', '/v1/arena/mine', { body: 'player=xyz\n' })).status === 400, 'mine: a bad player id');
 // Another player: their own entry. A player's shared upload doesn't replace their entry.
 r = await arena(withPlayer(entryText, '9999aaaa9999aaaa'));
 ok(r.status === 200 && kv(r.text).code !== ac1, 'another player: another entry');

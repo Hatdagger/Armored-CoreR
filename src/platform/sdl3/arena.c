@@ -13,6 +13,7 @@
 
 #include "../../gen1/acr_gen1_arena.h"
 #include "../../gen1/acr_gen1_community.h"
+#include "../../gen1/acr_gen1_rank_news.h"
 #include "mail.h"
 #include "../../gen1/acr_gen1_compile.h"
 #include "../../render/acr_render.h"
@@ -323,6 +324,101 @@ static void comm_fix_view(const char *code) {
     scroll_to_cursor();
 }
 
+/* ---- live rankings (2026-12-16, docs/RANKINGS.md "Live rankings") ----
+ * The ranks this PC last saw (community-ranks-seen.txt) and this PC's own
+ * entries (community-mine.txt). A list whose ranks differ writes a
+ * COMMUNITY ARENA notice (acr_gen1_rank_news.h): "X TOOK YOUR #3 SPOT". */
+static acr_gen1_rank_mine g_mine;
+static int g_mine_loaded;
+static relay_req *g_mine_req;            /* asking the relay which entries are ours */
+static char *(*g_player_fn)(void);
+static Uint64 g_comm_fetched_ms;         /* the last background fetch */
+
+static void mine_load(void) {
+    if (g_mine_loaded) return;
+    g_mine_loaded = 1;
+    char path[1200];
+    pref_file(path, sizeof path, "community-mine.txt");
+    char *t = SDL_LoadFile(path, NULL);
+    acr_gen1_rank_mine_read(&g_mine, t);
+    SDL_free(t);
+}
+static void mine_save(void) {
+    char path[1200], text[256];
+    pref_file(path, sizeof path, "community-mine.txt");
+    const size_t n = acr_gen1_rank_mine_write(&g_mine, text, sizeof text);
+    if (n < sizeof text) SDL_SaveFile(path, text, n);
+}
+
+/* After a list is in place: a notice if its ranks moved since last time. */
+static void comm_news(void) {
+    if (!A.comm.ranked || !A.comm.ranked_at[0]) return;
+    mine_load();
+    static acr_gen1_rank_snap old, now;
+    char path[1200];
+    pref_file(path, sizeof path, "community-ranks-seen.txt");
+    char *t = SDL_LoadFile(path, NULL);
+    acr_gen1_rank_snap_read(&old, t);
+    SDL_free(t);
+    if (!SDL_strcmp(old.at, A.comm.ranked_at)) return;   /* seen these */
+    static acr_gen1_rank_news n;
+    if (acr_gen1_rank_news_make(&old, &A.comm, &g_mine, &n)) mail_community_news(n.subject, n.body, n.about_you);
+    acr_gen1_rank_snap_take(&now, &A.comm);
+    static char text[ACR_GEN1_COMMUNITY_MAX * 20 + 64];
+    const size_t len = acr_gen1_rank_snap_write(&now, text, sizeof text);
+    if (len < sizeof text) SDL_SaveFile(path, text, len);
+}
+
+void arena_comm_mine_add(const char *code) {
+    mine_load();
+    if (acr_gen1_rank_mine_add(&g_mine, code)) { mine_save(); SDL_Log("community arena: %s is one of ours", code); }
+}
+
+static int comm_sync_start(void);
+static void comm_sync_poll(void);
+
+void arena_comm_online(char *(*player)(void)) {
+    g_player_fn = player;
+    mine_load();
+    comm_news();   /* the list this start has (the last fetched, or the one shipped) */
+    g_comm_fetched_ms = SDL_GetTicks();
+    if (comm_sync_start()) SDL_Log("community arena: fetching the list in the background");
+    const char *id = player ? player() : NULL;
+    if (id && id[0] && relay_url()[0] && !(SDL_getenv("ACR_COMMUNITY_FILE") && SDL_getenv("ACR_COMMUNITY_FILE")[0])) {
+        char body[64];
+        SDL_snprintf(body, sizeof body, "player=%s\n", id);
+        g_mine_req = relay_start("POST", "/v1/arena/mine", body, NULL);
+    }
+}
+
+void arena_comm_idle(void) {
+    int status = 0;
+    const char *body = NULL;
+    if (g_mine_req && relay_done(g_mine_req, &status, &body)) {
+        if (status == 200 && body)   /* "code=XXXX-XXXX" a line: this player's entries in the arena */
+            for (const char *l = body; *l;) {
+                const char *eol = SDL_strchr(l, '\n');
+                const size_t n = eol ? (size_t)(eol - l) : SDL_strlen(l);
+                if (n > 5 && n < 24 && !SDL_strncmp(l, "code=", 5)) {
+                    char c[24];
+                    SDL_memcpy(c, l + 5, n - 5);
+                    c[n - 5] = 0;
+                    arena_comm_mine_add(c);
+                }
+                l = eol ? eol + 1 : l + n;
+            }
+        relay_free(g_mine_req);
+        g_mine_req = NULL;
+    }
+    /* a fresh list every 30 minutes while the game is open (the ACR Ranker
+     * may have run): the rankings notice comes without opening the arena */
+    if (g_player_fn && SDL_GetTicks() - g_comm_fetched_ms > 30u * 60u * 1000u) {
+        g_comm_fetched_ms = SDL_GetTicks();
+        comm_sync_start();
+    }
+    comm_sync_poll();
+}
+
 /* Each frame: picks up the relay's answer, and puts a new list in place
  * once no one has a Community Arena fight in hand. */
 static void comm_sync_poll(void) {
@@ -353,6 +449,7 @@ static void comm_sync_poll(void) {
     SDL_free(g_comm_pending);
     g_comm_pending = NULL;
     comm_fix_view(code);
+    comm_news();
     if (g_other_view && is_comm(g_other_view->arena) && g_other_view->screen != AS_PICK) {   /* split screen's other player */
         if (!A.comm.count) { g_other_view->screen = AS_PICK; g_other_view->only = 0; }
         else if (g_other_view->lcur >= A.comm.count) { g_other_view->lcur = A.comm.count - 1; g_other_view->screen = AS_LADDER; }

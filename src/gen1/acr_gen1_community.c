@@ -160,7 +160,7 @@ int acr_gen1_community_read(acr_gen1_community *out, const char *text, const acr
         if (n < sizeof line && l[0] == '#') {
             memcpy(line, l, n);
             line[n] = 0;
-            char raw[24], code[ACR_GEN1_COMMUNITY_CODE];
+            char raw[24], raw2[24], code[ACR_GEN1_COMMUNITY_CODE];
             int rank, w, lo, d;
             if (sscanf(line, "#ranked %31s", out->ranked_at) == 1) { /* the time */ }
             else if (sscanf(line, "#rank %23s %d %d %d %d", raw, &rank, &w, &lo, &d) == 5 &&
@@ -174,11 +174,33 @@ int acr_gen1_community_read(acr_gen1_community *out, const char *text, const acr
                         if (!e->rank) ++out->ranked;
                         e->rank = (uint16_t)rank; e->wins = (uint16_t)w; e->losses = (uint16_t)lo; e->draws = (uint16_t)d;
                     }
+            } else if (out->nbout < ACR_GEN1_COMMUNITY_BOUTS &&
+                       sscanf(line, "#bout %23s %23s %d %d %d", raw, raw2, &w, &lo, &d) == 5 &&
+                       w >= 0 && w <= 9 && lo >= 0 && lo <= 9 && d >= 0 && d <= 9) {
+                char tmp[32], cb[ACR_GEN1_COMMUNITY_CODE];
+                snprintf(tmp, sizeof tmp, "code=%s", raw);
+                const int ok_a = read_code(tmp, tmp + strlen(tmp), code);
+                snprintf(tmp, sizeof tmp, "code=%s", raw2);
+                const int ok_b = read_code(tmp, tmp + strlen(tmp), cb);
+                /* both still in the list (a build taken down leaves its fights out) */
+                if (ok_a && ok_b && strcmp(code, cb) && acr_gen1_community_find(out, code) >= 0 &&
+                    acr_gen1_community_find(out, cb) >= 0) {
+                    acr_gen1_community_bout *bt = &out->bout[out->nbout++];
+                    memcpy(bt->a, code, sizeof bt->a);
+                    memcpy(bt->b, cb, sizeof bt->b);
+                    bt->wins_a = (uint8_t)w; bt->wins_b = (uint8_t)lo; bt->draws = (uint8_t)d;
+                }
             }
         }
         l = eol ? eol + 1 : l + n;
     }
     return out->count;
+}
+
+int acr_gen1_community_find(const acr_gen1_community *s, const char *code) {
+    if (!code || !code[0]) return -1;
+    for (int i = 0; i < s->count; ++i) if (!strcmp(s->e[i].code, code)) return i;
+    return -1;
 }
 
 void acr_gen1_community_foe(const acr_gen1_community *s, int i, acr_gen1_rogue_foe *out) {

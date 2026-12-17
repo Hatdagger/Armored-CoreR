@@ -71,7 +71,9 @@ static int news_unread(void) {
 #define CMAIL_BUILDS 100
 #define CSEEN_MAX 400
 typedef struct cbuild { char code[12], pilot[24], ac[24]; } cbuild;
-typedef struct cmail { int read, n; char date[16]; cbuild b[CMAIL_BUILDS]; } cmail;
+/* kind 1 (live rankings, 2026-12-16): a rankings notice, text only */
+#define CNEWS_BODY 2000
+typedef struct cmail { int read, n, kind; char date[16], subject[32], text[CNEWS_BODY]; cbuild b[CMAIL_BUILDS]; } cmail;
 static cmail g_cmail[CMAIL_MAX];   /* newest first */
 static int g_ccount;
 static char g_cseen[CSEEN_MAX][12];   /* codes announced, oldest first */
@@ -125,6 +127,13 @@ static void save(void) {
     SDL_IOprintf(io, "\n");
     for (int i = 0; i < g_ccount; ++i) {
         const cmail *c = &g_cmail[i];
+        if (c->kind == 1) {   /* a rankings notice: older games skip its lines */
+            SDL_IOprintf(io, "cnews\n%d\n", c->read);
+            put_escaped(io, c->date);
+            put_escaped(io, c->subject);
+            put_escaped(io, c->text);
+            continue;
+        }
         SDL_IOprintf(io, "cmail\n%d\n%d\n", c->read, c->n);
         put_escaped(io, c->date);
         for (int k = 0; k < c->n; ++k) {   /* code, pilot, AC: one line, tabs between (names never hold one) */
@@ -208,6 +217,18 @@ static int load(void) {
                 SDL_strlcpy(cb->ac, f2 ? f2 + 1 : "", sizeof cb->ac);
             }
             if (c) ++g_ccount;
+        } else if (!SDL_strcmp(l, "cnews")) {
+            char *rd = next_line(&p), *dt = next_line(&p), *sj = next_line(&p), *tx = next_line(&p);
+            if (!rd || !dt || !sj || !tx) break;
+            if (g_ccount < CMAIL_MAX) {
+                cmail *c = &g_cmail[g_ccount++];
+                SDL_zerop(c);
+                c->kind = 1;
+                c->read = SDL_atoi(rd);
+                unescape(dt); SDL_strlcpy(c->date, dt, sizeof c->date);
+                unescape(sj); SDL_strlcpy(c->subject, sj, sizeof c->subject);
+                unescape(tx); SDL_strlcpy(c->text, tx, sizeof c->text);
+            }
         } else if ((!SDL_strcmp(l, "mail") && g_count < MAIL_MAX) || (!SDL_strcmp(l, "news") && g_ncount < NEWS_MAX)) {
             const int news = l[0] == 'n';
             mail *m = news ? &g_news[g_ncount] : &g_mail[g_count];
@@ -403,6 +424,26 @@ void mail_community_check(const mail_community *c) {
     save();
 }
 
+void mail_community_news(const char *subject, const char *body, int notice) {
+    if (g_ccount == CMAIL_MAX) --g_ccount;   /* full: the oldest goes */
+    SDL_memmove(&g_cmail[1], &g_cmail[0], sizeof(cmail) * (size_t)g_ccount);
+    cmail *c = &g_cmail[0];
+    SDL_zerop(c);
+    c->kind = 1;
+    today(c->date);
+    upper_copy(c->subject, subject, sizeof c->subject);
+    SDL_strlcpy(c->text, body ? body : "", sizeof c->text);
+    ++g_ccount;
+    if (notice) {   /* one of your ACs moved: NEW MAIL; else MAIL only glows */
+        SDL_strlcpy(g_notice_from, "COMMUNITY ARENA", sizeof g_notice_from);
+        g_notice_keep = 1;
+        g_notice = 1;
+        g_notice_at = 0;
+    }
+    SDL_Log("mail: Community Arena rankings notice \"%s\"%s", c->subject, notice ? " (NEW MAIL)" : "");
+    save();
+}
+
 /* ---- the NEW MAIL sound: two rising notes (ours, until the disc's is found) ---- */
 
 static void mail_sound(void) {
@@ -530,6 +571,14 @@ static void comm_build(void) {
         if (g_tn) tline(TL_RULE, "");
         g_t_newest = g_tn;
         char line[64];
+        if (c->kind == 1) {   /* a rankings notice */
+            SDL_snprintf(line, sizeof line, "%s  %s", c->date, c->subject);
+            tline(c->read ? TL_HEAD : TL_HEAD_NEW, line);
+            const int start = g_tn;
+            twrap(c->text);
+            while (g_tn > start && !g_tl[g_tn - 1][0]) --g_tn;
+            continue;
+        }
         SDL_snprintf(line, sizeof line, "%s  %d NEW AC%s", c->date, c->n, c->n == 1 ? "" : "S");
         tline(c->read ? TL_HEAD : TL_HEAD_NEW, line);
         twrap(i == g_ccount - 1
