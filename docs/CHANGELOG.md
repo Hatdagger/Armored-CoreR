@@ -2,6 +2,19 @@
 
 Changes big enough to need a way back. Newest first.
 
+## 2026-12-17: Victory camera (a won fight swings round to the front of your AC)
+
+**Why.** Owner, 2026-12-17: "give users more eye candy all around". The victory moment's share.
+
+**Now.** In `src/platform/sdl3/main.c`, after the fight's cameras are worked out: when a round is over and this
+view's side won (Arena, versus, Rogue Arena; the winner's own view, AC still standing), the camera swings about
+150 degrees round the AC over 2.6 s to look at it from the front, backs off a little and comes down a little,
+kept out of walls and floors like the replay cameras. The picture only: the fight, replays and online play don't
+see it. Not in missions (they fade out), replays or photo mode.
+Checked headless only with the swing forced on during a test fight (the real trigger, a won round, was not
+reached headless): watch one real Arena win and one split-screen versus win.
+
+**Way back.** `ACR_NO_FLAIR=1` keeps the camera behind the AC, as before. Or revert the merge commit
 ## 2026-12-17: Screen motion (messages being received, news ticker, career, challenges, arena lists)
 
 **Why.** Owner, 2026-12-17: "give users more eye candy all around ... make looking at things feel interesting".
