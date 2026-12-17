@@ -20,6 +20,24 @@ spaced screenshots. docs/TITLE.md.
 `title_screen` in settings.toml, which older builds simply ignore).
 
 
+
+## 2026-12-17: New-player training (MISSION > TRAINING) and first-time tips
+
+**Why.** Coordinator's ask on the owner's 2026-12-16 "queue up a lot of improvements, features and work to make the
+game better ... merge it all": an optional, skippable training covering movement, boosting, lock-on, weapons and
+energy, with prompts for pad, Dual Analog and keyboard / mouse, plus first-time hints in the hub menus.
+
+**Now.** See docs/TRAINING.md.
+- Hub: MISSION > TRAINING (last row) flies `data/missions/acr/c0-training.toml` (T1, `training = true`) with the
+  lesson box (`src/platform/sdl3/tutorial.c`). Not in MISSION SELECT, no report or pay, booked as cleared.
+- Mission files: `training = true`, and the trigger `["lesson", n, ...]` waiting on spec flag `lesson<n>`
+  (`acr_gen1_mspec_set_flag`). test_gen1_mspec counts 41 built-in files (T1 first).
+- First-time tips over the hub, ASSEMBLY, PARTS SHOP, MISSION SELECT, ARENA and after the training (`tips.txt`).
+  Headless key scripts: set `ACR_NO_TIPS=1`, or add an `ok` after the NEW MAIL one.
+- `controls_pad_label` / `controls_key_label` / `controls_last_device` (controls.h) for prompts.
+- Pause in the training reads LEAVE TRAINING.
+
+**Way back.** Revert the merge commit (`git revert -m 1 <merge>`). Nothing in saves depends on it.
 ## 2026-12-16: Live Community Arena rankings: rankings mail, latest bouts, ranker left running
 
 **Why.** Owner, 2026-12-16 (queueing improvements to be surprised by): make the Community Arena feel alive. The
