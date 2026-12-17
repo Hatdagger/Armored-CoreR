@@ -16,10 +16,10 @@
  * Units and axes are the game's: metres, radians, y down; an AC at yaw 0
  * faces -z (acr_gen2_move.h).
  *
- * Left out for now (see the doc): the extension plans (+0x26C0), the
- * blade / shield special-move plans (+0x2630). Unit fields the port has no
- * source for yet are in acr_gen2_ai_unit with the game's offset; 0 is what
- * an arena Raven's AC has as far as is known.
+ * Everything in the AI step is ported, the blade and shield special moves
+ * (+0x2630) and the extension plans (+0x26C0) included. Unit fields the
+ * port has no source for yet are in acr_gen2_ai_unit with the game's
+ * offset; 0 is what an arena Raven's AC has as far as is known.
  *
  * Gen 2 PR (project "Gen 2 Research"). Behind ACR_GEN2. */
 #ifndef ACR_GEN2_AI_H
@@ -46,6 +46,7 @@
 #define ACR_GEN2_AI_PILOT_BYTES 0x2000   /* the Raven record from +0x1170 */
 #define ACR_GEN2_AI_SLOTS       32       /* behaviour slots */
 #define ACR_GEN2_AI_WEAPONS     8
+#define ACR_GEN2_AI_NONE        0xFFu    /* no such part */
 
 /* One weapon slot (unit +0x8B0 + 0x80 i). */
 typedef struct acr_gen2_ai_weapon {
@@ -77,7 +78,7 @@ typedef struct acr_gen2_ai_unit {
     uint8_t  state;                     /* +0x0C: ACR_GEN2_ST_* */
     uint8_t  leg_kind;                  /* +0x7A0: 0 two legs, 1 caterpillar, 2 four legs, 3 hover */
     uint8_t  pilot_kind;                /* +0x7A1 */
-    uint32_t build_flags;               /* +0x7A0 as a word, bits 16 and up (unknown; 0) */
+    uint32_t build_flags;               /* +0x7A0 as a word, bits 16 and up: acr_gen2_ai_build_flags */
     uint8_t  charging;                  /* +0x10 bit 2 */
     uint8_t  airborne;                  /* +0x0E bit 0 */
     int16_t  stun;                      /* +0xEA */
@@ -85,7 +86,18 @@ typedef struct acr_gen2_ai_unit {
     uint8_t  locked;                    /* +0x13E bit 1: locked on */
     uint8_t  locks;                     /* +0xFA: missile locks */
     uint8_t  current;                   /* +0x1C: weapon in hand */
-    uint8_t  arm;                       /* +0xB32: 0 a blade, 2 a shield, else none */
+    uint8_t  arm;                       /* +0xB32: 0 / 1 a blade (two kinds), 2 a shield, 3 none
+                                           (acr_gen2_ai_arm_kind) */
+    uint8_t  left_kind;                 /* the left-arm part's kind (record w7 low byte, part +0x80):
+                                           0 / 1 blades, 2 shields; ACR_GEN2_AI_NONE: no left-arm part */
+    uint8_t  arms_type;                 /* the arms' type (w11 low byte, part +0x88): 2 blade arms */
+    uint8_t  ext_kind;                  /* the extension's kind (w7 low byte, part +0x80), ACR_GEN2_AI_NONE */
+    uint8_t  ext_on;                    /* +0x1860: the extension is switched on */
+    uint16_t ext_ammo;                  /* +0xAC8: the extension's ammunition (interceptors) */
+    uint8_t  shield_up;                 /* +0x19 == 1: the shield is raised */
+    float    shield_cover[2];           /* +0x87C / +0x880: the shield's pitch / yaw cover, radians */
+    uint8_t  lock_busy;                 /* +0xFC: missile locks are still being gathered (see the doc) */
+    uint8_t  lock_full;                 /* +0x13A == 1: the missile locks are full (see the doc) */
     int16_t  jammed;                    /* +0xC8C */
     int16_t  missile_out;               /* +0xC94 */
     uint8_t  weapons;                   /* +0xB30 */
@@ -134,6 +146,7 @@ typedef struct acr_gen2_ai_wpn {
     uint16_t shortest, longest;         /* +0x20, +0x22 */
     uint16_t lock_frames;               /* +0x24 */
     uint8_t  style;
+    uint8_t  standing;                  /* style 3 without the kneel (0x137D68: build bit 17) */
     uint8_t  table;                     /* which of the four tables */
     uint8_t  cone[2];                   /* table +0x40C / +0x40D (style 1 may reset them) */
     int32_t  s[4];                      /* +0x30..: the style's own counters */
@@ -187,7 +200,41 @@ typedef struct acr_gen2_ai {
     int32_t  shot_seen;                 /* +0x302C */
     uint8_t  dodge;                     /* +0x3038 */
     acr_gen2_ai_timer timer[6];         /* moves, (unused), turns, cross, square, circle */
+    uint32_t build_flags;               /* the own AC's, at the start (the cannon style reads it) */
+    /* the special move (+0x2630): 0 / 1 blade, 2 shield, 3 none */
+    struct {
+        uint8_t  type, plan;            /* plan: 0 none, 1 blade (0x133A40), 2 shield (0x133E70) */
+        uint16_t step;                  /* +2 */
+        int32_t  count;                 /* +4: frames in this step */
+        int32_t  n[2];                  /* +8 / +0xC: frames the target has been in window 1 / 2 */
+        int32_t  frames[2];             /* +0x10 / +0x24: frames it must be */
+        float    energy[2];             /* +0x14 / +0x28: the energy share it needs */
+        float    angle, angle2;         /* +0x18 (both windows use it), +0x2C (set, never read) */
+        float    dmin, dmax[2], hmax[2];/* +0x30; +0x1C / +0x34; +0x20 / +0x38 */
+        int32_t  held;                  /* shield +0x40: frames raised */
+        float    up, down;              /* shield +0x44 / +0x48: energy to raise, energy to drop it */
+        int32_t  hold;                  /* shield +0x4C: frames it stays up at least */
+    } sp;
+    /* the extension (+0x26C0): 0 none, 1 back boost (0x1343F8), 2 idle (0x134588),
+     * 3 on after a second (0x134590 / 0x1346E8), 4 the choice (0x134738),
+     * 5 the interceptor against EWM-FIN-B00 (0x1345E0) */
+    struct {
+        uint8_t  plan;
+        uint16_t step;                  /* +0 */
+        int32_t  count;                 /* +4 */
+    } ext;
 } acr_gen2_ai;
+
+/* The build bits the AI reads (+0x7A0 as a word, set by the AC set-up
+ * 0x145F30): bit 16 / 17 / 18 / 22 / 25 by the leg kind (table 0x3C8E48:
+ * two legs 16; four legs 16, 17; caterpillar 17, 18, 22; hover 22, 25),
+ * 17 and 18 for pilot kind 4 and up, 26 for pilot kind 2 and up. Bit 17 =
+ * back cannons fire standing (no kneel); bit 26 = the blade's jump slash. */
+uint32_t acr_gen2_ai_build_flags(uint8_t leg_kind, uint8_t pilot_kind);
+
+/* +0xB32 (0x146FB8): the left-arm part's kind (0, 1, 2; 3 for any other),
+ * or with no left-arm part, 0 for blade arms (arms_type 2), else 3. */
+uint8_t acr_gen2_ai_arm_kind(uint8_t left_kind, uint8_t arms_type);
 
 /* Set up for a fight (0x133460). pilot: the Raven's 0x2000 bytes (kept, not
  * copied); w: the world as at the start (the weapons, the target). */
