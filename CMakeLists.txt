@@ -46,10 +46,12 @@ add_library(acr_gen1 STATIC
     src/gen1/acr_gen1_perf.c
     src/gen1/acr_gen1_ai.c src/gen1/acr_gen1_ai_orig.c src/gen1/acr_gen1_pilot.c
     src/gen1/acr_gen1_trainer.c src/gen1/acr_gen1_profile.c
+    src/gen1/acr_gen1_career.c
     src/gen1/acr_gen1_stage.c
     src/gen1/acr_gen1_rogue.c
     src/gen1/acr_gen1_coop.c
     src/gen1/acr_gen1_boon.c
+    src/gen1/acr_gen1_rogue_mod.c
     src/gen1/acr_gen1_arena.c
     src/gen1/acr_gen1_community.c
     src/gen1/acr_gen1_rank.c src/gen1/acr_gen1_rank_news.c
@@ -324,6 +326,9 @@ add_test(NAME gen1_trainer COMMAND test_gen1_trainer)
 add_executable(test_gen1_profile tests/test_gen1_profile.c)
 target_link_libraries(test_gen1_profile PRIVATE acr_gen1)
 add_test(NAME gen1_profile COMMAND test_gen1_profile)
+add_executable(test_gen1_career tests/test_gen1_career.c)
+target_link_libraries(test_gen1_career PRIVATE acr_gen1)
+add_test(NAME gen1_career COMMAND test_gen1_career)
 add_executable(test_gen1_ai_orig tests/test_gen1_ai_orig.c)
 target_link_libraries(test_gen1_ai_orig PRIVATE acr_gen1)
 add_test(NAME gen1_ai_orig COMMAND test_gen1_ai_orig ${CMAKE_CURRENT_BINARY_DIR}/ai-ladder-results.txt)
@@ -435,8 +440,8 @@ if(ACR_BUILD_GAME)
                    src/platform/sdl3/fx.c src/platform/sdl3/sfx.c src/platform/sdl3/music.c src/platform/sdl3/menu_song.c src/platform/sdl3/ambience.c src/platform/sdl3/rogue_sound.c
                    src/platform/sdl3/disc_pick.c
                    src/platform/sdl3/vs_screen.c src/platform/sdl3/emblem.c
-                   src/platform/sdl3/missions.c src/platform/sdl3/ui_style.c src/platform/sdl3/mail.c src/platform/sdl3/tutorial.c src/platform/sdl3/raven_news.c src/platform/sdl3/allegiance.c src/platform/sdl3/results.c
-                   src/platform/sdl3/ai_pilot.c src/platform/sdl3/ac1_workbench.c
+                   src/platform/sdl3/missions.c src/platform/sdl3/ui_style.c src/platform/sdl3/mail.c src/platform/sdl3/tutorial.c src/platform/sdl3/raven_news.c src/platform/sdl3/results.c
+                   src/platform/sdl3/ai_pilot.c src/platform/sdl3/ac1_workbench.c src/platform/sdl3/career.c
                    src/platform/sdl3/challenges.c
                    ${CMAKE_CURRENT_BINARY_DIR}/acr_community_data.c ${CMAKE_CURRENT_BINARY_DIR}/acr_arena_data.c)
     # The Community Arena list (data/community/arena.txt; the update build

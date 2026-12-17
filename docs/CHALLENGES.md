@@ -44,7 +44,8 @@ way into MISSIONS (`missions_open`) and the end of the fight disarm it.
 - **Bonus:** 15,000 C (daily) / 60,000 C (weekly) on the first clear of that day's / week's challenge, paid as the
   report's special addition. The mission's own reward is paid as usual. Repeat clears pay the reward only.
 - A challenge run is **not booked** on the mission record (no COMPLETED, no story moves) and **not sent** as a
-  mission result (`/v1/results`): a twisted run isn't the mission's own.
+  mission result (`/v1/results`): a twisted run isn't the mission's own. For the same reason it gets no mission
+  grade (docs/missions/GRADES.md): no grade screen, no grade pay, no best rank. The pilot career still logs the sortie.
 - **Time:** the fight's live time after READY (`g_fight_ms` in main.c, clock or not; `missions_set_fight_ms`).
 - `challenges.txt` (save folder): `KEY BOARD best_ms best_ap paid tries rank of`, newest 24 kept.
 - **Relay** (`relay/worker.js`, deployed by the Relay deploy workflow on merge):

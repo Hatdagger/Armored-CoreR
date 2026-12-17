@@ -1,0 +1,60 @@
+# C54 Last Bulwark: Armored-CoreR's own mission (docs/missions/CUSTOM.md), a
+# boss AC showdown (2026-12-17; owner picked "Boss ACs: a few big story-style
+# showdowns against an AC with unique patterns and its own music"). Master
+# of Arena's Final Mission chamber (map 19): one huge octagonal hall, floor 0
+# about 9,000 out from the middle in every direction.
+#
+# The boss (`boss`, acr_gen1_battle.c "Boss ACs") is Barbican, a tank-legged
+# heavy gunner (pattern BASTION): it plants for long bursts of suppressing
+# fire, adds missile fans from phase 2 and charges in phase 3. At phase 2
+# two guard AC units come in from the far wall. Killing Barbican wins.
+
+id        = "C54"
+name      = "Last Bulwark"
+requester = "Raven's Nest"
+against   = "Chrome"
+map       = 19
+reward    = 78000
+layout    = "none"
+fence     = 8400
+start_at  = [0, 0, -6500, 0]      # south side of the hall, facing north
+intro     = "rival"
+music      = 34                   # the disc's song of message 45 (sound-map.md section 7); a guess, easy to change
+boss_music = 21                   # phase 3: message 101's song; a guess too
+
+# Barbican: core XCH-01, head HD-HELM, arms AN-D-7001, legs LC-MOS4545 (tank),
+# no blade, back left WC-CN35, FCS QX-21, generator GBX-XL, booster B-P320
+boss_card  = [2, 12, 3, 31, 0, 255, 28, 255, 3, 8, 0, 0, 0]
+boss_paint = [20, 20, 18, 46, 36, 8, 8, 8, 8, 40, 10, 6]     # gunmetal, brass, black, rust joints
+boss_ap     = 200
+boss_damage = 50
+# 50: the boss, north side of the hall
+boss = ["Barbican", "GRANITE", 3, 2, 0, 0, 5500, 2048, "BASTION"]   # WG-MG500 machine gun, WM-S60/4
+boss_lines = [
+  "Nothing gets past this hall. Nothing ever has.",
+  "Guards, to me. Hold the line!",
+  "Fine. If you won't fall back, I'll come to you.",
+  "The wall... is down...",
+]
+
+# 51-52: its guards, AC units, in when it reaches phase 2
+squad_card  = [0, 3, 0, 0, 0, 255, 255, 255, 0, 1, 0, 0, 1]   # a plain middleweight (C34's frame)
+squad_paint = [18, 18, 16, 40, 30, 8, 6, 6, 6, 36, 10, 6]
+squad_ap     = 45
+squad_damage = 40
+ac_unit = ["Rampart", "SHALE", 2, 2, -4500, 0, 7000, 2048, "COVER", 2]      # WG-MGA1, WM-S60/4
+ac_unit = ["Postern", "FLINT", 1, 255, 4500, 0, 7000, 2048, "BALANCED", 2]  # WG-RF35
+later = [51, 52]
+
+trigger = ["boss", 2, 0, 0, 0, "spawn", 51, 52]
+trigger = ["boss", 2, 0, 0, 0, "say", "Two guard ACs at the north wall!"]
+trigger = ["boss", 3, 0, 0, 0, "say", "Barbican is moving! It's coming straight at you!"]
+
+targets = [50]
+win     = "destroy targets"
+
+pages = [
+  "Chrome has walled off its last\nresearch hall with one AC:\nBarbican, a tank that has never\nlost the hall.",
+  "Destroy @1Barbican@0. It plants and\nhoses the hall with machine gun\nfire: when the warning shows,\n@1get behind it or out of line@0.\nIt calls guards when hurt.",
+  "Theater of operations: \n  Octagonal hall\nEnemy forces:\n  AC x1 (boss)\n  AC x2 (guards)\nObjective: Destroy Barbican",
+]
